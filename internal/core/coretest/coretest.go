@@ -1137,6 +1137,8 @@ func FillAllTables(t *testing.T, workspace string) {
 			{`INSERT INTO slice_split (challenge_id, state, classify_reason, proposal, evidence_path, requirement_id, hold_id, created_at, updated_at)
 			  VALUES (1, 'split', '理由', '{"reason":"r","slices":[],"evidence":[]}', '.flywheel/requirements/split-C-1.md', 1, 1, ?, ?)`, []any{at, at}},
 			{`UPDATE challenge SET issues_hold_id = 1 WHERE id = 1`, nil},
+			{`INSERT INTO challenge_issue(challenge_id,plan_version,repo,marker,external_key,create_state) VALUES(1,1,'o/r','test-create','o/r#1','done')`, nil},
+			{`INSERT INTO requirement_issue(requirement_id,marker) VALUES(1,'test-close')`, nil},
 			{`INSERT INTO hold (challenge_id, question, from_status, raised_at, closed_at, kind) VALUES (2, '親が直接行う', 'unclassified', ?, ?, 'parent_direct')`, []any{at, at}},
 			{`INSERT INTO direct_completion (challenge_id, hold_id, note, created_at) VALUES (2, 2, '直接行った', ?)`, []any{at}},
 			{`INSERT INTO direct_completion_artifact (direct_completion_id, position, ref) VALUES (1, 1, 'https://example.test/result')`, nil},

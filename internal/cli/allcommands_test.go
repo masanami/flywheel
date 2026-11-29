@@ -101,6 +101,7 @@ var allCommandSuccessCases = map[string]commandSuccessCase{
 	"requirement create": {setup: func(_ *testing.T, _ string) []string {
 		return []string{"requirement", "create", "--title", "t"}
 	}},
+	"close-issue": {setup: func(t *testing.T, ws string) []string { return []string{"close-issue", createForCase(t, ws)} }},
 	"show": {setup: func(t *testing.T, ws string) []string {
 		return []string{"show", createForCase(t, ws)}
 	}},

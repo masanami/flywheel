@@ -316,6 +316,7 @@ function PlanView({
       {/* 広い画面では、左に計画の中身、右に「問いと推奨」を並べる。狭い画面では縦に並ぶ（styles.css の .plan-cols） */}
       <div className="plan-cols" data-testid="plan-cols">
         <div className="plan-main" data-testid="plan-main">
+          {plan?.issue_repo && <p>Issue 作成先: {plan.issue_repo}</p>}
           {legacy && plan ? (
             <section aria-label="計画の本文" data-testid="plan-legacy-body">
               <h3>計画の本文</h3>

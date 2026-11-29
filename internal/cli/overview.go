@@ -84,6 +84,9 @@ func overviewText(ov *core.Overview) string {
 	}
 	fmt.Fprintf(&b, "バイナリのコミット: %s\n", commit)
 	fmt.Fprintf(&b, "いま進められること\n")
+	for _, st := range ov.FailedIssueClosures {
+		fmt.Fprintf(&b, "Issue クローズ失敗: %s %s (%s): %s\n  flywheel close-issue %s\n", st.Target, st.Title, st.URL, st.CloseError, st.Target)
+	}
 
 	var approvals, answers []core.Challenge
 	for _, c := range ov.NeedsHumanChallenges {
@@ -102,7 +105,7 @@ func overviewText(ov *core.Overview) string {
 	if ov.CycleWork != nil {
 		cycleWork = ov.CycleWork.Total
 	}
-	if len(approvals)+len(answers)+other+ingestable+cycleWork == 0 {
+	if len(approvals)+len(answers)+other+ingestable+cycleWork+len(ov.FailedIssueClosures) == 0 {
 		fmt.Fprintf(&b, "いま進められるものはありません\n")
 	}
 

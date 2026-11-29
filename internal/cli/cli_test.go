@@ -654,6 +654,7 @@ func TestDefaultCommands_MatchCLIContract(t *testing.T) {
 	wantSet["cycle stop"] = true
 	// 区切り S3a: 同じ理由で、`requirement create` を個別に足す（仕様は docs/features/request-to-plan-s3.md の「画面・API設計」）。
 	wantSet["requirement create"] = true
+	wantSet["close-issue"] = true
 	// 失敗の保留の「引き取る」: 同じ理由で、`task mark-done` を個別に足す。
 	wantSet["task mark-done"] = true
 	gotSet := map[string]bool{}

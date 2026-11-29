@@ -159,6 +159,7 @@ func newHandler(port int, fleet *Fleet, checks *checkCache, hub *eventHub, done 
 	mux.HandleFunc("/api/v1/workspaces/{name}/chat/sessions/{id}/resume", chatResumeHandler(chat))
 	mux.HandleFunc("/api/v1/workspaces/{name}/chat/sessions/{id}/transcript", chatTranscriptHandler(chat))
 	mux.HandleFunc("/api/v1/workspaces/{name}/challenges/{id}/holds/{hold}/answer", holdAnswerHandler(fleet, launch))
+	mux.HandleFunc("/api/v1/workspaces/{name}/close-issue/{id}", issueCloseHandler(fleet))
 	mux.HandleFunc("/api/v1/workspaces/{name}/ingest", ingestHandler(fleet, newGitHubIssueSource, launch))
 	mux.HandleFunc("/api/v1/workspaces/{name}/followups", followupsHandler(fleet))
 	mux.HandleFunc("/api/v1/workspaces/{name}/followups/done", followupsDoneHandler(fleet))

@@ -146,6 +146,8 @@ type j2Task struct {
 // 出力。plan のときは Size〜Spec が、uncertain のときは Question が、parent_direct のときは
 // Question と ParentDirectCriteria が有効である。
 type j2ValidatedOutput struct {
+	issueConn    *ConnectorsDeclaration
+	issueSources []SourceEntry
 	Verdict      J2Verdict
 	Summary      string
 	Size         JudgmentSize
@@ -1794,8 +1796,21 @@ func (s *Store) applyJ2PlanOnce(ctx context.Context, runIDDisplay, challengeIDDi
 			m.Mapped = true
 			return nil
 		}
-		if _, err := insertTaskPlanVersion(ctx, tc, body, &specText); err != nil {
+		repo, err := planIssueRepo(ctx, tc, v)
+		if err != nil {
 			return err
+		}
+		if repo != "" {
+			body += "\n\nIssue 作成先: " + repo
+		}
+		plan, err := insertTaskPlanVersion(ctx, tc, body, &specText)
+		if err != nil {
+			return err
+		}
+		if repo != "" {
+			if _, err := tc.tx.ExecContext(ctx, `UPDATE task_plan SET issue_repo=? WHERE challenge_id=? AND version=?`, repo, tc.id, plan.Version); err != nil {
+				return err
+			}
 		}
 		if err := addJ2Dependencies(ctx, tc, v.DependsOn); err != nil {
 			return err
@@ -1987,6 +2002,10 @@ func (s *Store) finalizeJ2Output(ctx context.Context, runIDDisplay, challengeIDD
 
 	switch validated.Verdict {
 	case J2VerdictPlan:
+		validated.issueConn = fin.Validation.Conn
+		if sources, err := LoadSourcesDeclaration(s.workspace); err == nil {
+			validated.issueSources = sources.Sources
+		}
 		pm, err := s.applyJ2Plan(ctx, runIDDisplay, challengeIDDisplay, formatJ2PlanBody(validated), validated)
 		if err != nil {
 			return j2Finalized{}, err

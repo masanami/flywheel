@@ -19,6 +19,7 @@ import type {
   HoldAnswerResponse,
   IngestAcceptedResponse,
   IngestRequest,
+  IssueLifecycle,
   ListCardResponse,
   LogResponse,
   NeedsHumanResponse,
@@ -155,6 +156,7 @@ export interface ChatApi {
 
 // 画面のボタンで受ける操作（いまの守りの CSRF つきの POST）。回答は保留の ID で指し、読んだときの照合の値を送る。
 export interface ScreenWriteApi {
+  closeIssue(name: string, target: string): Promise<IssueLifecycle | null>;
   answerHold(
     name: string,
     challengeId: string,
@@ -247,6 +249,10 @@ export const chatApi: ChatApi = {
 };
 
 const screenWriteApi: ScreenWriteApi = {
+  closeIssue: (name, target) =>
+    post<IssueLifecycle | null>(
+      `${ws(name)}/close-issue/${encodeURIComponent(target)}`,
+    ),
   answerHold: (name, challengeId, holdId, req) =>
     post<HoldAnswerResponse>(
       `${ws(name)}/challenges/${encodeURIComponent(challengeId)}/holds/${encodeURIComponent(holdId)}/answer`,
@@ -305,6 +311,7 @@ export const api: ApiClient = {
   chatSessions: (n) => impl.chatSessions(n),
   chatResume: (n, s) => impl.chatResume(n, s),
   chatTranscript: (n, s) => impl.chatTranscript(n, s),
+  closeIssue: (n, t) => impl.closeIssue(n, t),
   answerHold: (n, c, h, r) => impl.answerHold(n, c, h, r),
   ingest: (n, r) => impl.ingest(n, r),
   cycleStop: (n) => impl.cycleStop(n),

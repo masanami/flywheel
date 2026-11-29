@@ -69,7 +69,8 @@ var worklogReadOnlyCommands = map[string]bool{
 // 載せない」。成功しても作業ログを増やさないことを
 // TestWorklog_NoActivityMutationCommandsAddNoActivity で確かめる。
 var worklogNoActivityMutationCommands = map[string]bool{
-	"slot clear": true,
+	"close-issue": true,
+	"slot clear":  true,
 	// run（#102）は run・cycle・slot 表を書くが、それらの書き込みは作業ログに載せない。J3 と
 	// 委譲の失敗の結果（errored など）は課題の状態を変えない。結末 questions・blocked・
 	// completed の写像（保留・検証中）は経路 invoker の作業ログを残すので、この表の検査

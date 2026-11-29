@@ -212,6 +212,7 @@ type IrreversibleOperation struct {
 // ChallengeDetail は show が返す課題の全体像（人間記入欄・状態に加え、計画の
 // 全版・承認と差し戻しの記録・保留の記録・不可逆操作・GitHub Issue との対応）。
 type ChallengeDetail struct {
+	IssueLifecycle *IssueLifecycle
 	Challenge
 	Plans     []Plan
 	Approvals []Approval
@@ -1079,6 +1080,9 @@ func (s *Store) getChallenge(ctx context.Context, id string, reap bool) (*Challe
 			return err
 		}
 		if detail.SpecDraft, err = loadSpecDraft(ctx, tx, cid); err != nil {
+			return err
+		}
+		if detail.IssueLifecycle, err = loadIssueLifecycle(ctx, tx, cid, false); err != nil {
 			return err
 		}
 		if detail.Requirement, err = loadChallengeRequirement(ctx, tx, cid); err != nil {

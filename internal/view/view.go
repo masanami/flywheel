@@ -733,11 +733,12 @@ type ShowResponse struct {
 	// DirectCompletions は親が直接行った完了の記録（古い順。無ければ []）。1 件以上あることが「親が直接行った」印。
 	DirectCompletions []DirectCompletion `json:"direct_completions"`
 	// Followups は課題のフォローアップ（状態を問わず全部。無ければ []）。
-	Followups  []Followup   `json:"followups"`
-	Holds      []Hold       `json:"holds"`
-	Operations []Operation  `json:"operations"`
-	Pairs      []StagePair  `json:"pairs"`
-	Plans      []PlanDetail `json:"plans"`
+	Followups      []Followup           `json:"followups"`
+	Holds          []Hold               `json:"holds"`
+	IssueLifecycle *core.IssueLifecycle `json:"issue_lifecycle,omitempty"`
+	Operations     []Operation          `json:"operations"`
+	Pairs          []StagePair          `json:"pairs"`
+	Plans          []PlanDetail         `json:"plans"`
 	// ReleaseHeadChanges は承認待ちの release のうち、PR の head が J5 の検証の head から動いたものの評価
 	// （CLI の show だけが足す。GitHub を読めなかった release・head が動いていない release は載せない。無ければ出さない）。
 	ReleaseHeadChanges []ReleaseHeadChange `json:"release_head_changes,omitempty"`
@@ -760,6 +761,7 @@ type ShowResponse struct {
 // FromChallengeDetail は core.ChallengeDetail を ShowResponse へ変換する。
 func FromChallengeDetail(d *core.ChallengeDetail) ShowResponse {
 	return ShowResponse{
+		IssueLifecycle:       d.IssueLifecycle,
 		Additions:            FromTaskAdditions(d.Additions),
 		Approvals:            FromApprovals(d.Approvals),
 		Budget:               FromChallengeDetailBudget(d.Budget),

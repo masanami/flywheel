@@ -101,6 +101,12 @@ describe("画面のボタンの口", () => {
     ],
     ["サイクルを止める", () => api.cycleStop("w"), "/cycle/stop", undefined],
     [
+      "Issue クローズ再試行",
+      () => api.closeIssue("w", "RQ-1"),
+      "/close-issue/RQ-1",
+      undefined,
+    ],
+    [
       "許可の確認への答え",
       () => api.chatAnswer("w", 7, { decision: "allow" }),
       "/chat/prompts/7/answer",

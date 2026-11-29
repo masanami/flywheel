@@ -1,0 +1,244 @@
+package core
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// Only confirmed reflections count. Rejected completion's discarded releases
+// and superseded releases are no longer required; their current replacements
+// are checked independently. A closed unmerged PR is not a reflection.
+const reflectionIncomplete = `EXISTS (SELECT 1 FROM operation o WHERE o.challenge_id=c.id AND o.kind='release' AND NOT (o.state='executed' OR (o.state='closed' AND COALESCE(o.closed_reason,'') IN ('superseded','challenge_rejected','merged_outside'))))`
+const challengeCloseWhere = `c.status='done' AND ci.create_state='done' AND ci.close_state NOT IN ('done','skipped') AND ci.close_failures<3 AND sb.external_key=ci.external_key AND NOT ` + reflectionIncomplete
+const requirementCloseWhere = `ri.close_state NOT IN ('done','skipped') AND ri.close_failures<3 AND r.origin='issue' AND EXISTS(SELECT 1 FROM challenge c WHERE c.requirement_id=r.id AND c.status='done') AND NOT EXISTS(SELECT 1 FROM challenge c WHERE c.requirement_id=r.id AND (c.status NOT IN ('done','withdrawn') OR (c.status='done' AND ` + reflectionIncomplete + `)))`
+
+type issueCloseJob struct {
+	id                       int64
+	requirement              bool
+	key, marker, state, body string
+	failures                 int
+}
+
+func (j issueCloseJob) table() (string, string) {
+	if j.requirement {
+		return "requirement_issue", "requirement_id"
+	}
+	return "challenge_issue", "challenge_id"
+}
+
+func selectIssueCloseJobs(ctx context.Context, tx *sql.Tx) ([]issueCloseJob, error) {
+	var jobs []issueCloseJob
+	err := forEachRow(ctx, tx, `SELECT c.id,ci.external_key,ci.marker,ci.close_state,ci.close_failures FROM challenge_issue ci JOIN challenge c ON c.id=ci.challenge_id JOIN source_binding sb ON sb.challenge_id=c.id WHERE `+challengeCloseWhere+` ORDER BY c.id`, nil, func(rows *sql.Rows) error {
+		var j issueCloseJob
+		if err := rows.Scan(&j.id, &j.key, &j.marker, &j.state, &j.failures); err != nil {
+			return err
+		}
+		jobs = append(jobs, j)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	err = forEachRow(ctx, tx, `SELECT r.id,r.external_key,ri.marker,ri.close_state,ri.close_failures FROM requirement_issue ri JOIN requirement r ON r.id=ri.requirement_id WHERE `+requirementCloseWhere+` ORDER BY r.id`, nil, func(rows *sql.Rows) error {
+		j := issueCloseJob{requirement: true}
+		if err := rows.Scan(&j.id, &j.key, &j.marker, &j.state, &j.failures); err != nil {
+			return err
+		}
+		jobs = append(jobs, j)
+		return nil
+	})
+	return jobs, err
+}
+
+// Record only demands settled after the migration, whether or not all
+// reflections have landed yet. S3a demands resolved earlier are untouched.
+func registerRequirementIssue(ctx context.Context, tx *sql.Tx, id int64) error {
+	marker, err := newIssueMarker()
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO requirement_issue(requirement_id,marker) SELECT r.id,? FROM requirement r WHERE r.id=? AND r.origin='issue' AND r.external_key IS NOT NULL AND EXISTS(SELECT 1 FROM challenge c WHERE c.requirement_id=r.id AND c.status='done')`, marker, id)
+	return err
+}
+
+func (s *Store) closeJobBody(ctx context.Context, tx *sql.Tx, j issueCloseJob) (string, error) {
+	var b strings.Builder
+	if j.requirement {
+		b.WriteString("Flywheel の区切りごとの結果:\n\n")
+		err := forEachRow(ctx, tx, `SELECT c.title,c.status,COALESCE(sb.url,'') FROM challenge c LEFT JOIN source_binding sb ON sb.challenge_id=c.id WHERE c.requirement_id=? AND c.id NOT IN (SELECT COALESCE(origin_challenge_id,0) FROM requirement WHERE id=?) ORDER BY c.id`, []any{j.id, j.id}, func(rows *sql.Rows) error {
+			var title, status, url string
+			if err := rows.Scan(&title, &status, &url); err != nil {
+				return err
+			}
+			result := "完了"
+			if status == "withdrawn" {
+				result = "取り下げ"
+			}
+			if url == "" {
+				url = "Issue なし"
+			}
+			fmt.Fprintf(&b, "- %s: %s (%s)\n", title, result, url)
+			return nil
+		})
+		if err != nil {
+			return "", err
+		}
+	} else {
+		ch, err := loadChallenge(ctx, tx, j.id)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "Flywheel で課題を完了しました: %s\n\n%s\n\n反映済み PR:\n", ch.Title, ch.DoneCriteria)
+		n := 0
+		err = forEachRow(ctx, tx, `SELECT DISTINCT ref FROM operation WHERE challenge_id=? AND kind='release' AND (state='executed' OR (state='closed' AND closed_reason='merged_outside')) AND ref IS NOT NULL ORDER BY ref`, []any{j.id}, func(rows *sql.Rows) error {
+			var ref string
+			if err := rows.Scan(&ref); err != nil {
+				return err
+			}
+			if _, _, ok := parseReleasePullRequestRef(ref); ok {
+				fmt.Fprintf(&b, "- %s\n", ref)
+				n++
+			}
+			return nil
+		})
+		if err != nil {
+			return "", err
+		}
+		if n == 0 {
+			b.WriteString("- PR なし\n")
+		}
+	}
+	b.WriteString("\n" + strings.Replace(j.marker, " -->", ":close -->", 1))
+	return s.publicIssueText(b.String()), nil
+}
+
+func (s *Store) closeIssueEligible(ctx context.Context, j issueCloseJob) (bool, error) {
+	var ok bool
+	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		jobs, err := selectIssueCloseJobs(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for _, x := range jobs {
+			if x.id == j.id && x.requirement == j.requirement && x.key == j.key {
+				ok = true
+				break
+			}
+		}
+		return nil
+	})
+	return ok, err
+}
+func (s *Store) updateCloseJob(ctx context.Context, j issueCloseJob, state, message string, failures int) error {
+	table, key := j.table()
+	return s.db.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE `+table+` SET close_state=?,close_error=?,close_failures=? WHERE `+key+`=?`, state, message, failures, j.id)
+		return err
+	})
+}
+
+func (s *Store) processIssueClose(ctx context.Context, w IssueWriter, j issueCloseJob) error {
+	fail := func(reason string) error { return s.updateCloseJob(ctx, j, j.state, reason, j.failures+1) }
+	repo, number, ok := parseExternalKey(j.key)
+	if !ok {
+		return fail("Issue の対応が不正です")
+	}
+	thread, err := w.GetIssueThread(ctx, repo, number)
+	if err != nil {
+		return fail("Issue を確認できません: " + err.Error())
+	}
+	if !strings.EqualFold(thread.Issue.ExternalKey, j.key) {
+		return fail("Issue の対応を確認できません")
+	}
+	if !j.requirement && thread.Issue.State == "closed" {
+		return s.updateCloseJob(ctx, j, "done", "", 0)
+	}
+	marker := strings.Replace(j.marker, " -->", ":close -->", 1)
+	commented := false
+	for _, comment := range thread.Comments {
+		if strings.Contains(comment.Body, marker) {
+			commented = true
+			break
+		}
+	}
+	if j.state == "commented" {
+		commented = true
+	}
+	if !commented {
+		if j.state == "commenting" {
+			return fail("前回のコメントの結果が確認できません")
+		}
+		eligible, err := s.closeIssueEligible(ctx, j)
+		if err != nil || !eligible {
+			return err
+		}
+		claimed := false
+		table, key := j.table()
+		err = s.db.Write(ctx, func(tx *sql.Tx) error {
+			res, err := tx.ExecContext(ctx, `UPDATE `+table+` SET close_state='commenting' WHERE `+key+`=? AND close_state='pending'`, j.id)
+			if err != nil {
+				return err
+			}
+			n, err := res.RowsAffected()
+			claimed = n == 1
+			return err
+		})
+		if err != nil || !claimed {
+			return err
+		}
+		j.state = "commenting"
+		if err = w.CommentIssue(ctx, repo, number, j.body); err != nil {
+			if !errors.Is(err, ErrIssueWriteUncertain) {
+				j.state = "pending"
+			}
+			return fail("完了コメントに失敗: " + err.Error())
+		}
+	}
+	if err = s.updateCloseJob(ctx, j, "commented", "", j.failures); err != nil {
+		return err
+	}
+	j.state = "commented"
+	if thread.Issue.State != "closed" {
+		eligible, err := s.closeIssueEligible(ctx, j)
+		if err != nil || !eligible {
+			return err
+		}
+		if err = w.CloseIssue(ctx, repo, number); err != nil {
+			return fail("Issue クローズに失敗: " + err.Error())
+		}
+	}
+	return s.updateCloseJob(ctx, j, "done", "", 0)
+}
+
+func (s *Store) processIssueClosures(ctx context.Context, w IssueWriter) error {
+	if w == nil {
+		return nil
+	}
+	var jobs []issueCloseJob
+	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		var err error
+		jobs, err = selectIssueCloseJobs(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for i := range jobs {
+			jobs[i].body, err = s.closeJobBody(ctx, tx, jobs[i])
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, j := range jobs {
+		if err = s.processIssueClose(ctx, w, j); err != nil {
+			return err
+		}
+	}
+	return nil
+}

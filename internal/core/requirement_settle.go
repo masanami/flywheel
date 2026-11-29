@@ -85,6 +85,9 @@ func (s *Store) settleRequirement(ctx context.Context, actor string, t requireme
 			return err
 		}
 		marked = true
+		if err := registerRequirementIssue(ctx, tx, t.id); err != nil {
+			return err
+		}
 		if failed := s.removeRequirementEvidence(t.evidencePath); failed != nil {
 			if err := recordRequirementEvidenceCleanupFailed(rec, "requirement", t.id, t.evidencePath, failed); err != nil {
 				return err
