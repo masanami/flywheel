@@ -43,6 +43,9 @@ type Engine struct {
 	// DelegatedRun は claude の子の環境へ FLYWHEEL_DELEGATED_RUN として足す値（run の ID。空なら足さない）。
 	// claude でない子（つなぎのスクリプト・プラグインのスクリプト）の環境には足さない。
 	DelegatedRun string
+	// FailOnBudget が真なら、予算の上限で止まったステップを budget ゲートで待たせず、予約の結果 budget_exhausted・step_error
+	// の遷移に任せる（呼び出し元が失敗の結果を受けて扱うフロー）。
+	FailOnBudget bool
 	// GitBin・GhBin は workspace・pull-request 種類と pr-state の観測が起動する git・gh（空なら PATH のもの）。
 	GitBin string
 	GhBin  string
@@ -317,6 +320,9 @@ type result struct {
 	sessionID       string
 	modelsUsed      []string
 
+	// budgetStop は、予算の上限で止まり、失敗にせず budget ゲートで待たせるときの理由。
+	budgetStop *runstate.BudgetStop
+
 	// extra は step_finished の前に記録するイベント（workspace 種類・pull-request 種類の作業ツリーと PR の記録）。
 	extra []runstate.Event
 }
@@ -339,6 +345,10 @@ func (e *Engine) decide(st *runstate.State, u *runstate.Unit, step *workflow.Ste
 		Output: res.output, ExitCode: res.exitCode, Error: res.errText,
 		CostUSD: res.costUSD, CostUnknown: res.costUnknown, CostReportedUSD: res.costReportedUSD, SessionID: res.sessionID, ModelsUsed: res.modelsUsed,
 	}})
+	if res.budgetStop != nil {
+		// 遷移せず（現在のステップは変えない）、組み込みの budget ゲートで待たせる。
+		return append(evs, budgetGateEvent(u.Key, res.budgetStop)), nil
+	}
 	// 遷移の with が $steps.<このステップ> を読むとき、いま得た出力を使う。
 	cur := succeeded(u)
 	if !res.reserved {

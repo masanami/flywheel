@@ -65,6 +65,21 @@ type ContractRequestedAction struct {
 	// terminal は接続ツールの外の端末で人が解く必要があり resume では解けない。閉集合の外の値はそのまま持ち、
 	// 扱いは resolvableByTerminal が決める。
 	ResolvableBy string
+	// Budget は予算の上限の関門の止まった理由（ほかの待ちでは nil）。
+	Budget *ContractBudgetStop
+}
+
+// ContractBudgetStop は requested_action.budget: 予算の上限で止まったステップと、上げる額の案。json の名前は契約の出力と
+// contract_run.requested_budget の形。SpentUSD は止まった実行が使った額、LimitUSD はステップのいまの上限、SuggestedUSD は
+// ステップの新しい上限の案。StepCapped が真なら、新しい上限は LimitUSD を超える必要がある。
+type ContractBudgetStop struct {
+	Step         string  `json:"step"`
+	SpentUSD     float64 `json:"spent_usd"`
+	LimitUSD     float64 `json:"limit_usd"`
+	SuggestedUSD float64 `json:"suggested_usd"`
+	RunSpentUSD  float64 `json:"run_spent_usd"`
+	RunLimitUSD  float64 `json:"run_limit_usd"`
+	StepCapped   bool    `json:"step_capped"`
 }
 
 // 契約の requested_action.resolvable_by の値。
@@ -218,6 +233,9 @@ func validateContractStatus(st *ContractStatus, wantRunID string) string {
 		default:
 			return fmt.Sprintf("unknown requested_action.decider %q", ra.Decider)
 		}
+		if b := ra.Budget; b != nil && (ra.Kind != contractRequestedKindAnswer || b.Step == "" || !validBudgetAmount(b.SuggestedUSD)) {
+			return "requested_action.budget needs kind answer, a step and a suggested_usd"
+		}
 	}
 	for _, a := range st.Artifacts {
 		switch a.Kind {
@@ -354,6 +372,8 @@ type contractRunRow struct {
 	RequestedKind, RequestedDecider, RequestedText string
 	// RequestedResolvableBy は最後に読んだ求められた操作の resolvable_by（無ければ空）。
 	RequestedResolvableBy string
+	// RequestedBudget は最後に読んだ求められた操作の budget（予算の上限の関門でなければ nil）。
+	RequestedBudget *ContractBudgetStop
 	// WorkDir は start を実行した作業ディレクトリ（0023 より前に始めた run は空）。
 	WorkDir string
 	// TaskID は結び付くタスクの内部整数 ID（0026。nil は NULL）。
@@ -410,15 +430,20 @@ func contractReviewWaitingOpenTx(ctx context.Context, tx *sql.Tx, challengeID, t
 const contractRunSelect = `SELECT id, challenge_id, connector_id, external_run_id, state, summary, cost_usd, max_budget_usd,
 	COALESCE(requested_kind, ''), COALESCE(requested_decider, ''), COALESCE(requested_text, ''), COALESCE(requested_resolvable_by, ''), COALESCE(work_dir, ''), task_id,
 	kind, operation_id, COALESCE(land_ref, ''), land_delivered, start_run_id, COALESCE(verified_ref, ''),
-	COALESCE(fix_pending_ref, ''), COALESCE(fix_verified_ref, ''), COALESCE(fix_rejected_ref, '') FROM contract_run`
+	COALESCE(fix_pending_ref, ''), COALESCE(fix_verified_ref, ''), COALESCE(fix_rejected_ref, ''), COALESCE(requested_budget, '') FROM contract_run`
 
 func scanContractRun(row interface{ Scan(...any) error }) (*contractRunRow, error) {
 	var r contractRunRow
 	var state string
 	var taskID, opID sql.NullInt64
+	var budget string
 	if err := row.Scan(&r.ID, &r.ChallengeID, &r.ConnectorID, &r.ExternalRunID, &state, &r.Summary, &r.CostMicros, &r.MaxBudget,
 		&r.RequestedKind, &r.RequestedDecider, &r.RequestedText, &r.RequestedResolvableBy, &r.WorkDir, &taskID,
-		&r.Kind, &opID, &r.LandRef, &r.LandDelivered, &r.StartRunID, &r.VerifiedRef, &r.FixPendingRef, &r.FixVerifiedRef, &r.FixRejectedRef); err != nil {
+		&r.Kind, &opID, &r.LandRef, &r.LandDelivered, &r.StartRunID, &r.VerifiedRef, &r.FixPendingRef, &r.FixVerifiedRef, &r.FixRejectedRef, &budget); err != nil {
+		return nil, err
+	}
+	var err error
+	if r.RequestedBudget, err = decodeContractBudget(budget); err != nil {
 		return nil, err
 	}
 	if opID.Valid {
@@ -1466,6 +1491,12 @@ func (s *Store) writeContractRunRecord(ctx context.Context, tx *sql.Tx, c contra
 	if err != nil {
 		return err
 	}
+	var budget any
+	if ra := st.RequestedAction; ra != nil {
+		if budget, err = encodeContractBudget(ra.Budget); err != nil {
+			return err
+		}
+	}
 	var opts any
 	if ra := st.RequestedAction; ra != nil && len(ra.Options) > 0 {
 		b, err := json.Marshal(ra.Options)
@@ -1475,8 +1506,8 @@ func (s *Store) writeContractRunRecord(ctx context.Context, tx *sql.Tx, c contra
 		opts = string(b)
 	}
 	_, err = tx.ExecContext(ctx,
-		`UPDATE contract_run SET facts = ?, requested_options = ?, content_ref = ? WHERE id = ?`,
-		facts, opts, nullableTextColumn(reviewContentRef(st.Artifacts)), rowID)
+		`UPDATE contract_run SET facts = ?, requested_options = ?, requested_budget = ?, content_ref = ? WHERE id = ?`,
+		facts, opts, budget, nullableTextColumn(reviewContentRef(st.Artifacts)), rowID)
 	if err != nil {
 		return err
 	}

@@ -155,7 +155,7 @@ steps:
     effort: $efforts.quick
     session: continue:implement
     output: schemas/commit-result.json
-    budget_usd: 2
+    budget_usd: 5
     timeout: 30m
     on: { committed: sync, failure: { fail: commit } }
 

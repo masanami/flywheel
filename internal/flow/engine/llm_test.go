@@ -340,9 +340,7 @@ func TestBudgetGrantAndExhaustion(t *testing.T) {
 		t.Fatalf("budget = %+v", b)
 	}
 	st = mustResolve(t, e, input("respond"))
-	if st.Status != runstate.StatusFailed || st.Reason != "budget_exhausted" {
-		t.Fatalf("status = %s (%s)", st.Status, st.Reason)
-	}
+	budgetGate(t, st)
 	if n := f.calls(); n != 2 {
 		t.Fatalf("claude was called %d times; with 0.1 USD left it must not be launched", n)
 	}
@@ -389,7 +387,7 @@ func TestUnknownCostIsChargedAtTheGrantedCap(t *testing.T) {
 		{"not JSON", 0, "this is not json", "invalid_output"},
 		{"non-zero exit with a cost", 1, claudeResult("pass", 0.5), "step_error"},
 		{"non-zero exit with a cost above the cap", 1, claudeResult("pass", 2.3), "step_error"},
-		{"error result", 0, strings.Replace(claudeResult("pass", 0.5), `"subtype":"success","is_error":false`, `"subtype":"error_max_budget_usd","is_error":true`, 1), "step_error"},
+		{"error result", 0, strings.Replace(claudeResult("pass", 0.5), `"subtype":"success","is_error":false`, `"subtype":"error_during_execution","is_error":true`, 1), "step_error"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

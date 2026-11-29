@@ -25,6 +25,8 @@ const (
 	// contractWaitSupervisor はスーパーバイザーが先に受ける待ち（kind が answer で、ターミナルで人が解く待ちでない。答える者は問わない）。
 	// スーパーバイザーが答えるか、オーナーへ上げる。
 	contractWaitSupervisor
+	// contractWaitBudget は予算の上限の関門。スーパーバイザーが上げて続けるか、オーナーの保留へ写す。
+	contractWaitBudget
 )
 
 // contractWaitDestination は求められた操作の写し先を決める 1 か所。
@@ -36,6 +38,9 @@ const (
 func contractWaitDestination(ra *ContractRequestedAction, artifacts []ContractArtifact) contractWaitDest {
 	if ra == nil || ra.Kind == contractRequestedKindObserve {
 		return contractWaitObserve
+	}
+	if ra.Budget != nil {
+		return contractWaitBudget
 	}
 	if ra.Kind == contractRequestedKindReview && hasReviewableArtifact(artifacts) {
 		return contractWaitReview
@@ -156,6 +161,8 @@ func (s *Store) afterContractRead(ctx context.Context, rep *ContractRunReport, c
 		switch dest {
 		case contractWaitReview:
 			return s.receiveContractReview(ctx, rep, connector, rs)
+		case contractWaitBudget:
+			return s.afterContractBudgetStop(ctx, rep, rs)
 		case contractWaitOwnerHold:
 		default:
 			return nil
@@ -495,6 +502,16 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 		}
 		answer, resume = contractAnswer{Choice: a}, ok
 	}
+	// 予算の上限の関門への回答は、契約の答え（上げる額・やめる）へ読み替える。読めない・枠に収まらない回答は送らず、
+	// 状態を読み直してから理由を添えて問い直す。
+	stopNote, budgetRefusal := "", ""
+	if resume && row.RequestedBudget != nil && !resolvableByTerminal(row.RequestedResolvableBy) {
+		br, err := s.applyBudgetAnswer(ctx, row, in.AgentDecl, answer.Choice)
+		if err != nil {
+			return nil, err
+		}
+		answer, resume, stopNote, budgetRefusal = br.Answer, br.Refusal == "", br.StopNote, br.Refusal
+	}
 	integ, err := s.integrationTaskRun(ctx, row)
 	if err != nil {
 		return nil, err
@@ -513,7 +530,7 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 	workDir := existingContractWorkDir(row, in.WorkDir)
 	// 上げる依頼（kind が reflect）は、終わりを読んでも終わった記録にしない（保留を立てる書き込み〔holdReflectEnded〕が終わった記録にする。
 	// 書き込みが途中で失敗したら、次の状態の確認が同じ終わりを読み直してやり直す）。
-	rep, err := s.runExistingContractCommandWith(ctx, in.Client, in.AgentDecl, workDir, row, name, command, planVersion, cycleID, "", nil, row.Kind == contractRunKindReflect)
+	rep, err := s.runExistingContractCommandWith(ctx, in.Client, in.AgentDecl, workDir, row, name, command, planVersion, cycleID, stopNote, nil, row.Kind == contractRunKindReflect)
 	if err != nil {
 		return nil, err
 	}
@@ -535,13 +552,19 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 		rep.Held = held
 		return rep, err
 	}
+	if budgetRefusal != "" && rep.Result == RunResultSucceeded && !rep.Held && rep.State == ContractStateWaiting &&
+		rep.RequestedAction != nil && rep.RequestedAction.Budget != nil {
+		return rep, s.holdContractBudgetStop(ctx, rep, budgetRefusal, in.AgentDecl)
+	}
 	if !skipRead {
 		if err := s.afterContractRead(ctx, rep, connector, in.releaseSource()); err != nil {
 			return nil, err
 		}
 	}
 	// 上げる依頼は、予算の上限での中止をしない。
-	if row.Kind != contractRunKindReflect && rep.Result == RunResultSucceeded && !rep.State.Terminal() && !rep.Held {
+	// 予算の上限の関門で待つ run は費用が増えないので、中止しない（上げるかは関門の扱いが決める）。
+	atBudgetGate := rep.State == ContractStateWaiting && contractWaitDestination(rep.RequestedAction, rep.Artifacts) == contractWaitBudget
+	if row.Kind != contractRunKindReflect && rep.Result == RunResultSucceeded && !rep.State.Terminal() && !rep.Held && !atBudgetGate {
 		if err := s.cancelOverBudget(ctx, in, row, connector, binding, planVersion, cycleID, rep); err != nil {
 			return nil, err
 		}
@@ -552,6 +575,10 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 	}
 	if !resume && rep.PendingRespond != nil && !rep.Held && !rep.State.Terminal() {
 		return s.respondToReview(ctx, in, row, connector, binding, planVersion, cycleID, rep)
+	}
+	if !resume && canRouteToSupervisor(in.Judgment, in.AgentDecl) && rep.Result == RunResultSucceeded && !rep.Held && rep.State == ContractStateWaiting &&
+		contractWaitDestination(rep.RequestedAction, rep.Artifacts) == contractWaitBudget {
+		return s.raiseBudgetAsSupervisor(ctx, in, row, connector, binding, planVersion, cycleID, rep)
 	}
 	if !resume && canRouteToSupervisor(in.Judgment, in.AgentDecl) && rep.Result == RunResultSucceeded && !rep.Held && rep.State == ContractStateWaiting &&
 		waitsForSupervisor(rep.RequestedAction, rep.Artifacts) {
