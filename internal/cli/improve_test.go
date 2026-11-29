@@ -62,26 +62,22 @@ func writeImproveThreshold(t *testing.T, ws string, n int) {
 }
 
 // `improve` の名前と書式（位置引数なし・必須のフラグなし）が m4.5 の §IF / API の表のとおりであること。
-func TestImproveCommand_MatchesM45IFAPITable(t *testing.T) {
+func TestImproveCommand_MatchesM45CLIContract(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "features", "m4.5-learning-and-self-improvement.md"))
-	if err != nil {
-		t.Fatalf("read m4.5 spec: %v", err)
-	}
-	sigs, ok := parseIFAPISignatures(t, string(data))["improve"]
+	sigs, ok := expectedCLISignatures("learning")["improve"]
 	if !ok || len(sigs) != 1 {
-		t.Fatalf("m4.5 spec's IF/API table has %d `improve` rows, want 1", len(sigs))
+		t.Fatalf("m4.5 spec's CLI contract has %d `improve` rows, want 1", len(sigs))
 	}
 	cmd, ok := registeredCommands()["improve"]
 	if !ok {
 		t.Fatal("improve is not registered in defaultCommands()")
 	}
 	if cmd.MinPositional != sigs[0].minPositional || cmd.MaxPositional != 0 {
-		t.Errorf("improve: Min/MaxPositional = %d/%d, IF/API table says min %d and none", cmd.MinPositional, cmd.MaxPositional, sigs[0].minPositional)
+		t.Errorf("improve: Min/MaxPositional = %d/%d, CLI contract says min %d and none", cmd.MinPositional, cmd.MaxPositional, sigs[0].minPositional)
 	}
 	for _, f := range cmd.Flags {
 		if f.Required {
-			t.Errorf("improve has required flag %q, IF/API table says none", f.Name)
+			t.Errorf("improve has required flag %q, CLI contract says none", f.Name)
 		}
 	}
 }
@@ -90,7 +86,7 @@ func TestImproveCommand_MatchesM45IFAPITable(t *testing.T) {
 // run ごとの {created, linked, result, run_id} を返す。経路はどの層も Issue。起票した課題は未分類。
 func TestImprove_WithoutConnectors_CallsJ8AndFilesAnUnclassifiedImprovementChallenge(t *testing.T) {
 	parallelTools(t, false)
-	m45SpecLine(t, "`.flywheel/connectors.json` が無くても、`improve` の段と `flywheel improve` は J8 を呼ぶ")
+
 	ws := setupWorkspaceWithPosition(t)
 	if _, err := os.Stat(filepath.Join(ws, ".flywheel", "connectors.json")); err == nil {
 		t.Fatal("fixture unexpectedly has connectors.json")
@@ -99,7 +95,7 @@ func TestImprove_WithoutConnectors_CallsJ8AndFilesAnUnclassifiedImprovementChall
 	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{j8Route("T", occ...)}, "")
 
 	doc := runJSON(t, ws, "improve")
-	assertDocumentedJSON(t, loadDocumentedJSON(t), "improve", doc)
+	assertJSONContract(t, loadJSONContract(t), "improve", doc)
 	pm := doc["phase"].(map[string]any)
 	if pm["phase"] != "improve" || pm["skipped"] != false {
 		t.Fatalf("phase = %v, want improve and not skipped", pm)
@@ -131,12 +127,12 @@ func TestImprove_WithoutConnectors_CallsJ8AndFilesAnUnclassifiedImprovementChall
 // AC-327・M45P26: 起動の件数が 0 なら J8 を呼ばず、skipped は偽で items は空。
 func TestImprove_NoTriggeringOccurrences_DoesNotCallJ8(t *testing.T) {
 	parallelTools(t, false)
-	m45SpecLine(t, "J8 を呼ばなかった `improve` の段は、`skipped` が偽で、`items` が空である")
+
 	ws := setupWorkspaceWithPosition(t)
 	argvLog, _ := putFakeClaudeOnPATH(t, fakeClaudeOpts{Stdout: `{"is_error":false}`})
 
 	doc := runJSON(t, ws, "improve")
-	assertDocumentedJSON(t, loadDocumentedJSON(t), "improve", doc)
+	assertJSONContract(t, loadJSONContract(t), "improve", doc)
 	pm := doc["phase"].(map[string]any)
 	if pm["skipped"] != false || len(phaseItems(t, pm)) != 0 || len(phaseNotStarted(t, pm)) != 0 {
 		t.Errorf("phase = %v, want skipped=false with no items", pm)
@@ -163,7 +159,7 @@ func TestImprove_ClaudeNotOnPATH_InvokerUnavailable_AndRejectsPositional(t *test
 // AC-329: improve は端末を求めない（標準入力が端末でなくても動く）。委譲の子の環境（M3H13 の目印）では、
 // ほかのコマンドと同じく拒否される。
 func TestImprove_NeedsNoTerminal_AndIsRejectedInDelegatedChildEnvironment(t *testing.T) {
-	m45SpecLine(t, "`flywheel improve` は端末を求めない")
+
 	ws := setupWorkspaceWithPosition(t)
 	putFakeClaudeOnPATH(t, fakeClaudeOpts{Stdout: `{"is_error":false}`})
 	var stdout, stderr bytes.Buffer
@@ -205,7 +201,7 @@ func TestCycle_ImprovePhaseIsLast_CallsJ8OnlyAtThreshold(t *testing.T) {
 	if _, err := os.Stat(argvLog); err == nil {
 		t.Error("J8 was called below the threshold")
 	}
-	assertDocumentedCycle(t, loadDocumentedJSON(t), doc)
+	assertCycleContract(t, loadJSONContract(t), doc)
 
 	// 2 件目の発生でしきい値に達すると、次の周の improve の段は J8 を 1 回呼ぶ。
 	occ = append(occ, addJ8OccurrencesFor(t, ws, challengeIDToInternalID(t, "C-1"), 2, 1)...)
@@ -217,14 +213,14 @@ func TestCycle_ImprovePhaseIsLast_CallsJ8OnlyAtThreshold(t *testing.T) {
 	if last["phase"] != "improve" || len(items) != 1 || items[0]["result"] != "succeeded" {
 		t.Fatalf("last phase = %v, want one succeeded J8 run at the threshold", last)
 	}
-	assertDocumentedCycle(t, loadDocumentedJSON(t), doc)
+	assertCycleContract(t, loadJSONContract(t), doc)
 }
 
 // AC-354・AC-355: 起票した改修課題は次の周の分類の段（J1）の対象になる。計画と完了の承認は、ほかの課題と同じ
 // 種類（plan・completion）で記録される。
 func TestCycle_FiledImprovementChallengeIsClassifiedNextCycle_AndUsesPlanAndCompletionApprovals(t *testing.T) {
 	parallelTools(t, false)
-	m45SpecLine(t, "起票した改修課題は、次の `cycle` の分類の段で J1 の対象になる")
+
 	ws := setupWorkspaceWithPosition(t)
 	writeImproveThreshold(t, ws, 1)
 	occ := addJ8Occurrences(t, ws, 1)
@@ -278,7 +274,7 @@ func TestCycle_FiledImprovementChallengeIsClassifiedNextCycle_AndUsesPlanAndComp
 // not_started（failure_limit）で示す。手動の improve には上限を当てない。
 func TestImprove_FailureLimit_StopsOnlyTheCyclePhase(t *testing.T) {
 	parallelTools(t, false)
-	m45SpecLine(t, "この `not_started` の要素は `challenge_id` を持たない")
+
 	ws := setupWorkspaceWithPosition(t)
 	writeImproveThreshold(t, ws, 1)
 	addJ8Occurrences(t, ws, 1)
@@ -304,7 +300,7 @@ func TestImprove_FailureLimit_StopsOnlyTheCyclePhase(t *testing.T) {
 	if _, has := ns[0]["challenge_id"]; has {
 		t.Errorf("failure_limit not_started has challenge_id: %v", ns[0])
 	}
-	assertDocumentedCycle(t, loadDocumentedJSON(t), doc)
+	assertCycleContract(t, loadJSONContract(t), doc)
 
 	// 手動の improve には上限を当てない（J8 を呼ぶ）。
 	pm := runJSON(t, ws, "improve")["phase"].(map[string]any)

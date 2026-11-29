@@ -10,7 +10,7 @@ import (
 
 // このファイルは #72（親要件チケット #51 §上流の更新の観測と既読）の
 // 受入基準のうち、CLI レベルの `mark-read` 固有の項目（AC-137・AC-138）を
-// 検証する。jsondoc（AC-162）は allcommands_test.go・jsondoc_test.go が
+// 検証する。jsondoc（AC-162）は allcommands_test.go・json_contract_test.go が
 // `allCommandSuccessCases["mark-read"]` 経由で検証する。
 
 func bindUnreadChallengeForMarkRead(t *testing.T, ws string) string {

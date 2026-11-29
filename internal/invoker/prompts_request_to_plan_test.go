@@ -1,9 +1,6 @@
 package invoker
 
 import (
-	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -151,16 +148,6 @@ func TestJ2Prompt_LimitIsWithinTheCap(t *testing.T) {
 	if limit := judgmentPromptLimit["j2.md"]; limit > 21504 {
 		t.Errorf("j2.md limit %d bytes, want <= 21504", limit)
 	}
-}
-
-// docs/features/m3-invoker-delegation.md の分量の記述は、j2.md のいまの上限を書く。
-func TestJ2Prompt_LimitIsDocumentedInTheM3Spec(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "features", "m3-invoker-delegation.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	line := promptLine(t, string(data), "- [ ] 指示文の分量の上限をテストで固定する")
-	requirePhrases(t, "the size limit line of the m3 spec", line, fmt.Sprintf("J2: %d バイト", judgmentPromptLimit["j2.md"]))
 }
 
 // 対話の欄は、仕様づくりのスキルの後に Issue を作らず、仕様の文書の場所を課題へ渡す。

@@ -1,9 +1,6 @@
 package invoker
 
 import (
-	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -217,17 +214,4 @@ func TestChatPrompt_LimitIsRaisedByTheAddedSection(t *testing.T) {
 	if got, want := judgmentPromptLimit[chatPromptFile], chatBaseLimit+added; got != want {
 		t.Errorf("chat.md limit %d bytes, want %d (%d + %d)", got, want, chatBaseLimit, added)
 	}
-}
-
-// AC-248
-func TestSliceSplitPromptLimitsAreDocumentedInTheM3Spec(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "features", "m3-invoker-delegation.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	line := promptLine(t, string(data), "- [ ] 指示文の分量の上限をテストで固定する")
-	requirePhrases(t, "the size limit line of the m3 spec", line,
-		fmt.Sprintf("J1: %d バイト", judgmentPromptLimit["j1.md"]),
-		fmt.Sprintf("J10: %d バイト", judgmentPromptLimit["j10.md"]),
-		fmt.Sprintf("対話の欄の指示文（`chat.md`）: %d バイト", judgmentPromptLimit[chatPromptFile]))
 }

@@ -449,19 +449,6 @@ func TestAssetsImportOnlyStandardLibrary(t *testing.T) {
 	}
 }
 
-// AC-6: 写した先のディレクトリの文書に、写した元のリポジトリとコミットが書かれている。
-func TestReadmeNamesTheSource(t *testing.T) {
-	b, err := os.ReadFile("../README.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"masanami/claude-harness", "b4d6154"} {
-		if !strings.Contains(string(b), want) {
-			t.Errorf("internal/flow/README.md does not mention %q", want)
-		}
-	}
-}
-
 // AC-133: 埋め込んだ ticket・ticket-light・reflect のどのステップも tools を持たない。
 func TestEmbeddedFlowsDeclareNoTools(t *testing.T) {
 	l, err := assets.Ensure(assets.FS, filepath.Join(t.TempDir(), "runtime", "test"))

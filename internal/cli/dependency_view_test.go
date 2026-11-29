@@ -156,7 +156,7 @@ func TestText_ShowAndStatusDependencyLines(t *testing.T) {
 // 依存・循環のある実出力の要素（dependencies・unmet_dependencies の要素）も、仕様の表から読んだ形と照合する。
 func TestDocumentedShape_DependencyElementsAreCheckedAgainstSpec(t *testing.T) {
 	t.Parallel()
-	doc := loadDocumentedJSON(t)
+	doc := loadJSONContract(t)
 	ws := initializedWorkspace(t)
 	a, b, c := createForCase(t, ws), createForCase(t, ws), createForCase(t, ws)
 	runJSON(t, ws, "dep", "add", a, b)
@@ -166,9 +166,9 @@ func TestDocumentedShape_DependencyElementsAreCheckedAgainstSpec(t *testing.T) {
 	if len(anySlice(t, show["challenge"].(map[string]any)["dependencies"], "dependencies")) != 1 {
 		t.Fatal("fixture must have a dependency, or the element check runs zero times")
 	}
-	assertDocumentedJSON(t, doc, "show", show)
+	assertJSONContract(t, doc, "show", show)
 	status := runJSON(t, ws, "status")
-	assertDocumentedJSON(t, doc, "status", status)
+	assertJSONContract(t, doc, "status", status)
 	n := 0
 	for _, v := range anySlice(t, status["actionable"].(map[string]any)["challenges"], "challenges") {
 		n += len(anySlice(t, v.(map[string]any)["unmet_dependencies"], "unmet_dependencies"))

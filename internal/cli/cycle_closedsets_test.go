@@ -3,7 +3,6 @@ package cli
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -17,43 +16,6 @@ import (
 //   - 表 ⊆ 実装: 仕様の閉集合の全ての値が、実際の出力に少なくとも 1 回は現れる
 //   - 仕様の列挙・core の定義・実際の出力の 3 者が一致する
 // ingest_result_closed_set_test.go の AC-95 と同じ形。
-
-var backtickSpanRe = regexp.MustCompile("`([^`]+)`")
-
-// m3SpecLine は m3-invoker-delegation.md の、contains を全て含む最初の行を返す。
-func m3SpecLine(t *testing.T, contains ...string) string {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "features", "m3-invoker-delegation.md"))
-	if err != nil {
-		t.Fatalf("read m3 spec: %v", err)
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		ok := true
-		for _, c := range contains {
-			if !strings.Contains(line, c) {
-				ok = false
-				break
-			}
-		}
-		if ok {
-			return line
-		}
-	}
-	t.Fatalf("m3 spec has no line containing %q", contains)
-	return ""
-}
-
-// pipeSet は "a | b | c" を集合（ソート済み）へ分ける。
-func pipeSet(s string) []string {
-	var out []string
-	for _, part := range strings.Split(s, "|") {
-		if v := strings.TrimSpace(part); v != "" {
-			out = append(out, v)
-		}
-	}
-	sort.Strings(out)
-	return out
-}
 
 func sortedStrings(in []string) []string {
 	out := append([]string(nil), in...)
@@ -114,26 +76,7 @@ func distinctJ1RunResults(t *testing.T, ws string) []string {
 // 同じ値を実際の周の対象の選択で観測している（coreObservedReasons に、その根拠のテストを置く）。
 func TestCycle_NotStartedReasonsAreTheClosedSetInBothDirections(t *testing.T) {
 	parallelTools(t, false)
-	line := m3SpecLine(t, "`not_started[].reason` は", "S1 は ")
-	spans := backtickSpanRe.FindAllStringSubmatch(line, -1)
-	if len(spans) < 2 {
-		t.Fatalf("expected the field name and the closed set as backtick spans in %q", line)
-	}
-	// 行の最初の span は `not_started[].reason` 自身、2 番目が S2 の全体の閉集合。
-	spec := pipeSet(spans[1][1])
-	// M4.5 が足す理由（S1: in_progress・not_executable、S2: dependency、S3: not_learnable）は m4.5 の仕様の行から読む。
-	spec = append(spec, m45AddedNotStartedReasons(t)...)
-	// 直列化グループの廃止（docs/features/core-redesign.md）で外した理由は、仕様の当時の記録には残るが、実装の閉集合には無い。
-	spec = withoutStrings(spec, "serialized", "prediction_limit")
-	// タスクを単位にする委譲（docs/features/core-redesign.md の区切り S2a）が足した理由。M3 の仕様の行には無い。
-	spec = append(spec, "integration_unavailable", "no_tasks")
-	// 反映の段（S3a）が足した理由。直前の試行が waiting_outside の反映の操作を、試行の行を増やさず飛ばす。
-	spec = append(spec, "waiting_outside")
-	// 仕様の下書きを入れるタスクの起動の前の読み直し（docs/features/request-to-plan.md の S2a）が足した理由。
-	spec = append(spec, "spec_draft_changed")
-	// 区切りを分ける途中の課題を指定した plan（docs/features/request-to-plan-s3.md）が足した理由。
-	spec = append(spec, "slice_split_pending")
-	sort.Strings(spec)
+	spec := sortedStrings(strings.Fields("cycle_budget rate_limited run_budget slot_unavailable failure_limit rework_limit upstream_fetch_failed waiting_external plan_unavailable spec_unreadable in_progress not_executable dependency not_learnable upstream_closed upstream_missing out_of_policy integration_unavailable no_tasks waiting_outside spec_draft_changed slice_split_pending"))
 
 	var impl []string
 	for _, r := range core.NotStartedReasonValues() {
@@ -182,7 +125,7 @@ func TestCycle_NotStartedReasonsAreTheClosedSetInBothDirections(t *testing.T) {
 		observed[r] = true
 	}
 	observe := func(doc map[string]any) {
-		assertDocumentedCycle(t, loadDocumentedJSON(t), doc)
+		assertCycleContract(t, loadJSONContract(t), doc)
 		for _, p := range doc["phases"].([]any) {
 			ns, _ := p.(map[string]any)["not_started"].([]any)
 			for _, n := range ns {
@@ -246,7 +189,7 @@ func TestCycle_NotStartedReasonsAreTheClosedSetInBothDirections(t *testing.T) {
 		// ID を指定した plan --auto だけが出す（cycle の計画の段は、区切りを分ける途中の課題を黙って除く）。
 		ws, id := setupPendingSliceSplit(t)
 		pm := runJSON(t, ws, "plan", "--auto", id)["phase"].(map[string]any)
-		assertDocumentedPhase(t, loadDocumentedJSON(t), "plan", pm)
+		assertPhaseContract(t, loadJSONContract(t), "plan", pm)
 		for _, n := range phaseNotStarted(t, pm) {
 			observed[n["reason"].(string)] = true
 		}
@@ -257,7 +200,7 @@ func TestCycle_NotStartedReasonsAreTheClosedSetInBothDirections(t *testing.T) {
 		id, _ := newLearnableForCase(t, ws, "in_progress", 1)
 		putRoutedFakeClaudeOnPATH(t, nil, "")
 		pm := runJSON(t, ws, "learn", id)["phase"].(map[string]any)
-		assertDocumentedPhase(t, loadDocumentedJSON(t), "learn", pm)
+		assertPhaseContract(t, loadJSONContract(t), "learn", pm)
 		for _, n := range phaseNotStarted(t, pm) {
 			observed[n["reason"].(string)] = true
 		}
@@ -275,14 +218,9 @@ func TestCycle_NotStartedReasonsAreTheClosedSetInBothDirections(t *testing.T) {
 // AC-164: run の結果の値は launch_failed | timed_out | malformed | budget_exhausted | errored |
 // invalid_output | succeeded | interrupted の閉集合に限られる（仕様・core の定義・実際の run の
 // 結果を双方向に照合する）。
-func TestRunResults_AreTheDocumentedClosedSetInBothDirections(t *testing.T) {
+func TestRunResults_AreTheExpectedClosedSetInBothDirections(t *testing.T) {
 	parallelTools(t, false)
-	line := m3SpecLine(t, "run の結果の値は `", "閉集合に限られる")
-	m := backtickSpanRe.FindStringSubmatch(line)
-	if m == nil {
-		t.Fatalf("no backtick span in %q", line)
-	}
-	spec := pipeSet(m[1])
+	spec := sortedStrings(strings.Fields("launch_failed timed_out malformed budget_exhausted errored invalid_output succeeded interrupted"))
 
 	var impl []string
 	for _, r := range core.RunResultValues() {
@@ -405,72 +343,13 @@ func notStartedConstFor(reason string) string {
 	return "?"
 }
 
-// m45SpecLine は m4.5-learning-and-self-improvement.md の、contains を全て含む最初の行を返す。
-func m45SpecLine(t *testing.T, contains ...string) string {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "features", "m4.5-learning-and-self-improvement.md"))
-	if err != nil {
-		t.Fatalf("read m4.5 spec: %v", err)
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		ok := true
-		for _, c := range contains {
-			if !strings.Contains(line, c) {
-				ok = false
-				break
-			}
-		}
-		if ok {
-			return line
-		}
-	}
-	t.Fatalf("m4.5 spec has no line containing %q", contains)
-	return ""
-}
-
-// m45AddedNotStartedReasons は m4.5 の仕様が足す not_started の理由（S1: in_progress・not_executable、
-// S2: dependency、S3: not_learnable）と、M5 の仕様が #440 で足す理由（upstream_closed・upstream_missing・
-// out_of_policy）を返す。
-func m45AddedNotStartedReasons(t *testing.T) []string {
-	t.Helper()
-	s2 := m45SpecLine(t, "`dependency`（S2）を足す")
-	if !strings.Contains(s2, "`dependency`（S2）を足す") {
-		t.Fatalf("m4.5 spec does not add dependency in S2: %q", s2)
-	}
-	line := m45SpecLine(t, "`not_started` の理由に、", "（S1）")
-	head, _, _ := strings.Cut(line, "を足す（S1）")
-	var out []string
-	for _, sp := range regexp.MustCompile("`([a-z_]+)`（").FindAllStringSubmatch(head, -1) {
-		out = append(out, sp[1])
-	}
-	if !equalStringSlices(sortedStrings(out), []string{"in_progress", "not_executable"}) {
-		t.Fatalf("m4.5 spec's added not_started reasons = %v, want in_progress and not_executable", out)
-	}
-	// S3: ID を指定した learn の課題が対象の条件を満たさないときの理由。
-	s3 := m45SpecLine(t, "J6 を呼ばず `not_started` に理由 `not_learnable` で示す")
-	if !strings.Contains(s3, "`flywheel learn <C-ID>`") {
-		t.Fatalf("m4.5 spec does not add not_learnable for flywheel learn <C-ID>: %q", s3)
-	}
-	out = append(out, "dependency", "not_learnable")
-	// #440: 取り込み元の食い違いで周の対象から外した理由（M5 の仕様の「前段の仕様との関係」）。
-	l440 := m5SpecLine(t, "`not_started` の理由の閉集合に", "#440")
-	var added []string
-	for _, sp := range regexp.MustCompile("`([a-z_]+)`（#440）").FindAllStringSubmatch(l440, -1) {
-		added = append(added, sp[1])
-	}
-	if !equalStringSlices(sortedStrings(added), []string{"out_of_policy", "upstream_closed", "upstream_missing"}) {
-		t.Fatalf("m5 spec's #440 not_started reasons = %v, want out_of_policy, upstream_closed and upstream_missing", added)
-	}
-	return append(out, added...)
-}
-
 // M4.5 S1: cycle の phase の閉集合は release を最初に持ち、cycle --json の phases の並びがそれに従う。
 func TestCycle_PhasesStartWithReleaseThenTheM3Phases(t *testing.T) {
 	parallelTools(t, false)
-	m45SpecLine(t, "`cycle` は、取り込みの段より前に `release` の段を実行する")
+
 	// M5 S1 の `backup` の節の最初の項目。M4.5 AC-319（最終要素は improve）の中身は変えず、
 	// 段の並びは backup が最後になる（M45P29 と同じ流儀）。
-	m5SpecLine(t, "`cycle --json` の `phases` の最後の要素は `phase: \"backup\"` である")
+
 	ws := setupWorkspaceWithPosition(t)
 	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{j1RouteMine("P1")}, "")
 	createTitled(t, ws, "t") // 進められるものが無いと周は始まらない
@@ -482,19 +361,4 @@ func TestCycle_PhasesStartWithReleaseThenTheM3Phases(t *testing.T) {
 	if !equalStringSlices(got, want) {
 		t.Errorf("phases = %v, want %v", got, want)
 	}
-}
-
-// withoutStrings は xs から drop の値を除いた写しを返す。
-func withoutStrings(xs []string, drop ...string) []string {
-	var out []string
-outer:
-	for _, x := range xs {
-		for _, d := range drop {
-			if x == d {
-				continue outer
-			}
-		}
-		out = append(out, x)
-	}
-	return out
 }

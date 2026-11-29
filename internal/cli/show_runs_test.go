@@ -54,7 +54,7 @@ func TestShow_RunsAreNewestFirstAtMost100AndOnlyThisChallenges(t *testing.T) {
 			t.Errorf("runs[%d].challenge_id = %v, want %s only", i, got, id)
 		}
 	}
-	assertDocumentedJSON(t, loadDocumentedJSON(t), "show", doc)
+	assertJSONContract(t, loadJSONContract(t), "show", doc)
 }
 
 // 走った run が無い課題の show --json の runs は空の配列（null でない）。
