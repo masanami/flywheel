@@ -424,10 +424,9 @@ func requireJSONErrorEnvelope(t *testing.T, args []string, wantExit int, wantCod
 }
 
 // AC-72: 全コマンドの成功時、--json は標準出力に JSON 1 文書を書き、標準エラーは空。
-// あわせて、出力のキーが docs/features/m1-core.md の成功時の JSON の形と一致する
-// ことを検査する（jsondoc_test.go）。
+// あわせて、実際の出力が公開 JSON の契約と一致することを検査する（json_contract_test.go）。
 func TestAllCommands_JSONSuccessWritesSingleDocumentToStdout(t *testing.T) {
-	doc := loadDocumentedJSON(t)
+	doc := loadJSONContract(t)
 	for _, name := range sortedCommandNames(registeredCommands()) {
 		tc, ok := allCommandSuccessCases[name]
 		if !ok {
@@ -465,7 +464,7 @@ func TestAllCommands_JSONSuccessWritesSingleDocumentToStdout(t *testing.T) {
 				}
 				delete(obj, "cycle")
 			}
-			assertDocumentedJSON(t, doc, name, obj)
+			assertJSONContract(t, doc, name, obj)
 		})
 	}
 }

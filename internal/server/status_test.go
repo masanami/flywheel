@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -601,43 +600,22 @@ func TestErrorStatusTable(t *testing.T) {
 	}
 }
 
-// specErrorCodes は仕様の「エラーコードと HTTP の状態コード」の表に列挙されたコード
-// （`internal_error とその他` の「その他」は含まない）と forbidden_origin。
-func specErrorCodes(t *testing.T) map[string]bool {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "features", "m4-ui-server.md"))
-	if err != nil {
-		t.Fatal(err)
+// allowedAPIErrorCodes is the public HTTP error code contract, independent of documentation formatting.
+func allowedAPIErrorCodes() map[string]bool {
+	return map[string]bool{
+		"not_found": true, "store_not_found": true, "validation_failed": true, "usage_error": true,
+		"invalid_transition": true, "terminal_state": true, "conflict": true, "locked": true,
+		"verification_rejected": true, "confirmation_mismatch": true, "store_too_new": true,
+		"store_busy": true, "store_error": true, "upstream_unavailable": true, "engine_unavailable": true,
+		"transcript_unavailable": true, "config_invalid": true, "internal_error": true, "forbidden_origin": true,
 	}
-	_, rest, ok := strings.Cut(string(data), "#### エラーコードと HTTP の状態コード\n")
-	if !ok {
-		t.Fatal("error code table heading not found in the spec")
-	}
-	codes := map[string]bool{CodeForbiddenOrigin: true}
-	rowRe := regexp.MustCompile("`([a-z_]+)`")
-	for _, line := range strings.Split(rest, "\n") {
-		if !strings.HasPrefix(line, "|") {
-			if len(codes) > 1 {
-				break
-			}
-			continue
-		}
-		cell, _, _ := strings.Cut(strings.TrimPrefix(line, "|"), "|")
-		for _, m := range rowRe.FindAllStringSubmatch(cell, -1) {
-			codes[m[1]] = true
-		}
-	}
-	if len(codes) < 10 {
-		t.Fatalf("error code table parsed badly: %v", codes)
-	}
-	return codes
 }
 
 // assertCodeInTable は失敗の code が §IF / API の表の閉集合に入ることを確かめる（AC-51）。
 func assertCodeInTable(t *testing.T, code string) {
 	t.Helper()
-	if !specErrorCodes(t)[code] {
-		t.Errorf("error code %q is not in the §IF / API error code table", code)
+	if !allowedAPIErrorCodes()[code] {
+		t.Errorf("error code %q is not in the public API error code contract", code)
 	}
 }
 

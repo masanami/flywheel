@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -542,26 +541,6 @@ func fuReadFile(t *testing.T, path string) string {
 		t.Fatalf("read %s: %v", path, err)
 	}
 	return string(b)
-}
-
-// AC-307 #774: docs/features/m1-core.md のコマンドの表に、followup list・done・drop・promote の行がある。
-func TestFollowupCommandsAreInM1CoreCommandTable_AC307(t *testing.T) {
-	t.Parallel()
-	data, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "features", "m1-core.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, sub := range []string{"followup list", "followup done", "followup drop", "followup promote"} {
-		found := false
-		for _, line := range strings.Split(string(data), "\n") {
-			if strings.HasPrefix(line, "| `flywheel "+sub) {
-				found = true
-			}
-		}
-		if !found {
-			t.Errorf("AC-307: the command table has no row for %q", sub)
-		}
-	}
 }
 
 // AC-95 #774: 上げてあるフォローアップの promote は、端末での本人確認を求める前に validation_failed で終わる

@@ -68,7 +68,7 @@ func TestRunShow_FullChallenge(t *testing.T) {
 
 	t.Run("JSONIncludesEveryElement", func(t *testing.T) {
 		doc := runJSON(t, ws, "show", id)
-		assertDocumentedJSON(t, loadDocumentedJSON(t), "show", doc)
+		assertJSONContract(t, loadJSONContract(t), "show", doc)
 
 		c := doc["challenge"].(map[string]any)
 		if c["id"] != id || c["title"] != "full" || c["description"] != fullDescription || c["done_criteria"] != fullDoneCriteria || c["urgency"] != "高" || c["priority"] != "P1" {

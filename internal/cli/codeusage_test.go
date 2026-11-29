@@ -460,7 +460,7 @@ func producibleErrorCodes(t *testing.T, fset *token.FileSet, files []*ast.File, 
 	return produced
 }
 
-// TestErrorCodeUsageInSourcesMatchesSpecInBothDirections は AC-76「実装が出しうる
+// TestErrorCodeUsageMatchesRegisteredCodesInBothDirections は AC-76「実装が出しうる
 // エラーコードの集合と表の集合が双方向に一致する」を検査する。
 //
 //   - 表 ⊇ 実装: NewError(...) の第 1 引数として静的に追跡できるコードは、すべて
@@ -474,7 +474,7 @@ func producibleErrorCodes(t *testing.T, fset *token.FileSet, files []*ast.File, 
 // しか渡さないため CLI からは到達しない（クリティカル設計決定1の、core の API
 // へ直接要求された場合の防御）。core がこの sentinel を返す箇所は実在するため、
 // 表 ⊆ 実装の側では出しうるものとして数える。
-func TestErrorCodeUsageInSourcesMatchesSpecInBothDirections(t *testing.T) {
+func TestErrorCodeUsageMatchesRegisteredCodesInBothDirections(t *testing.T) {
 	t.Parallel()
 	fset, files := parseProductionSources(t)
 	consts := collectErrorCodeConstants(files)
@@ -487,24 +487,23 @@ func TestErrorCodeUsageInSourcesMatchesSpecInBothDirections(t *testing.T) {
 		t.FailNow()
 	}
 
-	spec := append(loadSpecErrorCodeTable(t), loadM4ErrorCodeTable(t)...)
-	spec = append(spec, loadM45S2ErrorCodeTable(t)...)
+	spec := errorCodeTable
 	specCodes := map[ErrorCode]bool{}
 	for _, e := range spec {
 		specCodes[e.Code] = true
 	}
 	for code := range used {
 		if !specCodes[code] {
-			t.Errorf("used error code %q is not present in the spec table", code)
+			t.Errorf("used error code %q is not present in the registered error code table", code)
 		}
 	}
 	produced := producibleErrorCodes(t, fset, files, consts)
 	for code := range specCodes {
-		if httpOnlyErrorCodes[code] || removedErrorCodes[code] {
+		if httpOnlyErrorCodes[code] {
 			continue
 		}
 		if !produced[code] {
-			t.Errorf("spec error code %q cannot be produced by the implementation (no direct NewError outside mapCoreErr, and no core sentinel mapped to it is referenced outside its declaration and mapCoreErr)", code)
+			t.Errorf("registered error code %q cannot be produced by the implementation (no direct NewError outside mapCoreErr, and no core sentinel mapped to it is referenced outside its declaration and mapCoreErr)", code)
 		}
 	}
 }
@@ -512,7 +511,3 @@ func TestErrorCodeUsageInSourcesMatchesSpecInBothDirections(t *testing.T) {
 // httpOnlyErrorCodes は仕様の表にあるが HTTP の応答だけで使い、CLI は出さないコード
 // （docs/features/m4-ui-server.md §エラーコードの追加）。「CLI が出しうる」検査の対象外。
 var httpOnlyErrorCodes = map[ErrorCode]bool{CodeForbiddenOrigin: true}
-
-// removedErrorCodes は仕様の表に当時の行が残るが、実装から外したコード（直列化グループの廃止。
-// docs/features/core-redesign.md）。「CLI が出しうる」検査の対象外。
-var removedErrorCodes = map[ErrorCode]bool{"serialized": true}

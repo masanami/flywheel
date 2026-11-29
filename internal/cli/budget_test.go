@@ -25,9 +25,9 @@ func createExhaustedForCase(t *testing.T, ws string, implUSD string) string {
 func budgetExhaustedOf(t *testing.T, ws string) []any {
 	t.Helper()
 	out := runJSON(t, ws, "status")
-	doc := loadDocumentedJSON(t)
-	assertDocumentedJSON(t, doc, "status", out)
-	assertDocumentedEntities(t, doc, "status", out)
+	doc := loadJSONContract(t)
+	assertJSONContract(t, doc, "status", out)
+	assertEntityContract(t, doc, "status", out)
 	return out["needs_human"].(map[string]any)["budget_exhausted"].([]any)
 }
 

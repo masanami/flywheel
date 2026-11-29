@@ -72,7 +72,7 @@ func TestRunShow_SourceBindingReflectsIngestedChallenge(t *testing.T) {
 	}
 	// 文書（m1-core.md の show の節）に書いた source_binding の形とも照合する
 	// （create で作った課題では source_binding が null で照合されないため）。
-	assertDocumentedJSON(t, loadDocumentedJSON(t), "show", doc)
+	assertJSONContract(t, loadJSONContract(t), "show", doc)
 
 	// テキスト出力にも対応の記録を出す（m2 仕様 §食い違いの表示）。
 	text := runText(t, ws, "show", id)

@@ -441,7 +441,7 @@ func TestCycle_EmptyTrigger_IsValidationFailedAndCreatesNoCycle(t *testing.T) {
 	}
 }
 
-// AC-143: cycle --json は標準出力に JSON を 1 つだけ出力する（形は jsondoc_test.go の
+// AC-143: cycle --json は標準出力に JSON を 1 つだけ出力する（形は json_contract_test.go の
 // 文書との照合が allCommandSuccessCases["cycle"] 経由で検証する）。
 func TestCycle_JSONIsASingleDocumentOnStdout(t *testing.T) {
 	parallelTools(t, false)

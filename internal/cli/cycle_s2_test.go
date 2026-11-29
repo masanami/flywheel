@@ -63,7 +63,7 @@ func TestCycle_AllFivePhases_DelegatesAndVerifiesInTheSameCycleWithOnlyGETs(t *t
 
 	doc := cycleDoc(t, ws)
 
-	assertDocumentedCycle(t, loadDocumentedJSON(t), doc)
+	assertCycleContract(t, loadJSONContract(t), doc)
 	var names []string
 	for _, p := range doc["phases"].([]any) {
 		names = append(names, p.(map[string]any)["phase"].(string))
@@ -140,7 +140,7 @@ func TestCycle_WithoutConnectors_RunAndVerifyPhasesAreSkipped(t *testing.T) {
 		}
 	}
 
-	assertDocumentedCycle(t, loadDocumentedJSON(t), doc)
+	assertCycleContract(t, loadJSONContract(t), doc)
 	for _, name := range []string{"run", "verify"} {
 		p := cyclePhase(t, doc, name)
 		if p["skipped"] != true || len(phaseItems(t, p)) != 0 || len(p["not_started"].([]any)) != 0 {

@@ -7,9 +7,8 @@ import (
 )
 
 // ErrorCode は CLI が返すエラーの機械可読な識別子の閉集合である。
-// 正本は docs/features/m1-core.md の「CLI 共通」節にあるエラーコード表であり、
-// このファイルの errorCodeTable はその表と 1 対 1 に対応する
-// （internal/cli/errors_test.go の TestErrorCodeTableMatchesSpec が双方向に照合する）。
+// 公開契約の機械可読な定義はこのファイルの errorCodeTable。
+// 既存の終了コードは TestExitCodeFor_KnownCodes で検査する。
 //
 // 語彙の置き場所について: 14 コードのうち大半（store_* / not_found / invalid_transition
 // / conflict / tty_required 等）は意味的には internal/core（と core 配下の store）で
@@ -89,7 +88,7 @@ type codeExit struct {
 }
 
 // errorCodeTable はエラーコード→終了コードの写像を持つ唯一の箇所。
-// 順序は docs/features/m1-core.md の表の順序と一致させる。
+// 既存のコードの意味と終了コードを維持する。
 var errorCodeTable = []codeExit{
 	{CodeUsageError, 2},
 	{CodeStoreNotFound, 2},

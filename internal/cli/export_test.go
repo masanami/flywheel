@@ -16,7 +16,7 @@ import (
 func TestExportImportCommands_MatchM5IFAPITable(t *testing.T) {
 	t.Parallel()
 	for name, flag := range map[string]string{"export": "--out <path>", "import": "--in <path>"} {
-		m5SpecLine(t, "| `"+name+" "+flag+"` |", "新しいコマンド")
+
 		cmd, ok := registeredCommands()[name]
 		if !ok {
 			t.Fatalf("%s is not registered", name)

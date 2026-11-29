@@ -2,7 +2,6 @@ package cli
 
 import (
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -33,15 +32,11 @@ func statusOf(t *testing.T, ws, id string) string {
 	return runJSON(t, ws, "show", id)["challenge"].(map[string]any)["status"].(string)
 }
 
-func TestWithdrawCommand_MatchesM45IFAPITable(t *testing.T) {
+func TestWithdrawCommand_MatchesM45CLIContract(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "features", "m4.5-learning-and-self-improvement.md"))
-	if err != nil {
-		t.Fatalf("read m4.5 spec: %v", err)
-	}
-	sigs, ok := parseIFAPISignatures(t, string(data))["withdraw"]
+	sigs, ok := expectedCLISignatures("learning")["withdraw"]
 	if !ok || len(sigs) != 1 {
-		t.Fatalf("m4.5 spec's IF/API table has %d `withdraw` rows, want 1", len(sigs))
+		t.Fatalf("m4.5 spec's CLI contract has %d `withdraw` rows, want 1", len(sigs))
 	}
 	want := sigs[0]
 	cmd, ok := registeredCommands()["withdraw"]
@@ -49,7 +44,7 @@ func TestWithdrawCommand_MatchesM45IFAPITable(t *testing.T) {
 		t.Fatal("withdraw is not registered in defaultCommands()")
 	}
 	if cmd.MinPositional != want.minPositional || cmd.MaxPositional != 1 {
-		t.Errorf("withdraw: Min/MaxPositional = %d/%d, IF/API table says min %d and one <C-ID>", cmd.MinPositional, cmd.MaxPositional, want.minPositional)
+		t.Errorf("withdraw: Min/MaxPositional = %d/%d, CLI contract says min %d and one <C-ID>", cmd.MinPositional, cmd.MaxPositional, want.minPositional)
 	}
 	got := map[string]bool{}
 	for _, f := range cmd.Flags {
@@ -58,7 +53,7 @@ func TestWithdrawCommand_MatchesM45IFAPITable(t *testing.T) {
 		}
 	}
 	if !reflect.DeepEqual(got, want.required) {
-		t.Errorf("withdraw: required flags = %v, IF/API table says %v", got, want.required)
+		t.Errorf("withdraw: required flags = %v, CLI contract says %v", got, want.required)
 	}
 }
 
