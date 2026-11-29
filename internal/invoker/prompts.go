@@ -62,8 +62,9 @@ var judgmentPromptFile = map[core.JudgmentPoint]string{
 }
 
 // judgmentPromptLimit は判断点ごとの指示文の分量の上限（バイト。UTF-8）
-// （J1: 4685B・J2: 13312B（13KiB）・J3: 8KiB・J5: 11717B・J6: 6KiB・J8: 6KiB・SV: 7KiB・J10: 6KiB。
+// （J1: 4941B・J2: 13312B（13KiB）・J3: 8KiB・J5: 11717B・J6: 6KiB・J8: 6KiB・SV: 7KiB・J10: 6KiB。
 // J1 は要求と Issue の前半（S3a）で、4096 に、j1.md へ足した節「区切り 1 つに収まるか」の 589 バイトを足した 4685 へ引き上げた（天井は 5120）。
+// J1 は flywheel#1426 で、同じ節の収まらない基準を大きさだけに直した（節は 845 バイト）ので、4096 に節のバイト数を足した 4941 へ引き上げた。
 // J5 は #466 で 8KiB、#565 で 9KiB、#563 で 9.5KiB、#654 で 10.5KiB、#629 で 11354B（#654 の 10752 に、#629 で j5.md へ足した 602 バイトを足した値）へ引き上げた。
 // J5 は core の見直し（区切り S3a）で、11354 に、j5.md へ足した区画「委譲先が値で返したこと」の説明の 363 バイトを足した値へ引き上げた。
 // J5 は S3b のタスクの検証で、j5.md へ足した区画「対応する取り込み元」の説明とタスクの検証の扱いの 629 バイトを足した 12346 へ引き上げた。
@@ -90,7 +91,7 @@ var judgmentPromptFile = map[core.JudgmentPoint]string{
 // SV は下書きの問いに答える節を足すので、6144 から 7168（7KiB）へ引き上げた。
 // 仕様は docs/features/m3-invoker-delegation.md §指示文の歯止め）。
 var judgmentPromptLimit = map[string]int{
-	"j1.md":  4685,
+	"j1.md":  4941,
 	"j10.md": 6144,
 	"j2.md":  21485,
 	"j3.md":  8192,
