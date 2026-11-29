@@ -205,6 +205,11 @@ function TaskView({
         {task.title}
       </h2>
       <AddedMark show={show} task={task} agentName={agentName} />
+      {task.taken_over ? (
+        <p data-testid="task-taken-over">
+          <span className="status-pill">引き取り中</span>
+        </p>
+      ) : null}
       <dl className="detail-items" data-testid="task-items">
         <div>
           <dt>区分</dt>

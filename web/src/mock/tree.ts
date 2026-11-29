@@ -294,6 +294,7 @@ export function alphaDetailExtras(id: string): Extras {
         added: null,
         covers: [],
         lands_spec: false,
+        taken_over: false,
         flow_reason: null,
         planned_flow: null,
         budget_impl_usd: 0,

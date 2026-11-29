@@ -19,6 +19,7 @@ inputs:
   uses_integration: { type: string }  # true | false。true なら宛先は統合ブランチ（integration/<challenge_id を小文字にしたもの>）に決まり、integration で確かめて作る（§5.6.3）
   challenge_id:     { type: string }  # uses_integration が true のとき、統合ブランチの名前の鍵（resolve だけが名前の規則を知る）。false・無しのときは受けるだけ
   challenge_issue:  { type: integer }  # 課題の取り込み元の Issue。uses_integration が true のとき、タスクの PR は Refs で書く（閉じるのは昇格の PR）
+  previous_branch:  { type: string }  # 委譲し直すときの前の実行のブランチ。あれば作業ブランチをこの名前に固定し、残った作業ツリーを引き継ぐ
 models:
   main: sonnet
   quick: sonnet
@@ -74,7 +75,7 @@ steps:
     kind: workspace
     action: acquire
     with: { issue: $steps.resolve.issue, key: $steps.resolve.key, branch: $steps.branch.branch,
-            base: $steps.resolve.base, provided: $inputs.worktree }
+            base: $steps.resolve.base, provided: $inputs.worktree, previous_branch: $inputs.previous_branch }
     on:
       provided: implement
       created:  implement

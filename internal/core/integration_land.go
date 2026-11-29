@@ -467,9 +467,11 @@ func (s *Store) stopLandingNotLanded(ctx context.Context, rep *ContractRunReport
 	if !ok {
 		return nil
 	}
-	// withHold が真なら、同じトランザクションで立てた保留の時刻を終わりの時刻にする（保留の時刻が終わりの時刻より前になると、
-	// 保留にし損ねた停止の掃引が、保留を立てた後の回答の後に、二重の保留を立てる）。
-	end := func(ctx context.Context, tx *sql.Tx, withHold bool) error {
+	// end は、通す中身を無効にし、検証中のタスクを着手中へ戻し、契約の実行を終わった記録にする。保留を立てるときは、保留を立てる前に
+	// 同じトランザクションで行い（失敗の保留の場所と選択肢は、タスクに終わっていない契約の実行が無いときに足す）、終わりの時刻を
+	// これから立てる保留の時刻（tc.nowStr）にする（保留の時刻が終わりの時刻より前になると、保留にし損ねた停止の掃引が、
+	// 保留を立てた後の回答の後に、二重の保留を立てる）。
+	end := func(ctx context.Context, tx *sql.Tx, endedAt string) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE contract_run SET verified_ref = NULL, land_ref = NULL, land_delivered = 0
 			WHERE challenge_id = ? AND external_run_id = ?`, cid, rep.ExternalRunID); err != nil {
 			return err
@@ -477,10 +479,15 @@ func (s *Store) stopLandingNotLanded(ctx context.Context, rep *ContractRunReport
 		if err := s.reopenVerifyingTaskOfStoppedRun(ctx, tx, contractCall{ChallengeIDInt: cid, RunIDInt: runInt}, rep.ExternalRunID); err != nil {
 			return err
 		}
-		return s.endRunAtHold(ctx, tx, cid, rep.ExternalRunID, withHold)
+		if endedAt == "" {
+			return s.endRunAtHold(ctx, tx, cid, rep.ExternalRunID, false)
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE contract_run SET ended_at = ?, fix_pending_ref = NULL, fix_verified_ref = NULL, fix_rejected_ref = NULL
+			WHERE challenge_id = ? AND external_run_id = ? AND ended_at IS NULL`, endedAt, cid, rep.ExternalRunID)
+		return err
 	}
-	held, err := s.holdContractReviewWith(ctx, rep, contractStopQuestion(rep.State, rep.ExternalRunID, rep.Summary), holdReasonContractStopped, HoldOptionsInput{},
-		func(ctx context.Context, tx *sql.Tx) error { return end(ctx, tx, true) })
+	held, err := s.holdContractReviewWithOptionsReason(ctx, rep, contractStopQuestion(rep.State, rep.ExternalRunID, rep.Summary), holdReasonContractStopped, HoldOptionsInput{},
+		func(ctx context.Context, tc *transitionCtx) error { return end(ctx, tc.tx, tc.nowStr) }, nil)
 	rep.Held = held
 	if err != nil || held {
 		return err
@@ -489,7 +496,7 @@ func (s *Store) stopLandingNotLanded(ctx context.Context, rep *ContractRunReport
 		return err
 	}
 	// 保留を立てられない課題（取り下げなど）は、読み直しても同じなので、保留なしで終わった記録にする。
-	return classifyReadWriteErr(s.db.Write(context.WithoutCancel(ctx), func(tx *sql.Tx) error { return end(context.WithoutCancel(ctx), tx, false) }))
+	return classifyReadWriteErr(s.db.Write(context.WithoutCancel(ctx), func(tx *sql.Tx) error { return end(context.WithoutCancel(ctx), tx, "") }))
 }
 
 // landingArtifacts は、終わりの確かめに使う成果物。読んだ status の成果物に PR があればそれを使い、無ければ、この契約の実行を始めた

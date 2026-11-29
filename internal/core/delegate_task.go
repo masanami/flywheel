@@ -32,7 +32,7 @@ func loadLaunchableTasks(ctx context.Context, tx *sql.Tx, cid int64) ([]Task, er
 	}
 	out := make([]Task, 0, len(all))
 	for _, t := range all {
-		if isLaunchableTaskStatus(t.Status) {
+		if isLaunchableTaskStatus(t.Status) && !t.TakenOver {
 			out = append(out, t)
 		}
 	}
@@ -52,7 +52,7 @@ func loadTasksToLaunch(ctx context.Context, tx *sql.Tx, cid, taskID int64) ([]Ta
 		}
 		return nil, err
 	}
-	if t.ChallengeID != formatChallengeID(cid) || !isLaunchableTaskStatus(t.Status) {
+	if t.ChallengeID != formatChallengeID(cid) || !isLaunchableTaskStatus(t.Status) || t.TakenOver {
 		return nil, fmt.Errorf("%w: task %s is not launchable", ErrValidation, t.ID)
 	}
 	return []Task{*t}, nil
@@ -76,6 +76,9 @@ type launchSelection struct {
 // isLaunchableTask は、タスク t が起動できるか（状態だけで決まる部分）: 作業中（in_progress。再開・やり直し）か、未着手で
 // 前提のタスクがすべて済み（done）のもの。
 func isLaunchableTask(t Task, byID map[string]Task) bool {
+	if t.TakenOver {
+		return false
+	}
 	switch t.Status {
 	case TaskStatusInProgress:
 		return true
@@ -213,6 +216,12 @@ func selectLaunchTasksOfChallenge(ctx context.Context, tx *sql.Tx, workspace str
 				}
 			}
 			cands = append(cands, t)
+		}
+		if len(cands) == 0 && len(waiting) == 0 {
+			// 失敗の保留の「やめる」で進めようが無くなった課題は、黙って止めず保留にする。
+			if sel.Blocked, err = stalledByCancelledTask(ctx, tx, cid, all); err != nil || sel.Blocked != "" {
+				return sel, err
+			}
 		}
 		switch {
 		case len(cands) == 0 && len(waiting) > 0:
@@ -407,6 +416,42 @@ func blockedByCancelledTask(ctx context.Context, tx *sql.Tx, cid int64, all []Ta
 		lines = append(lines, fmt.Sprintf("- %s（%s）: 前提のタスク %s が取りやめ、または、取りやめのタスクを前提に持つため起動できない", t.ID, t.Title, strings.Join(causes, "・")))
 	}
 	return "次のタスクは、前提のタスクが取りやめになったため起動できず、ほかに進めるタスクも無い。計画を作り直す回答をするか、課題を取り下げて進めてください。\n" + strings.Join(lines, "\n"), nil
+}
+
+// stalledByCancelledTask は、統合先を使わない課題が取りやめのタスクのために進めようが無いときの保留の問いを返す（そうでなければ空）。
+// blockedByCancelledTask の場合に加え、未完のタスクが無く、済みと取りやめのタスクだけが残る場合（課題を検証へ進める実行が無い）。
+func stalledByCancelledTask(ctx context.Context, tx *sql.Tx, cid int64, all []Task) (string, error) {
+	cancelled, unfinished := 0, 0
+	for _, t := range all {
+		switch t.Status {
+		case TaskStatusCancelled:
+			cancelled++
+		case TaskStatusDone:
+		default:
+			unfinished++
+		}
+	}
+	if cancelled == 0 {
+		return "", nil
+	}
+	q, err := blockedByCancelledTask(ctx, tx, cid, all, blockedPendingTasks(all, byIDMap(all)))
+	if err != nil || q != "" || unfinished > 0 || cancelled == len(all) {
+		return q, err
+	}
+	var open int
+	if err := tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM run WHERE challenge_id = ? AND result IS NULL)
+		+ (SELECT COUNT(*) FROM contract_run WHERE challenge_id = ? AND ended_at IS NULL)`, cid, cid).Scan(&open); err != nil || open > 0 {
+		return "", err
+	}
+	return "残りのタスクが取りやめになり、進めるタスクが無い（済みのタスクはある）。計画を作り直す回答をするか、課題を取り下げて進めてください。", nil
+}
+
+func byIDMap(all []Task) map[string]Task {
+	m := make(map[string]Task, len(all))
+	for _, t := range all {
+		m[t.ID] = t
+	}
+	return m
 }
 
 func byIDOf(all []Task, id string) Task {

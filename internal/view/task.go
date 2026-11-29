@@ -28,15 +28,17 @@ type Task struct {
 	ID           string            `json:"id"`
 	Landing      *string           `json:"landing"`
 	// LandsSpec は仕様の下書きをリポジトリへ入れるタスクか。
-	LandsSpec    bool              `json:"lands_spec"`
-	NonGoals     []string          `json:"non_goals"`
-	Operation    string            `json:"operation"`
-	PlanVersion  int64             `json:"plan_version"`
-	PlannedFlow  *string           `json:"planned_flow"`
-	Repo         string            `json:"repo"`
-	SourceKey    *string           `json:"source_key"`
-	SpentUSD     float64           `json:"spent_usd"`
-	Status       string            `json:"status"`
+	LandsSpec   bool     `json:"lands_spec"`
+	NonGoals    []string `json:"non_goals"`
+	Operation   string   `json:"operation"`
+	PlanVersion int64    `json:"plan_version"`
+	PlannedFlow *string  `json:"planned_flow"`
+	Repo        string   `json:"repo"`
+	SourceKey   *string  `json:"source_key"`
+	SpentUSD    float64  `json:"spent_usd"`
+	Status      string   `json:"status"`
+	// TakenOver は引き取り中か（委譲の対象から外れている）。
+	TakenOver    bool              `json:"taken_over"`
 	Title        string            `json:"title"`
 	Verification *TaskVerification `json:"verification"`
 }
@@ -179,7 +181,7 @@ func FromTasks(ts []core.Task) []Task {
 			SourceKey: strOrNil(t.SourceKey), PlannedFlow: strOrNil(t.PlannedFlow), FlowReason: strOrNil(t.FlowReason),
 			Body: t.Body, DependsOn: append([]string{}, t.DependsOn...), DoneCriteria: t.DoneCriteria, ID: t.ID,
 			Covers: append([]string{}, t.Covers...), LandsSpec: t.LandsSpec, NonGoals: append([]string{}, t.NonGoals...), Operation: t.Operation, PlanVersion: t.PlanVersion,
-			Repo: t.Repo, Status: string(t.Status), Title: t.Title,
+			Repo: t.Repo, Status: string(t.Status), TakenOver: t.TakenOver, Title: t.Title,
 			BudgetImplUSD: t.BudgetImplUSD, BudgetReviewUSD: t.BudgetReviewUSD, SpentUSD: t.SpentUSD,
 		})
 	}
@@ -332,4 +334,9 @@ func FromPlanView(p *core.PlanView) PlanOverviewResponse {
 		NonGoals: append([]string{}, p.NonGoals...), Structured: p.Structured, Summary: p.Summary, Tasks: tasks, Title: p.Title,
 		Topics: FromPlanTopics(p.Topics), UsesIntegration: p.UsesIntegration, Version: p.Version,
 	}}
+}
+
+// TaskCompleteResponse は `flywheel task mark-done` の出力。
+type TaskCompleteResponse struct {
+	Task Task `json:"task"`
 }

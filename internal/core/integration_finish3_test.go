@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -275,5 +276,47 @@ func TestFinish3_AnswerKeepsTheLandRefOfAnOpenStoppedRun(t *testing.T) {
 	f.answer(t, "確かめた")
 	if f.ref(t, "land_ref") == "" {
 		t.Fatal("the answer cleared the land content of the open stopped run")
+	}
+}
+
+// 「入れてよい」を返し済みの実行が failed・cancelled で終わり、統合先へ入っていないときの失敗の保留も、残った作業の場所と
+// 選択肢（委譲し直す・計画を作り直す・引き取る・やめる）を持つ（#1430 のオーナーの決定）。
+func TestFinish3_StoppedNotLandedHoldCarriesLeftWorkAndOptions(t *testing.T) {
+	t.Parallel()
+	for _, state := range []ContractState{ContractStateFailed, ContractStateCancelled} {
+		state := state
+		t.Run(string(state), func(t *testing.T) {
+			t.Parallel()
+			f := newIgLandFixture(t)
+			f.landed(t)
+			f.setPR(7, landPRURL, "open", integBranch)
+			arts := append(append([]ContractArtifact(nil), landedArts...),
+				ContractArtifact{Kind: "branch", Ref: "fix/task-1-left"}, ContractArtifact{Kind: "other", Ref: "/wt/task-1", Role: "worktree"})
+			f.read(t, contractOut(state, nil, func(st *ContractStatus) { st.Artifacts = arts }))
+			if f.count(t, `SELECT COUNT(*) FROM hold`) != 1 || f.lastHoldReason(t) != string(holdReasonContractStopped) {
+				t.Fatalf("holds = %d, reason = %q, want one contract_stopped hold", f.count(t, `SELECT COUNT(*) FROM hold`), f.lastHoldReason(t))
+			}
+			d := f.detail(t, f.cid)
+			h := d.Holds[len(d.Holds)-1]
+			var ids []string
+			for _, o := range h.Options {
+				ids = append(ids, o.ID)
+			}
+			if want := []string{"redelegate", "replan", "takeover", "stop"}; !slices.Equal(ids, want) {
+				t.Errorf("options = %v, want %v", ids, want)
+			}
+			for _, want := range []string{"fix/task-1-left", "/wt/task-1"} {
+				if !strings.Contains(h.Question, want) {
+					t.Errorf("question = %q, want it to name %q", h.Question, want)
+				}
+			}
+			// いまの失敗の扱い（着手中への戻し・通す中身の無効化・終わった記録）は変わらない。終わりの時刻は保留の時刻と同じ。
+			if f.taskStatus(t) != "in_progress" || f.ref(t, "land_ref") != "" {
+				t.Fatalf("task = %s, land_ref = %q", f.taskStatus(t), f.ref(t, "land_ref"))
+			}
+			if ended, raised := f.text(t, `SELECT COALESCE(ended_at, '') FROM contract_run`), f.text(t, `SELECT raised_at FROM hold`); ended == "" || ended != raised {
+				t.Fatalf("ended_at = %q, raised_at = %q, want the run ended at the hold's time", ended, raised)
+			}
+		})
 	}
 }

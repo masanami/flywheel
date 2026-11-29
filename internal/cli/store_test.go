@@ -120,6 +120,7 @@ func TestRun_AllRequiresStoreCommandsRejectTooNewStoreForEveryRegisteredCommand(
 		{"verify", "C-1", "--result", "met"},
 		{"hold", "C-1", "--question", "q"},
 		{"complete-direct", "C-1", "--artifact", "https://example.com/1"},
+		{"task", "mark-done", "T-1", "--pr", "https://github.com/o/r/pull/1"},
 		{"answer", "C-1", "--answer", "a"},
 		{"approve", "C-1"},
 		{"reject", "C-1", "--reason", "r"},

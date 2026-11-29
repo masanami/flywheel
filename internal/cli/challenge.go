@@ -381,6 +381,9 @@ func challengeDetailText(d *core.ChallengeDetail) string {
 	for _, t := range d.Tasks {
 		fmt.Fprintf(&b, "  %s %s [%s (%s)] 枠: 実装 %s USD・レビュー対応 %s USD / 使った額: %s USD\n", t.ID, escapeControl(t.Title), t.Status.Label(), t.Status,
 			formatUSD(t.BudgetImplUSD), formatUSD(t.BudgetReviewUSD), formatUSD(t.SpentUSD))
+		if t.TakenOver {
+			fmt.Fprintf(&b, "    引き取り中（委譲の対象外。済みにする: flywheel task mark-done %s --pr <PR の URL>）\n", t.ID)
+		}
 		if dg := t.Detail.Delegate; dg != nil && dg.Definition != nil {
 			fmt.Fprintf(&b, "    委譲先の実行 %s の定義: %s・ハッシュ %s\n", dg.RunID, flowDefinitionSourceText(dg.Definition.Source),
 				escapeControl(view.DefinitionHashPrefix(dg.Definition.SHA256)))

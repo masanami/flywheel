@@ -37,6 +37,7 @@ const (
 	artifactPR     = "pr"
 	artifactBranch = "branch"
 	artifactCommit = "commit"
+	artifactOther  = "other"
 )
 
 // contractDoc は契約の JSON。RunID は run を始められなかったときは null。Artifacts は空でも [] を出す。
@@ -131,6 +132,9 @@ type artifact struct {
 }
 
 const roleIntegration = "integration"
+
+// roleWorktree は、残っている作業ツリーのパス（種類 other の成果物）の役割。
+const roleWorktree = "worktree"
 
 // waitingView は待っているゲート 1 つ。
 type waitingView struct {
@@ -354,6 +358,10 @@ func artifacts(st *runstate.State) []artifact {
 		}
 		if ws.Branch != "" {
 			out = append(out, artifact{Kind: artifactBranch, Ref: ws.Branch})
+		}
+		// 終わっていない後始末の作業ツリー（失敗・中止で残ったもの）。呼び出し元が引き継ぎと問いに使う。
+		if (st.Status == runstate.StatusFailed || st.Status == runstate.StatusCancelled) && ws.WorktreePath != "" && !ws.Released {
+			out = append(out, artifact{Kind: artifactOther, Ref: ws.WorktreePath, Role: roleWorktree})
 		}
 		if sha := commitRef(ws); sha != "" {
 			out = append(out, artifact{Kind: artifactCommit, Ref: sha})

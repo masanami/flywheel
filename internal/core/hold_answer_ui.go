@@ -19,6 +19,9 @@ import (
 // 分けるかの保留（理由を持たない）はどれも選べる。その split は元の課題の取り下げを伴うが、取り下げを伴う回答をボタンで受けない
 // 決まりの例外。
 func holdOptionButtonOK(reason holdReason, optionID string) bool {
+	if reason == holdReasonContractStopped {
+		return optionID != failureOptionReplan // 計画の作り直しは画面から受けない
+	}
 	if reason != holdReasonTaskAddOverLimit {
 		return true
 	}

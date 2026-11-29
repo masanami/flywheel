@@ -157,7 +157,7 @@ func Start(env Env, o StartOptions) int {
 		return notStarted(env, fmt.Sprintf("workflow is not valid: %v", def.Problems))
 	}
 	wf := def.WF
-	inputs, err := parseInputs(wf, challengeIssueInputs(env, wf, o.Name, o.Inputs))
+	inputs, err := parseInputs(wf, previousBranchInputs(env, wf, o.Name, challengeIssueInputs(env, wf, o.Name, o.Inputs)))
 	if err != nil {
 		return notStarted(env, err.Error())
 	}
@@ -274,6 +274,8 @@ func ensureGitignore(workspace string) error {
 // inputChallengeIssue は、課題の取り込み元の Issue を渡す入力の名前（core が、統合先を使う課題の開始と反映の依頼にだけ渡す）。
 const inputChallengeIssue = "challenge_issue"
 
+const inputPreviousBranch = "previous_branch"
+
 // reflectFlowName は、統合ブランチを反映先へ上げるフローの名前。
 const reflectFlowName = "reflect"
 
@@ -303,6 +305,22 @@ func challengeIssueInputs(env Env, wf *workflow.Workflow, name string, raw []str
 		return rest
 	}
 	return raw
+}
+
+// previousBranchInputs は、定義が入力 previous_branch を宣言していないとき（ワークスペースの定義）、その --input を読み飛ばして理由を出す。
+func previousBranchInputs(env Env, wf *workflow.Workflow, name string, raw []string) []string {
+	if wf.Input(inputPreviousBranch) != nil {
+		return raw
+	}
+	var rest []string
+	for _, kv := range raw {
+		if strings.HasPrefix(kv, inputPreviousBranch+"=") {
+			logf(env.Stderr, "flywheel flow: 定義 %s は入力 %s を宣言していないので読み飛ばす（前の実行の作業を引き継ぐには、定義を直す）\n", name, inputPreviousBranch)
+			continue
+		}
+		rest = append(rest, kv)
+	}
+	return rest
 }
 
 // reflectDeclaresChallengeIssue は、reflect の定義が入力 challenge_issue を宣言しているか。ワークスペースに置いていなければ組み込みで、宣言している。
