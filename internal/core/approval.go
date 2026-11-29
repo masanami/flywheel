@@ -1448,13 +1448,7 @@ func releaseOnCompletionRejection(ctx context.Context, tx *sql.Tx, opID int64, n
 	}
 	stale := false
 	if last != nil && last.open() {
-		op, err := loadOperationRow(ctx, tx, opID)
-		if err != nil {
-			return 0, nil, err
-		}
-		if stale, err = releaseAttemptStaleForChallenge(ctx, tx, op.ChallengeID, last, now); err != nil {
-			return 0, nil, err
-		}
+		stale = releaseAttemptStale(last, now)
 	}
 	switch {
 	case last == nil:

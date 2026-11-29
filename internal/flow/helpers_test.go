@@ -121,11 +121,18 @@ func newFixture(t *testing.T, pluginVersion string) *fixture {
 	// 作業ツリーの払い出しと片付け（実物のプラグインのスクリプトと同じ引数・出力の形。git の作業ツリーを作る）。
 	writeFile(t, filepath.Join(f.plugin, "scripts", "worktree-setup.sh"), `#!/bin/bash
 set -eu
+detached=false
+if [ "$1" = --detach ]; then detached=true; shift; fi
 case "$1" in *[!0-9]*) issue=null; key="$1" ;; *) issue="$1"; key="issue-$1" ;; esac
 top=$(git rev-parse --show-toplevel)
 wt="$(dirname "$top")/$(basename "$top")-worktrees/$key"
 git fetch -q origin "$3"
-git worktree add -q -b "$2" "$wt" "origin/$3"
+if $detached; then
+  git fetch -q origin "$2"
+  git worktree add -q --detach "$wt" "origin/$2"
+else
+  git worktree add -q -b "$2" "$wt" "origin/$3"
+fi
 wt=$(cd "$wt" && pwd -P)
 printf '{"issue":%s,"key":"%s","branch":"%s","base":"%s","worktree_path":"%s","created":true,"reused":false,"branch_existed":false}\n' "$issue" "$key" "$2" "$3" "$wt"
 `, 0o755)

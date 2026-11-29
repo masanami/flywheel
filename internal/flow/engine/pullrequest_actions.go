@@ -532,9 +532,20 @@ func (c *prCtx) land() result {
 		}
 		return o, res
 	}
-	if o, res := checks(); res != nil {
+	o, res := checks()
+	if res != nil {
 		return *res
-	} else if o != nil {
+	}
+	if o != nil && o.Outcome != "landed" {
+		return finish(o.Outcome, o.Detail)
+	}
+
+	// フローが検査した head を渡した場合だけ、検査と承認の一致も要求する。
+	// 外部で入った PR も、未検査なら landed として扱わず統合ブランチを残す。
+	if verified := c.str("verified_ref"); verified != "" && verified != approved {
+		return stepError("the approved head %s differs from the verified head %s; restart reflect to verify it", approved, verified)
+	}
+	if o != nil {
 		return finish(o.Outcome, o.Detail)
 	}
 

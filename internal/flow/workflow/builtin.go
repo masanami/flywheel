@@ -107,6 +107,7 @@ var builtinWith = map[string][]withSpec{
 		{name: "pr", typ: "integer", required: true},
 		{name: "base", typ: "string", required: true},
 		{name: "approved_ref", typ: "string", required: true}, // $edge で受ける（ゲートの解決からだけ届く。§6.2 の規則 7）
+		{name: "verified_ref", typ: "string"},                 // 任意。検査を行った head と承認が一致する場合だけ入れる
 	},
 	"pull-request:" + PRActionAdopt: {
 		{name: "ref", typ: "string", required: true}, // PR の URL（https://<host>/<owner>/<repo>/pull/<番号>）か、統合ブランチの名前（§5.6.3）

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["result", "verified_ref", "message"],
+  "properties": {
+    "result": { "type": "string", "enum": ["pass", "fail"] },
+    "verified_ref": { "type": "string" },
+    "message": { "type": "string" }
+  },
+  "additionalProperties": false
+}

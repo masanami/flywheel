@@ -453,9 +453,9 @@ const (
 	ExecutionResultDelegateEnded    ExecutionResult = "delegate_ended"
 	// ExecutionResultWaitingFixCheck は、コンフリクトの解消の確かめの結果を待っている（承認は取り消さない）。waiting_delegate（委譲先の実行を待つ）とは別。
 	ExecutionResultWaitingFixCheck ExecutionResult = "waiting_fix_check"
-	// ExecutionResultGateFailed は、昇格の前の検査が通らなかった（「入れてよい」を返さず、取り消す）。
+	// ExecutionResultGateFailed は旧版の昇格前検査の失敗（過去の記録との互換性のため保持）。
 	ExecutionResultGateFailed ExecutionResult = "gate_failed"
-	// ExecutionResultGateUnavailable は、昇格の前の検査を回せなかった（「入れてよい」を返さず、承認を保って待つ）。
+	// ExecutionResultGateUnavailable は旧版の昇格前検査を実行できなかった記録（互換性のため保持）。
 	ExecutionResultGateUnavailable ExecutionResult = "gate_unavailable"
 )
 
