@@ -90,8 +90,9 @@ var builtinWith = map[string][]withSpec{
 		{name: "key", typ: "string"},    // 名前の鍵（issue-<n>・task-<n>・pr-<n>）。あれば key を、無ければ issue を worktree-setup に渡す
 		{name: "branch", typ: "string", required: true},
 		{name: "base", typ: "string", required: true},
-		{name: "provided", typ: "string"}, // 呼び出し元が払い出した worktree（省略可。§5.4）
-		{name: "mode", typ: "string"},     // リテラルの detached だけ。provided とは一緒に使えない（§5.6.2）
+		{name: "provided", typ: "string"},        // 呼び出し元が払い出した worktree（省略可。§5.4）
+		{name: "previous_branch", typ: "string"}, // 委譲し直すときの前の実行のブランチ（省略可）。あれば branch の代わりに使う
+		{name: "mode", typ: "string"},            // リテラルの detached だけ。provided とは一緒に使えない（§5.6.2）
 	},
 	"workspace:" + ActionRelease: {},
 	"pull-request:" + PRActionSync: {

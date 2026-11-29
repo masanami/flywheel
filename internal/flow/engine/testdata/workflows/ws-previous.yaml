@@ -1,0 +1,15 @@
+# 委譲し直すとき: previous_branch があれば作業ブランチをその名前に固定し、前の実行が残した作業ツリーを引き継ぐ。
+schema: harness.workflow/v1
+id: ws-previous
+inputs:
+  previous_branch: { type: string }
+steps:
+  acquire:
+    kind: workspace
+    action: acquire
+    with: { issue: 7, branch: feature/issue-7-new-name, base: main, previous_branch: $inputs.previous_branch }
+    on: { provided: release, created: release, reused: release, conflict: { fail: conflict } }
+  release:
+    kind: workspace
+    action: release
+    on: { released: { done: released }, kept: { done: kept }, dirty: { done: dirty } }

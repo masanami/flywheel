@@ -102,6 +102,9 @@ func (s *Store) flowCommandArgs(c *Connector, cmd contractCmd, f contractFill) (
 			"--input", "task_id="+f.TaskID,
 			"--input", "uses_integration="+usesIntegration,
 			"--input", "challenge_id="+challengeID)
+		if f.PreviousBranch != "" {
+			args = append(args, "--input", "previous_branch="+f.PreviousBranch)
+		}
 		return append(appendChallengeIssue(args, f), f.Flow), nil
 	case contractCmdReflect:
 		args := append(append(append(base, "start"), ws...), perm...)

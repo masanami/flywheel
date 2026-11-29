@@ -460,7 +460,9 @@ func scanContractRun(row interface{ Scan(...any) error }) (*contractRunRow, erro
 
 // contractFill は契約のコマンドの引数の差し込みの値。値の無い差し込みは空の文字列で埋める。
 type contractFill struct {
-	ChallengeID string
+	// PreviousBranch は、委譲し直す start が引き継ぐ前の実行のブランチ（無ければ空）。form: flow だけが渡す。
+	PreviousBranch string
+	ChallengeID    string
 	// Source は取り込み元（無ければ nil）。EmptySource が真のとき、nil の取り込み元の差し込みを空の文字列で埋める
 	// （偽のときは ErrValidation）。
 	Source      *sourceBinding
@@ -784,7 +786,9 @@ func (s *Store) StartContractDelegation(ctx context.Context, in ContractStartInp
 				}
 				doc = appendSpecDraftToTaskDocument(doc, in.SpecDraft)
 			}
-			taskText = doc
+			if taskText, err = withPreviousRunSection(ctx, tx, doc, cid, taskIntID(&task)); err != nil {
+				return err
+			}
 		}
 		u, err := challengeUsesIntegration(ctx, tx, cid)
 		if u != nil {
@@ -797,6 +801,15 @@ func (s *Store) StartContractDelegation(ctx context.Context, in ContractStartInp
 	startFill := contractFill{
 		ChallengeID: in.ChallengeID, Source: taskSource, EmptySource: startTakesTaskFile(connector),
 		TaskFile: "", TaskID: task.ID, UsesIntegration: usesIntegration, Flow: taskStartFlow(connector, task),
+	}
+	if err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		prev, err := loadPreviousWork(ctx, tx, cid, taskIntID(&task))
+		if prev != nil {
+			startFill.PreviousBranch = prev.Branch
+		}
+		return err
+	}); classifyReadWriteErr(err) != nil {
+		return nil, classifyReadWriteErr(err)
 	}
 	if usesIntegration {
 		taskRepo, _ := in.ConnDecl.findConnectorRepo(task.Repo)
@@ -1367,7 +1380,13 @@ func (s *Store) holdContractWithStop(ctx context.Context, runID, challengeID, qu
 			if tc.current.Status == StatusAwaitingHuman && scoped.Scope != HoldScopeTask {
 				return errReconcileNotEligible // 人間対応待ちに重ねられるのは、タスクを止める保留だけ
 			}
-			_, err = s.insertHoldWithOccurrenceOptions(ctx, tc, question, reason, "", scoped)
+			text := question
+			if reason == holdReasonContractStopped {
+				if text, scoped, err = failureHold(ctx, tc, runID, text, scoped); err != nil {
+					return err
+				}
+			}
+			_, err = s.insertHoldWithOccurrenceOptions(ctx, tc, text, reason, "", scoped)
 			return err
 		})
 	if err != nil {
@@ -1396,6 +1415,9 @@ func (s *Store) recordContractStatus(ctx context.Context, tx *sql.Tx, c contract
 	}
 	report.Facts = st.Facts
 	if err := s.writeContractRunRecord(ctx, tx, c, st, rk, rd, rt, rb, totalMicros, now, endedAt, report); err != nil {
+		return err
+	}
+	if err := recordLeftWork(ctx, tx, c.ChallengeIDInt, st); err != nil {
 		return err
 	}
 	// 下書きづくりの実行は、状態を写すだけで、タスク・成果物・課題の遷移に触れない。始まったら、同じ書き込みで記録へ写す。
