@@ -205,7 +205,7 @@ func TestCheckPromptSizes_ExactLimitPasses_OneByteOverFails(t *testing.T) {
 	limits := map[string]int{
 		"j1.md":   4941,
 		"j10.md":  6144,
-		"j2.md":   21485,
+		"j2.md":   21018,
 		"j3.md":   8192,
 		"j5.md":   15048,
 		"j6.md":   6144,
@@ -798,7 +798,6 @@ func TestInstructions_J2StepsExcludeOperationsDelegatedChildCannotUse(t *testing
 
 // #538（#542 で「計画の点検」へ統合）: j2.md は、達成条件を書く前の確認として、(1) 上流の達成条件を写す前に
 // 関係する PR がマージ済みか・Issue が開いているかを確かめ、マージ済みなら成果物の形を選び直すこと、
-// (2) 子の課題に分けるという回答のときは取りまとめの Issue 自身を委譲しないこと、
 // (3) 「CI で通る」と書く前にその検査が CI にあるかを確かめることを求める（文を消すとこのテストが失敗する）。
 func TestInstructions_J2VerifiesPlanPremisesBeforeCriteria(t *testing.T) {
 	got, err := Instructions(core.JudgmentJ2)
@@ -816,7 +815,6 @@ func TestInstructions_J2VerifiesPlanPremisesBeforeCriteria(t *testing.T) {
 		keys []string
 	}{
 		{"(1) upstream PR merged / Issue open", []string{"上流の達成条件を写す前に", "PR がマージ済みか", "Issue が開いているか", "マージ済みなら成果物の形", "選び直す"}},
-		{"(2) do not delegate the umbrella Issue", []string{"子の課題に分けるという回答のとき", "取りまとめの Issue 自身を委譲しない"}},
 		{"(3) confirm the check exists in CI", []string{"「CI で通る」と書く前に", "その検査が CI にあるか確かめる"}},
 	} {
 		for _, want := range c.keys {
@@ -827,11 +825,10 @@ func TestInstructions_J2VerifiesPlanPremisesBeforeCriteria(t *testing.T) {
 	}
 }
 
-// #542: j2.md は、(規則 1) 子の課題に分けると決まった取りまとめの課題には委譲の計画を出さず、人への問いを 1 つ返し、
-// 選択肢に「親が子の Issue を起票して取り込み、依存でつなぐ」と「親が直接行う種類の保留にする」を入れること、
-// (規則 2) 論点の回答で選ばれた選択肢の中身を計画の手順と達成条件に全部写し、写せなければ問いにすること、
+// #542: j2.md は、論点の回答で選ばれた選択肢の中身を計画の手順と達成条件に全部写し、写せなければ問いにすること、
+// S3b では旧来の取りまとめ Issue への問いは廃止。
 // (b) 手元での実行に書き換えたときは結果を PR の説明に残させることを求める。規則の行は特定の名前を含まない。
-func TestInstructions_J2AggregateIssueQuestionAndChosenOptionCoverage(t *testing.T) {
+func TestInstructions_J2ChosenOptionCoverage(t *testing.T) {
 	got, err := Instructions(core.JudgmentJ2)
 	if err != nil {
 		t.Fatal(err)
@@ -844,11 +841,6 @@ func TestInstructions_J2AggregateIssueQuestionAndChosenOptionCoverage(t *testing
 	section := got[start:end]
 	for _, want := range []string{
 		"達成条件を書く前と出力の前に次を確かめ",
-		"委譲の計画（1）を出さず、人への問い（2）を 1 つ返す",
-		"保留の記録にこの問いの回答があるときは、その回答に従い問い直さない",
-		"「親が子の Issue を起票して取り込み、依存でつなぐ」",
-		"「取りまとめの課題は、親が直接行う種類の保留にする」",
-		"どちらかを推奨にする",
 		"ラベルだけでなく、それが何を確かめる／何を作るためのものかを、タスクの body と達成条件に全部写す",
 		"写せない部分があれば計画に入れず、2 で問う",
 		"手元での実行に書き換え、実行したコマンドと成否の要旨を PR の説明に残させる",

@@ -72,13 +72,24 @@ func (s *Store) RetryIssueClose(ctx context.Context, w IssueWriter, target strin
 		var ok bool
 		id, ok = parseChallengeID(target)
 		if !ok {
-			return nil, ErrValidation
+			return nil, ErrNotFound
 		}
 	}
 	j := issueCloseJob{id: id, requirement: requirement}
 	table, key := j.table()
 	var picked *issueCloseJob
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		targetTable := "challenge"
+		if requirement {
+			targetTable = "requirement"
+		}
+		var exists bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM `+targetTable+` WHERE id=?)`, id).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return ErrNotFound
+		}
 		previous, err := loadIssueLifecycle(ctx, tx, id, requirement)
 		if err != nil || previous == nil {
 			return err
