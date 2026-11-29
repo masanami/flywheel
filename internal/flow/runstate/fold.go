@@ -528,13 +528,16 @@ func Apply(s *State, ev *Event) (*State, error) {
 		if u.Gate == nil || u.Gate.Gate != p.Gate {
 			return nil, fmt.Errorf("gate_resolved for %q (seq %d) but unit %q is not waiting at it", p.Gate, ev.Seq, u.Key)
 		}
-		if p.Channel != "tty" && p.Channel != "non-tty" {
-			return nil, fmt.Errorf("gate_resolved (seq %d) has channel %q (want tty or non-tty)", ev.Seq, p.Channel)
+		if p.Channel != "tty" && p.Channel != "non-tty" && p.Channel != ChannelOwnerHold {
+			return nil, fmt.Errorf("gate_resolved (seq %d) has channel %q (want tty, non-tty or %s)", ev.Seq, p.Channel, ChannelOwnerHold)
+		}
+		if p.Channel == ChannelOwnerHold && p.Actor != "approve" {
+			return nil, fmt.Errorf("gate_resolved (seq %d): channel %s needs actor approve, got %q", ev.Seq, ChannelOwnerHold, p.Actor)
 		}
 		if p.Actor == "" {
 			return nil, fmt.Errorf("gate_resolved (seq %d) has no actor", ev.Seq)
 		}
-		if u.Gate.RequiresTTY && p.Channel != "tty" {
+		if u.Gate.RequiresTTY && p.Channel != "tty" && p.Channel != ChannelOwnerHold {
 			return nil, fmt.Errorf("gate_resolved (seq %d): gate %q requires a terminal but was resolved over %s", ev.Seq, p.Gate, p.Channel)
 		}
 		u.Gate.Resolution = &GateResolution{Outcome: p.Outcome, Note: p.Note, ApprovedRef: p.ApprovedRef, Observed: p.Observed, Actor: p.Actor, User: p.User, Channel: p.Channel, At: ev.TS}

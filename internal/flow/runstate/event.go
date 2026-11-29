@@ -248,7 +248,8 @@ type GateOpened struct {
 }
 
 // GateResolved はゲートの解決。Outcome は input 型なら渡された値、observe 型なら観測の結果。
-// Actor は解決したコマンド（resume / approve）、User はそのプロセスの利用者名、Channel は tty / non-tty。
+// Actor は解決したコマンド（resume / approve）、User はそのプロセスの利用者名（ChannelOwnerHold では保留に答えた者）、
+// Channel は tty / non-tty / owner-hold。
 type GateResolved struct {
 	Unit    string `json:"unit"`
 	Gate    string `json:"gate"`
@@ -261,6 +262,10 @@ type GateResolved struct {
 	User        string          `json:"user,omitempty"`
 	Channel     string          `json:"channel"`
 }
+
+// ChannelOwnerHold は、flywheel の保留へのオーナーの回答で解決したことを表す経路（approve の役だけが使う）。
+// 端末で本人確認した解決（tty）とは分けて記録する。
+const ChannelOwnerHold = "owner-hold"
 
 // RunnerStarted は run を進めるプロセスが替わったこと（resume / approve・切り離して起動した runner〔detached〕）。
 type RunnerStarted struct {

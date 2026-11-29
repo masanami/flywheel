@@ -97,7 +97,7 @@ func TestHelp_ListsFlowAsInternalAndHidesTheDetachedEntry(t *testing.T) {
 		t.Fatalf("help exit %d: %s", code, errb.String())
 	}
 	help := out.String()
-	for _, sub := range []string{"start", "status", "resume", "cancel"} {
+	for _, sub := range []string{"start", "status", "resume", "approve", "cancel"} {
 		found := false
 		for _, line := range strings.Split(help, "\n") {
 			if strings.HasPrefix(line, "  flow "+sub+" ") || line == "  flow "+sub {
@@ -128,10 +128,10 @@ func TestFlowCommandsAreResolvedOutsideTheIFAPITable(t *testing.T) {
 	for _, c := range flowCommands() {
 		names = append(names, strings.Join(c.Path, " "))
 		if c.RequiresStore {
-			t.Errorf("%v must not open the store (the paths are decided from --workspace)", c.Path)
+			t.Errorf("%v must not use RequiresStore (the paths are decided from --workspace; only approve --owner-hold reads the store itself)", c.Path)
 		}
 	}
-	if got, want := strings.Join(names, ","), "flow start,flow status,flow resume,flow cancel,flow export,flow check,flow __run-detached"; got != want {
+	if got, want := strings.Join(names, ","), "flow start,flow status,flow resume,flow approve,flow cancel,flow export,flow check,flow __run-detached"; got != want {
 		t.Errorf("flow commands = %s, want %s", got, want)
 	}
 }
