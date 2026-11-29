@@ -1,4 +1,4 @@
-// Package flow は claude-harness の「フロー（YAML）と、それを進める仕組み」の入口（start・status・resume・cancel と、
+// Package flow は claude-harness の「フロー（YAML）と、それを進める仕組み」の入口（start・status・resume・approve・cancel と、
 // 切り離して進める __run-detached）と、接続契約（版 1）の形の出力を持つ。claude-harness（masanami/claude-harness）の
 // main b4d6154 の runtime/internal/cli から写して直したもの。
 //
@@ -174,6 +174,9 @@ func Start(env Env, o StartOptions) int {
 		return ExitFailed
 	}
 	logf(env.Stderr, "flywheel flow: run %s started (%s)\n", eng.Run.ID, eng.Run.Dir)
+	if err := saveLaunch(eng.Run, launchSettings{PermissionMode: o.PermissionMode, DelegatedRun: o.DelegatedRun}); err != nil {
+		logf(env.Stderr, "flywheel flow: warning: %v\n", err)
+	}
 	extra := map[string]string{ScriptsDirEnv: plugin.ScriptsDir, PluginVersionEnv: plugin.Version, PermissionModeEnv: o.PermissionMode, DelegatedRunPassEnv: o.DelegatedRun}
 	_, derr := detach(env, eng.Run, cwd, extra)
 	st, _, lerr := eng.Run.Load()
@@ -529,9 +532,17 @@ func Resume(env Env, o ResumeOptions) int {
 		logf(env.Stderr, "flywheel flow: %v\n", err)
 		return out(err.Error(), ExitOK)
 	}
+	launch := launchSettings{PermissionMode: o.PermissionMode, DelegatedRun: o.DelegatedRun}
+	return advance(env, run, eng, req, plugin, launch, unlock, out)
+}
+
+// advance は、ランナーのロックを持つ呼び出し元の代わりに、ゲートを解決し（拒否はその場で返す。状態は変えない）、その後の
+// 進行を launch の起動の設定で切り離した runner に渡す。out は状態を読み直して契約の JSON を出し、code を返す。
+func advance(env Env, run *runstate.Run, eng *engine.Engine, req engine.Resolution, plugin Plugin, launch launchSettings,
+	unlock func(), out func(note string, code int) int) int {
 	ctx, stop := signalContext()
 	defer stop()
-	st, err = eng.ResolveGate(ctx, req)
+	st, err := eng.ResolveGate(ctx, req)
 	if err != nil {
 		var ref *engine.RefusedError
 		if errors.As(err, &ref) {
@@ -542,6 +553,9 @@ func Resume(env Env, o ResumeOptions) int {
 		logf(env.Stderr, "flywheel flow: %s\n", msg)
 		return out(msg, ExitFailed)
 	}
+	if err := saveLaunch(run, launch); err != nil {
+		logf(env.Stderr, "flywheel flow: warning: %v\n", err)
+	}
 	if st.Status != runstate.StatusRunning {
 		return out("", ExitOK)
 	}
@@ -551,7 +565,7 @@ func Resume(env Env, o ResumeOptions) int {
 	if err != nil {
 		cwd = eng.Cwd
 	}
-	extra := map[string]string{ScriptsDirEnv: plugin.ScriptsDir, PluginVersionEnv: plugin.Version, PermissionModeEnv: o.PermissionMode, DelegatedRunPassEnv: o.DelegatedRun}
+	extra := map[string]string{ScriptsDirEnv: plugin.ScriptsDir, PluginVersionEnv: plugin.Version, PermissionModeEnv: launch.PermissionMode, DelegatedRunPassEnv: launch.DelegatedRun}
 	if _, err := detach(env, run, cwd, extra); err != nil {
 		logf(env.Stderr, "flywheel flow: run %s: %v\n", run.ID, err)
 		// 印（interrupted）のあるラウンドは、runner の居ない running のまま返さず、その場で失敗で終える。印の無い

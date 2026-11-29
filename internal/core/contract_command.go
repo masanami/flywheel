@@ -9,9 +9,11 @@ import (
 type contractCmd string
 
 const (
-	contractCmdStart   contractCmd = "start"
-	contractCmdStatus  contractCmd = "status"
-	contractCmdResume  contractCmd = "resume"
+	contractCmdStart  contractCmd = "start"
+	contractCmdStatus contractCmd = "status"
+	contractCmdResume contractCmd = "resume"
+	// contractCmdApprove は、人がターミナルで答える関門をオーナーの保留への回答で解くコマンド。form: flow の委譲先だけが持つ。
+	contractCmdApprove contractCmd = "approve"
 	contractCmdCancel  contractCmd = "cancel"
 	contractCmdReflect contractCmd = "reflect"
 	// contractCmdSpec は下書きづくりの開始。form: flow の委譲先だけが持つ（form: cli の commands にキーは無い）。
@@ -56,6 +58,9 @@ func (s *Store) contractCommandArgs(c *Connector, cmd contractCmd, f contractFil
 	}
 	if cmd == contractCmdSpec {
 		return nil, fmt.Errorf("%w: connector %q (form %s) cannot start a spec draft", ErrValidation, c.ID, c.Form)
+	}
+	if cmd == contractCmdApprove {
+		return nil, fmt.Errorf("%w: connector %q (form %s) cannot resolve a gate with the owner's answer", ErrValidation, c.ID, c.Form)
 	}
 	if c.Commands == nil {
 		return nil, fmt.Errorf("%w: connector %q has no commands", ErrValidation, c.ID)
@@ -126,6 +131,10 @@ func (s *Store) flowCommandArgs(c *Connector, cmd contractCmd, f contractFill) (
 		return append(append(append(base, "status"), ws...), f.RunID), nil
 	case contractCmdCancel:
 		return append(append(append(base, "cancel"), ws...), f.RunID), nil
+	case contractCmdApprove:
+		// 入力と添え書きは引数に載せない。flow approve が保留の ID でストアのオーナーの回答を読む。
+		args := append(append(append(base, "approve"), ws...), perm...)
+		return append(args, "--owner-hold", f.OwnerHold, f.RunID), nil
 	case contractCmdResume:
 		args := append(append(append(base, "resume"), ws...), perm...)
 		if f.Answer.Choice != "" {
