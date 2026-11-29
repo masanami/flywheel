@@ -26,6 +26,8 @@ func TestReflectPromotionGate(t *testing.T) {
 		{"trailing JSON", `{"command":["./gate.sh"]}{}`, "failed", false, false, false},
 		{"missing command", `{"command":["no-such-promotion-command"]}`, "failed", false, false, false},
 		{"no declaration fallback", "", "waiting", false, false, false},
+		{"externally merged unverified head", `{"command":["./gate.sh","an argument with spaces"]}`, "waiting", true, true, false},
+		{"externally merged verified head", `{"command":["./gate.sh","an argument with spaces"]}`, "waiting", true, false, false},
 		{"moved head", `{"command":["./gate.sh","an argument with spaces"]}`, "waiting", true, true, false},
 		{"direct PR", `{"command":["./gate.sh","fail"]}`, "waiting", false, false, false},
 		{"custom reflect without gate", `{"command":["./gate.sh","fail"]}`, "waiting", false, false, true},
@@ -144,8 +146,14 @@ echo "gate stderr" >&2
 				head = newHead
 				f.setPR("OPEN", head, "")
 			}
+			externallyMerged := c.name == "externally merged unverified head" || c.name == "externally merged verified head"
+			if externallyMerged {
+				git(t, f.origin, "update-ref", "refs/heads/main", head)
+				f.setPR("MERGED", head, head)
+				f.ghFile("pr-view.json", fmt.Sprintf(`{"state":"MERGED","headRefOid":%q,"headRefName":%q,"baseRefName":"main","mergeCommit":{"oid":%q},"isDraft":false}`, head, f.branch, head))
+			}
 			// Fake the GitHub result, but still require an observed, approved head.
-			if !c.moveHead {
+			if !c.moveHead && !externallyMerged {
 				merged, _ := json.Marshal(map[string]any{"state": "MERGED", "headRefOid": head, "baseRefName": "main", "mergeCommit": map[string]string{"oid": head}, "isDraft": false})
 				f.ghFile("merge.then", string(merged))
 			}
@@ -160,11 +168,24 @@ echo "gate stderr" >&2
 				}
 			} else {
 				f.waitState(id, "succeeded")
-				if f.merges() != 1 {
-					t.Fatalf("merges=%d, want 1", f.merges())
+				wantMerges := 1
+				if externallyMerged {
+					wantMerges = 0
+				}
+				if f.merges() != wantMerges {
+					t.Fatalf("merges=%d, want %d", f.merges(), wantMerges)
 				}
 			}
 			f.waitRunnerExit(id)
+			if externallyMerged {
+				ref := git(t, f.repo, "ls-remote", "--heads", f.origin, f.branch)
+				if c.moveHead && !strings.HasPrefix(ref, head+"\t") {
+					t.Fatalf("unverified integration branch was not retained: %q", ref)
+				}
+				if !c.moveHead && ref != "" {
+					t.Fatalf("verified integration branch was not retired: %q", ref)
+				}
+			}
 		})
 	}
 }
