@@ -25,6 +25,8 @@ const (
 	// contractWaitSupervisor はスーパーバイザーが先に受ける待ち（kind が answer で、ターミナルで人が解く待ちでない。答える者は問わない）。
 	// スーパーバイザーが答えるか、オーナーへ上げる。
 	contractWaitSupervisor
+	// contractWaitBudget は予算の上限の関門。スーパーバイザーが上げて続けるか、オーナーの保留へ写す。
+	contractWaitBudget
 )
 
 // contractWaitDestination は求められた操作の写し先を決める 1 か所。
@@ -36,6 +38,9 @@ const (
 func contractWaitDestination(ra *ContractRequestedAction, artifacts []ContractArtifact) contractWaitDest {
 	if ra == nil || ra.Kind == contractRequestedKindObserve {
 		return contractWaitObserve
+	}
+	if ra.Budget != nil {
+		return contractWaitBudget
 	}
 	if ra.Kind == contractRequestedKindReview && hasReviewableArtifact(artifacts) {
 		return contractWaitReview
@@ -54,6 +59,18 @@ func waitsForSupervisor(ra *ContractRequestedAction, artifacts []ContractArtifac
 
 // contractWaitingQuestion は保留の問い。求められた操作の文と、選択肢があれば選択肢として並べる。
 func contractWaitingQuestion(runID, summary string, ra *ContractRequestedAction, carriesAnswer bool) string {
+	guide := "回答すると、その文を接続ツールへ返して続ける。"
+	switch {
+	case resolvableByTerminal(ra.ResolvableBy):
+		guide = "この求めは接続ツールの外のターミナルで人が解く必要があり、resume では解けない。解いてから回答する。回答しても resume は送らず、次の周で接続ツールの run の状態を読み直す。"
+	case !carriesAnswer:
+		guide = "宣言の resume は答えの差し込みを含まないので、回答の文は接続ツールへ渡らない。回答すると、再開の指示だけを接続ツールへ送る。"
+	}
+	return contractWaitingQuestionWith(runID, summary, ra, guide)
+}
+
+// contractWaitingQuestionWith は保留の問いを、末尾の解き方の案内 guide で組み立てる。
+func contractWaitingQuestionWith(runID, summary string, ra *ContractRequestedAction, guide string) string {
 	what := "回答"
 	switch ra.Kind {
 	case contractRequestedKindApprove:
@@ -79,13 +96,7 @@ func contractWaitingQuestion(runID, summary string, ra *ContractRequestedAction,
 			fmt.Fprintf(&b, "  %d. %s\n", i+1, o)
 		}
 	}
-	if terminal {
-		b.WriteString("この求めは接続ツールの外のターミナルで人が解く必要があり、resume では解けない。解いてから回答する。回答しても resume は送らず、次の周で接続ツールの run の状態を読み直す。")
-	} else if carriesAnswer {
-		b.WriteString("回答すると、その文を接続ツールへ返して続ける。")
-	} else {
-		b.WriteString("宣言の resume は答えの差し込みを含まないので、回答の文は接続ツールへ渡らない。回答すると、再開の指示だけを接続ツールへ送る。")
-	}
+	b.WriteString(guide)
 	return b.String()
 }
 
@@ -156,11 +167,17 @@ func (s *Store) afterContractRead(ctx context.Context, rep *ContractRunReport, c
 		switch dest {
 		case contractWaitReview:
 			return s.receiveContractReview(ctx, rep, connector, rs)
+		case contractWaitBudget:
+			return s.afterContractBudgetStop(ctx, rep, rs)
 		case contractWaitOwnerHold:
 		default:
 			return nil
 		}
-		held, err := s.holdContractWait(ctx, rep, contractWaitingQuestion(rep.ExternalRunID, rep.Summary, rep.RequestedAction, resumeCarriesAnswer(connector)))
+		question := contractWaitingQuestion(rep.ExternalRunID, rep.Summary, rep.RequestedAction, resumeCarriesAnswer(connector))
+		if isOwnerGateWait(connector, rep.RequestedAction) {
+			question = s.ownerGateQuestion(rep.ExternalRunID, rep.Summary, rep.RequestedAction)
+		}
+		held, err := s.holdContractWait(ctx, rep, question)
 		rep.Held = held
 		return err
 	}
@@ -484,6 +501,14 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 		}
 	}
 	if !resume {
+		// 人がターミナルで答える関門へのオーナーの回答は、resume ではなく、関門を解くコマンドで返す。
+		gateHold, err := s.pendingOwnerGate(ctx, row, connector)
+		if err != nil {
+			return nil, err
+		}
+		if gateHold != 0 {
+			return s.resolveOwnerGate(ctx, in, row, connector, binding, planVersion, cycleID, gateHold)
+		}
 		a, ok, err := s.loadContractAnswer(ctx, row, func(answer string) error {
 			// 答えを返すと決める（結び付きを外す）前に、resume の引数を埋められることを確かめる（埋められないまま答えを失わない）。
 			// 答えが無い状態の確認（status）では resume の引数を確かめない（取り込み元を要するのが resume だけの宣言でも状態を読める）。
@@ -494,6 +519,16 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 			return nil, err
 		}
 		answer, resume = contractAnswer{Choice: a}, ok
+	}
+	// 予算の上限の関門への回答は、契約の答え（上げる額・やめる）へ読み替える。読めない・枠に収まらない回答は送らず、
+	// 状態を読み直してから理由を添えて問い直す。
+	stopNote, budgetRefusal := "", ""
+	if resume && row.RequestedBudget != nil && !resolvableByTerminal(row.RequestedResolvableBy) {
+		br, err := s.applyBudgetAnswer(ctx, row, in.AgentDecl, answer.Choice)
+		if err != nil {
+			return nil, err
+		}
+		answer, resume, stopNote, budgetRefusal = br.Answer, br.Refusal == "", br.StopNote, br.Refusal
 	}
 	integ, err := s.integrationTaskRun(ctx, row)
 	if err != nil {
@@ -513,7 +548,7 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 	workDir := existingContractWorkDir(row, in.WorkDir)
 	// 上げる依頼（kind が reflect）は、終わりを読んでも終わった記録にしない（保留を立てる書き込み〔holdReflectEnded〕が終わった記録にする。
 	// 書き込みが途中で失敗したら、次の状態の確認が同じ終わりを読み直してやり直す）。
-	rep, err := s.runExistingContractCommandWith(ctx, in.Client, in.AgentDecl, workDir, row, name, command, planVersion, cycleID, "", nil, row.Kind == contractRunKindReflect)
+	rep, err := s.runExistingContractCommandWith(ctx, in.Client, in.AgentDecl, workDir, row, name, command, planVersion, cycleID, stopNote, nil, row.Kind == contractRunKindReflect)
 	if err != nil {
 		return nil, err
 	}
@@ -535,13 +570,19 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 		rep.Held = held
 		return rep, err
 	}
+	if budgetRefusal != "" && rep.Result == RunResultSucceeded && !rep.Held && rep.State == ContractStateWaiting &&
+		rep.RequestedAction != nil && rep.RequestedAction.Budget != nil {
+		return rep, s.holdContractBudgetStop(ctx, rep, budgetRefusal, in.AgentDecl)
+	}
 	if !skipRead {
 		if err := s.afterContractRead(ctx, rep, connector, in.releaseSource()); err != nil {
 			return nil, err
 		}
 	}
 	// 上げる依頼は、予算の上限での中止をしない。
-	if row.Kind != contractRunKindReflect && rep.Result == RunResultSucceeded && !rep.State.Terminal() && !rep.Held {
+	// 予算の上限の関門で待つ run は費用が増えないので、中止しない（上げるかは関門の扱いが決める）。
+	atBudgetGate := rep.State == ContractStateWaiting && contractWaitDestination(rep.RequestedAction, rep.Artifacts) == contractWaitBudget
+	if row.Kind != contractRunKindReflect && rep.Result == RunResultSucceeded && !rep.State.Terminal() && !rep.Held && !atBudgetGate {
 		if err := s.cancelOverBudget(ctx, in, row, connector, binding, planVersion, cycleID, rep); err != nil {
 			return nil, err
 		}
@@ -552,6 +593,10 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 	}
 	if !resume && rep.PendingRespond != nil && !rep.Held && !rep.State.Terminal() {
 		return s.respondToReview(ctx, in, row, connector, binding, planVersion, cycleID, rep)
+	}
+	if !resume && canRouteToSupervisor(in.Judgment, in.AgentDecl) && rep.Result == RunResultSucceeded && !rep.Held && rep.State == ContractStateWaiting &&
+		contractWaitDestination(rep.RequestedAction, rep.Artifacts) == contractWaitBudget {
+		return s.raiseBudgetAsSupervisor(ctx, in, row, connector, binding, planVersion, cycleID, rep)
 	}
 	if !resume && canRouteToSupervisor(in.Judgment, in.AgentDecl) && rep.Result == RunResultSucceeded && !rep.Held && rep.State == ContractStateWaiting &&
 		waitsForSupervisor(rep.RequestedAction, rep.Artifacts) {
@@ -650,7 +695,7 @@ func (s *Store) runExistingContractCommandWith(ctx context.Context, client Contr
 		},
 		Invoke: func(ctx context.Context, li ContractLaunchInput) (ContractLaunchOutput, error) {
 			switch name {
-			case "resume":
+			case "resume", "approve": // approve も、答えを返して続けるコマンドで、出力の形は同じ
 				return client.Resume(ctx, li)
 			case "cancel":
 				return client.Cancel(ctx, li)

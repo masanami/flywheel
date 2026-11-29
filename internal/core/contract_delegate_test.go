@@ -44,6 +44,8 @@ type fakeContractClient struct {
 	cancels  [][]string
 	// resumeOut・cancelOut は resume・cancel が返す値。
 	resumeOut ContractLaunchOutput
+	// onResume は resume のコマンドが動いている間に行うこと（nil なら何もしない）。
+	onResume  func()
 	cancelOut ContractLaunchOutput
 	// startOut・queue は呼び出しのたびに返す値（queue が空なら last を返す）。
 	startOut ContractLaunchOutput
@@ -126,6 +128,9 @@ func (f *fakeContractClient) Resume(_ context.Context, in ContractLaunchInput) (
 	defer f.mu.Unlock()
 	f.resumes = append(f.resumes, in.Command)
 	f.recordWorkDir("resume", in.WorkDir)
+	if f.onResume != nil {
+		f.onResume()
+	}
 	return f.resumeOut, nil
 }
 

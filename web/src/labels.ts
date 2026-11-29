@@ -543,6 +543,7 @@ export const HISTORY_ACTION_LABELS: Record<string, string> = {
   upstream_state_change: "取り込み元の状態が変わった",
   policy_state_change: "取り込みの方針の範囲内か外かが変わった",
   supervise: "スーパーバイザーが手を打った",
+  raise_step_budget: "フローのステップの予算の上限を上げて続けた",
   hold_edit: "問いを書き換えた",
   budget_limit: "課題の費用の上限を変えた",
   "task_addition:create": "タスクを足す依頼を作った",

@@ -638,6 +638,7 @@ export interface Task {
   source_key: string | null;
   spent_usd: number;
   status: string;
+  taken_over: boolean;
   title: string;
   verification: TaskVerification | null;
 }

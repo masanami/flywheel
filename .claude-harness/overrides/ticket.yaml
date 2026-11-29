@@ -1,0 +1,6 @@
+# claude-harness の ticket のワークフローの上書き（claude-harness の docs/harness-runtime-overrides.md）。
+# /self-review の「直す → 確かめのレビュー」の反復を 1 周までにする（オーナーの決定 2026-11-29。既定は 3）。
+schema: harness.workflow-override/v1
+workflow: ticket
+limits:
+  self_review_rounds: 1

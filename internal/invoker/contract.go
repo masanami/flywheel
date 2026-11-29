@@ -66,12 +66,14 @@ func decodeContractStatus(stdout []byte) (*core.ContractStatus, bool) {
 			Options []string `json:"options"`
 			// resolvable_by は任意（answer | terminal）。文字列以外・空文字は閉集合の外として core が安全側（terminal）に扱う。
 			ResolvableBy json.RawMessage `json:"resolvable_by"`
+			// budget は任意（予算の上限の関門だけが持つ）。型が合わなければ malformed にする。
+			Budget *core.ContractBudgetStop `json:"budget"`
 		}
 		if err := json.Unmarshal(raw.RequestedAction, &ra); err != nil {
 			return nil, false
 		}
 		st.RequestedAction = &core.ContractRequestedAction{Kind: ra.Kind, Decider: ra.Decider, Text: ra.Text, Options: ra.Options,
-			ResolvableBy: decodeResolvableBy(ra.ResolvableBy)}
+			ResolvableBy: decodeResolvableBy(ra.ResolvableBy), Budget: ra.Budget}
 	}
 	for _, a := range raw.Artifacts {
 		art := core.ContractArtifact{Kind: a.Kind, Ref: a.Ref}

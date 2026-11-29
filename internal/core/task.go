@@ -73,6 +73,8 @@ type TaskInput struct {
 // Task はタスク 1 件（前提のタスクの ID つき）。ID・DependsOn の要素は表示形（"T-<n>"）、ChallengeID は "C-<n>"。
 // Key は "" が NULL、NonGoals は nil が NULL を表す。
 type Task struct {
+	// TakenOver は引き取り中か（task.taken_over_at）。引き取り中のタスクは委譲の対象にしない。
+	TakenOver    bool
 	ID           string
 	ChallengeID  string
 	PlanVersion  int64
@@ -252,7 +254,7 @@ func createTasksWith(ctx context.Context, tx *sql.Tx, rec *activityRecorder, cha
 	return out, nil
 }
 
-const taskSelect = `SELECT id, challenge_id, plan_version, key, title, body, done_criteria, non_goals, repo, operation, status, source_key, expand_after, planned_flow, flow_reason, created_at, updated_at, covers, lands_spec FROM task`
+const taskSelect = `SELECT id, challenge_id, plan_version, key, title, body, done_criteria, non_goals, repo, operation, status, source_key, expand_after, planned_flow, flow_reason, created_at, updated_at, covers, lands_spec, taken_over_at FROM task`
 
 func scanTask(row interface{ Scan(...any) error }) (*Task, error) {
 	var (
@@ -262,16 +264,18 @@ func scanTask(row interface{ Scan(...any) error }) (*Task, error) {
 		covers                       sql.NullString
 		status, createdAt, updatedAt string
 		expandAfter, landsSpec       int64
+		takenOver                    sql.NullString
 		t                            Task
 	)
 	if err := row.Scan(&id, &challengeID, &planVersion, &key, &t.Title, &t.Body, &t.DoneCriteria, &nonGoals, &t.Repo, &t.Operation,
-		&status, &sourceKey, &expandAfter, &plannedFlow, &flowReason, &createdAt, &updatedAt, &covers, &landsSpec); err != nil {
+		&status, &sourceKey, &expandAfter, &plannedFlow, &flowReason, &createdAt, &updatedAt, &covers, &landsSpec, &takenOver); err != nil {
 		return nil, err
 	}
 	t.ID, t.ChallengeID, t.PlanVersion, t.Key, t.Status = formatTaskID(id), formatChallengeID(challengeID), planVersion, key.String, TaskStatus(status)
 	t.SourceKey = sourceKey.String
 	t.ExpandAfter = expandAfter != 0
 	t.LandsSpec = landsSpec != 0
+	t.TakenOver = takenOver.Valid
 	t.PlannedFlow, t.FlowReason = plannedFlow.String, flowReason.String
 	if nonGoals.Valid {
 		if err := json.Unmarshal([]byte(nonGoals.String), &t.NonGoals); err != nil {

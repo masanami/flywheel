@@ -65,6 +65,12 @@ func (e *Engine) acquire(tools *stepTools, u *runstate.Unit, step *workflow.Step
 	issue, _ := jsonInt(with["issue"])
 	key, _ := jsonString(with["key"])
 	branch, ok2 := jsonString(with["branch"])
+	// previous_branch は委譲し直すときの前の実行のブランチ。あれば branch の提案を使わず、この名前に固定する
+	// （同じ鍵の作業ツリーを、未コミットの変更ごと使い回す）。
+	previous, _ := jsonString(with["previous_branch"])
+	if previous != "" {
+		branch, ok2 = previous, true
+	}
 	base, ok3 := jsonString(with["base"])
 	if (key == "" && issue <= 0) || !ok2 || !ok3 || branch == "" || base == "" {
 		return stepError("with.key (a non-empty string) or with.issue (a positive integer), and with.branch and with.base (non-empty strings) are required")
@@ -176,6 +182,10 @@ func (e *Engine) acquire(tools *stepTools, u *runstate.Unit, step *workflow.Step
 			e.ownedBy(tools, setup.WorktreePath, u.Key) {
 			created = true
 			out.Detail = "reused the worktree this run created earlier; release removes it"
+		} else if _, marked := e.readOwner(tools, setup.WorktreePath); previous != "" && marked && e.markOwner(tools, setup.WorktreePath, u.Key) {
+			// 失敗した前の実行が作った作業ツリー（所有の印がある）は引き継ぐ。人が作った作業ツリーは自分のものにしない。
+			created = true
+			out.Detail = "took over the worktree the previous run created; release removes it"
 		} else {
 			out.Detail = "reused an existing worktree of the same branch that this run did not create; release keeps it"
 		}

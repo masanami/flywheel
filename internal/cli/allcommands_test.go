@@ -74,6 +74,19 @@ func createBudgetTargetForCase(t *testing.T, ws string) string {
 	return id
 }
 
+// takenOverTaskForCase は、着手中の課題（統合先を使わず、タスクは 1 個）の引き取り中のタスクと、その委譲の run を作り、タスクの ID を返す。
+func takenOverTaskForCase(t *testing.T, ws string) string {
+	t.Helper()
+	id := createForCase(t, ws)
+	n := challengeIDToInternalID(t, id)
+	coretest.InsertApprovedPlan(t, ws, n, "PLAN-BODY", `{"verdict":"plan","size":"M","budget_impl_usd":50,"budget_review_usd":30,
+		"tasks":[{"key":"a","title":"t","body":"b","done_criteria":"d","repo":"o/r","operation":"implement"}]}`)
+	coretest.InsertRun(t, ws, coretest.InsertRunInput{ChallengeID: n, Kind: "delegate", ChallengeVersion: 1, SessionID: "s", PID: 1, Host: "h",
+		HeartbeatAt: "2026-09-25T00:00:00.000Z", StartedAt: "2026-09-25T00:00:00.000Z", EndedAt: "2026-09-25T00:00:01.000Z", Result: "succeeded", BudgetBucket: "impl"})
+	coretest.Exec(t, ws, `UPDATE task SET status = 'in_progress', taken_over_at = '2026-09-25T00:00:02.000Z'`)
+	return "T-1"
+}
+
 // allCommandSuccessCases のキーは Command.Path をスペースで結合したもの。
 var allCommandSuccessCases = map[string]commandSuccessCase{
 	"init": {uninitialized: true, setup: func(_ *testing.T, _ string) []string {
@@ -119,6 +132,9 @@ var allCommandSuccessCases = map[string]commandSuccessCase{
 		id := createWithStatusForCase(t, ws, "classified")
 		runJSON(t, ws, "hold", id, "--question", "q", "--kind", "parent_direct")
 		return []string{"complete-direct", id, "--artifact", "https://example.com/1", "--note", "n"}
+	}},
+	"task mark-done": {setup: func(t *testing.T, ws string) []string {
+		return []string{"task", "mark-done", takenOverTaskForCase(t, ws), "--pr", "https://github.com/o/r/pull/1"}
 	}},
 	"answer": {needsTTY: true, setup: func(t *testing.T, ws string) []string {
 		id := createWithStatusForCase(t, ws, "verifying")
@@ -578,6 +594,7 @@ var runLevelUsageErrorCases = [][]string{
 	{"flow", "resume", "--permission-mode", "auto", "RUN-1"},                                                    // flow の --delegated-run が無い
 	{"flow", "start", "--permission-mode", "auto", "--delegated-run", "R-1", "--budget-usd", "8", "ticket"},     // --budget-usd は spec-draft だけ
 	{"flow", "start", "--permission-mode", "auto", "--delegated-run", "R-1", "--budget-usd", "0", "spec-draft"}, // --budget-usd が正の数でない
+	{"flow", "approve", "--owner-hold", "H-1", "--input", "abort", "RUN-1"},                                     // --owner-hold と --input の同時指定
 }
 
 // TestRunLevelUsageErrorCases_CoverEveryRunLevelUsageErrorSite は、cli.go（引数の

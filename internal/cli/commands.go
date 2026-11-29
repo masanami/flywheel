@@ -299,6 +299,15 @@ func defaultCommands() []Command {
 			Run: runCompleteDirect,
 		},
 		{
+			// 引き取り中のタスク 1 つを、成果物の PR を記録して済みにする。課題の完了の検証は飛ばさない。本人確認は求めない。
+			Path:          []string{"task", "mark-done"},
+			RequiresStore: true,
+			MinPositional: 1,
+			MaxPositional: 1,
+			Flags:         []flagDef{{Name: "pr", HasValue: true, Required: true}},
+			Run:           runTaskComplete,
+		},
+		{
 			Path:          []string{"answer"},
 			StartsCycle:   startsCycle(core.CycleTriggerAnswer),
 			RequiresStore: true,

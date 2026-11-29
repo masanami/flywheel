@@ -66,6 +66,7 @@ const task = (
   added: null,
   covers: [],
   lands_spec: false,
+  taken_over: false,
   flow_reason: null,
   planned_flow: null,
   body: "",

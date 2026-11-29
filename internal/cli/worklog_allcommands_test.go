@@ -476,6 +476,21 @@ var worklogCases = []worklogCase{
 		},
 	},
 	{
+		// 引き取り中の最後のタスクを済みにすると、同じ書き込みで課題が検証中へ進む（T7）。
+		name: "T7 task mark-done", command: "task mark-done", transition: tableRow("T7", core.StatusInProgress),
+		setup: func(t *testing.T, ws string) []string {
+			return []string{"task", "mark-done", takenOverTaskForCase(t, ws), "--pr", "https://github.com/o/r/pull/1"}
+		},
+		want: func(string) []wantActivity {
+			return []wantActivity{
+				{"task", "T-1", "task_status", map[string]any{"status": "in_progress"}, map[string]any{"status": "verifying"}},
+				{"task", "T-1", "task_complete", nil, map[string]any{"pr": "https://github.com/o/r/pull/1"}},
+				{"challenge", "C-1", "submit", map[string]any{"status": "in_progress"},
+					map[string]any{"completed_task": "T-1", "status": "verifying", "version": 3.0}},
+			}
+		},
+	},
+	{
 		name: "T13 approve (completion, D12 with release)", command: "approve", transition: tableRow("T13", core.StatusAwaitingCompletionApproval),
 		setup: func(t *testing.T, ws string) []string {
 			id := awaitingCompletionWithReleasesForCase(t, ws)

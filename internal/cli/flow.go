@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"os"
@@ -12,7 +13,7 @@ import (
 	"github.com/masanami/flywheel/internal/flow"
 )
 
-// このファイルは `flywheel flow`（start・status・resume・cancel・export・check と、切り離して進める内部の入口 __run-detached）の
+// このファイルは `flywheel flow`（start・status・resume・approve・cancel・export・check と、切り離して進める内部の入口 __run-detached）の
 // 配線を持つ。進め方・契約の JSON の組み立てはすべて internal/flow にあり、ここは引数を渡して終了コードを返すだけ。
 // 組み込みのフローは内部向けのコマンドで、flywheel help には「内部向け」の印つきで出す（__run-detached は出さない）。
 
@@ -66,14 +67,22 @@ func flowLaunchFlags(a Args) (mode, delegated string, err *Error) {
 	if !hasMode || mode == "" {
 		return "", "", NewError(CodeUsageError, "--permission-mode は必須です（default・acceptEdits・auto のいずれか）")
 	}
-	if !slices.Contains([]string{string(core.PermissionModeDefault), string(core.PermissionModeAcceptEdits), string(core.PermissionModeAuto)}, mode) {
-		return "", "", NewError(CodeUsageError, fmt.Sprintf("--permission-mode は default・acceptEdits・auto のいずれかを指定してください: %q", mode))
+	if err := flowPermissionModeValue(mode); err != nil {
+		return "", "", err
 	}
 	delegated = a.Values["delegated-run"]
 	if delegated == "" {
 		return "", "", NewError(CodeUsageError, "--delegated-run は必須です（委譲する run の ID）")
 	}
 	return mode, delegated, nil
+}
+
+// flowPermissionModeValue は --permission-mode の値が受け付ける 3 つのどれかかを検査する。
+func flowPermissionModeValue(mode string) *Error {
+	if !slices.Contains([]string{string(core.PermissionModeDefault), string(core.PermissionModeAcceptEdits), string(core.PermissionModeAuto)}, mode) {
+		return NewError(CodeUsageError, fmt.Sprintf("--permission-mode は default・acceptEdits・auto のいずれかを指定してください: %q", mode))
+	}
+	return nil
 }
 
 // flowBudgetFlag は start の --budget-usd を検査して返す（無ければ 0＝定義の値）。受け付けるのはフロー spec-draft だけで、
@@ -140,6 +149,67 @@ func runFlowResume(a Args) (any, error) {
 	return rawExit{flowResume(env, o)}, nil
 }
 
+// flowApprove・flowApproveByOwnerAnswer は flow の approve の 2 つの口、readOwnerGateAnswer はストアのオーナーの回答の
+// 読み取り（試験が引数の写しを確かめるために差し替える）。
+var (
+	flowApprove              = flow.Approve
+	flowApproveByOwnerAnswer = flow.ApproveByOwnerAnswer
+	readOwnerGateAnswer      = loadOwnerGateAnswer
+)
+
+// loadOwnerGateAnswer はワークスペースのストアを開いて、保留へのオーナーの回答を読み、閉じる。
+func loadOwnerGateAnswer(ctx context.Context, workspace, holdID, runID string) (*core.OwnerGateAnswer, error) {
+	store, err := core.OpenWorkspace(workspace)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = store.Close() }()
+	return store.LoadOwnerGateAnswer(ctx, holdID, runID)
+}
+
+// runFlowApprove は人が決める関門を解く。--owner-hold が無ければ端末で本人確認する（端末が無ければ断る）。--owner-hold は
+// core が呼ぶ経路で、関門の入力と添え書きは引数で受けず、ストアに記録されたその保留へのオーナーの回答から読む。
+func runFlowApprove(a Args) (any, error) {
+	input, hasInput := a.Values["input"]
+	note, hasNote := a.Values["note"]
+	o := flow.ApproveOptions{ID: a.Positional[0], Unit: a.Values["unit"], Input: input, HasInput: hasInput, Note: note, HasNote: hasNote,
+		PermissionMode: a.Values["permission-mode"], DelegatedRun: a.Values["delegated-run"]}
+	hold, ownerHold := a.Values["owner-hold"]
+	if ownerHold {
+		if hasInput || hasNote || o.Unit != "" {
+			return nil, NewError(CodeUsageError, "--owner-hold は --unit・--input・--note と一緒に指定できません（値は保留への回答から読みます）")
+		}
+		if _, _, uerr := flowLaunchFlags(a); uerr != nil {
+			return nil, uerr
+		}
+	} else if _, given := a.Values["permission-mode"]; given {
+		if uerr := flowPermissionModeValue(o.PermissionMode); uerr != nil {
+			return nil, uerr
+		}
+	}
+	env, cerr := flowEnv(a)
+	if cerr != nil {
+		return nil, cerr
+	}
+	if ownerHold {
+		ans, err := readOwnerGateAnswer(context.Background(), env.Workspace, hold, o.ID)
+		if err != nil {
+			return nil, mapCoreErr(err)
+		}
+		return rawExit{flowApproveByOwnerAnswer(env, o, flow.OwnerAnswer{HoldID: ans.HoldID, Input: ans.Input, Note: ans.Note, By: ans.By, RaisedAt: ans.RaisedAt})}, nil
+	}
+	verifier := newTTYConfirmVerifier(a.Stdin)
+	o.Confirm = func(summary, expected string) (string, error) {
+		// 要約は委譲先が書いた文を含むので、端末へ出す前に制御文字を見える形にする。
+		return verifier.Confirm(core.EscapeControl(summary, true), expected)
+	}
+	code, err := flowApprove(env, o)
+	if err != nil {
+		return nil, mapCoreErr(err)
+	}
+	return rawExit{code}, nil
+}
+
 func runFlowCancel(a Args) (any, error) {
 	env, cerr := flowEnv(a)
 	if cerr != nil {
@@ -172,7 +242,8 @@ func runFlowRunDetached(a Args) (any, error) {
 	return rawExit{flow.RunDetached(env, a.Positional[0])}, nil
 }
 
-// flowCommands は flow のコマンドの登録。いずれもストアを開かない（置き場は --workspace から直接決める）。
+// flowCommands は flow のコマンドの登録。いずれも実行の置き場は --workspace から直接決め、ストアを開くのは
+// approve の --owner-hold（保留への回答の読み取り）だけ。
 func flowCommands() []Command {
 	return []Command{
 		{
@@ -194,6 +265,14 @@ func flowCommands() []Command {
 				{Name: "approved-ref", HasValue: true}, {Name: "permission-mode", HasValue: true}, {Name: "delegated-run", HasValue: true},
 			},
 			Run: runFlowResume,
+		},
+		{
+			Path: []string{"flow", "approve"}, MinPositional: 1, MaxPositional: 1,
+			Flags: []flagDef{
+				{Name: "unit", HasValue: true}, {Name: "input", HasValue: true}, {Name: "note", HasValue: true},
+				{Name: "permission-mode", HasValue: true}, {Name: "delegated-run", HasValue: true}, {Name: "owner-hold", HasValue: true},
+			},
+			Run: runFlowApprove,
 		},
 		{Path: []string{"flow", "cancel"}, MinPositional: 1, MaxPositional: 1, Run: runFlowCancel},
 		// 写す口と確かめる口（ワークスペースの定義 .flywheel/flows/<名前>.yaml）。

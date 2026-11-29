@@ -75,6 +75,8 @@ type Unit struct {
 	Edge map[string]json.RawMessage `json:"edge,omitempty"`
 	// Budget は unit の累計予算（§4.3）。ワークフローが limits.budget_usd を持つときだけ。
 	Budget *Budget `json:"budget,omitempty"`
+	// StepLimits は予算の上限の関門で上げたステップの上限（ステップ → USD）。定義の budget_usd の代わりに使う。
+	StepLimits map[string]float64 `json:"step_limits,omitempty"`
 	// Gate はいま待っているゲート（無ければ nil）。Gates は開いたゲートの履歴（解決を含む）。
 	Gate   *Gate    `json:"gate,omitempty"`
 	Gates  []*Gate  `json:"gates,omitempty"`
@@ -497,6 +499,21 @@ func Apply(s *State, ev *Event) (*State, error) {
 			}
 		}
 		s.Status, s.Reason = p.Status, p.Reason
+	case EvBudgetRaised:
+		p := ev.BudgetRaised
+		u, err := unit(p.Unit)
+		if err != nil {
+			return nil, err
+		}
+		if u.Budget == nil || p.RunLimitUSD < u.Budget.LimitUSD || p.StepLimitUSD <= 0 {
+			return nil, fmt.Errorf("budget_raised (seq %d) does not raise the budget of unit %q", ev.Seq, u.Key)
+		}
+		if u.StepLimits == nil {
+			u.StepLimits = map[string]float64{}
+		}
+		u.StepLimits[p.Step] = p.StepLimitUSD
+		u.Budget.LimitUSD = p.RunLimitUSD
+		u.Budget.RemainingUSD = u.Budget.LimitUSD - u.Budget.SpentUSD
 	case EvGateOpened:
 		p := ev.GateOpened
 		u, err := unit(p.Unit)
@@ -528,13 +545,16 @@ func Apply(s *State, ev *Event) (*State, error) {
 		if u.Gate == nil || u.Gate.Gate != p.Gate {
 			return nil, fmt.Errorf("gate_resolved for %q (seq %d) but unit %q is not waiting at it", p.Gate, ev.Seq, u.Key)
 		}
-		if p.Channel != "tty" && p.Channel != "non-tty" {
-			return nil, fmt.Errorf("gate_resolved (seq %d) has channel %q (want tty or non-tty)", ev.Seq, p.Channel)
+		if p.Channel != "tty" && p.Channel != "non-tty" && p.Channel != ChannelOwnerHold {
+			return nil, fmt.Errorf("gate_resolved (seq %d) has channel %q (want tty, non-tty or %s)", ev.Seq, p.Channel, ChannelOwnerHold)
+		}
+		if p.Channel == ChannelOwnerHold && p.Actor != "approve" {
+			return nil, fmt.Errorf("gate_resolved (seq %d): channel %s needs actor approve, got %q", ev.Seq, ChannelOwnerHold, p.Actor)
 		}
 		if p.Actor == "" {
 			return nil, fmt.Errorf("gate_resolved (seq %d) has no actor", ev.Seq)
 		}
-		if u.Gate.RequiresTTY && p.Channel != "tty" {
+		if u.Gate.RequiresTTY && p.Channel != "tty" && p.Channel != ChannelOwnerHold {
 			return nil, fmt.Errorf("gate_resolved (seq %d): gate %q requires a terminal but was resolved over %s", ev.Seq, p.Gate, p.Channel)
 		}
 		u.Gate.Resolution = &GateResolution{Outcome: p.Outcome, Note: p.Note, ApprovedRef: p.ApprovedRef, Observed: p.Observed, Actor: p.Actor, User: p.User, Channel: p.Channel, At: ev.TS}
@@ -610,7 +630,7 @@ func checkPayload(ev *Event) error {
 		EvCancelRequested: ev.CancelRequested != nil, EvRunCancelled: ev.RunCancelled != nil,
 		EvStepProcess: ev.StepProcess != nil, EvGateOpened: ev.GateOpened != nil,
 		EvGateResolved: ev.GateResolved != nil, EvRunnerStarted: ev.RunnerStarted != nil,
-		EvWorkspace: ev.Workspace != nil,
+		EvWorkspace: ev.Workspace != nil, EvBudgetRaised: ev.BudgetRaised != nil,
 	}
 	n := 0
 	for _, v := range set {

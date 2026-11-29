@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -156,5 +157,17 @@ func runCompleteDirect(a Args) (any, error) {
 	return textOutput{
 		json: view.ChallengeDirectCompletionResponse{Challenge: view.FromChallenge(*c), DirectCompletion: view.FromDirectCompletion(*dc)},
 		text: challengeText(*c),
+	}, nil
+}
+
+// runTaskComplete は `flywheel task mark-done <T-ID> --pr <PR の URL>` の実装。
+func runTaskComplete(a Args) (any, error) {
+	t, err := a.Store.CompleteTakenOverTask(context.Background(), core.ChannelCLI, a.Positional[0], a.Values["pr"], newBranchSource(a.lookPath()))
+	if err != nil {
+		return nil, mapCoreErr(err)
+	}
+	return textOutput{
+		json: view.TaskCompleteResponse{Task: view.FromTasks([]core.Task{*t})[0]},
+		text: fmt.Sprintf("タスク %s（%s）に成果物を記録した（状態: %s）。成果物: %s\n", t.ID, escapeControl(t.Title), t.Status.Label(), escapeControl(a.Values["pr"])),
 	}, nil
 }

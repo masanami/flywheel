@@ -37,6 +37,7 @@ const (
 	artifactPR     = "pr"
 	artifactBranch = "branch"
 	artifactCommit = "commit"
+	artifactOther  = "other"
 )
 
 // contractDoc は契約の JSON。RunID は run を始められなかったときは null。Artifacts は空でも [] を出す。
@@ -105,6 +106,20 @@ type requestedAction struct {
 	Text         string   `json:"text"`
 	ResolvableBy string   `json:"resolvable_by,omitempty"`
 	Options      []string `json:"options,omitempty"`
+	// Budget は予算の上限の関門の止まった理由（ほかの待ちでは出さない）。
+	Budget *contractBudget `json:"budget,omitempty"`
+}
+
+// contractBudget は requested_action.budget。上げるときは、answer の raise の添え書きに新しいステップの上限を付ける。
+type contractBudget struct {
+	Step         string  `json:"step"`
+	SpentUSD     float64 `json:"spent_usd"`
+	LimitUSD     float64 `json:"limit_usd"`
+	SuggestedUSD float64 `json:"suggested_usd"`
+	RunSpentUSD  float64 `json:"run_spent_usd"`
+	RunLimitUSD  float64 `json:"run_limit_usd"`
+	// StepCapped が真なら、新しいステップの上限は limit_usd を超える必要がある。
+	StepCapped bool `json:"step_capped"`
 }
 
 const resolvableTerminal = "terminal"
@@ -118,6 +133,9 @@ type artifact struct {
 
 const roleIntegration = "integration"
 
+// roleWorktree は、残っている作業ツリーのパス（種類 other の成果物）の役割。
+const roleWorktree = "worktree"
+
 // waitingView は待っているゲート 1 つ。
 type waitingView struct {
 	Unit            string
@@ -129,6 +147,7 @@ type waitingView struct {
 	RequiresTTY     bool
 	ContractKind    string
 	Detail          string
+	Budget          *runstate.BudgetStop
 }
 
 // runView は契約へ写す元: 畳み込んだ状態に、待っているゲートと runner の生死を添える。
@@ -152,7 +171,7 @@ func newView(st *runstate.State) *runView {
 			if u.Gate != nil {
 				g := u.Gate
 				v.Waiting = append(v.Waiting, waitingView{Unit: u.Key, Gate: g.Gate, Type: g.Type, Decider: g.Decider,
-					RequestedAction: g.RequestedAction, Inputs: g.Inputs, RequiresTTY: g.RequiresTTY, ContractKind: g.ContractKind, Detail: g.Detail})
+					RequestedAction: g.RequestedAction, Inputs: g.Inputs, RequiresTTY: g.RequiresTTY, ContractKind: g.ContractKind, Detail: g.Detail, Budget: g.Budget})
 			}
 		}
 	}
@@ -340,6 +359,10 @@ func artifacts(st *runstate.State) []artifact {
 		if ws.Branch != "" {
 			out = append(out, artifact{Kind: artifactBranch, Ref: ws.Branch})
 		}
+		// 終わっていない後始末の作業ツリー（失敗・中止で残ったもの）。呼び出し元が引き継ぎと問いに使う。
+		if (st.Status == runstate.StatusFailed || st.Status == runstate.StatusCancelled) && ws.WorktreePath != "" && !ws.Released {
+			out = append(out, artifact{Kind: artifactOther, Ref: ws.WorktreePath, Role: roleWorktree})
+		}
 		if sha := commitRef(ws); sha != "" {
 			out = append(out, artifact{Kind: artifactCommit, Ref: sha})
 		}
@@ -376,7 +399,7 @@ func lastHead(heads map[string]string) string {
 
 // gateAction はゲート 1 つを requested_action へ写す。
 //
-//	input × human（TTY を要求する）  → approve / human   人が端末から解決する（resolvable_by: terminal）
+//	input × human（TTY を要求する）  → approve / human   人が端末（flywheel flow approve）から解決する（resolvable_by: terminal）
 //	input × parent・any               → answer  / parent  呼び出し元が flywheel flow resume --input で答える
 //	observe × human                   → observe / human   人が外部で操作する（例: マージ）。その後 resume で観測し直す
 //	observe × parent・any             → observe / parent  外部の状態が変わるのを待つ。resume で観測し直す
@@ -400,14 +423,20 @@ func gateAction(runID string, w waitingView) *requestedAction {
 			"%s [%s]. Then resume re-checks the state: flywheel flow resume --workspace <workspace> --unit %s %s", lead, where, w.Unit, runID)}
 	case w.RequiresTTY:
 		return &requestedAction{Kind: actionApprove, Decider: contractHuman, ResolvableBy: resolvableTerminal, Options: options(w.Inputs), Text: fmt.Sprintf(
-			"%s [%s; choices: %s]. A person resolves it from a terminal; flywheel flow resume does not resolve it",
-			lead, where, strings.Join(w.Inputs, "|"))}
+			"%s [%s; choices: %s]. A person resolves it from a terminal: flywheel flow approve --workspace <workspace> --unit %s --input <%s> [--note <text>] %s ; flywheel flow resume does not resolve it",
+			lead, where, strings.Join(w.Inputs, "|"), w.Unit, strings.Join(w.Inputs, "|"), runID)}
 	}
 	kind := actionAnswer
 	if w.ContractKind == workflow.ContractKindReview {
 		kind = actionReview
 	}
-	return &requestedAction{Kind: kind, Decider: decider, Options: options(w.Inputs), Text: fmt.Sprintf(
+	var budget *contractBudget
+	if b := w.Budget; b != nil {
+		budget = &contractBudget{Step: b.Step, SpentUSD: b.SpentUSD, LimitUSD: b.LimitUSD, SuggestedUSD: b.SuggestedUSD,
+			RunSpentUSD: b.RunSpentUSD, RunLimitUSD: b.RunLimitUSD, StepCapped: b.StepCapped}
+		decider = contractParent
+	}
+	return &requestedAction{Kind: kind, Decider: decider, Options: options(w.Inputs), Budget: budget, Text: fmt.Sprintf(
 		"%s [%s; choices: %s]. Answer with: flywheel flow resume --workspace <workspace> --unit %s --input <%s> [--note <text>] %s%s",
 		lead, where, strings.Join(w.Inputs, "|"), w.Unit, strings.Join(w.Inputs, "|"), runID, landNote(w.Inputs))}
 }

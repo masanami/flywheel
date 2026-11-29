@@ -368,7 +368,7 @@ func (r holdReason) persisted() bool {
 	case holdReasonLandUnavailable, holdReasonContentRefInvalid, holdReasonFactsUnmet, holdReasonTasksBlocked,
 		holdReasonIntegrationRefInvalid, holdReasonDelegateEnded, holdReasonMergedUnverified, holdReasonChecksFailed, holdReasonLandRefused,
 		holdReasonReflectUnavailable, holdReasonReflectFailed, holdReasonChallengeCheckNotMet,
-		holdReasonTaskAddOverLimit, holdReasonTaskAddQuestion, holdReasonFlowDefinitionInvalid:
+		holdReasonTaskAddOverLimit, holdReasonTaskAddQuestion, holdReasonFlowDefinitionInvalid, holdReasonContractStopped:
 		return true
 	}
 	return false
