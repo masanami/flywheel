@@ -1678,7 +1678,7 @@ it("AC-166 #1229: 実行中の行の時間は始まりからの経過に「経�
   }
 });
 
-it("AC-167 AC-168 AC-169 #1229: 費用は小数 2 桁の USD、null は「—」、cost_unknown は（上限額で計上）", async () => {
+it("AC-167 AC-168 AC-169 #1229: 費用は小数 2 桁の USD、null は「—」、cost_unknown は（実費未確定）", async () => {
   const sec = await openSteps([
     S({ cost_usd: 1.9429 }),
     S({ cost_usd: null }),
@@ -1687,7 +1687,7 @@ it("AC-167 AC-168 AC-169 #1229: 費用は小数 2 桁の USD、null は「—」
   expect(rowsOf(sec).map((r) => r[3])).toEqual([
     "1.94 USD",
     "—",
-    "2.00 USD（上限額で計上）",
+    "2.00 USD（実費未確定）",
   ]);
 });
 
