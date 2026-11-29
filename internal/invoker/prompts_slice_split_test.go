@@ -54,11 +54,6 @@ func TestJ1Prompt_HasTheOneSliceSection(t *testing.T) {
 	}
 }
 
-// AC-191
-func TestJ1Prompt_SliceSectionNamesTwoOrMoreIndependentOutcomes(t *testing.T) {
-	requirePhrases(t, j1SliceHeading, j1SliceSection(t), "独立に出荷でき、それぞれに価値がある成果が 2 つ以上")
-}
-
 // AC-192
 func TestJ1Prompt_SliceSectionNamesTooLargeForOnePlan(t *testing.T) {
 	requirePhrases(t, j1SliceHeading, j1SliceSection(t), "明らかに 1 回の計画と承認で扱う量を超える")

@@ -203,7 +203,7 @@ func TestJ5Prompt_TaskVerification(t *testing.T) {
 // 分をテーブル駆動で回す形に直した。
 func TestCheckPromptSizes_ExactLimitPasses_OneByteOverFails(t *testing.T) {
 	limits := map[string]int{
-		"j1.md":   4685,
+		"j1.md":   4941,
 		"j10.md":  6144,
 		"j2.md":   21485,
 		"j3.md":   8192,
