@@ -63,6 +63,7 @@ func (e *Engine) claudeBin() string {
 // --max-budget-usd には min(budget_usd, 残予算) を付ける。費用は結果の total_cost_usd から unit の累計へ加え、
 // 得られなければ付与した上限額を消費したものとして数える（fail-closed）。
 func (e *Engine) executeLLM(ctx context.Context, st *runstate.State, u *runstate.Unit, step *workflow.Step, attempt int) result {
+	step = withRaisedLimit(u, step)
 	started := &runstate.StepStarted{Unit: u.Key, Step: step.ID, Attempt: attempt}
 	fail := func(outcome, msg string, code *int) result {
 		return result{outcome: outcome, reserved: true, errText: msg, exitCode: code}
@@ -99,12 +100,21 @@ func (e *Engine) executeLLM(ctx context.Context, st *runstate.State, u *runstate
 	}
 	granted, floor, ok := grant(step, u.Budget)
 	if !ok {
-		return notLaunched("budget_exhausted", fmt.Sprintf("remaining budget %s USD is below the minimum %s USD to launch this step; not launched",
+		r := notLaunched(outcomeBudgetExhausted, fmt.Sprintf("remaining budget %s USD is below the minimum %s USD to launch this step; not launched",
 			formatUSD(u.Budget.LimitUSD-u.Budget.SpentUSD), formatUSD(floor)))
+		if r.err == nil && e.waitsOnBudget(step) {
+			r.budgetStop = &runstate.BudgetStop{Step: step.ID, LimitUSD: step.BudgetUSD, SuggestedUSD: suggestedLimit(step.BudgetUSD, 0, false),
+				RunSpentUSD: u.Budget.SpentUSD, RunLimitUSD: u.Budget.LimitUSD}
+		}
+		return r
 	}
 
 	args := []string{"-p", "--output-format", "json"}
-	if step.Session == "continue" {
+	if stopped := stoppedSession(u, step.ID); stopped != "" {
+		// 上限を上げて続ける実行は、止まった実行の会話を引き継ぐ。
+		started.SessionID, started.Resume = stopped, true
+		args = append(args, "--resume", stopped)
+	} else if step.Session == "continue" {
 		sid := u.LastSession(step.SessionFrom)
 		if sid == "" {
 			return notLaunched("step_error", fmt.Sprintf("session continue:%s: the latest execution of step %s did not launch claude, so there is no session to continue", step.SessionFrom, step.SessionFrom))
@@ -233,6 +243,28 @@ func (e *Engine) executeLLM(ctx context.Context, st *runstate.State, u *runstate
 		return r
 	}
 
+	if code >= 0 && env != nil && env.subtype == subtypeMaxBudget && e.waitsOnBudget(step) {
+		r := withCost(fail(outcomeBudgetExhausted, "claude reached the budget limit"+envelopeSummary(env), &code))
+		spent := 0.0
+		if r.costUSD != nil {
+			spent = *r.costUSD
+		}
+		// 非 0 終了の費用には付与した額が下限として入るので、案と表示には claude の報告から出したこの実行の分を使う。
+		if own, ok := reportedOwnCost(u, started, env); ok {
+			spent = own
+		}
+		sid := env.sessionID
+		if sid == "" {
+			sid = started.SessionID
+		}
+		stepCapped := g >= math.Floor(step.BudgetUSD*10000+1e-9)/10000
+		r.budgetStop = &runstate.BudgetStop{Step: step.ID, SpentUSD: spent, LimitUSD: step.BudgetUSD, StepCapped: stepCapped,
+			SuggestedUSD: suggestedLimit(step.BudgetUSD, spent, stepCapped), RunSpentUSD: u.Budget.SpentUSD, RunLimitUSD: u.Budget.LimitUSD, SessionID: sid}
+		if r.costUSD != nil {
+			r.budgetStop.RunSpentUSD += *r.costUSD
+		}
+		return r
+	}
 	if code < 0 {
 		return withCost(fail("step_error", "claude was terminated by a signal"+tail(e.Run.Dir, started.StderrLog), nil))
 	}
@@ -306,6 +338,21 @@ func parseEnvelope(out []byte) *envelope {
 	return env
 }
 
+// reportedOwnCost は claude の報告のうち、この実行の分の費用を返す。--resume で同じセッションを引き継いだ実行では
+// claude がセッションの累計を報告するので、同じセッションの前回の報告との差にする。報告が無い・差が負なら偽。
+func reportedOwnCost(u *runstate.Unit, started *runstate.StepStarted, env *envelope) (float64, bool) {
+	if env == nil || env.cost == nil {
+		return 0, false
+	}
+	c := *env.cost
+	if started.Resume && (env.sessionID == "" || env.sessionID == started.SessionID) {
+		if prev := u.SessionReportedCost(started.SessionID); prev != nil {
+			c -= *prev
+		}
+	}
+	return c, c >= 0
+}
+
 // charge は実行の費用を決める。費用が得られなければ付与した上限額を消費したとみなす（fail-closed。Q15）。
 // --resume で同じセッションを引き継いだ実行では claude がセッションの累計を報告するため、同じセッションの
 // 前回の報告との差をこの実行の費用とする（差が負なら報告が不整合なので費用不明として扱う）。
@@ -317,14 +364,9 @@ func charge(u *runstate.Unit, started *runstate.StepStarted, code int, env *enve
 		return &granted, true, nil
 	}
 	reported = env.cost
-	c := *env.cost
-	if started.Resume && (env.sessionID == "" || env.sessionID == started.SessionID) {
-		if prev := u.SessionReportedCost(started.SessionID); prev != nil {
-			if c < *prev {
-				return &granted, true, reported
-			}
-			c -= *prev
-		}
+	c, ok := reportedOwnCost(u, started, env)
+	if !ok {
+		return &granted, true, reported
 	}
 	if code != 0 {
 		c = math.Max(c, granted)

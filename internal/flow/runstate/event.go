@@ -22,6 +22,7 @@ const (
 	EvGateResolved    = "gate_resolved"  // resume / approve がゲートを解決した（actor・channel を残す。§5.3）
 	EvRunnerStarted   = "runner_started" // resume / approve が run を進めるプロセスになった（runner の生存確認の対象を替える）
 	EvWorkspace       = "workspace"      // unit の作業ツリー（worktree）と PR の記録が変わった（§4.1 Workspace）
+	EvBudgetRaised    = "budget_raised"  // 予算の上限の関門で、ステップの上限（と足りなければ実行全体の上限）を上げた
 )
 
 // Event は events.jsonl の 1 行。Type に対応するペイロードを 1 つだけ持つ。
@@ -43,6 +44,31 @@ type Event struct {
 	GateResolved    *GateResolved    `json:"gate_resolved,omitempty"`
 	RunnerStarted   *RunnerStarted   `json:"runner_started,omitempty"`
 	Workspace       *WorkspaceEvent  `json:"workspace,omitempty"`
+	BudgetRaised    *BudgetRaised    `json:"budget_raised,omitempty"`
+}
+
+// BudgetStop は予算の上限の関門が開いた理由。SpentUSD は止まった実行が使った額（起動しなかったら 0）、LimitUSD はその
+// ステップのいまの上限、SuggestedUSD は上げる額の案（ステップの新しい上限）、Run* は実行全体の累計と上限。
+type BudgetStop struct {
+	Step         string  `json:"step"`
+	SpentUSD     float64 `json:"spent_usd"`
+	LimitUSD     float64 `json:"limit_usd"`
+	SuggestedUSD float64 `json:"suggested_usd"`
+	RunSpentUSD  float64 `json:"run_spent_usd"`
+	RunLimitUSD  float64 `json:"run_limit_usd"`
+	// StepCapped は、ステップの上限に当たった（偽なら、実行全体の残りで止まった）。
+	StepCapped bool `json:"step_capped,omitempty"`
+	// SessionID は止まった実行の会話（起動しなかった・会話が無ければ空）。上げた後は、この会話を引き継ぐ。
+	SessionID string `json:"session_id,omitempty"`
+}
+
+// BudgetRaised は上限を上げた記録。StepLimitUSD はこの実行の間のステップの新しい上限、RunLimitUSD は実行全体の
+// （上げなければ元のままの）上限。
+type BudgetRaised struct {
+	Unit         string  `json:"unit"`
+	Step         string  `json:"step"`
+	StepLimitUSD float64 `json:"step_limit_usd"`
+	RunLimitUSD  float64 `json:"run_limit_usd"`
 }
 
 // WorkflowRef は run が開始時に記録するワークフロー定義の同定情報（§7.3 の再開時照合の材料）。
@@ -245,6 +271,8 @@ type GateOpened struct {
 	Refresh string `json:"refresh,omitempty"`
 	// Detail はゲートへの遷移の detail（参照 1 つ）を解決した文（戻った理由など）。開き直すたびに置き換わる。
 	Detail string `json:"detail,omitempty"`
+	// Budget は予算の上限の関門だけが持つ、止まった理由。
+	Budget *BudgetStop `json:"budget,omitempty"`
 }
 
 // GateResolved はゲートの解決。Outcome は input 型なら渡された値、observe 型なら観測の結果。

@@ -388,6 +388,11 @@ func (e *Engine) CheckResolution(st *runstate.State, req Resolution) (*runstate.
 	if !contains(g.Inputs, req.Input) {
 		return nil, refused("gate %s does not accept %q (accepted: %s)", g.Gate, req.Input, strings.Join(g.Inputs, ", "))
 	}
+	if g.Budget != nil && req.Input == BudgetRaise {
+		if _, err := raisedAmount(g.Budget, req); err != nil {
+			return nil, err
+		}
+	}
 	if !req.HasNote && e.NoteRequired(u, req.Input) {
 		return nil, refused("input %s passes $gate.note to the next step; give --note", req.Input)
 	}
@@ -510,6 +515,22 @@ func (e *Engine) ResolveGate(ctx context.Context, req Resolution) (*runstate.Sta
 func (e *Engine) afterGate(st *runstate.State, u *runstate.Unit, outcome string, req Resolution) ([]runstate.Event, error) {
 	trigger := runstate.Trigger{Kind: "gate", Gate: u.Gate.Gate, Input: outcome}
 	round := runstate.Event{Type: runstate.EvRoundStarted, RoundStarted: &runstate.RoundStarted{Unit: u.Key, Round: len(u.Rounds) + 1, Trigger: trigger}}
+	if b := u.Gate.Budget; b != nil {
+		switch outcome {
+		case BudgetRaise:
+			amount, err := raisedAmount(b, req)
+			if err != nil {
+				return nil, err
+			}
+			return []runstate.Event{raiseEvent(u, b.Step, amount), round}, nil
+		case BudgetAbort:
+			return []runstate.Event{
+				{Type: runstate.EvTransition, Transition: &runstate.Transition{Unit: u.Key, From: u.CurrentStep, Outcome: BudgetAbort, Action: "fail", Reason: outcomeBudgetExhausted}},
+				{Type: runstate.EvRunFinished, RunFinished: &runstate.RunFinished{Status: runstate.StatusFailed, Reason: outcomeBudgetExhausted}},
+			}, nil
+		}
+		return nil, refused("the budget gate accepts %s or %s", BudgetRaise, BudgetAbort)
+	}
 	if u.Gate.Builtin {
 		switch outcome {
 		case InterruptedRerun:

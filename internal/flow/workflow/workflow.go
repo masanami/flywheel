@@ -35,6 +35,9 @@ const BudgetLimit = "budget_usd"
 // ステップ id としては使えない。
 const InterruptedGate = "interrupted"
 
+// BudgetGate は予算の上限に当たったステップ（ステップの上限・実行全体の上限）を待たせる組み込みのゲート。
+const BudgetGate = "budget"
+
 // ゲートの型（§3.2）と決める主体（§5.3）。
 const (
 	GateInput   = "input"

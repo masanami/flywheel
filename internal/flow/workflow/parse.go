@@ -602,7 +602,7 @@ func (p *parser) steps(n *yaml.Node) []*Step {
 			p.errf(pr.knode, "step id %q must match %s", pr.key, reStepID.String())
 			continue
 		}
-		if pr.key == InterruptedGate {
+		if pr.key == InterruptedGate || pr.key == BudgetGate {
 			p.errf(pr.knode, "step id %q is reserved for the runtime's built-in gate (a step left running by a runner that died)", pr.key)
 			continue
 		}

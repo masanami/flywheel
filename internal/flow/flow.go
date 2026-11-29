@@ -82,6 +82,13 @@ func tools(eng *engine.Engine, env Env) {
 	eng.DelegatedRun = env.Getenv(DelegatedRunPassEnv)
 	eng.GitBin = env.Getenv("HARNESS_GIT_BIN")
 	eng.GhBin = env.Getenv("HARNESS_GH_BIN")
+	eng.FailOnBudget = failsOnBudget(eng.WF.ID)
+}
+
+// failsOnBudget は、予算の上限で止まったら失敗で終えるフローか。下書きづくりと上げる依頼は、呼び出し元が失敗の結果を
+// 受けて扱う（上げて続ける道を持たない）。
+func failsOnBudget(name string) bool {
+	return name == SpecDraftFlow || name == reflectFlowName
 }
 
 // reopen は run を記録した定義で開き直す。ワークスペースの定義で始めた run は、実行のフォルダの写しを読み、

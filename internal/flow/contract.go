@@ -105,6 +105,20 @@ type requestedAction struct {
 	Text         string   `json:"text"`
 	ResolvableBy string   `json:"resolvable_by,omitempty"`
 	Options      []string `json:"options,omitempty"`
+	// Budget は予算の上限の関門の止まった理由（ほかの待ちでは出さない）。
+	Budget *contractBudget `json:"budget,omitempty"`
+}
+
+// contractBudget は requested_action.budget。上げるときは、answer の raise の添え書きに新しいステップの上限を付ける。
+type contractBudget struct {
+	Step         string  `json:"step"`
+	SpentUSD     float64 `json:"spent_usd"`
+	LimitUSD     float64 `json:"limit_usd"`
+	SuggestedUSD float64 `json:"suggested_usd"`
+	RunSpentUSD  float64 `json:"run_spent_usd"`
+	RunLimitUSD  float64 `json:"run_limit_usd"`
+	// StepCapped が真なら、新しいステップの上限は limit_usd を超える必要がある。
+	StepCapped bool `json:"step_capped"`
 }
 
 const resolvableTerminal = "terminal"
@@ -129,6 +143,7 @@ type waitingView struct {
 	RequiresTTY     bool
 	ContractKind    string
 	Detail          string
+	Budget          *runstate.BudgetStop
 }
 
 // runView は契約へ写す元: 畳み込んだ状態に、待っているゲートと runner の生死を添える。
@@ -152,7 +167,7 @@ func newView(st *runstate.State) *runView {
 			if u.Gate != nil {
 				g := u.Gate
 				v.Waiting = append(v.Waiting, waitingView{Unit: u.Key, Gate: g.Gate, Type: g.Type, Decider: g.Decider,
-					RequestedAction: g.RequestedAction, Inputs: g.Inputs, RequiresTTY: g.RequiresTTY, ContractKind: g.ContractKind, Detail: g.Detail})
+					RequestedAction: g.RequestedAction, Inputs: g.Inputs, RequiresTTY: g.RequiresTTY, ContractKind: g.ContractKind, Detail: g.Detail, Budget: g.Budget})
 			}
 		}
 	}
@@ -407,7 +422,13 @@ func gateAction(runID string, w waitingView) *requestedAction {
 	if w.ContractKind == workflow.ContractKindReview {
 		kind = actionReview
 	}
-	return &requestedAction{Kind: kind, Decider: decider, Options: options(w.Inputs), Text: fmt.Sprintf(
+	var budget *contractBudget
+	if b := w.Budget; b != nil {
+		budget = &contractBudget{Step: b.Step, SpentUSD: b.SpentUSD, LimitUSD: b.LimitUSD, SuggestedUSD: b.SuggestedUSD,
+			RunSpentUSD: b.RunSpentUSD, RunLimitUSD: b.RunLimitUSD, StepCapped: b.StepCapped}
+		decider = contractParent
+	}
+	return &requestedAction{Kind: kind, Decider: decider, Options: options(w.Inputs), Budget: budget, Text: fmt.Sprintf(
 		"%s [%s; choices: %s]. Answer with: flywheel flow resume --workspace <workspace> --unit %s --input <%s> [--note <text>] %s%s",
 		lead, where, strings.Join(w.Inputs, "|"), w.Unit, strings.Join(w.Inputs, "|"), runID, landNote(w.Inputs))}
 }

@@ -75,6 +75,8 @@ type Unit struct {
 	Edge map[string]json.RawMessage `json:"edge,omitempty"`
 	// Budget は unit の累計予算（§4.3）。ワークフローが limits.budget_usd を持つときだけ。
 	Budget *Budget `json:"budget,omitempty"`
+	// StepLimits は予算の上限の関門で上げたステップの上限（ステップ → USD）。定義の budget_usd の代わりに使う。
+	StepLimits map[string]float64 `json:"step_limits,omitempty"`
 	// Gate はいま待っているゲート（無ければ nil）。Gates は開いたゲートの履歴（解決を含む）。
 	Gate   *Gate    `json:"gate,omitempty"`
 	Gates  []*Gate  `json:"gates,omitempty"`
@@ -497,6 +499,21 @@ func Apply(s *State, ev *Event) (*State, error) {
 			}
 		}
 		s.Status, s.Reason = p.Status, p.Reason
+	case EvBudgetRaised:
+		p := ev.BudgetRaised
+		u, err := unit(p.Unit)
+		if err != nil {
+			return nil, err
+		}
+		if u.Budget == nil || p.RunLimitUSD < u.Budget.LimitUSD || p.StepLimitUSD <= 0 {
+			return nil, fmt.Errorf("budget_raised (seq %d) does not raise the budget of unit %q", ev.Seq, u.Key)
+		}
+		if u.StepLimits == nil {
+			u.StepLimits = map[string]float64{}
+		}
+		u.StepLimits[p.Step] = p.StepLimitUSD
+		u.Budget.LimitUSD = p.RunLimitUSD
+		u.Budget.RemainingUSD = u.Budget.LimitUSD - u.Budget.SpentUSD
 	case EvGateOpened:
 		p := ev.GateOpened
 		u, err := unit(p.Unit)
@@ -613,7 +630,7 @@ func checkPayload(ev *Event) error {
 		EvCancelRequested: ev.CancelRequested != nil, EvRunCancelled: ev.RunCancelled != nil,
 		EvStepProcess: ev.StepProcess != nil, EvGateOpened: ev.GateOpened != nil,
 		EvGateResolved: ev.GateResolved != nil, EvRunnerStarted: ev.RunnerStarted != nil,
-		EvWorkspace: ev.Workspace != nil,
+		EvWorkspace: ev.Workspace != nil, EvBudgetRaised: ev.BudgetRaised != nil,
 	}
 	n := 0
 	for _, v := range set {
