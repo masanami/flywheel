@@ -57,6 +57,7 @@ models:
   main: opus
 efforts:
   main: xhigh
+  implementer: high                # #1279: エージェントの定義と同じ値を起動時に明示する
 limits:
   budget_usd: 40                    # この unit 全ラウンドの累計上限（仮の値。shadow run で較正する。§12）
   rework: 3                         # Phase 4→8 の差し戻し上限（W2・Q8）
@@ -128,6 +129,7 @@ steps:
   implement:
     kind: llm
     agent: claude-harness:feature-implementer
+    effort: $efforts.implementer
     prompt: prompts/ticket-implement.md
     session: new
     add_dirs: [ $steps.resolve.task_dir ]
@@ -165,6 +167,7 @@ steps:
   self-review-fix:                                  # 直すステップ。渡された指摘だけを直し、必須ゲートを通してレビューへ戻る
     kind: llm
     agent: claude-harness:feature-implementer
+    effort: $efforts.implementer
     prompt: prompts/ticket-self-review-fix.md
     session: continue:implement
     with: { findings: $steps.self-review.findings }
@@ -179,6 +182,7 @@ steps:
   fix:                                              # W1: スコープ付き修正（Step a〜e を開始しない）
     kind: llm
     agent: claude-harness:feature-implementer
+    effort: $efforts.implementer
     prompt: prompts/ticket-fix.md
     session: continue:implement                     # Q11: 差し戻し系の既定は continue（shadow の M1・M3 で見直す）
     with: { failure: $edge.failure }

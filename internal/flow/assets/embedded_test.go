@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -76,20 +77,24 @@ func mainVars(t *testing.T, wf *workflow.Workflow) (models, efforts map[string]s
 	return workflow.ResolveModels(wf), workflow.ResolveEfforts(wf)
 }
 
-// AC-99・AC-100・AC-105・AC-106: models は main: opus だけ、efforts は main: xhigh だけ。
+// AC-99・AC-100・AC-105・AC-106: models は main: opus だけ。ticket の実装・修正は別の effort を持つ（#1279）。
 func TestEmbeddedDefinitionsFixModelAndEffort(t *testing.T) {
 	for _, id := range []string{"ticket", "reflect"} {
 		models, efforts := mainVars(t, parseEmbedded(t, id))
 		if len(models) != 1 || models["main"] != "opus" {
 			t.Errorf("%s models = %v, want main: opus only", id, models)
 		}
-		if len(efforts) != 1 || efforts["main"] != "xhigh" {
-			t.Errorf("%s efforts = %v, want main: xhigh only", id, efforts)
+		want := map[string]string{"main": "xhigh"}
+		if id == "ticket" {
+			want["implementer"] = "high"
+		}
+		if !maps.Equal(efforts, want) {
+			t.Errorf("%s efforts = %v, want %v", id, efforts, want)
 		}
 	}
 }
 
-// AC-101〜AC-104・AC-107・AC-108: ticket の implement・fix・self-review-fix（feature-implementer のステップ）は model・effort を持たず、ほかの llm のステップは $models.main・$efforts.main を指す。
+// AC-101〜AC-104・AC-107・AC-108: ticket の implement・fix・self-review-fix（feature-implementer のステップ）は model を持たず $efforts.implementer を指す。ほかは $models.main・$efforts.main を指す。
 // reflect はすべての llm のステップが指す。
 func TestEmbeddedLLMStepsReferenceMainModelAndEffort(t *testing.T) {
 	seen := map[string]int{}
@@ -105,7 +110,7 @@ func TestEmbeddedLLMStepsReferenceMainModelAndEffort(t *testing.T) {
 			free := id == "ticket" && (st.ID == "implement" || st.ID == "fix" || st.ID == "self-review-fix")
 			wantModel, wantEffort := "main", "main"
 			if free {
-				wantModel, wantEffort = "", ""
+				wantModel, wantEffort = "", "implementer"
 			}
 			if st.Model != wantModel {
 				t.Errorf("%s.%s model variable = %q, want %q", id, st.ID, st.Model, wantModel)

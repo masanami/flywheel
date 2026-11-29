@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -81,6 +82,66 @@ func TestSelfReviewFindingsGoToFixAndBack(t *testing.T) {
 	}
 	if len(reviews) != 2 || reviews[0] != 1 || reviews[1] != 0 {
 		t.Errorf("self-review findings_count = %v, want [1 0]", reviews)
+	}
+}
+
+// #1279: 実装とそれを引き継ぐ二つの修正の起動・契約の記録に high が入り、ほかのステップは変わらない。
+func TestTicketImplementationAndFixesLaunchWithHighEffort(t *testing.T) {
+	f := newFixture(t, "5.4.0")
+	// レビューの指摘で直し、続いて品質の検査の失敗で直す。どちらも実装のセッションを再開する。
+	counter := filepath.Join(f.root, "quality-count")
+	writeFile(t, filepath.Join(f.plugin, "scripts", "quality-check-runner.sh"), `#!/bin/bash
+if [ ! -e "`+counter+`" ]; then
+  : > "`+counter+`"
+  printf '%s\n' '{"result":"fail","auto_fix":{},"gates":{"test":{"status":"fail"}}}'
+  exit 1
+fi
+printf '%s\n' '{"result":"pass","auto_fix":{},"gates":{"test":{"status":"pass"}}}'
+`, 0o755)
+	f.respond(3, claudeStructured(reviewResult("findings"), 1.0))
+	f.respond(4, claudeStructured(map[string]any{"outcome": "pass", "summary": "fixed", "deviation_report": ""}, 5.0))
+	f.respond(5, claudeStructured(reviewResult("clean"), 1.0))
+	f.respond(6, commitOK())
+	f.respond(7, claudeStructured(map[string]any{"outcome": "pass", "summary": "fixed quality", "deviation_report": ""}, 6.0))
+	f.respond(8, claudeStructured(reviewResult("clean"), 1.0))
+	f.respond(9, commitOK())
+	id := f.runToReview()
+
+	implementArgs := f.claudeArgv(2)
+	sessionIdx := slices.Index(implementArgs, "--session-id")
+	if sessionIdx < 0 || sessionIdx+1 >= len(implementArgs) || implementArgs[sessionIdx+1] == "" {
+		t.Fatal("implement did not start a new session")
+	}
+	for n := 1; n <= 9; n++ {
+		argv := f.claudeArgv(n)
+		if n == 2 || n == 4 || n == 7 {
+			if !hasPair(argv, "--agent", "claude-harness:feature-implementer") || !hasPair(argv, "--effort", "high") || slices.Contains(argv, "--model") {
+				t.Errorf("Claude call %d: want the feature-implementer agent and high, without a model override", n)
+			}
+			if n != 2 && !hasPair(argv, "--resume", implementArgs[sessionIdx+1]) {
+				t.Errorf("Claude call %d: want the original implement session", n)
+			}
+		} else if !hasPair(argv, "--effort", "xhigh") || !hasPair(argv, "--model", "opus") {
+			t.Errorf("Claude call %d: want the unchanged main model and effort", n)
+		}
+	}
+	d := f.status(id)
+	if d.Steps == nil {
+		t.Fatal("no steps in the contract")
+	}
+	seen := map[string]int{}
+	for _, s := range *d.Steps {
+		if s.Step == "implement" || s.Step == "self-review-fix" || s.Step == "fix" {
+			seen[s.Step]++
+			if s.Effort == nil || *s.Effort != "high" || s.Model != nil {
+				t.Errorf("%s: contract must record high without a model override: %+v", s.Step, s)
+			}
+		}
+	}
+	for _, step := range []string{"implement", "self-review-fix", "fix"} {
+		if seen[step] != 1 {
+			t.Errorf("%s executed %d times, want 1", step, seen[step])
+		}
 	}
 }
 
