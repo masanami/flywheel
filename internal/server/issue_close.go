@@ -13,14 +13,9 @@ func issueCloseHandler(fleet *Fleet) http.HandlerFunc {
 		}
 		var status *core.IssueLifecycle
 		err := readForCards(r.Context(), fleet, r.PathValue("name"), func(st *core.Store) error {
-			src, err := newGitHubIssueSource()
-			if err != nil {
-				return err
-			}
-			writer, ok := src.(core.IssueWriter)
-			if !ok {
-				return core.ErrValidation
-			}
+			src, _ := newGitHubIssueSource()
+			writer, _ := src.(core.IssueWriter)
+			var err error
 			status, err = st.RetryIssueClose(r.Context(), writer, r.PathValue("id"))
 			return err
 		})

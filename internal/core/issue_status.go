@@ -79,6 +79,10 @@ func (s *Store) RetryIssueClose(ctx context.Context, w IssueWriter, target strin
 	table, key := j.table()
 	var picked *issueCloseJob
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		previous, err := loadIssueLifecycle(ctx, tx, id, requirement)
+		if err != nil || previous == nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE `+table+` SET close_failures=0 WHERE `+key+`=? AND close_state NOT IN ('done','skipped')`, id); err != nil {
 			return err
 		}
@@ -88,20 +92,23 @@ func (s *Store) RetryIssueClose(ctx context.Context, w IssueWriter, target strin
 		}
 		for _, x := range jobs {
 			if x.id == id && x.requirement == requirement {
+				if w == nil {
+					return fmt.Errorf("%w: GitHub Issue connection unavailable", ErrUpstreamFetchFailed)
+				}
 				x.body, err = s.closeJobBody(ctx, tx, x)
 				picked = &x
 				return err
 			}
 		}
-		return nil
+		// Ineligible targets retain the prior failure count and will not be
+		// silently removed from the status screen.
+		_, err = tx.ExecContext(ctx, `UPDATE `+table+` SET close_failures=? WHERE `+key+`=?`, previous.CloseFailures, id)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 	if picked != nil {
-		if w == nil {
-			return nil, fmt.Errorf("%w: GitHub Issue connection unavailable", ErrValidation)
-		}
 		if err = s.processIssueClose(ctx, w, *picked); err != nil {
 			return nil, err
 		}

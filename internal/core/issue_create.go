@@ -163,7 +163,13 @@ func (s *Store) ensureChallengeIssue(ctx context.Context, in DelegateInput, cid 
 		body += "\n\n" + j.marker
 		won := false
 		err = s.db.Write(ctx, func(tx *sql.Tx) error {
-			res, err := tx.ExecContext(ctx, `UPDATE challenge_issue SET create_state='creating' WHERE challenge_id=? AND create_state='pending' AND NOT EXISTS(SELECT 1 FROM source_binding WHERE challenge_id=?) AND EXISTS(SELECT 1 FROM challenge WHERE id=? AND status=?)`, cid, cid, cid, StatusInProgress)
+			// Recheck the approval after loading the assignee and text; a new
+			// approved plan may have arrived while the upstream was read.
+			plan, ok, err := loadApprovedPlan(ctx, tx, cid)
+			if err != nil || !ok || plan.Version != j.version {
+				return err
+			}
+			res, err := tx.ExecContext(ctx, `UPDATE challenge_issue SET create_state='creating' WHERE challenge_id=? AND create_state='pending' AND plan_version=? AND repo=? AND NOT EXISTS(SELECT 1 FROM source_binding WHERE challenge_id=?) AND EXISTS(SELECT 1 FROM challenge WHERE id=? AND status=?)`, cid, j.version, j.repo, cid, cid, StatusInProgress)
 			if err != nil {
 				return err
 			}

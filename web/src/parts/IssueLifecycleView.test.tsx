@@ -27,14 +27,12 @@ const failed: IssueLifecycle = {
   close_error: "通信失敗",
 };
 it("クローズの失敗理由と対象を表示し、再試行を押すと結果を表示する", async () => {
-  const request = vi
-    .spyOn(api, "closeIssue")
-    .mockResolvedValue({
-      ...failed,
-      close_state: "done",
-      close_failures: 0,
-      close_error: "",
-    });
+  const request = vi.spyOn(api, "closeIssue").mockResolvedValue({
+    ...failed,
+    close_state: "done",
+    close_failures: 0,
+    close_error: "",
+  });
   render(<IssueLifecycleView agentName="w" status={failed} />);
   expect(screen.getByText(/通信失敗/)).toBeInTheDocument();
   expect(screen.getByRole("link")).toHaveAttribute("href", failed.url);

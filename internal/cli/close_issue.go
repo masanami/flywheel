@@ -17,10 +17,7 @@ func writeIssueLifecycle(b *strings.Builder, st *core.IssueLifecycle) {
 	}
 }
 func runCloseIssue(a Args) (any, error) {
-	client, err := newIngestClient(a.lookPath())
-	if err != nil {
-		return nil, err
-	}
+	client, _ := newUpstreamThreadSource(a.lookPath()).(core.IssueWriter)
 	st, err := a.Store.RetryIssueClose(context.Background(), client, a.Positional[0])
 	if err != nil {
 		return nil, mapCoreErr(err)
