@@ -317,7 +317,7 @@ func summarize(v *runView, unknownCost int, note string) string {
 		s += fmt.Sprintf("; the runner (pid %d) is not alive, so nothing is advancing this run until status or resume", st.PID)
 	}
 	if unknownCost > 0 {
-		s += fmt.Sprintf("; cost_usd counts %d launch(es) whose cost was not reported at the limit granted to them (fail-closed)", unknownCost)
+		s += fmt.Sprintf("; cost_usd includes conservative charges for %d launch(es) whose actual cost could not be confirmed, at least the limits granted to them (fail-closed)", unknownCost)
 	}
 	if note != "" {
 		s += "; " + note
@@ -328,8 +328,8 @@ func summarize(v *runView, unknownCost int, note string) string {
 	return s
 }
 
-// runCost は run の累計費用（unit の累計の和）と、費用が得られなかった実行の数。費用が得られなかった実行は、付与した
-// 上限額を消費したものとして累計に入っている（fail-closed）ので、その額のまま出す（少なく見せない）。
+// runCost は run の累計費用（unit の累計の和）と、実費を確定できず保守的に計上した実行の数。
+// 付与した上限額以上で計上されているため（fail-closed）、その額のまま出す。
 func runCost(st *runstate.State) (float64, int) {
 	var cost float64
 	unknown := 0
