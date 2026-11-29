@@ -324,10 +324,10 @@ S2 の分。S1 の分は、下の「クリティカル設計決定（S1・実装
 ### フローの定義が、モデル・effort・Codex を使うかを持つ
 
 - **採用案**: モデル・effort・Codex のレビューを使うかは、フローの定義（埋め込んだ YAML と指示文）に書き、委譲先の宣言では差し替えない。S1 で入れた宣言の `models` と `flow start --model` は外す。フローの中の変数（`models`・`efforts`。同じ値を複数のステップが指すためのもの）は残す。状況に応じて変えたいときは、フローを足して使い分ける【決定 2026-11-24 オーナー: フローの定義に最初から設定しておき、フローを状況に応じて使い分ける。フローの評価をうまく行うため。最初は 2 パターンを用意し、必要に応じて追加・編集する】
-- **理由**: 差し替えの口があると、同じフローの名前でも、中身のモデル・effort・確かめの手順が違う実行が混ざり、フローの単位で時間・費用・結果を比べられない。値をフローの定義に閉じれば、宣言の違いで中身が変わることは無くなる。ただし、エージェントの定義に任せるステップ（標準のフローの実装と直し・レビュアー）のモデルと effort は、入っているプラグインの版に依る。そのため、評価では、書いた値ではなく、ステップの記録の使ったモデル（`models_used`）を見る（フローの評価の仕組みは #1254）
+- **理由**: 差し替えの口があると、同じフローの名前でも、中身のモデル・effort・確かめの手順が違う実行が混ざり、フローの単位で時間・費用・結果を比べられない。値をフローの定義に閉じれば、宣言の違いで中身が変わることは無くなる。ただし、標準のフローの実装と直しのモデル、およびレビュアーのモデルと effort は、エージェントの定義に任せるため入っているプラグインの版に依る。そのため、評価では、書いた値ではなく、ステップの記録の使ったモデル（`models_used`）を見る（フローの評価の仕組みは #1254）
 - **代替案**: 宣言で差し替える（初めの案。オーナーの言い直しで採らない）／モデルの差し替えだけ残す（モデルと effort で扱いが分かれる。オーナーが外すと決めた）
 - **影響範囲**: `internal/flow`（`--model` を外す）・`internal/flow/workflow`（`efforts` の読み取りと検査）・`internal/flow/engine`（`--effort` の付与）・`internal/flow/runstate`（記録）・core の宣言の検査（`models` を誤りにする）と始めるコマンドの組み立て（`--model` を外す）・埋め込んだ 3 つのフローの定義（値を書く）。Tom の宣言は `models` を使っていないので、影響は無い
-- **実装の最初に確かめること**: (1) `claude --effort <値>` が受け付けられ、実行に効くこと（入っている claude の版で）。受け付けられなければ、実装を止めて仕様への指摘にする (2) エージェントの定義（`--agent`）がモデルを決めているステップで、`--model` を渡すとどちらが効くか。標準のフローの実装と直しのステップ（`feature-implementer`）は、S2 では `model` も `effort` も書かず、エージェントの定義の値（いまは `sonnet`・`high`）で走らせる（いまと同じ。エージェントの定義と引数の両方があるときにどちらが効くかが未確認のため、重ねて書かない）。どちらが効くかは「実物で確かめること」で記録する
+- **実装の最初に確かめること**: (1) `claude --effort <値>` が受け付けられ、実行に効くこと（入っている claude の版で）。受け付けられなければ、実装を止めて仕様への指摘にする (2) エージェントの定義（`--agent`）がモデルを決めているステップで、`--model` を渡すとどちらが効くか。標準のフローの実装と直しのステップ（`feature-implementer` を用いる `implement`・`self-review-fix`・`fix`）はモデルをエージェントの定義（いまは `sonnet`）に任せ、effort は `high` を起動の引数で明示する。S2 では effort もエージェントの定義に任せていたが、意図した `high` ではなく `medium` で走ることが実物で確認されたため、明示する形に改める【決定 2026-11-29 オーナー #1279】。スキルの実行で当該ターンの effort が変わることやレビュアーへの継承は、この変更の対象外。どちらが効くかは「実物で確かめること」で記録する
 - **定義の検査で誤りにするもの**: `effort` に値を直に書いた・定義していない変数を指した・`llm` 以外の種類のステップに `effort` を書いた・`efforts` の値が 5 つの値の外か文字列でない
 
 ### 外部システム連携: Codex のレビューを、実装のステップの中で並べる
@@ -480,8 +480,8 @@ S2 の分。S1 の分は、下の「機能全体の設計（S1・実装済み）
 | `analyze` | 分析（claude） | 無い |
 | `branch` | 無い | 種類 `command`。つなぎのスクリプト `ticket-light-branch` が、`resolve` の `key` から `feature/<鍵>-light` を返す（出力の型 `schemas/ticket-light-branch.json`。結果は `ok` だけで、`ok` → `workspace`） |
 | `workspace` | `branch: $steps.analyze.branch` | `branch: $steps.branch.branch` |
-| `implement` | 実装エージェント・`prompts/ticket-implement.md`・`with` に `critical_design` と `codex_review: "on"`（`model` も `effort` も書かない） | エージェント無し・`prompts/ticket-light-implement.md`・`model: $models.main`・`effort: $efforts.main`・`with` に `critical_design` と `codex_review` は無い |
-| `fix` | 実装エージェント・`prompts/ticket-fix.md`（`model` も `effort` も書かない） | エージェント無し・`prompts/ticket-light-fix.md`・`model: $models.main`・`effort: $efforts.main` |
+| `implement` | 実装エージェント・`prompts/ticket-implement.md`・`with` に `critical_design` と `codex_review: "on"`（`model` は書かず、`effort: $efforts.implementer` を書く） | エージェント無し・`prompts/ticket-light-implement.md`・`model: $models.main`・`effort: $efforts.main`・`with` に `critical_design` と `codex_review` は無い |
+| `fix` | 実装エージェント・`prompts/ticket-fix.md`（`model` は書かず、`effort: $efforts.implementer` を書く） | エージェント無し・`prompts/ticket-light-fix.md`・`model: $models.main`・`effort: $efforts.main` |
 | `commit` | `model: $models.main`・`effort: $efforts.main` | `model: $models.quick`・`effort: $efforts.quick` |
 | `sync` | `current`・`synced` → `e2e-route` | `current`・`synced` → `quality` |
 | `sync-resolve`・`land-sync-resolve` | `model: $models.main`・`effort: $efforts.main` | `model: $models.quick`・`effort: $efforts.quick` |
@@ -494,7 +494,7 @@ S2 の分。S1 の分は、下の「機能全体の設計（S1・実装済み）
 
 | フロー | `models` | `efforts` | 備考 |
 |---|---|---|---|
-| `ticket` | `main: opus` | `main: xhigh` | いまの実際の動き（実行する人の既定のモデル・effort）を書き写す。実装と直し（`feature-implementer`）は `model` も `effort` も書かず、エージェントの定義の値（いまは `sonnet`・`high`）で走る |
+| `ticket` | `main: opus` | `main: xhigh`、`implementer: high` | 実装と直し（`implement`・`self-review-fix`・`fix`）は `model` を書かず、エージェントの定義（いまは `sonnet`）に任せ、effort は `$efforts.implementer` を指定する。他の LLM ステップは `main` の値で走る（#1279） |
 | `ticket-light` | `main: sonnet`・`quick: sonnet` | `main: medium`・`quick: low` | 実装と直しはエージェント無しで `sonnet`（標準の実装エージェントと同じモデル）。コミットとコンフリクトの解消は `quick` |
 | `reflect` | `main: opus` | `main: xhigh` | いまの実際の動きを書き写す。`llm` のステップ（`describe` ほか）が `main` を指す |
 
@@ -864,9 +864,9 @@ Tom の flywheel のリポジトリ（`repos[]` の `flywheel`。いまは `conn
 - [ ] effort の変数を指したステップの `steps` の要素は、`effort` に、変数の値を持つ
 - [ ] effort の変数を指さないステップの `steps` の要素は、`effort` が `null`
 - [ ] 埋め込んだ `ticket` の定義の `models` は `main: opus`
-- [ ] 埋め込んだ `ticket` の定義の `efforts` は `main: xhigh`
+- [ ] 埋め込んだ `ticket` の定義の `efforts` は `main: xhigh` と `implementer: high`
 - [ ] 埋め込んだ `ticket` の定義で、実装と直しのステップは `model` を持たない
-- [ ] 埋め込んだ `ticket` の定義で、実装と直しのステップは `effort` を持たない
+- [ ] 埋め込んだ `ticket` の定義で、実装と直しの3ステップ（`implement`・`self-review-fix`・`fix`）の `effort` は `$efforts.implementer`
 - [ ] 埋め込んだ `ticket` の定義で、実装と直しのほかの `llm` のステップ（`analyze`・`commit`・`sync-resolve`・`e2e`・`land-sync-resolve`・`respond`・`merge`）の `model` は `$models.main`
 - [ ] 埋め込んだ `ticket` の定義で、実装と直しのほかの `llm` のステップの `effort` は `$efforts.main`
 - [ ] 埋め込んだ `reflect` の定義の `models` は `main: opus`
