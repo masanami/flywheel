@@ -76,7 +76,7 @@ func distinctJ1RunResults(t *testing.T, ws string) []string {
 // 同じ値を実際の周の対象の選択で観測している（coreObservedReasons に、その根拠のテストを置く）。
 func TestCycle_NotStartedReasonsAreTheClosedSetInBothDirections(t *testing.T) {
 	parallelTools(t, false)
-	spec := sortedStrings(strings.Fields("cycle_budget rate_limited run_budget slot_unavailable failure_limit rework_limit upstream_fetch_failed waiting_external plan_unavailable spec_unreadable in_progress not_executable dependency not_learnable upstream_closed upstream_missing out_of_policy integration_unavailable no_tasks waiting_outside spec_draft_changed slice_split_pending"))
+	spec := sortedStrings(strings.Fields("cycle_budget rate_limited run_budget slot_unavailable failure_limit rework_limit upstream_fetch_failed waiting_external plan_unavailable spec_unreadable in_progress not_executable dependency not_learnable upstream_closed upstream_missing out_of_policy integration_unavailable no_tasks waiting_outside spec_draft_changed slice_split_pending issue_creation_pending"))
 
 	var impl []string
 	for _, r := range core.NotStartedReasonValues() {
@@ -88,8 +88,9 @@ func TestCycle_NotStartedReasonsAreTheClosedSetInBothDirections(t *testing.T) {
 
 	// core のテストが、実際の周・委譲・検証の対象の選択で観測している値。
 	coreObservedReasons := map[string]string{
-		"failure_limit": "TestFailureLimit_ReachedHoldsWithKindAndCountAndReportsNotStarted (internal/core/delegate_resume_test.go)",
-		"rework_limit":  "TestRework_LimitIsDetectedInTheNextCycle_TwoStillLaunch (internal/core/judgment_j5_test.go)",
+		"issue_creation_pending": "TestIssueLifecycle_DelegationStartsOnlyAfterBinding (internal/core/issue_lifecycle_test.go)",
+		"failure_limit":          "TestFailureLimit_ReachedHoldsWithKindAndCountAndReportsNotStarted (internal/core/delegate_resume_test.go)",
+		"rework_limit":           "TestRework_LimitIsDetectedInTheNextCycle_TwoStillLaunch (internal/core/judgment_j5_test.go)",
 		// 計画の版を持たない承認の行（作り直しが必要）は、core のテストが実際の対象の選択で観測する。
 		"plan_unavailable": "TestRunDelegation_ApprovalWithoutPlanVersion_NotStartedWithReasonAndNothingLaunched (internal/core/delegate_plan_approval_test.go)",
 		// release 以外・approved でない操作を指した op exec だけが出す（cycle の release の段は approved の release しか試さない）。
@@ -309,6 +310,8 @@ func TestRunResults_AreTheExpectedClosedSetInBothDirections(t *testing.T) {
 // notStartedConstFor は not_started の理由の値に対応する core の定数名。
 func notStartedConstFor(reason string) string {
 	switch reason {
+	case "issue_creation_pending":
+		return "NotStartedIssueCreationPending"
 	case "failure_limit":
 		return "NotStartedFailureLimit"
 	case "rework_limit":

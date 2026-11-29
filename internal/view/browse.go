@@ -64,18 +64,19 @@ type ListCardResponse struct {
 
 // ShowCardResponse は `GET …/challenges/{id}` の本文。ShowResponse の最上位に card を足した形。
 type ShowCardResponse struct {
-	Additions         []TaskAddition      `json:"additions"`
-	Approvals         []Approval          `json:"approvals"`
-	Budget            Budget              `json:"budget"`
-	Card              Card                `json:"card"`
-	Challenge         ShowChallenge       `json:"challenge"`
-	ConflictFixes     []PassedConflictFix `json:"conflict_fixes"`
-	DirectCompletions []DirectCompletion  `json:"direct_completions"`
-	Followups         []Followup          `json:"followups"`
-	Holds             []Hold              `json:"holds"`
-	Operations        []Operation         `json:"operations"`
-	Pairs             []StagePair         `json:"pairs"`
-	Plans             []PlanDetail        `json:"plans"`
+	Additions         []TaskAddition       `json:"additions"`
+	Approvals         []Approval           `json:"approvals"`
+	Budget            Budget               `json:"budget"`
+	Card              Card                 `json:"card"`
+	Challenge         ShowChallenge        `json:"challenge"`
+	ConflictFixes     []PassedConflictFix  `json:"conflict_fixes"`
+	DirectCompletions []DirectCompletion   `json:"direct_completions"`
+	Followups         []Followup           `json:"followups"`
+	Holds             []Hold               `json:"holds"`
+	IssueLifecycle    *core.IssueLifecycle `json:"issue_lifecycle,omitempty"`
+	Operations        []Operation          `json:"operations"`
+	Pairs             []StagePair          `json:"pairs"`
+	Plans             []PlanDetail         `json:"plans"`
 	// Requirement・SliceSplit は ShowResponse と同じ値。
 	Requirement    *Requirement   `json:"requirement"`
 	Runs           []ShowRun      `json:"runs"`
@@ -162,7 +163,8 @@ func fromWaitingChallenges(ws []core.WaitingChallenge) []WaitingChallenge {
 func FromChallengeDetailCard(d *core.ChallengeDetail, card *core.Card, tree core.TreeChallenge) ShowCardResponse {
 	s := FromChallengeDetail(d)
 	return ShowCardResponse{
-		Additions: FromTaskAdditionsForScreen(d.Additions), Approvals: s.Approvals, Budget: s.Budget, Card: FromCard(card), Challenge: s.Challenge, ConflictFixes: s.ConflictFixes, DirectCompletions: s.DirectCompletions, Followups: s.Followups, Holds: FromHoldsForScreen(d.Holds),
+		IssueLifecycle: s.IssueLifecycle,
+		Additions:      FromTaskAdditionsForScreen(d.Additions), Approvals: s.Approvals, Budget: s.Budget, Card: FromCard(card), Challenge: s.Challenge, ConflictFixes: s.ConflictFixes, DirectCompletions: s.DirectCompletions, Followups: s.Followups, Holds: FromHoldsForScreen(d.Holds),
 		Operations: s.Operations, Pairs: s.Pairs, Plans: s.Plans, Requirement: s.Requirement, Runs: s.Runs, SliceSplit: s.SliceSplit, SourceBinding: s.SourceBinding, SourceChildren: s.SourceChildren, Stages: s.Stages,
 		SupervisorActions: s.SupervisorActions, SupervisorHandsTaken: s.SupervisorHandsTaken,
 		Tasks:   s.Tasks,

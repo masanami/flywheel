@@ -64,6 +64,11 @@ func (s *Store) CountCycleWork(ctx context.Context, agent *AgentDeclaration, con
 			return err
 		}
 		st.Settle = len(settle)
+		jobs, err := selectIssueCloseJobs(ctx, tx)
+		if err != nil {
+			return err
+		}
+		st.Settle += len(jobs)
 
 		learn, err := selectJ6AutoTargets(ctx, tx)
 		if err != nil {
@@ -303,6 +308,11 @@ func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, con
 			return err
 		}
 		st.Classify = len(ids)
+		jobs, err := selectIssueCloseJobs(ctx, tx)
+		if err != nil {
+			return err
+		}
+		st.Settle = len(jobs)
 		active, err := activeDelegationCount(ctx, tx)
 		if err != nil {
 			return err

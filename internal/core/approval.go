@@ -81,8 +81,9 @@ type ApprovalPreview struct {
 	Pairs []StagePair
 
 	// Kind == ApprovalKindPlan のときだけ有効（最新の計画の版と本文）。
-	PlanVersion int
-	PlanBody    string
+	PlanVersion   int
+	PlanBody      string
+	PlanIssueRepo *string
 	// PlanTopics・PlanTasks・PlanUsesIntegration は最新の計画の論点と問い（答えつき）・タスク（前提は計画の中の key）・統合先を使うか。
 	// 構造化した出力を持たない計画では、論点・タスクは空で UsesIntegration は nil。
 	PlanTopics          []PlanTopicView
@@ -337,6 +338,7 @@ func (s *Store) prepareApproval(ctx context.Context, id string, agent *AgentDecl
 				}
 				if pv != nil {
 					preview.PlanTopics, preview.PlanTasks, preview.PlanUsesIntegration = pv.Topics, pv.Tasks, pv.UsesIntegration
+					preview.PlanIssueRepo = pv.IssueRepo
 					preview.PlanTaskPhases, preview.PlanSummary, preview.PlanBudgetUSD = planTaskPhases(pv.Tasks), pv.Summary, pv.BudgetUSD
 					if pv.BudgetUSD != nil {
 						_, lim, reason := planBudgetLimit(pv)
@@ -1220,6 +1222,11 @@ func (s *Store) ExecuteAnswer(ctx context.Context, req AnswerRequest, att Attest
 		}
 		if chosenOption != nil && holdReasonValue == holdReasonTaskAddOverLimit {
 			if err := applyTaskAdditionAnswer(ctx, tc, att, s.answerDecls(req), holdID, *chosenOption); err != nil {
+				return err
+			}
+		}
+		if chosenOption != nil {
+			if err := applyIssueCreationAnswer(ctx, tc, holdID, *chosenOption); err != nil {
 				return err
 			}
 		}

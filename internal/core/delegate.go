@@ -810,6 +810,15 @@ func (s *Store) runDelegationTasks(ctx context.Context, in DelegateInput) (*Dele
 			appendDelegateOutcome(res, item, ns)
 			return res, nil
 		}
+		if reason, err := s.ensureChallengeIssue(ctx, in, cid); err != nil {
+			return nil, err
+		} else if reason != "" {
+			return &DelegateResult{NotStarted: []NotStarted{{ChallengeID: ch.ID, Reason: NotStartedIssueCreationPending, Detail: reason}}}, nil
+		}
+		ch, err = s.loadChallengeForAuto(ctx, *in.ChallengeID)
+		if err != nil {
+			return nil, err
+		}
 		return s.runSingleDelegation(ctx, in, *ch)
 	}
 
@@ -846,6 +855,19 @@ func (s *Store) runDelegationTasks(ctx context.Context, in DelegateInput) (*Dele
 		}
 		appendDelegateOutcome(retried, item, ns)
 	}
+	ready := targetIDs[:0]
+	for _, cid := range targetIDs {
+		reason, err := s.ensureChallengeIssue(ctx, in, cid)
+		if err != nil {
+			return nil, err
+		}
+		if reason != "" {
+			skipped = append(skipped, NotStarted{ChallengeID: formatChallengeID(cid), Reason: NotStartedIssueCreationPending, Detail: reason})
+			continue
+		}
+		ready = append(ready, cid)
+	}
+	targetIDs = ready
 	jc := in.Cycle
 	if jc == nil {
 		jc = NewJudgmentCycle(in.CycleID)

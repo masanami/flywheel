@@ -54,6 +54,7 @@ type ApprovalPlan struct {
 	BudgetLimitReason *string            `json:"budget_limit_reason"`
 	BudgetLimitUSD    *float64           `json:"budget_limit_usd"`
 	BudgetUSD         *float64           `json:"budget_usd"`
+	IssueRepo         *string            `json:"issue_repo,omitempty"`
 	Summary           *string            `json:"summary"`
 	Tasks             []ApprovalPlanTask `json:"tasks"`
 	Topics            []PlanTopic        `json:"topics"`
@@ -215,7 +216,7 @@ func FromApprovalPreview(p *core.ApprovalPreview, heads []core.ReleaseHead) Appr
 			}
 			tasks = append(tasks, ApprovalPlanTask{BudgetImplUSD: t.BudgetImplUSD, BudgetReviewUSD: t.BudgetReviewUSD, DependsOn: append([]string{}, t.DependsOn...), FlowReason: strOrNil(t.FlowReason), Key: t.Key, Phase: phase, PlannedFlow: strOrNil(t.PlannedFlow), Source: strOrNil(t.Source), Title: t.Title})
 		}
-		s.Plan = &ApprovalPlan{Body: p.PlanBody, BudgetLimitReason: p.PlanBudgetLimitReason, BudgetLimitUSD: p.PlanBudgetLimitUSD, BudgetUSD: p.PlanBudgetUSD, Summary: p.PlanSummary, Tasks: tasks, Topics: FromPlanTopics(p.PlanTopics), UsesIntegration: p.PlanUsesIntegration, Version: p.PlanVersion}
+		s.Plan = &ApprovalPlan{IssueRepo: p.PlanIssueRepo, Body: p.PlanBody, BudgetLimitReason: p.PlanBudgetLimitReason, BudgetLimitUSD: p.PlanBudgetLimitUSD, BudgetUSD: p.PlanBudgetUSD, Summary: p.PlanSummary, Tasks: tasks, Topics: FromPlanTopics(p.PlanTopics), UsesIntegration: p.PlanUsesIntegration, Version: p.PlanVersion}
 	case core.ApprovalKindCompletion:
 		dc := p.DoneCriteria
 		s.DoneCriteria = &dc

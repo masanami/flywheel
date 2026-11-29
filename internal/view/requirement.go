@@ -24,6 +24,7 @@ type Requirement struct {
 	EvidencePath      string                 `json:"evidence_path"`
 	ExternalKey       *string                `json:"external_key"`
 	ID                string                 `json:"id"`
+	IssueLifecycle    *core.IssueLifecycle   `json:"issue_lifecycle,omitempty"`
 	Origin            string                 `json:"origin"`
 	OriginChallengeID *string                `json:"origin_challenge_id"`
 	ResolvedAt        *string                `json:"resolved_at"`
@@ -53,7 +54,8 @@ func FromRequirement(r *core.RequirementDetail) *Requirement {
 		resolvedAt = &v
 	}
 	return &Requirement{
-		Challenges: challenges, ChatSession: r.ChatSession, CreatedAt: FormatTimestamp(r.CreatedAt), EvidencePath: r.EvidencePath,
+		IssueLifecycle: r.IssueLifecycle,
+		Challenges:     challenges, ChatSession: r.ChatSession, CreatedAt: FormatTimestamp(r.CreatedAt), EvidencePath: r.EvidencePath,
 		ExternalKey: r.ExternalKey, ID: r.ID, Origin: string(r.Origin), OriginChallengeID: r.OriginChallengeID,
 		ResolvedAt: resolvedAt, Title: r.Title, URL: r.URL,
 	}

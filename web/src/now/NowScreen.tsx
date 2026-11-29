@@ -14,6 +14,7 @@ import {
   hasOptions,
   useHoldAnswer,
 } from "../parts/HoldOptions.tsx";
+import { IssueLifecycleView } from "../parts/IssueLifecycleView.tsx";
 import { safeHref } from "../safeHref.ts";
 import { CycleWorkPart } from "../shell/CycleWorkPart.tsx";
 import { hrefOf } from "../shell/route.ts";
@@ -123,7 +124,8 @@ export function NowScreen({
     ing.state === "ready" &&
     ing.ingestable.error === null &&
     ingestItems.length === 0 &&
-    work.total === 0;
+    work.total === 0 &&
+    (status.failed_issue_closures?.length ?? 0) === 0;
 
   return (
     <section aria-labelledby="screen-title" className="now-screen">
@@ -147,6 +149,13 @@ export function NowScreen({
         </a>
       </div>
       {nothing ? <p data-testid="nothing">{NOTHING_TO_DO_TEXT}</p> : null}
+      {status.failed_issue_closures?.map((failure) => (
+        <IssueLifecycleView
+          key={failure.target}
+          agentName={agentName}
+          status={failure}
+        />
+      ))}
 
       {sortedNotices.length > 0 ? (
         <section

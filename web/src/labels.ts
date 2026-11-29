@@ -557,6 +557,7 @@ export const HISTORY_ACTION_LABELS: Record<string, string> = {
 export const NOT_STARTED_REASON_LABELS: Record<string, string> = {
   spec_draft_changed: "仕様の下書きが計画の後に変わった",
   slice_split_pending: "区切りに分ける途中",
+  issue_creation_pending: "Issue 作成待ち",
 };
 
 // 足す依頼の状態（additions[].state）。開いているのは pending・awaiting_owner。知らない値は値のまま出す。

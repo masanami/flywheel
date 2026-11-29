@@ -70,6 +70,9 @@ const NotStartedSpecDraftChanged NotStartedReason = "spec_draft_changed"
 // 状態の検査の ErrInvalidTransition になる。
 const NotStartedSliceSplitPending NotStartedReason = "slice_split_pending"
 
+// NotStartedIssueCreationPending indicates an Issue write or reconciliation blocked delegation.
+const NotStartedIssueCreationPending NotStartedReason = "issue_creation_pending"
+
 // notStartedReasonValues は NotStartedReason の閉集合（仕様の列挙の順）。
 var notStartedReasonValues = []NotStartedReason{
 	NotStartedCycleBudget,
@@ -94,6 +97,7 @@ var notStartedReasonValues = []NotStartedReason{
 	NotStartedWaitingOutside,
 	NotStartedSpecDraftChanged,
 	NotStartedSliceSplitPending,
+	NotStartedIssueCreationPending,
 }
 
 // NotStartedReasonValues は NotStartedReason の閉集合（§IF / API「cycle の JSON 出力」の

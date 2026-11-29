@@ -6,6 +6,7 @@ export interface StatusResponse {
   approved: StatusApproved;
   binary_commit: string;
   cycle_work: CycleWork;
+  failed_issue_closures?: IssueLifecycle[];
   followups: StatusFollowups;
   ingestable: Ingestable | null;
   needs_human: StatusNeedsHuman;
@@ -85,6 +86,19 @@ export interface CycleWorkStages {
   settle: number;
   supervise: number;
   verify: number;
+}
+
+export interface IssueLifecycle {
+  target: string;
+  title: string;
+  url: string;
+  repo: string;
+  create_state: string;
+  create_failures: number;
+  create_error: string;
+  close_state: string;
+  close_failures: number;
+  close_error: string;
 }
 
 export interface StatusFollowups {
@@ -218,6 +232,7 @@ export interface ShowResponse {
   direct_completions: DirectCompletion[];
   followups: Followup[];
   holds: Hold[];
+  issue_lifecycle?: IssueLifecycle | null;
   operations: Operation[];
   pairs: StagePair[];
   plans: PlanDetail[];
@@ -484,6 +499,7 @@ export interface Requirement {
   evidence_path: string;
   external_key: string | null;
   id: string;
+  issue_lifecycle?: IssueLifecycle | null;
   origin: string;
   origin_challenge_id: string | null;
   resolved_at: string | null;
@@ -792,6 +808,7 @@ export interface ShowCardResponse {
   direct_completions: DirectCompletion[];
   followups: Followup[];
   holds: Hold[];
+  issue_lifecycle?: IssueLifecycle | null;
   operations: Operation[];
   pairs: StagePair[];
   plans: PlanDetail[];
@@ -957,6 +974,7 @@ export interface ApprovalPlan {
   budget_limit_reason: string | null;
   budget_limit_usd: number | null;
   budget_usd: number | null;
+  issue_repo?: string | null;
   summary: string | null;
   tasks: ApprovalPlanTask[];
   topics: PlanTopic[];

@@ -4,6 +4,7 @@ import { useChat } from "../chat/context.ts";
 import { LOADING_TEXT } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { ConflictFixesView } from "../parts/ConflictFixesView.tsx";
+import { IssueLifecycleView } from "../parts/IssueLifecycleView.tsx";
 import { SpecDocument } from "../parts/SpecDocument.tsx";
 import { NotFound } from "../shell/NotFound.tsx";
 import { CHALLENGE_VIEWS, type ChallengeView, hrefOf } from "../shell/route.ts";
@@ -76,6 +77,20 @@ export function ChallengeDetail({
         </button>
       </p>
       <Items show={show} />
+      {show.issue_lifecycle && (
+        <IssueLifecycleView
+          agentName={agentName}
+          status={show.issue_lifecycle}
+          onChanged={reload}
+        />
+      )}
+      {show.requirement?.issue_lifecycle && (
+        <IssueLifecycleView
+          agentName={agentName}
+          status={show.requirement.issue_lifecycle}
+          onChanged={reload}
+        />
+      )}
       {show.requirement !== null ? (
         <RequirementSection
           requirement={show.requirement}

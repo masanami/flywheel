@@ -172,7 +172,7 @@ func TestShowJSON_RequirementAndSliceSplitKeys_AC214_AC215_AC218_AC219(t *testin
 
 	shown := runJSON(t, ws, "show", "C-1")
 	req := shown["requirement"].(map[string]any)
-	wantKeys := []string{"challenges", "chat_session", "created_at", "evidence_path", "external_key", "id", "origin", "origin_challenge_id", "resolved_at", "title", "url"}
+	wantKeys := []string{"challenges", "chat_session", "created_at", "evidence_path", "external_key", "id", "issue_lifecycle", "origin", "origin_challenge_id", "resolved_at", "title", "url"}
 	if got := sortedKeys(keysOf(req)); !reflect.DeepEqual(got, wantKeys) {
 		t.Errorf("requirement keys = %v, want %v", got, wantKeys)
 	}

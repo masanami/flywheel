@@ -184,6 +184,7 @@ export function createMockApi(
   const api: ApiClient = {
     ...chat.api,
     ...answerMock(ctx),
+    closeIssue: async () => null,
     ...ingestMock(ctx),
     ...cycleMock(ctx),
     ...followupActionsMock(ctx),

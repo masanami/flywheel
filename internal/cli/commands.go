@@ -172,6 +172,10 @@ func defaultCommands() []Command {
 			Run:           runRequirementCreate,
 		},
 		{
+			Path:          []string{"close-issue"},
+			RequiresStore: true, MinPositional: 1, MaxPositional: 1, Run: runCloseIssue,
+		},
+		{
 			Path:          []string{"show"},
 			RequiresStore: true,
 			MinPositional: 1,

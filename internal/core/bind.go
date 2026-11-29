@@ -145,6 +145,13 @@ func (s *Store) BindChallenge(ctx context.Context, ch Channel, in BindInput) (*C
 		if err != nil {
 			return err
 		}
+		var creating int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM challenge_issue WHERE challenge_id=? AND create_state IN ('creating','retrying')`, cid).Scan(&creating); err != nil {
+			return err
+		}
+		if creating > 0 {
+			return fmt.Errorf("%w: Issue creation result is being reconciled", ErrValidation)
+		}
 		if existing, err := loadSourceBindingByChallengeID(ctx, tx, cid); err != nil {
 			return err
 		} else if existing != nil {
