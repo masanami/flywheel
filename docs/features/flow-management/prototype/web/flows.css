@@ -1,0 +1,100 @@
+/* フローの管理と評価の画面の試作に足したスタイル。proto.css（core-redesign の試作の写し）に重ねて使う。本番のコードではない。 */
+:root{--add-fg:#1e7a4f;--add-bg:#e3f4ea;--del-fg:#b3261e;--del-bg:#fbe7e6}
+@media (prefers-color-scheme:dark){:root{--add-fg:#8fd3ae;--add-bg:#1f3a2c;--del-fg:#f2b8b5;--del-bg:#40221f}}
+.subnav{display:flex;gap:2px;flex-wrap:wrap;margin:2px 0 14px;border-bottom:1px solid var(--border)}
+.subnav a{padding:6px 12px;text-decoration:none;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px;font-size:13px}
+.subnav a.on{color:var(--fg);border-bottom-color:var(--fg);font-weight:600}
+.scroll{overflow-x:auto}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.num,th.num{text-align:right}
+.sub{display:block;font-size:11px;color:var(--muted)}
+.good{color:var(--add-fg);font-weight:600}
+.bad{color:var(--del-fg);font-weight:600}
+.same{color:var(--muted)}
+tr.dim td{color:var(--muted)}
+.pill.human{background:var(--sv-bg);border-color:var(--sv-border)}
+.pill.root{background:var(--pre-bg);border-color:var(--pre-border)}
+.pill.add{background:var(--add-bg);border-color:var(--add-fg);color:var(--add-fg)}
+.pill.del{background:var(--del-bg);border-color:var(--del-fg);color:var(--del-fg)}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:3px 14px;font-size:13px}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media (max-width:760px){.grid2{grid-template-columns:1fr}}
+/* 系統樹 */
+.lineage{overflow-x:auto;padding:14px;background:var(--card);border:1px solid var(--card-border);border-radius:10px;margin:8px 0}
+.lineage .lg{position:relative;display:grid;grid-template-columns:repeat(var(--cols,5),236px);column-gap:52px;row-gap:14px;width:max-content;align-items:center}
+.lineage svg.edges{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}
+.lineage svg.edges path{fill:none;stroke:var(--pre-border);stroke-width:2.2}
+.lineage svg.edges path.human{stroke:var(--sv-border);stroke-dasharray:7 5}
+.lineage svg.edges path.rej{stroke:var(--border)}
+.lineage svg.edges path.trial{stroke:var(--next-border);stroke-dasharray:3 4}
+.vnode{position:relative;z-index:1;display:block;border:2px solid var(--card-border);border-radius:10px;padding:7px 10px;background:var(--card);color:var(--fg);font-size:12px;line-height:1.45;text-decoration:none}
+.vnode .vh{display:flex;gap:4px;align-items:center;flex-wrap:wrap;margin-bottom:2px}
+.vnode .vh b{font-size:13px;margin-right:2px}
+.vnode .vt{font-weight:600;font-size:12.5px;margin:2px 0}
+.vnode .vs{font-variant-numeric:tabular-nums}
+.vnode .vb{color:var(--fg);background:var(--bg);border-radius:6px;padding:2px 6px;margin:3px 0;font-variant-numeric:tabular-nums}
+.vnode .vr,.vnode .vm{color:var(--muted)}
+.vnode.adopted{border-color:var(--run-border)}
+.vnode.current{border-color:var(--run-border);box-shadow:0 0 0 3px var(--run-bg)}
+.vnode.rejected{background:var(--done-bg);border-style:dashed;border-color:var(--border)}
+.vnode.rejected .vt,.vnode.rejected .vs{color:var(--done-fg)}
+.vnode.trial{background:var(--next-bg);border-color:var(--next-border)}
+.vnode.builtin{border-color:var(--pre-border)}
+.vnode.pending{border-style:dashed;border-color:var(--sv-border)}
+.legend .sw{display:inline-block;width:22px;height:0;border-top:2.5px solid var(--pre-border);vertical-align:middle;margin-right:4px}
+.legend .sw.human{border-top:2.5px dashed var(--sv-border)}
+.legend .sw.trial{border-top:2.5px dotted var(--next-border)}
+.legend .sw.rej{border-top-color:var(--border)}
+/* ステップの図 */
+.steps{display:flex;align-items:center;gap:6px 4px;flex-wrap:wrap;padding:8px 2px}
+.steps>i{font-style:normal;color:var(--pre-border);font-weight:700;flex:none}
+.st{flex:none;border:1px solid var(--card-border);border-radius:9px;padding:5px 9px;background:var(--bg);min-width:92px;font-size:12px;line-height:1.4}
+.st b{display:block;font-size:13px}
+.st small{display:block;color:var(--muted);font-size:11px}
+.st.wait{border:2px solid var(--wait-border);background:var(--wait-bg)}
+.st.added{border:2px dashed var(--add-fg);background:var(--add-bg)}
+.st.removed{border:2px dashed var(--del-fg);background:var(--del-bg)}
+.st.removed b{text-decoration:line-through}
+.st.changed{border:2px solid var(--next-border);background:var(--next-bg)}
+.loopbox{flex:none;display:flex;align-items:center;gap:6px;border:1.5px solid var(--pre-border);border-radius:12px;padding:6px 8px;background:var(--pre-bg)}
+.loopbox .lp{text-align:center;font-size:11px;color:var(--muted);line-height:1.2}
+.loopbox .lp b{display:block;font-size:16px;color:var(--pre-border)}
+/* 横の棒 */
+.hbar{display:inline-block;height:8px;border-radius:4px;background:var(--run-border);vertical-align:middle}
+.hbar.b2{background:var(--pre-border)}
+.prog{height:8px;border-radius:4px;background:var(--border);overflow:hidden;display:flex;width:100%;max-width:320px}
+.prog i{display:block;height:100%;background:var(--run-border)}
+.prog i.run{background:var(--next-border)}
+.vs-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media (max-width:760px){.vs-cols{grid-template-columns:1fr}}
+.big{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.prop{border:1px solid var(--card-border);border-radius:10px;padding:10px 14px;margin:10px 0;background:var(--card)}
+.prop.trial{border-color:var(--next-border)}
+.prop.warn{border-color:var(--wait-border)}
+.prop h3{margin:0 0 4px}
+.evid{font-size:13px;margin:6px 0;padding-left:18px}
+.evid li{margin:2px 0}
+.mini svg text{fill:var(--fg);font-size:12px;font-family:inherit}
+.mini svg text.m{fill:var(--muted);font-size:11px}
+.mini svg rect{fill:var(--card);stroke:var(--card-border);stroke-width:2}
+.mini svg rect.cur{stroke:var(--run-border)}
+.mini svg rect.new{stroke:var(--add-fg);stroke-dasharray:6 4;fill:var(--add-bg)}
+.mini svg rect.tri{stroke:var(--next-border);fill:var(--next-bg)}
+.mini svg rect.hum{stroke:var(--sv-border);stroke-dasharray:6 4;fill:var(--sv-bg)}
+.mini svg path{fill:none;stroke:var(--pre-border);stroke-width:2}
+.mini svg path.new{stroke:var(--add-fg);stroke-dasharray:6 4}
+.mini svg path.hum{stroke:var(--sv-border);stroke-dasharray:6 4}
+.errloc{font-family:ui-monospace,Menlo,monospace;font-size:12px;background:var(--del-bg);color:var(--del-fg);padding:1px 6px;border-radius:4px}
+/* 部品（指示文など）の中身と差 */
+pre.code{background:var(--bg);border:1px solid var(--card-border);border-radius:8px;padding:8px 10px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
+pre.code .a{display:block;background:var(--add-bg);color:var(--add-fg)}
+pre.code .d{display:block;background:var(--del-bg);color:var(--del-fg);text-decoration:line-through}
+.kinds{display:inline-flex;gap:4px;flex-wrap:wrap;margin-left:4px}
+.kinds .pill{font-size:10px;padding:0 6px}
+.basis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin:8px 0}
+.basis>div{border:1px solid var(--card-border);border-radius:8px;padding:6px 10px;background:var(--bg)}
+.basis>div b{display:block;font-size:12px;color:var(--muted);font-weight:600}
+.future{border-style:dashed}
+.future h3::after{content:" 将来";font-size:11px;color:var(--muted);font-weight:400}

@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>改善の案（試作）</title>
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="flows.css">
+</head>
+<body class="chat-off">
+<div class="proto-note">試作です。データは見本で、ボタンは画面の行き来だけをします。F9 改善の案。<a href="index.html">場面の一覧へ</a></div>
+<div class="shell">
+<nav class="rail"><a class="agent all" href="#" title="すべてのエージェント">∀<span class="badge">3</span><small>すべて</small></a><a class="agent on" href="f1-flows.html" title="Tom（開発の道具の開発と保守）">T<span class="badge">2</span><small>Tom</small></a><a class="agent" href="f2-flows-builtin.html" title="Mary（記事と広報）">M<small>Mary</small></a><a class="agent" href="#" title="Ken（経理）">K<small>Ken</small></a><a class="agent add" href="#" title="エージェントを足す">＋<small>足す</small></a></nav>
+<div class="shell-main">
+<div class="top"><span class="ws">Tom</span><nav><a href="#">いま進められること</a><a href="#">課題</a><a href="#">フォローアップ</a><a href="#">サイクル</a><a href="f1-flows.html" class="on">フロー</a></nav><span class="cycle"><span class="dot"></span>サイクル: 実行中（タスク 2 件を見ている）</span></div>
+<div class="layout"><main>
+<nav class="subnav"><a href="f1-flows.html">一覧</a><a href="f4-lineage.html">系統樹</a><a href="f7-evaluation.html">評価</a><a href="f8-benchmark.html">ベンチマーク</a><a href="f9-proposals.html" class="on">改善の案 <span class="pill next">5</span></a></nav>
+
+<h1>改善の案</h1>
+<p class="hint">評価（実績）から出た「この値を変える／このステップを外す／この部品（指示文・スキル・エージェント）を直す」の案です。試し方は 2 つあります。<b>ベンチマーク</b>は同じ題材で元の版と比べます。<b>実際のタスクで試す</b>は、リポジトリを選んで次の何件かを新しい版で動かし、実績で比べます（ベンチマークの題材で測れない業務やリポジトリ向けの案はこちら）。採るときは、ベンチマーク・実績・あなたの判断を並べて決め、理由を残します。ベンチマークで劣っていても採れます。採ると、元の版の子として新しい版が系統樹にでき、選んだリポジトリのまだ始まっていないタスクから、新しい版で動きます。</p>
+
+<h2>決める前の案 <span class="pill next">5</span></h2>
+
+<div class="prop trial">
+<h3>分析を外し、ブランチ名を決めるステップに替える <span class="pill next">試し中</span></h3>
+<div class="meta"><span>対象 <b>ticket · 版 6</b></span><span>出た評価 <b>11-28</b></span><span>試している版 <b>版 7</b></span></div>
+<ul class="evid">
+<li>分析の出した方針が計画の方針と同じだったのは 9 回中 8 回</li>
+<li>分析は 1 実行あたり 0.88 USD・4 分（費用の 17%）</li>
+</ul>
+<div class="basis">
+<div><b>ベンチマーク（実行中 5 / 8 題材）</b><span class="good">−0.84 USD · −6.2 分</span>、ただしテスト <span class="bad">4/5 対 5/5</span>・受入基準 <span class="bad">20/22 対 22/22</span></div>
+<div><b>実績（実際のタスクで試す）</b>まだ試していない</div>
+<div><b>あなたの判断</b>まだ</div>
+</div>
+<div class="actions"><a class="btn" href="f8-benchmark.html">ベンチマークを見る</a><a class="btn" href="#">実際のタスクで試す</a><a class="btn" href="#">採る（理由を書く）</a><a class="btn" href="#">見送る</a><span class="hint">ベンチマークが終わるまでの見込み 約 1 時間</span></div>
+</div>
+
+<div class="prop">
+<h3>2 回目のレビューをやめる（レビューへ戻る上限 1 → 0。残った指摘は PR に載せる）<span class="pill">新規</span></h3>
+<div class="meta"><span>対象 <b>ticket · 版 6</b></span><span>出た評価 <b>11-28</b></span></div>
+<ul class="evid">
+<li>2 回目のレビューが走ったのは 9 回中 4 回、そこで直すべき指摘が出たのは 1 回（1 件）</li>
+<li>2 回目のレビューは 1 回あたり 0.96 USD・5 分</li>
+<li>見込み: 1 実行あたり <span class="good">−0.43 USD · −2 分</span></li>
+<li>参考になる祖先: 版 1 は戻る上限 1 で「後で見つかった不具合」2 件（どちらも PR に載せたまま直さなかった指摘）</li>
+</ul>
+<div class="actions"><a class="btn primary" href="f8-benchmark.html">ベンチマークで試す</a><a class="btn" href="#">実際のタスクで試す</a><a class="btn" href="#">採る（理由を書く）</a><a class="btn" href="#">見送る</a><span class="hint">試すと、版 6 の子の版を作り、同じ題材の組で 版 6 と比べます（見込み 約 85 USD）。</span></div>
+</div>
+
+<div class="prop">
+<h3>レビューのスキルで、文言や名前だけの指摘を「低」にする <span class="pill">新規</span> <span class="kinds"><span class="pill">部品</span></span></h3>
+<div class="meta"><span>対象 <b>ticket · 版 6</b></span><span>直す部品 <b><code>skills/self-review/</code></b></span><span>出た評価 <b>11-28</b></span></div>
+<ul class="evid">
+<li>直した「中」の指摘 11 件のうち 7 件が文言や名前の直しで、直しのステップが走った 4 回のうち 3 回はそれだけだった</li>
+<li>見込み: 直しのステップが走る回数が 9 回中 4 → 1 回</li>
+</ul>
+<pre class="code">## 重さの決め方
+<span class="a">- 文言・名前・コメントだけの指摘は「低」にする（振る舞いが変わる誤りを含むときは除く）</span>
+- 振る舞いの誤り・受入基準を満たさない点は「高」</pre>
+<div class="basis">
+<div><b>ベンチマーク</b>まだ</div>
+<div><b>実績</b>まだ</div>
+<div><b>あなたの判断</b>まだ</div>
+</div>
+<div class="actions"><a class="btn primary" href="f8-benchmark.html">ベンチマークで試す</a><a class="btn" href="#">実際のタスクで試す</a><a class="btn" href="#">採る（理由を書く）</a><a class="btn" href="#">見送る</a><span class="hint">部品だけを変えた版も、系統樹に 1 つの版として載ります。</span></div>
+</div>
+
+<div class="prop warn">
+<h3>CI 待ちの上限時間を 45 → 30 分に <span class="pill">新規</span> <span class="pill human">人が直した値を戻す案</span></h3>
+<div class="meta"><span>対象 <b>ticket · 版 6</b></span><span>出た評価 <b>11-28</b></span></div>
+<ul class="evid">
+<li>直近 30 日の CI 待ち 26 回のうち 25 回が 19 分以内、最長は 41 分（時間切れなし）</li>
+<li>CI が止まったまま待ち続けたとき、いまは 45 分まで席を使う</li>
+<li>この値は、人が 版 4 で 30 → 45 分に直したものです（理由: CI が混む時間に 30 分を超えて 2 回止まった）</li>
+</ul>
+<div class="actions"><a class="btn" href="f8-benchmark.html">ベンチマークで試す</a><a class="btn" href="#">実際のタスクで試す</a><a class="btn" href="#">採る（理由を書く）</a><a class="btn" href="#">見送る</a><span class="hint">ベンチマークでは CI の混み具合は再現しないので、実際のタスクで試すのが向いています。</span></div>
+</div>
+
+<div class="prop">
+<h3>軽いセルフレビューで「指摘」とみなす重さを 中 → 高 に <span class="pill">新規</span></h3>
+<div class="meta"><span>対象 <b>ticket-light · 組み込み</b></span><span>出た評価 <b>11-28</b></span></div>
+<ul class="evid">
+<li>直した「中」の指摘 31 件のうち 24 件が文言や名前の直し</li>
+<li>直しのステップは費用の 28%（1 実行あたり 0.40 USD）</li>
+<li>見込み: 1 実行あたり <span class="good">−0.25 USD · −3 分</span></li>
+</ul>
+<div class="actions"><a class="btn" href="f8-benchmark.html">ベンチマークで試す</a><a class="btn" href="#">実際のタスクで試す</a><a class="btn" href="#">採る（理由を書く）</a><a class="btn" href="#">見送る</a><span class="hint">組み込みの案を採ると、組み込みを写した定義（ticket-light の置き換え）が置かれ、組み込みの子として系統樹に載ります。</span></div>
+</div>
+
+<div class="box">
+<h3>実際のタスクで試す <span class="hint">「CI 待ちの上限時間を 45 → 30 分に」で押したとき</span></h3>
+<div class="actions" style="margin-top:0">
+<label>リポジトリ <select><option>flywheel</option><option>claude-harness</option></select></label>
+<label>件数 <select><option>次の 5 件</option><option>次の 10 件</option><option>期間で（7 日）</option></select></label>
+<label>止める条件 <select><option>やり直しが 2 件出たら元の版へ戻す</option><option>止めない</option></select></label>
+<a class="btn primary" href="#">試し始める</a>
+</div>
+<p class="hint">試している間、そのリポジトリの新しいタスクは試しの版で動き、ほかのリポジトリは今の版のままです。終わると、案の「実績」の欄に元の版と並べた値が入ります。採らなければ、試しの版は不採用の枝として系統樹に残ります。</p>
+</div>
+
+<div class="box">
+<h3>採ると系統樹はこうなります <span class="hint">「2 回目のレビューをやめる」を採ったとき</span></h3>
+<div class="mini scroll">
+<svg width="760" height="150" viewBox="0 0 760 150" role="img" aria-label="版 4 の子に版 6、版 6 の子に版 7（試し中）と新しい版 9">
+<path d="M150 75 C185 75 185 75 220 75"/>
+<path d="M370 75 C410 75 410 35 450 35" style="stroke:var(--next-border);stroke-dasharray:3 4"/>
+<path class="new" d="M370 75 C410 75 410 115 450 115"/>
+<rect x="10" y="50" width="140" height="50" rx="9"/>
+<text x="22" y="72">版 4</text><text class="m" x="22" y="90">CI 待ちを 45 分に</text>
+<rect class="cur" x="220" y="50" width="150" height="50" rx="9"/>
+<text x="232" y="72">版 6 · 使用中</text><text class="m" x="232" y="90">分析の effort を下げた</text>
+<rect class="tri" x="450" y="12" width="290" height="46" rx="9"/>
+<text x="462" y="32">版 7 · 試し中</text><text class="m" x="462" y="49">分析を外す</text>
+<rect class="new" x="450" y="92" width="290" height="46" rx="9"/>
+<text x="462" y="112">版 9 · 採るとできる · flywheel で使用中になる</text><text class="m" x="462" y="129">2 回目のレビューをやめる · ベンチマークなし</text>
+</svg>
+</div>
+<p class="hint">ベンチマークを通さずに採ると、節に「ベンチマークなし」と出ます。版 7 の試しは続き、結果を見て採るときは、版 9 と 版 7 の両方を持つ定義を別の案として出します。</p>
+</div>
+
+<h2>決めた案</h2>
+<div class="box">
+<div class="scroll"><table>
+<tr><th>案</th><th>対象</th><th>決めたこと</th><th>根拠</th></tr>
+<tr><td>レビューのスキルに claude-harness の文書の決まりを足す</td><td>ticket · 版 6</td><td><span class="pill run">採用</span> 版 8 になった・claude-harness だけで使う（11-26）</td><td>ベンチマーク <span class="bad">合格 6/8 対 7/8</span>（題材で測れない）· 実績 差し戻し 3 → 0（実際のタスクで 5 件試した）· 人の判断: 採る</td></tr>
+<tr><td>分析の effort を xhigh → high に</td><td>ticket · 版 4</td><td><span class="pill run">採用</span> 版 6 になった（11-21）</td><td>ベンチマーク 合格 同じ · −0.62 USD · −5 分</td></tr>
+<tr><td>直しのモデルを sonnet → haiku に</td><td>ticket · 版 4</td><td><span class="pill done">不採用</span> 版 5（11-18）</td><td>ベンチマーク 合格 5/8 対 7/8</td></tr>
+<tr><td>コミットのステップを、claude を呼ばないコマンドに替える</td><td>ticket · 版 4</td><td><span class="pill done">見送り</span>（11-16）</td><td>人の判断: コミットの文を日本語の要約で書く決まりがあり、claude が要る</td></tr>
+<tr><td>直しのステップを外し、指摘は PR に載せる</td><td>ticket-light · 組み込み</td><td><span class="pill done">不採用</span>（11-25）</td><td>ベンチマーク 合格 6/8 対 7/8</td></tr>
+<tr><td>実装の effort を high → medium に</td><td>ticket · 版 2</td><td><span class="pill done">不採用</span> 版 3（11-10）</td><td>ベンチマーク 合格 5/8 対 7/8</td></tr>
+<tr><td>レビューの観点を 2 → 1 体に</td><td>ticket · 版 1</td><td><span class="pill run">採用</span> 版 2 になった（11-06）</td><td>ベンチマーク 合格 同じ · −1.10 USD · −6 分</td></tr>
+</table></div>
+<p class="hint">見送った案は版を作らないので、系統樹には載りません。試して採らなかった案は、不採用の枝として載ります。</p>
+</div>
+
+</main></div></div></div>
+</body></html>

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>場面の一覧（フローの管理と評価の試作）</title>
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="flows.css">
+</head>
+<body>
+<div class="proto-note">試作です。データは見本で、ボタンは画面の行き来だけをします。</div>
+<main>
+<h1>フローの管理と評価の画面（試作）</h1>
+<p class="hint">flywheel serve の画面の、エージェントごとの上の帯に「フロー」を足したときの見え方です。場面の決まりは 1 つ上の <code>scenes.md</code> にあります。画面から定義（YAML と部品）を書き換える口は作りません（人の編集はファイルで行います）。</p>
+
+<div class="box">
+<h2>場面</h2>
+<div class="scroll"><table>
+<tr><th>#</th><th>場面</th><th>見せていること</th><th>ファイル</th></tr>
+<tr><td>F1</td><td><a href="f1-flows.html">フローの一覧（通常）</a></td><td>Tom のフロー 5 つ。出どころ・いまの版・使われた回数・成績の要約・検査の結果。見てほしいもの（派生元を選べる定義・改善の案・実行中のベンチマーク）</td><td><code>f1-flows.html</code></td></tr>
+<tr><td>F2</td><td><a href="f2-flows-builtin.html">フローの一覧（組み込みだけ）</a></td><td>Mary には置いた定義が無く、組み込みの 4 つだけで動いている</td><td><code>f2-flows-builtin.html</code></td></tr>
+<tr><td>F3</td><td><a href="f3-flows-broken.html">フローの一覧（検査を通らない定義がある）</a></td><td>Tom の ticket のファイルが検査を通らない。悪い所（ファイルと行と項目）・止めている委譲</td><td><code>f3-flows-broken.html</code></td></tr>
+<tr><td>F4</td><td><a href="f4-lineage.html">系統樹</a></td><td>ticket の木（根 → エージェントの改善の子・人が直した子・不採用の枝・試し中）と、ほかのフローの木。節ごとに変えた所（ステップ・値・部品）・成績と変えた理由。ベンチマークで劣っても実績で採った版 8（claude-harness だけで使う）</td><td><code>f4-lineage.html</code></td></tr>
+<tr><td>F5</td><td><a href="f5-flow-detail.html">フローの詳細</a></td><td>ticket の いまの版。ステップの図（遷移）・ステップごとのモデル・effort・上限・部品（指示文・スキル・エージェント）・この版で動いた実行</td><td><code>f5-flow-detail.html</code></td></tr>
+<tr><td>F6</td><td><a href="f6-compare.html">版の比べ</a></td><td>ticket の 版 6 と 版 7。足した・外したステップ、値の差、部品の差（指示文の文の差）、成績の差</td><td><code>f6-compare.html</code></td></tr>
+<tr><td>F7</td><td><a href="f7-evaluation.html">評価（実績）</a></td><td>リポジトリで絞れる。定義ごと・ステップごとの費用・時間・やり直し・レビューの指摘の数・後で見つかった不具合。使った人の評価（アンケート・将来）</td><td><code>f7-evaluation.html</code></td></tr>
+<tr><td>F8</td><td><a href="f8-benchmark.html">ベンチマーク</a></td><td>題材の組・回数・費用の上限、実行中の進み、2 つの定義の結果の並べ（品質・速さ・費用）、新しく走らせる</td><td><code>f8-benchmark.html</code></td></tr>
+<tr><td>F9</td><td><a href="f9-proposals.html">改善の案</a></td><td>評価から出た案（値・ステップ・部品）と、根拠のベンチマーク・実績・人の判断。「ベンチマークで試す」「実際のタスクで試す」「採る（理由を書く）」「見送る」。採ると系統樹に子ができる</td><td><code>f9-proposals.html</code></td></tr>
+<tr class="dim"><td>F10</td><td>定義を画面から書き換える</td><td>範囲外。人の編集はファイルで行う（オーナー 2026-11-29）。画面での派生は F9 と F11 から</td><td>—</td></tr>
+<tr><td>F11</td><td><a href="f11-choose-parent.html">派生元を選ぶ</a></td><td>人がファイルで直した ticket-docs の定義に、派生元を選んで子にする（「人が直した」の印）か、根のままにする</td><td><code>f11-choose-parent.html</code></td></tr>
+<tr><td>F12</td><td><a href="f12-repo-switch.html">リポジトリごとの使い分け</a></td><td>フローごと・リポジトリごとに使う版。claude-harness だけ ticket の 版 8。版を選ぶときの実績の並べ</td><td><code>f12-repo-switch.html</code></td></tr>
+<tr><td>F13</td><td><a href="f7-evaluation.html">使った人の評価（アンケート）</a></td><td>将来。F7 の下の区画。spec-draft が終わったときの短いアンケートと、その集計</td><td><code>f7-evaluation.html</code></td></tr>
+</table></div>
+</div>
+
+<div class="box">
+<h2>見本のデータの前提</h2>
+<ul>
+<li>エージェント Tom は、組み込みの ticket を写して直した定義を置き、ticket を置き換えている（版 1 が根。写しの元は組み込みの ticket の flywheel 5.6.0 の版で、参考として添えるだけ）。</li>
+<li>ticket の版: 版 1（根・人が書いた）→ 版 2（エージェントの改善・採用）→ 版 3（不採用）／版 4（人が直した・派生元に版 2 を選んだ）→ 版 5（不採用）／版 6（採用・使用中）→ 版 7（ベンチマークで試し中）。</li>
+<li>定義は <code>.flywheel/flows/&lt;名前&gt;/</code> のフォルダで、フローの YAML と部品（指示文・スキル・エージェント）を持つ。部品は flywheel が持ち、外のプラグイン（claude-harness）は読まない。版は YAML と部品の一式に付く。</li>
+<li>ticket には、版 6 の子で claude-harness だけで使う 版 8（レビューのスキルに文書の決まりを足した。ベンチマークでは劣ったが、実際のタスクの実績で採った）もある。版 7 の後の案を採ると 版 9 になる。</li>
+<li>ticket-docs は人が書いた新しい名前のフロー。今日ファイルが直され、派生元を選ぶ前なので、新しい根として載っている。</li>
+<li>ticket-light・reflect・spec-draft は組み込みのまま。</li>
+<li>費用は USD、時間は分。「合格」は完了の検証を 1 回で通った割合（ベンチマークでは、元の PR のテストと受入基準の照合を両方通った数）。</li>
+</ul>
+</div>
+</main>
+</body></html>

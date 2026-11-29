@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>フローの評価（試作）</title>
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="flows.css">
+</head>
+<body class="chat-off">
+<div class="proto-note">試作です。データは見本で、ボタンは画面の行き来だけをします。F7 評価（実績）。<a href="index.html">場面の一覧へ</a></div>
+<div class="shell">
+<nav class="rail"><a class="agent all" href="#" title="すべてのエージェント">∀<span class="badge">3</span><small>すべて</small></a><a class="agent on" href="f1-flows.html" title="Tom（開発の道具の開発と保守）">T<span class="badge">2</span><small>Tom</small></a><a class="agent" href="f2-flows-builtin.html" title="Mary（記事と広報）">M<small>Mary</small></a><a class="agent" href="#" title="Ken（経理）">K<small>Ken</small></a><a class="agent add" href="#" title="エージェントを足す">＋<small>足す</small></a></nav>
+<div class="shell-main">
+<div class="top"><span class="ws">Tom</span><nav><a href="#">いま進められること</a><a href="#">課題</a><a href="#">フォローアップ</a><a href="#">サイクル</a><a href="f1-flows.html" class="on">フロー</a></nav><span class="cycle"><span class="dot"></span>サイクル: 実行中（タスク 2 件を見ている）</span></div>
+<div class="layout"><main>
+<nav class="subnav"><a href="f1-flows.html">一覧</a><a href="f4-lineage.html">系統樹</a><a href="f7-evaluation.html" class="on">評価</a><a href="f8-benchmark.html">ベンチマーク</a><a href="f9-proposals.html">改善の案 <span class="pill next">5</span></a></nav>
+
+<h1>評価</h1>
+<div class="actions" style="margin-top:0"><label>リポジトリ <select><option>すべて</option><option>flywheel</option><option>claude-harness</option></select></label><label>期間 <select><option>直近 30 日（10-30 〜 11-29）</option><option>直近 7 日</option><option>すべて</option></select></label><span class="hint">終わった実行の実績です。最後の評価は 11-28 で、改善の案が 5 件出ました。</span><a class="btn sm" href="f9-proposals.html">改善の案を見る</a></div>
+
+<div class="box">
+<h3>定義ごと</h3>
+<div class="scroll"><table>
+<tr><th>定義</th><th class="num">回数</th><th class="num">平均の費用</th><th class="num">平均の時間</th><th class="num">やり直し</th><th class="num">レビューの指摘<span class="sub">1 実行あたり · うち直した</span></th><th class="num">後で見つかった不具合</th></tr>
+<tr><td><b>ticket · 版 6</b> <span class="pill">使用中</span></td><td class="num">9</td><td class="num">5.30 USD</td><td class="num">39 分</td><td class="num">1（11%）</td><td class="num">3.1 · 1.2</td><td class="num">0</td></tr>
+<tr><td>ticket · 版 4 <span class="pill human">人が直した</span></td><td class="num">17</td><td class="num">6.02 USD</td><td class="num">44 分</td><td class="num">2（12%）</td><td class="num">3.4 · 1.4</td><td class="num">1</td></tr>
+<tr><td>ticket · 版 2</td><td class="num">11</td><td class="num">6.10 USD</td><td class="num">46 分</td><td class="num">2（18%）</td><td class="num">3.0 · 1.3</td><td class="num">1</td></tr>
+<tr><td>ticket · 版 1 <span class="pill root">根</span></td><td class="num">14</td><td class="num">7.40 USD</td><td class="num">52 分</td><td class="num">3（21%）</td><td class="num">5.8 · 1.6</td><td class="num">2</td></tr>
+<tr><td><b>ticket-light</b> · 組み込み</td><td class="num">18</td><td class="num">1.42 USD</td><td class="num">12 分</td><td class="num">1（6%）</td><td class="num">1.2 · 0.9</td><td class="num">1</td></tr>
+<tr><td><b>ticket-docs</b> · 版 1</td><td class="num">4</td><td class="num">0.92 USD</td><td class="num">9 分</td><td class="num">0（0%）</td><td class="num">0.5 · 0.5</td><td class="num">0</td></tr>
+<tr><td><b>reflect</b> · 組み込み</td><td class="num">7</td><td class="num">0.81 USD</td><td class="num">6 分</td><td class="num">0（0%）</td><td class="num">—</td><td class="num">0</td></tr>
+<tr><td><b>spec-draft</b> · 組み込み</td><td class="num">5</td><td class="num">1.94 USD</td><td class="num">8 分</td><td class="num">1（20%）</td><td class="num">—</td><td class="num">—</td></tr>
+</table></div>
+<p class="hint">やり直し: 完了の検証で満たしていないとされたか、差し戻されて作業をやり直した実行。後で見つかった不具合: マージの後に見つかり、その実行の変更が元だと分かった不具合（いまの期間の分。版 1 の 2 件はどちらも、レビューで指摘されて直さずに PR に載せた点）。</p>
+</div>
+
+<div class="box">
+<h3>ステップごと <span class="hint">ticket · 版 6 · 9 回</span></h3>
+<div class="actions" style="margin-top:0"><label>定義 <select><option>ticket · 版 6</option><option>ticket · 版 4</option><option>ticket-light · 組み込み</option></select></label></div>
+<div class="scroll"><table>
+<tr><th>ステップ</th><th class="num">平均の費用<span class="sub">1 実行あたり</span></th><th>費用の割合</th><th class="num">平均の時間</th><th class="num">やり直し<span class="sub">2 回以上走った実行</span></th><th class="num">レビューの指摘<span class="sub">1 回あたり · うち直すべき</span></th><th class="num">後で見つかった不具合</th></tr>
+<tr><td>分析</td><td class="num">0.88 USD</td><td><span class="hbar" style="width:34px"></span> 17%</td><td class="num">4 分</td><td class="num">0</td><td class="num">—</td><td class="num">—</td></tr>
+<tr><td>作業ツリーの用意</td><td class="num">—</td><td>—</td><td class="num">0.3 分</td><td class="num">0</td><td class="num">—</td><td class="num">—</td></tr>
+<tr><td>実装</td><td class="num">2.41 USD</td><td><span class="hbar" style="width:90px"></span> 45%</td><td class="num">14 分</td><td class="num">1</td><td class="num">—</td><td class="num">0</td></tr>
+<tr><td>レビュー</td><td class="num">1.26 USD</td><td><span class="hbar" style="width:48px"></span> 24%</td><td class="num">6 分</td><td class="num">4</td><td class="num">2.2 · 0.9<span class="sub">2 回目のレビューでは 0.2 · 0.2</span></td><td class="num">0</td></tr>
+<tr><td>直し</td><td class="num">0.23 USD</td><td><span class="hbar" style="width:8px"></span> 4%</td><td class="num">1.5 分</td><td class="num">—</td><td class="num">—</td><td class="num">0</td></tr>
+<tr><td>コミット</td><td class="num">0.21 USD</td><td><span class="hbar" style="width:8px"></span> 4%</td><td class="num">1 分</td><td class="num">0</td><td class="num">—</td><td class="num">—</td></tr>
+<tr><td>PR</td><td class="num">—</td><td>—</td><td class="num">0.5 分</td><td class="num">0</td><td class="num">—</td><td class="num">—</td></tr>
+<tr><td>CI 待ち</td><td class="num">—</td><td>—</td><td class="num">9 分<span class="sub">最長 19 分</span></td><td class="num">1<span class="sub">CI が落ちて直しへ戻った</span></td><td class="num">—</td><td class="num">—</td></tr>
+<tr><td>マージ</td><td class="num">0.31 USD</td><td><span class="hbar" style="width:12px"></span> 6%</td><td class="num">2 分</td><td class="num">0</td><td class="num">—</td><td class="num">—</td></tr>
+<tr><th>合計</th><td class="num"><b>5.30 USD</b></td><td></td><td class="num"><b>39 分</b></td><td class="num"></td><td class="num"></td><td class="num">0</td></tr>
+</table></div>
+</div>
+
+<div class="box">
+<h3>版ごとの移り変わり <span class="hint">ticket</span></h3>
+<div class="scroll"><table>
+<tr><th>版</th><th>平均の費用</th><th>平均の時間</th><th class="num">やり直しの率</th></tr>
+<tr><td>版 1</td><td><span class="hbar" style="width:148px"></span> 7.40 USD</td><td><span class="hbar b2" style="width:104px"></span> 52 分</td><td class="num">21%</td></tr>
+<tr><td>版 2</td><td><span class="hbar" style="width:122px"></span> 6.10 USD</td><td><span class="hbar b2" style="width:92px"></span> 46 分</td><td class="num">18%</td></tr>
+<tr><td>版 4</td><td><span class="hbar" style="width:120px"></span> 6.02 USD</td><td><span class="hbar b2" style="width:88px"></span> 44 分</td><td class="num">12%</td></tr>
+<tr><td>版 6</td><td><span class="hbar" style="width:106px"></span> 5.30 USD</td><td><span class="hbar b2" style="width:78px"></span> 39 分</td><td class="num">11%</td></tr>
+</table></div>
+<p class="hint">採用して実績のある版だけです（版 3・版 5 はベンチマークだけ）。版ごとに動いたタスクは違うので、同じ題材での比べは <a href="f8-benchmark.html">ベンチマーク</a> で見ます。</p>
+</div>
+
+<div class="box future">
+<h3>使った人の評価（アンケート）</h3>
+<p class="hint" style="margin:0 0 6px">要件定義や仕様の下書きのように、出来を数字で測りにくいフローは、使った人の体験も評価に入れます。フローが終わったとき、対話の欄と課題の詳細に短いアンケートを出します（答えなくても進みます）。</p>
+<div class="prop" style="max-width:520px">
+<div class="hint">spec-draft が終わりました: 「保留の選択肢をボタンで答えられるようにする」の仕様の下書き</div>
+<div style="margin:6px 0">この下書きは役に立ちましたか <span class="pill">1</span><span class="pill">2</span><span class="pill">3</span><span class="pill run">4</span><span class="pill">5</span></div>
+<div style="margin:6px 0">問いの数は <span class="pill">少ない</span><span class="pill run">ちょうど</span><span class="pill">多い</span></div>
+<div class="hint">ひとこと（任意）: 受入基準の書き方は良い。画面の案は要らなかった</div>
+</div>
+<div class="scroll"><table>
+<tr><th>定義</th><th class="num">答え</th><th class="num">役に立った（平均）</th><th>問いの数</th><th>よく出たひとこと</th></tr>
+<tr><td>spec-draft · 組み込み</td><td class="num">4 / 5</td><td class="num">3.8</td><td>ちょうど 3 · 多い 1</td><td>画面の案が要らないときがある</td></tr>
+</table></div>
+<p class="hint">アンケートの答えは、評価の表と改善の案の根拠（「実績」の欄）に入ります。</p>
+</div>
+
+</main></div></div></div>
+</body></html>

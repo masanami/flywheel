@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ベンチマーク（試作）</title>
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="flows.css">
+</head>
+<body class="chat-off">
+<div class="proto-note">試作です。データは見本で、ボタンは画面の行き来だけをします。F8 ベンチマーク（実行中）。<a href="index.html">場面の一覧へ</a></div>
+<div class="shell">
+<nav class="rail"><a class="agent all" href="#" title="すべてのエージェント">∀<span class="badge">3</span><small>すべて</small></a><a class="agent on" href="f1-flows.html" title="Tom（開発の道具の開発と保守）">T<span class="badge">2</span><small>Tom</small></a><a class="agent" href="f2-flows-builtin.html" title="Mary（記事と広報）">M<small>Mary</small></a><a class="agent" href="#" title="Ken（経理）">K<small>Ken</small></a><a class="agent add" href="#" title="エージェントを足す">＋<small>足す</small></a></nav>
+<div class="shell-main">
+<div class="top"><span class="ws">Tom</span><nav><a href="#">いま進められること</a><a href="#">課題</a><a href="#">フォローアップ</a><a href="#">サイクル</a><a href="f1-flows.html" class="on">フロー</a></nav><span class="cycle"><span class="dot"></span>サイクル: 実行中（タスク 2 件を見ている）</span></div>
+<div class="layout"><main>
+<nav class="subnav"><a href="f1-flows.html">一覧</a><a href="f4-lineage.html">系統樹</a><a href="f7-evaluation.html">評価</a><a href="f8-benchmark.html" class="on">ベンチマーク</a><a href="f9-proposals.html">改善の案 <span class="pill next">5</span></a></nav>
+
+<h1>ベンチマーク</h1>
+<p class="hint">過去に main まで通ったタスクを、当時の元のコミットからやり直し、2 つの定義の結果を同じ題材で比べます。やり直しは使い捨ての作業ツリーで行い、PR も出さず、main にも入れません。</p>
+<p class="hint">ベンチマークで測れるのは、題材（このエージェントの過去のタスク）に表れる品質・速さ・費用だけです。題材が無いフロー（新しい業務のフローなど）や、特定のリポジトリの決まりに合わせた版は、<a href="f9-proposals.html">実際のタスクで試して</a>実績で比べます。結果は採るかどうかの材料の 1 つで、劣っていても採れます。</p>
+
+<div class="box">
+<h3>ticket の 版 6 と 版 7 <span class="pill run">実行中</span></h3>
+<dl class="kv">
+<dt>比べる定義</dt><dd>版 6（使用中）と 版 7（分析を外し、ブランチ名を決めるステップに替える）· <a href="f6-compare.html">定義の差</a></dd>
+<dt>題材の組</dt><dd>Tom の実装タスク 8 件（11-01 〜 11-20 に main まで通ったもの）</dd>
+<dt>回数</dt><dd>題材ごとに 1 回ずつ · 2 定義で 16 実行 · 同時に 2 本まで</dd>
+<dt>費用の上限</dt><dd>90 USD（超えそうなら新しい実行を始めずに止める）</dd>
+<dt>始めた</dt><dd>今日 09:30 · きっかけ: <a href="f9-proposals.html">改善の案</a>から「ベンチマークで試す」</dd>
+</dl>
+<div class="grid2" style="margin-top:10px">
+<div><div class="hint">進み</div><div class="prog"><i style="width:69%"></i><i class="run" style="width:12%"></i></div><div class="hint">16 実行のうち 11 済み · 2 実行中 · 3 待ち</div></div>
+<div><div class="hint">費用</div><div class="prog"><i style="width:66%"></i></div><div class="hint">59.7 / 90 USD（判定の分 1.6 USD を含む）· 終わるまでの見込み 83 USD</div></div>
+</div>
+<div class="actions"><a class="btn" href="#">止める</a><span class="hint">止めても、済んだ題材の結果は残ります。</span></div>
+</div>
+
+<div class="box">
+<h3>結果の並べ <span class="hint">両方が済んだ 5 / 8 題材で比べています</span></h3>
+<div class="vs-cols">
+<div class="box" style="margin:0">
+<h3>版 6 <span class="pill">使用中</span></h3>
+<div class="scroll"><table>
+<tr><td>品質: 元の PR のテストの合格</td><td class="num big">5 / 5</td></tr>
+<tr><td>品質: 受入基準の照合</td><td class="num big">22 / 22</td></tr>
+<tr><td>品質: 盲検の比較で勝ち</td><td class="num big">2</td></tr>
+<tr><td>速さ: 平均の時間</td><td class="num big">39.2 分</td></tr>
+<tr><td>費用: 平均の費用</td><td class="num big">5.10 USD</td></tr>
+</table></div>
+</div>
+<div class="box" style="margin:0">
+<h3>版 7 <span class="pill next">試し中</span></h3>
+<div class="scroll"><table>
+<tr><td>品質: 元の PR のテストの合格</td><td class="num big"><span class="bad">4 / 5</span></td></tr>
+<tr><td>品質: 受入基準の照合</td><td class="num big"><span class="bad">20 / 22</span></td></tr>
+<tr><td>品質: 盲検の比較で勝ち</td><td class="num big">1</td></tr>
+<tr><td>速さ: 平均の時間</td><td class="num big"><span class="good">33.0 分</span></td></tr>
+<tr><td>費用: 平均の費用</td><td class="num big"><span class="good">4.26 USD</span></td></tr>
+</table></div>
+</div>
+</div>
+<p class="hint">元の PR のテスト: 元の PR が足したテストを、やり直した成果に流して通るか。受入基準の照合: 元のタスクの受入基準を 1 件ずつ照合して満たした数。盲検の比較: どちらの定義の成果かを伏せて、判定役が 2 つを比べた結果（引き分け 2）。</p>
+<div class="box wait" style="margin-bottom:0"><b>いまの読み</b>: 版 7 は 1 実行あたり 0.84 USD・6 分速い一方、テストを 1 件、受入基準を 2 件落としています。落ちた 2 題材は、どちらも分析で方針を立て直していた題材です（下の表）。系統樹では、品質を削る方向の祖先の変更（版 3・版 5）も合格を落として不採用でした。</div>
+</div>
+
+<div class="box">
+<h3>題材ごと</h3>
+<div class="scroll"><table>
+<tr><th>題材（元の PR）</th><th class="num">元の実績</th><th>版 6</th><th>版 7</th><th>盲検</th></tr>
+<tr><td>差し戻しの後も、同じ成果物で作業を続けられるようにする<span class="sub">#690 · 元のコミット a41c9e0</span></td><td class="num">7.80 USD · 61 分</td><td><span class="pill run">合格</span> 基準 5/5<span class="sub">6.10 USD · 44 分</span></td><td><span class="pill run">合格</span> 基準 5/5<span class="sub">5.20 USD · 37 分</span></td><td>引き分け</td></tr>
+<tr><td>課題の一覧に要求のタグを出す<span class="sub">#702 · 元のコミット 0b7d215</span></td><td class="num">4.40 USD · 35 分</td><td><span class="pill run">合格</span> 基準 4/4<span class="sub">3.90 USD · 31 分</span></td><td><span class="pill run">合格</span> 基準 4/4<span class="sub">3.10 USD · 26 分</span></td><td>版 7</td></tr>
+<tr><td>保留の選択肢をボタンで答えられるようにする<span class="sub">#714 · 元のコミット 9e3f0a8</span></td><td class="num">9.10 USD · 66 分</td><td><span class="pill run">合格</span> 基準 6/6<span class="sub">7.80 USD · 58 分</span></td><td><span class="pill err">テスト 1 件落ち</span> 基準 5/6<span class="sub">6.40 USD · 49 分 · 分析なしで方針を取り違えた</span></td><td>版 6</td></tr>
+<tr><td>サイクルの終わった理由を記録する<span class="sub">#731 · 元のコミット 55ac1d3</span></td><td class="num">3.20 USD · 25 分</td><td><span class="pill run">合格</span> 基準 3/3<span class="sub">2.70 USD · 22 分</span></td><td><span class="pill run">合格</span> 基準 3/3<span class="sub">2.20 USD · 18 分</span></td><td>引き分け</td></tr>
+<tr><td>作業ツリーの片付けで消し残しを出さない<span class="sub">#748 · 元のコミット c28e6b1</span></td><td class="num">5.90 USD · 47 分</td><td><span class="pill run">合格</span> 基準 4/4<span class="sub">5.00 USD · 41 分</span></td><td><span class="pill wait">基準 1 件落ち</span> 基準 3/4<span class="sub">4.40 USD · 35 分</span></td><td>版 6</td></tr>
+<tr><td>費用の上限を課題ごとに上書きできるようにする<span class="sub">#755 · 元のコミット 7f10d4c</span></td><td class="num">7.30 USD · 52 分</td><td><span class="pill run">合格</span> 基準 5/5<span class="sub">6.60 USD · 47 分</span></td><td><span class="pill next">実行中</span><span class="sub">実装 · 18 分経過 · 2.90 USD</span></td><td>—</td></tr>
+<tr><td>コンフリクトの解消の確かめを差分だけにする<span class="sub">#763 · 元のコミット e6b2a90</span></td><td class="num">8.20 USD · 63 分</td><td><span class="pill next">実行中</span><span class="sub">レビュー（1 回目）· 1.80 USD</span></td><td><span class="pill">待ち</span></td><td>—</td></tr>
+<tr><td>対話の欄の返事を流して出す<span class="sub">#771 · 元のコミット 3d94f57</span></td><td class="num">6.50 USD · 48 分</td><td><span class="pill">待ち</span></td><td><span class="pill">待ち</span></td><td>—</td></tr>
+</table></div>
+<p class="hint">元の実績は、当時そのタスクが実際に使った費用と時間（当時の定義で）。参考で、比べには入れません。</p>
+</div>
+
+<details class="box"><summary>新しいベンチマークを走らせる</summary>
+<div class="grid2" style="margin-top:8px">
+<label>比べる定義 A<br><select><option>ticket · 版 6（使用中）</option><option>ticket · 版 4</option><option>ticket-light · 組み込み</option></select></label>
+<label>比べる定義 B<br><select><option>ticket · 版 7（試し中）</option><option>ticket-light · 組み込み</option><option>ticket-docs · 版 2</option></select></label>
+<label>題材の組<br><select><option>Tom の実装タスク 8 件（11-01 〜 11-20）</option><option>Tom の小さな直し 6 件</option><option>Tom の文書の直し 5 件</option></select></label>
+<label>回数<br><select><option>題材ごとに 1 回</option><option>題材ごとに 2 回（ばらつきを見る）</option></select></label>
+<label>費用の上限<br><input type="text" value="90 USD"></label>
+<div><div class="hint">見込み</div><div>16 実行 · 約 85 USD · 約 3 時間（同時に 2 本）</div></div>
+</div>
+<div class="actions"><a class="btn primary" href="#">走らせる</a><span class="hint">サイクルとは別に走ります。サイクルのタスクと同じ席を使うので、同時に 2 本までにしています。</span></div>
+</details>
+
+<div class="box">
+<h3>これまでのベンチマーク</h3>
+<div class="scroll"><table>
+<tr><th>比べた定義</th><th>終わった</th><th>品質（テスト · 基準）</th><th class="num">費用の差</th><th class="num">時間の差</th><th>決めたこと</th></tr>
+<tr><td>ticket 版 4 と 版 6</td><td>11-21</td><td>7/8 · 30/31 対 7/8 · 30/31</td><td class="num good">−0.62 USD</td><td class="num good">−5 分</td><td><span class="pill run">採用</span> 版 6</td></tr>
+<tr><td>ticket 版 4 と 版 5</td><td>11-18</td><td>7/8 対 <span class="bad">5/8</span></td><td class="num">−0.40 USD</td><td class="num">±0 分</td><td><span class="pill done">不採用</span> 版 5</td></tr>
+<tr><td>ticket 版 2 と 版 3</td><td>11-10</td><td>7/8 対 <span class="bad">5/8</span></td><td class="num">−0.90 USD</td><td class="num">−4 分</td><td><span class="pill done">不採用</span> 版 3</td></tr>
+<tr><td>ticket 版 1 と 版 2</td><td>11-06</td><td>7/8 対 7/8</td><td class="num good">−1.10 USD</td><td class="num good">−6 分</td><td><span class="pill run">採用</span> 版 2</td></tr>
+<tr><td>ticket-light 組み込み と 版 1</td><td>11-25</td><td>7/8 対 <span class="bad">6/8</span></td><td class="num">−0.31 USD</td><td class="num">−3 分</td><td><span class="pill done">不採用</span></td></tr>
+</table></div>
+</div>
+
+</main></div></div></div>
+</body></html>

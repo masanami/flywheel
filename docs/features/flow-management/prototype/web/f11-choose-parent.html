@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>派生元を選ぶ（試作）</title>
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="flows.css">
+</head>
+<body class="chat-off">
+<div class="proto-note">試作です。データは見本で、ボタンは画面の行き来だけをします。F11 人が書いた定義に派生元を選ぶ。<a href="index.html">場面の一覧へ</a></div>
+<div class="shell">
+<nav class="rail"><a class="agent all" href="#" title="すべてのエージェント">∀<span class="badge">3</span><small>すべて</small></a><a class="agent on" href="f1-flows.html" title="Tom（開発の道具の開発と保守）">T<span class="badge">2</span><small>Tom</small></a><a class="agent" href="f2-flows-builtin.html" title="Mary（記事と広報）">M<small>Mary</small></a><a class="agent" href="#" title="Ken（経理）">K<small>Ken</small></a><a class="agent add" href="#" title="エージェントを足す">＋<small>足す</small></a></nav>
+<div class="shell-main">
+<div class="top"><span class="ws">Tom</span><nav><a href="#">いま進められること</a><a href="#">課題</a><a href="#">フォローアップ</a><a href="#">サイクル</a><a href="f1-flows.html" class="on">フロー</a></nav><span class="cycle"><span class="dot"></span>サイクル: 実行中（タスク 2 件を見ている）</span></div>
+<div class="layout"><main>
+<div class="crumb"><a href="f1-flows.html">フロー</a> › <a href="f4-lineage.html#ticket-docs">系統樹</a> ›</div>
+<h1>派生元を選ぶ <span class="hint">ticket-docs · 版 2</span></h1>
+<div class="meta">
+<span>ファイル <code>.flywheel/flows/ticket-docs.yaml</code></span>
+<span>変わった <b>今日 10:12</b>（人の直し）</span>
+<span>コミットの文 <b>「文書の直しにも品質の検査を回す」</b></span>
+<span>検査 <span class="pill run">通過</span></span>
+<span>いまの扱い <span class="pill root">根</span>（派生元を選ぶ前）</span>
+</div>
+
+<div class="box">
+<p style="margin:0">人が書いた定義は、ふつうは新しい木の根になります。この定義が前のどれかの版を直したものなら、派生元を選ぶと、その版の子として系統樹に載り、「人が直した」の印が付きます。子にすると、親と祖先のベンチマークを並べて参考にできます。<b>成績は引き継ぎません</b>（この版の実績は 0 回から数えます）。どちらを選んでも、このファイルの定義で動くことは変わりません。</p>
+</div>
+
+<div class="box">
+<h3>派生元の候補</h3>
+<div class="q">
+<label><input type="radio" name="p" checked> <b>ticket-docs · 版 1</b> <span class="pill root">根</span> <span class="rec">いちばん近い · 違い 2 か所</span>
+<span class="sub" style="margin-left:22px">実績 4 回 · 0.92 USD · 9 分 · 合格 100%</span></label>
+<label><input type="radio" name="p"> <b>ticket-light · 組み込み</b> <span class="rec">違い 7 か所</span>
+<span class="sub" style="margin-left:22px">実績 18 回 · 1.42 USD · 12 分 · 合格 94%</span></label>
+<label><input type="radio" name="p"> <b>ticket · 版 6</b> <span class="pill">使用中</span> <span class="rec">違い 11 か所</span>
+<span class="sub" style="margin-left:22px">実績 9 回 · 5.30 USD · 39 分 · 合格 89%</span></label>
+<label><input type="radio" name="p"> 選ばない（新しい根のまま）</label>
+</div>
+<p class="hint">候補は、ステップと値の違いが少ない順です。違いの数は、足した・外したステップと、変わった値の数。</p>
+</div>
+
+<div class="box">
+<h3>ticket-docs 版 1 との違い</h3>
+<div class="steps">
+<div class="st"><b>作業ツリーの用意</b></div><i>→</i>
+<div class="st"><b>実装</b><small>claude · sonnet · medium</small></div><i>→</i>
+<div class="loopbox"><div class="st changed"><b>レビュー</b><small>レビュアー 1 → 2 体</small></div><div class="lp"><b>⇄</b>上限 1</div><div class="st"><b>直し</b></div></div><i>→</i>
+<div class="st added"><b>品質の検査</b><small>コマンド · 文書の lint</small></div><i>→</i>
+<div class="st"><b>コミット</b></div><i>→</i>
+<div class="st"><b>PR</b></div><i>→</i>
+<div class="st"><b>マージ</b></div>
+</div>
+<div class="scroll"><table>
+<tr><th>ステップ</th><th>項目</th><th>版 1</th><th>版 2</th></tr>
+<tr><td>品質の検査</td><td>ステップ</td><td><span class="same">無い</span></td><td><span class="good">足した</span>（コマンドを実行する · 文書の lint）</td></tr>
+<tr><td>レビュー</td><td>レビュアー</td><td>1 体（文書）</td><td>2 体（文書・用語集との照合）</td></tr>
+</table></div>
+</div>
+
+<div class="box">
+<h3>選んだときの系統樹</h3>
+<div class="grid2">
+<div class="mini">
+<div class="hint">版 1 を派生元にする</div>
+<svg width="340" height="80" viewBox="0 0 340 80" role="img" aria-label="版 1 の子に版 2（人が直した）">
+<path class="hum" d="M140 40 C170 40 170 40 200 40"/>
+<rect x="8" y="16" width="132" height="48" rx="9"/><text x="20" y="37">版 1 · 根</text><text class="m" x="20" y="54">実績 4 回</text>
+<rect class="hum" x="200" y="16" width="132" height="48" rx="9"/><text x="212" y="37">版 2 · 人が直した</text><text class="m" x="212" y="54">派生元: 版 1</text>
+</svg>
+</div>
+<div class="mini">
+<div class="hint">選ばない</div>
+<svg width="340" height="80" viewBox="0 0 340 80" role="img" aria-label="版 1 と版 2 がそれぞれ根">
+<rect x="8" y="16" width="132" height="48" rx="9"/><text x="20" y="37">版 1 · 根</text><text class="m" x="20" y="54">実績 4 回</text>
+<rect x="200" y="16" width="132" height="48" rx="9"/><text x="212" y="37">版 2 · 根</text><text class="m" x="212" y="54">新しい木</text>
+</svg>
+</div>
+</div>
+<div class="actions"><a class="btn primary" href="f4-lineage.html#ticket-docs">この派生元の子にする</a><a class="btn" href="f4-lineage.html#ticket-docs">根のままにする</a><span class="hint">選ぶのは系統樹の上のつながりだけで、ファイルは書き換えません。</span></div>
+</div>
+
+</main></div></div></div>
+</body></html>

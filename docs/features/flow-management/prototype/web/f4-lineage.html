@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>系統樹（試作）</title>
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="flows.css">
+</head>
+<body class="chat-off">
+<div class="proto-note">試作です。データは見本で、ボタンは画面の行き来だけをします。F4 系統樹。<a href="index.html">場面の一覧へ</a></div>
+<div class="shell">
+<nav class="rail"><a class="agent all" href="#" title="すべてのエージェント">∀<span class="badge">3</span><small>すべて</small></a><a class="agent on" href="f1-flows.html" title="Tom（開発の道具の開発と保守）">T<span class="badge">2</span><small>Tom</small></a><a class="agent" href="f2-flows-builtin.html" title="Mary（記事と広報）">M<small>Mary</small></a><a class="agent" href="#" title="Ken（経理）">K<small>Ken</small></a><a class="agent add" href="#" title="エージェントを足す">＋<small>足す</small></a></nav>
+<div class="shell-main">
+<div class="top"><span class="ws">Tom</span><nav><a href="#">いま進められること</a><a href="#">課題</a><a href="#">フォローアップ</a><a href="#">サイクル</a><a href="f1-flows.html" class="on">フロー</a></nav><span class="cycle"><span class="dot"></span>サイクル: 実行中（タスク 2 件を見ている）</span></div>
+<div class="layout"><main>
+<nav class="subnav"><a href="f1-flows.html">一覧</a><a href="f4-lineage.html" class="on">系統樹</a><a href="f7-evaluation.html">評価</a><a href="f8-benchmark.html">ベンチマーク</a><a href="f9-proposals.html">改善の案 <span class="pill next">5</span></a></nav>
+
+<h1>系統樹</h1>
+<p class="hint">定義がどこから派生し、版がどう変わったかの木です。親子の線は、エージェントの改善（評価 → 改善の案 → ベンチマーク → 採用）でできた版と、人が「この版の派生」と選んだ版だけを結びます。人が書いた定義は新しい根になり、組み込みを写して始めたときも根です（写しの元は参考として添えるだけで、成績は引き継ぎません）。</p>
+<p class="hint">版は、フローの YAML と部品（指示文・スキル・エージェント）の一式に付きます。採るかどうかは、ベンチマーク・実際のタスクでの実績・人の判断を並べて決めます。ベンチマークの題材では測れない業務やリポジトリに合わせた版もあり、ベンチマークで劣っていても実績で採ることがあります。使う版はリポジトリごとに選べます（<a href="f12-repo-switch.html">使い分け</a>）。</p>
+
+<div class="legend">
+<span class="pill run">採用</span><span class="pill">使用中</span><span class="pill done">不採用</span><span class="pill next">試し中</span><span class="pill human">人が直した</span><span class="pill root">根</span>
+<span class="pill">ステップ</span><span class="pill">値</span><span class="pill">部品</span><span class="hint">＝変えた所</span>
+<span><i class="sw"></i>エージェントの改善</span><span><i class="sw human"></i>人が選んだ派生元</span><span><i class="sw trial"></i>試し中</span><span><i class="sw rej"></i>不採用</span>
+</div>
+
+<h2 id="ticket">ticket <span class="hint">置いた定義（組み込みの置き換え）· 版 8 つ · 使用中 2（リポジトリごと）</span></h2>
+<div class="lineage"><div class="lg" style="--cols:5">
+<svg class="edges"></svg>
+
+<div class="vnode root adopted" id="t1" style="grid-column:1;grid-row:2">
+<div class="vh"><b>版 1</b><span class="pill root">根</span><span class="pill human">人が書いた</span><span class="kinds"><span class="pill">値</span></span></div>
+<div class="vt">組み込みを写して、レビューへ戻る上限 3 → 1・コミットの費用の上限 2 → 5 USD に直した</div>
+<div class="vs">実績 14 回 · 7.40 USD · 52 分 · 合格 79%</div>
+<div class="vr">理由: コミットが上限で 2 回止まった。レビューが 4 回まで回り長い（コミットの文から）</div>
+<div class="vm">写しの元: <a href="#builtin-ticket">組み込みの ticket（flywheel 5.6.0）</a>・参考 · 10-30</div>
+</div>
+
+<div class="vnode adopted" id="t2" data-parent="t1" style="grid-column:2;grid-row:2">
+<div class="vh"><b>版 2</b><span class="pill run">採用</span><span class="kinds"><span class="pill">部品</span></span></div>
+<div class="vt">レビューの観点を 2 → 1 体に（レビュアーのエージェントの定義を 1 つにまとめ、コードと設計を 1 体で見る）</div>
+<div class="vb">ベンチマーク（版 1 と）: 合格 7/8 対 7/8 · <span class="good">−1.10 USD</span> · <span class="good">−6 分</span></div>
+<div class="vs">実績 11 回 · 6.10 USD · 46 分 · 合格 82%</div>
+<div class="vr">理由: 設計のレビュアーの指摘 38 件のうち、直しにつながったのは 3 件</div>
+<div class="vm">エージェントの改善 · 11-06</div>
+</div>
+
+<div class="vnode rejected" id="t3" data-parent="t2" data-edge="rej" style="grid-column:3;grid-row:1">
+<div class="vh"><b>版 3</b><span class="pill done">不採用</span><span class="kinds"><span class="pill">値</span></span></div>
+<div class="vt">実装の effort を high → medium に</div>
+<div class="vb">ベンチマーク（版 2 と）: 合格 <span class="bad">5/8 対 7/8</span> · −0.90 USD · −4 分</div>
+<div class="vs">実績なし</div>
+<div class="vr">理由: 実装のステップが費用の 52% を占める</div>
+<div class="vm">エージェントの改善 · 11-10 · 合格が 2 件減り採らなかった</div>
+</div>
+
+<div class="vnode adopted" id="t4" data-parent="t2" data-edge="human" style="grid-column:3;grid-row:3">
+<div class="vh"><b>版 4</b><span class="pill run">採用</span><span class="pill human">人が直した</span><span class="kinds"><span class="pill">値</span></span></div>
+<div class="vt">CI 待ちの上限時間を 30 → 45 分に</div>
+<div class="vb">ベンチマークなし（人の直し）</div>
+<div class="vs">実績 17 回 · 6.02 USD · 44 分 · 合格 88%</div>
+<div class="vr">理由: CI が混む時間に 30 分を超えて 2 回止まった（コミットの文から）</div>
+<div class="vm">人が派生元に 版 2 を選んだ · 11-14</div>
+</div>
+
+<div class="vnode rejected" id="t5" data-parent="t4" data-edge="rej" style="grid-column:4;grid-row:2">
+<div class="vh"><b>版 5</b><span class="pill done">不採用</span><span class="kinds"><span class="pill">値</span></span></div>
+<div class="vt">直しのモデルを sonnet → haiku に</div>
+<div class="vb">ベンチマーク（版 4 と）: 合格 <span class="bad">5/8 対 7/8</span> · −0.40 USD · ±0 分</div>
+<div class="vs">実績なし</div>
+<div class="vr">理由: 直しは 1 件あたり 0.31 USD で、指摘の多くが小さい</div>
+<div class="vm">エージェントの改善 · 11-18 · 合格が 2 件減り採らなかった</div>
+</div>
+
+<div class="vnode adopted current" id="t6" data-parent="t4" style="grid-column:4;grid-row:4">
+<div class="vh"><b>版 6</b><span class="pill run">採用</span><span class="pill">使用中 · flywheel</span><span class="kinds"><span class="pill">値</span></span></div>
+<div class="vt">分析の effort を xhigh → high に</div>
+<div class="vb">ベンチマーク（版 4 と）: 合格 7/8 対 7/8 · <span class="good">−0.62 USD</span> · <span class="good">−5 分</span></div>
+<div class="vs">実績 9 回 · 5.30 USD · 39 分 · 合格 89%</div>
+<div class="vr">理由: 分析の出力が計画の方針をなぞるだけで、xhigh の費用に見合う差が無かった</div>
+<div class="vm">エージェントの改善 · 11-21 · <a href="f5-flow-detail.html">詳細</a></div>
+</div>
+
+<div class="vnode trial" id="t7" data-parent="t6" data-edge="trial" style="grid-column:5;grid-row:4">
+<div class="vh"><b>版 7</b><span class="pill next">試し中</span><span class="kinds"><span class="pill">ステップ</span><span class="pill">部品</span></span></div>
+<div class="vt">分析を外し、ブランチ名を決めるステップに替える</div>
+<div class="vb">ベンチマーク実行中（版 6 と・5 / 8 題材）: 合格 <span class="bad">4/5 対 5/5</span> · <span class="good">−0.84 USD</span> · <span class="good">−6 分</span></div>
+<div class="vs">実績なし</div>
+<div class="vr">理由: 分析の方針が計画の方針と同じだった 9 回中 8 回。分析は費用の 17%</div>
+<div class="vm">エージェントの改善 · 11-28 · <a href="f8-benchmark.html">ベンチマーク</a> · <a href="f6-compare.html">版 6 と比べる</a></div>
+</div>
+
+<div class="vnode adopted current" id="t8" data-parent="t6" style="grid-column:5;grid-row:5">
+<div class="vh"><b>版 8</b><span class="pill run">採用</span><span class="pill">使用中 · claude-harness</span><span class="kinds"><span class="pill">部品</span></span></div>
+<div class="vt">レビューのスキルに、claude-harness の文書の決まり（用語集に合わせる・ID を単独で出さない）を足す</div>
+<div class="vb">ベンチマーク（版 6 と）: 合格 <span class="bad">6/8 対 7/8</span> · +0.12 USD · +1 分<span class="sub">題材は flywheel の過去のタスクで、この決まりが効かない</span></div>
+<div class="vs">実績 claude-harness で 12 回 · 差し戻し <span class="good">3 → 0</span> · 5.42 USD · 40 分 · 合格 92%<span class="sub">実際のタスクで試した 5 回を含む</span></div>
+<div class="vr">採った理由（人の判断）: 文書の決まりの差し戻しが無くなった。ベンチマークの 1 件の差は、文書の指摘で直しが 1 回増えたため</div>
+<div class="vm">エージェントの改善 · 11-26 · claude-harness だけで使う</div>
+</div>
+</div></div>
+
+<div class="box">
+<h3>使用中の 版 6 の祖先をたどる</h3>
+<p class="hint" style="margin:0 0 6px">祖先のベンチマークは、次の案を読むときの参考になります。品質を削る方向の変更（版 3・版 5）は、どちらも合格を 2 件落としています。版 7 も、いまのところ合格が 1 件少ない形です。</p>
+<div class="scroll"><table>
+<tr><th>版</th><th>変えたこと</th><th>出どころ</th><th>ベンチマーク（親と）</th><th class="num">実績</th></tr>
+<tr><td>版 1</td><td>組み込みを写して、レビューへ戻る上限・コミットの費用の上限を直した</td><td>人が書いた（根）</td><td>—</td><td class="num">7.40 USD · 52 分 · 79%</td></tr>
+<tr><td>版 2</td><td>レビューの観点を 2 → 1 体に</td><td>エージェントの改善</td><td>合格 同じ · <span class="good">−1.10 USD · −6 分</span></td><td class="num">6.10 USD · 46 分 · 82%</td></tr>
+<tr><td>版 4</td><td>CI 待ちの上限時間を 30 → 45 分に</td><td>人が直した</td><td>なし</td><td class="num">6.02 USD · 44 分 · 88%</td></tr>
+<tr><td><b>版 6</b></td><td>分析の effort を xhigh → high に</td><td>エージェントの改善</td><td>合格 同じ · <span class="good">−0.62 USD · −5 分</span></td><td class="num">5.30 USD · 39 分 · 89%</td></tr>
+</table></div>
+<div class="actions"><a class="btn" href="f6-compare.html">2 つの版を比べる</a><a class="btn" href="f9-proposals.html">改善の案を見る</a></div>
+</div>
+
+<h2 id="ticket-docs">ticket-docs <span class="hint">置いた定義（新しい名前）· 根 2 つ</span></h2>
+<div class="lineage"><div class="lg" style="--cols:2">
+<svg class="edges"></svg>
+<div class="vnode root adopted" id="d1" style="grid-column:1;grid-row:1">
+<div class="vh"><b>版 1</b><span class="pill root">根</span><span class="pill human">人が書いた</span></div>
+<div class="vt">文書だけの直しのフロー（実装・レビュー・コミット・PR。CI 待ちなし）</div>
+<div class="vs">実績 4 回 · 0.92 USD · 9 分 · 合格 100%</div>
+<div class="vm">11-12</div>
+</div>
+<div class="vnode root pending" id="d2" style="grid-column:2;grid-row:1">
+<div class="vh"><b>版 2</b><span class="pill root">根</span><span class="pill human">人が書いた</span><span class="pill wait">派生元を選ぶ前</span></div>
+<div class="vt">品質の検査を足し、レビュアーを 1 → 2 体に</div>
+<div class="vs">実績なし（今日から使う）</div>
+<div class="vr">派生元を選ばなければ、このまま新しい根です</div>
+<div class="vm">今日 10:12 · <a href="f11-choose-parent.html">派生元を選ぶ</a></div>
+</div>
+</div></div>
+
+<h2 id="ticket-light">ticket-light <span class="hint">組み込み</span></h2>
+<div class="lineage"><div class="lg" style="--cols:2">
+<svg class="edges"></svg>
+<div class="vnode root builtin" id="l1" style="grid-column:1;grid-row:1">
+<div class="vh"><b>組み込み</b><span class="pill root">根</span><span class="pill">使用中</span></div>
+<div class="vt">flywheel 5.6.0 の版</div>
+<div class="vs">実績 18 回 · 1.42 USD · 12 分 · 合格 94%</div>
+<div class="vm">flywheel の更新で入った · 11-20</div>
+</div>
+<div class="vnode rejected" id="l2" data-parent="l1" data-edge="rej" style="grid-column:2;grid-row:1">
+<div class="vh"><b>版 1</b><span class="pill done">不採用</span></div>
+<div class="vt">直しのステップを外し、レビューの指摘は PR に載せる</div>
+<div class="vb">ベンチマーク（組み込みと）: 合格 <span class="bad">6/8 対 7/8</span> · −0.31 USD · −3 分</div>
+<div class="vr">理由: 直した指摘の 7 割が文言の直し</div>
+<div class="vm">エージェントの改善 · 11-25</div>
+</div>
+</div></div>
+
+<h2 id="others">ほかのフロー</h2>
+<div class="lineage"><div class="lg" style="--cols:3">
+<svg class="edges"></svg>
+<div class="vnode root builtin" id="builtin-ticket" style="grid-column:1;grid-row:1">
+<div class="vh"><b>ticket の組み込み</b><span class="pill root">根</span></div>
+<div class="vt">flywheel 5.6.0 の版（いまは置いた定義に置き換えている）</div>
+<div class="vs">置き換える前の実績 23 回 · 7.90 USD · 58 分 · 合格 78%</div>
+<div class="vr">ticket の版 1 の写しの元。成績は版 1 に引き継いでいない</div>
+</div>
+<div class="vnode root builtin" id="r1" style="grid-column:2;grid-row:1">
+<div class="vh"><b>reflect</b><span class="pill root">根</span><span class="pill">使用中</span></div>
+<div class="vt">組み込み · flywheel 5.6.0 の版</div>
+<div class="vs">実績 7 回 · 0.81 USD · 6 分 · 合格 100%</div>
+</div>
+<div class="vnode root builtin" id="s1" style="grid-column:3;grid-row:1">
+<div class="vh"><b>spec-draft</b><span class="pill root">根</span><span class="pill">使用中</span></div>
+<div class="vt">組み込み · flywheel 5.6.0 の版</div>
+<div class="vs">実績 5 回 · 1.94 USD · 8 分 · やり直し 20%</div>
+</div>
+</div></div>
+
+</main></div></div></div>
+<script>
+// 親の右の中ほどから、子の左の中ほどへ線を引く（見た目のためだけ）
+function drawEdges(){
+  document.querySelectorAll('.lineage .lg').forEach(function(lg){
+    var svg=lg.querySelector('svg.edges');
+    svg.setAttribute('width',lg.scrollWidth);svg.setAttribute('height',lg.scrollHeight);
+    var base=lg.getBoundingClientRect(),html='';
+    lg.querySelectorAll('.vnode[data-parent]').forEach(function(c){
+      var p=document.getElementById(c.dataset.parent);if(!p)return;
+      var a=p.getBoundingClientRect(),b=c.getBoundingClientRect();
+      var x1=a.right-base.left,y1=a.top+a.height/2-base.top,x2=b.left-base.left,y2=b.top+b.height/2-base.top,mx=(x1+x2)/2;
+      html+='<path class="'+(c.dataset.edge||'')+'" d="M'+x1+' '+y1+' C'+mx+' '+y1+' '+mx+' '+y2+' '+x2+' '+y2+'"/>';
+    });
+    svg.innerHTML=html;
+  });
+}
+window.addEventListener('load',drawEdges);window.addEventListener('resize',drawEdges);
+</script>
+</body></html>

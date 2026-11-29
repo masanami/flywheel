@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>フローの一覧・組み込みだけ（試作）</title>
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="flows.css">
+</head>
+<body class="chat-off">
+<div class="proto-note">試作です。データは見本で、ボタンは画面の行き来だけをします。F2 フローの一覧（置いた定義が無く、組み込みだけ）。<a href="index.html">場面の一覧へ</a></div>
+<div class="shell">
+<nav class="rail"><a class="agent all" href="#" title="すべてのエージェント">∀<span class="badge">3</span><small>すべて</small></a><a class="agent" href="f1-flows.html" title="Tom（開発の道具の開発と保守）">T<span class="badge">2</span><small>Tom</small></a><a class="agent on" href="f2-flows-builtin.html" title="Mary（記事と広報）">M<small>Mary</small></a><a class="agent" href="#" title="Ken（経理）">K<small>Ken</small></a><a class="agent add" href="#" title="エージェントを足す">＋<small>足す</small></a></nav>
+<div class="shell-main">
+<div class="top"><span class="ws">Mary</span><nav><a href="#">いま進められること</a><a href="#">課題</a><a href="#">フォローアップ</a><a href="#">サイクル</a><a href="f2-flows-builtin.html" class="on">フロー</a></nav><span class="cycle"><span class="dot idle"></span>サイクル: 停止中</span></div>
+<div class="layout"><main>
+<nav class="subnav"><a href="f2-flows-builtin.html" class="on">一覧</a><a href="#">系統樹</a><a href="#">評価</a><a href="#">ベンチマーク</a><a href="#">改善の案</a></nav>
+
+<h1>フロー</h1>
+
+<div class="box pre" style="background:var(--pre-bg);border-color:var(--pre-border)">
+<h3>組み込みのフローだけで動いています</h3>
+<p style="margin:4px 0">置いた定義はありません。変えたいときは、組み込みの定義を写して、ファイルで直します。写すのは、対話の欄で「ticket の定義を写して」のように頼めます。直したファイルは、委譲の前に組み込みと同じ規則で確かめます。</p>
+<p class="hint" style="margin:4px 0">組み込みのフローも評価とベンチマークの対象です。評価から改善の案が出て「採る」を選ぶと、写した定義が置かれ、組み込みの版の子として系統樹に載ります。</p>
+</div>
+
+<div class="box">
+<div class="scroll"><table>
+<tr><th>名前</th><th>出どころ</th><th>いまの版</th><th class="num">使われた回数<span class="sub">直近 30 日</span></th><th class="num">平均の費用</th><th class="num">平均の時間</th><th class="num">やり直しの率</th><th>検査</th></tr>
+<tr><td><b>ticket</b><span class="sub">標準の実装</span></td><td>組み込み<span class="sub">flywheel 5.6.0</span></td><td>—</td><td class="num">6</td><td class="num">6.85 USD</td><td class="num">49 分</td><td class="num">17%</td><td><span class="pill done">組み込み</span></td></tr>
+<tr><td><b>ticket-light</b><span class="sub">簡略な実装</span></td><td>組み込み<span class="sub">flywheel 5.6.0</span></td><td>—</td><td class="num">11</td><td class="num">1.10 USD</td><td class="num">10 分</td><td class="num">9%</td><td><span class="pill done">組み込み</span></td></tr>
+<tr><td><b>reflect</b><span class="sub">統合ブランチを main へ上げる</span></td><td>組み込み<span class="sub">flywheel 5.6.0</span></td><td>—</td><td class="num">2</td><td class="num">0.74 USD</td><td class="num">5 分</td><td class="num">0%</td><td><span class="pill done">組み込み</span></td></tr>
+<tr><td><b>spec-draft</b><span class="sub">仕様の下書き（タスクには選べない）</span></td><td>組み込み<span class="sub">flywheel 5.6.0</span></td><td>—</td><td class="num">0</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td><span class="pill done">組み込み</span></td></tr>
+</table></div>
+<p class="hint">改善の案はまだありません（実績が少なく、評価で根拠になる差が出ていません）。</p>
+</div>
+
+</main></div></div></div>
+</body></html>

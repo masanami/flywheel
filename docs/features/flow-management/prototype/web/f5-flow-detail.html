@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>フローの詳細（試作）</title>
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="flows.css">
+</head>
+<body class="chat-off">
+<div class="proto-note">試作です。データは見本で、ボタンは画面の行き来だけをします。F5 フローの詳細。<a href="index.html">場面の一覧へ</a></div>
+<div class="shell">
+<nav class="rail"><a class="agent all" href="#" title="すべてのエージェント">∀<span class="badge">3</span><small>すべて</small></a><a class="agent on" href="f1-flows.html" title="Tom（開発の道具の開発と保守）">T<span class="badge">2</span><small>Tom</small></a><a class="agent" href="f2-flows-builtin.html" title="Mary（記事と広報）">M<small>Mary</small></a><a class="agent" href="#" title="Ken（経理）">K<small>Ken</small></a><a class="agent add" href="#" title="エージェントを足す">＋<small>足す</small></a></nav>
+<div class="shell-main">
+<div class="top"><span class="ws">Tom</span><nav><a href="#">いま進められること</a><a href="#">課題</a><a href="#">フォローアップ</a><a href="#">サイクル</a><a href="f1-flows.html" class="on">フロー</a></nav><span class="cycle"><span class="dot"></span>サイクル: 実行中（タスク 2 件を見ている）</span></div>
+<div class="layout"><main>
+<div class="crumb"><a href="f1-flows.html">フロー</a> ›</div>
+<h1>ticket <span class="hint">標準の実装</span></h1>
+<div class="meta">
+<span>版 <b>版 6</b> <span class="pill run">使用中</span><span class="sub">リポジトリ flywheel で使う（<a href="f12-repo-switch.html">使い分け</a>）</span></span>
+<span>変えたこと <b>分析の effort を xhigh → high に</b>（11-21・エージェントの改善）</span>
+<span>出どころ <b>置いた定義（組み込みの置き換え）</b></span>
+<span>置き場所 <code>.flywheel/flows/ticket/</code><span class="sub">flow.yaml と部品（指示文・スキル・エージェント）</span></span>
+<span>定義のハッシュ <code>3f9a1c2</code><span class="sub">YAML と部品のすべてから出す</span></span>
+<span>検査 <span class="pill run">通過</span></span>
+</div>
+<div class="actions" style="margin-top:0"><a class="btn" href="f4-lineage.html#ticket">系統樹で見る</a><a class="btn" href="f6-compare.html">ほかの版と比べる</a><a class="btn" href="f7-evaluation.html">評価を見る</a><span class="hint">定義の中身（YAML と部品）はファイルで直します。</span></div>
+
+<div class="box">
+<h3>ステップの図</h3>
+<div class="steps">
+<div class="st"><b>分析</b><small>claude · opus · high</small></div><i>→</i>
+<div class="st"><b>作業ツリーの用意</b><small>作業ツリー</small></div><i>→</i>
+<div class="st"><b>実装</b><small>claude · 実装エージェント</small></div><i>→</i>
+<div class="loopbox">
+<div class="st"><b>レビュー</b><small>claude · opus · xhigh</small></div>
+<div class="lp"><b>⇄</b>指摘あり<br>戻る上限 1</div>
+<div class="st"><b>直し</b><small>claude · 実装エージェント</small></div>
+</div><i>→</i>
+<div class="st"><b>コミット</b><small>claude · opus · xhigh</small></div><i>→</i>
+<div class="st"><b>PR</b><small>PR</small></div><i>→</i>
+<div class="st wait"><b>CI 待ち</b><small>待つ · 45 分まで</small></div><i>→</i>
+<div class="st"><b>マージ</b><small>claude · opus · xhigh</small></div>
+</div>
+<h3>結果ごとの行き先</h3>
+<div class="scroll"><table>
+<tr><th>ステップ</th><th>結果</th><th>行き先</th></tr>
+<tr><td>レビュー</td><td>直すべき指摘あり</td><td>直し（戻るのは 1 回まで。超えたら残った指摘を PR に載せてコミットへ）</td></tr>
+<tr><td>レビュー</td><td>直すべき指摘なし</td><td>コミット</td></tr>
+<tr><td>レビュー</td><td>最後まで行えなかった</td><td>止める（PR へ進めない）</td></tr>
+<tr><td>直し</td><td>直した</td><td>レビュー</td></tr>
+<tr><td>CI 待ち</td><td>通った</td><td>マージ</td></tr>
+<tr><td>CI 待ち</td><td>落ちた</td><td>直し（直してからコミットし、CI 待ちへ戻る）</td></tr>
+<tr><td>CI 待ち</td><td>時間切れ</td><td>止める</td></tr>
+</table></div>
+</div>
+
+<div class="box">
+<h3>ステップごとの値</h3>
+<div class="scroll"><table>
+<tr><th>ステップ</th><th>種類</th><th>モデル</th><th>effort</th><th>上限</th><th class="num">この版での平均</th></tr>
+<tr><td>分析</td><td>claude を呼ぶ</td><td>opus</td><td>high <span class="pill next">版 6 で変えた</span></td><td>3 USD</td><td class="num">0.88 USD · 4 分</td></tr>
+<tr><td>作業ツリーの用意</td><td>作業ツリー</td><td>—</td><td>—</td><td>—</td><td class="num">0.3 分</td></tr>
+<tr><td>実装</td><td>claude を呼ぶ</td><td>sonnet<span class="sub">実装エージェントの定義の値</span></td><td>high<span class="sub">同上</span></td><td>12 USD</td><td class="num">2.41 USD · 14 分</td></tr>
+<tr><td>レビュー</td><td>claude を呼ぶ</td><td>opus</td><td>xhigh</td><td>4 USD · 戻る上限 1<span class="sub">レビュアー 1 体（コード・設計）· 指摘を疑う役あり · Codex のレビューあり · 中以上を指摘とみなす</span></td><td class="num">1.26 USD · 6 分<span class="sub">1 実行で平均 1.4 回</span></td></tr>
+<tr><td>直し</td><td>claude を呼ぶ</td><td>sonnet<span class="sub">実装エージェントの定義の値</span></td><td>high<span class="sub">同上</span></td><td>6 USD</td><td class="num">0.23 USD · 1.5 分<span class="sub">9 回中 4 回で走った</span></td></tr>
+<tr><td>コミット</td><td>claude を呼ぶ</td><td>opus</td><td>xhigh</td><td>5 USD</td><td class="num">0.21 USD · 1 分</td></tr>
+<tr><td>PR</td><td>PR</td><td>—</td><td>—</td><td>—</td><td class="num">0.5 分</td></tr>
+<tr><td>CI 待ち</td><td>待つ</td><td>—</td><td>—</td><td>45 分</td><td class="num">9 分</td></tr>
+<tr><td>マージ</td><td>claude を呼ぶ</td><td>opus</td><td>xhigh</td><td>2 USD</td><td class="num">0.31 USD · 2 分</td></tr>
+<tr><th colspan="4">1 回の実行</th><td>30 USD<span class="sub">宣言と課題の上限が小さければ、そちらで止まる</span></td><td class="num"><b>5.30 USD · 39 分</b></td></tr>
+</table></div>
+</div>
+
+<div class="box">
+<h3>部品 <span class="hint">ステップが使う指示文・スキル・エージェント。版はフローの YAML と一緒に付きます</span></h3>
+<div class="scroll"><table>
+<tr><th>ステップ</th><th>種類</th><th>部品</th><th>出どころ</th><th>ハッシュ</th><th>この版で</th></tr>
+<tr><td>分析</td><td>指示文</td><td><code>prompts/analyze.md</code></td><td>組み込みを写した</td><td><code>a81e0d4</code></td><td>同じ</td></tr>
+<tr><td rowspan="2">実装</td><td>指示文</td><td><code>prompts/implement.md</code></td><td>組み込みを写して直した</td><td><code>5c02b7e</code></td><td>同じ</td></tr>
+<tr><td>エージェント</td><td><code>agents/implementer.md</code><span class="sub">モデル sonnet · effort high はここに書く</span></td><td>組み込みを写した</td><td><code>e19f330</code></td><td>同じ</td></tr>
+<tr><td rowspan="3">レビュー</td><td>スキル</td><td><code>skills/self-review/</code><span class="sub">手順と、指摘とみなす重さ</span></td><td>組み込みを写した</td><td><code>77d4a1b</code></td><td>同じ</td></tr>
+<tr><td>エージェント</td><td><code>agents/reviewer.md</code><span class="sub">コードと設計を 1 体で見る（版 2 で 2 体から 1 体に）</span></td><td>エージェントの改善</td><td><code>0b9e6c2</code></td><td>同じ</td></tr>
+<tr><td>エージェント</td><td><code>agents/finding-verifier.md</code><span class="sub">指摘を疑う役</span></td><td>組み込みを写した</td><td><code>c4d58aa</code></td><td>同じ</td></tr>
+<tr><td>直し</td><td>指示文</td><td><code>prompts/fix.md</code></td><td>組み込みを写した</td><td><code>9a7713f</code></td><td>同じ</td></tr>
+<tr><td>コミット</td><td>指示文</td><td><code>prompts/commit.md</code></td><td>人が直した<span class="sub">コミットの文を日本語の要約で書く</span></td><td><code>2e6f0b9</code></td><td>同じ</td></tr>
+<tr><td>マージ</td><td>指示文</td><td><code>prompts/merge.md</code></td><td>組み込みを写した</td><td><code>f03c21d</code></td><td>同じ</td></tr>
+</table></div>
+<p class="hint">部品はすべて flywheel が持ち、このフォルダの中のものを使います（外のプラグインは読みません）。種類（指示文・スキル・エージェント）は今後増やせます（例: 道具の許可・MCP の設定）。部品だけを変えた版も、系統樹に 1 つの版として載ります。</p>
+<details><summary>指示文を見る: <code>prompts/commit.md</code></summary><pre class="code">あなたは ticket のコミットのステップです。
+作業ツリーの変更を 1 つのコミットにまとめます。
+- 件名は Conventional Commits の形で、要約は日本語で書く
+- 本文に、課題の題名とタスクの文面を 1 行ずつ書く
+…（見本）</pre></details>
+</div>
+
+<div class="box">
+<h3>この版で動いた実行（10 件。終わった 9 件）</h3>
+<div class="scroll"><table>
+<tr><th>課題 › タスク</th><th>始めた</th><th>結果</th><th class="num">レビュー</th><th class="num">費用</th><th class="num">時間</th></tr>
+<tr><td>保留の選択肢をボタンで答えられるようにする › 画面: 選択肢のボタン</td><td>11-28 16:40</td><td><span class="pill run">実行中</span><span class="sub">レビュー（1 回目）</span></td><td class="num">1</td><td class="num">3.12 USD</td><td class="num">22 分</td></tr>
+<tr><td>サイクルの終わった理由を記録する › 記録の列を足す</td><td>11-28 09:12</td><td><span class="pill done">マージ済み</span></td><td class="num">1</td><td class="num">3.40 USD</td><td class="num">27 分</td></tr>
+<tr><td>対話の欄の返事を流して出す › 途中経過の行</td><td>11-27 15:03</td><td><span class="pill done">マージ済み</span></td><td class="num">2</td><td class="num">6.95 USD</td><td class="num">51 分</td></tr>
+<tr><td>課題の一覧に要求のタグを出す › 一覧の札</td><td>11-26 11:20</td><td><span class="pill done">マージ済み</span></td><td class="num">1</td><td class="num">4.08 USD</td><td class="num">33 分</td></tr>
+<tr><td>コンフリクトの解消の確かめを差分だけにする › 差分の取り出し</td><td>11-25 18:47</td><td><span class="pill wait">やり直し</span><span class="sub">完了の検証で満たしていない → 2 回目でマージ</span></td><td class="num">2</td><td class="num">7.92 USD</td><td class="num">55 分</td></tr>
+<tr><td>作業ツリーの片付けで消し残しを出さない › 残りを数える</td><td>11-24 10:02</td><td><span class="pill done">マージ済み</span></td><td class="num">1</td><td class="num">4.66 USD</td><td class="num">36 分</td></tr>
+<tr><td>費用の上限を課題ごとに上書きできるようにする › 宣言の読み取り</td><td>11-23 14:30</td><td><span class="pill done">マージ済み</span></td><td class="num">2</td><td class="num">6.21 USD</td><td class="num">44 分</td></tr>
+<tr><td>レビューの結果をタスクの詳細に出す › 記録の型</td><td>11-22 13:15</td><td><span class="pill done">マージ済み</span></td><td class="num">1</td><td class="num">4.37 USD</td><td class="num">31 分</td></tr>
+<tr><td>フォローアップを課題に上げる口を足す › 上げる口</td><td>11-21 21:40</td><td><span class="pill done">マージ済み</span></td><td class="num">1</td><td class="num">5.32 USD</td><td class="num">39 分</td></tr>
+<tr><td>統合ブランチの片付けを反映の後へ回す › 片付けの順</td><td>11-21 17:58</td><td><span class="pill done">マージ済み</span></td><td class="num">1</td><td class="num">4.79 USD</td><td class="num">35 分</td></tr>
+</table></div>
+<p class="hint">平均は終わった 9 件で出しています（実行中の 1 件は入れない）。実行中のタスクは、始めたときの定義で最後まで動きます。</p>
+</div>
+
+</main></div></div></div>
+</body></html>

@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>版の比べ（試作）</title>
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="flows.css">
+</head>
+<body class="chat-off">
+<div class="proto-note">試作です。データは見本で、ボタンは画面の行き来だけをします。F6 版の比べ。<a href="index.html">場面の一覧へ</a></div>
+<div class="shell">
+<nav class="rail"><a class="agent all" href="#" title="すべてのエージェント">∀<span class="badge">3</span><small>すべて</small></a><a class="agent on" href="f1-flows.html" title="Tom（開発の道具の開発と保守）">T<span class="badge">2</span><small>Tom</small></a><a class="agent" href="f2-flows-builtin.html" title="Mary（記事と広報）">M<small>Mary</small></a><a class="agent" href="#" title="Ken（経理）">K<small>Ken</small></a><a class="agent add" href="#" title="エージェントを足す">＋<small>足す</small></a></nav>
+<div class="shell-main">
+<div class="top"><span class="ws">Tom</span><nav><a href="#">いま進められること</a><a href="#">課題</a><a href="#">フォローアップ</a><a href="#">サイクル</a><a href="f1-flows.html" class="on">フロー</a></nav><span class="cycle"><span class="dot"></span>サイクル: 実行中（タスク 2 件を見ている）</span></div>
+<div class="layout"><main>
+<div class="crumb"><a href="f1-flows.html">フロー</a> › <a href="f4-lineage.html#ticket">系統樹</a> ›</div>
+<h1>版を比べる</h1>
+
+<div class="box">
+<div class="actions" style="margin-top:0">
+<label>左 <select><option>ticket · 版 6（使用中）</option><option>ticket · 版 4</option><option>ticket · 版 2</option><option>ticket · 版 1</option><option>ticket-light · 組み込み</option><option>ticket-docs · 版 1</option></select></label>
+<label>右 <select><option>ticket · 版 7（試し中）</option><option>ticket · 版 6（使用中）</option><option>ticket · 版 5</option><option>ticket · 版 3</option><option>ticket-light · 組み込み</option></select></label>
+<span class="hint">2 つの版のほか、別の定義どうし（例: ticket と ticket-light）も選べます。</span>
+</div>
+<div class="meta" style="margin-top:8px"><span>関係 <b>版 7 は 版 6 の子</b>（エージェントの改善・11-28）</span><span>変えたこと <b>分析を外し、ブランチ名を決めるステップに替える</b></span></div>
+</div>
+
+<div class="box">
+<h3>ステップの差 <span class="pill del">外した 1</span> <span class="pill add">足した 1</span> <span class="pill next">値が変わった 1</span></h3>
+<div class="hint">版 6（使用中）</div>
+<div class="steps">
+<div class="st removed"><b>分析</b><small>claude · opus · high</small></div><i>→</i>
+<div class="st changed"><b>作業ツリーの用意</b><small>ブランチ名: 分析から</small></div><i>→</i>
+<div class="st"><b>実装</b></div><i>→</i>
+<div class="loopbox"><div class="st"><b>レビュー</b></div><div class="lp"><b>⇄</b>上限 1</div><div class="st"><b>直し</b></div></div><i>→</i>
+<div class="st"><b>コミット</b></div><i>→</i><div class="st"><b>PR</b></div><i>→</i><div class="st wait"><b>CI 待ち</b></div><i>→</i><div class="st"><b>マージ</b></div>
+</div>
+<div class="hint" style="margin-top:6px">版 7（試し中）</div>
+<div class="steps">
+<div class="st added"><b>ブランチ名を決める</b><small>コマンド · 課題の鍵から</small></div><i>→</i>
+<div class="st changed"><b>作業ツリーの用意</b><small>ブランチ名: 前のステップから</small></div><i>→</i>
+<div class="st"><b>実装</b></div><i>→</i>
+<div class="loopbox"><div class="st"><b>レビュー</b></div><div class="lp"><b>⇄</b>上限 1</div><div class="st"><b>直し</b></div></div><i>→</i>
+<div class="st"><b>コミット</b></div><i>→</i><div class="st"><b>PR</b></div><i>→</i><div class="st wait"><b>CI 待ち</b></div><i>→</i><div class="st"><b>マージ</b></div>
+</div>
+<div class="legend"><span class="pill del">外した</span><span class="pill add">足した</span><span class="pill next">値が変わった</span><span class="hint">枠だけのステップは同じ</span></div>
+</div>
+
+<div class="box">
+<h3>値の差</h3>
+<div class="scroll"><table>
+<tr><th>ステップ</th><th>項目</th><th>版 6</th><th>版 7</th></tr>
+<tr><td>分析</td><td>ステップ</td><td>あり（claude を呼ぶ · opus · high · 上限 3 USD）</td><td><span class="bad">無い</span></td></tr>
+<tr><td>ブランチ名を決める</td><td>ステップ</td><td><span class="same">無い</span></td><td><span class="good">あり</span>（コマンドを実行する · 課題の鍵から <code>feature/&lt;鍵&gt;</code> を返す）</td></tr>
+<tr><td>作業ツリーの用意</td><td>ブランチ名の入力</td><td>分析の出力のブランチ名</td><td>ブランチ名を決めるステップの出力</td></tr>
+<tr><td>実装</td><td>入力の「方針」</td><td>分析の出力の方針</td><td>計画のタスクの文面だけ</td></tr>
+</table></div>
+<details><summary>同じ値も見る（12 項目）</summary>
+<div class="scroll"><table>
+<tr class="dim"><td>変数</td><td>models.main</td><td>opus</td><td>opus</td></tr>
+<tr class="dim"><td>変数</td><td>efforts.main</td><td>xhigh</td><td>xhigh</td></tr>
+<tr class="dim"><td>実装</td><td>モデル・effort</td><td>実装エージェントの定義の値</td><td>同じ</td></tr>
+<tr class="dim"><td>レビュー</td><td>レビュアー</td><td>1 体（コード・設計）· 指摘を疑う役あり · Codex あり</td><td>同じ</td></tr>
+<tr class="dim"><td>レビュー</td><td>戻る上限</td><td>1</td><td>1</td></tr>
+<tr class="dim"><td>レビュー</td><td>指摘とみなす重さ</td><td>中以上</td><td>中以上</td></tr>
+<tr class="dim"><td>レビュー</td><td>費用の上限</td><td>4 USD</td><td>4 USD</td></tr>
+<tr class="dim"><td>直し</td><td>費用の上限</td><td>6 USD</td><td>6 USD</td></tr>
+<tr class="dim"><td>コミット</td><td>費用の上限</td><td>5 USD</td><td>5 USD</td></tr>
+<tr class="dim"><td>CI 待ち</td><td>上限時間</td><td>45 分</td><td>45 分</td></tr>
+<tr class="dim"><td>マージ</td><td>費用の上限</td><td>2 USD</td><td>2 USD</td></tr>
+<tr class="dim"><td>1 回の実行</td><td>費用の上限</td><td>30 USD</td><td>30 USD</td></tr>
+</table></div>
+</details>
+</div>
+
+<div class="box">
+<h3>部品の差 <span class="pill del">外した 1</span> <span class="pill next">変わった 1</span> <span class="hint">同じ部品 7</span></h3>
+<div class="scroll"><table>
+<tr><th>部品</th><th>種類</th><th>版 6</th><th>版 7</th></tr>
+<tr><td><code>prompts/analyze.md</code></td><td>指示文</td><td><code>a81e0d4</code></td><td><span class="bad">無い</span>（分析のステップと一緒に外した）</td></tr>
+<tr><td><code>prompts/implement.md</code></td><td>指示文</td><td><code>5c02b7e</code></td><td><code>d40a9e1</code> <span class="pill next">変わった</span></td></tr>
+</table></div>
+<div class="hint">指示文の差: <code>prompts/implement.md</code></div>
+<pre class="code">## 入力
+<span class="d">- 方針: {{steps.analyze.output.plan}}（分析が決めた進め方。これに従う）</span>
+<span class="a">- 方針: 計画のタスクの文面に書かれた進め方。書かれていなければ、自分で決めて PR に書く</span>
+- 受入基準: {{task.acceptance}}</pre>
+<details><summary>同じ部品も見る（7 つ）</summary>
+<div class="scroll"><table>
+<tr class="dim"><td><code>agents/implementer.md</code></td><td>エージェント</td><td><code>e19f330</code></td><td>同じ</td></tr>
+<tr class="dim"><td><code>skills/self-review/</code></td><td>スキル</td><td><code>77d4a1b</code></td><td>同じ</td></tr>
+<tr class="dim"><td><code>agents/reviewer.md</code></td><td>エージェント</td><td><code>0b9e6c2</code></td><td>同じ</td></tr>
+<tr class="dim"><td><code>agents/finding-verifier.md</code></td><td>エージェント</td><td><code>c4d58aa</code></td><td>同じ</td></tr>
+<tr class="dim"><td><code>prompts/fix.md</code></td><td>指示文</td><td><code>9a7713f</code></td><td>同じ</td></tr>
+<tr class="dim"><td><code>prompts/commit.md</code></td><td>指示文</td><td><code>2e6f0b9</code></td><td>同じ</td></tr>
+<tr class="dim"><td><code>prompts/merge.md</code></td><td>指示文</td><td><code>f03c21d</code></td><td>同じ</td></tr>
+</table></div>
+</details>
+</div>
+
+<div class="box">
+<h3>成績の差</h3>
+<p class="hint" style="margin:0 0 6px">版 7 はまだ実際のタスクで動いていないので、いまは同じ題材で走らせたベンチマークで比べます。ベンチマークは実行中で、両方が済んだ 5 / 8 題材の値です。実際のタスクで試すと、下の「実績」の行に版 7 の値が入ります。</p>
+<div class="scroll"><table>
+<tr><th>項目</th><th class="num">版 6</th><th class="num">版 7</th><th class="num">差</th></tr>
+<tr><td>元の PR のテストの合格</td><td class="num">5 / 5</td><td class="num">4 / 5</td><td class="num bad">−1</td></tr>
+<tr><td>受入基準の照合</td><td class="num">22 / 22</td><td class="num">20 / 22</td><td class="num bad">−2</td></tr>
+<tr><td>盲検の比較</td><td class="num">勝ち 2</td><td class="num">勝ち 1</td><td class="num">引き分け 2</td></tr>
+<tr><td>平均の時間</td><td class="num">39.2 分</td><td class="num">33.0 分</td><td class="num good">−6.2 分</td></tr>
+<tr><td>平均の費用</td><td class="num">5.10 USD</td><td class="num">4.26 USD</td><td class="num good">−0.84 USD</td></tr>
+<tr class="dim"><td>実績（直近 30 日）</td><td class="num">9 回 · 5.30 USD · 39 分 · 合格 89%</td><td class="num">なし</td><td class="num">—</td></tr>
+</table></div>
+<div class="actions"><a class="btn" href="f8-benchmark.html">ベンチマークを見る</a><a class="btn" href="f9-proposals.html">改善の案で決める</a></div>
+</div>
+
+</main></div></div></div>
+</body></html>

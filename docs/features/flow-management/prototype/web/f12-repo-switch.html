@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>リポジトリごとの使い分け（試作）</title>
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="flows.css">
+</head>
+<body class="chat-off">
+<div class="proto-note">試作です。データは見本で、ボタンは画面の行き来だけをします。F12 リポジトリごとの使い分け。<a href="index.html">場面の一覧へ</a></div>
+<div class="shell">
+<nav class="rail"><a class="agent all" href="#" title="すべてのエージェント">∀<span class="badge">3</span><small>すべて</small></a><a class="agent on" href="f1-flows.html" title="Tom（開発の道具の開発と保守）">T<span class="badge">2</span><small>Tom</small></a><a class="agent" href="f2-flows-builtin.html" title="Mary（記事と広報）">M<small>Mary</small></a><a class="agent" href="#" title="Ken（経理）">K<small>Ken</small></a><a class="agent add" href="#" title="エージェントを足す">＋<small>足す</small></a></nav>
+<div class="shell-main">
+<div class="top"><span class="ws">Tom</span><nav><a href="#">いま進められること</a><a href="#">課題</a><a href="#">フォローアップ</a><a href="#">サイクル</a><a href="f1-flows.html" class="on">フロー</a></nav><span class="cycle"><span class="dot"></span>サイクル: 実行中（タスク 2 件を見ている）</span></div>
+<div class="layout"><main>
+<nav class="subnav"><a href="f1-flows.html">一覧</a><a href="f4-lineage.html">系統樹</a><a href="f7-evaluation.html">評価</a><a href="f8-benchmark.html">ベンチマーク</a><a href="f9-proposals.html">改善の案 <span class="pill next">5</span></a></nav>
+<div class="crumb"><a href="f1-flows.html">フロー</a> ›</div>
+<h1>リポジトリごとの使い分け</h1>
+<p class="hint">同じ名前のフローでも、リポジトリごとに使う版を選べます。計画を作る判断点（J2）がタスクにフローの名前を選び、どの版で動くかは、タスクのリポジトリでここに選んだ版で決まります。選んでいないリポジトリは「既定」の版で動きます。</p>
+
+<div class="box">
+<div class="scroll"><table>
+<tr><th>フロー</th><th>既定</th><th>flywheel</th><th>claude-harness</th></tr>
+<tr><td><b>ticket</b></td><td>版 6</td><td>版 6 <span class="hint">既定のまま</span></td><td><b>版 8</b> <span class="pill human">選んだ</span><span class="sub">文書の決まりを足したレビュー · 11-26 から · 実績 12 回 · 差し戻し 0</span></td></tr>
+<tr><td><b>ticket-light</b></td><td>組み込み</td><td>組み込み</td><td>組み込み</td></tr>
+<tr><td><b>ticket-docs</b></td><td>版 2</td><td>版 2</td><td>版 2</td></tr>
+<tr><td><b>reflect</b></td><td>組み込み</td><td>組み込み</td><td>組み込み</td></tr>
+<tr><td><b>spec-draft</b></td><td>組み込み</td><td>組み込み</td><td>組み込み</td></tr>
+</table></div>
+<p class="hint">ここで変えるのは「どの版を使うか」だけで、定義の中身は変えません。変えると、そのリポジトリのまだ始まっていないタスクから新しい版で動きます（動いているタスクは始めたときの版のまま）。</p>
+</div>
+
+<div class="box">
+<h3>選び方 <span class="hint">claude-harness の ticket を押したとき</span></h3>
+<div class="actions" style="margin-top:0">
+<label>版 <select><option>版 8（採用 · 部品を直した）</option><option>版 6（採用 · 既定）</option><option>版 4（採用）</option><option>既定に戻す</option></select></label>
+<a class="btn primary" href="#">この版にする</a>
+</div>
+<div class="scroll"><table>
+<tr><th>版</th><th class="num">claude-harness での実績</th><th class="num">ほかのリポジトリでの実績</th><th>ベンチマーク（親と）</th></tr>
+<tr><td>版 8</td><td class="num">12 回 · 5.42 USD · 40 分 · 合格 92% · 差し戻し 0</td><td class="num">なし</td><td><span class="bad">合格 6/8 対 7/8</span>（題材で測れない）</td></tr>
+<tr><td>版 6</td><td class="num">3 回 · 5.20 USD · 38 分 · 差し戻し 3</td><td class="num">flywheel 6 回 · 5.35 USD · 39 分 · 合格 89%</td><td>合格 同じ · −0.62 USD</td></tr>
+</table></div>
+<p class="hint">選べるのは採用した版だけです。試し中・不採用の版を使うときは、<a href="f9-proposals.html">改善の案</a>の「実際のタスクで試す」から試します。</p>
+</div>
+
+</main></div></div></div>
+</body></html>
