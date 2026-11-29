@@ -207,26 +207,22 @@ flowchart TB
 
 DDL ではなく、何を持つかの合意のための素描である。
 
-| エンティティ | 主な属性 | 備考 |
-|---|---|---|
-| `challenge` | id, title, description, done_criteria, urgency, status, priority, position, size, budget_limit, reporter, reported_at | 現行台帳の 1 エントリに相当。人間記入欄と分類欄の区別は「誰が書けるか」の権限として core が持つ |
-| `challenge_dependency` | challenge_id, depends_on_id | 現行の `依存` フィールド。M4.5 の S2 で作る（旧台帳の `依存` を M5 で移す受け皿。課題どうしの関係のグラフ〔flywheel#176〕のデータにもなる）。依存先が完了し、その `release` に未承認・承認済みで未実行のものが無いときに満たし、委譲の起動だけを止める（2026-10-22 オーナー＝[M4.5 の機能仕様](features/m4.5-learning-and-self-improvement.md) M45H12） |
-| `challenge_conflict`（消した表。上の注記） | challenge_id, conflicts_with_id, directed, cycle_id, run_id, created_at | コンフリクトの予測（`harness predict-conflicts`）の結果として、同時に委譲しない組を持つ。向きありは「後回しにした課題 → 先に委譲した課題」、向きなし（`directed = 0`）はまだどちらも委譲していない組。前提の依存（`challenge_dependency`）とは別の表で、依存の評価・委譲の起動の判定は読まない。関係グラフのコンフリクトの辺（`kind=conflict`）と、ボードの詳細の「コンフリクトのため後回し」のために使う（2026-11-05 オーナー＝[関係グラフの仕様](features/ui-relation-graph.md) §コンフリクト） |
-| 課題カードの段階の欄（D20） | challenge_id, headline, context, issues（論点）, expected（完了したら見えるもの・予想）, actual（同・実物）, non_goals（やらないこと）, figure（図・任意） | M4 の S4 で作る。`challenge` の列（論点・予想・実物・やらないことは JSON の配列、図は Mermaid のテキスト。論点の回答は保留の記録を正本とし、`issues_hold_id` で参照する）とし、版ごとの履歴は持たず書き換えの前後を作業ログに残す。差し戻しの記録（`approval`）に「ずれた欄」（`rejected_fields`）を足す（[M4 の機能仕様](features/m4-ui-server.md) §クリティカル設計決定 5。2026-10-19 親 M4P33） |
-| `challenge_link` | challenge_id, kind（repo / issue / pr）, ref | 現行の関連リポジトリ・関連 Issue・関連 PR |
-| `task_plan` | challenge_id, version, summary, steps | FR-13 の承認対象。改訂履歴を持てる |
-| `approval` | id, challenge_id, kind（plan / completion / irreversible_op）, decision, actor, channel（ui / cli）, verification（tty_confirm / none / relayed）, decided_at, relay_session, relay_quote | D5。`actor` と `channel` が作業ログを兼ねる。`relay_session`・`relay_quote` は対話で受けた承認（`verification=relayed`）の会話の手がかり（会話の識別とオーナーの発言の要旨）で、それ以外は空。当初の案の `note` に当たる（M4 の S3 で足す。[M4 の機能仕様](features/m4-ui-server.md) M4H21） |
-| `hold` | challenge_id, question, raised_at, resolved_at, answer, session_ref, kind, reason（S3a。`land_unavailable`・`content_ref_invalid`・`facts_unmet` の保留だけが値を持ち、ほかと過去の行は NULL）, replan（範囲が変わる印。M1 §範囲が変わる回答） | 現行の「人間対応待ち」。問いと回答を構造として持つ。M4 の S3 で、回答の経路と方式（`answered_channel`・`answered_verification`）と、対話で受けた回答の会話の手がかり（`relay_session`・`relay_quote`）を足す（[M4 の機能仕様](features/m4-ui-server.md) M4H21）。`kind` は保留の種類（`human`＝人の対応を待つ〔既定〕・`parent_direct`＝対話のセッションの親が直接行う課題の保留。#452＝[M1 の機能仕様](features/m1-core.md) §親が直接行った作業の完了） |
-| `direct_completion`・`direct_completion_artifact` | challenge_id, hold_id, note, created_at ／ direct_completion_id, position, ref | 親が直接行った作業の完了の記録（T17）と、その成果物の参照（run を介さない。1 件以上）。1 行あることが課題の「親が直接行った」印で、完了の後も残る（#452） |
-| `challenge_reopen` | challenge_id, reason, operation_id, new_operation_id, superseded_approval_id, created_at | 完了の承認まで済んだ課題を、検証の後に中身が変わったとき（区切り S3a の前は、本番反映でマージできなくなったときも）に限って完了から検証中へ戻した記録（T18。#485。戻り先は core の見直し S3a で着手中から改めた）。古い `release` は `closed`（`superseded`）にし、新しい `release` と結び、前の完了の承認は「置き換えられた」として残して次の完了の承認と結ぶ（[M4.5 の機能仕様](features/m4.5-learning-and-self-improvement.md) §検証の後に head が動いた release と本番反映の立て直し） |
-| `source_binding` | challenge_id, source_id, external_key, fingerprint, last_synced_at, upstream_state | 取り込み元との対応。上流の close を保持できる（claude-flywheel#140） |
-| `cycle` | id, started_at, ended_at, result, budget_usd, spent_usd | 現行の `cycle_start` / `cycle_end` |
-| `run` | id, cycle_id（NULL 可）, kind（delegate / adhoc / judgment / contract。contract は `form: cli` の契約のコマンドの実行）, challenge_id, operation_id（S3a。反映の操作のために呼んだ contract の run の印。NULL は委譲の段の実行と過去の行。印の付いた run は成果物を持たず、課題の最後の委譲の実行・最後の契約のコマンドを読む所から外す）, repo, slot_id, session_ref, started_at, ended_at, result, cost_usd | 現行の `delegate_*` / `adhoc_*` に、判断点の呼び出しを加えたもの。**終了していない `run` が「実行中」** |
-| `contract_run` | id, challenge_id, connector_id, external_run_id, start_run_id, state, summary, requested_kind・requested_decider・requested_text・requested_resolvable_by, cost_usd, max_budget_usd, wait_hold_id, held_success, started_at, observed_at, ended_at, work_dir, kind・operation_id・requested_options・content_ref・facts・facts_unmet_count・land_ref・land_delivered（S3a）, requested_budget（0047） | `form: cli` の接続ツールの run（契約の実行 ID）を周をまたいで持つ（0019）。`cost_usd` は契約が報告した累計で、run の費用には前回との差分だけを記録する。終わっていない行は課題ごとに高々 1 つ。`wait_hold_id` は契約の `waiting` を写した保留の ID（0020）で、保留への答えを `resume` で返すとき、その保留の答えだけを返すために使い、返す前に NULL にして二重に返さない。`held_success` は課題が保留の間に契約の run が `succeeded` まで進んだ印（0021）で、答えの後の周で resume も start も呼ばずに検証中へ進めたら 0 に戻す（[M3 の機能仕様](features/m3-invoker-delegation.md) §委譲の流れ（`form: cli`））。`work_dir` は `start` を実行した作業ディレクトリ（0023）で、`status`・`resume`・`cancel` は決め直さずにこれを使う（NULL の既存の行はワークスペース）。`requested_budget` は最後に読んだ求めの `budget`（0047。予算の上限の関門で待っているときの、止まったステップ・使った額・上限・上げる額の案の JSON。ほかの待ちは NULL）。この待ちは、案の額がタスクの枠の残りに収まり、宣言の `supervisor` が真なら、判断点を呼ばずに core がスーパーバイザーの名前で上げて `resume` する（同じ実行の同じステップは 1 回まで）。それ以外はオーナーの保留（「上限を〇 USD に上げて続ける」「やめる」）にし、枠の残りを超える額は送らない。上げた記録は課題の作業ログ（action `raise_step_budget`）に残る。`requested_resolvable_by` は最後に読んだ求めの `resolvable_by`（0024。NULL は項目なし＝`answer`）で、`terminal` の待ちへの回答では `resume` を呼ばない判定に使う。反映の段が読んだ終わり（succeeded・failed・cancelled）は、反映の試行の結果（待つ以外）を書くまで ended_at を入れず、その間は終わっていない行として数える。結果を書く前に、対応する承認済みの反映の操作が無くなったら（試行が競合で閉じた・別の反映の操作の反映の段が読んだ）、結果を書かずに ended_at を入れる（区切り S3a）。S3a で足した列: `kind` は契約の実行の種類（`task`〔既定〕・`reflect`＝反映の依頼・`spec`＝下書きづくり〔タスクも計画も持たない。要求から計画まで S2b-1〕）、`operation_id` は反映の依頼が結び付く反映の操作（task は NULL）、`requested_options` は最後に読んだ求めの選択肢、`content_ref` は最後に読んだ求めの中身の識別、`facts` は最後に読んだ状態の facts、`facts_unmet_count` は facts を満たさなかった回数（既定 0）、`land_ref` は「入れてよい」を返す前に書いた通す中身（NULL・空は、いまの承認ではまだ返していない）、`land_delivered` はその「入れてよい」を委譲先が受け取ったと分かっているか（既定 0）。終わりを持ち越している行（state が終わりで ended_at が空）は、次の反映の段が委譲先の `status` を呼ばず、この行の状態・要約から判定する |
-| `spec_draft` | challenge_id（主キー）, path, base_path, repo, reason, state（`pending`・`running`・`awaiting_owner`・`done`・`skipped`）, attempts, questions, answers, hold_id, hold_reason, created_at, updated_at | 下書きづくりの記録（要求から計画まで S2b-1。§7「計画を作る判断点」）。課題ごとに高々 1 件。`questions` はいま残っている問いだけ、`answers` は追記だけ。対応する契約の実行は、種類 `spec` の `contract_run` |
-| `slot` | id, repo, provider（clone / worktree / container）, path, state | 実行環境の払い出し（claude-flywheel#154・§11） |
-| `activity` | id, at, actor, channel, entity, entity_id, action, before, after | 作業ログ（D4）。全ての状態変更を core が自動で記録する |
-| `lock` | name, holder, acquired_at, heartbeat_at | サイクルの並走排他 |
+| 概念 | 保持する情報と責務 |
+|---|---|
+| 課題・依存 | 題名、要求、達成条件、分類、状態、版、関連先、前提。依存先が完了し必要な反映が未実行でないときに依存を満たし、委譲起動だけを制御する。 |
+| タスク・フォローアップ | 課題の下の実行単位と、独立した状態機械に乗せない追跡項目。詳細は §21 と機能仕様を参照。 |
+| 課題カード | 一言で、位置づけ、論点、予想、実物、やらないこと、図。論点への回答は保留の記録が正本。変更前後と差し戻した欄を記録する（D20）。 |
+| 計画 | 課題の達成方法と承認対象の版。改訂・回答・タスクとの対応を保持する。 |
+| 承認・保留 | 対象と内容、主体、経路、本人確認、理由、日時。対話で受けたものは会話の識別と発言の要旨を記録する。保留は問いと回答、止める範囲、復帰先を保持する。 |
+| 直接作業・反映・立て直し | 親が直接作業したときの成果物、不可逆操作の承認と実行結果、反映をやり直す場合の旧操作・旧承認・新操作と理由を記録する。承認・実行・完了を区別し、承認した中身を保持する。 |
+| 取り込み元 | 外部 Issue との一意な対応、上流の状態、観測値と読んだ時点の値。 |
+| サイクル・実行 | きっかけ、対象、開始・終了、予算・費用、結果、成果物。終わっていない実行を区別し、再開や相互排他に必要な状態を記録する。 |
+| 契約の実行・ステップ | 委譲、反映、下書きづくりを区別し、各実行・ステップの状態、費用、待ちの要求、承認した中身、再開に必要な情報を記録する。累計費用から差分を数え、重複計上しない。反映の実行をタスク委譲の成果と混同しない。 |
+| 下書きづくり・要求 | 対象課題、文書の場所、問いと答え、実行履歴。要求の出どころ、証跡、分割した課題との対応を記録する。 |
+| 実行環境・作業ログ・排他 | 実行環境の利用状態、状態変更の主体・経路・変更内容、サイクルの相互排他を記録する。 |
+| 廃止したコンフリクト予測 | 新たな予測結果の記録は作らない。過去の実行履歴・費用は引き続き参照できる。 |
+
+具体的なテーブル・列・永続化の方式は実装に委ねる。ユーザーに公開する状態や JSON の契約は各機能仕様を参照する。
 
 ### ステータス語彙
 
@@ -693,22 +689,8 @@ core は接続ツールを知らない。エージェントごとの**宣言**�
 | テスト | Go 標準の `testing`（UI は Vitest） | core は実ストア（一時ディレクトリの SQLite）で検証し、ストアをモックしない |
 | 整形・lint | `gofmt`・`go vet`・golangci-lint（UI は Biome） | Go の標準的な道具立て。UI は board で採用済み |
 
-```text
-go.mod                Go モジュール 1 つ（リポジトリ直下）
-cmd/flywheel/         バイナリの入口（CLI・server を 1 バイナリで）
-internal/
-  core/               状態機械・承認・ロック・予算・スケジューリング・作業ログ
-    internal/store/   ストア（SQLite）・スキーマ・マイグレーション。Go の internal 規則により core からしか import できない（P2）
-  cli/                flywheel コマンド
-  invoker/            Claude の呼び出し・指示文・出力スキーマ
-  adapters/           外部連携（github-issue ほか）
-  server/             UI 用 API（埋め込みターミナルは作らない。D19 のこの部分を置き換えた。§12.4 の 3）
-web/                  ブラウザ UI（React / TypeScript）。ビルド結果をバイナリへ埋め込む
-plugin/               Claude Code 用の薄いスキル
-docs/
-```
+バックエンドの責務は本体、CLI、UI サーバ、実行エンジンとの接続、外部システムとの接続に分ける。状態の読み書きと業務上の判定は本体だけが担う（P2）。CLI・UI・アダプターはこの境界を越えて直接ストアを操作しない。具体的なパッケージ構成は実装と開発規約を参照する。
 
-- **「状態を書けるのは core だけ」（P2）をディレクトリ構成で強制する。** ストアのパッケージを core の `internal/` の下に置くと、Go のコンパイラが core 以外からの import を拒否する。
 - 現行の bash / ruby スクリプト（13 本・6,265 行。テストは 20 本・9,676 行。claude-flywheel 0.29.0＝`75bf13f` で計測。起草時の「テスト込みで 6,227 行・テスト 19 本」は計測条件が不明のため置き換えた）は移植の対象であり、そのまま持ち込まない。ただしテストが固定している振る舞い（冪等性、fail-closed、語彙の一致）は要件として引き継ぐ（M1 の分は [M1 の機能仕様](features/m1-core.md)）。
 - **動作環境は macOS と Linux**（2026-09-21 オーナー決定。[M1 の機能仕様](features/m1-core.md) A2）。Windows は対象外。
 - **この環境での Go の委譲開発は実績が無い。** claude-harness#201 の最初の実装で先に確かめる（D14 の判断材料として記録されたリスク）。

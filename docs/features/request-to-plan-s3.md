@@ -304,10 +304,10 @@ S3a は出荷済み。S3b は、課題と GitHub Issue の対応の作成・終�
 
 この節は S3a の分。
 
-- 区切りを分ける判断点は、いまの判断点の呼び出しの口（`JudgmentInvoker`）と出力の検査の流れ（実行の記録 → 出力の検査 → 写し）に乗せる。新しい起動の形は足さない。
-- 証跡のファイルは、ワークスペースの Git に入れない置き場（`.flywheel/requirements/`）に置く。`flywheel init` が書く `.flywheel/.gitignore` の既定の内容（`internal/core/store.go` の `gitignoreContents`）に `requirements/` の行を足し、証跡を書く前に、行が無ければ足す（作業ツリーの置き場の `worktrees/` の行と同じ扱い）。
-- 課題の依存は、いまの表（`challenge_dependency`）と検査（輪を作らない）を使う。課題の親子（`challenge_parent`）は使わない。
-- 取り下げは、いまの取り下げの書き込み（前提の検査・保留の閉じ方・不可逆操作の差し戻し）を、`split` の回答の書き込みの中から呼ぶ。
+- 区切りを分ける判断は既存の読み取り専用の判断点と同じ境界を使い、結果を検査してから反映する。
+- 証跡のファイルはワークスペースの Git に入れない置き場（`.flywheel/requirements/`）に保存する。既存のワークスペースでも Git で追跡しない。
+- 区切り間の順序は循環のない課題の依存で表し、課題の親子を使わない。
+- 分割時の取り下げにも、既存の取り下げに関する前提・保留・不可逆操作の規則を適用する。
 
 ## 技術的な制約・方針（S3b）
 
@@ -406,11 +406,9 @@ S3a は出荷済み。S3b は、課題と GitHub Issue の対応の作成・終�
 - **受け入れる危険**: 同じマシンのプロセス（委譲の子を含む）が、画面の HTML から CSRF の値を取って `split` を選べる。いまの守り（選択肢だけ・照合の値・経路 `ui` の記録）は掛ける。
 - **代替案**: ボタンでは受けず、対話の欄かコマンドだけで受ける。推奨のまま進めるのに対話が要り、往復が増えるので採らない。
 
-### DB スキーマ: ストアの版 45
+### 要求と分け方の記録の関係
 
-- **採用案**: マイグレーション `0045_requirement.sql` で、表 `requirement`・`slice_split` を足し、`challenge` に `requirement_id`（`REFERENCES requirement(id)`・`NULL` 可）を足す。値の閉集合（状態・出どころ）は core の定数で検査し、CHECK 制約は付けない（いまの流儀）。
-- **理由**: 区切りを分ける記録は、下書きづくりの記録（`spec_draft`）と同じく、課題ごとに高々 1 件で、保留の識別を持つ。要求の記録は課題をまたぐので別の表にする。
-- **代替案**: 区切りを分ける状態を要求の記録に持たせる。分けないと答えた課題にも要求の記録が残り、「要求から生まれた課題」の数え方が崩れるので採らない。
+要求は複数の課題をまたぐ記録とし、分け方を検討する記録は対象課題ごとに持つ。分けないと答えたときには要求から生まれた課題として数えない。
 
 ### 指示文の分量
 
@@ -449,35 +447,7 @@ S3a は出荷済み。S3b は、課題と GitHub Issue の対応の作成・終�
 
 ### データモデル
 
-表 `requirement`（S3a の列）:
-
-| 列 | 型 | 意味 |
-|---|---|---|
-| `id` | INTEGER 主キー | 表示は `RQ-<id>` |
-| `origin` | TEXT NOT NULL | `issue`・`chat`・`manual` |
-| `title` | TEXT NOT NULL | 題名（`issue` は元の課題の題名） |
-| `external_key` | TEXT | 元の Issue の外部キー（`issue` だけ） |
-| `url` | TEXT | 元の Issue の URL（`issue` だけ） |
-| `chat_session_id` | INTEGER REFERENCES `chat_session(id)` | 会話（`chat` だけ） |
-| `origin_challenge_id` | INTEGER REFERENCES `challenge(id)` | 取り下げた元の課題（`issue` だけ） |
-| `evidence_path` | TEXT NOT NULL | 証跡の場所（ワークスペースから見た相対のパス） |
-| `created_at` | TEXT NOT NULL | 作成の日時 |
-| `resolved_at` | TEXT | 解決の日時（解決の前は `NULL`） |
-
-表 `slice_split`（課題ごとに高々 1 件）:
-
-| 列 | 型 | 意味 |
-|---|---|---|
-| `challenge_id` | INTEGER 主キー REFERENCES `challenge(id)` | 対象の課題 |
-| `state` | TEXT NOT NULL | `pending`・`awaiting_owner`・`split`・`single` |
-| `classify_reason` | TEXT NOT NULL | 区切りを分けると決めた分類の判断点の実行の理由（`reason`） |
-| `proposal` | TEXT | 案の JSON（`reason`・`slices`・`evidence`。`split` の回答の後は、`slices` の各要素に作った課題の ID〔`challenge_id`〕を足す） |
-| `evidence_path` | TEXT | 証跡の場所 |
-| `requirement_id` | INTEGER REFERENCES `requirement(id)` | 分けて作った要求（`split` だけ） |
-| `hold_id` | INTEGER REFERENCES `hold(id)` | 開いている保留 |
-| `created_at`・`updated_at` | TEXT NOT NULL | 日時 |
-
-`challenge` に `requirement_id INTEGER REFERENCES requirement(id)` を足す。`challenge.origin` の閉集合に `split` を足す。
+要求は、出どころ（Issue・チャット・手動）、題名、元の Issue または会話、元の課題、証跡の場所、作成・解決日時を記録する。分け方の記録は対象課題ごとに持ち、分類理由、状態、提案、証跡、保留、生成した要求と課題、日時を結ぶ。課題には必要に応じて要求との対応と出どころを記録する。公開 JSON の形は画面・API設計を参照。
 
 ### 区切りを分ける判断点の出力の型
 
@@ -540,29 +510,6 @@ S3a は出荷済み。S3b は、課題と GitHub Issue の対応の作成・終�
 
 - `requirement.challenges` は、その要求を指す課題（取り下げた元の課題を含まない）を ID の昇順で並べる。
 - `slice_split` の形は `{ "evidence_path", "hold_id", "reason", "slices", "state" }`（`slices` の要素は出力の型の 7 つの項目）。
-
-### チケットの間で共有する境界（確定した値の場所）
-
-| 値 | 場所 |
-|---|---|
-| 区切りを分ける記録の状態・要求の出どころの閉集合 | `internal/core` の定数（view と CLI はそれを参照する） |
-| 証跡の置き場 `.flywheel/requirements/` | `internal/core` の定数 |
-| 区切りの件数 2〜8・題名 200 文字・要旨と範囲と理由 2000 文字 | `internal/core` の定数 |
-| 課題の詳細に足すキー | `internal/view`（`web/src/api/types.gen.ts` を生成し直す） |
-| 指示文の上限 | `internal/invoker/prompts.go` の上限の表 |
-
-### 実装計画（タスクへの分解の見通し）
-
-あくまで案。最終的な分解は計画を作る判断点が行う。
-
-1. 土台: ストアの版 45（2 つの表・課題の欄・出どころ `split`）・定数・書き出しと読み込み・view の型（生成し直し）。
-2. 分類の判断点の `fits_one_slice` と指示文・区切りを分ける記録の作成・計画の対象から外す（1 の後）。
-3. 区切りを分ける判断点（J10）の出力の型・検査・入力の区画・指示文・分類の段への組み込み・証跡と保留（1・2 の後）。
-4. 分けるかの保留への回答（`split`・`single`。画面のボタンの例外を含む）と、要求の記録・区切りの課題・依存・取り下げ（3 の後）。
-5. 片付けの段（証跡を消す・解決の日時）（4 の後）。
-6. チャットの欄の口（`requirement create`・`create --requirement`・指示文）（1 の後）。
-7. 表示（CLI の文の出力・画面）（4 の後）。
-8. 文書（用語集・設計書・m3）（ほかと並べられる。試験で固定された値は、その値を変えるタスクと一緒に直す）。
 
 ## 操作の流れ（S3b）
 
@@ -805,10 +752,10 @@ S3a でやらないこと。
 
 ### 要求の記録とチャットの欄の口（core・cli）
 
-- [ ] ストアの版 45 のマイグレーションで、表 `requirement` ができる。
-- [ ] ストアの版 45 のマイグレーションで、表 `slice_split` ができる。
-- [ ] ストアの版 45 のマイグレーションの後、表 `challenge_issue` は無い（S3b で足す）。
-- [ ] 同じマイグレーションの後、既存の課題の `requirement_id` が `NULL` である。
+- [ ] 旧ストアを更新すると、課題をまたぐ要求の記録を作成できる。
+- [ ] 旧ストアを更新すると、課題ごとの区切りを分ける検討の記録を作成できる。
+- [ ] S3a では課題の Issue の新規作成・終了に関する管理を導入しない（S3b の範囲）。
+- [ ] 既存の課題には要求との対応を推測で付けない。
 - [ ] 要求の記録の表示の ID が `RQ-<番号>` である。
 - [ ] 要求の出どころの閉集合の値が、`issue`・`chat`・`manual` の 3 つである。
 - [ ] チャットの欄の印のある `flywheel requirement create --title 通知` は、出どころ `chat` で、会話を持つ要求の記録を作る。
@@ -844,7 +791,7 @@ S3a でやらないこと。
 - [ ] 同じとき、作業ログ `requirement_evidence_cleanup_failed` が残らない。
 - [ ] 解決した要求を指す課題の詳細の `requirement` が、解決の後も出る。
 - [ ] `CountCycleWork` の段ごとの件数に、解決したがまだ `resolved_at` を持たない要求の記録の数が `settle` として入る。
-- [ ] `internal/adapters/github` に、GET でない HTTP の方法を使う口が無い（いまの「GET 以外を呼ばない」検査が、S3a の後も通る。S3b で 3 つの口を除く形に置き換える）。
+- [ ] S3a では GitHub への書き込みを行う接続機能を追加しない（S3b の範囲）。
 
 
 ### 指示文（invoker）
@@ -882,7 +829,7 @@ S3a でやらないこと。
 - [ ] 取り下げた元の課題 C-123 の詳細の `requirement` が、その要求の記録である。
 - [ ] 課題の詳細に `slice_split` のキーがあり、記録が無い課題では `null` である。
 - [ ] 区切りを分ける記録を持つ課題の詳細の `slice_split` が、`state`・`slices`・`reason`・`evidence_path`・`hold_id` を持つ。
-- [ ] `web/src/api/types.gen.ts` が、足したキーを含む形に生成し直されている（生成物との差の検査が通る）。
+- [ ] `web/src/api/types.gen.ts` が、足したキーを含む形に生成し直されている。
 - [ ] `flywheel show` の文の出力に、要求を指す課題では、要求の ID・元の Issue の URL・同じ要求の課題（ID・題名・状態）が出る。
 - [ ] `flywheel show` の文の出力に、区切りを分ける記録を持つ課題では、記録の状態と、案の区切りの番号と題名が出る。
 - [ ] `flywheel help` に `requirement create` の説明があり、`create` の説明に `--requirement` がある。
