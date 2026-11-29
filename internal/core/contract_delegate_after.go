@@ -59,6 +59,18 @@ func waitsForSupervisor(ra *ContractRequestedAction, artifacts []ContractArtifac
 
 // contractWaitingQuestion は保留の問い。求められた操作の文と、選択肢があれば選択肢として並べる。
 func contractWaitingQuestion(runID, summary string, ra *ContractRequestedAction, carriesAnswer bool) string {
+	guide := "回答すると、その文を接続ツールへ返して続ける。"
+	switch {
+	case resolvableByTerminal(ra.ResolvableBy):
+		guide = "この求めは接続ツールの外のターミナルで人が解く必要があり、resume では解けない。解いてから回答する。回答しても resume は送らず、次の周で接続ツールの run の状態を読み直す。"
+	case !carriesAnswer:
+		guide = "宣言の resume は答えの差し込みを含まないので、回答の文は接続ツールへ渡らない。回答すると、再開の指示だけを接続ツールへ送る。"
+	}
+	return contractWaitingQuestionWith(runID, summary, ra, guide)
+}
+
+// contractWaitingQuestionWith は保留の問いを、末尾の解き方の案内 guide で組み立てる。
+func contractWaitingQuestionWith(runID, summary string, ra *ContractRequestedAction, guide string) string {
 	what := "回答"
 	switch ra.Kind {
 	case contractRequestedKindApprove:
@@ -84,13 +96,7 @@ func contractWaitingQuestion(runID, summary string, ra *ContractRequestedAction,
 			fmt.Fprintf(&b, "  %d. %s\n", i+1, o)
 		}
 	}
-	if terminal {
-		b.WriteString("この求めは接続ツールの外のターミナルで人が解く必要があり、resume では解けない。解いてから回答する。回答しても resume は送らず、次の周で接続ツールの run の状態を読み直す。")
-	} else if carriesAnswer {
-		b.WriteString("回答すると、その文を接続ツールへ返して続ける。")
-	} else {
-		b.WriteString("宣言の resume は答えの差し込みを含まないので、回答の文は接続ツールへ渡らない。回答すると、再開の指示だけを接続ツールへ送る。")
-	}
+	b.WriteString(guide)
 	return b.String()
 }
 
@@ -167,7 +173,11 @@ func (s *Store) afterContractRead(ctx context.Context, rep *ContractRunReport, c
 		default:
 			return nil
 		}
-		held, err := s.holdContractWait(ctx, rep, contractWaitingQuestion(rep.ExternalRunID, rep.Summary, rep.RequestedAction, resumeCarriesAnswer(connector)))
+		question := contractWaitingQuestion(rep.ExternalRunID, rep.Summary, rep.RequestedAction, resumeCarriesAnswer(connector))
+		if isOwnerGateWait(connector, rep.RequestedAction) {
+			question = s.ownerGateQuestion(rep.ExternalRunID, rep.Summary, rep.RequestedAction)
+		}
+		held, err := s.holdContractWait(ctx, rep, question)
 		rep.Held = held
 		return err
 	}
@@ -491,6 +501,14 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 		}
 	}
 	if !resume {
+		// 人がターミナルで答える関門へのオーナーの回答は、resume ではなく、関門を解くコマンドで返す。
+		gateHold, err := s.pendingOwnerGate(ctx, row, connector)
+		if err != nil {
+			return nil, err
+		}
+		if gateHold != 0 {
+			return s.resolveOwnerGate(ctx, in, row, connector, binding, planVersion, cycleID, gateHold)
+		}
 		a, ok, err := s.loadContractAnswer(ctx, row, func(answer string) error {
 			// 答えを返すと決める（結び付きを外す）前に、resume の引数を埋められることを確かめる（埋められないまま答えを失わない）。
 			// 答えが無い状態の確認（status）では resume の引数を確かめない（取り込み元を要するのが resume だけの宣言でも状態を読める）。
@@ -677,7 +695,7 @@ func (s *Store) runExistingContractCommandWith(ctx context.Context, client Contr
 		},
 		Invoke: func(ctx context.Context, li ContractLaunchInput) (ContractLaunchOutput, error) {
 			switch name {
-			case "resume":
+			case "resume", "approve": // approve も、答えを返して続けるコマンドで、出力の形は同じ
 				return client.Resume(ctx, li)
 			case "cancel":
 				return client.Cancel(ctx, li)

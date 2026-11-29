@@ -480,6 +480,8 @@ type contractFill struct {
 	// ChallengeIssue は form: flow の start・reflect の `--input challenge_issue=` の値（統合先を使う課題の取り込み元の Issue の番号）。
 	// 空なら引数を足さない。
 	ChallengeIssue string
+	// OwnerHold は approve の、オーナーが回答した保留の ID（H-<番号>）。
+	OwnerHold string
 	// Spec は下書きづくりの開始（contractCmdSpec）の値。ほかのコマンドでは nil。
 	Spec *specContractFill
 }

@@ -391,7 +391,7 @@ func lastHead(heads map[string]string) string {
 
 // gateAction はゲート 1 つを requested_action へ写す。
 //
-//	input × human（TTY を要求する）  → approve / human   人が端末から解決する（resolvable_by: terminal）
+//	input × human（TTY を要求する）  → approve / human   人が端末（flywheel flow approve）から解決する（resolvable_by: terminal）
 //	input × parent・any               → answer  / parent  呼び出し元が flywheel flow resume --input で答える
 //	observe × human                   → observe / human   人が外部で操作する（例: マージ）。その後 resume で観測し直す
 //	observe × parent・any             → observe / parent  外部の状態が変わるのを待つ。resume で観測し直す
@@ -415,8 +415,8 @@ func gateAction(runID string, w waitingView) *requestedAction {
 			"%s [%s]. Then resume re-checks the state: flywheel flow resume --workspace <workspace> --unit %s %s", lead, where, w.Unit, runID)}
 	case w.RequiresTTY:
 		return &requestedAction{Kind: actionApprove, Decider: contractHuman, ResolvableBy: resolvableTerminal, Options: options(w.Inputs), Text: fmt.Sprintf(
-			"%s [%s; choices: %s]. A person resolves it from a terminal; flywheel flow resume does not resolve it",
-			lead, where, strings.Join(w.Inputs, "|"))}
+			"%s [%s; choices: %s]. A person resolves it from a terminal: flywheel flow approve --workspace <workspace> --unit %s --input <%s> [--note <text>] %s ; flywheel flow resume does not resolve it",
+			lead, where, strings.Join(w.Inputs, "|"), w.Unit, strings.Join(w.Inputs, "|"), runID)}
 	}
 	kind := actionAnswer
 	if w.ContractKind == workflow.ContractKindReview {

@@ -139,3 +139,11 @@ llm のステップがステップの上限（claude の結果の subtype `error
 - **案の額**: ステップの上限に当たったら、上限と使った額の大きい方の 2 倍（1 USD 単位に切り上げ）。実行全体の残りで止まったら、ステップのいまの上限（使った額が上限以上なら、使った額の 2 倍）。
 - **契約**: `requested_action` は kind `answer`・decider `parent`・options `raise`・`abort` で、任意の欄 `budget`（`step`・`spent_usd`・`limit_usd`・`suggested_usd`・`run_spent_usd`・`run_limit_usd`・`step_capped`）を持つ。core は `budget` を持つ待ちを専用の問いにする（`internal/core/contract_budget_gate.go`）。
 - **上限の値**: `ticket` と `ticket-light` の `commit` は 5 USD。
+
+### 人が決める関門を解く口 `flow approve`（flywheel#1435）
+
+人がターミナルで答える関門（`input` 型・`decider: human`）を解く口は `approve.go`。engine の approve の役で解き、本人確認の 2 通りを記録の経路で区別する。
+
+- **ターミナル**: `flywheel flow approve [--unit <u>] --input <選んだもの> [--note <文>] <実行の識別>`。本人確認は CLI の端末の確認（標準入力が端末・制御端末を開ける・`CLAUDECODE` が無い・実行の識別の入力）で、通らなければ何も記録しない。経路は `tty`。この口は `--permission-mode` を求めないので、`start`・`resume` が受けた権限モードと委譲の子の目印を実行のフォルダの `launch.json` に残し、続きを同じ値で進める。記録の無い実行は `--permission-mode` を指定する（指定が無ければ断る）。目印の記録が無ければ実行の識別を目印にする。
+- **保留へのオーナーの回答**: core が `flow approve --owner-hold <H-n> --permission-mode <値> --delegated-run <id> <実行の識別>` を契約のコマンドとして呼ぶ。入力と添え書きは引数で受けず、`internal/cli` がストアの回答を読んで渡す（回答がオーナーの経路で、関門の選択肢を選んだものに限る）。経路は `owner-hold`。解くのは人が決める関門だけで、保留を立てた時刻より後に開いた関門は解かない。次の段が添え書きを要り、回答に添え書きが無いときは、保留の ID と選んだものを書いた添え書きを入れる。解けないときは状態を変えず、理由を `summary` に入れた契約の JSON を出して 0 で終わる。
+- `resume` は、どちらの関門も解かない。

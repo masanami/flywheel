@@ -309,7 +309,7 @@ type Resolution struct {
 	ApprovedRef string
 	Actor       string // resume | approve
 	User        string
-	Channel     string // tty | non-tty
+	Channel     string // tty | non-tty | runstate.ChannelOwnerHold
 	// GateOpenedAt は、確認を求めたときに見ていたゲートの開いた時刻（approve）。解決の時点で同じゲートが開き直して
 	// いれば（別の解決で進んでまた同じゲートに来た）、人が見ていない文脈を解決しないように拒否する。
 	GateOpenedAt string
@@ -365,7 +365,7 @@ func (e *Engine) CheckResolution(st *runstate.State, req Resolution) (*runstate.
 	}
 	if g.Type == workflow.GateObserve {
 		if req.Actor == "approve" {
-			return nil, refused("gate %s is an observe gate: the runtime checks the external state itself; use harness resume", g.Gate)
+			return nil, refused("gate %s is an observe gate: the runtime checks the external state itself; use flywheel flow resume", g.Gate)
 		}
 		if req.HasInput || req.HasNote {
 			return nil, refused("gate %s is an observe gate: it takes no --input or --note (the outcome is observed, not declared)", g.Gate)
@@ -375,9 +375,10 @@ func (e *Engine) CheckResolution(st *runstate.State, req Resolution) (*runstate.
 	if g.RequiresTTY {
 		if req.Actor != "approve" {
 			return nil, refused("gate %s is decided by a human (decider: human, type: input); resume cannot resolve it. "+
-				"A person resolves it from a terminal: harness approve %s --unit %s --input <%s>", g.Gate, st.RunID, u.Key, strings.Join(g.Inputs, "|"))
+				"A person resolves it from a terminal: flywheel flow approve --workspace <workspace> --unit %s --input <%s> [--note <text>] %s",
+				g.Gate, u.Key, strings.Join(g.Inputs, "|"), st.RunID)
 		}
-		if req.Channel != "tty" {
+		if req.Channel != "tty" && req.Channel != runstate.ChannelOwnerHold {
 			return nil, refused("gate %s must be approved from a terminal (TTY); approve refuses to run without one", g.Gate)
 		}
 	}
@@ -392,12 +393,20 @@ func (e *Engine) CheckResolution(st *runstate.State, req Resolution) (*runstate.
 			return nil, err
 		}
 	}
-	if step := e.WaitingGate(u); step != nil && !req.HasNote {
-		if t := step.OnFor(req.Input); t != nil && readsNote(t) {
-			return nil, refused("input %s passes $gate.note to the next step; give --note", req.Input)
-		}
+	if !req.HasNote && e.NoteRequired(u, req.Input) {
+		return nil, refused("input %s passes $gate.note to the next step; give --note", req.Input)
 	}
 	return u, nil
+}
+
+// NoteRequired は、unit が待っているゲートを input で解決するとき --note が要るか。
+func (e *Engine) NoteRequired(u *runstate.Unit, input string) bool {
+	step := e.WaitingGate(u)
+	if step == nil {
+		return false
+	}
+	t := step.OnFor(input)
+	return t != nil && readsNote(t)
 }
 
 // readsNote は遷移が --note を必須にするか（$gate.note を渡し（$gate.approved_ref だけを渡す遷移は --note を求めない）、note: optional を宣言していない。#377）。

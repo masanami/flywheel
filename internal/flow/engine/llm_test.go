@@ -479,7 +479,13 @@ func TestGateResolutionPaths(t *testing.T) {
 			t.Fatalf("gate = %+v", g)
 		}
 		_, err := resolve(t, e, Resolution{Input: "follow", HasInput: true, Note: "keep the decision", HasNote: true, Actor: "resume"})
-		refusedWith(t, err, "harness approve")
+		refusedWith(t, err, "flywheel flow approve --workspace <workspace> --unit main --input <")
+		if strings.Contains(err.Error(), "harness approve") {
+			t.Fatalf("the refusal still points to harness approve: %v", err)
+		}
+		// オーナーの保留への回答の経路は、approve の役だけが使える。
+		_, err = resolve(t, e, Resolution{Input: "follow", HasInput: true, Note: "x", HasNote: true, Actor: "resume", Channel: runstate.ChannelOwnerHold})
+		refusedWith(t, err, "flywheel flow approve")
 		_, err = resolve(t, e, Resolution{Input: "follow", HasInput: true, Note: "x", HasNote: true, Actor: "approve", Channel: "non-tty"})
 		refusedWith(t, err, "from a terminal")
 		_, err = resolve(t, e, Resolution{Input: "follow", HasInput: true, Actor: "approve", Channel: "tty"})
