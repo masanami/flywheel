@@ -11,7 +11,7 @@ const j5ConflictFixHeading = "## コンフリクトの解消の確かめ"
 
 func j5Prompt(t *testing.T) string {
 	t.Helper()
-	return readRepoDoc(t, "internal", "invoker", "prompts", "j5.md")
+	return readRepoTestAsset(t, "internal", "invoker", "prompts", "j5.md")
 }
 
 func j5ConflictFixSection(t *testing.T) string {

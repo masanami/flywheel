@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/masanami/flywheel/internal/flow/runstate"
@@ -179,7 +180,7 @@ func TestContractCostUSDIsTheAmountAddedAndNonLLMIsNull(t *testing.T) { // AC-97
 	}
 }
 
-func TestContractCostUnknownIsTrueOnlyForAnLLMStepWithoutAReportedCost(t *testing.T) { // AC-99・AC-100
+func TestContractCostUnknownMarksConservativeCharges(t *testing.T) { // AC-99・AC-100
 	l := newEvlog(t, "analyze")
 	l.start("analyze", 1)
 	l.finish(runstate.StepFinished{Step: "analyze", Attempt: 1, Outcome: "ok", CostUSD: fp(0.3)})
@@ -194,6 +195,25 @@ func TestContractCostUnknownIsTrueOnlyForAnLLMStepWithoutAReportedCost(t *testin
 	}
 	if !steps[1].CostUnknown || steps[1].CostUSD == nil || *steps[1].CostUSD != 5 {
 		t.Errorf("implement = %+v, want cost_unknown with the granted limit as cost_usd", steps[1])
+	}
+}
+
+func TestContractSummaryDescribesConservativeChargesEvenWithReportedCost(t *testing.T) {
+	for _, reported := range []*float64{nil, fp(0.122616)} {
+		l := newEvlog(t, "implement")
+		l.start("implement", 1)
+		charged := 0.003
+		if reported != nil {
+			charged = *reported
+		}
+		l.finish(runstate.StepFinished{Step: "implement", Attempt: 1, Outcome: "budget_exhausted", CostUSD: fp(charged), CostUnknown: true, CostReportedUSD: reported})
+		d := l.doc()
+		if d.CostUSD == nil || *d.CostUSD != charged || !(*d.Steps)[0].CostUnknown {
+			t.Fatalf("reported=%v: incorrect cost or conservative charge flag: %+v", reported, d)
+		}
+		if !strings.Contains(d.Summary, "conservative charges for 1 launch(es) whose actual cost could not be confirmed") || strings.Contains(d.Summary, "cost was not reported") {
+			t.Errorf("reported=%v: misleading summary %q", reported, d.Summary)
+		}
 	}
 }
 

@@ -477,7 +477,7 @@ export function stepDuration(s: Step, nowMs: number): string {
 
 export function stepCost(s: Step): string {
   if (s.cost_usd === null) return NO_VALUE;
-  return `${s.cost_usd.toFixed(2)} USD${s.cost_unknown ? "（上限額で計上）" : ""}`;
+  return `${s.cost_usd.toFixed(2)} USD${s.cost_unknown ? "（実費未確定）" : ""}`;
 }
 
 export function stepModels(s: Step): string {

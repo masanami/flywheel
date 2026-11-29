@@ -3,9 +3,6 @@ package server
 import (
 	"encoding/json"
 	"net/http"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/masanami/flywheel/internal/core"
@@ -108,21 +105,4 @@ func TestChallengeAPI_AC294_DetailHasFollowups(t *testing.T) {
 	a, _ := json.Marshal(m["followups"])
 	b, _ := json.Marshal(cli["followups"])
 	sameJSON(t, string(a), string(b))
-}
-
-// AC-312 #773: m4-ui-server.md の API の表にフォローアップの一覧の口がある。
-func TestSpec_AC312_APITableHasFollowupsRoute(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "features", "m4-ui-server.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, line := range strings.Split(string(data), "\n") {
-		if strings.HasPrefix(line, "| `GET /api/v1/workspaces/{name}/followups") {
-			found = true
-		}
-	}
-	if !found {
-		t.Error("AC-312: the API table has no row for GET /api/v1/workspaces/{name}/followups")
-	}
 }

@@ -204,9 +204,7 @@ M3 の J2 は、core の同じ公開 API で読んだ記録を付ける（§M3 �
 ## 技術的な制約・方針
 
 - 使用技術: Go（M1 と同じ）。本番の依存の上限（標準ライブラリ・`modernc.org/sqlite`・`golang.org/x/term`）を変えない。GitHub のクライアントライブラリを足さない（`gh` を子プロセスで呼ぶため）。
-- 変更対象: `internal/core`（取り込みの規則・対応の記録・宣言の検証・fingerprint）、`internal/core/internal/store`（マイグレーション 0002・0003）、`internal/cli`（`ingest`・`status`・`show` の出力）、**新設** `internal/adapters/github`（`gh` の起動と応答の正規化）【決定 2026-09-24 親 QP10】。
 - 既存コードとの関係: M1 の core の公開 API・ストア・作業ログ・エラーコードの写像を拡張する。M1 の遷移表・承認・`status` の区分は変えない。現行（claude-flywheel）のコードは持ち込まない（設計書 §15）。ただし fingerprint は現行 `scripts/ingest-fp.sh` と同じ値を出す（QH3）。
-- `CLAUDE.md` の「M1 で置くパッケージは 4 つだけ」は、`internal/adapters/github` を足す実装チケットで同時に更新する（本仕様の PR では変えない）。
 
 ### テストでの GitHub の置き換え【決定 2026-09-24 親 QP2】
 
@@ -241,19 +239,7 @@ M3 の J2 は、core の同じ公開 API で読んだ記録を付ける（§M3 �
 
 ### 1. `source_binding` のスキーマとマイグレーション（DB スキーマ変更）【決定 2026-09-24 オーナー QH1】
 
-- **採用案**:
-  - マイグレーション `0002` で `source_binding` を足す（スキーマ版 1 → 2。M1 の前方のみ・1 版 1 トランザクションの実行器で適用する）。既存の表は変えない。
-  - 属性: `challenge_id`（主キー・`challenge` への外部キー。課題 1 つに対応は高々 1 つ）、`source_id`（宣言の id）、`external_key`（`<owner>/<name>#<番号>`。**ストア全体で一意**）、`url`（REST API の `html_url`）、`fingerprint`（`<版>:<値>`）、`upstream_state`（`open | closed | missing`）、`policy_state`（`in_policy | out_of_policy`）、`created_at`、`updated_at`。
-  - 照合は `external_key` だけで行う（`source_id` は由来の記録）。宣言の id を変えても、同じ Issue の課題が二重に作られない。
-  - 設計書 §6 の案の `last_synced_at` は持たない。取り込みのたびに書き換わる値は、M1 の「値が変わらない操作は作業ログを残さない」「課題の変更で版を 1 増やす」のどちらとも噛み合わない。取り込みの実行の記録は M3 の `run` で持つ。
-  - **マイグレーション `0003`**（スキーマ版 2 → 3）で次の 4 属性を足す【決定 2026-09-26 オーナー QH9・QH10】: `comments_count`（観測値のコメント数）、`upstream_updated_at`（観測値の更新日時。REST の `updated_at` の文字列をそのまま持つ）、`read_comments_count`（読んだ時点のコメント数）、`read_upstream_updated_at`（読んだ時点の更新日時）。観測値は上流が変わったときにだけ書き換わる（`last_synced_at` と違い、変化の無い取り込みでは書き換わらない）ため、作業ログと版の規則にそのまま乗る（§5）。
-  - `0003` の適用前に作られた対応（#56 の実装後・`0003` の前のストア）は、`comments_count`・`read_comments_count` を `0`、`upstream_updated_at`・`read_upstream_updated_at` を未設定（`NULL`）にする。`read_upstream_updated_at` が未設定の対応は、次の取り込みで観測値を得たときに作成時と同じ扱い（読んだ時点の更新日時＝観測値の更新日時。読んだ時点のコメント数は `0` のまま）にし、未設定の間は `upstream_updated` を導かない【仮定】。読んだ時点のコメント数を `0` のままにするのは作成時（QH11）と同じ扱いであり、`0003` の前から対応のあった Issue にコメントがあれば、初めて観測値を得た取り込みの後に `upstream_commented` になる（`0003` の前の対応は M2 の実装中の開発用のストアにだけあり、運用中のストアは M5 の移行で作られる）。
-- **理由**: 対応を課題の列ではなく別の表に持つと、取り込まれていない課題（`create` で作ったもの）の形が変わらない。`external_key` の一意制約が、並行した取り込みでの重複作成をストアの層で防ぐ。`fingerprint` に版を含めると、算式を変えるときに既存の値を「比較不能」として扱える（現行の版 1／版 2 の経験）。
-- **代替案**:
-  - B: `challenge` に列（`source_id`・`external_key` など）を足す — 表は増えないが、取り込まれていない課題にも空の列が並び、M1 の `challenge` の JSON の形に波及する。
-  - C: 一意性を `(source_id, external_key)` にする — 宣言の id を変えると同じ Issue が二重に取り込まれる。
-  - D: `last_synced_at` を持ち、作業ログ・版の対象外のメタデータとして書き換える — 「すべての変更を作業ログに残す」（M1）の例外を作る。
-- **影響範囲**: `internal/core/internal/store`（`0002`・`0003`）、`internal/core`。M1 S3 の `export`／`import` は、S3 の実装時に `source_binding` を含める（M1 S3 がまだ実装されていなければ、実装時に含める）。
+課題に対応する外部 Issue は高々 1 件、リポジトリと番号の組はストア全体で一意にする。宣言の識別を変えても二重取り込みしない。取り込み元・URL・同一性の判定・上流とポリシーの状態、観測値と読んだ時点のコメント数・更新日時を記録する。変化のない取り込みで課題の版や作業ログを増やさない。過去の未観測の更新日時は初回の観測で初期化し、既存のコメントは未読として扱う。書き出し・読み込みに対応を含める（オーナー QH1・QH9・QH10）。
 
 ### 2. fingerprint の規約（M5 の移行との互換）【決定 2026-09-24 オーナー QH3】
 
@@ -286,7 +272,6 @@ M3 の J2 は、core の同じ公開 API で読んだ記録を付ける（§M3 �
 - **代替案**:
   - B: 標準ライブラリの HTTP クライアントで REST API を直接呼び、トークンを環境変数（`GH_TOKEN` など）か `gh auth token` から得る — `gh` への実行時の依存は消えるが、flywheel がトークンを扱う経路ができる。テストは `httptest` で書ける。
   - C: `gh issue list --json …` を使う — PR が除かれ出力も簡潔だが、上限つきで全件を保証しにくく、404 の判定に使える形の出力が無い。
-- **影響範囲**: `internal/adapters/github`（新設）。
 
 ### 5. 上流の更新の観測と既読（状態機械・承認・作業ログへの影響）【決定 2026-09-26 オーナー QH8〜QH14】
 
@@ -308,7 +293,6 @@ M3 の J2 は、core の同じ公開 API で読んだ記録を付ける（§M3 �
   - D: 観測値を作業ログにも版にも載せないメタデータとして書き換える — QH1 の案 D と同じ。
   - E: 次の取り込みで観測値を上書きした時点で「更新あり」を消す（読んだ時点の値を持たない）— 取り込みが 2 回走ると誰も読まないまま消える（QH10 で不採用）。
   - F: 読んだ記録の経路を M3 へ送る — M2 では「更新あり」を消す手段が無く、食い違いが増える一方になる（QH13 で不採用）。
-- **影響範囲**: `internal/core/internal/store`（`0003`）、`internal/core`（観測値の更新・未読の導出・`mark-read` の公開 API・作業ログ）、`internal/adapters/github`（一覧と 1 件の応答から `comments`・`updated_at` を正規化する）、`internal/cli`（`ingest`・`status`・`show` の出力・`mark-read`）。
 
 ## 機能全体の設計
 
@@ -426,26 +410,7 @@ M1 のエラーコードの表（閉集合）に次を足す。
 
 ### データモデル
 
-§クリティカル設計決定 1 の `source_binding` だけを足す（`0002` で作り、`0003` で観測値と読んだ時点の値の 4 属性を足す）。`challenge` ほか M1 の表は変えない。取り込みで作る課題は M1 の `challenge` と同じ形で、`reporter` に Issue の作成者の login が入る点だけが `create` と違う（QH2）。M1 の `reporter` は `create` では OS のログインユーザー名だが、取り込みでは GitHub の login になり、値の由来は起票の経路で異なる。`reporter` を actor と比べて「自分の起票か」を判定する用途には使えない。
-
-### 実装計画（チケット分解の見通し）
-
-S1 の分解案（最終の分解は `/create-ticket` で行う）。
-
-1. **対応の記録**: マイグレーション `0002`・`source_binding` の読み書き・`show` の `source_binding`
-2. **宣言と fingerprint**: `.flywheel/sources.json` の読み込みと検証・`config_*` のエラーコード・fingerprint と現行のゴールデン値のテスト
-3. **取り込みの規則（core）**: 取得の IF・ポリシー・3 分岐・close の確かめ・ポリシーの状態・作業ログ・版（偽の実装と実ストアでテスト）
-4. **GitHub adapter**: `internal/adapters/github`・偽の `gh`・全ページの取得・PR の除外・404／410 の判定・時間の上限・`upstream_unavailable`・`CLAUDE.md` のパッケージの表の更新
-5. **CLI と表示**: `flywheel ingest`・JSON 出力・`status` の `discrepancies`・JSON の形の照合テスト
-
-依存: 1 → 3、2 → 3、3 → 4・5。1 と 2 は並行できる。4 は取得の IF が決まった時点から 3 と並行できる。
-
-**2026-09-26 の改訂（#65）の分の見通し**【決定 2026-09-26 オーナー QH15】: 既存の子 Issue（#56〜#59）には足さず、#51 の子 Issue を 1 つ新しく切り出す。
-
-6. **上流の更新の観測と既読**: マイグレーション `0003`・`ingest_create` での観測値と読んだ時点の値の書き込み（#56〔PR #64 でマージ済み〕の補完）・adapter の `comments`・`updated_at` の正規化・対応のある課題の観測値の更新と `upstream_observation_change`・未読の導出・`mark-read`（core の公開 API と CLI）と `upstream_read`・`ingest`／`show`／`status` の出力の拡張。受入基準は §受入基準 の「上流の更新の観測と既読」の節（AC-111 以降）。
-
-- 依存: #57（PR #66）のあと。#57 は判定（`result` を決める）と反映を分けてあり、fingerprint が一致しても `source_binding` の別の属性を更新する経路を反映の段に足せる（PR #66 の仮定 3）。#58（close の検出・ポリシーの再判定・食い違い）・#59（CLI）とは並行できるが、同じ反映の段・`status` の `discrepancies`・`jsondoc_test.go` を触る。マージの順は固定せず、6 の実装者が、先にマージされた #58・#59 の差分へ自分のブランチを合わせる（6 が先にマージされた場合は #58・#59 の実装者が合わせる）。
-- 既存の子 Issue の「対応する受入基準」の序数は変わらない（追加の受入基準は §受入基準 の末尾の新しい節に置いた）。
+取り込んだ課題は通常の課題と同じ形にする。起票者は Issue の作成者の GitHub login を記録し、OS のログイン名と同じものとはみなさない。起票者と操作者の比較だけで「自分の起票か」を判定しない。
 
 ## スライス（出荷の単位）
 
@@ -513,7 +478,7 @@ M2 では決めず、M3 の設計への入力として記録する（flywheel#65
 - [ ] 一覧に含まれる Pull Request（`pull_request` キーを持つ要素）は、ポリシーに合っても課題にならない
 - [ ] 2 つのリポジトリのうち 1 つの一覧の取得が失敗すると、もう 1 つのリポジトリの Issue は取り込まれ、コマンドは終了コード 0 で終わり、失敗したリポジトリの `error` が `null` でない
 - [ ] 一覧の取得に失敗したリポジトリの課題は、上流の状態・ポリシーの状態・人間記入欄が変わらない
-- [ ] 応答を返さない `gh`（偽の `gh` が眠り続ける）は、時間の上限を超えた時点でその呼び出しが失敗として扱われ、コマンドが終わる（テストでは上限を短く差し替えて検証する）
+- [ ] 応答を返さない `gh`（偽の `gh` が眠り続ける）は、時間の上限を超えた時点でその呼び出しが失敗として扱われ、コマンドが終わる
 - [ ] 取得の間は、ストアの書き込みロックが保持されていない（偽の `gh` の応答を止めている間に、別のプロセスの `create` が `store_busy` にならずに成功することで検証する）
 - [ ] `ingest` が `gh` に渡す引数は、すべて GET の要求である（偽の `gh` に渡った全呼び出しで、`-X`／`--method` に GET 以外が無く、`-f`／`-F`／`--input` が無いことを検証する）
 
@@ -611,8 +576,8 @@ M2 では決めず、M3 の設計への入力として記録する（flywheel#65
 
 ### CLI 共通
 
-- [ ] `flywheel ingest --json` は、§IF / API の形の JSON を標準出力に 1 つだけ出力する（`internal/cli/jsondoc_test.go` の形の照合に `ingest` を足して検証する）
-- [ ] `result` の値は `created | updated | unchanged | skipped_done | fingerprint_unknown_version | failed` の閉集合に限られる（テストで双方向に照合する）
+- [ ] `flywheel ingest --json` は、§IF / API の形の JSON を標準出力に 1 つだけ出力する
+- [ ] `result` の値は `created | updated | unchanged | skipped_done | fingerprint_unknown_version | failed` の閉集合に限られる
 - [ ] `config_not_found`・`config_invalid`・`upstream_unavailable` は終了コード 2 で終わる（M1 のエラーコードの表の全行の検証に足す）
 - [ ] 実装が出しうるエラーコードの集合は、M1 の表に上の 3 つを足した集合と一致する（M1 の双方向の照合を更新して検証する）
 - [ ] スキーマ版がバイナリの知る最新版より大きいストアに対しては、`ingest` も終了コード 2・`store_too_new` で終わり、`gh` が呼ばれない
@@ -625,9 +590,9 @@ M2 では決めず、M3 の設計への入力として記録する（flywheel#65
 - [ ] スキーマ版 1 のストアを開いた後も、既存の作業ログが保持される
 - [ ] スキーマ版 1 のストアを開いた後、既存の課題の `show` の `source_binding` は `null` である
 - [ ] 1 つの外部キーに 2 つ目の対応を書き込もうとすると、ストアが拒否する（一意制約。core のテストで検証する）
-- [ ] `internal/adapters/github` は、ストアのパッケージを import しない（`go list` の依存関係で検査する）
-- [ ] テストを除く Go のコードに、`gh` の絶対パスを含む環境固有の絶対パスが含まれない（M1 の検査の対象に `internal/adapters` を含める）
-- [ ] `go test ./...` は、PATH に本物の `gh` があっても、それを起動しない（テストの PATH の先頭に偽の `gh` を置くか、取得の IF の偽の実装を使う）
+- [ ] GitHub の接続機能はストアを直接操作しない。
+- [ ] 環境固有の絶対パスに依存せず GitHub の接続機能を使える。
+- [ ] 通常の自動試験は実際の GitHub にアクセスしない。
 
 ### 要人間判定（テストで固定できないもの）
 
@@ -689,8 +654,8 @@ M2 では決めず、M3 の設計への入力として記録する（flywheel#65
 - [ ] `0003` の前に作られた対応の Issue にコメントがあれば、初めて観測値を得た取り込みの後、その課題の `kinds` は `upstream_commented` を含む（作成時と同じ扱い＝QH11）
 - [ ] `0003` の前に作られた対応が初めて観測値を得た取り込みの `upstream_observation_change` のエントリは、`before`・`after` に `read_upstream_updated_at` を含む（`before` は `null`）
 - [ ] 記録された fingerprint の版が `2` でない課題（テストで `1:<12桁>` を書き込んだもの）でも、Issue のコメント数が増えれば、取り込みの後の `comments_count` が新しい値になる
-- [ ] `status` の `kinds` の値は `upstream_closed | upstream_missing | out_of_policy | upstream_commented | upstream_updated` の閉集合に限られる（テストで双方向に照合する）
-- [ ] `flywheel mark-read --json` は、§IF / API の形の JSON を標準出力に 1 つだけ出力する（`internal/cli/jsondoc_test.go` の形の照合に `mark-read` を足して検証する）
+- [ ] `status` の `kinds` の値は `upstream_closed | upstream_missing | out_of_policy | upstream_commented | upstream_updated` の閉集合に限られる
+- [ ] `flywheel mark-read --json` は、§IF / API の形の JSON を標準出力に 1 つだけ出力する
 - [ ] （要人間判定）オーナーの環境で、取り込み済みの Issue にコメントを 1 件足した後の `ingest` で、その課題が `status` に `upstream_commented` として出る。あわせて、既存のコメントの本文を編集しただけで Issue の `updated_at` が動くかを記録する（動かなければ既知の限界として §クリティカル設計決定 5 に追記する。コメントの追加・編集は人間が行う）
 
 ### 移管された Issue（2026-09-27 追加。既存の序数を保つため末尾に置く）
@@ -719,7 +684,7 @@ M2 では決めず、M3 の設計への入力として記録する（flywheel#65
 - [ ] `unbind` の後の `ingest` は、その Issue がポリシーに合えば新しい課題を作り（`created`）、元の課題は変わらない。外した Issue は、別の課題に `bind` できる
 - [ ] `unbind` は課題の親子（`challenge_parent`）に触れず、その後の `ingest`（親子の同期を含む）は失敗しない。`export`・`import` は `bind`・`unbind` の後のストアを往復できる
 - [ ] `bind`・`unbind` は承認を作らず、`--relayed` を受け付けない（`usage_error`）。作業ログの本人確認の方式は `none`、経路は `cli`
-- [ ] `bind`・`unbind` の `--json` の成功の出力は `{"challenge": {…}}` である（`internal/cli/jsondoc_test.go` の形の照合に足す）
+- [ ] `bind`・`unbind` の `--json` の成功の出力は `{"challenge": {…}}` である
 - [ ] 偽の `gh` を使った CLI のテストで、`bind`・`unbind` の成功と、拒否のエラーコード（`validation_failed`・`not_found`・`usage_error`・`upstream_unavailable`・`config_not_found`・`config_invalid`）を検証する
 
 ## 決定事項の記録

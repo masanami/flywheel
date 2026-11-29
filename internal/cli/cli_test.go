@@ -3,8 +3,6 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -275,86 +273,16 @@ func TestRun_NonObjectSuccessPayloadBecomesInternalError(t *testing.T) {
 	}
 }
 
-// parseIFAPISignatures は doc の「### IF / API」節の表から、コマンドの
-// Path（空白区切り）ごとの書式を導く。各行の `flywheel …` から、最初の
-// 引数・フラグ（<…>・[…]・(…)・--…）の手前までのトークンを Path とし、残りを
-// 書式とする。1 行に `/` で並ぶ複数のコマンド（approve <OP-ID> / reject <OP-ID>）は
-// それぞれ数え、同じ Path の行が複数あれば書式をすべて返す。
-//
-// 節の区切りは見出しレベル3以下（"#"・"##"・"###"）でだけ判定する。
-// docs/features/m3-invoker-delegation.md の「### IF / API」節は、CLI の表
-// （#81 が足す `runs` を含む）を「#### CLI」というレベル4の小見出しの下に
-// 持つため、レベル4以上の見出しで inSection を落とすと m3 の CLI 表を
-// 読み飛ばしてしまう（m1-core.md の「### IF / API」節にはレベル4の小見出しが
-// 無いため、この変更は m1 の読み取り結果を変えない）。
-func parseIFAPISignatures(t *testing.T, doc string) map[string][]ifAPISignature {
-	t.Helper()
-	out := map[string][]ifAPISignature{}
-	inSection := false
-	for _, line := range strings.Split(doc, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "#") {
-			if headingLevel(trimmed) <= 3 {
-				inSection = trimmed == "### IF / API"
-			}
-			continue
-		}
-		if !inSection || !strings.HasPrefix(trimmed, "|") {
-			continue
-		}
-		// 1 列目だけを取り出す（書式の中の \| は列の区切りではない）。
-		cell := strings.SplitN(strings.ReplaceAll(trimmed[1:], `\|`, "\x00"), "|", 2)[0]
-		cell = strings.ReplaceAll(cell, "\x00", `\|`)
-		for _, part := range strings.Split(cell, "`") {
-			part = strings.TrimSpace(part)
-			if !strings.HasPrefix(part, "flywheel ") {
-				continue
-			}
-			fields := strings.Fields(strings.TrimPrefix(part, "flywheel "))
-			var path []string
-			for _, tok := range fields {
-				if strings.ContainsAny(tok[:1], "<[(-") {
-					break
-				}
-				path = append(path, tok)
-			}
-			if len(path) == 0 {
-				t.Fatalf("no command name in IF/API row: %q", line)
-			}
-			name := strings.Join(path, " ")
-			out[name] = append(out[name], parseIFAPISignature(fields[len(path):]))
-		}
-	}
-	if len(out) == 0 {
-		t.Fatal("IF/API table not found in document")
-	}
-	return out
-}
-
-// headingLevel は trimmed（前後の空白を除いたMarkdownの行）の先頭の "#" の
-// 連続数を返す（見出しでなければ0）。
-func headingLevel(trimmed string) int {
-	n := 0
-	for n < len(trimmed) && trimmed[n] == '#' {
-		n++
-	}
-	return n
-}
-
-// TestRunsCommand_RequiredArgumentsMatchM3IFAPITable は runs コマンドについて
-// TestDefaultCommands_RequiredArgumentsMatchIFAPITable と同じ検査を
+// TestRunsCommand_RequiredArgumentsMatchM3CLIContract は runs コマンドについて
+// TestDefaultCommands_RequiredArgumentsMatchCLIContract と同じ検査を
 // docs/features/m3-invoker-delegation.md に対して行う（m3 の CLI 表は
 // M3 全体〈S1〜S2〉を1つの表にまとめているため、m1 と違い表全体の完全一致は
 // 要求せず、実装済みの `runs` だけを見る。§IF / API「CLI」）。
-func TestRunsCommand_RequiredArgumentsMatchM3IFAPITable(t *testing.T) {
+func TestRunsCommand_RequiredArgumentsMatchM3CLIContract(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "features", "m3-invoker-delegation.md"))
-	if err != nil {
-		t.Fatalf("read m3 spec: %v", err)
-	}
-	sigs, ok := parseIFAPISignatures(t, string(data))["runs"]
+	sigs, ok := expectedCLISignatures("auto")["runs"]
 	if !ok || len(sigs) == 0 {
-		t.Fatal("m3 spec's IF/API table has no `runs` row")
+		t.Fatal("m3 spec's CLI contract has no `runs` row")
 	}
 	want := sigs[0]
 
@@ -363,7 +291,7 @@ func TestRunsCommand_RequiredArgumentsMatchM3IFAPITable(t *testing.T) {
 		t.Fatal("runs is not registered in defaultCommands()")
 	}
 	if cmd.MinPositional != want.minPositional {
-		t.Errorf("runs: MinPositional = %d, IF/API table says %d", cmd.MinPositional, want.minPositional)
+		t.Errorf("runs: MinPositional = %d, CLI contract says %d", cmd.MinPositional, want.minPositional)
 	}
 	got := map[string]bool{}
 	for _, f := range cmd.Flags {
@@ -372,22 +300,18 @@ func TestRunsCommand_RequiredArgumentsMatchM3IFAPITable(t *testing.T) {
 		}
 	}
 	if !reflect.DeepEqual(got, want.required) {
-		t.Errorf("runs: required flags = %v, IF/API table says %v", got, want.required)
+		t.Errorf("runs: required flags = %v, CLI contract says %v", got, want.required)
 	}
 }
 
-// TestCycleCommand_RequiredArgumentsMatchM3IFAPITable は cycle コマンドについて
-// TestRunsCommand_RequiredArgumentsMatchM3IFAPITable と同じ検査を m3 の §IF / API「CLI」の表に
+// TestCycleCommand_RequiredArgumentsMatchM3CLIContract は cycle コマンドについて
+// TestRunsCommand_RequiredArgumentsMatchM3CLIContract と同じ検査を m3 の §IF / API「CLI」の表に
 // 対して行う（`flywheel cycle [--trigger <t>]`。#86）。--trigger は任意で、位置引数は取らない。
-func TestCycleCommand_RequiredArgumentsMatchM3IFAPITable(t *testing.T) {
+func TestCycleCommand_RequiredArgumentsMatchM3CLIContract(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "features", "m3-invoker-delegation.md"))
-	if err != nil {
-		t.Fatalf("read m3 spec: %v", err)
-	}
-	sigs, ok := parseIFAPISignatures(t, string(data))["cycle"]
+	sigs, ok := expectedCLISignatures("auto")["cycle"]
 	if !ok || len(sigs) == 0 {
-		t.Fatal("m3 spec's IF/API table has no `cycle` row")
+		t.Fatal("m3 spec's CLI contract has no `cycle` row")
 	}
 	want := sigs[0]
 
@@ -396,7 +320,7 @@ func TestCycleCommand_RequiredArgumentsMatchM3IFAPITable(t *testing.T) {
 		t.Fatal("cycle is not registered in defaultCommands()")
 	}
 	if cmd.MinPositional != want.minPositional || cmd.MaxPositional != 0 {
-		t.Errorf("cycle: Min/MaxPositional = %d/%d, IF/API table says min %d and no positional argument", cmd.MinPositional, cmd.MaxPositional, want.minPositional)
+		t.Errorf("cycle: Min/MaxPositional = %d/%d, CLI contract says min %d and no positional argument", cmd.MinPositional, cmd.MaxPositional, want.minPositional)
 	}
 	got := map[string]bool{}
 	for _, f := range cmd.Flags {
@@ -405,7 +329,7 @@ func TestCycleCommand_RequiredArgumentsMatchM3IFAPITable(t *testing.T) {
 		}
 	}
 	if !reflect.DeepEqual(got, want.required) {
-		t.Errorf("cycle: required flags = %v, IF/API table says %v", got, want.required)
+		t.Errorf("cycle: required flags = %v, CLI contract says %v", got, want.required)
 	}
 	var trigger *flagDef
 	for i := range cmd.Flags {
@@ -418,17 +342,13 @@ func TestCycleCommand_RequiredArgumentsMatchM3IFAPITable(t *testing.T) {
 	}
 }
 
-// TestOpExecCommand_MatchesM45IFAPITable は、`op exec` の名前と書式（位置引数は任意の 1 つ・
+// TestOpExecCommand_MatchesM45CLIContract は、`op exec` の名前と書式（位置引数は任意の 1 つ・
 // 必須のフラグなし）が m4.5 の §IF / API の表のとおりであることを確かめる。
-func TestOpExecCommand_MatchesM45IFAPITable(t *testing.T) {
+func TestOpExecCommand_MatchesM45CLIContract(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "features", "m4.5-learning-and-self-improvement.md"))
-	if err != nil {
-		t.Fatalf("read m4.5 spec: %v", err)
-	}
-	sigs, ok := parseIFAPISignatures(t, string(data))["op exec"]
+	sigs, ok := expectedCLISignatures("learning")["op exec"]
 	if !ok || len(sigs) != 1 {
-		t.Fatalf("m4.5 spec's IF/API table has %d `op exec` rows, want 1", len(sigs))
+		t.Fatalf("m4.5 spec's CLI contract has %d `op exec` rows, want 1", len(sigs))
 	}
 	want := sigs[0]
 
@@ -437,7 +357,7 @@ func TestOpExecCommand_MatchesM45IFAPITable(t *testing.T) {
 		t.Fatal("op exec is not registered in defaultCommands()")
 	}
 	if cmd.MinPositional != want.minPositional || cmd.MaxPositional != 1 {
-		t.Errorf("op exec: Min/MaxPositional = %d/%d, IF/API table says min %d and one optional <OP-ID>", cmd.MinPositional, cmd.MaxPositional, want.minPositional)
+		t.Errorf("op exec: Min/MaxPositional = %d/%d, CLI contract says min %d and one optional <OP-ID>", cmd.MinPositional, cmd.MaxPositional, want.minPositional)
 	}
 	got := map[string]bool{}
 	for _, f := range cmd.Flags {
@@ -446,98 +366,59 @@ func TestOpExecCommand_MatchesM45IFAPITable(t *testing.T) {
 		}
 	}
 	if !reflect.DeepEqual(got, want.required) {
-		t.Errorf("op exec: required flags = %v, IF/API table says %v", got, want.required)
+		t.Errorf("op exec: required flags = %v, CLI contract says %v", got, want.required)
 	}
 }
 
-// TestDepCommands_MatchM45IFAPITable は、`dep add`・`dep rm` の名前と書式（依存元 1 つと依存先 1 つ以上の
+// TestDepCommands_MatchM45CLIContract は、`dep add`・`dep rm` の名前と書式（依存元 1 つと依存先 1 つ以上の
 // 位置引数・必須のフラグなし）が m4.5 の §IF / API の表のとおりであることを確かめる。
-func TestDepCommands_MatchM45IFAPITable(t *testing.T) {
+func TestDepCommands_MatchM45CLIContract(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "features", "m4.5-learning-and-self-improvement.md"))
-	if err != nil {
-		t.Fatalf("read m4.5 spec: %v", err)
-	}
-	sigs := parseIFAPISignatures(t, string(data))
+	sigs := expectedCLISignatures("learning")
 	for _, name := range []string{"dep add", "dep rm"} {
 		rows, ok := sigs[name]
 		if !ok || len(rows) != 1 {
-			t.Fatalf("m4.5 spec's IF/API table has %d `%s` rows, want 1", len(rows), name)
+			t.Fatalf("m4.5 spec's CLI contract has %d `%s` rows, want 1", len(rows), name)
 		}
 		cmd, ok := registeredCommands()[name]
 		if !ok {
 			t.Fatalf("%s is not registered in defaultCommands()", name)
 		}
 		if cmd.MinPositional != rows[0].minPositional || cmd.MaxPositional != UnlimitedPositional {
-			t.Errorf("%s: Min/MaxPositional = %d/%d, IF/API table says min %d and no upper limit", name, cmd.MinPositional, cmd.MaxPositional, rows[0].minPositional)
+			t.Errorf("%s: Min/MaxPositional = %d/%d, CLI contract says min %d and no upper limit", name, cmd.MinPositional, cmd.MaxPositional, rows[0].minPositional)
 		}
 		if len(rows[0].required) != 0 || len(cmd.Flags) != 0 {
-			t.Errorf("%s: flags = %v, IF/API table says required %v (want none)", name, cmd.Flags, rows[0].required)
+			t.Errorf("%s: flags = %v, CLI contract says required %v (want none)", name, cmd.Flags, rows[0].required)
 		}
 	}
 }
 
-// TestBindUnbindCommands_MatchM2IFAPITable は、`bind`・`unbind` の名前と書式（`bind` は課題と Issue の 2 つ、
+// TestBindUnbindCommands_MatchM2CLIContract は、`bind`・`unbind` の名前と書式（`bind` は課題と Issue の 2 つ、
 // `unbind` は課題の 1 つの位置引数・必須のフラグなし）が m2 の §IF / API の表のとおりであることを確かめる。
-func TestBindUnbindCommands_MatchM2IFAPITable(t *testing.T) {
+func TestBindUnbindCommands_MatchM2CLIContract(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "features", "m2-github-issue-ingest.md"))
-	if err != nil {
-		t.Fatalf("read m2 spec: %v", err)
-	}
-	sigs := parseIFAPISignatures(t, string(data))
+	sigs := expectedCLISignatures("ingest")
 	for name, positional := range map[string]int{"bind": 2, "unbind": 1} {
 		rows, ok := sigs[name]
 		if !ok || len(rows) != 1 {
-			t.Fatalf("m2 spec's IF/API table has %d `%s` rows, want 1", len(rows), name)
+			t.Fatalf("m2 spec's CLI contract has %d `%s` rows, want 1", len(rows), name)
 		}
 		cmd, ok := registeredCommands()[name]
 		if !ok {
 			t.Fatalf("%s is not registered in defaultCommands()", name)
 		}
 		if rows[0].minPositional != positional || cmd.MinPositional != positional || cmd.MaxPositional != positional {
-			t.Errorf("%s: Min/MaxPositional = %d/%d, IF/API table says min %d, want exactly %d", name, cmd.MinPositional, cmd.MaxPositional, rows[0].minPositional, positional)
+			t.Errorf("%s: Min/MaxPositional = %d/%d, CLI contract says min %d, want exactly %d", name, cmd.MinPositional, cmd.MaxPositional, rows[0].minPositional, positional)
 		}
 		if len(rows[0].required) != 0 || len(cmd.Flags) != 0 {
-			t.Errorf("%s: flags = %v, IF/API table says required %v (want none)", name, cmd.Flags, rows[0].required)
+			t.Errorf("%s: flags = %v, CLI contract says required %v (want none)", name, cmd.Flags, rows[0].required)
 		}
 	}
 }
 
-// TestClassifyCommand_RequiredArgumentsMatchM1AndM3IFAPIFormats は、
-// ifAPISkipCommands で汎用比較から外した classify について、m1・m3 それぞれの
-// 書式が仕様書のとおりであること（m1 の行を書き換えていないこと）と、登録表の
-// 宣言がその両方を受け付ける形（--auto が MinPositional を 0 に緩め、
-// priority/auto が OneOfGroups の組であること）になっていることを検査する
-// （#84）。
-func TestClassifyCommand_RequiredArgumentsMatchM1AndM3IFAPIFormats(t *testing.T) {
+// classify の手動・自動の入力契約を、登録された引数の規則で確かめる。
+func TestClassifyCommand_AutoAndManualArguments(t *testing.T) {
 	t.Parallel()
-	m1Data, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "features", "m1-core.md"))
-	if err != nil {
-		t.Fatalf("read m1 spec: %v", err)
-	}
-	m1Sigs, ok := parseIFAPISignatures(t, string(m1Data))["classify"]
-	if !ok || len(m1Sigs) == 0 {
-		t.Fatal("m1 spec's IF/API table has no `classify` row")
-	}
-	m1Sig := m1Sigs[0]
-	if m1Sig.minPositional != 1 || !m1Sig.required["priority"] {
-		t.Errorf("m1 classify signature = %+v, want minPositional=1 required={priority:true} (the m1 手動 form must still be documented)", m1Sig)
-	}
-
-	m3Data, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "features", "m3-invoker-delegation.md"))
-	if err != nil {
-		t.Fatalf("read m3 spec: %v", err)
-	}
-	m3Sigs, ok := parseIFAPISignatures(t, string(m3Data))["classify"]
-	if !ok || len(m3Sigs) == 0 {
-		t.Fatal("m3 spec's IF/API table has no `classify` row")
-	}
-	m3Sig := m3Sigs[0]
-	if m3Sig.minPositional != 0 || !m3Sig.required["auto"] {
-		t.Errorf("m3 classify signature = %+v, want minPositional=0 required={auto:true} (the --auto [<C-ID>] form)", m3Sig)
-	}
-
 	cmd, ok := registeredCommands()["classify"]
 	if !ok {
 		t.Fatal("classify is not registered in defaultCommands()")
@@ -569,40 +450,9 @@ func TestClassifyCommand_RequiredArgumentsMatchM1AndM3IFAPIFormats(t *testing.T)
 	}
 }
 
-// TestPlanCommand_RequiredArgumentsMatchM1AndM3IFAPIFormats は、
-// ifAPISkipCommands で汎用比較から外した plan について、m1・m3 それぞれの書式が
-// 仕様書のとおりであること（m1 の行を書き換えていないこと）と、登録表の宣言が
-// その両方を受け付ける形（--auto が MinPositional を 0 に緩め、file/stdin/auto が
-// OneOfGroups の組であること）になっていることを検査する（#85。classify の
-// TestClassifyCommand_RequiredArgumentsMatchM1AndM3IFAPIFormats と同じ形）。
-func TestPlanCommand_RequiredArgumentsMatchM1AndM3IFAPIFormats(t *testing.T) {
+// plan の手動・自動の入力契約を、登録された引数の規則で確かめる。
+func TestPlanCommand_AutoAndManualArguments(t *testing.T) {
 	t.Parallel()
-	m1Data, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "features", "m1-core.md"))
-	if err != nil {
-		t.Fatalf("read m1 spec: %v", err)
-	}
-	m1Sigs, ok := parseIFAPISignatures(t, string(m1Data))["plan"]
-	if !ok || len(m1Sigs) == 0 {
-		t.Fatal("m1 spec's IF/API table has no `plan` row")
-	}
-	m1Sig := m1Sigs[0]
-	if m1Sig.minPositional != 1 || !reflect.DeepEqual(m1Sig.oneOf, []string{"file/stdin"}) {
-		t.Errorf("m1 plan signature = %+v, want minPositional=1 oneOf=[file/stdin] (the m1 手動 form must still be documented)", m1Sig)
-	}
-
-	m3Data, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "features", "m3-invoker-delegation.md"))
-	if err != nil {
-		t.Fatalf("read m3 spec: %v", err)
-	}
-	m3Sigs, ok := parseIFAPISignatures(t, string(m3Data))["plan"]
-	if !ok || len(m3Sigs) == 0 {
-		t.Fatal("m3 spec's IF/API table has no `plan` row")
-	}
-	m3Sig := m3Sigs[0]
-	if m3Sig.minPositional != 0 || !m3Sig.required["auto"] {
-		t.Errorf("m3 plan signature = %+v, want minPositional=0 required={auto:true} (the --auto [<C-ID>] form)", m3Sig)
-	}
-
 	cmd, ok := registeredCommands()["plan"]
 	if !ok {
 		t.Fatal("plan is not registered in defaultCommands()")
@@ -633,36 +483,9 @@ func TestPlanCommand_RequiredArgumentsMatchM1AndM3IFAPIFormats(t *testing.T) {
 	}
 }
 
-// TestVerifyCommand_RequiredArgumentsMatchM1AndM3IFAPIFormats は、ifAPISkipCommands で汎用比較から
-// 外した verify について、m1・m3 それぞれの書式が仕様書のとおりであることと、登録表の宣言がその両方を
-// 受け付ける形（--auto が MinPositional を 0 に緩め、result/auto が OneOfGroups の組であること）に
-// なっていることを検査する（classify・plan と同じ形）。
-func TestVerifyCommand_RequiredArgumentsMatchM1AndM3IFAPIFormats(t *testing.T) {
+// verify の手動・自動の入力契約を、登録された引数の規則で確かめる。
+func TestVerifyCommand_AutoAndManualArguments(t *testing.T) {
 	t.Parallel()
-	m1Data, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "features", "m1-core.md"))
-	if err != nil {
-		t.Fatalf("read m1 spec: %v", err)
-	}
-	m1Sigs, ok := parseIFAPISignatures(t, string(m1Data))["verify"]
-	if !ok || len(m1Sigs) == 0 {
-		t.Fatal("m1 spec's IF/API table has no `verify` row")
-	}
-	if m1Sig := m1Sigs[0]; m1Sig.minPositional != 1 || !m1Sig.required["result"] {
-		t.Errorf("m1 verify signature = %+v, want minPositional=1 required={result:true} (the m1 手動 form must still be documented)", m1Sig)
-	}
-
-	m3Data, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "features", "m3-invoker-delegation.md"))
-	if err != nil {
-		t.Fatalf("read m3 spec: %v", err)
-	}
-	m3Sigs, ok := parseIFAPISignatures(t, string(m3Data))["verify"]
-	if !ok || len(m3Sigs) == 0 {
-		t.Fatal("m3 spec's IF/API table has no `verify` row")
-	}
-	if m3Sig := m3Sigs[0]; m3Sig.minPositional != 0 || !m3Sig.required["auto"] {
-		t.Errorf("m3 verify signature = %+v, want minPositional=0 required={auto:true} (the --auto [<C-ID>] form)", m3Sig)
-	}
-
 	cmd, ok := registeredCommands()["verify"]
 	if !ok {
 		t.Fatal("verify is not registered in defaultCommands()")
@@ -701,43 +524,6 @@ type ifAPISignature struct {
 	oneOf         []string // 組ごとにフラグ名を "/" で結合したもの
 }
 
-// parseIFAPISignature は `flywheel <path…> <書式>` の書式部分を読む。[…] の中は
-// 任意なので読み飛ばし、(… | …) の中のフラグはちょうど 1 つを要求する組とする。
-func parseIFAPISignature(tokens []string) ifAPISignature {
-	sig := ifAPISignature{required: map[string]bool{}}
-	optionalDepth := 0
-	var group []string
-	inGroup, prevFlag := false, false
-	for _, tok := range tokens {
-		opens, closes := strings.Count(tok, "["), strings.Count(tok, "]")
-		if optionalDepth == 0 && opens == 0 {
-			if strings.HasPrefix(tok, "(") {
-				inGroup, group = true, nil
-			}
-			word := strings.Trim(tok, "()")
-			switch {
-			case strings.HasPrefix(word, "--"):
-				if inGroup {
-					group = append(group, strings.TrimPrefix(word, "--"))
-				} else {
-					sig.required[strings.TrimPrefix(word, "--")] = true
-				}
-				prevFlag = true
-			case strings.HasPrefix(word, "<") && !prevFlag:
-				sig.minPositional++
-			default:
-				prevFlag = false
-			}
-			if inGroup && strings.HasSuffix(tok, ")") {
-				inGroup = false
-				sig.oneOf = append(sig.oneOf, strings.Join(group, "/"))
-			}
-		}
-		optionalDepth += opens - closes
-	}
-	return sig
-}
-
 // ifAPIRequiredFlagExceptions は §IF / API の書式では必須に見えるが、省略を
 // usage_error ではなく validation_failed にすると仕様で決まっているフラグ
 // （commands.go の該当箇所のコメントを参照）。
@@ -753,33 +539,29 @@ var ifAPIRequiredFlagExceptions = map[string]map[string]bool{
 // `--auto [<C-ID>]` の呼び出し形を足した。m1 の書式〈`<C-ID> --priority
 // <P0|P1|P2>`〉と m3 の書式〈`--auto [<C-ID>]`〉のどちらも受け付けるように
 // なり、単一の Required／OneOfGroups の宣言では m1 単独の書式と一致しない）。
-// これらは TestDefaultCommands_RequiredArgumentsMatchIFAPITable の対象から
+// これらは TestDefaultCommands_RequiredArgumentsMatchCLIContract の対象から
 // 除き、専用のテスト
-// （TestClassifyCommand_RequiredArgumentsMatchM1AndM3IFAPIFormats）で m1・m3
+// （TestClassifyCommand_AutoAndManualArguments）で m1・m3
 // 両方の書式に対して個別に検証する。
 var ifAPISkipCommands = map[string]bool{
 	"classify": true,
 	// #85: `plan` にも m3 の `--auto [<C-ID>]` の書式が足された（classify と同じ
-	// 理由）。専用のテスト TestPlanCommand_RequiredArgumentsMatchM1AndM3IFAPIFormats
+	// 理由）。専用のテスト TestPlanCommand_AutoAndManualArguments
 	// で両方の書式に対して個別に検証する。
 	"plan": true,
 	// S2: `verify` にも m3 の `--auto [<C-ID>]` の書式が足された（classify と同じ理由）。専用のテスト
-	// TestVerifyCommand_RequiredArgumentsMatchM1AndM3IFAPIFormats で両方の書式に対して個別に検証する。
+	// TestVerifyCommand_AutoAndManualArguments で両方の書式に対して個別に検証する。
 	"verify": true,
 }
 
-// TestDefaultCommands_RequiredArgumentsMatchIFAPITable は、登録表の必須の宣言
+// TestDefaultCommands_RequiredArgumentsMatchCLIContract は、登録表の必須の宣言
 // （MinPositional・Required・OneOfGroups）が §IF / API の書式と一致することを
 // 検査する。AC-77 の「必須引数の欠落」の列挙（allcommands_test.go の
 // missingRequiredVariants）は登録表の宣言から導くため、宣言から Required が
 // 落ちると列挙ごと消えて気付けない。その根元を仕様書に結び付ける。
-func TestDefaultCommands_RequiredArgumentsMatchIFAPITable(t *testing.T) {
+func TestDefaultCommands_RequiredArgumentsMatchCLIContract(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "features", "m1-core.md"))
-	if err != nil {
-		t.Fatalf("read spec: %v", err)
-	}
-	specSigs := parseIFAPISignatures(t, string(data))
+	specSigs := expectedCLISignatures("base")
 	for _, cmd := range defaultCommands() {
 		name := strings.Join(cmd.Path, " ")
 		if ifAPISkipCommands[name] {
@@ -787,14 +569,14 @@ func TestDefaultCommands_RequiredArgumentsMatchIFAPITable(t *testing.T) {
 		}
 		sigs, ok := specSigs[name]
 		if !ok {
-			continue // TestDefaultCommands_MatchIFAPITable が落とす
+			continue // TestDefaultCommands_MatchCLIContract が落とす
 		}
 		for _, want := range sigs {
 			for flag := range ifAPIRequiredFlagExceptions[name] {
 				delete(want.required, flag)
 			}
 			if cmd.MinPositional != want.minPositional {
-				t.Errorf("%s: MinPositional = %d, IF/API table says %d", name, cmd.MinPositional, want.minPositional)
+				t.Errorf("%s: MinPositional = %d, CLI contract says %d", name, cmd.MinPositional, want.minPositional)
 			}
 			got := map[string]bool{}
 			for _, f := range cmd.Flags {
@@ -803,31 +585,27 @@ func TestDefaultCommands_RequiredArgumentsMatchIFAPITable(t *testing.T) {
 				}
 			}
 			if !reflect.DeepEqual(got, want.required) {
-				t.Errorf("%s: required flags = %v, IF/API table says %v", name, got, want.required)
+				t.Errorf("%s: required flags = %v, CLI contract says %v", name, got, want.required)
 			}
 			var gotOneOf []string
 			for _, g := range cmd.OneOfGroups {
 				gotOneOf = append(gotOneOf, strings.Join(g, "/"))
 			}
 			if !reflect.DeepEqual(gotOneOf, want.oneOf) {
-				t.Errorf("%s: OneOfGroups = %v, IF/API table says %v", name, gotOneOf, want.oneOf)
+				t.Errorf("%s: OneOfGroups = %v, CLI contract says %v", name, gotOneOf, want.oneOf)
 			}
 		}
 	}
 }
 
-// TestDefaultCommands_MatchIFAPITable は登録表（defaultCommands()）のコマンドの
+// TestDefaultCommands_MatchCLIContract は登録表（defaultCommands()）のコマンドの
 // 集合が、仕様書 §IF / API の表から導いた集合と一致することを検査する。
 // 横断の列挙テスト（allcommands_test.go など）はすべて登録表を起点にするため、
 // 登録表と仕様書をつなぐこの検査も手書きの一覧を持たない。
-func TestDefaultCommands_MatchIFAPITable(t *testing.T) {
+func TestDefaultCommands_MatchCLIContract(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "features", "m1-core.md"))
-	if err != nil {
-		t.Fatalf("read spec: %v", err)
-	}
 	wantSet := map[string]bool{}
-	for name := range parseIFAPISignatures(t, string(data)) {
+	for name := range expectedCLISignatures("base") {
 		wantSet[name] = true
 	}
 	// #81: m3-invoker-delegation.md §IF / API「CLI」の表は M3 全体（S1〜S2）の
@@ -839,7 +617,7 @@ func TestDefaultCommands_MatchIFAPITable(t *testing.T) {
 	// （残りの行との整合は、それぞれを実装するチケットが同種の検査を足す）。
 	wantSet["runs"] = true
 	// #86: 同じ理由で、実装済みの `cycle` を個別に足す（書式は
-	// TestCycleCommand_RequiredArgumentsMatchM3IFAPITable が m3 の表と照合する）。
+	// TestCycleCommand_RequiredArgumentsMatchM3CLIContract が m3 の表と照合する）。
 	wantSet["cycle"] = true
 	// #101: 同じ理由で、実装済みの `slot clear` を個別に足す。
 	wantSet["slot clear"] = true
@@ -848,26 +626,26 @@ func TestDefaultCommands_MatchIFAPITable(t *testing.T) {
 	// #105: 同じ理由で、実装済みの `budget` を個別に足す。
 	wantSet["budget"] = true
 	// M4.5 S1（#310）: 同じ理由で、実装済みの `op exec` を個別に足す（書式は
-	// TestOpExecCommand_MatchesM45IFAPITable が m4.5 の表と照合する）。
+	// TestOpExecCommand_MatchesM45CLIContract が m4.5 の表と照合する）。
 	wantSet["op exec"] = true
 	// M4.5 S2: 同じ理由で、実装済みの `dep add`・`dep rm` を個別に足す（書式は
-	// TestDepCommands_MatchM45IFAPITable が m4.5 の表と照合する）。
+	// TestDepCommands_MatchM45CLIContract が m4.5 の表と照合する）。
 	wantSet["dep add"] = true
 	wantSet["dep rm"] = true
 	// 課題と Issue の紐づけ: 同じ理由で、実装済みの `bind`・`unbind` を個別に足す（書式は
-	// TestBindUnbindCommands_MatchM2IFAPITable が m2 の表と照合する）。
+	// TestBindUnbindCommands_MatchM2CLIContract が m2 の表と照合する）。
 	wantSet["bind"] = true
 	wantSet["unbind"] = true
 	// M4.5 S3: 同じ理由で、実装済みの `metrics` を個別に足す（`--compare` は S4 で足した）。
 	wantSet["metrics"] = true
-	// M4.5 S3: 同じ理由で、実装済みの `learn` を個別に足す（書式は TestLearnCommand_MatchesM45IFAPITable が m4.5 の表と照合する）。
+	// M4.5 S3: 同じ理由で、実装済みの `learn` を個別に足す（書式は TestLearnCommand_MatchesM45CLIContract が m4.5 の表と照合する）。
 	wantSet["learn"] = true
-	// M4.5 S4: 同じ理由で、実装済みの `improve` を個別に足す（書式は TestImproveCommand_MatchesM45IFAPITable が m4.5 の表と照合する）。
+	// M4.5 S4: 同じ理由で、実装済みの `improve` を個別に足す（書式は TestImproveCommand_MatchesM45CLIContract が m4.5 の表と照合する）。
 	wantSet["improve"] = true
-	// M4.5 S4: 同じ理由で、実装済みの `withdraw` を個別に足す（書式は TestWithdrawCommand_MatchesM45IFAPITable が m4.5 の表と照合する）。
+	// M4.5 S4: 同じ理由で、実装済みの `withdraw` を個別に足す（書式は TestWithdrawCommand_MatchesM45CLIContract が m4.5 の表と照合する）。
 	wantSet["withdraw"] = true
 	// M5 S1: 同じ理由で、実装済みの `export`・`import` を個別に足す（書式は
-	// TestExportImportCommands_MatchM5IFAPITable が m5 の表と照合する）。
+	// TestExportImportCommands_MatchM5CLIContract が m5 の表と照合する）。
 	wantSet["export"] = true
 	wantSet["import"] = true
 	// core の見直し S4a: 同じ理由で、実装済みの `cycle status`・`cycle stop` を個別に足す
@@ -876,6 +654,7 @@ func TestDefaultCommands_MatchIFAPITable(t *testing.T) {
 	wantSet["cycle stop"] = true
 	// 区切り S3a: 同じ理由で、`requirement create` を個別に足す（仕様は docs/features/request-to-plan-s3.md の「画面・API設計」）。
 	wantSet["requirement create"] = true
+	wantSet["close-issue"] = true
 	// 失敗の保留の「引き取る」: 同じ理由で、`task mark-done` を個別に足す。
 	wantSet["task mark-done"] = true
 	gotSet := map[string]bool{}
@@ -891,12 +670,12 @@ func TestDefaultCommands_MatchIFAPITable(t *testing.T) {
 	}
 	for path := range wantSet {
 		if !gotSet[path] {
-			t.Errorf("IF/API table command %q is not registered in defaultCommands()", path)
+			t.Errorf("CLI contract command %q is not registered in defaultCommands()", path)
 		}
 	}
 	for path := range gotSet {
 		if !wantSet[path] {
-			t.Errorf("defaultCommands() has %q which is not in the IF/API table", path)
+			t.Errorf("defaultCommands() has %q which is not in the CLI contract", path)
 		}
 	}
 }

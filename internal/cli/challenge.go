@@ -370,6 +370,10 @@ func challengeDetailText(d *core.ChallengeDetail) string {
 	fmt.Fprintf(&b, "依存先:        %s\n", textOrDash(joinOrNil(deps)))
 	fmt.Fprintf(&b, "依存元:        %s\n", textOrDash(joinOrNil(d.Dependents)))
 	writeRequirement(&b, d.Requirement)
+	writeIssueLifecycle(&b, d.IssueLifecycle)
+	if d.Requirement != nil {
+		writeIssueLifecycle(&b, d.Requirement.IssueLifecycle)
+	}
 	writeSliceSplit(&b, d.SliceSplit)
 	fmt.Fprintf(&b, "統合先:        %s\n", usesIntegrationText(d.UsesIntegration))
 	if d.IntegrationRef != nil {

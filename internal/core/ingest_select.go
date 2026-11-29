@@ -45,7 +45,7 @@ type IngestScan struct {
 // 解決できていない（resolved=false）取り込み元の Issue は常に false。
 // taken のキーは上流の応答の正規の表記（記録どうしの比べ方は取り込みと同じ）。
 func isIngestable(src SourceEntry, selfAssignees map[string]bool, resolved bool, issue UpstreamIssue, taken map[string]bool) bool {
-	if !resolved || taken[issue.ExternalKey] {
+	if !resolved || issueTaken(taken, issue) {
 		return false
 	}
 	return issueMatchesAssigneePolicy(src.Policy(), selfAssignees, issue.Assignees)
@@ -76,7 +76,19 @@ func loadTakenExternalKeys(ctx context.Context, q interface {
 			return nil, err
 		}
 	}
-	return taken, nil
+	rows, err := q.QueryContext(ctx, `SELECT marker FROM challenge_issue WHERE create_state IN ('pending','creating','retrying','skipped')`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var marker string
+		if err := rows.Scan(&marker); err != nil {
+			return nil, err
+		}
+		taken[marker] = true
+	}
+	return taken, rows.Err()
 }
 
 // ScanIngestable は sources（宣言の取り込み元の全部）の開いている Issue を読み、
@@ -336,7 +348,7 @@ specLoop:
 		}
 		out.Ingested = out.Ingested[:0]
 		for i, c := range chosen {
-			if taken[c.Issue.ExternalKey] {
+			if issueTaken(taken, c.Issue) {
 				return fmt.Errorf("%w: %s became a challenge or a child after the upstream was read", ErrValidation, c.Issue.ExternalKey)
 			}
 			sb, err := insertIngestedChallenge(ctx, tx, rec, c.Source, c.Issue)
@@ -348,7 +360,7 @@ specLoop:
 				return fmt.Errorf("core: ingest: malformed challenge id %q", sb.ChallengeID)
 			}
 			for _, kid := range planned[i] {
-				if taken[kid.cand.Issue.ExternalKey] {
+				if issueTaken(taken, kid.cand.Issue) {
 					return fmt.Errorf("%w: %s became a challenge or a child after the upstream was read", ErrValidation, kid.cand.Issue.ExternalKey)
 				}
 				if err := insertSourceChild(ctx, tx, rec.at, cid, kid.cand.Source.ID, kid.cand.Issue, kid.parentKey); err != nil {
@@ -369,4 +381,16 @@ specLoop:
 		return nil, err
 	}
 	return out, nil
+}
+
+func issueTaken(taken map[string]bool, issue UpstreamIssue) bool {
+	if taken[issue.ExternalKey] {
+		return true
+	}
+	for key := range taken {
+		if strings.HasPrefix(key, "<!-- flywheel-issue:") && strings.Contains(issue.Body, key) {
+			return true
+		}
+	}
+	return false
 }

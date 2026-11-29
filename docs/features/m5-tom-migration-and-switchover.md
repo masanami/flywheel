@@ -239,8 +239,7 @@ M5 は、旧 claude-flywheel の run-cycle で周を回しているエージェ�
 
 ## 技術的な制約・方針
 
-- 変更対象（S1）: `internal/core`（書き出しと再構築・`backup` の段・コミットの IF）・`internal/cli`（`export`・`import`・`cycle` の段）・`internal/adapters/git`（コミットの実装）・`internal/core/coretest`（往復のフィクスチャ）。マイグレーションは足さない。新しいパッケージは置かない（CLAUDE.md §新規ファイルの置き場）。
-- `backup` の段の `git` の起動は、core に新しい IF（スロットの `SlotGit` とは別）を定義し、`internal/cli` が `internal/adapters/git` の実装を組み立てて core へ渡す（既存の adapter と同じ注入の向き）【仮定】。`CLAUDE.md` のモジュール表の `internal/adapters/git` の責務を、パス指定のコミット（push なし・`add -A` なし）まで広げる。
+- 書き出しと再構築、サイクルのバックアップは本体の責務とする。Git 操作は接続の境界を通し、指定のパスだけをコミットする（push なし・全ファイルの一括追加なし）。
 - S2〜S4 はコードの変更を伴わない手順で、変更するのは移すワークスペース（宣言・`.gitignore`・`CLAUDE.md`・ポジション・`legacy/`）と GitHub の設定（アーカイブ）である。
 - 旧 claude-flywheel は変更しない（D2 の保守モード。期待の一覧の投影は既存の `ledger-index.rb` をそのまま使う）。
 
@@ -273,7 +272,6 @@ M5 は、旧 claude-flywheel の run-cycle で周を回しているエージェ�
 - **採用案**: `cycle` の最後の段 `backup` が、書き出しと `memory_dir` だけをパス指定でコミットする。push しない。
 - **理由**: D10 は書き出しの定期的なコミットを求めている。人の手に任せると、旧側で周ごとに自動で行っていたコミットが止まり、ストアが単一障害点になる。パスを閉じた集合に限るので、オーナーの未コミットの変更を巻き込まない。
 - **代替案**: B: core は書き出しだけを書き、コミットは人か対話のセッションが行う（コミットが滞る）／C: `flywheel export --commit` を人が呼ぶ（B と同じく滞る）。
-- **影響範囲**: `cycle` の段の閉集合（M3・M4.5）・core のコミットの IF・`internal/adapters/git`。
 
 ## 機能全体の設計
 
@@ -302,9 +300,7 @@ SQLite の値は、INTEGER を JSON の整数、REAL を数、TEXT を文字列�
 
 `cycle --json` の `phases` の最後の要素は `{"phase": "backup", "skipped": false, "result": {"outcome": <閉集合>, "commit": <SHA か null>, "detail": <文字列か null>}}` とする（`failed` と `ignored` は `detail` に理由を持つ）。`ignored` は「書き出しをコミットしなかった」ことを表し、記憶をコミットしたかは `commit` が `null` かどうかで読む。
 
-### 実装計画（チケット分解の見通し）
-
-S1: 1. `export`／`import` と往復のテスト（すべての表に行を持つストアを作るフィクスチャを `internal/core/coretest` に足す）→ 2. `cycle` の `backup` の段（`internal/cli/cycle_closedsets_test.go` が読む行を M4.5 の AC から本仕様の段の順の項目へ移す）・core のコミットの IF と `internal/adapters/git` の実装・`CLAUDE.md` のモジュール表。1 → 2。
+### 移行手順の順序
 
 S2（手順）: 1. 旧側と両立する変更（宣言と `.gitignore`）→ 2. 最後の旧周 → 3. 期待の一覧の保存 → 4. 旧側を止める → 5. `CLAUDE.md` とポジションの書き直し → 6. 新しいストア・移行・承認し直し → 7. 照らし合わせ → 8. `export` とコミット → 9. 最初の `cycle`。`CLAUDE.md` の書き直しと `legacy/` への移動は、旧 run-cycle が読むので 2 の前に行わない。
 
@@ -402,14 +398,14 @@ M5 の完了の目安（設計書 §17）のうち、「Tom が新しい flywhee
 - [ ] コミットに失敗したとき（ワークスペースに失敗する pre-commit フックを置く）、`outcome` が `failed` で、`detail` が空でない文字列である
 - [ ] 書き出しの書き込みに失敗したとき（`.flywheel/export.json` の場所にディレクトリを置く）、`outcome` が `failed` で、`detail` が空でない文字列である
 - [ ] ほかの段が成功する周で `backup` の段だけが `failed` のとき、`cycle` の終了コードは 0 である
-- [ ] 【AC-38a】`backup` の段の git が期限（120 秒）を過ぎても終わらないとき、`outcome` が `failed` で `detail` が `timeout` を含み、周は `completed` で閉じて排他を解放する（core のテストは期限を短くして確かめる）
+- [ ] 【AC-38a】`backup` の段の git が期限（120 秒）を過ぎても終わらないとき、`outcome` が `failed` で `detail` が `timeout` を含み、周は `completed` で閉じて排他を解放する
 - [ ] 【AC-38b】detached HEAD・rebase の途中・merge の途中・cherry-pick の途中・revert の途中のワークスペースで、書き出しに差があっても、コミットを作らず、`outcome` が `failed` で `detail` が理由を含む
 - [ ] 【AC-38c】作業ログの記録だけが失敗しても、`cycle` はエラーを返さず、`phases` の最後の要素が `backup` の結果を持ち、`detail` に記録の失敗がある
 - [ ] 【AC-38d】ワークスペースの外を指す `memory_dir`（絶対パス・`../x`・`a/../../x`）の宣言は `config_invalid` で、周を始めない
 
 ### ストアと構造
 
-- [ ] `internal/core` は `internal/adapters` を import しない（`depcheck_test.go` が通る）
+- [ ] 本体は外部接続の実装へ直接依存しない。
 - [ ] `make check` が通る
 
 ### S2: 旧側の片付けと停止

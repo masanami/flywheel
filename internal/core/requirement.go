@@ -83,6 +83,7 @@ type Requirement struct {
 
 // RequirementDetail は課題の詳細が持つ要求の記録。
 type RequirementDetail struct {
+	IssueLifecycle *IssueLifecycle
 	Requirement
 	// Challenges は要求の記録を指す課題（ID の昇順。取り下げた元の課題を含まない。無ければ空のスライス）。
 	Challenges []RequirementChallenge
@@ -288,7 +289,8 @@ func loadChallengeRequirement(ctx context.Context, tx *sql.Tx, cid int64) (*Requ
 	if err != nil {
 		return nil, err
 	}
-	return d, nil
+	d.IssueLifecycle, err = loadIssueLifecycle(ctx, tx, id, true)
+	return d, err
 }
 
 // loadSliceSplit は課題 cid の区切りを分ける記録を読む。記録が無ければ nil。

@@ -316,6 +316,8 @@ func (s *Store) progressFingerprint(ctx context.Context) (string, error) {
 			`SELECT 'o', id, state FROM operation ORDER BY id`,
 			`SELECT 'h', id, COALESCE(answered_at, '') || '|' || COALESCE(closed_at, '') FROM hold ORDER BY id`,
 			`SELECT 's', challenge_id, state FROM slice_split ORDER BY challenge_id`,
+			`SELECT 'ci', challenge_id, create_state || '|' || create_failures || '|' || close_state || '|' || close_failures FROM challenge_issue ORDER BY challenge_id`,
+			`SELECT 'ri', requirement_id, close_state || '|' || close_failures FROM requirement_issue ORDER BY requirement_id`,
 		}
 		for _, q := range queries {
 			rs, err := tx.QueryContext(ctx, q)

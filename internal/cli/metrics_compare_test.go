@@ -31,7 +31,7 @@ func TestMetricsCompare_JSONShapeMatchesTheSpecAndGroupsAreSplit(t *testing.T) {
 	t.Parallel()
 	ws := compareWorkspace(t)
 	out := runJSON(t, ws, "metrics", "--compare", "C-3")
-	doc := loadDocumentedJSON(t)
+	doc := loadJSONContract(t)
 	if got := keysOf(out); !reflect.DeepEqual(got, doc.entity["metrics_compare_top"]) {
 		t.Fatalf("top-level keys = %v", sortedKeys(got))
 	}
@@ -47,7 +47,7 @@ func TestMetricsCompare_JSONShapeMatchesTheSpecAndGroupsAreSplit(t *testing.T) {
 		if got := keysOf(g); !reflect.DeepEqual(got, doc.entity["metrics_compare_group"]) {
 			t.Fatalf("%s keys = %v", side, sortedKeys(got))
 		}
-		assertDocumentedMetrics(t, doc, map[string]any{
+		assertMetricsContract(t, doc, map[string]any{
 			"period": map[string]any{"since": nil, "until": nil}, "metrics": g["metrics"],
 			"occurrences": runJSON(t, ws, "metrics")["occurrences"], "definitions": runJSON(t, ws, "metrics")["definitions"],
 		})

@@ -34,6 +34,7 @@ var actionableStatuses = []Status{
 
 // Overview は GetOverview の結果（`flywheel status` の3区分）。
 type Overview struct {
+	FailedIssueClosures []IssueLifecycle
 	// CycleWork はサイクルを回すと進むものの数え（呼び出し元が CountCycleWork で入れる。nil は全て 0）。
 	CycleWork *CycleWork
 	// Ingestable は取り込めるもの（呼び出し元が ResolveIngestable の結果を入れる。nil は読んでいない）。
@@ -417,6 +418,11 @@ func (s *Store) GetOverviewFor(ctx context.Context, agent *AgentDeclaration) (*O
 // overviewTx は GetOverviewFor の読み取り（読み取りのトランザクションの中で呼ぶ）。
 func overviewTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration) (*Overview, error) {
 	result := Overview{WaitingExternal: []WaitingExternal{}}
+	var issueErr error
+	result.FailedIssueClosures, issueErr = failedIssueClosures(ctx, tx)
+	if issueErr != nil {
+		return nil, issueErr
+	}
 	humanChallenges, err := listChallengesInStatuses(ctx, tx, needsHumanStatuses)
 	if err != nil {
 		return nil, err

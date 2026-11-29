@@ -219,9 +219,10 @@ type StatusResponse struct {
 	Approved   StatusApproved   `json:"approved"`
 	// BinaryCommit は動いているバイナリのコミット（status のテキストの行と同じ値。Issue #593）。
 	// ビルド情報が無いときは "unknown"。
-	BinaryCommit string          `json:"binary_commit"`
-	CycleWork    CycleWork       `json:"cycle_work"`
-	Followups    StatusFollowups `json:"followups"`
+	BinaryCommit        string                `json:"binary_commit"`
+	CycleWork           CycleWork             `json:"cycle_work"`
+	FailedIssueClosures []core.IssueLifecycle `json:"failed_issue_closures,omitempty"`
+	Followups           StatusFollowups       `json:"followups"`
 	// Ingestable は取り込めるもの。状況の API は問い合わせに ingestable=true が付いたときだけ読み、無いときは null。
 	Ingestable         *Ingestable              `json:"ingestable"`
 	NeedsHuman         StatusNeedsHuman         `json:"needs_human"`
@@ -264,12 +265,13 @@ func FromOverview(ov *core.Overview) StatusResponse {
 		binaryCommit = core.UnknownBuildValue
 	}
 	return StatusResponse{
-		Actionable:   StatusActionable{Challenges: FromActionableChallenges(ov.ActionableChallenges, ov.UnmetDependencies)},
-		Approved:     StatusApproved{Operations: FromOperations(ov.ApprovedOperations)},
-		BinaryCommit: binaryCommit,
-		CycleWork:    FromCycleWork(ov.CycleWork),
-		Followups:    StatusFollowups{Open: ov.FollowupsOpen},
-		Ingestable:   FromIngestable(ov.Ingestable),
+		FailedIssueClosures: ov.FailedIssueClosures,
+		Actionable:          StatusActionable{Challenges: FromActionableChallenges(ov.ActionableChallenges, ov.UnmetDependencies)},
+		Approved:            StatusApproved{Operations: FromOperations(ov.ApprovedOperations)},
+		BinaryCommit:        binaryCommit,
+		CycleWork:           FromCycleWork(ov.CycleWork),
+		Followups:           StatusFollowups{Open: ov.FollowupsOpen},
+		Ingestable:          FromIngestable(ov.Ingestable),
 		NeedsHuman: StatusNeedsHuman{
 			BudgetExhausted: budget,
 			Challenges:      FromChallenges(ov.NeedsHumanChallenges),

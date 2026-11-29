@@ -74,6 +74,7 @@ func (t PlanTaskView) Identifier() string {
 // BudgetUSD は課題の見込みの額（取りやめでないタスクの枠の合計。済みのタスクを含み、承認の後は増額を含む実効値。枠を書かなかった
 // タスクは、計画の額〔宣言のサイズごとの既定〕で埋める）。承認した上限ではない。決められないとき nil。
 type PlanView struct {
+	IssueRepo   *string
 	ChallengeID string
 	Title       string
 	Status      Status
@@ -129,11 +130,12 @@ func (s *Store) GetPlanView(ctx context.Context, id string, agent *AgentDeclarat
 // agent は見込みをサイズごとの既定から決めるための宣言（nil 可）。
 func loadPlanView(ctx context.Context, tx *sql.Tx, cid int64, agent *AgentDeclaration) (*PlanView, error) {
 	var (
-		version int64
-		body    string
-		spec    sql.NullString
+		version   int64
+		body      string
+		spec      sql.NullString
+		issueRepo sql.NullString
 	)
-	err := tx.QueryRowContext(ctx, `SELECT version, body, spec FROM task_plan WHERE challenge_id = ? ORDER BY version DESC LIMIT 1`, cid).Scan(&version, &body, &spec)
+	err := tx.QueryRowContext(ctx, `SELECT version, body, spec, issue_repo FROM task_plan WHERE challenge_id = ? ORDER BY version DESC LIMIT 1`, cid).Scan(&version, &body, &spec, &issueRepo)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -141,6 +143,9 @@ func loadPlanView(ctx context.Context, tx *sql.Tx, cid int64, agent *AgentDeclar
 		return nil, err
 	}
 	pv := &PlanView{Version: version, Body: body}
+	if issueRepo.Valid {
+		pv.IssueRepo = &issueRepo.String
+	}
 	var raw j2RawOutput
 	if spec.Valid && strings.TrimSpace(spec.String) != "" && json.Unmarshal([]byte(spec.String), &raw) == nil {
 		pv.Structured = true

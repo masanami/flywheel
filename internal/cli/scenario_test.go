@@ -98,9 +98,9 @@ func TestScenario_CLIOnly_InitThroughApprove_ReachesDoneWithConsistentLogAndStat
 	// 計画・承認・不可逆操作を持つ課題の show・log・list・status の出力も、
 	// 文書の成功時の JSON の形と一致する（成功経路の列挙では一覧が空になりがち
 	// なため、ここで要素の形まで照合する）。
-	doc := loadDocumentedJSON(t)
-	assertDocumentedJSON(t, doc, "show", final)
-	assertDocumentedJSON(t, doc, "list", runJSON(t, ws, "list"))
+	doc := loadJSONContract(t)
+	assertJSONContract(t, doc, "show", final)
+	assertJSONContract(t, doc, "list", runJSON(t, ws, "list"))
 	fc := final["challenge"].(map[string]any)
 	if fc["status"] != "done" || fc["status_label"] != "完了" {
 		t.Fatalf("final status/status_label = %v/%v, want done/完了", fc["status"], fc["status_label"])
@@ -123,7 +123,7 @@ func TestScenario_CLIOnly_InitThroughApprove_ReachesDoneWithConsistentLogAndStat
 
 	// --- log の整合: シナリオの各段が、実行した順に 1 件ずつ記録されている ---
 	logDoc := runJSON(t, ws, "log", id)
-	assertDocumentedJSON(t, doc, "log", logDoc)
+	assertJSONContract(t, doc, "log", logDoc)
 	gotLog := []string{}
 	for _, act := range logDoc["activities"].([]any) {
 		m := act.(map[string]any)
@@ -169,7 +169,7 @@ func TestScenario_CLIOnly_InitThroughApprove_ReachesDoneWithConsistentLogAndStat
 	// --- status の整合: 完了した課題はどの区分にも現れず、承認済みの
 	// release だけが approved.operations に現れる ---
 	statusDoc := runJSON(t, ws, "status")
-	assertDocumentedJSON(t, doc, "status", statusDoc)
+	assertJSONContract(t, doc, "status", statusDoc)
 	needsHuman := statusDoc["needs_human"].(map[string]any)
 	for _, c := range needsHuman["challenges"].([]any) {
 		if c.(map[string]any)["id"] == id {

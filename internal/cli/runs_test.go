@@ -28,7 +28,7 @@ func deadPIDForRunsTest(t *testing.T) int64 {
 // このファイルは #81（docs/features/m3-invoker-delegation.md §観測・
 // §IF / API「runs」）の CLI 固有の項目（AC-151〜153）を検証する。ジェネリック
 // な横断検査（jsondoc・not_found・usage_error 等）は allcommands_test.go・
-// idcommands_test.go・jsondoc_test.go が
+// idcommands_test.go・json_contract_test.go が
 // `allCommandSuccessCases["runs"]` 経由で検証する。
 
 func insertRunFixture(t *testing.T, ws, challengeID string, overrides func(*coretest.InsertRunInput)) int64 {
@@ -212,7 +212,7 @@ func TestRuns_ReapsStaleHeartbeatIntoInterrupted(t *testing.T) {
 	}
 }
 
-// AC-151（jsondoc_test.go の形の照合）: runs --json の要素は、文書（§IF / API「runs」）の
+// AC-151（json_contract_test.go の形の照合）: runs --json の要素は、文書（§IF / API「runs」）の
 // 形と一致する。要素が 1 件も無い成功経路の照合（allCommandSuccessCases）では要素の形は
 // 比べられないため、終了した run と終了していない run を 1 件ずつ置いて照合する。
 func TestRuns_ElementsMatchTheDocumentedShape(t *testing.T) {
@@ -230,7 +230,7 @@ func TestRuns_ElementsMatchTheDocumentedShape(t *testing.T) {
 	if runs := doc["runs"].([]any); len(runs) != 2 {
 		t.Fatalf("runs = %v, want 2 elements to compare", runs)
 	}
-	assertDocumentedJSON(t, loadDocumentedJSON(t), "runs", doc)
+	assertJSONContract(t, loadJSONContract(t), "runs", doc)
 }
 
 // 失敗した run は runs --json・show --json の runs に error を出し、テキストの runs には 1 行目を添える。

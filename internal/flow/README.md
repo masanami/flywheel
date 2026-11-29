@@ -82,7 +82,7 @@ claude-harness の「フロー（YAML）と、それを進める仕組み」を 
 
 - 契約（版 1）の出力に、任意の欄 `flow`（文字列）と `steps`（配列）を足した。版は 1 のまま。
 - `steps` の要素は、`seq`（ステップが始まった記録の通し番号。1 以上）・`step`・`kind`・`attempt`・`state`（`running`・`finished`・`cancelled`・`interrupted`）・`outcome`・始まりと終わりの時刻・`cost_usd`・`cost_unknown`・`model`（変数を指したステップの解決値）・`models_used` など。対象は、実行のただ 1 つの単位（`main`）の、全部の回りのステップ。
-- `cost_usd` は、ステップが終わった記録の「実行の累計へ加えた額」（終わっていない・claude を呼ばないステップは `null`）。合計は、契約の `cost_usd` と一致する。`cost_unknown` は、費用を得られず、渡した上限額を使ったものとして数えたとき。
+- `cost_usd` は、ステップが終わった記録の「実行の累計へ加えた額」（終わっていない・claude を呼ばないステップは `null`）。合計は、契約の `cost_usd` と一致する。`cost_unknown` は、実費を確定できず保守的に計上したとき（報告が無い・不整合・非 0 終了、付与した上限額以上で計上）。
 - 読む側（core）は、`steps` が無い・配列でない・要素のどれか 1 つでも形が合わないときは、`steps` の全体を「無い」として扱い、出力の全体は不正にしない。
 
 ### 標準のフロー ticket の値と Codex のレビュー・efforts・`--model`（S2）

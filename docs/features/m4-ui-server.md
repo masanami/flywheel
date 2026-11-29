@@ -331,13 +331,7 @@ S1 の UI は旧 board の画面を移植した 4 つのタブ（ボード・人
 
 ### 3. 課題カードの面の持ち方（DB スキーマ変更）【決定 2026-10-09 オーナー・親 M4H7・M4P7／M4P7】
 
-- 採用案: A。「いまの状態」「次に人間がすること」はストアに持たず、core が読み取りのたびに導く（閉集合のコード）。「一言で」「位置づけ」は `challenge` に 2 つの列（`headline`・`context`。NULL 可）として足し、J1 の出力に 2 つのフィールドを足して書かせる（S4。マイグレーション `0008`）。人が直す口は `flywheel edit` の `--headline`・`--context` とする（2026-10-19 オーナー M4H41。UI の編集画面は持たない＝M4H19）。取り込みは書かない（本文に無いことを推測しない＝M2 QH2）。
-- 理由: 旧側では 4 項目をすべてエージェントが書き、「ステータスを変える書き込みでは、いまの状態と次に人間がすることを同じ書き込みで書き直す」規律で保っていた（claude-flywheel#194）。新しい構成では状態の遷移を core が持つので、状態の 2 項目は遷移・保留・不可逆操作・run から決定的に導け、書き直し忘れによるずれが起きない（P4・P7）。「一言で」「位置づけ」は背景が変わりにくい意味の要約であり、判断点に書かせる。J1 は課題とポジション定義を読む最初の判断点で、旧側の「分類した周に 4 つ書く」と同じ時点にあたる。
-- 代替案:
-  - B: 4 項目を別の表（`challenge_card`。版つき）に持つ — 書き直しの履歴を持てるが、状態の 2 項目を持つと遷移との二重管理になる。
-  - C: 「一言で」「位置づけ」を J2（計画）に書かせる — 上流の本文とコメント・参照先を読むので位置づけの材料は多いが、分類済で計画を待つ課題のカードが空になる。
-  - D: 4 項目とも持たず、タイトルと状態だけを出す — #131 の問題（カードを開いても中身が分からない）が残る。
-- 影響範囲: `internal/core`（カードの面の導出・`challenge` の 2 列・J1 の写像）・`internal/core/internal/store`（S4 のマイグレーション）・`internal/invoker/prompts/`（J1 の指示文。M3P4 の上限 4 KiB に収める）・M3 の J1 の出力スキーマ（§決定事項の記録「仕様への指摘」）。
+カードの「一言で」「位置づけ」は分類時に判断点が作り、人が CLI の編集で直せる。取り込みは推測で補わない。現在の状態と次に人がすることは、状態・保留・不可逆操作・実行記録から決定的に導き、二重に管理しない。旧側の書き直し忘れによるずれを防ぐ（オーナー 2026-10-09・10-19）。
 
 ### 4. API の形と型の共有（外部システム連携ではないが、並列の実装チケットが共有する境界）【決定 2026-10-09 親 M4P2・M4P3】
 
@@ -351,12 +345,7 @@ S1 の UI は旧 board の画面を移植した 4 つのタブ（ボード・人
 
 ### 5. カードの段階の欄の持ち方（DB スキーマ変更）【決定 2026-10-19 親 M4P33】
 
-- 採用案: A。段階の欄（論点・予想・実物・やらないこと・図）を、決定 3 の `headline`・`context` と同じく `challenge` の列として持つ（同じマイグレーション `0008`）。論点・予想・実物・やらないことは JSON の配列を入れた TEXT、図は Mermaid の TEXT で、どれも NULL 可。論点の回答は保留の記録（`hold.answer`）を正本とし、`challenge` には論点を出した保留への参照（`issues_hold_id`）だけを持つ。版ごとの履歴は持たず、J2・J5・`edit` が書き換えた前後は作業ログ（`activity` の `before`・`after`）に残す。差し戻しのずれた欄は `approval` に `rejected_fields`（JSON の配列の TEXT。NULL 可）として持つ。
-- 理由: 計画の承認と完了の承認で見せるのは、その時点の欄の値である。版を持つ形にすると、`edit` で人が直すたびに計画の版を上げる（計画の承認をやり直す）か、計画の版と欄の版を別に数えることになり、M1 の承認の版（課題の `version`）と別の版の系列が増える。列にすれば、`edit` は M1 の `edit` と同じく課題の版を上げるだけで、表示中の承認の要約は M1 の規則どおり `conflict` で読み直される。J2 の出力はすでに計画の版ごとに `task_plan.spec` に残る（M3）ので、計画の時点の予想は spec から辿れる。
-- 代替案:
-  - B: 予想・やらないこと・図を計画の版（`task_plan`）の列に持ち、実物も計画の版に持つ — 計画の版と欄が 1 対 1 になり、どの計画を承認したときの予想かが明確になる。一方で、`edit` で直すには計画の版を上げる（計画の承認待ちに戻る）か、承認済みの計画の行を書き換えることになる。
-  - C: 別の表（`challenge_card_field`。課題・欄・書いた時刻・書いた主体・本文）に追記の形で持つ — 書き換えの履歴を行で持て、効果の測定で扱いやすい。表と読み出しの規則（最新の行を引く）が増え、作業ログと履歴を二重に持つ。
-- 影響範囲: `internal/core/internal/store`（`0008`）・`internal/core`（J1・J2・J5 の写像・`edit`・`reject` の `--field`・承認の要約）・`internal/view`（`show --json` の形・① の形）・`web/`（詳細と承認の要約の表示）・設計書 §6 の「課題カードの段階の欄（D20）」の行（本 PR で追随させた）。
+論点・予想・実物・やらないこと・図は課題の現在の値を示す。論点への回答は保留の記録を正本とし、欄の変更前後は作業ログに残す。承認時の計画版と差し戻した欄を追跡でき、表示中に内容が変わった承認の要約は読み直す。欄のためだけに別の版の系列を作らない。
 
 ## 機能全体の設計
 
@@ -550,52 +539,7 @@ Host・Origin・CSRF の検査で拒否した要求は、core を呼ばずに 40
 
 ### データモデル
 
-- S1・S2 はストアのスキーマを変えない。
-- S3 で `approval` と `hold` に `relay_session`・`relay_quote`（どちらも TEXT・NULL 可）を足す（マイグレーション `0007`）。`relayed` の記録では両方が空でなく、それ以外の記録では両方が NULL である（core が書くときに守る）。`hold` は回答の経路と方式を持たないので、`answered_channel`・`answered_verification` も足す【仮定: 列の名前と、`hold` に経路と方式を足すこと】。設計書 §6 の `approval.note` はこの 2 列に当たる。
-- S4 のマイグレーション `0008`（スキーマ版 8）で、`challenge` に `headline`・`context`（§クリティカル設計決定 3）と、段階の欄の `issues`・`issues_hold_id`・`expected`・`actual`・`non_goals`・`figure` を足し、`approval` に `rejected_fields` を足す（§クリティカル設計決定 5・M4P33）。どの列も NULL 可で、既存の行は NULL のまま。JSON の列の形は §IF / API「段階の欄の形（S4）」。
-
-### 実装計画（チケット分解の見通し）
-
-S1 の分解案（最終の分解は `/create-ticket` で行う）。
-
-0. **JSON の形の共有**: `internal/cli` の JSON の組み立てを `internal/view` の型つきの構造体へ移す（CLI の出力は変えない）
-1. **server の骨格**: `internal/server`・`flywheel serve`・`127.0.0.1` への bind・`--port`・`listen_failed`・Host と Origin の検査・終了のシグナル・`depcheck_test.go` の更新・`CLAUDE.md` のモジュール構成の表
-2. **fleet**: `fleet.json` の読み込みと検証・ワークスペースごとのストアの状態・`store_too_new` への追従
-3. **閲覧の API**: CLI の JSON と同じ形の返却・エラーコードと HTTP の状態コード・`needs-human`・`questions`
-4. **カードの面**: core の導出（`state`・`modifiers`・`next_human_actions`。現在時刻を引数で受け取る）・未回答の保留の一覧・run の報告の読み取り・回収しない run の一覧の読み取り
-5. **ライブ更新**: core の変化の観測（専用の接続の `data_version`）と SSE
-6. **型の生成**: Go の型からの TypeScript の型の生成器と、差を検出するテスト
-7. **UI の土台**: `web/` の Vite・React・Vitest・Biome・`make check` への組み込み・CI の Node・埋め込み
-8. **UI の画面**: board の UI の移植（fleet の列・カード・詳細・作業ログ・run・人間の操作を待っているもの・問いの一覧・承認方法の案内・接続の状態）
-
-依存: 0 → 3・6。1 → 2 → 3 → 4。5 は 3 と並行できる。7 は 1 と並行でき、8 は 3・4・6・7 の後。
-
-S2 の分解案（2026-10-12 追記）:
-
-1. **core の経路 `ui`**: 登録簿の `(ui, none)`・経路ごとの承認の範囲の強制（計画・完了だけ・完了は常に保留）・サイクルの状態の読み取り
-2. **書き込みの土台**: CSRF の cookie と要求ヘッダ・`POST` の検査・① 承認の要約（PR の head つき）と ② 承認の API・1 周の起動の API
-3. **ボードへの集約**: タブと詳細の別画面を外し、人間待ちの帯・区分の印・帯からの絞り込み・列の見出しのサイクルの状態・カードの面を「一言で」だけにする（PR #206 の `NeedsHumanStrip`・カードの面の試作を本物の API へつなぐ）
-4. **詳細の操作**: 承認のボタン（`next_human_actions` で絞る）・`conflict` での読み直し・端末と対話の案内・1 周の起動のボタン
-
-依存: 1 → 2 → 4。3 は 1・2 と並行できる。
-
-S3 の分解案（2026-10-12 追記）:
-
-1. **ストアと core**: マイグレーション `0007`・登録簿の `(cli, relayed)`・手がかりの記録・`show --json` の手がかり
-2. **CLI**: `approve`・`reject`・`answer`・`budget` の `--relayed`・`--session`・`--quote` と、`relayed` の Verifier
-
-依存: 1 → 2。
-
-S4 の分解案（2026-10-19 追記。S4 は 1 つのスライスのまま、実装チケットに分けて並行で進め、出荷の判定は 1 回＝M4H42）:
-
-1. **ストアと core の土台**: マイグレーション `0008`・段階の欄の形の検査（判断点の出力と `edit` が共有する）・core の公開 API の変更（`edit` の入力に S4 の欄・課題の差し戻しの要求に `rejected_fields`・`PrepareApproval`／`ApprovalPreview` の `stages` と `pairs` の組み立て）・`show --json` の `challenge.headline`／`context`・`stages`・承認の `rejected_fields`・`card.headline`／`context`・`types.gen.ts`
-2. **J1**: 出力の `headline`・`context`・`mine` の写像・指示文
-3. **J2**: 判定 `issues`・論点の問いの組み立て・サイズ `M` 以上の計画の条件（論点の記録・予想）・`plan` の写像・入力の論点と回答・指示文
-4. **J5**: 出力の `actual`・写像・指示文
-5. **CLI**: `edit` のフラグ・`reject --field` の引数の解釈と、端末の承認の要約の表示（論点と回答・予想・やらないこと・予想と実物の対。組み立ては 1 の core）
-6. **UI**: カードの面の「一言で」・詳細の位置づけと段階の欄・図の遅延読み込み・① の要約の表示
-
-依存: 1 → 2・3・4・5・6。2〜6 は 1 の後に並行できる（3 と 4 は `internal/core` の別のファイル、5 は `internal/cli`、6 は `web/` で 1 の `stages`・`pairs` の型に依存する）。
+対話による承認・回答は経路と本人確認の方式、会話の識別、オーナーの発言の要旨を記録する。カードの要約・段階の欄・差し戻した欄の記録は設計決定 3・5 に従う。既存の記録に無い情報は推測しない。
 
 ## M3 から送られた論点の扱い
 
@@ -777,75 +721,75 @@ S1 は 2026-10-12（flywheel#159）、S2 は 2026-10-18（flywheel#212）、S3 �
 - [ ] 購読している間、keep-alive の間隔ごとにコメント行が届く
 - [ ] UI は `workspace_changed` を受けると、そのワークスペースの `status` と `challenges` と、fleet の `needs-human` と `questions` を `GET` し直し、他のワークスペースの `status`・`challenges` は要求しない（UI のテストで、偽の SSE から通知を送り、発行した要求を記録して確かめる）
   - S2 で AC-204・AC-205・AC-206 に改める（`questions` を取り直さず、`cycle` を取り直す）【2026-10-12 M4H23】
-- [ ] UI は SSE の接続が切れると、切れていることを表示する（UI のテスト）
-- [ ] UI は SSE の接続が切れると、最後に更新した時刻を表示する（UI のテスト）
+- [ ] UI は SSE の接続が切れると、切れていることを表示する
+- [ ] UI は SSE の接続が切れると、最後に更新した時刻を表示する
 - [ ] UI は SSE の接続が切れた後、再び接続を試みる（UI のテスト。間隔は実装で決めてよい）
-- [ ] UI は SSE に再接続すると、すべてのワークスペースを読み直す（UI のテスト）
+- [ ] UI は SSE に再接続すると、すべてのワークスペースを読み直す
 
 ### UI の画面
 
 > 「UI のテスト」は Vitest で、`GET` の応答を固定のフィクスチャにした DOM のテストを指す。文言そのものは仕様で固定せず UI の実装に任せる。
 
-- [ ] 最上位の画面は、`needs_human.challenges` の課題を、ワークスペースごとに状態（計画承認待ち・完了確認待ち・人間対応待ち）で分けて表示する（UI のテスト）
-- [ ] 最上位の画面は、`needs_human.operations` の不可逆操作を、ワークスペースごとに表示する（UI のテスト）
-- [ ] 最上位の画面は、`needs_human.discrepancies` の課題を、ワークスペースごとに表示する（UI のテスト）
-- [ ] 最上位の画面は、`needs_human.triage` の課題を、ワークスペースごとに表示する（UI のテスト）
-- [ ] 最上位の画面は、`needs_human.budget_exhausted` の課題を、ワークスペースごとに表示する（UI のテスト）
-- [ ] 最上位の画面は、`needs_human.slots` のスロットを、ワークスペースごとに表示する（UI のテスト）
+- [ ] 最上位の画面は、`needs_human.challenges` の課題を、ワークスペースごとに状態（計画承認待ち・完了確認待ち・人間対応待ち）で分けて表示する
+- [ ] 最上位の画面は、`needs_human.operations` の不可逆操作を、ワークスペースごとに表示する
+- [ ] 最上位の画面は、`needs_human.discrepancies` の課題を、ワークスペースごとに表示する
+- [ ] 最上位の画面は、`needs_human.triage` の課題を、ワークスペースごとに表示する
+- [ ] 最上位の画面は、`needs_human.budget_exhausted` の課題を、ワークスペースごとに表示する
+- [ ] 最上位の画面は、`needs_human.slots` のスロットを、ワークスペースごとに表示する
   - AC-92〜AC-97 は S2 で AC-182（タブを外す）・AC-184〜AC-187（人間待ちの帯と絞り込み）に改める【2026-10-12 M4H23】
-- [ ] ワークスペースの画面は、`status.actionable.challenges` の課題を「システムが次に進められるもの」として表示する（UI のテスト）
-- [ ] ワークスペースの画面は、`status.waiting_external.challenges` の課題を「外部を待っているもの」として表示する（UI のテスト）
-- [ ] ワークスペースの画面は、`status.approved.operations` の不可逆操作を「承認済みの不可逆操作」として、人間の操作を待っているものと別に表示する（UI のテスト）
+- [ ] ワークスペースの画面は、`status.actionable.challenges` の課題を「システムが次に進められるもの」として表示する
+- [ ] ワークスペースの画面は、`status.waiting_external.challenges` の課題を「外部を待っているもの」として表示する
+- [ ] ワークスペースの画面は、`status.approved.operations` の不可逆操作を「承認済みの不可逆操作」として、人間の操作を待っているものと別に表示する
   - AC-98〜AC-100 は S2 で AC-188〜AC-193（カードの区分の印）に改める【2026-10-12 M4H23】
-- [ ] カードの面には、タイトル・ID・優先度が表示される。優先度が未設定の課題には「優先度なし」に当たる表示が出る（UI のテスト）
+- [ ] カードの面には、タイトル・ID・優先度が表示される。優先度が未設定の課題には「優先度なし」に当たる表示が出る
   - S2 で AC-194〜AC-196（カードの面は見出し・ID・優先度・区分の印だけ）に改める【2026-10-12 M4H23】
 - [ ] `card.state`・`card.modifiers`・`card.next_human_actions` の閉集合のすべてのコードに、UI の文言の対応がある（対応の無いコードがあれば UI のテストが落ちる）
-- [ ] `card.next_human_actions` が `[]` の課題のカードには「なし（エージェントが進める）」と表示される（UI のテスト）
+- [ ] `card.next_human_actions` が `[]` の課題のカードには「なし（エージェントが進める）」と表示される
   - S2 で表示先をカードの面から詳細へ移す（AC-196・AC-202）【2026-10-12 M4H23】
-- [ ] 計画承認待ち・完了確認待ちの課題の詳細には、`flywheel approve <C-ID> --workspace <パス>` のコマンドが表示され、承認のボタンは無い（UI のテスト）
+- [ ] 計画承認待ち・完了確認待ちの課題の詳細には、`flywheel approve <C-ID> --workspace <パス>` のコマンドが表示され、承認のボタンは無い
   - 「承認のボタンは無い」は S2 で AC-207〜AC-209 に改める（`approve` のコマンドの表示は残す。ただし `approve_plan` の案内からは M4H38 で `approve` を外す＝AC-214a。`approve_completion` は残す）【2026-10-12 M4H23】
-- [ ] 人間対応待ちの課題の詳細には、`flywheel answer <C-ID> --workspace <パス> --answer <回答>` のコマンドが、`<回答>` を差し込み口のまま表示される（UI のテスト）
-- [ ] `budget_exhausted` にある課題の詳細には、`flywheel budget <C-ID> --workspace <パス> --impl-usd <額>` のコマンドが、`<額>` を差し込み口のまま表示される（UI のテスト）
-- [ ] 上の 3 つのコマンドの案内には、Claude Code の外の端末で実行する旨が添えられる（UI のテスト）
+- [ ] 人間対応待ちの課題の詳細には、`flywheel answer <C-ID> --workspace <パス> --answer <回答>` のコマンドが、`<回答>` を差し込み口のまま表示される
+- [ ] `budget_exhausted` にある課題の詳細には、`flywheel budget <C-ID> --workspace <パス> --impl-usd <額>` のコマンドが、`<額>` を差し込み口のまま表示される
+- [ ] 上の 3 つのコマンドの案内には、Claude Code の外の端末で実行する旨が添えられる
   - S2 で AC-217（対話で伝えれば LLM が記録する旨）・AC-218 を足す【2026-10-12 M4H23】
-- [ ] 案内のコマンドの `<パス>` は、空白・引用符を含むパスでもシェルにそのまま貼れるよう、単一引用符で囲む（中の単一引用符は `'\''` にする）（UI のテスト）
+- [ ] 案内のコマンドの `<パス>` は、空白・引用符を含むパスでもシェルにそのまま貼れるよう、単一引用符で囲む（中の単一引用符は `'\''` にする）
 - [ ] 案内のコマンドのサブコマンドとフラグ（`approve`・`answer --answer`・`budget --impl-usd`・`--workspace`）は、CLI に実在する（Go のテストで、UI の案内の雛形の定義と CLI のコマンドの定義を照合する）
-- [ ] 問いの一覧の画面は、`GET /api/v1/questions` の要素をその順に表示する（UI のテスト）
+- [ ] 問いの一覧の画面は、`GET /api/v1/questions` の要素をその順に表示する
 - [ ] 【AC-110a】UI は、`needs-human`・`questions` の `unreadable_workspaces` にあるワークスペースについて、読み取れなかったことを示す（最上位のそのワークスペースの欄と、問いの一覧に示す。UI のテスト）
   - S2 で AC-201（帯に示す）に改める【2026-10-12 M4H23】
-- [ ] 問いの一覧の各要素から、その課題の詳細を開ける（UI のテスト）
+- [ ] 問いの一覧の各要素から、その課題の詳細を開ける
   - AC-110・AC-111 は S2 で AC-182（問いの一覧のタブを外す）・AC-206 に改める。問いは課題の詳細（AC-114・AC-203）で読み、帯から絞り込んで見つける（AC-185）【2026-10-12 M4H23】
 - [ ] 課題の詳細には、計画の全版が版の順に表示される（版が 2 つの計画のフィクスチャで確かめる。UI のテスト）
-- [ ] 課題の詳細には、承認と差し戻しの記録が表示される（UI のテスト）
-- [ ] 課題の詳細には、保留の問いと回答が表示される（UI のテスト）
-- [ ] 課題の詳細には、不可逆操作が表示される（UI のテスト）
-- [ ] 課題の詳細には、run が新しい順に表示される（UI のテスト）
-- [ ] 課題の詳細には、作業ログが古い順に表示される（UI のテスト）
-- [ ] 課題の詳細の run の欄には、`runs/{id}/report` の `assumptions` と `unverified` が空でなければ、その一覧が表示される（UI のテスト）
-- [ ] 課題の説明が `<script>alert(1)</script>` と `<img src=x onerror=alert(1)>` の課題の詳細では、その文字列が文字として表示され、描画した DOM に `script` 要素と `onerror` 属性が無い（UI のテスト）
-- [ ] `card.modifiers` に `running` を持つ課題は、ワークスペースごとに実行中として表示される（UI のテスト）
+- [ ] 課題の詳細には、承認と差し戻しの記録が表示される
+- [ ] 課題の詳細には、保留の問いと回答が表示される
+- [ ] 課題の詳細には、不可逆操作が表示される
+- [ ] 課題の詳細には、run が新しい順に表示される
+- [ ] 課題の詳細には、作業ログが古い順に表示される
+- [ ] 課題の詳細の run の欄には、`runs/{id}/report` の `assumptions` と `unverified` が空でなければ、その一覧が表示される
+- [ ] 課題の説明が `<script>alert(1)</script>` と `<img src=x onerror=alert(1)>` の課題の詳細では、その文字列が文字として表示され、描画した DOM に `script` 要素と `onerror` 属性が無い
+- [ ] `card.modifiers` に `running` を持つ課題は、ワークスペースごとに実行中として表示される
   - 「実行中」の区分は新設しない。ワークスペースの画面（エージェントの列）の中で、`running` を持つ課題のカードに「実行中」の印が出ることをもって満たす【決定 2026-10-11 オーナー・AC-120】。
-- [ ] `card.modifiers` に `unresponsive` を持つ課題は、`running` だけを持つ課題と区別できる表示になる（UI のテスト）
-- [ ] `state` が `ok` でないワークスペースは、その状態を示すエラーの表示になり、他のワークスペースの表示は続く（UI のテスト）
+- [ ] `card.modifiers` に `unresponsive` を持つ課題は、`running` だけを持つ課題と区別できる表示になる
+- [ ] `state` が `ok` でないワークスペースは、その状態を示すエラーの表示になり、他のワークスペースの表示は続く
 - [ ] UI が発行する要求は、すべて `GET`（SSE を含む）である（UI のテストで、全画面を操作したときの `fetch` と `EventSource` の呼び出しを記録して確かめる）
   - S2 で AC-221（`POST …/approve`・`POST …/cycle` を加える）に改める【2026-10-12 M4H23】
 - [ ] 描画した全画面の DOM に `form` 要素が無い（UI のテスト。表示の切り替え・再読み込みのボタンは許す）
 
 ### 型・ビルド・構造
 
-- [ ] `go generate` で生成した TypeScript の型と、コミットされた `web/src/api/types.gen.ts` に差があると、Go のテストが落ちる
+- [ ] UI と公開 API の型が一致することを検証できる。
 - [ ] PATH から `node`・`npm` を除いた環境で `CGO_ENABLED=0 go build ./cmd/flywheel` が成功する
 - [ ] UI をビルドした後のバイナリの `serve` は、`GET /` にビルドした UI の `index.html` を返す
 - [ ] `make -n check` の出力に、UI の lint（Biome）・UI のテスト（Vitest）・UI のビルドの実行が含まれる
 - [ ] UI の lint・テスト・ビルドのどれか 1 つが失敗すると、`make check` は非 0 で終わる
 - [ ] `.github/workflows/ci.yml` の `make check` の前に、Node を用意する手順がある
 - [ ] ubuntu-latest の CI で `make check` が成功する（S1 の受入基準のテストが Linux でも通る）
-- [ ] `internal/server` はストアのパッケージを import しない（`internal/cli/depcheck_test.go` で検査する）
-- [ ] `internal/core` は `internal/server` と `internal/view` を import しない（`internal/cli/depcheck_test.go` で検査する）
-- [ ] `internal/server` は `internal/cli` を import しない（`internal/cli/depcheck_test.go` で検査する）
-- [ ] `internal/server` は `internal/invoker` を import しない（`internal/cli/depcheck_test.go` で検査する）
+- [ ] UI サーバはストアを直接操作しない。
+- [ ] 本体は UI サーバや表示機能に依存しない。
+- [ ] UI サーバは CLI の実装に依存しない。
+- [ ] UI サーバは実行エンジンとの接続の実装に直接依存しない。
 - [ ] 本番のバイナリの依存は、S1 の前と同じ上限（標準ライブラリ・`modernc.org/sqlite`・`golang.org/x/term`）に収まる（`depcheck_test.go` で検査する）
-- [ ] `internal/view` へ移した後も、既存の CLI の `--json` の出力は変わらない（M1〜M3 の `jsondoc_test.go` と CLI のテストが変更なしで通る）
+- [ ] CLI と API の出力を共通化しても、既存の CLI の `--json` 出力は変わらない。
   - 出力が変わらないことは、変更のない `jsondoc_test.go` が担保しているとみなす。CLI のテスト 2 本は #179 で機械的に書き換えた（期待する JSON の値は同じ）【決定 2026-10-11 オーナー・AC-137】。
   - S3 で `show --json` に足すキー（AC-252。M4P24）は、この基準の「変わらない」の対象から除く【2026-10-12】
   - AC-252 で足すキーは、`approve`・`reject`・`answer`・`budget` の `--json` の承認・保留の要素（`view.Approval`・`view.Hold` を共有する出力）にも同じ形で載る。これもこの基準の「変わらない」の対象から除く【決定 2026-10-19 オーナー】
@@ -916,30 +860,30 @@ S1 は 2026-10-12（flywheel#159）、S2 は 2026-10-18（flywheel#212）、S3 �
 
 > 「UI のテスト」は §UI の画面と同じく Vitest の DOM のテストを指す。帯の区分と `needs-human` の値の対応は §機能要件「帯の区分の対応」の表に従う。
 
-- [ ] UI は人間の対応待ち・ワークスペース・問いの一覧のタブを描かず、ボードの 1 画面だけを持つ（UI のテスト）
-- [ ] カードを押すと詳細がボードの上のモーダルで開き、閉じるとボードの表示に戻る（UI のテスト）
-- [ ] 人間待ちの帯は、区分ごとの件数（要素の数。食い違いの区分だけは課題の数）をワークスペースごとに表示し、件数が 0 の区分を表示しない（UI のテスト）
+- [ ] UI は人間の対応待ち・ワークスペース・問いの一覧のタブを描かず、ボードの 1 画面だけを持つ
+- [ ] カードを押すと詳細がボードの上のモーダルで開き、閉じるとボードの表示に戻る
+- [ ] 人間待ちの帯は、区分ごとの件数（要素の数。食い違いの区分だけは課題の数）をワークスペースごとに表示し、件数が 0 の区分を表示しない
 - [ ] 帯の区分を選ぶと、ボードはその区分に当たる課題のカードだけを表示する（承認待ち・未回答の問い・不可逆操作の承認・食い違い・予算の使い切り・トリアージの 6 区分を列挙して確かめる。UI のテスト）
-- [ ] 選んでいる区分をもう一度選ぶと、絞り込みが外れて全カードが表示される（UI のテスト）
-- [ ] 帯の「片づけ待ちのスロット」を選ぶと、課題の run に結ばれないスロットの一覧がボードの上に表示される（UI のテスト）
-- [ ] `card.next_human_actions` が空でない課題のカードに、人間の操作待ちの印が出る（UI のテスト）
-- [ ] `card.modifiers` に `waiting_ci` を持つ課題のカードに、外部待ちの印が出る（UI のテスト）
-- [ ] `status.actionable.challenges` にある課題のカードに、システムが次に進めるものの印が出る（UI のテスト）
-- [ ] `card.modifiers` に `running` を持ち `unresponsive` を持たない課題のカードに、実行中の印が出る（UI のテスト）
+- [ ] 選んでいる区分をもう一度選ぶと、絞り込みが外れて全カードが表示される
+- [ ] 帯の「片づけ待ちのスロット」を選ぶと、課題の run に結ばれないスロットの一覧がボードの上に表示される
+- [ ] `card.next_human_actions` が空でない課題のカードに、人間の操作待ちの印が出る
+- [ ] `card.modifiers` に `waiting_ci` を持つ課題のカードに、外部待ちの印が出る
+- [ ] `status.actionable.challenges` にある課題のカードに、システムが次に進めるものの印が出る
+- [ ] `card.modifiers` に `running` を持ち `unresponsive` を持たない課題のカードに、実行中の印が出る
 - [ ] `card.modifiers` に `unresponsive` を持つ課題のカードに、実行中の印と区別できる「更新なし」の印が出る（UI のテスト）【決定 2026-10-17 オーナー M4H34 で、「応答なし」を「更新なし」に改めた】
-- [ ] `status.approved.operations` に不可逆操作がある課題のカードに、承認済みの不可逆操作が未実行である印が出る（UI のテスト）
-- [ ] カードの見出しは `card.headline` で、`null` ならタイトルである（UI のテスト）
-- [ ] カードの面に、課題の ID・優先度・区分の印が出る（UI のテスト）
-- [ ] カードの面に、課題の説明と、`card.state`・`card.next_human_actions` の文言（「なし（エージェントが進める）」を含む）が出ない（UI のテスト）
-- [ ] 60 文字を超える見出しのカードは先頭 60 文字と「…」を表示し、60 文字ちょうどの見出しは全文を表示する（UI のテスト）
-- [ ] 見出しを切り詰めたカードの詳細には、見出しの全文が出る（UI のテスト）
+- [ ] `status.approved.operations` に不可逆操作がある課題のカードに、承認済みの不可逆操作が未実行である印が出る
+- [ ] カードの見出しは `card.headline` で、`null` ならタイトルである
+- [ ] カードの面に、課題の ID・優先度・区分の印が出る
+- [ ] カードの面に、課題の説明と、`card.state`・`card.next_human_actions` の文言（「なし（エージェントが進める）」を含む）が出ない
+- [ ] 60 文字を超える見出しのカードは先頭 60 文字と「…」を表示し、60 文字ちょうどの見出しは全文を表示する
+- [ ] 見出しを切り詰めたカードの詳細には、見出しの全文が出る
 - [ ] 列の見出しに、`GET …/cycle` の `state` に応じて `running` なら「実行中」、`idle` なら「停止中」、`stale` なら「更新なし」に当たる文言が出る（UI のテスト）【決定 2026-10-17 オーナー M4H34 で、「応答なし」を「更新なし」に改めた】
-- [ ] 列の見出しに `last_ended_at` の時刻と `last_result` の値が出て、`null` のときは周がまだ無いことに当たる表示が出る（UI のテスト）
-- [ ] `needs-human` の `unreadable_workspaces` にあるワークスペースについて、帯に読み取れなかったことが示される（UI のテスト）
-- [ ] 詳細には、`card.state` と `card.next_human_actions` の文言（`[]` なら「なし（エージェントが進める）」）が出る（UI のテスト）
-- [ ] 未回答の保留を持つ課題の詳細には、問いの文・保留に入った日時・入る直前の状態・原因の run が出る（UI のテスト）
-- [ ] UI は `workspace_changed` を受けると、そのワークスペースの `status`・`challenges`・`cycle` と fleet の `needs-human` を `GET` し直す（UI のテスト）
-- [ ] UI は `workspace_changed` を受けても、他のワークスペースの `status`・`challenges` を要求しない（UI のテスト）
+- [ ] 列の見出しに `last_ended_at` の時刻と `last_result` の値が出て、`null` のときは周がまだ無いことに当たる表示が出る
+- [ ] `needs-human` の `unreadable_workspaces` にあるワークスペースについて、帯に読み取れなかったことが示される
+- [ ] 詳細には、`card.state` と `card.next_human_actions` の文言（`[]` なら「なし（エージェントが進める）」）が出る
+- [ ] 未回答の保留を持つ課題の詳細には、問いの文・保留に入った日時・入る直前の状態・原因の run が出る
+- [ ] UI は `workspace_changed` を受けると、そのワークスペースの `status`・`challenges`・`cycle` と fleet の `needs-human` を `GET` し直す
+- [ ] UI は `workspace_changed` を受けても、他のワークスペースの `status`・`challenges` を要求しない
 - [ ] UI は全画面を操作しても `GET /api/v1/questions` を要求しない（UI のテスト）【#803・#838 で改めた: 変化の合図のときと 60 秒ごとの読み直しで、問いの一覧も読む（AC-206a）】
 - [ ] 【AC-206a】画面を表示している間（`document.visibilityState` が `visible`）、UI は最後に読み直してから偽の時計を 59 秒進めた時点では `GET …/cycle`・`GET …/challenges` を発行せず、60 秒進めた時点で、表示している各ワークスペースの `GET …/cycle` と `GET …/challenges` を発行する。その後も 60 秒進めるごとに同じ要求を発行する（UI のテストで、`workspace_changed` を送らずに偽の時計を進め、発行した要求を記録して確かめる。AC-204・AC-205 は `workspace_changed` を契機とする要求の基準で、この取り直しには及ばない）【決定 2026-10-18 オーナー M4H37】【flywheel#838 で、60 秒ごとに読む範囲を広げた: 上の要求に加えて、URL が指している 1 つのエージェントの `GET …/status`（`ingestable` なし）と、`GET /api/v1/needs-human`・`GET /api/v1/questions` も読む。`ingestable=true` と、開いていないエージェントの状況は読まない。詳細は core-redesign.md の区切り S2c の画面の枠】
 - [ ] 【AC-206b】`document.visibilityState` が `hidden` の間は、偽の時計を 60 秒の何倍進めても、UI は `GET …/cycle`・`GET …/challenges` を発行しない（UI のテスト）【決定 2026-10-18 オーナー M4H37】【flywheel#838: 60 秒ごとに足した `GET …/status`・`GET /api/v1/needs-human`・`GET /api/v1/questions` も発行しない】
@@ -947,25 +891,25 @@ S1 は 2026-10-12（flywheel#159）、S2 は 2026-10-18（flywheel#212）、S3 �
 
 ### S2: 詳細の操作
 
-- [ ] `card.next_human_actions` に `approve_plan` を持つ課題の詳細に、承認のボタンが出る（UI のテスト）
-- [ ] `card.next_human_actions` に `approve_completion` を持つ課題の詳細に、承認のボタンが出る（UI のテスト）
-- [ ] 状態が計画承認待ちでも `card.next_human_actions` に `approve_plan` も `approve_completion` も持たない課題の詳細には、承認のボタンが出ない（UI のテスト）
-- [ ] `approve_plan` か `approve_completion` を持つ課題の詳細を開くと、UI は ① を呼んで要約を表示する（UI のテスト）
-- [ ] 承認のボタンを押すと、UI は詳細を開いたときの ① の版を本文に入れて `POST …/approve` を呼ぶ（UI のテスト）
-- [ ] `POST …/approve` が `conflict` を返したら、UI は ① を読み直して新しい要約を表示し、`POST …/approve` を自動で送り直さない（UI のテスト）
-- [ ] 完了の承認の要約の表示に、`release` の PR の head（`null` なら取得できなかったこと）と、本番反映が保留のまま残ることが出る（UI のテスト）
-- [ ] `approve_plan` を持つ課題の詳細に、端末の `flywheel reject <C-ID> --workspace <パス> --reason <理由>` のコマンドが出る（UI のテスト）
+- [ ] `card.next_human_actions` に `approve_plan` を持つ課題の詳細に、承認のボタンが出る
+- [ ] `card.next_human_actions` に `approve_completion` を持つ課題の詳細に、承認のボタンが出る
+- [ ] 状態が計画承認待ちでも `card.next_human_actions` に `approve_plan` も `approve_completion` も持たない課題の詳細には、承認のボタンが出ない
+- [ ] `approve_plan` か `approve_completion` を持つ課題の詳細を開くと、UI は ① を呼んで要約を表示する
+- [ ] 承認のボタンを押すと、UI は詳細を開いたときの ① の版を本文に入れて `POST …/approve` を呼ぶ
+- [ ] `POST …/approve` が `conflict` を返したら、UI は ① を読み直して新しい要約を表示し、`POST …/approve` を自動で送り直さない
+- [ ] 完了の承認の要約の表示に、`release` の PR の head（`null` なら取得できなかったこと）と、本番反映が保留のまま残ることが出る
+- [ ] `approve_plan` を持つ課題の詳細に、端末の `flywheel reject <C-ID> --workspace <パス> --reason <理由>` のコマンドが出る
 - [ ] 【AC-214a】`approve_plan` を持つ課題の詳細の端末の案内に `flywheel approve` のコマンドは出ない（`flywheel reject` だけが出る。UI のテスト）【決定 2026-10-18 オーナー M4H38】
 - [ ] 【AC-214b】ボードの列の「🔔 人間の操作待ち」の段と、絞り込みの「🔔 人間の操作待ち」は、`card.next_human_actions` が空でないカードを集める（旧称「🔔 承認待ち」。集める中身と帯の区分「承認待ち」は変えない。UI のテスト）【決定 2026-10-18 オーナー M4H38】
-- [ ] `approve_completion` を持つ課題の詳細に、本番反映を同時に承認する端末の `flywheel approve <C-ID> --workspace <パス>` のコマンドが出る（UI のテスト）
-- [ ] `approve_operation` を持つ課題の詳細に、端末の `flywheel approve <OP-ID> --workspace <パス>` のコマンドが出る（UI のテスト）
+- [ ] `approve_completion` を持つ課題の詳細に、本番反映を同時に承認する端末の `flywheel approve <C-ID> --workspace <パス>` のコマンドが出る
+- [ ] `approve_operation` を持つ課題の詳細に、端末の `flywheel approve <OP-ID> --workspace <パス>` のコマンドが出る
 - [ ] `card.next_human_actions` に `approve_plan`・`approve_completion`・`answer_question`・`approve_operation`・`increase_budget` のいずれかを持つ課題の詳細には、Claude Code との対話で伝えれば LLM が記録する旨の案内が出る（5 つを列挙して確かめる。案内の文言は UI の定数とし、テストは定数の表示で確かめる。UI のテスト）
 - [ ] `card.next_human_actions` が `triage`・`review_discrepancy`・`clear_slot` のどれかだけの課題の詳細には、対話で伝える旨の案内が出ない（3 つを列挙して確かめる。UI のテスト）
-- [ ] 列の見出しの 1 周の起動のボタンを押すと、UI はそのワークスペースの `POST …/cycle` を呼ぶ（UI のテスト）
-- [ ] `POST …/cycle` が `locked` を返したら、UI はサイクルが既に動いていて起動しなかったことを表示する（UI のテスト）
+- [ ] 列の見出しの 1 周の起動のボタンを押すと、UI はそのワークスペースの `POST …/cycle` を呼ぶ
+- [ ] `POST …/cycle` が `locked` を返したら、UI はサイクルが既に動いていて起動しなかったことを表示する
 - [ ] 【AC-220a】`POST …/cycle` が `locked` 以外のエラーを返したら、UI は 1 周を始められなかったことと応答の `message`（子の標準エラーの末尾を含む）を、そのワークスペースの列に表示する（UI のテスト）【決定 2026-10-17 オーナー M4H33。表示の置き場は起草者の仮定】
 - [ ] UI が発行する要求は、`GET`（SSE を含む）と、`POST …/approve`・`POST …/cycle` だけである（UI のテストで、全画面を操作したときの `fetch` と `EventSource` の呼び出しを記録して確かめる）
-- [ ] UI が発行する `POST` は、すべて `<meta name="flywheel-csrf">` の値を要求ヘッダ `X-Flywheel-CSRF` に持つ（UI のテスト）
+- [ ] UI が発行する `POST` は、すべて `<meta name="flywheel-csrf">` の値を要求ヘッダ `X-Flywheel-CSRF` に持つ
 
 ### S2: 要人間判定
 
@@ -1004,14 +948,14 @@ S1 は 2026-10-12（flywheel#159）、S2 は 2026-10-18（flywheel#212）、S3 �
 - [ ] `--relayed` の予算の増額で書かれた `approval`（`kind=budget`）の記録は、`verification` が `relayed` で、`relay_session`・`relay_quote` が渡した値と等しい
 - [ ] 方式が `relayed` でない承認・回答の記録は、`relay_session`・`relay_quote` が NULL である
 - [ ] `flywheel show <C-ID> --json` の承認の要素は `relay_session`・`relay_quote` を持ち、保留の要素は `answered_channel`・`answered_verification`・`relay_session`・`relay_quote` を持つ。該当しない値は `null` である
-- [ ] スキーマ版 6 のストアを S3 のバイナリで開くとマイグレーション `0007` が当たり、既存の `approval`・`hold` の追加した列は NULL である
+- [ ] 既存の承認・保留を保持し、新たに記録する対話の情報を推測で補わない。
 
 ### S4: ストアと JSON の形
 
 > 2026-10-19 に足した（M4H39〜M4H46・M4P31〜M4P38）。「段階の欄」は論点・予想・実物・やらないこと・図を、「欄の形」は §IF / API「段階の欄の形（S4）」を指す。J1・J2・J5 の検証は、M3 と同じく判断点の呼び出しを差し替えた子プロセス（決まった構造化出力を返す偽の `claude`）で行う。
 
-- [ ] スキーマ版 7 のストアを S4 のバイナリで開くとマイグレーション `0008` が当たり、既存の課題の `headline`・`context`・`issues`・`issues_hold_id`・`expected`・`actual`・`non_goals`・`figure` は NULL である
-- [ ] スキーマ版 7 のストアを S4 のバイナリで開いた後、既存の `approval` の `rejected_fields` は NULL である
+- [ ] 既存の課題を保持し、カードの要約や段階の欄を推測で補わない。
+- [ ] 既存の課題を保持し、カードの要約や段階の欄を推測で補わない。
 - [ ] `flywheel show <C-ID> --json` の `challenge` は `headline`・`context` のキーを持ち、値は課題の列の値（NULL なら `null`）と等しい
 - [ ] `flywheel list --json` の各課題は `headline`・`context` のキーを持ち、値は課題の列の値と等しい
 - [ ] `flywheel show <C-ID> --json` の最上位は `stages` を持ち、そのキーは `actual`・`expected`・`figure`・`issues`・`issues_answer`・`non_goals` のちょうど 6 つである
@@ -1162,24 +1106,24 @@ S1 は 2026-10-12（flywheel#159）、S2 は 2026-10-18（flywheel#212）、S3 �
 
 ### S4: UI
 
-- [ ] `card.headline` が `null` でない課題のボードのカードの面は、タイトルの代わりに `card.headline` を見出しに示す（UI のテスト）
-- [ ] `card.headline` が `null` の課題のボードのカードの面は、タイトルを見出しに示す（UI のテスト）
-- [ ] `card.context` が `null` でない課題の詳細は、位置づけとして `card.context` を示す（UI のテスト）
-- [ ] `stages.issues` がある課題の詳細は、各論点の問い・各選択肢・推奨の印を示す（UI のテスト）
-- [ ] `stages.issues_answer` が `null` でない課題の詳細は、論点の決定として回答の文を示す（UI のテスト）
-- [ ] 論点を示す詳細は、選択肢を選ぶボタン・入力欄を持たない（UI のテスト）
-- [ ] `stages.expected` と `stages.actual` がある課題の詳細は、予想の各例の変更後と、同じ位置の実物の変更後を対にして示す（UI のテスト）
-- [ ] `stages.non_goals` がある課題の詳細は、やらないことの各項目を示す（UI のテスト）
-- [ ] 段階の欄がすべて `null` の課題の詳細は、段階の欄の見出しを示さない（UI のテスト）
+- [ ] `card.headline` が `null` でない課題のボードのカードの面は、タイトルの代わりに `card.headline` を見出しに示す
+- [ ] `card.headline` が `null` の課題のボードのカードの面は、タイトルを見出しに示す
+- [ ] `card.context` が `null` でない課題の詳細は、位置づけとして `card.context` を示す
+- [ ] `stages.issues` がある課題の詳細は、各論点の問い・各選択肢・推奨の印を示す
+- [ ] `stages.issues_answer` が `null` でない課題の詳細は、論点の決定として回答の文を示す
+- [ ] 論点を示す詳細は、選択肢を選ぶボタン・入力欄を持たない
+- [ ] `stages.expected` と `stages.actual` がある課題の詳細は、予想の各例の変更後と、同じ位置の実物の変更後を対にして示す
+- [ ] `stages.non_goals` がある課題の詳細は、やらないことの各項目を示す
+- [ ] 段階の欄がすべて `null` の課題の詳細は、段階の欄の見出しを示さない
 - [ ] ボードを表示しただけでは、UI は図の描画のライブラリを読み込む関数を呼ばない（UI のテストで、読み込みの関数を差し替えて呼び出しを記録する）
-- [ ] `stages.figure` が `null` の課題の詳細を開いても、UI は図の描画のライブラリを読み込む関数を呼ばない（UI のテスト）
-- [ ] `stages.figure` がある課題の詳細を開くと、UI は図の描画のライブラリを読み込む関数を呼び、図を描く（UI のテスト）
+- [ ] `stages.figure` が `null` の課題の詳細を開いても、UI は図の描画のライブラリを読み込む関数を呼ばない
+- [ ] `stages.figure` がある課題の詳細を開くと、UI は図の描画のライブラリを読み込む関数を呼び、図を描く
 - [ ] 図の描画のライブラリを `securityLevel: "strict"` の設定で初期化する（UI のテストで、差し替えた描画の関数が受け取った設定を確かめる）【決定 2026-10-19 親 M4P37】
-- [ ] 描画の関数が図のテキストを解釈できない（失敗を返す）とき、詳細は図のテキストをプレーンテキストで示す（UI のテスト）
-- [ ] 計画の承認の要約の表示は、`approval.stages` の論点と回答・予想・やらないことを示す（UI のテスト）
-- [ ] 完了の承認の要約の表示は、`approval.pairs` の各要素を 1 行として、予想と実物を並べて示す（UI のテスト）
-- [ ] `approval.pairs` の要素の `actual` が `null` なら、UI はその行に「実物なし」の印を示す（UI のテスト）
-- [ ] `approval.pairs` の要素の `expected` が `null` なら、UI はその行に「予想なし」の印を示す（UI のテスト）
+- [ ] 描画の関数が図のテキストを解釈できない（失敗を返す）とき、詳細は図のテキストをプレーンテキストで示す
+- [ ] 計画の承認の要約の表示は、`approval.stages` の論点と回答・予想・やらないことを示す
+- [ ] 完了の承認の要約の表示は、`approval.pairs` の各要素を 1 行として、予想と実物を並べて示す
+- [ ] `approval.pairs` の要素の `actual` が `null` なら、UI はその行に「実物なし」の印を示す
+- [ ] `approval.pairs` の要素の `expected` が `null` なら、UI はその行に「予想なし」の印を示す
 - [ ] 描画のライブラリは `web/package.json` の依存に載り、`web/package-lock.json` で版が固定されている（ファイルの検査）
 - [ ] UI のビルド成果物（`internal/server/dist/ui`）の HTML の `<script src>`・`<link href>`（`modulepreload` を含む）と、manifest だけを有効にした別のビルド（本番のビルドは manifest を出さない＝#278 の決定 D3）の manifest の `imports`・`dynamicImports` は、すべて同じ origin の相対パスである（ビルドの後の成果物の検査。JS の本文の URL の文字列〔SVG の名前空間など〕は検査しない）
 - [ ] UI が発行する要求は、S4 でも AC-221 の集合（`GET`〔SSE を含む〕と `POST …/approve`・`POST …/cycle`）を超えない（AC-221 のテストを S4 の画面を含めて通す）

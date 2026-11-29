@@ -179,15 +179,10 @@ flywheel の開発者として、フローの定義と進める仕組みを flyw
 ## 技術的な制約・方針
 
 - 使用技術: Go（バックエンド）・React と TypeScript（画面）。本番の依存に `gopkg.in/yaml.v3` と `github.com/santhosh-tekuri/jsonschema/v6` を足す【決定 2026-11-24 オーナー】
-- 変更対象:
-  - 新しいパッケージ `internal/flow/` の配下（写した `workflow`・`engine`・`runstate`、契約の形の出力と切り離しの起動、埋め込む資材）
-  - `internal/cli`（`flow` のコマンドの定義）・`internal/core`（宣言の形・起動のコマンドの組み立て・契約の出力の欄・ステップの記録）・`internal/core/internal/store`（マイグレーション）・`internal/invoker`（契約の出力の読み取り）・`internal/view`（API の型）・`web`（タスクの詳細）
-  - 文書: `docs/architecture.md`・`docs/glossary.md`・`docs/features/m3-invoker-delegation.md`（契約の欄）・`CLAUDE.md`
 - 既存コードとの関係:
   - core は、委譲先を「契約の状態の形」（`ContractStatus`）で読んでいる。組み込みのフローも同じ形で返すので、契約の状態を読む core の処理（完了の検証・反映・スーパーバイザー・画面）は変えない
   - 写したコードは、flywheel の lint（`golangci-lint`）と整形の決まりに合わせてよい。振る舞いを変える直しは、この仕様に書いたもの（置き場・引数の受け方・上書きを読まないこと・プラグインの場所の解決と版の確かめ・モデル・ステップの一覧の出力〔記録の畳み込みに、ステップの実行ごとの通し番号・書いたモデル・使ったモデルを持たせることを含む〕・子の目印）だけにする
   - 写した仕組みが読む環境変数の名前（`HARNESS_*`）は、S1 では変えない（つなぎのスクリプトとプラグインのスクリプトが読むため）。誰が設定するかは、下の「環境変数」の表のとおり
-- S2 の変更対象: `internal/flow/` の配下（`ticket-light` の定義と資材・`ticket` と `reflect` の定義のモデルと effort・`ticket` の実装の指示文と出力の型・`efforts` の読み取りと検査・`--effort` の付与・`--model` を外す・記録の `effort`）・`internal/core`（宣言の `operations[].flow`・`models` を外す・始めるコマンドの引数から `--model` を外す・計画の出力の `flow_reason` と検査・計画の本文と入力・タスクの記録・ステップの `effort`）・`internal/core/internal/store`（版 40）・`internal/invoker`（契約の `effort` の読み取り・`prompts/j2.md`）・`internal/view`・`web`（計画の承認・タスクの詳細・フローの名前）・文書（設計書 §10・契約の仕様・用語集・`internal/flow/README.md`・`CLAUDE.md` のパッケージの表）
 - 試験の環境: `flywheel flow` と、写した仕組みの受入基準は、写した試験と同じ仕組み（偽の `claude`・`git`・`gh` を `HARNESS_CLAUDE_BIN`・`HARNESS_GIT_BIN`・`HARNESS_GH_BIN` で差し替える。`claude-harness-run` は、偽の実行ファイルを `PATH` の先頭に置く）で、`make check` の中で確かめる。実物の GitHub とプラグインを使う確かめは、「実物で確かめること」の節だけ
 
 ## 画面・API設計
@@ -262,7 +257,7 @@ API（どれも `internal/view` に置き、`go generate ./internal/view` で画
 - ステップの名前は、下の「ステップの名前」の表にあるものは日本語の名前と識別子を並べ（例: 「実装 implement」）、無いものは識別子だけを出す。表は、画面の語の対応表（`web/src/labels.ts`）に足す
 - 結果は、`state` が `finished` のステップは `outcome` の値をそのまま出す。`running` は「実行中…」、`interrupted` は「中断」、`cancelled` は「取り消し」
 - 時間は、終わったステップは掛かった時間、実行中のステップは始まってからの経過（「経過」を添える）。60 秒未満は「N 秒」、60 秒以上は「N 分」（分は切り捨て）
-- 費用は、`cost_usd` が数のステップに「N.NN USD」（小数 2 桁）で出し、`null` は「—」。`cost_unknown` が真のステップは、額の後ろに「（上限額で計上）」を添える
+- 費用は、`cost_usd` が数のステップに「N.NN USD」（小数 2 桁）で出し、`null` は「—」。`cost_unknown` が真のステップは、額の後ろに「（実費未確定）」を添える
 - モデルは、`models_used` の名前を「、」でつないで出す。空なら「—」
 - 合計は、`cost_usd` が数のステップの額の合計（`null` は足さない）を「合計 N.NN USD」で出す
 
@@ -304,15 +299,9 @@ S2 の分。S1 の分は、下の「クリティカル設計決定（S1・実装
 - **代替案**: タスクに欄 `flow` を足し、操作とは別に選ばせる（操作とフローの組み合わせの検査が要り、選べるフローの一覧の置き場をもう 1 つ作ることになる）／フローを選ぶのを core の決まり（変更の大きさなど）にする（決定 1 と合わない）
 - **影響範囲**: `internal/core` の宣言の検査（`operations[].flow` の閉集合）・計画の出力の型と検査・計画の本文・計画の判断点の入力・タスクの記録・`internal/invoker/prompts/j2.md`・`internal/view`・`web`
 
-### DB スキーマ: 版 40
+### 計画したフローとステップの effort の記録
 
-- **採用案**: マイグレーション 1 本（版 40）で、次を足す。過去の行は書き換えない（どちらも NULL のまま）
-  - `task` の列 `planned_flow`（計画が選んだフロー。文字列。無ければ NULL）
-  - `task` の列 `flow_reason`（文字列。無ければ NULL）
-  - `contract_run_step` の列 `effort`（文字列。無ければ NULL）
-- **理由**: フローと理由はタスクごと、effort はステップの実行ごとの値で、いまの表の粒度に合う。フローを計画のときの値で持てば、画面のたびに宣言を引かずに済む
-- **代替案**: 理由を計画の本文だけに持つ（タスクの詳細に出せず、計画の版が替わると引けなくなる）／フローを画面のたびに宣言から引く（core の読み取りの口の引数を変えることになり、宣言が読めないときの扱いも要る）
-- **影響範囲**: `Export`・`Import`・`coretest.FillAllTables`・書き出しの表の一覧の試験。Tom の切り替えでは、S1 と同じに、入れ替える前のバイナリで書き出してから入れ替える
+計画時に選んだフローと選定理由をタスクごとに、effort をステップの実行ごとに記録する。過去の記録に無い値は推測しない。書き出し・読み込みと切り替え時に保全する。
 
 ### 軽いセルフレビュー: flywheel の指示文で、プラグインのレビュアーを呼ぶ
 
@@ -342,7 +331,6 @@ S2 の分。S1 の分は、下の「クリティカル設計決定（S1・実装
 
 - **採用案**: 契約の出力の `steps` の要素に、任意の欄 `effort`（文字列か `null`）を足す。欄が無い要素は `null` と読む（S1 の形の出力は、いまと同じに読む）。`effort` が文字列でも `null` でもない要素は、S1 と同じに `steps` の全体を「無い」として扱う
 - **理由**: 外部の委譲先（`cli` の形）と、S1 の版の `flywheel flow` の出力は、この欄を持たない。任意にすれば、どちらも読める
-- **影響範囲**: `internal/invoker` の契約の出力の読み取り・core のステップの記録・`docs/features/m3-invoker-delegation.md` の契約の節
 
 ## クリティカル設計決定（S1・実装済み）
 
@@ -382,14 +370,9 @@ S2 の分。S1 の分は、下の「クリティカル設計決定（S1・実装
 - **代替案**: ストアを正本にする（正本が 1 つになるが、記録の口を作り直すことになり、S1 が大きくなる。後の区切りで移す道は残る）
 - **影響範囲**: ストアを作り直したとき（`Import`）、ステップの履歴は戻るが、走っている途中の実行の続きは、実行のフォルダが無いと進められない。`.flywheel/flow/` は、いまの `.flywheel/runs/` と同じに、Git で追跡しない: ワークスペースを作るとき（`flywheel init`）の `.flywheel/.gitignore` に `flow/` の行を入れ、`flywheel flow start` は、`.flywheel/.gitignore` が在って `flow/` の行が無ければ足す（無いファイルは作らない。`internal/flow` は core を import できず、core が持つ正本の中身で作れないため。ワークスペースは `flywheel init` で `.gitignore` を持つ前提）
 
-### DB スキーマ: ステップの記録の表（版 39）
+### ステップの実行記録
 
-- **採用案**: マイグレーション 1 本（版 39）で、次を足す。過去の行は書き換えない
-  - 表 `contract_run_step`: 委譲の実行（`contract_run`）にぶら下がる、ステップ 1 回ぶんの行。列は、委譲の実行の ID・実行の中の通し番号・ステップの識別子・種類・何回目か・状態（`running`・`finished`・`cancelled`・`interrupted`）・結果・始まった時刻・終わった時刻・費用（USD の 100 万分の 1 を単位にした整数。無ければ NULL。ほかの費用の列と同じ単位）・費用が上限額での計上かの印・書いたモデル（無ければ NULL）・使ったモデル（JSON の配列の文字列）。委譲の実行の ID と通し番号の組は重ならない
-  - `contract_run` の列 `flow`: フローの名前（無ければ NULL）
-- **理由**: ステップは、委譲の実行 1 件の中の出来事で、委譲のコマンド 1 回ごとの記録（`run`）とは粒度が違う。写すたびに同じ行を上書きできるよう、実行の中の通し番号を鍵にする
-- **代替案**: `contract_run` に JSON の 1 列で持つ（表は増えないが、ステップごとの費用・モデルの集計を SQL で書けない）
-- **影響範囲**: `Export`・`Import`・`coretest.FillAllTables`・書き出しの表の一覧の試験。バイナリより新しいストアを開かない決まりは変えない
+委譲の実行にフロー名とステップごとの実行記録を結ぶ。各ステップの識別、種類、回数、状態・結果、開始・終了、費用と上限額での計上の有無、設定したモデルと使用モデルを記録する。再読み込みで重複計上せず、費用やモデルをステップ単位で集計できる。過去の記録は書き換えず、書き出し・読み込みに含める。
 
 ### 契約: 任意の欄を足す（版は 1 のまま）
 
@@ -397,10 +380,9 @@ S2 の分。S1 の分は、下の「クリティカル設計決定（S1・実装
   - 読み取りは、いまの `facts` と同じに、契約の出力を読む所（`internal/invoker`）が形を確かめ、core の契約の状態の型に `flow` と `steps` を足して渡す
   - `steps` が無い・配列でない・要素のどれか 1 つでも形が合わない（必須の欄が無い・型が違う・`state` が 4 つの値の外・`seq` が 1 未満か重なる・`attempt` が 1 未満）ときは、`steps` の全体を「無い」として扱う（出力の全体は不正にしない。ほかの欄は、いまと同じに読む）
   - core は、契約の状態を記録するいまの処理と同じトランザクションの中で、その委譲の実行のステップの行を、出力の `steps` と同じ中身にする（委譲の実行の ID と `seq` を鍵に、足すか上書きし、出力に無い `seq` の行は消す）。`steps` が「無い」ときは、ステップの行に触らない
-  - `flywheel flow` が `steps` を作る決まり: 対象は、実行のただ 1 つの単位（写した仕組みの `main`。S1 の 2 つのフローは、単位が 1 つ）の、全部の回りのステップの実行。並びと `seq` は、ステップが始まった記録（`step_started`）の、記録の通し番号。`kind` は、フローの定義から引く。`attempt`・`state`・`outcome`・時刻は、写した仕組みの記録の値をそのまま出す。`cost_usd` は、ステップが終わった記録の「実行の累計へ加えた額」（終わっていない・claude を呼ばないステップは `null`）で、合計は、契約の `cost_usd` と一致する。`cost_unknown` は、費用を得られず、渡した上限額を使ったものとして数えたときに真（写した仕組みの決まり）
+  - `flywheel flow` が `steps` を作る決まり: 対象は、実行のただ 1 つの単位（写した仕組みの `main`。S1 の 2 つのフローは、単位が 1 つ）の、全部の回りのステップの実行。並びと `seq` は、ステップが始まった記録（`step_started`）の、記録の通し番号。`kind` は、フローの定義から引く。`attempt`・`state`・`outcome`・時刻は、写した仕組みの記録の値をそのまま出す。`cost_usd` は、ステップが終わった記録の「実行の累計へ加えた額」（終わっていない・claude を呼ばないステップは `null`）で、合計は、契約の `cost_usd` と一致する。`cost_unknown` は、実費を確定できず保守的に計上したときに真。費用の報告が無い・報告が不整合・非 0 終了のときは、付与した上限額以上で計上する（非 0 終了でも報告額が上限額を超えていれば報告額を使う）
 - **理由**: 欄を任意にすれば、外部の委譲先（`cli` の形）の動きは変わらない。外部の委譲先が同じ欄を返せば、同じ記録と画面に乗る
 - **代替案**: 版を 2 に上げる（外部の委譲先の宣言と実装を同時に直すことになる）
-- **影響範囲**: `internal/invoker` の契約の出力の読み取り・core の検査・`docs/features/m3-invoker-delegation.md` の契約の節
 
 ### 外部システム連携: 呼ぶコマンド
 
@@ -424,7 +406,6 @@ S2 の分。S1 の分は、下の「クリティカル設計決定（S1・実装
 - **採用案**: フローを始めるとき、`claude-harness-run --plugin-root` が返した場所の、プラグインの宣言（`.claude-plugin/plugin.json`）の版を読み、4.9.0 以上 6.0.0 未満でなければ、始めずに誤りで終わる。範囲は、写した元と同じ値を、flywheel のコードに定数で持つ
 - **理由**: ステップの中の claude は、入っているプラグインのエージェントとスキルを使う。範囲の外の版では、ステップの指示文と噛み合わない
 - **代替案**: 確かめない（版がずれたとき、ステップの途中の分かりにくい失敗になる）
-- **影響範囲**: `internal/flow/`
 
 ### セキュリティ: 権限モードと、子の目印
 
@@ -463,7 +444,6 @@ S2 の分。S1 の分は、下の「クリティカル設計決定（S1・実装
 - **採用案**: 本番の依存の上限を、標準ライブラリ・`modernc.org/sqlite`・`golang.org/x/term`・`gopkg.in/yaml.v3`・`github.com/santhosh-tekuri/jsonschema/v6` に広げる【決定 2026-11-24 オーナー】
 - **理由**: どちらも Go だけで書かれ、バイナリ 1 つで配れる性質は変わらない。写した仕組みを変えずに済む
 - **代替案**: YAML だけ足して型の検査を自前で書く／どちらも足さず、定義を JSON にする（どちらも、写した仕組みと試験に手が入る）
-- **影響範囲**: `go.mod`・`CLAUDE.md`・依存の検査の試験
 
 ## 機能全体の設計
 
@@ -471,24 +451,9 @@ S2 の分。S1 の分は、下の「機能全体の設計（S1・実装済み）
 
 ### 簡略なフローの定義
 
-`ticket-light` は、`ticket` の定義を元に、次の表の差分だけを持つ（表に無いステップ・遷移・上限・`facts` は `ticket` と同じ）。上書きの口（`overridable`）は持たない（S1 と同じに、組み込みのフローは上書きを読まない）。
-
-| ステップ | `ticket` | `ticket-light` |
-|---|---|---|
-| `integration-route` | `none` → `analyze` | `none` → `branch` |
-| `integration` | `created`・`existing` → `analyze` | `created`・`existing` → `branch` |
-| `analyze` | 分析（claude） | 無い |
-| `branch` | 無い | 種類 `command`。つなぎのスクリプト `ticket-light-branch` が、`resolve` の `key` から `feature/<鍵>-light` を返す（出力の型 `schemas/ticket-light-branch.json`。結果は `ok` だけで、`ok` → `workspace`） |
-| `workspace` | `branch: $steps.analyze.branch` | `branch: $steps.branch.branch` |
-| `implement` | 実装エージェント・`prompts/ticket-implement.md`・`with` に `critical_design` と `codex_review: "on"`（`model` は書かず、`effort: $efforts.implementer` を書く） | エージェント無し・`prompts/ticket-light-implement.md`・`model: $models.main`・`effort: $efforts.main`・`with` に `critical_design` と `codex_review` は無い |
-| `fix` | 実装エージェント・`prompts/ticket-fix.md`（`model` は書かず、`effort: $efforts.implementer` を書く） | エージェント無し・`prompts/ticket-light-fix.md`・`model: $models.main`・`effort: $efforts.main` |
-| `commit` | `model: $models.main`・`effort: $efforts.main` | `model: $models.quick`・`effort: $efforts.quick` |
-| `sync` | `current`・`synced` → `e2e-route` | `current`・`synced` → `quality` |
-| `sync-resolve`・`land-sync-resolve` | `model: $models.main`・`effort: $efforts.main` | `model: $models.quick`・`effort: $efforts.quick` |
-| `e2e-route`・`e2e` | E2E の振り分けと E2E テスト | 無い |
-
-- 実装の出力の型は、`ticket` と同じ `schemas/implement-result.json`（下の `codex_review` の欄を足したもの）を使う。簡略なフローの実装のステップは `codex_review` を `off` で返す
-- 表の「`ticket`」の列の `model`・`effort` も、S2 で `ticket` の定義に足すもの。表に無い `ticket` の `llm` のステップ（`analyze`・`e2e`・`respond`・`merge`）にも `model: $models.main`・`effort: $efforts.main` を書く。`ticket-light` の `respond`・`merge` は `model: $models.main`・`effort: $efforts.main`
+- `ticket-light` は標準の `ticket` を元に、小さな変更向けに分析・E2E を省く。ブランチ作成は機械的に行い、実装・修正と必要な検査・反映は維持する。
+- 簡略なフローでは Codex レビューを行わず、コミットとコンフリクト解消には軽い設定を用いる。標準との共通の結果として扱えることを維持する。
+- ステップ名、指示文、出力の型、遷移の細部は組み込みのフロー定義を正本とする。後続の上書き・レビューのステップ化は [flow-customization.md](flow-customization.md) を参照。
 
 ### フローごとのモデルと effort
 
@@ -502,7 +467,7 @@ S2 の分。S1 の分は、下の「機能全体の設計（S1・実装済み）
 
 ### 実装の出力の型の変更
 
-`schemas/implement-result.json` に、必須の欄 `codex_review`（`off`・`complete`・`partial`・`failed`・`skipped`）を足す。`ticket` と `ticket-light` の実装のステップの指示文は、どちらもこの欄を返す（`ticket-light` は常に `off`）。
+Codex レビューの有無と結果を記録でき、標準・簡略のどちらのフローでも共通の実行結果として扱えるようにする。
 
 ### IF / API
 
@@ -538,16 +503,6 @@ S2 の分。S1 の分は、下の「機能全体の設計（S1・実装済み）
 **計画の本文（タスクの項）**: `flow` の形の委譲先のタスクの「操作」の行の後に、「   - フロー: <名前>（<識別子>）」と「   - フローを選んだ理由: <理由>」の 2 行を足す。
 
 **ステップの記録（契約の `steps` の要素・ストア・API）**: `effort`（文字列か `null`）を足す。`flywheel flow` の出力では、変数を指したステップは解決した値、指さないステップは `null`。
-
-### 実装計画（チケット分解の見通し）
-
-1. **effort と差し替えの口を外す**: `efforts` の定義と検査・claude の `--effort`・記録の `effort`・契約の欄（S1 のモデルの変数の作りに沿って）。宣言の `models`・`flow start --model`・core の `--model` の組み立てを外す
-2. **簡略なフロー**: `ticket-light.yaml`・つなぎのスクリプト・出力の型・指示文 2 本（軽いセルフレビュー）・ハッシュの一覧・写した元と変えた点の文書（1 の後）
-3. **標準のフローの定義と Codex のレビュー**: `ticket` と `reflect` の定義にモデルと effort の値を書く・`ticket` の実装の指示文と `with` の `codex_review: "on"`・出力の型の `codex_review`（1・2 の後）
-4. **宣言と core**: `operations[].flow` の閉集合・契約の `effort` の読み取り・マイグレーション（版 40）・書き出しと作り直し（1 の後）
-5. **計画**: 出力の `flow_reason` と検査・判断点の入力の操作の行・計画の本文・タスクの記録・`j2.md` の基準（4 の後）
-6. **画面と API**: `planned_flow`・`flow_reason`・`effort`・計画の承認とタスクの詳細・フローの名前の表（4・5 の後）
-7. **文書と切り替え**: 設計書・契約の仕様・用語集・Tom の宣言に簡略なフローの操作を足す手順（2・4 の後）
 
 ## 機能全体の設計（S1・実装済み）
 
@@ -631,16 +586,6 @@ S2 の分。S1 の分は、下の「機能全体の設計（S1・実装済み）
 - コマンドの時間切れは、いまの契約のコマンドと同じ（`cli` の形と同じ値）
 - レビュー待ち（`kind: review`）は、いつも受け付ける（外部コマンドの形の `--accept-kind review` に当たる）
 - 作業ディレクトリは、`cli` の形と同じ（リポジトリの元のクローンか、作業用のクローン）
-
-### 実装計画（チケット分解の見通し）
-
-1. **写す**: `workflow`・`runstate`・`engine` と試験・資材を写す。依存を足す。lint と整形に合わせる。置き場をワークスペースの下へ変える。写した元と変えた点の文書
-2. **入口**: `flywheel flow` の 4 つのコマンドと、切り離して進める口。契約の形の出力。プラグインの場所と版の確かめ。子の目印と権限モード（1 の後）
-3. **宣言と起動**: `flow` の形の宣言と検査。core が自分の実行ファイルのコマンドを組み立てる。`cli` の形と同じ道筋に乗せる（2 の後）
-4. **ステップの記録**: 契約の任意の欄・マイグレーション（版 39）・ストアへ写す・書き出しと作り直し（2・3 の後）
-5. **モデル**: YAML の変数と参照・定義の検査・`flow start` の `--model`・claude の起動・使ったモデルの記録（1・2 の後）。宣言の `models` と、core の引数（3 の後）
-6. **画面**: API の欄と、タスクの詳細の一覧（4 の後）
-7. **文書と切り替え**: 設計書・用語集・`CLAUDE.md`・Tom の切り替えの手順（3 の後）
 
 ## 下書きづくりのフロー `spec-draft` と、そのための直し（要求から計画まで S2b-1 で足した）
 
@@ -822,9 +767,9 @@ Tom の flywheel のリポジトリ（`repos[]` の `flywheel`。いまは `conn
 - [ ] タスクの記録の `planned_flow` が `ticket` のタスクで、計画の承認の後に、宣言のそのリポジトリの委譲先を `cli` の形へ書き換えると、core は契約のコマンドを起動しない
 - [ ] 上の場合、そのタスクの課題に、オーナーへの保留ができる
 - [ ] タスクの記録の `planned_flow` が NULL のタスクの委譲を始めるとき、core が起動する始めるコマンドの最後の引数は、そのときの宣言の操作の `flow`
-- [ ] `internal/invoker/prompts/j2.md` に、簡略なフローを選んでよいタスクの 3 つの種類（文書だけの変更・振る舞いを変えない小さな直し・小さなコードの直し）が書かれている
-- [ ] `internal/invoker/prompts/j2.md` に、簡略なフローから除くもの（ストアの版・承認・権限・クリティカル設計に触れるもの）が書かれている
-- [ ] `internal/invoker/prompts/j2.md` に、迷ったら標準のフローを選ぶことが書かれている
+- [ ] 計画で文書だけの変更・振る舞いを変えない小さな直し・小さなコードの直しに簡略なフローを選べる。
+- [ ] ストアの版・承認・権限・クリティカル設計に触れる変更は簡略なフローの対象から除く。
+- [ ] 簡略なフローを選べるか迷う場合は標準のフローを選ぶ。
 
 ### Codex のレビュー
 
@@ -912,7 +857,7 @@ Tom の flywheel のリポジトリ（`repos[]` の `flywheel`。いまは `conn
 - [ ] 承認を待つ計画の、計画の承認の API のタスクの `planned_flow` は、計画の出力の記録の値
 - [ ] 承認を待つ計画の、計画の承認の API のタスクの `flow_reason` は、計画の出力の `flow_reason`
 - [ ] ステップの行の `effort` が `medium` の委譲の、課題の詳細の API の `delegate.steps` の要素の `effort` は `medium`
-- [ ] 画面の型（`web/src/api/types.gen.ts`）が、`internal/view` の型から作り直したものと一致する（既存の、生成物との差の検査が通る）
+- [ ] 画面と公開 API の型が一致する。
 - [ ] 計画の承認の画面のタスクの一覧は、`planned_flow` が `ticket-light` のタスクに「フロー: 簡略な実装（ticket-light）」を出す
 - [ ] 計画の承認の画面のタスクの一覧は、`flow_reason` があるタスクに、その理由を出す
 - [ ] 計画の承認の画面のタスクの一覧は、`planned_flow` が `null` のタスクに、フローと理由の行を出さない
@@ -935,11 +880,11 @@ Tom の flywheel のリポジトリ（`repos[]` の `flywheel`。いまは `conn
 - [ ] 用語集に、簡略なフローの項がある
 - [ ] 用語集に、軽いセルフレビューの項がある
 - [ ] 用語集に、effortの項がある
-- [ ] `internal/flow/README.md` の、写した後に変えた点に、`ticket` の定義・実装の指示文・出力の型の変更（Codex のレビュー）が書かれている
-- [ ] `internal/flow/README.md` の、写した後に変えた点に、`efforts` と、`--model` を外したことが書かれている
+- [ ] フローの移植元と、標準フロー・Codex レビューに関する変更点を確認できる。
+- [ ] フローの effort 設定と、従来の `--model` を廃止した変更点を確認できる。
 - [ ] `docs/features/flow-port.md` に、Tom の宣言に簡略なフローの操作を足す手順が書かれている
-- [ ] `CLAUDE.md` のパッケージの表の `internal/flow` の行から、`--model` の解釈が外れている
-- [ ] `CLAUDE.md` のパッケージの表の `internal/flow/workflow` の行に、`efforts` の検査が書かれている
+- [ ] 開発規約で、`--model` が廃止されたことを確認できる。
+- [ ] 開発規約で、フロー定義の effort の検査をフロー実行機能が担うことを確認できる。
 
 ### 実物で確かめること（オーケストレーターが確かめ、親の Issue に記録する。自動の試験にしない）
 
@@ -969,11 +914,11 @@ Tom の flywheel のリポジトリ（`repos[]` の `flywheel`。いまは `conn
 - [ ] 写した先のディレクトリの文書に、写した元のリポジトリとコミット（`b4d6154`）が書かれている
 - [ ] 写した先のディレクトリの文書に、写した後に振る舞いを変えた点が、7 つの見出し（置き場・引数の受け方・上書き・プラグインの場所と版・モデルの変数・ステップの一覧の出力・子の目印）で列挙されている
 - [ ] 本番のバイナリの依存が、標準ライブラリ・`modernc.org/sqlite`・`golang.org/x/term`・`gopkg.in/yaml.v3`・`github.com/santhosh-tekuri/jsonschema/v6` と、それらの間接の依存だけであることを、依存の検査の試験が確かめる
-- [ ] `internal/core` が `internal/flow/` の配下を import していないことを、依存の検査の試験が確かめる
-- [ ] `internal/invoker` が `internal/flow/` の配下を import していないことを、依存の検査の試験が確かめる
-- [ ] `internal/server` が `internal/flow/` の配下を import していないことを、依存の検査の試験が確かめる
-- [ ] `internal/view` が `internal/flow/` の配下を import していないことを、依存の検査の試験が確かめる
-- [ ] `internal/flow/` の配下が、`internal/core`（ストアのパッケージを含む）・`internal/invoker`・`internal/server`・`internal/view`・`internal/adapters/` の配下・`internal/cli` のどれも import していないことを、依存の検査の試験が確かめる
+- [ ] 本体とフロー実行機能は実行契約を境界とし、本体はフロー内部に依存しない。
+- [ ] 実行エンジンの接続機能はフロー内部に依存しない。
+- [ ] UI サーバはフロー内部に依存しない。
+- [ ] 出力の表示機能はフロー内部に依存しない。
+- [ ] フロー実行機能は本体・ストア・接続機能・CLI・UI に依存せず、独立した実行契約を持つ。
 
 ### 進める（`flywheel flow`）
 
@@ -1043,7 +988,7 @@ Tom の flywheel のリポジトリ（`repos[]` の `flywheel`。いまは `conn
 
 ### 委譲（core）
 
-- [ ] `flow` の形の委譲先のタスクを始めるとき、core が起動するコマンドの先頭は、`internal/cli` が渡した自分の実行ファイルのパス
+- [ ] 組み込みフローを委譲で開始するときは稼働中の Flywheel と同じ実行ファイルを使う。
 - [ ] 上のコマンドの引数は、「core が組み立てるコマンド」の表の「始める」の並び（`flow`・`start`・`--workspace`・`--permission-mode`・`--delegated-run`・5 つの `--input`・フローの名前）と一致する
 - [ ] 上のコマンドの `--permission-mode` の値は、宣言の `permission_mode`
 - [ ] 上のコマンドの `--delegated-run` の値は、そのコマンドの run の ID
@@ -1074,8 +1019,8 @@ Tom の flywheel のリポジトリ（`repos[]` の `flywheel`。いまは `conn
 - [ ] `steps` の、取り消されたステップの要素は、`state` が `cancelled`
 - [ ] `steps` の、終わった `llm` のステップの要素の `cost_usd` は、そのステップが終わった記録の「実行の累計へ加えた額」
 - [ ] `steps` の、`llm` でないステップの要素は、`cost_usd` が `null`
-- [ ] 費用を得られなかった `llm` のステップの要素は、`cost_unknown` が真
-- [ ] 費用を得られた `llm` のステップの要素は、`cost_unknown` が偽
+- [ ] 実費を確定できず保守的に計上した `llm` のステップの要素は、`cost_unknown` が真（非 0 終了で費用が報告されていても含む）
+- [ ] 報告された費用を実費として計上した `llm` のステップの要素は、`cost_unknown` が偽
 - [ ] `steps` の `cost_usd` の合計は、同じ出力の契約の `cost_usd` と一致する
 - [ ] 同じ識別子のステップを 2 回実行した実行の `steps` には、そのステップの要素が 2 つある
 - [ ] 契約の出力に `steps` があるとき、core は、委譲の実行にぶら下がるステップの行を、出力の `steps` と同じ件数にする
@@ -1132,7 +1077,7 @@ Tom の flywheel のリポジトリ（`repos[]` の `flywheel`。いまは `conn
 - [ ] 委譲の実行の記録の `flow` が NULL の委譲の、課題の詳細の API のタスクの `delegate.flow` は `null`
 - [ ] ステップの行が無い委譲の、課題の詳細の API のタスクの `delegate.steps` は、空の配列
 - [ ] `delegate.steps` の要素の `cost_usd` は、ストアの整数を USD に直した数
-- [ ] 画面の型（`web/src/api/types.gen.ts`）が、`internal/view` の型から作り直したものと一致する（既存の、生成物との差の検査が通る）
+- [ ] 画面と公開 API の型が一致する。
 - [ ] タスクの詳細の画面は、`delegate.steps` に、画面に出す種類のステップが 1 件以上あるとき、「委譲先の実行」の区画に、ステップの一覧を出す
 - [ ] タスクの詳細の画面は、`delegate.steps` が空のとき、ステップの一覧の見出しも表も出さない
 - [ ] ステップの一覧は、種類が `select` のステップを出さない
@@ -1150,7 +1095,7 @@ Tom の flywheel のリポジトリ（`repos[]` の `flywheel`。いまは `conn
 - [ ] 実行中のステップの行の時間は、始まりからの経過に「経過」を添える（例: 始まりから 180 秒で「3 分経過」）
 - [ ] `cost_usd` が 1.9429 の行は、費用に「1.94 USD」を出す
 - [ ] `cost_usd` が `null` の行は、費用に「—」を出す
-- [ ] `cost_unknown` が真の行は、費用の額の後ろに「（上限額で計上）」を添える
+- [ ] `cost_unknown` が真の行は、費用の額の後ろに「（実費未確定）」を添える
 - [ ] `models_used` が 2 件の行は、モデルに、2 つの名前を「、」でつないで出す
 - [ ] `models_used` が空の行は、モデルに「—」を出す
 - [ ] ステップの一覧の下の合計は、`cost_usd` が数の行の額の合計を「合計 N.NN USD」で出す（`null` の行は足さない）
@@ -1160,7 +1105,7 @@ Tom の flywheel のリポジトリ（`repos[]` の `flywheel`。いまは `conn
 
 - [ ] 設計書 §10 に、`flow` の形の宣言と、契約の任意の欄（`flow`・`steps`）が、実装済みの注記つきで書かれている
 - [ ] `docs/features/m3-invoker-delegation.md` の契約の節に、任意の欄 `flow`・`steps` と、形が合わないときの扱いが書かれている
-- [ ] `CLAUDE.md` のパッケージの表に、`internal/flow/` の配下のパッケージと、import の向きが書かれている
+- [ ] 開発規約に、本体とフロー内部の依存の境界が記載されている。
 - [ ] `CLAUDE.md` の本番の依存の上限が、5 つに書き換わっている
 - [ ] `docs/features/flow-port.md` に、Tom の flywheel のリポジトリを組み込みのフローへ切り替える手順（走っている委譲が 0 件であることの確かめ・バイナリ・ストアの版・宣言）が書かれている
 - [ ] `docs/features/flow-port.md` に、切り替えを戻す手順（宣言を元の形へ戻す）が書かれている

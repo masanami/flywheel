@@ -13,6 +13,7 @@
    1. 差分を `claude-harness-run collect-review-diff [base]` で集め、標準出力の JSON の `base` と `diff_file` を控える（差分の本文を指示文へ貼らない）。
    2. 要件の文脈を、`mktemp "${TMPDIR:-/tmp}/codex-review-context.XXXXXX"` で作った一時ファイルへ書く。中身は、`inputs.task_file` があればその本文、無ければ `gh issue view <inputs.issue> --json number,title,body,url` の結果。`inputs.critical_design` も添える。名前と置き場所はこの形に固定する（後始末が `${TMPDIR:-/tmp}` 直下の `codex-review-context.*` しか消さないため）。
    3. `claude-harness-run codex-review-runner --diff-file "<diff_file>" --base "<base>" --issue-file "<context_file>"` を裏で起動し、そのあいだにレビュアーの結果を待つ。結果は、終了コード 0 が `complete`・3 が `partial`（部分の結果。指摘ゼロと読まない）・4 が `failed`（指摘を使わない）。起動できなかった（`claude-harness-run` が無い・Codex が入っていない等）ときも `failed`。
+      - 結果は今回起動したバックグラウンドの実行から受け取る。標準出力・標準エラー・終了コードをファイルに控える必要がある場合は、`mktemp -d "${TMPDIR:-/tmp}/codex-review-result.XXXXXX"` で今回専用のディレクトリを作り、その中だけを使う。ほかの実行と共用する固定パスに書かない。結果を集約したら今回作った一時ファイルだけを片付ける。
    4. Codex のレビューが終わるまで待つ。**終わるまで**このステップを終えず、出力を**返さない**（待たずに返すと、結果を受け取れない）。
    - Codex の指摘のうち `verdict` が `refuted`（反証された）のものは直すべき指摘にしない。ほかは手順 5 の重さの境目で分ける。`source` は `codex`、`residual_findings` の `claim` の先頭に `[Codex] ` を付ける。
    - Codex のレビューが完了しなかったとき（`partial`・`failed`）は、完了しなかったことと理由（`errors[].message` の内容や、利用上限なら再開できる時刻）を `unverified` に 1 件書く。使えないことだけでは止めず、`outcome` を `incomplete` にしない。

@@ -111,6 +111,7 @@ func TestRun_AllRequiresStoreCommandsRejectTooNewStoreForEveryRegisteredCommand(
 		{"init"},
 		{"create", "--title", "t"},
 		{"requirement", "create", "--title", "t"},
+		{"close-issue", "C-1"},
 		{"show", "C-1"},
 		{"list"},
 		{"edit", "C-1"},

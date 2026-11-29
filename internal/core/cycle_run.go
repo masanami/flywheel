@@ -419,6 +419,16 @@ func (s *Store) runAdvancePhases(ctx context.Context, in CycleRunInput, cycleID 
 	if err != nil {
 		return nil, err
 	}
+	var writer IssueWriter
+	if in.Ingest != nil {
+		writer, _ = in.Ingest.Upstream.(IssueWriter)
+	}
+	if writer == nil {
+		writer, _ = in.Upstream.(IssueWriter)
+	}
+	if err := s.processIssueClosures(ctx, writer); err != nil {
+		return nil, err
+	}
 	phases = append(phases, CyclePhaseResult{Phase: CyclePhaseSettle, ResolvedRequirements: resolved})
 
 	if err := boundary(); err != nil {
