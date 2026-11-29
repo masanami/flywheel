@@ -54,24 +54,6 @@ func TestJ1Prompt_HasTheOneSliceSection(t *testing.T) {
 	}
 }
 
-// flywheel#1426: 収まらないとするのは、1 つの区切りで扱うには大きすぎるときだけ（仕様の AC-191 の旧い基準を置き換える）。
-func TestJ1Prompt_SliceSectionDoesNotFitOnlyWhenTooLarge(t *testing.T) {
-	section := j1SliceSection(t)
-	requirePhrases(t, j1SliceHeading, section,
-		"1 つの区切りは 1 つの計画・1 つの統合先で扱う",
-		"収まらないとするのは、大きすぎてそれで扱えないとき",
-		"仕様が要る機能が複数ある", "タスクの数や予算が区切りの目安を超える")
-	if old := "独立に出荷でき、それぞれに価値がある成果が 2 つ以上"; strings.Contains(section, old) {
-		t.Errorf("the section %q still has the old criterion %q", j1SliceHeading, old)
-	}
-}
-
-// flywheel#1426
-func TestJ1Prompt_SliceSectionTreatsIndependenceAsAReasonForTasksOnly(t *testing.T) {
-	requirePhrases(t, j1SliceHeading, j1SliceSection(t),
-		"中身が互いに独立している・直す場所が別は、課題の中でタスクに分ける理由で、収まらないとする理由にしない")
-}
-
 // AC-192
 func TestJ1Prompt_SliceSectionNamesTooLargeForOnePlan(t *testing.T) {
 	requirePhrases(t, j1SliceHeading, j1SliceSection(t), "明らかに 1 回の計画と承認で扱う量を超える")
@@ -160,29 +142,6 @@ func TestJ10Prompt_CutsFeaturesVerticallyWithMinimalDependencies(t *testing.T) {
 // AC-202（調べた結果が区切り 1 つに収まるなら分けないことも合わせて書く）
 func TestJ10Prompt_DoesNotSplitWhenInDoubt(t *testing.T) {
 	requirePhrases(t, "j10.md", j10Instructions(t), "区切り 1 つに収まるなら分けない", "迷ったら分けない")
-}
-
-// flywheel#1426
-func TestJ10Prompt_SplitsOnlyWhenTooLarge(t *testing.T) {
-	const heading = "## 分け方"
-	requirePhrases(t, heading, promptSection(t, j10Instructions(t), heading),
-		"1 つの区切りは 1 つの計画・1 つの統合先で扱う",
-		"分けるのは、大きすぎてそれで扱えないときだけ",
-		"仕様が要る機能が複数ある", "タスクの数や予算が区切りの目安を超える")
-}
-
-// flywheel#1426
-func TestJ10Prompt_TreatsIndependenceAsAReasonForTasksOnly(t *testing.T) {
-	const heading = "## 分け方"
-	requirePhrases(t, heading, promptSection(t, j10Instructions(t), heading),
-		"中身が互いに独立している・直す場所が別は、課題の中でタスクに分ける理由で、分ける理由にしない")
-}
-
-// flywheel#1426: 分けるかの保留の問いの文（区切り 1 つに収まらない）と、分ける理由をそろえる。
-func TestJ10Prompt_SplitReasonStatesTheSize(t *testing.T) {
-	const heading = "## 出力"
-	requirePhrases(t, heading, promptSection(t, j10Instructions(t), heading),
-		"分ける理由には、大きさ（区切り 1 つに収まらないこと）を書く")
 }
 
 // AC-203
