@@ -474,9 +474,7 @@ J4 に回す範囲は 2 つで、同じ指示文（`internal/invoker/prompts/j4.
 ## 技術的な制約・方針
 
 - 使用技術: Go（M1・M2 と同じ）。本番の依存の上限（標準ライブラリ・`modernc.org/sqlite`・`golang.org/x/term`）を変えない。Anthropic の SDK・GitHub のクライアントライブラリを足さない（`claude`・`gh` を子プロセスで呼ぶため）。
-- 変更対象: `internal/core`（判断点の出力の写像・run・周・ロック・スロット・予算の評価・意思決定の主体の判定・照合の規則・宣言の検証）、`internal/core/internal/store`（マイグレーション `0004`〔S1〕・`0005`〔S2〕・`0006`〔S2。承認の計画の版〕）、`internal/cli`（`cycle`・`run`・`runs`・`classify --auto`・`plan --auto`・`verify --auto`・`slot clear`・`budget`・`status`／`show` の拡張）、**新設** `internal/invoker`（`claude` の起動と応答の正規化・指示文と雛形・出力スキーマ）、`internal/adapters/github`（上流のコメント・参照先の Issue・PR・CI の取得を足す。すべて GET）、**新設** `internal/adapters/git`（スロットの作業ツリーの検査。S2）【決定 2026-09-28 親 M3P2】。
 - **import の向き**: `internal/core` は `internal/invoker`・`internal/adapters` を import しない。core は判断の呼び出し・委譲・上流の取得・スロットの検査の IF を定義し、invoker と adapter がそれを実装する（M2 の取得の IF と同じ形）。`internal/invoker` と `internal/adapters/*` はストアのパッケージを import しない。`internal/cli` が invoker と adapter を組み立てて core へ渡す。
-- `CLAUDE.md` の「M1・M2 で置くパッケージ」の表は、`internal/invoker`・`internal/adapters/git` を足す実装チケットで同時に更新する（本仕様の PR では変えない）。
 
 ### テストでの Claude・GitHub の置き換え
 
@@ -518,29 +516,7 @@ J4 に回す範囲は 2 つで、同じ指示文（`internal/invoker/prompts/j4.
 
 ### 1. ストアの拡張（DB スキーマ変更）【決定 2026-09-28 オーナー M3H7】
 
-- **採用案**:
-  - マイグレーション `0004`（スキーマ版 3 → 4。S1）で次を足す。
-    - `run`: `id`（`R-<正の整数>`）・`cycle_id`（NULL 可。`flywheel cycle` の run だけでなく、`--auto` の個別の操作が作る run も自分の周の ID を持つ〔用語「周」参照〕。NULL は周の外で記録された run〔例: #83 より前の記録〕を表す【決定 2026-09-28 親】（#83））・`kind`（`judgment | delegate`）・`judgment`（`J1〜J5`。委譲は NULL）・`challenge_id`・`challenge_version`（起動時の課題の版）・`plan_version`（NULL 可）・`session_id`・`session_id_mismatch`・`resumed_from_run_id`（NULL 可）・`pid`・`host`・`heartbeat_at`・`started_at`・`ended_at`・`result`（§結果の判別の閉集合＋`interrupted`。終了していなければ NULL）・`rate_limited`・`max_budget_usd`・`budget_bucket`（`judgment | impl | review`）・`cost_usd`・`cost_source`（`reported | delta | unknown`）・`reported_total_cost_usd`・`output`（検証済みの構造化出力の JSON）・`error`（要約）。**課題ごとに終了していない run は高々 1 つ**（部分一意索引）。
-    - `cycle`: `id`（`Y-<正の整数>`）・`trigger`・`started_at`・`ended_at`・`result`（`completed | aborted | interrupted`）・`budget_usd`・`spent_usd`。
-    - `lock`: `name`（主キー）・`holder`（周の ID）・`pid`・`host`・`acquired_at`・`heartbeat_at`。
-    - `task_plan` に `spec`（J2 の構造化した出力の JSON。人が `plan --file` で登録した計画は NULL）。
-    - `hold` に `run_id`（保留を作った run。NULL 可。M1 §データモデル「`session_ref` は M3 で足す」の具体化）。
-    - `activity` に `run_id`（NULL 可）。
-  - マイグレーション `0005`（スキーマ版 4 → 5。S2）で次を足す。
-    - `slot`: `id`（`SL-<正の整数>`）・`repo`・`provider`（`clone | worktree`【決定 2026-10-01 オーナー M3H8】）・`path`・`state`（`idle | busy | needs_attention`）・`run_id`（使用中の run）。**1 つのスロットを使う終了していない run は高々 1 つ**。
-    - `run` に `slot_id`・`decider`（`human | parent | child`）・`decider_row`（1〜5）。
-    - `run_artifact`: `run_id`・`kind`（`branch | pr | commit`）・`ref`・`state`（PR は `open | closed | merged`）・`base`・`verified_at`。
-    - `task_plan` の実装枠・レビュー対応枠の額の上書き（`flywheel budget`）を記録する列、または表（実装で決めてよい）。
-    - コンフリクトの予測の呼び出しの記録【決定 2026-10-01 オーナー M3H10】: `run.kind` に `predict`、`budget_bucket` に `predict` を足し、`run` に `repo`（NULL 可。`predict` の run では必須）を足す。`predict` の run は `challenge_id`・`challenge_version`・`plan_version`・`session_id` を NULL とし、`pid`・`host`・`heartbeat_at` は他の run と同じく持つ（中断の回収を共有する）。`result` は `succeeded | launch_failed | timed_out | malformed | errored | interrupted` のいずれかで、`errored` は §実行スロットの「呼び出し全体の失敗」のうち起動・時間・解釈の失敗以外のものを表す（§結果の判別の表は `claude` の出力の判別なので適用しない）。費用は §予算ガードのコンフリクトの予測の 2 項目に従い、`cost_source` は `cost_usd` を数えたら `reported`、渡した上限額を数えたら `unknown`（§費用の記録の `delta` は適用しない）。出力の JSON は `.flywheel/runs/<run の ID>/` に保存する。
-  - マイグレーション `0006`（スキーマ版 5 → 6。S2）【決定 B 2026-10-06 オーナー】で `approval` に `plan_version`（NULL 可）を足す。計画の承認が、承認した計画の版（`task_plan.version`）を記録する。`target_version` は課題の版のまま変えない。委譲は `target_version` ではなく承認の `plan_version` で計画を引く。予算の承認（`kind=budget`）は `target_version` に計画の版を持ち、`plan_version` は NULL のまま（承認の種類ごとに意味が違う）。計画の版を持たない既存の承認の行は NULL のままにし、推測で計画を割り当てない。そのような承認で着手中・検証中になった課題は、再承認の遷移（着手中 → 計画承認待ち）も版を補うマイグレーションも持たず、**課題を作り直す運用**とする【決定 C 2026-10-06 オーナー】。委譲は `not_started`（`plan_unavailable`）に作り直しが必要な旨を理由つきで出す。着手中から計画を改訂する遷移は M3P39 で扱い、ここではスコープ外とする。
-  - 金額は USD の 100 万分の 1 を単位とする整数で持つ（和の誤差を避ける）【仮定】。JSON 出力では USD の数値に戻す。
-  - `run`・`cycle`・`lock`・`slot` の書き込みは作業ログ（`activity`）に載せない（それ自体が実行の記録である）。課題・計画・保留・承認・不可逆操作の変更は M1 どおり作業ログに載せ、原因の run があれば `run_id` を持つ【決定 2026-09-28 親 M3P11】。
-- **理由**: 設計書 §6 の `run`・`cycle`・`slot`・`lock` を、M1 H1（使う段階で足す）どおり S1・S2 に分けて足す。`run` を判断の呼び出しと委譲で 1 つの表にすると、周の予約額・既消費額・課題ごとの排他を 1 つの問い合わせで評価できる。`challenge_version` を持てば、J1 の `not_mine` の除外（版が変われば再び対象）を別の列なしに導ける。
-- **代替案**:
-  - B: 判断の呼び出しと委譲を別の表にする — 予算の評価と課題ごとの排他が 2 表にまたがる。
-  - C: `run` の変更も作業ログに載せる — 作業ログが heartbeat の更新で肥大する。載せるなら heartbeat を除く必要があり、M1 の「すべての変更を載せる」の例外が別の形で生じる。
-  - D: 子の出力の全文をストアに持つ — ストアが肥大し、`export`（D10）のコミットに子の出力が入る。
-- **影響範囲**: `internal/core/internal/store`・`internal/core`。M1 S3 の `export`／`import` は、実装時に `run`・`cycle`・`slot`・`run_artifact` を含める（`lock` は含めない）。
+判断点と委譲の実行、サイクル、実行環境、成果物、費用と結果を記録し、課題の計画・保留・作業ログと結ぶ。実行の単位や排他は後続のタスク単位の設計に従う。承認済みの計画版を明確に特定してから委譲し、過去の承認に含まれない版を推測して補わない。実行の記録そのものは作業ログに重ねて書かず、課題等の状態変更に原因となる実行を結ぶ。金額の集計で丸め誤差を避け、公開 JSON では USD を返す。過去の予測の実行・費用の履歴は、後続の廃止後も読み取れる。書き出し・読み込みの対象に実行・サイクル・実行環境・成果物を含め、実行中の排他は持ち込まない。
 
 ### 2. 判断の呼び出しと子の権限（セキュリティ）【決定 2026-09-28 オーナー M3H4】
 
@@ -815,13 +791,13 @@ J4 に回す範囲は 2 つで、同じ指示文（`internal/invoker/prompts/j4.
 
 | 判断点 | 出力 |
 |---|---|
-| J1 | `{"verdict": "mine\|not_mine\|uncertain", "priority": "P0\|P1\|P2"\|null, "size": "S\|M\|L"\|null, "reason": string, "question": string\|null, "fits_one_slice": bool\|null}`（`fits_one_slice` は区切り 1 つに収まるか。`verdict` が `mine` のときは必須で、ほかの判定では省いてよく、値があっても使わない。core が偽を使うのは、取り込みで作り、取り込み元の子の記録を持たず、要求の記録を指していない課題だけ。正本は [request-to-plan-s3.md](request-to-plan-s3.md)） |
-| J2 | **core の見直し（区切り S2a）で出力の形を改めた**: 方針・論点と問い（`topics`。各論点が `questions` を持つ）・タスクのツリーを 1 回で出し、判定 `issues`（論点だけを先に問う段）は外した。新しい形は [core-redesign.md](core-redesign.md) を正とする。**受入基準の受け持ちの項目を足した**（正本は [request-to-plan.md](request-to-plan.md)）: タスクの要素の `covers`（そのタスクが受け持つ受入基準の識別の文字列の配列。識別は `AC-` と 16 進 8 桁）と、根の `deferred_criteria`（この計画で受け持たない受入基準。要素は `{"id": string, "reason": string}` で、`reason` は 2000 文字以内）。どちらも必須にせず、省略と `null` は空と読む。「足す」の形の出力のタスクにも同じ `covers` がある。仕様の文書の場所を持つ課題では、core が検査に使った一覧 `acceptance_criteria`（`path` と、`id`・`text` の配列の `items`）を計画の構造化した出力の根へ書き足す（判断点は書かない）。**仕様の下書きの項目を足した**（正本は [request-to-plan.md](request-to-plan.md)）: タスクの要素の `lands_spec`（そのタスクが下書きをリポジトリへ入れるか。真偽。必須にせず、省略と `null` は偽と読む）。下書きを持つ課題の計画では、入れるタスクがちょうど 1 件で、ほかの新しいタスクがその後に並ぶことを core が検査する。下書きを持たない課題の計画と「足す」の形の出力では、真なら不正な出力にする。core は一覧 `acceptance_criteria` に、`draft`（下書きか。真偽）と `base_path`（置き換える元の文書の場所。文字列か、下書きでないか場所を持たなければ `null`）も書き足す。**下書きづくりへ回す判定を足した**（正本は [request-to-plan-s2b.md](request-to-plan-s2b.md)）: 判定の値 `needs_spec` と、根の `spec_draft`（`{"repo": string, "base_path": string\|null, "reason": string}`。`repo` は対象にできるリポジトリの名前、`base_path` は置き換える元の文書のリポジトリの中の相対のパスで新しい文書なら `null`、`reason` は回す理由で 2000 文字以内）。`needs_spec` のときは `spec_draft` が必須で、ほかの判定では省略か `null`。「足す」の形の出力の型には `needs_spec` が無い。core は `needs_spec` の出力では計画を登録せず、下書きづくりの記録を作る。回せない課題の `needs_spec`（理由の文は `spec draft not available`）・対象にできないリポジトリ（`spec draft repo invalid`）・検査を通らない `base_path`（`spec draft base path invalid`）は不正な出力にする。回せるかは、core が入力の区画「仕様の下書きづくり」に書く。記録が `pending`・`running`・`awaiting_owner` の課題は対象から外し（「着手しなかった」の一覧に載せない）、記録が `done` の課題では、区画「受入基準」に語「対象のリポジトリ」と記録のリポジトリの名前を足して、下書きを入れる新しいタスクのリポジトリが同じことを検査する（違えば `spec landing repo mismatch`）。以下は見直し前の形（過去の課題の記録の読み取りに残る）: `{"verdict": "plan\|uncertain\|issues\|parent_direct", "summary": string, "steps": [string], "repo": string, "operation": string, "size": "S\|M\|L", "done_criteria": string, "budget_impl_usd": number\|null, "budget_review_usd": number\|null, "cross_repo": bool, "related_repos": [string], "question": string\|null}`（`uncertain` のときは `question` 以外を `null` または空にしてよい。`parent_direct` のときは `question`〔理由〕と `done_criteria`〔親の達成条件〕が必須で、ほかは `null` または空にしてよい） |
-| J3 | `{"brief": string}` |
-| J4 | `{"decisions": [{"question_index": int, "decision": "answer\|escalate", "option": string\|null, "answer": string\|null}]}`（`question_index` は 1 始まり。`option` は選択肢のある問いで選んだ選択肢。規則は §J4） |
-| J5 | `{"verdict": "met\|not_met\|uncertain", "reason": string, "feedback": string\|null, "question": string\|null, "deferred_conditions": [{"condition": string, "status": "after_release\|after_human_action"}]\|null}`（`deferred_conditions` は任意。規則は表の下の「J5 の `deferred_conditions`」。M4 S4 で `actual` を足す＝m4-ui-server.md §IF / API「判断点の出力に足すもの（S4）」） |
-| J9（**外した**。core の見直しの区切り S1。同時に進めてよいかの判断点。新しく呼ばない） | `{"verdict": "strong\|weak\|uncertain", "reason": string}`（当時の出力。2 つの課題を同時に進めてよいかの判断。強い・判断できない→直列、弱い→並列。§同時に進めてよいかの判断） |
-| J10（区切りを分ける判断点。読み取りだけ。正本は [request-to-plan-s3.md](request-to-plan-s3.md)） | `{"verdict": "split\|single", "reason": string, "slices": [{"title": string, "headline": string, "context": string, "summary": string, "scope": string, "repo": string, "depends_on": [int]}]\|null, "evidence": [{"path": string, "note": string}]}`（`split` は区切りを 2〜8 件持つ。`single` は `slices` を空か `null` にする。`reason` と 1 件以上の `evidence` はどちらの判定でも必須。`depends_on` は 1 から始まる一覧の番号で、前の番号だけ。`path` はワークスペースからの相対のパス） |
+| J1 | 担当か、優先度、大きさ、判断理由、必要な問い、区切り 1 つに収まるかを返す。分割の条件と検査は [request-to-plan-s3.md](request-to-plan-s3.md)。 |
+| J2 | 方針・論点と問い・タスクのツリー、対象リポジトリと操作、予算、達成条件を返す。受入基準の受け持ちと見送り理由、下書きを入れるタスク、必要なら下書きづくりへ回す判定（`needs_spec`）も扱う。計画への受入基準の写しは本体が行う。正本は [core-redesign.md](core-redesign.md)・[request-to-plan.md](request-to-plan.md)・[request-to-plan-s2b.md](request-to-plan-s2b.md)。 |
+| J3 | 委譲の指示文を返す。 |
+| J4 | 委譲先の問いごとに答えるかオーナーへ上げるかを判断する（旧来の仕組み。後続のスーパーバイザー仕様を参照）。 |
+| J5 | 達成条件を満たすか、判断理由、指摘または問い、反映後・人の操作後にしか満たせない条件を返す。後続の仕様に従い予想に対応する実物も扱う。 |
+| J9（廃止） | 新規には呼ばない。過去の実行・費用の記録は参照できる。 |
+| J10 | 区切りを分ける案または分けない判断、理由、根拠、分割する課題と依存を返す。正本は [request-to-plan-s3.md](request-to-plan-s3.md)。 |
 | 委譲の報告 | `{"outcome": "completed\|questions\|blocked", "summary": string, "branch": string\|null（ブランチ名だけ。git のブランチ名として成り立たない値は `invalid_output`。正は core の再検査 `plausibleBranchName`、スキーマの `branchFieldPattern` は子への手がかり）, "pr_urls": [string], "commits": [string], "quality_gate": string\|null, "assumptions": [string], "unverified": [string], "questions": [{"kind": string, "text": string, "options": [string], "recommendation": string\|null}]}`（`kind` の閉集合は §J3 のとおり、宣言から run ごとに生成する） |
 
 J5 の `deferred_conditions`（#451・#460 で追加。正本は `internal/core/judgment_j5.go` の `j5OutputSchema`・`validateJ5DeferredConditions`・`applyJ5Once`・`j5Operation`・`finalizeJ5Output`、区分の閉集合は `internal/core/judgment_output.go` の `J5ConditionStatusValues`）:
@@ -918,19 +894,6 @@ J5 の `deferred_conditions`（#451・#460 で追加。正本は `internal/core/
 ### データモデル
 
 §クリティカル設計決定 1 のとおり。`challenge` の表は変えない（M1 H1 が M3 で足すとした `position`・`size`・`budget_limit` は持たない。ポジションはストアがエージェントごとなので課題の属性にならず〔D9〕、サイズと予算は承認の対象である計画の版に属する）【決定 2026-09-28 オーナー M3H7】。
-
-### 実装計画（チケット分解の見通し）
-
-S1 の分解案（最終の分解は `/create-ticket` で行う）。
-
-1. **ストアと宣言**: マイグレーション `0004`・`run`／`cycle`／`lock` の読み書き・`agent.json`／`connectors.json` の読み込みと検証
-2. **invoker**: `internal/invoker`・偽の `claude`・起動の引数・結果の判別・費用の記録・枠超過の判定・時間の上限・heartbeat と `interrupted`・`invoker_unavailable`・`CLAUDE.md` のパッケージの表の更新
-3. **指示文の歯止め**: 指示文と出力スキーマの置き場・分量と禁止語のテスト（禁止の一覧の生成）
-4. **J1**: 写像・自動の対象の選び方（除外・`not_mine`）・`classify --auto`・`status.needs_human.triage`
-5. **J2**: 上流の取得の拡張（コメント・参照先）・写像・計画の整形と `spec`・予算の既定・読んだ記録・`plan --auto`
-6. **予算とサイクル**: 周の上限の評価・予約額・`cycle`（ロック・段・JSON）・`runs`・`show` の拡張
-
-依存: 1 → 2 → 4・5。3 は 2 と並行できる。6 は 1・2 の後、4・5 と並行できる（段の結線は 4・5 の後）。
 
 ## M2 からの申し送りの扱い
 
@@ -1030,7 +993,7 @@ S1 の分解案（最終の分解は `/create-ticket` で行う）。
 - [ ] 判断の呼び出しの引数は、`--allowedTools` に `Read`・`Grep`・`Glob` だけを含む
 - [ ] 判断の呼び出しの引数は、`--disallowedTools` に `Bash`・`Edit`・`Write`・`NotebookEdit`・`WebFetch`・`WebSearch`・`Task` を含む
 - [ ] 判断の呼び出しの引数の `--permission-mode` は `default` である
-- [ ] 時間の上限を超えても終わらない偽の `claude` は停止され、run の結果が `timed_out` になる（テストでは上限を短く差し替える）
+- [ ] 時間の上限を超えても終わらない偽の `claude` は停止され、run の結果が `timed_out` になる
 - [ ] 偽の `claude` が起動できない（実行権の無いファイル）と、run の結果が `launch_failed` になり、費用が 0 になる
 - [ ] 偽の `claude` の標準出力が JSON でないと、run の結果が `malformed` になる
 - [ ] `subtype` が `error_max_budget_usd` の結果（`is_error: true` を伴う）は、run の結果が `budget_exhausted` になる
@@ -1041,7 +1004,7 @@ S1 の分解案（最終の分解は `/create-ticket` で行う）。
 - [ ] 判断の呼び出しの標準出力・標準エラー・渡した入力が、`.flywheel/runs/<run の ID>/` に保存される
 - [ ] 判断の呼び出しを 1 回実行した後、ワークスペースの Git で `git status --porcelain` を実行しても、`.flywheel/runs/` の下のファイルが現れない
 - [ ] 返り値の `session_id` が渡した値と違う結果では、run の `session_id` が返り値の値になり、不一致が run に記録される
-- [ ] 終了していない run の heartbeat が 300 秒より古く、記録したプロセスが生きていなければ、次の `flywheel runs` の実行でその run の結果が `interrupted` になる（テストでは heartbeat の時刻を書き換える）
+- [ ] 終了していない run の heartbeat が 300 秒より古く、記録したプロセスが生きていなければ、次の `flywheel runs` の実行でその run の結果が `interrupted` になる
 - [ ] heartbeat が 300 秒より古くても、記録したプロセスが生きていれば、run は終了しない
 - [ ] 偽の `claude` が応答を止めている間、別のプロセスの `flywheel create` が `store_busy` にならずに成功する（子を待つ間に書き込みロックを持たないことの検証）
 
@@ -1157,13 +1120,13 @@ S1 の分解案（最終の分解は `/create-ticket` で行う）。
 - [ ] `cycle` は、承認・差し戻し・保留への回答の作業ログを残さない
 - [ ] `cycle --trigger cron` の周の記録の契機は `cron` である
 - [ ] `--trigger` を省略した `cycle` の周の記録の契機は `manual` である
-- [ ] `cycle --json` は、§IF / API の形の JSON を標準出力に 1 つだけ出力する（`internal/cli/jsondoc_test.go` の形の照合に `cycle` を足して検証する）
+- [ ] `cycle --json` は、§IF / API の形の JSON を標準出力に 1 つだけ出力する
 - [ ] 周の中の判断の呼び出しが失敗しても（`errored` を返す）、`cycle` は終了コード 0 で終わる
 - [ ] 周の中の判断の呼び出しが失敗したとき、`cycle --json` のその課題の要素の `result` が `errored` である
 - [ ] 生きている保持者が排他を持っている間の `cycle` は、終了コード 1・`locked` で終わり、偽の `gh`・偽の `claude` が呼ばれない
 - [ ] heartbeat が 300 秒より古く、保持者のプロセスが生きていない排他は、次の `cycle` が回収して取得する
 - [ ] `cycle` の終了後、サイクルの排他が解放されている（続けて実行した `cycle` が `locked` にならないことで検証する）
-- [ ] 保持者が自分でない排他を解放しようとしても、排他は残る（core のテストで検証する）
+- [ ] 保持者が自分でない排他を解放しようとしても、排他は残る
 - [ ] `cycle` の実行中も、ID を指定した `classify --auto <C-ID>` は排他を待たずに実行できる
 
 ### 観測
@@ -1183,8 +1146,8 @@ S1 の分解案（最終の分解は `/create-ticket` で行う）。
 - [ ] `run_in_progress` は終了コード 1 で終わる
 - [ ] `budget_exceeded` は終了コード 1 で終わる
 - [ ] 実装が出しうるエラーコードの集合は、M1・M2 の表に S1 の 4 つ（`invoker_unavailable`・`locked`・`run_in_progress`・`budget_exceeded`）を足した集合と一致する（双方向の照合を更新して検証する）
-- [ ] `cycle --json` の `not_started[].reason` の値は、S1 では `cycle_budget | rate_limited | upstream_fetch_failed` の閉集合に限られる（テストで双方向に照合する）
-- [ ] run の結果の値は `launch_failed | timed_out | malformed | budget_exhausted | errored | invalid_output | succeeded | interrupted` の閉集合に限られる（テストで双方向に照合する）
+- [ ] `cycle --json` の `not_started[].reason` の値は、S1 では `cycle_budget | rate_limited | upstream_fetch_failed` の閉集合に限られる
+- [ ] run の結果の値は `launch_failed | timed_out | malformed | budget_exhausted | errored | invalid_output | succeeded | interrupted` の閉集合に限られる
 
 ### ストアと構造
 
@@ -1192,10 +1155,10 @@ S1 の分解案（最終の分解は `/create-ticket` で行う）。
 - [ ] スキーマ版 3 のストアを開いた後も、既存の課題・計画・承認・保留・作業ログ・対応の記録が保持される（件数と内容の一致で検証する）
 - [ ] スキーマ版 3 のストアを開いた後、既存の計画の `spec` は `null` である
 - [ ] 1 つの課題に終了していない run を 2 つ書き込もうとすると、ストアが拒否する（一意制約。core のテストで検証する）
-- [ ] `internal/core` は `internal/invoker` と `internal/adapters` を import しない（`go list` の依存関係で検査する）
-- [ ] `internal/invoker` は、ストアのパッケージを import しない（`go list` の依存関係で検査する）
-- [ ] テストを除く Go のコードに、`claude` の絶対パスを含む環境固有の絶対パスが含まれない（M1 の検査の対象に `internal/invoker` を含める）
-- [ ] `go test ./...` は、PATH に本物の `claude` があっても、それを起動しない
+- [ ] 本体は外部システムとの接続の実装に直接依存しない。
+- [ ] 実行エンジンとの接続機能はストアを直接操作しない。
+- [ ] 環境固有の絶対パスに依存せず実行エンジンを使える。
+- [ ] 通常の自動試験は実際の Claude Code を起動しない。
 
 ### 要人間判定（テストで固定できないもの）
 
@@ -1470,16 +1433,16 @@ S1 の分解案（最終の分解は `/create-ticket` で行う）。
 - [ ] `slot_unavailable` は終了コード 1 で終わる（M1 のエラーコードの表の全行の検証に足す）
 - [ ] `serialized` は終了コード 1 で終わる（M1 のエラーコードの表の全行の検証に足す）【決定 2026-10-01 親 M3P43】
 - [ ] 実装が出しうるエラーコードの集合は、S1 の集合に `slot_unavailable`・`serialized` を足した集合と一致する（双方向の照合を更新して検証する）
-- [ ] `cycle --json` の `not_started[].reason` の値は、S2 では `cycle_budget | rate_limited | run_budget | slot_unavailable | failure_limit | rework_limit | upstream_fetch_failed | serialized | prediction_limit | waiting_external | plan_unavailable` の閉集合に限られる（テストで双方向に照合する）
-- [ ] `serial_groups[].reasons` の値は `shared_files | dependency | unknown_pair | not_predictable | prediction_failed | prediction_budget | no_prediction_declared | merge_candidate | serial_judgment_strong | serial_judgment_undetermined | serial_judgment_failed | serial_judgment_budget | running_run` の閉集合に限られる（テストで双方向に照合する）
+- [ ] `cycle --json` の `not_started[].reason` の値は、S2 では `cycle_budget | rate_limited | run_budget | slot_unavailable | failure_limit | rework_limit | upstream_fetch_failed | serialized | prediction_limit | waiting_external | plan_unavailable` の閉集合に限られる
+- [ ] `serial_groups[].reasons` の値は `shared_files | dependency | unknown_pair | not_predictable | prediction_failed | prediction_budget | no_prediction_declared | merge_candidate | serial_judgment_strong | serial_judgment_undetermined | serial_judgment_failed | serial_judgment_budget | running_run` の閉集合に限られる
 
 ### ストアと構造（S2）
 
 - [ ] スキーマ版 4 のストアを開くと、スキーマ版が 5 になる
 - [ ] スキーマ版 4 のストアを開いた後も、既存の課題・計画・承認・保留・作業ログ・対応の記録・run・周の記録が保持される（件数と内容の一致で検証する）
 - [ ] 【AC-371a】スキーマ版 5 のストアを開くとスキーマ版が 6 になり、既存の承認の `plan_version` は NULL のまま、計画の承認は新しく `plan_version` を記録する
-- [ ] `internal/core` は `internal/adapters/git` を import せず、`internal/adapters/git` はストアのパッケージを import しない（`go list` の依存関係で検査する）
-- [ ] `go test ./...` は、PATH に本物の `claude`・`gh`・`harness` があっても、それらを起動しない
+- [ ] 本体は Git 接続の実装に直接依存せず、Git 接続機能はストアを直接操作しない。
+- [ ] 通常の自動試験は実際の Claude Code・GitHub・harness を起動しない。
 
 ### 要人間判定（S2。テストで固定できないもの）
 
