@@ -538,6 +538,12 @@ func (c *prCtx) land() result {
 		return finish(o.Outcome, o.Detail)
 	}
 
+	// フローが検査した head を渡した場合だけ、検査と承認の一致も要求する。
+	// approved_ref の出どころ（ゲートの解決）と既存の上流の検査は変えない。
+	if verified := c.str("verified_ref"); verified != "" && verified != approved {
+		return stepError("the approved head %s differs from the verified head %s; restart reflect to verify it", approved, verified)
+	}
+
 	// 8: 下書き・チェック。
 	if view.IsDraft {
 		return finish("blocked", fmt.Sprintf("PR #%d は下書きなので入れない。", pr))

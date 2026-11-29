@@ -45,7 +45,7 @@ gate-pr:
 	@MAKE="$(MAKE)" sh scripts/gate-pr.sh
 
 ## gate: フルのゲート。make check に続けて make e2e を流す（CI は同じ 2 つを別の手順で流す）。
-## 統合ブランチを反映先へ上げる前に flywheel が回す（昇格の前の検査の宣言 .claude-harness/promotion-gate.json が呼ぶ）。
+## 組み込み reflect の昇格前検査で回す（.claude-harness/promotion-gate.json が呼ぶ）。
 gate:
 	$(MAKE) check
 	$(MAKE) e2e

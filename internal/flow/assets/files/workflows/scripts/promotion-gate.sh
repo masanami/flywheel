@@ -1,0 +1,84 @@
+#!/bin/bash
+# reflect の head に対するフル検査。既存のリポジトリ宣言を使う。
+# stdout はステップの結果だけ。コマンドの出力は stderr の run ログに残す。
+set -eu -o pipefail
+
+source_kind="" base="" head="" detail=""
+while [ "$#" -gt 0 ]; do
+  [ "$#" -ge 2 ] || exit 2
+  case "$1" in
+    --source) source_kind="$2" ;;
+    --base) base="$2" ;;
+    --detail) detail="$2" ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+  shift 2
+done
+emit() {
+  jq -n --arg result "$1" --arg ref "$head" --arg message "$2" \
+    '{result: $result, verified_ref: $ref, message: $message}'
+}
+if [ "$source_kind" = pr ]; then
+  emit pass "$detail"
+  exit 0
+fi
+if [ "$source_kind" != integration ]; then
+  echo "invalid integration source" >&2; exit 2
+fi
+
+# 旧 core の検査と同様、運用中のワークスペースや別の Git 作業ツリーを指す環境を渡さない。
+for name in ${!FLYWHEEL_@}; do unset "$name"; done
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+if git symbolic-ref -q HEAD >/dev/null; then
+  echo "promotion gate requires the detached reflect worktree" >&2; exit 1
+fi
+clean() {
+  local status
+  status="$(git status --porcelain --untracked-files=all)" || return 1
+  [ -z "$status" ]
+}
+if ! clean; then
+  echo "promotion gate requires a clean worktree" >&2; exit 1
+fi
+
+head="$(git rev-parse --verify HEAD)"
+
+decl=".claude-harness/promotion-gate.json"
+if ! git cat-file -e "$head:$decl" 2>/dev/null; then
+  # 専用宣言の無い既存リポジトリでは、従来の reflect の品質検査をここで回す。
+  out="$(bash "$(dirname "$0")/quality-gate.sh" --base "$base")"
+  printf '%s\n' "$out" >&2
+  if [ "$(jq -r '.result' <<<"$out")" = pass ]; then
+    emit pass "$detail
+昇格専用の宣言が無いため、従来の品質検査を実施し、通過した。"
+  else
+    emit fail "no promotion declaration; existing quality gate did not pass"
+  fi
+  exit 0
+fi
+declaration="$(git cat-file blob "$head:$decl")"
+if ! jq -s -e 'length == 1 and (.[0] | type == "object" and keys == ["command"] and (.command | type == "array" and length > 0 and all(.[]; type == "string" and (explode | index(0) == null)) and .[0] != ""))' <<<"$declaration" >/dev/null; then
+  echo "invalid promotion gate declaration: $decl" >&2; exit 1
+fi
+# 引数の配列をそのまま実行（eval や sh -c に組み立てない）。
+args=()
+while IFS= read -r -d '' arg; do args+=("$arg"); done < <(jq -j '.command[] | ., "\u0000"' <<<"$declaration")
+rc=0
+if [[ "${args[0]}" == */* ]]; then
+  command_path="${args[0]}"
+else
+  command_path="$(type -P "${args[0]}")" || { echo "promotion gate command not found: ${args[0]}" >&2; exit 1; }
+fi
+if [ ! -f "$command_path" ] || [ ! -x "$command_path" ]; then
+  echo "promotion gate command is not executable: $command_path" >&2; exit 1
+fi
+"$command_path" "${args[@]:1}" >&2 || rc=$?
+if [ "$(git rev-parse HEAD)" != "$head" ] || ! clean; then
+  echo "promotion gate changed the checked commit or worktree" >&2; exit 1
+fi
+if [ "$rc" -eq 0 ]; then
+  emit pass "$detail
+昇格前のフル検査が通過した（${head}）。"
+else
+  emit fail "promotion gate failed with exit code $rc"
+fi

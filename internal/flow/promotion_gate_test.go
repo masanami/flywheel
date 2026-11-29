@@ -1,0 +1,170 @@
+package flow
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// The built-in reflect checks the integration head exactly once, before presenting
+// its review gate. A red or malformed declaration cannot reach land.
+func TestReflectPromotionGate(t *testing.T) {
+	for _, c := range []struct {
+		name, declaration string
+		wantState         string
+		calls             bool
+		moveHead          bool
+		custom            bool
+	}{
+		{"base moved", `{"command":["./gate.sh","an argument with spaces"]}`, "waiting", true, false, false},
+		{"pass", `{"command":["./gate.sh","an argument with spaces"]}`, "waiting", true, false, false},
+		{"fail", `{"command":["./gate.sh","fail"]}`, "failed", true, false, false},
+		{"invalid", `{"command":[]}`, "failed", false, false, false},
+		{"trailing JSON", `{"command":["./gate.sh"]}{}`, "failed", false, false, false},
+		{"missing command", `{"command":["no-such-promotion-command"]}`, "failed", false, false, false},
+		{"no declaration fallback", "", "waiting", false, false, false},
+		{"moved head", `{"command":["./gate.sh","an argument with spaces"]}`, "waiting", true, true, false},
+		{"direct PR", `{"command":["./gate.sh","fail"]}`, "waiting", false, false, false},
+		{"custom reflect without gate", `{"command":["./gate.sh","fail"]}`, "waiting", false, false, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t, "5.3.0")
+			f.branch = "integration/c-1"
+			git(t, f.repo, "checkout", "-q", "-b", f.branch)
+			writeFile(t, filepath.Join(f.repo, "gate.sh"), `#!/bin/bash
+set -eu
+printf '%s\n' "$(git rev-parse HEAD)" "${1:-}" >> "$FAKE_GH_DIR/promotion-calls"
+echo "gate stdout"
+echo "gate stderr" >&2
+[ "${1:-}" != fail ]
+[ -z "${FLYWHEEL_WORKSPACE:-}" ]
+`, 0755)
+			if c.declaration != "" {
+				writeFile(t, filepath.Join(f.repo, ".claude-harness", "promotion-gate.json"), c.declaration, 0644)
+			}
+			git(t, f.repo, "add", ".")
+			git(t, f.repo, "commit", "-qm", "integration")
+			git(t, f.repo, "push", "-q", "origin", f.branch)
+			head := f.originHead()
+			git(t, f.repo, "checkout", "-q", "main")
+			f.setPR("OPEN", head, "")
+			f.ghFile("pr-list", fmt.Sprintf(`[{"number":7,"url":"https://github.com/o/r/pull/7","baseRefName":"main","headRefName":%q,"headRefOid":%q,"isCrossRepository":false,"isDraft":false}]`, f.branch, head))
+			t.Setenv("FLYWHEEL_WORKSPACE", filepath.Join(f.root, "not-the-workspace"))
+			if c.custom {
+				// An existing complete replacement has no promotion gate, and is
+				// not required by core to add one.
+				b, err := os.ReadFile("assets/files/workflows/reflect.yaml")
+				if err != nil {
+					t.Fatal(err)
+				}
+				s := string(b)
+				a := strings.Index(s, "\n  promotion-gate:")
+				z := strings.Index(s[a:], "\n  land:")
+				s = s[:a] + s[a+z:]
+				for _, step := range []string{"push", "land-push"} {
+					transition := "{ goto: promotion-gate, with: { detail: $steps." + step + ".detail } }"
+					s = strings.ReplaceAll(s, transition, "{ gate: review, detail: $steps."+step+".detail }")
+				}
+				s = strings.ReplaceAll(s, ", verified_ref: $steps.promotion-gate.verified_ref", "")
+				writeFile(t, filepath.Join(FlowsDir(f.ws), "reflect.yaml"), s, 0644)
+			}
+			artifact := f.branch
+			if c.name == "direct PR" {
+				artifact = "https://github.com/o/r/pull/7"
+				f.ghFile("adopt.json", fmt.Sprintf(`{"number":7,"url":%q,"state":"OPEN","baseRefName":"main","headRefName":%q,"headRefOid":%q,"isCrossRepository":false,"isDraft":false}`, artifact, f.branch, head))
+			}
+			env, out, errb := f.env()
+			code := Start(env, StartOptions{Name: "reflect", PermissionMode: "auto", DelegatedRun: "R-1", Inputs: []string{"artifact_ref=" + artifact}})
+			d := decodeDoc(t, out.String())
+			if code != ExitOK || d.RunID == nil {
+				t.Fatalf("start %d: %s\n%s", code, out, errb)
+			}
+			id := *d.RunID
+			f.waitState(id, c.wantState)
+			f.waitRunnerExit(id)
+			b, err := os.ReadFile(filepath.Join(f.ghDir, "promotion-calls"))
+			if c.calls {
+				want := head + "\n"
+				if c.name != "fail" {
+					want += "an argument with spaces\n"
+				} else {
+					want += "fail\n"
+				}
+				if err != nil || string(b) != want {
+					t.Fatalf("gate calls = %q, %v, want %q", b, err, want)
+				}
+				log, err := os.ReadFile(filepath.Join(runsDir(f.ws), id, "logs", "promotion-gate.1.stderr"))
+				if err != nil || !strings.Contains(string(log), "gate stdout") || !strings.Contains(string(log), "gate stderr") {
+					t.Fatalf("gate log = %q, %v", log, err)
+				}
+			} else if err == nil {
+				t.Fatalf("unexpected gate call: %s", b)
+			}
+			if _, err := os.Stat(filepath.Join(f.ghDir, "plugin-version")); (err == nil) != (c.name == "no declaration fallback" || c.name == "direct PR") {
+				t.Fatalf("ordinary quality gate should run only for fallback: %v", err)
+			}
+			if c.wantState == "failed" {
+				if f.merges() != 0 {
+					t.Fatal("failed gate merged")
+				}
+				return
+			}
+			if c.moveHead {
+				git(t, f.repo, "checkout", "-q", f.branch)
+				writeFile(t, filepath.Join(f.repo, "new.txt"), "changed\n", 0644)
+				git(t, f.repo, "add", "new.txt")
+				git(t, f.repo, "commit", "-qm", "outside change")
+				git(t, f.repo, "push", "-q", "origin", f.branch)
+				head = f.originHead()
+				f.setPR("OPEN", head, "")
+			}
+			if c.name == "base moved" {
+				// The first approved head is now behind the target. The flow
+				// must sync, run the full gate again, and await a new approval.
+				writeFile(t, filepath.Join(f.repo, "base.txt"), "new base\n", 0644)
+				git(t, f.repo, "add", "base.txt")
+				git(t, f.repo, "commit", "-qm", "advance base")
+				git(t, f.repo, "push", "-q", "origin", "main")
+				f.ghFile("pr-head-ref", f.origin+"\nrefs/heads/"+f.branch+"\n")
+				_, errOut, code := f.resume(ResumeOptions{ID: id, Unit: "main", Input: "land", HasInput: true, ApprovedRef: head})
+				if code != ExitOK {
+					t.Fatalf("resume %d: %s", code, errOut)
+				}
+				f.waitState(id, "waiting")
+				f.waitRunnerExit(id)
+				newHead := f.originHead()
+				want := head + "\nan argument with spaces\n" + newHead + "\nan argument with spaces\n"
+				b, err := os.ReadFile(filepath.Join(f.ghDir, "promotion-calls"))
+				if newHead == head || err != nil || string(b) != want || f.merges() != 0 {
+					t.Fatalf("head: %s -> %s; gate calls = %q, %v; merges=%d", head, newHead, b, err, f.merges())
+				}
+				head = newHead
+				f.setPR("OPEN", head, "")
+			}
+			// Fake the GitHub result, but still require an observed, approved head.
+			if !c.moveHead {
+				merged, _ := json.Marshal(map[string]any{"state": "MERGED", "headRefOid": head, "baseRefName": "main", "mergeCommit": map[string]string{"oid": head}, "isDraft": false})
+				f.ghFile("merge.then", string(merged))
+			}
+			_, errOut, code := f.resume(ResumeOptions{ID: id, Unit: "main", Input: "land", HasInput: true, ApprovedRef: head})
+			if code != ExitOK {
+				t.Fatalf("resume %d: %s", code, errOut)
+			}
+			if c.moveHead {
+				f.waitState(id, "failed")
+				if f.merges() != 0 {
+					t.Fatal("unverified head merged")
+				}
+			} else {
+				f.waitState(id, "succeeded")
+				if f.merges() != 1 {
+					t.Fatalf("merges=%d, want 1", f.merges())
+				}
+			}
+			f.waitRunnerExit(id)
+		})
+	}
+}

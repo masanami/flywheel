@@ -174,8 +174,8 @@ func TestBundledReflectIntegrationRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(wf.Steps) != 18 {
-		t.Fatalf("%d steps, want 18", len(wf.Steps))
+	if len(wf.Steps) != 20 {
+		t.Fatalf("%d steps, want 20", len(wf.Steps))
 	}
 	for _, c := range []struct{ step, outcome, target string }{
 		{"adopt", "adopted", "workspace"}, {"land", "landed", "retire-route"}, {"retire", "deleted", "cleanup"}, {"retire", "absent", "cleanup"},
