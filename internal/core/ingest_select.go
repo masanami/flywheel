@@ -76,7 +76,7 @@ func loadTakenExternalKeys(ctx context.Context, q interface {
 			return nil, err
 		}
 	}
-	rows, err := q.QueryContext(ctx, `SELECT marker FROM challenge_issue WHERE create_state IN ('creating','skipped')`)
+	rows, err := q.QueryContext(ctx, `SELECT marker FROM challenge_issue WHERE create_state IN ('pending','creating','retrying','skipped')`)
 	if err != nil {
 		return nil, err
 	}

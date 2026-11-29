@@ -146,7 +146,7 @@ func (s *Store) BindChallenge(ctx context.Context, ch Channel, in BindInput) (*C
 			return err
 		}
 		var creating int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM challenge_issue WHERE challenge_id=? AND create_state='creating'`, cid).Scan(&creating); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM challenge_issue WHERE challenge_id=? AND create_state IN ('creating','retrying')`, cid).Scan(&creating); err != nil {
 			return err
 		}
 		if creating > 0 {

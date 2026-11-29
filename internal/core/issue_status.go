@@ -76,9 +76,17 @@ func (s *Store) RetryIssueClose(ctx context.Context, w IssueWriter, target strin
 		}
 	}
 	j := issueCloseJob{id: id, requirement: requirement}
+	unlock, err := s.tryIssueWriteLock(j.target())
+	if err != nil {
+		return nil, err
+	}
+	if unlock == nil {
+		return nil, fmt.Errorf("%w: Issue の書き込み処理中", ErrConflict)
+	}
+	defer unlock()
 	table, key := j.table()
 	var picked *issueCloseJob
-	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+	err = s.db.Write(ctx, func(tx *sql.Tx) error {
 		targetTable := "challenge"
 		if requirement {
 			targetTable = "requirement"
@@ -107,6 +115,7 @@ func (s *Store) RetryIssueClose(ctx context.Context, w IssueWriter, target strin
 					return fmt.Errorf("%w: GitHub Issue connection unavailable", ErrUpstreamFetchFailed)
 				}
 				x.body, err = s.closeJobBody(ctx, tx, x)
+				x.retry = true
 				picked = &x
 				return err
 			}

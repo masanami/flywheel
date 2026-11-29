@@ -17,7 +17,7 @@ const requirementCloseWhere = `ri.close_state NOT IN ('done','skipped') AND ri.c
 
 type issueCloseJob struct {
 	id                       int64
-	requirement              bool
+	requirement, retry       bool
 	key, marker, state, body string
 	failures                 int
 }
@@ -168,7 +168,9 @@ func (s *Store) processIssueClose(ctx context.Context, w IssueWriter, j issueClo
 		commented = true
 	}
 	if !commented {
-		if j.state == "commenting" {
+		// Only an explicit retry may resend after a successful read found
+		// no marker. The target lock excludes another in-flight writer.
+		if j.state == "commenting" && !j.retry {
 			return fail("前回のコメントの結果が確認できません")
 		}
 		eligible, err := s.closeIssueEligible(ctx, j)
@@ -178,7 +180,7 @@ func (s *Store) processIssueClose(ctx context.Context, w IssueWriter, j issueClo
 		claimed := false
 		table, key := j.table()
 		err = s.db.Write(ctx, func(tx *sql.Tx) error {
-			res, err := tx.ExecContext(ctx, `UPDATE `+table+` SET close_state='commenting' WHERE `+key+`=? AND close_state='pending'`, j.id)
+			res, err := tx.ExecContext(ctx, `UPDATE `+table+` SET close_state='commenting' WHERE `+key+`=? AND close_state=?`, j.id, j.state)
 			if err != nil {
 				return err
 			}
@@ -218,27 +220,49 @@ func (s *Store) processIssueClosures(ctx context.Context, w IssueWriter) error {
 		return nil
 	}
 	var jobs []issueCloseJob
-	err := s.db.Read(ctx, func(tx *sql.Tx) error {
-		var err error
-		jobs, err = selectIssueCloseJobs(ctx, tx)
+	err := s.db.Read(ctx, func(tx *sql.Tx) error { var err error; jobs, err = selectIssueCloseJobs(ctx, tx); return err })
+	if err != nil {
+		return err
+	}
+	for _, j := range jobs {
+		if err = s.processIssueCloseTarget(ctx, w, j); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (j issueCloseJob) target() string {
+	if j.requirement {
+		return formatRequirementID(j.id)
+	}
+	return formatChallengeID(j.id)
+}
+
+func (s *Store) processIssueCloseTarget(ctx context.Context, w IssueWriter, initial issueCloseJob) error {
+	unlock, err := s.tryIssueWriteLock(initial.target())
+	if err != nil || unlock == nil {
+		return err
+	}
+	defer unlock()
+	// A manual retry may have completed after the initial job selection.
+	var picked *issueCloseJob
+	err = s.db.Read(ctx, func(tx *sql.Tx) error {
+		jobs, err := selectIssueCloseJobs(ctx, tx)
 		if err != nil {
 			return err
 		}
-		for i := range jobs {
-			jobs[i].body, err = s.closeJobBody(ctx, tx, jobs[i])
-			if err != nil {
+		for _, j := range jobs {
+			if j.id == initial.id && j.requirement == initial.requirement {
+				j.body, err = s.closeJobBody(ctx, tx, j)
+				picked = &j
 				return err
 			}
 		}
 		return nil
 	})
-	if err != nil {
+	if err != nil || picked == nil {
 		return err
 	}
-	for _, j := range jobs {
-		if err = s.processIssueClose(ctx, w, j); err != nil {
-			return err
-		}
-	}
-	return nil
+	return s.processIssueClose(ctx, w, *picked)
 }

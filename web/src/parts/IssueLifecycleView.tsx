@@ -6,6 +6,7 @@ import { safeHref } from "../safeHref.ts";
 const stateLabels: Record<string, string> = {
   pending: "待機中",
   creating: "作成結果の照合中",
+  retrying: "照合後の再試行待ち",
   commenting: "コメント結果の照合中",
   commented: "コメント済み",
   done: "完了",
