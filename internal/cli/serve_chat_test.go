@@ -38,6 +38,16 @@ resume=no
 for a in "$@"; do [ "$a" = "--resume" ] && resume=yes; done
 while IFS= read -r line; do
   case "$line" in
+    *'"type":"control_request"'*)
+      # The read-only settings query is not a user utterance. Echo its request
+      # ID as the actual stream-json protocol does and leave the reply pending.
+      rid=$(printf '%s\n' "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
+      [ -n "$rid" ] || exit 1
+      case "$line" in
+        *'"subtype":"get_settings"'*)
+          printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"applied":{"effort":"medium"}}}}\n' "$rid" ;;
+        *) printf '{"type":"control_response","response":{"subtype":"error","request_id":"%s","error":"unsupported control request"}}\n' "$rid" ;;
+      esac ;;
     *hang-with-child*)
       sleep 300 &
       echo $! > "$LOG/child"
