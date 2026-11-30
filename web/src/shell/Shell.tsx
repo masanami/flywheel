@@ -125,27 +125,31 @@ export function Shell({ live }: { live: LiveState }) {
     <ChatContext.Provider value={chatContext}>
       <div className="shell">
         <AgentRail live={live} current={current} />
-        <div className="shell-main">
+        <div className="shell-workspace">
           <TopBar live={live} current={current} agent={agent} />
-          {live.listLoaded && live.loadError ? (
-            <p role="alert">読み込みに失敗: {live.loadError}</p>
-          ) : null}
-          {live.fleetError ? (
-            <p role="alert">集約の読み込みに失敗: {live.fleetError}</p>
-          ) : null}
-          <div className="shell-body">{body}</div>
+          <div className="shell-content">
+            <div className="shell-main">
+              {live.listLoaded && live.loadError ? (
+                <p role="alert">読み込みに失敗: {live.loadError}</p>
+              ) : null}
+              {live.fleetError ? (
+                <p role="alert">集約の読み込みに失敗: {live.fleetError}</p>
+              ) : null}
+              <div className="shell-body">{body}</div>
+            </div>
+            {chatAgent ? (
+              <ChatPanel
+                key={chatAgent.name}
+                live={live}
+                agentName={chatAgent.name}
+                open={chatOpen}
+                onToggle={() => setChatOpen((o) => !o)}
+                viewing={viewing}
+                focusRequest={focusRequest}
+              />
+            ) : null}
+          </div>
         </div>
-        {chatAgent ? (
-          <ChatPanel
-            key={chatAgent.name}
-            live={live}
-            agentName={chatAgent.name}
-            open={chatOpen}
-            onToggle={() => setChatOpen((o) => !o)}
-            viewing={viewing}
-            focusRequest={focusRequest}
-          />
-        ) : null}
       </div>
     </ChatContext.Provider>
   );

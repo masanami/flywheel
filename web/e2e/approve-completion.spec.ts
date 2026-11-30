@@ -16,6 +16,11 @@ test("AC-34 #930: 「いま進められること」の完了の承認の行か�
     page.getByRole("heading", { level: 2, name: /^完了の承認: / }),
   ).toBeVisible();
   await expect(page.getByTestId("approve-completion")).toBeVisible();
+  await expect(
+    page
+      .getByRole("navigation", { name: "画面" })
+      .getByRole("link", { name: "課題", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
   await page.getByRole("button", { name: "完了を承認する" }).click();
   await expect(page.getByRole("status")).toContainText(
     "完了の承認を記録しました。反映先へ入れる承認は、Claude Code との対話で行います。",

@@ -14,13 +14,14 @@ export const TOP_ITEMS: { screen: AgentScreen; label: string }[] = [
   { screen: "cycle", label: "サイクル" },
 ];
 
-// 課題の詳細・タスクの詳細・計画の承認の画面では「課題」を選んでいることにする。
+// 課題の詳細・タスクの詳細・計画と完了の承認の画面では「課題」を選んでいることにする。
 function selectedScreen(r: Route): AgentScreen | null {
   switch (r.kind) {
     case "agent":
       return r.screen;
     case "challenge":
     case "approve_plan":
+    case "approve_completion":
     case "task":
       return "challenges";
     default:
@@ -70,7 +71,9 @@ export function TopBar({
       ) : null}
       <span className="top-bar-status" data-testid="connection">
         {readable && cycleText ? (
-          <span data-testid="cycle-state">{cycleText}</span>
+          <span data-testid="cycle-state" data-cycle-state={cycleState}>
+            {cycleText}
+          </span>
         ) : null}
         {live.connected ? null : (
           <>
