@@ -142,8 +142,10 @@ type ChatResponse struct {
 	CostUSD   float64       `json:"cost_usd"`
 	Messages  []ChatMessage `json:"messages"`
 	SessionID *string       `json:"session_id"`
+	Settings  *ChatSettings `json:"settings,omitempty"`
 	StartedAt *string       `json:"started_at"`
 	State     string        `json:"state"`
+	Usage     *ChatUsage    `json:"usage,omitempty"`
 }
 
 // ChatPostViewing は `POST …/chat/messages` の入力の viewing（欄が見せていた課題とタスク。題名は core が読む）。
@@ -154,8 +156,9 @@ type ChatPostViewing struct {
 
 // ChatPostRequest は `POST …/chat/messages` の入力。viewing は見ていたものが無ければ省く。
 type ChatPostRequest struct {
-	Text    string           `json:"text"`
-	Viewing *ChatPostViewing `json:"viewing,omitempty"`
+	Settings *ChatSettings    `json:"settings,omitempty"`
+	Text     string           `json:"text"`
+	Viewing  *ChatPostViewing `json:"viewing,omitempty"`
 }
 
 // ChatPostResponse は `POST …/chat/messages` の成功の形（受けたオーナーの発言の ID）。
@@ -172,6 +175,12 @@ func FromChat(c *core.Chat) ChatResponse {
 	if c.Session != nil {
 		id, at := c.Session.EngineSession, FormatTimestamp(c.Session.StartedAt)
 		out.SessionID, out.StartedAt = &id, &at
+		if c.Session.Settings != (core.ChatSettings{}) {
+			out.Settings = &ChatSettings{Model: c.Session.Settings.Model, Effort: c.Session.Settings.Effort}
+		}
+		if u := c.Session.Usage; u != nil {
+			out.Usage = &ChatUsage{Model: u.Model, InputTokens: u.InputTokens, ContextWindow: u.ContextWindow, MeasuredAt: FormatTimestamp(u.MeasuredAt)}
+		}
 	}
 	for _, m := range c.Messages {
 		vm := ChatMessage{

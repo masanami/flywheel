@@ -60,7 +60,7 @@ func ownerUtterance(sent string) string {
 // 許可の正本は実行エンジンの設定のファイルなので、設定の出どころ・道具の許可と禁止・許可の扱いは指定しない。
 // ターン数の上限も指定しない。発言は引数に現れない（標準入力で送る）。
 func buildConversationArgs(in core.ChatStartInput, instructions string) []string {
-	return []string{
+	args := []string{
 		"-p",
 		chatSessionFlag(in.Resume), in.SessionID,
 		"--input-format", "stream-json",
@@ -70,6 +70,13 @@ func buildConversationArgs(in core.ChatStartInput, instructions string) []string
 		"--permission-prompt-tool", "stdio",
 		"--append-system-prompt", instructions,
 	}
+	if in.Settings.Model != "" {
+		args = append(args, "--model", in.Settings.Model)
+	}
+	if in.Settings.Effort != "" {
+		args = append(args, "--effort", in.Settings.Effort)
+	}
+	return args
 }
 
 // chatSessionFlag は会話の識別を渡す引数の名前（続きなら --resume、新しい会話なら --session-id）。

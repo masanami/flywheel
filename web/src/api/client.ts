@@ -6,6 +6,7 @@ import type {
   ChatPostResponse,
   ChatPromptAnswerRequest,
   ChatResponse,
+  ChatRuntimeInfo,
   ChatSessionsResponse,
   ChatTranscriptResponse,
   CycleScreen,
@@ -137,6 +138,7 @@ export interface CycleApi {
 // 閉じた会話の続き（CSRF つきの POST）。
 export interface ChatApi {
   chat(name: string): Promise<ChatResponse>;
+  chatRuntime(name: string): Promise<ChatRuntimeInfo>;
   chatSend(name: string, req: ChatPostRequest): Promise<ChatPostResponse>;
   chatStop(name: string): Promise<unknown>;
   chatNew(name: string): Promise<unknown>;
@@ -232,6 +234,7 @@ const chatSessionPath = (name: string, sessionId: string) =>
 // 開発時の mock モードの、画面の通しの試験が本物の要求を確かめるときにも使う（mock/install.ts）。
 export const chatApi: ChatApi = {
   chat: (name) => get<ChatResponse>(`${ws(name)}/chat`),
+  chatRuntime: (name) => get<ChatRuntimeInfo>(`${ws(name)}/chat/runtime`),
   chatSend: (name, req) =>
     post<ChatPostResponse>(`${ws(name)}/chat/messages`, req),
   chatStop: (name) => post<unknown>(`${ws(name)}/chat/stop`),
@@ -304,6 +307,7 @@ export const api: ApiClient = {
   approve: (n, id, v) => impl.approve(n, id, v),
   startCycle: (n) => impl.startCycle(n),
   chat: (n) => impl.chat(n),
+  chatRuntime: (n) => impl.chatRuntime(n),
   chatSend: (n, r) => impl.chatSend(n, r),
   chatStop: (n) => impl.chatStop(n),
   chatNew: (n) => impl.chatNew(n),

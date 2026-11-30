@@ -87,9 +87,11 @@ type fakeClaudeFixture struct {
 // fakeStep は会話の偽物の手順 1 つ。書いた項目を上から順（Read・Out・Stderr・HoldPipes・Exit）に行う。
 type fakeStep struct {
 	// Read が真なら、標準入力を 1 行読む（閉じていたら ExitCode で終わる）。
-	Read   bool   `json:"read"`
-	Out    string `json:"out"`
-	Stderr string `json:"stderr"`
+	Read          bool            `json:"read"`
+	Out           string          `json:"out"`
+	ControlResult string          `json:"control_result"`
+	ControlData   json.RawMessage `json:"control_data"`
+	Stderr        string          `json:"stderr"`
 	// HoldPipes が非空なら、標準出力と標準エラーを引き継いだ孫のプロセス（sleep）を起動し、その pid をこのファイルへ書く。
 	HoldPipes string `json:"hold_pipes"`
 	// Exit が真なら、すぐに ExitCode で終わる。
@@ -115,6 +117,19 @@ func runFakeScript(fx fakeClaudeFixture) int {
 			logLine(line)
 			if err != nil {
 				return fx.ExitCode
+			}
+			if st.ControlResult != "" {
+				var req struct {
+					RequestID string `json:"request_id"`
+				}
+				if json.Unmarshal([]byte(line), &req) != nil || req.RequestID == "" {
+					return 1
+				}
+				data := st.ControlData
+				if len(data) == 0 {
+					data = json.RawMessage("{}")
+				}
+				fmt.Printf("{\"type\":\"control_response\",\"response\":{\"subtype\":%q,\"request_id\":%q,\"response\":%s}}\n", st.ControlResult, req.RequestID, data)
 			}
 		}
 		fmt.Print(st.Out)

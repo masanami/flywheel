@@ -10,7 +10,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../App.tsx";
 import { type ApiClient, resetApi, setApi } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
-import type { ChatMessage, ChatResponse, Notice } from "../api/types.gen.ts";
+import type {
+  ChatMessage,
+  ChatResponse,
+  ChatRuntimeInfo,
+  Notice,
+} from "../api/types.gen.ts";
 import { createMockApi } from "../mock/api.ts";
 import { MockStore } from "../mock/store.ts";
 import { FakeEventSource } from "../testing/fakes.ts";
@@ -36,6 +41,7 @@ let sendError: ApiError | null = null;
 let sendHold: Promise<void> | null = null;
 let sendBodies: unknown[] = [];
 let noticesBody: Notice[] = [];
+let runtimeBody: ChatRuntimeInfo;
 
 const chatOf = (o: Partial<ChatResponse> = {}): ChatResponse => ({
   cost_usd: 0,
@@ -53,12 +59,21 @@ beforeEach(() => {
   sendHold = null;
   sendBodies = [];
   noticesBody = [];
+  runtimeBody = {
+    measured_at: new Date().toISOString(),
+    models: [
+      { name: "Default", value: "default", efforts: ["low", "high"] },
+      { name: "Sonnet", value: "sonnet", efforts: ["medium", "high"] },
+    ],
+    rate_limits: [],
+  };
   vi.stubGlobal("EventSource", FakeEventSource);
   FakeEventSource.instances = [];
   const base = createMockApi(new MockStore(), { latencyMs: 0 });
   const api: ApiClient = {
     ...base,
     chat: async () => structuredClone(chatBody),
+    chatRuntime: async () => structuredClone(runtimeBody),
     notices: async () => ({ notices: structuredClone(noticesBody) }),
     chatSend: async (_n, req) => {
       calls.push("send");
@@ -684,4 +699,57 @@ it("#1460: 送信中に別エージェントへ移っても二重送信せず、
   } finally {
     finishSend();
   }
+});
+
+it("同じ会話の次の発言に選んだモデルと effort を添え、実測値を区別する", async () => {
+  chatBody = chatOf({
+    session_id: "session1",
+    state: "idle",
+    settings: { model: "", effort: "" },
+    usage: {
+      model: "claude-opus-example",
+      input_tokens: 25000,
+      context_window: 100000,
+      measured_at: new Date().toISOString(),
+    },
+  });
+  runtimeBody.rate_limits = [
+    {
+      kind: "session",
+      used_percent: 30,
+      resets_at: new Date(Date.now() + 60 * 60_000).toISOString(),
+    },
+  ];
+  await open();
+  const model = panel().getByLabelText("対話モデル");
+  await waitFor(() => expect(model).toBeEnabled());
+  expect(
+    panel().getByText("直近の実行モデル: claude-opus-example"),
+  ).toBeVisible();
+  expect(panel().getByText("会話のコンテキスト残量: 75%")).toBeVisible();
+  expect(panel().getByText(/5時間: 70%/)).toBeVisible();
+  expect(panel().getByText("週間: 不明")).toBeVisible();
+  fireEvent.change(model, { target: { value: "sonnet" } });
+  fireEvent.change(panel().getByLabelText("対話 effort"), {
+    target: { value: "medium" },
+  });
+  fireEvent.change(input(), { target: { value: "次の発言" } });
+  fireEvent.click(panel().getByRole("button", { name: "送る" }));
+  await waitFor(() =>
+    expect(sendBodies).toEqual([
+      {
+        text: "次の発言",
+        settings: { model: "sonnet", effort: "medium" },
+      },
+    ]),
+  );
+});
+
+it("返事や確認の進行中にモデルと effort を変更できない", async () => {
+  chatBody = chatOf({ session_id: "session1", state: "replying" });
+  await open();
+  await waitFor(() =>
+    expect(panel().getByLabelText("対話モデル")).toBeDisabled(),
+  );
+  expect(panel().getByLabelText("対話 effort")).toBeDisabled();
 });

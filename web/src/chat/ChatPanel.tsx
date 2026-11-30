@@ -7,7 +7,11 @@ import {
 } from "react";
 import { NoticeItem } from "../NoticeItem.tsx";
 import { api } from "../api/client.ts";
-import type { ChatMessage, ChatPostRequest } from "../api/types.gen.ts";
+import type {
+  ChatMessage,
+  ChatPostRequest,
+  ChatSettings,
+} from "../api/types.gen.ts";
 import { LOADING_TEXT } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
@@ -15,6 +19,7 @@ import { type NoticeLine, noticeLine } from "../notices.ts";
 import { useScreenData } from "../shell/useScreenData.ts";
 import { useNotices } from "../useNotices.ts";
 import { ActivityList } from "./ActivityList.tsx";
+import { ChatRuntimeControls, useChatRuntime } from "./ChatRuntimeControls.tsx";
 import { PromptView } from "./PromptView.tsx";
 import { SessionList } from "./SessionList.tsx";
 import { errorText } from "./errorText.ts";
@@ -205,6 +210,11 @@ export function ChatPanel({
   const [error, setError] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  const runtime = useChatRuntime(agentName, open);
+  const [settingsDraft, setSettingsDraft] = useState<{
+    session: string | null;
+    value: ChatSettings;
+  } | null>(null);
   const composing = useRef(false);
   const measureInput = () => {
     const el = input.current;
@@ -258,6 +268,14 @@ export function ChatPanel({
           )
       : null;
   const session = result.state === "ready" ? result.data.session_id : null;
+  // 別の会話へ移ったら、送っていない設定を以前の会話から引き継がない。
+  useEffect(() => {
+    if (result.state === "ready") {
+      setSettingsDraft((draft) =>
+        draft && draft.session !== result.data.session_id ? null : draft,
+      );
+    }
+  }, [result]);
   const atBottom = (box: HTMLDivElement) =>
     box.scrollHeight - box.clientHeight - box.scrollTop <= 24;
   const syncScroll = () => {
@@ -322,6 +340,12 @@ export function ChatPanel({
   }
 
   const chat = result.state === "ready" ? result.data : null;
+  const requestedSettings =
+    settingsDraft && settingsDraft.session === session
+      ? settingsDraft.value
+      : undefined;
+  const settings = requestedSettings ??
+    chat?.settings ?? { model: "", effort: "" };
   const messages = chat ? [...chat.messages].sort((a, b) => a.id - b.id) : [];
   const entries = interleave(
     messages,
@@ -360,6 +384,7 @@ export function ChatPanel({
     const req: ChatPostRequest = { text: t };
     const v = postViewing(viewing);
     if (v !== undefined) req.viewing = v;
+    if (requestedSettings !== undefined) req.settings = requestedSettings;
     follow.current = true;
     setListOpen(false);
     void run(async () => {
@@ -481,6 +506,13 @@ export function ChatPanel({
           {error}
         </p>
       ) : null}
+      <ChatRuntimeControls
+        runtime={runtime}
+        settings={settings}
+        usage={chat?.usage ?? undefined}
+        disabled={busy || replying || result.state !== "ready"}
+        onChange={(value) => setSettingsDraft({ session, value })}
+      />
       <form
         className="chat-form"
         onSubmit={(e) => {

@@ -50,6 +50,16 @@ test("許可の確認で「許可する」を押すと、確認への答えの�
     [];
   await page.route("**/api/v1/workspaces/alpha/chat**", async (route) => {
     const req = route.request();
+    if (new URL(req.url()).pathname.endsWith("/chat/runtime")) {
+      await route.fulfill({
+        json: {
+          measured_at: new Date().toISOString(),
+          models: [],
+          rate_limits: [],
+        },
+      });
+      return;
+    }
     const path = new URL(req.url()).pathname;
     if (req.method() === "POST") {
       posted.push({
@@ -216,6 +226,16 @@ test("道具の一覧の「実行中」は running の行だけに出て、複�
   const posted: unknown[] = [];
   await page.route("**/api/v1/workspaces/alpha/chat**", async (route) => {
     const req = route.request();
+    if (new URL(req.url()).pathname.endsWith("/chat/runtime")) {
+      await route.fulfill({
+        json: {
+          measured_at: new Date().toISOString(),
+          models: [],
+          rate_limits: [],
+        },
+      });
+      return;
+    }
     if (req.method() === "POST") {
       posted.push(req.postDataJSON());
       await route.fulfill({ status: 204 });
@@ -374,6 +394,16 @@ test("#1460: 長い会話を最新位置で開き、過去を読んだ後に最�
 }) => {
   const at = "2026-11-25T00:00:00.000Z";
   await page.route("**/api/v1/workspaces/alpha/chat**", async (route) => {
+    if (new URL(route.request().url()).pathname.endsWith("/chat/runtime")) {
+      await route.fulfill({
+        json: {
+          measured_at: new Date().toISOString(),
+          models: [],
+          rate_limits: [],
+        },
+      });
+      return;
+    }
     await route.fulfill({
       json: {
         cost_usd: 0,
@@ -411,4 +441,23 @@ test("#1460: 長い会話を最新位置で開き、過去を読んだ後に最�
   await latest.click();
   await expect.poll(distance).toBeLessThanOrEqual(1);
   await expect(latest).toBeHidden();
+});
+
+test("#1462: モデルと effort を選んで送ると、同じ会話に選択が残る", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/now");
+  const panel = page.getByTestId("chat-panel");
+  const model = panel.getByLabel("対話モデル");
+  const effort = panel.getByLabel("対話 effort");
+  await expect(model).toBeEnabled();
+  await model.selectOption("sonnet");
+  await effort.selectOption("medium");
+  await send(page, "モデルを変更した相談");
+  await expect(panel.getByTestId("chat-message-owner")).toContainText(
+    "モデルを変更した相談",
+  );
+  await expect(model).toHaveValue("sonnet");
+  await expect(effort).toHaveValue("medium");
+  await expect(panel.getByText("5時間: 不明")).toBeVisible();
 });

@@ -21,6 +21,7 @@ type ChatStartInput struct {
 	// SessionID は会話の識別（ChatSession.EngineSession）。Resume が真なら続き、偽なら新しい会話。
 	SessionID string
 	Resume    bool
+	Settings  ChatSettings
 	// WorkDir は実行エンジンの作業フォルダ（ワークスペース）。
 	WorkDir string
 	// Env は実行エンジンの環境へ足す KEY=VALUE の一覧（ChatSessionMarkEnv の印と、呼び出し元が用意した PATH）。
@@ -29,7 +30,8 @@ type ChatStartInput struct {
 
 // ChatUtterance は実行エンジンへ送る発言。
 type ChatUtterance struct {
-	Text string
+	Text     string
+	Settings ChatSettings
 	// Viewing は、そのとき欄が見せていたもの（無ければ nil）。
 	Viewing *ChatViewing
 }
@@ -41,6 +43,7 @@ type ChatReplyEnd struct {
 	// CostTotalUSD は実行エンジンが返した費用の累計（USD）。分からなければ nil
 	// （FinishChatReplyWithTotal へそのまま渡す）。
 	CostTotalUSD *float64
+	Usage        *ChatUsage
 	// ErrorSummary は失敗の要約（無ければ空）。
 	ErrorSummary string
 }
