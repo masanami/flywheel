@@ -166,10 +166,15 @@ func Start(env Env, o StartOptions) int {
 		logf(env.Stderr, "flywheel flow: %v\n", err)
 		return ExitFailed
 	}
+	qualityGates, err := loadQualityGates(env.Workspace, cwd, wf)
+	if err != nil {
+		return notStarted(env, err.Error())
+	}
 	params := engine.StartParams{
 		RunsDir: runsDir(env.Workspace), WF: wf, Inputs: inputs, ScriptsDir: plugin.ScriptsDir, WorkflowDir: layout.WorkflowDir,
 		Cwd: cwd, Origin: "flow", BudgetUSD: o.BudgetUSD, CLIVersion: env.Version, Embedded: true, Models: workflow.ResolveModels(wf), Efforts: workflow.ResolveEfforts(wf),
-		Definition: def.record(),
+		Definition:   def.record(),
+		QualityGates: qualityGates,
 	}
 	if def.Source == runstate.DefinitionWorkspace {
 		// ワークスペースの定義は、検査した写しを実行のフォルダへ移し、その写しを定義の場所として始める（resume も写しで動く）。

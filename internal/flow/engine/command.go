@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -121,6 +122,16 @@ func (e *Engine) executeAttempt(ctx context.Context, st *runstate.State, u *runs
 	cmd := exec.Command("bash", append([]string{script}, args...)...)
 	cmd.Dir = e.dirFor(u)
 	cmd.Env = e.childEnv()
+	if st.QualityGates != nil && (step.Run == "quality-gate" || step.Run == "promotion-gate") {
+		profile, err := json.Marshal(st.QualityGates)
+		if err != nil {
+			if rerr := record(); rerr != nil {
+				return result{err: rerr}
+			}
+			return fail("step_error", err.Error(), nil)
+		}
+		cmd.Env = append(cmd.Env, workspaceQualityGateEnv+"="+string(profile))
+	}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	started.Argv = cmd.Args

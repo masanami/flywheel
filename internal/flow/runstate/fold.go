@@ -52,7 +52,8 @@ type State struct {
 	// Models は run_started に記録した解決済みのモデルの変数（名前 → 値）。無ければ空。
 	Models map[string]string `json:"models,omitempty"`
 	// Efforts は run_started に記録した effort の変数（名前 → 値）。無ければ空。
-	Efforts map[string]string `json:"efforts,omitempty"`
+	Efforts      map[string]string   `json:"efforts,omitempty"`
+	QualityGates *QualityGateProfile `json:"quality_gates,omitempty"`
 
 	// Overrides は run_started の上書きの記録（resume が同じ上書きで定義を組み立て直す材料。§7.2）。state.json には
 	// 出さない。status --json は cli の statusView が workflow の下に overrides・changes・skipped_steps を足して出す（#314）。
@@ -314,7 +315,7 @@ func Apply(s *State, ev *Event) (*State, error) {
 		s = &State{
 			RunID: p.RunID, Workflow: p.Workflow.WorkflowRef, Overrides: p.Workflow.OverrideRecord, Inputs: p.Inputs, Limits: p.Limits,
 			FactSources: p.Facts, ReleaseOn: p.ReleaseOn, Models: p.Models, Efforts: p.Efforts, Status: StatusRunning, CreatedAt: ev.TS, Origin: p.Origin, Cwd: p.Cwd, PID: p.PID, PIDStart: p.PIDStart,
-			ScriptsDir: p.ScriptsDir, WorkflowDir: p.WorkflowDir, CLIVersion: p.CLIVersion, Embedded: p.Embedded, Definition: p.Definition, Units: []*Unit{},
+			ScriptsDir: p.ScriptsDir, WorkflowDir: p.WorkflowDir, CLIVersion: p.CLIVersion, Embedded: p.Embedded, Definition: p.Definition, QualityGates: p.QualityGates, Units: []*Unit{},
 		}
 		for _, k := range p.Units {
 			u := &Unit{Key: k, Status: StatusRunning, CurrentStep: p.EntryStep, Rounds: []*Round{}}

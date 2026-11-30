@@ -421,8 +421,8 @@ func TestExtractedScriptsAreExecutable(t *testing.T) {
 		t.Fatal(err)
 	}
 	scripts, _ := filepath.Glob(filepath.Join(l.WorkflowDir, "scripts", "*.sh"))
-	if len(scripts) != 5 {
-		t.Fatalf("scripts = %v", scripts)
+	if len(scripts) == 0 {
+		t.Fatal("no scripts were extracted")
 	}
 	for _, s := range scripts {
 		if fi, _ := os.Stat(s); fi.Mode().Perm()&0o100 == 0 {

@@ -49,10 +49,13 @@ func (e *Engine) dirFor(u *runstate.Unit) string {
 // 段が、この run だけの、run が待っている間も残るファイル（resolve-ticket.sh の文面の写し）を置く場所に使う。
 const RunDirEnv = "HARNESS_RUN_DIR"
 
+// workspaceQualityGateEnv は記録済みのワークスペースのゲート宣言を検査スクリプトに渡す。
+const workspaceQualityGateEnv = "HARNESS_WORKSPACE_QUALITY_GATE"
+
 // childEnv は子プロセスへ渡す環境。ワークフローに付属するスクリプトがプラグインのスクリプトを呼べるよう、
 // その置き場を HARNESS_SCRIPTS_DIR で渡し、run ディレクトリを HARNESS_RUN_DIR（絶対パス）で渡す。
 func (e *Engine) childEnv() []string {
-	env := append(envWithout(os.Environ(), DelegatedRunEnv), "HARNESS_SCRIPTS_DIR="+e.ScriptsDir)
+	env := append(envWithout(envWithout(os.Environ(), DelegatedRunEnv), workspaceQualityGateEnv), "HARNESS_SCRIPTS_DIR="+e.ScriptsDir)
 	if e.Run != nil && e.Run.Dir != "" {
 		dir := e.Run.Dir
 		if abs, err := filepath.Abs(dir); err == nil {
@@ -80,7 +83,7 @@ func envWithout(env []string, name string) []string {
 
 // claudeEnv は claude の子の環境: 親の環境の目印を外し、DelegatedRun があれば足す。
 func (e *Engine) claudeEnv() []string {
-	env := envWithout(os.Environ(), DelegatedRunEnv)
+	env := envWithout(envWithout(os.Environ(), DelegatedRunEnv), workspaceQualityGateEnv)
 	if e.DelegatedRun != "" {
 		env = append(env, DelegatedRunEnv+"="+e.DelegatedRun)
 	}
