@@ -3,6 +3,7 @@ package workflow
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -72,7 +73,7 @@ func ParseQualityGates(data []byte) (map[string]QualityGates, string, error) {
 		return nil, "", err
 	}
 	var extra any
-	if err := dec.Decode(&extra); err != io.EOF {
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
 		return nil, "", fmt.Errorf("expected exactly one YAML document")
 	}
 	if doc.Repositories == nil {
