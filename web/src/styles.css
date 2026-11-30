@@ -579,7 +579,7 @@ body {
   text-align: center;
 }
 .chat-panel {
-  flex: 0 0 320px;
+  flex: 0 0 clamp(280px, var(--chat-width, 320px), calc(100% - 368px));
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -588,6 +588,19 @@ body {
   background: var(--board-card-bg);
   font-size: 13px;
   overflow-wrap: anywhere;
+}
+/* 本文の幅を最低 360px 残す。狭い画面では従来通り縦に並べる。 */
+.chat-resize {
+  flex: 0 0 8px;
+  cursor: col-resize;
+  touch-action: none;
+  background: var(--board-bg);
+  border-left: 1px solid var(--board-border);
+}
+.chat-resize:hover,
+.chat-resize:focus-visible,
+.chat-resize:active {
+  background: var(--board-link);
 }
 .chat-collapsed {
   flex: 0 0 auto;
@@ -628,6 +641,7 @@ body {
   overflow-y: auto;
   padding: 10px 12px;
 }
+.chat-log > div > p:first-child,
 .chat-log > p:first-child {
   margin-top: 0;
 }
@@ -655,6 +669,32 @@ body {
 .chat-owner-body {
   white-space: pre-wrap;
   margin: 0;
+}
+.chat-message-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  color: var(--board-muted-fg);
+  font-size: 11px;
+}
+.chat-copy {
+  display: inline-flex;
+  padding: 3px;
+  color: var(--board-muted-fg);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+}
+.chat-copy:hover,
+.chat-copy:focus-visible {
+  color: var(--board-fg);
+  background: var(--board-card-bg);
+}
+.chat-latest {
+  align-self: center;
+  margin: 4px 0;
+  font-size: 12px;
 }
 .chat-state {
   color: var(--board-muted-fg);
@@ -726,11 +766,21 @@ body {
 .chat-form textarea {
   width: 100%;
   box-sizing: border-box;
+  min-height: 3em;
+  max-height: min(14rem, 40vh);
+  overflow-y: auto;
+  resize: none;
 }
 .chat-actions {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
   gap: 0.5rem;
+}
+.chat-actions small {
+  margin-right: auto;
+  color: var(--board-muted-fg);
+  font-size: 11px;
 }
 .shell-workspace {
   flex: 1;
@@ -808,6 +858,9 @@ body {
   }
   .shell-content {
     flex-direction: column;
+  }
+  .chat-resize {
+    display: none;
   }
   .chat-panel {
     flex: 0 0 auto;

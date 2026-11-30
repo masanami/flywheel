@@ -819,3 +819,44 @@ it("会話の一覧を開いている間に出た確認は、一覧を閉じた�
     spy.restore();
   }
 });
+
+it("#1460: 短い会話で既に見えている確認に答えた後も新着に追従する", async () => {
+  // 確認が既に見えている場合、scrollIntoView は移動せず scroll イベントも発生しない。
+  const spy = spyScroll();
+  try {
+    chatBody = replyingWith({ body: "確認の前" });
+    await open();
+    await panel().findByText("確認の前");
+    const log = panel().getByTestId("chat-log");
+    let height = 100;
+    let top = 0;
+    Object.defineProperties(log, {
+      clientHeight: { get: () => 100 },
+      scrollHeight: { get: () => height },
+      scrollTop: {
+        get: () => top,
+        set: (value: number) => {
+          top = Math.min(height - 100, value);
+        },
+      },
+    });
+    chatBody = replyingWith({ prompts: [permission({ id: 7 })] });
+    changed();
+    await findPrompt();
+    expect(spy.scrolled).toEqual(["7"]);
+    expect(top).toBe(0);
+    height = 500;
+    chatBody = replyingWith({
+      body: "回答後に長い返事",
+      prompts: [permission({ id: 7, state: "allowed" })],
+    });
+    changed();
+    await panel().findByText("回答後に長い返事");
+    expect(top).toBe(400);
+    expect(
+      panel().queryByRole("button", { name: "最新のメッセージへ ↓" }),
+    ).toBeNull();
+  } finally {
+    spy.restore();
+  }
+});

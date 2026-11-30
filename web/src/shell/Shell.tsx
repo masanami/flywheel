@@ -1,8 +1,9 @@
-import { type ReactNode, useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 import { AllScreen } from "../all/AllScreen.tsx";
 import { ApproveCompletionScreen } from "../approve-completion/ApproveCompletionScreen.tsx";
 import { ChallengesScreen } from "../challenges/ChallengesScreen.tsx";
 import { ChatPanel, type Viewing } from "../chat/ChatPanel.tsx";
+import { ChatResizeHandle, readChatWidth } from "../chat/ChatResizeHandle.tsx";
 import { TranscriptScreen } from "../chat/TranscriptScreen.tsx";
 import { ChatContext } from "../chat/context.ts";
 import { CycleScreen } from "../cycle/CycleScreen.tsx";
@@ -42,6 +43,30 @@ export function Shell({ live }: { live: LiveState }) {
   // 対話の欄。たたんだ状態は画面を移っても保つ（枠が持つ）。相手は選んだエージェント。
   // エージェントを選んでいない画面（すべて・見つかりません）では、一覧の先頭の読めるエージェントにする。
   const [chatOpen, setChatOpen] = useState(true);
+  const [chatWidth, setChatWidth] = useState(readChatWidth);
+  // 未送信の文はブラウザのメモリにだけ、相手ごとに持つ。
+  const [drafts, setDrafts] = useState(() => new Map<string, string>());
+  const chatLocks = useRef(new Set<string>());
+  const [chatBusy, setChatBusy] = useState(() => new Set<string>());
+  const updateDraft = (name: string, update: (current: string) => string) =>
+    setDrafts((previous) => {
+      const next = new Map(previous);
+      const value = update(previous.get(name) ?? "");
+      if (value === "") next.delete(name);
+      else next.set(name, value);
+      return next;
+    });
+  // 相手を切り替えても、送信中などの同じ相手への操作は重ねない。
+  const lockChat = (name: string) => {
+    if (chatLocks.current.has(name)) return false;
+    chatLocks.current.add(name);
+    setChatBusy(new Set(chatLocks.current));
+    return true;
+  };
+  const unlockChat = (name: string) => {
+    chatLocks.current.delete(name);
+    setChatBusy(new Set(chatLocks.current));
+  };
   const [focusRequest, setFocusRequest] = useState(0);
   const [taskTitle, setTaskTitle] = useState<{
     taskId: string;
@@ -138,15 +163,26 @@ export function Shell({ live }: { live: LiveState }) {
               <div className="shell-body">{body}</div>
             </div>
             {chatAgent ? (
-              <ChatPanel
-                key={chatAgent.name}
-                live={live}
-                agentName={chatAgent.name}
-                open={chatOpen}
-                onToggle={() => setChatOpen((o) => !o)}
-                viewing={viewing}
-                focusRequest={focusRequest}
-              />
+              <>
+                {chatOpen ? (
+                  <ChatResizeHandle width={chatWidth} onWidth={setChatWidth} />
+                ) : null}
+                <ChatPanel
+                  key={chatAgent.name}
+                  width={chatWidth}
+                  text={drafts.get(chatAgent.name) ?? ""}
+                  updateText={(update) => updateDraft(chatAgent.name, update)}
+                  busy={chatBusy.has(chatAgent.name)}
+                  lock={() => lockChat(chatAgent.name)}
+                  unlock={() => unlockChat(chatAgent.name)}
+                  live={live}
+                  agentName={chatAgent.name}
+                  open={chatOpen}
+                  onToggle={() => setChatOpen((o) => !o)}
+                  viewing={viewing}
+                  focusRequest={focusRequest}
+                />
+              </>
             ) : null}
           </div>
         </div>

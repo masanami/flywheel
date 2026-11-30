@@ -33,6 +33,7 @@ const msg = (o: Partial<ChatMessage> & { id: number }): ChatMessage => ({
 let chatBody: ChatResponse;
 const calls: string[] = [];
 let sendError: ApiError | null = null;
+let sendHold: Promise<void> | null = null;
 let sendBodies: unknown[] = [];
 let noticesBody: Notice[] = [];
 
@@ -49,6 +50,7 @@ beforeEach(() => {
   chatBody = chatOf();
   calls.length = 0;
   sendError = null;
+  sendHold = null;
   sendBodies = [];
   noticesBody = [];
   vi.stubGlobal("EventSource", FakeEventSource);
@@ -61,6 +63,7 @@ beforeEach(() => {
     chatSend: async (_n, req) => {
       calls.push("send");
       sendBodies.push(req);
+      if (sendHold) await sendHold;
       if (sendError) throw sendError;
       return { id: 1 };
     },
@@ -501,4 +504,184 @@ it("AC-186: 知らせが欄に出ているときも、送る要求の本文は�
     viewing: undefined,
   });
   expect(JSON.stringify(sendBodies[0])).not.toContain("知らせの課題");
+});
+
+it("#1460: Shift+Enter だけで送信し、IME の変換確定や連打で送らない", async () => {
+  await open();
+  await panel().findByText(/相談や指示/);
+  fireEvent.change(input(), { target: { value: "日本語" } });
+  expect(fireEvent.keyDown(input(), { key: "Enter" })).toBe(true);
+  fireEvent.compositionStart(input());
+  fireEvent.keyDown(input(), { key: "Enter", shiftKey: true });
+  fireEvent.compositionEnd(input());
+  fireEvent.keyDown(input(), {
+    key: "Enter",
+    shiftKey: true,
+    isComposing: true,
+  });
+  fireEvent.keyDown(input(), { key: "Enter", shiftKey: true, keyCode: 229 });
+  expect(sendBodies).toHaveLength(0);
+  expect(fireEvent.keyDown(input(), { key: "Enter", shiftKey: true })).toBe(
+    false,
+  );
+  fireEvent.keyDown(input(), { key: "Enter", shiftKey: true });
+  fireEvent.keyDown(input(), { key: "Enter", shiftKey: true, repeat: true });
+  await waitFor(() => expect(input()).toHaveValue(""));
+  expect(sendBodies).toEqual([{ text: "日本語" }]);
+  fireEvent.keyDown(input(), { key: "Enter", shiftKey: true });
+  expect(sendBodies).toHaveLength(1);
+});
+
+it("#1460: 応答中はショートカットでも次の文を送らない", async () => {
+  chatBody = chatOf({ state: "replying" });
+  await open();
+  await panel().findByRole("button", { name: "止める" });
+  fireEvent.change(input(), { target: { value: "続き" } });
+  fireEvent.keyDown(input(), { key: "Enter", shiftKey: true });
+  expect(sendBodies).toHaveLength(0);
+  expect(input()).toHaveValue("続き");
+});
+
+it("#1460: 未送信文はエージェントごとに保持し、折りたたみや切り替えで失わない", async () => {
+  await open();
+  fireEvent.change(input(), { target: { value: "alpha の下書き" } });
+  fireEvent.click(panel().getByRole("button", { name: "たたむ" }));
+  fireEvent.click(panel().getByRole("button", { name: "対話の欄を開く" }));
+  expect(input()).toHaveValue("alpha の下書き");
+  const go = async (name: string) => {
+    act(() => {
+      window.location.hash = `#/a/${name}/now`;
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    await waitFor(() =>
+      expect(panel().getByRole("heading", { level: 2 })).toHaveTextContent(
+        name,
+      ),
+    );
+  };
+  await go("beta");
+  expect(input()).toHaveValue("");
+  fireEvent.change(input(), { target: { value: "beta の下書き" } });
+  await go("alpha");
+  expect(input()).toHaveValue("alpha の下書き");
+  await go("beta");
+  expect(input()).toHaveValue("beta の下書き");
+});
+
+it("#1460: コピーするのは各メッセージの本文そのもの（Markdown を保つ）", async () => {
+  const previous = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const writeText = vi.fn(async () => {});
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+  try {
+    chatBody = chatOf({
+      messages: [
+        msg({ id: 1, role: "owner", body: "こんにちは" }),
+        msg({ id: 2, body: "# 返事\n\n- 項目", state: "stopped" }),
+      ],
+    });
+    await open();
+    const owner = await panel().findByTestId("chat-message-owner");
+    const reply = await panel().findByTestId("chat-message-orchestrator");
+    fireEvent.click(
+      within(owner).getByRole("button", { name: "メッセージをコピー" }),
+    );
+    await within(owner).findByText("コピーしました");
+    fireEvent.click(
+      within(reply).getByRole("button", { name: "メッセージをコピー" }),
+    );
+    await within(reply).findByText("コピーしました");
+    expect(writeText.mock.calls).toEqual([
+      ["こんにちは"],
+      ["# 返事\n\n- 項目"],
+    ]);
+  } finally {
+    if (previous) Object.defineProperty(navigator, "clipboard", previous);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});
+
+it("#1460: 下端では追従し、過去の履歴を読んでいる間は追従せず最新位置に戻れる", async () => {
+  chatBody = chatOf({
+    session_id: "s",
+    messages: [msg({ id: 1, body: "初回" })],
+  });
+  await open();
+  await panel().findByText("初回");
+  const log = panel().getByTestId("chat-log");
+  let height = 500;
+  let top = 400;
+  Object.defineProperties(log, {
+    clientHeight: { get: () => 100 },
+    scrollHeight: { get: () => height },
+    scrollTop: {
+      get: () => top,
+      set: (v: number) => {
+        top = Math.min(height - 100, v);
+      },
+    },
+  });
+  const append = async (id: number, body: string) => {
+    height += 100;
+    chatBody.messages.push(msg({ id, body }));
+    act(() =>
+      FakeEventSource.latest.send({
+        type: "workspace_changed",
+        workspace: "alpha",
+      }),
+    );
+    await panel().findByText(body);
+  };
+  fireEvent.scroll(log);
+  await append(2, "新着1");
+  expect(top).toBe(500);
+  top = 150;
+  fireEvent.scroll(log);
+  await append(3, "新着2");
+  expect(top).toBe(150);
+  fireEvent.click(
+    panel().getByRole("button", { name: "最新のメッセージへ ↓" }),
+  );
+  expect(top).toBe(600);
+  await append(4, "新着3");
+  expect(top).toBe(700);
+});
+
+it("#1460: 送信中に別エージェントへ移っても二重送信せず、成功した相手の文だけを消す", async () => {
+  let finishSend: () => void = () => {};
+  sendHold = new Promise<void>((resolve) => {
+    finishSend = resolve;
+  });
+  const go = async (name: string) => {
+    act(() => {
+      window.location.hash = `#/a/${name}/now`;
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    await waitFor(() =>
+      expect(panel().getByRole("heading", { level: 2 })).toHaveTextContent(
+        name,
+      ),
+    );
+  };
+  try {
+    await open();
+    await panel().findByText(/相談や指示/);
+    fireEvent.change(input(), { target: { value: "alpha の送信" } });
+    fireEvent.keyDown(input(), { key: "Enter", shiftKey: true });
+    await waitFor(() => expect(sendBodies).toHaveLength(1));
+    await go("beta");
+    fireEvent.change(input(), { target: { value: "beta の下書き" } });
+    await go("alpha");
+    fireEvent.keyDown(input(), { key: "Enter", shiftKey: true });
+    expect(sendBodies).toHaveLength(1);
+    await go("beta");
+    await act(async () => finishSend());
+    expect(input()).toHaveValue("beta の下書き");
+    await go("alpha");
+    expect(input()).toHaveValue("");
+  } finally {
+    finishSend();
+  }
 });
