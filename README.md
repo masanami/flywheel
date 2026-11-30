@@ -17,13 +17,203 @@ flywheel のエージェントの価値は、作業をこなすことよりも�
 
 ## 状態
 
-**稼働中（M5〔移行と切り替え〕の途中）**。M1〜M4.5 は出荷済みで、オーナーのワークスペース（Tom）は新しい flywheel だけで周を回している（M5 の S2）。
+**M5〔移行と切り替え〕の途中**。M1〜M4.5 は出荷済み。既存ワークスペースを新しい Flywheel へ移行し、組み込みの開発フローで利用を再開する段階（M5 S3）にある。
 
-- いまは、接続ツール claude-harness の v5 への切り替え（#438）を進めている。
-- その後に、旧 claude-flywheel を使う他のワークスペースの移行（M5 の S3）と、旧 2 repo のアーカイブへ進む。旧 2 repo は、それまで保守モードで残す。
-- 配布は当面、オーナー自身の環境だけ（[docs/architecture.md](docs/architecture.md) の D13）。
+- 現在の開発主体は Claude Code。旧 2 repo は移行・アーカイブまで保守モードで残す。
+- 配布はソースからのビルドと手動更新を基本とする。
 
 段階計画は [docs/architecture.md](docs/architecture.md) の §17 にある。
+
+## インストール・初期設定
+
+現在はソースから Web UI を含む単一の実行バイナリをビルドして利用する。Go・Node.js は Flywheel のビルド時に必要で、ビルド済み Flywheel バイナリ自体の起動には不要。macOS / Linux を想定している。利用する端末ごとに認証とワークスペースの設定を行う。
+
+### 1. 前提ソフトウェア
+
+- Git、Make、Go（[`go.mod`](go.mod) に指定された版）、Node.js 22.18.0 以上と npm。
+- [GitHub CLI](https://cli.github.com/)（`gh auth login` で利用対象のリポジトリにアクセスできるようにする）。
+- Claude Code（ログイン済み）と [claude-harness](https://github.com/masanami/claude-harness#インストール) プラグイン。組み込み開発フローは claude-harness 4.9.0 以上 6.0.0 未満に対応し、`claude-harness-run` が PATH に必要。プラグインとランチャーは claude-harness の README に従って導入する。
+- Codex CLI は標準フローの独立レビューに利用する場合に導入・ログインする。現在の開発主体・対話は Claude Code。Codex 主体への切り替えは未対応。
+
+```sh
+git --version
+go version
+node --version
+npm --version
+gh auth status
+claude --version
+claude-harness-run --plugin-root
+```
+
+Git のコミット作成用に利用者名・メールアドレスも設定しておく。Claude Code のツール許可は各利用者の設定に従う。
+
+### 2. Flywheel のインストール
+
+Flywheel 本体の clone は運用ワークスペースとは別のディレクトリに置く。
+
+```sh
+git clone https://github.com/masanami/flywheel.git
+cd flywheel
+make ui-build
+make build
+mkdir -p ~/.local/bin
+install -m 0755 build/flywheel ~/.local/bin/flywheel
+```
+
+`~/.local/bin` が PATH に含まれていなければ、利用しているシェルの設定に追加する。
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+flywheel version
+```
+
+同じ OS・CPU アーキテクチャ用にビルドしたバイナリを別端末へコピーすることもできる。その場合、Flywheel 本体の clone、Go、Node.js は実行端末に不要だが、上記の実行時の接続ツールと対象リポジトリの開発・検査に必要なツールは導入する。
+
+### 3. ワークスペースを用意する
+
+ワークスペースはエージェントごとに分ける。新規作成時の推奨先は `~/Flywheel/workspaces/<名前>`。既存用途のディレクトリと衝突する場合は、別の場所を選ぶ。既存のワークスペースの Git リポジトリがあれば同じ履歴・リモートを保持した作業ツリーを用意し、新規リポジトリとして作り直さない。
+
+以下は新規ワークスペース `Example` の例（既存の作業ディレクトリに対して `git init` を行う必要はない）。
+
+```sh
+workspace="$HOME/Flywheel/workspaces/Example"
+mkdir -p "$workspace"
+git -C "$workspace" init
+flywheel init --workspace "$workspace"
+mkdir -p "$workspace/positions" "$workspace/memory" "$workspace/.flywheel/repos"
+```
+
+`init` は `.flywheel/flywheel.db`、未作成の `.flywheel/.gitignore` と Claude Code の設定を用意する。既にある設定は上書きしない。既存ストアを開く際は新しいスキーマへ移行されることがあるため、既存環境の移行は先にバックアップする。
+
+次のファイルをワークスペースに用意する。初期化だけではエージェントの役割や取り込み元・委譲先は設定されない。
+
+| ファイル | 内容 |
+|---|---|
+| `CLAUDE.md` | エージェントとの対話で適用するプロジェクトの規約 |
+| `positions/main.md` | エージェントの守備範囲・判断方針・優先度 |
+| `memory/` | 継続利用するドメイン記憶 |
+| `.flywheel/agent.json` | ポジション・記憶・予算等の設定 |
+| `.flywheel/sources.json` | GitHub Issue の取り込み元 |
+| `.flywheel/connectors.json` | 開発対象リポジトリ、作業ツリーの払い出し、使用するフロー |
+| `.flywheel/quality-gates.yaml` | 対象リポジトリの品質検査（後述） |
+
+新規ワークスペースで1つの対象リポジトリを管理する最小の設定例を示す。以下の `example/app` は実際の GitHub リポジトリ名に置き換え、既定ブランチと検査コマンドも対象に合わせる。ポジションの文書をまず作成し、対象の clone をワークスペースの中に用意する。
+
+```sh
+git clone https://github.com/example/app.git "$workspace/.flywheel/repos/app"
+```
+
+`.flywheel/agent.json`:
+
+```json
+{
+  "version": 1,
+  "position_file": "positions/main.md",
+  "memory_dir": "memory"
+}
+```
+
+`.flywheel/sources.json`（自分に割り当てられた Issue を対象にする例）:
+
+```json
+{
+  "version": 1,
+  "sources": [
+    {
+      "id": "app-issues",
+      "type": "github-issue",
+      "repos": ["example/app"],
+      "assignee_policy": "self-only"
+    }
+  ]
+}
+```
+
+`.flywheel/connectors.json`:
+
+```json
+{
+  "version": 1,
+  "connectors": [
+    {
+      "id": "flywheel-flow",
+      "form": "flow",
+      "permission_mode": "default",
+      "operations": [
+        {"id": "impl", "flow": "ticket", "interactive": false, "child_may_decide": true, "artifacts": "pr"},
+        {"id": "light", "flow": "ticket-light", "interactive": false, "child_may_decide": true, "artifacts": "pr"}
+      ],
+      "required_facts": {"self_review": ["complete"]}
+    }
+  ],
+  "repos": [
+    {
+      "name": "app",
+      "remote": "example/app",
+      "default_branch": "main",
+      "connector": "flywheel-flow",
+      "slots": {"provider": "worktree", "base": ".flywheel/repos/app", "count": 1}
+    }
+  ]
+}
+```
+
+フローの権限モードは利用者の運用方針に合わせる。この例は `default`。自動実行に必要な許可が不足する場合は、Claude Code の設定を確認する。品質ゲートは「利用先リポジトリの品質検査」の例を参考に対象ごとに設定する。詳細は [GitHub Issue 取り込み](docs/features/m2-github-issue-ingest.md)、[委譲の宣言](docs/features/m3-invoker-delegation.md)、[組み込みフロー](docs/features/flow-port.md) を参照（旧形式の記述も含むため、上記の現行形式と照合する）。
+
+ワークスペースの設定・ポジション・記憶は自身の Git リポジトリで管理できる。DB 本体（WAL/SHM を含む）、実行ログ・作業用 clone・worktree、認証情報は Git 管理の対象にしない。既存の除外規則により必要な設定が除外されていないことを確認する。
+
+### 4. 共通アプリへ登録して起動する
+
+利用者設定ディレクトリの `flywheel/fleet.json` に管理するワークスペースを登録する。
+
+- macOS: `~/Library/Application Support/flywheel/fleet.json`
+- Linux: `${XDG_CONFIG_HOME:-$HOME/.config}/flywheel/fleet.json`
+
+宣言の例（`path` は実際の絶対パスに置き換える。Windows のパスや `~`・環境変数はそのまま使わない）:
+
+```json
+{
+  "version": 1,
+  "workspaces": [
+    {"name": "example", "path": "/Users/yourname/Flywheel/workspaces/Example"}
+  ]
+}
+```
+
+初回は親ディレクトリとファイルを作成する。既存の fleet がある場合は上書きせず、`workspaces` に追加する。登録後は任意の作業ディレクトリから起動できる。
+
+```sh
+flywheel status --workspace "$workspace"
+flywheel serve
+```
+
+ブラウザで **http://127.0.0.1:4318** を開く。ポートは `--port` で変更できる。1つのワークスペースだけで試す場合は `flywheel serve --workspace "$workspace"`、別の fleet を使う場合は `flywheel serve --fleet <ファイル>`（実際のパスを指定）を利用する。いずれも既定の fleet を参照しない。
+
+画面で登録先と課題の状態を確認し、取り込み元の Issue を選ぶ。既存 Issue を指定して取り込む場合は `flywheel ingest <Issueの指定> --workspace "$workspace"` を使う（具体的な書式は `flywheel ingest --help`）。取り込みやサイクル開始によって開発が進むため、最初は対象・設定・予算を確認してから操作する。
+
+### 5. 更新する
+
+運用中のバイナリを置き換える前にサイクルや実行中の委譲を終了させ、サーバーを停止する。既存ワークスペースごとに古いバイナリでストアを書き出し、設定・DB・必要な実行途中の成果物も保全する。例えば:
+
+```sh
+flywheel export --workspace "$workspace" --out "$workspace/.flywheel/export-before-update-$(date +%Y%m%d-%H%M%S).json"
+```
+
+各バックアップは既存の書き出しを上書きしない別名で保存し、Git の追跡対象にしない。更新先の版より古いストアは自動移行され、新しい版のストアは古いバイナリで開けない。戻すために旧バイナリと更新前のデータをセットで保存する。
+
+Flywheel 本体の clone で以下を実行する。
+
+```sh
+git pull --ff-only
+make ui-build
+make build
+install -m 0755 build/flywheel ~/.local/bin/flywheel
+flywheel version
+```
+
+登録済みの全ワークスペースについて版の整合を確認し、`flywheel serve` を起動して状態を確認する。通常の更新に fleet.json の再作成や既存ワークスペースの再初期化は不要。本体の開発・検証は試験用のワークスペースと明示的な fleet を使用し、運用用のデータと分離する。
+
+旧 claude-flywheel からの移行は [共通移行手順（#1444）](https://github.com/masanami/flywheel/issues/1444) を参照。
 
 ## 画面でできること
 
