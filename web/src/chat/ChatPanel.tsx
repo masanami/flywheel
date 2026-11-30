@@ -258,13 +258,14 @@ export function ChatPanel({
           )
       : null;
   const session = result.state === "ready" ? result.data.session_id : null;
+  const atBottom = (box: HTMLDivElement) =>
+    box.scrollHeight - box.clientHeight - box.scrollTop <= 24;
   const syncScroll = () => {
     const box = log.current;
     if (!box || box.hidden) return;
-    if (follow.current && firstPending === null)
-      box.scrollTop = box.scrollHeight;
+    if (follow.current) box.scrollTop = box.scrollHeight;
     lastTop.current = box.scrollTop;
-    setAtLatest(box.scrollHeight - box.clientHeight - box.scrollTop <= 24);
+    setAtLatest(atBottom(box));
   };
   // 新しい確認が最優先。それ以外は下端にいたときだけ追従する。
   useLayoutEffect(() => {
@@ -282,14 +283,19 @@ export function ChatPanel({
     }
     if (firstPending !== null && scrolledTo.current !== firstPending) {
       scrolledTo.current = firstPending;
-      follow.current = false;
       box
         .querySelector(`[data-prompt-id="${firstPending}"]`)
         ?.scrollIntoView?.({ block: "nearest" });
+      // 既に確認が見えていればスクロールイベントは発生しない。
+      // 確認への移動後の実際の位置を基準に、追従を続けるか決める。
+      follow.current = atBottom(box);
+      lastTop.current = box.scrollTop;
+      setAtLatest(follow.current);
+      return;
     }
     syncScroll();
   });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 表示状態・確認が変わったら監視し直す
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 表示状態が変わったら監視し直す
   useLayoutEffect(() => {
     const box = log.current;
     if (
@@ -303,7 +309,7 @@ export function ChatPanel({
     observer.observe(box);
     observer.observe(content.current);
     return () => observer.disconnect();
-  }, [open, listOpen, firstPending]);
+  }, [open, listOpen]);
 
   if (!open) {
     return (
@@ -423,8 +429,7 @@ export function ChatPanel({
         onScroll={() => {
           const box = log.current;
           if (!box || box.hidden) return;
-          const latest =
-            box.scrollHeight - box.clientHeight - box.scrollTop <= 24;
+          const latest = atBottom(box);
           follow.current = latest;
           lastTop.current = box.scrollTop;
           setAtLatest(latest);
