@@ -30,7 +30,7 @@ export function AgentRail({
           <li>
             <a
               href={hrefOf({ kind: "all" })}
-              className="agent-item"
+              className="agent-item agent-all"
               aria-current={selectedAll ? "page" : undefined}
             >
               <span className="agent-initial" aria-hidden="true">
