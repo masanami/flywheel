@@ -81,7 +81,8 @@ type StartParams struct {
 	CLIVersion string
 	Embedded   bool
 	// Definition は run_started に記録する定義の出どころとハッシュ（nil なら記録しない）。
-	Definition *runstate.DefinitionRecord
+	Definition   *runstate.DefinitionRecord
+	QualityGates *runstate.QualityGateProfile
 	// Relocate は非 nil なら、run ディレクトリを作った直後に呼び、返した定義（run ディレクトリの中の写しから読み直したもの）で
 	// 始める。WorkflowDir はその定義のディレクトリにする。ワークスペースの定義を写しで動かすために使う。
 	Relocate func(runDir string) (*workflow.Workflow, error)
@@ -149,23 +150,24 @@ func Start(p StartParams) (*Engine, error) {
 				WorkflowRef:    runstate.WorkflowRef{ID: p.WF.ID, Schema: p.WF.Schema, Hash: p.WF.Hash, Path: p.WF.Path},
 				OverrideRecord: overrides,
 			},
-			Inputs:      p.Inputs,
-			Limits:      limits,
-			Facts:       facts,
-			ReleaseOn:   p.WF.ReleaseOn,
-			Models:      p.Models,
-			Efforts:     p.Efforts,
-			Origin:      p.Origin,
-			Cwd:         p.Cwd,
-			PID:         os.Getpid(),
-			PIDStart:    runstate.SelfStart(),
-			ScriptsDir:  p.ScriptsDir,
-			WorkflowDir: p.WorkflowDir,
-			CLIVersion:  p.CLIVersion,
-			Embedded:    p.Embedded,
-			Definition:  p.Definition,
-			Units:       []string{MainUnit},
-			EntryStep:   p.WF.Steps[0].ID,
+			Inputs:       p.Inputs,
+			Limits:       limits,
+			Facts:        facts,
+			ReleaseOn:    p.WF.ReleaseOn,
+			Models:       p.Models,
+			Efforts:      p.Efforts,
+			Origin:       p.Origin,
+			Cwd:          p.Cwd,
+			PID:          os.Getpid(),
+			PIDStart:     runstate.SelfStart(),
+			ScriptsDir:   p.ScriptsDir,
+			WorkflowDir:  p.WorkflowDir,
+			CLIVersion:   p.CLIVersion,
+			Embedded:     p.Embedded,
+			Definition:   p.Definition,
+			QualityGates: p.QualityGates,
+			Units:        []string{MainUnit},
+			EntryStep:    p.WF.Steps[0].ID,
 		}},
 		runstate.Event{Type: runstate.EvRoundStarted, RoundStarted: &runstate.RoundStarted{
 			Unit: MainUnit, Round: 1, Trigger: runstate.Trigger{Kind: "start"},

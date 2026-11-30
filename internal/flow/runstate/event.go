@@ -178,6 +178,17 @@ type RunStarted struct {
 	EntryStep  string   `json:"entry_step"`
 	// Definition は定義の出どころとハッシュ。この版より前に始めた run には無い。
 	Definition *DefinitionRecord `json:"definition,omitempty"`
+	// QualityGates は開始時に選んだワークスペースの品質検査。再開しても同じリストを使う。
+	QualityGates *QualityGateProfile `json:"quality_gates,omitempty"`
+}
+
+// QualityGateProfile は対象リポジトリと、検査の宣言の版・コマンドの写し。
+type QualityGateProfile struct {
+	Repository string     `json:"repository"`
+	Path       string     `json:"path"`
+	SHA256     string     `json:"sha256"`
+	Quality    [][]string `json:"quality"`
+	Promotion  [][]string `json:"promotion"`
 }
 
 // Trigger はラウンドの開始の契機（§4.1 Round。§5.5 の「中断」と「計画された再開」の区別）。

@@ -5,7 +5,9 @@
   "properties": {
     "result": { "type": "string", "enum": ["pass", "fail"] },
     "verified_ref": { "type": "string" },
-    "message": { "type": "string" }
+    "message": { "type": "string" },
+    "declaration": { "type": "object" },
+    "gates": { "type": "object" }
   },
   "additionalProperties": false
 }

@@ -43,6 +43,18 @@ fi
 
 head="$(git rev-parse --verify HEAD)"
 
+if [ -n "${HARNESS_WORKSPACE_QUALITY_GATE:-}" ]; then
+  out="$(bash "$(dirname "$0")/workspace-quality-gate.sh" promotion "$base")"
+  printf '%s\n' "$out" >&2
+  # 検査した実際の HEAD を残す。land が承認された PR の先頭と照合する。
+  jq --arg detail "$detail" --arg head "$head" '
+    {result: (if .result == "pass" and .commit_sha == $head then "pass" else "fail" end),
+     verified_ref: $head,
+     message: (if .result == "pass" and .commit_sha == $head then ($detail + "\n昇格前の品質検査が通過した（" + $head + "）。") else "ワークスペースの昇格前品質検査が失敗した、または検査した先頭が異なる" end),
+     declaration: .declaration, gates: .gates}' <<<"$out"
+  exit 0
+fi
+
 decl=".claude-harness/promotion-gate.json"
 if ! git cat-file -e "$head:$decl" 2>/dev/null; then
   # 専用宣言の無い既存リポジトリでは、従来の reflect の品質検査をここで回す。

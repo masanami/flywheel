@@ -41,6 +41,9 @@ if ! command -v jq >/dev/null 2>&1; then
   echo "Error: jq is required but was not found in PATH" >&2
   exit 1
 fi
+if [ -n "${HARNESS_WORKSPACE_QUALITY_GATE:-}" ]; then
+  exec bash "$(dirname "$0")/workspace-quality-gate.sh" quality "$base"
+fi
 runner="${HARNESS_SCRIPTS_DIR:-}/quality-check-runner.sh"
 if [ -z "${HARNESS_SCRIPTS_DIR:-}" ] || [ ! -f "$runner" ]; then
   echo "Error: quality-check-runner.sh not found (HARNESS_SCRIPTS_DIR='${HARNESS_SCRIPTS_DIR:-}')" >&2
