@@ -40,11 +40,11 @@ func TestChatRuntimeInformationAndSettings(t *testing.T) {
 	conv.started()
 	conv.emit(func(ev core.ChatConversationEvents) {
 		ev.ReplyEnded(core.ChatReplyEnd{State: core.ChatStateDone, Usage: &core.ChatUsage{
-			Model: "sonnet-real", InputTokens: 100, ContextWindow: 1000, MeasuredAt: time.Now(),
+			Model: "sonnet-real", Effort: "medium", InputTokens: 100, ContextWindow: 1000, MeasuredAt: time.Now(),
 		}})
 	})
 	c := waitReply(t, e.port)
-	if c.Settings == nil || c.Settings.Model != "sonnet" || c.Usage == nil || c.Usage.ContextWindow != 1000 {
+	if c.Settings == nil || c.Settings.Model != "sonnet" || c.Usage == nil || c.Usage.ContextWindow != 1000 || c.Usage.Effort != "medium" {
 		t.Fatalf("chat values: %+v", c)
 	}
 	code, body = apiPost(t, e.port, chatBase+"/messages", `{"text":"second","settings":{"model":"opus","effort":"high"}}`)
@@ -57,5 +57,19 @@ func TestChatRuntimeInformationAndSettings(t *testing.T) {
 	c2 := getChat(t, e.port)
 	if *c2.SessionID != *c.SessionID || c2.Usage != nil {
 		t.Fatalf("wrong conversation or stale usage: %+v", c2)
+	}
+	conv.reply(core.ChatStateDone, nil)
+	waitReply(t, e.port)
+	code, body = apiPost(t, e.port, chatBase+"/messages", `{"text":"reset model","settings":{"model":"","effort":"high"}}`)
+	if code != 200 {
+		t.Fatalf("reset: %d %s", code, body)
+	}
+	resumed := e.inv.conv(t, 1)
+	if !resumed.in.Resume || resumed.in.SessionID != conv.in.SessionID ||
+		resumed.in.Settings.Model != "" || resumed.in.Settings.Effort != "high" || !conv.isExited() {
+		t.Fatalf("reset did not resume the same session with default model: %+v", resumed.in)
+	}
+	if u := resumed.waitSend(t); u.Settings != resumed.in.Settings {
+		t.Fatalf("reset utterance settings: %+v", u)
 	}
 }

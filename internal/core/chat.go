@@ -239,8 +239,8 @@ func openChatSession(ctx context.Context, tx *sql.Tx) (*ChatSession, error) {
 		usage     ChatUsage
 		measured  string
 	)
-	err := tx.QueryRowContext(ctx, `SELECT id, engine_session, engine_started, started_at, closed_at, model, effort, actual_model, context_input_tokens, context_window, usage_measured_at FROM chat_session WHERE closed_at IS NULL`).
-		Scan(&sess.ID, &sess.EngineSession, &started, &startedAt, &closedAt, &sess.Settings.Model, &sess.Settings.Effort, &usage.Model, &usage.InputTokens, &usage.ContextWindow, &measured)
+	err := tx.QueryRowContext(ctx, `SELECT id, engine_session, engine_started, started_at, closed_at, model, effort, actual_model, actual_effort, context_input_tokens, context_window, usage_measured_at FROM chat_session WHERE closed_at IS NULL`).
+		Scan(&sess.ID, &sess.EngineSession, &started, &startedAt, &closedAt, &sess.Settings.Model, &sess.Settings.Effort, &usage.Model, &usage.Effort, &usage.InputTokens, &usage.ContextWindow, &measured)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -318,7 +318,7 @@ func (s *Store) PostChatMessageWithSettings(ctx context.Context, text string, vi
 		if settings != nil {
 			t.Settings = *settings
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE chat_session SET model = ?, effort = ?, actual_model = '', context_input_tokens = 0, context_window = 0, usage_measured_at = '' WHERE id = ?`, t.Settings.Model, t.Settings.Effort, sess.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE chat_session SET model = ?, effort = ?, actual_model = '', actual_effort = '', context_input_tokens = 0, context_window = 0, usage_measured_at = '' WHERE id = ?`, t.Settings.Model, t.Settings.Effort, sess.ID); err != nil {
 			return err
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO chat_message (session_id, role, body, state, viewing_challenge_id, viewing_task_id, viewing_title, created_at, ended_at)
@@ -459,7 +459,7 @@ func (s *Store) FinishChatReplyWithUsage(ctx context.Context, messageID int64, s
 			return err
 		}
 		if usage != nil && usage.Model != "" && !usage.MeasuredAt.IsZero() && usage.InputTokens >= 0 && usage.ContextWindow >= 0 {
-			if _, err := tx.ExecContext(ctx, `UPDATE chat_session SET actual_model = ?, context_input_tokens = ?, context_window = ?, usage_measured_at = ? WHERE id = ?`, usage.Model, usage.InputTokens, usage.ContextWindow, formatTimestamp(usage.MeasuredAt), sessionID); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE chat_session SET actual_model = ?, actual_effort = ?, context_input_tokens = ?, context_window = ?, usage_measured_at = ? WHERE id = ?`, usage.Model, usage.Effort, usage.InputTokens, usage.ContextWindow, formatTimestamp(usage.MeasuredAt), sessionID); err != nil {
 				return err
 			}
 		}

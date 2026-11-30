@@ -179,7 +179,7 @@ func FromChat(c *core.Chat) ChatResponse {
 			out.Settings = &ChatSettings{Model: c.Session.Settings.Model, Effort: c.Session.Settings.Effort}
 		}
 		if u := c.Session.Usage; u != nil {
-			out.Usage = &ChatUsage{Model: u.Model, InputTokens: u.InputTokens, ContextWindow: u.ContextWindow, MeasuredAt: FormatTimestamp(u.MeasuredAt)}
+			out.Usage = &ChatUsage{Model: u.Model, Effort: u.Effort, InputTokens: u.InputTokens, ContextWindow: u.ContextWindow, MeasuredAt: FormatTimestamp(u.MeasuredAt)}
 		}
 	}
 	for _, m := range c.Messages {

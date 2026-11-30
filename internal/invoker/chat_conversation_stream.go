@@ -159,6 +159,7 @@ func (s *conversationStream) handle(l conversationLine, raw string) {
 			if s.usage.ContextWindow < 0 {
 				s.usage.ContextWindow = 0
 			}
+			s.usage.Effort = s.c.actualEffort()
 			end.Usage = s.usage
 			s.usage = nil
 		}

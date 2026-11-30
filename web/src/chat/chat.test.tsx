@@ -708,6 +708,7 @@ it("同じ会話の次の発言に選んだモデルと effort を添え、実�
     settings: { model: "", effort: "" },
     usage: {
       model: "claude-opus-example",
+      effort: "low",
       input_tokens: 25000,
       context_window: 100000,
       measured_at: new Date().toISOString(),
@@ -726,6 +727,7 @@ it("同じ会話の次の発言に選んだモデルと effort を添え、実�
   expect(
     panel().getByText("直近の実行モデル: claude-opus-example"),
   ).toBeVisible();
+  expect(panel().getByText("実効 effort: low")).toBeVisible();
   expect(panel().getByText("会話のコンテキスト残量: 75%")).toBeVisible();
   expect(panel().getByText(/5時間: 70%/)).toBeVisible();
   expect(panel().getByText("週間: 不明")).toBeVisible();
@@ -752,4 +754,34 @@ it("返事や確認の進行中にモデルと effort を変更できない", as
     expect(panel().getByLabelText("対話モデル")).toBeDisabled(),
   );
   expect(panel().getByLabelText("対話 effort")).toBeDisabled();
+});
+
+it("送信済みの設定は別タブから更新された会話設定を上書きしない", async () => {
+  chatBody = chatOf({
+    session_id: "session1",
+    settings: { model: "", effort: "" },
+  });
+  await open();
+  const model = panel().getByLabelText("対話モデル");
+  await waitFor(() => expect(model).toBeEnabled());
+  fireEvent.change(model, { target: { value: "sonnet" } });
+  fireEvent.change(input(), { target: { value: "一通目" } });
+  fireEvent.click(panel().getByRole("button", { name: "送る" }));
+  await waitFor(() => expect(input()).toHaveValue(""));
+  runtimeBody.models.push({ value: "opus", name: "Opus", efforts: ["high"] });
+  chatBody = chatOf({
+    session_id: "session1",
+    settings: { model: "opus", effort: "high" },
+  });
+  act(() =>
+    FakeEventSource.latest.send({
+      type: "workspace_changed",
+      workspace: "alpha",
+    }),
+  );
+  await waitFor(() => expect(model).toHaveValue("opus"));
+  fireEvent.change(input(), { target: { value: "二通目" } });
+  fireEvent.click(panel().getByRole("button", { name: "送る" }));
+  await waitFor(() => expect(sendBodies).toHaveLength(2));
+  expect(sendBodies[1]).toEqual({ text: "二通目" });
 });

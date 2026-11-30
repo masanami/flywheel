@@ -30,13 +30,13 @@ func TestMigrations_0050_ChatRuntimeKeepsExistingSession(t *testing.T) {
 	}
 	defer func() { _ = upgraded.Close() }()
 	if err := upgraded.Read(ctx, func(tx *sql.Tx) error {
-		var model, effort, actual, measured string
+		var model, effort, actual, actualEffort, measured string
 		var started, cost, tokens, window int
-		if err := tx.QueryRow(`SELECT engine_started, engine_cost_total, model, effort, actual_model, context_input_tokens, context_window, usage_measured_at FROM chat_session`).Scan(
-			&started, &cost, &model, &effort, &actual, &tokens, &window, &measured); err != nil {
+		if err := tx.QueryRow(`SELECT engine_started, engine_cost_total, model, effort, actual_model, actual_effort, context_input_tokens, context_window, usage_measured_at FROM chat_session`).Scan(
+			&started, &cost, &model, &effort, &actual, &actualEffort, &tokens, &window, &measured); err != nil {
 			return err
 		}
-		if started != 1 || cost != 12000 || model != "" || effort != "" || actual != "" || measured != "" || tokens != 0 || window != 0 {
+		if started != 1 || cost != 12000 || model != "" || effort != "" || actual != "" || actualEffort != "" || measured != "" || tokens != 0 || window != 0 {
 			t.Errorf("migration changed existing session or incorrectly populated metadata")
 		}
 		return nil

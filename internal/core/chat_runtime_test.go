@@ -19,7 +19,7 @@ func TestChatRuntimeSettingsAndUsageStayWithConversation(t *testing.T) {
 	if _, err := s.PostChatMessageWithSettings(ctx, "busy", nil, &ChatSettings{}); !errors.Is(err, ErrChatReplying) {
 		t.Fatalf("busy: %v", err)
 	}
-	usage := &ChatUsage{Model: "sonnet-real", InputTokens: 12000, ContextWindow: 100000, MeasuredAt: time.Now()}
+	usage := &ChatUsage{Model: "sonnet-real", Effort: "medium", InputTokens: 12000, ContextWindow: 100000, MeasuredAt: time.Now()}
 	if err := s.MarkChatEngineStarted(ctx, turn.SessionID); err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func TestChatRuntimeSettingsAndUsageStayWithConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	chat, err := s.ReadChat(ctx)
-	if err != nil || chat.Session.Settings != settings || chat.Session.Usage == nil || chat.Session.Usage.InputTokens != usage.InputTokens {
+	if err != nil || chat.Session.Settings != settings || chat.Session.Usage == nil || chat.Session.Usage.InputTokens != usage.InputTokens || chat.Session.Usage.Effort != usage.Effort {
 		t.Fatalf("chat=%+v err=%v", chat, err)
 	}
 	next, err := s.PostChatMessage(ctx, "continue", nil)

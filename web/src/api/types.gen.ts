@@ -1157,6 +1157,7 @@ export interface ChatSettings {
 
 export interface ChatUsage {
   context_window: number;
+  effort?: string;
   input_tokens: number;
   measured_at: string;
   model: string;

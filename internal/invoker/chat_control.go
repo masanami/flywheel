@@ -83,21 +83,55 @@ func (c *conversation) requestControl(ctx context.Context, req map[string]any) (
 }
 
 func (c *conversation) applySettings(ctx context.Context, next core.ChatSettings) error {
-	settings := map[string]any{}
-	value := func(s string) any {
-		if s == "" {
-			return nil
-		}
-		return s
+	// Clearing a flag in a live CLI uses its internal default rather than
+	// restoring the actual configured settings. The server resumes the same
+	// conversation in a fresh process in that case.
+	if (c.settings.Model != "" && next.Model == "") || (c.settings.Effort != "" && next.Effort == "") {
+		return errors.New("invoker: resetting chat settings requires resuming the conversation")
 	}
+	settings := map[string]any{}
 	if next.Model != c.settings.Model {
-		settings["model"] = value(next.Model)
+		settings["model"] = next.Model
 	}
 	if next.Effort != c.settings.Effort {
-		settings["effortLevel"] = value(next.Effort)
+		settings["effortLevel"] = next.Effort
 	}
 	_, err := c.requestControl(ctx, map[string]any{"subtype": "apply_flag_settings", "settings": settings})
 	return err
+}
+
+// refreshAppliedSettings reads only the reported applied effort. An older CLI
+// may not support this optional query; that must not prevent sending a message.
+func (c *conversation) refreshAppliedSettings(ctx context.Context) {
+	if c.settingsUnavailable {
+		return
+	}
+	timeout := 5 * time.Second
+	// Do not consume the entire caller deadline on an optional information query.
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline)/2 < timeout {
+		timeout = time.Until(deadline) / 2
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	raw, err := c.requestControl(ctx, map[string]any{"subtype": "get_settings"})
+	var data struct {
+		Applied struct {
+			Effort string `json:"effort"`
+		} `json:"applied"`
+	}
+	if err != nil || json.Unmarshal(raw, &data) != nil {
+		c.settingsUnavailable = true
+		data.Applied.Effort = ""
+	}
+	c.mu.Lock()
+	c.appliedEffort = data.Applied.Effort
+	c.mu.Unlock()
+}
+
+func (c *conversation) actualEffort() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.appliedEffort
 }
 
 type chatInputUsage struct {

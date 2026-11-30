@@ -12,7 +12,7 @@ import (
 func TestConversation_ChangeSettingsBeforeNextUtterance(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "stdin.log")
 	chunks := splitAfterType(t, "chat_host_two_replies.jsonl", "result")
-	conv, rec := startFake(t, fakeClaudeFixture{StdinLogPath: log, Script: []fakeStep{
+	conv, rec := startFake(t, fakeClaudeFixture{StdinLogPath: log, AppliedSettings: []byte(`{"applied":{"effort":"low","model":"claude-haiku-5-5"}}`), Script: []fakeStep{
 		{Read: true, Out: chunks[0]},
 		{Read: true, ControlResult: "success"},
 		{Read: true, Out: chunks[1]},
@@ -25,7 +25,7 @@ func TestConversation_ChangeSettingsBeforeNextUtterance(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec.waitEnds(t, 2)
-	if err := conv.Send(context.Background(), core.ChatUtterance{Text: "must not send"}); err == nil {
+	if err := conv.Send(context.Background(), core.ChatUtterance{Text: "must not send", Settings: core.ChatSettings{Model: "haiku", Effort: "high"}}); err == nil {
 		t.Fatal("rejected settings must fail before sending")
 	}
 	lines := stdinLines(t, log, 4)
@@ -40,13 +40,12 @@ func TestConversation_ChangeSettingsBeforeNextUtterance(t *testing.T) {
 	if decodeJSON(t, lines[2])["type"] != "user" {
 		t.Fatalf("next message not sent after acknowledgement")
 	}
-	reset := decodeJSON(t, lines[3])["request"].(map[string]any)["settings"].(map[string]any)
-	if reset["model"] != nil || reset["effortLevel"] != nil {
-		t.Fatalf("reset: %v", reset)
+	if err := conv.Send(context.Background(), core.ChatUtterance{Text: "reset must resume"}); err == nil {
+		t.Fatal("reset must not send in the same process")
 	}
 	for i, tokens := range []int64{32942, 33050} {
 		u := rec.ends[i].Usage
-		if u == nil || u.Model != "claude-haiku-5-5" || u.ContextWindow != 1000000 || u.InputTokens != tokens {
+		if u == nil || u.Model != "claude-haiku-5-5" || u.ContextWindow != 1000000 || u.InputTokens != tokens || u.Effort != "low" {
 			t.Fatalf("reply %d usage: %+v", i, u)
 		}
 	}

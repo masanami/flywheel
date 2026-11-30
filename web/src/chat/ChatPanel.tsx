@@ -389,6 +389,10 @@ export function ChatPanel({
     setListOpen(false);
     void run(async () => {
       await api.chatSend(agentName, req);
+      // 送信済みの変更だけを消す。次回からは最新の会話設定を使う。
+      setSettingsDraft((current) =>
+        current === settingsDraft ? null : current,
+      );
       // 送っている間に打ち足した分は消さない
       updateText((cur) => (cur.trim() === t ? "" : cur));
     });

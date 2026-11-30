@@ -30,6 +30,7 @@ func (s ChatSettings) valid() bool {
 // ChatUsage は最後の主会話の API 呼び出しから得た値。ContextWindow が 0 なら残量は不明。
 type ChatUsage struct {
 	Model         string
+	Effort        string
 	InputTokens   int64
 	ContextWindow int64
 	MeasuredAt    time.Time

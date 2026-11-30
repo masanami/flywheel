@@ -72,6 +72,7 @@ type chatProcess struct {
 	// sessionID は会話の行の ID、engineSession は会話の識別。
 	sessionID     int64
 	engineSession string
+	settings      core.ChatSettings
 	// conv は ready が閉じた後にだけ読む。起動に失敗したら nil。
 	conv  core.ChatConversation
 	ready chan struct{}
@@ -154,7 +155,13 @@ func (p *chatProcess) disarmIdleLocked() {
 func (c *chatRunner) deliver(a *chatAgent, name, workDir string, inv core.ChatConversationInvoker, turn *core.ChatTurn, u core.ChatUtterance) error {
 	a.mu.Lock()
 	p := a.proc
-	if p != nil && p.engineSession == turn.EngineSession && !p.stopping && !p.exited {
+	// Removing an override must use a fresh process to respect the workspace's
+	// configured defaults. Claude's null flag update restores its own defaults,
+	// not necessarily the workspace configuration.
+	reset := p != nil && ((p.settings.Model != "" && turn.Settings.Model == "") ||
+		(p.settings.Effort != "" && turn.Settings.Effort == ""))
+	if p != nil && p.engineSession == turn.EngineSession && !p.stopping && !p.exited && !reset {
+		p.settings = turn.Settings
 		p.disarmIdleLocked()
 		p.replyID = turn.ReplyMessageID
 		a.mu.Unlock()
@@ -195,7 +202,7 @@ func (c *chatRunner) start(a *chatAgent, name, workDir string, inv core.ChatConv
 		return nil, err
 	}
 	p := &chatProcess{
-		name: name, sessionID: turn.SessionID, engineSession: turn.EngineSession,
+		name: name, sessionID: turn.SessionID, engineSession: turn.EngineSession, settings: turn.Settings,
 		ready: make(chan struct{}), cleanup: cleanup, replyID: turn.ReplyMessageID,
 	}
 	// 途中の分は起動が戻る前にも届きうるので、先に登録する。

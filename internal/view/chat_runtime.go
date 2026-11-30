@@ -11,6 +11,7 @@ type ChatSettings struct {
 // ChatUsage は主会話で観測した直近の実行モデルとコンテキストの情報。
 type ChatUsage struct {
 	ContextWindow int64  `json:"context_window"`
+	Effort        string `json:"effort,omitempty"`
 	InputTokens   int64  `json:"input_tokens"`
 	MeasuredAt    string `json:"measured_at"`
 	Model         string `json:"model"`

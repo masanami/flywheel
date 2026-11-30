@@ -135,8 +135,9 @@ export function ChatRuntimeControls({
           </select>
         </label>
       </div>
-      <small>選択は次の発言に適用。実効 effort は未取得。</small>
+      <small>選択は次の発言に適用。</small>
       <small>直近の実行モデル: {usage?.model ?? "不明"}</small>
+      <small>実効 effort: {usage?.effort || "不明"}</small>
       <small title={usage?.measured_at}>
         会話のコンテキスト残量: {context}
       </small>

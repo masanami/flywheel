@@ -47,9 +47,11 @@ type conversation struct {
 	// awaiting は、送った発言の返事の終わりをまだ渡していないか。
 	awaiting atomic.Bool
 
-	sendMu   sync.Mutex
-	settings core.ChatSettings
-	controls map[string]chan controlResponse
+	sendMu              sync.Mutex
+	settings            core.ChatSettings
+	settingsUnavailable bool
+	controls            map[string]chan controlResponse
+	appliedEffort       string // guarded by mu
 
 	mu sync.Mutex
 	// pending は答えを待っている確認（確認の識別 → 要求の中身）。
@@ -136,6 +138,7 @@ func (c *conversation) Send(ctx context.Context, u core.ChatUtterance) error {
 		}
 		c.settings = u.Settings
 	}
+	c.refreshAppliedSettings(ctx)
 	line, err := utteranceLine(u)
 	if err != nil {
 		return err
