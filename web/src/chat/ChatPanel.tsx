@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { NoticeItem } from "../NoticeItem.tsx";
 import { api } from "../api/client.ts";
 import type { ChatMessage, ChatPostRequest } from "../api/types.gen.ts";
@@ -86,6 +92,18 @@ function MessageView({
   agentName: string;
   onAnswered: () => void;
 }) {
+  const [copyResult, setCopyResult] = useState<{
+    body: string;
+    ok: boolean;
+  } | null>(null);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(m.body);
+      setCopyResult({ body: m.body, ok: true });
+    } catch {
+      setCopyResult({ body: m.body, ok: false });
+    }
+  };
   const note =
     m.role === "orchestrator" ? CHAT_STATE_TEXTS[m.state] : undefined;
   return (
@@ -118,6 +136,35 @@ function MessageView({
           ) : null}
         </>
       )}
+      {m.body !== "" ? (
+        <div className="chat-message-actions">
+          <button
+            type="button"
+            className="chat-copy"
+            aria-label="メッセージをコピー"
+            title="メッセージをコピー"
+            onClick={() => void copy()}
+          >
+            <svg
+              aria-hidden="true"
+              width="14"
+              height="14"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.2"
+            >
+              <rect x="5" y="5" width="9" height="9" rx="1.5" />
+              <path d="M11 3V2H2V11H3" />
+            </svg>
+          </button>
+          {copyResult?.body === m.body ? (
+            <output>
+              {copyResult.ok ? "コピーしました" : "コピーできませんでした"}
+            </output>
+          ) : null}
+        </div>
+      ) : null}
     </li>
   );
 }
@@ -130,6 +177,12 @@ export function ChatPanel({
   onToggle,
   viewing,
   focusRequest,
+  width,
+  text,
+  updateText,
+  busy,
+  lock,
+  unlock,
 }: {
   live: LiveState;
   agentName: string;
@@ -138,16 +191,45 @@ export function ChatPanel({
   viewing: Viewing | null;
   // 値が変わるたびに入力の場所へフォーカスを移す（0 は未要求）。
   focusRequest: number;
+  width: number;
+  text: string;
+  updateText: (update: (current: string) => string) => void;
+  busy: boolean;
+  lock: () => boolean;
+  unlock: () => void;
 }) {
   const { result, reload } = useScreenData(live, agentName, () =>
     api.chat(agentName),
   );
   const notices = useNotices(live, agentName);
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  const composing = useRef(false);
+  const measureInput = () => {
+    const el = input.current;
+    if (!el) return;
+    const top = el.scrollTop;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+    el.scrollTop = top;
+  };
+  // 文の増減と横幅の変化（折り返し）に応じて入力欄を伸縮させる。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 文や表示状態に応じて測り直す
+  useLayoutEffect(measureInput, [text, open]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 入力欄が再表示されたときに監視し直す
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let previous = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === previous) return;
+      previous = el.clientWidth;
+      measureInput();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [open]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: フォーカスの合図は focusRequest だけ
   useEffect(() => {
@@ -159,6 +241,12 @@ export function ChatPanel({
   // 欄をたたんでいる間・一覧を開いている間に出た分は、見えるようになったときに送る。
   const log = useRef<HTMLDivElement>(null);
   const scrolledTo = useRef<number | null>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  const lastTop = useRef(0);
+  const lastLog = useRef<HTMLDivElement | null>(null);
+  const [atLatest, setAtLatest] = useState(true);
+  const lastSession = useRef<string | null>(null);
   const firstPending =
     result.state === "ready"
       ? result.data.messages
@@ -169,16 +257,53 @@ export function ChatPanel({
             null,
           )
       : null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: open・listOpen は、見えるようになったときに送り直すための合図
-  useEffect(() => {
+  const session = result.state === "ready" ? result.data.session_id : null;
+  const syncScroll = () => {
     const box = log.current;
-    if (firstPending === null || box === null || box.hidden) return;
-    if (scrolledTo.current === firstPending) return;
-    scrolledTo.current = firstPending;
-    box
-      .querySelector(`[data-prompt-id="${firstPending}"]`)
-      ?.scrollIntoView?.({ block: "nearest" });
-  }, [firstPending, open, listOpen]);
+    if (!box || box.hidden) return;
+    if (follow.current && firstPending === null)
+      box.scrollTop = box.scrollHeight;
+    lastTop.current = box.scrollTop;
+    setAtLatest(box.scrollHeight - box.clientHeight - box.scrollTop <= 24);
+  };
+  // 新しい確認が最優先。それ以外は下端にいたときだけ追従する。
+  useLayoutEffect(() => {
+    const box = log.current;
+    if (!box || box.hidden) return;
+    if (lastLog.current !== box) {
+      lastLog.current = box;
+      box.scrollTop = lastTop.current;
+      scrolledTo.current = null;
+    }
+    if (lastSession.current !== session) {
+      lastSession.current = session;
+      follow.current = true;
+      scrolledTo.current = null;
+    }
+    if (firstPending !== null && scrolledTo.current !== firstPending) {
+      scrolledTo.current = firstPending;
+      follow.current = false;
+      box
+        .querySelector(`[data-prompt-id="${firstPending}"]`)
+        ?.scrollIntoView?.({ block: "nearest" });
+    }
+    syncScroll();
+  });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 表示状態・確認が変わったら監視し直す
+  useLayoutEffect(() => {
+    const box = log.current;
+    if (
+      !box ||
+      box.hidden ||
+      !content.current ||
+      typeof ResizeObserver === "undefined"
+    )
+      return;
+    const observer = new ResizeObserver(syncScroll);
+    observer.observe(box);
+    observer.observe(content.current);
+    return () => observer.disconnect();
+  }, [open, listOpen, firstPending]);
 
   if (!open) {
     return (
@@ -204,29 +329,37 @@ export function ChatPanel({
     (chat.state === "replying" || messages.some((m) => m.state === "replying"));
 
   const run = async (f: () => Promise<unknown>) => {
-    setBusy(true);
+    if (!lock()) return;
     setError(null);
     try {
       await f();
     } catch (e) {
       setError(errorText(e));
     } finally {
-      setBusy(false);
+      unlock();
       reload();
     }
   };
 
   const send = () => {
     const t = text.trim();
-    if (t === "") return;
+    if (
+      t === "" ||
+      busy ||
+      replying ||
+      composing.current ||
+      result.state === "loading"
+    )
+      return;
     const req: ChatPostRequest = { text: t };
     const v = postViewing(viewing);
     if (v !== undefined) req.viewing = v;
+    follow.current = true;
     setListOpen(false);
     void run(async () => {
       await api.chatSend(agentName, req);
       // 送っている間に打ち足した分は消さない
-      setText((cur) => (cur.trim() === t ? "" : cur));
+      updateText((cur) => (cur.trim() === t ? "" : cur));
     });
   };
 
@@ -235,6 +368,7 @@ export function ChatPanel({
       className="chat-panel"
       data-testid="chat-panel"
       aria-label="対話の欄"
+      style={{ "--chat-width": `${width}px` } as CSSProperties}
     >
       <header className="chat-header">
         <h2>オーケストレーターとの対話（{agentName}）</h2>
@@ -281,32 +415,62 @@ export function ChatPanel({
         />
       ) : null}
       {/* 一覧を開いている間も欄の記録は残し、確認に書きかけた文を失わない */}
-      <div className="chat-log" ref={log} hidden={listOpen}>
-        {result.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
-        {result.state === "error" ? (
-          <p data-testid="chat-load-error">{errorText(result.error)}</p>
-        ) : null}
-        {chat && messages.length === 0 ? <p>{CHAT_EMPTY_TEXT}</p> : null}
-        {entries.length > 0 ? (
-          <ol className="chat-messages">
-            {entries.map((e) =>
-              e.kind === "message" ? (
-                <MessageView
-                  key={e.message.id}
-                  m={e.message}
-                  agentName={agentName}
-                  onAnswered={reload}
-                />
-              ) : (
-                <NoticeItem key={e.line.key} line={e.line} badge />
-              ),
-            )}
-          </ol>
-        ) : null}
-        {replying && !messages.some((m) => m.state === "replying") ? (
-          <p className="chat-state">{CHAT_REPLYING_TEXT}</p>
-        ) : null}
+      <div
+        className="chat-log"
+        data-testid="chat-log"
+        ref={log}
+        hidden={listOpen}
+        onScroll={() => {
+          const box = log.current;
+          if (!box || box.hidden) return;
+          const latest =
+            box.scrollHeight - box.clientHeight - box.scrollTop <= 24;
+          follow.current = latest;
+          lastTop.current = box.scrollTop;
+          setAtLatest(latest);
+        }}
+      >
+        <div ref={content}>
+          {result.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
+          {result.state === "error" ? (
+            <p data-testid="chat-load-error">{errorText(result.error)}</p>
+          ) : null}
+          {chat && messages.length === 0 ? <p>{CHAT_EMPTY_TEXT}</p> : null}
+          {entries.length > 0 ? (
+            <ol className="chat-messages">
+              {entries.map((e) =>
+                e.kind === "message" ? (
+                  <MessageView
+                    key={e.message.id}
+                    m={e.message}
+                    agentName={agentName}
+                    onAnswered={reload}
+                  />
+                ) : (
+                  <NoticeItem key={e.line.key} line={e.line} badge />
+                ),
+              )}
+            </ol>
+          ) : null}
+          {replying && !messages.some((m) => m.state === "replying") ? (
+            <p className="chat-state">{CHAT_REPLYING_TEXT}</p>
+          ) : null}
+        </div>
       </div>
+      {!listOpen && !atLatest ? (
+        <button
+          type="button"
+          className="chat-latest"
+          onClick={() => {
+            follow.current = true;
+            const box = log.current;
+            if (box) box.scrollTop = box.scrollHeight;
+            setAtLatest(true);
+          }}
+        >
+          最新のメッセージへ ↓
+        </button>
+      ) : null}
       {error !== null ? (
         <p role="alert" data-testid="chat-error">
           {error}
@@ -323,10 +487,36 @@ export function ChatPanel({
           ref={input}
           aria-label="オーケストレーターへの文"
           value={text}
-          onChange={(e) => setText(e.target.value)}
-          rows={3}
+          onChange={(e) => {
+            const value = e.target.value;
+            updateText(() => value);
+          }}
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={() => {
+            composing.current = false;
+          }}
+          onBlur={() => {
+            composing.current = false;
+          }}
+          onKeyDown={(e) => {
+            if (
+              e.key !== "Enter" ||
+              !e.shiftKey ||
+              e.nativeEvent.isComposing ||
+              e.keyCode === 229 ||
+              composing.current
+            )
+              return;
+            e.preventDefault();
+            if (!e.repeat) send();
+          }}
+          aria-describedby="chat-send-hint"
+          rows={2}
         />
         <div className="chat-actions">
+          <small id="chat-send-hint">Shift+Enter で送信</small>
           {replying ? (
             <button
               type="button"
@@ -338,7 +528,12 @@ export function ChatPanel({
           ) : null}
           <button
             type="submit"
-            disabled={busy || replying || text.trim() === ""}
+            disabled={
+              busy ||
+              replying ||
+              text.trim() === "" ||
+              result.state === "loading"
+            }
           >
             送る
           </button>

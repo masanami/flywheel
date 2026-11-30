@@ -292,3 +292,121 @@ test("道具の一覧の「実行中」は running の行だけに出て、複�
     .poll(() => posted)
     .toEqual([{ answers: { [question]: "試験, 文書" } }]);
 });
+
+test("#1460: 境界で幅を調整し、折りたたみ・再読み込み・狭い画面でも操作できる", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const panel = page.getByTestId("chat-panel");
+  const separator = page.getByRole("separator", { name: "対話欄の横幅" });
+  await expect(separator).toBeVisible();
+  const width = () => panel.evaluate((el) => el.getBoundingClientRect().width);
+  const initial = await width();
+  const box = await separator.boundingBox();
+  if (!box) throw new Error("対話欄の境界が見つかりません");
+  await page.mouse.move(box.x + box.width / 2, box.y + 80);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 180, box.y + 80, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(width).toBeGreaterThan(initial + 150);
+  const dragged = await width();
+  await separator.press("ArrowLeft");
+  await expect.poll(width).toBe(dragged + 20);
+  const adjusted = await width();
+  await panel.getByRole("button", { name: "たたむ" }).click();
+  await expect(separator).toBeHidden();
+  await panel.getByRole("button", { name: "対話の欄を開く" }).click();
+  await expect.poll(width).toBe(adjusted);
+  await page.reload();
+  await expect.poll(width).toBe(adjusted);
+  await separator.press("End");
+  expect(
+    await page.locator(".shell-main").evaluate((el) => el.clientWidth),
+  ).toBeGreaterThanOrEqual(360);
+  await separator.press("Home");
+  await expect.poll(width).toBe(280);
+  await page.setViewportSize({ width: 700, height: 900 });
+  await expect(separator).toBeHidden();
+  const body = await page.locator(".shell-main").boundingBox();
+  const chat = await panel.boundingBox();
+  if (!body || !chat) throw new Error("画面が見つかりません");
+  expect(chat.y).toBeGreaterThanOrEqual(body.y + body.height - 1);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(700);
+});
+
+test("#1460: 入力欄は改行で伸び、長文は欄内スクロール、Shift+Enter で送信", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const panel = page.getByTestId("chat-panel");
+  const input = panel.getByRole("textbox", {
+    name: "オーケストレーターへの文",
+  });
+  const height = () =>
+    input.evaluate((el) => el.getBoundingClientRect().height);
+  const initial = await height();
+  await input.fill("一行目");
+  await input.press("Enter");
+  await page.keyboard.insertText("二");
+  await expect(input).toHaveValue("一行目\n二");
+  await input.fill("一行目\n二行目\n三行目\n四行目\n五行目");
+  await expect.poll(height).toBeGreaterThan(initial);
+  await input.fill("長い文\n".repeat(100));
+  await expect
+    .poll(() => input.evaluate((el) => el.scrollHeight > el.clientHeight))
+    .toBe(true);
+  await input.fill("一行目\n二行目");
+  await input.press("Shift+Enter");
+  await expect(panel.getByTestId("chat-message-owner")).toHaveText(
+    "一行目 二行目",
+  );
+  await expect(input).toHaveValue("");
+  await expect.poll(height).toBe(initial);
+});
+
+test("#1460: 長い会話を最新位置で開き、過去を読んだ後に最新へ戻る", async ({
+  page,
+}) => {
+  const at = "2026-11-25T00:00:00.000Z";
+  await page.route("**/api/v1/workspaces/alpha/chat**", async (route) => {
+    await route.fulfill({
+      json: {
+        cost_usd: 0,
+        session_id: "s-1",
+        started_at: at,
+        state: "idle",
+        messages: Array.from({ length: 40 }, (_, i) => ({
+          id: i + 1,
+          role: i % 2 === 0 ? "owner" : "orchestrator",
+          body: `メッセージ ${i + 1}：${"長い会話の本文です。".repeat(7)}`,
+          activity: [],
+          prompts: [],
+          cost_usd: 0,
+          created_at: at,
+          state: "done",
+          viewing: null,
+        })),
+      },
+    });
+  });
+  await page.goto("/?mock=chat-http");
+  const panel = page.getByTestId("chat-panel");
+  const log = panel.getByTestId("chat-log");
+  await expect(panel.getByTestId("chat-message-orchestrator")).toHaveCount(20);
+  const distance = () =>
+    log.evaluate((el) =>
+      Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop),
+    );
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+  await log.evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  const latest = panel.getByRole("button", { name: "最新のメッセージへ ↓" });
+  await expect(latest).toBeVisible();
+  await latest.click();
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+  await expect(latest).toBeHidden();
+});
