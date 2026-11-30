@@ -1,0 +1,170 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api } from "../api/client.ts";
+import type {
+  ChatRateLimit,
+  ChatRuntimeInfo,
+  ChatSettings,
+  ChatUsage,
+} from "../api/types.gen.ts";
+
+export function useChatRuntime(agent: string, open: boolean) {
+  const [info, setInfo] = useState<ChatRuntimeInfo | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const sequence = useRef(0);
+  const refresh = useCallback(async () => {
+    const request = ++sequence.current;
+    setLoading(true);
+    setFailed(false);
+    try {
+      const result = await api.chatRuntime(agent);
+      if (sequence.current === request) setInfo(result);
+    } catch {
+      if (sequence.current === request) setFailed(true);
+    } finally {
+      if (sequence.current === request) setLoading(false);
+    }
+  }, [agent]);
+  useEffect(() => {
+    if (open) void refresh();
+    return () => {
+      sequence.current++;
+    };
+  }, [open, refresh]);
+  return { info, loading, failed, refresh };
+}
+
+function percent(value: number) {
+  return `${Math.max(0, Math.min(100, value)).toFixed(1).replace(/\.0$/, "")}%`;
+}
+
+function limitText(limit: ChatRateLimit | undefined, now: number) {
+  if (!limit) return "不明";
+  const reset = limit.resets_at ? Date.parse(limit.resets_at) : Number.NaN;
+  const minutes = Math.ceil((reset - now) / 60_000);
+  if (Number.isFinite(minutes) && minutes <= 0) return "更新が必要";
+  const remaining = percent(100 - limit.used_percent);
+  return Number.isFinite(minutes)
+    ? `${remaining}（${Math.floor(minutes / 60)}h ${minutes % 60}m 後にリセット）`
+    : `${remaining}（リセット不明）`;
+}
+
+export function ChatRuntimeControls({
+  runtime,
+  settings,
+  usage,
+  disabled,
+  onChange,
+}: {
+  runtime: ReturnType<typeof useChatRuntime>;
+  settings: ChatSettings;
+  usage?: ChatUsage;
+  disabled: boolean;
+  onChange: (settings: ChatSettings) => void;
+}) {
+  const { info, loading, failed, refresh } = runtime;
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const models = info?.models ?? [];
+  const selected = models.find(
+    (m) => m.value === (settings.model || "default"),
+  );
+  const efforts = selected?.efforts ?? [];
+  const context =
+    usage && usage.context_window > 0
+      ? percent(100 * (1 - usage.input_tokens / usage.context_window))
+      : "不明";
+  const measured = info ? Date.parse(info.measured_at) : null;
+  const old = measured !== null && (now - measured > 5 * 60_000 || failed);
+  return (
+    <section className="chat-runtime" aria-label="モデルと使用量">
+      <div className="chat-runtime-settings">
+        <label>
+          モデル
+          <select
+            aria-label="対話モデル"
+            disabled={disabled || models.length === 0}
+            value={settings.model}
+            onChange={(e) => {
+              const model = e.target.value;
+              const next = models.find((m) => m.value === (model || "default"));
+              onChange({
+                model,
+                effort: next?.efforts.includes(settings.effort)
+                  ? settings.effort
+                  : "",
+              });
+            }}
+          >
+            <option value="">既定（Claude の設定）</option>
+            {settings.model &&
+            !models.some((m) => m.value === settings.model) ? (
+              <option value={settings.model}>{settings.model}</option>
+            ) : null}
+            {models
+              .filter(
+                (m) => m.value !== "default" || settings.model === "default",
+              )
+              .map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.name}
+                </option>
+              ))}
+          </select>
+        </label>
+        <label>
+          effort
+          <select
+            aria-label="対話 effort"
+            disabled={disabled || efforts.length === 0}
+            value={settings.effort}
+            onChange={(e) => onChange({ ...settings, effort: e.target.value })}
+          >
+            <option value="">既定</option>
+            {settings.effort && !efforts.includes(settings.effort) ? (
+              <option value={settings.effort}>{settings.effort}</option>
+            ) : null}
+            {efforts.map((effort) => (
+              <option key={effort} value={effort}>
+                {effort}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <small>選択は次の発言に適用。</small>
+      <small>直近の実行モデル: {usage?.model ?? "不明"}</small>
+      <small>実効 effort: {usage?.effort || "不明"}</small>
+      <small title={usage?.measured_at}>
+        会話のコンテキスト残量: {context}
+      </small>
+      <div className="chat-runtime-settings">
+        <small>契約利用枠（Claude アカウント）{old ? "・古い値" : ""}</small>
+        <button type="button" disabled={loading} onClick={() => void refresh()}>
+          {loading ? "取得中…" : "更新"}
+        </button>
+      </div>
+      <small>
+        5時間:{" "}
+        {limitText(
+          info?.rate_limits?.find((r) => r.kind === "session"),
+          now,
+        )}
+      </small>
+      <small>
+        週間:{" "}
+        {limitText(
+          info?.rate_limits?.find((r) => r.kind === "weekly_all"),
+          now,
+        )}
+      </small>
+      <small>
+        {failed ? "取得できませんでした。" : ""}
+        {info ? `取得: ${new Date(info.measured_at).toLocaleString()}` : ""}
+      </small>
+    </section>
+  );
+}

@@ -47,6 +47,12 @@ type conversation struct {
 	// awaiting は、送った発言の返事の終わりをまだ渡していないか。
 	awaiting atomic.Bool
 
+	sendMu              sync.Mutex
+	settings            core.ChatSettings
+	settingsUnavailable bool
+	controls            map[string]chan controlResponse
+	appliedEffort       string // guarded by mu
+
 	mu sync.Mutex
 	// pending は答えを待っている確認（確認の識別 → 要求の中身）。
 	pending map[string]pendingRequest
@@ -92,6 +98,8 @@ func (l *Launcher) StartConversation(ctx context.Context, in core.ChatStartInput
 		exited:   make(chan struct{}),
 		finished: make(chan struct{}),
 		pending:  map[string]pendingRequest{},
+		settings: in.Settings,
+		controls: map[string]chan controlResponse{},
 	}
 	go func() {
 		c.waitErr = cmd.Wait()
@@ -122,6 +130,15 @@ func (l *Launcher) StartConversation(ctx context.Context, in core.ChatStartInput
 
 // Send は core.ChatConversation の実装。発言を標準入力へ 1 行で送る。
 func (c *conversation) Send(ctx context.Context, u core.ChatUtterance) error {
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
+	if u.Settings != c.settings {
+		if err := c.applySettings(ctx, u.Settings); err != nil {
+			return err
+		}
+		c.settings = u.Settings
+	}
+	c.refreshAppliedSettings(ctx)
 	line, err := utteranceLine(u)
 	if err != nil {
 		return err

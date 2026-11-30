@@ -101,6 +101,8 @@ type ChatSession struct {
 	EngineSession string
 	// EngineStarted は実行エンジンの出力に会話の始まりの行が現れたか。真なら次は続きの指定で起動する。
 	EngineStarted bool
+	Settings      ChatSettings
+	Usage         *ChatUsage
 	StartedAt     time.Time
 	ClosedAt      *time.Time
 }
@@ -142,6 +144,7 @@ type ChatTurn struct {
 	Resume        bool
 	// NewSession は、この発言で会話を作ったか。
 	NewSession bool
+	Settings   ChatSettings
 	// Viewing は core が題名を引いた「いま見ているもの」（無ければ nil）。ChatUtterance.Viewing へそのまま渡す。
 	Viewing *ChatViewing
 }
@@ -233,9 +236,11 @@ func openChatSession(ctx context.Context, tx *sql.Tx) (*ChatSession, error) {
 		started   int
 		startedAt string
 		closedAt  sql.NullString
+		usage     ChatUsage
+		measured  string
 	)
-	err := tx.QueryRowContext(ctx, `SELECT id, engine_session, engine_started, started_at, closed_at FROM chat_session WHERE closed_at IS NULL`).
-		Scan(&sess.ID, &sess.EngineSession, &started, &startedAt, &closedAt)
+	err := tx.QueryRowContext(ctx, `SELECT id, engine_session, engine_started, started_at, closed_at, model, effort, actual_model, actual_effort, context_input_tokens, context_window, usage_measured_at FROM chat_session WHERE closed_at IS NULL`).
+		Scan(&sess.ID, &sess.EngineSession, &started, &startedAt, &closedAt, &sess.Settings.Model, &sess.Settings.Effort, &usage.Model, &usage.Effort, &usage.InputTokens, &usage.ContextWindow, &measured)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -245,6 +250,12 @@ func openChatSession(ctx context.Context, tx *sql.Tx) (*ChatSession, error) {
 	sess.EngineStarted = started != 0
 	if sess.StartedAt, err = parseTimestamp(startedAt); err != nil {
 		return nil, err
+	}
+	if measured != "" {
+		if usage.MeasuredAt, err = parseTimestamp(measured); err != nil {
+			return nil, err
+		}
+		sess.Usage = &usage
 	}
 	return &sess, nil
 }
@@ -257,7 +268,13 @@ func openChatSession(ctx context.Context, tx *sql.Tx) (*ChatSession, error) {
 // （存在しない課題・存在しないタスク・形の誤り・その課題に属さないタスク・課題の無いタスクだけ）は ErrValidation で
 // 断り、何も書かない。
 func (s *Store) PostChatMessage(ctx context.Context, text string, viewing *ChatViewing) (*ChatTurn, error) {
-	if strings.TrimSpace(text) == "" {
+	return s.PostChatMessageWithSettings(ctx, text, viewing, nil)
+}
+
+// PostChatMessageWithSettings は発言と同じトランザクションで次の発言の設定を記録する。
+// nil のときは既存の設定を保持する。
+func (s *Store) PostChatMessageWithSettings(ctx context.Context, text string, viewing *ChatViewing, settings *ChatSettings) (*ChatTurn, error) {
+	if strings.TrimSpace(text) == "" || (settings != nil && !settings.valid()) {
 		return nil, ErrValidation
 	}
 	var turn *ChatTurn
@@ -297,6 +314,13 @@ func (s *Store) PostChatMessage(ctx context.Context, text string, viewing *ChatV
 			vc, vt, vtitle = nullIfEmpty(resolved.ChallengeID), nullIfEmpty(resolved.TaskID), nullIfEmpty(resolved.Title)
 		}
 		t.Viewing = resolved
+		t.Settings = sess.Settings
+		if settings != nil {
+			t.Settings = *settings
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE chat_session SET model = ?, effort = ?, actual_model = '', actual_effort = '', context_input_tokens = 0, context_window = 0, usage_measured_at = '' WHERE id = ?`, t.Settings.Model, t.Settings.Effort, sess.ID); err != nil {
+			return err
+		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO chat_message (session_id, role, body, state, viewing_challenge_id, viewing_task_id, viewing_title, created_at, ended_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, sess.ID, string(ChatRoleOwner), text, string(ChatStateDone), vc, vt, vtitle, now, now)
 		if err != nil {
@@ -414,6 +438,11 @@ func setChatCostTotal(ctx context.Context, tx *sql.Tx, sessionID, micros int64) 
 // error に締める。答えを待っていた確認は、終わり方によらず expired にする（終わった返事の確認には答えられない）。
 // 終わり方が session_lost のときは会話も閉じる。すべて同じトランザクションで行う。
 func (s *Store) FinishChatReplyWithTotal(ctx context.Context, messageID int64, state ChatMessageState, totalUSD *float64) error {
+	return s.FinishChatReplyWithUsage(ctx, messageID, state, totalUSD, nil)
+}
+
+// FinishChatReplyWithUsage は返事の終わりと実測値を一緒に記録する。
+func (s *Store) FinishChatReplyWithUsage(ctx context.Context, messageID int64, state ChatMessageState, totalUSD *float64, usage *ChatUsage) error {
 	if totalUSD != nil && !validChatCost(*totalUSD) {
 		return ErrValidation
 	}
@@ -428,6 +457,11 @@ func (s *Store) FinishChatReplyWithTotal(ctx context.Context, messageID int64, s
 		var sessionID int64
 		if err := tx.QueryRowContext(ctx, `SELECT session_id FROM chat_message WHERE id = ?`, messageID).Scan(&sessionID); err != nil {
 			return err
+		}
+		if usage != nil && usage.Model != "" && !usage.MeasuredAt.IsZero() && usage.InputTokens >= 0 && usage.ContextWindow >= 0 {
+			if _, err := tx.ExecContext(ctx, `UPDATE chat_session SET actual_model = ?, actual_effort = ?, context_input_tokens = ?, context_window = ?, usage_measured_at = ? WHERE id = ?`, usage.Model, usage.Effort, usage.InputTokens, usage.ContextWindow, formatTimestamp(usage.MeasuredAt), sessionID); err != nil {
+				return err
+			}
 		}
 		micros, err := chatReplyCost(ctx, tx, sessionID, totalUSD)
 		if err != nil {

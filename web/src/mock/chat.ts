@@ -9,6 +9,7 @@ import type {
   ChatPrompt,
   ChatPromptAnswerRequest,
   ChatSessionChallenge,
+  ChatSettings,
   ChatTranscriptEntry,
 } from "../api/types.gen.ts";
 import type { MockContext } from "./context.ts";
@@ -24,6 +25,7 @@ const REPLY_COST = 0.12;
 type MockLink = ChatSessionChallenge & { cost_usd: number };
 
 interface MockSession {
+  settings?: ChatSettings;
   id: string;
   started_at: string;
   closed_at: string | null;
@@ -198,7 +200,32 @@ export function chatMock(ctx: MockContext) {
         session_id: s?.id ?? null,
         started_at: s?.started_at ?? null,
         state: isReplying(s) ? "replying" : "idle",
+        ...(s?.settings ? { settings: s.settings } : {}),
       });
+    },
+    async chatRuntime() {
+      await ctx.wait();
+      return {
+        measured_at: new Date().toISOString(),
+        models: [
+          {
+            value: "default",
+            name: "Default",
+            efforts: ["low", "medium", "high"],
+          },
+          {
+            value: "sonnet",
+            name: "Sonnet",
+            efforts: ["low", "medium", "high"],
+          },
+          {
+            value: "opus",
+            name: "Opus",
+            efforts: ["low", "medium", "high", "max"],
+          },
+        ],
+        rate_limits: [],
+      };
     },
     async chatSend(name, req) {
       await ctx.wait();
@@ -216,6 +243,7 @@ export function chatMock(ctx: MockContext) {
         };
         sessionsOf(name).push(s);
       }
+      if (req.settings) s.settings = req.settings;
       const id = ++nextId;
       const replyId = ++nextId;
       const prompt = req.text.includes(MOCK_PERMISSION_WORD)

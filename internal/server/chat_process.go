@@ -72,6 +72,7 @@ type chatProcess struct {
 	// sessionID は会話の行の ID、engineSession は会話の識別。
 	sessionID     int64
 	engineSession string
+	settings      core.ChatSettings
 	// conv は ready が閉じた後にだけ読む。起動に失敗したら nil。
 	conv  core.ChatConversation
 	ready chan struct{}
@@ -154,7 +155,13 @@ func (p *chatProcess) disarmIdleLocked() {
 func (c *chatRunner) deliver(a *chatAgent, name, workDir string, inv core.ChatConversationInvoker, turn *core.ChatTurn, u core.ChatUtterance) error {
 	a.mu.Lock()
 	p := a.proc
-	if p != nil && p.engineSession == turn.EngineSession && !p.stopping && !p.exited {
+	// Removing an override must use a fresh process to respect the workspace's
+	// configured defaults. Claude's null flag update restores its own defaults,
+	// not necessarily the workspace configuration.
+	reset := p != nil && ((p.settings.Model != "" && turn.Settings.Model == "") ||
+		(p.settings.Effort != "" && turn.Settings.Effort == ""))
+	if p != nil && p.engineSession == turn.EngineSession && !p.stopping && !p.exited && !reset {
+		p.settings = turn.Settings
 		p.disarmIdleLocked()
 		p.replyID = turn.ReplyMessageID
 		a.mu.Unlock()
@@ -195,7 +202,7 @@ func (c *chatRunner) start(a *chatAgent, name, workDir string, inv core.ChatConv
 		return nil, err
 	}
 	p := &chatProcess{
-		name: name, sessionID: turn.SessionID, engineSession: turn.EngineSession,
+		name: name, sessionID: turn.SessionID, engineSession: turn.EngineSession, settings: turn.Settings,
 		ready: make(chan struct{}), cleanup: cleanup, replyID: turn.ReplyMessageID,
 	}
 	// 途中の分は起動が戻る前にも届きうるので、先に登録する。
@@ -206,6 +213,7 @@ func (c *chatRunner) start(a *chatAgent, name, workDir string, inv core.ChatConv
 	conv, err := inv.StartConversation(context.Background(), core.ChatStartInput{
 		SessionID: turn.EngineSession,
 		Resume:    turn.Resume,
+		Settings:  turn.Settings,
 		WorkDir:   workDir,
 		Env:       append(core.ChatSessionMarkEnv(turn.EngineSession), "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH")),
 	}, c.events(a, p))
@@ -425,7 +433,7 @@ func (c *chatRunner) replyEnded(a *chatAgent, p *chatProcess, end core.ChatReply
 	if total != nil && *total < 0 {
 		total = nil
 	}
-	c.finishReply(a, p.name, replyID, state, total)
+	c.finishReplyWithUsage(a, p.name, replyID, state, total, end.Usage)
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -488,12 +496,16 @@ func (c *chatRunner) rest(a *chatAgent, p *chatProcess, generation int) {
 // finishReply は返事の終わりを記録する。記録に失敗すると返事の行が replying のまま残り、次の発言も「新しい会話」も
 // 409 になるので、短く間を置いて数回やり直す（それでも書けなければ、stop が行の側から止められる）。
 func (c *chatRunner) finishReply(a *chatAgent, name string, replyID int64, state core.ChatMessageState, total *float64) {
+	c.finishReplyWithUsage(a, name, replyID, state, total, nil)
+}
+
+func (c *chatRunner) finishReplyWithUsage(a *chatAgent, name string, replyID int64, state core.ChatMessageState, total *float64, usage *core.ChatUsage) {
 	a.settle.Lock()
 	defer a.settle.Unlock()
 	for attempt := 0; attempt < chatWriteAttempts; attempt++ {
 		done := false
 		c.withStore(name, func(st *core.Store) {
-			err := st.FinishChatReplyWithTotal(context.Background(), replyID, state, total)
+			err := st.FinishChatReplyWithUsage(context.Background(), replyID, state, total, usage)
 			done = err == nil || errors.Is(err, core.ErrValidation) || errors.Is(err, core.ErrNotFound)
 		})
 		if done {

@@ -1746,3 +1746,28 @@ textarea {
   max-width: 100%;
   vertical-align: middle;
 }
+
+.chat-runtime {
+  display: grid;
+  gap: 2px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--board-border);
+  font-size: 12px;
+}
+.chat-runtime-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.chat-runtime-settings label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.chat-runtime-settings select {
+  min-width: 0;
+  max-width: 155px;
+}

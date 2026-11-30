@@ -1090,8 +1090,10 @@ export interface ChatResponse {
   cost_usd: number;
   messages: ChatMessage[];
   session_id: string | null;
+  settings?: ChatSettings | null;
   started_at: string | null;
   state: string;
+  usage?: ChatUsage | null;
 }
 
 export interface ChatMessage {
@@ -1148,7 +1150,39 @@ export interface ChatViewing {
   title: string | null;
 }
 
+export interface ChatSettings {
+  effort: string;
+  model: string;
+}
+
+export interface ChatUsage {
+  context_window: number;
+  effort?: string;
+  input_tokens: number;
+  measured_at: string;
+  model: string;
+}
+
+export interface ChatRuntimeInfo {
+  measured_at: string;
+  models: ChatModel[];
+  rate_limits: ChatRateLimit[];
+}
+
+export interface ChatModel {
+  efforts: string[];
+  name: string;
+  value: string;
+}
+
+export interface ChatRateLimit {
+  kind: string;
+  resets_at: string | null;
+  used_percent: number;
+}
+
 export interface ChatPostRequest {
+  settings?: ChatSettings | null;
   text: string;
   viewing?: ChatPostViewing | null;
 }

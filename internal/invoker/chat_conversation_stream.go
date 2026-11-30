@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/masanami/flywheel/internal/core"
 )
@@ -30,7 +31,13 @@ type conversationLine struct {
 	Message         struct {
 		// Content は塊の配列か、文字列（文字列の行からは何も読まない）。
 		Content json.RawMessage `json:"content"`
+		Model   string          `json:"model"`
+		Usage   *chatInputUsage `json:"usage"`
 	} `json:"message"`
+	ModelUsage map[string]struct {
+		ContextWindow int64 `json:"contextWindow"`
+	} `json:"modelUsage"`
+	ControlResponse controlResponse `json:"response"`
 
 	// 終わりの行（type: result）。
 	IsError      bool     `json:"is_error"`
@@ -87,6 +94,7 @@ type conversationStream struct {
 	ended bool
 	// tools は渡した道具の使い始めのうち、結果をまだ渡していないもの。
 	tools map[string]bool
+	usage *core.ChatUsage
 }
 
 // read は管が終わるまで 1 行ずつ読む。JSON でない行は読み飛ばす。
@@ -108,6 +116,9 @@ func (s *conversationStream) read(br *bufio.Reader) {
 func (s *conversationStream) handle(l conversationLine, raw string) {
 	switch l.Type {
 	case "system":
+		if l.Subtype == "compact_boundary" {
+			s.usage = nil
+		}
 		if l.Subtype == "init" && !s.started {
 			s.started = true
 			if s.ev.Started != nil {
@@ -116,12 +127,22 @@ func (s *conversationStream) handle(l conversationLine, raw string) {
 		}
 	case "assistant":
 		if l.ParentToolUseID == nil {
+			if l.Message.Model != "" && l.Message.Model != "<synthetic>" {
+				s.usage = &core.ChatUsage{Model: l.Message.Model, MeasuredAt: time.Now()}
+				if tokens, ok := l.Message.Usage.inputTokens(); ok {
+					s.usage.InputTokens = tokens
+					// -1 marks an input count known but the window not yet received.
+					s.usage.ContextWindow = -1
+				}
+			}
 			s.assistant(contentBlocks(l.Message.Content))
 		}
 	case "user":
 		if l.ParentToolUseID == nil {
 			s.toolResults(contentBlocks(l.Message.Content))
 		}
+	case "control_response":
+		s.c.receiveControl(l.ControlResponse)
 	case "control_request":
 		s.control(l)
 	case "control_cancel_request":
@@ -130,7 +151,19 @@ func (s *conversationStream) handle(l conversationLine, raw string) {
 			s.ev.PromptCancelled(l.RequestID)
 		}
 	case "result":
-		s.replyEnded(s.classify(l, raw))
+		end := s.classify(l, raw)
+		if s.usage != nil {
+			if s.usage.ContextWindow == -1 {
+				s.usage.ContextWindow = l.ModelUsage[s.usage.Model].ContextWindow
+			}
+			if s.usage.ContextWindow < 0 {
+				s.usage.ContextWindow = 0
+			}
+			s.usage.Effort = s.c.actualEffort()
+			end.Usage = s.usage
+			s.usage = nil
+		}
+		s.replyEnded(end)
 	}
 }
 

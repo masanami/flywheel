@@ -82,14 +82,19 @@ type fakeClaudeFixture struct {
 	// Script が非空なら、会話の単位の起動の偽物として手順を順に行う（Stdout などは使わない）。手順を終えた後は、
 	// 実物と同じく標準入力が閉じるまで居座り、閉じたら ExitCode で終わる。受け取った標準入力の行は StdinLogPath へ足す。
 	Script []fakeStep `json:"script"`
+	// AppliedSettings is the response to get_settings, or an unsupported error when absent.
+	AppliedSettings      json.RawMessage `json:"applied_settings"`
+	FirstSettingsDelayMS int             `json:"first_settings_delay_ms"`
 }
 
 // fakeStep は会話の偽物の手順 1 つ。書いた項目を上から順（Read・Out・Stderr・HoldPipes・Exit）に行う。
 type fakeStep struct {
 	// Read が真なら、標準入力を 1 行読む（閉じていたら ExitCode で終わる）。
-	Read   bool   `json:"read"`
-	Out    string `json:"out"`
-	Stderr string `json:"stderr"`
+	Read          bool            `json:"read"`
+	Out           string          `json:"out"`
+	ControlResult string          `json:"control_result"`
+	ControlData   json.RawMessage `json:"control_data"`
+	Stderr        string          `json:"stderr"`
 	// HoldPipes が非空なら、標準出力と標準エラーを引き継いだ孫のプロセス（sleep）を起動し、その pid をこのファイルへ書く。
 	HoldPipes string `json:"hold_pipes"`
 	// Exit が真なら、すぐに ExitCode で終わる。
@@ -109,12 +114,52 @@ func runFakeScript(fx fakeClaudeFixture) int {
 		defer func() { _ = f.Close() }()
 		_, _ = f.WriteString(line)
 	}
+	// Existing scripts model the utterances and prompts. Answer the optional read-only
+	// host query independently, so it cannot consume one of those expected inputs.
+	firstSettings := true
+	readInput := func() (string, error) {
+		for {
+			line, err := in.ReadString('\n')
+			var m struct {
+				Type      string `json:"type"`
+				RequestID string `json:"request_id"`
+				Request   struct {
+					Subtype string `json:"subtype"`
+				} `json:"request"`
+			}
+			if err != nil || json.Unmarshal([]byte(line), &m) != nil || m.Type != "control_request" || m.Request.Subtype != "get_settings" {
+				logLine(line)
+				return line, err
+			}
+			if firstSettings {
+				firstSettings = false
+				time.Sleep(time.Duration(fx.FirstSettingsDelayMS) * time.Millisecond)
+			}
+			subtype, data := "success", fx.AppliedSettings
+			if len(data) == 0 {
+				subtype, data = "error", json.RawMessage("{}")
+			}
+			fmt.Printf("{\"type\":\"control_response\",\"response\":{\"subtype\":%q,\"request_id\":%q,\"response\":%s}}\n", subtype, m.RequestID, data)
+		}
+	}
 	for _, st := range fx.Script {
 		if st.Read {
-			line, err := in.ReadString('\n')
-			logLine(line)
+			line, err := readInput()
 			if err != nil {
 				return fx.ExitCode
+			}
+			if st.ControlResult != "" {
+				var req struct {
+					RequestID string `json:"request_id"`
+				}
+				if json.Unmarshal([]byte(line), &req) != nil || req.RequestID == "" {
+					return 1
+				}
+				data := st.ControlData
+				if len(data) == 0 {
+					data = json.RawMessage("{}")
+				}
+				fmt.Printf("{\"type\":\"control_response\",\"response\":{\"subtype\":%q,\"request_id\":%q,\"response\":%s}}\n", st.ControlResult, req.RequestID, data)
 			}
 		}
 		fmt.Print(st.Out)
@@ -131,8 +176,7 @@ func runFakeScript(fx fakeClaudeFixture) int {
 		}
 	}
 	for {
-		line, err := in.ReadString('\n')
-		logLine(line)
+		_, err := readInput()
 		if err != nil {
 			return fx.ExitCode
 		}

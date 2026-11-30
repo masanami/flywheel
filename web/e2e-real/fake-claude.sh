@@ -31,6 +31,18 @@ answered() {
 init() { printf '%s\n' '{"type":"system","subtype":"init","session_id":"s"}'; }
 speech() { printf '{"type":"assistant","message":{"content":[{"type":"text","text":"%s"}]}}\n' "$1"; }
 while IFS= read -r line; do
+  # A host control request is not an utterance or part of the transcript.
+  case "$line" in
+    *'"type":"control_request"'*)
+      rid=$(printf '%s\n' "$line" | sed -n 's/.*"request_id":"\([^"]*\)".*/\1/p')
+      [ -n "$rid" ] || exit 1
+      case "$line" in
+        *'"subtype":"get_settings"'*)
+          printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{"applied":{"effort":"medium"}}}}\n' "$rid" ;;
+        *) printf '{"type":"control_response","response":{"subtype":"error","request_id":"%s","error":"unsupported control request"}}\n' "$rid" ;;
+      esac
+      continue ;;
+  esac
   m=$((m+1))
   init
   speech "起動$n $mode 受信$m"

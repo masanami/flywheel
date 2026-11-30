@@ -121,7 +121,11 @@ func chatMessagesHandler(c *chatRunner) http.HandlerFunc {
 		if req.Viewing != nil {
 			viewing = &core.ChatViewing{ChallengeID: req.Viewing.ChallengeID, TaskID: req.Viewing.TaskID}
 		}
-		turn, err := st.PostChatMessage(r.Context(), req.Text, viewing)
+		var settings *core.ChatSettings
+		if req.Settings != nil {
+			settings = &core.ChatSettings{Model: req.Settings.Model, Effort: req.Settings.Effort}
+		}
+		turn, err := st.PostChatMessageWithSettings(r.Context(), req.Text, viewing, settings)
 		if err != nil {
 			if errors.Is(err, core.ErrChatReplying) {
 				writeError(w, http.StatusConflict, CodeConflict, err.Error())
@@ -132,7 +136,7 @@ func chatMessagesHandler(c *chatRunner) http.HandlerFunc {
 		}
 		// deliver は前のプロセスを止めて待つことがあるので、先にストアを返す。
 		release()
-		if err := c.deliver(a, name, workDir, inv, turn, core.ChatUtterance{Text: req.Text, Viewing: turn.Viewing}); err != nil {
+		if err := c.deliver(a, name, workDir, inv, turn, core.ChatUtterance{Text: req.Text, Viewing: turn.Viewing, Settings: turn.Settings}); err != nil {
 			// 発言は記録した後なので、返事を失敗として終える。
 			c.finishReply(a, name, turn.ReplyMessageID, core.ChatStateFailed, nil)
 			// Available の後・起動の前に実行エンジンが使えなくなったときは、使えない旨を伝える（行は作った後で、
