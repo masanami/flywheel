@@ -83,7 +83,8 @@ type fakeClaudeFixture struct {
 	// 実物と同じく標準入力が閉じるまで居座り、閉じたら ExitCode で終わる。受け取った標準入力の行は StdinLogPath へ足す。
 	Script []fakeStep `json:"script"`
 	// AppliedSettings is the response to get_settings, or an unsupported error when absent.
-	AppliedSettings json.RawMessage `json:"applied_settings"`
+	AppliedSettings      json.RawMessage `json:"applied_settings"`
+	FirstSettingsDelayMS int             `json:"first_settings_delay_ms"`
 }
 
 // fakeStep は会話の偽物の手順 1 つ。書いた項目を上から順（Read・Out・Stderr・HoldPipes・Exit）に行う。
@@ -115,6 +116,7 @@ func runFakeScript(fx fakeClaudeFixture) int {
 	}
 	// Existing scripts model the utterances and prompts. Answer the optional read-only
 	// host query independently, so it cannot consume one of those expected inputs.
+	firstSettings := true
 	readInput := func() (string, error) {
 		for {
 			line, err := in.ReadString('\n')
@@ -128,6 +130,10 @@ func runFakeScript(fx fakeClaudeFixture) int {
 			if err != nil || json.Unmarshal([]byte(line), &m) != nil || m.Type != "control_request" || m.Request.Subtype != "get_settings" {
 				logLine(line)
 				return line, err
+			}
+			if firstSettings {
+				firstSettings = false
+				time.Sleep(time.Duration(fx.FirstSettingsDelayMS) * time.Millisecond)
 			}
 			subtype, data := "success", fx.AppliedSettings
 			if len(data) == 0 {

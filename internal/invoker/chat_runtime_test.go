@@ -99,3 +99,26 @@ func TestChatRuntimeInfo_OnlyUsesBuiltinUsage(t *testing.T) {
 		})
 	}
 }
+
+func TestConversation_EffortQueryRetriesAfterStartupTimeout(t *testing.T) {
+	chunks := splitAfterType(t, "chat_host_two_replies.jsonl", "result")
+	conv, rec := startFake(t, fakeClaudeFixture{
+		AppliedSettings:      []byte(`{"applied":{"effort":"medium"}}`),
+		FirstSettingsDelayMS: 2500,
+		Script:               readSteps(chunks...),
+	}, startInput(t))
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	if err := conv.Send(ctx, core.ChatUtterance{Text: "first"}); err != nil {
+		t.Fatal(err)
+	}
+	rec.waitEnds(t, 1)
+	if u := rec.ends[0].Usage; u == nil || u.Effort != "" {
+		t.Fatalf("timed-out info claimed as measured: %+v", u)
+	}
+	send(t, conv, "second")
+	rec.waitEnds(t, 2)
+	if u := rec.ends[1].Usage; u == nil || u.Effort != "medium" {
+		t.Fatalf("retry did not retrieve effort: %+v", u)
+	}
+}

@@ -15,6 +15,8 @@ import (
 
 const chatControlTimeout = 12 * time.Second
 
+var errChatControlRejected = errors.New("invoker: the chat engine rejected the control request")
+
 type controlResponse struct {
 	Subtype   string          `json:"subtype"`
 	RequestID string          `json:"request_id"`
@@ -72,7 +74,7 @@ func (c *conversation) requestControl(ctx context.Context, req map[string]any) (
 	select {
 	case resp := <-ch:
 		if resp.Subtype != "success" {
-			return nil, errors.New("invoker: the chat engine rejected the settings")
+			return nil, errChatControlRejected
 		}
 		return resp.Response, nil
 	case <-ctx.Done():
@@ -120,7 +122,9 @@ func (c *conversation) refreshAppliedSettings(ctx context.Context) {
 		} `json:"applied"`
 	}
 	if err != nil || json.Unmarshal(raw, &data) != nil {
-		c.settingsUnavailable = true
+		// A slow startup can cause the first request to time out even though the
+		// engine supports the query. Retry on the next utterance unless it explicitly rejected it.
+		c.settingsUnavailable = errors.Is(err, errChatControlRejected)
 		data.Applied.Effort = ""
 	}
 	c.mu.Lock()
