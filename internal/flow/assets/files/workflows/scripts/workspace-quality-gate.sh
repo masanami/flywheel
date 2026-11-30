@@ -54,8 +54,11 @@ for ((i=0; i<count; i++)); do
     overall=fail
     { printf '%s\n' "gate $((i+1)): $command_json (exit $rc)"; tail -c 4000 "$log"; } >>"$log.fail"
   fi
-  results="$(jq -c --argjson argv "$command_json" --arg status "$status" --argjson rc "$rc" --argjson seconds "$elapsed" \
-    '. + [{argv: $argv, status: $status, exit_code: $rc, duration_seconds: $seconds}]' <<<"$results")"
+  result_json="$(jq -cn --argjson argv "$command_json" --arg status "$status" --argjson rc "$rc" --argjson seconds "$elapsed" \
+    '{argv: $argv, status: $status, exit_code: $rc, duration_seconds: $seconds}')"
+  # 途中の異常終了や後続コマンドの timeout でも完了済みの検査結果を失わない。
+  printf 'workspace_gate_result: %s\n' "$result_json" >&2
+  results="$(jq -c --argjson command "$result_json" '. + [$command]' <<<"$results")"
   if ! clean; then
     echo "workspace quality gate changed the checked commit or worktree" >&2
     exit 1

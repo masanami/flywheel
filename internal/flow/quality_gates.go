@@ -30,7 +30,11 @@ func loadQualityGates(workspace, cwd string, wf *workflow.Workflow) (*runstate.Q
 	path := filepath.Join(workspace, qualityGatesPath)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		// A dangling link is an explicitly configured but unreadable file,
+		// not permission to fall back to a different gate.
+		if _, statErr := os.Lstat(path); errors.Is(statErr, os.ErrNotExist) {
+			return nil, nil
+		}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", qualityGatesPath, err)
@@ -42,8 +46,9 @@ func loadQualityGates(workspace, cwd string, wf *workflow.Workflow) (*runstate.Q
 	if len(gates) == 0 {
 		return nil, nil
 	}
-	// remote.origin.url は URL の書き換え前のリポジトリの識別に使う。認証情報は記録しない。
-	cmd := exec.Command("git", "config", "--local", "--get", "remote.origin.url")
+	// origin の fetch が使う最初の URL を選ぶ（複数 URL の最後を返す --get は使わない）。
+	// include も含めた設定を読む。insteadOf 展開前の owner/name を使い、認証情報は記録しない。
+	cmd := exec.Command("git", "config", "--includes", "--null", "--get-all", "remote.origin.url")
 	cmd.Dir = cwd
 	for _, v := range os.Environ() {
 		key, _, _ := strings.Cut(v, "=")
@@ -55,11 +60,17 @@ func loadQualityGates(workspace, cwd string, wf *workflow.Workflow) (*runstate.Q
 	}
 	b, err := cmd.Output()
 	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+			return nil, nil // origin がない場合は既存フローの判断に任せる
+		}
 		return nil, fmt.Errorf("%s: cannot identify repository origin: %w", qualityGatesPath, err)
 	}
-	repo := repositoryKey(string(b))
+	first, _, _ := strings.Cut(string(b), "\x00")
+	repo := repositoryKey(first)
 	if repo == "" {
-		return nil, fmt.Errorf("%s: cannot identify owner/name from origin", qualityGatesPath)
+		// ローカル bare repo など owner/name を持たない origin も従来方式で扱える。
+		return nil, nil
 	}
 	selected, ok := gates[repo]
 	if !ok {
