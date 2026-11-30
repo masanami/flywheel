@@ -359,6 +359,8 @@ test("#1460: 入力欄は改行で伸び、長文は欄内スクロール、Shif
     .poll(() => input.evaluate((el) => el.scrollHeight > el.clientHeight))
     .toBe(true);
   await input.fill("一行目\n二行目");
+  // 読み込み中はショートカットでも送信しない。送信可能になってから操作する。
+  await expect(panel.getByRole("button", { name: "送る" })).toBeEnabled();
   await input.press("Shift+Enter");
   await expect(panel.getByTestId("chat-message-owner")).toHaveText(
     "一行目 二行目",
