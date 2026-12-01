@@ -19,7 +19,7 @@ import (
 // Run は cmd/flywheel/main.go から呼ばれる唯一の入口。
 // os.Exit にそのまま渡せる終了コード（0/1/2）を返す。
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	return runWithDeps(args, stdin, stdout, stderr, defaultCommands(), runDeps{CycleStart: server.StartCycle})
+	return runWithDeps(args, stdin, stdout, stderr, defaultCommands(), runDeps{CycleStart: server.StartCycle, Managed: true})
 }
 
 // run は Run の内部実装。commands を外から差し込めるようにして、
@@ -39,6 +39,7 @@ func runWithLookPath(rawArgs []string, stdin io.Reader, stdout, stderr io.Writer
 type runDeps struct {
 	LookPath   lookPathFunc
 	CycleStart server.CycleStarter
+	Managed    bool
 }
 
 func runWithDeps(rawArgs []string, stdin io.Reader, stdout, stderr io.Writer, commands []Command, deps runDeps) int {
@@ -92,11 +93,48 @@ func runWithDeps(rawArgs []string, stdin io.Reader, stdout, stderr io.Writer, co
 	// "--json" も拾うため、解析に失敗したときの出力形式の判定にだけ使う）。
 	jsonMode = parsed.Bools["json"]
 
+	// Read-only release checks and version queries remain independent of
+	// installation state. Development and test binaries are not enrolled.
+	_, staging := parsed.Values["download-to"]
+	update := cmd.Path[0] == "update"
+	readOnly := cmd.Path[0] == "version" || (update && (parsed.Bools["check"] || staging))
+	if deps.Managed && !readOnly {
+		exe, err := os.Executable()
+		if err != nil {
+			return failErr(stderr, jsonMode, NewError(CodeInternalError, err.Error()))
+		}
+		parsed.Installation, err = core.FindManagedInstallation(exe)
+		if err != nil {
+			return failErr(stderr, jsonMode, NewError(CodeInternalError, err.Error()))
+		}
+		restartingServe := cmd.Path[0] == "serve" && os.Getenv(updateRestartEnv) == "1"
+		if parsed.Installation != nil && !update && !restartingServe {
+			if cmd.Path[0] == "serve" {
+				parsed.InstallationLease, err = parsed.Installation.AcquireServeCommandLease()
+			} else {
+				parsed.InstallationLease, err = parsed.Installation.AcquireCommandLease()
+			}
+			if err != nil {
+				return failErr(stderr, jsonMode, updateCLIError(err))
+			}
+			defer func() { _ = parsed.InstallationLease.Close() }()
+		}
+	}
+
 	// RequiresStore なコマンドは、Run を呼ぶ前にワークスペースのストアを開く。
 	// これにより init を含む全コマンドが store_not_found・store_too_new・
 	// store_busy・store_error を一様に返せる（Run 自体がまだスタブでも、この
 	// 事前チェックだけは適用される）。
 	if cmd.RequiresStore {
+		if parsed.Installation != nil {
+			ws, err := core.ResolveWorkspaceDir(parsed.Values["workspace"])
+			if err != nil {
+				return failErr(stderr, jsonMode, mapCoreErr(err))
+			}
+			if err := parsed.Installation.RegisterWorkspace(ws); err != nil {
+				return failErr(stderr, jsonMode, NewError(CodeInternalError, err.Error()))
+			}
+		}
 		store, storeErr := core.OpenWorkspace(parsed.Values["workspace"])
 		if storeErr != nil {
 			return failErr(stderr, jsonMode, mapCoreErr(storeErr))

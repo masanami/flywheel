@@ -65,7 +65,7 @@ const usageText = `flywheel - flywheel の core を操作する CLI
   followup promote <F-ID> [--preview] [--new-challenge] [--budget-impl-usd <額>] [--budget-review-usd <額>] [--raise-limit <額>] [--relayed --session <s> --quote <q>]   （元の課題のタスクか新しい課題に上げる。1 回に 1 件）
   status
   version   （動いているバイナリのコミットとストアのスキーマの版）
-  update [--check | --download-to <dir>] [--version <vX.Y.Z>]   （配布版の確認・別ディレクトリへの取得。稼働中の版は置換しない）
+  update [--check | --download-to <dir>] [--version <vX.Y.Z>] | update --forget-workspace <dir>   （共通インストールの更新・配布版の確認・別ディレクトリへの取得）
   log [<ID>]
   ingest [<指定>...] [--source <id>]   （<指定> は <owner>/<repo>#<番号> か番号。選んだ Issue だけを課題にする）
   mark-read <C-ID>
