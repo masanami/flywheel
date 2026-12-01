@@ -175,7 +175,7 @@ git clone https://github.com/example/app.git "$workspace/.flywheel/repos/app"
 既存の `.flywheel/agent.json` に `"primary_engine": "codex"` を追加する（既存の設定は残す）。未指定または `"claude"` は従来どおり。Codex CLI の認証と、ワークスペースの Codex 用規約（`AGENTS.md`）を確認する。
 
 - オーケストレーターの判断点と、新しく開始する対話は Codex を使う。進行中の対話は同じ実行主体を使い、切り替えるには新しい会話を開始する。
-- 通常の `ticket-light`（簡略開発）・`reflect`（反映）は Codex 用の組み込み YAML を選ぶ。初回出荷では標準の `ticket` と `spec-draft` は Codex 未対応（暗黙に Claude を呼ばない）。Codex の環境では利用する委譲操作を `ticket-light` にする。
+- 通常の `ticket-light`（簡略開発）・`reflect`（反映）・`spec-draft`（仕様の下書き）は Codex 用の組み込み YAML を選ぶ。標準の `ticket` は Codex 未対応（暗黙に Claude を呼ばない）。Codex の環境では利用する委譲操作を `ticket-light` にする。仕様の下書きは既存の課題から計画への流れで自動的に選ばれ、個別の委譲操作に設定しない。
 - Claude でも独立レビューする場合は、委譲操作の `flow` を `ticket-light-codex-claude-review` に変更する。Claude の利用上限時は独立レビューなしの `ticket-light` を使う。
 - 独自のフロー YAML では llm ステップの `engine: codex` または `engine: claude` を明示し、モデル・effort を既存の変数で指定する。Codex 主体のワークスペースでは曖昧な旧形式の YAML を暗黙に Claude で実行しない。別の主体へ既存セッションを引き継がない。
 - `flywheel flow export ticket-light` は選択した組み込みの定義を出力する。Codex では `ticket-light-codex.yaml` になる。実行前に `flywheel flow check ticket-light` を実行する。

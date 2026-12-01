@@ -58,20 +58,23 @@ func TestFlowStart_PassesTheBudgetToTheFlow(t *testing.T) {
 	old := flowStart
 	flowStart = func(_ flow.Env, o flow.StartOptions) int { got = o; return 0 }
 	t.Cleanup(func() { flowStart = old })
-	for _, c := range []struct {
-		args []string
-		want float64
-	}{{[]string{"--budget-usd", "8"}, 8}, {[]string{"--budget-usd=2.5"}, 2.5}, {nil, 0}} {
-		args := append([]string{"flow", "start", "--workspace", flowWorkspaceDir(t), "--permission-mode", "auto", "--delegated-run", "R-1"}, c.args...)
-		got = flow.StartOptions{}
-		var out, errb bytes.Buffer
-		if code := run(append(args, "spec-draft"), strings.NewReader(""), &out, &errb, defaultCommands()); code != 0 {
-			t.Fatalf("%v: exit %d %s", c.args, code, errb.String())
-		}
-		if got.Name != "spec-draft" || got.BudgetUSD != c.want {
-			t.Errorf("%v: options = %+v, want budget %v", c.args, got, c.want)
+	for _, name := range []string{flow.SpecDraftFlow, flow.SpecDraftCodexFlow} {
+		for _, c := range []struct {
+			args []string
+			want float64
+		}{{[]string{"--budget-usd", "8"}, 8}, {[]string{"--budget-usd=2.5"}, 2.5}, {nil, 0}} {
+			args := append([]string{"flow", "start", "--workspace", flowWorkspaceDir(t), "--permission-mode", "auto", "--delegated-run", "R-1"}, c.args...)
+			got = flow.StartOptions{}
+			var out, errb bytes.Buffer
+			if code := run(append(args, name), strings.NewReader(""), &out, &errb, defaultCommands()); code != 0 {
+				t.Fatalf("%v: exit %d %s", c.args, code, errb.String())
+			}
+			if got.Name != name || got.BudgetUSD != c.want {
+				t.Errorf("%v: options = %+v, want budget %v", c.args, got, c.want)
+			}
 		}
 	}
+
 }
 
 // AC-144

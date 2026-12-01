@@ -69,6 +69,25 @@ func (e *Engine) executeCodex(ctx context.Context, st *runstate.State, u *runsta
 	if _, err := addDirValues(st, u, step); err != nil {
 		return notStarted("step_error", err.Error())
 	}
+	// Spec drafting differs from development: the model must not write to the
+	// shared drafts directory. The runtime applies only validated draft text.
+	isSpecDraft := st.Workflow.ID == specDraftCodexWorkflow
+	var draft *draftSnapshot
+	if isSpecDraft {
+		draft, err = snapshotDraft(e.dirFor(u), st.Inputs["draft_file"])
+		if err != nil {
+			return notStarted("step_error", err.Error())
+		}
+		defer draft.close()
+		if step.ID == "write" {
+			if err := draft.snapshotBase(st.Inputs["repo_dir"], st.Inputs["base_path"]); err != nil {
+				return notStarted("step_error", err.Error())
+			}
+		}
+		if step.ID != "write" && draft.info == nil {
+			return notStarted("step_error", "draft_file is missing")
+		}
+	}
 	prices, err := codex.LoadPrices(e.Workspace)
 	if err != nil {
 		return notStarted("step_error", err.Error())
@@ -141,6 +160,9 @@ func (e *Engine) executeCodex(ctx context.Context, st *runstate.State, u *runsta
 	}
 	enc := json.NewEncoder(stdout)
 	params := map[string]any{"cwd": e.dirFor(u)}
+	if isSpecDraft {
+		params = codex.ReadOnlyThreadParams(e.dirFor(u))
+	}
 	// Keep Codex's configured sandbox and approval policy. The unattended
 	// adapter declines any permission requests; it never widens permissions.
 	r, runErr := c.Run(runCtx, codex.RunOptions{ThreadParams: params, ResumeID: started.SessionID, Prompt: string(prompt), Model: started.Model, Effort: started.Effort, Schema: json.RawMessage(schema), Prices: prices, BudgetUSD: g, PreviousUsage: previous,
@@ -193,6 +215,16 @@ func (e *Engine) executeCodex(ctx context.Context, st *runstate.State, u *runsta
 	output, outcome, err := validateOutput(step, []byte(r.Text))
 	if err != nil {
 		return fail("invalid_output", err.Error())
+	}
+	if isSpecDraft {
+		if err := draft.unchanged(); err != nil {
+			return fail("step_error", err.Error())
+		}
+		if outcome == "ok" && (step.ID == "write" || step.ID == "fix") {
+			if err := draft.save(output); err != nil {
+				return fail("step_error", err.Error())
+			}
+		}
 	}
 	code := 0
 	res.outcome, res.output, res.exitCode = outcome, output, &code

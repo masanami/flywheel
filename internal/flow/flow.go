@@ -91,7 +91,7 @@ func tools(eng *engine.Engine, env Env) {
 // failsOnBudget は、予算の上限で止まったら失敗で終えるフローか。下書きづくりと上げる依頼は、呼び出し元が失敗の結果を
 // 受けて扱う（上げて続ける道を持たない）。
 func failsOnBudget(name string) bool {
-	return name == SpecDraftFlow || name == reflectFlowName || name == "reflect-codex"
+	return IsSpecDraftFlow(name) || name == reflectFlowName || name == "reflect-codex"
 }
 
 // reopen は run を記録した定義で開き直す。ワークスペースの定義で始めた run は、実行のフォルダの写しを読み、
@@ -106,8 +106,14 @@ func reopen(run *runstate.Run, st *runstate.State) (*engine.Engine, error) {
 // flowName は start に渡せるフローの名前（定義のファイルの名前。パスは受け付けない）。
 var flowName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
-// SpecDraftFlow は、上限額を呼び出し元が渡せる（flow start --budget-usd）ただ 1 つのフローの名前。
-const SpecDraftFlow = "spec-draft"
+// The logical spec-draft name selects the provider-specific built-in definition.
+const (
+	SpecDraftFlow      = "spec-draft"
+	SpecDraftCodexFlow = "spec-draft-codex"
+)
+
+// IsSpecDraftFlow identifies the two built-in spec-draft variants.
+func IsSpecDraftFlow(name string) bool { return name == SpecDraftFlow || name == SpecDraftCodexFlow }
 
 // StartOptions は Start に渡すもの。
 type StartOptions struct {
