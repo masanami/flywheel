@@ -117,6 +117,7 @@ export function ChallengeDetail({
       />
       <ConflictFixesView
         fixes={show.conflict_fixes}
+        heading="h3"
         titleOfTask={(tid) => show.tasks.find((t) => t.id === tid)?.title}
         showAt
       />

@@ -1072,6 +1072,10 @@ it("AC-127: 課題の詳細に、通したコンフリクトの解消の件数�
     }),
   );
   const box = q(root).getByTestId("conflict-fixes");
+  expect(
+    q(box).getByRole("heading", { level: 3, name: /通したコンフリクトの解消/ })
+      .tagName,
+  ).toBe("H3");
   expect(q(box).getByTestId("conflict-fixes-count").textContent).toBe("2");
   const rows = q(box).getAllByTestId("conflict-fix");
   expect(rows[0]?.textContent).toContain("統合先（T-9）");
