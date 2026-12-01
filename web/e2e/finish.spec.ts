@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-// 区切り S2c の仕上げ（#814）。実際のブラウザで、どの画面にも（対話の欄を除いて）入力欄が無いこと（AC-118）と、
+// 区切り S2c の仕上げ（#814）。実際のブラウザで、対話の欄と未のフォローアップ・取り込み対象のチェック以外に入力欄が無いこと（AC-118）と、
 // 画面の本文に「ワークスペース」「1 周」の語が出ないこと（AC-443・AC-444）を、偽のデータ（mock モード）の全画面で確かめる。
 const SCREENS = [
   "#/all",
@@ -11,18 +11,48 @@ const SCREENS = [
 ];
 
 for (const hash of SCREENS) {
-  test(`AC-118・AC-443・AC-444 #814: ${hash} に、入力欄と禁止の語が無い`, async ({
+  test(`AC-118・AC-443・AC-444 #814: ${hash} に、想定外の入力欄と禁止の語が無い`, async ({
     page,
   }) => {
     await page.goto(`/${hash}`);
     await expect(page.getByRole("heading", { level: 2 }).first()).toBeVisible();
-    // 対話の欄（#1002）は、入力欄を持つ唯一の例外。
+    // 対話の欄は入力欄の検査から除く（#1002）。
     const outsideChat = ':not([data-testid="chat-panel"] *)';
-    await expect(
-      page.locator(
-        `input${outsideChat}, textarea${outsideChat}, select${outsideChat}`,
-      ),
-    ).toHaveCount(0);
+    const fields = page.locator(
+      `input${outsideChat}, textarea${outsideChat}, select${outsideChat}`,
+    );
+    if (hash === "#/a/alpha/followups") {
+      // 見出しは一覧の読み込み前にも出る。未の 3 行がそろってから検査する。
+      const rows = page.getByTestId("followup-row");
+      await expect(rows).toHaveCount(3);
+      for (let i = 0; i < 3; i++) {
+        const check = rows
+          .nth(i)
+          .locator(
+            `input[type="checkbox"][data-testid="followup-check"]${outsideChat}`,
+          );
+        await expect(check).toHaveCount(1);
+        await expect(check).toBeVisible();
+      }
+      // 各行の正規のチェック以外に入力欄がないことも確かめる（#1183）。
+      await expect(fields).toHaveCount(3);
+    } else if (hash === "#/a/alpha/now") {
+      // 取り込めるものの読み込みを待つ。偽のデータでは取り込み対象は 2 件。
+      const rows = page.getByTestId("ingestable-list").locator(":scope > li");
+      await expect(rows).toHaveCount(2);
+      for (let i = 0; i < 2; i++) {
+        const check = rows
+          .nth(i)
+          .locator(
+            `input[type="checkbox"][aria-label^="取り込む: "]${outsideChat}`,
+          );
+        await expect(check).toHaveCount(1);
+        await expect(check).toBeVisible();
+      }
+      await expect(fields).toHaveCount(2);
+    } else {
+      await expect(fields).toHaveCount(0);
+    }
     await expect(page.locator(`[contenteditable]${outsideChat}`)).toHaveCount(
       0,
     );
