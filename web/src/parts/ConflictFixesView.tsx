@@ -13,18 +13,20 @@ export function ConflictFixesView({
   fixes,
   titleOfTask,
   showAt,
+  heading: Heading = "h4",
 }: {
   fixes: PassedConflictFix[];
   titleOfTask: (taskId: string) => string | undefined;
   showAt: boolean;
+  heading?: "h3" | "h4";
 }) {
   if (fixes.length === 0) return null;
   return (
     <section aria-label={CONFLICT_FIX_HEADING} data-testid="conflict-fixes">
-      <h4>
+      <Heading>
         {CONFLICT_FIX_HEADING}（
         <span data-testid="conflict-fixes-count">{fixes.length}</span> 件）
-      </h4>
+      </Heading>
       <ul>
         {fixes.map((f, n) => (
           // run_id が読めない記録は空文字になりうるので、並びの位置を足す
