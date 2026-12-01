@@ -125,9 +125,13 @@ func loadJudgmentLimitHit(ctx context.Context, tx *sql.Tx, challengeID int64, ve
 
 // judgmentLimitQuestion は判断点の連続失敗の上限で人間対応待ちにするときの保留の問い。
 func judgmentLimitQuestion(hit *judgmentLimitHit) string {
-	return fmt.Sprintf("判断点 %s の連続失敗の上限に達したため、自動の判断の呼び出しを止めて人間対応待ちにした（判断点: %s、連続失敗: %d 回、上限: %d）。\n"+
+	q := fmt.Sprintf("判断点 %s の連続失敗の上限に達したため、自動の判断の呼び出しを止めて人間対応待ちにした（判断点: %s、連続失敗: %d 回、上限: %d）。\n"+
 		"直近の失敗: %s（結果: %s）。回答すると、次の周から数え直して再び自動で呼び出す。",
 		hit.Judgment, hit.Judgment, hit.Count, hit.Limit, hit.Last.ID, hit.Last.Result)
+	if hit.Judgment == JudgmentJ5 && (hit.Last.Result == RunResultInvalidOutput || hit.Last.Result == RunResultMalformed) && hit.Last.Error != "" {
+		q += "\n形式不備: " + truncateUTF8(hit.Last.Error, 1000)
+	}
+	return q
 }
 
 // holdForJudgmentFailureLimit は、自動の段が判断点 j を起動する直前に呼ぶ。課題の連続失敗が上限に

@@ -67,14 +67,14 @@ func (l *Launcher) InvokeJudgment(ctx context.Context, in core.JudgmentLaunchInp
 	if workDir == "" {
 		workDir = in.Workspace
 	}
-	return finishClaudeRun(ctx, claudePath, workDir, in.Workspace, in.RunDir, args, stdin, timeout, withoutDelegatedMarker(os.Environ())), nil
+	return finishClaudeRun(ctx, claudePath, workDir, in.Workspace, in.RunDir, args, stdin, timeout, withoutDelegatedMarker(os.Environ()), in.Judgment == core.JudgmentJ5), nil
 }
 
 // finishClaudeRun は claude を args・stdin で起動して待ち、応答を
 // core.JudgmentLaunchOutput へ正規化して、標準入力・標準出力・標準エラーを runDir へ保存する
 // （判断の呼び出しと委譲の起動が共有する）。workDir は子の作業ディレクトリ、workspace は
 // .gitignore の保険の更新先。
-func finishClaudeRun(ctx context.Context, claudePath, workDir, workspace, runDir string, args []string, stdin []byte, timeout time.Duration, env []string) core.JudgmentLaunchOutput {
+func finishClaudeRun(ctx context.Context, claudePath, workDir, workspace, runDir string, args []string, stdin []byte, timeout time.Duration, env []string, j5 bool) core.JudgmentLaunchOutput {
 	res := runClaude(ctx, claudePath, workDir, args, stdin, timeout, env)
 
 	var launchErr error
@@ -83,6 +83,12 @@ func finishClaudeRun(ctx context.Context, claudePath, workDir, workspace, runDir
 	}
 
 	result, resp := classifyOutcome(launchErr, res.timedOut, res.stdout)
+	// J5 handles format defects with a bounded corrective request. Recognize
+	// Claude's fixed structured-output exhaustion subtype, not free text.
+	// Other judgment and delegation classification remains unchanged.
+	if j5 && result == core.RunResultErrored && resp != nil && resp.Subtype == subtypeStructuredOutputRetries {
+		result = core.RunResultInvalidOutput
+	}
 
 	out := core.JudgmentLaunchOutput{Result: result}
 	if resp != nil {
@@ -107,6 +113,12 @@ func finishClaudeRun(ctx context.Context, claudePath, workDir, workspace, runDir
 		out.ErrorSummary = fmt.Sprintf("timed out after %s", timeout)
 	case result == core.RunResultMalformed:
 		out.ErrorSummary = "stdout is not a single JSON object"
+	case j5 && result == core.RunResultInvalidOutput && out.ErrorSummary == "":
+		if resp != nil && resp.Subtype == subtypeStructuredOutputRetries {
+			out.ErrorSummary = "Claude structured output retry limit reached"
+		} else {
+			out.ErrorSummary = "Claude result has no structured_output"
+		}
 	}
 
 	// 保存: 標準出力・標準エラー・渡した入力（§invoker の共通の規則）。

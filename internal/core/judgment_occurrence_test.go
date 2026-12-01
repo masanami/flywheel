@@ -103,7 +103,11 @@ func TestJ5Occurrence_MetWithActualMismatchIsUncertain(t *testing.T) {
 	if got := f.detail(t, "C-1").Status; got != StatusAwaitingHuman {
 		t.Fatalf("status = %s", got)
 	}
-	f.assertOneJ5Occurrence(t, "verification_uncertain", cyc)
+	runs, occ := f.j5Runs(t), f.occurrencesOf(t)
+	if len(runs) != 2 || len(occ) != 2 || occ[0].kind != "judgment_failed" || occ[1].kind != "verification_uncertain" ||
+		occ[0].causeRunID.Int64 != testRunInt(t, runs[0].ID) || occ[1].causeRunID.Int64 != testRunInt(t, runs[1].ID) {
+		t.Fatalf("occurrences = %+v, runs = %d", occ, len(runs))
+	}
 }
 
 func TestJ5Occurrence_MetMakesNone(t *testing.T) {

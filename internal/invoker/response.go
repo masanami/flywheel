@@ -26,6 +26,10 @@ type claudeResponse struct {
 // subtypeBudgetExhausted は §結果の判別の表の4行目が見る subtype の値。
 const subtypeBudgetExhausted = "error_max_budget_usd"
 
+// Claude Code reports this fixed subtype when its structured-output attempts
+// are exhausted. It is not a rate limit or a general execution failure.
+const subtypeStructuredOutputRetries = "error_max_structured_output_retries"
+
 // parseSingleJSONObject は data を JSON オブジェクト1つとして解釈する
 // （§結果の判別「標準出力がJSONのオブジェクト1つとして解釈できない」の
 // 判定本体）。null リテラル・末尾のゴミ（2つ目の値）・オブジェクト以外の
