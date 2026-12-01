@@ -63,7 +63,7 @@ func TestInvokerNonTestImportsAreCoreAndStdlibOnly(t *testing.T) {
 		for _, imp := range pkg.Imports {
 			switch {
 			case underPackagePrefix(imp, modulePath):
-				if imp != corePackagePrefix {
+				if imp != corePackagePrefix && imp != modulePath+"/internal/adapters/codex" {
 					violators = append(violators, pkg.ImportPath+" -> "+imp)
 				}
 			case strings.Contains(strings.SplitN(imp, "/", 2)[0], "."):

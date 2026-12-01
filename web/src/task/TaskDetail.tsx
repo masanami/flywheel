@@ -477,11 +477,13 @@ export function stepDuration(s: Step, nowMs: number): string {
 
 export function stepCost(s: Step): string {
   if (s.cost_usd === null) return NO_VALUE;
-  return `${s.cost_usd.toFixed(2)} USD${s.cost_unknown ? "（実費未確定）" : ""}`;
+  return `${s.cost_usd.toFixed(2)} USD${s.cost_unknown ? "（実費未確定）" : s.cost_estimated ? "（概算）" : ""}`;
 }
 
 export function stepModels(s: Step): string {
-  const base = s.models_used.length === 0 ? NO_VALUE : s.models_used.join("、");
+  const base =
+    (s.engine ? `${s.engine}: ` : "") +
+    (s.models_used.length === 0 ? NO_VALUE : s.models_used.join("、"));
   return s.effort !== null ? `${base}（effort: ${s.effort}）` : base;
 }
 
@@ -732,7 +734,9 @@ function RunsView({
             </span>
             {" ・ "}
             <span data-testid="run-cost">
-              {r.cost_usd === null ? NO_COST_LABEL : `${usd(r.cost_usd)} USD`}
+              {r.cost_usd === null
+                ? NO_COST_LABEL
+                : `${usd(r.cost_usd)} USD${r.cost_source === "estimated" ? "（概算）" : r.cost_source === "unknown" ? "（実費未確定）" : ""}`}
             </span>
             {" ・ 始まり "}
             <time data-testid="run-started" dateTime={r.started_at}>

@@ -118,6 +118,11 @@ func runFlowStart(a Args) (any, error) {
 	if cerr != nil {
 		return nil, cerr
 	}
+	decl, err := core.LoadAgentDeclaration(env.Workspace)
+	if err != nil {
+		return nil, mapCoreErr(err)
+	}
+	env.PrimaryEngine = decl.Engine()
 	return rawExit{flowStart(env, flow.StartOptions{Name: a.Positional[0], Inputs: a.Multi["input"], PermissionMode: mode, DelegatedRun: delegated, BudgetUSD: budget})}, nil
 }
 
@@ -223,6 +228,11 @@ func runFlowExport(a Args) (any, error) {
 	if cerr != nil {
 		return nil, cerr
 	}
+	decl, err := core.LoadAgentDeclaration(env.Workspace)
+	if err != nil {
+		return nil, mapCoreErr(err)
+	}
+	env.PrimaryEngine = decl.Engine()
 	return rawExit{flow.Export(env, a.Positional[0])}, nil
 }
 
@@ -231,6 +241,11 @@ func runFlowCheck(a Args) (any, error) {
 	if cerr != nil {
 		return nil, cerr
 	}
+	decl, err := core.LoadAgentDeclaration(env.Workspace)
+	if err != nil {
+		return nil, mapCoreErr(err)
+	}
+	env.PrimaryEngine = decl.Engine()
 	return rawExit{flow.Check(env, flow.CheckOptions{Names: a.Positional, JSON: a.Bools["json"]})}, nil
 }
 

@@ -7,7 +7,11 @@ import type {
   ChatUsage,
 } from "../api/types.gen.ts";
 
-export function useChatRuntime(agent: string, open: boolean) {
+export function useChatRuntime(
+  agent: string,
+  open: boolean,
+  engineKey?: string,
+) {
   const [info, setInfo] = useState<ChatRuntimeInfo | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -26,11 +30,18 @@ export function useChatRuntime(agent: string, open: boolean) {
     }
   }, [agent]);
   useEffect(() => {
-    if (open) void refresh();
+    if (open) {
+      setInfo((previous) =>
+        engineKey && (previous?.engine ?? "claude") !== engineKey
+          ? null
+          : previous,
+      );
+      void refresh();
+    }
     return () => {
       sequence.current++;
     };
-  }, [open, refresh]);
+  }, [open, refresh, engineKey]);
   return { info, loading, failed, refresh };
 }
 
@@ -69,6 +80,7 @@ export function ChatRuntimeControls({
     return () => window.clearInterval(timer);
   }, []);
   const models = info?.models ?? [];
+  const provider = info?.engine === "codex" ? "Codex" : "Claude";
   const selected = models.find(
     (m) => m.value === (settings.model || "default"),
   );
@@ -99,7 +111,7 @@ export function ChatRuntimeControls({
               });
             }}
           >
-            <option value="">既定（Claude の設定）</option>
+            <option value="">既定（{provider} の設定）</option>
             {settings.model &&
             !models.some((m) => m.value === settings.model) ? (
               <option value={settings.model}>{settings.model}</option>
@@ -142,7 +154,9 @@ export function ChatRuntimeControls({
         会話のコンテキスト残量: {context}
       </small>
       <div className="chat-runtime-settings">
-        <small>契約利用枠（Claude アカウント）{old ? "・古い値" : ""}</small>
+        <small>
+          契約利用枠（{provider} アカウント）{old ? "・古い値" : ""}
+        </small>
         <button type="button" disabled={loading} onClick={() => void refresh()}>
           {loading ? "取得中…" : "更新"}
         </button>
@@ -161,6 +175,13 @@ export function ChatRuntimeControls({
           now,
         )}
       </small>
+      {info?.rate_limits
+        ?.filter((r) => r.kind !== "session" && r.kind !== "weekly_all")
+        .map((r) => (
+          <small key={r.kind}>
+            {r.kind}: {limitText(r, now)}
+          </small>
+        ))}
       <small>
         {failed ? "取得できませんでした。" : ""}
         {info ? `取得: ${new Date(info.measured_at).toLocaleString()}` : ""}

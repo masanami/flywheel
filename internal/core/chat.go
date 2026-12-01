@@ -96,7 +96,9 @@ func (v *ChatViewing) empty() bool {
 
 // ChatSession は会話。
 type ChatSession struct {
-	ID int64
+	Engine      string
+	CostUnknown bool
+	ID          int64
 	// EngineSession は flywheel が決めた会話の識別（小文字の UUID）。
 	EngineSession string
 	// EngineStarted は実行エンジンの出力に会話の始まりの行が現れたか。真なら次は続きの指定で起動する。
@@ -135,6 +137,7 @@ type Chat struct {
 
 // ChatTurn は発言を記録した結果。呼び出し元（サーバ）が実行エンジンを起動するのに要る値を持つ。
 type ChatTurn struct {
+	Engine string
 	// OwnerMessageID はオーナーの発言の ID。ReplyMessageID は作った返事の行（state は replying）の ID。
 	OwnerMessageID int64
 	ReplyMessageID int64
@@ -147,6 +150,20 @@ type ChatTurn struct {
 	Settings   ChatSettings
 	// Viewing は core が題名を引いた「いま見ているもの」（無ければ nil）。ChatUtterance.Viewing へそのまま渡す。
 	Viewing *ChatViewing
+}
+
+// CurrentChatEngine returns the provider of the open conversation, without
+// loading its messages. Empty means there is no open conversation.
+func (s *Store) CurrentChatEngine(ctx context.Context) (string, error) {
+	var engine string
+	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx, `SELECT engine FROM chat_session WHERE closed_at IS NULL`).Scan(&engine)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	return engine, classifyReadWriteErr(err)
 }
 
 // ReadChat はいまの会話を読む。
@@ -239,8 +256,8 @@ func openChatSession(ctx context.Context, tx *sql.Tx) (*ChatSession, error) {
 		usage     ChatUsage
 		measured  string
 	)
-	err := tx.QueryRowContext(ctx, `SELECT id, engine_session, engine_started, started_at, closed_at, model, effort, actual_model, actual_effort, context_input_tokens, context_window, usage_measured_at FROM chat_session WHERE closed_at IS NULL`).
-		Scan(&sess.ID, &sess.EngineSession, &started, &startedAt, &closedAt, &sess.Settings.Model, &sess.Settings.Effort, &usage.Model, &usage.Effort, &usage.InputTokens, &usage.ContextWindow, &measured)
+	err := tx.QueryRowContext(ctx, `SELECT id, engine_session, engine_started, started_at, closed_at, model, effort, actual_model, actual_effort, context_input_tokens, context_window, usage_measured_at, engine, cost_unknown FROM chat_session WHERE closed_at IS NULL`).
+		Scan(&sess.ID, &sess.EngineSession, &started, &startedAt, &closedAt, &sess.Settings.Model, &sess.Settings.Effort, &usage.Model, &usage.Effort, &usage.InputTokens, &usage.ContextWindow, &measured, &sess.Engine, &sess.CostUnknown)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -274,7 +291,15 @@ func (s *Store) PostChatMessage(ctx context.Context, text string, viewing *ChatV
 // PostChatMessageWithSettings は発言と同じトランザクションで次の発言の設定を記録する。
 // nil のときは既存の設定を保持する。
 func (s *Store) PostChatMessageWithSettings(ctx context.Context, text string, viewing *ChatViewing, settings *ChatSettings) (*ChatTurn, error) {
-	if strings.TrimSpace(text) == "" || (settings != nil && !settings.valid()) {
+	return s.PostChatMessageWithEngine(ctx, text, viewing, settings, "claude")
+}
+
+// PostChatMessageWithEngine chooses the engine only when creating a session.
+func (s *Store) PostChatMessageWithEngine(ctx context.Context, text string, viewing *ChatViewing, settings *ChatSettings, engine string) (*ChatTurn, error) {
+	if engine != "claude" && engine != "codex" {
+		return nil, ErrValidation
+	}
+	if strings.TrimSpace(text) == "" {
 		return nil, ErrValidation
 	}
 	var turn *ChatTurn
@@ -290,7 +315,7 @@ func (s *Store) PostChatMessageWithSettings(ctx context.Context, text string, vi
 			if err != nil {
 				return err
 			}
-			res, err := tx.ExecContext(ctx, `INSERT INTO chat_session (engine_session, engine_started, started_at) VALUES (?, 0, ?)`, id, now)
+			res, err := tx.ExecContext(ctx, `INSERT INTO chat_session (engine_session, engine_started, started_at, engine) VALUES (?, 0, ?, ?)`, id, now, engine)
 			if err != nil {
 				return err
 			}
@@ -298,12 +323,15 @@ func (s *Store) PostChatMessageWithSettings(ctx context.Context, text string, vi
 			if err != nil {
 				return err
 			}
-			sess = &ChatSession{ID: sid, EngineSession: id}
+			sess = &ChatSession{ID: sid, EngineSession: id, Engine: engine}
 			t.NewSession = true
 		} else {
 			if err := requireNoReply(ctx, tx, sess.ID); err != nil {
 				return err
 			}
+		}
+		if settings != nil && !settings.validForEngine(sess.Engine) {
+			return ErrValidation
 		}
 		var vc, vt, vtitle any
 		resolved, err := resolveChatViewing(ctx, tx, viewing)
@@ -338,6 +366,7 @@ func (s *Store) PostChatMessageWithSettings(ctx context.Context, text string, vi
 			return err
 		}
 		t.SessionID, t.EngineSession, t.Resume = sess.ID, sess.EngineSession, sess.EngineStarted
+		t.Engine = sess.Engine
 		turn = t
 		return nil
 	})
@@ -458,6 +487,12 @@ func (s *Store) FinishChatReplyWithUsage(ctx context.Context, messageID int64, s
 		if err := tx.QueryRowContext(ctx, `SELECT session_id FROM chat_message WHERE id = ?`, messageID).Scan(&sessionID); err != nil {
 			return err
 		}
+		if totalUSD == nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE chat_session SET cost_unknown=1 WHERE id=? AND engine='codex'`, sessionID); err != nil {
+				return err
+			}
+		}
+
 		if usage != nil && usage.Model != "" && !usage.MeasuredAt.IsZero() && usage.InputTokens >= 0 && usage.ContextWindow >= 0 {
 			if _, err := tx.ExecContext(ctx, `UPDATE chat_session SET actual_model = ?, actual_effort = ?, context_input_tokens = ?, context_window = ?, usage_measured_at = ? WHERE id = ?`, usage.Model, usage.Effort, usage.InputTokens, usage.ContextWindow, formatTimestamp(usage.MeasuredAt), sessionID); err != nil {
 				return err

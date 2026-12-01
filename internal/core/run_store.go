@@ -157,14 +157,15 @@ func (r runResult) valid() bool {
 type costSource string
 
 const (
-	costSourceReported costSource = "reported"
-	costSourceDelta    costSource = "delta"
-	costSourceUnknown  costSource = "unknown"
+	costSourceReported  costSource = "reported"
+	costSourceDelta     costSource = "delta"
+	costSourceUnknown   costSource = "unknown"
+	costSourceEstimated costSource = "estimated"
 )
 
 func (c costSource) valid() bool {
 	switch c {
-	case costSourceReported, costSourceDelta, costSourceUnknown:
+	case costSourceReported, costSourceDelta, costSourceUnknown, costSourceEstimated:
 		return true
 	}
 	return false
@@ -232,6 +233,8 @@ func (c cycleResult) valid() bool {
 // （nil = NULL）。Judgment・Result・CostSource は "" が NULL を表す
 // （source_binding.go と同じ規約）。
 type runRow struct {
+	Engine               string
+	ProviderUsage        string
 	ID                   string
 	CycleID              *string
 	Kind                 runKind
@@ -272,7 +275,7 @@ type runRow struct {
 const runSelectColumns = `SELECT id, cycle_id, kind, judgment, challenge_id, challenge_version, plan_version,
 	session_id, session_id_mismatch, resumed_from_run_id, pid, host, heartbeat_at, started_at, ended_at,
 	result, rate_limited, max_budget_usd, budget_bucket, cost_usd, cost_source, reported_total_cost_usd,
-	output, error, slot_id, decider, decider_row, repo, flywheel_version, task_id FROM run`
+	output, error, slot_id, decider, decider_row, repo, flywheel_version, task_id, engine, provider_usage FROM run`
 
 // scanRunRow は 1 行分の run を Scan して runRow へ変換する。
 func scanRunRow(row interface{ Scan(dest ...any) error }) (*runRow, error) {
@@ -285,6 +288,7 @@ func scanRunRow(row interface{ Scan(dest ...any) error }) (*runRow, error) {
 		kind, judgment, sessionID, host, result         string
 		costSourceStr, deciderStr, repo                 string
 		flywheelVersion                                 string
+		engine, providerUsage                           string
 		budgetBucketStr, output, errStr                 sql.NullString
 		heartbeatAtStr, startedAtStr                    string
 		endedAtStr                                      sql.NullString
@@ -295,7 +299,7 @@ func scanRunRow(row interface{ Scan(dest ...any) error }) (*runRow, error) {
 		&id, &cycleID, &kind, &nullString{&judgment}, &challengeID, &challengeVersion, &planVersion,
 		&nullString{&sessionID}, &sessionIDMismatch, &resumedFromRunID, &pid, &host, &heartbeatAtStr, &startedAtStr, &endedAtStr,
 		&nullString{&result}, &rateLimited, &maxBudgetUSD, &budgetBucketStr, &costUSD, &nullString{&costSourceStr}, &reportedTotalCostUSD,
-		&output, &errStr, &slotID, &nullString{&deciderStr}, &deciderRow, &nullString{&repo}, &nullString{&flywheelVersion}, &taskID,
+		&output, &errStr, &slotID, &nullString{&deciderStr}, &deciderRow, &nullString{&repo}, &nullString{&flywheelVersion}, &taskID, &engine, &providerUsage,
 	); err != nil {
 		return nil, err
 	}
@@ -318,6 +322,7 @@ func scanRunRow(row interface{ Scan(dest ...any) error }) (*runRow, error) {
 	}
 
 	r := &runRow{
+		Engine: engine, ProviderUsage: providerUsage,
 		ID:                formatRunID(id),
 		Kind:              runKind(kind),
 		Judgment:          judgmentPoint(judgment),
@@ -396,6 +401,7 @@ func (n *nullString) Scan(src any) error {
 // 同じ形）。ended_at・result・cost 系・output・error は NULL のまま挿入する
 // （終了時にしか決まらない列。updateRunEnd が後で埋める）。
 type insertRunInput struct {
+	Engine string
 	// Reflect は、反映の操作を持たない反映の依頼（上げる依頼）の run にも run.reflect の印を付けるとき真（反映の操作を持つ run は常に付く）。
 	Reflect          bool
 	CycleID          *int64
@@ -445,12 +451,13 @@ func (in insertRunInput) valid() bool {
 			return false
 		}
 	}
+	needSession := in.Kind != runKindJudgment || in.Engine != "codex" || in.ResumedFromRunID != nil
 	if in.Kind == runKindJudgment && in.Judgment.hasNoChallenge() {
 		// J8 は課題を持たない判断（課題・計画・再開元を持たない）。セッションは持つ。
-		if in.ChallengeVersion != 0 || in.PlanVersion != nil || in.ResumedFromRunID != nil || in.SessionID == "" {
+		if in.ChallengeVersion != 0 || in.PlanVersion != nil || in.ResumedFromRunID != nil || (needSession && in.SessionID == "") {
 			return false
 		}
-	} else if in.ChallengeVersion <= 0 || in.SessionID == "" {
+	} else if in.ChallengeVersion <= 0 || (needSession && in.SessionID == "") {
 		return false
 	}
 	if (in.Decider == "") != (in.DeciderRow == nil) {
@@ -504,9 +511,9 @@ func insertRun(ctx context.Context, tx *sql.Tx, challengeID int64, in insertRunI
 	}
 	var challengeIDCol, challengeVersionCol, sessionIDCol any
 	if !noChallenge {
-		challengeIDCol, challengeVersionCol, sessionIDCol = challengeID, in.ChallengeVersion, in.SessionID
+		challengeIDCol, challengeVersionCol, sessionIDCol = challengeID, in.ChallengeVersion, nullableTextColumn(in.SessionID)
 	} else if in.Kind == runKindJudgment {
-		sessionIDCol = in.SessionID
+		sessionIDCol = nullableTextColumn(in.SessionID)
 	}
 
 	if !noChallenge {
@@ -531,15 +538,15 @@ func insertRun(ctx context.Context, tx *sql.Tx, challengeID int64, in insertRunI
 		`INSERT INTO run (cycle_id, kind, judgment, challenge_id, challenge_version, plan_version,
 			session_id, session_id_mismatch, resumed_from_run_id, pid, host, heartbeat_at, started_at,
 			ended_at, result, rate_limited, max_budget_usd, budget_bucket, cost_usd, cost_source,
-			reported_total_cost_usd, output, error, slot_id, decider, decider_row, repo, flywheel_version, task_id, operation_id, reflect)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, NULL, NULL, 0, ?, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			reported_total_cost_usd, output, error, slot_id, decider, decider_row, repo, flywheel_version, task_id, operation_id, reflect, engine)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, NULL, NULL, 0, ?, ?, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		int64PtrColumn(in.CycleID), string(in.Kind), nullableTextColumn(string(in.Judgment)), challengeIDCol,
 		challengeVersionCol, int64PtrColumn(in.PlanVersion), sessionIDCol, int64PtrColumn(in.ResumedFromRunID),
 		in.PID, in.Host, formatTimestamp(in.HeartbeatAt), formatTimestamp(in.StartedAt),
 		in.MaxBudgetUSD, string(in.BudgetBucket),
 		int64PtrColumn(in.SlotID), nullableTextColumn(string(in.Decider)), int64PtrColumn(in.DeciderRow),
 		nullableTextColumn(in.Repo), nullableTextColumn(flywheelVersion()), int64PtrColumn(in.TaskID), int64PtrColumn(in.OperationID),
-		boolToInt(in.OperationID != nil || in.Reflect),
+		boolToInt(in.OperationID != nil || in.Reflect), in.Engine,
 	)
 	if store.IsUniqueViolation(err) {
 		// 部分一意索引のどちらに当たったかは、スロットを指定していて、その

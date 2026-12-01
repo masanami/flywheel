@@ -25,6 +25,12 @@ func Export(env Env, name string) int {
 		logf(env.Stderr, "flywheel flow: フローの名前 %q は使えない（組み込みのフローの名前を渡す。例: ticket）\n", name)
 		return ExitFailed
 	}
+	selected, err := builtinForEngine(name, env.PrimaryEngine)
+	if err != nil {
+		logf(env.Stderr, "flywheel flow: %v\n", err)
+		return ExitFailed
+	}
+	name = selected
 	data, err := fs.ReadFile(assets.FS, "workflows/"+name+".yaml")
 	if err != nil {
 		logf(env.Stderr, "flywheel flow: 組み込みのフローに %q は無い（組み込み: %s）\n", name, strings.Join(embeddedNames(), "・"))
@@ -143,7 +149,7 @@ func Check(env Env, o CheckOptions) int {
 			continue
 		}
 		seen[name] = true
-		cd := checkOne(env.Workspace, name, layout.WorkflowDir, plugin.ScriptsDir, stageParent)
+		cd := checkOne(env.Workspace, name, layout.WorkflowDir, plugin.ScriptsDir, stageParent, env.PrimaryEngine)
 		allOK = allOK && cd.OK
 		doc.Definitions = append(doc.Definitions, cd)
 	}
@@ -173,7 +179,7 @@ func Check(env Env, o CheckOptions) int {
 }
 
 // checkOne は名前 1 つを検査する。
-func checkOne(workspace, name, builtinDir, scriptsDir, stageParent string) checkDefinition {
+func checkOne(workspace, name, builtinDir, scriptsDir, stageParent, provider string) checkDefinition {
 	cd := checkDefinition{Name: name, Source: runstate.DefinitionBuiltin, Kind: kindBuiltin, Problems: []checkProblem{}}
 	if !flowName.MatchString(name) {
 		cd.Source, cd.Kind = runstate.DefinitionWorkspace, kindNew
@@ -181,7 +187,7 @@ func checkOne(workspace, name, builtinDir, scriptsDir, stageParent string) check
 		cd.Problems = append(cd.Problems, checkProblem{File: cd.Path, Message: fmt.Sprintf("フローの名前 %q は使えない（英小文字で始まり、英小文字・数字・- だけ）", name)})
 		return cd
 	}
-	def, err := resolveDefinition(workspace, name, builtinDir, scriptsDir, stageParent)
+	def, err := resolveDefinitionForEngine(workspace, name, builtinDir, scriptsDir, stageParent, provider)
 	if errors.Is(err, errNoDefinition) {
 		cd.Problems = append(cd.Problems, checkProblem{Message: fmt.Sprintf("フロー %q はワークスペース（%s）にも組み込みにも無い", name, FlowsDir(workspace))})
 		return cd

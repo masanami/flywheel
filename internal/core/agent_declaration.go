@@ -103,6 +103,7 @@ type MemoryWriteLimit struct {
 // （docs/features/m3-invoker-delegation.md「不在を『上限なし』に縮退させない」）。
 type AgentDeclaration struct {
 	Version           int
+	PrimaryEngine     string // 未指定は Claude。
 	PositionFile      string // "" は「省略・未設定」（既定を持たない）
 	CycleBudgetUSD    float64
 	SizeBudgetsUSD    SizeBudgetsUSD
@@ -263,7 +264,7 @@ func (d *AgentDeclaration) RequirePositionFile(base string) error {
 }
 
 var agentTopLevelKeys = map[string]bool{
-	"version": true, "position_file": true, "cycle_budget_usd": true,
+	"version": true, "primary_engine": true, "position_file": true, "cycle_budget_usd": true,
 	"size_budgets_usd": true, "max_run_budget_usd": true, "judgment_budget_usd": true,
 	"timeout_sec": true, "max_parallel_runs": true, "rework_limit": true, "failure_limit": true, "improve_threshold": true,
 	"cycle_poll_interval_sec": true, "auto_cycle": true, "supervisor": true,
@@ -307,6 +308,11 @@ func parseAgentDeclaration(data []byte) (*AgentDeclaration, error) {
 		usedDefault = true
 	}
 
+	if v, ok := raw["primary_engine"]; ok {
+		if err := json.Unmarshal(v, &decl.PrimaryEngine); err != nil || (decl.PrimaryEngine != "claude" && decl.PrimaryEngine != "codex") {
+			return nil, fmt.Errorf("primary_engine: must be claude or codex")
+		}
+	}
 	if v, ok := raw["position_file"]; ok {
 		// self-review 指摘: json.Unmarshal は非ポインタの string を null で
 		// 変えない（"" のまま）ため、明示的な null を拒否せずに通すと
@@ -866,4 +872,12 @@ func (d *AgentDeclaration) validate() error {
 	}
 
 	return nil
+}
+
+// Engine is the configured AI provider; omission preserves Claude behavior.
+func (d *AgentDeclaration) Engine() string {
+	if d != nil && d.PrimaryEngine == "codex" {
+		return "codex"
+	}
+	return "claude"
 }

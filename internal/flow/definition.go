@@ -120,6 +120,47 @@ func resolveDefinition(workspace, name, builtinDir, scriptsDir, stageParent stri
 	return nil, errNoDefinition
 }
 
+// builtinForEngine maps a logical default to a versioned definition. Runs store
+// the resolved definition path and hash, so changing the setting does not
+// change an already-started run.
+func builtinForEngine(name, provider string) (string, error) {
+	if provider != "codex" {
+		return name, nil
+	}
+	switch name {
+	case "ticket-light":
+		return "ticket-light-codex", nil
+	case "reflect":
+		return "reflect-codex", nil
+	case "ticket", "spec-draft":
+		return "", fmt.Errorf("%s: Codex is not supported by this built-in flow yet", name)
+	default:
+		return name, nil
+	}
+}
+func resolveDefinitionForEngine(workspace, name, builtinDir, scriptsDir, stageParent, provider string) (*definition, error) {
+	selected := name
+	if workspaceDefinitionPath(workspace, name) == "" {
+		var err error
+		selected, err = builtinForEngine(name, provider)
+		if err != nil {
+			return nil, err
+		}
+	}
+	d, err := resolveDefinition(workspace, selected, builtinDir, scriptsDir, stageParent)
+	if err != nil || !d.ok() || provider != "codex" {
+		return d, err
+	}
+	// A historical override omitted engine and meant Claude. When switching
+	// to Codex, do not silently invoke it; explicit mixed-provider YAML is OK.
+	for _, step := range d.WF.Steps {
+		if step.Kind == "llm" && step.Engine == "" {
+			d.Problems = append(d.Problems, workflow.Problem{File: d.WF.Path, Line: step.Line, Msg: fmt.Sprintf("steps.%s: explicit engine is required in a Codex workspace", step.ID)})
+		}
+	}
+	return d, nil
+}
+
 // loadBuiltinDefinition は組み込みの定義を読んで検査する（いまの start と同じ読み方。上書きは読まない）。
 func loadBuiltinDefinition(name, builtinDir, scriptsDir string) *definition {
 	d := &definition{Name: name, Source: runstate.DefinitionBuiltin, Kind: kindBuiltin}

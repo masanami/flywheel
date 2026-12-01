@@ -38,9 +38,9 @@ func runPlanAuto(a Args) (any, error) {
 		return nil, mapCoreErr(err)
 	}
 
-	launcher := invoker.NewLauncherWithLookPath(a.LookPath)
+	launcher := invoker.NewLauncherForAgent(a.LookPath, decl.Engine())
 	if err := launcher.Available(ctx); err != nil {
-		if errors.Is(err, invoker.ErrClaudeNotFound) {
+		if errors.Is(err, invoker.ErrClaudeNotFound) || errors.Is(err, invoker.ErrCodexNotFound) {
 			return nil, NewError(CodeInvokerUnavailable, err.Error())
 		}
 		return nil, NewError(CodeInternalError, err.Error())

@@ -78,11 +78,14 @@ func definitionOf(st *runstate.State) *contractDefinition {
 // Effort は変数を指したステップの解決値（claude の --effort に付けた値。指さなければ null）、Model は変数を指したステップの解決値（claude の --model に付けた値。指さなければ null）、ModelsUsed は claude の結果の
 // modelUsage の名前（無ければ []）。
 type contractStep struct {
-	Attempt     int      `json:"attempt"`
-	CostUnknown bool     `json:"cost_unknown"`
-	CostUSD     *float64 `json:"cost_usd"`
-	EndedAt     *string  `json:"ended_at"`
-	Effort      *string  `json:"effort"`
+	Engine        string   `json:"engine,omitempty"`
+	ProviderUsage string   `json:"provider_usage,omitempty"`
+	CostEstimated bool     `json:"cost_estimated,omitempty"`
+	Attempt       int      `json:"attempt"`
+	CostUnknown   bool     `json:"cost_unknown"`
+	CostUSD       *float64 `json:"cost_usd"`
+	EndedAt       *string  `json:"ended_at"`
+	Effort        *string  `json:"effort"`
 	// FindingsCount は、終わったステップの出力が指摘の一覧（最上位の配列 findings）を持てばその件数（持たなければ null）。
 	FindingsCount *int     `json:"findings_count"`
 	Kind          string   `json:"kind"`
@@ -255,7 +258,7 @@ func contractSteps(v *runView) []contractStep {
 	}
 	for _, r := range u.Rounds {
 		for _, x := range r.Steps {
-			cs := contractStep{Attempt: x.Attempt, CostUnknown: x.CostUnknown, CostUSD: x.CostUSD, Kind: v.Kinds[x.Step],
+			cs := contractStep{Engine: x.Engine, ProviderUsage: x.ProviderUsage, CostEstimated: x.CostEstimated, Attempt: x.Attempt, CostUnknown: x.CostUnknown, CostUSD: x.CostUSD, Kind: v.Kinds[x.Step],
 				ModelsUsed: []string{}, Seq: x.Seq, StartedAt: x.StartedAt, State: x.Status, Step: x.Step}
 			if x.Effort != "" {
 				e := x.Effort

@@ -467,22 +467,26 @@ func FromSourceChildren(cs []core.SourceChild) []SourceChild {
 
 // Run は run の形。
 type Run struct {
-	ChallengeID     *string  `json:"challenge_id"`
-	CostSource      *string  `json:"cost_source"`
-	CostUSD         *float64 `json:"cost_usd"`
-	CycleBudgetUSD  *float64 `json:"cycle_budget_usd"`
-	CycleID         *string  `json:"cycle_id"`
-	EndedAt         *string  `json:"ended_at"`
-	Error           *string  `json:"error"`
-	FlywheelVersion *string  `json:"flywheel_version"`
-	ID              string   `json:"id"`
-	Judgment        *string  `json:"judgment"`
-	Kind            string   `json:"kind"`
-	MaxBudgetUSD    float64  `json:"max_budget_usd"`
-	RateLimited     bool     `json:"rate_limited"`
-	Result          *string  `json:"result"`
-	SessionID       *string  `json:"session_id"`
-	StartedAt       string   `json:"started_at"`
+	ChallengeID    *string  `json:"challenge_id"`
+	CostSource     *string  `json:"cost_source"`
+	CostUSD        *float64 `json:"cost_usd"`
+	CycleBudgetUSD *float64 `json:"cycle_budget_usd"`
+	CycleID        *string  `json:"cycle_id"`
+	EndedAt        *string  `json:"ended_at"`
+
+	Engine          string  `json:"engine,omitempty"`
+	Error           *string `json:"error"`
+	FlywheelVersion *string `json:"flywheel_version"`
+	ID              string  `json:"id"`
+	Judgment        *string `json:"judgment"`
+	Kind            string  `json:"kind"`
+	MaxBudgetUSD    float64 `json:"max_budget_usd"`
+
+	ProviderUsage string  `json:"provider_usage,omitempty"`
+	RateLimited   bool    `json:"rate_limited"`
+	Result        *string `json:"result"`
+	SessionID     *string `json:"session_id"`
+	StartedAt     string  `json:"started_at"`
 	// TaskID は run が結び付くタスクの ID（"T-<n>"）。課題の単位の実行と過去の run は null。
 	TaskID *string `json:"task_id"`
 }
@@ -490,6 +494,7 @@ type Run struct {
 // FromRun は core.Run を Run へ変換する。
 func FromRun(r core.Run) Run {
 	return Run{
+		Engine: r.Engine, ProviderUsage: r.ProviderUsage,
 		ChallengeID:     strOrNil(r.ChallengeID),
 		CostSource:      strOrNil(string(r.CostSource)),
 		CostUSD:         r.CostUSD,
@@ -646,7 +651,9 @@ type ShowRun struct {
 	CycleBudgetUSD *float64 `json:"cycle_budget_usd"`
 	CycleID        *string  `json:"cycle_id"`
 	EndedAt        *string  `json:"ended_at"`
-	Error          *string  `json:"error"`
+
+	Engine string  `json:"engine,omitempty"`
+	Error  *string `json:"error"`
 	// FixPendingRef は、この run が始めた契約の実行が持つ確かめ待ちの中身。無ければ null。
 	FixPendingRef   *string `json:"fix_pending_ref"`
 	FlywheelVersion *string `json:"flywheel_version"`
@@ -654,11 +661,13 @@ type ShowRun struct {
 	Judgment        *string `json:"judgment"`
 	Kind            string  `json:"kind"`
 	MaxBudgetUSD    float64 `json:"max_budget_usd"`
-	RateLimited     bool    `json:"rate_limited"`
-	Result          *string `json:"result"`
-	SessionID       *string `json:"session_id"`
-	StartedAt       string  `json:"started_at"`
-	TaskID          *string `json:"task_id"`
+
+	ProviderUsage string  `json:"provider_usage,omitempty"`
+	RateLimited   bool    `json:"rate_limited"`
+	Result        *string `json:"result"`
+	SessionID     *string `json:"session_id"`
+	StartedAt     string  `json:"started_at"`
+	TaskID        *string `json:"task_id"`
 }
 
 // FromShowRuns は課題の詳細の run の一覧を変換する（空でも `[]`）。
@@ -667,6 +676,7 @@ func FromShowRuns(rs []core.Run) []ShowRun {
 	for _, r := range rs {
 		v := FromRun(r)
 		out = append(out, ShowRun{
+			Engine: v.Engine, ProviderUsage: v.ProviderUsage,
 			ChallengeID: v.ChallengeID, CostSource: v.CostSource, CostUSD: v.CostUSD, CycleBudgetUSD: v.CycleBudgetUSD, CycleID: v.CycleID,
 			EndedAt: v.EndedAt, Error: v.Error, FixPendingRef: r.FixPendingRef, FlywheelVersion: v.FlywheelVersion, ID: v.ID, Judgment: v.Judgment,
 			Kind: v.Kind, MaxBudgetUSD: v.MaxBudgetUSD, RateLimited: v.RateLimited, Result: v.Result, SessionID: v.SessionID,
