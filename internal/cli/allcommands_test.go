@@ -92,6 +92,10 @@ var allCommandSuccessCases = map[string]commandSuccessCase{
 	"init": {uninitialized: true, setup: func(_ *testing.T, _ string) []string {
 		return []string{"init"}
 	}},
+	"update": {setup: func(t *testing.T, _ string) []string {
+		withFakeGHRoutesOnPATH(t, []fakeGHRoute{{match: "tagName,targetCommitish,isDraft,isPrerelease", stdout: `{"tagName":"v1.2.3","targetCommitish":"0123456789abcdef0123456789abcdef01234567","isDraft":false,"isPrerelease":false}`}})
+		return []string{"update", "--check"}
+	}},
 	"version": {setup: func(_ *testing.T, _ string) []string {
 		return []string{"version"}
 	}},
@@ -552,6 +556,9 @@ func missingRequiredVariants(cmd Command) map[string][]string {
 // 本番コードの NewError(CodeUsageError, …) の箇所数と件数を照合する。
 // C-1 は課題、OP-1 は C-1 の不可逆操作として実在させておく。
 var runLevelUsageErrorCases = [][]string{
+	{"update", "--version", "../bad"},                 // 配布タグの形式が不正
+	{"update", "--check", "--download-to", "/unused"}, // 確認と候補取得の明示指定が競合
+
 	{"serve", "--port", "abc"},                                     // --port が 0〜65535 の整数でない（bind する前に拒否する）
 	{"serve", "--port", "0", "--fleet", "/nonexistent/fleet.json"}, // --fleet と --workspace の同時指定（この列挙は --workspace を足して呼ぶ）
 	{"edit", "C-1"},                                                           // 変更する項目が 1 つも無い

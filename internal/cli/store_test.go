@@ -200,15 +200,18 @@ func assertCasesCoverExactlyDefaultCommandsAndRequireStoreExceptInit(t *testing.
 	wantPaths := map[string]bool{}
 	for _, c := range cmds {
 		key := strings.Join(c.Path, " ")
-		if key == "version" {
-			continue // version はストアを開かない（store_too_new でも動く。version_test.go が検証する）
+		if key == "version" || key == "update" {
+			if c.RequiresStore {
+				t.Errorf("%s must not open the store", key)
+			}
+			continue // version / update はストアを開かない（専用テストで検証する）
 		}
 		if longRunningCommands[key] {
 			continue // serve はストアを開かない（fleet は後続）。serve_test.go が検証する
 		}
 		wantPaths[key] = true
 		if key != "init" && !c.RequiresStore {
-			t.Errorf("command %v is registered but RequiresStore=false (only init and version may skip the store)", c.Path)
+			t.Errorf("command %v is registered but RequiresStore=false (only init, version, update, and serve may skip the store)", c.Path)
 		}
 	}
 

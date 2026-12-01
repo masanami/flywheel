@@ -430,6 +430,11 @@ func defaultCommands() []Command {
 			Run:  runVersion,
 		},
 		{
+			Path:  []string{"update"},
+			Flags: []flagDef{{Name: "check", HasValue: false}, {Name: "version", HasValue: true}, {Name: "download-to", HasValue: true}},
+			Run:   runUpdate,
+		},
+		{
 			// docs/features/core-redesign.md S2b。読み取りだけ（--status の既定は open）。
 			Path:          []string{"followup", "list"},
 			RequiresStore: true,
