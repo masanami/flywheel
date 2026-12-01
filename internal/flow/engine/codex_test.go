@@ -10,9 +10,17 @@ import (
 )
 
 func TestCodexWorkflowRecordsEstimatedCostAndResumesThread(t *testing.T) {
+	testCodexWorkflow(t, "", "")
+}
+
+func TestCodexWorkflowIncompleteCost(t *testing.T) { testCodexWorkflow(t, "incomplete", "step_error") }
+func TestCodexWorkflowInvalidOutput(t *testing.T)  { testCodexWorkflow(t, "invalid", "invalid_output") }
+
+func testCodexWorkflow(t *testing.T, mode, outcome string) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("FAKE_PROVIDER_DIR", dir)
+	t.Setenv("FAKE_PROVIDER_MODE", mode)
 	bin := filepath.Join(dir, "codex")
 	script := `#!/bin/sh
 set -eu
@@ -31,7 +39,12 @@ printf '%s\n' '{"id":2,"result":{"thread":{"id":"thread-test"},"model":"gpt-6.2-
 read -r turn
 printf '%s\n' '{"id":3,"result":{"turn":{"id":"test-turn","status":"inProgress"}}}'
 printf '{"method":"thread/tokenUsage/updated","params":{"threadId":"thread-test","turnId":"test-turn","tokenUsage":{"total":{"inputTokens":%s,"cachedInputTokens":0,"outputTokens":%s,"reasoningOutputTokens":0,"totalTokens":%s}}}}\n' "$count" "$output" "$total"
+if test "$FAKE_PROVIDER_MODE" = incomplete; then exit 0; fi
+if test "$FAKE_PROVIDER_MODE" = invalid; then
+ printf '%s\n' '{"method":"item/completed","params":{"threadId":"thread-test","turnId":"test-turn","item":{"type":"agentMessage","text":"{}","phase":"final_answer"}}}'
+else
 printf '%s\n' '{"method":"item/completed","params":{"threadId":"thread-test","turnId":"test-turn","item":{"type":"agentMessage","text":"{\"outcome\":\"pass\",\"summary\":\"ok\"}","phase":"final_answer"}}}'
+fi
 printf '%s\n' '{"method":"turn/completed","params":{"threadId":"thread-test","turn":{"id":"test-turn","status":"completed"}}}'
 read -r finish
 `
@@ -39,6 +52,16 @@ read -r finish
 		t.Fatal(err)
 	}
 	st, e := startWith(t, "codex-provider", nil, func(e *Engine) { e.CodexBin = bin })
+	if mode != "" {
+		first := st.Unit(MainUnit).Rounds[0].Steps[0]
+		if first.Outcome != outcome {
+			t.Fatalf("outcome = %s, want %s", first.Outcome, outcome)
+		}
+		if mode == "incomplete" && (!first.CostUnknown || first.CostUSD == nil || *first.CostUSD != 2) {
+			t.Fatalf("incomplete cost: %+v", first)
+		}
+		return
+	}
 	if st.Status != runstate.StatusWaiting {
 		t.Fatalf("status=%s", st.Status)
 	}

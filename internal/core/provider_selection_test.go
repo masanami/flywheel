@@ -71,4 +71,28 @@ func TestChatProviderIsFixedUntilNewConversation(t *testing.T) {
 	if err != nil || next.Engine != "codex" || next.EngineSession != turn.EngineSession {
 		t.Fatalf("switched existing chat %+v %v", next, err)
 	}
+	cost := 0.003
+	if err := s.FinishChatReplyWithTotal(ctx, next.ReplyMessageID, ChatStateDone, &cost); err != nil {
+		t.Fatal(err)
+	}
+	chat, err = s.ReadChat(ctx)
+	if err != nil || !chat.Session.CostUnknown || chat.Messages[len(chat.Messages)-1].CostUSD != cost {
+		t.Fatalf("known charge after unknown: %+v %v", chat, err)
+	}
+}
+
+func TestCodexJudgmentInterruptedCostIsConservative(t *testing.T) {
+	for _, result := range []RunResult{RunResultTimedOut, RunResultInterrupted} {
+		t.Run(string(result), func(t *testing.T) {
+			s := newStoreForTest(t)
+			id := createChallengeForJudgmentTest(t, s)
+			cost := 0.003
+			run, err := s.RunJudgment(context.Background(), RunJudgmentInput{ChallengeID: id, Judgment: JudgmentJ1, MaxBudgetUSD: 2, Invoker: providerJudgment{engine: "codex", call: func(JudgmentLaunchInput) JudgmentLaunchOutput {
+				return JudgmentLaunchOutput{Result: result, EstimatedCostUSD: &cost}
+			}}})
+			if err != nil || run.CostSource != CostSourceUnknown || run.CostUSD != 2 {
+				t.Fatalf("run %+v %v", run, err)
+			}
+		})
+	}
 }

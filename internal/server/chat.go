@@ -154,7 +154,11 @@ func chatMessagesHandler(c *chatRunner) http.HandlerFunc {
 		release()
 		if err := c.deliver(a, name, workDir, inv, turn, core.ChatUtterance{Text: req.Text, Viewing: turn.Viewing, Settings: turn.Settings}); err != nil {
 			// 発言は記録した後なので、返事を失敗として終える。
-			c.finishReply(a, name, turn.ReplyMessageID, core.ChatStateFailed, nil)
+			state := core.ChatStateFailed
+			if errors.Is(err, core.ErrChatTranscriptUnavailable) {
+				state = core.ChatStateSessionLost
+			}
+			c.finishReply(a, name, turn.ReplyMessageID, state, nil)
 			// Available の後・起動の前に実行エンジンが使えなくなったときは、使えない旨を伝える（行は作った後で、
 			// 取り消す口は無いので、返事の行は failed で残る）。
 			if errors.Is(err, core.ErrChatEngineNotFound) {

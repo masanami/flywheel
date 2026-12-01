@@ -65,8 +65,8 @@ func (l *Launcher) invokeCodexJudgment(ctx context.Context, in core.JudgmentLaun
 	if in.IsResume {
 		resume = in.SessionID
 		var old codex.RunResult
-		if json.Unmarshal([]byte(in.PreviousProviderUsage), &old) == nil && old.Usage != nil {
-			previous = &old.Usage.Total
+		if json.Unmarshal([]byte(in.PreviousProviderUsage), &old) == nil {
+			previous = old.UsageBaseline()
 		}
 	}
 	enc := json.NewEncoder(log)
@@ -87,9 +87,7 @@ func (l *Launcher) invokeCodexJudgment(ctx context.Context, in core.JudgmentLaun
 		},
 	})
 	out := core.JudgmentLaunchOutput{SessionIDReturned: result.Thread.Thread.ID}
-	if result.Estimate != nil {
-		out.EstimatedCostUSD = result.Estimate.USD
-	}
+	out.EstimatedCostUSD = result.FinalEstimateUSD()
 	// Keep token counts and applied unit price, without repeating response text.
 	meta := result.Metadata()
 	if raw, err := json.Marshal(meta); err == nil {
@@ -105,6 +103,9 @@ func (l *Launcher) invokeCodexJudgment(ctx context.Context, in core.JudgmentLaun
 		out.ErrorSummary = runErr.Error()
 	case errors.Is(runErr, context.Canceled):
 		out.Result = core.RunResultInterrupted
+		out.ErrorSummary = runErr.Error()
+	case errors.Is(runErr, codex.ErrInvalidOutput):
+		out.Result = core.RunResultInvalidOutput
 		out.ErrorSummary = runErr.Error()
 	case runErr != nil:
 		out.Result = core.RunResultErrored

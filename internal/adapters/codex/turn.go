@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -60,6 +61,12 @@ type TurnEvent struct {
 	ToModel string `json:"toModel"`
 }
 
+// ErrThreadLost means the provider confirmed that the requested thread no longer exists.
+var ErrThreadLost = errors.New("codex thread unavailable")
+
+// ErrInvalidOutput identifies a completed response that violates the output schema.
+var ErrInvalidOutput = errors.New("codex invalid structured output")
+
 // OpenThread starts or resumes the specified provider thread.
 func (c *Client) OpenThread(ctx context.Context, params map[string]any, resumeID string) (ThreadResponse, error) {
 	var out ThreadResponse
@@ -69,6 +76,15 @@ func (c *Client) OpenThread(ctx context.Context, params map[string]any, resumeID
 		params["threadId"] = resumeID
 	}
 	err := c.Call(ctx, method, params, &out)
+	if resumeID != "" {
+		var rpc *RPCError
+		if errors.As(err, &rpc) && (rpc.Code == -32600 || rpc.Code == -32602) {
+			msg := strings.TrimSpace(rpc.Message)
+			if msg == "no rollout found for thread id "+resumeID || msg == "thread not found: "+resumeID {
+				return out, fmt.Errorf("%w: %w", ErrThreadLost, err)
+			}
+		}
+	}
 	if err == nil && (out.Thread.ID == "" || (resumeID != "" && out.Thread.ID != resumeID)) {
 		err = errors.New("codex: missing or mismatched thread ID")
 	}
@@ -126,6 +142,7 @@ type RunResult struct {
 	Text           string         `json:"text"`
 	Usage          *TokenUsage    `json:"usage,omitempty"`
 	Estimate       *Estimate      `json:"estimate,omitempty"`
+	TurnCompleted  bool           `json:"turn_completed"`
 	BudgetExceeded bool           `json:"budget_exceeded"`
 }
 
@@ -275,6 +292,7 @@ func (c *Client) Run(ctx context.Context, opt RunOptions) (RunResult, error) {
 					continue
 				}
 				r.Turn = ev.Turn
+				r.TurnCompleted = true
 				if ev.Turn.Status != "completed" && !r.BudgetExceeded {
 					if ev.Turn.Error != nil {
 						return r, errors.New(ev.Turn.Error.Message)
@@ -284,7 +302,7 @@ func (c *Client) Run(ctx context.Context, opt RunOptions) (RunResult, error) {
 				if prepared != nil && !r.BudgetExceeded {
 					text, err := prepared.normalizeAndCheck(r.Text)
 					if err != nil {
-						return r, fmt.Errorf("codex structured output does not satisfy Flywheel schema: %w", err)
+						return r, fmt.Errorf("%w: %w", ErrInvalidOutput, err)
 					}
 					r.Text = text
 				}
@@ -313,4 +331,20 @@ func (r RunResult) Metadata() RunResult {
 	r.Thread.Sandbox = nil
 	r.Thread.ApprovalPolicy = nil
 	return r
+}
+
+// FinalEstimateUSD excludes interim telemetry from unfinished turns.
+func (r RunResult) FinalEstimateUSD() *float64 {
+	if !r.TurnCompleted || r.Estimate == nil {
+		return nil
+	}
+	return r.Estimate.USD
+}
+
+// UsageBaseline returns a cumulative snapshot only after a confirmed turn end.
+func (r RunResult) UsageBaseline() *Usage {
+	if !r.TurnCompleted || r.Usage == nil || !r.Usage.Total.Valid() {
+		return nil
+	}
+	return &r.Usage.Total
 }

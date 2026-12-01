@@ -1153,3 +1153,28 @@ func TestChat_SpeechNotifiesExistingEvents(t *testing.T) {
 		t.Error("no change event after a speech was appended")
 	}
 }
+
+func TestChat_LostAtResumeClosesSession(t *testing.T) {
+	e := newChatEnv(t)
+	conv := e.send(t, 0, "first")
+	conv.started()
+	conv.reply(core.ChatStateDone, nil)
+	e.clock.advance(testIdle)
+	if !conv.isExited() {
+		t.Fatal("idle process still running")
+	}
+	var resume bool
+	e.inv.onStart = func(in core.ChatStartInput) { resume = in.Resume }
+	e.inv.startErr = core.ErrChatTranscriptUnavailable
+	if code, body := sendChat(t, e.port, "x"); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	c := waitReply(t, e.port)
+	if !resume || c.SessionID != nil {
+		t.Fatalf("chat = %+v", c)
+	}
+	e.inv.startErr = nil
+	if next := e.send(t, 1, "again"); next.in.Resume {
+		t.Fatalf("resumed lost session: %+v", next.in)
+	}
+}

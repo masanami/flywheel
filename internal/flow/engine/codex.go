@@ -161,8 +161,11 @@ func (e *Engine) executeCodex(ctx context.Context, st *runstate.State, u *runsta
 	if r.Thread.Model != "" {
 		res.modelsUsed = []string{r.Thread.Model}
 	}
-	if r.Estimate != nil && r.Estimate.USD != nil {
-		res.costUSD, res.costUnknown, res.costEstimated = r.Estimate.USD, false, true
+	if cost := r.FinalEstimateUSD(); cost != nil {
+		res.costUSD, res.costUnknown, res.costEstimated = cost, false, true
+	} else if r.Estimate != nil && r.Estimate.USD != nil && *r.Estimate.USD > g {
+		// Interim observations can raise the conservative charge, but never lower it.
+		res.costUSD = r.Estimate.USD
 	}
 	fail := func(outcome, msg string) result {
 		res.outcome, res.reserved, res.errText = outcome, true, msg
@@ -180,6 +183,9 @@ func (e *Engine) executeCodex(ctx context.Context, st *runstate.State, u *runsta
 	}
 	if errors.Is(runErr, context.DeadlineExceeded) {
 		return fail("step_timeout", runErr.Error())
+	}
+	if errors.Is(runErr, codex.ErrInvalidOutput) {
+		return fail("invalid_output", runErr.Error())
 	}
 	if runErr != nil {
 		return fail("step_error", runErr.Error())
@@ -201,8 +207,8 @@ func previousCodexUsage(u *runstate.Unit, sid string) *codex.Usage {
 				continue
 			}
 			var r codex.RunResult
-			if json.Unmarshal([]byte(x.ProviderUsage), &r) == nil && r.Usage != nil {
-				return &r.Usage.Total
+			if json.Unmarshal([]byte(x.ProviderUsage), &r) == nil {
+				return r.UsageBaseline()
 			}
 			return nil
 		}

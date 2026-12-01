@@ -2,12 +2,16 @@ package invoker
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/masanami/flywheel/internal/adapters/codex"
 	"github.com/masanami/flywheel/internal/core"
 )
 
@@ -39,7 +43,7 @@ printf '%s\n' '{"method":"item/started","params":{"threadId":"thread-test","turn
 printf '%s\n' '{"id":"approval-1","method":"item/commandExecution/requestApproval","params":{"threadId":"thread-test","turnId":"turn-test","itemId":"tool-1","command":"pwd"}}'
 read -r answer
 case "$answer" in *'"id":"approval-1"'*'"decision":"accept"'*) ;; *) exit 10;; esac
-printf '%s\n' '{"method":"item/completed","params":{"threadId":"thread-test","turnId":"turn-test","item":{"type":"commandExecution","id":"tool-1","command":"pwd","status":"completed"}}}'
+printf '%s\n' '{"method":"item/completed","params":{"threadId":"thread-test","turnId":"turn-test","item":{"type":"commandExecution","id":"tool-1","command":"pwd","status":"completed","aggregatedOutput":"command result"}}}'
 printf '%s\n' '{"id":"question-1","method":"item/tool/requestUserInput","params":{"threadId":"thread-test","turnId":"turn-test","questions":[{"id":"answer","question":"Proceed?","options":[{"label":"yes","description":"continue"}]}]}}'
 read -r question
 case "$question" in *'"id":"question-1"'*'"answer":{"answers":["yes"]}'*) ;; *) exit 11;; esac
@@ -129,7 +133,175 @@ read -r finish
 	if err != nil {
 		t.Fatal(err)
 	}
+	found := false
+	for _, entry := range entries {
+		if entry.Kind == core.ChatTranscriptToolResult && entry.Text == "command result" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("missing tool result: %+v", entries)
+	}
 	if len(entries) < 4 || entries[0].Kind != core.ChatTranscriptOwner || entries[len(entries)-1].Text != "done" {
 		t.Fatalf("entries %+v", entries)
+	}
+}
+
+func TestCodexChatKnownCostAfterUnknown(t *testing.T) {
+	dir := t.TempDir()
+	var ends []core.ChatReplyEnd
+	c := &codexChat{dir: dir, prices: codex.PriceTable{Models: map[string]codex.Rate{"known": {Input: 2, Cached: 0.1, CacheWrite: 2.5, Output: 10}}}, meta: codexChatMeta{CostKnown: true}, events: core.ChatConversationEvents{ReplyEnded: func(e core.ChatReplyEnd) { ends = append(ends, e) }}}
+	for i, model := range []string{"unknown", "known"} {
+		c.model = model
+		c.active = true
+		c.usage = &codex.TokenUsage{Total: codex.Usage{Input: int64((i + 1) * 1000), Output: int64((i + 1) * 100), Total: int64((i + 1) * 1100)}}
+		c.finish(codex.Turn{ID: model, Status: "completed"})
+	}
+	if len(ends) != 2 || ends[0].CostTotalUSD != nil || ends[1].CostTotalUSD == nil || math.Abs(*ends[1].CostTotalUSD-0.003) > 1e-9 || c.meta.CostKnown {
+		t.Fatalf("ends=%+v, meta=%+v", ends, c.meta)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "usage.jsonl"))
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if err != nil || len(lines) != 2 {
+		t.Fatalf("usage evidence: %q %v", raw, err)
+	}
+	for i, line := range lines {
+		var u codexChatTurnUsage
+		if err := json.Unmarshal([]byte(line), &u); err != nil || !u.Completed || u.Usage == nil || u.Estimate == nil || u.CostKnown != (i == 1) || (i == 1 && (u.Estimate.Rate == nil || u.Estimate.USD == nil)) {
+			t.Fatalf("turn evidence %s: %+v %v", line, u, err)
+		}
+	}
+}
+
+func TestCodexChatResumeDefaultsAndMissingThread(t *testing.T) {
+	for _, mode := range []string{"same", "cleared", "missing", "temporary"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(dir, ".flywheel"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, ".flywheel", ".gitignore"), []byte("runs/\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("CHAT_MODE", mode)
+			bin := filepath.Join(dir, "codex")
+			script := `#!/bin/sh
+set -eu
+read -r init
+printf '%s\n' '{"id":1,"result":{}}'
+read -r initialized
+read -r thread
+id=2
+if test "$CHAT_MODE" = cleared; then
+ case "$thread" in
+ *'"method":"config/read"'*)
+  printf '%s\n' '{"id":2,"result":{"config":{"model":"gpt-6.2-astra","model_reasoning_effort":"high"}}}'
+  read -r thread
+  id=3
+  case "$thread" in *'"model_reasoning_effort":"high"'*'"model":"gpt-6.2-astra"'*) ;; *) exit 12;; esac;;
+ esac
+fi
+case "$thread" in
+ *'"method":"thread/start"'*) ;;
+ *'"method":"thread/resume"'*)
+   case "$CHAT_MODE" in
+    missing) printf '%s\n' '{"id":2,"error":{"code":-32600,"message":"no rollout found for thread id thread-test"}}'; exit 0;;
+    temporary) printf '%s\n' '{"id":2,"error":{"code":-32603,"message":"temporary failure"}}'; exit 0;;
+   esac
+   if test "$CHAT_MODE" != cleared; then
+    case "$thread" in *'"model_reasoning_effort":"medium"'*'"model":"gpt-6.2-sol"'*) ;; *) exit 9;; esac
+   fi;;
+ *) exit 8;;
+esac
+if test "$id" = 3; then
+ printf '%s\n' '{"id":3,"result":{"thread":{"id":"thread-test"},"model":"gpt-6.2-astra","reasoningEffort":"high"}}'
+else
+ printf '%s\n' '{"id":2,"result":{"thread":{"id":"thread-test"},"model":"gpt-6.2-sol","reasoningEffort":"medium"}}'
+fi
+read -r finish
+`
+			if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			l := NewLauncherWithLookPath(func(string) (string, error) { return bin, nil })
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			in := core.ChatStartInput{Engine: "codex", SessionID: "defaults", WorkDir: dir}
+			if mode == "cleared" {
+				in.Settings = core.ChatSettings{Model: "gpt-6.2-sol", Effort: "medium"}
+			}
+			conv, err := l.StartConversation(ctx, in, core.ChatConversationEvents{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = conv.Stop(ctx); err != nil {
+				t.Fatal(err)
+			}
+			in.Resume = true
+			if mode == "cleared" {
+				in.Settings = core.ChatSettings{}
+			} else if mode != "same" {
+				in.Settings = core.ChatSettings{Model: "gpt-6.2-sol", Effort: "medium"}
+			}
+			conv, err = l.StartConversation(ctx, in, core.ChatConversationEvents{})
+			switch mode {
+			case "same", "cleared":
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = conv.Stop(ctx) }()
+			case "missing":
+				if !errors.Is(err, core.ErrChatTranscriptUnavailable) {
+					t.Fatalf("missing thread: %v", err)
+				}
+			case "temporary":
+				if err == nil || errors.Is(err, core.ErrChatTranscriptUnavailable) {
+					t.Fatalf("temporary error: %v", err)
+				}
+			}
+			raw, err := os.ReadFile(filepath.Join(codexChatPath(dir, in.SessionID), "session.json"))
+			if err != nil || !json.Valid(raw) {
+				t.Fatalf("metadata: %s %v", raw, err)
+			}
+			if mode == "cleared" {
+				var meta codexChatMeta
+				if err := json.Unmarshal(raw, &meta); err != nil || meta.ResolvedModel != "gpt-6.2-astra" || meta.ResolvedEffort != "high" {
+					t.Fatalf("cleared defaults: %+v %v", meta, err)
+				}
+			}
+		})
+	}
+}
+
+func TestCodexChatIncompleteUsageDoesNotLeakIntoNextTurn(t *testing.T) {
+	dir := t.TempDir()
+	var ends []core.ChatReplyEnd
+	c := &codexChat{dir: dir, model: "known", prices: codex.PriceTable{Models: map[string]codex.Rate{"known": {Input: 2, Cached: 0.1, CacheWrite: 2.5, Output: 10}}}, meta: codexChatMeta{CostKnown: true}, events: core.ChatConversationEvents{ReplyEnded: func(e core.ChatReplyEnd) { ends = append(ends, e) }}}
+	for i := 1; i <= 3; i++ {
+		c.active = true
+		c.usage = &codex.TokenUsage{Total: codex.Usage{Input: int64(i * 1000), Output: int64(i * 100), Total: int64(i * 1100)}}
+		c.finishTurn(codex.Turn{Status: "completed"}, i != 1)
+	}
+	if ends[0].CostTotalUSD != nil || ends[1].CostTotalUSD != nil || ends[2].CostTotalUSD == nil || math.Abs(*ends[2].CostTotalUSD-0.003) > 1e-9 {
+		t.Fatalf("costs: %+v", ends)
+	}
+}
+
+func TestCodexChatToolResultTruncated(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "transcript")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	c := &codexChat{log: f, active: true, thread: codex.ThreadResponse{Thread: codex.Thread{ID: "thread"}}}
+	long := strings.Repeat("字", chatTranscriptResultLimit+1)
+	raw, err := json.Marshal(map[string]any{"threadId": "thread", "item": map[string]any{"id": "tool", "type": "commandExecution", "aggregatedOutput": long}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.handle(codex.Message{Method: "item/completed", Params: raw})
+	entries, err := readCodexTranscript(context.Background(), f.Name())
+	if err != nil || len(entries) != 1 || entries[0].Kind != core.ChatTranscriptToolResult || !entries[0].Truncated || entries[0].Text != strings.Repeat("字", chatTranscriptResultLimit) {
+		t.Fatalf("entries=%+v %v", entries, err)
 	}
 }

@@ -191,7 +191,7 @@ type JudgmentDataSection struct {
 // （reported/delta/unknown）は RunJudgment が直前の run の費用と突き合わせて
 // 決める（invoker はストアを持たず、直前の run の費用を知らない）。
 type JudgmentLaunchOutput struct {
-	EstimatedCostUSD *float64
+	EstimatedCostUSD *float64 // final per-turn estimate only; nil for incomplete telemetry
 	ProviderUsage    string
 
 	// Result は§結果の判別の表（invoker が上から評価して決める）。
@@ -608,7 +608,7 @@ func (s *Store) RunJudgment(ctx context.Context, in RunJudgmentInput) (*RunJudgm
 	}
 
 	costMicros, costSource := computeRunCost(result, output.ReportedTotalCostUSD, isResume, prevReportedMicros, maxBudgetMicros)
-	if output.EstimatedCostUSD != nil && result != RunResultLaunchFailed && *output.EstimatedCostUSD >= 0 {
+	if output.EstimatedCostUSD != nil && result != RunResultLaunchFailed && result != RunResultTimedOut && result != RunResultInterrupted && *output.EstimatedCostUSD >= 0 {
 		costMicros, costSource = usdToMicros(*output.EstimatedCostUSD), CostSourceEstimated
 	}
 

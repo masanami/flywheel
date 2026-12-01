@@ -18,11 +18,16 @@ import (
 )
 
 type codexChatMeta struct {
-	ThreadID  string          `json:"thread_id"`
-	Usage     codex.Usage     `json:"usage"`
-	Cost      float64         `json:"estimated_total_usd"`
-	CostKnown bool            `json:"cost_known"`
-	Estimate  *codex.Estimate `json:"last_estimate,omitempty"`
+	ThreadID          string             `json:"thread_id"`
+	Usage             codex.Usage        `json:"usage"`
+	Cost              float64            `json:"estimated_total_usd"`
+	CostKnown         bool               `json:"cost_known"`
+	Estimate          *codex.Estimate    `json:"last_estimate,omitempty"`
+	Settings          *core.ChatSettings `json:"settings,omitempty"`
+	ResolvedModel     string             `json:"resolved_model,omitempty"`
+	ResolvedEffort    string             `json:"resolved_effort,omitempty"`
+	UsageBaselineLost bool               `json:"usage_baseline_lost,omitempty"`
+	TurnPending       bool               `json:"turn_pending,omitempty"`
 }
 
 func codexChatPath(workDir, sessionID string) string {
@@ -102,8 +107,14 @@ func (l *Launcher) startCodexConversation(ctx context.Context, in core.ChatStart
 		if err = json.Unmarshal(raw, &meta); err != nil || meta.ThreadID == "" {
 			return nil, core.ErrChatTranscriptUnavailable
 		}
-	} else if !os.IsNotExist(err) || in.Resume {
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	} else if in.Resume {
 		return nil, core.ErrChatTranscriptUnavailable
+	}
+	if meta.TurnPending {
+		meta.UsageBaselineLost = true
+		meta.CostKnown = false
 	}
 	prices, err := codex.LoadPrices(in.WorkDir)
 	if err != nil {
@@ -130,6 +141,16 @@ func (l *Launcher) startCodexConversation(ctx context.Context, in core.ChatStart
 	}
 	params := map[string]any{"cwd": in.WorkDir, "developerInstructions": instructions}
 	model, effort := in.Settings.Model, in.Settings.Effort
+	// An unchanged default selection keeps the effective setting of this chat.
+	// Only an explicitly cleared override (or old metadata) resolves a new default.
+	if meta.Settings != nil {
+		if model == "" && meta.Settings.Model == "" {
+			model = meta.ResolvedModel
+		}
+		if effort == "" && meta.Settings.Effort == "" {
+			effort = meta.ResolvedEffort
+		}
+	}
 	if meta.ThreadID != "" && (model == "" || effort == "") {
 		// A resumed thread may retain turn overrides. Resolve workspace
 		// defaults explicitly when the user clears a selection.
@@ -174,10 +195,22 @@ func (l *Launcher) startCodexConversation(ctx context.Context, in core.ChatStart
 		params["config"] = map[string]any{"model_reasoning_effort": effort}
 	}
 	thread, err := c.OpenThread(startCtx, params, meta.ThreadID)
+	if errors.Is(err, codex.ErrThreadLost) {
+		return nil, fmt.Errorf("%w: %w", core.ErrChatTranscriptUnavailable, err)
+	}
 	if err != nil {
 		return nil, err
 	}
 	meta.ThreadID = thread.Thread.ID
+	meta.Settings = &in.Settings
+	meta.ResolvedModel = model
+	if thread.Model != "" {
+		meta.ResolvedModel = thread.Model
+	}
+	meta.ResolvedEffort = effort
+	if thread.ReasoningEffort != nil {
+		meta.ResolvedEffort = *thread.ReasoningEffort
+	}
 	if err := writeChatMeta(dir, meta); err != nil {
 		return nil, err
 	}
@@ -205,11 +238,21 @@ func (c *codexChat) Send(ctx context.Context, u core.ChatUtterance) error {
 	c.rerouted = false
 	c.model = u.Settings.Model
 	if c.model == "" {
-		c.model = c.thread.Model
+		c.model = c.meta.ResolvedModel
 	}
 	c.effort = u.Settings.Effort
-	if c.effort == "" && c.thread.ReasoningEffort != nil {
-		c.effort = *c.thread.ReasoningEffort
+	if c.effort == "" {
+		c.effort = c.meta.ResolvedEffort
+	}
+	c.meta.Settings = &u.Settings
+	c.meta.ResolvedModel, c.meta.ResolvedEffort = c.model, c.effort
+	// Persist the in-flight marker before sending so a process or host crash
+	// cannot leave an apparently complete cumulative usage baseline.
+	c.meta.TurnPending = true
+	if err := writeChatMeta(c.dir, c.meta); err != nil {
+		c.active = false
+		c.mu.Unlock()
+		return err
 	}
 	c.mu.Unlock()
 	if err := c.record(core.ChatTranscriptEntry{Kind: core.ChatTranscriptOwner, Text: u.Text, At: time.Now()}); err != nil {
@@ -297,12 +340,9 @@ func (c *codexChat) read() {
 	// telemetry observed so far, but do not claim a complete dollar amount.
 	c.mu.Lock()
 	active, turnID := c.active, c.turnID
-	if active {
-		c.meta.CostKnown = false
-	}
 	c.mu.Unlock()
 	if active {
-		c.finish(codex.Turn{ID: turnID, Status: "failed"})
+		c.finishTurn(codex.Turn{ID: turnID, Status: "failed"}, false)
 	}
 	c.mu.Lock()
 	pending := c.pending
@@ -326,13 +366,18 @@ func (c *codexChat) read() {
 type chatCodexEvent struct {
 	codex.TurnEvent
 	Item struct {
-		ID      string `json:"id"`
-		Type    string `json:"type"`
-		Text    string `json:"text"`
-		Phase   string `json:"phase"`
-		Command string `json:"command"`
-		Status  string `json:"status"`
-		Changes []struct {
+		ID               string          `json:"id"`
+		Type             string          `json:"type"`
+		Text             string          `json:"text"`
+		Phase            string          `json:"phase"`
+		Command          string          `json:"command"`
+		Status           string          `json:"status"`
+		AggregatedOutput *string         `json:"aggregatedOutput"`
+		Result           json.RawMessage `json:"result"`
+		Error            json.RawMessage `json:"error"`
+		ContentItems     json.RawMessage `json:"contentItems"`
+		Results          json.RawMessage `json:"results"`
+		Changes          []struct {
 			Path string `json:"path"`
 		} `json:"changes"`
 		Name string `json:"name"`
@@ -388,6 +433,9 @@ func (c *codexChat) handle(m codex.Message) {
 			}
 		} else if tool, _ := codexChatTool(e); tool != "" {
 			delete(c.tools, e.Item.ID)
+			result := codexChatToolResult(e)
+			cut := cutTranscriptResult(result)
+			_ = c.record(core.ChatTranscriptEntry{Kind: core.ChatTranscriptToolResult, Tool: tool, Text: cut, Truncated: len(cut) < len(result), At: time.Now()})
 			if c.events.ToolFinished != nil {
 				c.events.ToolFinished(e.Item.ID, e.Item.Status == "completed")
 			}
@@ -404,6 +452,23 @@ func (c *codexChat) handle(m codex.Message) {
 	case "turn/completed":
 		c.finish(e.Turn)
 	}
+}
+
+func codexChatToolResult(e chatCodexEvent) string {
+	if e.Item.AggregatedOutput != nil {
+		return *e.Item.AggregatedOutput
+	}
+	for _, raw := range []json.RawMessage{e.Item.Result, e.Item.Error, e.Item.ContentItems, e.Item.Results} {
+		if len(raw) == 0 || string(raw) == "null" {
+			continue
+		}
+		var str string
+		if json.Unmarshal(raw, &str) == nil {
+			return str
+		}
+		return string(raw)
+	}
+	return e.Item.Status
 }
 
 func codexChatTool(e chatCodexEvent) (string, string) {
@@ -483,6 +548,34 @@ func (c *codexChat) request(m codex.Message) {
 }
 
 func (c *codexChat) finish(turn codex.Turn) {
+	c.finishTurn(turn, true)
+}
+
+type codexChatTurnUsage struct {
+	TurnID    string            `json:"turn_id"`
+	Model     string            `json:"model"`
+	Effort    string            `json:"effort"`
+	Completed bool              `json:"turn_completed"`
+	Usage     *codex.TokenUsage `json:"usage,omitempty"`
+	Estimate  *codex.Estimate   `json:"estimate,omitempty"`
+	CostKnown bool              `json:"cost_known"`
+	At        time.Time         `json:"at"`
+}
+
+func appendChatUsage(dir string, u codexChatTurnUsage) error {
+	f, err := os.OpenFile(filepath.Join(dir, "usage.jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+	if err != nil {
+		return err
+	}
+	err = json.NewEncoder(f).Encode(u)
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	return closeErr
+}
+
+func (c *codexChat) finishTurn(turn codex.Turn, completed bool) {
 	c.mu.Lock()
 	if !c.active || (c.turnID != "" && c.turnID != turn.ID) {
 		c.mu.Unlock()
@@ -505,6 +598,8 @@ func (c *codexChat) finish(turn codex.Turn) {
 			end.State = core.ChatStateRateLimited
 		}
 	}
+	known := false
+	c.meta.Estimate = nil
 	if c.usage != nil {
 		u := c.usage
 		contextWindow := int64(0)
@@ -513,26 +608,33 @@ func (c *codexChat) finish(turn codex.Turn) {
 		}
 		end.Usage = &core.ChatUsage{Model: c.model, Effort: c.effort, InputTokens: u.Last.Input, ContextWindow: contextWindow, MeasuredAt: time.Now()}
 		delta, valid := u.Total.Delta(c.meta.Usage)
-		valid = valid && !c.rerouted && (c.thread.ServiceTier == nil || *c.thread.ServiceTier == "" || *c.thread.ServiceTier == "default" || *c.thread.ServiceTier == "standard")
+		valid = valid && !c.meta.UsageBaselineLost && !c.rerouted && (c.thread.ServiceTier == nil || *c.thread.ServiceTier == "" || *c.thread.ServiceTier == "default" || *c.thread.ServiceTier == "standard")
 		c.meta.Usage = u.Total
-		c.meta.Estimate = nil
 		if valid {
 			est := c.prices.EstimateStandard(c.model, delta)
 			c.meta.Estimate = &est
-			if est.USD != nil {
+			if completed && est.USD != nil {
 				c.meta.Cost += *est.USD
-			} else {
-				c.meta.CostKnown = false
+				known = true
 			}
-		} else {
-			c.meta.CostKnown = false
 		}
-	} else {
+	}
+	c.meta.UsageBaselineLost = !completed || c.usage == nil || !c.usage.Total.Valid()
+	c.meta.TurnPending = false
+	if !known {
 		c.meta.CostKnown = false
 	}
-	if c.meta.CostKnown {
+	// The cumulative total contains known charges only; the store keeps the
+	// session's unknown-cost flag sticky independently of this turn.
+	if known {
 		v := c.meta.Cost
 		end.CostTotalUSD = &v
+	}
+	evidence := codexChatTurnUsage{TurnID: turn.ID, Model: c.model, Effort: c.effort, Completed: completed, Usage: c.usage, Estimate: c.meta.Estimate, CostKnown: known, At: time.Now()}
+	if err := appendChatUsage(c.dir, evidence); err != nil {
+		end.ErrorSummary += "; cannot save Codex turn usage"
+		c.meta.CostKnown = false
+		end.CostTotalUSD = nil
 	}
 	if err := writeChatMeta(c.dir, c.meta); err != nil {
 		end.ErrorSummary += "; cannot save Codex usage"
