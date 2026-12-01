@@ -30,8 +30,12 @@ func runUpdate(a Args) (any, error) {
 	if _, err := core.ReleaseAsset(runtime.GOOS, runtime.GOARCH); err != nil {
 		return nil, NewError(CodeInternalError, err.Error())
 	}
-	if _, download := a.Values["download-to"]; a.Bools["check"] && download {
+	_, download := a.Values["download-to"]
+	if a.Bools["check"] && download {
 		return nil, NewError(CodeUsageError, "--check と --download-to は同時に指定できません")
+	}
+	if !a.Bools["check"] && !download && a.Installation == nil {
+		return nil, NewError(CodeUsageError, "自動更新はアカウントの共通インストール（~/.local/bin/flywheel）から実行してください")
 	}
 	current, err := a.readVersion()
 	if err != nil {
@@ -70,9 +74,6 @@ func runUpdate(a Args) (any, error) {
 	if a.Bools["check"] || a.Values["download-to"] != "" || result.SameBuild {
 		text += "稼働中のバイナリ・ワークスペースは変更していません。\n"
 		return textOutput{json: result, text: text}, nil
-	}
-	if a.Installation == nil {
-		return nil, NewError(CodeUsageError, "自動更新はアカウントの共通インストール（~/.local/bin/flywheel）から実行してください")
 	}
 	record, restarted, err := applyManagedUpdate(ctx, a, client, release, current)
 	if err != nil {
