@@ -38,6 +38,7 @@ const (
 
 // Env は flow のコマンドが外界から受け取るもの（試験が差し替える）。
 type Env struct {
+	PrimaryEngine string
 	// Workspace はワークスペースの絶対パス（--workspace から直接決める）。
 	Workspace string
 	Stdout    io.Writer
@@ -78,6 +79,8 @@ func openRun(env Env, id string) (*runstate.Run, error) {
 // HARNESS_CLAUDE_BIN・HARNESS_GIT_BIN・HARNESS_GH_BIN は試験の偽の実行ファイル専用。
 func tools(eng *engine.Engine, env Env) {
 	eng.ClaudeBin = env.Getenv("HARNESS_CLAUDE_BIN")
+	eng.CodexBin = env.Getenv("FLYWHEEL_CODEX_BIN")
+	eng.Workspace = env.Workspace
 	eng.PermissionMode = env.Getenv(PermissionModeEnv)
 	eng.DelegatedRun = env.Getenv(DelegatedRunPassEnv)
 	eng.GitBin = env.Getenv("HARNESS_GIT_BIN")
@@ -88,7 +91,7 @@ func tools(eng *engine.Engine, env Env) {
 // failsOnBudget は、予算の上限で止まったら失敗で終えるフローか。下書きづくりと上げる依頼は、呼び出し元が失敗の結果を
 // 受けて扱う（上げて続ける道を持たない）。
 func failsOnBudget(name string) bool {
-	return name == SpecDraftFlow || name == reflectFlowName
+	return name == SpecDraftFlow || name == reflectFlowName || name == "reflect-codex"
 }
 
 // reopen は run を記録した定義で開き直す。ワークスペースの定義で始めた run は、実行のフォルダの写しを読み、
@@ -144,7 +147,7 @@ func Start(env Env, o StartOptions) int {
 		return ExitFailed
 	}
 	// ワークスペースの .flywheel/flows/<名前>.yaml があればそれを、無ければ埋め込んだ定義を使う（上書き〔.claude-harness/overrides/〕は読まない）。
-	def, err := resolveDefinition(env.Workspace, o.Name, layout.WorkflowDir, plugin.ScriptsDir, filepath.Join(env.Workspace, ".flywheel", "flow"))
+	def, err := resolveDefinitionForEngine(env.Workspace, o.Name, layout.WorkflowDir, plugin.ScriptsDir, filepath.Join(env.Workspace, ".flywheel", "flow"), env.PrimaryEngine)
 	if errors.Is(err, errNoDefinition) {
 		return notStarted(env, fmt.Sprintf("flow %q is neither in the workspace (%s) nor embedded", o.Name, FlowsDir(env.Workspace)))
 	}

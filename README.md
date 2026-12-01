@@ -1,6 +1,6 @@
 # flywheel
 
-自律エージェントの運用システム。課題の取り込み・計画・実作業の委譲・検証・学習のサイクルを、**システムが進行し、判断が要る箇所でだけ Claude を呼ぶ**形で回す。
+自律エージェントの運用システム。課題の取り込み・計画・実作業の委譲・検証・学習のサイクルを、**システムが進行し、判断が要る箇所でだけ選択した AI を呼ぶ**形で回す。
 
 [claude-flywheel](https://github.com/masanami/claude-flywheel)（Claude Code プラグイン）と [claude-flywheel-board](https://github.com/masanami/claude-flywheel-board)（UI）の後継となる統合システムである。
 
@@ -19,7 +19,7 @@ flywheel のエージェントの価値は、作業をこなすことよりも�
 
 **M5〔移行と切り替え〕の途中**。M1〜M4.5 は出荷済み。既存ワークスペースを新しい Flywheel へ移行し、組み込みの開発フローで利用を再開する段階（M5 S3）にある。
 
-- 現在の開発主体は Claude Code。旧 2 repo は移行・アーカイブまで保守モードで残す。
+- 既定の開発主体は Claude Code。Codex 対応の簡略フローも利用できる。旧 2 repo は移行・アーカイブまで保守モードで残す。
 - 配布はソースからのビルドと手動更新を基本とする。
 
 段階計画は [docs/architecture.md](docs/architecture.md) の §17 にある。
@@ -32,8 +32,8 @@ flywheel のエージェントの価値は、作業をこなすことよりも�
 
 - Git、Make、Go（[`go.mod`](go.mod) に指定された版）、Node.js 22.18.0 以上と npm。
 - [GitHub CLI](https://cli.github.com/)（`gh auth login` で利用対象のリポジトリにアクセスできるようにする）。
-- Claude Code（ログイン済み）と [claude-harness](https://github.com/masanami/claude-harness#インストール) プラグイン。組み込み開発フローは claude-harness 4.9.0 以上 6.0.0 未満に対応し、`claude-harness-run` が PATH に必要。プラグインとランチャーは claude-harness の README に従って導入する。
-- Codex CLI は標準フローの独立レビューに利用する場合に導入・ログインする。現在の開発主体・対話は Claude Code。Codex 主体への切り替えは未対応。
+- Claude 主体・Claude の別系統レビューには Claude Code（ログイン済み）。また、組み込みフローの機械処理には [claude-harness](https://github.com/masanami/claude-harness#インストール) プラグイン。組み込み開発フローは claude-harness 4.9.0 以上 6.0.0 未満に対応し、`claude-harness-run` が PATH に必要。プラグインとランチャーは claude-harness の README に従って導入する。
+- Codex CLI は Codex 主体または別系統のレビューを利用する場合に導入・ログインする。Codex 主体は App Server の stdio 接続（0.172.0 で確認）を使う。claude-harness の機械的な品質ゲート・CI スクリプトへの依存は現時点では残るが、Codex の簡略フローでは Claude の推論・スキルを呼ばない。
 
 ```sh
 git --version
@@ -157,6 +157,21 @@ git clone https://github.com/example/app.git "$workspace/.flywheel/repos/app"
   ]
 }
 ```
+
+### 開発主体を Codex に切り替える
+
+既存の `.flywheel/agent.json` に `"primary_engine": "codex"` を追加する（既存の設定は残す）。未指定または `"claude"` は従来どおり。Codex CLI の認証と、ワークスペースの Codex 用規約（`AGENTS.md`）を確認する。
+
+- オーケストレーターの判断点と、新しく開始する対話は Codex を使う。進行中の対話は同じ実行主体を使い、切り替えるには新しい会話を開始する。
+- 通常の `ticket-light`（簡略開発）・`reflect`（反映）は Codex 用の組み込み YAML を選ぶ。初回出荷では標準の `ticket` と `spec-draft` は Codex 未対応（暗黙に Claude を呼ばない）。Codex の環境では利用する委譲操作を `ticket-light` にする。
+- Claude でも独立レビューする場合は、委譲操作の `flow` を `ticket-light-codex-claude-review` に変更する。Claude の利用上限時は独立レビューなしの `ticket-light` を使う。
+- 独自のフロー YAML では llm ステップの `engine: codex` または `engine: claude` を明示し、モデル・effort を既存の変数で指定する。Codex 主体のワークスペースでは曖昧な旧形式の YAML を暗黙に Claude で実行しない。別の主体へ既存セッションを引き継がない。
+- `flywheel flow export ticket-light` は選択した組み込みの定義を出力する。Codex では `ticket-light-codex.yaml` になる。実行前に `flywheel flow check ticket-light` を実行する。
+- Codex の費用はトークン内訳と API Standard 単価の概算で、実請求額ではない。モデル単価は `.flywheel/provider-prices.json` で更新できる（[既定の形式・単価](internal/adapters/codex/prices.json)）。計算根拠を記録し、不明な費用は不明と表示する。非標準速度・混在モデルなど単純な換算ができない場合は不明になる。予算超過時の停止は概算で、通知の遅れによる超過を許容する。
+- Codex の権限は利用者の設定を尊重する。判断点は read-only、無人のフローステップでは実行時の追加権限確認を自動許可しない。対話ではホストから受けた許可要求を表示する。Flywheel の反映承認・機械品質ゲートは従来どおり。
+
+関連仕様: [開発主体の選択](docs/features/provider-selection.md)。
+
 
 フローの権限モードは利用者の運用方針に合わせる。この例は `default`。自動実行に必要な許可が不足する場合は、Claude Code の設定を確認する。品質ゲートは「利用先リポジトリの品質検査」の例を参考に対象ごとに設定する。詳細は [GitHub Issue 取り込み](docs/features/m2-github-issue-ingest.md)、[委譲の宣言](docs/features/m3-invoker-delegation.md)、[組み込みフロー](docs/features/flow-port.md) を参照（旧形式の記述も含むため、上記の現行形式と照合する）。
 

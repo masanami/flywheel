@@ -110,6 +110,11 @@ func TestFlowImportDirection(t *testing.T) {
 				if !underPackagePrefix(imp, modulePath) || underPackagePrefix(imp, flowImportPath) {
 					continue
 				}
+				// The provider transport is shared by invoker and the llm engine;
+				// the core/store and all other adapters remain forbidden.
+				if pkg.ImportPath == flowImportPath+"/engine" && imp == modulePath+"/internal/adapters/codex" {
+					continue
+				}
 				for _, f := range forbiddenFromFlow {
 					if underPackagePrefix(imp, f) {
 						violators = append(violators, pkg.ImportPath+" -> "+imp+" (AC-13)")

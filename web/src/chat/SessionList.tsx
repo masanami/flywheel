@@ -91,7 +91,11 @@ function SessionRow({
     <li className="chat-session" data-testid="chat-session">
       <div className="now-hint">
         <time dateTime={s.started_at}>{shortTime(s.started_at)}</time>{" "}
-        <span>{chatCost(s.cost_usd)}</span>
+        <span>
+          {chatCost(s.cost_usd)}
+          {s.engine === "codex" ? "（概算）" : ""}
+          {s.cost_unknown ? "・一部不明" : ""}
+        </span>
         {s.open ? <span> いまの会話</span> : null}
       </div>
       <div>{s.first_message}</div>

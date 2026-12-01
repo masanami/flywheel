@@ -141,19 +141,25 @@ func DefinitionHashPrefix(sum string) string {
 // state は `running`・`finished`・`cancelled`・`interrupted`。effort はステップの記録の、書いた effort（無ければ null）。
 // findings_count はステップが返した指摘の数（指摘の一覧を返さないステップは null）。
 type TaskDelegateStep struct {
-	Attempt       int64    `json:"attempt"`
+	Attempt int64 `json:"attempt"`
+
+	CostEstimated bool     `json:"cost_estimated,omitempty"`
 	CostUnknown   bool     `json:"cost_unknown"`
 	CostUSD       *float64 `json:"cost_usd"`
 	Effort        *string  `json:"effort"`
 	EndedAt       *string  `json:"ended_at"`
+
+	Engine        string   `json:"engine,omitempty"`
 	FindingsCount *int64   `json:"findings_count"`
 	Kind          string   `json:"kind"`
 	Model         *string  `json:"model"`
 	ModelsUsed    []string `json:"models_used"`
 	Outcome       *string  `json:"outcome"`
-	StartedAt     string   `json:"started_at"`
-	State         string   `json:"state"`
-	Step          string   `json:"step"`
+
+	ProviderUsage string `json:"provider_usage,omitempty"`
+	StartedAt     string `json:"started_at"`
+	State         string `json:"state"`
+	Step          string `json:"step"`
 }
 
 // TaskArtifact はタスクの実行の成果物 1 件。kind・ref・state は記録のまま、role は統合先の印（`integration`）か null。
@@ -204,7 +210,7 @@ func fromTaskDelegate(d *core.TaskDelegate) *TaskDelegate {
 	for _, sp := range d.Steps {
 		steps = append(steps, TaskDelegateStep{
 			Attempt: sp.Attempt, CostUnknown: sp.CostUnknown, CostUSD: sp.CostUSD, EndedAt: ts(sp.EndedAt), FindingsCount: sp.FindingsCount, Kind: sp.Kind, Model: sp.Model,
-			Effort: sp.Effort, ModelsUsed: append([]string{}, sp.ModelsUsed...), Outcome: sp.Outcome, StartedAt: FormatTimestamp(sp.StartedAt), State: sp.State, Step: sp.Step,
+			Engine: sp.Engine, ProviderUsage: sp.ProviderUsage, CostEstimated: sp.CostEstimated, Effort: sp.Effort, ModelsUsed: append([]string{}, sp.ModelsUsed...), Outcome: sp.Outcome, StartedAt: FormatTimestamp(sp.StartedAt), State: sp.State, Step: sp.Step,
 		})
 	}
 	return &TaskDelegate{Definition: fromTaskDelegateDefinition(d.Definition), Flow: d.Flow, RequestedKind: d.RequestedKind, RunID: d.RunID, State: string(d.State), Steps: steps, Summary: d.Summary}

@@ -91,6 +91,8 @@ func TestAdaptersNonTestImportsAreCoreAndStdlibOnly(t *testing.T) {
 				if imp != corePackagePrefix {
 					violators = append(violators, pkg.ImportPath+" -> "+imp)
 				}
+			case pkg.ImportPath == modulePath+"/internal/adapters/codex" && imp == "github.com/santhosh-tekuri/jsonschema/v6":
+				// The original output schema remains authoritative after adapting the wire schema.
 			case strings.Contains(strings.SplitN(imp, "/", 2)[0], "."):
 				violators = append(violators, pkg.ImportPath+" -> "+imp+" (non-stdlib module)")
 			}

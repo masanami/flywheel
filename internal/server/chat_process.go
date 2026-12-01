@@ -212,6 +212,7 @@ func (c *chatRunner) start(a *chatAgent, name, workDir string, inv core.ChatConv
 	defer close(p.ready)
 	conv, err := inv.StartConversation(context.Background(), core.ChatStartInput{
 		SessionID: turn.EngineSession,
+		Engine:    turn.Engine,
 		Resume:    turn.Resume,
 		Settings:  turn.Settings,
 		WorkDir:   workDir,

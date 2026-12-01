@@ -17,6 +17,7 @@ const (
 	EvRunFinished     = "run_finished"
 	EvCancelRequested = "cancel_requested"
 	EvRunCancelled    = "run_cancelled"
+	EvStepSession     = "step_session"
 	EvStepProcess     = "step_process"   // llm の子プロセスの PID（session_id を記録した step_started の後に起動するため別に記録する）
 	EvGateOpened      = "gate_opened"    // unit がゲートで止まり、ラウンドが閉じた（§4.2）
 	EvGateResolved    = "gate_resolved"  // resume / approve がゲートを解決した（actor・channel を残す。§5.3）
@@ -39,6 +40,7 @@ type Event struct {
 	RunFinished     *RunFinished     `json:"run_finished,omitempty"`
 	CancelRequested *CancelRequested `json:"cancel_requested,omitempty"`
 	RunCancelled    *RunCancelled    `json:"run_cancelled,omitempty"`
+	StepSession     *StepSession     `json:"step_session,omitempty"`
 	StepProcess     *StepProcess     `json:"step_process,omitempty"`
 	GateOpened      *GateOpened      `json:"gate_opened,omitempty"`
 	GateResolved    *GateResolved    `json:"gate_resolved,omitempty"`
@@ -211,6 +213,7 @@ type RoundStarted struct {
 
 // StepStarted はステップ実行の開始。PID は子プロセスのプロセスグループの長。
 type StepStarted struct {
+	Engine    string   `json:"engine,omitempty"`
 	Unit      string   `json:"unit"`
 	Step      string   `json:"step"`
 	Attempt   int      `json:"attempt"`
@@ -240,15 +243,17 @@ type StepProcess struct {
 
 // StepFinished はステップ実行の終了。Cancelled なら outcome は持たない。
 type StepFinished struct {
-	Unit      string          `json:"unit"`
-	Step      string          `json:"step"`
-	Attempt   int             `json:"attempt"`
-	Outcome   string          `json:"outcome,omitempty"`
-	Reserved  bool            `json:"reserved,omitempty"`
-	Output    json.RawMessage `json:"output,omitempty"`
-	ExitCode  *int            `json:"exit_code,omitempty"`
-	Error     string          `json:"error,omitempty"`
-	Cancelled bool            `json:"cancelled,omitempty"`
+	ProviderUsage string          `json:"provider_usage,omitempty"`
+	CostEstimated bool            `json:"cost_estimated,omitempty"`
+	Unit          string          `json:"unit"`
+	Step          string          `json:"step"`
+	Attempt       int             `json:"attempt"`
+	Outcome       string          `json:"outcome,omitempty"`
+	Reserved      bool            `json:"reserved,omitempty"`
+	Output        json.RawMessage `json:"output,omitempty"`
+	ExitCode      *int            `json:"exit_code,omitempty"`
+	Error         string          `json:"error,omitempty"`
+	Cancelled     bool            `json:"cancelled,omitempty"`
 	// Interrupted は runner が落ちて running のまま残った実行を、次の status / resume が打ち切った記録（§4.5）。
 	Interrupted bool `json:"interrupted,omitempty"`
 
@@ -390,4 +395,12 @@ type WorkspaceEvent struct {
 	HeadOnly bool `json:"head_only,omitempty"`
 	// MergeCommit は land が PR を宛先へ入れた後のコミット（mergeCommit.oid）。
 	MergeCommit string `json:"merge_commit,omitempty"`
+}
+
+// StepSession records a provider-generated ID before the step starts inference.
+type StepSession struct {
+	Unit      string `json:"unit"`
+	Step      string `json:"step"`
+	Attempt   int    `json:"attempt"`
+	SessionID string `json:"session_id"`
 }

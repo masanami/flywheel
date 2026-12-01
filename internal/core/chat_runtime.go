@@ -13,11 +13,16 @@ type ChatSettings struct {
 	Effort string
 }
 
-func (s ChatSettings) valid() bool {
+func (s ChatSettings) validForEngine(engine string) bool {
 	if len(s.Model) > 256 || strings.HasPrefix(s.Model, "-") || strings.ContainsFunc(s.Model, func(r rune) bool {
 		return unicode.IsControl(r) || unicode.IsSpace(r)
 	}) {
 		return false
+	}
+	if engine == "codex" {
+		// Codex advertises model-specific effort strings rather than a
+		// stable closed enumeration. Reject whitespace/control/oversize.
+		return len(s.Effort) <= 32 && !strings.HasPrefix(s.Effort, "-") && !strings.ContainsFunc(s.Effort, func(r rune) bool { return unicode.IsControl(r) || unicode.IsSpace(r) })
 	}
 	switch s.Effort {
 	case "", "low", "medium", "high", "xhigh", "max":
@@ -51,6 +56,7 @@ type ChatRateLimit struct {
 
 // ChatRuntimeInfo は会話の外で取得した、実行エンジンのモデル一覧と契約利用枠。
 type ChatRuntimeInfo struct {
+	Engine     string
 	Models     []ChatModel
 	RateLimits []ChatRateLimit
 	MeasuredAt time.Time

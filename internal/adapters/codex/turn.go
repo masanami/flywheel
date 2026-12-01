@@ -1,0 +1,316 @@
+package codex
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+)
+
+// Thread is the provider-issued conversation identity.
+type Thread struct {
+	ID string `json:"id"`
+}
+
+// ThreadResponse reports the resolved model, policy, and conversation.
+type ThreadResponse struct {
+	Thread          Thread          `json:"thread"`
+	Model           string          `json:"model"`
+	ModelProvider   string          `json:"modelProvider"`
+	ServiceTier     *string         `json:"serviceTier"`
+	ReasoningEffort *string         `json:"reasoningEffort"`
+	Sandbox         json.RawMessage `json:"sandbox"`
+	ApprovalPolicy  json.RawMessage `json:"approvalPolicy"`
+}
+
+// Turn represents a single inference turn and its terminal status.
+type Turn struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+	Error  *struct {
+		Message        string          `json:"message"`
+		CodexErrorInfo json.RawMessage `json:"codexErrorInfo"`
+	} `json:"error"`
+}
+
+// TurnResponse is the result of starting a turn.
+type TurnResponse struct {
+	Turn Turn `json:"turn"`
+}
+
+// TokenUsage holds the latest and cumulative provider token counts.
+type TokenUsage struct {
+	Last               Usage  `json:"last"`
+	Total              Usage  `json:"total"`
+	ModelContextWindow *int64 `json:"modelContextWindow"`
+}
+
+// TurnEvent represents event fields used by the shared turn runner.
+type TurnEvent struct {
+	ThreadID   string     `json:"threadId"`
+	TurnID     string     `json:"turnId"`
+	Turn       Turn       `json:"turn"`
+	TokenUsage TokenUsage `json:"tokenUsage"`
+	Item       struct {
+		Type  string `json:"type"`
+		Text  string `json:"text"`
+		Phase string `json:"phase"`
+	} `json:"item"`
+	ToModel string `json:"toModel"`
+}
+
+// OpenThread starts or resumes the specified provider thread.
+func (c *Client) OpenThread(ctx context.Context, params map[string]any, resumeID string) (ThreadResponse, error) {
+	var out ThreadResponse
+	method := "thread/start"
+	if resumeID != "" {
+		method = "thread/resume"
+		params["threadId"] = resumeID
+	}
+	err := c.Call(ctx, method, params, &out)
+	if err == nil && (out.Thread.ID == "" || (resumeID != "" && out.Thread.ID != resumeID)) {
+		err = errors.New("codex: missing or mismatched thread ID")
+	}
+	return out, err
+}
+
+// StartTurn sends one user input with optional model, effort and output schema.
+func (c *Client) StartTurn(ctx context.Context, threadID, text, model, effort string, schema json.RawMessage) (Turn, error) {
+	params := map[string]any{"threadId": threadID, "input": []map[string]string{{"type": "text", "text": text}}}
+	if model != "" {
+		params["model"] = model
+	}
+	if effort != "" {
+		params["effort"] = effort
+	}
+	if len(schema) > 0 {
+		params["outputSchema"] = schema
+	}
+	var out TurnResponse
+	err := c.Call(ctx, "turn/start", params, &out)
+	if err == nil && out.Turn.ID == "" {
+		err = errors.New("codex: missing turn ID")
+	}
+	return out.Turn, err
+}
+
+// Interrupt requests cancellation of the active turn.
+func (c *Client) Interrupt(ctx context.Context, threadID, turnID string) error {
+	return c.Call(ctx, "turn/interrupt", map[string]string{"threadId": threadID, "turnId": turnID}, nil)
+}
+
+// RunOptions is for unattended single-turn work. Server requests are declined;
+// a caller needing human approval should use the conversation interface instead.
+type RunOptions struct {
+	ThreadParams map[string]any
+	ResumeID     string
+	Prompt       string
+	Model        string
+	Effort       string
+	Schema       json.RawMessage
+	Prices       PriceTable
+	BudgetUSD    float64
+	// PreviousUsage is the last cumulative count for this thread if resuming.
+	PreviousUsage *Usage
+	// OnThread persists the provider-issued thread ID before sending a turn.
+	OnThread func(ThreadResponse) error
+	// OnEvent receives raw notifications for audit logging.
+	OnEvent func(Message) error
+}
+
+// RunResult contains the actual thread, usage, structured response and outcome.
+type RunResult struct {
+	Thread         ThreadResponse `json:"thread"`
+	Turn           Turn           `json:"turn"`
+	Text           string         `json:"text"`
+	Usage          *TokenUsage    `json:"usage,omitempty"`
+	Estimate       *Estimate      `json:"estimate,omitempty"`
+	BudgetExceeded bool           `json:"budget_exceeded"`
+}
+
+// Run performs unattended structured work, preserving terminal status and accounting.
+func (c *Client) Run(ctx context.Context, opt RunOptions) (RunResult, error) {
+	var r RunResult
+	prepared, err := prepareSchema(opt.Schema)
+	if err != nil {
+		return r, fmt.Errorf("codex output schema: %w", err)
+	}
+	if err := c.Initialize(ctx); err != nil {
+		return r, err
+	}
+	params := opt.ThreadParams
+	if params == nil {
+		params = map[string]any{}
+	}
+	if opt.Model != "" {
+		params["model"] = opt.Model
+	}
+	if params["sandbox"] == "read-only" {
+		if err := c.restrictReadOnlyTools(ctx, params); err != nil {
+			return r, err
+		}
+	}
+	if opt.Effort != "" {
+		config, ok := params["config"].(map[string]any)
+		if !ok {
+			config = map[string]any{}
+		}
+		config["model_reasoning_effort"] = opt.Effort
+		params["config"] = config
+	}
+	thread, err := c.OpenThread(ctx, params, opt.ResumeID)
+	if err != nil {
+		return r, err
+	}
+	r.Thread = thread
+	if params["sandbox"] == "read-only" {
+		var effective struct {
+			Type          string `json:"type"`
+			NetworkAccess bool   `json:"networkAccess"`
+		}
+		if json.Unmarshal(thread.Sandbox, &effective) != nil || effective.Type != "readOnly" || effective.NetworkAccess || string(thread.ApprovalPolicy) != `"never"` {
+			return r, errors.New("codex did not apply the requested read-only sandbox and permission policy")
+		}
+	}
+	if opt.OnThread != nil {
+		if err := opt.OnThread(thread); err != nil {
+			return r, err
+		}
+	}
+	var wire json.RawMessage
+	if prepared != nil {
+		wire = prepared.wire
+	}
+	turn, err := c.StartTurn(ctx, thread.Thread.ID, opt.Prompt, opt.Model, opt.Effort, wire)
+	if err != nil {
+		return r, err
+	}
+	r.Turn = turn
+	model := thread.Model
+	knownModel := model != "" && (thread.ServiceTier == nil || *thread.ServiceTier == "" || *thread.ServiceTier == "default" || *thread.ServiceTier == "standard")
+	activeCtx := ctx
+	stopResult := make(chan error, 1)
+	for {
+		select {
+		case <-activeCtx.Done():
+			return r, activeCtx.Err()
+		case err := <-stopResult:
+			if err != nil {
+				return r, fmt.Errorf("codex: interrupt: %w", err)
+			}
+		case m, ok := <-c.Events():
+			if !ok {
+				return r, c.Err()
+			}
+			if opt.OnEvent != nil {
+				if err := opt.OnEvent(m); err != nil {
+					return r, err
+				}
+			}
+			if len(m.ID) > 0 {
+				switch m.Method {
+				case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
+					err = c.Answer(m.ID, map[string]string{"decision": "decline"})
+				default:
+					err = c.Reject(m.ID)
+				}
+				if err != nil {
+					return r, err
+				}
+				continue
+			}
+			var ev TurnEvent
+			if err := json.Unmarshal(m.Params, &ev); err != nil {
+				if m.Method == "thread/tokenUsage/updated" || m.Method == "turn/completed" || m.Method == "item/completed" {
+					return r, err
+				}
+				continue
+			}
+			if ev.ThreadID != thread.Thread.ID || (ev.TurnID != "" && ev.TurnID != turn.ID) {
+				continue
+			}
+			switch m.Method {
+			case "model/rerouted":
+				// Cumulative usage is no longer attributable to one model.
+				knownModel = false
+				r.Estimate = nil
+			case "thread/tokenUsage/updated":
+				r.Usage = &ev.TokenUsage
+				if knownModel {
+					u := ev.TokenUsage.Total
+					valid := u.Valid()
+					if opt.ResumeID != "" {
+						if opt.PreviousUsage == nil {
+							valid = false
+						} else {
+							u, valid = u.Delta(*opt.PreviousUsage)
+						}
+					}
+					if valid {
+						e := opt.Prices.EstimateStandard(model, u)
+						r.Estimate = &e
+					} else {
+						r.Estimate = nil
+					}
+				}
+				if !r.BudgetExceeded && opt.BudgetUSD > 0 && r.Estimate != nil && r.Estimate.USD != nil && *r.Estimate.USD >= opt.BudgetUSD {
+					r.BudgetExceeded = true
+					interruptCtx, stopCancel := context.WithTimeout(ctx, 15*time.Second)
+					defer stopCancel()
+					activeCtx = interruptCtx
+					go func() { stopResult <- c.Interrupt(interruptCtx, thread.Thread.ID, turn.ID) }()
+				}
+			case "item/completed":
+				if ev.Item.Type == "collabToolCall" {
+					// Child thread usage is not attributable to the root estimate.
+					knownModel = false
+					r.Estimate = nil
+				}
+				if ev.Item.Type == "agentMessage" && (ev.Item.Phase == "final_answer" || ev.Item.Phase == "") {
+					r.Text = ev.Item.Text
+				}
+			case "turn/completed":
+				if ev.Turn.ID != turn.ID {
+					continue
+				}
+				r.Turn = ev.Turn
+				if ev.Turn.Status != "completed" && !r.BudgetExceeded {
+					if ev.Turn.Error != nil {
+						return r, errors.New(ev.Turn.Error.Message)
+					}
+					return r, fmt.Errorf("codex turn ended: %s", ev.Turn.Status)
+				}
+				if prepared != nil && !r.BudgetExceeded {
+					text, err := prepared.normalizeAndCheck(r.Text)
+					if err != nil {
+						return r, fmt.Errorf("codex structured output does not satisfy Flywheel schema: %w", err)
+					}
+					r.Text = text
+				}
+				return r, nil
+			}
+		}
+	}
+}
+
+// TelemetryEvent only retains usage and turn lifecycle information. Tool
+// arguments and tool results can contain sensitive workspace data.
+func TelemetryEvent(m Message) bool {
+	switch m.Method {
+	case "thread/tokenUsage/updated", "model/rerouted", "turn/started", "turn/completed":
+		return true
+	default:
+		return false
+	}
+}
+
+// Metadata excludes the user/model text and error payload. The structured
+// output and error are recorded separately by the caller.
+func (r RunResult) Metadata() RunResult {
+	r.Text = ""
+	r.Turn.Error = nil
+	r.Thread.Sandbox = nil
+	r.Thread.ApprovalPolicy = nil
+	return r
+}

@@ -19,6 +19,9 @@ import (
 // 異常終了・不正な出力は、error ではなく core.JudgmentLaunchOutput.Result で
 // 表す（§結果の判別）。
 func (l *Launcher) InvokeJudgment(ctx context.Context, in core.JudgmentLaunchInput) (core.JudgmentLaunchOutput, error) {
+	if in.Engine == "codex" || (in.Engine == "" && l.Engine() == "codex") {
+		return l.invokeCodexJudgment(ctx, in)
+	}
 	claudePath, lookErr := l.look("claude")
 	if lookErr != nil {
 		// Available() の事前チェックの後でも、TOCTOU で claude が消えることは

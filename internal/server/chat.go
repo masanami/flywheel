@@ -92,10 +92,6 @@ func chatMessagesHandler(c *chatRunner) http.HandlerFunc {
 			writeError(w, http.StatusServiceUnavailable, CodeEngineUnavailable, "対話の実行エンジンが組み込まれていない")
 			return
 		}
-		if err := inv.Available(r.Context()); err != nil {
-			writeError(w, http.StatusServiceUnavailable, CodeEngineUnavailable, err.Error())
-			return
-		}
 		a := c.agent(name)
 		a.op.Lock()
 		defer a.op.Unlock()
@@ -113,8 +109,28 @@ func chatMessagesHandler(c *chatRunner) http.HandlerFunc {
 		workDir := st.Workspace()
 		// 宣言が読めない（無くした項目が残っている場合を含む）まま欄を動かさない。起動したままのプロセスが
 		// あっても、発言のたびに確かめる。
-		if _, err := core.LoadAgentDeclaration(workDir); err != nil {
+		decl, err := core.LoadAgentDeclaration(workDir)
+		if err != nil {
 			writeCoreError(w, err)
+			return
+		}
+		engine := decl.Engine()
+		if current, err := st.CurrentChatEngine(r.Context()); err != nil {
+			writeCoreError(w, err)
+			return
+		} else if current != "" {
+			engine = current
+		}
+		var availableErr error
+		if provider, ok := inv.(interface {
+			AvailableForEngine(context.Context, string) error
+		}); ok {
+			availableErr = provider.AvailableForEngine(r.Context(), engine)
+		} else {
+			availableErr = inv.Available(r.Context())
+		}
+		if availableErr != nil {
+			writeError(w, http.StatusServiceUnavailable, CodeEngineUnavailable, availableErr.Error())
 			return
 		}
 		var viewing *core.ChatViewing
@@ -125,7 +141,7 @@ func chatMessagesHandler(c *chatRunner) http.HandlerFunc {
 		if req.Settings != nil {
 			settings = &core.ChatSettings{Model: req.Settings.Model, Effort: req.Settings.Effort}
 		}
-		turn, err := st.PostChatMessageWithSettings(r.Context(), req.Text, viewing, settings)
+		turn, err := st.PostChatMessageWithEngine(r.Context(), req.Text, viewing, settings, decl.Engine())
 		if err != nil {
 			if errors.Is(err, core.ErrChatReplying) {
 				writeError(w, http.StatusConflict, CodeConflict, err.Error())

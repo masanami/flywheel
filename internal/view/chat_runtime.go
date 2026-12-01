@@ -33,6 +33,7 @@ type ChatRateLimit struct {
 
 // ChatRuntimeInfo は会話と別に取得したモデル一覧・契約利用枠。
 type ChatRuntimeInfo struct {
+	Engine     string          `json:"engine,omitempty"`
 	MeasuredAt string          `json:"measured_at"`
 	Models     []ChatModel     `json:"models"`
 	RateLimits []ChatRateLimit `json:"rate_limits"`
@@ -41,7 +42,7 @@ type ChatRuntimeInfo struct {
 // FromChatRuntimeInfo は実行エンジンの情報を画面用に変換する。
 func FromChatRuntimeInfo(info core.ChatRuntimeInfo) ChatRuntimeInfo {
 	out := ChatRuntimeInfo{
-		MeasuredAt: FormatTimestamp(info.MeasuredAt),
+		Engine: info.Engine, MeasuredAt: FormatTimestamp(info.MeasuredAt),
 		Models:     make([]ChatModel, 0, len(info.Models)),
 		RateLimits: make([]ChatRateLimit, 0, len(info.RateLimits)),
 	}

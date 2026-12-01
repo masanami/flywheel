@@ -71,11 +71,12 @@ func RunResultValues() []RunResult {
 // CostSource は run.cost_source の閉集合（費用の出所）。
 type CostSource = costSource
 
-// CostSource の3値。
+// CostSource の値。
 const (
-	CostSourceReported CostSource = costSourceReported
-	CostSourceDelta    CostSource = costSourceDelta
-	CostSourceUnknown  CostSource = costSourceUnknown
+	CostSourceReported  CostSource = costSourceReported
+	CostSourceDelta     CostSource = costSourceDelta
+	CostSourceUnknown   CostSource = costSourceUnknown
+	CostSourceEstimated CostSource = costSourceEstimated
 )
 
 // JudgmentPoint は判断点 J1〜J6・J8・J10・SV の閉集合（J7 は無い。J9 は過去の run を読むためにだけ内部に残す）。
@@ -118,6 +119,11 @@ var ErrRunInProgress = errActiveRunExists
 // 判断の呼び出し1回ぶんの起動情報（②の入力）。ストアのハンドルは含まない
 // （internal/invoker はストアを import しない＝import の向き）。
 type JudgmentLaunchInput struct {
+	Engine                string
+	PreviousProviderUsage string
+	// OnProviderSession persists an engine-issued session ID before inference.
+	OnProviderSession func(string) error `json:"-"`
+
 	// SessionID は、この run が実際に使うセッションのID（小文字UUID）。
 	// 新規セッションならRunJudgmentが①で採番した値、--resumeなら再開元の
 	// runのsession_idそのもの（core が一意に決め、invoker には常にこの
@@ -185,6 +191,9 @@ type JudgmentDataSection struct {
 // （reported/delta/unknown）は RunJudgment が直前の run の費用と突き合わせて
 // 決める（invoker はストアを持たず、直前の run の費用を知らない）。
 type JudgmentLaunchOutput struct {
+	EstimatedCostUSD *float64
+	ProviderUsage    string
+
 	// Result は§結果の判別の表（invoker が上から評価して決める）。
 	Result RunResult
 	// SessionIDReturned は返り値の session_id（得られなければ空文字列）。
@@ -338,8 +347,45 @@ func (s *Store) RunJudgment(ctx context.Context, in RunJudgmentInput) (*RunJudgm
 	// invoker が起動できるか（PATHにclaudeがあるか）を、何も記録・変更する前に
 	// 確かめる（AC「PATHにclaudeが無い環境でclassify --autoを実行すると、
 	// 終了コード2・invoker_unavailableで終わり、ストアが変わらない」）。
-	if err := in.Invoker.Available(ctx); err != nil {
-		return nil, err
+	engine := "claude"
+	if p, ok := in.Invoker.(interface{ Engine() string }); ok {
+		engine = p.Engine()
+	}
+	if in.ResumeFromRunID != nil {
+		rid, ok := parseRunID(*in.ResumeFromRunID)
+		if !ok {
+			return nil, ErrValidation
+		}
+		if err := s.db.Read(ctx, func(tx *sql.Tx) error {
+			prev, err := loadRunByID(ctx, tx, rid)
+			if err != nil {
+				return err
+			}
+			if prev == nil || prev.SessionID == "" || prev.ChallengeID != formatChallengeID(cid) {
+				return ErrValidation
+			}
+			engine = prev.Engine
+			if engine == "" {
+				engine = "claude"
+			}
+			return nil
+		}); err != nil {
+			return nil, classifyReadWriteErr(err)
+		}
+	}
+	if engine != "claude" && engine != "codex" {
+		return nil, ErrValidation
+	}
+	var availableErr error
+	if p, ok := in.Invoker.(interface {
+		AvailableForEngine(context.Context, string) error
+	}); ok {
+		availableErr = p.AvailableForEngine(ctx, engine)
+	} else {
+		availableErr = in.Invoker.Available(ctx)
+	}
+	if availableErr != nil {
+		return nil, availableErr
 	}
 
 	// 次にストアを開いたコマンドが中断した run を回収する、という規則を
@@ -363,6 +409,8 @@ func (s *Store) RunJudgment(ctx context.Context, in RunJudgmentInput) (*RunJudgm
 	// resumeSessionID をそのまま session_id として記録する（新規に採番
 	// しない）。
 	var sessionID string
+
+	var previousProviderUsage string
 	var isResume bool
 	var resumeFromRunIDInt *int64
 	var prevReportedMicros *int64
@@ -442,13 +490,19 @@ func (s *Store) RunJudgment(ctx context.Context, in RunJudgmentInput) (*RunJudgm
 				return ErrValidation
 			}
 			isResume = true
+			if prev.Engine != "" {
+				engine = prev.Engine
+			} else {
+				engine = "claude"
+			}
+			previousProviderUsage = prev.ProviderUsage
 			sessionID = prev.SessionID
 			resumeFromRunIDInt = &rid
 			if prev.ReportedTotalCostUSD != nil {
 				v := *prev.ReportedTotalCostUSD
 				prevReportedMicros = &v
 			}
-		} else {
+		} else if engine == "claude" {
 			sid, err := newLowercaseUUIDv4()
 			if err != nil {
 				return fmt.Errorf("%w: generate session id: %w", ErrStoreError, err)
@@ -459,6 +513,7 @@ func (s *Store) RunJudgment(ctx context.Context, in RunJudgmentInput) (*RunJudgm
 		row, err := insertRun(ctx, tx, cid, insertRunInput{
 			CycleID:          cycleIDInt,
 			Kind:             runKindJudgment,
+			Engine:           engine,
 			Judgment:         in.Judgment,
 			ChallengeVersion: challengeVersion,
 			PlanVersion:      in.PlanVersion,
@@ -493,6 +548,20 @@ func (s *Store) RunJudgment(ctx context.Context, in RunJudgmentInput) (*RunJudgm
 	runIDDisplay := formatRunID(runIDInt)
 
 	launchIn := JudgmentLaunchInput{
+		Engine: engine, PreviousProviderUsage: previousProviderUsage,
+		OnProviderSession: func(id string) error {
+			if id == "" {
+				return ErrValidation
+			}
+			err := s.db.Write(context.WithoutCancel(ctx), func(tx *sql.Tx) error {
+				_, err := tx.ExecContext(context.WithoutCancel(ctx), `UPDATE run SET session_id = ? WHERE id = ?`, id, runIDInt)
+				return err
+			})
+			if err == nil {
+				sessionID = id
+			}
+			return err
+		},
 		SessionID:    sessionID,
 		IsResume:     isResume,
 		Judgment:     in.Judgment,
@@ -539,6 +608,9 @@ func (s *Store) RunJudgment(ctx context.Context, in RunJudgmentInput) (*RunJudgm
 	}
 
 	costMicros, costSource := computeRunCost(result, output.ReportedTotalCostUSD, isResume, prevReportedMicros, maxBudgetMicros)
+	if output.EstimatedCostUSD != nil && result != RunResultLaunchFailed && *output.EstimatedCostUSD >= 0 {
+		costMicros, costSource = usdToMicros(*output.EstimatedCostUSD), CostSourceEstimated
+	}
 
 	var reportedPtr *int64
 	if output.ReportedTotalCostUSD != nil {
@@ -571,6 +643,11 @@ func (s *Store) RunJudgment(ctx context.Context, in RunJudgmentInput) (*RunJudgm
 				`UPDATE run SET session_id = ?, session_id_mismatch = 1 WHERE id = ?`,
 				sessionIDReturned, runIDInt,
 			); err != nil {
+				return err
+			}
+		}
+		if output.ProviderUsage != "" {
+			if _, err := tx.ExecContext(recordCtx, `UPDATE run SET provider_usage = ? WHERE id = ?`, output.ProviderUsage, runIDInt); err != nil {
 				return err
 			}
 		}

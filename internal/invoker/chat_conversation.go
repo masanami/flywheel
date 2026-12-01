@@ -64,6 +64,9 @@ func (l *Launcher) StartConversation(ctx context.Context, in core.ChatStartInput
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if in.Engine == "codex" {
+		return l.startCodexConversation(ctx, in, ev)
+	}
 	claudePath, err := l.look("claude")
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w: %s", core.ErrChatEngineNotFound, ErrClaudeNotFound, err.Error())

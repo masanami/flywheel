@@ -19,6 +19,8 @@ import (
 // 2026-09-28 親: 周の外で記録された run。例えば #83 より前の記録）なら nil、
 // そうでなければその周（cycle）の上限額（USD）。
 type Run struct {
+	Engine         string
+	ProviderUsage  string
 	ID             string
 	Kind           RunKind
 	Judgment       JudgmentPoint
@@ -152,6 +154,7 @@ func (s *Store) ListRunsWithoutReap(ctx context.Context, opt RunListOptions) ([]
 
 func toPublicRun(r *runRow, cycleBudgetsMicros map[int64]int64) Run {
 	pub := Run{
+		Engine: r.Engine, ProviderUsage: r.ProviderUsage,
 		ID:           r.ID,
 		Kind:         r.Kind,
 		Judgment:     r.Judgment,

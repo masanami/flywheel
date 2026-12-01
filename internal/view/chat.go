@@ -87,7 +87,9 @@ type ChatSessionChallenge struct {
 type ChatSessionSummary struct {
 	Challenges          []ChatSessionChallenge `json:"challenges"`
 	ClosedAt            *string                `json:"closed_at"`
+	CostUnknown         bool                   `json:"cost_unknown,omitempty"`
 	CostUSD             float64                `json:"cost_usd"`
+	Engine              string                 `json:"engine,omitempty"`
 	FirstMessage        string                 `json:"first_message"`
 	ID                  string                 `json:"id"`
 	Open                bool                   `json:"open"`
@@ -139,7 +141,10 @@ type ChatMessage struct {
 // ChatResponse は `GET …/chat` の成功の形。会話が無ければ session_id・started_at は null で、messages は空。
 // cost_usd は会話の費用の合計。
 type ChatResponse struct {
-	CostUSD   float64       `json:"cost_usd"`
+	CostUnknown bool    `json:"cost_unknown,omitempty"`
+	CostUSD     float64 `json:"cost_usd"`
+
+	Engine    string        `json:"engine,omitempty"`
 	Messages  []ChatMessage `json:"messages"`
 	SessionID *string       `json:"session_id"`
 	Settings  *ChatSettings `json:"settings,omitempty"`
@@ -173,6 +178,8 @@ func FromChat(c *core.Chat) ChatResponse {
 		out.State = ChatStateReplying
 	}
 	if c.Session != nil {
+		out.Engine = c.Session.Engine
+		out.CostUnknown = c.Session.CostUnknown
 		id, at := c.Session.EngineSession, FormatTimestamp(c.Session.StartedAt)
 		out.SessionID, out.StartedAt = &id, &at
 		if c.Session.Settings != (core.ChatSettings{}) {
@@ -237,7 +244,7 @@ func fromChatPrompts(ps []core.ChatPrompt) []ChatPrompt {
 func FromChatSessions(sessions []core.ChatSessionSummary) ChatSessionsResponse {
 	out := ChatSessionsResponse{Sessions: make([]ChatSessionSummary, 0, len(sessions))}
 	for _, s := range sessions {
-		v := ChatSessionSummary{
+		v := ChatSessionSummary{Engine: s.Engine, CostUnknown: s.CostUnknown,
 			Challenges: make([]ChatSessionChallenge, 0, len(s.Challenges)), CostUSD: s.CostUSD, FirstMessage: s.FirstMessage,
 			ID: s.EngineSession, Open: s.Open, StartedAt: FormatTimestamp(s.StartedAt), TranscriptAvailable: s.TranscriptAvailable,
 		}
