@@ -20,7 +20,7 @@ flywheel のエージェントの価値は、作業をこなすことよりも�
 **M5〔移行と切り替え〕の途中**。M1〜M4.5 は出荷済み。既存ワークスペースを新しい Flywheel へ移行し、組み込みの開発フローで利用を再開する段階（M5 S3）にある。
 
 - 現在の開発主体は Claude Code。旧 2 repo は移行・アーカイブまで保守モードで残す。
-- 配布はソースからのビルドと手動更新を基本とする。
+- 配布版が用意されるまではソースからのビルドと手動更新を基本とする。配布・導入・更新の簡便化は [#1465](https://github.com/masanami/flywheel/issues/1465) で進める。
 
 段階計画は [docs/architecture.md](docs/architecture.md) の §17 にある。
 
@@ -48,6 +48,18 @@ claude-harness-run --plugin-root
 Git のコミット作成用に利用者名・メールアドレスも設定しておく。Claude Code のツール許可は各利用者の設定に従う。
 
 ### 2. Flywheel のインストール
+
+#### ビルド済み配布版を使う場合
+
+GitHub Releases に公開済みの安定版がある場合は、Flywheel 本体の clone・Go・Node.js なしで導入できる。対応する配布物は macOS / Linux の arm64 / amd64。GitHub CLI と必要な実行時の接続ツールは別途用意する。
+
+```sh
+installer="$(mktemp -d)" && gh release download --repo github.com/masanami/flywheel --pattern install-flywheel.sh --dir "$installer" && sh "$installer/install-flywheel.sh"
+```
+
+インストール先は既定で `~/.local/bin/flywheel`。既存のファイルを上書きしない。特定の配布版はインストーラーの `--version vX.Y.Z`、別の場所は `--bin-dir <dir>` で指定できる。配布物の SHA-256 とコミットを照合してから配置する。公開済み配布版がなければ次のソースビルド手順を使う。
+
+#### ソースからビルドする場合
 
 Flywheel 本体の clone は運用ワークスペースとは別のディレクトリに置く。
 
@@ -193,6 +205,17 @@ flywheel serve
 
 ### 5. 更新する
 
+配布版の確認・取得ができる Flywheel では、以下のコマンドで稼働中のバイナリやストアに触れずに新しい候補を用意できる。
+
+```sh
+flywheel update --check
+candidate="$(mktemp -d)"
+flywheel update --download-to "$candidate"
+"$candidate/flywheel" version
+```
+
+既定は GitHub Releases の最新安定版。`--version vX.Y.Z` で明示的な版を指定できる。候補は起動せず、SHA-256・ビルドコミット・対象 OS / CPU を検証する。**この段階の `update` は確認・取得までで、運用版の置換・停止・再起動・データ移行は行わない。** 更新の適用は以下の保全・停止手順が必要。自動で安全に切り替える機能は #1465 の後続の範囲。
+
 運用中のバイナリを置き換える前にサイクルや実行中の委譲を終了させ、サーバーを停止する。既存ワークスペースごとに古いバイナリでストアを書き出し、設定・DB・必要な実行途中の成果物も保全する。例えば:
 
 ```sh
@@ -201,7 +224,7 @@ flywheel export --workspace "$workspace" --out "$workspace/.flywheel/export-befo
 
 各バックアップは既存の書き出しを上書きしない別名で保存し、Git の追跡対象にしない。更新先の版より古いストアは自動移行され、新しい版のストアは古いバイナリで開けない。戻すために旧バイナリと更新前のデータをセットで保存する。
 
-Flywheel 本体の clone で以下を実行する。
+配布版の候補を取得した場合は、停止・保全後に確認済みの候補を既存のインストール先へ配置する（旧バイナリを残す）。ソースビルドを使う場合は Flywheel 本体の clone で以下を実行する。
 
 ```sh
 git pull --ff-only

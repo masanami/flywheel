@@ -61,6 +61,7 @@ func loadJSONContract(_ *testing.T) jsonContract {
 			"task mark-done":     {contractKeys("task")},
 			"unbind":             {contractKeys("challenge")},
 			"verify":             {contractKeys("challenge")},
+			"update":             {contractKeys("available_commit available_tag current_commit same_build"), contractKeys("available_commit available_tag current_commit same_build staged_binary")},
 			"version":            {contractKeys("commit modified schema_version time")},
 			"withdraw":           {contractKeys("challenge")},
 		},

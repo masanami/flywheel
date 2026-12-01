@@ -47,6 +47,7 @@ var worklogReadOnlyCommands = map[string]bool{
 	"list":    true,
 	"status":  true,
 	"version": true,
+	"update":  true,
 	"log":     true,
 	// followup list（S2b）は読み取りだけ。
 	"followup list": true,
