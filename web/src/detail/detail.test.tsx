@@ -1089,6 +1089,42 @@ it("AC-128: 通したコンフリクトの解消が 0 件なら、課題の詳�
 });
 
 // 画面のボタンで選ぶだけの回答（区切り S4d-2 の T5）。課題の詳細の待ちの所の、保留ごとの枠。
+it("保留のAI報告の提案と実際に答えられる操作を区別する", async () => {
+  const { root } = await open(
+    show({
+      actions: ["answer_question"],
+      holds: [
+        hold({
+          question:
+            "判断に必要な報告:\n\n> 対象外の画面にも不具合がある。\n> 案A: 今回直す。\n> 案B: 別タスクにする。\n> 推奨: 案A（再発防止）。\n\nfollow-decision に具体的な指示を添える。\n\n操作の詳細: design-deviation",
+          options: [
+            {
+              id: "o1",
+              label: "follow-decision",
+              description: "",
+              button: true,
+            },
+            { id: "o2", label: "abort", description: "", button: true },
+          ],
+          check: "decision",
+        }),
+      ],
+    }),
+  );
+  const question = q(root).getByTestId("hold-question");
+  const report = question.querySelector("blockquote");
+  expect(report).toHaveTextContent("案A: 今回直す。");
+  expect(report).toHaveTextContent("推奨: 案A（再発防止）。");
+  expect(question.textContent?.indexOf("推奨")).toBeLessThan(
+    question.textContent?.indexOf("design-deviation") ?? 0,
+  );
+  expect(
+    q(root)
+      .getAllByTestId("hold-option-button")
+      .map((button) => button.textContent),
+  ).toEqual(["follow-decision", "abort"]);
+});
+
 const buttonOpts = [
   { id: "a", label: "案 A", description: "A の説明", button: true },
   { id: "b", label: "案 B", description: "", button: true },

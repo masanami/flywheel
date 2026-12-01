@@ -98,7 +98,7 @@ steps:
       pass:      self-review                        # セルフレビューは実装のステップの外のレビューのステップで行う（省けない）
       skip:      self-review                        # I7: 未検証は pull-request が本文に明記する。skip でもレビューは省けない
       failure:   { fail: quality_gate }             # W2: 初回 failure は再委譲しない
-      deviation: { gate: design-deviation }         # I8
+      deviation: { gate: design-deviation, detail: $steps.implement.deviation_report }         # I8
 
   self-review:                                      # レビューのステップ。レビュアーを並べて呼び、指摘を返す（直さない）
     kind: llm
@@ -135,7 +135,7 @@ steps:
     on:
       pass:      self-review
       failure:   { fail: quality_gate }
-      deviation: { gate: design-deviation }         # W3: 逸脱は再試行しない
+      deviation: { gate: design-deviation, detail: $steps.self-review-fix.deviation_report }         # W3: 逸脱は再試行しない
 
   fix:                                              # W1: スコープ付き修正（Step a〜e を開始しない）
     kind: llm
@@ -151,7 +151,7 @@ steps:
     on:
       pass:      self-review                        # 直した後もレビューのステップを通す
       failure:   { fail: quality_gate }
-      deviation: { gate: design-deviation }         # W3: 逸脱は再試行しない
+      deviation: { gate: design-deviation, detail: $steps.fix.deviation_report }         # W3: 逸脱は再試行しない
 
   commit:
     kind: llm
@@ -323,13 +323,17 @@ steps:
     on:
       pushed:      quality                          # R4: respond が自分で push した後（強制しない）。quality → publish（既存の PR なので updated）→ ci（#339）。quality を省く上書き（pushed: ci）でも、コミットは返す時点で PR のブランチに在る
       no_change:   review
-      needs_human: { gate: review-human }           # R2 qcFailed・R3 design_change/critical
+      needs_human: { gate: review-human, detail: $steps.respond.human_question }           # R2 qcFailed・R3 design_change/critical
 
   review-human:
     kind: gate
     type: input
     decider: human                                  # R2・R3 を 1 つのゲートのまま扱う（N2 で決定。PR-5 までに見直す）
-    requested_action: レビュー対応で人の判断が要る（内容は respond の出力を参照）
+    requested_action: |-
+      レビュー対応・統合で人の判断が必要です。
+      - respond: レビュー対応を続ける。報告中の案に沿った具体的な指示が必要なら添え書きに伝えてください。
+      - abort: この実行を中止する。
+      報告が表示されない場合は実行記録を確認し、判断に必要な情報がそろうまでは続行しないでください。
     inputs: [respond, abort]
     on:
       respond: { goto: respond, with: { note: $gate.note }, note: optional }   # #377: 人の判断・マージできなかった理由の添え書きも respond へ
@@ -351,7 +355,7 @@ steps:
     output: schemas/merge-result.json
     budget_usd: 3
     timeout: 30m
-    on: { merged: cleanup, blocked: { gate: review-human } }
+    on: { merged: cleanup, blocked: { gate: review-human, detail: $steps.merge.summary } }
 
   human-merge:                                      # R5: 既定ブランチへのマージは runtime が行わない
     kind: gate
@@ -366,7 +370,11 @@ steps:
     kind: gate
     type: input
     decider: human                                  # Q9: input 型の human ゲートは TTY 必須（§5.3）
-    requested_action: クリティカル設計の逸脱を検知（implement / fix の deviation_report を参照）
+    requested_action: |-
+      設計・要件・作業範囲について人の判断が必要です。
+      - follow-decision: オーナーが決めた方針で修正を続ける。報告中のどの案にするか、具体的な指示を添え書きに伝えてください。
+      - abort: この実行を中止する。
+      報告が表示されない場合は実行記録を確認し、判断に必要な情報がそろうまでは続行しないでください。
     inputs: [follow-decision, abort]
     on:
       follow-decision: { goto: fix, with: { failure: $gate.note } }  # 人の指示文を修正ステップへ

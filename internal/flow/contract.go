@@ -416,8 +416,14 @@ func gateAction(runID string, w waitingView) *requestedAction {
 	}
 	where := fmt.Sprintf("gate %s, unit %s", w.Gate, w.Unit)
 	lead := w.RequestedAction
-	if w.Detail != "" {
-		// 開き直した理由（gate_opened.detail）を、定義の固定の文（先頭の文）の後ろに足す。
+	if detail := strings.TrimSpace(w.Detail); detail != "" && w.RequiresTTY {
+		// 人への判断依頼では、当該遷移の報告を先に見せる。引用して、報告内の案と定義の
+		// 操作（inputs）の一覧を区別する。報告から選択肢や解き方を決めることはしない。
+		detail = strings.ReplaceAll(strings.ReplaceAll(detail, "\r\n", "\n"), "\r", "\n")
+		quoted := "> " + strings.ReplaceAll(detail, "\n", "\n> ")
+		lead = "判断に必要な報告（報告中の案は実際に選べる操作とは別です）:\n\n" + quoted + "\n\n" + lead
+	} else if !w.RequiresTTY && w.Detail != "" {
+		// 人への判断依頼でない場合は、従来どおり戻った理由を固定の文の後ろに足す。
 		lead += " Detail: " + w.Detail
 	}
 	switch {
@@ -426,7 +432,7 @@ func gateAction(runID string, w waitingView) *requestedAction {
 			"%s [%s]. Then resume re-checks the state: flywheel flow resume --workspace <workspace> --unit %s %s", lead, where, w.Unit, runID)}
 	case w.RequiresTTY:
 		return &requestedAction{Kind: actionApprove, Decider: contractHuman, ResolvableBy: resolvableTerminal, Options: options(w.Inputs), Text: fmt.Sprintf(
-			"%s [%s; choices: %s]. A person resolves it from a terminal: flywheel flow approve --workspace <workspace> --unit %s --input <%s> [--note <text>] %s ; flywheel flow resume does not resolve it",
+			"%s\n\n操作の詳細: [%s; choices: %s]. A person resolves it from a terminal: flywheel flow approve --workspace <workspace> --unit %s --input <%s> [--note <text>] %s ; flywheel flow resume does not resolve it",
 			lead, where, strings.Join(w.Inputs, "|"), w.Unit, strings.Join(w.Inputs, "|"), runID)}
 	}
 	kind := actionAnswer

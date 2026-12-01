@@ -78,6 +78,11 @@ func TestApproveFromATerminalResolvesTheDeviationGate(t *testing.T) {
 		t.Fatalf("doc = %+v", d)
 	}
 	f.waitRunnerExit(id)
+	// fix が新しい逸脱を返して開き直した保留は、最初の実装の報告を引きずらない。
+	current := f.status(id).RequestedAction
+	if current == nil || !strings.Contains(current.Text, "again") || strings.Contains(current.Text, "範囲を超える") {
+		t.Fatalf("reopened decision request = %+v", current)
+	}
 	g := f.load(id).Unit(mainUnit).Gates[0]
 	if g.Gate != "design-deviation" || g.Resolution == nil || g.Resolution.Actor != "approve" || g.Resolution.Channel != "tty" || g.Resolution.User != "owner" || g.Resolution.Note != "決定に従う" {
 		t.Fatalf("gate = %+v resolution = %+v", g, g.Resolution)
