@@ -79,12 +79,23 @@ func transcriptPath(ref core.ChatTranscriptRef) (string, bool) {
 
 // HasTranscript は core.ChatConversationInvoker の実装。
 func (l *Launcher) HasTranscript(_ context.Context, ref core.ChatTranscriptRef) bool {
+	if dir := codexChatPath(ref.WorkDir, ref.SessionID); dir != "" {
+		if _, err := os.Stat(filepath.Join(dir, "session.json")); err == nil {
+			_, err := os.Stat(filepath.Join(dir, "transcript.jsonl"))
+			return err == nil
+		}
+	}
 	_, ok := transcriptPath(ref)
 	return ok
 }
 
 // ReadTranscript は core.ChatConversationInvoker の実装。
 func (l *Launcher) ReadTranscript(ctx context.Context, ref core.ChatTranscriptRef) ([]core.ChatTranscriptEntry, error) {
+	if dir := codexChatPath(ref.WorkDir, ref.SessionID); dir != "" {
+		if _, err := os.Stat(filepath.Join(dir, "session.json")); err == nil {
+			return readCodexTranscript(ctx, filepath.Join(dir, "transcript.jsonl"))
+		}
+	}
 	path, ok := transcriptPath(ref)
 	if !ok {
 		return nil, fmt.Errorf("%w: no session file for %q", core.ErrChatTranscriptUnavailable, ref.SessionID)

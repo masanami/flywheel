@@ -25,11 +25,14 @@ type TaskDelegate struct {
 // TaskDelegateStep は委譲の実行のステップ 1 回ぶん。CostUSD はストアの整数（USD の 100 万分の 1）を USD に直した値（無ければ nil）。
 // Outcome・EndedAt・Model は無ければ nil。ModelsUsed はストアの JSON の配列を展開したもの。
 type TaskDelegateStep struct {
-	Attempt     int64
-	CostUnknown bool
-	CostUSD     *float64
-	EndedAt     *time.Time
-	Kind        string
+	Engine        string
+	ProviderUsage string
+	CostEstimated bool
+	Attempt       int64
+	CostUnknown   bool
+	CostUSD       *float64
+	EndedAt       *time.Time
+	Kind          string
 	// Effort はステップの記録（contract_run_step.effort）の、書いた effort（NULL は nil）。
 	Effort *string
 	// FindingsCount はステップの記録（contract_run_step.findings_count）の、ステップが返した指摘の数（NULL は nil）。
@@ -190,7 +193,7 @@ func loadTaskDetail(ctx context.Context, tx *sql.Tx, cid int64, t *Task, integra
 
 // loadTaskDelegateSteps は委譲の実行のステップの行を seq の昇順で読む（行が無ければ空）。
 func loadTaskDelegateSteps(ctx context.Context, tx *sql.Tx, contractRunID int64) ([]TaskDelegateStep, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT step, kind, attempt, state, outcome, started_at, ended_at, cost_usd, cost_unknown, model, models_used, effort, findings_count
+	rows, err := tx.QueryContext(ctx, `SELECT step, kind, attempt, state, outcome, started_at, ended_at, cost_usd, cost_unknown, model, models_used, effort, findings_count, engine, provider_usage, cost_estimated
 		FROM contract_run_step WHERE contract_run_id = ? ORDER BY seq`, contractRunID)
 	if err != nil {
 		return nil, err
@@ -203,7 +206,7 @@ func loadTaskDelegateSteps(ctx context.Context, tx *sql.Tx, contractRunID int64)
 		var started, models string
 		var cost, findings sql.NullInt64
 		var unknown int64
-		if err := rows.Scan(&sp.Step, &sp.Kind, &sp.Attempt, &sp.State, &outcome, &started, &ended, &cost, &unknown, &model, &models, &effort, &findings); err != nil {
+		if err := rows.Scan(&sp.Step, &sp.Kind, &sp.Attempt, &sp.State, &outcome, &started, &ended, &cost, &unknown, &model, &models, &effort, &findings, &sp.Engine, &sp.ProviderUsage, &sp.CostEstimated); err != nil {
 			return nil, err
 		}
 		sp.CostUnknown = unknown != 0

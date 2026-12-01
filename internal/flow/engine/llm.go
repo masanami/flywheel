@@ -64,7 +64,10 @@ func (e *Engine) claudeBin() string {
 // 得られなければ付与した上限額を消費したものとして数える（fail-closed）。
 func (e *Engine) executeLLM(ctx context.Context, st *runstate.State, u *runstate.Unit, step *workflow.Step, attempt int) result {
 	step = withRaisedLimit(u, step)
-	started := &runstate.StepStarted{Unit: u.Key, Step: step.ID, Attempt: attempt}
+	if step.Provider() == "codex" {
+		return e.executeCodex(ctx, st, u, step, attempt)
+	}
+	started := &runstate.StepStarted{Unit: u.Key, Step: step.ID, Attempt: attempt, Engine: step.Engine}
 	fail := func(outcome, msg string, code *int) result {
 		return result{outcome: outcome, reserved: true, errText: msg, exitCode: code}
 	}

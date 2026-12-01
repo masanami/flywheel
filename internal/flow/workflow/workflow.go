@@ -290,6 +290,7 @@ type Step struct {
 	Timeout      time.Duration
 
 	// llm 種類（§3.2・§4.3・§4.4）
+	Engine string // 空は Claude。
 	Prompt string // ワークフローのディレクトリからの相対パス
 	Agent  string // claude-harness:<エージェント名>（--agent へ渡す）
 	// AddDirs は claude の --add-dir へ渡すフォルダ（作業ディレクトリの外のファイルを読ませる。§5.6.2）。
@@ -456,3 +457,11 @@ const (
 
 // NoteOptionalValue は遷移の note に書ける唯一の値。
 const NoteOptionalValue = "optional"
+
+// Provider is the AI engine this step uses. Older definitions are Claude.
+func (s *Step) Provider() string {
+	if s.Engine == "codex" {
+		return "codex"
+	}
+	return "claude"
+}

@@ -26,6 +26,8 @@ const MainUnit = "main"
 
 // Engine は 1 つの run を進める。
 type Engine struct {
+	Workspace  string
+	CodexBin   string
 	WF         *workflow.Workflow
 	Run        *runstate.Run
 	ScriptsDir string
@@ -251,7 +253,7 @@ func (e *Engine) Loop(ctx context.Context) (*runstate.State, error) {
 			return nil, res.err
 		}
 		if res.cancelled {
-			return e.cancel(ctx)
+			return e.cancelWithResult(ctx, res)
 		}
 		evs, err := e.decide(st, u, step, res)
 		if err != nil {
@@ -274,6 +276,9 @@ func (e *Engine) cancelRequested(ctx context.Context) bool {
 
 // cancel は停止を記録する。実行中のステップ（execute が子プロセスを止めたもの）があれば、その終了も同時に記録する。
 func (e *Engine) cancel(ctx context.Context) (*runstate.State, error) {
+	return e.cancelWithResult(ctx, result{})
+}
+func (e *Engine) cancelWithResult(ctx context.Context, res result) (*runstate.State, error) {
 	st, _, err := e.Run.Load()
 	if err != nil {
 		return nil, err
@@ -285,7 +290,18 @@ func (e *Engine) cancel(ctx context.Context) (*runstate.State, error) {
 		actor, channel = "signal", "signal"
 	}
 	return AppendEnding(e.Run, func(cur *runstate.State) ([]runstate.Event, error) {
-		return CancelEvents(cur, actor, channel, "stopped by the runner"), nil
+		evs := CancelEvents(cur, actor, channel, "stopped by the runner")
+		if res.providerUsage != "" {
+			for _, ev := range evs {
+				if fin := ev.StepFinished; fin != nil && fin.Unit == MainUnit {
+					fin.ProviderUsage = res.providerUsage
+					fin.SessionID = res.sessionID
+					// On cancellation the observed usage may not be final. Keep
+					// the existing conservative reservation but preserve telemetry.
+				}
+			}
+		}
+		return evs, nil
 	})
 }
 
@@ -318,6 +334,8 @@ type result struct {
 	// llm 種類の費用（runstate.StepFinished の同名フィールドへ写す）
 	costUSD         *float64
 	costUnknown     bool
+	costEstimated   bool
+	providerUsage   string
 	costReportedUSD *float64
 	sessionID       string
 	modelsUsed      []string
@@ -345,7 +363,7 @@ func (e *Engine) decide(st *runstate.State, u *runstate.Unit, step *workflow.Ste
 	evs := append(append([]runstate.Event{}, res.extra...), runstate.Event{Type: runstate.EvStepFinished, StepFinished: &runstate.StepFinished{
 		Unit: u.Key, Step: step.ID, Attempt: res.attempt, Outcome: res.outcome, Reserved: res.reserved,
 		Output: res.output, ExitCode: res.exitCode, Error: res.errText,
-		CostUSD: res.costUSD, CostUnknown: res.costUnknown, CostReportedUSD: res.costReportedUSD, SessionID: res.sessionID, ModelsUsed: res.modelsUsed,
+		CostUSD: res.costUSD, CostUnknown: res.costUnknown, CostEstimated: res.costEstimated, ProviderUsage: res.providerUsage, CostReportedUSD: res.costReportedUSD, SessionID: res.sessionID, ModelsUsed: res.modelsUsed,
 	}})
 	if res.budgetStop != nil {
 		// 遷移せず（現在のステップは変えない）、組み込みの budget ゲートで待たせる。

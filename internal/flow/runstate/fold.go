@@ -165,6 +165,9 @@ type Round struct {
 
 // StepExecution はステップの 1 回の実行（§4.1）。
 type StepExecution struct {
+	Engine        string `json:"engine,omitempty"`
+	ProviderUsage string `json:"provider_usage,omitempty"`
+	CostEstimated bool   `json:"cost_estimated,omitempty"`
 	// Seq はこの実行が始まった記録（step_started）の、記録の通し番号（Event.Seq）。
 	Seq        int             `json:"seq,omitempty"`
 	Step       string          `json:"step"`
@@ -377,7 +380,7 @@ func Apply(s *State, ev *Event) (*State, error) {
 		r.Steps = append(r.Steps, &StepExecution{
 			Seq: ev.Seq, Step: p.Step, Attempt: p.Attempt, Status: "running", StartedAt: ev.TS,
 			PID: p.PID, Argv: p.Argv, StdoutLog: p.StdoutLog, StderrLog: p.StderrLog,
-			SessionID: p.SessionID, Resume: p.Resume, BudgetGrantedUSD: p.BudgetGrantedUSD, PromptLog: p.PromptLog, Model: p.Model, Effort: p.Effort,
+			Engine: p.Engine, SessionID: p.SessionID, Resume: p.Resume, BudgetGrantedUSD: p.BudgetGrantedUSD, PromptLog: p.PromptLog, Model: p.Model, Effort: p.Effort,
 		})
 	case EvStepProcess:
 		p := ev.StepProcess
@@ -390,6 +393,17 @@ func Apply(s *State, ev *Event) (*State, error) {
 			return nil, fmt.Errorf("step_process for %s#%d (seq %d) does not match a running step without a process", p.Step, p.Attempt, ev.Seq)
 		}
 		x.PID = p.PID
+	case EvStepSession:
+		p := ev.StepSession
+		u, err := unit(p.Unit)
+		if err != nil {
+			return nil, err
+		}
+		x := u.Running()
+		if x == nil || x.Step != p.Step || x.Attempt != p.Attempt || p.SessionID == "" || (x.SessionID != "" && x.SessionID != p.SessionID) {
+			return nil, fmt.Errorf("step_session does not match running step")
+		}
+		x.SessionID = p.SessionID
 	case EvStepFinished:
 		p := ev.StepFinished
 		u, err := unit(p.Unit)
@@ -403,6 +417,7 @@ func Apply(s *State, ev *Event) (*State, error) {
 		x.FinishedAt, x.Outcome, x.Reserved, x.Output, x.ExitCode, x.Error = ev.TS, p.Outcome, p.Reserved, p.Output, p.ExitCode, p.Error
 		x.CostUSD, x.CostUnknown, x.CostReportedUSD, x.ReportedSessionID = p.CostUSD, p.CostUnknown, p.CostReportedUSD, p.SessionID
 		x.ModelsUsed = p.ModelsUsed
+		x.ProviderUsage, x.CostEstimated = p.ProviderUsage, p.CostEstimated
 		x.Status = "finished"
 		if p.Cancelled && p.Interrupted {
 			return nil, fmt.Errorf("step_finished (seq %d) is both cancelled and interrupted", ev.Seq)
@@ -629,7 +644,7 @@ func checkPayload(ev *Event) error {
 		EvStepStarted: ev.StepStarted != nil, EvStepFinished: ev.StepFinished != nil,
 		EvTransition: ev.Transition != nil, EvRunFinished: ev.RunFinished != nil,
 		EvCancelRequested: ev.CancelRequested != nil, EvRunCancelled: ev.RunCancelled != nil,
-		EvStepProcess: ev.StepProcess != nil, EvGateOpened: ev.GateOpened != nil,
+		EvStepProcess: ev.StepProcess != nil, EvStepSession: ev.StepSession != nil, EvGateOpened: ev.GateOpened != nil,
 		EvGateResolved: ev.GateResolved != nil, EvRunnerStarted: ev.RunnerStarted != nil,
 		EvWorkspace: ev.Workspace != nil, EvBudgetRaised: ev.BudgetRaised != nil,
 	}

@@ -210,7 +210,11 @@ export function ChatPanel({
   const [error, setError] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
-  const runtime = useChatRuntime(agentName, open);
+  const runtime = useChatRuntime(
+    agentName,
+    open,
+    result.state === "ready" ? result.data.engine : undefined,
+  );
   const [settingsDraft, setSettingsDraft] = useState<{
     session: string | null;
     value: ChatSettings;
@@ -418,7 +422,11 @@ export function ChatPanel({
       ) : null}
       <div className="chat-meta">
         {chat ? (
-          <span data-testid="chat-cost">{chatCost(chat.cost_usd)}</span>
+          <span data-testid="chat-cost">
+            {chatCost(chat.cost_usd)}
+            {chat.engine === "codex" ? "（API料金相当の概算）" : ""}
+            {chat.cost_unknown ? "・一部不明" : ""}
+          </span>
         ) : null}
         <button
           type="button"

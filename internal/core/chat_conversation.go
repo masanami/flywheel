@@ -18,6 +18,7 @@ var ErrChatTranscriptUnavailable = errors.New("core: the chat transcript is unav
 
 // ChatStartInput は会話の実行エンジンの起動の入力。
 type ChatStartInput struct {
+	Engine string
 	// SessionID は会話の識別（ChatSession.EngineSession）。Resume が真なら続き、偽なら新しい会話。
 	SessionID string
 	Resume    bool

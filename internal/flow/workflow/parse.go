@@ -76,7 +76,7 @@ type kindSpec struct {
 // 種類を足すときは、ここと engine の実行器の両方に足す。
 var kinds = map[string]kindSpec{
 	"command": {keys: []string{"kind", "description", "run", "with", "output", "outcome_field", "exit", "timeout", "on"}},
-	"llm":     {keys: []string{"kind", "description", "prompt", "agent", "model", "effort", "session", "add_dirs", "tools", "with", "output", "budget_usd", "timeout", "on"}},
+	"llm":     {keys: []string{"kind", "description", "prompt", "agent", "engine", "model", "effort", "session", "add_dirs", "tools", "with", "output", "budget_usd", "timeout", "on"}},
 	"gate":    {keys: []string{"kind", "description", "type", "decider", "requested_action", "inputs", "observe", "contract_kind", "refresh", "with", "on"}},
 	// select は参照 1 つの enum 値をそのまま outcome にする（副作用なし）。with・output は持たない。
 	"select": {keys: []string{"kind", "description", "value", "on"}},
@@ -669,6 +669,11 @@ func (p *parser) step(id string, knode, n *yaml.Node) *Step {
 			s.Prompt, _ = p.str(f.val, fw)
 		case "agent":
 			s.Agent, _ = p.matched(f.val, fw, reAgent)
+		case "engine":
+			s.Engine, _ = p.str(f.val, fw)
+			if s.Engine != "claude" && s.Engine != "codex" {
+				p.errf(f.val, "%s must be claude or codex", fw)
+			}
 		case "model":
 			if s.Kind == "llm" {
 				s.Model, _ = p.modelRef(f.val, fw)

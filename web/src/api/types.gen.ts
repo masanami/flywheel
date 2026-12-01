@@ -520,6 +520,7 @@ export interface ShowRun {
   cycle_budget_usd: number | null;
   cycle_id: string | null;
   ended_at: string | null;
+  engine?: string;
   error: string | null;
   fix_pending_ref: string | null;
   flywheel_version: string | null;
@@ -527,6 +528,7 @@ export interface ShowRun {
   judgment: string | null;
   kind: string;
   max_budget_usd: number;
+  provider_usage?: string;
   rate_limited: boolean;
   result: string | null;
   session_id: string | null;
@@ -691,15 +693,18 @@ export interface TaskDelegateDefinition {
 
 export interface TaskDelegateStep {
   attempt: number;
+  cost_estimated?: boolean;
   cost_unknown: boolean;
   cost_usd: number | null;
   effort: string | null;
   ended_at: string | null;
+  engine?: string;
   findings_count: number | null;
   kind: string;
   model: string | null;
   models_used: string[];
   outcome: string | null;
+  provider_usage?: string;
   started_at: string;
   state: string;
   step: string;
@@ -738,12 +743,14 @@ export interface Run {
   cycle_budget_usd: number | null;
   cycle_id: string | null;
   ended_at: string | null;
+  engine?: string;
   error: string | null;
   flywheel_version: string | null;
   id: string;
   judgment: string | null;
   kind: string;
   max_budget_usd: number;
+  provider_usage?: string;
   rate_limited: boolean;
   result: string | null;
   session_id: string | null;
@@ -1087,7 +1094,9 @@ export interface FollowupListResponse {
 }
 
 export interface ChatResponse {
+  cost_unknown?: boolean;
   cost_usd: number;
+  engine?: string;
   messages: ChatMessage[];
   session_id: string | null;
   settings?: ChatSettings | null;
@@ -1164,6 +1173,7 @@ export interface ChatUsage {
 }
 
 export interface ChatRuntimeInfo {
+  engine?: string;
   measured_at: string;
   models: ChatModel[];
   rate_limits: ChatRateLimit[];
@@ -1209,7 +1219,9 @@ export interface ChatSessionsResponse {
 export interface ChatSessionSummary {
   challenges: ChatSessionChallenge[];
   closed_at: string | null;
+  cost_unknown?: boolean;
   cost_usd: number;
+  engine?: string;
   first_message: string;
   id: string;
   open: boolean;

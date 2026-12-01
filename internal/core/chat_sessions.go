@@ -22,6 +22,8 @@ type ChatSessionChallenge struct {
 
 // ChatSessionSummary は会話の一覧の要素。
 type ChatSessionSummary struct {
+	Engine      string
+	CostUnknown bool
 	// EngineSession は会話の識別。
 	EngineSession string
 	StartedAt     time.Time
@@ -48,7 +50,7 @@ func (s *Store) ListChatSessions(ctx context.Context, transcriptAvailable func(e
 	out := []ChatSessionSummary{}
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		index := map[int64]int{}
-		if err := forEachRow(ctx, tx, `SELECT s.id, s.engine_session, s.started_at, s.closed_at,
+		if err := forEachRow(ctx, tx, `SELECT s.id, s.engine_session, s.started_at, s.closed_at, s.engine, s.cost_unknown,
 				COALESCE((SELECT body FROM chat_message WHERE session_id = s.id AND role = ? ORDER BY id LIMIT 1), ''),
 				COALESCE((SELECT SUM(cost_usd) FROM chat_message WHERE session_id = s.id), 0)
 			FROM chat_session s ORDER BY s.id DESC`, []any{string(ChatRoleOwner)}, func(rows *sql.Rows) error {
@@ -59,7 +61,7 @@ func (s *Store) ListChatSessions(ctx context.Context, transcriptAvailable func(e
 				closed         sql.NullString
 				micros         int64
 			)
-			if err := rows.Scan(&id, &sum.EngineSession, &started, &closed, &first, &micros); err != nil {
+			if err := rows.Scan(&id, &sum.EngineSession, &started, &closed, &sum.Engine, &sum.CostUnknown, &first, &micros); err != nil {
 				return err
 			}
 			var err error

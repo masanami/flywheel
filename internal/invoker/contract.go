@@ -315,6 +315,15 @@ func decodeSteps(raw json.RawMessage) []core.ContractStep {
 			}
 			sp.FindingsCount = &n
 		}
+		if raw, present := e["engine"]; present && (json.Unmarshal(raw, &sp.Engine) != nil || (sp.Engine != "claude" && sp.Engine != "codex" && sp.Engine != "")) {
+			return nil
+		}
+		if raw, present := e["provider_usage"]; present && json.Unmarshal(raw, &sp.ProviderUsage) != nil {
+			return nil
+		}
+		if raw, present := e["cost_estimated"]; present && json.Unmarshal(raw, &sp.CostEstimated) != nil {
+			return nil
+		}
 		var models []string
 		if isJSONNull(e["models_used"]) || json.Unmarshal(e["models_used"], &models) != nil {
 			return nil

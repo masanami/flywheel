@@ -157,19 +157,22 @@ func validContractDefinition(d *ContractDefinition) bool {
 
 // ContractStep は契約の出力の steps の 1 要素（形は invoker が確かめ済み）。API の steps と同じ欄に Seq を足したもの。
 type ContractStep struct {
-	Seq         int
-	Step        string
-	Kind        string
-	Attempt     int
-	State       string // running | finished | cancelled | interrupted
-	Outcome     *string
-	StartedAt   string
-	EndedAt     *string
-	CostUSD     *float64
-	CostUnknown bool
-	Model       *string
-	ModelsUsed  []string
-	Effort      *string // 任意の欄。契約の出力に無い・null は nil
+	Engine        string
+	ProviderUsage string
+	CostEstimated bool
+	Seq           int
+	Step          string
+	Kind          string
+	Attempt       int
+	State         string // running | finished | cancelled | interrupted
+	Outcome       *string
+	StartedAt     string
+	EndedAt       *string
+	CostUSD       *float64
+	CostUnknown   bool
+	Model         *string
+	ModelsUsed    []string
+	Effort        *string // 任意の欄。契約の出力に無い・null は nil
 	// FindingsCount はステップが返した指摘の数（出力の findings の件数）。任意の欄。指摘の一覧を返さないステップ・契約の出力に無い・null は nil
 	FindingsCount *int
 }
@@ -1112,6 +1115,15 @@ func (s *Store) finishContractCall(ctx context.Context, c contractCall) (*Contra
 				newTotal = m
 			}
 			reportedPtr, costSource = &newTotal, CostSourceDelta
+			for _, sp := range status.Steps {
+				if sp.Engine == "codex" && sp.CostUnknown {
+					costSource = CostSourceUnknown
+					break
+				}
+				if sp.CostEstimated {
+					costSource = CostSourceEstimated
+				}
+			}
 		}
 		delta = newTotal - prev
 	}
@@ -1581,14 +1593,14 @@ func writeContractFlowAndSteps(ctx context.Context, tx *sql.Tx, rowID int64, st 
 			unknown = 1
 		}
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO contract_run_step (contract_run_id, seq, step, kind, attempt, state, outcome, started_at, ended_at, cost_usd, cost_unknown, model, models_used, effort, findings_count)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			`INSERT INTO contract_run_step (contract_run_id, seq, step, kind, attempt, state, outcome, started_at, ended_at, cost_usd, cost_unknown, model, models_used, effort, findings_count, engine, provider_usage, cost_estimated)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			 ON CONFLICT (contract_run_id, seq) DO UPDATE SET step = excluded.step, kind = excluded.kind, attempt = excluded.attempt,
 				state = excluded.state, outcome = excluded.outcome, started_at = excluded.started_at, ended_at = excluded.ended_at,
 				cost_usd = excluded.cost_usd, cost_unknown = excluded.cost_unknown, model = excluded.model, models_used = excluded.models_used, effort = excluded.effort,
-				findings_count = excluded.findings_count`,
+				findings_count = excluded.findings_count, engine=excluded.engine, provider_usage=excluded.provider_usage, cost_estimated=excluded.cost_estimated`,
 			rowID, sp.Seq, sp.Step, sp.Kind, sp.Attempt, sp.State, stringPtrColumn(sp.Outcome), sp.StartedAt, stringPtrColumn(sp.EndedAt),
-			cost, unknown, stringPtrColumn(sp.Model), string(models), stringPtrColumn(sp.Effort), intPtrColumn(sp.FindingsCount)); err != nil {
+			cost, unknown, stringPtrColumn(sp.Model), string(models), stringPtrColumn(sp.Effort), intPtrColumn(sp.FindingsCount), sp.Engine, sp.ProviderUsage, boolToInt(sp.CostEstimated)); err != nil {
 			return err
 		}
 		seqs = append(seqs, sp.Seq)

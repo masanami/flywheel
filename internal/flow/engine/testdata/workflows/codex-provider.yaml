@@ -1,0 +1,36 @@
+schema: harness.workflow/v1
+id: codex-provider
+limits:
+  budget_usd: 5
+steps:
+  implement:
+    kind: llm
+    engine: codex
+    prompt: prompts/implement.md
+    session: new
+    output: schemas/impl.json
+    budget_usd: 2
+    timeout: 30s
+    on:
+      pass: { gate: review }
+      failure: { fail: implement_failed }
+  review:
+    kind: gate
+    type: input
+    decider: any
+    requested_action: review
+    inputs: [respond, ready]
+    on:
+      respond: fix
+      ready: { done: finished }
+  fix:
+    kind: llm
+    engine: codex
+    prompt: prompts/fix.md
+    session: continue:implement
+    output: schemas/impl.json
+    budget_usd: 2
+    timeout: 30s
+    on:
+      pass: { done: finished }
+      failure: { fail: fix_failed }

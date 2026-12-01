@@ -174,7 +174,10 @@ function runRow(r: Run, taskTitle: (id: string) => string): Row {
   const result =
     r.result === null ? RUN_RUNNING_LABEL : label(RUN_RESULT_LABELS, r.result);
   // 費用の書き方は、課題の項目と同じ（数と USD）。
-  const cost = r.cost_usd === null ? NO_COST_LABEL : `${usd(r.cost_usd)} USD`;
+  const cost =
+    r.cost_usd === null
+      ? NO_COST_LABEL
+      : `${usd(r.cost_usd)} USD${r.cost_source === "estimated" ? "（概算）" : r.cost_source === "unknown" ? "（実費未確定）" : ""}`;
   return {
     key: `r${r.id}`,
     at: r.started_at,

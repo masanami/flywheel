@@ -17,6 +17,18 @@ import (
 
 // ChatRuntimeInfo uses a separate non-persistent CLI invocation, never the live conversation.
 func (l *Launcher) ChatRuntimeInfo(ctx context.Context, workDir string) (core.ChatRuntimeInfo, error) {
+	decl, err := core.LoadAgentDeclaration(workDir)
+	if err != nil {
+		return core.ChatRuntimeInfo{}, err
+	}
+	return l.ChatRuntimeInfoForEngine(ctx, workDir, decl.Engine())
+}
+
+// ChatRuntimeInfoForEngine reports the active conversation provider catalog and quota.
+func (l *Launcher) ChatRuntimeInfoForEngine(ctx context.Context, workDir, engine string) (core.ChatRuntimeInfo, error) {
+	if engine == "codex" {
+		return l.codexRuntimeInfo(ctx, workDir)
+	}
 	path, err := l.look("claude")
 	if err != nil {
 		return core.ChatRuntimeInfo{}, core.ErrChatEngineNotFound

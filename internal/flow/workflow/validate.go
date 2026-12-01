@@ -181,7 +181,11 @@ func (v *validator) llm(s *Step) {
 	if !(s.BudgetUSD > 0) {
 		v.errf(s.Line, "steps.%s: budget_usd is required for kind llm (the most one launch may spend)", s.ID)
 	}
-	if s.Agent != "" {
+	if s.Provider() == "codex" {
+		if s.Agent != "" || len(s.Tools) > 0 {
+			v.errf(s.Line, "steps.%s: Claude-specific agent/tools are not supported by Codex; use a provider-specific prompt", s.ID)
+		}
+	} else if s.Agent != "" {
 		v.agent(s)
 	}
 	if s.Model != "" && v.wf.Model(s.Model) == nil {
@@ -197,6 +201,8 @@ func (v *validator) llm(s *Step) {
 			v.errf(s.Line, "steps.%s: session continue:%s refers to a step that does not exist", s.ID, s.SessionFrom)
 		case src.Kind != "llm":
 			v.errf(s.Line, "steps.%s: session continue:%s refers to a %s step; only llm steps have a Claude session", s.ID, s.SessionFrom, src.Kind)
+		case src.Provider() != s.Provider():
+			v.errf(s.Line, "steps.%s: session continue:%s cannot cross AI engines", s.ID, s.SessionFrom)
 		}
 	}
 	for _, o := range s.Outcomes() {
