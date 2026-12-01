@@ -63,6 +63,8 @@ func releaseCommandError(operation string, res runResult) error {
 	}
 	diagnostic := strings.ToLower(string(res.stderr))
 	switch {
+	case containsReleaseDiagnostic(diagnostic, "rate limit", "http 429", "too many requests"):
+		return fmt.Errorf("%s: GitHub rate limit reached; retry later", operation)
 	case containsReleaseDiagnostic(diagnostic, "http 401", "http 403", "bad credentials", "authentication", "gh auth login", "not logged", "requires authentication", "resource not accessible"):
 		return fmt.Errorf("%s: GitHub authentication or access denied; check gh auth status", operation)
 	case containsReleaseDiagnostic(diagnostic, "http 404", "release not found", "no releases", "could not resolve to a release"):
