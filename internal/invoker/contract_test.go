@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -78,6 +79,91 @@ func TestContractCommand_ArgvHasNoShellAndStdoutIsNormalized(t *testing.T) {
 	}
 }
 
+func TestContractCommand_WorkDirPreflight(t *testing.T) {
+	launcher := NewLauncher()
+	for name, call := range map[string]func(context.Context, core.ContractLaunchInput) (core.ContractLaunchOutput, error){
+		"start": launcher.Start, "status": launcher.Status,
+		"resume": launcher.Resume, "cancel": launcher.Cancel,
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, kind := range []string{"missing", "file", "symlink loop", "directory", "directory symlink", "empty"} {
+				t.Run(kind, func(t *testing.T) {
+					argvLog := filepath.Join(t.TempDir(), "argv.log")
+					cwdLog := filepath.Join(t.TempDir(), "cwd.txt")
+					in, work := contractInput(t, fakeClaudeFixture{Stdout: sampleContractStatus, ArgvLogPath: argvLog, CwdLogPath: cwdLog})
+					path := filepath.Join(work, "clone")
+					var wantDetails []string
+					switch kind {
+					case "missing":
+						in.WorkDir = path
+						wantDetails = []string{path, "作業ディレクトリ", "存在しません", "クローンを用意", "宣言のパスを修正"}
+					case "file":
+						if err := os.WriteFile(path, nil, 0o600); err != nil {
+							t.Fatal(err)
+						}
+						in.WorkDir = path
+						wantDetails = []string{path, "ディレクトリではありません"}
+					case "symlink loop":
+						if err := os.Symlink(path, path); err != nil {
+							t.Fatal(err)
+						}
+						in.WorkDir = path
+						_, statErr := os.Stat(path)
+						if statErr == nil {
+							t.Fatal("expected stat error")
+						}
+						wantDetails = []string{path, "確認", statErr.Error()}
+					case "directory symlink":
+						if err := os.Symlink(work, path); err != nil {
+							t.Fatal(err)
+						}
+						in.WorkDir = path
+					case "empty":
+						in.WorkDir = ""
+						var err error
+						work, err = os.Getwd()
+						if err != nil {
+							t.Fatal(err)
+						}
+					}
+					out, err := call(context.Background(), in)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if wantDetails != nil {
+						if out.Result != core.RunResultLaunchFailed || out.Status != nil {
+							t.Fatalf("out = %+v, want launch_failed without status", out)
+						}
+						for _, detail := range wantDetails {
+							if !strings.Contains(out.ErrorSummary, detail) {
+								t.Errorf("summary = %q, missing %q", out.ErrorSummary, detail)
+							}
+						}
+						if kind != "missing" && strings.Contains(out.ErrorSummary, "存在しません") {
+							t.Errorf("summary incorrectly reports a missing directory: %q", out.ErrorSummary)
+						}
+						if _, err := os.Stat(argvLog); !os.IsNotExist(err) {
+							t.Fatalf("command unexpectedly ran: argv log stat = %v", err)
+						}
+						if kind == "missing" {
+							if _, err := os.Stat(path); !os.IsNotExist(err) {
+								t.Fatalf("missing directory was created: %v", err)
+							}
+						}
+						return
+					}
+					if out.Result != core.RunResultSucceeded || out.Status == nil {
+						t.Fatalf("out = %+v, want succeeded", out)
+					}
+					if got, err := os.ReadFile(cwdLog); err != nil || !sameDir(t, string(got), work) {
+						t.Fatalf("cwd = %q, err = %v, want %q", got, err, work)
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestContractCommand_NullActionAndCostAreNil(t *testing.T) {
 	in, _ := contractInput(t, fakeClaudeFixture{Stdout: `{"contract_version":1,"run_id":"r","state":"running","summary":"","requested_action":null,"artifacts":[],"cost_usd":null}`})
 	out, _ := NewLauncher().Start(context.Background(), in)
@@ -120,6 +206,10 @@ func TestContractCommand_MissingExecutableIsLaunchFailed(t *testing.T) {
 	out, _ := NewLauncher().Start(context.Background(), in)
 	if out.Result != core.RunResultLaunchFailed {
 		t.Fatalf("result = %s, want launch_failed", out.Result)
+	}
+	_, lookErr := exec.LookPath(in.Command[0])
+	if lookErr == nil || out.ErrorSummary != lookErr.Error() {
+		t.Fatalf("summary = %q, want lookup error %v", out.ErrorSummary, lookErr)
 	}
 	in.Command = nil
 	if out, _ := NewLauncher().Start(context.Background(), in); out.Result != core.RunResultLaunchFailed {
