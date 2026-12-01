@@ -570,7 +570,7 @@ func TestInstructions_J2CriteriaJudgeableFromOwnRecord(t *testing.T) {
 		t.Fatal("Instructions(J2) lacks the item of 達成条件")
 	}
 	for _, want := range []string{
-		"達成の確認がこの課題の記録だけで判定できる条件にする",
+		"第三者がこの課題の記録だけで達成を判定できる条件",
 		"他の課題の将来の実行に依存する確認は、テストでの固定に代えるか、フォローアップの課題に分ける",
 	} {
 		if !strings.Contains(line, want) {
@@ -703,7 +703,7 @@ func TestInstructions_J2ChecksThePlanBeforeOutput(t *testing.T) {
 	}
 	for _, want := range []string{
 		"周を回すことが要る段は、親が行う段として手順に分ける",
-		"与える権限と、確かめた後の停止・削除の後片付けを書く",
+		"権限と確認後の停止・削除を書く",
 		"着手の門や順序は、課題の間の依存で表す",
 		"外部の Issue の開閉などの状態を、着手や続行の門にしない",
 		"『子の課題に分けて依存でつなぐ』と答えたときは、課題の依存として扱う",
@@ -815,7 +815,7 @@ func TestInstructions_J2VerifiesPlanPremisesBeforeCriteria(t *testing.T) {
 		keys []string
 	}{
 		{"(1) upstream PR merged / Issue open", []string{"上流の達成条件を写す前に", "PR がマージ済みか", "Issue が開いているか", "マージ済みなら成果物の形", "選び直す"}},
-		{"(3) confirm the check exists in CI", []string{"「CI で通る」と書く前に", "その検査が CI にあるか確かめる"}},
+		{"(3) confirm the check exists in CI", []string{"検査手段の実在", "CI の対象イベントも確認する"}},
 	} {
 		for _, want := range c.keys {
 			if !strings.Contains(item, want) {
@@ -843,7 +843,7 @@ func TestInstructions_J2ChosenOptionCoverage(t *testing.T) {
 		"達成条件を書く前と出力の前に次を確かめ",
 		"ラベルだけでなく、それが何を確かめる／何を作るためのものかを、タスクの body と達成条件に全部写す",
 		"写せない部分があれば計画に入れず、2 で問う",
-		"手元での実行に書き換え、実行したコマンドと成否の要旨を PR の説明に残させる",
+		"手元の品質ゲート", "PR の説明等にコマンド・SHA・結果を記録",
 	} {
 		if !strings.Contains(section, want) {
 			t.Errorf("the section 計画の点検 in Instructions(J2) lacks %q", want)
@@ -931,7 +931,7 @@ func TestJ2Prompt_MentionsParentDirectVerdict(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fs.ReadFile(j2.md): %v", err)
 	}
-	for _, want := range []string{"委譲の計画が立たず、親が直接行うのが適切", "親が何を満たせば終わりか"} {
+	for _, want := range []string{"委譲の計画が立たず、親が直接行うのが適切", "親の達成条件"} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("j2.md does not contain %q", want)
 		}
