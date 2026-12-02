@@ -866,6 +866,7 @@ export function seed(): Record<string, MockWorkspace> {
             ended_at: iso(400 - i * 5),
             result: "succeeded",
             cost_usd: 0,
+            contract_run_id: 1,
             observation_unchanged: true,
           }),
         ),

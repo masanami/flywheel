@@ -44,6 +44,8 @@ type Run struct {
 	// ObservationUnchanged は、変化の無かった状態確認（費用の差 0・状態・要求・要約が前回と同じ・成果物の追加なし・成功）の印。
 	// 印の付いた行は出力の全文を持たない。過去の行は false。
 	ObservationUnchanged bool
+	// ContractRunID は契約のコマンドの run が結び付く契約の実行（委譲）の内部整数 ID。契約のコマンドでない run・過去の確認の run は nil。
+	ContractRunID *int64
 	// FixPendingRef は、この run が始めた契約の実行が持つ確かめ待ちの中身（コンフリクトの解消の確かめを待っている中身の識別）。
 	// 課題の詳細（show）だけが埋める。無ければ nil。始めた run が詳細の一覧（件数を限る）に無いときは、一覧にある、その契約の実行の
 	// 契約のコマンドの run のうち最も新しいものに載る（fillRunFixPending）。
@@ -60,6 +62,9 @@ type RunListOptions struct {
 	// Limit が正なら、新しい方から最大その件数だけ返す（`show` の runs は 100 件。
 	// 0 以下は件数を絞らない）。
 	Limit int
+	// ExcludeObservationUnchanged が true なら、変化の無かった状態確認の印付きの run を除く（課題の詳細。印付きの行は
+	// ObservationGroups に委譲ごとに束ねて返すので、件数の上限が意味のある run を押し出さない）。
+	ExcludeObservationUnchanged bool
 }
 
 // showRunsLimit は `show` の runs の最大件数（S3d で 20 から 100 に上げた。
@@ -107,6 +112,9 @@ func (s *Store) ListRunsWithoutReap(ctx context.Context, opt RunListOptions) ([]
 		}
 		if opt.OpenOnly {
 			conds = append(conds, "result IS NULL")
+		}
+		if opt.ExcludeObservationUnchanged {
+			conds = append(conds, "observation_unchanged = 0")
 		}
 		if len(conds) > 0 {
 			query += " WHERE " + strings.Join(conds, " AND ")
@@ -173,6 +181,7 @@ func toPublicRun(r *runRow, cycleBudgetsMicros map[int64]int64) Run {
 		Error:                r.Error,
 		TaskID:               r.TaskID,
 		ObservationUnchanged: r.ObservationUnchanged,
+		ContractRunID:        r.ContractRunID,
 	}
 	if r.FlywheelVersion != "" {
 		v := r.FlywheelVersion

@@ -233,6 +233,7 @@ export interface ShowResponse {
   followups: Followup[];
   holds: Hold[];
   issue_lifecycle?: IssueLifecycle | null;
+  observation_groups: RunObservationGroup[];
   operations: Operation[];
   pairs: StagePair[];
   plans: PlanDetail[];
@@ -436,6 +437,16 @@ export interface Hold {
   task_id: string | null;
 }
 
+export interface RunObservationGroup {
+  contract_run_id: number | null;
+  count: number;
+  first_at: string;
+  first_run_id: string;
+  last_at: string;
+  last_run_id: string;
+  task_id: string | null;
+}
+
 export interface StagePair {
   actual: StageActual | null;
   expected: StageExpected | null;
@@ -515,6 +526,7 @@ export interface RequirementChallenge {
 
 export interface ShowRun {
   challenge_id: string | null;
+  contract_run_id?: number | null;
   cost_source: string | null;
   cost_usd: number | null;
   cycle_budget_usd: number | null;
@@ -738,6 +750,7 @@ export interface RunsResponse {
 
 export interface Run {
   challenge_id: string | null;
+  contract_run_id?: number | null;
   cost_source: string | null;
   cost_usd: number | null;
   cycle_budget_usd: number | null;
@@ -817,6 +830,7 @@ export interface ShowCardResponse {
   followups: Followup[];
   holds: Hold[];
   issue_lifecycle?: IssueLifecycle | null;
+  observation_groups: RunObservationGroup[];
   operations: Operation[];
   pairs: StagePair[];
   plans: PlanDetail[];

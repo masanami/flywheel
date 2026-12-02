@@ -1207,6 +1207,11 @@ func (s *Store) finishContractCall(ctx context.Context, c contractCall) (*Contra
 		}); err != nil {
 			return err
 		}
+		if c.Existing != nil {
+			if _, err := tx.ExecContext(recordCtx, `UPDATE run SET contract_run_id = ? WHERE id = ?`, c.Existing.ID, c.RunIDInt); err != nil {
+				return err
+			}
+		}
 		if unchanged {
 			if _, err := tx.ExecContext(recordCtx, `UPDATE run SET observation_unchanged = 1 WHERE id = ?`, c.RunIDInt); err != nil {
 				return err
@@ -1538,6 +1543,9 @@ func (s *Store) writeContractRunRecord(ctx context.Context, tx *sql.Tx, c contra
 			return err
 		}
 		if rowID, err = res.LastInsertId(); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE run SET contract_run_id = ? WHERE id = ?`, rowID, c.RunIDInt); err != nil {
 			return err
 		}
 	} else {
@@ -2081,6 +2089,11 @@ func (s *Store) recordContractEvent(tx *sql.Tx, c contractCall, result RunResult
 	if c.Existing != nil {
 		after["command"] = c.Command
 		after["external_run_id"] = c.Existing.ExternalRunID
+		if c.Existing.TaskID != nil {
+			after["task_id"] = formatTaskID(*c.Existing.TaskID)
+		}
+	} else if c.TaskIDInt != nil {
+		after["task_id"] = formatTaskID(*c.TaskIDInt)
 	}
 	switch {
 	case result != RunResultSucceeded:

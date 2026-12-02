@@ -231,6 +231,8 @@ type ChallengeDetail struct {
 	// docs/features/core-redesign.md「S3d で入れた要件（出荷済み）」の「タスクの詳細」）。
 	// 無ければ空スライス（nil でない）。
 	Runs []Run
+	// ObservationGroups は、変化の無かった状態確認（印付きの run。Runs には入れない）を委譲ごとに束ねたもの（新しい順。無ければ空スライス）。
+	ObservationGroups []RunObservationGroup
 	// IssuesAnswer は IssuesHoldID の保留の回答。論点が無い・未回答なら nil。
 	IssuesAnswer *string
 	// Dependencies は課題の依存先（依存先の ID の昇順。S2）、Dependents はこの課題に依存する課題の ID（昇順）。
@@ -1119,14 +1121,22 @@ func (s *Store) getChallenge(ctx context.Context, id string, reap bool) (*Challe
 	if reap {
 		list = s.ListRuns
 	}
-	runs, err := list(ctx, RunListOptions{ChallengeID: &id, Limit: showRunsLimit})
+	runs, err := list(ctx, RunListOptions{ChallengeID: &id, Limit: showRunsLimit, ExcludeObservationUnchanged: true})
 	if err != nil {
 		return nil, err
 	}
-	if err := s.db.Read(ctx, func(tx *sql.Tx) error { return fillRunFixPending(ctx, tx, cid, runs) }); err != nil {
+	var groups []RunObservationGroup
+	if err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		if err := fillRunFixPending(ctx, tx, cid, runs); err != nil {
+			return err
+		}
+		groups, err = loadRunObservationGroups(ctx, tx, cid)
+		return err
+	}); err != nil {
 		return nil, classifyReadWriteErr(err)
 	}
 	detail.Runs = runs
+	detail.ObservationGroups = groups
 	return &detail, nil
 }
 

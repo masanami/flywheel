@@ -171,6 +171,10 @@ function TaskView({
     .filter((r) => r.task_id === task.id)
     .sort((a, b) => b.started_at.localeCompare(a.started_at));
   const latestDelegation = runs.find((r) => DELEGATION_KINDS.includes(r.kind));
+  // 変化の無かった状態確認は、サーバが委譲ごとに束ねたもの（show.observation_groups）だけを出す（課題の経緯と同じ束ね方）。
+  const observationGroups = show.observation_groups.filter(
+    (g) => g.task_id === task.id,
+  );
 
   return (
     <article
@@ -389,6 +393,7 @@ function TaskView({
       <RunsView
         agentName={agentName}
         runs={runs}
+        observationGroups={observationGroups}
         latestDelegationId={latestDelegation?.id ?? null}
         latestEndedAt={latestDelegation?.ended_at ?? null}
       />
@@ -684,11 +689,13 @@ function Holds({ holds }: { holds: Hold[] }) {
 function RunsView({
   agentName,
   runs,
+  observationGroups,
   latestDelegationId,
   latestEndedAt,
 }: {
   agentName: string;
   runs: ShowCardResponse["runs"];
+  observationGroups: ShowCardResponse["observation_groups"];
   latestDelegationId: string | null;
   latestEndedAt: string | null;
 }) {
@@ -718,40 +725,40 @@ function RunsView({
     };
   }, [agentName, latestDelegationId, latestEndedAt]);
 
+  // 実行の記録と確認の束を、新しい順の 1 本にする（束は最後の確認の時刻で並べる）。
+  const entries: (
+    | { at: string; run: ShowCardResponse["runs"][number]; group?: undefined }
+    | { at: string; group: ShowCardResponse["observation_groups"][number] }
+  )[] = [
+    ...runs.map((run) => ({ at: run.started_at, run })),
+    ...observationGroups.map((group) => ({ at: group.last_at, group })),
+  ].sort((a, b) => b.at.localeCompare(a.at));
   return (
     <section aria-label="実行の記録" data-testid="task-runs">
       <h3>実行の記録</h3>
-      {runs.length === 0 ? <p>実行の記録はまだありません。</p> : null}
+      {runs.length === 0 && observationGroups.length === 0 ? (
+        <p>実行の記録はまだありません。</p>
+      ) : null}
       <ul className="task-runs">
-        {runs.map((r) => (
-          <li key={r.id} data-testid="task-run" data-run-id={r.id}>
-            <span data-testid="run-kind">{label(RUN_KIND_LABELS, r.kind)}</span>
-            {" ・ "}
-            <span data-testid="run-result">
-              {r.result === null
-                ? RUN_RUNNING_LABEL
-                : label(RUN_RESULT_LABELS, r.result)}
-            </span>
-            {" ・ "}
-            <span data-testid="run-cost">
-              {r.cost_usd === null
-                ? NO_COST_LABEL
-                : `${usd(r.cost_usd)} USD${r.cost_source === "estimated" ? "（概算）" : r.cost_source === "unknown" ? "（実費未確定）" : ""}`}
-            </span>
-            {" ・ 始まり "}
-            <time data-testid="run-started" dateTime={r.started_at}>
-              {shortTime(r.started_at)}
-            </time>
-            {r.ended_at !== null ? (
-              <>
-                {" ・ 終わり "}
-                <time data-testid="run-ended" dateTime={r.ended_at}>
-                  {shortTime(r.ended_at)}
-                </time>
-              </>
-            ) : null}
-          </li>
-        ))}
+        {entries.map((e) =>
+          e.group !== undefined ? (
+            <li
+              key={`g${e.group.first_run_id}`}
+              data-testid="task-run-observations"
+            >
+              {`状態確認 ${e.group.count} 回・変化なし ・ `}
+              <time dateTime={e.group.first_at}>
+                {shortTime(e.group.first_at)}
+              </time>
+              {"〜"}
+              <time dateTime={e.group.last_at}>
+                {shortTime(e.group.last_at)}
+              </time>
+            </li>
+          ) : (
+            <RunItem key={e.run.id} r={e.run} />
+          ),
+        )}
       </ul>
       {reportFailed ? (
         <p data-testid="run-report-error">{REPORT_LOAD_FAILED_TEXT}</p>
@@ -779,5 +786,37 @@ function RunsView({
         </div>
       ) : null}
     </section>
+  );
+}
+
+function RunItem({ r }: { r: ShowCardResponse["runs"][number] }) {
+  return (
+    <li data-testid="task-run" data-run-id={r.id}>
+      <span data-testid="run-kind">{label(RUN_KIND_LABELS, r.kind)}</span>
+      {" ・ "}
+      <span data-testid="run-result">
+        {r.result === null
+          ? RUN_RUNNING_LABEL
+          : label(RUN_RESULT_LABELS, r.result)}
+      </span>
+      {" ・ "}
+      <span data-testid="run-cost">
+        {r.cost_usd === null
+          ? NO_COST_LABEL
+          : `${usd(r.cost_usd)} USD${r.cost_source === "estimated" ? "（概算）" : r.cost_source === "unknown" ? "（実費未確定）" : ""}`}
+      </span>
+      {" ・ 始まり "}
+      <time data-testid="run-started" dateTime={r.started_at}>
+        {shortTime(r.started_at)}
+      </time>
+      {r.ended_at !== null ? (
+        <>
+          {" ・ 終わり "}
+          <time data-testid="run-ended" dateTime={r.ended_at}>
+            {shortTime(r.ended_at)}
+          </time>
+        </>
+      ) : null}
+    </li>
   );
 }

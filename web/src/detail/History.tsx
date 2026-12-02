@@ -125,49 +125,59 @@ interface Row {
   what: string;
   // 実行の記録の補足（結果・費用）
   detail: string | null;
-  // 変化の無かった状態確認の行（印付き）。通常の表示では連続した同じタスクの分を 1 件に束ねる。
-  unchanged?: boolean;
-  // 束ねた行の中身（開いて見られる）。束ねていない行は無い。
-  members?: Row[];
 }
 
-// 同じタスクの連続した「変化の無かった状態確認」を 1 件に束ねる（rows は新しい順）。
-// 間に別の出来事（状態の変化・費用の増加・失敗・再開・取り消しの作業ログ、別の実行）があれば、そこで切る。
-// 1 件だけの印付きの行は束ねない。
-export function collapseUnchangedObservations(rows: Row[]): Row[] {
-  const out: Row[] = [];
-  let i = 0;
-  while (i < rows.length) {
-    const r = rows[i];
-    if (r === undefined) break;
-    if (r.unchanged !== true) {
-      out.push(r);
-      i++;
-      continue;
-    }
-    let j = i;
-    while (
-      j + 1 < rows.length &&
-      rows[j + 1]?.unchanged === true &&
-      rows[j + 1]?.task === r.task
-    )
-      j++;
-    const group = rows.slice(i, j + 1);
-    i = j + 1;
-    const first = group[group.length - 1];
-    if (group.length === 1 || first === undefined) {
-      out.push(r);
-      continue;
-    }
-    out.push({
-      ...r,
-      key: `g${r.key}`,
-      what: `状態確認 ${group.length} 回・変化なし`,
-      detail: `${shortTime(first.at)}〜${shortTime(r.at)}`,
-      members: group,
-    });
+type ObservationGroup = ShowCardResponse["observation_groups"][number];
+
+// 変化の無かった状態確認の束（サーバが委譲ごとに、同じ委譲の変化のあった出来事に挟まれていない分を束ねたもの）を 1 行にする。
+// 印付きの確認は show.runs に入らないので、件数と最初・最後の時刻はこの束だけが持つ。
+export function observationGroupRow(
+  g: ObservationGroup,
+  taskTitle: (id: string) => string,
+): Row {
+  return {
+    key: `g${g.first_run_id}`,
+    at: g.last_at,
+    kind: "run",
+    task: g.task_id === null ? null : taskTitle(g.task_id),
+    who: WHO_AGENT_RUN,
+    quote: null,
+    what: `状態確認 ${g.count} 回・変化なし`,
+    detail: `${shortTime(g.first_at)}〜${shortTime(g.last_at)}`,
+  };
+}
+
+// 委譲先の契約のコマンドの出来事（contract_*）の補足: 状態・費用の差・エラー。
+export function contractEventDetail(after: unknown): string | null {
+  if (typeof after !== "object" || after === null) return null;
+  const a = after as Record<string, unknown>;
+  const parts: string[] = [];
+  if (typeof a.state === "string") {
+    parts.push(
+      typeof a.state_before === "string"
+        ? `状態 ${a.state_before} → ${a.state}`
+        : `状態 ${a.state}`,
+    );
   }
-  return out;
+  if (typeof a.cost_delta_usd === "number") {
+    parts.push(`費用 +${usd(a.cost_delta_usd)} USD`);
+  }
+  if (typeof a.error === "string" && a.error !== "") {
+    parts.push(`エラー: ${a.error}`);
+  }
+  return parts.length === 0 ? null : parts.join("・");
+}
+
+// 作業ログの行が結び付くタスク。タスクの記録はその ID、委譲先の契約のコマンドの出来事は記録した task_id。
+function activityTask(
+  a: Activity,
+  taskTitle: (id: string) => string,
+): string | null {
+  if (a.entity === "task") return taskTitle(a.entity_id);
+  if (!a.action.startsWith("contract_")) return null;
+  if (typeof a.after !== "object" || a.after === null) return null;
+  const t = (a.after as Record<string, unknown>).task_id;
+  return typeof t === "string" ? taskTitle(t) : null;
 }
 
 function relayQuote(after: unknown): string | null {
@@ -195,7 +205,7 @@ function activityRow(
     key: `a${i}`,
     at: a.at,
     kind: kindOf(a),
-    task: a.entity === "task" ? taskTitle(a.entity_id) : null,
+    task: activityTask(a, taskTitle),
     who,
     quote,
     what:
@@ -205,7 +215,9 @@ function activityRow(
           ? `${a.entity}:${a.action}`
           : a.action,
       ) + (kindWord === null ? "" : `（${kindWord}）`),
-    detail: null,
+    detail: a.action.startsWith("contract_")
+      ? contractEventDetail(a.after)
+      : null,
   };
 }
 
@@ -228,9 +240,8 @@ function runRow(r: Run, taskTitle: (id: string) => string): Row {
     task: r.task_id === null ? null : taskTitle(r.task_id),
     who: WHO_AGENT_RUN,
     quote: null,
-    what: r.observation_unchanged === true ? `${of}（状態確認・変化なし）` : of,
+    what: of,
     detail: `${result}・${cost}`,
-    unchanged: r.observation_unchanged === true,
   };
 }
 
@@ -271,10 +282,9 @@ export function History({
       .filter((a) => !isPairedOperationSideDecision(a, paired))
       .map((a, i) => activityRow(a, i, taskTitle, show)),
     ...show.runs.map((r) => runRow(r, taskTitle)),
+    ...show.observation_groups.map((g) => observationGroupRow(g, taskTitle)),
   ].sort((x, y) => time(y.at) - time(x.at));
-  const shown = collapseUnchangedObservations(
-    filter === "all" ? rows : rows.filter((r) => r.kind === filter),
-  );
+  const shown = filter === "all" ? rows : rows.filter((r) => r.kind === filter);
   return (
     <section aria-label="経緯" data-testid="detail-history" className="history">
       <nav className="history-filters" aria-label="種類で絞る">
@@ -316,19 +326,6 @@ export function History({
                 <q className="history-quote" data-testid="history-quote">
                   {r.quote}
                 </q>
-              )}
-              {r.members === undefined ? null : (
-                <details data-testid="history-observations">
-                  <summary>中身を開く</summary>
-                  <ol>
-                    {r.members.map((m) => (
-                      <li key={m.key} data-testid="history-observation">
-                        <time dateTime={m.at}>{shortTime(m.at)}</time>{" "}
-                        {m.detail}
-                      </li>
-                    ))}
-                  </ol>
-                </details>
               )}
             </li>
           ))}

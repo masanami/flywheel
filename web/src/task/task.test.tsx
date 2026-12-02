@@ -136,6 +136,7 @@ interface Over {
   nodes?: TreeTask[];
   holds?: Hold[];
   runs?: ShowRun[];
+  observation_groups?: ShowCardResponse["observation_groups"];
   source_children?: ShowCardResponse["source_children"];
 }
 
@@ -184,6 +185,7 @@ function show(o: Over = {}): ShowCardResponse {
     direct_completions: [],
     followups: [],
     holds: o.holds ?? [],
+    observation_groups: o.observation_groups ?? [],
     operations: [],
     pairs: [],
     plans: [],
@@ -531,6 +533,32 @@ it("AC-300 #810: 実行の記録に、task_id がそのタスクの実行だけ�
     "R-2",
     "R-1",
   ]);
+});
+
+it("#1482: 実行の記録に、そのタスクの変化の無かった状態確認が委譲ごとの束として時系列に入る", async () => {
+  const group = (task_id: string, first_run_id: string, last_at: string) => ({
+    contract_run_id: 1,
+    count: 460,
+    first_at: "2026-11-01T09:40:00Z",
+    first_run_id,
+    last_at,
+    last_run_id: "R-99",
+    task_id,
+  });
+  const s = runsShow();
+  s.observation_groups = [
+    group("T-2", "R-50", "2026-11-01T09:50:00Z"),
+    group("T-9", "R-60", "2026-11-01T09:55:00Z"),
+  ];
+  const { root } = await open(s, { extra: withReport });
+  const list = within(root).getByTestId("task-runs");
+  const items = [...list.querySelectorAll("ul.task-runs > li")].map(
+    (li) => li.getAttribute("data-run-id") ?? li.getAttribute("data-testid"),
+  );
+  expect(items).toEqual(["R-2", "task-run-observations", "R-1"]);
+  expect(
+    within(list).getByTestId("task-run-observations").textContent,
+  ).toContain("状態確認 460 回・変化なし");
 });
 
 it("AC-301 #810: 実行の記録の行に、その実行の種類が出る", async () => {

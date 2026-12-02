@@ -24,7 +24,7 @@ test("AC-435 #809: 幅 360px で、課題の詳細の「経緯」は、ページ
   expect(body).toBe(true);
 });
 
-test("#1482: 変化の無かった状態確認は、経緯で 1 件に束ねられ、開くと中身が見られる", async ({
+test("#1482: 変化の無かった状態確認は、経緯で委譲ごとに 1 件に束ねられ、件数と最初・最後の時刻が出る", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/challenges/C-28/history");
@@ -33,9 +33,5 @@ test("#1482: 変化の無かった状態確認は、経緯で 1 件に束ねら�
     .getByTestId("history-row")
     .filter({ hasText: "状態確認 3 回・変化なし" });
   await expect(group).toHaveCount(1);
-  // 束ねた中身は、開くまで見えない
-  await expect(page.getByTestId("history-observation")).toHaveCount(3);
-  await expect(page.getByTestId("history-observation").first()).toBeHidden();
-  await group.getByText("中身を開く").click();
-  await expect(page.getByTestId("history-observation").first()).toBeVisible();
+  await expect(group.getByTestId("history-detail")).toContainText("〜");
 });

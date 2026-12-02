@@ -467,7 +467,9 @@ func FromSourceChildren(cs []core.SourceChild) []SourceChild {
 
 // Run は run の形。
 type Run struct {
-	ChallengeID    *string  `json:"challenge_id"`
+	ChallengeID *string `json:"challenge_id"`
+	// ContractRunID は契約のコマンドの run が結び付く契約の実行（委譲）の識別。契約のコマンドでない run は出さない。
+	ContractRunID  *int64   `json:"contract_run_id,omitempty"`
 	CostSource     *string  `json:"cost_source"`
 	CostUSD        *float64 `json:"cost_usd"`
 	CycleBudgetUSD *float64 `json:"cycle_budget_usd"`
@@ -498,6 +500,7 @@ func FromRun(r core.Run) Run {
 	return Run{
 		Engine: r.Engine, ProviderUsage: r.ProviderUsage, ObservationUnchanged: r.ObservationUnchanged,
 		ChallengeID:     strOrNil(r.ChallengeID),
+		ContractRunID:   r.ContractRunID,
 		CostSource:      strOrNil(string(r.CostSource)),
 		CostUSD:         r.CostUSD,
 		CycleBudgetUSD:  r.CycleBudgetUSD,
@@ -647,7 +650,9 @@ type ListResponse struct {
 // ShowRun は show（UI の詳細の API を含む）の runs[] の要素。Run の各キーに fix_pending_ref を足した形
 // （`runs` コマンドと run の一覧の API の形は変えない）。
 type ShowRun struct {
-	ChallengeID    *string  `json:"challenge_id"`
+	ChallengeID *string `json:"challenge_id"`
+	// ContractRunID は契約のコマンドの run が結び付く契約の実行（委譲）の識別。契約のコマンドでない run は出さない。
+	ContractRunID  *int64   `json:"contract_run_id,omitempty"`
 	CostSource     *string  `json:"cost_source"`
 	CostUSD        *float64 `json:"cost_usd"`
 	CycleBudgetUSD *float64 `json:"cycle_budget_usd"`
@@ -679,7 +684,7 @@ func FromShowRuns(rs []core.Run) []ShowRun {
 		v := FromRun(r)
 		out = append(out, ShowRun{
 			Engine: v.Engine, ProviderUsage: v.ProviderUsage,
-			ChallengeID: v.ChallengeID, CostSource: v.CostSource, CostUSD: v.CostUSD, CycleBudgetUSD: v.CycleBudgetUSD, CycleID: v.CycleID,
+			ChallengeID: v.ChallengeID, ContractRunID: v.ContractRunID, CostSource: v.CostSource, CostUSD: v.CostUSD, CycleBudgetUSD: v.CycleBudgetUSD, CycleID: v.CycleID,
 			EndedAt: v.EndedAt, Error: v.Error, FixPendingRef: r.FixPendingRef, FlywheelVersion: v.FlywheelVersion, ID: v.ID, Judgment: v.Judgment,
 			Kind: v.Kind, MaxBudgetUSD: v.MaxBudgetUSD, RateLimited: v.RateLimited, Result: v.Result, SessionID: v.SessionID,
 			StartedAt: v.StartedAt, TaskID: v.TaskID,
@@ -748,9 +753,11 @@ type ShowResponse struct {
 	Followups      []Followup           `json:"followups"`
 	Holds          []Hold               `json:"holds"`
 	IssueLifecycle *core.IssueLifecycle `json:"issue_lifecycle,omitempty"`
-	Operations     []Operation          `json:"operations"`
-	Pairs          []StagePair          `json:"pairs"`
-	Plans          []PlanDetail         `json:"plans"`
+	// ObservationGroups は変化の無かった状態確認を委譲ごとに束ねたもの（新しい順。無ければ []）。印付きの run は runs に入れない。
+	ObservationGroups []RunObservationGroup `json:"observation_groups"`
+	Operations        []Operation           `json:"operations"`
+	Pairs             []StagePair           `json:"pairs"`
+	Plans             []PlanDetail          `json:"plans"`
 	// ReleaseHeadChanges は承認待ちの release のうち、PR の head が J5 の検証の head から動いたものの評価
 	// （CLI の show だけが足す。GitHub を読めなかった release・head が動いていない release は載せない。無ければ出さない）。
 	ReleaseHeadChanges []ReleaseHeadChange `json:"release_head_changes,omitempty"`
@@ -782,6 +789,7 @@ func FromChallengeDetail(d *core.ChallengeDetail) ShowResponse {
 		DirectCompletions:    FromDirectCompletions(d.DirectCompletions),
 		Followups:            FromFollowups(d.Followups),
 		Holds:                FromHolds(d.Holds),
+		ObservationGroups:    FromRunObservationGroups(d.ObservationGroups),
 		Operations:           FromOperations(d.Operations),
 		Pairs:                FromPairs(core.Pairs(d.Expected, d.Actual)),
 		Plans:                FromPlans(d.Plans),
@@ -824,4 +832,30 @@ type WorkspaceList struct {
 type WorkspaceChanged struct {
 	Type      string `json:"type"`
 	Workspace string `json:"workspace"`
+}
+
+// RunObservationGroup は、1 つの委譲の中で変化のあった出来事に挟まれずに続いた、変化の無かった状態確認の束（show の observation_groups[] の要素）。
+type RunObservationGroup struct {
+	// ContractRunID は束が属する契約の実行（委譲）の識別。結び付きの記録が無い過去の行の束は null。
+	ContractRunID *int64 `json:"contract_run_id"`
+	// Count は束ねた確認の件数。
+	Count      int    `json:"count"`
+	FirstAt    string `json:"first_at"`
+	FirstRunID string `json:"first_run_id"`
+	LastAt     string `json:"last_at"`
+	LastRunID  string `json:"last_run_id"`
+	// TaskID は結び付くタスク（"T-<n>"）。課題の単位の実行は null。
+	TaskID *string `json:"task_id"`
+}
+
+// FromRunObservationGroups は確認の束の一覧を変換する（空でも `[]`）。
+func FromRunObservationGroups(gs []core.RunObservationGroup) []RunObservationGroup {
+	out := make([]RunObservationGroup, 0, len(gs))
+	for _, g := range gs {
+		out = append(out, RunObservationGroup{
+			ContractRunID: g.ContractRunID, Count: g.Count, FirstAt: FormatTimestamp(g.FirstAt), FirstRunID: g.FirstRunID,
+			LastAt: FormatTimestamp(g.LastAt), LastRunID: g.LastRunID, TaskID: g.TaskID,
+		})
+	}
+	return out
 }
