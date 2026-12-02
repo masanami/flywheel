@@ -482,11 +482,13 @@ type Run struct {
 	Kind            string  `json:"kind"`
 	MaxBudgetUSD    float64 `json:"max_budget_usd"`
 
-	ProviderUsage string  `json:"provider_usage,omitempty"`
-	RateLimited   bool    `json:"rate_limited"`
-	Result        *string `json:"result"`
-	SessionID     *string `json:"session_id"`
-	StartedAt     string  `json:"started_at"`
+	// ObservationUnchanged は変化の無かった状態確認の印。
+	ObservationUnchanged bool    `json:"observation_unchanged,omitempty"`
+	ProviderUsage        string  `json:"provider_usage,omitempty"`
+	RateLimited          bool    `json:"rate_limited"`
+	Result               *string `json:"result"`
+	SessionID            *string `json:"session_id"`
+	StartedAt            string  `json:"started_at"`
 	// TaskID は run が結び付くタスクの ID（"T-<n>"）。課題の単位の実行と過去の run は null。
 	TaskID *string `json:"task_id"`
 }
@@ -494,7 +496,7 @@ type Run struct {
 // FromRun は core.Run を Run へ変換する。
 func FromRun(r core.Run) Run {
 	return Run{
-		Engine: r.Engine, ProviderUsage: r.ProviderUsage,
+		Engine: r.Engine, ProviderUsage: r.ProviderUsage, ObservationUnchanged: r.ObservationUnchanged,
 		ChallengeID:     strOrNil(r.ChallengeID),
 		CostSource:      strOrNil(string(r.CostSource)),
 		CostUSD:         r.CostUSD,

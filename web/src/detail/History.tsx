@@ -125,6 +125,49 @@ interface Row {
   what: string;
   // 実行の記録の補足（結果・費用）
   detail: string | null;
+  // 変化の無かった状態確認の行（印付き）。通常の表示では連続した同じタスクの分を 1 件に束ねる。
+  unchanged?: boolean;
+  // 束ねた行の中身（開いて見られる）。束ねていない行は無い。
+  members?: Row[];
+}
+
+// 同じタスクの連続した「変化の無かった状態確認」を 1 件に束ねる（rows は新しい順）。
+// 間に別の出来事（状態の変化・費用の増加・失敗・再開・取り消しの作業ログ、別の実行）があれば、そこで切る。
+// 1 件だけの印付きの行は束ねない。
+export function collapseUnchangedObservations(rows: Row[]): Row[] {
+  const out: Row[] = [];
+  let i = 0;
+  while (i < rows.length) {
+    const r = rows[i];
+    if (r === undefined) break;
+    if (r.unchanged !== true) {
+      out.push(r);
+      i++;
+      continue;
+    }
+    let j = i;
+    while (
+      j + 1 < rows.length &&
+      rows[j + 1]?.unchanged === true &&
+      rows[j + 1]?.task === r.task
+    )
+      j++;
+    const group = rows.slice(i, j + 1);
+    i = j + 1;
+    const first = group[group.length - 1];
+    if (group.length === 1 || first === undefined) {
+      out.push(r);
+      continue;
+    }
+    out.push({
+      ...r,
+      key: `g${r.key}`,
+      what: `状態確認 ${group.length} 回・変化なし`,
+      detail: `${shortTime(first.at)}〜${shortTime(r.at)}`,
+      members: group,
+    });
+  }
+  return out;
 }
 
 function relayQuote(after: unknown): string | null {
@@ -185,8 +228,9 @@ function runRow(r: Run, taskTitle: (id: string) => string): Row {
     task: r.task_id === null ? null : taskTitle(r.task_id),
     who: WHO_AGENT_RUN,
     quote: null,
-    what: of,
+    what: r.observation_unchanged === true ? `${of}（状態確認・変化なし）` : of,
     detail: `${result}・${cost}`,
+    unchanged: r.observation_unchanged === true,
   };
 }
 
@@ -228,7 +272,9 @@ export function History({
       .map((a, i) => activityRow(a, i, taskTitle, show)),
     ...show.runs.map((r) => runRow(r, taskTitle)),
   ].sort((x, y) => time(y.at) - time(x.at));
-  const shown = filter === "all" ? rows : rows.filter((r) => r.kind === filter);
+  const shown = collapseUnchangedObservations(
+    filter === "all" ? rows : rows.filter((r) => r.kind === filter),
+  );
   return (
     <section aria-label="経緯" data-testid="detail-history" className="history">
       <nav className="history-filters" aria-label="種類で絞る">
@@ -270,6 +316,19 @@ export function History({
                 <q className="history-quote" data-testid="history-quote">
                   {r.quote}
                 </q>
+              )}
+              {r.members === undefined ? null : (
+                <details data-testid="history-observations">
+                  <summary>中身を開く</summary>
+                  <ol>
+                    {r.members.map((m) => (
+                      <li key={m.key} data-testid="history-observation">
+                        <time dateTime={m.at}>{shortTime(m.at)}</time>{" "}
+                        {m.detail}
+                      </li>
+                    ))}
+                  </ol>
+                </details>
               )}
             </li>
           ))}

@@ -750,6 +750,7 @@ export interface Run {
   judgment: string | null;
   kind: string;
   max_budget_usd: number;
+  observation_unchanged?: boolean;
   provider_usage?: string;
   rate_limited: boolean;
   result: string | null;

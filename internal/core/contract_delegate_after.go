@@ -708,6 +708,7 @@ func (s *Store) runExistingContractCommandWith(ctx context.Context, client Contr
 		},
 		Agent: agent, MaxMicros: row.MaxBudget, Existing: row, StopNote: stopNote, ReleaseStage: releaseOp != nil || row.Kind == contractRunKindReflect || row.discard, HoldEnd: holdEnd, HoldSuccessEnd: row.holdSuccessEnd,
 		FactsRequired: row.reqFacts, CountFacts: name == "status" && releaseOp == nil,
+		Command: name, Observation: name == "status" && releaseOp == nil && !row.State.Terminal(),
 	})
 }
 

@@ -270,12 +270,14 @@ type runRow struct {
 	FlywheelVersion string
 	// TaskID は run が結び付くタスクの表示形（"T-<n>"。0026。nil が NULL＝課題の単位の実行と過去の行）。
 	TaskID *string
+	// ObservationUnchanged は、変化の無かった状態確認の印（0052）。過去の行は false。
+	ObservationUnchanged bool
 }
 
 const runSelectColumns = `SELECT id, cycle_id, kind, judgment, challenge_id, challenge_version, plan_version,
 	session_id, session_id_mismatch, resumed_from_run_id, pid, host, heartbeat_at, started_at, ended_at,
 	result, rate_limited, max_budget_usd, budget_bucket, cost_usd, cost_source, reported_total_cost_usd,
-	output, error, slot_id, decider, decider_row, repo, flywheel_version, task_id, engine, provider_usage FROM run`
+	output, error, slot_id, decider, decider_row, repo, flywheel_version, task_id, engine, provider_usage, observation_unchanged FROM run`
 
 // scanRunRow は 1 行分の run を Scan して runRow へ変換する。
 func scanRunRow(row interface{ Scan(dest ...any) error }) (*runRow, error) {
@@ -292,14 +294,14 @@ func scanRunRow(row interface{ Scan(dest ...any) error }) (*runRow, error) {
 		budgetBucketStr, output, errStr                 sql.NullString
 		heartbeatAtStr, startedAtStr                    string
 		endedAtStr                                      sql.NullString
-		sessionIDMismatch, rateLimited                  bool
+		sessionIDMismatch, rateLimited, obsUnchanged    bool
 		maxBudgetUSD                                    int64
 	)
 	if err := row.Scan(
 		&id, &cycleID, &kind, &nullString{&judgment}, &challengeID, &challengeVersion, &planVersion,
 		&nullString{&sessionID}, &sessionIDMismatch, &resumedFromRunID, &pid, &host, &heartbeatAtStr, &startedAtStr, &endedAtStr,
 		&nullString{&result}, &rateLimited, &maxBudgetUSD, &budgetBucketStr, &costUSD, &nullString{&costSourceStr}, &reportedTotalCostUSD,
-		&output, &errStr, &slotID, &nullString{&deciderStr}, &deciderRow, &nullString{&repo}, &nullString{&flywheelVersion}, &taskID, &engine, &providerUsage,
+		&output, &errStr, &slotID, &nullString{&deciderStr}, &deciderRow, &nullString{&repo}, &nullString{&flywheelVersion}, &taskID, &engine, &providerUsage, &obsUnchanged,
 	); err != nil {
 		return nil, err
 	}
@@ -322,7 +324,7 @@ func scanRunRow(row interface{ Scan(dest ...any) error }) (*runRow, error) {
 	}
 
 	r := &runRow{
-		Engine: engine, ProviderUsage: providerUsage,
+		Engine: engine, ProviderUsage: providerUsage, ObservationUnchanged: obsUnchanged,
 		ID:                formatRunID(id),
 		Kind:              runKind(kind),
 		Judgment:          judgmentPoint(judgment),

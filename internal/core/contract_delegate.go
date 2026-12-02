@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"sort"
 	"strings"
 	"time"
 )
@@ -1045,6 +1046,11 @@ type contractCall struct {
 	HoldEnd bool
 	// HoldSuccessEnd は、succeeded だけは ended_at を入れないとき真（failed・cancelled は、「入れてよい」を返し済みの実行〔landedStop〕以外は終わった記録にする）。
 	HoldSuccessEnd bool
+	// Command は、既存の契約の run へ呼ぶコマンドの名前（status・resume・approve・cancel。start は空）。作業ログの出来事の種類に使う。
+	Command string
+	// Observation は、この呼び出しが状態確認（status）で、記録した状態が終わりでない（委譲先を実際に呼ぶ）とき真。
+	// 変化が無ければ、run の行へ印を付け、出力の全文と一時のファイルを残さない。
+	Observation bool
 }
 
 // isSpec は、下書きづくりの実行の呼び出し（開始と、既にある実行へのコマンド）か。
@@ -1147,7 +1153,7 @@ func (s *Store) finishContractCall(ctx context.Context, c contractCall) (*Contra
 
 	// コマンドを起動した以上、記録は ctx の取り消しに関わらず行う。
 	recordCtx := context.WithoutCancel(ctx)
-	var reclaimed bool
+	var reclaimed, unchanged, artifactsSame bool
 	err := s.db.Write(recordCtx, func(tx *sql.Tx) error {
 		cur, err := loadRunByID(recordCtx, tx, c.RunIDInt)
 		if err != nil {
@@ -1179,10 +1185,33 @@ func (s *Store) finishContractCall(ctx context.Context, c contractCall) (*Contra
 			}
 		}
 		now := s.currentTime()
+		fp := artifactFingerprint(status)
+		if status != nil && c.Existing != nil {
+			var prev sql.NullString
+			if err := tx.QueryRowContext(recordCtx, `SELECT artifact_fp FROM contract_run WHERE id = ?`, c.Existing.ID).Scan(&prev); err != nil {
+				return err
+			}
+			artifactsSame = prev.Valid && prev.String == fp
+			if _, err := tx.ExecContext(recordCtx, `UPDATE contract_run SET artifact_fp = ? WHERE id = ?`, fp, c.Existing.ID); err != nil {
+				return err
+			}
+		}
+		unchanged = artifactsSame && c.observationUnchanged(result, status, delta)
+		output := string(out.RawOutput)
+		if unchanged {
+			output = ""
+		}
 		if _, err := updateRunEnd(recordCtx, tx, c.RunIDInt, updateRunEndInput{
 			EndedAt: now, Result: result, CostUSD: &delta, CostSource: costSource, ReportedTotalCostUSD: reportedPtr,
-			Output: string(out.RawOutput), Error: errSummary,
+			Output: output, Error: errSummary,
 		}); err != nil {
+			return err
+		}
+		if unchanged {
+			if _, err := tx.ExecContext(recordCtx, `UPDATE run SET observation_unchanged = 1 WHERE id = ?`, c.RunIDInt); err != nil {
+				return err
+			}
+		} else if err := s.recordContractEvent(tx, c, result, status, delta, errSummary); err != nil {
 			return err
 		}
 		if status == nil {
@@ -1205,6 +1234,10 @@ func (s *Store) finishContractCall(ctx context.Context, c contractCall) (*Contra
 	}
 	if err = classifyReadWriteErr(err); err != nil {
 		return nil, err
+	}
+	if unchanged {
+		// 変化の無かった確認は、その実行で作った一時のファイル（標準出力等）を残さない。
+		_ = os.RemoveAll(c.Launch.RunDir)
 	}
 	report.CostDeltaUSD, report.CostTotalUSD = microsToUSD(delta), microsToUSD(newTotal)
 	if status == nil && c.Existing != nil {
@@ -2012,4 +2045,77 @@ func (s *Store) holdPlannedFlowUnrunnable(ctx context.Context, challengeID strin
 		return herr
 	}
 	return fmt.Errorf("%w: task %s has planned flow %q but the connector %q is not a flow form; the contract command was not started", ErrValidation, task.ID, task.PlannedFlow, c.ID)
+}
+
+// observationUnchanged は、この呼び出しが変化の無かった状態確認か（費用の差 0・状態・要求・要約が前回と同じ・成果物の追加なし・成功・
+// コマンドが状態確認）。費用が未取得でも差は 0 だが、費用の列（cost_source）は変えないので、未取得と 0 の区別は残る。
+func (c contractCall) observationUnchanged(result RunResult, status *ContractStatus, delta int64) bool {
+	if !c.Observation || c.Existing == nil || result != RunResultSucceeded || status == nil || delta != 0 {
+		return false
+	}
+	return status.State == c.Existing.State && !status.State.Terminal() && status.Summary == c.Existing.Summary &&
+		sameRequestedAction(c.Existing, status.RequestedAction)
+}
+
+// artifactFingerprint は読んだ成果物の一覧の指紋（順に依らない）。成果物は読むたびに全体が返るので、「追加なし」は前回の指紋との一致で決める。
+func artifactFingerprint(st *ContractStatus) string {
+	if st == nil {
+		return ""
+	}
+	parts := make([]string, 0, len(st.Artifacts))
+	for _, a := range st.Artifacts {
+		parts = append(parts, a.Kind+"\x00"+a.Ref+"\x00"+a.Role)
+	}
+	sort.Strings(parts)
+	return strings.Join(parts, "\n")
+}
+
+// recordContractEvent は、変化の無かった確認ではない契約のコマンドの呼び出し（開始・状態の変化・費用の増加・失敗・再開・取り消し）を、
+// その run を原因とする作業ログの出来事として残す（費用 0 でも残す）。
+func (s *Store) recordContractEvent(tx *sql.Tx, c contractCall, result RunResult, status *ContractStatus, delta int64, errSummary string) error {
+	if result == RunResultSucceeded && status == nil && c.Existing != nil {
+		return nil // 別のプロセスが先に終えた実行を読んだだけ。何も変わっていない
+	}
+	after := map[string]any{"command": "start", "result": string(result)}
+	action := ActivityActionContractStart
+	if c.Existing != nil {
+		after["command"] = c.Command
+		after["external_run_id"] = c.Existing.ExternalRunID
+	}
+	switch {
+	case result != RunResultSucceeded:
+		action = ActivityActionContractFailed
+		if errSummary != "" {
+			after["error"] = errSummary
+		}
+	case c.Existing == nil:
+		if status != nil {
+			after["external_run_id"], after["state"] = status.RunID, string(status.State)
+		}
+	case c.Command == "resume" || c.Command == "approve":
+		action = ActivityActionContractResume
+	case c.Command == "cancel":
+		action = ActivityActionContractCancel
+	default:
+		action = ActivityActionContractChange
+		if status != nil {
+			if status.State != c.Existing.State {
+				after["state"], after["state_before"] = string(status.State), string(c.Existing.State)
+			}
+			if delta > 0 {
+				action = ActivityActionContractCostIncrease
+			}
+		}
+	}
+	if delta > 0 {
+		after["cost_delta_usd"] = microsToUSD(delta)
+	}
+	if status != nil && c.Existing != nil && action != ActivityActionContractFailed {
+		after["state"] = string(status.State)
+	}
+	rec, err := s.newInvokerRecorder(tx, &c.RunIDInt)
+	if err != nil {
+		return err
+	}
+	return rec.record("run", c.RunIDInt, action, nil, after)
 }

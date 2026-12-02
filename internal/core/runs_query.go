@@ -41,6 +41,9 @@ type Run struct {
 	Error string
 	// TaskID は run が結び付くタスクの ID（"T-<n>"）。課題の単位の実行と過去の run は nil。
 	TaskID *string
+	// ObservationUnchanged は、変化の無かった状態確認（費用の差 0・状態・要求・要約が前回と同じ・成果物の追加なし・成功）の印。
+	// 印の付いた行は出力の全文を持たない。過去の行は false。
+	ObservationUnchanged bool
 	// FixPendingRef は、この run が始めた契約の実行が持つ確かめ待ちの中身（コンフリクトの解消の確かめを待っている中身の識別）。
 	// 課題の詳細（show）だけが埋める。無ければ nil。始めた run が詳細の一覧（件数を限る）に無いときは、一覧にある、その契約の実行の
 	// 契約のコマンドの run のうち最も新しいものに載る（fillRunFixPending）。
@@ -155,20 +158,21 @@ func (s *Store) ListRunsWithoutReap(ctx context.Context, opt RunListOptions) ([]
 func toPublicRun(r *runRow, cycleBudgetsMicros map[int64]int64) Run {
 	pub := Run{
 		Engine: r.Engine, ProviderUsage: r.ProviderUsage,
-		ID:           r.ID,
-		Kind:         r.Kind,
-		Judgment:     r.Judgment,
-		ChallengeID:  r.ChallengeID,
-		CycleID:      r.CycleID,
-		SessionID:    r.SessionID,
-		Result:       r.Result,
-		RateLimited:  r.RateLimited,
-		CostSource:   r.CostSource,
-		MaxBudgetUSD: microsToUSD(r.MaxBudgetUSD),
-		StartedAt:    r.StartedAt,
-		EndedAt:      r.EndedAt,
-		Error:        r.Error,
-		TaskID:       r.TaskID,
+		ID:                   r.ID,
+		Kind:                 r.Kind,
+		Judgment:             r.Judgment,
+		ChallengeID:          r.ChallengeID,
+		CycleID:              r.CycleID,
+		SessionID:            r.SessionID,
+		Result:               r.Result,
+		RateLimited:          r.RateLimited,
+		CostSource:           r.CostSource,
+		MaxBudgetUSD:         microsToUSD(r.MaxBudgetUSD),
+		StartedAt:            r.StartedAt,
+		EndedAt:              r.EndedAt,
+		Error:                r.Error,
+		TaskID:               r.TaskID,
+		ObservationUnchanged: r.ObservationUnchanged,
 	}
 	if r.FlywheelVersion != "" {
 		v := r.FlywheelVersion
