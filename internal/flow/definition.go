@@ -135,7 +135,7 @@ func builtinForEngine(name, provider string) (string, error) {
 	case SpecDraftFlow:
 		return SpecDraftCodexFlow, nil
 	case "ticket":
-		return "", fmt.Errorf("%s: Codex is not supported by this built-in flow yet", name)
+		return "ticket-codex", nil
 	default:
 		return name, nil
 	}

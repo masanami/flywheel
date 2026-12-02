@@ -664,6 +664,8 @@ export const STEP_LABELS: Record<string, string> = {
   push: "push",
   branch: "作業ブランチ名の決定",
   "self-review": "セルフレビュー",
+  "verify-review": "レビュー指摘の懐疑確認",
+  "peer-review": "別系統レビュー",
   "self-review-fix": "セルフレビューの直し",
 };
 
@@ -677,6 +679,9 @@ export const FLOW_DEFINITION_SOURCE_LABELS: Record<string, string> = {
 // フローの名前の表示。表に無い名前は、名前だけを出す。
 export const FLOW_LABELS: Record<string, string> = {
   ticket: "標準の実装（ticket）",
+  "ticket-codex": "標準の実装（ticket-codex）",
+  "ticket-codex-claude-review":
+    "標準の実装・Claude 別系統レビュー（ticket-codex-claude-review）",
   "ticket-light": "簡略な実装（ticket-light）",
   reflect: "統合ブランチを上げる（reflect）",
 };
