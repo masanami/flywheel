@@ -64,6 +64,8 @@ type Card struct {
 	SlotIDs  []string
 	Headline *string
 	Context  *string
+	// Activity は課題の、いま実際に動いているかの集約（着手済みのタスクが無ければ nil）。進捗（State）とは別の軸。
+	Activity *TaskActivity
 }
 
 // CardRuns は、課題のカードの導出に要る run（終了済みを含む）を、ストアから読んだ時点のまま持つ。
@@ -72,6 +74,8 @@ type CardRuns struct {
 	runs  []*runRow
 	slots []string
 	stale time.Duration
+	// activity は読んだ時点の課題の稼働の集約（着手済みのタスクが無ければ nil）。
+	activity *TaskActivity
 }
 
 // LoadCardRuns は challenge の run をストアから読む。
@@ -130,12 +134,26 @@ func (s *Store) loadCardRunsTx(ctx context.Context, tx *sql.Tx, challenge Challe
 			return nil, err
 		}
 	}
-	return &CardRuns{runs: runs, slots: slots, stale: s.effectiveStaleAfter()}, nil
+	var activity *TaskActivity
+	if id, ok := parseChallengeID(challenge.ID); ok {
+		acts, err := s.loadTaskActivities(ctx, tx, id, challenge.Status, s.currentTime())
+		if err != nil {
+			return nil, err
+		}
+		list := make([]TaskActivity, 0, len(acts))
+		for _, a := range acts {
+			list = append(list, a)
+		}
+		activity = aggregateActivity(list)
+	}
+	return &CardRuns{runs: runs, slots: slots, stale: s.effectiveStaleAfter(), activity: activity}, nil
 }
 
 // Derive は読んだ run から challenge のカードを導く（ストアに触れない）。
 func (r *CardRuns) Derive(challenge Challenge, st *Overview, now time.Time) *Card {
-	return deriveCard(challenge, st, r.runs, r.slots, now, r.stale)
+	card := deriveCard(challenge, st, r.runs, r.slots, now, r.stale)
+	card.Activity = r.activity
+	return card
 }
 
 // DeriveCard は challenge のカードを導く。st は status の結果（GetOverviewFor の結果に

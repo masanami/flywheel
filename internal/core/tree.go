@@ -139,6 +139,8 @@ type TreeTask struct {
 	// Progress は Phase が running のタスクの細かい進み（それ以外は nil）。
 	Progress *TaskProgress
 	CostUSD  float64
+	// Activity は着手済みのタスクの、いま実際に動いているかの導出（それ以外は nil）。
+	Activity *TaskActivity
 }
 
 // TreeDependency は課題の前提の課題 1 件。
@@ -169,7 +171,9 @@ type TreeChallenge struct {
 	// Tasks は最新の計画のタスク。前の版の計画のタスクは入れない。無ければ空で nil ではない。
 	Tasks []TreeTask
 	// Progress は統合先を使う課題の細かい進み（それ以外は nil）。
-	Progress   *ChallengeProgress
+	Progress *ChallengeProgress
+	// Activity は課題の、いま実際に動いているかの集約（タスクの稼働の最も優先の区分。着手済みのタスクが無ければ nil）。
+	Activity   *TaskActivity
 	TasksTotal int
 	TasksDone  int
 	// CostUSD は課題の実行の記録（判断点と委譲。前の版の計画のタスクに付いた実行も含む）の費用の合計。
@@ -334,6 +338,9 @@ func (s *Store) buildTreeNodes(ctx context.Context, tx *sql.Tx, all, picked []Ch
 		if err := fillTreeTasks(ctx, tx, cid, agent, sh, &n); err != nil {
 			return nil, err
 		}
+		if err := s.fillTreeActivities(ctx, tx, cid, &n, now); err != nil {
+			return nil, err
+		}
 		// 一覧（all）と親子・前提（sh）は同じトランザクションの同じ時点で読むので食い違わないはずだが、念のため、
 		// 一覧に無い課題は ID と題名が空の要素にせず飛ばす（親は nil のまま）。
 		for _, d := range sh.eval.Dependencies[cid] {
@@ -483,5 +490,26 @@ func fillTreeTasks(ctx context.Context, tx *sql.Tx, cid int64, agent *AgentDecla
 	}
 	n.TasksTotal = len(n.Tasks)
 	n.Progress = challengeProgress(n.Status, n.UsesIntegration, n.Tasks, sh.reflecting[cid])
+	return nil
+}
+
+// fillTreeActivities は n の各タスクと課題の、いま実際に動いているかの導出を入れる（fillTreeTasks の後に呼ぶ。読むだけ）。
+func (s *Store) fillTreeActivities(ctx context.Context, tx *sql.Tx, cid int64, n *TreeChallenge, now time.Time) error {
+	acts, err := s.loadTaskActivities(ctx, tx, cid, n.Status, now)
+	if err != nil {
+		return err
+	}
+	var list []TaskActivity
+	for i := range n.Tasks {
+		if n.Tasks[i].ID == nil {
+			continue
+		}
+		tid, _ := parseTaskID(*n.Tasks[i].ID)
+		if a, ok := acts[tid]; ok {
+			n.Tasks[i].Activity = &a
+			list = append(list, a)
+		}
+	}
+	n.Activity = aggregateActivity(list)
 	return nil
 }

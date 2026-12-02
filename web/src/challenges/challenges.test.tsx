@@ -24,6 +24,7 @@ import { FakeEventSource, fixtures, installFakes } from "../testing/fakes.ts";
 const TREE_URL = "/api/v1/workspaces/alpha/tree";
 
 const task = (key: string, p: Partial<TreeTask> = {}): TreeTask => ({
+  activity: null,
   cost_usd: 0,
   depends_on: [],
   id: `T-${key}`,
@@ -39,6 +40,7 @@ const challenge = (
   id: string,
   p: Partial<TreeChallenge> = {},
 ): TreeChallenge => ({
+  activity: null,
   budget_usd: null,
   children: [],
   cost_usd: 0,
@@ -332,7 +334,7 @@ it("AC-204 #807: 凡例の 5 つの語と、線の説明が出る", async () => 
   await open({ challenges: [] });
   const legend = await screen.findByTestId("legend");
   for (const w of [
-    "実行中",
+    "着手済み",
     "あなた待ち",
     "次に実行（前提は済み）",
     "前提待ち",
@@ -590,4 +592,72 @@ it("課題の枠の見出しに progress の語を出す（AC-99・AC-100）", a
     (f) => within(f).queryByTestId("challenge-progress")?.textContent ?? null,
   );
   expect(words).toEqual(["反映中", "全体の確認中", null]);
+});
+
+// ---- いま実際に動いているか（activity。進捗の phase とは別の軸） ----
+
+it("#1481: 着手済みで再開待ちの箱と、AI が動いている箱を、文言で区別できる（動いていない箱に稼働の語は出ない）", async () => {
+  await openTasks([
+    task("a", {
+      title: "動いている",
+      phase: "running",
+      activity: {
+        confirmed_at: "2026-12-02T01:23:00Z",
+        cycle_running: true,
+        kind: "ai_working",
+      },
+    }),
+    task("b", {
+      title: "再開待ち",
+      phase: "running",
+      activity: {
+        confirmed_at: null,
+        cycle_running: false,
+        kind: "awaiting_resume",
+      },
+    }),
+    task("c", {
+      title: "途絶えた",
+      phase: "running",
+      activity: {
+        confirmed_at: "2026-12-02T01:00:00Z",
+        cycle_running: false,
+        kind: "unconfirmed",
+      },
+    }),
+  ]);
+  const live = within(boxOf("動いている")).getByTestId("task-box-activity");
+  expect(live).toHaveTextContent("AI 稼働中");
+  expect(live).toHaveAttribute("data-activity", "ai_working");
+  expect(
+    within(boxOf("動いている")).getByText(/最終確認 \d\d:\d\d/),
+  ).toBeInTheDocument();
+  const waiting = within(boxOf("再開待ち")).getByTestId("task-box-activity");
+  expect(waiting).toHaveTextContent("再開待ち（サイクル停止中）");
+  expect(waiting.textContent).not.toContain("稼働中");
+  const lost = within(boxOf("途絶えた")).getByTestId("task-box-activity");
+  expect(lost).toHaveTextContent("確認が途絶えた");
+  // 進捗の区分は「着手済み」のまま、動いているかとは別に出る
+  for (const t of ["動いている", "再開待ち", "途絶えた"]) {
+    expect(boxOf(t)).toHaveTextContent("着手済み");
+  }
+});
+
+it("#1481: 課題の枠に、課題としての稼働の区分が出る（稼働の導出が無ければ出ない）", async () => {
+  await open({
+    challenges: [
+      challenge("C-1", {
+        activity: {
+          confirmed_at: null,
+          cycle_running: true,
+          kind: "awaiting_human",
+        },
+      }),
+      challenge("C-2"),
+    ],
+  });
+  await waitFor(() => expect(frames()).toHaveLength(2));
+  const badges = screen.getAllByTestId("challenge-activity");
+  expect(badges).toHaveLength(1);
+  expect(badges[0]).toHaveTextContent("人の判断待ち");
 });

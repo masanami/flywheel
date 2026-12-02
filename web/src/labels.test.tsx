@@ -211,8 +211,8 @@ it("AC-81 #927: verdict の 3 値・landing の 3 値・委譲先の実行の状
   });
 });
 
-it("AC-101〜104 #927: phase の札は 実行中・あなた待ち・次に実行・前提待ち（済み・取りやめは変えない）", () => {
-  expect(PHASE_LABELS.running).toBe("実行中");
+it("AC-101〜104 #927: phase の札は 着手済み・あなた待ち・次に実行・前提待ち（済み・取りやめは変えない）", () => {
+  expect(PHASE_LABELS.running).toBe("着手済み");
   expect(PHASE_LABELS.waiting).toBe("あなた待ち");
   expect(PHASE_LABELS.next).toBe("次に実行");
   expect(PHASE_LABELS.blocked).toBe("前提待ち");

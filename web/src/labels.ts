@@ -212,8 +212,9 @@ export const TASK_PHASES = [
 ] as const;
 export type TaskPhase = (typeof TASK_PHASES)[number];
 
+// running は「着手済み」の進捗で、いま動いているかを表さない（動いているかは activity の区分で別に出す）。
 export const PHASE_LABELS: Record<TaskPhase, string> = {
-  running: "実行中",
+  running: "着手済み",
   waiting: "あなた待ち",
   next: "次に実行",
   blocked: "前提待ち",

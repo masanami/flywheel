@@ -1059,6 +1059,15 @@ func (s *Store) getChallenge(ctx context.Context, id string, reap bool) (*Challe
 		if err := fillTaskDetails(ctx, tx, cid, detail.Tasks, detail.UsesIntegration); err != nil {
 			return err
 		}
+		acts, err := s.loadTaskActivities(ctx, tx, cid, c.Status, s.currentTime())
+		if err != nil {
+			return err
+		}
+		for i := range detail.Tasks {
+			if a, ok := acts[taskIntID(&detail.Tasks[i])]; ok {
+				detail.Tasks[i].Activity = &a
+			}
+		}
 		var integRef sql.NullString
 		if err := tx.QueryRowContext(ctx, `SELECT integration_ref FROM challenge WHERE id = ?`, cid).Scan(&integRef); err != nil {
 			return err

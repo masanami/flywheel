@@ -19,6 +19,7 @@ const base = (
   statusLabel: string,
   p: Partial<TreeChallenge>,
 ): TreeChallenge => ({
+  activity: null,
   budget_usd: null,
   children: [],
   cost_usd: 0,
@@ -47,6 +48,7 @@ const task = (
   id: string | null,
   cost = 0,
 ): TreeTask => ({
+  activity: null,
   cost_usd: cost,
   depends_on: dependsOn,
   id,
@@ -291,6 +293,7 @@ export function alphaDetailExtras(id: string): Extras {
     tasks: Array.from({ length: 8 }, (_, i): Task => {
       const tid = `T-${40 + i}`;
       return {
+        activity: null,
         added: null,
         covers: [],
         lands_spec: false,

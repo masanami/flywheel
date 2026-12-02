@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ActivityBadge } from "../activity.tsx";
 import { api } from "../api/client.ts";
 import type { TreeChallenge } from "../api/types.gen.ts";
 import {
@@ -112,6 +113,12 @@ function ChallengeFrame({
             <span className="progress-pill" data-testid="challenge-progress">
               {label(CHALLENGE_PROGRESS_LABELS, c.progress)}
             </span>
+          </>
+        ) : null}
+        {c.activity != null ? (
+          <>
+            {" "}
+            <ActivityBadge activity={c.activity} testid="challenge-activity" />
           </>
         ) : null}
         {waitingKindsOfActions(c.next_human_actions).map((k) => (

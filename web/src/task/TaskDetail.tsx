@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ActivityBadge, isLive } from "../activity.tsx";
 import { api } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
 import type {
@@ -217,6 +218,14 @@ function TaskView({
             {label(PHASE_LABELS, node.phase)}
           </dd>
         </div>
+        {task.activity !== null ? (
+          <div>
+            <dt>稼働</dt>
+            <dd>
+              <ActivityBadge activity={task.activity} testid="task-activity" />
+            </dd>
+          </div>
+        ) : null}
         {task.planned_flow !== null ? (
           <div data-testid="task-planned-flow">
             <dt>{TASK_FLOW_LABEL}</dt>
@@ -368,7 +377,9 @@ function TaskView({
           </ul>
         </section>
       ) : null}
-      {task.delegate !== null ? <DelegateSection d={task.delegate} /> : null}
+      {task.delegate !== null ? (
+        <DelegateSection d={task.delegate} activity={task.activity} />
+      ) : null}
       {task.artifacts.length > 0 ? (
         <ArtifactsSection artifacts={task.artifacts} />
       ) : null}
@@ -398,15 +409,26 @@ function TaskView({
 
 // 委譲先が返した値（要約・値・成果物の識別）は flywheel の外で作られた文字。Markdown として整えず、そのまま文字で出す
 // （white-space: pre-wrap で改行だけ保つ）。リンクにするのは、成果物の識別のうち safeHref が通る http か https のものだけ。
-function DelegateSection({ d }: { d: NonNullable<Task["delegate"]> }) {
+function DelegateSection({
+  d,
+  activity,
+}: {
+  d: NonNullable<Task["delegate"]>;
+  activity: Task["activity"];
+}) {
+  // 確認が途絶えているときは、最後に読んだ「実行中」を現在の状態として見せない。
+  const staleRunning = !isLive(activity) && d.state === "running";
   return (
     <section aria-label="委譲先の実行" data-testid="task-delegate">
       <h3>委譲先の実行</h3>
       <p>
         状態:{" "}
         <b data-testid="delegate-state">
-          {label(DELEGATE_STATE_LABELS, d.state)}
-        </b>
+          {staleRunning
+            ? "最後の確認では実行中"
+            : label(DELEGATE_STATE_LABELS, d.state)}
+        </b>{" "}
+        <ActivityBadge activity={activity} testid="delegate-activity" />
       </p>
       {d.flow !== null ? (
         <p>
@@ -434,7 +456,7 @@ function DelegateSection({ d }: { d: NonNullable<Task["delegate"]> }) {
           </span>
         </p>
       ) : null}
-      <StepsTable steps={d.steps} />
+      <StepsTable steps={d.steps} activity={activity} />
     </section>
   );
 }
@@ -453,7 +475,8 @@ export function stepName(step: string, nth: number): string {
 }
 
 // 結果。指摘の数を持つステップ（レビューのステップ）は、終わっていれば指摘の数を添える。
-export function stepResult(s: Step): string {
+export function stepResult(s: Step, activity?: Task["activity"]): string {
+  if (s.state === "running") return runningStepText(s, activity);
   if (s.state !== "finished") return label(STEP_STATE_LABELS, s.state);
   const base = s.outcome ?? NO_VALUE;
   return s.findings_count !== null
@@ -461,17 +484,60 @@ export function stepResult(s: Step): string {
     : base;
 }
 
+const AI_STEP_KINDS = ["llm"];
+
+// 動いている印の語（「実行中…」）は、実際に動いている区分のときだけ使う。確認が途絶えた・再開待ち・人の判断待ちでは
+// 最後に読んだ記録としての語にする。
+function runningStepText(s: Step, activity?: Task["activity"]): string {
+  if (isLive(activity)) {
+    return AI_STEP_KINDS.includes(s.kind) ? "AI 稼働中…" : "機械の処理中…";
+  }
+  switch (activity?.kind) {
+    case "unconfirmed":
+      return "確認が途絶えた（最後の確認時点で実行中）";
+    case "awaiting_human":
+      return "保留（人の判断待ち）";
+    case "awaiting_resume":
+      return "保留（再開待ち）";
+    default:
+      return "実行中の記録（動いているかは確認できない）";
+  }
+}
+
+// ステップの種類（AI のステップか機械の処理か）。
+export function stepKindText(s: Step): string {
+  return AI_STEP_KINDS.includes(s.kind) ? "AI のステップ" : "機械の処理";
+}
+
+// 終わった行・中断・取り消しの区分の語。動いている行は stepResult が区分を語にする。
+export function stepPhaseText(s: Step, activity?: Task["activity"]): string {
+  switch (s.state) {
+    case "running":
+      return isLive(activity) ? "処理中" : "動いているか未確認";
+    case "finished":
+      return "終了済み";
+    default:
+      return label(STEP_STATE_LABELS, s.state);
+  }
+}
+
 export function formatSeconds(sec: number): string {
   const n = Math.max(0, Math.floor(sec));
   return n < 60 ? `${n} 秒` : `${Math.floor(n / 60)} 分`;
 }
 
-export function stepDuration(s: Step, nowMs: number): string {
+export function stepDuration(
+  s: Step,
+  nowMs: number,
+  activity?: Task["activity"],
+): string {
   const start = Date.parse(s.started_at);
   if (s.ended_at !== null) {
     return formatSeconds((Date.parse(s.ended_at) - start) / 1000);
   }
   if (s.state !== "running") return NO_VALUE;
+  // 確認が途絶えたときの経過は現在の状態ではないので出さない。
+  if (!isLive(activity)) return NO_VALUE;
   return `${formatSeconds((nowMs - start) / 1000)}経過`;
 }
 
@@ -487,7 +553,13 @@ export function stepModels(s: Step): string {
   return s.effort !== null ? `${base}（effort: ${s.effort}）` : base;
 }
 
-function StepsTable({ steps }: { steps: Step[] }) {
+function StepsTable({
+  steps,
+  activity,
+}: {
+  steps: Step[];
+  activity: Task["activity"];
+}) {
   const shown = steps.filter((s) => SHOWN_STEP_KINDS.includes(s.kind));
   if (shown.length === 0) return null;
   const seen = new Map<string, number>();
@@ -501,10 +573,13 @@ function StepsTable({ steps }: { steps: Step[] }) {
       // biome-ignore lint/suspicious/noArrayIndexKey: 同じ識別子が並びうる
       <tr key={i} data-testid="delegate-step">
         <td>{stepName(s.step, nth)}</td>
-        <td>{stepResult(s)}</td>
-        <td>{stepDuration(s, nowMs)}</td>
+        <td>{stepResult(s, activity)}</td>
+        <td>{stepDuration(s, nowMs, activity)}</td>
         <td>{stepCost(s)}</td>
         <td>{stepModels(s)}</td>
+        <td data-testid="delegate-step-kind">
+          {stepKindText(s)}・{stepPhaseText(s, activity)}
+        </td>
       </tr>
     );
   });
@@ -519,6 +594,7 @@ function StepsTable({ steps }: { steps: Step[] }) {
             <th>時間</th>
             <th>費用</th>
             <th>モデル</th>
+            <th>種類・区分</th>
           </tr>
         </thead>
         <tbody>{rows}</tbody>

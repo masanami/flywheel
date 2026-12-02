@@ -40,6 +40,7 @@ afterEach(() => {
 const BASE = "/api/v1/workspaces/alpha";
 
 const T = (id: string, p: Partial<Task> = {}): Task => ({
+  activity: null,
   added: null,
   covers: [],
   lands_spec: false,
@@ -69,6 +70,7 @@ const T = (id: string, p: Partial<Task> = {}): Task => ({
 });
 
 const N = (id: string, p: Partial<TreeTask> = {}): TreeTask => ({
+  activity: null,
   cost_usd: 0,
   depends_on: [],
   id,
@@ -145,6 +147,7 @@ function show(o: Over = {}): ShowCardResponse {
     approvals: [],
     budget: { estimate_usd: null, limit_reason: null, limit_usd: null },
     card: {
+      activity: null,
       context: null,
       headline: null,
       modifiers: [],
@@ -205,6 +208,7 @@ function show(o: Over = {}): ShowCardResponse {
     tasks: o.tasks ?? [T("T-2")],
     waiting: { prerequisites: [] },
     tree: {
+      activity: null,
       budget_usd: null,
       children: [],
       cost_usd: 0,
@@ -934,7 +938,7 @@ it("AC-129: 実行に確かめ待ちの中身（fix_pending_ref）があるタ�
     "コンフリクトの解消の確かめを待っています",
   );
   // 区分の語は変えない
-  expect(within(root).getByTestId("task-phase")).toHaveTextContent("実行中");
+  expect(within(root).getByTestId("task-phase")).toHaveTextContent("着手済み");
 });
 
 it("AC-129: 確かめ待ちの中身が無ければ、その旨は出さない", async () => {
@@ -1537,9 +1541,18 @@ const S = (p: Partial<StepRow> = {}): StepRow => ({
   step: "implement",
   ...p,
 });
-const openSteps = async (steps: StepRow[], flow: string | null = null) => {
+const live: Task["activity"] = {
+  confirmed_at: "2026-01-01T00:02:50Z",
+  cycle_running: true,
+  kind: "machine_processing",
+};
+const openSteps = async (
+  steps: StepRow[],
+  flow: string | null = null,
+  activity: Task["activity"] = live,
+) => {
   const { root } = await open(
-    show({ tasks: [T("T-2", { delegate: D({ steps, flow }) })] }),
+    show({ tasks: [T("T-2", { activity, delegate: D({ steps, flow }) })] }),
   );
   return within(within(root).getByTestId("task-delegate"));
 };
@@ -1652,7 +1665,7 @@ it("AC-161 AC-162 AC-163 AC-164 #1229: 結果は finished なら outcome、runni
   ]);
   expect(rowsOf(sec).map((r) => r[1])).toEqual([
     "fail",
-    "実行中…",
+    "AI 稼働中…",
     "中断",
     "取り消し",
   ]);
@@ -1710,7 +1723,7 @@ it("#1416: レビューのステップの行は、結果に指摘の数を添え
     "findings（指摘 2 件）",
     "pass",
     "clean（指摘 0 件）",
-    "実行中…",
+    "AI 稼働中…",
   ]);
 });
 
@@ -1863,4 +1876,98 @@ it("フローのカスタマイズ S1: 委譲先の実行に、動いた定義�
       "delegate-definition",
     ),
   ).toBeNull();
+});
+
+// いま実際に動いているか（activity）の表示。進捗の区分とは別の軸で、動いている区分だけが「稼働中」「処理中」「経過」を出す。
+const runningStep = S({ state: "running", outcome: null, ended_at: null });
+
+it("#1481: 確認が途絶えたタスクは、実行中のステップに「実行中…」と経過時間を出さず、最終確認の時刻を添える", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-01-01T03:00:00Z"));
+  try {
+    const stale: Task["activity"] = {
+      confirmed_at: "2026-01-01T00:01:00Z",
+      cycle_running: false,
+      kind: "unconfirmed",
+    };
+    const { root } = await open(
+      show({
+        tasks: [
+          T("T-2", {
+            activity: stale,
+            delegate: D({
+              state: "running",
+              steps: [runningStep],
+              flow: null,
+            }),
+          }),
+        ],
+      }),
+    );
+    const sec = within(within(root).getByTestId("task-delegate"));
+    const row = rowsOf(sec)[0] ?? [];
+    expect(row[1]).toBe("確認が途絶えた（最後の確認時点で実行中）");
+    expect(row[1]).not.toContain("実行中…");
+    expect(row[2]).toBe("—");
+    expect(sec.getByTestId("delegate-state")).toHaveTextContent(
+      "最後の確認では実行中",
+    );
+    const badge = within(root).getByTestId("task-activity");
+    expect(badge).toHaveTextContent("確認が途絶えた");
+    expect(badge.getAttribute("data-activity")).toBe("unconfirmed");
+    expect(within(root).getByTestId("task-activity-at").textContent).toMatch(
+      /最終確認 \d\d:\d\d/,
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("#1481: 再開待ち・人の判断待ちのタスクは、実行中のステップを保留の語で出し、稼働中の表示をしない", async () => {
+  for (const [kind, text] of [
+    ["awaiting_resume", "保留（再開待ち）"],
+    ["awaiting_human", "保留（人の判断待ち）"],
+  ] as const) {
+    const sec = await openSteps([runningStep], null, {
+      confirmed_at: null,
+      cycle_running: false,
+      kind,
+    });
+    expect(rowsOf(sec)[0]?.[1]).toBe(text);
+    expect(rowsOf(sec)[0]?.[2]).toBe("—");
+    cleanup();
+  }
+});
+
+it("#1481: AI のステップと機械の処理を区別して出し、動いているステップは区分の語で出す", async () => {
+  const sec = await openSteps([
+    S({ step: "implement", kind: "llm" }),
+    S({
+      step: "commit",
+      kind: "command",
+      state: "running",
+      outcome: null,
+      ended_at: null,
+    }),
+  ]);
+  expect(rowsOf(sec).map((r) => r[5])).toEqual([
+    "AI のステップ・終了済み",
+    "機械の処理・処理中",
+  ]);
+  expect(rowsOf(sec)[1]?.[1]).toBe("機械の処理中…");
+});
+
+it("#1481: 稼働中のタスクの詳細に、稼働の区分と最終確認の時刻が文言で出る", async () => {
+  const { root } = await open(show({ tasks: [T("T-2", { activity: live })] }));
+  const badge = within(root).getByTestId("task-activity");
+  expect(badge).toHaveTextContent("機械の処理中");
+  expect(badge.getAttribute("data-activity")).toBe("machine_processing");
+  expect(within(root).getByTestId("task-activity-at").textContent).toMatch(
+    /最終確認 \d\d:\d\d/,
+  );
+});
+
+it("#1481: 稼働の導出が無い（着手前・終わったタスク）なら、稼働の表示を出さない", async () => {
+  const { root } = await open(show({ tasks: [T("T-2", { activity: null })] }));
+  expect(within(root).queryByTestId("task-activity")).toBeNull();
 });

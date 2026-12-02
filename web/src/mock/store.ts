@@ -1101,6 +1101,7 @@ export function cardOf(m: MockChallenge): Card {
   if (disc) actions.push("review_discrepancy");
   if (f.slot) actions.push("clear_slot");
   return {
+    activity: null,
     context: m.context,
     headline: m.headline,
     modifiers,

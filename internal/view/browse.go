@@ -7,12 +7,13 @@ import "github.com/masanami/flywheel/internal/core"
 
 // Card は課題カードの面。Headline・Context は challenge の列と同じ値。SlotIDs は、スロットごとの直近の run がこの課題の run であるスロットの ID（API 専用。CLI の --json には出さない）。
 type Card struct {
-	Context          *string  `json:"context"`
-	Headline         *string  `json:"headline"`
-	Modifiers        []string `json:"modifiers"`
-	NextHumanActions []string `json:"next_human_actions"`
-	SlotIDs          []string `json:"slot_ids"`
-	State            string   `json:"state"`
+	Activity         *TaskActivity `json:"activity"`
+	Context          *string       `json:"context"`
+	Headline         *string       `json:"headline"`
+	Modifiers        []string      `json:"modifiers"`
+	NextHumanActions []string      `json:"next_human_actions"`
+	SlotIDs          []string      `json:"slot_ids"`
+	State            string        `json:"state"`
 }
 
 // FromCard は core.Card を Card へ変換する（空でも `[]`）。
@@ -25,7 +26,7 @@ func FromCard(c *core.Card) Card {
 	for _, a := range c.NextHumanActions {
 		acts = append(acts, string(a))
 	}
-	return Card{Context: c.Context, Headline: c.Headline, Modifiers: mods, NextHumanActions: acts, SlotIDs: append([]string{}, c.SlotIDs...), State: string(c.State)}
+	return Card{Activity: FromTaskActivity(c.Activity), Context: c.Context, Headline: c.Headline, Modifiers: mods, NextHumanActions: acts, SlotIDs: append([]string{}, c.SlotIDs...), State: string(c.State)}
 }
 
 // ChallengeCard は `GET …/challenges` の要素。Challenge の各キーに card を足した形。
