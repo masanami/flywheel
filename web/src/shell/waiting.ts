@@ -20,7 +20,7 @@ export const WAITING_LABELS: Record<WaitingKind, string> = {
   completion_approval: "完了の承認",
   operation: "不可逆操作の承認",
   answer: "回答",
-  discrepancy: "食い違い",
+  discrepancy: "取り込み元の確認",
   budget: "予算の増額",
   triage: "トリアージ",
   slot: "スロットの片付け",
@@ -69,7 +69,8 @@ export function waitingKindsOfActions(
 export type WaitingCounts = Record<WaitingKind, number>;
 
 // 件数の数え方は、見直し前の人間待ちの帯の区分と同じ。承認待ちと回答は課題の状態で分け、
-// 食い違いは同じ課題に要素が複数あっても 1 件（循環だけの要素は数えない）、ほかは要素の数。
+// 取り込み元の確認は同じ課題に要素が複数あっても 1 件（循環だけ・更新日時だけの要素は数えない。後者は確認用の通知）、
+// 不可逆操作はいま承認できるものだけ（できないものは「対応が進行中」）、ほかは要素の数。
 export function waitingCounts(nh: StatusNeedsHuman): WaitingCounts {
   const inState = (s: string) =>
     nh.challenges.filter((c) => c.status === s).length;
@@ -77,10 +78,10 @@ export function waitingCounts(nh: StatusNeedsHuman): WaitingCounts {
     plan_approval: inState("awaiting_plan_approval"),
     completion_approval: inState("awaiting_completion_approval"),
     answer: inState("awaiting_human"),
-    operation: nh.operations.length,
+    operation: nh.operations.filter((o) => o.approvable).length,
     discrepancy: new Set(
       nh.discrepancies
-        .filter((d) => d.cycle_only !== true)
+        .filter((d) => d.cycle_only !== true && d.notification_only !== true)
         .map((d) => d.challenge_id),
     ).size,
     budget: nh.budget_exhausted.length,

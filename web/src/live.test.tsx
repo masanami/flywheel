@@ -329,14 +329,14 @@ it("AC-206a #838: 合図なしで 60 秒進めて読んだ中身が変われば�
   };
   await openAt("#/a/alpha/now", b);
   expect(screen.getByTestId("count-waiting")).toHaveTextContent(
-    "あなたを待っているもの 0 件",
+    "あなたの判断が必要 0 件",
   );
   await act(async () => {
     await vi.advanceTimersByTimeAsync(POLL_MS);
   });
   await waitFor(() =>
     expect(screen.getByTestId("count-waiting")).toHaveTextContent(
-      "あなたを待っているもの 1 件",
+      "あなたの判断が必要 1 件",
     ),
   );
   expect(screen.getByText("増えた課題")).toBeInTheDocument();

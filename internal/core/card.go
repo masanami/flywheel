@@ -212,14 +212,14 @@ func deriveCard(c Challenge, st *Overview, runs []*runRow, ownSlots []string, no
 		inBudget = inBudget || b.ChallengeID == c.ID
 	}
 	for _, d := range st.Discrepancies {
-		inDisc = inDisc || (d.ChallengeID == c.ID && !d.CycleOnly())
+		inDisc = inDisc || (d.ChallengeID == c.ID && !d.CycleOnly() && !d.NotificationOnly())
 	}
 	for _, w := range st.WaitingExternal {
 		waiting = waiting || w.ChallengeID == c.ID
 	}
 	pendingOp := false
 	for _, o := range st.NeedsHumanOperations {
-		pendingOp = pendingOp || (o.ChallengeID == c.ID && o.State == OperationStatePending)
+		pendingOp = pendingOp || (o.ChallengeID == c.ID && o.Approvable())
 	}
 	slotAttention := false
 	for _, sl := range st.NeedsHumanSlots {
@@ -267,4 +267,27 @@ func (d Discrepancy) CycleOnly() bool {
 		}
 	}
 	return true
+}
+
+// NotificationOnly は、確認用の通知にとどまる食い違いか返す。種類が upstream_updated（更新日時だけの変化）か、
+// それと単独では数えない dependency_cycle の組み合わせだけで、更新日時だけの変化と言い切れるときに真になる。
+// 既読の題名・本文の指紋が無く（移行前からの対応）既読の更新日時が観測と違う間は、題名・本文が変わったかを
+// 判別できないので通知に格下げせず判断待ちに残す（readBaselineUnknown）。
+// オーナーの判断を待たないので、カードの review_discrepancy・印には数えない
+// （status の discrepancies には載せる。この判定の正本はここ 1 か所で、view が JSON の notification_only に出す）。
+func (d Discrepancy) NotificationOnly() bool {
+	if d.readBaselineUnknown {
+		return false
+	}
+	updated := false
+	for _, k := range d.Kinds {
+		switch k {
+		case DiscrepancyKindUpstreamUpdated:
+			updated = true
+		case DiscrepancyKindDependencyCycle:
+		default:
+			return false
+		}
+	}
+	return updated
 }

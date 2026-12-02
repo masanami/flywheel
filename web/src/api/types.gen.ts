@@ -49,6 +49,8 @@ export interface StatusApproved {
 }
 
 export interface Operation {
+  approvable: boolean;
+  approval_blocked_reason: string | null;
   approved_head: string | null;
   challenge_id: string;
   closed_at: string | null;
@@ -169,6 +171,7 @@ export interface Discrepancy {
   challenge_ids?: string[];
   cycle_only?: boolean;
   kinds: string[];
+  notification_only?: boolean;
   operation_id?: string;
 }
 
@@ -1429,6 +1432,7 @@ export const DISCREPANCY_KIND_CODES = [
   "out_of_policy",
   "upstream_commented",
   "upstream_updated",
+  "upstream_content_changed",
   "merged_unapproved",
   "dependency_cycle",
 ] as const;

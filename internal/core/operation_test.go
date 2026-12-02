@@ -195,6 +195,10 @@ func createPendingOperation(t *testing.T, s *Store, challengeID string, kind str
 	if err != nil {
 		t.Fatalf("CreateOperation() error = %v", err)
 	}
+	if kind == "release" {
+		// release は課題が完了確認待ちになってから承認できる（#1484）。承認の試験のために状態だけ進める（版は変えない）。
+		setChallengeStatus(t, s, mustParseChallengeID(t, challengeID), StatusAwaitingCompletionApproval)
+	}
 	return op
 }
 

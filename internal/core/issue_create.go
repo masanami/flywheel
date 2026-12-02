@@ -257,7 +257,7 @@ func (s *Store) ensureChallengeIssueLocked(ctx context.Context, in DelegateInput
 		} else if isChild {
 			return ErrIssueBoundElsewhere
 		}
-		_, err = insertSourceBinding(ctx, tx, rec.at, cid, createSourceBindingInput{SourceID: src.ID, ExternalKey: issue.ExternalKey, URL: issue.URL, Fingerprint: Fingerprint(issue.Body), UpstreamState: upstreamStateOpen, PolicyState: policyStateInPolicy, CommentsCount: issue.Comments, UpstreamUpdatedAt: issue.UpdatedAt, ReadUpstreamUpdatedAt: issue.UpdatedAt})
+		_, err = insertSourceBinding(ctx, tx, rec.at, cid, createSourceBindingInput{SourceID: src.ID, ExternalKey: issue.ExternalKey, URL: issue.URL, Fingerprint: Fingerprint(issue.Body), UpstreamState: upstreamStateOpen, PolicyState: policyStateInPolicy, CommentsCount: issue.Comments, UpstreamUpdatedAt: issue.UpdatedAt, ReadUpstreamUpdatedAt: issue.UpdatedAt, ContentFingerprint: ContentFingerprint(issue.Title, issue.Body)})
 		if err != nil {
 			return err
 		}

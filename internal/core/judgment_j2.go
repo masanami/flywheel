@@ -1511,7 +1511,7 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 		built := buildUpstreamInput(uc)
 		upstream = &built
 		if built.fullyRead() {
-			prepared.Read = &readValues{CommentsCount: built.ObservedCommentsCount, UpstreamUpdatedAt: built.ObservedUpdatedAt}
+			prepared.Read = &readValues{CommentsCount: built.ObservedCommentsCount, UpstreamUpdatedAt: built.ObservedUpdatedAt, ContentFingerprint: built.ObservedContentFingerprint}
 		}
 	}
 

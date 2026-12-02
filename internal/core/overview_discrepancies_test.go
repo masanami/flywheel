@@ -189,7 +189,7 @@ func TestGetOverview_Discrepancies_OrderedByChallengeIDAscending(t *testing.T) {
 
 func TestDiscrepancyKindValues_MatchSpecClosedSet(t *testing.T) {
 	t.Parallel()
-	want := []string{"upstream_closed", "upstream_missing", "out_of_policy", "upstream_commented", "upstream_updated", "merged_unapproved", "dependency_cycle"}
+	want := []string{"upstream_closed", "upstream_missing", "out_of_policy", "upstream_commented", "upstream_updated", "upstream_content_changed", "merged_unapproved", "dependency_cycle"}
 	got := DiscrepancyKindValues()
 	if len(got) != len(want) {
 		t.Fatalf("DiscrepancyKindValues() = %v, want %v", got, want)

@@ -40,6 +40,8 @@ type MarkReadResult struct {
 type readValues struct {
 	CommentsCount     int
 	UpstreamUpdatedAt string
+	// ContentFingerprint は取得した題名＋本文の指紋。"" なら既読の指紋を変えない。
+	ContentFingerprint string
 }
 
 // markReadOptions は markReadWithValues の任意の指定。ゼロ値は MarkRead と同じ
@@ -116,15 +118,20 @@ func (s *Store) markReadWithValues(ctx context.Context, ch Channel, id string, o
 		// 取得で得た値。ストアの観測値は使わない＝QH14）。
 		targetComments := sb.CommentsCount
 		targetUpdatedAt := sb.UpstreamUpdatedAt
+		targetContent := sb.ContentFingerprint
 		if opt.Values != nil {
 			targetComments = opt.Values.CommentsCount
 			targetUpdatedAt = opt.Values.UpstreamUpdatedAt
+			targetContent = opt.Values.ContentFingerprint
+			if targetContent == "" {
+				targetContent = sb.ReadContentFingerprint
+			}
 		}
 		// 読んだ時点の値が書く値とすべて同じときだけ、何も変えずに成功する
 		// （AC-142）。未読の更新（unreadKinds）では判定しない: コメントの削除で
 		// 件数が減っただけの課題も、値が違えばそろえる（AC-134・AC-135 を優先
 		// する 2026-09-27 オーナー決定）。
-		if sb.ReadCommentsCount == targetComments && sb.ReadUpstreamUpdatedAt == targetUpdatedAt {
+		if sb.ReadCommentsCount == targetComments && sb.ReadUpstreamUpdatedAt == targetUpdatedAt && sb.ReadContentFingerprint == targetContent {
 			result.Changed = false
 			result.SourceBinding = sb.toPublic()
 			return nil
@@ -156,13 +163,18 @@ func (s *Store) markReadWithValues(ctx context.Context, ch Channel, id string, o
 			before["read_upstream_updated_at"] = nullableTextColumn(sb.ReadUpstreamUpdatedAt)
 			after["read_upstream_updated_at"] = nullableTextColumn(targetUpdatedAt)
 		}
+		if sb.ReadContentFingerprint != targetContent {
+			before["read_content_fingerprint"] = nullableTextColumn(sb.ReadContentFingerprint)
+			after["read_content_fingerprint"] = nullableTextColumn(targetContent)
+		}
 		after["version"] = newVersion
 
 		newReadComments := targetComments
 		newReadUpstreamUpdatedAt := targetUpdatedAt
 		_, next, err := applySourceBindingUpdate(ctx, tx, rec.at, cid, updateSourceBindingInput{
-			ReadCommentsCount:     &newReadComments,
-			ReadUpstreamUpdatedAt: &newReadUpstreamUpdatedAt,
+			ReadCommentsCount:      &newReadComments,
+			ReadUpstreamUpdatedAt:  &newReadUpstreamUpdatedAt,
+			ReadContentFingerprint: &targetContent,
 		})
 		if err != nil {
 			return err

@@ -46,6 +46,8 @@ type j2UpstreamInput struct {
 	// の契約により、コメント一覧の取得より前に得た値）。
 	ObservedCommentsCount int
 	ObservedUpdatedAt     string
+	// ObservedContentFingerprint は課題自身の Issue の題名＋本文の指紋（既読にする値）。
+	ObservedContentFingerprint string
 }
 
 // fullyRead は、最新のコメントをすべて入力へ含めた（コメントも本文も落として
@@ -116,9 +118,10 @@ func buildUpstreamInput(uc UpstreamContext) j2UpstreamInput {
 	comments := uc.Thread.Comments
 
 	in := j2UpstreamInput{
-		CommentsTotal:         len(comments),
-		ObservedCommentsCount: is.Comments,
-		ObservedUpdatedAt:     is.UpdatedAt,
+		CommentsTotal:              len(comments),
+		ObservedCommentsCount:      is.Comments,
+		ObservedUpdatedAt:          is.UpdatedAt,
+		ObservedContentFingerprint: ContentFingerprint(is.Title, is.Body),
 	}
 
 	own := formatUpstreamIssueBlock(is, body)

@@ -784,8 +784,7 @@ func TestApproveOperationID_Success(t *testing.T) {
 	created := runJSON(t, ws, "create", "--title", title)
 	id := created["challenge"].(map[string]any)["id"].(string)
 	prepareReleaseWorkspace(t, ws)
-	op := runJSON(t, ws, "op", "add", id, "--kind", "release", "--summary", "ship it", "--ref", releasePRURL(9))
-	opID := op["operation"].(map[string]any)["id"].(string)
+	opID := addRelease(t, ws, id, "ship it", releasePRURL(9))
 
 	code, ptyOutput, stdout, stderr := runConfirmedChild(t, []string{"approve", "--workspace", ws, "--json", opID}, opID)
 	if code != 0 {

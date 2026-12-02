@@ -218,7 +218,7 @@ func loadOperationRow(ctx context.Context, tx *sql.Tx, id int64) (*operationRow,
 // 防ぐ）。
 //
 // forApproval が true（承認の①）のときは、直前の試行の結果が merged_unapproved の
-// release を ReapprovalForbiddenError で拒否する（差し戻しの①は通す）。
+// release を ReapprovalForbiddenError で、完了確認待ちより前の release を ApprovalNotYetError で拒否する（差し戻しの①は通す）。
 func (s *Store) prepareOperationApproval(ctx context.Context, id string, forApproval bool) (*OperationApprovalPreview, error) {
 	oid, ok := parseOperationID(id)
 	if !ok {
@@ -235,7 +235,7 @@ func (s *Store) prepareOperationApproval(ctx context.Context, id string, forAppr
 			return ErrInvalidTransition
 		}
 		if forApproval {
-			if err := rejectReapproval(ctx, tx, oid); err != nil {
+			if err := rejectUnapprovable(ctx, tx, oid, OperationKind(row.Kind), row.ChallengeID); err != nil {
 				return err
 			}
 		}
@@ -384,7 +384,7 @@ func (s *Store) ExecuteOperationApproval(ctx context.Context, req OperationAppro
 			return ErrInvalidTransition
 		}
 		if req.Decision == ApprovalDecisionApproved {
-			if err := rejectReapproval(ctx, tx, oid); err != nil {
+			if err := rejectUnapprovable(ctx, tx, oid, OperationKind(row.Kind), row.ChallengeID); err != nil {
 				return err
 			}
 		}

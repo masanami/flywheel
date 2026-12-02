@@ -610,8 +610,8 @@ var worklogCases = []worklogCase{
 		name: "approve <OP-ID>", command: "approve",
 		setup: func(t *testing.T, ws string) []string {
 			prepareReleaseWorkspace(t, ws)
-			op := runJSON(t, ws, "op", "add", createForCase(t, ws), "--kind", "release", "--summary", "s", "--ref", releasePRURL(1))
-			return []string{"approve", op["operation"].(map[string]any)["id"].(string)}
+			opID := addRelease(t, ws, createForCase(t, ws), "s", releasePRURL(1))
+			return []string{"approve", opID}
 		},
 		want: func(string) []wantActivity {
 			return []wantActivity{

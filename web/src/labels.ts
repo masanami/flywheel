@@ -70,6 +70,7 @@ export const DISCREPANCY_KINDS = [
   "out_of_policy",
   "upstream_commented",
   "upstream_updated",
+  "upstream_content_changed",
   "merged_unapproved",
   "dependency_cycle",
 ] as const;
@@ -92,7 +93,7 @@ export const MODIFIER_LABELS: Record<CardModifier, string> = {
   unresponsive: "更新なし（実行中だが一定時間更新がない）",
   waiting_ci: "自動の確認待ち",
   budget_exhausted: "予算を使い切った",
-  discrepancy: "食い違い",
+  discrepancy: "取り込み元の確認",
 };
 
 export const ACTION_LABELS: Record<CardAction, string> = {
@@ -102,18 +103,19 @@ export const ACTION_LABELS: Record<CardAction, string> = {
   triage: "どう進めるか判断する（トリアージ）",
   increase_budget: "予算を追加する",
   approve_operation: "不可逆操作を承認する",
-  review_discrepancy: "食い違いを確認する",
+  review_discrepancy: "取り込み元の記録を確認する",
   clear_slot: "スロットを片づける",
 };
 
 export const DISCREPANCY_LABELS: Record<DiscrepancyKind, string> = {
-  upstream_closed: "上流で閉じられた",
-  upstream_missing: "上流に見つからない",
-  out_of_policy: "取り込みの方針の範囲外",
-  upstream_commented: "上流に新しいコメント",
-  upstream_updated: "上流が更新された",
-  merged_unapproved: "承認なしで反映された",
-  dependency_cycle: "依存が循環している",
+  upstream_closed: "取り込み元の Issue が閉じられています",
+  upstream_missing: "取り込み元の Issue が見つかりません",
+  out_of_policy: "取り込みの方針の範囲外になっています",
+  upstream_commented: "取り込み元に新しいコメントがあります",
+  upstream_updated: "取り込み元が更新されました",
+  upstream_content_changed: "取り込み元の題名・本文が変わりました",
+  merged_unapproved: "承認される前に本番へ反映されました",
+  dependency_cycle: "依存が循環しています",
 };
 
 type TaskProgress = (typeof TASK_PROGRESS_CODES)[number];

@@ -207,6 +207,27 @@ type IrreversibleOperation struct {
 	// VerifiedHeadSHA は承認待ち（pending）の release の参照が指す PR について、J5 が検証の入力にした最新の head
 	// （latestVerifiedHead）。承認待ちでない・記録なしは nil。CLI の show が PR の今の head との違いを調べるのに使う。
 	VerifiedHeadSHA *string
+	// ApprovalBlockedReason は承認待ち（pending）の操作が、いま承認できない理由（ApprovalBlocked* の値）。
+	// 承認できる・承認待ちでないなら空。承認の事前確認（承認し直しの禁止）と同じ判定を使い、
+	// 承認の条件そのものは変えない。
+	ApprovalBlockedReason ApprovalBlockedReason
+}
+
+// ApprovalBlockedReason は承認待ちの不可逆操作が、いま承認できない理由の閉集合。
+type ApprovalBlockedReason string
+
+// ApprovalBlockedReason の値。
+const (
+	// ApprovalBlockedMergedUnapproved は、直前の試行の結果が merged_unapproved で、承認し直せない。
+	ApprovalBlockedMergedUnapproved ApprovalBlockedReason = "merged_unapproved"
+	// ApprovalBlockedBeforeCompletion は、本番反映（release）の課題がまだ完了確認待ちに達していない
+	// （未分類〜検証中。検証が済んでいない）。
+	ApprovalBlockedBeforeCompletion ApprovalBlockedReason = "before_completion"
+)
+
+// Approvable は、承認待ちの操作がいま承認できるか返す（承認待ちでなければ false）。
+func (o IrreversibleOperation) Approvable() bool {
+	return o.State == OperationStatePending && o.ApprovalBlockedReason == ""
 }
 
 // ChallengeDetail は show が返す課題の全体像（人間記入欄・状態に加え、計画の

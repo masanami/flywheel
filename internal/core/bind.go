@@ -180,6 +180,7 @@ func (s *Store) BindChallenge(ctx context.Context, ch Channel, in BindInput) (*C
 			UpstreamUpdatedAt:     issue.UpdatedAt,
 			ReadCommentsCount:     0,
 			ReadUpstreamUpdatedAt: issue.UpdatedAt,
+			ContentFingerprint:    ContentFingerprint(issue.Title, issue.Body),
 		})
 		switch {
 		case errors.Is(err, errSourceBindingExists):

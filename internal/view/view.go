@@ -333,8 +333,13 @@ func FromDirectCompletions(ds []core.DirectCompletion) []DirectCompletion {
 
 // Operation は不可逆操作の形。
 type Operation struct {
-	ApprovedHead *string `json:"approved_head"`
-	ChallengeID  string  `json:"challenge_id"`
+	// Approvable は承認待ちで、いま承認できるか（承認待ちでないなら false）。
+	Approvable bool `json:"approvable"`
+	// ApprovalBlockedReason は承認待ちの操作が、いま承認できない理由（merged_unapproved・before_completion）。
+	// 承認できる・承認待ちでないなら null。承認待ちでも、これが非 null なら承認を求めない（承認の条件は変えない）。
+	ApprovalBlockedReason *string `json:"approval_blocked_reason"`
+	ApprovedHead          *string `json:"approved_head"`
+	ChallengeID           string  `json:"challenge_id"`
 	// ClosedAt・ClosedReason は state が closed の操作の、閉じた日時と理由（superseded・merged_outside・merged_unapproved・pr_closed・challenge_rejected）。
 	ClosedAt            *string `json:"closed_at"`
 	ClosedReason        *string `json:"closed_reason"`
@@ -369,26 +374,33 @@ func FromOperation(op core.IrreversibleOperation) Operation {
 		v := string(*op.ClosedReason)
 		closedReason = &v
 	}
+	var blocked *string
+	if op.ApprovalBlockedReason != "" {
+		v := string(op.ApprovalBlockedReason)
+		blocked = &v
+	}
 	return Operation{
-		ApprovedHead:        op.ApprovedHead,
-		ChallengeID:         op.ChallengeID,
-		ClosedAt:            optionalTimestamp(op.ClosedAt),
-		ClosedReason:        closedReason,
-		ConsecutiveFailures: op.ConsecutiveFailures,
-		CreatedAt:           FormatTimestamp(op.CreatedAt),
-		ExecutedAt:          optionalTimestamp(op.ExecutedAt),
-		ID:                  op.ID,
-		Kind:                string(op.Kind),
-		LastExecutionDetail: op.LastExecutionDetail,
-		LastExecutionResult: last,
-		MergeCommit:         op.MergeCommit,
-		Ref:                 op.Ref,
-		State:               string(op.State),
-		Summary:             op.Summary,
-		SupersededBy:        op.SupersededByOperationID,
-		Supersedes:          op.SupersedesOperationID,
-		Version:             op.Version,
-		WaitingSince:        optionalTimestamp(op.WaitingSince),
+		ApprovalBlockedReason: blocked,
+		Approvable:            op.Approvable(),
+		ApprovedHead:          op.ApprovedHead,
+		ChallengeID:           op.ChallengeID,
+		ClosedAt:              optionalTimestamp(op.ClosedAt),
+		ClosedReason:          closedReason,
+		ConsecutiveFailures:   op.ConsecutiveFailures,
+		CreatedAt:             FormatTimestamp(op.CreatedAt),
+		ExecutedAt:            optionalTimestamp(op.ExecutedAt),
+		ID:                    op.ID,
+		Kind:                  string(op.Kind),
+		LastExecutionDetail:   op.LastExecutionDetail,
+		LastExecutionResult:   last,
+		MergeCommit:           op.MergeCommit,
+		Ref:                   op.Ref,
+		State:                 string(op.State),
+		Summary:               op.Summary,
+		SupersededBy:          op.SupersededByOperationID,
+		Supersedes:            op.SupersedesOperationID,
+		Version:               op.Version,
+		WaitingSince:          optionalTimestamp(op.WaitingSince),
 	}
 }
 

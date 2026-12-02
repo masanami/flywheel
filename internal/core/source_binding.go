@@ -94,11 +94,15 @@ type sourceBinding struct {
 	UpstreamUpdatedAt     string // "" = 未設定（NULL）
 	ReadCommentsCount     int
 	ReadUpstreamUpdatedAt string // "" = 未設定（NULL）
-	CreatedAt             time.Time
-	UpdatedAt             time.Time
+	// ContentFingerprint・ReadContentFingerprint は題名＋本文の指紋（ContentFingerprint 関数）の
+	// 観測値・既読の時点の値。"" = 未観測（NULL）。Fingerprint（本文だけ）とは別の値。
+	ContentFingerprint     string
+	ReadContentFingerprint string
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
 }
 
-const sourceBindingSelectColumns = `SELECT challenge_id, source_id, external_key, url, fingerprint, upstream_state, policy_state, comments_count, upstream_updated_at, read_comments_count, read_upstream_updated_at, created_at, updated_at FROM source_binding`
+const sourceBindingSelectColumns = `SELECT challenge_id, source_id, external_key, url, fingerprint, upstream_state, policy_state, comments_count, upstream_updated_at, read_comments_count, read_upstream_updated_at, content_fingerprint, read_content_fingerprint, created_at, updated_at FROM source_binding`
 
 // loadSourceBindingWhere は cond（"challenge_id = ?" 等）に合う対応を tx から
 // 読む。対応が無ければ (nil, nil)（課題と対応は 1 対 0/1 の任意の関係なので、
@@ -109,11 +113,12 @@ func loadSourceBindingWhere(ctx context.Context, tx *sql.Tx, cond string, arg an
 		sourceID, externalKey, url, fingerprint, upstream, policy string
 		commentsCount, readCommentsCount                          int
 		upstreamUpdatedAt, readUpstreamUpdatedAt                  sql.NullString
+		contentFP, readContentFP                                  sql.NullString
 		createdAtStr, updatedAtStr                                string
 	)
 	err := tx.QueryRowContext(ctx, sourceBindingSelectColumns+" WHERE "+cond, arg).
 		Scan(&challengeID, &sourceID, &externalKey, &url, &fingerprint, &upstream, &policy,
-			&commentsCount, &upstreamUpdatedAt, &readCommentsCount, &readUpstreamUpdatedAt,
+			&commentsCount, &upstreamUpdatedAt, &readCommentsCount, &readUpstreamUpdatedAt, &contentFP, &readContentFP,
 			&createdAtStr, &updatedAtStr)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -130,19 +135,21 @@ func loadSourceBindingWhere(ctx context.Context, tx *sql.Tx, cond string, arg an
 		return nil, err
 	}
 	return &sourceBinding{
-		ChallengeID:           formatChallengeID(challengeID),
-		SourceID:              sourceID,
-		ExternalKey:           externalKey,
-		URL:                   url,
-		Fingerprint:           fingerprint,
-		UpstreamState:         upstreamState(upstream),
-		PolicyState:           policyState(policy),
-		CommentsCount:         commentsCount,
-		UpstreamUpdatedAt:     upstreamUpdatedAt.String,
-		ReadCommentsCount:     readCommentsCount,
-		ReadUpstreamUpdatedAt: readUpstreamUpdatedAt.String,
-		CreatedAt:             createdAt,
-		UpdatedAt:             updatedAt,
+		ChallengeID:            formatChallengeID(challengeID),
+		SourceID:               sourceID,
+		ExternalKey:            externalKey,
+		URL:                    url,
+		Fingerprint:            fingerprint,
+		UpstreamState:          upstreamState(upstream),
+		PolicyState:            policyState(policy),
+		CommentsCount:          commentsCount,
+		UpstreamUpdatedAt:      upstreamUpdatedAt.String,
+		ReadCommentsCount:      readCommentsCount,
+		ReadUpstreamUpdatedAt:  readUpstreamUpdatedAt.String,
+		ContentFingerprint:     contentFP.String,
+		ReadContentFingerprint: readContentFP.String,
+		CreatedAt:              createdAt,
+		UpdatedAt:              updatedAt,
 	}, nil
 }
 
@@ -175,6 +182,8 @@ type createSourceBindingInput struct {
 	UpstreamUpdatedAt     string
 	ReadCommentsCount     int
 	ReadUpstreamUpdatedAt string
+	// ContentFingerprint は題名＋本文の指紋。作成の時点で読んだ値として、既読の指紋にも同じ値を書く。
+	ContentFingerprint string
 }
 
 // insertSourceBinding は challengeID の課題に新しい対応を作る。呼び出し側は
@@ -203,10 +212,11 @@ func insertSourceBinding(ctx context.Context, tx *sql.Tx, at time.Time, challeng
 
 	nowStr := formatTimestamp(at)
 	_, err = tx.ExecContext(ctx,
-		`INSERT INTO source_binding (challenge_id, source_id, external_key, url, fingerprint, upstream_state, policy_state, comments_count, upstream_updated_at, read_comments_count, read_upstream_updated_at, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO source_binding (challenge_id, source_id, external_key, url, fingerprint, upstream_state, policy_state, comments_count, upstream_updated_at, read_comments_count, read_upstream_updated_at, content_fingerprint, read_content_fingerprint, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		challengeID, in.SourceID, in.ExternalKey, in.URL, in.Fingerprint, string(in.UpstreamState), string(in.PolicyState),
 		in.CommentsCount, nullableTextColumn(in.UpstreamUpdatedAt), in.ReadCommentsCount, nullableTextColumn(in.ReadUpstreamUpdatedAt),
+		nullableTextColumn(in.ContentFingerprint), nullableTextColumn(in.ContentFingerprint),
 		nowStr, nowStr,
 	)
 	if store.IsUniqueViolation(err) {
@@ -225,14 +235,16 @@ func insertSourceBinding(ctx context.Context, tx *sql.Tx, at time.Time, challeng
 // 有効な指定値なので、ポインタの非 nil だけで「指定された」ことを表す
 // （URL・Fingerprint と違い、空文字列を拒否しない）。
 type updateSourceBindingInput struct {
-	URL                   *string
-	Fingerprint           *string
-	UpstreamState         *upstreamState
-	PolicyState           *policyState
-	CommentsCount         *int
-	UpstreamUpdatedAt     *string
-	ReadCommentsCount     *int
-	ReadUpstreamUpdatedAt *string
+	URL                    *string
+	Fingerprint            *string
+	UpstreamState          *upstreamState
+	PolicyState            *policyState
+	CommentsCount          *int
+	UpstreamUpdatedAt      *string
+	ReadCommentsCount      *int
+	ReadUpstreamUpdatedAt  *string
+	ContentFingerprint     *string
+	ReadContentFingerprint *string
 }
 
 // applySourceBindingUpdate は challengeID の対応を部分更新し、変更前と変更後を
@@ -276,14 +288,21 @@ func applySourceBindingUpdate(ctx context.Context, tx *sql.Tx, at time.Time, cha
 	if in.ReadUpstreamUpdatedAt != nil {
 		next.ReadUpstreamUpdatedAt = *in.ReadUpstreamUpdatedAt
 	}
+	if in.ContentFingerprint != nil {
+		next.ContentFingerprint = *in.ContentFingerprint
+	}
+	if in.ReadContentFingerprint != nil {
+		next.ReadContentFingerprint = *in.ReadContentFingerprint
+	}
 	if next == *before {
 		return before, before, nil
 	}
 
 	_, err = tx.ExecContext(ctx,
-		`UPDATE source_binding SET url = ?, fingerprint = ?, upstream_state = ?, policy_state = ?, comments_count = ?, upstream_updated_at = ?, read_comments_count = ?, read_upstream_updated_at = ?, updated_at = ? WHERE challenge_id = ?`,
+		`UPDATE source_binding SET url = ?, fingerprint = ?, upstream_state = ?, policy_state = ?, comments_count = ?, upstream_updated_at = ?, read_comments_count = ?, read_upstream_updated_at = ?, content_fingerprint = ?, read_content_fingerprint = ?, updated_at = ? WHERE challenge_id = ?`,
 		next.URL, next.Fingerprint, string(next.UpstreamState), string(next.PolicyState),
 		next.CommentsCount, nullableTextColumn(next.UpstreamUpdatedAt), next.ReadCommentsCount, nullableTextColumn(next.ReadUpstreamUpdatedAt),
+		nullableTextColumn(next.ContentFingerprint), nullableTextColumn(next.ReadContentFingerprint),
 		formatTimestamp(at), challengeID,
 	)
 	if err != nil {

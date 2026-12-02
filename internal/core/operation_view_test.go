@@ -260,6 +260,7 @@ func TestExecuteOperationApproval_ResponseCarriesApprovedHead(t *testing.T) {
 	c := createAndAdvance(t, s, StatusUnclassified)
 	cid := mustParseChallengeID(t, c.ID)
 	opID := coretest.InsertReleaseOperation(t, s.workspace, int(cid), "https://github.com/o/r/pull/1", string(OperationStatePending))
+	setChallengeStatus(t, s, cid, StatusAwaitingCompletionApproval) // release は完了確認待ちから承認できる（#1484）
 	ctx := context.Background()
 	prev, err := s.PrepareOperationApproval(ctx, formatOperationID(opID))
 	if err != nil {
