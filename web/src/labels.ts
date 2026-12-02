@@ -214,8 +214,9 @@ export const TASK_PHASES = [
 ] as const;
 export type TaskPhase = (typeof TASK_PHASES)[number];
 
+// running は「着手済み」の進捗で、いま動いているかを表さない（動いているかは activity の区分で別に出す）。
 export const PHASE_LABELS: Record<TaskPhase, string> = {
-  running: "実行中",
+  running: "着手済み",
   waiting: "あなた待ち",
   next: "次に実行",
   blocked: "前提待ち",
@@ -512,6 +513,13 @@ export const HISTORY_ACTION_LABELS: Record<string, string> = {
   "followup:create": "フォローアップを足した",
   task_status: "タスクの状態が変わった",
   task_verify: "タスクを検証した",
+  contract_start: "委譲先の実行を始めた",
+  contract_state_change: "委譲先の実行の状態が変わった",
+  contract_cost_increase: "委譲先の実行の費用が増えた",
+  contract_command_failed: "委譲先へのコマンドが失敗した",
+  contract_resume: "委譲先の実行を再開した",
+  contract_cancel: "委譲先の実行を取り消した",
+  contract_update: "委譲先の実行の要約・成果物が変わった",
   integration_ref_set: "統合先を記録した",
   spec_draft_requested: "下書きづくりへ回した",
   slice_split_requested: "区切りに分けると決まった",

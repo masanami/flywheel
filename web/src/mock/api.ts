@@ -12,7 +12,10 @@ import type {
   LogResponse,
   NeedsHumanResponse,
   QuestionsResponse,
+  Run,
+  RunObservationGroup,
   RunReportResponse,
+  RunsResponse,
   ShowCardResponse,
   TreeChallenge,
   TreeResponse,
@@ -51,6 +54,7 @@ function emptyTree(
   statusLabel: string,
 ): TreeChallenge {
   return {
+    activity: null,
     budget_usd: null,
     children: [],
     cost_usd: 0,
@@ -157,12 +161,16 @@ export function createMockApi(
       holds: m.holds,
       operations: m.operations,
       plans: m.plans,
-      runs: m.runs.map((r) => ({
-        ...r,
-        fix_pending_ref: extra.fix_pending_runs?.includes(r.id)
-          ? "abc1234"
-          : null,
-      })),
+      // 印付きの確認（変化の無かった状態確認）は、本物と同じく runs に入れず、委譲ごとの束にする。
+      observation_groups: observationGroupsOf(m.runs),
+      runs: m.runs
+        .filter((r) => r.observation_unchanged !== true)
+        .map((r) => ({
+          ...r,
+          fix_pending_ref: extra.fix_pending_runs?.includes(r.id)
+            ? "abc1234"
+            : null,
+        })),
       pairs: pairsOf(m.stages),
       source_binding: extra.source_binding ?? null,
       requirement: m.requirement ?? null,
@@ -283,6 +291,22 @@ export function createMockApi(
             verification: "none",
           },
         ],
+      };
+    },
+    async observedRuns(name, challengeId, g): Promise<RunsResponse> {
+      await wait();
+      const m = itemOf(name, challengeId);
+      const [from, to] = [g.first_run_id, g.last_run_id];
+      return {
+        runs: m.runs.filter(
+          (r) =>
+            r.observation_unchanged === true &&
+            r.id >= from &&
+            r.id <= to &&
+            (g.contract_run_id !== null
+              ? r.contract_run_id === g.contract_run_id
+              : r.task_id === g.task_id),
+        ),
       };
     },
     async runReport(name, runId): Promise<RunReportResponse> {
@@ -473,4 +497,30 @@ export function createMockApi(
     },
   };
   return api;
+}
+
+// 印付きの run を、委譲（なければタスク）ごとに 1 つの束にする（モックの run には、間に挟まる変化の出来事が無い）。
+function observationGroupsOf(runs: Run[]): RunObservationGroup[] {
+  const by = new Map<string, Run[]>();
+  for (const r of runs) {
+    if (r.observation_unchanged !== true) continue;
+    const k = String(r.contract_run_id ?? r.task_id);
+    by.set(k, [...(by.get(k) ?? []), r]);
+  }
+  return [...by.values()].map((rs) => {
+    const sorted = [...rs].sort((a, b) =>
+      a.started_at.localeCompare(b.started_at),
+    );
+    const first = sorted[0] as Run;
+    const last = sorted[sorted.length - 1] as Run;
+    return {
+      contract_run_id: first.contract_run_id ?? null,
+      count: sorted.length,
+      first_at: first.started_at,
+      first_run_id: first.id,
+      last_at: last.started_at,
+      last_run_id: last.id,
+      task_id: first.task_id,
+    };
+  });
 }

@@ -1,3 +1,4 @@
+import { ActivityBadge } from "../activity.tsx";
 import {
   PHASE_LABELS,
   TASK_ADDED_TREE_MARK,
@@ -67,6 +68,7 @@ function TaskBox({ box, href }: { box: PlacedTask; href: string | null }) {
     className: "task-box",
     "data-testid": "task-box",
     "data-phase": task.phase,
+    "data-activity": task.activity?.kind,
     "data-added": task.added === true ? "true" : undefined,
     "data-col": box.col + 1,
     style: { left: box.x, top: box.y, width: BOX_W, height: BOX_H },
@@ -82,6 +84,15 @@ function TaskBox({ box, href }: { box: PlacedTask; href: string | null }) {
             <span className="task-progress" data-testid="task-progress">
               {label(TASK_PROGRESS_LABELS, task.progress)}
             </span>
+          </>
+        ) : null}
+        {task.activity != null ? (
+          <>
+            {" ・ "}
+            <ActivityBadge
+              activity={task.activity}
+              testid="task-box-activity"
+            />
           </>
         ) : null}
         {task.added === true ? (

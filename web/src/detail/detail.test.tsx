@@ -46,6 +46,7 @@ const BASE = "/api/v1/workspaces/alpha";
 const XSS = "<script>alert(1)</script>";
 
 const task = (p: Partial<TreeTask> & { key: string }): TreeTask => ({
+  activity: null,
   cost_usd: 0,
   depends_on: [],
   id: null,
@@ -577,6 +578,7 @@ const withChildren = () =>
     ],
     tasks: [
       {
+        activity: null,
         added: null,
         covers: [],
         lands_spec: false,
@@ -1276,6 +1278,7 @@ it("AC-147・AC-148 #1182: スーパーバイザーが関わった保留の枠�
 
 // 足されたタスクの印・スーパーバイザーの記録・足す依頼（区切り S4d-2 の T8）。
 const fullTask = (id: string, p: Partial<Task> = {}): Task => ({
+  activity: null,
   added: null,
   covers: [],
   lands_spec: false,

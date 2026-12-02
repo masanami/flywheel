@@ -8,14 +8,15 @@ import "github.com/masanami/flywheel/internal/core"
 // TreeTask は課題のツリーのタスク 1 件。progress は表示の区分（phase）が running のタスクの細かい進み（TaskProgress の値。ほかは null）。id・status は計画の承認の後だけ（承認の前は null）。depends_on は、承認の後でも
 // 前提のタスクの計画の中の識別子（key）。
 type TreeTask struct {
-	CostUSD   float64  `json:"cost_usd"`
-	DependsOn []string `json:"depends_on"`
-	ID        *string  `json:"id"`
-	Key       string   `json:"key"`
-	Phase     string   `json:"phase"`
-	Progress  *string  `json:"progress"`
-	Status    *string  `json:"status"`
-	Title     string   `json:"title"`
+	Activity  *TaskActivity `json:"activity"`
+	CostUSD   float64       `json:"cost_usd"`
+	DependsOn []string      `json:"depends_on"`
+	ID        *string       `json:"id"`
+	Key       string        `json:"key"`
+	Phase     string        `json:"phase"`
+	Progress  *string       `json:"progress"`
+	Status    *string       `json:"status"`
+	Title     string        `json:"title"`
 }
 
 // TreeDependency は課題の前提の課題 1 件。
@@ -39,6 +40,7 @@ type TreeRelative struct {
 // progress は統合先を使う課題の細かい進み（ChallengeProgress の値。ほかは null）。
 // budget_usd は `show --plan --json` の plan.budget_usd と同じ規則の値（決められないとき・計画が無いとき null）。
 type TreeChallenge struct {
+	Activity         *TaskActivity    `json:"activity"`
 	BudgetUSD        *float64         `json:"budget_usd"`
 	Children         []TreeRelative   `json:"children"`
 	CostUSD          float64          `json:"cost_usd"`
@@ -77,7 +79,7 @@ func FromTreeChallenge(c core.TreeChallenge) TreeChallenge {
 	}
 	tasks := make([]TreeTask, 0, len(c.Tasks))
 	for _, t := range c.Tasks {
-		tt := TreeTask{CostUSD: t.CostUSD, DependsOn: append([]string{}, t.DependsOn...), ID: t.ID, Key: t.Key, Phase: string(t.Phase), Title: t.Title}
+		tt := TreeTask{CostUSD: t.CostUSD, DependsOn: append([]string{}, t.DependsOn...), ID: t.ID, Key: t.Key, Phase: string(t.Phase), Title: t.Title, Activity: FromTaskActivity(t.Activity)}
 		if t.Status != nil {
 			s := string(*t.Status)
 			tt.Status = &s
@@ -110,7 +112,7 @@ func FromTreeChallenge(c core.TreeChallenge) TreeChallenge {
 		kids = append(kids, rel(k))
 	}
 	return TreeChallenge{
-		BudgetUSD: c.BudgetUSD, Children: kids, CostUSD: c.CostUSD, Dependencies: deps, FollowupsOpen: c.FollowupsOpen, ID: c.ID,
+		Activity: FromTaskActivity(c.Activity), BudgetUSD: c.BudgetUSD, Children: kids, CostUSD: c.CostUSD, Dependencies: deps, FollowupsOpen: c.FollowupsOpen, ID: c.ID,
 		NextHumanActions: acts, Parent: parent, Progress: progress, Status: string(c.Status), StatusLabel: statusLabel(c.Status), Tasks: tasks,
 		TasksDone: c.TasksDone, TasksTotal: c.TasksTotal, Title: c.Title, UpdatedAt: FormatTimestamp(c.UpdatedAt), UsesIntegration: c.UsesIntegration,
 	}

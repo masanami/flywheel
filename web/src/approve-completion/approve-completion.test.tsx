@@ -194,6 +194,7 @@ function showBody(o: Over = {}) {
       direct_completions: [],
       followups: o.followups ?? [],
       holds: [],
+      observation_groups: [],
       operations: [],
       pairs: [],
       plans: [],

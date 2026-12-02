@@ -236,6 +236,7 @@ export interface ShowResponse {
   followups: Followup[];
   holds: Hold[];
   issue_lifecycle?: IssueLifecycle | null;
+  observation_groups: RunObservationGroup[];
   operations: Operation[];
   pairs: StagePair[];
   plans: PlanDetail[];
@@ -439,6 +440,16 @@ export interface Hold {
   task_id: string | null;
 }
 
+export interface RunObservationGroup {
+  contract_run_id: number | null;
+  count: number;
+  first_at: string;
+  first_run_id: string;
+  last_at: string;
+  last_run_id: string;
+  task_id: string | null;
+}
+
 export interface StagePair {
   actual: StageActual | null;
   expected: StageExpected | null;
@@ -518,6 +529,7 @@ export interface RequirementChallenge {
 
 export interface ShowRun {
   challenge_id: string | null;
+  contract_run_id?: number | null;
   cost_source: string | null;
   cost_usd: number | null;
   cycle_budget_usd: number | null;
@@ -637,6 +649,7 @@ export interface SupervisorQuestion {
 }
 
 export interface Task {
+  activity: TaskActivity | null;
   added: TaskAdded | null;
   artifacts: TaskArtifact[];
   body: string;
@@ -662,6 +675,12 @@ export interface Task {
   taken_over: boolean;
   title: string;
   verification: TaskVerification | null;
+}
+
+export interface TaskActivity {
+  confirmed_at: string | null;
+  cycle_running: boolean;
+  kind: string;
 }
 
 export interface TaskAdded {
@@ -695,6 +714,7 @@ export interface TaskDelegateDefinition {
 }
 
 export interface TaskDelegateStep {
+  ai: boolean;
   attempt: number;
   cost_estimated?: boolean;
   cost_unknown: boolean;
@@ -741,6 +761,7 @@ export interface RunsResponse {
 
 export interface Run {
   challenge_id: string | null;
+  contract_run_id?: number | null;
   cost_source: string | null;
   cost_usd: number | null;
   cycle_budget_usd: number | null;
@@ -753,6 +774,7 @@ export interface Run {
   judgment: string | null;
   kind: string;
   max_budget_usd: number;
+  observation_unchanged?: boolean;
   provider_usage?: string;
   rate_limited: boolean;
   result: string | null;
@@ -800,6 +822,7 @@ export interface ChallengeCard {
 }
 
 export interface Card {
+  activity: TaskActivity | null;
   context: string | null;
   headline: string | null;
   modifiers: string[];
@@ -819,6 +842,7 @@ export interface ShowCardResponse {
   followups: Followup[];
   holds: Hold[];
   issue_lifecycle?: IssueLifecycle | null;
+  observation_groups: RunObservationGroup[];
   operations: Operation[];
   pairs: StagePair[];
   plans: PlanDetail[];
@@ -836,6 +860,7 @@ export interface ShowCardResponse {
 }
 
 export interface TreeChallenge {
+  activity: TaskActivity | null;
   budget_usd: number | null;
   children: TreeRelative[];
   cost_usd: number;
@@ -871,6 +896,7 @@ export interface TreeDependency {
 }
 
 export interface TreeTask {
+  activity: TaskActivity | null;
   cost_usd: number;
   depends_on: string[];
   id: string | null;
@@ -1430,6 +1456,14 @@ export const TASK_PROGRESS_CODES = [
   "verifying",
   "verified",
   "landing",
+] as const;
+
+export const TASK_ACTIVITY_CODES = [
+  "ai_working",
+  "machine_processing",
+  "awaiting_human",
+  "unconfirmed",
+  "awaiting_resume",
 ] as const;
 
 export const CHALLENGE_PROGRESS_CODES = [

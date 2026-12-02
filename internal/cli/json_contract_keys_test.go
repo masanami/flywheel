@@ -54,7 +54,7 @@ func loadJSONContract(_ *testing.T) jsonContract {
 			"requirement create": {contractKeys("evidence_path id origin title")},
 			"run":                {contractKeys("phase")},
 			"runs":               {contractKeys("runs")},
-			"show":               {contractKeys("additions approvals budget challenge conflict_fixes direct_completions followups holds operations pairs plans requirement runs slice_split source_binding source_children stages supervisor_actions supervisor_hands_taken tasks")},
+			"show":               {contractKeys("additions approvals budget challenge conflict_fixes direct_completions followups holds observation_groups operations pairs plans requirement runs slice_split source_binding source_children stages supervisor_actions supervisor_hands_taken tasks")},
 			"slot clear":         {contractKeys("slot")},
 			"status":             {contractKeys("actionable approved binary_commit cycle_work followups ingestable needs_human parent_agent supervisor_checking waiting_external")},
 			"submit":             {contractKeys("challenge")},

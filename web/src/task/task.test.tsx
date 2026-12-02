@@ -40,6 +40,7 @@ afterEach(() => {
 const BASE = "/api/v1/workspaces/alpha";
 
 const T = (id: string, p: Partial<Task> = {}): Task => ({
+  activity: null,
   added: null,
   covers: [],
   lands_spec: false,
@@ -69,6 +70,7 @@ const T = (id: string, p: Partial<Task> = {}): Task => ({
 });
 
 const N = (id: string, p: Partial<TreeTask> = {}): TreeTask => ({
+  activity: null,
   cost_usd: 0,
   depends_on: [],
   id,
@@ -136,6 +138,7 @@ interface Over {
   nodes?: TreeTask[];
   holds?: Hold[];
   runs?: ShowRun[];
+  observation_groups?: ShowCardResponse["observation_groups"];
   source_children?: ShowCardResponse["source_children"];
 }
 
@@ -145,6 +148,7 @@ function show(o: Over = {}): ShowCardResponse {
     approvals: [],
     budget: { estimate_usd: null, limit_reason: null, limit_usd: null },
     card: {
+      activity: null,
       context: null,
       headline: null,
       modifiers: [],
@@ -184,6 +188,7 @@ function show(o: Over = {}): ShowCardResponse {
     direct_completions: [],
     followups: [],
     holds: o.holds ?? [],
+    observation_groups: o.observation_groups ?? [],
     operations: [],
     pairs: [],
     plans: [],
@@ -205,6 +210,7 @@ function show(o: Over = {}): ShowCardResponse {
     tasks: o.tasks ?? [T("T-2")],
     waiting: { prerequisites: [] },
     tree: {
+      activity: null,
       budget_usd: null,
       children: [],
       cost_usd: 0,
@@ -531,6 +537,32 @@ it("AC-300 #810: 実行の記録に、task_id がそのタスクの実行だけ�
     "R-2",
     "R-1",
   ]);
+});
+
+it("#1482: 実行の記録に、そのタスクの変化の無かった状態確認が委譲ごとの束として時系列に入る", async () => {
+  const group = (task_id: string, first_run_id: string, last_at: string) => ({
+    contract_run_id: 1,
+    count: 460,
+    first_at: "2026-11-01T09:40:00Z",
+    first_run_id,
+    last_at,
+    last_run_id: "R-99",
+    task_id,
+  });
+  const s = runsShow();
+  s.observation_groups = [
+    group("T-2", "R-50", "2026-11-01T09:50:00Z"),
+    group("T-9", "R-60", "2026-11-01T09:55:00Z"),
+  ];
+  const { root } = await open(s, { extra: withReport });
+  const list = within(root).getByTestId("task-runs");
+  const items = [...list.querySelectorAll("ul.task-runs > li")].map(
+    (li) => li.getAttribute("data-run-id") ?? li.getAttribute("data-testid"),
+  );
+  expect(items).toEqual(["R-2", "task-run-observations", "R-1"]);
+  expect(
+    within(list).getByTestId("task-run-observations").textContent,
+  ).toContain("状態確認 460 回・変化なし");
 });
 
 it("AC-301 #810: 実行の記録の行に、その実行の種類が出る", async () => {
@@ -934,7 +966,7 @@ it("AC-129: 実行に確かめ待ちの中身（fix_pending_ref）があるタ�
     "コンフリクトの解消の確かめを待っています",
   );
   // 区分の語は変えない
-  expect(within(root).getByTestId("task-phase")).toHaveTextContent("実行中");
+  expect(within(root).getByTestId("task-phase")).toHaveTextContent("着手済み");
 });
 
 it("AC-129: 確かめ待ちの中身が無ければ、その旨は出さない", async () => {
@@ -1522,6 +1554,7 @@ it("#1185: 最後の開いている保留が 409 の後の読み直しで消え�
 // ---- 委譲先の実行のステップの一覧（#1229。AC-146〜173 のうち画面の分）----
 type StepRow = NonNullable<Task["delegate"]>["steps"][number];
 const S = (p: Partial<StepRow> = {}): StepRow => ({
+  ai: true,
   attempt: 1,
   cost_unknown: false,
   cost_usd: 1,
@@ -1537,9 +1570,18 @@ const S = (p: Partial<StepRow> = {}): StepRow => ({
   step: "implement",
   ...p,
 });
-const openSteps = async (steps: StepRow[], flow: string | null = null) => {
+const live: Task["activity"] = {
+  confirmed_at: "2026-01-01T00:02:50Z",
+  cycle_running: true,
+  kind: "machine_processing",
+};
+const openSteps = async (
+  steps: StepRow[],
+  flow: string | null = null,
+  activity: Task["activity"] = live,
+) => {
   const { root } = await open(
-    show({ tasks: [T("T-2", { delegate: D({ steps, flow }) })] }),
+    show({ tasks: [T("T-2", { activity, delegate: D({ steps, flow }) })] }),
   );
   return within(within(root).getByTestId("task-delegate"));
 };
@@ -1552,10 +1594,10 @@ const rowsOf = (sec: {
 
 it("AC-152 AC-153 AC-154 AC-155 AC-156 #1229: 一覧は select・gate を除き、API の並びで出す。0 件なら見出しも表も出さない", async () => {
   const sec = await openSteps([
-    S({ step: "resolve", kind: "select" }),
+    S({ step: "resolve", ai: false, kind: "select" }),
     S({ step: "analyze" }),
-    S({ step: "quality", kind: "gate" }),
-    S({ step: "commit", kind: "command" }),
+    S({ step: "quality", ai: false, kind: "gate" }),
+    S({ step: "commit", ai: false, kind: "command" }),
   ]);
   expect(sec.getByText("ステップの進み")).toBeTruthy();
   expect(rowsOf(sec).map((r) => r[0])).toEqual([
@@ -1568,8 +1610,8 @@ it("AC-152 AC-153 AC-154 AC-155 AC-156 #1229: 一覧は select・gate を除き�
   expect(none.queryByRole("table")).toBeNull();
   cleanup();
   const onlyHidden = await openSteps([
-    S({ kind: "select" }),
-    S({ kind: "gate" }),
+    S({ ai: false, kind: "select" }),
+    S({ ai: false, kind: "gate" }),
   ]);
   expect(onlyHidden.queryByText("ステップの進み")).toBeNull();
   expect(onlyHidden.queryByRole("table")).toBeNull();
@@ -1652,7 +1694,7 @@ it("AC-161 AC-162 AC-163 AC-164 #1229: 結果は finished なら outcome、runni
   ]);
   expect(rowsOf(sec).map((r) => r[1])).toEqual([
     "fail",
-    "実行中…",
+    "AI 稼働中…",
     "中断",
     "取り消し",
   ]);
@@ -1710,7 +1752,7 @@ it("#1416: レビューのステップの行は、結果に指摘の数を添え
     "findings（指摘 2 件）",
     "pass",
     "clean（指摘 0 件）",
-    "実行中…",
+    "AI 稼働中…",
   ]);
 });
 
@@ -1808,7 +1850,9 @@ it("AC-152 AC-153 AC-154 #1263: モデルの欄は effort が null でなけれ�
 });
 
 it("AC-155 #1263: 識別子 branch の行は「作業ブランチ名の決定 branch」で出る", async () => {
-  const sec = await openSteps([S({ step: "branch", kind: "command" })]);
+  const sec = await openSteps([
+    S({ step: "branch", ai: false, kind: "command" }),
+  ]);
   expect(rowsOf(sec).map((r) => r[0])).toEqual(["作業ブランチ名の決定 branch"]);
 });
 
@@ -1863,4 +1907,118 @@ it("フローのカスタマイズ S1: 委譲先の実行に、動いた定義�
       "delegate-definition",
     ),
   ).toBeNull();
+});
+
+// いま実際に動いているか（activity）の表示。進捗の区分とは別の軸で、動いている区分だけが「稼働中」「処理中」「経過」を出す。
+const runningStep = S({ state: "running", outcome: null, ended_at: null });
+
+it("#1481: 確認が途絶えたタスクは、実行中のステップに「実行中…」と経過時間を出さず、最終確認の時刻を添える", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-01-01T03:00:00Z"));
+  try {
+    const stale: Task["activity"] = {
+      confirmed_at: "2026-01-01T00:01:00Z",
+      cycle_running: false,
+      kind: "unconfirmed",
+    };
+    const { root } = await open(
+      show({
+        tasks: [
+          T("T-2", {
+            activity: stale,
+            delegate: D({
+              state: "running",
+              steps: [runningStep],
+              flow: null,
+            }),
+          }),
+        ],
+      }),
+    );
+    const sec = within(within(root).getByTestId("task-delegate"));
+    const row = rowsOf(sec)[0] ?? [];
+    expect(row[1]).toBe("確認が途絶えた（最後の確認時点で実行中）");
+    expect(row[1]).not.toContain("実行中…");
+    expect(row[2]).toBe("—");
+    expect(sec.getByTestId("delegate-state")).toHaveTextContent(
+      "最後の確認では実行中",
+    );
+    const badge = within(root).getByTestId("task-activity");
+    expect(badge).toHaveTextContent("確認が途絶えた");
+    expect(badge.getAttribute("data-activity")).toBe("unconfirmed");
+    expect(within(root).getByTestId("task-activity-at").textContent).toMatch(
+      /最終確認 \d\d:\d\d/,
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("#1481: 再開待ち・人の判断待ちのタスクは、実行中のステップを保留の語で出し、稼働中の表示をしない", async () => {
+  for (const [kind, text] of [
+    ["awaiting_resume", "保留（再開待ち）"],
+    ["awaiting_human", "保留（人の判断待ち）"],
+  ] as const) {
+    const sec = await openSteps([runningStep], null, {
+      confirmed_at: null,
+      cycle_running: false,
+      kind,
+    });
+    expect(rowsOf(sec)[0]?.[1]).toBe(text);
+    expect(rowsOf(sec)[0]?.[2]).toBe("—");
+    cleanup();
+  }
+});
+
+it("#1481: AI のステップと機械の処理を区別して出し、動いているステップは区分の語で出す", async () => {
+  const sec = await openSteps([
+    S({ step: "implement", kind: "llm" }),
+    S({
+      step: "commit",
+      ai: false,
+      kind: "command",
+      state: "running",
+      outcome: null,
+      ended_at: null,
+    }),
+  ]);
+  expect(rowsOf(sec).map((r) => r[5])).toEqual([
+    "AI のステップ・終了済み",
+    "機械の処理・処理中",
+  ]);
+  expect(rowsOf(sec)[1]?.[1]).toBe("機械の処理中…");
+});
+
+it("#1481: ステップの種類は core の ai だけで決め、kind からは判定しない", async () => {
+  const sec = await openSteps([
+    S({ step: "a", ai: false, kind: "llm" }),
+    S({
+      step: "b",
+      ai: true,
+      kind: "command",
+      state: "running",
+      outcome: null,
+      ended_at: null,
+    }),
+  ]);
+  expect(rowsOf(sec).map((r) => r[5])).toEqual([
+    "機械の処理・終了済み",
+    "AI のステップ・処理中",
+  ]);
+  expect(rowsOf(sec)[1]?.[1]).toBe("AI 稼働中…");
+});
+
+it("#1481: 稼働中のタスクの詳細に、稼働の区分と最終確認の時刻が文言で出る", async () => {
+  const { root } = await open(show({ tasks: [T("T-2", { activity: live })] }));
+  const badge = within(root).getByTestId("task-activity");
+  expect(badge).toHaveTextContent("機械の処理中");
+  expect(badge.getAttribute("data-activity")).toBe("machine_processing");
+  expect(within(root).getByTestId("task-activity-at").textContent).toMatch(
+    /最終確認 \d\d:\d\d/,
+  );
+});
+
+it("#1481: 稼働の導出が無い（着手前・終わったタスク）なら、稼働の表示を出さない", async () => {
+  const { root } = await open(show({ tasks: [T("T-2", { activity: null })] }));
+  expect(within(root).queryByTestId("task-activity")).toBeNull();
 });

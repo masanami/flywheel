@@ -258,9 +258,10 @@ func (s *Store) CompleteTakenOverTask(ctx context.Context, ch Channel, id, prURL
 		return cid, true, nil
 	}
 	// complete は成果物を記録してタスクを済みにする。成果物は、課題の最後の委譲の実行に残す（完了の検証が読む実行）。
+	// 変化の無かった確認の印付きの行は、課題の詳細から束に隠れ、出力も空なので選ばない（開始の行は印が付かないので、必ず残る）。
 	complete := func(ctx context.Context, tx *sql.Tx, rec *activityRecorder, cid int64, to TaskStatus) error {
 		var runID int64
-		if err := tx.QueryRowContext(ctx, `SELECT id FROM run WHERE challenge_id = ? AND kind IN (?, ?) AND operation_id IS NULL AND budget_bucket <> 'spec'
+		if err := tx.QueryRowContext(ctx, `SELECT id FROM run WHERE challenge_id = ? AND kind IN (?, ?) AND operation_id IS NULL AND budget_bucket <> 'spec' AND observation_unchanged = 0
 			ORDER BY (task_id IS ?) DESC, id DESC LIMIT 1`, cid, string(runKindDelegate), string(runKindContract), tid).Scan(&runID); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return fmt.Errorf("%w: the task %s has no delegation run", ErrInvalidTransition, id)

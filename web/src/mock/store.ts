@@ -860,6 +860,18 @@ export function seed(): Record<string, MockWorkspace> {
           started_at: iso(30),
           cost_usd: 1.25,
         }),
+        // 変化の無かった状態確認（#1482）。印付きの連続した 3 件は、経緯で 1 件に束ねる。
+        ...[0, 1, 2].map((i) =>
+          run(`R-2${i}`, "C-28", {
+            kind: "contract",
+            started_at: iso(400 - i * 5),
+            ended_at: iso(400 - i * 5),
+            result: "succeeded",
+            cost_usd: 0,
+            contract_run_id: 1,
+            observation_unchanged: true,
+          }),
+        ),
         run("R-17", "C-28", {
           kind: "delegate",
           task_id: "T-42",
@@ -1106,6 +1118,7 @@ export function cardOf(m: MockChallenge): Card {
   if (disc) actions.push("review_discrepancy");
   if (f.slot) actions.push("clear_slot");
   return {
+    activity: null,
     context: m.context,
     headline: m.headline,
     modifiers,
