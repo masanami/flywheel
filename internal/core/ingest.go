@@ -357,8 +357,14 @@ func (s *Store) reconcileBoundIssue(ctx context.Context, actor string, ch Channe
 
 		if outcome != IngestOutcomeSkippedDone && observation == nil && sb.ContentFingerprint == "" {
 			// 題名＋本文の指紋を初めて観測した対応は、変化ではないので版も作業ログも増やさずに埋める。
+			// 既読の指紋は、既読の更新日時が観測と一致する（読んだ後の更新が無い）ときだけ埋める。違うときは
+			// 読んだ時点の題名・本文が分からないので空のままにし、判断待ちに残す（通知に格下げしない）。
 			fp := ContentFingerprint(issue.Title, issue.Body)
-			if _, _, err := applySourceBindingUpdate(ctx, tx, rec.at, cid, updateSourceBindingInput{ContentFingerprint: &fp, ReadContentFingerprint: &fp}); err != nil {
+			upd := updateSourceBindingInput{ContentFingerprint: &fp}
+			if shouldFillReadContent(sb, issue.UpdatedAt) {
+				upd.ReadContentFingerprint = &fp
+			}
+			if _, _, err := applySourceBindingUpdate(ctx, tx, rec.at, cid, upd); err != nil {
 				return err
 			}
 		}
@@ -413,6 +419,21 @@ type observationChange struct {
 	firstObservationReadContent *string
 }
 
+// shouldFillReadContent は、題名＋本文の指紋を初めて観測する対応が、既読の指紋も同じ値で埋めてよいか返す。
+// 既読の指紋がすでにある（J2 などが付けた既読を上書きしない）、または既読の更新日時が観測と違う
+// （読んだ後に更新があり、読んだ時点の題名・本文が分からない）ときは埋めない。この取り込みで更新日時が動く
+// ときも、読んだ時点との比べようが無いので埋めない。既読の更新日時が未観測（""）の対応は、読んだ値も
+// 今の値で埋まる（0003 の前の対応）ので、指紋も同じにする。
+func shouldFillReadContent(sb *sourceBinding, newUpdatedAt string) bool {
+	if sb.ContentFingerprint != "" || sb.ReadContentFingerprint != "" {
+		return false
+	}
+	if sb.ReadUpstreamUpdatedAt == "" {
+		return true
+	}
+	return sb.ReadUpstreamUpdatedAt == sb.UpstreamUpdatedAt && newUpdatedAt == sb.UpstreamUpdatedAt
+}
+
 // computeObservationChange は sb の観測値と、上流の最新の観測値
 // （newComments・newUpdatedAt）を比べ、変化があれば置き換えの計画を返す
 // （§上流の更新の観測と既読「観測値が記録と違えば、観測値を上流の値で
@@ -427,7 +448,7 @@ func computeObservationChange(sb *sourceBinding, newComments int, newUpdatedAt s
 		return nil
 	}
 	oc := &observationChange{commentsCount: newComments, upstreamUpdatedAt: newUpdatedAt, contentFingerprint: newContentFP}
-	if sb.ContentFingerprint == "" {
+	if shouldFillReadContent(sb, newUpdatedAt) {
 		// 題名＋本文の指紋を初めて観測する対応は、読んだ値も同じにする（変化として扱わない）。
 		v := newContentFP
 		oc.firstObservationReadContent = &v

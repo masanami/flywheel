@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/masanami/flywheel/internal/core"
 	"github.com/masanami/flywheel/internal/core/coretest"
 )
 
@@ -53,5 +54,27 @@ func TestApproveOperationID_BeforeCompletionIsRejectedWithReason(t *testing.T) {
 	code, ptyOutput, stdout, stderr = runConfirmedChild(t, []string{"reject", "--workspace", ws, "--json", "--reason", "not yet", opID}, opID)
 	if code != 0 {
 		t.Fatalf("reject exit=%d, want 0 (stdout=%q stderr=%q pty=%q)", code, stdout, stderr, ptyOutput)
+	}
+}
+
+// 承認できない操作・確認用の通知しか無いとき、status のテキストは「いま進められるものはありません」と言わない
+// （画面の「何も無い」判定と揃える）。何も無ければ言う。
+func TestOverviewText_NothingLineAgreesWithTheScreen(t *testing.T) {
+	const nothing = "いま進められるものはありません"
+	blocked := core.IrreversibleOperation{ID: "OP-1", ChallengeID: "C-1", Kind: core.OperationKindRelease, State: core.OperationStatePending, Summary: "反映", ApprovalBlockedReason: core.ApprovalBlockedBeforeCompletion}
+	cases := []struct {
+		name string
+		ov   *core.Overview
+		want bool
+	}{
+		{"何も無い", &core.Overview{}, true},
+		{"承認できない操作だけ", &core.Overview{NeedsHumanOperations: []core.IrreversibleOperation{blocked}}, false},
+		{"更新日時だけの通知だけ", &core.Overview{Discrepancies: []core.Discrepancy{{ChallengeID: "C-1", Kinds: []core.DiscrepancyKind{core.DiscrepancyKindUpstreamUpdated}}}}, false},
+	}
+	for _, c := range cases {
+		got := overviewText(c.ov)
+		if has := strings.Contains(got, nothing); has != c.want {
+			t.Errorf("%s: 「%s」の有無 = %v, want %v:\n%s", c.name, nothing, has, c.want, got)
+		}
 	}
 }

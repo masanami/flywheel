@@ -122,7 +122,8 @@ func overviewText(ov *core.Overview) string {
 	if ov.CycleWork != nil {
 		cycleWork = ov.CycleWork.Total
 	}
-	if len(approvals)+len(answers)+other+ingestable+cycleWork+len(ov.FailedIssueClosures) == 0 {
+	// 画面の「何も無い」判定と揃える: 対応が進行中・確認用の通知・外を待っているものがあれば、何も無いとは言わない。
+	if len(approvals)+len(answers)+other+ingestable+cycleWork+len(ov.FailedIssueClosures)+len(blockedOps)+len(notices)+len(ov.WaitingExternal) == 0 {
 		fmt.Fprintf(&b, "いま進められるものはありません\n")
 	}
 

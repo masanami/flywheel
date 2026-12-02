@@ -11,6 +11,7 @@ package core
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -142,6 +143,9 @@ type Discrepancy struct {
 	OperationID string
 	// ChallengeIDs は dependency_cycle の輪の課題の ID（昇順）。それ以外の要素では空。
 	ChallengeIDs []string
+	// readBaselineUnknown は、更新日時だけの変化（upstream_updated）を出した要素のうち、既読の題名・本文の指紋が
+	// 無く（移行前からの対応）、題名・本文が変わったかを判別できないもの。NotificationOnly を偽にする（判断待ちに残す）。
+	readBaselineUnknown bool
 }
 
 // listChallengesInStatuses は statuses のいずれかに一致する課題を id 昇順で返す
@@ -279,7 +283,11 @@ func listDiscrepancies(ctx context.Context, tx *sql.Tx) ([]Discrepancy, error) {
 		if len(kinds) == 0 {
 			continue
 		}
-		result = append(result, Discrepancy{ChallengeID: formatChallengeID(id), Kinds: kinds})
+		result = append(result, Discrepancy{
+			ChallengeID:         formatChallengeID(id),
+			Kinds:               kinds,
+			readBaselineUnknown: readContentFP.String == "" && slices.Contains(kinds, DiscrepancyKindUpstreamUpdated),
+		})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
