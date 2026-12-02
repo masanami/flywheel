@@ -399,6 +399,9 @@ type contractRunRow struct {
 	holdSuccessEnd bool
 	// discard は DB の列ではない。真なら、この実行はもう要らないので取り消すだけで、成果物を取り込まず課題も保留にしない。
 	discard bool
+	// autoObservation は DB の列ではない。真なら、この行へ呼ぶ resume は、観測の待ちから自動で呼ぶ（答えを持たない）もので、
+	// 状態確認と同じく変化の無いものを印付きにする。人・監督の回答で呼ぶ resume は偽のまま（出来事として残す）。
+	autoObservation bool
 }
 
 // contractKindOrTask は契約の実行の種類 kind（空は task）を返す。
@@ -1191,7 +1194,8 @@ func (s *Store) finishContractCall(ctx context.Context, c contractCall) (*Contra
 			if err := tx.QueryRowContext(recordCtx, `SELECT artifact_fp FROM contract_run WHERE id = ?`, c.Existing.ID).Scan(&prev); err != nil {
 				return err
 			}
-			artifactsSame = prev.Valid && prev.String == fp
+			// 指紋が無い（過去の行）ときは、成果物の比べようが無いので、変化なしとして扱う（最初の 1 回を出来事にしない）。
+			artifactsSame = !prev.Valid || prev.String == fp
 			if _, err := tx.ExecContext(recordCtx, `UPDATE contract_run SET artifact_fp = ? WHERE id = ?`, fp, c.Existing.ID); err != nil {
 				return err
 			}
@@ -1216,7 +1220,7 @@ func (s *Store) finishContractCall(ctx context.Context, c contractCall) (*Contra
 			if _, err := tx.ExecContext(recordCtx, `UPDATE run SET observation_unchanged = 1 WHERE id = ?`, c.RunIDInt); err != nil {
 				return err
 			}
-		} else if err := s.recordContractEvent(tx, c, result, status, delta, errSummary); err != nil {
+		} else if err := s.recordContractEvent(tx, c, result, status, delta, errSummary, artifactsSame); err != nil {
 			return err
 		}
 		if status == nil {
@@ -1235,6 +1239,17 @@ func (s *Store) finishContractCall(ctx context.Context, c contractCall) (*Contra
 				EndedAt: s.currentTime(), Result: RunResultErrored, Error: "contract record failed: " + err.Error(),
 			})
 			return uerr
+		})
+		// 記録のトランザクションごと作業ログの出来事も失われるので、失敗の出来事だけを別に残す（残せなくても、run の終了は済んでいる）。
+		_ = s.db.Write(recordCtx, func(tx *sql.Tx) error {
+			rec, rerr := s.newInvokerRecorder(tx, &c.RunIDInt)
+			if rerr != nil {
+				return rerr
+			}
+			after := contractEventAfter(c)
+			after["result"] = string(RunResultErrored)
+			after["error"] = "contract record failed: " + err.Error()
+			return rec.record("run", c.RunIDInt, ActivityActionContractFailed, nil, after)
 		})
 	}
 	if err = classifyReadWriteErr(err); err != nil {
@@ -1534,11 +1549,11 @@ func (s *Store) writeContractRunRecord(ctx context.Context, tx *sql.Tx, c contra
 	if c.Existing == nil {
 		res, err := tx.ExecContext(ctx,
 			`INSERT INTO contract_run (challenge_id, connector_id, external_run_id, start_run_id, state, summary,
-				requested_kind, requested_decider, requested_text, requested_resolvable_by, cost_usd, max_budget_usd, started_at, observed_at, ended_at, work_dir, task_id, kind, operation_id)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				requested_kind, requested_decider, requested_text, requested_resolvable_by, cost_usd, max_budget_usd, started_at, observed_at, ended_at, work_dir, task_id, kind, operation_id, artifact_fp)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			c.ChallengeIDInt, c.Connector, st.RunID, c.RunIDInt, string(st.State), st.Summary, rk, rd, rt, rb,
 			totalMicros, c.MaxMicros, now, now, endedAt, c.Launch.WorkDir, int64PtrColumn(c.TaskIDInt),
-			contractKindOrTask(c.Kind), int64PtrColumn(c.OperationIDInt))
+			contractKindOrTask(c.Kind), int64PtrColumn(c.OperationIDInt), artifactFingerprint(st))
 		if err != nil {
 			return err
 		}
@@ -2080,21 +2095,13 @@ func artifactFingerprint(st *ContractStatus) string {
 
 // recordContractEvent は、変化の無かった確認ではない契約のコマンドの呼び出し（開始・状態の変化・費用の増加・失敗・再開・取り消し）を、
 // その run を原因とする作業ログの出来事として残す（費用 0 でも残す）。
-func (s *Store) recordContractEvent(tx *sql.Tx, c contractCall, result RunResult, status *ContractStatus, delta int64, errSummary string) error {
+func (s *Store) recordContractEvent(tx *sql.Tx, c contractCall, result RunResult, status *ContractStatus, delta int64, errSummary string, artifactsSame bool) error {
 	if result == RunResultSucceeded && status == nil && c.Existing != nil {
 		return nil // 別のプロセスが先に終えた実行を読んだだけ。何も変わっていない
 	}
-	after := map[string]any{"command": "start", "result": string(result)}
+	after := contractEventAfter(c)
+	after["result"] = string(result)
 	action := ActivityActionContractStart
-	if c.Existing != nil {
-		after["command"] = c.Command
-		after["external_run_id"] = c.Existing.ExternalRunID
-		if c.Existing.TaskID != nil {
-			after["task_id"] = formatTaskID(*c.Existing.TaskID)
-		}
-	} else if c.TaskIDInt != nil {
-		after["task_id"] = formatTaskID(*c.TaskIDInt)
-	}
 	switch {
 	case result != RunResultSucceeded:
 		action = ActivityActionContractFailed
@@ -2110,15 +2117,23 @@ func (s *Store) recordContractEvent(tx *sql.Tx, c contractCall, result RunResult
 	case c.Command == "cancel":
 		action = ActivityActionContractCancel
 	default:
-		action = ActivityActionContractChange
-		if status != nil {
-			if status.State != c.Existing.State {
-				after["state"], after["state_before"] = string(status.State), string(c.Existing.State)
-			}
-			if delta > 0 {
-				action = ActivityActionContractCostIncrease
-			}
+		// 状態確認（と同じ形の読み）。状態が実際に変わったときだけ state_change、費用が増えたときは cost_increase。
+		// 状態は同じで、要約・要求・成果物だけが変わったときは contract_update、何も変わっていないなら記録しない。
+		if status == nil {
+			return nil
 		}
+		switch {
+		case status.State != c.Existing.State:
+			action = ActivityActionContractChange
+			after["state_before"] = string(c.Existing.State)
+		case delta > 0:
+			action = ActivityActionContractCostIncrease
+		case status.Summary != c.Existing.Summary || !sameRequestedAction(c.Existing, status.RequestedAction) || !artifactsSame:
+			action = ActivityActionContractUpdate
+		default:
+			return nil
+		}
+		after["state"] = string(status.State)
 	}
 	if delta > 0 {
 		after["cost_delta_usd"] = microsToUSD(delta)
@@ -2131,4 +2146,19 @@ func (s *Store) recordContractEvent(tx *sql.Tx, c contractCall, result RunResult
 		return err
 	}
 	return rec.record("run", c.RunIDInt, action, nil, after)
+}
+
+// contractEventAfter は、契約のコマンドの呼び出しの出来事に共通の after（コマンド名・外部の run の識別・タスク）。
+func contractEventAfter(c contractCall) map[string]any {
+	after := map[string]any{"command": "start"}
+	if c.Existing != nil {
+		after["command"] = c.Command
+		after["external_run_id"] = c.Existing.ExternalRunID
+		if c.Existing.TaskID != nil {
+			after["task_id"] = formatTaskID(*c.Existing.TaskID)
+		}
+	} else if c.TaskIDInt != nil {
+		after["task_id"] = formatTaskID(*c.TaskIDInt)
+	}
+	return after
 }

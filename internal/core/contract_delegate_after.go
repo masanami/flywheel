@@ -630,6 +630,7 @@ func (s *Store) resumeObservation(ctx context.Context, in ContractPollInput, row
 	latest := *row
 	latest.State, latest.Summary, latest.CostMicros = statusRep.State, statusRep.Summary, usdToMicros(statusRep.CostTotalUSD)
 	latest.RequestedKind = contractRequestedKindObserve
+	latest.autoObservation = true
 	workDir := existingContractWorkDir(row, in.WorkDir)
 	rep, err := s.runExistingContractCommand(ctx, in.Client, in.AgentDecl, workDir, &latest, "resume", command, planVersion, cycleID, "")
 	if err != nil {
@@ -708,7 +709,8 @@ func (s *Store) runExistingContractCommandWith(ctx context.Context, client Contr
 		},
 		Agent: agent, MaxMicros: row.MaxBudget, Existing: row, StopNote: stopNote, ReleaseStage: releaseOp != nil || row.Kind == contractRunKindReflect || row.discard, HoldEnd: holdEnd, HoldSuccessEnd: row.holdSuccessEnd,
 		FactsRequired: row.reqFacts, CountFacts: name == "status" && releaseOp == nil,
-		Command: name, Observation: name == "status" && releaseOp == nil && !row.State.Terminal(),
+		Command:     name,
+		Observation: releaseOp == nil && !row.State.Terminal() && (name == "status" || (name == "resume" && row.autoObservation)),
 	})
 }
 

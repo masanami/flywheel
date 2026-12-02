@@ -1126,17 +1126,23 @@ func (s *Store) getChallenge(ctx context.Context, id string, reap bool) (*Challe
 		return nil, err
 	}
 	// run の一覧は、ListRuns と同じく先に中断した run を回収してから読む
-	// （`runs` と `show` で同じ run が同じ結果に見える）。
-	list := s.ListRunsWithoutReap
+	// （`runs` と `show` で同じ run が同じ結果に見える）。run の一覧と変化の無かった確認の束は 1 つの読み取りで揃える
+	// （別々に読むと、間に確認が入って束の件数と一覧の run が食い違う）。
 	if reap {
-		list = s.ListRuns
+		if err := s.ReapInterruptedRuns(ctx); err != nil {
+			return nil, err
+		}
 	}
-	runs, err := list(ctx, RunListOptions{ChallengeID: &id, Limit: showRunsLimit, ExcludeObservationUnchanged: true})
-	if err != nil {
-		return nil, err
-	}
+	var runs []Run
 	var groups []RunObservationGroup
-	if err := s.db.Read(ctx, func(tx *sql.Tx) error {
+	if err := s.db.Read(ctx, func(tx *sql.Tx) (err error) {
+		runs, err = listRunsTx(ctx, tx, RunListOptions{ChallengeID: &id, Limit: showRunsLimit, ExcludeObservationUnchanged: true}, &cid)
+		if err != nil {
+			return err
+		}
+		if runs == nil {
+			runs = []Run{}
+		}
 		if err := fillRunFixPending(ctx, tx, cid, runs); err != nil {
 			return err
 		}

@@ -155,6 +155,9 @@ func TestBrowseAPI_Errors(t *testing.T) {
 		{"/api/v1/workspaces/none/runs", 404, "store_not_found"},
 		{"/api/v1/workspaces/w/runs/R-99/report", 404, "not_found"},
 		{"/api/v1/workspaces/w/log?challenge=C-99", 404, "not_found"},
+		// 束ねた確認の中身を引く問い合わせは、課題・束の両端が要る。契約の実行の識別は整数。
+		{"/api/v1/workspaces/w/runs?observed_first=R-1&observed_last=R-2", 400, "validation_failed"},
+		{"/api/v1/workspaces/w/runs?challenge=C-1&observed_first=R-1&observed_last=R-2&contract_run=x", 400, "validation_failed"},
 	}
 	for _, c := range cases {
 		code, body := apiGet(t, port, c.path)

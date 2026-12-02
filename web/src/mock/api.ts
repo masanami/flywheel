@@ -15,6 +15,7 @@ import type {
   Run,
   RunObservationGroup,
   RunReportResponse,
+  RunsResponse,
   ShowCardResponse,
   TreeChallenge,
   TreeResponse,
@@ -290,6 +291,22 @@ export function createMockApi(
             verification: "none",
           },
         ],
+      };
+    },
+    async observedRuns(name, challengeId, g): Promise<RunsResponse> {
+      await wait();
+      const m = itemOf(name, challengeId);
+      const [from, to] = [g.first_run_id, g.last_run_id];
+      return {
+        runs: m.runs.filter(
+          (r) =>
+            r.observation_unchanged === true &&
+            r.id >= from &&
+            r.id <= to &&
+            (g.contract_run_id !== null
+              ? r.contract_run_id === g.contract_run_id
+              : r.task_id === g.task_id),
+        ),
       };
     },
     async runReport(name, runId): Promise<RunReportResponse> {

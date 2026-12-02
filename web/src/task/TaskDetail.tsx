@@ -10,6 +10,7 @@ import type {
   TreeTask,
 } from "../api/types.gen.ts";
 import { useChat } from "../chat/context.ts";
+import { ObservationGroupDetails } from "../detail/ObservationGroupDetails.tsx";
 import {
   CONFLICT_FIX_PENDING_TEXT,
   DELEGATE_STATE_LABELS,
@@ -403,6 +404,7 @@ function TaskView({
       <DecisionRecords show={show} task={task} />
       <RunsView
         agentName={agentName}
+        challengeId={show.challenge.id}
         runs={runs}
         observationGroups={observationGroups}
         latestDelegationId={latestDelegation?.id ?? null}
@@ -762,12 +764,14 @@ function Holds({ holds }: { holds: Hold[] }) {
 
 function RunsView({
   agentName,
+  challengeId,
   runs,
   observationGroups,
   latestDelegationId,
   latestEndedAt,
 }: {
   agentName: string;
+  challengeId: string;
   runs: ShowCardResponse["runs"];
   observationGroups: ShowCardResponse["observation_groups"];
   latestDelegationId: string | null;
@@ -828,6 +832,11 @@ function RunsView({
               <time dateTime={e.group.last_at}>
                 {shortTime(e.group.last_at)}
               </time>
+              <ObservationGroupDetails
+                agentName={agentName}
+                challengeId={challengeId}
+                group={e.group}
+              />
             </li>
           ) : (
             <RunItem key={e.run.id} r={e.run} />

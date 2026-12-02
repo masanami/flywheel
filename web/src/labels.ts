@@ -517,6 +517,7 @@ export const HISTORY_ACTION_LABELS: Record<string, string> = {
   contract_command_failed: "委譲先へのコマンドが失敗した",
   contract_resume: "委譲先の実行を再開した",
   contract_cancel: "委譲先の実行を取り消した",
+  contract_update: "委譲先の実行の要約・成果物が変わった",
   integration_ref_set: "統合先を記録した",
   spec_draft_requested: "下書きづくりへ回した",
   slice_split_requested: "区切りに分けると決まった",

@@ -18,6 +18,7 @@ import { useScreenData } from "../shell/useScreenData.ts";
 import { usd } from "../usd.ts";
 import { shortTime } from "../when.ts";
 import { whoOf as whoLabel } from "../who.ts";
+import { ObservationGroupDetails } from "./ObservationGroupDetails.tsx";
 
 // 絞りの種類。実行の記録は作業ログの記録ではないので、種類は "run"。
 export const HISTORY_FILTERS = [
@@ -55,6 +56,8 @@ const OPERATION_KINDS: Record<string, Kind> = {
 };
 
 function kindOf(a: Activity): Kind {
+  // 委譲先の契約のコマンドの出来事は、実行の記録の一部（「実行」の絞り込みに入る）。
+  if (isContractEvent(a)) return "run";
   const table =
     a.entity === "challenge"
       ? CHALLENGE_KINDS
@@ -64,6 +67,10 @@ function kindOf(a: Activity): Kind {
   return (
     (table && Object.hasOwn(table, a.action) ? table[a.action] : null) ?? null
   );
+}
+
+function isContractEvent(a: Activity): boolean {
+  return a.entity === "run" && a.action.startsWith("contract_");
 }
 
 // 課題の側の承認・差し戻しの記録（op_approve・op_reject）の action と、対になる不可逆操作の側の action。
@@ -125,6 +132,8 @@ interface Row {
   what: string;
   // 実行の記録の補足（結果・費用）
   detail: string | null;
+  // 変化の無かった状態確認の束の行なら、その束（開いて中身を見られる）
+  group?: ObservationGroup;
 }
 
 type ObservationGroup = ShowCardResponse["observation_groups"][number];
@@ -144,11 +153,15 @@ export function observationGroupRow(
     quote: null,
     what: `状態確認 ${g.count} 回・変化なし`,
     detail: `${shortTime(g.first_at)}〜${shortTime(g.last_at)}`,
+    group: g,
   };
 }
 
 // 委譲先の契約のコマンドの出来事（contract_*）の補足: 状態・費用の差・エラー。
-export function contractEventDetail(after: unknown): string | null {
+export function contractEventDetail(
+  after: unknown,
+  withCost = true,
+): string | null {
   if (typeof after !== "object" || after === null) return null;
   const a = after as Record<string, unknown>;
   const parts: string[] = [];
@@ -159,7 +172,7 @@ export function contractEventDetail(after: unknown): string | null {
         : `状態 ${a.state}`,
     );
   }
-  if (typeof a.cost_delta_usd === "number") {
+  if (withCost && typeof a.cost_delta_usd === "number") {
     parts.push(`費用 +${usd(a.cost_delta_usd)} USD`);
   }
   if (typeof a.error === "string" && a.error !== "") {
@@ -221,7 +234,22 @@ function activityRow(
   };
 }
 
-function runRow(r: Run, taskTitle: (id: string) => string): Row {
+// 委譲先の契約のコマンドの出来事の見出し（作業ログの action の表示名）。
+function contractEventWhat(a: Activity): string {
+  return label(
+    HISTORY_ACTION_LABELS,
+    Object.hasOwn(HISTORY_ACTION_LABELS, `${a.entity}:${a.action}`)
+      ? `${a.entity}:${a.action}`
+      : a.action,
+  );
+}
+
+// event があるなら、同じ呼び出しの run の行と出来事の行を 1 行にする（見出しは出来事、補足は状態・エラーと、その実行の結果・費用）。
+function runRow(
+  r: Run,
+  taskTitle: (id: string) => string,
+  event?: Activity,
+): Row {
   const of =
     r.kind === "judgment" && r.judgment !== null
       ? label(JUDGMENT_LABELS, r.judgment)
@@ -233,6 +261,8 @@ function runRow(r: Run, taskTitle: (id: string) => string): Row {
     r.cost_usd === null
       ? NO_COST_LABEL
       : `${usd(r.cost_usd)} USD${r.cost_source === "estimated" ? "（概算）" : r.cost_source === "unknown" ? "（実費未確定）" : ""}`;
+  const eventDetail =
+    event === undefined ? null : contractEventDetail(event.after, false);
   return {
     key: `r${r.id}`,
     at: r.started_at,
@@ -240,8 +270,11 @@ function runRow(r: Run, taskTitle: (id: string) => string): Row {
     task: r.task_id === null ? null : taskTitle(r.task_id),
     who: WHO_AGENT_RUN,
     quote: null,
-    what: of,
-    detail: `${result}・${cost}`,
+    what: event === undefined ? of : contractEventWhat(event),
+    detail:
+      eventDetail === null
+        ? `${result}・${cost}`
+        : `${eventDetail}・${result}・${cost}`,
   };
 }
 
@@ -277,11 +310,20 @@ export function History({
   const titles = new Map(show.tasks.map((t) => [t.id, t.title]));
   const taskTitle = (tid: string) => titles.get(tid) ?? tid;
   const paired = pairedOperationSideKeys(result.data.activities);
+  // 契約のコマンドの出来事は、同じ呼び出しの run が一覧にあれば、その run の行に合わせて 1 行にする（費用を 2 行で出さない）。
+  const shownRunIds = new Set(show.runs.map((r) => r.id));
+  const eventOfRun = new Map<string, Activity>();
+  for (const a of result.data.activities) {
+    if (isContractEvent(a) && shownRunIds.has(a.entity_id)) {
+      if (!eventOfRun.has(a.entity_id)) eventOfRun.set(a.entity_id, a);
+    }
+  }
   const rows: Row[] = [
     ...result.data.activities
       .filter((a) => !isPairedOperationSideDecision(a, paired))
+      .filter((a) => !(isContractEvent(a) && eventOfRun.get(a.entity_id) === a))
       .map((a, i) => activityRow(a, i, taskTitle, show)),
-    ...show.runs.map((r) => runRow(r, taskTitle)),
+    ...show.runs.map((r) => runRow(r, taskTitle, eventOfRun.get(r.id))),
     ...show.observation_groups.map((g) => observationGroupRow(g, taskTitle)),
   ].sort((x, y) => time(y.at) - time(x.at));
   const shown = filter === "all" ? rows : rows.filter((r) => r.kind === filter);
@@ -321,6 +363,13 @@ export function History({
                 <span className="history-detail" data-testid="history-detail">
                   {r.detail}
                 </span>
+              )}
+              {r.group === undefined ? null : (
+                <ObservationGroupDetails
+                  agentName={agentName}
+                  challengeId={id}
+                  group={r.group}
+                />
               )}
               {r.quote === null ? null : (
                 <q className="history-quote" data-testid="history-quote">

@@ -52,12 +52,12 @@ func TestPollContractRuns_UnchangedStatusIsMarkedAndKeepsNoOutputNorActivity(t *
 	}
 	zero := 0.0
 	f.client.queue = []ContractLaunchOutput{contractOut(ContractStateRunning, &zero, nil), contractOut(ContractStateRunning, &zero, nil), contractOut(ContractStateRunning, &zero, nil)}
-	f.poll(t) // 状態が変わった（start の直後も running なら変化なし）
+	f.poll(t) // start の直後も running で、成果物の指紋も start が書いているので、最初の確認から変化なし
 	f.poll(t)
 	f.poll(t)
 	rows := f.contractRunRows(t)
 	var marked int
-	for _, r := range rows[2:] { // 先頭は start の行、次は最初の確認（指紋が無いので変化あり）
+	for _, r := range rows[1:] { // 先頭は start の行
 		if r.unchanged == 1 {
 			marked++
 			if r.output.Valid {
@@ -68,14 +68,14 @@ func TestPollContractRuns_UnchangedStatusIsMarkedAndKeepsNoOutputNorActivity(t *
 			}
 		}
 	}
-	if marked != 2 {
-		t.Fatalf("marked rows = %d, want 2 (rows=%+v)", marked, rows)
+	if marked != 3 {
+		t.Fatalf("marked rows = %d, want 3 (rows=%+v)", marked, rows)
 	}
 	if rows[0].unchanged != 0 || !rows[0].output.Valid {
 		t.Fatalf("start row must stay unmarked and keep its output: %+v", rows[0])
 	}
-	if n := f.count(t, `SELECT COUNT(*) FROM activity WHERE entity = 'run' AND action LIKE 'contract\_%' ESCAPE '\'`); n != 2 {
-		t.Fatalf("contract activities = %d, want 2 (start and the first read)", n)
+	if n := f.count(t, `SELECT COUNT(*) FROM activity WHERE entity = 'run' AND action LIKE 'contract\_%' ESCAPE '\'`); n != 1 {
+		t.Fatalf("contract activities = %d, want 1 (the start only)", n)
 	}
 	if n := f.count(t, `SELECT COUNT(*) FROM contract_run`); n != 1 {
 		t.Fatalf("contract_run rows = %d, want 1 (the contract row is kept)", n)
@@ -103,8 +103,12 @@ func TestPollContractRuns_ChangedOrCostlyStatusIsNotMarkedAndLeavesAnActivity(t 
 			t.Fatalf("run %s must not be marked: %+v", r.id, r)
 		}
 	}
-	if n := f.count(t, `SELECT COUNT(*) FROM activity WHERE action = 'contract_state_change'`); n != 1 {
-		t.Fatalf("state change activities = %d, want 1", n)
+	// 状態は running のままで、要約だけが変わった: 状態の変化とは記録しない。
+	if n := f.count(t, `SELECT COUNT(*) FROM activity WHERE action = 'contract_state_change'`); n != 0 {
+		t.Fatalf("state change activities = %d, want 0 (the state did not change)", n)
+	}
+	if n := f.count(t, `SELECT COUNT(*) FROM activity WHERE action = 'contract_update'`); n != 1 {
+		t.Fatalf("update activities = %d, want 1 (the summary changed)", n)
 	}
 	if n := f.count(t, `SELECT COUNT(*) FROM activity WHERE action = 'contract_cost_increase'`); n != 1 {
 		t.Fatalf("cost increase activities = %d, want 1", n)
@@ -245,6 +249,143 @@ func TestGetChallenge_ObservationGroupsPerDelegationAtProductionScale(t *testing
 	for _, id := range []int64{cr[0], cr[2], cr[3]} {
 		if got := per[id]; len(got) != 1 || got[0] != rounds {
 			t.Fatalf("delegation %d groups = %v, want one of %d", id, got, rounds)
+		}
+	}
+}
+
+// 状態が実際に変わったときだけ contract_state_change を残し、変化の無い確認は何も残さない。
+func TestPollContractRuns_StateChangeIsRecordedOnlyWhenTheStateChanges(t *testing.T) {
+	t.Parallel()
+	f := newContractFixture(t)
+	if _, err := f.start(t); err != nil {
+		t.Fatal(err)
+	}
+	f.client.queue = []ContractLaunchOutput{
+		contractOut(ContractStateRunning, nil, nil), contractOut(ContractStateWaiting, nil, func(st *ContractStatus) {
+			st.RequestedAction = &ContractRequestedAction{Kind: "observe", Decider: "any", Text: "見ている"}
+		}),
+	}
+	f.poll(t)
+	f.poll(t)
+	if n := f.count(t, `SELECT COUNT(*) FROM activity WHERE action = 'contract_state_change' AND json_extract("after", '$.state_before') = 'running' AND json_extract("after", '$.state') = 'waiting'`); n != 1 {
+		t.Fatalf("state change activities running->waiting = %d, want 1", n)
+	}
+	if n := f.count(t, `SELECT COUNT(*) FROM activity WHERE action = 'contract_state_change'`); n != 1 {
+		t.Fatalf("state change activities = %d, want 1", n)
+	}
+}
+
+// 観測の待ちで status と答え無しの resume が数百回交互に続いても、変化の無い呼び出しは出力・作業ログを残さず、委譲ごとに 1 つの束になる。
+// 人の回答で呼ぶ resume は従来どおり出来事として残る（autoObservation を持たない）。
+func TestPollContractRuns_ObserveWaitStatusAndResumeLoopIsMarkedAndGrouped(t *testing.T) {
+	t.Parallel()
+	f := newContractFixture(t)
+	if _, err := f.start(t); err != nil {
+		t.Fatal(err)
+	}
+	observe := waitingOut(&ContractRequestedAction{Kind: "observe", Decider: "any", Text: "見ている"}, nil)
+	f.client.queue = []ContractLaunchOutput{observe}
+	f.client.resumeOut = observe
+	f.poll(t) // 初めて observe を読む（running -> waiting。出来事が 1 件）
+	const rounds = 300
+	for i := 0; i < rounds; i++ {
+		f.poll(t)
+	}
+	if got := len(f.client.resumes); got != rounds {
+		t.Fatalf("resumes = %d, want %d", got, rounds)
+	}
+	if n := f.count(t, `SELECT COUNT(*) FROM activity WHERE action = 'contract_resume'`); n != 0 {
+		t.Fatalf("contract_resume activities = %d, want 0 for resumes without an answer that changed nothing", n)
+	}
+	if n := f.count(t, `SELECT COUNT(*) FROM activity WHERE action = 'contract_state_change'`); n != 1 {
+		t.Fatalf("state change activities = %d, want 1", n)
+	}
+	if n := f.count(t, `SELECT COUNT(*) FROM run WHERE kind = 'contract' AND observation_unchanged = 1`); n != 2*rounds {
+		t.Fatalf("marked runs = %d, want %d (status and resume of every round)", n, 2*rounds)
+	}
+	if n := f.count(t, `SELECT COUNT(*) FROM run WHERE observation_unchanged = 1 AND output IS NOT NULL`); n != 0 {
+		t.Fatalf("marked runs keeping their output = %d, want 0", n)
+	}
+	d, err := f.s.GetChallenge(context.Background(), f.cid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.ObservationGroups) != 1 || d.ObservationGroups[0].Count != 2*rounds {
+		t.Fatalf("groups = %+v, want one group of %d", d.ObservationGroups, 2*rounds)
+	}
+}
+
+// 引き取ったタスクの完了が PR の成果物を付ける run は、印付きの確認の行（課題の詳細から束に隠れ、出力が空）ではなく、印の無い最後の run にする。
+func TestCompleteTakenOverTask_PRArtifactGoesToAnUnmarkedRun(t *testing.T) {
+	t.Parallel()
+	f, _ := failedFlowRun(t)
+	f.answerOption(t, "takeover", "")
+	startRun := f.count(t, `SELECT start_run_id FROM contract_run`)
+	cr := f.count(t, `SELECT id FROM contract_run`)
+	marked := f.cloneContractRun(t, startRun, cr, true, time.Now().Add(time.Hour))
+	if _, err := f.s.CompleteTakenOverTask(context.Background(), ChannelCLI, "T-1", testPRURL, nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.count(t, fmt.Sprintf(`SELECT COUNT(*) FROM run_artifact WHERE kind = 'pr' AND run_id = %d`, marked)); n != 0 {
+		t.Fatalf("PR artifacts on the marked run = %d, want 0", n)
+	}
+	if n := f.count(t, fmt.Sprintf(`SELECT COUNT(*) FROM run_artifact WHERE kind = 'pr' AND run_id = %d`, startRun)); n != 1 {
+		t.Fatalf("PR artifacts on the unmarked last run = %d, want 1", n)
+	}
+}
+
+// 契約の run の記録が失敗しても、run は errored で閉じ、失敗の出来事（contract_command_failed）が作業ログに残る。
+func TestPollContractRuns_RecordFailureStillLeavesAFailureEvent(t *testing.T) {
+	t.Parallel()
+	f := newContractFixture(t)
+	if _, err := f.start(t); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.exec(`CREATE TRIGGER fail_contract_update BEFORE UPDATE ON contract_run BEGIN SELECT RAISE(ABORT, 'boom'); END`); err != nil {
+		t.Fatal(err)
+	}
+	zero := 0.0
+	f.client.queue = []ContractLaunchOutput{contractOut(ContractStateRunning, &zero, func(st *ContractStatus) { st.Summary = "changed" })}
+	_, _ = f.s.PollContractRuns(context.Background(), ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches})
+	if n := f.count(t, `SELECT COUNT(*) FROM run WHERE kind = 'contract' AND result = 'errored' AND error LIKE 'contract record failed%'`); n != 1 {
+		t.Fatalf("errored runs = %d, want 1", n)
+	}
+	if n := f.count(t, `SELECT COUNT(*) FROM activity WHERE action = 'contract_command_failed' AND json_extract("after", '$.error') LIKE 'contract record failed%'`); n != 1 {
+		t.Fatalf("failure events = %d, want 1", n)
+	}
+}
+
+// 束を開く問い合わせ（ObservationGroup）は、その束に束ねた印付きの確認だけを、件数どおりに返す。
+func TestListRuns_ObservationGroupReturnsExactlyTheBundledChecks(t *testing.T) {
+	t.Parallel()
+	f := newContractFixture(t)
+	if _, err := f.start(t); err != nil {
+		t.Fatal(err)
+	}
+	zero := 0.0
+	f.client.queue = []ContractLaunchOutput{contractOut(ContractStateRunning, &zero, nil)}
+	for i := 0; i < 5; i++ {
+		f.poll(t)
+	}
+	d, err := f.s.GetChallenge(context.Background(), f.cid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.ObservationGroups) != 1 {
+		t.Fatalf("groups = %+v, want 1", d.ObservationGroups)
+	}
+	g := d.ObservationGroups[0]
+	runs, err := f.s.ListRunsWithoutReap(context.Background(), RunListOptions{ChallengeID: &f.cid,
+		ObservationGroup: &RunObservationRange{FirstRunID: g.FirstRunID, LastRunID: g.LastRunID, ContractRunID: g.ContractRunID, TaskID: g.TaskID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != g.Count || g.Count != 5 {
+		t.Fatalf("opened runs = %d, group count = %d, want both 5", len(runs), g.Count)
+	}
+	for _, r := range runs {
+		if !r.ObservationUnchanged || r.CostUSD == nil {
+			t.Fatalf("opened run %+v, want a marked run with a recorded cost", r)
 		}
 	}
 }

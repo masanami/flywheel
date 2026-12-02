@@ -416,6 +416,8 @@ const (
 	ActivityActionContractFailed       = "contract_command_failed"
 	ActivityActionContractResume       = "contract_resume"
 	ActivityActionContractCancel       = "contract_cancel"
+	// ActivityActionContractUpdate は、状態は同じで、要約・要求・成果物だけが変わった確認。
+	ActivityActionContractUpdate = "contract_update"
 )
 
 // 作業ログ（entity=followup）の action。create はフォローアップを書いた記録で、

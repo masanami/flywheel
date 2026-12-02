@@ -3,8 +3,10 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -247,6 +249,22 @@ func runsHandler(fleet *Fleet) http.HandlerFunc {
 			opt.ChallengeID = &v
 		}
 		opt.OpenOnly = r.URL.Query().Get("open") == "true"
+		// 束ねた確認の中身（課題の詳細の observation_groups の 1 要素を開く）。observed_first・observed_last の両方が要る。
+		if q := r.URL.Query(); q.Get("observed_first") != "" || q.Get("observed_last") != "" {
+			g := core.RunObservationRange{FirstRunID: q.Get("observed_first"), LastRunID: q.Get("observed_last")}
+			if v := q.Get("contract_run"); v != "" {
+				n, err := strconv.ParseInt(v, 10, 64)
+				if err != nil {
+					writeCoreError(w, fmt.Errorf("%w: contract_run must be an integer", core.ErrValidation))
+					return
+				}
+				g.ContractRunID = &n
+			}
+			if v := q.Get("task"); v != "" {
+				g.TaskID = &v
+			}
+			opt.ObservationGroup = &g
+		}
 		rs, err := st.ListRunsWithoutReap(r.Context(), opt)
 		if err != nil {
 			writeCoreError(w, err)
