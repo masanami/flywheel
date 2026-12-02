@@ -622,18 +622,11 @@ func (s *Store) verifyFixTarget(ctx context.Context, in J5AutoInput, jc *Judgmen
 		WorkDir:      head.WorkDir,
 		TaskID:       tg.TaskID, // 統合先宛てはそのタスクの実行。反映先宛ては nil（課題の実行）
 	}
-	var res *RunJudgmentResult
-	if jc != nil {
-		var notStarted *NotStarted
-		if res, notStarted, err = jc.RunJudgment(ctx, s, runIn); err != nil || notStarted != nil {
-			return nil, notStarted, err
-		}
-	} else {
-		cycleID := in.CycleID
-		runIn.CycleID = &cycleID
-		if res, err = s.RunJudgment(ctx, runIn); err != nil {
-			return nil, nil, err
-		}
+	res, notStarted, err := s.runJ5Correctable(ctx, in, jc, runIn, 0, false, nil, func(ctx context.Context, tx *sql.Tx) (bool, error) {
+		return j5FixStillCurrent(ctx, tx, scope)
+	})
+	if err != nil || notStarted != nil || res == nil {
+		return nil, notStarted, err
 	}
 	item := &JudgmentAutoItem{ChallengeID: res.ChallengeID, RunID: res.RunID, Result: res.Result}
 	if res.Result == RunResultSucceeded {

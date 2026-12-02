@@ -158,7 +158,9 @@ func holdQuestion(preamble string, conds []string) string {
 
 // j5OutputSchema は J5 の `--json-schema` に渡すスキーマ（§IF / API「判断点の出力」の J5 の行）。
 // 閉集合の値は J5VerdictValues から作る。
-func j5OutputSchema() []byte {
+func j5OutputSchema() []byte { return j5OutputSchemaForExpected(0) }
+
+func j5OutputSchemaForExpected(expectedCount int) []byte {
 	verdicts := make([]string, 0, len(J5VerdictValues))
 	for _, v := range J5VerdictValues {
 		verdicts = append(verdicts, string(v))
@@ -172,16 +174,16 @@ func j5OutputSchema() []byte {
 		"properties": map[string]any{
 			"verdict":  map[string]any{"type": "string", "enum": verdicts},
 			"reason":   map[string]any{"type": "string"},
-			"feedback": map[string]any{"type": []string{"string", "null"}},
-			"question": map[string]any{"type": []string{"string", "null"}},
+			"feedback": map[string]any{"type": []string{"string", "null"}, "description": "not_met のときは差し戻しの指摘を返す。"},
+			"question": map[string]any{"type": []string{"string", "null"}, "description": "uncertain のときは具体的な問いを返す。"},
 			"actual": map[string]any{
 				"type":     []string{"array", "null"},
 				"maxItems": MaxActual,
 				"items": map[string]any{
 					"type": "object",
 					"properties": map[string]any{
-						"scene": map[string]any{"type": "string"},
-						"after": map[string]any{"type": "string"},
+						"scene": map[string]any{"type": "string", "minLength": 1, "maxLength": MaxStageRunes},
+						"after": map[string]any{"type": "string", "minLength": 1, "maxLength": MaxStageRunes},
 					},
 					"required":             []string{"scene", "after"},
 					"additionalProperties": false,
@@ -204,50 +206,91 @@ func j5OutputSchema() []byte {
 		"required":             []string{"verdict", "reason"},
 		"additionalProperties": false,
 	}
+	schema["allOf"] = []any{
+		j5SchemaForVerdict(J5VerdictNotMet, "feedback"),
+		j5SchemaForVerdict(J5VerdictUncertain, "question"),
+	}
+	// 実物を使う課題の検証だけ、入力の予想数を型にも反映する。
+	// Codex の転送用 strict schema では条件式を省くが、元の schema と core の
+	// 再検査で強制する。人の操作など、区分を持つ判定は既存の写像で判断する。
+	if expectedCount > 0 {
+		actual := schema["properties"].(map[string]any)["actual"].(map[string]any)
+		actual["description"] = fmt.Sprintf("met の場合は予想の例と同じ順に確認済みの実物を %d 件返す。確かめられなければ uncertain と問いを返す。", expectedCount)
+		schema["if"] = map[string]any{"properties": map[string]any{
+			"verdict": map[string]any{"const": string(J5VerdictMet)},
+			"deferred_conditions": map[string]any{"anyOf": []any{
+				map[string]any{"type": "null"},
+				map[string]any{"type": "array", "maxItems": 0},
+			}},
+		}}
+		schema["then"] = map[string]any{
+			"required": []string{"actual"},
+			"properties": map[string]any{"actual": map[string]any{
+				"type": "array", "minItems": expectedCount, "maxItems": expectedCount,
+			}},
+		}
+	}
 	b, _ := json.Marshal(schema)
 	return b
+}
+
+// j5SchemaForVerdict requires the explanation field when its verdict is chosen.
+func j5SchemaForVerdict(verdict J5Verdict, field string) map[string]any {
+	return map[string]any{
+		"if": map[string]any{"properties": map[string]any{"verdict": map[string]any{"const": string(verdict)}}},
+		"then": map[string]any{
+			"required":   []string{field},
+			"properties": map[string]any{field: map[string]any{"type": "string", "minLength": 1}},
+		},
+	}
 }
 
 // validateJ5Output は J5 の出力を検査する。閉集合の外の判定・理由の欠落・
 // 判定が not_met なのに差し戻しの指摘が無い／空・判定が uncertain なのに問いが無い／空は ok=false。
 func validateJ5Output(data []byte) (*j5ValidatedOutput, bool) {
+	v, problem := inspectJ5Output(data)
+	return v, problem == ""
+}
+
+// inspectJ5Output supplies a deterministic diagnosis for corrective output.
+func inspectJ5Output(data []byte) (*j5ValidatedOutput, string) {
 	var raw j5RawOutput
 	if err := json.Unmarshal(data, &raw); err != nil {
-		return nil, false
+		return nil, "JSON が解釈できない、または型が違う"
 	}
 	verdict := J5Verdict(raw.Verdict)
 	switch verdict {
 	case J5VerdictMet, J5VerdictNotMet, J5VerdictUncertain:
 	default:
-		return nil, false
+		return nil, "verdict が met / not_met / uncertain のいずれでもない"
 	}
 	if raw.Reason == nil {
-		return nil, false
+		return nil, "reason が欠けている"
 	}
 	blank := func(p *string) bool { return p == nil || strings.TrimSpace(*p) == "" }
 	if verdict == J5VerdictNotMet && blank(raw.Feedback) {
-		return nil, false
+		return nil, "not_met の feedback が欠けている、または空白"
 	}
 	if verdict == J5VerdictUncertain && blank(raw.Question) {
-		return nil, false
+		return nil, "uncertain の question が欠けている、または空白"
 	}
 	var actual []StageActual
 	if raw.Actual != nil {
 		n, err := NormalizeActual(*raw.Actual)
 		if err != nil {
-			return nil, false
+			return nil, "actual の項目・文字数・件数が不正"
 		}
 		actual = n
 	}
 	deferred, ok := validateJ5DeferredConditions(raw.DeferredConditions)
 	if !ok {
-		return nil, false
+		return nil, "deferred_conditions の項目・区分・件数が不正"
 	}
 	out := &j5ValidatedOutput{Verdict: verdict, Reason: *raw.Reason, Feedback: raw.Feedback, Question: raw.Question, Actual: actual, Deferred: deferred}
 	if raw.ConflictOverriddenFrom != nil {
 		out.ConflictOverriddenFrom = *raw.ConflictOverriddenFrom
 	}
-	return out, true
+	return out, ""
 }
 
 // validateJ5DeferredConditions は deferred_conditions を検査する。無い・null・0 個は nil。
@@ -620,7 +663,7 @@ func prepareJ5(ctx context.Context, upstream UpstreamThreadSource, vc *j5Context
 	if vc.Plan.HasSpec {
 		sections = append(sections, JudgmentDataSection{Label: "承認済みの計画の構造化した出力", Content: vc.Plan.Spec})
 	}
-	if len(ch.Expected) > 0 {
+	if vc.TaskScope == nil && len(ch.Expected) > 0 {
 		b, err := json.Marshal(ch.Expected)
 		if err != nil {
 			return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedUpstreamFetchFailed, Detail: err.Error()}
@@ -698,16 +741,16 @@ func selectJ5AutoTargets(ctx context.Context, tx *sql.Tx) (out []int64, excluded
 // --- J5 の出力の写像 ---
 
 // applyJ5 は検査を通った出力を、M1 の verify（T8〜T10）へ経路 invoker・原因の run の ID つきで写す。
-// 写す直前に読み直した課題が検証中でなければ（遷移表に行が無い）写さず、mapped=false を返す。
+// 写す直前に読み直した課題が検証中でない、または検証の入力と版が違うなら、写さず mapped=false を返す。
 // held は met なのに完了確認待ちへ進めず保留（T10）へ置いたか（予想と実物の食い違い・人の操作の後でしか
 // 満たせない条件・本番反映が無くて満たせない条件）。
 //
 // vh は met のときに成果物の行へ残す検証の head（J5 の起動の前に取得して入力にしたもの）。
-func (s *Store) applyJ5(ctx context.Context, runIDDisplay, challengeIDDisplay string, v *j5ValidatedOutput, vh *j5VerifiedHeads, agent *AgentDeclaration) (mapped, held bool, err error) {
-	// 操作は事前の読み取りで選ぶ。書き込みトランザクションの中で読み直した予想と判定がずれたら
-	// （間に edit が入った）、書かずに選び直す。
+func (s *Store) applyJ5(ctx context.Context, runIDDisplay, challengeIDDisplay string, challengeVersion int, v *j5ValidatedOutput, vh *j5VerifiedHeads, agent *AgentDeclaration) (mapped, held bool, err error) {
+	// 操作は事前の読み取りで選ぶ。同じ課題版でも待っている本番反映などが変わっていれば、
+	// 書かずに選び直す。異なる版の出力は選び直しても写さない。
 	for attempt := 0; attempt < 3; attempt++ {
-		mapped, held, err = s.applyJ5Once(ctx, runIDDisplay, challengeIDDisplay, v, vh, agent)
+		mapped, held, err = s.applyJ5Once(ctx, runIDDisplay, challengeIDDisplay, challengeVersion, v, vh, agent)
 		if !errors.Is(err, errJ5StaleExpected) {
 			return mapped, held, err
 		}
@@ -777,19 +820,22 @@ func j5ActualMismatch(v *j5ValidatedOutput, expected []StageExpected) bool {
 	return v.Verdict == J5VerdictMet && len(expected) > 0 && len(expected) != len(v.Actual)
 }
 
-func (s *Store) applyJ5Once(ctx context.Context, runIDDisplay, challengeIDDisplay string, v *j5ValidatedOutput, vh *j5VerifiedHeads, agent *AgentDeclaration) (mapped, held bool, err error) {
+func (s *Store) applyJ5Once(ctx context.Context, runIDDisplay, challengeIDDisplay string, challengeVersion int, v *j5ValidatedOutput, vh *j5VerifiedHeads, agent *AgentDeclaration) (mapped, held bool, err error) {
 	rt, err := s.j5Operation(ctx, challengeIDDisplay, v)
 	if err != nil {
 		return false, false, err
 	}
-	return s.applyJ5Route(ctx, runIDDisplay, challengeIDDisplay, v, vh, rt, agent)
+	return s.applyJ5Route(ctx, runIDDisplay, challengeIDDisplay, challengeVersion, v, vh, rt, agent)
 }
 
-// applyJ5Route は事前に読んだ根拠 rt に従って写す。書き込みのトランザクションの中で予想と待っている
-// 本番反映を読み直し、rt とずれたら書かずに errJ5StaleExpected を返す。
-func (s *Store) applyJ5Route(ctx context.Context, runIDDisplay, challengeIDDisplay string, v *j5ValidatedOutput, vh *j5VerifiedHeads, rt j5Route, agent *AgentDeclaration) (mapped, held bool, err error) {
+// applyJ5Route は事前に読んだ根拠 rt に従って写す。同じ書き込みトランザクションで検証開始時の課題版を
+// 照合し、異なる版には写さない。予想と待っている本番反映が rt とずれたら errJ5StaleExpected を返す。
+func (s *Store) applyJ5Route(ctx context.Context, runIDDisplay, challengeIDDisplay string, challengeVersion int, v *j5ValidatedOutput, vh *j5VerifiedHeads, rt j5Route, agent *AgentDeclaration) (mapped, held bool, err error) {
 	op, mismatch, noRelease := rt.op, rt.mismatch, rt.noRelease
 	_, err = s.transitionAsInvoker(ctx, runIDDisplay, challengeIDDisplay, op, func(ctx context.Context, tc *transitionCtx) error {
+		if tc.current.Version != challengeVersion {
+			return errReconcileNotEligible
+		}
 		if j5ActualMismatch(v, tc.current.Expected) != mismatch {
 			return errJ5StaleExpected
 		}
@@ -819,7 +865,7 @@ func (s *Store) applyJ5Route(ctx context.Context, runIDDisplay, challengeIDDispl
 		}
 		if mismatch {
 			// 実物は課題へ書かない（前の値のまま）。
-			q := ActualMismatchHoldPreamble + " " + v.Reason
+			q := ActualMismatchHoldPreamble + fmt.Sprintf("（必要な実物: %d 件、返された実物: %d 件）", len(tc.current.Expected), len(v.Actual)) + " " + v.Reason
 			if v.heldByDeferred(noRelease) {
 				// 人の操作の後でしか満たせない条件・本番反映が無くて満たせない条件も同じ保留で伝え、
 				// 回答の往復を 1 回で済ませる（#451・#466）。
@@ -878,7 +924,7 @@ func (s *Store) applyJ5Route(ctx context.Context, runIDDisplay, challengeIDDispl
 		return nil
 	})
 	if err != nil {
-		if errors.Is(err, ErrInvalidTransition) || errors.Is(err, ErrTerminalState) {
+		if errors.Is(err, ErrInvalidTransition) || errors.Is(err, ErrTerminalState) || errors.Is(err, errReconcileNotEligible) {
 			return false, false, nil
 		}
 		return false, false, err
@@ -974,7 +1020,7 @@ func (s *Store) j5Operation(ctx context.Context, challengeIDDisplay string, v *j
 
 // finalizeJ5Output は run が succeeded のときに、出力を検査し直して課題へ写す。検査に落ちたら
 // run の結果を invalid_output にし、課題は変えない。
-func (s *Store) finalizeJ5Output(ctx context.Context, runIDDisplay, challengeIDDisplay string, structured []byte, vh *j5VerifiedHeads, agent *AgentDeclaration) (outcome string, status *string, result RunResult, err error) {
+func (s *Store) finalizeJ5Output(ctx context.Context, runIDDisplay, challengeIDDisplay string, challengeVersion int, structured []byte, vh *j5VerifiedHeads, agent *AgentDeclaration) (outcome string, status *string, result RunResult, err error) {
 	v, ok := validateJ5Output(structured)
 	if !ok {
 		if err := s.invalidateRunOutput(ctx, runIDDisplay); err != nil {
@@ -982,7 +1028,7 @@ func (s *Store) finalizeJ5Output(ctx context.Context, runIDDisplay, challengeIDD
 		}
 		return "", nil, RunResultInvalidOutput, nil
 	}
-	mapped, held, err := s.applyJ5(ctx, runIDDisplay, challengeIDDisplay, v, vh, agent)
+	mapped, held, err := s.applyJ5(ctx, runIDDisplay, challengeIDDisplay, challengeVersion, v, vh, agent)
 	if err != nil {
 		return "", nil, "", err
 	}
@@ -1096,8 +1142,13 @@ func (s *Store) VerifyAutoJ5(ctx context.Context, in J5AutoInput) (*JudgmentAuto
 				return nil, ErrInvalidTransition
 			}
 			for _, tg := range targets {
+				// 先のタスクの保留が課題版を上げることがある。失敗の数えに使う版をタスクごとに取り直す。
+				current, err := s.loadChallengeForAuto(ctx, *in.ChallengeID)
+				if err != nil {
+					return nil, err
+				}
 				taskID := tg.TaskID
-				item, notStarted, err := s.verifyTarget(ctx, in, nil, *ch, &taskID)
+				item, notStarted, err := s.verifyTarget(ctx, in, nil, *current, &taskID)
 				if err != nil {
 					// 先のタスクの結果を書いた後に、課題が保留になった等で後のタスクが対象でなくなっても、書いた結果を失わない。
 					if (errors.Is(err, ErrRunInProgress) || errors.Is(err, ErrInvalidTransition)) && len(result.Items) > 0 {
@@ -1316,6 +1367,16 @@ func (s *Store) verifyTarget(ctx context.Context, in J5AutoInput, jc *JudgmentCy
 	if err != nil {
 		return nil, nil, err
 	}
+	if vc.TaskScope != nil {
+		// run を記録した後に保留を作らず中断した場合も、上限を超えて追加起動しない。
+		held, err := s.holdTaskJ5FormatLimit(ctx, in, ch, vc.TaskScope)
+		if err != nil {
+			return nil, nil, err
+		}
+		if held {
+			return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedFailureLimit}, nil
+		}
+	}
 
 	// 成果物に PR があれば、J5 の前に CI を確かめる。PR が無ければ CI を調べない。
 	prs, err := fetchPullRequestChecks(ctx, in.Checks, vc.Artifacts)
@@ -1349,6 +1410,10 @@ func (s *Store) verifyTarget(ctx context.Context, in J5AutoInput, jc *JudgmentCy
 		return nil, notStarted, nil
 	}
 
+	expectedCount := 0
+	if vc.TaskScope == nil && len(conflictingPullRequests(prs)) == 0 {
+		expectedCount = len(vc.Challenge.Expected)
+	}
 	planVersion := int64(vc.Plan.Version)
 	runIn := RunJudgmentInput{
 		ChallengeID:  ch.ID,
@@ -1356,7 +1421,7 @@ func (s *Store) verifyTarget(ctx context.Context, in J5AutoInput, jc *JudgmentCy
 		MaxBudgetUSD: j5Budget,
 		TimeoutSec:   in.AgentDecl.TimeoutSec.Judgment,
 		Sections:     sections,
-		OutputSchema: j5OutputSchema(),
+		OutputSchema: j5OutputSchemaForExpected(expectedCount),
 		Invoker:      in.Invoker,
 		PlanVersion:  &planVersion,
 		WorkDir:      head.WorkDir,
@@ -1364,20 +1429,37 @@ func (s *Store) verifyTarget(ctx context.Context, in J5AutoInput, jc *JudgmentCy
 	if vc.Task != nil {
 		runIn.TaskID = taskIDPtr(vc.Task)
 	}
-	var res *RunJudgmentResult
-	if jc != nil {
-		res, notStarted, err = jc.RunJudgment(ctx, s, runIn)
-		if err != nil || notStarted != nil {
-			return nil, notStarted, err
+	res, notStarted, err := s.runJ5Correctable(ctx, in, jc, runIn, expectedCount, vc.TaskScope != nil, func(ctx context.Context, v *j5ValidatedOutput) (bool, error) {
+		if vc.TaskScope != nil || len(conflictingPullRequests(prs)) > 0 {
+			return false, nil
 		}
-	} else {
-		cycleID := in.CycleID
-		runIn.CycleID = &cycleID
-		if res, err = s.RunJudgment(ctx, runIn); err != nil {
-			return nil, nil, err
+		// 実際に人の操作が必要、または未実行の反映がなく不足する条件がある
+		// ときは、不一致が重なっていても従来の保留を優先する。
+		rt, err := s.j5Operation(ctx, ch.ID, v)
+		return !v.heldByDeferred(rt.noRelease), err
+	}, func(ctx context.Context, tx *sql.Tx) (bool, error) {
+		if vc.TaskScope != nil {
+			return j5TaskStillCurrent(ctx, tx, cid, vc.TaskScope)
 		}
+		current, err := loadChallenge(ctx, tx, cid)
+		return err == nil && current != nil && current.Status == StatusVerifying && current.Version == ch.Version, err
+	})
+	if err != nil || notStarted != nil || res == nil {
+		return nil, notStarted, err
 	}
 	item := &JudgmentAutoItem{ChallengeID: res.ChallengeID, RunID: res.RunID, Result: res.Result}
+	if vc.TaskScope != nil && !res.RateLimited && (res.Result == RunResultInvalidOutput || res.Result == RunResultMalformed) {
+		// A repeated format failure must not leave a task retrying forever.
+		// Count this task only; sibling tasks and their separate proofs are unaffected.
+		held, err := s.holdTaskJ5FormatLimit(ctx, in, ch, vc.TaskScope)
+		if err != nil {
+			return nil, nil, err
+		}
+		if held {
+			status := string(StatusAwaitingHuman)
+			item.Status = &status
+		}
+	}
 	if res.Result == RunResultSucceeded {
 		var vh *j5VerifiedHeads
 		if vc.LastDelegate != nil {
@@ -1401,9 +1483,9 @@ func (s *Store) verifyTarget(ctx context.Context, in J5AutoInput, jc *JudgmentCy
 		if vc.TaskScope != nil {
 			outcome, status, finalResult, err = s.finalizeJ5TaskOutput(ctx, res.RunID, res.ChallengeID, structured, vc.TaskScope, vh, in.AgentDecl)
 		} else if vc.ChallengeScope != nil {
-			outcome, status, finalResult, err = s.finalizeJ5ChallengeOutput(ctx, res.RunID, res.ChallengeID, structured, vh, in.AgentDecl)
+			outcome, status, finalResult, err = s.finalizeJ5ChallengeOutput(ctx, res.RunID, res.ChallengeID, vc.Challenge.Version, structured, vh, in.AgentDecl)
 		} else {
-			outcome, status, finalResult, err = s.finalizeJ5Output(ctx, res.RunID, res.ChallengeID, structured, vh, in.AgentDecl)
+			outcome, status, finalResult, err = s.finalizeJ5Output(ctx, res.RunID, res.ChallengeID, vc.Challenge.Version, structured, vh, in.AgentDecl)
 		}
 		if err != nil {
 			return nil, nil, err
