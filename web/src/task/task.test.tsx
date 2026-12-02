@@ -1592,7 +1592,7 @@ it("AC-157 AC-158 AC-159 AC-160 #1229: 名前は表にあれば「日本語名 �
   ]);
 });
 
-it("AC-157 #1229・フローのカスタマイズ S1: 表の 28 件（レビューのステップの 2 件を足した）すべてが「日本語名 識別子」で出る（仕様の表の文字列を固定）", async () => {
+it("AC-157 #1229・フローのカスタマイズ S1: 既知の全ステップが「日本語名 識別子」で出る", async () => {
   const want = [
     "入力の確かめ resolve",
     "統合ブランチの用意 integration",
@@ -1621,13 +1621,15 @@ it("AC-157 #1229・フローのカスタマイズ S1: 表の 28 件（レビュ�
     "push push",
     "作業ブランチ名の決定 branch",
     "セルフレビュー self-review",
+    "レビュー指摘の懐疑確認 verify-review",
+    "別系統レビュー peer-review",
     "セルフレビューの直し self-review-fix",
   ];
   const sec = await openSteps(
     want.map((w) => S({ step: w.slice(w.lastIndexOf(" ") + 1) })),
   );
   expect(rowsOf(sec).map((r) => r[0])).toEqual(want);
-  expect(Object.keys(STEP_LABELS).length).toBe(28);
+  expect(Object.keys(STEP_LABELS).length).toBe(want.length);
 });
 
 it("AC-158 #1229: Object の継承キー（constructor）は表にある識別子として扱わず、識別子だけを出す", async () => {

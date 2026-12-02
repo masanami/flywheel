@@ -17,6 +17,8 @@ func TestCodexBuiltinDefinitions(t *testing.T) {
 		claude     int
 	}{
 		{"ticket-light", "ticket-light-codex", 0},
+		{"ticket", "ticket-codex", 0},
+		{"ticket-codex-claude-review", "ticket-codex-claude-review", 1},
 		{"reflect", "reflect-codex", 0},
 		{"spec-draft", "spec-draft-codex", 0},
 		{"ticket-light-codex-claude-review", "ticket-light-codex-claude-review", 1},
@@ -41,10 +43,10 @@ func TestCodexBuiltinDefinitions(t *testing.T) {
 			}
 		})
 	}
-	if _, err := resolveDefinitionForEngine(f.ws, "ticket", layout.WorkflowDir, filepath.Join(f.plugin, "scripts"), t.TempDir(), "codex"); err == nil {
-		t.Fatal("unsupported builtin silently accepted")
+	if _, err := resolveDefinitionForEngine(f.ws, "unknown-builtin", layout.WorkflowDir, filepath.Join(f.plugin, "scripts"), t.TempDir(), "codex"); err == nil {
+		t.Fatal("unknown flow silently accepted")
 	}
-	for _, name := range []string{"ticket-light", "spec-draft"} {
+	for _, name := range []string{"ticket", "ticket-light", "spec-draft"} {
 		d, err := resolveDefinitionForEngine(f.ws, name, layout.WorkflowDir, filepath.Join(f.plugin, "scripts"), t.TempDir(), "claude")
 		if err != nil || !d.ok() || d.WF.ID != name {
 			t.Fatalf("Claude default changed: %v %v", d, err)
