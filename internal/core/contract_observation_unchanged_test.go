@@ -163,6 +163,46 @@ func TestPollContractRuns_RepeatedSameArtifactsStillCountAsUnchangedAndRunDirIsR
 	}
 }
 
+// 移行前からの委譲（成果物の指紋が NULL）の最初の確認は、成果物があれば増えた可能性があるので変化ありとして全文を残し、
+// 成果物が無ければ変化なしとして印を付ける。
+func TestPollContractRuns_LegacyNullFingerprintFirstCheck(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name          string
+		withArtifacts bool
+		wantUnchanged int64
+	}{
+		{"artifacts present", true, 0},
+		{"no artifacts", false, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newContractFixture(t)
+			if _, err := f.start(t); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.exec(`UPDATE contract_run SET artifact_fp = NULL`); err != nil {
+				t.Fatal(err)
+			}
+			zero := 0.0
+			mod := func(st *ContractStatus) {
+				if tc.withArtifacts {
+					st.Artifacts = []ContractArtifact{{Kind: "pr", Ref: "https://example.com/pull/1"}}
+				}
+			}
+			f.client.queue = []ContractLaunchOutput{contractOut(ContractStateRunning, &zero, mod)}
+			f.poll(t)
+			rows := f.contractRunRows(t)
+			if len(rows) != 2 || rows[1].unchanged != tc.wantUnchanged {
+				t.Fatalf("rows = %+v, want second row unchanged=%d", rows, tc.wantUnchanged)
+			}
+			if tc.wantUnchanged == 0 && (!rows[1].output.Valid || rows[1].output.String == "") {
+				t.Fatalf("output of changed first check was dropped: %+v", rows[1])
+			}
+		})
+	}
+}
+
 // cloneContractRun は src の run の行を写して、委譲・印・始まりの時刻だけを変えた契約のコマンドの run を足す。
 func (f *contractFixture) cloneContractRun(t *testing.T, src, contractRunID int64, marked bool, startedAt time.Time) int64 {
 	t.Helper()

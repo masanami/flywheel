@@ -1194,8 +1194,12 @@ func (s *Store) finishContractCall(ctx context.Context, c contractCall) (*Contra
 			if err := tx.QueryRowContext(recordCtx, `SELECT artifact_fp FROM contract_run WHERE id = ?`, c.Existing.ID).Scan(&prev); err != nil {
 				return err
 			}
-			// 指紋が無い（過去の行）ときは、成果物の比べようが無いので、変化なしとして扱う（最初の 1 回を出来事にしない）。
-			artifactsSame = !prev.Valid || prev.String == fp
+			// 指紋が無い（移行前からの行）ときは成果物を比べられない。成果物が無ければ変化なしとして扱い
+			// （最初の 1 回を出来事にしない）、成果物があれば増えた可能性があるので変化ありとして全文を残す。
+			artifactsSame = prev.String == fp
+			if !prev.Valid {
+				artifactsSame = fp == ""
+			}
 			if _, err := tx.ExecContext(recordCtx, `UPDATE contract_run SET artifact_fp = ? WHERE id = ?`, fp, c.Existing.ID); err != nil {
 				return err
 			}
