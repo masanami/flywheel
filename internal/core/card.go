@@ -182,14 +182,14 @@ func deriveCard(c Challenge, st *Overview, runs []*runRow, ownSlots []string, no
 		inBudget = inBudget || b.ChallengeID == c.ID
 	}
 	for _, d := range st.Discrepancies {
-		inDisc = inDisc || (d.ChallengeID == c.ID && !d.CycleOnly())
+		inDisc = inDisc || (d.ChallengeID == c.ID && !d.CycleOnly() && !d.NotificationOnly())
 	}
 	for _, w := range st.WaitingExternal {
 		waiting = waiting || w.ChallengeID == c.ID
 	}
 	pendingOp := false
 	for _, o := range st.NeedsHumanOperations {
-		pendingOp = pendingOp || (o.ChallengeID == c.ID && o.State == OperationStatePending)
+		pendingOp = pendingOp || (o.ChallengeID == c.ID && o.Approvable())
 	}
 	slotAttention := false
 	for _, sl := range st.NeedsHumanSlots {
@@ -233,6 +233,21 @@ func (d Discrepancy) CycleOnly() bool {
 	}
 	for _, k := range d.Kinds {
 		if k != DiscrepancyKindDependencyCycle {
+			return false
+		}
+	}
+	return true
+}
+
+// NotificationOnly は、種類が upstream_updated（更新日時だけの変化）だけの食い違いか返す。
+// 確認用の通知であり、オーナーの判断を待たないので、カードの review_discrepancy・印には数えない
+// （status の discrepancies には載せる。この判定の正本はここ 1 か所で、view が JSON の notification_only に出す）。
+func (d Discrepancy) NotificationOnly() bool {
+	if len(d.Kinds) == 0 {
+		return false
+	}
+	for _, k := range d.Kinds {
+		if k != DiscrepancyKindUpstreamUpdated {
 			return false
 		}
 	}

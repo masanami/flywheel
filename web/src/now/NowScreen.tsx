@@ -23,7 +23,12 @@ import {
   WAITING_LABELS,
   waitingKindGroup,
 } from "../shell/waiting.ts";
-import { type WaitingRow, buildWaitingRows } from "../shell/waitingRows.ts";
+import {
+  type WaitingRow,
+  buildBlockedOperationRows,
+  buildUpdateNoticeRows,
+  buildWaitingRows,
+} from "../shell/waitingRows.ts";
 import { useNotices } from "../useNotices.ts";
 import { useIngestable } from "./useIngestable.ts";
 
@@ -38,6 +43,13 @@ export const INGEST_CYCLE_RUNNING_TEXT = "サイクルはすでに走ってい�
 export const ingestCountText = (challenges: number, children: number) =>
   `課題 ${challenges} 件・取り込み元の子として記録 ${children} 件`;
 export const NOTHING_TO_DO_TEXT = "いま進められるものはありません。";
+export const NOW_JUDGMENT_TITLE = "あなたの判断が必要";
+export const NOW_PROGRESS_TITLE = "対応が進行中";
+export const NOW_NOTIFICATION_TITLE = "確認用の通知";
+export const NOW_PROGRESS_EMPTY_TEXT = "進行中の対応はありません。";
+export const SOURCE_UPDATED_TEXT = "取り込み元が更新されました";
+export const SOURCE_UPDATED_HINT =
+  "題名・本文・コメントは、前に読んだ時点から変わっていません。判断は不要です。";
 
 const guideOf = (context: string, path: string): Guide | undefined =>
   guidesForContext(context, path)[0];
@@ -116,6 +128,17 @@ export function NowScreen({
     (r) => waitingKindGroup(r.kind) === "approval",
   ).length;
   const answerCount = rows.filter((r) => r.kind === "answer").length;
+  const blockedOps = buildBlockedOperationRows(
+    agent,
+    status.needs_human,
+    titleOf,
+  );
+  const updateNotices = buildUpdateNoticeRows(
+    agent,
+    status.needs_human,
+    titleOf,
+  );
+  const waitingExternal = status.waiting_external.challenges;
   const sortedNotices = [...notices]
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
     .map((n) => noticeLine(n, agentName));
@@ -125,6 +148,9 @@ export function NowScreen({
     ing.ingestable.error === null &&
     ingestItems.length === 0 &&
     work.total === 0 &&
+    blockedOps.length === 0 &&
+    waitingExternal.length === 0 &&
+    updateNotices.length === 0 &&
     (status.failed_issue_closures?.length ?? 0) === 0;
 
   return (
@@ -132,7 +158,7 @@ export function NowScreen({
       <h2 id="screen-title">いま進められること</h2>
       <div className="now-meta">
         <span data-testid="count-waiting">
-          あなたを待っているもの <b>{rows.length} 件</b>
+          あなたの判断が必要 <b>{rows.length} 件</b>
         </span>
         <span data-testid="count-waiting-split">
           承認 <b>{approvalCount} 件</b>・回答 <b>{answerCount} 件</b>
@@ -157,23 +183,10 @@ export function NowScreen({
         />
       ))}
 
-      {sortedNotices.length > 0 ? (
-        <section
-          aria-labelledby="now-notices-title"
-          className="now-block"
-          data-testid="notices"
-        >
-          <h3 id="now-notices-title">{NOTICE_SECTION_TITLE}</h3>
-          <ul className="now-list">
-            {sortedNotices.map((l) => (
-              <NoticeItem key={l.key} line={l} />
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
       <section aria-labelledby="now-waiting-title" className="now-block">
-        <h3 id="now-waiting-title">あなたを待っている（{rows.length} 件）</h3>
+        <h3 id="now-waiting-title">
+          {NOW_JUDGMENT_TITLE}（{rows.length} 件）
+        </h3>
         {answered !== null ? (
           <output className="now-answered" data-testid="now-answered">
             <a
@@ -255,12 +268,95 @@ export function NowScreen({
         />
       </section>
 
-      <CycleWorkPart
-        workspace={agentName}
-        workspacePath={agent.path}
-        work={work}
-        cycleState={cycleState}
-      />
+      <section
+        aria-labelledby="now-progress-title"
+        className="now-block"
+        data-testid="now-progress"
+      >
+        <h3 id="now-progress-title">{NOW_PROGRESS_TITLE}</h3>
+        {blockedOps.length === 0 &&
+        waitingExternal.length === 0 &&
+        work.total === 0 ? (
+          <p className="now-hint">{NOW_PROGRESS_EMPTY_TEXT}</p>
+        ) : null}
+        {blockedOps.length > 0 ? (
+          <ul className="now-list" data-testid="blocked-operations">
+            {blockedOps.map((o) => (
+              <li key={o.key} className="now-row" data-kind="operation-blocked">
+                <span className="now-kind">承認はまだできません</span>{" "}
+                <a href={o.href}>
+                  <b>{o.summary}</b>
+                </a>
+                <div className="now-hint">{o.title}</div>
+                <div className="now-hint">{o.reason}</div>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {waitingExternal.length > 0 ? (
+          <ul className="now-list" data-testid="waiting-external">
+            {waitingExternal.map((w) => (
+              <li
+                key={w.challenge_id}
+                className="now-row"
+                data-kind="waiting-external"
+              >
+                <span className="now-kind">CI の完了待ち</span>{" "}
+                <a
+                  href={hrefOf({
+                    kind: "challenge",
+                    name: agentName,
+                    id: w.challenge_id,
+                    view: "tree",
+                  })}
+                >
+                  <b>{titleOf(w.challenge_id)}</b>
+                </a>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <CycleWorkPart
+          workspace={agentName}
+          workspacePath={agent.path}
+          work={work}
+          cycleState={cycleState}
+        />
+      </section>
+
+      <section
+        aria-labelledby="now-notification-title"
+        className="now-block"
+        data-testid="now-notification"
+      >
+        <h3 id="now-notification-title">{NOW_NOTIFICATION_TITLE}</h3>
+        {updateNotices.length > 0 ? (
+          <ul className="now-list" data-testid="source-updated-list">
+            {updateNotices.map((u) => (
+              <li key={u.key} className="now-row" data-kind="source-updated">
+                <span className="now-kind">{SOURCE_UPDATED_TEXT}</span>{" "}
+                <a href={u.href}>
+                  <b>{u.title}</b>
+                </a>
+                <div className="now-hint">{SOURCE_UPDATED_HINT}</div>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {sortedNotices.length > 0 ? (
+          <div data-testid="notices">
+            <h4>{NOTICE_SECTION_TITLE}</h4>
+            <ul className="now-list">
+              {sortedNotices.map((l) => (
+                <NoticeItem key={l.key} line={l} />
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {updateNotices.length === 0 && sortedNotices.length === 0 ? (
+          <p className="now-hint">確認用の通知はありません。</p>
+        ) : null}
+      </section>
     </section>
   );
 }

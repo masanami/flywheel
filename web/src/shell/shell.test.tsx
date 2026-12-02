@@ -148,7 +148,7 @@ it("AC-82 #803: 承認待ち 1・未回答の問い 1・不可逆操作の承認
       name: "alpha",
       needsHuman: {
         ...planAndAnswer,
-        operations: [{ challenge_id: "C-3", id: "OP-1" }],
+        operations: [{ challenge_id: "C-3", id: "OP-1", approvable: true }],
       },
     },
   ]);

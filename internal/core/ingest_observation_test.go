@@ -260,15 +260,15 @@ func TestIngest_ObservationReplace_DoesNotChangeReadValues(t *testing.T) {
 	if sb2.ReadUpstreamUpdatedAt != wantReadUpdatedAt {
 		t.Errorf("ReadUpstreamUpdatedAt = %q, want unchanged %q (AC-123)", sb2.ReadUpstreamUpdatedAt, wantReadUpdatedAt)
 	}
-	// 未読の更新（upstream_commented・upstream_updated）は、上書きが繰り返されても
-	// 消えずに残る（QH10 の帰結）。
+	// 未読の更新（コメントが増えたこと）は、上書きが繰り返されても消えずに残る（QH10 の帰結）。
+	// コメントが増えたときは更新日時の変化も伴うが、upstream_updated は更新日時だけの変化のときだけ出す。
 	ov, err := s.GetOverview(context.Background())
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}
 	d := findDiscrepancy(ov.Discrepancies, created.ChallengeID)
-	if d == nil || !kindsContain(d.Kinds, DiscrepancyKindUpstreamCommented) || !kindsContain(d.Kinds, DiscrepancyKindUpstreamUpdated) {
-		t.Errorf("discrepancy = %+v, want both upstream_commented and upstream_updated to remain", d)
+	if d == nil || !kindsContain(d.Kinds, DiscrepancyKindUpstreamCommented) || kindsContain(d.Kinds, DiscrepancyKindUpstreamUpdated) {
+		t.Errorf("discrepancy = %+v, want upstream_commented only to remain", d)
 	}
 }
 
@@ -287,7 +287,7 @@ func TestUnreadKinds_CommentsCountThreshold(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := unreadKinds(tc.comments, tc.read, "same", "same")
+			got := unreadKinds(tc.comments, tc.read, "same", "same", "", "")
 			has := false
 			for _, k := range got {
 				if k == DiscrepancyKindUpstreamCommented {
@@ -314,7 +314,7 @@ func TestUnreadKinds_UpdatedAtDiffers(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := unreadKinds(0, 0, tc.upstream, tc.read)
+			got := unreadKinds(0, 0, tc.upstream, tc.read, "", "")
 			has := false
 			for _, k := range got {
 				if k == DiscrepancyKindUpstreamUpdated {

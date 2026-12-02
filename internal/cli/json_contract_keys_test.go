@@ -99,7 +99,7 @@ func loadJSONContract(_ *testing.T) jsonContract {
 			"metrics_period":             contractKeys("since until"),
 			"metrics_rejection_rate":     contractKeys("by_field denominator numerator value"),
 			"metrics_resume_count":       contractKeys("per_challenge total"),
-			"operation":                  contractKeys("approved_head challenge_id closed_at closed_reason consecutive_failures created_at executed_at id kind last_execution_detail last_execution_result merge_commit ref state summary superseded_by supersedes version waiting_since"),
+			"operation":                  contractKeys("approvable approval_blocked_reason approved_head challenge_id closed_at closed_reason consecutive_failures created_at executed_at id kind last_execution_detail last_execution_result merge_commit ref state summary superseded_by supersedes version waiting_since"),
 			"plan":                       contractKeys("body created_at version"),
 			"release_item":               contractKeys("approved_head challenge_id consecutive_failures merge_commit observed_head operation_id result route"),
 			"release_not_started":        contractKeys("challenge_id operation_id reason"),

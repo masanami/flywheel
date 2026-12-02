@@ -52,6 +52,11 @@ func fillOperationExecutionInfo(ctx context.Context, tx *sql.Tx, ops []Irreversi
 				return err
 			}
 		}
+		if ops[i].State == OperationStatePending {
+			if ops[i].ApprovalBlockedReason, err = approvalBlockedReason(ctx, tx, opID, ops[i]); err != nil {
+				return err
+			}
+		}
 		var by sql.NullInt64
 		if err := tx.QueryRowContext(ctx, `SELECT id FROM operation WHERE supersedes_operation_id = ? ORDER BY id DESC LIMIT 1`, opID).Scan(&by); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
@@ -90,4 +95,33 @@ func firstAttemptSinceApproval(ctx context.Context, tx *sql.Tx, opID int64) (*ti
 		return nil, err
 	}
 	return &t, nil
+}
+
+// approvalBlockedReason は承認待ちの操作がいま承認できない理由を返す（承認できるなら空）。
+// 承認し直しの禁止は rejectReapproval と同じ判定（reapprovalForbidden）。本番反映は、課題が
+// 完了確認待ちになる前（未分類〜検証中）は承認を求めない側に置く。完了確認待ち・完了（完了の承認で本番反映を
+// 保留した後）は承認できる。
+func approvalBlockedReason(ctx context.Context, tx *sql.Tx, opID int64, op IrreversibleOperation) (ApprovalBlockedReason, error) {
+	forbidden, err := reapprovalForbidden(ctx, tx, opID)
+	if err != nil {
+		return "", err
+	}
+	if forbidden {
+		return ApprovalBlockedMergedUnapproved, nil
+	}
+	if op.Kind == OperationKindRelease {
+		cid, ok := parseChallengeID(op.ChallengeID)
+		if !ok {
+			return "", nil
+		}
+		c, err := loadChallenge(ctx, tx, cid)
+		if err != nil {
+			return "", err
+		}
+		switch c.Status {
+		case StatusUnclassified, StatusClassified, StatusAwaitingPlanApproval, StatusInProgress, StatusVerifying:
+			return ApprovalBlockedBeforeCompletion, nil
+		}
+	}
+	return "", nil
 }

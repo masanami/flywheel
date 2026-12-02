@@ -151,7 +151,7 @@ func ingestItemFromBinding(sb *sourceBinding, outcome IngestOutcome) IngestItemR
 		PolicyState:       string(sb.PolicyState),
 		CommentsCount:     sb.CommentsCount,
 		UpstreamUpdatedAt: sb.UpstreamUpdatedAt,
-		Unread:            unreadKinds(sb.CommentsCount, sb.ReadCommentsCount, sb.UpstreamUpdatedAt, sb.ReadUpstreamUpdatedAt),
+		Unread:            unreadKinds(sb.CommentsCount, sb.ReadCommentsCount, sb.UpstreamUpdatedAt, sb.ReadUpstreamUpdatedAt, sb.ContentFingerprint, sb.ReadContentFingerprint),
 	}
 }
 
@@ -352,7 +352,15 @@ func (s *Store) reconcileBoundIssue(ctx context.Context, actor string, ch Channe
 			}
 			// 観測値の更新は fingerprint の一致・不一致・版が未知・ポリシーの状態・
 			// self_assignees の解決の成否によらない（§上流の更新の観測と既読）。
-			observation = computeObservationChange(sb, issue.Comments, issue.UpdatedAt)
+			observation = computeObservationChange(sb, issue.Comments, issue.UpdatedAt, ContentFingerprint(issue.Title, issue.Body))
+		}
+
+		if outcome != IngestOutcomeSkippedDone && observation == nil && sb.ContentFingerprint == "" {
+			// 題名＋本文の指紋を初めて観測した対応は、変化ではないので版も作業ログも増やさずに埋める。
+			fp := ContentFingerprint(issue.Title, issue.Body)
+			if _, _, err := applySourceBindingUpdate(ctx, tx, rec.at, cid, updateSourceBindingInput{ContentFingerprint: &fp, ReadContentFingerprint: &fp}); err != nil {
+				return err
+			}
 		}
 
 		plan := ingestReflection{outcome: outcome, upstream: newUpstreamState, policy: newPolicyState, observation: observation}
@@ -399,6 +407,10 @@ type observationChange struct {
 	// §クリティカル設計決定 1）。この場合の読んだ時点のコメント数は 0 のまま
 	// （既定値）にする（QH11 と同じ扱い）。
 	firstObservationReadUpdatedAt *string
+	// contentFingerprint は題名＋本文の指紋の観測値。firstObservationReadContent が非 nil なら
+	// （まだ指紋を観測していない対応が初めて得る場合）、既読の指紋も同じ値にする。
+	contentFingerprint          string
+	firstObservationReadContent *string
 }
 
 // computeObservationChange は sb の観測値と、上流の最新の観測値
@@ -407,12 +419,20 @@ type observationChange struct {
 // 置き換える」）。sb.ReadUpstreamUpdatedAt が ""（0003 の前に作られ、まだ
 // 観測していない対応）なら、read_upstream_updated_at も同時に埋める
 // （§クリティカル設計決定 1）。変化が無ければ nil。
-func computeObservationChange(sb *sourceBinding, newComments int, newUpdatedAt string) *observationChange {
-	if newComments == sb.CommentsCount && newUpdatedAt == sb.UpstreamUpdatedAt {
+func computeObservationChange(sb *sourceBinding, newComments int, newUpdatedAt string, newContentFP string) *observationChange {
+	// 題名＋本文の指紋は、すでに観測してあるもの（""でない）が変わったときだけ変化とする。初めて観測する値は
+	// 変化ではなく、呼び出し元が版も作業ログも増やさずに埋める（reconcileBoundIssue）。
+	contentChanged := sb.ContentFingerprint != "" && newContentFP != sb.ContentFingerprint
+	if newComments == sb.CommentsCount && newUpdatedAt == sb.UpstreamUpdatedAt && !contentChanged {
 		return nil
 	}
-	oc := &observationChange{commentsCount: newComments, upstreamUpdatedAt: newUpdatedAt}
-	if sb.ReadUpstreamUpdatedAt == "" {
+	oc := &observationChange{commentsCount: newComments, upstreamUpdatedAt: newUpdatedAt, contentFingerprint: newContentFP}
+	if sb.ContentFingerprint == "" {
+		// 題名＋本文の指紋を初めて観測する対応は、読んだ値も同じにする（変化として扱わない）。
+		v := newContentFP
+		oc.firstObservationReadContent = &v
+	}
+	if sb.ReadUpstreamUpdatedAt == "" && (newComments != sb.CommentsCount || newUpdatedAt != sb.UpstreamUpdatedAt) {
 		v := newUpdatedAt
 		oc.firstObservationReadUpdatedAt = &v
 	}
@@ -509,12 +529,21 @@ func applyIngestReflection(ctx context.Context, tx *sql.Tx, rec *activityRecorde
 		if plan.observation.firstObservationReadUpdatedAt != nil {
 			sbUpdate.ReadUpstreamUpdatedAt = plan.observation.firstObservationReadUpdatedAt
 		}
+		cf := plan.observation.contentFingerprint
+		sbUpdate.ContentFingerprint = &cf
+		if plan.observation.firstObservationReadContent != nil {
+			sbUpdate.ReadContentFingerprint = plan.observation.firstObservationReadContent
+		}
 	}
 	_, next, err := applySourceBindingUpdate(ctx, tx, rec.at, cid, sbUpdate)
 	if err != nil {
 		return nil, err
 	}
 
+	// 題名＋本文の指紋は導出した観測値。人間記入欄の更新（ingest_update。本文の指紋の変化を記録する）と同時なら
+	// 別のエントリを足さず、ほかの観測値の変化があるか、指紋だけの変化なら upstream_observation_change に含める。
+	contentLogged := sb.ContentFingerprint != "" && observationChanged && plan.observation.contentFingerprint != sb.ContentFingerprint
+	logObservation := observationChanged && observationLogNeeded(sb, plan)
 	if humanChanged {
 		humanAfter["version"] = newVersion
 		if err := rec.record("challenge", cid, "ingest_update", humanBefore, humanAfter); err != nil {
@@ -535,7 +564,7 @@ func applyIngestReflection(ctx context.Context, tx *sql.Tx, rec *activityRecorde
 			return nil, err
 		}
 	}
-	if observationChanged {
+	if logObservation {
 		before := map[string]any{}
 		after := map[string]any{}
 		if plan.observation.commentsCount != sb.CommentsCount {
@@ -552,6 +581,10 @@ func applyIngestReflection(ctx context.Context, tx *sql.Tx, rec *activityRecorde
 			// エントリに含める（この場合 upstream_read は記録しない）。
 			before["read_upstream_updated_at"] = nil
 			after["read_upstream_updated_at"] = *plan.observation.firstObservationReadUpdatedAt
+		}
+		if contentLogged {
+			before["content_fingerprint"] = nullableTextColumn(sb.ContentFingerprint)
+			after["content_fingerprint"] = nullableTextColumn(plan.observation.contentFingerprint)
 		}
 		after["version"] = newVersion
 		if err := rec.record("challenge", cid, "upstream_observation_change", before, after); err != nil {
@@ -590,6 +623,7 @@ func insertIngestedChallenge(ctx context.Context, tx *sql.Tx, rec *activityRecor
 		UpstreamUpdatedAt:     issue.UpdatedAt,
 		ReadCommentsCount:     0,
 		ReadUpstreamUpdatedAt: issue.UpdatedAt,
+		ContentFingerprint:    ContentFingerprint(issue.Title, issue.Body),
 	})
 	if err != nil {
 		return nil, err
@@ -851,10 +885,10 @@ func (s *Store) confirmOpenListAbsence(ctx context.Context, actor string, ch Cha
 			// close を確かめる 1 件の取得で open か closed と分かった応答の
 			// comments・updated_at で観測値を置き換える（§上流の更新の観測と
 			// 既読【仮定】）。
-			observation = computeObservationChange(sb, issue.Comments, issue.UpdatedAt)
+			observation = computeObservationChange(sb, issue.Comments, issue.UpdatedAt, ContentFingerprint(issue.Title, issue.Body))
 		default:
 			newState = upstreamStateOpen
-			observation = computeObservationChange(sb, issue.Comments, issue.UpdatedAt)
+			observation = computeObservationChange(sb, issue.Comments, issue.UpdatedAt, ContentFingerprint(issue.Title, issue.Body))
 		}
 
 		// 版の増分・source_binding の更新・upstream_state_change の記録は
@@ -874,4 +908,18 @@ func (s *Store) confirmOpenListAbsence(ctx context.Context, actor string, ch Cha
 		return nil, err
 	}
 	return item, nil
+}
+
+// observationLogNeeded は、観測値の変化に upstream_observation_change の作業ログを残すかを返す。
+// コメント数・更新日時・初めての更新日時の観測のいずれかがあれば残す。題名＋本文の指紋だけの変化は、
+// 人間記入欄の更新（ingest_update）と同時なら残さず、単独なら残す。
+func observationLogNeeded(sb *sourceBinding, plan ingestReflection) bool {
+	o := plan.observation
+	if o == nil {
+		return false
+	}
+	if o.commentsCount != sb.CommentsCount || o.upstreamUpdatedAt != sb.UpstreamUpdatedAt || o.firstObservationReadUpdatedAt != nil {
+		return true
+	}
+	return plan.human == nil && sb.ContentFingerprint != "" && o.contentFingerprint != sb.ContentFingerprint
 }

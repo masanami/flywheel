@@ -521,7 +521,7 @@ func cardsEndToEndWorkspace(t *testing.T, now time.Time) string {
 			t.Fatal(err)
 		}
 	}
-	if _, err := st.CreateOperation(ctx, core.ChannelCLI, core.OperationInput{ChallengeID: "C-2", Kind: "release", Summary: "s"}); err != nil {
+	if _, err := st.CreateOperation(ctx, core.ChannelCLI, core.OperationInput{ChallengeID: "C-2", Kind: "delete", Summary: "s"}); err != nil {
 		t.Fatal(err)
 	}
 	c2, err := st.GetChallenge(ctx, "C-2")

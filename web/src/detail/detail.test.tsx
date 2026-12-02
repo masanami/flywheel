@@ -692,6 +692,8 @@ it("AC-253 #808: 前提・親・子のどれも無く、この課題を前提に
 
 it("AC-254 #808: 不可逆操作がある課題の詳細に、その種類と状態が出る", async () => {
   const op = {
+    approval_blocked_reason: null,
+    approvable: true,
     approved_head: null,
     challenge_id: "C-1",
     closed_at: null,
@@ -725,6 +727,8 @@ it("#933: 不可逆操作の状態 closed は「終了」と出て、closed は�
     show({
       operations: [
         {
+          approval_blocked_reason: null,
+          approvable: true,
           approved_head: null,
           challenge_id: "C-1",
           closed_at: null,
@@ -756,6 +760,8 @@ it("#933: 不可逆操作の状態 closed は「終了」と出て、closed は�
 
 it("#798: 不可逆操作の行に、参照（ref）があるときは文字で添える（リンクにしない）。無いときは出さない", async () => {
   const op = {
+    approval_blocked_reason: null,
+    approvable: true,
     approved_head: null,
     challenge_id: "C-1",
     closed_at: null,

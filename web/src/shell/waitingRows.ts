@@ -49,13 +49,15 @@ export function buildWaitingRows(
       title: c.title,
       href: hrefOf({ kind: "approve_completion", name, id: c.id }),
     })),
-    operation: nh.operations.map((o) => ({
-      kind: "operation",
-      key: `operation:${o.id}`,
-      title: o.summary,
-      href: challengeHref(name, o.challenge_id),
-      hint: titleOf(o.challenge_id),
-    })),
+    operation: nh.operations
+      .filter((o) => o.approvable)
+      .map((o) => ({
+        kind: "operation",
+        key: `operation:${o.id}`,
+        title: o.summary,
+        href: challengeHref(name, o.challenge_id),
+        hint: titleOf(o.challenge_id),
+      })),
     answer: inState("awaiting_human").flatMap((c): WaitingRow[] => {
       const qs = questions.filter(
         (q) => q.workspace === name && q.challenge_id === c.id,
@@ -89,7 +91,9 @@ export function buildWaitingRows(
       ];
     }),
     discrepancy: uniqueByChallenge(
-      nh.discrepancies.filter((d) => d.cycle_only !== true),
+      nh.discrepancies.filter(
+        (d) => d.cycle_only !== true && d.notification_only !== true,
+      ),
     ).map((d) => ({
       kind: "discrepancy",
       key: `discrepancy:${d.challenge_id}`,
@@ -100,7 +104,10 @@ export function buildWaitingRows(
         ...new Set(
           nh.discrepancies
             .filter(
-              (x) => x.cycle_only !== true && x.challenge_id === d.challenge_id,
+              (x) =>
+                x.cycle_only !== true &&
+                x.notification_only !== true &&
+                x.challenge_id === d.challenge_id,
             )
             .flatMap((x) => x.kinds),
         ),
@@ -142,4 +149,68 @@ function uniqueByChallenge<T extends { challenge_id: string }>(
     seen.add(x.challenge_id);
     return true;
   });
+}
+
+// 承認待ちだが、いま承認できない不可逆操作（理由つき）。「対応が進行中」に出す。承認の条件は core が判定した値で、ここは並べるだけ。
+export interface BlockedOperationRow {
+  key: string;
+  summary: string;
+  title: string;
+  href: string;
+  reason: string;
+}
+
+export const APPROVAL_BLOCKED_REASON_TEXT: Record<string, string> = {
+  merged_unapproved:
+    "承認なしで本番へ反映された後のため、承認し直せません。内容を確かめてください。",
+  before_completion:
+    "完了の確認の前です。完了の検証が済むと、承認をお願いします。",
+};
+
+export function buildBlockedOperationRows(
+  agent: Pick<Workspace, "name">,
+  nh: StatusNeedsHuman,
+  titleOf: (challengeId: string) => string,
+): BlockedOperationRow[] {
+  return nh.operations
+    .filter((o) => !o.approvable)
+    .map((o) => ({
+      key: `blocked-operation:${o.id}`,
+      summary: o.summary,
+      title: titleOf(o.challenge_id),
+      href: challengeHref(agent.name, o.challenge_id),
+      reason:
+        APPROVAL_BLOCKED_REASON_TEXT[o.approval_blocked_reason ?? ""] ??
+        "いまは承認できません。",
+    }));
+}
+
+// 更新日時だけが変わった取り込み元（確認用の通知）。課題ごとに 1 行。
+export interface UpdateNoticeRow {
+  key: string;
+  challengeId: string;
+  title: string;
+  href: string;
+}
+
+export function buildUpdateNoticeRows(
+  agent: Pick<Workspace, "name">,
+  nh: StatusNeedsHuman,
+  titleOf: (challengeId: string) => string,
+): UpdateNoticeRow[] {
+  const needsReview = new Set(
+    nh.discrepancies
+      .filter((d) => d.cycle_only !== true && d.notification_only !== true)
+      .map((d) => d.challenge_id),
+  );
+  return uniqueByChallenge(
+    nh.discrepancies.filter(
+      (d) => d.notification_only === true && !needsReview.has(d.challenge_id),
+    ),
+  ).map((d) => ({
+    key: `source-updated:${d.challenge_id}`,
+    challengeId: d.challenge_id,
+    title: titleOf(d.challenge_id),
+    href: challengeHref(agent.name, d.challenge_id),
+  }));
 }

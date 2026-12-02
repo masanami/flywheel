@@ -61,6 +61,14 @@ func Fingerprint(body string) string {
 	return fmt.Sprintf("%d:%s", FingerprintVersion, hex.EncodeToString(sum[:])[:12])
 }
 
+// ContentFingerprint は Issue の題名と本文から、題名・本文が変わったかを見分ける指紋
+// （"c1:<12桁小文字hex>"）を返す。Fingerprint（本文だけ・版つき）とは別の値で、取り込みの
+// 人間記入欄の更新の判定には使わない。題名は前後の空白を落とし、本文は Fingerprint と同じ正規化をする。
+func ContentFingerprint(title, body string) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(title) + "\n" + normalizeFingerprintInput(body)))
+	return "c1:" + hex.EncodeToString(sum[:])[:12]
+}
+
 // boundFingerprint は bind（取り込み元の Issue の無い課題を、あとから Issue に紐づける操作）が
 // 対応に記録する fingerprint の印。版は FingerprintVersion と同じ（hasKnownFingerprintVersion が
 // 真になる）が、値は "<12桁の小文字 hex>" ではないので、どの Fingerprint の出力とも一致しない。

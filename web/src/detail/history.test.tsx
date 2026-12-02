@@ -296,6 +296,8 @@ it("AC-267 #809: 「計画と承認」は、課題の側の op_approve の行も
 });
 
 const opOf = (id: string, kind: string) => ({
+  approval_blocked_reason: null,
+  approvable: true,
   approved_head: null,
   challenge_id: "C-1",
   closed_at: null,
