@@ -61,6 +61,7 @@ export function show(over: Over = {}): ShowCardResponse {
     direct_completions: [],
     followups: [],
     holds: [],
+    observation_groups: [],
     operations: [],
     pairs: [],
     plans: [],

@@ -41,6 +41,11 @@ type Run struct {
 	Error string
 	// TaskID は run が結び付くタスクの ID（"T-<n>"）。課題の単位の実行と過去の run は nil。
 	TaskID *string
+	// ObservationUnchanged は、変化の無かった状態確認（費用の差 0・状態・要求・要約が前回と同じ・成果物の追加なし・成功）の印。
+	// 印の付いた行は出力の全文を持たない。過去の行は false。
+	ObservationUnchanged bool
+	// ContractRunID は契約のコマンドの run が結び付く契約の実行（委譲）の内部整数 ID。契約のコマンドでない run・過去の確認の run は nil。
+	ContractRunID *int64
 	// FixPendingRef は、この run が始めた契約の実行が持つ確かめ待ちの中身（コンフリクトの解消の確かめを待っている中身の識別）。
 	// 課題の詳細（show）だけが埋める。無ければ nil。始めた run が詳細の一覧（件数を限る）に無いときは、一覧にある、その契約の実行の
 	// 契約のコマンドの run のうち最も新しいものに載る（fillRunFixPending）。
@@ -57,6 +62,20 @@ type RunListOptions struct {
 	// Limit が正なら、新しい方から最大その件数だけ返す（`show` の runs は 100 件。
 	// 0 以下は件数を絞らない）。
 	Limit int
+	// ExcludeObservationUnchanged が true なら、変化の無かった状態確認の印付きの run を除く（課題の詳細。印付きの行は
+	// ObservationGroups に委譲ごとに束ねて返すので、件数の上限が意味のある run を押し出さない）。
+	ExcludeObservationUnchanged bool
+	// ObservationGroup が非 nil なら、その束（課題の詳細の observation_groups の 1 要素）に束ねた印付きの確認だけを返す
+	// （ChallengeID が要る。束を開いて中身を見るため）。
+	ObservationGroup *RunObservationRange
+}
+
+// RunObservationRange は、束ねた確認の中身を引くための束の識別（束の最初と最後の run、委譲の識別、結び付きの記録が無い過去の行はタスク）。
+type RunObservationRange struct {
+	FirstRunID, LastRunID string
+	// ContractRunID は委譲の内部整数 ID。nil（結び付きの記録が無い過去の行）なら TaskID が同じで委譲の識別が NULL の行。
+	ContractRunID *int64
+	TaskID        *string
 }
 
 // showRunsLimit は `show` の runs の最大件数（S3d で 20 から 100 に上げた。
@@ -88,60 +107,9 @@ func (s *Store) ListRunsWithoutReap(ctx context.Context, opt RunListOptions) ([]
 	}
 
 	var result []Run
-	err := s.db.Read(ctx, func(tx *sql.Tx) error {
-		if cid != nil {
-			if _, err := loadChallenge(ctx, tx, *cid); err != nil {
-				return err
-			}
-		}
-
-		query := runSelectColumns
-		var conds []string
-		var args []any
-		if cid != nil {
-			conds = append(conds, "challenge_id = ?")
-			args = append(args, *cid)
-		}
-		if opt.OpenOnly {
-			conds = append(conds, "result IS NULL")
-		}
-		if len(conds) > 0 {
-			query += " WHERE " + strings.Join(conds, " AND ")
-		}
-		query += " ORDER BY id DESC"
-		if opt.Limit > 0 {
-			query += fmt.Sprintf(" LIMIT %d", opt.Limit)
-		}
-
-		rows, err := tx.QueryContext(ctx, query, args...)
-		if err != nil {
-			return err
-		}
-		var rawRows []*runRow
-		for rows.Next() {
-			r, err := scanRunRow(rows)
-			if err != nil {
-				_ = rows.Close()
-				return err
-			}
-			rawRows = append(rawRows, r)
-		}
-		if err := rows.Err(); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		if err := rows.Close(); err != nil {
-			return err
-		}
-
-		budgets, err := loadCycleBudgetsForRuns(ctx, tx, rawRows)
-		if err != nil {
-			return err
-		}
-		for _, r := range rawRows {
-			result = append(result, toPublicRun(r, budgets))
-		}
-		return nil
+	err := s.db.Read(ctx, func(tx *sql.Tx) (err error) {
+		result, err = listRunsTx(ctx, tx, opt, cid)
+		return err
 	})
 	if err = classifyReadWriteErr(err); err != nil {
 		return nil, err
@@ -152,23 +120,110 @@ func (s *Store) ListRunsWithoutReap(ctx context.Context, opt RunListOptions) ([]
 	return result, nil
 }
 
+// listRunsTx は ListRunsWithoutReap の本体（読み取りのトランザクションの中で run を新しい順に読む）。課題の詳細が、run の一覧と
+// 変化の無かった確認の束を 1 つの読み取りで揃えるために切り出した。
+func listRunsTx(ctx context.Context, tx *sql.Tx, opt RunListOptions, cid *int64) ([]Run, error) {
+	var result []Run
+	if cid != nil {
+		if _, err := loadChallenge(ctx, tx, *cid); err != nil {
+			return nil, err
+		}
+	}
+
+	query := runSelectColumns
+	var conds []string
+	var args []any
+	if cid != nil {
+		conds = append(conds, "challenge_id = ?")
+		args = append(args, *cid)
+	}
+	if opt.OpenOnly {
+		conds = append(conds, "result IS NULL")
+	}
+	if opt.ExcludeObservationUnchanged {
+		conds = append(conds, "observation_unchanged = 0")
+	}
+	if g := opt.ObservationGroup; g != nil {
+		first, ok1 := parseRunID(g.FirstRunID)
+		last, ok2 := parseRunID(g.LastRunID)
+		if cid == nil || !ok1 || !ok2 {
+			return nil, ErrValidation
+		}
+		conds = append(conds, "observation_unchanged = 1", "id BETWEEN ? AND ?")
+		args = append(args, first, last)
+		switch {
+		case g.ContractRunID != nil:
+			conds = append(conds, "contract_run_id = ?")
+			args = append(args, *g.ContractRunID)
+		case g.TaskID != nil:
+			tid, ok := parseTaskID(*g.TaskID)
+			if !ok {
+				return nil, ErrValidation
+			}
+			conds = append(conds, "contract_run_id IS NULL AND task_id = ?")
+			args = append(args, tid)
+		default:
+			conds = append(conds, "contract_run_id IS NULL AND task_id IS NULL")
+		}
+	}
+	if len(conds) > 0 {
+		query += " WHERE " + strings.Join(conds, " AND ")
+	}
+	query += " ORDER BY id DESC"
+	if opt.Limit > 0 {
+		query += fmt.Sprintf(" LIMIT %d", opt.Limit)
+	}
+
+	rows, err := tx.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	var rawRows []*runRow
+	for rows.Next() {
+		r, err := scanRunRow(rows)
+		if err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		rawRows = append(rawRows, r)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+
+	budgets, err := loadCycleBudgetsForRuns(ctx, tx, rawRows)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rawRows {
+		result = append(result, toPublicRun(r, budgets))
+	}
+	return result, nil
+}
+
 func toPublicRun(r *runRow, cycleBudgetsMicros map[int64]int64) Run {
 	pub := Run{
 		Engine: r.Engine, ProviderUsage: r.ProviderUsage,
-		ID:           r.ID,
-		Kind:         r.Kind,
-		Judgment:     r.Judgment,
-		ChallengeID:  r.ChallengeID,
-		CycleID:      r.CycleID,
-		SessionID:    r.SessionID,
-		Result:       r.Result,
-		RateLimited:  r.RateLimited,
-		CostSource:   r.CostSource,
-		MaxBudgetUSD: microsToUSD(r.MaxBudgetUSD),
-		StartedAt:    r.StartedAt,
-		EndedAt:      r.EndedAt,
-		Error:        r.Error,
-		TaskID:       r.TaskID,
+		ID:                   r.ID,
+		Kind:                 r.Kind,
+		Judgment:             r.Judgment,
+		ChallengeID:          r.ChallengeID,
+		CycleID:              r.CycleID,
+		SessionID:            r.SessionID,
+		Result:               r.Result,
+		RateLimited:          r.RateLimited,
+		CostSource:           r.CostSource,
+		MaxBudgetUSD:         microsToUSD(r.MaxBudgetUSD),
+		StartedAt:            r.StartedAt,
+		EndedAt:              r.EndedAt,
+		Error:                r.Error,
+		TaskID:               r.TaskID,
+		ObservationUnchanged: r.ObservationUnchanged,
+		ContractRunID:        r.ContractRunID,
 	}
 	if r.FlywheelVersion != "" {
 		v := r.FlywheelVersion

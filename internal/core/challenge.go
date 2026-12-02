@@ -231,6 +231,8 @@ type ChallengeDetail struct {
 	// docs/features/core-redesign.md「S3d で入れた要件（出荷済み）」の「タスクの詳細」）。
 	// 無ければ空スライス（nil でない）。
 	Runs []Run
+	// ObservationGroups は、変化の無かった状態確認（印付きの run。Runs には入れない）を委譲ごとに束ねたもの（新しい順。無ければ空スライス）。
+	ObservationGroups []RunObservationGroup
 	// IssuesAnswer は IssuesHoldID の保留の回答。論点が無い・未回答なら nil。
 	IssuesAnswer *string
 	// Dependencies は課題の依存先（依存先の ID の昇順。S2）、Dependents はこの課題に依存する課題の ID（昇順）。
@@ -1124,19 +1126,33 @@ func (s *Store) getChallenge(ctx context.Context, id string, reap bool) (*Challe
 		return nil, err
 	}
 	// run の一覧は、ListRuns と同じく先に中断した run を回収してから読む
-	// （`runs` と `show` で同じ run が同じ結果に見える）。
-	list := s.ListRunsWithoutReap
+	// （`runs` と `show` で同じ run が同じ結果に見える）。run の一覧と変化の無かった確認の束は 1 つの読み取りで揃える
+	// （別々に読むと、間に確認が入って束の件数と一覧の run が食い違う）。
 	if reap {
-		list = s.ListRuns
+		if err := s.ReapInterruptedRuns(ctx); err != nil {
+			return nil, err
+		}
 	}
-	runs, err := list(ctx, RunListOptions{ChallengeID: &id, Limit: showRunsLimit})
-	if err != nil {
-		return nil, err
-	}
-	if err := s.db.Read(ctx, func(tx *sql.Tx) error { return fillRunFixPending(ctx, tx, cid, runs) }); err != nil {
+	var runs []Run
+	var groups []RunObservationGroup
+	if err := s.db.Read(ctx, func(tx *sql.Tx) (err error) {
+		runs, err = listRunsTx(ctx, tx, RunListOptions{ChallengeID: &id, Limit: showRunsLimit, ExcludeObservationUnchanged: true}, &cid)
+		if err != nil {
+			return err
+		}
+		if runs == nil {
+			runs = []Run{}
+		}
+		if err := fillRunFixPending(ctx, tx, cid, runs); err != nil {
+			return err
+		}
+		groups, err = loadRunObservationGroups(ctx, tx, cid)
+		return err
+	}); err != nil {
 		return nil, classifyReadWriteErr(err)
 	}
 	detail.Runs = runs
+	detail.ObservationGroups = groups
 	return &detail, nil
 }
 
