@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/masanami/flywheel/internal/flow/runstate"
 )
 
 // runEmbeddedSpecDraft は定義 spec-draft を始め、state で終わった実行の契約の出力を返す。
@@ -80,5 +82,25 @@ func TestSpecDraftSpecQuestionsFactIsUnchanged(t *testing.T) {
 	const want = `[{"options":[{"label":"A"},{"label":"B"}],"question":"どうするか","reason":"理由","recommended":1}]`
 	if got := d.Facts["spec_questions"]; got != want {
 		t.Fatalf("spec_questions = %s, want %s (%s)", got, want, d.Summary)
+	}
+}
+
+// The digest belongs to the runtime, not a model's structured output.
+func TestCodexSpecDraftVersionFacts(t *testing.T) {
+	u := &runstate.Unit{Key: mainUnit, Status: runstate.StatusSucceeded, Facts: map[string]string{
+		"spec_base_sha256": "model base", "spec_draft_sha256": "model draft", "spec_questions": "[]",
+	}}
+	st := &runstate.State{RunID: "r1", Status: runstate.StatusSucceeded, Workflow: runstate.WorkflowRef{ID: SpecDraftCodexFlow}, Units: []*runstate.Unit{u}}
+	d := contractFromView(newView(st), "")
+	if _, ok := d.Facts["spec_base_sha256"]; ok {
+		t.Fatal("unverified model base version leaked into contract")
+	}
+	if _, ok := d.Facts["spec_draft_sha256"]; ok {
+		t.Fatal("unverified model draft version leaked into contract")
+	}
+	u.SpecDraftVersion = &runstate.SpecDraftVersion{BaseSHA256: "verified base", DraftSHA256: "verified draft"}
+	d = contractFromView(newView(st), "")
+	if d.Facts["spec_base_sha256"] != "verified base" || d.Facts["spec_draft_sha256"] != "verified draft" || d.Facts["spec_questions"] != "[]" {
+		t.Fatalf("facts = %v", d.Facts)
 	}
 }

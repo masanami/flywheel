@@ -211,6 +211,13 @@ type RoundStarted struct {
 	Trigger Trigger `json:"trigger"`
 }
 
+// SpecDraftVersion records the contents reviewed by the Codex spec draft run.
+// An empty hash means the corresponding file does not exist (new document).
+type SpecDraftVersion struct {
+	BaseSHA256  string `json:"base_sha256"`
+	DraftSHA256 string `json:"draft_sha256"`
+}
+
 // StepStarted はステップ実行の開始。PID は子プロセスのプロセスグループの長。
 type StepStarted struct {
 	Engine    string   `json:"engine,omitempty"`
@@ -231,6 +238,8 @@ type StepStarted struct {
 	Model string `json:"model,omitempty"`
 	// Effort は claude の --effort へ渡した値（ステップが effort: $efforts.<名前> で変数を指すときの解決値。指さなければ空）。
 	Effort string `json:"effort,omitempty"`
+
+	SpecDraftVersion *SpecDraftVersion `json:"spec_draft_version,omitempty"`
 }
 
 // StepProcess は llm の子プロセスを起動した記録。PID はプロセスグループの長。
@@ -266,6 +275,8 @@ type StepFinished struct {
 	SessionID       string   `json:"session_id,omitempty"` // claude が結果で報告した session_id
 	// ModelsUsed は claude の結果の modelUsage の名前（使ったモデル。辞書順。modelUsage が無ければ空）。
 	ModelsUsed []string `json:"models_used,omitempty"`
+
+	SpecDraftVersion *SpecDraftVersion `json:"spec_draft_version,omitempty"`
 }
 
 // GateOpened は unit がゲートで止まったこと。Builtin は runtime の組み込みゲート（interrupted）。

@@ -345,6 +345,8 @@ type result struct {
 
 	// extra は step_finished の前に記録するイベント（workspace 種類・pull-request 種類の作業ツリーと PR の記録）。
 	extra []runstate.Event
+
+	specDraftVersion *runstate.SpecDraftVersion
 }
 
 // chargeUnknown は費用が得られなかった実行に、付与した上限額を消費したものとして数える（fail-closed。§4.3・Q15）。
@@ -362,7 +364,7 @@ func (e *Engine) decide(st *runstate.State, u *runstate.Unit, step *workflow.Ste
 	// st は execute の前に読んだ状態なので、この実行の番号は result が持つ。
 	evs := append(append([]runstate.Event{}, res.extra...), runstate.Event{Type: runstate.EvStepFinished, StepFinished: &runstate.StepFinished{
 		Unit: u.Key, Step: step.ID, Attempt: res.attempt, Outcome: res.outcome, Reserved: res.reserved,
-		Output: res.output, ExitCode: res.exitCode, Error: res.errText,
+		Output: res.output, ExitCode: res.exitCode, Error: res.errText, SpecDraftVersion: res.specDraftVersion,
 		CostUSD: res.costUSD, CostUnknown: res.costUnknown, CostEstimated: res.costEstimated, ProviderUsage: res.providerUsage, CostReportedUSD: res.costReportedUSD, SessionID: res.sessionID, ModelsUsed: res.modelsUsed,
 	}})
 	if res.budgetStop != nil {

@@ -26,7 +26,7 @@ func TestContractBudgetGateCarriesTheStop(t *testing.T) {
 }
 
 func TestOnlySpecDraftAndReflectFailOnBudget(t *testing.T) {
-	for name, want := range map[string]bool{"spec-draft": true, "reflect": true, "ticket": false, "ticket-light": false, "my-flow": false} {
+	for name, want := range map[string]bool{"spec-draft": true, "spec-draft-codex": true, "reflect": true, "ticket": false, "ticket-light": false, "my-flow": false} {
 		if got := failsOnBudget(name); got != want {
 			t.Errorf("failsOnBudget(%q) = %v, want %v", name, got, want)
 		}

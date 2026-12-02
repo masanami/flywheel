@@ -689,6 +689,7 @@ func TestLoadConnectorsDeclaration_SpecDraftKeys(t *testing.T) {
 	}
 	for name, connector := range map[string]string{
 		"AC-102 操作の flow に spec-draft": flowConnectorJSON("t", "auto", `, "flow": "spec-draft"`, ""),
+		"Codex版を通常の操作にしない":             flowConnectorJSON("t", "auto", `, "flow": "spec-draft-codex"`, ""),
 		"AC-118 flow でない形":             `{"id": "t", "form": "brief", "permission_mode": "auto", "spec_draft_budget_usd": 8, "operations": [{"id": "op"}]}`,
 		"AC-119 0":                     flow(`, "spec_draft_budget_usd": 0`),
 		"負の数":                          flow(`, "spec_draft_budget_usd": -1`),

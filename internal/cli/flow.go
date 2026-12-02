@@ -85,15 +85,15 @@ func flowPermissionModeValue(mode string) *Error {
 	return nil
 }
 
-// flowBudgetFlag は start の --budget-usd を検査して返す（無ければ 0＝定義の値）。受け付けるのはフロー spec-draft だけで、
+// flowBudgetFlag は start の --budget-usd を検査して返す（無ければ 0＝定義の値）。受け付けるのは仕様の下書きフローだけで、
 // 正の有限の数でなければ使い方の誤り。
 func flowBudgetFlag(a Args) (float64, *Error) {
 	raw, ok := a.Values["budget-usd"]
 	if !ok {
 		return 0, nil
 	}
-	if a.Positional[0] != flow.SpecDraftFlow {
-		return 0, NewError(CodeUsageError, fmt.Sprintf("--budget-usd はフロー %s のときだけ指定できます", flow.SpecDraftFlow))
+	if !flow.IsSpecDraftFlow(a.Positional[0]) {
+		return 0, NewError(CodeUsageError, "--budget-usd は仕様の下書きフローだけ指定できます")
 	}
 	v, err := strconv.ParseFloat(raw, 64)
 	if err != nil || !(v > 0) || math.IsInf(v, 0) {

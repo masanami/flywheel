@@ -18,6 +18,7 @@ func TestCodexBuiltinDefinitions(t *testing.T) {
 	}{
 		{"ticket-light", "ticket-light-codex", 0},
 		{"reflect", "reflect-codex", 0},
+		{"spec-draft", "spec-draft-codex", 0},
 		{"ticket-light-codex-claude-review", "ticket-light-codex-claude-review", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -43,8 +44,15 @@ func TestCodexBuiltinDefinitions(t *testing.T) {
 	if _, err := resolveDefinitionForEngine(f.ws, "ticket", layout.WorkflowDir, filepath.Join(f.plugin, "scripts"), t.TempDir(), "codex"); err == nil {
 		t.Fatal("unsupported builtin silently accepted")
 	}
-	d, err := resolveDefinitionForEngine(f.ws, "ticket-light", layout.WorkflowDir, filepath.Join(f.plugin, "scripts"), t.TempDir(), "claude")
-	if err != nil || !d.ok() || d.WF.ID != "ticket-light" {
-		t.Fatalf("Claude default changed: %v %v", d, err)
+	for _, name := range []string{"ticket-light", "spec-draft"} {
+		d, err := resolveDefinitionForEngine(f.ws, name, layout.WorkflowDir, filepath.Join(f.plugin, "scripts"), t.TempDir(), "claude")
+		if err != nil || !d.ok() || d.WF.ID != name {
+			t.Fatalf("Claude default changed: %v %v", d, err)
+		}
+		for _, step := range d.WF.Steps {
+			if step.Kind == "llm" && step.Provider() != "claude" {
+				t.Fatalf("Claude default %q has provider %q", name, step.Provider())
+			}
+		}
 	}
 }
