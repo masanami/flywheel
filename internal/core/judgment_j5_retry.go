@@ -171,7 +171,11 @@ func (s *Store) j5CorrectionLimitHit(ctx context.Context, in J5AutoInput, runIn 
 // Only format failures in the same task and challenge version count here.
 // Ordinary task failures and the existing not_met/rework rule are untouched.
 func loadTaskJ5FormatLimitHit(ctx context.Context, tx *sql.Tx, cid, tid int64, version, limit int) (*judgmentLimitHit, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id, result FROM run
+	lastHold, err := loadJudgmentLimitLastHold(ctx, tx, cid, JudgmentJ5, &tid)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id, result, started_at FROM run
 		WHERE challenge_id = ? AND task_id = ? AND challenge_version = ? AND kind = 'judgment' AND judgment = 'J5' AND rate_limited = 0
 		ORDER BY id DESC LIMIT ?`, cid, tid, version, limit)
 	if err != nil {
@@ -179,14 +183,27 @@ func loadTaskJ5FormatLimitHit(ctx context.Context, tx *sql.Tx, cid, tid int64, v
 	}
 	var last int64
 	count := 0
+	reachedHold := true
 	for rows.Next() {
 		var id int64
 		var result sql.NullString
-		if err := rows.Scan(&id, &result); err != nil {
+		var startedAt string
+		if err := rows.Scan(&id, &result, &startedAt); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
+		if lastHold != nil {
+			at, err := parseTimestamp(startedAt)
+			if err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			if holdIsAfterRun(*lastHold, runRow{ID: formatRunID(id), StartedAt: at}) {
+				break
+			}
+		}
 		if !result.Valid || (result.String != string(RunResultInvalidOutput) && result.String != string(RunResultMalformed)) {
+			reachedHold = false
 			break
 		}
 		if count == 0 {
@@ -196,8 +213,14 @@ func loadTaskJ5FormatLimitHit(ctx context.Context, tx *sql.Tx, cid, tid int64, v
 	}
 	err = rows.Err()
 	_ = rows.Close()
-	if err != nil || count < limit {
+	if err != nil {
 		return nil, err
+	}
+	if count > 0 && reachedHold && lastHold != nil && lastHold.RetriedFailureLimit {
+		count += limit - 1
+	}
+	if count < limit {
+		return nil, nil
 	}
 	r, err := loadRunByID(ctx, tx, last)
 	if err != nil || r == nil {

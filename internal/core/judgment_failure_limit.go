@@ -52,33 +52,9 @@ func loadJudgmentLimitHit(ctx context.Context, tx *sql.Tx, challengeID int64, ve
 		return nil, nil
 	}
 
-	var lastHold *holdRef
-	var (
-		ref                    holdRef
-		runID                  sql.NullInt64
-		answer, raisedAtString sql.NullString
-	)
-	// retried は、最後の保留が、この判断点の連続失敗の上限の保留で、スーパーバイザーの retry が閉じたもの（数えは上限 − 1 から始まる）か。
-	err = tx.QueryRowContext(ctx,
-		`SELECT id, run_id, answer, raised_at,
-			COALESCE(stop_kind = ? AND supervisor_action_id IN
-				(SELECT id FROM supervisor_action WHERE hand = 'retry' AND result = 'executed')
-			 AND run_id IN (SELECT id FROM run WHERE judgment = ?), 0)
-		 FROM hold WHERE challenge_id = ? AND `+holdNotOpenTaskScopedSQL+` ORDER BY id DESC LIMIT 1`, string(StopKindJudgmentFailed), string(j), challengeID).
-		Scan(&ref.ID, &runID, &answer, &raisedAtString, &ref.RetriedFailureLimit)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-	case err != nil:
+	lastHold, err := loadJudgmentLimitLastHold(ctx, tx, challengeID, j, nil)
+	if err != nil {
 		return nil, err
-	case answer.Valid:
-		if runID.Valid {
-			v := runID.Int64
-			ref.RunID = &v
-		}
-		if ref.RaisedAt, err = parseTimestamp(raisedAtString.String); err != nil {
-			return nil, err
-		}
-		lastHold = &ref
 	}
 
 	var since []runRow
@@ -121,6 +97,53 @@ func loadJudgmentLimitHit(ctx context.Context, tx *sql.Tx, challengeID int64, ve
 		return nil, nil
 	}
 	return &judgmentLimitHit{Judgment: j, Count: count, Limit: limit, Last: *last}, nil
+}
+
+// loadJudgmentLimitLastHold は連続失敗の数えの境になる最後の保留を読む。対象の判断点の
+// 上限の保留をスーパーバイザーが retry で閉じた場合だけ、あと 1 回の起動になる印を返す。
+// タスクの単位では別タスクの保留を除き、課題全体の保留は境としてだけ扱う。
+func loadJudgmentLimitLastHold(ctx context.Context, tx *sql.Tx, challengeID int64, j JudgmentPoint, taskID *int64) (*holdRef, error) {
+	var (
+		ref                    holdRef
+		runID                  sql.NullInt64
+		answer, raisedAtString sql.NullString
+	)
+	runFilter := "judgment = ?"
+	holdFilter := holdNotOpenTaskScopedSQL
+	retryHoldFilter := ""
+	args := []any{string(StopKindJudgmentFailed), string(j)}
+	if taskID != nil {
+		runFilter += " AND task_id = ?"
+		retryHoldFilter = " AND task_id IS NOT NULL"
+		holdFilter = "(task_id = ? OR (task_id IS NULL AND " + challengeScopedHoldSQL + "))"
+		args = append(args, *taskID)
+	}
+	args = append(args, challengeID)
+	if taskID != nil {
+		args = append(args, *taskID)
+	}
+	err := tx.QueryRowContext(ctx,
+		`SELECT id, run_id, answer, raised_at,
+			COALESCE(stop_kind = ? AND supervisor_action_id IN
+				(SELECT id FROM supervisor_action WHERE hand = 'retry' AND result = 'executed')
+			 AND run_id IN (SELECT id FROM run WHERE `+runFilter+`)`+retryHoldFilter+`, 0)
+		 FROM hold WHERE challenge_id = ? AND `+holdFilter+` ORDER BY id DESC LIMIT 1`, args...).
+		Scan(&ref.ID, &runID, &answer, &raisedAtString, &ref.RetriedFailureLimit)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	case !answer.Valid:
+		return nil, nil
+	}
+	if runID.Valid {
+		ref.RunID = &runID.Int64
+	}
+	if ref.RaisedAt, err = parseTimestamp(raisedAtString.String); err != nil {
+		return nil, err
+	}
+	return &ref, nil
 }
 
 // judgmentLimitQuestion は判断点の連続失敗の上限で人間対応待ちにするときの保留の問い。
