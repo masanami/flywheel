@@ -90,10 +90,10 @@ func TestTaskDelegate_StepsShape_1229(t *testing.T) {
 	cost := 1.9429
 	outcome := "pass"
 	got := marshal(t, view.TaskDelegate{Flow: nil, Steps: []view.TaskDelegateStep{{
-		Attempt: 1, CostUnknown: true, CostUSD: &cost, Kind: "llm", ModelsUsed: []string{"a", "b"}, Outcome: &outcome,
+		AI: true, Attempt: 1, CostUnknown: true, CostUSD: &cost, Kind: "llm", ModelsUsed: []string{"a", "b"}, Outcome: &outcome,
 		StartedAt: "2026-11-01T00:00:00Z", State: "finished", Step: "implement",
 	}}})
-	want := `{"definition":null,"flow":null,"requested_kind":null,"run_id":"","state":"","steps":[{"attempt":1,"cost_unknown":true,"cost_usd":1.9429,"effort":null,"ended_at":null,"findings_count":null,"kind":"llm","model":null,"models_used":["a","b"],"outcome":"pass","started_at":"2026-11-01T00:00:00Z","state":"finished","step":"implement"}],"summary":""}`
+	want := `{"definition":null,"flow":null,"requested_kind":null,"run_id":"","state":"","steps":[{"ai":true,"attempt":1,"cost_unknown":true,"cost_usd":1.9429,"effort":null,"ended_at":null,"findings_count":null,"kind":"llm","model":null,"models_used":["a","b"],"outcome":"pass","started_at":"2026-11-01T00:00:00Z","state":"finished","step":"implement"}],"summary":""}`
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}

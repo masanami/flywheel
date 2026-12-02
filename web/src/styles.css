@@ -30,8 +30,11 @@
   --board-source-runs-fg: #2f8a55;
 
   /* タスクの表示の区分（phase）の箱の背景。6 つの値は、明るい配色でも暗い配色でも互いに異なる。 */
-  --phase-running-bg: #ddf1ec;
-  --phase-running-border: #7cc4b4;
+  --phase-running-bg: #ebe1f6;
+  --phase-running-border: #a58fd3;
+  --activity-live-bg: #ddf1ec;
+  --activity-live-fg: #1f6b57;
+  --activity-live-dot: #2f9b7e;
   --phase-waiting-bg: #fdf3e0;
   --phase-next-bg: #fff1c9;
   --phase-next-border: #c98a12;
@@ -95,8 +98,11 @@
     --board-source-runs-bg: #1f3a2b;
     --board-source-runs-fg: #8fd6ac;
 
-    --phase-running-bg: #1f3a33;
-    --phase-running-border: #4f9c8b;
+    --phase-running-bg: #382a47;
+    --phase-running-border: #8a6cb8;
+    --activity-live-bg: #1f3a33;
+    --activity-live-fg: #9fdccb;
+    --activity-live-dot: #4fc3a3;
     --phase-waiting-bg: #3a301a;
     --phase-next-bg: #4a3c16;
     --phase-next-border: #c98a12;
@@ -1770,4 +1776,51 @@ textarea {
 .chat-runtime-settings select {
   min-width: 0;
   max-width: 155px;
+}
+
+/* 「いま実際に動いているか」の表示。緑・動きのある印は、実際に動いている区分（ai_working・machine_processing）だけ。
+ * 区分は文言でも出すので、色や動きに頼らない。 */
+.activity-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--phase-border);
+  border-radius: 999px;
+  font-size: 0.85em;
+}
+.activity-dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  border: 1px solid currentcolor;
+  box-sizing: border-box;
+}
+.activity-badge[data-activity="ai_working"],
+.activity-badge[data-activity="machine_processing"] {
+  background: var(--activity-live-bg);
+  color: var(--activity-live-fg);
+  border-color: var(--activity-live-dot);
+}
+.activity-badge[data-activity="ai_working"] .activity-dot,
+.activity-badge[data-activity="machine_processing"] .activity-dot {
+  background: var(--activity-live-dot);
+  border-color: var(--activity-live-dot);
+}
+.activity-badge[data-activity="unconfirmed"] {
+  border-style: dashed;
+}
+.activity-badge[data-activity="awaiting_human"] .activity-dot {
+  border-style: dotted;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .activity-badge[data-activity="ai_working"] .activity-dot,
+  .activity-badge[data-activity="machine_processing"] .activity-dot {
+    animation: activity-pulse 1.4s ease-in-out infinite;
+  }
+}
+@keyframes activity-pulse {
+  50% {
+    opacity: 0.35;
+  }
 }

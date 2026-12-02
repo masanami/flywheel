@@ -7,7 +7,12 @@ import type { TreeTask } from "../api/types.gen.ts";
 export type TreeNode = Pick<
   TreeTask,
   "key" | "title" | "depends_on" | "phase"
-> & { id?: string | null; progress?: string | null; added?: boolean };
+> & {
+  id?: string | null;
+  progress?: string | null;
+  added?: boolean;
+  activity?: TreeTask["activity"];
+};
 
 export const BOX_W = 190;
 export const BOX_H = 54;

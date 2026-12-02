@@ -15,7 +15,7 @@ type ClosedSet struct {
 func ClosedSets() []ClosedSet {
 	var actions, modifiers, states, kinds, holdKinds, phases, execResults, execLabels []string
 	var requestedKinds, conflictTargets, expectedKinds, endReasons, watchStates []string
-	var taskProgress, challengeProgress, landings, verdicts, delegateStates, opKinds, opStates []string
+	var taskActivity, taskProgress, challengeProgress, landings, verdicts, delegateStates, opKinds, opStates []string
 	for _, v := range core.CardActionValues() {
 		actions = append(actions, string(v))
 	}
@@ -37,6 +37,9 @@ func ClosedSets() []ClosedSet {
 	for _, v := range core.ExecutionResultValues() {
 		execResults = append(execResults, string(v))
 		execLabels = append(execLabels, executionResultLabels[v])
+	}
+	for _, v := range core.TaskActivityKindValues() {
+		taskActivity = append(taskActivity, string(v))
 	}
 	for _, v := range core.TaskProgressValues() {
 		taskProgress = append(taskProgress, string(v))
@@ -140,6 +143,7 @@ func ClosedSets() []ClosedSet {
 		{Name: "HOLD_KIND_CODES", Codes: holdKinds},
 		{Name: "TASK_PHASE_CODES", Codes: phases},
 		{Name: "TASK_PROGRESS_CODES", Codes: taskProgress},
+		{Name: "TASK_ACTIVITY_CODES", Codes: taskActivity},
 		{Name: "CHALLENGE_PROGRESS_CODES", Codes: challengeProgress},
 		{Name: "TASK_LANDING_CODES", Codes: landings},
 		{Name: "VERDICT_CODES", Codes: verdicts},

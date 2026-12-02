@@ -51,6 +51,7 @@ function emptyTree(
   statusLabel: string,
 ): TreeChallenge {
   return {
+    activity: null,
     budget_usd: null,
     children: [],
     cost_usd: 0,

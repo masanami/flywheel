@@ -4,6 +4,23 @@ import "github.com/masanami/flywheel/internal/core"
 
 // このファイルはタスク（課題の下の作業の単位）と、計画の論点・問いの JSON の形を持つ。
 
+// TaskActivity は、タスク・課題が「いま実際に動いているか」の導出（進捗とは別の軸）。kind は TaskActivityKind の値
+// （ai_working・machine_processing・awaiting_human・awaiting_resume・unconfirmed）、confirmed_at は委譲先を最後に確認した時刻（無ければ null）、
+// cycle_running はサイクルが動いているか（区分はこの値だけから決めない）。着手済みのタスクが無いときは、載せる側が null にする。
+type TaskActivity struct {
+	ConfirmedAt  *string `json:"confirmed_at"`
+	CycleRunning bool    `json:"cycle_running"`
+	Kind         string  `json:"kind"`
+}
+
+// FromTaskActivity は core の稼働の導出を変換する（nil は nil）。
+func FromTaskActivity(a *core.TaskActivity) *TaskActivity {
+	if a == nil {
+		return nil
+	}
+	return &TaskActivity{ConfirmedAt: ts(a.ConfirmedAt), CycleRunning: a.CycleRunning, Kind: string(a.Kind)}
+}
+
 // Task は show の tasks の要素。DependsOn は前提のタスクの ID（"T-<n>"）。NonGoals・DependsOn は無ければ `[]`。
 // source_key は対応する取り込み元の子の external_key（対応しなければ null）。
 // budget_impl_usd・budget_review_usd はタスクの枠（増額を含む）、spent_usd はそのタスクの実行の費用の合計。
@@ -11,7 +28,9 @@ import "github.com/masanami/flywheel/internal/core"
 // artifacts・delegate・facts・landing・verification は委譲先の実行・成果物・作業ログから core が組み立てる値の口で、
 // planned_flow・flow_reason はタスクの記録の、計画が選んだフローとその理由（flow の形でない委譲先・記録の無いタスクは null）。
 // 値が無いときは artifacts が `[]`、delegate・landing・verification が null、facts が `{}`。
+// activity は着手済みのタスクの稼働の導出（それ以外は null）。
 type Task struct {
+	Activity *TaskActivity `json:"activity"`
 	// Added は計画の後に足されたタスクの印。計画の承認で作ったタスクは null。
 	Added           *TaskAdded     `json:"added"`
 	Artifacts       []TaskArtifact `json:"artifacts"`
@@ -139,8 +158,10 @@ func DefinitionHashPrefix(sum string) string {
 
 // TaskDelegateStep は delegate.steps の要素（ステップ 1 回ぶん）。cost_usd は USD に直した数（無ければ null）、models_used は使ったモデルの名前、
 // state は `running`・`finished`・`cancelled`・`interrupted`。effort はステップの記録の、書いた effort（無ければ null）。
-// findings_count はステップが返した指摘の数（指摘の一覧を返さないステップは null）。
+// findings_count はステップが返した指摘の数（指摘の一覧を返さないステップは null）。ai は AI を呼ぶステップか（core の IsAIStepKind の判定。
+// 画面はこの値だけでステップの種類を出し、kind から自分で判定しない）。
 type TaskDelegateStep struct {
+	AI      bool  `json:"ai"`
 	Attempt int64 `json:"attempt"`
 
 	CostEstimated bool     `json:"cost_estimated,omitempty"`
@@ -182,7 +203,7 @@ func FromTasks(ts []core.Task) []Task {
 	out := make([]Task, 0, len(ts))
 	for _, t := range ts {
 		out = append(out, Task{
-			Added: fromTaskAdded(t.Added), Artifacts: fromTaskArtifacts(t.Detail.Artifacts), Delegate: fromTaskDelegate(t.Detail.Delegate),
+			Activity: FromTaskActivity(t.Activity), Added: fromTaskAdded(t.Added), Artifacts: fromTaskArtifacts(t.Detail.Artifacts), Delegate: fromTaskDelegate(t.Detail.Delegate),
 			Facts: fromTaskFacts(t.Detail.Facts), Landing: fromTaskLanding(t.Detail.Landing), Verification: fromTaskVerification(t.Detail.Verification),
 			SourceKey: strOrNil(t.SourceKey), PlannedFlow: strOrNil(t.PlannedFlow), FlowReason: strOrNil(t.FlowReason),
 			Body: t.Body, DependsOn: append([]string{}, t.DependsOn...), DoneCriteria: t.DoneCriteria, ID: t.ID,
@@ -209,7 +230,7 @@ func fromTaskDelegate(d *core.TaskDelegate) *TaskDelegate {
 	steps := make([]TaskDelegateStep, 0, len(d.Steps))
 	for _, sp := range d.Steps {
 		steps = append(steps, TaskDelegateStep{
-			Attempt: sp.Attempt, CostUnknown: sp.CostUnknown, CostUSD: sp.CostUSD, EndedAt: ts(sp.EndedAt), FindingsCount: sp.FindingsCount, Kind: sp.Kind, Model: sp.Model,
+			AI: core.IsAIStepKind(sp.Kind), Attempt: sp.Attempt, CostUnknown: sp.CostUnknown, CostUSD: sp.CostUSD, EndedAt: ts(sp.EndedAt), FindingsCount: sp.FindingsCount, Kind: sp.Kind, Model: sp.Model,
 			Engine: sp.Engine, ProviderUsage: sp.ProviderUsage, CostEstimated: sp.CostEstimated, Effort: sp.Effort, ModelsUsed: append([]string{}, sp.ModelsUsed...), Outcome: sp.Outcome, StartedAt: FormatTimestamp(sp.StartedAt), State: sp.State, Step: sp.Step,
 		})
 	}

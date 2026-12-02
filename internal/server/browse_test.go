@@ -408,7 +408,7 @@ func cardOf(t *testing.T, port int, id string) map[string]any {
 	t.Helper()
 	m := mustJSON(t, port, "/api/v1/workspaces/w/challenges/"+id)
 	c := m["card"].(map[string]any)
-	assertKeys(t, "card", c, "state", "modifiers", "next_human_actions", "slot_ids", "headline", "context")
+	assertKeys(t, "card", c, "activity", "state", "modifiers", "next_human_actions", "slot_ids", "headline", "context")
 	if c["headline"] != nil || c["context"] != nil {
 		t.Errorf("headline/context must be null: %v", c)
 	}

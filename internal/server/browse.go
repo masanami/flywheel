@@ -169,6 +169,8 @@ func challengeHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig) http.H
 			return
 		}
 		ctx := r.Context()
+		// カード・ツリー・タスクの稼働は同じ時刻の基準で導く。
+		at := now()
 		var d *core.ChallengeDetail
 		var runs *core.CardRuns
 		var read *cardRead
@@ -184,7 +186,7 @@ func challengeHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig) http.H
 			if err != nil {
 				return err
 			}
-			if tree, err = cfg.treeNode(ctx, st, d.ID, now(), ov); err != nil {
+			if tree, err = cfg.treeNode(ctx, st, d.ID, at, ov); err != nil {
 				return err
 			}
 			read, err = loadCardCandidates(ctx, st, ov)
@@ -195,7 +197,8 @@ func challengeHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig) http.H
 			return
 		}
 		ov := read.resolve(ctx, checks)
-		writeJSON(w, http.StatusOK, view.FromChallengeDetailCard(d, runs.Derive(d.Challenge, ov, now()), *tree))
+		runs.ApplyTaskActivities(d.Tasks, at)
+		writeJSON(w, http.StatusOK, view.FromChallengeDetailCard(d, runs.Derive(d.Challenge, ov, at), *tree))
 	}
 }
 

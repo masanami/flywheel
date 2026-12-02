@@ -139,6 +139,8 @@ type TreeTask struct {
 	// Progress は Phase が running のタスクの細かい進み（それ以外は nil）。
 	Progress *TaskProgress
 	CostUSD  float64
+	// Activity は着手済みのタスクの、いま実際に動いているかの導出（それ以外は nil）。
+	Activity *TaskActivity
 }
 
 // TreeDependency は課題の前提の課題 1 件。
@@ -169,7 +171,9 @@ type TreeChallenge struct {
 	// Tasks は最新の計画のタスク。前の版の計画のタスクは入れない。無ければ空で nil ではない。
 	Tasks []TreeTask
 	// Progress は統合先を使う課題の細かい進み（それ以外は nil）。
-	Progress   *ChallengeProgress
+	Progress *ChallengeProgress
+	// Activity は課題の、いま実際に動いているかの集約（タスクの稼働の最も優先の区分。着手済みのタスクが無ければ nil）。
+	Activity   *TaskActivity
 	TasksTotal int
 	TasksDone  int
 	// CostUSD は課題の実行の記録（判断点と委譲。前の版の計画のタスクに付いた実行も含む）の費用の合計。
@@ -306,6 +310,9 @@ func (s *Store) buildTreeNodes(ctx context.Context, tx *sql.Tx, all, picked []Ch
 		}
 	}
 	actions := make([][]CardAction, len(picked))
+	// 課題とタスクの稼働は、カードと同じ導出の規則・同じ now で、このトランザクションで読んだ材料から導く。
+	activity := make([]*TaskActivity, len(picked))
+	taskActs := make([]map[int64]TaskActivity, len(picked))
 	for i, c := range picked {
 		runs, err := s.loadCardRunsTx(ctx, tx, c)
 		if err != nil {
@@ -313,6 +320,8 @@ func (s *Store) buildTreeNodes(ctx context.Context, tx *sql.Tx, all, picked []Ch
 		}
 		card := runs.Derive(c, ov, now)
 		actions[i] = append([]CardAction{}, card.NextHumanActions...)
+		activity[i] = card.Activity
+		taskActs[i] = runs.deriveTaskActivities(now)
 	}
 	byID := make(map[string]Challenge, len(all))
 	for _, c := range all {
@@ -334,6 +343,7 @@ func (s *Store) buildTreeNodes(ctx context.Context, tx *sql.Tx, all, picked []Ch
 		if err := fillTreeTasks(ctx, tx, cid, agent, sh, &n); err != nil {
 			return nil, err
 		}
+		fillTreeActivities(&n, activity[i], taskActs[i])
 		// 一覧（all）と親子・前提（sh）は同じトランザクションの同じ時点で読むので食い違わないはずだが、念のため、
 		// 一覧に無い課題は ID と題名が空の要素にせず飛ばす（親は nil のまま）。
 		for _, d := range sh.eval.Dependencies[cid] {
@@ -484,4 +494,19 @@ func fillTreeTasks(ctx context.Context, tx *sql.Tx, cid int64, agent *AgentDecla
 	n.TasksTotal = len(n.Tasks)
 	n.Progress = challengeProgress(n.Status, n.UsesIntegration, n.Tasks, sh.reflecting[cid])
 	return nil
+}
+
+// fillTreeActivities は n の各タスクと課題の、いま実際に動いているかの導出を入れる（fillTreeTasks の後に呼ぶ）。
+// 課題の集約（agg）はカードと同じ値を使う。対象はどちらも最新の計画の版の着手済みのタスク。
+func fillTreeActivities(n *TreeChallenge, agg *TaskActivity, acts map[int64]TaskActivity) {
+	for i := range n.Tasks {
+		if n.Tasks[i].ID == nil {
+			continue
+		}
+		tid, _ := parseTaskID(*n.Tasks[i].ID)
+		if a, ok := acts[tid]; ok {
+			n.Tasks[i].Activity = &a
+		}
+	}
+	n.Activity = agg
 }
