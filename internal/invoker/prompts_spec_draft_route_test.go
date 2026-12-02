@@ -26,7 +26,7 @@ func TestInstructions_J2DescribesTheSpecDraftAvailabilitySection(t *testing.T) {
 // 判断の選択肢の 4 つ目は下書きづくりへ回すことで、出力の欄 spec_draft の書き方を持つ。spec_draft は 4 だけで書く。
 func TestInstructions_J2DescribesTheSpecDraftOutput(t *testing.T) {
 	sec := promptSection(t, j2Instructions(t), "## 判断")
-	requirePhrases(t, "the section 判断", sec, "次の 4 つのうち、どれか 1 つだけを選ぶ", "2〜4 では、ほかの項目は空にしてよい", "spec_draft は 4 でだけ書く")
+	requirePhrases(t, "the section 判断", sec, "4 つから 1 つだけ選ぶ", "2〜4 では、ほかの項目は空にしてよい", "spec_draft は 4 でだけ書く")
 	line := j2JudgmentLine(t, "4. 下書きづくりへ回す")
 	requirePhrases(t, "the spec draft choice", line,
 		"計画は立てない", "spec_draft", "（repo。区画「"+core.SpecDraftSectionName+"」に並ぶ名前から 1 つ）", "base_path",

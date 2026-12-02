@@ -66,7 +66,7 @@ func TestInstructions_J2DescribesThePlanRejectionSection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"「" + core.PlanRejectionsSectionLabel + "」", "満たすべき条件", "後のものに従う"} {
+	for _, want := range []string{"「" + core.PlanRejectionsSectionLabel + "」", "満たすべき条件", "新しい差し戻しを優先"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Instructions(J2) lacks %q", want)
 		}
