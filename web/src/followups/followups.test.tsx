@@ -33,6 +33,7 @@ const fu = (id: string, p: Partial<Followup> = {}): Followup => ({
 
 const card = (id: string, title: string, label: string): ChallengeCard => ({
   card: {
+    activity: null,
     context: null,
     headline: null,
     modifiers: [],

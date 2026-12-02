@@ -207,6 +207,27 @@ type IrreversibleOperation struct {
 	// VerifiedHeadSHA は承認待ち（pending）の release の参照が指す PR について、J5 が検証の入力にした最新の head
 	// （latestVerifiedHead）。承認待ちでない・記録なしは nil。CLI の show が PR の今の head との違いを調べるのに使う。
 	VerifiedHeadSHA *string
+	// ApprovalBlockedReason は承認待ち（pending）の操作が、いま承認できない理由（ApprovalBlocked* の値）。
+	// 承認できる・承認待ちでないなら空。承認の事前確認（承認し直しの禁止）と同じ判定を使い、
+	// 承認の条件そのものは変えない。
+	ApprovalBlockedReason ApprovalBlockedReason
+}
+
+// ApprovalBlockedReason は承認待ちの不可逆操作が、いま承認できない理由の閉集合。
+type ApprovalBlockedReason string
+
+// ApprovalBlockedReason の値。
+const (
+	// ApprovalBlockedMergedUnapproved は、直前の試行の結果が merged_unapproved で、承認し直せない。
+	ApprovalBlockedMergedUnapproved ApprovalBlockedReason = "merged_unapproved"
+	// ApprovalBlockedBeforeCompletion は、本番反映（release）の課題がまだ完了確認待ちに達していない
+	// （未分類〜検証中。検証が済んでいない）。
+	ApprovalBlockedBeforeCompletion ApprovalBlockedReason = "before_completion"
+)
+
+// Approvable は、承認待ちの操作がいま承認できるか返す（承認待ちでなければ false）。
+func (o IrreversibleOperation) Approvable() bool {
+	return o.State == OperationStatePending && o.ApprovalBlockedReason == ""
 }
 
 // ChallengeDetail は show が返す課題の全体像（人間記入欄・状態に加え、計画の
@@ -231,6 +252,8 @@ type ChallengeDetail struct {
 	// docs/features/core-redesign.md「S3d で入れた要件（出荷済み）」の「タスクの詳細」）。
 	// 無ければ空スライス（nil でない）。
 	Runs []Run
+	// ObservationGroups は、変化の無かった状態確認（印付きの run。Runs には入れない）を委譲ごとに束ねたもの（新しい順。無ければ空スライス）。
+	ObservationGroups []RunObservationGroup
 	// IssuesAnswer は IssuesHoldID の保留の回答。論点が無い・未回答なら nil。
 	IssuesAnswer *string
 	// Dependencies は課題の依存先（依存先の ID の昇順。S2）、Dependents はこの課題に依存する課題の ID（昇順）。
@@ -1059,6 +1082,16 @@ func (s *Store) getChallenge(ctx context.Context, id string, reap bool) (*Challe
 		if err := fillTaskDetails(ctx, tx, cid, detail.Tasks, detail.UsesIntegration); err != nil {
 			return err
 		}
+		src, err := s.loadTaskActivitySource(ctx, tx, cid)
+		if err != nil {
+			return err
+		}
+		acts := src.Derive(s.currentTime())
+		for i := range detail.Tasks {
+			if a, ok := acts[taskIntID(&detail.Tasks[i])]; ok {
+				detail.Tasks[i].Activity = &a
+			}
+		}
 		var integRef sql.NullString
 		if err := tx.QueryRowContext(ctx, `SELECT integration_ref FROM challenge WHERE id = ?`, cid).Scan(&integRef); err != nil {
 			return err
@@ -1114,19 +1147,33 @@ func (s *Store) getChallenge(ctx context.Context, id string, reap bool) (*Challe
 		return nil, err
 	}
 	// run の一覧は、ListRuns と同じく先に中断した run を回収してから読む
-	// （`runs` と `show` で同じ run が同じ結果に見える）。
-	list := s.ListRunsWithoutReap
+	// （`runs` と `show` で同じ run が同じ結果に見える）。run の一覧と変化の無かった確認の束は 1 つの読み取りで揃える
+	// （別々に読むと、間に確認が入って束の件数と一覧の run が食い違う）。
 	if reap {
-		list = s.ListRuns
+		if err := s.ReapInterruptedRuns(ctx); err != nil {
+			return nil, err
+		}
 	}
-	runs, err := list(ctx, RunListOptions{ChallengeID: &id, Limit: showRunsLimit})
-	if err != nil {
-		return nil, err
-	}
-	if err := s.db.Read(ctx, func(tx *sql.Tx) error { return fillRunFixPending(ctx, tx, cid, runs) }); err != nil {
+	var runs []Run
+	var groups []RunObservationGroup
+	if err := s.db.Read(ctx, func(tx *sql.Tx) (err error) {
+		runs, err = listRunsTx(ctx, tx, RunListOptions{ChallengeID: &id, Limit: showRunsLimit, ExcludeObservationUnchanged: true}, &cid)
+		if err != nil {
+			return err
+		}
+		if runs == nil {
+			runs = []Run{}
+		}
+		if err := fillRunFixPending(ctx, tx, cid, runs); err != nil {
+			return err
+		}
+		groups, err = loadRunObservationGroups(ctx, tx, cid)
+		return err
+	}); err != nil {
 		return nil, classifyReadWriteErr(err)
 	}
 	detail.Runs = runs
+	detail.ObservationGroups = groups
 	return &detail, nil
 }
 

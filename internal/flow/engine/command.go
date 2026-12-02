@@ -39,6 +39,16 @@ func (e *Engine) execute(ctx context.Context, st *runstate.State, u *runstate.Un
 	default:
 		res = result{err: fmt.Errorf("step %s: kind %s cannot be executed (a gate is opened by the transition into it)", step.ID, step.Kind)}
 	}
+	// The standard review's recorded result is reconciled before the state
+	// transition (including the existing bounded fix route) or publication.
+	if res.err == nil && !res.reserved && !res.cancelled && len(res.output) > 0 && usesStandardReview(st, step) {
+		output, outcome, err := reconcileStandardReview(u, step, res.output)
+		if err != nil {
+			res.outcome, res.reserved, res.errText, res.output = "invalid_output", true, err.Error(), nil
+		} else {
+			res.output, res.outcome = output, outcome
+		}
+	}
 	res.attempt = attempt
 	return res
 }

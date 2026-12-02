@@ -14,7 +14,7 @@ const alpha: Agent = {
       { id: "C-1", status: "awaiting_plan_approval", title: "計画を待つ課題" },
       { id: "C-2", status: "awaiting_human", title: "答えを待つ課題" },
     ],
-    operations: [{ challenge_id: "C-9", id: "O-1" }],
+    operations: [{ challenge_id: "C-9", id: "O-1", approvable: true }],
   },
 };
 const beta: Agent = {

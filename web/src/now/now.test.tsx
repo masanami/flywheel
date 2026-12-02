@@ -279,7 +279,7 @@ describe("件数の行と見出し", () => {
       },
     });
     expect(screen.getByTestId("count-waiting")).toHaveTextContent(
-      "あなたを待っているもの 2 件",
+      "あなたの判断が必要 2 件",
     );
   });
 
@@ -398,6 +398,8 @@ describe("あなたを待っている", () => {
   });
 
   const op = {
+    approval_blocked_reason: null,
+    approvable: true,
     approved_head: null,
     challenge_id: "C-4",
     closed_at: null,
@@ -435,10 +437,10 @@ describe("あなたを待っている", () => {
     challenge_id: id,
     kinds,
   });
-  it("AC-134 #805: 食い違いがあるとき、種類「食い違い」の行が出る", async () => {
+  it("AC-134 #805: 取り込み元の確認が要るとき、種類「取り込み元の確認」の行が出る", async () => {
     await openNow({ nh: { discrepancies: [disc("C-5")] } as NH });
     expect(
-      within(rowOf("discrepancy")).getByText("食い違い"),
+      within(rowOf("discrepancy")).getByText("取り込み元の確認"),
     ).toBeInTheDocument();
   });
   it("AC-135 #805: 食い違いの行のリンクは、その課題の詳細を指す", async () => {
@@ -446,6 +448,80 @@ describe("あなたを待っている", () => {
     expect(
       within(rowOf("discrepancy")).getByRole("link").getAttribute("href"),
     ).toBe("#/a/alpha/challenges/C-5");
+  });
+  it("#1484: 承認待ちでも、いま承認できない本番反映は「あなたの判断が必要」に出さず、理由つきで「対応が進行中」に出す", async () => {
+    await openNow({
+      nh: {
+        operations: [
+          op,
+          {
+            ...op,
+            id: "OP-2",
+            approvable: false,
+            approval_blocked_reason: "before_completion",
+            summary: "完了確認前の反映",
+          },
+        ],
+      } as NH,
+    });
+    const waiting = within(screen.getByTestId("waiting-list"));
+    expect(waiting.getByText("本番へ反映する")).toBeInTheDocument();
+    expect(waiting.queryByText("完了確認前の反映")).toBeNull();
+    expect(screen.getByTestId("count-waiting")).toHaveTextContent("1 件");
+    const blocked = within(screen.getByTestId("blocked-operations"));
+    expect(blocked.getByText("完了確認前の反映")).toBeInTheDocument();
+    expect(blocked.getByText(/完了確認の後に承認できます/)).toBeInTheDocument();
+  });
+  it("#1484: 承認なしで反映された後の再承認は、できない理由を示して「対応が進行中」に出す", async () => {
+    await openNow({
+      nh: {
+        operations: [
+          {
+            ...op,
+            approvable: false,
+            approval_blocked_reason: "merged_unapproved",
+          },
+        ],
+      } as NH,
+    });
+    expect(waitingList()).toBeNull();
+    expect(
+      within(screen.getByTestId("blocked-operations")).getByText(
+        /承認し直せません/,
+      ),
+    ).toBeInTheDocument();
+  });
+  it("#1484: 更新日時だけの変化は「取り込み元が更新されました」として確認用の通知に出し、判断待ちに数えない", async () => {
+    await openNow({
+      nh: {
+        discrepancies: [
+          { ...disc("C-5", ["upstream_updated"]), notification_only: true },
+        ],
+      } as NH,
+    });
+    expect(waitingList()).toBeNull();
+    expect(screen.getByTestId("count-waiting")).toHaveTextContent("0 件");
+    const box = within(screen.getByTestId("source-updated-list"));
+    expect(box.getByText("取り込み元が更新されました")).toBeInTheDocument();
+    expect(box.getByText(/判断は不要/)).toBeInTheDocument();
+    expect(screen.queryByText("食い違い")).toBeNull();
+  });
+  it("#1484: 新しいコメントと題名・本文の変化は、それぞれの内容を言葉で示して判断待ちに出す", async () => {
+    await openNow({
+      nh: {
+        discrepancies: [
+          disc("C-5", ["upstream_commented"]),
+          disc("C-6", ["upstream_content_changed"]),
+        ],
+      } as NH,
+    });
+    const rows = within(screen.getByTestId("waiting-list"));
+    expect(
+      rows.getByText("取り込み元に新しいコメントがあります"),
+    ).toBeInTheDocument();
+    expect(
+      rows.getByText("取り込み元の題名・本文が変わりました"),
+    ).toBeInTheDocument();
   });
   it("AC-136 #805: 同じ課題に食い違いの要素が 2 つあっても、食い違いの行は 1 行", async () => {
     await openNow({
@@ -573,7 +649,7 @@ describe("あなたを待っている", () => {
     );
     expect(
       screen.getByRole("heading", {
-        name: `あなたを待っている（${rows.length} 件）`,
+        name: `あなたの判断が必要（${rows.length} 件）`,
       }),
     ).toBeInTheDocument();
     expect(rows).toHaveLength(8);

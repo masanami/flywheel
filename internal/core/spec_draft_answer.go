@@ -58,6 +58,8 @@ type specDraftReply struct {
 	Note    *SpecDraftAnswer
 	// Changed は推奨と違う答えにした問いの番号（小さい順。無ければ nil）。
 	Changed []int64
+	// BaseSHA256 is the current original when the owner explicitly proceeds with a Codex draft.
+	BaseSHA256 string
 }
 
 // entries は答えの一覧の後ろへ足す要素（問いごとの答え、添え書きの順）。
@@ -192,7 +194,7 @@ func applySpecDraftAnswer(ctx context.Context, tc *transitionCtx, d *SpecDraft, 
 		if d.BasePath != nil {
 			tc.current.SpecBasePath = d.BasePath
 		}
-		return writeSpecDraftDone(ctx, tc.tx, tc.rec, tc.id, d, specDraftDoneByOwner)
+		return writeSpecDraftDone(ctx, tc.tx, tc.rec, tc.id, d, specDraftDoneByOwner, reply.BaseSHA256)
 	case specDraftOptionSkip:
 		return tc.rec.record("challenge", tc.id, ActivityActionSpecDraftSkipped, nil, map[string]any{"detail": specDraftSkippedByAnswer})
 	}
@@ -201,12 +203,15 @@ func applySpecDraftAnswer(ctx context.Context, tc *transitionCtx, d *SpecDraft, 
 
 // writeSpecDraftDone は、記録 d を done にする書き込みの中で、課題の仕様の文書の場所を書き、作業ログ spec_draft_done（細目 detail）を
 // 残す。仕様の文書の場所は、記録を done にするのと同じ書き込みの中だけで書く。置き換える元は、無ければ書かない。
-func writeSpecDraftDone(ctx context.Context, tx *sql.Tx, rec *activityRecorder, cid int64, d *SpecDraft, detail string) error {
+func writeSpecDraftDone(ctx context.Context, tx *sql.Tx, rec *activityRecorder, cid int64, d *SpecDraft, detail, baseSHA256 string) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE challenge SET spec_path = ?, spec_base_path = COALESCE(?, spec_base_path) WHERE id = ?`,
 		d.Path, d.BasePath, cid); err != nil {
 		return err
 	}
 	after := map[string]any{"detail": detail, "spec_path": d.Path}
+	if baseSHA256 != "" {
+		after[specBaseSHA256Fact] = baseSHA256
+	}
 	if d.BasePath != nil {
 		after["spec_base_path"] = *d.BasePath
 	}

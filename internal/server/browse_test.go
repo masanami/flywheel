@@ -155,6 +155,9 @@ func TestBrowseAPI_Errors(t *testing.T) {
 		{"/api/v1/workspaces/none/runs", 404, "store_not_found"},
 		{"/api/v1/workspaces/w/runs/R-99/report", 404, "not_found"},
 		{"/api/v1/workspaces/w/log?challenge=C-99", 404, "not_found"},
+		// 束ねた確認の中身を引く問い合わせは、課題・束の両端が要る。契約の実行の識別は整数。
+		{"/api/v1/workspaces/w/runs?observed_first=R-1&observed_last=R-2", 400, "validation_failed"},
+		{"/api/v1/workspaces/w/runs?challenge=C-1&observed_first=R-1&observed_last=R-2&contract_run=x", 400, "validation_failed"},
 	}
 	for _, c := range cases {
 		code, body := apiGet(t, port, c.path)
@@ -408,7 +411,7 @@ func cardOf(t *testing.T, port int, id string) map[string]any {
 	t.Helper()
 	m := mustJSON(t, port, "/api/v1/workspaces/w/challenges/"+id)
 	c := m["card"].(map[string]any)
-	assertKeys(t, "card", c, "state", "modifiers", "next_human_actions", "slot_ids", "headline", "context")
+	assertKeys(t, "card", c, "activity", "state", "modifiers", "next_human_actions", "slot_ids", "headline", "context")
 	if c["headline"] != nil || c["context"] != nil {
 		t.Errorf("headline/context must be null: %v", c)
 	}
@@ -521,7 +524,7 @@ func cardsEndToEndWorkspace(t *testing.T, now time.Time) string {
 			t.Fatal(err)
 		}
 	}
-	if _, err := st.CreateOperation(ctx, core.ChannelCLI, core.OperationInput{ChallengeID: "C-2", Kind: "release", Summary: "s"}); err != nil {
+	if _, err := st.CreateOperation(ctx, core.ChannelCLI, core.OperationInput{ChallengeID: "C-2", Kind: "delete", Summary: "s"}); err != nil {
 		t.Fatal(err)
 	}
 	c2, err := st.GetChallenge(ctx, "C-2")

@@ -39,7 +39,7 @@ func isOwnerGateWait(c *Connector, ra *ContractRequestedAction) bool {
 func (s *Store) ownerGateQuestion(runID, summary string, ra *ContractRequestedAction) string {
 	inputs := strings.Join(ra.Options, "|")
 	guide := fmt.Sprintf("この関門に答えられるのはオーナーだけ。次のどちらかで解く。\n"+
-		"  (1) この保留に選択肢を選んで回答する（画面か、対話で伝えた回答の記録）。回答に添えた文は関門の添え書きになる。次の周で flywheel が関門を解く。\n"+
+		"  (1) この保留に選択肢を選んで回答する（画面か、対話で伝えた回答の記録）。画面の選択ボタンは添え書きなしの回答になる。具体的な指示が要るときは、選ぶ操作と添え書きにする指示を対話で伝えて回答する。回答に添えた文は関門の添え書きになる。次の周で flywheel が関門を解く。\n"+
 		"  (2) 自分のターミナルで次のコマンドを実行する（解いた後、この保留には解いたことを回答する）: "+
 		"flywheel flow approve --workspace %s --input <%s> [--note <添え書き>] %s",
 		shellQuote(s.workspace), inputs, runID)

@@ -504,10 +504,11 @@ func TestStartContractDelegation_FailureHoldsTheChallengeWithTheFailureKind(t *t
 		out  ContractLaunchOutput
 		want RunResult
 	}{
-		"timed out":     {ContractLaunchOutput{Result: RunResultTimedOut, ErrorSummary: "timed out after 60s"}, RunResultTimedOut},
-		"invalid":       {contractOut(ContractStateRunning, nil, func(st *ContractStatus) { st.ContractVersion = 2 }), RunResultInvalidOutput},
-		"launch failed": {ContractLaunchOutput{Result: RunResultLaunchFailed, ErrorSummary: "exec: not found"}, RunResultLaunchFailed},
-		"errored":       {ContractLaunchOutput{Result: RunResultErrored, ErrorSummary: "exit 1"}, RunResultErrored},
+		"timed out":       {ContractLaunchOutput{Result: RunResultTimedOut, ErrorSummary: "timed out after 60s"}, RunResultTimedOut},
+		"invalid":         {contractOut(ContractStateRunning, nil, func(st *ContractStatus) { st.ContractVersion = 2 }), RunResultInvalidOutput},
+		"launch failed":   {ContractLaunchOutput{Result: RunResultLaunchFailed, ErrorSummary: "exec: not found"}, RunResultLaunchFailed},
+		"missing workdir": {ContractLaunchOutput{Result: RunResultLaunchFailed, ErrorSummary: "作業ディレクトリ \"/path/to/clone\" が存在しません。指定したパスにクローンを用意するか、宣言のパスを修正してください。"}, RunResultLaunchFailed},
+		"errored":         {ContractLaunchOutput{Result: RunResultErrored, ErrorSummary: "exit 1"}, RunResultErrored},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -527,6 +528,9 @@ func TestStartContractDelegation_FailureHoldsTheChallengeWithTheFailureKind(t *t
 			q := d.Holds[0].Question
 			if !strings.Contains(q, string(c.want)) || !strings.Contains(q, "追っていない") {
 				t.Fatalf("question = %q, want the failure kind %s and the note about an untracked run", q, c.want)
+			}
+			if c.out.ErrorSummary != "" && !strings.Contains(q, c.out.ErrorSummary) {
+				t.Fatalf("question = %q, missing failure detail %q", q, c.out.ErrorSummary)
 			}
 			wantLastHoldStop(t, f.s, "delegate_stopped/pending") // AC-4: 契約の実行の失敗（start）
 			if n := f.count(t, `SELECT COUNT(*) FROM occurrence WHERE kind = 'delegation_failed'`); n != 0 {

@@ -107,7 +107,7 @@ M3 の完了の目安は **1 件の課題が、取り込みから完了確認待
 | 2 | 時間の上限を超えて停止した | `timed_out` |
 | 3 | 標準出力が JSON のオブジェクト 1 つとして解釈できない | `malformed` |
 | 4 | `subtype` が `error_max_budget_usd` | `budget_exhausted` |
-| 5 | `is_error` が `true` | `errored` |
+| 5 | `is_error` が `true`（J5 の `error_max_structured_output_retries` は形式不備として扱う） | 通常は `errored`、J5 の形式不備は `invalid_output` |
 | 6 | `structured_output` が無い、またはその run の出力スキーマと core の閉集合の検査に合わない | `invalid_output` |
 | 7 | 上のどれにも当たらない | `succeeded` |
 
@@ -997,7 +997,7 @@ J5 の `deferred_conditions`（#451・#460 で追加。正本は `internal/core/
 - [ ] 偽の `claude` が起動できない（実行権の無いファイル）と、run の結果が `launch_failed` になり、費用が 0 になる
 - [ ] 偽の `claude` の標準出力が JSON でないと、run の結果が `malformed` になる
 - [ ] `subtype` が `error_max_budget_usd` の結果（`is_error: true` を伴う）は、run の結果が `budget_exhausted` になる
-- [ ] `subtype` が `error_max_budget_usd` 以外で `is_error` が `true` の結果は、run の結果が `errored` になる
+- [ ] `subtype` が `error_max_budget_usd` 以外で `is_error` が `true` の結果は通常 `errored` になる。ただし J5 の `error_max_structured_output_retries` は `invalid_output` とし、形式不備の訂正の対象にする（#1483）
 - [ ] `structured_output` の無い成功の結果は、run の結果が `invalid_output` になる
 - [ ] `result` の本文に `"verdict": "mine"` を含むが `structured_output` の無い結果も、run の結果が `invalid_output` になる（判別に子の自由記述を使わないことの検証）
 - [ ] 結果が `succeeded` 以外の判断の呼び出しは、課題の状態と版を変えない（結果の表の各行で検証する）

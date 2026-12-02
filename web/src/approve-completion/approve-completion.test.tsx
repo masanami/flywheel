@@ -194,6 +194,7 @@ function showBody(o: Over = {}) {
       direct_completions: [],
       followups: o.followups ?? [],
       holds: [],
+      observation_groups: [],
       operations: [],
       pairs: [],
       plans: [],
@@ -1004,6 +1005,12 @@ it("AC-126: 反映するものの下に、通したコンフリクトの解消�
   const m = await open();
   const reflect = within(m).getByTestId("completion-reflect");
   const box = within(reflect).getByTestId("conflict-fixes");
+  expect(
+    within(box).getByRole("heading", {
+      level: 4,
+      name: /通したコンフリクトの解消/,
+    }).tagName,
+  ).toBe("H4");
   expect(within(box).getByTestId("conflict-fixes-count").textContent).toBe("2");
   const rows = within(box).getAllByTestId("conflict-fix");
   expect(rows[0]?.textContent).toContain("統合先（タスク T-1）");

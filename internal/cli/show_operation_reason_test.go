@@ -54,7 +54,7 @@ func TestOverviewText_ShowsLastAttemptWordOfReleaseRows(t *testing.T) {
 	sent, refused := core.ExecutionResultLandSent, core.ExecutionResultLandRefused
 	ov := &core.Overview{
 		ApprovedOperations:   []core.IrreversibleOperation{{ID: "OP-1", ChallengeID: "C-1", Kind: core.OperationKindRelease, Summary: "反映", LastExecutionResult: &sent}},
-		NeedsHumanOperations: []core.IrreversibleOperation{{ID: "OP-2", ChallengeID: "C-2", Kind: core.OperationKindRelease, Summary: "反映", LastExecutionResult: &refused}},
+		NeedsHumanOperations: []core.IrreversibleOperation{{ID: "OP-2", ChallengeID: "C-2", Kind: core.OperationKindRelease, State: core.OperationStatePending, Summary: "反映", LastExecutionResult: &refused}},
 	}
 	got := overviewText(ov)
 	for _, want := range []string{"OP-1\tC-1\trelease\t反映\t最後の試行: land_sent（委譲先へ「入れてよい」を返した）", "OP-2\tC-2\trelease\t反映\t最後の試行: land_refused（委譲先が入れられなかった）"} {

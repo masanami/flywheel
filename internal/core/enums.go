@@ -408,6 +408,18 @@ const (
 // 満たし済みで出さなかった提案（見送り）の層・対象・根拠を、その J8 の run に残す（#571）。
 const ActivityActionImprovementWithheld = "improvement_withheld"
 
+// 作業ログ（entity=run）の action。委譲先の契約のコマンドの出来事（変化の無かった状態確認は残さない）。
+const (
+	ActivityActionContractStart        = "contract_start"
+	ActivityActionContractChange       = "contract_state_change"
+	ActivityActionContractCostIncrease = "contract_cost_increase"
+	ActivityActionContractFailed       = "contract_command_failed"
+	ActivityActionContractResume       = "contract_resume"
+	ActivityActionContractCancel       = "contract_cancel"
+	// ActivityActionContractUpdate は、状態は同じで、要約・要求・成果物だけが変わった確認。
+	ActivityActionContractUpdate = "contract_update"
+)
+
 // 作業ログ（entity=followup）の action。create はフォローアップを書いた記録で、
 // ほかの 3 つが済み・捨てた・課題に上げた記録。
 const (

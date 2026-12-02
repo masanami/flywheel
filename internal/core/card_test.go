@@ -382,7 +382,9 @@ func TestDeriveCard_CycleOnlyDiscrepancyNotCounted(t *testing.T) {
 	}{
 		{"cycle only", []DiscrepancyKind{cycle}, false},
 		{"cycle mixed", []DiscrepancyKind{DiscrepancyKindUpstreamClosed, cycle}, true},
-		{"cycle first then other", []DiscrepancyKind{cycle, DiscrepancyKindUpstreamUpdated}, true},
+		{"cycle first then other", []DiscrepancyKind{cycle, DiscrepancyKindUpstreamCommented}, true},
+		// 単独では数えない理由（更新日時だけの変化・循環）の組み合わせも数えない（#1484）。
+		{"cycle and updated-at only", []DiscrepancyKind{DiscrepancyKindUpstreamUpdated, cycle}, false},
 		{"empty kinds", nil, true},
 		{"merged_unapproved", []DiscrepancyKind{DiscrepancyKindMergedUnapproved}, true},
 	}

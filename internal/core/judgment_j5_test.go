@@ -600,7 +600,7 @@ func TestVerifyAutoJ5_InvalidOutputs_BecomeInvalidOutputAndLeaveTheChallenge(t *
 			if res.Items[0].Result != RunResultInvalidOutput || res.Items[0].Outcome != "" || res.Items[0].Status != nil {
 				t.Errorf("item = %+v", res.Items[0])
 			}
-			if runs := f.j5Runs(t); len(runs) != 1 || runs[0].Result != RunResultInvalidOutput {
+			if runs := f.j5Runs(t); len(runs) != 2 || runs[0].Result != RunResultInvalidOutput || runs[1].Result != RunResultInvalidOutput {
 				t.Errorf("runs = %+v", runs)
 			}
 			if after := f.detail(t, "C-1"); after.Status != StatusVerifying || after.Version != before.Version {

@@ -1,0 +1,178 @@
+# Codex版。独立した3観点の批評と、上限付きの修正・再批評。
+# Codexは読み取り専用。下書きの更新のみruntimeが行う。
+schema: harness.workflow/v1
+id: spec-draft-codex
+description: 仕様の下書きを書き、3 つの観点で批評して直し、残った問いを返す
+inputs:
+  draft_file:   { type: string, required: true }   # 下書きのファイルの名前（作業ディレクトリから見た名前）
+  brief_file:   { type: string, required: true }   # 下書きづくりの文面のファイルの場所
+  brief_dir:    { type: string, required: true }   # 文面のファイルの置き場（読める場所として足す）
+  repo_dir:     { type: string, required: true }   # 対象のリポジトリの元のクローンの場所（読むだけ。読める場所として足す）
+  base_path:    { type: string }                   # 置き換える元の文書の、リポジトリの中の相対のパス（新しい文書なら無し）
+  challenge_id: { type: string, required: true }
+models:
+  main: gpt-6.2-sol
+efforts:
+  main: xhigh
+limits:
+  budget_usd: 15                  # Claude版と同じ既定の実行上限（実モデルでの調整は今後）
+  corrections: 2
+facts:
+  spec_questions: [$steps.critique.questions, $steps.final-questions.questions]
+  spec_step_summary: [$steps.write.summary, $steps.testability.summary, $steps.consistency.summary, $steps.implementability.summary, $steps.critique.summary, $steps.fix.summary, $steps.final-questions.summary]
+steps:
+  write:
+    kind: llm
+    engine: codex
+    prompt: prompts/spec-draft-codex-write.md
+    model: $models.main
+    effort: $efforts.main
+    session: new
+    add_dirs: [ $inputs.repo_dir, $inputs.brief_dir ]
+    with:
+      draft_file: $inputs.draft_file
+      brief_file: $inputs.brief_file
+      repo_dir: $inputs.repo_dir
+      base_path: $inputs.base_path
+      challenge_id: $inputs.challenge_id
+    output: schemas/spec-draft-codex-write.json
+    budget_usd: 10
+    timeout: 30m
+    on:
+      ok: testability
+      failure: { fail: write_failed }
+  testability:
+    kind: llm
+    engine: codex
+    prompt: prompts/spec-draft-codex-review.md
+    model: $models.main
+    effort: $efforts.main
+    session: new
+    add_dirs: [ $inputs.repo_dir, $inputs.brief_dir ]
+    with:
+      draft_file: $inputs.draft_file
+      brief_file: $inputs.brief_file
+      repo_dir: $inputs.repo_dir
+      base_path: $inputs.base_path
+      challenge_id: $inputs.challenge_id
+      focus: acceptance-criteria-testability
+    output: schemas/spec-draft-codex-review.json
+    budget_usd: 3
+    timeout: 15m
+    on:
+      ok: consistency
+      failure: { fail: critique_failed }
+  consistency:
+    kind: llm
+    engine: codex
+    prompt: prompts/spec-draft-codex-review.md
+    model: $models.main
+    effort: $efforts.main
+    session: new
+    add_dirs: [ $inputs.repo_dir, $inputs.brief_dir ]
+    with:
+      draft_file: $inputs.draft_file
+      brief_file: $inputs.brief_file
+      repo_dir: $inputs.repo_dir
+      base_path: $inputs.base_path
+      challenge_id: $inputs.challenge_id
+      focus: internal-consistency
+    output: schemas/spec-draft-codex-review.json
+    budget_usd: 3
+    timeout: 15m
+    on:
+      ok: implementability
+      failure: { fail: critique_failed }
+  implementability:
+    kind: llm
+    engine: codex
+    prompt: prompts/spec-draft-codex-review.md
+    model: $models.main
+    effort: $efforts.main
+    session: new
+    add_dirs: [ $inputs.repo_dir, $inputs.brief_dir ]
+    with:
+      draft_file: $inputs.draft_file
+      brief_file: $inputs.brief_file
+      repo_dir: $inputs.repo_dir
+      base_path: $inputs.base_path
+      challenge_id: $inputs.challenge_id
+      focus: downstream-implementability
+    output: schemas/spec-draft-codex-review.json
+    budget_usd: 3
+    timeout: 15m
+    on:
+      ok: critique
+      failure: { fail: critique_failed }
+  critique:
+    kind: llm
+    engine: codex
+    prompt: prompts/spec-draft-codex-triage.md
+    model: $models.main
+    effort: $efforts.main
+    session: new
+    add_dirs: [ $inputs.repo_dir, $inputs.brief_dir ]
+    with:
+      draft_file: $inputs.draft_file
+      brief_file: $inputs.brief_file
+      repo_dir: $inputs.repo_dir
+      base_path: $inputs.base_path
+      challenge_id: $inputs.challenge_id
+      testability: $steps.testability.findings
+      consistency: $steps.consistency.findings
+      implementability: $steps.implementability.findings
+      final: "false"
+    output: schemas/spec-draft-codex-triage.json
+    budget_usd: 3
+    timeout: 15m
+    on:
+      ok: { done: drafted }
+      fix: { goto: fix, limit: corrections, exhausted: final-questions }
+      failure: { fail: critique_failed }
+  fix:
+    kind: llm
+    engine: codex
+    prompt: prompts/spec-draft-codex-fix.md
+    model: $models.main
+    effort: $efforts.main
+    session: new
+    add_dirs: [ $inputs.repo_dir, $inputs.brief_dir ]
+    with:
+      draft_file: $inputs.draft_file
+      brief_file: $inputs.brief_file
+      repo_dir: $inputs.repo_dir
+      base_path: $inputs.base_path
+      challenge_id: $inputs.challenge_id
+      fixes: $steps.critique.fixes
+      unresolved_questions: $steps.critique.questions
+    output: schemas/spec-draft-codex-write.json
+    budget_usd: 10
+    timeout: 30m
+    on:
+      ok: testability
+      failure: { fail: critique_failed }
+  final-questions:
+    kind: llm
+    engine: codex
+    prompt: prompts/spec-draft-codex-triage.md
+    model: $models.main
+    effort: $efforts.main
+    session: new
+    add_dirs: [ $inputs.repo_dir, $inputs.brief_dir ]
+    with:
+      draft_file: $inputs.draft_file
+      brief_file: $inputs.brief_file
+      repo_dir: $inputs.repo_dir
+      base_path: $inputs.base_path
+      challenge_id: $inputs.challenge_id
+      testability: $steps.testability.findings
+      consistency: $steps.consistency.findings
+      implementability: $steps.implementability.findings
+      final: "true"
+    output: schemas/spec-draft-codex-triage.json
+    budget_usd: 3
+    timeout: 15m
+    on:
+      ok: { done: drafted }
+      fix: { fail: critique_failed }
+      failure: { fail: critique_failed }

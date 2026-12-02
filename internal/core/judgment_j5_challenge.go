@@ -182,12 +182,12 @@ func challengeCheckNotMetQuestion(v *j5ValidatedOutput) string {
 
 // finalizeJ5ChallengeOutput は課題の単位の確かめの出力を書く。満たした・判断できない・不正な出力は見直し前と同じ（finalizeJ5Output）。満たしていないは
 // applyJ5ChallengeNotMet。
-func (s *Store) finalizeJ5ChallengeOutput(ctx context.Context, runIDDisplay, challengeIDDisplay string, structured []byte, vh *j5VerifiedHeads, agent *AgentDeclaration) (outcome string, status *string, result RunResult, err error) {
+func (s *Store) finalizeJ5ChallengeOutput(ctx context.Context, runIDDisplay, challengeIDDisplay string, challengeVersion int, structured []byte, vh *j5VerifiedHeads, agent *AgentDeclaration) (outcome string, status *string, result RunResult, err error) {
 	v, ok := validateJ5Output(structured)
 	if !ok || v.Verdict != J5VerdictNotMet {
-		return s.finalizeJ5Output(ctx, runIDDisplay, challengeIDDisplay, structured, vh, agent)
+		return s.finalizeJ5Output(ctx, runIDDisplay, challengeIDDisplay, challengeVersion, structured, vh, agent)
 	}
-	mapped, err := s.applyJ5ChallengeNotMet(ctx, runIDDisplay, challengeIDDisplay, v, vh)
+	mapped, err := s.applyJ5ChallengeNotMet(ctx, runIDDisplay, challengeIDDisplay, challengeVersion, v, vh)
 	if err != nil {
 		return "", nil, "", err
 	}
@@ -200,10 +200,10 @@ func (s *Store) finalizeJ5ChallengeOutput(ctx context.Context, runIDDisplay, cha
 }
 
 // applyJ5ChallengeNotMet は、課題の単位の確かめが満たしていないとき、1 つの遷移（保留 T11）で、反映の操作を閉じ、課題を着手中へ戻して保留にする
-// （保留の理由は challenge_check_not_met・回答で戻る先は着手中・どのタスクにも結び付けない）。課題が検証中でなければ書かず、mapped=false。
-func (s *Store) applyJ5ChallengeNotMet(ctx context.Context, runIDDisplay, challengeIDDisplay string, v *j5ValidatedOutput, vh *j5VerifiedHeads) (mapped bool, err error) {
+// （保留の理由は challenge_check_not_met・回答で戻る先は着手中・どのタスクにも結び付けない）。課題が検証中でないか検証開始時と版が違えば書かず、mapped=false。
+func (s *Store) applyJ5ChallengeNotMet(ctx context.Context, runIDDisplay, challengeIDDisplay string, challengeVersion int, v *j5ValidatedOutput, vh *j5VerifiedHeads) (mapped bool, err error) {
 	_, err = s.transitionAsInvoker(ctx, runIDDisplay, challengeIDDisplay, OpHold, func(ctx context.Context, tc *transitionCtx) error {
-		if tc.current.Status != StatusVerifying {
+		if tc.current.Status != StatusVerifying || tc.current.Version != challengeVersion {
 			return errReconcileNotEligible
 		}
 		mapped = true

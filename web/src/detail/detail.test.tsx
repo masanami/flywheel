@@ -46,6 +46,7 @@ const BASE = "/api/v1/workspaces/alpha";
 const XSS = "<script>alert(1)</script>";
 
 const task = (p: Partial<TreeTask> & { key: string }): TreeTask => ({
+  activity: null,
   cost_usd: 0,
   depends_on: [],
   id: null,
@@ -577,6 +578,7 @@ const withChildren = () =>
     ],
     tasks: [
       {
+        activity: null,
         added: null,
         covers: [],
         lands_spec: false,
@@ -692,6 +694,8 @@ it("AC-253 #808: 前提・親・子のどれも無く、この課題を前提に
 
 it("AC-254 #808: 不可逆操作がある課題の詳細に、その種類と状態が出る", async () => {
   const op = {
+    approval_blocked_reason: null,
+    approvable: true,
     approved_head: null,
     challenge_id: "C-1",
     closed_at: null,
@@ -725,6 +729,8 @@ it("#933: 不可逆操作の状態 closed は「終了」と出て、closed は�
     show({
       operations: [
         {
+          approval_blocked_reason: null,
+          approvable: true,
           approved_head: null,
           challenge_id: "C-1",
           closed_at: null,
@@ -756,6 +762,8 @@ it("#933: 不可逆操作の状態 closed は「終了」と出て、closed は�
 
 it("#798: 不可逆操作の行に、参照（ref）があるときは文字で添える（リンクにしない）。無いときは出さない", async () => {
   const op = {
+    approval_blocked_reason: null,
+    approvable: true,
     approved_head: null,
     challenge_id: "C-1",
     closed_at: null,
@@ -1072,6 +1080,10 @@ it("AC-127: 課題の詳細に、通したコンフリクトの解消の件数�
     }),
   );
   const box = q(root).getByTestId("conflict-fixes");
+  expect(
+    q(box).getByRole("heading", { level: 3, name: /通したコンフリクトの解消/ })
+      .tagName,
+  ).toBe("H3");
   expect(q(box).getByTestId("conflict-fixes-count").textContent).toBe("2");
   const rows = q(box).getAllByTestId("conflict-fix");
   expect(rows[0]?.textContent).toContain("統合先（T-9）");
@@ -1085,6 +1097,42 @@ it("AC-128: 通したコンフリクトの解消が 0 件なら、課題の詳�
 });
 
 // 画面のボタンで選ぶだけの回答（区切り S4d-2 の T5）。課題の詳細の待ちの所の、保留ごとの枠。
+it("保留のAI報告の提案と実際に答えられる操作を区別する", async () => {
+  const { root } = await open(
+    show({
+      actions: ["answer_question"],
+      holds: [
+        hold({
+          question:
+            "判断に必要な報告:\n\n> 対象外の画面にも不具合がある。\n> 案A: 今回直す。\n> 案B: 別タスクにする。\n> 推奨: 案A（再発防止）。\n\nfollow-decision に具体的な指示を添える。\n\n操作の詳細: design-deviation",
+          options: [
+            {
+              id: "o1",
+              label: "follow-decision",
+              description: "",
+              button: true,
+            },
+            { id: "o2", label: "abort", description: "", button: true },
+          ],
+          check: "decision",
+        }),
+      ],
+    }),
+  );
+  const question = q(root).getByTestId("hold-question");
+  const report = question.querySelector("blockquote");
+  expect(report).toHaveTextContent("案A: 今回直す。");
+  expect(report).toHaveTextContent("推奨: 案A（再発防止）。");
+  expect(question.textContent?.indexOf("推奨")).toBeLessThan(
+    question.textContent?.indexOf("design-deviation") ?? 0,
+  );
+  expect(
+    q(root)
+      .getAllByTestId("hold-option-button")
+      .map((button) => button.textContent),
+  ).toEqual(["follow-decision", "abort"]);
+});
+
 const buttonOpts = [
   { id: "a", label: "案 A", description: "A の説明", button: true },
   { id: "b", label: "案 B", description: "", button: true },
@@ -1230,6 +1278,7 @@ it("AC-147・AC-148 #1182: スーパーバイザーが関わった保留の枠�
 
 // 足されたタスクの印・スーパーバイザーの記録・足す依頼（区切り S4d-2 の T8）。
 const fullTask = (id: string, p: Partial<Task> = {}): Task => ({
+  activity: null,
   added: null,
   covers: [],
   lands_spec: false,

@@ -97,9 +97,10 @@ func approveHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig, start Cy
 			cyc  core.CycleStartReason
 			path string
 		)
+		at := now() // カード・ツリー・タスクの稼働は同じ時刻の基準で導く
 		err := readForCards(ctx, fleet, r.PathValue("name"), func(st *core.Store) error {
 			var err error
-			d, runs, tree, read, err = approveAndRead(ctx, st, id, version, now(), cfg)
+			d, runs, tree, read, err = approveAndRead(ctx, st, id, version, at, cfg)
 			if err != nil {
 				return err
 			}
@@ -116,7 +117,8 @@ func approveHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig, start Cy
 			cyc = startDecidedCycle(path, core.CycleTriggerApprove, start)
 		}
 		ov := read.resolve(ctx, checks)
-		writeJSON(w, http.StatusOK, view.WithCycle{Body: view.FromApprovedChallengeDetailCard(d, runs.Derive(d.Challenge, ov, now()), tree), Cycle: view.FromCycleStartReason(cyc)})
+		runs.ApplyTaskActivities(d.Tasks, at)
+		writeJSON(w, http.StatusOK, view.WithCycle{Body: view.FromApprovedChallengeDetailCard(d, runs.Derive(d.Challenge, ov, at), tree), Cycle: view.FromCycleStartReason(cyc)})
 	}
 }
 

@@ -342,7 +342,9 @@ it("AC-140: 構造の図に承認待ち・回答待ちの件数が出る（承�
           ch("C-3", "awaiting_human"),
           ch("C-4", "awaiting_human"),
         ],
-        operations: [{ id: "O-1", challenge_id: "C-2", summary: "x" }],
+        operations: [
+          { id: "O-1", challenge_id: "C-2", summary: "x", approvable: true },
+        ],
       },
     },
   });

@@ -107,6 +107,8 @@ type Task struct {
 	SpentUSD        float64
 	// Detail は委譲先の実行・成果物・値・検証・統合先へ入れる進み。課題の詳細（GetChallenge）だけが埋める。
 	Detail TaskDetail
+	// Activity は着手済み（in_progress・verifying）のタスクの、いま実際に動いているかの導出（それ以外は nil）。課題の詳細（GetChallenge）だけが埋める。
+	Activity *TaskActivity
 	// Added は、計画の後に足されたタスクの印（task.addition_id が指す足す依頼から作る）。計画の承認で作ったタスクは nil。
 	// 課題の詳細（GetChallenge）だけが埋める。
 	Added *TaskAdded

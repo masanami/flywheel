@@ -154,6 +154,23 @@ func (l *Launcher) runContractCommand(ctx context.Context, in core.ContractLaunc
 	if lookErr != nil {
 		return core.ContractLaunchOutput{Result: core.RunResultLaunchFailed, ErrorSummary: lookErr.Error()}, nil
 	}
+	// 実行ファイルの解決エラーと、実際に使う作業ディレクトリの確認エラーを分ける。
+	// 空なら cmd.Dir の既定の扱いのまま。Stat はディレクトリへのシンボリックリンクも許す。
+	if in.WorkDir != "" {
+		info, err := os.Stat(in.WorkDir)
+		var detail string
+		switch {
+		case os.IsNotExist(err):
+			detail = fmt.Sprintf("作業ディレクトリ %q が存在しません。指定したパスにクローンを用意するか、宣言のパスを修正してください。", in.WorkDir)
+		case err != nil:
+			detail = fmt.Sprintf("作業ディレクトリ %q を確認できません: %v", in.WorkDir, err)
+		case !info.IsDir():
+			detail = fmt.Sprintf("作業ディレクトリ %q はディレクトリではありません。", in.WorkDir)
+		}
+		if detail != "" {
+			return core.ContractLaunchOutput{Result: core.RunResultLaunchFailed, ErrorSummary: detail}, nil
+		}
+	}
 	timeout := time.Duration(in.TimeoutSec) * time.Second
 	if timeout <= 0 {
 		timeout = defaultInvokeTimeout * time.Second

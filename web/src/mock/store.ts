@@ -183,6 +183,8 @@ const op = (
   state: string,
   summary: string,
 ): Operation => ({
+  approval_blocked_reason: null,
+  approvable: state === "pending",
   approved_head: null,
   challenge_id,
   closed_at: null,
@@ -858,6 +860,18 @@ export function seed(): Record<string, MockWorkspace> {
           started_at: iso(30),
           cost_usd: 1.25,
         }),
+        // 変化の無かった状態確認（#1482）。印付きの連続した 3 件は、経緯で 1 件に束ねる。
+        ...[0, 1, 2].map((i) =>
+          run(`R-2${i}`, "C-28", {
+            kind: "contract",
+            started_at: iso(400 - i * 5),
+            ended_at: iso(400 - i * 5),
+            result: "succeeded",
+            cost_usd: 0,
+            contract_run_id: 1,
+            observation_unchanged: true,
+          }),
+        ),
         run("R-17", "C-28", {
           kind: "delegate",
           task_id: "T-42",
@@ -1068,6 +1082,8 @@ const HUMAN_STATES = [
 
 // 区分の型（labels.ts の DiscrepancyKind）から引く。型の無い文字列で書かない。
 const CYCLE_KIND: DiscrepancyKind = "dependency_cycle";
+// 更新日時だけの変化（確認用の通知）。印と review_discrepancy に数えない（core の NotificationOnly と同じ）。
+const NOTIFICATION_KIND: DiscrepancyKind = "upstream_updated";
 
 // 人間対応待ちで、いま開いている保留の種類が親が直接行う（core の listParentAgentChallenges と同じ規則）。
 export function isParentAgent(m: MockChallenge): boolean {
@@ -1081,7 +1097,8 @@ export function cardOf(m: MockChallenge): Card {
   // 種類が dependency_cycle だけの食い違いは印と review_discrepancy に数えない（M45H19。core と同じ）。
   const disc =
     f.discrepancy !== undefined &&
-    (f.discrepancy.length === 0 || f.discrepancy.some((k) => k !== CYCLE_KIND));
+    (f.discrepancy.length === 0 ||
+      f.discrepancy.some((k) => k !== CYCLE_KIND && k !== NOTIFICATION_KIND));
   const modifiers: string[] = [];
   if (f.running) modifiers.push("running");
   if (f.unresponsive) modifiers.push("unresponsive");
@@ -1101,6 +1118,7 @@ export function cardOf(m: MockChallenge): Card {
   if (disc) actions.push("review_discrepancy");
   if (f.slot) actions.push("clear_slot");
   return {
+    activity: null,
     context: m.context,
     headline: m.headline,
     modifiers,
@@ -1258,6 +1276,10 @@ export function statusOf(w: MockWorkspace): StatusResponse {
                 ...(m.flags.discrepancy.length > 0 &&
                 m.flags.discrepancy.every((k) => k === CYCLE_KIND)
                   ? { cycle_only: true }
+                  : {}),
+                ...(m.flags.discrepancy.length > 0 &&
+                m.flags.discrepancy.every((k) => k === NOTIFICATION_KIND)
+                  ? { notification_only: true }
                   : {}),
               },
             ]

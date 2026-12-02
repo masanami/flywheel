@@ -95,3 +95,42 @@ test("AC-109・AC-110・AC-114 #1184: 偽のデータで、チェックを付け
   );
   expect(overflow).toBeLessThanOrEqual(0);
 });
+
+test("#1484: 偽のデータで、「いま進められること」は判断が必要・対応が進行中・確認用の通知の 3 区分に分かれる", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/now");
+  await expect(
+    page.getByRole("heading", { name: /あなたの判断が必要/ }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "対応が進行中" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "確認用の通知" }),
+  ).toBeVisible();
+});
+
+test("#1484: 偽のデータで、更新日時だけの変化は「取り込み元が更新されました」として通知に出て、判断待ちには出ない", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/now");
+  const notices = page.getByTestId("source-updated-list");
+  await expect(notices).toBeVisible();
+  await expect(notices).toContainText("取り込み元が更新されました");
+  await expect(notices).toContainText("判断は不要");
+  // 更新日時だけの取り込み元は通知の 1 件で、判断待ちの「取り込み元の確認」の行には数えない。
+  await expect(notices.locator("li")).toHaveCount(1);
+  await expect(
+    page.getByTestId("waiting-list").locator('[data-kind="discrepancy"]'),
+  ).toHaveCount(2);
+});
+
+test("#1484: 偽のデータで、新しいコメントのある取り込み元は、判断待ちに内容を言葉で示して出る", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/now");
+  await expect(page.getByTestId("waiting-list")).toContainText(
+    "取り込み元に新しいコメントがあります",
+  );
+});

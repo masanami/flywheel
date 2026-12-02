@@ -26,7 +26,9 @@ import type {
   NeedsHumanResponse,
   NoticesResponse,
   QuestionsResponse,
+  RunObservationGroup,
   RunReportResponse,
+  RunsResponse,
   ShowCardResponse,
   StatusResponse,
   TreeResponse,
@@ -110,6 +112,12 @@ export interface ReadApi {
   challengeSpec(name: string, id: string): Promise<ChallengeSpecResponse>;
   log(name: string, id: string): Promise<LogResponse>;
   runReport(name: string, runId: string): Promise<RunReportResponse>;
+  // 束ねた状態確認の中身（課題の詳細の observation_groups の 1 要素を開く）。
+  observedRuns(
+    name: string,
+    challengeId: string,
+    group: RunObservationGroup,
+  ): Promise<RunsResponse>;
   needsHuman(): Promise<NeedsHumanResponse>;
   questions(): Promise<QuestionsResponse>;
   // 起きたことの知らせ（新しい順に、直近の 20 件まで）。
@@ -207,6 +215,19 @@ const readApi: ReadApi = {
     get<RunReportResponse>(
       `${ws(name)}/runs/${encodeURIComponent(runId)}/report`,
     ),
+  observedRuns: (name, challengeId, g) => {
+    const q = new URLSearchParams({
+      challenge: challengeId,
+      observed_first: g.first_run_id,
+      observed_last: g.last_run_id,
+    });
+    if (g.contract_run_id !== null) {
+      q.set("contract_run", String(g.contract_run_id));
+    } else if (g.task_id !== null) {
+      q.set("task", g.task_id);
+    }
+    return get<RunsResponse>(`${ws(name)}/runs?${q.toString()}`);
+  },
   needsHuman: () => get<NeedsHumanResponse>("/api/v1/needs-human"),
   questions: () => get<QuestionsResponse>("/api/v1/questions"),
   notices: (name) => get<NoticesResponse>(`${ws(name)}/notices`),
@@ -300,6 +321,7 @@ export const api: ApiClient = {
   challengeSpec: (n, id) => impl.challengeSpec(n, id),
   log: (n, id) => impl.log(n, id),
   runReport: (n, r) => impl.runReport(n, r),
+  observedRuns: (n, c, g) => impl.observedRuns(n, c, g),
   needsHuman: () => impl.needsHuman(),
   questions: () => impl.questions(),
   notices: (n) => impl.notices(n),
