@@ -63,6 +63,7 @@ const task = (
   id: string,
   title: string,
 ): ShowCardResponse["tasks"][number] => ({
+  activity: null,
   added: null,
   covers: [],
   lands_spec: false,
