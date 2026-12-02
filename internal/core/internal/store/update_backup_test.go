@@ -158,3 +158,29 @@ func TestVerifyUpdateImageAcceptsFutureSchemaWithDifferentTables(t *testing.T) {
 		t.Fatal("wrong schema accepted")
 	}
 }
+
+// 待ち（レビュー・回答・予算の待ち）の委譲も終わっていない作業として扱う。
+func TestInspectUpdateRejectsWaitingDelegation(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "live.db")
+	db, err := Open(path, prodMigrations(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	insertChallenge(t, db, "t")
+	if err := db.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`INSERT INTO run (kind, challenge_id, challenge_version, session_id, pid, host, heartbeat_at, started_at, ended_at, result, max_budget_usd, budget_bucket)
+			VALUES ('contract', 1, 1, 's', 1, 'h', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:01.000Z', 'success', 1, 'impl')`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`INSERT INTO contract_run (challenge_id, connector_id, external_run_id, start_run_id, state, summary, cost_usd, max_budget_usd, started_at, observed_at)
+			VALUES (1, 'tool', 'ext-1', 1, 'waiting', 'レビュー待ち', 0, 5000000, '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')`)
+		return err
+	}); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	if _, err := InspectUpdate(ctx, path); !errors.Is(err, ErrUpdateActive) {
+		t.Fatalf("waiting delegation accepted: %v", err)
+	}
+}

@@ -92,6 +92,18 @@ func runUpdate(a Args) (any, error) {
 	return textOutput{json: result, text: text}, nil
 }
 
+// commandLeaseError は更新以外のコマンドが共通インストールの排他を取れなかったときの誤り。
+// 更新の失敗とは別の文言にする（更新を試みたのではないため）。
+func commandLeaseError(err error, serve bool) *Error {
+	if !errors.Is(err, core.ErrUpdateInUse) {
+		return NewError(CodeInternalError, err.Error())
+	}
+	if serve {
+		return NewError(CodeConflict, fmt.Sprintf("Web サーバーを起動できません。同じインストールの Web サーバーがすでに動いているか（共通のバイナリでは 1 つだけ起動できる）、更新中です: %v", err))
+	}
+	return NewError(CodeConflict, fmt.Sprintf("Flywheel の更新中のため実行できません。更新が終わった後に再実行してください: %v", err))
+}
+
 func updateCLIError(err error) *Error {
 	if errors.Is(err, core.ErrUpdateInUse) || errors.Is(err, core.ErrUpdateWorkspaceActive) {
 		return NewError(CodeConflict, fmt.Sprintf("Flywheel が使用中のため更新できません。作業が終了した後に再実行してください: %v", err))

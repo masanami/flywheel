@@ -62,7 +62,7 @@ func inspectUpdate(ctx context.Context, db *sql.DB) (int, error) {
 		{4, "SELECT EXISTS (SELECT 1 FROM cycle WHERE ended_at IS NULL)", "cycle"},
 		{4, "SELECT EXISTS (SELECT 1 FROM run WHERE result IS NULL)", "run"},
 		{4, "SELECT EXISTS (SELECT 1 FROM lock)", "cycle lock"},
-		{19, "SELECT EXISTS (SELECT 1 FROM contract_run WHERE state = 'running')", "delegation"},
+		{19, "SELECT EXISTS (SELECT 1 FROM contract_run WHERE ended_at IS NULL)", "delegation"},
 		{32, "SELECT EXISTS (SELECT 1 FROM chat_message WHERE state = 'replying')", "chat reply"},
 		{41, "SELECT EXISTS (SELECT 1 FROM chat_prompt WHERE state = 'pending')", "chat prompt"},
 	} {

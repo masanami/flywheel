@@ -115,7 +115,7 @@ func runWithDeps(rawArgs []string, stdin io.Reader, stdout, stderr io.Writer, co
 				parsed.InstallationLease, err = parsed.Installation.AcquireCommandLease()
 			}
 			if err != nil {
-				return failErr(stderr, jsonMode, updateCLIError(err))
+				return failErr(stderr, jsonMode, commandLeaseError(err, cmd.Path[0] == "serve"))
 			}
 			defer func() { _ = parsed.InstallationLease.Close() }()
 		}

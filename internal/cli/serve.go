@@ -54,7 +54,7 @@ func runServe(a Args) (any, error) {
 		managedCommit = v.Commit
 		control, err = listenManagedUpdateControl(a.Installation, handoff.serverFD)
 		if err != nil {
-			return nil, updateCLIError(err)
+			return nil, commandLeaseError(err, true)
 		}
 		defer control.close()
 		updateRequests = control.requests
