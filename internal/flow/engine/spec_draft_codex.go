@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/masanami/flywheel/internal/flow/runstate"
 )
 
 // The Codex spec-draft steps are read-only. Only the runtime may write the
@@ -19,11 +22,12 @@ import (
 const specDraftCodexWorkflow = "spec-draft-codex"
 
 type draftSnapshot struct {
-	root *os.Root
-	name string
-	info os.FileInfo
-	data []byte
-	base *draftSnapshot
+	root        *os.Root
+	name        string
+	info        os.FileInfo
+	data        []byte
+	base        *draftSnapshot
+	savedSHA256 string
 }
 
 func snapshotDraft(dir string, rawName json.RawMessage) (*draftSnapshot, error) {
@@ -44,11 +48,11 @@ func snapshotDraft(dir string, rawName json.RawMessage) (*draftSnapshot, error) 
 	return d, nil
 }
 
-// If there is no draft yet but the request updates a specification, use
-// its exact bytes as the base. Codex can describe only the changed passages
-// rather than regenerating a possibly very large existing document.
+// Always snapshot the original specification, even if a draft already
+// exists. Its version must stay fixed across all reviews and corrections.
+// Only a new draft uses these bytes as the source of passage edits.
 func (d *draftSnapshot) snapshotBase(rawRepoDir, rawBasePath json.RawMessage) error {
-	if d.info != nil || len(rawBasePath) == 0 {
+	if len(rawBasePath) == 0 {
 		return nil
 	}
 	var repoDir, basePath string
@@ -145,7 +149,7 @@ func (d *draftSnapshot) save(output json.RawMessage) error {
 	}
 	content := v.Markdown
 	source := d
-	if d.base != nil {
+	if d.info == nil && d.base != nil {
 		source = d.base
 	}
 	if source.info != nil {
@@ -198,5 +202,25 @@ func (d *draftSnapshot) save(output json.RawMessage) error {
 	if err := d.root.Rename(tmp, d.name); err != nil {
 		return fmt.Errorf("replace draft_file: %w", err)
 	}
+	d.savedSHA256 = draftSHA256([]byte(content))
 	return nil
+}
+
+func draftSHA256(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// version is computed solely by the runtime, never by the model. A saved
+// draft is identified by the bytes we actually wrote, not by a later read
+// which might have observed someone else's edits.
+func (d *draftSnapshot) version() runstate.SpecDraftVersion {
+	v := runstate.SpecDraftVersion{DraftSHA256: d.savedSHA256}
+	if d.info != nil && v.DraftSHA256 == "" {
+		v.DraftSHA256 = draftSHA256(d.data)
+	}
+	if d.base != nil {
+		v.BaseSHA256 = draftSHA256(d.base.data)
+	}
+	return v
 }

@@ -1110,7 +1110,8 @@ type AnswerRequest struct {
 	HoldQuestion       string
 	HoldOptions        []HoldOption
 	HoldOptionRequired bool
-	// Agent・Conn は、足す依頼の保留で「足す」を選んだとき、保存した出力を検査する宣言（nil なら core が作業ディレクトリの宣言を読む）。
+	// Agent・Conn は、足す依頼の保留で保存した出力を検査するとき、および Codex の仕様下書きの明示承認で元文書を確かめる宣言
+	// （nil なら core が作業ディレクトリの宣言を読む）。
 	Agent *AgentDeclaration
 	Conn  *ConnectorsDeclaration
 	// Items は下書きの問いの保留への問いごとの答え。選択肢 answer と一緒のときだけ受ける（ほかの保留・選択肢と一緒なら ErrValidation）。
@@ -1238,6 +1239,13 @@ func (s *Store) ExecuteAnswer(ctx context.Context, req AnswerRequest, att Attest
 			return err
 		}
 		if spec != nil {
+			if *chosenOption == specDraftOptionProceed {
+				var err error
+				specReply.BaseSHA256, err = s.ownerSpecDraftBaseVersion(ctx, tc.tx, tc.id, spec, req)
+				if err != nil {
+					return err
+				}
+			}
 			if err := applySpecDraftAnswer(ctx, tc, spec, *chosenOption, specReply); err != nil {
 				return err
 			}

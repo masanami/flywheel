@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/masanami/flywheel/internal/flow/assets"
 	"github.com/masanami/flywheel/internal/flow/runstate"
@@ -46,6 +47,11 @@ var draftBlocker = map[string]any{"section": "受入基準", "quote": "二つの
 // Each invocation must open a new thread with no external tools or write access.
 func runCodexDraft(t *testing.T, draftName string, budget float64, answers ...any) (*runstate.State, string) {
 	t.Helper()
+	return runCodexDraftWithChange(t, draftName, budget, "", answers...)
+}
+
+func runCodexDraftWithChange(t *testing.T, draftName string, budget float64, change string, answers ...any) (*runstate.State, string) {
+	t.Helper()
 	dir := t.TempDir()
 	work := filepath.Join(dir, "specs")
 	repo := filepath.Join(dir, "repo")
@@ -69,7 +75,7 @@ func runCodexDraft(t *testing.T, draftName string, budget float64, answers ...an
 		t.Fatal(err)
 	}
 	inputs := map[string]json.RawMessage{}
-	for k, v := range map[string]string{"draft_file": draftName, "repo_dir": repo, "brief_file": filepath.Join(dir, "brief.md"), "brief_dir": dir, "challenge_id": "C-1"} {
+	for k, v := range map[string]string{"draft_file": draftName, "repo_dir": repo, "brief_file": filepath.Join(dir, "brief.md"), "brief_dir": dir, "challenge_id": "C-1", "base_path": "source.md"} {
 		inputs[k], _ = json.Marshal(v)
 	}
 	var responses strings.Builder
@@ -85,11 +91,15 @@ func runCodexDraft(t *testing.T, draftName string, budget float64, answers ...an
 		t.Fatal(err)
 	}
 	t.Setenv("FAKE_SPEC_DIR", dir)
+	t.Setenv("FAKE_SPEC_CHANGE", change)
 	script := `#!/bin/sh
 set -eu
 n=0
 if test -f "$FAKE_SPEC_DIR/count"; then read -r n < "$FAKE_SPEC_DIR/count"; fi
 n=$((n+1))
+if test "$n" = 2 && test "$FAKE_SPEC_CHANGE" = base; then
+  printf '%s' 'source updated' > "$FAKE_SPEC_DIR/repo/source.md"
+fi
 printf '%s\n' "$n" > "$FAKE_SPEC_DIR/count"
 read -r init
 printf '%s\n' '{"id":1,"result":{}}'
@@ -123,11 +133,34 @@ read -r finish
 		t.Fatal(err)
 	}
 	e.Workspace, e.CodexBin, e.ClaudeBin, e.FailOnBudget = dir, bin, filepath.Join(dir, "must-not-run-claude"), true
+	if change == "betweenDraft" || change == "betweenBase" {
+		// The runtime has saved the draft and is about to record its step
+		// result. Change a file before the next step reads the folded record.
+		changed := false
+		e.Run.Now = func() time.Time {
+			b, err := os.ReadFile(filepath.Join(work, "C-1.md"))
+			if err == nil && string(b) == "new draft" && !changed {
+				changed = true
+				target, content := filepath.Join(work, "C-1.md"), "external edit"
+				if change == "betweenBase" {
+					target, content = filepath.Join(repo, "source.md"), "source updated"
+				}
+				if err := os.WriteFile(target, []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return time.Now()
+		}
+	}
 	st, err := e.Loop(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for path, want := range map[string]string{filepath.Join(work, "C-2.md"): "other draft", filepath.Join(repo, "source.md"): "source"} {
+	source := "source"
+	if change == "base" || change == "betweenBase" {
+		source = "source updated"
+	}
+	for path, want := range map[string]string{filepath.Join(work, "C-2.md"): "other draft", filepath.Join(repo, "source.md"): source} {
 		b, err := os.ReadFile(path)
 		if err != nil || string(b) != want {
 			t.Fatalf("unrelated file changed: %s, %q, %v", path, b, err)
@@ -161,6 +194,32 @@ func TestCodexSpecDraftQuestionsAndReadOnlySteps(t *testing.T) {
 		if s.Engine != "codex" || s.SessionID != fmt.Sprintf("thread-%d", i+1) || !s.CostEstimated || s.CostUSD == nil || *s.CostUSD <= 0 {
 			t.Fatalf("step %d: %+v", i, s)
 		}
+	}
+}
+
+func TestCodexSpecDraftRejectsSourceChangedDuringCritique(t *testing.T) {
+	st, draft := runCodexDraftWithChange(t, "C-1.md", 4, "base", draftEdit("old draft", "new draft"), draftReview(), draftReview(), draftReview(), draftTriage(false))
+	if st.Status != runstate.StatusFailed || draft != "new draft" {
+		t.Fatalf("status=%s reason=%s draft=%q steps=%v", st.Status, st.Reason, draft, steps(st))
+	}
+}
+
+func TestCodexSpecDraftRejectsChangeBetweenSteps(t *testing.T) {
+	for _, change := range []string{"betweenDraft", "betweenBase"} {
+		t.Run(change, func(t *testing.T) {
+			st, draft := runCodexDraftWithChange(t, "C-1.md", 4, change, draftEdit("old draft", "new draft"), draftReview(), draftReview(), draftReview(), draftTriage(false))
+			want := "new draft"
+			if change == "betweenDraft" {
+				want = "external edit"
+			}
+			if st.Status != runstate.StatusFailed || draft != want {
+				t.Fatalf("status=%s reason=%s draft=%q steps=%v", st.Status, st.Reason, draft, steps(st))
+			}
+			got := steps(st)
+			if len(got) != 2 || got[1] != "testability:step_error" {
+				t.Fatalf("unexpected steps: %v", got)
+			}
+		})
 	}
 }
 

@@ -79,11 +79,19 @@ func (e *Engine) executeCodex(ctx context.Context, st *runstate.State, u *runsta
 			return notStarted("step_error", err.Error())
 		}
 		defer draft.close()
-		if step.ID == "write" {
-			if err := draft.snapshotBase(st.Inputs["repo_dir"], st.Inputs["base_path"]); err != nil {
-				return notStarted("step_error", err.Error())
-			}
+		if err := draft.snapshotBase(st.Inputs["repo_dir"], st.Inputs["base_path"]); err != nil {
+			return notStarted("step_error", err.Error())
 		}
+		version := draft.version()
+		if u.SpecDraftVersion != nil {
+			if version != *u.SpecDraftVersion {
+				return notStarted("step_error", "specification or draft changed between Codex steps; refusing stale review")
+			}
+		} else if step.ID != "write" || attempt != 1 {
+			return notStarted("step_error", "spec draft version is missing; start a fresh draft run")
+		}
+		// Record even before starting the provider, to survive interruption.
+		started.SpecDraftVersion = &version
 		if step.ID != "write" && draft.info == nil {
 			return notStarted("step_error", "draft_file is missing")
 		}
@@ -224,6 +232,10 @@ func (e *Engine) executeCodex(ctx context.Context, st *runstate.State, u *runsta
 			if err := draft.save(output); err != nil {
 				return fail("step_error", err.Error())
 			}
+		}
+		if outcome == "ok" {
+			version := draft.version()
+			res.specDraftVersion = &version
 		}
 	}
 	code := 0

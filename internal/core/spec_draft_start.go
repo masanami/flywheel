@@ -355,7 +355,7 @@ func (s *Store) beginSpecDraftRun(ctx context.Context, in DelegateInput, cid int
 
 // prepareSpecDraftStart は、文面のファイルと始める前の元のクローンの一覧を実行の記録の置き場に書き、開始のコマンドの引数と
 // 作業ディレクトリを組み立てる。誤りは開始の失敗として扱う（開始のコマンドは呼ばない）。
-func (s *Store) prepareSpecDraftStart(ctx context.Context, git SlotGit, sc *specDraftStartContext, challengeID, workDir string) ([]string, error) {
+func (s *Store) prepareSpecDraftStart(ctx context.Context, git SlotGit, sc *specDraftStartContext, challengeID, workDir string, codex bool) ([]string, error) {
 	if sc.repo == nil || sc.connector == nil || !slices.Contains(specDraftTargetRepos(&ConnectorsDeclaration{
 		Repos: []ConnectorRepo{*sc.repo}, Connectors: []Connector{*sc.connector}}), sc.repo.Name) {
 		return nil, fmt.Errorf("the repository %q cannot be used for spec drafting in the connectors declaration", sc.draft.Repo)
@@ -386,6 +386,22 @@ func (s *Store) prepareSpecDraftStart(ctx context.Context, git SlotGit, sc *spec
 	if sc.draft.BasePath != nil {
 		basePath = *sc.draft.BasePath
 	}
+	if codex && basePath != "" {
+		previous, err := s.previousDraftBaseVersion(ctx, sc)
+		if err != nil {
+			return nil, err
+		}
+		actual, err := specContentSHA256(repoDir, basePath)
+		if err != nil {
+			return nil, fmt.Errorf("元の仕様書の版を読めません: %w", err)
+		}
+		if previous != "" && actual != previous {
+			return nil, errors.New("元の仕様書が前の下書きづくりから変わりました。最新の仕様書と下書きを確認してください")
+		}
+		if err := os.WriteFile(filepath.Join(runDir, specBaseBeforeFileName), []byte(actual), 0o600); err != nil {
+			return nil, err
+		}
+	}
 	return s.contractCommandArgs(sc.connector, contractCmdSpec, contractFill{ChallengeID: challengeID, Spec: &specContractFill{
 		DraftFile: filepath.Base(sc.draft.Path), BriefFile: briefFile, BriefDir: runDir, RepoDir: repoDir,
 		BasePath: basePath, BudgetMicros: sc.maxMicros,
@@ -400,7 +416,7 @@ func (s *Store) startSpecDraft(ctx context.Context, in DelegateInput, cid int64)
 	}
 	challengeID := formatChallengeID(cid)
 	workDir := filepath.Join(s.workspace, filepath.FromSlash(specDraftDir))
-	command, prepErr := s.prepareSpecDraftStart(ctx, in.Git, sc, challengeID, workDir)
+	command, prepErr := s.prepareSpecDraftStart(ctx, in.Git, sc, challengeID, workDir, in.AgentDecl.PrimaryEngine == "codex")
 	connectorID := ""
 	if sc.connector != nil {
 		connectorID = sc.connector.ID

@@ -219,6 +219,18 @@ func contractFromView(v *runView, note string) contractDoc {
 			d.Facts[k] = val
 		}
 	}
+	// These facts are from the runtime's version record, never model output.
+	if st.Workflow.ID == SpecDraftCodexFlow {
+		delete(d.Facts, "spec_base_sha256")
+		delete(d.Facts, "spec_draft_sha256")
+		if u := st.Unit(mainUnit); u != nil && u.SpecDraftVersion != nil {
+			if d.Facts == nil {
+				d.Facts = map[string]string{}
+			}
+			d.Facts["spec_base_sha256"] = u.SpecDraftVersion.BaseSHA256
+			d.Facts["spec_draft_sha256"] = u.SpecDraftVersion.DraftSHA256
+		}
+	}
 	if !runstate.Terminal(st.Status) {
 		d.RequestedAction = pickAction(st.RunID, v.Waiting)
 	}

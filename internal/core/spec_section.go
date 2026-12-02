@@ -27,6 +27,8 @@ type planAcceptanceCriteria struct {
 	// どちらも持たない一覧は、下書きでないと読む。
 	Draft    bool    `json:"draft"`
 	BasePath *string `json:"base_path"`
+	// Codex の自動下書きが確認した元の文書の版。入れるタスクを起動する前にも照合する。
+	BaseSHA256 string `json:"base_sha256,omitempty"`
 }
 
 // loadPlanAcceptanceCriteria は計画の構造化した出力 spec（空は出力なし）が持つ受入基準の一覧を返す。
