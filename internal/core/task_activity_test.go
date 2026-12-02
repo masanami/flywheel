@@ -169,8 +169,8 @@ func TestTaskActivity_PreviousPlanTaskIsExcluded(t *testing.T) {
 	if activityKind(v.card) != string(TaskActivityAwaitingHuman) || activityKind(v.tree) != string(TaskActivityAwaitingHuman) {
 		t.Fatalf("aggregate must ignore the previous plan's task: card %s tree %s", activityKind(v.card), activityKind(v.tree))
 	}
-	old := readActivityViews(t, f, f.task2, now)
-	if old.detailTask != nil || old.treeTask != nil {
-		t.Fatalf("previous plan's task must have no activity: detail %s tree %s", activityKind(old.detailTask), activityKind(old.treeTask))
+	// 前の版のタスクはツリーのタスクに入らない（loadPlanView）ので、課題の詳細のタスクだけで確かめる。
+	if old := readActivityViews(t, f, f.task2, now); old.detailTask != nil {
+		t.Fatalf("previous plan's task must have no activity: detail %s", activityKind(old.detailTask))
 	}
 }

@@ -310,7 +310,7 @@ func (s *Store) buildTreeNodes(ctx context.Context, tx *sql.Tx, all, picked []Ch
 		}
 	}
 	actions := make([][]CardAction, len(picked))
-	// 課題とタスクの稼働は、カードと同じ材料・同じ now から導く（カードの集約とツリーの集約を食い違わせない）。
+	// 課題とタスクの稼働は、カードと同じ導出の規則・同じ now で、このトランザクションで読んだ材料から導く。
 	activity := make([]*TaskActivity, len(picked))
 	taskActs := make([]map[int64]TaskActivity, len(picked))
 	for i, c := range picked {

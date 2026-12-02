@@ -1961,6 +1961,25 @@ it("#1481: AI のステップと機械の処理を区別して出し、動いて
   expect(rowsOf(sec)[1]?.[1]).toBe("機械の処理中…");
 });
 
+it("#1481: ステップの種類は core の ai だけで決め、kind からは判定しない", async () => {
+  const sec = await openSteps([
+    S({ step: "a", ai: false, kind: "llm" }),
+    S({
+      step: "b",
+      ai: true,
+      kind: "command",
+      state: "running",
+      outcome: null,
+      ended_at: null,
+    }),
+  ]);
+  expect(rowsOf(sec).map((r) => r[5])).toEqual([
+    "機械の処理・終了済み",
+    "AI のステップ・処理中",
+  ]);
+  expect(rowsOf(sec)[1]?.[1]).toBe("AI 稼働中…");
+});
+
 it("#1481: 稼働中のタスクの詳細に、稼働の区分と最終確認の時刻が文言で出る", async () => {
   const { root } = await open(show({ tasks: [T("T-2", { activity: live })] }));
   const badge = within(root).getByTestId("task-activity");

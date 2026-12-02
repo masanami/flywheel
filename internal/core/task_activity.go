@@ -182,16 +182,17 @@ func (src *taskActivitySource) Aggregate(now time.Time) *TaskActivity {
 	return aggregateActivity(list)
 }
 
-// activeTasksCTE は稼働の対象のタスク（最新の計画の版の着手済み）。引数は (状態 2 つ, 課題の内部 ID〔0 は全課題〕を 2 回)。
+// activeTasksCTE は稼働の対象のタスク（最新の計画の版〔ツリーのタスクと同じ MAX(task_plan.version)〕の着手済み）。
+// 引数は (状態 2 つ, 課題の内部 ID)。
 const activeTasksCTE = `WITH active AS (SELECT t.id, t.challenge_id FROM task t
-	WHERE t.status IN (?, ?) AND (? = 0 OR t.challenge_id = ?)
+	WHERE t.status IN (?, ?) AND t.challenge_id = ?
 	AND t.plan_version = (SELECT MAX(p.version) FROM task_plan p WHERE p.challenge_id = t.challenge_id)) `
 
-// loadTaskActivitySources は稼働の導出の材料を課題の内部 ID ごとに読む（cid が 0 なら全課題。読むだけ・AI を呼ばない）。
-// 問い合わせの数はタスクの数によらず一定。対象のタスクが無い課題はキーに入れない。
+// loadTaskActivitySources は課題 cid の稼働の導出の材料を読む（読むだけ・AI を呼ばない）。問い合わせの数はタスクの数によらず一定。
+// 対象のタスクが無ければキーに入れない。
 func (s *Store) loadTaskActivitySources(ctx context.Context, tx *sql.Tx, cid int64) (map[int64]*taskActivitySource, error) {
 	args := func(extra ...any) []any {
-		return append([]any{string(TaskStatusInProgress), string(TaskStatusVerifying), cid, cid}, extra...)
+		return append([]any{string(TaskStatusInProgress), string(TaskStatusVerifying), cid}, extra...)
 	}
 	var lockHB *time.Time
 	lock, err := loadLockByName(ctx, tx, cycleLockName)
