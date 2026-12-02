@@ -60,8 +60,8 @@ const task = (
 });
 
 // 列が画面の幅より多いツリー（横スクロールの試験用）。8 列の直列。
-const chain: TreeTask[] = Array.from({ length: 8 }, (_, i) =>
-  task(
+const chain: TreeTask[] = Array.from({ length: 8 }, (_, i) => ({
+  ...task(
     `s${i + 1}`,
     `手順 ${i + 1} を進める`,
     i < 3 ? "done" : i === 3 ? "running" : i === 4 ? "waiting" : "blocked",
@@ -69,7 +69,15 @@ const chain: TreeTask[] = Array.from({ length: 8 }, (_, i) =>
     `T-${40 + i}`,
     i < 5 ? 1.5 : 0,
   ),
-);
+  activity:
+    i === 3
+      ? {
+          confirmed_at: "2026-12-02T01:23:00Z",
+          cycle_running: true,
+          kind: "ai_working" as const,
+        }
+      : null,
+}));
 
 export function alphaTree(): TreeResponse {
   const challenges: TreeChallenge[] = [
@@ -116,7 +124,14 @@ export function alphaTree(): TreeResponse {
       tasks: [
         task("spec", "仕様", "done", [], "T-1", 2.1),
         task("design", "設計", "done", ["spec"], "T-2", 3.4),
-        task("input", "入力を受ける", "running", ["design"], "T-3", 4.0),
+        {
+          ...task("input", "入力を受ける", "running", ["design"], "T-3", 4.0),
+          activity: {
+            confirmed_at: "2026-12-02T01:23:00Z",
+            cycle_running: false,
+            kind: "awaiting_resume",
+          },
+        },
         task("keep", "同じ成果物で続ける", "waiting", ["design"], "T-4", 1.7),
         task(
           "join",
