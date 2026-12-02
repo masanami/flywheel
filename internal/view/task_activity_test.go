@@ -36,3 +36,14 @@ func TestClosedSets_TaskActivityCodes(t *testing.T) {
 	}
 	t.Fatal("TASK_ACTIVITY_CODES missing")
 }
+
+// ステップの ai は core の判定（IsAIStepKind）で決まる（画面は kind から自分で判定しない）。
+func TestFromTasks_StepAIFlagFromCore(t *testing.T) {
+	got := FromTasks([]core.Task{{ID: "T-1", Detail: core.TaskDetail{Delegate: &core.TaskDelegate{RunID: "R-1", Steps: []core.TaskDelegateStep{
+		{Kind: "llm", Step: "implement"}, {Kind: "command", Step: "gate"},
+	}}}}})
+	steps := got[0].Delegate.Steps
+	if !steps[0].AI || steps[1].AI {
+		t.Fatalf("ai flags: %v %v", steps[0].AI, steps[1].AI)
+	}
+}

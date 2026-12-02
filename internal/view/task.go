@@ -158,8 +158,10 @@ func DefinitionHashPrefix(sum string) string {
 
 // TaskDelegateStep は delegate.steps の要素（ステップ 1 回ぶん）。cost_usd は USD に直した数（無ければ null）、models_used は使ったモデルの名前、
 // state は `running`・`finished`・`cancelled`・`interrupted`。effort はステップの記録の、書いた effort（無ければ null）。
-// findings_count はステップが返した指摘の数（指摘の一覧を返さないステップは null）。
+// findings_count はステップが返した指摘の数（指摘の一覧を返さないステップは null）。ai は AI を呼ぶステップか（core の IsAIStepKind の判定。
+// 画面はこの値だけでステップの種類を出し、kind から自分で判定しない）。
 type TaskDelegateStep struct {
+	AI      bool  `json:"ai"`
 	Attempt int64 `json:"attempt"`
 
 	CostEstimated bool     `json:"cost_estimated,omitempty"`
@@ -228,7 +230,7 @@ func fromTaskDelegate(d *core.TaskDelegate) *TaskDelegate {
 	steps := make([]TaskDelegateStep, 0, len(d.Steps))
 	for _, sp := range d.Steps {
 		steps = append(steps, TaskDelegateStep{
-			Attempt: sp.Attempt, CostUnknown: sp.CostUnknown, CostUSD: sp.CostUSD, EndedAt: ts(sp.EndedAt), FindingsCount: sp.FindingsCount, Kind: sp.Kind, Model: sp.Model,
+			AI: core.IsAIStepKind(sp.Kind), Attempt: sp.Attempt, CostUnknown: sp.CostUnknown, CostUSD: sp.CostUSD, EndedAt: ts(sp.EndedAt), FindingsCount: sp.FindingsCount, Kind: sp.Kind, Model: sp.Model,
 			Engine: sp.Engine, ProviderUsage: sp.ProviderUsage, CostEstimated: sp.CostEstimated, Effort: sp.Effort, ModelsUsed: append([]string{}, sp.ModelsUsed...), Outcome: sp.Outcome, StartedAt: FormatTimestamp(sp.StartedAt), State: sp.State, Step: sp.Step,
 		})
 	}

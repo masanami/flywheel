@@ -1059,10 +1059,11 @@ func (s *Store) getChallenge(ctx context.Context, id string, reap bool) (*Challe
 		if err := fillTaskDetails(ctx, tx, cid, detail.Tasks, detail.UsesIntegration); err != nil {
 			return err
 		}
-		acts, err := s.loadTaskActivities(ctx, tx, cid, c.Status, s.currentTime())
+		src, err := s.loadTaskActivitySource(ctx, tx, cid)
 		if err != nil {
 			return err
 		}
+		acts := src.Derive(s.currentTime())
 		for i := range detail.Tasks {
 			if a, ok := acts[taskIntID(&detail.Tasks[i])]; ok {
 				detail.Tasks[i].Activity = &a

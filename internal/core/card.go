@@ -74,8 +74,8 @@ type CardRuns struct {
 	runs  []*runRow
 	slots []string
 	stale time.Duration
-	// activity は読んだ時点の課題の稼働の集約（着手済みのタスクが無ければ nil）。
-	activity *TaskActivity
+	// activity は課題の稼働の導出の材料（ストアから読んだまま。Derive に渡す now で導く。対象のタスクが無ければ nil）。
+	activity *taskActivitySource
 }
 
 // LoadCardRuns は challenge の run をストアから読む。
@@ -134,26 +134,38 @@ func (s *Store) loadCardRunsTx(ctx context.Context, tx *sql.Tx, challenge Challe
 			return nil, err
 		}
 	}
-	var activity *TaskActivity
+	var activity *taskActivitySource
 	if id, ok := parseChallengeID(challenge.ID); ok {
-		acts, err := s.loadTaskActivities(ctx, tx, id, challenge.Status, s.currentTime())
-		if err != nil {
+		var err error
+		if activity, err = s.loadTaskActivitySource(ctx, tx, id); err != nil {
 			return nil, err
 		}
-		list := make([]TaskActivity, 0, len(acts))
-		for _, a := range acts {
-			list = append(list, a)
-		}
-		activity = aggregateActivity(list)
 	}
 	return &CardRuns{runs: runs, slots: slots, stale: s.effectiveStaleAfter(), activity: activity}, nil
 }
 
-// Derive は読んだ run から challenge のカードを導く（ストアに触れない）。
+// Derive は読んだ run から challenge のカードを導く（ストアに触れない）。課題の稼働（Activity）も同じ now で導く。
 func (r *CardRuns) Derive(challenge Challenge, st *Overview, now time.Time) *Card {
 	card := deriveCard(challenge, st, r.runs, r.slots, now, r.stale)
-	card.Activity = r.activity
+	card.Activity = r.activity.Aggregate(now)
 	return card
+}
+
+// deriveTaskActivities は、読んだ材料から now の時点のタスクの稼働（タスクの内部 ID がキー）を導く（ストアに触れない）。
+func (r *CardRuns) deriveTaskActivities(now time.Time) map[int64]TaskActivity {
+	return r.activity.Derive(now)
+}
+
+// ApplyTaskActivities は tasks（課題の詳細のタスク）の稼働を、カードと同じ材料・同じ now で入れ直す（ストアに触れない）。
+// 対象（最新の計画の版の着手済み）でないタスクは nil にする。API はカード・ツリーと同じ now を渡す。
+func (r *CardRuns) ApplyTaskActivities(tasks []Task, now time.Time) {
+	acts := r.deriveTaskActivities(now)
+	for i := range tasks {
+		tasks[i].Activity = nil
+		if a, ok := acts[taskIntID(&tasks[i])]; ok {
+			tasks[i].Activity = &a
+		}
+	}
 }
 
 // DeriveCard は challenge のカードを導く。st は status の結果（GetOverviewFor の結果に

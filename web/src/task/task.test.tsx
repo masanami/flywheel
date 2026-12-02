@@ -1526,6 +1526,7 @@ it("#1185: 最後の開いている保留が 409 の後の読み直しで消え�
 // ---- 委譲先の実行のステップの一覧（#1229。AC-146〜173 のうち画面の分）----
 type StepRow = NonNullable<Task["delegate"]>["steps"][number];
 const S = (p: Partial<StepRow> = {}): StepRow => ({
+  ai: true,
   attempt: 1,
   cost_unknown: false,
   cost_usd: 1,
@@ -1565,10 +1566,10 @@ const rowsOf = (sec: {
 
 it("AC-152 AC-153 AC-154 AC-155 AC-156 #1229: 一覧は select・gate を除き、API の並びで出す。0 件なら見出しも表も出さない", async () => {
   const sec = await openSteps([
-    S({ step: "resolve", kind: "select" }),
+    S({ step: "resolve", ai: false, kind: "select" }),
     S({ step: "analyze" }),
-    S({ step: "quality", kind: "gate" }),
-    S({ step: "commit", kind: "command" }),
+    S({ step: "quality", ai: false, kind: "gate" }),
+    S({ step: "commit", ai: false, kind: "command" }),
   ]);
   expect(sec.getByText("ステップの進み")).toBeTruthy();
   expect(rowsOf(sec).map((r) => r[0])).toEqual([
@@ -1581,8 +1582,8 @@ it("AC-152 AC-153 AC-154 AC-155 AC-156 #1229: 一覧は select・gate を除き�
   expect(none.queryByRole("table")).toBeNull();
   cleanup();
   const onlyHidden = await openSteps([
-    S({ kind: "select" }),
-    S({ kind: "gate" }),
+    S({ ai: false, kind: "select" }),
+    S({ ai: false, kind: "gate" }),
   ]);
   expect(onlyHidden.queryByText("ステップの進み")).toBeNull();
   expect(onlyHidden.queryByRole("table")).toBeNull();
@@ -1821,7 +1822,9 @@ it("AC-152 AC-153 AC-154 #1263: モデルの欄は effort が null でなけれ�
 });
 
 it("AC-155 #1263: 識別子 branch の行は「作業ブランチ名の決定 branch」で出る", async () => {
-  const sec = await openSteps([S({ step: "branch", kind: "command" })]);
+  const sec = await openSteps([
+    S({ step: "branch", ai: false, kind: "command" }),
+  ]);
   expect(rowsOf(sec).map((r) => r[0])).toEqual(["作業ブランチ名の決定 branch"]);
 });
 
@@ -1944,6 +1947,7 @@ it("#1481: AI のステップと機械の処理を区別して出し、動いて
     S({ step: "implement", kind: "llm" }),
     S({
       step: "commit",
+      ai: false,
       kind: "command",
       state: "running",
       outcome: null,

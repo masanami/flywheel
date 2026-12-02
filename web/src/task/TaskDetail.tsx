@@ -484,13 +484,11 @@ export function stepResult(s: Step, activity?: Task["activity"]): string {
     : base;
 }
 
-const AI_STEP_KINDS = ["llm"];
-
 // 動いている印の語（「実行中…」）は、実際に動いている区分のときだけ使う。確認が途絶えた・再開待ち・人の判断待ちでは
 // 最後に読んだ記録としての語にする。
 function runningStepText(s: Step, activity?: Task["activity"]): string {
   if (isLive(activity)) {
-    return AI_STEP_KINDS.includes(s.kind) ? "AI 稼働中…" : "機械の処理中…";
+    return s.ai ? "AI 稼働中…" : "機械の処理中…";
   }
   switch (activity?.kind) {
     case "unconfirmed":
@@ -504,9 +502,9 @@ function runningStepText(s: Step, activity?: Task["activity"]): string {
   }
 }
 
-// ステップの種類（AI のステップか機械の処理か）。
+// ステップの種類（AI のステップか機械の処理か）。判定は core（ステップの ai）の値だけを使う。
 export function stepKindText(s: Step): string {
-  return AI_STEP_KINDS.includes(s.kind) ? "AI のステップ" : "機械の処理";
+  return s.ai ? "AI のステップ" : "機械の処理";
 }
 
 // 終わった行・中断・取り消しの区分の語。動いている行は stepResult が区分を語にする。

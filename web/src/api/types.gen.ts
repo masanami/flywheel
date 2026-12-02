@@ -699,6 +699,7 @@ export interface TaskDelegateDefinition {
 }
 
 export interface TaskDelegateStep {
+  ai: boolean;
   attempt: number;
   cost_estimated?: boolean;
   cost_unknown: boolean;
