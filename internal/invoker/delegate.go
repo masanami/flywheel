@@ -267,5 +267,5 @@ func (l *Launcher) InvokeDelegation(ctx context.Context, in core.DelegateLaunchI
 			ErrorSummary: fmt.Sprintf("invoker: build stdin: %v", err),
 		}, nil
 	}
-	return finishClaudeRun(ctx, claudePath, in.WorkDir, in.Workspace, in.RunDir, buildDelegateArgs(in), stdin, timeout, delegatedEnv(os.Environ(), in.RunID)), nil
+	return finishClaudeRun(ctx, claudePath, in.WorkDir, in.Workspace, in.RunDir, buildDelegateArgs(in), stdin, timeout, delegatedEnv(os.Environ(), in.RunID), false), nil
 }

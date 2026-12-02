@@ -88,6 +88,8 @@ type Unit struct {
 	// 文字列の欄は、欄を返さなかった段は値を置き換えない。配列の欄は、並べた段が成功して終わったのに配列を返さなければ
 	// 値なしにする（updateFacts）。
 	Facts map[string]string `json:"facts,omitempty"`
+
+	SpecDraftVersion *SpecDraftVersion `json:"spec_draft_version,omitempty"`
 }
 
 // Workspace は unit の作業ツリーと PR（§4.1 Workspace）。HeadSHAs はラウンドごとの PR の head（pull-request 種類が push した時点）。
@@ -377,6 +379,9 @@ func Apply(s *State, ev *Event) (*State, error) {
 		if u.Status != StatusRunning {
 			return nil, fmt.Errorf("step_started (seq %d) while unit %q is %s", ev.Seq, u.Key, u.Status)
 		}
+		if p.SpecDraftVersion != nil {
+			u.SpecDraftVersion = p.SpecDraftVersion
+		}
 		r.Steps = append(r.Steps, &StepExecution{
 			Seq: ev.Seq, Step: p.Step, Attempt: p.Attempt, Status: "running", StartedAt: ev.TS,
 			PID: p.PID, Argv: p.Argv, StdoutLog: p.StdoutLog, StderrLog: p.StderrLog,
@@ -446,6 +451,9 @@ func Apply(s *State, ev *Event) (*State, error) {
 			u.Budget.UnknownCostCount++
 		}
 		if !p.Cancelled && !p.Interrupted && !p.Reserved {
+			if p.SpecDraftVersion != nil {
+				u.SpecDraftVersion = p.SpecDraftVersion
+			}
 			if u.Outcomes == nil {
 				u.Outcomes = map[string]string{}
 			}

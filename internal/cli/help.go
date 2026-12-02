@@ -79,7 +79,7 @@ const usageText = `flywheel - flywheel の core を操作する CLI
   export --out <path>
   import --in <path>
   serve [--port <n>] [--fleet <path>]
-  flow start --permission-mode <default|acceptEdits|auto> --delegated-run <id> [--input <名前>=<値>]... [--budget-usd <額>] <フローの名前>   （内部向け。フローを始める。ワークスペースの .flywheel/flows/<名前>.yaml があればそれ、無ければ組み込み。--budget-usd は spec-draft だけ。標準出力は接続契約（版 1）の JSON）
+  flow start --permission-mode <default|acceptEdits|auto> --delegated-run <id> [--input <名前>=<値>]... [--budget-usd <額>] <フローの名前>   （内部向け。フローを始める。ワークスペースの .flywheel/flows/<名前>.yaml があればそれ、無ければ組み込み。--budget-usd は仕様の下書きフローだけ。標準出力は接続契約（版 1）の JSON）
   flow status <実行の識別>   （内部向け）
   flow resume [--unit <u>] [--input <選んだもの>] [--note <文>] [--approved-ref <コミット>] --permission-mode <default|acceptEdits|auto> --delegated-run <id> <実行の識別>   （内部向け）
   flow approve [--unit <u>] --input <選んだもの> [--note <文>] [--permission-mode <default|acceptEdits|auto>] <実行の識別>   （内部向け。フローの実行の、人がターミナルで答える関門を解く。自分のターミナルから実行し、確認に実行の識別を入力する。端末が無ければ断る。--permission-mode は、実行に記録が無いときに指定する。保留への回答で解くときは flywheel が --owner-hold <H-n> --permission-mode <値> --delegated-run <id> で呼び、値はその保留へのオーナーの回答から読む）

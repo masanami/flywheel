@@ -90,6 +90,7 @@ type specDraftEnd struct {
 	draft  *SpecDraft
 	status Status
 	facts  map[string]string
+	flow   string
 	// hasStep はステップの記録が 1 件以上あるか。lastStep は最後のステップの名前、lastOutcome はその結果（無ければ空）。
 	hasStep               bool
 	lastStep, lastOutcome string
@@ -114,7 +115,7 @@ func loadSpecDraftEnd(ctx context.Context, tx *sql.Tx, rowID int64) (*specDraftE
 		return nil, err
 	}
 	var facts sql.NullString
-	if err := tx.QueryRowContext(ctx, `SELECT facts FROM contract_run WHERE id = ?`, rowID).Scan(&facts); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT facts, COALESCE(flow, '') FROM contract_run WHERE id = ?`, rowID).Scan(&facts, &out.flow); err != nil {
 		return nil, err
 	}
 	if facts.Valid {
@@ -201,7 +202,11 @@ func (s *Store) finishSpecDraftRun(ctx context.Context, in ContractPollInput, ca
 	ctx = context.WithoutCancel(ctx)
 	cid := end.run.ChallengeID
 	if hold == nil {
-		return false, false, s.completeSpecDraft(ctx, causeRunID, end.run)
+		baseSHA256 := ""
+		if end.flow == specDraftCodexFlowName {
+			baseSHA256 = end.facts[specBaseSHA256Fact]
+		}
+		return false, false, s.completeSpecDraft(ctx, causeRunID, end.run, baseSHA256)
 	}
 	if hold.Reason == SpecDraftHoldFailed {
 		hold.DraftExists = s.specDraftFileExists(end.draft.Path)
@@ -225,7 +230,7 @@ func (s *Store) finishSpecDraftRun(ctx context.Context, in ContractPollInput, ca
 
 // completeSpecDraft は、確かめを通った下書きづくりの記録を済みにする。書き込みの中で読み直し、課題が分類済でないか記録が
 // 実行中でなければ、何も書かない。
-func (s *Store) completeSpecDraft(ctx context.Context, causeRunID string, run *contractRunRow) error {
+func (s *Store) completeSpecDraft(ctx context.Context, causeRunID string, run *contractRunRow, baseSHA256 string) error {
 	runID, ok := parseRunID(causeRunID)
 	if !ok {
 		return ErrValidation
@@ -257,7 +262,7 @@ func (s *Store) completeSpecDraft(ctx context.Context, causeRunID string, run *c
 			formatTimestamp(rec.at), run.ChallengeID, ch.Version)); err != nil {
 			return err
 		}
-		return writeSpecDraftDone(ctx, tx, rec, run.ChallengeID, d, specDraftDoneByFlow)
+		return writeSpecDraftDone(ctx, tx, rec, run.ChallengeID, d, specDraftDoneByFlow, baseSHA256)
 	})
 	if errors.Is(err, errSpecDraftHoldNotEligible) || errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -288,6 +293,9 @@ func (s *Store) judgeSpecDraftEnd(ctx context.Context, in ContractPollInput, end
 	case end.run.State != ContractStateSucceeded:
 		failures = append(failures, fmt.Sprintf("下書きづくりの実行が終わりました（%s）。%s", contractStateWord(end.run.State), end.run.Summary))
 	default:
+		if err := s.checkCodexSpecDraftVersion(in, end); err != nil {
+			failures = append(failures, err.Error())
+		}
 		var err error
 		if questions, err = parseSpecQuestions(end.facts); err != nil {
 			failures = append(failures, "下書きづくりの実行が返した問いを読めません: "+err.Error())

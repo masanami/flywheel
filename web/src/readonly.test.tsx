@@ -238,6 +238,7 @@ function awaitingApproval(): Record<string, unknown> {
       direct_completions: [],
       followups: [],
       holds: [],
+      observation_groups: [],
       operations: [],
       plans: [],
       runs: [],

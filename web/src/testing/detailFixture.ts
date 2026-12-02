@@ -20,6 +20,7 @@ export function show(over: Over = {}): ShowCardResponse {
     approvals: [],
     budget: { estimate_usd: null, limit_reason: null, limit_usd: null },
     card: {
+      activity: null,
       context: null,
       headline: null,
       modifiers: [],
@@ -60,6 +61,7 @@ export function show(over: Over = {}): ShowCardResponse {
     direct_completions: [],
     followups: [],
     holds: [],
+    observation_groups: [],
     operations: [],
     pairs: [],
     plans: [],
@@ -81,6 +83,7 @@ export function show(over: Over = {}): ShowCardResponse {
     tasks: [],
     waiting: { prerequisites: [] },
     tree: {
+      activity: null,
       budget_usd: null,
       children: [],
       cost_usd: 0,

@@ -231,3 +231,27 @@ func TestOwnerGate_NotReadableWhileTheTaskMayNotProceed(t *testing.T) {
 		t.Errorf("err = %v, want not found", err)
 	}
 }
+
+// 報告内の提案は説明として保留へ届くが、実際に選べる入力は契約の options だけ。
+func TestOwnerGate_ReportIsDisplayedWithoutCreatingOptions(t *testing.T) {
+	f := newFlowContractFixture(t, "")
+	ra := terminalGateAction()
+	report := "対象外のテストを直すか確認してください。\n\n> 案A: 今回直す。\n> 案B: 別タスクにする。\n> 推奨: 案A。再発防止のため。"
+	ra.Text = report + "\n\n操作の説明: follow-decision で指示を返す、abort で中止。"
+	f.waitFor(t, *ra)
+	if reps := f.poll(t); len(reps) != 1 || !reps[0].Held {
+		t.Fatalf("report = %+v, want held", reps)
+	}
+	d := f.detail(t, f.cid)
+	h := d.Holds[len(d.Holds)-1]
+	if !strings.Contains(h.Question, report) || !strings.Contains(h.Question, "具体的な指示が要るときは、選ぶ操作と添え書きにする指示を対話で伝えて回答する") {
+		t.Fatalf("question = %q", h.Question)
+	}
+	if len(h.Options) != 2 || h.Options[0].Label != "follow-decision" || h.Options[1].Label != "abort" {
+		t.Fatalf("options = %+v", h.Options)
+	}
+	// AI の提案をそのまま答えても、勝手に関門の入力へ変換されない。
+	if input, _, ok := ownerGateInput("案A", nil, h.Options, ra.Options); ok {
+		t.Errorf("report proposal became gate input %q", input)
+	}
+}

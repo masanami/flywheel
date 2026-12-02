@@ -180,6 +180,10 @@ func TestRunStatus_Discrepancies_KindsMatchCoreClosedSetBothWays(t *testing.T) {
 	updatedID := createForCase(t, ws)
 	bindSourceForDiscrepancyCase(t, ws, updatedID, "o/r#4", "open", "in_policy")
 	coretest.SetSourceBindingObservation(t, ws, challengeIDToInternalID(t, updatedID), 0, "2026-09-25T08:00:00.000Z", 0, "2026-09-24T08:00:00.000Z")
+	// upstream_content_changed: 題名＋本文の指紋が読んだ時点と違う対応。
+	contentID := createForCase(t, ws)
+	bindSourceForDiscrepancyCase(t, ws, contentID, "o/r#5", "open", "in_policy")
+	coretest.SetSourceBindingContentFingerprint(t, ws, challengeIDToInternalID(t, contentID), "c1:aaaaaaaaaaaa", "c1:bbbbbbbbbbbb")
 	// merged_unapproved（M4.5 S1）: 直前の試行が merged_unapproved の、取り消された release。
 	mergedID := createForCase(t, ws)
 	opID := coretest.InsertReleaseOperation(t, ws, challengeIDToInternalID(t, mergedID), "https://github.com/o/r/pull/9", "pending")

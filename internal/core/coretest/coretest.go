@@ -120,6 +120,29 @@ func SetSourceBindingObservation(t *testing.T, workspace string, challengeID int
 	}
 }
 
+// SetSourceBindingContentFingerprint は課題（内部整数 ID）の対応の、題名＋本文の指紋の観測値と
+// 既読の時点の値を直接書く（題名・本文が変わった状態を作るために使う）。空文字列は NULL（未観測）にする。
+func SetSourceBindingContentFingerprint(t *testing.T, workspace string, challengeID int, contentFingerprint, readContentFingerprint string) {
+	t.Helper()
+	db := openExisting(t, workspace)
+	defer func() { _ = db.Close() }()
+	nullable := func(s string) any {
+		if s == "" {
+			return nil
+		}
+		return s
+	}
+	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(
+			`UPDATE source_binding SET content_fingerprint = ?, read_content_fingerprint = ? WHERE challenge_id = ?`,
+			nullable(contentFingerprint), nullable(readContentFingerprint), challengeID,
+		)
+		return err
+	}); err != nil {
+		t.Fatalf("coretest: SetSourceBindingContentFingerprint(challenge_id=%d): %v", challengeID, err)
+	}
+}
+
 // SetChallengeStatus は id（内部整数 ID。"C-1" なら 1）の課題の status を直接
 // 書き換える。internal/cli のテストが、状態遷移コマンド（#10 で実装）を経由せず
 // 完了（done）状態の課題を用意して edit の terminal_state を検証するために使う。

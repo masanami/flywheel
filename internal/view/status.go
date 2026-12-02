@@ -10,6 +10,8 @@ type Discrepancy struct {
 	// CycleOnly は種類が dependency_cycle だけの要素で true（帯の件数・絞り込みに数えない）。それ以外では省く。
 	CycleOnly bool     `json:"cycle_only,omitempty"`
 	Kinds     []string `json:"kinds"`
+	// NotificationOnly は種類が upstream_updated（更新日時だけの変化）だけの要素で true（確認用の通知。判断を待たない）。それ以外では省く。
+	NotificationOnly bool `json:"notification_only,omitempty"`
 	// OperationID は merged_unapproved の release の ID。上流の食い違いだけの要素では省く。
 	OperationID string `json:"operation_id,omitempty"`
 }
@@ -59,7 +61,7 @@ func DiscrepancyKinds(kinds []core.DiscrepancyKind) []string {
 func FromDiscrepancies(ds []core.Discrepancy) []Discrepancy {
 	out := make([]Discrepancy, 0, len(ds))
 	for _, d := range ds {
-		out = append(out, Discrepancy{ChallengeID: d.ChallengeID, Kinds: DiscrepancyKinds(d.Kinds), OperationID: d.OperationID, ChallengeIDs: d.ChallengeIDs, CycleOnly: d.CycleOnly()})
+		out = append(out, Discrepancy{ChallengeID: d.ChallengeID, Kinds: DiscrepancyKinds(d.Kinds), OperationID: d.OperationID, ChallengeIDs: d.ChallengeIDs, CycleOnly: d.CycleOnly(), NotificationOnly: d.NotificationOnly()})
 	}
 	return out
 }

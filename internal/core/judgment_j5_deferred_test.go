@@ -641,17 +641,18 @@ func TestApplyJ5_ReleaseStateChangesAfterTheFirstRead_IsRereadAndReselected(t *t
 		f.addOperation(t, "release")
 		f.setReleaseState(t, 1, "approved")
 		v, rt := f.j5ReleaseRoute(t)
+		version := f.detail(t, "C-1").Version
 		if rt.noRelease || rt.op != OpVerifyMet {
 			t.Fatalf("route = %+v", rt)
 		}
 		f.setReleaseState(t, 1, "executed") // 最初の読み取りの後で待っている本番反映が無くなる
-		if _, _, err := f.s.applyJ5Route(ctx, "R-1", "C-1", v, nil, rt, nil); !errors.Is(err, errJ5StaleExpected) {
+		if _, _, err := f.s.applyJ5Route(ctx, "R-1", "C-1", version, v, nil, rt, nil); !errors.Is(err, errJ5StaleExpected) {
 			t.Fatalf("err = %v, want errJ5StaleExpected", err)
 		}
 		if got := f.detail(t, "C-1").Status; got != StatusVerifying {
 			t.Fatalf("status = %s, want unchanged verifying", got)
 		}
-		mapped, held, err := f.s.applyJ5(ctx, "R-1", "C-1", v, nil, nil)
+		mapped, held, err := f.s.applyJ5(ctx, "R-1", "C-1", version, v, nil, nil)
 		if err != nil || !mapped || !held {
 			t.Fatalf("applyJ5 = mapped %v, held %v, %v; want mapped and held", mapped, held, err)
 		}
@@ -665,18 +666,21 @@ func TestApplyJ5_ReleaseStateChangesAfterTheFirstRead_IsRereadAndReselected(t *t
 	t.Run("a waiting release appears", func(t *testing.T) {
 		f := newJ5Fixture(t, "impl")
 		f.delegateToVerifying(t, "C-1")
+		f.addOperation(t, "release")
+		f.setReleaseState(t, 1, "executed")
 		v, rt := f.j5ReleaseRoute(t)
+		version := f.detail(t, "C-1").Version
 		if !rt.noRelease {
 			t.Fatalf("route = %+v, want noRelease", rt)
 		}
-		f.addOperation(t, "release") // 最初の読み取りの後で未承認の release が現れる
-		if _, _, err := f.s.applyJ5Route(ctx, "R-1", "C-1", v, nil, rt, nil); !errors.Is(err, errJ5StaleExpected) {
+		f.setReleaseState(t, 1, "approved") // 課題版が変わらず待っている release が現れる
+		if _, _, err := f.s.applyJ5Route(ctx, "R-1", "C-1", version, v, nil, rt, nil); !errors.Is(err, errJ5StaleExpected) {
 			t.Fatalf("err = %v, want errJ5StaleExpected", err)
 		}
 		if got := f.detail(t, "C-1").Status; got != StatusVerifying {
 			t.Fatalf("status = %s, want unchanged verifying", got)
 		}
-		mapped, held, err := f.s.applyJ5(ctx, "R-1", "C-1", v, nil, nil)
+		mapped, held, err := f.s.applyJ5(ctx, "R-1", "C-1", version, v, nil, nil)
 		if err != nil || !mapped || held {
 			t.Fatalf("applyJ5 = mapped %v, held %v, %v; want mapped and not held", mapped, held, err)
 		}
@@ -685,6 +689,30 @@ func TestApplyJ5_ReleaseStateChangesAfterTheFirstRead_IsRereadAndReselected(t *t
 		}
 		if got := f.holdCount(t); got != "0" {
 			t.Errorf("holds = %s, want none", got)
+		}
+	})
+	t.Run("a release is registered and advances the challenge version", func(t *testing.T) {
+		f := newJ5Fixture(t, "impl")
+		f.delegateToVerifying(t, "C-1")
+		version := f.detail(t, "C-1").Version
+		v, rt := f.j5ReleaseRoute(t)
+		f.addOperation(t, "release") // 公開操作のため、課題の版も変わる
+		if f.detail(t, "C-1").Version == version {
+			t.Fatal("the registration did not advance the challenge version")
+		}
+		mapped, _, err := f.s.applyJ5Route(ctx, "R-1", "C-1", version, v, nil, rt, nil)
+		if err != nil || mapped {
+			t.Fatalf("a judgment of the old version was mapped: %v, %v", mapped, err)
+		}
+		if got := f.detail(t, "C-1").Status; got != StatusVerifying {
+			t.Fatalf("status after old judgment = %s", got)
+		}
+		f.j5.result = j5OutDeferred("met", nil, nil, [2]string{condAfterRelease, "after_release"})
+		if _, err := f.verify(t, nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.detail(t, "C-1").Status; got != StatusAwaitingCompletionApproval {
+			t.Fatalf("status after fresh verification = %s", got)
 		}
 	})
 }

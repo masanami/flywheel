@@ -96,7 +96,24 @@ func overviewText(ov *core.Overview) string {
 			approvals = append(approvals, c)
 		}
 	}
-	other := len(ov.NeedsHumanOperations) + len(ov.NeedsHumanTriage) + len(ov.NeedsHumanSlots) + len(ov.NeedsHumanBudgetExhausted) + len(ov.Discrepancies)
+	// UI の 3 区分に合わせる: いま承認できない操作は「対応が進行中」、更新日時だけの変化は「確認用の通知」に分ける（#1484）。
+	var approvableOps, blockedOps []core.IrreversibleOperation
+	for _, op := range ov.NeedsHumanOperations {
+		if op.Approvable() {
+			approvableOps = append(approvableOps, op)
+		} else {
+			blockedOps = append(blockedOps, op)
+		}
+	}
+	var discrepancies, notices []core.Discrepancy
+	for _, d := range ov.Discrepancies {
+		if d.NotificationOnly() {
+			notices = append(notices, d)
+		} else {
+			discrepancies = append(discrepancies, d)
+		}
+	}
+	other := len(approvableOps) + len(ov.NeedsHumanTriage) + len(ov.NeedsHumanSlots) + len(ov.NeedsHumanBudgetExhausted) + len(discrepancies)
 	ingestable := 0
 	if ov.Ingestable != nil {
 		ingestable = len(ov.Ingestable.Items)
@@ -105,7 +122,8 @@ func overviewText(ov *core.Overview) string {
 	if ov.CycleWork != nil {
 		cycleWork = ov.CycleWork.Total
 	}
-	if len(approvals)+len(answers)+other+ingestable+cycleWork+len(ov.FailedIssueClosures) == 0 {
+	// 画面の「何も無い」判定と揃える: 対応が進行中・確認用の通知・外を待っているものがあれば、何も無いとは言わない。
+	if len(approvals)+len(answers)+other+ingestable+cycleWork+len(ov.FailedIssueClosures)+len(blockedOps)+len(notices)+len(ov.WaitingExternal) == 0 {
 		fmt.Fprintf(&b, "いま進められるものはありません\n")
 	}
 
@@ -141,7 +159,7 @@ func overviewText(ov *core.Overview) string {
 
 	if other > 0 {
 		fmt.Fprintf(&b, "そのほかの、あなたの操作を待っているもの:\n")
-		for _, op := range ov.NeedsHumanOperations {
+		for _, op := range approvableOps {
 			fmt.Fprintf(&b, "  %s\t%s\t%s\t%s%s\n", op.ID, op.ChallengeID, op.Kind, op.Summary, lastAttemptWord(op))
 		}
 		for _, tr := range ov.NeedsHumanTriage {
@@ -154,7 +172,7 @@ func overviewText(ov *core.Overview) string {
 			fmt.Fprintf(&b, "  %s\t予算切れ\t計画 v%d\t実装枠の残り %s USD\tレビュー対応枠の残り %s USD\n",
 				be.ChallengeID, be.PlanVersion, strconv.FormatFloat(be.ImplRemainingUSD, 'f', -1, 64), strconv.FormatFloat(be.ReviewRemainingUSD, 'f', -1, 64))
 		}
-		for _, d := range ov.Discrepancies {
+		for _, d := range discrepancies {
 			kinds := make([]string, 0, len(d.Kinds))
 			for _, k := range d.Kinds {
 				kinds = append(kinds, string(k))
@@ -167,6 +185,18 @@ func overviewText(ov *core.Overview) string {
 				fmt.Fprintf(&b, "\t%s", strings.Join(d.ChallengeIDs, ","))
 			}
 			b.WriteString("\n")
+		}
+	}
+	if len(blockedOps) > 0 {
+		fmt.Fprintf(&b, "対応が進行中（いまは承認できないもの）:\n")
+		for _, op := range blockedOps {
+			fmt.Fprintf(&b, "  %s\t%s\t%s\t%s\t%s\n", op.ID, op.ChallengeID, op.Kind, op.Summary, approvalBlockedReasonText(op.ApprovalBlockedReason))
+		}
+	}
+	if len(notices) > 0 {
+		fmt.Fprintf(&b, "確認用の通知:\n")
+		for _, d := range notices {
+			fmt.Fprintf(&b, "  %s\t取り込み元が更新されました\n", d.ChallengeID)
 		}
 	}
 
@@ -213,6 +243,17 @@ func overviewText(ov *core.Overview) string {
 
 	fmt.Fprintf(&b, "未のフォローアップ: %d 件\n", ov.FollowupsOpen)
 	return b.String()
+}
+
+// approvalBlockedReasonText は、いま承認できない操作の理由の文（UI の文言と揃える）。
+func approvalBlockedReasonText(r core.ApprovalBlockedReason) string {
+	switch r {
+	case core.ApprovalBlockedBeforeCompletion:
+		return "完了確認の後に承認できます"
+	case core.ApprovalBlockedMergedUnapproved:
+		return "承認なしで本番へ反映された後のため、承認し直せません"
+	}
+	return "いまは承認できません"
 }
 
 // lastAttemptWord は反映の操作の最後の試行の結果の語を、状況の行の末尾へ足す文字列（試行が無ければ空）にする。

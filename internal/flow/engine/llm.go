@@ -498,6 +498,16 @@ func (e *Engine) prompt(st *runstate.State, u *runstate.Unit, step *workflow.Ste
 	if err != nil {
 		return nil, err
 	}
+	if usesStandardReview(st, step) {
+		carried, err := carriedReview(u, step)
+		if err != nil {
+			return nil, err
+		}
+		inputs["carried_review"], err = json.Marshal(carried)
+		if err != nil {
+			return nil, err
+		}
+	}
 	r := u.CurrentRound()
 	session := "new"
 	if step.Session == "continue" {

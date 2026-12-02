@@ -189,6 +189,16 @@ func selectLaunchTasksOfChallenge(ctx context.Context, tx *sql.Tx, workspace str
 	// choose はタスク t を起動するタスクに足す。下書きの読み直しは、委譲の形に依らず、ここだけで行う。
 	choose := func(t Task) {
 		if landsSpecDraft(draft, t) {
+			if draft.BaseSHA256 != "" {
+				if draft.BasePath == nil {
+					sel.NotStarted = append(sel.NotStarted, specDraftNotStarted(challengeID, t.ID, "下書きの元の仕様書の場所がありません"))
+					return
+				}
+				if err := specBaseVersion(workspace, conn, t.Repo, *draft.BasePath, draft.BaseSHA256); err != nil {
+					sel.NotStarted = append(sel.NotStarted, specDraftNotStarted(challengeID, t.ID, fmt.Sprintf("下書き %s: %v", draft.Path, err)))
+					return
+				}
+			}
 			text, detail := rereadSpecDraft(workspace, *draft)
 			if detail != "" {
 				sel.NotStarted = append(sel.NotStarted, specDraftNotStarted(challengeID, t.ID, detail))

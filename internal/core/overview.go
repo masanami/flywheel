@@ -11,6 +11,7 @@ package core
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -103,7 +104,11 @@ const (
 	DiscrepancyKindUpstreamMissing   DiscrepancyKind = "upstream_missing"
 	DiscrepancyKindOutOfPolicy       DiscrepancyKind = "out_of_policy"
 	DiscrepancyKindUpstreamCommented DiscrepancyKind = "upstream_commented"
-	DiscrepancyKindUpstreamUpdated   DiscrepancyKind = "upstream_updated"
+	// DiscrepancyKindUpstreamUpdated は、更新日時だけが既読の時点と違うこと（コメント数・題名・本文は同じ）。
+	// 通知であり、要件の食い違いではない。
+	DiscrepancyKindUpstreamUpdated DiscrepancyKind = "upstream_updated"
+	// DiscrepancyKindUpstreamContentChanged は、題名または本文が既読の時点から変わったこと。
+	DiscrepancyKindUpstreamContentChanged DiscrepancyKind = "upstream_content_changed"
 	// DiscrepancyKindMergedUnapproved は、直前の試行の結果が merged_unapproved の
 	// release がある（承認なしの本番反映。M3 の検出と同じ事象）。
 	DiscrepancyKindMergedUnapproved DiscrepancyKind = "merged_unapproved"
@@ -118,6 +123,7 @@ var discrepancyKindValues = []DiscrepancyKind{
 	DiscrepancyKindOutOfPolicy,
 	DiscrepancyKindUpstreamCommented,
 	DiscrepancyKindUpstreamUpdated,
+	DiscrepancyKindUpstreamContentChanged,
 	DiscrepancyKindMergedUnapproved,
 	DiscrepancyKindDependencyCycle,
 }
@@ -137,6 +143,9 @@ type Discrepancy struct {
 	OperationID string
 	// ChallengeIDs は dependency_cycle の輪の課題の ID（昇順）。それ以外の要素では空。
 	ChallengeIDs []string
+	// readBaselineUnknown は、更新日時だけの変化（upstream_updated）を出した要素のうち、既読の題名・本文の指紋が
+	// 無く（移行前からの対応）、題名・本文が変わったかを判別できないもの。NotificationOnly を偽にする（判断待ちに残す）。
+	readBaselineUnknown bool
 }
 
 // listChallengesInStatuses は statuses のいずれかに一致する課題を id 昇順で返す
@@ -202,16 +211,21 @@ func listOperationsInState(ctx context.Context, tx *sql.Tx, state OperationState
 //
 //   - upstream_commented: 観測値のコメント数が読んだ時点のコメント数より大きい
 //     （`>`。コメントの削除による件数の減少では出さない）
-//   - upstream_updated: 観測値の更新日時が読んだ時点の更新日時と違う（`!=`。
-//     前後は比べない）。どちらも "" なら「まだ観測していない」ことを表し、
-//     0003 の前に作られた対応が初めて観測値を得るまでは差が生じない
+//   - upstream_content_changed: 題名＋本文の指紋が、読んだ時点の指紋と違う。どちらかが
+//     未観測（""）のときは出さない（観測が済むまで、変化として扱わない）
+//   - upstream_updated: 観測値の更新日時が読んだ時点の更新日時と違う（`!=`。前後は比べない）
+//     うえで、上の 2 つが無いとき（更新日時だけの変化）。どちらも "" なら「まだ観測していない」
+//     ことを表し、0003 の前に作られた対応が初めて観測値を得るまでは差が生じない
 //     （§クリティカル設計決定 1）
-func unreadKinds(commentsCount, readCommentsCount int, upstreamUpdatedAt, readUpstreamUpdatedAt string) []DiscrepancyKind {
+func unreadKinds(commentsCount, readCommentsCount int, upstreamUpdatedAt, readUpstreamUpdatedAt, contentFP, readContentFP string) []DiscrepancyKind {
 	var kinds []DiscrepancyKind
 	if commentsCount > readCommentsCount {
 		kinds = append(kinds, DiscrepancyKindUpstreamCommented)
 	}
-	if upstreamUpdatedAt != readUpstreamUpdatedAt {
+	if contentFP != "" && readContentFP != "" && contentFP != readContentFP {
+		kinds = append(kinds, DiscrepancyKindUpstreamContentChanged)
+	}
+	if len(kinds) == 0 && upstreamUpdatedAt != readUpstreamUpdatedAt {
 		kinds = append(kinds, DiscrepancyKindUpstreamUpdated)
 	}
 	return kinds
@@ -220,7 +234,7 @@ func unreadKinds(commentsCount, readCommentsCount int, upstreamUpdatedAt, readUp
 // discrepancyKinds は、対応 1 件の上流の状態・ポリシーの状態・観測値と読んだ
 // 時点の値から食い違いの種類を導く（§食い違いの表示「食い違いは記録から導き、
 // 別に保存しない」）。
-func discrepancyKinds(upstream upstreamState, policy policyState, commentsCount, readCommentsCount int, upstreamUpdatedAt, readUpstreamUpdatedAt string) []DiscrepancyKind {
+func discrepancyKinds(upstream upstreamState, policy policyState, commentsCount, readCommentsCount int, upstreamUpdatedAt, readUpstreamUpdatedAt, contentFP, readContentFP string) []DiscrepancyKind {
 	var kinds []DiscrepancyKind
 	if upstream == upstreamStateClosed {
 		kinds = append(kinds, DiscrepancyKindUpstreamClosed)
@@ -231,7 +245,7 @@ func discrepancyKinds(upstream upstreamState, policy policyState, commentsCount,
 	if policy == policyStateOutOfPolicy {
 		kinds = append(kinds, DiscrepancyKindOutOfPolicy)
 	}
-	kinds = append(kinds, unreadKinds(commentsCount, readCommentsCount, upstreamUpdatedAt, readUpstreamUpdatedAt)...)
+	kinds = append(kinds, unreadKinds(commentsCount, readCommentsCount, upstreamUpdatedAt, readUpstreamUpdatedAt, contentFP, readContentFP)...)
 	return kinds
 }
 
@@ -242,7 +256,8 @@ func discrepancyKinds(upstream upstreamState, policy policyState, commentsCount,
 func listDiscrepancies(ctx context.Context, tx *sql.Tx) ([]Discrepancy, error) {
 	rows, err := tx.QueryContext(ctx, `
 		SELECT c.id, c.status, sb.upstream_state, sb.policy_state,
-		       sb.comments_count, sb.upstream_updated_at, sb.read_comments_count, sb.read_upstream_updated_at
+		       sb.comments_count, sb.upstream_updated_at, sb.read_comments_count, sb.read_upstream_updated_at,
+		       sb.content_fingerprint, sb.read_content_fingerprint
 		FROM source_binding sb
 		JOIN challenge c ON c.id = sb.challenge_id
 		ORDER BY c.id ASC
@@ -257,18 +272,22 @@ func listDiscrepancies(ctx context.Context, tx *sql.Tx) ([]Discrepancy, error) {
 		var id int64
 		var status, upstream, policy string
 		var commentsCount, readCommentsCount int
-		var upstreamUpdatedAt, readUpstreamUpdatedAt sql.NullString
-		if err := rows.Scan(&id, &status, &upstream, &policy, &commentsCount, &upstreamUpdatedAt, &readCommentsCount, &readUpstreamUpdatedAt); err != nil {
+		var upstreamUpdatedAt, readUpstreamUpdatedAt, contentFP, readContentFP sql.NullString
+		if err := rows.Scan(&id, &status, &upstream, &policy, &commentsCount, &upstreamUpdatedAt, &readCommentsCount, &readUpstreamUpdatedAt, &contentFP, &readContentFP); err != nil {
 			return nil, err
 		}
 		if IsTerminal(Table, StatusVocabulary, Status(status)) {
 			continue
 		}
-		kinds := discrepancyKinds(upstreamState(upstream), policyState(policy), commentsCount, readCommentsCount, upstreamUpdatedAt.String, readUpstreamUpdatedAt.String)
+		kinds := discrepancyKinds(upstreamState(upstream), policyState(policy), commentsCount, readCommentsCount, upstreamUpdatedAt.String, readUpstreamUpdatedAt.String, contentFP.String, readContentFP.String)
 		if len(kinds) == 0 {
 			continue
 		}
-		result = append(result, Discrepancy{ChallengeID: formatChallengeID(id), Kinds: kinds})
+		result = append(result, Discrepancy{
+			ChallengeID:         formatChallengeID(id),
+			Kinds:               kinds,
+			readBaselineUnknown: readContentFP.String == "" && slices.Contains(kinds, DiscrepancyKindUpstreamUpdated),
+		})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

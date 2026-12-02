@@ -63,6 +63,7 @@ const task = (
   id: string,
   title: string,
 ): ShowCardResponse["tasks"][number] => ({
+  activity: null,
   added: null,
   covers: [],
   lands_spec: false,
@@ -296,6 +297,8 @@ it("AC-267 #809: 「計画と承認」は、課題の側の op_approve の行も
 });
 
 const opOf = (id: string, kind: string) => ({
+  approval_blocked_reason: null,
+  approvable: true,
   approved_head: null,
   challenge_id: "C-1",
   closed_at: null,
@@ -665,4 +668,86 @@ it("AC-171 #1185: 足す依頼の出来事（作る・タスクを足す・状�
     "計画の後にタスクを足した",
     "タスクを足す依頼を作った",
   ]);
+});
+
+const contractEvent = (p: Partial<Activity> = {}): Activity =>
+  act1({
+    entity: "run",
+    entity_id: "R-9",
+    action: "contract_state_change",
+    after: {
+      command: "status",
+      state: "waiting",
+      state_before: "running",
+      cost_delta_usd: 2.5,
+    },
+    ...p,
+  });
+
+it("#1482: 委譲先の契約の出来事は「実行」の絞り込みに入る", async () => {
+  const { root } = await open([
+    contractEvent({ entity_id: "R-77" }),
+    act1({ action: "approve" }),
+  ]);
+  await firstRow(root);
+  pick(root, "実行");
+  expect(whatOf(root)).toEqual(["委譲先の実行の状態が変わった"]);
+});
+
+it("#1482: 同じ呼び出しの run の行と出来事の行は 1 行にまとまり、費用を 2 行で出さない", async () => {
+  const { root } = await open([contractEvent()], {
+    runs: [run({ id: "R-9", kind: "contract", cost_usd: 2.5 })],
+  });
+  await firstRow(root);
+  expect(rows(root)).toHaveLength(1);
+  const r = rows(root)[0] as HTMLElement;
+  expect(within(r).getByTestId("history-what")).toHaveTextContent(
+    "委譲先の実行の状態が変わった",
+  );
+  const detail = within(r).getByTestId("history-detail").textContent ?? "";
+  expect(detail).toContain("状態 running → waiting");
+  expect(detail.match(/2\.5/g)).toHaveLength(1);
+});
+
+it("#1482: 束の行を開くと、束ねた確認の一覧（時刻・状態・費用）が API から出る", async () => {
+  const group = {
+    contract_run_id: 3,
+    count: 2,
+    first_at: "2026-11-01T11:00:00Z",
+    first_run_id: "R-20",
+    last_at: "2026-11-01T11:05:00Z",
+    last_run_id: "R-21",
+    task_id: null,
+  };
+  const observed = (id: string, at: string) => ({
+    ...run({ id, kind: "contract", cost_usd: 0, started_at: at }),
+    observation_unchanged: true,
+  });
+  window.location.hash = HISTORY_HASH;
+  const url = `${BASE}/runs?challenge=C-1&observed_first=R-20&observed_last=R-21&contract_run=3`;
+  const ctx = installFakes(
+    bodies(show({ observation_groups: [group] }), {
+      [`${BASE}/log?challenge=C-1`]: { activities: [] },
+      [url]: {
+        runs: [
+          observed("R-20", "2026-11-01T11:00:00Z"),
+          observed("R-21", "2026-11-01T11:05:00Z"),
+        ],
+      },
+    }),
+  );
+  render(<App />);
+  act(() => FakeEventSource.latest.open());
+  const root = await screen.findByTestId("challenge-detail");
+  await firstRow(root);
+  expect(ctx.requests.some((r) => r.url.includes("observed_first"))).toBe(
+    false,
+  );
+  const details = within(root).getByTestId("observation-group-details");
+  details.setAttribute("open", "");
+  fireEvent(details, new Event("toggle"));
+  const items = await within(root).findAllByTestId("observation-group-item");
+  expect(items).toHaveLength(2);
+  expect(items[0]).toHaveTextContent("状態 変化なし");
+  expect(ctx.requests.some((r) => r.url === url)).toBe(true);
 });

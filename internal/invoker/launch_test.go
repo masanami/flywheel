@@ -507,3 +507,32 @@ func TestInvokeJudgment_WorkDir(t *testing.T) {
 		})
 	}
 }
+
+func TestLauncher_InvokeJudgment_J5StructuredOutputRetriesAreInvalid(t *testing.T) {
+	dir := newFakeClaudeDir(t)
+	setFakeClaudePath(t, dir)
+	for _, tc := range []struct {
+		judgment core.JudgmentPoint
+		subtype  string
+		want     core.RunResult
+	}{
+		{core.JudgmentJ5, subtypeStructuredOutputRetries, core.RunResultInvalidOutput},
+		{core.JudgmentJ2, subtypeStructuredOutputRetries, core.RunResultErrored},
+		{core.JudgmentJ5, "error_other", core.RunResultErrored},
+	} {
+		ws := newWorkspace(t)
+		in := baseLaunchInput(t, ws)
+		in.Judgment = tc.judgment
+		t.Setenv(envFixture, writeFixture(t, fakeClaudeFixture{
+			Stdout:   `{"subtype":"` + tc.subtype + `","is_error":true,"total_cost_usd":0.42}`,
+			ExitCode: 0,
+		}))
+		out, err := NewLauncher().InvokeJudgment(context.Background(), in)
+		if err != nil || out.Result != tc.want || out.ReportedTotalCostUSD == nil || *out.ReportedTotalCostUSD != 0.42 {
+			t.Fatalf("%s / %s: out=%+v err=%v, want %s with preserved cost", tc.judgment, tc.subtype, out, err, tc.want)
+		}
+		if out.Result == core.RunResultInvalidOutput && out.ErrorSummary == "" {
+			t.Error("structured-output failure lacks a diagnosis")
+		}
+	}
+}

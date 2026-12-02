@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Codex 主体の標準開発フローの E2E の型付き出力。合格時は実行したシナリオ・実行結果・受入基準との対応を全て記録する。",
+  "type": "object",
+  "required": [
+    "outcome",
+    "failure_summary",
+    "scenarios",
+    "traceability",
+    "execution_result"
+  ],
+  "properties": {
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "pass",
+        "fail"
+      ]
+    },
+    "failure_summary": {
+      "type": "string"
+    },
+    "scenarios": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "traceability": {
+      "type": "string"
+    },
+    "execution_result": {
+      "type": "string",
+      "description": "実際に実行した検証方法（コマンド・操作等）と結果。未実行なら合格を返さない。"
+    }
+  },
+  "additionalProperties": false,
+  "if": {
+    "properties": {
+      "outcome": {
+        "const": "pass"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "failure_summary": {
+        "const": ""
+      },
+      "scenarios": {
+        "minItems": 1,
+        "items": {
+          "type": "string",
+          "pattern": "[^\\s\\p{Z}\\p{Cc}\\p{Cf}]"
+        }
+      },
+      "traceability": {
+        "pattern": "[^\\s\\p{Z}\\p{Cc}\\p{Cf}]"
+      },
+      "execution_result": {
+        "pattern": "[^\\s\\p{Z}\\p{Cc}\\p{Cf}]"
+      }
+    }
+  }
+}

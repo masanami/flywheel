@@ -949,9 +949,11 @@ const MaxFlowReasonRunes = 2000
 
 // flowDisplayNames は flow の識別子の表示名の表（判断点の入力と計画の本文で使う）。表に無い識別子は識別子だけで出す。
 var flowDisplayNames = map[string]string{
-	"ticket":       "標準の実装",
-	"ticket-light": "簡略な実装",
-	"reflect":      "統合ブランチを上げる",
+	"ticket":                     "標準の実装",
+	"ticket-codex":               "標準の実装（Codex 主体）",
+	"ticket-codex-claude-review": "標準の実装（Codex 主体・Claude 別系統レビュー）",
+	"ticket-light":               "簡略な実装",
+	"reflect":                    "統合ブランチを上げる",
 }
 
 // flowLabel は「<名前>（<識別子>）」（表に無い識別子は識別子だけ）。
@@ -1375,6 +1377,7 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 	var doneSpecLanding *string
 	var allTasks []Task
 	var specDraft *SpecDraft
+	var specBaseSHA256 string
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		all, err := listTasks(ctx, tx, cid)
 		if err != nil {
@@ -1383,6 +1386,11 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 		allTasks = all
 		if specDraft, err = loadSpecDraft(ctx, tx, cid); err != nil {
 			return err
+		}
+		if specDraft != nil && specDraft.State == SpecDraftStateDone {
+			if specBaseSHA256, err = loadCompletedDraftBaseVersion(ctx, tx, cid, ch.SpecPath, ch.SpecBasePath); err != nil {
+				return err
+			}
 		}
 		bs, err := loadTaskBudgets(ctx, tx, cid, in.AgentDecl)
 		if err != nil {
@@ -1464,6 +1472,15 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 		criteria = &planAcceptanceCriteria{Path: *ch.SpecPath, Items: items, Draft: ch.SpecIsDraft()}
 		if criteria.Draft {
 			criteria.BasePath = ch.SpecBasePath
+			if specBaseSHA256 != "" && doneSpecLanding == nil {
+				if criteria.BasePath == nil || specDraft == nil {
+					return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedSpecUnreadable, Detail: "下書きの元の仕様書の場所がありません"}, nil
+				}
+				if err := specBaseVersion(s.workspace, in.ConnDecl, specDraft.Repo, *criteria.BasePath, specBaseSHA256); err != nil {
+					return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedSpecUnreadable, Detail: err.Error()}, nil
+				}
+				criteria.BaseSHA256 = specBaseSHA256
+			}
 		}
 	}
 
@@ -1494,7 +1511,7 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 		built := buildUpstreamInput(uc)
 		upstream = &built
 		if built.fullyRead() {
-			prepared.Read = &readValues{CommentsCount: built.ObservedCommentsCount, UpstreamUpdatedAt: built.ObservedUpdatedAt}
+			prepared.Read = &readValues{CommentsCount: built.ObservedCommentsCount, UpstreamUpdatedAt: built.ObservedUpdatedAt, ContentFingerprint: built.ObservedContentFingerprint}
 		}
 	}
 
