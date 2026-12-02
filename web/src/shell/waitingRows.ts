@@ -163,8 +163,7 @@ export interface BlockedOperationRow {
 export const APPROVAL_BLOCKED_REASON_TEXT: Record<string, string> = {
   merged_unapproved:
     "承認なしで本番へ反映された後のため、承認し直せません。内容を確かめてください。",
-  before_completion:
-    "完了の確認の前です。完了の検証が済むと、承認をお願いします。",
+  before_completion: "完了確認の後に承認できます。いまは承認を求めません。",
 };
 
 export function buildBlockedOperationRows(

@@ -470,7 +470,7 @@ describe("あなたを待っている", () => {
     expect(screen.getByTestId("count-waiting")).toHaveTextContent("1 件");
     const blocked = within(screen.getByTestId("blocked-operations"));
     expect(blocked.getByText("完了確認前の反映")).toBeInTheDocument();
-    expect(blocked.getByText(/完了の確認の前です/)).toBeInTheDocument();
+    expect(blocked.getByText(/完了確認の後に承認できます/)).toBeInTheDocument();
   });
   it("#1484: 承認なしで反映された後の再承認は、できない理由を示して「対応が進行中」に出す", async () => {
     await openNow({

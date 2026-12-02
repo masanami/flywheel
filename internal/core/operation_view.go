@@ -53,7 +53,11 @@ func fillOperationExecutionInfo(ctx context.Context, tx *sql.Tx, ops []Irreversi
 			}
 		}
 		if ops[i].State == OperationStatePending {
-			if ops[i].ApprovalBlockedReason, err = approvalBlockedReason(ctx, tx, opID, ops[i]); err != nil {
+			cid, ok := parseChallengeID(ops[i].ChallengeID)
+			if !ok {
+				continue
+			}
+			if ops[i].ApprovalBlockedReason, err = approvalBlockedReason(ctx, tx, opID, ops[i].Kind, cid); err != nil {
 				return err
 			}
 		}
@@ -98,10 +102,16 @@ func firstAttemptSinceApproval(ctx context.Context, tx *sql.Tx, opID int64) (*ti
 }
 
 // approvalBlockedReason は承認待ちの操作がいま承認できない理由を返す（承認できるなら空）。
-// 承認し直しの禁止は rejectReapproval と同じ判定（reapprovalForbidden）。本番反映は、課題が
-// 完了確認待ちになる前（未分類〜検証中）は承認を求めない側に置く。完了確認待ち・完了（完了の承認で本番反映を
-// 保留した後）は承認できる。
-func approvalBlockedReason(ctx context.Context, tx *sql.Tx, opID int64, op IrreversibleOperation) (ApprovalBlockedReason, error) {
+// 承認の検査（承認の事前確認 PrepareOperationApproval と ExecuteOperationApproval の承認側）と、
+// 画面・status の approvable の判定が、この 1 つの関数を共有する（食い違わせない）。
+//
+//   - 承認し直しの禁止は rejectReapproval と同じ判定（reapprovalForbidden）。
+//   - 本番反映は、課題が完了確認待ちになる前は承認できない（完了確認の後に承認できる）。
+//     「前」は未分類〜検証中。人間対応待ちは保留に入る直前の状態（hold.from_status）で振り分け、
+//     取り下げは承認待ちの操作が残らない（取り下げで閉じる）ので承認できない側には入れない。
+//
+// 差し戻し（rejected）はこの検査の対象外（常に通す）。
+func approvalBlockedReason(ctx context.Context, tx *sql.Tx, opID int64, kind OperationKind, challengeID int64) (ApprovalBlockedReason, error) {
 	forbidden, err := reapprovalForbidden(ctx, tx, opID)
 	if err != nil {
 		return "", err
@@ -109,19 +119,52 @@ func approvalBlockedReason(ctx context.Context, tx *sql.Tx, opID int64, op Irrev
 	if forbidden {
 		return ApprovalBlockedMergedUnapproved, nil
 	}
-	if op.Kind == OperationKindRelease {
-		cid, ok := parseChallengeID(op.ChallengeID)
-		if !ok {
+	if kind != OperationKindRelease {
+		return "", nil
+	}
+	c, err := loadChallenge(ctx, tx, challengeID)
+	if err != nil {
+		return "", err
+	}
+	status := c.Status
+	if status == StatusAwaitingHuman {
+		_, _, from, _, err := loadUnansweredHold(ctx, tx, challengeID)
+		switch {
+		case err == nil:
+			status = from
+		case errors.Is(err, sql.ErrNoRows):
 			return "", nil
-		}
-		c, err := loadChallenge(ctx, tx, cid)
-		if err != nil {
+		default:
 			return "", err
 		}
-		switch c.Status {
-		case StatusUnclassified, StatusClassified, StatusAwaitingPlanApproval, StatusInProgress, StatusVerifying:
-			return ApprovalBlockedBeforeCompletion, nil
-		}
+	}
+	if statusBeforeCompletion(status) {
+		return ApprovalBlockedBeforeCompletion, nil
 	}
 	return "", nil
+}
+
+// statusBeforeCompletion は、課題の状態が完了確認待ちより前（未分類〜検証中）か。
+func statusBeforeCompletion(s Status) bool {
+	switch s {
+	case StatusUnclassified, StatusClassified, StatusAwaitingPlanApproval, StatusInProgress, StatusVerifying:
+		return true
+	}
+	return false
+}
+
+// rejectUnapprovable は opID の承認を、approvalBlockedReason が理由を返すときに拒む（何も書かない）。
+// merged_unapproved は ReapprovalForbiddenError、before_completion は ApprovalNotYetError。
+func rejectUnapprovable(ctx context.Context, tx *sql.Tx, opID int64, kind OperationKind, challengeID int64) error {
+	reason, err := approvalBlockedReason(ctx, tx, opID, kind, challengeID)
+	if err != nil {
+		return err
+	}
+	switch reason {
+	case ApprovalBlockedMergedUnapproved:
+		return &ReapprovalForbiddenError{OperationID: formatOperationID(opID)}
+	case ApprovalBlockedBeforeCompletion:
+		return &ApprovalNotYetError{OperationID: formatOperationID(opID), Reason: reason}
+	}
+	return nil
 }

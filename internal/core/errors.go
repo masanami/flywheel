@@ -147,6 +147,20 @@ func (e *ReapprovalForbiddenError) Error() string {
 
 func (e *ReapprovalForbiddenError) Unwrap() error { return ErrVerificationRejected }
 
+// ApprovalNotYetError は、課題が完了確認待ちになる前の本番反映（release）を承認しようとしたことを
+// 表す。完了確認の後に承認できる。errors.Is(err, ErrVerificationRejected) が真で、呼び出し側の写像
+// （verification_rejected）は ReapprovalForbiddenError と同じ。差し戻しは対象にならない。
+type ApprovalNotYetError struct {
+	OperationID string
+	Reason      ApprovalBlockedReason
+}
+
+func (e *ApprovalNotYetError) Error() string {
+	return fmt.Sprintf("core: release %s cannot be approved yet: the challenge has not reached the completion check (完了確認の後に承認できます)", e.OperationID)
+}
+
+func (e *ApprovalNotYetError) Unwrap() error { return ErrVerificationRejected }
+
 // bindRejectedError は bind・unbind が条件を満たさずに拒んだことを表す型。errors.Is(err,
 // ErrValidation) が真で（CLI は validation_failed へ写す）、拒んだ理由ごとに別の sentinel
 // （ErrAlreadyBound など）で区別できる。理由の詳細（課題の ID・Issue の表記）は

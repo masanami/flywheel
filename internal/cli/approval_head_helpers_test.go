@@ -3,6 +3,8 @@ package cli
 import (
 	"fmt"
 	"testing"
+
+	"github.com/masanami/flywheel/internal/core/coretest"
 )
 
 // このファイルは approve の ① の head の取得（M4.5 S1）のテストが使う、偽の gh と宣言のフィクスチャ。
@@ -60,7 +62,10 @@ func addRelease(t *testing.T, ws, challengeID, summary, ref string) string {
 	if ref != "" {
 		args = append(args, "--ref", ref)
 	}
-	return runJSON(t, ws, args...)["operation"].(map[string]any)["id"].(string)
+	id := runJSON(t, ws, args...)["operation"].(map[string]any)["id"].(string)
+	// release は課題が完了確認待ちになってから承認できる（#1484）。承認の試験のために状態だけ進める。
+	coretest.SetChallengeStatus(t, ws, challengeIDToInternalID(t, challengeID), "awaiting_completion_approval")
+	return id
 }
 
 // releaseWorkspace は、宣言と偽の gh（PR #1〜#300 の head を返す）を用意したワークスペースと、
