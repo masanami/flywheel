@@ -92,7 +92,7 @@ claude-harness の「フロー（YAML）と、それを進める仕組み」を 
 ### 標準のフロー ticket の値と Codex のレビュー・efforts・`--model`（S2）
 
 - `ticket` の定義の実装のステップ（`implement`）の `with` に `codex_review: "on"` を書く。実装の指示文（`prompts/ticket-implement.md`）は、`on` のとき、実装が済んだら `claude-harness-run codex-review-runner` を `/self-review` と並べて裏で起動し、終わるまで出力を返さない。直さなかった Codex の指摘は `claim` の先頭に `[Codex] ` を付けて `residual_findings` へ載せ、完了しなかったときは `unverified` に書く（これだけでは `failure` にしない。Codex が使えなくても止めない）。出力の型（`schemas/implement-result.json`）に `codex_review`（`off`・`complete`・`partial`・`failed`・`skipped`）を足した。フローを進める仕組みに並列のステップは足していない。Codex の費用は、ステップの費用・予算に数えない。
-- モデルと effort の値は、フローの定義に書いて固定する（`ticket`・`reflect`・`ticket-light`）。標準のフローで `feature-implementer` を用いるステップは、`model` を書かず、`effort: $efforts.implementer`（high）を明示する（#1279）。スキル実行に伴う当該ターンの effort の変化はこの修正の対象外。
+- モデルと effort の値は、フローの定義に書いて固定する（`ticket`・`reflect`・`ticket-light`）。標準のフローで `feature-implementer` を用いるステップは、`model` を書かず、`effort: $efforts.implementer`（high）を明示する（#1279）。エージェントと effort を両方指すステップは、claude の子の環境の `CLAUDE_CODE_EFFORT_LEVEL` にも同じ値を入れ、スキルの effort（`/quality-check` の low）が後のターンに残ることと、サブエージェントの既定の effort を上書きする。エージェントを指さず effort を指すステップは、親の環境の `CLAUDE_CODE_EFFORT_LEVEL` を外す（`--effort` を効かせるため。レビュアーのエージェントの定義の effort は変えない）。
 - `efforts` の変数（上の「effort の変数」）を足した。
 - `flow start` の `--model` と、宣言の `models` を外した（上の「引数の受け方」）。フローの定義の中の変数 `models`・`efforts` は残す。
 

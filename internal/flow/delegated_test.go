@@ -27,6 +27,16 @@ func (f *fixture) claudeMarker(n int) string {
 	return string(b)
 }
 
+// 偽の claude が n 回目に受けた環境の CLAUDE_CODE_EFFORT_LEVEL の値（無ければ UNSET）を読む。
+func (f *fixture) claudeEffortEnv(n int) string {
+	f.t.Helper()
+	b, err := os.ReadFile(filepath.Join(f.fdir, "calls", itoa(n)+".effort-env"))
+	if err != nil {
+		f.t.Fatalf("claude call %d effort env: %v", n, err)
+	}
+	return string(b)
+}
+
 func itoa(n int) string { return strconv.Itoa(n) }
 
 func hasPair(argv []string, flag, val string) bool {

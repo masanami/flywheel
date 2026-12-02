@@ -86,8 +86,11 @@ func TestSelfReviewFindingsGoToFixAndBack(t *testing.T) {
 }
 
 // #1279: 実装とそれを引き継ぐ二つの修正の起動・契約の記録に high が入り、ほかのステップは変わらない。
+// 実装と直しの子の環境の CLAUDE_CODE_EFFORT_LEVEL は high（スキルの low が後に残らず、サブエージェントの既定も high にする）。
+// ほかのステップは、親の環境の値（ここでは low）を外して、--effort の値で決まるようにする。
 func TestTicketImplementationAndFixesLaunchWithHighEffort(t *testing.T) {
 	f := newFixture(t, "5.4.0")
+	t.Setenv("CLAUDE_CODE_EFFORT_LEVEL", "low")
 	// レビューの指摘で直し、続いて品質の検査の失敗で直す。どちらも実装のセッションを再開する。
 	counter := filepath.Join(f.root, "quality-count")
 	writeFile(t, filepath.Join(f.plugin, "scripts", "quality-check-runner.sh"), `#!/bin/bash
@@ -118,11 +121,19 @@ printf '%s\n' '{"result":"pass","auto_fix":{},"gates":{"test":{"status":"pass"}}
 			if !hasPair(argv, "--agent", "claude-harness:feature-implementer") || !hasPair(argv, "--effort", "high") || slices.Contains(argv, "--model") {
 				t.Errorf("Claude call %d: want the feature-implementer agent and high, without a model override", n)
 			}
+			if got := f.claudeEffortEnv(n); got != "high" {
+				t.Errorf("Claude call %d: CLAUDE_CODE_EFFORT_LEVEL = %q, want high", n, got)
+			}
 			if n != 2 && !hasPair(argv, "--resume", implementArgs[sessionIdx+1]) {
 				t.Errorf("Claude call %d: want the original implement session", n)
 			}
-		} else if !hasPair(argv, "--effort", "xhigh") || !hasPair(argv, "--model", "opus") {
-			t.Errorf("Claude call %d: want the unchanged main model and effort", n)
+		} else {
+			if !hasPair(argv, "--effort", "xhigh") || !hasPair(argv, "--model", "opus") {
+				t.Errorf("Claude call %d: want the unchanged main model and effort", n)
+			}
+			if got := f.claudeEffortEnv(n); got != "UNSET" {
+				t.Errorf("Claude call %d: CLAUDE_CODE_EFFORT_LEVEL = %q, want it removed", n, got)
+			}
 		}
 	}
 	d := f.status(id)

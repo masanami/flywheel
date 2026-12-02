@@ -90,6 +90,26 @@ func (e *Engine) claudeEnv() []string {
 	return env
 }
 
+// EffortEnv は Claude Code が effort を決めるときに、--effort・スキルの effort・エージェントの定義の effort より先に読む環境変数の名前。
+const EffortEnv = "CLAUDE_CODE_EFFORT_LEVEL"
+
+// effortEnv は effort を指した llm ステップの claude の子の環境を整える（#1279）。
+//   - effort を指さないステップ: 親の環境のまま（いまと同じ）。
+//   - effort を指し、エージェントを指さないステップ: 親の環境の EffortEnv を外す（外さないと --effort が効かず、定義の値で決まらない）。
+//   - effort とエージェントを両方指すステップ（標準のフローの実装と直し）: EffortEnv に定義の値を入れる。
+//     スキルの effort（/quality-check の low）が後のターンに残ることと、サブエージェントの既定の effort を、定義の値で上書きするため。
+//     レビュアーを起動するステップ（エージェントを指さない）には入れない（レビュアーのエージェントの定義の effort を変えないため）。
+func effortEnv(env []string, agent, effort string) []string {
+	if effort == "" {
+		return env
+	}
+	env = envWithout(env, EffortEnv)
+	if agent != "" {
+		env = append(env, EffortEnv+"="+effort)
+	}
+	return env
+}
+
 // withValues は with の値を解決する。省略された任意の入力は渡さない（キーごと無い）。
 func withValues(st *runstate.State, u *runstate.Unit, step *workflow.Step) (map[string]json.RawMessage, error) {
 	out := map[string]json.RawMessage{}
