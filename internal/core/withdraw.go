@@ -269,13 +269,9 @@ func applyWithdrawal(ctx context.Context, tc *transitionCtx, reason string, att 
 	if err := rejectOperationsForWithdrawal(ctx, tc, reason, att); err != nil {
 		return "", err
 	}
-	// 開いている保留は人間対応待ちの課題にだけある。要約（①）が見せる範囲と揃える。
-	if tc.current.Status == StatusAwaitingHuman {
-		if _, err := tc.tx.ExecContext(ctx,
-			`UPDATE hold SET closed_at = ? WHERE challenge_id = ? AND answer IS NULL AND closed_at IS NULL`,
-			tc.nowStr, tc.id); err != nil {
-			return "", err
-		}
+	// 開いている保留（回答済みで閉じていないものを含む）を、理由を付けて閉じる。
+	if err := closeHoldsOfSettledChallenge(ctx, tc); err != nil {
+		return "", err
 	}
 	evidence, err := releaseSliceSplitHold(ctx, tc)
 	if err != nil {

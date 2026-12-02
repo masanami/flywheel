@@ -193,6 +193,11 @@ func (s *Store) BeginCycle(ctx context.Context, in BeginCycleInput) (*Cycle, err
 			}
 		}
 
+		// 終わりの記録が無いまま止まった古い周（動いているプロセスが無いもの）を、新しい周を始める前に中断で閉じる。
+		if _, err := s.reapOrphanCycles(ctx, tx, now); err != nil {
+			return err
+		}
+
 		row, err := insertCycle(ctx, tx, insertCycleInput{Trigger: in.Trigger, StartedAt: now, BudgetUSD: budgetMicros})
 		if err != nil {
 			return err

@@ -141,7 +141,7 @@ func TestReadCycleStatus_Last(t *testing.T) {
 	e2 := statusBase.Add(3 * time.Minute)
 	seedCycle(t, s, statusBase, &e1, CycleResultAborted)
 	seedCycle(t, s, statusBase.Add(2*time.Minute), &e2, CycleResultCompleted)
-	third := statusBase.Add(10 * time.Minute) // 未終了。last_started_at だけがこれになる
+	third := time.Now().UTC().Truncate(time.Millisecond).Add(-10 * time.Second) // 未終了（閾値より新しいので回収されない）。last_started_at だけがこれになる
 	seedCycle(t, s, third, nil, "")
 	got, err := s.ReadCycleStatus(context.Background())
 	if err != nil {
@@ -252,11 +252,13 @@ func TestReadCycleStatus_NewerIndividualOpCyclesNeverAffectLast(t *testing.T) {
 		})
 		t.Run(tr+"/cycle は終了していない", func(t *testing.T) {
 			s := newStoreForTest(t)
-			cycleStart := statusBase
+			// 未終了の周は、閾値より新しくして中断での回収の対象にしない。
+			recent := time.Now().UTC().Truncate(time.Millisecond)
+			cycleStart := recent.Add(-30 * time.Second)
 			seedCycleTrigger(t, s, "cron", cycleStart, nil, "")
-			opEnd := statusBase.Add(11 * time.Minute)
-			seedCycleTrigger(t, s, tr, statusBase.Add(10*time.Minute), &opEnd, CycleResultCompleted)
-			seedCycleTrigger(t, s, tr, statusBase.Add(20*time.Minute), nil, "")
+			opEnd := recent.Add(-15 * time.Second)
+			seedCycleTrigger(t, s, tr, recent.Add(-20*time.Second), &opEnd, CycleResultCompleted)
+			seedCycleTrigger(t, s, tr, recent.Add(-10*time.Second), nil, "")
 			got, err := s.ReadCycleStatus(context.Background())
 			if err != nil {
 				t.Fatal(err)
