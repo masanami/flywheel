@@ -26,8 +26,10 @@ func TestDeriveTaskActivity(t *testing.T) {
 		{"delegate keeps working after the cycle stopped while observation is fresh", taskActivityInput{HasRun: true, RunOpen: true, RunState: ContractStateRunning, ObservedAt: fresh, Steps: 1, RunningStepKind: "llm", CycleRunning: false}, TaskActivityAIWorking},
 		{"waiting with a request is awaiting human", taskActivityInput{HasRun: true, RunOpen: true, RunState: ContractStateWaiting, RequestedKind: "question", ObservedAt: fresh}, TaskActivityAwaitingHuman},
 		{"waiting without a request is awaiting resume", taskActivityInput{HasRun: true, RunOpen: true, RunState: ContractStateWaiting, ObservedAt: fresh}, TaskActivityAwaitingResume},
+		{"waiting without a request during plan approval is awaiting human", taskActivityInput{HasRun: true, RunOpen: true, RunState: ContractStateWaiting, ObservedAt: fresh, PlanApprovalPending: true}, TaskActivityAwaitingHuman},
+		{"working delegate during plan approval is still AI work", taskActivityInput{HasRun: true, RunOpen: true, RunState: ContractStateRunning, ObservedAt: fresh, PlanApprovalPending: true}, TaskActivityAIWorking},
 		{"ended run and no live run is awaiting resume", taskActivityInput{HasRun: true, RunState: ContractStateFailed, ObservedAt: old}, TaskActivityAwaitingResume},
-		{"no run on a human-waiting challenge is awaiting human", taskActivityInput{ChallengeWaitsHuman: true}, TaskActivityAwaitingHuman},
+		{"no run on a human-waiting challenge is awaiting human", taskActivityInput{WaitsHuman: true}, TaskActivityAwaitingHuman},
 		{"live fresh judgment run is AI work", taskActivityInput{LiveRun: true, LiveRunHeartbeat: fresh}, TaskActivityAIWorking},
 		{"live fresh contract command run is machine", taskActivityInput{LiveRun: true, LiveRunMachine: true, LiveRunHeartbeat: fresh}, TaskActivityMachine},
 		{"live stale run is unconfirmed", taskActivityInput{LiveRun: true, LiveRunHeartbeat: old}, TaskActivityUnconfirmed},
@@ -172,5 +174,116 @@ func TestTaskActivity_PreviousPlanTaskIsExcluded(t *testing.T) {
 	// 前の版のタスクはツリーのタスクに入らない（loadPlanView）ので、課題の詳細のタスクだけで確かめる。
 	if old := readActivityViews(t, f, f.task2, now); old.detailTask != nil {
 		t.Fatalf("previous plan's task must have no activity: detail %s", activityKind(old.detailTask))
+	}
+}
+
+// insertNextPlanVersion は、タスク key を 1 つだけ持つ次の計画の版を足し、課題を status にする（その版の番号を返す）。
+func insertNextPlanVersion(t *testing.T, f *twoTaskFixture, key string, status Status) int64 {
+	t.Helper()
+	version := f.count(t, `SELECT MAX(version) FROM task_plan`) + 1
+	spec := `{"size":"M","uses_integration":true,"tasks":[{"key":"` + key + `","title":"新しいタスク","depends_on":[]}]}`
+	if _, err := f.exec(`INSERT INTO task_plan (challenge_id, version, body, created_at, spec) VALUES (?, ?, 'next', ?, ?)`,
+		f.cidInt, version, formatTimestamp(time.Now()), spec); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.exec(`UPDATE challenge SET status = ? WHERE id = ?`, string(status), f.cidInt); err != nil {
+		t.Fatal(err)
+	}
+	return version
+}
+
+func treeNodeAt(t *testing.T, f *twoTaskFixture, now time.Time) *TreeChallenge {
+	t.Helper()
+	n, err := f.s.ChallengeTreeNode(context.Background(), f.cid, nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// 計画の作り直しの承認待ちの間は、ツリーも稼働の集約も承認済みの版のタスクが対象。承認した後は新しい版のタスクだけになる。
+func TestTaskActivity_ReplanAwaitingApprovalKeepsApprovedTasks(t *testing.T) {
+	t.Parallel()
+	f := newTwoTaskFixture(t)
+	now := time.Date(2026, 12, 2, 10, 0, 5, 0, time.UTC)
+	if _, err := f.exec(`UPDATE task SET status = 'in_progress' WHERE id = ?`, f.task1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.exec(`UPDATE task SET status = 'done' WHERE id = ?`, f.task2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.exec(`UPDATE contract_run SET state = 'running', ended_at = NULL, observed_at = ? WHERE id = ?`,
+		formatTimestamp(now.Add(-time.Second)), f.run1); err != nil {
+		t.Fatal(err)
+	}
+	before := treeNodeAt(t, f, now)
+	version := insertNextPlanVersion(t, f, "next-task", StatusAwaitingPlanApproval)
+
+	v := readActivityViews(t, f, f.task1, now)
+	for name, a := range map[string]*TaskActivity{"card": v.card, "tree": v.tree, "tree task": v.treeTask, "detail task": v.detailTask} {
+		if activityKind(a) != string(TaskActivityAIWorking) {
+			t.Errorf("awaiting approval: %s = %s, want ai_working", name, activityKind(a))
+		}
+	}
+	pending := treeNodeAt(t, f, now)
+	if len(pending.Tasks) != len(before.Tasks) || pending.TasksTotal != before.TasksTotal {
+		t.Fatalf("awaiting approval: tree must show the approved version's tasks: %+v", pending.Tasks)
+	}
+	for i, task := range pending.Tasks {
+		if task.ID == nil || task.Key != before.Tasks[i].Key {
+			t.Fatalf("awaiting approval: task %d = %+v", i, task)
+		}
+	}
+	if (pending.UsesIntegration == nil) != (before.UsesIntegration == nil) ||
+		(pending.UsesIntegration != nil && *pending.UsesIntegration != *before.UsesIntegration) {
+		t.Fatalf("awaiting approval: uses_integration must stay the approved value")
+	}
+
+	// 承認（新しい版を承認し、前の版の未完のタスクを取りやめ、新しい版のタスクを作る）。前の版の実行の記録は残る。
+	if _, err := f.exec(`INSERT INTO approval (challenge_id, kind, decision, actor, channel, target_version, verification, decided_at, plan_version)
+		SELECT challenge_id, kind, decision, actor, channel, target_version, verification, decided_at, ? FROM approval WHERE challenge_id = ? AND kind = 'plan' ORDER BY id DESC LIMIT 1`,
+		version, f.cidInt); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.exec(`UPDATE task SET status = 'cancelled' WHERE id = ?`, f.task1); err != nil {
+		t.Fatal(err)
+	}
+	newTask := f.insertRow(t, `INSERT INTO task (challenge_id, plan_version, key, title, body, done_criteria, repo, operation, status, created_at, updated_at)
+		SELECT challenge_id, ?, 'next-task', title, body, done_criteria, repo, operation, 'pending', created_at, updated_at FROM task WHERE id = ?`, version, f.task1)
+	if _, err := f.exec(`UPDATE challenge SET status = 'in_progress' WHERE id = ?`, f.cidInt); err != nil {
+		t.Fatal(err)
+	}
+	after := treeNodeAt(t, f, now)
+	if len(after.Tasks) != 1 || after.Tasks[0].ID == nil || *after.Tasks[0].ID != formatTaskID(newTask) {
+		t.Fatalf("approved: tree must show only the new version's tasks: %+v", after.Tasks)
+	}
+	if got := readActivityViews(t, f, f.task1, now); got.card != nil || got.tree != nil || got.detailTask != nil {
+		t.Fatalf("approved: the withdrawn task must have no activity: card %s tree %s detail %s",
+			activityKind(got.card), activityKind(got.tree), activityKind(got.detailTask))
+	}
+}
+
+// 計画の承認待ちの間、動いていない承認済みの版のタスクは、再開待ちではなく人の判断待ち（承認するまで再開しない）。
+func TestTaskActivity_IdleTaskDuringPlanApprovalAwaitsHuman(t *testing.T) {
+	t.Parallel()
+	f := newTwoTaskFixture(t)
+	now := time.Date(2026, 12, 2, 10, 0, 5, 0, time.UTC)
+	if _, err := f.exec(`UPDATE task SET status = 'in_progress' WHERE id = ?`, f.task1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.exec(`UPDATE task SET status = 'done' WHERE id = ?`, f.task2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.exec(`UPDATE contract_run SET state = 'failed', ended_at = ?, observed_at = ? WHERE id = ?`,
+		formatTimestamp(now), formatTimestamp(now), f.run1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.exec(`UPDATE run SET ended_at = ?, result = 'failed' WHERE ended_at IS NULL`, formatTimestamp(now)); err != nil {
+		t.Fatal(err)
+	}
+	insertNextPlanVersion(t, f, "next-task", StatusAwaitingPlanApproval)
+	v := readActivityViews(t, f, f.task1, now)
+	if activityKind(v.card) != string(TaskActivityAwaitingHuman) || activityKind(v.treeTask) != string(TaskActivityAwaitingHuman) {
+		t.Fatalf("got card %s tree task %s", activityKind(v.card), activityKind(v.treeTask))
 	}
 }
