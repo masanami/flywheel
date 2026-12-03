@@ -80,6 +80,8 @@ func openRun(env Env, id string) (*runstate.Run, error) {
 func tools(eng *engine.Engine, env Env) {
 	eng.ClaudeBin = env.Getenv("HARNESS_CLAUDE_BIN")
 	eng.CodexBin = env.Getenv("FLYWHEEL_CODEX_BIN")
+	// Codex のステップの子に載せる柵のフックが呼ぶ flywheel 自身（分からなければ空。Codex のステップは柵なしでは起動しない）。
+	eng.CodexFenceExe, _ = selfExecutable()
 	eng.Workspace = env.Workspace
 	eng.PermissionMode = env.Getenv(PermissionModeEnv)
 	eng.DelegatedRun = env.Getenv(DelegatedRunPassEnv)

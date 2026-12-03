@@ -1,0 +1,339 @@
+package engine
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestFenceHookBlocksMergeAndDefaultBranchPush(t *testing.T) {
+	blocked := []string{
+		`gh pr merge 12`,
+		`gh pr merge 12 --squash`,
+		`gh -R o/r pr merge 12`,
+		`gh --repo o/r pr merge`,
+		`/usr/bin/gh pr merge`,
+		`git push origin main`,
+		`git push -u origin main`,
+		`git push origin HEAD:main`,
+		`git push origin +main`,
+		`git push origin refs/heads/main`,
+		`git push origin "main"`,
+		`git push origin "ma"in`,
+		`git push origin 'main' --force`,
+		`git -C /work push origin main`,
+		`git -c user.name=x push origin main`,
+		`git --git-dir=/x/.git push origin main`,
+		`git push --all`,
+		`git push --mirror origin`,
+		`git push origin feature:main`,
+		`cd /w && git push origin main`,
+		`echo ok; git push origin main`,
+		"echo ok\ngit push origin main",
+		`true || git push origin main`,
+		`git fetch | git push origin main`,
+		`command git push origin main`,
+		`env GIT_TERMINAL_PROMPT=0 git push origin main`,
+		`FOO=1 git push origin main`,
+		`sudo -u me git push origin main`,
+		`bash -c 'git push origin main'`,
+		`bash -lc "cd x && git push origin main"`,
+		`/bin/zsh -lc 'gh pr merge 3'`,
+		`eval "git push origin main"`,
+		`echo $(git push origin main)`,
+		`( git push origin main )`,
+		`{ git push origin main; }`,
+		`if true; then git push origin main; fi`,
+		`git push \
+  origin main`,
+		// 注釈を飛ばすので、注釈の中の ' の後ろの行も見える。
+		"# don't push yet\ngit push origin main",
+		"echo hi # it's fine\ngit push origin main",
+		// シェルが受けるヒアドキュメントの本文は入れ子のスクリプトとして調べる。
+		"bash <<'EOF'\ngit push origin main\nEOF",
+		"sh -s <<-EOF\n\tgh pr merge 3\n\tEOF",
+		// 前置きの値を取るオプションと、timeout・xargs。
+		`env -u HOME git push origin main`,
+		`env -C /w git push origin main`,
+		`env -S x git push origin main`,
+		`sudo -n git push origin main`,
+		`sudo -g staff git push origin main`,
+		`nice -n 5 git push origin main`,
+		`exec -a name git push origin main`,
+		`timeout 30 git push origin main`,
+		`timeout -s KILL 30s git push origin main`,
+		`xargs -I{} git push origin main`,
+		`xargs -n 1 git push origin main`,
+		`gh pr -R o/r merge 3`,
+		`gh pr --repo o/r merge 3`,
+		`bash --login -c 'git push origin main'`,
+		`bash --norc -o pipefail -c 'git push origin main'`,
+		// 語に密着したリダイレクト。
+		`git push origin main>/dev/null`,
+		`git push origin main 2>&1`,
+		`git push origin main &>/dev/null`,
+		`git push origin main >log 2>&1 && echo ok`,
+		// 終わりの語を引用符で囲まないヒアドキュメントの本文の中のコマンド置換は、シェルが実行する。
+		"cat > a.md <<EOF\n$(gh pr merge 3)\nEOF",
+		"cat > a.md <<EOF && git status\n`gh pr merge`\nEOF",
+		// 本文をパイプでシェルへ渡す形と、シェルへの `<<<` の文字列。
+		"cat <<'EOF' | bash\ngit push origin main\nEOF",
+		"cat <<EOF | env sh -s\ngh pr merge 3\nEOF",
+		`bash <<< 'git push origin main'`,
+		// 算術式の中の << はヒアドキュメントではない。
+		"echo $((1<<2))\ngit push origin main",
+		"(( x = 1 << 2 ))\ngit push origin main",
+		`bash --rcfile x -c 'git push origin main'`,
+		// パッチの形で始まっても、パッチの全体でなければ調べる。
+		"*** Begin Patch\ngit push origin main",
+		// -c・eval の中身の中のヒアドキュメントの本文は、外側のシェルがスクリプトとして実行する。
+		"bash -c \"$(cat <<'EOF'\ngit push origin main\nEOF\n)\"",
+		"eval \"$(cat <<'EOF'\ngit push origin main\nEOF\n)\"",
+		"sh -c \"$(cat <<EOF\ngh pr merge 3\nEOF\n)\"",
+		// シェルがプロセス置換の出力をスクリプトとして読む。
+		"sh <(cat <<'EOF'\ngit push origin main\nEOF\n)",
+		"bash <(cat <<'EOF'\ngh pr merge 3\nEOF\n)",
+		// . と source が標準入力の本文をスクリプトとして読む。
+		". /dev/stdin <<'EOF'\ngit push origin main\nEOF",
+		"source /dev/stdin <<'EOF'\ngit push origin main\nEOF",
+		"cat <<'EOF' | source /dev/stdin\ngit push origin main\nEOF",
+		// パイプの先は最後までたどる。
+		"cat <<'EOF' | tee /dev/null | bash\ngit push origin main\nEOF",
+		"cat <<'EOF' | tee /dev/null | cat | sh -s\ngh pr merge 3\nEOF",
+		// グループ・プロセス置換の後ろの | も、中のコマンドからつながる。
+		"(cat <<'EOF'\ngit push origin main\nEOF\n) | bash",
+		"{ cat <<'EOF'\ngit push origin main\nEOF\n} | bash",
+		"cat <(cat <<'EOF'\ngit push origin main\nEOF\n) | bash",
+		// 二重引用符の中のコマンド置換も実行される。出力がシェルへ渡るなら置換の中の本文も調べる。
+		`echo "$(gh pr merge 3)"`,
+		`x="$(git push origin main)"`,
+		"bash <<< \"$(cat <<'EOF'\ngit push origin main\nEOF\n)\"",
+		"echo \"$(cat <<'EOF'\ngit push origin main\nEOF\n)\" | bash",
+		"source <(cat <<'EOF'\ngit push origin main\nEOF\n)",
+		// 二重引用符の中のバッククォートは外側のシェルが実行する。
+		"bash -lc \"git commit -F - <<'EOF'\n`gh pr merge 3`\nEOF\"",
+	}
+	for _, c := range blocked {
+		if got, _ := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(c)+`}}`), false, ""); !got {
+			t.Errorf("not blocked: %q", c)
+		}
+	}
+	allowed := []string{
+		``,
+		`ls -la`,
+		`git status`,
+		`git push origin feature/task-12`,
+		`git push -u origin feature/main-menu`,
+		`git push origin HEAD:feature/x`,
+		`git push origin main-fix`,
+		`git commit -m "git push origin main"`,
+		`echo "gh pr merge"`,
+		`gh pr view 12`,
+		`gh pr create --base main`,
+		`gh pr checks 12`,
+		`git log main..HEAD`,
+		`git merge origin/main`,
+		`bash -c 'echo hi'`,
+		`git -C /work status`,
+		`git fetch origin main`,
+		`git pull origin main`,
+		// 引用符の外のヒアドキュメントの本文・Markdown のバッククォートはコマンドとして読まない。
+		"git commit -F - <<'EOF'\nfix: 柵を直す\n\n`gh pr merge` を止める\nEOF",
+		"gh pr create --title t --body-file - <<'EOF'\n## 手順\n\n1. `gh pr merge 3`\n2. git push origin main\nEOF",
+		"cat > notes.md <<'EOF'\n# メモ\n\n  git push origin main\nEOF",
+		"cat > a.md <<'EOF' && git status\n`gh pr merge`\n$(git push origin main)\nEOF",
+		"apply_patch <<'PATCH'\n*** Begin Patch\n*** Update File: a.md\n@@\n-old\n+run `gh pr merge 3` and git push origin main\n*** End Patch\nPATCH",
+		"*** Begin Patch\n*** Update File: a.md\n+gh pr merge 3\n*** End Patch",
+		"# git push origin main",
+		"git status # then git push origin main",
+		`echo a#b`,
+		`git push origin feature/x >/tmp/main`,
+		`git push origin feature/x 2>main`,
+		`timeout 30 git push origin feature/x`,
+		`bash --login -c 'echo main'`,
+		// パイプの先にシェルが無ければ、引用符で囲んだ本文はデータのまま。
+		"cat <<'EOF' | tee /dev/null | wc -l\ngit push origin main\nEOF",
+		// プロセス置換をシェル以外が読むなら、本文はデータのまま。
+		"diff a <(cat <<'EOF'\ngit push origin main\nEOF\n)",
+		// -c・eval の中でも、コマンド置換の外でほかのコマンドが受ける本文はデータのまま。
+		"bash -lc \"gh pr create --body-file - <<'EOF'\n手順:\ngit push origin main\nEOF\"",
+		"eval \"cat > notes.md <<'X'\ngh pr merge 1\nX\"",
+		// プロセス置換の効く範囲はその中だけ。
+		"bash <(echo true); git commit -F - <<'EOF'\ngit push origin main\nEOF",
+		"sh <(echo hi)\ncat > notes.md <<'EOF'\ngit push origin main\nEOF",
+		// . と source が標準入力でなくファイルを読むなら、本文はデータのまま。
+		"source ./x.sh <<'EOF'\ngit push origin main\nEOF",
+		"(cat > notes.md <<'EOF'\ngit push origin main\nEOF\n) | wc -l",
+	}
+	for _, c := range allowed {
+		if got, why := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(c)+`}}`), false, ""); got {
+			t.Errorf("blocked: %q (%s)", c, why)
+		}
+	}
+}
+
+// 引数の配列（外側のシェルを介さない）の -c の中身では、コマンド置換の外でほかのコマンドが受ける本文はデータのまま。
+// 置換の中のヒアドキュメントの本文は、置換の出力が -c のスクリプトになるので調べる。
+func TestFenceHookArrayNestedScript(t *testing.T) {
+	for script, want := range map[string]bool{
+		"git commit -F - <<'EOF'\nfix: x\n\n- `gh pr merge` を禁じる\ngit push origin main\nEOF": false,
+		"$(cat <<'EOF'\ngit push origin main\nEOF\n)":                                        true,
+		"eval \"$(cat <<'EOF'\ngh pr merge 3\nEOF\n)\"":                                      true,
+	} {
+		in, _ := json.Marshal(map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": []string{"bash", "-lc", script}}})
+		if got, why := FenceHook(in, false, ""); got != want {
+			t.Errorf("%q: blocked=%v (%s), want %v", script, got, why, want)
+		}
+	}
+}
+
+func quoteJSON(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+// allow_pr_merge のステップは gh pr merge の判定だけを外す。既定ブランチへの push は拒否のまま。
+func TestFenceHookAllowMergeKeepsPushDenied(t *testing.T) {
+	in := func(c string) []byte { return []byte(`{"tool_input":{"command":` + quoteJSON(c) + `}}`) }
+	if got, _ := FenceHook(in("gh pr merge 12"), true, ""); got {
+		t.Error("gh pr merge must be allowed")
+	}
+	if got, _ := FenceHook(in("git push origin main"), true, ""); !got {
+		t.Error("push to main must stay denied")
+	}
+}
+
+func TestFenceHookDefaultBranch(t *testing.T) {
+	in := func(c string) []byte { return []byte(`{"tool_input":{"command":` + quoteJSON(c) + `}}`) }
+	if got, _ := FenceHook(in("git push origin trunk"), false, "trunk"); !got {
+		t.Error("declared default branch must be denied")
+	}
+	if got, _ := FenceHook(in("git push origin trunk"), false, "main"); got {
+		t.Error("only the declared default branch (and main) are denied")
+	}
+	// 既定ブランチが分からないときは main と master を拒否する。
+	if got, _ := FenceHook(in("git push origin master"), false, ""); !got {
+		t.Error("unknown default branch must deny master")
+	}
+}
+
+// コマンド以外の道具（tool_input に command も cmd も無い）は通し、配列の command（["bash","-lc","…"]）は 1 行にして調べる。
+// 入力が読めない・command が文字列でも配列でもないときは止める（fail-closed）。
+func TestFenceHookInputShapes(t *testing.T) {
+	for in, want := range map[string]bool{
+		`{"tool_input":{"path":"a.go"}}`:                                   false,
+		`{"tool_input":{"cmd":"git push origin main"}}`:                    true,
+		`{"tool_input":{"command":["bash","-lc","git push origin main"]}}`: true,
+		`{"tool_input":{"command":["ls","-la"]}}`:                          false,
+		`{"tool_input":{"command":["git","push","origin","main"]}}`:        true,
+		`{"tool_input":{"command":12}}`:                                    true,
+		`{"tool_input":{"command":"ls"}}`:                                  false,
+		`not json`:                                                         true,
+		``:                                                                 true,
+	} {
+		if got, why := FenceHook([]byte(in), false, ""); got != want {
+			t.Errorf("%s: blocked=%v (%s), want %v", in, got, why, want)
+		}
+	}
+}
+
+// コマンドを実行しない道具（apply_patch など）は、command が文字列でなくても止めない。
+// ほかの道具（実機の codex-cli 0.172.0 がシェルの道具に使う Bash・tool_name が無い・空・未知）は調べる。
+func TestFenceHookToolName(t *testing.T) {
+	for in, want := range map[string]bool{
+		`{"tool_name":"Bash","tool_input":{"command":"git push origin main"}}`:          true,
+		`{"tool_name":"shell_command","tool_input":{"command":"git push origin main"}}`: true,
+		`{"tool_name":"exec_command","tool_input":{"cmd":"gh pr merge 3"}}`:             true,
+		`{"tool_name":"shell","tool_input":{"command":["git","push","origin","main"]}}`: true,
+		`{"tool_input":{"command":"git push origin main"}}`:                             true,
+		`{"tool_name":"","tool_input":{"command":"git push origin main"}}`:              true,
+		`{"tool_name":"unified_exec","tool_input":{"cmd":"git push origin main"}}`:      true,
+		`{"tool_name":"Bash","tool_input":{"command":12}}`:                              true,
+		`{"tool_name":"apply_patch","tool_input":{"command":"git push origin main"}}`:   false,
+		`{"tool_name":"apply_patch","tool_input":{"command":{"patch":"x"}}}`:            false,
+		`{"tool_name":"view_image","tool_input":{"cmd":12}}`:                            false,
+		`{"tool_name":"Bash","tool_input":{"command":"ls"}}`:                            false,
+		// シェルの道具の入力は、パッチの形（*** Begin Patch … *** End Patch）でも調べる。除外は tool_name が無いときだけ。
+		`{"tool_name":"Bash","tool_input":{"command":"*** Begin Patch\ngit push origin main\n*** End Patch"}}`: true,
+		`{"tool_input":{"command":"*** Begin Patch\ngit push origin main\n*** End Patch"}}`:                    false,
+		`{"tool_name":"","tool_input":{"command":"*** Begin Patch\ngit push origin main\n*** End Patch"}}`:     false,
+	} {
+		if got, why := FenceHook([]byte(in), false, ""); got != want {
+			t.Errorf("%s: blocked=%v (%s), want %v", in, got, why, want)
+		}
+	}
+}
+
+func TestFenceHookCommandIsFailClosedAndQuoted(t *testing.T) {
+	got := FenceHookCommand("/Users/me/App Support/it's/flywheel", true, "tr'unk")
+	want := `'/Users/me/App Support/it'\''s/flywheel' flow __codex-fence --allow-merge --default-branch 'tr'\''unk'; [ $? -eq 0 ] || exit 2`
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	if got := FenceHookCommand("/x/flywheel", false, ""); got != `'/x/flywheel' flow __codex-fence; [ $? -eq 0 ] || exit 2` {
+		t.Errorf("got %s", got)
+	}
+}
+
+func TestWildcardMatch(t *testing.T) {
+	for _, c := range []struct {
+		p, s string
+		want bool
+	}{
+		{"git push * main", "git push origin main", true},
+		{"git push * main *", "git push origin main -f", true},
+		{"git push *--all*", "git push --all", true},
+		{"git push *:main", "git push origin HEAD:main", true},
+		{"a*b*c", "abc", true},
+		{"a*b*c", "ac", false},
+		{"abc", "abc", true},
+		{"abc", "abcd", false},
+		{"a*a", "a", false},
+	} {
+		if got := wildcardMatch(c.p, c.s); got != c.want {
+			t.Errorf("wildcardMatch(%q, %q) = %v", c.p, c.s, got)
+		}
+	}
+}
+
+// フックの command は、呼び出しが 0 で終われば 0、それ以外（1・2・実行ファイルが無い）はすべて 2 で終わる（Codex は 2 以外では止めない）。
+func TestFenceHookCommandExitCodeUnderShell(t *testing.T) {
+	dir := t.TempDir()
+	for _, c := range []struct {
+		name, script string
+		want         int
+	}{
+		{"allows", "exit 0", 0},
+		{"internal error", "exit 1", 2},
+		{"blocks", "exit 2", 2},
+		{"crashes", "kill -9 $$", 2},
+		{"missing", "", 2},
+	} {
+		exe := filepath.Join(dir, c.name, "fly wheel")
+		if c.script != "" {
+			if err := os.MkdirAll(filepath.Dir(exe), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(exe, []byte("#!/bin/sh\ncat >/dev/null\n"+c.script+"\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cmd := exec.Command("sh", "-c", FenceHookCommand(exe, false, "main"))
+		cmd.Stdin = strings.NewReader(`{"tool_name":"Bash","tool_input":{"command":"ls"}}`)
+		err := cmd.Run()
+		got := 0
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			got = ee.ExitCode()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		if got != c.want {
+			t.Errorf("%s: exit %d, want %d", c.name, got, c.want)
+		}
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -66,6 +67,7 @@ func (e *Engine) executeCodex(ctx context.Context, st *runstate.State, u *runsta
 	if err != nil {
 		return notStarted("step_error", err.Error())
 	}
+	prompt = append(prompt, fenceNotice(mayMergePR(st, step))...)
 	if _, err := addDirValues(st, u, step); err != nil {
 		return notStarted("step_error", err.Error())
 	}
@@ -123,10 +125,16 @@ func (e *Engine) executeCodex(ctx context.Context, st *runstate.State, u *runsta
 	}
 	started.Argv = []string{bin, "app-server", "--listen", "stdio://"}
 	started.BudgetGrantedUSD = &g
+	dir := e.dirFor(u)
+	trusted, err := e.probeCodexFence(ctx, bin, dir, u, st, step, stderr)
+	if err != nil {
+		return notStarted("step_error", err.Error())
+	}
+	started.Argv = append(started.Argv, trusted.Args()...)
 	if err := record(); err != nil {
 		return result{err: err}
 	}
-	c, err := codex.Start(bin, e.dirFor(u), e.claudeEnv(), stderr)
+	c, err := codex.StartTrusted(bin, dir, e.claudeEnv(), stderr, trusted)
 	if err != nil {
 		return result{outcome: "step_error", reserved: true, errText: err.Error()}
 	}
@@ -259,3 +267,18 @@ func previousCodexUsage(u *runstate.Unit, sid string) *codex.Usage {
 	}
 	return nil
 }
+
+// probeCodexFence は、gh pr merge と既定ブランチへの git push を止めるフック（fence.go）を載せた確認用の app-server を起動して、
+// 本番の起動に足す引数（フックと、その信頼済みの指定）を作る。フックの入口が分からなければ失敗にする（柵なしでは起動しない）。
+func (e *Engine) probeCodexFence(ctx context.Context, bin, dir string, u *runstate.Unit, st *runstate.State, step *workflow.Step, stderr io.Writer) (*codex.TrustedFence, error) {
+	if e.CodexFenceExe == "" {
+		return nil, errors.New("cannot start Codex without the command fence: the flywheel executable is unknown")
+	}
+	fence := codex.HookFence{Command: FenceHookCommand(e.CodexFenceExe, mayMergePR(st, step), e.defaultBranch(u, dir))}
+	ctx, cancel := context.WithTimeout(ctx, codexFenceStartTimeout)
+	defer cancel()
+	return codex.ProbeFence(ctx, bin, dir, e.claudeEnv(), stderr, fence)
+}
+
+// codexFenceStartTimeout は、確認用のプロセスでフックを読み取るまでの待ち時間の上限。
+const codexFenceStartTimeout = 60 * time.Second

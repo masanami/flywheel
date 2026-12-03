@@ -91,9 +91,11 @@ func runCodexDraftWithChange(t *testing.T, draftName string, budget float64, cha
 		t.Fatal(err)
 	}
 	t.Setenv("FAKE_SPEC_DIR", dir)
+	t.Setenv("FAKE_FENCE_LOG", filepath.Join(dir, "fence.log"))
 	t.Setenv("FAKE_SPEC_CHANGE", change)
 	script := `#!/bin/sh
 set -eu
+` + fakeCodexHandshake + `
 n=0
 if test -f "$FAKE_SPEC_DIR/count"; then read -r n < "$FAKE_SPEC_DIR/count"; fi
 n=$((n+1))
@@ -101,17 +103,14 @@ if test "$n" = 2 && test "$FAKE_SPEC_CHANGE" = base; then
   printf '%s' 'source updated' > "$FAKE_SPEC_DIR/repo/source.md"
 fi
 printf '%s\n' "$n" > "$FAKE_SPEC_DIR/count"
-read -r init
-printf '%s\n' '{"id":1,"result":{}}'
-read -r initialized
 read -r config
 case "$config" in *'"method":"config/read"'*) ;; *) exit 8;; esac
-printf '%s\n' '{"id":2,"result":{"config":{"mcp_servers":{"external":{}}}}}'
+printf '{"id":%s,"result":{"config":{"mcp_servers":{"external":{}}}}}\n' $((2+fence))
 read -r thread
 case "$thread" in *'"method":"thread/start"'*'"approvalPolicy":"never"'*'"apps":false'*'"multi_agent":false'*'"external":{"enabled":false}'*'"web_search":"disabled"'*'"sandbox":"read-only"'*) ;; *) exit 9;; esac
-printf '{"id":3,"result":{"thread":{"id":"thread-%s"},"model":"gpt-6.2-sol","sandbox":{"type":"readOnly","networkAccess":false},"approvalPolicy":"never"}}\n' "$n"
+printf '{"id":%s,"result":{"thread":{"id":"thread-%s"},"model":"gpt-6.2-sol","sandbox":{"type":"readOnly","networkAccess":false},"approvalPolicy":"never"}}\n' $((3+fence)) "$n"
 read -r turn
-printf '%s\n' '{"id":4,"result":{"turn":{"id":"turn-1","status":"inProgress"}}}'
+printf '{"id":%s,"result":{"turn":{"id":"turn-1","status":"inProgress"}}}\n' $((4+fence))
 printf '{"method":"thread/tokenUsage/updated","params":{"threadId":"thread-%s","turnId":"turn-1","tokenUsage":{"total":{"inputTokens":1000,"cachedInputTokens":0,"outputTokens":100,"reasoningOutputTokens":0,"totalTokens":1100}}}}\n' "$n"
 i=0
 while IFS= read -r response; do
@@ -133,6 +132,7 @@ read -r finish
 		t.Fatal(err)
 	}
 	e.Workspace, e.CodexBin, e.ClaudeBin, e.FailOnBudget = dir, bin, filepath.Join(dir, "must-not-run-claude"), true
+	e.CodexFenceExe = "/fake/flywheel"
 	if change == "betweenDraft" || change == "betweenBase" {
 		// The runtime has saved the draft and is about to record its step
 		// result. Change a file before the next step reads the folded record.
@@ -189,6 +189,11 @@ func TestCodexSpecDraftQuestionsAndReadOnlySteps(t *testing.T) {
 	want := []string{"write:ok", "testability:ok", "consistency:ok", "implementability:ok", "critique:ok"}
 	if got := steps(st); !reflect.DeepEqual(got, want) {
 		t.Fatalf("steps=%v want=%v", got, want)
+	}
+	// 下書きづくりの Codex のステップにも柵のフックを載せる（5 回の起動のどれも gh pr merge を許さない）。
+	fence, err := os.ReadFile(os.Getenv("FAKE_FENCE_LOG"))
+	if err != nil || strings.Count(string(fence), "__codex-fence") != 5 || strings.Contains(string(fence), "--allow-merge") {
+		t.Fatalf("fence log: %q %v", fence, err)
 	}
 	for i, s := range u.Rounds[0].Steps {
 		if s.Engine != "codex" || s.SessionID != fmt.Sprintf("thread-%d", i+1) || !s.CostEstimated || s.CostUSD == nil || *s.CostUSD <= 0 {
