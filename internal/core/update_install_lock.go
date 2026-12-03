@@ -21,6 +21,16 @@ var ErrUpdateInUse = errors.New("flywheel installation is in use")
 type InstallationLease struct {
 	file      *os.File
 	exclusive bool
+	// inheritedUpdate is set when the lease is the updating process's
+	// exclusive lease passed to its migrate child (AdoptUpdateLease).
+	inheritedUpdate bool
+}
+
+// HeldByUpdate reports whether this lease is an updating process's exclusive
+// lease inherited by the migrate it started. The update keeps its own backups
+// under the installation's update record, so that migrate takes none.
+func (l *InstallationLease) HeldByUpdate() bool {
+	return l != nil && l.inheritedUpdate
 }
 
 // AcquireInstallationLease acquires a non-blocking lock in a private,
@@ -144,7 +154,7 @@ func (m *ManagedInstallation) AdoptUpdateLease(raw string) (*InstallationLease, 
 		}
 		return nil, err
 	}
-	return &InstallationLease{file: f, exclusive: true}, nil
+	return &InstallationLease{file: f, exclusive: true, inheritedUpdate: true}, nil
 }
 
 // AcquireCommandLease checks admission and keeps the binary stable for the

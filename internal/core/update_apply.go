@@ -456,38 +456,44 @@ func manualRecovery(record *InstalledUpdate, restoreBinary bool) string {
 		if ws.Backup == "" {
 			continue
 		}
-		fmt.Fprintf(&b, "  rm -f %q %q && cp %q %q\n", ws.Database+"-wal", ws.Database+"-shm", ws.Backup, ws.Database)
+		fmt.Fprintf(&b, "  rm -f %q %q %q && cp %q %q\n", ws.Database+"-wal", ws.Database+"-shm", ws.Database+"-journal", ws.Backup, ws.Database)
 	}
 	return b.String()
 }
 
-// restoreUpdateStore replaces the live database with its backup image. The
-// backup was taken under the same exclusive lease and nothing else wrote the
-// store since, so the -wal and -shm files of the migrated database (if any
-// remain) only describe the migration and are removed before the backup is
-// renamed into place; a stale WAL must never be applied to the restored image.
+// restoreUpdateStore writes the backup image back into the live database
+// file. The backup was taken under the same exclusive lease and nothing else
+// wrote the store since, so the -wal, -shm and -journal files of the migrated
+// database (if any remain) only describe the migration and are removed first;
+// a stale WAL must never be applied to the restored image. The existing file is
+// truncated and rewritten in place (not replaced by a rename) so its device,
+// inode and permissions stay the same: a stopped server records the inode of
+// the database it served and refuses to restart if it changed.
 func restoreUpdateStore(ctx context.Context, ws UpdateWorkspaceBackup) error {
-	dir := filepath.Dir(ws.Database)
-	name, err := reserveTempName(dir, ".flywheel-restore-")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(name) }()
-	if err := copyUpdateFile(ws.Backup, name, 0o600); err != nil {
-		return err
-	}
-	for _, suffix := range []string{"-wal", "-shm"} {
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
 		if err := os.Remove(ws.Database + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}
-	if err := os.Rename(name, ws.Database); err != nil {
+	in, err := os.Open(ws.Backup)
+	if err != nil {
 		return err
 	}
-	if err := syncUpdateDir(dir); err != nil {
+	defer func() { _ = in.Close() }()
+	out, err := os.OpenFile(ws.Database, os.O_WRONLY|os.O_TRUNC, 0)
+	if err != nil {
 		return err
 	}
-	return store.VerifyUpdateImage(ctx, ws.Database, ws.SchemaVersion)
+	_, copyErr := io.Copy(out, in)
+	if err := errors.Join(copyErr, out.Sync(), out.Close()); err != nil {
+		return err
+	}
+	if err := syncUpdateDir(filepath.Dir(ws.Database)); err != nil {
+		return err
+	}
+	// The image is already back; a cancelled ctx must not turn a successful
+	// rollback into a reported failure.
+	return store.VerifyUpdateImage(context.WithoutCancel(ctx), ws.Database, ws.SchemaVersion)
 }
 
 // restoreUpdateExecutable atomically puts the retained previous executable

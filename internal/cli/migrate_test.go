@@ -88,6 +88,7 @@ func TestMigrate_RequiresWorkspaceFlagAndNeverSearchesParents(t *testing.T) {
 }
 
 // migrate は移行の前に控え（移行前の版の 1 ファイル）を .flywheel/migration-backup/ の下へ取る。
+// 古い内容の .gitignore（migration-backup/ の行が無い）には、控えを書く前に行を足す（ストア全体の写しを Git に見せない）。
 func TestMigrate_BacksUpBeforeMigrating(t *testing.T) {
 	dir := t.TempDir()
 	latest, err := core.LatestSchemaVersion()
@@ -95,6 +96,11 @@ func TestMigrate_BacksUpBeforeMigrating(t *testing.T) {
 		t.Fatal(err)
 	}
 	coretest.CreateStoreAtSchema(t, dir, latest-1)
+	gitignore := filepath.Join(dir, ".flywheel", ".gitignore")
+	const oldGitignore = "flywheel.db\nflywheel.db-wal\nflywheel.db-shm\nruns/\n"
+	if err := os.WriteFile(gitignore, []byte(oldGitignore), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	code, stdout, stderr := runCLIForMigrateTest(t, "migrate", "--workspace", dir, "--json")
 	if code != 0 {
 		t.Fatalf("migrate exit=%d stderr=%s", code, stderr)
@@ -108,6 +114,9 @@ func TestMigrate_BacksUpBeforeMigrating(t *testing.T) {
 	}
 	if got := coretest.InspectUpdateSchema(t, res.Backup); got != latest-1 {
 		t.Fatalf("backup schema = %d, want %d", got, latest-1)
+	}
+	if data, err := os.ReadFile(gitignore); err != nil || !strings.HasPrefix(string(data), oldGitignore) || !strings.Contains(string(data), "\nmigration-backup/\n") {
+		t.Fatalf(".gitignore = %q, %v; want the old lines plus migration-backup/", data, err)
 	}
 	// 移行済みなら控えを取らず、何も変えない。
 	code, stdout, stderr = runCLIForMigrateTest(t, "migrate", "--workspace", dir, "--json")

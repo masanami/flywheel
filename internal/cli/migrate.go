@@ -17,13 +17,13 @@ func migrateCommands() []Command {
 }
 
 // runMigrate は `flywheel migrate --workspace <dir>` の実装。--workspace は必須で、親ディレクトリへ
-// 遡らない（開発中の作業ツリーから稼働中のストアに当たらないため）。移行の前に控えを取る（core.MigrateWorkspace）。
+// 遡らない（開発中の作業ツリーから稼働中のストアに当たらないため）。移行の前に控えを取る（core.MigrateWorkspaceUnderLease。更新の排他を受け継いだ子では、更新が控えを持つので取らない）。
 func runMigrate(a Args) (any, error) {
 	ws := a.Values["workspace"]
 	if ws == "" {
 		return nil, NewError(CodeUsageError, "migrate には --workspace <ワークスペースのディレクトリ> が必須です（親ディレクトリへは遡りません）")
 	}
-	res, err := core.MigrateWorkspace(context.Background(), ws)
+	res, err := core.MigrateWorkspaceUnderLease(context.Background(), ws, a.InstallationLease)
 	if err != nil {
 		return nil, mapCoreErr(err)
 	}

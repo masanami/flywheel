@@ -321,6 +321,13 @@ const migrationBackupDirName = "migration-backup"
 // ストアが無い・スキーマが無ければ ErrStoreNotFound、新しすぎれば ErrStoreTooNew を返し、
 // どちらもファイルを変えない。移行済みなら何も変えない。
 func MigrateWorkspace(ctx context.Context, workspaceDir string) (*MigrateResult, error) {
+	return MigrateWorkspaceUnderLease(ctx, workspaceDir, nil)
+}
+
+// MigrateWorkspaceUnderLease は MigrateWorkspace と同じだが、lease が更新の排他を受け継いだもの
+// （HeldByUpdate）なら、ワークスペース側の控えを取らない。更新はインストールの updates の下に
+// 自分の控えを持ち、失敗したらそこから巻き戻すので、控えを二重に取らない。
+func MigrateWorkspaceUnderLease(ctx context.Context, workspaceDir string, lease *InstallationLease) (*MigrateResult, error) {
 	if workspaceDir == "" {
 		return nil, fmt.Errorf("%w: the workspace directory is required (migrate never searches parent directories)", ErrValidation)
 	}
@@ -345,7 +352,12 @@ func MigrateWorkspace(ctx context.Context, workspaceDir string) (*MigrateResult,
 		return nil, wrapStoreErr(err)
 	}
 	result := &MigrateResult{Workspace: base, FromVersion: from, ToVersion: latest}
-	if from < latest {
+	if from < latest && !lease.HeldByUpdate() {
+		// 古い内容の .gitignore（migration-backup/ の行が無い）のワークスペースでも、ストア全体の写しを
+		// Git に見せないよう、控えを書く前に行を足す。
+		if err := ensureGitignoreDir(base, migrationBackupDirName); err != nil {
+			return nil, err
+		}
 		dir := filepath.Join(base, flywheelDirName, migrationBackupDirName)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrStoreError, err)
@@ -361,6 +373,9 @@ func MigrateWorkspace(ctx context.Context, workspaceDir string) (*MigrateResult,
 		}
 	}
 	if err := store.MigrateExisting(path, migrations); err != nil {
+		if result.Backup != "" {
+			return nil, fmt.Errorf("%w (the store before the migration is backed up at %s)", wrapStoreErr(err), result.Backup)
+		}
 		return nil, wrapStoreErr(err)
 	}
 	return result, nil
