@@ -201,14 +201,26 @@ func runCycle(a Args) (any, error) {
 		}
 		return nil, mapCoreErr(err)
 	}
-	return textOutput{json: view.FromCycleRunResult(res), text: cycleResultText(res)}, nil
+	out := textOutput{json: view.FromCycleRunResult(res), text: cycleResultText(res)}
+	if res.Cycle.EndReason == core.CycleEndRateLimited {
+		out.exit = exitCycleRateLimited
+	}
+	return out, nil
 }
+
+// exitCycleRateLimited は、利用上限で判断点が落ちて終わった周の終了コード。出力（周の結果）は書いたうえで、この値で終わる
+// （0 は「完了」、1・2 はエラーコードの表の値なので、それらと見分けるための 3）。
+const exitCycleRateLimited = 3
 
 // cycleResultText は --json 無しの cycle の表示（形式の安定は保証しない）。
 func cycleResultText(res *core.CycleRunResult) string {
 	var b strings.Builder
 	c := res.Cycle
-	fmt.Fprintf(&b, "周 %s（契機: %s）: %s（消費 %.4f / 上限 %.2f USD）\n", c.ID, c.Trigger, c.Result, c.SpentUSD, c.BudgetUSD)
+	result := string(c.Result)
+	if c.EndReason == core.CycleEndRateLimited {
+		result = "利用上限で途中終了（完了ではない）"
+	}
+	fmt.Fprintf(&b, "周 %s（契機: %s）: %s（消費 %.4f / 上限 %.2f USD）\n", c.ID, c.Trigger, result, c.SpentUSD, c.BudgetUSD)
 	if c.EndReason != "" {
 		fmt.Fprintf(&b, "  回り %d 回・終わった理由: %s\n", c.Rounds, c.EndReason)
 	}

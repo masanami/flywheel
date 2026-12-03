@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,7 +64,18 @@ func cycleDoc(t *testing.T, ws string, args ...string) map[string]any {
 // cycleDocAllowNotStarted は cycleDoc と同じだが、周を始めなかった形も返す。
 func cycleDocAllowNotStarted(t *testing.T, ws string, args ...string) map[string]any {
 	t.Helper()
-	return runJSON(t, ws, append([]string{"cycle"}, args...)...)
+	full := append(append([]string{"cycle"}, args...), "--workspace", ws, "--json")
+	var stdout, stderr bytes.Buffer
+	code := runWithLookPath(full, strings.NewReader(""), &stdout, &stderr, defaultCommands(), lookPathFor(t))
+	// 利用上限で終わった周は、出力を書いたうえで終了コード 3 で終わる（それ以外の非 0 は失敗）。
+	if code != 0 && code != exitCycleRateLimited {
+		t.Fatalf("args=%v exit=%d, want 0 or %d (stderr=%s)", full, code, exitCycleRateLimited, stderr.String())
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(stdout.Bytes(), &doc); err != nil {
+		t.Fatalf("args=%v stdout is not valid JSON: %v (%q)", full, err, stdout.String())
+	}
+	return doc
 }
 
 // cyclePhase は phases から phase 名が name の要素を返す。

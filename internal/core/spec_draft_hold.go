@@ -50,6 +50,9 @@ type specDraftHold struct {
 	AddAnswers []SpecDraftAnswer
 	// SupervisorAnswered は、スーパーバイザーが答えた問いの件数（spec_question の問いの文に書く。0 なら書かない）。
 	SupervisorAnswered int
+	// SupervisorNotCalled は、スーパーバイザーを呼べなかった理由の文（spec_question の問いの文に書く。空なら書かない）。
+	// 上限が戻った後に自動では呼び直さないので、オーナーが問いを見て答える（必要ならスーパーバイザーを手で頼む）。
+	SupervisorNotCalled string
 }
 
 // specDraftFailedStep は実行の最後のステップ。どの値も接続ツールの出力で、Summary は LLM が書いた信頼できない文。
@@ -147,6 +150,9 @@ func (h specDraftHold) question(path string, attempts int) string {
 	out := fmt.Sprintf("仕様の下書きに、決めないと進まない問いが %d 件残りました。下書き: %s", len(h.Questions), path)
 	if h.SupervisorAnswered > 0 {
 		out += fmt.Sprintf("\nスーパーバイザーが %d 件に答えました。", h.SupervisorAnswered)
+	}
+	if h.SupervisorNotCalled != "" {
+		out += "\n" + h.SupervisorNotCalled
 	}
 	return out
 }

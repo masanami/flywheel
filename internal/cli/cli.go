@@ -348,12 +348,14 @@ func failUsage(stderr io.Writer, jsonMode bool, message string) int {
 }
 
 func succeed(stdout, stderr io.Writer, jsonMode bool, data any) int {
+	exit := 0
 	if to, ok := data.(textOutput); ok {
 		if !jsonMode {
 			_, _ = fmt.Fprint(stdout, to.text)
-			return 0
+			return to.exit
 		}
 		data = to.json
+		exit = to.exit
 	}
 	if !jsonMode {
 		if data == nil {
@@ -361,7 +363,7 @@ func succeed(stdout, stderr io.Writer, jsonMode bool, data any) int {
 		} else {
 			_, _ = fmt.Fprintf(stdout, "%v\n", data)
 		}
-		return 0
+		return exit
 	}
 	if data == nil {
 		data = map[string]any{}
@@ -371,5 +373,5 @@ func succeed(stdout, stderr io.Writer, jsonMode bool, data any) int {
 		// 呼び出し側からは internal_error として観測させる。
 		return failErr(stderr, true, NewError(CodeInternalError, err.Error()))
 	}
-	return 0
+	return exit
 }

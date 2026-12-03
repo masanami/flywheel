@@ -524,6 +524,9 @@ func TestSpecSupervise_NotStartedRaisesAllQuestionsWithoutAnAction(t *testing.T)
 		})
 		f.requireCalls(t, 0)
 		check(t, f)
+		if q := f.requireQuestionHold(t, 2).Question; !strings.Contains(q, "利用上限のため、スーパーバイザーを呼べなかった。") {
+			t.Errorf("question = %q, want the rate-limit notice", q)
+		}
 	})
 	t.Run("AC-57・AC-58 起動する口が使えない", func(t *testing.T) {
 		t.Parallel()
@@ -540,6 +543,10 @@ func TestSpecSupervise_NotStartedRaisesAllQuestionsWithoutAnAction(t *testing.T)
 		f.poll(t)
 		f.requireCalls(t, 1)
 		check(t, f)
+		// 保留の問いの文に、利用上限でスーパーバイザーを呼べなかったことが出る。
+		if q := f.requireQuestionHold(t, 2).Question; !strings.Contains(q, "利用上限のため、スーパーバイザーを呼べなかった。") {
+			t.Errorf("question = %q, want the rate-limit notice", q)
+		}
 	})
 }
 
