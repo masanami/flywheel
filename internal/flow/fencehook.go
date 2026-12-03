@@ -10,6 +10,9 @@ import (
 // FenceHookCmd は、Codex のステップの子に載せたフックが呼ぶ内部の入口の名前（flywheel help に出さない）。
 const FenceHookCmd = engine.FenceHookCmd
 
+// FenceHookGroup は、その入口を置くコマンドの語（`flywheel flow __codex-fence` の `flow`）。
+const FenceHookGroup = engine.FenceHookGroup
+
 // RunFenceHook は、Codex のステップの子に載せたフック（engine.FenceHookCommand）から呼ばれる内部のコマンド
 // `flywheel flow __codex-fence [--allow-merge] [--default-branch <名前>]`。標準入力のフックの入力を読み、gh pr merge か既定ブランチへの
 // git push なら終了コード 2（Codex がコマンドを実行しない印）、そうでなければ 0 で終わる。flywheel help に出さない。

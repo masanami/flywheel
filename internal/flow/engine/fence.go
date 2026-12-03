@@ -17,7 +17,11 @@ import (
 //
 // コマンドの形で当てる柵で、壁ではない。Claude の子との違いは、規則に当てる前にコマンドを字句に分けて、引用符・
 // `git -C … push`・`git -c … push`・`gh -R … pr merge`・`command git`・`env git`・`bash -c '…'` などを畳むこと。
-// それでも `gh api`・引数の無い `git push`（追跡先が既定ブランチのとき）・別のスクリプトの中での実行・変数や別名を介した組み立てなどは抜けられる。
+// それでも `gh api`・引数の無い `git push`（追跡先が既定ブランチのとき）・別のスクリプトの中での実行（`cat > p.sh …; bash p.sh` を含む）・変数や別名を介した組み立てなどは抜けられる。
+
+// FenceHookGroup は、フックが呼ぶ内部の入口を置くコマンドの語（`flywheel flow __codex-fence` の `flow`）。
+// FenceHookCommand と CLI の振り分け（internal/cli）の両方がこの定数を使う。
+const FenceHookGroup = "flow"
 
 // FenceHookCmd は、フックが呼ぶ flywheel の内部の入口（`flywheel flow __codex-fence`）の名前（flywheel help に出さない）。
 const FenceHookCmd = "__codex-fence"
@@ -34,7 +38,7 @@ func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''
 // 呼び出しが終了コード 0 以外で終わったとき（実行ファイルが無い・起動に失敗した・内部の誤り）はすべて 2 にして止める。
 // Codex は 2 以外の失敗ではコマンドを止めない（fail-open）ので、そのままにすると柵が黙って外れる。
 func FenceHookCommand(exe string, allowMerge bool, defaultBranch string) string {
-	parts := []string{shellQuote(exe), "flow", FenceHookCmd}
+	parts := []string{shellQuote(exe), FenceHookGroup, FenceHookCmd}
 	if allowMerge {
 		parts = append(parts, "--allow-merge")
 	}
@@ -71,7 +75,8 @@ var nonShellTools = map[string]bool{"apply_patch": true, "view_image": true, "re
 // 返す blocked が真ならコマンドを止める（reason は止める理由）。入力を読めなければ止める（fail-closed）。
 //
 // コマンドを実行しない道具（nonShellTools。apply_patch など）は通す。ほかの道具（tool_name が無い・空・未知を含む）は調べる。
-// パッチの全体（`*** Begin Patch` で始まり `*** End Patch` で終わる文字列）も通す（パッチの本文はコマンドではない）。
+// tool_name が無い（空を含む）ときに限り、パッチの全体（`*** Begin Patch` で始まり `*** End Patch` で終わる文字列）も通す
+// （パッチの本文はコマンドではない）。tool_name がある（`Bash` などのシェルの道具を含む）ときは、パッチの形でも調べる。
 func FenceHook(input []byte, allowMerge bool, defaultBranch string) (blocked bool, reason string) {
 	var in struct {
 		ToolName  *string                    `json:"tool_name"`
@@ -83,6 +88,7 @@ func FenceHook(input []byte, allowMerge bool, defaultBranch string) (blocked boo
 	if in.ToolName != nil && nonShellTools[*in.ToolName] {
 		return false, ""
 	}
+	noToolName := in.ToolName == nil || *in.ToolName == ""
 	rules := fenceRules(allowMerge, defaultBranch)
 	for _, key := range []string{"command", "cmd"} {
 		raw, ok := in.ToolInput[key]
@@ -93,7 +99,7 @@ func FenceHook(input []byte, allowMerge bool, defaultBranch string) (blocked boo
 		if err != nil {
 			return true, fmt.Sprintf("tool_input.%s を読めない: %v", key, err)
 		}
-		if t := strings.TrimSpace(command); strings.HasPrefix(t, "*** Begin Patch") && strings.HasSuffix(t, "*** End Patch") {
+		if t := strings.TrimSpace(command); noToolName && strings.HasPrefix(t, "*** Begin Patch") && strings.HasSuffix(t, "*** End Patch") {
 			continue
 		}
 		if rule, hit := FenceBlocked(command, rules); hit {
@@ -123,7 +129,7 @@ func commandText(raw json.RawMessage) (string, error) {
 // FenceBlocked は、コマンド（シェルの 1 行）の中に rules（`Bash(<前方一致>:*)` か `Bash(<ワイルドカード>)` の形）に当たる
 // コマンドがあるか。当たった規則を返す。
 func FenceBlocked(command string, rules []string) (string, bool) {
-	return fenceBlocked(command, rules, 0)
+	return fenceBlocked(command, rules, 0, false)
 }
 
 const fenceMaxDepth = 4
@@ -131,8 +137,18 @@ const fenceMaxDepth = 4
 // shells は、`-c` の文字列やヒアドキュメントの本文をスクリプトとして実行するシェル。
 var shells = map[string]bool{"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true}
 
-func fenceBlocked(command string, rules []string, depth int) (string, bool) {
+// readsScript は、標準入力（ヒアドキュメントの本文・パイプ・プロセス置換）をスクリプトとして実行しうるコマンドか。
+// シェル（shells）と、`. /dev/stdin`・`source /dev/stdin` の `.`・`source`。
+func readsScript(words []string) bool {
+	return shells[path.Base(words[0])] || words[0] == "." || words[0] == "source"
+}
+
+// fenceBlocked は command の中の各コマンドを rules に当てる。allBodies が真なら（`bash -c "…"`・`eval "…"` の中身を調べる段）、
+// ヒアドキュメントの本文を受けるコマンドに関わらず、本文をすべてスクリプトとして調べる（`bash -c "$(cat <<'EOF' … EOF)"` の本文は
+// 外側のシェルがスクリプトとして実行する）。
+func fenceBlocked(command string, rules []string, depth int, allBodies bool) (string, bool) {
 	cmds := splitCommands(command)
+	procToShell := false // シェルがプロセス置換（`sh <(…)`）の出力をスクリプトとして読む。以降のコマンドの本文はスクリプトとして調べる
 	for i, c := range cmds {
 		words := stripLauncher(c.words)
 		if len(words) == 0 {
@@ -140,25 +156,35 @@ func fenceBlocked(command string, rules []string, depth int) (string, bool) {
 		}
 		// bash -c '…'・eval '…' の中身と、シェルが受けるヒアドキュメントの本文も調べる。ほかのコマンドが受ける本文はデータとして飛ばす。
 		if depth < fenceMaxDepth {
-			var scripts []string
-			if script, ok := nestedScript(words); ok {
-				scripts = append(scripts, script)
+			type nested struct {
+				script    string
+				allBodies bool
 			}
-			// 本文を受けるのがシェルか、本文をパイプでシェルへ渡す（`cat <<EOF | bash`）ときは本文の全体を、
+			var scripts []nested
+			if script, ok := nestedScript(words); ok {
+				scripts = append(scripts, nested{script, true})
+			}
+			// 本文を受けるのがシェル（`.`・`source` を含む）か、本文をパイプでシェルへ渡す（`cat <<EOF | tee x | bash`。パイプの先は最後までたどる）か、
+			// シェルがプロセス置換の出力を読むか、-c・eval の中身を調べる段なら本文の全体を、
 			// そうでなくても終わりの語を引用符で囲まないヒアドキュメントは、本文の中のコマンド置換（`$(…)`・バッククォート）を調べる。
-			toShell := shells[path.Base(words[0])] || (c.pipe && i+1 < len(cmds) && pipesToShell(cmds[i+1].words))
+			toShell := allBodies || procToShell || readsScript(words) || pipelineToShell(cmds, i)
 			for _, h := range c.heredocs {
 				if toShell {
-					scripts = append(scripts, h.body)
+					scripts = append(scripts, nested{h.body, allBodies})
 				} else if !h.quoted {
-					scripts = append(scripts, substitutions(h.body)...)
+					for _, sub := range substitutions(h.body) {
+						scripts = append(scripts, nested{sub, allBodies})
+					}
 				}
 			}
-			for _, script := range scripts {
-				if rule, hit := fenceBlocked(script, rules, depth+1); hit {
+			for _, n := range scripts {
+				if rule, hit := fenceBlocked(n.script, rules, depth+1, n.allBodies); hit {
 					return rule, true
 				}
 			}
+		}
+		if c.procSubst && pipesToShell(c.words) {
+			procToShell = true
 		}
 		line := strings.Join(foldGlobalOptions(words), " ")
 		for _, rule := range rules {
@@ -203,10 +229,20 @@ func wildcardMatch(pattern, s string) bool {
 	return strings.HasSuffix(s, last) && len(s) >= len(last)
 }
 
-// pipesToShell は、パイプの先のコマンドがシェル（`bash`・`sh -s` など。`-c` の無いもの）か。
+// pipelineToShell は、cmds[i] から `|` でつながる先のコマンド（最後までたどる）に、シェルとして読むものがあるか。
+func pipelineToShell(cmds []simpleCommand, i int) bool {
+	for j := i; j+1 < len(cmds) && cmds[j].pipe; j++ {
+		if pipesToShell(cmds[j+1].words) {
+			return true
+		}
+	}
+	return false
+}
+
+// pipesToShell は、パイプの先のコマンドがシェル（`bash`・`sh -s`・`. /dev/stdin` など。`-c` の無いもの）か。
 func pipesToShell(words []string) bool {
 	words = stripLauncher(words)
-	if len(words) == 0 || !shells[path.Base(words[0])] {
+	if len(words) == 0 || !readsScript(words) {
 		return false
 	}
 	_, hasScript := nestedScript(words)
@@ -250,10 +286,12 @@ type heredoc struct {
 }
 
 // simpleCommand は単純なコマンド 1 つ: 語の列と、そのコマンドが受けるヒアドキュメントの本文。pipe は `|` で次のコマンドへつなぐか。
+// procSubst はプロセス置換（`<(…)`・`>(…)`）を受けて閉じたか（中身は後に続くコマンドとして読む）。
 type simpleCommand struct {
-	words    []string
-	heredocs []heredoc
-	pipe     bool
+	words     []string
+	heredocs  []heredoc
+	pipe      bool
+	procSubst bool
 }
 
 type pendingHeredoc struct {
@@ -273,7 +311,7 @@ func splitCommands(s string) []simpleCommand {
 	var heredocs []heredoc
 	var pending []pendingHeredoc // このコマンドの行で始まり、まだ本文を読んでいないヒアドキュメント
 	var cur strings.Builder
-	inWord, skipNext, hereString := false, false, false
+	inWord, skipNext, hereString, procSubst := false, false, false, false
 	arith := 0 // 開いている算術式 `((`…`))` の数（中の `<<`・`>` はリダイレクトではない）
 	endWord := func() {
 		if inWord {
@@ -299,9 +337,9 @@ func splitCommands(s string) []simpleCommand {
 				lineHeredocs = append(lineHeredocs, h)
 			}
 			pending = nil
-			out = append(out, simpleCommand{words: words, heredocs: heredocs, pipe: pipe})
+			out = append(out, simpleCommand{words: words, heredocs: heredocs, pipe: pipe, procSubst: procSubst})
 		}
-		words, heredocs = nil, nil
+		words, heredocs, procSubst = nil, nil, false
 	}
 	rs := []rune(s)
 	// readBodies は改行の直後（i は改行の位置）から、行のヒアドキュメントの本文を順に読み、最後に読んだ位置を返す。
@@ -384,6 +422,7 @@ func splitCommands(s string) []simpleCommand {
 			i++
 		}
 		if i+1 < len(rs) && rs[i+1] == '(' { // プロセス置換 `<(…)` の中身はコマンドとして読む
+			procSubst = true
 			return i
 		}
 		skipNext = true

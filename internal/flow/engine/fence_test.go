@@ -90,6 +90,20 @@ func TestFenceHookBlocksMergeAndDefaultBranchPush(t *testing.T) {
 		`bash --rcfile x -c 'git push origin main'`,
 		// パッチの形で始まっても、パッチの全体でなければ調べる。
 		"*** Begin Patch\ngit push origin main",
+		// -c・eval の中身の中のヒアドキュメントの本文は、外側のシェルがスクリプトとして実行する。
+		"bash -c \"$(cat <<'EOF'\ngit push origin main\nEOF\n)\"",
+		"eval \"$(cat <<'EOF'\ngit push origin main\nEOF\n)\"",
+		"sh -c \"$(cat <<EOF\ngh pr merge 3\nEOF\n)\"",
+		// シェルがプロセス置換の出力をスクリプトとして読む。
+		"sh <(cat <<'EOF'\ngit push origin main\nEOF\n)",
+		"bash <(cat <<'EOF'\ngh pr merge 3\nEOF\n)",
+		// . と source が標準入力の本文をスクリプトとして読む。
+		". /dev/stdin <<'EOF'\ngit push origin main\nEOF",
+		"source /dev/stdin <<'EOF'\ngit push origin main\nEOF",
+		"cat <<'EOF' | source /dev/stdin\ngit push origin main\nEOF",
+		// パイプの先は最後までたどる。
+		"cat <<'EOF' | tee /dev/null | bash\ngit push origin main\nEOF",
+		"cat <<'EOF' | tee /dev/null | cat | sh -s\ngh pr merge 3\nEOF",
 	}
 	for _, c := range blocked {
 		if got, _ := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(c)+`}}`), false, ""); !got {
@@ -129,6 +143,10 @@ func TestFenceHookBlocksMergeAndDefaultBranchPush(t *testing.T) {
 		`git push origin feature/x 2>main`,
 		`timeout 30 git push origin feature/x`,
 		`bash --login -c 'echo main'`,
+		// パイプの先にシェルが無ければ、引用符で囲んだ本文はデータのまま。
+		"cat <<'EOF' | tee /dev/null | wc -l\ngit push origin main\nEOF",
+		// プロセス置換をシェル以外が読むなら、本文はデータのまま。
+		"diff a <(cat <<'EOF'\ngit push origin main\nEOF\n)",
 	}
 	for _, c := range allowed {
 		if got, why := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(c)+`}}`), false, ""); got {
@@ -203,6 +221,10 @@ func TestFenceHookToolName(t *testing.T) {
 		`{"tool_name":"apply_patch","tool_input":{"command":{"patch":"x"}}}`:            false,
 		`{"tool_name":"view_image","tool_input":{"cmd":12}}`:                            false,
 		`{"tool_name":"Bash","tool_input":{"command":"ls"}}`:                            false,
+		// シェルの道具の入力は、パッチの形（*** Begin Patch … *** End Patch）でも調べる。除外は tool_name が無いときだけ。
+		`{"tool_name":"Bash","tool_input":{"command":"*** Begin Patch\ngit push origin main\n*** End Patch"}}`: true,
+		`{"tool_input":{"command":"*** Begin Patch\ngit push origin main\n*** End Patch"}}`:                    false,
+		`{"tool_name":"","tool_input":{"command":"*** Begin Patch\ngit push origin main\n*** End Patch"}}`:     false,
 	} {
 		if got, why := FenceHook([]byte(in), false, ""); got != want {
 			t.Errorf("%s: blocked=%v (%s), want %v", in, got, why, want)
