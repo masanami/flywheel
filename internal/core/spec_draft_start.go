@@ -117,7 +117,8 @@ type specDraftStall struct {
 
 // specDraftWork は、分類済の課題 cid の下書きづくりについて、委譲の段が行うことを返す。
 // startable は開始できる（記録が pending で、終わっていない実行が無い）。stall は失敗の保留にするもの（無ければ nil）で、
-// 次の 2 つ。①記録が running なのに終わっていない実行が無い。②記録が pending で、最後の下書きづくりの実行が、契約の実行の記録も
+// 次の 3 つ。①記録が running なのに終わっていない実行が無い。②記録が pending で、実行の回数が上限に達している（開始しない）。
+// ③記録が pending で、最後の下書きづくりの実行が、契約の実行の記録も
 // 保留も残さずに終わった（開始の失敗を記録へ写す前に止まった）。開始の実行は、その開始の時点で、先に始まった契約の実行が
 // 開いていないもの（開いている実行への状態の確認・取り消しの実行は、開始の実行と数えない）。
 func specDraftWork(ctx context.Context, tx *sql.Tx, cid int64) (startable bool, stall *specDraftStall, err error) {
@@ -129,6 +130,8 @@ func specDraftWork(ctx context.Context, tx *sql.Tx, cid int64) (startable bool, 
 	if err != nil || open > 0 {
 		return false, nil, err
 	}
+	// 上限に達した実行待ちの記録は始めない（下の③より先に見る。回数を上限より増やさない）。
+	atLimit := d.State == SpecDraftStatePending && d.Attempts >= SpecDraftMaxAttempts
 	var (
 		runID             int64
 		result, errText   string
@@ -145,7 +148,7 @@ func specDraftWork(ctx context.Context, tx *sql.Tx, cid int64) (startable bool, 
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, nil, err
 	}
-	if d.State == SpecDraftStatePending {
+	if d.State == SpecDraftStatePending && !atLimit {
 		if !found || recorded || hasHold {
 			return true, nil, nil
 		}
@@ -160,8 +163,11 @@ func specDraftWork(ctx context.Context, tx *sql.Tx, cid int64) (startable bool, 
 		}
 		runID = last.Int64
 	}
-	return false, &specDraftStall{ChallengeID: cid, RunID: runID, DraftPath: d.Path,
-		Detail: "下書きづくりの記録は実行中ですが、終わっていない実行がありません。"}, nil
+	detail := "下書きづくりの記録は実行中ですが、終わっていない実行がありません。"
+	if atLimit {
+		detail = fmt.Sprintf("下書きづくりの実行の回数の上限（%d 回）に達しているため、開始しません。", SpecDraftMaxAttempts)
+	}
+	return false, &specDraftStall{ChallengeID: cid, RunID: runID, DraftPath: d.Path, Detail: detail}, nil
 }
 
 func specDraftNotStartedDetail(result RunResult, errSummary string) string {
@@ -222,7 +228,7 @@ func (s *Store) holdStalledSpecDraft(ctx context.Context, st specDraftStall) err
 
 // startSpecDrafts は委譲の段の、下書きづくりの部分。行き止まりの課題を失敗の保留にし、始められる課題の下書きづくりを始める。
 // handled は、対象の課題があったか（ID を指定した呼び出しは、あればここで終える）。同時に走らせる数・サイクルの費用の上限で
-// 始められなかった課題は、結果のどこにも載せない（記録は pending のまま残り、次の機会に始める）。
+// 始められなかった課題は NotStarted へ理由つきで載せる（ID を指定した呼び出しも誤りにしない。記録は pending のまま残り、次の機会に始める）。
 func (s *Store) startSpecDrafts(ctx context.Context, in DelegateInput) (res *DelegateResult, handled bool, err error) {
 	res = &DelegateResult{}
 	if in.Contract == nil {
@@ -253,11 +259,11 @@ func (s *Store) startSpecDrafts(ctx context.Context, in DelegateInput) (res *Del
 		if in.requeuedSpecDrafts[cid] {
 			continue
 		}
-		item, err := s.startSpecDraft(ctx, in, cid)
+		item, notStarted, err := s.startSpecDraft(ctx, in, cid)
 		if err != nil {
 			return nil, false, err
 		}
-		appendDelegateOutcome(res, item, nil)
+		appendDelegateOutcome(res, item, notStarted)
 	}
 	// ID を指定した呼び出しの対象が、いま実行待ちへ戻した下書きづくりなら、始めないが、対象はあったことにする。
 	return res, len(startable)+len(stalls) > 0 || (only != nil && in.requeuedSpecDrafts[*only]), nil
@@ -278,11 +284,11 @@ type specDraftStartContext struct {
 var errSpecDraftNotStartable = errors.New("core: the spec draft cannot be started now")
 
 // beginSpecDraftRun は下書きづくりの実行の行（予算の枠 spec・タスクなし）を作る。同じ書き込みの中で、対象であること・同時に走らせる数・
-// サイクルの費用の上限を確かめ、始められなければ何も書かず nil を返す。
-func (s *Store) beginSpecDraftRun(ctx context.Context, in DelegateInput, cid int64) (*specDraftStartContext, error) {
+// サイクルの費用の上限を確かめ、始められなければ何も書かず nil を返す。2 つの上限で始められないときは、その理由も返す。
+func (s *Store) beginSpecDraftRun(ctx context.Context, in DelegateInput, cid int64) (*specDraftStartContext, NotStartedReason, error) {
 	sessionID, err := newLowercaseUUIDv4()
 	if err != nil {
-		return nil, fmt.Errorf("%w: generate session id: %w", ErrStoreError, err)
+		return nil, "", fmt.Errorf("%w: generate session id: %w", ErrStoreError, err)
 	}
 	var cycleIDInt *int64
 	if n, ok := parseCycleID(in.CycleID); ok {
@@ -319,7 +325,7 @@ func (s *Store) beginSpecDraftRun(ctx context.Context, in DelegateInput, cid int
 			return err
 		}
 		if active >= in.AgentDecl.MaxParallelRuns {
-			return errSpecDraftNotStartable
+			return ErrSlotUnavailable
 		}
 		repo, connector := in.ConnDecl.findConnectorRepo(d.Repo)
 		maxMicros := specDraftBudgetMicros(in.AgentDecl, connector)
@@ -344,13 +350,18 @@ func (s *Store) beginSpecDraftRun(ctx context.Context, in DelegateInput, cid int
 			repo: repo, connector: connector, maxMicros: maxMicros}
 		return nil
 	})
-	if errors.Is(err, errSpecDraftNotStartable) || errors.Is(err, ErrBudgetExceeded) || errors.Is(err, errActiveRunExists) {
-		return nil, nil
+	switch {
+	case errors.Is(err, ErrSlotUnavailable):
+		return nil, NotStartedSlotUnavailable, nil
+	case errors.Is(err, ErrBudgetExceeded):
+		return nil, NotStartedCycleBudget, nil
+	case errors.Is(err, errSpecDraftNotStartable), errors.Is(err, errActiveRunExists):
+		return nil, "", nil
 	}
 	if err = classifyReadWriteErr(err); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return out, nil
+	return out, "", nil
 }
 
 // prepareSpecDraftStart は、文面のファイルと始める前の元のクローンの一覧を実行の記録の置き場に書き、開始のコマンドの引数と
@@ -409,10 +420,14 @@ func (s *Store) prepareSpecDraftStart(ctx context.Context, git SlotGit, sc *spec
 }
 
 // startSpecDraft は課題 cid の下書きづくりを 1 回始める。始まらなかった（上限・対象外・開始の失敗）ときは item は nil。
-func (s *Store) startSpecDraft(ctx context.Context, in DelegateInput, cid int64) (*JudgmentAutoItem, error) {
-	sc, err := s.beginSpecDraftRun(ctx, in, cid)
+// 同時に走らせる数・サイクルの費用の上限で始まらなかったときは notStarted を返す。
+func (s *Store) startSpecDraft(ctx context.Context, in DelegateInput, cid int64) (*JudgmentAutoItem, *NotStarted, error) {
+	sc, reason, err := s.beginSpecDraftRun(ctx, in, cid)
 	if err != nil || sc == nil {
-		return nil, err
+		if reason != "" {
+			return nil, &NotStarted{ChallengeID: formatChallengeID(cid), Reason: reason}, nil
+		}
+		return nil, nil, err
 	}
 	challengeID := formatChallengeID(cid)
 	workDir := filepath.Join(s.workspace, filepath.FromSlash(specDraftDir))
@@ -436,9 +451,9 @@ func (s *Store) startSpecDraft(ctx context.Context, in DelegateInput, cid int64)
 		MaxMicros: sc.maxMicros, Kind: contractRunKindSpec,
 	})
 	if err != nil || rep.Held {
-		return nil, err
+		return nil, nil, err
 	}
-	return &JudgmentAutoItem{ChallengeID: rep.ChallengeID, RunID: rep.RunID, Result: rep.Result}, nil
+	return &JudgmentAutoItem{ChallengeID: rep.ChallengeID, RunID: rep.RunID, Result: rep.Result}, nil, nil
 }
 
 // markSpecDraftRunning は、始まった下書きづくりを記録へ写す（実行中・回数を 1 増やす・問いの一覧を空にする。答えは残す）。
