@@ -93,18 +93,31 @@ func (e *Engine) claudeEnv() []string {
 // EffortEnv は Claude Code が effort を決めるときに、--effort・スキルの effort・エージェントの定義の effort より先に読む環境変数の名前。
 const EffortEnv = "CLAUDE_CODE_EFFORT_LEVEL"
 
-// effortEnv は effort を指した llm ステップの claude の子の環境を整える（#1279）。
-//   - effort を指さないステップ: 親の環境のまま（いまと同じ）。
-//   - effort を指し、エージェントを指さないステップ: 親の環境の EffortEnv を外す（外さないと --effort が効かず、定義の値で決まらない）。
-//   - effort とエージェントを両方指すステップ（標準のフローの実装と直し）: EffortEnv に定義の値を入れる。
-//     スキルの effort（/quality-check の low）が後のターンに残ることと、サブエージェントの既定の effort を、定義の値で上書きするため。
-//     レビュアーを起動するステップ（エージェントを指さない）には入れない（レビュアーのエージェントの定義の effort を変えないため）。
-func effortEnv(env []string, agent, effort string) []string {
-	if effort == "" {
-		return env
+// SubagentEffortEnv は Claude Code がサブエージェントの effort を決めるときに読む環境変数の名前。
+const SubagentEffortEnv = "CLAUDE_CODE_SUBAGENT_EFFORT"
+
+// ReviewersWith は、レビュアーを起動するステップ（セルフレビュー）を見分ける with の名前。
+// この名前を with に持つステップは、使うレビュアーを定義で指しており、レビュアーの effort はエージェントの定義に任せる。
+const ReviewersWith = "reviewers"
+
+// launchesReviewers は、ステップが定義の with でレビュアーを指しているか（レビュアーを起動するステップか）を返す。
+func launchesReviewers(step *workflow.Step) bool {
+	for _, b := range step.With {
+		if b.Name == ReviewersWith {
+			return true
+		}
 	}
-	env = envWithout(env, EffortEnv)
-	if agent != "" {
+	return false
+}
+
+// effortEnv は llm ステップの claude の子の環境の effort の変数を整える（#1279）。
+//   - 親の環境の EffortEnv・SubagentEffortEnv は、どのステップでも外す（親の値で --effort・エージェントの定義の effort が上書きされないように）。
+//   - effort を指し、レビュアーを起動しないステップ: EffortEnv に定義の値を入れる。
+//     スキルの effort（/quality-check の low）が後のターンに残ることを防ぎ、ステップの中で起動するサブエージェントやスキルも定義の値で走らせるため。
+//   - レビュアーを起動するステップ（with に reviewers を持つ）・effort を指さないステップ: 入れない（レビュアーにはエージェントの定義の effort を使わせる）。
+func effortEnv(env []string, step *workflow.Step, effort string) []string {
+	env = envWithout(envWithout(env, EffortEnv), SubagentEffortEnv)
+	if effort != "" && !launchesReviewers(step) {
 		env = append(env, EffortEnv+"="+effort)
 	}
 	return env

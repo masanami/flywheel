@@ -187,7 +187,7 @@ func (e *Engine) executeLLM(ctx context.Context, st *runstate.State, u *runstate
 
 	cmd := exec.Command(e.claudeBin(), args...)
 	cmd.Dir = e.dirFor(u)
-	cmd.Env = effortEnv(e.claudeEnv(), step.Agent, started.Effort)
+	cmd.Env = effortEnv(e.claudeEnv(), step, started.Effort)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr // プロンプトは stdin で渡す（argv の長さに縛られない）
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	started.Argv = cmd.Args
