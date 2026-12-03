@@ -202,14 +202,14 @@ func BuildDelegationResumeStdin(kind core.ResumeKind, question, answer, branch, 
 
 // buildDelegateArgs は委譲の引数を組み立てる: `-p`・`--session-id <UUID>`・
 // `--output-format json`・`--json-schema <報告のスキーマ>`・`--max-budget-usd <額>`・
-// `--permission-mode <宣言の値>`・`--disallowedTools Bash(flywheel:*)`。外部由来の文字列は
-// 引数に現れない（標準入力で渡す）。
+// `--permission-mode <宣言の値>`・`--disallowedTools <flywheel・gh pr merge・既定ブランチへの git push>`。
+// 外部由来の文字列は引数に現れない（標準入力で渡す。既定ブランチの名前は宣言の値）。
 func buildDelegateArgs(in core.DelegateLaunchInput) []string {
 	sessionFlag := "--session-id"
 	if in.IsResume {
 		sessionFlag = "--resume"
 	}
-	return []string{
+	args := []string{
 		"-p",
 		sessionFlag, in.SessionID,
 		"--output-format", "json",
@@ -218,6 +218,7 @@ func buildDelegateArgs(in core.DelegateLaunchInput) []string {
 		"--permission-mode", string(in.PermissionMode),
 		"--disallowedTools", disallowedFlywheelTool,
 	}
+	return append(args, disallowedMergeAndPushTools(in.DefaultBranch)...)
 }
 
 // InvokeDelegation は core.DelegationInvoker の実装本体。スロットの作業ツリーを作業

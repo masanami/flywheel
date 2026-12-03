@@ -393,6 +393,7 @@ steps:
 
   merge:
     kind: llm
+    allow_pr_merge: true                            # #1282: このステップだけ gh pr merge の拒否を渡さない
     engine: codex
     prompt: prompts/codex-ticket-merge.md                 # /pr-merge（統合ブランチ宛のみ。本番非反映・可逆）
     model: $models.main

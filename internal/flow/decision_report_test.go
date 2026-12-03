@@ -164,4 +164,9 @@ func TestMergeBlockedCarriesTheMergeReport(t *testing.T) {
 	waiting := f.waitState(id, "waiting")
 	f.waitRunnerExit(id)
 	assertDecisionAction(t, waiting.RequestedAction, decisionReport, []string{"respond", "abort"})
+	// 組み込みの ticket の起動で、gh pr merge を拒否しないのは merge ステップ（allow_pr_merge: true）だけ。既定ブランチへの push はどれも拒否する。
+	assertDenied(t, "merge", f.claudeArgvForStep(id, "merge"), false)
+	for _, step := range []string{"analyze", "implement", "self-review", "commit"} {
+		assertDenied(t, step, f.claudeArgvForStep(id, step), true)
+	}
 }

@@ -147,3 +147,39 @@ func TestPinEffortRejects(t *testing.T) {
 		})
 	}
 }
+
+// #1282: allow_pr_merge は llm のステップにだけ書け、書いたかと値を持つ。
+func TestAllowPRMergeIsReadOnAnLLMStep(t *testing.T) {
+	path, scripts := setup(t, "w", effortsMutate(t, "    effort: $efforts.light\n", "    effort: $efforts.light\n    allow_pr_merge: true\n"))
+	wf, err := LoadAndValidate(path, Options{ScriptsDir: scripts})
+	if err != nil {
+		t.Fatalf("allow_pr_merge on an llm step must be valid: %v", err)
+	}
+	if a := wf.Step("a"); !a.AllowPRMerge || !a.AllowPRMergeSet {
+		t.Errorf("step a AllowPRMerge = %v, set = %v, want true, true", a.AllowPRMerge, a.AllowPRMergeSet)
+	}
+	if b := wf.Step("b"); b.AllowPRMerge || b.AllowPRMergeSet {
+		t.Errorf("step b AllowPRMerge = %v, set = %v, want false, false", b.AllowPRMerge, b.AllowPRMergeSet)
+	}
+}
+
+func TestAllowPRMergeRejects(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		old, new string
+		want     string
+	}{
+		{"not a boolean", "    effort: $efforts.light\n", "    effort: $efforts.light\n    allow_pr_merge: \"yes\"\n", "allow_pr_merge must be true or false"},
+		{"on a command step", "    run: tool\n", "    run: tool\n    allow_pr_merge: true\n", "allow_pr_merge is only allowed on an llm step"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			err := check(t, effortsMutate(t, c.old, c.new))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("err = %v, want it to contain %q", err, c.want)
+			}
+			if strings.Contains(err.Error(), "unknown key") {
+				t.Errorf("the key is reported twice: %v", err)
+			}
+		})
+	}
+}
