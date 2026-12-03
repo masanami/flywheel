@@ -60,8 +60,8 @@ M4 の完了の目安は「ボードから計画・完了を承認でき、対�
 - [ ] `--fleet` と `--workspace` を同時に指定すると `usage_error` で終わる
 - [ ] `--fleet` で指定したファイルが無ければ `config_not_found` で終わる
 - [ ] fleet の宣言ファイルが JSON として解釈できない・未知のキーがある・名前かパスが重複する・パスが絶対パスでない・名前が `[a-z0-9][a-z0-9-]*` に合わないときは、何も配信せず `config_invalid` で終わる（fail-closed。M2 の `sources.json` と同じ扱い）
-- [ ] ワークスペースの状態（`ok`・`store_not_found`・`store_too_new`・`store_error`）は要求ごとに判定し直す。`ok` の間は開いた `Store` を保持するが、要求ごとにストアのスキーマ版を読み直し、バイナリの知る最新版より新しければ保持した `Store` を閉じて `store_too_new` にする。`ok` でないワークスペースは要求のたびに開き直す。条件が解消すれば次の要求から `ok` に戻る【決定 2026-10-09 親 M4P5】
-- [ ] fleet のワークスペースのストアは、M1 のストアを開く規則（自動のマイグレーションを含む）で core が開く。開けないワークスペース（`store_not_found`・`store_too_new`・`store_error`）があっても server は起動し、そのワークスペースをエラーの状態として示し、他のワークスペースを配信する
+- [ ] ワークスペースの状態（`ok`・`store_not_found`・`store_too_new`・`store_too_old`・`store_error`）は要求ごとに判定し直す（`store_too_old` はオーナーの決定 2026-12-03・#1496）。`ok` の間は開いた `Store` を保持するが、要求ごとにストアのスキーマ版を読み直し、バイナリの知る最新版より新しければ保持した `Store` を閉じて `store_too_new` に、古ければ閉じて `store_too_old` にする。`ok` でないワークスペースは要求のたびに開き直す。条件が解消すれば次の要求から `ok` に戻る【決定 2026-10-09 親 M4P5】
+- [ ] fleet のワークスペースのストアは、M1 のストアを開く規則（古いスキーマのストアは移行せず `store_too_old` として示す。オーナーの決定 2026-12-03・#1496）で core が開く。開けないワークスペース（`store_not_found`・`store_too_new`・`store_too_old`・`store_error`）があっても server は起動し、そのワークスペースをエラーの状態として示し、他のワークスペースを配信する
 - [ ] server の起動中に、ストアのスキーマ版がバイナリの知る最新版より新しくなった（別の新しい `flywheel` がマイグレーションした）ワークスペースは、次の要求から `store_too_new` の状態として示す。server は落ちない
 - [ ] UI からワークスペースを fleet へ足す操作は持たない（旧 board の `POST /api/fleet/agents` は引き継がない）【決定 2026-10-09 親 M4P14】
 
@@ -72,7 +72,7 @@ M4 の完了の目安は「ボードから計画・完了を承認でき、対�
 - [ ] 失敗は CLI と同じエラーコードの閉集合を使い、本文を `{"error":{"code","message"}}` とする。HTTP の状態コードはエラーコードから決める（§IF / API「エラーコードと HTTP の状態コード」）
 - [ ] `status` の `waiting_external`（M3。検証中で PR を持つ課題の CI の状態を `gh` で取る）は、CLI と同じく server が `internal/adapters/github` を組み立てて core へ渡して得る。`gh` が無い・失敗したときの扱いは CLI の `status` と同じにする。CLI の `status` は、`gh` で CI の状態を取れなかった課題を `waiting_external` に載せずに成功する（core の `ListWaitingExternal` が取得の失敗を課題ごとに飛ばす）ので、server も同じ結果を返す。server が保持するのは PR ごとのチェックの取得結果（成功・失敗とも、取得した時刻から 60 秒）で、`waiting_external` の候補（検証中で終了していない run の無い課題）は要求ごとに core が導き直す。`status` の API と課題カードの API（`GET …/challenges`・`GET …/challenges/{id}`）は、`gh` によるチェックの取得の間、そのワークスペースのストアの読み取りの借りを持たない（ストアを読む基本の `Overview` と候補の導出が済んだら借りを返してから `gh` を呼ぶ。遅い `gh` がストアの状態更新を待たせないため）。`gh` の時間の上限は CLI と同じく `internal/adapters/github` の既定（60 秒）を使う。`github.New` が失敗したとき（`ErrGHNotFound` を含む）は、CLI の `newCheckSource` と同じく取得を常に失敗させる取得の口を core へ渡し、エラーとして返さない。SSE の観測は `gh` を起動しない【決定 2026-10-09 親 M4P19／カードの API への適用は 2026-10-12 オーナー】
 - [ ] `status` の `needs_human.budget_exhausted` に使うエージェントの宣言（`.flywheel/agent.json`）は、CLI の `status` と同じ規則でワークスペースから読む
-- [ ] 閲覧の API は、ストアを開くときのマイグレーション（M1 の規則）を除いて、ストアへ書き込まない。M3 の中断した run の回収（`interrupted` への書き込み）も server の閲覧では行わない【仮定】
+- [ ] 閲覧の API は、ストアへ書き込まない（ストアを開くときも移行しない。オーナーの決定 2026-12-03・#1496）。M3 の中断した run の回収（`interrupted` への書き込み）も server の閲覧では行わない【仮定】
 - [ ] fleet の全ワークスペースにわたって、人間の操作を待っているものを 1 つにまとめて返す API を持つ（§課題カードの面・§問いの一覧。S2 の UI はボードの上の人間待ちの帯にこの API を使う）
 - [ ] 委譲の run の報告のうち `assumptions` と `unverified` を返す API を持つ。読む元は `.flywheel/runs/<run の ID>/stdout.json`（M3 の invoker が保存する子の標準出力）の `structured_output` で、run の ID の形（`R-<正の整数>`）とストアに run があることを確かめてからファイルを読む（パスの逸脱を防ぐ）
 
@@ -469,7 +469,7 @@ S1 の UI は旧 board の画面を移植した 4 つのタブ（ボード・人
 
 | メソッドとパス | 返す形 |
 |---|---|
-| `GET /api/v1/workspaces` | `{"workspaces": [{"name", "path", "state", "error"}]}`。`state` は `ok \| store_not_found \| store_too_new \| store_error` の閉集合、`error` は `ok` のとき `null` |
+| `GET /api/v1/workspaces` | `{"workspaces": [{"name", "path", "state", "error"}]}`。`state` は `ok \| store_not_found \| store_too_new \| store_too_old \| store_error` の閉集合、`error` は `ok` のとき `null` |
 | `GET /api/v1/workspaces/{name}/status[?ingestable=true]` | `flywheel status --json` と同じ形。`ingestable` は、問い合わせに `ingestable=true` が付いたときだけ、server が `internal/adapters/github` から上流の Issue を読む口（`UpstreamIssueSource`）を組み立てて core へ渡して読み、同じストアでの `flywheel status --json` と同じ値を返す。付いていないときは `null` で、上流の Issue の一覧（`issues?state=open`）を読まない。`followups`・`cycle_work` は常に返す。ストアから読むもの（課題になっている Issue と子の記録）を先に読み、借りを返してから上流を読む |
 | `GET /api/v1/workspaces/{name}/challenges` | `flywheel list --json` と同じ形の各要素に `card`（下の「カードの面」）を足したもの |
 | `GET /api/v1/workspaces/{name}/challenges/{id}` | `flywheel show --json` と同じ形の最上位に `card` を足したもの。S2c で、最上位に `tree`（課題のツリーの要素と同じ形。完了・取り下げの課題でも出す）を足した。画面は、課題の詳細の表示の区分・タスクの進み・費用・前提と親子を、この `tree` から読む |
@@ -511,7 +511,7 @@ S1 の UI は旧 board の画面を移植した 4 つのタブ（ボード・人
 | `validation_failed`・`usage_error` | 400 |
 | `invalid_transition`・`terminal_state`・`conflict`・`locked` | 409 |
 | `verification_rejected`・`confirmation_mismatch` | 403 |
-| `store_too_new`・`store_busy`・`store_error` | 503 |
+| `store_too_new`・`store_too_old`・`store_busy`・`store_error` | 503 |
 | `upstream_unavailable` | 502 |
 | `engine_unavailable` | 503（対話の欄の発言の口 `POST …/chat/messages` だけが返す。Claude Code が見つからない・対話の実行エンジンが組み込まれていない・サーバを停止している。[対話の欄の作り替え](chat-session.md)） |
 | `transcript_unavailable` | 口ごとに決まる。全文の口 `GET …/chat/sessions/{id}/transcript` は 404、閉じた会話を続ける口 `POST …/chat/sessions/{id}/resume` は 409（会話の全文のファイルが見つからない・読めない。[対話の欄の作り替え](chat-session.md)） |
