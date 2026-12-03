@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const fenceTestCommand = `'/x y/flywheel' flow __codex-fence; [ $? -eq 0 ] || exit 2`
+const fenceTestCommand = `'/x y/flywheel' __codex-fence; [ $? -eq 0 ] || exit 2`
 
 // fenceServer は hooks/list に答える偽の codex。引数の hooks.PreToolUse からフックの command を取り出し、hooks.state が
 // 付いていれば（本番の起動）FAKE_FENCE_REAL の状態を、無ければ（確認用の起動）untrusted を返す。受けた引数を $FAKE_FENCE_DIR/args.N に残す。
