@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 )
 
@@ -15,6 +16,9 @@ import (
 //   - `-c hooks.PreToolUse=[…]` で、設定ファイルを触らずにフックを載せられる。スレッドの開始の `config` には載せられない（無視される）。
 //   - 載せただけのフックは信頼されておらず（trustStatus が untrusted）、実行されずにコマンドが通る。`-c hooks.state={"<key>"={trusted_hash="<hash>"}}`
 //     で、フックの識別（key）と内容の hash を信頼済みにすると実行される。key と hash は hooks/list で読む。
+//     この指定は起動の引数の層（session-flags）にだけ載り、ユーザーの config.toml の hooks.state（ユーザーが信頼済みにしたフック）を
+//     置き換えない。ユーザーの PreToolUse のフックも載ったまま（hooks/list で確かめた）。点で区切った 1 つの鍵の形
+//     （`-c hooks.state."<key>".trusted_hash=…`）は、key に `/` や `<` を含むため「認識できない設定」として無視され、信頼済みにならない。
 //   - ユーザーの設定が features.hooks=false でも、`-c features.hooks=true` で上書きできる。
 //   - フックの command が終了コード 2 以外の失敗（起動できない・構文の誤り・終了コード 1）で終わると、コマンドは止まらずに通る（fail-open）。
 //     止める側にしたいときは、command を `<呼び出し>; [ $? -eq 0 ] || exit 2` の形にする（呼び出しの構文が正しいことが前提）。
@@ -89,14 +93,22 @@ func (c *Client) checkFence(ctx context.Context) error {
 	return nil
 }
 
-// StartFenced は、フックを載せて信頼済みにした app-server を起動する。信頼済みにするには key と hash が要るので、
-// 先に同じフックだけを載せた確認用のプロセスを起動して hooks/list で読み、止めてから、本番のプロセスを信頼済みの指定つきで起動する。
-// 起動後の Initialize と、フックが有効であることの確認は Run が行う。
-func StartFenced(ctx context.Context, bin, dir string, env []string, stderr io.Writer, f HookFence) (*Client, error) {
+// TrustedFence は、確認用のプロセスで読んだフックの key と hash と、本番のプロセスに足す起動の引数。
+type TrustedFence struct {
+	args  []string
+	check fenceCheck
+}
+
+// Args は、本番の app-server に足す起動の引数（`-c features.hooks=true`・`-c hooks.PreToolUse=…`・`-c hooks.state=…`）。
+func (t *TrustedFence) Args() []string { return slices.Clone(t.args) }
+
+// ProbeFence は、同じフックだけを載せた確認用の app-server を起動して hooks/list で key と hash を読み、止める。
+// 確認用のプロセスの stderr も stderr へ流す。
+func ProbeFence(ctx context.Context, bin, dir string, env []string, stderr io.Writer, f HookFence) (*TrustedFence, error) {
 	if strings.TrimSpace(f.Command) == "" {
 		return nil, errors.New("codex: empty fence hook command")
 	}
-	probe, err := start(bin, dir, env, io.Discard, f.args()...)
+	probe, err := start(bin, dir, env, stderr, f.args()...)
 	if err != nil {
 		return nil, err
 	}
@@ -113,13 +125,31 @@ func StartFenced(ctx context.Context, bin, dir string, env []string, stderr io.W
 		return nil, fmt.Errorf("codex: the command fence hook was not loaded (found %d)", len(found))
 	}
 	key, hash := found[0].Key, found[0].CurrentHash
-	args := append(f.args(), "-c", "hooks.state={"+tomlString(key)+"={trusted_hash="+tomlString(hash)+"}}")
-	c, err := start(bin, dir, env, stderr, args...)
+	return &TrustedFence{
+		args:  append(f.args(), "-c", "hooks.state={"+tomlString(key)+"={trusted_hash="+tomlString(hash)+"}}"),
+		check: fenceCheck{dir: dir, command: f.Command, key: key, hash: hash},
+	}, nil
+}
+
+// StartTrusted は、ProbeFence が読んだ key と hash で、フックを信頼済みにした app-server を起動する。
+// 起動後の Initialize と、フックが有効であることの確認は Run が行う。
+func StartTrusted(bin, dir string, env []string, stderr io.Writer, t *TrustedFence) (*Client, error) {
+	c, err := start(bin, dir, env, stderr, t.args...)
 	if err != nil {
 		return nil, err
 	}
-	c.fence = &fenceCheck{dir: dir, command: f.Command, key: key, hash: hash}
+	check := t.check
+	c.fence = &check
 	return c, nil
+}
+
+// StartFenced は、フックを載せて信頼済みにした app-server を起動する（ProbeFence と StartTrusted を続けて行う）。
+func StartFenced(ctx context.Context, bin, dir string, env []string, stderr io.Writer, f HookFence) (*Client, error) {
+	t, err := ProbeFence(ctx, bin, dir, env, stderr, f)
+	if err != nil {
+		return nil, err
+	}
+	return StartTrusted(bin, dir, env, stderr, t)
 }
 
 // tomlString は TOML の基本文字列（`"…"`）にする。`-c` の値は TOML として読まれ、読めなければ生の文字列として扱われてしまうので、

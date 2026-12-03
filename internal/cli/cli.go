@@ -49,8 +49,9 @@ func runWithDeps(rawArgs []string, stdin io.Reader, stdout, stderr io.Writer, co
 	jsonMode := scanJSONFlag(rawArgs)
 
 	// Codex のステップの子に載せたフックの入口（委譲の子の環境からも呼ばれるので、環境の拒否より前に扱う）。
-	if len(rawArgs) > 0 && rawArgs[0] == flow.FenceHookCmd {
-		return flow.RunFenceHook(rawArgs[1:], stdin, stderr)
+	// 入口は `flywheel flow __codex-fence`（__run-detached と同じく flow の下の内部の入口）。
+	if len(rawArgs) > 1 && rawArgs[0] == "flow" && rawArgs[1] == flow.FenceHookCmd {
+		return flow.RunFenceHook(rawArgs[2:], stdin, stderr)
 	}
 
 	if len(rawArgs) > 0 && isHelpInvocation(rawArgs[0]) {

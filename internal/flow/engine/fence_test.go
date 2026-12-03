@@ -2,6 +2,11 @@ package engine
 
 import (
 	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -45,6 +50,33 @@ func TestFenceHookBlocksMergeAndDefaultBranchPush(t *testing.T) {
 		`if true; then git push origin main; fi`,
 		`git push \
   origin main`,
+		// 注釈を飛ばすので、注釈の中の ' の後ろの行も見える。
+		"# don't push yet\ngit push origin main",
+		"echo hi # it's fine\ngit push origin main",
+		// シェルが受けるヒアドキュメントの本文は入れ子のスクリプトとして調べる。
+		"bash <<'EOF'\ngit push origin main\nEOF",
+		"sh -s <<-EOF\n\tgh pr merge 3\n\tEOF",
+		// 前置きの値を取るオプションと、timeout・xargs。
+		`env -u HOME git push origin main`,
+		`env -C /w git push origin main`,
+		`env -S x git push origin main`,
+		`sudo -n git push origin main`,
+		`sudo -g staff git push origin main`,
+		`nice -n 5 git push origin main`,
+		`exec -a name git push origin main`,
+		`timeout 30 git push origin main`,
+		`timeout -s KILL 30s git push origin main`,
+		`xargs -I{} git push origin main`,
+		`xargs -n 1 git push origin main`,
+		`gh pr -R o/r merge 3`,
+		`gh pr --repo o/r merge 3`,
+		`bash --login -c 'git push origin main'`,
+		`bash --norc -o pipefail -c 'git push origin main'`,
+		// 語に密着したリダイレクト。
+		`git push origin main>/dev/null`,
+		`git push origin main 2>&1`,
+		`git push origin main &>/dev/null`,
+		`git push origin main >log 2>&1 && echo ok`,
 	}
 	for _, c := range blocked {
 		if got, _ := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(c)+`}}`), false, ""); !got {
@@ -70,6 +102,20 @@ func TestFenceHookBlocksMergeAndDefaultBranchPush(t *testing.T) {
 		`git -C /work status`,
 		`git fetch origin main`,
 		`git pull origin main`,
+		// 引用符の外のヒアドキュメントの本文・Markdown のバッククォートはコマンドとして読まない。
+		"git commit -F - <<'EOF'\nfix: 柵を直す\n\n`gh pr merge` を止める\nEOF",
+		"gh pr create --title t --body-file - <<'EOF'\n## 手順\n\n1. `gh pr merge 3`\n2. git push origin main\nEOF",
+		"cat > notes.md <<'EOF'\n# メモ\n\n  git push origin main\nEOF",
+		"cat > a.md <<EOF && git status\n`gh pr merge`\nEOF",
+		"apply_patch <<'PATCH'\n*** Begin Patch\n*** Update File: a.md\n@@\n-old\n+run `gh pr merge 3` and git push origin main\n*** End Patch\nPATCH",
+		"*** Begin Patch\n*** Update File: a.md\n+gh pr merge 3\n*** End Patch",
+		"# git push origin main",
+		"git status # then git push origin main",
+		`echo a#b`,
+		`git push origin feature/x >/tmp/main`,
+		`git push origin feature/x 2>main`,
+		`timeout 30 git push origin feature/x`,
+		`bash --login -c 'echo main'`,
 	}
 	for _, c := range allowed {
 		if got, why := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(c)+`}}`), false, ""); got {
@@ -128,13 +174,34 @@ func TestFenceHookInputShapes(t *testing.T) {
 	}
 }
 
+// 調べるのはシェルの道具（実機の codex-cli 0.172.0 は Bash の名前で渡す）と、tool_name が無い入力だけ。
+// ほかの道具（apply_patch など）は、command が文字列でなくても止めない。
+func TestFenceHookToolName(t *testing.T) {
+	for in, want := range map[string]bool{
+		`{"tool_name":"Bash","tool_input":{"command":"git push origin main"}}`:          true,
+		`{"tool_name":"shell_command","tool_input":{"command":"git push origin main"}}`: true,
+		`{"tool_name":"exec_command","tool_input":{"cmd":"gh pr merge 3"}}`:             true,
+		`{"tool_name":"shell","tool_input":{"command":["git","push","origin","main"]}}`: true,
+		`{"tool_input":{"command":"git push origin main"}}`:                             true,
+		`{"tool_name":"Bash","tool_input":{"command":12}}`:                              true,
+		`{"tool_name":"apply_patch","tool_input":{"command":"git push origin main"}}`:   false,
+		`{"tool_name":"apply_patch","tool_input":{"command":{"patch":"x"}}}`:            false,
+		`{"tool_name":"view_image","tool_input":{"cmd":12}}`:                            false,
+		`{"tool_name":"Bash","tool_input":{"command":"ls"}}`:                            false,
+	} {
+		if got, why := FenceHook([]byte(in), false, ""); got != want {
+			t.Errorf("%s: blocked=%v (%s), want %v", in, got, why, want)
+		}
+	}
+}
+
 func TestFenceHookCommandIsFailClosedAndQuoted(t *testing.T) {
 	got := FenceHookCommand("/Users/me/App Support/it's/flywheel", true, "tr'unk")
-	want := `'/Users/me/App Support/it'\''s/flywheel' __codex-fence --allow-merge --default-branch 'tr'\''unk'; [ $? -eq 0 ] || exit 2`
+	want := `'/Users/me/App Support/it'\''s/flywheel' flow __codex-fence --allow-merge --default-branch 'tr'\''unk'; [ $? -eq 0 ] || exit 2`
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
-	if got := FenceHookCommand("/x/flywheel", false, ""); got != `'/x/flywheel' __codex-fence; [ $? -eq 0 ] || exit 2` {
+	if got := FenceHookCommand("/x/flywheel", false, ""); got != `'/x/flywheel' flow __codex-fence; [ $? -eq 0 ] || exit 2` {
 		t.Errorf("got %s", got)
 	}
 }
@@ -156,6 +223,44 @@ func TestWildcardMatch(t *testing.T) {
 	} {
 		if got := wildcardMatch(c.p, c.s); got != c.want {
 			t.Errorf("wildcardMatch(%q, %q) = %v", c.p, c.s, got)
+		}
+	}
+}
+
+// フックの command は、呼び出しが 0 で終われば 0、それ以外（1・2・実行ファイルが無い）はすべて 2 で終わる（Codex は 2 以外では止めない）。
+func TestFenceHookCommandExitCodeUnderShell(t *testing.T) {
+	dir := t.TempDir()
+	for _, c := range []struct {
+		name, script string
+		want         int
+	}{
+		{"allows", "exit 0", 0},
+		{"internal error", "exit 1", 2},
+		{"blocks", "exit 2", 2},
+		{"crashes", "kill -9 $$", 2},
+		{"missing", "", 2},
+	} {
+		exe := filepath.Join(dir, c.name, "fly wheel")
+		if c.script != "" {
+			if err := os.MkdirAll(filepath.Dir(exe), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(exe, []byte("#!/bin/sh\ncat >/dev/null\n"+c.script+"\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cmd := exec.Command("sh", "-c", FenceHookCommand(exe, false, "main"))
+		cmd.Stdin = strings.NewReader(`{"tool_name":"Bash","tool_input":{"command":"ls"}}`)
+		err := cmd.Run()
+		got := 0
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			got = ee.ExitCode()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		if got != c.want {
+			t.Errorf("%s: exit %d, want %d", c.name, got, c.want)
 		}
 	}
 }

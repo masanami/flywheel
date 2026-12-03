@@ -11,7 +11,7 @@ import (
 const FenceHookCmd = engine.FenceHookCmd
 
 // RunFenceHook は、Codex のステップの子に載せたフック（engine.FenceHookCommand）から呼ばれる内部のコマンド
-// `flywheel __codex-fence [--allow-merge] [--default-branch <名前>]`。標準入力のフックの入力を読み、gh pr merge か既定ブランチへの
+// `flywheel flow __codex-fence [--allow-merge] [--default-branch <名前>]`。標準入力のフックの入力を読み、gh pr merge か既定ブランチへの
 // git push なら終了コード 2（Codex がコマンドを実行しない印）、そうでなければ 0 で終わる。flywheel help に出さない。
 //
 // ストアも宣言も開かない（標準入力だけを見る）ので、委譲の子の環境（FLYWHEEL_DELEGATED_RUN が設定された環境。フックは子の環境で動く）の

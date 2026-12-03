@@ -125,10 +125,16 @@ func (e *Engine) executeCodex(ctx context.Context, st *runstate.State, u *runsta
 	}
 	started.Argv = []string{bin, "app-server", "--listen", "stdio://"}
 	started.BudgetGrantedUSD = &g
+	dir := e.dirFor(u)
+	trusted, err := e.probeCodexFence(ctx, bin, dir, u, st, step, stderr)
+	if err != nil {
+		return notStarted("step_error", err.Error())
+	}
+	started.Argv = append(started.Argv, trusted.Args()...)
 	if err := record(); err != nil {
 		return result{err: err}
 	}
-	c, err := e.startCodex(ctx, bin, e.dirFor(u), u, st, step, stderr)
+	c, err := codex.StartTrusted(bin, dir, e.claudeEnv(), stderr, trusted)
 	if err != nil {
 		return result{outcome: "step_error", reserved: true, errText: err.Error()}
 	}
@@ -262,17 +268,16 @@ func previousCodexUsage(u *runstate.Unit, sid string) *codex.Usage {
 	return nil
 }
 
-// startCodex は Codex の app-server を起動する。gh pr merge と既定ブランチへの git push を止めるフック（fence.go）を載せ、
-// 信頼済みにして起動する。フックが有効であることの確認は Run が行い、確かめられなければステップは失敗になる。
-// 柵を掛けられない（flywheel の実行ファイルが分からない）ときは、柵なしでは起動せず失敗にする。
-func (e *Engine) startCodex(ctx context.Context, bin, dir string, u *runstate.Unit, st *runstate.State, step *workflow.Step, stderr io.Writer) (*codex.Client, error) {
+// probeCodexFence は、gh pr merge と既定ブランチへの git push を止めるフック（fence.go）を載せた確認用の app-server を起動して、
+// 本番の起動に足す引数（フックと、その信頼済みの指定）を作る。フックの入口が分からなければ失敗にする（柵なしでは起動しない）。
+func (e *Engine) probeCodexFence(ctx context.Context, bin, dir string, u *runstate.Unit, st *runstate.State, step *workflow.Step, stderr io.Writer) (*codex.TrustedFence, error) {
 	if e.CodexFenceExe == "" {
 		return nil, errors.New("cannot start Codex without the command fence: the flywheel executable is unknown")
 	}
 	fence := codex.HookFence{Command: FenceHookCommand(e.CodexFenceExe, mayMergePR(st, step), e.defaultBranch(u, dir))}
 	ctx, cancel := context.WithTimeout(ctx, codexFenceStartTimeout)
 	defer cancel()
-	return codex.StartFenced(ctx, bin, dir, e.claudeEnv(), stderr, fence)
+	return codex.ProbeFence(ctx, bin, dir, e.claudeEnv(), stderr, fence)
 }
 
 // codexFenceStartTimeout は、確認用のプロセスでフックを読み取るまでの待ち時間の上限。

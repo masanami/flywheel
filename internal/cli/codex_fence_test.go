@@ -9,7 +9,7 @@ import (
 func runFenceHook(t *testing.T, input string, args ...string) (int, string) {
 	t.Helper()
 	var out, errb bytes.Buffer
-	code := Run(append([]string{"__codex-fence"}, args...), strings.NewReader(input), &out, &errb)
+	code := Run(append([]string{"flow", "__codex-fence"}, args...), strings.NewReader(input), &out, &errb)
 	if out.Len() != 0 {
 		t.Errorf("fence hook wrote to stdout: %q", out.String())
 	}

@@ -71,6 +71,12 @@ read -r finish
 	}
 	u := st.Unit(MainUnit)
 	first := u.Rounds[0].Steps[0]
+	// 記録した起動の引数は、柵のフックと、その信頼済みの指定（-c の引数）を含む。
+	for _, want := range []string{"features.hooks=true", "hooks.PreToolUse=", "flow __codex-fence", "hooks.state="} {
+		if !strings.Contains(strings.Join(first.Argv, " "), want) {
+			t.Errorf("the recorded argv lacks %q: %q", want, first.Argv)
+		}
+	}
 	if first.Engine != "codex" || first.SessionID != "thread-test" || !first.CostEstimated || first.CostUSD == nil || math.Abs(*first.CostUSD-0.003) > 1e-9 || first.ProviderUsage == "" {
 		t.Fatalf("first %+v", first)
 	}
@@ -114,7 +120,7 @@ func TestCodexStepsCarryTheCommandFenceAndOnlyAllowPRMergeStepsMayMerge(t *testi
 		t.Fatalf("fenced launches = %d, want 2: %q", len(lines), lines)
 	}
 	for i, l := range lines {
-		for _, want := range []string{"features.hooks=true", `command="'/fake/it'\\''s/flywheel' __codex-fence`, `hooks.state={"K:0"={trusted_hash="sha256:H"}}`, "exit 2"} {
+		for _, want := range []string{"features.hooks=true", `command="'/fake/it'\\''s/flywheel' flow __codex-fence`, `hooks.state={"K:0"={trusted_hash="sha256:H"}}`, "exit 2"} {
 			if !strings.Contains(l, want) {
 				t.Errorf("launch %d lacks %q: %s", i+1, want, l)
 			}

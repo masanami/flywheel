@@ -11,7 +11,7 @@ import (
 // Codex のステップの子に掛ける、gh pr merge と既定ブランチへの git push の柵。
 //
 // Claude の子には `--disallowedTools` の規則（deny.go）で渡すが、Codex には起動ごとに規則を渡す口が無い。代わりに、道具を使う前の
-// フック（codex.HookFence）を載せ、フックが `flywheel __codex-fence`（FenceHook）を呼ぶ。フックはコマンドの文字列を受け、
+// フック（codex.HookFence）を載せ、フックが `flywheel flow __codex-fence`（FenceHook）を呼ぶ。フックはコマンドの文字列を受け、
 // deny.go と同じ規則（disallowedTools の値）に当てて、当たれば終了コード 2 で止める。
 // 規則は Claude の子と同じ 1 つの定義（denyPRMerge・PushDenyRules）から作り、Codex 側だけ別の規則を持たない。
 //
@@ -19,7 +19,7 @@ import (
 // `git -C … push`・`git -c … push`・`gh -R … pr merge`・`command git`・`env git`・`bash -c '…'` などを畳むこと。
 // それでも `gh api`・引数の無い `git push`（追跡先が既定ブランチのとき）・別のスクリプトの中での実行・変数や別名を介した組み立てなどは抜けられる。
 
-// FenceHookCmd は、フックが呼ぶ flywheel の内部コマンドの名前（flywheel help に出さない）。
+// FenceHookCmd は、フックが呼ぶ flywheel の内部の入口（`flywheel flow __codex-fence`）の名前（flywheel help に出さない）。
 const FenceHookCmd = "__codex-fence"
 
 // FenceExitBlocked は、フックが「このコマンドを実行させない」を伝える終了コード（Codex の仕様）。
@@ -34,7 +34,7 @@ func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''
 // 呼び出しが終了コード 0 以外で終わったとき（実行ファイルが無い・起動に失敗した・内部の誤り）はすべて 2 にして止める。
 // Codex は 2 以外の失敗ではコマンドを止めない（fail-open）ので、そのままにすると柵が黙って外れる。
 func FenceHookCommand(exe string, allowMerge bool, defaultBranch string) string {
-	parts := []string{shellQuote(exe), FenceHookCmd}
+	parts := []string{shellQuote(exe), "flow", FenceHookCmd}
 	if allowMerge {
 		parts = append(parts, "--allow-merge")
 	}
@@ -62,14 +62,25 @@ func fenceRules(allowMerge bool, defaultBranch string) []string {
 	return append(rules, PushDenyRules(defaultBranch)...)
 }
 
+// shellTools は、柵が調べる道具の名前（tool_name）。codex-cli 0.172.0 はシェルの道具の呼び出しを `Bash` の名前でフックへ渡す
+// （apply_patch をシェルから呼ぶ形も `Bash`）。ほかは Codex の道具の名前の揺れに備えたもの。
+var shellTools = map[string]bool{"Bash": true, "shell": true, "shell_command": true, "exec_command": true, "local_shell": true, "container.exec": true}
+
 // FenceHook はフックの本体。stdin はフックの入力（Codex が渡す JSON。tool_input にコマンドがある）。
 // 返す blocked が真ならコマンドを止める（reason は止める理由）。入力を読めなければ止める（fail-closed）。
+//
+// 調べるのは、tool_name がシェルの道具（shellTools）か、tool_name が無い入力だけ。ほかの道具（apply_patch など）は通す。
+// パッチ（`*** Begin Patch` で始まる文字列）も通す（パッチの本文はコマンドではない）。
 func FenceHook(input []byte, allowMerge bool, defaultBranch string) (blocked bool, reason string) {
 	var in struct {
+		ToolName  *string                    `json:"tool_name"`
 		ToolInput map[string]json.RawMessage `json:"tool_input"`
 	}
 	if err := json.Unmarshal(input, &in); err != nil {
 		return true, "フックの入力を読めない: " + err.Error()
+	}
+	if in.ToolName != nil && !shellTools[*in.ToolName] {
+		return false, ""
 	}
 	rules := fenceRules(allowMerge, defaultBranch)
 	for _, key := range []string{"command", "cmd"} {
@@ -80,6 +91,9 @@ func FenceHook(input []byte, allowMerge bool, defaultBranch string) (blocked boo
 		command, err := commandText(raw)
 		if err != nil {
 			return true, fmt.Sprintf("tool_input.%s を読めない: %v", key, err)
+		}
+		if strings.HasPrefix(strings.TrimSpace(command), "*** Begin Patch") {
+			continue
 		}
 		if rule, hit := FenceBlocked(command, rules); hit {
 			return true, "flywheel の柵: 委譲の子には許さないコマンド（" + rule + "）"
@@ -113,15 +127,25 @@ func FenceBlocked(command string, rules []string) (string, bool) {
 
 const fenceMaxDepth = 4
 
+// shells は、`-c` の文字列やヒアドキュメントの本文をスクリプトとして実行するシェル。
+var shells = map[string]bool{"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true}
+
 func fenceBlocked(command string, rules []string, depth int) (string, bool) {
-	for _, words := range splitCommands(command) {
-		words = stripLauncher(words)
+	for _, c := range splitCommands(command) {
+		words := stripLauncher(c.words)
 		if len(words) == 0 {
 			continue
 		}
-		// bash -c '…'・eval '…' の中身も調べる。
+		// bash -c '…'・eval '…' の中身と、シェルが受けるヒアドキュメントの本文も調べる。ほかのコマンドが受ける本文はデータとして飛ばす。
 		if depth < fenceMaxDepth {
+			var scripts []string
 			if script, ok := nestedScript(words); ok {
+				scripts = append(scripts, script)
+			}
+			if shells[path.Base(words[0])] {
+				scripts = append(scripts, c.heredocs...)
+			}
+			for _, script := range scripts {
 				if rule, hit := fenceBlocked(script, rules, depth+1); hit {
 					return rule, true
 				}
@@ -170,29 +194,132 @@ func wildcardMatch(pattern, s string) bool {
 	return strings.HasSuffix(s, last) && len(s) >= len(last)
 }
 
+// simpleCommand は単純なコマンド 1 つ: 語の列と、そのコマンドが受けるヒアドキュメントの本文。
+type simpleCommand struct {
+	words    []string
+	heredocs []string
+}
+
+type pendingHeredoc struct {
+	owner     int // 本文を受けるコマンドの添字（out の中）
+	delim     string
+	stripTabs bool // `<<-`
+}
+
 // splitCommands はシェルの 1 行を、`;`・`&&`・`||`・`|`・`&`・改行・`(`・`)`・バッククォートで区切った
 // 単純なコマンドごとの語の列にする。引用符（`'…'`・`"…"`）とバックスラッシュは外して 1 語にする
-// （`"ma"in` も `main` になる）。シェルの完全な解釈ではない。
-func splitCommands(s string) [][]string {
-	var out [][]string
-	var words []string
+// （`"ma"in` も `main` になる）。語の頭の `#` から行末は注釈として飛ばす。リダイレクト（`>`・`2>&1`・`main>/dev/null` の `>` から先）は
+// 語から外し、ヒアドキュメント（`<<WORD`・`<<-'WORD'`）の本文は語にせず、そのコマンドの heredocs に入れる。シェルの完全な解釈ではない。
+func splitCommands(s string) []simpleCommand {
+	var out []simpleCommand
+	var words, heredocs []string
+	var pending []pendingHeredoc // このコマンドの行で始まり、まだ本文を読んでいないヒアドキュメント
 	var cur strings.Builder
-	inWord := false
+	inWord, skipNext := false, false
 	endWord := func() {
 		if inWord {
-			words = append(words, cur.String())
+			if skipNext {
+				skipNext = false
+			} else {
+				words = append(words, cur.String())
+			}
 			cur.Reset()
 			inWord = false
 		}
 	}
+	var lineHeredocs []pendingHeredoc // pending のうち、コマンドを閉じたもの（owner が決まったもの）
 	endCommand := func() {
 		endWord()
-		if len(words) > 0 {
-			out = append(out, words)
-			words = nil
+		skipNext = false
+		if len(words) > 0 || len(pending) > 0 {
+			for _, h := range pending {
+				h.owner = len(out)
+				lineHeredocs = append(lineHeredocs, h)
+			}
+			pending = nil
+			out = append(out, simpleCommand{words: words, heredocs: heredocs})
 		}
+		words, heredocs = nil, nil
 	}
 	rs := []rune(s)
+	// readBodies は改行の直後（i は改行の位置）から、行のヒアドキュメントの本文を順に読み、最後に読んだ位置を返す。
+	readBodies := func(i int) int {
+		for _, h := range lineHeredocs {
+			var body strings.Builder
+			for i+1 < len(rs) {
+				j := i + 1
+				for j < len(rs) && rs[j] != '\n' {
+					j++
+				}
+				line := string(rs[i+1 : j])
+				i = j
+				if h.stripTabs {
+					line = strings.TrimLeft(line, "\t")
+				}
+				if line == h.delim {
+					break
+				}
+				body.WriteString(line + "\n")
+			}
+			out[h.owner].heredocs = append(out[h.owner].heredocs, body.String())
+		}
+		lineHeredocs = nil
+		return i
+	}
+	// readWord は i から、引用符を外した 1 語（ヒアドキュメントの終わりの語・リダイレクトの先）を読み、語と最後の位置を返す。
+	readWord := func(i int) (string, int) {
+		for i < len(rs) && (rs[i] == ' ' || rs[i] == '\t') {
+			i++
+		}
+		var w strings.Builder
+		for ; i < len(rs) && !strings.ContainsRune(" \t\n;&|()<>", rs[i]); i++ {
+			switch rs[i] {
+			case '\'', '"':
+				q := rs[i]
+				for i++; i < len(rs) && rs[i] != q; i++ {
+					w.WriteRune(rs[i])
+				}
+			case '\\':
+				if i+1 < len(rs) {
+					i++
+					w.WriteRune(rs[i])
+				}
+			default:
+				w.WriteRune(rs[i])
+			}
+		}
+		return w.String(), i - 1
+	}
+	isDigits := func(x string) bool {
+		return x != "" && strings.Trim(x, "0123456789") == ""
+	}
+	// redirect は i（`<`・`>`・`&>` の先頭）からリダイレクトを読み飛ばす。fd の番号（`2>` の `2`）は語にしない。
+	redirect := func(i int) int {
+		if inWord && isDigits(cur.String()) {
+			cur.Reset()
+			inWord = false
+		}
+		endWord()
+		if rs[i] == '<' && i+1 < len(rs) && rs[i+1] == '<' && (i+2 >= len(rs) || rs[i+2] != '<') {
+			i += 2
+			strip := false
+			if i < len(rs) && rs[i] == '-' {
+				strip = true
+				i++
+			}
+			delim, end := readWord(i)
+			pending = append(pending, pendingHeredoc{delim: delim, stripTabs: strip})
+			return end
+		}
+		for i+1 < len(rs) && strings.ContainsRune("<>&|", rs[i+1]) {
+			i++
+		}
+		if i+1 < len(rs) && rs[i+1] == '(' { // プロセス置換 `<(…)` の中身はコマンドとして読む
+			return i
+		}
+		skipNext = true
+		return i
+	}
 	for i := 0; i < len(rs); i++ {
 		r := rs[i]
 		switch r {
@@ -217,9 +344,28 @@ func splitCommands(s string) [][]string {
 					cur.WriteRune(rs[i])
 				}
 			}
+		case '#':
+			if inWord {
+				cur.WriteRune(r)
+				continue
+			}
+			for i+1 < len(rs) && rs[i+1] != '\n' {
+				i++
+			}
 		case ' ', '\t':
 			endWord()
-		case '\n', ';', '&', '|', '(', ')', '`':
+		case '<', '>':
+			i = redirect(i)
+		case '&':
+			if i+1 < len(rs) && rs[i+1] == '>' {
+				i = redirect(i)
+				continue
+			}
+			endCommand()
+		case '\n':
+			endCommand()
+			i = readBodies(i)
+		case ';', '|', '(', ')', '`':
 			endCommand()
 		default:
 			inWord = true
@@ -230,32 +376,49 @@ func splitCommands(s string) [][]string {
 	return out
 }
 
-// launchers は、あとに続くコマンドをそのまま実行する語（先頭から外す）。
-var launchers = map[string]bool{
-	"{": true, "}": true, "!": true, "if": true, "then": true, "else": true, "elif": true, "do": true, "while": true, "until": true,
-	"time": true, "command": true, "builtin": true, "exec": true, "nohup": true, "env": true, "sudo": true, "nice": true,
+// launcherValued は、あとに続くコマンドをそのまま実行する語（先頭から外す）と、そのオプションのうち値を別の語で取るもの。
+var launcherValued = map[string]map[string]bool{
+	"{": nil, "}": nil, "!": nil, "if": nil, "then": nil, "else": nil, "elif": nil, "do": nil, "while": nil, "until": nil,
+	"command": nil, "builtin": nil, "nohup": nil,
+	"time":    {"-f": true, "-o": true, "--format": true, "--output": true},
+	"exec":    {"-a": true},
+	"env":     {"-u": true, "-C": true, "-S": true, "--unset": true, "--chdir": true, "--split-string": true},
+	"sudo":    {"-u": true, "-g": true, "-C": true, "-D": true, "-h": true, "-p": true, "-r": true, "-t": true, "-U": true, "--user": true, "--group": true, "--close-from": true, "--chdir": true, "--host": true, "--prompt": true, "--role": true, "--type": true, "--other-user": true},
+	"nice":    {"-n": true, "--adjustment": true},
+	"timeout": {"-s": true, "-k": true, "--signal": true, "--kill-after": true},
+	"xargs":   {"-I": true, "-L": true, "-n": true, "-P": true, "-s": true, "-d": true, "-E": true, "-a": true, "--max-args": true, "--max-procs": true, "--max-chars": true, "--max-lines": true, "--delimiter": true, "--arg-file": true, "--eof": true, "--replace": true},
 }
 
-// launcherValued は、launchers のオプションのうち、値を別の語で取るもの（`env -u NAME`・`sudo -u user`・`nice -n 5`）。
-var launcherValued = map[string]bool{"-u": true, "-g": true, "-C": true, "-n": true}
-
-// stripLauncher はコマンドの先頭の、環境変数の代入（`NAME=値`）・launchers・launchers のオプションを外す。
+// stripLauncher はコマンドの先頭の、環境変数の代入（`NAME=値`）・前置き（launcherValued）・前置きのオプションと、
+// `timeout` の時間を外す。
 func stripLauncher(words []string) []string {
-	afterLauncher := false
+	launcher, optsDone, positional := "", false, 0
 	for len(words) > 0 {
 		w := words[0]
 		switch {
-		case isAssignment(w):
+		case launcher != "" && !optsDone && w == "--":
+			optsDone = true
 			words = words[1:]
-		case launchers[w]:
-			words, afterLauncher = words[1:], true
-		case afterLauncher && strings.HasPrefix(w, "-") && len(w) > 1:
-			if launcherValued[w] && len(words) > 1 {
+		case launcher != "" && !optsDone && strings.HasPrefix(w, "-") && len(w) > 1:
+			if launcherValued[launcher][w] && len(words) > 1 {
 				words = words[1:]
 			}
 			words = words[1:]
+		case positional > 0:
+			positional--
+			words = words[1:]
+		case isAssignment(w):
+			words = words[1:]
 		default:
-			return words
+			name := path.Base(w)
+			if _, ok := launcherValued[name]; !ok {
+				return words
+			}
+			launcher, optsDone, positional = name, false, 0
+			if name == "timeout" {
+				positional = 1
+			}
+			words = words[1:]
 		}
 	}
 	return words
@@ -275,27 +438,37 @@ func isAssignment(w string) bool {
 	return true
 }
 
-// nestedScript は `sh -c '…'`・`bash -lc '…'`・`eval …` のスクリプトの文字列。
+// nestedScript は `sh -c '…'`・`bash -lc '…'`・`bash --login -o pipefail -c '…'`・`eval …` のスクリプトの文字列。
 func nestedScript(words []string) (string, bool) {
-	switch path.Base(words[0]) {
-	case "eval":
+	name := path.Base(words[0])
+	if name == "eval" {
 		return strings.Join(words[1:], " "), len(words) > 1
-	case "sh", "bash", "zsh", "dash", "ksh":
-		for i := 1; i < len(words); i++ {
-			w := words[i]
-			if !strings.HasPrefix(w, "-") || strings.HasPrefix(w, "--") {
-				break
-			}
+	}
+	if !shells[name] {
+		return "", false
+	}
+	for i := 1; i < len(words); i++ {
+		w := words[i]
+		switch {
+		case w == "-o" || w == "+o" || w == "-O" || w == "+O":
+			i++
+		case w == "--":
+			return "", false
+		case strings.HasPrefix(w, "--"):
+		case strings.HasPrefix(w, "-") && len(w) > 1:
 			if strings.Contains(w, "c") && i+1 < len(words) {
 				return words[i+1], true
 			}
+		case strings.HasPrefix(w, "+") && len(w) > 1:
+		default:
+			return "", false
 		}
 	}
 	return "", false
 }
 
 // foldGlobalOptions は git・gh の、サブコマンドの前にある全体のオプションを外す。
-// `git -C dir -c k=v push …` → `git push …`、`gh -R o/r pr merge` → `gh pr merge`。実行ファイルのパスは名前だけにする。
+// `git -C dir -c k=v push …` → `git push …`、`gh -R o/r pr merge`・`gh pr -R o/r merge` → `gh pr merge`。実行ファイルのパスは名前だけにする。
 func foldGlobalOptions(words []string) []string {
 	name := path.Base(words[0])
 	var valued map[string]bool
@@ -307,16 +480,19 @@ func foldGlobalOptions(words []string) []string {
 	default:
 		return words
 	}
-	out := []string{name}
-	i := 1
-	for i < len(words) && strings.HasPrefix(words[i], "-") {
-		if valued[words[i]] {
+	skipOptions := func(rest []string) []string {
+		i := 0
+		for i < len(rest) && strings.HasPrefix(rest[i], "-") {
+			if valued[rest[i]] {
+				i++
+			}
 			i++
 		}
-		i++
+		return rest[min(i, len(rest)):]
 	}
-	if i > len(words) {
-		i = len(words)
+	rest := skipOptions(words[1:])
+	if name == "gh" && len(rest) > 0 && rest[0] == "pr" {
+		rest = append([]string{"pr"}, skipOptions(rest[1:])...)
 	}
-	return append(out, words[i:]...)
+	return append([]string{name}, rest...)
 }
