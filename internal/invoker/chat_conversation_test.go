@@ -334,7 +334,6 @@ func TestConversation_CancelingTheStartContextKeepsTheProcess(t *testing.T) {
 	rec.waitEnds(t, 1)
 }
 
-// 実物の写し: 同じプロセスへ 2 通の発言を送り、返事ごとに途中の分と費用の累計を受ける。
 // 発言の後に読んだ最初の行は、途中の分にならない行（再試行の知らせ・考えている途中の分）でも知らせ、発言 1 つに
 // 1 回だけにする。
 func TestConversation_OutputAfterSendIsReportedOncePerUtteranceEvenForLinesWithoutEvents(t *testing.T) {
@@ -362,6 +361,7 @@ func TestConversation_OutputAfterSendIsReportedOncePerUtteranceEvenForLinesWitho
 	}
 }
 
+// 実物の写し: 同じプロセスへ 2 通の発言を送り、返事ごとに途中の分と費用の累計を受ける。
 func TestConversation_TwoRepliesFromTheRealCapture(t *testing.T) {
 	argvLog := filepath.Join(t.TempDir(), "argv.log")
 	stdinLog := filepath.Join(t.TempDir(), "stdin.log")

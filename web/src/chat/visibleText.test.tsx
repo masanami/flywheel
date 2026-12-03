@@ -24,13 +24,18 @@ it("置き換えた印は、元の文に書かれた同じ文字列と要素で�
 
 it("絵文字の後ろの ZWJ と異体字セレクタは、絵文字の一部としてそのまま出す", () => {
   const s =
-    "家族 \u{1F468}\u200D\u{1F469}\u200D\u{1F467} 炎 \u2764\uFE0F\u200D\u{1F525} 1\uFE0F\u20E3";
+    "家族 \u{1F468}\u{1F3FD}\u200D\u{1F469} \u{1F468}\u200D\u{1F469}\u200D\u{1F467} 炎 \u2764\uFE0F\u200D\u{1F525} 1\uFE0F\u20E3";
   expect(shown(s)).toBe(s);
 });
 
 it("絵文字の後ろでない ZWJ・異体字セレクタは印にする", () => {
   expect(shown("a\u200Db\uFE0F \u200D\u{1F525}")).toBe(
     "a<U+200D>b<U+FE0F> <U+200D>\u{1F525}",
+  );
+  // 数字の後ろ・異体字セレクタの重なり・補助の異体字セレクタも印にする
+  expect(shown("file1\u200D.txt 2\uFE0F")).toBe("file1<U+200D>.txt 2<U+FE0F>");
+  expect(shown("\u{1F525}\uFE0F\uFE0F\u{E0100}")).toBe(
+    "\u{1F525}\uFE0F<U+FE0F><U+E0100>",
   );
   // ZWJ の直後の ZWJ も印にする
   expect(shown("\u{1F468}\u200D\u200D")).toBe("\u{1F468}\u200D<U+200D>");

@@ -94,7 +94,7 @@ type chatProcess struct {
 	// lastReplyID は、このプロセスへ最後に渡した返事の行の ID（返事の合間の断りを記録する行）。
 	lastReplyID int64
 	// reused は、進行中の返事の発言を、前の返事を終えたプロセスへ送ったか。gotOutput は、その発言の後に実行エンジン
-	// から途中の分が届いたか。どちらでもないまま終わったら、utterance を inv で起動した新しいプロセスへ送り直す。
+	// の出力の行を 1 行でも読んだか（途中の分にならない行も含む。OutputAfterSend で知る）。どちらでもないまま終わったら、utterance を inv で起動した新しいプロセスへ送り直す。
 	reused    bool
 	gotOutput bool
 	utterance core.ChatUtterance
@@ -328,7 +328,7 @@ func (c *chatRunner) events(a *chatAgent, p *chatProcess) core.ChatConversationE
 	// write は進行中の返事があるときだけ書く。ストアが混んでいる（ErrStoreBusy）ときだけ、短く間を置いてやり直す
 	// （ほかの誤りはやり直さない）。実行エンジンは途中の分を 1 つずつ呼ぶので、やり直しの間に次の分は書かれず、
 	// 順は崩れない。
-	// heard は、実行エンジンから途中の分が届いたことを覚える。
+	// heard は、発言の後に実行エンジンの出力の行を読んだこと（途中の分を含む）を覚える。
 	heard := func() {
 		a.mu.Lock()
 		p.gotOutput = true
