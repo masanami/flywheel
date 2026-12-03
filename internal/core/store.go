@@ -308,6 +308,8 @@ type MigrateResult struct {
 	FromVersion int
 	ToVersion   int
 	Backup      string
+	// GitignoreAdded は移行の後に .flywheel/.gitignore へ足した行（控えの前に足す migration-backup/ は含まない）。
+	GitignoreAdded []string
 }
 
 // migrationBackupDirName はワークスペースの .flywheel の下で、明示の移行の前に取る控えの置き場。
@@ -319,7 +321,9 @@ const migrationBackupDirName = "migration-backup"
 // 移行が要るときは、先に更新と同じ方式（読み取り専用で開いた VACUUM INTO）で控えを
 // <workspace>/.flywheel/migration-backup/ の下へ取り、その後に移行する。
 // ストアが無い・スキーマが無ければ ErrStoreNotFound、新しすぎれば ErrStoreTooNew を返し、
-// どちらもファイルを変えない。移行済みなら何も変えない。
+// どちらもファイルを変えない。移行済みならストアは変えない。
+// 成功する回は、移行の要否に関わらず .flywheel/.gitignore へ足りない行を足す（AddMissingGitignoreLines）。
+// ただし更新のために移行する子（MigrateWorkspaceUnderLease の HeldByUpdate）は足さない。
 func MigrateWorkspace(ctx context.Context, workspaceDir string) (*MigrateResult, error) {
 	return MigrateWorkspaceUnderLease(ctx, workspaceDir, nil)
 }
@@ -352,6 +356,10 @@ func MigrateWorkspaceUnderLease(ctx context.Context, workspaceDir string, lease 
 		return nil, wrapStoreErr(err)
 	}
 	result := &MigrateResult{Workspace: base, FromVersion: from, ToVersion: latest}
+	if from < latest && lease.HeldByUpdate() && lease.gitignorePass {
+		// .gitignore だけを足す回は、移行がすべて済んだ後にしか呼ばれない。控えの無い移行をしない。
+		return nil, fmt.Errorf("%w: the store at version %d needs migration; the .gitignore pass of an update does not migrate", ErrStoreError, from)
+	}
 	if from < latest && !lease.HeldByUpdate() {
 		// 古い内容の .gitignore（migration-backup/ の行が無い）のワークスペースでも、ストア全体の写しを
 		// Git に見せないよう、控えを書く前に行を足す。
@@ -378,6 +386,22 @@ func MigrateWorkspaceUnderLease(ctx context.Context, workspaceDir string, lease 
 		}
 		return nil, wrapStoreErr(err)
 	}
+	// 更新のために移行する子（HeldByUpdate）は .gitignore を変えない。更新は、移行がすべて成功した
+	// 後に別の回（gitignorePass）で足す（addGitignoreLinesWithNewBinary）ので、巻き戻した更新で行だけが残らない。
+	if lease.HeldByUpdate() && !lease.gitignorePass {
+		return result, nil
+	}
+	added, err := AddMissingGitignoreLines(base)
+	if err != nil {
+		switch {
+		case result.Backup != "":
+			return nil, fmt.Errorf("the store was migrated (the store before the migration is backed up at %s) but .gitignore was not updated: %w", result.Backup, err)
+		case from < latest:
+			return nil, fmt.Errorf("the store was migrated but .gitignore was not updated: %w", err)
+		}
+		return nil, err
+	}
+	result.GitignoreAdded = added
 	return result, nil
 }
 

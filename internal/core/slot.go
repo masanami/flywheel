@@ -189,34 +189,14 @@ func ensureWorktreesIgnored(workspace string) error {
 }
 
 // ensureGitignoreDir は .flywheel/.gitignore にディレクトリ name の行が無ければ足す
-// （.gitignore が無ければ core の既定の内容で作る）。
+// （.gitignore が無ければ core の既定の内容で作る）。`!name/` で打ち消した行があれば、利用者が
+// それを Git に見せると決めたものとして足さない（gitignoreLineCovers）。
 func ensureGitignoreDir(workspace, name string) error {
 	if err := EnsureWorkspaceGitignore(workspace); err != nil {
 		return err
 	}
-	path := filepath.Join(workspace, flywheelDirName, ".gitignore")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return fmt.Errorf("%w: read %s: %w", ErrStoreError, path, err)
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		if t := strings.TrimSpace(line); t == name+"/" || t == "/"+name+"/" || t == name {
-			return nil
-		}
-	}
-	add := name + "/\n"
-	if len(data) > 0 && !strings.HasSuffix(string(data), "\n") {
-		add = "\n" + add
-	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		return fmt.Errorf("%w: open %s: %w", ErrStoreError, path, err)
-	}
-	defer func() { _ = f.Close() }()
-	if _, err := f.WriteString(add); err != nil {
-		return fmt.Errorf("%w: write %s: %w", ErrStoreError, path, err)
-	}
-	return nil
+	_, err := appendMissingGitignoreLines(filepath.Join(workspace, flywheelDirName, ".gitignore"), []string{name + "/"})
+	return err
 }
 
 // mutateSlots は slot の書き込みトランザクション（作業ログに載せない）。

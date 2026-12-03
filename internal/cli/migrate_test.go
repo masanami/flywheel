@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -118,9 +119,15 @@ func TestMigrate_BacksUpBeforeMigrating(t *testing.T) {
 	if data, err := os.ReadFile(gitignore); err != nil || !strings.HasPrefix(string(data), oldGitignore) || !strings.Contains(string(data), "\nmigration-backup/\n") {
 		t.Fatalf(".gitignore = %q, %v; want the old lines plus migration-backup/", data, err)
 	}
-	// 移行済みなら控えを取らず、何も変えない。
+	if data, err := os.ReadFile(gitignore); err != nil || !strings.Contains(string(data), "\nflow/\n") {
+		t.Fatalf(".gitignore = %q, %v; want every missing init line", data, err)
+	}
+	if !slices.Contains(res.GitignoreAdded, "flow/") || slices.Contains(res.GitignoreAdded, "runs/") {
+		t.Fatalf("gitignore_added = %v", res.GitignoreAdded)
+	}
+	// 移行済みなら控えを取らず、何も変えない（足した行は空の配列）。
 	code, stdout, stderr = runCLIForMigrateTest(t, "migrate", "--workspace", dir, "--json")
-	if code != 0 || !strings.Contains(stdout, `"backup":""`) {
+	if code != 0 || !strings.Contains(stdout, `"backup":""`) || !strings.Contains(stdout, `"gitignore_added":[]`) {
 		t.Fatalf("second migrate exit=%d stdout=%s stderr=%s", code, stdout, stderr)
 	}
 }

@@ -109,15 +109,21 @@ func runWithDeps(rawArgs []string, stdin io.Reader, stdout, stderr io.Writer, co
 		}
 		restartingServe := cmd.Path[0] == "serve" && os.Getenv(updateRestartEnv) == "1"
 		// 更新が起動する migrate は、更新の排他（同じ open file description）を受け継いで、その排他の中で移行する。
-		inheritedLease := ""
+		inheritedLease, gitignorePass := "", false
 		if cmd.Path[0] == "migrate" {
 			inheritedLease = os.Getenv(core.UpdateLeaseFDEnv)
+			gitignorePass = os.Getenv(core.UpdateGitignorePassEnv) == "1"
 			_ = os.Unsetenv(core.UpdateLeaseFDEnv)
+			_ = os.Unsetenv(core.UpdateGitignorePassEnv)
 		}
 		if parsed.Installation != nil && !update && !restartingServe {
 			switch {
 			case inheritedLease != "":
 				parsed.InstallationLease, err = parsed.Installation.AdoptUpdateLease(inheritedLease)
+				if err == nil && gitignorePass {
+					// 更新の移行がすべて済んだ後の、.flywheel/.gitignore の行だけを足す回。
+					parsed.InstallationLease.MarkUpdateGitignorePass()
+				}
 			case cmd.Path[0] == "serve":
 				parsed.InstallationLease, err = parsed.Installation.AcquireServeCommandLease()
 			default:
