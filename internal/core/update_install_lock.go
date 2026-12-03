@@ -121,7 +121,7 @@ func (m *ManagedInstallation) AdoptServerControlLease(fd int) (*InstallationLeas
 // (the same open file description) instead of competing with it.
 const UpdateLeaseFDEnv = "FLYWHEEL_UPDATE_LEASE_FD"
 
-// UpdateGitignorePassEnv, set to "1" together with UpdateLeaseFDEnv, tells the
+// UpdateGitignorePassEnv set to "1" with UpdateLeaseFDEnv tells the
 // migrate child that every store migration of the update has succeeded and
 // that this run only adds the missing .flywheel/.gitignore lines. A migrate
 // that migrates for an update never touches .gitignore, so a rolled-back
