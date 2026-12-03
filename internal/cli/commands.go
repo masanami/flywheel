@@ -79,6 +79,9 @@ type Args struct {
 	// ReadVersion は動いているバイナリの版の読み取り。nil なら core.ReadVersion（Issue #593）。
 	// テストが、パッケージ変数を差し替えずに、ビルド情報の有り・無しをテストごとに渡すために使う。
 	ReadVersion func() (core.VersionInfo, error)
+	// Installation is non-nil only for the shared account-wide executable.
+	Installation      *core.ManagedInstallation
+	InstallationLease *core.InstallationLease
 }
 
 // lookPathFunc は実行ファイルの探し方（exec.LookPath と同じ形）。
@@ -120,6 +123,11 @@ func runInit(a Args) (any, error) {
 	res, err := core.Init(a.Values["workspace"])
 	if err != nil {
 		return nil, mapCoreErr(err)
+	}
+	if a.Installation != nil {
+		if err := a.Installation.RegisterWorkspace(res.Workspace); err != nil {
+			return nil, NewError(CodeInternalError, err.Error())
+		}
 	}
 	return textOutput{
 		json: view.FromInitResult(res),
@@ -431,7 +439,7 @@ func defaultCommands() []Command {
 		},
 		{
 			Path:  []string{"update"},
-			Flags: []flagDef{{Name: "check", HasValue: false}, {Name: "version", HasValue: true}, {Name: "download-to", HasValue: true}},
+			Flags: []flagDef{{Name: "check", HasValue: false}, {Name: "version", HasValue: true}, {Name: "download-to", HasValue: true}, {Name: "forget-workspace", HasValue: true}},
 			Run:   runUpdate,
 		},
 		{
