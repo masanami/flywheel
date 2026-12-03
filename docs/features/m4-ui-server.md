@@ -60,8 +60,8 @@ M4 の完了の目安は「ボードから計画・完了を承認でき、対�
 - [ ] `--fleet` と `--workspace` を同時に指定すると `usage_error` で終わる
 - [ ] `--fleet` で指定したファイルが無ければ `config_not_found` で終わる
 - [ ] fleet の宣言ファイルが JSON として解釈できない・未知のキーがある・名前かパスが重複する・パスが絶対パスでない・名前が `[a-z0-9][a-z0-9-]*` に合わないときは、何も配信せず `config_invalid` で終わる（fail-closed。M2 の `sources.json` と同じ扱い）
-- [ ] ワークスペースの状態（`ok`・`store_not_found`・`store_too_new`・`store_error`）は要求ごとに判定し直す。`ok` の間は開いた `Store` を保持するが、要求ごとにストアのスキーマ版を読み直し、バイナリの知る最新版より新しければ保持した `Store` を閉じて `store_too_new` にする。`ok` でないワークスペースは要求のたびに開き直す。条件が解消すれば次の要求から `ok` に戻る【決定 2026-10-09 親 M4P5】
-- [ ] fleet のワークスペースのストアは、M1 のストアを開く規則（自動のマイグレーションを含む）で core が開く。開けないワークスペース（`store_not_found`・`store_too_new`・`store_error`）があっても server は起動し、そのワークスペースをエラーの状態として示し、他のワークスペースを配信する
+- [ ] ワークスペースの状態（`ok`・`store_not_found`・`store_too_new`・`store_too_old`・`store_error`）は要求ごとに判定し直す。`ok` の間は開いた `Store` を保持するが、要求ごとにストアのスキーマ版を読み直し、バイナリの知る最新版より新しければ保持した `Store` を閉じて `store_too_new` にする。`ok` でないワークスペースは要求のたびに開き直す。条件が解消すれば次の要求から `ok` に戻る【決定 2026-10-09 親 M4P5】
+- [ ] fleet のワークスペースのストアは、M1 のストアを開く規則で core が開く（古いスキーマのストアは黙って移行せず `store_too_old` として示す）。開けないワークスペース（`store_not_found`・`store_too_new`・`store_too_old`・`store_error`）があっても server は起動し、そのワークスペースをエラーの状態として示し、他のワークスペースを配信する
 - [ ] server の起動中に、ストアのスキーマ版がバイナリの知る最新版より新しくなった（別の新しい `flywheel` がマイグレーションした）ワークスペースは、次の要求から `store_too_new` の状態として示す。server は落ちない
 - [ ] UI からワークスペースを fleet へ足す操作は持たない（旧 board の `POST /api/fleet/agents` は引き継がない）【決定 2026-10-09 親 M4P14】
 

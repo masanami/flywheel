@@ -647,3 +647,57 @@ func latestProdVersion(t *testing.T) int {
 	t.Helper()
 	return latestVersion(prodMigrations(t))
 }
+
+// writeOldStore は最新版より 1 つ古いスキーマのストアを作って閉じる。
+func writeOldStore(t *testing.T) (string, int) {
+	t.Helper()
+	migrations := prodMigrations(t)
+	path := filepath.Join(t.TempDir(), "flywheel.db")
+	old := migrations[:len(migrations)-1]
+	db, err := Open(path, old)
+	if err != nil {
+		t.Fatalf("Open(old) error = %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return path, old[len(old)-1].Version
+}
+
+func TestOpenExisting_OldStoreIsRefusedAndNotMigrated(t *testing.T) {
+	path, oldVersion := writeOldStore(t)
+	for i := 0; i < 2; i++ {
+		if _, err := OpenExisting(path, prodMigrations(t)); !errors.Is(err, ErrTooOld) {
+			t.Fatalf("OpenExisting() error = %v, want ErrTooOld", err)
+		}
+	}
+	if _, err := OpenForInit(path, prodMigrations(t)); !errors.Is(err, ErrTooOld) {
+		t.Fatalf("OpenForInit() error = %v, want ErrTooOld", err)
+	}
+	if got, err := InspectUpdate(context.Background(), path); err != nil || got != oldVersion {
+		t.Fatalf("version = %d, %v; want %d unchanged", got, err, oldVersion)
+	}
+}
+
+func TestMigrateExisting_MigratesOnlyWhenExplicitAndKeepsMissingFileMissing(t *testing.T) {
+	path, _ := writeOldStore(t)
+	migrations := prodMigrations(t)
+	if err := MigrateExisting(path, migrations); err != nil {
+		t.Fatalf("MigrateExisting() error = %v", err)
+	}
+	if got, err := InspectUpdate(context.Background(), path); err != nil || got != migrations[len(migrations)-1].Version {
+		t.Fatalf("version = %d, %v; want latest", got, err)
+	}
+	if db, err := OpenExisting(path, migrations); err != nil {
+		t.Fatalf("OpenExisting() after migrate error = %v", err)
+	} else {
+		_ = db.Close()
+	}
+	missing := filepath.Join(t.TempDir(), "none.db")
+	if err := MigrateExisting(missing, migrations); err == nil {
+		t.Fatal("MigrateExisting() on a missing file should fail")
+	}
+	if _, err := os.Stat(missing); !os.IsNotExist(err) {
+		t.Fatalf("MigrateExisting() created the file (err=%v)", err)
+	}
+}

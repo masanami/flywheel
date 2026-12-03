@@ -41,7 +41,7 @@ func errorStatus(code string) int {
 		return http.StatusConflict
 	case CodeVerificationRejected, CodeConfirmationMismatch:
 		return http.StatusForbidden
-	case CodeStoreTooNew, CodeStoreBusy, CodeStoreError, CodeEngineUnavailable:
+	case CodeStoreTooNew, CodeStoreTooOld, CodeStoreBusy, CodeStoreError, CodeEngineUnavailable:
 		return http.StatusServiceUnavailable
 	case CodeUpstreamUnavailable:
 		return http.StatusBadGateway
@@ -57,6 +57,8 @@ func CodeForCoreErr(err error) string {
 		return CodeStoreNotFound
 	case errors.Is(err, core.ErrStoreTooNew):
 		return CodeStoreTooNew
+	case errors.Is(err, core.ErrStoreTooOld):
+		return CodeStoreTooOld
 	case errors.Is(err, core.ErrStoreBusy):
 		return CodeStoreBusy
 	case errors.Is(err, core.ErrStoreError):
@@ -111,7 +113,7 @@ func apiCodeForCoreErr(err error) string {
 	case CodeNotFound, CodeStoreNotFound, CodeValidationFailed, CodeUsageError,
 		CodeInvalidTransition, CodeTerminalState, CodeConflict, CodeLocked,
 		CodeVerificationRejected, CodeConfirmationMismatch,
-		CodeStoreTooNew, CodeStoreBusy, CodeStoreError, CodeConfigInvalid, CodeInternalError:
+		CodeStoreTooNew, CodeStoreTooOld, CodeStoreBusy, CodeStoreError, CodeConfigInvalid, CodeInternalError:
 		return code
 	default:
 		return CodeInternalError

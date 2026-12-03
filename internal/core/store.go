@@ -149,6 +149,8 @@ func wrapStoreErr(err error) error {
 		return nil
 	case errors.Is(err, store.ErrTooNew):
 		return ErrStoreTooNew
+	case errors.Is(err, store.ErrTooOld):
+		return ErrStoreTooOld
 	case errors.Is(err, store.ErrBusy):
 		return ErrStoreBusy
 	default:
@@ -172,6 +174,8 @@ func classifyReadWriteErr(err error) error {
 		return nil
 	case errors.Is(err, store.ErrTooNew):
 		return ErrStoreTooNew
+	case errors.Is(err, store.ErrTooOld):
+		return ErrStoreTooOld
 	case errors.Is(err, store.ErrBusy):
 		return ErrStoreBusy
 	default:
@@ -295,6 +299,36 @@ func Init(workspaceFlag string) (*InitResult, error) {
 	return &InitResult{Workspace: base, StorePath: dbPath, Created: created, ClaudeSettingsCreated: settingsCreated}, nil
 }
 
+// MigrateWorkspace は dir（ワークスペースのディレクトリ）の既存のストアを、明示の操作として
+// このバイナリの最新版まで前方へ移行する。ストアを開く操作（OpenWorkspace）は黙って移行しないので、
+// 移行してよい経路（更新・`flywheel migrate`）だけがこれを呼ぶ。ストアが無ければ ErrStoreNotFound、
+// 新しすぎれば ErrStoreTooNew を返す。移行済みなら何も変えない。
+func MigrateWorkspace(workspaceFlag string) (string, error) {
+	base, explicit, err := resolveBaseDirExplicit(workspaceFlag)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrStoreError, err)
+	}
+	if explicit {
+		if !storeExistsAt(base) {
+			return "", ErrStoreNotFound
+		}
+	} else {
+		dir, ok := findWorkspace(base) // OpenWorkspace と同じく親へ遡る
+		if !ok {
+			return "", ErrStoreNotFound
+		}
+		base = dir
+	}
+	migrations, err := store.Migrations()
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrStoreError, err)
+	}
+	if err := store.MigrateExisting(storeDBPath(base), migrations); err != nil {
+		return "", wrapStoreErr(err)
+	}
+	return base, nil
+}
+
 // openAtForInit は openAt と同じくストアを開く（存在しなければ作る）が、
 // この呼び出しが新規作成だったか（store.DB.WasCreated）も返す。事前の
 // os.Stat ではなく、開いた時点の PRAGMA user_version が 0 だったかで判定する
@@ -305,7 +339,7 @@ func openAtForInit(dir string) (*Store, bool, error) {
 	if err != nil {
 		return nil, false, fmt.Errorf("%w: %w", ErrStoreError, err)
 	}
-	db, err := store.Open(storeDBPath(dir), migrations)
+	db, err := store.OpenForInit(storeDBPath(dir), migrations)
 	if err != nil {
 		return nil, false, wrapStoreErr(err)
 	}

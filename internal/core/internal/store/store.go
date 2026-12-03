@@ -37,6 +37,10 @@ var (
 	// 開く操作（読み取りを含む）はファイルを一切変更せずに失敗する。
 	ErrTooNew = errors.New("store: schema version is newer than this binary supports")
 
+	// ErrTooOld はストアのスキーマ版がこのバイナリの知る最新版より古く、移行が必要なことを表す。
+	// 開く操作は黙って移行せず、ファイルを一切変更せずに失敗する。移行は MigrateExisting（明示の操作）だけが行う。
+	ErrTooOld = errors.New("store: schema version is older than this binary; migrate it explicitly")
+
 	// ErrBusy は他のプロセスが書き込みトランザクションを保持し続け、
 	// busy_timeout の上限を超えても取得できなかったことを表す。
 	ErrBusy = errors.New("store: timed out waiting for a write lock held by another process")
@@ -126,11 +130,23 @@ const (
 	modeExistingOnly
 )
 
+// migratePolicy は Open がスキーマ版の古いストアをどう扱うかを選ぶ。
+type migratePolicy int
+
+const (
+	// migrateAlways は古いストアを前方へ移行する（Open・MigrateExisting）。
+	migrateAlways migratePolicy = iota
+	// migrateNever は古い（user_version が 1 以上で最新より小さい）ストアを ErrTooOld で拒否する。
+	// 新規ファイル（user_version 0）だけは移行して作る（OpenForInit）。OpenExisting は存在するものだけを開くので常に拒否する。
+	migrateNever
+)
+
 // openOptions は Open の内部オプション。busyTimeoutMillis はテストだけが
 // 本番の DSN 組み立て（dsnFor）を通したまま busy_timeout を短縮するために使う
 // （openWithOptions 経由）。
 type openOptions struct {
 	mode              openMode
+	migrate           migratePolicy
 	busyTimeoutMillis int
 }
 
@@ -150,14 +166,40 @@ func Open(path string, migrations []Migration) (*DB, error) {
 	})
 }
 
-// OpenExisting は Open と同じだが、path が既に存在するときだけ開く
-// （fail-closed。ファイルが無ければ作らずに失敗する）。init 以外のコマンドが
-// ワークスペースを決定する core.OpenWorkspace が使う。
+// OpenForInit は Open と同じだが、既にスキーマのあるストアが最新版より古いときは移行せず
+// ErrTooOld で失敗する（移行してよいのは新規作成だけ）。core.Init が使う。
+func OpenForInit(path string, migrations []Migration) (*DB, error) {
+	return openWithOptions(path, migrations, openOptions{
+		mode:              modeCreateIfMissing,
+		migrate:           migrateNever,
+		busyTimeoutMillis: busyTimeoutMillis,
+	})
+}
+
+// OpenExisting は path が既に存在するときだけ開く（fail-closed。ファイルが無ければ
+// 作らずに失敗する）。init 以外のコマンドがワークスペースを決定する core.OpenWorkspace が使う。
+// ストアの版が最新より古くても移行せず ErrTooOld で失敗する（ファイルは変えない）。
 func OpenExisting(path string, migrations []Migration) (*DB, error) {
 	return openWithOptions(path, migrations, openOptions{
 		mode:              modeExistingOnly,
+		migrate:           migrateNever,
 		busyTimeoutMillis: busyTimeoutMillis,
 	})
+}
+
+// MigrateExisting は path が既に存在するストアを、明示の操作として最新版まで前方へ移行する
+// （更新の経路と移行のコマンドだけが呼ぶ。1 版 = 1 トランザクション）。ファイルが無ければ
+// 作らずに失敗し、最新版より新しければ ErrTooNew で失敗する。
+func MigrateExisting(path string, migrations []Migration) error {
+	db, err := openWithOptions(path, migrations, openOptions{
+		mode:              modeExistingOnly,
+		migrate:           migrateAlways,
+		busyTimeoutMillis: busyTimeoutMillis,
+	})
+	if err != nil {
+		return err
+	}
+	return db.Close()
 }
 
 // openWithOptions は Open / OpenExisting の共通実装。非公開のテスト専用フックで、
@@ -186,12 +228,18 @@ func openWithOptions(path string, migrations []Migration, opts openOptions) (*DB
 		return nil, ErrTooNew
 	}
 
+	if version < latest && version > 0 && opts.migrate == migrateNever {
+		// 古いストアは黙って移行しない。ファイルを変える前（WAL への切り替えより前）に拒否する。
+		_ = sqlDB.Close()
+		return nil, ErrTooOld
+	}
+
 	if err := setJournalModeWAL(sqlDB); err != nil {
 		_ = sqlDB.Close()
 		return nil, fmt.Errorf("store: set WAL mode on %s: %w", path, classifyErr(err))
 	}
 
-	if version < latest {
+	if version < latest && (version == 0 || opts.migrate == migrateAlways) {
 		if err := applyMigrations(sqlDB, migrations, version); err != nil {
 			_ = sqlDB.Close()
 			return nil, err

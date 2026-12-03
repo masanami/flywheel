@@ -72,7 +72,7 @@ func runWithDeps(rawArgs []string, stdin io.Reader, stdout, stderr io.Writer, co
 	cmd, rest, ok := matchCommand(rawArgs, commands)
 	if !ok {
 		// flow は内部向けのコマンドで、M1 の IF/API の表（commands）には載せない（flow.go）。
-		cmd, rest, ok = matchCommand(rawArgs, flowCommands())
+		cmd, rest, ok = matchCommand(rawArgs, append(flowCommands(), migrateCommands()...))
 	}
 	if !ok {
 		return failUsage(stderr, jsonMode, fmt.Sprintf("未知のコマンド: %s", strings.Join(rawArgs, " ")))
@@ -108,7 +108,9 @@ func runWithDeps(rawArgs []string, stdin io.Reader, stdout, stderr io.Writer, co
 			return failErr(stderr, jsonMode, NewError(CodeInternalError, err.Error()))
 		}
 		restartingServe := cmd.Path[0] == "serve" && os.Getenv(updateRestartEnv) == "1"
-		if parsed.Installation != nil && !update && !restartingServe {
+		// migrate は、更新が排他を持ったまま新しいバイナリで呼ぶ（その排他が移行を覆う）ので自分では取らない。
+		updateMigrating := cmd.Path[0] == "migrate" && os.Getenv(core.UpdateMigrationLeaseEnv) == "1"
+		if parsed.Installation != nil && !update && !restartingServe && !updateMigrating {
 			if cmd.Path[0] == "serve" {
 				parsed.InstallationLease, err = parsed.Installation.AcquireServeCommandLease()
 			} else {

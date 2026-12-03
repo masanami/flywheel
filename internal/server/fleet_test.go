@@ -196,6 +196,24 @@ func TestStoreTooNew_AtStartIsReportedAndFileUnchanged(t *testing.T) {
 	}
 }
 
+// 古いスキーマのストアは、fleet に並んでいても server が開くだけでは移行されず、store_too_old として示す
+// （ビルドが開発中かどうかに頼らず、開く経路そのものが移行しない）。
+func TestStoreTooOld_InFleetIsReportedAndNeverMigrated(t *testing.T) {
+	ws := t.TempDir()
+	coretest.CreateStoreAtSchema(t, ws, latestVersion(t)-1)
+	db := filepath.Join(ws, ".flywheel", "flywheel.db")
+	_, port := startFleetServer(t, core.FleetWorkspace{Name: "old", Path: ws})
+	for i := 0; i < 2; i++ { // 要求のたびに開き直しても移行しない
+		if e := stateOf(t, port, "old"); e.State != StateStoreTooOld || e.Error == nil {
+			t.Errorf("entry = %+v, want store_too_old", e)
+		}
+	}
+	assertStatusError(t, port, "old", http.StatusServiceUnavailable, CodeStoreTooOld)
+	if got := coretest.InspectUpdateSchema(t, db); got != latestVersion(t)-1 {
+		t.Errorf("schema version = %d, want it unchanged (%d)", got, latestVersion(t)-1)
+	}
+}
+
 func TestStoreTooNew_AppearingWhileRunningFollowsAndRecovers(t *testing.T) {
 	ws := initWorkspace(t)
 	_, port := startFleetServer(t, core.FleetWorkspace{Name: "w", Path: ws})

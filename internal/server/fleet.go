@@ -14,6 +14,7 @@ const (
 	StateOK            = "ok"
 	StateStoreNotFound = "store_not_found"
 	StateStoreTooNew   = "store_too_new"
+	StateStoreTooOld   = "store_too_old"
 	StateStoreError    = "store_error"
 )
 
@@ -22,6 +23,7 @@ const (
 const (
 	CodeStoreNotFound = StateStoreNotFound
 	CodeStoreTooNew   = StateStoreTooNew
+	CodeStoreTooOld   = StateStoreTooOld
 	CodeStoreError    = StateStoreError
 )
 
@@ -102,7 +104,7 @@ func (f *Fleet) Statuses(ctx context.Context) []WorkspaceStatus {
 // 戻り値の release は借りた側が必ず呼ぶ（何度呼んでもよい）。借りている間はストアは
 // 閉じられない（同じワークスペースの要求どうしは並行に進める）。fleet に無い名前は
 // 404 not_found、ok でないものはその state のエラーコード（store_not_found は 404、
-// store_too_new・store_error は 503）。
+// store_too_new・store_too_old・store_error は 503）。
 func (f *Fleet) Acquire(ctx context.Context, name string) (*core.Store, func(), *LookupError) {
 	e, ok := f.byName[name]
 	if !ok {
@@ -198,6 +200,8 @@ func (e *fleetEntry) refresh(ctx context.Context) {
 		e.set(nil, StateStoreNotFound, err)
 	case errors.Is(err, core.ErrStoreTooNew):
 		e.set(nil, StateStoreTooNew, err)
+	case errors.Is(err, core.ErrStoreTooOld):
+		e.set(nil, StateStoreTooOld, err)
 	default:
 		e.set(nil, StateStoreError, err)
 	}

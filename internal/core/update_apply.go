@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -105,8 +106,8 @@ func PrepareInstalledUpdate(ctx context.Context, source ReleaseDownloader, relea
 
 // ApplyPreparedUpdate applies a verified release to a quiescent installation.
 // The caller must have excluded all legacy/non-cooperating writers and
-// supplied every workspace in the installation. The live databases are not
-// migrated here. The backup record is retained for recovery.
+// supplied every workspace in the installation. The live databases are migrated here, after the replacement, by the new
+// executable's explicit migrate operation under the same exclusive lease. The backup record is retained for recovery.
 func (l *InstallationLease) ApplyPreparedUpdate(ctx context.Context, p *PreparedInstalledUpdate, workspaces []FleetWorkspace) (record *InstalledUpdate, err error) {
 	if l == nil || l.file == nil || !l.exclusive || filepath.Base(l.file.Name()) != "installation.lock" {
 		return nil, fmt.Errorf("update requires an exclusive installation lease")
@@ -194,8 +195,14 @@ func (l *InstallationLease) ApplyPreparedUpdate(ctx context.Context, p *Prepared
 	applied = true
 	// Once rename has succeeded, report the record even if durability could
 	// not be confirmed; the caller must not report that nothing changed.
-	if err := syncUpdateDir(filepath.Dir(executable)); err != nil {
-		return record, fmt.Errorf("binary replaced but could not confirm durability: %w", err)
+	durabilityErr := syncUpdateDir(filepath.Dir(executable))
+	// Migrate every store with the new executable's explicit operation under
+	// the exclusive lease. A failure leaves the backup record for recovery.
+	if err := migrateUpdatedWorkspaces(ctx, executable, record.Workspaces); err != nil {
+		return record, errors.Join(fmt.Errorf("binary replaced but store migration failed: %w", err), durabilityErr)
+	}
+	if durabilityErr != nil {
+		return record, fmt.Errorf("binary replaced but could not confirm durability: %w", durabilityErr)
 	}
 	return record, nil
 }
@@ -267,17 +274,49 @@ func validateCandidateMigration(ctx context.Context, candidate, backup string, t
 	if err := copyUpdateFile(backup, path, 0o600); err != nil {
 		return err
 	}
-	// export opens and migrates the copy through the candidate's actual
-	// store implementation; the export itself is only a disposable output.
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, candidate, "export", "--workspace", dir, "--out", filepath.Join(dir, "export.json"))
-	cmd.Dir = dir
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + dir}
-	if err := cmd.Run(); err != nil {
+	// The candidate's explicit migration operation migrates the copy through
+	// its actual store implementation (opening a store never migrates it).
+	if err := runCandidateMigration(ctx, candidate, dir, dir); err != nil {
 		return fmt.Errorf("candidate cannot migrate the copy: %w", err)
 	}
 	return store.VerifyUpdateImage(ctx, path, target)
+}
+
+// UpdateMigrationLeaseEnv tells the migrate command that the updating process
+// already holds the exclusive installation lease on its behalf, so it must not
+// try to take a command lease of its own.
+const UpdateMigrationLeaseEnv = "FLYWHEEL_UPDATE_MIGRATION_LEASE"
+
+// runCandidateMigration runs `migrate --workspace workspace` with the given
+// executable, the only way an update migrates a store.
+func runCandidateMigration(ctx context.Context, executable, workspace, home string) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, executable, "migrate", "--workspace", workspace)
+	cmd.Dir = home
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + home, UpdateMigrationLeaseEnv + "=1"}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%w: %s", err, bytes.TrimSpace(out))
+	}
+	return nil
+}
+
+// migrateUpdatedWorkspaces migrates every store that needed it with the newly
+// installed executable, while the exclusive installation lease is still held,
+// so no restarted server or later CLI migrates outside the exclusion.
+func migrateUpdatedWorkspaces(ctx context.Context, executable string, workspaces []UpdateWorkspaceBackup) error {
+	for _, ws := range workspaces {
+		if ws.Backup == "" {
+			continue // already at the target schema
+		}
+		if ws.Workspace == "" {
+			return fmt.Errorf("workspace %s: cannot determine the workspace directory to migrate", ws.Database)
+		}
+		if err := runCandidateMigration(ctx, executable, ws.Workspace, filepath.Dir(executable)); err != nil {
+			return fmt.Errorf("workspace %s migration: %w", ws.Database, err)
+		}
+	}
+	return nil
 }
 
 func copyUpdateFile(src, dst string, mode os.FileMode) error {

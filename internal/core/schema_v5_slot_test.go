@@ -83,6 +83,10 @@ func openSchemaVersion4Fixture(t *testing.T) *Store {
 		t.Fatalf("close legacy store: %v", err)
 	}
 
+	// 古いストアは開くだけでは移行されない。明示の操作で移行してから開く。
+	if _, err := MigrateWorkspace(dir); err != nil {
+		t.Fatalf("MigrateWorkspace() error = %v", err)
+	}
 	s, err := OpenWorkspace(dir)
 	if err != nil {
 		t.Fatalf("OpenWorkspace() error = %v", err)

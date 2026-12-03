@@ -17,6 +17,9 @@ var ErrUpdateWorkspaceActive = store.ErrUpdateActive
 // necessary, the SQLite image that can restore it. The backup contains the DB
 // only, not the workspace's repositories, settings, or other files.
 type UpdateWorkspaceBackup struct {
+	// Workspace is the workspace directory whose store is Database; the
+	// explicit migration operation addresses the store through it.
+	Workspace     string `json:"workspace,omitempty"`
 	Database      string `json:"database"`
 	SchemaVersion int    `json:"schema_version"`
 	Backup        string `json:"backup,omitempty"`
@@ -89,7 +92,7 @@ func inspectUpdateWorkspaces(ctx context.Context, workspaces []FleetWorkspace, c
 		if version > currentSchema {
 			return nil, fmt.Errorf("workspace %s: schema %d cannot be safely inspected by this version (schema %d)", ws.Name, version, currentSchema)
 		}
-		result = append(result, UpdateWorkspaceBackup{Database: path, SchemaVersion: version})
+		result = append(result, UpdateWorkspaceBackup{Workspace: ws.Path, Database: path, SchemaVersion: version})
 	}
 	return result, nil
 }

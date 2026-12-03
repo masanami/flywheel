@@ -259,14 +259,16 @@ esac
 		t.Fatalf("expected exactly two backups: %+v", record.Workspaces)
 	}
 	if coretest.InspectUpdateSchema(t, filepath.Join(late, ".flywheel", "flywheel.db")) != schema {
-		t.Fatal("restarted server did not migrate the late-mounted workspace")
+		t.Fatal("update did not migrate the late-mounted workspace under its exclusive lease")
 	}
 	if coretest.InspectUpdateSchema(t, filepath.Join(pending, ".flywheel", "flywheel.db")) != schema-1 {
 		t.Fatal("restart migrated an unprotected workspace from an edited fleet")
 	}
 
-	if coretest.InspectUpdateSchema(t, filepath.Join(migrating, ".flywheel", "flywheel.db")) != schema-1 {
-		t.Fatal("update unexpectedly migrated unserved workspace")
+	// The update itself migrates every backed-up store (served or not) with the
+	// new executable's explicit migration, before the server is restarted.
+	if coretest.InspectUpdateSchema(t, filepath.Join(migrating, ".flywheel", "flywheel.db")) != schema {
+		t.Fatal("update did not migrate the unserved workspace")
 	}
 	oldSaved, err := os.ReadFile(record.PreviousBinary)
 	if err != nil || !bytes.Equal(oldSaved, oldBytes) {
