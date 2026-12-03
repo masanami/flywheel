@@ -764,6 +764,10 @@ type insertCycleInput struct {
 	Trigger   string
 	StartedAt time.Time
 	BudgetUSD int64
+	// PID・Host は周を始めたプロセス（終わりの記録が無いまま止まった周を、プロセスの生死で見分けるため）。
+	// PID が 0 以下なら記録しない（NULL）。
+	PID  int64
+	Host string
 }
 
 func (in insertCycleInput) valid() bool {
@@ -777,8 +781,8 @@ func insertCycle(ctx context.Context, tx *sql.Tx, in insertCycleInput) (*cycleRo
 		return nil, ErrValidation
 	}
 	res, err := tx.ExecContext(ctx,
-		`INSERT INTO cycle (trigger, started_at, ended_at, result, budget_usd, spent_usd) VALUES (?, ?, NULL, NULL, ?, 0)`,
-		in.Trigger, formatTimestamp(in.StartedAt), in.BudgetUSD,
+		`INSERT INTO cycle (trigger, started_at, ended_at, result, budget_usd, spent_usd, pid, host) VALUES (?, ?, NULL, NULL, ?, 0, ?, ?)`,
+		in.Trigger, formatTimestamp(in.StartedAt), in.BudgetUSD, nullablePID(in.PID), nullableHost(in.PID, in.Host),
 	)
 	if err != nil {
 		return nil, err
@@ -970,4 +974,20 @@ func nullInt64Ptr(v sql.NullInt64) *int64 {
 	}
 	n := v.Int64
 	return &n
+}
+
+// nullablePID は 0 以下の pid を NULL にする（周を始めたプロセスを記録しない）。
+func nullablePID(pid int64) any {
+	if pid <= 0 {
+		return nil
+	}
+	return pid
+}
+
+// nullableHost は pid を記録しないときの host を NULL にする（pid と host は揃って在るか揃って無い）。
+func nullableHost(pid int64, host string) any {
+	if pid <= 0 {
+		return nil
+	}
+	return host
 }

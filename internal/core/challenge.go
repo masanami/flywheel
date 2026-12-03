@@ -128,9 +128,11 @@ type Hold struct {
 	AnsweredVerification *string
 	RelaySession         *string
 	RelayQuote           *string
-	// ClosedAt は保留を回答なしで閉じた日時（課題の取り下げ。M45H29）。閉じていなければ nil。
-	// Answer が nil でも ClosedAt が非 nil の保留は、開いている保留ではない。
+	// ClosedAt は保留を閉じた日時（回答なしで閉じた分〔課題の取り下げ・M45H29〕と、課題の完了・取り下げで閉じた回答済みの分）。
+	// 閉じていなければ nil。Answer が nil でも ClosedAt が非 nil の保留は、開いている保留ではない。
 	ClosedAt *time.Time
+	// ClosedReason は保留を閉じた理由（課題の完了・取り下げで閉じた分。無ければ空）。
+	ClosedReason string
 	// Replan は回答に付いた「範囲が変わる」印（T12）。真なら、その回答は委譲を再開せず、課題を計画の
 	// 作り直し（分類済）へ戻した。回答の無い保留・印の無い回答は偽。
 	Replan bool
@@ -564,7 +566,7 @@ func loadHolds(ctx context.Context, tx *sql.Tx, challengeID int64) ([]Hold, erro
 	rows, err := tx.QueryContext(ctx,
 		`SELECT id, scope, question, from_status, raised_at, answer, answered_at, answered_by, run_id,
 		        answered_channel, answered_verification, relay_session, relay_quote, closed_at, kind, replan, task_id, options, answer_option, option_required,
-		        stop_kind, supervisor_state, supervisor_findings, supervisor_recommendation, reason
+		        stop_kind, supervisor_state, supervisor_findings, supervisor_recommendation, reason, closed_reason
 		 FROM hold WHERE challenge_id = ? ORDER BY id ASC`, challengeID)
 	if err != nil {
 		return nil, err
@@ -587,15 +589,16 @@ func loadHolds(ctx context.Context, tx *sql.Tx, challengeID int64) ([]Hold, erro
 			optionRequired                    int
 			stopKind, supState                sql.NullString
 			supFindings, supRecommendation    sql.NullString
-			reason                            sql.NullString
+			reason, closedReason              sql.NullString
 			h                                 Hold
 			rowID                             int64
 			scope                             sql.NullString
 		)
-		if err := rows.Scan(&rowID, &scope, &h.Question, &fromStatus, &raisedAtStr, &answer, &answeredAtStr, &answeredBy, &runID, &ansChannel, &ansVerif, &relSess, &relQuote, &closedAtStr, &kind, &replan, &taskID, &optionsJSON, &answerOption, &optionRequired, &stopKind, &supState, &supFindings, &supRecommendation, &reason); err != nil {
+		if err := rows.Scan(&rowID, &scope, &h.Question, &fromStatus, &raisedAtStr, &answer, &answeredAtStr, &answeredBy, &runID, &ansChannel, &ansVerif, &relSess, &relQuote, &closedAtStr, &kind, &replan, &taskID, &optionsJSON, &answerOption, &optionRequired, &stopKind, &supState, &supFindings, &supRecommendation, &reason, &closedReason); err != nil {
 			return nil, err
 		}
 		h.HoldID = formatHoldID(rowID)
+		h.ClosedReason = closedReason.String
 		h.Scope = HoldScope(scope.String)
 		if optionsJSON.Valid {
 			opts, err := parseHoldOptions(&optionsJSON.String)

@@ -62,7 +62,7 @@ func TestFlowChoiceMigration(t *testing.T) {
 		if err := db.Read(context.Background(), func(tx *sql.Tx) error {
 			for _, q := range []string{
 				`SELECT id, challenge_id, plan_version, key, title, body, done_criteria, non_goals, repo, operation, status, source_key, created_at, updated_at FROM task`,
-				`SELECT ` + challengeColumns + ` FROM challenge`, `SELECT * FROM cycle`, `SELECT ` + runColumns + ` FROM run`, `SELECT ` + contractRunColumns + ` FROM contract_run`,
+				`SELECT ` + challengeColumns + ` FROM challenge`, `SELECT id, trigger, started_at, ended_at, result, budget_usd, spent_usd, end_reason, rounds, stop_requested_at FROM cycle`, `SELECT ` + runColumns + ` FROM run`, `SELECT ` + contractRunColumns + ` FROM contract_run`,
 				`SELECT id, contract_run_id, seq, step, kind, attempt, state, outcome, started_at, ended_at, cost_usd, cost_unknown, model, models_used FROM contract_run_step`,
 			} {
 				rows, err := tx.Query(q)

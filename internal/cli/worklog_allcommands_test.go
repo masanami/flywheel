@@ -60,7 +60,7 @@ var worklogReadOnlyCommands = map[string]bool{
 	"metrics": true,
 	// export（M5 S1）はストアを読んでファイルへ書くだけで、ストアを書かない。
 	"export": true,
-	// cycle status（S4a）は読み取りだけ。
+	// cycle status（S4a）は状態を読む（止まった周を中断で閉じる cycle の書き込みは activity に現れない）。
 	"cycle status": true,
 }
 

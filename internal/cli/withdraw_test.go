@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/masanami/flywheel/internal/core"
 	"github.com/masanami/flywheel/internal/core/coretest"
 )
 
@@ -261,6 +262,23 @@ func TestWithdraw_ListStatusFindsWithdrawnByCodeAndLabel(t *testing.T) {
 		list := runJSON(t, ws, "list", "--status", s)["challenges"].([]any)
 		if len(list) != 1 || list[0].(map[string]any)["id"] != id {
 			t.Errorf("list --status %s = %v, want only %s", s, list, id)
+		}
+	}
+}
+
+// 取り下げの要約は、同時に閉じる保留をすべて（件数と、回答済み・未回答の別つきの一覧で）出す。
+func TestWithdrawSummaryText_ListsEveryHoldToClose(t *testing.T) {
+	t.Parallel()
+	got := withdrawSummaryText(&core.WithdrawPreview{
+		ChallengeID: "C-1", Title: "t", Status: core.StatusInProgress, Reason: "r",
+		ClosedHolds: []core.WithdrawClosedHold{
+			{HoldID: "H-1", Question: "first?", Answered: true},
+			{HoldID: "H-2", Question: "second?"},
+		},
+	})
+	for _, want := range []string{"同時に閉じる保留: 2 件", "H-1（回答済み）: first?", "H-2（未回答）: second?"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("summary lacks %q:\n%s", want, got)
 		}
 	}
 }

@@ -481,10 +481,15 @@ func challengeDetailText(d *core.ChallengeDetail) string {
 				b.WriteString(indentLines("推奨: "+h.SupervisorRecommendation, "    "))
 			}
 		}
-		writeHoldOptions(&b, h.Options, "    ")
+		if h.ClosedAt == nil { // 閉じた保留には、取るべき操作（選択肢）を出さない
+			writeHoldOptions(&b, h.Options, "    ")
+		}
 		if h.Answer == nil {
 			if !h.Open() {
 				fmt.Fprintf(&b, "    回答: (回答なしで閉じた %s)\n", FormatTimestamp(*h.ClosedAt))
+				if h.ClosedReason != "" {
+					b.WriteString(indentLines("閉じた理由: "+h.ClosedReason, "    "))
+				}
 			} else {
 				b.WriteString("    回答: (未回答)\n")
 			}
@@ -502,6 +507,10 @@ func challengeDetailText(d *core.ChallengeDetail) string {
 			fmt.Fprintf(&b, "    選んだ選択肢: %s\n", escapeControl(*h.AnswerOption))
 		}
 		fmt.Fprintf(&b, "    回答者: %s (%s)\n", answeredBy, answeredAt)
+		if h.ClosedAt != nil && h.ClosedReason != "" {
+			fmt.Fprintf(&b, "    閉じた: %s\n", FormatTimestamp(*h.ClosedAt))
+			b.WriteString(indentLines("閉じた理由: "+h.ClosedReason, "    "))
+		}
 	}
 	if openAnswerable >= 2 {
 		fmt.Fprintf(&b, "  開いている保留が %d 件あります。答える保留を指定してください: flywheel answer %s --hold <H-ID> --answer <回答>\n", openAnswerable, d.ID)
