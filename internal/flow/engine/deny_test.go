@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -124,5 +125,22 @@ func TestDefaultBranchForDenyRules(t *testing.T) {
 	}
 	if got := PushDenyRules(""); !slices.Contains(got, "Bash(git push * master)") || !slices.Contains(got, "Bash(git push * main)") {
 		t.Errorf("unknown default branch must deny main and master: %q", got)
+	}
+}
+
+// llm ステップの起動は、解決した既定ブランチ（ここでは origin/HEAD の指す trunk）への push の拒否を渡す。
+func TestLLMLaunchDeniesPushToResolvedDefaultBranch(t *testing.T) {
+	f := newFake(t)
+	f.respond(1, 0, claudeResult("pass", 0.4))
+	git := filepath.Join(t.TempDir(), "git")
+	if err := os.WriteFile(git, []byte("#!/bin/sh\necho refs/remotes/origin/trunk\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	startWith(t, "llm", map[string]any{"issue": 42}, func(e *Engine) { e.GitBin = git })
+	got := disallowedValues(f.argv(1))
+	for _, w := range []string{"Bash(git push * trunk)", "Bash(git push *:trunk)", "Bash(git push * main)"} {
+		if !slices.Contains(got, w) {
+			t.Errorf("missing %q in %q", w, got)
+		}
 	}
 }
