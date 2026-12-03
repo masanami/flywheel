@@ -81,9 +81,10 @@ func envWithout(env []string, name string) []string {
 	return out
 }
 
-// claudeEnv は claude の子の環境: 親の環境の目印を外し、DelegatedRun があれば足す。
+// claudeEnv は claude の子の環境: 親の環境の目印と effort の変数を外し、DelegatedRun があれば足す。
 func (e *Engine) claudeEnv() []string {
 	env := envWithout(envWithout(os.Environ(), DelegatedRunEnv), workspaceQualityGateEnv)
+	env = envWithout(envWithout(env, EffortEnv), SubagentEffortEnv) // 親の effort の値を子へ持ち込まない（Codex のステップを含む。#1279）
 	if e.DelegatedRun != "" {
 		env = append(env, DelegatedRunEnv+"="+e.DelegatedRun)
 	}
