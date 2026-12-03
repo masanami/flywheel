@@ -260,6 +260,45 @@ func TestFinishSpecDraft_AnotherOpenHoldDefersTheEnd(t *testing.T) {
 	}
 }
 
+// 終わりを記録した実行は、課題が分類済でない間、状態の確認の実行を作らず、サイクルで進むものにも数えない。
+func TestFinishSpecDraft_EndedRunIsNotPolledWhileNotClassified(t *testing.T) {
+	t.Parallel()
+	f := sfStart(t, SpecDraft{})
+	setStatus := func(status Status) {
+		f.write(t, func(ctx context.Context, tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `UPDATE challenge SET status = ? WHERE id = ?`, status, f.cid)
+			return err
+		})
+	}
+	work := func() int {
+		w, err := f.s.CountCycleWork(context.Background(), f.agent, f.conn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w.Stages.Run
+	}
+	setStatus(StatusAwaitingHuman)
+	f.finish(t, sfOut(ContractStateSucceeded, "[]", sfCost(1))) // 終わりを読んで記録する
+	runs, polls := f.count(t, `SELECT COUNT(*) FROM run`), len(f.client.statuses)
+	f.delegate(t, 100)
+	f.delegate(t, 100)
+	if got := f.count(t, `SELECT COUNT(*) FROM run`); got != runs || len(f.client.statuses) != polls {
+		t.Fatalf("runs = %d (want %d) statuses = %d (want %d)", got, runs, len(f.client.statuses), polls)
+	}
+	if got := work(); got != 0 {
+		t.Fatalf("work = %d, want 0", got)
+	}
+	setStatus(StatusClassified)
+	if got := work(); got != 1 {
+		t.Fatalf("work = %d, want 1", got)
+	}
+	d := f.finish(t, sfOut(ContractStateSucceeded, "[]", sfCost(1)))
+	f.requireRecord(t, f.id, SpecDraftStateDone, 1)
+	if f.openRuns(t) != 0 || d.SpecPath == nil || d.SpecCostUSD != 1 {
+		t.Fatalf("open = %d spec = %v cost = %v", f.openRuns(t), d.SpecPath, d.SpecCostUSD)
+	}
+}
+
 // AC-203
 func TestFinishSpecDraft_RequiredFactsAreNotCounted(t *testing.T) {
 	t.Parallel()

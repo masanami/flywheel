@@ -1745,6 +1745,12 @@ func importContractArtifacts(ctx context.Context, tx *sql.Tx, runInt int64, arts
 	return prs, nil
 }
 
+// deferredSpecEndWhere は、終わりを記録済みで、課題が分類済へ戻るまで取り込めない下書きづくりの実行（contract_run の行）の条件。
+// 状態の確認の対象にも、サイクルで進むものにも数えない（記録が実行中でない実行は、終わった記録にするので当たらない）。
+const deferredSpecEndWhere = `(contract_run.kind = 'spec' AND contract_run.state IN ('succeeded', 'failed', 'cancelled')
+	AND EXISTS (SELECT 1 FROM challenge c JOIN spec_draft d ON d.challenge_id = c.id
+		WHERE c.id = contract_run.challenge_id AND c.status <> 'classified' AND d.state = 'running'))`
+
 // PollContractRuns は終わっていない契約の run（contract_run）の状態を、宣言の commands.status で読んで記録する。
 // 読むたびに run を 1 つ記録し、費用は契約の累計との差分だけを記録する（何度読んでも二重に数えない）。
 // 結果は contract_run の古い順。1 件の読みが失敗しても（結果が succeeded でなくても）残りを読む。
@@ -1774,8 +1780,9 @@ func (s *Store) PollContractRuns(ctx context.Context, in ContractPollInput) ([]C
 	planVersions := map[int64]*int64{}
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		// 読むのはタスクの実行と、着手中・検証中・保留中の課題の上げる依頼（kind が reflect。保留中も状態・費用を読み続ける。受け取りは保留が解けてから）で、課題が完了でないものだけ（完了の課題の実行と
-		// 反映の依頼は反映の段が読む）と、取り下げでない課題の下書きづくりの実行（kind が spec。分類済・人間対応待ちでも読む）。
-		q := contractRunSelect + ` WHERE ended_at IS NULL AND challenge_id NOT IN (SELECT id FROM challenge WHERE status = 'done')
+		// 反映の依頼は反映の段が読む）と、取り下げでない課題の下書きづくりの実行（kind が spec。分類済・人間対応待ちでも読む。
+		// ただし deferredSpecEndWhere に当たる実行は読まない）。
+		q := contractRunSelect + ` WHERE ended_at IS NULL AND NOT ` + deferredSpecEndWhere + ` AND challenge_id NOT IN (SELECT id FROM challenge WHERE status = 'done')
 			AND (kind = 'task' OR (kind = 'spec' AND challenge_id NOT IN (SELECT id FROM challenge WHERE status = 'withdrawn')) OR (kind = 'reflect' AND (challenge_id IN (SELECT id FROM challenge WHERE status IN ('in_progress', 'verifying', 'awaiting_human'))
 				OR operation_id IN (SELECT id FROM operation WHERE state = 'closed' AND closed_reason IN ('superseded', 'challenge_rejected')))))`
 		args := []any{}
