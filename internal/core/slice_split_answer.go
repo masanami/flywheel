@@ -211,15 +211,21 @@ func insertSliceDependencies(ctx context.Context, tx *sql.Tx, rec *activityRecor
 	return rec.record("challenge", cid, ActivityActionDepAdd, nil, map[string]any{"depends_on": ids, "version": version})
 }
 
-// releaseSliceSplitHold は、分けるかの保留を開いたまま取り下げる課題の記録の hold_id を空にし（状態は awaiting_owner のまま）、
-// 取り下げの書き込みが成立した後に消す証跡の場所を返す。そういう記録が無ければ空。
+// releaseSliceSplitHold は、取り下げる課題の区切りを分ける記録を直し、取り下げの書き込みが成立した後に消す証跡の場所を
+// 返す。分けるかの保留を開いたままの記録は hold_id を空にする（状態は awaiting_owner のまま）。pending・single の記録には
+// 保留が無いが、証跡を書いた後に記録の書き込みが失敗して残ったファイルがありうるので、その場所を返す。記録が無いか
+// split（証跡は要求の記録のもの）なら空。
 func releaseSliceSplitHold(ctx context.Context, tc *transitionCtx) (string, error) {
 	var evidence sql.NullString
 	err := tc.tx.QueryRowContext(ctx,
 		`UPDATE slice_split SET hold_id = NULL, updated_at = ? WHERE challenge_id = ? AND state = ? RETURNING evidence_path`,
 		tc.nowStr, tc.id, string(SliceSplitStateAwaitingOwner)).Scan(&evidence)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
+	if !errors.Is(err, sql.ErrNoRows) {
+		return evidence.String, err
 	}
-	return evidence.String, err
+	state, _, found, err := sliceSplitState(ctx, tc.tx, tc.id)
+	if err != nil || !found || state == SliceSplitStateSplit {
+		return "", err
+	}
+	return sliceSplitEvidencePath(tc.id), nil
 }

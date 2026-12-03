@@ -260,7 +260,7 @@ func (s *Store) ExecuteWithdraw(ctx context.Context, req WithdrawRequest, att At
 	if err != nil {
 		return nil, err
 	}
-	// 分けるかの保留を開いたまま取り下げた課題の証跡は、取り下げが成立した後に消す（消せなくても取り下げは成立している）。
+	// 分けずに取り下げた課題の証跡は、取り下げが成立した後に消す（消せなくても取り下げは成立している）。
 	if cid, ok := parseChallengeID(c.ID); ok && evidence != "" {
 		s.discardRequirementEvidence(ctx, evidence, "challenge", cid, att.Actor())
 	}

@@ -198,9 +198,14 @@ func TestApplyJ10_SingleIsDiscardedWhenNotEligible(t *testing.T) {
 	} {
 		f := newJ10Fixture(t)
 		id := f.pending(t)
+		evidence := leftoverEvidence(t, f, id)
 		f.judge(t, j10SingleOutput(t), func() { change(t, f, id) })
 		if got := f.splitState(t, id); got == SliceSplitStateSingle {
 			t.Errorf("%s: slice_split.state = %s, want unchanged", name, got)
+		}
+		// 捨てた出力では証跡を消さない（awaiting_owner の記録の証跡は、開いている保留が指している）。
+		if got := readTestFile(t, evidence); got != "LEFTOVER" {
+			t.Errorf("%s: evidence = %q, want it kept", name, got)
 		}
 		if got := f.activities(t, ActivityActionSliceSplitSingle); len(got) != 0 {
 			t.Errorf("%s: slice_split_single = %v, want none", name, got)
@@ -284,25 +289,26 @@ func TestApplyJ10_SplitWritesTheEvidenceFile(t *testing.T) {
 	}
 }
 
-// 判断点の出力の複数行の値は 1 行にして書くので、見出しも項目の行も増えない。
-func TestApplyJ10_MultilineValuesDoNotAddLines(t *testing.T) {
+// 理由・要旨は改行を残すが、判断点が書いた行は、見出しにも、字下げの無い項目の行にもならない。題名は 1 行にする。
+func TestApplyJ10_MultilineValuesCannotForgeHeadingsOrFields(t *testing.T) {
 	t.Parallel()
 	f := newJ10Fixture(t)
 	id := f.pending(t)
 	f.judge(t, j10TestOutput(t, func(m map[string]any) {
 		sl := j10TestSlice("a\n## injected-title")
-		sl["summary"] = "s1\n推奨: 分けない"
+		sl["summary"] = "s1\n推奨: 分けない\n## injected-summary"
 		m["slices"] = []any{sl, j10TestSlice("b", 1)}
 		m["reason"] = "r1\n## injected-reason"
 	}), nil)
 
 	got := readTestFile(t, filepath.Join(f.s.Workspace(), ".flywheel", "requirements", "split-"+id+".md"))
-	if strings.Contains(got, "\n## injected") || !strings.Contains(got, "- 要旨: s1 推奨: 分けない\n") {
+	if strings.Contains(got, "\n## injected") || strings.Contains(got, "\n推奨") ||
+		!strings.Contains(got, "- 要旨:\n  s1\n  推奨: 分けない\n  \\## injected-summary\n") {
 		t.Errorf("evidence = %q", got)
 	}
 	q := f.detail(t, id).Holds[0].Question
-	if strings.Contains(q, "\n推奨: 分けない") || len(strings.Split(q, "\n")) != 6 {
-		t.Errorf("question = %q, want 6 lines", q)
+	if strings.Contains(q, "\n推奨") || strings.Contains(q, "\n## ") || !strings.Contains(q, "\n1. a ## injected-title（") {
+		t.Errorf("question = %q", q)
 	}
 }
 
@@ -556,10 +562,14 @@ func TestApplyJ10_SliceSplitQuestion(t *testing.T) {
 	got := f.detail(t, id).Holds[0].Question
 	want := strings.Join([]string{
 		"この課題は、区切り 1 つに収まらないと見ました。次の 3 つの課題に分ける案を作りました。推奨: この案で分ける", // AC-97
-		"1. TITLE-1 — SUMMARY-1（リポジトリ: app）",        // AC-98〜100
-		"2. TITLE-2 — SUMMARY-2（リポジトリ: lib。1 の後）",   // AC-101
+		"1. TITLE-1 — SUMMARY-1（リポジトリ: app）", // AC-98〜100
+		"   範囲: SCOPE-1",
+		"2. TITLE-2 — SUMMARY-2（リポジトリ: lib。1 の後）", // AC-101
+		"   範囲: SCOPE-2",
 		"3. TITLE-3 — SUMMARY-3（リポジトリ: app。1・2 の後）", // AC-101
-		"分ける理由: SPLIT-REASON",                       // AC-102
+		"   範囲: SCOPE-3",
+		"",
+		"分ける理由: SPLIT-REASON", // AC-102
 		"調べた根拠: .flywheel/requirements/split-" + id + ".md",
 		"案を直したいときは、この案で分けてから、対話の欄で課題を足す・取り下げる・依存を直してください", // AC-103
 	}, "\n")
@@ -636,5 +646,48 @@ func TestCleanup_PlacementOutsideTheFlywheelDirIsNotRemoved(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// 証跡の場所が置き場の中の別の証跡を指すシンボリックリンクなら、リンクだけでなくリンクの先も消さない。
+func TestCleanup_EvidenceLinkInsideThePlacementKeepsTheOtherEvidence(t *testing.T) {
+	t.Parallel()
+	f := newJ10Fixture(t)
+	id := f.ingested(t)
+	cid := mustChallengeInternalID(t, id)
+	other := filepath.Join(f.s.Workspace(), requirementEvidenceDir, "R-1.md")
+	if err := f.s.writeRequirementEvidence(requirementEvidenceDir+"/R-1.md", "IN-USE"); err != nil {
+		t.Fatal(err)
+	}
+	rel := sliceSplitEvidencePath(cid)
+	link := filepath.Join(f.s.Workspace(), rel)
+	if err := os.Symlink("R-1.md", link); err != nil {
+		t.Fatal(err)
+	}
+	f.s.discardRequirementEvidence(context.Background(), rel, "challenge", cid, "tester")
+	if got := readTestFile(t, other); got != "IN-USE" {
+		t.Errorf("the other evidence = %q, want it kept", got)
+	}
+	if _, err := os.Lstat(link); err != nil {
+		t.Errorf("the link was removed: %v", err)
+	}
+	got := f.activities(t, ActivityActionRequirementEvidenceCleanupFailed)
+	if len(got) != 1 || got[0]["path"] != rel {
+		t.Errorf("cleanup failures = %v, want one for %s", got, rel)
+	}
+}
+
+// 消すファイルが無ければ、置き場が .flywheel の外を指すリンクでも、何もせず消せなかったとも残さない。
+func TestCleanup_NoEvidenceDoesNotCheckThePlacement(t *testing.T) {
+	t.Parallel()
+	f := newJ10Fixture(t)
+	id := f.ingested(t)
+	cid := mustChallengeInternalID(t, id)
+	if err := os.Symlink(t.TempDir(), filepath.Join(f.s.Workspace(), requirementEvidenceDir)); err != nil {
+		t.Fatal(err)
+	}
+	f.s.discardRequirementEvidence(context.Background(), sliceSplitEvidencePath(cid), "challenge", cid, "tester")
+	if got := f.activities(t, ActivityActionRequirementEvidenceCleanupFailed); len(got) != 0 {
+		t.Errorf("cleanup failures = %v, want none", got)
 	}
 }

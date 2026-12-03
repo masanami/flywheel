@@ -48,7 +48,8 @@ func (s *Store) applyJ10Output(ctx context.Context, runDisplay, id string, out *
 	return s.applyJ10Split(ctx, runDisplay, runID, cid, id, out)
 }
 
-// applyJ10Single は記録を single にする。課題は分類済のままで、版も変えない。
+// applyJ10Single は記録を single にする。課題は分類済のままで、版も変えない。写した後は、前の実行が証跡を書いた後に
+// 記録の書き込みに失敗して残ったファイルを消す。
 func (s *Store) applyJ10Single(ctx context.Context, runID, cid int64) (*string, error) {
 	actor, err := s.resolveActor()
 	if err != nil {
@@ -74,6 +75,9 @@ func (s *Store) applyJ10Single(ctx context.Context, runID, cid int64) (*string, 
 	})
 	if err != nil {
 		return nil, err
+	}
+	if status != nil {
+		s.discardRequirementEvidence(ctx, sliceSplitEvidencePath(cid), "challenge", cid, actor)
 	}
 	return status, nil
 }

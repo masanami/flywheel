@@ -181,7 +181,7 @@ var flowOperationNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
 // flowOperationReservedNames は、形が合ってもタスクの操作に書けない名前（タスクを実装するフローではない組み込みのフロー。
 // 統合ブランチを上げる依頼と、仕様の下書きづくりは、core が自分で始める）。
-var flowOperationReservedNames = map[string]bool{"reflect": true, specDraftFlowName: true, "spec-draft-codex": true}
+var flowOperationReservedNames = map[string]bool{"reflect": true, specDraftFlowName: true, specDraftCodexFlowName: true}
 
 // validFlowOperationName は、form: flow の操作の flow に name を書けるか。
 func validFlowOperationName(name string) bool {

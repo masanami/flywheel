@@ -10,6 +10,7 @@ const usageText = `flywheel - flywheel の core を操作する CLI
 共通フラグ:
   --workspace <dir>   ワークスペースのディレクトリ（既定: FLYWHEEL_WORKSPACE → カレントディレクトリ）
   --json              出力を JSON にする
+  共通フラグはコマンドの後ろに置く（例: flywheel init --workspace <dir>）
 
 コマンド:
   init

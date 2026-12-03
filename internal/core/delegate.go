@@ -751,7 +751,7 @@ func (s *Store) runDelegationAfterPoll(ctx context.Context, in DelegateInput) (*
 		return nil, err
 	}
 	res.Items = append(append(specs.Items, reflects.Items...), res.Items...)
-	res.NotStarted = append(reflects.NotStarted, res.NotStarted...)
+	res.NotStarted = append(append(specs.NotStarted, reflects.NotStarted...), res.NotStarted...)
 	return res, nil
 }
 

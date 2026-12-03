@@ -32,13 +32,17 @@ func (s *Store) cleanupSpecDraft(ctx context.Context, cid int64, actor string) {
 }
 
 // discardSpecDraft は課題 cid の下書きづくりの記録の場所のファイルを消す（記録が無ければ何もしない。記録は変えない）。
-// 終わっていないほかの課題が同じ文書を仕様の文書として指していれば消さない。課題 cid 自身の仕様の文書の場所は見ないので、
-// 消してよいかは呼び出し元が決める。呼ぶのは、呼び出し元の書き込みが成立した後。消さなかった・消せなかったときは、
+// 終わっていないほかの課題が同じ文書を仕様の文書として指していれば消さない。課題 cid 自身のいまの仕様の文書の場所が同じ文書を
+// 指すときも消さない（呼び出し元の書き込みと削除の間に付け直されうる。作業ログも残さない）。それ以外に消してよいかは呼び出し元が決める。呼ぶのは、呼び出し元の書き込みが成立した後。消さなかった・消せなかったときは、
 // 作業ログに spec_draft_cleanup_failed を残す。誤りは返さない（ctx の取り消しにも従わない）。
 func (s *Store) discardSpecDraft(ctx context.Context, cid int64, actor string) {
 	s.removeDraftAfterWrite(ctx, cid, actor, func(ctx context.Context, tx *sql.Tx) (string, error, error) {
 		d, err := loadSpecDraft(ctx, tx, cid)
 		if err != nil || d == nil {
+			return "", nil, err
+		}
+		c, err := loadChallenge(ctx, tx, cid)
+		if err != nil || (c.SpecPath != nil && sameSpecFile(s.workspace, d.Path, *c.SpecPath)) {
 			return "", nil, err
 		}
 		shared, err := s.specDraftHeldByOther(ctx, tx, cid, d.Path)

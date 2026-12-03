@@ -85,6 +85,15 @@ func approvedPlanVersionOf(ctx context.Context, tx *sql.Tx, cid int64) (version 
 	return v.Int64, true, nil
 }
 
+// shownPlanVersion は、ツリーに出すタスクと稼働の導出の対象にするタスクの計画の版。承認済みの版があればその版
+// （計画の作り直しの承認待ちの間は、前の版）、無ければ最新の版。計画が無ければ ok=false。
+func shownPlanVersion(ctx context.Context, tx *sql.Tx, cid int64) (version int64, ok bool, err error) {
+	if version, ok, err = approvedPlanVersionOf(ctx, tx, cid); err != nil || ok {
+		return version, ok, err
+	}
+	return latestPlanVersion(ctx, tx, cid)
+}
+
 // reopenDoneTasks は課題 cid の、承認済みの計画の版のタスクのうち done のものを in_progress にする
 // （完了の差し戻しで課題が着手中へ戻るとき）。前の版の計画の done のタスクは動かさない。
 func reopenDoneTasks(ctx context.Context, tx *sql.Tx, rec *activityRecorder, cid int64) error {

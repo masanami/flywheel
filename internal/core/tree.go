@@ -168,7 +168,8 @@ type TreeChallenge struct {
 	NextHumanActions []CardAction
 	// UsesIntegration は、計画の承認の前は最新の計画の値、承認の後は課題に記録した値（計画が無いか過去の形なら nil）。
 	UsesIntegration *bool
-	// Tasks は最新の計画のタスク。前の版の計画のタスクは入れない。無ければ空で nil ではない。
+	// Tasks は承認済みの版の計画のタスク（承認の前は最新の版）。計画の作り直しの承認待ちの間は前の版のままで、
+	// 承認すると新しい版に替わる。ほかの版のタスクは入れない。無ければ空で nil ではない。
 	Tasks []TreeTask
 	// Progress は統合先を使う課題の細かい進み（それ以外は nil）。
 	Progress *ChallengeProgress
@@ -178,7 +179,8 @@ type TreeChallenge struct {
 	TasksDone  int
 	// CostUSD は課題の実行の記録（判断点と委譲。前の版の計画のタスクに付いた実行も含む）の費用の合計。
 	CostUSD float64
-	// BudgetUSD は GetPlanView の BudgetUSD と同じ規則で決めた予算の見込み（決められないとき・計画が無いとき nil）。
+	// BudgetUSD は予算の見込み（決められないとき・計画が無いとき nil）。計画の承認待ちのときは承認を待つ最新の版の
+	// （GetPlanView の BudgetUSD と同じ値）、ほかはツリーに出す版（Tasks と同じ版）の見込み。
 	BudgetUSD     *float64
 	FollowupsOpen int
 	Dependencies  []TreeDependency
@@ -436,7 +438,8 @@ func scanPairs(ctx context.Context, tx *sql.Tx, query string, put func(k, v int6
 	return rows.Err()
 }
 
-// fillTreeTasks は課題 cid の最新の計画から、tasks（progress を含む）・tasks_total・tasks_done・課題の progress・budget_usd・uses_integration を n へ入れる。
+// fillTreeTasks は課題 cid の計画から、tasks（progress を含む）・tasks_total・tasks_done・課題の progress・budget_usd・uses_integration を n へ入れる。
+// budget_usd は計画の承認待ちのときだけ最新の版の見込み、ほかは shownPlanVersion の版の見込み。ほかは shownPlanVersion の版から作る。
 func fillTreeTasks(ctx context.Context, tx *sql.Tx, cid int64, agent *AgentDeclaration, sh *treeShared, n *TreeChallenge) error {
 	pv, err := loadPlanView(ctx, tx, cid, agent)
 	if err != nil {
@@ -445,7 +448,24 @@ func fillTreeTasks(ctx context.Context, tx *sql.Tx, cid int64, agent *AgentDecla
 	if pv == nil {
 		return nil
 	}
-	n.BudgetUSD = pv.BudgetUSD
+	// 予算の見込みは課題の詳細の予算（loadChallengeDetailBudget）と同じ規則: 計画の承認待ちのときだけ承認を待つ最新の版、
+	// ほかはツリーに出す版（作り直しの計画を差し戻した後も、承認済みの版）。
+	latestBudget := pv.BudgetUSD
+	if n.Status == StatusAwaitingPlanApproval {
+		n.BudgetUSD = latestBudget
+	}
+	shown, ok, err := shownPlanVersion(ctx, tx, cid)
+	if err != nil {
+		return err
+	}
+	if ok && shown != pv.Version {
+		if pv, err = loadPlanViewVersion(ctx, tx, cid, shown, agent); err != nil || pv == nil {
+			return err
+		}
+	}
+	if n.Status != StatusAwaitingPlanApproval {
+		n.BudgetUSD = pv.BudgetUSD
+	}
 	n.UsesIntegration = pv.UsesIntegration
 	if !pv.Structured {
 		return nil
@@ -497,7 +517,7 @@ func fillTreeTasks(ctx context.Context, tx *sql.Tx, cid int64, agent *AgentDecla
 }
 
 // fillTreeActivities は n の各タスクと課題の、いま実際に動いているかの導出を入れる（fillTreeTasks の後に呼ぶ）。
-// 課題の集約（agg）はカードと同じ値を使う。対象はどちらも最新の計画の版の着手済みのタスク。
+// 課題の集約（agg）はカードと同じ値を使う。対象はどちらも shownPlanVersion の版の着手済みのタスク。
 func fillTreeActivities(n *TreeChallenge, agg *TaskActivity, acts map[int64]TaskActivity) {
 	for i := range n.Tasks {
 		if n.Tasks[i].ID == nil {

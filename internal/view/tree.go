@@ -5,7 +5,7 @@ import "github.com/masanami/flywheel/internal/core"
 // このファイルは課題のツリー（`GET /api/v1/workspaces/{name}/tree` と、課題の詳細の API の根の tree）の応答の型を持つ。
 // API 専用で、CLI の --json には出さない。表示の区分（phase）・タスクの進み・費用・予算・未のフォローアップの件数は core が決めた値。
 
-// TreeTask は課題のツリーのタスク 1 件。progress は表示の区分（phase）が running のタスクの細かい進み（TaskProgress の値。ほかは null）。id・status は計画の承認の後だけ（承認の前は null）。depends_on は、承認の後でも
+// TreeTask は課題のツリーのタスク 1 件。progress は表示の区分（phase）が running のタスクの細かい進み（TaskProgress の値。ほかは null）。id・status は、ツリーに出す版（承認済みの版。承認の前は最新の版）が承認済みのときだけ（承認の前は null。計画の作り直しの承認待ちの間は承認済みの前の版のタスクなので非 null）。depends_on は、承認の後でも
 // 前提のタスクの計画の中の識別子（key）。
 type TreeTask struct {
 	Activity  *TaskActivity `json:"activity"`
@@ -38,7 +38,8 @@ type TreeRelative struct {
 
 // TreeChallenge は課題のツリーの課題 1 件。next_human_actions は課題の一覧の card.next_human_actions と同じ値。
 // progress は統合先を使う課題の細かい進み（ChallengeProgress の値。ほかは null）。
-// budget_usd は `show --plan --json` の plan.budget_usd と同じ規則の値（決められないとき・計画が無いとき null）。
+// budget_usd は予算の見込み（決められないとき・計画が無いとき null）。計画の承認待ちのときは承認を待つ最新の版の（`show --plan --json` の
+// plan.budget_usd と同じ値）、ほかはツリーに出す版（tasks と同じ版）の見込み。
 type TreeChallenge struct {
 	Activity         *TaskActivity    `json:"activity"`
 	BudgetUSD        *float64         `json:"budget_usd"`
