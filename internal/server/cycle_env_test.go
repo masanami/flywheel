@@ -24,7 +24,9 @@ func TestStartCycle_ChildDoesNotInheritTheChatMark(t *testing.T) {
 	}
 	ws := t.TempDir()
 
-	l, err := NewCycleStarterWait(func() (string, error) { return exe, nil }, 5*time.Second)(ws, "approve")
+	// 待ちが時間切れになると、子が env を書く前でも「開始した」が返る。負荷で子の起動が遅れても読めるように、長く待つ
+	// （合図が届けばすぐ戻る）。
+	l, err := NewCycleStarterWait(func() (string, error) { return exe, nil }, time.Minute)(ws, "approve")
 	if err != nil || !l.Started {
 		t.Fatalf("launch = %+v, err = %v, want started", l, err)
 	}

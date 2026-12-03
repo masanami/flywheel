@@ -153,18 +153,22 @@ func chatMessagesHandler(c *chatRunner) http.HandlerFunc {
 		// deliver は前のプロセスを止めて待つことがあるので、先にストアを返す。
 		release()
 		if err := c.deliver(a, name, workDir, inv, turn, core.ChatUtterance{Text: req.Text, Viewing: turn.Viewing, Settings: turn.Settings}); err != nil {
-			// 発言は記録した後なので、返事を失敗として終える。
+			// Available の後・起動の前に実行エンジンが使えなくなったときは、記録した発言を取り消して、使えない旨を
+			// 伝える（取り消せなければ、返事を失敗として終える）。
+			if errors.Is(err, core.ErrChatEngineNotFound) {
+				if cerr := c.writeWithRetry(name, func(st *core.Store) error { return st.CancelChatTurn(context.Background(), turn) }); cerr != nil {
+					c.logf("対話の欄: 起動できなかった発言を取り消せない（ワークスペース %s）: %v", name, cerr)
+					c.finishReply(a, name, turn.ReplyMessageID, core.ChatStateFailed, nil)
+				}
+				writeError(w, http.StatusServiceUnavailable, CodeEngineUnavailable, err.Error())
+				return
+			}
+			// ほかの理由は、発言を記録した後なので、返事を失敗として終える。
 			state := core.ChatStateFailed
 			if errors.Is(err, core.ErrChatTranscriptUnavailable) {
 				state = core.ChatStateSessionLost
 			}
 			c.finishReply(a, name, turn.ReplyMessageID, state, nil)
-			// Available の後・起動の前に実行エンジンが使えなくなったときは、使えない旨を伝える（行は作った後で、
-			// 取り消す口は無いので、返事の行は failed で残る）。
-			if errors.Is(err, core.ErrChatEngineNotFound) {
-				writeError(w, http.StatusServiceUnavailable, CodeEngineUnavailable, err.Error())
-				return
-			}
 		}
 		writeJSON(w, http.StatusOK, view.ChatPostResponse{ID: turn.OwnerMessageID})
 	}
@@ -194,6 +198,8 @@ func chatStopHandler(c *chatRunner) http.HandlerFunc {
 				writeError(w, http.StatusInternalServerError, CodeInternalError, "実行エンジンを止められない: "+err.Error())
 				return
 			}
+			// プロセスが終わり、発言を送り直す前の返事は、終わりを記録する者がいないので、ここで止めた状態にする。
+			c.finishReply(a, name, replyID, core.ChatStateStopped, nil)
 		} else {
 			// このサーバが持つ返事が無いのに、ストアが進行中のままなら（終わりを書けなかった等）、行の側を止める。
 			a.settle.Lock()

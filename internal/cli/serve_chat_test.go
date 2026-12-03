@@ -324,8 +324,7 @@ func TestServeChat_SessionLostClosesTheSession(t *testing.T) {
 	e := startChatServe(t)
 	e.send("lose-session") // 始まりの行を出して返事を終え、プロセスが終わる
 	e.waitState("done", 2)
-	// 前のプロセスの終わりが処理されるのを待たずに送ると、その返事は failed になりうるので、起動が増えるまで見る。
-	time.Sleep(500 * time.Millisecond)
+	// 前のプロセスの終わりの処理を待たずに送る。
 	e.send("lose-session")
 	e.waitLast("closed session", func(c view.ChatResponse) bool { return c.SessionID == nil })
 	st, err := core.OpenWorkspace(e.ws)

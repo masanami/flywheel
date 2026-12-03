@@ -27,6 +27,8 @@ type convRecord struct {
 	prompts []core.ChatPromptRequest
 	ends    []core.ChatReplyEnd
 	exits   []core.ChatExit
+	// heard は OutputAfterSend が呼ばれたときの log の長さ（log には入れない）。
+	heard   []int
 	changed chan struct{}
 }
 
@@ -61,6 +63,11 @@ func (r *convRecord) events() core.ChatConversationEvents {
 			r.add("end "+string(e.State), func() { r.ends = append(r.ends, e) })
 		},
 		Exited: func(e core.ChatExit) { r.add("exited", func() { r.exits = append(r.exits, e) }) },
+		OutputAfterSend: func() {
+			r.mu.Lock()
+			r.heard = append(r.heard, len(r.log))
+			r.mu.Unlock()
+		},
 	}
 }
 
@@ -325,6 +332,33 @@ func TestConversation_CancelingTheStartContextKeepsTheProcess(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	send(t, conv, "x")
 	rec.waitEnds(t, 1)
+}
+
+// 発言の後に読んだ最初の行は、途中の分にならない行（再試行の知らせ・考えている途中の分）でも知らせ、発言 1 つに
+// 1 回だけにする。
+func TestConversation_OutputAfterSendIsReportedOncePerUtteranceEvenForLinesWithoutEvents(t *testing.T) {
+	quiet := `{"type":"system","subtype":"api_retry"}` + "\n" +
+		`{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"..."}]}}` + "\n"
+	conv, rec := startFake(t, fakeClaudeFixture{Script: []fakeStep{
+		{Read: true, Out: initLine + resultLine("success", false, "x", "0", "completed")},
+		{Read: true, Out: quiet},
+		{Read: true},
+	}}, startInput(t))
+	send(t, conv, "1 通目")
+	rec.waitEnds(t, 1)
+	send(t, conv, "2 通目")
+	rec.waitFor(t, "heard twice", func() bool { return len(rec.heard) >= 2 })
+	time.Sleep(50 * time.Millisecond) // 2 行目で重ねて知らせないことを見る
+	rec.mu.Lock()
+	heard := slices.Clone(rec.heard)
+	rec.mu.Unlock()
+	// 1 回目は init の行の前（log が空）、2 回目は 1 回目の返事の終わりの後。途中の分は増えない。
+	if want := []int{0, 2}; !slices.Equal(heard, want) {
+		t.Errorf("heard at %v, want %v", heard, want)
+	}
+	if got, want := rec.snapshot(), []string{"started", "end done"}; !slices.Equal(got, want) {
+		t.Errorf("events = %q, want %q", got, want)
+	}
 }
 
 // 実物の写し: 同じプロセスへ 2 通の発言を送り、返事ごとに途中の分と費用の累計を受ける。

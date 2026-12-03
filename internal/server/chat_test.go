@@ -751,9 +751,8 @@ func TestChat_EngineUnavailableIs503WithoutRows(t *testing.T) {
 	}
 }
 
-// Available の後・起動の前に実行エンジンが使えなくなったときも、503 で engine_unavailable を返す。行は作った後なので、
-// 返事は failed で終わる（次の発言は受けられ、一時のディレクトリは残らない）。
-func TestChat_EngineLostBeforeStartIs503AndTheReplyFailed(t *testing.T) {
+// Available の後・起動の前に実行エンジンが使えなくなったときも、503 で engine_unavailable を返し、行を残さない。
+func TestChat_EngineLostBeforeStartIs503WithoutRows(t *testing.T) {
 	e := newChatEnv(t)
 	var dir string
 	e.inv.startErr = fmt.Errorf("launch: %w", core.ErrChatEngineNotFound)
@@ -762,8 +761,8 @@ func TestChat_EngineLostBeforeStartIs503AndTheReplyFailed(t *testing.T) {
 	if code != 503 || !strings.Contains(body, CodeEngineUnavailable) {
 		t.Fatalf("%d %s", code, body)
 	}
-	if r := lastReply(waitReply(t, e.port)); r.State != "failed" {
-		t.Errorf("reply = %+v", r)
+	if chatCount(t, e.ws, "sessions") != 0 {
+		t.Errorf("the refused message left a session: %+v", getChat(t, e.port))
 	}
 	if _, err := os.Stat(dir); dir == "" || !os.IsNotExist(err) {
 		t.Errorf("PATH directory %q remains: %v", dir, err)

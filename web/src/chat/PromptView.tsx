@@ -11,6 +11,7 @@ import {
   CHAT_PROMPT_NOT_PENDING_TEXT,
   CHAT_PROMPT_RESULT_TEXTS,
 } from "./texts.ts";
+import { visibleText } from "./visibleText.tsx";
 
 type Send = (req: ChatPromptAnswerRequest) => void;
 
@@ -87,7 +88,8 @@ function PromptResult({ prompt }: { prompt: ChatPrompt }) {
   const message = prompt.answer?.message;
   return (
     <p>
-      {prompt.tool}: {CHAT_PROMPT_RESULT_TEXTS[prompt.state] ?? prompt.state}
+      {visibleText(prompt.tool)}:{" "}
+      {CHAT_PROMPT_RESULT_TEXTS[prompt.state] ?? prompt.state}
       {message ? `（伝えた文: ${message}）` : null}
     </p>
   );
@@ -108,10 +110,10 @@ function PermissionForm({
   return (
     <>
       <p>
-        許可の確認: <b>{prompt.tool}</b>
+        許可の確認: <b>{visibleText(prompt.tool)}</b>
       </p>
       <pre className="chat-prompt-target" data-testid="chat-prompt-target">
-        {prompt.target}
+        {visibleText(prompt.target ?? "")}
       </pre>
       <div className="chat-prompt-actions">
         <button

@@ -46,6 +46,8 @@ type conversation struct {
 
 	// awaiting は、送った発言の返事の終わりをまだ渡していないか。
 	awaiting atomic.Bool
+	// heardArmed は、発言を送り始めた後、出力の行をまだ読んでいないか（読んだら OutputAfterSend を呼んで下ろす）。
+	heardArmed atomic.Bool
 
 	sendMu              sync.Mutex
 	settings            core.ChatSettings
@@ -148,6 +150,7 @@ func (c *conversation) Send(ctx context.Context, u core.ChatUtterance) error {
 	}
 	// 書き終える前に返事の終わりが届きうるので、書く前に立てる。
 	c.awaiting.Store(true)
+	c.heardArmed.Store(true)
 	return c.write(ctx, line)
 }
 
