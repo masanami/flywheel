@@ -132,3 +132,25 @@ func TestChat_CancelChatTurnRefusesAReplyWithContent(t *testing.T) {
 		t.Errorf("messages = %+v", chat.Messages)
 	}
 }
+
+// PostChatMessage が返したものでない ChatTurn（戻す値を持たない）は、同じ行を指していても取り消さない。
+func TestChat_CancelChatTurnRefusesATurnWithoutTheSavedSettings(t *testing.T) {
+	t.Parallel()
+	s, _ := newWorkspaceStore(t)
+	ctx := context.Background()
+	first := mustPost(t, s, "1", nil)
+	must(t, s.FinishChatReplyWithTotal(ctx, first.ReplyMessageID, ChatStateDone, nil))
+	second := mustPost(t, s, "2", nil)
+	forged := &ChatTurn{SessionID: second.SessionID, OwnerMessageID: second.OwnerMessageID, ReplyMessageID: second.ReplyMessageID}
+	if err := s.CancelChatTurn(ctx, forged); !errors.Is(err, ErrValidation) {
+		t.Errorf("forged = %v", err)
+	}
+	if err := s.CancelChatTurn(ctx, nil); !errors.Is(err, ErrValidation) {
+		t.Errorf("nil = %v", err)
+	}
+	after, err := s.ReadChat(ctx)
+	must(t, err)
+	if len(after.Messages) != 4 || !after.Replying {
+		t.Errorf("messages = %+v", after.Messages)
+	}
+}

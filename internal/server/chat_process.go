@@ -35,8 +35,6 @@ const (
 	chatStopWait = 10 * time.Second
 	// chatAnswerWait は、実行エンジンへ答えを書くのを待つ上限。
 	chatAnswerWait = 10 * time.Second
-	// chatAnswerRecordWait は、実行エンジンへ送れた答えをストアへ記録できないとき、やり直し続ける上限。
-	chatAnswerRecordWait = 30 * time.Second
 	// chatBinPrefix は PATH 用の一時のディレクトリの名前の先頭。後ろに、作ったサーバのプロセス ID と "-" が続く。
 	chatBinPrefix = "flywheel-chat-"
 	// chatWriteAttempts と chatWriteRetryWait は、書けなかった書き込みをやり直す回数と間。
@@ -48,9 +46,6 @@ const (
 
 // errChatAnswerNotSent は、確認への答えを実行エンジンへ送れなかったことを表す。
 var errChatAnswerNotSent = errors.New("答えを実行エンジンへ送れなかった")
-
-// errChatAnswerNotRecorded は、実行エンジンへ送れた答えをストアへ記録できなかったことを表す。
-var errChatAnswerNotRecorded = errors.New("答えは実行エンジンへ送りましたが、記録できませんでした")
 
 // chatRunner は欄の実行エンジンのプロセスを管理する。
 type chatRunner struct {
@@ -66,9 +61,10 @@ type chatRunner struct {
 	// agents はワークスペースの名前ごとの状態。
 	agents  map[string]*chatAgent
 	closing bool
-	// recordWait は送れた答えの記録をやり直し続ける上限、logf はサーバのログ（テストが差し替える）。
-	recordWait time.Duration
-	logf       func(format string, args ...any)
+	// logf はサーバのログ（テストが差し替える）。
+	logf func(format string, args ...any)
+	// beforeRedeliver は、送り直しが a.op を取る前に呼ぶ（テストが窓に操作を差し込む。nil なら呼ばない）。
+	beforeRedeliver func()
 }
 
 // chatAgent はエージェント（ワークスペース）1 つの状態。動いているプロセスは高々 1 つ。
@@ -118,7 +114,6 @@ func newChatRunner(fleet *Fleet) *chatRunner {
 		fleet:      fleet,
 		executable: os.Executable,
 		idle:       chatIdleTimeout,
-		recordWait: chatAnswerRecordWait,
 		logf:       log.Printf,
 		afterFunc: func(d time.Duration, f func()) func() {
 			t := time.AfterFunc(d, f)
@@ -224,6 +219,9 @@ func sendUtterance(conv core.ChatConversation, u core.ChatUtterance) {
 // redeliver は、前の返事の後に終わりかけていたプロセス p へ送った発言を、新しいプロセスを起動して送り直す。
 // 送り直すのは 1 回だけ（新しいプロセスの終わりは failed になる）。
 func (c *chatRunner) redeliver(a *chatAgent, p *chatProcess, replyID int64) {
+	if c.beforeRedeliver != nil {
+		c.beforeRedeliver()
+	}
 	a.op.Lock()
 	defer a.op.Unlock()
 	a.mu.Lock()
@@ -369,7 +367,8 @@ func (c *chatRunner) events(a *chatAgent, p *chatProcess) core.ChatConversationE
 			heard()
 			c.replyEnded(a, p, end)
 		},
-		Exited: func(core.ChatExit) { c.exited(a, p) },
+		Exited:          func(core.ChatExit) { c.exited(a, p) },
+		OutputAfterSend: heard,
 	}
 }
 
@@ -483,36 +482,10 @@ func (c *chatRunner) answerPrompt(ctx context.Context, a *chatAgent, name string
 		}
 		return fmt.Errorf("%w: %s", errChatAnswerNotSent, sendErr.Error())
 	}
-	return c.recordAnswer(name, prompt, answer)
-}
-
-// recordAnswer は、実行エンジンへ送れた答えを記録する。記録できなければ、確認が答えを待っていないなどの
-// やり直しても変わらない誤りを除き、recordWait の間（サーバを停止するまで）やり直す。呼び出し元は a.settle を
-// 持つので、その間は返事の終わりが確認を expired にしない。記録できずに終わったら、答えをログと返す誤りに残す。
-func (c *chatRunner) recordAnswer(name string, prompt *core.ChatPrompt, answer core.ChatPromptAnswer) error {
-	deadline := time.Now().Add(c.recordWait)
-	for {
-		err := c.writeWithRetry(name, func(st *core.Store) error {
-			_, err := st.AnswerChatPrompt(context.Background(), prompt.ID, answer)
-			return err
-		})
-		if err == nil {
-			return nil
-		}
-		final := errors.Is(err, core.ErrNotFound) || errors.Is(err, core.ErrValidation) || errors.Is(err, core.ErrChatPromptNotPending)
-		if final || c.isClosing() || !time.Now().Before(deadline) {
-			sent := "問いへの回答"
-			switch answer.Decision {
-			case core.ChatDecisionAllow:
-				sent = "許可した（この操作は実行されます）"
-			case core.ChatDecisionDeny:
-				sent = "断った"
-			}
-			c.logf("対話の欄: 実行エンジンへ送った答えを記録できない（ワークスペース %s・確認 %d・道具 %s・答え %s）: %v", name, prompt.ID, prompt.Tool, sent, err)
-			return fmt.Errorf("%w。送った答え: %s（道具 %s）: %w", errChatAnswerNotRecorded, sent, prompt.Tool, err)
-		}
-		time.Sleep(chatWriteRetryWait)
-	}
+	return c.writeWithRetry(name, func(st *core.Store) error {
+		_, err := st.AnswerChatPrompt(context.Background(), promptID, answer)
+		return err
+	})
 }
 
 // writeWithRetry はストアを借りて書く。ほかの書き込みとぶつかったとき（ErrStoreBusy）だけ、短く間を置いて数回
@@ -693,10 +666,15 @@ func (c *chatRunner) stopAll() {
 			defer wg.Done()
 			a.op.Lock()
 			defer a.op.Unlock()
+			// 返事の行は止める前に控える（止めた後は、発言を送り直す前の返事の終わりを記録する者がいない）。
+			rp, replyID := a.replying()
 			if p := a.current(); p != nil {
 				ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 				defer cancel()
 				_ = c.stopProcess(ctx, a, p)
+			}
+			if replyID != 0 {
+				c.finishReply(a, rp.name, replyID, core.ChatStateStopped, nil)
 			}
 		}()
 	}

@@ -151,8 +151,10 @@ type ChatTurn struct {
 	// Viewing は core が題名を引いた「いま見ているもの」（無ければ nil）。ChatUtterance.Viewing へそのまま渡す。
 	Viewing *ChatViewing
 
-	// before は、この発言が書き換える前の会話の設定と使用量（CancelChatTurn が戻す）。
-	before chatSessionSettingsRow
+	// before は、この発言が書き換える前の会話の設定と使用量（CancelChatTurn が戻す）。beforeSet は、
+	// PostChatMessage が before を読んだか（読んでいない ChatTurn は取り消せない）。
+	before    chatSessionSettingsRow
+	beforeSet bool
 }
 
 // chatSessionSettingsRow は、発言のたびに書き換える会話の行の列の値。
@@ -361,6 +363,7 @@ func (s *Store) PostChatMessageWithEngine(ctx context.Context, text string, view
 			Scan(&b.model, &b.effort, &b.actualModel, &b.actualEffort, &b.inputTokens, &b.contextWindow, &b.measuredAt); err != nil {
 			return err
 		}
+		t.beforeSet = true
 		if _, err := tx.ExecContext(ctx, `UPDATE chat_session SET model = ?, effort = ?, actual_model = '', actual_effort = '', context_input_tokens = 0, context_window = 0, usage_measured_at = '' WHERE id = ?`, t.Settings.Model, t.Settings.Effort, sess.ID); err != nil {
 			return err
 		}
@@ -394,9 +397,9 @@ func (s *Store) PostChatMessageWithEngine(ctx context.Context, text string, view
 // CancelChatTurn は、実行エンジンを起動できなかった発言を取り消す（PostChatMessage が書いた発言と返事の行を消し、
 // この発言で作った会話は会話ごと消し、続きの会話は設定と使用量を発言の前の値に戻す）。取り消せるのは、返事が
 // 進行中で、本文・道具の一覧・確認がまだ何も無いときだけ（それ以外は ErrValidation で、何も変えない）。
-// turn は PostChatMessage が返した値をそのまま渡す。
+// turn は PostChatMessage が返した値をそのまま渡す（ほかで組み立てた ChatTurn は ErrValidation）。
 func (s *Store) CancelChatTurn(ctx context.Context, turn *ChatTurn) error {
-	if turn == nil {
+	if turn == nil || !turn.beforeSet {
 		return ErrValidation
 	}
 	return s.chatWrite(ctx, func(tx *sql.Tx) error {
