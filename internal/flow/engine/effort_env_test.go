@@ -22,7 +22,7 @@ func envValues(env []string, name string) []string {
 // ステップにだけ、定義の値を入れる（オプトイン）。
 func TestEffortEnvForLLMSteps(t *testing.T) {
 	parent := []string{"PATH=/bin", EffortEnv + "=low", SubagentEffortEnv + "=low"}
-	reviewer := &workflow.Step{ID: "check", With: []*workflow.Binding{
+	reviewer := &workflow.Step{ID: "check", PinEffort: true, With: []*workflow.Binding{
 		{Name: "reviewers", Value: workflow.Value{Literal: "claude-harness:code-reviewer"}},
 	}}
 	cases := []struct {
@@ -35,7 +35,7 @@ func TestEffortEnvForLLMSteps(t *testing.T) {
 		{"pinned step without agent", &workflow.Step{ID: "implement", PinEffort: true}, "medium", []string{"medium"}},
 		{"unpinned agent step with effort", &workflow.Step{ID: "implement", Agent: "claude-harness:feature-implementer"}, "high", nil},
 		{"unpinned step with effort (merge, respond, critique)", &workflow.Step{ID: "merge"}, "xhigh", nil},
-		{"reviewer launcher with effort", reviewer, "xhigh", nil},
+		{"pinned step is decided by the mark, not by with.reviewers", reviewer, "xhigh", []string{"xhigh"}},
 		{"pinned step without a resolved effort", &workflow.Step{ID: "implement", PinEffort: true}, "", nil},
 		{"no effort", &workflow.Step{ID: "analyze"}, "", nil},
 	}

@@ -635,11 +635,11 @@ func (p *parser) step(id string, knode, n *yaml.Node) *Step {
 		return nil
 	}
 	for _, f := range fields {
-		if (f.key == "model" || f.key == "effort") && s.Kind != "llm" {
+		if (f.key == "model" || f.key == "effort" || f.key == "pin_effort") && s.Kind != "llm" {
 			p.errf(f.knode, "%s: %s is only allowed on an llm step (kind is %s)", what, f.key, s.Kind)
 		}
 	}
-	p.allowKeys(withoutKey(withoutKey(fields, "model", s.Kind != "llm"), "effort", s.Kind != "llm"), what, spec.keys...)
+	p.allowKeys(withoutKey(withoutKey(withoutKey(fields, "model", s.Kind != "llm"), "effort", s.Kind != "llm"), "pin_effort", s.Kind != "llm"), what, spec.keys...)
 	var onNode *yaml.Node
 	for _, f := range fields {
 		fw := what + "." + f.key

@@ -137,7 +137,7 @@ func TestPinEffortRejects(t *testing.T) {
 		{"without effort", "    effort: $efforts.light\n", "    pin_effort: true\n", "pin_effort is only allowed on a step that sets effort"},
 		{"on a Codex step", "    effort: $efforts.light\n", "    engine: codex\n    effort: $efforts.light\n    pin_effort: true\n", "pin_effort is Claude-specific"},
 		{"not a boolean", "    effort: $efforts.light\n", "    effort: $efforts.light\n    pin_effort: \"yes\"\n", "pin_effort must be true or false"},
-		{"on a command step", "    run: tool\n", "    run: tool\n    pin_effort: true\n", "pin_effort"},
+		{"on a command step", "    run: tool\n", "    run: tool\n    pin_effort: true\n", "pin_effort is only allowed on an llm step"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			err := check(t, effortsMutate(t, c.old, c.new))
