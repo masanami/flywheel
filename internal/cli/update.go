@@ -84,7 +84,7 @@ func runUpdate(a Args) (any, error) {
 			return nil, updateCLIError(err)
 		}
 		if !core.HasOldUpdateWorkspaces(ctx, known, current.SchemaVersion) {
-			if added := addUpdateGitignoreLines(ctx, a, known); added != "" {
+			if added := addUpdateGitignoreLines(ctx, a, known, &result); added != "" {
 				text += "稼働中のバイナリ・ストアは変更していません。\n" + added
 			} else {
 				text += "稼働中のバイナリ・ワークスペースは変更していません。\n"
@@ -99,7 +99,7 @@ func runUpdate(a Args) (any, error) {
 			return nil, updateCLIError(err)
 		}
 		result.ServerRestarted = restarted
-		added := addUpdateGitignoreLines(ctx, a, known)
+		added := addUpdateGitignoreLines(ctx, a, known, &result)
 		if record == nil {
 			if added != "" {
 				text += "稼働中のバイナリ・ストアは変更していません。\n" + added
@@ -121,19 +121,24 @@ func runUpdate(a Args) (any, error) {
 		return textOutput{json: result, text: text}, nil
 	}
 	record, restarted, err := applyManagedUpdate(ctx, a, client, release, current)
+	if record != nil {
+		// 置換の後の失敗（durability の確認など）で誤りと一緒に返る record の警告も出す。
+		for _, w := range record.Warnings {
+			warnUpdate(a, w)
+		}
+	}
 	if err != nil {
 		if record != nil {
 			return nil, NewError(CodeInternalError, fmt.Sprintf("%v (バックアップ: %s)", err, record.BackupDir))
 		}
 		return nil, updateCLIError(err)
 	}
-	for _, w := range record.Warnings {
-		warnUpdate(a, w)
-	}
 	result.Applied = true
 	result.BackupDir = record.BackupDir
 	result.ServerRestarted = restarted
+	result.Warnings = record.Warnings
 	text += fmt.Sprintf("更新しました。\nバックアップ: %s\n", record.BackupDir)
+	text += gitignoreAddedText(record.GitignoreAdded)
 	if restarted {
 		text += "Web サーバーを再起動しました。\n"
 	}
@@ -141,14 +146,27 @@ func runUpdate(a Args) (any, error) {
 }
 
 // addUpdateGitignoreLines は同じビルドの update で、対象のワークスペースの .flywheel/.gitignore へ足りない行を足し、
-// 足した内容の表示を返す（何も足さなければ空）。失敗は更新を失敗にせず、標準エラーへ警告を出す。
-func addUpdateGitignoreLines(ctx context.Context, a Args, workspaces []core.FleetWorkspace) string {
-	var text strings.Builder
+// 足した内容の表示を返す（何も足さなければ空）。失敗は更新を失敗にせず、標準エラーと result.Warnings へ警告を出す。
+// 更新の排他を持たずに足す。別の更新や migrate と重なっても、同じ行が 2 回入るだけで（追記だけで既存の行を
+// 消さない）Git の除外としては無害なので、排他は取らない（core.AddFleetGitignoreLines）。
+func addUpdateGitignoreLines(ctx context.Context, a Args, workspaces []core.FleetWorkspace, result *view.UpdateResponse) string {
+	var added []core.GitignoreUpdate
 	for _, r := range core.AddFleetGitignoreLines(ctx, workspaces) {
 		if r.Err != nil {
-			warnUpdate(a, fmt.Sprintf("%s: .flywheel/.gitignore に足りない行を足せませんでした: %v", r.Workspace, r.Err))
+			w := fmt.Sprintf("%s: .flywheel/.gitignore に足りない行を足せませんでした: %v", r.Workspace, r.Err)
+			warnUpdate(a, w)
+			result.Warnings = append(result.Warnings, w)
 			continue
 		}
+		added = append(added, r)
+	}
+	return gitignoreAddedText(added)
+}
+
+// gitignoreAddedText は、ワークスペースごとに .flywheel/.gitignore へ足した行の表示を返す。
+func gitignoreAddedText(added []core.GitignoreUpdate) string {
+	var text strings.Builder
+	for _, r := range added {
 		fmt.Fprintf(&text, "%s の .flywheel/.gitignore へ足した行: %s\n", r.Workspace, strings.Join(r.Added, " "))
 	}
 	return text.String()

@@ -323,6 +323,7 @@ const migrationBackupDirName = "migration-backup"
 // ストアが無い・スキーマが無ければ ErrStoreNotFound、新しすぎれば ErrStoreTooNew を返し、
 // どちらもファイルを変えない。移行済みならストアは変えない。
 // 成功する回は、移行の要否に関わらず .flywheel/.gitignore へ足りない行を足す（AddMissingGitignoreLines）。
+// ただし更新のために移行する子（MigrateWorkspaceUnderLease の HeldByUpdate）は足さない。
 func MigrateWorkspace(ctx context.Context, workspaceDir string) (*MigrateResult, error) {
 	return MigrateWorkspaceUnderLease(ctx, workspaceDir, nil)
 }
@@ -355,6 +356,10 @@ func MigrateWorkspaceUnderLease(ctx context.Context, workspaceDir string, lease 
 		return nil, wrapStoreErr(err)
 	}
 	result := &MigrateResult{Workspace: base, FromVersion: from, ToVersion: latest}
+	if from < latest && lease.HeldByUpdate() && lease.gitignorePass {
+		// .gitignore だけを足す回は、移行がすべて済んだ後にしか呼ばれない。控えの無い移行をしない。
+		return nil, fmt.Errorf("%w: the store at version %d needs migration; the .gitignore pass of an update does not migrate", ErrStoreError, from)
+	}
 	if from < latest && !lease.HeldByUpdate() {
 		// 古い内容の .gitignore（migration-backup/ の行が無い）のワークスペースでも、ストア全体の写しを
 		// Git に見せないよう、控えを書く前に行を足す。
@@ -381,15 +386,17 @@ func MigrateWorkspaceUnderLease(ctx context.Context, workspaceDir string, lease 
 		}
 		return nil, wrapStoreErr(err)
 	}
-	migrated := from < latest
+	// 更新のために移行する子（HeldByUpdate）は .gitignore を変えない。更新は、移行がすべて成功した
+	// 後に別の回（gitignorePass）で足す（addGitignoreLinesWithNewBinary）ので、巻き戻した更新で行だけが残らない。
+	if lease.HeldByUpdate() && !lease.gitignorePass {
+		return result, nil
+	}
 	added, err := AddMissingGitignoreLines(base)
-	// 更新の子が移行した回の失敗は返さない（返すと更新全体が巻き戻る）。更新はその後にもう一度
-	// 呼び（addGitignoreLinesWithNewBinary）、移行の要らないその回の失敗を警告にする。
-	if err != nil && (!migrated || !lease.HeldByUpdate()) {
+	if err != nil {
 		switch {
 		case result.Backup != "":
 			return nil, fmt.Errorf("the store was migrated (the store before the migration is backed up at %s) but .gitignore was not updated: %w", result.Backup, err)
-		case migrated:
+		case from < latest:
 			return nil, fmt.Errorf("the store was migrated but .gitignore was not updated: %w", err)
 		}
 		return nil, err

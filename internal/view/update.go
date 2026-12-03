@@ -13,6 +13,9 @@ type UpdateResponse struct {
 	SameBuild       bool   `json:"same_build"`
 	ServerRestarted bool   `json:"server_restarted,omitempty"`
 	StagedBinary    string `json:"staged_binary,omitempty"`
+	// Warnings are failures after the update that did not undo it (for example
+	// a .flywheel/.gitignore the update could not add the missing lines to).
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // UpdateForgetResponse reports the retired workspace's removed registration.
@@ -25,6 +28,8 @@ type UpdateForgetResponse struct {
 type MigrateResponse struct {
 	Backup      string `json:"backup"`
 	FromVersion int    `json:"from_version"`
-	ToVersion   int    `json:"to_version"`
-	Workspace   string `json:"workspace"`
+	// GitignoreAdded lists the lines added to .flywheel/.gitignore (empty when none).
+	GitignoreAdded []string `json:"gitignore_added"`
+	ToVersion      int      `json:"to_version"`
+	Workspace      string   `json:"workspace"`
 }

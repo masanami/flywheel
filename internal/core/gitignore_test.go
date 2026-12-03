@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/masanami/flywheel/internal/core/internal/store"
 )
 
 var allIgnoreLines = []string{"flywheel.db", "flywheel.db-wal", "flywheel.db-shm", "runs/", "worktrees/", "flow/", "specs/", "requirements/", "migration-backup/"}
@@ -116,20 +118,15 @@ func TestMigrateWorkspace_TooNewStoreLeavesGitignoreUnchanged(t *testing.T) {
 	}
 }
 
-// 行を足せないとき、migrate は失敗する。ただし更新の子が移行した回は、更新全体を巻き戻させないために成功する
-// （その後の、移行が要らない回では失敗して更新が警告を出せる）。
-func TestMigrateWorkspaceUnderLease_UnwritableGitignore(t *testing.T) {
-	ctx := context.Background()
-	latest, err := LatestSchemaVersion()
-	if err != nil {
-		t.Fatal(err)
-	}
+// adoptedUpdateLease は更新の排他を受け継いだ子と同じ lease（HeldByUpdate）を返す。
+func adoptedUpdateLease(t *testing.T) *InstallationLease {
+	t.Helper()
 	stateDir := t.TempDir()
 	lease, err := AcquireInstallationLease(stateDir, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = lease.Close() }()
+	t.Cleanup(func() { _ = lease.Close() })
 	fd, err := syscall.Dup(int(lease.file.Fd()))
 	if err != nil {
 		t.Fatal(err)
@@ -138,21 +135,99 @@ func TestMigrateWorkspaceUnderLease_UnwritableGitignore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = adopted.Close() }()
+	t.Cleanup(func() { _ = adopted.Close() })
+	return adopted
+}
 
-	ws := closedStoreAtSchema(t, t.TempDir(), latest-1)
-	// ディレクトリにして、読めも書けもしないようにする。
-	if err := os.Mkdir(gitignorePath(ws.Path), 0o755); err != nil {
+// 更新のために移行する子は .gitignore を変えない（巻き戻した更新で行だけが残らない）。
+func TestMigrateWorkspaceUnderLease_UpdateMigrationLeavesGitignoreUnchanged(t *testing.T) {
+	ctx := context.Background()
+	latest, err := LatestSchemaVersion()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := MigrateWorkspaceUnderLease(ctx, ws.Path, adopted); err != nil {
-		t.Fatalf("migrating child of an update failed: %v", err)
+	adopted := adoptedUpdateLease(t)
+	ws := closedStoreAtSchema(t, t.TempDir(), latest-1)
+	writeIgnore(t, ws.Path, "mine\n")
+	res, err := MigrateWorkspaceUnderLease(ctx, ws.Path, adopted)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := MigrateWorkspaceUnderLease(ctx, ws.Path, adopted); err == nil {
-		t.Fatal("no error for a current store whose .gitignore cannot be updated")
+	if len(res.GitignoreAdded) != 0 || readIgnore(t, ws.Path) != "mine\n" {
+		t.Fatalf("added = %v, .gitignore = %q", res.GitignoreAdded, readIgnore(t, ws.Path))
 	}
-	if _, err := MigrateWorkspace(ctx, ws.Path); err == nil {
+	if v := readSchemaVersionForTest(t, ws.Path); v != latest {
+		t.Fatalf("schema = %d, want %d", v, latest)
+	}
+}
+
+// 移行がすべて済んだ後の .gitignore の回（MarkUpdateGitignorePass）は行を足し、足せなければ失敗し、
+// 移行の要るストアは移行しない。
+func TestMigrateWorkspaceUnderLease_GitignorePass(t *testing.T) {
+	ctx := context.Background()
+	latest, err := LatestSchemaVersion()
+	if err != nil {
+		t.Fatal(err)
+	}
+	adopted := adoptedUpdateLease(t)
+	adopted.MarkUpdateGitignorePass()
+
+	current := closedStoreAtSchema(t, t.TempDir(), latest)
+	writeIgnore(t, current.Path, "mine\n")
+	res, err := MigrateWorkspaceUnderLease(ctx, current.Path, adopted)
+	if err != nil || !slices.Equal(res.GitignoreAdded, allIgnoreLines) {
+		t.Fatalf("res = %+v, %v", res, err)
+	}
+
+	old := closedStoreAtSchema(t, t.TempDir(), latest-1)
+	writeIgnore(t, old.Path, "mine\n")
+	if _, err := MigrateWorkspaceUnderLease(ctx, old.Path, adopted); err == nil {
+		t.Fatal("the .gitignore pass migrated a store")
+	}
+	if v := readSchemaVersionForTest(t, old.Path); v != latest-1 || readIgnore(t, old.Path) != "mine\n" {
+		t.Fatalf("schema = %d, .gitignore = %q", v, readIgnore(t, old.Path))
+	}
+
+	broken := closedStoreAtSchema(t, t.TempDir(), latest)
+	// ディレクトリにして、読めも書けもしないようにする。
+	if err := os.Mkdir(gitignorePath(broken.Path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := MigrateWorkspaceUnderLease(ctx, broken.Path, adopted); err == nil {
+		t.Fatal("no error for a .gitignore that cannot be updated")
+	}
+	if _, err := MigrateWorkspace(ctx, broken.Path); err == nil {
 		t.Fatal("standalone migrate ignored the failure")
+	}
+	// 受け継いだ排他でない lease では印を付けない。
+	var plain *InstallationLease
+	plain.MarkUpdateGitignorePass()
+}
+
+func readSchemaVersionForTest(t *testing.T, ws string) int {
+	t.Helper()
+	v, err := store.ReadSchemaVersion(context.Background(), storeDBPath(ws))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func TestAddMissingGitignoreLines_Matching(t *testing.T) {
+	ws := t.TempDir()
+	// 打ち消した行（利用者の判断）・CRLF・末尾の空白は同じとみなす。先頭の空白は別の行。
+	const before = "!specs/\r\n!/requirements\r\nruns/  \r\n flow/\r\nworktrees/\t\r\n#flywheel.db\r\n"
+	writeIgnore(t, ws, before)
+	added, err := AddMissingGitignoreLines(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"flywheel.db", "flywheel.db-wal", "flywheel.db-shm", "flow/", "migration-backup/"}
+	if !slices.Equal(added, want) {
+		t.Fatalf("added = %v, want %v", added, want)
+	}
+	if got := readIgnore(t, ws); got != before+strings.Join(want, "\n")+"\n" {
+		t.Fatalf(".gitignore = %q", got)
 	}
 }
 
@@ -188,7 +263,8 @@ func TestAddFleetGitignoreLines_SkipsMissingAndTooNewStores(t *testing.T) {
 	}
 }
 
-// 版の置き換えの後は、移行の要否に関わらず全ワークスペースで新しいバイナリの migrate を呼び、失敗は警告にする。
+// 版の置き換えで移行がすべて済んだ後は、移行の要否に関わらず全ワークスペースで新しいバイナリの
+// .gitignore の回を呼び、足した行を返し、失敗は警告にする。
 func TestAddGitignoreLinesWithNewBinary_RunsEveryWorkspaceAndReportsFailures(t *testing.T) {
 	lease, err := AcquireInstallationLease(t.TempDir(), true)
 	if err != nil {
@@ -196,22 +272,28 @@ func TestAddGitignoreLinesWithNewBinary_RunsEveryWorkspaceAndReportsFailures(t *
 	}
 	defer func() { _ = lease.Close() }()
 	var ran []string
-	orig := runUpdateMigration
-	runUpdateMigration = func(_ context.Context, exe, ws, _ string, l *os.File) error {
+	orig := runUpdateGitignore
+	runUpdateGitignore = func(_ context.Context, exe, ws, _ string, l *os.File) ([]string, error) {
 		if exe != "new" || l == nil {
 			t.Errorf("exe=%q lease=%v", exe, l)
 		}
 		ran = append(ran, ws)
-		if ws == "/a" {
-			return os.ErrPermission
+		switch ws {
+		case "/a":
+			return nil, os.ErrPermission
+		case "/b":
+			return []string{"flow/"}, nil
 		}
-		return nil
+		return nil, nil
 	}
-	defer func() { runUpdateMigration = orig }()
-	warnings := lease.addGitignoreLinesWithNewBinary(context.Background(), &InstalledUpdate{Executable: "new",
-		Workspaces: []UpdateWorkspaceBackup{{Workspace: "/a"}, {Workspace: "/b", Backup: "x"}}})
-	if !slices.Equal(ran, []string{"/a", "/b"}) || len(warnings) != 1 || !strings.Contains(warnings[0], "/a") {
+	defer func() { runUpdateGitignore = orig }()
+	added, warnings := lease.addGitignoreLinesWithNewBinary(context.Background(), &InstalledUpdate{Executable: "new",
+		Workspaces: []UpdateWorkspaceBackup{{Workspace: "/a"}, {Workspace: "/b", Backup: "x"}, {Workspace: "/c"}, {Workspace: ""}}})
+	if !slices.Equal(ran, []string{"/a", "/b", "/c"}) || len(warnings) != 1 || !strings.Contains(warnings[0], "/a") {
 		t.Fatalf("ran=%v warnings=%v", ran, warnings)
+	}
+	if len(added) != 1 || added[0].Workspace != "/b" || !slices.Equal(added[0].Added, []string{"flow/"}) {
+		t.Fatalf("added = %+v", added)
 	}
 }
 

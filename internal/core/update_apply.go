@@ -29,6 +29,9 @@ type InstalledUpdate struct {
 	TargetSchema   int                     `json:"target_schema"`
 	TargetTag      string                  `json:"target_tag"`
 	Workspaces     []UpdateWorkspaceBackup `json:"workspaces"`
+	// GitignoreAdded lists the .flywheel/.gitignore lines the new executable
+	// added after every migration succeeded (only workspaces that got lines).
+	GitignoreAdded []GitignoreUpdate `json:"-"`
 	// Warnings are failures after the update succeeded that did not undo it.
 	Warnings []string `json:"-"`
 }
@@ -210,7 +213,7 @@ func (l *InstallationLease) ApplyPreparedUpdate(ctx context.Context, p *Prepared
 		}
 		return record, errors.Join(err, durabilityErr)
 	}
-	record.Warnings = l.addGitignoreLinesWithNewBinary(ctx, record)
+	record.GitignoreAdded, record.Warnings = l.addGitignoreLinesWithNewBinary(ctx, record)
 	if durabilityErr != nil {
 		return record, fmt.Errorf("binary replaced but could not confirm durability: %w", durabilityErr)
 	}
@@ -449,21 +452,58 @@ func (l *InstallationLease) migrateOrRollback(ctx context.Context, record *Insta
 }
 
 // addGitignoreLinesWithNewBinary runs the new executable's explicit migrate
-// on every workspace, including those whose store needed no migration, so that
-// each gets the .gitignore lines the new build knows (this process is still the
-// old build). Failures do not undo the update; they are returned as warnings.
-func (l *InstallationLease) addGitignoreLinesWithNewBinary(ctx context.Context, record *InstalledUpdate) []string {
+// as the .gitignore pass (UpdateGitignorePassEnv) on every workspace,
+// including those whose store needed no migration, so that each gets the
+// .gitignore lines the new build knows (this process is still the old build).
+// It runs only after every migration succeeded; the migrations themselves never
+// touch .gitignore, so a rolled-back update leaves no lines behind. Failures do
+// not undo the update; they are returned as warnings.
+func (l *InstallationLease) addGitignoreLinesWithNewBinary(ctx context.Context, record *InstalledUpdate) ([]GitignoreUpdate, []string) {
 	home, _ := os.UserHomeDir()
+	var added []GitignoreUpdate
 	var warnings []string
 	for _, ws := range record.Workspaces {
 		if ws.Workspace == "" {
 			continue
 		}
-		if err := runUpdateMigration(ctx, record.Executable, ws.Workspace, home, l.file); err != nil {
+		lines, err := runUpdateGitignore(ctx, record.Executable, ws.Workspace, home, l.file)
+		if err != nil {
 			warnings = append(warnings, fmt.Sprintf("%s: could not add the missing .gitignore lines: %v", ws.Workspace, err))
+			continue
+		}
+		if len(lines) > 0 {
+			added = append(added, GitignoreUpdate{Workspace: ws.Workspace, Added: lines})
 		}
 	}
-	return warnings
+	return added, warnings
+}
+
+// runUpdateGitignore runs `migrate --workspace workspace --json` with the
+// given executable under the inherited lease as the .gitignore pass and returns
+// the lines it added (gitignore_added). A variable so that tests can stub it.
+var runUpdateGitignore = func(ctx context.Context, executable, workspace, home string, lease *os.File) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, executable, "migrate", "--workspace", workspace, "--json")
+	cmd.Dir = workspace
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + home, UpdateGitignorePassEnv + "=1"}
+	if lease != nil {
+		cmd.ExtraFiles = []*os.File{lease}
+		cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%d", UpdateLeaseFDEnv, updateLeaseChildFD))
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s", err, bytes.TrimSpace(append(out, stderr.Bytes()...)))
+	}
+	var res struct {
+		GitignoreAdded []string `json:"gitignore_added"`
+	}
+	if err := json.Unmarshal(out, &res); err != nil {
+		return nil, fmt.Errorf("read the migrate output: %w", err)
+	}
+	return res.GitignoreAdded, nil
 }
 
 // manualRecovery describes how to restore by hand while Flywheel is stopped.

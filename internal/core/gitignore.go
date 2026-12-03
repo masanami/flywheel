@@ -36,8 +36,19 @@ func AddMissingGitignoreLines(workspace string) ([]string, error) {
 	return appendMissingGitignoreLines(path, gitignoreEntries())
 }
 
-// appendMissingGitignoreLines は path の既存のファイルに、wanted のうち無い行を足して返す。
-// 先頭の / の有無と、ディレクトリの末尾の / の有無が違う行は、同じ行があるとみなす。
+// gitignoreLineCovers は .gitignore の 1 行 line が、足したい行 want と同じ対象を指すか。
+// 末尾の空白と \r（CRLF）だけを削り、先頭の空白は削らない（Git は先頭の空白をパターンの一部とみなす）。
+// 先頭の / の有無と、ディレクトリの末尾の / の有無の違いは同じとみなす。`!` で打ち消した行
+// （例 `!specs/`）も同じとみなし、利用者がそれを Git に見せると決めた判断を残すため、その行は足さない。
+func gitignoreLineCovers(line, want string) bool {
+	t := strings.TrimRight(line, " \t\r")
+	t = strings.TrimPrefix(t, "!")
+	t = strings.TrimPrefix(t, "/")
+	return t == want || t == strings.TrimSuffix(want, "/")
+}
+
+// appendMissingGitignoreLines は path の既存のファイルに、wanted のうち無い行を足して返す
+// （同じとみなす行は gitignoreLineCovers）。
 func appendMissingGitignoreLines(path string, wanted []string) ([]string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -46,10 +57,7 @@ func appendMissingGitignoreLines(path string, wanted []string) ([]string, error)
 	lines := strings.Split(string(data), "\n")
 	var missing []string
 	for _, want := range wanted {
-		if !slices.ContainsFunc(lines, func(line string) bool {
-			t := strings.TrimPrefix(strings.TrimSpace(line), "/")
-			return t == want || t == strings.TrimSuffix(want, "/")
-		}) {
+		if !slices.ContainsFunc(lines, func(line string) bool { return gitignoreLineCovers(line, want) }) {
 			missing = append(missing, want)
 		}
 	}
@@ -83,6 +91,9 @@ type GitignoreUpdate struct {
 
 // AddFleetGitignoreLines は workspaces それぞれに AddMissingGitignoreLines を当て、行を足したか失敗した
 // ものだけを返す。ストアが無いワークスペースと、このバイナリより新しいストアのワークスペースは変えない。
+// 同じビルドの更新（`flywheel update`）が、更新の排他を持たずに呼ぶ。別の更新や migrate と重なっても、
+// 起こりうるのは同じ行が 2 回入ることだけで（追記だけで既存の行を消さない）、Git の除外としては無害なので、
+// 排他は取らない。
 func AddFleetGitignoreLines(ctx context.Context, workspaces []FleetWorkspace) []GitignoreUpdate {
 	latest, latestErr := LatestSchemaVersion()
 	var out []GitignoreUpdate

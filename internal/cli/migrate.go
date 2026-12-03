@@ -37,7 +37,15 @@ func runMigrate(a Args) (any, error) {
 		text += fmt.Sprintf(".flywheel/.gitignore へ足した行: %s\n", strings.Join(res.GitignoreAdded, " "))
 	}
 	return textOutput{
-		json: view.MigrateResponse{Backup: res.Backup, FromVersion: res.FromVersion, ToVersion: res.ToVersion, Workspace: res.Workspace},
+		json: view.MigrateResponse{Backup: res.Backup, FromVersion: res.FromVersion, GitignoreAdded: nonNilStrings(res.GitignoreAdded), ToVersion: res.ToVersion, Workspace: res.Workspace},
 		text: text,
 	}, nil
+}
+
+// nonNilStrings は nil を空の配列にする（JSON で null でなく [] を返すため）。
+func nonNilStrings(v []string) []string {
+	if v == nil {
+		return []string{}
+	}
+	return v
 }

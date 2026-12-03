@@ -24,6 +24,9 @@ type InstallationLease struct {
 	// inheritedUpdate is set when the lease is the updating process's
 	// exclusive lease passed to its migrate child (AdoptUpdateLease).
 	inheritedUpdate bool
+	// gitignorePass is set on an inherited update lease when the update starts
+	// migrate only to add the missing .gitignore lines (UpdateGitignorePassEnv).
+	gitignorePass bool
 }
 
 // HeldByUpdate reports whether this lease is an updating process's exclusive
@@ -117,6 +120,21 @@ func (m *ManagedInstallation) AdoptServerControlLease(fd int) (*InstallationLeas
 // migrate command it starts, so the child migrates under that same lease
 // (the same open file description) instead of competing with it.
 const UpdateLeaseFDEnv = "FLYWHEEL_UPDATE_LEASE_FD"
+
+// UpdateGitignorePassEnv, set to "1" together with UpdateLeaseFDEnv, tells the
+// migrate child that every store migration of the update has succeeded and
+// that this run only adds the missing .flywheel/.gitignore lines. A migrate
+// that migrates for an update never touches .gitignore, so a rolled-back
+// update leaves no added lines behind.
+const UpdateGitignorePassEnv = "FLYWHEEL_UPDATE_GITIGNORE_PASS"
+
+// MarkUpdateGitignorePass marks an inherited update lease (HeldByUpdate) as
+// the .gitignore pass of UpdateGitignorePassEnv. It does nothing otherwise.
+func (l *InstallationLease) MarkUpdateGitignorePass() {
+	if l.HeldByUpdate() {
+		l.gitignorePass = true
+	}
+}
 
 // updateLeaseChildFD is the descriptor number the lease has in the child
 // (exec.Cmd.ExtraFiles[0]).
