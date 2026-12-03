@@ -34,38 +34,39 @@ func specSupervisorMayRun(in ContractPollInput) bool {
 
 // superviseSpecQuestions は残った問い questions について判断点 SV を 1 回呼び、出力を検査して、扱いを返す。記録も保留も書かない。
 // nil（誤りなし）は、呼べなかった（起動できない・サイクルの費用の上限・利用上限）ので、全部の問いをそのまま上げる（対処の記録は残さない）。
+// 判断点を起動しようとして呼べなかったときは、2 つ目の返り値に、保留の問いの文へ書く理由の文を返す（起動できないときは空）。
 // 中断・ほかの実行と重なったときは errSpecSupervisionInterrupted か、そのエラーを返す（呼び出し元は何も書かない）。
-func (s *Store) superviseSpecQuestions(ctx context.Context, in ContractPollInput, end *specDraftEnd, questions []SpecDraftQuestion) (*specSupervision, error) {
+func (s *Store) superviseSpecQuestions(ctx context.Context, in ContractPollInput, end *specDraftEnd, questions []SpecDraftQuestion) (*specSupervision, string, error) {
 	if err := in.Judgment.Available(ctx); err != nil {
 		if cerr := ctx.Err(); cerr != nil {
-			return nil, cerr
+			return nil, "", cerr
 		}
-		return nil, nil
+		return nil, "", nil
 	}
 	cid := end.run.ChallengeID
 	offered := SupervisorHandsFor(StopKindSpecQuestion)
 	sections, err := s.buildSpecSupervisorSections(ctx, in, end.draft, cid, questions, offered)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	call, err := s.invokeSupervisorJudgment(ctx, in.AgentDecl, in.Judgment, in.CycleID, in.Cycle, cid, nil, sections, offered)
 	if errors.Is(err, ErrBudgetExceeded) {
-		return nil, nil
+		return nil, supervisorNotCalledText(NotStartedCycleBudget), nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if call.NotStarted != nil {
-		return nil, nil
+		return nil, supervisorNotCalledText(call.NotStarted.Reason), nil
 	}
 	if call.Run.Result == RunResultInterrupted || (ctx.Err() != nil && call.Run.Result != RunResultSucceeded) {
 		if cerr := ctx.Err(); cerr != nil {
-			return nil, cerr
+			return nil, "", cerr
 		}
-		return nil, errSpecSupervisionInterrupted
+		return nil, "", errSpecSupervisionInterrupted
 	}
 	if call.Run.RateLimited {
-		return nil, nil
+		return nil, supervisorNotCalledText(NotStartedRateLimited), nil
 	}
 
 	// 判定した後は、呼び出し元の ctx の取り消しに関わらず記録する。
@@ -84,11 +85,11 @@ func (s *Store) superviseSpecQuestions(ctx context.Context, in ContractPollInput
 	if bad != "" {
 		// 検査に 1 件でも落ちたら、通った答えも捨てて、全部の問いを上げる。
 		sv.action = sv.input("", bad, "", nil, ActionFailed)
-		return sv, nil
+		return sv, "", nil
 	}
 	if out.Hand != HandAnswer {
 		sv.action = sv.input(out.Hand, out.Findings, out.Note, out.Basis, ActionExecuted)
-		return sv, nil
+		return sv, "", nil
 	}
 	var basis []SupervisorBasis
 	var answered []SupervisorQuestion
@@ -110,7 +111,7 @@ func (s *Store) superviseSpecQuestions(ctx context.Context, in ContractPollInput
 	}
 	sv.action = sv.input(HandAnswer, out.Findings, out.Note, basis, ActionExecuted)
 	sv.action.Questions = answered
-	return sv, nil
+	return sv, "", nil
 }
 
 // errSpecSupervisionInterrupted は、判断点の実行が中断で終わったことを表す内部の sentinel。

@@ -33,7 +33,7 @@ const defaultCycleTrigger = core.CycleTriggerManual
 // upstream_unavailable）→ claude の有無（無ければ invoker_unavailable）→ RunCycle。
 // 宣言の不備は環境の不備（gh・claude の不在）より先に報告する。
 // 生きている別の cycle があれば core が locked を返す。周の中の run の失敗は結果に示すだけで、
-// 終了コードは 0 のまま。
+// 終了コードは 0 のまま。ただし利用上限で途中終了したサイクルは、結果を出したうえで終了コード 3 で終わる。
 func runCycle(a Args) (any, error) {
 	ctx, stop := interruptContext()
 	defer stop()
@@ -201,14 +201,29 @@ func runCycle(a Args) (any, error) {
 		}
 		return nil, mapCoreErr(err)
 	}
-	return textOutput{json: view.FromCycleRunResult(res), text: cycleResultText(res)}, nil
+	out := textOutput{json: view.FromCycleRunResult(res), text: cycleResultText(res)}
+	if res.Cycle.EndReason == core.CycleEndRateLimited {
+		out.exit = exitCycleRateLimited
+	}
+	return out, nil
 }
+
+// exitCycleRateLimited は、利用上限で判断点が落ちて終わったサイクルの終了コード。出力（周の結果）は書いたうえで、この値で終わる
+// （0 は「完了」、1・2 はエラーコードの表の値なので、それらと見分けるための 3）。
+const exitCycleRateLimited = 3
+
+// cycleRateLimitedWords は、利用上限で途中終了したサイクルを、完了と見分けて示す語（flywheel cycle と cycle status で同じ語にする）。
+const cycleRateLimitedWords = "利用上限で途中終了（完了ではない）"
 
 // cycleResultText は --json 無しの cycle の表示（形式の安定は保証しない）。
 func cycleResultText(res *core.CycleRunResult) string {
 	var b strings.Builder
 	c := res.Cycle
-	fmt.Fprintf(&b, "周 %s（契機: %s）: %s（消費 %.4f / 上限 %.2f USD）\n", c.ID, c.Trigger, c.Result, c.SpentUSD, c.BudgetUSD)
+	result := string(c.Result)
+	if c.EndReason == core.CycleEndRateLimited {
+		result = cycleRateLimitedWords
+	}
+	fmt.Fprintf(&b, "サイクル %s（契機: %s）: %s（消費 %.4f / 上限 %.2f USD）\n", c.ID, c.Trigger, result, c.SpentUSD, c.BudgetUSD)
 	if c.EndReason != "" {
 		fmt.Fprintf(&b, "  回り %d 回・終わった理由: %s\n", c.Rounds, c.EndReason)
 	}
@@ -296,7 +311,7 @@ func withCycleOutput(data any, c view.CycleStart) any {
 	if text != "" && !strings.HasSuffix(text, "\n") {
 		text += "\n"
 	}
-	return textOutput{json: view.WithCycle{Body: body, Cycle: c}, text: text + cycleStartText(c)}
+	return textOutput{json: view.WithCycle{Body: body, Cycle: c}, text: text + cycleStartText(c), exit: to.exit}
 }
 
 // ingestStartsCycle は、取り込み元（位置引数）を指定した ingest だけサイクルを始める。引数の無い取り込み（追従だけ）は始めない。

@@ -260,3 +260,50 @@ func TestSupervisorHoldEach_AC116_ActionListCarriesTheHoldID(t *testing.T) {
 		t.Errorf("actions = %+v, want one with hold H-2", list)
 	}
 }
+
+// 子の問いでスーパーバイザーを呼べなかった理由は、下書きづくりの問いと同じ日本語の文で、保留の問いの文へ渡す
+// （英語の理由のコードを出さない。オーナーの決定 2026-12-03・#1398）。
+func TestSupervisorChildQuestion_NotCalledReasonIsTheSameTextAsTheDraftPath(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		budget      float64
+		rateLimited bool
+		shared      bool
+		want        string
+	}{
+		"利用上限（このサイクルは利用上限に当たっている）": {budget: 300, rateLimited: true, shared: true, want: "利用上限のため、スーパーバイザーを呼べなかった。"},
+		"サイクルの費用の上限（サイクルを共有する）":    {budget: 0.001, shared: true, want: "サイクルの費用の上限のため、スーパーバイザーを呼べなかった。"},
+		"サイクルの費用の上限（サイクルを共有しない）":   {budget: 0.001, want: "サイクルの費用の上限のため、スーパーバイザーを呼べなかった。"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newHoldScopeFixture(t)
+			f.agent.Supervisor = true
+			r := &svRouter{svOut: []JudgmentLaunchOutput{svJSON(svEscalateJSON())}}
+			cyc := f.cycle(t, tc.budget)
+			p := childRouteParams{
+				Decl: f.agent, Judgment: r, CycleID: cyc, ChallengeID: f.cid, TaskID: &f.taskB,
+				Question: "Q", Questions: []ChildQuestion{{Question: "Q"}},
+			}
+			if tc.shared {
+				p.Cycle = NewJudgmentCycle(cyc)
+				if tc.rateLimited {
+					p.Cycle.rateLimited.Store(true)
+				}
+			}
+			route, err := f.s.routeChildQuestions(context.Background(), p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(r.svSeen) != 0 || route.Escalation != nil {
+				t.Fatalf("supervisor calls = %d, route = %+v, want no call", len(r.svSeen), route)
+			}
+			if route.Reason != tc.want {
+				t.Errorf("reason = %q, want %q", route.Reason, tc.want)
+			}
+			if strings.Contains(route.Reason, "rate_limited") || strings.Contains(route.Reason, "cycle_budget") {
+				t.Errorf("reason = %q, must not show the reason code", route.Reason)
+			}
+		})
+	}
+}

@@ -97,15 +97,15 @@ func (s *Store) routeChildQuestions(ctx context.Context, p childRouteParams) (ch
 	call, err := s.callChildQuestionJudgment(jctx, p, t)
 	if err != nil {
 		if errors.Is(err, ErrBudgetExceeded) {
-			return childRoute{Reason: "周の上限のため、スーパーバイザーを呼べなかった。"}, nil
+			return childRoute{Reason: supervisorNotCalledText(NotStartedCycleBudget)}, nil
 		}
 		return childRoute{}, err
 	}
 	if call.NotStarted != nil {
-		return childRoute{Reason: fmt.Sprintf("スーパーバイザーを呼べなかった（理由: %s）。", call.NotStarted.Reason)}, nil
+		return childRoute{Reason: supervisorNotCalledText(call.NotStarted.Reason)}, nil
 	}
 	if call.Run.RateLimited {
-		return childRoute{Reason: "利用上限のため、スーパーバイザーを呼べなかった。"}, nil
+		return childRoute{Reason: supervisorNotCalledText(NotStartedRateLimited)}, nil
 	}
 	req := supervisorHandRequest{CycleID: p.CycleID, Target: t, RunID: call.Run.RunID, Decl: p.Decl}
 	out, bad := s.verifyChildQuestionResult(jctx, call, p.Questions)
