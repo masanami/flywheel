@@ -23,10 +23,11 @@ func (s *Store) HasInterruptedChat(ctx context.Context) (bool, error) {
 	return found, nil
 }
 
-// RecordDeniedChatPrompt は、返事の合間に届いて断った確認を、会話の最後の返事の行に denied で 1 件記録する
-// （答えを待つ確認は作らない）。message は断る答えに添えた文。返事の行の状態は問わない。形の誤った確認は
-// ErrValidation、会話に返事の行が無ければ ErrNotFound で、何も書かない。
-func (s *Store) RecordDeniedChatPrompt(ctx context.Context, sessionID int64, req ChatPromptRequest, message string) error {
+// RecordDeniedChatPrompt は、返事の合間に届いて断った確認を、返事の行 replyID に denied で 1 件記録する
+// （答えを待つ確認は作らない）。replyID は確認が届いた時点で最後だった返事の行で、呼び出し元が指す（書くまでの間に
+// 次の返事の行ができても、そちらに付けないため）。message は断る答えに添えた文。返事の行の状態は問わない。
+// 形の誤った確認は ErrValidation、replyID の返事の行が無ければ ErrNotFound で、何も書かない。
+func (s *Store) RecordDeniedChatPrompt(ctx context.Context, replyID int64, req ChatPromptRequest, message string) error {
 	if !req.valid() {
 		return ErrValidation
 	}
@@ -47,9 +48,9 @@ func (s *Store) RecordDeniedChatPrompt(ctx context.Context, sessionID int64, req
 		return err
 	}
 	return s.chatWrite(ctx, func(tx *sql.Tx) error {
-		var replyID int64
-		err := tx.QueryRowContext(ctx, `SELECT id FROM chat_message WHERE session_id = ? AND role = ? ORDER BY id DESC LIMIT 1`,
-			sessionID, string(ChatRoleOrchestrator)).Scan(&replyID)
+		var found int64
+		err := tx.QueryRowContext(ctx, `SELECT id FROM chat_message WHERE id = ? AND role = ?`,
+			replyID, string(ChatRoleOrchestrator)).Scan(&found)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}

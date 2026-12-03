@@ -77,6 +77,10 @@ type ChatConversationEvents struct {
 	ReplyEnded func(end ChatReplyEnd)
 	// Exited は、プロセスが終わったとき。起動した会話につき 1 回で、その後はどの関数も呼ばない。
 	Exited func(exit ChatExit)
+	// OutputAfterSend は、発言を送り始めた後に、実行エンジンの出力から最初の行を読んだとき（発言 1 つにつき
+	// 高々 1 回。ほかの関数を呼ばない行〔考えている途中の分・再試行の知らせ・制御の応答・サブエージェントの行など〕
+	// でも呼ぶ）。nil なら呼ばない。
+	OutputAfterSend func()
 }
 
 // ChatConversation は動いている会話の手。

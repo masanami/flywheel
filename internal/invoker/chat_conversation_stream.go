@@ -102,6 +102,10 @@ func (s *conversationStream) read(br *bufio.Reader) {
 	for {
 		raw, readErr := br.ReadBytes('\n')
 		if line := bytes.TrimSpace(raw); len(line) > 0 {
+			// 発言の後の最初の行は、途中の分にならない行でも知らせる（発言が読まれたしるし）。
+			if s.c.heardArmed.CompareAndSwap(true, false) && s.ev.OutputAfterSend != nil {
+				s.ev.OutputAfterSend()
+			}
 			var l conversationLine
 			if json.Unmarshal(line, &l) == nil {
 				s.handle(l, string(line))

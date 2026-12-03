@@ -730,6 +730,12 @@ body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* 見えない文字を置き換えた印は、元の文と見分けられるようにする */
+.chat-hidden-char {
+  border: 1px solid currentcolor;
+  font-weight: bold;
+  unicode-bidi: isolate;
+}
 .chat-prompt-actions,
 .chat-session-actions {
   display: flex;
