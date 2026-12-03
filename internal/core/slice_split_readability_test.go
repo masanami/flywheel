@@ -85,6 +85,50 @@ func TestSliceSplitTextLines_CannotOpenMarkdownBlocks(t *testing.T) {
 	}
 }
 
+// 水平線と GFM の表の区切り行も始められない。
+func TestSliceSplitTextLines_CannotOpenRulesOrTables(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"***":         `\***`,
+		"___":         `\___`,
+		"* * *":       `\* * *`,
+		"_ _ _":       `\_ _ _`,
+		"- - -":       `- - \-`,
+		"|---|---|":   `\|---|---|`,
+		"--- | ---":   `\--- | ---`,
+		"| :-: | --:": `\| :-: | --:`,
+		"|---":        `\|---`,
+		"> |---|---|": `> \|---|---|`,
+	} {
+		if got := sliceTextLines(in); len(got) != 1 || got[0] != want {
+			t.Errorf("sliceTextLines(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// ブロックを始めない # と < には \ を足さない。
+func TestSliceSplitTextLines_LeavesNonBlockMarksAlone(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"#1415 を参照":   "#1415 を参照",
+		"<= 10":       "<= 10",
+		"< 10":        "< 10",
+		"####### 7 個": "####### 7 個",
+		"- #1415 の件":  "- #1415 の件",
+		"| a | b |":   "| a | b |",
+		"a - b":       "a - b",
+		"#":           `\#`,
+		"###### 6 個":  `\###### 6 個`,
+		"<div>":       `\<div>`,
+		"</p>":        `\</p>`,
+		"<?xml":       `\<?xml`,
+	} {
+		if got := sliceTextLines(in); len(got) != 1 || got[0] != want {
+			t.Errorf("sliceTextLines(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 // leftoverEvidence は、証跡を書いた直後に記録の書き込みが失敗した後の形（記録は pending で、ファイルだけが在る）を作る。
 func leftoverEvidence(t *testing.T, f *j10Fixture, id string) string {
 	t.Helper()

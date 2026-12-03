@@ -198,9 +198,14 @@ func TestApplyJ10_SingleIsDiscardedWhenNotEligible(t *testing.T) {
 	} {
 		f := newJ10Fixture(t)
 		id := f.pending(t)
+		evidence := leftoverEvidence(t, f, id)
 		f.judge(t, j10SingleOutput(t), func() { change(t, f, id) })
 		if got := f.splitState(t, id); got == SliceSplitStateSingle {
 			t.Errorf("%s: slice_split.state = %s, want unchanged", name, got)
+		}
+		// 捨てた出力では証跡を消さない（awaiting_owner の記録の証跡は、開いている保留が指している）。
+		if got := readTestFile(t, evidence); got != "LEFTOVER" {
+			t.Errorf("%s: evidence = %q, want it kept", name, got)
 		}
 		if got := f.activities(t, ActivityActionSliceSplitSingle); len(got) != 0 {
 			t.Errorf("%s: slice_split_single = %v, want none", name, got)
@@ -641,5 +646,48 @@ func TestCleanup_PlacementOutsideTheFlywheelDirIsNotRemoved(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// 証跡の場所が置き場の中の別の証跡を指すシンボリックリンクなら、リンクだけでなくリンクの先も消さない。
+func TestCleanup_EvidenceLinkInsideThePlacementKeepsTheOtherEvidence(t *testing.T) {
+	t.Parallel()
+	f := newJ10Fixture(t)
+	id := f.ingested(t)
+	cid := mustChallengeInternalID(t, id)
+	other := filepath.Join(f.s.Workspace(), requirementEvidenceDir, "R-1.md")
+	if err := f.s.writeRequirementEvidence(requirementEvidenceDir+"/R-1.md", "IN-USE"); err != nil {
+		t.Fatal(err)
+	}
+	rel := sliceSplitEvidencePath(cid)
+	link := filepath.Join(f.s.Workspace(), rel)
+	if err := os.Symlink("R-1.md", link); err != nil {
+		t.Fatal(err)
+	}
+	f.s.discardRequirementEvidence(context.Background(), rel, "challenge", cid, "tester")
+	if got := readTestFile(t, other); got != "IN-USE" {
+		t.Errorf("the other evidence = %q, want it kept", got)
+	}
+	if _, err := os.Lstat(link); err != nil {
+		t.Errorf("the link was removed: %v", err)
+	}
+	got := f.activities(t, ActivityActionRequirementEvidenceCleanupFailed)
+	if len(got) != 1 || got[0]["path"] != rel {
+		t.Errorf("cleanup failures = %v, want one for %s", got, rel)
+	}
+}
+
+// 消すファイルが無ければ、置き場が .flywheel の外を指すリンクでも、何もせず消せなかったとも残さない。
+func TestCleanup_NoEvidenceDoesNotCheckThePlacement(t *testing.T) {
+	t.Parallel()
+	f := newJ10Fixture(t)
+	id := f.ingested(t)
+	cid := mustChallengeInternalID(t, id)
+	if err := os.Symlink(t.TempDir(), filepath.Join(f.s.Workspace(), requirementEvidenceDir)); err != nil {
+		t.Fatal(err)
+	}
+	f.s.discardRequirementEvidence(context.Background(), sliceSplitEvidencePath(cid), "challenge", cid, "tester")
+	if got := f.activities(t, ActivityActionRequirementEvidenceCleanupFailed); len(got) != 0 {
+		t.Errorf("cleanup failures = %v, want none", got)
 	}
 }

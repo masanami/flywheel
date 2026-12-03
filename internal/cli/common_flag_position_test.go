@@ -10,7 +10,7 @@ func TestCommandHelp_InitShowsWhereCommonFlagsGo(t *testing.T) {
 	t.Parallel()
 	for _, args := range [][]string{{"init", "--help"}, {"--help"}} {
 		code, out, errOut := runHelp(args...)
-		if code != 0 || errOut != "" || !strings.Contains(out, "init [--workspace <dir>]") ||
+		if code != 0 || errOut != "" ||
 			!strings.Contains(out, "共通フラグはコマンドの後ろに置く（例: flywheel init --workspace <dir>）") {
 			t.Errorf("%v: exit %d stderr %q stdout:\n%s", args, code, errOut, out)
 		}

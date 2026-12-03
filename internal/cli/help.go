@@ -13,7 +13,7 @@ const usageText = `flywheel - flywheel の core を操作する CLI
   共通フラグはコマンドの後ろに置く（例: flywheel init --workspace <dir>）
 
 コマンド:
-  init [--workspace <dir>]
+  init
   create --title <t> [--description <d>] [--done-criteria <c>] [--urgency <高|中|低>] [--spec <パス>] [--spec-base <パス>] [--requirement <RQ-ID>]
             （--spec＝仕様の文書の場所。ワークスペースから見た相対のパス。ファイルはまだ無くてもよい）
             （--spec-base＝仕様の下書き〔.flywheel/specs/ の下〕が置き換える元の文書の場所。リポジトリの中の相対のパス）

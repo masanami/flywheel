@@ -47,9 +47,14 @@ func sliceSplitEvidenceContent(title, url, createdAt string, p sliceSplitProposa
 	return b.String()
 }
 
-// markdownBlockOpener は、行の字下げと箇条書き・引用の印（1 つめ）と、その後が見出し・下線の見出し・コードの囲み・
-// HTML を始める形（2 つめ）。
-var markdownBlockOpener = regexp.MustCompile("^(\\s*(?:(?:[-*+]|\\d+[.)]|>)\\s+)*)(#|<|```|~~~|=+$|-+$)")
+// markdownBlockOpener は、行の字下げと箇条書き・引用の印（1 つめ）と、その後が見出し（# が 1〜6 個の後に空白か行末）・
+// 下線の見出し・コードの囲み・HTML を始める形（< の後に英字・/・!・?）・水平線（***・___・* * * など）・GFM の表の
+// 区切り行（2 つめ）。「#1415」「<= 10」のような、ブロックを始めない形は含めない。
+var markdownBlockOpener = regexp.MustCompile(`^(\s*(?:(?:[-*+]|\d+[.)]|>)\s+)*)(` +
+	`#{1,6}(?:[ \t]|$)|<[A-Za-z/!?]|` + "```" + `|~~~|` +
+	`(?:\*[ \t]*){3,}$|(?:_[ \t]*){3,}$|(?:-[ \t]*){3,}$|` +
+	`\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?[ \t]*$|\|[ \t]*:?-+:?[ \t]*\|?[ \t]*$|` +
+	`=+$|-+$)`)
 
 // sliceTextBreaks は改行として扱う文字を \n にそろえる。
 var sliceTextBreaks = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\v", "\n", "\f", "\n", "\u0085", "\n", "\u2028", "\n", "\u2029", "\n")
