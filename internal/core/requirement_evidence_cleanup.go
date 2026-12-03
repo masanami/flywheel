@@ -4,6 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"syscall"
 )
 
 // このファイルは、要求の証跡のファイルを消す共通の処理を持つ。区切りを分けない回答と、区切りを分ける保留を開いたままの
@@ -15,8 +20,7 @@ var (
 	errRequirementEvidenceNotRegular = errors.New("the evidence is not a regular file")
 )
 
-// discardRequirementEvidence は証跡の場所 evidencePath のファイルを消す。消すのは、証跡の置き場の実体がワークスペースの実体の
-// .flywheel/ の下にあり、場所のリンクをたどった先がその下にある通常のファイルのときだけ。ファイルがすでに無ければ何もしない。
+// discardRequirementEvidence は証跡の場所 evidencePath のファイルを、removeRequirementEvidence の守りで消す。
 // 消さなかった・消せなかったときは、作業ログに requirement_evidence_cleanup_failed を残す。作業ログの対象は entity と entityID。
 // 呼ぶのは、呼び出し元の書き込みが成立した後。誤りは返さない（ctx の取り消しにも
 // 従わない）。
@@ -32,10 +36,39 @@ func (s *Store) discardRequirementEvidence(ctx context.Context, evidencePath, en
 	})
 }
 
-// removeRequirementEvidence は証跡の場所 evidencePath のファイルを、discardRequirementEvidence の守りで消す。
+// removeRequirementEvidence は証跡の場所 evidencePath のファイルを消す。消すのは、置き場の直下の evidencePath の名前
+// （path.Base）そのもので、それがリンクでない通常のファイルのときだけ（リンクはたどらず消さない。書き込みの
+// errRequirementEvidenceTargetLink と同じ守り）。ファイルがすでに無ければ、置き場を検査せず何もしない。
+// ファイルがあれば、置き場の実体がワークスペースの実体の .flywheel/ の下にあることを確かめてから消す
+// （外なら errRequirementEvidenceOutside、通常のファイルでなければ errRequirementEvidenceNotRegular を含む誤り）。
 func (s *Store) removeRequirementEvidence(evidencePath string) error {
-	return removeRegularFileUnder(s.workspace, evidencePath, requirementEvidenceDir,
-		errRequirementEvidenceOutside, errRequirementEvidenceNotRegular)
+	clean := path.Clean(evidencePath)
+	if path.Dir(clean) != requirementEvidenceDir {
+		return errRequirementEvidenceOutside
+	}
+	name := path.Base(clean)
+	if _, err := os.Lstat(filepath.Join(s.workspace, filepath.FromSlash(clean))); errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		return nil
+	}
+	base, err := flywheelPlacement(s.workspace, requirementEvidenceDir, errRequirementEvidenceOutside)
+	if err != nil {
+		return err
+	}
+	target := filepath.Join(base, name)
+	info, err := os.Lstat(target)
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errRequirementEvidenceNotRegular
+	}
+	if err := os.Remove(target); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
 }
 
 func recordRequirementEvidenceCleanupFailed(rec *activityRecorder, entity string, entityID int64, evidencePath string, failed error) error {
