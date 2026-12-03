@@ -193,12 +193,13 @@ func (s *Store) BeginCycle(ctx context.Context, in BeginCycleInput) (*Cycle, err
 			}
 		}
 
-		// 終わりの記録が無いまま止まった古い周（動いているプロセスが無いもの）を、新しい周を始める前に中断で閉じる。
+		// 終わりの記録が無いまま止まった周（動いているプロセスが無いもの）を、新しい周を始める前に中断で閉じる。
+		// 新しい周の行には自分の pid・host を記録する（排他ロックを取る周も、取らない個別の操作の周も）。
 		if _, err := s.reapOrphanCycles(ctx, tx, now); err != nil {
 			return err
 		}
 
-		row, err := insertCycle(ctx, tx, insertCycleInput{Trigger: in.Trigger, StartedAt: now, BudgetUSD: budgetMicros})
+		row, err := insertCycle(ctx, tx, insertCycleInput{Trigger: in.Trigger, StartedAt: now, BudgetUSD: budgetMicros, PID: pid, Host: host})
 		if err != nil {
 			return err
 		}

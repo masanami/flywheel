@@ -6,92 +6,130 @@ import (
 	"time"
 )
 
-// reapOrphanCycles は、終わりの記録が無いまま止まった周（ended_at が空）を「中断」で閉じる。
-// 閉じるのは、動いているプロセスが無いと確かめられた周だけ。
-//   - 排他ロックの保持者の周は閉じない（保持者の回収は reclaimStaleLockOrErrLocked が行う）
-//   - 開始が orphanCycleMinAge より新しい周は閉じない（排他を取らない周は run の合間に動いており、run の有無で生死が分からない）
-//   - 終わっていない run が残る周は閉じない（プロセスの生死は run の pid・host で見るため、run を持たない周は下の確認で守る）
-//   - 終わっていない不可逆操作の実行の試行（operation_execution）のプロセスが生きているときは何も閉じない
-//     （排他ロックを取らない周〔op exec〕は自分のプロセスを cycle の行に持たないため、保守側に倒す）
-//
-// 閉じた周の数を返す。
-// orphanCycleMinAge は、中断で閉じる周の開始からの最短の経過時間。排他ロックを取らない個別の操作の周は自分のプロセスを
-// cycle の行に持たず、run の合間にも動いているため、生死を確かめられない。個別の操作が通常終わる時間より十分長く
-// 経った周だけを対象にして、動いている周を閉じないようにする。
+// orphanCycleMinAge は、周を始めたプロセス（pid・host）の記録が無い過去の周を中断で閉じるときの、開始からの最短の経過時間。
+// 記録の無い周は生死を確かめられないので、個別の操作が通常終わる時間より十分長く経った周だけを対象にする。
 const orphanCycleMinAge = 24 * time.Hour
 
-func (s *Store) reapOrphanCycles(ctx context.Context, tx *sql.Tx, now time.Time) (int, error) {
+// findOrphanCycleIDs は、終わりの記録が無いまま止まった周（ended_at が空）のうち、中断で閉じてよいものの ID を昇順で返す。
+// 読むだけで、ストアを書かない（閲覧の口が、閉じる対象があるときだけ書き込みを取るための事前の確かめにも使う）。
+//
+// どの周も、次のどれかに当たれば閉じない。
+//   - 排他ロックの保持者の周（保持者の回収は reclaimStaleLockOrErrLocked が行う）
+//   - 終わっていない run が残る周（run のプロセスの生死は run の回収〔ReapInterruptedRuns〕が見る）
+//
+// そのうえで、周を始めたプロセスの記録（pid・host。スキーマ版 54 から BeginCycle が書く）の有無で分ける。
+//   - 記録のある周: プロセスの生死で判定する。同じホストで pid が生きていれば閉じない。別のホストの周は確かめようが
+//     ないので閉じない（isRunProcessAlive が生きている扱いにする）。同じホストで pid が無ければ閉じる。
+//   - 記録の無い過去の周: 生死が分からないので、開始から orphanCycleMinAge（と排他ロックの回収の閾値の長い方）より
+//     長く経ち、かつ終わっていない不可逆操作の実行の試行（operation_execution）のプロセスが 1 つも生きていないときだけ閉じる
+//     （試行はどの周のものか分からないため、保守側に倒す）。
+func (s *Store) findOrphanCycleIDs(ctx context.Context, tx *sql.Tx, now time.Time) ([]int64, error) {
+	lock, err := loadLockByName(ctx, tx, cycleLockName)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx,
+		`SELECT id, started_at, pid, host FROM cycle c
+		 WHERE ended_at IS NULL
+		   AND NOT EXISTS (SELECT 1 FROM run r WHERE r.cycle_id = c.id AND r.ended_at IS NULL)
+		 ORDER BY id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	type candidate struct {
+		id      int64
+		started time.Time
+		pid     sql.NullInt64
+		host    sql.NullString
+	}
+	var cands []candidate
+	for rows.Next() {
+		var c candidate
+		var startedStr string
+		if err := rows.Scan(&c.id, &startedStr, &c.pid, &c.host); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		if lock != nil && lock.Holder == formatCycleID(c.id) {
+			continue
+		}
+		if c.started, err = parseTimestamp(startedStr); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		cands = append(cands, c)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+
 	threshold := s.lockStaleThreshold()
 	if threshold < orphanCycleMinAge {
 		threshold = orphanCycleMinAge
 	}
+	var (
+		ids         []int64
+		execChecked bool
+		execAlive   bool
+	)
+	for _, c := range cands {
+		if c.pid.Valid {
+			if isRunProcessAlive(c.host.String, c.pid.Int64) {
+				continue
+			}
+			ids = append(ids, c.id)
+			continue
+		}
+		if now.Sub(c.started) <= threshold {
+			continue
+		}
+		if !execChecked {
+			if execAlive, err = anyOpenExecutionAlive(ctx, tx); err != nil {
+				return nil, err
+			}
+			execChecked = true
+		}
+		if execAlive {
+			continue
+		}
+		ids = append(ids, c.id)
+	}
+	return ids, nil
+}
 
-	// 動いている不可逆操作の実行の試行が 1 つでもあれば、どの周のものか分からないので何も閉じない。
-	execRows, err := tx.QueryContext(ctx, `SELECT pid, host FROM operation_execution WHERE ended_at IS NULL`)
+// anyOpenExecutionAlive は、終わっていない不可逆操作の実行の試行のうち、プロセスが生きているものが 1 つでもあるかを返す。
+func anyOpenExecutionAlive(ctx context.Context, tx *sql.Tx) (bool, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT pid, host FROM operation_execution WHERE ended_at IS NULL`)
 	if err != nil {
-		return 0, err
+		return false, err
 	}
 	alive := false
-	for execRows.Next() {
+	for rows.Next() {
 		var pid int64
 		var host string
-		if err := execRows.Scan(&pid, &host); err != nil {
-			_ = execRows.Close()
-			return 0, err
+		if err := rows.Scan(&pid, &host); err != nil {
+			_ = rows.Close()
+			return false, err
 		}
 		if isRunProcessAlive(host, pid) {
 			alive = true
 		}
 	}
-	if err := execRows.Err(); err != nil {
-		_ = execRows.Close()
-		return 0, err
-	}
-	if err := execRows.Close(); err != nil {
-		return 0, err
-	}
-	if alive {
-		return 0, nil
-	}
-
-	lock, err := loadLockByName(ctx, tx, cycleLockName)
-	if err != nil {
-		return 0, err
-	}
-	rows, err := tx.QueryContext(ctx,
-		`SELECT id, started_at FROM cycle c
-		 WHERE ended_at IS NULL
-		   AND NOT EXISTS (SELECT 1 FROM run r WHERE r.cycle_id = c.id AND r.ended_at IS NULL)
-		 ORDER BY id ASC`)
-	if err != nil {
-		return 0, err
-	}
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		var startedStr string
-		if err := rows.Scan(&id, &startedStr); err != nil {
-			_ = rows.Close()
-			return 0, err
-		}
-		if lock != nil && lock.Holder == formatCycleID(id) {
-			continue
-		}
-		started, err := parseTimestamp(startedStr)
-		if err != nil {
-			_ = rows.Close()
-			return 0, err
-		}
-		if now.Sub(started) <= threshold {
-			continue
-		}
-		ids = append(ids, id)
-	}
 	if err := rows.Err(); err != nil {
 		_ = rows.Close()
-		return 0, err
+		return false, err
 	}
-	if err := rows.Close(); err != nil {
+	return alive, rows.Close()
+}
+
+// reapOrphanCycles は、findOrphanCycleIDs が返す周を「中断」で閉じ、閉じた周の数を返す。
+func (s *Store) reapOrphanCycles(ctx context.Context, tx *sql.Tx, now time.Time) (int, error) {
+	ids, err := s.findOrphanCycleIDs(ctx, tx, now)
+	if err != nil {
 		return 0, err
 	}
 	for _, id := range ids {

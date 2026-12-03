@@ -2,7 +2,8 @@ package core
 
 // このファイルは、操作（承認・回答など）が成立した後に、サイクルを始めるかどうかの判定（CheckCycleStart）と、
 // サイクルを始めたきっかけ（trigger）・始めるかどうかの理由の閉じた一覧を持つ。サイクルを始める処理そのものは
-// core の外側（CLI と server）が行う。判定は読み取りだけで、ストアを書かない。
+// core の外側（CLI と server）が行う。判定はストアの状態を読んで決める。書くのは、状態を読む ReadCycleStatus が
+// 終わりの記録が無いまま止まった周（動いているプロセスが無いもの）を中断で閉じることだけ（対象が無ければ書かない）。
 
 import (
 	"context"
@@ -60,7 +61,8 @@ func (s *Store) CountRoundWorkInWorkspace(ctx context.Context, agent *AgentDecla
 	return s.CountRoundWork(ctx, agent, conn)
 }
 
-// CheckCycleStart は、操作が成立した後に、サイクルを始めてよいかを返す（読み取りだけ）。
+// CheckCycleStart は、操作が成立した後に、サイクルを始めてよいかを返す（状態を読むだけ。ただし ReadCycleStatus が、
+// 止まった周があれば中断で閉じる）。
 // 始めてよいときは CycleStartStarted（これから始める、の意味）、そうでなければその理由を返す。
 //   - 宣言の auto_cycle が偽 → disabled
 //   - サイクルの排他を、生きている保持者が持っている → already_running（heartbeat が回収の時間を過ぎた排他は、走っていない扱い。

@@ -152,3 +152,42 @@ func TestReapOrphanCycles_KeepsCycleWhileAnOperationExecutionProcessIsAlive(t *t
 		t.Error("cycle was closed while a live operation execution exists")
 	}
 }
+
+func TestWithdraw_ClosesHoldsFromInProgressToo(t *testing.T) {
+	t.Parallel()
+	s := newStoreForTest(t)
+	fixedActor(t, "alice")
+	c := createAndAdvance(t, s, StatusInProgress)
+	cid, _ := parseChallengeID(c.ID)
+	answeredHoldForTest(t, s, cid)
+
+	if _, err := withdrawForTest(t, s, c.ID, "r"); err != nil {
+		t.Fatal(err)
+	}
+	assertHoldClosedKeepingAnswer(t, s, c.ID)
+}
+
+func TestPrepareWithdraw_ListsEveryHoldItWillClose(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := newStoreForTest(t)
+	fixedActor(t, "alice")
+	c := createAndAdvance(t, s, StatusInProgress)
+	cid, _ := parseChallengeID(c.ID)
+	answeredHoldForTest(t, s, cid)
+	answeredHoldForTest(t, s, cid)
+	if _, err := s.HoldChallenge(ctx, ChannelCLI, c.ID, HoldInput{Question: "open?"}); err != nil {
+		t.Fatal(err)
+	}
+
+	p, err := s.PrepareWithdraw(ctx, c.ID, "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.ClosedHolds) != 3 {
+		t.Fatalf("ClosedHolds = %+v, want 3", p.ClosedHolds)
+	}
+	if !p.ClosedHolds[0].Answered || !p.ClosedHolds[1].Answered || p.ClosedHolds[2].Answered || p.ClosedHolds[2].Question != "open?" {
+		t.Errorf("ClosedHolds = %+v, want two answered then the open one", p.ClosedHolds)
+	}
+}

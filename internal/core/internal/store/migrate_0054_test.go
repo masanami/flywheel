@@ -34,6 +34,16 @@ func TestMigrations_0054_ClosesHoldsOfSettledChallenges(t *testing.T) {
 			return err
 		}
 		_, err = tx.Exec(`INSERT INTO hold (id, challenge_id, question, from_status, raised_at, closed_at) VALUES (4, 1, 'q', 'in_progress', '2026-12-01T00:00:00.000Z', '2026-12-01T02:00:00.000Z')`)
+		if err != nil {
+			return err
+		}
+		// 回答の時刻が課題の更新時刻より後の保留（閉じた時刻を回答より前にしない）。
+		_, err = tx.Exec(`INSERT INTO hold (id, challenge_id, question, from_status, raised_at, answer, answered_at, answered_by) VALUES
+			(5, 2, 'q', 'in_progress', '2026-12-01T00:00:00.000Z', 'a', '2026-12-03T00:00:00.000Z', 'alice')`)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(`INSERT INTO cycle (id, trigger, started_at, budget_usd) VALUES (1, 'cron', '2026-12-01T00:00:00.000Z', 1)`)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -80,5 +90,18 @@ func TestMigrations_0054_ClosesHoldsOfSettledChallenges(t *testing.T) {
 	}
 	if got[4].closedAt.String != "2026-12-01T02:00:00.000Z" || got[4].reason.Valid {
 		t.Errorf("already closed hold changed: %+v", got[4])
+	}
+	if got[5].closedAt.String != "2026-12-03T00:00:00.000Z" || got[5].reason.String != reason {
+		t.Errorf("hold answered after the challenge's update = %+v, want closed at the answer time", got[5])
+	}
+	// 周の記録に pid・host の列が足され、版 54 より前の周は NULL のまま。
+	var pid, host sql.NullString
+	if err := up.Read(ctx, func(tx *sql.Tx) error {
+		return tx.QueryRow(`SELECT pid, host FROM cycle WHERE id = 1`).Scan(&pid, &host)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if pid.Valid || host.Valid {
+		t.Errorf("legacy cycle pid=%v host=%v, want NULL", pid, host)
 	}
 }

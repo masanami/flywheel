@@ -79,8 +79,9 @@ type RunningCycle struct {
 const notIndividualOpFilter = `trigger NOT IN ('run', 'classify --auto', 'plan --auto', 'verify --auto', 'improve', 'learn', '` + ReleaseExecTriggerOpExec + `')`
 
 // ReadCycleStatus はサイクルの排他ロックと周の記録を読んで状態を導く。古いロックの回収・
-// ロックの保持者の周の終了はしない（回収は次の cycle の BeginCycle が行う）。書くのは、終わりの記録が無いまま止まった
-// 古い周（保持者でなく、動いているプロセスが無いもの）を中断で閉じることだけ。
+// ロックの保持者の周の終了・止まった run の回収はしない（回収は次の cycle の BeginCycle が行う）。書くのは、終わりの記録が
+// 無いまま止まった周（保持者でなく、終わっていない run が無く、動いているプロセスが無いもの。findOrphanCycleIDs）を
+// 中断で閉じることだけで、閉じる対象が無ければ書き込みを取らない。
 //
 // state はロックだけで決める。heartbeat_at が閾値（300 秒。BeginCycle の回収と同じ値）以内なら
 // running、より古ければ stale（保持者のプロセスの生死は見ない）、ロックが無ければ idle
@@ -89,18 +90,17 @@ func (s *Store) ReadCycleStatus(ctx context.Context) (*CycleStatus, error) {
 	now := s.currentTime()
 	threshold := s.lockStaleThreshold()
 	out := &CycleStatus{}
-	// 状態を確かめるときに、終わりの記録が無いまま止まった古い周を中断で閉じる（回収は動いているプロセスが無いときだけ）。
-	if err := s.ReapInterruptedRuns(ctx); err != nil {
-		return nil, err
-	}
-	hasOpen := false
+	// 終わりの記録が無いまま止まった周（動いているプロセスが無いもの）を中断で閉じる。閉じる対象があるかを、閉じるときと
+	// 同じ判定（findOrphanCycleIDs）で先に読んで確かめ、対象が無ければ書き込みの口（BEGIN IMMEDIATE）を取らない。
+	var orphans []int64
 	if err := s.db.Read(ctx, func(tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM cycle WHERE ended_at IS NULL AND started_at < ?)`,
-			formatTimestamp(now.Add(-orphanCycleMinAge))).Scan(&hasOpen)
+		ids, err := s.findOrphanCycleIDs(ctx, tx, now)
+		orphans = ids
+		return err
 	}); err != nil {
 		return nil, classifyReadWriteErr(err)
 	}
-	if hasOpen { // 対象が無ければ書き込みの口を取らない
+	if len(orphans) > 0 {
 		if err := s.db.Write(ctx, func(tx *sql.Tx) error {
 			_, err := s.reapOrphanCycles(ctx, tx, now)
 			return err
