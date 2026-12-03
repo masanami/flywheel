@@ -126,7 +126,7 @@ func TestReadCycleStatus_DoesNotWriteWhenNothingToClose(t *testing.T) {
 	locked := make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
-		done <- other.db.Write(context.Background(), func(tx *sql.Tx) error {
+		done <- other.db.Write(context.Background(), func(_ *sql.Tx) error {
 			close(locked)
 			time.Sleep(hold)
 			return nil
