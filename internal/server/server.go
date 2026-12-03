@@ -81,6 +81,7 @@ func newServerWithLauncher(ln net.Listener, workspaces []core.FleetWorkspace, cf
 	// 前の起動が落ちて残った返事と確認を片付ける（ストアの無いワークスペースは飛ばす）。
 	// 待ち受けを始める前（要求を受ける前）に済ませる。
 	s.chat.recoverInterrupted(context.Background())
+	removeStaleChatBins()
 	port := ln.Addr().(*net.TCPAddr).Port
 	s.http = &http.Server{
 		Handler:           s.updateAdmission(newHandler(port, s.fleet, s.checks, s.hub, s.done, cfg, launch, s.chat)),

@@ -150,6 +150,16 @@ type ChatTurn struct {
 	Settings   ChatSettings
 	// Viewing は core が題名を引いた「いま見ているもの」（無ければ nil）。ChatUtterance.Viewing へそのまま渡す。
 	Viewing *ChatViewing
+
+	// before は、この発言が書き換える前の会話の設定と使用量（CancelChatTurn が戻す）。
+	before chatSessionSettingsRow
+}
+
+// chatSessionSettingsRow は、発言のたびに書き換える会話の行の列の値。
+type chatSessionSettingsRow struct {
+	model, effort, actualModel, actualEffort string
+	inputTokens, contextWindow               int64
+	measuredAt                               string
 }
 
 // CurrentChatEngine returns the provider of the open conversation, without
@@ -346,6 +356,11 @@ func (s *Store) PostChatMessageWithEngine(ctx context.Context, text string, view
 		if settings != nil {
 			t.Settings = *settings
 		}
+		b := &t.before
+		if err := tx.QueryRowContext(ctx, `SELECT model, effort, actual_model, actual_effort, context_input_tokens, context_window, usage_measured_at FROM chat_session WHERE id = ?`, sess.ID).
+			Scan(&b.model, &b.effort, &b.actualModel, &b.actualEffort, &b.inputTokens, &b.contextWindow, &b.measuredAt); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE chat_session SET model = ?, effort = ?, actual_model = '', actual_effort = '', context_input_tokens = 0, context_window = 0, usage_measured_at = '' WHERE id = ?`, t.Settings.Model, t.Settings.Effort, sess.ID); err != nil {
 			return err
 		}
@@ -374,6 +389,41 @@ func (s *Store) PostChatMessageWithEngine(ctx context.Context, text string, view
 		return nil, classifyReadWriteErr(err)
 	}
 	return turn, nil
+}
+
+// CancelChatTurn は、実行エンジンを起動できなかった発言を取り消す（PostChatMessage が書いた発言と返事の行を消し、
+// この発言で作った会話は会話ごと消し、続きの会話は設定と使用量を発言の前の値に戻す）。取り消せるのは、返事が
+// 進行中で、本文・道具の一覧・確認がまだ何も無いときだけ（それ以外は ErrValidation で、何も変えない）。
+// turn は PostChatMessage が返した値をそのまま渡す。
+func (s *Store) CancelChatTurn(ctx context.Context, turn *ChatTurn) error {
+	if turn == nil {
+		return ErrValidation
+	}
+	return s.chatWrite(ctx, func(tx *sql.Tx) error {
+		if err := requireReplying(ctx, tx, turn.ReplyMessageID); err != nil {
+			return err
+		}
+		var empty bool
+		if err := tx.QueryRowContext(ctx, `SELECT body = '' AND activity = '[]' AND NOT EXISTS (SELECT 1 FROM chat_prompt WHERE message_id = m.id)
+			FROM chat_message m WHERE id = ?`, turn.ReplyMessageID).Scan(&empty); err != nil {
+			return err
+		}
+		if !empty {
+			return ErrValidation
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM chat_message WHERE session_id = ? AND id IN (?, ?)`,
+			turn.SessionID, turn.OwnerMessageID, turn.ReplyMessageID); err != nil {
+			return err
+		}
+		if turn.NewSession {
+			_, err := tx.ExecContext(ctx, `DELETE FROM chat_session WHERE id = ?`, turn.SessionID)
+			return err
+		}
+		b := turn.before
+		_, err := tx.ExecContext(ctx, `UPDATE chat_session SET model = ?, effort = ?, actual_model = ?, actual_effort = ?, context_input_tokens = ?, context_window = ?, usage_measured_at = ? WHERE id = ?`,
+			b.model, b.effort, b.actualModel, b.actualEffort, b.inputTokens, b.contextWindow, b.measuredAt, turn.SessionID)
+		return err
+	})
 }
 
 // resolveChatViewing は識別を検査し、題名を引いた ChatViewing を返す。何も見ていなければ nil。

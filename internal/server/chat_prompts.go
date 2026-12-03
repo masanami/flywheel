@@ -38,6 +38,9 @@ func chatAnswerHandler(c *chatRunner) http.HandlerFunc {
 		switch {
 		case err == nil:
 			w.WriteHeader(http.StatusNoContent)
+		// 記録できなかった理由に、下の分岐の誤りが包まれていても、送れた答えを知らせる。
+		case errors.Is(err, errChatAnswerNotRecorded):
+			writeError(w, http.StatusInternalServerError, CodeInternalError, err.Error())
 		case errors.As(err, &le):
 			writeError(w, le.Status, le.Code, le.Message)
 		case errors.Is(err, core.ErrChatPromptNotPending), errors.Is(err, errChatAnswerNotSent):

@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"reflect"
 	"testing"
+	"time"
 )
 
 // このファイルは、サーバがプロセスの寿命のために使う core の口の試験（実ストア）。
@@ -37,35 +39,96 @@ func TestChat_HasInterruptedChat(t *testing.T) {
 	want(false)
 }
 
-func TestChat_RecordDeniedChatPromptOnTheLastReply(t *testing.T) {
+// 断った確認は、指定した返事の行に付く。後から次の返事の行ができていても、そちらには付かない。
+func TestChat_RecordDeniedChatPromptOnTheGivenReply(t *testing.T) {
 	t.Parallel()
 	s, _ := newWorkspaceStore(t)
 	ctx := context.Background()
 	first := mustPost(t, s, "1", nil)
 	must(t, s.FinishChatReplyWithTotal(ctx, first.ReplyMessageID, ChatStateDone, nil))
 	second := mustPost(t, s, "2", nil)
-	must(t, s.FinishChatReplyWithTotal(ctx, second.ReplyMessageID, ChatStateDone, nil))
 
 	permission := ChatPromptRequest{RequestID: "r1", Kind: ChatPromptPermission, Tool: "Bash", Target: "rm x"}
 	question := ChatPromptRequest{RequestID: "r2", Kind: ChatPromptQuestion, Tool: "AskUserQuestion", Questions: []ChatQuestion{{Question: "どちら?", Options: []ChatQuestionOption{}}}}
 	for _, req := range []ChatPromptRequest{permission, question} {
-		must(t, s.RecordDeniedChatPrompt(ctx, first.SessionID, req, "後で"))
+		must(t, s.RecordDeniedChatPrompt(ctx, first.ReplyMessageID, req, "後で"))
 	}
 	chat, err := s.ReadChat(ctx)
 	must(t, err)
-	last := chat.Messages[len(chat.Messages)-1]
-	if last.ID != second.ReplyMessageID || len(last.Prompts) != 2 || len(chat.Messages[1].Prompts) != 0 {
+	old, newest := chat.Messages[1], chat.Messages[3]
+	if old.ID != first.ReplyMessageID || len(old.Prompts) != 2 || newest.ID != second.ReplyMessageID || len(newest.Prompts) != 0 {
 		t.Fatalf("prompts = %+v", chat.Messages)
 	}
-	for _, p := range last.Prompts {
+	for _, p := range old.Prompts {
 		if p.State != ChatPromptDenied || p.AnsweredAt == nil || p.Answer == nil || p.Answer.Decision != ChatDecisionDeny || p.Answer.Message != "後で" {
 			t.Errorf("prompt = %+v", p)
 		}
 	}
-	if err := s.RecordDeniedChatPrompt(ctx, 999, permission, "x"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("unknown session = %v, want ErrNotFound", err)
+	for _, id := range []int64{999, first.OwnerMessageID} {
+		if err := s.RecordDeniedChatPrompt(ctx, id, permission, "x"); !errors.Is(err, ErrNotFound) {
+			t.Errorf("message %d = %v, want ErrNotFound", id, err)
+		}
 	}
-	if err := s.RecordDeniedChatPrompt(ctx, first.SessionID, ChatPromptRequest{}, "x"); !errors.Is(err, ErrValidation) {
+	if err := s.RecordDeniedChatPrompt(ctx, first.ReplyMessageID, ChatPromptRequest{}, "x"); !errors.Is(err, ErrValidation) {
 		t.Errorf("invalid request = %v, want ErrValidation", err)
+	}
+}
+
+// 取り消した発言は、発言と返事の行を残さない。この発言で作った会話も残さない。
+func TestChat_CancelChatTurnRemovesTheNewSession(t *testing.T) {
+	t.Parallel()
+	s, _ := newWorkspaceStore(t)
+	ctx := context.Background()
+	turn := mustPost(t, s, "1", nil)
+	must(t, s.CancelChatTurn(ctx, turn))
+	chat, err := s.ReadChat(ctx)
+	must(t, err)
+	if chat.Session != nil || len(chat.Messages) != 0 {
+		t.Fatalf("chat = %+v", chat)
+	}
+	if list, err := s.ListChatSessions(ctx, nil); err != nil || len(list) != 0 {
+		t.Fatalf("sessions = %+v (%v)", list, err)
+	}
+}
+
+// 続きの会話の発言を取り消すと、会話の設定と使用量は発言の前の値に戻る。
+func TestChat_CancelChatTurnRestoresTheSession(t *testing.T) {
+	t.Parallel()
+	s, _ := newWorkspaceStore(t)
+	ctx := context.Background()
+	first, err := s.PostChatMessageWithSettings(ctx, "1", nil, &ChatSettings{Model: "sonnet", Effort: "low"})
+	must(t, err)
+	usage := &ChatUsage{Model: "sonnet", Effort: "low", InputTokens: 10, ContextWindow: 100, MeasuredAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}
+	must(t, s.FinishChatReplyWithUsage(ctx, first.ReplyMessageID, ChatStateDone, nil, usage))
+	before, err := s.ReadChat(ctx)
+	must(t, err)
+	second, err := s.PostChatMessageWithSettings(ctx, "2", nil, &ChatSettings{Model: "opus", Effort: "high"})
+	must(t, err)
+	must(t, s.CancelChatTurn(ctx, second))
+	after, err := s.ReadChat(ctx)
+	must(t, err)
+	if !reflect.DeepEqual(before, after) {
+		t.Fatalf("after = %+v (session %+v), want %+v (session %+v)", after, after.Session, before, before.Session)
+	}
+}
+
+// 返事に何か書かれた後や、終わった後の発言は取り消せない。
+func TestChat_CancelChatTurnRefusesAReplyWithContent(t *testing.T) {
+	t.Parallel()
+	s, _ := newWorkspaceStore(t)
+	ctx := context.Background()
+	turn := mustPost(t, s, "1", nil)
+	must(t, s.AppendChatSpeech(ctx, turn.ReplyMessageID, "途中"))
+	if err := s.CancelChatTurn(ctx, turn); !errors.Is(err, ErrValidation) {
+		t.Errorf("with speech = %v", err)
+	}
+	must(t, s.FinishChatReplyWithTotal(ctx, turn.ReplyMessageID, ChatStateDone, nil))
+	if err := s.CancelChatTurn(ctx, turn); !errors.Is(err, ErrValidation) {
+		t.Errorf("finished = %v", err)
+	}
+	chat, err := s.ReadChat(ctx)
+	must(t, err)
+	if len(chat.Messages) != 2 {
+		t.Errorf("messages = %+v", chat.Messages)
 	}
 }
