@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // このファイルは、下書きづくりの保留を作る口（理由・問いの文・選択肢を組み立てて、保留と記録を 1 つの書き込みで書く）を持つ。
@@ -30,6 +31,21 @@ var specDraftOptionLabels = map[string]string{
 
 // maxSpecStepSummaryRunes は、保留の問いの文に載せる、失敗したステップの要約の文字数の上限。
 const maxSpecStepSummaryRunes = 500
+
+// specStepSummaryElision は、上限を超えた要約の中ほどを省いた所に置く印。
+const specStepSummaryElision = "…"
+
+// truncateKeepingEnds は s を n 文字以内にする。超えるときは中ほどを省いて印を置き、先頭と末尾を残す
+// （要約は末尾に結論〔例: 要る権限〕を書くことが多く、先頭だけを残すと結論が切れて見えないため）。
+func truncateKeepingEnds(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	keep := n - utf8.RuneCountInString(specStepSummaryElision)
+	head := keep - keep/2
+	return string(r[:head]) + specStepSummaryElision + string(r[len(r)-keep/2:])
+}
 
 // specDraftHold は作る下書きづくりの保留の中身。
 type specDraftHold struct {
@@ -73,7 +89,7 @@ func (f specDraftFailedStep) lines() string {
 	}
 	out := fmt.Sprintf("失敗したステップ: %s（結果 %s）", line(f.Step), outcome)
 	// ほかの結果では、要約は前に終わったステップのもの。
-	if summary, _ := truncateRunes(line(f.Summary), maxSpecStepSummaryRunes); f.Outcome == flowOutcomeFailure && summary != "" {
+	if summary := truncateKeepingEnds(line(f.Summary), maxSpecStepSummaryRunes); f.Outcome == flowOutcomeFailure && summary != "" {
 		out += "\nステップの要約: " + summary
 	}
 	return out
