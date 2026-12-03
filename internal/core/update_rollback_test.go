@@ -157,8 +157,12 @@ func TestMigrateOrRollback_OneFailureRestoresEveryStoreAndTheOldExecutable(t *te
 				t.Fatalf("%s%s remains after restore (err=%v)", ws.Name, suffix, err)
 			}
 		}
-		if info, err := os.Stat(db); err != nil || info.Mode() != modes[ws.Path] {
-			t.Fatalf("%s mode after restore = %v, %v; want %v", ws.Name, info.Mode(), err, modes[ws.Path])
+		info, err := os.Stat(db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode() != modes[ws.Path] {
+			t.Fatalf("%s mode after restore = %v; want %v", ws.Name, info.Mode(), modes[ws.Path])
 		}
 	}
 	if _, err := RestoreUpdateFleet(frozen); err != nil {
@@ -301,9 +305,12 @@ func TestMigrateWorkspaceUnderLease_UpdateLeaseTakesNoWorkspaceBackup(t *testing
 		t.Fatalf("schema = %d, %v; want %d", v, err, latest)
 	}
 
-	other := closedStoreAtSchema(t, t.TempDir(), latest-1)
-	if res, err := MigrateWorkspaceUnderLease(ctx, other.Path, nil); err != nil || res.Backup == "" {
-		t.Fatalf("migrate without the update lease = %+v, %v; want a workspace backup", res, err)
+	// 更新が自分で取った排他（受け継いだものでない）と、排他なしでは控えを取る。
+	for _, l := range []*InstallationLease{lease, nil} {
+		other := closedStoreAtSchema(t, t.TempDir(), latest-1)
+		if res, err := MigrateWorkspaceUnderLease(ctx, other.Path, l); err != nil || res.Backup == "" {
+			t.Fatalf("migrate under lease %v = %+v, %v; want a workspace backup", l, res, err)
+		}
 	}
 }
 

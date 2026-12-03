@@ -468,21 +468,29 @@ func manualRecovery(record *InstalledUpdate, restoreBinary bool) string {
 // a stale WAL must never be applied to the restored image. The existing file is
 // truncated and rewritten in place (not replaced by a rename) so its device,
 // inode and permissions stay the same: a stopped server records the inode of
-// the database it served and refuses to restart if it changed.
+// the database it served and refuses to restart if it changed. Rewriting in
+// place is not atomic: if this fails or the process dies part way, the store is
+// unusable until the backup is copied back by hand (manualRecovery, which the
+// failed rollback prints; the backup and update.json stay in the record).
 func restoreUpdateStore(ctx context.Context, ws UpdateWorkspaceBackup) error {
-	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
-		if err := os.Remove(ws.Database + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-	}
+	// Open both files before touching anything, so a missing backup or an
+	// unwritable database leaves the migrated store and its -wal/-journal intact.
 	in, err := os.Open(ws.Backup)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = in.Close() }()
-	out, err := os.OpenFile(ws.Database, os.O_WRONLY|os.O_TRUNC, 0)
+	out, err := os.OpenFile(ws.Database, os.O_WRONLY, 0)
 	if err != nil {
 		return err
+	}
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		if err := os.Remove(ws.Database + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return errors.Join(err, out.Close())
+		}
+	}
+	if err := out.Truncate(0); err != nil {
+		return errors.Join(err, out.Close())
 	}
 	_, copyErr := io.Copy(out, in)
 	if err := errors.Join(copyErr, out.Sync(), out.Close()); err != nil {
