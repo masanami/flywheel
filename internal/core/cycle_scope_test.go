@@ -245,6 +245,9 @@ func TestCycleScopeOutsideObservationContinues(t *testing.T) {
 	if err != nil || w.Active != 1 {
 		t.Fatalf("work=%+v err=%v", w, err)
 	}
+	if work, err := f.s.CountCycleWork(ctx, f.agent, f.conn); err != nil || work.Stages.Run == 0 {
+		t.Fatalf("start work=%+v err=%v", work, err)
+	}
 	f.client.resumeOut = contractOut(ContractStateRunning, nil, nil)
 	r := poll()
 	if len(r) != 1 || r[0].State != ContractStateRunning || len(f.client.resumes) != 1 {
@@ -375,5 +378,106 @@ func TestCycleScopeExclusiveCycle(t *testing.T) {
 	}
 	if len(inv.judgments()) != 0 {
 		t.Fatalf("judgments=%v", inv.judgments())
+	}
+}
+
+func TestCycleScopeReleaseReadsButDoesNotLandOutside(t *testing.T) {
+	ctx := context.Background()
+	f := newLandFixture(t)
+	ch := mustCreateChallenge(t, f.s, "selected")
+	if _, err := f.s.SetCycleScope(ctx, []string{ch.ID}, false); err != nil {
+		t.Fatal(err)
+	}
+	scoped, err := f.s.cycleScopedContext(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.queueReview()
+	before := len(f.client.statuses)
+	res, err := f.s.ExecuteReleases(scoped, []string{"OP-1"}, ReleaseExecOptions{
+		Checks: f.fake, Connectors: f.conn, Agent: f.agent, Contract: f.client, Trigger: ReleaseExecTriggerOpExec,
+	})
+	if err != nil || len(res.Items) != 1 || res.Items[0].Result != ExecutionResultWaitingDelegate {
+		t.Fatalf("result=%+v err=%v", res, err)
+	}
+	if len(f.client.statuses) != before+1 || len(f.client.resumes) != 0 || f.opState(t) != "approved" {
+		t.Fatalf("statuses=%v resumes=%v state=%s", f.client.statuses, f.client.resumes, f.opState(t))
+	}
+}
+
+func TestCycleScopeCycleBudget(t *testing.T) {
+	f := newRoundsFixture(t)
+	if _, err := f.s.SetCycleScope(context.Background(), []string{f.cid}, false); err != nil {
+		t.Fatal(err)
+	}
+	f.startOut(contractOut(ContractStateRunning, nil, nil))
+	f.reads(contractOut(ContractStateRunning, nil, nil), reviewWaitOut(), reviewWaitOut())
+	f.verdicts = []string{"not_met", "met"}
+	f.agent.CycleBudgetUSD = 300
+	f.agent.JudgmentBudgetUSD.J5 = 299.8
+	res := f.runCycle(t, f.input(f.invoker(t)))
+	if res.Cycle.EndReason != CycleEndBudget || res.Cycle.Result != CycleResultCompleted || f.cancels() != 0 {
+		t.Fatalf("cycle=%+v cancels=%d", res.Cycle, f.cancels())
+	}
+}
+
+func TestCycleScopeLearnUsesLastRound(t *testing.T) {
+	ctx := context.Background()
+	f := newCycleFixture(t)
+	learn := newJ6FixtureOn(t, f.s)
+	a := learn.challenge(t, StatusDone)
+	b := learn.challenge(t, StatusDone)
+	learn.occ(t, a, "plan_rejected", "bad", nil)
+	learn.occ(t, b, "plan_rejected", "bad", nil)
+	first := f.create(t, "first-round")
+	next := f.create(t, "next-round")
+	if _, err := f.s.SetCycleScope(ctx, []string{a, first.ID}, false); err != nil {
+		t.Fatal(err)
+	}
+	inv := mineThenPlanInvoker(t)
+	base := inv.handle
+	changed := false
+	inv.handle = func(call cycleCall) JudgmentLaunchOutput {
+		if call.Judgment == JudgmentJ1 && !changed {
+			changed = true
+			if _, err := f.s.SetCycleScope(ctx, []string{b, next.ID}, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if call.Judgment == JudgmentJ6 {
+			return j6Out(nil, nil, nil, nil)
+		}
+		return base(call)
+	}
+	res := f.run(t, f.input(inv))
+	if res.Cycle.Rounds < 2 || res.Cycle.EndReason != CycleEndSettled {
+		t.Fatalf("cycle=%+v", res.Cycle)
+	}
+	phase := phaseOfResult(t, res, CyclePhaseLearn)
+	if phase.Skipped {
+		t.Fatal("learning was skipped")
+	}
+	// The learning run records its challenge in the store, independent of prompt text.
+	bid, _ := parseChallengeID(b)
+	if err := f.s.db.Read(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `SELECT challenge_id FROM run WHERE kind='judgment' AND judgment='J6'`)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rows.Close() }()
+		var ids []int64
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			ids = append(ids, id)
+		}
+		if !reflect.DeepEqual(ids, []int64{bid}) {
+			t.Fatalf("learn ids=%v want=%d", ids, bid)
+		}
+		return rows.Err()
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

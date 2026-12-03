@@ -47,6 +47,9 @@ it("消失・完了・取り下げを除いて保存し、状態と除外理由�
   const mock = createMockApi(new MockStore(), { latencyMs: 0 });
   const { challenges } = await mock.challenges("beta");
   const base = challenges[0];
+  const activeChallenge = challenges[1];
+  if (!base || !activeChallenge)
+    throw new Error("課題の試験データがありません");
   const items = [
     ...challenges,
     {
@@ -102,7 +105,7 @@ it("消失・完了・取り下げを除いて保存し、状態と除外理由�
   expect(screen.getByRole("checkbox", { name: /C-99.*消失/ })).toBeChecked();
   expect(screen.getByRole("button", { name: "絞り込みを保存" })).toBeDisabled();
   const active = screen.getByRole("checkbox", { name: /C-2 デプロイ/ });
-  expect(active.parentElement).toHaveTextContent(challenges[1].status_label);
+  expect(active.parentElement).toHaveTextContent(activeChallenge.status_label);
   fireEvent.click(active);
   fireEvent.click(screen.getByRole("button", { name: "絞り込みを保存" }));
   expect(save).toHaveBeenCalledWith("beta", ["C-2"], false);
