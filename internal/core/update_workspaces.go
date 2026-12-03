@@ -160,18 +160,15 @@ func RestoreUpdateFleet(frozen []FrozenUpdateWorkspace) ([]FleetWorkspace, error
 }
 
 // HasOldUpdateWorkspaces reports, read-only, whether any of the workspaces
-// has a store older than currentSchema (a same-build update then migrates
-// it). It fails like the update preflight for unfinished work or a missing
-// or too-new store.
-func HasOldUpdateWorkspaces(ctx context.Context, workspaces []FleetWorkspace, currentSchema int) (bool, error) {
-	found, err := inspectUpdateWorkspaces(ctx, workspaces, currentSchema)
-	if err != nil {
-		return false, err
-	}
-	for _, ws := range found {
-		if ws.SchemaVersion < currentSchema {
-			return true, nil
+// has a store older than currentSchema (a same-build update then migrates it).
+// It only reads schema versions: unfinished work and missing stores are
+// judged by the update itself under the lease, only when migration is needed.
+func HasOldUpdateWorkspaces(ctx context.Context, workspaces []FleetWorkspace, currentSchema int) bool {
+	for _, ws := range workspaces {
+		v, err := store.ReadSchemaVersion(ctx, storeDBPath(ws.Path))
+		if err == nil && v < currentSchema {
+			return true
 		}
 	}
-	return false, nil
+	return false
 }

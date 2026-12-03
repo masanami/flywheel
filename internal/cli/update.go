@@ -82,11 +82,7 @@ func runUpdate(a Args) (any, error) {
 		if err != nil {
 			return nil, updateCLIError(err)
 		}
-		old, err := core.HasOldUpdateWorkspaces(ctx, known, current.SchemaVersion)
-		if err != nil {
-			return nil, updateCLIError(err)
-		}
-		if !old {
+		if !core.HasOldUpdateWorkspaces(ctx, known, current.SchemaVersion) {
 			text += "稼働中のバイナリ・ワークスペースは変更していません。\n"
 			return textOutput{json: result, text: text}, nil
 		}
