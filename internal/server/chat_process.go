@@ -16,9 +16,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/masanami/flywheel/internal/core"
@@ -31,6 +35,8 @@ const (
 	chatStopWait = 10 * time.Second
 	// chatAnswerWait は、実行エンジンへ答えを書くのを待つ上限。
 	chatAnswerWait = 10 * time.Second
+	// chatBinPrefix は PATH 用の一時のディレクトリの名前の先頭。後ろに、作ったサーバのプロセス ID と "-" が続く。
+	chatBinPrefix = "flywheel-chat-"
 	// chatWriteAttempts と chatWriteRetryWait は、書けなかった書き込みをやり直す回数と間。
 	chatWriteAttempts  = 5
 	chatWriteRetryWait = 100 * time.Millisecond
@@ -55,6 +61,10 @@ type chatRunner struct {
 	// agents はワークスペースの名前ごとの状態。
 	agents  map[string]*chatAgent
 	closing bool
+	// logf はサーバのログ（テストが差し替える）。
+	logf func(format string, args ...any)
+	// beforeRedeliver は、送り直しが a.op を取る前に呼ぶ（テストが窓に操作を差し込む。nil なら呼ばない）。
+	beforeRedeliver func()
 }
 
 // chatAgent はエージェント（ワークスペース）1 つの状態。動いているプロセスは高々 1 つ。
@@ -81,6 +91,15 @@ type chatProcess struct {
 
 	// replyID は進行中の返事の行の ID（返事の合間は 0）。
 	replyID int64
+	// lastReplyID は、このプロセスへ最後に渡した返事の行の ID（返事の合間の断りを記録する行）。
+	lastReplyID int64
+	// reused は、進行中の返事の発言を、前の返事を終えたプロセスへ送ったか。gotOutput は、その発言の後に実行エンジン
+	// の出力の行を 1 行でも読んだか（途中の分にならない行も含む。OutputAfterSend で知る）。どちらでもないまま終わったら、utterance を inv で起動した新しいプロセスへ送り直す。
+	reused    bool
+	gotOutput bool
+	utterance core.ChatUtterance
+	inv       core.ChatConversationInvoker
+	workDir   string
 	// stopping は、サーバが自分で止めているか（返事の途中なら stopped にする）。
 	stopping bool
 	// exited は、プロセスが終わったか。
@@ -95,6 +114,7 @@ func newChatRunner(fleet *Fleet) *chatRunner {
 		fleet:      fleet,
 		executable: os.Executable,
 		idle:       chatIdleTimeout,
+		logf:       log.Printf,
 		afterFunc: func(d time.Duration, f func()) func() {
 			t := time.AfterFunc(d, f)
 			return func() { t.Stop() }
@@ -163,7 +183,8 @@ func (c *chatRunner) deliver(a *chatAgent, name, workDir string, inv core.ChatCo
 	if p != nil && p.engineSession == turn.EngineSession && !p.stopping && !p.exited && !reset {
 		p.settings = turn.Settings
 		p.disarmIdleLocked()
-		p.replyID = turn.ReplyMessageID
+		p.replyID, p.lastReplyID = turn.ReplyMessageID, turn.ReplyMessageID
+		p.reused, p.gotOutput, p.utterance, p.inv, p.workDir = true, false, u, inv, workDir
 		a.mu.Unlock()
 		go sendUtterance(p.conv, u)
 		return nil
@@ -195,6 +216,55 @@ func sendUtterance(conv core.ChatConversation, u core.ChatUtterance) {
 	}
 }
 
+// redeliver は、前の返事の後に終わりかけていたプロセス p へ送った発言を、新しいプロセスを起動して送り直す。
+// 送り直すのは 1 回だけ（新しいプロセスの終わりは failed になる）。
+func (c *chatRunner) redeliver(a *chatAgent, p *chatProcess, replyID int64) {
+	if c.beforeRedeliver != nil {
+		c.beforeRedeliver()
+	}
+	a.op.Lock()
+	defer a.op.Unlock()
+	a.mu.Lock()
+	live := a.proc == p && !p.stopping
+	u, inv, workDir, settings := p.utterance, p.inv, p.workDir, p.settings
+	a.mu.Unlock()
+	finish := func(state core.ChatMessageState) {
+		c.finishReply(a, p.name, replyID, state, nil)
+		a.mu.Lock()
+		if a.proc == p {
+			a.proc = nil
+		}
+		a.mu.Unlock()
+	}
+	if !live || c.isClosing() {
+		finish(core.ChatStateStopped)
+		return
+	}
+	var chat *core.Chat
+	var err error
+	c.withStore(p.name, func(st *core.Store) { chat, err = st.ReadChat(context.Background()) })
+	if err != nil || chat == nil || chat.Session == nil || chat.Session.ID != p.sessionID || !chat.Replying {
+		finish(core.ChatStateFailed) // 返事がもう終わっていれば、何も変わらない
+		return
+	}
+	a.mu.Lock()
+	a.proc = nil
+	a.mu.Unlock()
+	next, err := c.start(a, p.name, workDir, inv, &core.ChatTurn{
+		SessionID: p.sessionID, EngineSession: p.engineSession, Engine: chat.Session.Engine,
+		Resume: chat.Session.EngineStarted, Settings: settings, ReplyMessageID: replyID,
+	})
+	if err != nil {
+		state := core.ChatStateFailed
+		if errors.Is(err, core.ErrChatTranscriptUnavailable) {
+			state = core.ChatStateSessionLost
+		}
+		c.finishReply(a, p.name, replyID, state, nil)
+		return
+	}
+	go sendUtterance(next.conv, u)
+}
+
 // start は会話のプロセスを起動する。呼び出し元は a.op を持ち、動いているプロセスは無い。
 func (c *chatRunner) start(a *chatAgent, name, workDir string, inv core.ChatConversationInvoker, turn *core.ChatTurn) (*chatProcess, error) {
 	binDir, cleanup, err := c.prepareChatBin()
@@ -203,7 +273,7 @@ func (c *chatRunner) start(a *chatAgent, name, workDir string, inv core.ChatConv
 	}
 	p := &chatProcess{
 		name: name, sessionID: turn.SessionID, engineSession: turn.EngineSession, settings: turn.Settings,
-		ready: make(chan struct{}), cleanup: cleanup, replyID: turn.ReplyMessageID,
+		ready: make(chan struct{}), cleanup: cleanup, replyID: turn.ReplyMessageID, lastReplyID: turn.ReplyMessageID,
 	}
 	// 途中の分は起動が戻る前にも届きうるので、先に登録する。
 	a.mu.Lock()
@@ -258,8 +328,15 @@ func (c *chatRunner) events(a *chatAgent, p *chatProcess) core.ChatConversationE
 	// write は進行中の返事があるときだけ書く。ストアが混んでいる（ErrStoreBusy）ときだけ、短く間を置いてやり直す
 	// （ほかの誤りはやり直さない）。実行エンジンは途中の分を 1 つずつ呼ぶので、やり直しの間に次の分は書かれず、
 	// 順は崩れない。
+	// heard は、発言の後に実行エンジンの出力の行を読んだこと（途中の分を含む）を覚える。
+	heard := func() {
+		a.mu.Lock()
+		p.gotOutput = true
+		a.mu.Unlock()
+	}
 	write := func(fn func(st *core.Store, replyID int64) error) {
 		a.mu.Lock()
+		p.gotOutput = true
 		replyID := p.replyID
 		a.mu.Unlock()
 		if replyID == 0 {
@@ -269,6 +346,7 @@ func (c *chatRunner) events(a *chatAgent, p *chatProcess) core.ChatConversationE
 	}
 	return core.ChatConversationEvents{
 		Started: func() {
+			heard()
 			_ = c.writeWithRetry(p.name, func(st *core.Store) error { return st.MarkChatEngineStarted(bg, p.sessionID) })
 		},
 		Speech: func(text string) {
@@ -280,20 +358,26 @@ func (c *chatRunner) events(a *chatAgent, p *chatProcess) core.ChatConversationE
 		ToolFinished: func(toolUseID string, ok bool) {
 			write(func(st *core.Store, id int64) error { return st.FinishChatTool(bg, id, toolUseID, ok) })
 		},
-		Prompt:          func(req core.ChatPromptRequest) { c.prompt(a, p, req) },
+		Prompt: func(req core.ChatPromptRequest) {
+			heard()
+			c.prompt(a, p, req)
+		},
 		PromptCancelled: func(requestID string) { c.promptCancelled(a, p, requestID) },
 		ReplyEnded: func(end core.ChatReplyEnd) {
+			heard()
 			c.replyEnded(a, p, end)
 		},
-		Exited: func(core.ChatExit) { c.exited(a, p) },
+		Exited:          func(core.ChatExit) { c.exited(a, p) },
+		OutputAfterSend: heard,
 	}
 }
 
 // prompt は確認を受ける。進行中の返事があれば、答えを待つ確認として記録する。返事の合間なら、断る答えを返して、
-// 会話の最後の返事の行に断った確認として記録する。
+// 確認が届いた時点で最後だった返事の行に断った確認として記録する（記録するまでの間に次の返事の行ができても、
+// そちらには付けない）。
 func (c *chatRunner) prompt(a *chatAgent, p *chatProcess, req core.ChatPromptRequest) {
 	a.mu.Lock()
-	replyID := p.replyID
+	replyID, lastReplyID := p.replyID, p.lastReplyID
 	a.mu.Unlock()
 	if replyID != 0 {
 		err := c.writeWithRetry(p.name, func(st *core.Store) error {
@@ -302,7 +386,18 @@ func (c *chatRunner) prompt(a *chatAgent, p *chatProcess, req core.ChatPromptReq
 		})
 		if err != nil {
 			// 記録できない確認には画面から答えられないので、断って実行エンジンを待たせない。
-			_ = deny(p, req)
+			if derr := deny(p, req); derr != nil {
+				// 断ることもできなければ、返事が進行中のまま残らないようにプロセスを止める（返事は failed になる）。
+				// 途中の分を受ける関数の中からは Stop を呼べないので、別に呼ぶ。
+				go func() {
+					<-p.ready
+					if p.conv != nil {
+						ctx, cancel := context.WithTimeout(context.Background(), chatStopWait)
+						defer cancel()
+						_ = p.conv.Stop(ctx)
+					}
+				}()
+			}
 		}
 		return
 	}
@@ -310,7 +405,7 @@ func (c *chatRunner) prompt(a *chatAgent, p *chatProcess, req core.ChatPromptReq
 		return // 送れなかった答えは記録しない
 	}
 	_ = c.writeWithRetry(p.name, func(st *core.Store) error {
-		return st.RecordDeniedChatPrompt(context.Background(), p.sessionID, req, chatBetweenRepliesDenyMessage)
+		return st.RecordDeniedChatPrompt(context.Background(), lastReplyID, req, chatBetweenRepliesDenyMessage)
 	})
 }
 
@@ -456,13 +551,22 @@ func (c *chatRunner) replyEnded(a *chatAgent, p *chatProcess, end core.ChatReply
 }
 
 // exited はプロセスの終わり。返事の途中なら failed（サーバが止めた分は stopped）にする。返事の合間の終わりは
-// 何も記録しない。
+// 何も記録しない。ただし、前の返事を終えたプロセスへ発言を送った後、途中の分が何も届かないまま終わったときは、
+// 発言が読まれる前に終わりかけていたとみなし、返事を失敗にせず新しいプロセスへ送り直す。
 func (c *chatRunner) exited(a *chatAgent, p *chatProcess) {
+	closing := c.isClosing()
 	a.mu.Lock()
 	replyID, stopping := p.replyID, p.stopping
-	p.replyID, p.exited = 0, true
+	p.exited = true
 	p.disarmIdleLocked()
+	resend := replyID != 0 && !stopping && !closing && p.reused && !p.gotOutput
 	a.mu.Unlock()
+	if resend {
+		p.cleanup()
+		// 途中の分を受ける関数の中では op を取らない。p は登録したままにして、送り直す側が置き換える。
+		go c.redeliver(a, p, replyID)
+		return
+	}
 	if replyID != 0 {
 		state := core.ChatStateFailed
 		if stopping {
@@ -471,8 +575,12 @@ func (c *chatRunner) exited(a *chatAgent, p *chatProcess) {
 		c.finishReply(a, p.name, replyID, state, nil)
 	}
 	p.cleanup()
-	// 終わりを記録してから外す（外した後は、次の発言が新しいプロセスを起動する）。
+	// 終わりを記録してから返事の行を手放して外す（記録の前に手放すと、サーバの停止が記録を待たずにストアを閉じる。
+	// 外した後は、次の発言が新しいプロセスを起動する）。
 	a.mu.Lock()
+	if p.replyID == replyID {
+		p.replyID = 0
+	}
 	if a.proc == p {
 		a.proc = nil
 	}
@@ -558,10 +666,15 @@ func (c *chatRunner) stopAll() {
 			defer wg.Done()
 			a.op.Lock()
 			defer a.op.Unlock()
+			// 返事の行は止める前に控える（止めた後は、発言を送り直す前の返事の終わりを記録する者がいない）。
+			rp, replyID := a.replying()
 			if p := a.current(); p != nil {
 				ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 				defer cancel()
 				_ = c.stopProcess(ctx, a, p)
+			}
+			if replyID != 0 {
+				c.finishReply(a, rp.name, replyID, core.ChatStateStopped, nil)
 			}
 		}()
 	}
@@ -571,6 +684,21 @@ func (c *chatRunner) stopAll() {
 	select {
 	case <-waited:
 	case <-time.After(shutdownTimeout):
+	}
+	// 実行エンジンの出力を読み切るまでの時間は、この待ちより長くなりうる。終わりがまだ記録されていない返事は、
+	// ストアを閉じる前にここで stopped にする。
+	for _, a := range agents {
+		a.mu.Lock()
+		p := a.proc
+		var replyID int64
+		if p != nil {
+			p.stopping = true
+			replyID = p.replyID
+		}
+		a.mu.Unlock()
+		if replyID != 0 {
+			c.finishReply(a, p.name, replyID, core.ChatStateStopped, nil)
+		}
 	}
 }
 
@@ -591,7 +719,7 @@ func (c *chatRunner) prepareChatBin() (string, func(), error) {
 	if err != nil {
 		return "", nil, err
 	}
-	dir, err := os.MkdirTemp("", "flywheel-chat-")
+	dir, err := os.MkdirTemp("", chatBinPrefix+strconv.Itoa(os.Getpid())+"-")
 	if err != nil {
 		return "", nil, err
 	}
@@ -601,4 +729,28 @@ func (c *chatRunner) prepareChatBin() (string, func(), error) {
 		return "", nil, err
 	}
 	return dir, remove, nil
+}
+
+// removeStaleChatBins は、強制終了したサーバが残した PATH 用の一時のディレクトリを消す起動の片付け。消すのは、
+// 名前のプロセス ID のプロセスがもう無いものだけ（動いているほかのサーバの分は残す）。
+func removeStaleChatBins() {
+	tmp := os.TempDir()
+	entries, err := os.ReadDir(tmp)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		rest, ok := strings.CutPrefix(e.Name(), chatBinPrefix)
+		if !ok || !e.IsDir() {
+			continue
+		}
+		owner, _, ok := strings.Cut(rest, "-")
+		pid, err := strconv.Atoi(owner)
+		if !ok || err != nil || pid <= 0 {
+			continue
+		}
+		if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+			_ = os.RemoveAll(filepath.Join(tmp, e.Name()))
+		}
+	}
 }
