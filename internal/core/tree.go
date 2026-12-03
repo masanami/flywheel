@@ -180,6 +180,7 @@ type TreeChallenge struct {
 	// CostUSD は課題の実行の記録（判断点と委譲。前の版の計画のタスクに付いた実行も含む）の費用の合計。
 	CostUSD float64
 	// BudgetUSD は GetPlanView の BudgetUSD と同じ規則で決めた予算の見込み（決められないとき・計画が無いとき nil）。
+	// 計画の承認待ちのときは承認を待つ最新の版の、ほかはツリーに出す版（Tasks と同じ版）の見込み。
 	BudgetUSD     *float64
 	FollowupsOpen int
 	Dependencies  []TreeDependency
@@ -438,7 +439,7 @@ func scanPairs(ctx context.Context, tx *sql.Tx, query string, put func(k, v int6
 }
 
 // fillTreeTasks は課題 cid の計画から、tasks（progress を含む）・tasks_total・tasks_done・課題の progress・budget_usd・uses_integration を n へ入れる。
-// budget_usd は最新の版の見込み。ほかは shownPlanVersion の版から作る。
+// budget_usd は計画の承認待ちのときだけ最新の版の見込み、ほかは shownPlanVersion の版の見込み。ほかは shownPlanVersion の版から作る。
 func fillTreeTasks(ctx context.Context, tx *sql.Tx, cid int64, agent *AgentDeclaration, sh *treeShared, n *TreeChallenge) error {
 	pv, err := loadPlanView(ctx, tx, cid, agent)
 	if err != nil {
@@ -447,7 +448,9 @@ func fillTreeTasks(ctx context.Context, tx *sql.Tx, cid int64, agent *AgentDecla
 	if pv == nil {
 		return nil
 	}
-	n.BudgetUSD = pv.BudgetUSD
+	// 予算の見込みは課題の詳細の予算（loadChallengeDetailBudget）と同じ規則: 計画の承認待ちのときだけ承認を待つ最新の版、
+	// ほかはツリーに出す版（作り直しの計画を差し戻した後も、承認済みの版）。
+	latestBudget := pv.BudgetUSD
 	shown, ok, err := shownPlanVersion(ctx, tx, cid)
 	if err != nil {
 		return err
@@ -456,6 +459,10 @@ func fillTreeTasks(ctx context.Context, tx *sql.Tx, cid int64, agent *AgentDecla
 		if pv, err = loadPlanViewVersion(ctx, tx, cid, shown, agent); err != nil || pv == nil {
 			return err
 		}
+	}
+	n.BudgetUSD = pv.BudgetUSD
+	if n.Status == StatusAwaitingPlanApproval {
+		n.BudgetUSD = latestBudget
 	}
 	n.UsesIntegration = pv.UsesIntegration
 	if !pv.Structured {

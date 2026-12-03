@@ -145,7 +145,7 @@ type ApprovalPreview struct {
 
 	// 以下は完了の承認の要約を PrepareApprovalFor で読んだときだけ埋める、完了承認画面の値（要約と同じ
 	// 読み取りで読む）。端末の要約（PrepareApproval）は埋めない。
-	// CompletionTasks は課題のタスク（最新の版のタスクと、前の版の済みのタスク）。
+	// CompletionTasks は課題のタスク（ツリーに出す版〔shownPlanVersion〕のタスクと、ほかの版の済みのタスク）。
 	CompletionTasks []CompletionTask
 	// OpenFollowups は課題にぶら下がる未（open）のフォローアップ。
 	OpenFollowups []Followup

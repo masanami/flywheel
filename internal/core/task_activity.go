@@ -78,8 +78,9 @@ func IsAIStepKind(kind string) bool { return aiStepKinds[kind] }
 type taskActivityInput struct {
 	// WaitsHuman は、そのタスクに結び付いた、人の答えを待つ保留があるか（親が直接行う保留は数えない）。
 	WaitsHuman bool
-	// PlanApprovalPending は、課題が計画の承認待ちか（承認するまで再開しないので、再開待ちは人の判断待ちにする）。
-	PlanApprovalPending bool
+	// NewerPlanPending は、そのタスクの版（ツリーに出す版）より新しい計画の版があるか。前の版のタスクは続かない
+	// （新しい版の承認か差し戻しの扱いを人が決める）ので、再開待ちは人の判断待ちにする。
+	NewerPlanPending bool
 	// HasRun は最後の契約の実行があるか。以下は HasRun のときだけ意味を持つ。
 	HasRun        bool
 	RunOpen       bool
@@ -109,7 +110,7 @@ func deriveTaskActivity(in taskActivityInput, now time.Time, stale time.Duration
 		case in.RunState == ContractStateWaiting && in.RequestedKind != "":
 			out.Kind = TaskActivityAwaitingHuman
 			return out
-		case in.RunState == ContractStateWaiting && in.PlanApprovalPending:
+		case in.RunState == ContractStateWaiting && in.NewerPlanPending:
 			out.Kind = TaskActivityAwaitingHuman
 			return out
 		case in.RunState == ContractStateWaiting:
@@ -144,7 +145,7 @@ func deriveTaskActivity(in taskActivityInput, now time.Time, stale time.Duration
 		out.Kind = TaskActivityMachine
 	case in.LiveRun:
 		out.Kind = TaskActivityAIWorking
-	case in.WaitsHuman, in.PlanApprovalPending:
+	case in.WaitsHuman, in.NewerPlanPending:
 		out.Kind = TaskActivityAwaitingHuman
 	default:
 		out.Kind = TaskActivityAwaitingResume
@@ -242,13 +243,15 @@ func (s *Store) loadTaskActivitySources(ctx context.Context, tx *sql.Tx, cid int
 	}); err != nil {
 		return nil, err
 	}
-	var status string
-	if err := tx.QueryRowContext(ctx, `SELECT status FROM challenge WHERE id = ?`, cid).Scan(&status); err != nil {
+	// ツリーに出す版より新しい計画の版があれば（作り直しの承認待ち・作り直しの計画の差し戻しの後）、前の版の動いていない
+	// タスクは続かない（委譲は承認した版のタスクだけを進め、新しい版を承認すれば取りやめる）ので、人の判断待ちにする。
+	latest, _, err := latestPlanVersion(ctx, tx, cid)
+	if err != nil {
 		return nil, err
 	}
-	if Status(status) == StatusAwaitingPlanApproval {
+	if latest > version {
 		for _, in := range inputs {
-			in.PlanApprovalPending = true
+			in.NewerPlanPending = true
 		}
 	}
 	// タスクごとの最後の契約の実行。
