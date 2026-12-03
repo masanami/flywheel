@@ -135,6 +135,16 @@ func applyOne(db *sql.DB, m Migration) (err error) {
 		}
 	}()
 
+	// 同じトランザクションの中で版を読み直し、並行した移行がこの版を適用済みなら飛ばす
+	// （同じ版を二重に適用しない）。読んだ後に別の書き手が先に書けば、この書き込みは
+	// SQLite が BUSY で拒否するので、読んだ版を前提に書き進めることは無い。
+	var current int
+	if err = tx.QueryRow("PRAGMA user_version").Scan(&current); err != nil {
+		return fmt.Errorf("store: re-read schema version before migration %d: %w", m.Version, classifyErr(err))
+	}
+	if current >= m.Version {
+		return tx.Commit()
+	}
 	if _, err = tx.Exec(m.SQL); err != nil {
 		return fmt.Errorf("store: apply migration %d: %w", m.Version, classifyErr(err))
 	}

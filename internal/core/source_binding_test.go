@@ -319,7 +319,7 @@ func TestOpenWorkspace_UpgradesSchemaVersion1StoreToVersion2AndPreservesExisting
 	}
 
 	// 古いストアは開くだけでは移行されない。明示の操作で移行してから開く。
-	if _, err := MigrateWorkspace(dir); err != nil {
+	if _, err := MigrateWorkspace(context.Background(), dir); err != nil {
 		t.Fatalf("MigrateWorkspace() error = %v", err)
 	}
 	s, err := OpenWorkspace(dir)

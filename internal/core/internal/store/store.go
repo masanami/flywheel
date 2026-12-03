@@ -41,6 +41,10 @@ var (
 	// 開く操作は黙って移行せず、ファイルを一切変更せずに失敗する。移行は MigrateExisting（明示の操作）だけが行う。
 	ErrTooOld = errors.New("store: schema version is older than this binary; migrate it explicitly")
 
+	// ErrNoSchema は既存のファイルにスキーマが無い（user_version が 0）ことを表す。既存のストアだけを
+	// 開く操作（OpenExisting・MigrateExisting）はスキーマを作らずに失敗する（新しく作るのは init だけ）。
+	ErrNoSchema = errors.New("store: file has no flywheel schema (user_version 0); create a store with init")
+
 	// ErrBusy は他のプロセスが書き込みトランザクションを保持し続け、
 	// busy_timeout の上限を超えても取得できなかったことを表す。
 	ErrBusy = errors.New("store: timed out waiting for a write lock held by another process")
@@ -137,7 +141,7 @@ const (
 	// migrateAlways は古いストアを前方へ移行する（Open・MigrateExisting）。
 	migrateAlways migratePolicy = iota
 	// migrateNever は古い（user_version が 1 以上で最新より小さい）ストアを ErrTooOld で拒否する。
-	// 新規ファイル（user_version 0）だけは移行して作る（OpenForInit）。OpenExisting は存在するものだけを開くので常に拒否する。
+	// 新規ファイル（user_version 0）だけは移行して作る（OpenForInit）。
 	migrateNever
 )
 
@@ -178,7 +182,8 @@ func OpenForInit(path string, migrations []Migration) (*DB, error) {
 
 // OpenExisting は path が既に存在するときだけ開く（fail-closed。ファイルが無ければ
 // 作らずに失敗する）。init 以外のコマンドがワークスペースを決定する core.OpenWorkspace が使う。
-// ストアの版が最新より古くても移行せず ErrTooOld で失敗する（ファイルは変えない）。
+// ストアの版が最新より古くても移行せず ErrTooOld で、スキーマの無い（user_version 0）ファイルは
+// ErrNoSchema で失敗する（いずれもファイルは変えない）。
 func OpenExisting(path string, migrations []Migration) (*DB, error) {
 	return openWithOptions(path, migrations, openOptions{
 		mode:              modeExistingOnly,
@@ -189,7 +194,7 @@ func OpenExisting(path string, migrations []Migration) (*DB, error) {
 
 // MigrateExisting は path が既に存在するストアを、明示の操作として最新版まで前方へ移行する
 // （更新の経路と移行のコマンドだけが呼ぶ。1 版 = 1 トランザクション）。ファイルが無ければ
-// 作らずに失敗し、最新版より新しければ ErrTooNew で失敗する。
+// 作らずに失敗し、スキーマが無ければ ErrNoSchema、最新版より新しければ ErrTooNew で失敗する。
 func MigrateExisting(path string, migrations []Migration) error {
 	db, err := openWithOptions(path, migrations, openOptions{
 		mode:              modeExistingOnly,
@@ -226,6 +231,12 @@ func openWithOptions(path string, migrations []Migration, opts openOptions) (*DB
 		// ファイルを変更する前に判定して閉じる（store_too_new はファイルを変えない）。
 		_ = sqlDB.Close()
 		return nil, ErrTooNew
+	}
+
+	if version == 0 && opts.mode == modeExistingOnly {
+		// 既存のストアだけを開く操作はスキーマを作らない（作るのは init の OpenForInit だけ）。ファイルは変えない。
+		_ = sqlDB.Close()
+		return nil, ErrNoSchema
 	}
 
 	if version < latest && version > 0 && opts.migrate == migrateNever {

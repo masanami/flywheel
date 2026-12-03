@@ -275,6 +275,33 @@ esac
 		t.Fatal("old executable was not retained")
 	}
 
+	// A store added to the fleet later at an older schema is repaired by a
+	// same-build update: backed up and migrated under the update lease (the
+	// child migrate inherits it), with the server paused and restarted.
+	added := filepath.Join(dir, "added")
+	coretest.CreateStoreAtSchema(t, added, schema-1)
+	fleet = fmt.Sprintf(`{"version":1,"workspaces":[{"name":"served","path":%q},{"name":"migrating","path":%q},{"name":"added","path":%q}]}`, served, migrating, added)
+	if err := os.WriteFile(filepath.Join(config, "fleet.json"), []byte(fleet), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, errorOut, err = run("update", "--json")
+	if err != nil {
+		t.Fatalf("same-build repair: %v stdout=%s stderr=%s", err, out, errorOut)
+	}
+	var repair view.UpdateResponse
+	if err := json.Unmarshal(out, &repair); err != nil || !repair.SameBuild || !repair.MigratedStores || repair.Applied || repair.BackupDir == "" || !repair.ServerRestarted {
+		t.Fatalf("repair response: %s: %v", out, err)
+	}
+	if coretest.InspectUpdateSchema(t, filepath.Join(added, ".flywheel", "flywheel.db")) != schema {
+		t.Fatal("same-build update did not migrate the old store")
+	}
+	checkHTTP()
+	// Nothing left to migrate: the same-build update changes nothing.
+	out, errorOut, err = run("update", "--json")
+	if err != nil || bytes.Contains(out, []byte(`"migrated_stores"`)) || bytes.Contains(out, []byte(`"server_restarted"`)) {
+		t.Fatalf("idle same-build update: %v stdout=%s stderr=%s", err, out, errorOut)
+	}
+
 	// Retirement is explicit and cannot run while the server holds a lease.
 	if _, _, err := run("update", "--forget-workspace", extra); err == nil {
 		t.Fatal("forgot workspace while server active")

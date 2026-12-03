@@ -480,8 +480,8 @@ func TestApplyMigrations_ValidatesTheFullSequenceBeforeApplyingAnyVersion(t *tes
 	}
 
 	// 何も適用されていないこと（version 0 のまま、テーブルも作られていない）を、
-	// 欠番の無い集合で改めて開いて確認する。
-	recovered, openErr := openWithOptions(path, nil, openOptions{mode: modeExistingOnly, busyTimeoutMillis: busyTimeoutMillis})
+	// 欠番の無い集合で改めて開いて確認する（既存のストアだけを開く口は版 0 のファイルを拒否するので、作成も許す口で開く）。
+	recovered, openErr := openWithOptions(path, nil, openOptions{mode: modeCreateIfMissing, busyTimeoutMillis: busyTimeoutMillis})
 	if openErr != nil {
 		t.Fatalf("re-open to verify nothing was applied: %v", openErr)
 	}
@@ -699,5 +699,90 @@ func TestMigrateExisting_MigratesOnlyWhenExplicitAndKeepsMissingFileMissing(t *t
 	}
 	if _, err := os.Stat(missing); !os.IsNotExist(err) {
 		t.Fatalf("MigrateExisting() created the file (err=%v)", err)
+	}
+}
+
+// storeFileState はストアのファイルの状態（本体の内容・ヘッダの journal_mode の印・-wal と -shm の有無）。
+type storeFileState struct {
+	content  string
+	walMode  bool
+	wal, shm bool
+}
+
+func fileState(t *testing.T, path string) storeFileState {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exists := func(p string) bool { _, err := os.Stat(p); return err == nil }
+	// ヘッダのバイト 18・19 が 2 なら WAL（1 なら rollback journal）。
+	wal := len(data) > 19 && data[18] == 2 && data[19] == 2
+	return storeFileState{content: string(data), walMode: wal, wal: exists(path + "-wal"), shm: exists(path + "-shm")}
+}
+
+// 古いストアを拒否する口は、ファイルの内容も journal_mode も -wal・-shm の有無も変えない。
+func TestOpenExisting_OldStoreRefusalLeavesFilesUntouched(t *testing.T) {
+	path, _ := writeOldStore(t)
+	before := fileState(t, path)
+	if !before.walMode {
+		t.Fatal("fixture is expected to be a WAL store")
+	}
+	if _, err := OpenExisting(path, prodMigrations(t)); !errors.Is(err, ErrTooOld) {
+		t.Fatalf("OpenExisting() error = %v, want ErrTooOld", err)
+	}
+	if _, err := OpenForInit(path, prodMigrations(t)); !errors.Is(err, ErrTooOld) {
+		t.Fatalf("OpenForInit() error = %v, want ErrTooOld", err)
+	}
+	if after := fileState(t, path); after != before {
+		t.Fatalf("files changed: wal=%v/%v shm=%v/%v walMode=%v/%v sameContent=%v",
+			before.wal, after.wal, before.shm, after.shm, before.walMode, after.walMode, before.content == after.content)
+	}
+}
+
+// 既存のファイルにスキーマが無い（user_version 0）とき、既存のストアだけを開く口（OpenExisting・MigrateExisting）は
+// スキーマを作らず ErrNoSchema で失敗し、ファイルを変えない（新しく作るのは init だけ）。
+func TestOpenExisting_ZeroVersionFileIsRefusedAndUnchanged(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "flywheel.db")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before := fileState(t, path)
+	if _, err := OpenExisting(path, prodMigrations(t)); !errors.Is(err, ErrNoSchema) {
+		t.Fatalf("OpenExisting() error = %v, want ErrNoSchema", err)
+	}
+	if err := MigrateExisting(path, prodMigrations(t)); !errors.Is(err, ErrNoSchema) {
+		t.Fatalf("MigrateExisting() error = %v, want ErrNoSchema", err)
+	}
+	if after := fileState(t, path); after != before {
+		t.Fatalf("files changed: %+v -> %+v", before, after)
+	}
+	db, err := OpenForInit(path, prodMigrations(t))
+	if err != nil {
+		t.Fatalf("OpenForInit() error = %v (init still creates the schema)", err)
+	}
+	_ = db.Close()
+}
+
+// 同じ版がすでに適用されていれば（並行した移行が先に進めた）、applyOne はその版を二重に適用せず飛ばす。
+func TestApplyOne_SkipsAVersionAlreadyApplied(t *testing.T) {
+	migrations := prodMigrations(t)
+	path := filepath.Join(t.TempDir(), "flywheel.db")
+	db, err := Open(path, migrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	last := migrations[len(migrations)-1]
+	for _, m := range migrations {
+		if m.Version > last.Version {
+			last = m
+		}
+	}
+	if err := applyOne(db.sqlDB, last); err != nil {
+		t.Fatalf("applyOne() on an applied version error = %v, want it skipped", err)
+	}
+	if v := userVersion(t, db); v != last.Version {
+		t.Fatalf("user_version = %d, want %d", v, last.Version)
 	}
 }

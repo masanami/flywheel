@@ -163,7 +163,8 @@ func (e *fleetEntry) checkHeld(ctx context.Context, f *Fleet) (*core.Store, Work
 	}
 	v, err := e.store.SchemaVersion(ctx)
 	switch {
-	case err == nil && f.latestE == nil && v <= f.latest:
+	case err == nil && f.latestE == nil && v == f.latest:
+		// 最新版のときだけ保持した Store を使う。古い（版が戻った）・新しいものは refresh で判定し直す。
 		return e.store, st, true
 	case ctx.Err() != nil || errors.Is(err, core.ErrStoreBusy):
 		// 要求の取り消し・一時的な競合はストアの状態ではない。状態を変えない。
@@ -179,9 +180,12 @@ func (e *fleetEntry) refresh(ctx context.Context) {
 		switch {
 		case !e.store.IsCurrent():
 			e.closeStore() // 削除・差し替え。下で開き直して判定する
-		case err == nil && v <= e.latest:
+		case err == nil && v == e.latest:
 			e.set(e.store, StateOK, nil)
 			return
+		case err == nil && v < e.latest:
+			// 保持中に版が古くなった（控えから戻された等）。閉じて下で開き直し、store_too_old として判定する。
+			e.closeStore()
 		case err == nil, errors.Is(err, core.ErrStoreTooNew):
 			e.set(nil, StateStoreTooNew, core.ErrStoreTooNew)
 			return

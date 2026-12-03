@@ -151,6 +151,8 @@ func wrapStoreErr(err error) error {
 		return ErrStoreTooNew
 	case errors.Is(err, store.ErrTooOld):
 		return ErrStoreTooOld
+	case errors.Is(err, store.ErrNoSchema):
+		return fmt.Errorf("%w: %w", ErrStoreNotFound, err)
 	case errors.Is(err, store.ErrBusy):
 		return ErrStoreBusy
 	default:
@@ -299,34 +301,69 @@ func Init(workspaceFlag string) (*InitResult, error) {
 	return &InitResult{Workspace: base, StorePath: dbPath, Created: created, ClaudeSettingsCreated: settingsCreated}, nil
 }
 
-// MigrateWorkspace は dir（ワークスペースのディレクトリ）の既存のストアを、明示の操作として
-// このバイナリの最新版まで前方へ移行する。ストアを開く操作（OpenWorkspace）は黙って移行しないので、
-// 移行してよい経路（更新・`flywheel migrate`）だけがこれを呼ぶ。ストアが無ければ ErrStoreNotFound、
-// 新しすぎれば ErrStoreTooNew を返す。移行済みなら何も変えない。
-func MigrateWorkspace(workspaceFlag string) (string, error) {
-	base, explicit, err := resolveBaseDirExplicit(workspaceFlag)
-	if err != nil {
-		return "", fmt.Errorf("%w: %w", ErrStoreError, err)
+// MigrateResult は MigrateWorkspace の結果。Backup は移行の前に取った控え（VACUUM INTO の
+// 1 ファイル）のパスで、移行が要らなかったときは空。
+type MigrateResult struct {
+	Workspace   string
+	FromVersion int
+	ToVersion   int
+	Backup      string
+}
+
+// migrationBackupDirName はワークスペースの .flywheel の下で、明示の移行の前に取る控えの置き場。
+const migrationBackupDirName = "migration-backup"
+
+// MigrateWorkspace は workspaceDir（ワークスペースのディレクトリ。必須で、親へは遡らない）の既存の
+// ストアを、明示の操作としてこのバイナリの最新版まで前方へ移行する。ストアを開く操作（OpenWorkspace）は
+// 黙って移行しないので、移行してよい経路（更新・`flywheel migrate`）だけがこれを呼ぶ。
+// 移行が要るときは、先に更新と同じ方式（読み取り専用で開いた VACUUM INTO）で控えを
+// <workspace>/.flywheel/migration-backup/ の下へ取り、その後に移行する。
+// ストアが無い・スキーマが無ければ ErrStoreNotFound、新しすぎれば ErrStoreTooNew を返し、
+// どちらもファイルを変えない。移行済みなら何も変えない。
+func MigrateWorkspace(ctx context.Context, workspaceDir string) (*MigrateResult, error) {
+	if workspaceDir == "" {
+		return nil, fmt.Errorf("%w: the workspace directory is required (migrate never searches parent directories)", ErrValidation)
 	}
-	if explicit {
-		if !storeExistsAt(base) {
-			return "", ErrStoreNotFound
-		}
-	} else {
-		dir, ok := findWorkspace(base) // OpenWorkspace と同じく親へ遡る
-		if !ok {
-			return "", ErrStoreNotFound
-		}
-		base = dir
+	base, err := filepath.Abs(workspaceDir)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrStoreError, err)
+	}
+	if !storeExistsAt(base) {
+		return nil, ErrStoreNotFound
 	}
 	migrations, err := store.Migrations()
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", ErrStoreError, err)
+		return nil, fmt.Errorf("%w: %w", ErrStoreError, err)
 	}
-	if err := store.MigrateExisting(storeDBPath(base), migrations); err != nil {
-		return "", wrapStoreErr(err)
+	latest, err := LatestSchemaVersion()
+	if err != nil {
+		return nil, err
 	}
-	return base, nil
+	path := storeDBPath(base)
+	from, err := store.ReadSchemaVersion(ctx, path)
+	if err != nil {
+		return nil, wrapStoreErr(err)
+	}
+	result := &MigrateResult{Workspace: base, FromVersion: from, ToVersion: latest}
+	if from < latest {
+		dir := filepath.Join(base, flywheelDirName, migrationBackupDirName)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrStoreError, err)
+		}
+		dest := filepath.Join(dir, fmt.Sprintf("flywheel-v%d-%s.db", from, time.Now().UTC().Format("20060102T150405.000000000Z")))
+		made, err := store.BackupForMigration(ctx, path, dest, latest)
+		if err != nil {
+			_ = os.Remove(dir) // 空のときだけ消える
+			return nil, wrapStoreErr(err)
+		}
+		if made {
+			result.Backup = dest
+		}
+	}
+	if err := store.MigrateExisting(path, migrations); err != nil {
+		return nil, wrapStoreErr(err)
+	}
+	return result, nil
 }
 
 // openAtForInit は openAt と同じくストアを開く（存在しなければ作る）が、

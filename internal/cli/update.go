@@ -71,8 +71,46 @@ func runUpdate(a Args) (any, error) {
 		result.StagedBinary = state
 		text += fmt.Sprintf("検証済みのバイナリ: %s\n", state)
 	}
-	if a.Bools["check"] || a.Values["download-to"] != "" || result.SameBuild {
+	if a.Bools["check"] || a.Values["download-to"] != "" {
 		text += "稼働中のバイナリ・ワークスペースは変更していません。\n"
+		return textOutput{json: result, text: text}, nil
+	}
+	if result.SameBuild {
+		// 同じビルドでも、対象のワークスペースに古いストア（置換の後に移行が失敗したもの・後から
+		// fleet に足したもの）があれば、更新と同じ排他の中で控えを取って移行する。
+		known, err := a.Installation.UpdateWorkspaces(a.Values["workspace"])
+		if err != nil {
+			return nil, updateCLIError(err)
+		}
+		old, err := core.HasOldUpdateWorkspaces(ctx, known, current.SchemaVersion)
+		if err != nil {
+			return nil, updateCLIError(err)
+		}
+		if !old {
+			text += "稼働中のバイナリ・ワークスペースは変更していません。\n"
+			return textOutput{json: result, text: text}, nil
+		}
+		record, restarted, err := migrateManagedOldStores(ctx, a, current)
+		if err != nil {
+			if record != nil {
+				return nil, NewError(CodeInternalError, fmt.Sprintf("%v (バックアップ: %s)", err, record.BackupDir))
+			}
+			return nil, updateCLIError(err)
+		}
+		result.ServerRestarted = restarted
+		if record == nil {
+			text += "稼働中のバイナリ・ワークスペースは変更していません。\n"
+			if restarted {
+				text += "Web サーバーを再起動しました。\n"
+			}
+			return textOutput{json: result, text: text}, nil
+		}
+		result.MigratedStores = true
+		result.BackupDir = record.BackupDir
+		text += fmt.Sprintf("古いストアを移行しました（バイナリは変えていません）。\nバックアップ: %s\n", record.BackupDir)
+		if restarted {
+			text += "Web サーバーを再起動しました。\n"
+		}
 		return textOutput{json: result, text: text}, nil
 	}
 	record, restarted, err := applyManagedUpdate(ctx, a, client, release, current)

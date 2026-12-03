@@ -108,12 +108,19 @@ func runWithDeps(rawArgs []string, stdin io.Reader, stdout, stderr io.Writer, co
 			return failErr(stderr, jsonMode, NewError(CodeInternalError, err.Error()))
 		}
 		restartingServe := cmd.Path[0] == "serve" && os.Getenv(updateRestartEnv) == "1"
-		// migrate は、更新が排他を持ったまま新しいバイナリで呼ぶ（その排他が移行を覆う）ので自分では取らない。
-		updateMigrating := cmd.Path[0] == "migrate" && os.Getenv(core.UpdateMigrationLeaseEnv) == "1"
-		if parsed.Installation != nil && !update && !restartingServe && !updateMigrating {
-			if cmd.Path[0] == "serve" {
+		// 更新が起動する migrate は、更新の排他（同じ open file description）を受け継いで、その排他の中で移行する。
+		inheritedLease := ""
+		if cmd.Path[0] == "migrate" {
+			inheritedLease = os.Getenv(core.UpdateLeaseFDEnv)
+			_ = os.Unsetenv(core.UpdateLeaseFDEnv)
+		}
+		if parsed.Installation != nil && !update && !restartingServe {
+			switch {
+			case inheritedLease != "":
+				parsed.InstallationLease, err = parsed.Installation.AdoptUpdateLease(inheritedLease)
+			case cmd.Path[0] == "serve":
 				parsed.InstallationLease, err = parsed.Installation.AcquireServeCommandLease()
-			} else {
+			default:
 				parsed.InstallationLease, err = parsed.Installation.AcquireCommandLease()
 			}
 			if err != nil {

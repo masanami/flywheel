@@ -214,6 +214,24 @@ func TestStoreTooOld_InFleetIsReportedAndNeverMigrated(t *testing.T) {
 	}
 }
 
+// 保持中のストアの版が最新より古くなった（控えから戻された等）ときは、保持した Store を使い続けず、
+// 開き直して store_too_old として示す（移行しない）。
+func TestStoreTooOld_AppearingWhileHeldIsReportedAndNotMigrated(t *testing.T) {
+	ws := initWorkspace(t)
+	_, port := startFleetServer(t, core.FleetWorkspace{Name: "w", Path: ws})
+	if e := stateOf(t, port, "w"); e.State != StateOK {
+		t.Fatalf("state = %q, want ok", e.State)
+	}
+	coretest.SetStoreVersion(t, ws, latestVersion(t)-1)
+	if e := stateOf(t, port, "w"); e.State != StateStoreTooOld {
+		t.Fatalf("state = %q, want store_too_old", e.State)
+	}
+	assertStatusError(t, port, "w", http.StatusServiceUnavailable, CodeStoreTooOld)
+	if got := coretest.InspectUpdateSchema(t, filepath.Join(ws, ".flywheel", "flywheel.db")); got != latestVersion(t)-1 {
+		t.Errorf("schema version = %d, want it unchanged (%d)", got, latestVersion(t)-1)
+	}
+}
+
 func TestStoreTooNew_AppearingWhileRunningFollowsAndRecovers(t *testing.T) {
 	ws := initWorkspace(t)
 	_, port := startFleetServer(t, core.FleetWorkspace{Name: "w", Path: ws})
