@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -550,5 +552,46 @@ func TestCycleScopeOutsideObservationUnreadableGoesToOwner(t *testing.T) {
 	}
 	if got := f.text(t, "SELECT stop_kind || '/' || COALESCE(supervisor_state, 'NULL') FROM hold"); got != "upstream_unreadable/NULL" {
 		t.Fatalf("hold=%q", got)
+	}
+}
+
+// 対象外の未作成の足す依頼だけでは、自動起動も回りの継続もしない。
+func TestCycleScopeUnaddedExpandOutsideSettles(t *testing.T) {
+	ctx := context.Background()
+	f := newExpandFixture(t)
+	f.setTaskStatus(t, "a", TaskStatusDone)
+	if err := os.WriteFile(filepath.Join(f.s.Workspace(), ".flywheel", "connectors.json"), []byte(j2TestConnectorsJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.agent.AutoCycle = true
+	selected := mustCreateChallenge(t, f.s, "selected")
+	cid, _ := parseChallengeID(selected.ID)
+	writeForTest(t, f.s, func(tx *sql.Tx) error {
+		_, err := tx.Exec("UPDATE challenge SET status='done' WHERE id=?", cid)
+		return err
+	})
+	if w, err := f.s.CountRoundWork(ctx, f.agent, f.conn); err != nil || w.Stages.Plan == 0 {
+		t.Fatalf("unfiltered expand work=%+v err=%v", w, err)
+	}
+	if got := checkStart(t, f.s, f.agent); got != CycleStartStarted {
+		t.Fatalf("unfiltered automatic start=%s", got)
+	}
+	if _, err := f.s.SetCycleScope(ctx, []string{selected.ID}, false); err != nil {
+		t.Fatal(err)
+	}
+	if w, err := f.s.CountRoundWork(ctx, f.agent, f.conn); err != nil || w.Startable != 0 {
+		t.Fatalf("scoped work=%+v err=%v, want zero", w, err)
+	}
+	if w, err := f.s.CountCycleWork(ctx, f.agent, f.conn); err != nil || w.Stages.Plan != 0 {
+		t.Fatalf("scoped cycle work=%+v err=%v", w, err)
+	}
+	if got := checkStart(t, f.s, f.agent); got != CycleStartNoWork {
+		t.Fatalf("automatic start=%s", got)
+	}
+	cf := &cycleFixture{s: f.s, agent: f.agent, conn: f.conn, upstream: f.upstream}
+	inv := mineThenPlanInvoker(t)
+	res := cf.run(t, cf.input(inv))
+	if res.Cycle.EndReason != CycleEndSettled || len(f.additions(t)) != 0 || len(inv.judgments()) != 0 {
+		t.Fatalf("cycle=%+v additions=%v judgments=%v", res.Cycle, f.additions(t), inv.judgments())
 	}
 }

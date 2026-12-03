@@ -53,7 +53,7 @@ func countExpandWork(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration) (
 	}
 	checked := map[int64]bool{}
 	for _, p := range pairs {
-		if checked[p.cid] || counted[p.cid] {
+		if !cycleScopeAllows(ctx, p.cid) || checked[p.cid] || counted[p.cid] {
 			continue
 		}
 		checked[p.cid] = true
