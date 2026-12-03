@@ -562,7 +562,7 @@ func runWithdraw(a Args) (any, error) {
 }
 
 // withdrawSummaryText は withdraw が確認前に /dev/tty へ表示する要約（課題の ID・タイトル・現在の状態・理由と、
-// 同時に差し戻される不可逆操作・回答なしで閉じる保留）。
+// 同時に差し戻される不可逆操作・同時に閉じる保留のすべて）。
 func withdrawSummaryText(p *core.WithdrawPreview) string {
 	var b strings.Builder
 	statusLabel, _ := p.Status.Label()
@@ -571,8 +571,15 @@ func withdrawSummaryText(p *core.WithdrawPreview) string {
 	fmt.Fprintf(&b, "操作:     取り下げ（現在の状態: %s。取り下げた課題は元に戻せない）\n", statusLabel)
 	fmt.Fprintf(&b, "理由:     %s\n", escapeControlKeepLines(p.Reason))
 	fmt.Fprintf(&b, "同時に差し戻される不可逆操作: %s\n", operationListSummary(p.RejectedOperations))
-	if p.ClosedHold != nil {
-		fmt.Fprintf(&b, "回答なしで閉じる保留: %s\n", escapeControlKeepLines(*p.ClosedHold))
+	if len(p.ClosedHolds) > 0 {
+		fmt.Fprintf(&b, "同時に閉じる保留: %d 件\n", len(p.ClosedHolds))
+		for _, h := range p.ClosedHolds {
+			state := "未回答"
+			if h.Answered {
+				state = "回答済み"
+			}
+			fmt.Fprintf(&b, "  %s（%s）: %s\n", h.HoldID, state, escapeControlKeepLines(h.Question))
+		}
 	}
 	return b.String()
 }

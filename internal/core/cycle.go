@@ -182,6 +182,11 @@ func (s *Store) BeginCycle(ctx context.Context, in BeginCycleInput) (*Cycle, err
 
 	host, _ := os.Hostname()
 	pid := int64(os.Getpid())
+	// ホスト名が分からなければ、周の行には pid を記録しない（記録の無い周として、経過時間などの代わりの条件で回収する）。
+	cyclePID := pid
+	if host == "" {
+		cyclePID = 0
+	}
 	now := s.currentTime()
 	budgetMicros := usdToMicros(in.BudgetUSD)
 
@@ -193,7 +198,13 @@ func (s *Store) BeginCycle(ctx context.Context, in BeginCycleInput) (*Cycle, err
 			}
 		}
 
-		row, err := insertCycle(ctx, tx, insertCycleInput{Trigger: in.Trigger, StartedAt: now, BudgetUSD: budgetMicros})
+		// 終わりの記録が無いまま止まった周（動いているプロセスが無いもの）を、新しい周を始める前に中断で閉じる。
+		// 新しい周の行には自分の pid・host を記録する（排他ロックを取る周も、取らない個別の操作の周も）。
+		if _, err := s.reapOrphanCycles(ctx, tx, now); err != nil {
+			return err
+		}
+
+		row, err := insertCycle(ctx, tx, insertCycleInput{Trigger: in.Trigger, StartedAt: now, BudgetUSD: budgetMicros, PID: cyclePID, Host: host})
 		if err != nil {
 			return err
 		}
