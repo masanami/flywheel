@@ -380,3 +380,16 @@ func TestSpecDraftFinish_SucceededRunHasNoFailedStepLine(t *testing.T) {
 		t.Errorf("question = %q", q)
 	}
 }
+
+// 上限が 2 文字より小さいと、印を置けば先頭も末尾も残らないので、先頭だけを切って返す。
+func TestTruncateKeepingEnds_TinyLimitKeepsHeadOnly(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		n    int
+		want string
+	}{{-1, ""}, {0, ""}, {1, "あ"}, {2, "あ…"}, {3, "あ…え"}} {
+		if got := truncateKeepingEnds("あいうえ", tc.n); got != tc.want {
+			t.Errorf("n=%d: got %q, want %q", tc.n, got, tc.want)
+		}
+	}
+}

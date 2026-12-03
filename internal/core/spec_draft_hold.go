@@ -43,6 +43,10 @@ func truncateKeepingEnds(s string, n int) string {
 		return s
 	}
 	keep := n - utf8.RuneCountInString(specStepSummaryElision)
+	if keep < 1 {
+		// 印を置くと先頭も末尾も残らない上限では、先頭だけを切って返す。
+		return string(r[:max(n, 0)])
+	}
 	head := keep - keep/2
 	return string(r[:head]) + specStepSummaryElision + string(r[len(r)-keep/2:])
 }

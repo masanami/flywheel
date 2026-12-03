@@ -33,7 +33,7 @@ const defaultCycleTrigger = core.CycleTriggerManual
 // upstream_unavailable）→ claude の有無（無ければ invoker_unavailable）→ RunCycle。
 // 宣言の不備は環境の不備（gh・claude の不在）より先に報告する。
 // 生きている別の cycle があれば core が locked を返す。周の中の run の失敗は結果に示すだけで、
-// 終了コードは 0 のまま。
+// 終了コードは 0 のまま。ただし利用上限で途中終了したサイクルは、結果を出したうえで終了コード 3 で終わる。
 func runCycle(a Args) (any, error) {
 	ctx, stop := interruptContext()
 	defer stop()
@@ -220,7 +220,7 @@ func cycleResultText(res *core.CycleRunResult) string {
 	if c.EndReason == core.CycleEndRateLimited {
 		result = "利用上限で途中終了（完了ではない）"
 	}
-	fmt.Fprintf(&b, "周 %s（契機: %s）: %s（消費 %.4f / 上限 %.2f USD）\n", c.ID, c.Trigger, result, c.SpentUSD, c.BudgetUSD)
+	fmt.Fprintf(&b, "サイクル %s（契機: %s）: %s（消費 %.4f / 上限 %.2f USD）\n", c.ID, c.Trigger, result, c.SpentUSD, c.BudgetUSD)
 	if c.EndReason != "" {
 		fmt.Fprintf(&b, "  回り %d 回・終わった理由: %s\n", c.Rounds, c.EndReason)
 	}
@@ -308,7 +308,7 @@ func withCycleOutput(data any, c view.CycleStart) any {
 	if text != "" && !strings.HasSuffix(text, "\n") {
 		text += "\n"
 	}
-	return textOutput{json: view.WithCycle{Body: body, Cycle: c}, text: text + cycleStartText(c)}
+	return textOutput{json: view.WithCycle{Body: body, Cycle: c}, text: text + cycleStartText(c), exit: to.exit}
 }
 
 // ingestStartsCycle は、取り込み元（位置引数）を指定した ingest だけサイクルを始める。引数の無い取り込み（追従だけ）は始めない。

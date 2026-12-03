@@ -51,19 +51,13 @@ func (s *Store) superviseSpecQuestions(ctx context.Context, in ContractPollInput
 	}
 	call, err := s.invokeSupervisorJudgment(ctx, in.AgentDecl, in.Judgment, in.CycleID, in.Cycle, cid, nil, sections, offered)
 	if errors.Is(err, ErrBudgetExceeded) {
-		return nil, "周の上限のため、スーパーバイザーを呼べなかった。", nil
+		return nil, supervisorNotCalledText(NotStartedCycleBudget), nil
 	}
 	if err != nil {
 		return nil, "", err
 	}
 	if call.NotStarted != nil {
-		switch call.NotStarted.Reason {
-		case NotStartedRateLimited:
-			return nil, "利用上限のため、スーパーバイザーを呼べなかった。", nil
-		case NotStartedCycleBudget:
-			return nil, "周の上限のため、スーパーバイザーを呼べなかった。", nil
-		}
-		return nil, fmt.Sprintf("スーパーバイザーを呼べなかった（理由: %s）。", call.NotStarted.Reason), nil
+		return nil, supervisorNotCalledText(call.NotStarted.Reason), nil
 	}
 	if call.Run.Result == RunResultInterrupted || (ctx.Err() != nil && call.Run.Result != RunResultSucceeded) {
 		if cerr := ctx.Err(); cerr != nil {
@@ -72,7 +66,7 @@ func (s *Store) superviseSpecQuestions(ctx context.Context, in ContractPollInput
 		return nil, "", errSpecSupervisionInterrupted
 	}
 	if call.Run.RateLimited {
-		return nil, "利用上限のため、スーパーバイザーを呼べなかった。", nil
+		return nil, supervisorNotCalledText(NotStartedRateLimited), nil
 	}
 
 	// 判定した後は、呼び出し元の ctx の取り消しに関わらず記録する。

@@ -513,6 +513,10 @@ func TestSpecSupervise_NotStartedRaisesAllQuestionsWithoutAnAction(t *testing.T)
 			}
 			f.requireCalls(t, 0)
 			check(t, f)
+			// 保留の問いの文に、サイクルの費用の上限でスーパーバイザーを呼べなかったことが出る。
+			if q := f.requireQuestionHold(t, 2).Question; !strings.Contains(q, "サイクルの費用の上限のため、スーパーバイザーを呼べなかった。") {
+				t.Errorf("shared=%v question = %q, want the cycle-budget notice", shared, q)
+			}
 		}
 	})
 	t.Run("AC-57・AC-58 起動しなかった（このサイクルは利用上限に当たっている）", func(t *testing.T) {

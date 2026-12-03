@@ -67,13 +67,18 @@ func cycleDocAllowNotStarted(t *testing.T, ws string, args ...string) map[string
 	full := append(append([]string{"cycle"}, args...), "--workspace", ws, "--json")
 	var stdout, stderr bytes.Buffer
 	code := runWithLookPath(full, strings.NewReader(""), &stdout, &stderr, defaultCommands(), lookPathFor(t))
-	// 利用上限で終わった周は、出力を書いたうえで終了コード 3 で終わる（それ以外の非 0 は失敗）。
-	if code != 0 && code != exitCycleRateLimited {
-		t.Fatalf("args=%v exit=%d, want 0 or %d (stderr=%s)", full, code, exitCycleRateLimited, stderr.String())
-	}
 	var doc map[string]any
 	if err := json.Unmarshal(stdout.Bytes(), &doc); err != nil {
-		t.Fatalf("args=%v stdout is not valid JSON: %v (%q)", full, err, stdout.String())
+		t.Fatalf("args=%v exit=%d stdout is not valid JSON: %v (%q, stderr=%s)", full, code, err, stdout.String(), stderr.String())
+	}
+	// 利用上限で終わったサイクル（cycle.end_reason が rate_limited）だけは、出力を書いたうえで終了コード 3 で終わる。
+	// それ以外は 0 を求める。
+	want := 0
+	if c, _ := doc["cycle"].(map[string]any); c != nil && c["end_reason"] == "rate_limited" {
+		want = exitCycleRateLimited
+	}
+	if code != want {
+		t.Fatalf("args=%v exit=%d, want %d (stderr=%s)", full, code, want, stderr.String())
 	}
 	return doc
 }
