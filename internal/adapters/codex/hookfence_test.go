@@ -74,7 +74,7 @@ func TestStartFencedTrustsTheProbedHookAndRunVerifiesIt(t *testing.T) {
 		t.Fatalf("run: %q %v", r.Text, err)
 	}
 	probe, _ := os.ReadFile(filepath.Join(dir, "args.1"))
-	real, _ := os.ReadFile(filepath.Join(dir, "args.2"))
+	launch, _ := os.ReadFile(filepath.Join(dir, "args.2"))
 	if strings.Contains(string(probe), "hooks.state") {
 		t.Errorf("probe must not carry hooks.state: %s", probe)
 	}
@@ -83,8 +83,8 @@ func TestStartFencedTrustsTheProbedHookAndRunVerifiesIt(t *testing.T) {
 		`hooks.PreToolUse=[{hooks=[{type="command",command="` + fenceTestCommand + `"}]}]`,
 		`hooks.state={"K:0"={trusted_hash="sha256:H"}}`,
 	} {
-		if !strings.Contains(string(real), want) {
-			t.Errorf("real launch lacks %q: %s", want, real)
+		if !strings.Contains(string(launch), want) {
+			t.Errorf("real launch lacks %q: %s", want, launch)
 		}
 	}
 }

@@ -110,7 +110,7 @@ func fakeModel(t *testing.T, script string) http.Handler {
 		_ = json.Unmarshal(body, &req)
 		sse := func(event string, v any) {
 			b, _ := json.Marshal(v)
-			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, b)
+			_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, b)
 		}
 		w.Header().Set("content-type", "text/event-stream")
 		sse("response.created", map[string]any{"type": "response.created", "response": map[string]any{"id": "r"}})

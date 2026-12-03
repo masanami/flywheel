@@ -14,7 +14,7 @@ import (
 	"strings"
 
 	"github.com/masanami/flywheel/internal/core"
-	"github.com/masanami/flywheel/internal/flow/engine"
+	"github.com/masanami/flywheel/internal/flow"
 	"github.com/masanami/flywheel/internal/server"
 )
 
@@ -49,8 +49,8 @@ func runWithDeps(rawArgs []string, stdin io.Reader, stdout, stderr io.Writer, co
 	jsonMode := scanJSONFlag(rawArgs)
 
 	// Codex のステップの子に載せたフックの入口（委譲の子の環境からも呼ばれるので、環境の拒否より前に扱う）。
-	if len(rawArgs) > 0 && rawArgs[0] == engine.FenceHookCmd {
-		return runCodexFenceHook(rawArgs[1:], stdin, stderr)
+	if len(rawArgs) > 0 && rawArgs[0] == flow.FenceHookCmd {
+		return flow.RunFenceHook(rawArgs[1:], stdin, stderr)
 	}
 
 	if len(rawArgs) > 0 && isHelpInvocation(rawArgs[0]) {

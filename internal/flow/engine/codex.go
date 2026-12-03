@@ -67,6 +67,7 @@ func (e *Engine) executeCodex(ctx context.Context, st *runstate.State, u *runsta
 	if err != nil {
 		return notStarted("step_error", err.Error())
 	}
+	prompt = append(prompt, fenceNotice(mayMergePR(st, step))...)
 	if _, err := addDirValues(st, u, step); err != nil {
 		return notStarted("step_error", err.Error())
 	}

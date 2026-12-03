@@ -44,6 +44,15 @@ func FenceHookCommand(exe string, allowMerge bool, defaultBranch string) string 
 	return strings.Join(parts, " ") + "; [ $? -eq 0 ] || exit 2"
 }
 
+// fenceNotice は Codex のステップの指示文の末尾に足す禁止の文。フックの補助で、強制力は無い。
+func fenceNotice(allowMerge bool) string {
+	s := "\n## 禁止する操作\n\n- 既定ブランチへ `git push` しない（`--all`・`--mirror` などのまとめての push を含む）。\n"
+	if !allowMerge {
+		s += "- `gh pr merge` を実行しない。\n"
+	}
+	return s + "- 拒否されたら、別の形のコマンドで回避しない。\n"
+}
+
 // fenceRules は、フックが当てる規則（Claude の子の `--disallowedTools` の値と同じ）。
 func fenceRules(allowMerge bool, defaultBranch string) []string {
 	var rules []string
@@ -186,13 +195,13 @@ func splitCommands(s string) [][]string {
 	rs := []rune(s)
 	for i := 0; i < len(rs); i++ {
 		r := rs[i]
-		switch {
-		case r == '\'':
+		switch r {
+		case '\'':
 			inWord = true
 			for i++; i < len(rs) && rs[i] != '\''; i++ {
 				cur.WriteRune(rs[i])
 			}
-		case r == '"':
+		case '"':
 			inWord = true
 			for i++; i < len(rs) && rs[i] != '"'; i++ {
 				if rs[i] == '\\' && i+1 < len(rs) && strings.ContainsRune("\"\\$`", rs[i+1]) {
@@ -200,7 +209,7 @@ func splitCommands(s string) [][]string {
 				}
 				cur.WriteRune(rs[i])
 			}
-		case r == '\\':
+		case '\\':
 			if i+1 < len(rs) {
 				i++
 				if rs[i] != '\n' {
@@ -208,9 +217,9 @@ func splitCommands(s string) [][]string {
 					cur.WriteRune(rs[i])
 				}
 			}
-		case r == ' ' || r == '\t':
+		case ' ', '\t':
 			endWord()
-		case r == '\n' || r == ';' || r == '&' || r == '|' || r == '(' || r == ')' || r == '`':
+		case '\n', ';', '&', '|', '(', ')', '`':
 			endCommand()
 		default:
 			inWord = true
@@ -258,7 +267,8 @@ func isAssignment(w string) bool {
 		return false
 	}
 	for j, r := range w[:i] {
-		if !(r == '_' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (j > 0 && r >= '0' && r <= '9')) {
+		letter := r == '_' || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
+		if !letter && (j == 0 || r < '0' || r > '9') {
 			return false
 		}
 	}

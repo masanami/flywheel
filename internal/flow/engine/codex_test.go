@@ -21,7 +21,7 @@ func testCodexWorkflow(t *testing.T, mode, outcome string) {
 	testCodexWorkflowNamed(t, "codex-provider", mode, outcome)
 }
 
-func testCodexWorkflowNamed(t *testing.T, name, mode, outcome string) {
+func testCodexWorkflowNamed(t *testing.T, name, mode, outcome string) *Engine {
 	dir := t.TempDir()
 	t.Setenv("FAKE_FENCE_LOG", filepath.Join(dir, "fence.log"))
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -64,7 +64,7 @@ read -r finish
 		if mode == "incomplete" && (!first.CostUnknown || first.CostUSD == nil || *first.CostUSD != 2) {
 			t.Fatalf("incomplete cost: %+v", first)
 		}
-		return
+		return e
 	}
 	if st.Status != runstate.StatusWaiting {
 		t.Fatalf("status=%s", st.Status)
@@ -86,11 +86,25 @@ read -r finish
 	if math.Abs(u.Budget.SpentUSD-0.006) > 1e-9 {
 		t.Fatalf("budget %+v", u.Budget)
 	}
+	return e
 }
 
 // Codex のステップは、起動のたびに柵のフックを載せて信頼済みにする。gh pr merge の拒否を外すのは、allow_pr_merge: true のステップだけ。
 func TestCodexStepsCarryTheCommandFenceAndOnlyAllowPRMergeStepsMayMerge(t *testing.T) {
-	testCodexWorkflowNamed(t, "codex-fence", "", "")
+	e := testCodexWorkflowNamed(t, "codex-fence", "", "")
+	// 指示文にも禁止を書く。gh pr merge の禁止を外すのは allow_pr_merge: true のステップだけ。
+	for name, mayMerge := range map[string]bool{"implement.1": false, "fix.1": true} {
+		p, err := os.ReadFile(filepath.Join(e.Run.Dir, runstate.LogsDir, name+".prompt.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(p), "既定ブランチへ `git push` しない") {
+			t.Errorf("%s: the prompt does not forbid pushing to the default branch:\n%s", name, p)
+		}
+		if got := strings.Contains(string(p), "`gh pr merge` を実行しない"); got == mayMerge {
+			t.Errorf("%s: forbids gh pr merge = %v, allow_pr_merge = %v", name, got, mayMerge)
+		}
+	}
 	b, err := os.ReadFile(os.Getenv("FAKE_FENCE_LOG"))
 	if err != nil {
 		t.Fatal(err)

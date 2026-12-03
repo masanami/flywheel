@@ -1,4 +1,4 @@
-package cli
+package flow
 
 import (
 	"fmt"
@@ -7,13 +7,16 @@ import (
 	"github.com/masanami/flywheel/internal/flow/engine"
 )
 
-// runCodexFenceHook は、Codex のステップの子に載せたフック（engine.FenceHookCommand）から呼ばれる内部のコマンド
+// FenceHookCmd は、Codex のステップの子に載せたフックが呼ぶ内部の入口の名前（flywheel help に出さない）。
+const FenceHookCmd = engine.FenceHookCmd
+
+// RunFenceHook は、Codex のステップの子に載せたフック（engine.FenceHookCommand）から呼ばれる内部のコマンド
 // `flywheel __codex-fence [--allow-merge] [--default-branch <名前>]`。標準入力のフックの入力を読み、gh pr merge か既定ブランチへの
 // git push なら終了コード 2（Codex がコマンドを実行しない印）、そうでなければ 0 で終わる。flywheel help に出さない。
 //
 // ストアも宣言も開かない（標準入力だけを見る）ので、委譲の子の環境（FLYWHEEL_DELEGATED_RUN が設定された環境。フックは子の環境で動く）の
 // 拒否より前に扱う。引数が読めない・入力が読めないときは止める（fail-closed）。
-func runCodexFenceHook(args []string, stdin io.Reader, stderr io.Writer) int {
+func RunFenceHook(args []string, stdin io.Reader, stderr io.Writer) int {
 	allowMerge, defaultBranch := false, ""
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
