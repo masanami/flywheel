@@ -54,6 +54,8 @@ type DelegateLaunchInput struct {
 	TimeoutSec int
 	// PermissionMode は接続ツールの宣言の権限モード。
 	PermissionMode PermissionMode
+	// DefaultBranch は割り当てたリポジトリの宣言の既定ブランチ。invoker が子の push の拒否の指定に使う。
+	DefaultBranch string
 	// Decider・DeciderRow は意思決定者と該当した行（ブリーフの冒頭に書く）。
 	Decider    Decider
 	DeciderRow int
@@ -1163,6 +1165,7 @@ func (s *Store) launchDelegation(ctx context.Context, in DelegateInput, jc *Judg
 		MaxBudgetUSD:   microsToUSD(dc.ImplBudgetMicros),
 		TimeoutSec:     in.AgentDecl.TimeoutSec.Delegate,
 		PermissionMode: dc.Connector.PermissionMode,
+		DefaultBranch:  dc.Repo.DefaultBranch,
 		Decider:        dc.Decider,
 		DeciderRow:     dc.DeciderRow,
 		Brief:          brief,

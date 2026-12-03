@@ -672,6 +672,12 @@ func TestRunDelegation_LaunchInput_WorkDirPermissionModeBriefInvocationBudget(t 
 	if ins[1].Invocation != "" {
 		t.Errorf("a brief-form operation must not carry an invocation, got %q", ins[1].Invocation)
 	}
+	// 子の push の拒否に使う既定ブランチは、割り当てたリポジトリの宣言の値。
+	for _, in := range ins {
+		if in.DefaultBranch != "main" {
+			t.Errorf("DefaultBranch = %q, want main", in.DefaultBranch)
+		}
+	}
 	// 目印（FLYWHEEL_DELEGATED_RUN）の値になる run の ID が、記録した run の ID と一致する。
 	runIDs := map[string]bool{}
 	for _, r := range f.delegateRuns(t) {

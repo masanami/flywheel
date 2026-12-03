@@ -45,6 +45,7 @@ claude-harness の「フロー（YAML）と、それを進める仕組み」を 
 - 呼び出しは `flywheel flow start|status|resume|cancel`（内部向け）。切り離して進める入口は `flywheel flow __run-detached <実行の識別>` で、コマンドの一覧に出さない。人向けの引数の解釈と使い方は写していない。
 - すべてのコマンドが `--workspace <ワークスペース>` を受ける（写した元は作業ディレクトリと環境変数から決めていた）。
 - `start`・`resume` は `--permission-mode <default|acceptEdits|auto>` と `--delegated-run <run の ID>` が必須。どちらかが無い・権限モードが 3 つの値の外なら、使い方の誤り。`status`・`cancel` は受けない。
+- `llm` のステップの `claude` には `--disallowedTools` で `gh pr merge` と既定ブランチへの `git push`（`main` と `origin/HEAD` の指すブランチ。読めなければ `main` と `master`。`--all`・`--branches`・`--mirror` を含む）の拒否を渡す。`gh pr merge` を許すのは組み込みの `ticket`・`ticket-light` の `merge` だけで、ワークスペースの定義で置き換えたフローの `merge` は拒否のまま（マージできず人の判断の関門で待つ）。コマンドの形で当てる柵で、`gh api`・`git -C`・引数の無い `git push` などは抜けられる。Codex のステップには掛からない。
 - `start`・`resume` は `--model`・`--effort` を受けない（使い方の誤り。実行のフォルダを作らない）。モデルと effort は埋め込んだフローの定義だけで決まる。
 - 契約の呼び出しはいつも `review` を受け付ける（`--accept-kind` を持たない）。
 - 切り離した進める側の引き継ぎに失敗した `start`・`resume` は 0 でない終了コード。引き継ぎは 30 秒待つ。
