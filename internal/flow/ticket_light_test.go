@@ -118,7 +118,11 @@ func TestTicketLightRunsToReviewWithoutAnalysis(t *testing.T) {
 }
 
 // AC-15: 品質の検査が fail を返すと、fix へ進む。直した後はレビューのステップを通って commit へ進む。
+// #1279: 子の環境の CLAUDE_CODE_EFFORT_LEVEL は、pin_effort を書いた implement・fix にだけ定義の値（medium）が入り、
+// self-review・commit には入らない。親の値（low）はどの呼び出しにも持ち込まない。
 func TestTicketLightQualityFailGoesToFix(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_EFFORT_LEVEL", "low")
+	t.Setenv("CLAUDE_CODE_SUBAGENT_EFFORT", "low")
 	f, extra := newLightFixture(t)
 	counter := filepath.Join(f.root, "quality-count")
 	writeFile(t, filepath.Join(f.plugin, "scripts", "quality-check-runner.sh"), `#!/bin/bash
@@ -140,6 +144,15 @@ printf '%s\n' '{"result":"pass","auto_fix":{},"gates":{"test":{"status":"pass"}}
 	for _, want := range []string{"quality:fail→fix", "fix:pass→self-review", "self-review:clean→commit"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("transitions lack %q: %s", want, joined)
+		}
+	}
+	// 呼び出しの順: 1 implement・2 self-review・3 commit・4 fix・5 self-review・6 commit。
+	for n, want := range map[int]string{1: "medium", 2: "UNSET", 3: "UNSET", 4: "medium", 5: "UNSET", 6: "UNSET"} {
+		if got := f.claudeEffortEnv(n); got != want {
+			t.Errorf("Claude call %d: CLAUDE_CODE_EFFORT_LEVEL = %q, want %s", n, got, want)
+		}
+		if got := f.claudeSubagentEffortEnv(n); got != "UNSET" {
+			t.Errorf("Claude call %d: CLAUDE_CODE_SUBAGENT_EFFORT = %q, want it removed", n, got)
 		}
 	}
 }

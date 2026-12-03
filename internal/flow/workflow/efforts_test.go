@@ -112,3 +112,38 @@ func TestEffortsRejects(t *testing.T) {
 		})
 	}
 }
+
+// #1279: pin_effort: true は effort を指す Claude の llm ステップにだけ書け、読み取った値を持つ。
+func TestPinEffortIsReadOnAStepThatSetsEffort(t *testing.T) {
+	path, scripts := setup(t, "w", effortsMutate(t, "    effort: $efforts.light\n", "    effort: $efforts.light\n    pin_effort: true\n"))
+	wf, err := LoadAndValidate(path, Options{ScriptsDir: scripts})
+	if err != nil {
+		t.Fatalf("pin_effort on a step that sets effort must be valid: %v", err)
+	}
+	if !wf.Step("a").PinEffort {
+		t.Errorf("step a PinEffort = false, want true")
+	}
+	if wf.Step("b").PinEffort {
+		t.Errorf("step b PinEffort = true, want false")
+	}
+}
+
+func TestPinEffortRejects(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		old, new string
+		want     string
+	}{
+		{"without effort", "    effort: $efforts.light\n", "    pin_effort: true\n", "pin_effort is only allowed on a step that sets effort"},
+		{"on a Codex step", "    effort: $efforts.light\n", "    engine: codex\n    effort: $efforts.light\n    pin_effort: true\n", "pin_effort is Claude-specific"},
+		{"not a boolean", "    effort: $efforts.light\n", "    effort: $efforts.light\n    pin_effort: \"yes\"\n", "pin_effort must be true or false"},
+		{"on a command step", "    run: tool\n", "    run: tool\n    pin_effort: true\n", "pin_effort is only allowed on an llm step"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			err := check(t, effortsMutate(t, c.old, c.new))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("err = %v, want it to contain %q", err, c.want)
+			}
+		})
+	}
+}

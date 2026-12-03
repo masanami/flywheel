@@ -194,6 +194,14 @@ func (v *validator) llm(s *Step) {
 	if s.Effort != "" && v.wf.Effort(s.Effort) == nil {
 		v.errf(s.Line, "steps.%s: effort refers to $efforts.%s, which efforts does not define", s.ID, s.Effort)
 	}
+	if s.PinEffort {
+		switch {
+		case s.Effort == "":
+			v.errf(s.Line, "steps.%s: pin_effort is only allowed on a step that sets effort", s.ID)
+		case s.Provider() == "codex":
+			v.errf(s.Line, "steps.%s: pin_effort is Claude-specific and is not supported by Codex", s.ID)
+		}
+	}
 	if s.Session == "continue" {
 		src := v.wf.Step(s.SessionFrom)
 		switch {

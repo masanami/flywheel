@@ -87,6 +87,7 @@ steps:
     prompt: prompts/ticket-light-implement.md
     model: $models.main
     effort: $efforts.main
+    pin_effort: true                                # #1279: 子の環境の CLAUDE_CODE_EFFORT_LEVEL にこの effort を入れる（スキルの後もこの値で走る）
     session: new
     add_dirs: [ $steps.resolve.task_dir ]
     with: { issue: $steps.resolve.issue, task_file: $steps.resolve.task_file }
@@ -124,6 +125,7 @@ steps:
     prompt: prompts/ticket-light-self-review-fix.md
     model: $models.main
     effort: $efforts.main
+    pin_effort: true                                # #1279: 子の環境の CLAUDE_CODE_EFFORT_LEVEL にこの effort を入れる（スキルの後もこの値で走る）
     session: continue:implement
     with: { findings: $steps.self-review.findings }
     output: schemas/fix-result.json
@@ -139,6 +141,7 @@ steps:
     prompt: prompts/ticket-light-fix.md
     model: $models.main
     effort: $efforts.main
+    pin_effort: true                                # #1279: 子の環境の CLAUDE_CODE_EFFORT_LEVEL にこの effort を入れる（スキルの後もこの値で走る）
     session: continue:implement                     # Q11: 差し戻し系の既定は continue（shadow の M1・M3 で見直す）
     with: { failure: $edge.failure }
     output: schemas/fix-result.json
