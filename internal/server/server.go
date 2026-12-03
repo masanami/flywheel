@@ -45,15 +45,17 @@ func Listen(port int) (net.Listener, error) {
 
 // Server は 1 つの待ち受けを配信する。
 type Server struct {
-	ln       net.Listener
-	fleet    *Fleet
-	checks   *checkCache
-	http     *http.Server
-	done     chan struct{}
-	doneOnce sync.Once
-	hub      *eventHub
-	cfg      eventsConfig
-	chat     *chatRunner
+	ln         net.Listener
+	fleet      *Fleet
+	checks     *checkCache
+	http       *http.Server
+	done       chan struct{}
+	doneOnce   sync.Once
+	hub        *eventHub
+	cfg        eventsConfig
+	chat       *chatRunner
+	updateGate sync.RWMutex
+	updating   bool
 }
 
 // New は ln（Listen の戻り値）で、workspaces（宣言の順）を束ねて配信する Server を
@@ -81,7 +83,7 @@ func newServerWithLauncher(ln net.Listener, workspaces []core.FleetWorkspace, cf
 	s.chat.recoverInterrupted(context.Background())
 	port := ln.Addr().(*net.TCPAddr).Port
 	s.http = &http.Server{
-		Handler:           newHandler(port, s.fleet, s.checks, s.hub, s.done, cfg, launch, s.chat),
+		Handler:           s.updateAdmission(newHandler(port, s.fleet, s.checks, s.hub, s.done, cfg, launch, s.chat)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	s.http.RegisterOnShutdown(func() { s.doneOnce.Do(func() { close(s.done) }) })
