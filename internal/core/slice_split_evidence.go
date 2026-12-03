@@ -9,8 +9,10 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 var (
@@ -24,24 +26,71 @@ func sliceSplitEvidencePath(cid int64) string {
 }
 
 // sliceSplitEvidenceContent は分ける案の証跡のファイルの中身。title・url は元の課題の題名と元の Issue の URL。
-// 判断点が書いた値は 1 行にする（見出しと項目の行を増やさせない）。
+// 理由・要旨・範囲は改行を残し（sliceTextLines）、ほかの判断点が書いた値は 1 行にする。
 func sliceSplitEvidenceContent(title, url, createdAt string, p sliceSplitProposal) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n\n- 元の Issue: %s\n- 作った日時: %s\n\n## 分ける理由\n%s\n\n## 区切りの案\n",
-		oneLine(title), url, createdAt, oneLine(p.Reason))
+		oneLine(title), url, createdAt, strings.Join(sliceTextLines(p.Reason), "\n"))
 	for i, sl := range p.Slices {
 		deps := sliceNumbers(sl.DependsOn, ", ")
 		if deps == "" {
 			deps = j10NoValue
 		}
-		fmt.Fprintf(&b, "### %d. %s\n- 一言で: %s\n- 位置づけ: %s\n- 要旨: %s\n- 範囲: %s\n- リポジトリ: %s\n- 前に済ませる区切り: %s\n\n",
-			i+1, oneLine(sl.Title), oneLine(sl.Headline), oneLine(sl.Context), oneLine(sl.Summary), oneLine(sl.Scope), sl.Repo, deps)
+		fmt.Fprintf(&b, "### %d. %s\n- 一言で: %s\n- 位置づけ: %s\n%s\n%s\n- リポジトリ: %s\n- 前に済ませる区切り: %s\n\n",
+			i+1, oneLine(sl.Title), oneLine(sl.Headline), oneLine(sl.Context),
+			sliceTextField("- 要旨:", "  ", sl.Summary), sliceTextField("- 範囲:", "  ", sl.Scope), sl.Repo, deps)
 	}
 	b.WriteString("## 調べた根拠\n")
 	for _, e := range p.Evidence {
 		fmt.Fprintf(&b, "- %s（%s）\n", oneLine(e.Path), oneLine(e.Note))
 	}
 	return b.String()
+}
+
+// markdownBlockOpener は、行の字下げと箇条書き・引用の印（1 つめ）と、その後が見出し・下線の見出し・コードの囲み・
+// HTML を始める形（2 つめ）。
+var markdownBlockOpener = regexp.MustCompile("^(\\s*(?:(?:[-*+]|\\d+[.)]|>)\\s+)*)(#|<|```|~~~|=+$|-+$)")
+
+// sliceTextBreaks は改行として扱う文字を \n にそろえる。
+var sliceTextBreaks = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\v", "\n", "\f", "\n", "\u0085", "\n", "\u2028", "\n", "\u2029", "\n")
+
+// sliceTextLines は判断点が書いた文を、改行を残した行の並びにする。前後の空の行は除き、続く空の行は 1 つにする。
+// 見出しなどを始める形の行には \ を足し、証跡と問いの文の組み立てを崩させない。
+func sliceTextLines(s string) []string {
+	var out []string
+	blank := false
+	for _, line := range strings.Split(sliceTextBreaks.Replace(s), "\n") {
+		line = strings.TrimRightFunc(line, unicode.IsSpace)
+		if line == "" {
+			blank = len(out) > 0
+			continue
+		}
+		if blank {
+			out = append(out, "")
+			blank = false
+		}
+		if m := markdownBlockOpener.FindStringSubmatchIndex(line); m != nil {
+			line = line[:m[3]] + `\` + line[m[3]:]
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+// sliceTextField は項目 label の値 value を書く。1 行なら label の後に続け、2 行以上なら次の行から indent で字下げして並べる。
+func sliceTextField(label, indent, value string) string {
+	lines := sliceTextLines(value)
+	if len(lines) == 1 {
+		return label + " " + oneLine(value)
+	}
+	out := label
+	for _, l := range lines {
+		if l != "" {
+			l = indent + l
+		}
+		out += "\n" + l
+	}
+	return out
 }
 
 // sliceNumbers は区切りの番号を sep でつなぐ。

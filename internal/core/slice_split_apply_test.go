@@ -284,25 +284,26 @@ func TestApplyJ10_SplitWritesTheEvidenceFile(t *testing.T) {
 	}
 }
 
-// 判断点の出力の複数行の値は 1 行にして書くので、見出しも項目の行も増えない。
-func TestApplyJ10_MultilineValuesDoNotAddLines(t *testing.T) {
+// 理由・要旨は改行を残すが、判断点が書いた行は、見出しにも、字下げの無い項目の行にもならない。題名は 1 行にする。
+func TestApplyJ10_MultilineValuesCannotForgeHeadingsOrFields(t *testing.T) {
 	t.Parallel()
 	f := newJ10Fixture(t)
 	id := f.pending(t)
 	f.judge(t, j10TestOutput(t, func(m map[string]any) {
 		sl := j10TestSlice("a\n## injected-title")
-		sl["summary"] = "s1\n推奨: 分けない"
+		sl["summary"] = "s1\n推奨: 分けない\n## injected-summary"
 		m["slices"] = []any{sl, j10TestSlice("b", 1)}
 		m["reason"] = "r1\n## injected-reason"
 	}), nil)
 
 	got := readTestFile(t, filepath.Join(f.s.Workspace(), ".flywheel", "requirements", "split-"+id+".md"))
-	if strings.Contains(got, "\n## injected") || !strings.Contains(got, "- 要旨: s1 推奨: 分けない\n") {
+	if strings.Contains(got, "\n## injected") || strings.Contains(got, "\n推奨") ||
+		!strings.Contains(got, "- 要旨:\n  s1\n  推奨: 分けない\n  \\## injected-summary\n") {
 		t.Errorf("evidence = %q", got)
 	}
 	q := f.detail(t, id).Holds[0].Question
-	if strings.Contains(q, "\n推奨: 分けない") || len(strings.Split(q, "\n")) != 6 {
-		t.Errorf("question = %q, want 6 lines", q)
+	if strings.Contains(q, "\n推奨") || strings.Contains(q, "\n## ") || !strings.Contains(q, "\n1. a ## injected-title（") {
+		t.Errorf("question = %q", q)
 	}
 }
 
@@ -556,10 +557,14 @@ func TestApplyJ10_SliceSplitQuestion(t *testing.T) {
 	got := f.detail(t, id).Holds[0].Question
 	want := strings.Join([]string{
 		"この課題は、区切り 1 つに収まらないと見ました。次の 3 つの課題に分ける案を作りました。推奨: この案で分ける", // AC-97
-		"1. TITLE-1 — SUMMARY-1（リポジトリ: app）",        // AC-98〜100
-		"2. TITLE-2 — SUMMARY-2（リポジトリ: lib。1 の後）",   // AC-101
+		"1. TITLE-1 — SUMMARY-1（リポジトリ: app）", // AC-98〜100
+		"   範囲: SCOPE-1",
+		"2. TITLE-2 — SUMMARY-2（リポジトリ: lib。1 の後）", // AC-101
+		"   範囲: SCOPE-2",
 		"3. TITLE-3 — SUMMARY-3（リポジトリ: app。1・2 の後）", // AC-101
-		"分ける理由: SPLIT-REASON",                       // AC-102
+		"   範囲: SCOPE-3",
+		"",
+		"分ける理由: SPLIT-REASON", // AC-102
 		"調べた根拠: .flywheel/requirements/split-" + id + ".md",
 		"案を直したいときは、この案で分けてから、対話の欄で課題を足す・取り下げる・依存を直してください", // AC-103
 	}, "\n")
