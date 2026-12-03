@@ -593,6 +593,13 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 			return nil, err
 		}
 	}
+	if !resume && row.State == ContractStateWaiting && row.RequestedKind == contractRequestedKindObserve && stillObserving(rep) {
+		// オーナーの保留（人間対応待ち）の間は、接続ツールの run を進める resume を呼ばない。
+		if ok, err := s.taskMayProceedFor(ctx, row.ChallengeID, row.TaskID); err != nil || !ok {
+			return rep, err
+		}
+		return s.resumeObservation(ctx, in, row, connector, binding, planVersion, cycleID, rep)
+	}
 	if !inScope {
 		return rep, nil
 	}
@@ -611,13 +618,7 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 		waitsForSupervisor(rep.RequestedAction, rep.Artifacts) {
 		return s.answerSupervisorWait(ctx, in, row, connector, binding, planVersion, cycleID, rep)
 	}
-	if !resume && row.State == ContractStateWaiting && row.RequestedKind == contractRequestedKindObserve && stillObserving(rep) {
-		// オーナーの保留（人間対応待ち）の間は、接続ツールの run を進める resume を呼ばない。
-		if ok, err := s.taskMayProceedFor(ctx, row.ChallengeID, row.TaskID); err != nil || !ok {
-			return rep, err
-		}
-		return s.resumeObservation(ctx, in, row, connector, binding, planVersion, cycleID, rep)
-	}
+
 	return rep, nil
 }
 
@@ -648,7 +649,12 @@ func (s *Store) resumeObservation(ctx context.Context, in ContractPollInput, row
 	if rep.Result != RunResultSucceeded {
 		return statusRep, nil
 	}
-	if err := s.afterContractRead(ctx, rep, connector, in.releaseSource()); err != nil {
+	rs := in.releaseSource()
+	if !cycleScopeAllows(ctx, row.ChallengeID) {
+		rs.ToSupervisor = false
+		rs.Supervisor = false
+	}
+	if err := s.afterContractRead(ctx, rep, connector, rs); err != nil {
 		return nil, err
 	}
 	if !rep.State.Terminal() && !rep.Held {

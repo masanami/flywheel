@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -55,7 +56,14 @@ func TestCycleScopeSplitDescendantsAndDependencyWait(t *testing.T) {
 	cid, _ := parseChallengeID(child.ID)
 	gid, _ := parseChallengeID(grand.ID)
 	oid, _ := parseChallengeID(outside.ID)
-	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+	if _, err := s.SetCycleScope(ctx, []string{a.ID}, false); err != nil {
+		t.Fatal(err)
+	}
+	oldRound, err := s.cycleScopedContext(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.db.Write(ctx, func(tx *sql.Tx) error {
 		for _, pair := range [][2]int64{{aid, cid}, {cid, gid}} {
 			r, err := tx.ExecContext(ctx, `INSERT INTO requirement(origin,title,origin_challenge_id,evidence_path,created_at) VALUES ('issue','split',?,'p','2026-01-01')`, pair[0])
 			if err != nil {
@@ -81,7 +89,14 @@ func TestCycleScopeSplitDescendantsAndDependencyWait(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := s.SetCycleScope(ctx, []string{a.ID}, false)
+	if cycleScopeAllows(oldRound, cid) || cycleScopeAllows(oldRound, gid) {
+		t.Fatal("current round widened")
+	}
+	nextRound, err := s.cycleScopedContext(ctx)
+	if err != nil || !cycleScopeAllows(nextRound, cid) || !cycleScopeAllows(nextRound, gid) {
+		t.Fatalf("next round did not include descendants: %v", err)
+	}
+	got, err := s.ReadCycleScope(ctx)
 	if err != nil || !reflect.DeepEqual(got.Descendants, []string{child.ID, grand.ID}) || !reflect.DeepEqual(got.Waiting, []CycleScopeWait{{ChallengeID: child.ID, DependencyID: outside.ID}}) {
 		t.Fatalf("scope=%+v err=%v", got, err)
 	}
@@ -199,5 +214,166 @@ func TestCycleScopeMissingSelectionNeverWidens(t *testing.T) {
 	}
 	if _, err := s.CountCycleWork(ctx, &AgentDeclaration{}, nil); err == nil {
 		t.Fatal("invalid stored scope did not fail closed")
+	}
+}
+
+func TestCycleScopeOutsideObservationContinues(t *testing.T) {
+	ctx := context.Background()
+	f := newContractFixture(t)
+	if _, err := f.start(t); err != nil {
+		t.Fatal(err)
+	}
+	ch := mustCreateChallenge(t, f.s, "selected")
+	if _, err := f.s.SetCycleScope(ctx, []string{ch.ID}, false); err != nil {
+		t.Fatal(err)
+	}
+	scoped, err := f.s.cycleScopedContext(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	observe := waitingOut(&ContractRequestedAction{Kind: "observe", Decider: "any", Text: "observing"}, nil)
+	f.client.queue = []ContractLaunchOutput{observe, observe}
+	poll := func() []ContractRunReport {
+		r, err := f.s.PollContractRuns(scoped, ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	poll()
+	w, err := f.s.CountRoundWork(ctx, f.agent, f.conn)
+	if err != nil || w.Active != 1 {
+		t.Fatalf("work=%+v err=%v", w, err)
+	}
+	f.client.resumeOut = contractOut(ContractStateRunning, nil, nil)
+	r := poll()
+	if len(r) != 1 || r[0].State != ContractStateRunning || len(f.client.resumes) != 1 {
+		t.Fatalf("reports=%+v resumes=%v", r, f.client.resumes)
+	}
+}
+
+func TestCycleScopeWithoutConnectorsSettles(t *testing.T) {
+	ctx := context.Background()
+	f := newCycleFixture(t)
+	ch := f.classified(t, "selected", "P1")
+	putSpecDraft(t, f.s, ch.ID, specDraftUpdate{State: SpecDraftStatePending})
+	if _, err := f.s.SetCycleScope(ctx, []string{ch.ID}, false); err != nil {
+		t.Fatal(err)
+	}
+	in := f.input(mineThenPlanInvoker(t))
+	in.ConnDecl = nil
+	if w, err := f.s.CountRoundWork(ctx, f.agent, nil); err != nil || w.Stages.Run != 0 {
+		t.Fatalf("work=%+v err=%v", w, err)
+	}
+	res := f.run(t, in)
+	if res.Cycle.EndReason != CycleEndSettled {
+		t.Fatalf("cycle=%+v", res.Cycle)
+	}
+}
+
+func TestCycleScopeLearnTargets(t *testing.T) {
+	ctx := context.Background()
+	f := newJ6Fixture(t)
+	a := f.challenge(t, StatusAwaitingHuman)
+	b := f.challenge(t, StatusAwaitingHuman)
+	f.occ(t, a, "plan_rejected", "bad", nil)
+	f.occ(t, b, "plan_rejected", "bad", nil)
+	if _, err := f.s.SetCycleScope(ctx, []string{a}, false); err != nil {
+		t.Fatal(err)
+	}
+	scoped, err := f.s.cycleScopedContext(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	aid, _ := parseChallengeID(a)
+	if err := f.s.db.Read(ctx, func(tx *sql.Tx) error {
+		ids, err := selectJ6AutoTargets(scoped, tx)
+		if err == nil && !reflect.DeepEqual(ids, []int64{aid}) {
+			t.Fatalf("targets=%v", ids)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCycleScopeReleaseMonitors(t *testing.T) {
+	ctx := context.Background()
+	f := newRelFixture(t)
+	ch := mustCreateChallenge(t, f.s, "selected")
+	if _, err := f.s.SetCycleScope(ctx, []string{ch.ID}, false); err != nil {
+		t.Fatal(err)
+	}
+	scoped, err := f.s.cycleScopedContext(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids, err := f.s.ListExecutableReleases(scoped); err != nil || len(ids) != 0 {
+		t.Fatalf("releases=%v err=%v", ids, err)
+	}
+	if ids, err := f.s.listReleaseMonitors(scoped); err != nil || len(ids) != 0 {
+		t.Fatalf("monitors=%v err=%v", ids, err)
+	}
+	f.insertContractRunForRelease(t, "running", false)
+	if ids, err := f.s.listReleaseMonitors(scoped); err != nil || !reflect.DeepEqual(ids, []string{formatOperationID(f.opID)}) {
+		t.Fatalf("monitors=%v err=%v", ids, err)
+	}
+}
+
+func TestCycleScopeRunBudget(t *testing.T) {
+	f := newDelegateFixture(t)
+	id := f.newInProgress(t, "lowbudget", "P1", planSpec(func(m map[string]any) { m["budget_impl_usd"] = 0.5 }))
+	if _, err := f.s.SetCycleScope(context.Background(), []string{id}, false); err != nil {
+		t.Fatal(err)
+	}
+	if w := countRound(t, f); w.Startable != 0 || w.Active != 0 {
+		t.Fatalf("work=%+v", w)
+	}
+	notStartedReasonAfter(f, id, NotStartedRunBudget)(t)
+}
+
+func TestCycleScopeParkedOutsideStillOccupiesCapacity(t *testing.T) {
+	ctx := context.Background()
+	f := newOwnerWaitFixture(t, 1)
+	f.startFirst(t)
+	other := f.newOther(t)
+	if _, err := f.s.SetCycleScope(ctx, []string{other}, false); err != nil {
+		t.Fatal(err)
+	}
+	if w := countRound(t, f.delegateFixture); w.Active != 1 || w.Stages.Run != 0 {
+		t.Fatalf("running work=%+v", w)
+	}
+	// A waiting run requiring a new answer (not an observation) remains in the shared capacity count.
+	mexec(t, f.s, `UPDATE contract_run SET state='waiting', requested_kind='answer'`)
+	if w := countRound(t, f.delegateFixture); w.Active != 0 || w.Stages.Run != 0 {
+		t.Fatalf("parked work=%+v", w)
+	}
+	if err := f.s.db.Read(ctx, func(tx *sql.Tx) error {
+		n, err := activeDelegationCount(ctx, tx)
+		if err == nil && n != 1 {
+			t.Fatalf("capacity count=%d", n)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCycleScopeExclusiveCycle(t *testing.T) {
+	ctx := context.Background()
+	f := newCycleFixture(t)
+	ch := f.create(t, "selected")
+	if _, err := f.s.SetCycleScope(ctx, []string{ch.ID}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.BeginCycle(ctx, BeginCycleInput{Trigger: "other", BudgetUSD: 10, Exclusive: true}); err != nil {
+		t.Fatal(err)
+	}
+	inv := mineThenPlanInvoker(t)
+	if _, err := f.s.RunCycle(ctx, f.input(inv)); !errors.Is(err, ErrLocked) {
+		t.Fatalf("err=%v", err)
+	}
+	if len(inv.judgments()) != 0 {
+		t.Fatalf("judgments=%v", inv.judgments())
 	}
 }

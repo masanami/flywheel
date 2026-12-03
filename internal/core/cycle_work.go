@@ -148,7 +148,7 @@ func (s *Store) CountCycleWork(ctx context.Context, agent *AgentDeclaration, con
 			return err
 		}
 		if cycleScopeRestricted(ctx) {
-			return tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM contract_run WHERE ended_at IS NULL AND NOT `+deferredSpecEndWhere+` AND (state = 'running' OR (1=1`+cycleScopeWhere(ctx, "challenge_id")+`))`).Scan(&contractRuns)
+			return tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM contract_run WHERE ended_at IS NULL AND NOT `+deferredSpecEndWhere+` AND (state = 'running' OR (state = 'waiting' AND requested_kind = 'observe') OR (1=1`+cycleScopeWhere(ctx, "challenge_id")+`))`).Scan(&contractRuns)
 		}
 		return tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM contract_run WHERE ended_at IS NULL AND NOT `+deferredSpecEndWhere).Scan(&contractRuns)
 	})
@@ -344,7 +344,7 @@ func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, con
 		w.Active = active
 		if cycleScopeRestricted(ctx) {
 			// Waiting outside the saved scope is not newly actionable. Keep the shared capacity count unchanged.
-			q := `SELECT COUNT(DISTINCT k.challenge_id || ':' || COALESCE(k.task_id,0)) FROM contract_run k JOIN challenge c ON c.id = k.challenge_id WHERE k.ended_at IS NULL AND k.state = 'waiting' AND NOT ` + contractRunReviewWaitWhere + ` AND NOT ` + ownerWaitContractRunWhere + ` AND NOT EXISTS (SELECT 1 FROM run r WHERE r.challenge_id = k.challenge_id AND r.task_id IS k.task_id AND r.result IS NULL)`
+			q := `SELECT COUNT(DISTINCT k.challenge_id || ':' || COALESCE(k.task_id,0)) FROM contract_run k JOIN challenge c ON c.id = k.challenge_id WHERE k.ended_at IS NULL AND k.state = 'waiting' AND COALESCE(k.requested_kind, '') <> 'observe' AND NOT ` + contractRunReviewWaitWhere + ` AND NOT ` + ownerWaitContractRunWhere + ` AND NOT EXISTS (SELECT 1 FROM run r WHERE r.challenge_id = k.challenge_id AND r.task_id IS k.task_id AND r.result IS NULL)`
 			q += ` AND NOT (1=1` + cycleScopeWhere(ctx, "k.challenge_id") + `)`
 			if err := tx.QueryRowContext(ctx, q).Scan(&parked); err != nil {
 				return err

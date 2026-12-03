@@ -22,21 +22,38 @@ export function CycleScopePanel({
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const current = saved && saved.previous === scope ? saved.value : scope;
   const title = (id: string) =>
     challenges?.find((c) => c.id === id)?.title ?? id;
   const selection = draft ?? current?.selected ?? [];
+  const eligible =
+    challenges?.filter(
+      (c) => c.status !== "done" && c.status !== "withdrawn",
+    ) ?? [];
+  const validSelection = selection.filter((id) =>
+    eligible.some((c) => c.id === id),
+  );
+  const excluded = selection.filter((id) => !validSelection.includes(id));
+  const unavailableLabel = (id: string) =>
+    challenges?.find((c) => c.id === id)?.status_label ?? "消失";
   const change = async (clear: boolean) => {
     setBusy(true);
     setError("");
+    setNotice("");
     try {
       const value = await api.setCycleScope(
         workspace,
-        clear ? [] : selection,
+        clear ? [] : validSelection,
         clear,
       );
       setSaved({ previous: scope, value });
       setDraft(null);
+      if (!clear && excluded.length > 0) {
+        setNotice(
+          `対象外の課題を除いて保存しました：${excluded.map((id) => `${id}（${unavailableLabel(id)}）`).join("、")}`,
+        );
+      }
       onSaved();
     } catch (e) {
       setError(
@@ -61,7 +78,12 @@ export function CycleScopePanel({
               {current.selected.map((id) => (
                 <li key={id}>
                   {id} {title(id)}（選択
-                  {current.missing.includes(id) ? "・消失" : ""}）
+                  {current.missing.includes(id)
+                    ? "・消失"
+                    : challenges && !eligible.some((c) => c.id === id)
+                      ? `・${unavailableLabel(id)}`
+                      : ""}
+                  ）
                 </li>
               ))}
               {current.descendants.map((id) => (
@@ -87,7 +109,7 @@ export function CycleScopePanel({
             {challenges ? (
               <fieldset disabled={busy} style={{ minWidth: 0 }}>
                 <legend>進める課題を選択（複数可）</legend>
-                {challenges.map((c) => (
+                {eligible.map((c) => (
                   <label
                     key={c.id}
                     style={{ display: "block", overflowWrap: "anywhere" }}
@@ -103,26 +125,28 @@ export function CycleScopePanel({
                         )
                       }
                     />
-                    {c.id} {c.title}
+                    {c.id} {c.title}{" "}
+                    <span className="status-pill">{c.status_label}</span>
                   </label>
                 ))}
-                {selection
-                  .filter((id) => !challenges.some((c) => c.id === id))
-                  .map((id) => (
-                    <label key={id} style={{ display: "block" }}>
-                      <input
-                        type="checkbox"
-                        checked
-                        onChange={() =>
-                          setDraft(selection.filter((x) => x !== id))
-                        }
-                      />
-                      {id}（消失）
-                    </label>
-                  ))}
+                {excluded.length > 0 && (
+                  <p>次の課題は一覧の対象外です。保存時に除かれます。</p>
+                )}
+                {excluded.map((id) => (
+                  <label key={id} style={{ display: "block" }}>
+                    <input
+                      type="checkbox"
+                      checked
+                      onChange={() =>
+                        setDraft(selection.filter((x) => x !== id))
+                      }
+                    />
+                    {id} {title(id)}（{unavailableLabel(id)}）
+                  </label>
+                ))}
                 <button
                   type="button"
-                  disabled={selection.length === 0}
+                  disabled={validSelection.length === 0}
                   onClick={() => void change(false)}
                 >
                   絞り込みを保存
@@ -139,6 +163,7 @@ export function CycleScopePanel({
               <p>課題一覧を読めません。</p>
             )}
             {error && <p role="alert">{error}</p>}
+            {notice && <output>{notice}</output>}
           </details>
         </>
       ) : (
