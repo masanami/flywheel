@@ -189,9 +189,27 @@ func dyingReuse(t *testing.T, e *chatEnvT, window func()) {
 func TestChat_StopBeforeTheResendStopsTheReply(t *testing.T) {
 	e := newChatEnv(t)
 	var code int
-	dyingReuse(t, e, func() { code, _ = apiPost(t, e.port, chatBase+"/stop", "") })
+	var readErr error
+	var chat *core.Chat
+	dyingReuse(t, e, func() {
+		// 「止める」が戻った直後（送り直しが動く前）に、ストアの返事が止めた状態になっていることを見る。
+		code, _ = apiPost(t, e.port, chatBase+"/stop", "")
+		st, err := core.OpenWorkspace(e.ws)
+		if err != nil {
+			readErr = err
+			return
+		}
+		defer func() { _ = st.Close() }()
+		chat, readErr = st.ReadChat(context.Background())
+	})
 	if code != http.StatusNoContent {
 		t.Fatalf("stop = %d", code)
+	}
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if chat.Replying || chat.Messages[len(chat.Messages)-1].State != core.ChatStateStopped {
+		t.Errorf("chat right after stop = %+v", chat)
 	}
 	if r := lastReply(waitReply(t, e.port)); r.State != "stopped" {
 		t.Errorf("reply = %+v", r)
