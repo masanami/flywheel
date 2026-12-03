@@ -650,6 +650,7 @@ S1 は 2026-10-12（flywheel#159）、S2 は 2026-10-18（flywheel#212）、S3 �
 - [ ] fleet に無い名前への `GET /api/v1/workspaces/{name}/status` は 404・`not_found` で返る
 - [ ] 起動時にストアが無かったワークスペースで `flywheel init` を実行すると、次の `GET /api/v1/workspaces` でその `state` が `ok` になる
 - [ ] 起動時にストアが無かったワークスペースで `flywheel init` を実行すると、次の `GET /api/v1/workspaces/{name}/status` が 200 を返す
+- [ ] スキーマ版がバイナリの知る最新版より古いストアのワークスペースは、`state` が `store_too_old` で返り、そのストアのファイルは変わらない（オーナーの決定 2026-12-03・#1496）
 - [ ] `store_too_new` のワークスペースのストアを、バイナリの知る最新版のストアに置き換えると、次の `GET /api/v1/workspaces` でその `state` が `ok` になる
 
 ### 閲覧の API
