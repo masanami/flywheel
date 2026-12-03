@@ -279,6 +279,16 @@ func TestCodexTicketOptionalClaudeReviewCombinesFindingsAndKeepsStandardSteps(t 
 	if err != nil || !strings.Contains(string(peerInput), verifiedFinding) || !strings.Contains(string(peerInput), ticketDesign) {
 		t.Errorf("Claude review didn't receive verified context: %s (%v)", peerInput, err)
 	}
+	// Claude のステップ（peer-review）には gh pr merge と既定ブランチへの push の拒否を付ける。
+	assertDenied(t, "peer-review", c.f.claudeArgvForStep(id, "peer-review"), true)
+	// Codex のステップには拒否の柵を掛けない（今の作り。Codex の起動に拒否を渡す口が無い）。
+	for n := 1; n <= 8; n++ {
+		for _, kind := range []string{"thread", "turn"} {
+			if strings.Contains(c.call(n, kind), "disallowed") {
+				t.Errorf("codex call %d %s carries a deny rule", n, kind)
+			}
+		}
+	}
 }
 
 func TestCodexTicketReviewFailureAndDeviationNeverPublish(t *testing.T) {

@@ -158,7 +158,7 @@ func (e *Engine) executeLLM(ctx context.Context, st *runstate.State, u *runstate
 		args = append(args, "--add-dir", d)
 	}
 	args = append(args, "--disallowedTools")
-	args = append(args, disallowedTools(st, step, e.protectedBranches(e.dirFor(u)))...)
+	args = append(args, disallowedTools(st, step, e.defaultBranch(u, e.dirFor(u)))...)
 
 	prompt, err := e.prompt(st, u, step, attempt, granted)
 	if err != nil {

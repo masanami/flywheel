@@ -57,6 +57,8 @@ func TestReflectOpensTheIntegrationPullRequestClosingTheSourceIssue(t *testing.T
 			if !c.closes && strings.Contains(string(body), "#42") {
 				t.Errorf("the body refers to the issue:\n%s", body)
 			}
+			// reflect の llm のステップ（describe）にも gh pr merge と既定ブランチへの push の拒否を付ける。
+			assertDenied(t, "describe", f.claudeArgvForStep(*d.RunID, "describe"), true)
 			cenv, _, _ := f.env()
 			_ = Cancel(cenv, *d.RunID)
 		})

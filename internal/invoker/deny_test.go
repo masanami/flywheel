@@ -68,5 +68,9 @@ func TestDelegateArgsDefaultBranchMainOrUnknown(t *testing.T) {
 		if n != 1 {
 			t.Errorf("default %q: main rule count = %d", def, n)
 		}
+		// 分からないときは main と master を拒否する（フローの側と同じ）。
+		if master := slices.Contains(got, "Bash(git push * master)"); master != (def == "") {
+			t.Errorf("default %q: master denied = %v", def, master)
+		}
 	}
 }

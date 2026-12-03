@@ -164,14 +164,9 @@ func TestMergeBlockedCarriesTheMergeReport(t *testing.T) {
 	waiting := f.waitState(id, "waiting")
 	f.waitRunnerExit(id)
 	assertDecisionAction(t, waiting.RequestedAction, decisionReport, []string{"respond", "abort"})
-	// 組み込みの ticket の起動で、gh pr merge を拒否しないのは merge ステップ（5 回目）だけ。既定ブランチへの push はどれも拒否する。
-	for n := 1; n <= 5; n++ {
-		argv := f.claudeArgv(n)
-		if denied := slices.Contains(argv, "Bash(gh pr merge:*)"); denied == (n == 5) {
-			t.Errorf("claude call %d: gh pr merge denied = %v", n, denied)
-		}
-		if !slices.Contains(argv, "Bash(git push * main)") {
-			t.Errorf("claude call %d: pushing the default branch is not denied: %v", n, argv)
-		}
+	// 組み込みの ticket の起動で、gh pr merge を拒否しないのは merge ステップ（allow_pr_merge: true）だけ。既定ブランチへの push はどれも拒否する。
+	assertDenied(t, "merge", f.claudeArgvForStep(id, "merge"), false)
+	for _, step := range []string{"analyze", "implement", "self-review", "commit"} {
+		assertDenied(t, step, f.claudeArgvForStep(id, step), true)
 	}
 }

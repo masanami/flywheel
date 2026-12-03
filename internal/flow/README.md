@@ -45,7 +45,7 @@ claude-harness の「フロー（YAML）と、それを進める仕組み」を 
 - 呼び出しは `flywheel flow start|status|resume|cancel`（内部向け）。切り離して進める入口は `flywheel flow __run-detached <実行の識別>` で、コマンドの一覧に出さない。人向けの引数の解釈と使い方は写していない。
 - すべてのコマンドが `--workspace <ワークスペース>` を受ける（写した元は作業ディレクトリと環境変数から決めていた）。
 - `start`・`resume` は `--permission-mode <default|acceptEdits|auto>` と `--delegated-run <run の ID>` が必須。どちらかが無い・権限モードが 3 つの値の外なら、使い方の誤り。`status`・`cancel` は受けない。
-- `llm` のステップの `claude` には `--disallowedTools` で `gh pr merge` と既定ブランチへの `git push`（`main` と `origin/HEAD` の指すブランチ。読めなければ `main` と `master`。`--all`・`--branches`・`--mirror` を含む）の拒否を渡す。`gh pr merge` を許すのは組み込みの `ticket`・`ticket-light` の `merge` だけで、ワークスペースの定義で置き換えたフローの `merge` は拒否のまま（マージできず人の判断の関門で待つ）。コマンドの形で当てる柵で、`gh api`・`git -C`・引数の無い `git push` などは抜けられる。Codex のステップには掛からない。
+- `llm` のステップの `claude` には `--disallowedTools` で `gh pr merge` と既定ブランチへの `git push` の拒否を渡す（#1282）。守る既定ブランチは `main` と、`resolve` の出力の `default_branch`（取れる run では）か、無ければ `origin/HEAD` の指すブランチ。どちらも分からなければ `main` と `master`（plugin 形態の委譲〔`internal/invoker`〕と同じ規則。両側の一致は `internal/cli/deny_rules_test.go` が確かめる）。名前は `main`・`+main`・`refs/heads/main`・`<src>:main` の形と、それぞれを引用符（`'…'`・`"…"`）で囲んだ形を当て、`--all`・`--branches`・`--mirror` も拒否する。`gh pr merge` の拒否を外すのは、ステップの宣言 `allow_pr_merge: true` を書いたステップだけ（組み込みでは `ticket`・`ticket-light` と Codex の版 4 本の `merge`）。ワークスペースの定義も、宣言を書けば許す。移行の間だけ、宣言の無い定義で始めた run と出どころの記録が無い古い run は、出どころが組み込みか記録無しで、フローが `ticket`・`ticket-light`、ステップが `merge` なら許す。コマンドの形で当てる柵で、`gh api`・`git -C`・`git -c`・`command git`・`env git`・引数の無い `git push`・名前の一部だけを引用符で囲む形（`"ma"in`）などは抜けられる。Codex のステップには掛からない。
 - `start`・`resume` は `--model`・`--effort` を受けない（使い方の誤り。実行のフォルダを作らない）。モデルと effort は埋め込んだフローの定義だけで決まる。
 - 契約の呼び出しはいつも `review` を受け付ける（`--accept-kind` を持たない）。
 - 切り離した進める側の引き継ぎに失敗した `start`・`resume` は 0 でない終了コード。引き継ぎは 30 秒待つ。
@@ -73,7 +73,7 @@ claude-harness の「フロー（YAML）と、それを進める仕組み」を 
 
 ### effort の変数
 
-- フローの YAML の最上位に `efforts`（変数の名前 → effort。値は `low`・`medium`・`high`・`xhigh`・`max` の 5 つの文字列だけ）を置け、`llm` のステップの任意のキー `effort` に `$efforts.<名前>` だけを書ける。値を直に書く・定義していない変数を指す・`llm` 以外に書く・`efforts` の値が 5 つの外か文字列でない、は定義の検査の誤り。`llm` のステップの任意のキー `pin_effort`（真偽値。#1279）を `effort` を指さないステップ・Codex のステップ・`llm` 以外のステップに書く、値が真偽値でない、も定義の検査の誤り。
+- フローの YAML の最上位に `efforts`（変数の名前 → effort。値は `low`・`medium`・`high`・`xhigh`・`max` の 5 つの文字列だけ）を置け、`llm` のステップの任意のキー `effort` に `$efforts.<名前>` だけを書ける。値を直に書く・定義していない変数を指す・`llm` 以外に書く・`efforts` の値が 5 つの外か文字列でない、は定義の検査の誤り。`llm` のステップの任意のキー `pin_effort`（真偽値。#1279）を `effort` を指さないステップ・Codex のステップ・`llm` 以外のステップに書く、値が真偽値でない、も定義の検査の誤り。 `llm` のステップの任意のキー `allow_pr_merge`（真偽値。#1282）を `llm` 以外のステップに書く、値が真偽値でない、も定義の検査の誤り。
 - 解決した値は、実行の始まりの記録に持ち、`resume` の後も同じ値を使う。変数を指したステップは、その値を `--effort <値>` に付けて claude を起動する。指さない `llm` のステップには付けない。
 - 契約の出力（版は 1 のまま）の `steps` の要素に `effort` を持つ。変数を指したステップは解決した値、指さないステップは `null`。
 
