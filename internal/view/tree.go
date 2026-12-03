@@ -38,7 +38,8 @@ type TreeRelative struct {
 
 // TreeChallenge は課題のツリーの課題 1 件。next_human_actions は課題の一覧の card.next_human_actions と同じ値。
 // progress は統合先を使う課題の細かい進み（ChallengeProgress の値。ほかは null）。
-// budget_usd は `show --plan --json` の plan.budget_usd と同じ規則の値（決められないとき・計画が無いとき null）。
+// budget_usd は予算の見込み（決められないとき・計画が無いとき null）。計画の承認待ちのときは承認を待つ最新の版の（`show --plan --json` の
+// plan.budget_usd と同じ値）、ほかはツリーに出す版（tasks と同じ版）の見込み。
 type TreeChallenge struct {
 	Activity         *TaskActivity    `json:"activity"`
 	BudgetUSD        *float64         `json:"budget_usd"`

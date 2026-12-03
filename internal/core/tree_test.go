@@ -847,8 +847,8 @@ func (f *treeFx) approvePlanVersion(cid, version int) {
 		VALUES (?, 'plan', 'approved', 1, ?, 'alice', 'cli', 'tty_confirm', '2026-11-01T00:00:00.000Z')`, cid, version)
 }
 
-// ツリーの予算の見込み（budget_usd）は課題の詳細の予算と同じ規則: 計画の承認待ちのときだけ承認を待つ最新の版、
-// ほかはツリーに出す版（承認済みの版。作り直しの計画を差し戻した後も）の見込み。タスクと同じ版から読む。
+// ツリーの予算の見込み（budget_usd）の版の選び方は課題の詳細の予算と同じ: 計画の承認待ちのときだけ承認を待つ最新の版、
+// ほかはツリーに出す版（承認済みの版。作り直しの計画を差し戻した後・承認待ちの間に人の判断待ちになった後も）。タスクと同じ版から読む。
 func TestChallengeTree_BudgetFollowsShownPlanVersion(t *testing.T) {
 	f := newTreeFx(t)
 	small := []treeTK{{"a", nil, "in_progress"}}
@@ -865,7 +865,7 @@ func TestChallengeTree_BudgetFollowsShownPlanVersion(t *testing.T) {
 	for _, c := range []struct {
 		status string
 		want   float64
-	}{{"awaiting_plan_approval", *budgetL}, {"classified", *budgetS}, {"in_progress", *budgetS}} {
+	}{{"awaiting_plan_approval", *budgetL}, {"classified", *budgetS}, {"awaiting_human", *budgetS}} {
 		cid := f.challenge("作り直し "+c.status, c.status)
 		f.plan(cid, 1, treeSpec(nil, "S", small), small)
 		f.approvePlanVersion(cid, 1)
