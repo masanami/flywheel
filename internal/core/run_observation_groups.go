@@ -22,6 +22,8 @@ type RunObservationGroup struct {
 	// FirstRunID・FirstAt は最初の確認の run と始まりの時刻、LastRunID・LastAt は最後の確認の run と始まりの時刻。
 	FirstRunID, LastRunID string
 	FirstAt, LastAt       time.Time
+	// RunIDs は束ねた確認の run の ID（古い順）。束の範囲の途中には、束に入らない run が挟まりうる。
+	RunIDs []string
 }
 
 // loadRunObservationGroups は課題の印付きの確認を束ねる（規則は GroupRunObservations）。
@@ -95,12 +97,13 @@ func GroupRunObservations(runs []Run) []RunObservationGroup {
 		if i, ok := open[k]; ok {
 			out[i].Count++
 			out[i].LastRunID, out[i].LastAt = r.ID, r.StartedAt
+			out[i].RunIDs = append(out[i].RunIDs, r.ID)
 			continue
 		}
 		open[k] = len(out)
 		out = append(out, RunObservationGroup{
 			ChallengeID: r.ChallengeID, ContractRunID: r.ContractRunID, TaskID: r.TaskID, Count: 1,
-			FirstRunID: r.ID, LastRunID: r.ID, FirstAt: r.StartedAt, LastAt: r.StartedAt,
+			FirstRunID: r.ID, LastRunID: r.ID, FirstAt: r.StartedAt, LastAt: r.StartedAt, RunIDs: []string{r.ID},
 		})
 	}
 	slices.SortStableFunc(out, func(a, b RunObservationGroup) int {

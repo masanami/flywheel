@@ -26,10 +26,35 @@ func TestRunsText_BundlesUnchangedObservationsPerDelegation(t *testing.T) {
 	got := runsText([]core.Run{
 		obsRun(6, 1, true), obsRun(5, 1, true), obsRun(4, 1, false), obsRun(3, 2, true), obsRun(2, 1, true), obsRun(1, 2, true),
 	})
-	want := "R-5〜R-6 contract 状態の確認（変化なし）2 件 challenge=C-1 2026-12-03T00:05:00Z〜2026-12-03T00:06:00Z\n" +
+	want := "R-5 … R-6（2 件） contract 状態の確認（変化なし） challenge=C-1 2026-12-03T00:05:00Z〜2026-12-03T00:06:00Z\n" +
 		"R-4 contract  challenge=C-1 result=succeeded rate_limited=false\n" +
-		"R-1〜R-3 contract 状態の確認（変化なし）2 件 challenge=C-1 2026-12-03T00:01:00Z〜2026-12-03T00:03:00Z\n" +
-		"R-2 contract 状態の確認（変化なし）1 件 challenge=C-1 2026-12-03T00:02:00Z\n"
+		"R-1 … R-3（2 件） contract 状態の確認（変化なし） challenge=C-1 2026-12-03T00:01:00Z〜2026-12-03T00:03:00Z\n" +
+		"R-2（1 件） contract 状態の確認（変化なし） challenge=C-1 2026-12-03T00:02:00Z\n"
+	if got != want {
+		t.Errorf("runsText =\n%s\nwant\n%s", got, want)
+	}
+}
+
+// 2 つの課題の印付きの確認は、同じ委譲の番号でも混ざらず、課題ごとの束になる。
+func TestRunsText_DoesNotMixChallenges(t *testing.T) {
+	t.Parallel()
+	other := func(r core.Run) core.Run { r.ChallengeID = "C-2"; return r }
+	got := runsText([]core.Run{obsRun(4, 1, true), other(obsRun(3, 1, true)), obsRun(2, 1, true), other(obsRun(1, 1, true))})
+	want := "R-2 … R-4（2 件） contract 状態の確認（変化なし） challenge=C-1 2026-12-03T00:02:00Z〜2026-12-03T00:04:00Z\n" +
+		"R-1 … R-3（2 件） contract 状態の確認（変化なし） challenge=C-2 2026-12-03T00:01:00Z〜2026-12-03T00:03:00Z\n"
+	if got != want {
+		t.Errorf("runsText =\n%s\nwant\n%s", got, want)
+	}
+}
+
+// 束に入らない印付きの run（契約のコマンドでない run）は、黙って消さずにふつうの行で出す。
+func TestRunsText_ShowsMarkedRunsOutsideBundles(t *testing.T) {
+	t.Parallel()
+	stray := obsRun(2, 1, true)
+	stray.Kind, stray.ContractRunID = "judgment", nil
+	got := runsText([]core.Run{obsRun(3, 1, true), stray, obsRun(1, 1, true)})
+	want := "R-1 … R-3（2 件） contract 状態の確認（変化なし） challenge=C-1 2026-12-03T00:01:00Z〜2026-12-03T00:03:00Z\n" +
+		"R-2 judgment  challenge=C-1 result=succeeded rate_limited=false\n"
 	if got != want {
 		t.Errorf("runsText =\n%s\nwant\n%s", got, want)
 	}
@@ -51,7 +76,7 @@ func TestRuns_UnchangedObservationsAreBundledOnlyInText(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("runs: exit %d: %s", code, stderr)
 	}
-	if strings.Count(stdout, "\n") != 1 || !strings.Contains(stdout, "状態の確認（変化なし）3 件") {
+	if strings.Count(stdout, "\n") != 1 || !strings.Contains(stdout, "（3 件） contract 状態の確認（変化なし）") {
 		t.Errorf("text runs = %q, want one bundled line of 3", stdout)
 	}
 	if got := len(runJSON(t, ws, "runs", id)["runs"].([]any)); got != 3 {

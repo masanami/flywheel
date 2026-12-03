@@ -30,15 +30,46 @@ func TestRunStatus_ListsPendingAndRunningSpecDrafts(t *testing.T) {
 	coretest.Exec(t, ws, `UPDATE spec_draft SET state = 'running' WHERE challenge_id = 2`)
 	coretest.Exec(t, ws, `UPDATE spec_draft SET state = 'done' WHERE challenge_id = 3`)
 	coretest.SetChallengeStatus(t, ws, 4, string(core.StatusWithdrawn))
+	for _, n := range []int{1, 2} {
+		coretest.SetChallengeStatus(t, ws, n, string(core.StatusClassified))
+	}
 
 	got := statusTextOf(t, ws)
 	want := "下書きづくり:\n  C-1\t実行待ち\t待ちの課題\n  C-2\t実行中\t実行中の課題\n"
 	if !strings.Contains(got, want) {
-		t.Errorf("status = %q, want it to contain %q", got, want)
+		t.Fatalf("status = %q, want it to contain %q", got, want)
 	}
 	for _, id := range []string{"C-3\t", "C-4\t"} {
 		if strings.Contains(got[strings.Index(got, "下書きづくり:"):], id) {
 			t.Errorf("status lists %s under spec drafts: %q", id, got)
+		}
+	}
+}
+
+// 終わりを記録済みで取り込み待ちの実行は「実行中」と出さず、分類済でない課題の行には分類済へ戻ると進むことを添える。
+func TestOverviewText_SpecDraftEndRecordedAndDeferred(t *testing.T) {
+	t.Parallel()
+	ov := &core.Overview{SpecDrafts: []core.OverviewSpecDraft{
+		{ChallengeID: "C-1", Title: "a", State: core.SpecDraftStateRunning, EndRecorded: true},
+		{ChallengeID: "C-2", Title: "b", State: core.SpecDraftStatePending, Deferred: true},
+		{ChallengeID: "C-3", Title: "c", State: core.SpecDraftStateRunning, EndRecorded: true, Deferred: true},
+	}}
+	got := overviewText(ov)
+	want := "下書きづくり:\n  C-1\t終わった（取り込み待ち）\ta\n  C-2\t実行待ち（分類済へ戻ると進む）\tb\n" +
+		"  C-3\t終わった（取り込み待ち）（分類済へ戻ると進む）\tc\n"
+	if !strings.Contains(got, want) {
+		t.Errorf("status = %q, want it to contain %q", got, want)
+	}
+}
+
+// 下書きづくりだけがあるときは、画面の判定と同じく「いま進められるものはありません」と出す（下書きづくりはオーナーが進めるものではない）。
+func TestOverviewText_OnlySpecDraftsIsNothingToDo(t *testing.T) {
+	t.Parallel()
+	ov := &core.Overview{SpecDrafts: []core.OverviewSpecDraft{{ChallengeID: "C-1", Title: "a", State: core.SpecDraftStateRunning}}}
+	got := overviewText(ov)
+	for _, want := range []string{"いま進められるものはありません\n", "下書きづくり:\n  C-1\t実行中\ta\n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("status = %q, want it to contain %q", got, want)
 		}
 	}
 }

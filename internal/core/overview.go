@@ -627,12 +627,19 @@ type OverviewSpecDraft struct {
 	ChallengeID string
 	Title       string
 	State       SpecDraftState
+	// EndRecorded は、実行の終わり（成功・失敗・取り消し）を記録済みで、終わった後の処理（取り込み）を待っているか。
+	EndRecorded bool
+	// Deferred は、課題が分類済でないため、分類済へ戻るまで進まないか。
+	Deferred bool
 }
 
 // listOverviewSpecDrafts は下書きづくりの記録が実行待ちか実行中の、終わっていない（完了・取り下げでない）課題を返す。
 func listOverviewSpecDrafts(ctx context.Context, tx *sql.Tx) ([]OverviewSpecDraft, error) {
 	rows, err := tx.QueryContext(ctx,
-		`SELECT c.id, c.title, s.state FROM spec_draft s JOIN challenge c ON c.id = s.challenge_id
+		`SELECT c.id, c.title, s.state, c.status,
+		   EXISTS (SELECT 1 FROM contract_run r WHERE r.challenge_id = c.id AND r.kind = 'spec' AND r.ended_at IS NULL
+		     AND r.state IN ('succeeded', 'failed', 'cancelled'))
+		 FROM spec_draft s JOIN challenge c ON c.id = s.challenge_id
 		 WHERE s.state IN (?, ?) AND c.status NOT IN (?, ?)
 		 ORDER BY c.id ASC`, string(SpecDraftStatePending), string(SpecDraftStateRunning), string(StatusDone), string(StatusWithdrawn))
 	if err != nil {
@@ -642,13 +649,18 @@ func listOverviewSpecDrafts(ctx context.Context, tx *sql.Tx) ([]OverviewSpecDraf
 	var out []OverviewSpecDraft
 	for rows.Next() {
 		var (
-			cid          int64
-			title, state string
+			cid                  int64
+			title, state, status string
+			ended                bool
 		)
-		if err := rows.Scan(&cid, &title, &state); err != nil {
+		if err := rows.Scan(&cid, &title, &state, &status, &ended); err != nil {
 			return nil, err
 		}
-		out = append(out, OverviewSpecDraft{ChallengeID: formatChallengeID(cid), Title: title, State: SpecDraftState(state)})
+		out = append(out, OverviewSpecDraft{
+			ChallengeID: formatChallengeID(cid), Title: title, State: SpecDraftState(state),
+			EndRecorded: SpecDraftState(state) == SpecDraftStateRunning && ended,
+			Deferred:    Status(status) != StatusClassified,
+		})
 	}
 	return out, rows.Err()
 }

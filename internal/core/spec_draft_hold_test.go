@@ -297,7 +297,6 @@ func TestHoldSpecDraft_ClosedSetsAreUnchanged(t *testing.T) {
 	}
 }
 
-// shDraftFile は記録を持つ課題と、記録の場所の下書きのファイルを作る。
 // 回数の上限に達した記録の残った問いは、問いの保留にできない（答えて実行し直す選択肢を出さない）。
 func TestHoldSpecDraft_RejectsAQuestionHoldAtTheAttemptLimit(t *testing.T) {
 	t.Parallel()
@@ -325,6 +324,7 @@ func TestDiscardSpecDraft_KeepsTheFileTheChallengeNowPointsAt(t *testing.T) {
 	scRequireExists(t, f.s, p, true)
 }
 
+// shDraftFile は記録を持つ課題と、記録の場所の下書きのファイルを作る。
 func shDraftFile(t *testing.T) (*j2Fixture, string, int64, string) {
 	t.Helper()
 	f, id, _ := shDrafting(t, SpecDraftStateRunning, 1)

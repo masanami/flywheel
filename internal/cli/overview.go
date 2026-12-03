@@ -123,7 +123,7 @@ func overviewText(ov *core.Overview) string {
 		cycleWork = ov.CycleWork.Total
 	}
 	// 画面の「何も無い」判定と揃える: 対応が進行中・確認用の通知・外を待っているものがあれば、何も無いとは言わない。
-	if len(approvals)+len(answers)+other+ingestable+cycleWork+len(ov.FailedIssueClosures)+len(blockedOps)+len(notices)+len(ov.WaitingExternal)+len(ov.SpecDrafts) == 0 {
+	if len(approvals)+len(answers)+other+ingestable+cycleWork+len(ov.FailedIssueClosures)+len(blockedOps)+len(notices)+len(ov.WaitingExternal) == 0 {
 		fmt.Fprintf(&b, "いま進められるものはありません\n")
 	}
 
@@ -229,7 +229,14 @@ func overviewText(ov *core.Overview) string {
 	if len(ov.SpecDrafts) > 0 {
 		fmt.Fprintf(&b, "下書きづくり:\n")
 		for _, d := range ov.SpecDrafts {
-			fmt.Fprintf(&b, "  %s\t%s\t%s\n", d.ChallengeID, d.State.Label(), escapeControl(d.Title))
+			label := d.State.Label()
+			if d.EndRecorded {
+				label = "終わった（取り込み待ち）"
+			}
+			if d.Deferred {
+				label += "（分類済へ戻ると進む）"
+			}
+			fmt.Fprintf(&b, "  %s\t%s\t%s\n", d.ChallengeID, label, escapeControl(d.Title))
 		}
 	}
 

@@ -509,6 +509,20 @@ func TestStartSpecDraft_CycleBudget(t *testing.T) {
 	}
 }
 
+// 下書きづくりがサイクルの費用の上限で始まらなかった回りの後は、タスクと同じく、サイクルを budget で終える
+// （委譲の段の not_started を、回りの終わりの判定へそのまま渡す）。
+func TestStartSpecDraft_CycleBudgetEndsTheCycleWithBudget(t *testing.T) {
+	t.Parallel()
+	f := newSDSFixture(t)
+	id := f.record(t, "x", SpecDraft{})
+	res := f.delegate(t, 14.999999)
+	requireSpecNotStarted(t, res, id, NotStartedCycleBudget)
+	round := []CyclePhaseResult{{Phase: CyclePhaseRun, Items: res.Items, NotStarted: res.NotStarted}}
+	if reason, ended := roundEndReason(false, false, roundHitCycleBudget(round)); !ended || reason != CycleEndBudget {
+		t.Errorf("roundEndReason = %q, %v, want %q", reason, ended, CycleEndBudget)
+	}
+}
+
 // AC-107・108・109、終わった状態で返った開始
 func TestStartSpecDraft_FailedStart(t *testing.T) {
 	t.Parallel()
