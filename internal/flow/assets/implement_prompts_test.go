@@ -22,9 +22,10 @@ func embeddedPrompt(t *testing.T, name string) string {
 	return string(b)
 }
 
-// 実装の指示文（簡略・標準）は、品質の検査を /quality-check で通し、ゲートのコマンドを直に実行して代えないことを求める。
+// 実装と直しの指示文（簡略・標準。Codex 用を除く）は、品質の検査を /quality-check で通し、ゲートのコマンドを直に実行して代えないことを求める。
 func TestImplementPromptsRequireQualityCheckSkill(t *testing.T) {
-	for _, name := range []string{"ticket-implement.md", "ticket-light-implement.md"} {
+	for _, name := range []string{"ticket-implement.md", "ticket-light-implement.md",
+		"ticket-fix.md", "ticket-self-review-fix.md", "ticket-light-fix.md", "ticket-light-self-review-fix.md"} {
 		s := embeddedPrompt(t, name)
 		if !strings.Contains(s, "/quality-check") {
 			t.Errorf("%s does not require /quality-check", name)
