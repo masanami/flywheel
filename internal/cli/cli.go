@@ -17,7 +17,7 @@ import (
 )
 
 // Run は cmd/flywheel/main.go から呼ばれる唯一の入口。
-// os.Exit にそのまま渡せる終了コード（0/1/2）を返す。
+// os.Exit にそのまま渡せる終了コード（0/1/2。利用上限で途中終了した周は 3）を返す。
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return runWithDeps(args, stdin, stdout, stderr, defaultCommands(), runDeps{CycleStart: server.StartCycle, Managed: true})
 }
@@ -357,12 +357,14 @@ func failUsage(stderr io.Writer, jsonMode bool, message string) int {
 }
 
 func succeed(stdout, stderr io.Writer, jsonMode bool, data any) int {
+	exit := 0
 	if to, ok := data.(textOutput); ok {
 		if !jsonMode {
 			_, _ = fmt.Fprint(stdout, to.text)
-			return 0
+			return to.exit
 		}
 		data = to.json
+		exit = to.exit
 	}
 	if !jsonMode {
 		if data == nil {
@@ -370,7 +372,7 @@ func succeed(stdout, stderr io.Writer, jsonMode bool, data any) int {
 		} else {
 			_, _ = fmt.Fprintf(stdout, "%v\n", data)
 		}
-		return 0
+		return exit
 	}
 	if data == nil {
 		data = map[string]any{}
@@ -380,5 +382,5 @@ func succeed(stdout, stderr io.Writer, jsonMode bool, data any) int {
 		// 呼び出し側からは internal_error として観測させる。
 		return failErr(stderr, true, NewError(CodeInternalError, err.Error()))
 	}
-	return 0
+	return exit
 }

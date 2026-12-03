@@ -335,15 +335,21 @@ func TestSpecDraftFinish_FailedHoldLineOrder(t *testing.T) {
 	}
 }
 
-// 要約は 1 行・500 文字まで（AC-183・184）。制御文字は見える形にする。
+// 要約は 1 行・500 文字まで（AC-183・184）。超えるときは中ほどを「…」で省き、先頭 250 文字と末尾 249 文字を残す
+// （末尾の結論が切れて見えなくならないように。#1399）。制御文字は見える形にする。
 func TestSpecDraftFinish_StepSummaryIsOneBoundedLine(t *testing.T) {
 	t.Parallel()
+	conclusion := "この実行に、書き込みの権限が要る。"
 	for name, tc := range map[string]struct{ summary, want string }{
 		"AC-183 改行は空白":       {"1 行目\n2 行目\r\n3 行目\u20284 行目", "1 行目 2 行目 3 行目 4 行目"},
-		"AC-184 600 文字は 500": {strings.Repeat("あ", 600), strings.Repeat("あ", 500)},
+		"AC-184 600 文字は 500": {strings.Repeat("あ", 300) + strings.Repeat("い", 300), strings.Repeat("あ", 250) + "…" + strings.Repeat("い", 249)},
+		"501 文字も中ほどを省く":      {strings.Repeat("あ", 251) + strings.Repeat("い", 250), strings.Repeat("あ", 250) + "…" + strings.Repeat("い", 249)},
 		"500 文字は切らない":        {strings.Repeat("あ", 500), strings.Repeat("あ", 500)},
-		"制御文字":               {"a\x1b[2Jb", `a\x1b[2Jb`},
-		"制御文字を直した後も 500":     {strings.Repeat("\x1b", 600), strings.Repeat(`\x1b`, 125)},
+		"末尾の結論が残る": {"書き込みが拒否された。" + strings.Repeat("う", 600) + "。" + conclusion,
+			"書き込みが拒否された。" + strings.Repeat("う", 239) + "…" + strings.Repeat("う", 231) + "。" + conclusion},
+		"改行を空白にした後で切る":   {strings.Repeat("あ\n", 300), strings.Repeat("あ ", 125) + "…" + "あ" + strings.Repeat(" あ", 124)},
+		"制御文字":           {"a\x1b[2Jb", `a\x1b[2Jb`},
+		"制御文字を直した後も 500": {strings.Repeat("\x1b", 600), strings.Repeat(`\x1b`, 62) + `\x` + "…" + "b" + strings.Repeat(`\x1b`, 62)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -372,5 +378,18 @@ func TestSpecDraftFinish_SucceededRunHasNoFailedStepLine(t *testing.T) {
 	q := f.failed(t)
 	if !strings.Contains(q, "下書きを使えません") || strings.Contains(q, "失敗したステップ:") || strings.Contains(q, "ステップの要約:") {
 		t.Errorf("question = %q", q)
+	}
+}
+
+// 上限が 2 文字より小さいと、印を置けば先頭も末尾も残らないので、先頭だけを切って返す。
+func TestTruncateKeepingEnds_TinyLimitKeepsHeadOnly(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		n    int
+		want string
+	}{{-1, ""}, {0, ""}, {1, "あ"}, {2, "あ…"}, {3, "あ…え"}} {
+		if got := truncateKeepingEnds("あいうえ", tc.n); got != tc.want {
+			t.Errorf("n=%d: got %q, want %q", tc.n, got, tc.want)
+		}
 	}
 }

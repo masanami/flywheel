@@ -82,6 +82,9 @@ func cycleStatusText(cs *core.CycleStatus, now time.Time) string {
 		b.WriteString("費用の上限で止まりました。続けるには、宣言の cycle_budget_usd（サイクルの費用の上限）を上げて、サイクルを始め直してください\n")
 	case core.CycleEndStalled:
 		b.WriteString("進まないので止まりました\n")
+	case core.CycleEndRateLimited:
+		// flywheel cycle の表示と揃える（オーナーの決定 2026-12-03・#1398）。
+		b.WriteString(cycleRateLimitedWords + "\n")
 	}
 	return b.String()
 }

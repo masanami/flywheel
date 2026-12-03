@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // このファイルは、下書きづくりの保留を作る口（理由・問いの文・選択肢を組み立てて、保留と記録を 1 つの書き込みで書く）を持つ。
@@ -31,6 +32,25 @@ var specDraftOptionLabels = map[string]string{
 // maxSpecStepSummaryRunes は、保留の問いの文に載せる、失敗したステップの要約の文字数の上限。
 const maxSpecStepSummaryRunes = 500
 
+// specStepSummaryElision は、上限を超えた要約の中ほどを省いた所に置く印。
+const specStepSummaryElision = "…"
+
+// truncateKeepingEnds は s を n 文字以内にする。超えるときは中ほどを省いて印を置き、先頭と末尾を残す
+// （要約は末尾に結論〔例: 要る権限〕を書くことが多く、先頭だけを残すと結論が切れて見えないため）。
+func truncateKeepingEnds(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	keep := n - utf8.RuneCountInString(specStepSummaryElision)
+	if keep < 1 {
+		// 印を置くと先頭も末尾も残らない上限では、先頭だけを切って返す。
+		return string(r[:max(n, 0)])
+	}
+	head := keep - keep/2
+	return string(r[:head]) + specStepSummaryElision + string(r[len(r)-keep/2:])
+}
+
 // specDraftHold は作る下書きづくりの保留の中身。
 type specDraftHold struct {
 	Reason SpecDraftHoldReason
@@ -50,6 +70,9 @@ type specDraftHold struct {
 	AddAnswers []SpecDraftAnswer
 	// SupervisorAnswered は、スーパーバイザーが答えた問いの件数（spec_question の問いの文に書く。0 なら書かない）。
 	SupervisorAnswered int
+	// SupervisorNotCalled は、スーパーバイザーを呼べなかった理由の文（spec_question の問いの文に書く。空なら書かない）。
+	// 上限が戻った後に自動では呼び直さないので、オーナーが問いを見て答える（必要ならスーパーバイザーを手で頼む）。
+	SupervisorNotCalled string
 }
 
 // specDraftFailedStep は実行の最後のステップ。どの値も接続ツールの出力で、Summary は LLM が書いた信頼できない文。
@@ -70,7 +93,7 @@ func (f specDraftFailedStep) lines() string {
 	}
 	out := fmt.Sprintf("失敗したステップ: %s（結果 %s）", line(f.Step), outcome)
 	// ほかの結果では、要約は前に終わったステップのもの。
-	if summary, _ := truncateRunes(line(f.Summary), maxSpecStepSummaryRunes); f.Outcome == flowOutcomeFailure && summary != "" {
+	if summary := truncateKeepingEnds(line(f.Summary), maxSpecStepSummaryRunes); f.Outcome == flowOutcomeFailure && summary != "" {
 		out += "\nステップの要約: " + summary
 	}
 	return out
@@ -147,6 +170,9 @@ func (h specDraftHold) question(path string, attempts int) string {
 	out := fmt.Sprintf("仕様の下書きに、決めないと進まない問いが %d 件残りました。下書き: %s", len(h.Questions), path)
 	if h.SupervisorAnswered > 0 {
 		out += fmt.Sprintf("\nスーパーバイザーが %d 件に答えました。", h.SupervisorAnswered)
+	}
+	if h.SupervisorNotCalled != "" {
+		out += "\n" + h.SupervisorNotCalled
 	}
 	return out
 }
