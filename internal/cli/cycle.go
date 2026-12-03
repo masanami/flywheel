@@ -208,9 +208,12 @@ func runCycle(a Args) (any, error) {
 	return out, nil
 }
 
-// exitCycleRateLimited は、利用上限で判断点が落ちて終わった周の終了コード。出力（周の結果）は書いたうえで、この値で終わる
+// exitCycleRateLimited は、利用上限で判断点が落ちて終わったサイクルの終了コード。出力（周の結果）は書いたうえで、この値で終わる
 // （0 は「完了」、1・2 はエラーコードの表の値なので、それらと見分けるための 3）。
 const exitCycleRateLimited = 3
+
+// cycleRateLimitedWords は、利用上限で途中終了したサイクルを、完了と見分けて示す語（flywheel cycle と cycle status で同じ語にする）。
+const cycleRateLimitedWords = "利用上限で途中終了（完了ではない）"
 
 // cycleResultText は --json 無しの cycle の表示（形式の安定は保証しない）。
 func cycleResultText(res *core.CycleRunResult) string {
@@ -218,7 +221,7 @@ func cycleResultText(res *core.CycleRunResult) string {
 	c := res.Cycle
 	result := string(c.Result)
 	if c.EndReason == core.CycleEndRateLimited {
-		result = "利用上限で途中終了（完了ではない）"
+		result = cycleRateLimitedWords
 	}
 	fmt.Fprintf(&b, "サイクル %s（契機: %s）: %s（消費 %.4f / 上限 %.2f USD）\n", c.ID, c.Trigger, result, c.SpentUSD, c.BudgetUSD)
 	if c.EndReason != "" {

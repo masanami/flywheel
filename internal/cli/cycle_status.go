@@ -84,7 +84,7 @@ func cycleStatusText(cs *core.CycleStatus, now time.Time) string {
 		b.WriteString("進まないので止まりました\n")
 	case core.CycleEndRateLimited:
 		// flywheel cycle の表示と揃える（オーナーの決定 2026-12-03・#1398）。
-		b.WriteString("利用上限で途中終了（完了ではない）\n")
+		b.WriteString(cycleRateLimitedWords + "\n")
 	}
 	return b.String()
 }
