@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>サイクル（解除の後）（サイクルの範囲の試作）</title>
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="scope.css">
+</head>
+<body class="chat-off">
+<div class="proto-note">対象の絞り込み（flywheel#1472）と、計画の側・実行の側の 2 つのサイクル（flywheel#1491）の試作です。データは見本で、ボタンは画面の行き来だけをします。<b>橙の点線の枠</b>が、いまの画面から変わる所です。<a href="index.html">場面の一覧へ</a></div>
+<div class="shell">
+<nav class="rail"><a class="agent on" href="s1-now.html" title="Tom">T<span class="badge">2</span><small>Tom</small></a></nav>
+<div class="shell-main">
+<div class="top"><span class="ws">Tom</span><nav><a href="s1-now.html" class="">いま進められること</a><a href="s1-issues.html" class="">課題</a><a href="#" class="">フォローアップ</a><a href="s1-cycle.html" class="on">サイクル</a></nav><span class="sides chg"><a href="s1-cycle.html"><span class="dot idle"></span>計画の側: 走っていない</a><a href="s1-cycle.html"><span class="dot "></span>実行の側: 実行中</a></span></div>
+
+<div class="layout"><main>
+<h1>サイクル</h1>
+<p class="chg"><output>絞り込みを解除しました。次の回りから、すべての開いている課題が対象です。</output></p>
+<div class="box">
+<h2>2 つのサイクル</h2>
+<table class="sides-table">
+<tr><th>側</th><th>状態</th><th>使った額</th><th>始まり／終わり</th><th>終わった理由</th><th></th></tr>
+<tr><td><span class="side-name">計画の側</span><span class="side-scope">承認の前: 取り込み・分類・区切り分け・計画</span></td><td><span class="dot idle"></span>走っていない</td><td>3.1 USD</td><td>終わり 12/03 11:20</td><td>進められるものが無くなった</td><td></td></tr>
+<tr><td><span class="side-name">実行の側</span><span class="side-scope">承認済みの計画の下: 委譲・完了の検証・反映</span></td><td><span class="dot"></span>実行中（回り 4）</td><td>11.0 USD</td><td>始まり 12/03 11:02</td><td>—</td><td><a class="btn sm" href="#">止める</a></td></tr>
+</table></div>
+<div class="box"><h3>サイクルを回すと進むもの（4 件）</h3>
+<ul class="plain"><li>計画の側 <b>3 件</b> <span class="hint">分類 2・計画 1</span></li><li>実行の側 <span class="hint">実行中（次の回りで委譲 1 件を拾います）</span></li></ul>
+<div class="actions"><a class="btn primary" href="s1-cycle-started.html">サイクルを回す</a><span class="hint">計画の側を始めます。</span></div></div>
+<div class="ask"><h2>オーナーに確かめたい点</h2><ol><li>解除の後に、計画の側を自動で始めるか。決定では、自動の開始は承認や回答の後だけ。<br><span class="rec">推奨:</span> 自動では始めない。押すまで計画の側は止まったまま（帯の「絞り込み中」の札が消えたことと、件数で分かる）。</li></ol></div>
+
+</main></div></div></div>
+</body></html>

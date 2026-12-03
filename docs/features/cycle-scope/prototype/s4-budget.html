@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>サイクル（費用の上限）（サイクルの範囲の試作）</title>
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="scope.css">
+</head>
+<body class="chat-off">
+<div class="proto-note">対象の絞り込み（flywheel#1472）と、計画の側・実行の側の 2 つのサイクル（flywheel#1491）の試作です。データは見本で、ボタンは画面の行き来だけをします。<b>橙の点線の枠</b>が、いまの画面から変わる所です。<a href="index.html">場面の一覧へ</a></div>
+<div class="shell">
+<nav class="rail"><a class="agent on" href="s1-now.html" title="Tom">T<span class="badge">2</span><small>Tom</small></a></nav>
+<div class="shell-main">
+<div class="top"><span class="ws">Tom</span><nav><a href="s3-now.html" class="">いま進められること</a><a href="s3-issues.html" class="">課題</a><a href="#" class="">フォローアップ</a><a href="s4-budget.html" class="on">サイクル</a></nav><span class="sides chg"><a href="s4-budget.html"><span class="dot "></span>計画の側: 実行中</a><a href="s4-budget.html"><span class="dot err-dot"></span>実行の側: 費用の上限で終わった</a><a class="scope-chip" href="s3-issues.html">絞り込み中（4 件）</a></span></div>
+<div class="scope-band chg"><span class="grow"><b>対象を絞り込んでいます</b>: 「設定の読み込みの誤りを、起動のときに知らせる」・「通知の文面を見直す」（区切りに分けた子 2 件を含めて 4 件）。解除するまで、手動・自動・続きのどのサイクルも、この範囲だけを進めます。</span><a class="btn sm" href="s3-issues.html">範囲を見る</a><a class="btn sm" href="s5-clear.html">絞り込みを解除する</a></div>
+<div class="layout"><main>
+<h1>サイクル</h1>
+<div class="box err chg">
+<h2>費用の上限に達しました（両側の合計 30.2 / 30 USD）</h2>
+<p>実行の側が上限に当たったので、<b>両側とも新しくは始めません</b>。計画の側は、いま進めている計画づくりが終わると止まります。</p>
+<p class="hint">「サイクルを回す」を押すと、続きから進みます。費用の上限は、宣言で変えます。絞り込み（4 件）はそのまま続きます。</p>
+</div>
+<div class="box chg">
+<h2>2 つのサイクル <span class="pill scope">絞り込みの範囲（4 件）で回っています</span></h2>
+<table class="sides-table">
+<tr><th>側</th><th>状態</th><th>使った額</th><th>始まり／終わり</th><th>終わった理由</th><th></th></tr>
+<tr><td><span class="side-name">計画の側</span><span class="side-scope">承認の前: 取り込み・分類・区切り分け・計画</span></td><td><span class="dot"></span>実行中（新しくは始めない）<br><span class="hint">いまの計画づくりが終わると止まります</span></td><td>4.0 USD</td><td>始まり 12/03 11:40<br><span class="hint">きっかけ: 承認</span></td><td>—</td><td><a class="btn sm" href="#">止める</a></td></tr>
+<tr><td><span class="side-name">実行の側</span><span class="side-scope">承認済みの計画の下: 委譲・完了の検証・反映</span></td><td><span class="dot idle"></span>走っていない</td><td>26.2 USD</td><td>終わり 12/03 11:52</td><td><b style="color:var(--err)">費用の上限に達した</b><br><span class="hint">委譲 1 件が始められずに残っています</span></td><td></td></tr>
+</table>
+<div class="budget-line" style="margin-top:10px"><span>このサイクルの費用（両側の合計・予約を含む）</span><span class="bar wide"><i class="plan" style="width:13%"></i><i class="run" style="width:87%"></i></span><b style="color:var(--err)">30.2 / 30 USD</b></div>
+</div>
+<div class="box"><h3>サイクルを回すと進むもの（範囲の中: 1 件）</h3>
+<ul class="plain"><li>計画の側 <span class="hint">実行中</span></li><li>実行の側 <b>1 件</b> <span class="hint">委譲 1</span></li></ul>
+<div class="actions"><a class="btn primary" href="s3-cycle.html">サイクルを回す</a><span class="hint">実行の側を、続きから始めます。</span></div></div>
+<div class="ask"><h2>オーナーに確かめたい点</h2><ol><li>上限に当たった側だけに理由を出し、もう片側は「実行中（新しくは始めない）」と出す。代案は、両側の行に同じ「費用の上限に達した」を出すこと。<br><span class="rec">推奨:</span> 当たった側だけに出し、上の赤い枠で「両側とも新しく始めない」を 1 回だけ言う。もう片側は、いま走っている分が終わってから、同じ理由で終わったと出す。</li><li>費用の棒を、側ごとに色を分けた 1 本にする。代案は、側ごとの行の「使った額」だけにして、棒は合計の 1 色にすること。<br><span class="rec">推奨:</span> 色を分けた 1 本。上限が 1 つでも、どちらが多く使ったかが分かるため。</li><li>上限に当たった後の「サイクルを回す」で、両側とも続きから始めるか、進むものがある側だけか。<br><span class="rec">推奨:</span> 進むものがある側だけ（決定の「進むものがある側を始める」のまま）。</li></ol></div>
+
+</main></div></div></div>
+</body></html>

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>サイクル（絞り込み中）（サイクルの範囲の試作）</title>
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="scope.css">
+</head>
+<body class="chat-off">
+<div class="proto-note">対象の絞り込み（flywheel#1472）と、計画の側・実行の側の 2 つのサイクル（flywheel#1491）の試作です。データは見本で、ボタンは画面の行き来だけをします。<b>橙の点線の枠</b>が、いまの画面から変わる所です。<a href="index.html">場面の一覧へ</a></div>
+<div class="shell">
+<nav class="rail"><a class="agent on" href="s1-now.html" title="Tom">T<span class="badge">2</span><small>Tom</small></a></nav>
+<div class="shell-main">
+<div class="top"><span class="ws">Tom</span><nav><a href="s3-now.html" class="">いま進められること</a><a href="s3-issues.html" class="">課題</a><a href="#" class="">フォローアップ</a><a href="s3-cycle.html" class="on">サイクル</a></nav><span class="sides chg"><a href="s3-cycle.html"><span class="dot idle"></span>計画の側: 走っていない</a><a href="s3-cycle.html"><span class="dot "></span>実行の側: 実行中</a><a class="scope-chip" href="s3-issues.html">絞り込み中（4 件）</a></span></div>
+<div class="scope-band chg"><span class="grow"><b>対象を絞り込んでいます</b>: 「設定の読み込みの誤りを、起動のときに知らせる」・「通知の文面を見直す」（区切りに分けた子 2 件を含めて 4 件）。解除するまで、手動・自動・続きのどのサイクルも、この範囲だけを進めます。</span><a class="btn sm" href="s3-issues.html">範囲を見る</a><a class="btn sm" href="s5-clear.html">絞り込みを解除する</a></div>
+<div class="layout"><main>
+<h1>サイクル</h1>
+<div class="box chg">
+<h2>2 つのサイクル <span class="pill scope">絞り込みの範囲（4 件）で回っています</span></h2>
+<table class="sides-table">
+<tr><th>側</th><th>状態</th><th>使った額</th><th>始まり／終わり</th><th>終わった理由</th><th></th></tr>
+<tr><td><span class="side-name">計画の側</span><span class="side-scope">承認の前: 取り込み・分類・区切り分け・計画</span></td><td><span class="dot idle"></span>走っていない</td><td>3.1 USD</td><td>終わり 12/03 11:20</td><td>進められるものが無くなった<br><span class="hint chg">あなたの計画の承認を 1 件待っています: <a href="#">通知の文面を見直す — 区切り 1: 語の表を作る</a></span><br><span class="hint chg">範囲の外の前提を待つ課題 1 件: <a href="s3-issues.html">通知の文面を見直す — 区切り 2: 画面に出す</a></span></td><td></td></tr>
+<tr><td><span class="side-name">実行の側</span><span class="side-scope">承認済みの計画の下: 委譲・完了の検証・反映</span></td><td><span class="dot"></span>実行中（回り 3）<br><span class="hint">作業中の実行 2 件</span></td><td>9.5 USD</td><td>始まり 12/03 11:02<br><span class="hint">きっかけ: 画面のボタン</span></td><td>—</td><td><a class="btn sm" href="#">止める</a></td></tr>
+</table>
+<div class="budget-line" style="margin-top:10px"><span>このサイクルの費用（両側の合計・予約を含む）</span><span class="bar wide"><i class="plan" style="width:10%"></i><i class="run" style="width:32%"></i></span><b>12.6 / 30 USD</b><span class="hint">うち予約 1.5 USD</span></div>
+<p class="hint">同時に走らせる実行: 2 件（両側で合わせて 3 件まで）。</p>
+</div>
+<div class="box"><h3>見ているタスク</h3><ul class="plain">
+<li><a href="#">設定の読み込みの誤りを、起動のときに知らせる / ② 入力を受ける</a> 作業中 <span class="hint">実行の始まり 11:04・費用 4.2 USD</span></li>
+<li><a href="#">設定の読み込みの誤りを、起動のときに知らせる / ③ 作業場所の片付け</a> 検証待ち <span class="hint">実行の始まり 11:05・費用 2.9 USD</span></li>
+</ul></div>
+<div class="box chg"><h3>範囲の外で続けていること</h3>
+<ul class="plain">
+<li>取り込み・取り込み元の変化の確かめ</li>
+<li>走っている実行の状態の確認 <span class="hint">いま 0 件</span></li>
+<li>記録の書き出し（両側がそれぞれ終わるとき）</li>
+</ul>
+<p class="hint">絞り込みの間は、学びは範囲の課題の分だけ行い、改修の提案は行いません。</p></div>
+<div class="box"><h3>サイクルを回すと進むもの（範囲の中: 0 件）</h3>
+<ul class="plain"><li>計画の側 <b>0 件</b> <span class="hint">あなたの承認を待っています</span></li><li>実行の側 <span class="hint">実行中</span></li></ul>
+<div class="actions"><button class="btn primary" disabled>サイクルを回す</button><span class="hint">進められる側は、すでに実行中です。</span></div></div>
+<div class="ask"><h2>オーナーに確かめたい点</h2><ol><li>計画の側の終わった理由に、「何を待っているか」（あなたの承認・範囲の外の前提）を添える。代案は、理由は「進められるものが無くなった」だけにし、待っているものは「いま進められること」に任せること。<br><span class="rec">推奨:</span> 添える。片側が止まっている理由を、この画面で読み切れるようにするため。</li><li>「範囲の外で続けていること」の区画を出すか。代案は、確認の画面（場面 2）でだけ説明し、ここには出さないこと。<br><span class="rec">推奨:</span> 出すが、1 行に縮めてもよい（「取り込み・状態の確認・書き出しは範囲の外も続けます」）。</li><li>「止める」を側ごとに置く（決定どおり）。両側をまとめて止めるボタンを足すか。<br><span class="rec">推奨:</span> 足さない。両側が走っているときは 2 回押す。</li></ol></div>
+
+</main></div></div></div>
+</body></html>

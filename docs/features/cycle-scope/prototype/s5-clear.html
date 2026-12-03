@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>絞り込みの解除（サイクルの範囲の試作）</title>
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="scope.css">
+</head>
+<body class="chat-off">
+<div class="proto-note">対象の絞り込み（flywheel#1472）と、計画の側・実行の側の 2 つのサイクル（flywheel#1491）の試作です。データは見本で、ボタンは画面の行き来だけをします。<b>橙の点線の枠</b>が、いまの画面から変わる所です。<a href="index.html">場面の一覧へ</a></div>
+<div class="shell">
+<nav class="rail"><a class="agent on" href="s1-now.html" title="Tom">T<span class="badge">2</span><small>Tom</small></a></nav>
+<div class="shell-main">
+<div class="top"><span class="ws">Tom</span><nav><a href="s3-now.html" class="">いま進められること</a><a href="s3-issues.html" class="">課題</a><a href="#" class="">フォローアップ</a><a href="s3-cycle.html" class="on">サイクル</a></nav><span class="sides chg"><a href="s3-cycle.html"><span class="dot idle"></span>計画の側: 走っていない</a><a href="s3-cycle.html"><span class="dot "></span>実行の側: 実行中</a><a class="scope-chip" href="s3-issues.html">絞り込み中（4 件）</a></span></div>
+<div class="scope-band chg"><span class="grow"><b>対象を絞り込んでいます</b>: 「設定の読み込みの誤りを、起動のときに知らせる」・「通知の文面を見直す」（区切りに分けた子 2 件を含めて 4 件）。解除するまで、手動・自動・続きのどのサイクルも、この範囲だけを進めます。</span><a class="btn sm" href="s3-issues.html">範囲を見る</a><a class="btn sm" href="s5-clear.html">絞り込みを解除する</a></div>
+<div class="layout"><main>
+<h1>サイクル</h1>
+<div class="confirm chg">
+<h2>絞り込みを解除しますか</h2>
+<p>解除すると、<b>次の回りから、すべての開いている課題</b>がサイクルの対象になります。走っているサイクルは止めません。</p>
+<dl class="facts">
+<dt>いまの範囲</dt><dd>設定の読み込みの誤りを、起動のときに知らせる・通知の文面を見直す（区切りに分けた子 2 件を含めて 4 件）</dd>
+<dt>新しく進み始めるもの</dt><dd>計画の側 3 件（分類 2・計画 1）・実行の側 1 件（委譲 1）</dd>
+<dt>待ちが解けるもの</dt><dd>通知の文面を見直す — 区切り 2: 画面に出す（前提の「画面の部品を共通にする」が進められるようになります）</dd>
+<dt>再開するもの</dt><dd>改修の提案・範囲の外の課題の学び</dd>
+<dt>承認が要るもの</dt><dd>範囲の外で計画の承認を待っている 1 件は、承認するまで進みません</dd>
+</dl>
+<div class="actions"><a class="btn" href="s3-cycle.html">やめる</a><a class="btn primary" href="s5-cleared.html">絞り込みを解除する</a></div>
+</div>
+<table class="sides-table">
+<tr><th>側</th><th>状態</th><th>使った額</th><th>始まり／終わり</th><th>終わった理由</th><th></th></tr>
+<tr><td><span class="side-name">計画の側</span><span class="side-scope">承認の前: 取り込み・分類・区切り分け・計画</span></td><td><span class="dot idle"></span>走っていない</td><td>3.1 USD</td><td>終わり 12/03 11:20</td><td>進められるものが無くなった<br><span class="hint chg">あなたの計画の承認を 1 件待っています: <a href="#">通知の文面を見直す — 区切り 1: 語の表を作る</a></span><br><span class="hint chg">範囲の外の前提を待つ課題 1 件: <a href="s3-issues.html">通知の文面を見直す — 区切り 2: 画面に出す</a></span></td><td></td></tr>
+<tr><td><span class="side-name">実行の側</span><span class="side-scope">承認済みの計画の下: 委譲・完了の検証・反映</span></td><td><span class="dot"></span>実行中（回り 3）<br><span class="hint">作業中の実行 2 件</span></td><td>9.5 USD</td><td>始まり 12/03 11:02<br><span class="hint">きっかけ: 画面のボタン</span></td><td>—</td><td><a class="btn sm" href="#">止める</a></td></tr>
+</table>
+<div class="ask"><h2>オーナーに確かめたい点</h2><ol><li>解除の前に確認を挟み、新しく進み始めるものの件数を出す。代案は、確認なしで解除し、帯に「元に戻す」を数秒出すこと。<br><span class="rec">推奨:</span> 確認を挟む。解除すると自動のサイクルで費用がかかり始めるため、範囲が広がることを件数で見てから決める。</li><li>解除のとき、走っているサイクルには次の回りから効く（止めない）。代案は、解除したら走っているサイクルは今の範囲のまま終わらせ、次のサイクルから全体にすること。<br><span class="rec">推奨:</span> 次の回りから効く（絞り込みを置いたときと揃える）。</li><li>解除の入口を、帯の「絞り込みを解除する」だけにするか、課題の画面の「範囲を変える」の中にも置くか。<br><span class="rec">推奨:</span> 帯だけ。帯はどの画面にも出るため。</li></ol></div>
+
+</main></div></div></div>
+</body></html>

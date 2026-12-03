@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>課題（絞り込み中）（サイクルの範囲の試作）</title>
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="scope.css">
+</head>
+<body class="chat-off">
+<div class="proto-note">対象の絞り込み（flywheel#1472）と、計画の側・実行の側の 2 つのサイクル（flywheel#1491）の試作です。データは見本で、ボタンは画面の行き来だけをします。<b>橙の点線の枠</b>が、いまの画面から変わる所です。<a href="index.html">場面の一覧へ</a></div>
+<div class="shell">
+<nav class="rail"><a class="agent on" href="s1-now.html" title="Tom">T<span class="badge">2</span><small>Tom</small></a></nav>
+<div class="shell-main">
+<div class="top"><span class="ws">Tom</span><nav><a href="s3-now.html" class="">いま進められること</a><a href="s3-issues.html" class="on">課題</a><a href="#" class="">フォローアップ</a><a href="s3-cycle.html" class="">サイクル</a></nav><span class="sides chg"><a href="s3-cycle.html"><span class="dot idle"></span>計画の側: 走っていない</a><a href="s3-cycle.html"><span class="dot "></span>実行の側: 実行中</a><a class="scope-chip" href="s3-issues.html">絞り込み中（4 件）</a></span></div>
+<div class="scope-band chg"><span class="grow"><b>対象を絞り込んでいます</b>: 「設定の読み込みの誤りを、起動のときに知らせる」・「通知の文面を見直す」（区切りに分けた子 2 件を含めて 4 件）。解除するまで、手動・自動・続きのどのサイクルも、この範囲だけを進めます。</span><a class="btn sm" href="s3-issues.html">範囲を見る</a><a class="btn sm" href="s5-clear.html">絞り込みを解除する</a></div>
+<div class="layout"><main>
+<h1>課題</h1><div class="legend"><span class="pill run">着手済み</span><span class="pill wait">あなた待ち</span><span class="pill next">次に実行（前提は済み）</span><span class="pill pre">前提待ち</span><span class="pill done">済み</span><span class="hint">線は前提です（左が終わると、右が走れます）。</span></div>
+<div class="actions"><span class="hint chg">範囲の中の 4 件を上に、範囲の外の 4 件を下に畳んで出しています。</span><a class="btn sm" href="s2-select.html">範囲を変える</a></div>
+<h2 class="chg">範囲の中（4 件）</h2>
+<div class="box "><h3><a href="#">設定の読み込みの誤りを、起動のときに知らせる</a> <span class="pill">着手中</span> <span class="pill scope">選んだ課題</span></h3><div class="meta"><span>タスク <b>1 / 4</b></span><span>費用 <b>8.4 / 30 USD</b></span><span>未のフォローアップ <b>0</b></span><span>統合先 <b>使う</b></span></div><div class="tree"><div style="position:relative;width:722px;height:146px"><svg class="edges" width="722" height="146"><path d="M202,73 C234,73 234,39 266,39" /><path d="M202,73 C234,73 234,107 266,107" /><path d="M456,39 C488,39 488,73 520,73" /><path d="M456,107 C488,107 488,73 520,73" /></svg><a class="task done" href="#" style="position:absolute;left:12px;top:46px;width:190px;height:54px">① 仕様と設計<small>済み</small></a><a class="task run" href="#" style="position:absolute;left:266px;top:12px;width:190px;height:54px">② 入力を受ける<small>着手済み・作業中</small></a><a class="task run" href="#" style="position:absolute;left:266px;top:80px;width:190px;height:54px">③ 作業場所の片付け<small>着手済み・検証待ち</small></a><a class="task pre" href="#" style="position:absolute;left:520px;top:46px;width:190px;height:54px">④ 結合の確かめ<small>前提待ち</small></a></div></div></div>
+<div class="box "><h3><a href="#">通知の文面を見直す</a> <span class="pill">区切りに分けた</span> <span class="pill scope">選んだ課題</span></h3><div class="meta"><span>区切り <b>2</b></span></div><p class="hint">この課題は 2 つの区切りに分けました。進めるのは下の子の課題です。</p></div>
+<div class="child">
+<div class="box "><h3><a href="#">通知の文面を見直す — 区切り 1: 語の表を作る</a> <span class="pill">計画承認待ち</span> <span class="pill scope chg">区切りに分けた子（自動で範囲に入った）</span> <span class="pill wait">計画の承認</span></h3><div class="meta"><span>タスク <b>0 / 2</b></span><span>費用 <b>1.2 USD</b>（計画づくり）</span><span>未のフォローアップ <b>0</b></span></div><p class="hint">計画の承認を待っています。 <a href="#">計画の承認の画面へ</a></p></div>
+<div class="box "><h3><a href="#">通知の文面を見直す — 区切り 2: 画面に出す</a> <span class="pill">分類済</span> <span class="pill scope chg">区切りに分けた子（自動で範囲に入った）</span> <span class="pill pre">前提待ち</span></h3><div class="meta"><span>タスク <b>0 / 0</b></span><span>費用 <b>0.0 USD</b></span><span>未のフォローアップ <b>0</b></span></div><p class="frame-deps">前提: <a href="#">通知の文面を見直す — 区切り 1: 語の表を作る</a> <span class="pill">計画承認待ち</span> <span class="hint">未解消</span> ・ <a href="#">画面の部品を共通にする</a> <span class="pill">未分類</span> <span class="hint">未解消</span> <span class="pill err">範囲の外</span></p><div class="reason chg"><b>範囲の外の前提を待っています</b>: 前提の「画面の部品を共通にする」が絞り込みの範囲の外なので、進めません（自動では範囲に足しません）。進めるには、その課題を範囲に足すか、絞り込みを解除してください。 <a class="btn sm" href="s2-select.html">範囲に足す</a></div></div>
+</div>
+<details class="chg"><summary>範囲の外（4 件）— 絞り込みの間は進めません</summary>
+<div class="box out"><h3><a href="#">画面の部品を共通にする</a> <span class="pill">未分類</span></h3><div class="meta"><span>タスク <b>0 / 0</b></span><span>費用 <b>0.0 USD</b></span><span>未のフォローアップ <b>0</b></span></div><p class="hint">範囲の中の「通知の文面を見直す — 区切り 2: 画面に出す」の前提です。</p></div>
+<div class="box out"><h3><a href="#">記録の表示に、失敗の理由を添える</a> <span class="pill">着手中</span></h3><div class="meta"><span>タスク <b>1 / 2</b></span><span>費用 <b>4.0 / 8 USD</b></span><span>未のフォローアップ <b>1</b></span><span>統合先 <b>使う</b></span></div><p class="hint">走っている実行はありません。状態の確認だけを続けます。</p></div>
+<div class="box out"><h3><a href="#">取り込みの重複を見つける</a> <span class="pill">計画承認待ち</span></h3><div class="meta"><span>タスク <b>0 / 0</b></span><span>費用 <b>0.0 USD</b></span><span>未のフォローアップ <b>0</b></span></div><p class="hint">承認はできます。承認しても、絞り込みの間は進めません。</p></div>
+<div class="box out"><h3><a href="#">古い作業場所を片付ける</a> <span class="pill">未分類</span></h3><div class="meta"><span>タスク <b>0 / 0</b></span><span>費用 <b>0.0 USD</b></span><span>未のフォローアップ <b>0</b></span></div></div>
+</details>
+<div class="ask"><h2>オーナーに確かめたい点</h2><ol><li>範囲の外の課題を、下に畳んで薄く出す。代案は、①隠して件数だけ出す、②並びは変えずに範囲の外を薄くするだけ。<br><span class="rec">推奨:</span> 下に畳む。範囲の中だけを見たいときの絞り込みなので、ふだんは目に入らない方がよい。</li><li>区切りに分けた子を、親の枠の下に字下げして並べ、「区切りに分けた子（自動で範囲に入った）」の札を付ける。代案は、札だけ付けて並びは平らにすること。<br><span class="rec">推奨:</span> 字下げ。親を選んだから入った、という理由が並びで分かるため。</li><li>範囲の外の前提を待つ課題に、「範囲に足す」のボタンを置くか。決定は「自動では足さず、理由を出して待つ」で、手で足す操作は決めていない。代案は、理由の文だけにして、範囲を変えるのは「範囲を変える」からにすること。<br><span class="rec">推奨:</span> 置く（押すと選び直しの画面を、その課題に印を付けた状態で開く）。待っている理由から、そのまま解消できるため。</li><li>範囲の外で計画の承認を待つ課題は、承認できるようにするか。<br><span class="rec">推奨:</span> 承認はできるが、絞り込みの間は進めないと添える（承認は人の判断なので止めない）。</li></ol></div>
+
+</main></div></div></div>
+</body></html>

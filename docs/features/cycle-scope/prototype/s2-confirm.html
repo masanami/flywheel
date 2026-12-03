@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>絞り込みの確認（サイクルの範囲の試作）</title>
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="scope.css">
+</head>
+<body class="chat-off">
+<div class="proto-note">対象の絞り込み（flywheel#1472）と、計画の側・実行の側の 2 つのサイクル（flywheel#1491）の試作です。データは見本で、ボタンは画面の行き来だけをします。<b>橙の点線の枠</b>が、いまの画面から変わる所です。<a href="index.html">場面の一覧へ</a></div>
+<div class="shell">
+<nav class="rail"><a class="agent on" href="s1-now.html" title="Tom">T<span class="badge">2</span><small>Tom</small></a></nav>
+<div class="shell-main">
+<div class="top"><span class="ws">Tom</span><nav><a href="s1-now.html" class="">いま進められること</a><a href="s1-issues.html" class="on">課題</a><a href="#" class="">フォローアップ</a><a href="s1-cycle.html" class="">サイクル</a></nav><span class="sides chg"><a href="s1-cycle.html"><span class="dot idle"></span>計画の側: 走っていない</a><a href="s1-cycle.html"><span class="dot idle"></span>実行の側: 走っていない</a></span></div>
+
+<div class="layout"><main>
+<h1>課題 — 絞り込みの確認</h1>
+<div class="confirm chg">
+<h2>この 2 件に絞り込みます</h2>
+<ul><li>設定の読み込みの誤りを、起動のときに知らせる <span class="pill">着手中</span></li><li>通知の文面を見直す <span class="pill">分類済</span></li></ul>
+<h3>絞り込みの間に起きること</h3>
+<ul>
+<li><b>解除するまで続きます</b>。手動・承認や回答の後の自動・続きから、のどのサイクルも、この範囲だけを進めます。自動では解除しません。</li>
+<li>選んだ課題を区切りに分けたときは、分けた子の課題も自動で範囲に入ります。</li>
+<li>範囲の外の課題は、分類・計画・委譲・完了の検証・反映を始めません。</li>
+<li>範囲の外の課題が前提にあるときは、自動では範囲に足さず、理由を出して待ちます。<span class="hint">いまは該当なし</span></li>
+<li>取り込み・走っている実行の状態の確認・記録の書き出しは、範囲の外の分も続けます（費用はかかりません）。</li>
+<li>学びは範囲の課題の分だけ行い、改修の提案は絞り込みの間は行いません。</li>
+<li>走っているサイクルがあれば、次の回りから範囲が効きます。</li>
+</ul>
+<div class="actions"><a class="btn" href="s2-select.html">選び直す</a><a class="btn" href="s3-issues.html">絞り込む</a><a class="btn primary" href="s3-cycle.html">絞り込んで、サイクルを回す</a></div>
+</div>
+<div class="ask"><h2>オーナーに確かめたい点</h2><ol><li>確認の画面を挟むか。代案は、確認なしで絞り込み、帯の文だけで知らせること。<br><span class="rec">推奨:</span> 挟む。絞り込みは解除するまで自動のサイクルにも効く設定で、学び・改修の提案が止まることも知っておく必要があるため。</li><li>確認の文の量。上の 7 項目をすべて出すか、「解除するまで続く」「範囲外は進めない」の 2 つだけにして、残りは「詳しく」に畳むか。<br><span class="rec">推奨:</span> 最初の 3 つを出し、残り（取り込み等は続ける・学び・次の回りから効く）は「詳しく」に畳む。</li></ol></div>
+
+</main></div></div></div>
+</body></html>

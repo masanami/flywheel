@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>サイクル（サイクルの範囲の試作）</title>
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="scope.css">
+</head>
+<body class="chat-off">
+<div class="proto-note">対象の絞り込み（flywheel#1472）と、計画の側・実行の側の 2 つのサイクル（flywheel#1491）の試作です。データは見本で、ボタンは画面の行き来だけをします。<b>橙の点線の枠</b>が、いまの画面から変わる所です。<a href="index.html">場面の一覧へ</a></div>
+<div class="shell">
+<nav class="rail"><a class="agent on" href="s1-now.html" title="Tom">T<span class="badge">2</span><small>Tom</small></a></nav>
+<div class="shell-main">
+<div class="top"><span class="ws">Tom</span><nav><a href="s1-now.html" class="">いま進められること</a><a href="s1-issues.html" class="">課題</a><a href="#" class="">フォローアップ</a><a href="s1-cycle.html" class="on">サイクル</a></nav><span class="sides chg"><a href="s1-cycle.html"><span class="dot "></span>計画の側: 実行中</a><a href="s1-cycle.html"><span class="dot "></span>実行の側: 実行中</a></span></div>
+
+<div class="layout"><main>
+
+<h1>サイクル</h1>
+<p><output>サイクルを始めました（計画の側と実行の側）。</output></p>
+<div class="box chg">
+<h2>2 つのサイクル</h2>
+<table class="sides-table">
+<tr><th>側</th><th>状態</th><th>使った額</th><th>始まり</th><th>きっかけ</th><th></th></tr>
+<tr><td><span class="side-name">計画の側</span><span class="side-scope">承認の前: 取り込み・分類・区切り分け・計画</span></td><td><span class="dot"></span>実行中（回り 1）</td><td>0.3 USD</td><td>12/03 11:02</td><td>画面のボタン</td><td><a class="btn sm" href="#">止める</a></td></tr>
+<tr><td><span class="side-name">実行の側</span><span class="side-scope">承認済みの計画の下: 委譲・完了の検証・反映</span></td><td><span class="dot"></span>実行中（回り 1）</td><td>0.8 USD</td><td>12/03 11:02</td><td>画面のボタン</td><td><a class="btn sm" href="#">止める</a></td></tr>
+</table>
+<div class="budget-line" style="margin-top:10px"><span>このサイクルの費用（両側の合計・予約を含む）</span><span class="bar wide"><i class="plan" style="width:4%"></i><i class="run" style="width:12%"></i></span><b>4.6 / 30 USD</b></div>
+</div>
+<p class="hint">この後の場面は、<a href="s2-select.html">場面 2（課題を選んで絞り込む）</a>へ。</p>
+
+</main></div></div></div>
+</body></html>

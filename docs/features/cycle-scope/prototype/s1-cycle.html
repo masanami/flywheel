@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>サイクル（サイクルの範囲の試作）</title>
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="scope.css">
+</head>
+<body class="chat-off">
+<div class="proto-note">対象の絞り込み（flywheel#1472）と、計画の側・実行の側の 2 つのサイクル（flywheel#1491）の試作です。データは見本で、ボタンは画面の行き来だけをします。<b>橙の点線の枠</b>が、いまの画面から変わる所です。<a href="index.html">場面の一覧へ</a></div>
+<div class="shell">
+<nav class="rail"><a class="agent on" href="s1-now.html" title="Tom">T<span class="badge">2</span><small>Tom</small></a></nav>
+<div class="shell-main">
+<div class="top"><span class="ws">Tom</span><nav><a href="s1-now.html" class="">いま進められること</a><a href="s1-issues.html" class="">課題</a><a href="#" class="">フォローアップ</a><a href="s1-cycle.html" class="on">サイクル</a></nav><span class="sides chg"><a href="s1-cycle.html"><span class="dot idle"></span>計画の側: 走っていない</a><a href="s1-cycle.html"><span class="dot idle"></span>実行の側: 走っていない</a></span></div>
+
+<div class="layout"><main>
+
+<h1>サイクル</h1>
+<div class="chgnote">変わる所: ①いまの「状態・最後の始まり・最後の結果・終わった理由」の 1 組を、<b>計画の側</b>と<b>実行の側</b>の 2 行の表にします。②費用の上限は 1 つで、両側の合計を 1 本の棒で出します。③「サイクルを回す」は 1 つのままで、進むものがある側を始めます。④上の帯の右の「サイクル: 走っていない」を、側ごとの 2 つに分けます。</div>
+<div class="box chg">
+<h2>2 つのサイクル</h2>
+<table class="sides-table">
+<tr><th>側</th><th>状態</th><th>使った額</th><th>最後の終わり</th><th>終わった理由</th><th></th></tr>
+<tr><td><span class="side-name">計画の側</span><span class="side-scope">承認の前: 取り込み・分類・区切り分け・計画</span></td><td><span class="dot idle"></span>走っていない</td><td>2.4 USD</td><td>12/03 09:42</td><td>進められるものが無くなった</td><td></td></tr>
+<tr><td><span class="side-name">実行の側</span><span class="side-scope">承認済みの計画の下: 委譲・完了の検証・反映</span></td><td><span class="dot idle"></span>走っていない</td><td>11.0 USD</td><td>12/03 10:15</td><td>進められるものが無くなった</td><td></td></tr>
+</table>
+<div class="budget-line" style="margin-top:10px"><span>直近のサイクルの費用（両側の合計）</span><span class="bar wide"><i class="plan" style="width:8%"></i><i class="run" style="width:37%"></i></span><b>13.4 / 30 USD</b><span class="hint">上限は両側で 1 つ（宣言で変えます）</span></div>
+<p class="hint">同時に走らせる実行は、両側で合わせて 3 件まで。自動で始める設定は 1 つで、両側にかかります（いま: 承認や回答の後に自動で始める）。</p>
+</div>
+<div class="box chg">
+<h3>サイクルを回すと進むもの（5 件）</h3>
+<ul class="plain">
+<li>計画の側 <b>2 件</b> <span class="hint">分類 1・計画 1</span></li>
+<li>実行の側 <b>3 件</b> <span class="hint">委譲 2・完了の検証 1</span></li>
+</ul>
+<div class="actions"><a class="btn primary" href="s1-cycle-started.html">サイクルを回す</a><span class="hint">進むものがある側を始めます（いまは両側とも）。</span></div>
+</div>
+<div class="box"><h3>サイクルの段</h3><span class="hint">（いまの画面のまま。段を側ごとに 2 つの列に分けて出す）</span>
+<div class="flow"><div class="fstep"><b>分類</b><small>1</small></div><i>→</i><div class="fstep"><b>計画</b><small>1</small></div><i>→</i><div class="fstep gate"><b>計画の承認</b><small>あなた 0</small></div><i>‖</i><div class="fstep"><b>委譲</b><small>2</small></div><i>→</i><div class="fstep"><b>完了の検証</b><small>1</small></div><i>→</i><div class="fstep"><b>反映</b><small>0</small></div></div>
+<p class="hint">左が計画の側、右が実行の側。境目は「計画の承認」です。</p></div>
+<div class="ask"><h2>オーナーに確かめたい点</h2><ol><li>帯の右の状態を、側ごとに 2 つ出すか、1 つにまとめる（例: 「サイクル: 実行の側が実行中」）か。<br><span class="rec">推奨:</span> 2 つ出す。どちらが止まっているかが、どの画面からも 1 目で分かるため。幅が足りないときは「計画 ●・実行 ●」の点だけにする。</li><li>側の行に「何を受け持つか」（承認の前／承認済みの計画の下）の 1 行を添えるか。<br><span class="rec">推奨:</span> 添える。どちらの側が進むかを、課題の状態から判断できるようにするため。</li><li>「サイクルを回す」を 1 つのままにし、側ごとの「始める」は置かない（決定どおり）。代案は、行ごとに「この側だけ始める」を足すこと。<br><span class="rec">推奨:</span> 1 つのまま。止めるだけを行ごとに置く。</li></ol></div>
+
+</main></div></div></div>
+</body></html>

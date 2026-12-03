@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>場面の一覧（サイクルの範囲の試作）</title>
+<link rel="stylesheet" href="proto.css">
+<link rel="stylesheet" href="scope.css">
+</head>
+<body class="chat-off">
+<div class="proto-note">対象の絞り込み（flywheel#1472）と、計画の側・実行の側の 2 つのサイクル（flywheel#1491）の試作です。データは見本で、ボタンは画面の行き来だけをします。<b>橙の点線の枠</b>が、いまの画面から変わる所です。<a href="index.html">場面の一覧へ</a></div>
+<div class="shell">
+<nav class="rail"><a class="agent on" href="s1-now.html" title="Tom">T<span class="badge">2</span><small>Tom</small></a></nav>
+<div class="shell-main">
+<div class="top"><span class="ws">Tom</span><nav><a href="s1-now.html" class="">いま進められること</a><a href="s1-issues.html" class="">課題</a><a href="#" class="">フォローアップ</a><a href="s1-cycle.html" class="">サイクル</a></nav><span class="sides"><a href="s1-cycle.html"><span class="dot idle"></span>計画の側: 走っていない</a><a href="s1-cycle.html"><span class="dot idle"></span>実行の側: 走っていない</a></span></div>
+
+<div class="layout"><main>
+<h1>サイクルの範囲の試作（場面の一覧）</h1>
+<p>対象の絞り込み（flywheel#1472）と、計画の側・実行の側の 2 つのサイクル（flywheel#1491）を、1 つの画面の変更として作っています。いまの画面（課題・サイクル・いま進められること）から変わる所だけです。各画面の下に、オーナーに確かめたい点（迷った配置の代案と推奨）を置いています。</p>
+<table><tr><th>場面</th><th>画面</th><th>見どころ</th></tr>
+<tr><td rowspan="4">1. 絞り込み無し・両側とも走っていない</td><td><a href="s1-cycle.html">サイクル</a></td><td>側ごとの 2 行（状態・使った額・終わった理由・止める）と、1 本の費用の棒・1 つの「サイクルを回す」</td></tr>
+<tr><td><a href="s1-now.html">いま進められること</a></td><td>「サイクルを回すと進むもの」を側ごとに分ける</td></tr>
+<tr><td><a href="s1-issues.html">課題</a></td><td>絞り込みの入口（「対象を選んで絞り込む」）</td></tr>
+<tr><td><a href="s1-cycle-started.html">サイクル（回した直後）</a></td><td>両側が実行中で、行ごとに「止める」</td></tr>
+<tr><td rowspan="2">2. 課題を 2 件選んで絞り込む</td><td><a href="s2-select.html">課題を選ぶ</a></td><td>枠ごとの選ぶ欄と、下の「選んだ 2 件に絞り込む」</td></tr>
+<tr><td><a href="s2-confirm.html">絞り込みの確認</a></td><td>解除するまで続く・子は自動で入る・範囲の外は進めない・続ける処理・学びと改修の提案</td></tr>
+<tr><td rowspan="3">3. 絞り込み中・実行の側が実行中・計画の側は承認待ちで止まる</td><td><a href="s3-issues.html">課題</a></td><td>範囲の中を上に、外を畳む。区切りに分けた子の札。範囲の外の前提を待つ理由</td></tr>
+<tr><td><a href="s3-cycle.html">サイクル</a></td><td>計画の側の止まった理由に、承認待ちと範囲の外の前提待ちを添える</td></tr>
+<tr><td><a href="s3-now.html">いま進められること</a></td><td>範囲の外の承認待ちの札・範囲の外の前提待ち・範囲の中だけの件数</td></tr>
+<tr><td>4. 片側が費用の上限で止まった</td><td><a href="s4-budget.html">サイクル</a></td><td>上限は両側で 1 つ。実行の側が当たり、計画の側は新しく始めずに終わるのを待つ</td></tr>
+<tr><td rowspan="2">5. 絞り込みを解除する</td><td><a href="s5-clear.html">解除の確認</a></td><td>解除すると新しく進み始めるもの・待ちが解けるもの・再開するもの</td></tr>
+<tr><td><a href="s5-cleared.html">解除の後</a></td><td>帯と札が消え、件数が全体に戻る</td></tr>
+</table>
+<h2>どの画面にも出るもの</h2>
+<ul>
+<li>上の帯の右: 側ごとの状態（「計画の側: 走っていない」「実行の側: 実行中」）。絞り込み中は「絞り込み中（4 件）」の札。</li>
+<li>絞り込み中は、上の帯のすぐ下に青い帯（範囲の題名・「範囲を見る」・「絞り込みを解除する」）。自動では消えません。</li>
+</ul>
+<p class="hint">見本の課題: 選ぶのは「設定の読み込みの誤りを、起動のときに知らせる」（承認済み・着手中）と「通知の文面を見直す」（分類済。絞り込みの後に 2 つの区切りに分かれる）。区切り 2 の前提「画面の部品を共通にする」は範囲の外。</p>
+
+</main></div></div></div>
+</body></html>

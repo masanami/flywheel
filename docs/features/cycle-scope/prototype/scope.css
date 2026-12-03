@@ -1,0 +1,48 @@
+/* 対象の絞り込み（flywheel#1472）と、計画の側・実行の側（flywheel#1491）の試作で足したスタイル。本番のコードではない。 */
+:root{--chg:#c77700;--chg-bg:#fff4dd;--scope-bg:#e8f0fe;--scope-border:#6c8fd6;--ask-bg:#f4f4f6;--ask-border:#9a9aa2}
+@media (prefers-color-scheme:dark){:root{--chg:#e0a040;--chg-bg:#3a2e18;--scope-bg:#1f2a40;--scope-border:#5b76a8;--ask-bg:#202127;--ask-border:#55555c}}
+.chg{outline:2px dashed var(--chg);outline-offset:3px}
+.chgnote{background:var(--chg-bg);border-left:4px solid var(--chg);padding:6px 10px;margin:8px 0;font-size:13px}
+/* 上の帯の右: 側ごとの状態と、絞り込みの札 */
+.top .sides{margin-left:auto;display:flex;gap:6px 14px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--muted)}
+.top .sides a{color:inherit;text-decoration:none}
+.scope-chip{display:inline-block;padding:1px 9px;border-radius:999px;background:var(--scope-bg);border:1px solid var(--scope-border);color:var(--fg);font-size:12px;text-decoration:none}
+/* 絞り込みの帯（どの画面でも、上の帯のすぐ下に出す） */
+.scope-band{display:flex;gap:8px 14px;flex-wrap:wrap;align-items:center;padding:8px 16px;background:var(--scope-bg);border-bottom:1px solid var(--scope-border);font-size:13px}
+.scope-band b{font-weight:700}
+.scope-band .grow{flex:1;min-width:240px}
+/* 側ごとの行 */
+table.sides-table td,table.sides-table th{padding:8px}
+table.sides-table td:first-child{white-space:nowrap}
+.side-name{font-weight:700}
+.side-scope{display:block;font-size:11px;color:var(--muted);font-weight:400}
+.budget-line{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px}
+.bar.wide{width:240px;height:8px}
+.bar i.plan{background:var(--pre-border)}
+.bar i.run{background:var(--run-border)}
+.bar i.over{background:var(--err)}
+.bar{display:inline-flex}
+/* 選ぶ */
+.pick{display:flex;align-items:center;gap:8px}
+.pick input{width:18px;height:18px}
+.selbar{position:sticky;bottom:0;background:var(--card);border:1px solid var(--scope-border);border-radius:10px;padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px;box-shadow:0 -2px 8px rgb(0 0 0 / 8%)}
+.box.picked{border-color:var(--scope-border);box-shadow:0 0 0 2px var(--scope-border) inset}
+/* 範囲の内と外 */
+.box.out{opacity:.6}
+.child{margin-left:28px;border-left:3px solid var(--scope-border)}
+.pill.scope{background:var(--scope-bg);border-color:var(--scope-border)}
+.reason{background:var(--pre-bg);border:1px solid var(--pre-border);border-radius:8px;padding:6px 10px;font-size:13px;margin:6px 0}
+/* 確かめたい点 */
+.ask{background:var(--ask-bg);border:1px dashed var(--ask-border);border-radius:10px;padding:10px 14px;margin:22px 0 10px;font-size:13px}
+.ask h2{margin-top:0;font-size:14px}
+.ask ol{margin:4px 0;padding-left:20px}
+.ask li{margin:4px 0}
+.ask .rec{font-weight:700}
+/* 確認の欄 */
+.confirm{border:2px solid var(--scope-border);border-radius:12px;background:var(--card);padding:14px 16px;margin:12px 0;max-width:760px}
+.confirm h2{margin-top:0}
+.confirm ul{margin:4px 0 8px;padding-left:20px}
+dl.facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 14px;margin:6px 0;font-size:13px}
+dl.facts dt{color:var(--muted)}
+dl.facts dd{margin:0}
+.dot.err-dot{background:var(--err)}
