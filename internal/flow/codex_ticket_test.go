@@ -282,6 +282,7 @@ func TestCodexTicketOptionalClaudeReviewCombinesFindingsAndKeepsStandardSteps(t 
 	// Claude のステップ（peer-review）には gh pr merge と既定ブランチへの push の拒否を付ける。
 	assertDenied(t, "peer-review", c.f.claudeArgvForStep(id, "peer-review"), true)
 	// Codex のステップには拒否の柵を掛けない（今の作り。Codex の起動に拒否を渡す口が無い）。
+	// この検査は、Codex には拒否を渡す口が無い今の作りを記録するもの。#1512 で置き換える。
 	for n := 1; n <= 8; n++ {
 		for _, kind := range []string{"thread", "turn"} {
 			if strings.Contains(c.call(n, kind), "disallowed") {
