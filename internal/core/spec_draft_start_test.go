@@ -517,7 +517,9 @@ func TestStartSpecDraft_CycleBudgetEndsTheCycleWithBudget(t *testing.T) {
 	id := f.record(t, "x", SpecDraft{})
 	res := f.delegate(t, 14.999999)
 	requireSpecNotStarted(t, res, id, NotStartedCycleBudget)
-	round := []CyclePhaseResult{{Phase: CyclePhaseRun, Items: res.Items, NotStarted: res.NotStarted}}
+	run := CyclePhaseResult{Phase: CyclePhaseRun}
+	run.fillFromDelegation(res)
+	round := []CyclePhaseResult{run}
 	if reason, ended := roundEndReason(false, false, roundHitCycleBudget(round)); !ended || reason != CycleEndBudget {
 		t.Errorf("roundEndReason = %q, %v, want %q", reason, ended, CycleEndBudget)
 	}

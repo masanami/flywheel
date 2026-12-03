@@ -522,8 +522,7 @@ func (s *Store) runAdvancePhases(ctx context.Context, in CycleRunInput, cycleID 
 		if err != nil {
 			return nil, err
 		}
-		run.Items = res.Items
-		run.NotStarted = res.NotStarted
+		run.fillFromDelegation(res)
 	}
 	phases = append(phases, run)
 
@@ -585,4 +584,11 @@ func advancePhaseSkipped(in CycleRunInput, p CyclePhase) bool {
 		return in.AgentDecl == nil || !in.AgentDecl.Supervisor
 	}
 	return in.ConnDecl == nil
+}
+
+// fillFromDelegation は委譲の段の結果へ、委譲の items と not_started（下書きづくりの分を含む）を写す。
+// 回りの終わりの判定（roundHitCycleBudget）は、ここで写した not_started を読む。
+func (p *CyclePhaseResult) fillFromDelegation(res *DelegateResult) {
+	p.Items = res.Items
+	p.NotStarted = res.NotStarted
 }
