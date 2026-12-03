@@ -76,8 +76,11 @@ func IsAIStepKind(kind string) bool { return aiStepKinds[kind] }
 
 // taskActivityInput は 1 タスクの導出の材料（ストアから読んだまま。時刻の比較は導出のときに now で行う）。
 type taskActivityInput struct {
-	// ChallengeWaitsHuman は、そのタスクに結び付いた、人の答えを待つ保留があるか（親が直接行う保留は数えない）。
-	ChallengeWaitsHuman bool
+	// WaitsHuman は、そのタスクに結び付いた、人の答えを待つ保留があるか（親が直接行う保留は数えない）。
+	WaitsHuman bool
+	// NewerPlanPending は、そのタスクの版（ツリーに出す版）より新しい計画の版があるか。前の版のタスクは続かない
+	// （新しい版の承認か差し戻しの扱いを人が決める）ので、再開待ちは人の判断待ちにする。
+	NewerPlanPending bool
 	// HasRun は最後の契約の実行があるか。以下は HasRun のときだけ意味を持つ。
 	HasRun        bool
 	RunOpen       bool
@@ -105,6 +108,9 @@ func deriveTaskActivity(in taskActivityInput, now time.Time, stale time.Duration
 		out.ConfirmedAt = &t
 		switch {
 		case in.RunState == ContractStateWaiting && in.RequestedKind != "":
+			out.Kind = TaskActivityAwaitingHuman
+			return out
+		case in.RunState == ContractStateWaiting && in.NewerPlanPending:
 			out.Kind = TaskActivityAwaitingHuman
 			return out
 		case in.RunState == ContractStateWaiting:
@@ -139,7 +145,7 @@ func deriveTaskActivity(in taskActivityInput, now time.Time, stale time.Duration
 		out.Kind = TaskActivityMachine
 	case in.LiveRun:
 		out.Kind = TaskActivityAIWorking
-	case in.ChallengeWaitsHuman:
+	case in.WaitsHuman, in.NewerPlanPending:
 		out.Kind = TaskActivityAwaitingHuman
 	default:
 		out.Kind = TaskActivityAwaitingResume
@@ -149,7 +155,7 @@ func deriveTaskActivity(in taskActivityInput, now time.Time, stale time.Duration
 
 // taskActivitySource は 1 課題の稼働の導出の材料（ストアから読んだまま）。カード・ツリー・課題の詳細は、これを読み、
 // 呼び出し側が渡す同じ now で Derive・Aggregate を呼ぶ（読んだ時刻と表示の時刻の基準を食い違わせない）。
-// 対象は、最新の計画の版の着手済み（in_progress・verifying）のタスクだけ（前の版の計画のタスクは入れない）。nil は対象が無い。
+// 対象は、shownPlanVersion の版（ツリーに出すタスクと同じ版）の着手済み（in_progress・verifying）のタスクだけ。nil は対象が無い。
 type taskActivitySource struct {
 	inputs map[int64]taskActivityInput
 	// lockHeartbeat はサイクルのロックの心拍（ロックが無ければ nil）。
@@ -182,17 +188,20 @@ func (src *taskActivitySource) Aggregate(now time.Time) *TaskActivity {
 	return aggregateActivity(list)
 }
 
-// activeTasksCTE は稼働の対象のタスク（最新の計画の版〔ツリーのタスクと同じ MAX(task_plan.version)〕の着手済み）。
-// 引数は (状態 2 つ, 課題の内部 ID)。
+// activeTasksCTE は稼働の対象のタスク（指定の計画の版の着手済み）。引数は (状態 2 つ, 課題の内部 ID, 計画の版)。
 const activeTasksCTE = `WITH active AS (SELECT t.id, t.challenge_id FROM task t
-	WHERE t.status IN (?, ?) AND t.challenge_id = ?
-	AND t.plan_version = (SELECT MAX(p.version) FROM task_plan p WHERE p.challenge_id = t.challenge_id)) `
+	WHERE t.status IN (?, ?) AND t.challenge_id = ? AND t.plan_version = ?) `
 
 // loadTaskActivitySources は課題 cid の稼働の導出の材料を読む（読むだけ・AI を呼ばない）。問い合わせの数はタスクの数によらず一定。
 // 対象のタスクが無ければキーに入れない。
 func (s *Store) loadTaskActivitySources(ctx context.Context, tx *sql.Tx, cid int64) (map[int64]*taskActivitySource, error) {
+	out := map[int64]*taskActivitySource{}
+	version, ok, err := shownPlanVersion(ctx, tx, cid)
+	if err != nil || !ok {
+		return out, err
+	}
 	args := func(extra ...any) []any {
-		return append([]any{string(TaskStatusInProgress), string(TaskStatusVerifying), cid}, extra...)
+		return append([]any{string(TaskStatusInProgress), string(TaskStatusVerifying), cid, version}, extra...)
 	}
 	var lockHB *time.Time
 	lock, err := loadLockByName(ctx, tx, cycleLockName)
@@ -203,7 +212,6 @@ func (s *Store) loadTaskActivitySources(ctx context.Context, tx *sql.Tx, cid int
 		hb := lock.HeartbeatAt
 		lockHB = &hb
 	}
-	out := map[int64]*taskActivitySource{}
 	owner := map[int64]int64{} // タスク → 課題
 	inputs := map[int64]*taskActivityInput{}
 	if err := scanActivityRows(ctx, tx, activeTasksCTE+`SELECT id, challenge_id FROM active ORDER BY id`, args(), func(r *sql.Rows) error {
@@ -230,10 +238,21 @@ func (s *Store) loadTaskActivitySources(ctx context.Context, tx *sql.Tx, cid int
 		if err := r.Scan(&tid); err != nil {
 			return err
 		}
-		inputs[tid].ChallengeWaitsHuman = true
+		inputs[tid].WaitsHuman = true
 		return nil
 	}); err != nil {
 		return nil, err
+	}
+	// ツリーに出す版より新しい計画の版があれば（作り直しの承認待ち・作り直しの計画の差し戻しの後）、前の版の動いていない
+	// タスクは続かない（委譲は承認した版のタスクだけを進め、新しい版を承認すれば取りやめる）ので、人の判断待ちにする。
+	latest, _, err := latestPlanVersion(ctx, tx, cid)
+	if err != nil {
+		return nil, err
+	}
+	if latest > version {
+		for _, in := range inputs {
+			in.NewerPlanPending = true
+		}
 	}
 	// タスクごとの最後の契約の実行。
 	runTask := map[int64]int64{}
