@@ -481,3 +481,74 @@ func TestCycleScopeLearnUsesLastRound(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// 範囲外でも観測を続けるが、その応答で生じた問いはオーナーへ渡す。
+func TestCycleScopeOutsideObservationAnswerGoesToOwner(t *testing.T) {
+	ctx := context.Background()
+	f := newContractFixture(t)
+	f.agent.Supervisor = true
+	if _, err := f.start(t); err != nil {
+		t.Fatal(err)
+	}
+	ch := mustCreateChallenge(t, f.s, "selected")
+	if _, err := f.s.SetCycleScope(ctx, []string{ch.ID}, false); err != nil {
+		t.Fatal(err)
+	}
+	scoped, err := f.s.cycleScopedContext(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := &svRouter{}
+	observe := waitingOut(&ContractRequestedAction{Kind: "observe", Decider: "any", Text: "observing"}, nil)
+	f.client.queue = []ContractLaunchOutput{observe, observe}
+	f.client.resumeOut = waitingOut(&ContractRequestedAction{Kind: "answer", Decider: "parent", Text: "question"}, nil)
+	in := ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches, Judgment: router}
+	for i := 0; i < 2; i++ {
+		reps, err := f.s.PollContractRuns(scoped, in)
+		if err != nil || len(reps) != 1 || reps[0].Held != (i == 1) {
+			t.Fatalf("round %d: reports=%+v err=%v", i, reps, err)
+		}
+	}
+	if len(f.client.resumes) != 1 || len(router.svSeen) != 0 || f.status(t, f.cid) != StatusAwaitingHuman {
+		t.Fatalf("resumes=%v SV calls=%d status=%s", f.client.resumes, len(router.svSeen), f.status(t, f.cid))
+	}
+	if got := f.queryString(t, "SELECT supervisor_state FROM hold"); got.Valid {
+		t.Fatalf("supervisor state=%v, want NULL", got)
+	}
+}
+
+// 観測の resume で統合先へ入れた実行の終わりを読んでも、範囲外なら
+// 上流を読めないことによる保留をスーパーバイザー待ちにしない。
+func TestCycleScopeOutsideObservationUnreadableGoesToOwner(t *testing.T) {
+	ctx := context.Background()
+	f := newIgLandFixture(t)
+	f.agent.Supervisor = true
+	f.landed(t)
+	ch := mustCreateChallenge(t, f.s, "selected")
+	if _, err := f.s.SetCycleScope(ctx, []string{ch.ID}, false); err != nil {
+		t.Fatal(err)
+	}
+	scoped, err := f.s.cycleScopedContext(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.sql(t, "UPDATE contract_run SET upstream_unreadable_rounds = ?", upstreamUnreadableLimit-1)
+	f.checks.err = errors.New("unreadable")
+	observe := waitingOut(&ContractRequestedAction{Kind: "observe", Decider: "any", Text: "observing"}, nil)
+	f.client.queue = []ContractLaunchOutput{observe, observe}
+	f.client.resumeOut = contractOut(ContractStateSucceeded, nil, func(st *ContractStatus) { st.Artifacts = landedArts })
+	in := ContractPollInput{AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client, CycleID: f.cycle(t, 300), Reconcile: f.branches, Checks: f.checks, Compare: f.compare, Judgment: &svRouter{}}
+	before := len(f.client.resumes)
+	for i := 0; i < 2; i++ {
+		reps, err := f.s.PollContractRuns(scoped, in)
+		if err != nil || len(reps) != 1 || reps[0].Held != (i == 1) {
+			t.Fatalf("round %d: reports=%+v err=%v", i, reps, err)
+		}
+	}
+	if len(f.client.resumes) != before+1 {
+		t.Fatalf("resumes=%v", f.client.resumes)
+	}
+	if got := f.text(t, "SELECT stop_kind || '/' || COALESCE(supervisor_state, 'NULL') FROM hold"); got != "upstream_unreadable/NULL" {
+		t.Fatalf("hold=%q", got)
+	}
+}

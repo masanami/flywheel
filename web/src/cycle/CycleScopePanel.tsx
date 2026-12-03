@@ -25,18 +25,24 @@ export function CycleScopePanel({
   const [notice, setNotice] = useState("");
   const current = saved && saved.previous === scope ? saved.value : scope;
   const title = (id: string) =>
-    challenges?.find((c) => c.id === id)?.title ?? id;
+    challenges?.find((c) => c.id === id)?.title ?? "";
   const selection = draft ?? current?.selected ?? [];
+  const isMissing = (id: string) =>
+    current?.missing.includes(id) || !challenges?.some((c) => c.id === id);
   const eligible =
     challenges?.filter(
-      (c) => c.status !== "done" && c.status !== "withdrawn",
+      (c) =>
+        !isMissing(c.id) && c.status !== "done" && c.status !== "withdrawn",
     ) ?? [];
-  const validSelection = selection.filter((id) =>
-    eligible.some((c) => c.id === id),
-  );
+  const validSelection = selection.filter((id) => !isMissing(id));
   const excluded = selection.filter((id) => !validSelection.includes(id));
+  const unavailable = selection.filter(
+    (id) => excluded.includes(id) || !eligible.some((c) => c.id === id),
+  );
   const unavailableLabel = (id: string) =>
-    challenges?.find((c) => c.id === id)?.status_label ?? "消失";
+    isMissing(id)
+      ? "消失"
+      : (challenges?.find((c) => c.id === id)?.status_label ?? "消失");
   const change = async (clear: boolean) => {
     setBusy(true);
     setError("");
@@ -51,7 +57,7 @@ export function CycleScopePanel({
       setDraft(null);
       if (!clear && excluded.length > 0) {
         setNotice(
-          `対象外の課題を除いて保存しました：${excluded.map((id) => `${id}（${unavailableLabel(id)}）`).join("、")}`,
+          `消失した課題を除いて保存しました：${excluded.map((id) => `${id}（${unavailableLabel(id)}）`).join("、")}`,
         );
       }
       onSaved();
@@ -130,9 +136,9 @@ export function CycleScopePanel({
                   </label>
                 ))}
                 {excluded.length > 0 && (
-                  <p>次の課題は一覧の対象外です。保存時に除かれます。</p>
+                  <p>消失した課題は保存時に除かれます。</p>
                 )}
-                {excluded.map((id) => (
+                {unavailable.map((id) => (
                   <label key={id} style={{ display: "block" }}>
                     <input
                       type="checkbox"
