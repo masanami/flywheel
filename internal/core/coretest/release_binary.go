@@ -12,13 +12,30 @@ import (
 // information as the actual release builder. It does not run the executable.
 func ReleaseBinaryFixture(t *testing.T, goos, goarch, commit string, dirty bool) string {
 	t.Helper()
+	return releaseBinaryFixture(t, goos, goarch, commit, dirty, 0)
+}
+
+// ReleaseVersionBinaryFixture also implements the read-only version command.
+func ReleaseVersionBinaryFixture(t *testing.T, goos, goarch, commit string, schema int) string {
+	t.Helper()
+	return releaseBinaryFixture(t, goos, goarch, commit, false, schema)
+}
+
+func releaseBinaryFixture(t *testing.T, goos, goarch, commit string, dirty bool, schema int) string {
+	t.Helper()
 	dir := t.TempDir()
 	files := map[string]string{
 		"go.mod": "module github.com/masanami/flywheel\n\ngo 1.23\n",
-		"cmd/flywheel/main.go": `package main
-import ("fmt"; "github.com/masanami/flywheel/internal/core")
-func main() { fmt.Println(core.Stamps()) }
-`,
+		"cmd/flywheel/main.go": fmt.Sprintf(`package main
+import ("fmt"; "os"; "github.com/masanami/flywheel/internal/core")
+func main() {
+	if len(os.Args) == 3 && os.Args[1] == "version" && os.Args[2] == "--json" {
+		fmt.Println(%q)
+		return
+	}
+	fmt.Println(core.Stamps())
+}
+`, fmt.Sprintf(`{"commit":"%s","modified":%t,"schema_version":%d,"time":"2026-12-01T00:00:00Z"}`, commit, dirty, schema)),
 		"internal/core/stamps.go": `package core
 var stampRevision, stampTime, stampModified string
 func Stamps() string { return stampRevision + stampTime + stampModified }

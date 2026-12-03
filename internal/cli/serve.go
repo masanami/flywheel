@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -27,9 +30,64 @@ func runServe(a Args) (any, error) {
 		port = n
 	}
 
-	workspaces, cliErr := resolveFleet(a)
-	if cliErr != nil {
-		return nil, cliErr
+	handoff, err := takeUpdateHandoff()
+	if err != nil {
+		return nil, NewError(CodeInternalError, err.Error())
+	}
+	ack := handoff.ack
+	if ack != nil {
+		defer func() { _ = ack.Close() }()
+	}
+	restarting := handoff.serverFD >= 3
+	if restarting && a.Installation == nil {
+		return nil, NewError(CodeInternalError, "更新後の共通インストールを特定できない")
+	}
+
+	var control *managedUpdateControl
+	var updateRequests <-chan net.Conn
+	var managedCommit string
+	if a.Installation != nil {
+		v, err := a.readVersion()
+		if err != nil {
+			return nil, NewError(CodeInternalError, err.Error())
+		}
+		managedCommit = v.Commit
+		control, err = listenManagedUpdateControl(a.Installation, handoff.serverFD)
+		if err != nil {
+			return nil, commandLeaseError(err, true)
+		}
+		defer control.close()
+		updateRequests = control.requests
+		if restarting {
+			// The original server owns the inherited control lease already.
+			// Wait if a concurrent attempt transiently took installation.lock.
+			a.InstallationLease, err = a.Installation.AcquireRestartCommandLease(context.Background())
+			if err != nil {
+				return nil, updateCLIError(err)
+			}
+			defer func() { _ = a.InstallationLease.Close() }()
+		}
+	}
+
+	var workspaces []core.FleetWorkspace
+	if restarting {
+		workspaces, err = core.RestoreUpdateFleet(handoff.fleet)
+		if err != nil {
+			return nil, NewError(CodeInternalError, fmt.Sprintf("更新後の対象ストア確認に失敗: %v", err))
+		}
+	} else {
+		var cliErr *Error
+		workspaces, cliErr = resolveFleet(a)
+		if cliErr != nil {
+			return nil, cliErr
+		}
+	}
+	if a.Installation != nil {
+		for _, ws := range workspaces {
+			if err := a.Installation.RegisterServedWorkspace(ws.Path); err != nil {
+				return nil, NewError(CodeInternalError, err.Error())
+			}
+		}
 	}
 
 	ln, err := server.Listen(port)
@@ -39,6 +97,13 @@ func runServe(a Args) (any, error) {
 	srv := server.New(ln, workspaces)
 	// 対話の欄の実行エンジン。起動器が会話の単位の core.ChatConversationInvoker を満たすことは、SetChatInvoker の引数の型でコンパイル時に確かめる（実装側にも var _ がある）。
 	srv.SetChatInvoker(invoker.NewLauncherWithLookPath(a.LookPath))
+	if control != nil && restarting {
+		if err := srv.VerifyUpdateReady(); err != nil {
+			_ = ln.Close()
+			_ = srv.Shutdown()
+			return nil, NewError(CodeInternalError, fmt.Sprintf("更新後のストア確認に失敗: %v", err))
+		}
+	}
 
 	// シグナルは待ち受けを始める前に登録する（登録前に届いた SIGTERM で既定の動作に
 	// なり、終了コード 0 にならないのを避ける）。
@@ -48,23 +113,43 @@ func runServe(a Args) (any, error) {
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve() }()
+	if control != nil {
+		go control.accept(managedCommit, srv.Addr().(*net.TCPAddr).Port)
+	}
 
 	stderr := a.Stderr
 	if stderr == nil {
 		stderr = os.Stderr
 	}
 	_, _ = fmt.Fprintf(stderr, "listening on %s\n", srv.Addr())
+	if ack != nil {
+		_ = json.NewEncoder(ack).Encode(updateControlResponse{State: "running", Commit: managedCommit, PID: os.Getpid(), Port: srv.Addr().(*net.TCPAddr).Port})
+		_ = ack.Close()
+	}
 
-	select {
-	case err := <-serveErr:
-		if err != nil {
-			return nil, NewError(CodeInternalError, err.Error())
+serveLoop:
+	for {
+		select {
+		case err := <-serveErr:
+			if err != nil {
+				return nil, NewError(CodeInternalError, err.Error())
+			}
+			break serveLoop
+		case <-sigs:
+			if err := srv.Shutdown(); err != nil {
+				return nil, NewError(CodeInternalError, fmt.Sprintf("終了処理に失敗: %v", err))
+			}
+			<-serveErr
+			break serveLoop
+		case conn := <-updateRequests:
+			stopped, err := handleManagedUpdatePause(a, srv, control, conn, serveErr, port, workspaces)
+			if err != nil {
+				return nil, NewError(CodeInternalError, fmt.Sprintf("再起動失敗: %v", err))
+			}
+			if stopped {
+				break serveLoop
+			}
 		}
-	case <-sigs:
-		if err := srv.Shutdown(); err != nil {
-			return nil, NewError(CodeInternalError, fmt.Sprintf("終了処理に失敗: %v", err))
-		}
-		<-serveErr
 	}
 	return textOutput{json: map[string]any{"stopped": true}, text: ""}, nil
 }

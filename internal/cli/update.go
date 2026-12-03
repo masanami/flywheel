@@ -12,9 +12,17 @@ import (
 	"github.com/masanami/flywheel/internal/view"
 )
 
-// runUpdate checks or stages a published version. There is deliberately no
-// replacement of the running executable or mutation of operational workspaces.
+// runUpdate checks, stages, or explicitly applies a published version.
 func runUpdate(a Args) (any, error) {
+	if path, forget := a.Values["forget-workspace"]; forget {
+		_, download := a.Values["download-to"]
+		_, version := a.Values["version"]
+		_, workspace := a.Values["workspace"]
+		if a.Bools["check"] || download || version || workspace {
+			return nil, NewError(CodeUsageError, "--forget-workspace は他の更新オプションと同時に指定できません")
+		}
+		return forgetUpdateWorkspace(a, path)
+	}
 	tag := a.Values["version"]
 	if tag != "" && !core.ValidReleaseTag(tag) {
 		return nil, NewError(CodeUsageError, "--version は vX.Y.Z 形式で指定してください")
@@ -22,8 +30,12 @@ func runUpdate(a Args) (any, error) {
 	if _, err := core.ReleaseAsset(runtime.GOOS, runtime.GOARCH); err != nil {
 		return nil, NewError(CodeInternalError, err.Error())
 	}
-	if _, download := a.Values["download-to"]; a.Bools["check"] && download {
+	_, download := a.Values["download-to"]
+	if a.Bools["check"] && download {
 		return nil, NewError(CodeUsageError, "--check と --download-to は同時に指定できません")
+	}
+	if !a.Bools["check"] && !download && a.Installation == nil {
+		return nil, NewError(CodeUsageError, "自動更新はアカウントの共通インストール（~/.local/bin/flywheel）から実行してください")
 	}
 	current, err := a.readVersion()
 	if err != nil {
@@ -59,6 +71,72 @@ func runUpdate(a Args) (any, error) {
 		result.StagedBinary = state
 		text += fmt.Sprintf("検証済みのバイナリ: %s\n", state)
 	}
-	text += "稼働中のバイナリ・ワークスペースは変更していません。\n"
+	if a.Bools["check"] || a.Values["download-to"] != "" || result.SameBuild {
+		text += "稼働中のバイナリ・ワークスペースは変更していません。\n"
+		return textOutput{json: result, text: text}, nil
+	}
+	record, restarted, err := applyManagedUpdate(ctx, a, client, release, current)
+	if err != nil {
+		if record != nil {
+			return nil, NewError(CodeInternalError, fmt.Sprintf("%v (バックアップ: %s)", err, record.BackupDir))
+		}
+		return nil, updateCLIError(err)
+	}
+	result.Applied = true
+	result.BackupDir = record.BackupDir
+	result.ServerRestarted = restarted
+	text += fmt.Sprintf("更新しました。\nバックアップ: %s\n", record.BackupDir)
+	if restarted {
+		text += "Web サーバーを再起動しました。\n"
+	}
 	return textOutput{json: result, text: text}, nil
+}
+
+// commandLeaseError は更新以外のコマンドが共通インストールの排他を取れなかったときの誤り。
+// 更新の失敗とは別の文言にする（更新を試みたのではないため）。
+func commandLeaseError(err error, serve bool) *Error {
+	if !errors.Is(err, core.ErrUpdateInUse) {
+		return NewError(CodeInternalError, err.Error())
+	}
+	if serve {
+		return NewError(CodeConflict, fmt.Sprintf("Web サーバーを起動できません。同じインストールの Web サーバーがすでに動いているか（共通のバイナリでは 1 つだけ起動できる）、更新中です: %v", err))
+	}
+	return NewError(CodeConflict, fmt.Sprintf("Flywheel の更新中のため実行できません。更新が終わった後に再実行してください: %v", err))
+}
+
+func updateCLIError(err error) *Error {
+	if errors.Is(err, core.ErrUpdateInUse) || errors.Is(err, core.ErrUpdateWorkspaceActive) {
+		return NewError(CodeConflict, fmt.Sprintf("Flywheel が使用中のため更新できません。作業が終了した後に再実行してください: %v", err))
+	}
+	if errors.Is(err, core.ErrReleaseFetchFailed) {
+		return NewError(CodeUpstreamUnavailable, err.Error())
+	}
+	return NewError(CodeInternalError, err.Error())
+}
+
+func forgetUpdateWorkspace(a Args, path string) (any, error) {
+	if a.Installation == nil || path == "" {
+		return nil, NewError(CodeUsageError, "共通インストールから退役したワークスペースのパスを指定してください")
+	}
+	intent, err := a.Installation.AcquireUpdateIntent()
+	if err != nil {
+		return nil, updateCLIError(err)
+	}
+	defer func() { _ = intent.Close() }()
+	lease, err := core.AcquireInstallationLease(a.Installation.StateDir, true)
+	if err != nil {
+		return nil, updateCLIError(err)
+	}
+	defer func() { _ = lease.Close() }()
+	serverLease, err := a.Installation.AcquireServerControlLease()
+	if err != nil {
+		return nil, updateCLIError(err)
+	}
+	defer func() { _ = serverLease.Close() }()
+	forgotten, err := a.Installation.ForgetWorkspace(path)
+	if err != nil {
+		return nil, updateCLIError(err)
+	}
+	return textOutput{json: view.UpdateForgetResponse{ForgottenWorkspace: forgotten},
+		text: fmt.Sprintf("更新対象から登録を解除しました（データは変更していません）: %s\n", forgotten)}, nil
 }
