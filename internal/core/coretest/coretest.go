@@ -1150,6 +1150,7 @@ func FillAllTables(t *testing.T, workspace string) {
 			{`INSERT INTO requirement (origin, title, external_key, url, origin_challenge_id, evidence_path, created_at, resolved_at)
 			  VALUES ('issue', '要求', 'o/r#1', 'https://example.test/1', 1, '.flywheel/requirements/split-C-1.md', ?, ?)`, []any{at, at}},
 			{`UPDATE challenge SET requirement_id = 1 WHERE id = 2`, nil},
+			{`INSERT INTO cycle_scope(id, selected) VALUES (1, '["C-1"]')`, nil},
 			{`INSERT INTO challenge_dependency (challenge_id, depends_on_id, created_at) VALUES (2, 1, ?)`, []any{at}},
 			{`INSERT INTO challenge_parent (challenge_id, parent_id, created_at) VALUES (2, 1, ?)`, []any{at}},
 			{`INSERT INTO task_plan (challenge_id, version, body, created_at, spec) VALUES (1, 1, 'plan', ?, '{"size":"M"}')`, []any{at}},

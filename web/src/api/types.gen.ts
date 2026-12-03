@@ -1080,6 +1080,7 @@ export interface CycleStatus {
   last_result: string | null;
   last_started_at: string | null;
   running: CycleRunning | null;
+  scope?: CycleScope | null;
   state: string;
 }
 
@@ -1102,6 +1103,23 @@ export interface CycleWatching {
   state: string;
   task_id: string | null;
   title: string;
+}
+
+export interface CycleScope {
+  descendants: string[];
+  missing: string[];
+  selected: string[];
+  waiting: CycleScopeWait[];
+}
+
+export interface CycleScopeWait {
+  challenge_id: string;
+  dependency_id: string;
+}
+
+export interface CycleScopeRequest {
+  clear: boolean;
+  selected: string[];
 }
 
 export interface CycleStarted {
@@ -1355,6 +1373,7 @@ export interface CycleScreen {
   last_result: string | null;
   last_started_at: string | null;
   running: CycleRunning | null;
+  scope?: CycleScope | null;
   state: string;
   supervisor_actions: CycleSupervisorAction[];
 }

@@ -340,6 +340,9 @@ func (s *Store) RunJudgment(ctx context.Context, in RunJudgmentInput) (*RunJudgm
 		}
 	}
 
+	if (!noChallenge && !cycleScopeAllows(ctx, cid)) || (noChallenge && cycleScopeRestricted(ctx)) {
+		return nil, ErrValidation
+	}
 	if in.TaskLess && in.TaskID != nil {
 		return nil, ErrValidation
 	}

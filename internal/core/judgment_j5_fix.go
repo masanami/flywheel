@@ -280,6 +280,9 @@ func selectJ5FixTargets(ctx context.Context, tx *sql.Tx, only *int64) (out []j5F
 	exclusion := map[int64]*NotStarted{}
 	reported := map[int64]bool{}
 	for _, c := range cands {
+		if !cycleScopeAllows(ctx, c.ChallengeID) {
+			continue
+		}
 		tg, err := resolveJ5FixTarget(ctx, tx, c)
 		if err != nil {
 			return nil, nil, err

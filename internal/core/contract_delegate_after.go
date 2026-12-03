@@ -471,6 +471,7 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 	}
 	var answer contractAnswer
 	var resume bool
+	inScope := cycleScopeAllows(ctx, row.ChallengeID)
 	// 上げる依頼（kind が reflect）のレビュー待ちには、差し戻しの返しをしない。課題が検証中の間は、レビュー待ちを読み直さない
 	// （読むたびに作る run が、課題の単位の確かめが読む最後の委譲の実行になり、取り込んだ成果物を隠すため）。
 	if row.Kind == contractRunKindReflect && row.State == ContractStateWaiting && row.RequestedKind == contractRequestedKindReview {
@@ -479,7 +480,7 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 			return nil, err
 		}
 	}
-	if row.Kind != contractRunKindReflect && row.State == ContractStateWaiting && row.RequestedKind == contractRequestedKindReview {
+	if inScope && row.Kind != contractRunKindReflect && row.State == ContractStateWaiting && row.RequestedKind == contractRequestedKindReview {
 		rr, err := s.pendingReviewReply(ctx, row, planVersion, in.AgentDecl)
 		if err != nil {
 			return nil, err
@@ -500,7 +501,7 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 			answer, resume = *rr.Answer, true
 		}
 	}
-	if !resume {
+	if inScope && !resume {
 		// 人がターミナルで答える関門へのオーナーの回答は、resume ではなく、関門を解くコマンドで返す。
 		gateHold, err := s.pendingOwnerGate(ctx, row, connector)
 		if err != nil {
@@ -575,7 +576,12 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 		return rep, s.holdContractBudgetStop(ctx, rep, budgetRefusal, in.AgentDecl)
 	}
 	if !skipRead {
-		if err := s.afterContractRead(ctx, rep, connector, in.releaseSource()); err != nil {
+		rs := in.releaseSource()
+		if !inScope {
+			rs.ToSupervisor = false
+			rs.Supervisor = false
+		}
+		if err := s.afterContractRead(ctx, rep, connector, rs); err != nil {
 			return nil, err
 		}
 	}
@@ -586,6 +592,9 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 		if err := s.cancelOverBudget(ctx, in, row, connector, binding, planVersion, cycleID, rep); err != nil {
 			return nil, err
 		}
+	}
+	if !inScope {
+		return rep, nil
 	}
 	if !resume && integ && rep.Result == RunResultSucceeded && !rep.Held && rep.PendingRespond == nil && rep.State == ContractStateWaiting &&
 		rep.RequestedAction != nil && rep.RequestedAction.Kind == contractRequestedKindReview {

@@ -214,7 +214,7 @@ func (s *Store) recheckFlowDefinitionHolds(ctx context.Context, client ContractC
 			q += ` AND h.challenge_id = ?`
 			args = append(args, cid)
 		}
-		rows, err := tx.QueryContext(ctx, q+` ORDER BY h.id`, args...)
+		rows, err := tx.QueryContext(ctx, q+cycleScopeWhere(ctx, "h.challenge_id")+` ORDER BY h.id`, args...)
 		if err != nil {
 			return err
 		}
@@ -315,7 +315,7 @@ func (s *Store) closeFlowDefinitionHold(ctx context.Context, h flowDefinitionHol
 // 置き場が無くなった（組み込みへ戻した）ときは変わったとみなす。
 func countRecheckableFlowDefinitionHolds(ctx context.Context, tx *sql.Tx, workspace string) (int, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT h.raised_at FROM hold h JOIN challenge c ON c.id = h.challenge_id
-		WHERE h.reason = ? AND h.answer IS NULL AND h.closed_at IS NULL AND h.task_id IS NOT NULL AND c.status = ?`,
+		WHERE h.reason = ? AND h.answer IS NULL AND h.closed_at IS NULL AND h.task_id IS NOT NULL AND c.status = ?`+cycleScopeWhere(ctx, "h.challenge_id"),
 		string(holdReasonFlowDefinitionInvalid), string(StatusAwaitingHuman))
 	if err != nil {
 		return 0, err

@@ -581,6 +581,38 @@ type CycleRunning struct {
 	Watching        []CycleWatching `json:"watching"`
 }
 
+// CycleScopeWait は対象の課題と範囲外の依存先の組。
+type CycleScopeWait struct {
+	ChallengeID  string `json:"challenge_id"`
+	DependencyID string `json:"dependency_id"`
+}
+
+// CycleScope は保存済みの絞り込み設定と実効範囲。
+type CycleScope struct {
+	Descendants []string         `json:"descendants"`
+	Missing     []string         `json:"missing"`
+	Selected    []string         `json:"selected"`
+	Waiting     []CycleScopeWait `json:"waiting"`
+}
+
+// CycleScopeRequest は選択の全置換または明示的な解除。
+type CycleScopeRequest struct {
+	Clear    bool     `json:"clear"`
+	Selected []string `json:"selected"`
+}
+
+// FromCycleScope は core の絞り込み情報を JSON の形にする。
+func FromCycleScope(s *core.CycleScope) *CycleScope {
+	if s == nil {
+		return nil
+	}
+	out := &CycleScope{Selected: s.Selected, Descendants: s.Descendants, Missing: s.Missing, Waiting: []CycleScopeWait{}}
+	for _, w := range s.Waiting {
+		out.Waiting = append(out.Waiting, CycleScopeWait{ChallengeID: w.ChallengeID, DependencyID: w.DependencyID})
+	}
+	return out
+}
+
 // CycleStatus は `GET /api/v1/workspaces/{name}/cycle` と `flywheel cycle status --json` の形。
 // state は idle・running・stale。running は走っているサイクルの様子（走っていなければ null）、
 // last_end_reason は最後に終わったサイクルの終わった理由（無ければ null）。
@@ -590,12 +622,13 @@ type CycleStatus struct {
 	LastResult    *string       `json:"last_result"`
 	LastStartedAt *string       `json:"last_started_at"`
 	Running       *CycleRunning `json:"running"`
+	Scope         *CycleScope   `json:"scope,omitempty"`
 	State         string        `json:"state"`
 }
 
 // FromCycleStatus は core.CycleStatus を CycleStatus へ変換する。
 func FromCycleStatus(s *core.CycleStatus) CycleStatus {
-	out := CycleStatus{State: string(s.State), LastStartedAt: ts(s.LastStartedAt), LastEndedAt: ts(s.LastEndedAt)}
+	out := CycleStatus{Scope: FromCycleScope(s.Scope), State: string(s.State), LastStartedAt: ts(s.LastStartedAt), LastEndedAt: ts(s.LastEndedAt)}
 	if s.LastResult != nil {
 		r := string(*s.LastResult)
 		out.LastResult = &r

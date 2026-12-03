@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"time"
 )
 
@@ -39,7 +40,7 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 
 // runRounds は進める段の回りを、終える条件になるまで繰り返す。段ごとの結果を回りをまたいで足し合わせて *phases へ入れる
 // （進める段のすべて。skipped の段も含める）。
-func (s *Store) runRounds(ctx context.Context, in CycleRunInput, cycleID string, jc *JudgmentCycle, phases *[]CyclePhaseResult, executed *[]ReleaseExecItem) (CycleEndReason, error) {
+func (s *Store) runRounds(ctx context.Context, in CycleRunInput, cycleID string, jc *JudgmentCycle, phases *[]CyclePhaseResult, executed *[]ReleaseExecItem, lastScope **cycleScopeSnapshot) (CycleEndReason, error) {
 	wait := in.Wait
 	if wait == nil {
 		wait = s.roundWait
@@ -52,7 +53,14 @@ func (s *Store) runRounds(ctx context.Context, in CycleRunInput, cycleID string,
 		interval = defaultCyclePollInterval
 	}
 	var gov roundGovernor
+	baseCtx := ctx
 	for round := 1; ; round++ {
+		snapshot, err := s.readCycleScope(baseCtx)
+		if err != nil {
+			return "", err
+		}
+		*lastScope = snapshot
+		ctx = context.WithValue(baseCtx, cycleScopeKey{}, snapshot)
 		// 回りの頭で、ストアを読み直す（回りの間に記録された承認・回答・差し戻し・予算の増額・取り込みは、この回りの段が読む）。
 		before, err := s.progressFingerprint(ctx)
 		if err != nil {
@@ -90,6 +98,14 @@ func (s *Store) runRounds(ctx context.Context, in CycleRunInput, cycleID string,
 		work, err := s.countRoundWork(ctx, in.AgentDecl, in.ConnDecl, cycleDBIDOf(cycleID))
 		if err != nil {
 			return "", err
+		}
+		next, err := s.readCycleScope(baseCtx)
+		if err != nil {
+			return "", err
+		}
+		if !maps.Equal(snapshot.ids, next.ids) || (snapshot.ids == nil) != (next.ids == nil) {
+			gov.noProgress = 0
+			continue
 		}
 		switch gov.decide(progressed, work, roundWaitsForChecks(res)) {
 		case roundSettled:

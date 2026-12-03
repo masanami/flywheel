@@ -323,7 +323,7 @@ func selectDelegationTargetsFor(ctx context.Context, tx *sql.Tx, workspace strin
 	}
 	for _, ch := range challenges {
 		cid, ok := parseChallengeID(ch.ID)
-		if !ok {
+		if !ok || !cycleScopeAllows(ctx, cid) {
 			continue
 		}
 		integ, err := challengeUsesIntegration(ctx, tx, cid)
@@ -924,6 +924,10 @@ func (s *Store) delegateOne(ctx context.Context, in DelegateInput, jc *JudgmentC
 
 // delegateOnce は delegateOne の 1 回分（J3 または再開の起動と、結果の記録・照合）。
 func (s *Store) delegateOnce(ctx context.Context, in DelegateInput, jc *JudgmentCycle, ch Challenge, run *delegateRun) (*JudgmentAutoItem, *NotStarted, error) {
+	cid, _ := parseChallengeID(ch.ID)
+	if !cycleScopeAllows(ctx, cid) {
+		return nil, nil, ErrValidation
+	}
 	if jc != nil && jc.RateLimited() {
 		return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedRateLimited}, nil
 	}

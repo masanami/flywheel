@@ -34,6 +34,7 @@ var roots = []reflect.Type{
 	reflect.TypeOf(view.ApprovalSummaryResponse{}),
 	reflect.TypeOf(view.ChallengeSpecResponse{}),
 	reflect.TypeOf(view.CycleStatus{}),
+	reflect.TypeOf(view.CycleScopeRequest{}),
 	reflect.TypeOf(view.CycleStarted{}),
 	reflect.TypeOf(view.CycleStart{}),
 	reflect.TypeOf(view.TreeResponse{}),

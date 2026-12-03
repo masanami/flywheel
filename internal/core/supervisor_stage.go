@@ -41,7 +41,7 @@ func cycleDBIDOf(cycleID string) int64 {
 func selectSupervisorTargets(ctx context.Context, tx *sql.Tx, cycleDBID int64) ([]supervisorTarget, error) {
 	rows, err := tx.QueryContext(ctx,
 		`SELECT h.id, h.challenge_id, h.task_id, h.stop_kind, h.question, h.deferred_count FROM hold h JOIN challenge c ON c.id = h.challenge_id
-		 WHERE `+supervisorPendingWhere+supervisorNotDeferredIn+` ORDER BY h.id ASC`, cycleDBID, cycleDBID)
+		 WHERE `+supervisorPendingWhere+supervisorNotDeferredIn+cycleScopeWhere(ctx, "h.challenge_id")+` ORDER BY h.id ASC`, cycleDBID, cycleDBID)
 	if err != nil {
 		return nil, err
 	}

@@ -17,7 +17,25 @@ export function cycleScreenExtras(
   name: string,
 ): Pick<CycleScreen, "supervisor_actions" | "costs" | "running"> {
   if (name !== "alpha") {
-    return { running: null, supervisor_actions: [], costs: [] };
+    const w = ctx.wsOf(name);
+    return {
+      running:
+        w.cycle.state === "running"
+          ? {
+              active_runs: 0,
+              budget_usd: 20,
+              max_parallel_runs: 3,
+              rounds: 1,
+              spent_usd: 0,
+              started_at: at(0),
+              stop_requested: false,
+              trigger: "ui",
+              watching: [],
+            }
+          : null,
+      supervisor_actions: [],
+      costs: [],
+    };
   }
   const state = ctx.wsOf(name).cycle.state;
   return {
@@ -90,7 +108,15 @@ export function cycleMock(ctx: MockContext): Pick<ApiClient, "cycleStop"> {
     async cycleStop(name) {
       await ctx.wait();
       const running = ctx.wsOf(name).cycle.state === "running";
-      if (running) stopRequested.add(name);
+      if (running) {
+        const w = ctx.wsOf(name);
+        if (w.cycle.scope?.selected.length) {
+          w.cycle.state = "idle";
+          w.cycle.last_end_reason = "stopped";
+          w.cycle.last_ended_at = at(0);
+          ctx.store.emit(name);
+        } else stopRequested.add(name);
+      }
       return { cycle_id: running ? "Y-1" : null, requested: running, running };
     },
   };

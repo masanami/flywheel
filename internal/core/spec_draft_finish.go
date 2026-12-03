@@ -187,7 +187,7 @@ func (s *Store) finishSpecDraftRun(ctx context.Context, in ContractPollInput, ca
 		return false, false, err
 	}
 	// 回数の上限の後と失敗には呼ばない（理由が spec_question の保留になる所だけ）。
-	if hold != nil && hold.Reason == SpecDraftHoldQuestion && specSupervisorMayRun(in) {
+	if hold != nil && hold.Reason == SpecDraftHoldQuestion && cycleScopeAllows(ctx, end.run.ChallengeID) && specSupervisorMayRun(in) {
 		sv, notCalled, err := s.superviseSpecQuestions(ctx, in, end, hold.Questions)
 		if errors.Is(err, errSpecSupervisionInterrupted) || errors.Is(err, ErrRunInProgress) {
 			return false, false, nil // 何も書かず、次の状態の確認が同じ終わりを扱い直す

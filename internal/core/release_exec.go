@@ -151,7 +151,7 @@ func (s *Store) ListExecutableReleases(ctx context.Context) ([]string, error) {
 	var out []string
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx,
-			`SELECT id FROM operation WHERE kind = 'release' AND state = ? ORDER BY id ASC`, string(OperationStateApproved))
+			`SELECT id FROM operation WHERE kind = 'release' AND state = ?`+cycleScopeWhere(ctx, "challenge_id")+` ORDER BY id ASC`, string(OperationStateApproved))
 		if err != nil {
 			return err
 		}
@@ -201,6 +201,13 @@ func (s *Store) ExecuteReleases(ctx context.Context, ids []string, opts ReleaseE
 			return nil, err
 		}
 		ids = listed
+		if cycleScopeRestricted(ctx) {
+			monitors, err := s.listReleaseMonitors(ctx)
+			if err != nil {
+				return nil, err
+			}
+			ids = append(ids, monitors...)
+		}
 	}
 	for _, id := range ids {
 		n, ok := parseOperationID(id)
@@ -624,6 +631,9 @@ func (s *Store) judgeRelease(ctx context.Context, row *operationRow, approvedHea
 			}
 			return *refused, nil
 		}
+	}
+	if !cycleScopeAllows(ctx, row.ChallengeID) && (rep == nil || !rep.State.Terminal()) {
+		return releaseJudgment{result: ExecutionResultWaitingDelegate, route: run.route(), run: run}, nil
 	}
 	j, err := s.judgeReleaseUpstream(ctx, row, approvedHead, opts, run, rep)
 	if err != nil {

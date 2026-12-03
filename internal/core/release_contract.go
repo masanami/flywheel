@@ -398,6 +398,9 @@ func appendDetail(base, note string) string {
 // chooseReleasePath は成果物の確認とチェックを通った反映の操作の道を選ぶ。passRef は通す中身、observed は見た中身。
 // run は課題の終わっていない契約の実行（無ければ nil）、rep はそれを先に読んだ状態（対応しない実行は nil）。
 func (s *Store) chooseReleasePath(ctx context.Context, row *operationRow, opts ReleaseExecOptions, run *releaseRun, rep *ContractRunReport, passRef, observed string) (releaseJudgment, error) {
+	if !cycleScopeAllows(ctx, row.ChallengeID) {
+		return releaseJudgment{result: ExecutionResultWaitingDelegate, observedHead: observed}, nil
+	}
 	if run == nil {
 		// 課題に終わっていない契約の実行が無い: 口があれば反映の依頼を始め、無ければ flywheel の外での反映を待つ。
 		return s.startReflectRequest(ctx, row, opts, observed)

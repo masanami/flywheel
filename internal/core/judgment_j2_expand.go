@@ -205,6 +205,9 @@ func selectExpandAdditionCandidates(ctx context.Context, tx *sql.Tx, agent *Agen
 	addable := map[int64]bool{}
 	checked := map[int64]bool{}
 	for _, p := range pairs {
+		if !cycleScopeAllows(ctx, p.cid) {
+			continue
+		}
 		if !checked[p.cid] {
 			ok, err := expandAddable(ctx, tx, p.cid, agent)
 			if err != nil {
@@ -320,7 +323,7 @@ func selectJ2ExpandTargets(ctx context.Context, tx *sql.Tx, agent *AgentDeclarat
 	}
 	for _, ch := range challenges {
 		cid, ok := parseChallengeID(ch.ID)
-		if !ok {
+		if !ok || !cycleScopeAllows(ctx, cid) {
 			continue
 		}
 		var aid int64

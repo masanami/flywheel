@@ -18,6 +18,7 @@ var screenWriteRoutes = []string{
 	"/api/v1/workspaces/a/challenges/C-1/holds/H-1/answer",
 	"/api/v1/workspaces/a/ingest",
 	"/api/v1/workspaces/a/cycle/stop",
+	"/api/v1/workspaces/a/cycle/scope",
 	"/api/v1/workspaces/a/followups/done",
 	"/api/v1/workspaces/a/followups/drop",
 }

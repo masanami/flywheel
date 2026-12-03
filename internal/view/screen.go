@@ -85,6 +85,7 @@ type CycleScreen struct {
 	LastResult        *string                 `json:"last_result"`
 	LastStartedAt     *string                 `json:"last_started_at"`
 	Running           *CycleRunning           `json:"running"`
+	Scope             *CycleScope             `json:"scope,omitempty"`
 	State             string                  `json:"state"`
 	SupervisorActions []CycleSupervisorAction `json:"supervisor_actions"`
 }
@@ -99,7 +100,7 @@ func NewCycleScreen(s CycleStatus, actions []CycleSupervisorAction, costs []Cycl
 	}
 	return CycleScreen{
 		Costs: costs, LastEndReason: s.LastEndReason, LastEndedAt: s.LastEndedAt, LastResult: s.LastResult, LastStartedAt: s.LastStartedAt,
-		Running: s.Running, State: s.State, SupervisorActions: actions,
+		Running: s.Running, Scope: s.Scope, State: s.State, SupervisorActions: actions,
 	}
 }
 

@@ -213,6 +213,9 @@ func (s *Store) RunCycle(ctx context.Context, in CycleRunInput) (*CycleRunResult
 		return nil, err
 	}
 
+	if _, err := s.readCycleScope(ctx); err != nil {
+		return nil, err
+	}
 	cyc, err := s.BeginCycle(ctx, BeginCycleInput{
 		Trigger:   in.Trigger,
 		BudgetUSD: in.AgentDecl.CycleBudgetUSD,
@@ -317,7 +320,8 @@ func (s *Store) runCyclePhases(ctx context.Context, in CycleRunInput, cycleID st
 	}()
 
 	var phases []CyclePhaseResult
-	reason, err := s.runRounds(ctx, in, cycleID, jc, &phases, &executed)
+	var lastScope *cycleScopeSnapshot
+	reason, err := s.runRounds(ctx, in, cycleID, jc, &phases, &executed, &lastScope)
 	if err != nil {
 		return nil, "", err
 	}
@@ -332,6 +336,7 @@ func (s *Store) runCyclePhases(ctx context.Context, in CycleRunInput, cycleID st
 		return phases, reason, nil
 	}
 
+	ctx = context.WithValue(ctx, cycleScopeKey{}, lastScope)
 	// 学習（learn と同じ処理。J6 は接続ツールの宣言を使わないので常に実行する）。
 	j6, err := s.LearnJ6(ctx, J6AutoInput{
 		AgentDecl: in.AgentDecl,
@@ -346,6 +351,10 @@ func (s *Store) runCyclePhases(ctx context.Context, in CycleRunInput, cycleID st
 
 	// 改修提案（improve と同じ処理。J8 は接続ツールの宣言が無くても呼ぶ。起動の件数がしきい値に
 	// 達したときだけ呼び、J8 の連続失敗が上限に達していれば呼ばない）。
+	if cycleScopeRestricted(ctx) {
+		phases = append(phases, CyclePhaseResult{Phase: CyclePhaseImprove, Skipped: true})
+		return phases, reason, nil
+	}
 	j8, err := s.ImproveJ8(ctx, ImproveJ8Input{
 		AgentDecl: in.AgentDecl,
 		ConnDecl:  in.ConnDecl,
