@@ -130,7 +130,7 @@ func (s *Store) CountCycleWork(ctx context.Context, agent *AgentDeclaration, con
 		if flowHolds, err = countRecheckableFlowDefinitionHolds(ctx, tx, s.workspace); err != nil {
 			return err
 		}
-		return tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM contract_run WHERE ended_at IS NULL`).Scan(&contractRuns)
+		return tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM contract_run WHERE ended_at IS NULL AND NOT `+deferredSpecEndWhere).Scan(&contractRuns)
 	})
 	if err = classifyReadWriteErr(err); err != nil {
 		return nil, err

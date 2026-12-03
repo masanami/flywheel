@@ -142,6 +142,9 @@ func overviewText(ov *core.Overview) string {
 					title = "\tタスク: " + escapeControl(h.TaskTitle)
 				}
 				fmt.Fprintf(&b, "    %s%s\n", h.HoldID, title)
+				if q := firstLine(h.Question); q != "" {
+					fmt.Fprintf(&b, "      問い: %s\n", escapeControl(q))
+				}
 				writeHoldOptions(&b, h.Options, "      ")
 			}
 			if len(holds) >= 2 {
@@ -221,6 +224,20 @@ func overviewText(ov *core.Overview) string {
 		fmt.Fprintf(&b, "サイクルを回すと進むもの: %d 件\n", cycleWork)
 	} else {
 		fmt.Fprintf(&b, "サイクルを回すと進むもの: (なし)\n")
+	}
+
+	if len(ov.SpecDrafts) > 0 {
+		fmt.Fprintf(&b, "下書きづくり:\n")
+		for _, d := range ov.SpecDrafts {
+			label := d.State.Label()
+			if d.EndRecorded {
+				label = "終わった（取り込み待ち）"
+			}
+			if d.Deferred {
+				label += "（分類済へ戻ると進む）"
+			}
+			fmt.Fprintf(&b, "  %s\t%s\t%s\n", d.ChallengeID, label, escapeControl(d.Title))
+		}
 	}
 
 	challengeSection("オーケストレーターの番", ov.ParentAgentChallenges)

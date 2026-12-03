@@ -271,6 +271,7 @@ func TestHoldSpecDraft_RejectsMalformedInput(t *testing.T) {
 		"推奨が選択肢の範囲の外": {Reason: SpecDraftHoldQuestion, Questions: outOfRange},
 		"失敗の保留に内容が無い": {Reason: SpecDraftHoldFailed, Detail: " \n"},
 		"失敗の保留に問いがある": {Reason: SpecDraftHoldFailed, Detail: "x", Questions: shQuestions()},
+		"上限の前の回数の上限":  {Reason: SpecDraftHoldAttemptLimit, Questions: shQuestions()},
 	} {
 		held, err := f.s.holdSpecDraft(context.Background(), runID, id, h)
 		if held || !errors.Is(err, ErrValidation) {
@@ -294,6 +295,33 @@ func TestHoldSpecDraft_ClosedSetsAreUnchanged(t *testing.T) {
 	if got := hex.EncodeToString(sum[:]); got != "2e56e78a0826bd62a1e6bb0a78a1cec4f88112d5db2a1acf48ca708463d2a0c9" {
 		t.Errorf("supervisor output schema changed: sha256 = %s", got)
 	}
+}
+
+// 回数の上限に達した記録の残った問いは、問いの保留にできない（答えて実行し直す選択肢を出さない）。
+func TestHoldSpecDraft_RejectsAQuestionHoldAtTheAttemptLimit(t *testing.T) {
+	t.Parallel()
+	f, id, runID := shDrafting(t, SpecDraftStateRunning, SpecDraftMaxAttempts)
+	held, err := f.s.holdSpecDraft(context.Background(), runID, id, specDraftHold{Reason: SpecDraftHoldQuestion, Questions: shQuestions()})
+	if held || !errors.Is(err, ErrValidation) {
+		t.Fatalf("held = %v, err = %v, want ErrValidation", held, err)
+	}
+	if d := f.detail(t, id); d.Status != StatusClassified || len(d.Holds) != 0 || d.SpecDraft.State != SpecDraftStateRunning {
+		t.Errorf("changed: %+v", d.SpecDraft)
+	}
+}
+
+// 仕様の文書の場所を付け直した後の削除は、その間に同じ課題へ付けた場所のファイルを消さない。
+func TestDiscardSpecDraft_KeepsTheFileTheChallengeNowPointsAt(t *testing.T) {
+	t.Parallel()
+	f, id, cid, p := shDraftFile(t)
+	if err := f.s.db.Write(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(context.Background(), `UPDATE challenge SET spec_path = ? WHERE id = ?`, "./"+p, cid)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	shDiscard(t, f, id, 0)
+	scRequireExists(t, f.s, p, true)
 }
 
 // shDraftFile は記録を持つ課題と、記録の場所の下書きのファイルを作る。

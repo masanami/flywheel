@@ -1,15 +1,18 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
-	"sort"
+	"slices"
 	"time"
 )
 
 // RunObservationGroup は、1 つの委譲（契約の実行）の中で、変化のあった出来事（印の無い契約のコマンドの run）に挟まれずに続いた
 // 変化の無かった状態確認（印付きの run）の束。課題の詳細は印付きの run を一覧に入れず、この束だけを返す。
 type RunObservationGroup struct {
+	// ChallengeID は束の run の課題（"C-<n>"。課題に属さない run は ""）。
+	ChallengeID string
 	// ContractRunID は束が属する契約の実行（委譲）の内部整数 ID。結び付きの記録が無い過去の行の束は nil。
 	ContractRunID *int64
 	// TaskID は結び付くタスク（"T-<n>"）。課題の単位の実行は nil。
@@ -19,24 +22,19 @@ type RunObservationGroup struct {
 	// FirstRunID・FirstAt は最初の確認の run と始まりの時刻、LastRunID・LastAt は最後の確認の run と始まりの時刻。
 	FirstRunID, LastRunID string
 	FirstAt, LastAt       time.Time
+	// RunIDs は束ねた確認の run の ID（古い順）。束の範囲の途中には、束に入らない run が挟まりうる。
+	RunIDs []string
 }
 
-// loadRunObservationGroups は課題の印付きの確認を委譲ごとに束ねる（新しい順。無ければ空スライス）。同じ委譲の印の無い run があれば、そこで束を切る。
-// 委譲の結び付きが無い過去の印付きの行は、同じタスクごとに束ねる。
+// loadRunObservationGroups は課題の印付きの確認を束ねる（規則は GroupRunObservations）。
 func loadRunObservationGroups(ctx context.Context, tx *sql.Tx, challengeID int64) ([]RunObservationGroup, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT id, observation_unchanged, contract_run_id, task_id, started_at FROM run
-		WHERE challenge_id = ? AND kind = 'contract' AND (observation_unchanged = 1 OR contract_run_id IS NOT NULL) ORDER BY id ASC`, challengeID)
+		WHERE challenge_id = ? AND kind = 'contract' AND (observation_unchanged = 1 OR contract_run_id IS NOT NULL)`, challengeID)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	type key struct {
-		contract int64
-		task     int64
-	}
-	open := map[key]int{} // 委譲 → out の中の開いている束の位置
-	var out []RunObservationGroup
-	var lastIDs []int64
+	var runs []Run
 	for rows.Next() {
 		var id int64
 		var marked bool
@@ -49,45 +47,67 @@ func loadRunObservationGroups(ctx context.Context, tx *sql.Tx, challengeID int64
 		if err != nil {
 			return nil, err
 		}
-		k := key{contract: -1, task: -1}
-		if contractRunID.Valid {
-			k.contract = contractRunID.Int64
-		} else if taskID.Valid {
-			k.task = taskID.Int64
+		r := Run{
+			ID: formatRunID(id), Kind: runKindContract, ChallengeID: formatChallengeID(challengeID),
+			ContractRunID: nullInt64Ptr(contractRunID), ObservationUnchanged: marked, StartedAt: startedAt,
 		}
-		if !marked {
+		if taskID.Valid {
+			t := formatTaskID(taskID.Int64)
+			r.TaskID = &t
+		}
+		runs = append(runs, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return GroupRunObservations(runs), nil
+}
+
+// GroupRunObservations は runs（並びは問わない）の変化の無かった状態確認を、課題の中の委譲ごとに束ねる（束の最後の確認が
+// 新しい順。無ければ空スライス）。同じ委譲の印の無い契約のコマンドの run があれば、そこで束を切る。委譲の結び付きが無い
+// 過去の印付きの行は、同じタスクごとに束ねる。`show` の束と、テキストの `runs` の表示が使う。
+func GroupRunObservations(runs []Run) []RunObservationGroup {
+	number := func(r Run) int64 {
+		n, _ := parseRunID(r.ID)
+		return n
+	}
+	ordered := slices.Clone(runs)
+	slices.SortFunc(ordered, func(a, b Run) int { return cmp.Compare(number(a), number(b)) })
+	type key struct {
+		challenge string
+		contract  int64
+		task      string
+	}
+	open := map[key]int{} // 委譲 → out の中の開いている束の位置
+	out := []RunObservationGroup{}
+	for _, r := range ordered {
+		if r.Kind != runKindContract || (!r.ObservationUnchanged && r.ContractRunID == nil) {
+			continue
+		}
+		k := key{challenge: r.ChallengeID, contract: -1}
+		if r.ContractRunID != nil {
+			k.contract = *r.ContractRunID
+		} else if r.TaskID != nil {
+			k.task = *r.TaskID
+		}
+		if !r.ObservationUnchanged {
 			delete(open, k)
 			continue
 		}
 		if i, ok := open[k]; ok {
 			out[i].Count++
-			out[i].LastRunID, out[i].LastAt = formatRunID(id), startedAt
-			lastIDs[i] = id
+			out[i].LastRunID, out[i].LastAt = r.ID, r.StartedAt
+			out[i].RunIDs = append(out[i].RunIDs, r.ID)
 			continue
 		}
-		g := RunObservationGroup{
-			ContractRunID: nullInt64Ptr(contractRunID), Count: 1,
-			FirstRunID: formatRunID(id), LastRunID: formatRunID(id), FirstAt: startedAt, LastAt: startedAt,
-		}
-		if taskID.Valid {
-			t := formatTaskID(taskID.Int64)
-			g.TaskID = &t
-		}
 		open[k] = len(out)
-		out = append(out, g)
-		lastIDs = append(lastIDs, id)
+		out = append(out, RunObservationGroup{
+			ChallengeID: r.ChallengeID, ContractRunID: r.ContractRunID, TaskID: r.TaskID, Count: 1,
+			FirstRunID: r.ID, LastRunID: r.ID, FirstAt: r.StartedAt, LastAt: r.StartedAt, RunIDs: []string{r.ID},
+		})
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	idx := make([]int, len(out))
-	for i := range idx {
-		idx[i] = i
-	}
-	sort.SliceStable(idx, func(a, b int) bool { return lastIDs[idx[a]] > lastIDs[idx[b]] })
-	sorted := make([]RunObservationGroup, 0, len(out))
-	for _, i := range idx {
-		sorted = append(sorted, out[i])
-	}
-	return sorted, nil
+	slices.SortStableFunc(out, func(a, b RunObservationGroup) int {
+		return cmp.Compare(number(Run{ID: b.LastRunID}), number(Run{ID: a.LastRunID}))
+	})
+	return out
 }

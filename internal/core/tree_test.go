@@ -839,3 +839,68 @@ func buildNodesForTest(ctx context.Context, s *Store, all, picked []Challenge, a
 	})
 	return nodes, err
 }
+
+// approvePlanVersion は課題 cid の計画の版 version の承認を記録する。
+func (f *treeFx) approvePlanVersion(cid, version int) {
+	f.t.Helper()
+	coretest.Exec(f.t, f.ws, `INSERT INTO approval (challenge_id, kind, decision, target_version, plan_version, actor, channel, verification, decided_at)
+		VALUES (?, 'plan', 'approved', 1, ?, 'alice', 'cli', 'tty_confirm', '2026-11-01T00:00:00.000Z')`, cid, version)
+}
+
+// ツリーの予算の見込み（budget_usd）の版の選び方は課題の詳細の予算と同じ: 計画の承認待ちのときだけ承認を待つ最新の版、
+// ほかはツリーに出す版（承認済みの版。作り直しの計画を差し戻した後・承認待ちの間に人の判断待ちになった後も）。タスクと同じ版から読む。
+func TestChallengeTree_BudgetFollowsShownPlanVersion(t *testing.T) {
+	f := newTreeFx(t)
+	small := []treeTK{{"a", nil, "in_progress"}}
+	large := []treeTK{{"b", nil, ""}}
+	onlySmall := f.challenge("S だけ", "in_progress")
+	f.plan(onlySmall, 1, treeSpec(nil, "S", small), small)
+	onlyLarge := f.challenge("L だけ", "awaiting_plan_approval")
+	f.plan(onlyLarge, 1, treeSpec(nil, "L", large), large)
+	budgetS, budgetL := f.node(onlySmall).BudgetUSD, f.node(onlyLarge).BudgetUSD
+	if budgetS == nil || budgetL == nil || *budgetS == *budgetL {
+		t.Fatalf("budgets for S and L must differ: %v / %v", budgetS, budgetL)
+	}
+
+	for _, c := range []struct {
+		status string
+		want   float64
+	}{{"awaiting_plan_approval", *budgetL}, {"classified", *budgetS}, {"awaiting_human", *budgetS}} {
+		cid := f.challenge("作り直し "+c.status, c.status)
+		f.plan(cid, 1, treeSpec(nil, "S", small), small)
+		f.approvePlanVersion(cid, 1)
+		f.plan(cid, 2, treeSpec(nil, "L", large), large)
+		n := f.node(cid)
+		if n.BudgetUSD == nil || *n.BudgetUSD != c.want {
+			t.Errorf("%s: budget_usd = %v, want %v", c.status, n.BudgetUSD, c.want)
+		}
+		if len(n.Tasks) != 1 || n.Tasks[0].Key != "a" {
+			t.Errorf("%s: tasks = %+v, want the approved version's task a", c.status, n.Tasks)
+		}
+	}
+}
+
+// 完了承認画面のタスク（CompletionTasks）の InTree は、ツリーに出す版（最後に承認した版）のタスクだけが true。
+// 前の版の済みのタスクは InTree=false で並ぶ。
+func TestPrepareApprovalFor_CompletionTasksInTreeFollowsApprovedVersion(t *testing.T) {
+	f := newTreeFx(t)
+	cid := f.challenge("c", "awaiting_completion_approval")
+	old := []treeTK{{"old-done", nil, "done"}, {"old-open", nil, "cancelled"}}
+	oldIDs := f.plan(cid, 1, treeSpec(nil, "S", old), old)
+	f.approvePlanVersion(cid, 1)
+	nw := []treeTK{{"new", nil, "done"}}
+	ids := f.plan(cid, 2, treeSpec(nil, "S", nw), nw)
+	f.approvePlanVersion(cid, 2)
+	p, err := f.s.PrepareApprovalFor(context.Background(), formatChallengeID(int64(cid)), f.decl())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, ct := range p.CompletionTasks {
+		got[ct.ID] = ct.InTree
+	}
+	want := map[string]bool{formatTaskID(ids["new"]): true, formatTaskID(oldIDs["old-done"]): false}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("in_tree = %v, want %v", got, want)
+	}
+}

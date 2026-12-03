@@ -157,7 +157,7 @@ func (r *CardRuns) deriveTaskActivities(now time.Time) map[int64]TaskActivity {
 }
 
 // ApplyTaskActivities は tasks（課題の詳細のタスク）の稼働を、カードと同じ材料・同じ now で入れ直す（ストアに触れない）。
-// 対象（最新の計画の版の着手済み）でないタスクは nil にする。API はカード・ツリーと同じ now を渡す。
+// 対象（ツリーに出す版〔shownPlanVersion〕の着手済み）でないタスクは nil にする。API はカード・ツリーと同じ now を渡す。
 func (r *CardRuns) ApplyTaskActivities(tasks []Task, now time.Time) {
 	acts := r.deriveTaskActivities(now)
 	for i := range tasks {

@@ -239,6 +239,11 @@ func raiseSpecDraftHold(ctx context.Context, tc *transitionCtx, h specDraftHold)
 		}
 		attempts++
 	}
+	// 理由と回数の食い違いを断る: 問いの保留は答えて実行し直せるので上限の前だけ、回数の上限の保留は上限に達した後だけ。
+	if (h.Reason == SpecDraftHoldQuestion && attempts >= SpecDraftMaxAttempts) ||
+		(h.Reason == SpecDraftHoldAttemptLimit && attempts < SpecDraftMaxAttempts) {
+		return fmt.Errorf("%w: spec draft hold reason %s does not match %d attempts", ErrValidation, h.Reason, attempts)
+	}
 	holdID, err := insertHoldWithOptions(ctx, tc, h.question(d.Path, attempts), HoldKindHuman, StatusClassified, nil,
 		HoldOptionsInput{Options: h.holdOptions(attempts), Required: true})
 	if err != nil {

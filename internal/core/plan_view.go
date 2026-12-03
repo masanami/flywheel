@@ -129,13 +129,21 @@ func (s *Store) GetPlanView(ctx context.Context, id string, agent *AgentDeclarat
 // loadPlanView は課題の最新の計画を読む。計画が無ければ nil（エラーにしない）。ChallengeID・Title・Status は埋めない。
 // agent は見込みをサイズごとの既定から決めるための宣言（nil 可）。
 func loadPlanView(ctx context.Context, tx *sql.Tx, cid int64, agent *AgentDeclaration) (*PlanView, error) {
+	latest, ok, err := latestPlanVersion(ctx, tx, cid)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return loadPlanViewVersion(ctx, tx, cid, latest, agent)
+}
+
+// loadPlanViewVersion は課題 cid の版 version の計画を loadPlanView と同じ形で読む（その版が無ければ nil）。
+func loadPlanViewVersion(ctx context.Context, tx *sql.Tx, cid, version int64, agent *AgentDeclaration) (*PlanView, error) {
 	var (
-		version   int64
 		body      string
 		spec      sql.NullString
 		issueRepo sql.NullString
 	)
-	err := tx.QueryRowContext(ctx, `SELECT version, body, spec, issue_repo FROM task_plan WHERE challenge_id = ? ORDER BY version DESC LIMIT 1`, cid).Scan(&version, &body, &spec, &issueRepo)
+	err := tx.QueryRowContext(ctx, `SELECT body, spec, issue_repo FROM task_plan WHERE challenge_id = ? AND version = ?`, cid, version).Scan(&body, &spec, &issueRepo)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

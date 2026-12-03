@@ -402,14 +402,76 @@ func TestStartSpecDraft_ParallelLimit(t *testing.T) {
 	first := f.record(t, "first", SpecDraft{})
 	second := f.record(t, "second", SpecDraft{})
 	res := f.delegate(t, 100)
-	if len(f.client.starts) != 1 || len(res.NotStarted) != 0 {
-		t.Fatalf("starts = %v, not started = %+v", f.client.starts, res.NotStarted)
+	requireSpecNotStarted(t, res, second, NotStartedSlotUnavailable)
+	if len(f.client.starts) != 1 {
+		t.Fatalf("starts = %v", f.client.starts)
 	}
 	f.requireRecord(t, first, SpecDraftStateRunning, 1)
 	f.requireRecord(t, second, SpecDraftStatePending, 0)
-	res = f.delegate(t, 100)
-	if len(f.client.starts) != 1 || len(res.NotStarted) != 0 {
-		t.Fatalf("starts = %v, not started = %+v", f.client.starts, res.NotStarted)
+	requireSpecNotStarted(t, f.delegate(t, 100), second, NotStartedSlotUnavailable)
+	if len(f.client.starts) != 1 {
+		t.Fatalf("starts = %v", f.client.starts)
+	}
+}
+
+// requireSpecNotStarted は、下書きづくりを始めなかった課題が「着手しなかった」に理由つきで 1 件だけ載ることを確かめる。
+func requireSpecNotStarted(t *testing.T, res *DelegateResult, id string, reason NotStartedReason) {
+	t.Helper()
+	want := []NotStarted{{ChallengeID: id, Reason: reason}}
+	if !slices.Equal(res.NotStarted, want) {
+		t.Fatalf("not started = %+v, want %+v", res.NotStarted, want)
+	}
+}
+
+// ID を指定した委譲でも、始まらなかった下書きづくりは、誤りにせず理由つきで返す。
+func TestStartSpecDraft_NotStartedWithChallengeID(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		parallel int
+		budget   float64
+		want     NotStartedReason
+	}{"同時に走らせる数": {1, 100, NotStartedSlotUnavailable}, "サイクルの費用": {2, 14, NotStartedCycleBudget}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newSDSFixture(t)
+			f.agent.MaxParallelRuns = c.parallel
+			if c.want == NotStartedSlotUnavailable {
+				f.record(t, "running", SpecDraft{})
+				f.delegate(t, 100)
+			}
+			id := f.record(t, "x", SpecDraft{})
+			cycle := f.cycle(t, c.budget)
+			in := f.input(cycle, &id)
+			in.Contract = f.client
+			res, err := f.s.RunDelegation(context.Background(), in)
+			if err != nil {
+				t.Fatalf("RunDelegation: %v", err)
+			}
+			requireSpecNotStarted(t, res, id, c.want)
+			f.requireRecord(t, id, SpecDraftStatePending, 0)
+		})
+	}
+}
+
+// 実行の回数の上限に達した実行待ちの記録は、始めずに失敗の保留にする。
+func TestStartSpecDraft_AttemptLimitIsNotStarted(t *testing.T) {
+	t.Parallel()
+	f := newSDSFixture(t)
+	id := f.record(t, "x", SpecDraft{})
+	f.delegate(t, 100) // 保留の原因にする実行を作る
+	f.write(t, func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE contract_run SET ended_at = ?`, formatTimestamp(time.Now())); err != nil {
+			return err
+		}
+		return updateSpecDraft(ctx, tx, mustChallengeID(t, id), specDraftUpdate{State: SpecDraftStatePending, Attempts: SpecDraftMaxAttempts}, time.Now())
+	})
+	f.delegate(t, 100)
+	if len(f.client.starts) != 1 {
+		t.Fatalf("starts = %v", f.client.starts)
+	}
+	hold := f.requireSpecFailed(t, id, SpecDraftMaxAttempts)
+	if !strings.Contains(hold.Question, "回数の上限") || slices.Contains(shOptionIDs(hold), "retry") {
+		t.Fatalf("hold = %+v", hold)
 	}
 }
 
@@ -436,13 +498,30 @@ func TestStartSpecDraft_CycleBudget(t *testing.T) {
 	f := newSDSFixture(t)
 	id := f.record(t, "x", SpecDraft{})
 	res := f.delegate(t, 14.999999)
-	if len(f.client.starts) != 0 || len(res.NotStarted) != 0 {
-		t.Fatalf("starts = %v, not started = %+v", f.client.starts, res.NotStarted)
+	requireSpecNotStarted(t, res, id, NotStartedCycleBudget)
+	if len(f.client.starts) != 0 {
+		t.Fatalf("starts = %v", f.client.starts)
 	}
 	f.requireRecord(t, id, SpecDraftStatePending, 0)
 	f.delegate(t, 15)
 	if len(f.client.starts) != 1 {
 		t.Fatalf("starts = %v, want 1", f.client.starts)
+	}
+}
+
+// 下書きづくりがサイクルの費用の上限で始まらなかった回りの後は、タスクと同じく、サイクルを budget で終える
+// （委譲の段の not_started を、回りの終わりの判定へそのまま渡す）。
+func TestStartSpecDraft_CycleBudgetEndsTheCycleWithBudget(t *testing.T) {
+	t.Parallel()
+	f := newSDSFixture(t)
+	id := f.record(t, "x", SpecDraft{})
+	res := f.delegate(t, 14.999999)
+	requireSpecNotStarted(t, res, id, NotStartedCycleBudget)
+	run := CyclePhaseResult{Phase: CyclePhaseRun}
+	run.fillFromDelegation(res)
+	round := []CyclePhaseResult{run}
+	if reason, ended := roundEndReason(false, false, roundHitCycleBudget(round)); !ended || reason != CycleEndBudget {
+		t.Errorf("roundEndReason = %q, %v, want %q", reason, ended, CycleEndBudget)
 	}
 }
 
@@ -504,7 +583,7 @@ func TestStartSpecDraft_InterruptedStartIsHeld(t *testing.T) {
 	c := f.cycle(t, 100)
 	in := f.input(c, nil)
 	in.Contract = f.client
-	sc, err := f.s.beginSpecDraftRun(context.Background(), in, mustChallengeID(t, id))
+	sc, _, err := f.s.beginSpecDraftRun(context.Background(), in, mustChallengeID(t, id))
 	if err != nil || sc == nil {
 		t.Fatalf("begin = %+v %v", sc, err)
 	}

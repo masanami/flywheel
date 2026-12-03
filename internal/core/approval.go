@@ -145,7 +145,7 @@ type ApprovalPreview struct {
 
 	// 以下は完了の承認の要約を PrepareApprovalFor で読んだときだけ埋める、完了承認画面の値（要約と同じ
 	// 読み取りで読む）。端末の要約（PrepareApproval）は埋めない。
-	// CompletionTasks は課題のタスク（最新の版のタスクと、前の版の済みのタスク）。
+	// CompletionTasks は課題のタスク（ツリーに出す版〔shownPlanVersion〕のタスクと、ほかの版の済みのタスク）。
 	CompletionTasks []CompletionTask
 	// OpenFollowups は課題にぶら下がる未（open）のフォローアップ。
 	OpenFollowups []Followup
@@ -162,7 +162,7 @@ type ApprovalPreview struct {
 }
 
 // CompletionTask は完了承認画面に並べるタスク 1 件。計画を作り直した課題では、前の版のタスクも課題のタスクに入るので、
-// 最新の版（木）にあるものに加えて、前の版の済みのタスク（課題の上限の枠に数え、反映するものの一部）だけを並べる。
+// 木（ツリーに出す版）にあるものに加えて、前の版の済みのタスク（課題の上限の枠に数え、反映するものの一部）だけを並べる。
 // 前の版の未完・取りやめのタスクは並べない。木に無いタスクは InTree=false（詳細の画面が開けない）。
 type CompletionTask struct {
 	ID              string

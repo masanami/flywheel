@@ -54,6 +54,8 @@ type Overview struct {
 	// OpenHolds は人間対応待ちの課題の、いま開いている保留（種類を問わない。回答の相手の数え方と同じ）を保留ごとに並べたもの（キーは課題の ID。保留の番号の昇順）。
 	// 開いている保留の無い課題は載らない。`status` のテキストの表示と、画面の状況の口（needs_human.holds。オーナー待ちの課題の分だけ）が使う（CLI の --json には出さない）。
 	OpenHolds map[string][]OpenHold
+	// SpecDrafts は下書きづくりが実行待ち・実行中の、終わっていない課題（課題の番号の昇順）。`status` のテキストの表示だけが使う。
+	SpecDrafts []OverviewSpecDraft
 	// ParentAgentChallenges は「親のエージェントが動く番」の課題（id 昇順）。状態は人間対応待ちのままで、
 	// いま開いている保留の種類が親が直接行う課題だけ（課題 #452。新しい状態は作らない）。
 	ParentAgentChallenges []Challenge
@@ -477,6 +479,11 @@ func overviewTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration) (*Over
 	}
 	result.OpenHolds = openHolds
 
+	result.SpecDrafts, err = listOverviewSpecDrafts(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+
 	actionable, err := listChallengesInStatuses(ctx, tx, actionableStatuses)
 	if err != nil {
 		return nil, err
@@ -537,7 +544,9 @@ func overviewTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration) (*Over
 type OpenHold struct {
 	HoldID    string
 	TaskTitle string
-	Options   []HoldOption
+	// Question は保留の問いの文の全体。
+	Question string
+	Options  []HoldOption
 	// Check・OptionButtons は、画面のボタンで答えるための値（Hold の同名の欄と同じ）。
 	Check         string
 	OptionButtons []bool
@@ -568,6 +577,7 @@ func listOpenHolds(ctx context.Context, tx *sql.Tx) (map[string][]OpenHold, erro
 			return nil, err
 		}
 		h.HoldID = formatHoldID(hid)
+		h.Question = question
 		if raw.Valid {
 			opts, err := parseHoldOptions(&raw.String)
 			if err != nil {
@@ -608,6 +618,49 @@ func listSupervisorCheckingIDs(ctx context.Context, tx *sql.Tx, agent *AgentDecl
 			return nil, err
 		}
 		out[formatChallengeID(id)] = true
+	}
+	return out, rows.Err()
+}
+
+// OverviewSpecDraft は下書きづくりが実行待ち・実行中の課題 1 件（`status` の表示用）。
+type OverviewSpecDraft struct {
+	ChallengeID string
+	Title       string
+	State       SpecDraftState
+	// EndRecorded は、実行の終わり（成功・失敗・取り消し）を記録済みで、終わった後の処理（取り込み）を待っているか。
+	EndRecorded bool
+	// Deferred は、課題が分類済でないため、分類済へ戻るまで進まないか。
+	Deferred bool
+}
+
+// listOverviewSpecDrafts は下書きづくりの記録が実行待ちか実行中の、終わっていない（完了・取り下げでない）課題を返す。
+func listOverviewSpecDrafts(ctx context.Context, tx *sql.Tx) ([]OverviewSpecDraft, error) {
+	rows, err := tx.QueryContext(ctx,
+		`SELECT c.id, c.title, s.state, c.status,
+		   EXISTS (SELECT 1 FROM contract_run r WHERE r.challenge_id = c.id AND r.kind = 'spec' AND r.ended_at IS NULL
+		     AND r.state IN ('succeeded', 'failed', 'cancelled'))
+		 FROM spec_draft s JOIN challenge c ON c.id = s.challenge_id
+		 WHERE s.state IN (?, ?) AND c.status NOT IN (?, ?)
+		 ORDER BY c.id ASC`, string(SpecDraftStatePending), string(SpecDraftStateRunning), string(StatusDone), string(StatusWithdrawn))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []OverviewSpecDraft
+	for rows.Next() {
+		var (
+			cid                  int64
+			title, state, status string
+			ended                bool
+		)
+		if err := rows.Scan(&cid, &title, &state, &status, &ended); err != nil {
+			return nil, err
+		}
+		out = append(out, OverviewSpecDraft{
+			ChallengeID: formatChallengeID(cid), Title: title, State: SpecDraftState(state),
+			EndRecorded: SpecDraftState(state) == SpecDraftStateRunning && ended,
+			Deferred:    Status(status) != StatusClassified,
+		})
 	}
 	return out, rows.Err()
 }

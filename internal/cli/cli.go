@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/masanami/flywheel/internal/core"
@@ -75,7 +76,11 @@ func runWithDeps(rawArgs []string, stdin io.Reader, stdout, stderr io.Writer, co
 		cmd, rest, ok = matchCommand(rawArgs, append(flowCommands(), migrateCommands()...))
 	}
 	if !ok {
-		return failUsage(stderr, jsonMode, fmt.Sprintf("未知のコマンド: %s", strings.Join(rawArgs, " ")))
+		message := fmt.Sprintf("未知のコマンド: %s", strings.Join(rawArgs, " "))
+		if startsWithCommonFlag(rawArgs[0]) {
+			message += "。共通フラグはコマンドの後ろに置いてください（例: flywheel <コマンド> --workspace <dir>。使い方は flywheel --help）"
+		}
+		return failUsage(stderr, jsonMode, message)
 	}
 
 	parsed, cliErr := parseArgs(rest, cmd)
@@ -204,6 +209,15 @@ func runWithDeps(rawArgs []string, stdin io.Reader, stdout, stderr io.Writer, co
 	}
 
 	return succeed(stdout, stderr, jsonMode, data)
+}
+
+// startsWithCommonFlag は tok が共通フラグ（`--workspace`・`--workspace=<dir>` など）かを返す。
+func startsWithCommonFlag(tok string) bool {
+	if !strings.HasPrefix(tok, "-") {
+		return false
+	}
+	name, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(tok, "-"), "-"), "=")
+	return slices.ContainsFunc(commonFlags, func(f flagDef) bool { return f.Name == name })
 }
 
 func isHelpInvocation(first string) bool {

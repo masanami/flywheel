@@ -84,7 +84,7 @@ func lookupTitle(m map[string]string, id string) *string {
 	return nil
 }
 
-// loadTitles は refs が指す課題の題名と、タスクの題名（最新の計画のタスク）を core の読み取りで引く。
+// loadTitles は refs が指す課題の題名と、タスクの題名（ツリーに出す版の計画のタスク）を core の読み取りで引く。
 func loadTitles(ctx context.Context, st *core.Store, refs []titleRef) (titleLookup, error) {
 	out := titleLookup{challenges: map[string]string{}, tasks: map[string]string{}}
 	needTasks := map[string]bool{}
