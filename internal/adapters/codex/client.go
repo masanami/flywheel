@@ -46,13 +46,20 @@ type Client struct {
 	pending   map[string]chan Message
 	readErr   error
 	closeOnce sync.Once
+	// fence は、Run が最初に確かめるフック（StartFenced が起動したときだけ）。
+	fence *fenceCheck
 }
 
 // Start starts a process with the user's Codex configuration. The caller
 // chooses the cwd and optional environment (nil means inherit). No approval
 // or sandbox override is passed at process startup.
 func Start(bin, dir string, env []string, stderr io.Writer) (*Client, error) {
-	cmd := exec.Command(bin, "app-server", "--listen", "stdio://")
+	return start(bin, dir, env, stderr)
+}
+
+// start は Start に、app-server の起動の引数（`-c key=value` など）を足したもの。
+func start(bin, dir string, env []string, stderr io.Writer, extra ...string) (*Client, error) {
+	cmd := exec.Command(bin, append([]string{"app-server", "--listen", "stdio://"}, extra...)...)
 	cmd.Dir, cmd.Env, cmd.Stderr = dir, env, stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	in, err := cmd.StdinPipe()

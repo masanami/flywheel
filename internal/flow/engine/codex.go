@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -126,7 +127,7 @@ func (e *Engine) executeCodex(ctx context.Context, st *runstate.State, u *runsta
 	if err := record(); err != nil {
 		return result{err: err}
 	}
-	c, err := codex.Start(bin, e.dirFor(u), e.claudeEnv(), stderr)
+	c, err := e.startCodex(ctx, bin, e.dirFor(u), u, st, step, stderr)
 	if err != nil {
 		return result{outcome: "step_error", reserved: true, errText: err.Error()}
 	}
@@ -259,3 +260,19 @@ func previousCodexUsage(u *runstate.Unit, sid string) *codex.Usage {
 	}
 	return nil
 }
+
+// startCodex は Codex の app-server を起動する。gh pr merge と既定ブランチへの git push を止めるフック（fence.go）を載せ、
+// 信頼済みにして起動する。フックが有効であることの確認は Run が行い、確かめられなければステップは失敗になる。
+// 柵を掛けられない（flywheel の実行ファイルが分からない）ときは、柵なしでは起動せず失敗にする。
+func (e *Engine) startCodex(ctx context.Context, bin, dir string, u *runstate.Unit, st *runstate.State, step *workflow.Step, stderr io.Writer) (*codex.Client, error) {
+	if e.CodexFenceExe == "" {
+		return nil, errors.New("cannot start Codex without the command fence: the flywheel executable is unknown")
+	}
+	fence := codex.HookFence{Command: FenceHookCommand(e.CodexFenceExe, mayMergePR(st, step), e.defaultBranch(u, dir))}
+	ctx, cancel := context.WithTimeout(ctx, codexFenceStartTimeout)
+	defer cancel()
+	return codex.StartFenced(ctx, bin, dir, e.claudeEnv(), stderr, fence)
+}
+
+// codexFenceStartTimeout は、確認用のプロセスでフックを読み取るまでの待ち時間の上限。
+const codexFenceStartTimeout = 60 * time.Second

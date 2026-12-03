@@ -156,6 +156,9 @@ func (c *Client) Run(ctx context.Context, opt RunOptions) (RunResult, error) {
 	if err := c.Initialize(ctx); err != nil {
 		return r, err
 	}
+	if err := c.checkFence(ctx); err != nil {
+		return r, err
+	}
 	params := opt.ThreadParams
 	if params == nil {
 		params = map[string]any{}

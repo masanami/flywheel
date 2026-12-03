@@ -45,6 +45,9 @@ type Engine struct {
 	// DelegatedRun は claude の子の環境へ FLYWHEEL_DELEGATED_RUN として足す値（run の ID。空なら足さない）。
 	// claude でない子（つなぎのスクリプト・プラグインのスクリプト）の環境には足さない。
 	DelegatedRun string
+	// CodexFenceExe は Codex のステップの子に載せる柵のフック（fence.go）が呼ぶ flywheel の実行ファイル。空だと Codex のステップは
+	// 柵を掛けられずに失敗する（柵なしでは起動しない）。
+	CodexFenceExe string
 	// FailOnBudget が真なら、予算の上限で止まったステップを budget ゲートで待たせず、予約の結果 budget_exhausted・step_error
 	// の遷移に任せる（呼び出し元が失敗の結果を受けて扱うフロー）。
 	FailOnBudget bool
