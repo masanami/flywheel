@@ -19,14 +19,20 @@ export function visibleText(text: string): ReactNode[] {
   const out: ReactNode[] = [];
   let plain = "";
   const chars = Array.from(text);
-  // state は、絵文字の並びの中でそのまま出してよい次の文字: emoji は絵文字の直後（異体字セレクタか ZWJ）、
-  // selector は異体字セレクタの直後（ZWJ だけ）、none はどちらでもない。
+  // state は、絵文字の並びの中でそのまま出してよい次の文字: emoji は絵文字の直後（異体字セレクタか、
+  // 後ろが絵文字の ZWJ）、selector は異体字セレクタの直後（後ろが絵文字の ZWJ だけ）、none はどちらでもない。
   let state: "none" | "emoji" | "selector" = "none";
   chars.forEach((ch, i) => {
     const c = ch.codePointAt(0) ?? 0;
     let keep = !HIDDEN.test(ch);
     let next: typeof state = keep && EMOJI.test(ch) ? "emoji" : "none";
-    if (!keep && c === ZWJ && state !== "none") {
+    if (
+      !keep &&
+      c === ZWJ &&
+      state !== "none" &&
+      EMOJI.test(chars[i + 1] ?? "")
+    ) {
+      // ZWJ は絵文字と絵文字をつなぐときだけそのまま出す（後ろが絵文字でなければ印にする）
       keep = true;
     } else if (!keep && isEmojiSelector(c) && state === "emoji") {
       keep = true;

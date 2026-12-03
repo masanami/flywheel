@@ -37,8 +37,11 @@ it("絵文字の後ろでない ZWJ・異体字セレクタは印にする", () 
   expect(shown("\u{1F525}\uFE0F\uFE0F\u{E0100}")).toBe(
     "\u{1F525}\uFE0F<U+FE0F><U+E0100>",
   );
-  // ZWJ の直後の ZWJ も印にする
-  expect(shown("\u{1F468}\u200D\u200D")).toBe("\u{1F468}\u200D<U+200D>");
+  // 後ろが絵文字でない ZWJ は、絵文字の直後でも印にする（ZWJ の連続・文字・文の終わり）
+  expect(shown("\u{1F468}\u200D\u200D")).toBe("\u{1F468}<U+200D><U+200D>");
+  expect(shown("\u{1F468}\u200Dabc")).toBe("\u{1F468}<U+200D>abc");
+  expect(shown("\u2764\uFE0F\u200D.")).toBe("\u2764\uFE0F<U+200D>.");
+  expect(shown("\u{1F468}\u200D")).toBe("\u{1F468}<U+200D>");
 });
 
 it("道具の一覧の道具の名前と対象も、見えない文字を印にする", () => {
