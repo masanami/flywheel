@@ -86,8 +86,8 @@ func TestSelfReviewFindingsGoToFixAndBack(t *testing.T) {
 }
 
 // #1279: 実装とそれを引き継ぐ二つの修正の起動・契約の記録に high が入り、ほかのステップは変わらない。
-// 子の環境の CLAUDE_CODE_EFFORT_LEVEL は、レビュアーを起動するステップ（self-review）では親の値（ここでは low）を外して入れず、
-// ほかの effort を指すステップでは定義の値を入れる（スキルの low が後に残らない）。親の CLAUDE_CODE_SUBAGENT_EFFORT はどれからも外す。
+// 子の環境の CLAUDE_CODE_EFFORT_LEVEL は、定義で pin_effort: true を書いた実装と直しのステップにだけ定義の値を入れ（スキルの low が後に残らない）、
+// ほかのステップでは親の値（ここでは low）を外して入れない。親の CLAUDE_CODE_SUBAGENT_EFFORT はどれからも外す。
 func TestTicketImplementationAndFixesLaunchWithHighEffort(t *testing.T) {
 	f := newFixture(t, "5.4.0")
 	t.Setenv("CLAUDE_CODE_EFFORT_LEVEL", "low")
@@ -132,12 +132,9 @@ printf '%s\n' '{"result":"pass","auto_fix":{},"gates":{"test":{"status":"pass"}}
 			if !hasPair(argv, "--effort", "xhigh") || !hasPair(argv, "--model", "opus") {
 				t.Errorf("Claude call %d: want the unchanged main model and effort", n)
 			}
-			want := "xhigh" // analyze・commit
-			if n == 3 || n == 5 || n == 8 {
-				want = "UNSET" // self-review: レビュアーにはエージェントの定義の effort を使わせる
-			}
-			if got := f.claudeEffortEnv(n); got != want {
-				t.Errorf("Claude call %d: CLAUDE_CODE_EFFORT_LEVEL = %q, want %s", n, got, want)
+			// analyze・self-review・commit は pin_effort を持たないので入れない（中で起動するレビュアーなどはエージェントの定義の effort）。
+			if got := f.claudeEffortEnv(n); got != "UNSET" {
+				t.Errorf("Claude call %d: CLAUDE_CODE_EFFORT_LEVEL = %q, want it unset", n, got)
 			}
 		}
 		if got := f.claudeSubagentEffortEnv(n); got != "UNSET" {

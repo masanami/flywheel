@@ -97,28 +97,14 @@ const EffortEnv = "CLAUDE_CODE_EFFORT_LEVEL"
 // SubagentEffortEnv は Claude Code がサブエージェントの effort を決めるときに読む環境変数の名前。
 const SubagentEffortEnv = "CLAUDE_CODE_SUBAGENT_EFFORT"
 
-// ReviewersWith は、レビュアーを起動するステップ（セルフレビュー）を見分ける with の名前。
-// この名前を with に持つステップは、使うレビュアーを定義で指しており、レビュアーの effort はエージェントの定義に任せる。
-const ReviewersWith = "reviewers"
-
-// launchesReviewers は、ステップが定義の with でレビュアーを指しているか（レビュアーを起動するステップか）を返す。
-func launchesReviewers(step *workflow.Step) bool {
-	for _, b := range step.With {
-		if b.Name == ReviewersWith {
-			return true
-		}
-	}
-	return false
-}
-
 // effortEnv は llm ステップの claude の子の環境の effort の変数を整える（#1279）。
 //   - 親の環境の EffortEnv・SubagentEffortEnv は、どのステップでも外す（親の値で --effort・エージェントの定義の effort が上書きされないように）。
-//   - effort を指し、レビュアーを起動しないステップ: EffortEnv に定義の値を入れる。
+//   - 定義で pin_effort: true を書いたステップ（実装と直しの本体）だけ: EffortEnv に定義の値を入れる。
 //     スキルの effort（/quality-check の low）が後のターンに残ることを防ぎ、ステップの中で起動するサブエージェントやスキルも定義の値で走らせるため。
-//   - レビュアーを起動するステップ（with に reviewers を持つ）・effort を指さないステップ: 入れない（レビュアーにはエージェントの定義の effort を使わせる）。
+//   - 印の無いステップ: 入れない（その中で起動するレビュアーなどには、エージェントやスキルの定義の effort を使わせる）。
 func effortEnv(env []string, step *workflow.Step, effort string) []string {
 	env = envWithout(envWithout(env, EffortEnv), SubagentEffortEnv)
-	if effort != "" && !launchesReviewers(step) {
+	if step.PinEffort && effort != "" {
 		env = append(env, EffortEnv+"="+effort)
 	}
 	return env

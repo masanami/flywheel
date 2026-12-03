@@ -18,12 +18,12 @@ func envValues(env []string, name string) []string {
 	return out
 }
 
-// #1279: claude の子の環境の effort の変数。親の値はどのステップでも外し、effort を指すステップのうち
-// レビュアーを起動するステップ（with に reviewers を持つ）以外にだけ、定義の値を入れる。
+// #1279: claude の子の環境の effort の変数。親の値はどのステップでも外し、定義で pin_effort: true を書いた
+// ステップにだけ、定義の値を入れる（オプトイン）。
 func TestEffortEnvForLLMSteps(t *testing.T) {
 	parent := []string{"PATH=/bin", EffortEnv + "=low", SubagentEffortEnv + "=low"}
 	reviewer := &workflow.Step{ID: "check", With: []*workflow.Binding{
-		{Name: ReviewersWith, Value: workflow.Value{Literal: "claude-harness:code-reviewer"}},
+		{Name: "reviewers", Value: workflow.Value{Literal: "claude-harness:code-reviewer"}},
 	}}
 	cases := []struct {
 		name   string
@@ -31,11 +31,13 @@ func TestEffortEnvForLLMSteps(t *testing.T) {
 		effort string
 		want   []string
 	}{
-		{"agent with effort", &workflow.Step{ID: "implement", Agent: "claude-harness:feature-implementer"}, "high", []string{"high"}},
-		{"no agent with effort", &workflow.Step{ID: "implement"}, "medium", []string{"medium"}},
+		{"pinned agent step", &workflow.Step{ID: "implement", Agent: "claude-harness:feature-implementer", PinEffort: true}, "high", []string{"high"}},
+		{"pinned step without agent", &workflow.Step{ID: "implement", PinEffort: true}, "medium", []string{"medium"}},
+		{"unpinned agent step with effort", &workflow.Step{ID: "implement", Agent: "claude-harness:feature-implementer"}, "high", nil},
+		{"unpinned step with effort (merge, respond, critique)", &workflow.Step{ID: "merge"}, "xhigh", nil},
 		{"reviewer launcher with effort", reviewer, "xhigh", nil},
-		{"agent without effort", &workflow.Step{ID: "implement", Agent: "claude-harness:feature-implementer"}, "", nil},
-		{"no agent without effort", &workflow.Step{ID: "analyze"}, "", nil},
+		{"pinned step without a resolved effort", &workflow.Step{ID: "implement", PinEffort: true}, "", nil},
+		{"no effort", &workflow.Step{ID: "analyze"}, "", nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

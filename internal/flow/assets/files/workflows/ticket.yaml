@@ -130,6 +130,7 @@ steps:
     kind: llm
     agent: claude-harness:feature-implementer
     effort: $efforts.implementer
+    pin_effort: true                                # #1279: 子の環境の CLAUDE_CODE_EFFORT_LEVEL にこの effort を入れる（スキルの後もこの値で走る）
     prompt: prompts/ticket-implement.md
     session: new
     add_dirs: [ $steps.resolve.task_dir ]
@@ -168,6 +169,7 @@ steps:
     kind: llm
     agent: claude-harness:feature-implementer
     effort: $efforts.implementer
+    pin_effort: true                                # #1279: 子の環境の CLAUDE_CODE_EFFORT_LEVEL にこの effort を入れる（スキルの後もこの値で走る）
     prompt: prompts/ticket-self-review-fix.md
     session: continue:implement
     with: { findings: $steps.self-review.findings }
@@ -183,6 +185,7 @@ steps:
     kind: llm
     agent: claude-harness:feature-implementer
     effort: $efforts.implementer
+    pin_effort: true                                # #1279: 子の環境の CLAUDE_CODE_EFFORT_LEVEL にこの effort を入れる（スキルの後もこの値で走る）
     prompt: prompts/ticket-fix.md
     session: continue:implement                     # Q11: 差し戻し系の既定は continue（shadow の M1・M3 で見直す）
     with: { failure: $edge.failure }
