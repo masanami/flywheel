@@ -30,12 +30,11 @@ func newCodexTicketFixture(t *testing.T) *codexTicketFixture {
 	t.Setenv("FAKE_CODEX_TICKET_DIR", dir)
 	writeFile(t, bin, `#!/bin/sh
 set -eu
+`+fakeCodexHandshake+`
 dir="$FAKE_CODEX_TICKET_DIR"
 n=$(( $(cat "$dir/count" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$dir/count"
-read -r init
-printf '%s\n' '{"id":1,"result":{}}'
-read -r initialized
+printf '%s\n' "$*" > "$dir/$n.args"
 read -r thread
 printf '%s\n' "$thread" > "$dir/$n.thread"
 case "$thread" in
@@ -43,10 +42,10 @@ case "$thread" in
   *'"method":"thread/start"'*) sid="thread-$n" ;;
   *) exit 9 ;;
 esac
-printf '{"id":2,"result":{"thread":{"id":"%s"},"model":"gpt-6.2-sol"}}\n' "$sid"
+printf '{"id":%s,"result":{"thread":{"id":"%s"},"model":"gpt-6.2-sol"}}\n' $((2+fence)) "$sid"
 read -r turn
 printf '%s\n' "$turn" > "$dir/$n.turn"
-printf '%s\n' '{"id":3,"result":{"turn":{"id":"test-turn","status":"inProgress"}}}'
+printf '{"id":%s,"result":{"turn":{"id":"test-turn","status":"inProgress"}}}\n' $((3+fence))
 if [ -f "$dir/$n.run" ]; then sh "$dir/$n.run" >&2; fi
 tokens=$(( n * 1000 ))
 printf '{"method":"thread/tokenUsage/updated","params":{"threadId":"%s","turnId":"test-turn","tokenUsage":{"total":{"inputTokens":%s,"cachedInputTokens":0,"outputTokens":100,"reasoningOutputTokens":0,"totalTokens":%s}}}}\n' "$sid" "$tokens" "$(( tokens+100 ))"
@@ -281,13 +280,17 @@ func TestCodexTicketOptionalClaudeReviewCombinesFindingsAndKeepsStandardSteps(t 
 	}
 	// Claude のステップ（peer-review）には gh pr merge と既定ブランチへの push の拒否を付ける。
 	assertDenied(t, "peer-review", c.f.claudeArgvForStep(id, "peer-review"), true)
-	// Codex のステップには拒否の柵を掛けない（今の作り。Codex の起動に拒否を渡す口が無い）。
-	// この検査は、Codex には拒否を渡す口が無い今の作りを記録するもの。#1512 で置き換える。
+	// Codex のステップ（8 回の起動）には、gh pr merge と既定ブランチへの push を止めるフックを載せて信頼済みにする。
+	// merge のステップまでは進まないので、どの起動も gh pr merge を許さない（--allow-merge が無い）。
 	for n := 1; n <= 8; n++ {
-		for _, kind := range []string{"thread", "turn"} {
-			if strings.Contains(c.call(n, kind), "disallowed") {
-				t.Errorf("codex call %d %s carries a deny rule", n, kind)
+		args := c.call(n, "args")
+		for _, want := range []string{"features.hooks=true", "__codex-fence", "hooks.state=", "exit 2"} {
+			if !strings.Contains(args, want) {
+				t.Errorf("codex call %d lacks %q: %s", n, want, args)
 			}
+		}
+		if strings.Contains(args, "--allow-merge") {
+			t.Errorf("codex call %d may merge: %s", n, args)
 		}
 	}
 }

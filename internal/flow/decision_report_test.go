@@ -85,13 +85,11 @@ func fakeCodexDecisionOutput(t *testing.T, f *fixture, v any) {
 	bin := filepath.Join(f.bin, "codex")
 	writeFile(t, bin, `#!/bin/sh
 set -eu
-read -r init
-printf '%s\n' '{"id":1,"result":{}}'
-read -r initialized
+`+fakeCodexHandshake+`
 read -r thread
-printf '%s\n' '{"id":2,"result":{"thread":{"id":"thread-test"},"model":"gpt-6.2-sol"}}'
+printf '{"id":%s,"result":{"thread":{"id":"thread-test"},"model":"gpt-6.2-sol"}}\n' $((2+fence))
 read -r turn
-printf '%s\n' '{"id":3,"result":{"turn":{"id":"test-turn","status":"inProgress"}}}'
+printf '{"id":%s,"result":{"turn":{"id":"test-turn","status":"inProgress"}}}\n' $((3+fence))
 printf '%s\n' '{"method":"thread/tokenUsage/updated","params":{"threadId":"thread-test","turnId":"test-turn","tokenUsage":{"total":{"inputTokens":1000,"cachedInputTokens":0,"outputTokens":100,"reasoningOutputTokens":0,"totalTokens":1100}}}}'
 cat "$FAKE_CODEX_DECISION_RESPONSE"
 printf '%s\n' '{"method":"turn/completed","params":{"threadId":"thread-test","turn":{"id":"test-turn","status":"completed"}}}'
