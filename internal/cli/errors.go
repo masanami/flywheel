@@ -28,6 +28,7 @@ const (
 	CodeUsageError           ErrorCode = "usage_error"
 	CodeStoreNotFound        ErrorCode = "store_not_found"
 	CodeStoreTooNew          ErrorCode = "store_too_new"
+	CodeStoreTooOld          ErrorCode = "store_too_old"
 	CodeStoreBusy            ErrorCode = "store_busy"
 	CodeStoreError           ErrorCode = "store_error"
 	CodeInternalError        ErrorCode = "internal_error"
@@ -93,6 +94,7 @@ var errorCodeTable = []codeExit{
 	{CodeUsageError, 2},
 	{CodeStoreNotFound, 2},
 	{CodeStoreTooNew, 2},
+	{CodeStoreTooOld, 2},
 	{CodeStoreBusy, 2},
 	{CodeStoreError, 2},
 	{CodeInternalError, 2},
@@ -168,6 +170,8 @@ func mapCoreErr(err error) *Error {
 		return NewError(CodeStoreNotFound, err.Error())
 	case errors.Is(err, core.ErrStoreTooNew):
 		return NewError(CodeStoreTooNew, err.Error())
+	case errors.Is(err, core.ErrStoreTooOld):
+		return NewError(CodeStoreTooOld, err.Error())
 	case errors.Is(err, core.ErrStoreBusy):
 		return NewError(CodeStoreBusy, err.Error())
 	case errors.Is(err, core.ErrStoreError):

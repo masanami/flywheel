@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/masanami/flywheel/internal/core/internal/store"
@@ -105,8 +107,8 @@ func PrepareInstalledUpdate(ctx context.Context, source ReleaseDownloader, relea
 
 // ApplyPreparedUpdate applies a verified release to a quiescent installation.
 // The caller must have excluded all legacy/non-cooperating writers and
-// supplied every workspace in the installation. The live databases are not
-// migrated here. The backup record is retained for recovery.
+// supplied every workspace in the installation. The live databases are migrated here, after the replacement, by the new
+// executable's explicit migrate operation under the same exclusive lease. The backup record is retained for recovery.
 func (l *InstallationLease) ApplyPreparedUpdate(ctx context.Context, p *PreparedInstalledUpdate, workspaces []FleetWorkspace) (record *InstalledUpdate, err error) {
 	if l == nil || l.file == nil || !l.exclusive || filepath.Base(l.file.Name()) != "installation.lock" {
 		return nil, fmt.Errorf("update requires an exclusive installation lease")
@@ -194,8 +196,86 @@ func (l *InstallationLease) ApplyPreparedUpdate(ctx context.Context, p *Prepared
 	applied = true
 	// Once rename has succeeded, report the record even if durability could
 	// not be confirmed; the caller must not report that nothing changed.
-	if err := syncUpdateDir(filepath.Dir(executable)); err != nil {
-		return record, fmt.Errorf("binary replaced but could not confirm durability: %w", err)
+	durabilityErr := syncUpdateDir(filepath.Dir(executable))
+	// Migrate every store with the new executable's explicit operation under
+	// the exclusive lease. If any store fails, every store this update touched
+	// and the previous executable are restored from the backup record.
+	if err := l.migrateOrRollback(ctx, record, true); err != nil {
+		var rolledBack *UpdateRolledBackError
+		if errors.As(err, &rolledBack) {
+			// Nothing changed: the caller restarts the server on the old build.
+			return nil, errors.Join(err, durabilityErr)
+		}
+		return record, errors.Join(err, durabilityErr)
+	}
+	if durabilityErr != nil {
+		return record, fmt.Errorf("binary replaced but could not confirm durability: %w", durabilityErr)
+	}
+	return record, nil
+}
+
+// MigrateOldStores repairs a same-build installation: every store older than
+// the running build's schema (for example a store whose migration failed
+// after an earlier replacement, or one added to the fleet later) is backed up
+// and migrated under the exclusive lease with the installed executable. On any
+// failure every store it migrated is restored. It returns nil, nil when no
+// store needs migrating.
+func (l *InstallationLease) MigrateOldStores(ctx context.Context, executable string, current VersionInfo, workspaces []FleetWorkspace) (record *InstalledUpdate, err error) {
+	if l == nil || l.file == nil || !l.exclusive || filepath.Base(l.file.Name()) != "installation.lock" {
+		return nil, fmt.Errorf("store migration requires an exclusive installation lease")
+	}
+	executable, err = filepath.EvalSymlinks(executable)
+	if err != nil {
+		return nil, err
+	}
+	executable, err = filepath.Abs(executable)
+	if err != nil {
+		return nil, err
+	}
+	found, err := inspectUpdateWorkspaces(ctx, workspaces, current.SchemaVersion)
+	if err != nil {
+		return nil, err
+	}
+	old := false
+	for _, ws := range found {
+		old = old || ws.SchemaVersion < current.SchemaVersion
+	}
+	if !old {
+		return nil, nil
+	}
+	root := filepath.Join(filepath.Dir(l.file.Name()), "updates")
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return nil, err
+	}
+	backupDir, err := os.MkdirTemp(root, "migrate-")
+	if err != nil {
+		return nil, err
+	}
+	keep := false
+	defer func() {
+		if !keep {
+			err = errors.Join(err, os.RemoveAll(backupDir))
+		}
+	}()
+	record = &InstalledUpdate{BackupDir: backupDir, Executable: executable,
+		PreviousCommit: current.Commit, TargetCommit: current.Commit, TargetSchema: current.SchemaVersion}
+	record.Workspaces, err = PrepareUpdateWorkspaces(ctx, workspaces, current.SchemaVersion, current.SchemaVersion, backupDir)
+	if err != nil {
+		return nil, err
+	}
+	if err := writeUpdateRecord(record); err != nil {
+		return nil, err
+	}
+	if err := errors.Join(syncUpdateDir(root), syncUpdateDir(backupDir)); err != nil {
+		return nil, err
+	}
+	keep = true
+	if err := l.migrateOrRollback(ctx, record, false); err != nil {
+		var rolledBack *UpdateRolledBackError
+		if errors.As(err, &rolledBack) {
+			return nil, err
+		}
+		return record, err
 	}
 	return record, nil
 }
@@ -267,17 +347,200 @@ func validateCandidateMigration(ctx context.Context, candidate, backup string, t
 	if err := copyUpdateFile(backup, path, 0o600); err != nil {
 		return err
 	}
-	// export opens and migrates the copy through the candidate's actual
-	// store implementation; the export itself is only a disposable output.
+	// The candidate's explicit migration operation migrates the copy through
+	// its actual store implementation (opening a store never migrates it).
+	if err := runUpdateMigration(ctx, candidate, dir, dir, nil); err != nil {
+		return fmt.Errorf("candidate cannot migrate the copy: %w", err)
+	}
+	if err := store.VerifyUpdateImage(ctx, path, target); err != nil {
+		return err
+	}
+	// Exporting reads every table through the candidate, so a migrated image
+	// the candidate cannot read is rejected before the replacement.
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, candidate, "export", "--workspace", dir, "--out", filepath.Join(dir, "export.json"))
 	cmd.Dir = dir
 	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + dir}
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("candidate cannot migrate the copy: %w", err)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("candidate cannot export the migrated copy: %w: %s", err, bytes.TrimSpace(out))
 	}
-	return store.VerifyUpdateImage(ctx, path, target)
+	return nil
+}
+
+// runUpdateMigration runs `migrate --workspace workspace` with the given
+// executable, the only way an update migrates a store. A non-nil lease is
+// passed to the child as an inherited descriptor so that it migrates under
+// the update's exclusive lease instead of competing with it. A variable so
+// that tests can make a chosen workspace fail.
+var runUpdateMigration = func(ctx context.Context, executable, workspace, home string, lease *os.File) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, executable, "migrate", "--workspace", workspace)
+	cmd.Dir = workspace
+	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + home}
+	if lease != nil {
+		cmd.ExtraFiles = []*os.File{lease}
+		cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%d", UpdateLeaseFDEnv, updateLeaseChildFD))
+	}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%w: %s", err, bytes.TrimSpace(out))
+	}
+	return nil
+}
+
+// UpdateRolledBackError reports that at least one store failed to migrate and
+// that every store the operation migrated (and, for a release update, the
+// executable) was restored to its state before the operation.
+type UpdateRolledBackError struct {
+	BackupDir string
+	Failures  []string
+}
+
+func (e *UpdateRolledBackError) Error() string {
+	return fmt.Sprintf("store migration failed; restored every migrated store and, for a release update, the previous executable (backup record: %s): %s",
+		e.BackupDir, strings.Join(e.Failures, "; "))
+}
+
+// migrateOrRollback migrates every backed-up store of the record with the
+// record's executable while this exclusive lease is held. If any migration
+// fails, it restores every store it attempted from the backups taken under the
+// same lease and, when restoreBinary is set, the previous executable. If the
+// restoration itself fails it returns the manual recovery procedure.
+func (l *InstallationLease) migrateOrRollback(ctx context.Context, record *InstalledUpdate, restoreBinary bool) error {
+	home, _ := os.UserHomeDir()
+	var failures []string
+	var attempted []UpdateWorkspaceBackup
+	for _, ws := range record.Workspaces {
+		if ws.Backup == "" {
+			continue // already at the target schema
+		}
+		if ws.Workspace == "" {
+			failures = append(failures, fmt.Sprintf("%s: cannot determine the workspace directory to migrate", ws.Database))
+			continue
+		}
+		attempted = append(attempted, ws)
+		if err := runUpdateMigration(ctx, record.Executable, ws.Workspace, home, l.file); err != nil {
+			failures = append(failures, fmt.Sprintf("%s: %v", ws.Workspace, err))
+		}
+	}
+	if len(failures) == 0 {
+		return nil
+	}
+	var restoreErrs []error
+	for _, ws := range attempted {
+		if err := restoreUpdateStore(ctx, ws); err != nil {
+			restoreErrs = append(restoreErrs, fmt.Errorf("%s: %w", ws.Database, err))
+		}
+	}
+	if restoreBinary {
+		if err := restoreUpdateExecutable(record); err != nil {
+			restoreErrs = append(restoreErrs, fmt.Errorf("executable: %w", err))
+		}
+	}
+	if len(restoreErrs) == 0 {
+		return &UpdateRolledBackError{BackupDir: record.BackupDir, Failures: failures}
+	}
+	return fmt.Errorf("store migration failed (%s) and the rollback failed: %w\n%s",
+		strings.Join(failures, "; "), errors.Join(restoreErrs...), manualRecovery(record, restoreBinary))
+}
+
+// manualRecovery describes how to restore by hand while Flywheel is stopped.
+func manualRecovery(record *InstalledUpdate, restoreBinary bool) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Manual recovery (stop every Flywheel process first; the record is %s):\n", filepath.Join(record.BackupDir, "update.json"))
+	if restoreBinary && record.PreviousBinary != "" {
+		fmt.Fprintf(&b, "  cp %q %q\n", record.PreviousBinary, record.Executable)
+	}
+	for _, ws := range record.Workspaces {
+		if ws.Backup == "" {
+			continue
+		}
+		fmt.Fprintf(&b, "  rm -f %q %q %q && cp %q %q\n", ws.Database+"-wal", ws.Database+"-shm", ws.Database+"-journal", ws.Backup, ws.Database)
+	}
+	return b.String()
+}
+
+// restoreUpdateStore writes the backup image back into the live database
+// file. The backup was taken under the same exclusive lease and nothing else
+// wrote the store since, so the -wal, -shm and -journal files of the migrated
+// database (if any remain) only describe the migration and are removed first;
+// a stale WAL must never be applied to the restored image. The existing file is
+// truncated and rewritten in place (not replaced by a rename) so its device,
+// inode and permissions stay the same: a stopped server records the inode of
+// the database it served and refuses to restart if it changed. Rewriting in
+// place is not atomic: if this fails or the process dies part way, the store is
+// unusable until the backup is copied back by hand (manualRecovery, which the
+// failed rollback prints; the backup and update.json stay in the record).
+func restoreUpdateStore(ctx context.Context, ws UpdateWorkspaceBackup) error {
+	// Open both files before touching anything, so a missing backup or an
+	// unwritable database leaves the migrated store and its -wal/-journal intact.
+	in, err := os.Open(ws.Backup)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }()
+	out, err := os.OpenFile(ws.Database, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		if err := os.Remove(ws.Database + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return errors.Join(err, out.Close())
+		}
+	}
+	if err := out.Truncate(0); err != nil {
+		return errors.Join(err, out.Close())
+	}
+	_, copyErr := io.Copy(out, in)
+	if err := errors.Join(copyErr, out.Sync(), out.Close()); err != nil {
+		return err
+	}
+	if err := syncUpdateDir(filepath.Dir(ws.Database)); err != nil {
+		return err
+	}
+	// The image is already back; a cancelled ctx must not turn a successful
+	// rollback into a reported failure.
+	return store.VerifyUpdateImage(context.WithoutCancel(ctx), ws.Database, ws.SchemaVersion)
+}
+
+// restoreUpdateExecutable atomically puts the retained previous executable
+// back at the installed path.
+func restoreUpdateExecutable(record *InstalledUpdate) error {
+	if record.PreviousBinary == "" {
+		return fmt.Errorf("no previous executable recorded")
+	}
+	info, err := os.Stat(record.PreviousBinary)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(record.Executable)
+	name, err := reserveTempName(dir, ".flywheel-rollback-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(name) }()
+	if err := copyUpdateFile(record.PreviousBinary, name, info.Mode().Perm()); err != nil {
+		return err
+	}
+	if err := os.Rename(name, record.Executable); err != nil {
+		return err
+	}
+	return syncUpdateDir(dir)
+}
+
+// reserveTempName returns an unused name in dir for copyUpdateFile (which
+// creates its destination exclusively).
+func reserveTempName(dir, pattern string) (string, error) {
+	f, err := os.CreateTemp(dir, pattern)
+	if err != nil {
+		return "", err
+	}
+	name := f.Name()
+	if err := errors.Join(f.Close(), os.Remove(name)); err != nil {
+		return "", err
+	}
+	return name, nil
 }
 
 func copyUpdateFile(src, dst string, mode os.FileMode) error {

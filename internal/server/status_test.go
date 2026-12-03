@@ -605,7 +605,7 @@ func allowedAPIErrorCodes() map[string]bool {
 	return map[string]bool{
 		"not_found": true, "store_not_found": true, "validation_failed": true, "usage_error": true,
 		"invalid_transition": true, "terminal_state": true, "conflict": true, "locked": true,
-		"verification_rejected": true, "confirmation_mismatch": true, "store_too_new": true,
+		"verification_rejected": true, "confirmation_mismatch": true, "store_too_new": true, "store_too_old": true,
 		"store_busy": true, "store_error": true, "upstream_unavailable": true, "engine_unavailable": true,
 		"transcript_unavailable": true, "config_invalid": true, "internal_error": true, "forbidden_origin": true,
 	}

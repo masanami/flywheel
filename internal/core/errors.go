@@ -16,6 +16,14 @@ var (
 	// （init 以外のコマンド。fail-closed でストアは作らない）。
 	ErrStoreNotFound = errors.New("core: store not found")
 
+	// ErrStoreTooOld はストアのスキーマ版がこのバイナリの知る最新版より古く、移行が要ることを表す。
+	// ストアを開く操作は黙って移行せず、ファイルを変えずにこの誤りで止まる。案内は、インストール済みの
+	// flywheel なら `flywheel update` で移行すること。開発中のビルド（作業ツリーの go run など）は
+	// 親ディレクトリへ遡って稼働中のストアに当たりうるので、そのビルドで移行しないことも併せて示す。
+	ErrStoreTooOld = errors.New("core: store schema version is older than this binary. " +
+		"If this is the installed flywheel, run `flywheel update` to migrate it (it backs up and migrates every store under the update lock). " +
+		"If this is a development build (e.g. go run in a worktree), do not migrate a live store with it; it may have found a workspace in a parent directory")
+
 	// ErrStoreTooNew はストアのスキーマ版がこのバイナリの知る最新版より新しい
 	// ことを表す。ファイルは変更しない。
 	ErrStoreTooNew = errors.New("core: store schema version is newer than this binary supports")

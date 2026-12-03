@@ -561,6 +561,7 @@ var runLevelUsageErrorCases = [][]string{
 	{"update"}, // 共通インストールでない実行ファイルから適用
 	{"update", "--forget-workspace", "/unused", "--check"}, // 退役登録解除と更新オプションの競合
 	{"update", "--forget-workspace", "/unused"},            // 共通インストールでない実行ファイルから登録解除
+	{"migrate"}, // --workspace が無い（親ディレクトリへ遡らない。この列挙は --workspace を足さずに呼ぶ）
 
 	{"serve", "--port", "abc"},                                     // --port が 0〜65535 の整数でない（bind する前に拒否する）
 	{"serve", "--port", "0", "--fleet", "/nonexistent/fleet.json"}, // --fleet と --workspace の同時指定（この列挙は --workspace を足して呼ぶ）
@@ -670,7 +671,8 @@ func TestAllCommands_UnknownFlagAndMissingRequiredArgumentAreUsageErrorAndLeaveS
 		full := append([]string{}, args...)
 		// Retirement is installation-wide and explicitly forbids a workspace
 		// selector. Exercise its own Run-level errors without injecting one.
-		if len(args) < 2 || args[0] != "update" || args[1] != "--forget-workspace" {
+		// migrate is exercised without a workspace: it requires one explicitly.
+		if args[0] != "migrate" && (len(args) < 2 || args[0] != "update" || args[1] != "--forget-workspace") {
 			full = append(full, "--workspace", ws)
 		}
 		requireJSONErrorEnvelope(t, full, 2, CodeUsageError)
