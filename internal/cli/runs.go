@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/masanami/flywheel/internal/core"
 	"github.com/masanami/flywheel/internal/view"
@@ -31,13 +32,24 @@ func runRuns(a Args) (any, error) {
 	}, nil
 }
 
-// runsText は --json 無しの runs の表示（形式の安定は保証しない）。
+// runsText は --json 無しの runs の表示（形式の安定は保証しない）。変化の無かった状態確認は、委譲ごとの束を 1 行にする
+// （束ね方は core.GroupRunObservations。束の行は、束の最後の確認の位置に置く）。
 func runsText(runs []core.Run) string {
 	if len(runs) == 0 {
 		return "run はありません\n"
 	}
+	groups := map[string]core.RunObservationGroup{} // 束の最後の確認の run の ID → 束
+	for _, g := range core.GroupRunObservations(runs) {
+		groups[g.LastRunID] = g
+	}
 	var b strings.Builder
 	for _, r := range runs {
+		if r.ObservationUnchanged {
+			if g, ok := groups[r.ID]; ok {
+				writeObservationGroup(&b, g)
+			}
+			continue
+		}
 		result := r.Result
 		if result == "" {
 			result = "(実行中)"
@@ -50,12 +62,27 @@ func runsText(runs []core.Run) string {
 	return b.String()
 }
 
-// runErrorSummaryMax は runs のテキストに添える error の 1 行目の最大の長さ（文字数）。
+// writeObservationGroup は変化の無かった状態確認の束の 1 行。2 件以上なら、最初と最後の run の ID と時刻を示す。
+func writeObservationGroup(b *strings.Builder, g core.RunObservationGroup) {
+	ids, at := g.LastRunID, g.LastAt.UTC().Format(time.RFC3339)
+	if g.Count > 1 {
+		ids = g.FirstRunID + "〜" + g.LastRunID
+		at = g.FirstAt.UTC().Format(time.RFC3339) + "〜" + at
+	}
+	fmt.Fprintf(b, "%s contract 状態の確認（変化なし）%d 件 challenge=%s %s\n", ids, g.Count, g.ChallengeID, at)
+}
+
+// runErrorSummaryMax は 1 行の要約（runs の error・status の保留の問い）の最大の長さ（文字数）。
 const runErrorSummaryMax = 120
 
 // errorSummary は error の 1 行目を返す。長ければ切って「…」を付ける。
 func errorSummary(e string) string {
-	line, _, _ := strings.Cut(strings.TrimSpace(e), "\n")
+	return firstLine(e)
+}
+
+// firstLine は s の 1 行目を返す。runErrorSummaryMax 文字を超えれば切って「…」を付ける。
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
 	rs := []rune(strings.TrimSpace(line))
 	if len(rs) > runErrorSummaryMax {
 		return string(rs[:runErrorSummaryMax]) + "…"

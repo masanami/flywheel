@@ -12,8 +12,11 @@ import (
 	"path/filepath"
 )
 
+// SpecDraftCodexFlowName は Codex を使う場合の下書きづくりのフローの名前。internal/flow の SpecDraftCodexFlow と同じ値にする。
+const SpecDraftCodexFlowName = "spec-draft-codex"
+
 const (
-	specDraftCodexFlowName = "spec-draft-codex"
+	specDraftCodexFlowName = SpecDraftCodexFlowName
 	specBaseSHA256Fact     = "spec_base_sha256"
 	specDraftSHA256Fact    = "spec_draft_sha256"
 	specBaseBeforeFileName = "spec-base-before.sha256"
