@@ -30,3 +30,14 @@ func TestChildEnvsCarryTheMarkerOnlyForClaude(t *testing.T) {
 		t.Errorf("claudeEnv without DelegatedRun has the marker: %v", got)
 	}
 }
+
+// #1279: claude・Codex の子の環境（claudeEnv）には、親の effort の変数を持ち込まない。
+func TestClaudeEnvDropsParentEffortVariables(t *testing.T) {
+	t.Setenv(EffortEnv, "low")
+	t.Setenv(SubagentEffortEnv, "low")
+	for _, kv := range (&Engine{}).claudeEnv() {
+		if strings.HasPrefix(kv, EffortEnv+"=") || strings.HasPrefix(kv, SubagentEffortEnv+"=") {
+			t.Errorf("claudeEnv keeps the parent's effort variable: %s", kv)
+		}
+	}
+}
