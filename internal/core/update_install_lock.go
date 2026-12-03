@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"time"
 )
@@ -20,6 +21,16 @@ var ErrUpdateInUse = errors.New("flywheel installation is in use")
 type InstallationLease struct {
 	file      *os.File
 	exclusive bool
+	// inheritedUpdate is set when the lease is the updating process's
+	// exclusive lease passed to its migrate child (AdoptUpdateLease).
+	inheritedUpdate bool
+}
+
+// HeldByUpdate reports whether this lease is an updating process's exclusive
+// lease inherited by the migrate it started. The update keeps its own backups
+// under the installation's update record, so that migrate takes none.
+func (l *InstallationLease) HeldByUpdate() bool {
+	return l != nil && l.inheritedUpdate
 }
 
 // AcquireInstallationLease acquires a non-blocking lock in a private,
@@ -99,6 +110,51 @@ func (m *ManagedInstallation) AdoptServerControlLease(fd int) (*InstallationLeas
 		return nil, err
 	}
 	return &InstallationLease{file: f, exclusive: true}, nil
+}
+
+// UpdateLeaseFDEnv names the inherited file descriptor of the updating
+// process's exclusive installation lease. The update passes it to the
+// migrate command it starts, so the child migrates under that same lease
+// (the same open file description) instead of competing with it.
+const UpdateLeaseFDEnv = "FLYWHEEL_UPDATE_LEASE_FD"
+
+// updateLeaseChildFD is the descriptor number the lease has in the child
+// (exec.Cmd.ExtraFiles[0]).
+const updateLeaseChildFD = 3
+
+// AdoptUpdateLease validates an inherited exclusive installation lease. The
+// descriptor must refer to this installation's stable lock file and must hold
+// (or be able to take) the exclusive lock without waiting: a descriptor that
+// does not own the update's lock fails while the update holds it.
+func (m *ManagedInstallation) AdoptUpdateLease(raw string) (*InstallationLease, error) {
+	fd, err := strconv.Atoi(raw)
+	if err != nil || fd < 3 {
+		return nil, fmt.Errorf("invalid inherited update lease")
+	}
+	path := filepath.Join(m.StateDir, "installation.lock")
+	f := os.NewFile(uintptr(fd), path)
+	if f == nil {
+		return nil, fmt.Errorf("invalid inherited update lease")
+	}
+	syscall.CloseOnExec(fd)
+	info, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	want, err := os.Lstat(path)
+	if err != nil || !want.Mode().IsRegular() || !os.SameFile(info, want) {
+		_ = f.Close()
+		return nil, fmt.Errorf("inherited update lease does not match installation")
+	}
+	if err := syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+			return nil, ErrUpdateInUse
+		}
+		return nil, err
+	}
+	return &InstallationLease{file: f, exclusive: true, inheritedUpdate: true}, nil
 }
 
 // AcquireCommandLease checks admission and keeps the binary stable for the

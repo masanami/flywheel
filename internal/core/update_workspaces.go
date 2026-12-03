@@ -17,6 +17,9 @@ var ErrUpdateWorkspaceActive = store.ErrUpdateActive
 // necessary, the SQLite image that can restore it. The backup contains the DB
 // only, not the workspace's repositories, settings, or other files.
 type UpdateWorkspaceBackup struct {
+	// Workspace is the workspace directory whose store is Database; the
+	// explicit migration operation addresses the store through it.
+	Workspace     string `json:"workspace,omitempty"`
 	Database      string `json:"database"`
 	SchemaVersion int    `json:"schema_version"`
 	Backup        string `json:"backup,omitempty"`
@@ -89,7 +92,7 @@ func inspectUpdateWorkspaces(ctx context.Context, workspaces []FleetWorkspace, c
 		if version > currentSchema {
 			return nil, fmt.Errorf("workspace %s: schema %d cannot be safely inspected by this version (schema %d)", ws.Name, version, currentSchema)
 		}
-		result = append(result, UpdateWorkspaceBackup{Database: path, SchemaVersion: version})
+		result = append(result, UpdateWorkspaceBackup{Workspace: ws.Path, Database: path, SchemaVersion: version})
 	}
 	return result, nil
 }
@@ -154,4 +157,18 @@ func RestoreUpdateFleet(frozen []FrozenUpdateWorkspace) ([]FleetWorkspace, error
 		}
 	}
 	return workspaces, nil
+}
+
+// HasOldUpdateWorkspaces reports, read-only, whether any of the workspaces
+// has a store older than currentSchema (a same-build update then migrates it).
+// It only reads schema versions: unfinished work and missing stores are
+// judged by the update itself under the lease, only when migration is needed.
+func HasOldUpdateWorkspaces(ctx context.Context, workspaces []FleetWorkspace, currentSchema int) bool {
+	for _, ws := range workspaces {
+		v, err := store.ReadSchemaVersion(ctx, storeDBPath(ws.Path))
+		if err == nil && v < currentSchema {
+			return true
+		}
+	}
+	return false
 }

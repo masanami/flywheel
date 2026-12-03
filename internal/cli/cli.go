@@ -72,7 +72,7 @@ func runWithDeps(rawArgs []string, stdin io.Reader, stdout, stderr io.Writer, co
 	cmd, rest, ok := matchCommand(rawArgs, commands)
 	if !ok {
 		// flow は内部向けのコマンドで、M1 の IF/API の表（commands）には載せない（flow.go）。
-		cmd, rest, ok = matchCommand(rawArgs, flowCommands())
+		cmd, rest, ok = matchCommand(rawArgs, append(flowCommands(), migrateCommands()...))
 	}
 	if !ok {
 		return failUsage(stderr, jsonMode, fmt.Sprintf("未知のコマンド: %s", strings.Join(rawArgs, " ")))
@@ -108,10 +108,19 @@ func runWithDeps(rawArgs []string, stdin io.Reader, stdout, stderr io.Writer, co
 			return failErr(stderr, jsonMode, NewError(CodeInternalError, err.Error()))
 		}
 		restartingServe := cmd.Path[0] == "serve" && os.Getenv(updateRestartEnv) == "1"
+		// 更新が起動する migrate は、更新の排他（同じ open file description）を受け継いで、その排他の中で移行する。
+		inheritedLease := ""
+		if cmd.Path[0] == "migrate" {
+			inheritedLease = os.Getenv(core.UpdateLeaseFDEnv)
+			_ = os.Unsetenv(core.UpdateLeaseFDEnv)
+		}
 		if parsed.Installation != nil && !update && !restartingServe {
-			if cmd.Path[0] == "serve" {
+			switch {
+			case inheritedLease != "":
+				parsed.InstallationLease, err = parsed.Installation.AdoptUpdateLease(inheritedLease)
+			case cmd.Path[0] == "serve":
 				parsed.InstallationLease, err = parsed.Installation.AcquireServeCommandLease()
-			} else {
+			default:
 				parsed.InstallationLease, err = parsed.Installation.AcquireCommandLease()
 			}
 			if err != nil {

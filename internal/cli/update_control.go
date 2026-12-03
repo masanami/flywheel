@@ -364,12 +364,30 @@ func takeUpdateHandoff() (updateHandoff, error) {
 }
 
 func applyManagedUpdate(ctx context.Context, a Args, client core.ReleaseDownloader, release core.ReleaseInfo, current core.VersionInfo) (record *core.InstalledUpdate, restarted bool, err error) {
-	m := a.Installation
-	prepared, err := core.PrepareInstalledUpdate(ctx, client, release, m.Executable, current)
+	prepared, err := core.PrepareInstalledUpdate(ctx, client, release, a.Installation.Executable, current)
 	if err != nil {
 		return nil, false, err
 	}
 	defer func() { _ = prepared.Close() }()
+	return underManagedUpdateLease(ctx, a, current, func(lease *core.InstallationLease, workspaces []core.FleetWorkspace) (*core.InstalledUpdate, error) {
+		return lease.ApplyPreparedUpdate(ctx, prepared, workspaces)
+	})
+}
+
+// migrateManagedOldStores is the same-build update: it migrates every store
+// older than the running build under the same exclusion and restart as a
+// release update. It returns a nil record when no store needed migrating.
+func migrateManagedOldStores(ctx context.Context, a Args, current core.VersionInfo) (record *core.InstalledUpdate, restarted bool, err error) {
+	return underManagedUpdateLease(ctx, a, current, func(lease *core.InstallationLease, workspaces []core.FleetWorkspace) (*core.InstalledUpdate, error) {
+		return lease.MigrateOldStores(ctx, a.Installation.Executable, current, workspaces)
+	})
+}
+
+// underManagedUpdateLease runs apply under the exclusive installation lease,
+// pausing the managed Web server first and restarting it afterwards on the
+// build the record names (the current build when no record is returned).
+func underManagedUpdateLease(ctx context.Context, a Args, current core.VersionInfo, apply func(*core.InstallationLease, []core.FleetWorkspace) (*core.InstalledUpdate, error)) (record *core.InstalledUpdate, restarted bool, err error) {
+	m := a.Installation
 	// A read-only early refusal avoids even briefly gating other commands
 	// when a recorded cycle, delegation, or chat is already in progress.
 	// This is not an authorization to apply; the check is repeated after
@@ -430,6 +448,6 @@ func applyManagedUpdate(ctx context.Context, a Args, client core.ReleaseDownload
 	if err != nil {
 		return nil, false, err
 	}
-	record, err = lease.ApplyPreparedUpdate(ctx, prepared, workspaces)
+	record, err = apply(lease, workspaces)
 	return record, false, err
 }

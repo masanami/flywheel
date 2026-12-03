@@ -15,6 +15,7 @@ func TestExitCodeFor_KnownCodes(t *testing.T) {
 		{"usage_error", 2},
 		{"store_not_found", 2},
 		{"store_too_new", 2},
+		{"store_too_old", 2},
 		{"store_busy", 2},
 		{"store_error", 2},
 		{"internal_error", 2},

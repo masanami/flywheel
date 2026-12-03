@@ -149,6 +149,10 @@ func wrapStoreErr(err error) error {
 		return nil
 	case errors.Is(err, store.ErrTooNew):
 		return ErrStoreTooNew
+	case errors.Is(err, store.ErrTooOld):
+		return ErrStoreTooOld
+	case errors.Is(err, store.ErrNoSchema):
+		return fmt.Errorf("%w: %w", ErrStoreNotFound, err)
 	case errors.Is(err, store.ErrBusy):
 		return ErrStoreBusy
 	default:
@@ -172,6 +176,8 @@ func classifyReadWriteErr(err error) error {
 		return nil
 	case errors.Is(err, store.ErrTooNew):
 		return ErrStoreTooNew
+	case errors.Is(err, store.ErrTooOld):
+		return ErrStoreTooOld
 	case errors.Is(err, store.ErrBusy):
 		return ErrStoreBusy
 	default:
@@ -247,7 +253,7 @@ type InitResult struct {
 // ensureRunsGitignoreEntry。.gitignore が後から削除された場合の保険）に
 // 頼らずに済む（self-review 指摘 round1: 2つの書き手が異なる既定内容で
 // 新規作成すると、先に書いた側の内容だけが残る競合があった）。
-const gitignoreContents = "# flywheel が生成する。手で編集しない。\nflywheel.db\nflywheel.db-wal\nflywheel.db-shm\nruns/\nworktrees/\nflow/\nspecs/\nrequirements/\n"
+const gitignoreContents = "# flywheel が生成する。手で編集しない。\nflywheel.db\nflywheel.db-wal\nflywheel.db-shm\nruns/\nworktrees/\nflow/\nspecs/\nrequirements/\nmigration-backup/\n"
 
 // Init は `flywheel init` の本体。--workspace → 環境変数 FLYWHEEL_WORKSPACE →
 // カレントディレクトリの順で対象のディレクトリを決め（親ディレクトリへの
@@ -295,6 +301,86 @@ func Init(workspaceFlag string) (*InitResult, error) {
 	return &InitResult{Workspace: base, StorePath: dbPath, Created: created, ClaudeSettingsCreated: settingsCreated}, nil
 }
 
+// MigrateResult は MigrateWorkspace の結果。Backup は移行の前に取った控え（VACUUM INTO の
+// 1 ファイル）のパスで、移行が要らなかったときは空。
+type MigrateResult struct {
+	Workspace   string
+	FromVersion int
+	ToVersion   int
+	Backup      string
+}
+
+// migrationBackupDirName はワークスペースの .flywheel の下で、明示の移行の前に取る控えの置き場。
+const migrationBackupDirName = "migration-backup"
+
+// MigrateWorkspace は workspaceDir（ワークスペースのディレクトリ。必須で、親へは遡らない）の既存の
+// ストアを、明示の操作としてこのバイナリの最新版まで前方へ移行する。ストアを開く操作（OpenWorkspace）は
+// 黙って移行しないので、移行してよい経路（更新・`flywheel migrate`）だけがこれを呼ぶ。
+// 移行が要るときは、先に更新と同じ方式（読み取り専用で開いた VACUUM INTO）で控えを
+// <workspace>/.flywheel/migration-backup/ の下へ取り、その後に移行する。
+// ストアが無い・スキーマが無ければ ErrStoreNotFound、新しすぎれば ErrStoreTooNew を返し、
+// どちらもファイルを変えない。移行済みなら何も変えない。
+func MigrateWorkspace(ctx context.Context, workspaceDir string) (*MigrateResult, error) {
+	return MigrateWorkspaceUnderLease(ctx, workspaceDir, nil)
+}
+
+// MigrateWorkspaceUnderLease は MigrateWorkspace と同じだが、lease が更新の排他を受け継いだもの
+// （HeldByUpdate）なら、ワークスペース側の控えを取らない。更新はインストールの updates の下に
+// 自分の控えを持ち、失敗したらそこから巻き戻すので、控えを二重に取らない。
+func MigrateWorkspaceUnderLease(ctx context.Context, workspaceDir string, lease *InstallationLease) (*MigrateResult, error) {
+	if workspaceDir == "" {
+		return nil, fmt.Errorf("%w: the workspace directory is required (migrate never searches parent directories)", ErrValidation)
+	}
+	base, err := filepath.Abs(workspaceDir)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrStoreError, err)
+	}
+	if !storeExistsAt(base) {
+		return nil, ErrStoreNotFound
+	}
+	migrations, err := store.Migrations()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrStoreError, err)
+	}
+	latest, err := LatestSchemaVersion()
+	if err != nil {
+		return nil, err
+	}
+	path := storeDBPath(base)
+	from, err := store.ReadSchemaVersion(ctx, path)
+	if err != nil {
+		return nil, wrapStoreErr(err)
+	}
+	result := &MigrateResult{Workspace: base, FromVersion: from, ToVersion: latest}
+	if from < latest && !lease.HeldByUpdate() {
+		// 古い内容の .gitignore（migration-backup/ の行が無い）のワークスペースでも、ストア全体の写しを
+		// Git に見せないよう、控えを書く前に行を足す。
+		if err := ensureGitignoreDir(base, migrationBackupDirName); err != nil {
+			return nil, err
+		}
+		dir := filepath.Join(base, flywheelDirName, migrationBackupDirName)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrStoreError, err)
+		}
+		dest := filepath.Join(dir, fmt.Sprintf("flywheel-v%d-%s.db", from, time.Now().UTC().Format("20060102T150405.000000000Z")))
+		made, err := store.BackupForMigration(ctx, path, dest, latest)
+		if err != nil {
+			_ = os.Remove(dir) // 空のときだけ消える
+			return nil, wrapStoreErr(err)
+		}
+		if made {
+			result.Backup = dest
+		}
+	}
+	if err := store.MigrateExisting(path, migrations); err != nil {
+		if result.Backup != "" {
+			return nil, fmt.Errorf("%w (the store before the migration is backed up at %s)", wrapStoreErr(err), result.Backup)
+		}
+		return nil, wrapStoreErr(err)
+	}
+	return result, nil
+}
+
 // openAtForInit は openAt と同じくストアを開く（存在しなければ作る）が、
 // この呼び出しが新規作成だったか（store.DB.WasCreated）も返す。事前の
 // os.Stat ではなく、開いた時点の PRAGMA user_version が 0 だったかで判定する
@@ -305,7 +391,7 @@ func openAtForInit(dir string) (*Store, bool, error) {
 	if err != nil {
 		return nil, false, fmt.Errorf("%w: %w", ErrStoreError, err)
 	}
-	db, err := store.Open(storeDBPath(dir), migrations)
+	db, err := store.OpenForInit(storeDBPath(dir), migrations)
 	if err != nil {
 		return nil, false, wrapStoreErr(err)
 	}

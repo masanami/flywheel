@@ -25,6 +25,28 @@ func InspectUpdate(ctx context.Context, path string) (int, error) {
 	return inspectUpdate(ctx, db)
 }
 
+// ReadSchemaVersion は path の既存のストアのスキーマ版を、読み取り専用で開いて読む（移行しない）。
+// スキーマが無ければ ErrNoSchema を返す。
+func ReadSchemaVersion(ctx context.Context, path string) (int, error) {
+	db, err := openUpdateReadOnly(path)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = db.Close() }()
+	return readVersion(ctx, db)
+}
+
+func readVersion(ctx context.Context, db *sql.DB) (int, error) {
+	var version int
+	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+		return 0, classifyErr(err)
+	}
+	if version < 1 {
+		return 0, ErrNoSchema
+	}
+	return version, nil
+}
+
 func openUpdateReadOnly(path string) (*sql.DB, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -50,7 +72,7 @@ func inspectUpdate(ctx context.Context, db *sql.DB) (int, error) {
 		return 0, err
 	}
 	if version < 1 {
-		return 0, fmt.Errorf("invalid workspace schema version: %d", version)
+		return 0, fmt.Errorf("%w: invalid workspace schema version: %d", ErrNoSchema, version)
 	}
 	// Each check is required for schemas containing its table. Missing tables
 	// in a declared schema are errors, not evidence that a workspace is idle.
@@ -89,12 +111,27 @@ func inspectUpdate(ctx context.Context, db *sql.DB) (int, error) {
 // not open the store through OpenExisting (which could migrate it).
 // The caller must exclude all writers throughout inspection, backup and apply.
 func BackupUpdate(ctx context.Context, path, dest string, targetVersion int) (bool, error) {
+	return backupImage(ctx, path, dest, targetVersion, true)
+}
+
+// BackupForMigration is BackupUpdate for the explicit migrate command: the
+// same consistent VACUUM INTO image, without refusing unfinished work.
+func BackupForMigration(ctx context.Context, path, dest string, targetVersion int) (bool, error) {
+	return backupImage(ctx, path, dest, targetVersion, false)
+}
+
+func backupImage(ctx context.Context, path, dest string, targetVersion int, refuseActive bool) (bool, error) {
 	db, err := openUpdateReadOnly(path)
 	if err != nil {
 		return false, err
 	}
 	defer func() { _ = db.Close() }()
-	version, err := inspectUpdate(ctx, db)
+	var version int
+	if refuseActive {
+		version, err = inspectUpdate(ctx, db)
+	} else {
+		version, err = readVersion(ctx, db)
+	}
 	if err != nil {
 		return false, err
 	}
