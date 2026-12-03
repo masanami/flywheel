@@ -108,27 +108,39 @@ func TestReadCycleStatus_JudgesCyclesWithAPIDByProcessLiveness(t *testing.T) {
 	}
 }
 
-// 閉じる対象を判定する事前の確かめ（ReadCycleStatus が書き込みを取るかの条件）は、生きているプロセスの周を対象にしない。
+// 閉じる対象が無ければ、ReadCycleStatus は書き込み（BEGIN IMMEDIATE）を取らない。別の書き込みが開いている間も、
+// 書き込みを待たずに返ることで確かめる（書き込みを取るなら、開いている書き込みが終わるまで待つ）。
 func TestReadCycleStatus_DoesNotWriteWhenNothingToClose(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	host, _ := os.Hostname()
 	insertOrphanCandidateForTest(t, s, "plan --auto", time.Now().Add(-48*time.Hour), int64(os.Getpid()), host)
-	ids := func() []int64 {
-		var out []int64
-		if err := s.db.Read(context.Background(), func(tx *sql.Tx) error {
-			var err error
-			out, err = s.findOrphanCycleIDs(context.Background(), tx, s.currentTime())
-			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
-		return out
-	}()
-	if len(ids) != 0 {
-		t.Fatalf("findOrphanCycleIDs = %v, want none", ids)
+
+	// 書き込みを開くのは、同じワークスペースを別に開いたストア（別の接続）。
+	other, err := OpenWorkspace(s.workspace)
+	if err != nil {
+		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = other.Close() })
+	const hold = 3 * time.Second
+	locked := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- other.db.Write(context.Background(), func(tx *sql.Tx) error {
+			close(locked)
+			time.Sleep(hold)
+			return nil
+		})
+	}()
+	<-locked
+	start := time.Now()
 	if _, err := s.ReadCycleStatus(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if elapsed := time.Since(start); elapsed >= hold/2 {
+		t.Errorf("ReadCycleStatus waited %v for the open write; it should not take the write lock when nothing is to be closed", elapsed)
+	}
+	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
 }

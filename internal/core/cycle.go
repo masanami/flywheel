@@ -182,6 +182,11 @@ func (s *Store) BeginCycle(ctx context.Context, in BeginCycleInput) (*Cycle, err
 
 	host, _ := os.Hostname()
 	pid := int64(os.Getpid())
+	// ホスト名が分からなければ、周の行には pid を記録しない（記録の無い周として、経過時間などの代わりの条件で回収する）。
+	cyclePID := pid
+	if host == "" {
+		cyclePID = 0
+	}
 	now := s.currentTime()
 	budgetMicros := usdToMicros(in.BudgetUSD)
 
@@ -199,7 +204,7 @@ func (s *Store) BeginCycle(ctx context.Context, in BeginCycleInput) (*Cycle, err
 			return err
 		}
 
-		row, err := insertCycle(ctx, tx, insertCycleInput{Trigger: in.Trigger, StartedAt: now, BudgetUSD: budgetMicros, PID: pid, Host: host})
+		row, err := insertCycle(ctx, tx, insertCycleInput{Trigger: in.Trigger, StartedAt: now, BudgetUSD: budgetMicros, PID: cyclePID, Host: host})
 		if err != nil {
 			return err
 		}
