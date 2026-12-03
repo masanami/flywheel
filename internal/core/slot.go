@@ -189,7 +189,8 @@ func ensureWorktreesIgnored(workspace string) error {
 }
 
 // ensureGitignoreDir は .flywheel/.gitignore にディレクトリ name の行が無ければ足す
-// （.gitignore が無ければ core の既定の内容で作る）。
+// （.gitignore が無ければ core の既定の内容で作る）。`!name/` で打ち消した行があれば、利用者が
+// それを Git に見せると決めたものとして足さない（gitignoreLineCovers）。
 func ensureGitignoreDir(workspace, name string) error {
 	if err := EnsureWorkspaceGitignore(workspace); err != nil {
 		return err

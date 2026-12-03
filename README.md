@@ -227,7 +227,7 @@ flywheel update --check   # 現在の版と公開済みの版だけを確認
 flywheel update           # 取得・検証・保全・置換・必要なら Web サーバーの再起動
 ```
 
-`flywheel update` と `flywheel migrate` は、対象のワークスペースの `.flywheel/.gitignore` に、`flywheel init` が書く行のうち足りないものを足す（既存の行は消さない）。この動きを持たない版からの更新では移行しなかったワークスペースに足されないので、更新の後にもう一度 `flywheel update` を実行する。
+`flywheel update` と `flywheel migrate` は、対象のワークスペースの `.flywheel/.gitignore` に、`flywheel init` が書く行のうち足りないものを足す（既存の行は消さない）。足すのは、ストアの移行がすべて成功した後に、新しい版のバイナリが行う。この動きを持たない版からの更新では行が足されないので、更新の後にもう一度 `flywheel update` を実行する。
 
 既定は GitHub Releases の最新安定版。明示的な版は `--version vX.Y.Z` で指定できる。古いビルドやスキーマへのダウングレードは更新操作では行わない。確認だけ、または別ディレクトリへの取得なら、運用バイナリもストアも変更しない。
 

@@ -199,9 +199,31 @@ func TestMigrateWorkspaceUnderLease_GitignorePass(t *testing.T) {
 	if _, err := MigrateWorkspace(ctx, broken.Path); err == nil {
 		t.Fatal("standalone migrate ignored the failure")
 	}
-	// 受け継いだ排他でない lease では印を付けない。
-	var plain *InstallationLease
-	plain.MarkUpdateGitignorePass()
+}
+
+// 受け継いだ排他でない lease では印を付けず、単独の migrate と同じく控えを取って移行し、行を足す。
+func TestMarkUpdateGitignorePass_IgnoredOnALeaseNotInheritedFromAnUpdate(t *testing.T) {
+	latest, err := LatestSchemaVersion()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var nilLease *InstallationLease
+	nilLease.MarkUpdateGitignorePass() // panic しない
+	own, err := AcquireInstallationLease(t.TempDir(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = own.Close() }()
+	own.MarkUpdateGitignorePass()
+	ws := closedStoreAtSchema(t, t.TempDir(), latest-1)
+	writeIgnore(t, ws.Path, "mine\n")
+	res, err := MigrateWorkspaceUnderLease(context.Background(), ws.Path, own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Backup == "" || readSchemaVersionForTest(t, ws.Path) != latest || !strings.Contains(readIgnore(t, ws.Path), "\nflow/\n") {
+		t.Fatalf("res = %+v, .gitignore = %q", res, readIgnore(t, ws.Path))
+	}
 }
 
 func readSchemaVersionForTest(t *testing.T, ws string) int {
