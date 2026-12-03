@@ -37,11 +37,11 @@ func AddMissingGitignoreLines(workspace string) ([]string, error) {
 }
 
 // gitignoreLineCovers は .gitignore の 1 行 line が、足したい行 want と同じ対象を指すか。
-// 末尾の空白と \r（CRLF）だけを削り、先頭の空白は削らない（Git は先頭の空白をパターンの一部とみなす）。
+// 末尾のスペースと \r（CRLF）だけを削る。先頭の空白と末尾のタブは削らない（Git は行末のスペースだけを無視し、先頭の空白とタブはパターンの一部とみなす）。
 // 先頭の / の有無と、ディレクトリの末尾の / の有無の違いは同じとみなす。`!` で打ち消した行
 // （例 `!specs/`）も同じとみなし、利用者がそれを Git に見せると決めた判断を残すため、その行は足さない。
 func gitignoreLineCovers(line, want string) bool {
-	t := strings.TrimRight(line, " \t\r")
+	t := strings.TrimRight(line, " \r")
 	t = strings.TrimPrefix(t, "!")
 	t = strings.TrimPrefix(t, "/")
 	return t == want || t == strings.TrimSuffix(want, "/")

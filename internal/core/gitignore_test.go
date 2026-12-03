@@ -237,14 +237,14 @@ func readSchemaVersionForTest(t *testing.T, ws string) int {
 
 func TestAddMissingGitignoreLines_Matching(t *testing.T) {
 	ws := t.TempDir()
-	// 打ち消した行（利用者の判断）・CRLF・末尾の空白は同じとみなす。先頭の空白は別の行。
+	// 打ち消した行（利用者の判断）・CRLF・末尾のスペースは同じとみなす。先頭の空白と末尾のタブは別の行（Git が無視しない）。
 	const before = "!specs/\r\n!/requirements\r\nruns/  \r\n flow/\r\nworktrees/\t\r\n#flywheel.db\r\n"
 	writeIgnore(t, ws, before)
 	added, err := AddMissingGitignoreLines(ws)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"flywheel.db", "flywheel.db-wal", "flywheel.db-shm", "flow/", "migration-backup/"}
+	want := []string{"flywheel.db", "flywheel.db-wal", "flywheel.db-shm", "worktrees/", "flow/", "migration-backup/"}
 	if !slices.Equal(added, want) {
 		t.Fatalf("added = %v, want %v", added, want)
 	}
