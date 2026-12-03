@@ -62,15 +62,16 @@ func fenceRules(allowMerge bool, defaultBranch string) []string {
 	return append(rules, PushDenyRules(defaultBranch)...)
 }
 
-// shellTools は、柵が調べる道具の名前（tool_name）。codex-cli 0.172.0 はシェルの道具の呼び出しを `Bash` の名前でフックへ渡す
-// （apply_patch をシェルから呼ぶ形も `Bash`）。ほかは Codex の道具の名前の揺れに備えたもの。
-var shellTools = map[string]bool{"Bash": true, "shell": true, "shell_command": true, "exec_command": true, "local_shell": true, "container.exec": true}
+// nonShellTools は、柵が調べない道具の名前（tool_name）。コマンドを実行しない道具だけを挙げる（除外の一覧）。
+// codex-cli 0.172.0 はシェルの道具の呼び出しを `Bash` の名前でフックへ渡す（apply_patch をシェルから呼ぶ形も `Bash`）。
+// 一覧に無い名前（シェルの道具の名前が変わったときを含む）は調べる側に倒す。
+var nonShellTools = map[string]bool{"apply_patch": true, "view_image": true, "request_user_input": true, "update_plan": true, "web_search": true, "get_goal": true, "create_goal": true, "update_goal": true}
 
 // FenceHook はフックの本体。stdin はフックの入力（Codex が渡す JSON。tool_input にコマンドがある）。
 // 返す blocked が真ならコマンドを止める（reason は止める理由）。入力を読めなければ止める（fail-closed）。
 //
-// 調べるのは、tool_name がシェルの道具（shellTools）か、tool_name が無い入力だけ。ほかの道具（apply_patch など）は通す。
-// パッチ（`*** Begin Patch` で始まる文字列）も通す（パッチの本文はコマンドではない）。
+// コマンドを実行しない道具（nonShellTools。apply_patch など）は通す。ほかの道具（tool_name が無い・空・未知を含む）は調べる。
+// パッチの全体（`*** Begin Patch` で始まり `*** End Patch` で終わる文字列）も通す（パッチの本文はコマンドではない）。
 func FenceHook(input []byte, allowMerge bool, defaultBranch string) (blocked bool, reason string) {
 	var in struct {
 		ToolName  *string                    `json:"tool_name"`
@@ -79,7 +80,7 @@ func FenceHook(input []byte, allowMerge bool, defaultBranch string) (blocked boo
 	if err := json.Unmarshal(input, &in); err != nil {
 		return true, "フックの入力を読めない: " + err.Error()
 	}
-	if in.ToolName != nil && !shellTools[*in.ToolName] {
+	if in.ToolName != nil && nonShellTools[*in.ToolName] {
 		return false, ""
 	}
 	rules := fenceRules(allowMerge, defaultBranch)
@@ -92,7 +93,7 @@ func FenceHook(input []byte, allowMerge bool, defaultBranch string) (blocked boo
 		if err != nil {
 			return true, fmt.Sprintf("tool_input.%s を読めない: %v", key, err)
 		}
-		if strings.HasPrefix(strings.TrimSpace(command), "*** Begin Patch") {
+		if t := strings.TrimSpace(command); strings.HasPrefix(t, "*** Begin Patch") && strings.HasSuffix(t, "*** End Patch") {
 			continue
 		}
 		if rule, hit := FenceBlocked(command, rules); hit {
@@ -131,7 +132,8 @@ const fenceMaxDepth = 4
 var shells = map[string]bool{"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true}
 
 func fenceBlocked(command string, rules []string, depth int) (string, bool) {
-	for _, c := range splitCommands(command) {
+	cmds := splitCommands(command)
+	for i, c := range cmds {
 		words := stripLauncher(c.words)
 		if len(words) == 0 {
 			continue
@@ -142,8 +144,15 @@ func fenceBlocked(command string, rules []string, depth int) (string, bool) {
 			if script, ok := nestedScript(words); ok {
 				scripts = append(scripts, script)
 			}
-			if shells[path.Base(words[0])] {
-				scripts = append(scripts, c.heredocs...)
+			// 本文を受けるのがシェルか、本文をパイプでシェルへ渡す（`cat <<EOF | bash`）ときは本文の全体を、
+			// そうでなくても終わりの語を引用符で囲まないヒアドキュメントは、本文の中のコマンド置換（`$(…)`・バッククォート）を調べる。
+			toShell := shells[path.Base(words[0])] || (c.pipe && i+1 < len(cmds) && pipesToShell(cmds[i+1].words))
+			for _, h := range c.heredocs {
+				if toShell {
+					scripts = append(scripts, h.body)
+				} else if !h.quoted {
+					scripts = append(scripts, substitutions(h.body)...)
+				}
 			}
 			for _, script := range scripts {
 				if rule, hit := fenceBlocked(script, rules, depth+1); hit {
@@ -194,16 +203,64 @@ func wildcardMatch(pattern, s string) bool {
 	return strings.HasSuffix(s, last) && len(s) >= len(last)
 }
 
-// simpleCommand は単純なコマンド 1 つ: 語の列と、そのコマンドが受けるヒアドキュメントの本文。
+// pipesToShell は、パイプの先のコマンドがシェル（`bash`・`sh -s` など。`-c` の無いもの）か。
+func pipesToShell(words []string) bool {
+	words = stripLauncher(words)
+	if len(words) == 0 || !shells[path.Base(words[0])] {
+		return false
+	}
+	_, hasScript := nestedScript(words)
+	return !hasScript
+}
+
+// substitutions は、文字列の中のコマンド置換（`$(…)` と、バッククォートで囲んだ部分）の中身。
+func substitutions(s string) []string {
+	var out []string
+	rs := []rune(s)
+	for i := 0; i < len(rs); i++ {
+		switch {
+		case rs[i] == '`':
+			j := i + 1
+			for j < len(rs) && rs[j] != '`' {
+				j++
+			}
+			out = append(out, string(rs[i+1:min(j, len(rs))]))
+			i = j
+		case rs[i] == '$' && i+1 < len(rs) && rs[i+1] == '(':
+			depth, j := 1, i+2
+			for ; j < len(rs) && depth > 0; j++ {
+				switch rs[j] {
+				case '(':
+					depth++
+				case ')':
+					depth--
+				}
+			}
+			out = append(out, string(rs[i+2:max(i+2, j-1)]))
+			i = j - 1
+		}
+	}
+	return out
+}
+
+// heredoc はヒアドキュメント（`<<<` の文字列を含む）の本文。quoted は終わりの語を引用符で囲んだか（囲むと本文の中の置換は起きない）。
+type heredoc struct {
+	body   string
+	quoted bool
+}
+
+// simpleCommand は単純なコマンド 1 つ: 語の列と、そのコマンドが受けるヒアドキュメントの本文。pipe は `|` で次のコマンドへつなぐか。
 type simpleCommand struct {
 	words    []string
-	heredocs []string
+	heredocs []heredoc
+	pipe     bool
 }
 
 type pendingHeredoc struct {
 	owner     int // 本文を受けるコマンドの添字（out の中）
 	delim     string
 	stripTabs bool // `<<-`
+	quoted    bool
 }
 
 // splitCommands はシェルの 1 行を、`;`・`&&`・`||`・`|`・`&`・改行・`(`・`)`・バッククォートで区切った
@@ -212,13 +269,18 @@ type pendingHeredoc struct {
 // 語から外し、ヒアドキュメント（`<<WORD`・`<<-'WORD'`）の本文は語にせず、そのコマンドの heredocs に入れる。シェルの完全な解釈ではない。
 func splitCommands(s string) []simpleCommand {
 	var out []simpleCommand
-	var words, heredocs []string
+	var words []string
+	var heredocs []heredoc
 	var pending []pendingHeredoc // このコマンドの行で始まり、まだ本文を読んでいないヒアドキュメント
 	var cur strings.Builder
-	inWord, skipNext := false, false
+	inWord, skipNext, hereString := false, false, false
+	arith := 0 // 開いている算術式 `((`…`))` の数（中の `<<`・`>` はリダイレクトではない）
 	endWord := func() {
 		if inWord {
-			if skipNext {
+			if hereString {
+				heredocs = append(heredocs, heredoc{body: cur.String()})
+				hereString = false
+			} else if skipNext {
 				skipNext = false
 			} else {
 				words = append(words, cur.String())
@@ -228,16 +290,16 @@ func splitCommands(s string) []simpleCommand {
 		}
 	}
 	var lineHeredocs []pendingHeredoc // pending のうち、コマンドを閉じたもの（owner が決まったもの）
-	endCommand := func() {
+	endCommand := func(pipe bool) {
 		endWord()
-		skipNext = false
-		if len(words) > 0 || len(pending) > 0 {
+		skipNext, hereString = false, false
+		if len(words) > 0 || len(pending) > 0 || len(heredocs) > 0 {
 			for _, h := range pending {
 				h.owner = len(out)
 				lineHeredocs = append(lineHeredocs, h)
 			}
 			pending = nil
-			out = append(out, simpleCommand{words: words, heredocs: heredocs})
+			out = append(out, simpleCommand{words: words, heredocs: heredocs, pipe: pipe})
 		}
 		words, heredocs = nil, nil
 	}
@@ -261,25 +323,28 @@ func splitCommands(s string) []simpleCommand {
 				}
 				body.WriteString(line + "\n")
 			}
-			out[h.owner].heredocs = append(out[h.owner].heredocs, body.String())
+			out[h.owner].heredocs = append(out[h.owner].heredocs, heredoc{body: body.String(), quoted: h.quoted})
 		}
 		lineHeredocs = nil
 		return i
 	}
 	// readWord は i から、引用符を外した 1 語（ヒアドキュメントの終わりの語・リダイレクトの先）を読み、語と最後の位置を返す。
-	readWord := func(i int) (string, int) {
+	readWord := func(i int) (string, bool, int) {
 		for i < len(rs) && (rs[i] == ' ' || rs[i] == '\t') {
 			i++
 		}
 		var w strings.Builder
+		quoted := false
 		for ; i < len(rs) && !strings.ContainsRune(" \t\n;&|()<>", rs[i]); i++ {
 			switch rs[i] {
 			case '\'', '"':
+				quoted = true
 				q := rs[i]
 				for i++; i < len(rs) && rs[i] != q; i++ {
 					w.WriteRune(rs[i])
 				}
 			case '\\':
+				quoted = true
 				if i+1 < len(rs) {
 					i++
 					w.WriteRune(rs[i])
@@ -288,7 +353,7 @@ func splitCommands(s string) []simpleCommand {
 				w.WriteRune(rs[i])
 			}
 		}
-		return w.String(), i - 1
+		return w.String(), quoted, i - 1
 	}
 	isDigits := func(x string) bool {
 		return x != "" && strings.Trim(x, "0123456789") == ""
@@ -307,9 +372,13 @@ func splitCommands(s string) []simpleCommand {
 				strip = true
 				i++
 			}
-			delim, end := readWord(i)
-			pending = append(pending, pendingHeredoc{delim: delim, stripTabs: strip})
+			delim, quoted, end := readWord(i)
+			pending = append(pending, pendingHeredoc{delim: delim, stripTabs: strip, quoted: quoted})
 			return end
+		}
+		if rs[i] == '<' && i+2 < len(rs) && rs[i+1] == '<' && rs[i+2] == '<' { // `<<<` の文字列は本文として扱う
+			hereString = true
+			return i + 2
 		}
 		for i+1 < len(rs) && strings.ContainsRune("<>&|", rs[i+1]) {
 			i++
@@ -355,24 +424,51 @@ func splitCommands(s string) []simpleCommand {
 		case ' ', '\t':
 			endWord()
 		case '<', '>':
+			if arith > 0 {
+				inWord = true
+				cur.WriteRune(r)
+				continue
+			}
 			i = redirect(i)
 		case '&':
 			if i+1 < len(rs) && rs[i+1] == '>' {
 				i = redirect(i)
 				continue
 			}
-			endCommand()
+			endCommand(false)
 		case '\n':
-			endCommand()
+			endCommand(false)
 			i = readBodies(i)
-		case ';', '|', '(', ')', '`':
-			endCommand()
+		case '|':
+			if i+1 < len(rs) && rs[i+1] == '|' {
+				i++
+				endCommand(false)
+				continue
+			}
+			if i+1 < len(rs) && rs[i+1] == '&' {
+				i++
+			}
+			endCommand(true)
+		case '(':
+			if i+1 < len(rs) && rs[i+1] == '(' {
+				arith++
+				i++
+			}
+			endCommand(false)
+		case ')':
+			if arith > 0 && i+1 < len(rs) && rs[i+1] == ')' {
+				arith--
+				i++
+			}
+			endCommand(false)
+		case ';', '`':
+			endCommand(false)
 		default:
 			inWord = true
 			cur.WriteRune(r)
 		}
 	}
-	endCommand()
+	endCommand(false)
 	return out
 }
 
@@ -450,7 +546,7 @@ func nestedScript(words []string) (string, bool) {
 	for i := 1; i < len(words); i++ {
 		w := words[i]
 		switch {
-		case w == "-o" || w == "+o" || w == "-O" || w == "+O":
+		case w == "-o" || w == "+o" || w == "-O" || w == "+O" || w == "--rcfile" || w == "--init-file":
 			i++
 		case w == "--":
 			return "", false

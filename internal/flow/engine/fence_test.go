@@ -77,6 +77,19 @@ func TestFenceHookBlocksMergeAndDefaultBranchPush(t *testing.T) {
 		`git push origin main 2>&1`,
 		`git push origin main &>/dev/null`,
 		`git push origin main >log 2>&1 && echo ok`,
+		// 終わりの語を引用符で囲まないヒアドキュメントの本文の中のコマンド置換は、シェルが実行する。
+		"cat > a.md <<EOF\n$(gh pr merge 3)\nEOF",
+		"cat > a.md <<EOF && git status\n`gh pr merge`\nEOF",
+		// 本文をパイプでシェルへ渡す形と、シェルへの `<<<` の文字列。
+		"cat <<'EOF' | bash\ngit push origin main\nEOF",
+		"cat <<EOF | env sh -s\ngh pr merge 3\nEOF",
+		`bash <<< 'git push origin main'`,
+		// 算術式の中の << はヒアドキュメントではない。
+		"echo $((1<<2))\ngit push origin main",
+		"(( x = 1 << 2 ))\ngit push origin main",
+		`bash --rcfile x -c 'git push origin main'`,
+		// パッチの形で始まっても、パッチの全体でなければ調べる。
+		"*** Begin Patch\ngit push origin main",
 	}
 	for _, c := range blocked {
 		if got, _ := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(c)+`}}`), false, ""); !got {
@@ -106,7 +119,7 @@ func TestFenceHookBlocksMergeAndDefaultBranchPush(t *testing.T) {
 		"git commit -F - <<'EOF'\nfix: 柵を直す\n\n`gh pr merge` を止める\nEOF",
 		"gh pr create --title t --body-file - <<'EOF'\n## 手順\n\n1. `gh pr merge 3`\n2. git push origin main\nEOF",
 		"cat > notes.md <<'EOF'\n# メモ\n\n  git push origin main\nEOF",
-		"cat > a.md <<EOF && git status\n`gh pr merge`\nEOF",
+		"cat > a.md <<'EOF' && git status\n`gh pr merge`\n$(git push origin main)\nEOF",
 		"apply_patch <<'PATCH'\n*** Begin Patch\n*** Update File: a.md\n@@\n-old\n+run `gh pr merge 3` and git push origin main\n*** End Patch\nPATCH",
 		"*** Begin Patch\n*** Update File: a.md\n+gh pr merge 3\n*** End Patch",
 		"# git push origin main",
@@ -174,8 +187,8 @@ func TestFenceHookInputShapes(t *testing.T) {
 	}
 }
 
-// 調べるのはシェルの道具（実機の codex-cli 0.172.0 は Bash の名前で渡す）と、tool_name が無い入力だけ。
-// ほかの道具（apply_patch など）は、command が文字列でなくても止めない。
+// コマンドを実行しない道具（apply_patch など）は、command が文字列でなくても止めない。
+// ほかの道具（実機の codex-cli 0.172.0 がシェルの道具に使う Bash・tool_name が無い・空・未知）は調べる。
 func TestFenceHookToolName(t *testing.T) {
 	for in, want := range map[string]bool{
 		`{"tool_name":"Bash","tool_input":{"command":"git push origin main"}}`:          true,
@@ -183,6 +196,8 @@ func TestFenceHookToolName(t *testing.T) {
 		`{"tool_name":"exec_command","tool_input":{"cmd":"gh pr merge 3"}}`:             true,
 		`{"tool_name":"shell","tool_input":{"command":["git","push","origin","main"]}}`: true,
 		`{"tool_input":{"command":"git push origin main"}}`:                             true,
+		`{"tool_name":"","tool_input":{"command":"git push origin main"}}`:              true,
+		`{"tool_name":"unified_exec","tool_input":{"cmd":"git push origin main"}}`:      true,
 		`{"tool_name":"Bash","tool_input":{"command":12}}`:                              true,
 		`{"tool_name":"apply_patch","tool_input":{"command":"git push origin main"}}`:   false,
 		`{"tool_name":"apply_patch","tool_input":{"command":{"patch":"x"}}}`:            false,

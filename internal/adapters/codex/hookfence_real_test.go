@@ -99,6 +99,10 @@ func TestRealCodexFenceStopsTheCommand(t *testing.T) {
 			return shellCall("apply_patch <<'PATCH'\n" + patch + "PATCH\n")(tools)
 		})
 		t.Logf("hook inputs for apply_patch: %s", inputs)
+		// codex-cli 0.172.0 は、シェルから呼ぶ apply_patch にもフックを掛け、Bash の名前でパッチを含むコマンドを渡す。
+		if !strings.Contains(inputs, `"tool_name":"Bash"`) || !strings.Contains(inputs, "Begin Patch") {
+			t.Errorf("the hook did not see the patch: %q", inputs)
+		}
 		got, _ := os.ReadFile(doc)
 		if !strings.Contains(string(got), "gh pr merge 3") {
 			t.Errorf("apply_patch was blocked: %q", got)
