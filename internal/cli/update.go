@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/masanami/flywheel/internal/adapters/github"
@@ -83,7 +84,11 @@ func runUpdate(a Args) (any, error) {
 			return nil, updateCLIError(err)
 		}
 		if !core.HasOldUpdateWorkspaces(ctx, known, current.SchemaVersion) {
-			text += "稼働中のバイナリ・ワークスペースは変更していません。\n"
+			if added := addUpdateGitignoreLines(ctx, a, known); added != "" {
+				text += "稼働中のバイナリ・ストアは変更していません。\n" + added
+			} else {
+				text += "稼働中のバイナリ・ワークスペースは変更していません。\n"
+			}
 			return textOutput{json: result, text: text}, nil
 		}
 		record, restarted, err := migrateManagedOldStores(ctx, a, current)
@@ -94,8 +99,13 @@ func runUpdate(a Args) (any, error) {
 			return nil, updateCLIError(err)
 		}
 		result.ServerRestarted = restarted
+		added := addUpdateGitignoreLines(ctx, a, known)
 		if record == nil {
-			text += "稼働中のバイナリ・ワークスペースは変更していません。\n"
+			if added != "" {
+				text += "稼働中のバイナリ・ストアは変更していません。\n" + added
+			} else {
+				text += "稼働中のバイナリ・ワークスペースは変更していません。\n"
+			}
 			if restarted {
 				text += "Web サーバーを再起動しました。\n"
 			}
@@ -104,6 +114,7 @@ func runUpdate(a Args) (any, error) {
 		result.MigratedStores = true
 		result.BackupDir = record.BackupDir
 		text += fmt.Sprintf("古いストアを移行しました（バイナリは変えていません）。\nバックアップ: %s\n", record.BackupDir)
+		text += added
 		if restarted {
 			text += "Web サーバーを再起動しました。\n"
 		}
@@ -116,6 +127,9 @@ func runUpdate(a Args) (any, error) {
 		}
 		return nil, updateCLIError(err)
 	}
+	for _, w := range record.Warnings {
+		warnUpdate(a, w)
+	}
 	result.Applied = true
 	result.BackupDir = record.BackupDir
 	result.ServerRestarted = restarted
@@ -124,6 +138,26 @@ func runUpdate(a Args) (any, error) {
 		text += "Web サーバーを再起動しました。\n"
 	}
 	return textOutput{json: result, text: text}, nil
+}
+
+// addUpdateGitignoreLines は同じビルドの update で、対象のワークスペースの .flywheel/.gitignore へ足りない行を足し、
+// 足した内容の表示を返す（何も足さなければ空）。失敗は更新を失敗にせず、標準エラーへ警告を出す。
+func addUpdateGitignoreLines(ctx context.Context, a Args, workspaces []core.FleetWorkspace) string {
+	var text strings.Builder
+	for _, r := range core.AddFleetGitignoreLines(ctx, workspaces) {
+		if r.Err != nil {
+			warnUpdate(a, fmt.Sprintf("%s: .flywheel/.gitignore に足りない行を足せませんでした: %v", r.Workspace, r.Err))
+			continue
+		}
+		fmt.Fprintf(&text, "%s の .flywheel/.gitignore へ足した行: %s\n", r.Workspace, strings.Join(r.Added, " "))
+	}
+	return text.String()
+}
+
+func warnUpdate(a Args, message string) {
+	if a.Stderr != nil {
+		_, _ = fmt.Fprintf(a.Stderr, "警告: %s\n", message)
+	}
 }
 
 // commandLeaseError は更新以外のコマンドが共通インストールの排他を取れなかったときの誤り。

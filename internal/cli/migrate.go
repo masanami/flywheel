@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/masanami/flywheel/internal/core"
 	"github.com/masanami/flywheel/internal/view"
@@ -12,6 +13,7 @@ import (
 // 古いストアを黙って移行せず store_too_old で止まる。M1 の IF/API の表（defaultCommands）には載せず、
 // flow と同じく別の登録に置く。更新（`flywheel update`）は、排他を持ったまま新しいバイナリのこのコマンドを
 // 呼んで移行する（排他の FD を子へ渡す。cli.go）。
+// 移行が要らないストアでも、.flywheel/.gitignore の足りない行は足す。
 func migrateCommands() []Command {
 	return []Command{{Path: []string{"migrate"}, Run: runMigrate}}
 }
@@ -27,9 +29,12 @@ func runMigrate(a Args) (any, error) {
 	if err != nil {
 		return nil, mapCoreErr(err)
 	}
-	text := fmt.Sprintf("ストアは最新のスキーマ（版 %d）です。何も変えていません: %s\n", res.ToVersion, res.Workspace)
+	text := fmt.Sprintf("ストアは最新のスキーマ（版 %d）です。ストアは変えていません: %s\n", res.ToVersion, res.Workspace)
 	if res.Backup != "" {
 		text = fmt.Sprintf("ストアを版 %d から版 %d へ移行しました: %s\n移行前の控え: %s\n", res.FromVersion, res.ToVersion, res.Workspace, res.Backup)
+	}
+	if len(res.GitignoreAdded) > 0 {
+		text += fmt.Sprintf(".flywheel/.gitignore へ足した行: %s\n", strings.Join(res.GitignoreAdded, " "))
 	}
 	return textOutput{
 		json: view.MigrateResponse{Backup: res.Backup, FromVersion: res.FromVersion, ToVersion: res.ToVersion, Workspace: res.Workspace},

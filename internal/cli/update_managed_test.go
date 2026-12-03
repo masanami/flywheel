@@ -219,6 +219,22 @@ esac
 		t.Fatal(err)
 	}
 	_ = s.Close()
+	// served は移行の要らないストア。更新は、それにも .gitignore の足りない行を足す。
+	servedIgnore := filepath.Join(served, ".flywheel", ".gitignore")
+	dropIgnoreLines := func() {
+		t.Helper()
+		if err := os.WriteFile(servedIgnore, []byte("mine\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkIgnoreLines := func(what string) {
+		t.Helper()
+		data, err := os.ReadFile(servedIgnore)
+		if err != nil || !strings.HasPrefix(string(data), "mine\n") || !strings.Contains(string(data), "\nflow/\n") {
+			t.Fatalf("%s: .gitignore = %q, %v", what, data, err)
+		}
+	}
+	dropIgnoreLines()
 	out, errorOut, err := run("update", "--json")
 	if err != nil {
 		t.Fatalf("apply: %v stdout=%s stderr=%s", err, out, errorOut)
@@ -228,6 +244,7 @@ esac
 		t.Fatalf("apply response: %s: %v", out, err)
 	}
 	checkHTTP()
+	checkIgnoreLines("release update")
 	if err := cmd.Process.Signal(syscall.Signal(0)); err != nil {
 		t.Fatalf("original server PID no longer exists: %v", err)
 	}
@@ -284,6 +301,7 @@ esac
 	if err := os.WriteFile(filepath.Join(config, "fleet.json"), []byte(fleet), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	dropIgnoreLines()
 	out, errorOut, err = run("update", "--json")
 	if err != nil {
 		t.Fatalf("same-build repair: %v stdout=%s stderr=%s", err, out, errorOut)
@@ -295,12 +313,15 @@ esac
 	if coretest.InspectUpdateSchema(t, filepath.Join(added, ".flywheel", "flywheel.db")) != schema {
 		t.Fatal("same-build update did not migrate the old store")
 	}
+	checkIgnoreLines("same-build repair")
 	checkHTTP()
-	// Nothing left to migrate: the same-build update changes nothing.
+	// Nothing left to migrate: the same-build update only adds missing .gitignore lines.
+	dropIgnoreLines()
 	out, errorOut, err = run("update", "--json")
 	if err != nil || bytes.Contains(out, []byte(`"migrated_stores"`)) || bytes.Contains(out, []byte(`"server_restarted"`)) {
 		t.Fatalf("idle same-build update: %v stdout=%s stderr=%s", err, out, errorOut)
 	}
+	checkIgnoreLines("idle same-build update")
 
 	// Retirement is explicit and cannot run while the server holds a lease.
 	if _, _, err := run("update", "--forget-workspace", extra); err == nil {

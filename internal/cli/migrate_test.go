@@ -118,6 +118,9 @@ func TestMigrate_BacksUpBeforeMigrating(t *testing.T) {
 	if data, err := os.ReadFile(gitignore); err != nil || !strings.HasPrefix(string(data), oldGitignore) || !strings.Contains(string(data), "\nmigration-backup/\n") {
 		t.Fatalf(".gitignore = %q, %v; want the old lines plus migration-backup/", data, err)
 	}
+	if data, err := os.ReadFile(gitignore); err != nil || !strings.Contains(string(data), "\nflow/\n") {
+		t.Fatalf(".gitignore = %q, %v; want every missing init line", data, err)
+	}
 	// 移行済みなら控えを取らず、何も変えない。
 	code, stdout, stderr = runCLIForMigrateTest(t, "migrate", "--workspace", dir, "--json")
 	if code != 0 || !strings.Contains(stdout, `"backup":""`) {

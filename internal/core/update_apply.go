@@ -29,6 +29,8 @@ type InstalledUpdate struct {
 	TargetSchema   int                     `json:"target_schema"`
 	TargetTag      string                  `json:"target_tag"`
 	Workspaces     []UpdateWorkspaceBackup `json:"workspaces"`
+	// Warnings are failures after the update succeeded that did not undo it.
+	Warnings []string `json:"-"`
 }
 
 // PreparedInstalledUpdate holds a verified candidate in a private staging
@@ -208,6 +210,7 @@ func (l *InstallationLease) ApplyPreparedUpdate(ctx context.Context, p *Prepared
 		}
 		return record, errors.Join(err, durabilityErr)
 	}
+	record.Warnings = l.addGitignoreLinesWithNewBinary(ctx, record)
 	if durabilityErr != nil {
 		return record, fmt.Errorf("binary replaced but could not confirm durability: %w", durabilityErr)
 	}
@@ -443,6 +446,24 @@ func (l *InstallationLease) migrateOrRollback(ctx context.Context, record *Insta
 	}
 	return fmt.Errorf("store migration failed (%s) and the rollback failed: %w\n%s",
 		strings.Join(failures, "; "), errors.Join(restoreErrs...), manualRecovery(record, restoreBinary))
+}
+
+// addGitignoreLinesWithNewBinary runs the new executable's explicit migrate
+// on every workspace, including those whose store needed no migration, so that
+// each gets the .gitignore lines the new build knows (this process is still the
+// old build). Failures do not undo the update; they are returned as warnings.
+func (l *InstallationLease) addGitignoreLinesWithNewBinary(ctx context.Context, record *InstalledUpdate) []string {
+	home, _ := os.UserHomeDir()
+	var warnings []string
+	for _, ws := range record.Workspaces {
+		if ws.Workspace == "" {
+			continue
+		}
+		if err := runUpdateMigration(ctx, record.Executable, ws.Workspace, home, l.file); err != nil {
+			warnings = append(warnings, fmt.Sprintf("%s: could not add the missing .gitignore lines: %v", ws.Workspace, err))
+		}
+	}
+	return warnings
 }
 
 // manualRecovery describes how to restore by hand while Flywheel is stopped.

@@ -308,6 +308,8 @@ type MigrateResult struct {
 	FromVersion int
 	ToVersion   int
 	Backup      string
+	// GitignoreAdded は移行の後に .flywheel/.gitignore へ足した行（控えの前に足す migration-backup/ は含まない）。
+	GitignoreAdded []string
 }
 
 // migrationBackupDirName はワークスペースの .flywheel の下で、明示の移行の前に取る控えの置き場。
@@ -319,7 +321,8 @@ const migrationBackupDirName = "migration-backup"
 // 移行が要るときは、先に更新と同じ方式（読み取り専用で開いた VACUUM INTO）で控えを
 // <workspace>/.flywheel/migration-backup/ の下へ取り、その後に移行する。
 // ストアが無い・スキーマが無ければ ErrStoreNotFound、新しすぎれば ErrStoreTooNew を返し、
-// どちらもファイルを変えない。移行済みなら何も変えない。
+// どちらもファイルを変えない。移行済みならストアは変えない。
+// 成功する回は、移行の要否に関わらず .flywheel/.gitignore へ足りない行を足す（AddMissingGitignoreLines）。
 func MigrateWorkspace(ctx context.Context, workspaceDir string) (*MigrateResult, error) {
 	return MigrateWorkspaceUnderLease(ctx, workspaceDir, nil)
 }
@@ -378,6 +381,20 @@ func MigrateWorkspaceUnderLease(ctx context.Context, workspaceDir string, lease 
 		}
 		return nil, wrapStoreErr(err)
 	}
+	migrated := from < latest
+	added, err := AddMissingGitignoreLines(base)
+	// 更新の子が移行した回の失敗は返さない（返すと更新全体が巻き戻る）。更新はその後にもう一度
+	// 呼び（addGitignoreLinesWithNewBinary）、移行の要らないその回の失敗を警告にする。
+	if err != nil && (!migrated || !lease.HeldByUpdate()) {
+		switch {
+		case result.Backup != "":
+			return nil, fmt.Errorf("the store was migrated (the store before the migration is backed up at %s) but .gitignore was not updated: %w", result.Backup, err)
+		case migrated:
+			return nil, fmt.Errorf("the store was migrated but .gitignore was not updated: %w", err)
+		}
+		return nil, err
+	}
+	result.GitignoreAdded = added
 	return result, nil
 }
 
