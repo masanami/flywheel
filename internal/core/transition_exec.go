@@ -305,6 +305,12 @@ func (s *Store) transitionInTx(ctx context.Context, tx *sql.Tx, rec *activityRec
 	if err := apply(ctx, tc); err != nil {
 		return nil, err
 	}
+	// 完了になる課題の、閉じていない保留（回答済みを含む）を閉じる（取り下げは applyWithdrawal が閉じる）。
+	if target == StatusDone {
+		if err := closeHoldsOfSettledChallenge(ctx, tc); err != nil {
+			return nil, err
+		}
+	}
 	// 保留を閉じる遷移（T12・T20）は、ほかの開いている保留が残っていれば、保留の戻り先ではなく人間対応待ちのまま（版は進める）。
 	// 残りは、閉じる書き込み（apply）の後に、同じ書き込みの中で数える。
 	if tr.Target.ReturnToPrecedingHoldStatus && target != StatusAwaitingHuman {

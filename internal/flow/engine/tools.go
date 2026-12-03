@@ -81,11 +81,31 @@ func envWithout(env []string, name string) []string {
 	return out
 }
 
-// claudeEnv は claude の子の環境: 親の環境の目印を外し、DelegatedRun があれば足す。
+// claudeEnv は claude の子の環境: 親の環境の目印と effort の変数を外し、DelegatedRun があれば足す。
 func (e *Engine) claudeEnv() []string {
 	env := envWithout(envWithout(os.Environ(), DelegatedRunEnv), workspaceQualityGateEnv)
+	env = envWithout(envWithout(env, EffortEnv), SubagentEffortEnv) // 親の effort の値を子へ持ち込まない（Codex のステップを含む。#1279）
 	if e.DelegatedRun != "" {
 		env = append(env, DelegatedRunEnv+"="+e.DelegatedRun)
+	}
+	return env
+}
+
+// EffortEnv は Claude Code が effort を決めるときに、--effort・スキルの effort・エージェントの定義の effort より先に読む環境変数の名前。
+const EffortEnv = "CLAUDE_CODE_EFFORT_LEVEL"
+
+// SubagentEffortEnv は Claude Code がサブエージェントの effort を決めるときに読む環境変数の名前。
+const SubagentEffortEnv = "CLAUDE_CODE_SUBAGENT_EFFORT"
+
+// effortEnv は llm ステップの claude の子の環境の effort の変数を整える（#1279）。
+//   - 親の環境の EffortEnv・SubagentEffortEnv は、どのステップでも外す（親の値で --effort・エージェントの定義の effort が上書きされないように）。
+//   - 定義で pin_effort: true を書いたステップ（実装と直しの本体）だけ: EffortEnv に定義の値を入れる。
+//     スキルの effort（/quality-check の low）が後のターンに残ることを防ぎ、ステップの中で起動するサブエージェントやスキルも定義の値で走らせるため。
+//   - 印の無いステップ: 入れない（その中で起動するレビュアーなどには、エージェントやスキルの定義の effort を使わせる）。
+func effortEnv(env []string, step *workflow.Step, effort string) []string {
+	env = envWithout(envWithout(env, EffortEnv), SubagentEffortEnv)
+	if step.PinEffort && effort != "" {
+		env = append(env, EffortEnv+"="+effort)
 	}
 	return env
 }

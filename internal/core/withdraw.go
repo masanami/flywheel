@@ -25,6 +25,15 @@ type WithdrawPreview struct {
 	RejectedOperations []IrreversibleOperation
 	// ClosedHold は取り下げと同時に回答なしで閉じる開いている保留の問い。無ければ nil。
 	ClosedHold *string
+	// ClosedHolds は取り下げと同時に閉じる保留のすべて（閉じていない保留。回答済みのものを含む。ID 昇順）。
+	ClosedHolds []WithdrawClosedHold
+}
+
+// WithdrawClosedHold は取り下げと同時に閉じる保留 1 件（要約に出す）。
+type WithdrawClosedHold struct {
+	HoldID   string
+	Question string
+	Answered bool // 回答済みで閉じていない保留なら真
 }
 
 // WithdrawRequest は ExecuteWithdraw の入力（②）。
@@ -205,7 +214,12 @@ func (s *Store) PrepareWithdraw(ctx context.Context, id string, reason string) (
 				return err
 			}
 		}
+		closing, err := loadHoldsToClose(ctx, tx, cid)
+		if err != nil {
+			return err
+		}
 		preview = WithdrawPreview{
+			ClosedHolds:        closing,
 			ChallengeID:        current.ID,
 			Title:              current.Title,
 			Status:             current.Status,
@@ -269,13 +283,9 @@ func applyWithdrawal(ctx context.Context, tc *transitionCtx, reason string, att 
 	if err := rejectOperationsForWithdrawal(ctx, tc, reason, att); err != nil {
 		return "", err
 	}
-	// 開いている保留は人間対応待ちの課題にだけある。要約（①）が見せる範囲と揃える。
-	if tc.current.Status == StatusAwaitingHuman {
-		if _, err := tc.tx.ExecContext(ctx,
-			`UPDATE hold SET closed_at = ? WHERE challenge_id = ? AND answer IS NULL AND closed_at IS NULL`,
-			tc.nowStr, tc.id); err != nil {
-			return "", err
-		}
+	// 開いている保留（回答済みで閉じていないものを含む）を、理由を付けて閉じる。
+	if err := closeHoldsOfSettledChallenge(ctx, tc); err != nil {
+		return "", err
 	}
 	evidence, err := releaseSliceSplitHold(ctx, tc)
 	if err != nil {
@@ -345,4 +355,29 @@ func rejectOperationsForWithdrawal(ctx context.Context, tc *transitionCtx, reaso
 		}
 	}
 	return nil
+}
+
+// loadHoldsToClose は課題の閉じていない保留（回答済みを含む）を ID 昇順で返す（closeHoldsOfSettledChallenge が閉じる範囲と同じ）。
+func loadHoldsToClose(ctx context.Context, tx *sql.Tx, cid int64) ([]WithdrawClosedHold, error) {
+	rows, err := tx.QueryContext(ctx,
+		`SELECT id, question, answer IS NOT NULL FROM hold WHERE challenge_id = ? AND closed_at IS NULL ORDER BY id ASC`, cid)
+	if err != nil {
+		return nil, err
+	}
+	var out []WithdrawClosedHold
+	for rows.Next() {
+		var id int64
+		var h WithdrawClosedHold
+		if err := rows.Scan(&id, &h.Question, &h.Answered); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		h.HoldID = formatHoldID(id)
+		out = append(out, h)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
+	return out, rows.Close()
 }

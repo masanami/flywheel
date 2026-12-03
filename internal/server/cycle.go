@@ -237,7 +237,8 @@ func decideAndStartCycle(ctx context.Context, st *core.Store, trigger string, no
 	return startDecidedCycle(st.Workspace(), trigger, start)
 }
 
-// decideCycleStart は、始めるかどうかの判定だけを行う（読み取りだけ。子は起動しない）。始めてよいときは started を返す。
+// decideCycleStart は、始めるかどうかの判定だけを行う（子は起動しない）。始めてよいときは started を返す。
+// 判定はストアの状態を読んで決め、書くのは core の ReadCycleStatus が止まった周を中断で閉じることだけ（対象が無ければ書かない）。
 func decideCycleStart(ctx context.Context, st *core.Store, noCycle bool) core.CycleStartReason {
 	if noCycle {
 		return core.CycleStartDisabled

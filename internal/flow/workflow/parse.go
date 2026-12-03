@@ -76,7 +76,7 @@ type kindSpec struct {
 // 種類を足すときは、ここと engine の実行器の両方に足す。
 var kinds = map[string]kindSpec{
 	"command": {keys: []string{"kind", "description", "run", "with", "output", "outcome_field", "exit", "timeout", "on"}},
-	"llm":     {keys: []string{"kind", "description", "prompt", "agent", "engine", "model", "effort", "session", "add_dirs", "tools", "with", "output", "budget_usd", "timeout", "on"}},
+	"llm":     {keys: []string{"kind", "description", "prompt", "agent", "engine", "model", "effort", "pin_effort", "session", "add_dirs", "tools", "with", "output", "budget_usd", "timeout", "on"}},
 	"gate":    {keys: []string{"kind", "description", "type", "decider", "requested_action", "inputs", "observe", "contract_kind", "refresh", "with", "on"}},
 	// select は参照 1 つの enum 値をそのまま outcome にする（副作用なし）。with・output は持たない。
 	"select": {keys: []string{"kind", "description", "value", "on"}},
@@ -635,11 +635,11 @@ func (p *parser) step(id string, knode, n *yaml.Node) *Step {
 		return nil
 	}
 	for _, f := range fields {
-		if (f.key == "model" || f.key == "effort") && s.Kind != "llm" {
+		if (f.key == "model" || f.key == "effort" || f.key == "pin_effort") && s.Kind != "llm" {
 			p.errf(f.knode, "%s: %s is only allowed on an llm step (kind is %s)", what, f.key, s.Kind)
 		}
 	}
-	p.allowKeys(withoutKey(withoutKey(fields, "model", s.Kind != "llm"), "effort", s.Kind != "llm"), what, spec.keys...)
+	p.allowKeys(withoutKey(withoutKey(withoutKey(fields, "model", s.Kind != "llm"), "effort", s.Kind != "llm"), "pin_effort", s.Kind != "llm"), what, spec.keys...)
 	var onNode *yaml.Node
 	for _, f := range fields {
 		fw := what + "." + f.key
@@ -682,6 +682,8 @@ func (p *parser) step(id string, knode, n *yaml.Node) *Step {
 			if s.Kind == "llm" {
 				s.Effort, _ = p.effortRef(f.val, fw)
 			}
+		case "pin_effort":
+			s.PinEffort, _ = p.boolean(f.val, fw)
 		case "add_dirs":
 			s.AddDirs = p.valueList(f.val, fw)
 		case "tools":

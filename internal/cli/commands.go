@@ -547,7 +547,7 @@ func defaultCommands() []Command {
 			Run:           runCycle,
 		},
 		{
-			// docs/features/core-redesign.md §走っているサイクルを見る・止める（S4a）。読み取りだけ。本人確認は求めない。
+			// docs/features/core-redesign.md §走っているサイクルを見る・止める（S4a）。状態を読む（止まった周があれば core が中断で閉じる。作業ログには載せない）。本人確認は求めない。
 			Path:          []string{"cycle", "status"},
 			RequiresStore: true,
 			Run:           runCycleStatus,

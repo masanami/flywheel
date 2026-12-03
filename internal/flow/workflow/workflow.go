@@ -301,7 +301,11 @@ type Step struct {
 	// Model は model: $models.<名前> の <名前>（モデルの変数。書かなければ空で、claude に --model を渡さない）。
 	Model string
 	// Effort は effort: $efforts.<名前> の <名前>（effort の変数。書かなければ空で、claude に --effort を渡さない）。
-	Effort      string
+	Effort string
+	// PinEffort は pin_effort: true（#1279）。Claude のステップで effort を指すときだけ書ける。
+	// true なら claude の子の環境の CLAUDE_CODE_EFFORT_LEVEL に effort の値を入れ、スキルやサブエージェントの後もその値で走らせる。
+	// 書かなければ入れない（レビュアーなどを起動するステップは、エージェントやスキルの定義の effort に任せる）。
+	PinEffort   bool
 	Session     string  // new | continue
 	SessionFrom string  // continue:<step> の <step>
 	BudgetUSD   float64 // --max-budget-usd の上限（残予算と小さいほうを付与する）
