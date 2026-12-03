@@ -104,6 +104,18 @@ func TestFenceHookBlocksMergeAndDefaultBranchPush(t *testing.T) {
 		// パイプの先は最後までたどる。
 		"cat <<'EOF' | tee /dev/null | bash\ngit push origin main\nEOF",
 		"cat <<'EOF' | tee /dev/null | cat | sh -s\ngh pr merge 3\nEOF",
+		// グループ・プロセス置換の後ろの | も、中のコマンドからつながる。
+		"(cat <<'EOF'\ngit push origin main\nEOF\n) | bash",
+		"{ cat <<'EOF'\ngit push origin main\nEOF\n} | bash",
+		"cat <(cat <<'EOF'\ngit push origin main\nEOF\n) | bash",
+		// 二重引用符の中のコマンド置換も実行される。出力がシェルへ渡るなら置換の中の本文も調べる。
+		`echo "$(gh pr merge 3)"`,
+		`x="$(git push origin main)"`,
+		"bash <<< \"$(cat <<'EOF'\ngit push origin main\nEOF\n)\"",
+		"echo \"$(cat <<'EOF'\ngit push origin main\nEOF\n)\" | bash",
+		"source <(cat <<'EOF'\ngit push origin main\nEOF\n)",
+		// 二重引用符の中のバッククォートは外側のシェルが実行する。
+		"bash -lc \"git commit -F - <<'EOF'\n`gh pr merge 3`\nEOF\"",
 	}
 	for _, c := range blocked {
 		if got, _ := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(c)+`}}`), false, ""); !got {
@@ -147,10 +159,34 @@ func TestFenceHookBlocksMergeAndDefaultBranchPush(t *testing.T) {
 		"cat <<'EOF' | tee /dev/null | wc -l\ngit push origin main\nEOF",
 		// プロセス置換をシェル以外が読むなら、本文はデータのまま。
 		"diff a <(cat <<'EOF'\ngit push origin main\nEOF\n)",
+		// -c・eval の中でも、コマンド置換の外でほかのコマンドが受ける本文はデータのまま。
+		"bash -lc \"gh pr create --body-file - <<'EOF'\n手順:\ngit push origin main\nEOF\"",
+		"eval \"cat > notes.md <<'X'\ngh pr merge 1\nX\"",
+		// プロセス置換の効く範囲はその中だけ。
+		"bash <(echo true); git commit -F - <<'EOF'\ngit push origin main\nEOF",
+		"sh <(echo hi)\ncat > notes.md <<'EOF'\ngit push origin main\nEOF",
+		// . と source が標準入力でなくファイルを読むなら、本文はデータのまま。
+		"source ./x.sh <<'EOF'\ngit push origin main\nEOF",
+		"(cat > notes.md <<'EOF'\ngit push origin main\nEOF\n) | wc -l",
 	}
 	for _, c := range allowed {
 		if got, why := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(c)+`}}`), false, ""); got {
 			t.Errorf("blocked: %q (%s)", c, why)
+		}
+	}
+}
+
+// 引数の配列（外側のシェルを介さない）の -c の中身では、コマンド置換の外でほかのコマンドが受ける本文はデータのまま。
+// 置換の中のヒアドキュメントの本文は、置換の出力が -c のスクリプトになるので調べる。
+func TestFenceHookArrayNestedScript(t *testing.T) {
+	for script, want := range map[string]bool{
+		"git commit -F - <<'EOF'\nfix: x\n\n- `gh pr merge` を禁じる\ngit push origin main\nEOF": false,
+		"$(cat <<'EOF'\ngit push origin main\nEOF\n)":                                        true,
+		"eval \"$(cat <<'EOF'\ngh pr merge 3\nEOF\n)\"":                                      true,
+	} {
+		in, _ := json.Marshal(map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": []string{"bash", "-lc", script}}})
+		if got, why := FenceHook(in, false, ""); got != want {
+			t.Errorf("%q: blocked=%v (%s), want %v", script, got, why, want)
 		}
 	}
 }

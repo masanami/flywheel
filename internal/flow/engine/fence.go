@@ -129,7 +129,7 @@ func commandText(raw json.RawMessage) (string, error) {
 // FenceBlocked は、コマンド（シェルの 1 行）の中に rules（`Bash(<前方一致>:*)` か `Bash(<ワイルドカード>)` の形）に当たる
 // コマンドがあるか。当たった規則を返す。
 func FenceBlocked(command string, rules []string) (string, bool) {
-	return fenceBlocked(command, rules, 0, false)
+	return fenceBlocked(command, rules, 0, false, false)
 }
 
 const fenceMaxDepth = 4
@@ -138,53 +138,77 @@ const fenceMaxDepth = 4
 var shells = map[string]bool{"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true}
 
 // readsScript は、標準入力（ヒアドキュメントの本文・パイプ・プロセス置換）をスクリプトとして実行しうるコマンドか。
-// シェル（shells）と、`. /dev/stdin`・`source /dev/stdin` の `.`・`source`。
+// シェル（shells）と、`. /dev/stdin`・`source /dev/stdin`（引数がプロセス置換だけの `source <(…)` も）の `.`・`source`。
 func readsScript(words []string) bool {
-	return shells[path.Base(words[0])] || words[0] == "." || words[0] == "source"
+	if words[0] == "." || words[0] == "source" {
+		return len(words) == 1 || stdinPaths[words[1]]
+	}
+	return shells[path.Base(words[0])]
 }
 
-// fenceBlocked は command の中の各コマンドを rules に当てる。allBodies が真なら（`bash -c "…"`・`eval "…"` の中身を調べる段）、
-// ヒアドキュメントの本文を受けるコマンドに関わらず、本文をすべてスクリプトとして調べる（`bash -c "$(cat <<'EOF' … EOF)"` の本文は
-// 外側のシェルがスクリプトとして実行する）。
-func fenceBlocked(command string, rules []string, depth int, allBodies bool) (string, bool) {
+// stdinPaths は、標準入力を指すパス。
+var stdinPaths = map[string]bool{"/dev/stdin": true, "/dev/fd/0": true, "/proc/self/fd/0": true}
+
+// fenceBlocked は command の中の各コマンドを rules に当てる。allBodies が真なら、ヒアドキュメントの本文を受けるコマンドに関わらず、
+// 本文をすべてスクリプトとして調べる。真で呼ぶのは、出力がスクリプトとして実行されるコマンド置換の中身を調べる段
+// （`bash -c "$(cat <<'EOF' … EOF)"`・`eval "$(…)"`・`bash <<< "$(…)"`・`echo "$(…)" | bash` の `$(…)` の中）だけ。
+// substBodies が真なら（-c・eval の中身を調べる段）、中身の中のコマンド置換（`$(…)`）の中のコマンドが受ける本文をすべて調べる
+// （置換の出力が外側のシェルのスクリプトになる）。置換の外でほかのコマンドが受ける本文はデータのまま。
+func fenceBlocked(command string, rules []string, depth int, allBodies, substBodies bool) (string, bool) {
 	cmds := splitCommands(command)
-	procToShell := false // シェルがプロセス置換（`sh <(…)`）の出力をスクリプトとして読む。以降のコマンドの本文はスクリプトとして調べる
 	for i, c := range cmds {
 		words := stripLauncher(c.words)
 		if len(words) == 0 {
+			// `x="$(git push origin main)"` の代入だけのコマンドでも、置換は実行される。
+			for _, sub := range c.quotedSubs {
+				if depth < fenceMaxDepth {
+					if rule, hit := fenceBlocked(sub, rules, depth+1, false, false); hit {
+						return rule, true
+					}
+				}
+			}
 			continue
 		}
 		// bash -c '…'・eval '…' の中身と、シェルが受けるヒアドキュメントの本文も調べる。ほかのコマンドが受ける本文はデータとして飛ばす。
 		if depth < fenceMaxDepth {
 			type nested struct {
-				script    string
-				allBodies bool
+				script                 string
+				allBodies, substBodies bool
 			}
 			var scripts []nested
-			if script, ok := nestedScript(words); ok {
-				scripts = append(scripts, nested{script, true})
+			// 出力をシェルが読む（本文を受けるのがシェル〔`. /dev/stdin` を含む〕・パイプの先〔グループの後ろの `|` も最後までたどる〕にシェルがある・
+			// シェルが読むプロセス置換の中にある）。
+			toShell := readsScript(words) || pipelineToShell(cmds, i) || inShellProcSubst(cmds, c)
+			script, isNested := nestedScript(words)
+			if isNested {
+				// -c・eval の中身はスクリプト。中身の中のコマンド置換の出力もスクリプトになる。
+				scripts = append(scripts, nested{script, false, true})
 			}
-			// 本文を受けるのがシェル（`.`・`source` を含む）か、本文をパイプでシェルへ渡す（`cat <<EOF | tee x | bash`。パイプの先は最後までたどる）か、
-			// シェルがプロセス置換の出力を読むか、-c・eval の中身を調べる段なら本文の全体を、
+			// 二重引用符の中のコマンド置換（`echo "$(…)"`）も実行される。出力がシェルへ渡る（-c・eval の引数を含む）なら、置換の中の本文もすべて調べる。
+			for _, sub := range c.quotedSubs {
+				scripts = append(scripts, nested{sub, toShell || isNested, false})
+			}
+			// シェルが受ける本文（allBodies の段では、どのコマンドが受ける本文も）は全体を、
 			// そうでなくても終わりの語を引用符で囲まないヒアドキュメントは、本文の中のコマンド置換（`$(…)`・バッククォート）を調べる。
-			toShell := allBodies || procToShell || readsScript(words) || pipelineToShell(cmds, i)
 			for _, h := range c.heredocs {
-				if toShell {
-					scripts = append(scripts, nested{h.body, allBodies})
+				if allBodies || toShell || (substBodies && c.inCmdSubst) {
+					scripts = append(scripts, nested{h.body, false, false})
+					if toShell { // `bash <<< "$(cat <<'EOF' …)"` の置換の出力もスクリプトになる
+						for _, sub := range substitutions(h.body) {
+							scripts = append(scripts, nested{sub, true, false})
+						}
+					}
 				} else if !h.quoted {
 					for _, sub := range substitutions(h.body) {
-						scripts = append(scripts, nested{sub, allBodies})
+						scripts = append(scripts, nested{sub, false, false})
 					}
 				}
 			}
 			for _, n := range scripts {
-				if rule, hit := fenceBlocked(n.script, rules, depth+1, n.allBodies); hit {
+				if rule, hit := fenceBlocked(n.script, rules, depth+1, n.allBodies, n.substBodies); hit {
 					return rule, true
 				}
 			}
-		}
-		if c.procSubst && pipesToShell(c.words) {
-			procToShell = true
 		}
 		line := strings.Join(foldGlobalOptions(words), " ")
 		for _, rule := range rules {
@@ -229,14 +253,30 @@ func wildcardMatch(pattern, s string) bool {
 	return strings.HasSuffix(s, last) && len(s) >= len(last)
 }
 
-// pipelineToShell は、cmds[i] から `|` でつながる先のコマンド（最後までたどる）に、シェルとして読むものがあるか。
+// pipelineToShell は、cmds[i] から `|` でつながる先のコマンド（最後までたどる。`( … ) | bash`・`{ …; } | bash` のように
+// グループの後ろの `|` は、グループの中のコマンドからつながる）に、シェルとして読むものがあるか。
 func pipelineToShell(cmds []simpleCommand, i int) bool {
-	for j := i; j+1 < len(cmds) && cmds[j].pipe; j++ {
-		if pipesToShell(cmds[j+1].words) {
+	for j, seen := i, 0; seen <= len(cmds); seen++ {
+		var next int
+		switch {
+		case cmds[j].pipe && j+1 < len(cmds):
+			next = j + 1
+		case cmds[j].groupPipeTo > 0 && cmds[j].groupPipeTo-1 < len(cmds):
+			next = cmds[j].groupPipeTo - 1
+		default:
+			return false
+		}
+		if pipesToShell(cmds[next].words) {
 			return true
 		}
+		j = next
 	}
 	return false
+}
+
+// inShellProcSubst は、c がシェルの読むプロセス置換（`sh <(…)` の `…`）の中のコマンドか。
+func inShellProcSubst(cmds []simpleCommand, c simpleCommand) bool {
+	return c.inProcOf > 0 && pipesToShell(cmds[c.inProcOf-1].words)
 }
 
 // pipesToShell は、パイプの先のコマンドがシェル（`bash`・`sh -s`・`. /dev/stdin` など。`-c` の無いもの）か。
@@ -287,11 +327,18 @@ type heredoc struct {
 
 // simpleCommand は単純なコマンド 1 つ: 語の列と、そのコマンドが受けるヒアドキュメントの本文。pipe は `|` で次のコマンドへつなぐか。
 // procSubst はプロセス置換（`<(…)`・`>(…)`）を受けて閉じたか（中身は後に続くコマンドとして読む）。
+// groupPipeTo は、c を含むグループ（`( … )`・`{ …; }`）の出力を `|` で受けるコマンドの添字 + 1（無ければ 0）。
+// inProcOf は、c を中に含むプロセス置換を受けたコマンドの添字 + 1（無ければ 0）。quotedSubs は二重引用符の中のコマンド置換の中身。
+// inCmdSubst は、c が引用符の外のコマンド置換（`$(…)`）の中にあるか。
 type simpleCommand struct {
-	words     []string
-	heredocs  []heredoc
-	pipe      bool
-	procSubst bool
+	words       []string
+	heredocs    []heredoc
+	quotedSubs  []string
+	pipe        bool
+	procSubst   bool
+	groupPipeTo int
+	inProcOf    int
+	inCmdSubst  bool
 }
 
 type pendingHeredoc struct {
@@ -311,8 +358,12 @@ func splitCommands(s string) []simpleCommand {
 	var heredocs []heredoc
 	var pending []pendingHeredoc // このコマンドの行で始まり、まだ本文を読んでいないヒアドキュメント
 	var cur strings.Builder
+	var quotedSubs []string
 	inWord, skipNext, hereString, procSubst := false, false, false, false
-	arith := 0 // 開いている算術式 `((`…`))` の数（中の `<<`・`>` はリダイレクトではない）
+	var groups []int           // 開いているグループの、最初のコマンドの添字（out の中）
+	var groupSubst []bool      // groups の各グループが `$(…)` か
+	lastGroup := [2]int{-1, 0} // 閉じた直後の `( … )` の [最初, 終わり)。後ろの `|` をグループの中のコマンドへつなぐ
+	arith := 0                 // 開いている算術式 `((`…`))` の数（中の `<<`・`>` はリダイレクトではない）
 	endWord := func() {
 		if inWord {
 			if hereString {
@@ -331,15 +382,38 @@ func splitCommands(s string) []simpleCommand {
 	endCommand := func(pipe bool) {
 		endWord()
 		skipNext, hereString = false, false
-		if len(words) > 0 || len(pending) > 0 || len(heredocs) > 0 {
+		markGroup := func(start, end, to int) {
+			for k := max(start, 0); k < end && k < len(out); k++ {
+				if out[k].groupPipeTo == 0 {
+					out[k].groupPipeTo = to + 1
+				}
+			}
+		}
+		if len(words) > 0 || len(pending) > 0 || len(heredocs) > 0 || len(quotedSubs) > 0 {
 			for _, h := range pending {
 				h.owner = len(out)
 				lineHeredocs = append(lineHeredocs, h)
 			}
 			pending = nil
-			out = append(out, simpleCommand{words: words, heredocs: heredocs, pipe: pipe, procSubst: procSubst})
+			idx := len(out)
+			if len(words) > 0 && words[0] == "{" {
+				groups = append(groups, idx)
+				groupSubst = append(groupSubst, false)
+			}
+			out = append(out, simpleCommand{words: words, heredocs: heredocs, quotedSubs: quotedSubs, pipe: pipe, procSubst: procSubst})
+			if len(words) > 0 && words[0] == "}" && len(groups) > 0 {
+				start := groups[len(groups)-1]
+				groups, groupSubst = groups[:len(groups)-1], groupSubst[:len(groupSubst)-1]
+				if pipe {
+					markGroup(start, idx, idx+1)
+				}
+			}
+			lastGroup = [2]int{-1, 0}
+		} else if pipe && lastGroup[0] >= 0 {
+			markGroup(lastGroup[0], lastGroup[1], len(out))
+			lastGroup = [2]int{-1, 0}
 		}
-		words, heredocs, procSubst = nil, nil, false
+		words, heredocs, quotedSubs, procSubst = nil, nil, nil, false
 	}
 	rs := []rune(s)
 	// readBodies は改行の直後（i は改行の位置）から、行のヒアドキュメントの本文を順に読み、最後に読んだ位置を返す。
@@ -438,12 +512,15 @@ func splitCommands(s string) []simpleCommand {
 			}
 		case '"':
 			inWord = true
+			var q strings.Builder
 			for i++; i < len(rs) && rs[i] != '"'; i++ {
 				if rs[i] == '\\' && i+1 < len(rs) && strings.ContainsRune("\"\\$`", rs[i+1]) {
 					i++
 				}
 				cur.WriteRune(rs[i])
+				q.WriteRune(rs[i])
 			}
+			quotedSubs = append(quotedSubs, substitutions(q.String())...)
 		case '\\':
 			if i+1 < len(rs) {
 				i++
@@ -492,14 +569,39 @@ func splitCommands(s string) []simpleCommand {
 			if i+1 < len(rs) && rs[i+1] == '(' {
 				arith++
 				i++
+				endCommand(false)
+				continue
 			}
 			endCommand(false)
+			groups = append(groups, len(out))
+			groupSubst = append(groupSubst, i > 0 && rs[i-1] == '$')
 		case ')':
 			if arith > 0 && i+1 < len(rs) && rs[i+1] == ')' {
 				arith--
 				i++
+				endCommand(false)
+				continue
 			}
 			endCommand(false)
+			if len(groups) > 0 {
+				start := groups[len(groups)-1]
+				groups = groups[:len(groups)-1]
+				if subst := groupSubst[len(groupSubst)-1]; subst {
+					for k := start; k < len(out); k++ {
+						out[k].inCmdSubst = true
+					}
+				}
+				groupSubst = groupSubst[:len(groupSubst)-1]
+				// プロセス置換（`sh <(…)`）なら、中のコマンドに受けたコマンドを覚える。
+				if start > 0 && out[start-1].procSubst {
+					for k := start; k < len(out); k++ {
+						if out[k].inProcOf == 0 {
+							out[k].inProcOf = start
+						}
+					}
+				}
+				lastGroup = [2]int{start, len(out)}
+			}
 		case ';', '`':
 			endCommand(false)
 		default:
