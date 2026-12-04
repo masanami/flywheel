@@ -47,6 +47,8 @@ type j5RawOutput struct {
 	// ConflictOverriddenFrom は core がコンフリクトの PR のために判定を not_met へ置き換えたときだけ付く、J5 の元の判定
 	// （met・uncertain・not_met）。J5 自身の出力には無い（schema に無い）。
 	ConflictOverriddenFrom *string `json:"conflict_overridden_from"`
+	// Requality は core が J5 を呼ばずに、品質ゲートを回し直させるために書いた出力のときだけ付く（#1535。J5 自身の出力には無い）。
+	Requality *j5RawRequality `json:"requality"`
 }
 
 // j5RawDeferredCondition は J5 の出力の条件ごとの判定のうち、区分（J5ConditionStatus）を付けた
@@ -91,6 +93,9 @@ type j5ValidatedOutput struct {
 	// ConflictOverriddenFrom は core がコンフリクトの PR のために not_met へ置き換えた出力のときだけ、J5 の元の判定。
 	// 空でなければ、差し戻しの上限（decideRework）にも発生（verification_not_met）にも数えない。
 	ConflictOverriddenFrom string
+	// Requality は core が J5 を呼ばずに、品質ゲートを回し直させるために書いた not_met の出力のときだけ非 nil（#1535）。
+	// 差し戻しの上限（decideRework）にも発生（verification_not_met）にも数えない。
+	Requality *J5Requality
 }
 
 // conditionsWith は Deferred のうち区分が st の条件の文字列を、出力の順に返す。
@@ -289,6 +294,9 @@ func inspectJ5Output(data []byte) (*j5ValidatedOutput, string) {
 	out := &j5ValidatedOutput{Verdict: verdict, Reason: *raw.Reason, Feedback: raw.Feedback, Question: raw.Question, Actual: actual, Deferred: deferred}
 	if raw.ConflictOverriddenFrom != nil {
 		out.ConflictOverriddenFrom = *raw.ConflictOverriddenFrom
+	}
+	if raw.Requality != nil {
+		out.Requality = &J5Requality{RecordCommit: raw.Requality.RecordCommit, Head: raw.Requality.Head}
 	}
 	return out, ""
 }
@@ -901,8 +909,8 @@ func (s *Store) applyJ5Route(ctx context.Context, runIDDisplay, challengeIDDispl
 			tc.patchStages(StagePatch{Actual: StageSet(v.Actual)})
 		}
 		if v.Verdict == J5VerdictNotMet {
-			if v.ConflictOverriddenFrom != "" {
-				// コンフリクトの PR のための core の置き換え: 達成条件の未達ではないので、発生（verification_not_met）に
+			if v.uncounted() {
+				// コンフリクトの PR・品質ゲートの回し直しのための core の置き換え: 達成条件の未達ではないので、発生（verification_not_met）に
 				// 数えない（完了の承認の良し悪し〔completionApprovedIsGood〕を下げない）。
 				return moveVerifyingTask(ctx, tc, verifyTask, TaskStatusInProgress)
 			}
@@ -1391,35 +1399,57 @@ func (s *Store) verifyTarget(ctx context.Context, in J5AutoInput, jc *JudgmentCy
 	if err != nil {
 		return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedUpstreamFetchFailed, Detail: err.Error()}, nil
 	}
-	if waitURL := pendingPullRequestURL(prs); waitURL != "" {
-		return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedWaitingExternal, Detail: waitURL}, nil
-	}
-	prs = refreshUnknownMergeability(ctx, in.Checks, prs, in.MergeableRetries, in.MergeableInterval)
-	// 取り直しは PR を丸ごと差し替える（その間に push があればチェックも変わりうる）ので、CI の完了を確かめ直す。
-	if waitURL := pendingPullRequestURL(prs); waitURL != "" {
-		return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedWaitingExternal, Detail: waitURL}, nil
-	}
-
-	j5Budget := in.AgentDecl.JudgmentBudgetFor(JudgmentJ5)
-	if err := s.checkCycleBudget(ctx, in.CycleID, j5Budget); err != nil {
-		if jc != nil && errors.Is(err, ErrBudgetExceeded) {
-			return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedCycleBudget}, nil
-		}
+	// 品質ゲートの記録が PR の先頭の版でなければ、J5 を呼ばずに、core が品質ゲートを回し直させる not_met の出力で閉じる（#1535）。
+	// CI の完了も、予算も、PR の中身の取り出しも要らない（判断の呼び出しは起動しない）。
+	requality, err := s.requalityBeforeJ5(ctx, vc, prs)
+	if err != nil {
 		return nil, nil, err
 	}
-	head, notStarted := s.prepareJ5Head(ctx, in, ch.ID, prs)
-	if notStarted != nil {
-		return nil, notStarted, nil
-	}
-	defer head.remove(ctx)
-	vc.ArtifactDescriptionRead = head.DescriptionRead
-	sections, notStarted := prepareJ5(ctx, in.Upstream, vc, prs, head.Sections, memoryIndexSections(s.workspace, in.AgentDecl))
-	if notStarted != nil {
-		return nil, notStarted, nil
+	var (
+		j5Budget float64
+		sections []JudgmentDataSection
+		workDir  string
+		invoker  = in.Invoker
+	)
+	if requality != nil {
+		out, err := requalityOutput(*requality)
+		if err != nil {
+			return nil, nil, err
+		}
+		invoker, j5Budget = requalityInvoker{output: out}, requalityJudgmentBudgetUSD
+		sections = []JudgmentDataSection{{Label: labelRequality, Content: requalityReason(*requality)}}
+	} else {
+		if waitURL := pendingPullRequestURL(prs); waitURL != "" {
+			return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedWaitingExternal, Detail: waitURL}, nil
+		}
+		prs = refreshUnknownMergeability(ctx, in.Checks, prs, in.MergeableRetries, in.MergeableInterval)
+		// 取り直しは PR を丸ごと差し替える（その間に push があればチェックも変わりうる）ので、CI の完了を確かめ直す。
+		if waitURL := pendingPullRequestURL(prs); waitURL != "" {
+			return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedWaitingExternal, Detail: waitURL}, nil
+		}
+
+		j5Budget = in.AgentDecl.JudgmentBudgetFor(JudgmentJ5)
+		if err := s.checkCycleBudget(ctx, in.CycleID, j5Budget); err != nil {
+			if jc != nil && errors.Is(err, ErrBudgetExceeded) {
+				return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedCycleBudget}, nil
+			}
+			return nil, nil, err
+		}
+		head, notStarted := s.prepareJ5Head(ctx, in, ch.ID, prs)
+		if notStarted != nil {
+			return nil, notStarted, nil
+		}
+		defer head.remove(ctx)
+		vc.ArtifactDescriptionRead = head.DescriptionRead
+		sections, notStarted = prepareJ5(ctx, in.Upstream, vc, prs, head.Sections, memoryIndexSections(s.workspace, in.AgentDecl))
+		if notStarted != nil {
+			return nil, notStarted, nil
+		}
+		workDir = head.WorkDir
 	}
 
 	expectedCount := 0
-	if vc.TaskScope == nil && len(conflictingPullRequests(prs)) == 0 {
+	if vc.TaskScope == nil && requality == nil && len(conflictingPullRequests(prs)) == 0 {
 		expectedCount = len(vc.Challenge.Expected)
 	}
 	planVersion := int64(vc.Plan.Version)
@@ -1430,9 +1460,9 @@ func (s *Store) verifyTarget(ctx context.Context, in J5AutoInput, jc *JudgmentCy
 		TimeoutSec:   in.AgentDecl.TimeoutSec.Judgment,
 		Sections:     sections,
 		OutputSchema: j5OutputSchemaForExpected(expectedCount),
-		Invoker:      in.Invoker,
+		Invoker:      invoker,
 		PlanVersion:  &planVersion,
-		WorkDir:      head.WorkDir,
+		WorkDir:      workDir,
 	}
 	if vc.Task != nil {
 		runIn.TaskID = taskIDPtr(vc.Task)

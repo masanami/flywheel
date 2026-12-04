@@ -41,6 +41,27 @@ func j5InputAfter(t *testing.T, outs ...ContractLaunchOutput) string {
 	return f.j5.stdin(t)
 }
 
+// j5InputAfterRequality は、品質ゲートの記録が古い版のまま、置き換え（J5 を呼ばない差し戻し。#1535）を 1 回受けた後の、2 回目の検証の J5 の入力。
+// 置き換えのあと、レビュー対応が品質ゲートを回さずに返っても同じ記録・同じ先頭のままなので、J5 を呼ぶ。
+func j5InputAfterRequality(t *testing.T, stale, again ContractLaunchOutput) string {
+	t.Helper()
+	f := newIntakeFixture(t, requiredSelfReviewJSON)
+	f.readOnce(t, stale)
+	if _, err := f.j5.verify(t, &f.cid); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.j5.j5Inputs) != 0 {
+		t.Fatalf("J5 was invoked on the first stale verification")
+	}
+	f.client.resumeOut = contractOut(ContractStateRunning, nil, nil)
+	f.poll(t) // 差し戻し（respond）を返す
+	f.readOnce(t, again)
+	if _, err := f.j5.verify(t, &f.cid); err != nil {
+		t.Fatal(err)
+	}
+	return f.j5.stdin(t)
+}
+
 func TestJ5Input_QualityGateMatchingTheHeadPassed(t *testing.T) {
 	t.Parallel()
 	in := j5InputAfter(t, qualityOut("quick-build", qualityGate("abc123", "pass", "pass", 0), true))
@@ -59,7 +80,7 @@ func TestJ5Input_QualityGateMatchingTheHeadPassed(t *testing.T) {
 
 func TestJ5Input_QualityGateOfAnotherCommitIsNotEvidenceForTheHead(t *testing.T) {
 	t.Parallel()
-	in := j5InputAfter(t, qualityOut("quick-build", qualityGate("0ld9999", "pass", "pass", 0), true))
+	in := j5InputAfterRequality(t, qualityOut("quick-build", qualityGate("0ld9999", "pass", "pass", 0), true), qualityOut("quick-build", qualityGate("0ld9999", "pass", "pass", 0), true))
 	for _, want := range []string{"0ld9999", "head（abc123）と一致しない", "走っていないものとして扱う"} {
 		if !strings.Contains(in, want) {
 			t.Errorf("input lacks %q:\n%s", want, in)
@@ -131,9 +152,7 @@ func TestJ5Input_NonFlowDelegateHasNoQualityGateRecord(t *testing.T) {
 // 後の状態確認が quality_gate を返さなくても、最後に受けた記録を消さない。新しい記録が来たら置き換える。
 func TestJ5Input_QualityGateRecordSurvivesAReadWithoutItAndIsReplacedByANewOne(t *testing.T) {
 	t.Parallel()
-	in := j5InputAfter(t,
-		qualityOut("quick-build", qualityGate("0ld9999", "pass", "pass", 0), true),
-		qualityOut("quick-build", nil, true))
+	in := j5InputAfterRequality(t, qualityOut("quick-build", qualityGate("0ld9999", "pass", "pass", 0), true), qualityOut("quick-build", nil, true))
 	if !strings.Contains(in, "0ld9999") {
 		t.Errorf("the last record was lost:\n%s", in)
 	}
