@@ -413,6 +413,8 @@ type j5Context struct {
 	ChallengeScope *j5ChallengeScope
 	// Quality は検証するタスクの契約の実行の、フローの品質ゲートの記録（課題の単位の確かめ・タスクが無いとき・実行が無いときは nil）。
 	Quality *j5QualityRecord
+	// LinuxCI は検証するタスクの契約の実行の、フローの Linux の CI の記録（Quality と同じ条件で、無ければ nil）。
+	LinuxCI *j5LinuxCIRecord
 	// ArtifactDescriptionRead は、成果物の説明文（PR の本文）を 1 件でも取得できたか（form: cli の委譲の報告の出どころを決める）。
 	ArtifactDescriptionRead bool
 }
@@ -484,6 +486,9 @@ func (s *Store) loadJ5ContextFor(ctx context.Context, ch Challenge, taskID *int6
 			return err
 		}
 		if vc.Quality, err = loadJ5QualityRecord(ctx, tx, cid, vc.Task); err != nil {
+			return err
+		}
+		if vc.LinuxCI, err = loadJ5LinuxCIRecord(ctx, tx, cid, vc.Task); err != nil {
 			return err
 		}
 		var lastID int64
@@ -563,6 +568,9 @@ func formatReconciliationSection(vc *j5Context, prs []UpstreamPullRequestChecks)
 	}
 	if q := formatQualityGateSection(vc.Quality, prs); q != "" {
 		b.WriteString("\n\n" + q)
+	}
+	if l := formatLinuxCISection(vc.LinuxCI, prs); l != "" {
+		b.WriteString("\n\n" + l)
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

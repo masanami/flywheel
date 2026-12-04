@@ -284,6 +284,7 @@ API（どれも `internal/view` に置き、`go generate ./internal/view` で画
 | `quality` | 品質の検査 | `describe` | PR の説明 |
 | `open` | PR を開く | `push` | push |
 | `retire` | 統合ブランチの片付け | `head-check` | 品質の根拠の確かめ |
+| `linux-ci` | Linux の CI 待ち | | |
 
 API: 課題の詳細の応答（`GET /api/v1/workspaces/{name}/challenges/{id}`）の、タスクごとの `delegate`（`internal/view` の `TaskDelegate`）に、次の 2 つを足す。同じ型を使う CLI の `--json` の出力にも、同じ欄が出る。型は `internal/view` に置き、`go generate ./internal/view` で画面の型（`web/src/api/types.gen.ts`）を作り直す。`steps` には、すべての種類のステップを返す（`select`・`gate` を除くのは画面）。
 
@@ -397,6 +398,13 @@ S2 の分。S1 の分は、下の「クリティカル設計決定（S1・実装
 - **理由**: 完了の検証（J5）は、検証する版でゲートが通ったかを、自己申告（PR の本文・コメント）でなく機械の記録で読む必要がある。記録は、委譲の報告が届かない `cli` の形でも、契約の出力として届く
 - **代替案**: PR の本文の「品質ゲート」の節を、更新のたびに書き直す（本文の書き方に頼る。どのフローにも効かない）
 - **影響範囲**: `internal/flow` の契約の出力、`internal/invoker` の読み取り、`internal/core` の契約の実行の記録（`contract_run.quality_gate`。ストアの版 56）と J5 の入力（`docs/features/m3-invoker-delegation.md`）
+
+### 契約: Linux の CI の記録 `linux_ci` を足す（版は 1 のまま。#1536）
+
+- **採用案**: 契約の出力に、任意の欄 `linux_ci` を足す。単位 `main` の、Linux の CI のステップ（id `linux-ci`）が最後に出力を返した実行の記録で、`outcome`（`not_needed`・`passed`・`failed`・`failed_no_log`・`unverified`）・`commit_sha`（Linux の CI の対象にした PR の先頭）・`run_url`・`conclusion`（起動していなければ空）・`workflow`・`needed`・`detail`・`attempt` を、ステップの出力（`schemas/linux-ci.json`）からそのまま写す。最後に終わった実行の出力が読めない（`outcome` か `commit_sha` が空でない文字列でない）ときは、前の実行へ遡らず欄を出さない。まだ終わっていない実行は数えない
+- **理由**: Linux だけで壊れうる変更は、フローが PR の先頭で Linux の CI を回す。完了の検証（J5）は、検証する版で Linux の CI を回したか・結果はどうだったかを、自己申告でなく機械の記録で読む必要がある。`quality_gate` と同じ作りで、委譲の報告が届かない `cli` の形でも届く
+- **代替案**: PR の本文の節に書く（本文の書き方に頼る。更新のたびに古くなる）
+- **影響範囲**: `internal/flow` の契約の出力、`internal/invoker` の読み取り、`internal/core` の契約の実行の記録（`contract_run.linux_ci`。ストアの版 57）と J5 の入力（`docs/features/m3-invoker-delegation.md`）。マージの了承の要約へ載せる作りは含めない（後の課題）
 
 ### 外部システム連携: 呼ぶコマンド
 

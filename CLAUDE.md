@@ -71,6 +71,7 @@ UI のゲートと make e2e は web/ の差分があるときだけ。宛先が 
 軽い検査で拾えないもの（差分の外のパッケージのテストが読むファイル・Go の差分が無い変更・web/ の差分が無いときの E2E）は、フルの検査で拾う。
 フルの検査は make gate（make check の後に make e2e）。統合ブランチを main へ上げる組み込み reflect フローで、レビュー待ちの前に統合ブランチの先頭で回し（宣言 .claude-harness/promotion-gate.json）、通らなければ上げない。承認した先頭が検査済みの先頭と異なれば入れない。ワークスペースの定義で検査のステップを省くことはできる。make check は UI の lint（Biome）・テスト（Vitest）・ビルドを先に実行し、続けて次の 5 つを順に実行し、1 つでも失敗すれば非 0 で終わる。
 CI も make check と make e2e を実行する（ubuntu-latest だけ。macOS はローカルの make check で確かめる）。CI は PR の push では走らず、main への push（マージの後）と手動の起動（`workflow_dispatch`）だけで走る。main の保護の必須チェックは置かない。
+Linux だけで壊れうる変更（画面の見た目・疑似端末・子のプロセス・シグナル・時間・並列化）は、組み込みの ticket 系フローの `linux-ci` ステップが、レビュー待ちの前に PR の先頭で CI を手動起動して結果を記録に残す（規則は `internal/flow/README.md`。宛先の `.claude-harness/linux-ci.json` で上書き）。
 claude-harness の ticket の流れが CI を待たないよう、.claude-harness/ci.json で after-merge を宣言している（{"trigger": "after-merge"}）。
 
 1. 整形      gofmt -l .                              出力が空

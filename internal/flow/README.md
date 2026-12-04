@@ -149,6 +149,18 @@ GitHub は、既定ブランチへ入ったときにだけ Issue を閉じる。
 - **上書き**: 品質ゲートを省く上書きを許す 3 本（`ticket`・`ticket-codex`・`ticket-codex-claude-review`）は、`head-check.moved` の候補 `quality`・`publish` を足した。`quality` を省くには、`e2e-route.no`・`e2e.pass`・`respond.pushed` に加えて、`head-check.moved` も `publish` へ付け替える（4 行そろえる）。**4 行目が無い 3 行だけの上書きでは、`head-check` の経路が `quality` を残すので、レビュー待ちの間に head が動いたとき（`moved`）に `quality` が走る。品質ゲートの宣言（`.claude-harness/quality-gate.json`・ワークスペースの `quality-gates.yaml`）が無いリポジトリでは、`quality` が `undeclared` を返し、`quality_gate_undeclared` で実行が失敗で止まる。** 簡略な 3 本は `overridable` を持たない（今までどおり）。
 - **ワークスペースの定義**: スクリプト・出力の型は組み込みのものを名前で指す（定義の置き場に `scripts/`・`schemas/` は置けない）ので、ワークスペースの `ticket` 系の定義には、`head-check` ステップ（`run: head-check`・`output: schemas/head-check.json`）と、`respond.no_change` の行き先の変更だけを足せばよい。
 
+### Linux だけで壊れうる変更は、レビュー待ちの前に Linux の CI を回して記録を残す（flywheel#1536）
+
+Linux だけで壊れうる変更（画面の見た目・疑似端末・子のプロセス・シグナル・時間・並列化）は、macOS のローカルの品質ゲートでは拾えず、このリポジトリの CI は PR の push では走らない（main への push と手動の起動だけ）。これまでは、リード（人か対話のセッション）が PR の先頭のコミットで手動で CI を起動していた。6 本の ticket 系フローに、同じ形のステップ `linux-ci`（`scripts/linux-ci.sh`・出力の型は `schemas/linux-ci.json`）を足し、フローが自分でこれを行う。flywheel の core は CI を待たない。待つのは委譲先（このステップ）だけ。
+
+- **入口**: `ci` の `green`・`none`・`skipped` は、レビュー待ちへ直接進まず `linux-ci` を通る。`respond` が push したときと、`head-check` が head の動きを見つけたときも、`quality` → `publish` → `ci` の後に `linux-ci` を通るので、新しい先頭で回し直す。
+- **見分ける規則**（決定的。モデルの判断を使わない）: 変わったパスが `paths` に当たる、または追加した行（Markdown を除く）が `diff_patterns` に当たれば「Linux で壊れうる」。当たらなければ CI を起動せず `not_needed`。既定の `paths` は `web/`・`.github/workflows/`・`scripts/`・`*.sh`・`Makefile`・`Dockerfile`、既定の `diff_patterns` は `exec.Command`・`syscall.`・`os/signal`・`signal.Notify`・`Setpgid`・`pty`・`openpty`・`time.Sleep` などの待ちを作る呼び出し・`t.Parallel(`・`runtime.GOOS`・`/proc/`（スクリプトの冒頭の `default_paths`・`default_patterns`）。
+- **宣言で上書き**: PR の宛先（`origin/<base>`）の `.claude-harness/linux-ci.json`（`{"enabled": 真偽, "workflow": "<名前>", "paths": [...], "diff_patterns": [...], "timeout_minutes": 整数}`。どれも省略可。書いたキーが既定を置き換える。`[]` でその規則だけを外せ、`enabled: false` で起動しない）。宛先から読むので、実装した子が同じ PR の中で宣言を書き換えて外すことはできない（品質ゲートの宣言と同じ）。宣言が無く、宛先に `workflow_dispatch` を持つワークフローも無いリポジトリでは、起動できる CI が無いので `not_needed`。宣言が宣言の形でないときは、既定の規則で続け、`detail` に書く。ワークスペースが別の規則にしたいときは、フローの定義ごと置き換える。
+- **起動と待ち**: PR の先頭（`publish` の `head_sha`）に対する、`workflow_dispatch` の run が既にあれば（進行中・success・failure）それを使い、無ければ `gh workflow run <workflow> --ref <作業ブランチ>` で起動して、新しい run を探す。起動した run の先頭が PR の先頭でなければ（起動の間に PR の先頭が動いた）別のコミットの結果は使わず `unverified`。run が終わるまで待つ（上限は `timeout_minutes`、既定 60 分。ステップの時間切れは 75 分。CI は 30〜40 分かかる）。
+- **結果**（`outcome`）: `not_needed`（当たらない）・`passed`（success）・`failed`（failure。失敗ログの末尾を `failure_log_excerpt` に載せ、`fix` へ渡す。上限は `rework`。尽きたら `linux_ci_red` で失敗）・`failed_no_log`（failure だが失敗ログが空。直す入力が無いので `fix` へは送らず、記録を残してレビュー待ちへ）・`unverified`（Linux 未確認: 起動できない・結果が取れない・待ちきれない・success でも failure でもない終わり方・PR の先頭が動いた）。`unverified` は実行を失敗にせず、記録を残してレビュー待ちへ進み、入れるかは人が決める。
+- **記録**: 契約の出力の任意の欄 `linux_ci`（`outcome`・`commit_sha`・`run_url`・`conclusion`・`workflow`・`needed`・`detail`・`attempt`）に、このステップが最後に出力を返した実行の記録を写す（`quality_gate` と同じ作り。`contract.go`・`contract_linux_ci.go`）。core は `contract_run.linux_ci`（ストアの版 57）へ残し、完了の検証（J5）の入力の「照合の結果」に、検証する PR の head と照らして載せる。
+- **上書き**: 経路の付け替え（`overridable`）は足さない。外すには、宛先の宣言を `enabled: false` にする。
+
 ### 予算の上限の関門（flywheel#1429）
 
 llm のステップがステップの上限（claude の結果の subtype `error_max_budget_usd`）か実行全体の上限（残りが起動の最小額に満たない）に当たったら、実行を失敗にせず、組み込みのゲート `budget` で待たせる（`engine/budget.go`）。定義が `on.budget_exhausted` を書いているステップは、関門で待たせない（起動しなかったときはその遷移に従い、claude が上限に当たったときは足す前と同じ `step_error`）。`spec-draft` と `reflect` は、呼び出し元が失敗の結果を受けて扱うので、足す前のまま失敗で終える（直下の `flow` が `Engine.FailOnBudget` を立てる）。ステップの id と組み込みのゲートの名前が重ならないよう、`budget` はステップの id に使えない。

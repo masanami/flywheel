@@ -1657,6 +1657,7 @@ it("AC-157 #1229・フローのカスタマイズ S1: 既知の全ステップ�
     "反映前のコンフリクトの解消 land-sync-resolve",
     "取り込みの push land-push",
     "品質の根拠の確かめ head-check",
+    "Linux の CI 待ち linux-ci",
     "マージ merge",
     "片付け cleanup",
     "成果物の受け取り adopt",

@@ -1,0 +1,355 @@
+package flow
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// scripts/linux-ci.sh を、実際の git（bare の origin と作業ツリー）と偽の gh で直接動かす試験（#1536）。本物の GitHub は呼ばない。
+
+const linuxCIWorkflow = "name: CI\non:\n  push:\n    branches: [main]\n  workflow_dispatch:\n"
+
+type linuxCIRepo struct {
+	t            *testing.T
+	root, origin string
+	wt           string
+	ghDir        string
+	branch       string
+	head         string
+}
+
+// newLinuxCIRepo は、宛先 main（.github/workflows/ci.yml を持つ）と、そこから分かれた作業ブランチ feat（変更は change が作る）を用意する。
+func newLinuxCIRepo(t *testing.T, mainFiles map[string]string, change map[string]string) *linuxCIRepo {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &linuxCIRepo{t: t, root: root, branch: "feat", ghDir: filepath.Join(root, "fgh")}
+	r.origin, r.wt = filepath.Join(root, "origin.git"), filepath.Join(root, "wt")
+	git(t, root, "init", "-q", "--bare", "-b", "main", r.origin)
+	git(t, root, "clone", "-q", r.origin, r.wt)
+	writeFile(t, filepath.Join(r.wt, "README.txt"), "a\n", 0o644)
+	for p, c := range mainFiles {
+		writeFile(t, filepath.Join(r.wt, p), c, 0o644)
+	}
+	git(t, r.wt, "add", ".")
+	git(t, r.wt, "commit", "-q", "-m", "init")
+	git(t, r.wt, "push", "-q", "origin", "HEAD:main")
+	git(t, r.wt, "checkout", "-q", "-b", r.branch)
+	for p, c := range change {
+		writeFile(t, filepath.Join(r.wt, p), c, 0o644)
+	}
+	git(t, r.wt, "add", ".")
+	git(t, r.wt, "commit", "-q", "-m", "change")
+	git(t, r.wt, "push", "-q", "origin", r.branch)
+	r.head = git(t, r.wt, "rev-parse", "HEAD")
+	if err := os.MkdirAll(r.ghDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func (r *linuxCIRepo) gh(name, content string) {
+	r.t.Helper()
+	writeFile(r.t, filepath.Join(r.ghDir, name), content, 0o644)
+}
+
+func (r *linuxCIRepo) runList(sha string, id int, status, conclusion string) string {
+	return fmt.Sprintf(`[{"databaseId":%d,"headSha":%q,"status":%q,"conclusion":%q,"url":"https://github.com/o/r/actions/runs/%d"}]`, id, sha, status, conclusion, id)
+}
+
+func (r *linuxCIRepo) runView(sha string, id int, status, conclusion string) string {
+	return fmt.Sprintf(`{"status":%q,"conclusion":%q,"url":"https://github.com/o/r/actions/runs/%d","headSha":%q}`, status, conclusion, id, sha)
+}
+
+func (r *linuxCIRepo) calls() string {
+	b, _ := os.ReadFile(filepath.Join(r.ghDir, "calls"))
+	return string(b)
+}
+
+type linuxCIResult struct {
+	out, errOut string
+	code        int
+	doc         struct {
+		Outcome    string   `json:"outcome"`
+		Needed     bool     `json:"needed"`
+		CommitSHA  string   `json:"commit_sha"`
+		RunID      string   `json:"run_id"`
+		RunURL     string   `json:"run_url"`
+		Conclusion string   `json:"conclusion"`
+		Workflow   string   `json:"workflow"`
+		Reasons    []string `json:"reasons"`
+		Detail     string   `json:"detail"`
+		Excerpt    string   `json:"failure_log_excerpt"`
+	}
+}
+
+func (r *linuxCIRepo) run(extraEnv []string, args ...string) linuxCIResult {
+	r.t.Helper()
+	bin := filepath.Join(r.root, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		r.t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(bin, "gh")); err != nil {
+		if err := os.Symlink(abs(r.t, "testdata/scripts/fake-gh-linux-ci.sh"), filepath.Join(bin, "gh")); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("bash", append([]string{abs(r.t, "assets/files/workflows/scripts/linux-ci.sh")}, args...)...)
+	cmd.Dir = r.wt
+	env := append(append(os.Environ(), gitIdentity...),
+		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "FAKE_GH_DIR="+r.ghDir,
+		"LINUX_CI_POLL_SLEEP=0.05", "LINUX_CI_DISCOVER_TIMEOUT=1", "HOME="+r.root)
+	cmd.Env = append(env, extraEnv...)
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	res := linuxCIResult{}
+	if err := cmd.Run(); err != nil {
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) {
+			r.t.Fatal(err)
+		}
+		res.code = ee.ExitCode()
+	}
+	res.out, res.errOut = out.String(), errb.String()
+	if strings.TrimSpace(res.out) != "" {
+		if err := json.Unmarshal([]byte(res.out), &res.doc); err != nil {
+			r.t.Fatalf("stdout is not JSON: %v\n%s", err, res.out)
+		}
+	}
+	return res
+}
+
+func (r *linuxCIRepo) std(extraEnv ...string) linuxCIResult {
+	return r.run(extraEnv, "--pr", "7", "--base", "main", "--head", r.head, "--timeout", "2")
+}
+
+var ciMain = map[string]string{".github/workflows/ci.yml": linuxCIWorkflow}
+
+// 当たらない変更（ドキュメントだけ。Markdown の中の語にも当たらない）では、CI を起動しない。
+func TestLinuxCIScriptDoesNotRunForAChangeThatCannotBreakOnlyOnLinux(t *testing.T) {
+	r := newLinuxCIRepo(t, ciMain, map[string]string{"docs/a.md": "exec.Command and syscall.Kill in prose\n", "internal/x/x.go": "package x\n\nfunc F() int { return 1 }\n"})
+	res := r.std()
+	if res.code != 0 || res.doc.Outcome != "not_needed" || res.doc.Needed || res.doc.CommitSHA != r.head {
+		t.Fatalf("code %d doc %+v stderr %s", res.code, res.doc, res.errOut)
+	}
+	if strings.Contains(r.calls(), "workflow") {
+		t.Errorf("gh was called for a change that does not need Linux CI:\n%s", r.calls())
+	}
+}
+
+// パスの規則に当たる変更（web/ の見た目）は、PR の先頭の ref で CI を起動し、成功すれば passed と run の URL・結論・コミットを返す。
+func TestLinuxCIScriptDispatchesAndRecordsASuccessfulRun(t *testing.T) {
+	r := newLinuxCIRepo(t, ciMain, map[string]string{"web/src/a.css": "a{}\n"})
+	r.gh("run-list.before", `[]`)
+	r.gh("run-list.after", r.runList(r.head, 4242, "queued", ""))
+	r.gh("run-view.1", r.runView(r.head, 4242, "in_progress", ""))
+	r.gh("run-view.json", r.runView(r.head, 4242, "completed", "success"))
+	res := r.std()
+	d := res.doc
+	if res.code != 0 || d.Outcome != "passed" || !d.Needed || d.Conclusion != "success" || d.CommitSHA != r.head ||
+		d.RunID != "4242" || d.RunURL != "https://github.com/o/r/actions/runs/4242" || d.Workflow != "CI" {
+		t.Fatalf("code %d doc %+v stderr %s", res.code, d, res.errOut)
+	}
+	if len(d.Reasons) != 1 || !strings.Contains(d.Reasons[0], "web/src/a.css") {
+		t.Errorf("reasons = %v", d.Reasons)
+	}
+	if !strings.Contains(r.calls(), "workflow\trun\tCI\t--ref\tfeat\n") {
+		t.Errorf("CI was not dispatched at the branch:\n%s", r.calls())
+	}
+}
+
+// 追加した行の語（exec.Command など）にも当たる。Markdown は見ない。
+func TestLinuxCIScriptMatchesAddedWordsOutsideMarkdown(t *testing.T) {
+	for _, tc := range []struct {
+		name, file, body string
+		want             bool
+	}{
+		{"exec in go", "internal/x/x.go", "package x\n\nimport \"os/exec\"\n\nvar _ = exec.Command\n", true},
+		{"signal", "internal/x/y.go", "package x\n\nvar _ = \"os/signal\"\n", true},
+		{"sleep", "internal/x/z.go", "package x\n\nfunc f() { time.Sleep(1) }\n", true},
+		{"plain time", "internal/x/w.go", "package x\n\nfunc f() { _ = time.Now() }\n", false},
+		{"empty is not pty", "internal/x/v.go", "package x\n\nvar empty = 1\n", false},
+		{"shell script by name", "tools/run.sh", "echo hi\n", true},
+		{"markdown only", "docs/x.md", "exec.Command\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newLinuxCIRepo(t, ciMain, map[string]string{tc.file: tc.body})
+			r.gh("run-list.after", r.runList(r.head, 9, "completed", "success"))
+			r.gh("run-view.json", r.runView(r.head, 9, "completed", "success"))
+			res := r.std()
+			if res.code != 0 || res.doc.Needed != tc.want {
+				t.Fatalf("needed = %v want %v: %+v stderr %s", res.doc.Needed, tc.want, res.doc, res.errOut)
+			}
+		})
+	}
+}
+
+// 失敗した run は failed と失敗ログの末尾を返す（fix へ渡す）。失敗ログが空なら failed_no_log。
+func TestLinuxCIScriptReportsAFailedRunWithItsLog(t *testing.T) {
+	r := newLinuxCIRepo(t, ciMain, map[string]string{"scripts/x.go": "package x\n"})
+	r.gh("run-list.after", r.runList(r.head, 5, "completed", "failure"))
+	r.gh("run-view.json", r.runView(r.head, 5, "completed", "failure"))
+	r.gh("run-log", "--- FAIL: TestPty\nwidth 80 != 79\n")
+	res := r.std()
+	if res.code != 0 || res.doc.Outcome != "failed" || res.doc.Conclusion != "failure" || !strings.Contains(res.doc.Excerpt, "width 80 != 79") || !strings.Contains(res.doc.Excerpt, "actions/runs/5") {
+		t.Fatalf("code %d doc %+v stderr %s", res.code, res.doc, res.errOut)
+	}
+	if err := os.Remove(filepath.Join(r.ghDir, "run-log")); err != nil {
+		t.Fatal(err)
+	}
+	res = r.std()
+	if res.doc.Outcome != "failed_no_log" || res.doc.Excerpt != "" {
+		t.Fatalf("doc %+v", res.doc)
+	}
+}
+
+// 同じ先頭の run が既にあれば、起動し直さずそれを待つ。
+func TestLinuxCIScriptReusesARunOfTheSameHead(t *testing.T) {
+	r := newLinuxCIRepo(t, ciMain, map[string]string{"scripts/x.go": "package x\n"})
+	r.gh("run-list.before", r.runList(r.head, 77, "in_progress", ""))
+	r.gh("run-view.json", r.runView(r.head, 77, "completed", "success"))
+	res := r.std()
+	if res.code != 0 || res.doc.Outcome != "passed" || res.doc.RunID != "77" {
+		t.Fatalf("code %d doc %+v stderr %s", res.code, res.doc, res.errOut)
+	}
+	if strings.Contains(r.calls(), "workflow\trun") {
+		t.Errorf("a new run was dispatched although one exists for the head:\n%s", r.calls())
+	}
+	// 取り消された run は使わず、起動し直す。
+	r2 := newLinuxCIRepo(t, ciMain, map[string]string{"scripts/x.go": "package x\n"})
+	r2.gh("run-list.before", r2.runList(r2.head, 77, "completed", "cancelled"))
+	r2.gh("run-list.after", `[{"databaseId":78,"headSha":"`+r2.head+`","status":"queued","conclusion":"","url":"https://github.com/o/r/actions/runs/78"},{"databaseId":77,"headSha":"`+r2.head+`","status":"completed","conclusion":"cancelled","url":"u"}]`)
+	r2.gh("run-view.json", r2.runView(r2.head, 78, "completed", "success"))
+	res = r2.std()
+	if res.doc.Outcome != "passed" || res.doc.RunID != "78" || !strings.Contains(r2.calls(), "workflow\trun") {
+		t.Fatalf("doc %+v calls\n%s", res.doc, r2.calls())
+	}
+}
+
+// 起動できない・結果が取れない・待ちきれない・別のコミットの run は、実行を失敗にせず、Linux 未確認として返す（exit 0）。
+func TestLinuxCIScriptRecordsLinuxUnverifiedWithoutFailingTheStep(t *testing.T) {
+	changed := map[string]string{"scripts/x.go": "package x\n"}
+	t.Run("dispatch fails", func(t *testing.T) {
+		r := newLinuxCIRepo(t, ciMain, changed)
+		r.gh("workflow-run.code", "1")
+		r.gh("workflow-run.err", "HTTP 403: Resource not accessible by integration")
+		res := r.std()
+		if res.code != 0 || res.doc.Outcome != "unverified" || !res.doc.Needed || !strings.Contains(res.doc.Detail, "Linux 未確認") || !strings.Contains(res.doc.Detail, "403") {
+			t.Fatalf("code %d doc %+v", res.code, res.doc)
+		}
+	})
+	t.Run("run list unreadable", func(t *testing.T) {
+		r := newLinuxCIRepo(t, ciMain, changed)
+		r.gh("run-list.code", "1")
+		res := r.std()
+		if res.code != 0 || res.doc.Outcome != "unverified" {
+			t.Fatalf("code %d doc %+v", res.code, res.doc)
+		}
+	})
+	t.Run("the started run never shows up", func(t *testing.T) {
+		r := newLinuxCIRepo(t, ciMain, changed)
+		res := r.std()
+		if res.code != 0 || res.doc.Outcome != "unverified" || !strings.Contains(res.doc.Detail, "見つからなかった") {
+			t.Fatalf("code %d doc %+v", res.code, res.doc)
+		}
+	})
+	t.Run("the run does not finish in time", func(t *testing.T) {
+		r := newLinuxCIRepo(t, ciMain, changed)
+		r.gh("run-list.after", r.runList(r.head, 5, "queued", ""))
+		r.gh("run-view.json", r.runView(r.head, 5, "in_progress", ""))
+		res := r.run(nil, "--pr", "7", "--base", "main", "--head", r.head, "--timeout", "1")
+		if res.code != 0 || res.doc.Outcome != "unverified" || res.doc.RunURL == "" || !strings.Contains(res.doc.Detail, "終わらなかった") {
+			t.Fatalf("code %d doc %+v", res.code, res.doc)
+		}
+	})
+	t.Run("cancelled", func(t *testing.T) {
+		r := newLinuxCIRepo(t, ciMain, changed)
+		r.gh("run-list.after", r.runList(r.head, 5, "completed", "success"))
+		r.gh("run-view.json", r.runView(r.head, 5, "completed", "cancelled"))
+		res := r.std()
+		if res.code != 0 || res.doc.Outcome != "unverified" || res.doc.Conclusion != "cancelled" {
+			t.Fatalf("code %d doc %+v", res.code, res.doc)
+		}
+	})
+	t.Run("the started run is for another commit", func(t *testing.T) {
+		r := newLinuxCIRepo(t, ciMain, changed)
+		r.gh("run-list.after", r.runList("0123456789abcdef0123456789abcdef01234567", 5, "completed", "success"))
+		res := r.std()
+		if res.code != 0 || res.doc.Outcome != "unverified" || res.doc.Conclusion != "" || !strings.Contains(res.doc.Detail, "先頭が PR の先頭") {
+			t.Fatalf("code %d doc %+v", res.code, res.doc)
+		}
+	})
+}
+
+// 宛先の宣言で規則を上書きできる。
+func TestLinuxCIScriptReadsTheDeclarationFromTheBase(t *testing.T) {
+	run := func(decl string, change map[string]string) linuxCIResult {
+		mainFiles := map[string]string{".github/workflows/ci.yml": linuxCIWorkflow, ".claude-harness/linux-ci.json": decl}
+		r := newLinuxCIRepo(t, mainFiles, change)
+		r.gh("run-list.after", r.runList(r.head, 5, "completed", "success"))
+		r.gh("run-view.json", r.runView(r.head, 5, "completed", "success"))
+		return r.std()
+	}
+	// paths を置き換える: web/ は外れ、internal/pty/ が当たる。
+	if res := run(`{"paths":["internal/pty/"],"diff_patterns":[]}`, map[string]string{"web/a.css": "a\n"}); res.doc.Needed || res.doc.Outcome != "not_needed" {
+		t.Errorf("web/ should be dropped by the declaration: %+v", res.doc)
+	}
+	if res := run(`{"paths":["internal/pty/"],"diff_patterns":[]}`, map[string]string{"internal/pty/a.go": "package pty\n"}); !res.doc.Needed || res.doc.Outcome != "passed" {
+		t.Errorf("declared path should match: %+v stderr %s", res.doc, res.errOut)
+	}
+	// 語の規則だけを外す。
+	if res := run(`{"diff_patterns":[]}`, map[string]string{"internal/x.go": "var _ = exec.Command\n"}); res.doc.Needed {
+		t.Errorf("diff_patterns: [] should drop the word rules: %+v", res.doc)
+	}
+	// enabled: false は起動しない。
+	if res := run(`{"enabled":false}`, map[string]string{"web/a.css": "a\n"}); res.doc.Outcome != "not_needed" || !strings.Contains(res.doc.Detail, "enabled: false") {
+		t.Errorf("enabled false: %+v", res.doc)
+	}
+	// 壊れた宣言は、既定の規則で続け、理由を書く。
+	if res := run(`{"paths": "web/"}`, map[string]string{"web/a.css": "a\n"}); !res.doc.Needed || !strings.Contains(res.doc.Detail, "宣言の形になっていない") {
+		t.Errorf("malformed declaration: %+v", res.doc)
+	}
+	// 宣言の workflow を使う。
+	mainFiles := map[string]string{".claude-harness/linux-ci.json": `{"workflow":"Linux Check"}`}
+	r := newLinuxCIRepo(t, mainFiles, map[string]string{"web/a.css": "a\n"})
+	r.gh("run-list.after", r.runList(r.head, 5, "completed", "success"))
+	r.gh("run-view.json", r.runView(r.head, 5, "completed", "success"))
+	if res := r.std(); res.doc.Workflow != "Linux Check" || !strings.Contains(r.calls(), "workflow\trun\tLinux Check\t") {
+		t.Errorf("workflow: %+v\n%s", res.doc, r.calls())
+	}
+}
+
+// 宣言が無く、宛先に workflow_dispatch を持つワークフローも無いリポジトリでは、起動できる CI が無いので起動しない（Linux 未確認の雑音にしない）。
+func TestLinuxCIScriptSkipsARepositoryWithoutADispatchableCI(t *testing.T) {
+	r := newLinuxCIRepo(t, map[string]string{".github/workflows/ci.yml": "name: CI\non: [push]\n"}, map[string]string{"web/a.css": "a\n"})
+	res := r.std()
+	if res.code != 0 || res.doc.Outcome != "not_needed" || res.doc.Needed || strings.Contains(r.calls(), "workflow") {
+		t.Fatalf("code %d doc %+v calls %s", res.code, res.doc, r.calls())
+	}
+}
+
+func TestLinuxCIScriptRejectsBadArguments(t *testing.T) {
+	r := newLinuxCIRepo(t, ciMain, map[string]string{"web/a.css": "a\n"})
+	for _, args := range [][]string{
+		{"--base", "main", "--head", r.head},
+		{"--pr", "7", "--head", r.head},
+		{"--pr", "7", "--base", "main"},
+		{"--pr", "7", "--base", "-x", "--head", r.head},
+		{"--pr", "7", "--base", "main", "--head", "zz"},
+		{"--pr", "7", "--base", "main", "--head", r.head, "--timeout", "0"},
+		{"--pr", "7", "--base", "main", "--head", r.head, "--what"},
+	} {
+		if res := r.run(nil, args...); res.code != 2 {
+			t.Errorf("args %v: exit %d, want 2 (%s)", args, res.code, res.errOut)
+		}
+	}
+}

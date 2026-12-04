@@ -60,6 +60,9 @@ type contractDoc struct {
 	// QualityGate は品質ゲートのステップ（id quality）の、最後に出力を返した実行の機械の記録（任意の欄）。
 	// そのステップがまだ出力を返していないときは出さない。
 	QualityGate *contractQualityGate `json:"quality_gate,omitempty"`
+	// LinuxCI は Linux の CI のステップ（id linux-ci）の、最後に出力を返した実行の機械の記録（任意の欄。#1536）。
+	// そのステップがまだ出力を返していない（回さない作りのフロー・そこへ進んでいない）ときは出さない。
+	LinuxCI *contractLinuxCI `json:"linux_ci,omitempty"`
 }
 
 // qualityStepID は、品質ゲートを回すステップの id（組み込みのフローと、それと同じ形のワークスペースの定義が使う名前）。
@@ -342,6 +345,7 @@ func contractFromView(v *runView, note string) contractDoc {
 	d.Steps = &steps
 	d.Definition = definitionOf(st)
 	d.QualityGate = qualityGateOf(st)
+	d.LinuxCI = linuxCIOf(st)
 	return d
 }
 
