@@ -263,9 +263,11 @@ func TestCancelStopsTheChild(t *testing.T) {
 	assertDead(t, pidfile)
 }
 
+// waitFile は、偽のスクリプトが p を作るまで待つ。負荷が高いと子の起動だけで数秒かかるので、上限は長めに置く
+// （待つ相手が止まらないときの打ち切りだけが目的で、通常は合図が来た時点で返る）。
 func waitFile(t *testing.T, p string) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(2 * time.Minute)
 	for time.Now().Before(deadline) {
 		if _, err := os.Stat(p); err == nil {
 			return
