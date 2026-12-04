@@ -1,6 +1,10 @@
 package assets_test
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/masanami/flywheel/internal/flow/workflow"
+)
 
 // レビュー対応（respond）の指示文は 2 つ（Claude 版 ticket-respond.md・Codex 版 codex-ticket-respond.md）。
 // 添え書きの扱い（調べずに返さない・変更なしで返せるとき・歯止め）は、どちらにも同じ形で入れる。
@@ -25,7 +29,8 @@ func TestRespondPromptsHandleNoteWorkAndNoChange(t *testing.T) {
 		// #1521: 変更なしで返せるとき。
 		{"no_change needs every item to meet a condition, judged by the kind of request", []string{"すべての項目", "`no_change` で返してよい"}},
 		{"which condition applies is decided by the kind of request", []string{"当たるかどうかは", "項目の求めの種類で決め", "自分の判断では決めない"}},
-		{"condition 1: the item itself explicitly allows returning without change", []string{"その項目自体が", "コードを変えずに返すこと", "明示的に許している"}},
+		{"condition 1: the item, the owner's answer part or a note from the human-decision wait explicitly allows returning without change", []string{"その項目について", "項目自体", "「オーナーの回答:」の部分", "`inputs.note_source` が `human`", "コードを変えずに返すこと", "明示的に許している"}},
+		{"a machine sentence's allowance is judged by condition 2, not condition 1", []string{"機械の文（完了の検証・スーパーバイザー）の許しは", "条件 2 で判定する"}},
 		{"condition 2: evidence or record only, including running checks anew, no code change asked", []string{"根拠・記録の提示", "検査を新しく実行して PR に記録することを含む", "コードや試験の変更を求めていない"}},
 		{"evidence is left in the PR comment and the summary", []string{"PR へのコメント", "確かめた根拠", "`summary` にも同じ根拠を載せる"}},
 		{"no_change without evidence is not returned", []string{"根拠を添えない `no_change` は返さない"}},
@@ -33,7 +38,14 @@ func TestRespondPromptsHandleNoteWorkAndNoChange(t *testing.T) {
 		{"guard: an item asking for a change is not silently closed", []string{"添え書きの項目が", "コードや試験の変更を求めているのに", "その項目を黙って `no_change` にしない"}},
 		{"guard: other items still get the guard; the permission covers only its own item", []string{"変更なしを許した**その項目だけ**に効き", "ほかの項目には歯止めを適用する"}},
 		{"guard: needs_human carries the reason and options when nothing is committed", []string{"何もコミットしていないなら `needs_human` を返し", "`human_question` に添え書きの要旨"}},
-		{"a second no_change for the same point goes to a human", []string{"同じ指摘に対して `no_change` を返すのが 2 回目", "`no_change` にせず `needs_human`"}},
+		{"a second no_change by condition 2 for the same head and request goes to a human", []string{"条件 2 で `no_change` を返すのが", "同じ head に対する同じ求めへの 2 回目", "`no_change` にせず `needs_human`"}},
+		{"the second-time rule excludes condition 1 and a re-request after the head changed", []string{"条件 1（人の明示の許し）の場合", "head が変わった後に記録を求め直された場合", "これに当たらない"}},
+		{"the note source mark tells a human-decision note from a review note", []string{"`inputs.note_source`", "添え書きの出どころの印"}},
+		{"human means a note a human gave at the human-decision wait", []string{"`human` は", "人の判断待ち（review-human）の関門で人が渡した添え書き"}},
+		{"review means a note from the review wait, possibly with machine text and answers joined", []string{"`review` は", "レビュー待ちからの添え書き"}},
+		{"a missing mark is treated as review", []string{"印が無いときは `review` として扱う"}},
+		{"a human-decision-wait note is entirely the human's instruction", []string{"`inputs.note_source` が `human` の添え書きは", "全体が人の指示", "すべての項目が決め済み"}},
+		{"a review note counts as decided only in the owner's answer part", []string{"`review` の添え書きで決め済みとして扱うのは", "「オーナーの回答:」の部分", "項目だけ"}},
 		{"cannot tell whether to fix: needs_human", []string{"直す要否を自分で判断できないとき", "`needs_human`"}},
 	}
 	for _, name := range []string{"ticket-respond.md", "codex-ticket-respond.md"} {
@@ -65,6 +77,53 @@ func TestRespondPromptsReturnRuleExcludesDecidedItems(t *testing.T) {
 		p := readPrompt(t, name)
 		if !hasSentenceWith(p, "`design_change` / `critical` に分類された指摘", "本文の、人が決め済みの直しの指示がある項目を除く", "`needs_human`") {
 			t.Errorf("%s: the return rule does not exclude the items a human has decided", name)
+		}
+	}
+}
+
+// レビュー対応（respond）へ入る遷移は、添え書きの出どころの印（note_source）を渡す。
+// レビュー待ちから渡る添え書きは review、人の判断待ち（review-human）から渡る添え書きは human。
+// respond のステップは、それを `$edge.note_source` で受けて指示文へ渡す。respond を持つ組み込みのフローはすべて同じ。
+func TestRespondFlowsPassTheNoteSource(t *testing.T) {
+	flows := []string{"ticket", "ticket-light", "ticket-codex", "ticket-light-codex", "ticket-codex-claude-review", "ticket-light-codex-claude-review"}
+	for _, id := range flows {
+		wf := parseEmbedded(t, id)
+		respond := wf.Step("respond")
+		if respond == nil {
+			t.Fatalf("%s has no respond step", id)
+		}
+		var read bool
+		for _, b := range respond.With {
+			if b.Name == "note_source" && b.Value.Ref != nil && b.Value.Ref.Kind == workflow.RefEdge && b.Value.Ref.Name == "note_source" {
+				read = true
+			}
+		}
+		if !read {
+			t.Errorf("%s: respond does not read $edge.note_source", id)
+		}
+		want := map[string]string{"review": "review", "review-human": "human"}
+		got := map[string]string{}
+		for _, s := range wf.Steps {
+			if s.ID != "review" && s.ID != "review-human" {
+				continue
+			}
+			for _, e := range s.On {
+				if e.T == nil || e.T.Target != "respond" {
+					continue
+				}
+				for _, b := range e.T.With {
+					if b.Name == "note_source" {
+						if v, ok := b.Value.Literal.(string); ok {
+							got[s.ID] = v
+						}
+					}
+				}
+			}
+		}
+		for gate, source := range want {
+			if got[gate] != source {
+				t.Errorf("%s: the respond transition of %s passes note_source %q, want %q", id, gate, got[gate], source)
+			}
 		}
 	}
 }
