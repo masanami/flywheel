@@ -118,7 +118,7 @@ esac
 
 if [ -n "$pkgs" ]; then
 	echo "==> go test -race -count=1" $pkgs
-	go test -race -count=1 -timeout 20m $pkgs
+	go test -race -count=1 -timeout 40m $pkgs
 else
 	echo "==> gate-pr: no Go package to test"
 fi

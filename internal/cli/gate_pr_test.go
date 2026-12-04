@@ -136,7 +136,7 @@ func wantCalls(t *testing.T, got []string, want ...string) {
 	}
 }
 
-const gatePRTest = "go test -race -count=1 -timeout 20m "
+const gatePRTest = "go test -race -count=1 -timeout 40m "
 
 func TestGatePR_RunsTheFullGateUnlessTheDestinationIsAnIntegrationBranch(t *testing.T) {
 	t.Parallel()
