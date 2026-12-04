@@ -17,7 +17,7 @@ func TestInspectSupervisorOutput_EscalateKeepsTheMeasuredToolCalls(t *testing.T)
 	if flaw != nil {
 		t.Fatalf("flaw: %+v", flaw)
 	}
-	if !strings.HasPrefix(out.Findings, "FINDINGS-MARKER") || !strings.Contains(out.Findings, "【実行基盤の計測】判断点が呼んだ道具: コマンドの実行 0 件・それ以外 2 件（失敗 0 件・拒否 1 件）。") {
+	if !strings.HasPrefix(out.Findings, "FINDINGS-MARKER") || !strings.Contains(out.Findings, "【実行基盤の計測】判断点が呼んだ道具: コマンドの実行 0 件・それ以外 2 件（失敗 0 件。拒否を含む。うち拒否 1 件）。") {
 		t.Errorf("findings = %q", out.Findings)
 	}
 }

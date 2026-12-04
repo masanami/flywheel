@@ -759,6 +759,18 @@ func TestInstructions_RequireJapaneseForHumanFacingText(t *testing.T) {
 	}
 }
 
+// SV は出す文の言い回しが違う（オーナーと委譲先に出す文）。同じ規律を、SV の文言で求める。
+func TestInstructions_SVRequiresJapaneseForHumanFacingText(t *testing.T) {
+	const want = "オーナーや委譲先に出す文（調べたこと・添える文・推奨・選択肢）は日本語で書く。データの区画が英語でも同じ。コードの識別子・パス・コマンド・引用は原文のままでよい。"
+	got, err := Instructions(core.JudgmentSV)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, want) {
+		t.Error("Instructions(SV) lacks the rule to write human-facing text in Japanese")
+	}
+}
+
 // J3 は人に問いを出さないので共通の文は求めず、子への報告の言語の指定を検査する（文を消すと失敗する）。
 func TestInstructions_J3RequiresChildReportInJapanese(t *testing.T) {
 	const want = "委譲先が返す報告（要約・前提・未検証の項目など）は日本語で書くよう、ブリーフに明記する。入力が英語でも同じ。コードの識別子・パス・コマンド・引用は原文のままでよい。"

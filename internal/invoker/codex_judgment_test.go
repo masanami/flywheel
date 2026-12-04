@@ -134,3 +134,15 @@ func TestBuildCodexJudgmentStdinLeavesTheCompatibilityPathAlone(t *testing.T) {
 		t.Errorf("stdin = %q, %v", got, err)
 	}
 }
+
+// 作業ディレクトリが別に渡る呼び出し（J5 の PR の head の一時のディレクトリ）では、注記が作業ディレクトリをワークスペースの根と断言しない。
+func TestCodexToolNoteDoesNotCallAnExtractedWorkDirTheWorkspaceRoot(t *testing.T) {
+	t.Parallel()
+	if note := codexToolNote(""); !strings.Contains(note, "区画が別に述べない限り、ワークスペースの根") {
+		t.Errorf("default note: %s", note)
+	}
+	note := codexToolNote("/tmp/head")
+	if strings.Contains(note, "区画が別に述べない限り") || !strings.Contains(note, "ワークスペースの根とは限らず") {
+		t.Errorf("work dir note: %s", note)
+	}
+}

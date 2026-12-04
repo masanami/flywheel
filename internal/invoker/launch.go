@@ -172,12 +172,17 @@ func buildJudgmentStdin(in core.JudgmentLaunchInput) ([]byte, error) {
 // codexToolNote は、Codex で呼ぶ判断点の標準入力の先頭へ付ける、実行環境の注記。指示文は「読み取りの道具」と書くが、
 // Codex には Read・Grep・Glob という名前の道具も、読むための MCP のリソースも無い。この注記が無いと、Codex は存在しない道具を
 // MCP のリソースの一覧から探して見つからず、「道具が使えない」として何も調べずに終える。
-const codexToolNote = `【実行環境の注記】この判断点は読み取り専用の環境で動く。ワークスペースの文書・コードを読むには、作業ディレクトリ
-（ワークスペースの根）で、シェルの読み取りのコマンド（cat・sed -n・head・rg・grep・ls・find など）を実行する。Read・Grep・Glob という
-名前の道具や、読むための MCP のリソースは無いので、探さない。書き込み・ネットワーク・コマンドでの変更は拒否される。
-読むためのコマンドが拒否された・失敗したときは、その事実（何を読もうとして何が起きたか）を、出力の調べたこと・理由を書く欄に書く。
-
-`
+// 作業ディレクトリは、既定ではワークスペースの根。J5 は PR の head を取り出した一時のディレクトリで動くので（WorkDir）、その言い回しは分ける。
+func codexToolNote(workDir string) string {
+	where := "作業ディレクトリ（区画が別に述べない限り、ワークスペースの根）"
+	if workDir != "" {
+		where = "作業ディレクトリ（この判断のために取り出した一時のディレクトリ。ワークスペースの根とは限らず、場所は区画の注記に従う）"
+	}
+	return "【実行環境の注記】この判断点は読み取り専用の環境で動く。ワークスペースの文書・コードを読むには、" + where + "で、\n" +
+		"シェルの読み取りのコマンド（cat・sed -n・head・rg・grep・ls・find など）を実行する。Read・Grep・Glob という名前の道具や、\n" +
+		"読むための MCP のリソースは無いので、探さない。書き込み・ネットワーク・コマンドでの変更は失敗する（拒否を含む）。\n" +
+		"読むためのコマンドが失敗した（拒否を含む）ときは、その事実（何を読もうとして何が起きたか）を、出力の調べたこと・理由を書く欄に書く。\n\n"
+}
 
 // buildCodexJudgmentStdin は buildJudgmentStdin の、Codex 向けの版（指示文の前に codexToolNote を付ける。指示文を持たない互換の経路では付けない）。
 func buildCodexJudgmentStdin(in core.JudgmentLaunchInput) ([]byte, error) {
@@ -185,7 +190,7 @@ func buildCodexJudgmentStdin(in core.JudgmentLaunchInput) ([]byte, error) {
 	if err != nil || len(in.Sections) == 0 {
 		return body, err
 	}
-	return append([]byte(codexToolNote), body...), nil
+	return append([]byte(codexToolNote(in.WorkDir)), body...), nil
 }
 
 // saveRunArtifacts は runDir（.flywheel/runs/<run の ID>/）を作り、渡した

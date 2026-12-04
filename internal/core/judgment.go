@@ -212,7 +212,8 @@ type JudgmentLaunchOutput struct {
 
 // JudgmentToolCalls は判断の呼び出し 1 回の、道具の呼び出しの集計。Commands はコマンドの実行（読み取り専用の環境で
 // ワークスペースの文書・コードを読む唯一の手段）、Other はそれ以外の道具（MCP のリソースの一覧・検索など）。
-// Failed は失敗・非 0 の終了コードで終わった呼び出し、Declined は環境が拒否した呼び出し。
+// Failed は失敗・非 0 の終了コード・拒否で終わった呼び出し（拒否を含む）、Declined はそのうち環境が拒否した呼び出し。
+// 承認の方針が never の読み取り専用の環境では、書き込みなどの試みは拒否でなく失敗になるので、Declined は 0 に近い。
 type JudgmentToolCalls struct {
 	Commands int
 	Other    int

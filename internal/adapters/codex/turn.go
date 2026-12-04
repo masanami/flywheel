@@ -54,11 +54,9 @@ type TurnEvent struct {
 	Turn       Turn       `json:"turn"`
 	TokenUsage TokenUsage `json:"tokenUsage"`
 	Item       struct {
-		Type     string `json:"type"`
-		Text     string `json:"text"`
-		Phase    string `json:"phase"`
-		Status   string `json:"status"`
-		ExitCode *int   `json:"exitCode"`
+		Type  string `json:"type"`
+		Text  string `json:"text"`
+		Phase string `json:"phase"`
 	} `json:"item"`
 	ToModel string `json:"toModel"`
 }
@@ -153,8 +151,9 @@ type RunResult struct {
 
 // ToolCalls summarizes the tool calls of one turn. Commands are shell command executions, the only way a read-only
 // Codex thread can read or search workspace files; Other covers every other tool (MCP resource listing, web search, ...).
-// Failed counts calls that ended failed, with a non-zero exit code, or with an error; Declined counts calls the sandbox
-// or the approval policy refused.
+// Failed counts calls that ended failed, were declined, or exited with a non-zero code. Under a read-only sandbox with
+// approvalPolicy never, a write or network attempt fails inside the sandbox rather than being declined, so Declined (a
+// subset of Failed) is expected to stay near zero.
 type ToolCalls struct {
 	Commands int `json:"commands"`
 	Other    int `json:"other"`
@@ -171,11 +170,35 @@ var toolItemTypes = map[string]bool{
 	"collabToolCall": true, "webSearch": true, "imageView": true, "imageGeneration": true,
 }
 
-// toolItem decodes an item/completed event and reports whether it describes a tool call.
-func toolItem(m Message) (TurnEvent, bool) {
-	var ev TurnEvent
-	if m.Method != "item/completed" || json.Unmarshal(m.Params, &ev) != nil || !toolItemTypes[ev.Item.Type] {
-		return ev, false
+// toolEvent is a completed tool call reduced to its type and outcome.
+type toolEvent struct {
+	ThreadID, TurnID, Type, Status string
+	ExitCode                       *int
+}
+
+// decodeToolEvent reads an item/completed event leniently: a status or exit code in an unexpected shape only loses
+// that field (the call is still counted), and never stops the run.
+func decodeToolEvent(m Message) (toolEvent, bool) {
+	var raw struct {
+		ThreadID string `json:"threadId"`
+		TurnID   string `json:"turnId"`
+		Item     struct {
+			Type     json.RawMessage `json:"type"`
+			Status   json.RawMessage `json:"status"`
+			ExitCode json.RawMessage `json:"exitCode"`
+		} `json:"item"`
+	}
+	if m.Method != "item/completed" || json.Unmarshal(m.Params, &raw) != nil {
+		return toolEvent{}, false
+	}
+	ev := toolEvent{ThreadID: raw.ThreadID, TurnID: raw.TurnID}
+	if json.Unmarshal(raw.Item.Type, &ev.Type) != nil || !toolItemTypes[ev.Type] {
+		return toolEvent{}, false
+	}
+	_ = json.Unmarshal(raw.Item.Status, &ev.Status)
+	var code int
+	if json.Unmarshal(raw.Item.ExitCode, &code) == nil {
+		ev.ExitCode = &code
 	}
 	return ev, true
 }
@@ -183,13 +206,13 @@ func toolItem(m Message) (TurnEvent, bool) {
 // ToolTelemetry returns a copy of a completed tool call event reduced to its type and outcome. Arguments and results can
 // contain sensitive workspace data, so they are dropped.
 func ToolTelemetry(m Message) (Message, bool) {
-	ev, ok := toolItem(m)
+	ev, ok := decodeToolEvent(m)
 	if !ok {
 		return Message{}, false
 	}
-	item := map[string]any{"type": ev.Item.Type, "status": ev.Item.Status}
-	if ev.Item.ExitCode != nil {
-		item["exitCode"] = *ev.Item.ExitCode
+	item := map[string]any{"type": ev.Type, "status": ev.Status}
+	if ev.ExitCode != nil {
+		item["exitCode"] = *ev.ExitCode
 	}
 	params, err := json.Marshal(map[string]any{"threadId": ev.ThreadID, "turnId": ev.TurnID, "item": item})
 	if err != nil {
@@ -198,16 +221,16 @@ func ToolTelemetry(m Message) (Message, bool) {
 	return Message{Method: m.Method, Params: params}, true
 }
 
-func (t *ToolCalls) add(ev TurnEvent) {
-	if ev.Item.Type == "commandExecution" {
+func (t *ToolCalls) add(ev toolEvent) {
+	if ev.Type == "commandExecution" {
 		t.Commands++
 	} else {
 		t.Other++
 	}
-	switch {
-	case ev.Item.Status == "declined":
+	if ev.Status == "declined" {
 		t.Declined++
-	case ev.Item.Status == "failed" || (ev.Item.ExitCode != nil && *ev.Item.ExitCode != 0):
+	}
+	if ev.Status == "declined" || ev.Status == "failed" || (ev.ExitCode != nil && *ev.ExitCode != 0) {
 		t.Failed++
 	}
 }
@@ -349,8 +372,8 @@ func (c *Client) Run(ctx context.Context, opt RunOptions) (RunResult, error) {
 					go func() { stopResult <- c.Interrupt(interruptCtx, thread.Thread.ID, turn.ID) }()
 				}
 			case "item/completed":
-				if toolItemTypes[ev.Item.Type] {
-					r.Tools.add(ev)
+				if te, ok := decodeToolEvent(m); ok {
+					r.Tools.add(te)
 				}
 				if ev.Item.Type == "collabToolCall" {
 					// Child thread usage is not attributable to the root estimate.

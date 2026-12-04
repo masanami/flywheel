@@ -138,7 +138,7 @@ read -r finish
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (ToolCalls{Commands: 3, Other: 1, Failed: 1, Declined: 1}); r.Tools == nil || *r.Tools != want {
+	if want := (ToolCalls{Commands: 3, Other: 1, Failed: 2, Declined: 1}); r.Tools == nil || *r.Tools != want {
 		t.Fatalf("tools = %+v, want %+v", r.Tools, want)
 	}
 	if len(telemetry) != 4 {
@@ -178,5 +178,33 @@ read -r finish
 	r, err := c.Run(ctx, RunOptions{Prompt: "output", Prices: PriceTable{}})
 	if err != nil || r.Tools == nil || r.Tools.Total() != 0 {
 		t.Fatalf("tools = %+v, %v; want a zero measurement", r.Tools, err)
+	}
+}
+
+// 状態・終了コードが想定外の形でも、実行は止めず、その呼び出しは数える（集計の項目だけを飛ばす）。
+func TestRunToleratesUnexpectedToolOutcomeShapes(t *testing.T) {
+	bin := fakeServer(t, `
+read -r init
+printf '%s\n' '{"id":1,"result":{}}'
+read -r initialized
+read -r start
+printf '%s\n' '{"id":2,"result":{"thread":{"id":"thread-1"},"model":"m"}}'
+read -r turn
+printf '%s\n' '{"id":3,"result":{"turn":{"id":"turn-1","status":"inProgress"}}}'
+printf '%s\n' '{"method":"item/completed","params":{"threadId":"thread-1","turnId":"turn-1","item":{"type":"commandExecution","status":{"x":1},"exitCode":"zero"}}}'
+printf '%s\n' '{"method":"item/completed","params":{"threadId":"thread-1","turnId":"turn-1","item":{"type":"agentMessage","text":"{}","phase":"final_answer"}}}'
+printf '%s\n' '{"method":"turn/completed","params":{"threadId":"thread-1","turn":{"id":"turn-1","status":"completed"}}}'
+read -r finish
+`)
+	c, err := Start(bin, t.TempDir(), nil, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	r, err := c.Run(ctx, RunOptions{Prompt: "output", Prices: PriceTable{}})
+	if err != nil || r.Tools == nil || *r.Tools != (ToolCalls{Commands: 1}) {
+		t.Fatalf("tools = %+v, %v; want the call counted without an outcome", r.Tools, err)
 	}
 }

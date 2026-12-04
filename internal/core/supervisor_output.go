@@ -42,7 +42,7 @@ func svToolCallsNote(t *JudgmentToolCalls) string {
 	if t == nil {
 		return ""
 	}
-	return fmt.Sprintf("\n\n【実行基盤の計測】判断点が呼んだ道具: コマンドの実行 %d 件・それ以外 %d 件（失敗 %d 件・拒否 %d 件）。", t.Commands, t.Other, t.Failed, t.Declined)
+	return fmt.Sprintf("\n\n【実行基盤の計測】判断点が呼んだ道具: コマンドの実行 %d 件・それ以外 %d 件（失敗 %d 件。拒否を含む。うち拒否 %d 件）。", t.Commands, t.Other, t.Failed, t.Declined)
 }
 
 // ChildQuestion は子の問い 1 件（スーパーバイザーが答える対象）。Options は選択肢の見出し（選択肢がある問いだけ。無ければ空）。
