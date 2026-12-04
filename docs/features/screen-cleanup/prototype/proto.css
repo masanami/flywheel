@@ -1,0 +1,265 @@
+/* 試作の注記の見た目。画面そのものの見た目は app.css（web/src/styles.css の写し）。 */
+:root {
+  --proto-bar-h: 46px;
+  --proto-del-bg: rgb(229 57 53 / 10%);
+  --proto-del-line: #e57373;
+  --proto-add-bg: rgb(46 160 67 / 12%);
+  --proto-add-line: #4caf50;
+  --proto-tbd-bg: rgb(255 214 0 / 18%);
+  --proto-tbd-line: #d4a400;
+}
+
+/* 上の切り替えの帯 */
+.proto-bar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  min-height: var(--proto-bar-h);
+  padding: 6px 14px;
+  background: #2b2440;
+  color: #f1eefb;
+  font-size: 13px;
+}
+.proto-bar a {
+  color: #d9cffd;
+}
+.proto-bar-title {
+  font-weight: 700;
+}
+.proto-modes {
+  display: flex;
+  gap: 4px;
+}
+.proto-modes button,
+.proto-vsw button {
+  font: inherit;
+  padding: 3px 12px;
+  border-radius: 999px;
+  border: 1px solid #8c80b8;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.proto-modes button[aria-pressed="true"] {
+  background: #f1eefb;
+  color: #2b2440;
+  font-weight: 700;
+}
+.proto-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+  font-size: 12px;
+}
+.shell {
+  height: calc(100vh - var(--proto-bar-h));
+}
+
+/* 画面の中の切り替え（例の課題・サイクルの状態・ツリー／経緯／計画の本文） */
+.proto-vsw {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 6px 10px;
+  border: 1px dashed #8c80b8;
+  border-radius: 8px;
+  background: rgb(140 128 184 / 8%);
+  font-size: 12px;
+  color: var(--board-muted-fg);
+}
+.proto-vsw button {
+  border-color: #8c80b8;
+  color: #4a3f75;
+}
+.proto-vsw button[aria-pressed="true"] {
+  background: #4a3f75;
+  color: #fff;
+}
+[data-vb][hidden] {
+  display: none !important;
+}
+
+/* 区画の番号（削る一覧の番号） */
+[data-n] {
+  position: relative;
+}
+[data-n]::before {
+  content: attr(data-n);
+  position: absolute;
+  left: -14px;
+  top: -8px;
+  z-index: 3;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: #4a3f75;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  text-decoration: none;
+}
+span[data-n]::before,
+b[data-n]::before,
+a[data-n]::before {
+  position: static;
+  display: inline-block;
+  margin-right: 4px;
+  vertical-align: 1px;
+}
+
+/* 札（JS が差し込む） */
+.tag {
+  display: inline-block;
+  margin: 0 4px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-decoration: none !important;
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+.tag-del {
+  background: #e53935;
+  color: #fff;
+}
+.tag-add {
+  background: #2e7d32;
+  color: #fff;
+}
+.tag-tbd {
+  background: #ffd600;
+  color: #3d3200;
+}
+.tag-ex {
+  background: #e0e0e6;
+  color: #55555b;
+  font-weight: 400;
+}
+
+/* 削る（いまの表示では印、削った後では消す） */
+.del,
+.move {
+  background: var(--proto-del-bg) !important;
+  outline: 1px dashed var(--proto-del-line);
+  outline-offset: 2px;
+  text-decoration: line-through;
+  text-decoration-color: #c62828;
+}
+.del .tag,
+.move .tag {
+  text-decoration: none;
+}
+body[data-mode="after"] .del,
+body[data-mode="after"] .move,
+body[data-mode="tbd"] .del,
+body[data-mode="tbd"] .move {
+  display: none !important;
+}
+
+/* 足す（削った後だけ見せる） */
+.add {
+  background: var(--proto-add-bg) !important;
+  outline: 1px solid var(--proto-add-line);
+  outline-offset: 2px;
+}
+body[data-mode="now"] .add {
+  display: none !important;
+}
+
+/* 迷っている項目（どちらの状態でも見せる） */
+.tbd {
+  background: var(--proto-tbd-bg) !important;
+  outline: 1px solid var(--proto-tbd-line);
+  outline-offset: 2px;
+}
+body[data-mode="tbd"] .tbd {
+  outline: 3px solid var(--proto-tbd-line);
+}
+
+/* 例の値（いまのデータには無いので、形を見せるために置いた値） */
+.ex {
+  box-shadow: inset 3px 0 0 #b8b8c4;
+}
+
+/* 削った後の通知の例（画面の端に一時的に出す案） */
+.proto-toast {
+  position: fixed;
+  right: 340px;
+  bottom: 20px;
+  z-index: 40;
+  max-width: 360px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--board-border);
+  background: var(--board-card-bg);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
+  font-size: 13px;
+}
+.proto-omit {
+  color: var(--board-muted-fg);
+  font-size: 12px;
+  font-style: italic;
+}
+
+/* 迷っている項目の一覧（迷っている項目の表示のときだけ） */
+.proto-tbd-list {
+  display: none;
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 2px solid var(--proto-tbd-line);
+  border-radius: 8px;
+  background: var(--proto-tbd-bg);
+}
+body[data-mode="tbd"] .proto-tbd-list {
+  display: block;
+}
+.proto-tbd-list h3 {
+  margin: 0 0 4px;
+  font-size: 14px;
+}
+.proto-tbd-list ul {
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+/* 目次 */
+.proto-index {
+  max-width: 920px;
+  margin: 24px auto;
+  padding: 0 16px 48px;
+}
+.proto-index .policy {
+  padding: 12px 16px;
+  border-left: 4px solid #4a3f75;
+  background: var(--board-card-bg);
+}
+.proto-index .policy p {
+  margin: 4px 0;
+}
+.proto-index table {
+  border-collapse: collapse;
+  width: 100%;
+  background: var(--board-card-bg);
+}
+.proto-index th,
+.proto-index td {
+  border: 1px solid var(--board-border);
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+.proto-index .legend-sample span {
+  padding: 2px 8px;
+}

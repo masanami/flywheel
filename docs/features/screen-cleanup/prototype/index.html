@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>画面の情報整理の試作（#1518）</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="proto.css">
+</head>
+<body>
+<main class="proto-index">
+<h1>flywheel 画面の情報整理の試作（#1518）</h1>
+<section class="policy">
+<p>1. 画面は、AI がしている仕事を人が見て分かるようにするためにある（人の理解と判断の詰まりを解く）。</p>
+<p>2. ボタンは、対話で伝える入力を短くするためのものにすぎない。</p>
+<p>3. 人が読まない情報・AI に聞けば早い情報は出さない。</p>
+</section>
+
+<h2>見方</h2>
+<p>各画面の上の帯で表示を切り替えます。既定は「いま（削る所に印）」です。今回は削るだけで、配置は変えていません（配置の変更は次の段）。</p>
+<ul>
+<li><b>いま（削る所に印）</b>: いまの画面のとおり全項目を出し、削る項目に印を付けます。</li>
+<li><b>削った後</b>: 削る項目を消した姿です。足す項目を見せます。</li>
+<li><b>迷っている項目</b>: 削った後の姿で、まだ決めていない項目を強調し、画面の上に一覧を出します。</li>
+</ul>
+<h3>凡例</h3>
+<p class="legend-sample">
+<span class="del" style="display:inline-block">削る</span> 薄い赤の背景と取り消し線。削った後の表示では消える。<br>
+<span class="add" style="display:inline-block">足す</span> 薄い緑の背景。削った後の表示だけに出る。<br>
+<span class="tbd" style="display:inline-block">迷う</span> 黄色。未決の項目（費用・会話の費用・意思決定の記録・凡例）。どちらの表示でも見える。<br>
+<span class="tag tag-ex">例の値</span> いまの実データには無い区画なので、形を見せるために置いた値（左に灰色の線）。<br>
+<span style="display:inline-block;background:#4a3f75;color:#fff;border-radius:9px;padding:0 6px;font-size:11px;font-weight:700">7</span> 区画の番号。削る項目の一覧の番号と同じ（画面を指して話すため）。
+</p>
+
+<h2>画面</h2>
+<table>
+<thead><tr><th>画面</th><th>削る</th><th>迷う・足す</th></tr></thead>
+<tbody><tr><td><a href="now.html">いま進められること</a></td><td>7 最近起きたこと・6 取り込み元の更新・2 Issue のクローズ失敗の欄・5 の段ごとの件数／CI 待ち／承認はまだできない（理由）・3 の中の片付けのコマンド</td><td>—</td></tr><tr><td><a href="challenges.html">課題</a></td><td>3 の統合先・未のフォローアップ</td><td>1 凡例・3 の費用</td></tr><tr><td><a href="challenge-detail.html">課題の詳細（C-6・C-9）</a></td><td>11 の経緯・10 スーパーバイザーの記録・3 Issue の作成とクローズ・6 紐づいた会話・7 の承認方法の案内・2 の統合先／取り込み元の子の件数</td><td>2 の費用・上限<br>足す: 決めた問いと回答</td></tr><tr><td><a href="task-detail.html">タスクの詳細（C-9 のタスク）</a></td><td>12 実行の記録・8 委譲先が値で返したこと・6 の定義のハッシュ／ステップの進みの表・2 の枠／取り込み元の子・4 フローを選んだ理由</td><td>2 の費用・11 意思決定の記録<br>足す: 6 のいまのステップ 1 行</td></tr><tr><td><a href="cycle.html">サイクル</a></td><td>8 スーパーバイザーの記録・9 の内訳・6 の 10 段の件数・1 のきっかけ／同時の上限・4 費用の上限の案内</td><td>1・5・9 の費用</td></tr><tr><td><a href="followups.html">フォローアップ</a></td><td>行の出どころ・できた日時、対話で伝える案内とコマンド</td><td>—</td></tr></tbody>
+</table>
+<p>対話の欄（右・全画面）: 会話の記録に混ざる知らせ（サイクルが終わった等）は削って通知へ移す案。会話の費用は迷う。上の帯・左の列は削るものなし。</p>
+
+<h2>まだ決めていないこと</h2>
+<ol>
+<li>通知: 削った知らせを、画面の端に一時的に出す通知にするか、何も出さないか（削った後の表示で、右下に通知の例を出している）。</li>
+<li>費用: 課題・タスク・サイクルで費用を出し続けるか。</li>
+<li>タスクの詳細の「意思決定の記録」の扱い（問いと回答に当たるものは「問いと回答」へ寄せ、残りは削る案）。</li>
+</ol>
+<p class="proto-omit">データは C-6（計画と実行のサイクルの分離・判断待ち）と C-9（サイクルの対象の絞り込み・完了済み）の実物の値を写した。見た目は web/src/styles.css の写し（app.css）。</p>
+</main>
+</body>
+</html>
