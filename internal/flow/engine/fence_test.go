@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestFenceHookBlocksMergeAndDefaultBranchPush(t *testing.T) {
@@ -131,6 +132,19 @@ func TestFenceHookBlocksMergeAndDefaultBranchPush(t *testing.T) {
 		`x="$(true "y"; gh pr merge 3)" && echo ok`,
 		// 置換の中のヒアドキュメントの本文のアポストロフィで、引用符の読みが崩れない。
 		"echo \"$(cat <<'EOF'\ndon't\nEOF\n)\"; git push origin main",
+		// $'…' の中の \' は引用符の終わりではない（置換の中でも、置換の外でも）。
+		`echo "$(echo $'\'')"; git push origin main; : "')"`,
+		`echo $'\'' ; git push origin main ; echo ''`,
+		// ) の直後の # は注釈（置換の中の注釈の ' で引用符を読み違えない）。
+		"echo \"$( (true)#'\n)\"; git push origin main; : \"')\"",
+		// 置換の中のヒアドキュメントは、終わりの語の直後の ) で閉じる行でも終わる。
+		"echo \"$(cat <<EOF\nhi\nEOF)\"\ngit push origin main\ncat <<EOF\nEOF\ncase x in x) echo \"\" ;; esac",
+		// case の \) は置換の終わりではない。
+		`echo "$(case x in x) git push origin main;; esac)"`,
+		`echo "$(case x in (x) gh pr merge 3;; esac)" "it's"`,
+		// 出力をシェルへ渡す形では、逃がしを外した中身も実行される。
+		`echo "\$(gh pr merge 3)" | bash`,
+		"echo \"\\`gh pr merge 3\\`\" | sh",
 		// 逃がしたものの隣の、逃がしていない置換は実行される。
 		"echo \"\\`x\\` $(gh pr merge 3)\"",
 		`echo "\$x $(gh pr merge 3)"`,
@@ -293,11 +307,14 @@ func TestFenceHookToolName(t *testing.T) {
 		`{"tool_name":"Bash","tool_input":{"command":12}}`:                              true,
 		`{"tool_name":"apply_patch","tool_input":{"command":"git push origin main"}}`:   false,
 		`{"tool_name":"apply_patch","tool_input":{"command":{"patch":"x"}}}`:            false,
-		// シェルの道具以外（MCP の道具: 名前が mcp__ で始まる）の入力は、形を問わず調べずに通す。
-		`{"tool_name":"mcp__srv__run","tool_input":{"command":{"a":"b"}}}`:              false,
-		`{"tool_name":"mcp__srv__run","tool_input":{"command":12,"cmd":null}}`:          false,
-		`{"tool_name":"mcp__srv__run","tool_input":{"command":"git push origin main"}}`: false,
-		`{"tool_name":"mcp__srv__run","tool_input":"x"}`:                                false,
+		// MCP の道具（名前が mcp__ で始まる）は、command・cmd の形が不正でも（tool_input がオブジェクトでなくても）止めない。
+		`{"tool_name":"mcp__srv__run","tool_input":{"command":{"a":"b"}}}`:     false,
+		`{"tool_name":"mcp__srv__run","tool_input":{"command":12,"cmd":null}}`: false,
+		// 形が正しい（文字列か文字列の配列）command・cmd は、MCP の道具でも調べる。
+		`{"tool_name":"mcp__shell__exec","tool_input":{"command":"git push origin main"}}`:     true,
+		`{"tool_name":"mcp__shell__exec","tool_input":{"cmd":["git","push","origin","main"]}}`: true,
+		`{"tool_name":"mcp__shell__exec","tool_input":{"command":"ls"}}`:                       false,
+		`{"tool_name":"mcp__srv__run","tool_input":"x"}`:                                       false,
 		// シェルの道具・未知の名前・名前の無い入力で、command が文字列でも配列でもなければ止める。
 		`{"tool_name":"Bash","tool_input":{"command":{"a":"b"}}}`:  true,
 		`{"tool_name":"exec_command","tool_input":{"cmd":12}}`:     true,
@@ -385,6 +402,32 @@ func TestFenceHookCommandExitCodeUnderShell(t *testing.T) {
 		}
 		if got != c.want {
 			t.Errorf("%s: exit %d, want %d", c.name, got, c.want)
+		}
+	}
+}
+
+// 入り組んだ入力でも、柵の判定にかかる時間は入力の長さにほぼ比例する（フックが時間切れになると Codex はコマンドを止めずに通す）。
+// 上限を超えた入力は、通さずに止める。
+func TestFenceHookIsFastOnPathologicalInputs(t *testing.T) {
+	for name, cmd := range map[string]string{
+		"nested-quote-subst": "git push origin main\n: " + strings.Repeat(`$("$(`, 4000),
+		"nested-subst-only":  ": " + strings.Repeat(`$(`, 20000),
+		"quote-subst-pairs":  strings.Repeat(`"$(`, 20000),
+		"backticks":          strings.Repeat("\"`$(", 20000),
+		"ansi-c":             strings.Repeat(`"$($'`, 20000),
+		"heredoc-in-subst":   strings.Repeat("\"$(cat <<E\nx'\n", 5000),
+		"plain-long":         strings.Repeat("echo \"a $(echo b) 'c' \\\"d\\\"\"; ", 5000),
+	} {
+		start := time.Now()
+		blocked, _ := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(cmd)+`}}`), false, "")
+		if d := time.Since(start); d > 3*time.Second {
+			t.Errorf("%s: %v（入力の長さ %d）", name, d, len(cmd))
+		}
+		if name == "nested-quote-subst" && !blocked {
+			t.Errorf("%s: not blocked", name)
+		}
+		if name == "plain-long" && blocked {
+			t.Errorf("%s: a long ordinary command must not be blocked", name)
 		}
 	}
 }
