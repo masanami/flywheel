@@ -196,9 +196,12 @@ func decodeToolEvent(m Message) (toolEvent, bool) {
 		return toolEvent{}, false
 	}
 	_ = json.Unmarshal(raw.Item.Status, &ev.Status)
-	var code int
-	if json.Unmarshal(raw.Item.ExitCode, &code) == nil {
-		ev.ExitCode = &code
+	// null は int へ読んでもエラーにならず 0 になるので、値があるときだけ読む（null を exitCode 0 と記録しない）。
+	if len(raw.Item.ExitCode) > 0 && string(raw.Item.ExitCode) != "null" {
+		var code int
+		if json.Unmarshal(raw.Item.ExitCode, &code) == nil {
+			ev.ExitCode = &code
+		}
 	}
 	return ev, true
 }

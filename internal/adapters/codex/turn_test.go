@@ -208,3 +208,22 @@ read -r finish
 		t.Fatalf("tools = %+v, %v; want the call counted without an outcome", r.Tools, err)
 	}
 }
+
+// 終了コードが null の呼び出しは、exitCode 0 と記録しない（項目ごと無い扱い）。
+func TestToolTelemetryDoesNotRecordANullExitCodeAsZero(t *testing.T) {
+	t.Parallel()
+	m := Message{Method: "item/completed", Params: json.RawMessage(`{"threadId":"t","turnId":"u","item":{"type":"commandExecution","status":"inProgress","exitCode":null}}`)}
+	ev, ok := decodeToolEvent(m)
+	if !ok || ev.ExitCode != nil {
+		t.Fatalf("decoded = %+v, %v; want no exit code", ev, ok)
+	}
+	tm, ok := ToolTelemetry(m)
+	if !ok || strings.Contains(string(tm.Params), "exitCode") {
+		t.Errorf("telemetry = %s, %v; want no exitCode", tm.Params, ok)
+	}
+	var c ToolCalls
+	c.add(ev)
+	if c.Failed != 0 || c.Commands != 1 {
+		t.Errorf("counts = %+v", c)
+	}
+}
