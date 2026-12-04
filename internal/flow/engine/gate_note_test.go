@@ -78,3 +78,26 @@ func TestOptionalGateNote(t *testing.T) {
 		t.Fatalf("edge note = %s", got)
 	}
 }
+
+// 遷移の with は、定数（文字列のリテラル）も次の段へ渡せる。レビュー対応は、添え書きの出どころの印（note_source）を
+// 遷移の定数で受け取る（review・review-human で値が違う）。値は $gate.note と同じく $edge として段の入力に載る。
+func TestTransitionPassesALiteralWithTheNote(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "log")
+	_, e := start(t, "gate-note", map[string]any{"log": log})
+	mustResolve(t, e, Resolution{Input: "from_human", HasInput: true, Note: "owner says: fix it", HasNote: true})
+	edge := lastEdgeFrom(t, e, "ask")
+	if edge["note"] != `"owner says: fix it"` || edge["note_source"] != `"human"` {
+		t.Fatalf("edge = %v", edge)
+	}
+	data, _ := os.ReadFile(log)
+	lines := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+	if got := lines[len(lines)-1]; got != "recorder --log "+log+" --note owner says: fix it --note_source human" {
+		t.Fatalf("the step did not receive the source mark: %q", got)
+	}
+	// 添え書きの無い再開でも、定数の印は渡る（添え書きは空文字）。
+	mustResolve(t, e, Resolution{Input: "from_human", HasInput: true})
+	edge = lastEdgeFrom(t, e, "ask")
+	if edge["note"] != `""` || edge["note_source"] != `"human"` {
+		t.Fatalf("edge = %v", edge)
+	}
+}

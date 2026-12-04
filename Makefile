@@ -101,10 +101,10 @@ lint:
 	fi
 	golangci-lint run --allow-parallel-runners
 
-## test: go test -race ./... が終了コード 0 で終わることを確認する。-timeout 20m はパッケージごとにかかる。テストの用意を速くした後（flywheel#567）の main の CI（Linux）の実測では、最も遅いパッケージでも約 4.2 分（internal/core 187〜252 秒、internal/cli 180〜222 秒）なので、20m で足りる。
+## test: go test -race ./... が終了コード 0 で終わることを確認する。-timeout 40m はパッケージごとにかかる。main の CI（Linux・a1f98906・run 47376130139）の実測では、最も遅いパッケージは internal/core 1199 秒（約 20 分）、internal/server 1139 秒、internal/cli 632 秒、internal/core/internal/store 528 秒で、20m の制限にほぼ達していた（flywheel#1530）。パッケージは並列に走り互いの CPU を奪うので、1 パッケージの時間は走るパッケージの組み合わせで大きく振れる。そのため実測の 2 倍の 40m を置く。
 test:
 	@echo "==> go test -race ./..."
-	go test -race -timeout 20m ./...
+	go test -race -timeout 40m ./...
 
 ## build: CGO_ENABLED=0 go build ./cmd/flywheel。成果物は build/ 配下（.gitignore 済み）へ出す。
 ## flywheel の作業ツリーは .git がファイルで、Go の VCS の刻印は外側のリポジトリのコミットを拾う。

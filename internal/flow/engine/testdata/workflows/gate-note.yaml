@@ -16,15 +16,23 @@ steps:
     type: input
     decider: any
     requested_action: again (note optional), strict (note required) or stop
-    inputs: [again, strict, stop]
+    inputs: [again, strict, from_human, stop]
     on:
       again: { goto: echo, with: { note: $gate.note }, note: optional }
       strict: { goto: echo, with: { note: $gate.note } }
+      from_human: { goto: echo-source, with: { note: $gate.note, note_source: human }, note: optional }   # 定数の印を遷移で渡せる（レビュー対応の note_source）
       stop: { done: stopped }
   echo:
     kind: command
     run: recorder
     with: { log: $inputs.log, note: $edge.note }
+    output: schemas/pass.json
+    on:
+      pass: { gate: ask }
+  echo-source:
+    kind: command
+    run: recorder
+    with: { log: $inputs.log, note: $edge.note, note_source: $edge.note_source }
     output: schemas/pass.json
     on:
       pass: { gate: ask }

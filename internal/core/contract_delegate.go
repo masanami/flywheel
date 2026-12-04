@@ -124,9 +124,36 @@ type ContractStatus struct {
 	// Definition は出力の definition（その実行が動いたフローの定義の出どころとハッシュ。無い・形が合わないときは nil）。
 	// contract_run.definition_source・definition_sha256 に残す。nil のときは記録を変えない。
 	Definition *ContractDefinition
+	// QualityGate は出力の quality_gate（フローの品質ゲートのステップの、最後に出力を返した実行の機械の記録。無い・形が合わないときは nil）。
+	// contract_run.quality_gate に残す。nil のときは記録を変えない（完了の確かめが、検証する版の結果を読む）。
+	QualityGate *ContractQualityGate
 	// Steps は出力の steps。nil は「無い」（steps が無い・形が合わない）で、ステップの行に触らない。
 	// 空の非 nil は「在って 0 件」で、その委譲の実行のステップの行をすべて消す。
 	Steps []ContractStep
+}
+
+// ContractQualityGate は契約の出力の quality_gate。json の名前は契約の出力と contract_run.quality_gate の形。
+// Result は pass | fail | undeclared、CommitSHA は品質ゲートを回したコミット、Commands は回したコマンドと結果。
+type ContractQualityGate struct {
+	Attempt   int                   `json:"attempt"`
+	Base      string                `json:"base"`
+	Checks    []ContractGateCheck   `json:"checks"`
+	Commands  []ContractGateCommand `json:"commands"`
+	CommitSHA string                `json:"commit_sha"`
+	Result    string                `json:"result"`
+}
+
+// ContractGateCheck は ContractQualityGate.Checks の要素（検査の runner が返したゲートの名前と結果 pass | fail | skip）。
+type ContractGateCheck struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+}
+
+// ContractGateCommand は ContractQualityGate.Commands の要素（回したコマンドの引数・結果・終了コード〔無ければ nil〕）。
+type ContractGateCommand struct {
+	Argv     []string `json:"argv"`
+	ExitCode *int     `json:"exit_code"`
+	Status   string   `json:"status"`
 }
 
 // 契約の出力の definition.source の値（フローの定義の出どころ）。
@@ -1626,6 +1653,16 @@ func writeContractFlowAndSteps(ctx context.Context, tx *sql.Tx, rowID int64, st 
 	// 定義の出どころとハッシュは、出力にあって値が正しいときだけ写す（無い出力・壊れた値で、記録を消さない）。
 	if d := st.Definition; validContractDefinition(d) {
 		if _, err := tx.ExecContext(ctx, `UPDATE contract_run SET definition_source = ?, definition_sha256 = ? WHERE id = ?`, d.Source, d.SHA256, rowID); err != nil {
+			return err
+		}
+	}
+	// 品質ゲートの記録は、出力にあるときだけ写す（無い出力で、前の記録を消さない）。
+	if g := st.QualityGate; g != nil {
+		b, err := json.Marshal(g)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE contract_run SET quality_gate = ? WHERE id = ?`, string(b), rowID); err != nil {
 			return err
 		}
 	}
