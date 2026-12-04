@@ -160,6 +160,8 @@ type ContractLinuxCI struct {
 	Workflow   string `json:"workflow"`
 	// WorkflowChanged は PR が .github/workflows/ を変えているか（起動した run は PR が変えたワークフローの定義で走った）。
 	WorkflowChanged bool `json:"workflow_changed"`
+	// DeclarationChanged は PR が宣言 .claude-harness/linux-ci.json を変えているか（判定は宛先の版の宣言で行う。PR が入ると以後の規則が変わる）。
+	DeclarationChanged bool `json:"declaration_changed"`
 }
 
 // ContractGateCheck は ContractQualityGate.Checks の要素（検査の runner が返したゲートの名前と結果 pass | fail | skip）。

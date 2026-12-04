@@ -237,7 +237,7 @@ steps:
       red_no_log: { gate: ci-pending }              # #278: 何を直すかの入力が無いので fix へ送らない（W1）
       timeout: { retry: 1, exhausted: { gate: ci-pending } }   # Q10: 失敗にせずラウンドを区切る
 
-  linux-ci:                                         # #1536: Linux だけで壊れうる変更（画面の見た目・疑似端末・子のプロセス・シグナル・時間・並列化）は、レビュー待ちの前に PR の先頭で Linux の CI を回して記録を残す
+  linux-ci:                                         # #1536: Linux だけで壊れうる変更（画面の見た目・疑似端末・子のプロセス・シグナル・時間）は、レビュー待ちの前に PR の先頭で Linux の CI を回して記録を残す
     kind: command
     run: linux-ci                                   # scripts/linux-ci.sh: 規則（既定は変わったパスと追加した行の語。宛先の .claude-harness/linux-ci.json で上書き）に当たれば workflow_dispatch で起動して待つ。当たらなければ起動しない
     with: { pr: $steps.publish.pr_number, base: $steps.resolve.base, head: $steps.publish.head_sha }

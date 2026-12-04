@@ -515,13 +515,13 @@ func TestContractCommand_QualityGateIsNormalized(t *testing.T) {
 // 無いものとして扱い、出力の全体は読む（#1536）。
 func TestContractCommand_LinuxCIIsNormalized(t *testing.T) {
 	got := statusWithSteps(t, `"linux_ci": {"attempt": 2, "outcome": "passed", "commit_sha": "abc123", "needed": true, "conclusion": "success", `+
-		`"run_url": "https://github.com/o/r/actions/runs/9", "workflow": "CI", "workflow_changed": true, "detail": "d"}`)
+		`"run_url": "https://github.com/o/r/actions/runs/9", "workflow": "CI", "workflow_changed": true, "declaration_changed": true, "detail": "d"}`)
 	g := (*core.ContractLinuxCI)(nil)
 	if got.Status != nil {
 		g = got.Status.LinuxCI
 	}
 	want := core.ContractLinuxCI{Attempt: 2, CommitSHA: "abc123", Conclusion: "success", Detail: "d", Needed: true, Outcome: "passed",
-		RunURL: "https://github.com/o/r/actions/runs/9", Workflow: "CI", WorkflowChanged: true}
+		RunURL: "https://github.com/o/r/actions/runs/9", Workflow: "CI", WorkflowChanged: true, DeclarationChanged: true}
 	if got.Result != core.RunResultSucceeded || g == nil || *g != want {
 		t.Fatalf("got = %+v", got.Status)
 	}

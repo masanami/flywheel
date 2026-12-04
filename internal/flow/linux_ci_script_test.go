@@ -86,6 +86,7 @@ type linuxCIResult struct {
 		Outcome    string   `json:"outcome"`
 		Needed     bool     `json:"needed"`
 		WFChanged  bool     `json:"workflow_changed"`
+		DeclChange bool     `json:"declaration_changed"`
 		CommitSHA  string   `json:"commit_sha"`
 		RunID      string   `json:"run_id"`
 		RunURL     string   `json:"run_url"`
@@ -112,7 +113,9 @@ func (r *linuxCIRepo) run(extraEnv []string, args ...string) linuxCIResult {
 	cmd.Dir = r.wt
 	env := append(append(os.Environ(), gitIdentity...),
 		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "FAKE_GH_DIR="+r.ghDir,
-		"LINUX_CI_POLL_SLEEP=0.05", "LINUX_CI_DISCOVER_TIMEOUT=1", "HOME="+r.root)
+		"LINUX_CI_POLL_SLEEP=0.05", "LINUX_CI_DISCOVER_TIMEOUT=1", "HOME="+r.root,
+		// 利用者の git の設定に左右されない。試験が使う設定は、HOME の .gitconfig だけ（GIT_CONFIG_GLOBAL でここを指す。無ければ設定なし）。
+		"GIT_CONFIG_GLOBAL="+filepath.Join(r.root, ".gitconfig"), "GIT_CONFIG_NOSYSTEM=1")
 	cmd.Env = append(env, extraEnv...)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
@@ -189,6 +192,7 @@ func TestLinuxCIScriptMatchesAddedWordsOutsideMarkdown(t *testing.T) {
 		{"t.Parallel alone is not enough", "internal/x/p_test.go", "package x\n\nfunc TestP(t *testing.T) { t.Parallel() }\n", false},
 		{"pty in a test file", "internal/x/pty_test.go", "package x\n\nvar _ = \"openpty\"\n", true},
 		{"a file name with spaces", "internal/x/a b.go", "package x\n\nvar _ = syscall.Kill\n", true},
+		{"a test file name with spaces is still a test file", "internal/x/a b_test.go", "package x\n\nvar _ = exec.Command\n", false},
 		{"an added line that starts with plus signs", "internal/x/plus.go", "package x\n\n++ exec.Command\n", true},
 		{"plain css", "web/src/a.css", "a{}\n", true},
 		{"plain tsx is not enough", "web/src/a.tsx", "export const a = 1;\n", false},
@@ -364,6 +368,45 @@ func TestLinuxCIScriptAlwaysRunsForAChangeOfTheDeclarationItself(t *testing.T) {
 	if res.doc.Outcome != "passed" || !res.doc.Needed || len(res.doc.Reasons) != 1 || !strings.Contains(res.doc.Reasons[0], ".claude-harness/linux-ci.json") {
 		t.Fatalf("doc %+v", res.doc)
 	}
+	// 宣言を変えていることを、印と detail に残す（成功しても、人が確かめる）。変えていなければ立てない。
+	if !res.doc.DeclChange || !strings.Contains(res.doc.Detail, "宣言 .claude-harness/linux-ci.json を変えている") {
+		t.Errorf("declaration_changed is not recorded: %+v", res.doc)
+	}
+	r2 := newLinuxCIRepo(t, mainFiles, map[string]string{"web/e2e/a.spec.ts": "test();\n"})
+	r2.gh("run-list.after", r2.runList(r2.head, 5, "completed", "success"))
+	r2.gh("run-view.json", r2.runView(r2.head, 5, "completed", "success"))
+	if res := r2.std(); res.doc.DeclChange || strings.Contains(res.doc.Detail, "宣言") {
+		t.Errorf("declaration_changed is set without a change of the declaration: %+v", res.doc)
+	}
+}
+
+// 宛先の宣言が enabled: false のとき、宣言を変える PR は disabled になる（起動しない）。宣言を変えている印は立つ。
+func TestLinuxCIScriptDeclarationChangeOnADisabledBaseIsDisabledButMarked(t *testing.T) {
+	mainFiles := map[string]string{".github/workflows/ci.yml": linuxCIWorkflow, ".claude-harness/linux-ci.json": `{"enabled":false}`}
+	r := newLinuxCIRepo(t, mainFiles, map[string]string{".claude-harness/linux-ci.json": `{"enabled":true}`})
+	res := r.std()
+	if res.code != 0 || res.doc.Outcome != "disabled" || !res.doc.Needed || !res.doc.DeclChange || strings.Contains(r.calls(), "workflow\trun") {
+		t.Fatalf("code %d doc %+v calls %s", res.code, res.doc, r.calls())
+	}
+	if !strings.Contains(res.doc.Detail, "宣言 .claude-harness/linux-ci.json を変えている") {
+		t.Errorf("detail lacks the declaration change: %s", res.doc.Detail)
+	}
+}
+
+// 宣言ファイルの名前の変更は、変更前の名前の削除として見える（名前の変更の検出で、宣言ファイルの変更を見落とさない）。
+func TestLinuxCIScriptSeesARenameOfTheDeclaration(t *testing.T) {
+	mainFiles := map[string]string{".github/workflows/ci.yml": linuxCIWorkflow, ".claude-harness/linux-ci.json": `{"enabled":true}`}
+	r := newLinuxCIRepo(t, mainFiles, map[string]string{"notes.txt": "n\n"})
+	git(t, r.wt, "mv", ".claude-harness/linux-ci.json", ".claude-harness/moved.json")
+	git(t, r.wt, "commit", "-q", "-m", "rename the declaration")
+	git(t, r.wt, "push", "-q", "origin", r.branch)
+	r.head = git(t, r.wt, "rev-parse", "HEAD")
+	r.gh("run-list.after", r.runList(r.head, 5, "completed", "success"))
+	r.gh("run-view.json", r.runView(r.head, 5, "completed", "success"))
+	res := r.std()
+	if res.doc.Outcome != "passed" || !res.doc.Needed || !res.doc.DeclChange || len(res.doc.Reasons) == 0 || !strings.Contains(res.doc.Reasons[0], ".claude-harness/linux-ci.json") {
+		t.Fatalf("doc %+v stderr %s", res.doc, res.errOut)
+	}
 }
 
 // PR が .github/workflows/ を変えているときは、成功しても、PR が変えた定義で走ったことを記録に残す。
@@ -390,6 +433,7 @@ func TestLinuxCIScriptReportsSkippedNoCIWhenAMatchingChangeHasNothingToRun(t *te
 	for name, wf := range map[string]string{
 		"push only":                     "name: CI\non: [push]\n",
 		"another workflow dispatchable": "name: Release\non:\n  workflow_dispatch:\n",
+		"dispatch only in a comment":    "name: CI\non: [push]\n# workflow_dispatch:\n  # workflow_dispatch: later\n",
 	} {
 		r := newLinuxCIRepo(t, map[string]string{".github/workflows/ci.yml": wf}, map[string]string{"web/a.css": "a\n"})
 		res := r.std() // another workflow dispatchable: ci.yml の名前は Release なので、CI という名前のワークフローは無い
@@ -404,7 +448,7 @@ func TestLinuxCIScriptReportsSkippedNoCIWhenAMatchingChangeHasNothingToRun(t *te
 	}
 }
 
-// 宣言の timeout_minutes から待ちの上限を導く。小数は切り捨て（jq 1.7 で 1.0 と出ても壊れない）、70 を超えれば 70 にする。
+// 宣言の timeout_minutes から待ちの上限を導く。小数は切り捨て（jq 1.7 で 1.0 と出ても壊れない）、60 を超えれば 60 にする。
 // LINUX_CI_MINUTE_SECS は 1 分を何秒として数えるか（試験用。既定 60）。
 func TestLinuxCIScriptDerivesTheWaitFromTheDeclaredTimeout(t *testing.T) {
 	waitFor := func(decl string) linuxCIResult {
@@ -424,13 +468,25 @@ func TestLinuxCIScriptDerivesTheWaitFromTheDeclaredTimeout(t *testing.T) {
 			t.Errorf("%s: code %d doc %+v stderr %s", decl, res.code, res.doc, res.errOut)
 		}
 	}
-	// 70 を超える値は 70 にする（待ちきれない run ではなく、すぐ終わる run で、切り詰めた旨の注記を確かめる）。
-	mainFiles := map[string]string{".github/workflows/ci.yml": linuxCIWorkflow, ".claude-harness/linux-ci.json": `{"timeout_minutes":500}`}
-	r := newLinuxCIRepo(t, mainFiles, map[string]string{"web/a.css": "a\n"})
-	r.gh("run-list.after", r.runList(r.head, 5, "completed", "success"))
-	r.gh("run-view.json", r.runView(r.head, 5, "completed", "success"))
-	if res := r.std(); res.doc.Outcome != "passed" || !strings.Contains(res.doc.Detail, "70 にした") {
-		t.Errorf("clamp: %+v", res.doc)
+	// 60 を超える値は 60 にする（ステップの時間切れ 75 分に収める。待ちきれない run ではなく、すぐ終わる run で、切り詰めた旨の注記を確かめる）。
+	for _, decl := range []string{`{"timeout_minutes":500}`, `{"timeout_minutes":61}`, `{"timeout_minutes":70}`} {
+		mainFiles := map[string]string{".github/workflows/ci.yml": linuxCIWorkflow, ".claude-harness/linux-ci.json": decl}
+		r := newLinuxCIRepo(t, mainFiles, map[string]string{"web/a.css": "a\n"})
+		r.gh("run-list.after", r.runList(r.head, 5, "completed", "success"))
+		r.gh("run-view.json", r.runView(r.head, 5, "completed", "success"))
+		if res := r.std(); res.doc.Outcome != "passed" || !strings.Contains(res.doc.Detail, "60 にした") {
+			t.Errorf("clamp %s: %+v", decl, res.doc)
+		}
+	}
+	// 上限ちょうど（60）と、それより短い値は、注記を付けない。
+	for _, decl := range []string{`{"timeout_minutes":60}`, `{"timeout_minutes":10}`} {
+		mainFiles := map[string]string{".github/workflows/ci.yml": linuxCIWorkflow, ".claude-harness/linux-ci.json": decl}
+		r := newLinuxCIRepo(t, mainFiles, map[string]string{"web/a.css": "a\n"})
+		r.gh("run-list.after", r.runList(r.head, 5, "completed", "success"))
+		r.gh("run-view.json", r.runView(r.head, 5, "completed", "success"))
+		if res := r.std(); res.doc.Outcome != "passed" || strings.Contains(res.doc.Detail, "にした") {
+			t.Errorf("no clamp %s: %+v", decl, res.doc)
+		}
 	}
 	// 1 未満・数でない値は、宣言の形になっていない（既定で続ける）。
 	for _, decl := range []string{`{"timeout_minutes":0}`, `{"timeout_minutes":"60"}`} {
@@ -465,6 +521,52 @@ func TestLinuxCIScriptDoesNotReuseAFailedRun(t *testing.T) {
 	res := r.std()
 	if res.doc.Outcome != "passed" || res.doc.RunID != "78" || !strings.Contains(r.calls(), "workflow\trun") {
 		t.Fatalf("doc %+v calls\n%s", res.doc, r.calls())
+	}
+	// 同じ先頭で先に落ちた run があったことを、passed の detail に残す。
+	if !strings.Contains(res.doc.Detail, "先に失敗した run があった") || !strings.Contains(res.doc.Detail, "failure") {
+		t.Errorf("detail does not mention the earlier failed run: %s", res.doc.Detail)
+	}
+}
+
+// 同じ先頭でいちばん新しい run が落ちているときは、古い成功の run があっても使い回さず、起動し直す。
+func TestLinuxCIScriptPrefersTheNewestRunOfTheSameHead(t *testing.T) {
+	r := newLinuxCIRepo(t, ciMain, map[string]string{"scripts/x.go": "package x\n"})
+	r.gh("run-list.before", `[{"databaseId":70,"headSha":"`+r.head+`","status":"completed","conclusion":"success","url":"https://github.com/o/r/actions/runs/70"},`+
+		`{"databaseId":77,"headSha":"`+r.head+`","status":"completed","conclusion":"failure","url":"https://github.com/o/r/actions/runs/77"}]`)
+	r.gh("run-list.after", `[{"databaseId":78,"headSha":"`+r.head+`","status":"queued","conclusion":"","url":"https://github.com/o/r/actions/runs/78"},`+
+		`{"databaseId":77,"headSha":"`+r.head+`","status":"completed","conclusion":"failure","url":"https://github.com/o/r/actions/runs/77"}]`)
+	r.gh("run-view.json", r.runView(r.head, 78, "completed", "success"))
+	res := r.std()
+	if res.doc.Outcome != "passed" || res.doc.RunID != "78" || !strings.Contains(r.calls(), "workflow\trun") {
+		t.Fatalf("an older success was reused although the newest run of the head failed: %+v calls\n%s", res.doc, r.calls())
+	}
+	// 進行中のいちばん新しい run は、古い失敗があっても使う。
+	r2 := newLinuxCIRepo(t, ciMain, map[string]string{"scripts/x.go": "package x\n"})
+	r2.gh("run-list.before", `[{"databaseId":80,"headSha":"`+r2.head+`","status":"in_progress","conclusion":"","url":"https://github.com/o/r/actions/runs/80"},`+
+		`{"databaseId":77,"headSha":"`+r2.head+`","status":"completed","conclusion":"failure","url":"u"}]`)
+	r2.gh("run-view.json", r2.runView(r2.head, 80, "completed", "success"))
+	res = r2.std()
+	if res.doc.Outcome != "passed" || res.doc.RunID != "80" || strings.Contains(r2.calls(), "workflow\trun") {
+		t.Fatalf("doc %+v calls\n%s", res.doc, r2.calls())
+	}
+}
+
+// run の待ちは、スクリプトの開始からの経過で打ち切る（判定・起動・run の探索で使った時間も、待ちの上限に数える）。
+// 探索に上限の秒数以上かかったあとは、run の状態を 1 回読んで時間切れにする（待ちの開始から数え直さない）。
+func TestLinuxCIScriptCountsTheWaitFromTheStartOfTheStep(t *testing.T) {
+	r := newLinuxCIRepo(t, ciMain, map[string]string{"scripts/x.go": "package x\n"})
+	// 起動した run が現れるまでに、約 1.5 秒（30 回 × 0.05 秒）かかる。
+	for i := 1; i <= 30; i++ {
+		r.gh(fmt.Sprintf("run-list.after.%d", i), "[]")
+	}
+	r.gh("run-list.after", r.runList(r.head, 5, "queued", ""))
+	r.gh("run-view.json", r.runView(r.head, 5, "in_progress", ""))
+	res := r.run([]string{"LINUX_CI_DISCOVER_TIMEOUT=30"}, "--pr", "7", "--base", "main", "--head", r.head, "--timeout", "1")
+	if res.code != 0 || res.doc.Outcome != "unverified" || !strings.Contains(res.doc.Detail, "1 秒たっても終わらなかった") {
+		t.Fatalf("code %d doc %+v stderr %s", res.code, res.doc, res.errOut)
+	}
+	if views := strings.Count(r.calls(), "run\tview"); views > 3 {
+		t.Errorf("the wait was counted from its own start: %d run view calls\n%s", views, r.calls())
 	}
 }
 

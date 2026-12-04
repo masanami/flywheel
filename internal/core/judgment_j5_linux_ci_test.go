@@ -141,9 +141,53 @@ func TestJ5Input_LinuxCIPassedOnAChangedWorkflowIsNotEvidence(t *testing.T) {
 	rec := linuxCIRecord("abc123", "passed", "success", "")
 	rec.WorkflowChanged = true
 	in := j5InputAfter(t, linuxCIOut(rec, true))
-	for _, want := range []string{"PR が変えたワークフローの定義で走った", "成功の根拠にしない（Linux 未確認と同じ扱い）"} {
+	for _, want := range []string{"PR が変えたワークフローの定義で走った", "成功の根拠にしない（Linux 未確認と同じ扱い）", "「Linux 未確認のまま入れるか」"} {
 		if !strings.Contains(in, want) {
 			t.Errorf("input lacks %q:\n%s", want, in)
 		}
+	}
+	// 結果の札は「成功」と言わない。検証役が、成功の行だけ拾って満たしているとしないため。
+	for _, bad := range []string{"passed（成功）", "Linux の CI は成功した"} {
+		if strings.Contains(in, bad) {
+			t.Errorf("a pass on a changed workflow must not read as %q:\n%s", bad, in)
+		}
+	}
+}
+
+// 落ちたがログが取れない（failed_no_log）は、差し戻しでは直らないので、判断できないにして、回し直すかを問う。
+func TestJ5Input_LinuxCIFailedWithoutALogAsksWhetherToRerun(t *testing.T) {
+	t.Parallel()
+	in := j5InputAfter(t, linuxCIOut(linuxCIRecord("abc123", "failed_no_log", "failure", ""), true))
+	for _, want := range []string{"failed_no_log（失敗。失敗ログは取れなかった）", "差し戻しでは直らない", "判断できないを選び", "「Linux の CI が落ちたが、ログが取れない。このまま入れるか、回し直すか」"} {
+		if !strings.Contains(in, want) {
+			t.Errorf("input lacks %q:\n%s", want, in)
+		}
+	}
+	if strings.Contains(in, "満たしていないを選") || strings.Contains(in, "Linux の CI は成功した") {
+		t.Errorf("failed_no_log must not read as unmet or passed:\n%s", in)
+	}
+}
+
+// 宣言ファイルを変える PR は、どの結果でも、宣言の変更を含むとして、人に確かめるものにする。落ちたときは満たしていないのまま。
+func TestJ5Input_LinuxCIDeclarationChangeIsForAHumanToConfirm(t *testing.T) {
+	t.Parallel()
+	for _, outcome := range []string{"passed", "disabled", "unverified"} {
+		rec := linuxCIRecord("abc123", outcome, "", "")
+		rec.DeclarationChanged = true
+		in := j5InputAfter(t, linuxCIOut(rec, true))
+		for _, want := range []string{"宣言の変更を含む。人に確かめる", "判断できないを選び", "「Linux の確認の規則を変える宣言の変更を、このまま入れるか」"} {
+			if !strings.Contains(in, want) {
+				t.Errorf("%s: input lacks %q:\n%s", outcome, want, in)
+			}
+		}
+		if strings.Contains(in, "Linux の CI は成功した") || strings.Contains(in, "判断できないにはしない") {
+			t.Errorf("%s: a declaration change must not read as a plain pass or as the declarer's decision:\n%s", outcome, in)
+		}
+	}
+	rec := linuxCIRecord("abc123", "failed", "failure", "")
+	rec.DeclarationChanged = true
+	in := j5InputAfter(t, linuxCIOut(rec, true))
+	if !strings.Contains(in, "Linux の CI は落ちた") || strings.Contains(in, "宣言の変更を含む") {
+		t.Errorf("a failure stays a failure:\n%s", in)
 	}
 }

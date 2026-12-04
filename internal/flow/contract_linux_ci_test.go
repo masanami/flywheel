@@ -11,7 +11,7 @@ import (
 
 func linuxCIOutput(outcome, sha, conclusion string) json.RawMessage {
 	return json.RawMessage(fmt.Sprintf(`{"outcome":%q,"needed":true,"commit_sha":%q,"base":"main","branch":"feat","workflow":"CI","run_id":"42",`+
-		`"run_url":"https://github.com/o/r/actions/runs/42","conclusion":%q,"workflow_changed":true,"reasons":["パス: web/a.css（規則 web/）"],"detail":"d","failure_log_excerpt":""}`, outcome, sha, conclusion))
+		`"run_url":"https://github.com/o/r/actions/runs/42","conclusion":%q,"workflow_changed":true,"declaration_changed":true,"reasons":["パス: web/a.css（規則 web/）"],"detail":"d","failure_log_excerpt":""}`, outcome, sha, conclusion))
 }
 
 // まだ出力を返していなければ、欄を出さない（キーも出さない）。
@@ -47,7 +47,7 @@ func TestContractLinuxCICarriesTheLastFinishedRunsRecord(t *testing.T) { // #153
 		t.Fatal("linux_ci is missing")
 	}
 	want := contractLinuxCI{Attempt: 2, CommitSHA: "bbb222", Conclusion: "success", Detail: "d", Needed: true, Outcome: "passed",
-		RunURL: "https://github.com/o/r/actions/runs/42", Workflow: "CI", WorkflowChanged: true}
+		RunURL: "https://github.com/o/r/actions/runs/42", Workflow: "CI", WorkflowChanged: true, DeclarationChanged: true}
 	if *g != want {
 		t.Fatalf("linux_ci = %+v, want %+v", *g, want)
 	}

@@ -24,6 +24,8 @@ type contractLinuxCI struct {
 	Workflow   string `json:"workflow"`
 	// WorkflowChanged は PR が .github/workflows/ を変えているか（起動した run は、宛先でなく PR が変えたワークフローの定義で走る）。
 	WorkflowChanged bool `json:"workflow_changed"`
+	// DeclarationChanged は PR が宣言 .claude-harness/linux-ci.json を変えているか（判定は宛先の版の宣言で行う。PR が入ると以後の規則が変わる）。
+	DeclarationChanged bool `json:"declaration_changed"`
 }
 
 // linuxCIOf は単位 main の全ラウンドから、Linux の CI のステップが最後に終わった実行を探し、その出力を契約の形へ写す。
@@ -58,10 +60,11 @@ func decodeLinuxCI(x *runstate.StepExecution) *contractLinuxCI {
 		Workflow   string  `json:"workflow"`
 		Detail     string  `json:"detail"`
 		WFChanged  bool    `json:"workflow_changed"`
+		DeclChange bool    `json:"declaration_changed"`
 	}
 	if json.Unmarshal(x.Output, &o) != nil || o.Outcome == nil || o.CommitSHA == nil || *o.Outcome == "" || *o.CommitSHA == "" {
 		return nil
 	}
 	return &contractLinuxCI{Attempt: x.Attempt, CommitSHA: *o.CommitSHA, Conclusion: o.Conclusion, Detail: o.Detail,
-		Needed: o.Needed, Outcome: *o.Outcome, RunURL: o.RunURL, Workflow: o.Workflow, WorkflowChanged: o.WFChanged}
+		Needed: o.Needed, Outcome: *o.Outcome, RunURL: o.RunURL, Workflow: o.Workflow, WorkflowChanged: o.WFChanged, DeclarationChanged: o.DeclChange}
 }

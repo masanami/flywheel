@@ -1,7 +1,7 @@
 #!/bin/bash
 # linux-ci.sh --pr <番号> --base <ブランチ> --head <コミット> [--timeout <秒>]
 #
-# ticket 系のフローの linux-ci（#1536）。Linux だけで壊れうる変更（画面の見た目・疑似端末・子のプロセス・シグナル・時間・並列化）を
+# ticket 系のフローの linux-ci（#1536）。Linux だけで壊れうる変更（画面の見た目・疑似端末・子のプロセス・シグナル・時間）を
 # 含む PR は、レビュー待ちの前に、PR の先頭のコミットで Linux の CI（workflow_dispatch）を回し、結果（run の URL・結論・対象のコミット）を
 # 記録に残す。完了の検証と、マージの了承の前の確かめが、この記録を読む。flywheel の core は CI を待たない。待つのはこのステップ（委譲先の
 # フローの中）だけ。
@@ -10,10 +10,11 @@
 #      当たらなければ CI を起動せず not_needed で返す（needed: false）
 #   2. 当たったのに、宣言が enabled: false なら disabled、起動できる CI（対象のワークフローの workflow_dispatch）が宛先に無ければ
 #      skipped_no_ci を返す（どちらも needed: true のまま。Linux では確かめていない）
-#   3. 当たって起動できるときは、PR の先頭（--head）の run を探す。同じ先頭の run が進行中か成功ならそれを使う。失敗・取り消し等は
-#      使い回さず、gh workflow run で起動して、新しい run を探す（不安定な失敗を同じ先頭で拾い直し続けない）。起動した run の先頭が
-#      --head でなければ（起動の間に PR の先頭が動いた）別のコミットの結果は使わず、unverified にする
-#   4. run が終わるまで待つ（--timeout 秒。既定は宣言の timeout_minutes〔既定 60、70 まで〕。CI は 30〜40 分かかる）。終わらなければ unverified
+#   3. 当たって起動できるときは、PR の先頭（--head）の run を探す。同じ先頭でいちばん新しい run が進行中か成功ならそれを使う。失敗・取り消し等は
+#      使い回さず、gh workflow run で起動して、新しい run を探す（不安定な失敗を同じ先頭で拾い直し続けない。先に落ちた run があったことは、
+#      passed の detail に残す）。起動した run の先頭が --head でなければ（起動の間に PR の先頭が動いた）別のコミットの結果は使わず、unverified にする
+#   4. run が終わるまで待つ（--timeout 秒。既定は宣言の timeout_minutes〔既定 60、60 まで〕。CI は 30〜40 分かかる）。待ちは、このスクリプトの
+#      開始からの経過で数える（ステップの時間切れ 75 分に、判定・起動・run の探索の時間も収める）。終わらなければ unverified
 #
 # 見分ける規則（既定。宛先の宣言 .claude-harness/linux-ci.json で上書きできる）:
 #   - 変わったパスが paths のどれかに当たる（末尾が / なら前方一致、それ以外は case の glob。* は / も越える）
@@ -22,9 +23,10 @@
 #   どれかに当たれば Linux で壊れうる変更とする。宣言ファイル自身の変更は、宣言の paths に関わらず当たる。
 # 宣言の形: {"enabled": <真偽>, "workflow": "<名前かファイル名>", "paths": [...], "diff_patterns": [...], "diff_patterns_non_test": [...],
 #   "timeout_minutes": <1 以上の数>}（どれも省略可。省略したキーは既定のまま。paths や diff_patterns を [] にすれば、その規則だけを外せる。
-#   timeout_minutes は整数に切り捨て、70 を超える値は 70 にする）。
+#   timeout_minutes は整数に切り捨て、60 を超える値は 60 にする。つまり宣言で短くはできるが、既定より長くはできない）。
 #   宣言は PR の宛先（origin/<base>）から読む。実装した子が同じ PR の中で宣言を書き換えても、その PR の判定は変わらない（宛先の版で判定する。
-#   品質ゲートの宣言と同じ）。宣言を変える PR は、宣言ファイル自身の変更として当たるので、Linux の CI が回る。
+#   品質ゲートの宣言と同じ）。宣言を変える PR は、宣言ファイル自身の変更として当たるので、Linux の CI が回る。そのときは declaration_changed: true と
+#   detail に残す（その PR が入ると以後の判定の規則が変わる。成功しても、人が確かめる）。名前の変更も、変更前の名前の削除と変更後の名前の追加として見る。
 #   宣言が読めない（JSON でない・形が違う）ときは、既定の規則で続け、detail に書く。
 # PR が .github/workflows/ を変えているときは、起動した run は PR の変えたワークフローの定義で走る（宛先の定義ではない）。そのときは
 #   workflow_changed: true にし、detail に残す（成功しても、宛先の定義での成功とは言えない）。
@@ -39,6 +41,7 @@
 
 set -u -o pipefail
 
+step_start="$(date +%s)" # run の待ちは、ここからの経過で打ち切る（ステップの時間切れに、判定・起動・探索の時間も収める）。
 decl_path=".claude-harness/linux-ci.json"
 excerpt_bytes=4000
 usage="usage: linux-ci.sh --pr <number> --base <branch> --head <commit> [--timeout <seconds>]"
@@ -86,7 +89,7 @@ if ! [[ "$discover_secs" =~ ^[0-9]+$ ]]; then discover_secs=180; fi
 
 default_workflow="CI"
 default_timeout_minutes=60
-max_timeout_minutes=70
+max_timeout_minutes=60
 default_paths='["web/e2e/", "web/e2e-real/", "web/*.css", ".github/workflows/", ".claude-harness/linux-ci.json", "scripts/", "*.sh", "Makefile", "Dockerfile"]'
 default_patterns='["os/signal", "signal\\.Notify", "Setpgid", "Setsid", "SysProcAttr", "syscall\\.Kill", "(^|[^A-Za-z0-9_])pty([^A-Za-z0-9_]|$)", "openpty", "/proc/"]'
 default_patterns_non_test='["exec\\.Command", "syscall\\.", "time\\.(Sleep|AfterFunc|NewTimer|NewTicker|Tick)\\(", "runtime\\.GOOS"]'
@@ -94,6 +97,7 @@ default_patterns_non_test='["exec\\.Command", "syscall\\.", "time\\.(Sleep|After
 reasons='[]'
 notes=""
 workflow_changed=false
+declaration_changed=false
 needed=false
 branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")"
 workflow="$default_workflow"
@@ -105,9 +109,9 @@ conclusion=""
 emit() {
   jq -n --arg outcome "$1" --argjson needed "$needed" --arg commit "$head" --arg base "$base" --arg branch "$branch" \
     --arg run_id "$run_id" --arg run_url "$run_url" --arg conclusion "$conclusion" --arg workflow "$workflow" --arg detail "$2" --arg excerpt "$3" \
-    --argjson reasons "$reasons" --argjson wfc "$workflow_changed" \
+    --argjson reasons "$reasons" --argjson wfc "$workflow_changed" --argjson dc "$declaration_changed" \
     '{outcome: $outcome, needed: $needed, commit_sha: $commit, base: $base, branch: $branch, workflow: $workflow,
-      workflow_changed: $wfc, run_id: $run_id, run_url: $run_url, conclusion: $conclusion, reasons: $reasons, detail: $detail, failure_log_excerpt: $excerpt}'
+      workflow_changed: $wfc, declaration_changed: $dc, run_id: $run_id, run_url: $run_url, conclusion: $conclusion, reasons: $reasons, detail: $detail, failure_log_excerpt: $excerpt}'
 }
 
 unverified() {
@@ -119,8 +123,9 @@ unverified() {
 }
 
 # git の diff は、利用者の設定（color.ui=always・diff.noprefix・外部の diff・mnemonicPrefix）に左右されない形に固定する。
+# 名前の変更は、変更前の名前の削除と変更後の名前の追加として見る（--no-renames。変更前の名前が宣言ファイルでも見落とさない）。
 gitdiff() {
-  git -c core.quotepath=off diff --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ "$@"
+  git -c core.quotepath=off diff --no-color --no-ext-diff --no-textconv --no-renames --src-prefix=a/ --dst-prefix=b/ "$@"
 }
 
 # 1. 宛先の宣言（origin/<base>）と、変更の中身。宛先を取り直す（取れなければ手元にある版で続ける。無ければ判定できない）。
@@ -152,7 +157,7 @@ if git cat-file -e "${base_commit}:${decl_path}" 2>/dev/null; then
     patterns="$(jq -c --argjson d "$default_patterns" '.diff_patterns // $d' <<<"$decl")"
     patterns_non_test="$(jq -c --argjson d "$default_patterns_non_test" '.diff_patterns_non_test // $d' <<<"$decl")"
     timeout_minutes="$(jq -r --argjson d "$default_timeout_minutes" --argjson m "$max_timeout_minutes" '(.timeout_minutes // $d) | floor | if . > $m then $m else . end | tostring' <<<"$decl")"
-    if [ "$(jq -r '(.timeout_minutes // 0) > 70' <<<"$decl")" = "true" ]; then
+    if [ "$(jq -r --argjson m "$max_timeout_minutes" '(.timeout_minutes // 0) > $m' <<<"$decl")" = "true" ]; then
       notes="${notes}（宣言の timeout_minutes が ${max_timeout_minutes} を超えるので ${max_timeout_minutes} にした）"
     fi
   else
@@ -187,11 +192,16 @@ add_reason() {
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   case "$f" in .github/workflows/*) workflow_changed=true ;; esac
+  [ "$f" = "$decl_path" ] && declaration_changed=true
   while IFS= read -r e; do
     [ -n "$e" ] || continue
     if match_path "$f" "$e"; then add_reason "パス: ${f}（規則 ${e}）"; break; fi
   done < <(jq -r '.[]' <<<"$paths")
 done <<<"$changed"
+
+if [ "$declaration_changed" = true ]; then
+  notes="${notes}（PR が宣言 ${decl_path} を変えている。この PR の判定は宛先の版の宣言で行った。この PR が入ると以後の規則が変わるので、人が確かめる）"
+fi
 
 # 追加した行の語。hunk の中（@@ の後）の + の行だけを内容として読む（内容が "++ " で始まる行を、ファイルの見出し "+++ " と取り違えない）。
 # ファイル名に空白があると、見出しの末尾に TAB が付く。
@@ -231,7 +241,8 @@ while IFS= read -r f; do
   body_text="$(git cat-file blob "${base_commit}:${f}" 2>/dev/null)" || continue
   wf_name="$(printf '%s\n' "$body_text" | grep -m1 -E '^name:' | sed -E "s/^name:[[:space:]]*//; s/[[:space:]]+#.*\$//; s/[[:space:]]+\$//; s/^[\"']//; s/[\"']\$//")"
   if [ "$wf_name" = "$workflow" ] || [ "$(basename "$f")" = "$workflow" ]; then
-    if printf '%s\n' "$body_text" | grep -q 'workflow_dispatch'; then dispatchable=1; break; fi
+    # コメントの行の workflow_dispatch は数えない。
+    if printf '%s\n' "$body_text" | grep -v -E '^[[:space:]]*#' | grep -q 'workflow_dispatch'; then dispatchable=1; break; fi
   fi
 done < <(git ls-tree -r --name-only "$base_commit" -- .github/workflows 2>/dev/null)
 if [ "$dispatchable" -eq 0 ]; then
@@ -251,9 +262,14 @@ list_runs() {
   out="$(gh run list --workflow "$workflow" --branch "$branch" --event workflow_dispatch --limit 30 --json databaseId,headSha,status,conclusion,url 2>/dev/null)" && jq -e 'type == "array"' <<<"$out" >/dev/null 2>&1 && { printf '%s' "$out"; return 0; }
   return 1
 }
-# reusable_run <JSON>: 先頭が head の run のうち、進行中か success のもの（新しい方）を 1 件返す。失敗・取り消し等は使い回さない。
+# reusable_run <JSON>: 先頭が head の run のうちいちばん新しいものが、進行中か success なら、それを 1 件返す。失敗・取り消し等は使い回さない
+# （新しい run が落ちているのに、古い成功を使わない）。
 reusable_run() {
-  jq -c --arg head "$head_full" '[.[] | select(.headSha == $head and (.status != "completed" or .conclusion == "success"))] | sort_by(.databaseId) | last // empty' <<<"$1" 2>/dev/null
+  jq -c --arg head "$head_full" '[.[] | select(.headSha == $head)] | sort_by(.databaseId) | last | select(. != null and (.status != "completed" or .conclusion == "success")) // empty' <<<"$1" 2>/dev/null
+}
+# prior_failures <JSON>: 先頭が head の、終わって success でない run の URL を（新しい順に 3 件まで）改行で返す。
+prior_failures() {
+  jq -r --arg head "$head_full" '[.[] | select(.headSha == $head and .status == "completed" and .conclusion != "success")] | sort_by(.databaseId) | reverse | .[:3][] | "\(.url)（\(.conclusion)）"' <<<"$1" 2>/dev/null
 }
 # new_run <JSON> <除く id の一覧> <same|other>: 起動の前に無かった run のうち、先頭が head（same）・head でない（other）新しい方を 1 件返す。結論は問わない。
 new_run() {
@@ -269,12 +285,17 @@ fi
 before="$(list_runs)" || unverified "gh で ${workflow} の run の一覧を読めなかった（gh が使えないか、ワークフロー ${workflow} が無い）。"
 existing="$(reusable_run "$before")"
 reused=""
+prior_note=""
 if [ -n "$existing" ]; then
   run_id="$(jq -r '.databaseId' <<<"$existing")"
   run_url="$(jq -r '.url' <<<"$existing")"
   reused="（PR の先頭に対する、進行中か成功の run を使った）"
 else
   before_ids="$(jq -r '.[].databaseId' <<<"$before")"
+  prior="$(prior_failures "$before" | paste -sd '、' -)"
+  if [ -n "$prior" ]; then
+    prior_note="（同じ先頭で、先に失敗した run があった: ${prior}。起動し直した run の結果を使った）"
+  fi
   if ! dispatch_err="$(gh workflow run "$workflow" --ref "$branch" 2>&1)"; then
     unverified "gh workflow run ${workflow} --ref ${branch} に失敗した（権限・ワークフローに workflow_dispatch が無い等）: $(printf '%s' "$dispatch_err" | head -n 1)"
   fi
@@ -303,8 +324,7 @@ else
   done
 fi
 
-# 4. run が終わるまで待つ。
-start="$(date +%s)"
+# 4. run が終わるまで待つ（スクリプトの開始 step_start からの経過で打ち切る）。
 status=""
 while :; do
   if view="$(gh run view "$run_id" --json status,conclusion,url,headSha 2>/dev/null)" && jq -e 'type == "object" and (.status | type == "string")' <<<"$view" >/dev/null 2>&1; then
@@ -314,7 +334,7 @@ while :; do
     [ -n "$url" ] && run_url="$url"
     if [ "$status" = "completed" ]; then break; fi
   fi
-  if [ $(( $(date +%s) - start )) -ge "$wait_secs" ]; then
+  if [ $(( $(date +%s) - step_start )) -ge "$wait_secs" ]; then
     conclusion=""
     unverified "run（${run_url}）が ${wait_secs} 秒たっても終わらなかった（または状態を読めなかった。最後に読めた状態: ${status:-不明}）。"
   fi
@@ -323,7 +343,7 @@ done
 
 case "$conclusion" in
   success)
-    emit passed "Linux の CI（${run_url}）が、PR の先頭 ${head_full} で成功した。${reused}${notes}" ""
+    emit passed "Linux の CI（${run_url}）が、PR の先頭 ${head_full} で成功した。${reused}${prior_note}${notes}" ""
     ;;
   failure)
     log="$(gh run view "$run_id" --log-failed 2>/dev/null | tail -c "$excerpt_bytes")"
