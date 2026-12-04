@@ -489,7 +489,7 @@ function outcomeText(s: Step): string {
     s.step === "linux-ci" &&
     Object.hasOwn(LINUX_CI_OUTCOME_LABELS, s.outcome)
   ) {
-    return LINUX_CI_OUTCOME_LABELS[s.outcome];
+    return LINUX_CI_OUTCOME_LABELS[s.outcome] ?? s.outcome;
   }
   return s.outcome;
 }
