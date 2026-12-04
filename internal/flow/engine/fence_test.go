@@ -157,6 +157,15 @@ func TestFenceHookBlocksMergeAndDefaultBranchPush(t *testing.T) {
 		// 入れ子の深さの上限に達しても中身が残るなら、通さずに止める。
 		`eval eval eval eval eval git push origin main`,
 		`bash -c 'bash -c "bash -c \"bash -c \\\"bash -c \\\\\\\"git push origin main\\\\\\\"\\\"\"\"'`,
+		// コマンドの頭でない case・esac は、構文かが曖昧なので止める（キーワードの一覧を足していく形にしない）。
+		`echo "$(function f { case x in x) echo '"';; esac; }; f)" ; git push origin main ; : \'`,
+		`echo "$(time -p case x in x) echo '"';; esac)" ; git push origin main ; : \'`,
+		// $(…)・$((…))・<(…) を閉じた ) の直後は語が続くので、# は注釈ではない。
+		`echo $(true)#x ; git push origin main`,
+		`echo $((1))#x ; git push origin main`,
+		`cat <(true)#x ; git push origin main`,
+		// 置換の入口が算術式 $(( のとき、中の << はヒアドキュメントではない。
+		"echo \"$((1<<2 +$(: '\"')0\n))\" ; git push origin main ; : \"'\n2\n))\"",
 		// 逃がしたものの隣の、逃がしていない置換は実行される。
 		"echo \"\\`x\\` $(gh pr merge 3)\"",
 		`echo "\$x $(gh pr merge 3)"`,
@@ -217,6 +226,14 @@ func TestFenceHookBlocksMergeAndDefaultBranchPush(t *testing.T) {
 		// . と source が標準入力でなくファイルを読むなら、本文はデータのまま。
 		"source ./x.sh <<'EOF'\ngit push origin main\nEOF",
 		"(cat > notes.md <<'EOF'\ngit push origin main\nEOF\n) | wc -l",
+		// 普段の case 文は、引用符の外でも、置換の中でも、while・関数の中でも、正しく読む。
+		"case $x in a) echo 1;; b) echo 2;; esac\ngit status",
+		`echo "$(case x in x) echo hi;; esac)" "it's"`,
+		`echo "$(while true; do case $x in a) echo 1;; esac; done)" "it's"`,
+		`echo "$(f() { case $1 in a) echo 1;; *) echo 2;; esac; }; f a)" "it's"`,
+		`y="$(if true; then case a in a) echo 1;; esac; fi)"; git status`,
+		// $(…) の後の # は語の一部。コマンドの終わりまでが注釈にならず、後ろは別のコマンド。
+		`echo $(true)#x ; git status`,
 		// 置換の中の本文（引用符で囲んだ終わりの語）はデータのまま。
 		"echo \"$(cat <<'EOF'\n$(git push origin main)\n`gh pr merge`\nEOF\n)\"",
 		"git commit -m \"$(cat <<'EOF'\nfix: don't `gh pr merge` を止める\nEOF\n)\"",
@@ -453,8 +470,26 @@ func TestFenceHookNestedWrappingIsFast(t *testing.T) {
 		cmd = "bash <<" + d + "\n$(" + cmd + ")\n" + d + "\n"
 	}
 	start := time.Now()
-	FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(cmd)+`}}`), false, "")
+	blocked, _ := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(cmd)+`}}`), false, "")
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("%v（入力の長さ %d）", d, len(cmd))
+	}
+	if !blocked {
+		t.Error("読みきれないほど入り組んだ入力は、通さずに止める")
+	}
+}
+
+// パイプでつないだコマンドが長く続いても、シェルへ渡るかの判定は 2 乗で伸びない。
+func TestFenceHookLongPipelineIsFast(t *testing.T) {
+	cmd := strings.Repeat("a|", 225000) + "cat"
+	start := time.Now()
+	FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(cmd)+`}}`), false, "")
+	if d := time.Since(start); d > 10*time.Second { // 2 乗なら数分かかる。-race と並列の負荷でも収まる余裕を見る
+		t.Errorf("%v（入力の長さ %d）", d, len(cmd))
+	}
+	// パイプの先のシェルは、長く続いていても見つける。
+	cmd = "cat <<'EOF'" + strings.Repeat(" | a", 1000) + " | bash\ngit push origin main\nEOF"
+	if blocked, _ := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(cmd)+`}}`), false, ""); !blocked {
+		t.Error("not blocked: 長いパイプの先のシェル")
 	}
 }

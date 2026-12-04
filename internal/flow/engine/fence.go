@@ -199,6 +199,7 @@ func fenceBlockedWith(r *reading, command string, rules []string, depth int, all
 	if r.m.over {
 		return ruleTooComplex, true
 	}
+	shellAhead := pipelinesToShell(cmds)
 	for i, c := range cmds {
 		words := stripLauncher(c.words)
 		if len(words) == 0 {
@@ -222,7 +223,7 @@ func fenceBlockedWith(r *reading, command string, rules []string, depth int, all
 			var scripts []nested
 			// 出力をシェルが読む（本文を受けるのがシェル〔`. /dev/stdin` を含む〕・パイプの先〔グループの後ろの `|` も最後までたどる〕にシェルがある・
 			// シェルが読むプロセス置換の中にある）。
-			toShell := readsScript(words) || pipelineToShell(cmds, i) || inShellProcSubst(cmds, c)
+			toShell := readsScript(words) || shellAhead[i] || inShellProcSubst(cmds, c)
 			script, isNested := nestedScript(words)
 			if isNested {
 				// -c・eval の中身はスクリプト。中身の中のコマンド置換の出力もスクリプトになる。
@@ -287,13 +288,14 @@ func ruleMatches(rule, line string) bool {
 
 // wildcardMatch は `*`（0 文字以上）だけを持つパターンの全体一致。
 func wildcardMatch(pattern, s string) bool {
-	parts := strings.Split(pattern, "*")
-	if len(parts) == 1 {
+	first, _, hasWildcard := strings.Cut(pattern, "*")
+	if !hasWildcard {
 		return pattern == s
 	}
-	if !strings.HasPrefix(s, parts[0]) {
+	if !strings.HasPrefix(s, first) { // 大半のコマンドはここで外れる（長い入力で、規則ごとに分割し直さない）
 		return false
 	}
+	parts := strings.Split(pattern, "*")
 	s = s[len(parts[0]):]
 	last := parts[len(parts)-1]
 	for _, p := range parts[1 : len(parts)-1] {
@@ -306,25 +308,24 @@ func wildcardMatch(pattern, s string) bool {
 	return strings.HasSuffix(s, last) && len(s) >= len(last)
 }
 
-// pipelineToShell は、cmds[i] から `|` でつながる先のコマンド（最後までたどる。`( … ) | bash`・`{ …; } | bash` のように
-// グループの後ろの `|` は、グループの中のコマンドからつながる）に、シェルとして読むものがあるか。
-func pipelineToShell(cmds []simpleCommand, i int) bool {
-	for j, seen := i, 0; seen <= len(cmds); seen++ {
-		var next int
+// pipelinesToShell は、各コマンド cmds[i] について、`|` でつながる先のコマンド（最後までたどる。`( … ) | bash`・`{ …; } | bash` のように
+// グループの後ろの `|` は、グループの中のコマンドからつながる）に、シェルとして読むものがあるかを返す。
+// つなぐ先は後ろのコマンドだけなので、後ろから 1 回走査する（先頭から毎回たどると 2 乗で伸びる）。
+func pipelinesToShell(cmds []simpleCommand) []bool {
+	toShell := make([]bool, len(cmds))
+	for j := len(cmds) - 1; j >= 0; j-- {
+		next := -1
 		switch {
 		case cmds[j].pipe && j+1 < len(cmds):
 			next = j + 1
 		case cmds[j].groupPipeTo > 0 && cmds[j].groupPipeTo-1 < len(cmds):
 			next = cmds[j].groupPipeTo - 1
-		default:
-			return false
 		}
-		if pipesToShell(cmds[next].words) {
-			return true
+		if next > j {
+			toShell[j] = pipesToShell(cmds[next].words) || toShell[next]
 		}
-		j = next
 	}
-	return false
+	return toShell
 }
 
 // inShellProcSubst は、c がシェルの読むプロセス置換（`sh <(…)` の `…`）の中のコマンドか。
@@ -454,10 +455,15 @@ func (r *reading) substEnd(rs []rune, i int) (int, bool) {
 		return len(rs), false
 	}
 	depth := 1
+	var arith []int                                                                // 開いている算術式（`$((`・コマンドの頭の `((`）の、開く前の depth（中の `<<` はヒアドキュメントではない）
+	if i < len(rs) && rs[i] == '(' && i >= 2 && rs[i-1] == '(' && rs[i-2] == '$' { // 入口が `$((` の算術式
+		arith = append(arith, 0)
+		depth = 2
+		i++
+	}
 	var delims []heredocDelim // この行で始まり、次の行から本文を読むヒアドキュメント
 	var cases []int           // 読んでいる case の、その時の depth（その深さの `)` はパターンの終わりで、置換の終わりではない）
 	var parens []bool         // 開いている入れ子の `(` ごとに、置換（`$(`・`<(`・`>(`）か（`)` の直後の `#` が注釈かの判定に使う）
-	var arith []int           // 開いている算術式（`$((`・コマンドの頭の `((`）の、開く前の depth（中の `<<` はヒアドキュメントではない）
 	atCmd := true             // いま、コマンドの頭（`case` が構文になる位置）か
 	groupClosed := -1         // 最後にグループ（置換でない括弧・case のパターン）を閉じた `)` の位置
 	for last := i; i < len(rs); i++ {
@@ -530,10 +536,16 @@ func (r *reading) substEnd(rs []rune, i int) (int, bool) {
 		case c == '\n':
 			i = skipHeredocBodies(rs, i, delims)
 			delims = nil
-		case c == 'c' && wasCmd && wordStart && wordAt(rs, i, "case"):
+		case c == 'c' && wordStart && wordAt(rs, i, "case"):
+			if !wasCmd { // コマンドの頭でない `case`（引数・`function f { case …`・`time -p case …` など）は、構文かが曖昧
+				return len(rs), false
+			}
 			cases = append(cases, depth)
 			i += 3
-		case c == 'e' && wasCmd && wordStart && wordAt(rs, i, "esac") && len(cases) > 0:
+		case c == 'e' && wordStart && wordAt(rs, i, "esac") && len(cases) > 0:
+			if !wasCmd {
+				return len(rs), false
+			}
 			cases = cases[:len(cases)-1]
 			i += 3
 		case c == '(':
@@ -550,6 +562,9 @@ func (r *reading) substEnd(rs []rune, i int) (int, bool) {
 				depth -= 2
 				arith = arith[:len(arith)-1]
 				i++
+				if depth == 0 {
+					return i, true
+				}
 				continue
 			}
 			if len(cases) > 0 && cases[len(cases)-1] == depth {
@@ -738,6 +753,9 @@ func splitCommands(rd *reading, s string) []simpleCommand {
 	wordQuoted := false        // いま読んでいる語に、引用符かバックスラッシュがあったか（`<<<` の文字列の中の置換を調べるかに使う）
 	var groups []int           // 開いているグループの、最初のコマンドの添字（out の中）
 	var groupSubst []bool      // groups の各グループが `$(…)` か
+	var groupWord []bool       // groups の各グループが、語の一部になる置換（`$(…)`・`<(…)`・`>(…)`）か
+	var arithWord []bool       // 開いている算術式が `$((` か
+	substClosedAt := -1        // 最後に、語の一部になる置換（`$(…)`・`$((…))`・`<(…)`・`>(…)`）を閉じた `)` の位置
 	lastGroup := [2]int{-1, 0} // 閉じた直後の `( … )` の [最初, 終わり)。後ろの `|` をグループの中のコマンドへつなぐ
 	arith := 0                 // 開いている算術式 `((`…`))` の数（中の `<<`・`>` はリダイレクトではない）
 	endWord := func() {
@@ -777,11 +795,13 @@ func splitCommands(rd *reading, s string) []simpleCommand {
 			if len(words) > 0 && words[0] == "{" {
 				groups = append(groups, idx)
 				groupSubst = append(groupSubst, false)
+				groupWord = append(groupWord, false)
 			}
 			out = append(out, simpleCommand{words: words, heredocs: heredocs, quotedSubs: quotedSubs, shellSubs: shellSubs, pipe: pipe, procSubst: procSubst})
 			if len(words) > 0 && words[0] == "}" && len(groups) > 0 {
 				start := groups[len(groups)-1]
 				groups, groupSubst = groups[:len(groups)-1], groupSubst[:len(groupSubst)-1]
+				groupWord = groupWord[:len(groupWord)-1]
 				if pipe {
 					markGroup(start, idx, idx+1)
 				}
@@ -930,7 +950,9 @@ func splitCommands(rd *reading, s string) []simpleCommand {
 				}
 			}
 		case '#':
-			if inWord {
+			// 語の途中の `#`、と、`$(…)`・`$((…))`・`<(…)` を閉じた `)` の直後の `#`（語が続く）は文字。
+			if inWord || (i > 0 && substClosedAt == i-1) {
+				inWord = true
 				cur.WriteRune(r)
 				continue
 			}
@@ -968,6 +990,7 @@ func splitCommands(rd *reading, s string) []simpleCommand {
 		case '(':
 			if i+1 < len(rs) && rs[i+1] == '(' {
 				arith++
+				arithWord = append(arithWord, i > 0 && rs[i-1] == '$')
 				i++
 				endCommand(false)
 				continue
@@ -975,10 +998,17 @@ func splitCommands(rd *reading, s string) []simpleCommand {
 			endCommand(false)
 			groups = append(groups, len(out))
 			groupSubst = append(groupSubst, i > 0 && rs[i-1] == '$')
+			groupWord = append(groupWord, i > 0 && strings.ContainsRune("$<>", rs[i-1]))
 		case ')':
 			if arith > 0 && i+1 < len(rs) && rs[i+1] == ')' {
 				arith--
 				i++
+				if n := len(arithWord); n > 0 {
+					if arithWord[n-1] {
+						substClosedAt = i
+					}
+					arithWord = arithWord[:n-1]
+				}
 				endCommand(false)
 				continue
 			}
@@ -986,6 +1016,10 @@ func splitCommands(rd *reading, s string) []simpleCommand {
 			if len(groups) > 0 {
 				start := groups[len(groups)-1]
 				groups = groups[:len(groups)-1]
+				if word := groupWord[len(groupWord)-1]; word {
+					substClosedAt = i
+				}
+				groupWord = groupWord[:len(groupWord)-1]
 				if subst := groupSubst[len(groupSubst)-1]; subst {
 					for k := start; k < len(out); k++ {
 						out[k].inCmdSubst = true
