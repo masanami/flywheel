@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>課題の詳細（構造の試作・#1518）</title>
+<link rel="stylesheet" href="../prototype/app.css">
+<link rel="stylesheet" href="structure.css">
+</head>
+<body>
+<div class="proto-bar"><a href="index.html">目次</a><span class="proto-bar-title">課題の詳細</span><span class="proto-note">構造の試作。ボタンは動きません。<span class="tag tag-ex">例の値</span>は実物に無い値。</span></div>
+<div id="root"><div class="shell">
+<nav class="agent-rail" aria-label="エージェント"><span class="agent-rail-brand">flywheel</span><ul><li><a class="agent-item agent-all" href="#"><span class="agent-initial">★</span><span class="agent-name">すべて</span></a></li><li><a class="agent-item" href="#"><span class="agent-initial">R</span><span class="agent-name">rupert</span><span class="agent-count">2</span></a></li><li><a class="agent-item" href="decisions.html" aria-current="page"><span class="agent-initial">T</span><span class="agent-name">tom</span><span class="agent-count">5</span></a></li></ul>
+<div class="rail-more"><a class="agent-item" href="more.html" title="設定と手動の操作"><span class="agent-initial">…</span><span class="agent-name">その他</span></a></div></nav>
+<div class="shell-workspace">
+<header class="top-bar"><h1 class="top-bar-title">tom</h1><nav aria-label="画面"><ul class="top-bar-items"><li><a href="decisions.html">あなたの判断<span class="top-count" title="判断を待っているもの">5</span></a></li><li><a href="work.html">進んでいる仕事</a></li><li><a href="goals.html">目標と優先度</a></li></ul></nav></header>
+<div class="shell-content">
+<div class="shell-main"><div class="shell-body">
+<section class="st-screen st-detail" aria-labelledby="screen-title">
+<div class="proto-vsw" role="group" aria-label="課題の状態（試作の切り替え）">状態を切り替え:
+<button type="button" data-v="state:decide" data-default>やるか決める待ち（C-6）</button>
+<button type="button" data-v="state:running">実行中（C-6 を承認した後の例）</button>
+<button type="button" data-v="state:release">本番に入れる待ち（C-9）</button>
+</div>
+
+<div data-vb="state:decide state:running">
+<p class="st-crumb"><a href="decisions.html">あなたの判断</a> ／ 課題 C-6 <span class="tag tag-issue">既存の Issue から（#1491）</span></p>
+<h2 id="screen-title">計画サイクルと実行サイクルを分離し、独立して並行稼働できるようにする</h2>
+<p class="st-headline">計画承認を境に計画と実行のサイクルを分離し、独立して並行稼働させる</p>
+<div data-vb="state:decide"><section class="st-judge" aria-label="あなたの判断">
+<h3><span class="tag tag-human">あなたの判断</span> この課題をやるか決めてください</h3>
+<p class="ex">決めてほしいことが 1 件あります（下の「決めてほしいこと」。推奨: タスクを 3 つに分ける）。推奨のままでよければ「やる」で進みます。</p>
+<div class="st-actions"><button type="button" class="primary">やる</button><button type="button">やらない</button><button type="button">相談する</button></div>
+</section></div>
+<div data-vb="state:running"><section class="st-judge running ex" aria-label="いまの状態">
+<h3>実行中: タスク 2 / 3「費用の上限と同時の枠を両側で共有する」</h3>
+<ul class="st-steps"><li class="done">実装</li><li class="now">品質検査</li><li>観点別レビュー</li><li>指摘の対応</li><li>PR を出す</li></ul>
+<p>止まっていない。使った額 62 / 180 USD。あなたの判断は今は要りません（終わったら「本番に入れるか決める」に出ます）。</p>
+<div class="st-actions"><button type="button">相談する</button></div>
+</section></div>
+
+<section class="st-sec"><h3>位置づけ（なぜやるか）</h3>
+<p>Flywheel の自動運用を、計画と実行が互いの完了を待たずに進められる構造へ発展させる課題である。承認や費用管理の安全性を維持しながら、開発サイクル全体の処理効率を高めるために必要となる。</p>
+<p class="ex">目標とのつながり: 目標 1「人がサイクルのボタンを押さなくても、仕事が進み続ける」。AI が課題を持ってくる流れ（取り込みから計画まで）が、実装の終わりを待たずに回るようになる。</p>
+</section>
+
+<section class="st-sec"><h3>終わったら何が変わるか</h3>
+<div class="st-scenes ex" data-notag>
+<div class="st-scene"><div class="st-scene-title"><span class="tag tag-ex">例の値</span>課題 A を長く実装している間に、課題 B が取り込まれる</div><div class="st-ba"><div><small>いま</small>B の計画は、A の実行が終わるまで始まらない。</div><span class="st-arrow">→</span><div class="after"><small>終わった後</small>B は計画の承認待ち（あなたの判断の「やるか決める」）まで進む。</div></div></div>
+<div class="st-scene"><div class="st-scene-title">B の計画を作っている間に、A の検証が終わる</div><div class="st-ba"><div><small>いま</small>A の反映は、B の計画が終わるのを待つ。</div><span class="st-arrow">→</span><div class="after"><small>終わった後</small>A はすぐ「本番に入れるか決める」に出る。</div></div></div>
+<div class="st-scene"><div class="st-scene-title">費用の上限に当たる</div><div class="st-ba"><div><small>いま</small>1 つのサイクルが止まり、理由が 1 行出る。</div><span class="st-arrow">→</span><div class="after"><small>終わった後</small>両側とも新しい起動をやめ、側ごとに止まった理由が出る。</div></div></div>
+</div>
+<p class="proto-omit">この課題には予想の場面がまだ無い。Issue の受入基準から形だけ書いた。</p>
+</section>
+
+<section class="st-sec"><h3>やらないこと</h3>
+<ul>
+<li>重複した状態管理・別のワークフロー管理基盤の新設</li>
+<li>実行中に上流の本文が変わったときに承認をやり直す仕組み（別の Issue）</li>
+<li>同時に走らせる数の、側ごとの別枠（困ったら回しながら足す）</li>
+</ul>
+</section>
+
+<section class="st-sec"><h3>費用の見込み</h3>
+<div class="st-cost"><span class="ex">上限 <b>180 USD</b>（実装 140・レビュー対応 40）</span><span>計画を作るのに使った額 <b>0.15 USD</b></span></div>
+</section>
+
+<div data-vb="state:decide"><section class="st-sec"><h3>決めてほしいこと</h3>
+<article class="st-item ex">
+<p class="st-item-one"><b>論点:</b> タスクを 3 つに分けるか、1 つにまとめるか</p>
+<p class="now-hint">なぜ要るか: 分け方で、途中で止まったときの戻りと検証の回数が変わる。いま: 3 つで計画を作ってある。</p>
+<ul class="st-options">
+<li class="rec"><b>3 つに分ける</b>（推奨）土台 → 費用と同時の枠 → 画面と CLI。途中で止まっても戻りが小さい。</li>
+<li><b>1 つにまとめる</b> 検証は 1 回で済むが、PR が大きくなる。</li>
+</ul>
+</article>
+</section></div>
+<div data-vb="state:running"><section class="st-sec"><h3>決めてほしいこと</h3><p class="st-box-empty">いまはありません。</p></section></div>
+<div data-vb="state:decide"><section class="st-sec"><h3>タスクのツリー</h3>
+<div class="st-tree ex" data-notag>
+<a class="st-task" data-phase="next" href="#"><span>計画の側と実行の側で、排他と段の範囲を分ける</span><small>まだ・core</small></a><span class="st-tree-arrow">→</span>
+<a class="st-task" data-phase="next" href="#"><span>費用の上限と同時の枠を両側で共有する</span><small>まだ・core と API</small></a><span class="st-tree-arrow">→</span>
+<a class="st-task" data-phase="next" href="#"><span>画面と CLI に側ごとの行を出す</span><small>まだ・UI と CLI</small></a>
+</div><p class="proto-omit">実物の C-6 には計画もタスクもまだ無い（仕様の下書きで止まっている）。形を見せるための例。</p></section></div>
+<div data-vb="state:running"><section class="st-sec"><h3>タスクのツリー</h3>
+<div class="st-tree ex" data-notag>
+<a class="st-task" data-phase="done" href="#"><span>計画の側と実行の側で、排他と段の範囲を分ける</span><small>済み</small></a><span class="st-tree-arrow">→</span>
+<a class="st-task" data-phase="running" href="#"><span>費用の上限と同時の枠を両側で共有する</span><small>いま: 品質検査</small></a><span class="st-tree-arrow">→</span>
+<a class="st-task" data-phase="next" href="#"><span>画面と CLI に側ごとの行を出す</span><small>まだ</small></a>
+</div></section></div>
+<div data-vb="state:decide"><section class="st-sec"><h3>決めた問いと回答</h3>
+<ol class="st-qa">
+<li><div class="q">計画の側と実行の側の境目はどこか</div><div class="a">課題に承認済みの計画があるか。保留への回答は、その課題がいる側が受け持つ。</div><small>オーナー・12/03</small></li>
+<li><div class="q">費用の上限は側ごとに分けるか</div><div class="a">分けない。両側の使った額と予約額の合計を、いまの 1 つの上限で見る。当たったら両側とも新しい起動をやめる。</div><small>オーナー・12/03</small></li>
+<li><div class="q">「サイクルを回す」は側ごとに置くか</div><div class="a">1 つのまま。進むものがある側を始める。自動起動の設定も 1 つで両側にかける。</div><small>オーナー・12/03</small></li>
+<li><div class="q">同時に走らせる数は</div><div class="a">両側で 1 つの枠を共有する。</div><small>オーナー・12/03</small></li>
+<li><div class="q">学びと改修の提案はどちらの側か</div><div class="a">実行の側だけ。</div><small>オーナー・12/03</small></li>
+<li><div class="q">進め方は</div><div class="a">#1472（対象の絞り込み）を先に出荷して土台にし、その上に段の範囲と排他の分割を足す。</div><small>オーナー・12/03</small></li>
+</ol>
+</section></div>
+<div data-vb="state:running"><section class="st-sec"><h3>決めた問いと回答</h3>
+<ol class="st-qa"><li class="ex"><div class="q">タスクを 3 つに分けるか、1 つにまとめるか</div><div class="a">3 つに分ける（推奨のまま）。</div><small>オーナー・計画の承認のとき</small></li>
+<li><div class="q">計画の側と実行の側の境目はどこか</div><div class="a">課題に承認済みの計画があるか。保留への回答は、その課題がいる側が受け持つ。</div><small>オーナー・12/03</small></li>
+<li><div class="q">費用の上限は側ごとに分けるか</div><div class="a">分けない。両側の使った額と予約額の合計を、いまの 1 つの上限で見る。当たったら両側とも新しい起動をやめる。</div><small>オーナー・12/03</small></li>
+<li><div class="q">「サイクルを回す」は側ごとに置くか</div><div class="a">1 つのまま。進むものがある側を始める。自動起動の設定も 1 つで両側にかける。</div><small>オーナー・12/03</small></li>
+<li><div class="q">同時に走らせる数は</div><div class="a">両側で 1 つの枠を共有する。</div><small>オーナー・12/03</small></li>
+<li><div class="q">学びと改修の提案はどちらの側か</div><div class="a">実行の側だけ。</div><small>オーナー・12/03</small></li>
+<li><div class="q">進め方は</div><div class="a">#1472（対象の絞り込み）を先に出荷して土台にし、その上に段の範囲と排他の分割を足す。</div><small>オーナー・12/03</small></li>
+</ol>
+</section></div>
+<details class="st-fold"><summary>計画の本文（作業者向け）</summary><div class="ex" data-notag>
+<pre># 計画（例の値）
+
+## サイズと予算
+- サイズ: L
+- 実装枠: 140 USD・レビュー対応枠: 40 USD
+
+## タスク
+1. 計画の側と実行の側で、排他と段の範囲を分ける（core）
+2. 費用の上限と同時の枠を両側で共有する（core・API）
+3. 画面と CLI に側ごとの行を出す（UI・CLI）
+
+## 受入基準の受け持ち
+…（作業者向けの詳細。たたんで置く）</pre></div></details>
+</div>
+
+<div data-vb="state:release">
+<p class="st-crumb"><a href="decisions.html">あなたの判断</a> ／ 課題 C-9 <span class="tag tag-issue">既存の Issue から（#1472）</span></p>
+<h2>手動サイクルの対象課題を選択して実行できるようにする</h2>
+<p class="st-headline">手動で選んだ課題の絞り込みを保持し、対象を限定してサイクルを回す</p>
+<section class="st-judge" aria-label="あなたの判断">
+<h3><span class="tag tag-human">あなたの判断</span> 本番に入れるか決めてください</h3>
+<p><b>確かめた結果:</b> 完了の検証は合格。品質検査は 5 回とも成功（各 head で）。観点別レビューの指摘は対応済み。PR #1517。</p>
+<p><b>残したこと:</b> フォローアップ 3 件（下の「タスクのツリー」の横）。</p>
+<div class="st-actions"><button type="button" class="primary">本番に入れる</button><button type="button">差し戻す</button><button type="button">相談する</button></div>
+<p class="proto-omit">実物はすでに本番に入れ済み（12/04）。形を見せるため待ちに戻した。</p>
+</section>
+
+<section class="st-sec"><h3>位置づけ（なぜやるか）</h3>
+<p>手動・試験運用で対象課題を限定し、意図しない課題の進行を防ぐための機能である。将来の計画サイクルと実行サイクルの分離に向け、共通の対象範囲を管理する土台にもなる。</p>
+<p class="ex">目標とのつながり: 目標 1 の土台（「計画と実行のサイクルの分離」が同じ絞り込みを読む）。</p>
+</section>
+
+<section class="st-sec"><h3>終わったら何が変わるか</h3>
+<div class="st-scenes">
+<div class="st-scene"><div class="st-scene-title">取り込み済みの課題のうち、課題A・Bだけを試験的に進めたい。</div><div class="st-ba"><div><small>いま</small>サイクルを開始すると、進められるワークスペース内の課題がすべて対象になる。</div><span class="st-arrow">→</span><div class="after"><small>終わった後</small>サイクルの状態表示の近くから課題A・Bを選択できる。「絞り込み中：2件」と対象の一覧が表示され、共通の「サイクルを回す」操作でA・Bだけが進む。</div></div></div>
+<div class="st-scene"><div class="st-scene-title">選んだ課題Aには未完了の依存先Cがあり、選んだ課題Bから子課題が生まれる。</div><div class="st-ba"><div><small>いま</small>サイクルの対象範囲を指定できない。</div><span class="st-arrow">→</span><div class="after"><small>終わった後</small>Aが待っている範囲外の依存先Cと待つ理由が表示される。Cは勝手に開始されず、Bと、Bの区切り分けで生じた子課題は既存の制御に従って進む。</div></div></div>
+<div class="st-scene"><div class="st-scene-title">絞り込みを設定したサイクルが終了し、後から計画の承認やサイクルの再開を行う。</div><div class="st-ba"><div><small>いま</small>続けて開始するサイクルもワークスペース全体を対象とする。</div><span class="st-arrow">→</span><div class="after"><small>終わった後</small>終了後も絞り込みが表示され、再起動や承認後の自動起動でも同じ範囲が維持される。明示的に解除すると「すべての課題」に戻る。</div></div></div>
+</div>
+</section>
+
+<section class="st-sec"><h3>やらないこと</h3>
+<ul>
+<li>課題ごとの独立したサイクルの並列起動</li>
+<li>ワークスペース全体の排他・予算・並列実行制御・承認制度の再設計</li>
+<li>#1491 の計画サイクルと実行サイクルの分離</li>
+<li>自律サイクル全体の YAML 化</li>
+<li>main への未承認の反映および稼働バイナリの置き換え</li>
+</ul>
+</section>
+
+<section class="st-sec"><h3>費用</h3>
+<div class="st-cost"><span>上限 <b>140 USD</b>（実装 100・レビュー対応 40）</span><span>使った額 <b>15.28 USD</b></span></div>
+</section>
+
+<section class="st-sec"><h3>決めてほしいこと</h3><p class="st-box-empty">本番に入れるかだけです（上の欄）。</p></section>
+
+<section class="st-sec"><h3>タスクのツリー</h3>
+<div class="st-tree"><a class="st-task" data-phase="done" href="#"><span>永続的な課題の絞り込みを既存サイクルと UI に一貫して実装する</span><small>済み・PR #1517</small></a></div>
+<p class="now-hint">フォローアップ（未 3）: 品質検査の記録を完了の検証へ渡す ／ レビュー対応の再保留の原因を調べる ／ 稼働版の切り替え後の利用実績を記録する</p>
+</section>
+
+<section class="st-sec"><h3>決めた問いと回答</h3>
+<ol class="st-qa">
+<li><div class="q">絞り込みはいつまで続くか</div><div class="a">解除するまで続く。手動・承認や回答の後の自動の開始・続きのどのサイクルも同じ範囲で回る。</div><small>オーナー・12/03</small></li>
+<li><div class="q">絞り込みを自動で解除するか</div><div class="a">しない。画面に常に表示する（指定範囲を黙って全体へ広げない）。</div><small>オーナー・12/03</small></li>
+<li><div class="q">区切りでできた子の課題・範囲外の依存先は</div><div class="a">子は自動で範囲に入れて表示する。範囲外の依存先は足さず、理由を出して待つ。</div><small>オーナー・12/03</small></li>
+<li><div class="q">範囲の外で続ける処理は</div><div class="a">取り込み・終わっていない実行の状態の確認・書き出しは続ける。範囲外の分類・計画・委譲・検証・反映はしない。</div><small>オーナー・12/03</small></li>
+<li><div class="q">どのフローで回すか</div><div class="a">quick-build。細部は AI が決めて仮定の一覧に残し、関門で方向を直す。</div><small>オーナー・12/03</small></li>
+<li><div class="q">計画（quick-build で 1 タスク・実装 100 USD・レビュー対応 40 USD）をやるか</div><div class="a">やる。</div><small>オーナー・12/03（計画の承認）</small></li>
+</ol>
+</section>
+
+<details class="st-fold"><summary>計画の本文（作業者向け）</summary><div><pre># 計画
+
+## サイズと予算
+
+- サイズ: L
+- 実装枠（この計画のタスクの枠の合計）: 100 USD
+- レビュー対応枠（この計画のタスクの枠の合計）: 40 USD
+- 統合先を使う: いいえ
+- 複数リポジトリにまたがる: いいえ
+
+## タスク
+
+1. 永続的な課題の絞り込みを既存サイクルと UI に一貫して実装する
+   - 対象リポジトリ: flywheel
+   - 操作: quick-build
+   - フロー: quick-build
+   - 枠: 実装 100 USD・レビュー対応 40 USD
+   - 前提: なし
+
+（以下、方針・完了条件。試作では省いた）</pre></div></details>
+</div>
+</section>
+</div></div>
+<div class="chat-resize" role="separator" aria-label="対話欄の横幅"></div><aside class="chat-panel" aria-label="対話の欄"><header class="chat-header"><h2>オーケストレーターとの対話（tom）</h2><button type="button">たたむ</button></header><div class="chat-meta"><button type="button">会話の一覧</button> <button type="button">新しい会話</button></div><div class="chat-log"><div><ol class="chat-messages">
+<li class="chat-message chat-owner"><p class="chat-owner-body">「計画と実行のサイクルの分離」は、なぜ 3 つのタスクに分けたの？</p></li>
+<li class="chat-message chat-orchestrator"><div class="md"><p>依存の順に並べると、土台（排他と段の範囲）→ 費用と同時の枠 → 画面と CLI になるからです。</p><ul><li>土台が無いと、費用の共有を試せません。</li><li>画面は、2 つの側の行が出せる値がそろってから作るほうが手戻りが少ないです。</li></ul><p>1 つにまとめると、検証が 1 回で済む代わりに、途中で止まったときの戻りが大きくなります。いまの推奨は 3 つです。</p></div></li>
+<li class="chat-message chat-owner"><p class="chat-owner-body">分かった。やる、で進めて。</p></li>
+<li class="chat-message chat-orchestrator"><div class="md"><p>計画を承認として記録しました。実行の側で 1 つ目のタスクから始めます。</p></div></li>
+</ol></div></div><section class="chat-runtime" aria-label="モデル"><div class="chat-runtime-settings"><label>モデル <select><option>既定</option></select></label></div></section><form class="chat-form" onsubmit="return false"><textarea aria-label="オーケストレーターへの文" placeholder="例: 目標 2 の期限を 3 月に延ばして"></textarea><div class="chat-actions"><small>Shift+Enter で送信</small><button type="button" disabled>送る</button></div></form></aside>
+</div>
+</div>
+</div></div>
+<div class="st-toast" role="status"><span class="notice-badge">知らせ</span> <span class="ex" data-notag>「画面の情報を整理する」から問いが 1 件上がりました。</span><small>数秒で消える。会話の記録には残さない。</small><button type="button" aria-label="閉じる">×</button></div>
+<script src="structure.js"></script>
+</body>
+</html>
