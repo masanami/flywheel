@@ -178,7 +178,7 @@ func loadTaskJ5FormatLimitHit(ctx context.Context, tx *sql.Tx, cid, tid int64, v
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT id, result, started_at FROM run
 		WHERE challenge_id = ? AND task_id = ? AND challenge_version = ? AND kind = 'judgment' AND judgment = 'J5' AND rate_limited = 0
-		AND NOT (result = 'succeeded' AND output LIKE '%"requality":{%')
+		AND NOT (result = 'succeeded' AND output LIKE '%`+requalityOutputMarker+`%')
 		ORDER BY id DESC LIMIT ?`, cid, tid, version, limit)
 	if err != nil {
 		return nil, err

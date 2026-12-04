@@ -12,14 +12,19 @@ package core
 // 実行者（requalityInvoker）を使う。出力には requality の印を付け、差し戻しの上限（decideRework・タスクの検証の連続の数え）と
 // 発生（verification_not_met）には数えない（コンフリクトの PR のための置き換えと同じ扱い）。
 //
-// 歯止め: 同じ（記録の版・PR の先頭）の組で、直前の J5 がすでにこの置き換えだったときは、置き換えない（品質ゲートが回らないまま
-// 同じ状態に戻ってきたことを意味する。たとえば先頭の確かめを持たないフロー）。そのときは通常どおり J5 を呼び、数える。
+// 置き換えない場合（そのときは通常どおり J5 を呼び、数える。requalityBeforeJ5）:
+//   - 同じ（記録の版・PR の先頭）の組の置き換えが、そのタスクにすでに 1 件でもある（品質ゲートが回らないまま同じ状態に戻ってきた。
+//     たとえば先頭の確かめを持たないフロー）
+//   - 最後の、置き換えでない J5 の run（または回答済みの保留）より後の置き換えが、差し戻しの上限に達している（先頭が動き続けても、
+//     人に上がらないまま費用が掛かり続けない。コンフリクトの置き換えの J5 の run も「置き換えでない J5」なので、数えが 0 に戻る）
+//   - PR がコンフリクトしている・マージ可否が未判定（コンフリクトによる差し戻しに置き換わるか、取り直した後に決める J5 の経路に任せる）
 
 import (
 	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // requalityJudgmentBudgetUSD は置き換えの run に置く上限額（USD）。判断の呼び出しは起動しないので費用は 0 で、上限の検査を通すための
@@ -128,21 +133,26 @@ func loadRequalityHistory(ctx context.Context, tx *sql.Tx, cid, taskID int64) (*
 	return h, nil
 }
 
+// requalityOutputMarker は、置き換えの出力（requalityOutput）に必ずある文字列。連続失敗の数え（Go の isRequalityOutput と、
+// SQL の LIKE）は、どちらもこの文字列の一致で見分ける。履歴（loadRequalityHistory）だけは、組を読むために JSON を解釈する。
+const requalityOutputMarker = `"requality":{`
+
 // isRequalityOutput は、J5 の run の出力が、品質ゲートを回し直させる置き換えか（連続失敗の数えが飛ばす）。
 func isRequalityOutput(output string) bool {
-	var raw j5RawOutput
-	return json.Unmarshal([]byte(output), &raw) == nil && raw.Requality != nil
+	return strings.Contains(output, requalityOutputMarker)
 }
 
 // requalityBeforeJ5 は、J5 を呼ぶ前に、品質ゲートを回し直させる置き換えにするかを決める。置き換えるなら印を返す。
 // 置き換えない場合:
 //   - PR がコンフリクトしている（J5 を呼び、コンフリクトによる差し戻しに置き換える。指摘を矛盾させない）
+//   - PR のマージ可否が未判定（mergeable が null。push の直後に多い）。コンフリクトでないと言い切れないので、J5 の経路に任せる
+//     （verifyTarget が、古い記録のときは判定の前に取り直すので、取り直しても未判定のままのときだけ）
 //   - このタスクに、同じ（記録の版・PR の先頭）の組の置き換えがすでにある（品質ゲートが回らないまま戻ってきた）
 //   - 最後に数えた J5（または回答済みの保留）より後の置き換えが、差し戻しの上限（reworkLimit）に達している
 //     （先頭が動き続けても、人に上がらないまま費用が掛かり続けない）
 func (s *Store) requalityBeforeJ5(ctx context.Context, vc *j5Context, prs []UpstreamPullRequestChecks, reworkLimit int) (*J5Requality, error) {
 	q, ok := staleQualityHead(vc.Quality, prs)
-	if !ok || vc.Task == nil || len(conflictingPullRequests(prs)) > 0 {
+	if !ok || vc.Task == nil || len(conflictingPullRequests(prs)) > 0 || len(unconfirmedMergeability(prs)) > 0 {
 		return nil, nil
 	}
 	cid, ok := parseChallengeID(vc.Challenge.ID)

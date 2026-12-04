@@ -1404,6 +1404,11 @@ func (s *Store) verifyTarget(ctx context.Context, in J5AutoInput, jc *JudgmentCy
 	}
 	// 品質ゲートの記録が PR の先頭の版でなければ、J5 を呼ばずに、core が品質ゲートを回し直させる not_met の出力で閉じる（#1535）。
 	// CI の完了も、予算も、PR の中身の取り出しも要らない（判断の呼び出しは起動しない）。
+	// 古い記録の候補で、マージ可否が未判定（push の直後に多い）の PR があれば、置き換えるかを決める前に取り直す
+	// （コンフリクトでないと確かめられないまま置き換えない）。
+	if _, stale := staleQualityHead(vc.Quality, prs); stale && len(unconfirmedMergeability(prs)) > 0 {
+		prs = refreshUnknownMergeability(ctx, in.Checks, prs, in.MergeableRetries, in.MergeableInterval)
+	}
 	requality, err := s.requalityBeforeJ5(ctx, vc, prs, in.AgentDecl.ReworkLimit)
 	if err != nil {
 		return nil, nil, err

@@ -45,7 +45,7 @@ func j5InputAfter(t *testing.T, outs ...ContractLaunchOutput) string {
 // 置き換えのあと、レビュー対応が品質ゲートを回さずに返っても同じ記録・同じ先頭のままなので、J5 を呼ぶ。
 func j5InputAfterRequality(t *testing.T, stale, again ContractLaunchOutput) string {
 	t.Helper()
-	f := newIntakeFixture(t, requiredSelfReviewJSON)
+	f := newRequalityFixture(t)
 	f.readOnce(t, stale)
 	if _, err := f.j5.verify(t, &f.cid); err != nil {
 		t.Fatal(err)
