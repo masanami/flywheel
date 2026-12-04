@@ -66,8 +66,8 @@ func TestSVPrompt_StatesWhatTheSupervisorCannotDo(t *testing.T) {
 			t.Errorf("the 「できないこと」 section of sv.md lacks %q:\n%s", want, section)
 		}
 	}
-	// 調べてよい範囲と、根拠を示せないときは上げることも書く。
-	for _, want := range []string{"Read・Grep・Glob", "根拠を示せないときは、オーナーへ上げる"} {
+	// 調べてよい範囲と、根拠を示せないときは上げることも書く（道具の名前は書かない。エンジンごとの読み方は起動側が注記する）。
+	for _, want := range []string{"読み取りの道具だけが使え", "根拠を示せないときは、オーナーへ上げる"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("sv.md lacks %q", want)
 		}

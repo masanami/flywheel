@@ -206,6 +206,19 @@ type JudgmentLaunchOutput struct {
 	StructuredOutput []byte
 	// ErrorSummary は run.error に記録する要約（無ければ空文字列）。
 	ErrorSummary string
+	// ToolCalls は、実行基盤が数えた道具の呼び出し（種類と結果だけ）。数えない基盤では nil（0 件と区別する）。
+	ToolCalls *JudgmentToolCalls
+}
+
+// JudgmentToolCalls は判断の呼び出し 1 回の、道具の呼び出しの集計。Commands はコマンドの実行（読み取り専用の環境で
+// ワークスペースの文書・コードを読む唯一の手段）、Other はそれ以外の道具（MCP のリソースの一覧・検索など）。
+// Failed は失敗・非 0 の終了コード・拒否で終わった呼び出し（拒否を含む）、Declined はそのうち環境が拒否した呼び出し。
+// 承認の方針が never の読み取り専用の環境では、書き込みなどの試みは拒否でなく失敗になるので、Declined は 0 に近い。
+type JudgmentToolCalls struct {
+	Commands int
+	Other    int
+	Failed   int
+	Declined int
 }
 
 // JudgmentInvoker は core が定義する、判断の呼び出し1回の実行の IF
@@ -303,6 +316,8 @@ type RunJudgmentResult struct {
 	StructuredOutput  []byte
 	SessionID         string
 	SessionIDMismatch bool
+	// ToolCalls は、実行基盤が数えた道具の呼び出し（数えない基盤では nil）。
+	ToolCalls *JudgmentToolCalls
 }
 
 // RunJudgment は判断の呼び出し1回を実行して記録する（§アーキテクチャ決定
@@ -678,6 +693,7 @@ func (s *Store) RunJudgment(ctx context.Context, in RunJudgmentInput) (*RunJudgm
 		StructuredOutput:  output.StructuredOutput,
 		SessionID:         finalSessionID,
 		SessionIDMismatch: mismatch,
+		ToolCalls:         output.ToolCalls,
 	}, nil
 }
 

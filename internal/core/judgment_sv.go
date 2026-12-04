@@ -6,6 +6,7 @@ package core
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -106,6 +107,11 @@ func (s *Store) buildSupervisorSections(ctx context.Context, decl *AgentDeclarat
 		} else if found && strings.TrimSpace(p.Body) != "" {
 			sections = append(sections, JudgmentDataSection{Label: "計画の方針", Content: p.Body})
 		}
+		if vr, err := supervisorVerificationResult(ctx, tx, t); err != nil {
+			return err
+		} else if vr != "" {
+			sections = append(sections, JudgmentDataSection{Label: "直近の検証の結果", Content: vr})
+		}
 		if t.TaskID != nil {
 			rec, err := supervisorRunRecords(ctx, tx, t.ChallengeID, *t.TaskID)
 			if err != nil {
@@ -150,6 +156,63 @@ func (s *Store) buildSupervisorSections(ctx context.Context, decl *AgentDeclarat
 		return nil, err
 	}
 	return append(sections, memoryIndexSections(s.workspace, decl)...), nil
+}
+
+// supervisorVerificationTextRunes は、入力へ入れる完了の検証の理由・指摘 1 件あたりの文字数の上限。
+const supervisorVerificationTextRunes = 4000
+
+// supervisorVerificationResult は、保留の原因の run（保留の run_id）が完了の検証（J5）の実行で、検査を通った出力があるとき、
+// その判定・理由・差し戻しの指摘（判断できないときは問い）を、入力の区画の本文にして返す。差し戻しの上限で止まったとき、
+// 何が満たされていないかを、スーパーバイザーが入力だけで判断できるようにするため。
+// 原因の run が検証でない（保留に run が無い場合を含む）ときは、差し戻しの上限（止まり方 rework_limit）に限り、同じ課題・タスクの
+// 直近の検査を通った検証の出力で代える。読めるものが無ければ空。読み取りだけ。
+func supervisorVerificationResult(ctx context.Context, tx *sql.Tx, t supervisorTarget) (string, error) {
+	var runID int64
+	var output sql.NullString
+	err := tx.QueryRowContext(ctx,
+		`SELECT r.id, r.output FROM hold h JOIN run r ON r.id = h.run_id
+		 WHERE h.id = ? AND r.judgment = ? AND r.challenge_id = ? AND r.result = ?`,
+		t.HoldID, string(judgmentJ5), t.ChallengeID, string(RunResultSucceeded)).Scan(&runID, &output)
+	if errors.Is(err, sql.ErrNoRows) {
+		if t.StopKind != StopKindReworkLimit {
+			return "", nil
+		}
+		taskCond, args := `r.task_id IS NULL`, []any{string(judgmentJ5), t.ChallengeID, string(RunResultSucceeded)}
+		if t.TaskID != nil {
+			taskCond, args = `r.task_id = ?`, append(args, *t.TaskID)
+		}
+		err = tx.QueryRowContext(ctx,
+			`SELECT r.id, r.output FROM run r WHERE r.judgment = ? AND r.challenge_id = ? AND r.result = ? AND `+taskCond+`
+			 ORDER BY r.id DESC LIMIT 1`, args...).Scan(&runID, &output)
+	}
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !output.Valid) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	v, ok := validateJ5Output([]byte(output.String))
+	if !ok {
+		return "", nil
+	}
+	verdict := map[J5Verdict]string{J5VerdictMet: "満たした", J5VerdictNotMet: "満たしていない", J5VerdictUncertain: "判断できない"}[v.Verdict]
+	var b strings.Builder
+	fmt.Fprintf(&b, "検証 %s: 判定 %s\n理由:\n%s", formatRunID(runID), verdict, ellipsizeRunes(v.Reason, supervisorVerificationTextRunes))
+	if v.Feedback != nil && strings.TrimSpace(*v.Feedback) != "" {
+		fmt.Fprintf(&b, "\n差し戻しの指摘:\n%s", ellipsizeRunes(strings.TrimSpace(*v.Feedback), supervisorVerificationTextRunes))
+	}
+	if v.Question != nil && strings.TrimSpace(*v.Question) != "" {
+		fmt.Fprintf(&b, "\n判断できなかった点の問い:\n%s", ellipsizeRunes(strings.TrimSpace(*v.Question), supervisorVerificationTextRunes))
+	}
+	return b.String(), nil
+}
+
+// ellipsizeRunes は s を最大 n 文字（rune）にし、切ったときは末尾へ「…」を付ける。
+func ellipsizeRunes(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
 }
 
 // numberedLines は完了条件の文を、空でない行ごとに 1 から番号を振った文にする（行頭の箇条書きの印・番号は外す）。
