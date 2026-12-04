@@ -76,7 +76,7 @@ func (f *fixture) fakeLinuxCI(head string, conclusions ...string) {
 }
 
 // 人の push で head が動き、当たる変更（web/ の CSS）が入ったところから、レビュー待ちへ戻るまでを進める。
-func (f *fixture) humanPushThenRespond(id, file string) string {
+func (f *fixture) humanPushThenRespond(file string) string {
 	f.t.Helper()
 	moved := f.pushAsHuman(file)
 	f.setPR("OPEN", moved, "")
@@ -89,7 +89,7 @@ func TestLinuxCIFailureGoesToFixAndTheNextRunPassesToReview(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	f.addDispatchableCI()
 	id := f.runToReview()
-	moved := f.humanPushThenRespond(id, "web/a.css")
+	moved := f.humanPushThenRespond("web/a.css")
 	f.fakeLinuxCI(moved, "failure", "success")
 	f.respond(6, fixPass())
 	f.respond(7, claudeStructured(reviewResult("clean"), 0))
@@ -118,7 +118,7 @@ func TestLinuxCIFailureEndsTheRunWhenTheReworkLimitIsUsedUp(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	f.addDispatchableCI()
 	id := f.runToReview()
-	moved := f.humanPushThenRespond(id, "web/a.css")
+	moved := f.humanPushThenRespond("web/a.css")
 	f.fakeLinuxCI(moved, "failure", "failure", "failure", "failure", "failure")
 	for r := 0; r < 4; r++ {
 		f.respond(6+3*r, fixPass())
