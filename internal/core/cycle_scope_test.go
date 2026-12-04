@@ -396,14 +396,35 @@ func TestCycleScopeReleaseReadsButDoesNotLandOutside(t *testing.T) {
 	}
 	f.queueReview()
 	before := len(f.client.statuses)
-	res, err := f.s.ExecuteReleases(scoped, []string{"OP-1"}, ReleaseExecOptions{
-		Checks: f.fake, Connectors: f.conn, Agent: f.agent, Contract: f.client, Trigger: ReleaseExecTriggerOpExec,
-	})
+	opts := ReleaseExecOptions{
+		Checks: f.fake, Connectors: f.conn, Agent: f.agent, Contract: f.client, Trigger: ReleaseExecTriggerCycle,
+	}
+	res, err := f.s.ExecuteReleases(scoped, nil, opts)
 	if err != nil || len(res.Items) != 1 || res.Items[0].Result != ExecutionResultWaitingDelegate {
 		t.Fatalf("result=%+v err=%v", res, err)
 	}
 	if len(f.client.statuses) != before+1 || len(f.client.resumes) != 0 || f.opState(t) != "approved" {
 		t.Fatalf("statuses=%v resumes=%v state=%s", f.client.statuses, f.client.resumes, f.opState(t))
+	}
+	// A review wait is monitored on the next pass too, but does not keep the cycle busy.
+	work, err := f.s.CountRoundWork(scoped, f.agent, f.conn)
+	if err != nil || work.Active != 0 || work.Stages.Release != 0 {
+		t.Fatalf("work=%+v err=%v", work, err)
+	}
+	f.queueReview()
+	res, err = f.s.ExecuteReleases(scoped, nil, opts)
+	if err != nil || len(res.Items) != 1 || res.Items[0].Result != ExecutionResultWaitingDelegate {
+		t.Fatalf("second result=%+v err=%v", res, err)
+	}
+	if len(f.client.statuses) != before+2 || len(f.client.resumes) != 0 || f.opState(t) != "approved" {
+		t.Fatalf("statuses=%v resumes=%v state=%s", f.client.statuses, f.client.resumes, f.opState(t))
+	}
+	// If the existing external execution finishes, record its result without sending land.
+	f.merged(f.head)
+	f.client.queue = []ContractLaunchOutput{f.endedOut(ContractStateSucceeded)}
+	res, err = f.s.ExecuteReleases(scoped, nil, opts)
+	if err != nil || len(res.Items) != 1 || len(f.client.statuses) != before+3 || len(f.client.resumes) != 0 || !f.runEnded(t) || f.opState(t) != "executed" {
+		t.Fatalf("terminal result=%+v err=%v, statuses=%v resumes=%v state=%s", res, err, f.client.statuses, f.client.resumes, f.opState(t))
 	}
 }
 

@@ -226,13 +226,14 @@ func (s *Store) cycleScopedContext(ctx context.Context) (context.Context, error)
 
 // listReleaseMonitors identifies approved releases that already have an external
 // execution. They are observed even outside scope, but never sent a new command
-// to start or land.
+// to start or land. Waiting runs must also be read on each pass; whether a wait
+// keeps the cycle running is decided separately by CountRoundWork.
 func (s *Store) listReleaseMonitors(ctx context.Context) ([]string, error) {
 	var out []string
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `SELECT DISTINCT o.id, o.challenge_id FROM operation o JOIN challenge c ON c.id = o.challenge_id
 			JOIN contract_run k ON k.challenge_id = c.id WHERE o.kind = 'release' AND o.state = 'approved'
-			AND c.status = 'done' AND k.ended_at IS NULL AND (k.state <> 'waiting' OR k.land_delivered = 1)
+			AND c.status = 'done' AND k.ended_at IS NULL
 			AND (k.operation_id = o.id OR k.kind = 'task') ORDER BY o.id`)
 		if err != nil {
 			return err
