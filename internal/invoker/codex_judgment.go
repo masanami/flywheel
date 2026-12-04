@@ -24,7 +24,7 @@ func (l *Launcher) invokeCodexJudgment(ctx context.Context, in core.JudgmentLaun
 	if err := os.MkdirAll(in.RunDir, 0755); err != nil {
 		return failed(err)
 	}
-	prompt, err := buildJudgmentStdin(in)
+	prompt, err := buildCodexJudgmentStdin(in)
 	if err != nil {
 		return failed(err)
 	}
@@ -83,10 +83,17 @@ func (l *Launcher) invokeCodexJudgment(ctx context.Context, in core.JudgmentLaun
 			if codex.TelemetryEvent(m) {
 				return enc.Encode(m)
 			}
+			// 道具の呼び出しは、種類と結果だけを残す（引数と結果にはワークスペースの内容が入りうる）。
+			if t, ok := codex.ToolTelemetry(m); ok {
+				return enc.Encode(t)
+			}
 			return nil
 		},
 	})
 	out := core.JudgmentLaunchOutput{SessionIDReturned: result.Thread.Thread.ID}
+	if t := result.Tools; t != nil {
+		out.ToolCalls = &core.JudgmentToolCalls{Commands: t.Commands, Other: t.Other, Failed: t.Failed, Declined: t.Declined}
+	}
 	out.EstimatedCostUSD = result.FinalEstimateUSD()
 	// Keep token counts and applied unit price, without repeating response text.
 	meta := result.Metadata()

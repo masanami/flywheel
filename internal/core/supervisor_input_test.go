@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -174,5 +175,112 @@ func TestSupervisorInput_RunRecords_MixedKindsAreNewestFirstAndCutAtFive(t *test
 	}
 	if !strings.Contains(rec, "状態 errored\n  要約: (なし)") {
 		t.Errorf("an empty delegate error must read (なし): %s", rec)
+	}
+}
+
+// addJ5Run は、課題・タスクの完了の検証（J5）の実行（検査を通った出力 output）を足し、その run の ID を返す。
+func (f *svInputFixture) addJ5Run(t *testing.T, output string) int64 {
+	t.Helper()
+	res, err := f.exec(`INSERT INTO run (kind, judgment, challenge_id, task_id, pid, host, heartbeat_at, started_at, ended_at, result, max_budget_usd, budget_bucket, output)
+		VALUES ('judgment', 'J5', ?, ?, 1, 'h', '2026-11-02T00:00:00.000Z', '2026-11-02T00:00:00.000Z', '2026-11-02T00:01:00.000Z', 'succeeded', 1, 'impl', ?)`,
+		f.cidInt, f.taskID, output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := res.LastInsertId()
+	return id
+}
+
+// sectionsAt は、保留 tg についての入力の区画を、ラベルから本文への写像で返す。
+func (f *svInputFixture) sectionsAt(t *testing.T, tg supervisorTarget) map[string]string {
+	t.Helper()
+	offered, err := f.s.offeredSupervisorHands(context.Background(), tg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secs, err := f.s.buildSupervisorSections(context.Background(), f.agent, tg, offered)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := map[string]string{}
+	for _, s := range secs {
+		m[s.Label] = s.Content
+	}
+	return m
+}
+
+const verifyNotMetOutput = `{"verdict":"not_met","reason":"REASON-MARKER 達成条件7が満たされていない","feedback":"FEEDBACK-MARKER 検査記録を PR へ書く","question":null}`
+
+// 差し戻しの上限で止まった保留の入力に、保留の原因の検証の判定・理由・差し戻しの指摘が入る。
+func TestSupervisorInput_ReworkLimit_HasTheVerdictReasonAndFeedbackOfTheCauseVerification(t *testing.T) {
+	t.Parallel()
+	f := newSVInputFixture(t)
+	runID := f.addJ5Run(t, verifyNotMetOutput)
+	tg := f.hold(t, StatusVerifying, StopKindReworkLimit, true)
+	if _, err := f.exec(`UPDATE hold SET run_id = ? WHERE id = ?`, runID, tg.HoldID); err != nil {
+		t.Fatal(err)
+	}
+	body := f.sectionsAt(t, tg)["直近の検証の結果"]
+	for _, w := range []string{formatRunID(runID), "判定 満たしていない", "理由:\nREASON-MARKER", "差し戻しの指摘:\nFEEDBACK-MARKER"} {
+		if !strings.Contains(body, w) {
+			t.Errorf("the verification section lacks %q: %q", w, body)
+		}
+	}
+}
+
+// 保留に原因の run が無くても、差し戻しの上限なら、同じタスクの直近の検査を通った検証の結果で代える。直近のものだけが入る。
+func TestSupervisorInput_ReworkLimit_FallsBackToTheLatestVerificationOfTheTask(t *testing.T) {
+	t.Parallel()
+	f := newSVInputFixture(t)
+	f.addJ5Run(t, `{"verdict":"not_met","reason":"OLD-REASON","feedback":"OLD-FEEDBACK"}`)
+	newest := f.addJ5Run(t, verifyNotMetOutput)
+	tg := f.hold(t, StatusVerifying, StopKindReworkLimit, true)
+	body := f.sectionsAt(t, tg)["直近の検証の結果"]
+	if !strings.Contains(body, formatRunID(newest)) || !strings.Contains(body, "FEEDBACK-MARKER") || strings.Contains(body, "OLD-") {
+		t.Errorf("the fallback verification is not the latest one: %q", body)
+	}
+}
+
+// 判断できないで止まったときは、判断できなかった点の問いが入る。読めない出力・検証の無い保留では、区画を作らない。
+func TestSupervisorInput_VerificationSection_UncertainHasTheQuestionAndUnreadableOrAbsentHasNoSection(t *testing.T) {
+	t.Parallel()
+	f := newSVInputFixture(t)
+	runID := f.addJ5Run(t, `{"verdict":"uncertain","reason":"UNC-REASON","feedback":null,"question":"UNC-QUESTION"}`)
+	tg := f.hold(t, StatusVerifying, StopKindVerifyUncertain, true)
+	if _, err := f.exec(`UPDATE hold SET run_id = ? WHERE id = ?`, runID, tg.HoldID); err != nil {
+		t.Fatal(err)
+	}
+	body := f.sectionsAt(t, tg)["直近の検証の結果"]
+	for _, w := range []string{"判定 判断できない", "UNC-REASON", "判断できなかった点の問い:\nUNC-QUESTION"} {
+		if !strings.Contains(body, w) {
+			t.Errorf("the verification section lacks %q: %q", w, body)
+		}
+	}
+	if _, err := f.exec(`UPDATE run SET output = 'not json' WHERE id = ?`, runID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.sectionsAt(t, tg)["直近の検証の結果"]; ok {
+		t.Error("an unreadable verification output must not make a section")
+	}
+	g := newSVInputFixture(t)
+	if _, ok := g.sections(t, StopKindDelegateStopped)["直近の検証の結果"]; ok {
+		t.Error("a hold without a verification must not have the section")
+	}
+}
+
+// 長い理由・指摘は、上限の文字数で切って「…」を付ける。
+func TestSupervisorInput_VerificationSection_CutsLongText(t *testing.T) {
+	t.Parallel()
+	f := newSVInputFixture(t)
+	long := strings.Repeat("あ", supervisorVerificationTextRunes+50)
+	out, _ := json.Marshal(map[string]any{"verdict": "not_met", "reason": long, "feedback": "F"})
+	runID := f.addJ5Run(t, string(out))
+	tg := f.hold(t, StatusVerifying, StopKindReworkLimit, true)
+	if _, err := f.exec(`UPDATE hold SET run_id = ? WHERE id = ?`, runID, tg.HoldID); err != nil {
+		t.Fatal(err)
+	}
+	body := f.sectionsAt(t, tg)["直近の検証の結果"]
+	if !strings.Contains(body, strings.Repeat("あ", supervisorVerificationTextRunes)+"…") || strings.Contains(body, strings.Repeat("あ", supervisorVerificationTextRunes+1)) {
+		t.Errorf("the long reason was not cut at the limit: %d runes", len([]rune(body)))
 	}
 }
