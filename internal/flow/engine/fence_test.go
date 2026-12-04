@@ -145,6 +145,18 @@ func TestFenceHookBlocksMergeAndDefaultBranchPush(t *testing.T) {
 		// 出力をシェルへ渡す形では、逃がしを外した中身も実行される。
 		`echo "\$(gh pr merge 3)" | bash`,
 		"echo \"\\`gh pr merge 3\\`\" | sh",
+		// 丁寧な読み方が外れても、元の読み方へ戻さずに止める（閉じる位置を見つけられない入力）。
+		// case は、コマンドの頭にあるときだけ構文。引数の case・esac は文字。
+		`echo "$(echo case '"')" ; git push origin main ; : "'" " esac )"`,
+		// 置換の中の `)#` は、グループを閉じる `)` の後だけ注釈。置換を閉じる `)` の後の # は語の一部。
+		`echo "$(echo $(echo a)#'"')" ; git push origin main ; : "'"`,
+		// 置換の中の算術式の << は、ヒアドキュメントではない。
+		"echo \"$(echo $((1<<2)) '\"'\n)\" ; git push origin main ; : \"'\"",
+		// 閉じる位置を見つけられない二重引用符は止める。
+		`echo "$(echo "`,
+		// 入れ子の深さの上限に達しても中身が残るなら、通さずに止める。
+		`eval eval eval eval eval git push origin main`,
+		`bash -c 'bash -c "bash -c \"bash -c \\\"bash -c \\\\\\\"git push origin main\\\\\\\"\\\"\"\"'`,
 		// 逃がしたものの隣の、逃がしていない置換は実行される。
 		"echo \"\\`x\\` $(gh pr merge 3)\"",
 		`echo "\$x $(gh pr merge 3)"`,
@@ -429,5 +441,20 @@ func TestFenceHookIsFastOnPathologicalInputs(t *testing.T) {
 		if name == "plain-long" && blocked {
 			t.Errorf("%s: a long ordinary command must not be blocked", name)
 		}
+	}
+}
+
+// 入れ子の呼び出しにも、1 回の判定で 1 つの上限を共有する（本文を `bash <<E` と `$(…)` で何段も包んでも、時間は入力の長さに比例する）。
+func TestFenceHookNestedWrappingIsFast(t *testing.T) {
+	inner := strings.Repeat("echo \"x $(echo y)\"\n", 8000)
+	cmd := inner
+	for i := 1; i <= 4; i++ {
+		d := "E" + string(rune('0'+i))
+		cmd = "bash <<" + d + "\n$(" + cmd + ")\n" + d + "\n"
+	}
+	start := time.Now()
+	FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(cmd)+`}}`), false, "")
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("%v（入力の長さ %d）", d, len(cmd))
 	}
 }

@@ -150,7 +150,7 @@ func commandText(raw json.RawMessage) (string, error) {
 // FenceBlocked は、コマンド（シェルの 1 行）の中に rules（`Bash(<前方一致>:*)` か `Bash(<ワイルドカード>)` の形）に当たる
 // コマンドがあるか。当たった規則を返す。
 func FenceBlocked(command string, rules []string) (string, bool) {
-	return fenceBlocked(command, rules, 0, false, false)
+	return fenceBlocked(newMeter(len(command)), command, rules, 0, false, false)
 }
 
 const fenceMaxDepth = 4
@@ -177,21 +177,26 @@ var stdinPaths = map[string]bool{"/dev/stdin": true, "/dev/fd/0": true, "/proc/s
 // （置換の出力が外側のシェルのスクリプトになる）。置換の外でほかのコマンドが受ける本文はデータのまま。
 //
 // 字句の読み方は 2 つ（reading）で、どちらかで当たれば止める。丁寧な読み方で読む量の上限を超えた入力も止める。
-func fenceBlocked(command string, rules []string, depth int, allBodies, substBodies bool) (string, bool) {
+func fenceBlocked(m *meter, command string, rules []string, depth int, allBodies, substBodies bool) (string, bool) {
 	for _, careful := range []bool{true, false} {
-		if rule, hit := fenceBlockedWith(newReading(careful, len(command)), command, rules, depth, allBodies, substBodies); hit {
+		if rule, hit := fenceBlockedWith(&reading{careful: careful, m: m}, command, rules, depth, allBodies, substBodies); hit {
 			return rule, true
 		}
 	}
 	return "", false
 }
 
-// ruleTooComplex は、丁寧な読み方で読む量の上限を超えたコマンドを止めるときの、規則の代わりの表示。
+// ruleTooComplex は、読む量の上限を超えた・丁寧な読み方で読みきれない（引用符の閉じる位置を見つけられない）・入れ子が深すぎるコマンドを
+// 止めるときの、規則の代わりの表示。
 const ruleTooComplex = "読みきれないほど入り組んだコマンド"
 
 func fenceBlockedWith(r *reading, command string, rules []string, depth int, allBodies, substBodies bool) (string, bool) {
+	// どちらの読み方も、1 回の呼び出しで文字列の長さだけ読む。入れ子の呼び出しも同じ上限（meter）を使う。
+	if !r.spend(len(command)) {
+		return ruleTooComplex, true
+	}
 	cmds := splitCommands(r, command)
-	if r.over {
+	if r.m.over {
 		return ruleTooComplex, true
 	}
 	for i, c := range cmds {
@@ -199,16 +204,17 @@ func fenceBlockedWith(r *reading, command string, rules []string, depth int, all
 		if len(words) == 0 {
 			// `x="$(git push origin main)"` の代入だけのコマンドでも、置換は実行される。
 			for _, sub := range c.quotedSubs {
-				if depth < fenceMaxDepth {
-					if rule, hit := fenceBlocked(sub, rules, depth+1, false, false); hit {
-						return rule, true
-					}
+				if depth >= fenceMaxDepth { // 入れ子の中身が残るのに、深さの上限で調べられない
+					return ruleTooComplex, true
+				}
+				if rule, hit := fenceBlocked(r.m, sub, rules, depth+1, false, false); hit {
+					return rule, true
 				}
 			}
 			continue
 		}
 		// bash -c '…'・eval '…' の中身と、シェルが受けるヒアドキュメントの本文も調べる。ほかのコマンドが受ける本文はデータとして飛ばす。
-		if depth < fenceMaxDepth {
+		{
 			type nested struct {
 				script                 string
 				allBodies, substBodies bool
@@ -248,11 +254,11 @@ func fenceBlockedWith(r *reading, command string, rules []string, depth int, all
 					scripts = append(scripts, nested{sub, true, false})
 				}
 			}
-			if r.over {
+			if r.m.over || (len(scripts) > 0 && depth >= fenceMaxDepth) {
 				return ruleTooComplex, true
 			}
 			for _, n := range scripts {
-				if rule, hit := fenceBlocked(n.script, rules, depth+1, n.allBodies, n.substBodies); hit {
+				if rule, hit := fenceBlocked(r.m, n.script, rules, depth+1, n.allBodies, n.substBodies); hit {
 					return rule, true
 				}
 			}
@@ -341,31 +347,33 @@ func pipesToShell(words []string) bool {
 //
 // careful が偽（元の読み方）: 二重引用符は次の逃がしていない `"` で終わり、`$(…)` は `(` と `)` の数だけで終わる。
 // careful が真（丁寧な読み方）: 二重引用符の終わりを、中の `$(…)`・バッククォートの中の引用符を数えて決め、`$(…)` の終わりを、
-// 中の引用符・`$'…'`・ヒアドキュメントの本文・注釈・case の `)` を読んで決める。読めなかったとき（閉じる位置が見つからない）は
-// その引用符だけ元の読み方に戻す。
-// 丁寧な読み方で読む量には上限（budget）があり、超えたら over を立てる（入り組んだ入力で時間がかかり、フックが時間切れで
-// 通してしまうのを避けるため。呼び出し側は、超えたコマンドを止める）。
+// 中の引用符・`$'…'`・ヒアドキュメントの本文・注釈・算術式・case の `)` を読んで決める。閉じる位置が見つからないときは、
+// 元の読み方へ戻さずに止める（どちらの読み方も同じ所で読み違えて、柵をすり抜けるのを避ける）。
 type reading struct {
 	careful bool
-	budget  int
-	over    bool
+	m       *meter
 }
 
-// newReading は、長さ n の文字列を読む reading。
-func newReading(careful bool, n int) *reading {
-	return &reading{careful: careful, budget: 200*n + 10000}
+// meter は、1 回の判定（FenceBlocked）で読む量の上限。入れ子の呼び出しも同じ meter を使う。超えた（over）ら、判定は止める。
+// 入り組んだ入力で時間がかかると、フックが時間切れになり、Codex はコマンドを止めずに通す。
+type meter struct {
+	budget int
+	over   bool
 }
 
-// spend は読む量を n 使う。上限を超えたら偽（over を立てる）。丁寧でない読み方は 1 回の走査が文字列の長さで済むので数えない。
+// newMeter は、長さ n のコマンドの判定の上限。
+func newMeter(n int) *meter { return &meter{budget: 200*n + 10000} }
+
+// spend は読む量を n 使う。上限を超えたら偽（over を立てる）。
 func (r *reading) spend(n int) bool {
-	if !r.careful {
-		return true
+	if r.m.budget -= n; r.m.budget < 0 {
+		r.m.over = true
 	}
-	if r.budget -= n; r.budget < 0 {
-		r.over = true
-	}
-	return !r.over
+	return !r.m.over
 }
+
+// unreadable は、丁寧な読み方で読みきれなかった（引用符の閉じる位置を見つけられない）ことを、判定の全体へ伝える。
+func (r *reading) unreadable() { r.m.over = true }
 
 // substitutions は、文字列の中のコマンド置換（`$(…)` と、バッククォートで囲んだ部分）の中身。
 // バックスラッシュで逃がした `$`・バッククォート（`\`gh pr merge\“・`\$(…)`）は置換ではない（文字のまま）。
@@ -448,24 +456,54 @@ func (r *reading) substEnd(rs []rune, i int) (int, bool) {
 	depth := 1
 	var delims []heredocDelim // この行で始まり、次の行から本文を読むヒアドキュメント
 	var cases []int           // 読んでいる case の、その時の depth（その深さの `)` はパターンの終わりで、置換の終わりではない）
+	var parens []bool         // 開いている入れ子の `(` ごとに、置換（`$(`・`<(`・`>(`）か（`)` の直後の `#` が注釈かの判定に使う）
+	var arith []int           // 開いている算術式（`$((`・コマンドの頭の `((`）の、開く前の depth（中の `<<` はヒアドキュメントではない）
+	atCmd := true             // いま、コマンドの頭（`case` が構文になる位置）か
+	groupClosed := -1         // 最後にグループ（置換でない括弧・case のパターン）を閉じた `)` の位置
 	for last := i; i < len(rs); i++ {
 		if !r.spend(i - last + 1) {
 			return len(rs), false
 		}
 		last = i
-		wordStart := i == 0 || strings.ContainsRune(" \t\n;&|({", rs[i-1])
-		switch c := rs[i]; {
+		c := rs[i]
+		wasCmd := atCmd
+		wordStart := i == 0 || strings.ContainsRune(" \t\n;&|(){", rs[i-1])
+		switch {
+		case c == ' ' || c == '\t':
+		case strings.ContainsRune(";&|()\n", c):
+			atCmd = true
+		default:
+			atCmd = false
+			if wasCmd && wordStart {
+				if (c == '{' || c == '!') && (i+1 >= len(rs) || rs[i+1] == ' ' || rs[i+1] == '\t') {
+					atCmd = true
+				}
+				for _, kw := range cmdKeywords {
+					if wordAt(rs, i, kw) {
+						atCmd = true
+						i += len(kw) - 1
+						break
+					}
+				}
+				if atCmd && c != '{' && c != '!' {
+					continue
+				}
+			}
+		}
+		switch {
 		case c == '\\':
 			i++
 		case c == '$' && i+1 < len(rs) && rs[i+1] == '\'':
 			end, ok := quoteEnd(rs, i+2, true)
 			if !ok {
+				r.spend(len(rs) - i)
 				return len(rs), false
 			}
 			i = end
 		case c == '\'':
 			end, ok := quoteEnd(rs, i+1, false)
 			if !ok {
+				r.spend(len(rs) - i)
 				return len(rs), false
 			}
 			i = end
@@ -481,28 +519,48 @@ func (r *reading) substEnd(rs []rune, i int) (int, bool) {
 				return len(rs), false
 			}
 			i = end
-		case c == '#' && (i == 0 || strings.ContainsRune(" \t\n;&|()", rs[i-1])):
+		case c == '#' && (i == 0 || strings.ContainsRune(" \t\n;&|(", rs[i-1]) || (rs[i-1] == ')' && groupClosed == i-1)):
 			for i+1 < len(rs) && rs[i+1] != '\n' {
 				i++
 			}
-		case c == '<' && i+1 < len(rs) && rs[i+1] == '<' && (i+2 >= len(rs) || rs[i+2] != '<') && (i == 0 || rs[i-1] != '<'):
+		case c == '<' && len(arith) == 0 && i+1 < len(rs) && rs[i+1] == '<' && (i+2 >= len(rs) || rs[i+2] != '<') && (i == 0 || rs[i-1] != '<'):
 			d, end := heredocDelimAt(rs, i+2)
 			delims = append(delims, d)
 			i = end
 		case c == '\n':
 			i = skipHeredocBodies(rs, i, delims)
 			delims = nil
-		case c == 'c' && wordStart && wordAt(rs, i, "case"):
+		case c == 'c' && wasCmd && wordStart && wordAt(rs, i, "case"):
 			cases = append(cases, depth)
 			i += 3
-		case c == 'e' && wordStart && wordAt(rs, i, "esac") && len(cases) > 0:
+		case c == 'e' && wasCmd && wordStart && wordAt(rs, i, "esac") && len(cases) > 0:
 			cases = cases[:len(cases)-1]
 			i += 3
 		case c == '(':
+			if i+1 < len(rs) && rs[i+1] == '(' && ((i > 0 && rs[i-1] == '$') || wasCmd) { // 算術式の `((`
+				arith = append(arith, depth)
+				depth += 2
+				i++
+				continue
+			}
+			parens = append(parens, i > 0 && strings.ContainsRune("$<>", rs[i-1]))
 			depth++
 		case c == ')':
-			if len(cases) > 0 && cases[len(cases)-1] == depth {
+			if len(arith) > 0 && depth == arith[len(arith)-1]+2 && i+1 < len(rs) && rs[i+1] == ')' {
+				depth -= 2
+				arith = arith[:len(arith)-1]
+				i++
 				continue
+			}
+			if len(cases) > 0 && cases[len(cases)-1] == depth {
+				groupClosed = i
+				continue
+			}
+			if n := len(parens); n > 0 {
+				if !parens[n-1] {
+					groupClosed = i
+				}
+				parens = parens[:n-1]
 			}
 			if depth--; depth == 0 {
 				return i, true
@@ -511,6 +569,9 @@ func (r *reading) substEnd(rs []rune, i int) (int, bool) {
 	}
 	return len(rs), false
 }
+
+// cmdKeywords は、直後がコマンドの頭になる語。
+var cmdKeywords = []string{"then", "do", "else", "elif", "if", "while", "until", "time"}
 
 // heredocDelim は、`$(…)` の中のヒアドキュメントの終わりの語と、行頭のタブを無視するか（`<<-`）。
 type heredocDelim struct {
@@ -844,12 +905,13 @@ func splitCommands(rd *reading, s string) []simpleCommand {
 			inWord, wordQuoted = true, true
 			// 二重引用符の終わりは、中の `$(…)`・バッククォートの中の引用符を数えて決める。q はバックスラッシュを残した中身
 			// （逃がした `$`・バッククォートを置換の目印にしないため、置換の検査はバックスラッシュを読む）。
-			end, ok := i, false
+			end := simpleDoubleQuotedEnd(rs, i+1)
 			if rd.careful {
-				end, ok = rd.doubleQuotedEnd(rs, i+1)
-			}
-			if !ok {
-				end = simpleDoubleQuotedEnd(rs, i+1)
+				var ok bool
+				if end, ok = rd.doubleQuotedEnd(rs, i+1); !ok {
+					rd.unreadable() // 閉じる位置を見つけられない（元の読み方へ戻すと、どちらも同じ所で読み違える）。判定の全体で止める。
+					end = simpleDoubleQuotedEnd(rs, i+1)
+				}
 			}
 			q := rs[i+1 : end]
 			unescaped := unescapeDouble(q)
