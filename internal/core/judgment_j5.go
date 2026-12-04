@@ -879,6 +879,9 @@ func (s *Store) applyJ5Route(ctx context.Context, runIDDisplay, challengeIDDispl
 		if heads := vh.logEntries(); len(heads) > 0 {
 			tc.after[activityKeyVerifiedHeads] = heads
 		}
+		if v.Requality != nil {
+			tc.after[activityKeyRequality] = requalityActivity(*v.Requality)
+		}
 		if mismatch {
 			// 実物は課題へ書かない（前の値のまま）。
 			q := ActualMismatchHoldPreamble + fmt.Sprintf("（必要な実物: %d 件、返された実物: %d 件）", len(tc.current.Expected), len(v.Actual)) + " " + v.Reason
@@ -1401,7 +1404,7 @@ func (s *Store) verifyTarget(ctx context.Context, in J5AutoInput, jc *JudgmentCy
 	}
 	// 品質ゲートの記録が PR の先頭の版でなければ、J5 を呼ばずに、core が品質ゲートを回し直させる not_met の出力で閉じる（#1535）。
 	// CI の完了も、予算も、PR の中身の取り出しも要らない（判断の呼び出しは起動しない）。
-	requality, err := s.requalityBeforeJ5(ctx, vc, prs)
+	requality, err := s.requalityBeforeJ5(ctx, vc, prs, in.AgentDecl.ReworkLimit)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -19,13 +19,21 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 )
 
 // requalityJudgmentBudgetUSD は置き換えの run に置く上限額（USD）。判断の呼び出しは起動しないので費用は 0 で、上限の検査を通すための
 // ごく小さい額。
 const requalityJudgmentBudgetUSD = 0.000001
+
+// activityKeyRequality は、品質ゲートを回し直させる置き換え（J5 を呼ばずに書いた not_met。検証していない差し戻し）の作業ログの after のキー。
+// 値は {record_commit, head}。これがある not_met は、達成条件の未達ではない。
+const activityKeyRequality = "requality"
+
+// requalityActivity は作業ログの after に書く、置き換えの印。
+func requalityActivity(q J5Requality) map[string]string {
+	return map[string]string{"record_commit": q.RecordCommit, "head": q.Head}
+}
 
 // labelRequality は置き換えの run に残す入力の区画のラベル。
 const labelRequality = "品質ゲートの記録が古い版"
@@ -61,58 +69,114 @@ func staleQualityHead(rec *j5QualityRecord, prs []UpstreamPullRequestChecks) (*J
 	return &J5Requality{RecordCommit: rec.Gate.CommitSHA, Head: heads[0]}, true
 }
 
-// lastJ5Requality は、課題 cid のタスク taskID の、検査を通った最後の J5 の run の出力が、品質ゲートを回し直させる置き換えのとき、その印を返す
-// （通常の J5 の出力・run が無いときは nil）。
-func lastJ5Requality(ctx context.Context, tx *sql.Tx, cid, taskID int64) (*J5Requality, error) {
-	var out sql.NullString
-	err := tx.QueryRowContext(ctx, `SELECT output FROM run WHERE challenge_id = ? AND task_id = ? AND kind = 'judgment' AND judgment = 'J5' AND result = ? ORDER BY id DESC LIMIT 1`,
-		cid, taskID, string(RunResultSucceeded)).Scan(&out)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && !out.Valid) {
-		return nil, nil
-	}
+// requalityHistory は、課題 cid のタスク taskID の、検査を通った J5 の run のうち、品質ゲートを回し直させる置き換えの履歴。
+type requalityHistory struct {
+	// Pairs はこのタスクのすべての置き換えの（記録の版・PR の先頭）の組。
+	Pairs []J5Requality
+	// SinceCounted は、最後に数えた J5（置き換えでない J5 の run）と、最後の回答済みの保留より後の置き換えの回数。
+	SinceCounted int
+}
+
+// loadRequalityHistory は requalityHistory を読む。
+func loadRequalityHistory(ctx context.Context, tx *sql.Tx, cid, taskID int64) (*requalityHistory, error) {
+	lastHold, err := loadJudgmentLimitLastHold(ctx, tx, cid, JudgmentJ5, &taskID)
 	if err != nil {
 		return nil, err
 	}
-	v, ok := validateJ5Output([]byte(out.String))
-	if !ok {
-		return nil, nil
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM run WHERE challenge_id = ? AND task_id = ? AND kind = 'judgment' AND judgment = 'J5' AND result = ? ORDER BY id ASC`,
+		cid, taskID, string(RunResultSucceeded))
+	if err != nil {
+		return nil, err
 	}
-	return v.Requality, nil
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	err = rows.Err()
+	_ = rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	h := &requalityHistory{}
+	for _, id := range ids {
+		r, err := loadRunByID(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		if r == nil {
+			continue
+		}
+		v, ok := validateJ5Output([]byte(r.Output))
+		if !ok {
+			continue
+		}
+		if v.Requality == nil {
+			h.SinceCounted = 0
+			continue
+		}
+		h.Pairs = append(h.Pairs, *v.Requality)
+		if lastHold != nil && holdIsAfterRun(*lastHold, *r) {
+			continue
+		}
+		h.SinceCounted++
+	}
+	return h, nil
+}
+
+// isRequalityOutput は、J5 の run の出力が、品質ゲートを回し直させる置き換えか（連続失敗の数えが飛ばす）。
+func isRequalityOutput(output string) bool {
+	var raw j5RawOutput
+	return json.Unmarshal([]byte(output), &raw) == nil && raw.Requality != nil
 }
 
 // requalityBeforeJ5 は、J5 を呼ぶ前に、品質ゲートを回し直させる置き換えにするかを決める。置き換えるなら印を返す。
-func (s *Store) requalityBeforeJ5(ctx context.Context, vc *j5Context, prs []UpstreamPullRequestChecks) (*J5Requality, error) {
+// 置き換えない場合:
+//   - PR がコンフリクトしている（J5 を呼び、コンフリクトによる差し戻しに置き換える。指摘を矛盾させない）
+//   - このタスクに、同じ（記録の版・PR の先頭）の組の置き換えがすでにある（品質ゲートが回らないまま戻ってきた）
+//   - 最後に数えた J5（または回答済みの保留）より後の置き換えが、差し戻しの上限（reworkLimit）に達している
+//     （先頭が動き続けても、人に上がらないまま費用が掛かり続けない）
+func (s *Store) requalityBeforeJ5(ctx context.Context, vc *j5Context, prs []UpstreamPullRequestChecks, reworkLimit int) (*J5Requality, error) {
 	q, ok := staleQualityHead(vc.Quality, prs)
-	if !ok || vc.Task == nil {
+	if !ok || vc.Task == nil || len(conflictingPullRequests(prs)) > 0 {
 		return nil, nil
 	}
 	cid, ok := parseChallengeID(vc.Challenge.ID)
 	if !ok {
 		return nil, nil
 	}
-	var last *J5Requality
+	var h *requalityHistory
 	if err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		var err error
-		last, err = lastJ5Requality(ctx, tx, cid, taskIntID(vc.Task))
+		h, err = loadRequalityHistory(ctx, tx, cid, taskIntID(vc.Task))
 		return err
 	}); err != nil {
 		return nil, classifyReadWriteErr(err)
 	}
-	if last != nil && last.RecordCommit == q.RecordCommit && last.Head == q.Head {
-		return nil, nil // 直前の置き換えのあとも、記録も先頭も変わっていない（品質ゲートが回らなかった）。J5 に任せる
+	for _, p := range h.Pairs {
+		if sameCommit(p.RecordCommit, q.RecordCommit) && sameCommit(p.Head, q.Head) {
+			return nil, nil
+		}
+	}
+	if reworkLimit > 0 && h.SinceCounted >= reworkLimit {
+		return nil, nil
 	}
 	return q, nil
 }
 
 // requalityReason は置き換えの出力の reason。
 func requalityReason(q J5Requality) string {
-	return fmt.Sprintf("品質ゲートの記録の版（%s）が、検証する PR の先頭（%s）と違う。この先頭の品質は確かめられていないので、検証の前に品質ゲートを回し直す"+
-		"（完了の検証は呼んでいない。差し戻しの上限には数えない）", q.RecordCommit, q.Head)
+	return fmt.Sprintf("品質ゲートの記録の版（%s）が、検証する PR の先頭（%s）と一致しない。この先頭の品質ゲートの記録は無いので、検証の前に品質ゲートを回し直す"+
+		"（完了の検証は呼んでいない。達成条件を満たしていないと判定したわけではなく、差し戻しの上限には数えない）", q.RecordCommit, q.Head)
 }
 
 // requalityFeedback は置き換えの出力の feedback（差し戻しの指摘。レビュー待ちの run のレビュー対応へ添え書きとして届く）。
 func requalityFeedback(q J5Requality) string {
-	return fmt.Sprintf("PR の先頭（%s）は、品質ゲートを回した版（%s）と違う（人の push、または宛先の取り込みで動いた）。"+
+	return fmt.Sprintf("PR の先頭（%s）は、品質ゲートを回した版（%s）と一致しない（人の push・宛先の取り込みで動いたか、先頭の読み取りが遅れている）。"+
 		"この差し戻しは、コードや試験の変更を求めていない。この先頭の品質ゲートは、このレビュー対応が終わった後に、フローが品質ゲートのステップで回して記録する"+
 		"ので、この段で検査を実行し直さなくてよい。PR の新しいレビューコメントと、先頭の変更に未対応の指摘があれば対応する。なければコミットを足さず、"+
 		"確かめた先頭と、この差し戻しが品質ゲートの回し直しだけを求めていることを根拠にして、変更なしで返す。", q.Head, q.RecordCommit)

@@ -4,6 +4,7 @@ package core
 // intakeFixture の PR の head は prChecks の "abc123"。品質ゲートの記録の版が "0ld9999" なら、記録は先頭の版ではない。
 
 import (
+	"database/sql"
 	"reflect"
 	"strings"
 	"testing"
@@ -100,37 +101,153 @@ func TestJ5Requality_AfterTheGateRanOnTheHeadJ5IsCalledAndCounts(t *testing.T) {
 	}
 }
 
-// 歯止め: 置き換えのあと、記録も先頭も変わらないまま戻ってきたら、置き換えずに J5 を呼ぶ（数える）。
-func TestJ5Requality_SameRecordAndHeadAgainCallsJ5(t *testing.T) {
+// requalityRound は、respond を返したあと、記録は古いままで PR の先頭が head のレビュー待ちを読み、検証する。
+func (f *reviewFlowFixture) requalityRound(t *testing.T, head string) {
+	t.Helper()
+	f.client.resumeOut = contractOut(ContractStateRunning, nil, nil)
+	f.poll(t)
+	f.readOnce(t, staleQuality())
+	f.j5.checks.prs["o/r#1"] = withHead(prChecks("open", checkDone), head)
+	if _, err := f.j5.verify(t, &f.cid); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// replaced は、置き換えの run（J5 を呼ばずに書いた not_met）の数。
+func (f *reviewFlowFixture) replaced(t *testing.T) int64 {
+	t.Helper()
+	return f.count(t, `SELECT COUNT(*) FROM run WHERE judgment = 'J5' AND output LIKE '%"requality":{%'`)
+}
+
+// 歯止め: 同じ（記録の版・PR の先頭）の組の置き換えがすでにあれば、間に数える not_met が挟まっても、置き換えずに J5 を呼ぶ。
+func TestJ5Requality_SamePairAgainCallsJ5EvenWithAJ5RunInBetween(t *testing.T) {
 	t.Parallel()
 	f := newIntakeFixture(t, requiredSelfReviewJSON)
-	f.agent.ReworkLimit = 5
+	f.agent.ReworkLimit = 9
 	f.readOnce(t, staleQuality())
 	if _, err := f.j5.verify(t, &f.cid); err != nil {
 		t.Fatal(err)
 	}
-	f.client.resumeOut = contractOut(ContractStateRunning, nil, nil)
-	f.poll(t)
+	for round, wantJ5 := range []int{1, 2} {
+		f.requalityRound(t, "abc123")
+		if len(f.j5.j5Inputs) != wantJ5 || f.replaced(t) != 1 {
+			t.Fatalf("round %d: J5 inputs = %d (want %d), replaced = %d (want 1)", round, len(f.j5.j5Inputs), wantJ5, f.replaced(t))
+		}
+	}
+	if n := f.count(t, `SELECT COUNT(*) FROM occurrence WHERE kind = 'verification_not_met'`); n != 2 {
+		t.Fatalf("verification_not_met occurrences = %d, want 2（J5 が返した 2 回は数える）", n)
+	}
+}
+
+// 対照: 記録の版が同じでも、先頭だけが変われば、もう一度置き換える（組が違う）。同じ先頭がもう一度来れば J5 を呼ぶ。
+func TestJ5Requality_OnlyTheHeadChangingReplacesAgain(t *testing.T) {
+	t.Parallel()
+	f := newIntakeFixture(t, requiredSelfReviewJSON)
+	f.agent.ReworkLimit = 9
 	f.readOnce(t, staleQuality())
 	if _, err := f.j5.verify(t, &f.cid); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.j5.j5Inputs) != 1 {
-		t.Fatalf("J5 inputs = %d, want 1", len(f.j5.j5Inputs))
+	f.requalityRound(t, "def4567")
+	if len(f.j5.j5Inputs) != 0 || f.replaced(t) != 2 {
+		t.Fatalf("J5 inputs = %d, replaced = %d, want 0 and 2", len(f.j5.j5Inputs), f.replaced(t))
 	}
-	if n := f.count(t, `SELECT COUNT(*) FROM occurrence WHERE kind = 'verification_not_met'`); n != 1 {
-		t.Fatalf("verification_not_met occurrences = %d, want 1", n)
+	f.requalityRound(t, "def4567")
+	if len(f.j5.j5Inputs) != 1 || f.replaced(t) != 2 {
+		t.Fatalf("J5 inputs = %d, replaced = %d, want 1 and 2", len(f.j5.j5Inputs), f.replaced(t))
 	}
-	// 先頭がさらに動けば（記録の版は同じでも先頭が違えば）、もう一度置き換える。
-	f.client.resumeOut = contractOut(ContractStateRunning, nil, nil)
-	f.poll(t)
-	f.readOnce(t, staleQuality())
-	f.j5.checks.prs["o/r#1"] = withHead(prChecks("open", checkDone), "def4567")
+}
+
+// 置き換えの回数の上限: 最後に数えた J5 より後の置き換えが差し戻しの上限に達したら、置き換えずに J5 を呼ぶ。数えた J5 の後は数え直す。
+func TestJ5Requality_ReplacementsAreCappedAtTheReworkLimitAndRecountAfterAJ5Run(t *testing.T) {
+	t.Parallel()
+	f := newIntakeFixture(t, requiredSelfReviewJSON)
+	f.agent.ReworkLimit = 2
+	f.readOnce(t, staleQuality()) // 先頭 abc123
 	if _, err := f.j5.verify(t, &f.cid); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.j5.j5Inputs) != 1 {
-		t.Fatalf("J5 inputs = %d, want still 1（先頭が動いたので置き換える）", len(f.j5.j5Inputs))
+	f.requalityRound(t, "def4567")
+	if len(f.j5.j5Inputs) != 0 || f.replaced(t) != 2 {
+		t.Fatalf("J5 inputs = %d, replaced = %d, want 0 and 2", len(f.j5.j5Inputs), f.replaced(t))
+	}
+	f.requalityRound(t, "fed8901") // 3 回目: 上限（2）に達しているので J5 を呼ぶ
+	if len(f.j5.j5Inputs) != 1 || f.replaced(t) != 2 {
+		t.Fatalf("J5 inputs = %d, replaced = %d, want 1 and 2", len(f.j5.j5Inputs), f.replaced(t))
+	}
+	if got := f.status(t, f.cid); got == StatusAwaitingHuman {
+		t.Fatalf("status = %s: one counted not_met must not reach the limit of 2", got)
+	}
+	f.requalityRound(t, "0123abc") // 数えた J5 の後は数え直す
+	if len(f.j5.j5Inputs) != 1 || f.replaced(t) != 3 {
+		t.Fatalf("J5 inputs = %d, replaced = %d, want 1 and 3", len(f.j5.j5Inputs), f.replaced(t))
+	}
+}
+
+// コンフリクトしている PR は置き換えず、J5 を呼ぶ（コンフリクトによる差し戻しの置き換えが働く。requality の印は付かない）。
+func TestJ5Requality_ConflictingPullRequestIsNotReplaced(t *testing.T) {
+	t.Parallel()
+	f := newIntakeFixture(t, requiredSelfReviewJSON)
+	f.readOnce(t, staleQuality())
+	conflicting := false
+	pr := prChecks("open", checkDone)
+	pr.Mergeable = &conflicting
+	f.j5.checks.prs["o/r#1"] = pr
+	if _, err := f.j5.verify(t, &f.cid); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.j5.j5Inputs) != 1 || f.replaced(t) != 0 {
+		t.Fatalf("J5 inputs = %d, replaced = %d, want 1 and 0", len(f.j5.j5Inputs), f.replaced(t))
+	}
+	_, out := requalityOutputOfLastJ5(t, f)
+	if !strings.Contains(out, "conflict_overridden_from") || strings.Contains(out, `"requality"`) {
+		t.Fatalf("output = %s, want the conflict override without the requality mark", out)
+	}
+}
+
+// 作業ログの after に、置き換えの印（検証していない差し戻し）が残る。
+func TestJ5Requality_ActivityRecordsTheMark(t *testing.T) {
+	t.Parallel()
+	f := newIntakeFixture(t, requiredSelfReviewJSON)
+	f.readOnce(t, staleQuality())
+	if _, err := f.j5.verify(t, &f.cid); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.count(t, `SELECT COUNT(*) FROM activity WHERE entity = 'challenge' AND action = '`+string(OpVerifyNotMet)+`' AND after LIKE '%"requality":{"head":"abc123","record_commit":"0ld9999"}%'`); n != 1 {
+		t.Fatalf("activities with the requality mark = %d, want 1", n)
+	}
+}
+
+// 置き換えの run は、判断点の連続失敗の数えに入らず、連続も切らない（課題の単位・タスクの単位の形式不備の数え）。
+func TestJ5Requality_ReplacementsDoNotBreakTheFailureStreak(t *testing.T) {
+	t.Parallel()
+	f := newIntakeFixture(t, requiredSelfReviewJSON)
+	ctx := t.Context()
+	cid := mustChallengeInternalID(t, f.cid)
+	tid := f.count(t, `SELECT id FROM task`)
+	version := int(f.count(t, `SELECT version FROM challenge`))
+	failing := &fakeJudgmentInvoker{result: JudgmentLaunchOutput{Result: RunResultInvalidOutput}}
+	out, err := requalityOutput(J5Requality{RecordCommit: "a", Head: "b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, inv := range []JudgmentInvoker{failing, requalityInvoker{output: out}, failing} {
+		if _, err := f.s.RunJudgment(ctx, RunJudgmentInput{ChallengeID: f.cid, Judgment: JudgmentJ5, MaxBudgetUSD: 1, Stdin: []byte("x"), Invoker: inv, TaskID: &tid}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.s.db.Read(ctx, func(tx *sql.Tx) error {
+		hit, err := loadJudgmentLimitHit(ctx, tx, cid, version, JudgmentJ5, 2)
+		if err != nil || hit == nil || hit.Count != 2 {
+			t.Errorf("loadJudgmentLimitHit = %+v, %v, want count 2", hit, err)
+		}
+		hit, err = loadTaskJ5FormatLimitHit(ctx, tx, cid, tid, version, 2)
+		if err != nil || hit == nil || hit.Count != 2 {
+			t.Errorf("loadTaskJ5FormatLimitHit = %+v, %v, want count 2", hit, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -218,6 +335,37 @@ func TestJ5Requality_TaskVerificationIsNotCounted(t *testing.T) {
 	}
 	if n := f.count(t, `SELECT COUNT(*) FROM occurrence WHERE kind = 'verification_not_met'`); n != 0 {
 		t.Fatalf("verification_not_met occurrences = %d, want 0", n)
+	}
+}
+
+// タスクの単位の検証にも歯止めが効く: 同じ組の 2 回目は J5 を呼ぶ（連続の数えに数える）。
+func TestJ5Requality_TaskVerificationGuardCallsJ5OnTheSamePair(t *testing.T) {
+	t.Parallel()
+	f := newIntegrationFixture(t)
+	f.setPR(1, reviewPRURL, "open", integBranch)
+	out := func() ContractLaunchOutput {
+		o := intakeOut(integOptsWithLd, append([]ContractArtifact{{Kind: "pr", Ref: reviewPRURL}}, integArtsOK...), nil)
+		o.Status.Flow = ptr("quick-build")
+		o.Status.Steps = []ContractStep{{Seq: 1, Step: "quality", Kind: "command", Attempt: 1, State: "finished", StartedAt: "2026-12-01T00:01:00Z", ModelsUsed: []string{}}}
+		o.Status.QualityGate = qualityGate("0ld9999", "pass", "pass", 0)
+		return o
+	}
+	f.setVerdict("not_met")
+	f.readOnce(t, out())
+	if _, err := f.verifyTasks(t, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.client.resumeOut = contractOut(ContractStateRunning, nil, nil)
+	f.poll(t)
+	f.readOnce(t, out())
+	if _, err := f.verifyTasks(t, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.j5.j5Inputs) != 1 || f.replaced(t) != 1 {
+		t.Fatalf("J5 inputs = %d, replaced = %d, want 1 and 1", len(f.j5.j5Inputs), f.replaced(t))
+	}
+	if n := f.count(t, `SELECT verify_not_met_streak FROM task`); n != 1 {
+		t.Fatalf("verify_not_met_streak = %d, want 1（J5 が返した not_met だけ数える）", n)
 	}
 }
 

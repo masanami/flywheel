@@ -267,6 +267,9 @@ func (s *Store) applyJ5Task(ctx context.Context, runIDDisplay, challengeIDDispla
 	if heads := vh.logEntries(); len(heads) > 0 {
 		after[activityKeyVerifiedHeads] = heads
 	}
+	if v.Requality != nil {
+		after[activityKeyRequality] = requalityActivity(*v.Requality)
+	}
 
 	if v.Verdict == J5VerdictUncertain {
 		_, err := s.transitionAsInvoker(ctx, runIDDisplay, challengeIDDisplay, OpHold, func(ctx context.Context, tc *transitionCtx) error {

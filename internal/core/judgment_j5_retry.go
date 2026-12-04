@@ -169,6 +169,7 @@ func (s *Store) j5CorrectionLimitHit(ctx context.Context, in J5AutoInput, runIn 
 }
 
 // Only format failures in the same task and challenge version count here.
+// 判断の呼び出しをしなかった置き換え（出力に requality。#1535）は、連続を切らないよう、数える窓からも外す。
 // Ordinary task failures and the existing not_met/rework rule are untouched.
 func loadTaskJ5FormatLimitHit(ctx context.Context, tx *sql.Tx, cid, tid int64, version, limit int) (*judgmentLimitHit, error) {
 	lastHold, err := loadJudgmentLimitLastHold(ctx, tx, cid, JudgmentJ5, &tid)
@@ -177,6 +178,7 @@ func loadTaskJ5FormatLimitHit(ctx context.Context, tx *sql.Tx, cid, tid int64, v
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT id, result, started_at FROM run
 		WHERE challenge_id = ? AND task_id = ? AND challenge_version = ? AND kind = 'judgment' AND judgment = 'J5' AND rate_limited = 0
+		AND NOT (result = 'succeeded' AND output LIKE '%"requality":{%')
 		ORDER BY id DESC LIMIT ?`, cid, tid, version, limit)
 	if err != nil {
 		return nil, err

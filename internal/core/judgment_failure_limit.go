@@ -77,8 +77,8 @@ func loadJudgmentLimitHit(ctx context.Context, tx *sql.Tx, challengeID int64, ve
 	var last *runRow
 	for i := len(since) - 1; i >= 0; i-- {
 		r := since[i]
-		if r.RateLimited {
-			continue
+		if r.RateLimited || (j == JudgmentJ5 && r.Result == RunResultSucceeded && isRequalityOutput(r.Output)) {
+			continue // 枠超過と、判断の呼び出しをしなかった置き換え（#1535）は、数えず連続も切らない
 		}
 		if !isCountedFailure(r.Result) {
 			reachedHold = false
