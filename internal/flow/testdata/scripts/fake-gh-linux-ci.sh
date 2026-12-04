@@ -5,6 +5,7 @@
 #                         無ければ dispatched を作り、run-list.after（無ければ run-list.json）以降の run の一覧が見えるようにする
 #   run list ...          → dispatched が無ければ run-list.before（無ければ []）、あれば run-list.after.<n 回目の起動後の呼び出し>、無ければ run-list.after
 #                           run-list.code があればその終了コードで失敗
+#                           run-list.fail-first があれば、最初の 1 回だけ失敗する
 #   run view <id> --json  → run-view.<n 回目>、無ければ run-view.json（無ければ exit 1）
 #   run view <id> --log-failed → run-log（無ければ何も出さない）
 set -u
@@ -15,6 +16,7 @@ case "$1 ${2:-}" in
     if [ -f "$dir/workflow-run.code" ]; then cat "$dir/workflow-run.err" >&2 2>/dev/null; exit "$(cat "$dir/workflow-run.code")"; fi
     : > "$dir/dispatched" ;;
   "run list")
+    if [ -f "$dir/run-list.fail-first" ] && [ ! -f "$dir/run-list.failed" ]; then : > "$dir/run-list.failed"; echo "fake gh: run list failed once" >&2; exit 1; fi
     [ -f "$dir/run-list.code" ] && { echo "fake gh: run list failed" >&2; exit "$(cat "$dir/run-list.code")"; }
     if [ ! -f "$dir/dispatched" ]; then cat "$dir/run-list.before" 2>/dev/null || echo '[]'; exit 0; fi
     n=$(( $(cat "$dir/run-list.count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$dir/run-list.count"

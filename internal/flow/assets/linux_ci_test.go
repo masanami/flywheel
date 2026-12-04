@@ -43,7 +43,7 @@ func TestLinuxCIStepRecordsAndRoutes(t *testing.T) {
 		if s.Timeout.Minutes() < 70 {
 			t.Errorf("%s: linux-ci timeout = %v, want longer than the script's wait (60m)", id, s.Timeout)
 		}
-		for _, outcome := range []string{"not_needed", "passed", "unverified", "failed_no_log"} {
+		for _, outcome := range []string{"not_needed", "disabled", "skipped_no_ci", "passed", "unverified", "failed_no_log"} {
 			if got := target(t, wf, "linux-ci", outcome); got != "review" {
 				t.Errorf("%s: linux-ci.%s goes to %s, want review", id, outcome, got)
 			}
@@ -51,6 +51,8 @@ func TestLinuxCIStepRecordsAndRoutes(t *testing.T) {
 		tr := s.OnFor("failed")
 		if tr == nil || tr.Kind != workflow.TGoto || tr.Target != "fix" || tr.Limit != "rework" {
 			t.Errorf("%s: linux-ci.failed = %+v, want goto fix limited by rework", id, tr)
+		} else if tr.Exhausted == nil || tr.Exhausted.Kind != workflow.TFail || tr.Exhausted.Reason != "linux_ci_red" {
+			t.Errorf("%s: linux-ci.failed exhausted = %+v, want fail linux_ci_red", id, tr.Exhausted)
 		}
 		// Linux 未確認で実行を失敗にしない（失敗で終えるのは、直し続けても落ちるときの exhausted だけ）。
 		for _, e := range s.On {

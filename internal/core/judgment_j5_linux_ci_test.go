@@ -103,3 +103,47 @@ func TestJ5Input_FlowWithoutALinuxCIStepAddsNothing(t *testing.T) {
 		t.Errorf("a flow without the linux-ci step must add nothing:\n%s", in)
 	}
 }
+
+// 当たったのに起動できる CI が無い（skipped_no_ci）ときは、Linux で確かめていないものとして、問いを示す。成功とも未確認ではないとも言わない。
+func TestJ5Input_LinuxCISkippedNoCIIsNotChecked(t *testing.T) {
+	t.Parallel()
+	rec := linuxCIRecord("abc123", "skipped_no_ci", "", "起動できる CI が無い")
+	in := j5InputAfter(t, linuxCIOut(rec, true))
+	for _, want := range []string{"skipped_no_ci（当たったが、起動できる CI が無く、起動していない）", "Linux 未確認と同じ扱い", "「Linux 未確認のまま入れるか」"} {
+		if !strings.Contains(in, want) {
+			t.Errorf("input lacks %q:\n%s", want, in)
+		}
+	}
+	for _, bad := range []string{"Linux の CI は成功した", "未確認ではない"} {
+		if strings.Contains(in, bad) {
+			t.Errorf("skipped_no_ci must not read as %q:\n%s", bad, in)
+		}
+	}
+}
+
+// 宣言で外してある（disabled）ときは、宣言した人の決めとして示し、満たしていない・判断できないの理由にしない。
+func TestJ5Input_LinuxCIDisabledIsTheDeclarersDecision(t *testing.T) {
+	t.Parallel()
+	in := j5InputAfter(t, linuxCIOut(linuxCIRecord("abc123", "disabled", "", "宛先の宣言が enabled: false"), true))
+	for _, want := range []string{"disabled（当たったが、宣言で外してあり、起動していない）", "宣言した人の決めなので", "「宣言で無効」"} {
+		if !strings.Contains(in, want) {
+			t.Errorf("input lacks %q:\n%s", want, in)
+		}
+	}
+	if strings.Contains(in, "Linux の CI は成功した") {
+		t.Errorf("disabled must not read as passed:\n%s", in)
+	}
+}
+
+// PR が .github/workflows/ を変えているときは、成功しても、PR が変えた定義で走った成功なので、成功の根拠にしない。
+func TestJ5Input_LinuxCIPassedOnAChangedWorkflowIsNotEvidence(t *testing.T) {
+	t.Parallel()
+	rec := linuxCIRecord("abc123", "passed", "success", "")
+	rec.WorkflowChanged = true
+	in := j5InputAfter(t, linuxCIOut(rec, true))
+	for _, want := range []string{"PR が変えたワークフローの定義で走った", "成功の根拠にしない（Linux 未確認と同じ扱い）"} {
+		if !strings.Contains(in, want) {
+			t.Errorf("input lacks %q:\n%s", want, in)
+		}
+	}
+}

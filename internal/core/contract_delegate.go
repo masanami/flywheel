@@ -147,7 +147,7 @@ type ContractQualityGate struct {
 }
 
 // ContractLinuxCI は契約の出力の linux_ci。json の名前は契約の出力と contract_run.linux_ci の形。
-// Outcome は not_needed | passed | failed | failed_no_log | unverified、CommitSHA は Linux の CI を回す対象にした PR の先頭のコミット、
+// Outcome は not_needed | disabled | skipped_no_ci | passed | failed | failed_no_log | unverified、CommitSHA は Linux の CI を回す対象にした PR の先頭のコミット、
 // RunURL・Conclusion は回した run の URL と結論（起動していないときは空）、Needed は Linux で壊れうる変更に当たったか。
 type ContractLinuxCI struct {
 	Attempt    int    `json:"attempt"`
@@ -158,6 +158,8 @@ type ContractLinuxCI struct {
 	Outcome    string `json:"outcome"`
 	RunURL     string `json:"run_url"`
 	Workflow   string `json:"workflow"`
+	// WorkflowChanged は PR が .github/workflows/ を変えているか（起動した run は PR が変えたワークフローの定義で走った）。
+	WorkflowChanged bool `json:"workflow_changed"`
 }
 
 // ContractGateCheck は ContractQualityGate.Checks の要素（検査の runner が返したゲートの名前と結果 pass | fail | skip）。

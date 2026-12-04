@@ -401,7 +401,7 @@ S2 の分。S1 の分は、下の「クリティカル設計決定（S1・実装
 
 ### 契約: Linux の CI の記録 `linux_ci` を足す（版は 1 のまま。#1536）
 
-- **採用案**: 契約の出力に、任意の欄 `linux_ci` を足す。単位 `main` の、Linux の CI のステップ（id `linux-ci`）が最後に出力を返した実行の記録で、`outcome`（`not_needed`・`passed`・`failed`・`failed_no_log`・`unverified`）・`commit_sha`（Linux の CI の対象にした PR の先頭）・`run_url`・`conclusion`（起動していなければ空）・`workflow`・`needed`・`detail`・`attempt` を、ステップの出力（`schemas/linux-ci.json`）からそのまま写す。最後に終わった実行の出力が読めない（`outcome` か `commit_sha` が空でない文字列でない）ときは、前の実行へ遡らず欄を出さない。まだ終わっていない実行は数えない
+- **採用案**: 契約の出力に、任意の欄 `linux_ci` を足す。単位 `main` の、Linux の CI のステップ（id `linux-ci`）が最後に出力を返した実行の記録で、`outcome`（`not_needed`・`disabled`・`skipped_no_ci`・`passed`・`failed`・`failed_no_log`・`unverified`）・`commit_sha`（Linux の CI の対象にした PR の先頭）・`run_url`・`conclusion`（起動していなければ空）・`workflow`・`workflow_changed`（PR が `.github/workflows/` を変えている）・`needed`・`detail`・`attempt` を、ステップの出力（`schemas/linux-ci.json`）からそのまま写す。最後に終わった実行の出力が読めない（`outcome` か `commit_sha` が空でない文字列でない）ときは、前の実行へ遡らず欄を出さない。まだ終わっていない実行は数えない
 - **理由**: Linux だけで壊れうる変更は、フローが PR の先頭で Linux の CI を回す。完了の検証（J5）は、検証する版で Linux の CI を回したか・結果はどうだったかを、自己申告でなく機械の記録で読む必要がある。`quality_gate` と同じ作りで、委譲の報告が届かない `cli` の形でも届く
 - **代替案**: PR の本文の節に書く（本文の書き方に頼る。更新のたびに古くなる）
 - **影響範囲**: `internal/flow` の契約の出力、`internal/invoker` の読み取り、`internal/core` の契約の実行の記録（`contract_run.linux_ci`。ストアの版 57）と J5 の入力（`docs/features/m3-invoker-delegation.md`）。マージの了承の要約へ載せる作りは含めない（後の課題）

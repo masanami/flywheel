@@ -68,7 +68,7 @@ func formatLinuxCISection(rec *j5LinuxCIRecord, prs []UpstreamPullRequestChecks)
 	g := rec.Record
 	if g == nil {
 		return head + ":\nLinux の CI のステップ（linux-ci）はあるが、結果はまだ記録されていない（終わっていないか、結果を返さなかった）。" +
-			"検証する版では、Linux の CI は確かめられていない（Linux 未確認）ものとして扱う。"
+			"検証する版では、Linux の CI は確かめられていない（Linux 未確認）ものとして扱い、問いを「Linux 未確認のまま入れるか」にする。"
 	}
 	var b strings.Builder
 	b.WriteString(head + ":\n")
@@ -94,18 +94,24 @@ func formatLinuxCISection(rec *j5LinuxCIRecord, prs []UpstreamPullRequestChecks)
 	case len(heads) == 0:
 		b.WriteString("- 検証する版との照合: 検証する PR の head のコミットが取れていないため、この記録の版が検証する版か確かめられない。")
 	case !matched:
-		fmt.Fprintf(&b, "- 検証する版との照合: 記録した版は、検証する PR の head（%s）と一致しない。この結果は検証する版の根拠にならない。検証する版では、Linux の CI は確かめられていない（Linux 未確認）ものとして扱う。", strings.Join(heads, "、"))
+		fmt.Fprintf(&b, "- 検証する版との照合: 記録した版は、検証する PR の head（%s）と一致しない。この結果は検証する版の根拠にならない。検証する版では、Linux の CI は確かめられていない（Linux 未確認）ものとして扱い、問いを「Linux 未確認のまま入れるか」にする。", strings.Join(heads, "、"))
 	default:
 		b.WriteString("- 検証する版との照合: 記録した版は、検証する PR の head と一致する。")
-		switch g.Outcome {
-		case "passed":
+		switch {
+		case g.Outcome == "passed" && g.WorkflowChanged:
+			b.WriteString("検証する版で、Linux の CI は成功した。ただし PR が .github/workflows/ を変えていて、run は宛先の定義でなく PR が変えたワークフローの定義で走った。この成功は宛先の定義での成功とは言えず、成功の根拠にしない（Linux 未確認と同じ扱い）。")
+		case g.Outcome == "passed":
 			b.WriteString("検証する版で、Linux の CI は成功した。")
-		case "not_needed":
+		case g.Outcome == "not_needed":
 			b.WriteString("変更は Linux だけで壊れうるものに当たらないと判定され、Linux の CI は回していない（回す必要が無いという記録で、未確認ではない）。")
-		case "failed", "failed_no_log":
+		case g.Outcome == "failed" || g.Outcome == "failed_no_log":
 			b.WriteString("検証する版で、Linux の CI は落ちた（Linux の条件は満たされていない）。")
+		case g.Outcome == "skipped_no_ci":
+			b.WriteString("変更は Linux だけで壊れうるものに当たるが、起動できる CI が宛先に無く、Linux では確かめていない（Linux 未確認と同じ扱い）。満たしたものとして扱わない。承認する人が入れるかを決められるよう、問いを「Linux 未確認のまま入れるか」にする。")
+		case g.Outcome == "disabled":
+			b.WriteString("変更は Linux だけで壊れうるものに当たるが、宛先の宣言が Linux の CI を外していて、回していない。宣言した人の決めなので、これを理由に満たしていない・判断できないにはしない。理由には「宣言で無効」と書く。")
 		default:
-			b.WriteString("検証する版では、Linux の CI は確かめられていない（Linux 未確認）。満たしたものとして扱わない。承認する人が入れるかを決められるよう、検証の理由に「Linux 未確認」と、記録の説明（起動できない・結果が取れない等の理由）を書く。")
+			b.WriteString("検証する版では、Linux の CI は確かめられていない（Linux 未確認）。満たしたものとして扱わない。承認する人が入れるかを決められるよう、問いを「Linux 未確認のまま入れるか」にし、記録の説明（起動できない・結果が取れない等の理由）を添える。")
 		}
 	}
 	return b.String()
@@ -121,6 +127,10 @@ func linuxCIOutcomeLabel(outcome string) string {
 		return "failed_no_log（失敗。失敗ログは取れなかった）"
 	case "not_needed":
 		return "not_needed（Linux で壊れうる変更に当たらず、起動していない）"
+	case "skipped_no_ci":
+		return "skipped_no_ci（当たったが、起動できる CI が無く、起動していない）"
+	case "disabled":
+		return "disabled（当たったが、宣言で外してあり、起動していない）"
 	case "unverified":
 		return "unverified（Linux 未確認）"
 	}

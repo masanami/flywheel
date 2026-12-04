@@ -6,28 +6,36 @@
 # 記録に残す。完了の検証と、マージの了承の前の確かめが、この記録を読む。flywheel の core は CI を待たない。待つのはこのステップ（委譲先の
 # フローの中）だけ。
 #
-#   1. 「Linux で壊れうる」かを、変更の中身から決定的に見分ける（下の規則）。当たらなければ CI を起動せず not_needed で返す
-#   2. 当たるときは、PR の先頭（--head）の run を探す。同じ先頭の run が既にあれば（進行中・成功・失敗）それを使い、無ければ
-#      gh workflow run で起動して、新しい run を探す。起動した run の先頭が --head でなければ（起動の間に PR の先頭が動いた）
-#      別のコミットの結果は使わず、unverified にする
-#   3. run が終わるまで待つ（--timeout 秒。既定 3600。CI は 30〜40 分かかる）。終わらなければ unverified
+#   1. 「Linux で壊れうる」かを、変更の中身から決定的に見分ける（下の規則）。CI があるか・宣言で外してあるかを調べる前に行う。
+#      当たらなければ CI を起動せず not_needed で返す（needed: false）
+#   2. 当たったのに、宣言が enabled: false なら disabled、起動できる CI（対象のワークフローの workflow_dispatch）が宛先に無ければ
+#      skipped_no_ci を返す（どちらも needed: true のまま。Linux では確かめていない）
+#   3. 当たって起動できるときは、PR の先頭（--head）の run を探す。同じ先頭の run が進行中か成功ならそれを使う。失敗・取り消し等は
+#      使い回さず、gh workflow run で起動して、新しい run を探す（不安定な失敗を同じ先頭で拾い直し続けない）。起動した run の先頭が
+#      --head でなければ（起動の間に PR の先頭が動いた）別のコミットの結果は使わず、unverified にする
+#   4. run が終わるまで待つ（--timeout 秒。既定は宣言の timeout_minutes〔既定 60、70 まで〕。CI は 30〜40 分かかる）。終わらなければ unverified
 #
 # 見分ける規則（既定。宛先の宣言 .claude-harness/linux-ci.json で上書きできる）:
 #   - 変わったパスが paths のどれかに当たる（末尾が / なら前方一致、それ以外は case の glob。* は / も越える）
 #   - 追加した行（Markdown を除く）が diff_patterns のどれか（POSIX の拡張正規表現。\b は使えない）に当たる
-#   どちらかに当たれば Linux で壊れうる変更とする。
-# 宣言の形: {"enabled": <真偽>, "workflow": "<名前>", "paths": [...], "diff_patterns": [...], "timeout_minutes": <整数>}（どれも省略可。
-#   省略したキーは既定のまま。paths や diff_patterns を [] にすれば、その規則だけを外せる。enabled が false なら CI を起動しない）。
-#   宣言は PR の宛先（origin/<base>）から読む（実装した子が同じ PR の中で宣言を書き換えて外せないように。品質ゲートの宣言と同じ）。
-#   宣言が無く、宛先に workflow_dispatch を持つワークフローも無いときは、起動できる CI が無いので not_needed にする。
+#   - 追加した行（Markdown と *_test.go を除く）が diff_patterns_non_test のどれかに当たる
+#   どれかに当たれば Linux で壊れうる変更とする。宣言ファイル自身の変更は、宣言の paths に関わらず当たる。
+# 宣言の形: {"enabled": <真偽>, "workflow": "<名前かファイル名>", "paths": [...], "diff_patterns": [...], "diff_patterns_non_test": [...],
+#   "timeout_minutes": <1 以上の数>}（どれも省略可。省略したキーは既定のまま。paths や diff_patterns を [] にすれば、その規則だけを外せる。
+#   timeout_minutes は整数に切り捨て、70 を超える値は 70 にする）。
+#   宣言は PR の宛先（origin/<base>）から読む。実装した子が同じ PR の中で宣言を書き換えても、その PR の判定は変わらない（宛先の版で判定する。
+#   品質ゲートの宣言と同じ）。宣言を変える PR は、宣言ファイル自身の変更として当たるので、Linux の CI が回る。
 #   宣言が読めない（JSON でない・形が違う）ときは、既定の規則で続け、detail に書く。
+# PR が .github/workflows/ を変えているときは、起動した run は PR の変えたワークフローの定義で走る（宛先の定義ではない）。そのときは
+#   workflow_changed: true にし、detail に残す（成功しても、宛先の定義での成功とは言えない）。
 #
 # stdout に JSON を 1 つ出す（schemas/linux-ci.json）。outcome は
-#   not_needed（当たらない・起動できる CI が無い。起動していない）| passed（run が success）| failed（run が failure。失敗ログを
-#   failure_log_excerpt に載せる）| failed_no_log（failure だが失敗ログが空）| unverified（Linux 未確認: 起動できない・run が見つからない・
-#   結論が取れない・待ちきれない・success でも failure でもない終わり方・PR の先頭が動いた。止めずに人の判断へ回す）
+#   not_needed（当たらない。起動していない）| disabled（当たったが宣言が enabled: false）| skipped_no_ci（当たったが起動できる CI が無い）|
+#   passed（run が success）| failed（run が failure。失敗ログを failure_log_excerpt に載せる）| failed_no_log（failure だが失敗ログが空）|
+#   unverified（Linux 未確認: 起動できない・run が見つからない・結論が取れない・待ちきれない・success でも failure でもない終わり方
+#   〔取り消し・startup_failure 等〕・PR の先頭が動いた・判定できない。止めずに人の判断へ回す）
 # 起動できない・結果が取れないことは実行の失敗にしない（unverified で返す）。引数の誤りだけが非 0。
-# 環境変数（試験用）: LINUX_CI_POLL_SLEEP（run を探す・待つ間隔の秒。既定 20）、LINUX_CI_DISCOVER_TIMEOUT（起動した run を探す秒。既定 180）。
+# 環境変数（試験用）: LINUX_CI_POLL_SLEEP（run を探す・待つ間隔の秒。既定 20）、LINUX_CI_DISCOVER_TIMEOUT（起動した run を探す秒。既定 180）、LINUX_CI_MINUTE_SECS（1 分を何秒として数えるか。既定 60）。
 
 set -u -o pipefail
 
@@ -71,82 +79,91 @@ fi
 
 poll="${LINUX_CI_POLL_SLEEP:-20}"
 if ! [[ "$poll" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then poll=20; fi
+minute_secs="${LINUX_CI_MINUTE_SECS:-60}"
+if ! [[ "$minute_secs" =~ ^[1-9][0-9]*$ ]]; then minute_secs=60; fi
 discover_secs="${LINUX_CI_DISCOVER_TIMEOUT:-180}"
 if ! [[ "$discover_secs" =~ ^[0-9]+$ ]]; then discover_secs=180; fi
 
 default_workflow="CI"
 default_timeout_minutes=60
-default_paths='["web/", ".github/workflows/", "scripts/", "*.sh", "Makefile", "Dockerfile"]'
-default_patterns='["exec\\.Command", "syscall\\.", "os/signal", "signal\\.Notify", "Setpgid", "(^|[^A-Za-z0-9_])pty([^A-Za-z0-9_]|$)", "openpty", "time\\.(Sleep|After|AfterFunc|NewTimer|NewTicker|Tick)\\(", "t\\.Parallel\\(", "runtime\\.GOOS", "/proc/"]'
+max_timeout_minutes=70
+default_paths='["web/e2e/", "web/e2e-real/", "web/*.css", ".github/workflows/", ".claude-harness/linux-ci.json", "scripts/", "*.sh", "Makefile", "Dockerfile"]'
+default_patterns='["os/signal", "signal\\.Notify", "Setpgid", "Setsid", "SysProcAttr", "syscall\\.Kill", "(^|[^A-Za-z0-9_])pty([^A-Za-z0-9_]|$)", "openpty", "/proc/"]'
+default_patterns_non_test='["exec\\.Command", "syscall\\.", "time\\.(Sleep|AfterFunc|NewTimer|NewTicker|Tick)\\(", "runtime\\.GOOS"]'
 
 reasons='[]'
 notes=""
+workflow_changed=false
+needed=false
 branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")"
+workflow="$default_workflow"
+run_id=""
+run_url=""
+conclusion=""
 
-# emit <outcome> <needed:true|false> <run_id> <run_url> <conclusion> <workflow> <detail> <excerpt>
+# emit <outcome> <detail> <excerpt>。needed・workflow_changed・reasons・workflow・run_id・run_url・conclusion は、その時点の値を使う。
 emit() {
-  jq -n --arg outcome "$1" --argjson needed "$2" --arg commit "$head" --arg base "$base" --arg branch "$branch" \
-    --arg run_id "$3" --arg run_url "$4" --arg conclusion "$5" --arg workflow "$6" --arg detail "$7" --arg excerpt "$8" \
-    --argjson reasons "$reasons" \
+  jq -n --arg outcome "$1" --argjson needed "$needed" --arg commit "$head" --arg base "$base" --arg branch "$branch" \
+    --arg run_id "$run_id" --arg run_url "$run_url" --arg conclusion "$conclusion" --arg workflow "$workflow" --arg detail "$2" --arg excerpt "$3" \
+    --argjson reasons "$reasons" --argjson wfc "$workflow_changed" \
     '{outcome: $outcome, needed: $needed, commit_sha: $commit, base: $base, branch: $branch, workflow: $workflow,
-      run_id: $run_id, run_url: $run_url, conclusion: $conclusion, reasons: $reasons, detail: $detail, failure_log_excerpt: $excerpt}'
+      workflow_changed: $wfc, run_id: $run_id, run_url: $run_url, conclusion: $conclusion, reasons: $reasons, detail: $detail, failure_log_excerpt: $excerpt}'
 }
 
-workflow="$default_workflow"
 unverified() {
   # unverified <理由>。Linux 未確認として、止めずに返す。
   echo "linux-ci: $1" >&2
-  emit unverified true "${run_id:-}" "${run_url:-}" "${conclusion:-}" "$workflow" "Linux 未確認: $1${notes}" ""
+  needed=true # 判定できないときも、壊れうるものとして扱う（当たらないとは言えない）
+  emit unverified "Linux 未確認: $1${notes}" ""
   exit 0
+}
+
+# git の diff は、利用者の設定（color.ui=always・diff.noprefix・外部の diff・mnemonicPrefix）に左右されない形に固定する。
+gitdiff() {
+  git -c core.quotepath=off diff --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ "$@"
 }
 
 # 1. 宛先の宣言（origin/<base>）と、変更の中身。宛先を取り直す（取れなければ手元にある版で続ける。無ければ判定できない）。
 ref="refs/remotes/origin/${base}"
 GIT_TERMINAL_PROMPT=0 git fetch -q origin "+refs/heads/${base}:${ref}" >&2 || echo "linux-ci: cannot fetch origin/${base}; using the local ref if any" >&2
-base_commit="$(git rev-parse --verify -q "${ref}^{commit}")" || { run_id=""; run_url=""; conclusion=""; unverified "宛先 origin/${base} を取得できず、変更が Linux で壊れうるかを判定できない。"; }
-head_full="$(git rev-parse --verify -q "${head}^{commit}")" || { run_id=""; run_url=""; conclusion=""; unverified "PR の先頭 ${head} のコミットが手元に無く、変更が Linux で壊れうるかを判定できない。"; }
+base_commit="$(git rev-parse --verify -q "${ref}^{commit}")" || unverified "宛先 origin/${base} を取得できず、変更が Linux で壊れうるかを判定できない。"
+head_full="$(git rev-parse --verify -q "${head}^{commit}")" || unverified "PR の先頭 ${head} のコミットが手元に無く、変更が Linux で壊れうるかを判定できない。"
 
 paths="$default_paths"
 patterns="$default_patterns"
+patterns_non_test="$default_patterns_non_test"
 timeout_minutes="$default_timeout_minutes"
+enabled=true
 declared=0
 if git cat-file -e "${base_commit}:${decl_path}" 2>/dev/null; then
   declared=1
   decl="$(git cat-file blob "${base_commit}:${decl_path}")"
   if jq -s -e 'length == 1 and (.[0] | type == "object"
-      and ((keys - ["enabled", "workflow", "paths", "diff_patterns", "timeout_minutes"]) | length == 0)
+      and ((keys - ["enabled", "workflow", "paths", "diff_patterns", "diff_patterns_non_test", "timeout_minutes"]) | length == 0)
       and (if has("enabled") then (.enabled | type == "boolean") else true end)
       and ((.workflow // "x") | type == "string" and length > 0 and test("^[A-Za-z0-9 ._/-]+$"))
       and ((.paths // []) | type == "array" and all(.[]; type == "string" and length > 0))
       and ((.diff_patterns // []) | type == "array" and all(.[]; type == "string" and length > 0))
-      and ((.timeout_minutes // 1) | type == "number" and . >= 1 and . == floor))' <<<"$decl" >/dev/null 2>&1; then
-    if [ "$(jq -r '.enabled == false' <<<"$decl")" = "true" ]; then
-      emit not_needed false "" "" "" "$workflow" "宛先の宣言 ${decl_path} が enabled: false。Linux の CI を起動しない。" ""
-      exit 0
-    fi
+      and ((.diff_patterns_non_test // []) | type == "array" and all(.[]; type == "string" and length > 0))
+      and ((.timeout_minutes // 1) | type == "number" and . >= 1))' <<<"$decl" >/dev/null 2>&1; then
+    [ "$(jq -r '.enabled == false' <<<"$decl")" = "true" ] && enabled=false
     workflow="$(jq -r --arg d "$default_workflow" '.workflow // $d' <<<"$decl")"
     paths="$(jq -c --argjson d "$default_paths" '.paths // $d' <<<"$decl")"
     patterns="$(jq -c --argjson d "$default_patterns" '.diff_patterns // $d' <<<"$decl")"
-    timeout_minutes="$(jq -r --argjson d "$default_timeout_minutes" '.timeout_minutes // $d' <<<"$decl")"
+    patterns_non_test="$(jq -c --argjson d "$default_patterns_non_test" '.diff_patterns_non_test // $d' <<<"$decl")"
+    timeout_minutes="$(jq -r --argjson d "$default_timeout_minutes" --argjson m "$max_timeout_minutes" '(.timeout_minutes // $d) | floor | if . > $m then $m else . end | tostring' <<<"$decl")"
+    if [ "$(jq -r '(.timeout_minutes // 0) > 70' <<<"$decl")" = "true" ]; then
+      notes="${notes}（宣言の timeout_minutes が ${max_timeout_minutes} を超えるので ${max_timeout_minutes} にした）"
+    fi
   else
     declared=0
     notes="（宛先の宣言 ${decl_path} が宣言の形になっていないので、既定の規則で判定した）"
   fi
 fi
+# 宣言ファイル自身の変更は、paths に関わらず当たる（宣言を弱める変更を、Linux の CI を通さずに入れさせない）。
+paths="$(jq -c --arg d "$decl_path" 'if index($d) then . else . + [$d] end' <<<"$paths")"
 if [ -z "$wait_secs" ]; then
-  wait_secs=$((timeout_minutes * 60))
-fi
-
-# 宣言が無く、起動できる CI（workflow_dispatch を持つワークフロー）も宛先に無いときは、このリポジトリでは Linux の CI を回せない。
-if [ "$declared" -eq 0 ] && [ -z "$notes" ]; then
-  has_dispatch=0
-  for f in $(git ls-tree -r --name-only "$base_commit" -- .github/workflows 2>/dev/null); do
-    if git cat-file blob "${base_commit}:${f}" 2>/dev/null | grep -q 'workflow_dispatch'; then has_dispatch=1; break; fi
-  done
-  if [ "$has_dispatch" -eq 0 ]; then
-    emit not_needed false "" "" "" "$workflow" "宛先 origin/${base} に、起動できる CI（workflow_dispatch を持つワークフロー）も宣言 ${decl_path} も無い。Linux の CI を起動しない。" ""
-    exit 0
-  fi
+  wait_secs=$((timeout_minutes * minute_secs))
 fi
 
 match_path() {
@@ -158,7 +175,7 @@ match_path() {
   esac
 }
 
-changed="$(git -c core.quotepath=off diff --name-only "${base_commit}...${head_full}")" || { run_id=""; run_url=""; conclusion=""; unverified "宛先との差分を読めず、変更が Linux で壊れうるかを判定できない。"; }
+changed="$(gitdiff --name-only "${base_commit}...${head_full}")" || unverified "宛先との差分を読めず、変更が Linux で壊れうるかを判定できない。"
 
 matches=0
 add_reason() {
@@ -169,60 +186,93 @@ add_reason() {
 }
 while IFS= read -r f; do
   [ -n "$f" ] || continue
+  case "$f" in .github/workflows/*) workflow_changed=true ;; esac
   while IFS= read -r e; do
     [ -n "$e" ] || continue
     if match_path "$f" "$e"; then add_reason "パス: ${f}（規則 ${e}）"; break; fi
   done < <(jq -r '.[]' <<<"$paths")
 done <<<"$changed"
 
-pat_lines="$(jq -r '.[]' <<<"$patterns")"
-if [ -n "$pat_lines" ]; then
-  word_hits="$(git -c core.quotepath=off diff -U0 "${base_commit}...${head_full}" -- . ':(exclude)*.md' \
-    | LINUX_CI_PATTERNS="$pat_lines" awk '
-        BEGIN { n = split(ENVIRON["LINUX_CI_PATTERNS"], pats, "\n") }
-        /^\+\+\+ / { file = substr($0, 7); next }
-        /^\+/ { line = substr($0, 2); for (i = 1; i <= n; i++) if (pats[i] != "" && line ~ pats[i]) { print file "\t" pats[i]; break } }
-      ' | sort -u)"
-  while IFS=$'\t' read -r f p; do
-    [ -n "$f" ] || continue
-    add_reason "追加した行: ${f}（語の規則 ${p}）"
-  done <<<"$word_hits"
-fi
+# 追加した行の語。hunk の中（@@ の後）の + の行だけを内容として読む（内容が "++ " で始まる行を、ファイルの見出し "+++ " と取り違えない）。
+# ファイル名に空白があると、見出しの末尾に TAB が付く。
+word_hits="$(gitdiff -U0 "${base_commit}...${head_full}" -- . ':(exclude)*.md' \
+  | LINUX_CI_PATTERNS="$(jq -r '.[]' <<<"$patterns")" LINUX_CI_PATTERNS_NON_TEST="$(jq -r '.[]' <<<"$patterns_non_test")" awk '
+      BEGIN { n = split(ENVIRON["LINUX_CI_PATTERNS"], pats, "\n"); m = split(ENVIRON["LINUX_CI_PATTERNS_NON_TEST"], npats, "\n") }
+      /^diff --git / { inhunk = 0; next }
+      /^@@ / { inhunk = 1; next }
+      !inhunk && /^\+\+\+ / { file = substr($0, 7); sub(/\t$/, "", file); next }
+      inhunk && /^\+/ {
+        line = substr($0, 2)
+        hit = 0
+        for (i = 1; i <= n && !hit; i++) if (pats[i] != "" && line ~ pats[i]) { print file "\t" pats[i]; hit = 1 }
+        if (!hit && file !~ /_test\.go$/) for (i = 1; i <= m && !hit; i++) if (npats[i] != "" && line ~ npats[i]) { print file "\t" npats[i]; hit = 1 }
+      }
+    ' | sort -u)"
+while IFS=$'\t' read -r f p; do
+  [ -n "$f" ] || continue
+  add_reason "追加した行: ${f}（語の規則 ${p}）"
+done <<<"$word_hits"
 
 if [ "$matches" -eq 0 ]; then
-  emit not_needed false "" "" "" "$workflow" "変更は Linux だけで壊れうるものに当たらない（パスの規則・追加した行の語の規則のどちらにも当たらない）。Linux の CI を起動しない。${notes}" ""
+  emit not_needed "変更は Linux だけで壊れうるものに当たらない（パスの規則・追加した行の語の規則のどれにも当たらない）。Linux の CI を起動しない。${notes}" ""
   exit 0
 fi
+needed=true
 
-# 2. PR の先頭の run を探す。同じ先頭の run が既にあれば使い（進行中・success・failure）、無ければ起動する。
-run_id=""
-run_url=""
-conclusion=""
+# 2. 当たった。外してある・起動できる CI が無いときは、起動せずその旨を返す（Linux では確かめていない）。
+if [ "$enabled" = false ]; then
+  emit disabled "変更は Linux だけで壊れうるものに当たるが、宛先の宣言 ${decl_path} が enabled: false なので、Linux の CI を起動しない（Linux では確かめていない）。${notes}" ""
+  exit 0
+fi
+# 起動対象のワークフロー（名前かファイル名が workflow に一致するもの）が、宛先で workflow_dispatch を持つか。
+dispatchable=0
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  body_text="$(git cat-file blob "${base_commit}:${f}" 2>/dev/null)" || continue
+  wf_name="$(printf '%s\n' "$body_text" | grep -m1 -E '^name:' | sed -E "s/^name:[[:space:]]*//; s/[[:space:]]+#.*\$//; s/[[:space:]]+\$//; s/^[\"']//; s/[\"']\$//")"
+  if [ "$wf_name" = "$workflow" ] || [ "$(basename "$f")" = "$workflow" ]; then
+    if printf '%s\n' "$body_text" | grep -q 'workflow_dispatch'; then dispatchable=1; break; fi
+  fi
+done < <(git ls-tree -r --name-only "$base_commit" -- .github/workflows 2>/dev/null)
+if [ "$dispatchable" -eq 0 ]; then
+  emit skipped_no_ci "変更は Linux だけで壊れうるものに当たるが、宛先 origin/${base} に、起動できる CI（ワークフロー ${workflow} の workflow_dispatch）が無いので、Linux の CI を起動しない（Linux では確かめていない）。${notes}" ""
+  exit 0
+fi
+if [ "$workflow_changed" = true ]; then
+  notes="${notes}（PR が .github/workflows/ を変えているので、起動する run は PR が変えたワークフローの定義で走る）"
+fi
+
+# 3. PR の先頭の run を探す。同じ先頭の進行中か成功の run が既にあれば使い、無ければ起動する。
+# gh run list は、一時的な失敗に備えて 1 回だけ読み直す。
 list_runs() {
-  gh run list --workflow "$workflow" --branch "$branch" --event workflow_dispatch --limit 30 --json databaseId,headSha,status,conclusion,url 2>/dev/null
+  local out
+  out="$(gh run list --workflow "$workflow" --branch "$branch" --event workflow_dispatch --limit 30 --json databaseId,headSha,status,conclusion,url 2>/dev/null)" && jq -e 'type == "array"' <<<"$out" >/dev/null 2>&1 && { printf '%s' "$out"; return 0; }
+  sleep "$poll"
+  out="$(gh run list --workflow "$workflow" --branch "$branch" --event workflow_dispatch --limit 30 --json databaseId,headSha,status,conclusion,url 2>/dev/null)" && jq -e 'type == "array"' <<<"$out" >/dev/null 2>&1 && { printf '%s' "$out"; return 0; }
+  return 1
 }
-# pick_run <JSON> <除く id の一覧（改行区切り）>: 先頭が head の run のうち、新しいもの（databaseId の最大）を 1 件 JSON で返す。
-pick_run() {
-  jq -c --arg head "$head_full" --arg skip "$2" '
+# reusable_run <JSON>: 先頭が head の run のうち、進行中か success のもの（新しい方）を 1 件返す。失敗・取り消し等は使い回さない。
+reusable_run() {
+  jq -c --arg head "$head_full" '[.[] | select(.headSha == $head and (.status != "completed" or .conclusion == "success"))] | sort_by(.databaseId) | last // empty' <<<"$1" 2>/dev/null
+}
+# new_run <JSON> <除く id の一覧> <same|other>: 起動の前に無かった run のうち、先頭が head（same）・head でない（other）新しい方を 1 件返す。結論は問わない。
+new_run() {
+  jq -c --arg head "$head_full" --arg skip "$2" --arg want "$3" '
     ($skip | split("\n") | map(select(length > 0))) as $s
-    | [.[] | select(.headSha == $head and ((.databaseId | tostring) as $i | ($s | index($i)) == null))
-        | select(.status != "completed" or .conclusion == "success" or .conclusion == "failure")]
+    | [.[] | select(((.databaseId | tostring) as $i | ($s | index($i)) == null) and ((.headSha == $head) == ($want == "same")))]
     | sort_by(.databaseId) | last // empty' <<<"$1" 2>/dev/null
 }
 
 if [ -z "$branch" ] || [ "$branch" = "HEAD" ]; then
   unverified "作業ツリーがブランチの上に無く、起動する先（ref）を決められない。"
 fi
-before="$(list_runs)" || before=""
-if [ -z "$before" ] || ! jq -e 'type == "array"' <<<"$before" >/dev/null 2>&1; then
-  unverified "gh で ${workflow} の run の一覧を読めなかった（gh が使えないか、ワークフロー ${workflow} が無い）。"
-fi
-existing="$(pick_run "$before" "")"
+before="$(list_runs)" || unverified "gh で ${workflow} の run の一覧を読めなかった（gh が使えないか、ワークフロー ${workflow} が無い）。"
+existing="$(reusable_run "$before")"
 reused=""
 if [ -n "$existing" ]; then
   run_id="$(jq -r '.databaseId' <<<"$existing")"
   run_url="$(jq -r '.url' <<<"$existing")"
-  reused="（PR の先頭に対する、起動済みの run を使った）"
+  reused="（PR の先頭に対する、進行中か成功の run を使った）"
 else
   before_ids="$(jq -r '.[].databaseId' <<<"$before")"
   if ! dispatch_err="$(gh workflow run "$workflow" --ref "$branch" 2>&1)"; then
@@ -232,15 +282,14 @@ else
   while :; do
     cur="$(list_runs)" || cur=""
     if [ -n "$cur" ]; then
-      # 起動した run（起動の前に無かったもの）のうち、先頭が head のものを探す。先頭が違う run だけが見えたら、PR の先頭が動いている。
-      fresh="$(pick_run "$cur" "$before_ids")"
+      fresh="$(new_run "$cur" "$before_ids" same)"
       if [ -n "$fresh" ]; then
         run_id="$(jq -r '.databaseId' <<<"$fresh")"
         run_url="$(jq -r '.url' <<<"$fresh")"
         break
       fi
-      other="$(jq -c --arg skip "$before_ids" '($skip | split("\n") | map(select(length > 0))) as $s
-        | [.[] | select((.databaseId | tostring) as $i | ($s | index($i)) == null)] | sort_by(.databaseId) | last // empty' <<<"$cur" 2>/dev/null)"
+      # 起動の後に現れた run が、先頭の違うものだけなら、起動の間に PR の先頭が動いている。
+      other="$(new_run "$cur" "$before_ids" other)"
       if [ -n "$other" ]; then
         run_id="$(jq -r '.databaseId' <<<"$other")"
         run_url="$(jq -r '.url' <<<"$other")"
@@ -254,7 +303,7 @@ else
   done
 fi
 
-# 3. run が終わるまで待つ。
+# 4. run が終わるまで待つ。
 start="$(date +%s)"
 status=""
 while :; do
@@ -274,16 +323,16 @@ done
 
 case "$conclusion" in
   success)
-    emit passed true "$run_id" "$run_url" "$conclusion" "$workflow" "Linux の CI（${run_url}）が、PR の先頭 ${head_full} で成功した。${reused}${notes}" ""
+    emit passed "Linux の CI（${run_url}）が、PR の先頭 ${head_full} で成功した。${reused}${notes}" ""
     ;;
   failure)
     log="$(gh run view "$run_id" --log-failed 2>/dev/null | tail -c "$excerpt_bytes")"
     if [ -n "$(printf '%s' "$log" | tr -d '[:space:]')" ]; then
-      emit failed true "$run_id" "$run_url" "$conclusion" "$workflow" "Linux の CI（${run_url}）が、PR の先頭 ${head_full} で失敗した。${reused}${notes}" \
+      emit failed "Linux の CI（${run_url}）が、PR の先頭 ${head_full} で失敗した。${reused}${notes}" \
         "Linux の CI（${run_url}）が失敗した。失敗したジョブのログの末尾:
 ${log}"
     else
-      emit failed_no_log true "$run_id" "$run_url" "$conclusion" "$workflow" "Linux の CI（${run_url}）が、PR の先頭 ${head_full} で失敗したが、失敗ログを取れなかった。${reused}${notes}" ""
+      emit failed_no_log "Linux の CI（${run_url}）が、PR の先頭 ${head_full} で失敗したが、失敗ログを取れなかった。${reused}${notes}" ""
     fi
     ;;
   *)

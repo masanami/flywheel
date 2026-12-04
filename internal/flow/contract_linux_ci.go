@@ -11,7 +11,7 @@ const linuxCIStepID = "linux-ci"
 
 // contractLinuxCI は契約の linux_ci: Linux の CI のステップの出力（scripts/linux-ci.sh の出力。型は schemas/linux-ci.json）のうち、
 // 完了の確かめとマージの了承の前の確かめに要る欄。自己申告ではなく、ステップが記録した値をそのまま写す。
-// Outcome は not_needed | passed | failed | failed_no_log | unverified、CommitSHA は Linux の CI を回す対象にした PR の先頭、
+// Outcome は not_needed | disabled | skipped_no_ci | passed | failed | failed_no_log | unverified、CommitSHA は Linux の CI を回す対象にした PR の先頭、
 // RunURL・Conclusion は回した run の URL と結論（起動していないときは空）、Attempt はそのステップの実行の回数（記録の attempt）。
 type contractLinuxCI struct {
 	Attempt    int    `json:"attempt"`
@@ -22,6 +22,8 @@ type contractLinuxCI struct {
 	Outcome    string `json:"outcome"`
 	RunURL     string `json:"run_url"`
 	Workflow   string `json:"workflow"`
+	// WorkflowChanged は PR が .github/workflows/ を変えているか（起動した run は、宛先でなく PR が変えたワークフローの定義で走る）。
+	WorkflowChanged bool `json:"workflow_changed"`
 }
 
 // linuxCIOf は単位 main の全ラウンドから、Linux の CI のステップが最後に終わった実行を探し、その出力を契約の形へ写す。
@@ -55,10 +57,11 @@ func decodeLinuxCI(x *runstate.StepExecution) *contractLinuxCI {
 		Conclusion string  `json:"conclusion"`
 		Workflow   string  `json:"workflow"`
 		Detail     string  `json:"detail"`
+		WFChanged  bool    `json:"workflow_changed"`
 	}
 	if json.Unmarshal(x.Output, &o) != nil || o.Outcome == nil || o.CommitSHA == nil || *o.Outcome == "" || *o.CommitSHA == "" {
 		return nil
 	}
 	return &contractLinuxCI{Attempt: x.Attempt, CommitSHA: *o.CommitSHA, Conclusion: o.Conclusion, Detail: o.Detail,
-		Needed: o.Needed, Outcome: *o.Outcome, RunURL: o.RunURL, Workflow: o.Workflow}
+		Needed: o.Needed, Outcome: *o.Outcome, RunURL: o.RunURL, Workflow: o.Workflow, WorkflowChanged: o.WFChanged}
 }

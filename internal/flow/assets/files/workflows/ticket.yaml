@@ -310,6 +310,8 @@ steps:
     timeout: 75m                                    # CI は 30〜40 分かかる。スクリプトの待ちの上限（既定 60 分）より長くする
     on:
       not_needed: review                            # Linux で壊れうる変更に当たらない（起動していない）
+      disabled: review                              # 当たったが、宛先の宣言が enabled: false（Linux では確かめていない。記録を残してレビュー待ちへ）
+      skipped_no_ci: review                         # 当たったが、起動できる CI が宛先に無い（Linux では確かめていない。記録を残してレビュー待ちへ）
       passed: review                                # 記録（run の URL・結論・コミット）を残してレビュー待ちへ
       unverified: review                            # Linux 未確認（起動できない・結果が取れない・待ちきれない）。止めずに、記録を残して人の判断へ回す（#1490）
       failed_no_log: review                         # 落ちたが失敗ログが無い。直す入力が無いので fix へは送らず、記録を残して人の判断へ回す

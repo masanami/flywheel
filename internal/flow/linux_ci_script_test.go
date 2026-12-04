@@ -16,6 +16,10 @@ import (
 
 const linuxCIWorkflow = "name: CI\non:\n  push:\n    branches: [main]\n  workflow_dispatch:\n"
 
+func linuxCIWorkflowNamed(name string) string {
+	return "name: " + name + "\non:\n  workflow_dispatch:\n"
+}
+
 type linuxCIRepo struct {
 	t            *testing.T
 	root, origin string
@@ -81,6 +85,7 @@ type linuxCIResult struct {
 	doc         struct {
 		Outcome    string   `json:"outcome"`
 		Needed     bool     `json:"needed"`
+		WFChanged  bool     `json:"workflow_changed"`
 		CommitSHA  string   `json:"commit_sha"`
 		RunID      string   `json:"run_id"`
 		RunURL     string   `json:"run_url"`
@@ -180,6 +185,14 @@ func TestLinuxCIScriptMatchesAddedWordsOutsideMarkdown(t *testing.T) {
 		{"empty is not pty", "internal/x/v.go", "package x\n\nvar empty = 1\n", false},
 		{"shell script by name", "tools/run.sh", "echo hi\n", true},
 		{"markdown only", "docs/x.md", "exec.Command\n", false},
+		{"exec in a test file is not enough", "internal/x/x_test.go", "package x\n\nvar _ = exec.Command\n", false},
+		{"t.Parallel alone is not enough", "internal/x/p_test.go", "package x\n\nfunc TestP(t *testing.T) { t.Parallel() }\n", false},
+		{"pty in a test file", "internal/x/pty_test.go", "package x\n\nvar _ = \"openpty\"\n", true},
+		{"a file name with spaces", "internal/x/a b.go", "package x\n\nvar _ = syscall.Kill\n", true},
+		{"an added line that starts with plus signs", "internal/x/plus.go", "package x\n\n++ exec.Command\n", true},
+		{"plain css", "web/src/a.css", "a{}\n", true},
+		{"plain tsx is not enough", "web/src/a.tsx", "export const a = 1;\n", false},
+		{"e2e spec", "web/e2e/a.spec.ts", "test();\n", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newLinuxCIRepo(t, ciMain, map[string]string{tc.file: tc.body})
@@ -203,8 +216,10 @@ func TestLinuxCIScriptReportsAFailedRunWithItsLog(t *testing.T) {
 	if res.code != 0 || res.doc.Outcome != "failed" || res.doc.Conclusion != "failure" || !strings.Contains(res.doc.Excerpt, "width 80 != 79") || !strings.Contains(res.doc.Excerpt, "actions/runs/5") {
 		t.Fatalf("code %d doc %+v stderr %s", res.code, res.doc, res.errOut)
 	}
-	if err := os.Remove(filepath.Join(r.ghDir, "run-log")); err != nil {
-		t.Fatal(err)
+	for _, n := range []string{"run-log", "dispatched", "run-list.count", "run-view.count"} {
+		if err := os.Remove(filepath.Join(r.ghDir, n)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	res = r.std()
 	if res.doc.Outcome != "failed_no_log" || res.doc.Excerpt != "" {
@@ -307,33 +322,180 @@ func TestLinuxCIScriptReadsTheDeclarationFromTheBase(t *testing.T) {
 		t.Errorf("declared path should match: %+v stderr %s", res.doc, res.errOut)
 	}
 	// 語の規則だけを外す。
-	if res := run(`{"diff_patterns":[]}`, map[string]string{"internal/x.go": "var _ = exec.Command\n"}); res.doc.Needed {
-		t.Errorf("diff_patterns: [] should drop the word rules: %+v", res.doc)
+	if res := run(`{"diff_patterns":[],"diff_patterns_non_test":[]}`, map[string]string{"internal/x.go": "var _ = exec.Command\n"}); res.doc.Needed {
+		t.Errorf("diff_patterns: [] and diff_patterns_non_test: [] should drop the word rules: %+v", res.doc)
 	}
-	// enabled: false は起動しない。
-	if res := run(`{"enabled":false}`, map[string]string{"web/a.css": "a\n"}); res.doc.Outcome != "not_needed" || !strings.Contains(res.doc.Detail, "enabled: false") {
+	// enabled: false は起動しない。当たったときは needed のまま disabled（当たらないとは言わない）、当たらなければ not_needed。
+	if res := run(`{"enabled":false}`, map[string]string{"web/a.css": "a\n"}); res.doc.Outcome != "disabled" || !res.doc.Needed || !strings.Contains(res.doc.Detail, "enabled: false") {
 		t.Errorf("enabled false: %+v", res.doc)
+	}
+	if res := run(`{"enabled":false}`, map[string]string{"docs/a.md": "a\n"}); res.doc.Outcome != "not_needed" || res.doc.Needed {
+		t.Errorf("enabled false, not matching: %+v", res.doc)
 	}
 	// 壊れた宣言は、既定の規則で続け、理由を書く。
 	if res := run(`{"paths": "web/"}`, map[string]string{"web/a.css": "a\n"}); !res.doc.Needed || !strings.Contains(res.doc.Detail, "宣言の形になっていない") {
 		t.Errorf("malformed declaration: %+v", res.doc)
 	}
 	// 宣言の workflow を使う。
-	mainFiles := map[string]string{".claude-harness/linux-ci.json": `{"workflow":"Linux Check"}`}
-	r := newLinuxCIRepo(t, mainFiles, map[string]string{"web/a.css": "a\n"})
-	r.gh("run-list.after", r.runList(r.head, 5, "completed", "success"))
-	r.gh("run-view.json", r.runView(r.head, 5, "completed", "success"))
-	if res := r.std(); res.doc.Workflow != "Linux Check" || !strings.Contains(r.calls(), "workflow\trun\tLinux Check\t") {
-		t.Errorf("workflow: %+v\n%s", res.doc, r.calls())
+	for name, wf := range map[string]map[string]string{
+		"by its name":      {".github/workflows/lc.yml": linuxCIWorkflowNamed(`"Linux Check"`)},
+		"by its file name": {".github/workflows/Linux Check": linuxCIWorkflowNamed("Other")},
+	} {
+		mainFiles := map[string]string{".claude-harness/linux-ci.json": `{"workflow":"Linux Check"}`}
+		for k, v := range wf {
+			mainFiles[k] = v
+		}
+		r := newLinuxCIRepo(t, mainFiles, map[string]string{"web/a.css": "a\n"})
+		r.gh("run-list.after", r.runList(r.head, 5, "completed", "success"))
+		r.gh("run-view.json", r.runView(r.head, 5, "completed", "success"))
+		if res := r.std(); res.doc.Workflow != "Linux Check" || res.doc.Outcome != "passed" || !strings.Contains(r.calls(), "workflow\trun\tLinux Check\t") {
+			t.Errorf("workflow %s: %+v\n%s", name, res.doc, r.calls())
+		}
 	}
 }
 
-// 宣言が無く、宛先に workflow_dispatch を持つワークフローも無いリポジトリでは、起動できる CI が無いので起動しない（Linux 未確認の雑音にしない）。
-func TestLinuxCIScriptSkipsARepositoryWithoutADispatchableCI(t *testing.T) {
-	r := newLinuxCIRepo(t, map[string]string{".github/workflows/ci.yml": "name: CI\non: [push]\n"}, map[string]string{"web/a.css": "a\n"})
+// 宣言ファイル自身の変更は、宣言の paths に関わらず当たる。宣言を変える PR の判定は、宛先の版の宣言で行う（PR の中の宣言は効かない）。
+func TestLinuxCIScriptAlwaysRunsForAChangeOfTheDeclarationItself(t *testing.T) {
+	mainFiles := map[string]string{".github/workflows/ci.yml": linuxCIWorkflow, ".claude-harness/linux-ci.json": `{"paths":["internal/pty/"],"diff_patterns":[],"diff_patterns_non_test":[]}`}
+	r := newLinuxCIRepo(t, mainFiles, map[string]string{".claude-harness/linux-ci.json": `{"enabled":false}`})
+	r.gh("run-list.after", r.runList(r.head, 5, "completed", "success"))
+	r.gh("run-view.json", r.runView(r.head, 5, "completed", "success"))
 	res := r.std()
-	if res.code != 0 || res.doc.Outcome != "not_needed" || res.doc.Needed || strings.Contains(r.calls(), "workflow") {
-		t.Fatalf("code %d doc %+v calls %s", res.code, res.doc, r.calls())
+	if res.doc.Outcome != "passed" || !res.doc.Needed || len(res.doc.Reasons) != 1 || !strings.Contains(res.doc.Reasons[0], ".claude-harness/linux-ci.json") {
+		t.Fatalf("doc %+v", res.doc)
+	}
+}
+
+// PR が .github/workflows/ を変えているときは、成功しても、PR が変えた定義で走ったことを記録に残す。
+func TestLinuxCIScriptRecordsThatThePRChangedTheWorkflow(t *testing.T) {
+	r := newLinuxCIRepo(t, ciMain, map[string]string{".github/workflows/ci.yml": linuxCIWorkflow + "# changed\n"})
+	r.gh("run-list.after", r.runList(r.head, 5, "completed", "success"))
+	r.gh("run-view.json", r.runView(r.head, 5, "completed", "success"))
+	res := r.std()
+	if res.doc.Outcome != "passed" || !res.doc.WFChanged || !strings.Contains(res.doc.Detail, "PR が変えたワークフローの定義で走る") {
+		t.Fatalf("doc %+v", res.doc)
+	}
+	// 変えていなければ立てない。
+	r2 := newLinuxCIRepo(t, ciMain, map[string]string{"web/a.css": "a\n"})
+	r2.gh("run-list.after", r2.runList(r2.head, 5, "completed", "success"))
+	r2.gh("run-view.json", r2.runView(r2.head, 5, "completed", "success"))
+	if res := r2.std(); res.doc.WFChanged {
+		t.Errorf("workflow_changed is set without a change of the workflows: %+v", res.doc)
+	}
+}
+
+// 当たったのに、宛先に起動できる CI が無いときは、当たらないとは言わず、needed のまま skipped_no_ci を返す（起動しない）。
+// 起動できるかは、起動対象のワークフローの workflow_dispatch だけで見る（別のワークフローの workflow_dispatch は数えない）。
+func TestLinuxCIScriptReportsSkippedNoCIWhenAMatchingChangeHasNothingToRun(t *testing.T) {
+	for name, wf := range map[string]string{
+		"push only":                     "name: CI\non: [push]\n",
+		"another workflow dispatchable": "name: Release\non:\n  workflow_dispatch:\n",
+	} {
+		r := newLinuxCIRepo(t, map[string]string{".github/workflows/ci.yml": wf}, map[string]string{"web/a.css": "a\n"})
+		res := r.std() // another workflow dispatchable: ci.yml の名前は Release なので、CI という名前のワークフローは無い
+		if res.code != 0 || res.doc.Outcome != "skipped_no_ci" || !res.doc.Needed || strings.Contains(r.calls(), "workflow\trun") || len(res.doc.Reasons) == 0 {
+			t.Fatalf("%s: code %d doc %+v calls %s", name, res.code, res.doc, r.calls())
+		}
+	}
+	// 当たらない変更は、CI が無くても not_needed（当たるかの見分けが先）。
+	r := newLinuxCIRepo(t, map[string]string{}, map[string]string{"docs/a.md": "a\n"})
+	if res := r.std(); res.doc.Outcome != "not_needed" || res.doc.Needed {
+		t.Fatalf("doc %+v", res.doc)
+	}
+}
+
+// 宣言の timeout_minutes から待ちの上限を導く。小数は切り捨て（jq 1.7 で 1.0 と出ても壊れない）、70 を超えれば 70 にする。
+// LINUX_CI_MINUTE_SECS は 1 分を何秒として数えるか（試験用。既定 60）。
+func TestLinuxCIScriptDerivesTheWaitFromTheDeclaredTimeout(t *testing.T) {
+	waitFor := func(decl string) linuxCIResult {
+		mainFiles := map[string]string{".github/workflows/ci.yml": linuxCIWorkflow, ".claude-harness/linux-ci.json": decl}
+		r := newLinuxCIRepo(t, mainFiles, map[string]string{"web/a.css": "a\n"})
+		r.gh("run-list.after", r.runList(r.head, 5, "queued", ""))
+		r.gh("run-view.json", r.runView(r.head, 5, "in_progress", ""))
+		return r.run([]string{"LINUX_CI_MINUTE_SECS=1"}, "--pr", "7", "--base", "main", "--head", r.head)
+	}
+	for decl, want := range map[string]string{
+		`{"timeout_minutes":1}`:   "1 秒たっても終わらなかった",
+		`{"timeout_minutes":1.0}`: "1 秒たっても終わらなかった",
+		`{"timeout_minutes":2.9}`: "2 秒たっても終わらなかった",
+	} {
+		res := waitFor(decl)
+		if res.code != 0 || res.doc.Outcome != "unverified" || !strings.Contains(res.doc.Detail, want) {
+			t.Errorf("%s: code %d doc %+v stderr %s", decl, res.code, res.doc, res.errOut)
+		}
+	}
+	// 70 を超える値は 70 にする（待ちきれない run ではなく、すぐ終わる run で、切り詰めた旨の注記を確かめる）。
+	mainFiles := map[string]string{".github/workflows/ci.yml": linuxCIWorkflow, ".claude-harness/linux-ci.json": `{"timeout_minutes":500}`}
+	r := newLinuxCIRepo(t, mainFiles, map[string]string{"web/a.css": "a\n"})
+	r.gh("run-list.after", r.runList(r.head, 5, "completed", "success"))
+	r.gh("run-view.json", r.runView(r.head, 5, "completed", "success"))
+	if res := r.std(); res.doc.Outcome != "passed" || !strings.Contains(res.doc.Detail, "70 にした") {
+		t.Errorf("clamp: %+v", res.doc)
+	}
+	// 1 未満・数でない値は、宣言の形になっていない（既定で続ける）。
+	for _, decl := range []string{`{"timeout_minutes":0}`, `{"timeout_minutes":"60"}`} {
+		mainFiles := map[string]string{".github/workflows/ci.yml": linuxCIWorkflow, ".claude-harness/linux-ci.json": decl}
+		r := newLinuxCIRepo(t, mainFiles, map[string]string{"web/a.css": "a\n"})
+		r.gh("run-list.after", r.runList(r.head, 5, "completed", "success"))
+		r.gh("run-view.json", r.runView(r.head, 5, "completed", "success"))
+		if res := r.std(); !strings.Contains(res.doc.Detail, "宣言の形になっていない") {
+			t.Errorf("%s: %+v", decl, res.doc)
+		}
+	}
+}
+
+// 利用者の git の設定（color.ui=always・diff.noprefix・mnemonicPrefix）に左右されず、追加した行の語の規則が当たる。
+func TestLinuxCIScriptIsNotAffectedByTheUsersGitDiffConfig(t *testing.T) {
+	r := newLinuxCIRepo(t, ciMain, map[string]string{"internal/x/x.go": "package x\n\nvar _ = exec.Command\n"})
+	writeFile(t, filepath.Join(r.root, ".gitconfig"), "[color]\n\tui = always\n[diff]\n\tnoprefix = true\n\tmnemonicPrefix = true\n", 0o644)
+	r.gh("run-list.after", r.runList(r.head, 5, "completed", "success"))
+	r.gh("run-view.json", r.runView(r.head, 5, "completed", "success"))
+	res := r.std()
+	if res.doc.Outcome != "passed" || len(res.doc.Reasons) != 1 || !strings.Contains(res.doc.Reasons[0], "追加した行: internal/x/x.go") {
+		t.Fatalf("doc %+v stderr %s", res.doc, res.errOut)
+	}
+}
+
+// 失敗した run は、同じ先頭でも使い回さず、起動し直す（不安定な失敗や直しの無い再実行で、同じ失敗を拾い続けない）。
+func TestLinuxCIScriptDoesNotReuseAFailedRun(t *testing.T) {
+	r := newLinuxCIRepo(t, ciMain, map[string]string{"scripts/x.go": "package x\n"})
+	r.gh("run-list.before", r.runList(r.head, 77, "completed", "failure"))
+	r.gh("run-list.after", `[{"databaseId":78,"headSha":"`+r.head+`","status":"queued","conclusion":"","url":"https://github.com/o/r/actions/runs/78"},{"databaseId":77,"headSha":"`+r.head+`","status":"completed","conclusion":"failure","url":"u"}]`)
+	r.gh("run-view.json", r.runView(r.head, 78, "completed", "success"))
+	res := r.std()
+	if res.doc.Outcome != "passed" || res.doc.RunID != "78" || !strings.Contains(r.calls(), "workflow\trun") {
+		t.Fatalf("doc %+v calls\n%s", res.doc, r.calls())
+	}
+}
+
+// 起動した run の先頭が PR の先頭と同じなら、終わり方が startup_failure でも、先頭が動いたとは言わず、その結論を理由にする。
+func TestLinuxCIScriptReportsTheConclusionOfAStartedRunForTheSameHead(t *testing.T) {
+	r := newLinuxCIRepo(t, ciMain, map[string]string{"scripts/x.go": "package x\n"})
+	r.gh("run-list.after", r.runList(r.head, 5, "completed", "startup_failure"))
+	r.gh("run-view.json", r.runView(r.head, 5, "completed", "startup_failure"))
+	res := r.std()
+	if res.doc.Outcome != "unverified" || res.doc.Conclusion != "startup_failure" || !strings.Contains(res.doc.Detail, "startup_failure") || strings.Contains(res.doc.Detail, "先頭が動いた") {
+		t.Fatalf("doc %+v", res.doc)
+	}
+}
+
+// gh run list は、一時的な失敗に備えて 1 回だけ読み直す。
+func TestLinuxCIScriptRereadsTheRunListOnce(t *testing.T) {
+	r := newLinuxCIRepo(t, ciMain, map[string]string{"scripts/x.go": "package x\n"})
+	r.gh("run-list.fail-first", "1")
+	r.gh("run-list.before", r.runList(r.head, 77, "in_progress", ""))
+	r.gh("run-view.json", r.runView(r.head, 77, "completed", "success"))
+	if res := r.std(); res.doc.Outcome != "passed" || res.doc.RunID != "77" {
+		t.Fatalf("doc %+v calls\n%s", res.doc, r.calls())
+	}
+}
+
+// PR の先頭のコミットが手元に無いとき（取れなかったとき）は、判定できないので、止めずに Linux 未確認として返す。
+func TestLinuxCIScriptIsUnverifiedWhenThePRHeadCannotBeRead(t *testing.T) {
+	r := newLinuxCIRepo(t, ciMain, map[string]string{"web/a.css": "a\n"})
+	res := r.run(nil, "--pr", "7", "--base", "main", "--head", "0123456789abcdef0123456789abcdef01234567")
+	if res.code != 0 || res.doc.Outcome != "unverified" || !res.doc.Needed || !strings.Contains(res.doc.Detail, "手元に無く") || strings.Contains(r.calls(), "workflow") {
+		t.Fatalf("code %d doc %+v", res.code, res.doc)
 	}
 }
 
