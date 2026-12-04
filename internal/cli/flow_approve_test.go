@@ -240,10 +240,3 @@ func TestFlowApproveOwnerHold_CannotBeUsedWithoutARecordedAnswer(t *testing.T) {
 		t.Errorf("the record changed:\n%s", got[len(before):])
 	}
 }
-
-func runCLIAt(t *testing.T, args ...string) (string, string, int) {
-	t.Helper()
-	var out, errb bytes.Buffer
-	code := run(args, strings.NewReader(""), &out, &errb, defaultCommands())
-	return out.String(), errb.String(), code
-}
