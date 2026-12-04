@@ -118,6 +118,8 @@ func linuxCIVerdict(g *ContractLinuxCI) string {
 		if g.WorkflowChanged {
 			b.WriteString("run の結論は success だが、PR が .github/workflows/ を変えていて、run は宛先でなく PR が変えたワークフローの定義で走った。" +
 				"宛先の定義での成功とは言えず、成功の根拠にしない（Linux 未確認と同じ扱い）。承認する人が入れるかを決められるよう、問いを「Linux 未確認のまま入れるか」にする。")
+		} else if g.DeclarationChanged {
+			b.WriteString("run の結論は success。")
 		} else {
 			b.WriteString("検証する版で、Linux の CI は成功した。")
 		}
