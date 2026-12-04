@@ -10,6 +10,7 @@ import (
 func TestMigrations_0050_ChatRuntimeKeepsExistingSession(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "flywheel.db")
+	copyStoreAtVersion(t, path, 49) // 旧い版までの適用済みの雛形の複製（flywheel#1534）
 	old, err := Open(path, migrationsUpTo(t, 49))
 	if err != nil {
 		t.Fatal(err)

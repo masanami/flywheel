@@ -45,6 +45,7 @@ func TestS4aMigration(t *testing.T) {
 	})
 	t.Run("upgrade_from_30_keeps_the_rows_and_leaves_end_reason_NULL", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "flywheel.db")
+		copyStoreAtVersion(t, path, 30) // 旧い版までの適用済みの雛形の複製（flywheel#1534）
 		old, err := Open(path, migrationsUpTo(t, 30))
 		if err != nil {
 			t.Fatal(err)

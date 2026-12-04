@@ -66,6 +66,7 @@ func TestBackupUpdateRejectsActiveCycle(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
 	path, dest := filepath.Join(dir, "live.db"), filepath.Join(dir, "backup.db")
+	copyProdStore(t, path) // 最新の版まで適用済みの雛形の複製（flywheel#1534）
 	s, err := Open(path, prodMigrations(t))
 	if err != nil {
 		t.Fatal(err)
@@ -101,6 +102,7 @@ func TestInspectUpdateMissingDoesNotCreateStore(t *testing.T) {
 func TestInspectUpdateRejectsChatReplyAndPendingPrompt(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "live.db")
+	copyProdStore(t, path) // 最新の版まで適用済みの雛形の複製（flywheel#1534）
 	db, err := Open(path, prodMigrations(t))
 	if err != nil {
 		t.Fatal(err)
@@ -163,6 +165,7 @@ func TestVerifyUpdateImageAcceptsFutureSchemaWithDifferentTables(t *testing.T) {
 func TestInspectUpdateRejectsWaitingDelegation(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "live.db")
+	copyProdStore(t, path) // 最新の版まで適用済みの雛形の複製（flywheel#1534）
 	db, err := Open(path, prodMigrations(t))
 	if err != nil {
 		t.Fatal(err)

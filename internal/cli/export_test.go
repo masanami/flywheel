@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masanami/flywheel/internal/core"
 	"github.com/masanami/flywheel/internal/core/coretest"
 )
 
@@ -44,18 +43,14 @@ func runOK(t *testing.T, args ...string) (string, string) {
 func TestExportImport_RoundTripShowAndLogMatch(t *testing.T) {
 	t.Parallel()
 	src := t.TempDir()
-	if _, err := core.Init(src); err != nil {
-		t.Fatal(err)
-	}
+	copyInitTemplate(t, src) // Init 済みの雛形の複製（flywheel#1534）
 	coretest.FillAllTables(t, src)
 	id := createForCase(t, src)
 	path := filepath.Join(t.TempDir(), "export.json")
 	runJSON(t, src, "export", "--out", path)
 
 	dst := t.TempDir()
-	if _, err := core.Init(dst); err != nil {
-		t.Fatal(err)
-	}
+	copyInitTemplate(t, dst) // Init 済みの雛形の複製（flywheel#1534）
 	imported := runJSON(t, dst, "import", "--in", path)
 	if imported["import"].(map[string]any)["path"] != path {
 		t.Errorf("import path = %v, want %s", imported["import"], path)
@@ -78,9 +73,7 @@ func TestExportImport_RoundTripShowAndLogMatch(t *testing.T) {
 func TestImport_IntoStoreWithRowsIsValidationFailed(t *testing.T) {
 	t.Parallel()
 	src := t.TempDir()
-	if _, err := core.Init(src); err != nil {
-		t.Fatal(err)
-	}
+	copyInitTemplate(t, src) // Init 済みの雛形の複製（flywheel#1534）
 	createForCase(t, src)
 	path := filepath.Join(t.TempDir(), "export.json")
 	runJSON(t, src, "export", "--out", path)
@@ -100,15 +93,11 @@ func TestImport_IntoStoreWithRowsIsValidationFailed(t *testing.T) {
 func TestImport_EmptyExportIntoStoreWithRowsIsValidationFailed(t *testing.T) {
 	t.Parallel()
 	empty := t.TempDir()
-	if _, err := core.Init(empty); err != nil {
-		t.Fatal(err)
-	}
+	copyInitTemplate(t, empty) // Init 済みの雛形の複製（flywheel#1534）
 	path := filepath.Join(t.TempDir(), "export.json")
 	runJSON(t, empty, "export", "--out", path)
 	dst := t.TempDir()
-	if _, err := core.Init(dst); err != nil {
-		t.Fatal(err)
-	}
+	copyInitTemplate(t, dst) // Init 済みの雛形の複製（flywheel#1534）
 	coretest.InsertSlot(t, dst, "o/r", "local", "/tmp/s", "free", "")
 	tables := []string{"challenge", "activity", "slot", "sqlite_sequence"}
 	before := coretest.DumpTables(t, dst, tables...)
@@ -127,9 +116,7 @@ func TestImport_EmptyExportIntoStoreWithRowsIsValidationFailed(t *testing.T) {
 func TestExport_WriteFailureIsStoreError(t *testing.T) {
 	t.Parallel()
 	ws := t.TempDir()
-	if _, err := core.Init(ws); err != nil {
-		t.Fatal(err)
-	}
+	copyInitTemplate(t, ws) // Init 済みの雛形の複製（flywheel#1534）
 	before := coretest.DumpTables(t, ws, "challenge", "activity", "sqlite_sequence")
 	var stdout, stderr bytes.Buffer
 	code := runWithLookPath([]string{"export", "--out", ws, "--workspace", ws, "--json"}, strings.NewReader(""), &stdout, &stderr, defaultCommands(), lookPathFor(t))
@@ -147,9 +134,7 @@ func TestExport(t *testing.T) {
 	t.Run("AC-34_export_output_has_no_challenge_conflict_table", func(t *testing.T) {
 		t.Parallel()
 		src := t.TempDir()
-		if _, err := core.Init(src); err != nil {
-			t.Fatal(err)
-		}
+		copyInitTemplate(t, src) // Init 済みの雛形の複製（flywheel#1534）
 		coretest.FillAllTables(t, src)
 		path := filepath.Join(t.TempDir(), "export.json")
 		runJSON(t, src, "export", "--out", path)

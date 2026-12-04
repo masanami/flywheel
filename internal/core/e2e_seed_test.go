@@ -92,9 +92,7 @@ func TestE2ESeed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := core.Init(dir); err != nil {
-		t.Fatalf("Init: %v", err)
-	}
+	core.CopyInitTemplate(t, dir) // Init 済みの雛形の複製（flywheel#1534）
 	st, err := core.OpenWorkspace(dir)
 	if err != nil {
 		t.Fatal(err)

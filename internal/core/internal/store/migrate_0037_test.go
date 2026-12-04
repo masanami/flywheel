@@ -15,6 +15,7 @@ const migrationFollowupTaskVersion = 37
 func TestFollowupTaskMigration(t *testing.T) {
 	t.Run("AC-87_upgrade_from_36_runs_one_migration_and_keeps_rows_referenced_by_task_and_hold", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "flywheel.db")
+		copyStoreAtVersion(t, path, migrationFollowupTaskVersion-1) // 旧い版までの適用済みの雛形の複製（flywheel#1534）
 		old, err := Open(path, migrationsUpTo(t, migrationFollowupTaskVersion-1))
 		if err != nil {
 			t.Fatal(err)

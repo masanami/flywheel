@@ -96,9 +96,7 @@ func TestListRuns_StillReapsStaleRun(t *testing.T) {
 
 func TestResolveWorkspaceDir(t *testing.T) {
 	ws := t.TempDir()
-	if _, err := Init(ws); err != nil {
-		t.Fatal(err)
-	}
+	copyInitTemplate(t, ws) // Init 済みの雛形の複製（flywheel#1534）
 	sub := filepath.Join(ws, "a", "b")
 	if err := os.MkdirAll(sub, 0o755); err != nil {
 		t.Fatal(err)

@@ -50,6 +50,7 @@ func tableColumnInfo(t *testing.T, db *DB, table string) map[string]bool {
 func openV25WithRows(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "flywheel.db")
+	copyStoreAtVersion(t, path, 25) // 旧い版までの適用済みの雛形の複製（flywheel#1534）
 	old, err := Open(path, migrationsUpTo(t, 25))
 	if err != nil {
 		t.Fatalf("Open(v25): %v", err)

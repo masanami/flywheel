@@ -136,9 +136,7 @@ func TestMigrate_BacksUpBeforeMigrating(t *testing.T) {
 // journal_mode を含む）も控えの置き場も変えない。
 func TestMigrate_TooNewStoreIsRefusedAndUnchanged(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := core.Init(dir); err != nil {
-		t.Fatal(err)
-	}
+	copyInitTemplate(t, dir) // Init 済みの雛形の複製（flywheel#1534）
 	coretest.SetStoreVersion(t, dir, 999999)
 	db := filepath.Join(dir, ".flywheel", "flywheel.db")
 	before := snapshotStoreFiles(t, db)

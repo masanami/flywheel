@@ -44,9 +44,7 @@ func TestApplyInstalledUpdateReplacesAndRetainsOldBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 	ws := t.TempDir()
-	if _, err := core.Init(ws); err != nil {
-		t.Fatal(err)
-	}
+	core.CopyInitTemplate(t, ws) // Init 済みの雛形の複製（flywheel#1534）
 	state := t.TempDir()
 	l, err := core.AcquireInstallationLease(state, true)
 	if err != nil {

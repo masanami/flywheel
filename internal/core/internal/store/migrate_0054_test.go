@@ -12,6 +12,7 @@ import (
 func TestMigrations_0054_ClosesHoldsOfSettledChallenges(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "flywheel.db")
+	copyStoreAtVersion(t, path, 53) // 旧い版までの適用済みの雛形の複製（flywheel#1534）
 	old, err := Open(path, migrationsUpTo(t, 53))
 	if err != nil {
 		t.Fatal(err)

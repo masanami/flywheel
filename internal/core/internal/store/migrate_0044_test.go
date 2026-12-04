@@ -14,6 +14,7 @@ const migrationSpecDraftRecordVersion = 44
 func TestSpecDraftRecordMigration(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "flywheel.db")
+	copyStoreAtVersion(t, path, migrationSpecDraftRecordVersion-1) // 旧い版までの適用済みの雛形の複製（flywheel#1534）
 	old, err := Open(path, migrationsUpTo(t, migrationSpecDraftRecordVersion-1))
 	if err != nil {
 		t.Fatal(err)

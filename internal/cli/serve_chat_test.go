@@ -79,9 +79,7 @@ type chatServeEnv struct {
 func startChatServe(t *testing.T) *chatServeEnv {
 	t.Helper()
 	e := &chatServeEnv{t: t, ws: t.TempDir(), log: t.TempDir()}
-	if _, err := core.Init(e.ws); err != nil {
-		t.Fatal(err)
-	}
+	copyInitTemplate(t, e.ws) // Init 済みの雛形の複製（flywheel#1534）
 	engine := filepath.Join(t.TempDir(), "claude")
 	script := strings.Replace(chatFakeEngine, "#!/bin/sh\n", "#!/bin/sh\nLOG='"+e.log+"'\n", 1)
 	if err := os.WriteFile(engine, []byte(script), 0o755); err != nil {

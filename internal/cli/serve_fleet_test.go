@@ -157,9 +157,7 @@ func TestServeFleet_WorkspaceFlagNameDerivation(t *testing.T) {
 			if err := os.Mkdir(ws, 0o755); err != nil {
 				t.Skipf("cannot create directory %q on this filesystem: %v", base, err)
 			}
-			if _, err := core.Init(ws); err != nil {
-				t.Fatal(err)
-			}
+			copyInitTemplate(t, ws) // Init 済みの雛形の複製（flywheel#1534）
 			cmd, port, _ := startServeChild(t, "--workspace", ws)
 			got := fetchWorkspaces(t, port)
 			if len(got) != 1 || got[0].Name != want || got[0].Path != ws {

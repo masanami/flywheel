@@ -382,9 +382,7 @@ func TestIngestSelected_ConcurrentSelectionsCreateOnlyOneChallengePerExternalKey
 	t.Parallel()
 	fixedActor(t, "alice")
 	ws := t.TempDir()
-	if _, err := Init(ws); err != nil {
-		t.Fatalf("Init() error = %v", err)
-	}
+	copyInitTemplate(t, ws) // Init 済みの雛形の複製（flywheel#1534）
 	storeA, err := OpenWorkspace(ws)
 	if err != nil {
 		t.Fatalf("OpenWorkspace() A error = %v", err)

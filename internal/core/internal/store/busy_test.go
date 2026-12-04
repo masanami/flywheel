@@ -34,7 +34,10 @@ func TestMain(m *testing.M) {
 		counterWorkerMain()
 		return
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	removeProdTemplate()
+	removeVersionTemplates()
+	os.Exit(code)
 }
 
 // busyHolderMain は書き込みトランザクション（BEGIN IMMEDIATE）を開始して

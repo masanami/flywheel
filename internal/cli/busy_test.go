@@ -146,10 +146,7 @@ func TestRun_InitReturnsStoreBusyWhileAnotherProcessHoldsTheWriteLock(t *testing
 func TestRun_CreateReturnsStoreBusyWhileAnotherProcessHoldsTheWriteLock(t *testing.T) {
 	t.Parallel() // 共有の状態（t.Setenv・t.Chdir・パッケージ変数の書き換え）が無いことを確かめた（flywheel#567）
 	dir := t.TempDir()
-	var initStdout, initStderr bytes.Buffer
-	if code := Run([]string{"init", "--workspace", dir, "--json"}, strings.NewReader(""), &initStdout, &initStderr); code != 0 {
-		t.Fatalf("init setup failed: exit=%d stderr=%s", code, initStderr.String())
-	}
+	copyInitTemplate(t, dir) // Init 済み（WAL 化済み）の雛形の複製（flywheel#1534）
 	dbPath := filepath.Join(dir, ".flywheel", "flywheel.db")
 
 	holder := startCLIBusyHolderProcess(t, dbPath)

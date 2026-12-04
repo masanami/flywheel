@@ -64,3 +64,10 @@ func removeInitTemplate() {
 		_ = os.RemoveAll(initTemplate.dir)
 	}
 }
+
+// CopyInitTemplate は core_test（外部のテストパッケージ）から copyInitTemplate を使うための口
+// （_test.go の中の識別子は、大文字で始めれば外部のテストパッケージから見える）。
+func CopyInitTemplate(t *testing.T, dst string) {
+	t.Helper()
+	copyInitTemplate(t, dst)
+}

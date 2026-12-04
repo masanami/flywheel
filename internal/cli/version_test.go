@@ -79,10 +79,8 @@ func TestVersionJSON_Fixed(t *testing.T) {
 func TestStatusShowsBinaryCommit(t *testing.T) {
 	t.Parallel()
 	ws := t.TempDir()
+	copyInitTemplate(t, ws) // Init 済みの雛形の複製（flywheel#1534）
 	var o, e bytes.Buffer
-	if code := runWithLookPath([]string{"init", "--workspace", ws}, strings.NewReader(""), &o, &e, defaultCommands(), lookPathFor(t)); code != 0 {
-		t.Fatalf("init: %s", e.String())
-	}
 	cases := []struct {
 		name string
 		v    core.VersionInfo
@@ -135,9 +133,7 @@ func TestVersion_DefaultReadsRunningBinary(t *testing.T) {
 func TestVersion_WorksOnTooNewStoreAndOutsideWorkspace(t *testing.T) {
 	t.Parallel()
 	ws := t.TempDir()
-	if _, err := core.Init(ws); err != nil {
-		t.Fatal(err)
-	}
+	copyInitTemplate(t, ws) // Init 済みの雛形の複製（flywheel#1534）
 	coretest.SetStoreVersion(t, ws, 999999)
 	for _, dir := range []string{ws, t.TempDir()} {
 		var o, e bytes.Buffer

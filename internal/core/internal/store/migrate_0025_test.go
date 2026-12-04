@@ -42,6 +42,7 @@ func challengeRowsSnapshot(t *testing.T, db *DB) []string {
 func openV24WithConflictRows(t *testing.T) (string, []string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "flywheel.db")
+	copyStoreAtVersion(t, path, 24) // 旧い版までの適用済みの雛形の複製（flywheel#1534）
 	old, err := Open(path, migrationsUpTo(t, 24))
 	if err != nil {
 		t.Fatalf("Open(v24): %v", err)

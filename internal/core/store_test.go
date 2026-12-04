@@ -212,9 +212,7 @@ func TestOpenWorkspace_NotFoundWhenNoStoreExists(t *testing.T) {
 // 別途検証する。
 func TestOpenWorkspace_UsesAncestorStoreFromSubdirectory(t *testing.T) {
 	root := t.TempDir()
-	if _, err := Init(root); err != nil {
-		t.Fatalf("Init() error = %v", err)
-	}
+	copyInitTemplate(t, root) // Init 済みの雛形の複製（flywheel#1534）
 	child := filepath.Join(root, "a", "b")
 	mustMkdirAll(t, child)
 	t.Setenv(WorkspaceEnvVar, "") // cwd 起点の探索を使うため、環境を中和する。
@@ -240,9 +238,7 @@ func TestOpenWorkspace_UsesAncestorStoreFromSubdirectory(t *testing.T) {
 func TestOpenWorkspace_ExplicitWorkspaceFlagDoesNotAscendToAnAncestorStore(t *testing.T) {
 	t.Parallel()
 	parent := t.TempDir()
-	if _, err := Init(parent); err != nil {
-		t.Fatalf("Init(parent) error = %v", err)
-	}
+	copyInitTemplate(t, parent) // Init 済みの雛形の複製（flywheel#1534）
 	child := filepath.Join(parent, "child")
 	mustMkdirAll(t, child)
 
@@ -255,9 +251,7 @@ func TestOpenWorkspace_ExplicitWorkspaceFlagDoesNotAscendToAnAncestorStore(t *te
 func TestOpenWorkspace_TooNewRejectsWithoutChangingTheFile(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	if _, err := Init(dir); err != nil {
-		t.Fatalf("Init() error = %v", err)
-	}
+	copyInitTemplate(t, dir) // Init 済みの雛形の複製（flywheel#1534）
 	setFutureVersion(t, storeDBPath(dir))
 
 	before, err := os.ReadFile(storeDBPath(dir))

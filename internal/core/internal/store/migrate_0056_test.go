@@ -12,6 +12,7 @@ func TestMigrations_0056_ContractRunQualityGate(t *testing.T) {
 	const ts = "'2026-01-01T00:00:00Z'"
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "flywheel.db")
+	copyStoreAtVersion(t, path, 55) // 旧い版までの適用済みの雛形の複製（flywheel#1534）
 	old, err := Open(path, migrationsUpTo(t, 55))
 	if err != nil {
 		t.Fatal(err)

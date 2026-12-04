@@ -16,9 +16,7 @@ import (
 func TestAddUpdateGitignoreLines_ReportsAddedLinesAndWarnings(t *testing.T) {
 	ok, broken := t.TempDir(), t.TempDir()
 	for _, ws := range []string{ok, broken} {
-		if _, err := core.Init(ws); err != nil {
-			t.Fatal(err)
-		}
+		copyInitTemplate(t, ws) // Init 済みの雛形の複製（flywheel#1534）
 	}
 	if err := os.WriteFile(filepath.Join(ok, ".flywheel", ".gitignore"), []byte("mine\n"), 0o644); err != nil {
 		t.Fatal(err)
