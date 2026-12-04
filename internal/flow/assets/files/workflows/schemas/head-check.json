@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "scripts/head-check.sh の出力（ticket 系のフローの head-check。#1528）。outcome は outcome フィールド",
+  "type": "object",
+  "required": ["outcome", "pr_head_sha", "recorded_sha", "detail"],
+  "properties": {
+    "outcome": { "type": "string", "enum": ["current", "moved"], "description": "current: PR の head は最後に品質ゲートを通して出した版と同じ。moved: 品質ゲートを通らずに動いた" },
+    "pr_head_sha": { "type": "string", "description": "PR のいまの head（作業ツリーの HEAD もこのコミットにそろえてある）" },
+    "recorded_sha": { "type": "string", "description": "最後に品質ゲートを通して PR へ出した版（publish の head_sha）" },
+    "detail": { "type": "string" }
+  },
+  "additionalProperties": false
+}
