@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>いま進められること（試作・#1518 画面の情報整理）</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="proto.css">
+</head>
+<body data-mode="now">
+<div class="proto-bar">
+  <a href="index.html">目次</a>
+  <span class="proto-bar-title">いま進められること</span>
+  <span class="proto-modes" role="group" aria-label="表示">
+    <button type="button" data-mode-btn="now" aria-pressed="true">いま（削る所に印）</button>
+    <button type="button" data-mode-btn="after" aria-pressed="false">削った後</button>
+    <button type="button" data-mode-btn="tbd" aria-pressed="false">迷っている項目</button>
+  </span>
+  <span class="proto-legend"><span class="tag tag-del">削る</span><span class="tag tag-add">足す</span><span class="tag tag-tbd">迷う</span><span class="tag tag-ex">例の値</span></span>
+</div>
+<div id="root"><div class="shell">
+<nav class="agent-rail" aria-label="エージェント"><span class="agent-rail-brand">flywheel</span><ul><li><a class="agent-item agent-all" href="#"><span class="agent-initial">★</span><span class="agent-name">すべて</span></a></li><li><a class="agent-item" href="#"><span class="agent-initial">R</span><span class="agent-name">rupert</span><span class="agent-count">8</span></a></li><li><a class="agent-item" href="now.html" aria-current="page"><span class="agent-initial">T</span><span class="agent-name">tom</span><span class="agent-count">3</span></a></li></ul></nav>
+<div class="shell-workspace">
+<header class="top-bar"><h1 class="top-bar-title">tom</h1><nav aria-label="画面"><ul class="top-bar-items"><li><a href="now.html" aria-current="page">いま進められること</a></li><li><a href="challenges.html">課題</a></li><li><a href="followups.html">フォローアップ</a></li><li><a href="cycle.html">サイクル</a></li></ul></nav><span class="top-bar-status"><span>サイクル: 走っていない</span></span></header>
+<div class="shell-content">
+<div class="shell-main"><div class="shell-body">
+<section class="proto-tbd-list"><h3>この画面の迷っている項目（黄色の札）</h3><ul><li>この画面には無し（対話の欄の「会話の費用」と、画面の端の通知の例だけ）</li></ul></section>
+
+<section aria-labelledby="screen-title" class="now-screen">
+<h2 id="screen-title">いま進められること</h2>
+
+<div class="now-meta" data-n="1">
+<span>あなたの判断が必要 <b>4 件</b></span>
+<span>承認 <b>0 件</b>・回答 <b>1 件</b></span>
+<span>取り込めるもの <b>0 件</b></span>
+<span>サイクルを回すと進むもの <b>2 件</b></span>
+<a href="followups.html">未のフォローアップ <b>9 件</b></a>
+</div>
+
+<section aria-label="Issue の作成とクローズ" class="del ex" data-n="2" data-tag-del="削る（人の判断が要る場合だけ「判断が必要」へ）">
+<h3>Issue: 手動サイクルの対象課題を選択して実行できるようにする</h3>
+<p><a href="https://github.com/masanami/flywheel/issues/1472">https://github.com/masanami/flywheel/issues/1472</a></p>
+<p>クローズ: 照合後の再試行待ち gh: HTTP 502 (1 回失敗)</p>
+<button type="button">クローズを再試行</button>
+</section>
+
+<section aria-labelledby="now-waiting-title" class="now-block" data-n="3">
+<h3 id="now-waiting-title">あなたの判断が必要（4 件）</h3>
+<ul class="now-list">
+<li class="now-row" data-kind="answer"><span class="now-kind">回答</span> <a href="challenge-detail.html?c=C-6"><b>仕様の下書きづくりが失敗しました（実行 1 回）。
+
+下書きづくりを開始できませんでした（失敗の種類: errored）。詳細: exit status 1</b></a>
+<div class="now-hint">計画サイクルと実行サイクルを分離し、独立して並行稼働できるようにする</div>
+<div><div><ul class="hold-options">
+<li data-option="retry"><b>やり直す</b><button type="button">やり直す</button></li>
+<li data-option="skip"><b>仕様の文書なしで計画する</b><button type="button">仕様の文書なしで計画する</button></li>
+</ul></div></div></li>
+<li class="now-row" data-kind="discrepancy"><span class="now-kind">取り込み元の確認</span> <a href="challenge-detail.html?c=C-1"><b>Flywheel 開発で Linux 環境の検証方法を決める</b></a><div class="now-hint">取り込み元の題名・本文が変わりました</div></li>
+<li class="now-row" data-kind="discrepancy"><span class="now-kind">取り込み元の確認</span> <a href="challenge-detail.html?c=C-6"><b>計画サイクルと実行サイクルを分離し、独立して並行稼働できるようにする</b></a><div class="now-hint">取り込み元に新しいコメントがあります・取り込み元の題名・本文が変わりました</div></li>
+<li class="now-row ex" data-kind="slot"><span class="now-kind">スロットの片付け</span> <b>flywheel-2</b><div class="now-hint">masanami/flywheel</div>
+<code class="now-command del" data-tag-del="削る（片付けのコマンド）">flywheel slot clear flywheel-2 --workspace &lt;パス&gt;</code></li>
+</ul>
+</section>
+
+<section aria-labelledby="now-ingest-title" class="now-block" data-n="4">
+<div class="now-block-head"><h3 id="now-ingest-title">取り込めるもの（0 件）</h3><button type="button" class="now-reload">読み直す</button></div>
+</section>
+
+<section aria-labelledby="now-progress-title" class="now-block" data-n="5">
+<h3 id="now-progress-title">対応が進行中</h3>
+<ul class="now-list del ex" data-tag-del="削る（承認はまだできない・理由）">
+<li class="now-row" data-kind="operation-blocked"><span class="now-kind">承認はまだできません</span> <a href="challenge-detail.html?c=C-9"><b>反映: feat(core): サイクルの対象課題を永続的に絞り込めるようにする (#1472)</b></a>
+<div class="now-hint">手動サイクルの対象課題を選択して実行できるようにする</div>
+<div class="now-hint">固定したコミットのチェックがまだ終わっていません。</div></li>
+</ul>
+<ul class="now-list del ex" data-tag-del="削る（CI 待ち）">
+<li class="now-row" data-kind="waiting-external"><span class="now-kind">CI の完了待ち</span> <a href="challenge-detail.html?c=C-9"><b>手動サイクルの対象課題を選択して実行できるようにする</b></a></li>
+</ul>
+<section aria-labelledby="cycle-work-title" class="now-block">
+<h3 id="cycle-work-title">サイクルを回すと進むもの（<span>2</span> 件）</h3>
+<ul class="now-stages del ex" data-tag-del="削る（段ごとの件数）"><li data-stage="classify">分類 <b>1</b></li><li data-stage="plan">計画 <b>1</b></li></ul>
+<span class="cycle-start-part"><button type="button" class="cycle-start">サイクルを回す</button></span>
+</section>
+</section>
+
+<section aria-labelledby="now-notification-title" class="now-block del" data-tag-del="削る（6・7 が無くなると区画ごと消える）">
+<h3 id="now-notification-title">確認用の通知</h3>
+<ul class="now-list ex" data-n="6"><li class="now-row" data-kind="source-updated"><span class="now-kind">取り込み元が更新されました</span> <a href="challenge-detail.html?c=C-1"><b>Flywheel 開発で Linux 環境の検証方法を決める</b></a>
+<div class="now-hint">題名・本文・コメントは、前に読んだ時点から変わっていません。判断は不要です。</div></li></ul>
+<div data-n="7"><h4>最近起きたこと</h4><ul class="now-list">
+<li class="notice-item"> <span class="now-hint">12/04 10:25</span> <a href="cycle.html">サイクルが終わりました（進められるものが無くなった）。</a></li><li class="notice-item"> <span class="now-hint">12/04 10:24</span> <a href="challenge-detail.html?c=C-9">「手動サイクルの対象課題を選択して実行できるようにする」が反映先へ入りました。</a></li><li class="notice-item"> <span class="now-hint">12/04 10:20</span> <a href="cycle.html">サイクルが終わりました（進められるものが無くなった）。</a></li><li class="notice-item"> <span class="now-hint">12/04 10:16</span> <a href="cycle.html">サイクルが終わりました（進められるものが無くなった）。</a></li><li class="notice-item"> <span class="now-hint">12/04 09:59</span> <a href="cycle.html">サイクルが終わりました（進められるものが無くなった）。</a></li><li class="notice-item"> <span class="now-hint">12/04 09:57</span> <a href="task-detail.html">スーパーバイザーがあなたへ上げました（手動サイクルの対象課題を選択して実行できるようにする／永続的な課題の絞り込みを既存サイクルと UI に一貫して実装する）。</a></li><li class="notice-item"> <span class="now-hint">12/04 00:24</span> <a href="cycle.html">サイクルが終わりました（進められるものが無くなった）。</a></li><li class="notice-item"> <span class="now-hint">12/03 23:22</span> <a href="cycle.html">サイクルが終わりました（進められるものが無くなった）。</a></li><li class="notice-item"> <span class="now-hint">12/03 23:21</span> <a href="cycle.html">サイクルが終わりました（進められるものが無くなった）。</a></li><li class="notice-item"> <span class="now-hint">12/03 22:52</span> <a href="cycle.html">サイクルが終わりました（進められるものが無くなった）。</a></li><li class="notice-item"> <span class="now-hint">12/03 22:06</span> <a href="cycle.html">サイクルが終わりました（進められるものが無くなった）。</a></li><li class="notice-item"> <span class="now-hint">12/01 20:39</span> <a href="challenge-detail.html">「委譲の起動の失敗の文面が、作業ディレクトリが無いことを指さない」が反映先へ入りました。</a></li><li class="notice-item"> <span class="now-hint">12/01 20:16</span> <a href="cycle.html">サイクルが終わりました（止めた）。</a></li>
+</ul></div>
+</section>
+</section>
+
+</div></div>
+<div class="chat-resize" role="separator" aria-label="対話欄の横幅"></div><aside class="chat-panel" aria-label="対話の欄"><header class="chat-header"><h2>オーケストレーターとの対話（tom）</h2><button type="button">たたむ</button></header><div class="chat-meta"><span class="tbd" data-tbd="会話の費用（迷うならたたむ）">$5.30（API料金相当の概算）・一部不明</span> <button type="button">会話の一覧</button> <button type="button">新しい会話</button></div><div class="chat-log"><div><ol class="chat-messages"><li class="chat-message chat-owner" data-testid="chat-message-owner"><p class="chat-owner-body">この課題について内容が頭に入ってきません。もっと噛み砕いて教えて。</p><div class="chat-message-actions"><button type="button" class="chat-copy" aria-label="メッセージをコピー" title="メッセージをコピー"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="5" y="5" width="9" height="9" rx="1.5"></rect><path d="M11 3V2H2V11H3"></path></svg></button></div></li><li class="chat-message chat-orchestrator" data-testid="chat-message-orchestrator"><div class="md"><h4>一言でいうと</h4><p><strong>AIが、実行できない検証や、誰が確認するのか曖昧な検証を開発計画に書かないようにする</strong>ための改善です。</p><p>Flywheel の開発計画の作り方を直す課題です。</p><h4>今、何が問題なのか</h4><p>例えば、AIがある機能を開発する計画を作り、完了条件に次のように書いたとします。</p><blockquote><p>実装後に動作を確認し、すべてのテストが通ること。</p></blockquote><p>一見、問題のない計画に見えます。しかし、次のことが曖昧です。</p><ul><li>誰が動作を確認するのか？</li><li>どの時点のコードを確認するのか？</li><li>テストを実行できる環境や権限があるのか？</li><li>確認した結果を、後からどう確かめるのか？</li></ul><p>これが曖昧なまま開発を始めると、実装が終わってから検証できないことに気づき、作業が止まってしまいます。</p><p class="proto-omit">（試作では返事の後半を省いた）</p></div></li><li class="move" style="list-style:none;padding:0;border:0;background:none"><ol class="chat-messages" style="padding:0"><li class="notice-item move" data-notag><span class="notice-badge">知らせ</span> <span class="now-hint">12/04 09:57</span> <a href="task-detail.html">スーパーバイザーがあなたへ上げました（手動サイクルの対象課題を選択して実行できるようにする／永続的な課題の絞り込みを既存サイクルと UI に一貫して実装する）。</a></li><li class="notice-item move" data-notag><span class="notice-badge">知らせ</span> <span class="now-hint">12/04 09:59</span> <a href="cycle.html">サイクルが終わりました（進められるものが無くなった）。</a></li><li class="notice-item move" data-notag><span class="notice-badge">知らせ</span> <span class="now-hint">12/04 10:16</span> <a href="cycle.html">サイクルが終わりました（進められるものが無くなった）。</a></li><li class="notice-item move" data-notag><span class="notice-badge">知らせ</span> <span class="now-hint">12/04 10:20</span> <a href="cycle.html">サイクルが終わりました（進められるものが無くなった）。</a></li><li class="notice-item move" data-notag><span class="notice-badge">知らせ</span> <span class="now-hint">12/04 10:24</span> <a href="challenge-detail.html?c=C-9">「手動サイクルの対象課題を選択して実行できるようにする」が反映先へ入りました。</a></li><li class="notice-item move" data-notag><span class="notice-badge">知らせ</span> <span class="now-hint">12/04 10:25</span> <a href="cycle.html">サイクルが終わりました（進められるものが無くなった）。</a></li></ol></li></ol></div></div><section class="chat-runtime" aria-label="モデルと使用量"><div class="chat-runtime-settings"><label>モデル <select><option>既定（Codex の設定）</option></select></label></div><div class="chat-runtime-settings"><label>effort <select><option>既定</option></select></label></div><small>選択は次の発言に適用。</small><small>直近の実行モデル: gpt-6.2-sol</small><small>実効 effort: high</small><small>会話のコンテキスト残量: 10.6%</small><div class="chat-runtime-settings"><small>契約利用枠（Codex アカウント）</small><button type="button">更新</button></div><small>5時間: 不明</small><small>週間: 98%（135h 19m 後にリセット）</small><small>取得: 12/5/2026, 2:28:44 AM</small></section><form class="chat-form" onsubmit="return false"><textarea aria-label="オーケストレーターへの文"></textarea><div class="chat-actions"><small>Shift+Enter で送信</small><button type="button" disabled>送る</button></div></form></aside>
+</div>
+</div>
+</div></div>
+<div class="proto-toast add tbd" data-tag-add="足す（通知の例）" data-tbd="未決 1・通知にするか、何も出さないか"><span class="notice-badge">知らせ</span> <span class="now-hint">12/04 10:25</span> <a href="cycle.html">サイクルが終わりました（進められるものが無くなった）。</a><div class="now-hint">数秒で消える。会話の記録には残さない。</div></div>
+<script src="proto.js"></script>
+</body>
+</html>
