@@ -8,7 +8,8 @@ import (
 )
 
 // ticket の 6 本のフロー。レビュー待ちの間に head が品質ゲートを通らずに動いたとき（人が PR のブランチへ push した・
-// 統合の取り込みの push）、完了の検証の前に品質ゲートを回し直す道（head-check）を、6 本に同じ形で持つ。
+// 統合の取り込みの push）、完了の検証の差し戻しの respond が変更なしで返したあとに、品質ゲートを回し直す道（head-check）を、
+// 6 本に同じ形で持つ。
 var ticketFlows = []string{
 	"ticket", "ticket-codex", "ticket-codex-claude-review",
 	"ticket-light", "ticket-light-codex", "ticket-light-codex-claude-review",
@@ -30,22 +31,25 @@ func target(t *testing.T, wf *workflow.Workflow, step, outcome string) string {
 	return tr.Target
 }
 
-// respond が変更なしで返したときと、統合の取り込みを push したときは、レビュー待ちへ直接戻らず head-check を通る。
+// respond が変更なしで返したときは、レビュー待ちへ直接戻らず head-check を通る。
+// land の goto の interrupted の印（入れ終えるかレビュー待ちへ戻るまで、runner が落ちたら失敗で終える）が効く区間は、
+// land → land-sync → land-push → レビュー待ちのまま変えない（land-push の後に quality などを足さない）。
 func TestTicketFlowsCheckTheHeadBeforeReturningToReview(t *testing.T) {
 	for _, id := range ticketFlows {
 		wf := parseEmbedded(t, id)
 		if got := target(t, wf, "respond", "no_change"); got != "head-check" {
 			t.Errorf("%s: respond.no_change goes to %s, want head-check", id, got)
 		}
-		if got := target(t, wf, "land-push", "pushed"); got != "head-check" {
-			t.Errorf("%s: land-push.pushed goes to %s, want head-check", id, got)
-		}
-		// 変えないもの: respond が push したときは quality へ、何も変わらなかった取り込みの push はレビュー待ちへ。
+		// 変えないもの: respond が push したときは quality へ。取り込みの push は、pushed も unchanged も、取り込みの説明
+		// （detail）を添えてレビュー待ちへ戻る。
 		if got := target(t, wf, "respond", "pushed"); got != "quality" {
 			t.Errorf("%s: respond.pushed goes to %s, want quality", id, got)
 		}
-		if tr := wf.Step("land-push").OnFor("unchanged"); tr == nil || tr.Kind != workflow.TGate || tr.Target != "review" {
-			t.Errorf("%s: land-push.unchanged = %+v, want the review gate", id, tr)
+		for _, outcome := range []string{"pushed", "unchanged"} {
+			tr := wf.Step("land-push").OnFor(outcome)
+			if tr == nil || tr.Kind != workflow.TGate || tr.Target != "review" || tr.Detail == nil || tr.Detail.Raw != "$steps.land-push.detail" {
+				t.Errorf("%s: land-push.%s = %+v, want the review gate with the land-push detail", id, outcome, tr)
+			}
 		}
 	}
 }
@@ -71,7 +75,11 @@ func TestHeadCheckStepComparesTheHeadAndRoutesToQualityOnlyWhenMoved(t *testing.
 		if got := target(t, wf, "head-check", "moved"); got != "quality" {
 			t.Errorf("%s: head-check.moved goes to %s, want quality", id, got)
 		}
-		// 失敗で終える遷移は持たない（確かめられなければステップの誤りで止まる。品質の根拠を黙って省かない）。
+		// origin・gh へ届かないときは、何も変えていないので、確かめた理由（detail）を添えてレビュー待ちへ戻る（land-sync の unavailable と同じ）。
+		if tr := s.OnFor("unavailable"); tr == nil || tr.Kind != workflow.TGate || tr.Target != "review" || tr.Detail == nil || tr.Detail.Raw != "$steps.head-check.detail" {
+			t.Errorf("%s: head-check.unavailable = %+v, want the review gate with the head-check detail", id, tr)
+		}
+		// 失敗で終える遷移は持たない（head が動いたか確かめられないときは、ステップの誤りで止まる。品質の根拠を黙って省かない）。
 		for _, e := range s.On {
 			if e.T.Kind == workflow.TFail {
 				t.Errorf("%s: head-check.%s ends the run as failed", id, e.Outcome)

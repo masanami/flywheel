@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -106,10 +107,24 @@ func TestRespondNoChangeAfterAHumanPushRerunsQualityOnTheNewHead(t *testing.T) {
 	if got := git(t, f.load(id).Unit(mainUnit).ActiveWorkspace(), "rev-parse", "HEAD"); got != moved {
 		t.Errorf("the working tree is at %s, want the PR head %s", got, moved)
 	}
+
+	// quality を通して出し直した head が、次の比べる版になる（publish の head_sha が新しい head に変わる）。
+	// もう一度 respond が変更なしで返したときは、head は同じなので quality を回さない。
+	f.respond(6, claudeStructured(map[string]any{"outcome": "no_change", "summary": "もう一度、根拠を示した", "human_question": ""}, 0.5))
+	f.respondByResume(id)
+	f.reviewWait(id)
+	if n := f.qualityRuns(id); n != 2 {
+		t.Errorf("after a second no_change quality ran %d times, want 2 (the head was gated by the first rerun)", n)
+	}
+	if got := f.lightEvents(id).transitions["head-check"]; got != "current→review" {
+		t.Errorf("the second head-check = %q, want current→review", got)
+	}
 }
 
-// 統合の取り込み（land-sync → land-push）で head が動いたら、レビュー待ちへ戻る前に quality を回し直す。
-func TestLandPushedMergeCommitIsGatedBeforeReturningToReview(t *testing.T) {
+// 統合の取り込み（land-sync → land-push）の後は、これまでどおり、取り込みの説明（detail）を添えてレビュー待ちへ戻る
+// （land の goto の interrupted の印が効く区間は変えない: head-check・quality はこの区間に入らない）。head は quality を通って
+// いないので、完了の検証の差し戻しの respond が変更なしで返したあとの head-check が、quality を回し直す。
+func TestLandPushedMergeCommitReturnsToReviewThenHeadCheckGatesIt(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	id := f.runToReview()
 	head := f.originHead()
@@ -128,20 +143,74 @@ func TestLandPushedMergeCommitIsGatedBeforeReturningToReview(t *testing.T) {
 	f.reviewWait(id)
 
 	joined := strings.Join(f.lightEvents(id).all, " ")
-	for _, want := range []string{"land:behind→land-sync", "land-sync:synced→land-push", "land-push:pushed→head-check", "head-check:moved→quality", "ci:green→review"} {
+	for _, want := range []string{"land:behind→land-sync", "land-sync:synced→land-push", "land-push:pushed→review"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("transitions lack %q: %s", want, joined)
 		}
 	}
+	if strings.Contains(joined, "head-check") {
+		t.Errorf("head-check ran inside the land round: %s", joined)
+	}
+	if n := f.qualityRuns(id); n != 1 {
+		t.Errorf("quality ran %d times before the review wait, want 1", n)
+	}
+	// 取り込んだ・宛先へは入れていない、の添え書きが、レビュー待ちに付く。
+	u := f.load(id).Unit(mainUnit)
+	if u.Gate == nil || u.Gate.Gate != "review" || !strings.Contains(u.Gate.Detail, "宛先へは入れていない") {
+		t.Fatalf("the review wait after the land-push = %+v, want the land-push detail", u.Gate)
+	}
+	// 印（interrupted_after_land）が効くのは land から始まるラウンドだけ。land-push で終わる。
 	merged := f.originHead()
 	if merged == head {
 		t.Fatal("the merge commit was not pushed")
 	}
+
+	// 完了の検証の差し戻し（respond）が変更なしで返す → head-check が quality を回し直す。そのラウンドに印は無い。
+	f.respond(5, claudeStructured(map[string]any{"outcome": "no_change", "summary": "根拠を示した", "human_question": ""}, 0.5))
+	f.respondByResume(id)
+	f.reviewWait(id)
+	joined = strings.Join(f.lightEvents(id).all, " ")
+	for _, want := range []string{"respond:no_change→head-check", "head-check:moved→quality", "quality:pass→publish", "ci:green→review"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("transitions lack %q: %s", want, joined)
+		}
+	}
 	if got := f.lastQualitySHA(id); got != merged {
 		t.Errorf("quality_gate.commit_sha = %s, want the PR head %s", got, merged)
 	}
-	if n := f.qualityRuns(id); n != 2 {
-		t.Errorf("quality ran %d times, want 2", n)
+	for _, r := range f.load(id).Unit(mainUnit).Rounds {
+		for _, x := range r.Steps {
+			switch x.Step {
+			case "land", "land-sync", "land-push":
+				if r.Trigger.Interrupted != "interrupted_after_land" {
+					t.Errorf("step %s ran in a round with the mark %q, want interrupted_after_land", x.Step, r.Trigger.Interrupted)
+				}
+			case "head-check", "quality", "publish", "ci":
+				if r.Trigger.Interrupted != "" {
+					t.Errorf("step %s ran in a round with the interrupted mark %q (the round that land started must end at the review wait)", x.Step, r.Trigger.Interrupted)
+				}
+			}
+		}
+	}
+}
+
+// origin・gh へ届かない（PR が読めない）ときは、何も変えず、取り込めなかった理由を添えてレビュー待ちへ戻る（失敗にしない）。
+func TestHeadCheckReturnsToReviewWhenThePRCannotBeRead(t *testing.T) {
+	t.Setenv("HEAD_CHECK_RETRY_SLEEP", "0")
+	f := newFixture(t, "5.3.0")
+	id := f.runToReview()
+	f.ghFile("pr-missing", "")
+	f.respond(5, claudeStructured(map[string]any{"outcome": "no_change", "summary": "x", "human_question": ""}, 0.5))
+	f.respondByResume(id)
+	f.reviewWait(id)
+	if got := f.lightEvents(id).transitions["head-check"]; got != "unavailable→review" {
+		t.Errorf("head-check = %q, want unavailable→review", got)
+	}
+	if n := f.qualityRuns(id); n != 1 {
+		t.Errorf("quality ran %d times, want 1", n)
+	}
+	if u := f.load(id).Unit(mainUnit); u.Gate == nil || !strings.Contains(u.Gate.Detail, "PR #7") {
+		t.Errorf("the review wait = %+v, want a detail that names the PR", u.Gate)
 	}
 }
 
@@ -163,7 +232,70 @@ func TestHeadCheckStopsWhenTheWorkingTreeHasUnpushedCommits(t *testing.T) {
 		t.Fatalf("state = %s (%s), want failed", d.State, d.Summary)
 	}
 	b, _ := os.ReadFile(filepath.Join(runsDir(f.ws), id, "logs", "head-check.1.stderr"))
-	if !strings.Contains(string(b), "not pushed") && !strings.Contains(string(b), "push") {
-		t.Errorf("head-check stderr = %q", b)
+	if !strings.Contains(string(b), "is not behind the PR head") || !strings.Contains(string(b), "not pushed") {
+		t.Errorf("head-check stderr = %q, want the unpushed-commits reason", b)
+	}
+}
+
+// 品質ゲートを省く 4 行の上書き（head-check.moved: publish を含む）と同じ遷移の定義では、head が動いても quality は回らず、
+// publish（既存の PR なので updated）→ ci → レビュー待ちへ進む。flow start は上書きを重ねないので、組み込みの定義を複製し、
+// head-check の moved の行き先だけを publish にした、ワークスペースの定義で確かめる。
+func TestHeadCheckMovedGoesToPublishWhenTheDefinitionSkipsQuality(t *testing.T) {
+	f := newFixture(t, "5.3.0")
+	root := "assets/files/workflows"
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, _ := filepath.Rel(root, p)
+		if strings.HasPrefix(rel, "scripts"+string(filepath.Separator)) || strings.HasPrefix(rel, "schemas"+string(filepath.Separator)) {
+			return nil // 出力の型とつなぎのスクリプトは、ワークスペースに置かず、組み込みのものを名前で指す
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		if rel == "ticket.yaml" {
+			s := strings.Replace(string(b), "id: ticket\n", "id: ticket-nq\n", 1)
+			from := "      moved:   quality "
+			if !strings.Contains(s, from) {
+				t.Fatal("ticket.yaml has no head-check.moved line")
+			}
+			s = strings.Replace(s, from, "      moved:   publish ", 1)
+			rel, b = "ticket-nq.yaml", []byte(s)
+		}
+		writeFile(t, filepath.Join(FlowsDir(f.ws), rel), string(b), 0o644)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, out, errb := f.env()
+	if code := Start(env, StartOptions{Name: "ticket-nq", PermissionMode: "auto", DelegatedRun: "R-nq", Inputs: []string{"issue=42"}}); code != ExitOK {
+		t.Fatalf("start exit %d\n%s", code, errb)
+	}
+	d := decodeDoc(t, out.String())
+	if d.RunID == nil {
+		t.Fatalf("no run id: %+v", d)
+	}
+	id := *d.RunID
+	f.reviewWait(id)
+	moved := f.pushAsHuman("human.txt")
+	f.setPR("OPEN", moved, "")
+	f.respond(5, claudeStructured(map[string]any{"outcome": "no_change", "summary": "根拠を示した", "human_question": ""}, 0.5))
+	f.respondByResume(id)
+	f.reviewWait(id)
+
+	joined := strings.Join(f.lightEvents(id).all, " ")
+	for _, want := range []string{"head-check:moved→publish", "publish:updated→ci", "ci:green→review"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("transitions lack %q: %s", want, joined)
+		}
+	}
+	if n := f.qualityRuns(id); n != 1 {
+		t.Errorf("quality ran %d times, want 1 (the definition skips it after a head move)", n)
+	}
+	if got := git(t, f.load(id).Unit(mainUnit).ActiveWorkspace(), "rev-parse", "HEAD"); got != moved {
+		t.Errorf("the working tree is at %s, want the PR head %s", got, moved)
 	}
 }

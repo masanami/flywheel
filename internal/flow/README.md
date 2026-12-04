@@ -142,10 +142,12 @@ GitHub は、既定ブランチへ入ったときにだけ Issue を閉じる。
 
 6 本のフロー（`ticket`・`ticket-codex`・`ticket-codex-claude-review`・`ticket-light`・`ticket-light-codex`・`ticket-light-codex-claude-review`）に、同じ形のステップ `head-check`（`scripts/head-check.sh`・出力の型は `schemas/head-check.json`）を足した。
 
-- **入口**: `respond` の `no_change` と、`land-push` の `pushed`（取り込みのコミットを push した）は、レビュー待ちへ直接戻らず `head-check` を通る。`respond` の `pushed`（すでに `quality` へ進む）と、`land-push` の `unchanged`（head は変わらない）は変えない。
-- **比べるもの**: PR のいまの head（`gh pr view` の `headRefOid`）と、最後に PR へ出した head（`publish` の `head_sha`。`quality` を通したコミットを push したもの）。同じなら `current` でレビュー待ちへ戻り（余計に `quality` を回さない）、違えば `moved` で `quality` へ進む（`quality` → `publish`（既存の PR なので `updated`）→ `ci` → `review`）。
-- **作業ツリー**: `quality` は作業ツリーの HEAD を検査して記録するので、HEAD が PR の head と違えば、origin の作業ブランチを取って早送りしてから比べる。未コミットの変更・手元にだけあるコミット・枝分かれ・取っている間に head が動いたときは、強制せず、ステップの誤りで止まる（品質の根拠を黙って省かない）。
-- **上書き**: 品質ゲートを省く上書きを許す 3 本（`ticket`・`ticket-codex`・`ticket-codex-claude-review`）は、`head-check.moved` の候補 `quality`・`publish` を足した。`quality` を省くには、`e2e-route.no`・`e2e.pass`・`respond.pushed` に加えて、`head-check.moved` も `publish` へ付け替える（4 行そろえる）。3 行だけの上書きは、`head-check` の経路が `quality` を残すので、レビュー待ちの間に head が動いたときだけ `quality` が走る。簡略な 3 本は `overridable` を持たない（今までどおり）。
+- **入口**: `respond` の `no_change` は、レビュー待ちへ直接戻らず `head-check` を通る。`respond` の `pushed`（すでに `quality` へ進む）は変えない。`land-push` は変えない（`pushed`・`unchanged` とも、取り込みの説明を添えてレビュー待ちへ戻る）。`land` の goto の `interrupted: { fail: interrupted_after_land }` の印が効く区間（`land` から始まるラウンド）は、`land-push` の後のレビュー待ちで終わるまま。取り込みの push で動いた head は、レビュー待ちへ戻ったあと、完了の検証の差し戻しの `respond` が変更なしで返したときに `head-check` が `quality` へ進める（人の push の場合と同じ経路）。
+- **比べるもの**: PR のいまの head と、最後に PR へ出した head（`publish` の `head_sha`。`quality` を通したコミットを push したもの）。PR の head は、origin の作業ブランチの先頭を正本にする（`gh pr view` の `headRefOid` は、push の直後に古い先頭を返すことがあるので、origin の先頭と一致するまで 3 回まで読み直す。一致しなければ origin の先頭で続け、`detail` に書く）。同じなら `current` でレビュー待ちへ戻り（余計に `quality` を回さない）、違えば `moved` で `quality` へ進む（`quality` → `publish`（既存の PR なので `updated`）→ `ci` → `review`）。
+- **作業ツリー**: `quality` は作業ツリーの HEAD を検査して記録するので、HEAD が PR の head と違えば、origin の作業ブランチを取って早送りしてから比べる。未コミットの変更・detached HEAD・手元にだけあるコミット・枝分かれのときは、強制せず、ステップの誤りで止まる（品質の根拠を黙って省かない）。
+- **届かないとき**: origin の取得・`gh` の読み取りが 3 回試しても通らなければ、何も変えず `unavailable` で、理由を添えてレビュー待ちへ戻る（`land-sync` の `unavailable` と同じ。ステップの誤りにしない）。次にレビュー待ちを `respond` で再開したときに、もう一度確かめる。
+- **上書き**: 品質ゲートを省く上書きを許す 3 本（`ticket`・`ticket-codex`・`ticket-codex-claude-review`）は、`head-check.moved` の候補 `quality`・`publish` を足した。`quality` を省くには、`e2e-route.no`・`e2e.pass`・`respond.pushed` に加えて、`head-check.moved` も `publish` へ付け替える（4 行そろえる）。**4 行目が無い 3 行だけの上書きでは、`head-check` の経路が `quality` を残すので、レビュー待ちの間に head が動いたとき（`moved`）に `quality` が走る。品質ゲートの宣言（`.claude-harness/quality-gate.json`・ワークスペースの `quality-gates.yaml`）が無いリポジトリでは、`quality` が `undeclared` を返し、`quality_gate_undeclared` で実行が失敗で止まる。** 簡略な 3 本は `overridable` を持たない（今までどおり）。
+- **ワークスペースの定義**: スクリプト・出力の型は組み込みのものを名前で指す（定義の置き場に `scripts/`・`schemas/` は置けない）ので、ワークスペースの `ticket` 系の定義には、`head-check` ステップ（`run: head-check`・`output: schemas/head-check.json`）と、`respond.no_change` の行き先の変更だけを足せばよい。
 
 ### 予算の上限の関門（flywheel#1429）
 
