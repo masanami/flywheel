@@ -9,10 +9,15 @@ import (
 // #1520: 完了の検証（J5）の入力の「照合の結果」に、フローの品質ゲートの記録を、検証する版（PR の head）と照らして載せる。
 // intakeFixture の PR の head は prChecks の "abc123"。
 
-func qualityOut(flow string, gate *ContractQualityGate) ContractLaunchOutput {
+// qualityOut は、フロー flow（空なら外部の委譲先）の契約の出力。steps に品質ゲートのステップ（quality）があるのは withStep のとき。
+func qualityOut(flow string, gate *ContractQualityGate, withStep bool) ContractLaunchOutput {
 	out := intakeOut(intakeOptsWithLand, intakeArtsOK, intakeFactsMet)
 	if flow != "" {
 		out.Status.Flow = &flow
+		out.Status.Steps = []ContractStep{{Seq: 1, Step: "implement", Kind: "llm", Attempt: 1, State: "finished", StartedAt: "2026-12-01T00:00:00Z", ModelsUsed: []string{}}}
+		if withStep {
+			out.Status.Steps = append(out.Status.Steps, ContractStep{Seq: 2, Step: "quality", Kind: "command", Attempt: 1, State: "finished", StartedAt: "2026-12-01T00:01:00Z", ModelsUsed: []string{}})
+		}
 	}
 	out.Status.QualityGate = gate
 	return out
@@ -38,7 +43,7 @@ func j5InputAfter(t *testing.T, outs ...ContractLaunchOutput) string {
 
 func TestJ5Input_QualityGateMatchingTheHeadPassed(t *testing.T) {
 	t.Parallel()
-	in := j5InputAfter(t, qualityOut("quick-build", qualityGate("abc123", "pass", "pass", 0)))
+	in := j5InputAfter(t, qualityOut("quick-build", qualityGate("abc123", "pass", "pass", 0), true))
 	for _, want := range []string{"フローの品質ゲートの記録", "結果: pass", "abc123", "make gate-pr → pass（終了コード: 0）", "head と一致する", "品質ゲートは通った"} {
 		if !strings.Contains(in, want) {
 			t.Errorf("input lacks %q:\n%s", want, in)
@@ -54,7 +59,7 @@ func TestJ5Input_QualityGateMatchingTheHeadPassed(t *testing.T) {
 
 func TestJ5Input_QualityGateOfAnotherCommitIsNotEvidenceForTheHead(t *testing.T) {
 	t.Parallel()
-	in := j5InputAfter(t, qualityOut("quick-build", qualityGate("0ld9999", "pass", "pass", 0)))
+	in := j5InputAfter(t, qualityOut("quick-build", qualityGate("0ld9999", "pass", "pass", 0), true))
 	for _, want := range []string{"0ld9999", "head（abc123）と一致しない", "走っていないものとして扱う"} {
 		if !strings.Contains(in, want) {
 			t.Errorf("input lacks %q:\n%s", want, in)
@@ -67,7 +72,7 @@ func TestJ5Input_QualityGateOfAnotherCommitIsNotEvidenceForTheHead(t *testing.T)
 
 func TestJ5Input_QualityGateFailedOnTheHeadIsShown(t *testing.T) {
 	t.Parallel()
-	in := j5InputAfter(t, qualityOut("quick-build", qualityGate("abc123", "fail", "fail", 2)))
+	in := j5InputAfter(t, qualityOut("quick-build", qualityGate("abc123", "fail", "fail", 2), true))
 	for _, want := range []string{"結果: fail", "make gate-pr → fail（終了コード: 2）", "品質ゲートは落ちた"} {
 		if !strings.Contains(in, want) {
 			t.Errorf("input lacks %q:\n%s", want, in)
@@ -78,23 +83,46 @@ func TestJ5Input_QualityGateFailedOnTheHeadIsShown(t *testing.T) {
 func TestJ5Input_QualityGateUndeclaredIsNotAPass(t *testing.T) {
 	t.Parallel()
 	g := &ContractQualityGate{Attempt: 1, Base: "main", CommitSHA: "abc123", Result: "undeclared", Commands: []ContractGateCommand{}}
-	in := j5InputAfter(t, qualityOut("quick-build", g))
+	in := j5InputAfter(t, qualityOut("quick-build", g, true))
 	if !strings.Contains(in, "宣言されていないか走らなかった（undeclared）") || strings.Contains(in, "品質ゲートは通った") {
 		t.Errorf("undeclared must not read as passed:\n%s", in)
 	}
 }
 
-func TestJ5Input_FlowWithoutAQualityRecordSaysTheGateIsNotRecorded(t *testing.T) {
+func TestJ5Input_QualityStepWithoutARecordSaysTheGateIsNotRecorded(t *testing.T) {
 	t.Parallel()
-	in := j5InputAfter(t, qualityOut("quick-build", nil))
-	if !strings.Contains(in, "品質ゲートのステップ（quality）の結果は、まだ記録されていない") {
-		t.Errorf("input lacks the not-recorded note:\n%s", in)
+	in := j5InputAfter(t, qualityOut("quick-build", nil, true))
+	for _, want := range []string{"結果はまだ記録されていない", "走っていないものとして扱う"} {
+		if !strings.Contains(in, want) {
+			t.Errorf("input lacks %q:\n%s", want, in)
+		}
+	}
+}
+
+// quality を回さない作りのフロー（省いた・別の名前・まだそこへ進んでいない）は、区画に何も足さない（満たす道を塞がない）。
+func TestJ5Input_FlowWithoutAQualityStepAddsNothing(t *testing.T) {
+	t.Parallel()
+	in := j5InputAfter(t, qualityOut("quick-build", nil, false))
+	if strings.Contains(in, "フローの品質ゲートの記録") || strings.Contains(in, "走っていないものとして扱う") {
+		t.Errorf("a flow without the quality step must add nothing:\n%s", in)
+	}
+}
+
+// 課題の単位の確かめ（上げる依頼）では、タスクの品質ゲートの記録も、上げる依頼の記録も区画に載せない。
+func TestChallengeCheck_NoQualityGateSection(t *testing.T) {
+	t.Parallel()
+	f := newChkFixture(t)
+	f.sqlExec(t, `UPDATE contract_run SET quality_gate = '{"attempt":1,"base":"main","checks":[],"commands":[],"commit_sha":"abc123","result":"pass"}'`)
+	f.sqlExec(t, `INSERT INTO contract_run_step (contract_run_id, seq, step, kind, attempt, state, started_at, models_used) SELECT id, 1, 'quality', 'command', 1, 'finished', '2026-12-01T00:00:00Z', '[]' FROM contract_run`)
+	f.verify(t)
+	if in := f.lastInput(t); !strings.Contains(in, j5ChallengeCheckNote) || strings.Contains(in, "フローの品質ゲートの記録") {
+		t.Errorf("the challenge-level check must not carry the record:\n%s", in)
 	}
 }
 
 func TestJ5Input_NonFlowDelegateHasNoQualityGateRecord(t *testing.T) {
 	t.Parallel()
-	in := j5InputAfter(t, qualityOut("", nil))
+	in := j5InputAfter(t, qualityOut("", nil, false))
 	if strings.Contains(in, "フローの品質ゲートの記録") {
 		t.Errorf("a non-flow delegate must not get the record:\n%s", in)
 	}
@@ -104,14 +132,14 @@ func TestJ5Input_NonFlowDelegateHasNoQualityGateRecord(t *testing.T) {
 func TestJ5Input_QualityGateRecordSurvivesAReadWithoutItAndIsReplacedByANewOne(t *testing.T) {
 	t.Parallel()
 	in := j5InputAfter(t,
-		qualityOut("quick-build", qualityGate("0ld9999", "pass", "pass", 0)),
-		qualityOut("quick-build", nil))
+		qualityOut("quick-build", qualityGate("0ld9999", "pass", "pass", 0), true),
+		qualityOut("quick-build", nil, true))
 	if !strings.Contains(in, "0ld9999") {
 		t.Errorf("the last record was lost:\n%s", in)
 	}
 	in = j5InputAfter(t,
-		qualityOut("quick-build", qualityGate("0ld9999", "pass", "pass", 0)),
-		qualityOut("quick-build", qualityGate("abc123", "pass", "pass", 0)))
+		qualityOut("quick-build", qualityGate("0ld9999", "pass", "pass", 0), true),
+		qualityOut("quick-build", qualityGate("abc123", "pass", "pass", 0), true))
 	if strings.Contains(in, "0ld9999") || !strings.Contains(in, "品質ゲートは通った") {
 		t.Errorf("the record was not replaced:\n%s", in)
 	}
@@ -119,7 +147,7 @@ func TestJ5Input_QualityGateRecordSurvivesAReadWithoutItAndIsReplacedByANewOne(t
 
 func TestFormatQualityGateSection_HeadMissingAndCommitMatching(t *testing.T) {
 	t.Parallel()
-	rec := &j5QualityRecord{Flow: "f", Gate: qualityGate("abcdef1234567890", "pass", "pass", 0)}
+	rec := &j5QualityRecord{HasStep: true, Gate: qualityGate("abcdef1234567890", "pass", "pass", 0)}
 	if got := formatQualityGateSection(rec, nil); !strings.Contains(got, "確かめられない") {
 		t.Errorf("no PR: %s", got)
 	}
@@ -133,7 +161,7 @@ func TestFormatQualityGateSection_HeadMissingAndCommitMatching(t *testing.T) {
 	if got := formatQualityGateSection(nil, nil); got != "" {
 		t.Errorf("nil record: %q", got)
 	}
-	if got := formatQualityGateSection(&j5QualityRecord{}, nil); got != "" {
+	if got := formatQualityGateSection(&j5QualityRecord{HasStep: false}, nil); got != "" {
 		t.Errorf("no flow and no gate: %q", got)
 	}
 }
@@ -143,7 +171,7 @@ func TestLoadJ5QualityRecord_NoTaskIsNoRecord(t *testing.T) {
 	t.Parallel()
 	f := newIntakeFixture(t, requiredSelfReviewJSON)
 	err := f.s.db.Read(t.Context(), func(tx *sql.Tx) error {
-		rec, err := loadJ5QualityRecord(t.Context(), tx, 1, nil, false)
+		rec, err := loadJ5QualityRecord(t.Context(), tx, 1, nil)
 		if err != nil || rec != nil {
 			t.Errorf("rec = %+v, err = %v, want nil, nil", rec, err)
 		}
@@ -151,5 +179,26 @@ func TestLoadJ5QualityRecord_NoTaskIsNoRecord(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// 一致した PR が複数の PR のうちのどれかを、区画に書く。ゲートごとの結果（runner の形）と、コマンドの内訳が無いときの書き方。
+func TestFormatQualityGateSection_MatchedPRAndChecks(t *testing.T) {
+	t.Parallel()
+	g := &ContractQualityGate{Result: "pass", CommitSHA: "abcdef1234567890", Commands: []ContractGateCommand{},
+		Checks: []ContractGateCheck{{Name: "lint", Status: "pass"}, {Name: "test", Status: "pass"}}}
+	got := formatQualityGateSection(&j5QualityRecord{HasStep: true, Gate: g}, []UpstreamPullRequestChecks{
+		{URL: "https://example.test/pr/1", HeadSHA: "1111111"}, {URL: "https://example.test/pr/2", HeadSHA: "abcdef1234567890"}})
+	for _, want := range []string{"（https://example.test/pr/2）", "ゲートごとの結果: lint: pass、test: pass"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "コマンドの内訳") {
+		t.Errorf("checks present, so no 'no breakdown' note:\n%s", got)
+	}
+	g.Checks = []ContractGateCheck{}
+	if got := formatQualityGateSection(&j5QualityRecord{HasStep: true, Gate: g}, nil); !strings.Contains(got, "コマンドの内訳: この記録には無い") {
+		t.Errorf("no breakdown note:\n%s", got)
 	}
 }

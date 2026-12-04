@@ -67,11 +67,12 @@ const qualityStepID = "quality"
 
 // contractQualityGate は契約の quality_gate: 品質ゲートのステップの出力（scripts/quality-gate.sh の出力。型は
 // schemas/quality-gate.json）のうち、完了の確かめに要る欄。自己申告ではなく、ステップが記録した値をそのまま写す。
-// Result は pass | fail | undeclared、CommitSHA は品質ゲートを回したコミット、Commands は回したコマンド（無ければ []）。
+// Result は pass | fail | undeclared、CommitSHA は品質ゲートを回したコミット、Commands は回したコマンド、Checks は検査の runner が返したゲートごとの結果（どちらも無ければ []）。
 // Attempt はそのステップの実行の回数（記録の attempt）。
 type contractQualityGate struct {
 	Attempt   int                   `json:"attempt"`
 	Base      string                `json:"base"`
+	Checks    []contractGateCheck   `json:"checks"`
 	Commands  []contractGateCommand `json:"commands"`
 	CommitSHA string                `json:"commit_sha"`
 	Result    string                `json:"result"`
@@ -84,31 +85,37 @@ type contractGateCommand struct {
 	Status   string   `json:"status"`
 }
 
-// qualityGateOf は単位 main の全ラウンドから、品質ゲートのステップが最後に出力を返した実行を探し、契約の形へ写す。
-// 出力が無い・result か commit_sha が文字列でない実行は読み飛ばす（途中の失敗の記録を、ゲートの結果にしない）。見つからなければ nil。
+// contractGateCheck は quality_gate.checks の要素: ゲートの名前（lint・typecheck・test など）と結果（pass | fail | skip）。
+// 既定の検査の runner（quality-check-runner.sh）は、コマンドの一覧でなく、ゲートごとの結果を返す。
+type contractGateCheck struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+}
+
+// qualityGateOf は単位 main の全ラウンドから、品質ゲートのステップが最後に終わった実行を探し、その出力を契約の形へ写す。
+// 最後の実行の出力が読めない（出力が無い・result か commit_sha が文字列でない）ときは、前の実行へ遡らず nil（古い版の結果を、
+// 最後の版の結果として出さない）。実行がまだ終わっていなければ、その実行は数えない。見つからなければ nil。
 func qualityGateOf(st *runstate.State) *contractQualityGate {
 	u := st.Unit(mainUnit)
 	if u == nil {
 		return nil
 	}
-	var runs []*runstate.StepExecution
+	var last *runstate.StepExecution
 	for _, r := range u.Rounds {
 		for _, x := range r.Steps {
-			if x.Step == qualityStepID && x.FinishedAt != "" && len(x.Output) > 0 {
-				runs = append(runs, x)
+			if x.Step == qualityStepID && x.FinishedAt != "" && (last == nil || x.Seq > last.Seq) {
+				last = x
 			}
 		}
 	}
-	sort.SliceStable(runs, func(i, j int) bool { return runs[i].Seq > runs[j].Seq })
-	for _, x := range runs {
-		if g := decodeQualityGate(x); g != nil {
-			return g
-		}
+	if last == nil || len(last.Output) == 0 {
+		return nil
 	}
-	return nil
+	return decodeQualityGate(last)
 }
 
 // decodeQualityGate は品質ゲートのステップの 1 回の実行の出力を契約の形へ写す。result と commit_sha が空でない文字列でなければ nil。
+// gates は、コマンドの一覧（commands）か、runner のゲートごとの結果（gates.gates の名前 → status）を読む。
 func decodeQualityGate(x *runstate.StepExecution) *contractQualityGate {
 	var o struct {
 		Result    *string `json:"result"`
@@ -120,12 +127,14 @@ func decodeQualityGate(x *runstate.StepExecution) *contractQualityGate {
 				Status   string   `json:"status"`
 				ExitCode *int     `json:"exit_code"`
 			} `json:"commands"`
+			Gates map[string]json.RawMessage `json:"gates"`
 		} `json:"gates"`
 	}
 	if json.Unmarshal(x.Output, &o) != nil || o.Result == nil || o.CommitSHA == nil || *o.Result == "" || *o.CommitSHA == "" {
 		return nil
 	}
-	g := &contractQualityGate{Attempt: x.Attempt, Base: o.Base, CommitSHA: *o.CommitSHA, Result: *o.Result, Commands: []contractGateCommand{}}
+	g := &contractQualityGate{Attempt: x.Attempt, Base: o.Base, CommitSHA: *o.CommitSHA, Result: *o.Result,
+		Commands: []contractGateCommand{}, Checks: []contractGateCheck{}}
 	if o.Gates != nil {
 		for _, c := range o.Gates.Commands {
 			argv := c.Argv
@@ -133,6 +142,19 @@ func decodeQualityGate(x *runstate.StepExecution) *contractQualityGate {
 				argv = []string{}
 			}
 			g.Commands = append(g.Commands, contractGateCommand{Argv: argv, ExitCode: c.ExitCode, Status: c.Status})
+		}
+		names := make([]string, 0, len(o.Gates.Gates))
+		for n := range o.Gates.Gates {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		for _, n := range names {
+			var one struct {
+				Status string `json:"status"`
+			}
+			if json.Unmarshal(o.Gates.Gates[n], &one) == nil && one.Status != "" {
+				g.Checks = append(g.Checks, contractGateCheck{Name: n, Status: one.Status})
+			}
 		}
 	}
 	return g

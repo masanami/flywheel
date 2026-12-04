@@ -137,9 +137,16 @@ type ContractStatus struct {
 type ContractQualityGate struct {
 	Attempt   int                   `json:"attempt"`
 	Base      string                `json:"base"`
+	Checks    []ContractGateCheck   `json:"checks"`
 	Commands  []ContractGateCommand `json:"commands"`
 	CommitSHA string                `json:"commit_sha"`
 	Result    string                `json:"result"`
+}
+
+// ContractGateCheck は ContractQualityGate.Checks の要素（検査の runner が返したゲートの名前と結果 pass | fail | skip）。
+type ContractGateCheck struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
 }
 
 // ContractGateCommand は ContractQualityGate.Commands の要素（回したコマンドの引数・結果・終了コード〔無ければ nil〕）。

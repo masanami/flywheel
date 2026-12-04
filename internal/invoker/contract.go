@@ -138,6 +138,9 @@ func decodeQualityGate(raw json.RawMessage) *core.ContractQualityGate {
 	if g.Commands == nil {
 		g.Commands = []core.ContractGateCommand{}
 	}
+	if g.Checks == nil {
+		g.Checks = []core.ContractGateCheck{}
+	}
 	return &g
 }
 

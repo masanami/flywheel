@@ -500,6 +500,10 @@ func TestContractCommand_QualityGateIsNormalized(t *testing.T) {
 			t.Errorf("%s: result %s status %+v, want succeeded without quality_gate", name, got.Result, got.Status)
 		}
 	}
+	got = statusWithSteps(t, `"quality_gate": {"result": "fail", "commit_sha": "abc123", "checks": [{"name": "lint", "status": "pass"}]}`)
+	if got.Status == nil || got.Status.QualityGate == nil || len(got.Status.QualityGate.Checks) != 1 || got.Status.QualityGate.Checks[0].Name != "lint" || got.Status.QualityGate.Checks[0].Status != "pass" {
+		t.Errorf("checks = %+v", got.Status)
+	}
 	// commands が無い・null は空として読む。
 	got = statusWithSteps(t, `"quality_gate": {"result": "fail", "commit_sha": "abc123"}`)
 	if got.Status == nil || got.Status.QualityGate == nil || got.Status.QualityGate.Commands == nil || len(got.Status.QualityGate.Commands) != 0 {

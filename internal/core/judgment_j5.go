@@ -411,7 +411,7 @@ type j5Context struct {
 	SplitConditions []string
 	// ChallengeScope は、統合先を使う、検証中の課題の課題の単位の確かめのときの、確かめの入力（無ければ nil）。
 	ChallengeScope *j5ChallengeScope
-	// Quality は検証する委譲の契約の実行の、フローの品質ゲートの記録（フローの実行でなければ、記録が無ければ nil）。
+	// Quality は検証するタスクの契約の実行の、フローの品質ゲートの記録（課題の単位の確かめ・タスクが無いとき・実行が無いときは nil）。
 	Quality *j5QualityRecord
 	// ArtifactDescriptionRead は、成果物の説明文（PR の本文）を 1 件でも取得できたか（form: cli の委譲の報告の出どころを決める）。
 	ArtifactDescriptionRead bool
@@ -483,7 +483,7 @@ func (s *Store) loadJ5ContextFor(ctx context.Context, ch Challenge, taskID *int6
 		} else if vc.Facts, err = loadTaskContractFacts(ctx, tx, cid, vc.Task); err != nil {
 			return err
 		}
-		if vc.Quality, err = loadJ5QualityRecord(ctx, tx, cid, vc.Task, vc.ChallengeScope != nil); err != nil {
+		if vc.Quality, err = loadJ5QualityRecord(ctx, tx, cid, vc.Task); err != nil {
 			return err
 		}
 		var lastID int64

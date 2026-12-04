@@ -472,16 +472,48 @@ func TestContractQualityGateKeepsAFailedResult(t *testing.T) { // #1520
 	}
 }
 
-func TestContractQualityGateSkipsRunsWithoutAUsableOutput(t *testing.T) { // #1520
+// 最後に終わった実行の出力が読めないときは、前の実行へ遡らない（古い版の結果を、最後の版の結果として出さない）。
+func TestContractQualityGateDoesNotFallBackToAnEarlierRunWhenTheLastIsUnreadable(t *testing.T) { // #1520
 	l := newEvlog(t, "quality")
 	l.start("quality", 1)
 	l.finish(runstate.StepFinished{Step: "quality", Attempt: 1, Outcome: "pass", Output: qualityOutput("pass", "aaa111", "pass", 0)})
 	l.goTo("quality", "quality")
 	l.start("quality", 2)
 	l.finish(runstate.StepFinished{Step: "quality", Attempt: 2, Outcome: "error", Output: json.RawMessage(`{"result":7}`)})
+	if g := l.doc().QualityGate; g != nil {
+		t.Fatalf("quality_gate = %+v, want none", g)
+	}
+}
+
+// まだ終わっていない実行は数えず、前の終わった実行の記録を出す。
+func TestContractQualityGateIgnoresARunThatHasNotFinished(t *testing.T) { // #1520
+	l := newEvlog(t, "quality")
+	l.start("quality", 1)
+	l.finish(runstate.StepFinished{Step: "quality", Attempt: 1, Outcome: "pass", Output: qualityOutput("pass", "aaa111", "pass", 0)})
+	l.goTo("quality", "quality")
+	l.start("quality", 2)
+	if g := l.doc().QualityGate; g == nil || g.CommitSHA != "aaa111" {
+		t.Fatalf("quality_gate = %+v", g)
+	}
+}
+
+// 既定の検査の runner は、コマンドの一覧でなく、ゲートごとの結果（gates.gates）を返す。名前の辞書順に写す。
+func TestContractQualityGateCarriesTheRunnersPerGateResults(t *testing.T) { // #1520
+	l := newEvlog(t, "quality")
+	l.start("quality", 1)
+	out := json.RawMessage(`{"result":"fail","commit_sha":"aaa111","base":"main","declaration":{"path":"p","ref":"r","commit":"","sha256":"x"},` +
+		`"gates":{"result":"fail","auto_fix":false,"gates":{"test":{"status":"fail","passed":1,"failed":2,"skipped":0},"lint":{"status":"pass","errors":0,"warnings":0},"typecheck":{"status":"skip"}}},` +
+		`"failure_excerpt":"x","message":""}`)
+	l.finish(runstate.StepFinished{Step: "quality", Attempt: 1, Outcome: "fail", Output: out})
 	g := l.doc().QualityGate
-	if g == nil || g.CommitSHA != "aaa111" {
-		t.Fatalf("quality_gate = %+v, want the earlier usable run", g)
+	if g == nil || len(g.Commands) != 0 || len(g.Checks) != 3 {
+		t.Fatalf("quality_gate = %+v", g)
+	}
+	want := []contractGateCheck{{"lint", "pass"}, {"test", "fail"}, {"typecheck", "skip"}}
+	for i, c := range want {
+		if g.Checks[i] != c {
+			t.Errorf("checks[%d] = %+v, want %+v", i, g.Checks[i], c)
+		}
 	}
 }
 
