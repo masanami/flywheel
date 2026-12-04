@@ -276,7 +276,7 @@ steps:
     contract_kind: review                           # 接続契約で review（レビュー待ち）として見せる（受け付けを宣言した呼び出し元だけ。§5.6.1・#372）
     refresh: pr-head                                # 待っている間に外から push されても、status が PR の先頭を取り直す（契約の commit が新しい先頭になる。§5.6.2）
     on:
-      respond: { goto: respond, with: { note: $gate.note }, note: optional }   # #377: 添え書き（差し戻しの理由）を respond へ。無ければ空文字
+      respond: { goto: respond, with: { note: $gate.note, note_source: review }, note: optional }   # #377: 添え書き（差し戻しの理由）を respond へ。無ければ空文字。note_source は添え書きの出どころの印（review＝レビュー待ち）
       ready: merge-route                            # 変えない（land とは別の道）
       land: { goto: land, with: { approved_ref: $gate.approved_ref }, interrupted: { fail: interrupted_after_land } }   # 入れ終えるかレビュー待ちへ戻るまで、runner が落ちても別の待ちへ移らない（失敗で終える）
 
@@ -338,7 +338,7 @@ steps:
     model: $models.main
     effort: $efforts.main
     session: new
-    with: { pr: $steps.publish.pr_number, note: $edge.note }   # note は review・review-human の resume の添え書き（#377。無ければ空文字）
+    with: { pr: $steps.publish.pr_number, note: $edge.note, note_source: $edge.note_source }   # note は review・review-human の resume の添え書き（#377。無ければ空文字）。note_source は出どころ（review / human）
     output: schemas/respond-result.json
     budget_usd: 8
     timeout: 60m
@@ -358,7 +358,7 @@ steps:
       報告が表示されない場合は実行記録を確認し、判断に必要な情報がそろうまでは続行しないでください。
     inputs: [respond, abort]
     on:
-      respond: { goto: respond, with: { note: $gate.note }, note: optional }   # #377: 人の判断・マージできなかった理由の添え書きも respond へ
+      respond: { goto: respond, with: { note: $gate.note, note_source: human }, note: optional }   # #377: 人の判断・マージできなかった理由の添え書きも respond へ。note_source: human＝人の判断待ちの添え書き（全体が人の指示）
       abort: { fail: aborted_by_human }
 
   merge-route:
