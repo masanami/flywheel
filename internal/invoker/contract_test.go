@@ -474,3 +474,39 @@ func TestContractCommand_DefinitionIsNormalized(t *testing.T) {
 		}
 	}
 }
+
+// quality_gate は任意（フローの品質ゲートの記録）。result と commit_sha が空でない文字列なら写し、無い・null・形が合わないときは
+// 無いものとして扱い、出力の全体は読む（#1520）。
+func TestContractCommand_QualityGateIsNormalized(t *testing.T) {
+	got := statusWithSteps(t, `"quality_gate": {"attempt": 2, "base": "main", "result": "pass", "commit_sha": "abc123", `+
+		`"commands": [{"argv": ["make", "gate-pr"], "status": "pass", "exit_code": 0}]}`)
+	g := (*core.ContractQualityGate)(nil)
+	if got.Status != nil {
+		g = got.Status.QualityGate
+	}
+	if got.Result != core.RunResultSucceeded || g == nil || g.Result != "pass" || g.CommitSHA != "abc123" || g.Attempt != 2 || g.Base != "main" ||
+		len(g.Commands) != 1 || strings.Join(g.Commands[0].Argv, " ") != "make gate-pr" || g.Commands[0].Status != "pass" ||
+		g.Commands[0].ExitCode == nil || *g.Commands[0].ExitCode != 0 {
+		t.Fatalf("got = %+v", got.Status)
+	}
+	for name, extra := range map[string]string{
+		"absent": `"x": 1`, "null": `"quality_gate": null`, "not an object": `"quality_gate": "pass"`,
+		"result missing": `"quality_gate": {"commit_sha": "abc123"}`, "sha empty": `"quality_gate": {"result": "pass", "commit_sha": ""}`,
+		"result not a string": `"quality_gate": {"result": 1, "commit_sha": "abc123"}`,
+		"commands malformed":  `"quality_gate": {"result": "pass", "commit_sha": "abc123", "commands": "make"}`,
+	} {
+		got := statusWithSteps(t, extra)
+		if got.Result != core.RunResultSucceeded || got.Status == nil || got.Status.QualityGate != nil {
+			t.Errorf("%s: result %s status %+v, want succeeded without quality_gate", name, got.Result, got.Status)
+		}
+	}
+	got = statusWithSteps(t, `"quality_gate": {"result": "fail", "commit_sha": "abc123", "checks": [{"name": "lint", "status": "pass"}]}`)
+	if got.Status == nil || got.Status.QualityGate == nil || len(got.Status.QualityGate.Checks) != 1 || got.Status.QualityGate.Checks[0].Name != "lint" || got.Status.QualityGate.Checks[0].Status != "pass" {
+		t.Errorf("checks = %+v", got.Status)
+	}
+	// commands が無い・null は空として読む。
+	got = statusWithSteps(t, `"quality_gate": {"result": "fail", "commit_sha": "abc123"}`)
+	if got.Status == nil || got.Status.QualityGate == nil || got.Status.QualityGate.Commands == nil || len(got.Status.QualityGate.Commands) != 0 {
+		t.Errorf("commands = %+v, want empty non-nil", got.Status)
+	}
+}

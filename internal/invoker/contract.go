@@ -40,6 +40,8 @@ type rawContractStatus struct {
 	Steps json.RawMessage `json:"steps"`
 	// definition は任意（source・sha256 の 2 つの文字列）。形が合わなければ無いものとして扱い、出力の全体は malformed にしない。
 	Definition json.RawMessage `json:"definition"`
+	// quality_gate は任意（フローの品質ゲートの記録）。形が合わなければ無いものとして扱い、出力の全体は malformed にしない。
+	QualityGate json.RawMessage `json:"quality_gate"`
 }
 
 // decodeContractStatus は標準出力を core.ContractStatus へ正規化する。単一の JSON オブジェクトとして
@@ -96,6 +98,7 @@ func decodeContractStatus(stdout []byte) (*core.ContractStatus, bool) {
 	}
 	st.Steps = decodeSteps(raw.Steps)
 	st.Definition = decodeDefinition(raw.Definition)
+	st.QualityGate = decodeQualityGate(raw.QualityGate)
 	if !isJSONNull(raw.CostUSD) {
 		v, ok := decodeNumber(raw.CostUSD)
 		if !ok {
@@ -120,6 +123,25 @@ func decodeDefinition(raw json.RawMessage) *core.ContractDefinition {
 		return nil
 	}
 	return &core.ContractDefinition{Source: *d.Source, SHA256: *d.SHA256}
+}
+
+// decodeQualityGate は quality_gate を読む。無い・null・オブジェクトでない・result か commit_sha が空でない文字列でない・
+// commands の要素の型が合わないときは nil（完了の確かめは、記録が無いものとして扱う）。commands が無い・null は空とする。
+func decodeQualityGate(raw json.RawMessage) *core.ContractQualityGate {
+	if isJSONNull(raw) {
+		return nil
+	}
+	var g core.ContractQualityGate
+	if err := json.Unmarshal(raw, &g); err != nil || g.Result == "" || g.CommitSHA == "" {
+		return nil
+	}
+	if g.Commands == nil {
+		g.Commands = []core.ContractGateCommand{}
+	}
+	if g.Checks == nil {
+		g.Checks = []core.ContractGateCheck{}
+	}
+	return &g
 }
 
 // Start は core.ContractClient の実装（契約の start）。
