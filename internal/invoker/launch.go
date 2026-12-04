@@ -169,6 +169,25 @@ func buildJudgmentStdin(in core.JudgmentLaunchInput) ([]byte, error) {
 	return BuildStdin(instructions, sections), nil
 }
 
+// codexToolNote は、Codex で呼ぶ判断点の標準入力の先頭へ付ける、実行環境の注記。指示文は「読み取りの道具」と書くが、
+// Codex には Read・Grep・Glob という名前の道具も、読むための MCP のリソースも無い。この注記が無いと、Codex は存在しない道具を
+// MCP のリソースの一覧から探して見つからず、「道具が使えない」として何も調べずに終える。
+const codexToolNote = `【実行環境の注記】この判断点は読み取り専用の環境で動く。ワークスペースの文書・コードを読むには、作業ディレクトリ
+（ワークスペースの根）で、シェルの読み取りのコマンド（cat・sed -n・head・rg・grep・ls・find など）を実行する。Read・Grep・Glob という
+名前の道具や、読むための MCP のリソースは無いので、探さない。書き込み・ネットワーク・コマンドでの変更は拒否される。
+読むためのコマンドが拒否された・失敗したときは、その事実（何を読もうとして何が起きたか）を、出力の調べたこと・理由を書く欄に書く。
+
+`
+
+// buildCodexJudgmentStdin は buildJudgmentStdin の、Codex 向けの版（指示文の前に codexToolNote を付ける。指示文を持たない互換の経路では付けない）。
+func buildCodexJudgmentStdin(in core.JudgmentLaunchInput) ([]byte, error) {
+	body, err := buildJudgmentStdin(in)
+	if err != nil || len(in.Sections) == 0 {
+		return body, err
+	}
+	return append([]byte(codexToolNote), body...), nil
+}
+
 // saveRunArtifacts は runDir（.flywheel/runs/<run の ID>/）を作り、渡した
 // 標準入力・受け取った標準出力・標準エラーを保存する
 // （§invoker の共通の規則）。

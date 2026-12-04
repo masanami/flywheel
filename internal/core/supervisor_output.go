@@ -29,7 +29,20 @@ func inspectSupervisorOutput(run *RunJudgmentResult, offered []SupervisorHand) (
 	if err != nil {
 		return nil, &svOutputFlaw{Reason: fmt.Sprintf("スーパーバイザーの出力に不備があった（%v）", err), BadOutput: true}
 	}
+	if parsed.Hand == HandEscalate {
+		// オーナーへ上げる調べたことにだけ足す（ほかの手の findings は、委譲先へ返す回答の文にも入るため）。
+		parsed.Findings += svToolCallsNote(run.ToolCalls)
+	}
 	return parsed, nil
+}
+
+// svToolCallsNote は、実行基盤が数えた道具の呼び出しを、調べたこと（findings）の末尾へ足す 1 段落にする。判断点が「道具が使えなかった」と
+// 書いても、実際に何を呼んだかが記録に残り、調べずに上げたのか、呼んで失敗したのかを、あとから区別できる。数えない基盤（nil）では空。
+func svToolCallsNote(t *JudgmentToolCalls) string {
+	if t == nil {
+		return ""
+	}
+	return fmt.Sprintf("\n\n【実行基盤の計測】判断点が呼んだ道具: コマンドの実行 %d 件・それ以外 %d 件（失敗 %d 件・拒否 %d 件）。", t.Commands, t.Other, t.Failed, t.Declined)
 }
 
 // ChildQuestion は子の問い 1 件（スーパーバイザーが答える対象）。Options は選択肢の見出し（選択肢がある問いだけ。無ければ空）。

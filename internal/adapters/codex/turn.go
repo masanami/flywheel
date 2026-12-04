@@ -54,9 +54,11 @@ type TurnEvent struct {
 	Turn       Turn       `json:"turn"`
 	TokenUsage TokenUsage `json:"tokenUsage"`
 	Item       struct {
-		Type  string `json:"type"`
-		Text  string `json:"text"`
-		Phase string `json:"phase"`
+		Type     string `json:"type"`
+		Text     string `json:"text"`
+		Phase    string `json:"phase"`
+		Status   string `json:"status"`
+		ExitCode *int   `json:"exitCode"`
 	} `json:"item"`
 	ToModel string `json:"toModel"`
 }
@@ -144,6 +146,70 @@ type RunResult struct {
 	Estimate       *Estimate      `json:"estimate,omitempty"`
 	TurnCompleted  bool           `json:"turn_completed"`
 	BudgetExceeded bool           `json:"budget_exceeded"`
+	// Tools counts the tool calls the model made in this turn (types and outcomes only, never arguments or results).
+	// It is always set after a turn starts, so zero calls is distinguishable from "not measured".
+	Tools *ToolCalls `json:"tools,omitempty"`
+}
+
+// ToolCalls summarizes the tool calls of one turn. Commands are shell command executions, the only way a read-only
+// Codex thread can read or search workspace files; Other covers every other tool (MCP resource listing, web search, ...).
+// Failed counts calls that ended failed, with a non-zero exit code, or with an error; Declined counts calls the sandbox
+// or the approval policy refused.
+type ToolCalls struct {
+	Commands int `json:"commands"`
+	Other    int `json:"other"`
+	Failed   int `json:"failed"`
+	Declined int `json:"declined"`
+}
+
+// Total is the number of tool calls of every kind.
+func (t ToolCalls) Total() int { return t.Commands + t.Other }
+
+// toolItemTypes are the item types that are tool calls (the others are messages and reasoning).
+var toolItemTypes = map[string]bool{
+	"commandExecution": true, "fileChange": true, "mcpToolCall": true, "dynamicToolCall": true,
+	"collabToolCall": true, "webSearch": true, "imageView": true, "imageGeneration": true,
+}
+
+// toolItem decodes an item/completed event and reports whether it describes a tool call.
+func toolItem(m Message) (TurnEvent, bool) {
+	var ev TurnEvent
+	if m.Method != "item/completed" || json.Unmarshal(m.Params, &ev) != nil || !toolItemTypes[ev.Item.Type] {
+		return ev, false
+	}
+	return ev, true
+}
+
+// ToolTelemetry returns a copy of a completed tool call event reduced to its type and outcome. Arguments and results can
+// contain sensitive workspace data, so they are dropped.
+func ToolTelemetry(m Message) (Message, bool) {
+	ev, ok := toolItem(m)
+	if !ok {
+		return Message{}, false
+	}
+	item := map[string]any{"type": ev.Item.Type, "status": ev.Item.Status}
+	if ev.Item.ExitCode != nil {
+		item["exitCode"] = *ev.Item.ExitCode
+	}
+	params, err := json.Marshal(map[string]any{"threadId": ev.ThreadID, "turnId": ev.TurnID, "item": item})
+	if err != nil {
+		return Message{}, false
+	}
+	return Message{Method: m.Method, Params: params}, true
+}
+
+func (t *ToolCalls) add(ev TurnEvent) {
+	if ev.Item.Type == "commandExecution" {
+		t.Commands++
+	} else {
+		t.Other++
+	}
+	switch {
+	case ev.Item.Status == "declined":
+		t.Declined++
+	case ev.Item.Status == "failed" || (ev.Item.ExitCode != nil && *ev.Item.ExitCode != 0):
+		t.Failed++
+	}
 }
 
 // Run performs unattended structured work, preserving terminal status and accounting.
@@ -207,6 +273,7 @@ func (c *Client) Run(ctx context.Context, opt RunOptions) (RunResult, error) {
 		return r, err
 	}
 	r.Turn = turn
+	r.Tools = &ToolCalls{}
 	model := thread.Model
 	knownModel := model != "" && (thread.ServiceTier == nil || *thread.ServiceTier == "" || *thread.ServiceTier == "default" || *thread.ServiceTier == "standard")
 	activeCtx := ctx
@@ -282,6 +349,9 @@ func (c *Client) Run(ctx context.Context, opt RunOptions) (RunResult, error) {
 					go func() { stopResult <- c.Interrupt(interruptCtx, thread.Thread.ID, turn.ID) }()
 				}
 			case "item/completed":
+				if toolItemTypes[ev.Item.Type] {
+					r.Tools.add(ev)
+				}
 				if ev.Item.Type == "collabToolCall" {
 					// Child thread usage is not attributable to the root estimate.
 					knownModel = false

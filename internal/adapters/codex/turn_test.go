@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"strings"
 	"testing"
 	"time"
 )
@@ -98,5 +99,84 @@ read -r finish
 	r, err := c.Run(ctx, RunOptions{ThreadParams: ReadOnlyThreadParams(dir), Prompt: "read"})
 	if err != nil || r.Text != "ok" {
 		t.Fatalf("result %+v, %v", r, err)
+	}
+}
+
+// 道具の呼び出しは、種類と結果だけを数える（引数・結果の中身は持たない）。数えた結果は、0 件でも nil にならない。
+func TestRunCountsToolCallsByKindAndOutcome(t *testing.T) {
+	bin := fakeServer(t, `
+read -r init
+printf '%s\n' '{"id":1,"result":{}}'
+read -r initialized
+read -r start
+printf '%s\n' '{"id":2,"result":{"thread":{"id":"thread-1"},"model":"m"}}'
+read -r turn
+printf '%s\n' '{"id":3,"result":{"turn":{"id":"turn-1","status":"inProgress"}}}'
+printf '%s\n' '{"method":"item/completed","params":{"threadId":"thread-1","turnId":"turn-1","item":{"type":"mcpToolCall","status":"completed","tool":"list_mcp_resources","arguments":{}}}}'
+printf '%s\n' '{"method":"item/completed","params":{"threadId":"thread-1","turnId":"turn-1","item":{"type":"commandExecution","status":"completed","exitCode":0,"command":"cat secret.md","aggregatedOutput":"SECRET"}}}'
+printf '%s\n' '{"method":"item/completed","params":{"threadId":"thread-1","turnId":"turn-1","item":{"type":"commandExecution","status":"completed","exitCode":1,"command":"cat missing.md"}}}'
+printf '%s\n' '{"method":"item/completed","params":{"threadId":"thread-1","turnId":"turn-1","item":{"type":"commandExecution","status":"declined","command":"rm -rf x"}}}'
+printf '%s\n' '{"method":"item/completed","params":{"threadId":"thread-1","turnId":"turn-1","item":{"type":"reasoning"}}}'
+printf '%s\n' '{"method":"item/completed","params":{"threadId":"thread-1","turnId":"turn-1","item":{"type":"agentMessage","text":"{}","phase":"final_answer"}}}'
+printf '%s\n' '{"method":"turn/completed","params":{"threadId":"thread-1","turn":{"id":"turn-1","status":"completed"}}}'
+read -r finish
+`)
+	c, err := Start(bin, t.TempDir(), nil, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	var telemetry []Message
+	r, err := c.Run(ctx, RunOptions{Prompt: "output", Prices: PriceTable{}, OnEvent: func(m Message) error {
+		if tm, ok := ToolTelemetry(m); ok {
+			telemetry = append(telemetry, tm)
+		}
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (ToolCalls{Commands: 3, Other: 1, Failed: 1, Declined: 1}); r.Tools == nil || *r.Tools != want {
+		t.Fatalf("tools = %+v, want %+v", r.Tools, want)
+	}
+	if len(telemetry) != 4 {
+		t.Fatalf("tool telemetry events = %d, want 4 (reasoning and agent messages are not tool calls)", len(telemetry))
+	}
+	for _, m := range telemetry {
+		if s := string(m.Params); strings.Contains(s, "SECRET") || strings.Contains(s, "cat ") || strings.Contains(s, "rm -rf") {
+			t.Errorf("tool telemetry kept arguments or results: %s", s)
+		}
+	}
+	if s := string(telemetry[2].Params); !strings.Contains(s, `"exitCode":1`) {
+		t.Errorf("tool telemetry lost the exit code: %s", s)
+	}
+}
+
+// 道具を 1 回も呼ばなかったターンは、0 件を数えた結果（nil ではない）になる。「数えなかった」と区別するため。
+func TestRunReportsZeroToolCallsAsAMeasurement(t *testing.T) {
+	bin := fakeServer(t, `
+read -r init
+printf '%s\n' '{"id":1,"result":{}}'
+read -r initialized
+read -r start
+printf '%s\n' '{"id":2,"result":{"thread":{"id":"thread-1"},"model":"m"}}'
+read -r turn
+printf '%s\n' '{"id":3,"result":{"turn":{"id":"turn-1","status":"inProgress"}}}'
+printf '%s\n' '{"method":"item/completed","params":{"threadId":"thread-1","turnId":"turn-1","item":{"type":"agentMessage","text":"{}","phase":"final_answer"}}}'
+printf '%s\n' '{"method":"turn/completed","params":{"threadId":"thread-1","turn":{"id":"turn-1","status":"completed"}}}'
+read -r finish
+`)
+	c, err := Start(bin, t.TempDir(), nil, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	r, err := c.Run(ctx, RunOptions{Prompt: "output", Prices: PriceTable{}})
+	if err != nil || r.Tools == nil || r.Tools.Total() != 0 {
+		t.Fatalf("tools = %+v, %v; want a zero measurement", r.Tools, err)
 	}
 }
