@@ -53,6 +53,15 @@ jobs:
           TEST_JSON: ${{ runner.temp }}/go-test.json
         run: make check
 
+      # go test -json の元の出力を残す（要約は上位だけで、失敗の出力の全文はここにある）。
+      - name: Upload go test JSON
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-test-json
+          path: ${{ runner.temp }}/go-test.json
+          if-no-files-found: ignore
+
       # ブラウザの E2E（web/e2e。偽の API の mock モードで画面を操作し、レイアウトを実測する）。
       # make check には入れず、ここで別の手順として流す（flywheel#464 の完了条件が CI での通過を求めるため）。
       - name: Install Playwright Chromium

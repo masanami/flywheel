@@ -436,12 +436,12 @@ func TestOpenExisting_OpensAndPreservesDataWhenTheFileAlreadyExists(t *testing.T
 	path := filepath.Join(dir, "flywheel.db")
 
 	copyProdStore(t, path) // 最新の版まで適用済みのストアの複製（flywheel#1534）
-	created, err := Open(path, prodMigrations(t))
+	seeded, err := Open(path, prodMigrations(t))
 	if err != nil {
 		t.Fatalf("Open() setup error = %v", err)
 	}
-	insertChallenge(t, created, "t")
-	if err := created.Close(); err != nil {
+	insertChallenge(t, seeded, "t")
+	if err := seeded.Close(); err != nil {
 		t.Fatalf("close setup: %v", err)
 	}
 

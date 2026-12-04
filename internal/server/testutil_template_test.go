@@ -20,7 +20,7 @@ var initTemplate struct {
 	err  error
 }
 
-// copyInitTemplate は Init 済みのワークスペースの複製を dst（既存の空のディレクトリ）へ作る。
+// copyInitTemplate は Init 済みのワークスペースの複製を dst（既存のディレクトリ）へ作る。同じ名前のファイルがあれば上書きする（空でなくてもよい）。
 func copyInitTemplate(t *testing.T, dst string) {
 	t.Helper()
 	initTemplate.once.Do(func() {

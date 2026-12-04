@@ -129,9 +129,12 @@ func storeAtVersionLocked(t *testing.T, v int) []byte {
 // テストが「旧い版のストア」を用意するのに使う（旧い版までの適用を、テストごとにやり直さない）。
 func copyStoreAtVersion(t *testing.T, path string, version int) {
 	t.Helper()
-	versionTemplates.mu.Lock()
-	b := storeAtVersionLocked(t, version)
-	versionTemplates.mu.Unlock()
+	// t.Fatalf（runtime.Goexit）で抜けてもロックを返す（返さないと、ほかの試験が止まる）。
+	b := func() []byte {
+		versionTemplates.mu.Lock()
+		defer versionTemplates.mu.Unlock()
+		return storeAtVersionLocked(t, version)
+	}()
 	if err := os.WriteFile(path, b, 0o644); err != nil {
 		t.Fatalf("copy version template v%d: %v", version, err)
 	}
