@@ -116,6 +116,29 @@ func TestFenceHookBlocksMergeAndDefaultBranchPush(t *testing.T) {
 		"source <(cat <<'EOF'\ngit push origin main\nEOF\n)",
 		// 二重引用符の中のバッククォートは外側のシェルが実行する。
 		"bash -lc \"git commit -F - <<'EOF'\n`gh pr merge 3`\nEOF\"",
+		// 二重引用符の中のコマンド置換（見逃しの確かめ）。
+		`echo "$(git push origin main)"`,
+		`out="$(git push origin main 2>&1)"`,
+		`echo "a $(gh pr merge 3) b"`,
+		`git commit -m "x" "$(git push origin main)"`,
+		"echo \"a `git push origin main`\"",
+		`echo "$(echo "$(git push origin main)")"`,
+		// 置換の中の引用符は、二重引用符の終わりとして数えない。
+		`echo "$(echo "a"; git push origin main)"`,
+		`echo "$(echo ")"; git push origin main)"`,
+		`echo "$(echo 'a"b'; gh pr merge 3)"`,
+		`echo "$(echo \"a\"; git push origin main)"`,
+		`x="$(true "y"; gh pr merge 3)" && echo ok`,
+		// 置換の中のヒアドキュメントの本文のアポストロフィで、引用符の読みが崩れない。
+		"echo \"$(cat <<'EOF'\ndon't\nEOF\n)\"; git push origin main",
+		// 逃がしたものの隣の、逃がしていない置換は実行される。
+		"echo \"\\`x\\` $(gh pr merge 3)\"",
+		`echo "\$x $(gh pr merge 3)"`,
+		// 引用符で囲まない <<< の文字列・本文の中の、逃がしていない置換。
+		`cat <<< "x $(gh pr merge 3)"`,
+		"cat <<< $(gh pr merge 3)",
+		"cat <<EOF\n\\`x\\` `gh pr merge 3`\nEOF",
+		"cat <<EOF\n\\\\$(gh pr merge 3)\nEOF",
 	}
 	for _, c := range blocked {
 		if got, _ := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(c)+`}}`), false, ""); !got {
@@ -168,6 +191,21 @@ func TestFenceHookBlocksMergeAndDefaultBranchPush(t *testing.T) {
 		// . と source が標準入力でなくファイルを読むなら、本文はデータのまま。
 		"source ./x.sh <<'EOF'\ngit push origin main\nEOF",
 		"(cat > notes.md <<'EOF'\ngit push origin main\nEOF\n) | wc -l",
+		// 置換の中の本文（引用符で囲んだ終わりの語）はデータのまま。
+		"echo \"$(cat <<'EOF'\n$(git push origin main)\n`gh pr merge`\nEOF\n)\"",
+		"git commit -m \"$(cat <<'EOF'\nfix: don't `gh pr merge` を止める\nEOF\n)\"",
+		// 逃がしたバッククォート・$( は置換ではない（二重引用符の中・引用符で囲まない本文）。
+		"git commit -m \"docs: \\`gh pr merge\\` を止める\"",
+		"git commit -m \"docs: \\$(gh pr merge) を止める\"",
+		"git commit -m \"\\`git push origin main\\`\"",
+		"git commit -F - <<EOF\n\\`gh pr merge\\` を止める\n\\$(gh pr merge 3)\nEOF",
+		"gh pr create --body-file - <<EOF\n手順: \\`git push origin main\\`\nEOF",
+		// <<< の、引用符で囲んだ文字列の中の置換は実行されない。
+		"cat <<< 'x $(gh pr merge 3) `gh pr merge`'",
+		`cat <<< "x \$(gh pr merge 3) \` + "`gh pr merge\\`" + `"`,
+		// 二重引用符の中の、置換でない括弧・$ とアポストロフィ。
+		`echo "(gh pr merge) $ $x it's"`,
+		`echo "$(echo hi)" "it's" git push origin main`,
 	}
 	for _, c := range allowed {
 		if got, why := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(c)+`}}`), false, ""); got {
@@ -255,8 +293,21 @@ func TestFenceHookToolName(t *testing.T) {
 		`{"tool_name":"Bash","tool_input":{"command":12}}`:                              true,
 		`{"tool_name":"apply_patch","tool_input":{"command":"git push origin main"}}`:   false,
 		`{"tool_name":"apply_patch","tool_input":{"command":{"patch":"x"}}}`:            false,
-		`{"tool_name":"view_image","tool_input":{"cmd":12}}`:                            false,
-		`{"tool_name":"Bash","tool_input":{"command":"ls"}}`:                            false,
+		// シェルの道具以外（MCP の道具: 名前が mcp__ で始まる）の入力は、形を問わず調べずに通す。
+		`{"tool_name":"mcp__srv__run","tool_input":{"command":{"a":"b"}}}`:              false,
+		`{"tool_name":"mcp__srv__run","tool_input":{"command":12,"cmd":null}}`:          false,
+		`{"tool_name":"mcp__srv__run","tool_input":{"command":"git push origin main"}}`: false,
+		`{"tool_name":"mcp__srv__run","tool_input":"x"}`:                                false,
+		// シェルの道具・未知の名前・名前の無い入力で、command が文字列でも配列でもなければ止める。
+		`{"tool_name":"Bash","tool_input":{"command":{"a":"b"}}}`:  true,
+		`{"tool_name":"exec_command","tool_input":{"cmd":12}}`:     true,
+		`{"tool_name":"unknown_tool","tool_input":{"command":12}}`: true,
+		`{"tool_name":"","tool_input":{"command":12}}`:             true,
+		`{"tool_input":{"command":12}}`:                            true,
+		`{"tool_name":"mcp_x","tool_input":{"command":12}}`:        true,
+		`{"tool_name":"Bash","tool_input":{"command":["ls",1]}}`:   true,
+		`{"tool_name":"view_image","tool_input":{"cmd":12}}`:       false,
+		`{"tool_name":"Bash","tool_input":{"command":"ls"}}`:       false,
 		// シェルの道具の入力は、パッチの形（*** Begin Patch … *** End Patch）でも調べる。除外は tool_name が無いときだけ。
 		`{"tool_name":"Bash","tool_input":{"command":"*** Begin Patch\ngit push origin main\n*** End Patch"}}`: true,
 		`{"tool_input":{"command":"*** Begin Patch\ngit push origin main\n*** End Patch"}}`:                    false,

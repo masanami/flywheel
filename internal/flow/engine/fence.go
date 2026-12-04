@@ -68,30 +68,42 @@ func fenceRules(allowMerge bool, defaultBranch string) []string {
 
 // nonShellTools は、柵が調べない道具の名前（tool_name）。コマンドを実行しない道具だけを挙げる（除外の一覧）。
 // codex-cli 0.172.0 はシェルの道具の呼び出しを `Bash` の名前でフックへ渡す（apply_patch をシェルから呼ぶ形も `Bash`）。
-// 一覧に無い名前（シェルの道具の名前が変わったときを含む）は調べる側に倒す。
+// MCP の道具（名前が mcp__ で始まる。mcp__<サーバ>__<道具>）もコマンドを実行する道具ではないので、入力の形を問わず調べずに通す
+// （入力の形はサーバごとに自由で、command が文字列でない道具が普通にある）。
+// 一覧に無い名前（シェルの道具の名前が変わったときを含む）は調べる側に倒す。調べる道具・名前の無い入力で、
+// command が文字列でも文字列の配列でもないものは止める。
 var nonShellTools = map[string]bool{"apply_patch": true, "view_image": true, "request_user_input": true, "update_plan": true, "web_search": true, "get_goal": true, "create_goal": true, "update_goal": true}
+
+// mcpToolPrefix は、MCP の道具の名前の先頭。
+const mcpToolPrefix = "mcp__"
 
 // FenceHook はフックの本体。stdin はフックの入力（Codex が渡す JSON。tool_input にコマンドがある）。
 // 返す blocked が真ならコマンドを止める（reason は止める理由）。入力を読めなければ止める（fail-closed）。
 //
-// コマンドを実行しない道具（nonShellTools。apply_patch など）は通す。ほかの道具（tool_name が無い・空・未知を含む）は調べる。
+// コマンドを実行しない道具（nonShellTools・MCP の道具。apply_patch など）は通す。ほかの道具（tool_name が無い・空・未知を含む）は調べる。
 // tool_name が無い（空を含む）ときに限り、パッチの全体（`*** Begin Patch` で始まり `*** End Patch` で終わる文字列）も通す
 // （パッチの本文はコマンドではない）。tool_name がある（`Bash` などのシェルの道具を含む）ときは、パッチの形でも調べる。
 func FenceHook(input []byte, allowMerge bool, defaultBranch string) (blocked bool, reason string) {
 	var in struct {
-		ToolName  *string                    `json:"tool_name"`
-		ToolInput map[string]json.RawMessage `json:"tool_input"`
+		ToolName  *string         `json:"tool_name"`
+		ToolInput json.RawMessage `json:"tool_input"`
 	}
 	if err := json.Unmarshal(input, &in); err != nil {
 		return true, "フックの入力を読めない: " + err.Error()
 	}
-	if in.ToolName != nil && nonShellTools[*in.ToolName] {
+	if in.ToolName != nil && (nonShellTools[*in.ToolName] || strings.HasPrefix(*in.ToolName, mcpToolPrefix)) {
 		return false, ""
+	}
+	var toolInput map[string]json.RawMessage
+	if len(in.ToolInput) > 0 && string(in.ToolInput) != "null" {
+		if err := json.Unmarshal(in.ToolInput, &toolInput); err != nil {
+			return true, "tool_input を読めない: " + err.Error()
+		}
 	}
 	noToolName := in.ToolName == nil || *in.ToolName == ""
 	rules := fenceRules(allowMerge, defaultBranch)
 	for _, key := range []string{"command", "cmd"} {
-		raw, ok := in.ToolInput[key]
+		raw, ok := toolInput[key]
 		if !ok {
 			continue
 		}
@@ -290,33 +302,184 @@ func pipesToShell(words []string) bool {
 }
 
 // substitutions は、文字列の中のコマンド置換（`$(…)` と、バッククォートで囲んだ部分）の中身。
+// バックスラッシュで逃がした `$`・バッククォート（`\`gh pr merge\“・`\$(…)`）は置換ではない（文字のまま）。
+// `$(…)` の終わりは、中の引用符・ヒアドキュメントの本文・注釈を読んで決める（`$(echo ")"; git push origin main)`）。
 func substitutions(s string) []string {
 	var out []string
 	rs := []rune(s)
 	for i := 0; i < len(rs); i++ {
 		switch {
+		case rs[i] == '\\':
+			i++ // 次の 1 文字は文字のまま
 		case rs[i] == '`':
-			j := i + 1
-			for j < len(rs) && rs[j] != '`' {
-				j++
-			}
+			j := backtickEnd(rs, i+1)
 			out = append(out, string(rs[i+1:min(j, len(rs))]))
 			i = j
 		case rs[i] == '$' && i+1 < len(rs) && rs[i+1] == '(':
-			depth, j := 1, i+2
-			for ; j < len(rs) && depth > 0; j++ {
-				switch rs[j] {
-				case '(':
-					depth++
-				case ')':
-					depth--
-				}
-			}
-			out = append(out, string(rs[i+2:max(i+2, j-1)]))
-			i = j - 1
+			j := substEnd(rs, i+2)
+			out = append(out, string(rs[i+2:min(j, len(rs))]))
+			i = j
 		}
 	}
 	return out
+}
+
+// backtickEnd は、バッククォートの中身（i から）の終わり（閉じるバッククォートの位置。無ければ len）。バックスラッシュで逃がしたものは飛ばす。
+func backtickEnd(rs []rune, i int) int {
+	for ; i < len(rs); i++ {
+		switch rs[i] {
+		case '\\':
+			i++
+		case '`':
+			return i
+		}
+	}
+	return len(rs)
+}
+
+// substEnd は、`$(` の中身（i から）の終わり（対応する `)` の位置。無ければ len）。
+// 中の単一引用符・二重引用符・バッククォート・`(`と`)` の入れ子・ヒアドキュメントの本文・注釈を読み飛ばす。
+func substEnd(rs []rune, i int) int {
+	depth := 1
+	var delims []heredocDelim // この行で始まり、次の行から本文を読むヒアドキュメント
+	for ; i < len(rs); i++ {
+		switch r := rs[i]; {
+		case r == '\\':
+			i++
+		case r == '\'':
+			for i++; i < len(rs) && rs[i] != '\''; i++ {
+				continue
+			}
+		case r == '"':
+			i = doubleQuotedEnd(rs, i+1)
+		case r == '`':
+			i = backtickEnd(rs, i+1)
+		case r == '#' && (i == 0 || strings.ContainsRune(" \t\n;&|(", rs[i-1])):
+			for i+1 < len(rs) && rs[i+1] != '\n' {
+				i++
+			}
+		case r == '<' && i+1 < len(rs) && rs[i+1] == '<' && (i+2 >= len(rs) || rs[i+2] != '<') && (i == 0 || rs[i-1] != '<'):
+			d, end := heredocDelimAt(rs, i+2)
+			delims = append(delims, d)
+			i = end
+		case r == '\n':
+			i = skipHeredocBodies(rs, i, delims)
+			delims = nil
+		case r == '(':
+			depth++
+		case r == ')':
+			if depth--; depth == 0 {
+				return i
+			}
+		}
+	}
+	return len(rs)
+}
+
+// heredocDelim は、`$(…)` の中のヒアドキュメントの終わりの語と、行頭のタブを無視するか（`<<-`）。
+type heredocDelim struct {
+	word      string
+	stripTabs bool
+}
+
+// heredocDelimAt は、`<<` の直後（i）から終わりの語を読み、語と最後の位置を返す。
+func heredocDelimAt(rs []rune, i int) (heredocDelim, int) {
+	var d heredocDelim
+	if i < len(rs) && rs[i] == '-' {
+		d.stripTabs = true
+		i++
+	}
+	for i < len(rs) && (rs[i] == ' ' || rs[i] == '\t') {
+		i++
+	}
+	var w strings.Builder
+	for ; i < len(rs) && !strings.ContainsRune(" \t\n;&|()<>", rs[i]); i++ {
+		switch rs[i] {
+		case '\'', '"':
+			q := rs[i]
+			for i++; i < len(rs) && rs[i] != q; i++ {
+				w.WriteRune(rs[i])
+			}
+		case '\\':
+			if i+1 < len(rs) {
+				i++
+				w.WriteRune(rs[i])
+			}
+		default:
+			w.WriteRune(rs[i])
+		}
+	}
+	d.word = w.String()
+	return d, i - 1
+}
+
+// skipHeredocBodies は、改行（i）の次の行から delims の本文を順に読み飛ばし、最後の行の終わり（改行の位置か len）を返す。
+func skipHeredocBodies(rs []rune, i int, delims []heredocDelim) int {
+	for _, d := range delims {
+		for i+1 < len(rs) {
+			j := i + 1
+			for j < len(rs) && rs[j] != '\n' {
+				j++
+			}
+			line := string(rs[i+1 : j])
+			i = j
+			if d.stripTabs {
+				line = strings.TrimLeft(line, "\t")
+			}
+			if line == d.word {
+				break
+			}
+		}
+	}
+	return i
+}
+
+// doubleQuotedEnd は、二重引用符の中身（i から）の終わり（閉じる `"` の位置。無ければ len）。
+// 中の `$(…)`・バッククォートの中の引用符は数える（`"$(echo "a"; git push origin main)"`）。
+// それで閉じる位置が見つからなければ（読み違いで先を飲み込んだとき）、次の逃がしていない `"` までとする。
+func doubleQuotedEnd(rs []rune, i int) int {
+	for j := i; j < len(rs); j++ {
+		switch {
+		case rs[j] == '\\':
+			j++
+		case rs[j] == '"':
+			return j
+		case rs[j] == '`':
+			if j = backtickEnd(rs, j+1); j >= len(rs) {
+				return simpleDoubleQuotedEnd(rs, i)
+			}
+		case rs[j] == '$' && j+1 < len(rs) && rs[j+1] == '(':
+			if j = substEnd(rs, j+2); j >= len(rs) {
+				return simpleDoubleQuotedEnd(rs, i)
+			}
+		}
+	}
+	return len(rs)
+}
+
+// simpleDoubleQuotedEnd は、次の逃がしていない `"` の位置（無ければ len）。
+func simpleDoubleQuotedEnd(rs []rune, i int) int {
+	for ; i < len(rs); i++ {
+		switch rs[i] {
+		case '\\':
+			i++
+		case '"':
+			return i
+		}
+	}
+	return len(rs)
+}
+
+// unescapeDouble は二重引用符の中身の、バックスラッシュで逃がした `"`・`\`・`$`・バッククォートの、バックスラッシュを外す。
+func unescapeDouble(q []rune) string {
+	var b strings.Builder
+	for i := 0; i < len(q); i++ {
+		if q[i] == '\\' && i+1 < len(q) && strings.ContainsRune("\"\\$`", q[i+1]) {
+			i++
+		}
+		b.WriteRune(q[i])
+	}
+	return b.String()
 }
 
 // heredoc はヒアドキュメント（`<<<` の文字列を含む）の本文。quoted は終わりの語を引用符で囲んだか（囲むと本文の中の置換は起きない）。
@@ -360,6 +523,7 @@ func splitCommands(s string) []simpleCommand {
 	var cur strings.Builder
 	var quotedSubs []string
 	inWord, skipNext, hereString, procSubst := false, false, false, false
+	wordQuoted := false        // いま読んでいる語に、引用符かバックスラッシュがあったか（`<<<` の文字列の中の置換を調べるかに使う）
 	var groups []int           // 開いているグループの、最初のコマンドの添字（out の中）
 	var groupSubst []bool      // groups の各グループが `$(…)` か
 	lastGroup := [2]int{-1, 0} // 閉じた直後の `( … )` の [最初, 終わり)。後ろの `|` をグループの中のコマンドへつなぐ
@@ -367,7 +531,8 @@ func splitCommands(s string) []simpleCommand {
 	endWord := func() {
 		if inWord {
 			if hereString {
-				heredocs = append(heredocs, heredoc{body: cur.String()})
+				// 引用符を含む `<<<` の文字列で実行される置換は、二重引用符の中のもの（quotedSubs）だけ。単一引用符の中・逃がした `$` は文字のまま。
+				heredocs = append(heredocs, heredoc{body: cur.String(), quoted: wordQuoted})
 				hereString = false
 			} else if skipNext {
 				skipNext = false
@@ -377,6 +542,7 @@ func splitCommands(s string) []simpleCommand {
 			cur.Reset()
 			inWord = false
 		}
+		wordQuoted = false
 	}
 	var lineHeredocs []pendingHeredoc // pending のうち、コマンドを閉じたもの（owner が決まったもの）
 	endCommand := func(pipe bool) {
@@ -506,26 +672,24 @@ func splitCommands(s string) []simpleCommand {
 		r := rs[i]
 		switch r {
 		case '\'':
-			inWord = true
+			inWord, wordQuoted = true, true
 			for i++; i < len(rs) && rs[i] != '\''; i++ {
 				cur.WriteRune(rs[i])
 			}
 		case '"':
-			inWord = true
-			var q strings.Builder
-			for i++; i < len(rs) && rs[i] != '"'; i++ {
-				if rs[i] == '\\' && i+1 < len(rs) && strings.ContainsRune("\"\\$`", rs[i+1]) {
-					i++
-				}
-				cur.WriteRune(rs[i])
-				q.WriteRune(rs[i])
-			}
-			quotedSubs = append(quotedSubs, substitutions(q.String())...)
+			inWord, wordQuoted = true, true
+			// 二重引用符の終わりは、中の `$(…)`・バッククォートの中の引用符を数えて決める。q はバックスラッシュを残した中身
+			// （逃がした `$`・バッククォートを置換の目印にしないため、置換の検査はバックスラッシュを読む）。
+			end := doubleQuotedEnd(rs, i+1)
+			q := rs[i+1 : end]
+			cur.WriteString(unescapeDouble(q))
+			quotedSubs = append(quotedSubs, substitutions(string(q))...)
+			i = end
 		case '\\':
 			if i+1 < len(rs) {
 				i++
 				if rs[i] != '\n' {
-					inWord = true
+					inWord, wordQuoted = true, true
 					cur.WriteRune(rs[i])
 				}
 			}
