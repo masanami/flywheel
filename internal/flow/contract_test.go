@@ -2,6 +2,7 @@ package flow
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"path/filepath"
 	"strings"
@@ -416,5 +417,79 @@ func TestContractStepsCarryModelAndModelsUsed(t *testing.T) {
 				t.Errorf("step %d models_used = %v, want %v", i, u, c.used)
 			}
 		}
+	}
+}
+
+func qualityOutput(result, sha string, status string, exit int) json.RawMessage {
+	return json.RawMessage(fmt.Sprintf(`{"result":%q,"commit_sha":%q,"base":"main","declaration":{"path":"p","ref":"r","commit":"","sha256":"x"},`+
+		`"gates":{"result":%q,"commands":[{"argv":["make","gate-pr"],"status":%q,"exit_code":%d,"duration_seconds":3}]},"failure_excerpt":"","message":""}`, result, sha, result, status, exit))
+}
+
+func TestContractQualityGateIsAbsentUntilTheQualityStepReturnsOutput(t *testing.T) { // #1520
+	l := newEvlog(t, "analyze")
+	l.start("analyze", 1)
+	l.finish(runstate.StepFinished{Step: "analyze", Attempt: 1, Outcome: "ok"})
+	l.goTo("analyze", "quality")
+	l.start("quality", 1)
+	if g := l.doc().QualityGate; g != nil {
+		t.Fatalf("quality_gate = %+v, want nil while the step is running", g)
+	}
+	b, err := json.Marshal(l.doc())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "quality_gate") {
+		t.Errorf("quality_gate key must be omitted: %s", b)
+	}
+}
+
+func TestContractQualityGateCarriesTheLastFinishedRunsSHACommandsAndResult(t *testing.T) { // #1520
+	l := newEvlog(t, "quality")
+	l.start("quality", 1)
+	l.finish(runstate.StepFinished{Step: "quality", Attempt: 1, Outcome: "fail", Output: qualityOutput("fail", "aaa111", "fail", 2)})
+	l.goTo("quality", "quality")
+	l.start("quality", 2)
+	l.finish(runstate.StepFinished{Step: "quality", Attempt: 2, Outcome: "pass", Output: qualityOutput("pass", "bbb222", "pass", 0)})
+	g := l.doc().QualityGate
+	if g == nil {
+		t.Fatal("quality_gate is missing")
+	}
+	if g.Result != "pass" || g.CommitSHA != "bbb222" || g.Attempt != 2 || g.Base != "main" {
+		t.Errorf("quality_gate = %+v, want the last run (attempt 2, pass, bbb222)", g)
+	}
+	if len(g.Commands) != 1 || strings.Join(g.Commands[0].Argv, " ") != "make gate-pr" || g.Commands[0].Status != "pass" || g.Commands[0].ExitCode == nil || *g.Commands[0].ExitCode != 0 {
+		t.Errorf("commands = %+v", g.Commands)
+	}
+}
+
+func TestContractQualityGateKeepsAFailedResult(t *testing.T) { // #1520
+	l := newEvlog(t, "quality")
+	l.start("quality", 1)
+	l.finish(runstate.StepFinished{Step: "quality", Attempt: 1, Outcome: "fail", Output: qualityOutput("fail", "aaa111", "fail", 2)})
+	g := l.doc().QualityGate
+	if g == nil || g.Result != "fail" || g.CommitSHA != "aaa111" || g.Commands[0].ExitCode == nil || *g.Commands[0].ExitCode != 2 {
+		t.Fatalf("quality_gate = %+v", g)
+	}
+}
+
+func TestContractQualityGateSkipsRunsWithoutAUsableOutput(t *testing.T) { // #1520
+	l := newEvlog(t, "quality")
+	l.start("quality", 1)
+	l.finish(runstate.StepFinished{Step: "quality", Attempt: 1, Outcome: "pass", Output: qualityOutput("pass", "aaa111", "pass", 0)})
+	l.goTo("quality", "quality")
+	l.start("quality", 2)
+	l.finish(runstate.StepFinished{Step: "quality", Attempt: 2, Outcome: "error", Output: json.RawMessage(`{"result":7}`)})
+	g := l.doc().QualityGate
+	if g == nil || g.CommitSHA != "aaa111" {
+		t.Fatalf("quality_gate = %+v, want the earlier usable run", g)
+	}
+}
+
+func TestContractQualityGateIgnoresOtherSteps(t *testing.T) { // #1520
+	l := newEvlog(t, "analyze")
+	l.start("analyze", 1)
+	l.finish(runstate.StepFinished{Step: "analyze", Attempt: 1, Outcome: "ok", Output: qualityOutput("pass", "aaa111", "pass", 0)})
+	if g := l.doc().QualityGate; g != nil {
+		t.Fatalf("quality_gate = %+v, want nil for a non-quality step", g)
 	}
 }

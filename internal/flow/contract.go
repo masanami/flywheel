@@ -57,6 +57,85 @@ type contractDoc struct {
 	Steps *[]contractStep `json:"steps,omitempty"`
 	// Definition は run がどの定義で始まったか（任意の欄。run を読めたときは必ず出す）。
 	Definition *contractDefinition `json:"definition,omitempty"`
+	// QualityGate は品質ゲートのステップ（id quality）の、最後に出力を返した実行の機械の記録（任意の欄）。
+	// そのステップがまだ出力を返していないときは出さない。
+	QualityGate *contractQualityGate `json:"quality_gate,omitempty"`
+}
+
+// qualityStepID は、品質ゲートを回すステップの id（組み込みのフローと、それと同じ形のワークスペースの定義が使う名前）。
+const qualityStepID = "quality"
+
+// contractQualityGate は契約の quality_gate: 品質ゲートのステップの出力（scripts/quality-gate.sh の出力。型は
+// schemas/quality-gate.json）のうち、完了の確かめに要る欄。自己申告ではなく、ステップが記録した値をそのまま写す。
+// Result は pass | fail | undeclared、CommitSHA は品質ゲートを回したコミット、Commands は回したコマンド（無ければ []）。
+// Attempt はそのステップの実行の回数（記録の attempt）。
+type contractQualityGate struct {
+	Attempt   int                   `json:"attempt"`
+	Base      string                `json:"base"`
+	Commands  []contractGateCommand `json:"commands"`
+	CommitSHA string                `json:"commit_sha"`
+	Result    string                `json:"result"`
+}
+
+// contractGateCommand は quality_gate.commands の要素: 回したコマンドの引数の配列・結果（pass | fail など）・終了コード（無ければ null）。
+type contractGateCommand struct {
+	Argv     []string `json:"argv"`
+	ExitCode *int     `json:"exit_code"`
+	Status   string   `json:"status"`
+}
+
+// qualityGateOf は単位 main の全ラウンドから、品質ゲートのステップが最後に出力を返した実行を探し、契約の形へ写す。
+// 出力が無い・result か commit_sha が文字列でない実行は読み飛ばす（途中の失敗の記録を、ゲートの結果にしない）。見つからなければ nil。
+func qualityGateOf(st *runstate.State) *contractQualityGate {
+	u := st.Unit(mainUnit)
+	if u == nil {
+		return nil
+	}
+	var runs []*runstate.StepExecution
+	for _, r := range u.Rounds {
+		for _, x := range r.Steps {
+			if x.Step == qualityStepID && x.FinishedAt != "" && len(x.Output) > 0 {
+				runs = append(runs, x)
+			}
+		}
+	}
+	sort.SliceStable(runs, func(i, j int) bool { return runs[i].Seq > runs[j].Seq })
+	for _, x := range runs {
+		if g := decodeQualityGate(x); g != nil {
+			return g
+		}
+	}
+	return nil
+}
+
+// decodeQualityGate は品質ゲートのステップの 1 回の実行の出力を契約の形へ写す。result と commit_sha が空でない文字列でなければ nil。
+func decodeQualityGate(x *runstate.StepExecution) *contractQualityGate {
+	var o struct {
+		Result    *string `json:"result"`
+		CommitSHA *string `json:"commit_sha"`
+		Base      string  `json:"base"`
+		Gates     *struct {
+			Commands []struct {
+				Argv     []string `json:"argv"`
+				Status   string   `json:"status"`
+				ExitCode *int     `json:"exit_code"`
+			} `json:"commands"`
+		} `json:"gates"`
+	}
+	if json.Unmarshal(x.Output, &o) != nil || o.Result == nil || o.CommitSHA == nil || *o.Result == "" || *o.CommitSHA == "" {
+		return nil
+	}
+	g := &contractQualityGate{Attempt: x.Attempt, Base: o.Base, CommitSHA: *o.CommitSHA, Result: *o.Result, Commands: []contractGateCommand{}}
+	if o.Gates != nil {
+		for _, c := range o.Gates.Commands {
+			argv := c.Argv
+			if argv == nil {
+				argv = []string{}
+			}
+			g.Commands = append(g.Commands, contractGateCommand{Argv: argv, ExitCode: c.ExitCode, Status: c.Status})
+		}
+	}
+	return g
 }
 
 // contractDefinition は契約の definition: 定義の出どころ（workspace・builtin）と定義のハッシュ。
@@ -240,6 +319,7 @@ func contractFromView(v *runView, note string) contractDoc {
 	steps := contractSteps(v)
 	d.Steps = &steps
 	d.Definition = definitionOf(st)
+	d.QualityGate = qualityGateOf(st)
 	return d
 }
 

@@ -411,6 +411,8 @@ type j5Context struct {
 	SplitConditions []string
 	// ChallengeScope は、統合先を使う、検証中の課題の課題の単位の確かめのときの、確かめの入力（無ければ nil）。
 	ChallengeScope *j5ChallengeScope
+	// Quality は検証する委譲の契約の実行の、フローの品質ゲートの記録（フローの実行でなければ、記録が無ければ nil）。
+	Quality *j5QualityRecord
 	// ArtifactDescriptionRead は、成果物の説明文（PR の本文）を 1 件でも取得できたか（form: cli の委譲の報告の出どころを決める）。
 	ArtifactDescriptionRead bool
 }
@@ -481,6 +483,9 @@ func (s *Store) loadJ5ContextFor(ctx context.Context, ch Challenge, taskID *int6
 		} else if vc.Facts, err = loadTaskContractFacts(ctx, tx, cid, vc.Task); err != nil {
 			return err
 		}
+		if vc.Quality, err = loadJ5QualityRecord(ctx, tx, cid, vc.Task, vc.ChallengeScope != nil); err != nil {
+			return err
+		}
 		var lastID int64
 		lastQ, lastArgs := `SELECT id FROM run WHERE challenge_id = ? AND kind IN (?, ?) AND operation_id IS NULL AND budget_bucket <> 'spec' AND observation_unchanged = 0 ORDER BY id DESC LIMIT 1`, []any{cid, string(runKindDelegate), string(runKindContract)}
 		if taskID != nil {
@@ -538,7 +543,7 @@ func (vc *j5Context) effectiveDoneCriteria() (criteria, origin string) {
 	return "", "課題にも承認済みの計画にも達成条件が無い"
 }
 
-func formatReconciliationSection(vc *j5Context) string {
+func formatReconciliationSection(vc *j5Context, prs []UpstreamPullRequestChecks) string {
 	if vc.LastDelegate == nil {
 		return "直前の委譲の run は無い（人が検証へ進めた課題）。"
 	}
@@ -546,15 +551,18 @@ func formatReconciliationSection(vc *j5Context) string {
 	fmt.Fprintf(&b, "直前の委譲の run: %s（結果: %s）\n", vc.LastDelegate.ID, vc.LastDelegate.Result)
 	if len(vc.Artifacts) == 0 {
 		b.WriteString("照合で確かめられた成果物: なし")
-		return b.String()
-	}
-	b.WriteString("照合で確かめられた成果物:\n")
-	for _, a := range vc.Artifacts {
-		fmt.Fprintf(&b, "- %s: %s", a.Kind, a.Ref)
-		if a.State != "" {
-			fmt.Fprintf(&b, "（状態: %s、base: %s）", a.State, a.Base)
+	} else {
+		b.WriteString("照合で確かめられた成果物:\n")
+		for _, a := range vc.Artifacts {
+			fmt.Fprintf(&b, "- %s: %s", a.Kind, a.Ref)
+			if a.State != "" {
+				fmt.Fprintf(&b, "（状態: %s、base: %s）", a.State, a.Base)
+			}
+			b.WriteString("\n")
 		}
-		b.WriteString("\n")
+	}
+	if q := formatQualityGateSection(vc.Quality, prs); q != "" {
+		b.WriteString("\n\n" + q)
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
@@ -672,7 +680,7 @@ func prepareJ5(ctx context.Context, upstream UpstreamThreadSource, vc *j5Context
 	}
 	sections = append(sections,
 		JudgmentDataSection{Label: "直前の委譲の報告", Content: formatDelegationReportSection(vc)},
-		JudgmentDataSection{Label: "照合の結果", Content: formatReconciliationSection(vc)},
+		JudgmentDataSection{Label: "照合の結果", Content: formatReconciliationSection(vc, prs)},
 		JudgmentDataSection{Label: "PR の状態とチェックの結果", Content: formatPullRequestSection(prs)},
 	)
 	if t := formatMergeabilitySection(prs); t != "" {
