@@ -1259,7 +1259,11 @@ export function statusOf(w: MockWorkspace): StatusResponse {
     },
     approved: { operations: ops("approved") },
     binary_commit: "unknown",
-    cycle_work: w.cycleWork ?? cycleWorkOf(items),
+    cycle_work: w.cycle.scope?.selected.length
+      ? cycleWorkOf(
+          items.filter((m) => w.cycle.scope?.selected.includes(m.c.id)),
+        )
+      : (w.cycleWork ?? cycleWorkOf(items)),
     followups: { open: 0 },
     ingestable: null,
     needs_human: {

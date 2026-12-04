@@ -50,9 +50,13 @@ func (s *Store) CountCycleWork(ctx context.Context, agent *AgentDeclaration, con
 		return &CycleWork{}, nil
 	}
 
+	ctx, err := s.cycleScopedContext(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var runTargets []int64
 	var contractRuns, blockedRuns, specDrafts, flowHolds int
-	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+	err = s.db.Read(ctx, func(tx *sql.Tx) error {
 		ids, _, err := selectJ1AutoTargets(ctx, tx)
 		if err != nil {
 			return err
@@ -76,8 +80,10 @@ func (s *Store) CountCycleWork(ctx context.Context, agent *AgentDeclaration, con
 		}
 		st.Learn = len(learn)
 
-		if st.Improve, err = s.countImprove(ctx, tx, agent); err != nil {
-			return err
+		if !cycleScopeRestricted(ctx) {
+			if st.Improve, err = s.countImprove(ctx, tx, agent); err != nil {
+				return err
+			}
 		}
 
 		stale, err := s.loadStaleRuns(ctx, tx)
@@ -115,6 +121,17 @@ func (s *Store) CountCycleWork(ctx context.Context, agent *AgentDeclaration, con
 			return err
 		}
 		st.Verify = len(verify)
+		if cycleScopeRestricted(ctx) {
+			tasks, err := selectJ5TaskTargets(ctx, tx)
+			if err != nil {
+				return err
+			}
+			fixes, _, err := selectJ5FixTargets(ctx, tx, nil)
+			if err != nil {
+				return err
+			}
+			st.Verify += len(tasks) + len(fixes)
+		}
 		picked, err := selectDelegationTargetsFor(ctx, tx, s.workspace, conn)
 		if err != nil {
 			return err
@@ -129,6 +146,9 @@ func (s *Store) CountCycleWork(ctx context.Context, agent *AgentDeclaration, con
 		// 定義を直したかもしれない flow_definition_invalid の保留も、委譲の段が確かめ直して進める。
 		if flowHolds, err = countRecheckableFlowDefinitionHolds(ctx, tx, s.workspace); err != nil {
 			return err
+		}
+		if cycleScopeRestricted(ctx) {
+			return tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM contract_run WHERE ended_at IS NULL AND NOT `+deferredSpecEndWhere+` AND (state = 'running' OR (state = 'waiting' AND requested_kind = 'observe') OR (1=1`+cycleScopeWhere(ctx, "challenge_id")+`))`).Scan(&contractRuns)
 		}
 		return tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM contract_run WHERE ended_at IS NULL AND NOT `+deferredSpecEndWhere).Scan(&contractRuns)
 	})
@@ -297,12 +317,16 @@ func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, con
 	if agent == nil {
 		return w, nil
 	}
+	ctx, err := s.cycleScopedContext(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var st CycleWorkStages
 	var runTargets []int64
-	var answered, heldSuccess, unheldStops, landable int
+	var answered, heldSuccess, unheldStops, landable, parked int
 	var reviewRuns []*contractRunRow
 	planVersions := map[int64]*int64{}
-	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+	err = s.db.Read(ctx, func(tx *sql.Tx) error {
 		ids, _, err := selectJ1AutoTargets(ctx, tx)
 		if err != nil {
 			return err
@@ -318,6 +342,14 @@ func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, con
 			return err
 		}
 		w.Active = active
+		if cycleScopeRestricted(ctx) {
+			// Waiting outside the saved scope is not newly actionable. Keep the shared capacity count unchanged.
+			q := `SELECT COUNT(DISTINCT k.challenge_id || ':' || COALESCE(k.task_id,0)) FROM contract_run k JOIN challenge c ON c.id = k.challenge_id WHERE k.ended_at IS NULL AND k.state = 'waiting' AND COALESCE(k.requested_kind, '') <> 'observe' AND NOT ` + contractRunReviewWaitWhere + ` AND NOT ` + ownerWaitContractRunWhere + ` AND NOT EXISTS (SELECT 1 FROM run r WHERE r.challenge_id = k.challenge_id AND r.task_id IS k.task_id AND r.result IS NULL)`
+			q += ` AND NOT (1=1` + cycleScopeWhere(ctx, "k.challenge_id") + `)`
+			if err := tx.QueryRowContext(ctx, q).Scan(&parked); err != nil {
+				return err
+			}
+		}
 		if st.Supervise, err = countSupervisorPendingHolds(ctx, tx, agent, cycleDBID); err != nil {
 			return err
 		}
@@ -358,11 +390,19 @@ func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, con
 			return err
 		}
 		runTargets = picked.Targets
-		st.Run = len(picked.Blocked) // 進めようが無い課題は、委譲の段が保留にする
+		startable, stalls, err := selectSpecDraftWork(ctx, tx, nil)
+		if err != nil {
+			return err
+		}
+		flowHolds, err := countRecheckableFlowDefinitionHolds(ctx, tx, s.workspace)
+		if err != nil {
+			return err
+		}
+		st.Run = len(startable) + len(stalls) + flowHolds + len(picked.Blocked) // 進めようが無い課題は、委譲の段が保留にする
 		// 回答が記録された保留を持つ実行（resume で答えを返す番）。
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM contract_run k JOIN hold h ON h.id = k.wait_hold_id JOIN challenge c ON c.id = k.challenge_id
 			WHERE k.ended_at IS NULL AND k.state = 'waiting' AND h.answered_at IS NOT NULL
-			AND `+taskMayProceedSQL("c", "k.task_id")).Scan(&answered); err != nil {
+			AND `+taskMayProceedSQL("c", "k.task_id")+cycleScopeWhere(ctx, "k.challenge_id")).Scan(&answered); err != nil {
 			return err
 		}
 		// 保留の間に成功していた実行（検証中へ進める番）と、保留にし損ねた停止（保留にする番）。
@@ -377,12 +417,12 @@ func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, con
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM contract_run k JOIN challenge c ON c.id = k.challenge_id JOIN task t ON t.id = k.task_id
 			WHERE k.ended_at IS NULL AND k.state = 'waiting' AND k.requested_kind = 'review' AND COALESCE(k.verified_ref, '') <> ''
 			AND NOT (k.land_delivered = 1 AND k.land_ref = k.verified_ref)
-			AND `+taskMayProceedSQL("c", "k.task_id")+` AND COALESCE(c.uses_integration, 0) = 1 AND t.status = 'verifying'`).Scan(&landable); err != nil {
+			AND `+taskMayProceedSQL("c", "k.task_id")+` AND COALESCE(c.uses_integration, 0) = 1 AND t.status = 'verifying'`+cycleScopeWhere(ctx, "k.challenge_id")).Scan(&landable); err != nil {
 			return err
 		}
 		// 着手中の課題の、レビュー待ちの実行（差し戻しを返す番かは、下で決める）。
 		rs, err := tx.QueryContext(ctx, contractRunSelect+` WHERE ended_at IS NULL AND kind = 'task' AND state = 'waiting' AND requested_kind = 'review'
-			AND EXISTS (SELECT 1 FROM challenge c WHERE c.id = contract_run.challenge_id AND `+taskMayProceedSQL("c", "contract_run.task_id")+`) ORDER BY id`)
+			AND EXISTS (SELECT 1 FROM challenge c WHERE c.id = contract_run.challenge_id AND `+taskMayProceedSQL("c", "contract_run.task_id")+`)`+cycleScopeWhere(ctx, "challenge_id")+` ORDER BY id`)
 		if err != nil {
 			return err
 		}
@@ -446,6 +486,7 @@ func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, con
 		}
 		st.Run += parts.retries + parts.holds + launches + answered + heldSuccess + unheldStops + landable + replies + len(reflects)
 	}
+	w.Active = max(0, w.Active-parked)
 	w.Stages = st
 	w.Startable = st.sum()
 	return w, nil
@@ -461,7 +502,7 @@ func countSupervisorPendingHolds(ctx context.Context, tx *sql.Tx, agent *AgentDe
 	}
 	var n int
 	err := tx.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM hold h JOIN challenge c ON c.id = h.challenge_id WHERE `+supervisorPendingWhere+supervisorNotDeferredIn,
+		`SELECT COUNT(*) FROM hold h JOIN challenge c ON c.id = h.challenge_id WHERE `+supervisorPendingWhere+supervisorNotDeferredIn+cycleScopeWhere(ctx, "h.challenge_id"),
 		cycleDBID, cycleDBID).Scan(&n)
 	return n, err
 }

@@ -162,7 +162,7 @@ func selectJ10AutoTargets(ctx context.Context, tx *sql.Tx) (out []int64, exclude
 	}
 	for _, ch := range challenges {
 		cid, ok := parseChallengeID(ch.ID)
-		if !ok {
+		if !ok || !cycleScopeAllows(ctx, cid) {
 			continue
 		}
 		state, _, found, err := sliceSplitState(ctx, tx, cid)

@@ -715,7 +715,7 @@ func selectJ5AutoTargets(ctx context.Context, tx *sql.Tx) (out []int64, excluded
 	}
 	for _, ch := range challenges {
 		cid, ok := parseChallengeID(ch.ID)
-		if !ok {
+		if !ok || !cycleScopeAllows(ctx, cid) {
 			continue
 		}
 		active, err := challengeHasActiveRun(ctx, tx, cid)

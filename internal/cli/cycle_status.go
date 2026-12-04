@@ -44,6 +44,22 @@ func runCycleStop(a Args) (any, error) {
 // cycleStatusText は --json 無しの `cycle status` の表示（形式の安定は保証しない）。now は経過時間の基準。
 func cycleStatusText(cs *core.CycleStatus, now time.Time) string {
 	var b strings.Builder
+	if scope := cs.Scope; scope != nil {
+		if len(scope.Selected) == 0 {
+			b.WriteString("サイクルの対象: すべての課題\n")
+		} else {
+			fmt.Fprintf(&b, "絞り込み中: %d 件（%s）\n", len(scope.Selected), strings.Join(scope.Selected, ", "))
+			if len(scope.Descendants) > 0 {
+				fmt.Fprintf(&b, "  自動追加: %s\n", strings.Join(scope.Descendants, ", "))
+			}
+			if len(scope.Missing) > 0 {
+				fmt.Fprintf(&b, "  消失: %s\n", strings.Join(scope.Missing, ", "))
+			}
+			for _, w := range scope.Waiting {
+				fmt.Fprintf(&b, "  %s: 範囲外の依存先 %s の完了・反映待ち\n", w.ChallengeID, w.DependencyID)
+			}
+		}
+	}
 	if r := cs.Running; r != nil {
 		fmt.Fprintf(&b, "サイクルが走っています（始まった時刻: %s・きっかけ: %s・回り %d 回）\n", view.FormatTimestamp(r.StartedAt), r.Trigger, r.Rounds)
 		fmt.Fprintf(&b, "  作業中 %d 件 / 上限 %d 件\n", r.ActiveRuns, r.MaxParallelRuns)

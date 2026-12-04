@@ -9,6 +9,7 @@ import type {
   ChatRuntimeInfo,
   ChatSessionsResponse,
   ChatTranscriptResponse,
+  CycleScope,
   CycleScreen,
   CycleStart,
   CycleStarted,
@@ -140,6 +141,11 @@ export interface ApprovalApi {
 // 「サイクルを回す」のボタンが呼ぶサイクルの起動。成功は {"started": true}。
 export interface CycleApi {
   startCycle(name: string): Promise<CycleStarted>;
+  setCycleScope(
+    name: string,
+    selected: string[],
+    clear: boolean,
+  ): Promise<CycleScope>;
 }
 
 // 対話の欄。読み取りは GET …/chat・会話の一覧・全文、書き込みは文を送る・止める・新しい会話・確認への答え・
@@ -247,6 +253,8 @@ const approvalApi: ApprovalApi = {
 
 const cycleApi: CycleApi = {
   startCycle: (name) => post<CycleStarted>(`${ws(name)}/cycle`),
+  setCycleScope: (name, selected, clear) =>
+    post<CycleScope>(`${ws(name)}/cycle/scope`, { selected, clear }),
 };
 
 const chatSessionPath = (name: string, sessionId: string) =>
@@ -328,6 +336,7 @@ export const api: ApiClient = {
   approvalSummary: (n, id) => impl.approvalSummary(n, id),
   approve: (n, id, v) => impl.approve(n, id, v),
   startCycle: (n) => impl.startCycle(n),
+  setCycleScope: (n, selected, clear) => impl.setCycleScope(n, selected, clear),
   chat: (n) => impl.chat(n),
   chatRuntime: (n) => impl.chatRuntime(n),
   chatSend: (n, r) => impl.chatSend(n, r),

@@ -53,6 +53,7 @@ describe("読み取り（types.gen.ts の形）", () => {
       "last_result",
       "last_started_at",
       "running",
+      "scope",
       "state",
       "supervisor_actions",
     ]);

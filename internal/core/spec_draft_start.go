@@ -190,7 +190,7 @@ func selectSpecDraftWork(ctx context.Context, tx *sql.Tx, only *int64) (startabl
 	}
 	for _, ch := range challenges {
 		cid, ok := parseChallengeID(ch.ID)
-		if !ok || (only != nil && cid != *only) {
+		if !ok || !cycleScopeAllows(ctx, cid) || (only != nil && cid != *only) {
 			continue
 		}
 		start, stall, err := specDraftWork(ctx, tx, cid)
@@ -425,6 +425,9 @@ func (s *Store) prepareSpecDraftStart(ctx context.Context, git SlotGit, sc *spec
 // startSpecDraft は課題 cid の下書きづくりを 1 回始める。始まらなかった（上限・対象外・開始の失敗）ときは item は nil。
 // 同時に走らせる数・サイクルの費用の上限で始まらなかったときは notStarted を返す。
 func (s *Store) startSpecDraft(ctx context.Context, in DelegateInput, cid int64) (*JudgmentAutoItem, *NotStarted, error) {
+	if !cycleScopeAllows(ctx, cid) {
+		return nil, nil, ErrValidation
+	}
 	sc, reason, err := s.beginSpecDraftRun(ctx, in, cid)
 	if err != nil || sc == nil {
 		if reason != "" {

@@ -90,7 +90,7 @@ test.describe("中身（既定の幅）", () => {
     ).toBeEnabled();
     // 対話の欄（#1002）のボタンは数えない。
     await expect(
-      page.locator('button:not([data-testid="chat-panel"] *)'),
+      page.locator('button:visible:not([data-testid="chat-panel"] *)'),
     ).toHaveCount(1);
   });
 
@@ -147,4 +147,66 @@ test("#1183: 走っていないエージェントでは、止めるボタンが�
   await expect(
     page.getByRole("button", { name: "サイクルを止める" }),
   ).toHaveCount(0);
+});
+
+test("#1472: 対象の保存・開始・終了後の維持・解除（狭い画面）", async ({
+  page,
+}) => {
+  await page.goto("/#/a/beta/cycle");
+  await expect(page.getByTestId("cycle-scope-state")).toHaveText(
+    "すべての課題",
+  );
+  await page.getByText("対象を選択・変更・解除", { exact: true }).click();
+  await page.getByRole("checkbox", { name: /C-1 レポート/ }).check();
+  await page.getByRole("checkbox", { name: /C-2 デプロイ/ }).check();
+  await page.getByRole("button", { name: "絞り込みを保存" }).click();
+  await expect(page.getByTestId("cycle-scope-state")).toHaveText(
+    "絞り込み中：2件",
+  );
+  await expect(page.getByTestId("cycle-screen-state")).toHaveText(
+    "走っていない",
+  );
+  await page.getByRole("button", { name: "サイクルを回す" }).click();
+  await expect(page.getByTestId("cycle-screen-state")).toHaveText("実行中");
+  await expect(
+    page.getByText(
+      "変更は次の回りから適用されます。既存の実行は取り消しません。",
+    ),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "サイクルを止める" }).click();
+  await expect(page.getByTestId("cycle-screen-state")).toHaveText(
+    "走っていない",
+  );
+  await expect(page.getByTestId("cycle-scope-state")).toHaveText(
+    "絞り込み中：2件",
+  );
+  await noHorizontalScroll(page);
+  await page.getByRole("button", { name: "絞り込みを解除" }).click();
+  await expect(page.getByTestId("cycle-scope-state")).toHaveText(
+    "すべての課題",
+  );
+});
+
+test("#1472: 実行中の対象変更と範囲外依存の表示", async ({ page }) => {
+  await page.goto("/#/a/alpha/cycle");
+  await expect(page.getByTestId("cycle-screen-state")).toHaveText("実行中");
+  await page.getByText("対象を選択・変更・解除", { exact: true }).click();
+  await page.getByRole("checkbox", { name: /C-18 旧テーブル/ }).check();
+  await page.getByRole("checkbox", { name: /C-23 エラーページ/ }).check();
+  await page.getByRole("button", { name: "絞り込みを保存" }).click();
+  await expect(page.getByTestId("cycle-scope-state")).toHaveText(
+    "絞り込み中：2件",
+  );
+  await expect(
+    page.getByText(/C-18 は範囲外の依存先 C-6 .*の完了・反映待ち/),
+  ).toBeVisible();
+  await expect(page.getByText(/変更は次の回りから適用されます/)).toBeVisible();
+  await page.getByRole("checkbox", { name: /C-18 旧テーブル/ }).uncheck();
+  await page.getByRole("button", { name: "絞り込みを保存" }).click();
+  await expect(page.getByTestId("cycle-scope-state")).toHaveText(
+    "絞り込み中：1件",
+  );
+  await expect(page.getByText(/C-18 は範囲外の依存先/)).toHaveCount(0);
+  await expect(page.getByTestId("cycle-screen-state")).toHaveText("実行中");
+  await noHorizontalScroll(page);
 });

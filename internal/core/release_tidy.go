@@ -38,7 +38,7 @@ func (s *Store) tidyPendingReleases(ctx context.Context, opts ReleaseExecOptions
 	var pending []pendingReleaseRef
 	if err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx,
-			`SELECT id, challenge_id, ref FROM operation WHERE kind = ? AND state = ? AND ref IS NOT NULL ORDER BY id ASC`,
+			`SELECT id, challenge_id, ref FROM operation WHERE kind = ? AND state = ? AND ref IS NOT NULL`+cycleScopeWhere(ctx, "challenge_id")+` ORDER BY id ASC`,
 			string(OperationKindRelease), string(OperationStatePending))
 		if err != nil {
 			return err

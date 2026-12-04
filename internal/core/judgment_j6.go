@@ -856,7 +856,7 @@ func selectJ6AutoTargets(ctx context.Context, tx *sql.Tx) ([]int64, error) {
 	rows, err := tx.QueryContext(ctx,
 		`SELECT c.id FROM challenge c
 		 WHERE c.status IN (?, ?, ?) AND EXISTS (SELECT 1 FROM occurrence o WHERE o.challenge_id = c.id AND o.cause IS NULL)
-		 ORDER BY c.id ASC`, string(StatusDone), string(StatusWithdrawn), string(StatusAwaitingHuman))
+		 `+cycleScopeWhere(ctx, "c.id")+` ORDER BY c.id ASC`, string(StatusDone), string(StatusWithdrawn), string(StatusAwaitingHuman))
 	if err != nil {
 		return nil, err
 	}

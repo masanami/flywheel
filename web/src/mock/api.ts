@@ -468,8 +468,38 @@ export function createMockApi(
         },
       };
     },
-    async startCycle(): Promise<CycleStarted> {
+    async setCycleScope(name, selected, clear) {
       await wait();
+      const w = wsOf(name);
+      if (clear === selected.length > 0)
+        throw new ApiError("validation_failed", "対象を選択してください", 400);
+      for (const id of selected) itemOf(name, id);
+      const scope = {
+        selected: clear ? [] : [...new Set(selected)].sort(),
+        descendants: [],
+        missing: [],
+        waiting: clear
+          ? []
+          : w.deps.deps
+              .filter(
+                (d) =>
+                  selected.includes(d.to) &&
+                  !selected.includes(d.from) &&
+                  w.items.find((m) => m.c.id === d.from)?.c.status !== "done",
+              )
+              .map((d) => ({ challenge_id: d.to, dependency_id: d.from })),
+      };
+      w.cycle.scope = scope;
+      store.emit(name);
+      return scope;
+    },
+    async startCycle(name): Promise<CycleStarted> {
+      await wait();
+      const w = wsOf(name);
+      if (w.cycle.scope?.selected.length) {
+        w.cycle.state = "running";
+        store.emit(name);
+      }
       return { started: true };
     },
     // ② 版が違えば conflict。通れば状態を進める（ブラウザ内だけの偽の書き込み）。
@@ -493,7 +523,11 @@ export function createMockApi(
     },
     async cycle(name) {
       await wait();
-      return { ...wsOf(name).cycle, ...cycleScreenExtras(ctx, name) };
+      return {
+        scope: { selected: [], descendants: [], missing: [], waiting: [] },
+        ...wsOf(name).cycle,
+        ...cycleScreenExtras(ctx, name),
+      };
     },
   };
   return api;

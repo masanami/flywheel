@@ -93,7 +93,7 @@ func selectJ5TaskTargets(ctx context.Context, tx *sql.Tx) ([]j5TaskTarget, error
 // 終わっていない実行を持つタスク（タスクの検証・契約のコマンドの実行中）は、今は選ばない。
 func selectJ5TaskTargetsOf(ctx context.Context, tx *sql.Tx, ch Challenge) ([]j5TaskTarget, error) {
 	cid, ok := parseChallengeID(ch.ID)
-	if !ok || (ch.Status != StatusInProgress && ch.Status != StatusAwaitingHuman) {
+	if !ok || !cycleScopeAllows(ctx, cid) || (ch.Status != StatusInProgress && ch.Status != StatusAwaitingHuman) {
 		return nil, nil
 	}
 	integ, err := challengeUsesIntegration(ctx, tx, cid)

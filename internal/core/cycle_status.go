@@ -20,6 +20,7 @@ const (
 // CycleStatus は ReadCycleStatus の結果。
 type CycleStatus struct {
 	State CycleState
+	Scope *CycleScope
 	// LockHeld はサイクルの排他ロックの行があること（heartbeat の新旧によらない）。
 	LockHeld bool
 	// LastStartedAt は個別の操作の周を除いた周のうち ID が最大のものの開始時刻。
@@ -109,6 +110,11 @@ func (s *Store) ReadCycleStatus(ctx context.Context) (*CycleStatus, error) {
 		}
 	}
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		scope, err := readCycleScopeTx(ctx, tx)
+		if err != nil {
+			return err
+		}
+		out.Scope = &scope.CycleScope
 		lock, err := loadLockByName(ctx, tx, cycleLockName)
 		if err != nil {
 			return err

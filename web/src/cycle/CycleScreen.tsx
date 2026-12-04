@@ -1,6 +1,7 @@
 import { api } from "../api/client.ts";
 import type {
   CycleCost,
+  CycleScope,
   CycleScreen as CycleScreenData,
   CycleStatus,
   CycleSupervisorAction,
@@ -35,6 +36,7 @@ import { hrefOf } from "../shell/route.ts";
 import { useScreenData } from "../shell/useScreenData.ts";
 import { waitingCounts } from "../shell/waiting.ts";
 import { usd } from "../usd.ts";
+import { CycleScopePanel } from "./CycleScopePanel.tsx";
 import { CycleStopButton, STOP_REQUESTED_TEXT } from "./CycleStopButton.tsx";
 
 export const NO_TIME_TEXT = "まだありません";
@@ -142,11 +144,24 @@ function WatchingList({
 function StageDiagram({
   work,
   nh,
+  scope,
 }: {
   work: CycleWork | undefined;
   nh: StatusNeedsHuman | undefined;
+  scope?: CycleScope | null;
 }) {
-  const waiting = approvalAnswerCounts(nh);
+  const ids = scope?.selected.length
+    ? new Set([...scope.selected, ...scope.descendants])
+    : null;
+  const waiting = approvalAnswerCounts(
+    nh && ids
+      ? {
+          ...nh,
+          challenges: nh.challenges.filter((c) => ids.has(c.id)),
+          operations: nh.operations.filter((o) => ids.has(o.challenge_id)),
+        }
+      : nh,
+  );
   return (
     <section aria-labelledby="cycle-structure-title" className="now-block">
       <h3 id="cycle-structure-title">サイクルの段</h3>
@@ -341,6 +356,13 @@ export function CycleScreen({
       ) : (
         <p>{data ? "サイクルの状態を読めませんでした。" : LOADING_TEXT}</p>
       )}
+      <CycleScopePanel
+        workspace={agentName}
+        scope={cycle?.scope}
+        challenges={data?.challenges?.challenges}
+        running={running !== null}
+        onSaved={reload}
+      />
       {running ? (
         running.stop_requested ? (
           <output data-testid="cycle-stop-requested">
@@ -369,7 +391,11 @@ export function CycleScreen({
             <WatchingList workspace={agentName} watching={running.watching} />
           ) : null}
           {cycle ? (
-            <StageDiagram work={work} nh={data?.status?.needs_human} />
+            <StageDiagram
+              work={work}
+              nh={data?.status?.needs_human}
+              scope={cycle.scope}
+            />
           ) : null}
           <CycleWorkPart
             workspace={agentName}

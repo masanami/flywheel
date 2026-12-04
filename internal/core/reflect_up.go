@@ -313,7 +313,7 @@ func (s *Store) reflectCandidates(ctx context.Context, only *int64, agent *Agent
 		}
 		for _, ch := range chs {
 			cid, ok := parseChallengeID(ch.ID)
-			if !ok || (only != nil && *only != cid) {
+			if !ok || !cycleScopeAllows(ctx, cid) || (only != nil && *only != cid) {
 				continue
 			}
 			integ, err := challengeUsesIntegration(ctx, tx, cid)
@@ -390,6 +390,9 @@ func (s *Store) startIntegrationReflects(ctx context.Context, in DelegateInput) 
 // startIntegrationReflect は課題 cid の上げる依頼を始める。始めたら item、始めなかったら（枠・予算・別の実行）理由つきの ns を返す。
 // 保留にしたときは、どちらも nil。
 func (s *Store) startIntegrationReflect(ctx context.Context, in DelegateInput, cid int64) (*JudgmentAutoItem, *NotStarted, error) {
+	if !cycleScopeAllows(ctx, cid) {
+		return nil, nil, ErrValidation
+	}
 	challengeID := formatChallengeID(cid)
 	notStarted := func(r NotStartedReason, detail string) *NotStarted {
 		return &NotStarted{ChallengeID: challengeID, Reason: r, Detail: detail}
