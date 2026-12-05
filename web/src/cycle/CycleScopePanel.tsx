@@ -27,8 +27,7 @@ export function CycleScopePanel({
   const title = (id: string) =>
     challenges?.find((c) => c.id === id)?.title ?? "";
   const selection = draft ?? current?.selected ?? [];
-  const isMissing = (id: string) =>
-    current?.missing.includes(id) || !challenges?.some((c) => c.id === id);
+  const isMissing = (id: string) => current?.missing.includes(id) ?? false;
   const eligible =
     challenges?.filter(
       (c) =>
@@ -42,7 +41,7 @@ export function CycleScopePanel({
   const unavailableLabel = (id: string) =>
     isMissing(id)
       ? "消失"
-      : (challenges?.find((c) => c.id === id)?.status_label ?? "消失");
+      : (challenges?.find((c) => c.id === id)?.status_label ?? "一覧に未表示");
   const change = async (clear: boolean) => {
     setBusy(true);
     setError("");
@@ -84,11 +83,9 @@ export function CycleScopePanel({
               {current.selected.map((id) => (
                 <li key={id}>
                   {id} {title(id)}（選択
-                  {current.missing.includes(id)
-                    ? "・消失"
-                    : challenges && !eligible.some((c) => c.id === id)
-                      ? `・${unavailableLabel(id)}`
-                      : ""}
+                  {!eligible.some((c) => c.id === id)
+                    ? `・${unavailableLabel(id)}`
+                    : ""}
                   ）
                 </li>
               ))}
