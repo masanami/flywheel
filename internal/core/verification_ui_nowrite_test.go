@@ -21,9 +21,7 @@ var allStoreTables = []string{
 func newWorkspaceStoreForTest(t *testing.T) (*Store, string) {
 	t.Helper()
 	dir := t.TempDir()
-	if _, err := Init(dir); err != nil {
-		t.Fatalf("Init() setup error = %v", err)
-	}
+	copyInitTemplate(t, dir) // Init 済みの雛形の複製（flywheel#1530）
 	s, err := OpenWorkspace(dir)
 	if err != nil {
 		t.Fatalf("OpenWorkspace() setup error = %v", err)
