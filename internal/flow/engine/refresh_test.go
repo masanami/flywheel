@@ -70,27 +70,46 @@ func headEventCount(t *testing.T, run *runstate.Run) int {
 	return strings.Count(string(b), `"action":"head"`)
 }
 
+// refreshResult は、別の goroutine で走らせた RefreshHeads の結果。
+type refreshResult struct {
+	st   *runstate.State
+	warn string
+}
+
+// runRefreshHeads は RefreshHeads を別の goroutine で走らせ、結果を送る管を返す。
+func runRefreshHeads(t *testing.T, run *runstate.Run, st *runstate.State, ghBin, gitBin string) <-chan refreshResult {
+	t.Helper()
+	done := make(chan refreshResult, 1)
+	go func() {
+		var warn bytes.Buffer
+		s := RefreshHeads(context.Background(), run, st, ghBin, gitBin, t.TempDir(), &warn)
+		done <- refreshResult{s, warn.String()}
+	}()
+	return done
+}
+
+// waitStarted は、偽物（gh・git）が dir に started を作る（読み始めた合図）まで待つ。待ちに時刻の上限は置かない
+// （負荷が高いと、偽のスクリプトの起動だけで数秒かかりうる）。偽物は go ができるまで終わらないので、
+// 合図の前に RefreshHeads が返ったら、偽物は呼ばれなかったということで、その場で失敗にする。止まらなければ go test の -timeout が打ち切る。
+func waitStarted(t *testing.T, dir, what string, done <-chan refreshResult) {
+	t.Helper()
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "started")); err == nil {
+			return
+		}
+		select {
+		case r := <-done:
+			t.Fatalf("RefreshHeads returned before %s was called (warn = %q)", what, r.warn)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
 // refreshWhile は RefreshHeads を別の goroutine で走らせ、gh が読み始めたら during を実行してから gh を終わらせ、結果の状態を返す。
 func refreshWhile(t *testing.T, run *runstate.Run, st *runstate.State, bin, dir string, during func()) (*runstate.State, string) {
 	t.Helper()
-	type res struct {
-		st   *runstate.State
-		warn string
-	}
-	done := make(chan res, 1)
-	go func() {
-		var warn bytes.Buffer
-		s := RefreshHeads(context.Background(), run, st, bin, "", t.TempDir(), &warn)
-		done <- res{s, warn.String()}
-	}()
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if _, err := os.Stat(filepath.Join(dir, "started")); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("gh was not called")
-		}
-	}
+	done := runRefreshHeads(t, run, st, bin, "")
+	waitStarted(t, dir, "gh", done)
 	if during != nil {
 		during()
 	}
