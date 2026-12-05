@@ -510,3 +510,30 @@ func TestContractCommand_QualityGateIsNormalized(t *testing.T) {
 		t.Errorf("commands = %+v, want empty non-nil", got.Status)
 	}
 }
+
+// linux_ci は任意（フローの Linux の CI の記録）。outcome と commit_sha が空でない文字列なら写し、無い・null・形が合わないときは
+// 無いものとして扱い、出力の全体は読む（#1536）。
+func TestContractCommand_LinuxCIIsNormalized(t *testing.T) {
+	got := statusWithSteps(t, `"linux_ci": {"attempt": 2, "outcome": "passed", "commit_sha": "abc123", "needed": true, "conclusion": "success", `+
+		`"run_url": "https://github.com/o/r/actions/runs/9", "workflow": "CI", "workflow_changed": true, "declaration_changed": true, "detail": "d"}`)
+	g := (*core.ContractLinuxCI)(nil)
+	if got.Status != nil {
+		g = got.Status.LinuxCI
+	}
+	want := core.ContractLinuxCI{Attempt: 2, CommitSHA: "abc123", Conclusion: "success", Detail: "d", Needed: true, Outcome: "passed",
+		RunURL: "https://github.com/o/r/actions/runs/9", Workflow: "CI", WorkflowChanged: true, DeclarationChanged: true}
+	if got.Result != core.RunResultSucceeded || g == nil || *g != want {
+		t.Fatalf("got = %+v", got.Status)
+	}
+	for name, extra := range map[string]string{
+		"absent": `"x": 1`, "null": `"linux_ci": null`, "not an object": `"linux_ci": "passed"`,
+		"outcome missing": `"linux_ci": {"commit_sha": "abc123"}`, "sha empty": `"linux_ci": {"outcome": "passed", "commit_sha": ""}`,
+		"outcome not a string": `"linux_ci": {"outcome": 1, "commit_sha": "abc123"}`,
+		"needed malformed":     `"linux_ci": {"outcome": "passed", "commit_sha": "abc123", "needed": "yes"}`,
+	} {
+		got := statusWithSteps(t, extra)
+		if got.Result != core.RunResultSucceeded || got.Status == nil || got.Status.LinuxCI != nil {
+			t.Errorf("%s: result %s status %+v, want succeeded without linux_ci", name, got.Result, got.Status)
+		}
+	}
+}

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "scripts/linux-ci.sh の出力（ticket 系のフローの linux-ci。#1536）。outcome は outcome フィールド",
+  "type": "object",
+  "required": ["outcome", "needed", "workflow_changed", "declaration_changed", "commit_sha", "base", "branch", "workflow", "run_id", "run_url", "conclusion", "reasons", "detail", "failure_log_excerpt"],
+  "properties": {
+    "outcome": { "type": "string", "enum": ["not_needed", "disabled", "skipped_no_ci", "passed", "failed", "failed_no_log", "unverified"], "description": "not_needed: Linux で壊れうる変更に当たらない（起動していない）。disabled: 当たったが、宛先の宣言が enabled: false（起動していない。Linux では確かめていない）。skipped_no_ci: 当たったが、起動できる CI が宛先に無い（Linux では確かめていない）。passed: run が success。failed: run が failure（失敗ログあり）。failed_no_log: failure だが失敗ログが空。unverified: Linux 未確認（起動できない・結果が取れない・待ちきれない・先頭が動いた）" },
+    "needed": { "type": "boolean", "description": "Linux で壊れうる変更に当たったか" },
+    "commit_sha": { "type": "string", "description": "Linux の CI を回す対象にした PR の先頭のコミット" },
+    "workflow_changed": { "type": "boolean", "description": "PR が .github/workflows/ を変えている（起動した run は、宛先の定義でなく PR が変えたワークフローの定義で走る）" },
+    "declaration_changed": { "type": "boolean", "description": "PR が宣言 .claude-harness/linux-ci.json を変えている（判定は宛先の版の宣言で行う。PR が入ると以後の規則が変わるので、人が確かめる）" },
+    "base": { "type": "string" },
+    "branch": { "type": "string" },
+    "workflow": { "type": "string" },
+    "run_id": { "type": "string", "description": "run の識別（起動していない・見つからないときは空文字）" },
+    "run_url": { "type": "string" },
+    "conclusion": { "type": "string", "description": "run の結論（success・failure など。終わっていない・起動していないときは空文字）" },
+    "reasons": { "type": "array", "items": { "type": "string" }, "description": "当たった理由（10 件まで）" },
+    "detail": { "type": "string" },
+    "failure_log_excerpt": { "type": "string", "description": "failed のとき、失敗したジョブのログの末尾（4000 バイトまで）。それ以外は空文字" }
+  },
+  "additionalProperties": false
+}

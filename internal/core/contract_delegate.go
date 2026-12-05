@@ -127,6 +127,9 @@ type ContractStatus struct {
 	// QualityGate は出力の quality_gate（フローの品質ゲートのステップの、最後に出力を返した実行の機械の記録。無い・形が合わないときは nil）。
 	// contract_run.quality_gate に残す。nil のときは記録を変えない（完了の確かめが、検証する版の結果を読む）。
 	QualityGate *ContractQualityGate
+	// LinuxCI は出力の linux_ci（フローの Linux の CI のステップの、最後に出力を返した実行の機械の記録。無い・形が合わないときは nil）。
+	// contract_run.linux_ci に残す。nil のときは記録を変えない（完了の確かめが、検証する版の結果を読む）。
+	LinuxCI *ContractLinuxCI
 	// Steps は出力の steps。nil は「無い」（steps が無い・形が合わない）で、ステップの行に触らない。
 	// 空の非 nil は「在って 0 件」で、その委譲の実行のステップの行をすべて消す。
 	Steps []ContractStep
@@ -141,6 +144,24 @@ type ContractQualityGate struct {
 	Commands  []ContractGateCommand `json:"commands"`
 	CommitSHA string                `json:"commit_sha"`
 	Result    string                `json:"result"`
+}
+
+// ContractLinuxCI は契約の出力の linux_ci。json の名前は契約の出力と contract_run.linux_ci の形。
+// Outcome は not_needed | disabled | skipped_no_ci | passed | failed | failed_no_log | unverified、CommitSHA は Linux の CI を回す対象にした PR の先頭のコミット、
+// RunURL・Conclusion は回した run の URL と結論（起動していないときは空）、Needed は Linux で壊れうる変更に当たったか。
+type ContractLinuxCI struct {
+	Attempt    int    `json:"attempt"`
+	CommitSHA  string `json:"commit_sha"`
+	Conclusion string `json:"conclusion"`
+	Detail     string `json:"detail"`
+	Needed     bool   `json:"needed"`
+	Outcome    string `json:"outcome"`
+	RunURL     string `json:"run_url"`
+	Workflow   string `json:"workflow"`
+	// WorkflowChanged は PR が .github/workflows/ を変えているか（起動した run は PR が変えたワークフローの定義で走った）。
+	WorkflowChanged bool `json:"workflow_changed"`
+	// DeclarationChanged は PR が宣言 .claude-harness/linux-ci.json を変えているか（判定は宛先の版の宣言で行う。PR が入ると以後の規則が変わる）。
+	DeclarationChanged bool `json:"declaration_changed"`
 }
 
 // ContractGateCheck は ContractQualityGate.Checks の要素（検査の runner が返したゲートの名前と結果 pass | fail | skip）。
@@ -1663,6 +1684,16 @@ func writeContractFlowAndSteps(ctx context.Context, tx *sql.Tx, rowID int64, st 
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE contract_run SET quality_gate = ? WHERE id = ?`, string(b), rowID); err != nil {
+			return err
+		}
+	}
+	// Linux の CI の記録も、出力にあるときだけ写す（無い出力で、前の記録を消さない）。
+	if g := st.LinuxCI; g != nil {
+		b, err := json.Marshal(g)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE contract_run SET linux_ci = ? WHERE id = ?`, string(b), rowID); err != nil {
 			return err
 		}
 	}

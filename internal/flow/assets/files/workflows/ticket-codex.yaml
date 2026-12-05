@@ -277,13 +277,30 @@ steps:
     outcome_field: ci
     timeout: 20m
     on:
-      green: review
-      none:  review                                 # CI 未設定は green 相当
-      skipped: review                               # #363: 宣言が after-merge。PR では CI が走らない（マージの後だけ。待たない）
+      green: linux-ci                               # #1536: Linux で壊れうる変更なら、レビュー待ちの前に Linux の CI を回す（linux-ci）
+      none:  linux-ci                               # CI 未設定は green 相当
+      skipped: linux-ci                               # #363: 宣言が after-merge。PR では CI が走らない（マージの後だけ。待たない）
       red:   { goto: fix, with: { failure: $steps.ci.failure_log_excerpt },
                limit: rework, exhausted: { fail: ci_red } }
       red_no_log: { gate: ci-pending }              # #278: 何を直すかの入力が無いので fix へ送らない（W1）
       timeout: { retry: 1, exhausted: { gate: ci-pending } }   # Q10: 失敗にせずラウンドを区切る
+
+  linux-ci:                                         # #1536: Linux だけで壊れうる変更（画面の見た目・疑似端末・子のプロセス・シグナル・時間）は、レビュー待ちの前に PR の先頭で Linux の CI を回して記録を残す
+    kind: command
+    run: linux-ci                                   # scripts/linux-ci.sh: 規則（既定は変わったパスと追加した行の語。宛先の .claude-harness/linux-ci.json で上書き）に当たれば workflow_dispatch で起動して待つ。当たらなければ起動しない
+    with: { pr: $steps.publish.pr_number, base: $steps.resolve.base, head: $steps.publish.head_sha }
+    output: schemas/linux-ci.json
+    outcome_field: outcome
+    timeout: 75m                                    # CI は 30〜40 分かかる。スクリプトの待ちの上限（既定 60 分）より長くする
+    on:
+      not_needed: review                            # Linux で壊れうる変更に当たらない（起動していない）
+      disabled: review                              # 当たったが、宛先の宣言が enabled: false（Linux では確かめていない。記録を残してレビュー待ちへ）
+      skipped_no_ci: review                         # 当たったが、起動できる CI が宛先に無い（Linux では確かめていない。記録を残してレビュー待ちへ）
+      passed: review                                # 記録（run の URL・結論・コミット）を残してレビュー待ちへ
+      unverified: review                            # Linux 未確認（起動できない・結果が取れない・待ちきれない）。止めずに、記録を残して人の判断へ回す（#1490）
+      failed_no_log: review                         # 落ちたが失敗ログが無い。直す入力が無いので fix へは送らず、記録を残して人の判断へ回す
+      failed: { goto: fix, with: { failure: $steps.linux-ci.failure_log_excerpt },
+                limit: rework, exhausted: { fail: linux_ci_red } }
 
   ci-pending:                                       # CI を待ちきれなかった・失敗ログの無い red（新情報が無いので fix へは送らない。W1）
     kind: gate

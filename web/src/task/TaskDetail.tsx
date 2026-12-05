@@ -18,6 +18,7 @@ import {
   FLOW_LABELS,
   HOLD_KIND_PARENT_DIRECT,
   LANDING_LABELS,
+  LINUX_CI_OUTCOME_LABELS,
   LOADING_TEXT,
   NO_COST_LABEL,
   PHASE_LABELS,
@@ -481,11 +482,23 @@ export function stepName(step: string, nth: number): string {
   return nth >= 2 ? `${base}（${nth} 回目）` : base;
 }
 
+// 終わった行の結果の語。Linux の CI のステップだけ、結果の値を日本語の札にする（札の無い値・ほかのステップは値のまま）。
+function outcomeText(s: Step): string {
+  if (s.outcome === null) return NO_VALUE;
+  if (
+    s.step === "linux-ci" &&
+    Object.hasOwn(LINUX_CI_OUTCOME_LABELS, s.outcome)
+  ) {
+    return LINUX_CI_OUTCOME_LABELS[s.outcome] ?? s.outcome;
+  }
+  return s.outcome;
+}
+
 // 結果。指摘の数を持つステップ（レビューのステップ）は、終わっていれば指摘の数を添える。
 export function stepResult(s: Step, activity?: Task["activity"]): string {
   if (s.state === "running") return runningStepText(s, activity);
   if (s.state !== "finished") return label(STEP_STATE_LABELS, s.state);
-  const base = s.outcome ?? NO_VALUE;
+  const base = outcomeText(s);
   return s.findings_count !== null
     ? `${base}（指摘 ${s.findings_count} 件）`
     : base;

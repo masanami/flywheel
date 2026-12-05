@@ -645,6 +645,17 @@ export const WHO_ME_UI_BUTTON = "あなた（画面のボタン）";
 export const WHO_ME_TTY = "あなた（ターミナル）";
 export const WHO_AGENT_RUN = "エージェント";
 
+// Linux の CI のステップ（linux-ci）の結果の札。表に無い値は、結果の値をそのまま出す。
+export const LINUX_CI_OUTCOME_LABELS: Record<string, string> = {
+  not_needed: "Linux の確認は不要",
+  passed: "Linux の CI は成功",
+  failed: "Linux の CI は失敗",
+  failed_no_log: "Linux の CI は失敗（ログなし）",
+  unverified: "Linux 未確認",
+  skipped_no_ci: "Linux 未確認（起動できる CI なし）",
+  disabled: "Linux の CI は無効（宣言）",
+};
+
 // 委譲先（flow の形）のステップの名前。識別子 → 日本語名。表に無い識別子は、画面が識別子だけを出す。
 export const STEP_LABELS: Record<string, string> = {
   resolve: "入力の確かめ",
@@ -668,6 +679,7 @@ export const STEP_LABELS: Record<string, string> = {
   "land-sync-resolve": "反映前のコンフリクトの解消",
   "land-push": "取り込みの push",
   "head-check": "品質の根拠の確かめ",
+  "linux-ci": "Linux の CI 待ち",
   merge: "マージ",
   cleanup: "片付け",
   adopt: "成果物の受け取り",

@@ -1657,6 +1657,7 @@ it("AC-157 #1229・フローのカスタマイズ S1: 既知の全ステップ�
     "反映前のコンフリクトの解消 land-sync-resolve",
     "取り込みの push land-push",
     "品質の根拠の確かめ head-check",
+    "Linux の CI 待ち linux-ci",
     "マージ merge",
     "片付け cleanup",
     "成果物の受け取り adopt",
@@ -1754,6 +1755,23 @@ it("#1416: レビューのステップの行は、結果に指摘の数を添え
     "pass",
     "clean（指摘 0 件）",
     "AI 稼働中…",
+  ]);
+});
+
+it("#1536: Linux の CI のステップの行は、結果の値を日本語の札にする（札の無い値・ほかのステップは値のまま）", async () => {
+  const sec = await openSteps([
+    S({ step: "linux-ci", outcome: "unverified" }),
+    S({ step: "linux-ci", outcome: "passed" }),
+    S({ step: "linux-ci", outcome: "skipped_no_ci" }),
+    S({ step: "linux-ci", outcome: "something_new" }),
+    S({ step: "quality", outcome: "passed" }),
+  ]);
+  expect(rowsOf(sec).map((r) => r[1])).toEqual([
+    "Linux 未確認",
+    "Linux の CI は成功",
+    "Linux 未確認（起動できる CI なし）",
+    "something_new",
+    "passed",
   ]);
 });
 

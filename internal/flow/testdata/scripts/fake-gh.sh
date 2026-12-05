@@ -20,6 +20,14 @@
 #   run view <id>         → 失敗ログの代わりの 1 行（run-log-empty があれば何も出さない＝CI が実行されずに失敗した）
 set -u
 dir="$FAKE_GH_DIR"
+# FAKE_GH_LINUX_CI（偽の gh-linux-ci の絶対パス）があるときは、Linux の CI のステップ（scripts/linux-ci.sh）が呼ぶコマンド
+# （workflow run・run list・run view --json|--log-failed）をそちらへ渡す。
+if [ -n "${FAKE_GH_LINUX_CI:-}" ]; then
+  case "$1 ${2:-}" in
+    "workflow run"|"run list") exec bash "$FAKE_GH_LINUX_CI" "$@" ;;
+    "run view") case "$*" in *--json*|*--log-failed*) exec bash "$FAKE_GH_LINUX_CI" "$@" ;; esac ;;
+  esac
+fi
 ( IFS=$'\t'; printf '%s\n' "$*" ) >> "$dir/calls"
 case "$1 ${2:-}" in
   "issue view")

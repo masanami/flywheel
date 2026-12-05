@@ -42,6 +42,8 @@ type rawContractStatus struct {
 	Definition json.RawMessage `json:"definition"`
 	// quality_gate は任意（フローの品質ゲートの記録）。形が合わなければ無いものとして扱い、出力の全体は malformed にしない。
 	QualityGate json.RawMessage `json:"quality_gate"`
+	// linux_ci は任意（フローの Linux の CI の記録。#1536）。形が合わなければ無いものとして扱い、出力の全体は malformed にしない。
+	LinuxCI json.RawMessage `json:"linux_ci"`
 }
 
 // decodeContractStatus は標準出力を core.ContractStatus へ正規化する。単一の JSON オブジェクトとして
@@ -99,6 +101,7 @@ func decodeContractStatus(stdout []byte) (*core.ContractStatus, bool) {
 	st.Steps = decodeSteps(raw.Steps)
 	st.Definition = decodeDefinition(raw.Definition)
 	st.QualityGate = decodeQualityGate(raw.QualityGate)
+	st.LinuxCI = decodeLinuxCI(raw.LinuxCI)
 	if !isJSONNull(raw.CostUSD) {
 		v, ok := decodeNumber(raw.CostUSD)
 		if !ok {
@@ -140,6 +143,19 @@ func decodeQualityGate(raw json.RawMessage) *core.ContractQualityGate {
 	}
 	if g.Checks == nil {
 		g.Checks = []core.ContractGateCheck{}
+	}
+	return &g
+}
+
+// decodeLinuxCI は linux_ci を読む。無い・null・オブジェクトでない・outcome か commit_sha が空でない文字列でないときは nil
+// （完了の確かめは、記録が無いものとして扱う）。
+func decodeLinuxCI(raw json.RawMessage) *core.ContractLinuxCI {
+	if isJSONNull(raw) {
+		return nil
+	}
+	var g core.ContractLinuxCI
+	if err := json.Unmarshal(raw, &g); err != nil || g.Outcome == "" || g.CommitSHA == "" {
+		return nil
 	}
 	return &g
 }

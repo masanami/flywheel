@@ -158,6 +158,8 @@ printf '{"worktree_path":"%s","removed":true,"skipped":false,"dirty":false,"reas
 	t.Setenv("FAKE_GH_DIR", f.ghDir)
 	t.Setenv("HARNESS_CLAUDE_BIN", abs(t, "testdata/scripts/fake-claude.sh"))
 	t.Setenv("POLL_SLEEP_CMD", "true")
+	t.Setenv("LINUX_CI_POLL_SLEEP", "0.05") // linux-ci.sh の待ちの間隔（試験用）
+	t.Setenv("LINUX_CI_DISCOVER_TIMEOUT", "1")
 	for _, kv := range gitIdentity {
 		k, v, _ := strings.Cut(kv, "=")
 		t.Setenv(k, v)
