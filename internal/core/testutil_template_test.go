@@ -18,7 +18,7 @@ var initTemplate struct {
 	err  error
 }
 
-// copyInitTemplate は Init 済みのワークスペースの複製を dst（既存の空のディレクトリ）へ作る。
+// copyInitTemplate は Init 済みのワークスペースの複製を dst（既存のディレクトリ）へ作る。同じ名前のファイルがあれば上書きする（空でなくてもよい）。
 func copyInitTemplate(t *testing.T, dst string) {
 	t.Helper()
 	initTemplate.once.Do(func() {
@@ -63,4 +63,11 @@ func removeInitTemplate() {
 	if initTemplate.dir != "" {
 		_ = os.RemoveAll(initTemplate.dir)
 	}
+}
+
+// CopyInitTemplate は core_test（外部のテストパッケージ）から copyInitTemplate を使うための口
+// （_test.go の中の識別子は、大文字で始めれば外部のテストパッケージから見える）。
+func CopyInitTemplate(t *testing.T, dst string) {
+	t.Helper()
+	copyInitTemplate(t, dst)
 }

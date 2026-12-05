@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masanami/flywheel/internal/core"
 	"github.com/masanami/flywheel/internal/core/coretest"
 )
 
@@ -39,9 +38,7 @@ func TestCycle_NothingToAdvance_DoesNotNeedTheTools(t *testing.T) {
 func TestExportImport_AC9_AC10_FollowupAndSourceChildRowsSurviveTheCLIRoundTrip(t *testing.T) {
 	t.Parallel()
 	src := t.TempDir()
-	if _, err := core.Init(src); err != nil {
-		t.Fatal(err)
-	}
+	copyInitTemplate(t, src) // Init 済みの雛形の複製（flywheel#1534）
 	coretest.FillAllTables(t, src)
 	coretest.InsertFollowup(t, src, coretest.FollowupRow{Title: "課題に属さない", Detail: "説明", Status: "done", Note: "確かめた"})
 	rows := func(ws, table string) string {
@@ -58,9 +55,7 @@ func TestExportImport_AC9_AC10_FollowupAndSourceChildRowsSurviveTheCLIRoundTrip(
 	path := filepath.Join(t.TempDir(), "export.json")
 	runJSON(t, src, "export", "--out", path)
 	dst := t.TempDir()
-	if _, err := core.Init(dst); err != nil {
-		t.Fatal(err)
-	}
+	copyInitTemplate(t, dst) // Init 済みの雛形の複製（flywheel#1534）
 	runJSON(t, dst, "import", "--in", path)
 
 	if got := rows(dst, "followup"); got != wantFollowups { // AC-9

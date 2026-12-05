@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/masanami/flywheel/internal/core"
 	"github.com/masanami/flywheel/internal/core/coretest"
 )
 
@@ -201,9 +200,7 @@ func TestExportImport_LegacyPredictAndJ9Runs_SurviveTheRoundTrip(t *testing.T) {
 		runJSON(t, src, "export", "--out", path)
 
 		dst := t.TempDir()
-		if _, err := core.Init(dst); err != nil {
-			t.Fatal(err)
-		}
+		copyInitTemplate(t, dst) // Init 済みの雛形の複製（flywheel#1534）
 		runJSON(t, dst, "import", "--in", path)
 
 		stdout, _ := runOK(t, "runs", "--workspace", dst, "--json")

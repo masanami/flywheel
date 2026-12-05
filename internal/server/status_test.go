@@ -38,6 +38,7 @@ func TestMain(m *testing.M) {
 	// TestMain と同じ前例）。目印の拒否そのものは internal/cli と cmd/flywheel のテストが検査する。
 	_ = os.Unsetenv(core.DelegatedRunEnvVar)
 	code := m.Run()
+	removeInitTemplate()
 	if cliBinary != "" {
 		_ = os.RemoveAll(filepath.Dir(cliBinary))
 	}

@@ -17,6 +17,7 @@ func TestChatSessionMigration(t *testing.T) {
 	const ts = "'2026-01-01T00:00:00Z'"
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "flywheel.db")
+	copyStoreAtVersion(t, path, migrationChatSessionVersion-1) // 旧い版までの適用済みの雛形の複製（flywheel#1534）
 	old, err := Open(path, migrationsUpTo(t, migrationChatSessionVersion-1))
 	if err != nil {
 		t.Fatal(err)

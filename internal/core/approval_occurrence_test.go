@@ -390,9 +390,7 @@ func TestExecuteApproval_OccurrenceInsertFailureRollsEverythingBack(t *testing.T
 func TestExecuteApproval_TriggerFailureRollsBackApproval(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	if _, err := Init(dir); err != nil {
-		t.Fatal(err)
-	}
+	copyInitTemplate(t, dir) // Init 済みの雛形の複製（flywheel#1534）
 	s, err := OpenWorkspace(dir)
 	if err != nil {
 		t.Fatal(err)

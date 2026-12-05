@@ -122,9 +122,7 @@ func TestWorkspaceWatcher_MissingStoreIsReportedAsState(t *testing.T) {
 			t.Fatalf("Poll on missing store = %+v, want unavailable without change", got)
 		}
 	}
-	if _, err := Init(dir); err != nil {
-		t.Fatal(err)
-	}
+	copyInitTemplate(t, dir) // Init 済みの雛形の複製（flywheel#1534）
 	if got := w.Poll(ctx); !got.Available || !got.Changed {
 		t.Fatalf("Poll after store appeared = %+v, want available+changed", got)
 	}
@@ -158,9 +156,7 @@ func TestWorkspaceWatcher_ReopensWhenStoreFileIsReplaced(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
-	if _, err := Init(dir); err != nil {
-		t.Fatal(err)
-	}
+	copyInitTemplate(t, dir) // Init 済みの雛形の複製（flywheel#1534）
 	w := NewWorkspaceWatcher(dir)
 	defer func() { _ = w.Close() }()
 	w.Poll(ctx)
@@ -168,9 +164,7 @@ func TestWorkspaceWatcher_ReopensWhenStoreFileIsReplaced(t *testing.T) {
 	for _, suffix := range []string{"", "-wal", "-shm"} {
 		_ = os.Remove(dbPath + suffix)
 	}
-	if _, err := Init(dir); err != nil {
-		t.Fatal(err)
-	}
+	copyInitTemplate(t, dir) // Init 済みの雛形の複製（flywheel#1534）
 	if got := w.Poll(ctx); !got.Available || !got.Changed {
 		t.Fatalf("Poll after replace = %+v, want available+changed", got)
 	}

@@ -66,9 +66,7 @@ func TestRun_CommandRequiringStoreFailsWithStoreNotFoundWhenWorkspaceHasNoStore(
 func TestRun_CommandRequiringStoreOpensItAndPassesToRun(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	if _, err := core.Init(dir); err != nil {
-		t.Fatalf("core.Init() setup error = %v", err)
-	}
+	copyInitTemplate(t, dir) // Init 済みの雛形の複製（flywheel#1534）
 
 	var gotStore *core.Store
 	testCmd := Command{
@@ -97,9 +95,7 @@ func TestRun_CommandRequiringStoreOpensItAndPassesToRun(t *testing.T) {
 func TestRun_AllRequiresStoreCommandsRejectTooNewStoreForEveryRegisteredCommand(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	if _, err := core.Init(dir); err != nil {
-		t.Fatalf("core.Init() setup error = %v", err)
-	}
+	copyInitTemplate(t, dir) // Init 済みの雛形の複製（flywheel#1534）
 	coretest.SetStoreVersion(t, dir, 999999)
 
 	before, err := os.ReadFile(filepath.Join(dir, ".flywheel", "flywheel.db"))

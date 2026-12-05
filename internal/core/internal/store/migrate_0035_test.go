@@ -47,6 +47,7 @@ func TestSupervisorMigration(t *testing.T) {
 	})
 	t.Run("upgrade_from_34_keeps_rows_with_NULL_state_NULL_task_and_streak_0", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "flywheel.db")
+		copyStoreAtVersion(t, path, migrationSupervisorVersion-1) // 旧い版までの適用済みの雛形の複製（flywheel#1534）
 		old, err := Open(path, migrationsUpTo(t, migrationSupervisorVersion-1))
 		if err != nil {
 			t.Fatal(err)

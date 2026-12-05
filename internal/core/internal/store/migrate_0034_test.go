@@ -15,6 +15,7 @@ const migrationS4c1Version = 34
 func TestS4c1Migration(t *testing.T) {
 	t.Run("AC-219_upgrade_from_33_runs_one_migration_and_creates_task_addition", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "flywheel.db")
+		copyStoreAtVersion(t, path, migrationS4c1Version-1) // 旧い版までの適用済みの雛形の複製（flywheel#1534）
 		old, err := Open(path, migrationsUpTo(t, migrationS4c1Version-1))
 		if err != nil {
 			t.Fatal(err)

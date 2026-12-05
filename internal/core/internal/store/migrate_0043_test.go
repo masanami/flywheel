@@ -18,6 +18,7 @@ func TestSpecBaseLandsSpecMigration(t *testing.T) {
 		VALUES (1, 1, 'k', 't', 'b', 'd', 'o/r', 'impl', 'pending', ` + ts + `, ` + ts + `)`
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "flywheel.db")
+	copyStoreAtVersion(t, path, migrationSpecDraftVersion-1) // 旧い版までの適用済みの雛形の複製（flywheel#1534）
 	old, err := Open(path, migrationsUpTo(t, migrationSpecDraftVersion-1))
 	if err != nil {
 		t.Fatal(err)

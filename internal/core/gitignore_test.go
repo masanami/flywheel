@@ -76,9 +76,7 @@ func TestAddMissingGitignoreLines_CreatesTheInitContentWhenAbsent(t *testing.T) 
 // 移行が要らないストアでも migrate は足りない行を足し、開くだけでは足さない。
 func TestMigrateWorkspace_CurrentStoreGetsMissingLinesButOpeningDoesNot(t *testing.T) {
 	ws := t.TempDir()
-	if _, err := Init(ws); err != nil {
-		t.Fatal(err)
-	}
+	copyInitTemplate(t, ws) // Init 済みの雛形の複製（flywheel#1534）
 	writeIgnore(t, ws, "mine\n")
 	s, err := OpenWorkspace(ws)
 	if err != nil {
@@ -105,9 +103,7 @@ func TestMigrateWorkspace_TooNewStoreLeavesGitignoreUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	ws := t.TempDir()
-	if _, err := Init(ws); err != nil {
-		t.Fatal(err)
-	}
+	copyInitTemplate(t, ws) // Init 済みの雛形の複製（flywheel#1534）
 	setUserVersion(t, storeDBPath(ws), latest+1)
 	writeIgnore(t, ws, "mine\n")
 	if _, err := MigrateWorkspace(context.Background(), ws); err == nil {
@@ -261,9 +257,7 @@ func TestAddFleetGitignoreLines_SkipsMissingAndTooNewStores(t *testing.T) {
 	current, newer, broken := t.TempDir(), t.TempDir(), t.TempDir()
 	missing := filepath.Join(t.TempDir(), "gone")
 	for _, ws := range []string{current, newer, broken} {
-		if _, err := Init(ws); err != nil {
-			t.Fatal(err)
-		}
+		copyInitTemplate(t, ws) // Init 済みの雛形の複製（flywheel#1534）
 		writeIgnore(t, ws, "mine\n")
 	}
 	setUserVersion(t, storeDBPath(newer), latest+1)

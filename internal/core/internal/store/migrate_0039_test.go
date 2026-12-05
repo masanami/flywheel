@@ -15,6 +15,7 @@ const migrationContractRunStepVersion = 39
 func TestContractRunStepMigration(t *testing.T) {
 	const ts = "'2026-01-01T00:00:00Z'"
 	path := filepath.Join(t.TempDir(), "flywheel.db")
+	copyStoreAtVersion(t, path, migrationContractRunStepVersion-1) // 旧い版までの適用済みの雛形の複製（flywheel#1534）
 	old, err := Open(path, migrationsUpTo(t, migrationContractRunStepVersion-1))
 	if err != nil {
 		t.Fatal(err)

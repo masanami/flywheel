@@ -87,9 +87,7 @@ esac
 func TestUpdateWorksWithoutOpeningTooNewStore(t *testing.T) {
 	parallelTools(t, false)
 	ws := t.TempDir()
-	if _, err := core.Init(ws); err != nil {
-		t.Fatal(err)
-	}
+	copyInitTemplate(t, ws) // Init 済みの雛形の複製（flywheel#1534）
 	coretest.SetStoreVersion(t, ws, 999999)
 	db := filepath.Join(ws, ".flywheel", "flywheel.db")
 	before, err := os.ReadFile(db)

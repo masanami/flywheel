@@ -17,13 +17,12 @@ import (
 	"github.com/masanami/flywheel/internal/core/coretest"
 )
 
-// initWorkspace は t.TempDir() に core.Init 済みのワークスペースを作る。
+// initWorkspace は t.TempDir() に core.Init 済みのワークスペースを作る
+// （Init のたびに全マイグレーションを適用しないよう、Init 済みの雛形の複製で作る。flywheel#1534）。
 func initWorkspace(t *testing.T) string {
 	t.Helper()
 	ws := t.TempDir()
-	if _, err := core.Init(ws); err != nil {
-		t.Fatal(err)
-	}
+	copyInitTemplate(t, ws)
 	return ws
 }
 

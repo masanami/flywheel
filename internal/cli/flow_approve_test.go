@@ -225,9 +225,7 @@ func TestFlowApproveOwnerHold_PassesTheAnswerReadFromTheStore(t *testing.T) {
 func TestFlowApproveOwnerHold_CannotBeUsedWithoutARecordedAnswer(t *testing.T) {
 	t.Parallel()
 	ws, env, id := startHumanGateRun(t)
-	if _, errOut, code := runCLIAt(t, "init", "--workspace", ws); code != 0 {
-		t.Fatalf("init: %s", errOut)
-	}
+	copyInitTemplate(t, ws) // Init 済みの雛形の複製（flywheel#1534）
 	before := flowEvents(t, ws, id)
 	base := []string{"approve", "--json", "--workspace", ws, "--permission-mode", "auto", "--delegated-run", "R-5", "--owner-hold", "H-1"}
 	_, errOut, code := runFlowChild(t, env, t.TempDir(), append(base, id)...)
@@ -241,11 +239,4 @@ func TestFlowApproveOwnerHold_CannotBeUsedWithoutARecordedAnswer(t *testing.T) {
 	if got := flowEvents(t, ws, id); got != before {
 		t.Errorf("the record changed:\n%s", got[len(before):])
 	}
-}
-
-func runCLIAt(t *testing.T, args ...string) (string, string, int) {
-	t.Helper()
-	var out, errb bytes.Buffer
-	code := run(args, strings.NewReader(""), &out, &errb, defaultCommands())
-	return out.String(), errb.String(), code
 }

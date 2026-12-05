@@ -24,6 +24,7 @@ func migrationsUpTo(t *testing.T, version int) []Migration {
 // 空の challenge_conflict ができて版は 18 になる。
 func TestOpen_AppliesChallengeConflictMigrationToAVersion17Store(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "flywheel.db")
+	copyStoreAtVersion(t, path, 17) // 旧い版までの適用済みの雛形の複製（flywheel#1534）
 	old, err := Open(path, migrationsUpTo(t, 17))
 	if err != nil {
 		t.Fatalf("Open(v17) error = %v", err)

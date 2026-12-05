@@ -15,6 +15,7 @@ const migrationHoldScopeVersion = 38
 func TestHoldScopeMigration(t *testing.T) {
 	const ts = "'2026-01-01T00:00:00Z'"
 	path := filepath.Join(t.TempDir(), "flywheel.db")
+	copyStoreAtVersion(t, path, migrationHoldScopeVersion-1) // 旧い版までの適用済みの雛形の複製（flywheel#1534）
 	old, err := Open(path, migrationsUpTo(t, migrationHoldScopeVersion-1))
 	if err != nil {
 		t.Fatal(err)

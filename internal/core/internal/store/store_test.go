@@ -334,13 +334,7 @@ func TestOpen_WriteTransactionsUseBeginImmediate(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "flywheel.db")
 
-	setup, err := Open(path, prodMigrations(t))
-	if err != nil {
-		t.Fatalf("Open() setup error = %v", err)
-	}
-	if err := setup.Close(); err != nil {
-		t.Fatalf("close setup: %v", err)
-	}
+	copyProdStore(t, path) // 最新の版まで適用済みのストア（雛形の複製。flywheel#1534）
 
 	// busy_timeout を短縮した DB を、本番の DSN 組み立て（dsnFor）を通したまま作る。
 	db, err := openWithOptions(path, prodMigrations(t), openOptions{
@@ -441,12 +435,13 @@ func TestOpenExisting_OpensAndPreservesDataWhenTheFileAlreadyExists(t *testing.T
 	dir := t.TempDir()
 	path := filepath.Join(dir, "flywheel.db")
 
-	created, err := Open(path, prodMigrations(t))
+	copyProdStore(t, path) // 最新の版まで適用済みのストアの複製（flywheel#1534）
+	seeded, err := Open(path, prodMigrations(t))
 	if err != nil {
 		t.Fatalf("Open() setup error = %v", err)
 	}
-	insertChallenge(t, created, "t")
-	if err := created.Close(); err != nil {
+	insertChallenge(t, seeded, "t")
+	if err := seeded.Close(); err != nil {
 		t.Fatalf("close setup: %v", err)
 	}
 

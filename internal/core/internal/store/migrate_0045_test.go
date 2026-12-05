@@ -14,6 +14,7 @@ const migrationRequirementVersion = 45
 func TestMigrations_0045_Requirement_AC157_AC158_AC159_AC160(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "flywheel.db")
+	copyStoreAtVersion(t, path, migrationRequirementVersion-1) // 旧い版までの適用済みの雛形の複製（flywheel#1534）
 	old, err := Open(path, migrationsUpTo(t, migrationRequirementVersion-1))
 	if err != nil {
 		t.Fatal(err)
