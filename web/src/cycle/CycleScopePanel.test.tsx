@@ -76,7 +76,7 @@ it("消失だけを除いて保存し、完了・取り下げの選択を維持�
     },
   ];
   const save = vi.spyOn(api, "setCycleScope").mockResolvedValue({
-    selected: ["C-90", "C-91", "C-2"],
+    selected: ["C-98", "C-90", "C-91", "C-2"],
     missing: [],
     descendants: [],
     waiting: [],
@@ -106,15 +106,79 @@ it("消失だけを除いて保存し、完了・取り下げの選択を維持�
   expect(
     screen.getByRole("checkbox", { name: /^C-99\s*（消失）$/ }),
   ).toBeChecked();
+  expect(screen.getByText(/C-98.*選択・一覧に未表示/)).toBeInTheDocument();
+  expect(
+    screen.getByRole("checkbox", { name: /C-98.*一覧に未表示/ }),
+  ).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: /C-97.*消失/ })).toBeChecked();
   expect(screen.getByRole("button", { name: "絞り込みを保存" })).toBeEnabled();
   const active = screen.getByRole("checkbox", { name: /C-2 デプロイ/ });
   expect(active.parentElement).toHaveTextContent(activeChallenge.status_label);
   fireEvent.click(active);
   fireEvent.click(screen.getByRole("button", { name: "絞り込みを保存" }));
-  expect(save).toHaveBeenCalledWith("beta", ["C-90", "C-91", "C-2"], false);
-  expect(await screen.findByRole("status")).toHaveTextContent(
-    "消失した課題を除いて保存しました：C-99（消失）、C-98（消失）、C-97（消失）",
+  expect(save).toHaveBeenCalledWith(
+    "beta",
+    ["C-98", "C-90", "C-91", "C-2"],
+    false,
   );
+  expect(await screen.findByRole("status")).toHaveTextContent(
+    "消失した課題を除いて保存しました：C-99（消失）、C-97（消失）",
+  );
+  expect(screen.getByRole("status")).not.toHaveTextContent("C-98");
+  expect(screen.getByText(/C-98.*選択・一覧に未表示/)).toBeInTheDocument();
+});
+
+it("一覧に未表示の課題だけでも保存でき、拒否されても保存済みの対象を維持する", async () => {
+  const mock = createMockApi(new MockStore(), { latencyMs: 0 });
+  const { challenges } = await mock.challenges("beta");
+  const save = vi
+    .spyOn(api, "setCycleScope")
+    .mockRejectedValue(new Error("失敗"));
+  const onSaved = vi.fn();
+  render(
+    <CycleScopePanel
+      workspace="beta"
+      challenges={challenges}
+      scope={{
+        selected: ["C-98", "C-1"],
+        missing: [],
+        descendants: [],
+        waiting: [],
+      }}
+      running={false}
+      onSaved={onSaved}
+    />,
+  );
+  fireEvent.click(screen.getByText("対象を選択・変更・解除"));
+  fireEvent.click(screen.getByRole("checkbox", { name: /C-1 / }));
+  expect(
+    screen.getByRole("checkbox", { name: /C-98.*一覧に未表示/ }),
+  ).toBeChecked();
+  expect(screen.getByRole("button", { name: "絞り込みを保存" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "絞り込みを保存" }));
+  expect(save).toHaveBeenCalledWith("beta", ["C-98"], false);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "保存できませんでした",
+  );
+  expect(screen.getByTestId("cycle-scope-state")).toHaveTextContent(
+    "絞り込み中：2件",
+  );
+  expect(screen.getByText(/C-98.*選択・一覧に未表示/)).toBeInTheDocument();
+  expect(screen.getByText(/C-1.*選択/)).toBeInTheDocument();
+  expect(onSaved).not.toHaveBeenCalled();
+  save.mockResolvedValue({
+    selected: ["C-98"],
+    missing: [],
+    descendants: [],
+    waiting: [],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "絞り込みを保存" }));
+  expect(await screen.findByText("絞り込み中：1件")).toBeInTheDocument();
+  expect(
+    screen.getByRole("checkbox", { name: /C-98.*一覧に未表示/ }),
+  ).toBeChecked();
+  fireEvent.click(screen.getByRole("checkbox", { name: /C-98.*一覧に未表示/ }));
+  expect(screen.getByRole("button", { name: "絞り込みを保存" })).toBeDisabled();
 });
 
 it("消失だけの選択は保存できず、明示的な解除では空の配列を送る", async () => {

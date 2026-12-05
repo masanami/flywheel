@@ -428,6 +428,56 @@ func TestCycleScopeReleaseReadsButDoesNotLandOutside(t *testing.T) {
 	}
 }
 
+func TestCycleScopeReleaseKeepsOutsideReviewWaiting(t *testing.T) {
+	for _, state := range []string{"closed", "merged"} {
+		t.Run(state, func(t *testing.T) {
+			ctx := context.Background()
+			f := newLandFixture(t)
+			ch := mustCreateChallenge(t, f.s, "selected")
+			if _, err := f.s.SetCycleScope(ctx, []string{ch.ID}, false); err != nil {
+				t.Fatal(err)
+			}
+			scoped, err := f.s.cycleScopedContext(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.cancelsWith()
+			if state == "merged" {
+				f.merged(f.head)
+			} else {
+				f.fake.pr.State = state
+			}
+			f.queueReview()
+			statuses, reads := len(f.client.statuses), f.fake.getCalls
+			cancels, resumes := len(f.client.cancels), len(f.client.resumes)
+			res, err := f.s.ExecuteReleases(scoped, nil, ReleaseExecOptions{
+				Checks: f.fake, Connectors: f.conn, Agent: f.agent, Contract: f.client, Trigger: ReleaseExecTriggerCycle,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := len(f.client.statuses) - statuses; n != 1 {
+				t.Errorf("status calls = %d, want 1", n)
+			}
+			if n := f.fake.getCalls - reads; n != 0 {
+				t.Errorf("upstream reads = %d, want 0", n)
+			}
+			if n := len(f.client.cancels) - cancels; n != 0 {
+				t.Errorf("cancel calls = %d, want 0", n)
+			}
+			if n := len(f.client.resumes) - resumes; n != 0 {
+				t.Errorf("resume calls = %d, want 0", n)
+			}
+			if len(res.Items) != 1 || res.Items[0].Result != ExecutionResultWaitingDelegate {
+				t.Errorf("result = %+v, want waiting_delegate", res)
+			}
+			if f.runEnded(t) || f.opState(t) != "approved" {
+				t.Errorf("ended = %v, operation = %s, want open run and approved operation", f.runEnded(t), f.opState(t))
+			}
+		})
+	}
+}
+
 func TestCycleScopeCycleBudget(t *testing.T) {
 	f := newRoundsFixture(t)
 	if _, err := f.s.SetCycleScope(context.Background(), []string{f.cid}, false); err != nil {
