@@ -35,6 +35,7 @@ overridable:                        # 上書きで付け替えてよい遷移と
     e2e-route.no: [quality, e2e, publish]           # analyze が E2E 不要と判断しても E2E を書ける。publish は quality の省略（#326）
     e2e.pass: [quality, publish]                    # publish は quality の省略（#326。e2e-route.no・respond.pushed と 3 行そろえて付け替える）
     respond.pushed: [quality, ci]                   # ci は quality の省略（#339。respond の push の後は PR が既にあるので publish を経ずに CI へ）
+    head-check.moved: [quality, publish]            # publish は quality の省略（#1528。レビュー待ちの間に head が動いたあと。e2e.pass・respond.pushed と 4 行そろえて付け替える）
   skips: [quality]                                  # quality（fail へ落ちうる）を省く付け替えを許す（§6.2 の規則 6・#326）
 
 steps:
@@ -392,8 +393,21 @@ steps:
     timeout: 60m
     on:
       pushed:      quality                          # R4: respond が自分で push した後（強制しない）。quality → publish（既存の PR なので updated）→ ci（#339）。quality を省く上書き（pushed: ci）でも、コミットは返す時点で PR のブランチに在る
-      no_change:   review
+      no_change:   head-check                       # #1528: 変更なしで返しても、head が品質ゲートを通らずに動いていれば quality を回し直す（head-check）
       needs_human: { gate: review-human, detail: $steps.respond.human_question }           # R2 qcFailed・R3 design_change/critical
+
+  head-check:                                       # #1528: respond が変更なしで返したとき、head が品質ゲート（quality）を通らずに動いていないかを、レビュー待ちへ戻る前に確かめる
+    kind: command
+    run: head-check                                 # scripts/head-check.sh: PR のいまの head と、最後に PR へ出した head（publish の head_sha）を比べる。作業ツリーも PR の head へ進める
+    with: { pr: $steps.publish.pr_number, recorded: $steps.publish.head_sha }
+    output: schemas/head-check.json
+    outcome_field: outcome
+    timeout: 5m
+    on:
+      current: review                               # head は品質ゲートを通した版のまま。回し直さずにレビュー待ちへ戻る
+      moved:   quality                              # 人の push・統合の取り込みの push（land-push の後はレビュー待ちへ戻る）で動いた。この head で品質ゲートを回す
+                                                    # （quality → publish（既存の PR なので updated）→ ci → review）
+      unavailable: { gate: review, detail: $steps.head-check.detail }   # origin・gh へ届かない。何も変えていないのでレビュー待ちへ戻す（land-sync の unavailable と同じ）
 
   review-human:
     kind: gate

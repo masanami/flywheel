@@ -667,6 +667,7 @@ export const STEP_LABELS: Record<string, string> = {
   "land-sync": "反映前の取り込み",
   "land-sync-resolve": "反映前のコンフリクトの解消",
   "land-push": "取り込みの push",
+  "head-check": "品質の根拠の確かめ",
   merge: "マージ",
   cleanup: "片付け",
   adopt: "成果物の受け取り",

@@ -283,7 +283,7 @@ API（どれも `internal/view` に置き、`go generate ./internal/view` で画
 | `e2e` | E2E テスト | `adopt` | 成果物の受け取り |
 | `quality` | 品質の検査 | `describe` | PR の説明 |
 | `open` | PR を開く | `push` | push |
-| `retire` | 統合ブランチの片付け | | |
+| `retire` | 統合ブランチの片付け | `head-check` | 品質の根拠の確かめ |
 
 API: 課題の詳細の応答（`GET /api/v1/workspaces/{name}/challenges/{id}`）の、タスクごとの `delegate`（`internal/view` の `TaskDelegate`）に、次の 2 つを足す。同じ型を使う CLI の `--json` の出力にも、同じ欄が出る。型は `internal/view` に置き、`go generate ./internal/view` で画面の型（`web/src/api/types.gen.ts`）を作り直す。`steps` には、すべての種類のステップを返す（`select`・`gate` を除くのは画面）。
 

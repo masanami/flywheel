@@ -128,7 +128,8 @@ func TestStartPassesPermissionModeDefault(t *testing.T) {
 // AC-50・AC-59: resume の後に起動する claude の環境の目印と --permission-mode は、その resume の値（start のときの値ではない）。
 func TestResumeUsesItsOwnMarkerAndPermissionMode(t *testing.T) {
 	f := newFixture(t, "5.3.0")
-	id := f.runToReview() // start は auto・R-start
+	id := f.runToReview()               // start は auto・R-start
+	f.setPR("OPEN", f.originHead(), "") // respond が変更なしで返すと head-check が PR の先頭を読む
 	f.respond(5, claudeStructured(map[string]any{"outcome": "no_change", "summary": "nothing", "human_question": ""}, 1.0))
 	_, errOut, code := f.resume(ResumeOptions{ID: id, Unit: "main", Input: "respond", HasInput: true, PermissionMode: "acceptEdits", DelegatedRun: "R-resume"})
 	if code != ExitOK {
