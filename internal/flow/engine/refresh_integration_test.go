@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/masanami/flywheel/internal/flow/runstate"
 )
@@ -75,25 +74,8 @@ func ghHead(t *testing.T, head string) string {
 // refreshGitWhile は RefreshHeads を走らせ、git（ls-remote）が読み始めたら during を実行してから git を終わらせる。
 func refreshGitWhile(t *testing.T, run *runstate.Run, st *runstate.State, gitBin, dir string, during func()) (*runstate.State, string) {
 	t.Helper()
-	type res struct {
-		st   *runstate.State
-		warn string
-	}
-	done := make(chan res, 1)
-	gh := ghHead(t, "abc")
-	go func() {
-		var warn bytes.Buffer
-		s := RefreshHeads(context.Background(), run, st, gh, gitBin, t.TempDir(), &warn)
-		done <- res{s, warn.String()}
-	}()
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if _, err := os.Stat(filepath.Join(dir, "started")); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("git was not called")
-		}
-	}
+	done := runRefreshHeads(t, run, st, ghHead(t, "abc"), gitBin)
+	waitStarted(t, dir, "git", done)
 	if during != nil {
 		during()
 	}
