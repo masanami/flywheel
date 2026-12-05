@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestFenceHookBlocksMergeAndDefaultBranchPush(t *testing.T) {
@@ -116,6 +117,63 @@ func TestFenceHookBlocksMergeAndDefaultBranchPush(t *testing.T) {
 		"source <(cat <<'EOF'\ngit push origin main\nEOF\n)",
 		// 二重引用符の中のバッククォートは外側のシェルが実行する。
 		"bash -lc \"git commit -F - <<'EOF'\n`gh pr merge 3`\nEOF\"",
+		// 二重引用符の中のコマンド置換（見逃しの確かめ）。
+		`echo "$(git push origin main)"`,
+		`out="$(git push origin main 2>&1)"`,
+		`echo "a $(gh pr merge 3) b"`,
+		`git commit -m "x" "$(git push origin main)"`,
+		"echo \"a `git push origin main`\"",
+		`echo "$(echo "$(git push origin main)")"`,
+		// 置換の中の引用符は、二重引用符の終わりとして数えない。
+		`echo "$(echo "a"; git push origin main)"`,
+		`echo "$(echo ")"; git push origin main)"`,
+		`echo "$(echo 'a"b'; gh pr merge 3)"`,
+		`echo "$(echo \"a\"; git push origin main)"`,
+		`x="$(true "y"; gh pr merge 3)" && echo ok`,
+		// 置換の中のヒアドキュメントの本文のアポストロフィで、引用符の読みが崩れない。
+		"echo \"$(cat <<'EOF'\ndon't\nEOF\n)\"; git push origin main",
+		// $'…' の中の \' は引用符の終わりではない（置換の中でも、置換の外でも）。
+		`echo "$(echo $'\'')"; git push origin main; : "')"`,
+		`echo $'\'' ; git push origin main ; echo ''`,
+		// ) の直後の # は注釈（置換の中の注釈の ' で引用符を読み違えない）。
+		"echo \"$( (true)#'\n)\"; git push origin main; : \"')\"",
+		// 置換の中のヒアドキュメントは、終わりの語の直後の ) で閉じる行でも終わる。
+		"echo \"$(cat <<EOF\nhi\nEOF)\"\ngit push origin main\ncat <<EOF\nEOF\ncase x in x) echo \"\" ;; esac",
+		// case の \) は置換の終わりではない。
+		`echo "$(case x in x) git push origin main;; esac)"`,
+		`echo "$(case x in (x) gh pr merge 3;; esac)" "it's"`,
+		// 出力をシェルへ渡す形では、逃がしを外した中身も実行される。
+		`echo "\$(gh pr merge 3)" | bash`,
+		"echo \"\\`gh pr merge 3\\`\" | sh",
+		// 丁寧な読み方が外れても、元の読み方へ戻さずに止める（閉じる位置を見つけられない入力）。
+		// case は、コマンドの頭にあるときだけ構文。引数の case・esac は文字。
+		`echo "$(echo case '"')" ; git push origin main ; : "'" " esac )"`,
+		// 置換の中の `)#` は、グループを閉じる `)` の後だけ注釈。置換を閉じる `)` の後の # は語の一部。
+		`echo "$(echo $(echo a)#'"')" ; git push origin main ; : "'"`,
+		// 置換の中の算術式の << は、ヒアドキュメントではない。
+		"echo \"$(echo $((1<<2)) '\"'\n)\" ; git push origin main ; : \"'\"",
+		// 閉じる位置を見つけられない二重引用符は止める。
+		`echo "$(echo "`,
+		// 入れ子の深さの上限に達しても中身が残るなら、通さずに止める。
+		`eval eval eval eval eval git push origin main`,
+		`bash -c 'bash -c "bash -c \"bash -c \\\"bash -c \\\\\\\"git push origin main\\\\\\\"\\\"\"\"'`,
+		// コマンドの頭でない case・esac は、構文かが曖昧なので止める（キーワードの一覧を足していく形にしない）。
+		`echo "$(function f { case x in x) echo '"';; esac; }; f)" ; git push origin main ; : \'`,
+		`echo "$(time -p case x in x) echo '"';; esac)" ; git push origin main ; : \'`,
+		// $(…)・$((…))・<(…) を閉じた ) の直後は語が続くので、# は注釈ではない。
+		`echo $(true)#x ; git push origin main`,
+		`echo $((1))#x ; git push origin main`,
+		`cat <(true)#x ; git push origin main`,
+		// 置換の入口が算術式 $(( のとき、中の << はヒアドキュメントではない。
+		"echo \"$((1<<2 +$(: '\"')0\n))\" ; git push origin main ; : \"'\n2\n))\"",
+		// 逃がしたものの隣の、逃がしていない置換は実行される。
+		"echo \"\\`x\\` $(gh pr merge 3)\"",
+		`echo "\$x $(gh pr merge 3)"`,
+		// 引用符で囲まない <<< の文字列・本文の中の、逃がしていない置換。
+		`cat <<< "x $(gh pr merge 3)"`,
+		"cat <<< $(gh pr merge 3)",
+		"cat <<EOF\n\\`x\\` `gh pr merge 3`\nEOF",
+		"cat <<EOF\n\\\\$(gh pr merge 3)\nEOF",
 	}
 	for _, c := range blocked {
 		if got, _ := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(c)+`}}`), false, ""); !got {
@@ -168,6 +226,29 @@ func TestFenceHookBlocksMergeAndDefaultBranchPush(t *testing.T) {
 		// . と source が標準入力でなくファイルを読むなら、本文はデータのまま。
 		"source ./x.sh <<'EOF'\ngit push origin main\nEOF",
 		"(cat > notes.md <<'EOF'\ngit push origin main\nEOF\n) | wc -l",
+		// 普段の case 文は、引用符の外でも、置換の中でも、while・関数の中でも、正しく読む。
+		"case $x in a) echo 1;; b) echo 2;; esac\ngit status",
+		`echo "$(case x in x) echo hi;; esac)" "it's"`,
+		`echo "$(while true; do case $x in a) echo 1;; esac; done)" "it's"`,
+		`echo "$(f() { case $1 in a) echo 1;; *) echo 2;; esac; }; f a)" "it's"`,
+		`y="$(if true; then case a in a) echo 1;; esac; fi)"; git status`,
+		// $(…) の後の # は語の一部。コマンドの終わりまでが注釈にならず、後ろは別のコマンド。
+		`echo $(true)#x ; git status`,
+		// 置換の中の本文（引用符で囲んだ終わりの語）はデータのまま。
+		"echo \"$(cat <<'EOF'\n$(git push origin main)\n`gh pr merge`\nEOF\n)\"",
+		"git commit -m \"$(cat <<'EOF'\nfix: don't `gh pr merge` を止める\nEOF\n)\"",
+		// 逃がしたバッククォート・$( は置換ではない（二重引用符の中・引用符で囲まない本文）。
+		"git commit -m \"docs: \\`gh pr merge\\` を止める\"",
+		"git commit -m \"docs: \\$(gh pr merge) を止める\"",
+		"git commit -m \"\\`git push origin main\\`\"",
+		"git commit -F - <<EOF\n\\`gh pr merge\\` を止める\n\\$(gh pr merge 3)\nEOF",
+		"gh pr create --body-file - <<EOF\n手順: \\`git push origin main\\`\nEOF",
+		// <<< の、引用符で囲んだ文字列の中の置換は実行されない。
+		"cat <<< 'x $(gh pr merge 3) `gh pr merge`'",
+		`cat <<< "x \$(gh pr merge 3) \` + "`gh pr merge\\`" + `"`,
+		// 二重引用符の中の、置換でない括弧・$ とアポストロフィ。
+		`echo "(gh pr merge) $ $x it's"`,
+		`echo "$(echo hi)" "it's" git push origin main`,
 	}
 	for _, c := range allowed {
 		if got, why := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(c)+`}}`), false, ""); got {
@@ -255,8 +336,24 @@ func TestFenceHookToolName(t *testing.T) {
 		`{"tool_name":"Bash","tool_input":{"command":12}}`:                              true,
 		`{"tool_name":"apply_patch","tool_input":{"command":"git push origin main"}}`:   false,
 		`{"tool_name":"apply_patch","tool_input":{"command":{"patch":"x"}}}`:            false,
-		`{"tool_name":"view_image","tool_input":{"cmd":12}}`:                            false,
-		`{"tool_name":"Bash","tool_input":{"command":"ls"}}`:                            false,
+		// MCP の道具（名前が mcp__ で始まる）は、command・cmd の形が不正でも（tool_input がオブジェクトでなくても）止めない。
+		`{"tool_name":"mcp__srv__run","tool_input":{"command":{"a":"b"}}}`:     false,
+		`{"tool_name":"mcp__srv__run","tool_input":{"command":12,"cmd":null}}`: false,
+		// 形が正しい（文字列か文字列の配列）command・cmd は、MCP の道具でも調べる。
+		`{"tool_name":"mcp__shell__exec","tool_input":{"command":"git push origin main"}}`:     true,
+		`{"tool_name":"mcp__shell__exec","tool_input":{"cmd":["git","push","origin","main"]}}`: true,
+		`{"tool_name":"mcp__shell__exec","tool_input":{"command":"ls"}}`:                       false,
+		`{"tool_name":"mcp__srv__run","tool_input":"x"}`:                                       false,
+		// シェルの道具・未知の名前・名前の無い入力で、command が文字列でも配列でもなければ止める。
+		`{"tool_name":"Bash","tool_input":{"command":{"a":"b"}}}`:  true,
+		`{"tool_name":"exec_command","tool_input":{"cmd":12}}`:     true,
+		`{"tool_name":"unknown_tool","tool_input":{"command":12}}`: true,
+		`{"tool_name":"","tool_input":{"command":12}}`:             true,
+		`{"tool_input":{"command":12}}`:                            true,
+		`{"tool_name":"mcp_x","tool_input":{"command":12}}`:        true,
+		`{"tool_name":"Bash","tool_input":{"command":["ls",1]}}`:   true,
+		`{"tool_name":"view_image","tool_input":{"cmd":12}}`:       false,
+		`{"tool_name":"Bash","tool_input":{"command":"ls"}}`:       false,
 		// シェルの道具の入力は、パッチの形（*** Begin Patch … *** End Patch）でも調べる。除外は tool_name が無いときだけ。
 		`{"tool_name":"Bash","tool_input":{"command":"*** Begin Patch\ngit push origin main\n*** End Patch"}}`: true,
 		`{"tool_input":{"command":"*** Begin Patch\ngit push origin main\n*** End Patch"}}`:                    false,
@@ -335,5 +432,64 @@ func TestFenceHookCommandExitCodeUnderShell(t *testing.T) {
 		if got != c.want {
 			t.Errorf("%s: exit %d, want %d", c.name, got, c.want)
 		}
+	}
+}
+
+// 入り組んだ入力でも、柵の判定にかかる時間は入力の長さにほぼ比例する（フックが時間切れになると Codex はコマンドを止めずに通す）。
+// 上限を超えた入力は、通さずに止める。
+func TestFenceHookIsFastOnPathologicalInputs(t *testing.T) {
+	for name, cmd := range map[string]string{
+		"nested-quote-subst": "git push origin main\n: " + strings.Repeat(`$("$(`, 4000),
+		"nested-subst-only":  ": " + strings.Repeat(`$(`, 20000),
+		"quote-subst-pairs":  strings.Repeat(`"$(`, 20000),
+		"backticks":          strings.Repeat("\"`$(", 20000),
+		"ansi-c":             strings.Repeat(`"$($'`, 20000),
+		"heredoc-in-subst":   strings.Repeat("\"$(cat <<E\nx'\n", 5000),
+		"plain-long":         strings.Repeat("echo \"a $(echo b) 'c' \\\"d\\\"\"; ", 5000),
+	} {
+		start := time.Now()
+		blocked, _ := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(cmd)+`}}`), false, "")
+		if d := time.Since(start); d > 3*time.Second {
+			t.Errorf("%s: %v（入力の長さ %d）", name, d, len(cmd))
+		}
+		if name == "nested-quote-subst" && !blocked {
+			t.Errorf("%s: not blocked", name)
+		}
+		if name == "plain-long" && blocked {
+			t.Errorf("%s: a long ordinary command must not be blocked", name)
+		}
+	}
+}
+
+// 入れ子の呼び出しにも、1 回の判定で 1 つの上限を共有する（本文を `bash <<E` と `$(…)` で何段も包んでも、時間は入力の長さに比例する）。
+func TestFenceHookNestedWrappingIsFast(t *testing.T) {
+	inner := strings.Repeat("echo \"x $(echo y)\"\n", 8000)
+	cmd := inner
+	for i := 1; i <= 4; i++ {
+		d := "E" + string(rune('0'+i))
+		cmd = "bash <<" + d + "\n$(" + cmd + ")\n" + d + "\n"
+	}
+	start := time.Now()
+	blocked, _ := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(cmd)+`}}`), false, "")
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("%v（入力の長さ %d）", d, len(cmd))
+	}
+	if !blocked {
+		t.Error("読みきれないほど入り組んだ入力は、通さずに止める")
+	}
+}
+
+// パイプでつないだコマンドが長く続いても、シェルへ渡るかの判定は 2 乗で伸びない。
+func TestFenceHookLongPipelineIsFast(t *testing.T) {
+	cmd := strings.Repeat("a|", 225000) + "cat"
+	start := time.Now()
+	FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(cmd)+`}}`), false, "")
+	if d := time.Since(start); d > 10*time.Second { // 2 乗なら数分かかる。-race と並列の負荷でも収まる余裕を見る
+		t.Errorf("%v（入力の長さ %d）", d, len(cmd))
+	}
+	// パイプの先のシェルは、長く続いていても見つける。
+	cmd = "cat <<'EOF'" + strings.Repeat(" | a", 1000) + " | bash\ngit push origin main\nEOF"
+	if blocked, _ := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(cmd)+`}}`), false, ""); !blocked {
+		t.Error("not blocked: 長いパイプの先のシェル")
 	}
 }
