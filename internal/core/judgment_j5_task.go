@@ -267,6 +267,9 @@ func (s *Store) applyJ5Task(ctx context.Context, runIDDisplay, challengeIDDispla
 	if heads := vh.logEntries(); len(heads) > 0 {
 		after[activityKeyVerifiedHeads] = heads
 	}
+	if v.Requality != nil {
+		after[activityKeyRequality] = requalityActivity(*v.Requality)
+	}
 
 	if v.Verdict == J5VerdictUncertain {
 		_, err := s.transitionAsInvoker(ctx, runIDDisplay, challengeIDDisplay, OpHold, func(ctx context.Context, tc *transitionCtx) error {
@@ -300,7 +303,7 @@ func (s *Store) applyJ5Task(ctx context.Context, runIDDisplay, challengeIDDispla
 		return mapped, false, nil
 	}
 
-	if v.Verdict == J5VerdictNotMet && v.ConflictOverriddenFrom == "" && agent != nil {
+	if v.Verdict == J5VerdictNotMet && !v.uncounted() && agent != nil {
 		// 連続の「満たしていない」がこの判定で差し戻しの上限に達するなら、委譲先へ差し戻さず、同じ書き込みで保留にする。
 		var streak int
 		if err := s.db.Read(ctx, func(tx *sql.Tx) error {
@@ -342,8 +345,8 @@ func (s *Store) applyJ5Task(ctx context.Context, runIDDisplay, challengeIDDispla
 			if err := rec.record("task", tid, ActivityActionTaskVerify, nil, after); err != nil {
 				return err
 			}
-			if v.ConflictOverriddenFrom != "" {
-				return nil // コンフリクトの PR のための置き換えは、達成条件の未達ではないので、連続の数えにも発生にも数えない
+			if v.uncounted() {
+				return nil // コンフリクトの PR・品質ゲートの回し直しのための置き換えは、達成条件の未達ではないので、連続の数えにも発生にも数えない
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE task SET verify_not_met_streak = verify_not_met_streak + 1 WHERE id = ?`, tid); err != nil {
 				return err
