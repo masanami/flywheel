@@ -277,3 +277,56 @@ it.each([null, "H-1"])(
     ).toBeNull();
   },
 );
+
+it("区切りの案の各区切りに複数行の要旨と範囲が対応し、分ける理由も改行を保つ", async () => {
+  const slices = [
+    slice("設定を保存する", {
+      summary: "設定を保存する\n- 初期値を決める",
+      scope: "設定画面\n- 保存処理",
+    }),
+    slice("まとめて送る", {
+      summary: "通知を送信する\n- 送信時刻を決める",
+      scope: "送信処理\n- スケジュール",
+    }),
+  ];
+  const reason = "独立して出荷できる\n- 先に設定を提供する";
+  const root = await open({
+    ...splitDetail(),
+    slice_split: sliceSplit({ slices, reason }),
+  });
+  const rows = slicesOf(root);
+  expect(rows).toHaveLength(slices.length);
+  for (const [i, row] of rows.entries()) {
+    const s = slices[i];
+    if (!s) throw new Error("想定外の区切り");
+    expect(within(row).getByText(`${i + 1}. ${s.title}`)).toBeInTheDocument();
+    for (const value of [`要旨: ${s.summary}`, `範囲: ${s.scope}`]) {
+      const field = within(row).getByText(value, {
+        normalizer: (text) => text,
+      });
+      expect(field.textContent).toBe(value);
+      expect(getComputedStyle(field).whiteSpace).toBe("pre-wrap");
+    }
+  }
+  const field = within(proposal(root)).getByText(`分ける理由: ${reason}`, {
+    normalizer: (text) => text,
+  });
+  expect(field.textContent).toBe(`分ける理由: ${reason}`);
+  expect(getComputedStyle(field).whiteSpace).toBe("pre-wrap");
+});
+
+it("区切りの案に単一行の要旨と範囲が表示され、理由が null なら表示しない", async () => {
+  const root = await open({
+    ...splitDetail(),
+    slice_split: sliceSplit({
+      slices: [
+        slice("設定を保存する", { summary: "設定の要旨", scope: "設定画面" }),
+      ],
+      reason: null,
+    }),
+  });
+  const row = within(proposal(root)).getByTestId("slice-split-slice");
+  expect(within(row).getByText("要旨: 設定の要旨")).toBeInTheDocument();
+  expect(within(row).getByText("範囲: 設定画面")).toBeInTheDocument();
+  expect(within(proposal(root)).queryByText(/^分ける理由:/)).toBeNull();
+});
