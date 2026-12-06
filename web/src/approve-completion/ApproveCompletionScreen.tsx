@@ -276,7 +276,7 @@ function CompletionView({
             {approval.releases.length === 0 ? (
               <p>反映の操作はありません</p>
             ) : (
-              <p data-testid="completion-release-note">
+              <p data-testid="completion-release-merge-note">
                 承認すると、中身の識別が取れた反映（main に入る
                 PR）が同時に承認されます
               </p>

@@ -408,7 +408,8 @@ it("反映の操作の head（head_sha）が null のときは「取得できま
   expect(r3.textContent).toContain(RELEASE_HEAD_MISSING_TEXT);
   expect(r3.textContent).toContain("取得できませんでした");
   expect(
-    m.querySelector('[data-testid="completion-release-note"]')?.textContent,
+    m.querySelector('[data-testid="completion-release-merge-note"]')
+      ?.textContent,
   ).toContain("main に入る PR");
 });
 
@@ -587,7 +588,7 @@ it("AC-20・AC-21・AC-24・AC-25・AC-33: ボタンは読んだ版を CSRF つ�
   const out = await screen.findByRole("status", {}, { timeout: 2000 });
   expect(out.textContent).toBe(COMPLETION_APPROVED_NOTE);
   expect(out.textContent).toContain("承認を記録しました");
-  expect(out.textContent).toContain("対話で行います");
+  expect(out.textContent).toContain("同時に承認しました");
   const posts = requests.filter((r) => r.method === "POST");
   expect(posts).toHaveLength(1);
   expect(posts[0]?.url).toBe(`${BASE}/challenges/C-1/approve`);

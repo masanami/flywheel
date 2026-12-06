@@ -102,7 +102,7 @@ it("#927: 完了承認画面の案内は、ターミナルのコマンドの例�
   }
   expect(COMPLETION_RELEASE_NOTE).toContain("対話");
   expect(APPROVAL_REJECT_NOTE).toContain("対話");
-  expect(COMPLETION_BUTTON_NOTE).toContain("完了を記録するだけ");
+  expect(COMPLETION_BUTTON_NOTE).toContain("同時に反映先");
   expect(COMPLETION_APPROVED_NOTE).toContain("記録しました");
 });
 
