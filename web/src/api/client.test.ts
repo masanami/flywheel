@@ -160,4 +160,12 @@ describe("画面のボタンの口", () => {
     expect(url).toBe("/api/v1/workspaces/w/notices");
     expect(init.method).toBe("GET");
   });
+
+  it("目標は GET で、status は付けたときだけ送る", async () => {
+    const a = await called(() => api.goals("w"));
+    expect(a.url).toBe("/api/v1/workspaces/w/goals");
+    expect(a.init.method).toBe("GET");
+    const b = await called(() => api.goals("w", "all"));
+    expect(b.url).toBe("/api/v1/workspaces/w/goals?status=all");
+  });
 });

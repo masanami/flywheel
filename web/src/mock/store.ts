@@ -362,6 +362,8 @@ export function waitingOf(w: MockWorkspace, id: string): Waiting {
 export const toCard = (m: MockChallenge): ChallengeCard => ({
   ...m.c,
   card: cardOf(m),
+  // 偽のデータは課題に目標を付けない（本物は付いた目標を目標の番号の昇順で返す）。
+  goals: [],
 });
 
 // 取り込めるものの偽のデータ（`ingestable=true` を付けた問い合わせにだけ返す。alpha だけが持つ）。

@@ -151,3 +151,38 @@ func runGoalWithdraw(a Args) (any, error) {
 	}
 	return textOutput{json: view.FromGoalResponse(*g), text: g.ID + "\n"}, nil
 }
+
+// runGoalLink は `flywheel goal link <C-ID> <G-ID> [--relayed …]`、runGoalUnlink は `flywheel goal unlink <C-ID> <G-ID> [--relayed …]` の実装。
+// 課題と目標のつながりを付ける・外す。本人確認の対象は課題の ID。すでに付いている（付いていない）ときは何も書かずに成功する。
+func runGoalLink(a Args) (any, error)   { return runGoalLinkOp(a, true) }
+func runGoalUnlink(a Args) (any, error) { return runGoalLinkOp(a, false) }
+
+func runGoalLinkOp(a Args, attach bool) (any, error) {
+	cid, gid := a.Positional[0], a.Positional[1]
+	verifier, err := verifierFor(a)
+	if err != nil {
+		return nil, err
+	}
+	title, g, err := a.Store.PrepareChallengeGoal(context.Background(), cid, gid, attach)
+	if err != nil {
+		return nil, mapCoreErr(err)
+	}
+	verb := "付けます"
+	if !attach {
+		verb = "外します"
+	}
+	summary := fmt.Sprintf("課題 %s（%s）に目標 %s（%s）を%s。\n", cid, escapeControl(title), g.ID, escapeControl(g.Statement), verb)
+	att, err := core.Verify(channelFor(a), verifier, summary, cid)
+	if err != nil {
+		return nil, mapCoreErr(err)
+	}
+	if attach {
+		err = a.Store.AttachGoal(context.Background(), cid, gid, att)
+	} else {
+		err = a.Store.DetachGoal(context.Background(), cid, gid, att)
+	}
+	if err != nil {
+		return nil, mapCoreErr(err)
+	}
+	return textOutput{json: view.FromChallengeGoalResponse(cid, gid, attach), text: cid + "\t" + gid + "\n"}, nil
+}

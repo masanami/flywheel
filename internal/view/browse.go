@@ -37,24 +37,26 @@ type ChallengeCard struct {
 	CreatedAt    string  `json:"created_at"`
 	Description  string  `json:"description"`
 	DoneCriteria string  `json:"done_criteria"`
-	Headline     *string `json:"headline"`
-	ID           string  `json:"id"`
-	Priority     *string `json:"priority"`
-	Reporter     string  `json:"reporter"`
-	Status       string  `json:"status"`
-	StatusLabel  string  `json:"status_label"`
-	Title        string  `json:"title"`
-	UpdatedAt    string  `json:"updated_at"`
-	Urgency      *string `json:"urgency"`
-	Version      int     `json:"version"`
+	// Goals は課題に付いた目標（目標の番号の昇順。取り下げた目標も含む。無ければ []）。
+	Goals       []Goal  `json:"goals"`
+	Headline    *string `json:"headline"`
+	ID          string  `json:"id"`
+	Priority    *string `json:"priority"`
+	Reporter    string  `json:"reporter"`
+	Status      string  `json:"status"`
+	StatusLabel string  `json:"status_label"`
+	Title       string  `json:"title"`
+	UpdatedAt   string  `json:"updated_at"`
+	Urgency     *string `json:"urgency"`
+	Version     int     `json:"version"`
 }
 
 // FromChallengeCard は課題とそのカードを ChallengeCard へ変換する。
-func FromChallengeCard(c core.Challenge, card *core.Card) ChallengeCard {
+func FromChallengeCard(c core.Challenge, card *core.Card, goals []core.Goal) ChallengeCard {
 	v := FromChallenge(c)
 	return ChallengeCard{
 		Card: FromCard(card), Context: v.Context, CreatedAt: v.CreatedAt, Description: v.Description, DoneCriteria: v.DoneCriteria,
-		Headline: v.Headline, ID: v.ID, Priority: v.Priority, Reporter: v.Reporter, Status: v.Status, StatusLabel: v.StatusLabel,
+		Goals: FromGoals(goals), Headline: v.Headline, ID: v.ID, Priority: v.Priority, Reporter: v.Reporter, Status: v.Status, StatusLabel: v.StatusLabel,
 		Title: v.Title, UpdatedAt: v.UpdatedAt, Urgency: v.Urgency, Version: v.Version,
 	}
 }
@@ -74,6 +76,7 @@ type ShowCardResponse struct {
 	ConflictFixes     []PassedConflictFix   `json:"conflict_fixes"`
 	DirectCompletions []DirectCompletion    `json:"direct_completions"`
 	Followups         []Followup            `json:"followups"`
+	Goals             []Goal                `json:"goals"`
 	Holds             []Hold                `json:"holds"`
 	IssueLifecycle    *core.IssueLifecycle  `json:"issue_lifecycle,omitempty"`
 	ObservationGroups []RunObservationGroup `json:"observation_groups"`
@@ -106,6 +109,7 @@ type ApprovedCardResponse struct {
 	ConflictFixes     []PassedConflictFix   `json:"conflict_fixes"`
 	DirectCompletions []DirectCompletion    `json:"direct_completions"`
 	Followups         []Followup            `json:"followups"`
+	Goals             []Goal                `json:"goals"`
 	Holds             []Hold                `json:"holds"`
 	ObservationGroups []RunObservationGroup `json:"observation_groups"`
 	Operations        []Operation           `json:"operations"`
@@ -131,7 +135,7 @@ func FromApprovedChallengeDetailCard(d *core.ChallengeDetail, card *core.Card, t
 	s := FromChallengeDetailCard(d, card, core.TreeChallenge{})
 	out := ApprovedCardResponse{
 		Additions: s.Additions, Approvals: s.Approvals, Budget: s.Budget, Card: s.Card, Challenge: s.Challenge, ConflictFixes: s.ConflictFixes,
-		DirectCompletions: s.DirectCompletions, Followups: s.Followups, Holds: s.Holds, ObservationGroups: s.ObservationGroups, Operations: s.Operations, Pairs: s.Pairs, Plans: s.Plans,
+		DirectCompletions: s.DirectCompletions, Followups: s.Followups, Goals: s.Goals, Holds: s.Holds, ObservationGroups: s.ObservationGroups, Operations: s.Operations, Pairs: s.Pairs, Plans: s.Plans,
 		Requirement: s.Requirement, Runs: s.Runs, SliceSplit: s.SliceSplit, SourceBinding: s.SourceBinding, SourceChildren: s.SourceChildren, Stages: s.Stages,
 		SupervisorActions: s.SupervisorActions, SupervisorHandsTaken: s.SupervisorHandsTaken, Tasks: s.Tasks, Waiting: s.Waiting,
 	}
@@ -168,7 +172,7 @@ func FromChallengeDetailCard(d *core.ChallengeDetail, card *core.Card, tree core
 	s := FromChallengeDetail(d)
 	return ShowCardResponse{
 		IssueLifecycle: s.IssueLifecycle,
-		Additions:      FromTaskAdditionsForScreen(d.Additions), Approvals: s.Approvals, Budget: s.Budget, Card: FromCard(card), Challenge: s.Challenge, ConflictFixes: s.ConflictFixes, DirectCompletions: s.DirectCompletions, Followups: s.Followups, Holds: FromHoldsForScreen(d.Holds), ObservationGroups: s.ObservationGroups,
+		Additions:      FromTaskAdditionsForScreen(d.Additions), Approvals: s.Approvals, Budget: s.Budget, Card: FromCard(card), Challenge: s.Challenge, ConflictFixes: s.ConflictFixes, DirectCompletions: s.DirectCompletions, Followups: s.Followups, Goals: s.Goals, Holds: FromHoldsForScreen(d.Holds), ObservationGroups: s.ObservationGroups,
 		Operations: s.Operations, Pairs: s.Pairs, Plans: s.Plans, Requirement: s.Requirement, Runs: s.Runs, SliceSplit: s.SliceSplit, SourceBinding: s.SourceBinding, SourceChildren: s.SourceChildren, Stages: s.Stages,
 		SupervisorActions: s.SupervisorActions, SupervisorHandsTaken: s.SupervisorHandsTaken,
 		Tasks:   s.Tasks,

@@ -522,6 +522,24 @@ func defaultCommands() []Command {
 			Run:           runGoalWithdraw,
 		},
 		{
+			// 課題に目標を付ける。本人確認つき（端末か --relayed）。取り下げた目標は付けられない。
+			Path:          []string{"goal", "link"},
+			RequiresStore: true,
+			MinPositional: 2,
+			MaxPositional: 2,
+			Flags:         relayedFlags(),
+			Run:           runGoalLink,
+		},
+		{
+			// 課題から目標を外す。本人確認つき（端末か --relayed）。
+			Path:          []string{"goal", "unlink"},
+			RequiresStore: true,
+			MinPositional: 2,
+			MaxPositional: 2,
+			Flags:         relayedFlags(),
+			Run:           runGoalUnlink,
+		},
+		{
 			Path:          []string{"status"},
 			RequiresStore: true,
 			Run:           runStatus,

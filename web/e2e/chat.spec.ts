@@ -49,6 +49,24 @@ const send = async (page: Page, text: string) => {
 };
 
 // 対話の欄の口だけを本物の HTTP の呼び出しにして（?mock=chat-http）、画面が送る要求をブラウザの側で受ける。
+test("#1562: 入力欄の先頭の「/」でコマンドの候補が出て、/clear を送ると新しい会話になる", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const panel = page.getByTestId("chat-panel");
+  await send(page, "前の会話");
+  await expect(panel.getByTestId("chat-message-owner")).toHaveCount(1);
+  const box = panel.getByRole("textbox", { name: "オーケストレーターへの文" });
+  await box.fill("/");
+  const candidates = panel.getByRole("list", { name: "コマンドの候補" });
+  await expect(candidates).toContainText("会話を消して新しく始める");
+  await candidates.getByRole("button", { name: /\/clear/ }).click();
+  await expect(box).toHaveValue("/clear");
+  await panel.getByRole("button", { name: "送る" }).click();
+  await expect(panel.getByTestId("chat-message-owner")).toHaveCount(0);
+  await expect(box).toHaveValue("");
+});
+
 test("許可の確認で「許可する」を押すと、確認への答えの口へ decision: allow が送られる", async ({
   page,
 }) => {
