@@ -17,6 +17,7 @@ import type {
   FollowupDoneRequest,
   FollowupDropRequest,
   FollowupListResponse,
+  GoalListResponse,
   HoldAnswerRequest,
   HoldAnswerResponse,
   IngestAcceptedResponse,
@@ -124,6 +125,8 @@ export interface ReadApi {
   questions(): Promise<QuestionsResponse>;
   // 起きたことの知らせ（新しい順に、直近の 20 件まで）。
   notices(name: string): Promise<NoticesResponse>;
+  // 目標の一覧（表示だけ。status 省略は active。active・withdrawn・all）。
+  goals(name: string, status?: string): Promise<GoalListResponse>;
   // いま効いている設定（表示だけ。書く口は無い）。
   settings(name: string): Promise<SettingsResponse>;
 }
@@ -247,6 +250,10 @@ const readApi: ReadApi = {
   needsHuman: () => get<NeedsHumanResponse>("/api/v1/needs-human"),
   questions: () => get<QuestionsResponse>("/api/v1/questions"),
   notices: (name) => get<NoticesResponse>(`${ws(name)}/notices`),
+  goals: (name, status) =>
+    get<GoalListResponse>(
+      `${ws(name)}/goals${status === undefined ? "" : `?status=${encodeURIComponent(status)}`}`,
+    ),
   settings: (name) => get<SettingsResponse>(`${ws(name)}/settings`),
 };
 
@@ -346,6 +353,7 @@ export const api: ApiClient = {
   needsHuman: () => impl.needsHuman(),
   questions: () => impl.questions(),
   notices: (n) => impl.notices(n),
+  goals: (n, s) => impl.goals(n, s),
   settings: (n) => impl.settings(n),
   approvalSummary: (n, id) => impl.approvalSummary(n, id),
   approve: (n, id, v, h) => impl.approve(n, id, v, h),

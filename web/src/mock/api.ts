@@ -30,6 +30,7 @@ import { followupActionsMock } from "./followup-actions.ts";
 import { ALPHA_FOLLOWUPS } from "./followups.ts";
 import { ingestMock } from "./ingest.ts";
 import { alphaLogExtras } from "./log.ts";
+import { goalsMock } from "./goals.ts";
 import { noticesMock } from "./notices.ts";
 import { RICH_PLANS } from "./plan.ts";
 import { settingsMock } from "./settings.ts";
@@ -198,6 +199,7 @@ export function createMockApi(
     ...cycleMock(ctx),
     ...followupActionsMock(ctx),
     ...noticesMock(ctx),
+    ...goalsMock(ctx),
     ...settingsMock(ctx),
     async workspaces(): Promise<WorkspaceList> {
       await wait();
