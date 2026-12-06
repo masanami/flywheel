@@ -447,7 +447,6 @@ export function createMockApi(
                   version: plan.version,
                 }
               : null,
-          release_held: kind === "completion",
           releases:
             kind === "completion"
               ? releases.map((o, i) => ({

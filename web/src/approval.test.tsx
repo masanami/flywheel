@@ -75,7 +75,6 @@ function summary(over: Partial<ApprovalSummary> = {}): {
       ],
       pairs: [],
       plan: null,
-      release_held: true,
       spec_draft_answers: [],
       spec_is_draft: false,
       spec_path: null,

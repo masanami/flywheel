@@ -186,7 +186,6 @@ describe("承認（偽の ① ②）", () => {
   it("完了確認待ちの ① は release の head を返し、② は版が違えば conflict、合えば進める", async () => {
     const s = await api.approvalSummary("alpha", "C-7");
     expect(s.approval.kind).toBe("completion");
-    expect(s.approval.release_held).toBe(true);
     expect(s.approval.conditions_after_release).toEqual([
       "本番の料金表の画面で、請求書と同じ金額が出る",
     ]);

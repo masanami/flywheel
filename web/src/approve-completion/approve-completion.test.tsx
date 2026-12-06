@@ -78,7 +78,6 @@ function summary(over: Partial<ApprovalSummary> = {}): {
       other_pending_operations: [],
       pairs: [],
       plan: null,
-      release_held: true,
       spec_draft_answers: [],
       spec_is_draft: false,
       spec_path: null,
@@ -408,6 +407,9 @@ it("反映の操作の head（head_sha）が null のときは「取得できま
   expect(r1.textContent).not.toContain(RELEASE_HEAD_MISSING_TEXT);
   expect(r3.textContent).toContain(RELEASE_HEAD_MISSING_TEXT);
   expect(r3.textContent).toContain("取得できませんでした");
+  expect(
+    m.querySelector('[data-testid="completion-release-note"]')?.textContent,
+  ).toContain("main に入る PR");
 });
 
 it("AC-8: 統合先を使う課題では統合先の識別が出る", async () => {

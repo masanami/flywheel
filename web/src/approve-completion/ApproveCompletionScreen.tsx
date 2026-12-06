@@ -37,8 +37,8 @@ export const COMPLETION_UPDATED_TEXT =
 export const APPROVE_BUTTON_TEXT = "完了を承認する";
 
 // 完了の承認の画面。承認の要約 1 つ（タスク・フォローアップ・通したコンフリクトの解消も入っている）を読み、左の列に確かめの結果・反映するもの・タスク・
-// フォローアップを、右の列に承認の操作を出す。画面のボタンで受けるのは、反映を保留にした完了の承認だけ
-// （反映まで承認する・差し戻す・問いに答えるは、対話で伝える案内だけを出す）。
+// フォローアップを、右の列に承認の操作を出す。画面のボタンで受けるのは、同時に反映（main に入る PR）を承認する完了の承認だけ
+// （差し戻す・問いに答えるは、対話で伝える案内だけを出す）。
 export function ApproveCompletionScreen({
   live,
   agentName,
@@ -276,6 +276,12 @@ function CompletionView({
             {approval.releases.length === 0 ? (
               <p>反映の操作はありません</p>
             ) : (
+              <p data-testid="completion-release-note">
+                承認すると、中身の識別が取れた反映（main に入る
+                PR）が同時に承認されます
+              </p>
+            )}
+            {approval.releases.length > 0 && (
               <ul>
                 {approval.releases.map((r) => {
                   const href = safeHref(r.ref);

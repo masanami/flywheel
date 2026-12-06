@@ -978,7 +978,6 @@ export interface ApprovalSummary {
   other_pending_operations: ApprovalOtherOperation[];
   pairs: StagePair[];
   plan: ApprovalPlan | null;
-  release_held: boolean;
   releases: ApprovalRelease[];
   spec_draft_answers: SpecDraftAnswer[];
   spec_is_draft: boolean;

@@ -45,7 +45,6 @@ const summary = (over: Partial<ApprovalSummary> = {}) => ({
       uses_integration: null,
       version: 1,
     },
-    release_held: false,
     releases: [],
     spec_draft_answers: [],
     spec_is_draft: true,

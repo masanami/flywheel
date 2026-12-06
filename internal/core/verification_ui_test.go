@@ -25,7 +25,7 @@ func TestRegistryPermits_PerEntryActionSets(t *testing.T) {
 		if !registryPermits(ChannelCLI, VerificationTTYConfirm, a) {
 			t.Errorf("(cli, tty_confirm) must permit %q", a)
 		}
-		want := a == actionApprovePlan || a == actionApproveCompletionHold || a == actionAnswer || a == actionFollowupDrop
+		want := a == actionApprovePlan || a == actionApproveCompletion || a == actionAnswer || a == actionFollowupDrop
 		if got := registryPermits(ChannelUI, VerificationNone, a); got != want {
 			t.Errorf("(ui, none) permit %q = %v, want %v", a, got, want)
 		}
@@ -62,7 +62,7 @@ func TestExecuteApproval_UIApprovesPlan(t *testing.T) {
 	}
 }
 
-func TestExecuteApproval_UICompletionHoldOKButReleaseApprovalAndRejectRefused(t *testing.T) {
+func TestExecuteApproval_UICompletionApprovesReleasesButHoldAndRejectRefused(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	fixedActor(t, "alice")
@@ -73,12 +73,12 @@ func TestExecuteApproval_UICompletionHoldOKButReleaseApprovalAndRejectRefused(t 
 	}
 	att := uiAttestationForTest(t, c.ID)
 
-	// 保留を外した完了の承認は受けない。
+	// 本番反映の保留つきの完了の承認は受けない。
 	_, _, err = s.ExecuteApproval(context.Background(), ApprovalRequest{
-		ChallengeID: c.ID, ExpectedVersion: prev.Version, Decision: ApprovalDecisionApproved,
+		ChallengeID: c.ID, ExpectedVersion: prev.Version, Decision: ApprovalDecisionApproved, HoldRelease: true,
 	}, att)
 	if !errors.Is(err, ErrVerificationRejected) {
-		t.Fatalf("no-hold completion: err = %v, want ErrVerificationRejected", err)
+		t.Fatalf("hold completion: err = %v, want ErrVerificationRejected", err)
 	}
 	// 差し戻しは受けない。
 	reason := "no"
@@ -96,12 +96,13 @@ func TestExecuteApproval_UICompletionHoldOKButReleaseApprovalAndRejectRefused(t 
 		t.Fatalf("state changed by refused ops: %+v", after)
 	}
 
-	// 保留つきは成立し、release は承認されない。
+	// 保留を外した完了の承認は成立し、未承認の release が同時に承認される。
 	got, ap, err := s.ExecuteApproval(context.Background(), ApprovalRequest{
-		ChallengeID: c.ID, ExpectedVersion: prev.Version, Decision: ApprovalDecisionApproved, HoldRelease: true,
+		ChallengeID: c.ID, ExpectedVersion: prev.Version, Decision: ApprovalDecisionApproved,
+		ReleaseHeads: headsForAll(prev),
 	}, att)
 	if err != nil {
-		t.Fatalf("hold completion: err = %v", err)
+		t.Fatalf("completion: err = %v", err)
 	}
 	if got.Status != StatusDone || ap.Channel != "ui" || ap.Verification != "none" {
 		t.Fatalf("got = %+v approval = %+v", got, ap)
@@ -110,15 +111,17 @@ func TestExecuteApproval_UICompletionHoldOKButReleaseApprovalAndRejectRefused(t 
 	if err != nil {
 		t.Fatal(err)
 	}
+	approved := 0
 	for _, op := range detail.Operations {
-		if op.State != OperationStatePending {
-			t.Fatalf("operation %s state = %s, want pending (ui must not approve releases)", op.ID, op.State)
+		if op.Kind == OperationKindRelease && op.State == OperationStateApproved {
+			approved++
+		}
+		if op.Kind != OperationKindRelease && op.State != OperationStatePending {
+			t.Fatalf("operation %s state = %s, want pending (only releases are approved with the completion)", op.ID, op.State)
 		}
 	}
-	for _, a := range detail.Approvals {
-		if a.Kind == ApprovalKindRelease {
-			t.Fatalf("unexpected release approval via ui: %+v", a)
-		}
+	if approved != len(prev.PendingReleases) {
+		t.Fatalf("approved releases = %d, want %d", approved, len(prev.PendingReleases))
 	}
 }
 

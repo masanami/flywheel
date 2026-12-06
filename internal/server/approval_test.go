@@ -111,7 +111,7 @@ func TestApprovalSummaryForPlan(t *testing.T) {
 	}
 	want := map[string]string{
 		"challenge_id": `"C-1"`, "title": `"title"`, "kind": `"plan"`, "done_criteria": `null`, "direct_completion": `null`,
-		"plan": `{"body":"PLAN","budget_limit_reason":null,"budget_limit_usd":null,"budget_usd":null,"summary":null,"tasks":[],"topics":[],"uses_integration":null,"version":1}`, "releases": `[]`, "other_pending_operations": `[]`, "release_held": `true`, "mergeability_note": `""`,
+		"plan": `{"body":"PLAN","budget_limit_reason":null,"budget_limit_usd":null,"budget_usd":null,"summary":null,"tasks":[],"topics":[],"uses_integration":null,"version":1}`, "releases": `[]`, "other_pending_operations": `[]`, "mergeability_note": `""`,
 		"conditions_after_release": `[]`, "conditions_after_release_heading": `"本番反映で満たされる見込みの条件（この操作では本番反映が承認されないため、満たされないまま残る）:"`,
 		"pairs": `[]`, "stages": `{"actual":null,"expected":null,"figure":null,"issues":null,"issues_answer":null,"non_goals":null}`,
 		"added_tasks": `[]`, "conflict_fixes": `[]`, "followups": `[]`, "tasks": `[]`, "integration_ref": `null`, "uses_integration": `null`,
@@ -159,14 +159,13 @@ func TestApprovalSummaryForCompletionResolvesHeads(t *testing.T) {
 			Other []struct {
 				ID, Kind, Summary string
 			} `json:"other_pending_operations"`
-			ReleaseHeld bool `json:"release_held"`
 		} `json:"approval"`
 	}
 	if err := json.Unmarshal([]byte(body), &doc); err != nil {
 		t.Fatal(err)
 	}
 	a := doc.Approval
-	if a.Kind != "completion" || a.DoneCriteria == nil || *a.DoneCriteria != "crit" || a.Plan != nil || !a.ReleaseHeld {
+	if a.Kind != "completion" || a.DoneCriteria == nil || *a.DoneCriteria != "crit" || a.Plan != nil {
 		t.Errorf("approval = %+v", a)
 	}
 	if len(a.Releases) != 3 {
@@ -272,10 +271,13 @@ func TestApprovePlan(t *testing.T) {
 	}
 }
 
-func TestApproveCompletionHoldsRelease(t *testing.T) {
+func TestApproveCompletionApprovesReleasesWithHead(t *testing.T) {
 	ws := initWorkspace(t)
 	approvalFixture(t, ws, "awaiting_completion_approval")
-	addOp(t, ws, "release", "rel", strp("v1"))
+	addOp(t, ws, "release", "PR1", strp("https://github.com/o/r/pull/1"))
+	addOp(t, ws, "release", "tag", strp("v1"))
+	dir, _ := writeFakeGH(t, ghRoutesPendingFor(1))
+	withGHOnPATH(t, dir)
 	port := approvalServer(t, ws)
 	v := currentVersion(t, port)
 	code, body := apiPost(t, port, approvePath, `{"version":`+strconv.Itoa(v)+`}`)
@@ -283,17 +285,28 @@ func TestApproveCompletionHoldsRelease(t *testing.T) {
 		t.Fatalf("%d %s", code, body)
 	}
 	d := showApprovals(t, ws)
-	if len(d.Operations) != 1 || d.Operations[0].State != core.OperationStatePending {
-		t.Errorf("release must stay pending: %+v", d.Operations)
+	state := map[string]core.OperationState{}
+	for _, op := range d.Operations {
+		state[op.Summary] = op.State
 	}
-	last := d.Approvals[len(d.Approvals)-1]
-	if last.Kind != core.ApprovalKindCompletion || last.Channel != "ui" || last.Verification != "none" {
-		t.Errorf("approval = %+v", last)
+	// head の取れた release は同時に承認され、取れなかった release は未承認のまま残る。
+	if state["PR1"] != core.OperationStateApproved || state["tag"] != core.OperationStatePending {
+		t.Errorf("operations = %+v", d.Operations)
 	}
+	var completion, release int
 	for _, a := range d.Approvals {
-		if a.Kind == core.ApprovalKindRelease {
-			t.Errorf("release was approved: %+v", a)
+		switch a.Kind {
+		case core.ApprovalKindCompletion:
+			completion++
+			if a.Channel != "ui" || a.Verification != "none" {
+				t.Errorf("approval = %+v", a)
+			}
+		case core.ApprovalKindRelease:
+			release++
 		}
+	}
+	if completion != 1 || release != 1 {
+		t.Errorf("approvals = %+v", d.Approvals)
 	}
 }
 

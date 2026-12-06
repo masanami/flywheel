@@ -4,7 +4,7 @@ import "github.com/masanami/flywheel/internal/core"
 
 // このファイルは承認の API（docs/features/m4-ui-server.md §IF / API「書き込みの API」①）の応答の型。
 // CLI の approve の要約・--json の形は変えない（core.ApprovalPreview の中身に、release ごとの PR の
-// head と release_held を足した形）。
+// head を足した形）。
 
 // ConditionsOutlook は、完了の承認の要約で「本番反映で満たされる見込みの条件」が満たされる見通し。
 type ConditionsOutlook int
@@ -93,12 +93,11 @@ type ApprovalOtherOperation struct {
 }
 
 // ApprovalSummary は承認の①の要約。Plan は計画承認待ちのときだけ、DoneCriteria は完了確認待ちの
-// ときだけ非 null。ReleaseHeld は常に true（UI の承認は本番反映の保留つきの完了の承認だけ）。
+// ときだけ非 null。完了の承認は同時に Releases（PR と、その最新のコミット head）を承認する。
 //
 // ConditionsAfterRelease は、完了確認待ちへ進めた検証が「本番反映で満たされる見込み」と区分した条件
-// （無い・完了確認待ち以外は空配列）。ConditionsAfterReleaseHeading はその見出しで、UI の承認は本番反映を
-// 承認しない（ReleaseHeld）ので、承認済みで未実行の release が無ければ CLI の --hold-release と同じ
-// 「満たされないまま残る」側、あれば「承認済みの本番反映が走れば満たされる」側の文言。
+// （無い・完了確認待ち以外は空配列）。ConditionsAfterReleaseHeading はその見出しで、head が取れて同時に承認される
+// release があれば「承認で本番反映されると満たされる」側、無ければ承認済みで未実行の release の有無で決まる文言。
 //
 // ConflictFixes・Followups・IntegrationRef・Tasks・UsesIntegration は完了承認画面が使う値で、完了確認待ちのときだけ中身が入る
 // （それ以外は空配列か null）。要約と同じ読み取りで返すので、画面は課題の詳細を別に読んで版を見比べなくてよい。
@@ -123,7 +122,6 @@ type ApprovalSummary struct {
 	OtherPendingOperations []ApprovalOtherOperation `json:"other_pending_operations"`
 	Pairs                  []StagePair              `json:"pairs"`
 	Plan                   *ApprovalPlan            `json:"plan"`
-	ReleaseHeld            bool                     `json:"release_held"`
 	Releases               []ApprovalRelease        `json:"releases"`
 	// SpecDraftAnswers は下書きづくりの記録の答えと添え書き（課題の詳細の spec_draft.answers と同じ要素。記録が無ければ []）。
 	// SpecIsDraft は仕様の文書が下書きか。SpecPath は仕様の文書の場所（無ければ null）。
@@ -184,7 +182,6 @@ func FromApprovalPreview(p *core.ApprovalPreview, heads []core.ReleaseHead) Appr
 		Kind:                   string(p.Kind),
 		OtherPendingOperations: make([]ApprovalOtherOperation, 0, len(p.OtherPendingOperations)),
 		Pairs:                  FromPairs(p.Pairs),
-		ReleaseHeld:            true,
 		Releases:               make([]ApprovalRelease, 0, len(heads)),
 		SpecDraftAnswers:       fromSpecDraftAnswers(p.SpecDraftAnswers),
 		SpecIsDraft:            p.SpecIsDraft,
@@ -203,9 +200,16 @@ func FromApprovalPreview(p *core.ApprovalPreview, heads []core.ReleaseHead) Appr
 	for _, t := range p.CompletionTasks {
 		s.Tasks = append(s.Tasks, ApprovalCompletionTask{BudgetUSD: t.BudgetImplUSD + t.BudgetReviewUSD, ID: t.ID, InTree: t.InTree, Phase: string(t.Phase), SpentUSD: t.SpentUSD, Title: t.Title})
 	}
-	// ReleaseHeld は常に true なので、この操作では本番反映が承認されない。承認済みで未実行の release が
-	// あるときだけ、それが走れば満たされる側の見出し。
-	s.ConditionsAfterReleaseHeading = ConditionsAfterReleaseHeading(OutlookFor(false, p.HasApprovedRelease))
+	// 完了の承認は、head が取れた release を同時に承認する。
+	releasing := false
+	if p.Kind == core.ApprovalKindCompletion {
+		for _, h := range heads {
+			if h.HeadSHA != nil {
+				releasing = true
+			}
+		}
+	}
+	s.ConditionsAfterReleaseHeading = ConditionsAfterReleaseHeading(OutlookFor(releasing, p.HasApprovedRelease))
 	switch p.Kind {
 	case core.ApprovalKindPlan:
 		tasks := make([]ApprovalPlanTask, 0, len(p.PlanTasks))
