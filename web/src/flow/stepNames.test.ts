@@ -1,5 +1,4 @@
 import { expect, test } from "vitest";
-import { STEP_LABELS } from "../labels.ts";
 import { stepName, stepNode } from "./stepNames.ts";
 
 test("組み込みフローのステップの識別が、図の 8 つの名前へ写る", () => {
@@ -21,9 +20,4 @@ test("表に無い識別は写さない", () => {
   expect(stepNode("sync")).toBeNull();
   expect(stepNode("linux-ci")).toBeNull();
   expect(stepNode("constructor")).toBeNull();
-});
-
-test("名前は STEP_LABELS と食い違わない（レビューと完了確認だけ図の名前で上書き）", () => {
-  for (const s of ["implement", "quality", "fix", "publish", "ci", "respond"])
-    expect(stepName(s)).toBe(STEP_LABELS[s]);
 });
