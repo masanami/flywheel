@@ -15,7 +15,7 @@ type ClosedSet struct {
 func ClosedSets() []ClosedSet {
 	var actions, modifiers, states, kinds, holdKinds, phases, execResults, execLabels []string
 	var requestedKinds, conflictTargets, expectedKinds, endReasons, watchStates []string
-	var taskActivity, taskProgress, challengeProgress, landings, verdicts, delegateStates, opKinds, opStates []string
+	var progressCategory, progressQueued, taskActivity, taskProgress, challengeProgress, landings, verdicts, delegateStates, opKinds, opStates []string
 	for _, v := range core.CardActionValues() {
 		actions = append(actions, string(v))
 	}
@@ -37,6 +37,12 @@ func ClosedSets() []ClosedSet {
 	for _, v := range core.ExecutionResultValues() {
 		execResults = append(execResults, string(v))
 		execLabels = append(execLabels, executionResultLabels[v])
+	}
+	for _, v := range core.ProgressCategoryValues() {
+		progressCategory = append(progressCategory, string(v))
+	}
+	for _, v := range core.ProgressQueuedReasonValues() {
+		progressQueued = append(progressQueued, string(v))
 	}
 	for _, v := range core.TaskActivityKindValues() {
 		taskActivity = append(taskActivity, string(v))
@@ -143,6 +149,8 @@ func ClosedSets() []ClosedSet {
 		{Name: "HOLD_KIND_CODES", Codes: holdKinds},
 		{Name: "TASK_PHASE_CODES", Codes: phases},
 		{Name: "TASK_PROGRESS_CODES", Codes: taskProgress},
+		{Name: "PROGRESS_CATEGORY_CODES", Codes: progressCategory},
+		{Name: "PROGRESS_QUEUED_REASON_CODES", Codes: progressQueued},
 		{Name: "TASK_ACTIVITY_CODES", Codes: taskActivity},
 		{Name: "CHALLENGE_PROGRESS_CODES", Codes: challengeProgress},
 		{Name: "TASK_LANDING_CODES", Codes: landings},

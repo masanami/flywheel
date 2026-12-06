@@ -827,8 +827,27 @@ export interface Card {
   headline: string | null;
   modifiers: string[];
   next_human_actions: string[];
+  progress: Progress | null;
   slot_ids: string[];
   state: string;
+}
+
+export interface Progress {
+  ai_handling: boolean;
+  category: string | null;
+  planning: boolean;
+  queued_reason: string | null;
+  resume_at: string | null;
+  step: ProgressStep | null;
+  stop_reason: string | null;
+  tasks_done: number | null;
+  tasks_total: number | null;
+}
+
+export interface ProgressStep {
+  attempt: number;
+  id: string;
+  other_running_tasks: number;
 }
 
 export interface ShowCardResponse {
@@ -1478,6 +1497,19 @@ export const TASK_PROGRESS_CODES = [
   "verifying",
   "verified",
   "landing",
+] as const;
+
+export const PROGRESS_CATEGORY_CODES = [
+  "in_progress",
+  "stopped",
+  "awaiting_human",
+  "queued",
+  "unknown",
+] as const;
+
+export const PROGRESS_QUEUED_REASON_CODES = [
+  "unmet_dependencies",
+  "slots_full",
 ] as const;
 
 export const TASK_ACTIVITY_CODES = [

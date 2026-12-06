@@ -153,6 +153,7 @@ function show(o: Over = {}): ShowCardResponse {
       headline: null,
       modifiers: [],
       next_human_actions: [],
+      progress: null,
       slot_ids: [],
       state: "in_progress",
     },

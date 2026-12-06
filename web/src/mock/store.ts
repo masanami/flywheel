@@ -14,6 +14,7 @@ import type {
   Ingestable,
   Operation,
   PlanDetail,
+  Progress,
   Requirement,
   Run,
   SliceSplit,
@@ -1123,9 +1124,38 @@ export function cardOf(m: MockChallenge): Card {
     headline: m.headline,
     modifiers,
     next_human_actions: actions,
+    progress: mockProgress(s, f, actions),
     slot_ids: f.slot ? [f.slot.slot_id] : [],
     state: s,
   };
+}
+
+// 偽の API の課題の区分。core の判定表（状態を読めない → あなた待ち → 進行中 …）を、偽の材料で見える範囲だけ写した簡易版。
+function mockProgress(
+  status: string,
+  f: Flags,
+  actions: string[],
+): Progress | null {
+  const base: Progress = {
+    ai_handling: false,
+    category: null,
+    planning: false,
+    queued_reason: null,
+    resume_at: null,
+    step: null,
+    stop_reason: null,
+    tasks_done: null,
+    tasks_total: null,
+  };
+  if (status === "done" || status === "withdrawn") return base;
+  if (f.unresponsive) return { ...base, category: "unknown" };
+  if (actions.length > 0 || status === "awaiting_plan_approval")
+    return { ...base, category: "awaiting_human" };
+  if (f.running || f.waitingCi || status === "verifying")
+    return { ...base, category: "in_progress" };
+  if (status === "unclassified" || status === "classified")
+    return { ...base, planning: true };
+  return { ...base, category: "in_progress" };
 }
 
 // 課題 id が待っている理由（`GET …/challenges/{id}` の waiting）。まだ終わっていない前提の課題。id 自身が終わっていれば空。

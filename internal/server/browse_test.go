@@ -411,10 +411,11 @@ func cardOf(t *testing.T, port int, id string) map[string]any {
 	t.Helper()
 	m := mustJSON(t, port, "/api/v1/workspaces/w/challenges/"+id)
 	c := m["card"].(map[string]any)
-	assertKeys(t, "card", c, "activity", "state", "modifiers", "next_human_actions", "slot_ids", "headline", "context")
+	assertKeys(t, "card", c, "activity", "state", "modifiers", "next_human_actions", "progress", "slot_ids", "headline", "context")
 	if c["headline"] != nil || c["context"] != nil {
 		t.Errorf("headline/context must be null: %v", c)
 	}
+	assertKeys(t, "card.progress", c["progress"].(map[string]any), "ai_handling", "category", "planning", "queued_reason", "resume_at", "step", "stop_reason", "tasks_done", "tasks_total")
 	return c
 }
 
@@ -616,6 +617,9 @@ func TestBrowseAPI_CardWaitingCI(t *testing.T) {
 	dir, _ := writeFakeGH(t, ghRoutesPending())
 	withGHOnPATH(t, dir)
 	_, port := startFleetServer(t, core.FleetWorkspace{Name: "w", Path: ws})
+	if got := cardOf(t, port, "C-1")["progress"].(map[string]any)["category"]; got != "in_progress" {
+		t.Errorf("progress.category = %v, want in_progress", got)
+	}
 	if got := strs(cardOf(t, port, "C-1")["modifiers"]); !reflect.DeepEqual(got, []string{"waiting_ci"}) {
 		t.Errorf("modifiers = %v, want [waiting_ci]", got)
 	}

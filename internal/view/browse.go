@@ -12,6 +12,7 @@ type Card struct {
 	Headline         *string       `json:"headline"`
 	Modifiers        []string      `json:"modifiers"`
 	NextHumanActions []string      `json:"next_human_actions"`
+	Progress         *Progress     `json:"progress"`
 	SlotIDs          []string      `json:"slot_ids"`
 	State            string        `json:"state"`
 }
@@ -26,7 +27,7 @@ func FromCard(c *core.Card) Card {
 	for _, a := range c.NextHumanActions {
 		acts = append(acts, string(a))
 	}
-	return Card{Activity: FromTaskActivity(c.Activity), Context: c.Context, Headline: c.Headline, Modifiers: mods, NextHumanActions: acts, SlotIDs: append([]string{}, c.SlotIDs...), State: string(c.State)}
+	return Card{Activity: FromTaskActivity(c.Activity), Context: c.Context, Headline: c.Headline, Modifiers: mods, NextHumanActions: acts, Progress: FromProgress(c.Progress), SlotIDs: append([]string{}, c.SlotIDs...), State: string(c.State)}
 }
 
 // ChallengeCard は `GET …/challenges` の要素。Challenge の各キーに card を足した形。
@@ -255,4 +256,58 @@ func FromRunReport(r *core.RunReport) RunReportResponse {
 		u = []string{}
 	}
 	return RunReportResponse{Report: RunReport{Assumptions: a, RunID: r.RunID, Unverified: u}}
+}
+
+// Progress は課題の区分（進行中・停止・あなた待ち・順番待ち・不明）と、走っているタスクの今のステップ・止まった理由。
+// category は ProgressCategory の値（in_progress・stopped・awaiting_human・queued・unknown）。完了・取り下げの課題と、
+// 区分に入れない課題（planning が true の、AI が計画を作っているもの）は null。ai_handling は「AI が対応中」の補足。
+// queued_reason は queued のときの理由（unmet_dependencies・slots_full）、stop_reason は stopped のときの理由（rate_limited・budget）、
+// resume_at は使用量の上限が戻る時刻（記録から読めたときだけ。いまは常に null）。step は走っているタスクの今のステップの識別
+// （画面に出す名前への対応表は画面の側。走っているタスクが無ければ null）。tasks_done・tasks_total は走っているタスクのある課題の
+// タスクの済んだ数と全数（無ければ null）。
+type Progress struct {
+	AIHandling   bool          `json:"ai_handling"`
+	Category     *string       `json:"category"`
+	Planning     bool          `json:"planning"`
+	QueuedReason *string       `json:"queued_reason"`
+	ResumeAt     *string       `json:"resume_at"`
+	Step         *ProgressStep `json:"step"`
+	StopReason   *string       `json:"stop_reason"`
+	TasksDone    *int          `json:"tasks_done"`
+	TasksTotal   *int          `json:"tasks_total"`
+}
+
+// ProgressStep は走っているタスクの今のステップ。other_running_tasks は、そのほかに走っているタスクの数。
+type ProgressStep struct {
+	Attempt           int    `json:"attempt"`
+	ID                string `json:"id"`
+	OtherRunningTasks int    `json:"other_running_tasks"`
+}
+
+// FromProgress は core.Progress を Progress へ変換する（nil は nil）。
+func FromProgress(p *core.Progress) *Progress {
+	if p == nil {
+		return nil
+	}
+	out := &Progress{AIHandling: p.AIHandling, Planning: p.Planning, ResumeAt: ts(p.ResumeAt)}
+	if p.Category != nil {
+		c := string(*p.Category)
+		out.Category = &c
+	}
+	if p.QueuedReason != nil {
+		r := string(*p.QueuedReason)
+		out.QueuedReason = &r
+	}
+	if p.StopReason != nil {
+		r := string(*p.StopReason)
+		out.StopReason = &r
+	}
+	if p.Step != nil {
+		out.Step = &ProgressStep{Attempt: p.Step.Attempt, ID: p.Step.ID, OtherRunningTasks: p.Step.OtherRunningTasks}
+	}
+	if p.HasTasks {
+		d, t := p.TasksDone, p.TasksTotal
+		out.TasksDone, out.TasksTotal = &d, &t
+	}
+	return out
 }
