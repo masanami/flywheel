@@ -17,11 +17,11 @@ async function openPlan(page: import("@playwright/test").Page) {
   await expect(page.getByTestId("plan-approval")).toBeVisible();
 }
 
-test("AC-427 #811: 偽のデータで「この計画を承認する」を押すと、「承認しました。」が出る", async ({
+test("AC-427 #811: 偽のデータで「承認」を押すと、「承認しました。」が出る", async ({
   page,
 }) => {
   await openPlan(page);
-  await page.getByRole("button", { name: "この計画を承認する" }).click();
+  await page.getByRole("button", { name: "承認", exact: true }).click();
   await expect(page.getByText("承認しました。")).toBeVisible();
   await expect(page.getByText("サイクルを始めました。")).toBeVisible();
 });

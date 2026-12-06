@@ -342,7 +342,7 @@ func TestCycle_TargetsAreProcessedByPriorityThenID(t *testing.T) {
 	}
 }
 
-// AC-139: 計画の承認待ち・完了確認待ち・あなた待ちの課題は、cycle のどの段でも判断の呼び出しの
+// AC-139: 計画の承認待ち・完了確認待ち・対応待ちの課題は、cycle のどの段でも判断の呼び出しの
 // 対象にならない。
 func TestCycle_DoesNotInvokeJudgmentsForChallengesWaitingForAHuman(t *testing.T) {
 	parallelTools(t, false)

@@ -239,7 +239,7 @@ func (s *Store) holdContractReviewWithOptionsReason(ctx context.Context, rep *Co
 			if err != nil {
 				return err
 			}
-			// 進行中のほか、タスクを止める保留だけが開いているあなた待ちでも、このタスクに保留が無ければ立てる。
+			// 進行中のほか、タスクを止める保留だけが開いている対応待ちでも、このタスクに保留が無ければ立てる。
 			if may, err := tcTaskMayProceed(ctx, tc, taskID); err != nil {
 				return err
 			} else if !may {
@@ -327,7 +327,7 @@ func (s *Store) receiveContractReview(ctx context.Context, rep *ContractRunRepor
 	if err != nil {
 		return err
 	}
-	// 受け取ってよいのは、課題が進行中のとき、または、あなた待ちでも、このタスクを止める保留が開いていないとき
+	// 受け取ってよいのは、課題が進行中のとき、または、対応待ちでも、このタスクを止める保留が開いていないとき
 	// （ほかのタスクを止める保留だけが開いているとき）。
 	var may bool
 	if err := s.db.Read(ctx, func(tx *sql.Tx) error {

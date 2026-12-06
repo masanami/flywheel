@@ -7,7 +7,7 @@ import (
 	"github.com/masanami/flywheel/internal/core/coretest"
 )
 
-// 区切り S4c-3 の見せ方（AC-105・AC-106・AC-107・AC-117〜AC-124）。twoHoldsWorkspace は、タスク a・b を止める保留 H-1・H-2 が開いているあなた待ちの課題。
+// 区切り S4c-3 の見せ方（AC-105・AC-106・AC-107・AC-117〜AC-124）。twoHoldsWorkspace は、タスク a・b を止める保留 H-1・H-2 が開いている対応待ちの課題。
 
 func TestShowJSON_HoldsCarryHoldIDAndScope(t *testing.T) { // AC-106, AC-107
 	t.Parallel()

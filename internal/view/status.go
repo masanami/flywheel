@@ -92,14 +92,14 @@ type StatusNeedsHuman struct {
 	Triage     []Triage     `json:"triage"`
 }
 
-// StatusParentAgent は status.parent_agent（親のエージェントが動く番）。状態はあなた待ちのままで、
+// StatusParentAgent は status.parent_agent（親のエージェントが動く番）。状態は対応待ちのままで、
 // いま開いている保留の種類が親が直接行う課題。
 type StatusParentAgent struct {
 	Challenges []Challenge `json:"challenges"`
 }
 
 // StatusSupervisorChecking は status.supervisor_checking（スーパーバイザーが確認中の課題。オーナー待ちに入れない）。
-// 状態はあなた待ちのままで、いま開いている保留がすべてスーパーバイザー待ち（supervisor_state が pending）の課題。
+// 状態は対応待ちのままで、いま開いている保留がすべてスーパーバイザー待ち（supervisor_state が pending）の課題。
 type StatusSupervisorChecking struct {
 	Challenges []Challenge `json:"challenges"`
 	// Count はスーパーバイザーが確認中の課題の件数（challenges の長さ）。

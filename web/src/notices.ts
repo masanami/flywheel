@@ -64,7 +64,7 @@ export function noticeLine(n: Notice, agentName: string): NoticeLine {
       return {
         key,
         at: n.at,
-        text: `「${challengeTitle}」が反映先へ入りました。`,
+        text: `「${challengeTitle}」が main へマージされました。`,
         href: challengeHref,
         guide: null,
       };

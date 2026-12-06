@@ -211,7 +211,7 @@ func (s *Store) countImprove(ctx context.Context, tx *sql.Tx, agent *AgentDeclar
 // countRunnableDelegations は委譲の対象（selectDelegationTargets の選んだ課題）のうち、サイクルを回しても
 // 何も進まないと LLM を呼ばずに決まるもの（plan_unavailable・run_budget）を除いた件数。
 // 完了の照合のやり直し（子を起動しない）は進むものとして数える。連続の失敗の上限・やり直しの上限に達した課題も
-// 数える（委譲の段が、その課題をあなた待ちにしてオーナーへ見せる。数えから外すと、ほかに進むものが無いときに
+// 数える（委譲の段が、その課題を対応待ちにしてオーナーへ見せる。数えから外すと、ほかに進むものが無いときに
 // サイクルが始まらず、課題が進行中のまま、どこにも出ずに止まる）。判定は委譲の段と同じ関数（loadPlanCandidates〔起動するタスクごとに数える〕・
 // loadDelegationContextForTask・implBudgetExhausted）で行い、書き込みをしない。
 func (s *Store) countRunnableDelegations(ctx context.Context, agent *AgentDeclaration, conn *ConnectorsDeclaration, targets []int64) (int, error) {
@@ -224,7 +224,7 @@ func (s *Store) countRunnableDelegations(ctx context.Context, agent *AgentDeclar
 
 // delegationParts は委譲の対象の課題の、委譲の段が進めるものの内訳（runnableDelegationParts の結果）。
 type delegationParts struct {
-	// retries は完了の照合のやり直し（子を起動しない）。holds は連続の失敗・やり直しの上限に達していて、段があなた待ちにするもの。
+	// retries は完了の照合のやり直し（子を起動しない）。holds は連続の失敗・やり直しの上限に達していて、段が対応待ちにするもの。
 	retries, holds int
 	// launches は起動できるタスク（課題の枠で起動できないものを除く）。同時に走らせる数の上限は見ていない。
 	launches int
@@ -275,7 +275,7 @@ func (s *Store) runnableDelegationParts(ctx context.Context, agent *AgentDeclara
 }
 
 // advancesWhenTheStageRuns は、委譲の段がこの課題に着くと何かが進むか（delegateOnce と同じ順で見る）。
-// 連続の失敗の上限・やり直しの上限に達していれば、段がその課題をあなた待ちにするので、進む（実装枠が尽きていても、
+// 連続の失敗の上限・やり直しの上限に達していれば、段がその課題を対応待ちにするので、進む（実装枠が尽きていても、
 // 段は先に上限を見る）。上限に達しておらず、実装枠が尽きていれば、段は起動しないので、進まない（run_budget）。
 // それ以外は、起動するので、進む。
 func (dc *delegationContext) advancesWhenTheStageRuns() bool {
@@ -493,7 +493,7 @@ func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, con
 }
 
 // countSupervisorPendingHolds は、開いたままのスーパーバイザー待ち（supervisor_state が pending）の保留の数
-// （あなた待ちの課題のもの）。サイクルが走っていない間に残るものを、次のサイクルで処理できるものとして数える。
+// （対応待ちの課題のもの）。サイクルが走っていない間に残るものを、次のサイクルで処理できるものとして数える。
 // 宣言の supervisor が偽の間は、残っていてもスーパーバイザー待ちとして扱わないので 0（行は書き換えない）。
 // cycleDBID が 0 でないとき、そのサイクルで見送った保留は数えない。
 func countSupervisorPendingHolds(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration, cycleDBID int64) (int, error) {

@@ -140,7 +140,7 @@ func (s *Store) retryReconciliation(ctx context.Context, in DelegateInput, ch Ch
 	report, reason := checkDelegationReport([]byte(p.Run.Output), in.ConnDecl.HumanQuestionKinds)
 	if reason != "" || report == nil {
 		// 前の照合のときに検査を通った報告が、宣言の変更で通らなくなった。照合をやり直せないので、
-		// 進行中のまま残さずあなた待ちにする（回数は戻さない）。
+		// 進行中のまま残さず対応待ちにする（回数は戻さない）。
 		q := "照合をやり直せない（取得の失敗の後、またはスーパーバイザーが照合のやり直しを選んだ後）: 委譲の run " + p.Run.ID + " の報告が現在の宣言の検査を通らない（" + reason + "）。\n" +
 			"子は完了を報告したが、成果物の有無を確かめられていない（宣言の成果物の種類: " + dc.Operation.Artifacts + "）。"
 		status, note, err := s.mapReconciliationStop(ctx, dc, p.Run.ID, q, holdReasonArtifactMissing, in.CycleID, false, StopKindArtifactMissing)

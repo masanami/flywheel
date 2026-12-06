@@ -253,7 +253,7 @@ func j6sha(s string) string {
 
 func idp(s string) *string { return &s }
 
-// --- 対象の選び方（AC: 完了かあなた待ち・未分類の発生がある課題ごとに 1 回） ---
+// --- 対象の選び方（AC: 完了か対応待ち・未分類の発生がある課題ごとに 1 回） ---
 
 func TestLearnJ6_AutoTargets_DoneAndAwaitingHumanWithUnclassified_OneCallEach(t *testing.T) {
 	t.Parallel()

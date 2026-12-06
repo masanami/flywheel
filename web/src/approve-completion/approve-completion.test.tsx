@@ -301,7 +301,7 @@ async function open(): Promise<HTMLElement> {
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status });
 const button = (m: HTMLElement) =>
-  within(m).findByRole("button", { name: "完了を承認する" });
+  within(m).findByRole("button", { name: "承認" });
 
 it("AC-1: 行き先が approve-completion のとき、完了承認画面が出る", async () => {
   setup();
@@ -574,7 +574,7 @@ it("AC-18・AC-19・AC-22・AC-23・AC-31・AC-32: ボタンの文言・完了�
   setup();
   const m = await open();
   const b = await button(m);
-  expect(b.textContent).toBe("完了を承認する");
+  expect(b.textContent).toBe("承認");
   expect(within(m).getAllByRole("button")).toHaveLength(1);
   const note = within(m).getByTestId("completion-button-note");
   expect(note.textContent).toBe(COMPLETION_BUTTON_NOTE);
@@ -1032,7 +1032,7 @@ const fix = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-it("AC-126: 反映するものの下に、通したコンフリクトの解消の件数と、宛先・直したファイルの名前が出る", async () => {
+it("AC-126: main マージするものの下に、通したコンフリクトの解消の件数と、宛先・直したファイルの名前が出る", async () => {
   setup({
     tasks: [task("T-1")],
     conflictFixes: [
@@ -1059,7 +1059,7 @@ it("AC-126: 反映するものの下に、通したコンフリクトの解消�
   const rows = within(box).getAllByTestId("conflict-fix");
   expect(rows[0]?.textContent).toContain("統合先（タスク T-1）");
   expect(rows[0]?.textContent).toContain("runtime/internal/cli/ticket.go");
-  expect(rows[1]?.textContent).toContain("反映先");
+  expect(rows[1]?.textContent).toContain("マージ先");
   // 文字として出す（HTML として解釈しない）
   expect(rows[1]?.textContent).toContain("<b>.go");
   expect(rows[1]?.querySelector("b")).toBeNull();

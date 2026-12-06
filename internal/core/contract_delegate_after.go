@@ -18,7 +18,7 @@ type contractWaitDest int
 const (
 	// contractWaitObserve は保留にせず、次の周で読み直す。
 	contractWaitObserve contractWaitDest = iota
-	// contractWaitOwnerHold はオーナーの保留（あなた待ち）へ写す。
+	// contractWaitOwnerHold はオーナーの保留（対応待ち）へ写す。
 	contractWaitOwnerHold
 	// contractWaitReview は成果物のレビュー待ち。保留にせず、成果物を取り込んで課題を検証中へ進める。
 	contractWaitReview
@@ -426,7 +426,7 @@ func (s *Store) holdContractWaitWith(ctx context.Context, rep *ContractRunReport
 			if err != nil {
 				return err
 			}
-			// 進行中のほか、タスクを止める保留だけが開いているあなた待ちでも、このタスクに保留が無ければ立てる（重ねる条件は共通の所が確かめる）。
+			// 進行中のほか、タスクを止める保留だけが開いている対応待ちでも、このタスクに保留が無ければ立てる（重ねる条件は共通の所が確かめる）。
 			if may, err := tcTaskMayProceed(ctx, tc, taskID); err != nil {
 				return err
 			} else if !may {
@@ -594,7 +594,7 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 		}
 	}
 	if !resume && row.State == ContractStateWaiting && row.RequestedKind == contractRequestedKindObserve && stillObserving(rep) {
-		// オーナーの保留（あなた待ち）の間は、接続ツールの run を進める resume を呼ばない。
+		// オーナーの保留（対応待ち）の間は、接続ツールの run を進める resume を呼ばない。
 		if ok, err := s.taskMayProceedFor(ctx, row.ChallengeID, row.TaskID); err != nil || !ok {
 			return rep, err
 		}
@@ -748,7 +748,7 @@ func (s *Store) loadContractAnswer(ctx context.Context, row *contractRunRow, che
 		if qerr != nil {
 			return qerr
 		}
-		// 答えを返してよいのは、課題が進行中、または、あなた待ちでも、このタスクを進めてよいとき（ほかのタスクの保留が開いているだけのとき）。
+		// 答えを返してよいのは、課題が進行中、または、対応待ちでも、このタスクを進めてよいとき（ほかのタスクの保留が開いているだけのとき）。
 		// 課題が進行中へ戻るのを待たない。
 		found, qerr = s.rowMayProceed(ctx, tx, row)
 		return qerr

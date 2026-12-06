@@ -84,7 +84,7 @@ export const STATE_LABELS: Record<CardState, string> = {
   verifying: "検証中",
   awaiting_completion_approval: "完了確認待ち",
   done: "完了",
-  awaiting_human: "あなた待ち",
+  awaiting_human: "対応待ち",
   withdrawn: "取り下げ",
 };
 
@@ -114,7 +114,7 @@ export const DISCREPANCY_LABELS: Record<DiscrepancyKind, string> = {
   upstream_commented: "取り込み元に新しいコメントがあります",
   upstream_updated: "取り込み元が更新されました",
   upstream_content_changed: "取り込み元の題名・本文が変わりました",
-  merged_unapproved: "承認される前に本番へ反映されました",
+  merged_unapproved: "承認される前に main へマージされました",
   dependency_cycle: "依存が循環しています",
 };
 
@@ -234,7 +234,7 @@ export const TASK_PROGRESS_LABELS: Record<TaskProgress, string> = {
 
 // 課題の細かい進み（ツリーの課題の progress。統合先を使う課題だけ）。
 export const CHALLENGE_PROGRESS_LABELS: Record<ChallengeProgress, string> = {
-  reflecting: "反映中",
+  reflecting: "main マージ中",
   checking: "全体の確認中",
 };
 
@@ -507,7 +507,7 @@ export const HISTORY_ACTION_LABELS: Record<string, string> = {
   approve: "承認した",
   "operation:approve": "不可逆操作を承認した",
   "operation:reject": "不可逆操作を差し戻した",
-  approve_hold_release: "完了を承認した（反映は保留のまま）",
+  approve_hold_release: "完了を承認した（main マージは保留のまま）",
   reject: "差し戻した",
   hold: "保留にして、問いを上げた",
   answer: "問いに答えた",
@@ -548,7 +548,7 @@ export const HISTORY_ACTION_LABELS: Record<string, string> = {
   op_approve: "不可逆操作を承認した",
   op_reject: "不可逆操作を差し戻した",
   complete_direct: "オーケストレーターが直接行った作業を、完了として記録した",
-  reopen_for_release: "反映をやり直すため、完了から戻した",
+  reopen_for_release: "main マージをやり直すため、完了から戻した",
   ingest_create: "取り込み元から課題を作った",
   ingest_update: "取り込み元の変更を取り込んだ",
   bind: "取り込み元と対応付けた",
@@ -628,10 +628,10 @@ export const RUN_RESULT_LABELS: Record<string, string> = {
   interrupted: "中断",
 };
 export const RUN_RUNNING_LABEL = "実行中";
-// 通したコンフリクトの解消の宛先。`integration`＝統合先、`release`＝反映先。
+// 通したコンフリクトの解消の宛先。`integration`＝統合先、`release`＝マージ先（仕組みの名前は反映先）。
 export const CONFLICT_FIX_TARGET_LABELS: Record<ConflictFixTarget, string> = {
   integration: "統合先",
-  release: "反映先",
+  release: "マージ先",
 };
 // 予想の例の種別（stages の expected[].kind）。完了の確かめの対の見出しに出す。
 export const EXPECTED_KIND_LABELS: Record<ExpectedKind, string> = {
@@ -666,6 +666,9 @@ export const LINUX_CI_OUTCOME_LABELS: Record<string, string> = {
 
 // 計画の承認の前など、タスクがまだ始まっていない状態の語（用語集の「画面の状態の語」）。
 export const NOT_STARTED_LABEL = "未実施";
+
+// 完了確認の画面の題名と、あなた待ちの種類の語（用語集の「完了確認」）。
+export const COMPLETION_CHECK_LABEL = "完了確認";
 
 // ボタンの語（用語集の「画面の状態の語」の「ステップの名前とボタンの語」）。
 export const BUTTON_LABELS = {

@@ -78,7 +78,7 @@ func normalizeDirectArtifacts(refs []string) ([]string, bool) {
 }
 
 // CompleteDirect は親が直接行った作業を完了として記録し、課題を完了確認待ちへ進める（T17）。
-// 使えるのは、あなた待ちで、いま開いている保留の種類が親が直接行うの課題だけ（別の種類の保留・
+// 使えるのは、対応待ちで、いま開いている保留の種類が親が直接行うの課題だけ（別の種類の保留・
 // ほかの状態は ErrInvalidTransition、完了は ErrTerminalState）。成果物の参照が 0 件か不正なら ErrValidation。
 // 開いている保留は回答なしで閉じる。完了の検証（J5）は起動しない。
 func (s *Store) CompleteDirect(ctx context.Context, ch Channel, id string, in CompleteDirectInput) (*Challenge, *DirectCompletion, error) {
@@ -220,7 +220,7 @@ func loadCurrentDirectCompletion(ctx context.Context, tx *sql.Tx, cid int64) (*D
 	return &dcs[len(dcs)-1], nil
 }
 
-// raiseParentDirectHoldOnReject は T15 が親が直接した完了を差し戻してあなた待ちへ戻るときに、種類が
+// raiseParentDirectHoldOnReject は T15 が親が直接した完了を差し戻して対応待ちへ戻るときに、種類が
 // 親が直接行うの保留を同じトランザクションで立てる（#481）。問いの文は差し戻しの理由そのまま、from_status は
 // その完了の記録（最新の direct_completion）が閉じた保留の from_status（回答で保留の前の状態へ戻れる）。
 // 記録が無い・from_status が保留に入り得る状態でないのは状態の不整合なので、何も書かずエラーにする。
@@ -247,7 +247,7 @@ func raiseParentDirectHoldOnReject(ctx context.Context, tc *transitionCtx, reaso
 	return err
 }
 
-// listParentAgentChallenges は、あなた待ちで、いま開いている保留の種類が親が直接行うの課題を id 昇順で返す
+// listParentAgentChallenges は、対応待ちで、いま開いている保留の種類が親が直接行うの課題を id 昇順で返す
 // （status の「親のエージェントが動く番」）。
 func listParentAgentChallenges(ctx context.Context, tx *sql.Tx) ([]Challenge, error) {
 	rows, err := tx.QueryContext(ctx, challengeSelectColumns+` WHERE status = ? AND

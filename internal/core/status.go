@@ -43,7 +43,7 @@ var StatusVocabulary = []StatusVocabEntry{
 	{Code: StatusVerifying, Label: "検証中"},
 	{Code: StatusAwaitingCompletionApproval, Label: "完了確認待ち"},
 	{Code: StatusDone, Label: "完了"},
-	{Code: StatusAwaitingHuman, Label: "あなた待ち"},
+	{Code: StatusAwaitingHuman, Label: "対応待ち"},
 	{Code: StatusWithdrawn, Label: "取り下げ"},
 }
 
@@ -52,6 +52,7 @@ var legacyStatusLabels = map[string]Status{
 	"計画承認待ち": StatusAwaitingPlanApproval,
 	"着手中":    StatusInProgress,
 	"人間対応待ち": StatusAwaitingHuman,
+	"あなた待ち":  StatusAwaitingHuman,
 }
 
 // ParseStatus は s を状態として解釈する。前後の空白を除いた後、語彙のコードか

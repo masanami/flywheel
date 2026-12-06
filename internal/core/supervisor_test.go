@@ -143,7 +143,7 @@ func TestHoldEntrance_StopKindMakesAPendingHoldOnlyWhenTheDeclarationEnablesIt(t
 		if err != nil {
 			t.Fatal(err)
 		}
-		// 課題の状態の遷移は、いまの保留と同じ（あなた待ち）。
+		// 課題の状態の遷移は、いまの保留と同じ（対応待ち）。
 		if c.Status != StatusAwaitingHuman || len(c.Holds) != 1 || c.Holds[0].StopKind != StopKindVerifyUncertain {
 			t.Errorf("enabled=%v: status=%s holds=%+v", enabled, c.Status, c.Holds)
 		}

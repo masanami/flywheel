@@ -693,7 +693,7 @@ func TestReconcile_WithdrawnBeforeMappingIsNotedAndNotMapped(t *testing.T) {
 	}
 }
 
-// 取り下げ以外の理由（例: あなた待ちへ移された）で写さなかったときは、取り下げの注記を出さない。
+// 取り下げ以外の理由（例: 対応待ちへ移された）で写さなかったときは、取り下げの注記を出さない。
 func TestReconcile_NotWithdrawnSkipHasNoWithdrawalNote(t *testing.T) {
 	t.Parallel()
 	f := newReconFixture(t, "impl")

@@ -44,7 +44,7 @@ func loadUnansweredHold(ctx context.Context, tx *sql.Tx, cid int64) (holdID int6
 	return holdID, question, Status(fs), raisedAt, nil
 }
 
-// errNoUnansweredHold は、あなた待ちの課題に開いている保留が 1 つも無いときの、文脈つきのエラーを組み立てる
+// errNoUnansweredHold は、対応待ちの課題に開いている保留が 1 つも無いときの、文脈つきのエラーを組み立てる
 // （回答の相手を決める selectAnswerHold〔PrepareAnswer・ExecuteAnswer の両方が通る〕と、親が直接行う保留の読み〔parent_direct.go〕が使う）。
 func errNoUnansweredHold(challengeID string) error {
 	return fmt.Errorf("core: challenge %s is awaiting_human but has no unanswered hold", challengeID)
@@ -543,8 +543,8 @@ type AnswerPreview struct {
 }
 
 // PrepareAnswer は answer の①（読み取り）。answer が空なら、端末を開く前に
-// ErrValidation で拒否する。課題があなた待ちでなければ ErrInvalidTransition
-// （完了なら ErrTerminalState）。あなた待ちなのに未回答の保留が無い場合は
+// ErrValidation で拒否する。課題が対応待ちでなければ ErrInvalidTransition
+// （完了なら ErrTerminalState）。対応待ちなのに未回答の保留が無い場合は
 // （状態機械の不変条件が破れているため）fail-closed にエラーを返す。
 func (s *Store) PrepareAnswer(ctx context.Context, id string, answer string) (*AnswerPreview, error) {
 	return s.PrepareAnswerOption(ctx, id, answer, "", false)
@@ -566,7 +566,7 @@ func (s *Store) PrepareAnswerHold(ctx context.Context, id string, hold string, a
 
 // PrepareAnswerWithItems は PrepareAnswerHold に、下書きの問いの保留への問いごとの答え（items。無ければ nil）を足した版。
 // 下書きづくりの保留では、選択肢と items も検査する（proceed は下書きを読む）。items があるのに答える相手が下書きの問いの保留でない
-// （課題が無い・あなた待ちでない・保留を決められないときを含む）なら ErrSpecAnswersNotAccepted で、その訳の誤りも errors.Is で見分けられる。
+// （課題が無い・対応待ちでない・保留を決められないときを含む）なら ErrSpecAnswersNotAccepted で、その訳の誤りも errors.Is で見分けられる。
 func (s *Store) PrepareAnswerWithItems(ctx context.Context, id string, hold string, answer string, option string, replan bool, items []PlanAnswerItem) (*AnswerPreview, error) {
 	// notAccepted は、保留を決める前の誤りを、items があるときだけ「問いごとの答えを受けられない」にも見分けられるようにする。
 	notAccepted := func(err error) error {
@@ -855,7 +855,7 @@ func (s *Store) ExecuteApproval(ctx context.Context, req ApprovalRequest, att At
 		}
 		approvalOut.RelaySession, approvalOut.RelayQuote = att.relayPtrs()
 
-		// 親が直接した完了の差し戻し（T15 の戻り先があなた待ち）は、「親が直接やる」保留を立てて戻す。
+		// 親が直接した完了の差し戻し（T15 の戻り先が対応待ち）は、「親が直接やる」保留を立てて戻す。
 		// 問いの文は差し戻しの理由（#481）。
 		if req.Decision == ApprovalDecisionRejected && tc.target == StatusAwaitingHuman {
 			if err := raiseParentDirectHoldOnReject(ctx, tc, *req.Reason); err != nil {

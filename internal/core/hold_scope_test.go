@@ -63,7 +63,7 @@ func (f *holdScopeFixture) waitHold(t *testing.T, rep *ContractRunReport) {
 	}
 }
 
-// overlay は、あなた待ちの課題へ、保留を作る共通の所を直接呼ぶ（呼び出し元の状態の確認は通らない）。
+// overlay は、対応待ちの課題へ、保留を作る共通の所を直接呼ぶ（呼び出し元の状態の確認は通らない）。
 func (f *holdScopeFixture) overlay(task int64, opts HoldOptionsInput) error {
 	_, err := f.s.transition(context.Background(), ChannelCLI, f.id, OpHold, func(ctx context.Context, tc *transitionCtx) error {
 		tc.taskID = &task
@@ -162,7 +162,7 @@ func TestHoldScope_TaskScopeNeedsATask(t *testing.T) {
 }
 
 // タスクを止める保留が開いている間に、別のタスクを止める保留を重ねると、2 つ目が立つ。from_status は進行中、課題の状態は
-// あなた待ちのまま、版は進む。タスク a の保留の scope は task のまま。
+// 対応待ちのまま、版は進む。タスク a の保留の scope は task のまま。
 func TestHoldScope_OverlayTaskHold(t *testing.T) {
 	t.Parallel()
 	f := newHoldScopeFixture(t)
@@ -237,7 +237,7 @@ func TestHoldScope_TaskHoldOverChallengeHoldIsRefused(t *testing.T) {
 	}
 }
 
-// 述語: 進行中は進めてよい。あなた待ちは、開いている保留がどれもタスクを止める保留で、そのタスクに保留が無いときだけ進めてよい。
+// 述語: 進行中は進めてよい。対応待ちは、開いている保留がどれもタスクを止める保留で、そのタスクに保留が無いときだけ進めてよい。
 func TestHoldScope_TaskMayProceedPredicate(t *testing.T) {
 	t.Parallel()
 	f := newHoldScopeFixture(t)
@@ -284,7 +284,7 @@ func TestHoldScope_TaskMayProceedIsFalseUnderAChallengeHold(t *testing.T) {
 	}
 }
 
-// 保留が 2 つ開いている課題で、片方に答えると、課題の状態はあなた待ちのまま（版は進む）。もう片方は開いたまま。
+// 保留が 2 つ開いている課題で、片方に答えると、課題の状態は対応待ちのまま（版は進む）。もう片方は開いたまま。
 // 両方に答えると、保留の戻り先（進行中）へ戻る。
 func TestHoldScope_AnswerWithRemainingHoldKeepsAwaitingHuman(t *testing.T) {
 	t.Parallel()
@@ -409,7 +409,7 @@ func TestHoldScope_ActiveDelegationCountIgnoresOpenTaskHolds(t *testing.T) {
 	}
 }
 
-// スーパーバイザーが閉じる（T20）: ほかの開いている保留が残っていれば、課題の状態はあなた待ちのまま（版は進む）。残っていなければ、
+// スーパーバイザーが閉じる（T20）: ほかの開いている保留が残っていれば、課題の状態は対応待ちのまま（版は進む）。残っていなければ、
 // 保留の戻り先（進行中）へ戻る。
 func TestHoldScope_SupervisorResolveWithRemainingHoldKeepsAwaitingHuman(t *testing.T) {
 	t.Parallel()

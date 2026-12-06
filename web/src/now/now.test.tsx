@@ -1275,7 +1275,7 @@ describe("画面: 知らせ（#1184）", () => {
       within(box).getByRole("heading", { name: "最近起きたこと" }),
     ).toBeInTheDocument();
     const t = noticeTexts();
-    expect(t[0]).toContain("反映先へ入りました");
+    expect(t[0]).toContain("main へマージされました");
     expect(t[1]).toContain("サイクルが終わりました");
     expect(t[2]).toContain("タスクを 2 件足しました");
   });
@@ -1293,10 +1293,10 @@ describe("画面: 知らせ（#1184）", () => {
       "#/a/alpha/challenges/C-1",
     );
   });
-  it("AC-176 #1184: 「反映先へ入った」の文に、課題の題名が入り、リンク先は課題の詳細", async () => {
+  it("AC-176 #1184: 「main へマージされた」の文に、課題の題名が入り、リンク先は課題の詳細", async () => {
     await openNow({ notices: [{ ...added, kind: "released" }] });
     const li = (await (await box()).findByTestId("notice-item")) as HTMLElement;
-    expect(li).toHaveTextContent("「課題の題名」が反映先へ入りました。");
+    expect(li).toHaveTextContent("「課題の題名」が main へマージされました。");
     expect(within(li).getByRole("link").getAttribute("href")).toBe(
       "#/a/alpha/challenges/C-1",
     );

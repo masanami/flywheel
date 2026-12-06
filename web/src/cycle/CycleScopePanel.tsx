@@ -97,7 +97,7 @@ export function CycleScopePanel({
               {current.waiting.map((w) => (
                 <li key={`${w.challenge_id}:${w.dependency_id}`}>
                   {w.challenge_id} は範囲外の依存先 {w.dependency_id}{" "}
-                  {title(w.dependency_id)} の完了・反映待ち
+                  {title(w.dependency_id)} の完了・main マージ待ち
                 </li>
               ))}
             </ul>

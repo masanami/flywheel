@@ -248,7 +248,7 @@ it("AC-108 #927: progress の全部の値（タスクの 4 つ・課題の 2 つ
     landing: "統合中",
   });
   expect(CHALLENGE_PROGRESS_LABELS).toEqual({
-    reflecting: "反映中",
+    reflecting: "main マージ中",
     checking: "全体の確認中",
   });
 });
@@ -329,7 +329,7 @@ it("#1549: 状態の名前・未実施・ステップの名前・ボタンの語
     verifying: "検証中",
     awaiting_completion_approval: "完了確認待ち",
     done: "完了",
-    awaiting_human: "あなた待ち",
+    awaiting_human: "対応待ち",
     withdrawn: "取り下げ",
   });
   expect(NOT_STARTED_LABEL).toBe("未実施");

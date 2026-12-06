@@ -568,11 +568,11 @@ func (s *Store) applyJ1NotMine(ctx context.Context, runIDDisplay, challengeIDDis
 // 遷移表は未分類・分類済・計画の承認待ち・進行中・検証中の5行を持つため、
 // Lookup(current.Status, OpHold) の成功だけでは「読み直した状態が未分類で
 // なくなっていれば写さない」を保証できない（J1 の対象は常に未分類の課題
-// だけであり、他の3状態からのあなた待ちへの遷移は M1 の hold・verify が
+// だけであり、他の3状態からの対応待ちへの遷移は M1 の hold・verify が
 // 別に担う）。そのため、写す直前に読み直した状態を明示的に未分類と照合する
 // （code-reviewer 指摘・round1 CONFIRMED: この照合が無いと、J1 の実行中に
 // 人間が別の操作でこの課題を分類済・進行中・検証中へ進めていても、
-// uncertain の出力がその課題をあなた待ちへ進め、from_status の食い違う
+// uncertain の出力がその課題を対応待ちへ進め、from_status の食い違う
 // 保留を作ってしまっていた）。
 func (s *Store) applyJ1Uncertain(ctx context.Context, runIDDisplay, challengeIDDisplay, question string, headline, jctx *string) (mapped bool, err error) {
 	_, err = s.transitionAsInvoker(ctx, runIDDisplay, challengeIDDisplay, OpHold, func(ctx context.Context, tc *transitionCtx) error {

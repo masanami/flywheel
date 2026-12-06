@@ -198,7 +198,7 @@ test("#1472: 実行中の対象変更と範囲外依存の表示", async ({ page
     "絞り込み中：2件",
   );
   await expect(
-    page.getByText(/C-18 は範囲外の依存先 C-6 .*の完了・反映待ち/),
+    page.getByText(/C-18 は範囲外の依存先 C-6 .*の完了・main マージ待ち/),
   ).toBeVisible();
   await expect(page.getByText(/変更は次の回りから適用されます/)).toBeVisible();
   await page.getByRole("checkbox", { name: /C-18 旧テーブル/ }).uncheck();

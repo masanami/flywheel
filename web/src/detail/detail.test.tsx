@@ -1042,7 +1042,7 @@ it("AC-107 #932: 課題の詳細のツリーの箱に、タスクの progress �
 });
 
 it.each([
-  ["reflecting", "反映中"],
+  ["reflecting", "main マージ中"],
   ["checking", "全体の確認中"],
 ])(
   "課題の詳細のタスクのツリーの見出しに、課題の progress（%s）の語「%s」が出る",
@@ -1087,7 +1087,7 @@ it("AC-127: 課題の詳細に、通したコンフリクトの解消の件数�
   const rows = q(box).getAllByTestId("conflict-fix");
   expect(rows[0]?.textContent).toContain("統合先（T-9）");
   expect(rows[0]?.textContent).toContain("runtime/internal/cli/ticket.go");
-  expect(rows[1]?.textContent).toContain("反映先");
+  expect(rows[1]?.textContent).toContain("マージ先");
 });
 
 it("AC-128: 通したコンフリクトの解消が 0 件なら、課題の詳細に区画を出さない", async () => {

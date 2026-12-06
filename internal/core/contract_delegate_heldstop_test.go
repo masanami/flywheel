@@ -11,7 +11,7 @@ import (
 // 実ストア・偽の ContractClient で固定する。
 
 // 保留の間に failed・cancelled で終わった契約の run は、答えの後の周で start も resume も呼ばず、新しい run も始めない。
-// 答えは保留に残り、課題は「保留の間に run が終わった」ことを添えた新しい保留であなた待ちに戻る。
+// 答えは保留に残り、課題は「保留の間に run が終わった」ことを添えた新しい保留で対応待ちに戻る。
 // tickingClock は、呼ぶたびに 1 秒進む時計をストアへ入れる（保留・終わり・回答が同じミリ秒に重ならないようにする）。
 func tickingClock(f *contractFixture) {
 	cur := time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC)

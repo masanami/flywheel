@@ -840,11 +840,11 @@ func TestClassifyAutoJ1_ConcurrentExplicitID_OnlyOneRunStarts(t *testing.T) {
 // §アーキテクチャ決定③「読み直した状態が遷移元でなくなっていれば写さない」を
 // uncertain の写像で固定する（self-review 指摘・round1 CONFIRMED: 以前は
 // Lookup(current.Status, OpHold) の成功だけを見ていたため、T11 が持つ4つの
-// 遷移元〈未分類・分類済・進行中・検証中〉のどれからでもあなた待ちへ
+// 遷移元〈未分類・分類済・進行中・検証中〉のどれからでも対応待ちへ
 // 写してしまい、J1 の実行中に人間が classify --priority で先に分類した
 // 課題にも uncertain の保留を作っていた）。J1 の run が起動してから
 // 出力を写すまでの間に、別の操作（ここでは ClassifyChallenge）が課題を
-// 分類済へ進めた場合、uncertain の出力は課題をあなた待ちへ進めない
+// 分類済へ進めた場合、uncertain の出力は課題を対応待ちへ進めない
 // ことを検証する。
 func TestApplyJ1Uncertain_ChallengeNoLongerUnclassified_DoesNotMap(t *testing.T) {
 	t.Parallel()

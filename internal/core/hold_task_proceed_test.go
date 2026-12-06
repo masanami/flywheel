@@ -82,7 +82,7 @@ func (f *proceedFixture) pollBy(t *testing.T, outs map[string]ContractLaunchOutp
 	}
 }
 
-// holdTaskA はタスク a を止める保留を立てる（課題はあなた待ちになる）。
+// holdTaskA はタスク a を止める保留を立てる（課題は対応待ちになる）。
 func (f *proceedFixture) holdTaskA(t *testing.T) {
 	t.Helper()
 	f.holdTask(t, f.taskA)

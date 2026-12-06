@@ -312,7 +312,7 @@ type blockedChallenge struct {
 // selectDelegationTargetsFor は selectDelegationTargets の、委譲先の宣言 conn（nil なら、委譲先の形による判定をしない）を
 // 受け取り、進めようが無い課題も返す版。統合先を使う課題は、終わっていない実行をタスクの単位で見る（課題の単位では見ない）。
 func selectDelegationTargetsFor(ctx context.Context, tx *sql.Tx, workspace string, conn *ConnectorsDeclaration) (out delegationTargets, err error) {
-	// 進行中の課題と、タスクを止める保留だけが開いているあなた待ちの課題（保留が結び付くタスク以外を進める）。
+	// 進行中の課題と、タスクを止める保留だけが開いている対応待ちの課題（保留が結び付くタスク以外を進める）。
 	challenges, err := loadChallengesWithProceedableTasks(ctx, tx)
 	if err != nil {
 		return out, err

@@ -19,14 +19,14 @@ package core
 //	② run の終了・成果物の記録・スロットの解放（または needs_attention）を 1 つの
 //	   トランザクションで行う（launchDelegation 側）
 //	③ applyReconciliation: release の登録 → 承認なしの本番反映の検出 → 結末 questions・
-//	   blocked の保留 → 成果物の確認と検証中・あなた待ちへの写像
+//	   blocked の保留 → 成果物の確認と検証中・対応待ちへの写像
 //
 // 取得の結果は「見つかった」「見つからないと確定（404・空の一覧）」「取得の失敗（それ以外の
 // エラーすべて）」の 3 つに分ける（#487・決定 2026-11-08 オーナー）。成果物の種類が pr の
 // 完了の照合で、成果物が見つからず取得の失敗が 1 つでもあれば「見つからない」と判定せず、
 // 課題の状態を変えずに課題ごとの連続回数（challenge.reconcile_fetch_failures）を 1 増やし、
 // 次の周で照合だけをやり直す（retryPendingReconciliation。子を起動しない）。連続
-// reconcileFetchFailureLimit 回であなた待ちにする。「成果物あり」か「見つからない」の判定が
+// reconcileFetchFailureLimit 回で対応待ちにする。「成果物あり」か「見つからない」の判定が
 // 出たら回数を 0 に戻す。
 
 import (
@@ -69,7 +69,7 @@ type reconciliation struct {
 }
 
 // reconcileFetchFailureLimit は、完了の照合（成果物の種類 pr）の取得の失敗が続いたときに、
-// あなた待ちにする連続回数（3 周ぶん。決定 2026-11-08 オーナー #487）。
+// 対応待ちにする連続回数（3 周ぶん。決定 2026-11-08 オーナー #487）。
 const reconcileFetchFailureLimit = 3
 
 // maxReportedPRLookups は、報告の pr_urls から 1 回の照合で gh に問い合わせる PR の件数の上限
@@ -307,7 +307,7 @@ func (r *reconciliation) artifactInputs(verifiedAt *time.Time) []insertRunArtifa
 	return out
 }
 
-// describe はあなた待ちの問いに書く照合の結果。
+// describe は対応待ちの問いに書く照合の結果。
 func (r *reconciliation) describe() string {
 	var b strings.Builder
 	b.WriteString("照合の結果:\n")
@@ -421,7 +421,7 @@ func (s *Store) applyReconciliation(ctx context.Context, dc *delegationContext, 
 		return s.mapReconciliation(ctx, dc, runIDDisplay, OpHold, q.String(), holdReasonUnapprovedMerge, cycleID, false)
 	}
 
-	// 子の問い・停止の報告（問いは J4 へ回すかあなた待ち）。保留の原因の run はこの run になる。
+	// 子の問い・停止の報告（問いは J4 へ回すか対応待ち）。保留の原因の run はこの run になる。
 	if result == RunResultSucceeded && report != nil {
 		switch report.Outcome {
 		case DelegationOutcomeQuestions:
@@ -491,7 +491,7 @@ func (s *Store) applyReconciliation(ctx context.Context, dc *delegationContext, 
 // recordReconcileFetchFailure は、成果物の種類が pr の完了の照合で、成果物が見つからず取得の失敗が
 // あったときの扱い（#487）。課題が進行中なら連続回数を 1 増やし、調べたブランチを残す（次の周の
 // やり直しで同じブランチを調べるため）。回数が上限に達していなければ課題の状態を変えずに注記だけを
-// 返し、達していればあなた待ちにする。回数は runIDDisplay の run の照合の連続の失敗で、前の失敗が
+// 返し、達していれば対応待ちにする。回数は runIDDisplay の run の照合の連続の失敗で、前の失敗が
 // 別の run の照合なら 1 から数える（問いに取得の失敗・連続の回数・最後のエラーを書く）。
 func (s *Store) recordReconcileFetchFailure(ctx context.Context, dc *delegationContext, runIDDisplay string, rec *reconciliation, cycleID string) (*string, string, error) {
 	cid, ok := parseChallengeID(dc.Challenge.ID)
@@ -561,7 +561,7 @@ func (s *Store) releaseApproved(ctx context.Context, challengeID int64, prURL st
 }
 
 // mapReconciliation は課題が進行中のときだけ、経路 invoker・原因の run の ID つきで
-// submit（検証中）または hold（あなた待ち。question が問い）を行う。
+// submit（検証中）または hold（対応待ち。question が問い）を行う。
 //
 // reason は保留の理由の種別で、発生（M45P5）の種類を決める。保留の行と同じトランザクションで
 // 発生を作る。holdReasonArtifactMissing（成果物が見つからない）は発生を作らない。
@@ -581,7 +581,7 @@ func (s *Store) mapReconciliationStop(ctx context.Context, dc *delegationContext
 func (s *Store) mapReconciliationOptions(ctx context.Context, dc *delegationContext, runIDDisplay string, op Operation, question string, reason holdReason, cycleID string, resetFetchFailures bool, opts HoldOptionsInput) (*string, string, error) {
 	_, err := s.transitionAsInvoker(ctx, runIDDisplay, dc.Challenge.ID, op, func(ctx context.Context, tc *transitionCtx) error {
 		if op == OpHold {
-			// タスクを止める保留は、課題が進行中のほか、重ねられるあなた待ちでも通す（重ねる条件は保留を作る共通の所が確かめる）。
+			// タスクを止める保留は、課題が進行中のほか、重ねられる対応待ちでも通す（重ねる条件は保留を作る共通の所が確かめる）。
 			if may, err := tcTaskMayProceed(ctx, tc, taskIDPtr(&dc.Task)); err != nil {
 				return err
 			} else if !may {

@@ -93,7 +93,7 @@ test("AC-127 #964: 課題の詳細の画面に、通したコンフリクトの�
     "billing/nightly.sql",
   );
   await expect(rows.nth(1).getByTestId("conflict-fix-target")).toHaveText(
-    "反映先",
+    "マージ先",
   );
   await expect(rows.nth(1).getByTestId("conflict-fix-files")).toContainText(
     "docs/billing.md",
@@ -108,7 +108,7 @@ test("AC-126 #964: 完了承認画面に、通したコンフリクトの解消�
   const box = page.getByTestId("conflict-fixes");
   await expect(box).toBeVisible();
   await expect(box.getByTestId("conflict-fixes-count")).toHaveText("1");
-  await expect(box.getByTestId("conflict-fix-target")).toHaveText("反映先");
+  await expect(box.getByTestId("conflict-fix-target")).toHaveText("マージ先");
   await expect(box.getByTestId("conflict-fix-files")).toContainText(
     "pricing/table.csv",
   );

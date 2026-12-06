@@ -313,7 +313,7 @@ var transitionCommandCases = []transitionCommandCase{
 	{"submit", func(_ *testing.T, id string) []string { return []string{"submit", id} }},
 	{"verify", func(_ *testing.T, id string) []string { return []string{"verify", id, "--result", "met"} }},
 	{"hold", func(_ *testing.T, id string) []string { return []string{"hold", id, "--question", "why?"} }},
-	// complete-direct（T17。#452）: あなた待ち以外の状態では invalid_transition／terminal_state（あなた待ちは遷移表にある組）。
+	// complete-direct（T17。#452）: 対応待ち以外の状態では invalid_transition／terminal_state（対応待ちは遷移表にある組）。
 	{"completeDirect", func(_ *testing.T, id string) []string {
 		return []string{"complete-direct", id, "--artifact", "https://example.com/1"}
 	}},

@@ -386,7 +386,7 @@ type ContractRunReport struct {
 	PRs []string
 	// Artifacts は読んだ状態の artifacts（waiting のレビュー待ちの成果物の取り込みに使う）。
 	Artifacts []ContractArtifact
-	// Held は、この呼び出しで課題を保留（あなた待ち）にしたとき真。waiting の写し・resume の失敗・予算の中止の失敗・契約の run が failed・cancelled で
+	// Held は、この呼び出しで課題を保留（対応待ち）にしたとき真。waiting の写し・resume の失敗・予算の中止の失敗・契約の run が failed・cancelled で
 	// 終わった、または start の最中に flywheel の run が回収されたときで、自動では委譲し直さない。
 	Held bool
 	// Facts は読んだ状態の facts（無い・形が合わないときは nil）。
@@ -1433,7 +1433,7 @@ func contractStartFailedQuestion(result RunResult, errSummary, externalRunID, co
 	return q + "接続ツール側の run が残っていないかを確かめ、残っていれば止めてから回答する。自動では委譲し直さない。"
 }
 
-// holdForContract は、契約の run の結果に基づいて保留を立てる。立てるのは、課題が進行中のときと、あなた待ちの課題に
+// holdForContract は、契約の run の結果に基づいて保留を立てる。立てるのは、課題が進行中のときと、対応待ちの課題に
 // タスクを止める保留として重ねられるときだけ（holdContractWithStop）。それ以外は何もしない（held は偽）。
 // 契約の run の記録とは別のトランザクションで行う。
 func (s *Store) holdForContract(ctx context.Context, c contractCall, question string) (bool, error) {
@@ -1444,7 +1444,7 @@ func (s *Store) holdForContract(ctx context.Context, c contractCall, question st
 	return s.holdReclaimedContractStart(ctx, formatRunID(c.RunIDInt), c.ChallengeID, question, c.Agent)
 }
 
-// holdReclaimedContractStart は runID を原因の run として保留を立てる。立てるのは、課題が進行中のときと、あなた待ちの課題に
+// holdReclaimedContractStart は runID を原因の run として保留を立てる。立てるのは、課題が進行中のときと、対応待ちの課題に
 // タスクを止める保留として重ねられるときだけ（それ以外は偽）。
 //
 // 契約の実行の終わり・回収の保留で、止まり方は delegate_stopped（agent は宣言の supervisor を見るために渡す。nil は宣言の既定と同じ扱い）。
@@ -1495,7 +1495,7 @@ func (s *Store) holdContractWithStop(ctx context.Context, runID, challengeID, qu
 				scoped.Scope = "" // 上げる依頼の保留は、課題を止める保留
 			}
 			if tc.current.Status == StatusAwaitingHuman && scoped.Scope != HoldScopeTask {
-				return errReconcileNotEligible // あなた待ちに重ねられるのは、タスクを止める保留だけ
+				return errReconcileNotEligible // 対応待ちに重ねられるのは、タスクを止める保留だけ
 			}
 			text := question
 			if reason == holdReasonContractStopped {
@@ -1848,7 +1848,7 @@ func (s *Store) PollContractRuns(ctx context.Context, in ContractPollInput) ([]C
 	planVersions := map[int64]*int64{}
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		// 読むのはタスクの実行と、進行中・検証中・保留中の課題の上げる依頼（kind が reflect。保留中も状態・費用を読み続ける。受け取りは保留が解けてから）で、課題が完了でないものだけ（完了の課題の実行と
-		// 反映の依頼は反映の段が読む）と、取り下げでない課題の下書きづくりの実行（kind が spec。分類済・あなた待ちでも読む。
+		// 反映の依頼は反映の段が読む）と、取り下げでない課題の下書きづくりの実行（kind が spec。分類済・対応待ちでも読む。
 		// ただし deferredSpecEndWhere に当たる実行は読まない）。
 		q := contractRunSelect + ` WHERE ended_at IS NULL AND NOT ` + deferredSpecEndWhere + ` AND challenge_id NOT IN (SELECT id FROM challenge WHERE status = 'done')
 			AND (kind = 'task' OR (kind = 'spec' AND challenge_id NOT IN (SELECT id FROM challenge WHERE status = 'withdrawn')) OR (kind = 'reflect' AND (challenge_id IN (SELECT id FROM challenge WHERE status IN ('in_progress', 'verifying', 'awaiting_human'))
@@ -1959,7 +1959,7 @@ func (s *Store) sameTaskRunOpen(ctx context.Context, row *contractRunRow) (bool,
 // その run の開始時点で終わっていなかった」ことで行う。終わりと同じ時刻（ミリ秒）の run は start の run として扱う:
 // 契約の run を終わらせるのは成功した契約のコマンドの run（start・status・resume・cancel）で、成功以外の run は
 // 終わらせない。この条件は成功以外の run だけを選ぶから。run のタスクを進めてよくなければ選ばない（述語 taskMayProceedSQL。
-// 選ぶのは、課題が進行中か、タスクを止める保留だけが開いたあなた待ちで、そのタスクに開いている保留が無いとき。
+// 選ぶのは、課題が進行中か、タスクを止める保留だけが開いた対応待ちで、そのタスクに開いている保留が無いとき。
 // 課題を止める保留・そのタスクの保留が開いている・取り下げ・完了は選ばない）。
 var reclaimedContractStartWhere = `r.kind = 'contract' AND r.budget_bucket <> 'spec' AND r.operation_id IS NULL AND r.result IS NOT NULL AND r.result <> 'succeeded' AND ` + taskMayProceedSQL("c", "r.task_id") + `
 	AND NOT EXISTS (SELECT 1 FROM contract_run k WHERE k.start_run_id = r.id)
@@ -2114,7 +2114,7 @@ func taskStartFlow(c *Connector, task Task) string {
 
 // holdPlannedFlowUnrunnable は、承認したフロー（task.planned_flow）で走れない（いまのタスクのリポジトリの委譲先が flow の形でない）
 // ときの保留を立て、起動しないことを表す ErrValidation の誤りを返す。保留は既存の作り（理由なしの人間への保留。タスクを止める
-// 保留として重ねられるときはタスクに結び付ける）で、新しい保留の種類は作らない。課題が進行中でもあなた待ちでもなければ、保留は立てない。
+// 保留として重ねられるときはタスクに結び付ける）で、新しい保留の種類は作らない。課題が進行中でも対応待ちでもなければ、保留は立てない。
 func (s *Store) holdPlannedFlowUnrunnable(ctx context.Context, challengeID string, task Task, c *Connector) error {
 	question := fmt.Sprintf("タスク %s は、計画の承認でフロー %q で進めると決めたが、リポジトリ %q の委譲先 %q はいま flow の形ではないので、承認したフローで走れない。"+
 		"契約のコマンドは起動していない。宣言を flow の形へ戻すか、計画を作り直すか。",
@@ -2138,7 +2138,7 @@ func (s *Store) holdPlannedFlowUnrunnable(ctx context.Context, challengeID strin
 			return err
 		}
 		if tc.current.Status == StatusAwaitingHuman && scoped.Scope != HoldScopeTask {
-			return errReconcileNotEligible // あなた待ちに重ねられるのは、タスクを止める保留だけ
+			return errReconcileNotEligible // 対応待ちに重ねられるのは、タスクを止める保留だけ
 		}
 		_, err = s.insertHoldWithOccurrenceOptions(ctx, tc, question, holdReasonNone, "", scoped)
 		return err

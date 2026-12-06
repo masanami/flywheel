@@ -17,7 +17,7 @@ const twoTaskPlanSpec = `{"verdict":"plan","size":"M","uses_integration":true,"t
   {"key":"a","title":"a","body":"b","done_criteria":"d","non_goals":[],"depends_on":[],"repo":"harness-repo","operation":"brief","budget_impl_usd":3,"budget_review_usd":2},
   {"key":"b","title":"b","body":"b","done_criteria":"d","non_goals":[],"depends_on":[],"repo":"harness-repo","operation":"brief","budget_impl_usd":3,"budget_review_usd":2}]}`
 
-// twoTaskHoldsWorkspace は、タスク a・b を止める保留（H-1・H-2）が開いているあなた待ちの課題 C-1 を持つ。
+// twoTaskHoldsWorkspace は、タスク a・b を止める保留（H-1・H-2）が開いている対応待ちの課題 C-1 を持つ。
 func twoTaskHoldsWorkspace(t *testing.T) string {
 	t.Helper()
 	ws := initWorkspace(t)

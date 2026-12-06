@@ -1183,7 +1183,7 @@ func TestConcurrentSubmitAndHold_HoldFirst_SubmitBecomesInvalidTransition(t *tes
 
 // レビュー指摘・仕様への指摘の対象（ブリーフ§3.4）: submit が先勝ちすると、
 // T11 の遷移元に「検証中」が含まれるため、後発の hold は表の上では有効
-// （検証中→あなた待ち）で成功する。AC-36 の文言「他方は invalid_transition」は
+// （検証中→対応待ち）で成功する。AC-36 の文言「他方は invalid_transition」は
 // この順では成り立たない。遷移表を正として、hold も成功し最終状態が
 // awaiting_human・hold.from_status=verifying になることを検証する。
 func TestConcurrentSubmitAndHold_SubmitFirst_HoldAlsoSucceedsBecauseVerifyingIsAValidHoldSource(t *testing.T) {

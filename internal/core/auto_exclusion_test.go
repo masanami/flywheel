@@ -267,7 +267,7 @@ func TestAutoExclusion_OtherStagesReportTheExcludedChallenges(t *testing.T) {
 func TestRunCycle_Y10_ReleaseClosesTheSourceAndVerifyStillRunsInTheSameCycle(t *testing.T) {
 	t.Parallel()
 	f := newClosedVerifyingFixture(t)
-	// 1 回目の J5 が uncertain で問いを上げ、課題はあなた待ちになる。
+	// 1 回目の J5 が uncertain で問いを上げ、課題は対応待ちになる。
 	f.j5.result = j5Out("uncertain", nil, "QUESTION")
 	if _, err := f.verify(t, nil); err != nil {
 		t.Fatal(err)

@@ -53,7 +53,7 @@ type transitionCtx struct {
 	// runTransition が課題の UPDATE と同じトランザクションで書き、戻り値の Challenge に写す。
 	stage StageFields
 	// target は、この遷移で確定した遷移先の状態（tr.Target の解決の結果）。apply が戻り先で書き込みを分ける
-	// （T15 があなた待ちへ戻るときだけ保留を立てる）のに使う。
+	// （T15 が対応待ちへ戻るときだけ保留を立てる）のに使う。
 	target Status
 	nowStr string    // rec.at をミリ秒精度に丸めた文字列（task_plan.created_at・hold.raised_at に使う）
 	now    time.Time // nowStr を parseTimestamp した値（返却する Plan.CreatedAt に使う）
@@ -322,7 +322,7 @@ func (s *Store) transitionInTx(ctx context.Context, tx *sql.Tx, rec *activityRec
 			return nil, err
 		}
 	}
-	// 保留を閉じる遷移（T12・T20）は、ほかの開いている保留が残っていれば、保留の戻り先ではなくあなた待ちのまま（版は進める）。
+	// 保留を閉じる遷移（T12・T20）は、ほかの開いている保留が残っていれば、保留の戻り先ではなく対応待ちのまま（版は進める）。
 	// 残りは、閉じる書き込み（apply）の後に、同じ書き込みの中で数える。
 	if tr.Target.ReturnToPrecedingHoldStatus && target != StatusAwaitingHuman {
 		open, err := countOpenHolds(ctx, tx, cid)
@@ -609,11 +609,11 @@ func insertHoldWithOptions(ctx context.Context, tc *transitionCtx, question stri
 		return 0, fmt.Errorf("%w: hold scope %q needs a task-bound hold", ErrValidation, opts.Scope)
 	}
 	if opts.Scope == HoldScopeTask && tc.current.Status != StatusInProgress && tc.current.Status != StatusAwaitingHuman {
-		// タスクを止める保留は、課題が進行中のときか、重ねる条件を満たすあなた待ちのときだけ立てられる。
+		// タスクを止める保留は、課題が進行中のときか、重ねる条件を満たす対応待ちのときだけ立てられる。
 		return 0, ErrInvalidTransition
 	}
 	if tc.current.Status == StatusAwaitingHuman {
-		// 保留を課題に重ねる（T11 のあなた待ちからの行）。重ねられるのは、開いている保留がどれもタスクを止める保留で、
+		// 保留を課題に重ねる（T11 の対応待ちからの行）。重ねられるのは、開いている保留がどれもタスクを止める保留で、
 		// 新しい保留が、開いている保留の無い別のタスクを止める保留のとき。満たさなければ、いまの「保留にできない」と同じ遷移の誤り。
 		// 課題を止める保留とタスクを止める保留は同時に開かない（索引では防げないので、ここで確かめる）。
 		if opts.Scope != HoldScopeTask {
@@ -842,7 +842,7 @@ func (s *Store) VerifyChallenge(ctx context.Context, ch Channel, id string, in V
 	})
 }
 
-// HoldChallenge は課題をあなた待ちへ進める（T11）。Question が
+// HoldChallenge は課題を対応待ちへ進める（T11）。Question が
 // strings.TrimSpace で空なら ErrValidation。Kind が空でも HoldKind の値でもなければ ErrValidation
 // （空は人の対応を待つ保留）。
 func (s *Store) HoldChallenge(ctx context.Context, ch Channel, id string, in HoldInput) (*Challenge, error) {

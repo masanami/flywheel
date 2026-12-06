@@ -734,7 +734,7 @@ func TestTable_T15_HasADirectCompletionTargetOfAwaitingHuman(t *testing.T) {
 	}
 }
 
-// ① 親が直接した完了の差し戻しは、進行中ではなく「親が直接やる」保留（あなた待ち）へ戻る。保留を立てた元の状態に
+// ① 親が直接した完了の差し戻しは、進行中ではなく「親が直接やる」保留（対応待ち）へ戻る。保留を立てた元の状態に
 // よらず同じで（②）、戻した保留の from_status は元の保留の from_status、問いの文は差し戻しの理由（③）。
 func TestReject_OfADirectCompletionReturnsToAParentDirectHold(t *testing.T) {
 	t.Parallel()

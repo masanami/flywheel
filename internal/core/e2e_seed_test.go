@@ -22,7 +22,7 @@ const E2ESeedEnvVar = "FLYWHEEL_E2E_SEED_WORKSPACE"
 const (
 	seedTitlePlanApproval = "計画の承認待ちの課題"
 	seedTitleInProgress   = "進行中の課題"
-	seedTitleNeedsHuman   = "あなた待ちの課題"
+	seedTitleNeedsHuman   = "対応待ちの課題"
 	seedTitleDone         = "完了した課題"
 	seedFollowupOpen      = "未のフォローアップ"
 	seedFollowupDone      = "済みのフォローアップ"
@@ -73,7 +73,7 @@ func seedPlanSpec(t *testing.T, keys []string, deps map[string][]string, withQue
 //
 //	C-1 計画の承認待ち（タスク 2 件・問い 1 件）
 //	C-2 進行中（タスク 3 件。済み・作業中・未着手）
-//	C-3 あなた待ち（作業中のタスクに保留が付いている）
+//	C-3 対応待ち（作業中のタスクに保留が付いている）
 //	C-4 完了
 //	F-1 未 / F-2 済み / F-3 捨てた（フォローアップ。取り込めるものは上流を読むので種にしない）
 func TestE2ESeed(t *testing.T) {
@@ -132,7 +132,7 @@ func TestE2ESeed(t *testing.T) {
 	coretest.InsertApprovedPlan(t, dir, 2, "進行中の計画", seedPlanSpec(t, []string{"a", "b", "c"}, map[string][]string{"b": {"a"}, "c": {"b"}}, false))
 	coretest.Exec(t, dir, `UPDATE task SET status = 'done' WHERE challenge_id = 2 AND key = 'a'`)
 	coretest.Exec(t, dir, `UPDATE task SET status = 'in_progress' WHERE challenge_id = 2 AND key = 'b'`)
-	coretest.InsertApprovedPlan(t, dir, 3, "あなた待ちの計画", seedPlanSpec(t, []string{"a", "b"}, map[string][]string{"b": {"a"}}, false))
+	coretest.InsertApprovedPlan(t, dir, 3, "対応待ちの計画", seedPlanSpec(t, []string{"a", "b"}, map[string][]string{"b": {"a"}}, false))
 	coretest.Exec(t, dir, `UPDATE task SET status = 'in_progress' WHERE challenge_id = 3 AND key = 'a'`)
 	coretest.InsertHold(t, dir, 3, "どちらの案で進めますか", "in_progress", "2026-11-19T00:00:00.000Z", nil)
 	coretest.Exec(t, dir, `UPDATE hold SET task_id = (SELECT id FROM task WHERE challenge_id = 3 AND key = 'a') WHERE challenge_id = 3`)
@@ -193,7 +193,7 @@ func assertE2ESeed(t *testing.T, dir string) {
 	if all["C-2"].TasksTotal != 3 || all["C-2"].TasksDone != 1 {
 		t.Errorf("C-2 tasks = %d/%d, want 1/3 done", all["C-2"].TasksDone, all["C-2"].TasksTotal)
 	}
-	// あなた待ち: タスクに保留が付いている（そのタスクはオーナーの返事を待つ区分になる）
+	// 対応待ち: タスクに保留が付いている（そのタスクはオーナーの返事を待つ区分になる）
 	if want := map[string]core.TaskPhase{"a": core.TaskPhaseWaiting, "b": core.TaskPhaseBlocked}; !reflect.DeepEqual(phases("C-3"), want) {
 		t.Errorf("C-3 task phases = %v, want %v", phases("C-3"), want)
 	}

@@ -226,7 +226,7 @@ func TestWithdraw_RejectsPendingAndApprovedOperationsAndLogsEach(t *testing.T) {
 	}
 }
 
-// AC-380: あなた待ちの課題の開いている保留は、回答なしで閉じる（closed_at が入り answer は NULL）。
+// AC-380: 対応待ちの課題の開いている保留は、回答なしで閉じる（closed_at が入り answer は NULL）。
 func TestWithdraw_ClosesOpenHoldWithoutAnswer(t *testing.T) {
 	t.Parallel()
 	ws := initializedWorkspace(t)

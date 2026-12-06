@@ -22,7 +22,7 @@ const (
 	overLimitOpts  = `[{"id":"add","label":"足す","description":"上限が上がる"},{"id":"skip","label":"足さずに進める","description":""},{"id":"replan","label":"計画を作り直す","description":""}]`
 )
 
-// answerWorkspace は、選択肢つきの保留 H-1 を持つあなた待ちの課題 C-1 と、保留 H-2 を持つ課題 C-2 を置く。
+// answerWorkspace は、選択肢つきの保留 H-1 を持つ対応待ちの課題 C-1 と、保留 H-2 を持つ課題 C-2 を置く。
 func answerWorkspace(t *testing.T) string {
 	t.Helper()
 	ws := initWorkspace(t)

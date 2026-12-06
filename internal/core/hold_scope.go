@@ -45,7 +45,7 @@ func parseHoldID(s string) (int64, bool) {
 	return n, true
 }
 
-// taskMayProceed は「このタスクを進めてよいか」の述語（全部の所が同じものを使う）。課題が進行中、または、課題があなた待ちで、
+// taskMayProceed は「このタスクを進めてよいか」の述語（全部の所が同じものを使う）。課題が進行中、または、課題が対応待ちで、
 // 開いている保留がどれもタスクを止める保留で、そのタスクに開いている保留が無いとき真。
 func taskMayProceed(ctx context.Context, tx *sql.Tx, challengeID, taskID int64) (bool, error) {
 	var status string
@@ -62,7 +62,7 @@ func taskMayProceed(ctx context.Context, tx *sql.Tx, challengeID, taskID int64) 
 		if taskID <= 0 {
 			return false, nil // タスクに結び付かない起動・処理は、保留中の課題では進めない
 		}
-		// 開いている保留が 1 つも無いあなた待ち（保留の行と合わない状態）は、進めない（保留の行が、進めてよい根拠）。
+		// 開いている保留が 1 つも無い対応待ち（保留の行と合わない状態）は、進めない（保留の行が、進めてよい根拠）。
 		var open, blocking int
 		if err := tx.QueryRowContext(ctx,
 			`SELECT COUNT(*), COALESCE(SUM(COALESCE(scope, '') <> 'task' OR task_id = ?), 0) FROM hold WHERE challenge_id = ? AND answer IS NULL AND closed_at IS NULL`,
@@ -77,7 +77,7 @@ func taskMayProceed(ctx context.Context, tx *sql.Tx, challengeID, taskID int64) 
 
 // taskMayProceedSQL は taskMayProceed と同じ述語を、SQL の条件の断片にしたもの（課題の行の別名 c と、タスクの番号の式 taskExpr を受け取る）。
 // SQL の中で使う所（契約の待ちの結び付きを外す UPDATE・周の数え）は、自前で書かずこれを使う。
-// 開いている保留が 1 つも無いあなた待ち（保留の行と合わない状態）は進めない。断片は課題があなた待ちのときの条件を含むので、taskExpr が NULL になりうるときは呼び出し側で IS NOT NULL を併記する。
+// 開いている保留が 1 つも無い対応待ち（保留の行と合わない状態）は進めない。断片は課題が対応待ちのときの条件を含むので、taskExpr が NULL になりうるときは呼び出し側で IS NOT NULL を併記する。
 func taskMayProceedSQL(c, taskExpr string) string {
 	return "(" + c + ".status = 'in_progress' OR (" + c + ".status = 'awaiting_human' AND " + taskExpr + " IS NOT NULL AND EXISTS (" +
 		"SELECT 1 FROM hold oa WHERE oa.challenge_id = " + c + ".id AND oa.answer IS NULL AND oa.closed_at IS NULL) AND NOT EXISTS (" +
@@ -207,8 +207,8 @@ func (s *Store) taskMayProceedFor(ctx context.Context, cid int64, taskID *int64)
 	return ok, classifyReadWriteErr(err)
 }
 
-// loadChallengesWithProceedableTasks は、タスクを進めうる課題（進行中の課題と、開いている保留がどれもタスクを止める保留のあなた待ちの課題）を、
-// 優先度→ID の順に返す。あなた待ちの課題の、どのタスクを進めてよいかは、taskMayProceed が決める。
+// loadChallengesWithProceedableTasks は、タスクを進めうる課題（進行中の課題と、開いている保留がどれもタスクを止める保留の対応待ちの課題）を、
+// 優先度→ID の順に返す。対応待ちの課題の、どのタスクを進めてよいかは、taskMayProceed が決める。
 func loadChallengesWithProceedableTasks(ctx context.Context, tx *sql.Tx) ([]Challenge, error) {
 	in, err := loadChallengesByStatusSorted(ctx, tx, StatusInProgress)
 	if err != nil {

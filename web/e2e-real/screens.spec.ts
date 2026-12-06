@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { BASE_URL_ENV } from "./global-setup";
 
 // 本物の `flywheel serve` と種のストア（Go のテスト TestE2ESeed）で、画面が出そろった後の筋書きを確かめる。#813
-// 種: C-1 計画の承認待ち（タスク 2 件・問い 1 件）・C-2 進行中（タスク 3 件）・C-3 あなた待ち・C-4 完了、
+// 種: C-1 計画の承認待ち（タスク 2 件・問い 1 件）・C-2 進行中（タスク 3 件）・C-3 対応待ち・C-4 完了、
 // F-1 未・F-2 済み・F-3 捨てた（フォローアップ）。種の題名は internal/core/e2e_seed_test.go と同じにする。
 // 試験は 1 つの serve と 1 つの種を共有する。計画の承認の試験だけが種を書き換えるので、最後に置く。
 test.use({ baseURL: process.env[BASE_URL_ENV] });
@@ -86,7 +86,7 @@ test("#1055: 本物の serve で、対話の欄の「新しい会話」が 204�
   await expect(panel.getByTestId("chat-error")).toHaveCount(0);
 });
 
-test("AC-352 #813: 本物の serve で、計画の承認の画面の「この計画を承認する」を押すと、課題が進行中（in_progress）になる", async ({
+test("AC-352 #813: 本物の serve で、計画の承認の画面の「承認」を押すと、課題が進行中（in_progress）になる", async ({
   page,
   request,
 }) => {
@@ -105,7 +105,7 @@ test("AC-352 #813: 本物の serve で、計画の承認の画面の「この計
   await expect(
     page.getByRole("heading", { name: /^計画の承認: / }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "この計画を承認する" }).click();
+  await page.getByRole("button", { name: "承認", exact: true }).click();
   await expect(page.getByText("承認しました。")).toBeVisible();
   expect(await stateOf()).toBe("in_progress");
 });

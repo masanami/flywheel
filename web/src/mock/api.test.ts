@@ -204,7 +204,7 @@ describe("承認（偽の ① ②）", () => {
 });
 
 describe("親が直接行う保留（#452）", () => {
-  // 既存の課題 C-8（あなた待ち）の開いている保留を、種類が親が直接行うにする
+  // 既存の課題 C-8（対応待ち）の開いている保留を、種類が親が直接行うにする
   function makeParentDirect(store: MockStore) {
     const w = store.workspaces.alpha;
     const m = w?.items.find((i) => i.c.id === "C-8");

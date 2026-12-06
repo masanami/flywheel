@@ -591,7 +591,7 @@ it("課題の枠の見出しに progress の語を出す（AC-99・AC-100）", a
   const words = frames().map(
     (f) => within(f).queryByTestId("challenge-progress")?.textContent ?? null,
   );
-  expect(words).toEqual(["反映中", "全体の確認中", null]);
+  expect(words).toEqual(["main マージ中", "全体の確認中", null]);
 });
 
 // ---- いま実際に動いているか（activity。進捗の phase とは別の軸） ----

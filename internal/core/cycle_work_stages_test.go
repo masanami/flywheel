@@ -346,7 +346,7 @@ func TestCountCycleWork_AC211_OpenUpstreamIssueWithoutAChallengeIsZero(t *testin
 	}
 }
 
-// 連続の失敗の上限に達した進行中の課題は、サイクルを回すと進むものに数える（委譲の段が、その課題をあなた待ちにして
+// 連続の失敗の上限に達した進行中の課題は、サイクルを回すと進むものに数える（委譲の段が、その課題を対応待ちにして
 // オーナーへ見せる。数えから外すと、ほかに進むものが無いときにサイクルが始まらず、課題が進行中のまま止まる）。
 // 段が保留にした後は、数えない。
 func TestCountCycleWork_FailureLimitHitIsCountedUntilTheStagePutsItOnHold(t *testing.T) {
@@ -365,7 +365,7 @@ func TestCountCycleWork_FailureLimitHitIsCountedUntilTheStagePutsItOnHold(t *tes
 	if w.Stages.Run != 1 || w.Total != 1 {
 		t.Fatalf("work = %+v, want run=1 (the stage will put the challenge on hold)", *w)
 	}
-	// 数えたとおり、段を回すと進む: 起動はせず、あなた待ちになる。
+	// 数えたとおり、段を回すと進む: 起動はせず、対応待ちになる。
 	res, err := f.s.RunDelegation(ctx, f.input(f.cycle(t, 300), nil))
 	if err != nil {
 		t.Fatal(err)
@@ -387,7 +387,7 @@ func TestCountCycleWork_FailureLimitHitIsCountedUntilTheStagePutsItOnHold(t *tes
 }
 
 // 数えの判定（委譲の段がこの課題に着くと何かが進むか）を、上限と実装枠の組み合わせの全部で確かめる。
-// 失敗の上限・やり直しの上限に達した課題は、実装枠が尽きていても進む（段が、枠より先に上限を見て、あなた待ちにする）。
+// 失敗の上限・やり直しの上限に達した課題は、実装枠が尽きていても進む（段が、枠より先に上限を見て、対応待ちにする）。
 func TestDelegationContext_AdvancesWhenTheStageRuns(t *testing.T) {
 	t.Parallel()
 	enough, exhausted := minImplLaunchMicros, minImplLaunchMicros-1

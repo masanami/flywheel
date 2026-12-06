@@ -570,7 +570,7 @@ func defaultCommands() []Command {
 		},
 		{
 			// docs/features/m4.5-learning-and-self-improvement.md §IF / API（S3）。
-			// `<C-ID>` は省略できる（未分類の発生を持つ完了・あなた待ちの課題すべて）。
+			// `<C-ID>` は省略できる（未分類の発生を持つ完了・対応待ちの課題すべて）。
 			Path:          []string{"learn"},
 			RequiresStore: true,
 			MinPositional: 0,

@@ -278,7 +278,7 @@ it("AC-266 #809: 「計画と承認」は plan・approve・approve_hold_release�
     [
       "計画を作った",
       "承認した",
-      "完了を承認した（反映は保留のまま）",
+      "完了を承認した（main マージは保留のまま）",
       "差し戻した",
       "不可逆操作を承認した",
     ].sort(),
@@ -563,7 +563,11 @@ const ADDED_WORDS: [string, string, string][] = [
     "complete_direct",
     "オーケストレーターが直接行った作業を、完了として記録した",
   ],
-  ["challenge", "reopen_for_release", "反映をやり直すため、完了から戻した"],
+  [
+    "challenge",
+    "reopen_for_release",
+    "main マージをやり直すため、完了から戻した",
+  ],
   ["challenge", "ingest_create", "取り込み元から課題を作った"],
   ["challenge", "ingest_update", "取り込み元の変更を取り込んだ"],
   ["challenge", "bind", "取り込み元と対応付けた"],

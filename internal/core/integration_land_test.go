@@ -579,7 +579,7 @@ func TestLandSucceeded_LandedSameContentCompletesTask(t *testing.T) {
 	}
 }
 
-// AC-27・AC-28: 保留中の課題でも、succeeded を読んで統合先へ入っていれば、タスクは done になり、課題はあなた待ちのまま。
+// AC-27・AC-28: 保留中の課題でも、succeeded を読んで統合先へ入っていれば、タスクは done になり、課題は対応待ちのまま。
 func TestLandSucceeded_WhileHeldCompletesTaskAndKeepsChallengeHeld(t *testing.T) {
 	t.Parallel()
 	f := newIgLandFixture(t)

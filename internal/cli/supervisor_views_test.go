@@ -14,7 +14,7 @@ import (
 
 const svRaisedAt = "2026-11-22T00:00:00.000Z"
 
-// svHoldChallenge はあなた待ちの課題に、止まり方 verify_uncertain と、スーパーバイザーの状態 state の保留を 1 件置く。
+// svHoldChallenge は対応待ちの課題に、止まり方 verify_uncertain と、スーパーバイザーの状態 state の保留を 1 件置く。
 func svHoldChallenge(t *testing.T, ws, state, findings, recommendation string) string {
 	t.Helper()
 	id := createForCase(t, ws)

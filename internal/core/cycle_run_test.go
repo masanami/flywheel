@@ -318,7 +318,7 @@ func TestRunCycle_TargetsAreProcessedByPriorityThenID(t *testing.T) {
 	}
 }
 
-// AC-139・AC-140: 計画の承認待ち・完了確認待ち・あなた待ちの課題は、どの段の対象にもならず、
+// AC-139・AC-140: 計画の承認待ち・完了確認待ち・対応待ちの課題は、どの段の対象にもならず、
 // cycle は承認・差し戻し・保留への回答の作業ログを残さない（残るのは経路 invoker の遷移だけ）。
 func TestRunCycle_SkipsWaitingChallengesAndWritesNoApprovalActivity(t *testing.T) {
 	t.Parallel()

@@ -24,11 +24,11 @@ import (
 	"time"
 )
 
-// NotStartedFailureLimit は、連続失敗の上限に達したため委譲を起動せず、課題をあなた待ちに
+// NotStartedFailureLimit は、連続失敗の上限に達したため委譲を起動せず、課題を対応待ちに
 // したことを表す。`cycle` の not_started の閉集合（NotStartedReasonValues）に含まれる。
 const NotStartedFailureLimit NotStartedReason = "failure_limit"
 
-// NotStartedReworkLimit は、差し戻しの上限に達したため委譲を起動せず、課題をあなた待ちに
+// NotStartedReworkLimit は、差し戻しの上限に達したため委譲を起動せず、課題を対応待ちに
 // したことを表す（M3P17・M3P39）。`cycle` の not_started の閉集合（NotStartedReasonValues）に含まれる。
 const NotStartedReworkLimit NotStartedReason = "rework_limit"
 
@@ -423,7 +423,7 @@ func (h *launchHistory) runByDisplayID(id string) *runRow {
 }
 
 // decideLaunch は課題の次の委譲の起動の形と、連続失敗の上限の検出を返す。resume が nil なら
-// 新しいセッション。limit が非 nil なら、委譲を起動せずあなた待ちにする。
+// 新しいセッション。limit が非 nil なら、委譲を起動せず対応待ちにする。
 func (h *launchHistory) decideLaunch(planVersion, failureLimit int) (resume *resumePlan, limit *failureLimitHit) {
 	var runs []runRow
 	for _, r := range h.Runs {
@@ -607,7 +607,7 @@ func (h *launchHistory) effectiveImplBudget(planVersion int, d launchDecision, i
 // decideRework は J5 の差し戻しに関する 2 つを返す。回数は、スーパーバイザーが閉じたものを除く最後の回答済みの保留より後の、
 // 同じ計画の版の J5 の not_met と、スーパーバイザーの send_back の数（send_back の後は、次の not_met が来るまで上限にしない）。
 // 同じ計画の版の、最後の回答済みの保留より後の
-// J5 の not_met（コンフリクトの PR・品質ゲートの回し直しのための core の置き換えを除く）の数が上限に達していれば limit（委譲を起動せずあなた待ちにする。回数は保留への
+// J5 の not_met（コンフリクトの PR・品質ゲートの回し直しのための core の置き換えを除く）の数が上限に達していれば limit（委譲を起動せず対応待ちにする。回数は保留への
 // 回答の後の J5 から数え直す）。そうでなく、最後の J5 が not_met で、その後に委譲の run も回答済みの
 // 保留も無ければ、直前の委譲のセッションを J5 の指摘つきで再開する resume。
 func (h *launchHistory) decideRework(planVersion, reworkLimit int) (resume *resumePlan, limit *reworkLimitHit) {
@@ -839,16 +839,16 @@ func formatBlockedHold(rep *DelegationReport) string {
 	return "子は作業を進められないと報告した（blocked）。\n要約: " + strings.TrimSpace(rep.Summary)
 }
 
-// failureLimitQuestion は連続失敗の上限であなた待ちにするときの保留の問い。
+// failureLimitQuestion は連続失敗の上限で対応待ちにするときの保留の問い。
 func failureLimitQuestion(hit *failureLimitHit) string {
-	return fmt.Sprintf("連続失敗の上限に達したため、委譲を起動せずあなた待ちにした（上限の種類: 連続失敗、回数: %d、上限: %d）。\n"+
+	return fmt.Sprintf("連続失敗の上限に達したため、委譲を起動せず対応待ちにした（上限の種類: 連続失敗、回数: %d、上限: %d）。\n"+
 		"直近の失敗: %s（結果: %s）。回答すると、次の周から数え直して委譲を起動する。",
 		hit.Count, hit.Limit, hit.Last.ID, hit.Last.Result)
 }
 
-// reworkLimitQuestion は差し戻しの上限であなた待ちにするときの保留の問い。
+// reworkLimitQuestion は差し戻しの上限で対応待ちにするときの保留の問い。
 func reworkLimitQuestion(hit *reworkLimitHit) string {
-	return fmt.Sprintf("差し戻しの上限に達したため、委譲を起動せずあなた待ちにした（上限の種類: 差し戻し、回数: %d、上限: %d）。\n"+
+	return fmt.Sprintf("差し戻しの上限に達したため、委譲を起動せず対応待ちにした（上限の種類: 差し戻し、回数: %d、上限: %d）。\n"+
 		"直近の検証: %s（達成条件を満たさないと判定された）。回答すると、次の周から数え直して委譲を起動する。",
 		hit.Count, hit.Limit, hit.Last.ID)
 }
@@ -979,9 +979,9 @@ func (s *Store) slotStateOf(ctx context.Context, slotID string) (slotState, erro
 	return state, classifyReadWriteErr(err)
 }
 
-// holdForFailureLimit は連続失敗の上限に達した課題を、委譲を起動せずにあなた待ちにする
+// holdForFailureLimit は連続失敗の上限に達した課題を、委譲を起動せずに対応待ちにする
 // （原因の run は最後の失敗の run）。そのタスクを進めてよくなくなっていれば（述語 taskMayProceed。課題が進行中でも、
-// タスクを止める保留を重ねられるあなた待ちでもない）何もしない。
+// タスクを止める保留を重ねられる対応待ちでもない）何もしない。
 func (s *Store) holdForFailureLimit(ctx context.Context, dc *delegationContext, cycleID string) (*JudgmentAutoItem, *NotStarted, error) {
 	hit := dc.LimitHit
 	status, _, err := s.mapReconciliationStop(ctx, dc, hit.Last.ID, failureLimitQuestion(hit), holdReasonFailureLimit, cycleID, false, StopKindDelegateStopped)
@@ -995,7 +995,7 @@ func (s *Store) holdForFailureLimit(ctx context.Context, dc *delegationContext, 
 		Detail: fmt.Sprintf("%d consecutive failures (limit %d)", hit.Count, hit.Limit)}, nil
 }
 
-// holdForReworkLimit は差し戻しの上限に達した課題を、委譲を起動せずにあなた待ちにする
+// holdForReworkLimit は差し戻しの上限に達した課題を、委譲を起動せずに対応待ちにする
 // （原因の run は最後の J5 の run）。そのタスクを進めてよくなくなっていれば（述語 taskMayProceed）何もしない。
 func (s *Store) holdForReworkLimit(ctx context.Context, dc *delegationContext, cycleID string) (*JudgmentAutoItem, *NotStarted, error) {
 	hit := dc.ReworkHit

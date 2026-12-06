@@ -410,7 +410,7 @@ func TestPollContractRuns_MalformedStatusHoldsWithoutUpdatingTheContract(t *test
 		t.Fatalf("question = %q, want the malformed kind and no options listed", q)
 	}
 	if n := f.count(t, `SELECT COUNT(*) FROM challenge WHERE status = 'in_progress'`); n != 0 {
-		t.Fatalf("in_progress challenges = %d, want 0（保留であなた待ち）", n)
+		t.Fatalf("in_progress challenges = %d, want 0（保留で対応待ち）", n)
 	}
 }
 

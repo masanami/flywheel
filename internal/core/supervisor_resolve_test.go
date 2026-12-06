@@ -209,7 +209,7 @@ func TestSupervisorResolve_Reverify_IntakeUnverifiedRestartsTheIntegrationIntake
 	}
 }
 
-// 保留が待ちのままでも、課題があなた待ちでなくなっていれば（取り下げ）、手は断られ、何も書かない。
+// 保留が待ちのままでも、課題が対応待ちでなくなっていれば（取り下げ）、手は断られ、何も書かない。
 func TestSupervisorResolve_ChallengeNoLongerAwaitingHumanIsRejected(t *testing.T) {
 	t.Parallel()
 	f := newSVFixture(t)

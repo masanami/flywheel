@@ -751,7 +751,7 @@ func TestRunDelegation_RecordsResultCostAndReleasesSlot(t *testing.T) {
 	t.Parallel()
 	f := newDelegateFixture(t)
 	f.newInProgress(t, "t", "P1", planSpec(nil))
-	// 結末 blocked は保留（あなた待ち）になる。
+	// 結末 blocked は保留（対応待ち）になる。
 	f.deleg.result.StructuredOutput = reportJSON(func(m map[string]any) { m["outcome"] = "blocked" })
 	var busyDuring string
 	f.deleg.onInvoke = func(DelegateLaunchInput) { busyDuring = f.slotStates(t)["slot1"] }

@@ -782,7 +782,7 @@ func TestRework_LimitIsDetectedInTheNextCycle_TwoStillLaunch(t *testing.T) {
 		t.Fatalf("status = %s", got)
 	}
 
-	// 3 回目の not_met の後の周では、委譲を起動せずあなた待ちにする。
+	// 3 回目の not_met の後の周では、委譲を起動せず対応待ちにする。
 	launches := len(f.deleg.launched())
 	f.notMetRound(t, "C-1")
 	res = f.runDelegation(t, "C-1")
@@ -1068,7 +1068,7 @@ func TestVerifyAutoJ5_Actual_MetAndNotMetWriteItInTheSameTransaction(t *testing.
 }
 
 // AC-320〜AC-322: 予想が 2 個の課題で met の実物の個数がそろわなければ（AC が挙げる 1 個と、多すぎる 3 個）、
-// 完了確認待ちにせずあなた待ちにし、actual は写す前の値のままにする。
+// 完了確認待ちにせず対応待ちにし、actual は写す前の値のままにする。
 func TestVerifyAutoJ5_Actual_CountMismatchHoldsAndDoesNotWrite(t *testing.T) {
 	t.Parallel()
 	for _, n := range []int{1, 3} {

@@ -60,7 +60,7 @@ type TransitionTarget struct {
 	Fixed Status
 	// IfCompletionDirect は、課題の completion_direct（いまの完了確認待ちが親が直接行った完了〔T17〕で入ったもの
 	// であること）が真のときの遷移先。ゼロ値（NoStatus）なら無い（Fixed だけ）。T15（差し戻し）だけが持ち、
-	// 親が直接した完了の差し戻しを進行中ではなく「親が直接やる」保留（あなた待ち）へ戻す（#481）。
+	// 親が直接した完了の差し戻しを進行中ではなく「親が直接やる」保留（対応待ち）へ戻す（#481）。
 	// 値は遷移のたびに runTransition が書き（T17 で真・ほかで偽）、Resolve は読まない（既存の呼び出し元が見る遷移先は
 	// Fixed のまま）。真偽を渡して引くのは ResolveForCompletionDirect。
 	IfCompletionDirect Status
@@ -159,7 +159,7 @@ var Table = []Transition{
 	{ID: "T11", From: StatusAwaitingPlanApproval, Op: OpHold, Target: TransitionTarget{Fixed: StatusAwaitingHuman}},
 	{ID: "T11", From: StatusInProgress, Op: OpHold, Target: TransitionTarget{Fixed: StatusAwaitingHuman}},
 	{ID: "T11", From: StatusVerifying, Op: OpHold, Target: TransitionTarget{Fixed: StatusAwaitingHuman}},
-	// あなた待ちからの行は、保留を課題に重ねる（課題の状態はあなた待ちのまま、版は進める）。表はストアを読まない。
+	// 対応待ちからの行は、保留を課題に重ねる（課題の状態は対応待ちのまま、版は進める）。表はストアを読まない。
 	// 重ねられる条件（開いている保留がどれもタスクを止める保留・新しい保留が開いている保留の無い別のタスクを止める保留）は、
 	// 保留の行を作る共通の所（insertHoldWithOptions）が同じ書き込みの中で確かめ、満たさなければ ErrInvalidTransition で断る。
 	{ID: "T11", From: StatusAwaitingHuman, Op: OpHold, Target: TransitionTarget{Fixed: StatusAwaitingHuman}},
@@ -167,7 +167,7 @@ var Table = []Transition{
 	{ID: "T13", From: StatusAwaitingCompletionApproval, Op: OpApprove, Target: TransitionTarget{Fixed: StatusDone}, RequiresVerification: true},
 	{ID: "T14", From: StatusAwaitingCompletionApproval, Op: OpApproveHoldRelease, Target: TransitionTarget{Fixed: StatusDone}, RequiresVerification: true},
 	// T15: 完了の差し戻し。進行中へ戻す。ただし、いまの完了確認待ちが親が直接行った完了（T17）で入ったもの
-	// （challenge.completion_direct が真）なら、進行中ではなくあなた待ちへ戻し、同じトランザクションで種類が
+	// （challenge.completion_direct が真）なら、進行中ではなく対応待ちへ戻し、同じトランザクションで種類が
 	// 親が直接行うの保留を新しく立てる（ExecuteApproval。#481）。戻り先が 2 つあるが遷移表の行は 1 つで、
 	// 後者は IfCompletionDirect で表す。
 	{ID: "T15", From: StatusAwaitingCompletionApproval, Op: OpReject, Target: TransitionTarget{Fixed: StatusInProgress, IfCompletionDirect: StatusAwaitingHuman, IfUsesIntegration: StatusClassified}, RequiresVerification: true},
@@ -180,7 +180,7 @@ var Table = []Transition{
 	{ID: "T16", From: StatusVerifying, Op: OpWithdraw, Target: TransitionTarget{Fixed: StatusWithdrawn}, RequiresVerification: true},
 	{ID: "T16", From: StatusAwaitingCompletionApproval, Op: OpWithdraw, Target: TransitionTarget{Fixed: StatusWithdrawn}, RequiresVerification: true},
 	{ID: "T16", From: StatusAwaitingHuman, Op: OpWithdraw, Target: TransitionTarget{Fixed: StatusWithdrawn}, RequiresVerification: true},
-	// T17: 親が直接行った作業の完了の記録（docs/features/m1-core.md §状態機械。課題 #452）。あなた待ちから
+	// T17: 親が直接行った作業の完了の記録（docs/features/m1-core.md §状態機械。課題 #452）。対応待ちから
 	// 完了確認待ちへ進む。遷移表の行は状態だけで決まるため、「開いている保留の種類が親が直接行う」ことと
 	// 「成果物の参照が 1 件以上」は CompleteDirect が検査する（T12 の戻り先の検査と同じ位置づけ）。
 	// 完了確認は T13・T14 のとおり本人確認つきで、この行は本人確認を要さない（submit・hold と同じ、エージェントの記録）。
@@ -200,7 +200,7 @@ var Table = []Transition{
 	// 本人確認の無い操作で、回答でも承認でもない）。制限つきの行で、通常の操作には現れない。
 	{ID: "T21", From: StatusAwaitingHuman, Op: OpSpecDraftUnhold, Target: TransitionTarget{Fixed: StatusClassified}, Restricted: true},
 	// T22: 委譲の前の確かめが通らずに立てた保留を、定義が直って確かめが通ったときに閉じる。保留に入る直前の状態へ戻す（ほかの開いている
-	// 保留が残っていればあなた待ちのまま）。本人確認は要さない（回答でも承認でもない）。制限つきの行で、通常の操作には現れない。
+	// 保留が残っていれば対応待ちのまま）。本人確認は要さない（回答でも承認でもない）。制限つきの行で、通常の操作には現れない。
 	{ID: "T22", From: StatusAwaitingHuman, Op: OpFlowDefinitionUnhold, Target: TransitionTarget{ReturnToPrecedingHoldStatus: true}, Restricted: true},
 }
 
@@ -238,10 +238,10 @@ func OutgoingFrom(table []Transition, from Status) []Transition {
 	return out
 }
 
-// HoldEntrySources は table の中であなた待ちへ遷移する行（T10・T11 相当）の
+// HoldEntrySources は table の中で対応待ちへ遷移する行（T10・T11 相当）の
 // 遷移元の集合を返す。T12（answer）の Resolve が妥当性検査に使う。
 // From が NoStatus（T1 のような「遷移元が無い」行）の場合は対象から除く
-// （fail-closed。T1 が誤ってあなた待ちを Target にする壊れたデータでも、
+// （fail-closed。T1 が誤って対応待ちを Target にする壊れたデータでも、
 // 「遷移元なし」を保留の戻り先として受理しないようにする）。
 func HoldEntrySources(table []Transition) []Status {
 	seen := map[Status]bool{}
@@ -256,7 +256,7 @@ func HoldEntrySources(table []Transition) []Status {
 		if tr.Target.Fixed != StatusAwaitingHuman {
 			continue
 		}
-		// あなた待ちからあなた待ちへの行（T11 の保留を重ねる行）は、あなた待ちへ入る道ではない。
+		// 対応待ちから対応待ちへの行（T11 の保留を重ねる行）は、対応待ちへ入る道ではない。
 		if tr.From == StatusAwaitingHuman {
 			continue
 		}

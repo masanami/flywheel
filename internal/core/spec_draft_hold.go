@@ -180,7 +180,7 @@ func (h specDraftHold) question(path string, attempts int) string {
 // errSpecDraftHoldNotEligible は、読み直した課題か記録が、下書きづくりの保留を作る対象でなかったことを表す内部の sentinel。
 var errSpecDraftHoldNotEligible = errors.New("core: the spec draft can no longer be held")
 
-// holdSpecDraft は runID を原因の実行として、課題を下書きづくりの保留であなた待ちにする（戻り先は分類済の、課題を止める保留）。
+// holdSpecDraft は runID を原因の実行として、課題を下書きづくりの保留で対応待ちにする（戻り先は分類済の、課題を止める保留）。
 // 同じ書き込みで、記録を awaiting_owner にし、問いの一覧・保留・保留の理由を書く（答えは AddAnswers を足すだけ。回数は CountAttempt のときだけ 1 増やす）。
 // 保留の選択肢と問いの文の回数は、書いた後の記録の回数。
 // 作るのは、課題が分類済で、記録が pending か running のときだけ。それ以外は何も書かず held は偽。

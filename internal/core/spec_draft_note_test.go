@@ -23,7 +23,7 @@ func snQuestions() []SpecDraftQuestion {
 	return qs
 }
 
-// snFixture は理由 reason の下書きづくりの保留を持つ、実行 attempts 回のあなた待ちの課題を作る。
+// snFixture は理由 reason の下書きづくりの保留を持つ、実行 attempts 回の対応待ちの課題を作る。
 func snFixture(t *testing.T, reason SpecDraftHoldReason, attempts int) (*j2Fixture, string, Hold) {
 	t.Helper()
 	f, id, runID := shDrafting(t, SpecDraftStateRunning, attempts)

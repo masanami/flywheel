@@ -47,7 +47,7 @@ test("AC-224・AC-225 #1407: 区画「要求」に元の Issue のリンクと�
     url,
   );
   const rows = section.getByTestId("requirement-challenge");
-  await expect(rows.locator(".status-pill")).toHaveText(["あなた待ち", "完了"]);
+  await expect(rows.locator(".status-pill")).toHaveText(["対応待ち", "完了"]);
   await rows.getByRole("link", { name: "予約の取り消しを足す" }).click();
   await expect(page).toHaveURL(/#\/a\/beta\/challenges\/C-4$/);
   await expect(page.getByTestId("detail-title")).toHaveText(

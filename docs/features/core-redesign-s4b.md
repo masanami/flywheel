@@ -154,7 +154,7 @@ S4b は大きいので、3 つのスライスに分けて、1 回ごとに実装
 
 #### 手の実行（戻す先と、文が渡る入口）
 
-- [ ] 保留を閉じる手（`reverify`・`send_back`・`retry`・`split_followup`・`replan`）のために、遷移表に、本人確認の要らない行を 1 つ足す: 操作 `supervisor_resolve`（`OpSupervisorResolve`。表の番号は T20）。遷移元は保留中（あなた待ち）。戻り先は、保留の直前の状態（`hold.from_status`）。手が `replan` のときは、いまの作り直しの回答と同じ先（分類済み）。
+- [ ] 保留を閉じる手（`reverify`・`send_back`・`retry`・`split_followup`・`replan`）のために、遷移表に、本人確認の要らない行を 1 つ足す: 操作 `supervisor_resolve`（`OpSupervisorResolve`。表の番号は T20）。遷移元は保留中（対応待ち）。戻り先は、保留の直前の状態（`hold.from_status`）。手が `replan` のときは、いまの作り直しの回答と同じ先（分類済み）。
 - [ ] 人の回答の遷移（T12。本人確認つき）と、本人確認の登録簿（`verificationRegistry`）は、変えない。いまの遷移の実行（`runTransition`）は、本人確認つきの行を、本人確認なしの呼び出しで通すことを「プログラムの誤り」として断るので、T12 を判断点の行為者で通す形は取れない（実物で確かめた）。
 - [ ] 保留の回答の処理の中身（保留を読む・回答の列を書く・`facts_unmet` の数えを戻す・統合先のタスクの再開・作り直しのときの検査）は、本人確認を取らない内部の関数へ切り出し、人の回答（`ExecuteAnswer`。本人確認の検査の後）と、スーパーバイザーの手（`supervisor_resolve` の遷移の中。判断点の行為者 `transitionAsInvoker`）の両方から呼ぶ。
 - [ ] `supervisor_resolve` の遷移を呼べるのは、スーパーバイザーの段の、手の実行だけ（CLI・API・画面に、この操作の口を足さない）。対象は、`supervisor_state` が `pending` の保留だけ（ほかの保留に対しては、遷移を成立させない）。
