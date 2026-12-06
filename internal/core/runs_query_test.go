@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 )
@@ -204,5 +205,44 @@ func TestGetChallenge_NoRunsIsEmptySlice(t *testing.T) {
 	}
 	if detail.Runs == nil || len(detail.Runs) != 0 {
 		t.Errorf("Runs = %#v, want an empty non-nil slice", detail.Runs)
+	}
+}
+
+// since を指定すると、その時刻より後に始まった run だけを返す（ちょうど同じ時刻は含めない）。
+func TestListRuns_SinceReturnsOnlyRunsStartedAfter(t *testing.T) {
+	t.Parallel()
+	s := newStoreForTest(t)
+	base := time.Date(2026, 9, 28, 0, 0, 0, 0, time.UTC)
+	for i, at := range []time.Time{base.Add(-time.Millisecond), base, base.Add(time.Millisecond)} {
+		cid, _ := parseChallengeID(createChallengeForJudgmentTest(t, s))
+		if _, err := insertRunForTest(t, s, cid, insertRunInput{
+			Kind: runKindJudgment, Judgment: judgmentJ1, ChallengeVersion: 1,
+			SessionID: fmt.Sprintf("11111111-1111-1111-1111-%012d", i), PID: 1, Host: "h",
+			HeartbeatAt: at, StartedAt: at, MaxBudgetUSD: 100_000, BudgetBucket: budgetBucketJudgment,
+		}); err != nil {
+			t.Fatalf("insertRunForTest[%d]: %v", i, err)
+		}
+	}
+
+	for name, tc := range map[string]struct {
+		since time.Time
+		want  []string
+	}{
+		"同じ時刻は含めない":      {base, []string{"R-3"}},
+		"ミリ秒より細かい時刻":     {base.Add(-time.Microsecond), []string{"R-3", "R-2"}},
+		"UTC でない時刻帯":     {base.In(time.FixedZone("JST", 9*60*60)), []string{"R-3"}},
+		"後に始まった run が無い": {base.Add(time.Hour), []string{}},
+	} {
+		runs, err := s.ListRuns(context.Background(), RunListOptions{Since: &tc.since})
+		if err != nil {
+			t.Fatalf("%s: ListRuns: %v", name, err)
+		}
+		got := []string{}
+		for _, r := range runs {
+			got = append(got, r.ID)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: ListRuns(since) = %v, want %v", name, got, tc.want)
+		}
 	}
 }
