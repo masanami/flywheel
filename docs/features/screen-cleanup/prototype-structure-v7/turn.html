@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>あなた待ち・構造の試作 v7・#1518</title>
+<link rel="stylesheet" href="../prototype/app.css">
+<link rel="stylesheet" href="../prototype-structure/structure.css">
+<link rel="stylesheet" href="v7.css">
+</head>
+<body>
+<div class="proto-bar"><a href="index.html">目次</a><span class="proto-bar-title">v7: あなた待ち</span><button type="button" class="v3-note-toggle" aria-pressed="true">v6 からの変更の注記: 出す</button><span class="proto-note">構造の試作。ボタンは動きません。<span class="tag tag-ex">例の値</span>は実物に無い値。</span></div>
+<div id="root"><div class="shell">
+<nav class="agent-rail" aria-label="エージェント"><span class="agent-rail-brand">flywheel</span><ul><li><a class="agent-item agent-all" href="#"><span class="agent-initial">★</span><span class="agent-name">すべて</span></a></li><li><a class="agent-item" href="#"><span class="agent-initial">R</span><span class="agent-name">rupert</span><span class="agent-count">1</span></a></li><li><a class="agent-item" href="turn.html" aria-current="page"><span class="agent-initial">T</span><span class="agent-name">tom</span><span class="agent-count">6</span></a></li></ul>
+<div class="rail-more"><a class="agent-item" href="more.html" title="手動の操作"><span class="agent-initial">…</span><span class="agent-name">その他</span></a></div></nav>
+<div class="shell-workspace">
+
+<div class="shell-content">
+<div class="shell-main"><header class="top-bar"><nav aria-label="画面"><ul class="top-bar-items"><li><a href="turn.html" aria-current="page">あなた待ち<span class="top-count" title="あなたの判断を待っているもの">6</span></a></li><li><a href="work.html">仕事の状態</a></li><li><a href="goals.html">目標と優先度</a></li><li><a href="settings.html">設定</a></li></ul></nav></header><div class="shell-body">
+<section class="st-screen" aria-labelledby="screen-title">
+<aside class="v3-note" aria-label="v6 からの変更"><b>v6 からの変更</b><ul><li>見出しを固定にせず、時刻と最終アクセスからの経過で変わる挨拶にした（見出しの横に「7 時間ぶり」）。</li><li>全画面: 上の帯は左の本文の列の上だけにし、対話の欄は上端から下端まで使う。上の帯の使用量を外した（対話の欄の「使用量」に一本化）。会話の一覧と新しい会話は対話の欄の見出しのメニューから開く。</li></ul></aside>
+<h2 id="screen-title">あなた待ち <span class="v3-h-count">6 件</span></h2>
+<section class="v3-welcome ex" data-notag aria-label="席を外していた間の要約">
+<header><b>おはようございます</b> <span class="v7-since">7 時間ぶり</span><button type="button" class="v3-close" aria-label="閉じる">×</button></header>
+<ul>
+<li><span class="tag tag-ex">例の値</span>あなた待ちが <b>2 件</b>増えました: 完了確認 1・提案 1。</li>
+<li>済んだタスク 3 件。main マージはまだありません。マージはあなたの承認で行います。</li>
+<li>停止 1 件: 使用量の上限に当たった。<b>13:00</b> に自動で再開します。</li>
+<li>この間に使った額 12.4 USD。</li>
+</ul>
+</section>
+<p class="st-lead">止めているものが大きい順に並べています。行を開くと中身と推奨が出て、そこでだけ押せます。</p>
+<div class="v3-queue">
+<details class="v3-q" open>
+<summary><span class="v3-kind k-done">完了確認</span><details class="v4-help"><summary aria-label="説明">?</summary><span>課題の仕事が終わったことをあなたが確かめる。承認すると課題は完了になり、PR があればそのまま main マージする。調査など PR が無い課題は完了だけ。</span></details><span class="v3-q-title">レビュー対応で変更が無いとき、ブランチの先頭を確かめてから進める</span><span class="v3-impact i-main">main マージ</span><span class="v3-since">3 時間待ち</span></summary>
+<div class="v3-card ex" data-notag>
+<div class="v4-body">
+<p>レビュー対応が「直すところなし」で終わっても、その間にブランチの先頭が動いていたら、品質検査からやり直すようにしました。先頭が動いていなければ、いまと同じくそのままレビューへ戻ります。先頭を読めなかったときは成功扱いにせず、理由を付けてレビューへ戻します。</p>
+<p>完了の検証は合格。最新の先頭で品質検査と Linux の CI が通っています。独立のレビューで出た 4 件は直し、止める指摘は残っていません。</p>
+<p>1 つだけ残しています。先頭が動いた後に、完了の検証の差し戻しを 1 回使ってしまう点で、別の課題 #1535 で直しています。</p>
+</div>
+<p class="v4-rec"><span class="v4-badge">推奨</span><b>承認。</b>残した点は別の課題で直していて、入れても悪くならない。</p>
+<p class="v3-pr"><span class="tag tag-ex">例の値</span>承認すると <b>PR #1529</b> を main マージする。最新のコミット <code>3f9c2a1</code>。承認の後に先頭が動いたら、入れずに知らせる。</p>
+<div class="st-actions"><button type="button" class="primary">承認</button><button type="button">差し戻す</button><a class="st-more" href="challenge.html?state=merge">詳細</a></div>
+<p class="v3-used">この課題に使った額 21.8 USD／上限 60 USD</p>
+</div>
+</details>
+<details class="v3-q">
+<summary><span class="v3-kind k-done">完了確認</span><span class="v3-q-title">Linux の CI が時間切れになる原因を調べる</span><span class="v3-since">40 分待ち</span></summary>
+<div class="v3-card ex" data-notag>
+<div class="v4-body">
+<p>調査の課題です。main マージはありません。結果は課題に残り、直す課題は別に提案として出します。</p>
+<p>時間切れ 2 回とも、画面の通しの試験の起動待ちで 6 分を超えていました。試験の数が増えたのが主な原因で、並列の数を 2 から 4 に上げれば収まる見込みです。</p>
+</div>
+<p class="v4-rec"><span class="v4-badge">推奨</span><b>承認。</b>原因は特定できていて、直す課題「Linux の CI の並列を上げる」を提案に出した。</p>
+<div class="st-actions"><button type="button" class="primary">承認</button><button type="button">差し戻す</button><a class="st-more" href="challenge.html?state=merge">詳細</a></div>
+</div>
+</details>
+<details class="v3-q">
+<summary><span class="v3-kind k-answer">問い</span><span class="v3-q-title">画面の情報を整理する: 削った知らせを、画面の端に数秒だけ出すか</span><span class="v3-stop">停滞中</span><span class="v3-since">50 分待ち</span></summary>
+<div class="v3-card ex" data-notag>
+<div class="v4-body"><p>サイクルが終わった等の知らせを会話の記録から外すと決めたため、出す先が無くなりました。タスク 2「対話の欄から知らせを外す」がここで止まっています。</p></div>
+<div class="v4-choices">
+<button type="button" class="v4-choice rec"><span class="v4-badge">推奨</span><b>数秒だけ出す</b>その瞬間に知れば足りる。会話の記録には残さない。</button>
+<button type="button" class="v4-choice"><b>何も出さない</b>必要なら対話で AI に聞く。</button>
+<button type="button" class="v4-choice"><b>閉じるまで残す</b>見落とさないが、溜まると読まなくなる。</button>
+</div>
+</div>
+</details>
+<details class="v3-q">
+<summary><span class="v3-kind k-plan">計画の承認</span><span class="v3-q-title">計画サイクルと実行サイクルを分離し、独立して並行稼働できるようにする</span><span class="tag tag-issue">#1491</span><span class="v3-impact i-cost">費用 180 USD まで</span><span class="v3-since">1 日待ち</span></summary>
+<div class="v3-card ex" data-notag>
+<div class="v4-body">
+<p>計画承認を境に計画と実行のサイクルを分け、互いの完了を待たずに進めます。優先度 P1 で、目標「ボタンを押さなくても進み続ける」の土台です。規模は L、3 タスクです。</p>
+<p>決めてほしいことが 1 件あります。タスクを 3 つに分けるか 1 つにまとめるかで、推奨は 3 つです。途中で止まっても戻りが小さいためです。</p>
+</div>
+<p class="v4-rec"><span class="v4-badge">推奨</span><b>承認・タスクは 3 つ。</b>推奨のままでよければ「承認」で、論点も推奨どおりに決まります。</p>
+<div class="st-actions"><button type="button" class="primary">承認</button><button type="button">却下</button><a class="st-more" href="challenge.html?state=decide">詳細</a></div>
+</div>
+</details>
+<details class="v3-q">
+<summary><span class="v3-kind k-proposal">提案</span><span class="v3-q-title">遅い試験を見えるようにして、品質検査の待ちを縮める</span><span class="v3-impact i-cost">費用 45 USD まで</span><span class="v3-since">5 時間待ち</span></summary>
+<div class="v3-card ex" data-notag>
+<div class="v4-body">
+<p>試験ごとの所要を記録し、遅い上位 10 件のストアの用意を雛形に置き換えます。実行の時間の多くが品質検査の待ちで、直近 5 回の平均は 14 分です。目標「品質検査の待ちを半分にする」の向きで、優先度は P3 です。</p>
+<p>AI の新しい提案です。学び「品質検査が遅い」3 件と、Linux の CI の時間切れ 2 回から作りました。規模は M・2 タスクで、計画まで作ってあります。</p>
+</div>
+<div class="st-actions"><button type="button" class="primary">採用</button><button type="button">見送り</button><a class="st-more" href="challenge.html?state=decide">計画を見る</a></div>
+<p class="v3-used">この種類の提案は、いま <b>毎回聞く</b>。<a href="settings.html#accept">受け入れの度合いを設定で見る</a></p>
+</div>
+</details>
+<details class="v3-q">
+<summary><span class="v3-kind k-proposal">提案</span><span class="v3-q-title">Linux の検証の方法を決める</span><span class="tag tag-issue">#1490</span><span class="v3-impact i-cost">費用 20 USD まで</span><span class="v3-since">5 時間待ち</span></summary>
+<div class="v3-card ex" data-notag>
+<div class="v4-body"><p>Linux で壊れうる変更を、main マージの前に Linux の CI で確かめる手順を決めます。Linux の CI の失敗が main マージの後に 2 回見つかりました。優先度は P2 で、既存の Issue から取り込みました。</p></div>
+<div class="st-actions"><button type="button" class="primary">採用</button><button type="button">見送り</button><a class="st-more" href="challenge.html?state=decide">計画を見る</a></div>
+</div>
+</details>
+</div>
+</section>
+</div></div>
+<div class="chat-resize" role="separator" aria-label="対話欄の横幅"></div><aside class="chat-panel" aria-label="対話の欄"><header class="chat-header"><h2>オーケストレーターとの対話</h2><details class="v7-menu"><summary aria-label="会話のメニュー">☰</summary><div><button type="button">会話の一覧</button><button type="button">新しい会話</button></div></details><button type="button">たたむ</button></header><div class="chat-log"><div><ol class="chat-messages">
+<li class="chat-message chat-owner"><p class="chat-owner-body">「計画と実行のサイクルの分離」は、なぜ 3 つのタスクに分けたの？</p></li>
+<li class="chat-message chat-orchestrator"><div class="md"><p>依存の順に並べると、土台 → 費用と同時の枠 → 画面と CLI になるからです。</p><ul><li>土台が無いと、費用の共有を試せません。</li><li>画面は、2 つの側の行が出せる値がそろってから作るほうが手戻りが少ないです。</li></ul><p>1 つにまとめると検証が 1 回で済む代わりに、途中で止まったときの戻りが大きくなります。いまの推奨は 3 つです。</p></div></li>
+<li class="chat-message chat-owner"><p class="chat-owner-body">分かった。承認で進めて。</p></li>
+<li class="chat-message chat-orchestrator"><div class="md"><p>計画を承認として記録しました。1 つ目のタスクから始めます。</p></div></li>
+</ol></div></div>
+<section class="chat-runtime" aria-label="モデルと使用量"><div class="chat-runtime-settings"><label>モデル <select><option>既定</option></select></label></div>
+<div class="v4-ctx ex" data-notag><span>コンテキスト 42%</span><details><summary>使用量</summary><div>5 時間の枠 38%・14:00 にリセット<br>週の枠 61%・12/09 にリセット</div></details></div></section>
+<form class="chat-form" onsubmit="return false">
+<ul class="v4-slash" aria-label="「/」を打つと出る候補の見本"><li><code>/clear</code>会話を消して新しく始める</li><li><code>/compact</code>会話を要約して続ける</li></ul>
+<textarea aria-label="オーケストレーターへの文" placeholder="例: 目標 2 の期限を 3 月に延ばして">/</textarea><div class="chat-actions"><small>⌘+Enter で送信・Windows と Linux は Ctrl+Enter</small><button type="button" disabled>送る</button></div></form></aside>
+</div>
+</div>
+</div></div>
+<div class="st-toast" role="status"><span class="notice-badge">知らせ</span> <span class="ex" data-notag>「遅い試験を見えるようにする」の提案が届きました。あなた待ちに追加しました。</span><small>数秒で消える。会話の記録には残さない。</small><button type="button" aria-label="閉じる">×</button></div>
+<script src="../prototype-structure/structure.js"></script>
+<script src="v7.js"></script>
+</body>
+</html>

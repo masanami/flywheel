@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>その他・構造の試作 v7・#1518</title>
+<link rel="stylesheet" href="../prototype/app.css">
+<link rel="stylesheet" href="../prototype-structure/structure.css">
+<link rel="stylesheet" href="v7.css">
+</head>
+<body>
+<div class="proto-bar"><a href="index.html">目次</a><span class="proto-bar-title">v7: その他</span><button type="button" class="v3-note-toggle" aria-pressed="true">v6 からの変更の注記: 出す</button><span class="proto-note">構造の試作。ボタンは動きません。<span class="tag tag-ex">例の値</span>は実物に無い値。</span></div>
+<div id="root"><div class="shell">
+<nav class="agent-rail" aria-label="エージェント"><span class="agent-rail-brand">flywheel</span><ul><li><a class="agent-item agent-all" href="#"><span class="agent-initial">★</span><span class="agent-name">すべて</span></a></li><li><a class="agent-item" href="#"><span class="agent-initial">R</span><span class="agent-name">rupert</span><span class="agent-count">1</span></a></li><li><a class="agent-item" href="turn.html" aria-current="page"><span class="agent-initial">T</span><span class="agent-name">tom</span><span class="agent-count">6</span></a></li></ul>
+<div class="rail-more"><a class="agent-item" href="more.html" title="手動の操作"><span class="agent-initial">…</span><span class="agent-name">その他</span></a></div></nav>
+<div class="shell-workspace">
+
+<div class="shell-content">
+<div class="shell-main"><header class="top-bar"><nav aria-label="画面"><ul class="top-bar-items"><li><a href="turn.html">あなた待ち<span class="top-count" title="あなたの判断を待っているもの">6</span></a></li><li><a href="work.html">仕事の状態</a></li><li><a href="goals.html">目標と優先度</a></li><li><a href="settings.html">設定</a></li></ul></nav></header><div class="shell-body">
+<section class="st-screen" aria-labelledby="screen-title">
+<aside class="v3-note" aria-label="v6 からの変更"><b>v6 からの変更</b><ul><li>なし（共通の変更だけ）。</li><li>全画面: 上の帯は左の本文の列の上だけにし、対話の欄は上端から下端まで使う。上の帯の使用量を外した（対話の欄の「使用量」に一本化）。会話の一覧と新しい会話は対話の欄の見出しのメニューから開く。</li></ul></aside>
+<h2 id="screen-title">その他・手動の操作</h2>
+<p class="st-lead">日常では使わない画面です。AI が自分で回しているので、ふだんはここを開かなくても仕事は進みます。</p>
+
+<section class="st-sec"><h3>サイクルの状態</h3>
+<table class="st-cycle ex" data-notag>
+<thead><tr><th>側</th><th>状態</th><th>受け持つもの</th><th>使った額</th><th>最後に終わった理由</th><th></th></tr></thead>
+<tbody>
+<tr><th><span class="tag tag-ex">例の値</span>計画の側</th><td>進行中・回り 3</td><td>取り込み・分類・計画</td><td>0.6 USD</td><td>—</td><td><button type="button">止める</button></td></tr>
+<tr><th>実行の側</th><td>進行中・回り 12</td><td>委譲・完了の検証・main へのマージ</td><td>61.4 USD</td><td>—</td><td><button type="button">止める</button></td></tr>
+</tbody>
+</table>
+<p class="now-hint">自動で回す: オン。絞り込み: すべての課題。</p>
+<p class="proto-omit">#1491 の後の姿。いまの実物は 1 つのサイクル。</p>
+<div class="st-inline-actions"><button type="button">両方を止める</button><button type="button">サイクルを回す</button><span class="now-hint">ふだんは AI が自分で回します。手で回すのは、試すときや止めた後だけ。</span></div>
+</section>
+
+<section class="st-sec"><h3>手動の取り込み</h3>
+<p class="now-hint">AI が設定の「取り込む範囲」に沿って取り込むので、ふだんは要りません。範囲の外の Issue をいま入れたいときに使います。</p>
+<ul class="now-list ex" data-notag>
+<li class="now-row"><span class="tag tag-ex">例の値</span><b>#1534 試験を速くする</b> <button type="button">取り込む</button></li>
+</ul>
+<div class="st-inline-actions"><button type="button">取り込める Issue を読み直す</button></div>
+</section>
+</section>
+</div></div>
+<div class="chat-resize" role="separator" aria-label="対話欄の横幅"></div><aside class="chat-panel" aria-label="対話の欄"><header class="chat-header"><h2>オーケストレーターとの対話</h2><details class="v7-menu"><summary aria-label="会話のメニュー">☰</summary><div><button type="button">会話の一覧</button><button type="button">新しい会話</button></div></details><button type="button">たたむ</button></header><div class="chat-log"><div><ol class="chat-messages">
+<li class="chat-message chat-owner"><p class="chat-owner-body">「計画と実行のサイクルの分離」は、なぜ 3 つのタスクに分けたの？</p></li>
+<li class="chat-message chat-orchestrator"><div class="md"><p>依存の順に並べると、土台 → 費用と同時の枠 → 画面と CLI になるからです。</p><ul><li>土台が無いと、費用の共有を試せません。</li><li>画面は、2 つの側の行が出せる値がそろってから作るほうが手戻りが少ないです。</li></ul><p>1 つにまとめると検証が 1 回で済む代わりに、途中で止まったときの戻りが大きくなります。いまの推奨は 3 つです。</p></div></li>
+<li class="chat-message chat-owner"><p class="chat-owner-body">分かった。承認で進めて。</p></li>
+<li class="chat-message chat-orchestrator"><div class="md"><p>計画を承認として記録しました。1 つ目のタスクから始めます。</p></div></li>
+</ol></div></div>
+<section class="chat-runtime" aria-label="モデルと使用量"><div class="chat-runtime-settings"><label>モデル <select><option>既定</option></select></label></div>
+<div class="v4-ctx ex" data-notag><span>コンテキスト 42%</span><details><summary>使用量</summary><div>5 時間の枠 38%・14:00 にリセット<br>週の枠 61%・12/09 にリセット</div></details></div></section>
+<form class="chat-form" onsubmit="return false">
+<ul class="v4-slash" aria-label="「/」を打つと出る候補の見本"><li><code>/clear</code>会話を消して新しく始める</li><li><code>/compact</code>会話を要約して続ける</li></ul>
+<textarea aria-label="オーケストレーターへの文" placeholder="例: 目標 2 の期限を 3 月に延ばして">/</textarea><div class="chat-actions"><small>⌘+Enter で送信・Windows と Linux は Ctrl+Enter</small><button type="button" disabled>送る</button></div></form></aside>
+</div>
+</div>
+</div></div>
+<div class="st-toast" role="status"><span class="notice-badge">知らせ</span> <span class="ex" data-notag>取り込める Issue を読み直しました。</span><small>数秒で消える。会話の記録には残さない。</small><button type="button" aria-label="閉じる">×</button></div>
+<script src="../prototype-structure/structure.js"></script>
+<script src="v7.js"></script>
+</body>
+</html>
