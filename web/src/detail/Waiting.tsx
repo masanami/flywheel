@@ -43,12 +43,16 @@ function OpenPlanPanel({
   agentName,
   id,
   proposal,
+  rejectable,
   onApproved,
+  onRejected,
 }: {
   live: LiveState;
   agentName: string;
   id: string;
   proposal: boolean;
+  rejectable: boolean;
+  onRejected: (title: string, cycle: string) => void;
   onApproved: (
     title: string,
     cycle: string,
@@ -72,7 +76,9 @@ function OpenPlanPanel({
           agentName={agentName}
           id={id}
           proposal={proposal}
+          rejectable={rejectable}
           onApproved={onApproved}
+          onRejected={onRejected}
         />
       ) : null}
     </div>
@@ -121,12 +127,17 @@ export function Waiting({
 }) {
   const id = show.challenge.id;
   // 計画の承認待ちのうち Issue から取り込んだものは「提案」で、同じ操作を「採用」の語で出す（「あなた待ち」の行と同じ決め方）。
-  const proposal = isProposal(
-    "plan_approval",
-    live.needsHuman?.workspaces
-      .find((w) => w.name === agentName)
-      ?.needs_human.challenges.find((c) => c.id === id)?.source,
-  );
+  const entry = live.needsHuman?.workspaces
+    .find((w) => w.name === agentName)
+    ?.needs_human.challenges.find((c) => c.id === id);
+  const proposal = isProposal("plan_approval", entry?.source);
+  // 提案かどうかが分からない間は、却下を出さない。
+  const rejectable = entry !== undefined && !proposal;
+  // 却下した結果は、却下の後に計画の承認の項目が外れても残す。
+  const [rejectedPlan, setRejectedPlan] = useState<{
+    title: string;
+    cycle: string;
+  } | null>(null);
   const [approved, setApproved] = useState<ApprovedResult | null>(null);
   const [approvedPlan, setApprovedPlan] = useState<{
     title: string;
@@ -161,6 +172,12 @@ export function Waiting({
     >
       <h3>{WAITING_HEADING}</h3>
       {approved ? <ApprovedNote result={approved} /> : null}
+      {rejectedPlan ? (
+        <output data-testid="detail-plan-rejected">
+          「{rejectedPlan.title}」の計画を却下しました。
+          <CycleStartLine reason={rejectedPlan.cycle} />
+        </output>
+      ) : null}
       {actions.length === 0 ? <p>{NO_WAITING_TEXT}</p> : null}
       {parentDirect ? (
         <p data-testid="parent-direct">{PARENT_DIRECT_HOLD_NOTE}</p>
@@ -183,6 +200,11 @@ export function Waiting({
                   agentName={agentName}
                   id={id}
                   proposal={proposal}
+                  rejectable={rejectable}
+                  onRejected={(title, cycle) => {
+                    setRejectedPlan({ title, cycle });
+                    reload();
+                  }}
                   onApproved={(title, cycle, releaseOnly) => {
                     setApprovedPlan({ title, cycle, releaseOnly });
                     reload();

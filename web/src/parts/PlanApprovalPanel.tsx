@@ -10,19 +10,22 @@ import { useScreenData } from "../shell/useScreenData.ts";
 import { usd } from "../usd.ts";
 import { ANSWER_IN_CHAT_TEXT } from "./HoldAnswer.tsx";
 import { PlanTopicView } from "./PlanTopicView.tsx";
+import { RejectControl } from "./RejectControl.tsx";
 import {
   CONFLICT_TEXT,
   PLAN_UPDATED_TEXT,
+  REJECT_CONFLICT_TEXT,
   usePlanApprove,
   usePlanUpdated,
 } from "./usePlanApprove.ts";
 
 export const PROPOSAL_ADOPT_TEXT = "採用";
+export const PLAN_REJECT_REASON_LABEL = "却下の理由";
 export const PANEL_NOT_AWAITING_TEXT =
   "この課題は、計画の承認待ちではありません。";
 const BUDGET_UNSET = "未設定";
 
-// 計画の承認・提案の採用の部品。「あなた待ち」の行と課題の詳細の頭で同じものを使う。
+// 計画の承認・却下・提案の採用の部品。「あなた待ち」の行と課題の詳細の頭で同じものを使う。
 // 要約の API の版を見せた中身と一緒に承認の口へ送る（計画の承認の画面と同じ照合）。提案の行では同じ操作を「採用」の語で出す。
 // 計画の論点への答えは画面から受けられないので、問いがあるときは「対話の欄で答える」を出す。
 export function PlanApprovalPanel({
@@ -30,19 +33,24 @@ export function PlanApprovalPanel({
   agentName,
   id,
   proposal,
+  rejectable,
   onStart,
   onApproved,
+  onRejected,
 }: {
   live: LiveState;
   agentName: string;
   id: string;
   proposal: boolean;
+  // 却下を出すか。提案の行（と、提案かどうかが分からない間）は出さない。
+  rejectable: boolean;
   onStart?: () => void;
   onApproved?: (
     title: string,
     cycle: string,
     releaseOnly?: ReleaseOnlyStart | null,
   ) => void;
+  onRejected?: (title: string, cycle: string) => void;
 }) {
   const { result, reload } = useScreenData(
     live,
@@ -77,6 +85,8 @@ export function PlanApprovalPanel({
       agentName={agentName}
       id={id}
       proposal={proposal}
+      rejectable={rejectable && !proposal}
+      onRejected={onRejected}
       reload={reload}
       updated={updated}
       onApproveStart={() => {
@@ -93,6 +103,8 @@ function PanelBody({
   agentName,
   id,
   proposal,
+  rejectable,
+  onRejected,
   reload,
   updated,
   onApproveStart,
@@ -102,6 +114,8 @@ function PanelBody({
   agentName: string;
   id: string;
   proposal: boolean;
+  rejectable: boolean;
+  onRejected?: (title: string, cycle: string) => void;
   reload: () => void;
   updated: boolean;
   onApproveStart: () => void;
@@ -112,7 +126,7 @@ function PanelBody({
   ) => void;
 }) {
   const chat = useChat();
-  const { busy, notice, gone, approve } = usePlanApprove({
+  const { busy, notice, gone, approve, reject } = usePlanApprove({
     agentName,
     id,
     title: summary.title,
@@ -120,6 +134,7 @@ function PanelBody({
     reload,
     onApproveStart,
     onApproved,
+    onRejected,
   });
   if (gone) {
     return <p data-testid="panel-not-awaiting">{PANEL_NOT_AWAITING_TEXT}</p>;
@@ -151,7 +166,9 @@ function PanelBody({
           ))}
         </section>
       ) : null}
-      {updated && notice !== CONFLICT_TEXT ? (
+      {updated &&
+      notice !== CONFLICT_TEXT &&
+      notice !== REJECT_CONFLICT_TEXT ? (
         <p role="alert" data-testid="plan-updated">
           {PLAN_UPDATED_TEXT}
         </p>
@@ -185,6 +202,14 @@ function PanelBody({
           計画を見る
         </a>
       </div>
+      {rejectable ? (
+        <RejectControl
+          label={BUTTON_LABELS.plan.reject}
+          reasonLabel={PLAN_REJECT_REASON_LABEL}
+          busy={busy}
+          onReject={(reason) => void reject(reason)}
+        />
+      ) : null}
       {notice ? <p role="alert">{notice}</p> : null}
     </div>
   );

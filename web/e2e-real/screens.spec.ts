@@ -424,3 +424,37 @@ test("AC-352 #813: 本物の serve で、計画の承認の画面の「承認」
   await expect(page.getByText("承認しました。")).toBeVisible();
   expect(await stateOf()).toBe("in_progress");
 });
+
+// 種を書き換える（C-9 の完了を差し戻す）ので、後ろに置く
+test("#1574: 本物の serve で、課題の詳細の頭の「差し戻す」を押すと、理由つきの差し戻しが経路 ui で記録される", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const base = baseURL ?? "";
+  await page.goto(`/#/a/${AGENT}/challenges/C-9`);
+  const waiting = page.getByTestId("detail-waiting");
+  const button = waiting.getByRole("button", { name: "差し戻す" });
+  await expect(button).toBeDisabled();
+  await waiting.getByLabel("差し戻しの理由").fill("E2E の差し戻しの理由");
+  await button.click();
+  await expect(page.getByTestId("completion-rejected")).toContainText(
+    "完了を差し戻しました。",
+  );
+  const res = await request.get(
+    `${base}/api/v1/workspaces/${AGENT}/challenges/C-9`,
+  );
+  const body = await res.json();
+  expect(body.challenge.status).not.toBe("awaiting_completion_approval");
+  expect(body.approvals.at(-1)).toMatchObject({
+    decision: "rejected",
+    reason: "E2E の差し戻しの理由",
+    channel: "ui",
+  });
+  const log = await (
+    await request.get(`${base}/api/v1/workspaces/${AGENT}/log?challenge=C-9`)
+  ).json();
+  expect(log.activities).toContainEqual(
+    expect.objectContaining({ action: "reject", channel: "ui" }),
+  );
+});

@@ -650,3 +650,84 @@ it("ボタンで選べる選択肢が無い問いには、ボタンの代わり�
   ).toBeInTheDocument();
   expect(requests.filter((r) => r.method === "POST")).toEqual([]);
 });
+
+const REJECT = "POST /api/v1/workspaces/alpha/challenges/C-2/reject";
+const rejected = {
+  cycle: { reason: "started", started: true },
+  running_releases: [],
+  withdrawn_releases: [],
+};
+
+it("#1574: 計画の承認の行の「却下」は理由が空の間は押せず、版と理由を送る。提案の行には「却下」が出ない", async () => {
+  const nh = fleet([
+    { ...plan, id: "C-2", source: "chat" },
+    { ...plan, id: "C-3", title: "取り込んだ提案", source: "issue" },
+  ]);
+  window.location.hash = "#/a/alpha/waiting";
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    [APPROVAL]: approvalSummary(5),
+    [REJECT]: rejected,
+    "/api/v1/workspaces/alpha/challenges/C-3/approval": approvalSummary(2),
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const proposal = await openRow("取り込んだ提案");
+  const p = await within(proposal).findByTestId("plan-panel");
+  expect(within(p).queryByRole("button", { name: "却下" })).toBeNull();
+
+  const row = await openRow("計画の課題");
+  const button = await within(row).findByRole("button", { name: "却下" });
+  const reason = within(row).getByRole("textbox", { name: "却下の理由" });
+  expect(button).toBeDisabled();
+  fireEvent.change(reason, { target: { value: "  \n " } });
+  expect(button).toBeDisabled();
+  fireEvent.change(reason, { target: { value: "範囲が広すぎる" } });
+  fireEvent.click(button);
+  await screen.findByText("「計画の課題」の計画を却下しました。");
+  const posts = requests.filter((r) => r.method === "POST");
+  expect(posts).toHaveLength(1);
+  expect(posts[0]?.url).toBe("/api/v1/workspaces/alpha/challenges/C-2/reject");
+  expect(JSON.parse(posts[0]?.body ?? "")).toEqual({
+    version: 5,
+    reason: "範囲が広すぎる",
+  });
+});
+
+it("#1574: 却下の版が変わっていたら記録せずに知らせ、理由を残して読み直した版で押し直せる", async () => {
+  const nh = fleet([{ ...plan, id: "C-2", source: "chat" }]);
+  window.location.hash = "#/a/alpha/waiting";
+  let version = 5;
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    [APPROVAL]: () => new Response(JSON.stringify(approvalSummary(version))),
+    [REJECT]: () => {
+      version = 6;
+      return new Response(
+        JSON.stringify({ error: { code: "conflict", message: "版が違う" } }),
+        { status: 409 },
+      );
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("計画の課題");
+  fireEvent.change(
+    await within(row).findByRole("textbox", { name: "却下の理由" }),
+    { target: { value: "理由" } },
+  );
+  fireEvent.click(within(row).getByRole("button", { name: "却下" }));
+  await within(row).findByText(/もう一度却下してください/);
+  expect(screen.queryByTestId("waiting-done")).toBeNull();
+  expect(requests.filter((r) => r.method === "POST")).toHaveLength(1);
+  fireEvent.click(within(row).getByRole("button", { name: "却下" }));
+  await waitFor(() =>
+    expect(
+      JSON.parse(
+        requests.filter((r) => r.method === "POST").at(-1)?.body ?? "",
+      ),
+    ).toEqual({ version: 6, reason: "理由" }),
+  );
+});

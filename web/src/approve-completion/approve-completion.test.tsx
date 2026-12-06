@@ -1429,3 +1429,34 @@ it("#1558: 承認の後に先頭が動いてもう一度完了確認に出た課
   const { body: plain } = await openBody({}, {});
   expect(within(plain).queryByTestId("completion-head-moved")).toBeNull();
 });
+
+it("#1574: 課題の詳細の頭の「差し戻す」は理由が空の間は押せず、版と理由を送り、止めなかった main マージを知らせる", async () => {
+  const { body, requests } = await openBody(
+    {},
+    { version: 7 },
+    {},
+    {
+      [`POST ${BASE}/challenges/C-1/reject`]: {
+        cycle: { reason: "started", started: true },
+        running_releases: ["OP-3"],
+        withdrawn_releases: [],
+      },
+    },
+  );
+  const button = within(body).getByRole("button", { name: "差し戻す" });
+  expect(button).toBeDisabled();
+  fireEvent.change(
+    within(body).getByRole("textbox", { name: "差し戻しの理由" }),
+    { target: { value: "検証が足りない" } },
+  );
+  fireEvent.click(button);
+  const note = await screen.findByTestId("completion-rejected");
+  expect(note).toHaveTextContent("完了を差し戻しました。");
+  expect(note).toHaveTextContent("OP-3");
+  const post = requests.find((r) => r.method === "POST");
+  expect(post?.url).toBe(`${BASE}/challenges/C-1/reject`);
+  expect(JSON.parse(post?.body ?? "")).toEqual({
+    version: 7,
+    reason: "検証が足りない",
+  });
+});

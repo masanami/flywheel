@@ -338,6 +338,9 @@ it("#1549: 状態の名前・未実施・ステップの名前・ボタンの語
       (k) => STEP_LABELS[k],
     ),
   ).toEqual(["実装", "品質検査", "修正", "PR作成", "CI", "指摘対応"]);
-  expect(BUTTON_LABELS.completion).toEqual({ approve: "承認" });
-  expect(BUTTON_LABELS.plan).toEqual({ approve: "承認" });
+  expect(BUTTON_LABELS.completion).toEqual({
+    approve: "承認",
+    reject: "差し戻す",
+  });
+  expect(BUTTON_LABELS.plan).toEqual({ approve: "承認", reject: "却下" });
 });

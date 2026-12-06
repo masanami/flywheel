@@ -387,14 +387,14 @@ func TestApproveRequiresCSRF(t *testing.T) {
 	}
 }
 
-// AC-172〜175: 差し戻し・回答・予算の増額・不可逆操作の承認のエンドポイントは無い。
+// AC-172〜175: 回答・予算の増額・不可逆操作の単独の承認と差し戻しのエンドポイントは無い。
 func TestNoOtherWriteEndpoints(t *testing.T) {
 	ws := initWorkspace(t)
 	approvalFixture(t, ws, "awaiting_completion_approval")
 	addOp(t, ws, "release", "rel", strp("v1"))
 	port := approvalServer(t, ws)
 	for _, p := range []string{
-		"/api/v1/workspaces/w/challenges/C-1/reject",
+		"/api/v1/workspaces/w/operations/OP-1/reject",
 		"/api/v1/workspaces/w/challenges/C-1/answer",
 		"/api/v1/workspaces/w/budget",
 		"/api/v1/workspaces/w/budget/raise",

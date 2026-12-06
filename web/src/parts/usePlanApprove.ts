@@ -9,6 +9,9 @@ export const CONFLICT_TEXT =
 export const PLAN_UPDATED_TEXT =
   "計画が更新されました。内容を確かめてから承認してください。";
 
+export const REJECT_CONFLICT_TEXT =
+  "計画が変わりました。最新の計画を読み直しました。内容を確かめて、もう一度却下してください。";
+
 // 開いている間に、読み直しで計画の版が変わったら知らせる。直前に表示していた版と読み直した版を比べる。
 // 知らせは、承認を押す（clear）か、部品が作り直されるまで出したままにする。
 export function usePlanUpdated(shownVersion: number | null): {
@@ -24,7 +27,7 @@ export function usePlanUpdated(shownVersion: number | null): {
   return { updated, clear: () => setUpdated(false) };
 }
 
-// 計画の承認・提案の採用の口。見せた中身と同じ応答の版を送る。自動の再送はしない。
+// 計画の承認・提案の採用・却下の口。見せた中身と同じ応答の版を送る。自動の再送はしない。
 // 版が変わっていた（conflict）ときは承認せず、読み直して知らせる。
 export function usePlanApprove({
   agentName,
@@ -34,6 +37,7 @@ export function usePlanApprove({
   reload,
   onApproveStart,
   onApproved,
+  onRejected,
 }: {
   agentName: string;
   id: string;
@@ -46,6 +50,7 @@ export function usePlanApprove({
     cycle: string,
     releaseOnly?: ReleaseOnlyStart | null,
   ) => void;
+  onRejected?: (title: string, cycle: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -59,24 +64,18 @@ export function usePlanApprove({
     };
   }, []);
 
-  const approve = async () => {
+  const send = async (conflictText: string, request: () => Promise<void>) => {
     setBusy(true);
     setNotice(null);
     onApproveStart();
     try {
-      const res = await api.approve(agentName, id, version);
-      // 承認が通った後は、要約の読み直しが先に着いてこの部品が外れていても、承認した旨を出す（親が持つ）。
-      onApproved(
-        title,
-        res.cycle?.reason ?? "unavailable",
-        res.cycle?.release_only,
-      );
+      await request();
     } catch (e) {
       if (!alive.current) return;
       if (isNotAwaitingError(e)) {
         setGone(true);
       } else if (e instanceof ApiError && e.code === "conflict") {
-        setNotice(CONFLICT_TEXT);
+        setNotice(conflictText);
         reload();
       } else if (
         e instanceof ApiError &&
@@ -90,5 +89,20 @@ export function usePlanApprove({
       if (alive.current) setBusy(false);
     }
   };
-  return { busy, notice, gone, approve };
+  // 承認・却下が通った後は、要約の読み直しが先に着いてこの部品が外れていても、結果を出す（親が持つ）。
+  const approve = () =>
+    send(CONFLICT_TEXT, async () => {
+      const res = await api.approve(agentName, id, version);
+      onApproved(
+        title,
+        res.cycle?.reason ?? "unavailable",
+        res.cycle?.release_only,
+      );
+    });
+  const reject = (reason: string) =>
+    send(REJECT_CONFLICT_TEXT, async () => {
+      const res = await api.reject(agentName, id, version, reason);
+      onRejected?.(title, res.cycle.reason);
+    });
+  return { busy, notice, gone, approve, reject };
 }

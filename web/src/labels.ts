@@ -683,8 +683,8 @@ export const COMPLETION_CHECK_LABEL = "完了確認";
 
 // ボタンの語（用語集の「画面の状態の語」の「ステップの名前とボタンの語」）。
 export const BUTTON_LABELS = {
-  completion: { approve: "承認" },
-  plan: { approve: "承認" },
+  completion: { approve: "承認", reject: "差し戻す" },
+  plan: { approve: "承認", reject: "却下" },
 } as const;
 
 // card.progress の区分と停止・順番待ちの理由の語（一覧と詳細で共用）。

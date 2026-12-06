@@ -474,3 +474,50 @@ test("#1559: ブラウザの保存が使えなくても画面は壊れず、見�
   await expect(page.getByTestId("waiting-rows")).toBeVisible();
   await expect(page.getByTestId("waiting-greeting")).toHaveCount(0);
 });
+
+test("#1574: 計画の承認の行の「却下」と完了確認の行の「差し戻す」は、理由を書くまで押せず、押すと行が消える。提案の行に「却下」は無い", async ({
+  page,
+}) => {
+  await page.goto(url);
+  const rows = page.getByTestId("waiting-rows").locator(":scope > li");
+  await expect(rows).toHaveCount(9);
+  await rows.nth(3).getByRole("button", { name: "開く" }).click();
+  const proposal = rows.nth(3).getByTestId("plan-panel");
+  await expect(proposal.getByRole("button", { name: "採用" })).toBeVisible();
+  await expect(proposal.getByRole("button", { name: "却下" })).toHaveCount(0);
+
+  await rows.nth(2).getByRole("button", { name: "開く" }).click();
+  const plan = rows.nth(2).getByTestId("plan-panel");
+  const reject = plan.getByRole("button", { name: "却下" });
+  await expect(reject).toBeDisabled();
+  await plan.getByLabel("却下の理由").fill("範囲が広すぎる");
+  await reject.click();
+  await expect(page.getByTestId("waiting-done")).toContainText(
+    "の計画を却下しました。",
+  );
+  await expect(rows).toHaveCount(8);
+
+  const completion = page
+    .getByTestId("waiting-rows")
+    .locator('[data-kind="completion_approval"]')
+    .first();
+  await completion.getByTestId("completion-toggle").click();
+  const sendBack = completion.getByRole("button", { name: "差し戻す" });
+  await expect(sendBack).toBeDisabled();
+  await completion.getByLabel("差し戻しの理由").fill("検証が足りない");
+  await sendBack.click();
+  await expect(page.getByTestId("completion-rejected")).toContainText(
+    "完了を差し戻しました。",
+  );
+  await expect(rows).toHaveCount(7);
+});
+
+test("#1574: 課題の詳細の頭からも「差し戻す」ができる", async ({ page }) => {
+  await page.goto("/#/a/alpha/challenges/C-7");
+  const waiting = page.getByTestId("detail-waiting");
+  await waiting.getByLabel("差し戻しの理由").fill("検証が足りない");
+  await waiting.getByRole("button", { name: "差し戻す" }).click();
+  await expect(page.getByTestId("completion-rejected")).toContainText(
+    "完了を差し戻しました。",
+  );
+});

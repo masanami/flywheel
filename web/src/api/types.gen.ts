@@ -1432,6 +1432,19 @@ export interface IngestRequest {
   items: string[];
 }
 
+export interface RejectRequest {
+  reason: string;
+  version: number;
+}
+
+export interface RejectResponse {
+  approval: Approval;
+  challenge: Challenge;
+  cycle: CycleStart;
+  running_releases: string[];
+  withdrawn_releases: string[];
+}
+
 export interface IngestAcceptedResponse {
   cycle: CycleStart;
   ingested: IngestedItem[];

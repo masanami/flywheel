@@ -27,7 +27,7 @@ func TestRegistryPermits_PerEntryActionSets(t *testing.T) {
 		if !registryPermits(ChannelCLI, VerificationTTYConfirm, a) {
 			t.Errorf("(cli, tty_confirm) must permit %q", a)
 		}
-		want := a == actionApprovePlan || a == actionApproveCompletion || a == actionApproveCompletionHold || a == actionAnswer || a == actionFollowupDrop ||
+		want := a == actionApprovePlan || a == actionApproveCompletion || a == actionApproveCompletionHold || a == actionAnswer || a == actionFollowupDrop || a == actionReject ||
 			a == actionGoalAdd || a == actionGoalEdit || a == actionGoalWithdraw
 		if got := registryPermits(ChannelUI, VerificationNone, a); got != want {
 			t.Errorf("(ui, none) permit %q = %v, want %v", a, got, want)
@@ -65,7 +65,7 @@ func TestExecuteApproval_UIApprovesPlan(t *testing.T) {
 	}
 }
 
-func TestExecuteApproval_UICompletionApprovesReleasesButRejectRefused(t *testing.T) {
+func TestExecuteApproval_UICompletionApprovesReleases(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	fixedActor(t, "alice")
@@ -75,22 +75,6 @@ func TestExecuteApproval_UICompletionApprovesReleasesButRejectRefused(t *testing
 		t.Fatal(err)
 	}
 	att := uiAttestationForTest(t, c.ID)
-
-	// 差し戻しは受けない。
-	reason := "no"
-	_, _, err = s.ExecuteApproval(context.Background(), ApprovalRequest{
-		ChallengeID: c.ID, ExpectedVersion: prev.Version, Decision: ApprovalDecisionRejected, Reason: &reason,
-	}, att)
-	if !errors.Is(err, ErrVerificationRejected) {
-		t.Fatalf("reject: err = %v, want ErrVerificationRejected", err)
-	}
-	after, err := s.GetChallenge(context.Background(), c.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if after.Version != prev.Version || after.Status != StatusAwaitingCompletionApproval {
-		t.Fatalf("state changed by refused ops: %+v", after)
-	}
 
 	// 保留を外した完了確認は成立し、未承認の release が同時に承認される。
 	got, ap, err := s.ExecuteApproval(context.Background(), ApprovalRequest{
@@ -118,6 +102,67 @@ func TestExecuteApproval_UICompletionApprovesReleasesButRejectRefused(t *testing
 	}
 	if approved != len(prev.PendingReleases) {
 		t.Fatalf("approved releases = %d, want %d", approved, len(prev.PendingReleases))
+	}
+}
+
+// 画面の経路の差し戻しは、計画の却下（T6）と完了の差し戻し（T15）の両方を理由つきで記録し、作業ログに経路 ui で残る。
+func TestExecuteApproval_UIRejectsPlanAndCompletion(t *testing.T) {
+	t.Parallel()
+	for _, status := range []Status{StatusAwaitingPlanApproval, StatusAwaitingCompletionApproval} {
+		s := newStoreForTest(t)
+		fixedActor(t, "alice")
+		c := createAndAdvance(t, s, status)
+		if status == StatusAwaitingPlanApproval {
+			insertPlanRowForTest(t, s, c.ID, 1, "x")
+		}
+		prev, err := s.PrepareApproval(context.Background(), c.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		att := uiAttestationForTest(t, c.ID)
+		reason := "直してほしい"
+
+		// 版が違えば記録しない。
+		_, _, err = s.ExecuteApproval(context.Background(), ApprovalRequest{
+			ChallengeID: c.ID, ExpectedVersion: prev.Version + 1, Decision: ApprovalDecisionRejected, Reason: &reason,
+		}, att)
+		if !errors.Is(err, ErrConflict) {
+			t.Fatalf("%s stale: err = %v, want ErrConflict", status, err)
+		}
+		// 理由が空白なら記録しない。
+		blank := "  "
+		_, _, err = s.ExecuteApproval(context.Background(), ApprovalRequest{
+			ChallengeID: c.ID, ExpectedVersion: prev.Version, Decision: ApprovalDecisionRejected, Reason: &blank,
+		}, att)
+		if !errors.Is(err, ErrValidation) {
+			t.Fatalf("%s blank: err = %v, want ErrValidation", status, err)
+		}
+		if d, err := s.GetChallenge(context.Background(), c.ID); err != nil || len(d.Approvals) != 0 || d.Version != prev.Version {
+			t.Fatalf("%s: state changed by refused reject: %+v %v", status, d, err)
+		}
+
+		got, ap, err := s.ExecuteApproval(context.Background(), ApprovalRequest{
+			ChallengeID: c.ID, ExpectedVersion: prev.Version, Decision: ApprovalDecisionRejected, Reason: &reason,
+		}, att)
+		if err != nil {
+			t.Fatalf("%s: err = %v", status, err)
+		}
+		if got.Status == status || ap.Decision != ApprovalDecisionRejected || ap.Channel != "ui" || ap.Verification != "none" || ap.Reason == nil || *ap.Reason != reason {
+			t.Fatalf("%s: got = %+v approval = %+v", status, got, ap)
+		}
+		entries, err := s.ListActivities(context.Background(), &c.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, e := range entries {
+			if e.Action == "reject" && e.Channel == "ui" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("%s: no reject activity with channel ui: %+v", status, entries)
+		}
 	}
 }
 
