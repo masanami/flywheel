@@ -530,7 +530,7 @@ type CycleStart struct {
 type ReleaseOnlyStart struct {
 	// ChallengeID は流す対象の課題（"C-<n>"）。
 	ChallengeID string `json:"challenge_id"`
-	// Error は起動できなかった理由（起動できたときは出さない）。
+	// Error は起動できなかった、または起動の直後に子が失敗した理由（それ以外は出さない）。
 	Error   string `json:"error,omitempty"`
 	Started bool   `json:"started"`
 }

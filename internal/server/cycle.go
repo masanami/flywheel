@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -223,14 +224,24 @@ func launchCycle(executable func() (string, error), signalWait time.Duration, wo
 // サイクルを始める CycleStarter とは別の口にして、サイクルの起動と取り違えないようにする（試験が差し替える）。
 type ReleaseStarter func(workspace, challengeID string) error
 
+// releaseFailWait は、release だけを流す子を起動した後に、直後の失敗（宣言の誤り・引数の誤りなど）を拾うために待つ最大の時間。
+// release の実行そのものは長くかかりうるので、終わりは待たない（承認の応答を遅らせすぎない短い時間にする）。
+const releaseFailWait = time.Second
+
 // StartRelease は自分と同じ実行ファイルの `op exec --challenge <C-ID>` を切り離して起動する（その課題の承認済みの release の実行だけ。
-// 取り込み・分類・計画・委譲はせず、他の課題の承認待ちの release の片付けもしない）。
+// 取り込み・分類・計画・委譲はせず、他の課題の承認待ちの release の片付けもしない）。起動の直後（releaseFailWait 以内）に子が 0 以外で
+// 終わったら、標準エラーの末尾を添えたエラーを返す。待ちきれなかった後の失敗は、サーバのログ（log.Printf）に残す。
 func StartRelease(workspace, challengeID string) error {
-	return NewReleaseStarter(defaultExecutable)(workspace, challengeID)
+	return NewReleaseStarterWait(defaultExecutable, releaseFailWait, log.Printf)(workspace, challengeID)
 }
 
 // NewReleaseStarter は、実行ファイルの解決を差し替えられる StartRelease の形（試験が偽の実行ファイルを渡す）。
 func NewReleaseStarter(executable func() (string, error)) ReleaseStarter {
+	return NewReleaseStarterWait(executable, releaseFailWait, log.Printf)
+}
+
+// NewReleaseStarterWait は、直後の失敗を待つ時間と、待ちきれなかった後の失敗を残すログの口も渡せる版（logf が nil なら残さない）。
+func NewReleaseStarterWait(executable func() (string, error), failWait time.Duration, logf func(format string, args ...any)) ReleaseStarter {
 	return func(workspacePath, challengeID string) error {
 		if challengeID == "" {
 			return errors.New("流す課題が指定されていない")
@@ -239,17 +250,61 @@ func NewReleaseStarter(executable func() (string, error)) ReleaseStarter {
 		if err != nil {
 			return fmt.Errorf("release の実行を起動できない: %w", err)
 		}
+		// 標準エラーは管ではなく、名前を消した一時のファイルへ書かせる（親が先に終わっても、子が SIGPIPE で release の途中に死なない。
+		// ファイルは開いている間だけ残り、親と子の両方が閉じれば消える）。
+		errFile, err := os.CreateTemp("", "flywheel-op-exec-*.stderr")
+		if err != nil {
+			return fmt.Errorf("release の実行を起動できない: %w", err)
+		}
+		_ = os.Remove(errFile.Name())
 		cmd := exec.Command(exe, "op", "exec", "--challenge", challengeID, "--workspace", workspacePath)
 		cmd.Dir = workspacePath
 		cmd.Env = envWithoutChatMark(os.Environ())
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-		// 標準出力・標準エラーは /dev/null のまま（親が先に終わっても、子が SIGPIPE で release の途中に死なない）。
+		cmd.Stderr = errFile // 標準出力は /dev/null のまま
 		if err := cmd.Start(); err != nil {
+			_ = errFile.Close()
 			return fmt.Errorf("release の実行を起動できない: %w", err)
 		}
-		go func() { _ = cmd.Wait() }()
-		return nil
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait() }()
+		failure := func(werr error) error {
+			if werr == nil {
+				return nil
+			}
+			return fmt.Errorf("release の実行が失敗した（%v）: %s", werr, fileTail(errFile, cycleStderrTail))
+		}
+		timer := time.NewTimer(failWait)
+		defer timer.Stop()
+		select {
+		case werr := <-done:
+			defer func() { _ = errFile.Close() }()
+			return failure(werr)
+		case <-timer.C:
+			go func() {
+				defer func() { _ = errFile.Close() }()
+				if ferr := failure(<-done); ferr != nil && logf != nil {
+					logf("%s の %s: %v", workspacePath, challengeID, ferr)
+				}
+			}()
+			return nil
+		}
 	}
+}
+
+// fileTail は f の末尾の最大 limit バイトを、前後の空白を除いて返す。
+func fileTail(f *os.File, limit int64) string {
+	fi, err := f.Stat()
+	if err != nil {
+		return ""
+	}
+	off := fi.Size() - limit
+	if off < 0 {
+		off = 0
+	}
+	buf := make([]byte, fi.Size()-off)
+	n, _ := f.ReadAt(buf, off)
+	return strings.TrimSpace(string(buf[:n]))
 }
 
 // StartCycleAfterOperation は、操作（approve・reject・answer など）が成立した後に、サイクルを始めるかを決めて、始める。
@@ -288,14 +343,15 @@ type approveDecision struct {
 // decideApproveStart は承認の後の判定（子は起動しない）。サイクルを自動で始めない宣言（auto_cycle が偽）のときは、
 // 承認した課題に承認済みで未実行の release があれば、その課題の release だけを流す。--no-cycle のときは何も始めない。
 func decideApproveStart(ctx context.Context, st *core.Store, target string, noCycle bool) approveDecision {
-	d := approveDecision{reason: decideCycleStart(ctx, st, noCycle)}
-	if d.reason != core.CycleStartDisabled || noCycle {
-		return d
+	if noCycle {
+		return approveDecision{reason: core.CycleStartDisabled}
 	}
-	agent, err := core.CheckDeclarations(st.Workspace())
-	if err != nil {
-		return d // auto_cycle が偽と読めたので disabled になっている。ここで読めないのは、読んだ後に宣言が変わったときだけ
+	// auto_cycle が偽かは agent.json だけで決める（sources.json など、release に使わない宣言の誤りで release を止めない）。
+	agent, err := core.LoadAgentDeclaration(st.Workspace())
+	if err != nil || agent.AutoCycle {
+		return approveDecision{reason: decideCycleStart(ctx, st, noCycle)}
 	}
+	d := approveDecision{reason: core.CycleStartDisabled}
 	cid, err := st.CheckReleaseOnlyStart(ctx, agent, target)
 	switch {
 	case err != nil:

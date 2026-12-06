@@ -3,11 +3,13 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/masanami/flywheel/internal/core"
 	"github.com/masanami/flywheel/internal/core/coretest"
@@ -302,5 +304,70 @@ func TestNewReleaseStarter_LaunchesOpExecScopedToTheChallenge(t *testing.T) {
 	}
 	if err := NewReleaseStarter(func() (string, error) { return "", errors.New("no exe") })(ws, "C-1"); err == nil {
 		t.Error("an unresolvable executable must be an error")
+	}
+}
+
+// 起動の直後に子（op exec）が失敗したら、標準エラーの末尾を添えたエラーを返す（承認の応答の release_only.error に出る）。
+func TestNewReleaseStarterWait_ReportsAnImmediateFailure(t *testing.T) {
+	ws := initWorkspaceWithWork(t)
+	exe := scriptExecutable(t, "echo 'config_invalid: connectors.json の不備' >&2\nexit 3\n")
+	err := NewReleaseStarterWait(func() (string, error) { return exe, nil }, 5*time.Second, nil)(ws, "C-1")
+	if err == nil || !strings.Contains(err.Error(), "config_invalid: connectors.json の不備") {
+		t.Fatalf("err = %v, want the child's stderr", err)
+	}
+	if err := NewReleaseStarterWait(func() (string, error) { return scriptExecutable(t, "exit 0\n"), nil }, 5*time.Second, nil)(ws, "C-1"); err != nil {
+		t.Fatalf("a child that ended with 0: err = %v", err)
+	}
+}
+
+// 待ちきれなかった後に子が失敗したら、ログの口に理由を残す（起動は成功として返す）。
+func TestNewReleaseStarterWait_LogsALateFailure(t *testing.T) {
+	ws := initWorkspaceWithWork(t)
+	exe := scriptExecutable(t, "sleep 0.3\necho 'merge に失敗' >&2\nexit 1\n")
+	logged := make(chan string, 1)
+	logf := func(format string, args ...any) { logged <- fmt.Sprintf(format, args...) }
+	if err := NewReleaseStarterWait(func() (string, error) { return exe, nil }, 10*time.Millisecond, logf)(ws, "C-1"); err != nil {
+		t.Fatalf("err = %v, want a started release", err)
+	}
+	select {
+	case msg := <-logged:
+		if !strings.Contains(msg, "C-1") || !strings.Contains(msg, "merge に失敗") {
+			t.Fatalf("log = %q", msg)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the late failure was not logged")
+	}
+}
+
+// release だけを流す判定は agent.json だけで auto_cycle を読む（sources.json の誤りで release を止めない）。
+func TestStartAfterApprove_RunsTheReleaseEvenIfSourcesJSONIsInvalid(t *testing.T) {
+	ws := wsWithApprovedReleaseAutoCycleOff(t)
+	if err := os.WriteFile(filepath.Join(ws, ".flywheel", "sources.json"), []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, r := &startRecorder{launch: CycleLaunch{Started: true}}, &releaseRecorder{}
+	got := afterApprove(t, ws, "C-1", false, c, r)
+	if got.ReleaseOnly == nil || !got.ReleaseOnly.Started || r.calls != 1 || c.calls != 0 {
+		t.Fatalf("got %+v (release_only %+v), release calls=%d cycle calls=%d", got, got.ReleaseOnly, r.calls, c.calls)
+	}
+}
+
+// サイクルの排他が生きていても（release の段を持たない `flywheel run` も同じ排他を取る）、承認の後に release だけを流す。
+func TestStartAfterApprove_RunsTheReleaseWhileTheExclusiveLockIsHeld(t *testing.T) {
+	ws := wsWithApprovedReleaseAutoCycleOff(t)
+	now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := coretest.InsertCycle(t, ws, "run", 10_000_000, now)
+	coretest.InsertLock(t, ws, id, int64(os.Getpid()), host, now, now) // 生きている保持者（自プロセス）
+	if st, err := openStore(t, ws).ReadCycleStatus(context.Background()); err != nil || st.State != core.CycleStateRunning {
+		t.Fatalf("precondition: cycle status = %+v, %v, want running", st, err)
+	}
+	c, r := &startRecorder{launch: CycleLaunch{Started: true}}, &releaseRecorder{}
+	got := afterApprove(t, ws, "C-1", false, c, r)
+	if got.ReleaseOnly == nil || !got.ReleaseOnly.Started || r.calls != 1 {
+		t.Fatalf("got %+v (release_only %+v), release calls=%d", got, got.ReleaseOnly, r.calls)
 	}
 }
