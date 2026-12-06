@@ -1623,3 +1623,28 @@ textarea {
 .chat-commands li:focus-visible {
   background: var(--board-card-border);
 }
+
+/* 課題の詳細の「関係」: 前提の課題 → この課題 → この課題を待つ課題（近所だけの小さな図） */
+.relation-figure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.relation-column {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.relation-center {
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  padding: 0.25rem 0.5rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.relation-goal {
+  font-weight: normal;
+  font-size: 0.9em;
+}

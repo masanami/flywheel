@@ -213,7 +213,7 @@ func buildDelegateArgs(in core.DelegateLaunchInput) []string {
 		"-p",
 		sessionFlag, in.SessionID,
 		"--output-format", "json",
-		"--json-schema", string(in.OutputSchema),
+		"--json-schema", claudeWireSchema(in.OutputSchema),
 		"--max-budget-usd", formatUSDArg(in.MaxBudgetUSD),
 		"--permission-mode", string(in.PermissionMode),
 		"--disallowedTools", disallowedFlywheelTool,

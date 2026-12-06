@@ -38,3 +38,10 @@ export function goalsMock(ctx: MockContext): Pick<ApiClient, "goals"> {
     },
   };
 }
+
+// 課題の詳細の goals に載せる、alpha の目標（取り下げていないもの）。
+export const alphaGoal = (id: string): Goal => {
+  const found = ALPHA_GOALS.find((x) => x.id === id);
+  if (!found) throw new Error(`unknown goal ${id}`);
+  return found;
+};
