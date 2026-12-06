@@ -23,6 +23,7 @@ import { PlanApprovalScreen } from "../plan-approval/PlanApprovalScreen.tsx";
 import { TaskDetail } from "../task/TaskDetail.tsx";
 import { AgentRail } from "./AgentRail.tsx";
 import { NotFound } from "./NotFound.tsx";
+import { Toasts } from "./Toasts.tsx";
 import { TopBar } from "./TopBar.tsx";
 import { type Route, hrefOf, useHashRoute } from "./route.ts";
 import { NEW_SCREENS } from "./screens.tsx";
@@ -185,6 +186,9 @@ export function Shell({ live }: { live: LiveState }) {
             <div className="shell-body">{body}</div>
           </div>
         </div>
+        {agent && agent.state === "ok" ? (
+          <Toasts key={agent.name} live={live} agentName={agent.name} />
+        ) : null}
         {chatAgent ? (
           <>
             {chatOpen ? (
