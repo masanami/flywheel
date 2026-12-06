@@ -90,3 +90,31 @@ func (s *Store) CheckCycleStart(ctx context.Context, agent *AgentDeclaration) (C
 	}
 	return CycleStartStarted, nil
 }
+
+// CheckReleaseOnlyStart は、宣言の auto_cycle が偽のワークスペースで、完了の承認の後に承認済みの release だけを流すべきかを返す
+// （状態を読むだけ。ただし ReadCycleStatus が、止まった周があれば中断で閉じる）。
+// 真になるのは、auto_cycle が偽・connectors.json がある・サイクルが走っていない・実行できる（承認済みで未実行の）release が 1 件以上、のすべてを満たすとき。
+// 取り込み・分類・計画・委譲は動かさない（auto_cycle を偽にする意図は、勝手に新しい作業を始めないこと）。走っているサイクルは、自分の release の段で拾う。
+func (s *Store) CheckReleaseOnlyStart(ctx context.Context, agent *AgentDeclaration) (bool, error) {
+	if agent == nil || agent.AutoCycle {
+		return false, nil
+	}
+	if _, err := LoadConnectorsDeclaration(s.workspace); err != nil {
+		if errors.Is(err, ErrConfigNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	st, err := s.ReadCycleStatus(ctx)
+	if err != nil {
+		return false, err
+	}
+	if st.State == CycleStateRunning {
+		return false, nil
+	}
+	ids, err := s.ListExecutableReleases(ctx)
+	if err != nil {
+		return false, err
+	}
+	return len(ids) > 0, nil
+}

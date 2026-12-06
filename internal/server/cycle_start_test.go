@@ -205,3 +205,58 @@ func TestCycleLockedMarkerValue(t *testing.T) {
 		t.Fatalf("marker = %q", cycleLockedMarker)
 	}
 }
+
+// 承認済みで未実行の release がある、auto_cycle が偽のワークスペース（connectors.json あり）を作る。
+func wsWithApprovedReleaseAutoCycleOff(t *testing.T) string {
+	t.Helper()
+	ws := initWorkspaceWithWork(t)
+	writeAgentAutoCycleFalse(t, ws)
+	declareRepoOR(t, ws)
+	coretest.InsertApprovedRelease(t, ws, 1, "o/r#1", "abc123", "2026-01-01T00:00:00.000Z")
+	return ws
+}
+
+// auto_cycle が偽でも、承認の後は承認済みの release だけを流す（サイクルは始めず、reason は disabled のまま）。
+func TestStartCycleAfterOperation_ApproveRunsOnlyTheReleaseWhenAutoCycleIsOff(t *testing.T) {
+	ws := wsWithApprovedReleaseAutoCycleOff(t)
+	r := &startRecorder{launch: CycleLaunch{Started: true}}
+	got := afterOp(t, ws, false, r)
+	if got != (view.CycleStart{Started: false, Reason: "disabled"}) {
+		t.Fatalf("got %+v", got)
+	}
+	if r.calls != 1 || r.trigger != releaseOnlyTrigger {
+		t.Fatalf("calls=%d trigger=%q, want one release-only start", r.calls, r.trigger)
+	}
+}
+
+// --no-cycle・承認以外の操作・流す release が無いときは、release も流さない。
+func TestStartCycleAfterOperation_ReleaseOnlyIsNotStartedOtherwise(t *testing.T) {
+	ws := wsWithApprovedReleaseAutoCycleOff(t)
+	r := &startRecorder{launch: CycleLaunch{Started: true}}
+	afterOp(t, ws, true, r)
+	StartCycleAfterOperation(context.Background(), openStore(t, ws), "answer", false, r.start)
+	if r.calls != 0 {
+		t.Fatalf("--no-cycle / answer started %d times (%q)", r.calls, r.trigger)
+	}
+	ws2 := initWorkspaceWithWork(t)
+	writeAgentAutoCycleFalse(t, ws2)
+	declareRepoOR(t, ws2)
+	afterOp(t, ws2, false, r)
+	if r.calls != 0 {
+		t.Fatalf("no approved release started %d times", r.calls)
+	}
+}
+
+// release だけを流す起動は、`op exec` を起動する（cycle ではない）ので、取り込み・分類・計画・委譲は動かない。
+func TestNewCycleStarter_ReleaseOnlyLaunchesOpExec(t *testing.T) {
+	ws := initWorkspaceWithWork(t)
+	exe, rec := fakeExecutable(t)
+	got, err := NewCycleStarterWait(func() (string, error) { return exe, nil }, testSignalWait)(ws, releaseOnlyTrigger)
+	if err != nil || !got.Started {
+		t.Fatalf("got %+v err=%v", got, err)
+	}
+	args := waitFile(t, rec)
+	if want := "op exec --workspace " + ws; len(args) < len(want) || args[:len(want)] != want {
+		t.Errorf("args = %q, want prefix %q", args, want)
+	}
+}

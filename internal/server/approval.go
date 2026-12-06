@@ -112,7 +112,7 @@ func approveHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig, start Cy
 			runs *core.CardRuns
 			tree *core.TreeChallenge
 			read *cardRead
-			cyc  core.CycleStartReason
+			dec  approveDecision
 			path string
 		)
 		at := now() // カード・ツリー・タスクの稼働は同じ時刻の基準で導く
@@ -146,7 +146,7 @@ func approveHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig, start Cy
 				return err
 			}
 			// 承認が成立した後（本人確認と版の検査を通った後）にだけ、CLI と同じ決まりでサイクルを始める。
-			cyc, path = decideCycleStart(ctx, st, false), st.Workspace()
+			dec, path = decideApproveStart(ctx, st, false), st.Workspace()
 			return nil
 		})
 		if err != nil {
@@ -154,9 +154,7 @@ func approveHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig, start Cy
 			return
 		}
 		// 子の起動と合図の待ちは、ワークスペースの借りを返した後に行う（借りを持ったまま待たない）。
-		if cyc == core.CycleStartStarted {
-			cyc = startDecidedCycle(path, core.CycleTriggerApprove, start)
-		}
+		cyc := startApproveDecision(path, dec, start)
 		ov := read.resolve(ctx, checks)
 		runs.ApplyTaskActivities(d.Tasks, at)
 		writeJSON(w, http.StatusOK, view.WithCycle{Body: view.FromApprovedChallengeDetailCard(d, runs.Derive(d.Challenge, ov, at), tree), Cycle: view.FromCycleStartReason(cyc)})

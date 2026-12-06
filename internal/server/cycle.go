@@ -135,6 +135,9 @@ func NewCycleStarter(executable func() (string, error)) CycleStarter {
 // NewCycleStarterWait は、合図を待つ時間も渡せる版。
 func NewCycleStarterWait(executable func() (string, error), signalWait time.Duration) CycleStarter {
 	return func(workspace, trigger string) (CycleLaunch, error) {
+		if trigger == releaseOnlyTrigger {
+			return launchReleaseOnly(executable, workspace)
+		}
 		l, err := launchCycle(executable, signalWait, workspace, trigger)
 		var ce *cycleChildExit
 		if errors.As(err, &ce) && strings.Contains(ce.stderr, cycleLockedMarker) {
@@ -219,6 +222,25 @@ func launchCycle(executable func() (string, error), signalWait time.Duration, wo
 	}
 }
 
+// launchReleaseOnly は、自分と同じ実行ファイルの `op exec` を切り離して起動する（承認済みの release の実行だけ。取り込み・分類・計画・委譲はしない）。
+// 終わりは待たない。
+func launchReleaseOnly(executable func() (string, error), workspacePath string) (CycleLaunch, error) {
+	exe, err := executable()
+	if err != nil {
+		return CycleLaunch{}, fmt.Errorf("release の実行を起動できない: %w", err)
+	}
+	cmd := exec.Command(exe, "op", "exec", "--workspace", workspacePath)
+	cmd.Dir = workspacePath
+	cmd.Env = envWithoutChatMark(os.Environ())
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	// 標準出力・標準エラーは /dev/null のまま（親が先に終わっても、子が SIGPIPE で release の途中に死なない）。
+	if err := cmd.Start(); err != nil {
+		return CycleLaunch{}, fmt.Errorf("release の実行を起動できない: %w", err)
+	}
+	go func() { _ = cmd.Wait() }()
+	return CycleLaunch{Started: true}, nil
+}
+
 // StartCycleAfterOperation は、操作（approve・reject・answer など）が成立した後に、サイクルを始めるかを決めて、始める。
 // 操作が成立していないときは呼ばない（本人確認の失敗・版の食い違いのときは、呼び出し側が呼ばない）。
 // 理由の決め方: noCycle（--no-cycle）か宣言の auto_cycle が偽なら disabled、生きている排他があれば already_running
@@ -230,11 +252,57 @@ func StartCycleAfterOperation(ctx context.Context, st *core.Store, trigger strin
 }
 
 func decideAndStartCycle(ctx context.Context, st *core.Store, trigger string, noCycle bool, start CycleStarter) core.CycleStartReason {
+	if trigger == core.CycleTriggerApprove {
+		d := decideApproveStart(ctx, st, noCycle)
+		return startApproveDecision(st.Workspace(), d, start)
+	}
 	reason := decideCycleStart(ctx, st, noCycle)
 	if reason != core.CycleStartStarted {
 		return reason
 	}
 	return startDecidedCycle(st.Workspace(), trigger, start)
+}
+
+// releaseOnlyTrigger は CycleStarter へ「サイクルではなく、承認済みの release だけを流す（`op exec`）」を頼むための印
+// （サイクルの記録の trigger ではない）。
+const releaseOnlyTrigger = "release_only"
+
+// approveDecision は承認の後の判定。releaseOnly が真なら、サイクルは始めず（reason は disabled のまま）、承認済みの release だけを流す。
+type approveDecision struct {
+	reason      core.CycleStartReason
+	releaseOnly bool
+}
+
+// decideApproveStart は承認の後の判定（子は起動しない）。サイクルを自動で始めない宣言（auto_cycle が偽）のときは、
+// 承認済みで未実行の release があれば、release だけを流す。--no-cycle のときは何も始めない。
+func decideApproveStart(ctx context.Context, st *core.Store, noCycle bool) approveDecision {
+	d := approveDecision{reason: decideCycleStart(ctx, st, noCycle)}
+	if d.reason != core.CycleStartDisabled || noCycle {
+		return d
+	}
+	agent, err := core.CheckDeclarations(st.Workspace())
+	if err != nil {
+		return d
+	}
+	if ok, err := st.CheckReleaseOnlyStart(ctx, agent); err == nil && ok {
+		d.releaseOnly = true
+	}
+	return d
+}
+
+// startApproveDecision は decideApproveStart の判定を実行する。release だけを流す場合も、返す reason は disabled のまま
+// （サイクルは始めていない）。流す処理を起動できなくても、承認の結果には影響しない。
+func startApproveDecision(workspace string, d approveDecision, start CycleStarter) core.CycleStartReason {
+	if d.releaseOnly {
+		if start != nil {
+			_, _ = start(workspace, releaseOnlyTrigger)
+		}
+		return d.reason
+	}
+	if d.reason != core.CycleStartStarted {
+		return d.reason
+	}
+	return startDecidedCycle(workspace, core.CycleTriggerApprove, start)
 }
 
 // decideCycleStart は、始めるかどうかの判定だけを行う（子は起動しない）。始めてよいときは started を返す。

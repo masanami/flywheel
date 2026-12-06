@@ -91,6 +91,7 @@ const usageText = `flywheel - flywheel の core を操作する CLI
 
 approve・reject・answer・budget・ingest <指定>・followup promote は、成立した後に、いま始められるものがあればサイクルを 1 回始める
 （--no-cycle か宣言の auto_cycle が偽なら始めない。結果は --json のキー cycle の started と reason）。
+approve は、宣言の auto_cycle が偽でも、承認済みで未実行の release があれば、サイクルは始めずに release だけを流す（取り込み・分類・計画・委譲は動かさない。--no-cycle なら流さない）。
 
 --relayed は、人間と会話しているエージェントが会話で受けた操作を記録する口（端末での確認は行わない。
 --session は会話の識別、--quote は発言の要旨で、どちらも必須）。
