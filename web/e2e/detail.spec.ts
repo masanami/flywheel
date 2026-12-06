@@ -246,6 +246,41 @@ test("通常 URL と plan URL で同じ画面を開き、plan は末尾を開く
   await expect(page.getByTestId("plan-body")).toHaveCount(0);
 });
 
+test("#1571: 課題の詳細の「関係」の節に、目標・前提の課題・この課題を待つ課題が出て、押すとその課題の詳細へ移る", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/challenges/C-28");
+  const rel = page.getByTestId("detail-relation");
+  await expect(rel).toBeVisible();
+  await expect(rel.getByRole("heading", { name: /関係/ })).toContainText(
+    "外部の依存を減らす",
+  );
+  await expect(
+    rel.getByTestId("relation-before").getByRole("link"),
+  ).toContainText("ビルドの高速化");
+  await expect(rel.getByTestId("relation-self")).toContainText("C-28");
+  await rel.getByTestId("relation-after").getByRole("link").click();
+  await expect(page.getByTestId("challenge-detail")).toBeVisible();
+  expect(page.url()).toContain("/challenges/C-20");
+});
+
+test("#1571: 目標も前提も待つ課題も無い課題の詳細では、「関係」の節を出さない", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/challenges/C-5");
+  await expect(page.getByTestId("challenge-detail")).toBeVisible();
+  await expect(page.getByTestId("detail-relation")).toHaveCount(0);
+});
+
+test("#1571: 幅 360px で、「関係」の節はページ全体を横にスクロールさせない", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/#/a/alpha/challenges/C-28");
+  await expect(page.getByTestId("detail-relation")).toBeVisible();
+  expect(await pageOverflows(page)).toBe(false);
+});
+
 // タスクの行の ▼ とフローの図（偽の API の C-28。T-43 は ticket-light で修正へ戻った回あり、
 // T-44 は ticket でレビュー⇄指摘対応、T-45 は表に無いフロー、T-46 は steps が 0 件、T-40 などは委譲の記録なし）
 const row = (page: Page, id: string) =>

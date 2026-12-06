@@ -150,6 +150,15 @@ export function alphaTree(): TreeResponse {
       {
         budget_usd: 50,
         cost_usd: 18,
+        dependencies: [
+          {
+            challenge_id: "C-5",
+            satisfied: false,
+            status: "in_progress",
+            status_label: "進行中",
+            title: "ビルドの高速化",
+          },
+        ],
         next_human_actions: ["approve_completion"],
         tasks_done: 3,
         tasks_total: 8,

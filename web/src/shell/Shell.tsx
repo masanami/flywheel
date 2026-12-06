@@ -88,10 +88,25 @@ export function Shell({ live }: { live: LiveState }) {
       : agent && agent.state === "ok"
         ? agent
         : undefined;
-  const openAndFocus = useCallback(() => {
-    setChatOpen(true);
-    setFocusRequest((n) => n + 1);
-  }, []);
+  const chatAgentName = chatAgent?.name;
+  const openAndFocus = useCallback(
+    (draft?: string) => {
+      if (draft && chatAgentName) {
+        setDrafts((previous) => {
+          const current = previous.get(chatAgentName) ?? "";
+          if (current.endsWith(draft)) return previous;
+          const value =
+            current === "" || current.endsWith("\n")
+              ? current + draft
+              : `${current}\n${draft}`;
+          return new Map(previous).set(chatAgentName, value);
+        });
+      }
+      setChatOpen(true);
+      setFocusRequest((n) => n + 1);
+    },
+    [chatAgentName],
+  );
   const reportTask = useCallback(
     (taskId: string | null, title: string | null) =>
       setTaskTitle(
