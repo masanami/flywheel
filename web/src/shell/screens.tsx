@@ -1,12 +1,9 @@
 import type { ComponentType } from "react";
 import { ChallengesScreen } from "../challenges/ChallengesScreen.tsx";
-import {
-  CYCLE_STATES,
-  CYCLE_STATE_LABELS,
-  type CycleState,
-} from "../labels.ts";
+import { CYCLE_STATES, type CycleState } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { NowScreen } from "../now/NowScreen.tsx";
+import { CYCLE_STATE_LABELS } from "../screens/shell/words.ts";
 import { type AgentScreen, type Route, hrefOf } from "./route.ts";
 
 export type ScreenProps = {
