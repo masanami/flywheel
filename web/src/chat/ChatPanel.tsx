@@ -81,6 +81,11 @@ export interface Viewing {
 }
 
 /** 送信ショートカットの修飾キーが Cmd（macOS 系）か Ctrl か。 */
+// 対話の欄の入力欄で候補に出すコマンド。実測（Claude Code 2.1.336）で、欄の発言は見出しに包まれて
+// 先頭が「/」にならないため /compact は効かず、候補は /clear だけ。
+const CLEAR_COMMAND = "/clear";
+const COMMANDS = [{ name: CLEAR_COMMAND, hint: "会話を消して新しく始める" }];
+
 export function isMacLike(): boolean {
   const nav = globalThis.navigator;
   if (!nav) return false;
@@ -432,6 +437,11 @@ export function ChatPanel({
     }
   };
 
+  // 入力欄の先頭が「/」で、空白を含まず候補の頭と合うときだけ候補を出す。
+  const commands = /^\/\S*$/.test(text)
+    ? COMMANDS.filter((c) => c.name !== text && c.name.startsWith(text))
+    : [];
+
   const send = () => {
     const t = text.trim();
     if (
@@ -442,6 +452,15 @@ export function ChatPanel({
       result.state === "loading"
     )
       return;
+    if (t === CLEAR_COMMAND) {
+      // /clear は発言として送らず「新しい会話」に写す（会話の識別をストアが持つため）。
+      setListOpen(false);
+      void run(async () => {
+        await api.chatNew(agentName);
+        updateText((cur) => (cur.trim() === t ? "" : cur));
+      });
+      return;
+    }
     const req: ChatPostRequest = { text: t };
     const v = postViewing(viewing);
     if (v !== undefined) req.viewing = v;
@@ -627,6 +646,24 @@ export function ChatPanel({
           send();
         }}
       >
+        {commands.length > 0 ? (
+          <ul className="chat-commands" aria-label="コマンドの候補">
+            {commands.map((c) => (
+              <li key={c.name}>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    updateText(() => c.name);
+                    input.current?.focus();
+                  }}
+                >
+                  <code>{c.name}</code> {c.hint}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <textarea
           ref={input}
           aria-label="オーケストレーターへの文"

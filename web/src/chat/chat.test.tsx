@@ -331,6 +331,40 @@ it("AC-59: 「新しい会話」を押すと、chat/new が呼ばれ、欄のや
   expect(panel().queryByText("前")).toBeNull();
 });
 
+it("入力欄の先頭の「/」でコマンドの候補（/clear だけ）が出て、選ぶと入力欄に入る", async () => {
+  await open();
+  fireEvent.change(input(), { target: { value: "/" } });
+  const list = await panel().findByRole("list", { name: "コマンドの候補" });
+  const options = within(list).getAllByRole("button");
+  expect(options).toHaveLength(1);
+  expect(options[0]).toHaveTextContent("/clear");
+  expect(options[0]).toHaveTextContent("会話を消して新しく始める");
+  expect(panel().queryByText("/compact")).toBeNull();
+  fireEvent.click(options[0] as HTMLElement);
+  expect(input()).toHaveValue("/clear");
+  expect(panel().queryByRole("list", { name: "コマンドの候補" })).toBeNull();
+});
+
+it("先頭が「/」でない文や、文の途中の「/」では候補を出さない", async () => {
+  await open();
+  fireEvent.change(input(), { target: { value: "a /" } });
+  expect(panel().queryByRole("list", { name: "コマンドの候補" })).toBeNull();
+  fireEvent.change(input(), { target: { value: "/xyz" } });
+  expect(panel().queryByRole("list", { name: "コマンドの候補" })).toBeNull();
+});
+
+it("「/clear」を送ると発言としては送らず、chat/new が呼ばれて入力欄が空になる", async () => {
+  chatBody = chatOf({ messages: [msg({ id: 1, role: "owner", body: "前" })] });
+  await open();
+  await panel().findByText("前");
+  fireEvent.change(input(), { target: { value: "/clear" } });
+  fireEvent.click(panel().getByRole("button", { name: "送る" }));
+  await waitFor(() => expect(calls).toEqual(["new"]));
+  expect(sendBodies).toHaveLength(0);
+  await waitFor(() => expect(input()).toHaveValue(""));
+  expect(panel().queryByText("前")).toBeNull();
+});
+
 it("AC-154: その会話の費用が $0.42 の形で出る（小数 2 桁）", async () => {
   chatBody = chatOf({ cost_usd: 0.42, messages: [msg({ id: 1 })] });
   await open();

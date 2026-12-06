@@ -107,3 +107,68 @@ func TestGoalCommands_RejectUnverifiedAndBadUsage(t *testing.T) {
 		t.Errorf("goals = %d, want 1", n)
 	}
 }
+
+func TestGoalCommands_AttachDetachViaRelayedAndShowReadsTheGoals(t *testing.T) {
+	t.Parallel()
+	ws := initializedWorkspace(t)
+	cid := createForCase(t, ws)
+	runJSON(t, ws, append([]string{"goal", "add", "--statement", "依存を減らす"}, relayedGoalFlags...)...)
+	runJSON(t, ws, append([]string{"goal", "add", "--statement", "やめる目標"}, relayedGoalFlags...)...)
+	doc := runJSON(t, ws, append([]string{"goal", "link", cid, "G-1"}, relayedGoalFlags...)...)
+	if doc["attached"] != true || doc["challenge_id"] != cid || doc["goal_id"] != "G-1" {
+		t.Errorf("attach output = %v", doc)
+	}
+	// 付けた後に取り下げた目標のつながりは残り、show に出る。
+	runJSON(t, ws, append([]string{"goal", "link", cid, "G-2"}, relayedGoalFlags...)...)
+	runJSON(t, ws, append([]string{"goal", "withdraw", "G-2", "--reason", "不要"}, relayedGoalFlags...)...)
+	goals := runJSON(t, ws, "show", cid)["goals"].([]any)
+	if len(goals) != 2 || goals[0].(map[string]any)["id"] != "G-1" || goals[1].(map[string]any)["status"] != "withdrawn" {
+		t.Errorf("show goals = %v", goals)
+	}
+	if doc := runJSON(t, ws, append([]string{"goal", "unlink", cid, "G-1"}, relayedGoalFlags...)...); doc["attached"] != false {
+		t.Errorf("detach output = %v", doc)
+	}
+	if goals := runJSON(t, ws, "show", cid)["goals"].([]any); len(goals) != 1 {
+		t.Errorf("show goals after detach = %v", goals)
+	}
+	// 作業ログ（課題の log）に、オーナーの発言つきで残る。
+	raw, _ := json.Marshal(runJSON(t, ws, "log", cid))
+	for _, want := range []string{"goal_attach", "goal_detach", "オーナーの発言"} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("log lacks %q", want)
+		}
+	}
+}
+
+func TestGoalCommands_AttachRejectsWithdrawnGoalAndUnverifiedCalls(t *testing.T) {
+	t.Parallel()
+	ws := initializedWorkspace(t)
+	cid := createForCase(t, ws)
+	runJSON(t, ws, append([]string{"goal", "add", "--statement", "x"}, relayedGoalFlags...)...)
+	runJSON(t, ws, append([]string{"goal", "withdraw", "G-1", "--reason", "r"}, relayedGoalFlags...)...)
+	runJSON(t, ws, append([]string{"goal", "add", "--statement", "y"}, relayedGoalFlags...)...)
+	for name, tc := range map[string]struct {
+		args []string
+		code string
+	}{
+		"withdrawn goal":              {append([]string{"goal", "link", cid, "G-1"}, relayedGoalFlags...), "validation_failed"},
+		"missing goal":                {append([]string{"goal", "link", cid, "G-9"}, relayedGoalFlags...), "not_found"},
+		"missing challenge":           {append([]string{"goal", "link", "C-99", "G-1"}, relayedGoalFlags...), "not_found"},
+		"no --relayed or terminal":    {[]string{"goal", "link", cid, "G-2"}, "tty_required"},
+		"blank quote":                 {[]string{"goal", "link", cid, "G-2", "--relayed", "--session", "s", "--quote", " "}, "usage_error"},
+		"blank session":               {[]string{"goal", "unlink", cid, "G-2", "--relayed", "--session", " ", "--quote", "q"}, "usage_error"},
+		"only the challenge is given": {append([]string{"goal", "link", cid}, relayedGoalFlags...), "usage_error"},
+	} {
+		code, _, stderr := goalRun(t, ws, tc.args...)
+		if code == 0 {
+			t.Errorf("%s: exit 0, want failure", name)
+			continue
+		}
+		if got := goalErrCode(t, stderr); got != tc.code {
+			t.Errorf("%s: error code = %q, want %q", name, got, tc.code)
+		}
+	}
+	if goals := runJSON(t, ws, "show", cid)["goals"].([]any); len(goals) != 0 {
+		t.Errorf("rejected calls wrote links: %v", goals)
+	}
+}

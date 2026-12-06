@@ -129,6 +129,8 @@ const (
 	actionGoalAdd               attestedAction = "goal_add"
 	actionGoalEdit              attestedAction = "goal_edit"
 	actionGoalWithdraw          attestedAction = "goal_withdraw"
+	actionGoalAttach            attestedAction = "goal_attach"
+	actionGoalDetach            attestedAction = "goal_detach"
 )
 
 // actionForTransition は本人確認つきの遷移（遷移表の RequiresVerification）の
