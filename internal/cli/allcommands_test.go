@@ -198,6 +198,9 @@ var allCommandSuccessCases = map[string]commandSuccessCase{
 	"log": {setup: func(t *testing.T, ws string) []string {
 		return []string{"log", createForCase(t, ws)}
 	}},
+	"settings set": {needsTTY: true, setup: func(_ *testing.T, _ string) []string {
+		return []string{"settings", "set", "--auto-cycle", "off"}
+	}},
 	"goal list": {setup: func(t *testing.T, ws string) []string {
 		runJSON(t, ws, "goal", "add", "--relayed", "--session", "s", "--quote", "q", "--statement", "目標")
 		return []string{"goal", "list", "--status", "all"}
@@ -456,8 +459,11 @@ func requireJSONErrorEnvelope(t *testing.T, args []string, wantExit int, wantCod
 // confirmTargetFor は本人確認つきコマンドの成功経路で打ち込む確認の文字列。多くは引数列の len(Path) 番目の ID で、
 // 足す時点で ID が無い goal add だけは、固定の対象（core.GoalAddAttestationTarget）を打つ。
 func confirmTargetFor(name string, args []string) string {
-	if name == "goal add" {
+	switch name {
+	case "goal add":
 		return "goal"
+	case "settings set":
+		return "settings" // core.SettingsAttestationTarget
 	}
 	return args[len(strings.Fields(name))]
 }
@@ -604,6 +610,7 @@ var runLevelUsageErrorCases = [][]string{
 	{"op", "exec", "OP-1", "--challenge", "C-1"},                              // --challenge と <OP-ID> の同時指定
 	{"show", "OP-1", "--plan"},                                                // --plan は課題の ID だけで使える
 	{"followup", "done", "F-1", "F-1", "--note", "n"},                         // 同じ ID を 2 度指定した（drop も同じ関数。S2b）
+	{"settings", "set"},                                                       // 変える欄が 1 つも無い
 	{"goal", "list", "--status", "bogus"},                                     // --status が active・withdrawn・all のいずれでもない
 	{"goal", "edit", "G-1"},                                                   // 直す項目が 1 つも無い
 	{"goal", "edit", "G-1", "--due", "2027-01-01", "--clear-due"},             // --due と --clear-due の同時指定

@@ -21,6 +21,9 @@ const (
 
 // eventsConfig は server の内部設定（SSE の時間と、カードの導出に使う現在時刻）。テストが差し替える。
 type eventsConfig struct {
+	// workspaceGit は設定の書き換えをコミットする口を返す（newServer が Server の値を読む関数を入れる）。
+	workspaceGit func() core.WorkspaceGit
+
 	watchInterval     time.Duration
 	keepAliveInterval time.Duration
 	// now はカードの導出に使う現在時刻（既定は time.Now。テストが固定する）。

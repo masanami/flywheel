@@ -490,6 +490,13 @@ func defaultCommands() []Command {
 			Run: runFollowupPromote,
 		},
 		{
+			// agent.json の許可した欄を書き換える。本人確認つき（端末か --relayed）。
+			Path:          []string{"settings", "set"},
+			RequiresStore: true,
+			Flags:         append([]flagDef{{Name: "auto-cycle", HasValue: true}, {Name: "cycle-budget-usd", HasValue: true}, {Name: "max-run-budget-usd", HasValue: true}}, relayedFlags()...),
+			Run:           runSettingsSet,
+		},
+		{
 			// 目標の一覧（読み取りだけ。既定は active）。
 			Path:          []string{"goal", "list"},
 			RequiresStore: true,

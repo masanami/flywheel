@@ -190,9 +190,22 @@ func LoadAgentDeclaration(base string) (*AgentDeclaration, error) {
 		return nil, fmt.Errorf("%w: read %s: %w", ErrConfigInvalid, path, err)
 	}
 
+	decl, err := checkAgentDeclaration(data)
+	if err != nil {
+		if errors.Is(err, ErrConfigInvalid) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("%w: parse %s: %w", ErrConfigInvalid, path, err)
+	}
+	return decl, nil
+}
+
+// checkAgentDeclaration は中身を解釈して検査する（読み込みと、書き換える前の検査が同じ規則を使う）。
+// 解釈の失敗はそのまま、検査の失敗は ErrConfigInvalid で返す。
+func checkAgentDeclaration(data []byte) (*AgentDeclaration, error) {
 	decl, err := parseAgentDeclaration(data)
 	if err != nil {
-		return nil, fmt.Errorf("%w: parse %s: %w", ErrConfigInvalid, path, err)
+		return nil, err
 	}
 	if err := decl.validate(); err != nil {
 		return nil, err

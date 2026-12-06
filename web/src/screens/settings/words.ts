@@ -2,9 +2,25 @@
 
 export const SETTINGS_TITLE = "設定";
 export const SETTINGS_LEAD =
-  "いま効いている設定です。表示だけで、ここでは変えられません。";
-export const SETTINGS_CHANGE_GUIDE = "当面は右の対話の欄で伝えてください。";
-export const SETTINGS_CHANGE_EXAMPLE = "例:「サイクルの上限を 100 USD にして」";
+  "いま効いている設定です。費用の上限（サイクル 1 回・1 回の実行）と、自動でサイクルを始めるかは、ここで変えられます。";
+export const SETTINGS_CHANGE_GUIDE =
+  "ほかの設定は右の対話の欄で伝えてください。";
+export const SETTINGS_CHANGE_EXAMPLE =
+  "例:「大きさ S の実装の枠を 20 USD にして」";
+
+export const EDIT_LABEL = "編集";
+export const SAVE_LABEL = "保存";
+export const CANCEL_LABEL = "キャンセル";
+export const RELOAD_LABEL = "読み直す";
+export const EDIT_EFFECT_NOTE =
+  "保存した値は、次に設定を読んだ時点（承認の後の判定・次のサイクル）から効きます。走っているサイクルは、前の値のまま終わります。";
+export const AMOUNT_INVALID_TEXT = "上限は 0 より大きい数にしてください。";
+export const CONFLICT_TEXT =
+  "ほかの経路で設定が先に変わっています。読み直してから、もう一度変えてください。";
+export const SAVED_TEXT = "保存しました。";
+export const COMMIT_FAILED_TEXT = "保存しましたが、コミットできなかった";
+export const COMMIT_IGNORED_TEXT =
+  "保存しました（Git の除外の対象なので、コミットしていません）。";
 
 export const REPOS_HEADING = "リポジトリと役割";
 export const REPOS_HELP =

@@ -119,7 +119,7 @@ test("#1604: 本物の serve で、課題の詳細は、詳細の API だけで�
   expect(approvalRequests).toEqual([]);
 });
 
-test("#1560: 本物の serve で、設定の画面に、いま効いている設定が出て、編集の部品は無く、対話の欄で伝える案内がある", async ({
+test("#1560: 本物の serve で、設定の画面に、いま効いている設定が出て、編集は 3 欄だけで、ほかは対話の欄の案内がある", async ({
   page,
   request,
 }) => {
@@ -133,17 +133,67 @@ test("#1560: 本物の serve で、設定の画面に、いま効いている設
     "max_run_budget",
     "repos",
     "size_budgets",
+    "version",
   ]);
   await page.goto(`/#/a/${AGENT}/settings`);
   await expect(page.getByRole("heading", { name: "設定" })).toBeVisible();
   await expect(page.getByTestId("settings-cost")).toContainText("USD");
   await expect(page.getByTestId("settings-auto-cycle")).toBeVisible();
   await expect(page.getByTestId("settings-guide")).toContainText(
-    "当面は右の対話の欄で伝えてください。",
+    "ほかの設定は右の対話の欄で伝えてください。",
   );
   const screen = page.getByTestId("settings-screen");
-  await expect(screen.getByRole("button")).toHaveCount(0);
+  await expect(screen.getByRole("button", { name: "編集" })).toHaveCount(2);
   await expect(screen.locator("input, select, textarea")).toHaveCount(0);
+});
+
+test("#1581: 本物の serve で、設定の保存が API の読み取りに反映され、0 の上限は断られ、別の経路で先に変わっていれば上書きしない", async ({
+  page,
+}) => {
+  const api = `${process.env[BASE_URL_ENV]}/api/v1/workspaces/${AGENT}/settings`;
+  const read = async () =>
+    (await (await page.request.get(api)).json()) as {
+      cycle_budget: { usd: number };
+      max_run_budget: { usd: number };
+      version: string;
+    };
+  await page.goto(`/#/a/${AGENT}/settings`);
+  const budgets = page.getByTestId("settings-block-budgets");
+  const input = page.getByLabel("サイクル 1 回の上限（USD）");
+
+  await budgets.getByRole("button", { name: "編集" }).click();
+  await input.fill("0");
+  await budgets.getByRole("button", { name: "保存" }).click();
+  await expect(page.getByTestId("settings-error")).toContainText(
+    "0 より大きい数",
+  );
+
+  await input.fill("123");
+  await budgets.getByRole("button", { name: "保存" }).click();
+  await expect(page.getByTestId("settings-notice")).toContainText(
+    "保存しました",
+  );
+  expect((await read()).cycle_budget.usd).toBe(123);
+
+  // 画面が編集を始めた後に、別の経路（同じ API）で先に変える。
+  await expect(page.getByTestId("settings-cost")).toContainText("123 USD");
+  await budgets.getByRole("button", { name: "編集" }).click();
+  const token = await page
+    .locator('meta[name="flywheel-csrf"]')
+    .getAttribute("content");
+  const other = await page.request.post(api, {
+    headers: { "X-Flywheel-CSRF": token ?? "" },
+    data: {
+      max_run_budget_usd: 45,
+      expected_version: (await read()).version,
+    },
+  });
+  expect(other.status()).toBe(200);
+  await input.fill("999");
+  await budgets.getByRole("button", { name: "保存" }).click();
+  await expect(page.getByTestId("settings-error")).toContainText("読み直して");
+  const now = await read();
+  expect([now.cycle_budget.usd, now.max_run_budget.usd]).toEqual([123, 45]);
 });
 
 test("#1551: 本物の serve のあなた待ちに計画・問いが出て、件数と行き先が一致する", async ({

@@ -3,8 +3,6 @@ package core
 import (
 	"encoding/json"
 	"errors"
-	"io/fs"
-	"os"
 	"strings"
 )
 
@@ -47,6 +45,8 @@ type WorkspaceSettings struct {
 	SizeBudgets         []SettingsSizeBudget
 	AutoCycle           bool
 	AutoCycleDefault    bool
+	// Version は読んだときの agent.json の中身の版。書き換え（UpdateSettings）に添える。
+	Version string
 }
 
 // SettingsDeclarationFile は設定の読み出しに失敗した宣言のファイル名を持つエラー。Err は errors.Is で
@@ -80,14 +80,15 @@ func (s *Store) ReadSettings() (WorkspaceSettings, error) {
 	if err != nil && !errors.Is(err, ErrConfigNotFound) {
 		return out, &SettingsDeclarationFile{File: "sources.json", Err: err}
 	}
-	agent, err := LoadAgentDeclaration(base)
+	data, exists, agent, err := readAgentFile(base)
 	if err != nil {
 		return out, &SettingsDeclarationFile{File: "agent.json", Err: err}
 	}
-	declared, err := agentDeclaredKeys(base)
+	declared, err := agentDeclaredKeys(data, exists)
 	if err != nil {
 		return out, &SettingsDeclarationFile{File: "agent.json", Err: err}
 	}
+	out.Version = settingsVersion(data, exists)
 
 	out.Repos = settingsRepos(conns, srcs)
 
@@ -137,17 +138,13 @@ type agentKeys struct {
 	sizes map[string]map[string]bool
 }
 
-// agentDeclaredKeys は agent.json が書いているキー（最上位と、size_budgets_usd の大きさごとの impl・review）を返す。
-// 書いていない値は「既定」と表示するために使う。ファイルが無ければ全部書いていない。読み込みの検証は
-// LoadAgentDeclaration が済ませているので、ここでは形の確認だけをする。
-func agentDeclaredKeys(base string) (agentKeys, error) {
+// agentDeclaredKeys は agent.json の中身 data が書いているキー（最上位と、size_budgets_usd の大きさごとの impl・review）
+// を返す。書いていない値は「既定」と表示するために使う。ファイルが無ければ全部書いていない。読み込みの検証は
+// readAgentFile が済ませているので、ここでは形の確認だけをする。
+func agentDeclaredKeys(data []byte, exists bool) (agentKeys, error) {
 	keys := agentKeys{top: map[string]bool{}, sizes: map[string]map[string]bool{}}
-	data, err := os.ReadFile(agentFilePath(base))
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return keys, nil
-		}
-		return keys, err
+	if !exists {
+		return keys, nil
 	}
 	raw, err := decodeStrictJSONObject(data)
 	if err != nil {

@@ -41,6 +41,8 @@ var roots = []reflect.Type{
 	reflect.TypeOf(view.TreeResponse{}),
 	reflect.TypeOf(view.FollowupListResponse{}),
 	reflect.TypeOf(view.SettingsResponse{}),
+	reflect.TypeOf(view.SettingsUpdateRequest{}),
+	reflect.TypeOf(view.SettingsUpdateResponse{}),
 	reflect.TypeOf(view.PrioritiesResponse{}),
 	reflect.TypeOf(view.ChatResponse{}),
 	reflect.TypeOf(view.ChatRuntimeInfo{}),

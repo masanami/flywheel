@@ -38,6 +38,7 @@ func loadJSONContract(_ *testing.T) jsonContract {
 			"followup list":      {contractKeys("followups")},
 			"followup promote":   {contractKeys("challenge destination followup new_challenge_reason task_addition_id")},
 			"goal add":           {contractKeys("goal")},
+			"settings set":       {contractKeys("changed commit version")},
 			"goal link":          {contractKeys("attached challenge_id goal_id")},
 			"goal unlink":        {contractKeys("attached challenge_id goal_id")},
 			"goal edit":          {contractKeys("goal")},
