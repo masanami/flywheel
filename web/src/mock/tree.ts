@@ -234,10 +234,59 @@ const followup = (id: string, status: string, title: string): Followup => ({
   updated_at: "2026-11-01T00:00:00.000Z",
 });
 
+// 完了して、完了の検証の記録（verdict・reason）を持つ偽のタスク。
+function doneTask(
+  id: string,
+  title: string,
+  verdict: string,
+  reason: string,
+  spent: number,
+): Task {
+  return {
+    activity: null,
+    added: null,
+    covers: [],
+    lands_spec: false,
+    taken_over: false,
+    flow_reason: null,
+    planned_flow: null,
+    budget_impl_usd: 8,
+    budget_review_usd: 2,
+    artifacts: [],
+    delegate: null,
+    facts: {},
+    landing: null,
+    verification: { at: "2026-11-01T04:00:00.000Z", reason, verdict },
+    body: "",
+    depends_on: [],
+    done_criteria: "",
+    id,
+    non_goals: [],
+    operation: "",
+    plan_version: 1,
+    repo: "",
+    source_key: null,
+    spent_usd: spent,
+    status: "done",
+    title,
+  };
+}
+
 export function alphaDetailExtras(id: string): Extras {
   // C-7（完了確認待ち）は、反映先宛ての通したコンフリクトの解消を 1 件持つ（完了承認画面の区画の確認用）。
   if (id === "C-7") {
     return {
+      // 完了の検証の判定と理由を持つタスク（完了確認の本文の確認用。どちらも「満たした」）。
+      tasks: [
+        doneTask(
+          "T-71",
+          "丸めの計算を直す",
+          "met",
+          "請求書と全件一致した",
+          3.2,
+        ),
+        doneTask("T-72", "突合コマンドを足す", "met", "差分は 0 件だった", 1.8),
+      ],
       conflict_fixes: [
         {
           at: "2026-11-02T03:00:00.000Z",

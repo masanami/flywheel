@@ -1,0 +1,42 @@
+import type { Approval, ApprovalSummary, Task } from "../api/types.gen.ts";
+
+export const NOT_AWAITING_COMPLETION_TEXT =
+  "この課題は、完了確認待ちではありません。";
+export const OPEN_LABEL = "開く";
+export const CLOSE_LABEL = "閉じる";
+export const NO_MERGE_TEXT = "main マージはありません";
+export const HEAD_UNREADABLE_TEXT = "先頭を読めません";
+export const RECOMMEND_APPROVE = "承認";
+export const RECOMMEND_CHECK = "詳細を確かめる";
+export const HEAD_MOVED_TEXT = "先頭が動いたため確かめ直しました";
+
+// PR の参照（URL か refs/pull/<番号>/head）から PR の番号を取る。取れなければ null。
+export function prNumberOf(ref: string | null): string | null {
+  const m = ref?.match(/\/pull\/(\d+)/);
+  return m?.[1] ?? null;
+}
+
+// 推奨は規則で作る（仮決め）。どのタスクの完了の検証も「満たす」なら承認、ほかは詳細を確かめる。
+export function recommendationOf(tasks: readonly Task[]): string {
+  return tasks.length > 0 &&
+    tasks.every((t) => t.verification?.verdict === "met")
+    ? RECOMMEND_APPROVE
+    : RECOMMEND_CHECK;
+}
+
+// 承認の後に先頭が動いて完了から検証中へ戻り、もう一度完了確認に出たか。
+// 置き換えられた前の完了確認の理由（approval.superseded_reason）で見分ける（API の形は変えない）。
+export function headMoved(
+  approvals: readonly Approval[],
+  summary: Pick<ApprovalSummary, "kind">,
+): boolean {
+  return (
+    summary.kind === "completion" &&
+    approvals.some(
+      (a) =>
+        a.superseded_at !== null &&
+        (a.superseded_reason === "content_changed" ||
+          a.superseded_reason === "undeterminable"),
+    )
+  );
+}

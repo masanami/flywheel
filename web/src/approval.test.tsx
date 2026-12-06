@@ -140,6 +140,8 @@ function setup(
   };
   f["/api/v1/workspaces/alpha/challenges/C-1"] = {
     approvals: [],
+    budget: { estimate_usd: null, limit_reason: null, limit_usd: null },
+    tasks: [],
     card: c,
     challenge: challenge(state),
     conflict_fixes: [],

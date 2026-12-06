@@ -1,5 +1,10 @@
 import { useState } from "react";
 import type { Hold, ShowCardResponse } from "../api/types.gen.ts";
+import {
+  ApprovedNote,
+  type ApprovedResult,
+  CompletionApproval,
+} from "../approve-completion/CompletionApproval.tsx";
 import { HOLD_KIND_PARENT_DIRECT, PARENT_DIRECT_HOLD_NOTE } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
@@ -90,7 +95,7 @@ export function showsSpecDraftHold(show: ShowCardResponse): boolean {
 }
 
 // あなたを待っているもの。next_human_actions ごとに出す。
-// 計画の承認は、この場で開いて承認・採用できる（完了確認は承認の画面へのリンク）。問いには選択肢のボタンか「対話の欄で答える」を出す。予算の増額などはターミナルのコマンドの案内を出す。
+// 計画の承認は、この場で開いて承認・採用できる。完了確認は、承認の画面へのリンクに加えて、同じ承認の部品をここに置く。問いには選択肢のボタンか「対話の欄で答える」を出す。予算の増額などはターミナルのコマンドの案内を出す。
 export function Waiting({
   live,
   show,
@@ -111,6 +116,7 @@ export function Waiting({
       .find((w) => w.name === agentName)
       ?.needs_human.challenges.find((c) => c.id === id)?.source ===
     PROPOSAL_SOURCE;
+  const [approved, setApproved] = useState<ApprovedResult | null>(null);
   const specDraft = show.challenge.spec_draft;
   const answerState = useHoldAnswer(agentName, id, reload);
   const actions = show.card.next_human_actions;
@@ -138,6 +144,7 @@ export function Waiting({
       data-testid="detail-waiting"
     >
       <h3>{WAITING_HEADING}</h3>
+      {approved ? <ApprovedNote result={approved} /> : null}
       {actions.length === 0 ? <p>{NO_WAITING_TEXT}</p> : null}
       {parentDirect ? (
         <p data-testid="parent-direct">{PARENT_DIRECT_HOLD_NOTE}</p>
@@ -177,6 +184,12 @@ export function Waiting({
                 >
                   完了確認の画面を開く
                 </a>
+                <CompletionApproval
+                  live={live}
+                  agentName={agentName}
+                  id={id}
+                  onApproved={setApproved}
+                />
               </>
             ) : null}
             {a === "answer_question"

@@ -1,0 +1,230 @@
+import { useState } from "react";
+import { api } from "../api/client.ts";
+import { isNotAwaitingError } from "../api/error.ts";
+import type {
+  ApprovalSummary,
+  ReleaseOnlyStart,
+  ShowCardResponse,
+} from "../api/types.gen.ts";
+import { COMPLETION_APPROVED_NOTE } from "../guidance.ts";
+import {
+  LOADING_TEXT,
+  OPERATION_KIND_LABELS,
+  VERDICT_LABELS,
+  label,
+} from "../labels.ts";
+import type { LiveState } from "../live/useLive.ts";
+import { DirectCompletionView } from "../parts/DirectCompletionView.tsx";
+import { PairsView } from "../parts/StagesDetail.tsx";
+import { safeHref } from "../safeHref.ts";
+import { CycleStartLine } from "../shell/CycleStartLine.tsx";
+import { ReleaseOnlyLine } from "../shell/ReleaseOnlyLine.tsx";
+import { useScreenData } from "../shell/useScreenData.ts";
+import { usd } from "../usd.ts";
+import { CompletionApproveControl } from "./CompletionApproveControl.tsx";
+import {
+  HEAD_MOVED_TEXT,
+  HEAD_UNREADABLE_TEXT,
+  NOT_AWAITING_COMPLETION_TEXT,
+  NO_MERGE_TEXT,
+  headMoved,
+  prNumberOf,
+  recommendationOf,
+} from "./words.ts";
+
+interface Loaded {
+  approval: ApprovalSummary;
+  show: ShowCardResponse;
+}
+
+// 完了確認の本文と承認の操作。あなた待ちの行と課題の詳細の頭が同じ部品を使う。
+// 値は、いまの API（課題の詳細・承認の要約）にあるものだけ。承認の要約は GitHub を読むので、開いたときだけ読む
+// （この部品は、開いた行・詳細の頭だけが描画する）。値の無い項目は出さない。
+export interface ApprovedResult {
+  cycle: string;
+  releaseOnly?: ReleaseOnlyStart | null;
+}
+
+// 承認した結果の表示。承認の後は課題の状態が進んで行・承認の部品が外れるので、結果は外れない親が持ってこれで出す。
+export function ApprovedNote({ result }: { result: ApprovedResult }) {
+  return (
+    <div data-testid="completion-approved">
+      <output className="plan-approved-note">{COMPLETION_APPROVED_NOTE}</output>
+      <CycleStartLine reason={result.cycle} />
+      <ReleaseOnlyLine release={result.releaseOnly} />
+    </div>
+  );
+}
+
+export function CompletionApproval({
+  live,
+  agentName,
+  id,
+  onApproved,
+}: {
+  live: LiveState;
+  agentName: string;
+  id: string;
+  // 承認が通ったとき。結果は、部品が外れても残る親が持つ。
+  onApproved: (result: ApprovedResult) => void;
+}) {
+  const { result, reload } = useScreenData<Loaded>(
+    live,
+    agentName,
+    async () => {
+      const [a, show] = await Promise.all([
+        api.approvalSummary(agentName, id),
+        api.challenge(agentName, id),
+      ]);
+      return { approval: a.approval, show };
+    },
+    [id],
+  );
+  const [gone, setGone] = useState(false);
+
+  if (gone) return <p>{NOT_AWAITING_COMPLETION_TEXT}</p>;
+  if (result.state === "loading") return <p>{LOADING_TEXT}</p>;
+  if (result.state === "error") {
+    if (isNotAwaitingError(result.error))
+      return <p>{NOT_AWAITING_COMPLETION_TEXT}</p>;
+    return (
+      <p role="alert">
+        {result.error instanceof Error
+          ? result.error.message
+          : String(result.error)}
+      </p>
+    );
+  }
+  const { approval, show } = result.data;
+  if (approval.kind !== "completion")
+    return <p>{NOT_AWAITING_COMPLETION_TEXT}</p>;
+
+  const headline = show.card.headline?.trim() ?? "";
+  const verified = show.tasks.filter((t) => t.verification !== null);
+  const spent = approval.tasks.reduce((n, t) => n + t.spent_usd, 0);
+  const limit = show.budget.limit_usd;
+  return (
+    <div className="completion-approval" data-testid="completion-approval">
+      {headMoved(show.approvals, approval) && (
+        <p data-testid="completion-head-moved">{HEAD_MOVED_TEXT}</p>
+      )}
+      {headline !== "" && <p data-testid="completion-headline">{headline}</p>}
+      {approval.pairs.length > 0 && (
+        <section aria-label="期待する結果" data-testid="completion-expected">
+          <h4>期待する結果</h4>
+          <PairsView pairs={approval.pairs} />
+        </section>
+      )}
+      {verified.length > 0 && (
+        <section aria-label="完了の検証" data-testid="completion-verification">
+          <h4>完了の検証</h4>
+          <ul>
+            {verified.map((t) => (
+              <li key={t.id} data-task={t.id}>
+                {t.title}:{" "}
+                <b>{label(VERDICT_LABELS, t.verification?.verdict ?? "")}</b>
+                {t.verification?.reason ? `（${t.verification.reason}）` : ""}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {approval.direct_completion && (
+        <DirectCompletionView
+          completion={approval.direct_completion}
+          showNote
+        />
+      )}
+      <section aria-label="推奨" data-testid="completion-recommendation">
+        <h4>推奨</h4>
+        <p>{recommendationOf(show.tasks)}</p>
+      </section>
+      <section aria-label="承認の対象" data-testid="completion-targets">
+        <h4>承認の対象</h4>
+        {approval.releases.length === 0 ? (
+          <p data-testid="completion-no-merge">{NO_MERGE_TEXT}</p>
+        ) : (
+          <ul>
+            {approval.releases.map((r) => {
+              const pr = prNumberOf(r.ref);
+              const name = pr !== null ? `PR #${pr}` : (r.ref ?? r.summary);
+              const href = safeHref(r.ref);
+              const head =
+                r.head_sha !== null ? (
+                  <>
+                    最新のコミット <code>{r.head_sha}</code>
+                  </>
+                ) : (
+                  HEAD_UNREADABLE_TEXT
+                );
+              return (
+                <li key={r.id} data-release={r.id}>
+                  {r.approved_with_completion ? (
+                    <>
+                      承認すると{" "}
+                      {href ? (
+                        <a
+                          href={href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          {name}
+                        </a>
+                      ) : (
+                        name
+                      )}{" "}
+                      を main マージする（{head}）
+                    </>
+                  ) : (
+                    <>
+                      {name} は同時には承認されません
+                      {r.excluded_note ? `: ${r.excluded_note}` : ""}（{head}）
+                    </>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {approval.other_pending_operations.length > 0 && (
+          <>
+            <h5>同時には承認されない不可逆操作</h5>
+            <ul data-testid="completion-other-operations">
+              {approval.other_pending_operations.map((o) => (
+                <li key={o.id}>
+                  <b>{label(OPERATION_KIND_LABELS, o.kind)}</b>: {o.summary}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
+      {approval.conditions_after_release.length > 0 && (
+        <div data-testid="approval-conditions-after-release">
+          <h4>{approval.conditions_after_release_heading}</h4>
+          <ul>
+            {approval.conditions_after_release.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {(limit !== null || spent > 0) && (
+        <p data-testid="completion-budget">
+          使った額 {usd(spent)} USD
+          {limit !== null ? ` / 上限 ${usd(limit)} USD` : ""}
+        </p>
+      )}
+      <CompletionApproveControl
+        approval={approval}
+        agentName={agentName}
+        id={id}
+        reload={reload}
+        onApproved={(_title, cycle, releaseOnly) =>
+          onApproved({ cycle, releaseOnly })
+        }
+        onGone={() => setGone(true)}
+      />
+    </div>
+  );
+}

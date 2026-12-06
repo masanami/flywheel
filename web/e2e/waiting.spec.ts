@@ -89,9 +89,9 @@ test("#1551: 8種類の順、件数、複数の問いの経過時間と全行の
   await expect(rows).toHaveCount(9);
   const screen = page.getByTestId("waiting-screen");
   await expect(screen.locator("form, input, textarea, select")).toHaveCount(0);
-  // 行の中のボタンは、問いの行・計画の行・提案の行を開く「開く」と、スロットの行の 1 つだけ（開くまで承認・採用のボタンは無い）。
-  await expect(screen.getByRole("button", { name: "開く" })).toHaveCount(3);
-  await expect(screen.getByRole("button")).toHaveCount(4);
+  // 行の中のボタンは、問い・計画・提案・完了確認の行を開く「開く」の 4 つと、スロットの行の 1 つ（開くまで承認・採用のボタンは無い）。
+  await expect(screen.getByRole("button", { name: "開く" })).toHaveCount(4);
+  await expect(screen.getByRole("button")).toHaveCount(5);
   await expect(
     screen.getByRole("button", { name: /^(承認|採用)$/ }),
   ).toHaveCount(0);

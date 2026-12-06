@@ -1,15 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { api } from "../api/client.ts";
-import { ApiError, isNotAwaitingError } from "../api/error.ts";
+import { isNotAwaitingError } from "../api/error.ts";
 import type { ApprovalSummary, ReleaseOnlyStart } from "../api/types.gen.ts";
 import {
   APPROVAL_REJECT_NOTE,
   COMPLETION_APPROVED_NOTE,
-  COMPLETION_BUTTON_NOTE,
   COMPLETION_RELEASE_NOTE,
 } from "../guidance.ts";
 import {
-  BUTTON_LABELS,
   COMPLETION_CHECK_LABEL,
   LOADING_TEXT,
   OPERATION_KIND_LABELS,
@@ -18,7 +16,6 @@ import {
   RELEASE_HEAD_MISSING_TEXT,
   RELEASE_MERGE_IN_TEXT,
   RELEASE_NOT_APPROVED_TEXT,
-  RELOAD_TEXT,
   TASK_SPENT_LABEL,
   label,
 } from "../labels.ts";
@@ -32,15 +29,16 @@ import { ReleaseOnlyLine } from "../shell/ReleaseOnlyLine.tsx";
 import { hrefOf } from "../shell/route.ts";
 import { type ScreenData, useScreenData } from "../shell/useScreenData.ts";
 import { usd } from "../usd.ts";
+import { CompletionApproveControl } from "./CompletionApproveControl.tsx";
 
-export const NOT_AWAITING_COMPLETION_TEXT =
-  "この課題は、完了確認待ちではありません。";
+import { NOT_AWAITING_COMPLETION_TEXT } from "./words.ts";
+export { NOT_AWAITING_COMPLETION_TEXT };
 export const NO_OPEN_FOLLOWUPS_TEXT = "未のフォローアップはありません";
-export const COMPLETION_CONFLICT_TEXT =
-  "承認の対象が更新されていました。最新の要約を読み直しました。内容を確かめて、もう一度ボタンを押してください。";
-export const COMPLETION_UPDATED_TEXT =
-  "承認の対象が更新されました。内容を確かめてから承認してください。";
-export const APPROVE_BUTTON_TEXT = BUTTON_LABELS.completion.approve;
+export {
+  APPROVE_BUTTON_TEXT,
+  COMPLETION_CONFLICT_TEXT,
+  COMPLETION_UPDATED_TEXT,
+} from "./CompletionApproveControl.tsx";
 
 // 完了確認の画面。承認の要約 1 つ（タスク・フォローアップ・通したコンフリクトの解消も入っている）を読み、左の列に確かめの結果・main マージするもの・タスク・
 // フォローアップを、右の列に承認の操作を出す。画面のボタンで受けるのは、同時に main マージ（main に入る PR）を承認する完了確認だけ
@@ -181,71 +179,8 @@ function CompletionView({
     releaseOnly?: ReleaseOnlyStart | null,
   ) => void;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
   // 押した結果が「終わりの状態」だったとき、承認待ちでない旨の案内に切り替える。
   const [gone, setGone] = useState(false);
-  // 開いたあとの読み直しで版が変わったら知らせる（押すまで出したままにする）。
-  const [seen, setSeen] = useState(approval.version);
-  const updated = approval.version !== seen;
-  // 版の食い違いの後、読み直しが終わるまでの間（ボタンは押せないままにする）。
-  const [awaitingReload, setAwaitingReload] = useState(false);
-  const alive = useRef(true);
-  // 読み直しの結果（新しい応答）が届いたら、その版を「見た版」として扱い、食い違いの通知だけを出す。
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 合図は新しい応答の到着だけ
-  useEffect(() => {
-    if (!awaitingReload) return;
-    setAwaitingReload(false);
-    setSeen(approval.version);
-    setNotice(COMPLETION_CONFLICT_TEXT);
-    setBusy(false);
-  }, [approval]);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
-
-  // 見せた中身と同じ応答の版を送る。食い違いのときは読み直すだけで、自動では送り直さない。
-  const approve = async () => {
-    setBusy(true);
-    setNotice(null);
-    setSeen(approval.version);
-    let reloading = false;
-    try {
-      // ① で見せた release ごとの head を添える（押した時点の head と食い違えば conflict で読み直す）。
-      const heads: Record<string, string | null> = {};
-      // 同時に承認されると示した release はその head、示さなかった release は null（判定が変われば conflict）。
-      for (const r of approval.releases)
-        heads[r.id] = r.approved_with_completion ? r.head_sha : null;
-      const res = await api.approve(agentName, id, approval.version, heads);
-      onApproved(
-        approval.title,
-        res.cycle?.reason ?? "unavailable",
-        res.cycle?.release_only,
-      );
-    } catch (e) {
-      if (!alive.current) return;
-      if (isNotAwaitingError(e)) {
-        setGone(true);
-      } else if (e instanceof ApiError && e.code === "conflict") {
-        // 読み直しが終わるまでボタンを押せないままにし、通知は読み直しの後に出す。
-        reloading = true;
-        setAwaitingReload(true);
-        reload();
-      } else if (
-        e instanceof ApiError &&
-        (e.status === 403 || e.code === "forbidden_origin")
-      ) {
-        setNotice(RELOAD_TEXT);
-      } else {
-        setNotice(e instanceof Error ? e.message : String(e));
-      }
-    } finally {
-      if (alive.current && !reloading) setBusy(false);
-    }
-  };
 
   if (gone) return <NotAwaiting href={challengeHref} />;
   const showIntegration =
@@ -447,23 +382,14 @@ function CompletionView({
         <div className="plan-side" data-testid="completion-side">
           <section aria-label="承認の操作">
             <h3>承認の操作</h3>
-            <div className="approval-control">
-              <button
-                type="button"
-                className="approval-control-confirm"
-                disabled={busy}
-                onClick={approve}
-              >
-                {APPROVE_BUTTON_TEXT}
-              </button>
-            </div>
-            <p data-testid="completion-button-note">{COMPLETION_BUTTON_NOTE}</p>
-            {updated && <p role="alert">{COMPLETION_UPDATED_TEXT}</p>}
-            {notice && (
-              <p className="approval-control-error" role="alert">
-                {notice}
-              </p>
-            )}
+            <CompletionApproveControl
+              approval={approval}
+              agentName={agentName}
+              id={id}
+              reload={reload}
+              onApproved={onApproved}
+              onGone={() => setGone(true)}
+            />
           </section>
           <section aria-label="対話での案内" data-testid="completion-guide">
             <h3>対話での案内</h3>

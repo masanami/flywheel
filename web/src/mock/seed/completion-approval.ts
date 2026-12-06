@@ -74,6 +74,28 @@ export function alphaCompletionApproval(): MockChallenge[] {
       {
         priority: "P1",
         headline: "窓口を 1 つにまとめ、古いフォームを消す",
+        // 承認の後に PR の先頭が動いて検証中へ戻り、もう一度完了確認に出た（遷移 T18）。置き換えられた前の完了確認が残る。
+        approvals: [
+          {
+            actor: "masami",
+            channel: "ui",
+            decided_at: iso(300),
+            decision: "approved",
+            id: "A-1",
+            kind: "completion",
+            merge_in_verified_head: null,
+            operation_id: null,
+            reason: null,
+            rejected_fields: null,
+            relay_quote: null,
+            relay_session: null,
+            superseded_at: iso(200),
+            superseded_by: null,
+            superseded_reason: "content_changed",
+            target_version: 1,
+            verification: "none",
+          },
+        ],
         flags: {
           running: true,
           triage: {

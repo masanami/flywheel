@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api/client.ts";
 import type { Question } from "../../api/types.gen.ts";
+import {
+  ApprovedNote,
+  type ApprovedResult,
+  CompletionApproval,
+} from "../../approve-completion/CompletionApproval.tsx";
+import { CLOSE_LABEL, OPEN_LABEL } from "../../approve-completion/words.ts";
 import { useChat } from "../../chat/context.ts";
 import { LOADING_TEXT } from "../../labels.ts";
 import type { LiveState } from "../../live/useLive.ts";
@@ -36,6 +42,7 @@ function WaitingItem({
   questions,
   onQuestionsChanged,
   onDone,
+  onApproved,
 }: {
   row: WaitingRow;
   live: LiveState;
@@ -43,8 +50,10 @@ function WaitingItem({
   questions: readonly Question[];
   onQuestionsChanged: () => void;
   onDone: (text: string | null) => void;
+  onApproved: (title: string, result: ApprovedResult) => void;
 }) {
   const chat = useChat();
+  // 完了確認の行は、開いたときだけ本文と承認の操作を出す（承認の要約は GitHub を読むので、一覧を出すときには読まない）。
   const [open, setOpen] = useState(false);
   const category = categoryOf(row);
   const other = OTHER_LABELS[row.kind];
@@ -111,6 +120,26 @@ function WaitingItem({
                 {SLOT_ACTION}
               </button>
             ) : null}
+            {row.kind === "completion_approval" && row.challengeId ? (
+              <>
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  data-testid="completion-toggle"
+                  onClick={() => setOpen((v) => !v)}
+                >
+                  {open ? CLOSE_LABEL : OPEN_LABEL}
+                </button>
+                {open ? (
+                  <CompletionApproval
+                    live={live}
+                    agentName={agentName}
+                    id={row.challengeId}
+                    onApproved={(r) => onApproved(row.title, r)}
+                  />
+                ) : null}
+              </>
+            ) : null}
           </>
         )}
         {open && row.kind === "answer" && row.challengeId !== undefined ? (
@@ -153,6 +182,10 @@ export function WaitingScreen({
   live,
   agentName,
 }: { live: LiveState; agentName: string }) {
+  // 承認した結果は、承認した行が一覧から外れても残す。
+  const [approvedList, setApprovedList] = useState<
+    { title: string; result: ApprovedResult }[]
+  >([]);
   const waiting = fleetWaiting(live, agentName);
   // 問いは全体の値を使う。答えた後だけ 1 回読み直し、全体の値が次に変わるまで使う（残りの問いは行に出し続ける）。
   const [fresh, setFresh] = useState<readonly Question[] | null>(null);
@@ -230,6 +263,13 @@ export function WaitingScreen({
           <span className="waiting-count"> {rows.length} 件</span>
         ) : null}
       </h2>
+      {approvedList.map((a, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: 追記だけの一覧
+        <div key={i}>
+          <p className="waiting-hint">{a.title}</p>
+          <ApprovedNote result={a.result} />
+        </div>
+      ))}
       {waiting.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
       {waiting.state === "error" ? (
         <p role="alert">{WAITING_READ_ERROR}</p>
@@ -252,6 +292,9 @@ export function WaitingScreen({
                   questions={allQuestions}
                   onQuestionsChanged={reloadQuestions}
                   onDone={setDone}
+                  onApproved={(t, r) =>
+                    setApprovedList((l) => [...l, { title: t, result: r }])
+                  }
                 />
               ))}
             </ul>
