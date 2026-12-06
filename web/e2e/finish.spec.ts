@@ -50,6 +50,22 @@ for (const hash of SCREENS) {
         await expect(check).toBeVisible();
       }
       await expect(fields).toHaveCount(2);
+    } else if (hash === "#/a/alpha/cycle") {
+      // サイクルの画面には、対象の絞り込み（#1472）の課題のチェックが閉じた詳細の中にある。
+      // 課題一覧の読み込み後に描かれるので、読み込みを待ってから確かめる（待たないと 0 件に見える回と 31 件に見える回が出る）。
+      const picker = page.locator("fieldset", {
+        has: page.locator("legend", { hasText: "進める課題を選択" }),
+      });
+      await expect(picker).toBeAttached();
+      // 絞り込みの外には入力欄が無く、中は課題のチェックだけ。
+      await expect(
+        page.locator(
+          `input${outsideChat}:not(fieldset *), textarea${outsideChat}, select${outsideChat}`,
+        ),
+      ).toHaveCount(0);
+      await expect(
+        picker.locator('input:not([type="checkbox"]), textarea, select'),
+      ).toHaveCount(0);
     } else {
       await expect(fields).toHaveCount(0);
     }
