@@ -73,25 +73,37 @@ function inlineOne(t: Token, inLink: boolean): ReactNode {
 // 項目の元の文字から取り出す）
 const TASK_MARK = /^\s*(?:[-*+]|\d+[.)])\s+(\[[ xX]\])/;
 
-function listItem(item: Tokens.ListItem, i: number): ReactNode {
+// 箇条書きの項目の後ろへ足す部品（項目の元の文字から作る。画面が行ごとの操作を足すのに使う）
+export type ItemAction = (itemText: string) => ReactNode;
+
+function listItem(
+  item: Tokens.ListItem,
+  i: number,
+  action?: ItemAction,
+): ReactNode {
   const mark = item.task
     ? `${TASK_MARK.exec(item.raw)?.[1] ?? (item.checked ? "[x]" : "[ ]")} `
     : "";
   return (
     <li key={k(i, "li")}>
       {mark}
-      {blocks(item.tokens, "b")}
+      {blocks(item.tokens, "b", action)}
+      {action ? action(item.text) : null}
     </li>
   );
 }
 
-function blocks(tokens: Token[] | undefined, prefix = "b"): ReactNode[] {
+function blocks(
+  tokens: Token[] | undefined,
+  prefix = "b",
+  action?: ItemAction,
+): ReactNode[] {
   return (tokens ?? []).map((t, i) => (
-    <Fragment key={k(i, prefix)}>{blockOne(t)}</Fragment>
+    <Fragment key={k(i, prefix)}>{blockOne(t, action)}</Fragment>
   ));
 }
 
-function blockOne(t: Token): ReactNode {
+function blockOne(t: Token, action?: ItemAction): ReactNode {
   switch (t.type) {
     case "space":
     case "def":
@@ -117,13 +129,15 @@ function blockOne(t: Token): ReactNode {
       );
     case "blockquote":
       return (
-        <blockquote>{blocks((t as Tokens.Blockquote).tokens, "q")}</blockquote>
+        <blockquote>
+          {blocks((t as Tokens.Blockquote).tokens, "q", action)}
+        </blockquote>
       );
     case "hr":
       return <hr />;
     case "list": {
       const l = t as Tokens.List;
-      const items = l.items.map(listItem);
+      const items = l.items.map((item, i) => listItem(item, i, action));
       return l.ordered ? (
         <ol start={typeof l.start === "number" ? l.start : undefined}>
           {items}
@@ -172,6 +186,16 @@ function blockOne(t: Token): ReactNode {
 // marked は、渡した設定を既定の値と混ぜないので、gfm（表・自動のリンク）も一緒に渡す。
 const LEXER_OPTIONS = { gfm: true, breaks: true };
 
-export function Markdown({ text }: { text: string }) {
-  return <div className="md">{blocks(lexer(text, LEXER_OPTIONS))}</div>;
+export function Markdown({
+  text,
+  itemAction,
+}: {
+  text: string;
+  itemAction?: ItemAction;
+}) {
+  return (
+    <div className="md">
+      {blocks(lexer(text, LEXER_OPTIONS), "b", itemAction)}
+    </div>
+  );
 }
