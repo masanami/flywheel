@@ -365,7 +365,7 @@ it("AC-206b: hidden の間は 60 秒の何倍進めても発行しない", async
   setVisibility("visible");
 });
 
-it("AC-206c: 取り直した cycle が running→stale なら、上の帯のサイクルの状態が「止まっているかもしれない」に変わる", async () => {
+it("AC-206c: 取り直した cycle が running→stale なら、「その他」の見出しの横のサイクルの状態が「止まっているかもしれない」に変わる", async () => {
   setVisibility("visible");
   const b = fixtures();
   let n = 0;
@@ -382,6 +382,7 @@ it("AC-206c: 取り直した cycle が running→stale なら、上の帯のサ�
     );
   };
   installFakes(b);
+  window.location.hash = "#/a/alpha/other";
   render(<App />);
   act(() => FakeEventSource.latest.open());
   await waitFor(() =>

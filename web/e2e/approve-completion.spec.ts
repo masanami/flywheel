@@ -19,7 +19,7 @@ test("AC-34 #930: 「いま進められること」の完了の承認の行か�
   await expect(
     page
       .getByRole("navigation", { name: "画面" })
-      .getByRole("link", { name: "課題", exact: true }),
+      .getByRole("link", { name: "仕事の状態", exact: true }),
   ).toHaveAttribute("aria-current", "page");
   await page.getByRole("button", { name: "完了を承認する" }).click();
   await expect(page.getByRole("status")).toContainText(

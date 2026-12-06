@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 
 const DEFAULT_WIDTH = 320;
 const MIN_WIDTH = 280;
+const RAIL_WIDTH = 64;
 const MAIN_WIDTH = 360;
 const HANDLE_WIDTH = 8;
 const STORAGE_KEY = "flywheel.chat.width";
@@ -15,7 +16,7 @@ export function readChatWidth(): number {
   }
 }
 
-// 左側に本文の操作領域を残す。CSS の幅制限と同じ境界を使う。
+// 左の列（64px。親の .shell に含まれる）と本文の操作領域を左側に残す。CSS の幅制限と同じ境界を使う。
 export function ChatResizeHandle({
   width,
   onWidth,
@@ -32,7 +33,10 @@ export function ChatResizeHandle({
     if (!container) return;
     const measure = () =>
       setMax(
-        Math.max(MIN_WIDTH, container.clientWidth - MAIN_WIDTH - HANDLE_WIDTH),
+        Math.max(
+          MIN_WIDTH,
+          container.clientWidth - RAIL_WIDTH - MAIN_WIDTH - HANDLE_WIDTH,
+        ),
       );
     measure();
     if (typeof ResizeObserver === "undefined") return;

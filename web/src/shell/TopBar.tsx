@@ -1,20 +1,15 @@
 import type { Workspace } from "../api/types.gen.ts";
-import {
-  CYCLE_STATES,
-  CYCLE_STATE_LABELS,
-  type CycleState,
-} from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { type AgentScreen, type Route, hrefOf } from "./route.ts";
 
 export const TOP_ITEMS: { screen: AgentScreen; label: string }[] = [
-  { screen: "now", label: "いま進められること" },
-  { screen: "challenges", label: "課題" },
-  { screen: "followups", label: "フォローアップ" },
-  { screen: "cycle", label: "サイクル" },
+  { screen: "waiting", label: "あなた待ち" },
+  { screen: "work", label: "仕事の状態" },
+  { screen: "goals", label: "目標と優先度" },
+  { screen: "settings", label: "設定" },
 ];
 
-// 課題の詳細・タスクの詳細・計画と完了の承認の画面では「課題」を選んでいることにする。
+// 課題の詳細・タスクの詳細・計画と完了の承認の画面では「仕事の状態」を選んでいることにする。
 function selectedScreen(r: Route): AgentScreen | null {
   switch (r.kind) {
     case "agent":
@@ -23,7 +18,7 @@ function selectedScreen(r: Route): AgentScreen | null {
     case "approve_plan":
     case "approve_completion":
     case "task":
-      return "challenges";
+      return "work";
     default:
       return null;
   }
@@ -38,17 +33,10 @@ export function TopBar({
   current: Route | null;
   agent: Workspace | undefined;
 }) {
-  const all = current?.kind === "all";
   const readable = agent !== undefined && agent.state === "ok";
   const sel = current ? selectedScreen(current) : null;
-  const cycleState = agent ? live.data[agent.name]?.cycle?.state : undefined;
-  const cycleText =
-    cycleState && CYCLE_STATES.some((c) => c === cycleState)
-      ? CYCLE_STATE_LABELS[cycleState as CycleState]
-      : undefined;
   return (
     <header className="top-bar">
-      <h1 className="top-bar-title">{all ? "すべて" : (agent?.name ?? "")}</h1>
       {readable && agent ? (
         <nav aria-label="画面">
           <ul className="top-bar-items">
@@ -70,11 +58,6 @@ export function TopBar({
         </nav>
       ) : null}
       <span className="top-bar-status" data-testid="connection">
-        {readable && cycleText ? (
-          <span data-testid="cycle-state" data-cycle-state={cycleState}>
-            {cycleText}
-          </span>
-        ) : null}
         {live.connected ? null : (
           <>
             <output>切断中</output>

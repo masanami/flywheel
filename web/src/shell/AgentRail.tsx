@@ -1,6 +1,15 @@
 import type { LiveState } from "../live/useLive.ts";
-import { type Route, hrefOf } from "./route.ts";
+import { type AgentScreen, type Route, hrefOf } from "./route.ts";
 import { waitingCounts, waitingTotal } from "./waiting.ts";
+
+// 「その他」の下に置く古い画面。
+const OTHER_SCREENS: AgentScreen[] = [
+  "other",
+  "now",
+  "challenges",
+  "followups",
+  "cycle",
+];
 
 // 頭文字は名前の先頭の 1 字（英字は大文字）。
 export function initialOf(name: string): string {
@@ -22,6 +31,12 @@ export function AgentRail({
       : null;
   const agents = live.workspaces;
   const selectedAll = current?.kind === "all";
+  // 「その他」は選んでいるエージェント（無ければ先頭の読めるエージェント）の「その他」を開く。
+  const otherTarget =
+    selected ?? agents.find((w) => w.state === "ok")?.name ?? null;
+  const selectedOther =
+    current?.kind === "agent" &&
+    OTHER_SCREENS.some((s) => s === current.screen);
   return (
     <nav className="agent-rail" aria-label="エージェント">
       <span className="agent-rail-brand">flywheel</span>
@@ -47,7 +62,11 @@ export function AgentRail({
           return (
             <li key={w.name}>
               <a
-                href={hrefOf({ kind: "agent", name: w.name, screen: "now" })}
+                href={hrefOf({
+                  kind: "agent",
+                  name: w.name,
+                  screen: "waiting",
+                })}
                 className="agent-item"
                 data-unreadable={unreadable ? "true" : undefined}
                 aria-current={selected === w.name ? "page" : undefined}
@@ -69,6 +88,19 @@ export function AgentRail({
           );
         })}
       </ul>
+      {otherTarget ? (
+        <a
+          href={hrefOf({
+            kind: "agent",
+            name: otherTarget,
+            screen: "other",
+          })}
+          className="agent-other"
+          aria-current={selectedOther ? "page" : undefined}
+        >
+          その他
+        </a>
+      ) : null}
     </nav>
   );
 }

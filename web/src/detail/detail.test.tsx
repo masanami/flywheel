@@ -121,17 +121,17 @@ const holdPlaces = (root: HTMLElement) =>
     .getAllByTestId("hold-question")
     .map((e) => e.closest(".detail-question") as HTMLElement);
 
-it("AC-91 #808: 課題の詳細の画面では、上の帯の「課題」に選んでいる印が付く", async () => {
+it("AC-91 #808: 課題の詳細の画面では、上の帯の「仕事の状態」に選んでいる印が付く", async () => {
   await open(show());
   const nav = screen.getByRole("navigation", { name: "画面" });
   expect(
     within(nav)
-      .getByRole("link", { name: "課題" })
+      .getByRole("link", { name: "仕事の状態" })
       .getAttribute("aria-current"),
   ).toBe("page");
   expect(
     within(nav)
-      .getByRole("link", { name: "いま進められること" })
+      .getByRole("link", { name: "あなた待ち" })
       .getAttribute("aria-current"),
   ).toBeNull();
 });
