@@ -15,13 +15,11 @@ import (
 	"strings"
 )
 
-// priorityRank は優先度の並び順（P0→P1→P2→未設定）を表す整数を返す
-// （§一括の操作（サイクル）「各段の対象は、優先度 P0・P1・P2・未設定の順、
-// 同じ優先度では ID の昇順で処理する」。この規則は個別の `--auto` 操作にも
-// 適用する【仮定】: 仕様は「各段の対象は」と書いており `cycle` の段と
-// `--auto` の個別の操作が同じ core の処理を呼ぶ〈§一括の操作「各段は、個別の
-// 操作…と同じ core の処理を呼ぶ」〉ため、対象の選び方も揃えるのが自然と
-// 判断した）。
+// priorityRank は優先度の並び順（P0→P1→P2→未設定→P3→P4）を表す整数を返す
+// （§一括の操作（サイクル）の「各段の対象は優先度の順、同じ優先度では ID の昇順」。
+// この規則は個別の `--auto` 操作にも適用する。未設定は P2 と P3 の間に置く:
+// 優先度を付けていない課題を、放置しても壊れない P3 以下より先に見るため）。
+// 知らない値（新しい版が書いた値）は未設定と同じに扱わず、最後に置く。
 func priorityRank(p *Priority) int {
 	if p == nil {
 		return 3
@@ -33,8 +31,12 @@ func priorityRank(p *Priority) int {
 		return 1
 	case PriorityP2:
 		return 2
+	case PriorityP3:
+		return 4
+	case PriorityP4:
+		return 5
 	default:
-		return 3
+		return 6
 	}
 }
 

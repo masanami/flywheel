@@ -323,7 +323,9 @@ func selectDelegationTargetsFor(ctx context.Context, tx *sql.Tx, workspace strin
 	}
 	for _, ch := range challenges {
 		cid, ok := parseChallengeID(ch.ID)
-		if !ok || !cycleScopeAllows(ctx, cid) {
+		// P4 は自動では委譲しない。計画の承認済みの課題が後から P4 になった場合も止まる
+		// （理由を残さず外す。ID を指定した run は通る）。
+		if !ok || !cycleScopeAllows(ctx, cid) || priorityStopsAuto(ch.Priority) {
 			continue
 		}
 		integ, err := challengeUsesIntegration(ctx, tx, cid)

@@ -193,6 +193,10 @@ func selectSpecDraftWork(ctx context.Context, tx *sql.Tx, only *int64) (startabl
 		if !ok || !cycleScopeAllows(ctx, cid) || (only != nil && cid != *only) {
 			continue
 		}
+		// P4 は自動では下書きづくりへ進めない（計画の前段）。課題を指定した（only）ときは通す。
+		if only == nil && priorityStopsAuto(ch.Priority) {
+			continue
+		}
 		start, stall, err := specDraftWork(ctx, tx, cid)
 		if err != nil {
 			return nil, nil, err
