@@ -8,7 +8,13 @@ import {
   EDIT_LABEL,
   GOALS_CHANGE_EXAMPLE,
   GOALS_CHANGE_GUIDE,
+  GOALS_EFFECT_NOTE,
+  GOALS_EMPTY_TEXT,
+  GOALS_HEADING,
   GOALS_LEAD,
+  GOALS_LIST_EXAMPLE,
+  GOALS_LIST_GUIDE,
+  GOALS_NO_DUE,
   GOALS_TITLE,
   NO_SECTION_TEXT,
   PRIORITIES_HEADING,
@@ -19,9 +25,9 @@ import {
   priorityIdOf,
 } from "./words.ts";
 
-// 目標と優先度の画面。優先度の決め方（ポジションのファイルの優先度の節）を表示する。
-// 各行の「編集」は、対話の欄の入力へ依頼の書き出しを入れるだけ（ファイルは書き換えず、送信もしない）。
-// 目標の一覧は後の課題でこの画面へ足す。
+// 目標と優先度の画面。目標の一覧（API の既定＝取り下げを除く。返る順のまま全件）と、
+// 優先度の決め方（ポジションのファイルの優先度の節）を表示する。目標には編集の部品を置かない（変更は対話の欄で伝える）。
+// 優先度の各行の「編集」は、対話の欄の入力へ依頼の書き出しを入れるだけ（ファイルは書き換えず、送信もしない）。
 export function GoalsScreen({
   live,
   agentName,
@@ -32,6 +38,9 @@ export function GoalsScreen({
   const chat = useChat();
   const { result } = useScreenData(live, agentName, () =>
     api.priorities(agentName),
+  );
+  const { result: goals } = useScreenData(live, agentName, () =>
+    api.goals(agentName),
   );
   return (
     <section
@@ -45,11 +54,44 @@ export function GoalsScreen({
         {GOALS_CHANGE_GUIDE}
         <small>{GOALS_CHANGE_EXAMPLE}</small>
       </p>
+      <section className="goals-sec" aria-labelledby="goals-list-heading">
+        <h3 id="goals-list-heading">{GOALS_HEADING}</h3>
+        {goals.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
+        {goals.state === "error" ? (
+          <p role="alert" data-testid="goals-list-error">
+            {String(goals.error)}
+          </p>
+        ) : null}
+        {goals.state === "ready" && goals.data.goals.length === 0 ? (
+          <p data-testid="goals-empty">{GOALS_EMPTY_TEXT}</p>
+        ) : null}
+        {goals.state === "ready" && goals.data.goals.length > 0 ? (
+          <ul className="goals-list" data-testid="goals-list">
+            {goals.data.goals.map((g) => (
+              <li key={g.id} data-testid="goals-item">
+                <span className="goals-statement">{g.statement}</span>
+                <span className="goals-due">
+                  {g.due_date === null ? GOALS_NO_DUE : `期限: ${g.due_date}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <p className="goals-hint" data-testid="goals-list-guide">
+          {GOALS_LIST_GUIDE}
+          <small>{GOALS_LIST_EXAMPLE}</small>
+        </p>
+        <p className="goals-hint" data-testid="goals-effect">
+          {GOALS_EFFECT_NOTE}
+        </p>
+      </section>
       <section className="goals-sec" aria-labelledby="goals-priorities">
         <h3 id="goals-priorities">{PRIORITIES_HEADING}</h3>
         {result.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
         {result.state === "error" ? (
-          <p role="alert">{String(result.error)}</p>
+          <p role="alert" data-testid="goals-priorities-error">
+            {String(result.error)}
+          </p>
         ) : null}
         {result.state === "ready" && result.data.state === "ok" ? (
           <div data-testid="goals-priorities">
