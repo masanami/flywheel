@@ -137,12 +137,6 @@
 .agent-other[aria-current="page"] {
   color: #fff;
 }
-.other-cycle-state {
-  margin-left: 12px;
-  color: var(--board-muted-fg);
-  font-size: 12px;
-  font-weight: normal;
-}
 .top-bar-items {
   display: flex;
   flex-wrap: wrap;
@@ -194,19 +188,4 @@
   .shell-body {
     padding: 12px;
   }
-}
-.other-cycle-state[data-cycle-state]::before {
-  content: "";
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  margin-right: 6px;
-  background: var(--board-muted-fg);
-}
-.other-cycle-state[data-cycle-state="running"]::before {
-  background: var(--phase-running-border);
-}
-.other-cycle-state[data-cycle-state="stale"]::before {
-  background: var(--board-error-fg);
 }

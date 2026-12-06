@@ -6,6 +6,7 @@ import "./screens/shell/shell.css";
 import "./screens/waiting/waiting.css";
 import "./screens/goals/goals.css";
 import "./screens/settings/settings.css";
+import "./screens/more/more.css";
 import "./screens/challenge/challenge.css";
 
 async function start() {
