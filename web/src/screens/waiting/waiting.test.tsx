@@ -314,3 +314,27 @@ it("同じ種類の API 順を維持し、食い違いは課題単位、予算�
   ).toHaveValue("");
   expect(requests.filter((r) => r.method === "POST")).toEqual([]);
 });
+
+it("計画の承認待ちのうち出どころが issue のものは「提案」で「採用」を出し、それ以外は「計画の承認」のまま", async () => {
+  const nh = fleet([
+    { ...plan, id: "C-2", source: "issue" },
+    { ...plan, id: "C-3", title: "対話で頼んだ計画", source: "chat" },
+  ]);
+  window.location.hash = "#/a/alpha/waiting";
+  installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const rows = within(screen.getByTestId("waiting-rows")).getAllByRole(
+    "listitem",
+  );
+  expect(
+    rows.map((r) => r.querySelector(".waiting-kind")?.textContent),
+  ).toEqual(["提案", "計画の承認"]);
+  expect(
+    within(rows[0] as HTMLElement).getByRole("link", { name: "採用" }),
+  ).toHaveAttribute("href", "#/a/alpha/challenges/C-2/approve-plan");
+  expect(within(rows[1] as HTMLElement).queryByText("採用")).toBeNull();
+});

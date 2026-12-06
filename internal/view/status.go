@@ -295,7 +295,7 @@ func FromOverview(ov *core.Overview) StatusResponse {
 		Ingestable:          FromIngestable(ov.Ingestable),
 		NeedsHuman: StatusNeedsHuman{
 			BudgetExhausted: budget,
-			Challenges:      withChallengeWaiting(FromChallenges(ov.NeedsHumanChallenges), ov.Waiting.Challenges),
+			Challenges:      withChallengeSource(withChallengeWaiting(FromChallenges(ov.NeedsHumanChallenges), ov.Waiting.Challenges), ov.Sources),
 			Discrepancies:   FromDiscrepancies(ov.Discrepancies, ov.Waiting.Discrepancies),
 			Operations:      withOperationWaiting(FromOperations(ov.NeedsHumanOperations), ov.Waiting.Operations),
 			Slots:           slots,
@@ -327,6 +327,14 @@ func withChallengeWaiting(cs []Challenge, waiting map[string]core.WaitTime) []Ch
 	for i := range cs {
 		w := waiting[cs[i].ID]
 		cs[i].WaitStartedAt, cs[i].Stalled = ts(w.Since), w.Stalled
+	}
+	return cs
+}
+
+// withChallengeSource は横断の待ちの課題の行に、core が導いた出どころを足す。
+func withChallengeSource(cs []Challenge, sources map[string]core.ChallengeSource) []Challenge {
+	for i := range cs {
+		cs[i].Source = string(sources[cs[i].ID])
 	}
 	return cs
 }

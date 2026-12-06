@@ -34,8 +34,18 @@ export function waitingSeed(
     }),
     { ...challengeHold("集計の結果を残しますか。", 30), hold_id: "H-45" },
   ];
+  const proposal = mk(
+    "C-112",
+    "取り込んだ Issue の計画",
+    "awaiting_plan_approval",
+    {
+      source: "issue",
+      headline: "Issue から取り込んだ計画",
+    },
+  );
   alpha.items = [
     plan,
+    proposal,
     answer,
     completion,
     mk("C-101", "操作の課題", "in_progress", {
