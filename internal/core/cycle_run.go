@@ -100,6 +100,9 @@ type CycleRunInput struct {
 	Contract ContractClient
 	// WorkspaceGit は backup の段が使うワークスペースの Git の口（必須。nil は ErrValidation）。
 	WorkspaceGit WorkspaceGit
+	// BaseSync が非 nil（かつ ConnDecl も非 nil）なら、周の始め（判断点を起動する前）に、worktree のスロットの元のクローンを
+	// 取得して既定ブランチを早送りする（結果は作業ログに残す。失敗しても周は止めない）。
+	BaseSync BaseCloneSync
 	// Wait は回りの間に置く待ち（nil なら実時間の待ち）。引数は宣言の cycle_poll_interval_sec の長さ。試験が差し替えて、
 	// 待った回数と長さを確かめる。待ちの前後でロックの heartbeat を更新する（待ちの間は、別の goroutine も更新し続ける）。
 	Wait func(ctx context.Context, d time.Duration) error
@@ -227,6 +230,12 @@ func (s *Store) RunCycle(ctx context.Context, in CycleRunInput) (*CycleRunResult
 	stopHeartbeat := s.KeepCycleLock(ctx, cyc.ID)
 	if in.OnBegin != nil {
 		in.OnBegin(cyc.ID)
+	}
+
+	// 判断点が古い手元を読まないよう、段を始める前に手元を進める。失敗は周を止めず、作業ログにも残せなければ捨てる。
+	if in.BaseSync != nil && in.ConnDecl != nil {
+		items := s.SyncBaseClones(ctx, in.ConnDecl, in.Git, in.BaseSync)
+		_ = s.recordBaseSync(context.WithoutCancel(ctx), cyc.ID, items)
 	}
 
 	// 費用の集計（周の ID で束ねる）と利用上限の印は、サイクルを通して 1 つの JudgmentCycle で持つ。

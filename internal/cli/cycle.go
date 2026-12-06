@@ -191,6 +191,7 @@ func runCycle(a Args) (any, error) {
 		Compare:      compare,
 		// backup の段の口。connectors.json の有無にかかわらず組み立てる。
 		WorkspaceGit: git.NewWorkspace(),
+		BaseSync:     git.New(),
 		OnBegin:      onBegin,
 		Continue:     cont,
 	})
