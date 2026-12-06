@@ -104,6 +104,35 @@ test("#1560: 本物の serve で、設定の画面に、いま効いている設
   await expect(screen.locator("input, select, textarea")).toHaveCount(0);
 });
 
+test("目標と優先度: 本物の serve で、優先度の API が状態つきで返り、画面に節の中身か「読めない・節が無い」の旨が出て、編集の部品は無い", async ({
+  page,
+  request,
+}) => {
+  const res = await request.get(
+    `${process.env[BASE_URL_ENV]}/api/v1/workspaces/${AGENT}/priorities`,
+  );
+  expect(res.status()).toBe(200);
+  const json = await res.json();
+  expect(Object.keys(json).sort()).toEqual(["body", "heading", "state"]);
+  expect(["ok", "no_section", "unreadable"]).toContain(json.state);
+  await page.goto(`/#/a/${AGENT}/goals`);
+  await expect(
+    page.getByRole("heading", { name: "目標と優先度", level: 2 }),
+  ).toBeVisible();
+  const shown = {
+    ok: "goals-priorities",
+    no_section: "goals-no-section",
+    unreadable: "goals-unreadable",
+  }[json.state as "ok" | "no_section" | "unreadable"];
+  await expect(page.getByTestId(shown)).toBeVisible();
+  await expect(page.getByTestId("goals-guide")).toContainText(
+    "当面は右の対話の欄で伝えてください。",
+  );
+  const screen = page.getByTestId("goals-screen");
+  await expect(screen.getByRole("button")).toHaveCount(0);
+  await expect(screen.locator("input, select, textarea")).toHaveCount(0);
+});
+
 // 種を書き換える（C-1 が進行中になる）ので、最後に置く
 test("#1055: 本物の serve で、対話の欄の「新しい会話」が 204（本文なし）で成功し、欄にエラーが出ない", async ({
   page,
