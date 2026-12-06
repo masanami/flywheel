@@ -1445,6 +1445,16 @@ export interface RejectResponse {
   withdrawn_releases: string[];
 }
 
+export interface PassRequest {
+  reason?: string;
+  version: number;
+}
+
+export interface PassResponse {
+  approval: Approval;
+  challenge: Challenge;
+}
+
 export interface IngestAcceptedResponse {
   cycle: CycleStart;
   ingested: IngestedItem[];

@@ -520,6 +520,7 @@ export const HISTORY_ACTION_LABELS: Record<string, string> = {
   "operation:reject": "不可逆操作を差し戻した",
   approve_hold_release: "完了を承認した（main マージは保留のまま）",
   reject: "差し戻した",
+  pass: "見送った",
   hold: "保留にして、問いを上げた",
   answer: "問いに答えた",
   answer_plan: "計画の問いに答えた",

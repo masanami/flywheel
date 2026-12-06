@@ -698,6 +698,23 @@ func dispatchOperation(t *testing.T, s *Store, id string, op Operation) dispatch
 			ChallengeID: id, ExpectedVersion: prev.Version, Decision: ApprovalDecisionRejected, Reason: &reason,
 		}, att)
 		return resultOf(c, err)
+	case OpPass:
+		// 見送りは出どころが Issue の課題だけが対象なので、取り込み元の結び付きを置く。
+		cid, _ := parseChallengeID(id)
+		if err := s.db.Write(context.Background(), func(tx *sql.Tx) error {
+			_, err := tx.Exec(`INSERT OR IGNORE INTO source_binding (challenge_id, source_id, external_key, url, fingerprint, upstream_state, policy_state, created_at, updated_at)
+				VALUES (?, 'src', 'o/r#1', 'https://example.invalid/1', 'v2:x', 'open', 'in_policy', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`, cid)
+			return err
+		}); err != nil {
+			t.Fatalf("insert source_binding: %v", err)
+		}
+		prev, err := s.PreparePass(context.Background(), id)
+		if err != nil {
+			return dispatchResult{err: err}
+		}
+		att := verifiedAttestationForTest(t, id)
+		c, _, err := s.ExecutePass(context.Background(), PassRequest{ChallengeID: id, ExpectedVersion: prev.Version}, att)
+		return resultOf(c, err)
 	case OpApproveHoldRelease:
 		prev, err := s.PrepareApproval(context.Background(), id)
 		if err != nil {
@@ -836,6 +853,7 @@ func dispatchedOperations(t *testing.T) []Operation {
 		OpClassify: true, OpPlan: true, OpSubmit: true,
 		OpVerifyMet: true, OpVerifyNotMet: true, OpVerifyUncertain: true, OpHold: true,
 		OpApprove: true, OpReject: true, OpAnswer: true, OpApproveHoldRelease: true, OpWithdraw: true, OpCompleteDirect: true, OpAnswerPlan: true,
+		OpPass: true,
 	}
 	if len(ops) != len(want) {
 		t.Fatalf("dispatchable operations derived from Table = %v, want exactly %v (a new operation token needs a dispatch entry)", ops, want)

@@ -49,6 +49,7 @@ const usageText = `flywheel - flywheel の core を操作する CLI
             （--reopen＝OP-ID だけ。検証の後に動いた head が取り込みだけとも中身の変更とも確かめられず人間待ちの release について、
               承認せず課題を完了から検証中へ戻して検証し直す）
   reject <ID> --reason <r> [--field <issues|expected|non_goals|figure>]... [--relayed --session <s> --quote <q>]
+  pass <C-ID> [--reason <r>] [--relayed --session <s> --quote <q>]   （提案を見送る。分類済へ戻して P4 にする。サイクルは始めない）
   withdraw <C-ID> --reason <r> [--relayed --session <s> --quote <q>]
   budget <C-ID> --impl-usd <額> [--review-usd <額>] [--relayed --session <s> --quote <q>]
   budget <C-ID> --limit <額> [--relayed --session <s> --quote <q>]

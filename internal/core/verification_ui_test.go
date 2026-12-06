@@ -19,7 +19,7 @@ func uiAttestationForTest(t *testing.T, id string) Attestation {
 func TestRegistryPermits_PerEntryActionSets(t *testing.T) {
 	t.Parallel()
 	all := []attestedAction{
-		actionApprovePlan, actionApproveCompletion, actionApproveCompletionHold, actionReject,
+		actionApprovePlan, actionApproveCompletion, actionApproveCompletionHold, actionReject, actionPass,
 		actionAnswer, actionAnswerPlan, actionWithdraw, actionBudget, actionOperationApprove, actionOperationReject, actionFollowupDrop, actionFollowupPromote,
 		actionGoalAdd, actionGoalEdit, actionGoalWithdraw, actionGoalAttach, actionGoalDetach,
 	}
@@ -27,7 +27,7 @@ func TestRegistryPermits_PerEntryActionSets(t *testing.T) {
 		if !registryPermits(ChannelCLI, VerificationTTYConfirm, a) {
 			t.Errorf("(cli, tty_confirm) must permit %q", a)
 		}
-		want := a == actionApprovePlan || a == actionApproveCompletion || a == actionApproveCompletionHold || a == actionAnswer || a == actionFollowupDrop || a == actionReject ||
+		want := a == actionApprovePlan || a == actionApproveCompletion || a == actionApproveCompletionHold || a == actionAnswer || a == actionFollowupDrop || a == actionReject || a == actionPass ||
 			a == actionGoalAdd || a == actionGoalEdit || a == actionGoalWithdraw
 		if got := registryPermits(ChannelUI, VerificationNone, a); got != want {
 			t.Errorf("(ui, none) permit %q = %v, want %v", a, got, want)
