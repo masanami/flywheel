@@ -639,7 +639,7 @@ const rel = (id: string, title: string, label = "進行中") => ({
   title,
 });
 
-it("AC-249 #808: 前提の課題がある課題の詳細の、関係する課題の区画に、前提の課題の題名と状態が出る", async () => {
+it("AC-249 #808: 前提の課題がある課題の詳細の、関係の節に、前提の課題の題名と状態と未解消が出る", async () => {
   const { root } = await open(
     show({
       tree: {
@@ -649,7 +649,7 @@ it("AC-249 #808: 前提の課題がある課題の詳細の、関係する課題
       },
     }),
   );
-  const r = q(root).getByTestId("detail-related");
+  const r = q(root).getByTestId("detail-relation");
   const link = within(r).getByRole("link", { name: "ビルドの高速化" });
   expect(link).toHaveAttribute("href", "#/a/alpha/challenges/C-5");
   expect(within(r).getByText("進行中")).toBeInTheDocument();
@@ -657,38 +657,44 @@ it("AC-249 #808: 前提の課題がある課題の詳細の、関係する課題
   expect(within(r).queryByText("未完了")).toBeNull();
 });
 
-it("AC-250 #808: この課題を前提にしている課題があるとき、関係する課題の区画に、その課題が出る", async () => {
+it("AC-249b #1571: 満たされている前提には未解消を付けない", async () => {
+  const { root } = await open(
+    show({
+      tree: {
+        dependencies: [
+          { ...rel("C-5", "ビルドの高速化", "完了"), satisfied: true },
+        ],
+      },
+    }),
+  );
+  const r = q(root).getByTestId("detail-relation");
+  expect(within(r).getByText("完了")).toBeInTheDocument();
+  expect(within(r).queryByText("未解消")).toBeNull();
+});
+
+it("AC-250 #808: この課題を前提にしている課題があるとき、関係の節に、その課題が出る", async () => {
   const { root } = await open(show({ challenge: { dependents: ["C-2"] } }));
-  const r = q(root).getByTestId("detail-related");
+  const r = q(root).getByTestId("detail-relation");
   expect(
     within(r).getByRole("link", { name: "後から続く課題" }),
   ).toHaveAttribute("href", "#/a/alpha/challenges/C-2");
 });
 
-it("AC-251 #808: 親の課題がある課題の詳細の、関係する課題の区画に、親の課題の題名が出る", async () => {
-  const { root } = await open(
-    show({ tree: { parent: rel("C-8", "親の課題") } }),
-  );
-  expect(
-    within(q(root).getByTestId("detail-related")).getByRole("link", {
-      name: "親の課題",
-    }),
-  ).toBeInTheDocument();
-});
-
-it("AC-252 #808: 子の課題がある課題の詳細の、関係する課題の区画に、子の課題の題名が出る", async () => {
-  const { root } = await open(
-    show({ tree: { children: [rel("C-9", "子の課題")] } }),
-  );
-  expect(
-    within(q(root).getByTestId("detail-related")).getByRole("link", {
-      name: "子の課題",
-    }),
-  ).toBeInTheDocument();
-});
-
-it("AC-253 #808: 前提・親・子のどれも無く、この課題を前提にしている課題も無いとき、関係する課題の区画は出ない", async () => {
+it("AC-253 #808: 前提も、この課題を前提にしている課題も無いとき、関係の節は出ない。「関係する課題」の節は出さない", async () => {
   const { root } = await open(show());
+  expect(q(root).queryByTestId("detail-relation")).toBeNull();
+  expect(q(root).queryByTestId("detail-related")).toBeNull();
+});
+
+it("#1571: 親・子の課題があっても、「関係する課題」の節は出さない（前提と待つ課題は関係の節だけに出す）", async () => {
+  const { root } = await open(
+    show({
+      tree: {
+        parent: rel("C-8", "親の課題"),
+        children: [rel("C-9", "子の課題")],
+      },
+    }),
+  );
   expect(q(root).queryByTestId("detail-related")).toBeNull();
 });
 
@@ -807,6 +813,7 @@ const plan = (version: number, body: string) => ({
   body,
   created_at: "2026-11-01T00:00:00Z",
   spec: null,
+  topics: [],
   version,
 });
 const PLAN_HASH = "#/a/alpha/challenges/C-1/plan";
@@ -1543,12 +1550,20 @@ it.each([
     );
     render(<App />);
     act(() => FakeEventSource.latest.open());
-    const frame = await screen.findByTestId("challenge-frame");
-    const listCategory = await within(frame).findByTestId("progress-category");
-    expect(listCategory).toHaveTextContent(expected);
-    fireEvent.click(
-      within(frame).getByRole("link", { name: detail.tree.title }),
+    // 「仕事の状態」の画面（#1553）では、区分ごとの節に行が並ぶ。
+    const work = await screen.findByTestId("work-screen");
+    const row = await waitFor(() => {
+      const r = work.querySelector<HTMLAnchorElement>(
+        `[data-work-id="${detail.tree.id}"]`,
+      );
+      if (!r) throw new Error("row not found");
+      return r;
+    });
+    const group = row.closest("[data-work-category]");
+    expect(group?.querySelector(".work-heading span")).toHaveTextContent(
+      expected,
     );
+    fireEvent.click(row);
     const root = await screen.findByTestId("challenge-detail");
     expect(within(root).getByTestId("progress-category")).toHaveTextContent(
       expected,
@@ -1690,69 +1705,57 @@ const structuredQuestions = [
     recommended: 2,
   },
 ];
-const structuredPlan = {
-  ...plan(2, "最新版の計画"),
-  spec: {
-    topics: [
-      { title: "設計の論点", decision: "方針", questions: structuredQuestions },
-    ],
-  },
+const answered = {
+  choice: 1,
+  label: "回答済み案",
+  recommended: true,
+  text: null,
 };
-const structuredDetail = (status = "awaiting_plan_approval") =>
+// plans[].topics は回答つきの論点（plans[].spec は J2 の出力そのままで回答を含まない）。
+const topicsOf = (answers: (typeof answered | null)[]) => [
+  {
+    title: "設計の論点",
+    decision: "方針",
+    questions: structuredQuestions.map((q, i) => ({
+      ...q,
+      number: i + 1,
+      answer: answers[i] ?? null,
+    })),
+  },
+];
+const structuredDetail = (
+  status = "awaiting_plan_approval",
+  answers: (typeof answered | null)[] = [answered, null],
+) =>
   show({
     challenge: { status },
     actions: status === "awaiting_plan_approval" ? ["approve_plan"] : [],
     plans: [
-      structuredPlan,
+      { ...plan(2, "最新版の計画"), topics: topicsOf(answers) },
       {
         ...plan(1, "古い計画"),
-        spec: {
-          topics: [
-            {
-              questions: [
-                { question: "古い問い", options: [], recommended: 0 },
-              ],
-            },
-          ],
-        },
+        topics: [
+          {
+            title: "古い論点",
+            decision: "",
+            questions: [
+              {
+                question: "古い問い",
+                options: [],
+                recommended: 0,
+                number: 1,
+                answer: null,
+              },
+            ],
+          },
+        ],
       },
     ],
   });
-const structuredSummary = (version = 2, challengeVersion = 3) => ({
-  approval: {
-    ...summary.approval,
-    kind: "plan",
-    version: challengeVersion,
-    plan: {
-      version,
-      topics: [
-        {
-          title: "設計の論点",
-          decision: "方針",
-          questions: structuredQuestions.map((q, i) => ({
-            ...q,
-            number: i + 1,
-            answer:
-              i === 0
-                ? {
-                    choice: 1,
-                    label: "回答済み案",
-                    recommended: true,
-                    text: null,
-                  }
-                : null,
-          })),
-        },
-      ],
-    },
-  },
-});
 const approvalUrl = `${BASE}/challenges/C-1/approval`;
 
-it("構造化された最新版の計画の未回答の問いを、回答済み判定つきで表示する", async () => {
-  const { root, requests } = await open(structuredDetail(), {
-    extra: { [approvalUrl]: structuredSummary() },
-  });
+it("構造化された最新版の計画の未回答の問いだけを、詳細の API だけで表示する", async () => {
+  const { root, requests } = await open(structuredDetail());
   await q(root).findByText("新しい問い");
   const issues = q(root).getByTestId("detail-issues");
   expect(issues).toHaveTextContent("新しい問い");
@@ -1764,34 +1767,14 @@ it("構造化された最新版の計画の未回答の問いを、回答済み�
   );
   expect(issues).not.toHaveTextContent("記録済みの問い");
   expect(issues).not.toHaveTextContent("古い問い");
-  expect(
-    requests.some((r) => r.url === approvalUrl && r.method === "GET"),
-  ).toBe(true);
+  expect(requests.some((r) => r.url.endsWith("/approval"))).toBe(false);
   expect(requests.every((r) => r.method === "GET")).toBe(true);
 });
 
-it.each([undefined, structuredSummary(1), structuredSummary(2, 4)])(
-  "承認要約が取得不能または別の版なら未回答と断定せず、問いは出したまま確認できない旨を添える",
-  async (approval) => {
-    const { root } = await open(structuredDetail(), {
-      extra: approval ? { [approvalUrl]: approval } : {},
-    });
-    expect(
-      await q(root).findByText(/計画の問いの回答状態を確認できません。/),
-    ).toBeInTheDocument();
-    const issues = q(root).getByTestId("detail-issues");
-    expect(issues).toHaveTextContent("新しい問い");
-    expect(issues).toHaveTextContent("記録済みの問い");
-    expect(issues).toHaveTextContent("案二");
-  },
-);
-
 it.each(["in_progress", "awaiting_completion_approval", "classified", "done"])(
-  "計画承認待ちでない %s では計画の問いの要約を取得しない",
+  "計画承認待ちでない %s では計画の問いを出さない",
   async (status) => {
-    const { root, requests } = await open(structuredDetail(status), {
-      extra: { [approvalUrl]: structuredSummary() },
-    });
+    const { root, requests } = await open(structuredDetail(status));
     expect(q(root).queryByTestId("detail-issues")).toBeNull();
     expect(requests.some((r) => r.url === approvalUrl)).toBe(false);
   },
@@ -1803,9 +1786,7 @@ it("計画の未回答の問いと回答済みの保留を分け、過去の論�
   detail.holds = [
     hold({ answer: "以前の論点の回答", answered_at: "2026-11-03T00:00:00Z" }),
   ];
-  const { root } = await open(detail, {
-    extra: { [approvalUrl]: structuredSummary() },
-  });
+  const { root } = await open(detail);
   expect(await q(root).findByText("新しい問い")).toBeInTheDocument();
   expect(q(root).getByTestId("detail-answers")).toHaveTextContent(
     "以前の論点の回答",
@@ -1827,54 +1808,17 @@ it("一覧のカード API が失敗しても進行中に倒さず、詳細の�
   );
   render(<App />);
   act(() => FakeEventSource.latest.open());
-  const frame = await screen.findByTestId("challenge-frame");
-  expect(
-    await within(frame).findByTestId("progress-category"),
-  ).toHaveTextContent("区分を確認できません");
-  expect(within(frame).queryByText("進行中", { exact: true })).toBeNull();
-  fireEvent.click(within(frame).getByRole("link", { name: detail.tree.title }));
+  // 「仕事の状態」の画面（#1553）は、課題の一覧を読めないとき誤りを出し、行を「進行中」に置かない。
+  const work = await screen.findByTestId("work-screen");
+  expect(await within(work).findAllByRole("alert")).not.toHaveLength(0);
+  expect(work.querySelector(`[data-work-id="${detail.tree.id}"]`)).toBeNull();
+  act(() => {
+    window.location.hash = `#/a/alpha/challenges/${detail.tree.id}`;
+  });
   const root = await screen.findByTestId("challenge-detail");
   expect(q(root).getByTestId("progress-category")).toHaveTextContent(
     "区分を確認できません",
   );
-});
-
-it("構造化計画の全問回答済みなら節を隠し、別の課題の要約は取得しない", async () => {
-  const all = structuredSummary();
-  for (const question of all.approval.plan.topics.flatMap((t) => t.questions)) {
-    question.answer = {
-      choice: 1,
-      label: "記録した回答",
-      recommended: true,
-      text: null,
-    };
-  }
-  const next = show({ challenge: { id: "C-2", title: "移動先" } });
-  const { root, requests } = await open(structuredDetail(), {
-    extra: {
-      [approvalUrl]: all,
-      [`${BASE}/challenges/C-2`]: next,
-    },
-  });
-  await waitFor(() =>
-    expect(requests.some((r) => r.url === approvalUrl)).toBe(true),
-  );
-  await waitFor(() =>
-    expect(q(root).queryByTestId("detail-issues")).toBeNull(),
-  );
-  await act(async () => {
-    window.location.hash = "#/a/alpha/challenges/C-2";
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
-  });
-  expect(
-    await screen.findByRole("heading", { name: "移動先" }),
-  ).toBeInTheDocument();
-  expect(screen.queryByTestId("detail-issues")).toBeNull();
-  expect(
-    requests
-      .filter((r) => r.url.endsWith("/approval"))
-      .every((r) => r.url === approvalUrl && r.method === "GET"),
-  ).toBe(true);
 });
 
 it("欠けた区分の値が null でも状態札を推測しない", async () => {
@@ -1890,63 +1834,24 @@ it("欠けた区分の値が null でも状態札を推測しない", async () =
   expect(q(root).getByTestId("detail-status")).not.toHaveTextContent("進行中");
 });
 
-it("要約の読み込み中に別の課題へ移った場合は遅れて返る問いを表示しない", async () => {
-  window.location.hash = "#/a/alpha/challenges/C-1";
-  const next = show({ challenge: { id: "C-2", title: "移動先" } });
-  const { requests } = installFakes(
-    bodies(structuredDetail(), {
-      [approvalUrl]: structuredSummary(),
-      [`${BASE}/challenges/C-2`]: next,
-    }),
+it("構造化計画の全問回答済みなら節を隠す", async () => {
+  const { root, requests } = await open(
+    structuredDetail("awaiting_plan_approval", [answered, answered]),
   );
-  const baseFetch = globalThis.fetch;
-  let release: () => void = () => {};
-  const deferred = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (input: string, init?: RequestInit) => {
-      if (input === approvalUrl) await deferred;
-      return baseFetch(input, init);
-    }),
-  );
-  render(<App />);
-  act(() => FakeEventSource.latest.open());
-  await screen.findByText("計画の問いの回答状態を確認しています。");
-  await act(async () => {
-    window.location.hash = "#/a/alpha/challenges/C-2";
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
-  });
-  await screen.findByRole("heading", { name: "移動先" });
-  await act(async () => release());
-  expect(screen.queryByTestId("detail-issues")).toBeNull();
-  expect(screen.queryByText("新しい問い")).toBeNull();
-  expect(requests.some((r) => r.url === approvalUrl)).toBe(true);
+  await q(root).findByTestId("detail-background");
+  expect(q(root).queryByTestId("detail-issues")).toBeNull();
+  expect(requests.some((r) => r.url.endsWith("/approval"))).toBe(false);
 });
 
-it("計画の問いへの回答が記録され課題の版が進むと、新しい要約で未回答の表示を更新する", async () => {
+it("計画の問いへの回答が記録され課題の版が進むと、詳細の再読み込みで回答済みの問いを外す", async () => {
   let detail = structuredDetail();
-  let approval = structuredSummary();
   const { root } = await open(detail, {
     extra: {
       [`${BASE}/challenges/C-1`]: () => new Response(JSON.stringify(detail)),
-      [approvalUrl]: () => new Response(JSON.stringify(approval)),
     },
   });
   await q(root).findByText("新しい問い");
-  detail = { ...detail, challenge: { ...detail.challenge, version: 4 } };
-  approval = structuredSummary(2, 4);
-  for (const question of approval.approval.plan.topics.flatMap(
-    (t) => t.questions,
-  )) {
-    question.answer = {
-      choice: 1,
-      label: "記録した回答",
-      recommended: true,
-      text: null,
-    };
-  }
+  detail = structuredDetail("awaiting_plan_approval", [answered, answered]);
   act(() =>
     FakeEventSource.latest.send({
       type: "workspace_changed",
@@ -1956,4 +1861,86 @@ it("計画の問いへの回答が記録され課題の版が進むと、新し�
   await waitFor(() =>
     expect(q(root).queryByTestId("detail-issues")).toBeNull(),
   );
+});
+
+// 関係の節（#1571）。目標は見出しの横に文だけ、図は前提の課題・この課題・この課題を待つ課題。
+const goal = (id: string, statement: string, status = "active") => ({
+  created_at: "",
+  due_date: null,
+  id,
+  statement,
+  status,
+  updated_at: "",
+  withdraw_reason: null,
+  withdrawn_at: null,
+});
+const treeDep = (id: string, title: string) => ({
+  ...rel(id, title),
+  satisfied: false,
+});
+
+it("#1571: 目標・前提・待つ課題があると、見出しの横に目標の文、図に前提とこの課題を待つ課題が出て、押すとその課題の詳細へ移る", async () => {
+  const { root } = await open(
+    show({
+      goals: [goal("G-1", "外部の依存を減らす")],
+      challenge: {
+        dependents: ["C-2"],
+      },
+      tree: { dependencies: [treeDep("C-5", "ビルドの高速化")] },
+    }),
+  );
+  const r = q(root).getByTestId("detail-relation");
+  expect(within(r).getByRole("heading", { name: /関係/ })).toHaveTextContent(
+    "外部の依存を減らす",
+  );
+  const before = within(within(r).getByTestId("relation-before"));
+  expect(before.getByRole("link")).toHaveAttribute(
+    "href",
+    "#/a/alpha/challenges/C-5",
+  );
+  // 前提の題名と状態の語は詳細の応答（tree.dependencies）から取り、課題の一覧に頼らない
+  expect(before.getByRole("link")).toHaveTextContent("ビルドの高速化");
+  expect(before.getByText("進行中")).toBeInTheDocument();
+  const after = within(r).getByTestId("relation-after");
+  expect(within(after).getByRole("link")).toHaveAttribute(
+    "href",
+    "#/a/alpha/challenges/C-2",
+  );
+  expect(within(r).getByTestId("relation-self")).toBeInTheDocument();
+});
+
+it("#1571: 目標だけがあるとき、見出しと目標だけを出し、図は出さない", async () => {
+  const { root } = await open(
+    show({ goals: [goal("G-1", "外部の依存を減らす")] }),
+  );
+  const r = q(root).getByTestId("detail-relation");
+  expect(r).toHaveTextContent("外部の依存を減らす");
+  expect(within(r).queryByTestId("relation-figure")).toBeNull();
+});
+
+it("#1571: 目標が無く、前提だけがあるとき、見出しの横は空で、図は出る", async () => {
+  const { root } = await open(
+    show({ tree: { dependencies: [treeDep("C-5", "ビルドの高速化")] } }),
+  );
+  const r = q(root).getByTestId("detail-relation");
+  expect(within(r).queryByTestId("relation-goal")).toBeNull();
+  expect(within(r).getByTestId("relation-figure")).toBeInTheDocument();
+});
+
+it("#1571: 取り下げた目標は出さず、目標・前提・待つ課題のどれも無ければ節を出さない", async () => {
+  const { root } = await open(
+    show({ goals: [goal("G-9", "古い方針", "withdrawn")] }),
+  );
+  expect(q(root).queryByTestId("detail-relation")).toBeNull();
+});
+
+it("回答済みの計画の問いを「決めた問いと回答」に出す（未回答の問いは出さない）", async () => {
+  const { root } = await open(structuredDetail());
+  await q(root).findByText("新しい問い");
+  const answers = q(root).getByTestId("detail-answers");
+  expect(answers).toHaveTextContent("記録済みの問い");
+  expect(answers).toHaveTextContent("回答済み案");
+  expect(answers).toHaveTextContent("推奨どおり");
+  expect(answers).not.toHaveTextContent("新しい問い");
+  expect(answers).not.toHaveTextContent("古い問い");
 });

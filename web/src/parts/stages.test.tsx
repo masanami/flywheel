@@ -13,7 +13,6 @@ function StagesDetail({
 }: { stages: Stages; pairs: StagePair[] }) {
   return (
     <DetailStages
-      agentName="alpha"
       show={show({ stages, pairs, challenge: { done_criteria: "" } })}
     />
   );

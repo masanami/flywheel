@@ -27,7 +27,14 @@ export function alphaInProgress(): MockChallenge[] {
   return [
     mk("C-5", "ビルドの高速化", "in_progress", {
       priority: "P2",
-      flags: { running: true },
+      flags: {
+        running: true,
+        progress: {
+          step: { id: "quality", attempt: 3, other_running_tasks: 1 },
+          tasks_done: 2,
+          tasks_total: 3,
+        },
+      },
       runs: [run("R-7", "C-5")],
       headline: "ビルド時間を半分にする",
     }),
@@ -61,7 +68,10 @@ export function alphaInProgress(): MockChallenge[] {
       context: LONG,
       // 切り詰めた長い文章に「全文を開く」が出ることを実ブラウザで確かめるための、長い「やらないこと」
       stages: { ...NO_STAGES, non_goals: [LONG] },
-      flags: { discrepancy: ["upstream_updated", "upstream_commented"] },
+      flags: {
+        unresponsive: true,
+        discrepancy: ["upstream_updated", "upstream_commented"],
+      },
     }),
     mk("C-11", "決済画面の改修", "verifying", {
       priority: "P2",
@@ -99,13 +109,19 @@ export function alphaInProgress(): MockChallenge[] {
     mk("C-14", "旧基盤の撤去", "in_progress", {
       priority: "P2",
       headline: "旧バッチ基盤を止めて消す",
+      flags: { progress: { stop_reason: "budget" } },
       context:
         "全体計画「運用費の削減」の 2 段目。旧バッチ基盤は月 40 万円の固定費があり、夜間の障害の半分を占める。ここを消すと、後の「監視の一本化」で見る対象が半分になる。設定の削除が済み、いまはバッチ本体の撤去と、移行の失敗の調査を並べて進めている。",
     }),
     mk("C-17", "キャッシュキーの設計", "in_progress", {
       priority: "P2",
       headline: "ロックファイルの差だけでキャッシュを捨てる",
-      flags: { running: true },
+      flags: {
+        running: true,
+        progress: {
+          step: { id: "custom-check", attempt: 1, other_running_tasks: 0 },
+        },
+      },
       runs: [run("R-10", "C-17", { started_at: iso(15) })],
     }),
     // 自動では解けない外部待ちの例（他チームへの相談待ち）
@@ -113,7 +129,7 @@ export function alphaInProgress(): MockChallenge[] {
       priority: "P1",
       headline: "決済チームに返金 API の上限を問い合わせている",
     }),
-    // 人間の操作待ちの親 C-3 の子（進行中）。親の課題の詳細の「関係する課題」に子として出る
+    // 人間の操作待ちの親 C-3 の子（進行中）。親の課題の子
     mk("C-26", "再送の重複テストの追加", "in_progress", {
       priority: "P2",
       headline: "冪等キーの再送が 1 通だけ届くことを確かめるテストを足す",
@@ -135,6 +151,11 @@ export function alphaInProgress(): MockChallenge[] {
       headline: "夜間集計を新基盤で回し、旧基盤の負荷を下げる",
       flags: {
         running: true,
+        progress: {
+          step: { id: "implement", attempt: 1, other_running_tasks: 1 },
+          tasks_done: 3,
+          tasks_total: 8,
+        },
         triage: {
           reason: "run が 2 回続けて同じ集計の検査で落ちた。",
           run_id: "R-11",
@@ -234,6 +255,7 @@ export function alphaInProgress(): MockChallenge[] {
     // 別の課題 C-34 が子 C-32 を前提にしている形を作る
     mk("C-31", "配布形式 v5 への切り替え", "in_progress", {
       priority: "P1",
+      flags: { progress: { queued_reason: "unmet_dependencies" } },
       headline:
         "配布の形式を v5 に切り替え、旧形式（v4）の読み込みと書き出しを段階的に外して、利用者の手元の移行の手順を 1 本にまとめる",
       context:
@@ -248,6 +270,12 @@ export function alphaInProgress(): MockChallenge[] {
     mk("C-34", "配布サーバの証明書の更新", "in_progress", {
       priority: "P1",
       headline: "期限の近い証明書を新しい鍵で取り直す",
+      flags: {
+        progress: {
+          stop_reason: "rate_limited",
+          resume_at: "2026-12-06T04:00:00Z",
+        },
+      },
     }),
   ];
 }

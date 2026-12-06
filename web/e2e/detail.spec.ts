@@ -150,6 +150,11 @@ test("#1288: 全文が無くなった会話の全文の画面は、欄の記録�
 test("計画承認待ちでは背景より前に承認の入口があり、期待と決定を同じ画面で読める", async ({
   page,
 }) => {
+  // 回答済みの問いを外すのは詳細の API の値だけで行う（承認の要約の API は読まない）。
+  const approvalRequests: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/approval")) approvalRequests.push(r.url());
+  });
   await page.goto("/#/a/alpha/challenges/C-3");
   const status = page.getByTestId("detail-status");
   await expect(status).toContainText("あなた待ち");
@@ -184,19 +189,21 @@ test("計画承認待ちでは背景より前に承認の入口があり、期�
     "失敗が続いたとき、あなたに知らせますか。",
   );
   await expect(issues).not.toContainText("再送の重複をどこで止めますか");
+  expect(approvalRequests).toEqual([]);
 });
 
 test("進行中の課題の一覧と詳細で区分が一致し、core の今のステップと回数を表示する", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/work");
-  const frame = page.getByTestId("challenge-frame").filter({
-    has: page.getByRole("link", { name: "決済画面の改修", exact: true }),
-  });
-  await expect(frame.getByTestId("progress-category")).toHaveText("進行中");
-  await frame
-    .getByRole("link", { name: "決済画面の改修", exact: true })
-    .click();
+  // 「仕事の状態」の画面（#1553）では、区分ごとの節に行が並ぶ。
+  const row = page.locator('[data-work-id="C-11"]');
+  await expect(
+    page
+      .locator('[data-work-category="in_progress"]')
+      .locator('[data-work-id="C-11"]'),
+  ).toBeVisible();
+  await row.click();
   const status = page.getByTestId("detail-status");
   await expect(status.getByTestId("progress-category")).toHaveText("進行中");
   await expect(status).toContainText("品質検査（3 回目）");
@@ -237,4 +244,39 @@ test("通常 URL と plan URL で同じ画面を開き、plan は末尾を開く
     "監視のしきい値見直し",
   );
   await expect(page.getByTestId("plan-body")).toHaveCount(0);
+});
+
+test("#1571: 課題の詳細の「関係」の節に、目標・前提の課題・この課題を待つ課題が出て、押すとその課題の詳細へ移る", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/challenges/C-28");
+  const rel = page.getByTestId("detail-relation");
+  await expect(rel).toBeVisible();
+  await expect(rel.getByRole("heading", { name: /関係/ })).toContainText(
+    "外部の依存を減らす",
+  );
+  await expect(
+    rel.getByTestId("relation-before").getByRole("link"),
+  ).toContainText("ビルドの高速化");
+  await expect(rel.getByTestId("relation-self")).toContainText("C-28");
+  await rel.getByTestId("relation-after").getByRole("link").click();
+  await expect(page.getByTestId("challenge-detail")).toBeVisible();
+  expect(page.url()).toContain("/challenges/C-20");
+});
+
+test("#1571: 目標も前提も待つ課題も無い課題の詳細では、「関係」の節を出さない", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/challenges/C-5");
+  await expect(page.getByTestId("challenge-detail")).toBeVisible();
+  await expect(page.getByTestId("detail-relation")).toHaveCount(0);
+});
+
+test("#1571: 幅 360px で、「関係」の節はページ全体を横にスクロールさせない", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/#/a/alpha/challenges/C-28");
+  await expect(page.getByTestId("detail-relation")).toBeVisible();
+  expect(await pageOverflows(page)).toBe(false);
 });
