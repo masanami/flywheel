@@ -1,17 +1,21 @@
+import { useState } from "react";
 import type { Hold, ShowCardResponse } from "../api/types.gen.ts";
 import { HOLD_KIND_PARENT_DIRECT, PARENT_DIRECT_HOLD_NOTE } from "../labels.ts";
+import type { LiveState } from "../live/useLive.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
 import { ApprovalGuide } from "../parts/ApprovalGuide.tsx";
 import { ClampedText } from "../parts/ClampedText.tsx";
+import { HoldAnswer } from "../parts/HoldAnswer.tsx";
 import {
   HoldAnswerNotices,
-  HoldOptions,
   SupervisorNote,
   hasOptions,
   useHoldAnswer,
 } from "../parts/HoldOptions.tsx";
+import { PlanApprovalPanel } from "../parts/PlanApprovalPanel.tsx";
 import { SpecDocument } from "../parts/SpecDocument.tsx";
 import { WAITING_HEADING } from "../screens/challenge/words.ts";
+import { PROPOSAL_SOURCE } from "../screens/waiting/words.ts";
 import { hrefOf } from "../shell/route.ts";
 import {
   NO_WAITING_TEXT,
@@ -21,6 +25,44 @@ import {
 import { SliceSplitHold } from "./SliceSplitHold.tsx";
 import { SpecDraftHold } from "./SpecDraftHold.tsx";
 import { canOpenSpec, specDocumentKey } from "./specLocation.ts";
+
+// 計画の承認・提案の採用の部品。開いたときだけ承認の要約を読む（詳細を開いただけでは読まない）。
+function OpenPlanPanel({
+  live,
+  agentName,
+  id,
+  proposal,
+  onApproved,
+}: {
+  live: LiveState;
+  agentName: string;
+  id: string;
+  proposal: boolean;
+  onApproved: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div data-testid="detail-plan-panel">
+      <button
+        type="button"
+        data-testid="detail-plan-panel-toggle"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {open ? "閉じる" : "計画を開いて確かめる"}
+      </button>
+      {open ? (
+        <PlanApprovalPanel
+          live={live}
+          agentName={agentName}
+          id={id}
+          proposal={proposal}
+          onApproved={onApproved}
+        />
+      ) : null}
+    </div>
+  );
+}
 
 // 種類の語は課題の画面と同じ（shell/waiting.ts）。知らないコードは生のコードを出す。
 const waitingLabel = (a: string): string => {
@@ -48,19 +90,27 @@ export function showsSpecDraftHold(show: ShowCardResponse): boolean {
 }
 
 // あなたを待っているもの。next_human_actions ごとに出す。
-// 計画の承認・完了確認は、それぞれの承認の画面へのリンク（ボタンは承認の画面にある）。回答・予算の増額などはターミナルのコマンドの案内を出す（答える欄は置かない）。
+// 計画の承認は、この場で開いて承認・採用できる（完了確認は承認の画面へのリンク）。問いには選択肢のボタンか「対話の欄で答える」を出す。予算の増額などはターミナルのコマンドの案内を出す。
 export function Waiting({
+  live,
   show,
   agentName,
   workspacePath,
   reload,
 }: {
+  live: LiveState;
   show: ShowCardResponse;
   agentName: string;
   workspacePath: string;
   reload: () => void;
 }) {
   const id = show.challenge.id;
+  // 計画の承認待ちのうち Issue から取り込んだものは「提案」で、同じ操作を「採用」の語で出す（「あなた待ち」の行と同じ決め方）。
+  const proposal =
+    live.needsHuman?.workspaces
+      .find((w) => w.name === agentName)
+      ?.needs_human.challenges.find((c) => c.id === id)?.source ===
+    PROPOSAL_SOURCE;
   const specDraft = show.challenge.spec_draft;
   const answerState = useHoldAnswer(agentName, id, reload);
   const actions = show.card.next_human_actions;
@@ -105,6 +155,13 @@ export function Waiting({
                 >
                   計画の承認の画面を開く
                 </a>
+                <OpenPlanPanel
+                  live={live}
+                  agentName={agentName}
+                  id={id}
+                  proposal={proposal}
+                  onApproved={reload}
+                />
               </>
             ) : null}
             {a === "approve_completion" ? (
@@ -171,13 +228,7 @@ export function Waiting({
                     {show.slice_split?.hold_id === h.hold_id ? (
                       <SliceSplitHold split={show.slice_split} />
                     ) : null}
-                    {hasOptions(h) ? (
-                      <HoldOptions
-                        key={`${h.hold_id}:${h.check ?? ""}`}
-                        hold={h}
-                        state={answerState}
-                      />
-                    ) : null}
+                    <HoldAnswer hold={h} state={answerState} showNote={false} />
                   </div>
                 ))
               : null}

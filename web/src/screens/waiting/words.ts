@@ -31,6 +31,8 @@ type WaitingCategory =
 // 計画の承認待ちのうち、Issue から取り込んだものは「提案」の種類にする（提案を作る仕組みができるまでの決め方）。
 export const PROPOSAL_SOURCE = "issue";
 export const PROPOSAL_ACTION = "採用";
+export const OPEN_ACTION = "開く";
+export const CLOSE_ACTION = "閉じる";
 
 export function categoryOf(row: {
   kind: WaitingKind;

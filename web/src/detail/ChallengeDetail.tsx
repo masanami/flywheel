@@ -71,6 +71,7 @@ export function ChallengeDetail({
       <StatusBand show={show} />
       <div data-testid="detail-judgment" className="detail-judgment">
         <Waiting
+          live={live}
           show={show}
           agentName={agentName}
           workspacePath={workspacePath}

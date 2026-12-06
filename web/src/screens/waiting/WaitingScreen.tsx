@@ -1,6 +1,11 @@
+import { useCallback, useEffect, useState } from "react";
+import { api } from "../../api/client.ts";
+import type { Question } from "../../api/types.gen.ts";
 import { useChat } from "../../chat/context.ts";
 import { LOADING_TEXT } from "../../labels.ts";
 import type { LiveState } from "../../live/useLive.ts";
+import { AnswerHolds } from "../../parts/HoldAnswer.tsx";
+import { PlanApprovalPanel } from "../../parts/PlanApprovalPanel.tsx";
 import { hrefOf } from "../../shell/route.ts";
 import { formatWaited } from "../../shell/waited.ts";
 import { NO_WAITING_TEXT, fleetWaiting } from "../../shell/waiting.ts";
@@ -10,7 +15,9 @@ import {
   AI_READ_ERROR,
   AI_TITLE,
   CATEGORY_LABELS,
+  CLOSE_ACTION,
   DISPLAY_KINDS,
+  OPEN_ACTION,
   OTHER_LABELS,
   PARENT_REASON,
   PROPOSAL_ACTION,
@@ -21,10 +28,29 @@ import {
   categoryOf,
 } from "./words.ts";
 
-function WaitingItem({ row }: { row: WaitingRow }) {
+// 行を開くと中身と推奨が出て、そこでだけ押せる。開いている間だけ中身を読む。
+function WaitingItem({
+  row,
+  live,
+  agentName,
+  questions,
+  onQuestionsChanged,
+  onDone,
+}: {
+  row: WaitingRow;
+  live: LiveState;
+  agentName: string;
+  questions: readonly Question[];
+  onQuestionsChanged: () => void;
+  onDone: (text: string | null) => void;
+}) {
   const chat = useChat();
+  const [open, setOpen] = useState(false);
   const category = categoryOf(row);
   const other = OTHER_LABELS[row.kind];
+  const opensPlan =
+    row.kind === "plan_approval" && row.challengeId !== undefined;
+  const openable = opensPlan;
   const waited =
     row.kind === "answer" ? null : formatWaited(row.waitStartedAt, Date.now());
   return (
@@ -53,6 +79,14 @@ function WaitingItem({ row }: { row: WaitingRow }) {
                 );
               })}
             </ul>
+            <button
+              type="button"
+              className="waiting-open"
+              aria-expanded={open}
+              onClick={() => setOpen((o) => !o)}
+            >
+              {open ? CLOSE_ACTION : OPEN_ACTION}
+            </button>
           </>
         ) : (
           <>
@@ -62,10 +96,15 @@ function WaitingItem({ row }: { row: WaitingRow }) {
               <b>{row.title}</b>
             )}
             {row.hint ? <p className="waiting-hint">{row.hint}</p> : null}
-            {category === "proposal" && row.href !== null ? (
-              <a className="waiting-action" href={row.href}>
-                {PROPOSAL_ACTION}
-              </a>
+            {openable ? (
+              <button
+                type="button"
+                className="waiting-open"
+                aria-expanded={open}
+                onClick={() => setOpen((o) => !o)}
+              >
+                {open ? CLOSE_ACTION : OPEN_ACTION}
+              </button>
             ) : null}
             {row.kind === "slot" ? (
               <button type="button" onClick={() => chat.openAndFocus()}>
@@ -74,6 +113,35 @@ function WaitingItem({ row }: { row: WaitingRow }) {
             ) : null}
           </>
         )}
+        {open && row.kind === "answer" && row.challengeId !== undefined ? (
+          <AnswerHolds
+            agentName={agentName}
+            challengeId={row.challengeId}
+            holds={questions.filter((q) => q.challenge_id === row.challengeId)}
+            onChanged={onQuestionsChanged}
+            onAnswered={(a) =>
+              onDone(
+                a === null
+                  ? null
+                  : `「${row.challengeTitle ?? row.title}」の問いに「${a.label}」で答えました。`,
+              )
+            }
+          />
+        ) : null}
+        {open && opensPlan && row.challengeId !== undefined ? (
+          <PlanApprovalPanel
+            live={live}
+            agentName={agentName}
+            id={row.challengeId}
+            proposal={category === "proposal"}
+            onStart={() => onDone(null)}
+            onApproved={(title) =>
+              onDone(
+                `「${title}」を${category === "proposal" ? PROPOSAL_ACTION : "承認"}しました。`,
+              )
+            }
+          />
+        ) : null}
       </div>
       {waited ? <span className="waiting-time">{waited}</span> : null}
     </li>
@@ -86,6 +154,21 @@ export function WaitingScreen({
   agentName,
 }: { live: LiveState; agentName: string }) {
   const waiting = fleetWaiting(live, agentName);
+  // 問いは全体の値を使う。答えた後だけ 1 回読み直し、全体の値が次に変わるまで使う（残りの問いは行に出し続ける）。
+  const [fresh, setFresh] = useState<readonly Question[] | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 全体の値が変わったら、読み直した値は捨てる
+  useEffect(() => setFresh(null), [live.questions]);
+  const reloadQuestions = useCallback(() => {
+    api.questions().then(
+      (r) => setFresh(r.questions),
+      () => {},
+    );
+  }, []);
+  // 通った承認・回答は、行が消えた後も画面に残す。次の操作を始めたら消す。
+  const [done, setDone] = useState<string | null>(null);
+  const allQuestions = (fresh ?? live.questions?.questions ?? []).filter(
+    (q) => q.workspace === agentName,
+  );
   const data = live.data[agentName];
   const titles = new Map(
     data?.challenges?.challenges.map((c) => [c.id, c.title]),
@@ -98,13 +181,20 @@ export function WaitingScreen({
       ? buildWaitingRows(
           { name: agentName },
           waiting.needsHuman,
-          live.questions?.questions ?? [],
+          allQuestions,
           (id) => titles.get(id) ?? id,
         )
       : [];
   const sorted = DISPLAY_KINDS.flatMap((kind) =>
     rows.filter((row) => row.kind === kind),
   );
+  // 行の鍵は種類ごとの鍵と、同じ鍵の何番目か（行が消えても下の行の開閉を作り直さない）。
+  const occurrences = new Map<string, number>();
+  const keyOf = (row: WaitingRow) => {
+    const n = occurrences.get(row.key) ?? 0;
+    occurrences.set(row.key, n + 1);
+    return `${row.key}#${n}`;
+  };
   const seen = new Set(rows.map((row) => row.challengeId));
   // スロット行の課題 ID は横断 API に無い。カードが返した直近の run との結びを使う。
   const slots = new Set(
@@ -146,10 +236,23 @@ export function WaitingScreen({
       ) : null}
       {waiting.state === "ready" ? (
         <>
+          {done !== null ? (
+            <output className="waiting-done" data-testid="waiting-done">
+              {done}
+            </output>
+          ) : null}
           {rows.length ? (
             <ul className="waiting-list" data-testid="waiting-rows">
-              {sorted.map((row, i) => (
-                <WaitingItem key={`${row.key}#${i}`} row={row} />
+              {sorted.map((row) => (
+                <WaitingItem
+                  key={keyOf(row)}
+                  row={row}
+                  live={live}
+                  agentName={agentName}
+                  questions={allQuestions}
+                  onQuestionsChanged={reloadQuestions}
+                  onDone={setDone}
+                />
               ))}
             </ul>
           ) : (

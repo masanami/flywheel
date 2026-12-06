@@ -11,13 +11,8 @@ import { type Guide, guidesForContext } from "../guidance.ts";
 import { LOADING_TEXT, RELOAD_TEXT } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { NOTICE_SECTION_TITLE, noticeLine } from "../notices.ts";
-import {
-  HoldAnswerNotices,
-  HoldOptions,
-  SupervisorNote,
-  hasOptions,
-  useHoldAnswer,
-} from "../parts/HoldOptions.tsx";
+import { AnswerHolds } from "../parts/HoldAnswer.tsx";
+import { hasOptions } from "../parts/HoldOptions.tsx";
 import { IssueLifecycleView } from "../parts/IssueLifecycleView.tsx";
 import { safeHref } from "../safeHref.ts";
 import { CycleWorkPart } from "../shell/CycleWorkPart.tsx";
@@ -427,11 +422,12 @@ function WaitingItem({
       )}
       {row.hint ? <div className="now-hint">{row.hint}</div> : null}
       {row.kind === "answer" && row.challengeId !== undefined ? (
-        <AnswerButtons
+        <AnswerHolds
           agentName={agentName}
           challengeId={row.challengeId}
-          questions={questions.filter(
-            (q) => q.challenge_id === row.challengeId,
+          // 「いま進められること」では、ボタンで答えられる問い（選択肢と照合の値がある）だけ出す。
+          holds={questions.filter(
+            (q) => q.challenge_id === row.challengeId && hasOptions(q),
           )}
           onChanged={onChanged}
           onAnswered={onAnswered}
@@ -443,59 +439,6 @@ function WaitingItem({
         </code>
       ) : null}
     </li>
-  );
-}
-
-// 回答の行の、選択肢のボタン。ボタンで答えられる問い（選択肢と照合の値がある）だけ出す。
-// 部品（HoldOptions）は課題の詳細・タスクの詳細と同じもの。親は key に保留の ID と照合の値を含める。
-function AnswerButtons({
-  agentName,
-  challengeId,
-  questions,
-  onChanged,
-  onAnswered,
-}: {
-  agentName: string;
-  challengeId: string;
-  questions: readonly Question[];
-  onChanged: () => void;
-  onAnswered: (a: Omit<Answered, "title"> | null) => void;
-}) {
-  const answerable = questions.filter((q) => hasOptions(q));
-  // 通った回答の、選択肢の語を親へ渡す（行が消えた後も出すため）。
-  const report = useCallback(
-    (holdId: string, option: string) => {
-      const label =
-        questions
-          .find((q) => q.hold_id === holdId)
-          ?.options.find((o) => o.id === option)?.label ?? option;
-      onAnswered({ challengeId, label });
-    },
-    [questions, challengeId, onAnswered],
-  );
-  const sent = useHoldAnswer(agentName, challengeId, onChanged, report);
-  // 送り始めたら、前に通った回答の知らせを消す。
-  const state = {
-    ...sent,
-    answer: (holdId: string, option: string, check: string) => {
-      onAnswered(null);
-      return sent.answer(holdId, option, check);
-    },
-  };
-  return (
-    <div data-testid="now-answer">
-      {answerable.map((q) => (
-        <div key={`${q.hold_id}:${q.check}`} data-testid="now-answer-hold">
-          {questions.length > 1 ? <p>{q.question}</p> : null}
-          <SupervisorNote
-            findings={q.supervisor_findings}
-            recommendation={q.supervisor_recommendation}
-          />
-          <HoldOptions hold={q} state={state} />
-        </div>
-      ))}
-      <HoldAnswerNotices state={state} />
-    </div>
   );
 }
 

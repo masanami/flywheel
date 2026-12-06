@@ -69,3 +69,16 @@
 .waiting-screen .waiting-questions a {
   white-space: pre-wrap;
 }
+
+.waiting-open {
+  margin-top: 0.25rem;
+}
+
+.waiting-done {
+  display: block;
+  margin: 0.5rem 0;
+}
+
+.plan-panel {
+  margin-top: 0.5rem;
+}
