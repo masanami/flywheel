@@ -490,6 +490,38 @@ func defaultCommands() []Command {
 			Run: runFollowupPromote,
 		},
 		{
+			// 目標の一覧（読み取りだけ。既定は active）。
+			Path:          []string{"goal", "list"},
+			RequiresStore: true,
+			Flags:         []flagDef{{Name: "status", HasValue: true}},
+			Run:           runGoalList,
+		},
+		{
+			// 目標を足す。本人確認つき（端末か --relayed）。
+			Path:          []string{"goal", "add"},
+			RequiresStore: true,
+			Flags:         append([]flagDef{{Name: "statement", HasValue: true, Required: true}, {Name: "due", HasValue: true}}, relayedFlags()...),
+			Run:           runGoalAdd,
+		},
+		{
+			// 目標の文・期限を直す。本人確認つき（端末か --relayed）。
+			Path:          []string{"goal", "edit"},
+			RequiresStore: true,
+			MinPositional: 1,
+			MaxPositional: 1,
+			Flags:         append([]flagDef{{Name: "statement", HasValue: true}, {Name: "due", HasValue: true}, {Name: "clear-due", HasValue: false}}, relayedFlags()...),
+			Run:           runGoalEdit,
+		},
+		{
+			// 目標を取り下げる（記録は残す）。本人確認つき（端末か --relayed）。
+			Path:          []string{"goal", "withdraw"},
+			RequiresStore: true,
+			MinPositional: 1,
+			MaxPositional: 1,
+			Flags:         append([]flagDef{{Name: "reason", HasValue: true, Required: true}}, relayedFlags()...),
+			Run:           runGoalWithdraw,
+		},
+		{
 			Path:          []string{"status"},
 			RequiresStore: true,
 			Run:           runStatus,

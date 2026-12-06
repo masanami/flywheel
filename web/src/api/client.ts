@@ -26,6 +26,7 @@ import type {
   LogResponse,
   NeedsHumanResponse,
   NoticesResponse,
+  PrioritiesResponse,
   QuestionsResponse,
   RunObservationGroup,
   RunReportResponse,
@@ -126,6 +127,8 @@ export interface ReadApi {
   notices(name: string): Promise<NoticesResponse>;
   // いま効いている設定（表示だけ。書く口は無い）。
   settings(name: string): Promise<SettingsResponse>;
+  // ポジションのファイルの優先度の節（表示だけ。読めない・節が無いときも成功で、state で返る）。
+  priorities(name: string): Promise<PrioritiesResponse>;
 }
 
 // 承認の応答は、承認後の課題（ShowCardResponse）に、サイクルを始めたかの結果 cycle を足した形。
@@ -248,6 +251,7 @@ const readApi: ReadApi = {
   questions: () => get<QuestionsResponse>("/api/v1/questions"),
   notices: (name) => get<NoticesResponse>(`${ws(name)}/notices`),
   settings: (name) => get<SettingsResponse>(`${ws(name)}/settings`),
+  priorities: (name) => get<PrioritiesResponse>(`${ws(name)}/priorities`),
 };
 
 const approvalApi: ApprovalApi = {
@@ -347,6 +351,7 @@ export const api: ApiClient = {
   questions: () => impl.questions(),
   notices: (n) => impl.notices(n),
   settings: (n) => impl.settings(n),
+  priorities: (n) => impl.priorities(n),
   approvalSummary: (n, id) => impl.approvalSummary(n, id),
   approve: (n, id, v, h) => impl.approve(n, id, v, h),
   startCycle: (n) => impl.startCycle(n),

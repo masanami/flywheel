@@ -184,7 +184,14 @@ async function open(hash = "#/a/alpha/now") {
   return r;
 }
 const panel = () => within(screen.getByTestId("chat-panel"));
-const button = (name: string | RegExp) => panel().getByRole("button", { name });
+const button = (name: string | RegExp) => {
+  if (
+    name === "会話の一覧" &&
+    !panel().queryByRole("toolbar", { name: "対話のメニュー" })
+  )
+    fireEvent.click(panel().getByRole("button", { name: "メニュー" }));
+  return panel().getByRole("button", { name });
+};
 const noButton = (name: string | RegExp) =>
   expect(panel().queryByRole("button", { name })).toBeNull();
 const findPrompt = () => panel().findByTestId("chat-prompt");

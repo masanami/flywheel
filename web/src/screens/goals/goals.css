@@ -1,0 +1,21 @@
+/* 目標と優先度の画面の見た目。表示だけの画面なので、見出しと注記と本文だけを持つ。 */
+.goals-screen .goals-lead {
+  color: var(--board-muted-fg);
+}
+.goals-screen .goals-guide {
+  margin: 8px 0 16px;
+  padding: 8px 12px;
+  background: var(--board-column-bg);
+  border-left: 3px solid var(--board-link);
+}
+.goals-screen .goals-guide small {
+  display: block;
+  color: var(--board-muted-fg);
+}
+.goals-screen .goals-sec {
+  margin: 16px 0;
+}
+.goals-screen .goals-hint {
+  color: var(--board-muted-fg);
+  font-size: 12px;
+}

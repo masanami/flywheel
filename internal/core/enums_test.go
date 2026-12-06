@@ -2,11 +2,11 @@ package core
 
 import "testing"
 
-// --- Priority (P0|P1|P2) ---
+// --- Priority (P0〜P4) ---
 
 func TestParsePriority_AcceptsKnownValues(t *testing.T) {
 	t.Parallel()
-	for _, s := range []string{"P0", "P1", "P2"} {
+	for _, s := range []string{"P0", "P1", "P2", "P3", "P4"} {
 		if _, ok := ParsePriority(s); !ok {
 			t.Errorf("ParsePriority(%q) ok = false, want true", s)
 		}
@@ -15,7 +15,7 @@ func TestParsePriority_AcceptsKnownValues(t *testing.T) {
 
 func TestParsePriority_RejectsUnknownValue(t *testing.T) {
 	t.Parallel()
-	for _, s := range []string{"P3", "P4", "p0", ""} {
+	for _, s := range []string{"P5", "p0", ""} {
 		if _, ok := ParsePriority(s); ok {
 			t.Errorf("ParsePriority(%q) ok = true, want false", s)
 		}
