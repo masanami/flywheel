@@ -308,5 +308,9 @@ it("同じ種類の API 順を維持し、食い違いは課題単位、予算�
   const buttons = within(rows).getAllByRole("button");
   expect(buttons).toHaveLength(2);
   fireEvent.click(buttons[0] as HTMLButtonElement);
+  // 片付けの行のボタンは対話の欄を開くだけで、クリックのイベントを書き出し文として渡さない。
+  expect(
+    screen.getByRole("textbox", { name: "オーケストレーターへの文" }),
+  ).toHaveValue("");
   expect(requests.filter((r) => r.method === "POST")).toEqual([]);
 });

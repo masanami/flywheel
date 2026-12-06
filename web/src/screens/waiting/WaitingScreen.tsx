@@ -62,7 +62,7 @@ function WaitingItem({ row }: { row: WaitingRow }) {
             )}
             {row.hint ? <p className="waiting-hint">{row.hint}</p> : null}
             {row.kind === "slot" ? (
-              <button type="button" onClick={chat.openAndFocus}>
+              <button type="button" onClick={() => chat.openAndFocus()}>
                 {SLOT_ACTION}
               </button>
             ) : null}
