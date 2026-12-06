@@ -1957,3 +1957,77 @@ it("計画の問いへの回答が記録され課題の版が進むと、新し�
     expect(q(root).queryByTestId("detail-issues")).toBeNull(),
   );
 });
+
+// 関係の節（#1571）。目標は見出しの横に文だけ、図は前提の課題・この課題・この課題を待つ課題。
+const goal = (id: string, statement: string, status = "active") => ({
+  created_at: "",
+  due_date: null,
+  id,
+  statement,
+  status,
+  updated_at: "",
+  withdraw_reason: null,
+  withdrawn_at: null,
+});
+const dep = (id: string, status: string) => ({
+  challenge_id: id,
+  policy_state: null,
+  satisfied: false,
+  status,
+  upstream_state: null,
+});
+
+it("#1571: 目標・前提・待つ課題があると、見出しの横に目標の文、図に前提とこの課題を待つ課題が出て、押すとその課題の詳細へ移る", async () => {
+  const { root } = await open(
+    show({
+      goals: [goal("G-1", "外部の依存を減らす")],
+      challenge: {
+        dependencies: [dep("C-5", "in_progress")],
+        dependents: ["C-2"],
+      },
+    }),
+  );
+  const r = q(root).getByTestId("detail-relation");
+  expect(within(r).getByRole("heading", { name: /関係/ })).toHaveTextContent(
+    "外部の依存を減らす",
+  );
+  const before = within(within(r).getByTestId("relation-before"));
+  expect(before.getByRole("link")).toHaveAttribute(
+    "href",
+    "#/a/alpha/challenges/C-5",
+  );
+  // 一覧に無い課題は ID で出し、状態は依存が持つ状態の語で出す
+  expect(before.getByRole("link")).toHaveTextContent("C-5");
+  expect(before.getByText("進行中")).toBeInTheDocument();
+  const after = within(r).getByTestId("relation-after");
+  expect(within(after).getByRole("link")).toHaveAttribute(
+    "href",
+    "#/a/alpha/challenges/C-2",
+  );
+  expect(within(r).getByTestId("relation-self")).toBeInTheDocument();
+});
+
+it("#1571: 目標だけがあるとき、見出しと目標だけを出し、図は出さない", async () => {
+  const { root } = await open(
+    show({ goals: [goal("G-1", "外部の依存を減らす")] }),
+  );
+  const r = q(root).getByTestId("detail-relation");
+  expect(r).toHaveTextContent("外部の依存を減らす");
+  expect(within(r).queryByTestId("relation-figure")).toBeNull();
+});
+
+it("#1571: 目標が無く、前提だけがあるとき、見出しの横は空で、図は出る", async () => {
+  const { root } = await open(
+    show({ challenge: { dependencies: [dep("C-5", "in_progress")] } }),
+  );
+  const r = q(root).getByTestId("detail-relation");
+  expect(within(r).queryByTestId("relation-goal")).toBeNull();
+  expect(within(r).getByTestId("relation-figure")).toBeInTheDocument();
+});
+
+it("#1571: 取り下げた目標は出さず、目標・前提・待つ課題のどれも無ければ節を出さない", async () => {
+  const { root } = await open(
+    show({ goals: [goal("G-9", "古い方針", "withdrawn")] }),
+  );
+  expect(q(root).queryByTestId("detail-relation")).toBeNull();
+});

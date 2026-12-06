@@ -12,6 +12,7 @@ import { useScreenData } from "../shell/useScreenData.ts";
 import { DetailStages } from "./DetailStages.tsx";
 import { SourceInfo, StatusBand } from "./Items.tsx";
 import { Body, PlanView } from "./PlanView.tsx";
+import { Relation } from "./Relation.tsx";
 import { RequirementSection } from "./RequirementSection.tsx";
 import { SourceChildren, TreeView } from "./TreeView.tsx";
 import { Waiting, showsSpecDraftHold } from "./Waiting.tsx";
@@ -52,6 +53,9 @@ export function ChallengeDetail({
   const titleOf = (cid: string) =>
     live.data[agentName]?.challenges?.challenges.find((c) => c.id === cid)
       ?.title;
+  const stateLabelOf = (cid: string) =>
+    live.data[agentName]?.challenges?.challenges.find((c) => c.id === cid)
+      ?.status_label;
   return (
     <article
       className="detail"
@@ -118,6 +122,12 @@ export function ChallengeDetail({
           )}
         </section>
       ) : null}
+      <Relation
+        show={show}
+        agentName={agentName}
+        titleOf={titleOf}
+        stateLabelOf={stateLabelOf}
+      />
       {canOpenSpec(show.challenge) && !showsSpecDraftHold(show) ? (
         <SpecDocument
           key={specDocumentKey(agentName, show.challenge)}
