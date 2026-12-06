@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>仕事の状態・構造の試作 v6・#1518</title>
+<link rel="stylesheet" href="../prototype/app.css">
+<link rel="stylesheet" href="../prototype-structure/structure.css">
+<link rel="stylesheet" href="v6.css">
+</head>
+<body>
+<div class="proto-bar"><a href="index.html">目次</a><span class="proto-bar-title">v6: 仕事の状態</span><button type="button" class="v3-note-toggle" aria-pressed="true">v4 からの変更の注記: 出す</button><span class="proto-note">構造の試作。ボタンは動きません。<span class="tag tag-ex">例の値</span>は実物に無い値。</span></div>
+<div id="root"><div class="shell">
+<nav class="agent-rail" aria-label="エージェント"><span class="agent-rail-brand">flywheel</span><ul><li><a class="agent-item agent-all" href="#"><span class="agent-initial">★</span><span class="agent-name">すべて</span></a></li><li><a class="agent-item" href="#"><span class="agent-initial">R</span><span class="agent-name">rupert</span><span class="agent-count">1</span></a></li><li><a class="agent-item" href="turn.html" aria-current="page"><span class="agent-initial">T</span><span class="agent-name">tom</span><span class="agent-count">6</span></a></li></ul>
+<div class="rail-more"><a class="agent-item" href="more.html" title="手動の操作"><span class="agent-initial">…</span><span class="agent-name">その他</span></a></div></nav>
+<div class="shell-workspace">
+<header class="top-bar"><nav aria-label="画面"><ul class="top-bar-items"><li><a href="turn.html">あなた待ち<span class="top-count" title="あなたの判断を待っているもの">6</span></a></li><li><a href="work.html" aria-current="page">仕事の状態</a></li><li><a href="goals.html">目標と優先度</a></li><li><a href="settings.html">設定</a></li></ul></nav><span class="v3-usage ex" data-notag title="いちばん近い使用量の上限">使用量 65%・13:00 にリセット</span></header>
+<div class="shell-content">
+<div class="shell-main"><div class="shell-body">
+<section class="st-screen" aria-labelledby="screen-title">
+<aside class="v3-note" aria-label="v5 からの変更"><b>v5 からの変更</b><ul><li>一覧の罫線を消した。</li></ul></aside>
+<h2 id="screen-title">仕事の状態</h2>
+
+<section class="v3-group g-run"><h3>進行中 <span>3</span></h3>
+<ul class="v3-rows ex" data-notag>
+<li class="v5-row"><span class="t">計画サイクルと実行サイクルを分離し、独立して並行稼働できるようにする<small>#1491・タスク 2 / 3</small></span><span class="v5-step">品質検査</span><span class="v3-latest">品質検査の 3 回目。前の 2 回で試験の失敗を直した</span><a class="v5-detail" href="challenge.html?state=running">詳細</a></li>
+<li class="v5-row"><span class="t">Linux の CI をフローに組み込む<small>#1536・タスク 1 / 1</small></span><span class="v5-step">CI</span><span class="v3-latest">Linux の CI の結果待ち。08:40 にもう一度見る</span><a class="v5-detail" href="challenge.html?state=running">詳細</a></li>
+<li class="v5-row"><span class="t">遅い試験を見えるようにする<small>#1534・タスク 1 / 2</small></span><span class="v5-step">実装</span><span class="v3-latest">遅い上位 10 件の試験の所要を測っている</span><a class="v5-detail" href="challenge.html?state=running">詳細</a></li>
+</ul>
+<p class="now-hint ex">AI が計画を作っているもの 1 件。できたら「あなた待ち」に出ます。</p></section>
+
+<section class="v3-group g-stop"><h3>停止<details class="v4-help"><summary aria-label="説明">?</summary><span>AI のせいでもあなたのせいでもなく止まっているもの。使用量の上限など。再開の時刻が分かれば添える。</span></details> <span>1</span></h3>
+<ul class="v3-rows ex" data-notag>
+<li class="v5-row"><span class="t">完了の検証の前に品質検査をやり直す<small>#1535・タスク 1 / 1</small></span><span class="v5-step">レビュー</span><span class="v3-latest">使用量の上限 <span class="v3-resume">13:00 に再開</span> <small class="v5-extra">上限のリセットの後、レビューの続きから自動で再開します。</small></span><a class="v5-detail" href="challenge.html?state=running">詳細</a></li>
+</ul></section>
+
+<section class="v3-group g-you"><h3>あなた待ち <span>1</span></h3>
+<ul class="v3-rows ex" data-notag>
+<li class="v5-row"><span class="t">画面の情報を整理する<small>#1518・タスク 2 / 3</small></span><span class="v5-step">実装</span><span class="v3-latest">問いへの回答待ち: 削った知らせを数秒だけ出すか</span><a class="v5-detail" href="turn.html">詳細</a></li>
+</ul>
+<p class="now-hint">完了確認を待っているもの 2 件は、実行が終わっているのでここには出さず、あなた待ちの画面にだけ出します。</p></section>
+
+<section class="v3-group g-queue"><h3>順番待ち<details class="v4-help"><summary aria-label="説明">?</summary><span>始められるが、同時に走らせる枠や、先に終わるべき課題を待っているもの。</span></details> <span>1</span></h3>
+<ul class="v3-rows ex" data-notag>
+<li class="v5-row"><span class="t">画面と CLI に側ごとの行を出す<small>#1491・タスク 3 / 3</small></span><span class="v5-step">—</span><span class="v3-latest">タスク 2 の完了待ち</span><a class="v5-detail" href="challenge.html?state=running">詳細</a></li>
+</ul></section>
+
+<section class="v3-group g-unknown"><h3>不明 <span>1</span></h3>
+<ul class="v3-rows ex" data-notag>
+<li class="v5-row"><span class="t">フェンスの残りを片付ける<small>#1516・タスク 1 / 1</small></span><span class="v5-step">PR作成</span><span class="v3-latest">PR の状態を 08:12 から読めていない。GitHub に届かない。進行中の扱いにしていない <small class="v5-extra">AI は 10 分ごとに読み直しています。続くときは対話の欄で「#1516 を調べて」と頼んでください。</small></span><a class="v5-detail" href="challenge.html?state=running">詳細</a></li>
+</ul></section>
+
+<details class="st-fold"><summary>完了 4 件</summary><div><ul class="st-simple">
+<li><a href="challenge.html?state=merge">手動サイクルの対象課題を選択して実行できるようにする</a> main マージ済み・12/04・使った額 15.3 USD</li>
+<li>課題の詳細の「通した衝突の解消」の見出しの階層が飛ぶ</li>
+<li>委譲の起動の失敗の文面が、作業ディレクトリが無いことを指さない</li>
+<li>画面の通しの試験の画面の検査が、まれに失敗する</li>
+</ul></div></details>
+</section>
+</div></div>
+<div class="chat-resize" role="separator" aria-label="対話欄の横幅"></div><aside class="chat-panel" aria-label="対話の欄"><header class="chat-header"><h2>オーケストレーターとの対話</h2><button type="button">たたむ</button></header><div class="chat-meta"><button type="button">会話の一覧</button> <button type="button">新しい会話</button></div><div class="chat-log"><div><ol class="chat-messages">
+<li class="chat-message chat-owner"><p class="chat-owner-body">「計画と実行のサイクルの分離」は、なぜ 3 つのタスクに分けたの？</p></li>
+<li class="chat-message chat-orchestrator"><div class="md"><p>依存の順に並べると、土台 → 費用と同時の枠 → 画面と CLI になるからです。</p><ul><li>土台が無いと、費用の共有を試せません。</li><li>画面は、2 つの側の行が出せる値がそろってから作るほうが手戻りが少ないです。</li></ul><p>1 つにまとめると検証が 1 回で済む代わりに、途中で止まったときの戻りが大きくなります。いまの推奨は 3 つです。</p></div></li>
+<li class="chat-message chat-owner"><p class="chat-owner-body">分かった。承認で進めて。</p></li>
+<li class="chat-message chat-orchestrator"><div class="md"><p>計画を承認として記録しました。1 つ目のタスクから始めます。</p></div></li>
+</ol></div></div>
+<section class="chat-runtime" aria-label="モデルと使用量"><div class="chat-runtime-settings"><label>モデル <select><option>既定</option></select></label></div>
+<div class="v4-ctx ex" data-notag><span>コンテキスト 42%</span><details><summary>使用量</summary><div>5 時間の枠 38%・14:00 にリセット<br>週の枠 61%・12/09 にリセット</div></details></div></section>
+<form class="chat-form" onsubmit="return false">
+<ul class="v4-slash" aria-label="「/」を打つと出る候補の見本"><li><code>/clear</code>会話を消して新しく始める</li><li><code>/compact</code>会話を要約して続ける</li></ul>
+<textarea aria-label="オーケストレーターへの文" placeholder="例: 目標 2 の期限を 3 月に延ばして">/</textarea><div class="chat-actions"><small>⌘+Enter で送信・Windows と Linux は Ctrl+Enter</small><button type="button" disabled>送る</button></div></form></aside>
+</div>
+</div>
+</div></div>
+<div class="st-toast" role="status"><span class="notice-badge">知らせ</span> <span class="ex" data-notag>「Linux の CI をフローに組み込む」が CI の結果待ちに入りました。</span><small>数秒で消える。会話の記録には残さない。</small><button type="button" aria-label="閉じる">×</button></div>
+<script src="../prototype-structure/structure.js"></script>
+<script src="v6.js"></script>
+</body>
+</html>
