@@ -12,6 +12,7 @@ import { App } from "../App.tsx";
 import type {
   Followup,
   Hold,
+  Progress,
   ShowCardResponse,
   SupervisorAction,
   Task,
@@ -204,16 +205,17 @@ it("AC-113 #808: 課題の詳細を開いている間に、そのエージェン
   await waitFor(() => expect(calls()).toBe(2));
 });
 
-it("AC-223 #808: 課題の詳細の画面に、その課題の題名と status_label が出る", async () => {
+it("AC-223 #808: 課題の詳細の画面に、その課題の題名と区分の正本が出る", async () => {
   const { root } = await open(
-    show({ challenge: { status_label: "進行中（ラベル）" } }),
+    show({
+      challenge: { status_label: "進行中（ラベル）" },
+      progress: progress({ category: "queued" }),
+    }),
   );
   expect(
     q(root).getByRole("heading", { name: "請求の集計を直す" }),
   ).toBeInTheDocument();
-  expect(q(root).getByTestId("detail-status")).toHaveTextContent(
-    "進行中（ラベル）",
-  );
+  expect(q(root).getByTestId("detail-status")).toHaveTextContent("順番待ち");
 });
 
 const binding = (url = "https://example.com/issues/1") => ({
@@ -254,7 +256,7 @@ it("AC-224 #808: 上流の行き先が http(s) でなければリンクにしな
   );
 });
 
-it("AC-225 #808: 取り込み元の子が 2 件ある課題の詳細の、課題の項目に、子の件数の 2 が出る", async () => {
+it("AC-225 #808: 取り込み元の子が 2 件ある課題の詳細の背景に、子の件数の 2 が出る", async () => {
   const { root } = await open(
     show({
       source_binding: binding(),
@@ -301,7 +303,7 @@ it("AC-230 #808: tree の budget_usd が null の課題の詳細に、予算の�
   expect(q(root).queryByTestId("budget")).toBeNull();
 });
 
-it("AC-232 #808: 課題の詳細に、タスクのツリーが出る（開いた直後は「ツリー」を選んでいる）", async () => {
+it("AC-232 #808: 課題の詳細に、タスクのツリーが出て切り替えは無い", async () => {
   const { root } = await open(
     show({
       tree: {
@@ -314,10 +316,9 @@ it("AC-232 #808: 課題の詳細に、タスクのツリーが出る（開いた
   );
   expect(q(root).getByTestId("task-tree")).toBeInTheDocument();
   expect(q(root).getAllByTestId("task-box")).toHaveLength(2);
-  expect(q(root).getByRole("link", { name: "ツリー" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
+  expect(
+    q(root).queryByRole("navigation", { name: "課題の詳細の切り替え" }),
+  ).toBeNull();
 });
 
 it("AC-233 #808: approve_plan がある課題の詳細の、あなたを待っているものの区画に、計画の承認の画面へのリンクが出る", async () => {
@@ -638,7 +639,7 @@ const rel = (id: string, title: string, label = "進行中") => ({
   title,
 });
 
-it("AC-249 #808: 前提の課題がある課題の詳細の、関係する課題の区画に、前提の課題の題名と状態が出る", async () => {
+it("AC-249 #808: 前提の課題がある課題の詳細の、関係の節に、前提の課題の題名と状態と未解消が出る", async () => {
   const { root } = await open(
     show({
       tree: {
@@ -648,7 +649,7 @@ it("AC-249 #808: 前提の課題がある課題の詳細の、関係する課題
       },
     }),
   );
-  const r = q(root).getByTestId("detail-related");
+  const r = q(root).getByTestId("detail-relation");
   const link = within(r).getByRole("link", { name: "ビルドの高速化" });
   expect(link).toHaveAttribute("href", "#/a/alpha/challenges/C-5");
   expect(within(r).getByText("進行中")).toBeInTheDocument();
@@ -656,38 +657,44 @@ it("AC-249 #808: 前提の課題がある課題の詳細の、関係する課題
   expect(within(r).queryByText("未完了")).toBeNull();
 });
 
-it("AC-250 #808: この課題を前提にしている課題があるとき、関係する課題の区画に、その課題が出る", async () => {
+it("AC-249b #1571: 満たされている前提には未解消を付けない", async () => {
+  const { root } = await open(
+    show({
+      tree: {
+        dependencies: [
+          { ...rel("C-5", "ビルドの高速化", "完了"), satisfied: true },
+        ],
+      },
+    }),
+  );
+  const r = q(root).getByTestId("detail-relation");
+  expect(within(r).getByText("完了")).toBeInTheDocument();
+  expect(within(r).queryByText("未解消")).toBeNull();
+});
+
+it("AC-250 #808: この課題を前提にしている課題があるとき、関係の節に、その課題が出る", async () => {
   const { root } = await open(show({ challenge: { dependents: ["C-2"] } }));
-  const r = q(root).getByTestId("detail-related");
+  const r = q(root).getByTestId("detail-relation");
   expect(
     within(r).getByRole("link", { name: "後から続く課題" }),
   ).toHaveAttribute("href", "#/a/alpha/challenges/C-2");
 });
 
-it("AC-251 #808: 親の課題がある課題の詳細の、関係する課題の区画に、親の課題の題名が出る", async () => {
-  const { root } = await open(
-    show({ tree: { parent: rel("C-8", "親の課題") } }),
-  );
-  expect(
-    within(q(root).getByTestId("detail-related")).getByRole("link", {
-      name: "親の課題",
-    }),
-  ).toBeInTheDocument();
-});
-
-it("AC-252 #808: 子の課題がある課題の詳細の、関係する課題の区画に、子の課題の題名が出る", async () => {
-  const { root } = await open(
-    show({ tree: { children: [rel("C-9", "子の課題")] } }),
-  );
-  expect(
-    within(q(root).getByTestId("detail-related")).getByRole("link", {
-      name: "子の課題",
-    }),
-  ).toBeInTheDocument();
-});
-
-it("AC-253 #808: 前提・親・子のどれも無く、この課題を前提にしている課題も無いとき、関係する課題の区画は出ない", async () => {
+it("AC-253 #808: 前提も、この課題を前提にしている課題も無いとき、関係の節は出ない。「関係する課題」の節は出さない", async () => {
   const { root } = await open(show());
+  expect(q(root).queryByTestId("detail-relation")).toBeNull();
+  expect(q(root).queryByTestId("detail-related")).toBeNull();
+});
+
+it("#1571: 親・子の課題があっても、「関係する課題」の節は出さない（前提と待つ課題は関係の節だけに出す）", async () => {
+  const { root } = await open(
+    show({
+      tree: {
+        parent: rel("C-8", "親の課題"),
+        children: [rel("C-9", "子の課題")],
+      },
+    }),
+  );
   expect(q(root).queryByTestId("detail-related")).toBeNull();
 });
 
@@ -794,19 +801,19 @@ it("#798: 不可逆操作の行に、参照（ref）があるときは文字で�
   expect(rows[1]).not.toHaveTextContent("参照");
 });
 
-it("AC-273 #808: 「計画の本文」を押すと、URL のハッシュが #/a/<名前>/challenges/<C>/plan になる", async () => {
-  const { root } = await open(show());
-  fireEvent.click(q(root).getByRole("link", { name: "計画の本文" }));
-  await waitFor(() =>
-    expect(window.location.hash).toBe("#/a/alpha/challenges/C-1/plan"),
+it("通常 URL でも計画の本文とツリーを同時に読める", async () => {
+  const { root } = await open(
+    show({ plans: [plan(1, "本文")], tree: { tasks: [task({ key: "a" })] } }),
   );
-  expect(q(root).getByTestId("detail-plan-view")).toBeInTheDocument();
+  expect(q(root).getByTestId("plan-body")).toHaveTextContent("本文");
+  expect(q(root).getByTestId("task-tree")).toBeInTheDocument();
 });
 
 const plan = (version: number, body: string) => ({
   body,
   created_at: "2026-11-01T00:00:00Z",
   spec: null,
+  topics: [],
   version,
 });
 const PLAN_HASH = "#/a/alpha/challenges/C-1/plan";
@@ -822,14 +829,14 @@ it("AC-274 #808: 「計画の本文」に、最新の版の計画の本文が、
   expect(within(p).queryByText("古い本文")).toBeNull();
 });
 
-it("AC-275 #808: 「計画の本文」に、課題の説明が出る", async () => {
+it("AC-275 #808: 背景に、課題の説明が出る", async () => {
   const { root } = await open(show(), { hash: PLAN_HASH });
   expect(q(root).getByTestId("detail-description")).toHaveTextContent(
     "説明の本文",
   );
 });
 
-it("AC-276 #808: 「計画の本文」に、課題の完了条件が出る", async () => {
+it("AC-276 #808: 期待する結果に、課題の完了条件が出る", async () => {
   const { root } = await open(show(), { hash: PLAN_HASH });
   expect(q(root).getByTestId("detail-done-criteria")).toHaveTextContent(
     "完了条件の本文",
@@ -865,7 +872,7 @@ it("AC-277 #808: 計画が 2 つの版を持つとき、前の版を選ぶと、
   expect(within(p).queryByText("新しい本文")).toBeNull();
 });
 
-it("AC-278 #808: 計画が無い課題の「計画の本文」に、説明と完了条件が出る", async () => {
+it("AC-278 #808: 計画が無い課題の旧 plan URL で、説明と完了条件が出る", async () => {
   const { root } = await open(show({ plans: [] }), { hash: PLAN_HASH });
   expect(q(root).queryByTestId("plan-body")).toBeNull();
   expect(q(root).getByTestId("detail-description")).toHaveTextContent(
@@ -894,7 +901,7 @@ const stagesOf = () => ({
   non_goals: null,
 });
 
-it("AC-279 #808: 予想（stages.expected）がある課題の「計画の本文」に、予想の場面が出る", async () => {
+it("AC-279 #808: 予想（stages.expected）がある課題の期待する結果に、予想の場面が出る", async () => {
   const { root } = await open(
     show({ stages: stagesOf(), pairs: [stagePair] }),
     {
@@ -912,7 +919,7 @@ it("AC-279 #808: 予想（stages.expected）がある課題の「計画の本文
   expect(expected).not.toHaveTextContent("予想（ui");
 });
 
-it("AC-280 #808: 実物（stages.actual）がある課題の「計画の本文」に、実物の場面が出る", async () => {
+it("AC-280 #808: 実物（stages.actual）がある課題の期待する結果に、実物の場面が出る", async () => {
   const { root } = await open(
     show({ stages: stagesOf(), pairs: [stagePair] }),
     {
@@ -948,12 +955,11 @@ it("AC-410 #808: 課題の説明の **太字** が、強調の要素になる。
   expect(d.textContent).toContain(XSS);
 });
 
-// AC-282 #808 は「相談の口は無い」だった。S4d-1（#1002）の AC-7 で口を置くことになったため、反転した。
-it("AC-282 #808 → S4d-1 AC-7: 課題の詳細に、「この課題について相談する」の口がある（欄の開閉は chat の試験）", async () => {
+it("#1554: 課題の詳細に、相談ボタンは出さない", async () => {
   const { root } = await open(show());
   expect(
-    q(root).getByRole("button", { name: "この課題について相談する" }),
-  ).toBeInTheDocument();
+    q(root).queryByRole("button", { name: "この課題について相談する" }),
+  ).toBeNull();
 });
 
 it("AC-283 #808: 課題の詳細に、スーパーバイザーの記録の区画は無い", async () => {
@@ -961,7 +967,7 @@ it("AC-283 #808: 課題の詳細に、スーパーバイザーの記録の区画
   expect(q(root).queryByText(/スーパーバイザー/)).toBeNull();
 });
 
-it("AC-284 #808: 図（stages.figure）がある課題の「計画の本文」に、図の部品が出る", async () => {
+it("AC-284 #808: 図（stages.figure）がある課題の背景に、図の部品が出る", async () => {
   const mermaid: MermaidLike = {
     initialize: vi.fn(),
     render: vi.fn(async () => ({ svg: "<svg></svg>" })),
@@ -998,16 +1004,13 @@ it("AC-413 #808: 長い計画の本文は、開いた直後は途中までが出
   ).toBeInTheDocument();
 });
 
-it("#808: 「経緯」の切り替えは URL（…/history）と置き場を持つ", async () => {
-  const { root } = await open(show(), {
+it("旧 history URL は通常詳細を開き、経緯を取得しない", async () => {
+  const { root, requests } = await open(show(), {
     hash: "#/a/alpha/challenges/C-1/history",
-    extra: { [`${BASE}/log?challenge=C-1`]: { activities: [] } },
   });
-  expect(await q(root).findByTestId("detail-history")).toBeInTheDocument();
-  expect(q(root).getByRole("link", { name: "経緯" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
+  expect(q(root).getByTestId("detail-description")).toBeInTheDocument();
+  expect(q(root).queryByTestId("detail-history")).toBeNull();
+  expect(requests.some((r) => r.url.includes("/log"))).toBe(false);
 });
 
 it("#808: 課題の詳細を開いても fetch は GET だけで、form 要素も入力欄も無い", async () => {
@@ -1069,25 +1072,9 @@ const passedFix = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-it("AC-127: 課題の詳細に、通したコンフリクトの解消の件数・宛先・直したファイルの名前が出る", async () => {
-  const { root } = await open(
-    show({
-      conflict_fixes: [
-        passedFix({ task_id: "T-9" }),
-        passedFix({ run_id: "R-2", target: "release", operation_id: "O-1" }),
-      ],
-    }),
-  );
-  const box = q(root).getByTestId("conflict-fixes");
-  expect(
-    q(box).getByRole("heading", { level: 3, name: /通したコンフリクトの解消/ })
-      .tagName,
-  ).toBe("H3");
-  expect(q(box).getByTestId("conflict-fixes-count").textContent).toBe("2");
-  const rows = q(box).getAllByTestId("conflict-fix");
-  expect(rows[0]?.textContent).toContain("統合先（T-9）");
-  expect(rows[0]?.textContent).toContain("runtime/internal/cli/ticket.go");
-  expect(rows[1]?.textContent).toContain("マージ先");
+it("コンフリクト解消の記録があっても詳細には出さない", async () => {
+  const { root } = await open(show({ conflict_fixes: [passedFix()] }));
+  expect(q(root).queryByTestId("conflict-fixes")).toBeNull();
 });
 
 it("AC-128: 通したコンフリクトの解消が 0 件なら、課題の詳細に区画を出さない", async () => {
@@ -1372,59 +1359,588 @@ it("AC-163 #1185: ツリーの、足されたタスクに「後から足した�
   ).toBeNull();
 });
 
-it("AC-164 #1185: 「スーパーバイザーの記録」に、手の数と、手ごとの行が出る。行からタスクの詳細へ移れる", async () => {
-  const { root } = await open({
-    ...show(),
-    tasks: [fullTask("T-2")],
-    supervisor_actions: [
-      svAction({
-        id: 2,
-        created_at: "2026-11-01T04:00:00Z",
-        hand: "defer",
-        result: "rejected",
-        reject_reason: "state_changed",
+it("記録があってもスーパーバイザーと足す依頼の独立区画を出さない", async () => {
+  const { root } = await open(
+    show({ supervisor_actions: [svAction()], additions: [addition()] }),
+  );
+  expect(q(root).queryByTestId("sv-records")).toBeNull();
+  expect(q(root).queryByTestId("additions")).toBeNull();
+});
+
+const progress = (p: Partial<Progress> = {}): Progress => ({
+  ai_blocked: false,
+  ai_handling: false,
+  category: null,
+  planning: false,
+  queued_reason: null,
+  resume_at: null,
+  step: null,
+  stop_reason: null,
+  tasks_done: null,
+  tasks_total: null,
+  ...p,
+});
+
+it.each([
+  ["approve_plan", "awaiting_human", "plan-approval-link"],
+  ["", "in_progress", ""],
+  ["approve_completion", "awaiting_human", "completion-approval-link"],
+])(
+  "試作の状態 %s で判断・背景・タスク・期待・非目標・論点・回答・計画を順に読める",
+  async (action, category, link) => {
+    const { root } = await open(
+      show({
+        actions: action ? [action] : [],
+        challenge: {
+          status:
+            action === "approve_plan"
+              ? "awaiting_plan_approval"
+              : action === "approve_completion"
+                ? "awaiting_completion_approval"
+                : "in_progress",
+        },
+        progress: progress({
+          category,
+          tasks_done: 1,
+          tasks_total: 3,
+          step:
+            category === "in_progress"
+              ? { id: "quality", attempt: 3, other_running_tasks: 2 }
+              : null,
+        }),
+        tree: { tasks: [task({ key: "a" })] },
+        stages: {
+          ...stagesOf(),
+          non_goals: ["対象外"],
+          issues: [
+            {
+              question: "未回答の論点",
+              recommended: 1,
+              options: [{ label: "選択肢", example: "例の内容" }],
+            },
+          ],
+        },
+        pairs: [stagePair],
+        holds: [
+          hold({
+            question: "前の問い",
+            answer: "前の回答",
+            answered_at: "2026-11-02T00:00:00Z",
+          }),
+        ],
+        plans: [plan(1, "計画本文")],
       }),
-      svAction({ id: 3, created_at: "2026-11-01T05:00:00Z", result: "failed" }),
-      svAction({ id: 1 }),
+    );
+    const ids = [
+      "detail-status",
+      "detail-judgment",
+      "detail-background",
+      "detail-tree-view",
+      "stages-detail",
+      "detail-non-goals",
+      "detail-issues",
+      "detail-answers",
+      "plan-body",
+    ];
+    const nodes = ids.map((id) => q(root).getByTestId(id));
+    for (const [i, node] of nodes.slice(1).entries())
+      expect(nodes[i]?.compareDocumentPosition(node)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+    if (link) expect(q(root).getByTestId(link)).toBeInTheDocument();
+    if (category === "in_progress") {
+      expect(nodes[0]).toHaveTextContent("品質検査（3 回目）");
+      expect(nodes[0]).toHaveTextContent("ほかに 2 タスクが実行中");
+      expect(q(root).getByTestId("tasks-done")).toHaveTextContent("1");
+      expect(q(root).getByTestId("tasks-total")).toHaveTextContent("3");
+    }
+    expect(q(root).getByTestId("detail-issues")).toHaveTextContent("推奨");
+  },
+);
+
+it("空の節は隠し、未知の区分を進行中にしない", async () => {
+  const { root } = await open(
+    show({
+      challenge: { description: "", done_criteria: "" },
+      progress: progress({
+        category: "new-category",
+        step: { id: "new-step", attempt: 2, other_running_tasks: 1 },
+      }),
+      stages: {
+        ...stagesOf(),
+        expected: [],
+        actual: [],
+        non_goals: [],
+        issues: [],
+        figure: "",
+        issues_answer: "",
+      },
+    }),
+  );
+  expect(q(root).getByTestId("detail-status")).toHaveTextContent("不明");
+  expect(q(root).getByTestId("detail-status")).toHaveTextContent("new-step");
+  for (const id of [
+    "detail-background",
+    "detail-tree-view",
+    "stages-detail",
+    "detail-non-goals",
+    "detail-issues",
+    "detail-answers",
+    "plan-body",
+  ])
+    expect(q(root).queryByTestId(id)).toBeNull();
+});
+
+it("API の片側だけの対を保ち、決定済みの論点を再掲せず回答を時刻順に折り畳む", async () => {
+  const { root } = await open(
+    show({
+      pairs: [
+        { expected: stagePair.expected, actual: null },
+        { expected: null, actual: stagePair.actual },
+      ],
+      stages: {
+        ...stagesOf(),
+        issues: [{ question: "決定済み", options: [], recommended: 0 }],
+        issues_answer: "最新回答",
+      },
+      holds: [
+        hold({ answer: "旧回答", answered_at: "2026-11-01T00:00:00Z" }),
+        hold({ answer: "最新回答", answered_at: "2026-11-03T00:00:00Z" }),
+        hold({ answer: "同時刻回答", answered_at: "2026-11-03T00:00:00Z" }),
+        hold({ closed_at: "2026-11-04T00:00:00Z", question: "終了のみ" }),
+      ],
+    }),
+  );
+  const pairs = q(root).getByTestId("stages-detail");
+  expect(pairs).toHaveTextContent("現状");
+  expect(pairs).toHaveTextContent("変更後");
+  expect(pairs.querySelectorAll("[data-pair]")).toHaveLength(2);
+  expect(q(root).queryByTestId("detail-issues")).toBeNull();
+  const answers = q(root).getByTestId("detail-answers");
+  expect(answers.querySelector("details")).not.toHaveAttribute("open");
+  expect(answers.querySelector("details")).toHaveTextContent("旧回答");
+  expect(answers.querySelector("details")).toHaveTextContent("同時刻回答");
+  const oldRows = answers.querySelectorAll("details li");
+  expect(oldRows[0]).toHaveTextContent("同時刻回答");
+  expect(oldRows[1]).toHaveTextContent("旧回答");
+  expect(within(answers).getAllByText("最新回答")).toHaveLength(1);
+  expect(answers).not.toHaveTextContent("終了のみ");
+});
+
+it.each([
+  ["in_progress", "進行中"],
+  ["stopped", "停止"],
+  ["awaiting_human", "あなた待ち"],
+  ["queued", "順番待ち"],
+  ["unknown", "不明"],
+  ["future-category", "不明"],
+])(
+  "一覧と詳細で card.progress の区分 %s が一致する",
+  async (category, expected) => {
+    const detail = show({
+      progress: progress({ category }),
+      challenge: { status_label: "別の状態" },
+      tree: { status_label: "別の状態" },
+    });
+    window.location.hash = "#/a/alpha/work";
+    installFakes(
+      bodies(detail, {
+        [`${BASE}/tree`]: { challenges: [detail.tree], recent_done: [] },
+      }),
+    );
+    render(<App />);
+    act(() => FakeEventSource.latest.open());
+    // 「仕事の状態」の画面（#1553）では、区分ごとの節に行が並ぶ。
+    const work = await screen.findByTestId("work-screen");
+    const row = await waitFor(() => {
+      const r = work.querySelector<HTMLAnchorElement>(
+        `[data-work-id="${detail.tree.id}"]`,
+      );
+      if (!r) throw new Error("row not found");
+      return r;
+    });
+    const group = row.closest("[data-work-category]");
+    expect(group?.querySelector(".work-heading span")).toHaveTextContent(
+      expected,
+    );
+    fireEvent.click(row);
+    const root = await screen.findByTestId("challenge-detail");
+    expect(within(root).getByTestId("progress-category")).toHaveTextContent(
+      expected,
+    );
+  },
+);
+
+it.each([
+  [progress({ planning: true }), "AI が計画を作っています"],
+  [progress({ ai_blocked: true }), "AI からは進めません"],
+  [
+    progress({ category: "stopped", stop_reason: "budget", ai_handling: true }),
+    "費用の上限に達した",
+  ],
+  [
+    progress({ category: "queued", queued_reason: "slots_full" }),
+    "同時に走らせる枠が満杯",
+  ],
+])("core のフラグと理由だけを表示する", async (p, expected) => {
+  const { root } = await open(show({ progress: p }));
+  expect(q(root).getByTestId("detail-status")).toHaveTextContent(expected);
+});
+
+it.each([
+  ["done", "完了"],
+  ["withdrawn", "取り下げ"],
+])("活動中の区分が無い %s には区分札を出さない", async (status, expected) => {
+  const { root } = await open(
+    show({
+      progress: progress(),
+      challenge: { status, status_label: "進行中" },
+    }),
+  );
+  expect(q(root).queryByTestId("progress-category")).toBeNull();
+  expect(q(root).getByTestId("detail-status")).not.toHaveTextContent("進行中");
+  expect(q(root).getByTestId("detail-status")).toHaveTextContent(expected);
+});
+
+it("保留に無い論点の回答も表示し、未回答の論点を再掲しない", async () => {
+  const { root } = await open(
+    show({
+      stages: {
+        ...stagesOf(),
+        issues: [{ question: "解決済み", options: [], recommended: 0 }],
+        issues_answer: "単独の決定",
+      },
+    }),
+  );
+  expect(q(root).queryByTestId("detail-issues")).toBeNull();
+  expect(q(root).getByTestId("detail-answers")).toHaveTextContent("単独の決定");
+});
+
+it("部分的な値を落とさず、空の plan URL は通常詳細になる", async () => {
+  const { root } = await open(
+    show({
+      challenge: { description: "", done_criteria: "" },
+      progress: progress({ category: "in_progress", tasks_done: 0 }),
+      pairs: [
+        {
+          expected: { kind: "", scene: "", before: "", after: "変更後だけ" },
+          actual: null,
+        },
+      ],
+      stages: {
+        ...stagesOf(),
+        non_goals: ["", "範囲外"],
+        issues: [
+          {
+            question: "",
+            options: [{ label: "", example: "例だけ" }],
+            recommended: 1,
+          },
+        ],
+      },
+      plans: [plan(1, "")],
+    }),
+    { hash: PLAN_HASH },
+  );
+  expect(q(root).queryByTestId("plan-body")).toBeNull();
+  expect(q(root).queryByTestId("detail-background")).toBeNull();
+  expect(q(root).getByTestId("detail-status")).toHaveTextContent("タスク 0");
+  expect(q(root).queryByTestId("tasks-total")).toBeNull();
+  expect(q(root).getByTestId("stages-detail")).toHaveTextContent("変更後だけ");
+  expect(root.querySelector('[data-field="before"]')).toBeNull();
+  expect(q(root).getByTestId("detail-non-goals")).toHaveTextContent("範囲外");
+  expect(q(root).getByTestId("detail-issues")).toHaveTextContent("例だけ");
+});
+
+it("plan URL に移ると末尾を開いてスクロールし、他の課題への移動では前の計画を持ち越さない", async () => {
+  const prior = Object.getOwnPropertyDescriptor(
+    HTMLElement.prototype,
+    "scrollIntoView",
+  );
+  const scroll = vi.fn();
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    configurable: true,
+    value: scroll,
+  });
+  try {
+    const next = show({ challenge: { id: "C-2", title: "次の課題" } });
+    const { root } = await open(show({ plans: [plan(1, "計画の本文")] }), {
+      extra: { [`${BASE}/challenges/C-2`]: next },
+    });
+    const body = q(root).getByTestId("plan-body");
+    expect(body).not.toHaveAttribute("open");
+    await act(async () => {
+      window.location.hash = PLAN_HASH;
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(body).toHaveAttribute("open");
+    expect(scroll).toHaveBeenCalledWith({ block: "start" });
+    await act(async () => {
+      window.location.hash = "#/a/alpha/challenges/C-2/plan";
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(
+      await screen.findByRole("heading", { name: "次の課題" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("plan-body")).toBeNull();
+  } finally {
+    if (prior)
+      Object.defineProperty(HTMLElement.prototype, "scrollIntoView", prior);
+    else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  }
+});
+
+const structuredQuestions = [
+  {
+    question: "記録済みの問い",
+    options: [{ label: "回答済み案", example: null }],
+    recommended: 1,
+  },
+  {
+    question: "新しい問い",
+    options: [
+      { label: "案一", example: null },
+      { label: "案二", example: "案二の例" },
+    ],
+    recommended: 2,
+  },
+];
+const answered = {
+  choice: 1,
+  label: "回答済み案",
+  recommended: true,
+  text: null,
+};
+// plans[].topics は回答つきの論点（plans[].spec は J2 の出力そのままで回答を含まない）。
+const topicsOf = (answers: (typeof answered | null)[]) => [
+  {
+    title: "設計の論点",
+    decision: "方針",
+    questions: structuredQuestions.map((q, i) => ({
+      ...q,
+      number: i + 1,
+      answer: answers[i] ?? null,
+    })),
+  },
+];
+const structuredDetail = (
+  status = "awaiting_plan_approval",
+  answers: (typeof answered | null)[] = [answered, null],
+) =>
+  show({
+    challenge: { status },
+    actions: status === "awaiting_plan_approval" ? ["approve_plan"] : [],
+    plans: [
+      { ...plan(2, "最新版の計画"), topics: topicsOf(answers) },
+      {
+        ...plan(1, "古い計画"),
+        topics: [
+          {
+            title: "古い論点",
+            decision: "",
+            questions: [
+              {
+                question: "古い問い",
+                options: [],
+                recommended: 0,
+                number: 1,
+                answer: null,
+              },
+            ],
+          },
+        ],
+      },
     ],
   });
-  const sec = q(root).getByTestId("sv-records");
-  // 手の数は成った手だけ（断られた手・失敗した手は数えない）。行は全部出す。
-  expect(within(sec).getByTestId("sv-records-count").textContent).toBe(
-    "手の数: 1",
+const approvalUrl = `${BASE}/challenges/C-1/approval`;
+
+it("構造化された最新版の計画の未回答の問いだけを、詳細の API だけで表示する", async () => {
+  const { root, requests } = await open(structuredDetail());
+  await q(root).findByText("新しい問い");
+  const issues = q(root).getByTestId("detail-issues");
+  expect(issues).toHaveTextContent("新しい問い");
+  expect(issues).toHaveTextContent("案一");
+  expect(issues).toHaveTextContent("案二");
+  expect(issues).toHaveTextContent("案二の例");
+  expect(issues.querySelector('[data-recommended="true"]')).toHaveTextContent(
+    "案二",
   );
-  const rows = within(sec).getAllByTestId("sv-record");
-  expect(rows).toHaveLength(3);
-  expect(rows[2]?.textContent).toContain("失敗した");
-  expect(rows[0]?.textContent).toContain("もう一度実行する");
-  expect(rows[0]?.textContent).toContain("ログを調べた");
-  expect(rows[1]?.textContent).toContain("見送る");
-  expect(rows[1]?.textContent).toContain("断られた");
-  expect(
-    within(rows[0] as HTMLElement)
-      .getByTestId("sv-record-task")
-      .getAttribute("href"),
-  ).toBe("#/a/alpha/challenges/C-1/tasks/T-2");
+  expect(issues).not.toHaveTextContent("記録済みの問い");
+  expect(issues).not.toHaveTextContent("古い問い");
+  expect(requests.some((r) => r.url.endsWith("/approval"))).toBe(false);
+  expect(requests.every((r) => r.method === "GET")).toBe(true);
 });
 
-it("AC-165 #1185: スーパーバイザーの手が 0 件の課題では、「スーパーバイザーの記録」の節は出ない", async () => {
-  const { root } = await open(show());
-  expect(q(root).queryByTestId("sv-records")).toBeNull();
-});
+it.each(["in_progress", "awaiting_completion_approval", "classified", "done"])(
+  "計画承認待ちでない %s では計画の問いを出さない",
+  async (status) => {
+    const { root, requests } = await open(structuredDetail(status));
+    expect(q(root).queryByTestId("detail-issues")).toBeNull();
+    expect(requests.some((r) => r.url === approvalUrl)).toBe(false);
+  },
+);
 
-it("AC-166 #1185: 足す依頼が、状態・足すタスクの題名・足した後の見込みと上限つきで出る", async () => {
-  const { root } = await open({ ...show(), additions: [addition()] });
-  const row = q(root).getByTestId("addition");
-  expect(within(row).getByTestId("addition-state").textContent).toBe(
-    "上限を超えるので問い中",
+it("計画の未回答の問いと回答済みの保留を分け、過去の論点の決定も保持する", async () => {
+  const detail = structuredDetail();
+  detail.stages.issues_answer = "以前の論点の回答";
+  detail.holds = [
+    hold({ answer: "以前の論点の回答", answered_at: "2026-11-03T00:00:00Z" }),
+  ];
+  const { root } = await open(detail);
+  expect(await q(root).findByText("新しい問い")).toBeInTheDocument();
+  expect(q(root).getByTestId("detail-answers")).toHaveTextContent(
+    "以前の論点の回答",
   );
-  expect(row.textContent).toContain("集計の検算を足す");
-  const est = within(row).getByTestId("addition-estimate").textContent ?? "";
-  expect(est).toContain("25.5");
-  expect(est).toContain("20");
+  expect(q(root).getAllByText("以前の論点の回答")).toHaveLength(1);
 });
 
-it("AC-167 #1185: 足す依頼が 0 件の課題では、足す依頼の枠は出ない", async () => {
-  const { root } = await open(show());
-  expect(q(root).queryByTestId("additions")).toBeNull();
+it("一覧のカード API が失敗しても進行中に倒さず、詳細の区分欠落と同じ表示になる", async () => {
+  const detail = show({
+    progress: null,
+    challenge: { status: "in_progress", status_label: "進行中" },
+  });
+  window.location.hash = "#/a/alpha/work";
+  installFakes(
+    bodies(detail, {
+      [`${BASE}/challenges`]: () => new Response("{}", { status: 503 }),
+      [`${BASE}/tree`]: { challenges: [detail.tree], recent_done: [] },
+    }),
+  );
+  render(<App />);
+  act(() => FakeEventSource.latest.open());
+  // 「仕事の状態」の画面（#1553）は、課題の一覧を読めないとき誤りを出し、行を「進行中」に置かない。
+  const work = await screen.findByTestId("work-screen");
+  expect(await within(work).findAllByRole("alert")).not.toHaveLength(0);
+  expect(work.querySelector(`[data-work-id="${detail.tree.id}"]`)).toBeNull();
+  act(() => {
+    window.location.hash = `#/a/alpha/challenges/${detail.tree.id}`;
+  });
+  const root = await screen.findByTestId("challenge-detail");
+  expect(q(root).getByTestId("progress-category")).toHaveTextContent(
+    "区分を確認できません",
+  );
+});
+
+it("欠けた区分の値が null でも状態札を推測しない", async () => {
+  const { root } = await open(
+    show({
+      progress: progress(),
+      challenge: { status: "in_progress", status_label: "進行中" },
+    }),
+  );
+  expect(q(root).getByTestId("progress-category")).toHaveTextContent(
+    "区分を確認できません",
+  );
+  expect(q(root).getByTestId("detail-status")).not.toHaveTextContent("進行中");
+});
+
+it("構造化計画の全問回答済みなら節を隠す", async () => {
+  const { root, requests } = await open(
+    structuredDetail("awaiting_plan_approval", [answered, answered]),
+  );
+  await q(root).findByTestId("detail-background");
+  expect(q(root).queryByTestId("detail-issues")).toBeNull();
+  expect(requests.some((r) => r.url.endsWith("/approval"))).toBe(false);
+});
+
+it("計画の問いへの回答が記録され課題の版が進むと、詳細の再読み込みで回答済みの問いを外す", async () => {
+  let detail = structuredDetail();
+  const { root } = await open(detail, {
+    extra: {
+      [`${BASE}/challenges/C-1`]: () => new Response(JSON.stringify(detail)),
+    },
+  });
+  await q(root).findByText("新しい問い");
+  detail = structuredDetail("awaiting_plan_approval", [answered, answered]);
+  act(() =>
+    FakeEventSource.latest.send({
+      type: "workspace_changed",
+      workspace: "alpha",
+    }),
+  );
+  await waitFor(() =>
+    expect(q(root).queryByTestId("detail-issues")).toBeNull(),
+  );
+});
+
+// 関係の節（#1571）。目標は見出しの横に文だけ、図は前提の課題・この課題・この課題を待つ課題。
+const goal = (id: string, statement: string, status = "active") => ({
+  created_at: "",
+  due_date: null,
+  id,
+  statement,
+  status,
+  updated_at: "",
+  withdraw_reason: null,
+  withdrawn_at: null,
+});
+const treeDep = (id: string, title: string) => ({
+  ...rel(id, title),
+  satisfied: false,
+});
+
+it("#1571: 目標・前提・待つ課題があると、見出しの横に目標の文、図に前提とこの課題を待つ課題が出て、押すとその課題の詳細へ移る", async () => {
+  const { root } = await open(
+    show({
+      goals: [goal("G-1", "外部の依存を減らす")],
+      challenge: {
+        dependents: ["C-2"],
+      },
+      tree: { dependencies: [treeDep("C-5", "ビルドの高速化")] },
+    }),
+  );
+  const r = q(root).getByTestId("detail-relation");
+  expect(within(r).getByRole("heading", { name: /関係/ })).toHaveTextContent(
+    "外部の依存を減らす",
+  );
+  const before = within(within(r).getByTestId("relation-before"));
+  expect(before.getByRole("link")).toHaveAttribute(
+    "href",
+    "#/a/alpha/challenges/C-5",
+  );
+  // 前提の題名と状態の語は詳細の応答（tree.dependencies）から取り、課題の一覧に頼らない
+  expect(before.getByRole("link")).toHaveTextContent("ビルドの高速化");
+  expect(before.getByText("進行中")).toBeInTheDocument();
+  const after = within(r).getByTestId("relation-after");
+  expect(within(after).getByRole("link")).toHaveAttribute(
+    "href",
+    "#/a/alpha/challenges/C-2",
+  );
+  expect(within(r).getByTestId("relation-self")).toBeInTheDocument();
+});
+
+it("#1571: 目標だけがあるとき、見出しと目標だけを出し、図は出さない", async () => {
+  const { root } = await open(
+    show({ goals: [goal("G-1", "外部の依存を減らす")] }),
+  );
+  const r = q(root).getByTestId("detail-relation");
+  expect(r).toHaveTextContent("外部の依存を減らす");
+  expect(within(r).queryByTestId("relation-figure")).toBeNull();
+});
+
+it("#1571: 目標が無く、前提だけがあるとき、見出しの横は空で、図は出る", async () => {
+  const { root } = await open(
+    show({ tree: { dependencies: [treeDep("C-5", "ビルドの高速化")] } }),
+  );
+  const r = q(root).getByTestId("detail-relation");
+  expect(within(r).queryByTestId("relation-goal")).toBeNull();
+  expect(within(r).getByTestId("relation-figure")).toBeInTheDocument();
+});
+
+it("#1571: 取り下げた目標は出さず、目標・前提・待つ課題のどれも無ければ節を出さない", async () => {
+  const { root } = await open(
+    show({ goals: [goal("G-9", "古い方針", "withdrawn")] }),
+  );
+  expect(q(root).queryByTestId("detail-relation")).toBeNull();
+});
+
+it("回答済みの計画の問いを「決めた問いと回答」に出す（未回答の問いは出さない）", async () => {
+  const { root } = await open(structuredDetail());
+  await q(root).findByText("新しい問い");
+  const answers = q(root).getByTestId("detail-answers");
+  expect(answers).toHaveTextContent("記録済みの問い");
+  expect(answers).toHaveTextContent("回答済み案");
+  expect(answers).toHaveTextContent("推奨どおり");
+  expect(answers).not.toHaveTextContent("新しい問い");
+  expect(answers).not.toHaveTextContent("古い問い");
 });

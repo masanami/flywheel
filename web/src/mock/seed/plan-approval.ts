@@ -11,6 +11,7 @@ import type {
   SliceSplit,
   SpecDraft,
 } from "../../api/types.gen.ts";
+import { RICH_PLANS } from "../plan.ts";
 import {
   LONG,
   NO_STAGES,
@@ -62,10 +63,27 @@ export function alphaPlanApproval(): MockChallenge[] {
           "graph TD\n  A[通知要求] --> B{キーあり?}\n  B -->|はい| C[1 通だけ送る]\n  B -->|いいえ| D[キーを付けて送る]",
       },
       plans: [
-        plan(
-          1,
-          "1. 送信に冪等キーを足す\n2. キューの再試行で同じキーを使う\n3. 重複送信のテストを足す",
-        ),
+        {
+          ...plan(
+            1,
+            "1. 送信に冪等キーを足す\n2. キューの再試行で同じキーを使う\n3. 重複送信のテストを足す",
+          ),
+          // J2 の spec に回答は無い。回答付きの要約と同じ問いを生の形で返す。
+          spec: {
+            topics:
+              RICH_PLANS["alpha/C-3"]?.topics.map((t) => ({
+                title: t.title,
+                decision: t.decision,
+                questions: t.questions.map((q) => ({
+                  question: q.question,
+                  options: q.options,
+                  recommended: q.recommended,
+                })),
+              })) ?? [],
+          },
+          // 課題の詳細の API は、回答つきの論点（承認の要約と同じ形）を plans[].topics で返す。
+          topics: RICH_PLANS["alpha/C-3"]?.topics ?? [],
+        },
       ],
       // 24 時間以上待っている（停滞中の印の確認に使う）
       flags: { waitHours: 30 },

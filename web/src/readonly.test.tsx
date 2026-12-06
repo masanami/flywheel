@@ -6,11 +6,19 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "./App.tsx";
 import { type MermaidLike, setMermaidLoader } from "./parts/loadMermaid.ts";
 import { LOADING_TEXT } from "./shell/Shell.tsx";
 import { FakeEventSource, fixtures, installFakes } from "./testing/fakes.ts";
+
+beforeEach(() => {
+  const mermaid: MermaidLike = {
+    initialize: vi.fn(),
+    render: vi.fn(async () => ({ svg: "<svg></svg>" })),
+  };
+  setMermaidLoader(vi.fn(async () => mermaid));
+});
 
 afterEach(() => {
   window.location.hash = "";
@@ -320,11 +328,6 @@ function awaitingApproval(): Record<string, unknown> {
 
 it("AC-221: 全画面を操作しても fetch は GET と許可表の POST（承認・サイクル・対話の欄・画面のボタンの 5 つの口）だけ、EventSource は events の購読だけ", async () => {
   document.head.innerHTML = '<meta name="flywheel-csrf" content="tok">';
-  const mermaid: MermaidLike = {
-    initialize: vi.fn(),
-    render: vi.fn(async () => ({ svg: "<svg></svg>" })),
-  };
-  setMermaidLoader(vi.fn(async () => mermaid));
   const { requests } = installFakes({
     ...fixtures(),
     ...awaitingApproval(),
@@ -340,8 +343,7 @@ it("AC-221: 全画面を操作しても fetch は GET と許可表の POST（承
     }
   });
   const m = await screen.findByTestId("challenge-detail");
-  // 「計画の本文」の切り替えで段階の欄・図が出る
-  fireEvent.click(within(m).getByRole("link", { name: "計画の本文" }));
+  // 通常の詳細で段階の欄・図を読める。
   await within(m).findByTestId("stages-detail");
   await within(m).findByTestId("figure-svg");
   // 計画の承認は、計画の承認の画面のボタンで行う

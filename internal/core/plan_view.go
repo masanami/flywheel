@@ -126,6 +126,46 @@ func (s *Store) GetPlanView(ctx context.Context, id string, agent *AgentDeclarat
 	return out, nil
 }
 
+// planTopicViews は計画の論点（J2 の出力 topics）に、その版の回答の記録（plan_answer）を付けた形を返す。
+// 論点が無ければ nil。承認の要約・`show --plan`・課題の詳細（show）が同じ形を返すための共通の読み方。
+func planTopicViews(ctx context.Context, tx *sql.Tx, cid, version int64, topics []j2RawTopic) ([]PlanTopicView, error) {
+	answers, err := listPlanAnswers(ctx, tx, cid, version)
+	if err != nil {
+		return nil, err
+	}
+	byNumber := make(map[int64]PlanAnswer, len(answers))
+	for _, a := range answers {
+		byNumber[a.QuestionNumber] = a
+	}
+	var out []PlanTopicView
+	var n int64
+	for _, t := range topics {
+		tv := PlanTopicView{Title: t.Title, Decision: t.Decision, Questions: []PlanQuestionView{}}
+		for _, q := range t.Questions {
+			n++
+			qv := PlanQuestionView{Number: n, Question: q.Question, Options: q.Options, Recommended: q.Recommended}
+			if a, ok := byNumber[n]; ok {
+				qv.Answer = planAnswerView(a, q.Options)
+			}
+			tv.Questions = append(tv.Questions, qv)
+		}
+		out = append(out, tv)
+	}
+	return out, nil
+}
+
+// loadPlanTopicViews は課題 cid の版 version の計画の論点を回答つきで読む。構造化していない計画（spec が無い・読めない）は nil。
+func loadPlanTopicViews(ctx context.Context, tx *sql.Tx, cid, version int64, spec *string) ([]PlanTopicView, error) {
+	if spec == nil || strings.TrimSpace(*spec) == "" {
+		return nil, nil
+	}
+	var raw j2RawOutput
+	if json.Unmarshal([]byte(*spec), &raw) != nil {
+		return nil, nil
+	}
+	return planTopicViews(ctx, tx, cid, version, raw.Topics)
+}
+
 // loadPlanView は課題の最新の計画を読む。計画が無ければ nil（エラーにしない）。ChallengeID・Title・Status は埋めない。
 // agent は見込みをサイズごとの既定から決めるための宣言（nil 可）。
 func loadPlanView(ctx context.Context, tx *sql.Tx, cid int64, agent *AgentDeclaration) (*PlanView, error) {
@@ -195,27 +235,11 @@ func loadPlanViewVersion(ctx context.Context, tx *sql.Tx, cid, version int64, ag
 	}
 	soleFrame := def
 
-	answers, err := listPlanAnswers(ctx, tx, cid, version)
+	topics, err := planTopicViews(ctx, tx, cid, version, raw.Topics)
 	if err != nil {
 		return nil, err
 	}
-	byNumber := make(map[int64]PlanAnswer, len(answers))
-	for _, a := range answers {
-		byNumber[a.QuestionNumber] = a
-	}
-	var n int64
-	for _, t := range raw.Topics {
-		tv := PlanTopicView{Title: t.Title, Decision: t.Decision, Questions: []PlanQuestionView{}}
-		for _, q := range t.Questions {
-			n++
-			qv := PlanQuestionView{Number: n, Question: q.Question, Options: q.Options, Recommended: q.Recommended}
-			if a, ok := byNumber[n]; ok {
-				qv.Answer = planAnswerView(a, q.Options)
-			}
-			tv.Questions = append(tv.Questions, qv)
-		}
-		pv.Topics = append(pv.Topics, tv)
-	}
+	pv.Topics = topics
 
 	// 承認の後は、同じ計画の版のタスクの行がある。key で突き合わせ、ID・前提のタスクの ID・状態で出す。
 	rows, err := listTasks(ctx, tx, cid)

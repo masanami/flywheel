@@ -289,10 +289,10 @@ it("AC-100 #803 #1547: ハッシュが無いとき、先頭のエージェント
   );
 });
 
-it("AC-101 #803 #1547: ハッシュが #/a/<名前>/work のとき「仕事の状態」（いまの課題の画面）が出る", async () => {
+it("AC-101 #803 #1547: ハッシュが #/a/<名前>/work のとき「仕事の状態」が出る", async () => {
   await open([{ name: "alpha" }], "#/a/alpha/work");
   expect(
-    await screen.findByRole("heading", { name: "課題" }),
+    await screen.findByRole("heading", { name: "仕事の状態" }),
   ).toBeInTheDocument();
   expect(
     within(topNav()).getByRole("link", { name: "仕事の状態" }),

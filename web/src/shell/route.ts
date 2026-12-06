@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 //   #/a/<名前>/waiting|work|goals|settings|other  新しい画面（あなた待ち・仕事の状態・目標と優先度・設定・その他）
 //   #/a/<名前>/now|challenges|followups|cycle  古い画面（「その他」から開く）
 //   #/a/<名前>/challenges/<課題>           課題の詳細
-//   #/a/<名前>/challenges/<課題>/history|plan  課題の詳細（経緯・計画の本文）
+//   #/a/<名前>/challenges/<課題>/history|plan  課題の詳細（古い URL。history は詳細を開き、plan は計画の本文の節を開く）
 //   #/a/<名前>/challenges/<課題>/approve-plan  計画の承認
 //   #/a/<名前>/challenges/<課題>/approve-completion  完了確認
 //   #/a/<名前>/challenges/<課題>/tasks/<タスクの ID>  タスクの詳細
@@ -24,7 +24,7 @@ export const AGENT_SCREENS = [
 ] as const;
 export type AgentScreen = (typeof AGENT_SCREENS)[number];
 
-export const CHALLENGE_VIEWS = ["tree", "history", "plan"] as const;
+export const CHALLENGE_VIEWS = ["tree", "plan"] as const;
 export type ChallengeView = (typeof CHALLENGE_VIEWS)[number];
 
 export type Query = Record<string, string>;
@@ -81,7 +81,12 @@ export function parseHash(hash: string): Route | null {
     if (parts.length === 4)
       return { kind: "challenge", name, id, view: "tree" };
     if (parts.length === 5 && (parts[4] === "history" || parts[4] === "plan")) {
-      return { kind: "challenge", name, id, view: parts[4] };
+      return {
+        kind: "challenge",
+        name,
+        id,
+        view: parts[4] === "history" ? "tree" : "plan",
+      };
     }
     if (parts.length === 5 && parts[4] === "approve-plan") {
       return { kind: "approve_plan", name, id };

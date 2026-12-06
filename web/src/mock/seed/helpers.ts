@@ -10,9 +10,11 @@ import type {
   Hold,
   Operation,
   PlanDetail,
+  Progress,
   Requirement,
   Run,
   SliceSplit,
+  Slot,
   SpecDraft,
   StagePair,
   Stages,
@@ -23,6 +25,8 @@ import type { DepSeed } from "../deps.ts";
 
 export interface Flags {
   running?: boolean;
+  // 課題の仕事の状態の偽の材料（本物の区分・ステップは core が返す）。区分は mockProgress が決める。
+  progress?: Partial<Progress>;
   unresponsive?: boolean;
   waitingCi?: { checks: string; pr_url: string };
   budget?: BudgetExhausted;
@@ -84,6 +88,8 @@ export interface MockChallenge {
 export interface MockWorkspace {
   meta: Workspace;
   items: MockChallenge[];
+  // 課題に結び付かない片付け待ちのスロット。
+  unlinkedSlots?: Slot[];
   cycle: CycleStatus;
   // サイクルを回すと進むもの（状況の API の cycle_work）。無ければ 0 件。
   cycleWork?: CycleWork;
@@ -205,6 +211,7 @@ export const plan = (version: number, body: string): PlanDetail => ({
   body,
   created_at: iso(300),
   spec: null,
+  topics: [],
   version,
 });
 

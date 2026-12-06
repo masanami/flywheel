@@ -28,7 +28,7 @@ import type { MockContext } from "./context.ts";
 import { cycleMock, cycleScreenExtras } from "./cycle.ts";
 import { followupActionsMock } from "./followup-actions.ts";
 import { ALPHA_FOLLOWUPS } from "./followups.ts";
-import { goalsMock } from "./goals.ts";
+import { alphaGoal, goalsMock } from "./goals.ts";
 import { ingestMock } from "./ingest.ts";
 import { alphaLogExtras } from "./log.ts";
 import { noticesMock } from "./notices.ts";
@@ -148,7 +148,13 @@ export function createMockApi(
         ...m.c,
         ...chat.challengeChat(name, id),
         spec_draft: m.specDraft ?? null,
-        dependencies: [],
+        dependencies: (t?.dependencies ?? []).map((d) => ({
+          challenge_id: d.challenge_id,
+          policy_state: null,
+          satisfied: d.satisfied,
+          status: d.status,
+          upstream_state: null,
+        })),
         uses_integration: t?.uses_integration ?? null,
         dependents: extra.dependents ?? [],
         followup_of: null,
@@ -161,7 +167,7 @@ export function createMockApi(
       conflict_fixes: extra.conflict_fixes ?? [],
       direct_completions: m.directCompletions,
       followups: extra.followups ?? [],
-      goals: [],
+      goals: name === "alpha" && id === "C-28" ? [alphaGoal("G-1")] : [],
       holds: m.holds,
       operations: m.operations,
       plans: m.plans,
