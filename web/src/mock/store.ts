@@ -506,6 +506,7 @@ export function statusOf(w: MockWorkspace): StatusResponse {
       ),
       challenges: nhChallenges.map((m) => ({
         ...m.c,
+        source: m.c.source ?? "manual",
         ...waitOf(m.flags.waitHours),
       })),
       discrepancies: items.flatMap((m) =>

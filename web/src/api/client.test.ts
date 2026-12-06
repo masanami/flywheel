@@ -130,6 +130,30 @@ describe("画面のボタンの口", () => {
       "/followups/drop",
       { ids: ["F-1"], reason: "不要" },
     ],
+    [
+      "目標を足す",
+      () => api.goalAdd("w", { statement: "目標", due_date: "" }),
+      "/goals/add",
+      { statement: "目標", due_date: "" },
+    ],
+    [
+      "目標を直す",
+      () =>
+        api.goalEdit("w", "G-1", {
+          statement: "目標",
+          due_date: "",
+          expected_updated_at: "t",
+        }),
+      "/goals/G-1/edit",
+      { statement: "目標", due_date: "", expected_updated_at: "t" },
+    ],
+    [
+      "目標を取り下げる",
+      () =>
+        api.goalWithdraw("w", "G-1", { reason: "r", expected_updated_at: "t" }),
+      "/goals/G-1/withdraw",
+      { reason: "r", expected_updated_at: "t" },
+    ],
   ])("%s は CSRF つきの POST", async (_n, run, path, body) => {
     const { url, init } = await called(run);
     expect(url).toBe(`/api/v1/workspaces/w${path}`);

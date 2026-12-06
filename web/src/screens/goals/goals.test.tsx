@@ -11,19 +11,28 @@ import { App } from "../../App.tsx";
 import type { Goal, PrioritiesResponse } from "../../api/types.gen.ts";
 import {
   FakeEventSource,
+  type Recorded,
   fixtures,
   installFakes,
 } from "../../testing/fakes.ts";
 
 // 目標と優先度の画面（表示だけ）。値は架空のもの。
 
-async function open(body: PrioritiesResponse, goals: Goal[] = []) {
+let lastRequests: Recorded[] = [];
+
+async function open(
+  body: PrioritiesResponse,
+  goals: Goal[] = [],
+  extra: Record<string, unknown> = {},
+) {
   window.location.hash = "#/a/alpha/goals";
-  installFakes({
+  const fakes = installFakes({
     ...fixtures(),
     "/api/v1/workspaces/alpha/priorities": body,
     "/api/v1/workspaces/alpha/goals": { goals },
+    ...extra,
   });
+  lastRequests = fakes.requests;
   render(<App />);
   await act(async () => {
     FakeEventSource.latest.open();
@@ -73,7 +82,7 @@ it("ファイルを読めないときはその旨が出て、画面は壊れな�
   expect(within(root).getByTestId("goals-guide")).toBeInTheDocument();
 });
 
-it("案内と例があり、編集のボタンは優先度の行にだけあって、入力の部品は無い", async () => {
+it("案内と例があり、優先度の行の編集のボタンがあり、目標のフォームは閉じている（入力の部品は無い）", async () => {
   const root = await open({
     body: "- **P0**: 壊れているもの\n- 補足の行",
     heading: "優先度",
@@ -83,7 +92,8 @@ it("案内と例があり、編集のボタンは優先度の行にだけあっ�
   expect(within(root).getByTestId("goals-guide").textContent).toContain(
     "当面は右の対話の欄で伝えてください。",
   );
-  expect(within(root).getAllByRole("button")).toHaveLength(1);
+  // 優先度の行の「編集」と、目標の節の「目標を足す」
+  expect(within(root).getAllByRole("button")).toHaveLength(2);
   expect(
     within(root).getByRole("button", { name: "P0 を編集" }),
   ).toBeInTheDocument();
@@ -183,8 +193,8 @@ it("目標が返る順のまま全件出て、期限の無いものは「期限�
   ]);
   const items = await within(root).findAllByTestId("goals-item");
   expect(items.map((i) => i.textContent)).toEqual([
-    "架空の目標B期限なし",
-    "架空の目標A期限: 2027-03-31",
+    "架空の目標B期限なし編集",
+    "架空の目標A期限: 2027-03-31編集",
   ]);
 });
 
@@ -196,7 +206,7 @@ it("目標が 0 件のときは、対話の欄で足せる旨が出る", async (
   expect(within(root).queryByTestId("goals-list")).toBeNull();
 });
 
-it("目標の節に、対話の欄で変える案内と例、効く 2 点と「後の版」の説明があり、編集の部品は無い", async () => {
+it("目標の節に、対話の欄で変える案内と例、効く 2 点と「後の版」の説明、同じ記録に残る旨がある", async () => {
   const root = await open(OK, [goal("G-1", "架空の目標A", null)]);
   await within(root).findByTestId("goals-list");
   const guide = within(root).getByTestId("goals-list-guide").textContent;
@@ -206,10 +216,159 @@ it("目標の節に、対話の欄で変える案内と例、効く 2 点と「�
   expect(eff).toContain("提案するときの向き");
   expect(eff).toContain("並べ順");
   expect(eff).toContain("後の版");
-  // 目標の一覧には編集の部品を置かない（優先度の行の「編集」は #1580）。
+  expect(within(root).getByTestId("goals-write-note").textContent).toContain(
+    "同じ記録に残ります",
+  );
+});
+
+const G1 = goal("G-1", "架空の目標A", "2027-03-31");
+const EDIT_URL = "POST /api/v1/workspaces/alpha/goals/G-1/edit";
+const posts = () => lastRequests.filter((r) => r.method === "POST");
+const jsonResp = (status: number, body: unknown) => () =>
+  new Response(JSON.stringify(body), { status });
+
+it("「編集」でフォームが開き、保存で文と期限と版（updated_at）を送って、閉じて一覧を読み直す", async () => {
+  const root = await open(OK, [G1], {
+    [EDIT_URL]: jsonResp(200, { goal: G1 }),
+  });
+  await within(root).findByTestId("goals-list");
+  fireEvent.click(
+    within(root).getByRole("button", { name: "架空の目標A を編集" }),
+  );
+  const form = within(root).getByTestId("goals-form");
+  fireEvent.change(within(form).getByLabelText("目標"), {
+    target: { value: "直した目標" },
+  });
+  fireEvent.change(within(form).getByLabelText("期限"), {
+    target: { value: "" },
+  });
+  fireEvent.click(within(form).getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(posts()).toHaveLength(1));
+  expect(JSON.parse(posts()[0]?.body ?? "{}")).toEqual({
+    statement: "直した目標",
+    due_date: "",
+    expected_updated_at: "2026-11-10T01:00:00.000Z",
+  });
+  await waitFor(() =>
+    expect(within(root).queryByTestId("goals-form")).toBeNull(),
+  );
+});
+
+it("キャンセルでは何も送らず、フォームが閉じて一覧はそのまま", async () => {
+  const root = await open(OK, [G1]);
+  await within(root).findByTestId("goals-list");
+  fireEvent.click(
+    within(root).getByRole("button", { name: "架空の目標A を編集" }),
+  );
+  fireEvent.change(
+    within(within(root).getByTestId("goals-form")).getByLabelText("目標"),
+    {
+      target: { value: "書きかけ" },
+    },
+  );
+  fireEvent.click(within(root).getByRole("button", { name: "キャンセル" }));
+  expect(within(root).queryByTestId("goals-form")).toBeNull();
+  expect(posts()).toHaveLength(0);
+  expect(within(root).getByTestId("goals-item").textContent).toContain(
+    "架空の目標A",
+  );
+});
+
+it("「目標を足す」で空のフォームが開き（削除は無い）、保存で add を送る", async () => {
+  const root = await open(OK, [], {
+    "POST /api/v1/workspaces/alpha/goals/add": jsonResp(200, { goal: G1 }),
+  });
+  await within(root).findByTestId("goals-empty");
+  fireEvent.click(within(root).getByTestId("goals-add"));
+  const form = within(root).getByTestId("goals-form");
+  expect(within(form).queryByRole("button", { name: "削除" })).toBeNull();
+  fireEvent.change(within(form).getByLabelText("目標"), {
+    target: { value: "新しい目標" },
+  });
+  fireEvent.change(within(form).getByLabelText("期限"), {
+    target: { value: "2027-05-01" },
+  });
+  fireEvent.click(within(form).getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]?.url).toBe("/api/v1/workspaces/alpha/goals/add");
+  expect(JSON.parse(posts()[0]?.body ?? "{}")).toEqual({
+    statement: "新しい目標",
+    due_date: "2027-05-01",
+  });
+});
+
+it("「削除」は取り下げの口を、理由と版つきで呼ぶ", async () => {
+  const root = await open(OK, [G1], {
+    "POST /api/v1/workspaces/alpha/goals/G-1/withdraw": jsonResp(200, {
+      goal: G1,
+    }),
+  });
+  await within(root).findByTestId("goals-list");
+  fireEvent.click(
+    within(root).getByRole("button", { name: "架空の目標A を編集" }),
+  );
+  fireEvent.click(within(root).getByRole("button", { name: "削除" }));
+  await waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]?.url).toBe("/api/v1/workspaces/alpha/goals/G-1/withdraw");
+  expect(JSON.parse(posts()[0]?.body ?? "{}")).toEqual({
+    reason: "画面から取り下げた",
+    expected_updated_at: "2026-11-10T01:00:00.000Z",
+  });
+});
+
+it("入力が正しくないときは送らず理由を出し、入力は残る", async () => {
+  const root = await open(OK, [G1]);
+  await within(root).findByTestId("goals-list");
+  fireEvent.click(
+    within(root).getByRole("button", { name: "架空の目標A を編集" }),
+  );
+  fireEvent.change(
+    within(within(root).getByTestId("goals-form")).getByLabelText("期限"),
+    {
+      target: { value: "来月" },
+    },
+  );
+  fireEvent.click(within(root).getByRole("button", { name: "保存" }));
+  expect(await within(root).findByTestId("goals-form-error")).toHaveTextContent(
+    "期限は",
+  );
   expect(
-    within(within(root).getByTestId("goals-list")).queryAllByRole("button"),
-  ).toHaveLength(0);
+    (
+      within(within(root).getByTestId("goals-form")).getByLabelText(
+        "期限",
+      ) as HTMLInputElement
+    ).value,
+  ).toBe("来月");
+  expect(posts()).toHaveLength(0);
+});
+
+it("保存に失敗したら、入力を残したまま理由を出す。版が違う（409）ときは上書きしていない旨を出す", async () => {
+  const root = await open(OK, [G1], {
+    [EDIT_URL]: jsonResp(409, {
+      error: { code: "conflict", message: "ほかの経路で先に変わっている" },
+    }),
+  });
+  await within(root).findByTestId("goals-list");
+  fireEvent.click(
+    within(root).getByRole("button", { name: "架空の目標A を編集" }),
+  );
+  fireEvent.change(
+    within(within(root).getByTestId("goals-form")).getByLabelText("目標"),
+    {
+      target: { value: "自分の入力" },
+    },
+  );
+  fireEvent.click(within(root).getByRole("button", { name: "保存" }));
+  expect(await within(root).findByTestId("goals-form-error")).toHaveTextContent(
+    "上書きしていません",
+  );
+  expect(
+    (
+      within(within(root).getByTestId("goals-form")).getByLabelText(
+        "目標",
+      ) as HTMLInputElement
+    ).value,
+  ).toBe("自分の入力");
 });
 
 it("目標を読めないときはその旨が出て、優先度の節は出る", async () => {
@@ -229,4 +388,30 @@ it("目標を読めないときはその旨が出て、優先度の節は出る"
   expect(
     await within(root).findByTestId("goals-priorities"),
   ).toBeInTheDocument();
+});
+
+it("直している目標が一覧から消えたら（別の経路で取り下げられた）、フォームは閉じて、ほかの操作が押せる", async () => {
+  let gone = false;
+  const root = await open(OK, [], {
+    "/api/v1/workspaces/alpha/goals": () =>
+      new Response(JSON.stringify({ goals: gone ? [] : [G1] }), {
+        status: 200,
+      }),
+  });
+  await within(root).findByTestId("goals-list");
+  fireEvent.click(
+    within(root).getByRole("button", { name: "架空の目標A を編集" }),
+  );
+  expect(within(root).getByTestId("goals-form")).toBeInTheDocument();
+  gone = true;
+  act(() =>
+    FakeEventSource.latest.send({
+      type: "workspace_changed",
+      workspace: "alpha",
+    }),
+  );
+  await waitFor(() =>
+    expect(within(root).queryByTestId("goals-form")).toBeNull(),
+  );
+  expect(within(root).getByTestId("goals-add")).toBeEnabled();
 });

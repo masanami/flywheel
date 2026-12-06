@@ -30,3 +30,27 @@
   color: var(--board-muted-fg);
   font-size: 12px;
 }
+.goals-screen .goals-sec-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.goals-screen .goals-form {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 8px 12px;
+  background: var(--board-column-bg);
+}
+.goals-screen .goals-form label {
+  display: grid;
+  gap: 2px;
+}
+.goals-screen .goals-form-error {
+  margin: 0;
+  color: var(--board-error-fg, #b00020);
+}
+.goals-screen .goals-form-actions {
+  display: flex;
+  gap: 8px;
+}

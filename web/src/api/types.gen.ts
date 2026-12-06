@@ -162,6 +162,7 @@ export interface Challenge {
   id: string;
   priority: string | null;
   reporter: string;
+  source?: string;
   stalled?: boolean;
   status: string;
   status_label: string;
@@ -1455,6 +1456,26 @@ export interface FollowupDoneRequest {
 
 export interface FollowupDropRequest {
   ids: string[];
+  reason: string;
+}
+
+export interface GoalAddRequest {
+  due_date: string;
+  statement: string;
+}
+
+export interface GoalResponse {
+  goal: Goal;
+}
+
+export interface GoalEditRequest {
+  due_date: string;
+  expected_updated_at: string;
+  statement: string;
+}
+
+export interface GoalWithdrawRequest {
+  expected_updated_at: string;
   reason: string;
 }
 

@@ -43,6 +43,8 @@ type Challenge struct {
 	ID           string  `json:"id"`
 	Priority     *string `json:"priority"`
 	Reporter     string  `json:"reporter"`
+	// Source は横断の待ち（status.needs_human.challenges）の行だけが持つ出どころ（core の ChallengeSource。ほかの口では省く）。
+	Source string `json:"source,omitempty"`
 	// Stalled・WaitStartedAt は横断の待ち（status.needs_human.challenges）の行だけが持つ（停滞中か・待ち始めた時刻。ほかの口では省く）。
 	// 停滞中の境は core の StalledAfter（24 時間）。
 	Stalled       bool    `json:"stalled,omitempty"`

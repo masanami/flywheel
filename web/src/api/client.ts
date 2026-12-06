@@ -17,7 +17,11 @@ import type {
   FollowupDoneRequest,
   FollowupDropRequest,
   FollowupListResponse,
+  GoalAddRequest,
+  GoalEditRequest,
   GoalListResponse,
+  GoalResponse,
+  GoalWithdrawRequest,
   HoldAnswerRequest,
   HoldAnswerResponse,
   IngestAcceptedResponse,
@@ -205,6 +209,17 @@ export interface ScreenWriteApi {
     name: string,
     req: FollowupDropRequest,
   ): Promise<FollowupListResponse>;
+  goalAdd(name: string, req: GoalAddRequest): Promise<GoalResponse>;
+  goalEdit(
+    name: string,
+    id: string,
+    req: GoalEditRequest,
+  ): Promise<GoalResponse>;
+  goalWithdraw(
+    name: string,
+    id: string,
+    req: GoalWithdrawRequest,
+  ): Promise<GoalResponse>;
 }
 
 export type ApiClient = ReadApi &
@@ -321,6 +336,14 @@ const screenWriteApi: ScreenWriteApi = {
     post<FollowupListResponse>(`${ws(name)}/followups/done`, req),
   followupsDrop: (name, req) =>
     post<FollowupListResponse>(`${ws(name)}/followups/drop`, req),
+  goalAdd: (name, req) => post<GoalResponse>(`${ws(name)}/goals/add`, req),
+  goalEdit: (name, id, req) =>
+    post<GoalResponse>(`${ws(name)}/goals/${encodeURIComponent(id)}/edit`, req),
+  goalWithdraw: (name, id, req) =>
+    post<GoalResponse>(
+      `${ws(name)}/goals/${encodeURIComponent(id)}/withdraw`,
+      req,
+    ),
 };
 
 const realApi: ApiClient = {
@@ -379,6 +402,9 @@ export const api: ApiClient = {
   cycleStop: (n) => impl.cycleStop(n),
   followupsDone: (n, r) => impl.followupsDone(n, r),
   followupsDrop: (n, r) => impl.followupsDrop(n, r),
+  goalAdd: (n, r) => impl.goalAdd(n, r),
+  goalEdit: (n, i, r) => impl.goalEdit(n, i, r),
+  goalWithdraw: (n, i, r) => impl.goalWithdraw(n, i, r),
 };
 
 export const eventsPath = "/api/v1/events";

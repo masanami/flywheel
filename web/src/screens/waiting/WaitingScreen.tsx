@@ -17,14 +17,15 @@ import {
   AI_READ_ERROR,
   AI_TITLE,
   CATEGORY_LABELS,
-  CATEGORY_OF,
   DISPLAY_KINDS,
   OTHER_LABELS,
   PARENT_REASON,
+  PROPOSAL_ACTION,
   SLOT_ACTION,
   SUPERVISOR_REASON,
   WAITING_READ_ERROR,
   WAITING_TITLE,
+  categoryOf,
 } from "./words.ts";
 
 function WaitingItem({
@@ -41,7 +42,7 @@ function WaitingItem({
   const chat = useChat();
   // 完了確認の行は、開いたときだけ本文と承認の操作を出す（承認の要約は GitHub を読むので、一覧を出すときには読まない）。
   const [open, setOpen] = useState(false);
-  const category = CATEGORY_OF[row.kind];
+  const category = categoryOf(row);
   const other = OTHER_LABELS[row.kind];
   const waited =
     row.kind === "answer" ? null : formatWaited(row.waitStartedAt, Date.now());
@@ -80,6 +81,11 @@ function WaitingItem({
               <b>{row.title}</b>
             )}
             {row.hint ? <p className="waiting-hint">{row.hint}</p> : null}
+            {category === "proposal" && row.href !== null ? (
+              <a className="waiting-action" href={row.href}>
+                {PROPOSAL_ACTION}
+              </a>
+            ) : null}
             {row.kind === "slot" ? (
               <button type="button" onClick={() => chat.openAndFocus()}>
                 {SLOT_ACTION}
