@@ -169,7 +169,7 @@ func TestVerifyAutoJ5_AfterHumanActionLeft_HoldsWithTheConditionsAndDoesNotRelau
 	t.Parallel()
 	f := newJ5Fixture(t, "impl")
 	f.delegateToVerifying(t, "C-1")
-	f.addOperation(t, "release") // 待っている本番反映があれば、本番反映が無い旨は保留に足さない
+	f.addOperation(t, "release") // 待っているmain マージがあれば、main マージが無い旨は保留に足さない
 	launches := len(f.deleg.launched())
 	f.j5.result = j5OutDeferred("met", nil, nil,
 		[2]string{condAfterRelease, "after_release"}, [2]string{condAfterHuman, "after_human_action"})
@@ -425,7 +425,7 @@ func TestVerifyAutoJ5_OnlyAfterReleaseLeftWithNoPendingRelease_HoldsAndDoesNotRe
 		t.Fatalf("status = %s, want awaiting_human (not awaiting_completion_approval, not in_progress)", got)
 	}
 	q := f.queryString(t, `SELECT question FROM hold WHERE challenge_id = 1`)
-	if !strings.HasPrefix(q, J5NoReleaseHoldPreamble) || !strings.Contains(q, "本番反映が無いので条件を満たせない") ||
+	if !strings.HasPrefix(q, J5NoReleaseHoldPreamble) || !strings.Contains(q, "main マージが無いので条件を満たせない") ||
 		!strings.Contains(q, "- "+condAfterRelease) || !strings.Contains(q, "- 2 つめの条件") {
 		t.Errorf("hold question = %q, want the no-release preamble and the conditions", q)
 	}
@@ -645,7 +645,7 @@ func TestApplyJ5_ReleaseStateChangesAfterTheFirstRead_IsRereadAndReselected(t *t
 		if rt.noRelease || rt.op != OpVerifyMet {
 			t.Fatalf("route = %+v", rt)
 		}
-		f.setReleaseState(t, 1, "executed") // 最初の読み取りの後で待っている本番反映が無くなる
+		f.setReleaseState(t, 1, "executed") // 最初の読み取りの後で待っているmain マージが無くなる
 		if _, _, err := f.s.applyJ5Route(ctx, "R-1", "C-1", version, v, nil, rt, nil); !errors.Is(err, errJ5StaleExpected) {
 			t.Fatalf("err = %v, want errJ5StaleExpected", err)
 		}

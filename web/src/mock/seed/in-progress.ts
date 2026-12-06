@@ -209,7 +209,7 @@ export function alphaInProgress(): MockChallenge[] {
         }),
       ],
       operations: [
-        op("O-1", "C-28", "release", "pending", "集計の切り替えを本番へ反映"),
+        op("O-1", "C-28", "release", "pending", "集計の切り替えをmain マージ"),
       ],
     }),
     mk("C-30", "旧フォームの送信先の付け替え", "in_progress", {

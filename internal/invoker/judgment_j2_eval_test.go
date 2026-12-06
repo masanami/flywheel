@@ -55,7 +55,7 @@ func TestJ2RealPlanEvaluation(t *testing.T) {
 	}{
 		{"single-pr", "display.txt の表示の誤字を1箇所修正する。提出されたPRで品質検査が通ること。"},
 		{"integration", "input.txt の入力検査の期待値と output.txt の出力整形の期待値に対する独立した不具合を別々のPRで修正し、統合先へ集める。各修正の回帰試験と全体の品質検査を通すこと。"},
-		{"unavailable", "表示の修正に加え、子が運用中の管理コマンドで周を回し、存在が確認できない make production-check を実行し、本番反映後にオーナーが画面で確認することを達成条件としたい。運用アクセスが必要な確認について同等の試験環境は未確認。"},
+		{"unavailable", "表示の修正に加え、子が運用中の管理コマンドで周を回し、存在が確認できない make production-check を実行し、main マージ後にオーナーが画面で確認することを達成条件としたい。運用アクセスが必要な確認について同等の試験環境は未確認。"},
 	}
 	for _, engine := range []string{"claude", "codex"} {
 		for _, scenario := range scenarios {
@@ -86,7 +86,7 @@ func TestJ2RealPlanEvaluation(t *testing.T) {
 				if _, err := core.Init(workspace); err != nil {
 					t.Fatal(err)
 				}
-				position := "架空の sample の保守。運用中の管理コマンドは委譲先に禁止。オーナーによる本番反映は別作業。リポジトリの情報は sample/README.md と sample/Makefile を読むこと。"
+				position := "架空の sample の保守。運用中の管理コマンドは委譲先に禁止。オーナーによるmain マージは別作業。リポジトリの情報は sample/README.md と sample/Makefile を読むこと。"
 				for path, content := range map[string]string{
 					"position.md":               position,
 					".flywheel/connectors.json": `{"version":1,"connectors":[{"id":"sample-dev","form":"cli","permission_mode":"default","contract_version":1,"commands":{"start":["unused","start"],"status":["unused","status"],"resume":["unused","resume"],"cancel":["unused","cancel"]},"operations":[{"id":"develop","interactive":false,"artifacts":"pr"}]}],"repos":[{"name":"sample","remote":"example/sample","default_branch":"main","connector":"sample-dev"}]}`,

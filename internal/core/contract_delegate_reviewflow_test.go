@@ -68,7 +68,7 @@ func TestPollContractRuns_ReviewWaitWithArtifactMovesTheChallengeToVerifyingAndK
 		t.Fatalf("pr artifacts = %d, want 1", n)
 	}
 	if state, _, _, ended := f.contractRow(t); state != "waiting" || ended {
-		t.Fatalf("contract_run state=%s ended=%v, want waiting and open（本番反映まで開いておく）", state, ended)
+		t.Fatalf("contract_run state=%s ended=%v, want waiting and open（main マージまで開いておく）", state, ended)
 	}
 	if n := f.count(t, `SELECT COUNT(*) FROM hold`); n != 0 {
 		t.Fatalf("holds = %d, want 0（レビュー待ちは保留にしない）", n)

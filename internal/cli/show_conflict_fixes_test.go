@@ -90,12 +90,12 @@ func TestShow_PassedConflictFixToRelease(t *testing.T) {
 	text := runText(t, ws, "show", id)
 	found := false
 	for _, l := range strings.Split(text, "\n") {
-		if strings.Contains(l, "反映先") && strings.Contains(l, "OP-1") && strings.Contains(l, fixAt) && strings.Contains(l, "1 件") {
+		if strings.Contains(l, "マージ先") && strings.Contains(l, "OP-1") && strings.Contains(l, fixAt) && strings.Contains(l, "1 件") {
 			found = true
 		}
 	}
 	if !found {
-		t.Errorf("text output has no one-line conflict fix with the time, 反映先, OP-1 and the file count:\n%s", text)
+		t.Errorf("text output has no one-line conflict fix with the time, マージ先, OP-1 and the file count:\n%s", text)
 	}
 }
 

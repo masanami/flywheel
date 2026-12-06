@@ -366,5 +366,5 @@ func closeReflectOperationsForAddition(ctx context.Context, tx *sql.Tx, rec *act
 		return nil
 	}
 	tc := &transitionCtx{tx: tx, rec: rec, id: cid, nowStr: formatTimestamp(rec.at)}
-	return closeReflectOperations(ctx, tc, cid, "", "フォローアップをタスクとして上げたため、反映の操作を閉じた")
+	return closeReflectOperations(ctx, tc, cid, "", "フォローアップをタスクとして上げたため、main マージの操作を閉じた")
 }

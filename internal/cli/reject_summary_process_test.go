@@ -199,7 +199,7 @@ func TestReject_CompletionApprovalWithPendingRelease_MatchesApprovalWithD12Reass
 		"タイトル:    distinctive-release-title\n" +
 		"承認の種類:  完了\n" +
 		"完了条件:    distinctive done criteria\n" +
-		"同時に承認される本番反映 (release): OP-1(release) distinctive release op\n" +
+		"同時に承認されるmain マージ (release): OP-1(release) distinctive release op\n" +
 		"同時には承認されない不可逆操作:     OP-2(delete) distinctive delete op\n" +
 		"  OP-1 の head（短縮形 " + releaseHead(1, 0)[:12] + "。完全形は次の行）\n" +
 		releaseHead(1, 0) + "\n" +
@@ -215,9 +215,9 @@ func TestReject_CompletionApprovalWithPendingRelease_MatchesApprovalWithD12Reass
 		"タイトル:    distinctive-release-title\n" +
 		"承認の種類:  完了\n" +
 		"完了条件:    distinctive done criteria\n" +
-		"同時に承認される本番反映 (release): (無し)\n" +
+		"同時に承認されるmain マージ (release): (無し)\n" +
 		"同時には承認されない不可逆操作:     OP-2(delete) distinctive delete op\n" +
-		"未実行の本番反映 OP-1 を取り消す（マージされない。直して再び完了を承認すると新しい本番反映が立つ）\n" +
+		"未実行のmain マージ OP-1 を取り消す（マージされない。直して再び完了を承認すると新しいmain マージが立つ）\n" +
 		"理由:        " + reason + "\n"
 	if rejectBody != wantReject {
 		t.Errorf("reject summary = %q, want %q", rejectBody, wantReject)

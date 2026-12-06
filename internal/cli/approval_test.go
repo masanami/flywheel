@@ -246,7 +246,7 @@ func TestApprovalSummaryText_CompletionListsTheConditionsSatisfiedByTheRelease(t
 		t.Errorf("approved release + approving a pending one: summary = %q, want %q", got, releasing)
 	}
 	noRelease.ConditionsAfterRelease = nil
-	if got := approvalSummaryText(&noRelease, core.ApprovalDecisionApproved, false, nil); strings.Contains(got, "本番反映で満たされる") || strings.Contains(got, "本番反映されると満たされる") {
+	if got := approvalSummaryText(&noRelease, core.ApprovalDecisionApproved, false, nil); strings.Contains(got, "main マージで満たされる") || strings.Contains(got, "main マージされると満たされる") {
 		t.Errorf("summary = %q, must not show the heading without conditions", got)
 	}
 }

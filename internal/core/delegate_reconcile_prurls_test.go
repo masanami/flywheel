@@ -79,7 +79,7 @@ func TestReconcilePRURLs_DelegatedRepoMergedIntoDefaultWithoutApprovalStillHolds
 		t.Fatal(err)
 	}
 	d := f.detail(t, "C-1")
-	if d.Status != StatusAwaitingHuman || len(d.Holds) != 1 || !strings.Contains(d.Holds[0].Question, "承認なしの本番反映を検出") || !strings.Contains(d.Holds[0].Question, "https://github.com/o/r/pull/9") {
+	if d.Status != StatusAwaitingHuman || len(d.Holds) != 1 || !strings.Contains(d.Holds[0].Question, "承認なしのmain マージを検出") || !strings.Contains(d.Holds[0].Question, "https://github.com/o/r/pull/9") {
 		t.Fatalf("status=%s holds=%+v", d.Status, d.Holds)
 	}
 }

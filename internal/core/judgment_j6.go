@@ -466,7 +466,7 @@ func prepareJ6(jc *j6Context, memoryIndex string) []JudgmentDataSection {
 				id = *f.TaskID
 			}
 			if f.Target == ConflictFixTargetRelease {
-				target = "反映先"
+				target = "マージ先"
 				if f.OperationID != nil {
 					id = *f.OperationID
 				}

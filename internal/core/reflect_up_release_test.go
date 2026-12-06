@@ -100,7 +100,7 @@ func TestReflectStage_AC164_AC165_TheSameRequestIsReadByTheDelegationStageOnlyWh
 			return err
 		})
 		before := len(f.client.statuses)
-		f.exec(t) // 反映の段
+		f.exec(t) // main マージの段
 		if got := len(f.client.statuses); got != before || len(f.client.resumes) != 0 || len(f.client.cancels) != 0 {
 			t.Fatalf("%s: the release stage called status/resume/cancel: statuses %v resumes %v cancels %v", st, f.client.statuses, f.client.resumes, f.client.cancels)
 		}

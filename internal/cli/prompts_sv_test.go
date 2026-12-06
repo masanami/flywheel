@@ -46,7 +46,7 @@ func TestForbiddenTerms_DetectsEachSupervisorHand(t *testing.T) {
 	}
 }
 
-// AC-250: 指示文 sv.md に、できないこと（承認・反映・撤回〔状態の語彙の「取り下げ」は禁止語のため言い換える〕・予算の増額・範囲の変更・成果物の手直し）の記述がある。
+// AC-250: 指示文 sv.md に、できないこと（承認・マージ・撤回〔状態の語彙の「取り下げ」は禁止語のため言い換える〕・予算の増額・範囲の変更・成果物の手直し）の記述がある。
 func TestSVPrompt_StatesWhatTheSupervisorCannotDo(t *testing.T) {
 	t.Parallel()
 	body, err := invoker.Instructions(core.JudgmentSV)
@@ -61,7 +61,7 @@ func TestSVPrompt_StatesWhatTheSupervisorCannotDo(t *testing.T) {
 	if j := strings.Index(section[len("## できないこと"):], "\n## "); j >= 0 {
 		section = section[:len("## できないこと")+j]
 	}
-	for _, want := range []string{"承認", "反映", "撤回", "予算を増や", "範囲を変え", "手直し"} {
+	for _, want := range []string{"承認", "マージ", "撤回", "予算を増や", "範囲を変え", "手直し"} {
 		if !strings.Contains(section, want) {
 			t.Errorf("the 「できないこと」 section of sv.md lacks %q:\n%s", want, section)
 		}

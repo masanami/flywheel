@@ -317,7 +317,7 @@ func TestS3aFix_F_APlaceholderInsideASubstitutedValueIsNotSubstitutedAgain(t *te
 func TestS3aFix_AHeldEndedRunOfASiblingReleaseIsWaitedFor(t *testing.T) {
 	t.Parallel()
 	f := newReflFixture(t)
-	f.holdEnd(t) // 持ち主（f.opID。承認済み）の反映の依頼が、終わり（succeeded）で ended_at が空のまま残る
+	f.holdEnd(t) // 持ち主（f.opID。承認済み）のmain マージの依頼が、終わり（succeeded）で ended_at が空のまま残る
 	siblingID := coretest.InsertApprovedRelease(t, f.s.workspace, int(f.cid), "o/other#9", relHead, execTS(0))
 	var row *operationRow
 	readForTest(t, f.s, func(tx *sql.Tx) (err error) {

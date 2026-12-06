@@ -166,7 +166,7 @@ func TestJ5TaskMet_RecordsVerifiedRefAndChangesNothingElse(t *testing.T) {
 		t.Fatalf("holds = %d, want 0", n)
 	}
 	if got := f.openOperations(t); got != ops {
-		t.Fatalf("operations %d → %d, want unchanged（反映の操作を作らない）", ops, got)
+		t.Fatalf("operations %d → %d, want unchanged（main マージの操作を作らない）", ops, got)
 	}
 	if n := f.count(t, `SELECT COUNT(*) FROM challenge WHERE actual IS NOT NULL`); n != 0 { // AC-143
 		t.Fatalf("challenge.actual was written")

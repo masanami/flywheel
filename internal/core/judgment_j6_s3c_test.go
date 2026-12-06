@@ -55,7 +55,7 @@ func TestPrepareJ6_ReleaseConflictFixShowsTargetAndOperationID(t *testing.T) {
 			got = sec.Content
 		}
 	}
-	for _, want := range []string{"反映先 / O-7 / aaa → bbb", "統合先 / T-3 / ccc → ddd"} {
+	for _, want := range []string{"マージ先 / O-7 / aaa → bbb", "統合先 / T-3 / ccc → ddd"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("section lacks %q:\n%s", want, got)
 		}

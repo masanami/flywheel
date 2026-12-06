@@ -709,7 +709,7 @@ it("AC-254 #808: 不可逆操作がある課題の詳細に、その種類と状
     merge_commit: null,
     ref: null,
     state: "pending",
-    summary: "本番へ反映する",
+    summary: "main マージする",
     superseded_by: null,
     supersedes: null,
     version: 1,
@@ -720,7 +720,7 @@ it("AC-254 #808: 不可逆操作がある課題の詳細に、その種類と状
   expect(o).toHaveTextContent("main マージ / 承認待ち");
   expect(o).not.toHaveTextContent("release");
   expect(o).not.toHaveTextContent("pending");
-  expect(o).toHaveTextContent("本番へ反映する");
+  expect(o).toHaveTextContent("main マージする");
 });
 
 it("#933: 不可逆操作の状態 closed は「終了」と出て、closed は出ない", async () => {
@@ -777,7 +777,7 @@ it("#798: 不可逆操作の行に、参照（ref）があるときは文字で�
     merge_commit: null,
     ref: "https://example.invalid/pull/3",
     state: "pending",
-    summary: "本番へ反映する",
+    summary: "main マージする",
     superseded_by: null,
     supersedes: null,
     version: 1,

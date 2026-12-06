@@ -74,7 +74,7 @@ func runReopenOperation(a Args, verifier core.Verifier, id string) (any, error) 
 	if as.Verdict != core.ReleaseReopenNeedsHuman {
 		return nil, NewError(CodeValidationFailed, id+" は人間待ち（取り込みだけとも中身の変更とも確かめられない）ではないため、--reopen で戻せません")
 	}
-	summary := fmt.Sprintf("%s の課題を完了から検証中へ戻し、本番反映を置き換えます。\n理由: 検証の後に PR の head が動き、取り込みだけとも中身の変更とも確かめられませんでした（%s）\n",
+	summary := fmt.Sprintf("%s の課題を完了から検証中へ戻し、main マージを置き換えます。\n理由: 検証の後に PR の head が動き、取り込みだけとも中身の変更とも確かめられませんでした（%s）\n",
 		id, escapeControl(as.Detail))
 	if _, err := core.Verify(channelFor(a), verifier, summary, id); err != nil {
 		return nil, mapCoreErr(err)
@@ -88,7 +88,7 @@ func runReopenOperation(a Args, verifier core.Verifier, id string) (any, error) 
 	}
 	return textOutput{
 		json: view.OperationReopenResponse{ChallengeID: res.ChallengeID, ClosedOperationID: res.ClosedOperationID, NewOperationID: res.NewOperationID, Reason: string(core.ReopenReasonUndeterminable)},
-		text: fmt.Sprintf("%s\t課題 %s を検証中へ戻し、本番反映を %s に置き換えた\n", id, res.ChallengeID, res.NewOperationID),
+		text: fmt.Sprintf("%s\t課題 %s を検証中へ戻し、main マージを %s に置き換えた\n", id, res.ChallengeID, res.NewOperationID),
 	}, nil
 }
 
@@ -657,7 +657,7 @@ func buildApprovalSummary(p *core.ApprovalPreview, decision core.ApprovalDecisio
 			// 差し戻しは未実行の release を取り消す（規則は core。取り消す release は「承認されない」側から外す）。
 			effect.NotApproved = withoutOperations(effect.NotApproved, p.ReleasesToWithdraw)
 		}
-		fmt.Fprintf(&b, "同時に承認される本番反映 (release): %s\n", operationListSummary(effect.Approved))
+		fmt.Fprintf(&b, "同時に承認されるmain マージ (release): %s\n", operationListSummary(effect.Approved))
 		fmt.Fprintf(&b, "同時には承認されない不可逆操作:     %s\n", operationListSummary(effect.NotApproved))
 		writeReleaseHeadLines(&b, rds)
 		if decision == core.ApprovalDecisionRejected {
@@ -949,14 +949,14 @@ func rejectReleaseNotes(withdrawn, running []string, preview bool) string {
 		if preview {
 			verb = "取り消す"
 		}
-		fmt.Fprintf(&b, "未実行の本番反映 %s を%s（マージされない。直して再び完了を承認すると新しい本番反映が立つ）\n", strings.Join(withdrawn, ", "), verb)
+		fmt.Fprintf(&b, "未実行のmain マージ %s を%s（マージされない。直して再び完了を承認すると新しいmain マージが立つ）\n", strings.Join(withdrawn, ", "), verb)
 	}
 	if len(running) > 0 {
 		verb := "止めていない"
 		if preview {
 			verb = "止めない"
 		}
-		fmt.Fprintf(&b, "実行中のため本番反映 %s は%s（マージされうる）\n", strings.Join(running, ", "), verb)
+		fmt.Fprintf(&b, "実行中のためmain マージ %s は%s（マージされうる）\n", strings.Join(running, ", "), verb)
 	}
 	return b.String()
 }

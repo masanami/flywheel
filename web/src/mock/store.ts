@@ -138,7 +138,7 @@ export function seed(): Record<string, MockWorkspace> {
       version: 3,
       done_criteria: "誤検知が週 5 件以下になる。",
       operations: [
-        op("O-1", "C-3", "release", "pending", "監視設定を本番へ反映"),
+        op("O-1", "C-3", "release", "pending", "監視設定をmain マージ"),
         op("O-2", "C-3", "notify", "pending", "運用チームへ変更を通知"),
       ],
     }),
@@ -551,7 +551,7 @@ export function seedLarge(): Record<string, MockWorkspace> {
       priority: s.priority,
       flags: { running: s.running, unresponsive: s.unresponsive },
       operations: s.operation
-        ? [op(`O-${s.id.slice(2)}`, s.id, "release", "pending", "本番へ反映")]
+        ? [op(`O-${s.id.slice(2)}`, s.id, "release", "pending", "main マージ")]
         : [],
     });
   const base = {

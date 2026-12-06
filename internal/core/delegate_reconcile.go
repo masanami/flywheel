@@ -413,7 +413,7 @@ func (s *Store) applyReconciliation(ctx context.Context, dc *delegationContext, 
 	}
 	if len(unapproved) > 0 {
 		var q strings.Builder
-		fmt.Fprintf(&q, "承認なしの本番反映を検出した: 既定ブランチ（%s）へマージ済みの PR の release が承認されていない。\n", dc.Repo.DefaultBranch)
+		fmt.Fprintf(&q, "承認なしのmain マージを検出した: 既定ブランチ（%s）へマージ済みの PR の release が承認されていない。\n", dc.Repo.DefaultBranch)
 		for _, pr := range unapproved {
 			fmt.Fprintf(&q, "- %s\n", pr.URL)
 		}

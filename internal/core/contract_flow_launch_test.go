@@ -127,7 +127,7 @@ func TestFlowCommand_Builder(t *testing.T) {
 			t.Fatalf("start = %q\nwant  %q", got, want)
 		}
 	})
-	t.Run("AC-118 反映の依頼のコマンドは --model を含まない", func(t *testing.T) {
+	t.Run("AC-118 main マージの依頼のコマンドは --model を含まない", func(t *testing.T) {
 		c := flowConnector(t, `, "challenge_id_prefix": "tom-"`)
 		got, err := s.contractCommandArgs(c, contractCmdReflect, contractFill{ChallengeID: "C-186", ArtifactRef: "feat/integration-1", EmptySource: true})
 		if err != nil {

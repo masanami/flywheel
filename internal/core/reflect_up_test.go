@@ -94,7 +94,7 @@ func upReviewOut(options []string, arts ...ContractArtifact) ContractLaunchOutpu
 var upArtsOK = []ContractArtifact{{Kind: "pr", Ref: upPRURL}, reviewContentArtifact}
 
 func (f *contractFixture) setUpPR(base string) {
-	f.branches.pulls["o/r#7"] = UpstreamPullRequest{URL: upPRURL, Title: "統合先から反映先へ", State: "open", Base: base}
+	f.branches.pulls["o/r#7"] = UpstreamPullRequest{URL: upPRURL, Title: "統合先からマージ先へ", State: "open", Base: base}
 }
 
 // startUp は委譲の段を 1 回実行して上げる依頼を始め、以降の状態の確認が読む出力を out にする。
