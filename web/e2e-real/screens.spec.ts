@@ -1,5 +1,13 @@
-import { expect, test } from "@playwright/test";
+import { type Locator, expect, test } from "@playwright/test";
 import { BASE_URL_ENV } from "./global-setup";
+
+// 会話の一覧・新しい会話・費用は見出しの ☰ のメニューの中。閉じていれば開いて返す。
+async function menuItem(panel: Locator, name: string, exact = false) {
+  const menu = panel.getByRole("toolbar", { name: "対話のメニュー" });
+  if (!(await menu.isVisible()))
+    await panel.getByRole("button", { name: "メニュー" }).click();
+  return panel.getByRole("button", { name, exact });
+}
 
 // 本物の `flywheel serve` と種のストア（Go のテスト TestE2ESeed）で、画面が出そろった後の筋書きを確かめる。#813
 // 種: C-1 計画の承認待ち（タスク 2 件・問い 1 件）・C-2 進行中（タスク 3 件）・C-3 対応待ち・C-4 完了、
@@ -108,7 +116,7 @@ test("#1055: 本物の serve で、対話の欄の「新しい会話」が 204�
       r.url().endsWith(`/api/v1/workspaces/${AGENT}/chat/new`) &&
       r.request().method() === "POST",
   );
-  await panel.getByRole("button", { name: "新しい会話" }).click();
+  await (await menuItem(panel, "新しい会話")).click();
   expect((await done).status()).toBe(204);
   await expect(panel.getByTestId("chat-error")).toHaveCount(0);
 });
