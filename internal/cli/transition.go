@@ -12,7 +12,7 @@ import (
 	"github.com/masanami/flywheel/internal/view"
 )
 
-// runClassify は `flywheel classify <ID> --priority <P0|P1|P2>`（T2）と
+// runClassify は `flywheel classify <ID> --priority <P0|P1|P2|P3|P4>`（T2）と
 // `flywheel classify --auto [<ID>]`（#84。J1）の実装を振り分ける。
 // commands.go の OneOfGroups が --priority と --auto のちょうど1つを既に
 // 保証している。

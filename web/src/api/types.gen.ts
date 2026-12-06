@@ -1225,6 +1225,12 @@ export interface SettingsSizeBudget {
   size: string;
 }
 
+export interface PrioritiesResponse {
+  body: string;
+  heading: string;
+  state: string;
+}
+
 export interface ChatResponse {
   cost_unknown?: boolean;
   cost_usd: number;

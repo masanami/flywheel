@@ -42,14 +42,19 @@ func TestRunClassify_InvalidPriorityIsValidationFailed(t *testing.T) {
 	requireErrorCode(t, []string{"classify", id, "--priority", "bogus", "--workspace", ws}, 1, CodeValidationFailed)
 }
 
-// P3・P4 は値としては持てるが、入力（classify --priority）は #1573 まで拒む。
-func TestRunClassify_P3AndP4AreValidationFailed(t *testing.T) {
+// classify --priority は P0〜P4 を受け、P5 は拒む。
+func TestRunClassify_AcceptsP3AndP4_RejectsP5(t *testing.T) {
 	t.Parallel()
 	ws := initializedWorkspace(t)
 	created := runJSON(t, ws, "create", "--title", "t")
 	id := created["challenge"].(map[string]any)["id"].(string)
+	requireErrorCode(t, []string{"classify", id, "--priority", "P5", "--workspace", ws}, 1, CodeValidationFailed)
 	for _, p := range []string{"P3", "P4"} {
-		requireErrorCode(t, []string{"classify", id, "--priority", p, "--workspace", ws}, 1, CodeValidationFailed)
+		c := runJSON(t, ws, "create", "--title", "t-"+p)["challenge"].(map[string]any)["id"].(string)
+		doc := runJSON(t, ws, "classify", c, "--priority", p)
+		if got := doc["challenge"].(map[string]any)["priority"]; got != p {
+			t.Errorf("priority = %v, want %s", got, p)
+		}
 	}
 }
 

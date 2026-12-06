@@ -1,4 +1,9 @@
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import {
+  type ChildProcess,
+  execFileSync,
+  spawn,
+  spawnSync,
+} from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -104,6 +109,9 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   const fake = join(bin, "claude");
   copyFileSync(join(import.meta.dirname, "fake-claude.sh"), fake);
   chmodSync(fake, 0o755);
+  // 作ったばかりの実行ファイルの最初の実行は、OS の検査で数秒かかることがある（macOS で、負荷が高いとき）。
+  // 最初の試験の「返事を待つ 5 秒」に食い込まないよう、ここで一度だけ空の引数で動かす（引数が無いので失敗で終わる。それでよい）。
+  spawnSync(fake, [], { stdio: "ignore", timeout: 60_000 });
   process.env[FAKE_LOG_ENV] = fakeLog;
 
   let serve: ChildProcess | undefined;

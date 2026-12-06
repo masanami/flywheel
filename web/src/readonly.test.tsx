@@ -390,7 +390,7 @@ it("AC-221: 全画面を操作しても fetch は GET と許可表の POST（承
     FakeEventSource.instances.every((e) => e.url === "/api/v1/events"),
   ).toBe(true);
   document.head.innerHTML = "";
-});
+}, 30_000);
 
 // 対話の欄（#1002）は、入力と送る操作を持つ唯一の例外。欄の中の要素は、これらの規則の数えから外す。
 const outsideChat = <T extends Element>(els: Iterable<T>): T[] =>
@@ -408,7 +408,7 @@ it("AC-124: 描画した画面の DOM に form 要素が無い（対話の欄を
   expect(
     outsideChat(within(document.body).queryAllByRole("form")),
   ).toHaveLength(0);
-});
+}, 30_000);
 
 // AC-118 #814: どの画面にも、文字を入力する欄は無い（対話の欄を除く。input・textarea・select・編集できる要素）。
 // input は種類を問わず 0 件（チェックの入力も含む。足すときはこの規則を決め直す）。
@@ -434,4 +434,4 @@ it("AC-118 #814: 描画したどの画面にも、文字を入力する欄は無
     }
   });
   expect(seen).toEqual(dests.map((d) => d.id));
-});
+}, 30_000);

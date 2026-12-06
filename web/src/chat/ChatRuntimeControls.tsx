@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { api } from "../api/client.ts";
 import type {
   ChatRateLimit,
@@ -49,6 +49,17 @@ function percent(value: number) {
   return `${Math.max(0, Math.min(100, value)).toFixed(1).replace(/\.0$/, "")}%`;
 }
 
+// 戻る時刻は時刻・日付だけを出す（年・秒は出さない）。今日なら時刻だけ。
+function resetText(reset: number, now: number) {
+  const at = new Date(reset);
+  const time = at.toLocaleTimeString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  if (at.toDateString() === new Date(now).toDateString()) return time;
+  return `${at.toLocaleDateString(undefined, { month: "numeric", day: "numeric" })} ${time}`;
+}
+
 function limitText(limit: ChatRateLimit | undefined, now: number) {
   if (!limit) return "不明";
   const reset = limit.resets_at ? Date.parse(limit.resets_at) : Number.NaN;
@@ -56,7 +67,7 @@ function limitText(limit: ChatRateLimit | undefined, now: number) {
   if (Number.isFinite(minutes) && minutes <= 0) return "更新が必要";
   const remaining = percent(100 - limit.used_percent);
   return Number.isFinite(minutes)
-    ? `${remaining}（${Math.floor(minutes / 60)}h ${minutes % 60}m 後にリセット）`
+    ? `${remaining}（${resetText(reset, now)} に戻る・あと ${Math.floor(minutes / 60)}h ${minutes % 60}m）`
     : `${remaining}（リセット不明）`;
 }
 
@@ -75,6 +86,8 @@ export function ChatRuntimeControls({
 }) {
   const { info, loading, failed, refresh } = runtime;
   const [now, setNow] = useState(Date.now);
+  const [usageOpen, setUsageOpen] = useState(false);
+  const usageId = useId();
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(timer);
@@ -146,46 +159,62 @@ export function ChatRuntimeControls({
             ))}
           </select>
         </label>
-      </div>
-      <small>選択は次の発言に適用。</small>
-      <small>直近の実行モデル: {usage?.model ?? "不明"}</small>
-      <small>実効 effort: {usage?.effort || "不明"}</small>
-      <small title={usage?.measured_at}>
-        会話のコンテキスト残量: {context}
-      </small>
-      <div className="chat-runtime-settings">
-        <small>
-          契約利用枠（{provider} アカウント）{old ? "・古い値" : ""}
+        <small title={usage?.measured_at}>
+          会話のコンテキスト残量: {context}
         </small>
-        <button type="button" disabled={loading} onClick={() => void refresh()}>
-          {loading ? "取得中…" : "更新"}
+        <button
+          type="button"
+          aria-expanded={usageOpen}
+          aria-controls={usageOpen ? usageId : undefined}
+          onClick={() => setUsageOpen((o) => !o)}
+        >
+          使用量
         </button>
       </div>
-      <small>
-        5時間:{" "}
-        {limitText(
-          info?.rate_limits?.find((r) => r.kind === "session"),
-          now,
-        )}
-      </small>
-      <small>
-        週間:{" "}
-        {limitText(
-          info?.rate_limits?.find((r) => r.kind === "weekly_all"),
-          now,
-        )}
-      </small>
-      {info?.rate_limits
-        ?.filter((r) => r.kind !== "session" && r.kind !== "weekly_all")
-        .map((r) => (
-          <small key={r.kind}>
-            {r.kind}: {limitText(r, now)}
+      {usageOpen ? (
+        <div id={usageId} className="chat-runtime-usage">
+          <small>選択は次の発言に適用。</small>
+          <small>直近の実行モデル: {usage?.model ?? "不明"}</small>
+          <small>実効 effort: {usage?.effort || "不明"}</small>
+          <div className="chat-runtime-settings">
+            <small>
+              契約利用枠（{provider} アカウント）{old ? "・古い値" : ""}
+            </small>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void refresh()}
+            >
+              {loading ? "取得中…" : "更新"}
+            </button>
+          </div>
+          <small>
+            5時間:{" "}
+            {limitText(
+              info?.rate_limits?.find((r) => r.kind === "session"),
+              now,
+            )}
           </small>
-        ))}
-      <small>
-        {failed ? "取得できませんでした。" : ""}
-        {info ? `取得: ${new Date(info.measured_at).toLocaleString()}` : ""}
-      </small>
+          <small>
+            週間:{" "}
+            {limitText(
+              info?.rate_limits?.find((r) => r.kind === "weekly_all"),
+              now,
+            )}
+          </small>
+          {info?.rate_limits
+            ?.filter((r) => r.kind !== "session" && r.kind !== "weekly_all")
+            .map((r) => (
+              <small key={r.kind}>
+                {r.kind}: {limitText(r, now)}
+              </small>
+            ))}
+          <small>
+            {failed ? "取得できませんでした。" : ""}
+            {info ? `取得: ${new Date(info.measured_at).toLocaleString()}` : ""}
+          </small>
+        </div>
+      ) : null}
     </section>
   );
 }

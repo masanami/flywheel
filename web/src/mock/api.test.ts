@@ -83,6 +83,17 @@ describe("設定の偽の口", () => {
   });
 });
 
+describe("優先度の節の偽の口", () => {
+  it("alpha は P0〜P4 の節、beta は節なしで、読めないワークスペースは失敗する", async () => {
+    const a = await api.priorities("alpha");
+    expect(a.state).toBe("ok");
+    for (const p of ["P0", "P1", "P2", "P3", "P4"]) expect(a.body).toContain(p);
+    expect((await api.priorities("beta")).state).toBe("no_section");
+    expect(await codeOf(api.priorities("gamma"))).toBe("store_not_found");
+    expect(await codeOf(api.priorities("nope"))).toBe("not_found");
+  });
+});
+
 describe("知らせと取り込みの偽の口", () => {
   it("知らせは alpha だけが 4 種を新しい順に返し、読めないワークスペースは失敗する", async () => {
     const { notices } = await api.notices("alpha");

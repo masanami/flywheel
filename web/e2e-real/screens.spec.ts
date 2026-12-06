@@ -1,5 +1,13 @@
-import { expect, test } from "@playwright/test";
+import { type Locator, expect, test } from "@playwright/test";
 import { BASE_URL_ENV } from "./global-setup";
+
+// 会話の一覧・新しい会話・費用は見出しの ☰ のメニューの中。閉じていれば開いて返す。
+async function menuItem(panel: Locator, name: string, exact = false) {
+  const menu = panel.getByRole("toolbar", { name: "対話のメニュー" });
+  if (!(await menu.isVisible()))
+    await panel.getByRole("button", { name: "メニュー" }).click();
+  return panel.getByRole("button", { name, exact });
+}
 
 // 本物の `flywheel serve` と種のストア（Go のテスト TestE2ESeed）で、画面が出そろった後の筋書きを確かめる。#813
 // 種: C-1 計画の承認待ち（タスク 2 件・問い 1 件）・C-2 進行中（タスク 3 件）・C-3 対応待ち・C-4 完了、
@@ -96,6 +104,35 @@ test("#1560: 本物の serve で、設定の画面に、いま効いている設
   await expect(screen.locator("input, select, textarea")).toHaveCount(0);
 });
 
+test("目標と優先度: 本物の serve で、優先度の API が状態つきで返り、画面に節の中身か「読めない・節が無い」の旨が出て、編集の部品は無い", async ({
+  page,
+  request,
+}) => {
+  const res = await request.get(
+    `${process.env[BASE_URL_ENV]}/api/v1/workspaces/${AGENT}/priorities`,
+  );
+  expect(res.status()).toBe(200);
+  const json = await res.json();
+  expect(Object.keys(json).sort()).toEqual(["body", "heading", "state"]);
+  expect(["ok", "no_section", "unreadable"]).toContain(json.state);
+  await page.goto(`/#/a/${AGENT}/goals`);
+  await expect(
+    page.getByRole("heading", { name: "目標と優先度", level: 2 }),
+  ).toBeVisible();
+  const shown = {
+    ok: "goals-priorities",
+    no_section: "goals-no-section",
+    unreadable: "goals-unreadable",
+  }[json.state as "ok" | "no_section" | "unreadable"];
+  await expect(page.getByTestId(shown)).toBeVisible();
+  await expect(page.getByTestId("goals-guide")).toContainText(
+    "当面は右の対話の欄で伝えてください。",
+  );
+  const screen = page.getByTestId("goals-screen");
+  await expect(screen.getByRole("button")).toHaveCount(0);
+  await expect(screen.locator("input, select, textarea")).toHaveCount(0);
+});
+
 // 種を書き換える（C-1 が進行中になる）ので、最後に置く
 test("#1055: 本物の serve で、対話の欄の「新しい会話」が 204（本文なし）で成功し、欄にエラーが出ない", async ({
   page,
@@ -108,7 +145,7 @@ test("#1055: 本物の serve で、対話の欄の「新しい会話」が 204�
       r.url().endsWith(`/api/v1/workspaces/${AGENT}/chat/new`) &&
       r.request().method() === "POST",
   );
-  await panel.getByRole("button", { name: "新しい会話" }).click();
+  await (await menuItem(panel, "新しい会話")).click();
   expect((await done).status()).toBe(204);
   await expect(panel.getByTestId("chat-error")).toHaveCount(0);
 });
