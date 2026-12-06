@@ -26,10 +26,19 @@ test("AC-440 #813: 本物の serve で、課題の画面に、種にした課題
   await expect(
     page.getByRole("heading", { name: "課題", exact: true }),
   ).toBeVisible();
-  const frame = page
-    .getByTestId("challenge-frame")
-    .filter({ hasText: "進行中の課題" });
+  // C-2 を前提にする課題にも同じリンクが出るので、枠の見出しにある課題自身のリンクで特定する。
+  const frame = page.getByTestId("challenge-frame").filter({
+    has: page
+      .getByRole("heading", { level: 3 })
+      .getByRole("link", { name: "進行中の課題", exact: true }),
+  });
+  await expect(frame).toHaveCount(1);
   await expect(frame).toBeVisible();
+  await expect(
+    frame
+      .getByRole("heading", { level: 3 })
+      .getByRole("link", { name: "進行中の課題", exact: true }),
+  ).toHaveAttribute("href", `#/a/${AGENT}/challenges/C-2`);
   const tree = frame.getByTestId("task-tree");
   await expect(tree).toBeVisible();
   // 進行中の課題のタスク 3 件
