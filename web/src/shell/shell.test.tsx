@@ -278,7 +278,7 @@ it("AC-99 #803: 「すべて」を選んでいるとき、上の帯にサイク�
 it("AC-100 #803 #1547: ハッシュが無いとき、先頭のエージェントの「あなた待ち」が出る", async () => {
   await open([{ name: "alpha" }, { name: "beta" }]);
   expect(
-    await screen.findByRole("heading", { name: "いま進められること" }),
+    await screen.findByRole("heading", { name: /^あなた待ち/ }),
   ).toBeInTheDocument();
   expect(
     within(topNav()).getByRole("link", { name: "あなた待ち" }),
@@ -363,7 +363,7 @@ it("AC-102 #803 #1547: 左の列のエージェントを押すと、ハッシュ
   fireEvent.click(await within(rail()).findByRole("link", { name: /beta/ }));
   await waitFor(() => expect(window.location.hash).toBe("#/a/beta/waiting"));
   expect(
-    await screen.findByRole("heading", { name: "いま進められること" }),
+    await screen.findByRole("heading", { name: /^あなた待ち/ }),
   ).toBeInTheDocument();
 });
 

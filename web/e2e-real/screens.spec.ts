@@ -96,6 +96,30 @@ test("#1560: 本物の serve で、設定の画面に、いま効いている設
   await expect(screen.locator("input, select, textarea")).toHaveCount(0);
 });
 
+test("#1551: 本物の serve のあなた待ちに計画・問いが出て、件数と行き先が一致する", async ({
+  page,
+}) => {
+  await page.goto(`/#/a/${AGENT}/waiting`);
+  const rows = page.getByTestId("waiting-rows");
+  await expect(rows.locator(":scope > li")).toHaveCount(2);
+  await expect(
+    page.getByRole("heading", { name: "あなた待ち 2 件" }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("navigation", { name: "エージェント" })
+      .getByTestId("waiting-count"),
+  ).toHaveText("2");
+  await rows.getByRole("link", { name: "どちらの案で進めますか" }).click();
+  await expect(page).toHaveURL(/#\/a\/seed\/challenges\/C-3\/tasks\/T-\d+$/);
+  await page.goBack();
+  await rows.getByRole("link", { name: "計画の承認待ちの課題" }).click();
+  await expect(page).toHaveURL(/#\/a\/seed\/challenges\/C-1\/approve-plan$/);
+  await expect(
+    page.getByRole("heading", { name: /^計画の承認:/ }),
+  ).toBeVisible();
+});
+
 // 種を書き換える（C-1 が進行中になる）ので、最後に置く
 test("#1055: 本物の serve で、対話の欄の「新しい会話」が 204（本文なし）で成功し、欄にエラーが出ない", async ({
   page,

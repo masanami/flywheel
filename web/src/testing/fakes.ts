@@ -59,6 +59,7 @@ export const emptyStatus = {
     slots: [],
     triage: [],
   },
+  parent_agent: { challenges: [] },
   supervisor_checking: { challenges: [], count: 0 },
   waiting_external: { challenges: [] },
 };

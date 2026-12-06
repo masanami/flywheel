@@ -1,6 +1,6 @@
 import type { LiveState } from "../live/useLive.ts";
 import { type AgentScreen, type Route, hrefOf } from "./route.ts";
-import { waitingCounts, waitingTotal } from "./waiting.ts";
+import { fleetWaiting, waitingCounts, waitingTotal } from "./waiting.ts";
 
 // 「その他」の下に置く古い画面。
 const OTHER_SCREENS: AgentScreen[] = [
@@ -56,8 +56,11 @@ export function AgentRail({
           </li>
         ) : null}
         {agents.map((w) => {
-          const nh = live.needsHuman?.workspaces.find((x) => x.name === w.name);
-          const count = nh ? waitingTotal(waitingCounts(nh.needs_human)) : 0;
+          const waiting = fleetWaiting(live, w.name);
+          const count =
+            waiting.state === "ready"
+              ? waitingTotal(waitingCounts(waiting.needsHuman))
+              : null;
           const unreadable = w.state !== "ok";
           return (
             <li key={w.name}>
@@ -78,7 +81,16 @@ export function AgentRail({
                 {unreadable ? (
                   <span className="agent-unreadable">（読めません）</span>
                 ) : null}
-                {count > 0 ? (
+                {!unreadable && waiting.state === "error" ? (
+                  <span className="agent-unreadable">（待ちを読めません）</span>
+                ) : !unreadable && waiting.state === "loading" ? (
+                  <span
+                    className="agent-unreadable"
+                    aria-label="待ちを読み込んでいます"
+                  >
+                    …
+                  </span>
+                ) : count !== null && count > 0 && !unreadable ? (
                   <span className="agent-count" data-testid="waiting-count">
                     {count}
                   </span>

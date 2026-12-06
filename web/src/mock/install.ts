@@ -1,6 +1,7 @@
 import { chatApi, setApi } from "../api/client.ts";
 import { createMockApi } from "./api.ts";
 import { createMockEventSource } from "./events.ts";
+import { waitingSeed } from "./seed/waiting.ts";
 import { MockStore, seed, seedLarge, seedParentDirect } from "./store.ts";
 
 // 開発時の mock モード（`npm run dev:mock`）だけが呼ぶ。偽の API・偽の EventSource を入れる。
@@ -16,7 +17,9 @@ export function installMock(search: string = window.location.search): void {
       ? seedLarge()
       : mode === "parent-direct"
         ? seedParentDirect()
-        : seed(),
+        : mode === "waiting"
+          ? waitingSeed(seed())
+          : seed(),
   );
   const latency = Number(q.get("latency"));
   const api = createMockApi(
