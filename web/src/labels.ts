@@ -175,9 +175,11 @@ export const PRIORITY_LABELS: Record<string, string> = {
 };
 export function priorityLabel(priority: string | null): string {
   if (priority === null) return NO_PRIORITY_LABEL;
-  return Object.hasOwn(PRIORITY_LABELS, priority)
+  // 継承プロパティ名（toString 等）を語と取り違えないよう、自身のキーだけを引く。
+  const word = Object.hasOwn(PRIORITY_LABELS, priority)
     ? PRIORITY_LABELS[priority]
-    : priority;
+    : undefined;
+  return word ?? priority;
 }
 
 // 仕様の文書の本文を読めない訳（本文を返す口の unreadable_reason）の文。
