@@ -643,3 +643,10 @@ func ParseTaskStatus(s string) (TaskStatus, bool) {
 	}
 	return "", false
 }
+
+// 作業ログ（entity=goal）の action。目標を足した・直した・取り下げた記録。
+const (
+	ActivityActionGoalAdd      = "goal_add"
+	ActivityActionGoalEdit     = "goal_edit"
+	ActivityActionGoalWithdraw = "goal_withdraw"
+)

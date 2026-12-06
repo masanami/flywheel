@@ -282,6 +282,8 @@ var jsonEntityOf = map[string]string{
 	"runs": "run",
 	// show の followups と followup list の followups の要素（S2b）。
 	"followups": "followup",
+	// goal list の goals の要素と、goal add・edit・withdraw の goal（目標の記録）。
+	"goals": "goal",
 	// show の source_children の要素（S2b。取り込み元の子）。文書の表の行の名前は、末尾の s を除いても変わらない
 	// （children）ので、要素の形の名前も source_children のままになる。
 	"source_children": "source_children",
