@@ -94,7 +94,9 @@ type ApprovalPreview struct {
 	// PlanSummary は計画の一言の要約（書かれていない・過去の形の計画では nil）。PlanBudgetUSD は計画の予算の上限
 	// （PrepareApprovalFor に宣言を渡したときだけ、宣言のサイズごとの既定も使って決める。決められないとき nil）。
 	// 端末の approve の要約と --json はどちらも使わない。
-	PlanSummary   *string
+	PlanSummary *string
+	// PlanBrief は計画の承認の本文（無ければ nil）。
+	PlanBrief     *PlanBrief
 	PlanBudgetUSD *float64
 	// PlanBudgetLimitUSD・PlanBudgetLimitReason は、承認を待っている版の計画の上限（計画が上限を書かなければ見込み PlanBudgetUSD と同じ額。
 	// 見込みが決められなければ nil）と、上限が見込みより大きいときだけの上限の理由（同じ額なら nil）。
@@ -339,6 +341,7 @@ func (s *Store) prepareApproval(ctx context.Context, id string, agent *AgentDecl
 				if pv != nil {
 					preview.PlanTopics, preview.PlanTasks, preview.PlanUsesIntegration = pv.Topics, pv.Tasks, pv.UsesIntegration
 					preview.PlanIssueRepo = pv.IssueRepo
+					preview.PlanBrief = pv.Brief
 					preview.PlanTaskPhases, preview.PlanSummary, preview.PlanBudgetUSD = planTaskPhases(pv.Tasks), pv.Summary, pv.BudgetUSD
 					if pv.BudgetUSD != nil {
 						_, lim, reason := planBudgetLimit(pv)

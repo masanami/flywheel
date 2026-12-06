@@ -46,6 +46,7 @@ afterEach(() => {
 
 const plan = (over: Partial<ApprovalPlan> = {}): ApprovalPlan => ({
   body: "過去の形の本文",
+  brief: null,
   budget_limit_reason: null,
   budget_limit_usd: 30,
   budget_usd: 30,
@@ -231,6 +232,7 @@ it("AC-191 #1046: 上限が見込みより大きいとき、上限の理由が�
       plan: plan({
         budget_usd: 30,
         budget_limit_usd: 40,
+        brief: null,
         budget_limit_reason: "調査の結果で足すタスクの分",
       }),
     }),

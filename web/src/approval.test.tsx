@@ -224,6 +224,7 @@ it("課題の詳細の頭でも、計画の部品を開くと同じ承認がで�
         summary: "方針",
         budget_usd: 1,
         budget_limit_usd: 2,
+        brief: null,
         budget_limit_reason: null,
         uses_integration: null,
         issue_repo: null,

@@ -385,6 +385,14 @@ test("#1557: 提案の行を開くと「採用」が出て、押すと承認と�
   await expect(plan.getByRole("button", { name: "承認" })).toBeVisible();
   await expect(plan.getByRole("button", { name: "採用" })).toHaveCount(0);
   await expect(plan).toContainText("費用の上限");
+  // 承認の本文がある計画は、本文が先頭に出る
+  await expect(plan.locator(":scope > *").first()).toHaveAttribute(
+    "data-testid",
+    "plan-panel-brief",
+  );
+  await expect(plan.getByTestId("plan-panel-brief")).toContainText(
+    "同じ通知が重ならない",
+  );
   // 提案の行: 同じ操作を「採用」で出す
   await rows.nth(3).getByRole("button", { name: "開く" }).click();
   const proposal = rows.nth(3).getByTestId("plan-panel");
