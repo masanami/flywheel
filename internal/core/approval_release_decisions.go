@@ -15,6 +15,7 @@ import (
 // ReleaseExcludeReason は release を承認の対象から外す理由の名前（閉集合）。
 type ReleaseExcludeReason string
 
+// 外す理由の値。説明の文は Description。
 const (
 	ReleaseExcludeHeadUnavailable      ReleaseExcludeReason = "head_unavailable"
 	ReleaseExcludeNotAPRURL            ReleaseExcludeReason = "not_a_pr_url"

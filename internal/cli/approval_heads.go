@@ -12,10 +12,9 @@ import (
 // このファイルは approve の ① で、承認の対象の release ごとの判定（core.DecideReleases。CLI と画面の完了の承認が
 // 共用する）を呼び、要約の行と JSON の形へ写す。
 
-// releaseDecision・excludeReason は core の判定の型の別名（判定は core が持つ）。
+// releaseDecision は core の判定の型の別名（判定は core が持つ）。
 type (
 	releaseDecision = core.ReleaseDecision
-	excludeReason   = core.ReleaseExcludeReason
 )
 
 const reasonVerifiedHeadMismatch = core.ReleaseExcludeVerifiedHeadMismatch
