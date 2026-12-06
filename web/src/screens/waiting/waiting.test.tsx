@@ -385,13 +385,11 @@ const approvalSummary = (version: number) => ({
 const APPROVAL = "/api/v1/workspaces/alpha/challenges/C-2/approval";
 const APPROVE = "POST /api/v1/workspaces/alpha/challenges/C-2/approve";
 
-const openRow = async (name: RegExp | string) => {
+const openRow = async (name: string) => {
   const rows = within(screen.getByTestId("waiting-rows")).getAllByRole(
     "listitem",
   );
-  const row = rows.find((r) =>
-    r.textContent?.includes(String(name)),
-  ) as HTMLElement;
+  const row = rows.find((r) => r.textContent?.includes(name)) as HTMLElement;
   fireEvent.click(within(row).getByRole("button", { name: "開く" }));
   return row;
 };
@@ -460,7 +458,8 @@ it("計画の承認の行を開くと要旨・費用の上限・決めてほし�
   expect(requests.find((r) => r.url.endsWith("C-3/approve"))?.body).toBe(
     '{"version":2}',
   );
-  expect(rows.length).toBe(2);
+  // 承認の口が返したサイクルの結果も出る
+  expect(screen.getByTestId("waiting-done")).toBeInTheDocument();
 });
 
 it("提案の行の種類の語は「提案」、それ以外の計画の承認は「計画の承認」のまま", async () => {
@@ -506,6 +505,14 @@ it("承認の版が変わっていたら承認せずに知らせ、読み直し�
   await within(row).findByText(/計画が変わりました/);
   expect(screen.queryByTestId("waiting-done")).toBeNull();
   expect(requests.filter((r) => r.method === "POST")).toHaveLength(1);
+  // 読み直した版 6 の要約を読み、次の承認はその版で送られる
+  expect(requests.filter((r) => r.url === APPROVAL).length).toBeGreaterThan(1);
+  fireEvent.click(within(row).getByRole("button", { name: "承認" }));
+  await waitFor(() =>
+    expect(requests.filter((r) => r.method === "POST").at(-1)?.body).toBe(
+      '{"version":6}',
+    ),
+  );
 });
 
 const q = (hold: string, over: Record<string, unknown> = {}) => ({

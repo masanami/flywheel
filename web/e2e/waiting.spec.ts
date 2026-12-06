@@ -413,6 +413,14 @@ test("#1557: 問いの行を開くと、ボタンで選べる選択肢で答え�
   await expect(answer).toBeVisible();
   const buttons = answer.getByTestId("hold-option-button");
   const chat = answer.getByRole("button", { name: "対話の欄で答える" });
-  // ボタンで選べる選択肢があるか、無ければ対話の欄へつなぐ（どちらかが各問いにある）
-  expect((await buttons.count()) + (await chat.count())).toBeGreaterThan(0);
+  // 選べない選択肢はボタンにならず（ボタンの数は選択肢の数以下）、ボタンで選べる選択肢が無い問いには対話の欄へのつなぎが出る
+  const optionCount = await answer
+    .getByTestId("hold-options")
+    .locator("li")
+    .count();
+  const conversation = await answer
+    .getByTestId("hold-option-conversation")
+    .count();
+  expect((await buttons.count()) + conversation).toBe(optionCount);
+  if ((await buttons.count()) === 0) await expect(chat.first()).toBeVisible();
 });

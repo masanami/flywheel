@@ -78,9 +78,12 @@ export function AnswerHolds({
   holds,
   onChanged,
   onAnswered,
+  questionCount,
 }: {
   agentName: string;
   challengeId: string;
+  // 課題にある問いの総数（ボタンで答えられない問いを除いて渡すときも、問いの文を出すかはこの数で決める）。
+  questionCount?: number;
   holds: readonly AnswerableHold[];
   onChanged: () => void;
   onAnswered?: (a: { challengeId: string; label: string } | null) => void;
@@ -110,7 +113,7 @@ export function AnswerHolds({
           key={`${q.hold_id}:${q.check ?? ""}`}
           hold={q}
           state={state}
-          showQuestion={holds.length > 1}
+          showQuestion={(questionCount ?? holds.length) > 1}
         />
       ))}
       <HoldAnswerNotices state={state} />

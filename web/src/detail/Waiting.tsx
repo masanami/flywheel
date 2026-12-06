@@ -1,5 +1,9 @@
 import { useState } from "react";
-import type { Hold, ShowCardResponse } from "../api/types.gen.ts";
+import type {
+  Hold,
+  ReleaseOnlyStart,
+  ShowCardResponse,
+} from "../api/types.gen.ts";
 import {
   ApprovedNote,
   type ApprovedResult,
@@ -20,7 +24,9 @@ import {
 import { PlanApprovalPanel } from "../parts/PlanApprovalPanel.tsx";
 import { SpecDocument } from "../parts/SpecDocument.tsx";
 import { WAITING_HEADING } from "../screens/challenge/words.ts";
-import { PROPOSAL_SOURCE } from "../screens/waiting/words.ts";
+import { PROPOSAL_ACTION, isProposal } from "../screens/waiting/words.ts";
+import { CycleStartLine } from "../shell/CycleStartLine.tsx";
+import { ReleaseOnlyLine } from "../shell/ReleaseOnlyLine.tsx";
 import { hrefOf } from "../shell/route.ts";
 import {
   NO_WAITING_TEXT,
@@ -43,7 +49,11 @@ function OpenPlanPanel({
   agentName: string;
   id: string;
   proposal: boolean;
-  onApproved: () => void;
+  onApproved: (
+    title: string,
+    cycle: string,
+    releaseOnly?: ReleaseOnlyStart | null,
+  ) => void;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -111,12 +121,18 @@ export function Waiting({
 }) {
   const id = show.challenge.id;
   // 計画の承認待ちのうち Issue から取り込んだものは「提案」で、同じ操作を「採用」の語で出す（「あなた待ち」の行と同じ決め方）。
-  const proposal =
+  const proposal = isProposal(
+    "plan_approval",
     live.needsHuman?.workspaces
       .find((w) => w.name === agentName)
-      ?.needs_human.challenges.find((c) => c.id === id)?.source ===
-    PROPOSAL_SOURCE;
+      ?.needs_human.challenges.find((c) => c.id === id)?.source,
+  );
   const [approved, setApproved] = useState<ApprovedResult | null>(null);
+  const [approvedPlan, setApprovedPlan] = useState<{
+    title: string;
+    cycle: string;
+    releaseOnly?: ReleaseOnlyStart | null;
+  } | null>(null);
   const specDraft = show.challenge.spec_draft;
   const answerState = useHoldAnswer(agentName, id, reload);
   const actions = show.card.next_human_actions;
@@ -167,8 +183,19 @@ export function Waiting({
                   agentName={agentName}
                   id={id}
                   proposal={proposal}
-                  onApproved={reload}
+                  onApproved={(title, cycle, releaseOnly) => {
+                    setApprovedPlan({ title, cycle, releaseOnly });
+                    reload();
+                  }}
                 />
+                {approvedPlan ? (
+                  <output data-testid="detail-plan-approved">
+                    「{approvedPlan.title}」を
+                    {proposal ? PROPOSAL_ACTION : "承認"}しました。
+                    <CycleStartLine reason={approvedPlan.cycle} />
+                    <ReleaseOnlyLine release={approvedPlan.releaseOnly} />
+                  </output>
+                ) : null}
               </>
             ) : null}
             {a === "approve_completion" ? (

@@ -426,6 +426,9 @@ function WaitingItem({
           agentName={agentName}
           challengeId={row.challengeId}
           // 「いま進められること」では、ボタンで答えられる問い（選択肢と照合の値がある）だけ出す。
+          questionCount={
+            questions.filter((q) => q.challenge_id === row.challengeId).length
+          }
           holds={questions.filter(
             (q) => q.challenge_id === row.challengeId && hasOptions(q),
           )}

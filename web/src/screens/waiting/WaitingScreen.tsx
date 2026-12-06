@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api/client.ts";
-import type { Question } from "../../api/types.gen.ts";
+import type { Question, ReleaseOnlyStart } from "../../api/types.gen.ts";
 import {
   ApprovedNote,
   type ApprovedResult,
@@ -12,6 +12,8 @@ import { LOADING_TEXT } from "../../labels.ts";
 import type { LiveState } from "../../live/useLive.ts";
 import { AnswerHolds } from "../../parts/HoldAnswer.tsx";
 import { PlanApprovalPanel } from "../../parts/PlanApprovalPanel.tsx";
+import { CycleStartLine } from "../../shell/CycleStartLine.tsx";
+import { ReleaseOnlyLine } from "../../shell/ReleaseOnlyLine.tsx";
 import { hrefOf } from "../../shell/route.ts";
 import { formatWaited } from "../../shell/waited.ts";
 import { NO_WAITING_TEXT, fleetWaiting } from "../../shell/waiting.ts";
@@ -34,6 +36,13 @@ import {
   categoryOf,
 } from "./words.ts";
 
+// 通った承認・回答の知らせ。承認では、承認の口が返したサイクルと main マージの結果も出す。
+interface Done {
+  text: string;
+  cycle?: string;
+  releaseOnly?: ReleaseOnlyStart | null;
+}
+
 // 行を開くと中身と推奨が出て、そこでだけ押せる。開いている間だけ中身を読む。
 function WaitingItem({
   row,
@@ -49,7 +58,7 @@ function WaitingItem({
   agentName: string;
   questions: readonly Question[];
   onQuestionsChanged: () => void;
-  onDone: (text: string | null) => void;
+  onDone: (d: Done | null) => void;
   onApproved: (title: string, result: ApprovedResult) => void;
 }) {
   const chat = useChat();
@@ -152,7 +161,9 @@ function WaitingItem({
               onDone(
                 a === null
                   ? null
-                  : `「${row.challengeTitle ?? row.title}」の問いに「${a.label}」で答えました。`,
+                  : {
+                      text: `「${row.challengeTitle ?? row.title}」の問いに「${a.label}」で答えました。`,
+                    },
               )
             }
           />
@@ -164,10 +175,12 @@ function WaitingItem({
             id={row.challengeId}
             proposal={category === "proposal"}
             onStart={() => onDone(null)}
-            onApproved={(title) =>
-              onDone(
-                `「${title}」を${category === "proposal" ? PROPOSAL_ACTION : "承認"}しました。`,
-              )
+            onApproved={(title, cycle, releaseOnly) =>
+              onDone({
+                text: `「${title}」を${category === "proposal" ? PROPOSAL_ACTION : "承認"}しました。`,
+                cycle,
+                releaseOnly,
+              })
             }
           />
         ) : null}
@@ -198,7 +211,7 @@ export function WaitingScreen({
     );
   }, []);
   // 通った承認・回答は、行が消えた後も画面に残す。次の操作を始めたら消す。
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<Done | null>(null);
   const allQuestions = (fresh ?? live.questions?.questions ?? []).filter(
     (q) => q.workspace === agentName,
   );
@@ -278,8 +291,14 @@ export function WaitingScreen({
         <>
           {done !== null ? (
             <output className="waiting-done" data-testid="waiting-done">
-              {done}
+              {done.text}
             </output>
+          ) : null}
+          {done?.cycle !== undefined ? (
+            <>
+              <CycleStartLine reason={done.cycle} />
+              <ReleaseOnlyLine release={done.releaseOnly} />
+            </>
           ) : null}
           {rows.length ? (
             <ul className="waiting-list" data-testid="waiting-rows">
