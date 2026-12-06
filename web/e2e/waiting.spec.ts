@@ -397,6 +397,15 @@ test("#1557: 提案の行を開くと「採用」が出て、押すと承認と�
   await rows.nth(3).getByRole("button", { name: "開く" }).click();
   const proposal = rows.nth(3).getByTestId("plan-panel");
   await expect(proposal.getByRole("button", { name: "承認" })).toHaveCount(0);
+  // 承認の本文が無い計画は、これまでの表示（要旨。無ければ計画の本文）が先頭に出る
+  await expect(proposal.locator(":scope > *").first()).toHaveAttribute(
+    "data-testid",
+    "plan-panel-summary",
+  );
+  await expect(proposal.getByTestId("plan-panel-summary")).toContainText(
+    "手順を一つにまとめる",
+  );
+  await expect(proposal.getByTestId("plan-panel-brief")).toHaveCount(0);
   await proposal.getByRole("button", { name: "採用" }).click();
   await expect(page.getByTestId("waiting-done")).toContainText("採用しました");
   await expect(
