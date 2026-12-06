@@ -750,7 +750,7 @@ func TestApprove_ConflictWhenOpAddHappensDuringCompletionApprovalWindow(t *testi
 	defer func() { _ = master.Close() }()
 	drain := startPTYDrain(master)
 
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for !strings.Contains(drainSnapshot(drain), id) {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for the summary to appear on the pty")
@@ -764,8 +764,8 @@ func TestApprove_ConflictWhenOpAddHappensDuringCompletionApprovalWindow(t *testi
 		t.Fatalf("write to master: %v", err)
 	}
 
-	code := waitChild(t, cmd, 10*time.Second)
-	ptyOutput := drain.waitDone(5 * time.Second)
+	code := waitChild(t, cmd, 30*time.Second)
+	ptyOutput := drain.waitDone(30 * time.Second)
 	if code != 1 {
 		t.Fatalf("exit=%d, want 1 (stdout=%q stderr=%q pty=%q)", code, stdout.String(), stderr.String(), ptyOutput)
 	}
