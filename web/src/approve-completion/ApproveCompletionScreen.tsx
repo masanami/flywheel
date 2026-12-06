@@ -12,7 +12,9 @@ import {
   LOADING_TEXT,
   OPERATION_KIND_LABELS,
   PHASE_LABELS,
+  RELEASE_APPROVED_WITH_COMPLETION_TEXT,
   RELEASE_HEAD_MISSING_TEXT,
+  RELEASE_NOT_APPROVED_TEXT,
   RELOAD_TEXT,
   TASK_SPENT_LABEL,
   label,
@@ -194,7 +196,10 @@ function CompletionView({
     setSeen(approval.version);
     let reloading = false;
     try {
-      const res = await api.approve(agentName, id, approval.version);
+      // ① で見せた release ごとの head を添える（押した時点の head と食い違えば conflict で読み直す）。
+      const heads: Record<string, string | null> = {};
+      for (const r of approval.releases) heads[r.id] = r.head_sha;
+      const res = await api.approve(agentName, id, approval.version, heads);
       onApproved(approval.title, res.cycle?.reason ?? "unavailable");
     } catch (e) {
       if (!alive.current) return;
@@ -277,8 +282,8 @@ function CompletionView({
               <p>反映の操作はありません</p>
             ) : (
               <p data-testid="completion-release-merge-note">
-                承認すると、中身の識別が取れた反映（main に入る
-                PR）が同時に承認されます
+                承認すると、下の反映のうち「同時に承認されます」と示したもの（main
+                に入る PR）が同時に承認されます
               </p>
             )}
             {approval.releases.length > 0 && (
@@ -311,6 +316,11 @@ function CompletionView({
                         ) : (
                           RELEASE_HEAD_MISSING_TEXT
                         )}
+                      </span>{" "}
+                      <span data-testid="release-decision">
+                        {r.approved_with_completion
+                          ? RELEASE_APPROVED_WITH_COMPLETION_TEXT
+                          : `${RELEASE_NOT_APPROVED_TEXT}${r.excluded_note ?? ""}`}
                       </span>
                     </li>
                   );

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
 )
 
@@ -25,7 +26,7 @@ func TestRegistryPermits_PerEntryActionSets(t *testing.T) {
 		if !registryPermits(ChannelCLI, VerificationTTYConfirm, a) {
 			t.Errorf("(cli, tty_confirm) must permit %q", a)
 		}
-		want := a == actionApprovePlan || a == actionApproveCompletion || a == actionAnswer || a == actionFollowupDrop
+		want := a == actionApprovePlan || a == actionApproveCompletion || a == actionApproveCompletionHold || a == actionAnswer || a == actionFollowupDrop
 		if got := registryPermits(ChannelUI, VerificationNone, a); got != want {
 			t.Errorf("(ui, none) permit %q = %v, want %v", a, got, want)
 		}
@@ -62,7 +63,7 @@ func TestExecuteApproval_UIApprovesPlan(t *testing.T) {
 	}
 }
 
-func TestExecuteApproval_UICompletionApprovesReleasesButHoldAndRejectRefused(t *testing.T) {
+func TestExecuteApproval_UICompletionApprovesReleasesButRejectRefused(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	fixedActor(t, "alice")
@@ -73,13 +74,6 @@ func TestExecuteApproval_UICompletionApprovesReleasesButHoldAndRejectRefused(t *
 	}
 	att := uiAttestationForTest(t, c.ID)
 
-	// 本番反映の保留つきの完了の承認は受けない。
-	_, _, err = s.ExecuteApproval(context.Background(), ApprovalRequest{
-		ChallengeID: c.ID, ExpectedVersion: prev.Version, Decision: ApprovalDecisionApproved, HoldRelease: true,
-	}, att)
-	if !errors.Is(err, ErrVerificationRejected) {
-		t.Fatalf("hold completion: err = %v, want ErrVerificationRejected", err)
-	}
 	// 差し戻しは受けない。
 	reason := "no"
 	_, _, err = s.ExecuteApproval(context.Background(), ApprovalRequest{
@@ -163,5 +157,63 @@ func TestActionForTransition_CoversExactlyVerificationRows(t *testing.T) {
 		if ok != tr.RequiresVerification {
 			t.Errorf("%s (%s): actionForTransition ok = %v, RequiresVerification = %v", tr.ID, tr.Op, ok, tr.RequiresVerification)
 		}
+	}
+}
+
+// 宣言の chat_approvable_operations が release を含まないワークスペースでは、経路 ui の保留を外した完了の承認
+// （release を同時に承認する）は断り、何も書かない。本番反映の保留つきの完了の承認は成立し、release は未承認のまま残る。
+func TestExecuteApproval_UICompletionNarrowedByChatApprovableOperations(t *testing.T) {
+	t.Parallel()
+	s := newStoreForTest(t)
+	fixedActor(t, "alice")
+	c, _, _ := setUpChallengeAwaitingCompletionWithOperations(t, s)
+	writeAgentJSONAt(t, s.Workspace(), `{"chat_approvable_operations": []}`)
+	prev, err := s.PrepareApproval(context.Background(), c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := UIReleaseApprovable(s.Workspace()); err != nil || ok {
+		t.Fatalf("UIReleaseApprovable = %v, %v; want false", ok, err)
+	}
+	att := uiAttestationForTest(t, c.ID)
+	_, _, err = s.ExecuteApproval(context.Background(), ApprovalRequest{
+		ChallengeID: c.ID, ExpectedVersion: prev.Version, Decision: ApprovalDecisionApproved,
+		ReleaseHeads: headsForAll(prev),
+	}, att)
+	if !errors.Is(err, ErrVerificationRejected) {
+		t.Fatalf("completion with releases: err = %v, want ErrVerificationRejected", err)
+	}
+	after, err := s.GetChallenge(context.Background(), c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Version != prev.Version || after.Status != StatusAwaitingCompletionApproval {
+		t.Fatalf("state changed by refused approval: %+v", after)
+	}
+	got, _, err := s.ExecuteApproval(context.Background(), ApprovalRequest{
+		ChallengeID: c.ID, ExpectedVersion: prev.Version, Decision: ApprovalDecisionApproved, HoldRelease: true,
+	}, att)
+	if err != nil {
+		t.Fatalf("hold completion: err = %v", err)
+	}
+	if got.Status != StatusDone {
+		t.Fatalf("status = %s, want done", got.Status)
+	}
+	detail, err := s.GetChallenge(context.Background(), c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range detail.Operations {
+		if op.State != OperationStatePending {
+			t.Fatalf("operation %s state = %s, want pending (hold approves no release)", op.ID, op.State)
+		}
+	}
+}
+
+// writeAgentJSONAt はワークスペース ws の .flywheel/agent.json を content で書く。
+func writeAgentJSONAt(t *testing.T, ws, content string) {
+	t.Helper()
+	if err := os.WriteFile(agentFilePath(ws), []byte(content), 0o644); err != nil {
+		t.Fatalf("write agent.json: %v", err)
 	}
 }

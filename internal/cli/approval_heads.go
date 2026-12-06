@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -10,198 +9,35 @@ import (
 	"github.com/masanami/flywheel/internal/view"
 )
 
-// このファイルは approve の ① で、承認の対象の release ごとに PR の head を取得し、承認の対象にできない
-// release を理由つきで外す判定を持つ（外す理由の判定は CLI の責務。core は GitHub を読まない）。
+// このファイルは approve の ① で、承認の対象の release ごとの判定（core.DecideReleases。CLI と画面の完了の承認が
+// 共用する）を呼び、要約の行と JSON の形へ写す。
 
-// excludeReason は release を承認の対象から外す理由の名前（閉集合）。
-type excludeReason string
-
-const (
-	reasonHeadUnavailable      excludeReason = "head_unavailable"
-	reasonNotAPRURL            excludeReason = "not_a_pr_url"
-	reasonRepoNotDeclared      excludeReason = "repo_not_declared"
-	reasonVerifiedHeadMismatch excludeReason = "verified_head_mismatch"
-	reasonMergedUnapproved     excludeReason = "merged_unapproved"
+// releaseDecision・excludeReason は core の判定の型の別名（判定は core が持つ）。
+type (
+	releaseDecision = core.ReleaseDecision
+	excludeReason   = core.ReleaseExcludeReason
 )
 
-// description は要約に示す、理由の説明の文。
-func (r excludeReason) description() string {
-	switch r {
-	case reasonHeadUnavailable:
-		return "参照の PR の head を GitHub から取得できませんでした"
-	case reasonNotAPRURL:
-		return "参照が GitHub の PR の URL ではありません"
-	case reasonRepoNotDeclared:
-		return "参照の PR のリポジトリが connectors.json の repos[].remote にありません"
-	case reasonVerifiedHeadMismatch:
-		return "検証の後に push されたコミットがあります（取得した head が J5 の検証の head と異なり、既定ブランチの取り込みだけで CI が通っているとは確かめられませんでした）"
-	case reasonMergedUnapproved:
-		return "承認していない head で既にマージされ、承認を取り消した release です（承認し直せません。差し戻しは reject <OP-ID>）"
-	}
-	return string(r)
-}
+const reasonVerifiedHeadMismatch = core.ReleaseExcludeVerifiedHeadMismatch
 
-// releaseDecision は release 1 件の ① の判定。Reason が空なら承認の対象で、Head が承認の記録に残す head。
-type releaseDecision struct {
-	Op     core.IrreversibleOperation
-	Head   string
-	Reason excludeReason
-	// NoVerifiedHead は承認の対象で、検証の head の記録が無い（比較していない）。
-	NoVerifiedHead bool
-	// MergeIn は、取得した head が検証の head と異なるが、既定ブランチの取り込みだけで CI が通っていると判定して
-	// 承認の対象にしたときの評価（検証の head・今の head・後から入ったコミット・直した差分）。② へ渡し、承認の記録に残す。
-	MergeIn *core.ReleaseHeadAssessment
-	// Undeterminable は、検証の head と異なる head が取り込みだけとも中身の変更とも確かめられず（人間待ち）、人が根拠を見て
-	// 承認できるものとして承認の対象にしたときの評価（単独の承認だけ。② へ AcceptUndeterminable として渡す。core が自分でも
-	// 人間待ちと確かめたときだけ成立する）。
-	Undeterminable *core.ReleaseHeadAssessment
-	// Assessment は、検証の head と異なる head を評価した結果（外した理由が verified_head_mismatch のとき。評価できなければ nil）。
-	Assessment *core.ReleaseHeadAssessment
-	// Detail は外した理由の根拠（評価の結果。無ければ空）。
-	Detail string
-}
-
-// resolveReleaseDecisions は ops（release）それぞれについて、外す理由か承認する head を決める。
-// 判定の順は 直前の試行の結果が merged_unapproved か → PR の URL か → リポジトリが宣言にあるか → head の取得 → 検証の head との比較。
-// verified は release の ID から最新の検証の head を返す（記録なしは ok=false）。
-// mergedUnapproved は release の ID について、直前の試行の結果が merged_unapproved かを返す。
+// resolveReleaseDecisions は core.DecideReleases を CLI の取得の口で呼ぶ。
 func resolveReleaseDecisions(ctx context.Context, lp lookPathFunc, ws string, ops []core.IrreversibleOperation, verified func(id string) (string, bool), mergedUnapproved func(id string) bool, allowHuman bool) ([]releaseDecision, error) {
-	declared := map[string]bool{}
-	decl, err := core.LoadConnectorsDeclaration(ws)
-	switch {
-	case err == nil:
-		for _, r := range decl.Repos {
-			declared[strings.ToLower(r.Remote)] = true
-		}
-	case errors.Is(err, core.ErrConfigNotFound):
-		// 宣言が無ければ、どのリポジトリも宣言に無い。
-	default:
+	src := core.ReleaseHeadSources{Checks: newCheckSource(lp), Compare: newCompareSource(lp)}
+	ds, err := core.DecideReleases(ctx, ws, src, ops, verified, mergedUnapproved, allowHuman)
+	if err != nil {
 		return nil, mapCoreErr(err)
 	}
-
-	out := make([]releaseDecision, len(ops))
-	var fetchOps []core.IrreversibleOperation
-	var fetchIdx []int
-	for i, op := range ops {
-		out[i].Op = op
-		if mergedUnapproved(op.ID) {
-			out[i].Reason = reasonMergedUnapproved
-			continue
-		}
-		if op.Ref == nil {
-			out[i].Reason = reasonNotAPRURL
-			continue
-		}
-		repo, _, ok := core.ParseReleasePullRequestRef(*op.Ref)
-		switch {
-		case !ok:
-			out[i].Reason = reasonNotAPRURL
-		case !declared[strings.ToLower(repo)]:
-			out[i].Reason = reasonRepoNotDeclared
-		default:
-			fetchOps = append(fetchOps, op)
-			fetchIdx = append(fetchIdx, i)
-		}
-	}
-	if len(fetchOps) > 0 {
-		heads := core.ResolveReleaseHeads(ctx, fetchOps, newCheckSource(lp))
-		for j, h := range heads {
-			i := fetchIdx[j]
-			if h.HeadSHA == nil {
-				out[i].Reason = reasonHeadUnavailable
-				continue
-			}
-			out[i].Head = *h.HeadSHA
-			v, ok := verified(out[i].Op.ID)
-			if !ok {
-				out[i].NoVerifiedHead = true
-				continue
-			}
-			if v != out[i].Head {
-				assessVerifiedHeadMismatch(ctx, lp, &out[i], v, allowHuman)
-			}
-		}
-	}
-	return out, nil
+	return ds, nil
 }
 
-// assessVerifiedHeadMismatch は、取得した head が検証の head（verified）と異なる release を評価する。
-// 既定ブランチの取り込みだけで今の head の CI が通っていれば、評価した head を承認の対象にする（MergeIn）。
-// そうでなければ（取り込み以外の変更・判定できない・CI が通っていない・取得に失敗）外す。ただし allowHuman（単独の承認）で、
-// 判定できない理由が比較の打ち切り等（人間待ち）のときは、人が根拠を見て承認できるよう承認の対象にする（Undeterminable）。
-// どちらも core が ② で自分で比較し直して確かめる。ここでの判定は表示と、確かめる入力の組み立てにだけ使う。
-func assessVerifiedHeadMismatch(ctx context.Context, lp lookPathFunc, d *releaseDecision, verified string, allowHuman bool) {
-	a, err := core.AssessReleaseHead(ctx, newCheckSource(lp), newCompareSource(lp), *d.Op.Ref, verified)
-	switch {
-	case err != nil:
-		d.Reason = reasonVerifiedHeadMismatch
-		d.Detail = "検証の head と今の head の違いを調べられませんでした: " + err.Error()
-	case a.HeadSHA == verified:
-		// 取得し直す間に head が検証の head へ戻った。通常の承認。
-		d.Head = verified
-	case a.MergeInApprovable():
-		d.Head = a.HeadSHA
-		d.MergeIn = a
-	case allowHuman && a.AcceptableByHuman():
-		d.Head = a.HeadSHA
-		d.Undeterminable = a
-	default:
-		d.Reason = reasonVerifiedHeadMismatch
-		d.Assessment = a
-		d.Detail = describeAssessment(a)
-	}
-}
+func includedReleases(ds []releaseDecision) []releaseDecision { return core.IncludedReleaseDecisions(ds) }
 
-// describeAssessment は、検証の head と異なる head を承認の対象にできない根拠を 1 文で返す。
-func describeAssessment(a *core.ReleaseHeadAssessment) string {
-	switch a.Change.Kind {
-	case core.HeadChangeContentChanged:
-		return "取り込み以外のコミットが入っています（" + a.Change.Detail + "）"
-	case core.HeadChangeMergeInOnly:
-		return fmt.Sprintf("既定ブランチの取り込みだけですが、今の head の CI が通っていません（チェック %d 件）", a.ChecksCount)
-	default:
-		return "取り込みだけか判定できませんでした（" + a.Change.Detail + "）"
-	}
-}
-
-func includedReleases(ds []releaseDecision) []releaseDecision {
-	var out []releaseDecision
-	for _, d := range ds {
-		if d.Reason == "" {
-			out = append(out, d)
-		}
-	}
-	return out
-}
-
-func excludedReleases(ds []releaseDecision) []releaseDecision {
-	var out []releaseDecision
-	for _, d := range ds {
-		if d.Reason != "" {
-			out = append(out, d)
-		}
-	}
-	return out
-}
+func excludedReleases(ds []releaseDecision) []releaseDecision { return core.ExcludedReleaseDecisions(ds) }
 
 // coreReleaseHeads は承認する組を core.ApprovalRequest.ReleaseHeads の形にする。
-func coreReleaseHeads(ds []releaseDecision) []core.ReleaseHead {
-	var out []core.ReleaseHead
-	for _, d := range includedReleases(ds) {
-		h := d.Head
-		rh := core.ReleaseHead{Operation: d.Op, HeadSHA: &h}
-		out = append(out, rh)
-	}
-	return out
-}
+func coreReleaseHeads(ds []releaseDecision) []core.ReleaseHead { return core.ReleaseHeadsOf(ds) }
 
-func excludedIDs(ds []releaseDecision) []string {
-	var out []string
-	for _, d := range excludedReleases(ds) {
-		out = append(out, d.Op.ID)
-	}
-	return out
-}
+func excludedIDs(ds []releaseDecision) []string { return core.ExcludedReleaseIDsOf(ds) }
 
 // shortHead は head の先頭 12 文字。
 func shortHead(h string) string {
@@ -226,7 +62,7 @@ func writeReleaseHeadLines(b *strings.Builder, ds []releaseDecision) {
 		}
 	}
 	for _, d := range excludedReleases(ds) {
-		fmt.Fprintf(b, "  %s は同時に承認されません（未承認のまま残ります）: %s（%s）\n", d.Op.ID, d.Reason, d.Reason.description())
+		fmt.Fprintf(b, "  %s は同時に承認されません（未承認のまま残ります）: %s（%s）\n", d.Op.ID, d.Reason, d.Reason.Description())
 		if d.Detail != "" {
 			fmt.Fprintf(b, "    根拠: %s\n", escapeControl(d.Detail))
 		}
@@ -291,7 +127,7 @@ func operationReleaseDecision(ctx context.Context, a Args, p *core.OperationAppr
 				}
 			}
 		}
-		msg := fmt.Sprintf("%s を承認の対象にできません: %s（%s）", p.OperationID, d.Reason, d.Reason.description())
+		msg := fmt.Sprintf("%s を承認の対象にできません: %s（%s）", p.OperationID, d.Reason, d.Reason.Description())
 		if a.Chat != nil && d.Reason == reasonVerifiedHeadMismatch && p.ChallengeStatus == core.StatusDone {
 			msg += "。課題を検証中へ戻す操作は対話の欄からは行えません。ターミナルで同じ承認を実行してください"
 		}

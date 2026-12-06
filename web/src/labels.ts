@@ -314,6 +314,11 @@ export const LOADING_TEXT = "読み込んでいます";
 
 // 完了承認画面の反映の操作で、PR の head（head_sha）が null のとき。
 export const RELEASE_HEAD_MISSING_TEXT = "取得できませんでした";
+// 完了承認画面の反映の操作で、この完了の承認と同時に承認されるか（approved_with_completion）の表示。
+// 承認されないときは、後ろに理由（excluded_note）を続ける。
+export const RELEASE_APPROVED_WITH_COMPLETION_TEXT = "同時に承認されます";
+export const RELEASE_NOT_APPROVED_TEXT =
+  "同時には承認されません（未承認のまま残ります）: ";
 // 枠に数える使った額（tasks[].spent_usd）の見出し（タスクの詳細の「枠」の欄・完了承認画面のタスクの一覧）。
 export const TASK_SPENT_LABEL = "使った額";
 

@@ -1051,6 +1051,9 @@ export interface PlanAnswer {
 }
 
 export interface ApprovalRelease {
+  approved_with_completion: boolean;
+  excluded_note: string | null;
+  excluded_reason: string | null;
   head_sha: string | null;
   id: string;
   ref: string | null;

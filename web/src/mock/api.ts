@@ -450,6 +450,12 @@ export function createMockApi(
           releases:
             kind === "completion"
               ? releases.map((o, i) => ({
+                  approved_with_completion: i === 0,
+                  excluded_note:
+                    i === 0
+                      ? null
+                      : "参照の PR の head を GitHub から取得できませんでした",
+                  excluded_reason: i === 0 ? null : "head_unavailable",
                   head_sha: i === 0 ? "3f9c2ab7d41e" : null,
                   id: o.id,
                   ref: o.ref ?? "refs/pull/412/head",

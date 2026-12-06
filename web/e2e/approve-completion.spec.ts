@@ -23,7 +23,7 @@ test("AC-34 #930: 「いま進められること」の完了の承認の行か�
   ).toHaveAttribute("aria-current", "page");
   await page.getByRole("button", { name: "完了を承認する" }).click();
   await expect(page.getByRole("status")).toContainText(
-    "完了の承認を記録しました。取れた反映先（main に入る PR）も同時に承認しました。",
+    "完了の承認を記録しました。「同時に承認されます」と示した反映先（main に入る PR）も同時に承認しました。",
   );
   // AC-180 #995: 承認の応答の cycle.reason に応じた 1 行が、計画の承認の画面と同じ部品で出る
   await expect(page.getByTestId("cycle-start-line")).toHaveText(

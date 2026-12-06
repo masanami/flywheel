@@ -133,9 +133,16 @@ export type ApproveResponse = Omit<ShowCardResponse, "tree"> & {
 };
 
 // 承認（計画の承認・完了の承認。2 段階）。① 要約と版を得る → ② 版を添えて承認する。
+// 完了の承認は、① が示した release ごとの head（releaseHeads。取れなかったものは null）も添える。押した時点の
+// head と食い違えば conflict（409）で拒まれ、画面は ① を取り直す。
 export interface ApprovalApi {
   approvalSummary(name: string, id: string): Promise<ApprovalSummaryResponse>;
-  approve(name: string, id: string, version: number): Promise<ApproveResponse>;
+  approve(
+    name: string,
+    id: string,
+    version: number,
+    releaseHeads?: Record<string, string | null>,
+  ): Promise<ApproveResponse>;
 }
 
 // 「サイクルを回す」のボタンが呼ぶサイクルの起動。成功は {"started": true}。
@@ -244,10 +251,12 @@ const approvalApi: ApprovalApi = {
     get<ApprovalSummaryResponse>(
       `${ws(name)}/challenges/${encodeURIComponent(id)}/approval`,
     ),
-  approve: (name, id, version) =>
+  approve: (name, id, version, releaseHeads) =>
     post<ApproveResponse>(
       `${ws(name)}/challenges/${encodeURIComponent(id)}/approve`,
-      { version },
+      releaseHeads === undefined
+        ? { version }
+        : { version, release_heads: releaseHeads },
     ),
 };
 
@@ -334,7 +343,7 @@ export const api: ApiClient = {
   questions: () => impl.questions(),
   notices: (n) => impl.notices(n),
   approvalSummary: (n, id) => impl.approvalSummary(n, id),
-  approve: (n, id, v) => impl.approve(n, id, v),
+  approve: (n, id, v, h) => impl.approve(n, id, v, h),
   startCycle: (n) => impl.startCycle(n),
   setCycleScope: (n, selected, clear) => impl.setCycleScope(n, selected, clear),
   chat: (n) => impl.chat(n),
