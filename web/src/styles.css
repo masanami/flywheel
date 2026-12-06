@@ -663,16 +663,11 @@ body {
   padding: 0;
 }
 .chat-activity,
-.chat-session,
-.detail-chat {
+.chat-session {
   overflow-wrap: anywhere;
 }
 .chat-session {
   margin: 0.75rem 0;
-}
-.detail-chat {
-  min-width: 0;
-  font-size: 0.85rem;
 }
 .transcript {
   min-width: 0;
@@ -866,7 +861,7 @@ a.task-box:hover {
   margin: 0.5rem 0;
 }
 
-/* 課題の詳細の画面: 題名・項目・あなたを待っているもの・切り替え・中身 */
+/* 課題・タスクの詳細の共通スタイル */
 .detail {
   min-width: 0;
   max-width: 880px;
@@ -922,44 +917,6 @@ a.task-box:hover {
 .detail-question {
   margin: 0.3rem 0;
   overflow-wrap: anywhere;
-}
-.detail-switch {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-  margin: 1rem 0 0.5rem;
-  border-bottom: 1px solid var(--board-border);
-}
-.detail-switch a {
-  padding: 0.3rem 0.8rem;
-  border-radius: 6px 6px 0 0;
-  color: var(--board-link);
-  text-decoration: none;
-}
-.detail-switch a[aria-current="page"] {
-  background: var(--board-chip-active-bg);
-  color: var(--board-chip-active-fg);
-}
-.detail-tree,
-.detail-plan {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.plan-versions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-  margin: 0.25rem 0;
-}
-.plan-versions button[aria-pressed="true"] {
-  background: var(--board-chip-active-bg);
-  color: var(--board-chip-active-fg);
-}
-.detail-plan-meta {
-  overflow-wrap: anywhere;
-  margin: 0.25rem 0;
-  color: var(--board-muted-fg);
-  font-size: 0.8rem;
 }
 /* ---- 「いま進められること」 ---- */
 .now-screen {
@@ -1226,42 +1183,6 @@ a.task-box:hover {
   border-bottom: 1px solid var(--board-border);
   overflow-wrap: anywhere;
 }
-.history {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.history-filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-  margin: 0.25rem 0 0.5rem;
-}
-.history-filters button[aria-pressed="true"] {
-  background: var(--board-chip-active-bg);
-  color: var(--board-chip-active-fg);
-}
-.history-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.history-list li {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.15rem 0.6rem;
-  padding: 0.4rem 0;
-  border-bottom: 1px solid var(--board-border);
-  min-width: 0;
-}
-.history-list time {
-  white-space: nowrap;
-}
-.history-who {
-  font-weight: 600;
-}
-.history-quote {
-  flex-basis: 100%;
-}
 /* ---- タスクの詳細（#810） ---- */
 .task-detail {
   overflow-wrap: anywhere;
@@ -1318,17 +1239,13 @@ a.task-box:hover {
   white-space: normal;
 }
 
-/* 意思決定の記録・スーパーバイザーの記録・足す依頼の行。狭い幅で語が枠からはみ出さないよう、長い語は折り返す。 */
-.decision-list,
-.sv-records,
-.additions-list {
+/* 意思決定の記録の行。狭い幅で語が枠からはみ出さないよう、長い語は折り返す。 */
+.decision-list {
   margin: 0;
   padding-left: 0;
   list-style: none;
 }
-.decision-list li,
-.sv-records li,
-.additions-list li {
+.decision-list li {
   padding: 0.35rem 0;
   border-bottom: 1px solid var(--board-border);
   overflow-wrap: anywhere;
@@ -1504,9 +1421,7 @@ textarea {
 .plan-main > section,
 .plan-side,
 .plan-side > section,
-.task-detail > section:not(.detail-waiting),
-.detail-plan > section,
-.detail-tree > section {
+.task-detail > section:not(.detail-waiting) {
   min-width: 0;
   padding: 12px 14px;
   margin: 10px 0;
@@ -1557,13 +1472,9 @@ textarea {
   border-radius: 10px;
   margin: 12px 0;
 }
-.detail-switch a,
 .followup-tab {
   color: var(--board-fg);
   border-radius: 999px;
-}
-.detail-switch {
-  border-bottom: none;
 }
 .followup-tab[aria-pressed="true"] {
   background: var(--board-chip-active-bg);

@@ -1,42 +1,61 @@
-import type {
-  StageExpected,
-  StageIssue,
-  StagePair,
-  Stages,
-} from "../api/types.gen.ts";
+import type { StageExpected, StageIssue, StagePair } from "../api/types.gen.ts";
 import { EXPECTED_KIND_LABELS, label } from "../labels.ts";
 import { ClampedText } from "./ClampedText.tsx";
 import { ACTUAL_MISSING_MARK, EXPECTED_MISSING_MARK } from "./stage-marks.ts";
 
 // 論点（問い・選択肢・推奨の印）。読み取り専用。
-export function IssuesView({ issues }: { issues: StageIssue[] }) {
+export function IssuesView({
+  issues,
+  detail = false,
+  heading = "論点",
+  notice,
+}: {
+  issues: StageIssue[];
+  detail?: boolean;
+  heading?: string;
+  notice?: string;
+}) {
   return (
-    <section aria-label="論点" data-stage="issues">
-      <h3>論点</h3>
-      <ol>
-        {issues.map((issue, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: 固定の一覧
-          <li key={i}>
-            <div data-field="question">
-              <ClampedText text={issue.question} />
-            </div>
-            <ul>
-              {issue.options.map((o, j) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: 固定の一覧
-                <li key={j} data-recommended={j + 1 === issue.recommended}>
-                  <ClampedText text={o.label} />
-                  {j + 1 === issue.recommended ? "（推奨）" : ""}
-                  {o.example !== null ? (
-                    <div>
-                      例: <ClampedText text={o.example} />
-                    </div>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </li>
-        ))}
-      </ol>
+    <section
+      aria-label={heading}
+      data-stage="issues"
+      data-testid={detail ? "detail-issues" : undefined}
+      className={detail ? "detail-section" : undefined}
+    >
+      <h3>{heading}</h3>
+      {notice && <output>{notice}</output>}
+      {issues.length > 0 && (
+        <ol>
+          {issues.map((issue, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: 固定の一覧
+            <li key={i}>
+              {(!detail || issue.question.trim()) && (
+                <div data-field="question">
+                  <ClampedText text={issue.question} />
+                </div>
+              )}
+              <ul>
+                {issue.options.map((o, j) =>
+                  !detail || o.label.trim() || o.example?.trim() ? (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: 固定の一覧
+                    <li key={j} data-recommended={j + 1 === issue.recommended}>
+                      {(!detail || o.label.trim()) && (
+                        <ClampedText text={o.label} />
+                      )}
+                      {j + 1 === issue.recommended ? "（推奨）" : ""}
+                      {o.example?.trim() ? (
+                        <div>
+                          例: <ClampedText text={o.example} />
+                        </div>
+                      ) : null}
+                    </li>
+                  ) : null,
+                )}
+              </ul>
+            </li>
+          ))}
+        </ol>
+      )}
     </section>
   );
 }
@@ -51,16 +70,28 @@ export function IssuesAnswerView({ answer }: { answer: string }) {
 }
 
 // 予想の例 1 つ。種類・場面・変更前・変更後を出す（仕様の表の各例と同じ。ターミナルの要約も変更前を出す）。
-function ExpectedBody({ e }: { e: StageExpected }) {
+function ExpectedBody({
+  e,
+  detail = false,
+  beforeLabel = "変更前",
+}: { e: StageExpected; detail?: boolean; beforeLabel?: string }) {
+  const kind = label(EXPECTED_KIND_LABELS, e.kind);
+  const scene = detail
+    ? [kind, e.scene].filter((s) => s.trim()).join("・")
+    : `${kind}・${e.scene}`;
   return (
     <>
-      予想（{label(EXPECTED_KIND_LABELS, e.kind)}・{e.scene}）:
-      <div data-field="before">
-        変更前: <ClampedText text={e.before} />
-      </div>
-      <div data-field="after">
-        変更後: <ClampedText text={e.after} />
-      </div>
+      予想{scene && `（${scene}）`}:
+      {(!detail || e.before.trim()) && (
+        <div data-field="before">
+          {beforeLabel}: <ClampedText text={e.before} />
+        </div>
+      )}
+      {(!detail || e.after.trim()) && (
+        <div data-field="after">
+          変更後: <ClampedText text={e.after} />
+        </div>
+      )}
     </>
   );
 }
@@ -89,22 +120,30 @@ export function ExpectedView({ expected }: { expected: StageExpected[] }) {
 export function PairsView({
   pairs,
   quietWhenNoActual = false,
+  detail = false,
+  beforeLabel = "変更前",
 }: {
   pairs: StagePair[];
   quietWhenNoActual?: boolean;
+  detail?: boolean;
+  beforeLabel?: string;
 }) {
   const showActualMark =
     !quietWhenNoActual || pairs.some((p) => p.actual !== null);
   return (
     <section aria-label="予想と実物" data-stage="pairs">
-      <h3>予想と実物</h3>
+      {!detail && <h3>予想と実物</h3>}
       <ol>
         {pairs.map((p, i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: 固定の一覧
           <li key={i} data-pair={i}>
             {p.expected ? (
               <div data-field="expected">
-                <ExpectedBody e={p.expected} />
+                <ExpectedBody
+                  e={p.expected}
+                  detail={detail}
+                  beforeLabel={beforeLabel}
+                />
               </div>
             ) : (
               <div data-field="expected" data-mark="expected-missing">
@@ -113,7 +152,9 @@ export function PairsView({
             )}
             {p.actual ? (
               <div data-field="actual">
-                実物（{p.actual.scene}）: <ClampedText text={p.actual.after} />
+                実物
+                {(!detail || p.actual.scene.trim()) && `（${p.actual.scene}）`}:{" "}
+                {p.actual.after.trim() && <ClampedText text={p.actual.after} />}
               </div>
             ) : showActualMark ? (
               <div data-field="actual" data-mark="actual-missing">
@@ -127,9 +168,17 @@ export function PairsView({
   );
 }
 
-export function NonGoalsView({ nonGoals }: { nonGoals: string[] }) {
+export function NonGoalsView({
+  nonGoals,
+  detail = false,
+}: { nonGoals: string[]; detail?: boolean }) {
   return (
-    <section aria-label="やらないこと" data-stage="non-goals">
+    <section
+      aria-label="やらないこと"
+      data-stage="non-goals"
+      data-testid={detail ? "detail-non-goals" : undefined}
+      className={detail ? "detail-section" : undefined}
+    >
       <h3>やらないこと</h3>
       <ul>
         {nonGoals.map((g, i) => (
@@ -139,35 +188,6 @@ export function NonGoalsView({ nonGoals }: { nonGoals: string[] }) {
           </li>
         ))}
       </ul>
-    </section>
-  );
-}
-
-// 段階の欄（論点・論点の決定・予想と実物・やらないこと）。すべて null なら何も出さない（欄の見出しも出さない）。
-// recommended は選択肢の 1 から数えた位置。figure はここでは描かない（判定にも入れない。描くのは FigureView）。
-// 読み取り専用。選択肢を選ぶボタンも入力欄も置かない（回答は `flywheel answer`）。値はプレーンテキストで出す。
-export function StagesDetail({
-  stages,
-  pairs,
-}: {
-  stages: Stages;
-  pairs: StagePair[];
-}) {
-  const { issues, issues_answer, non_goals } = stages;
-  if (
-    issues === null &&
-    issues_answer === null &&
-    pairs.length === 0 &&
-    non_goals === null
-  ) {
-    return null;
-  }
-  return (
-    <section className="card-detail-stages" data-testid="stages-detail">
-      {issues !== null && <IssuesView issues={issues} />}
-      {issues_answer !== null && <IssuesAnswerView answer={issues_answer} />}
-      {pairs.length > 0 && <PairsView pairs={pairs} quietWhenNoActual />}
-      {non_goals !== null && <NonGoalsView nonGoals={non_goals} />}
     </section>
   );
 }

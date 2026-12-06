@@ -76,28 +76,17 @@ test("AC-436 #808: 幅 360px で、課題の詳細の「計画の本文」（表
   expect(body).toBe(true);
 });
 
-test("AC-127 #964: 課題の詳細の画面に、通したコンフリクトの解消が、宛先の語・直したファイルとともに出る", async ({
+test("旧 history URL は同じ課題の詳細を開き、独立した記録を出さない", async ({
   page,
 }) => {
-  await page.goto("/#/a/alpha/challenges/C-28");
-  const box = page.getByTestId("conflict-fixes");
-  await expect(box).toBeVisible();
-  await expect(box.getByTestId("conflict-fixes-count")).toHaveText("2");
-  const rows = box.getByTestId("conflict-fix");
-  await expect(rows).toHaveCount(2);
-  // 統合先宛てはタスクの題名を添え、反映先宛てはタスクを添えない
-  await expect(rows.nth(0).getByTestId("conflict-fix-target")).toHaveText(
-    "統合先（手順 4 を進める）",
-  );
-  await expect(rows.nth(0).getByTestId("conflict-fix-files")).toContainText(
-    "billing/nightly.sql",
-  );
-  await expect(rows.nth(1).getByTestId("conflict-fix-target")).toHaveText(
-    "マージ先",
-  );
-  await expect(rows.nth(1).getByTestId("conflict-fix-files")).toContainText(
-    "docs/billing.md",
-  );
+  const requests: string[] = [];
+  page.on("request", (r) => requests.push(r.url()));
+  await page.goto("/#/a/alpha/challenges/C-28/history");
+  await expect(page.getByTestId("challenge-detail")).toBeVisible();
+  await expect(page.getByTestId("task-tree")).toBeVisible();
+  await expect(page.getByTestId("detail-history")).toHaveCount(0);
+  await expect(page.getByTestId("conflict-fixes")).toHaveCount(0);
+  expect(requests.some((url) => url.includes("/log?challenge="))).toBe(false);
 });
 
 test("AC-126 #964: 完了承認画面に、通したコンフリクトの解消の件数と、宛先の語・直したファイルが出る", async ({
@@ -139,18 +128,14 @@ test("AC-129 #964: 確かめ待ちの中身がある実行を持つタスクの�
   await expect(page.getByTestId("task-fix-pending")).toHaveCount(0);
 });
 
-test("#1288: 課題の詳細の費用の欄に仕様づくりの額が出て、紐づいた会話の「全文」から全文の画面が開く", async ({
+test("仕様づくりの費用を保ち、独立した会話の一覧を出さない", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/challenges/C-3");
   await expect(page.getByTestId("spec-cost")).toContainText(
     "仕様づくり $0.42（実装の予算には数えません）",
   );
-  const box = page.getByTestId("detail-chat-sessions");
-  await expect(box).toContainText("この課題に数えた費用 $0.42");
-  await box.getByRole("link", { name: "全文" }).click();
-  await expect(page.getByTestId("chat-transcript")).toBeVisible();
-  await expect(page.getByTestId("transcript-entry").first()).toBeVisible();
+  await expect(page.getByTestId("detail-chat-sessions")).toHaveCount(0);
 });
 
 test("#1288: 全文が無くなった会話の全文の画面は、欄の記録で読めることを案内する", async ({
@@ -160,4 +145,96 @@ test("#1288: 全文が無くなった会話の全文の画面は、欄の記録�
   await expect(page.getByTestId("chat-transcript-unavailable")).toContainText(
     "発言と返事は、欄の記録で読めます。",
   );
+});
+
+test("計画承認待ちでは背景より前に承認の入口があり、期待と決定を同じ画面で読める", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/challenges/C-3");
+  const status = page.getByTestId("detail-status");
+  await expect(status).toContainText("あなた待ち");
+  const judgment = page.getByTestId("detail-judgment");
+  await expect(judgment.getByTestId("plan-approval-link")).toHaveAttribute(
+    "href",
+    "#/a/alpha/challenges/C-3/approve-plan",
+  );
+  const background = page.getByTestId("detail-background");
+  await expect(background).toContainText("同じ通知が 2 通届く");
+  expect(
+    await judgment.evaluate(
+      (el) =>
+        !!(
+          el.compareDocumentPosition(
+            document.querySelector('[data-testid="detail-background"]') ?? el,
+          ) & Node.DOCUMENT_POSITION_FOLLOWING
+        ),
+    ),
+  ).toBe(true);
+  await expect(page.getByTestId("stages-detail")).toContainText("現状");
+  await expect(page.getByTestId("stages-detail")).toContainText("変更後");
+  await expect(page.getByTestId("detail-answers")).toContainText(
+    "送信側で冪等キーを持つ",
+  );
+  const issues = page.getByTestId("detail-issues");
+  await expect(issues).toContainText("再送の回数に上限を付けますか。");
+  await expect(issues.locator('[data-recommended="true"]')).toContainText(
+    "付ける（5 回まで）",
+  );
+  await expect(issues).not.toContainText(
+    "失敗が続いたとき、あなたに知らせますか。",
+  );
+  await expect(issues).not.toContainText("再送の重複をどこで止めますか");
+});
+
+test("進行中の課題の一覧と詳細で区分が一致し、core の今のステップと回数を表示する", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/work");
+  const frame = page.getByTestId("challenge-frame").filter({
+    has: page.getByRole("link", { name: "決済画面の改修", exact: true }),
+  });
+  await expect(frame.getByTestId("progress-category")).toHaveText("進行中");
+  await frame
+    .getByRole("link", { name: "決済画面の改修", exact: true })
+    .click();
+  const status = page.getByTestId("detail-status");
+  await expect(status.getByTestId("progress-category")).toHaveText("進行中");
+  await expect(status).toContainText("品質検査（3 回目）");
+  await expect(status).toContainText("ほかに 1 タスク");
+  await expect(status.getByTestId("tasks-done")).toHaveText("2");
+  await expect(status.getByTestId("tasks-total")).toHaveText("5");
+});
+
+test("完了確認待ちは期待と実物を対応させ、片側の対と確認の入口を残す", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/challenges/C-7");
+  await expect(
+    page.getByTestId("detail-judgment").getByTestId("completion-approval-link"),
+  ).toHaveAttribute("href", "#/a/alpha/challenges/C-7/approve-completion");
+  const pairs = page.getByTestId("stages-detail").locator("[data-pair]");
+  await expect(pairs).toHaveCount(3);
+  await expect(pairs.nth(0)).toContainText("請求書と同じ金額が出る");
+  await expect(pairs.nth(0)).toContainText("請求書と同じ金額が出た");
+  await expect(pairs.nth(2)).toContainText("実物なし");
+});
+
+test("通常 URL と plan URL で同じ画面を開き、plan は末尾を開く", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/challenges/C-28");
+  const plan = page.getByTestId("plan-body");
+  await expect(plan).toBeVisible();
+  await expect(plan).not.toHaveAttribute("open", "");
+  await plan.locator("summary").click();
+  await expect(plan).toHaveAttribute("open", "");
+  await page.goto("/#/a/alpha/challenges/C-28/plan");
+  await expect(plan).toHaveAttribute("open", "");
+  await expect(page.getByTestId("task-tree")).toBeVisible();
+  await expect(plan).toBeInViewport();
+  await page.goto("/#/a/beta/challenges/C-3/plan");
+  await expect(page.getByTestId("detail-title")).toHaveText(
+    "監視のしきい値見直し",
+  );
+  await expect(page.getByTestId("plan-body")).toHaveCount(0);
 });

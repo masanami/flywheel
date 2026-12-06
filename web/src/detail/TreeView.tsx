@@ -12,14 +12,14 @@ import {
 } from "../labels.ts";
 import { ClampedText } from "../parts/ClampedText.tsx";
 import { safeHref } from "../safeHref.ts";
+import { TREE_HEADING } from "../screens/challenge/words.ts";
 import { hrefOf } from "../shell/route.ts";
 import { TaskTree } from "../tree/TaskTree.tsx";
 
 const challengeHref = (agentName: string, id: string) =>
   hrefOf({ kind: "challenge", name: agentName, id, view: "tree" });
 
-// 「ツリー」の中身。タスクのツリー・フォローアップ・取り込み元の子・関係する課題・不可逆操作。
-// 該当が無い区画は出さない（タスクのツリーだけは、無いことを文で示す）。
+// タスクのツリー・フォローアップ・関係する課題・不可逆操作。該当が無い区画は出さない。
 export function TreeView({
   show,
   agentName,
@@ -31,35 +31,71 @@ export function TreeView({
   titleOf: (id: string) => string | undefined;
 }) {
   const id = show.challenge.id;
+  const { tree, card, challenge } = show;
+  const hasTree =
+    tree.tasks.length > 0 ||
+    tree.tasks_total > 0 ||
+    tree.uses_integration !== null ||
+    tree.progress !== null;
+  if (
+    !hasTree &&
+    !show.followups.length &&
+    !tree.dependencies.length &&
+    !tree.parent &&
+    !tree.children.length &&
+    !challenge.dependents.length &&
+    !show.operations.length
+  )
+    return null;
   return (
     <div className="detail-tree" data-testid="detail-tree-view">
-      <section aria-label="タスクのツリー">
-        <h3>
-          タスクのツリー
-          {show.tree.progress != null ? (
-            <>
-              {" "}
-              <span className="progress-pill" data-testid="challenge-progress">
-                {label(CHALLENGE_PROGRESS_LABELS, show.tree.progress)}
-              </span>
-            </>
-          ) : null}
-        </h3>
-        <TaskTree
-          tasks={show.tree.tasks.map((n) => ({
-            ...n,
-            // 後から足したタスクの印は、タスクの added（core が返した値）から引く
-            added:
-              n.id !== null &&
-              show.tasks.find((t) => t.id === n.id)?.added != null,
-          }))}
-          taskHref={(taskId) =>
-            hrefOf({ kind: "task", name: agentName, id, taskId })
-          }
-        />
-      </section>
+      {hasTree && (
+        <section aria-label={TREE_HEADING}>
+          <h3>
+            {TREE_HEADING}
+            {show.tree.progress != null ? (
+              <>
+                {" "}
+                <span
+                  className="progress-pill"
+                  data-testid="challenge-progress"
+                >
+                  {label(CHALLENGE_PROGRESS_LABELS, show.tree.progress)}
+                </span>
+              </>
+            ) : null}
+          </h3>
+          {tree.uses_integration !== null && (
+            <p>
+              統合先:{" "}
+              <b data-testid="detail-integration">
+                {tree.uses_integration ? "使う" : "使わない"}
+              </b>
+            </p>
+          )}
+          {tree.tasks_total > 0 &&
+            card.progress?.tasks_done == null &&
+            card.progress?.tasks_total == null && (
+              <p>
+                タスクの進み <b data-testid="tasks-done">{tree.tasks_done}</b> /{" "}
+                <b data-testid="tasks-total">{tree.tasks_total}</b>
+              </p>
+            )}
+          <TaskTree
+            tasks={show.tree.tasks.map((n) => ({
+              ...n,
+              // 後から足したタスクの印は、タスクの added（core が返した値）から引く
+              added:
+                n.id !== null &&
+                show.tasks.find((t) => t.id === n.id)?.added != null,
+            }))}
+            taskHref={(taskId) =>
+              hrefOf({ kind: "task", name: agentName, id, taskId })
+            }
+          />
+        </section>
+      )}
       <Followups show={show} agentName={agentName} />
-      <SourceChildren show={show} />
       <Related show={show} agentName={agentName} titleOf={titleOf} />
       <Operations show={show} />
     </div>
@@ -116,7 +152,7 @@ function Followups({
   );
 }
 
-function SourceChildren({ show }: { show: ShowCardResponse }) {
+export function SourceChildren({ show }: { show: ShowCardResponse }) {
   if (show.source_children.length === 0) return null;
   return (
     <section aria-label="取り込み元の子" data-testid="detail-source-children">
