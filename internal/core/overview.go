@@ -92,6 +92,8 @@ type Overview struct {
 	// UnmetDependencies は ActionableChallenges の課題 ID ごとの、満たされていない依存先（S2。依存先の ID の昇順）。
 	// 満たされていない依存先が無い課題はキーを持たない。
 	UnmetDependencies map[string][]DependencyView
+	// Cycle は課題の区分（Progress）の導出に要るサイクルの状況（GetOverviewFor が読む。nil は読んでいない）。CLI の --json には出さない。
+	Cycle *OverviewCycle
 }
 
 // DiscrepancyKind は Discrepancy.Kinds の値（docs/features/
@@ -427,7 +429,10 @@ func (s *Store) GetOverview(ctx context.Context) (*Overview, error) {
 func (s *Store) GetOverviewFor(ctx context.Context, agent *AgentDeclaration) (*Overview, error) {
 	var result *Overview
 	err := s.db.Read(ctx, func(tx *sql.Tx) (err error) {
-		result, err = overviewTx(ctx, tx, agent)
+		if result, err = overviewTx(ctx, tx, agent); err != nil {
+			return err
+		}
+		result.Cycle, err = s.readOverviewCycle(ctx, tx, agent)
 		return err
 	})
 	if err = classifyReadWriteErr(err); err != nil {

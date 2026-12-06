@@ -66,6 +66,9 @@ type Card struct {
 	Context  *string
 	// Activity は課題の、いま実際に動いているかの集約（着手済みのタスクが無ければ nil）。進捗（State）とは別の軸。
 	Activity *TaskActivity
+	// Progress は課題の区分（進行中・停止・あなた待ち・順番待ち・不明）と、走っているタスクの今のステップ・止まった理由。
+	// 課題の一覧の API と詳細が返す（小文字の deriveCard 単体では nil。Derive・DeriveCard は入れる）。
+	Progress *Progress
 }
 
 // CardRuns は、課題のカードの導出に要る run（終了済みを含む）を、ストアから読んだ時点のまま持つ。
@@ -76,6 +79,8 @@ type CardRuns struct {
 	stale time.Duration
 	// activity は課題の稼働の導出の材料（ストアから読んだまま。Derive に渡す now で導く。対象のタスクが無ければ nil）。
 	activity *taskActivitySource
+	// progress は区分の導出の材料（タスクに関わるもの。無ければ nil）。
+	progress *progressSource
 }
 
 // LoadCardRuns は challenge の run をストアから読む。
@@ -141,13 +146,21 @@ func (s *Store) loadCardRunsTx(ctx context.Context, tx *sql.Tx, challenge Challe
 			return nil, err
 		}
 	}
-	return &CardRuns{runs: runs, slots: slots, stale: s.effectiveStaleAfter(), activity: activity}, nil
+	var progress *progressSource
+	if id, ok := parseChallengeID(challenge.ID); ok {
+		var err error
+		if progress, err = s.loadProgressSource(ctx, tx, id); err != nil {
+			return nil, err
+		}
+	}
+	return &CardRuns{runs: runs, slots: slots, stale: s.effectiveStaleAfter(), activity: activity, progress: progress}, nil
 }
 
 // Derive は読んだ run から challenge のカードを導く（ストアに触れない）。課題の稼働（Activity）も同じ now で導く。
 func (r *CardRuns) Derive(challenge Challenge, st *Overview, now time.Time) *Card {
 	card := deriveCard(challenge, st, r.runs, r.slots, now, r.stale)
 	card.Activity = r.activity.Aggregate(now)
+	card.Progress = deriveProgress(challenge, card, st, r.progress)
 	return card
 }
 

@@ -25,6 +25,7 @@ export function show(over: Over = {}): ShowCardResponse {
       headline: null,
       modifiers: [],
       next_human_actions: acts,
+      progress: null,
       slot_ids: [],
       state: "in_progress",
     },

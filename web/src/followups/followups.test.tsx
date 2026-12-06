@@ -38,6 +38,7 @@ const card = (id: string, title: string, label: string): ChallengeCard => ({
     headline: null,
     modifiers: [],
     next_human_actions: [],
+    progress: null,
     slot_ids: [],
     state: "in_progress",
   },
