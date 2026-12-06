@@ -175,6 +175,17 @@ test("#1551: 本物の serve のあなた待ちに計画・問いが出て、件
   await expect(
     page.getByRole("heading", { name: /^計画の承認:/ }),
   ).toBeVisible();
+  // #1557: 行を開くと、本物の承認の要約から中身が出て、そこでだけ「承認」が押せる（押さない。種は最後の試験が使う）
+  await page.goBack();
+  const planRow = rows.locator('[data-kind="plan_approval"]');
+  await expect(planRow.getByRole("button", { name: "承認" })).toHaveCount(0);
+  await planRow.getByRole("button", { name: "開く" }).click();
+  await expect(planRow.getByTestId("plan-panel")).toContainText("費用の上限");
+  await expect(planRow.getByRole("button", { name: "承認" })).toBeVisible();
+  // 問いの行を開くと、ボタンで選べる選択肢のボタンか「対話の欄で答える」が出る
+  const answerRow = rows.locator('[data-kind="answer"]').first();
+  await answerRow.getByRole("button", { name: "開く" }).click();
+  await expect(answerRow.getByTestId("now-answer")).toBeVisible();
 });
 
 test("#1553: 本物の serve の課題の区分・件数・詳細・最近の完了・あなた待ちの集合が対応する", async ({

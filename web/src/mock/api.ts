@@ -540,6 +540,8 @@ export function createMockApi(
       m.completionDirect = false;
       m.c.status_label = STATUS_LABEL[m.c.status] ?? m.c.status;
       m.c.version += 1;
+      // 本物の serve と同じく、状態が変わったことを購読へ流す（「あなた待ち」の件数が読み直される）。
+      store.emit(name);
       return {
         ...showOf(name, id, m),
         cycle: { reason: "started", started: true },

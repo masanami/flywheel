@@ -69,6 +69,19 @@
 .waiting-screen .waiting-questions a {
   white-space: pre-wrap;
 }
+
+.waiting-open {
+  margin-top: 0.25rem;
+}
+
+.waiting-done {
+  display: block;
+  margin: 0.5rem 0;
+}
+
+.plan-panel {
+  margin-top: 0.5rem;
+}
 .waiting-screen .waiting-greeting {
   border: 1px solid var(--board-border);
   border-radius: 6px;
