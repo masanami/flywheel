@@ -63,14 +63,6 @@ func runFakeGH(argv []string) int {
 	}
 
 	switch os.Getenv(envScenario) {
-	case "issue_write":
-		return fakeGHIssueWrite(argv)
-	case "issue_write_422":
-		return fakeGHStatusLine("HTTP/2 422 Unprocessable Entity", "{}")
-	case "issue_write_500":
-		return fakeGHStatusLine("HTTP/2 500 Server Error", "{}")
-	case "issue_find_marker":
-		return fakeGHFindIssueByMarker(argv)
 	case "branch_exists":
 		return fakeGHStatusLine("HTTP/2.0 200 OK", `{"name":"feat/x"}`)
 	case "branch_missing":

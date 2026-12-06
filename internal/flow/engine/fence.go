@@ -200,10 +200,6 @@ func fenceBlockedWith(r *reading, command string, rules []string, depth int, all
 		return ruleTooComplex, true
 	}
 	shellAhead := pipelinesToShell(cmds)
-	// 同じ畳んだコマンドが続くときは、規則との文字列照合だけを使い回す。
-	// 字句・入れ子・読む量の検査は各コマンドで従来どおり行う。
-	var lastLine string
-	var checkedLine bool
 	for i, c := range cmds {
 		words := stripLauncher(c.words)
 		if len(words) == 0 {
@@ -269,15 +265,11 @@ func fenceBlockedWith(r *reading, command string, rules []string, depth int, all
 			}
 		}
 		line := strings.Join(foldGlobalOptions(words), " ")
-		if checkedLine && line == lastLine {
-			continue // 直前の照合ではどの規則にも当たらなかった。
-		}
 		for _, rule := range rules {
 			if ruleMatches(rule, line) {
 				return rule, true
 			}
 		}
-		lastLine, checkedLine = line, true
 	}
 	return "", false
 }

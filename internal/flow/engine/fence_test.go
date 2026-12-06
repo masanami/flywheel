@@ -479,23 +479,6 @@ func TestFenceHookNestedWrappingIsFast(t *testing.T) {
 	}
 }
 
-// 同じ無害なコマンドが続いても、別のコマンドの照合結果は使い回さない。
-func TestFenceBlockedChecksEachDistinctLine(t *testing.T) {
-	rules := []string{"Bash(printf stop:*)", "Bash(printf *quiet*)"}
-	for _, tc := range []struct {
-		command string
-		want    string
-	}{
-		{"printf ready | printf ready | printf ready", ""},
-		{"printf ready | printf ready | printf stop", rules[0]},
-		{"printf ready | printf ready | printf quiet", rules[1]},
-	} {
-		if got, blocked := FenceBlocked(tc.command, rules); got != tc.want || blocked != (tc.want != "") {
-			t.Errorf("FenceBlocked(%q) = %q, %v; want %q", tc.command, got, blocked, tc.want)
-		}
-	}
-}
-
 // パイプでつないだコマンドが長く続いても、シェルへ渡るかの判定は 2 乗で伸びない。
 func TestFenceHookLongPipelineIsFast(t *testing.T) {
 	cmd := strings.Repeat("a|", 225000) + "cat"
