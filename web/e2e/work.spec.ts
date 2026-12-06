@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { ListCardResponse } from "../src/api/types.gen.ts";
+import type { ListCardResponse, TreeResponse } from "../src/api/types.gen.ts";
 import { waitingRowsWithIds } from "./waitingIds";
 
 test("#1553: 仕事の状態は5区分の1課題1行と件数、短文、対象外、最近の完了を表示する", async ({
@@ -20,6 +20,41 @@ test("#1553: 仕事の状態は5区分の1課題1行と件数、短文、対象�
     const rows = await group.locator("[data-work-id]").count();
     expect(rows).toBeGreaterThan(0);
     await expect(group.locator(".work-count")).toHaveText(String(rows));
+  }
+  // 画面に並んだ実際の行を API の区分・順・課題情報と照合する。
+  const { challenges } = await page.evaluate(async () => {
+    const modulePath = "/src/api/client.ts";
+    const { api } = await import(modulePath);
+    return api.challenges("alpha") as Promise<ListCardResponse>;
+  });
+  const visible = challenges.filter(
+    (c) =>
+      !["done", "withdrawn", "awaiting_completion_approval"].includes(
+        c.status,
+      ) &&
+      !c.card.progress?.planning &&
+      !c.card.progress?.ai_blocked,
+  );
+  for (const category of [
+    "in_progress",
+    "stopped",
+    "awaiting_human",
+    "queued",
+    "unknown",
+  ]) {
+    const group = root.locator(`[data-work-category="${category}"]`);
+    const expected = visible.filter(
+      (c) => c.card.progress?.category === category,
+    );
+    await expect(group.locator("[data-work-id] .work-id")).toHaveText(
+      expected.map((c) => c.id),
+    );
+    await expect(group.locator("[data-work-id] .work-title")).toHaveText(
+      expected.map((c) => c.title),
+    );
+    await expect(group.locator("[data-work-id] .work-latest")).toHaveText(
+      expected.map((c) => c.card.headline ?? "—"),
+    );
   }
   const ids = await root
     .locator("[data-work-id]")
@@ -47,8 +82,19 @@ test("#1553: 仕事の状態は5区分の1課題1行と件数、短文、対象�
   await expect(row("C-31")).toContainText("前提の課題の完了待ち");
   for (const name of ["停止", "順番待ち"]) {
     const help = root.getByLabel(`${name}の説明`);
+    const heading = help.locator("xpath=../..");
+    const helpBox = await help.boundingBox();
+    const headingBox = await heading.boundingBox();
+    if (!helpBox || !headingBox)
+      throw new Error("補足または見出しが見つかりません");
+    expect(
+      Math.abs(helpBox.x + helpBox.width - (headingBox.x + headingBox.width)),
+    ).toBeLessThanOrEqual(1);
     await help.click();
     await expect(help.locator("..")).toHaveAttribute("open", "");
+    await expect(help.locator("..")).toContainText(
+      name === "停止" ? "自動再開はしません" : "枠が空くのを待っている",
+    );
   }
   const recent = root.getByTestId("work-recent");
   await recent.locator("summary").click();
@@ -156,4 +202,65 @@ test("#1553: 両画面の実際の行の課題集合が一致し、不明と判�
       .filter((id) => !completion.has(id) && id !== "C-10"),
   );
   expect([...actionable].sort()).toEqual(waiting.sort());
+});
+
+test("#1553: エージェントを切り替えると行と最近の完了も切り替わり、取得失敗を0件に見せない", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/work");
+  const root = page.getByTestId("work-screen");
+  await expect(root.locator('[data-work-id="C-5"]')).toContainText(
+    "ビルドの高速化",
+  );
+  await expect(root.getByTestId("work-recent").locator("summary")).toHaveText(
+    "最近の完了 2 件",
+  );
+
+  const rail = page.getByRole("navigation", { name: "エージェント" });
+  const selectWork = async (name: string) => {
+    await rail.getByRole("link", { name: new RegExp(name) }).click();
+    await page
+      .getByRole("navigation", { name: "画面" })
+      .getByRole("link", { name: "仕事の状態" })
+      .click();
+  };
+  await selectWork("beta");
+  await expect(page).toHaveURL(/#\/a\/beta\/work$/);
+  const beta = root.locator('[data-work-id="C-2"]');
+  await expect(beta).toContainText("デプロイ手順の整理");
+  await expect(beta).toHaveAttribute("href", "#/a/beta/challenges/C-2");
+  await expect(root).not.toContainText("ビルドの高速化");
+  const recent = root.getByTestId("work-recent");
+  await expect(recent.locator("summary")).toHaveText("最近の完了 1 件");
+  await recent.locator("summary").click();
+  await expect(recent.getByRole("link")).toHaveText(
+    "C-8 書き出しの期間を指定する",
+  );
+
+  // ブラウザ内の偽 API の tree だけを取得失敗にし、他は元の応答を維持する。
+  await page.evaluate(async () => {
+    const modulePath = "/src/api/client.ts";
+    const { api } = await import(modulePath);
+    const readTree = api.tree;
+    api.tree = (name: string): Promise<TreeResponse> =>
+      name === "beta"
+        ? Promise.reject(new Error("試験用 tree 取得失敗"))
+        : readTree(name);
+  });
+  await selectWork("alpha");
+  await expect(root.getByTestId("work-recent").locator("summary")).toHaveText(
+    "最近の完了 2 件",
+  );
+  await selectWork("beta");
+  await expect(root.getByRole("alert")).toContainText(
+    "最近の完了を読み込めませんでした",
+  );
+  await expect(root.getByTestId("work-recent")).toHaveCount(0);
+  await expect(beta).toContainText("デプロイ手順の整理");
+
+  await rail.getByRole("link", { name: /gamma/ }).click();
+  await expect(page.getByTestId("agent-error")).toHaveText(
+    "ストアが見つかりません",
+  );
+  await expect(root).toHaveCount(0);
 });
