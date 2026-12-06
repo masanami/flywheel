@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
 import "./styles.css";
 import "./screens/shell/shell.css";
+import "./screens/goals/goals.css";
 import "./screens/settings/settings.css";
 import "./screens/waiting/waiting.css";
 
