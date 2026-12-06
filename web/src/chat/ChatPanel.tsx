@@ -1,6 +1,7 @@
 import {
   type CSSProperties,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -223,7 +224,38 @@ export function ChatPanel({
   const [error, setError] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [usageOpen, setUsageOpen] = useState(false);
+  const menuId = useId();
+  const menu = useRef<HTMLDivElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  // ☰ のメニューは、Escape・メニューの外側のクリックでも閉じる。
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setMenuOpen(false);
+      menuButton.current?.focus();
+    };
+    const onPointer = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (
+        target &&
+        (menu.current?.contains(target) || menuButton.current?.contains(target))
+      )
+        return;
+      setMenuOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer);
+    };
+  }, [menuOpen]);
+  // たたむときはメニューも閉じる（開き直したときに前のメニューが残らない）。
+  const collapse = () => {
+    setMenuOpen(false);
+    onToggle();
+  };
   const input = useRef<HTMLTextAreaElement>(null);
   const runtime = useChatRuntime(
     agentName,
@@ -427,20 +459,33 @@ export function ChatPanel({
       <header className="chat-header">
         <button
           type="button"
+          className="chat-fold"
+          aria-label="対話の欄をたたむ"
+          aria-expanded={true}
+          onClick={collapse}
+        >
+          »
+        </button>
+        <h2>{agentName} との対話</h2>
+        <button
+          ref={menuButton}
+          type="button"
           aria-label="メニュー"
-          aria-haspopup="true"
           aria-expanded={menuOpen}
+          aria-controls={menuOpen ? menuId : undefined}
           onClick={() => setMenuOpen((o) => !o)}
         >
           ☰
         </button>
-        <h2>オーケストレーターとの対話（{agentName}）</h2>
-        <button type="button" aria-expanded={true} onClick={onToggle}>
-          たたむ
-        </button>
       </header>
       {menuOpen ? (
-        <div className="chat-meta" role="toolbar" aria-label="対話のメニュー">
+        <div
+          ref={menu}
+          id={menuId}
+          className="chat-meta"
+          role="toolbar"
+          aria-label="対話のメニュー"
+        >
           {chat ? (
             <span data-testid="chat-cost">
               {chatCost(chat.cost_usd)}
@@ -450,13 +495,12 @@ export function ChatPanel({
           ) : null}
           <button
             type="button"
-            aria-expanded={listOpen}
             onClick={() => {
-              setListOpen((o) => !o);
+              setListOpen(true);
               setMenuOpen(false);
             }}
           >
-            {listOpen ? "会話の一覧を閉じる" : "会話の一覧"}
+            会話の一覧
           </button>
           <button
             type="button"
@@ -475,6 +519,17 @@ export function ChatPanel({
         <p className="chat-viewing" data-testid="chat-viewing">
           いま見ているもの: {viewing.title}
         </p>
+      ) : null}
+      {listOpen ? (
+        <div className="chat-list-bar">
+          <button
+            type="button"
+            aria-expanded={true}
+            onClick={() => setListOpen(false)}
+          >
+            会話の一覧を閉じる
+          </button>
+        </div>
       ) : null}
       {listOpen ? (
         <SessionList
@@ -548,24 +603,13 @@ export function ChatPanel({
           {error}
         </p>
       ) : null}
-      <div className="chat-usage-toggle">
-        <button
-          type="button"
-          aria-expanded={usageOpen}
-          onClick={() => setUsageOpen((o) => !o)}
-        >
-          使用量
-        </button>
-      </div>
-      {usageOpen ? (
-        <ChatRuntimeControls
-          runtime={runtime}
-          settings={settings}
-          usage={chat?.usage ?? undefined}
-          disabled={busy || replying || result.state !== "ready"}
-          onChange={(value) => setSettingsDraft({ session, value })}
-        />
-      ) : null}
+      <ChatRuntimeControls
+        runtime={runtime}
+        settings={settings}
+        usage={chat?.usage ?? undefined}
+        disabled={busy || replying || result.state !== "ready"}
+        onChange={(value) => setSettingsDraft({ session, value })}
+      />
       <form
         className="chat-form"
         onSubmit={(e) => {

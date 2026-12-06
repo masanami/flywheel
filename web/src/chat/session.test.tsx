@@ -186,7 +186,7 @@ async function open(hash = "#/a/alpha/now") {
 const panel = () => within(screen.getByTestId("chat-panel"));
 const button = (name: string | RegExp) => {
   if (
-    (name === "会話の一覧" || name === "会話の一覧を閉じる") &&
+    name === "会話の一覧" &&
     !panel().queryByRole("toolbar", { name: "対話のメニュー" })
   )
     fireEvent.click(panel().getByRole("button", { name: "メニュー" }));

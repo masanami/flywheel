@@ -478,24 +478,31 @@ test("#1462: モデルと effort を選んで送ると、同じ会話に選択�
   await expect(panel.getByText("5時間: 不明")).toBeVisible();
 });
 
-test("#1561: 会話の一覧・新しい会話・モデル・枠は常には出ず、☰ と「使用量」で開く", async ({
+test("#1561: 会話の一覧・新しい会話・枠は常には出ず、☰ と「使用量」で開く。モデルは常に見える", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/now");
   const panel = page.getByTestId("chat-panel");
+  await expect(
+    panel.getByRole("heading", { name: "alpha との対話" }),
+  ).toBeVisible();
   await expect(panel.getByRole("button", { name: "使用量" })).toBeVisible();
+  await expect(panel.getByLabel("対話モデル")).toBeVisible();
   await expect(panel.getByRole("button", { name: "会話の一覧" })).toHaveCount(
     0,
   );
   await expect(panel.getByRole("button", { name: "新しい会話" })).toHaveCount(
     0,
   );
-  await expect(panel.getByLabel("対話モデル")).toHaveCount(0);
+  await expect(panel.getByText(/^5時間:/)).toHaveCount(0);
   await panel.getByRole("button", { name: "メニュー" }).click();
   await expect(panel.getByRole("button", { name: "会話の一覧" })).toBeVisible();
   await expect(panel.getByRole("button", { name: "新しい会話" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel.getByRole("button", { name: "新しい会話" })).toHaveCount(
+    0,
+  );
   await panel.getByRole("button", { name: "使用量" }).click();
-  await expect(panel.getByLabel("対話モデル")).toBeVisible();
   await expect(panel.getByText(/^5時間:/)).toBeVisible();
   await expect(panel.getByText(/^週間:/)).toBeVisible();
 });
