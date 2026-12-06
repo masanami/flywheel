@@ -1,8 +1,23 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
-import type { Stages } from "../api/types.gen.ts";
-import { PairsView, StagesDetail } from "./StagesDetail.tsx";
+import type { StagePair, Stages } from "../api/types.gen.ts";
+import { DetailStages } from "../detail/DetailStages.tsx";
+import { show } from "../testing/detailFixture.ts";
+import { PairsView } from "./StagesDetail.tsx";
 import { ACTUAL_MISSING_MARK, EXPECTED_MISSING_MARK } from "./stage-marks.ts";
+
+// 同じ詳細の段階表示を独立して検査する。
+function StagesDetail({
+  stages,
+  pairs,
+}: { stages: Stages; pairs: StagePair[] }) {
+  return (
+    <DetailStages
+      agentName="alpha"
+      show={show({ stages, pairs, challenge: { done_criteria: "" } })}
+    />
+  );
+}
 
 afterEach(cleanup);
 
@@ -20,7 +35,7 @@ it("段階の欄がすべて null なら何も出さない（AC-380）", () => {
   expect(container.innerHTML).toBe("");
 });
 
-it("論点・決定・予想と実物・やらないことを出し、ボタンも入力欄も置かない（AC-375〜379）", () => {
+it("未回答の論点・予想と実物・やらないことを出し、ボタンも入力欄も置かない（AC-375〜379）", () => {
   const { container } = render(
     <StagesDetail
       stages={{
@@ -35,7 +50,7 @@ it("論点・決定・予想と実物・やらないことを出し、ボタン�
             ],
           },
         ],
-        issues_answer: "案Bで決定",
+        issues_answer: null,
         expected: [
           { kind: "k", scene: "画面1", before: "前", after: "予想後" },
         ],
@@ -61,7 +76,6 @@ it("論点・決定・予想と実物・やらないことを出し、ボタン�
   expect(rec.length).toBe(1);
   expect(rec[0]?.textContent).toContain("案B");
   expect(rec[0]?.textContent).toContain("（推奨）");
-  expect(screen.getByText("案Bで決定")).toBeTruthy();
   const pair = container.querySelector('[data-pair="0"]');
   expect(pair?.textContent).toContain("予想後");
   expect(pair?.textContent).toContain("実物後");

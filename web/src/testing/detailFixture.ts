@@ -10,10 +10,11 @@ export type Over = Partial<
   tree?: Partial<ShowCardResponse["tree"]>;
   challenge?: Partial<ShowCardResponse["challenge"]>;
   actions?: string[];
+  progress?: ShowCardResponse["card"]["progress"];
 };
 
 export function show(over: Over = {}): ShowCardResponse {
-  const { tree, challenge, actions, ...rest } = over;
+  const { tree, challenge, actions, progress, ...rest } = over;
   const acts = actions ?? [];
   return {
     additions: [],
@@ -25,9 +26,9 @@ export function show(over: Over = {}): ShowCardResponse {
       headline: null,
       modifiers: [],
       next_human_actions: acts,
-      progress: null,
+      progress: progress ?? null,
       slot_ids: [],
-      state: "in_progress",
+      state: challenge?.status ?? "in_progress",
     },
     challenge: {
       chat_sessions: [],

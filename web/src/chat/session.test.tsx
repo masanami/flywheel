@@ -680,7 +680,7 @@ it("課題の詳細の費用の欄に、仕様づくりの額と、実装の予�
   expect(spec.closest("dd")).toContainElement(screen.getByTestId("cost"));
 });
 
-it("課題の詳細に、紐づいた会話の一覧（始めた時刻・最初の発言の先頭・この課題に数えた費用・「全文」）が出る", async () => {
+it("紐づいた会話がある課題の詳細にも独立した会話区画を出さない", async () => {
   detail = {
     chat_sessions: [
       {
@@ -692,26 +692,9 @@ it("課題の詳細に、紐づいた会話の一覧（始めた時刻・最初�
     ],
   };
   await open("#/a/alpha/challenges/C-3");
-  const box = await screen.findByTestId("detail-chat-sessions");
-  expect(box.querySelector("time")).toHaveAttribute(
-    "dateTime",
-    "2026-11-24T09:00:00.000Z",
-  );
-  expect(box).toHaveTextContent("仕様を作りたい");
-  expect(box).toHaveTextContent("この課題に数えた費用 $0.42");
-  expect(within(box).getByRole("link", { name: "全文" })).toHaveAttribute(
-    "href",
-    "#/a/alpha/chat/s-1",
-  );
-});
-
-it("紐づいた会話が無い課題の詳細には、会話の区画を出さない", async () => {
-  detail = { chat_sessions: [] };
-  await open("#/a/alpha/challenges/C-3");
   await screen.findByTestId("spec-cost");
   expect(screen.queryByTestId("detail-chat-sessions")).toBeNull();
 });
-
 // ---- 新しい確認を見える位置へ送る（flywheel#1303） ----
 
 const changed = () =>

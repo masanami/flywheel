@@ -14,7 +14,13 @@
 - **取り下げる**は行を消さず、状態を `withdrawn` にして理由と時刻を残す（課題とのつながりが、取り下げた目標の記録も指すため）。理由は必須。
 - **一覧**は番号の昇順。既定は `active` だけで、`--status withdrawn|all` で取り下げたものも見られる。
 - **作業ログ**: どの操作も `entity=goal` で残す。`action` は `goal_add`（`before` は null、`after` は `statement`・`due_date`・`status`）・`goal_edit`（`before`・`after` は変わった項目だけ）・`goal_withdraw`（`before` は `status`、`after` は `status`・`reason`）。対話で受けた記録は `after` に `relay_session`・`relay_quote` も入る。
-- **課題とのつながり**: 課題 1 つに 0 個以上の目標を付ける（表 `challenge_goal`。課題と目標の組は 1 行まで）。付ける・外す（`flywheel goal link|unlink <C-ID> <G-ID>`）は上の操作と同じ本人確認つきで、本人確認の対象は課題の ID。取り下げた目標は新しく付けられない（`validation_failed`）。取り下げた目標を指す既存のつながりは残り、外せる。すでに付いている・付いていないときの操作は何も書かず作業ログも残さない。作業ログは課題の ID の `entity=challenge` で `goal_attach`・`goal_detach`（`after` は `goal_id`。対話で受けた記録は `relay_session`・`relay_quote` も）。課題の目標は、`show` の `goals` と、画面の API の課題の一覧・詳細の `goals`（目標の形は `goal list` の要素と同じ）で読む。判断点が付けること・並べ順は #1569。
+- **課題とのつながり**: 課題 1 つに 0 個以上の目標を付ける（表 `challenge_goal`。課題と目標の組は 1 行まで）。付ける・外す（`flywheel goal link|unlink <C-ID> <G-ID>`）は上の操作と同じ本人確認つきで、本人確認の対象は課題の ID。取り下げた目標は新しく付けられない（`validation_failed`）。取り下げた目標を指す既存のつながりは残り、外せる。すでに付いている・付いていないときの操作は何も書かず作業ログも残さない。作業ログは課題の ID の `entity=challenge` で `goal_attach`・`goal_detach`（`after` は `goal_id`。対話で受けた記録は `relay_session`・`relay_quote` も）。課題の目標は、`show` の `goals` と、画面の API の課題の一覧・詳細の `goals`（目標の形は `goal list` の要素と同じ）で読む。判断点が付けること・並べ順は次の「分類と並べ順」。
+- **分類と並べ順（#1569）**:
+  - **付ける判断点は分類（J1）**。入力に active の目標の一覧（区画「目標」。ID・文・期限。active が 0 件なら区画を作らない）を渡し、出力に `goal_ids`（課題が向いている目標の ID の配列。省略・`null`・空は「向いていない」。`G-<n>` の形でない要素があれば `invalid_output`）を足す。計画を作る判断点（J2）にしない理由は、計画の前の課題（分類済み・計画待ち）にも目標が付くようにするため。
+  - **記録は core**。判定が `mine` のとき、課題の分類と同じ書き込みで、存在し active の目標だけを `challenge_goal` へ付け、目標ごとに `goal_attach`（`channel=invoker`・`run_id` は原因の run）を作業ログに残す。存在しない・取り下げた目標・すでに付いている目標は飛ばす。分類は付けるだけで外さない。
+  - **オーナーが付け替えた後は上書きしない**。課題の作業ログに、`channel` が `invoker` でない `goal_attach`・`goal_detach` が 1 件でもあれば、分類は目標を付けない。
+  - **並べ順**: まず優先度（`priorityRank`）で決め、同じ優先度の中でだけ、active の目標につながっている課題を先にする（取り下げた目標だけにつながる課題は向いていない扱い）。同じ優先度・同じ向きの中は従来どおり ID の昇順。優先度の違う課題どうしの順は変えない。効かせる場所は 3 か所すべて: ①サイクルが対象の課題を選ぶ並び（`loadChallengesByStatusSorted`。分類・計画・検証・反映・区切りの分け・下書きづくりなど、これを使う呼び出し元すべてと、同じ並びを使う保留の範囲の決定 `loadChallengesWithProceedableTasks`〔進行中と、タスクを止める保留だけの対応待ちを合わせた後に並べ直す〕）、②委譲の候補の順位（`planCandidate`・`sortCandidates`。実行結果の並びも同じ）、③委譲の枠の待ち（`schedWaiter` の列）。効かせない場所: 表示のための一覧（状況の `needs_human.triage` は課題の ID の昇順のまま）と、`ORDER BY` で SQL が返す一覧の表示順。
+  - **API・切り替え**: 公開 API の形（JSON・`internal/view`）は変えない。ストアのスキーマも変えない。切り替えは要らない（判断点の出力の形 `goal_ids` が増える。J1 の指示文を更新するバイナリの入れ替えだけ）。
 - **書き出しと再構築**: 表 `goal`・`challenge_goal` は `Export`・`Import` の対象で、往復で全列が同じ値になる。
 - **ストアの版**: スキーマ版 59（`0059_goal`）、つながりの表でスキーマ版 60（`0060_challenge_goal`）。版が上がるので、動いているワークスペースは切り替え（バイナリの入れ替えとストアの移行）が要る。
 

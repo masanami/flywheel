@@ -10,6 +10,7 @@ import type {
   Hold,
   Operation,
   PlanDetail,
+  Progress,
   Requirement,
   Run,
   SliceSplit,
@@ -23,6 +24,7 @@ import type { DepSeed } from "../deps.ts";
 
 export interface Flags {
   running?: boolean;
+  progress?: Progress;
   unresponsive?: boolean;
   waitingCi?: { checks: string; pr_url: string };
   budget?: BudgetExhausted;

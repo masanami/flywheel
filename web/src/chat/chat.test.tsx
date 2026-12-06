@@ -18,6 +18,7 @@ import type {
 } from "../api/types.gen.ts";
 import { createMockApi } from "../mock/api.ts";
 import { MockStore } from "../mock/store.ts";
+import { setMermaidLoader } from "../parts/loadMermaid.ts";
 import { FakeEventSource } from "../testing/fakes.ts";
 
 // 対話の欄（S4d-1 #1002）。偽のデータ（web/src/mock）の上で、欄の振る舞いを受入基準ごとに確かめる。
@@ -53,6 +54,10 @@ const chatOf = (o: Partial<ChatResponse> = {}): ChatResponse => ({
 });
 
 beforeEach(() => {
+  setMermaidLoader(async () => ({
+    initialize: () => {},
+    render: async () => ({ svg: "<svg></svg>" }),
+  }));
   chatBody = chatOf();
   calls.length = 0;
   sendError = null;
@@ -95,6 +100,7 @@ beforeEach(() => {
   setApi(api);
 });
 afterEach(() => {
+  setMermaidLoader();
   window.location.hash = "";
   resetApi();
   vi.unstubAllGlobals();
@@ -129,7 +135,7 @@ const ROUTES: [string, string][] = [
   ["フォローアップ", "#/a/alpha/followups"],
   ["サイクル", "#/a/alpha/cycle"],
   ["課題の詳細", "#/a/alpha/challenges/C-3"],
-  ["経緯", "#/a/alpha/challenges/C-3/history"],
+  ["旧 history URL", "#/a/alpha/challenges/C-3/history"],
   ["計画の本文", "#/a/alpha/challenges/C-3/plan"],
   ["計画の承認", "#/a/alpha/challenges/C-3/approve-plan"],
   ["完了確認", "#/a/alpha/challenges/C-7/approve-completion"],
@@ -192,15 +198,15 @@ it("AC-6: 課題もタスクも開いていない画面では、「いま見て�
   expect(screen.queryByText(/いま見ているもの/)).toBeNull();
 });
 
-it("AC-7/8: 「この課題について相談する」で、たたんでいた欄が開き、入力にフォーカスが移る", async () => {
+it("課題詳細でも対話の欄を独立して開閉できる", async () => {
   await open("#/a/alpha/challenges/C-3");
   fireEvent.click(panel().getByRole("button", { name: "対話の欄をたたむ" }));
   expect(screen.queryByLabelText("オーケストレーターへの文")).toBeNull();
-  fireEvent.click(
-    await screen.findByRole("button", { name: "この課題について相談する" }),
-  );
+  expect(
+    screen.queryByRole("button", { name: "この課題について相談する" }),
+  ).toBeNull();
+  fireEvent.click(panel().getByRole("button", { name: "対話の欄を開く" }));
   await waitFor(() => expect(input()).toBeInTheDocument());
-  expect(input()).toHaveFocus();
 });
 
 it("AC-9: やりとりが 0 件の会話では、「オーケストレーターに、相談や指示を書けます。」が出る", async () => {

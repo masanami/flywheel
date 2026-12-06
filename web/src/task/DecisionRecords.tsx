@@ -35,7 +35,7 @@ const time = (s: string): number => {
 };
 
 // 保留に答えた人（経路 ui だけは、画面のボタンと出す）。
-const answeredBy = (h: ShowCardResponse["holds"][number]): string =>
+export const answeredBy = (h: ShowCardResponse["holds"][number]): string =>
   h.answered_channel === null
     ? "答えた人は記録なし"
     : h.answered_channel === "ui"

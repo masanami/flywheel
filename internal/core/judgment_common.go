@@ -40,8 +40,8 @@ func priorityRank(p *Priority) int {
 	}
 }
 
-// loadChallengesByStatusSorted は status の課題を、優先度→ID の昇順
-// （priorityRank。同じ優先度では SQL の `ORDER BY id ASC` の並びを
+// loadChallengesByStatusSorted は status の課題を、優先度→目標に向いているか→ID の昇順
+// （priorityRank。同じ優先度の中でだけ、active の目標につながる課題を先にする。それ以外は SQL の `ORDER BY id ASC` の並びを
 // sort.SliceStable が保つ）で返す。
 func loadChallengesByStatusSorted(ctx context.Context, tx *sql.Tx, status Status) ([]Challenge, error) {
 	rows, err := tx.QueryContext(ctx, challengeSelectColumns+` WHERE status = ? ORDER BY id ASC`, string(status))
@@ -61,18 +61,60 @@ func loadChallengesByStatusSorted(ctx context.Context, tx *sql.Tx, status Status
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	stableSortChallengesByPriority(out)
+	if err := sortChallengesByPriorityThenGoal(ctx, tx, out); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
-// stableSortChallengesByPriority は out を priorityRank で安定ソートする
-// （呼び出し前の並び順〈ID 昇順〉を同順位の中で保つ。design-reviewer 指摘・
-// round1 CONFIRMED: 以前はコメントで sort.SliceStable を使うとしながら
-// 手書きの挿入ソートを実装しており、コメントと実装が食い違っていた）。
-func stableSortChallengesByPriority(out []Challenge) {
+// sortChallengesByPriorityThenGoal は out を、優先度（priorityRank）→目標に向いているか→元の並び（ID 昇順）で並べ直す。
+func sortChallengesByPriorityThenGoal(ctx context.Context, tx *sql.Tx, out []Challenge) error {
+	onGoal, err := activeGoalChallengeSet(ctx, tx)
+	if err != nil {
+		return err
+	}
+	stableSortChallengesByGoal(out, onGoal)
+	return nil
+}
+
+// stableSortChallengesByGoal は、優先度（priorityRank）で並んだ out を、同じ優先度の中でだけ、active の目標に向いている
+// 課題（onGoal の集合の内部整数 ID）を先にして安定ソートする。優先度の違う課題どうしの順は変えない。
+func stableSortChallengesByGoal(out []Challenge, onGoal map[int64]bool) {
 	sort.SliceStable(out, func(i, j int) bool {
-		return priorityRank(out[i].Priority) < priorityRank(out[j].Priority)
+		ri, rj := priorityRank(out[i].Priority), priorityRank(out[j].Priority)
+		if ri != rj {
+			return ri < rj
+		}
+		ci, _ := parseChallengeID(out[i].ID)
+		cj, _ := parseChallengeID(out[j].ID)
+		return onGoal[ci] && !onGoal[cj]
 	})
+}
+
+// activeGoalChallengeSet は active の目標につながっている課題の内部整数 ID の集合を返す（取り下げた目標だけにつながる課題は
+// 向いているとみなさない）。
+func activeGoalChallengeSet(ctx context.Context, tx *sql.Tx) (map[int64]bool, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT cg.challenge_id FROM challenge_goal cg JOIN goal g ON g.id = cg.goal_id WHERE g.status = ?`, string(GoalStatusActive))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
+// challengeOnActiveGoal は課題 cid が active の目標のどれかにつながっているかを返す。
+func challengeOnActiveGoal(ctx context.Context, tx *sql.Tx, cid int64) (bool, error) {
+	var n int
+	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM challenge_goal cg JOIN goal g ON g.id = cg.goal_id WHERE cg.challenge_id = ? AND g.status = ?`, cid, string(GoalStatusActive)).Scan(&n)
+	return n > 0, err
 }
 
 // contractRunReviewWaitWhere は、契約の run（k）が成果物のレビュー待ち（waiting・review）である条件。課題の状態は問わない。

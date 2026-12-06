@@ -312,7 +312,7 @@ function mockProgress(
   if (actions.length > 0 || status === "awaiting_plan_approval")
     return { ...base, category: "awaiting_human" };
   if (f.running || f.waitingCi || status === "verifying")
-    return { ...base, category: "in_progress" };
+    return f.progress ?? { ...base, category: "in_progress" };
   if (status === "unclassified" || status === "classified")
     return { ...base, planning: true };
   return { ...base, category: "in_progress" };
