@@ -1,32 +1,23 @@
 import { api } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
-import { useChat } from "../chat/context.ts";
 import { LOADING_TEXT } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
-import { ConflictFixesView } from "../parts/ConflictFixesView.tsx";
+import { FigureView } from "../parts/FigureView.tsx";
 import { IssueLifecycleView } from "../parts/IssueLifecycleView.tsx";
 import { SpecDocument } from "../parts/SpecDocument.tsx";
+import { BACKGROUND_HEADING } from "../screens/challenge/words.ts";
 import { NotFound } from "../shell/NotFound.tsx";
-import { CHALLENGE_VIEWS, type ChallengeView, hrefOf } from "../shell/route.ts";
+import { type ChallengeView, hrefOf } from "../shell/route.ts";
 import { useScreenData } from "../shell/useScreenData.ts";
-import { Additions } from "./Additions.tsx";
-import { ChatSessions } from "./ChatSessions.tsx";
-import { History } from "./History.tsx";
-import { Items } from "./Items.tsx";
-import { PlanView } from "./PlanView.tsx";
+import { DetailStages } from "./DetailStages.tsx";
+import { SourceInfo, StatusBand } from "./Items.tsx";
+import { Body, PlanView } from "./PlanView.tsx";
 import { RequirementSection } from "./RequirementSection.tsx";
-import { SupervisorRecords } from "./SupervisorRecords.tsx";
-import { TreeView } from "./TreeView.tsx";
+import { SourceChildren, TreeView } from "./TreeView.tsx";
 import { Waiting, showsSpecDraftHold } from "./Waiting.tsx";
 import { canOpenSpec, specDocumentKey } from "./specLocation.ts";
 
-const VIEW_LABELS: Record<ChallengeView, string> = {
-  tree: "ツリー",
-  history: "経緯",
-  plan: "計画の本文",
-};
-
-// 課題の詳細の画面。上から、題名 → 課題の項目 → あなたを待っているもの → 切り替え → 選んだ中身。
+// 課題の詳細の画面。理解と判断のための情報を一続きに出す。
 // 課題の詳細の API は、この画面を開いている間だけ読み、そのエージェントの変化の通し番号が進んだら読み直す。
 // 応答が返るまでは「見つかりません」を出さない（not_found の応答だけが見つかりませんになる）。
 export function ChallengeDetail({
@@ -42,7 +33,6 @@ export function ChallengeDetail({
   id: string;
   view: ChallengeView;
 }) {
-  const chat = useChat();
   const { result, reload } = useScreenData(
     live,
     agentName,
@@ -71,33 +61,63 @@ export function ChallengeDetail({
       <h2 id="detail-title" data-testid="detail-title">
         {show.challenge.title}
       </h2>
-      <p>
-        <button type="button" onClick={chat.openAndFocus}>
-          この課題について相談する
-        </button>
-      </p>
-      <Items show={show} />
-      {show.issue_lifecycle && (
-        <IssueLifecycleView
-          agentName={agentName}
-          status={show.issue_lifecycle}
-          onChanged={reload}
-        />
+      {show.card.headline?.trim() && (
+        <p className="detail-headline">{show.card.headline}</p>
       )}
-      {show.requirement?.issue_lifecycle && (
-        <IssueLifecycleView
+      <StatusBand show={show} />
+      <div data-testid="detail-judgment" className="detail-judgment">
+        <Waiting
+          show={show}
           agentName={agentName}
-          status={show.requirement.issue_lifecycle}
-          onChanged={reload}
+          workspacePath={workspacePath}
+          reload={reload}
         />
-      )}
-      {show.requirement !== null ? (
-        <RequirementSection
-          requirement={show.requirement}
-          agentName={agentName}
-        />
+        {/* 後続の判断操作はこの判断領域に配置する。 */}
+      </div>
+      {show.challenge.description.trim() ||
+      show.stages.figure?.trim() ||
+      show.requirement ||
+      show.source_binding ||
+      show.source_children.length ||
+      show.issue_lifecycle ? (
+        <section
+          className="detail-section"
+          aria-label={BACKGROUND_HEADING}
+          data-testid="detail-background"
+        >
+          <h3>{BACKGROUND_HEADING}</h3>
+          {show.challenge.description.trim() && (
+            <div data-testid="detail-description">
+              <Body text={show.challenge.description} />
+            </div>
+          )}
+          <FigureView
+            figure={show.stages.figure?.trim() ? show.stages.figure : null}
+          />
+          {show.requirement && (
+            <RequirementSection
+              requirement={show.requirement}
+              agentName={agentName}
+            />
+          )}
+          <SourceInfo show={show} />
+          <SourceChildren show={show} />
+          {show.issue_lifecycle && (
+            <IssueLifecycleView
+              agentName={agentName}
+              status={show.issue_lifecycle}
+              onChanged={reload}
+            />
+          )}
+          {show.requirement?.issue_lifecycle && (
+            <IssueLifecycleView
+              agentName={agentName}
+              status={show.requirement.issue_lifecycle}
+              onChanged={reload}
+            />
+          )}
+        </section>
       ) : null}
-      {/* 下書きづくりの保留の所があるときは、そちらに出す（画面に 1 つだけ） */}
       {canOpenSpec(show.challenge) && !showsSpecDraftHold(show) ? (
         <SpecDocument
           key={specDocumentKey(agentName, show.challenge)}
@@ -105,42 +125,13 @@ export function ChallengeDetail({
           challengeId={id}
         />
       ) : null}
-      <ChatSessions
-        agentName={agentName}
-        sessions={show.challenge.chat_sessions}
-      />
-      <Waiting
+      <TreeView show={show} agentName={agentName} titleOf={titleOf} />
+      <DetailStages show={show} agentName={agentName} />
+      <PlanView
+        key={`${agentName}/${id}`}
         show={show}
-        agentName={agentName}
-        workspacePath={workspacePath}
-        reload={reload}
+        focusPlan={view === "plan"}
       />
-      <ConflictFixesView
-        fixes={show.conflict_fixes}
-        heading="h3"
-        titleOfTask={(tid) => show.tasks.find((t) => t.id === tid)?.title}
-        showAt
-      />
-      <Additions show={show} />
-      <SupervisorRecords show={show} agentName={agentName} />
-      <nav aria-label="課題の詳細の切り替え" className="detail-switch">
-        {CHALLENGE_VIEWS.map((v) => (
-          <a
-            key={v}
-            href={hrefOf({ kind: "challenge", name: agentName, id, view: v })}
-            aria-current={v === view ? "page" : undefined}
-          >
-            {VIEW_LABELS[v]}
-          </a>
-        ))}
-      </nav>
-      {view === "tree" ? (
-        <TreeView show={show} agentName={agentName} titleOf={titleOf} />
-      ) : null}
-      {view === "plan" ? <PlanView key={id} show={show} /> : null}
-      {view === "history" ? (
-        <History key={id} live={live} agentName={agentName} show={show} />
-      ) : null}
     </article>
   );
 }

@@ -18,6 +18,7 @@ import type {
 } from "../api/types.gen.ts";
 import { createMockApi } from "../mock/api.ts";
 import { MockStore } from "../mock/store.ts";
+import { setMermaidLoader } from "../parts/loadMermaid.ts";
 import { FakeEventSource } from "../testing/fakes.ts";
 
 // 対話の欄（S4d-1 #1002）。偽のデータ（web/src/mock）の上で、欄の振る舞いを受入基準ごとに確かめる。
@@ -53,6 +54,10 @@ const chatOf = (o: Partial<ChatResponse> = {}): ChatResponse => ({
 });
 
 beforeEach(() => {
+  setMermaidLoader(async () => ({
+    initialize: () => {},
+    render: async () => ({ svg: "<svg></svg>" }),
+  }));
   chatBody = chatOf();
   calls.length = 0;
   sendError = null;
@@ -95,6 +100,7 @@ beforeEach(() => {
   setApi(api);
 });
 afterEach(() => {
+  setMermaidLoader();
   window.location.hash = "";
   resetApi();
   vi.unstubAllGlobals();
@@ -129,7 +135,7 @@ const ROUTES: [string, string][] = [
   ["フォローアップ", "#/a/alpha/followups"],
   ["サイクル", "#/a/alpha/cycle"],
   ["課題の詳細", "#/a/alpha/challenges/C-3"],
-  ["経緯", "#/a/alpha/challenges/C-3/history"],
+  ["旧 history URL", "#/a/alpha/challenges/C-3/history"],
   ["計画の本文", "#/a/alpha/challenges/C-3/plan"],
   ["計画の承認", "#/a/alpha/challenges/C-3/approve-plan"],
   ["完了確認", "#/a/alpha/challenges/C-7/approve-completion"],
@@ -192,15 +198,15 @@ it("AC-6: 課題もタスクも開いていない画面では、「いま見て�
   expect(screen.queryByText(/いま見ているもの/)).toBeNull();
 });
 
-it("AC-7/8: 「この課題について相談する」で、たたんでいた欄が開き、入力にフォーカスが移る", async () => {
+it("課題詳細でも対話の欄を独立して開閉できる", async () => {
   await open("#/a/alpha/challenges/C-3");
   fireEvent.click(panel().getByRole("button", { name: "対話の欄をたたむ" }));
   expect(screen.queryByLabelText("オーケストレーターへの文")).toBeNull();
-  fireEvent.click(
-    await screen.findByRole("button", { name: "この課題について相談する" }),
-  );
+  expect(
+    screen.queryByRole("button", { name: "この課題について相談する" }),
+  ).toBeNull();
+  fireEvent.click(panel().getByRole("button", { name: "対話の欄を開く" }));
   await waitFor(() => expect(input()).toBeInTheDocument());
-  expect(input()).toHaveFocus();
 });
 
 it("AC-9: やりとりが 0 件の会話では、「オーケストレーターに、相談や指示を書けます。」が出る", async () => {
@@ -328,6 +334,40 @@ it("AC-59: 「新しい会話」を押すと、chat/new が呼ばれ、欄のや
   fireEvent.click(panel().getByRole("button", { name: "新しい会話" }));
   await waitFor(() => expect(calls).toEqual(["new"]));
   expect(await panel().findByText(/相談や指示/)).toBeInTheDocument();
+  expect(panel().queryByText("前")).toBeNull();
+});
+
+it("入力欄の先頭の「/」でコマンドの候補（/clear だけ）が出て、選ぶと入力欄に入る", async () => {
+  await open();
+  fireEvent.change(input(), { target: { value: "/" } });
+  const list = await panel().findByRole("list", { name: "コマンドの候補" });
+  const options = within(list).getAllByRole("button");
+  expect(options).toHaveLength(1);
+  expect(options[0]).toHaveTextContent("/clear");
+  expect(options[0]).toHaveTextContent("会話を消して新しく始める");
+  expect(panel().queryByText("/compact")).toBeNull();
+  fireEvent.click(options[0] as HTMLElement);
+  expect(input()).toHaveValue("/clear");
+  expect(panel().queryByRole("list", { name: "コマンドの候補" })).toBeNull();
+});
+
+it("先頭が「/」でない文や、文の途中の「/」では候補を出さない", async () => {
+  await open();
+  fireEvent.change(input(), { target: { value: "a /" } });
+  expect(panel().queryByRole("list", { name: "コマンドの候補" })).toBeNull();
+  fireEvent.change(input(), { target: { value: "/xyz" } });
+  expect(panel().queryByRole("list", { name: "コマンドの候補" })).toBeNull();
+});
+
+it("「/clear」を送ると発言としては送らず、chat/new が呼ばれて入力欄が空になる", async () => {
+  chatBody = chatOf({ messages: [msg({ id: 1, role: "owner", body: "前" })] });
+  await open();
+  await panel().findByText("前");
+  fireEvent.change(input(), { target: { value: "/clear" } });
+  fireEvent.click(panel().getByRole("button", { name: "送る" }));
+  await waitFor(() => expect(calls).toEqual(["new"]));
+  expect(sendBodies).toHaveLength(0);
+  await waitFor(() => expect(input()).toHaveValue(""));
   expect(panel().queryByText("前")).toBeNull();
 });
 

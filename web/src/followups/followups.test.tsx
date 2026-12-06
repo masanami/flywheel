@@ -46,6 +46,7 @@ const card = (id: string, title: string, label: string): ChallengeCard => ({
   created_at: "2026-11-01T00:00:00Z",
   description: "",
   done_criteria: "",
+  goals: [],
   headline: null,
   id,
   priority: null,

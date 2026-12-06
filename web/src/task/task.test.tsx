@@ -188,6 +188,7 @@ function show(o: Over = {}): ShowCardResponse {
     conflict_fixes: [],
     direct_completions: [],
     followups: [],
+    goals: [],
     holds: o.holds ?? [],
     observation_groups: o.observation_groups ?? [],
     operations: [],

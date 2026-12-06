@@ -25,18 +25,8 @@ import type { DepSeed } from "../deps.ts";
 
 export interface Flags {
   running?: boolean;
-  // 課題の仕事の状態の偽の材料（本物の区分・ステップは core が返す）。
-  progress?: Partial<
-    Pick<
-      Progress,
-      | "stop_reason"
-      | "resume_at"
-      | "queued_reason"
-      | "step"
-      | "tasks_done"
-      | "tasks_total"
-    >
-  >;
+  // 課題の仕事の状態の偽の材料（本物の区分・ステップは core が返す）。区分は mockProgress が決める。
+  progress?: Partial<Progress>;
   unresponsive?: boolean;
   waitingCi?: { checks: string; pr_url: string };
   budget?: BudgetExhausted;

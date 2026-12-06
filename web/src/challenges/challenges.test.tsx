@@ -116,12 +116,15 @@ it("AC-181 #807: 枠の題名は、その課題の詳細へのリンクである
   expect(link).toHaveAttribute("href", "#/a/alpha/challenges/C-9");
 });
 
-it("AC-182 #807: 枠に、その課題の status_label が出る", async () => {
+it("区分を取得できない枠に status_label を代替表示しない", async () => {
   await open({
     challenges: [challenge("C-1", { status_label: "検証の途中" })],
   });
   const f = (await screen.findAllByTestId("challenge-frame"))[0] as HTMLElement;
-  expect(within(f).getByText("検証の途中")).toBeInTheDocument();
+  expect(within(f).queryByText("検証の途中")).toBeNull();
+  expect(within(f).getByTestId("progress-category")).toHaveTextContent(
+    "区分を確認できません",
+  );
 });
 
 it("AC-183 #807: tasks が 3 件の課題の枠の中に、タスクの箱が 3 つ出る", async () => {

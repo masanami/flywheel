@@ -213,6 +213,16 @@ var allCommandSuccessCases = map[string]commandSuccessCase{
 		runJSON(t, ws, "goal", "add", "--relayed", "--session", "s", "--quote", "q", "--statement", "目標")
 		return []string{"goal", "withdraw", "G-1", "--reason", "r"}
 	}},
+	"goal link": {needsTTY: true, setup: func(t *testing.T, ws string) []string {
+		runJSON(t, ws, "goal", "add", "--relayed", "--session", "s", "--quote", "q", "--statement", "目標")
+		return []string{"goal", "link", createForCase(t, ws), "G-1"}
+	}},
+	"goal unlink": {needsTTY: true, setup: func(t *testing.T, ws string) []string {
+		runJSON(t, ws, "goal", "add", "--relayed", "--session", "s", "--quote", "q", "--statement", "目標")
+		id := createForCase(t, ws)
+		runJSON(t, ws, "goal", "link", id, "G-1", "--relayed", "--session", "s", "--quote", "q")
+		return []string{"goal", "unlink", id, "G-1"}
+	}},
 	"followup list": {setup: func(t *testing.T, ws string) []string {
 		coretest.InsertFollowup(t, ws, coretest.FollowupRow{ChallengeID: challengeIDToInternalID(t, createForCase(t, ws)), Title: "f", Detail: "d"})
 		return []string{"followup", "list", "--status", "all"}

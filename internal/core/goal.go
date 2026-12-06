@@ -124,6 +124,10 @@ func scanGoal(r interface{ Scan(...any) error }) (*Goal, error) {
 	if err := r.Scan(&id, &statement, &due, &status, &reason, &createdAtStr, &updatedAtStr, &withdrawnStr); err != nil {
 		return nil, err
 	}
+	return goalFromColumns(id, statement, status, due, reason, createdAtStr, updatedAtStr, withdrawnStr)
+}
+
+func goalFromColumns(id int64, statement, status string, due, reason sql.NullString, createdAtStr, updatedAtStr string, withdrawnStr sql.NullString) (*Goal, error) {
 	createdAt, err := parseTimestamp(createdAtStr)
 	if err != nil {
 		return nil, err

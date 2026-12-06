@@ -50,3 +50,24 @@ func FromGoalList(gs []core.Goal) GoalListResponse {
 	}
 	return GoalListResponse{Goals: out}
 }
+
+// ChallengeGoalResponse は `goal attach`・`goal detach` の成功の形（付けた・外したつながり）。
+type ChallengeGoalResponse struct {
+	Attached    bool   `json:"attached"`
+	ChallengeID string `json:"challenge_id"`
+	GoalID      string `json:"goal_id"`
+}
+
+// FromChallengeGoalResponse は付ける（attached=true）・外す（false）の結果を変換する。
+func FromChallengeGoalResponse(challengeID, goalID string, attached bool) ChallengeGoalResponse {
+	return ChallengeGoalResponse{Attached: attached, ChallengeID: challengeID, GoalID: goalID}
+}
+
+// FromGoals は目標の一覧を変換する（空でも `[]`。課題の goals の欄が使う）。
+func FromGoals(gs []core.Goal) []Goal {
+	out := make([]Goal, 0, len(gs))
+	for _, g := range gs {
+		out = append(out, FromGoal(g))
+	}
+	return out
+}

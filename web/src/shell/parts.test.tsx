@@ -157,7 +157,6 @@ it("#803: ハッシュの読み書きが往復し、解釈できないハッシ�
   for (const r of [
     { kind: "agent", name: "a b", screen: "cycle" },
     { kind: "challenge", name: "alpha", id: "C-1", view: "tree" },
-    { kind: "challenge", name: "alpha", id: "C-1", view: "history" },
     { kind: "challenge", name: "alpha", id: "C-1", view: "plan" },
     { kind: "approve_plan", name: "alpha", id: "C-1" },
     { kind: "task", name: "alpha", id: "C-1", taskId: "T-1/x" },
@@ -326,9 +325,12 @@ it("#803: URL の形は仕様の表の文字列そのもの（approve-plan・his
   expect(h({ kind: "challenge", name: "alpha", id: "C-1", view: "tree" })).toBe(
     "#/a/alpha/challenges/C-1",
   );
-  expect(
-    h({ kind: "challenge", name: "alpha", id: "C-1", view: "history" }),
-  ).toBe("#/a/alpha/challenges/C-1/history");
+  expect(parseHash("#/a/alpha/challenges/C-1/history")).toEqual({
+    kind: "challenge",
+    name: "alpha",
+    id: "C-1",
+    view: "tree",
+  });
   expect(h({ kind: "challenge", name: "alpha", id: "C-1", view: "plan" })).toBe(
     "#/a/alpha/challenges/C-1/plan",
   );

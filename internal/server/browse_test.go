@@ -34,6 +34,12 @@ func cliJSON(t *testing.T, ws string, args ...string) string {
 	return stdout.String()
 }
 
+// cliRelayed は対話で受けた記録（--relayed）として本人確認つきのコマンドを実行する。
+func cliRelayed(t *testing.T, ws string, args ...string) {
+	t.Helper()
+	cliJSON(t, ws, append(args, "--relayed", "--session", "s", "--quote", "q")...)
+}
+
 func apiGet(t *testing.T, port int, path string) (int, string) {
 	t.Helper()
 	return getPath(t, port, path, fmt.Sprintf("127.0.0.1:%d", port), "")
@@ -89,6 +95,50 @@ func browseWorkspace(t *testing.T) string {
 	return ws
 }
 
+// 課題に付けた目標は、一覧（各課題の goals）と詳細（goals）の API で読める。目標の無い課題は空の配列。取り下げた目標のつながりも読める。
+func TestBrowseAPI_ChallengeGoals(t *testing.T) {
+	ws := browseWorkspace(t)
+	for _, a := range [][]string{
+		{"goal", "add", "--statement", "依存を減らす"},
+		{"goal", "add", "--statement", "やめる目標"},
+		{"goal", "link", "C-1", "G-1"},
+		{"goal", "link", "C-1", "G-2"},
+		{"goal", "withdraw", "G-2", "--reason", "方針が変わった"},
+	} {
+		cliRelayed(t, ws, a...)
+	}
+	_, port := startFleetServer(t, core.FleetWorkspace{Name: "w", Path: ws})
+	goalIDs := func(v any) []string {
+		out := []string{}
+		for _, g := range v.([]any) {
+			out = append(out, g.(map[string]any)["id"].(string))
+		}
+		return out
+	}
+	m := mustJSON(t, port, "/api/v1/workspaces/w/challenges")
+	list := m["challenges"].([]any)
+	if got := goalIDs(list[0].(map[string]any)["goals"]); !reflect.DeepEqual(got, []string{"G-1", "G-2"}) {
+		t.Errorf("list C-1 goals = %v", got)
+	}
+	if got := goalIDs(list[1].(map[string]any)["goals"]); len(got) != 0 {
+		t.Errorf("list C-2 goals = %v, want []", got)
+	}
+	d := mustJSON(t, port, "/api/v1/workspaces/w/challenges/C-1")
+	gs := d["goals"].([]any)
+	if got := goalIDs(gs); !reflect.DeepEqual(got, []string{"G-1", "G-2"}) {
+		t.Fatalf("show goals = %v", got)
+	}
+	if g := gs[0].(map[string]any); g["statement"] != "依存を減らす" || g["status"] != "active" {
+		t.Errorf("goal 1 = %v", g)
+	}
+	if g := gs[1].(map[string]any); g["status"] != "withdrawn" || g["withdraw_reason"] != "方針が変わった" {
+		t.Errorf("goal 2 = %v", g)
+	}
+	if got := goalIDs(mustJSON(t, port, "/api/v1/workspaces/w/challenges/C-2")["goals"]); len(got) != 0 {
+		t.Errorf("show C-2 goals = %v, want []", got)
+	}
+}
+
 func TestBrowseAPI_EqualsCLI(t *testing.T) {
 	ws := browseWorkspace(t)
 	_, port := startFleetServer(t, core.FleetWorkspace{Name: "w", Path: ws})
@@ -101,6 +151,7 @@ func TestBrowseAPI_EqualsCLI(t *testing.T) {
 	m := decodeMap(t, body)
 	for _, e := range m["challenges"].([]any) {
 		delete(e.(map[string]any), "card")
+		delete(e.(map[string]any), "goals") // API 専用（CLI の list には無い。課題の目標は CLI では show で読む）
 	}
 	b, _ := json.Marshal(m)
 	sameJSON(t, string(b), cliJSON(t, ws, "list"))

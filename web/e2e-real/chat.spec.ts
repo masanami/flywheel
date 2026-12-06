@@ -99,6 +99,31 @@ test("#1289: 2 通目は同じプロセスへ送られ、「新しい会話」�
   await idle(page);
 });
 
+test("#1562: 入力欄の「/」で候補が出て、/clear を送ると発言とせず新しい会話が始まる", async ({
+  page,
+}) => {
+  const panel = await openFresh(page);
+  await send(page, "消す前の会話");
+  const first = await engineLine(page, 0);
+  await idle(page);
+  const box = panel.getByRole("textbox", { name: "オーケストレーターへの文" });
+  await box.fill("/");
+  const candidates = panel.getByRole("list", { name: "コマンドの候補" });
+  await expect(candidates).toContainText("/clear");
+  await expect(candidates).not.toContainText("/compact");
+  await candidates.getByRole("button", { name: /\/clear/ }).click();
+  await expect(box).toHaveValue("/clear");
+  await panel.getByRole("button", { name: "送る" }).click();
+  await expect(panel.getByTestId("chat-message-owner")).toHaveCount(0);
+  await expect(box).toHaveValue("");
+  await expect.poll(() => alive(pidOf(first.start, "pid"))).toBe(false);
+  await send(page, "消した後");
+  const next = await engineLine(page, 0);
+  expect(next).toMatchObject({ mode: "--session-id", received: 1 });
+  expect(next.start).toBeGreaterThan(first.start);
+  await idle(page);
+});
+
 test("#1289: 「止める」はプロセスと子を終わらせて出た文を残し、次の発言は続きで起動する", async ({
   page,
 }) => {
