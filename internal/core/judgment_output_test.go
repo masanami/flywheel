@@ -141,7 +141,7 @@ func TestAllJudgmentOutputClosedValues_ContainsEveryEnum(t *testing.T) {
 	t.Parallel()
 	got := AllJudgmentOutputClosedValues()
 	mustContain := []string{
-		"P0", "P1", "P2",
+		"P0", "P1", "P2", "P3", "P4",
 		"mine", "not_mine", "uncertain", "plan", "S", "M", "L",
 		"answer", "escalate", "met", "not_met",
 		"completed", "questions", "blocked",

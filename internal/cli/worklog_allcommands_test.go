@@ -42,13 +42,14 @@ import (
 
 // worklogReadOnlyCommands は変更系でないコマンド（上の判定基準）。
 var worklogReadOnlyCommands = map[string]bool{
-	"init":    true,
-	"show":    true,
-	"list":    true,
-	"status":  true,
-	"version": true,
-	"update":  true,
-	"log":     true,
+	"goal list": true,
+	"init":      true,
+	"show":      true,
+	"list":      true,
+	"status":    true,
+	"version":   true,
+	"update":    true,
+	"log":       true,
 	// followup list（S2b）は読み取りだけ。
 	"followup list": true,
 	// runs（#81）は run・cycle・lock 表しか読み書きせず、それらの書き込みは
@@ -249,6 +250,36 @@ var worklogCases = []worklogCase{
 				{"challenge", "C-2", "create", nil, map[string]any{"title": "f", "description": "d", "done_criteria": "", "urgency": nil, "reporter": actor, "status": "unclassified", "origin": "followup", "followup_of": "C-1"}},
 				{"followup", "F-1", "followup_promote", map[string]any{"promoted_challenge_id": nil}, map[string]any{"promoted_challenge_id": "C-2"}},
 			}
+		},
+	},
+	{
+		name: "goal add", command: "goal add",
+		setup: func(*testing.T, string) []string {
+			return []string{"goal", "add", "--statement", "目標", "--due", "2027-03-31"}
+		},
+		want: func(string) []wantActivity {
+			return []wantActivity{{"goal", "G-1", "goal_add", nil,
+				map[string]any{"statement": "目標", "due_date": "2027-03-31", "status": "active"}}}
+		},
+	},
+	{
+		name: "goal edit", command: "goal edit",
+		setup: func(t *testing.T, ws string) []string {
+			runJSON(t, ws, "goal", "add", "--statement", "目標", "--relayed", "--session", "s", "--quote", "q")
+			return []string{"goal", "edit", "G-1", "--statement", "直した"}
+		},
+		want: func(string) []wantActivity {
+			return []wantActivity{{"goal", "G-1", "goal_edit", map[string]any{"statement": "目標"}, map[string]any{"statement": "直した"}}}
+		},
+	},
+	{
+		name: "goal withdraw", command: "goal withdraw",
+		setup: func(t *testing.T, ws string) []string {
+			runJSON(t, ws, "goal", "add", "--statement", "目標", "--relayed", "--session", "s", "--quote", "q")
+			return []string{"goal", "withdraw", "G-1", "--reason", "r"}
+		},
+		want: func(string) []wantActivity {
+			return []wantActivity{{"goal", "G-1", "goal_withdraw", map[string]any{"status": "active"}, map[string]any{"status": "withdrawn", "reason": "r"}}}
 		},
 	},
 	{
@@ -789,7 +820,7 @@ func runCommandForWorklog(t *testing.T, command string, args []string, ws string
 	t.Helper()
 	full := append(append([]string{}, args...), "--workspace", ws, "--json")
 	if allCommandSuccessCases[command].needsTTY {
-		target := args[len(strings.Fields(command))]
+		target := confirmTargetFor(command, args)
 		code, pty, stdout, stderr := runConfirmedChild(t, full, target)
 		if code != 0 {
 			t.Fatalf("args=%v exit=%d, want 0 (stdout=%q stderr=%q pty=%q)", args, code, stdout, stderr, pty)

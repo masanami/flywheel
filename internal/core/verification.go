@@ -126,6 +126,9 @@ const (
 	actionOperationReject       attestedAction = "operation_reject"
 	actionFollowupDrop          attestedAction = "followup_drop"
 	actionFollowupPromote       attestedAction = "followup_promote"
+	actionGoalAdd               attestedAction = "goal_add"
+	actionGoalEdit              attestedAction = "goal_edit"
+	actionGoalWithdraw          attestedAction = "goal_withdraw"
 )
 
 // actionForTransition は本人確認つきの遷移（遷移表の RequiresVerification）の

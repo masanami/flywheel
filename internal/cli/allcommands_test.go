@@ -198,6 +198,21 @@ var allCommandSuccessCases = map[string]commandSuccessCase{
 	"log": {setup: func(t *testing.T, ws string) []string {
 		return []string{"log", createForCase(t, ws)}
 	}},
+	"goal list": {setup: func(t *testing.T, ws string) []string {
+		runJSON(t, ws, "goal", "add", "--relayed", "--session", "s", "--quote", "q", "--statement", "目標")
+		return []string{"goal", "list", "--status", "all"}
+	}},
+	"goal add": {needsTTY: true, setup: func(_ *testing.T, _ string) []string {
+		return []string{"goal", "add", "--statement", "目標"}
+	}},
+	"goal edit": {needsTTY: true, setup: func(t *testing.T, ws string) []string {
+		runJSON(t, ws, "goal", "add", "--relayed", "--session", "s", "--quote", "q", "--statement", "目標")
+		return []string{"goal", "edit", "G-1", "--statement", "直した目標"}
+	}},
+	"goal withdraw": {needsTTY: true, setup: func(t *testing.T, ws string) []string {
+		runJSON(t, ws, "goal", "add", "--relayed", "--session", "s", "--quote", "q", "--statement", "目標")
+		return []string{"goal", "withdraw", "G-1", "--reason", "r"}
+	}},
 	"followup list": {setup: func(t *testing.T, ws string) []string {
 		coretest.InsertFollowup(t, ws, coretest.FollowupRow{ChallengeID: challengeIDToInternalID(t, createForCase(t, ws)), Title: "f", Detail: "d"})
 		return []string{"followup", "list", "--status", "all"}
@@ -428,6 +443,15 @@ func requireJSONErrorEnvelope(t *testing.T, args []string, wantExit int, wantCod
 	}
 }
 
+// confirmTargetFor は本人確認つきコマンドの成功経路で打ち込む確認の文字列。多くは引数列の len(Path) 番目の ID で、
+// 足す時点で ID が無い goal add だけは、固定の対象（core.GoalAddAttestationTarget）を打つ。
+func confirmTargetFor(name string, args []string) string {
+	if name == "goal add" {
+		return "goal"
+	}
+	return args[len(strings.Fields(name))]
+}
+
 // AC-72: 全コマンドの成功時、--json は標準出力に JSON 1 文書を書き、標準エラーは空。
 // あわせて、実際の出力が公開 JSON の契約と一致することを検査する（json_contract_test.go）。
 func TestAllCommands_JSONSuccessWritesSingleDocumentToStdout(t *testing.T) {
@@ -447,7 +471,7 @@ func TestAllCommands_JSONSuccessWritesSingleDocumentToStdout(t *testing.T) {
 			var code int
 			var stdout, stderr string
 			if tc.needsTTY {
-				id := args[len(strings.Fields(name))]
+				id := confirmTargetFor(name, args)
 				code, _, stdout, stderr = runConfirmedChild(t, args, id)
 			} else {
 				var out, errOut bytes.Buffer
@@ -570,6 +594,9 @@ var runLevelUsageErrorCases = [][]string{
 	{"op", "exec", "OP-1", "--challenge", "C-1"},                              // --challenge と <OP-ID> の同時指定
 	{"show", "OP-1", "--plan"},                                                // --plan は課題の ID だけで使える
 	{"followup", "done", "F-1", "F-1", "--note", "n"},                         // 同じ ID を 2 度指定した（drop も同じ関数。S2b）
+	{"goal", "list", "--status", "bogus"},                                     // --status が active・withdrawn・all のいずれでもない
+	{"goal", "edit", "G-1"},                                                   // 直す項目が 1 つも無い
+	{"goal", "edit", "G-1", "--due", "2027-01-01", "--clear-due"},             // --due と --clear-due の同時指定
 	{"followup", "list", "--status", "bogus"},                                 // --status が open・done・dropped・all のいずれでもない（S2b）
 	{"plan", "C-1", "--file", "/nonexistent/flywheel-plan.txt"},               // --file が読めない
 	{"verify", "C-1", "--result", "met", "--question", "q"},                   // met と --question の同時指定

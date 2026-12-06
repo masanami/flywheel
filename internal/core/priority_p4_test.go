@@ -3,14 +3,15 @@ package core
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 )
 
-// P3・P4 の優先度（#1572）: 並び順、P4 を自動で進めないこと、入力で P3・P4 を拒むこと。
+// P3・P4 の優先度（#1572）: 並び順、P4 を自動で進めないこと、入力で P3・P4 を受けること。
 
 func setPriorityForTest(t *testing.T, s *Store, id string, priority any) {
 	t.Helper()
@@ -36,24 +37,39 @@ func newClassifiedForTest(t *testing.T, s *Store, title string) string {
 	return ch.ID
 }
 
-func TestPriority_ClassifyAndJ1RejectP3AndP4(t *testing.T) {
+func TestPriority_ClassifyAndJ1AcceptP3AndP4_RejectP5(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
-	ch, err := s.CreateChallenge(context.Background(), ChannelCLI, CreateInput{Title: "t"})
+	ctx := context.Background()
+	ch, err := s.CreateChallenge(ctx, ChannelCLI, CreateInput{Title: "t"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.ClassifyChallenge(ctx, ChannelCLI, ch.ID, ClassifyInput{Priority: "P5"}); err == nil {
+		t.Errorf("ClassifyChallenge(P5) succeeded, want ErrValidation")
+	}
+	if _, ok := validateJ1Output([]byte(`{"verdict":"mine","fits_one_slice":true,"priority":"P5","size":"S","reason":"r","headline":"h","context":"c"}`)); ok {
+		t.Errorf("validateJ1Output accepted priority P5")
+	}
 	for _, p := range []string{"P3", "P4"} {
-		if _, err := s.ClassifyChallenge(context.Background(), ChannelCLI, ch.ID, ClassifyInput{Priority: p}); err == nil {
-			t.Errorf("ClassifyChallenge(%s) succeeded, want ErrValidation", p)
-		}
-		out := fmt.Sprintf(`{"verdict":"mine","fits_one_slice":true,"priority":%q,"size":"S","reason":"r"}`, p)
-		if _, ok := validateJ1Output([]byte(out)); ok {
-			t.Errorf("validateJ1Output accepted priority %s", p)
+		out := fmt.Sprintf(`{"verdict":"mine","fits_one_slice":true,"priority":%q,"size":"S","reason":"r","headline":"h","context":"c"}`, p)
+		if _, ok := validateJ1Output([]byte(out)); !ok {
+			t.Errorf("validateJ1Output rejected priority %s", p)
 		}
 	}
-	if got := string(j1OutputSchema()); strings.Contains(got, "P3") || strings.Contains(got, "P4") {
-		t.Errorf("J1 schema offers P3/P4: %s", got)
+	var schema struct {
+		Properties struct {
+			Priority struct {
+				Enum []any `json:"enum"`
+			} `json:"priority"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(j1OutputSchema(), &schema); err != nil {
+		t.Fatal(err)
+	}
+	want := []any{"P0", "P1", "P2", "P3", "P4", nil}
+	if !reflect.DeepEqual(schema.Properties.Priority.Enum, want) {
+		t.Errorf("J1 schema priority enum = %v, want %v", schema.Properties.Priority.Enum, want)
 	}
 }
 

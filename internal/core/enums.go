@@ -15,8 +15,7 @@ import "strings"
 // Priority は課題の優先度（`classify --priority` の閉集合）。
 type Priority string
 
-// Priority の値。P0〜P2 が入力（classify --priority・J1）で受理する値で、
-// P3・P4 はストアに持てる値だが、入力は後続の課題（#1573）が開くまで拒む。
+// Priority の値（P0〜P4）。入力（classify --priority・J1）で受理する値も同じ。
 const (
 	PriorityP0 Priority = "P0"
 	PriorityP1 Priority = "P1"
@@ -28,8 +27,8 @@ const (
 )
 
 // acceptedPriorityValues は入力で受理する優先度（ParsePriority・J1 の出力スキーマ・禁止語の生成元）。
-// ストアに持てる値（P0〜P4）より狭い。P3・P4 を入力で開くときはこの定義だけを広げる。
-var acceptedPriorityValues = []Priority{PriorityP0, PriorityP1, PriorityP2}
+// 入力で受理する値とストアに持てる値は同じ（P0〜P4）。受ける値を変えるときはこの定義だけを変える。
+var acceptedPriorityValues = []Priority{PriorityP0, PriorityP1, PriorityP2, PriorityP3, PriorityP4}
 
 // priorityStopsAuto は p の課題を、サイクルの計画・委譲と個別の自動の操作（ID を省いた plan --auto・run）が
 // 進めないか（P4）。ID を指定した操作（オーナーの直接の指示）には当てない。
@@ -38,7 +37,7 @@ func priorityStopsAuto(p *Priority) bool {
 }
 
 // ParsePriority は s を入力の優先度として解釈する。前後の空白を除いた完全一致のみ受理し、
-// 受理するのは acceptedPriorityValues（P0〜P2）だけ。
+// 受理するのは acceptedPriorityValues（P0〜P4）だけ。
 func ParsePriority(s string) (Priority, bool) {
 	trimmed := strings.TrimSpace(s)
 	for _, v := range acceptedPriorityValues {
@@ -643,3 +642,10 @@ func ParseTaskStatus(s string) (TaskStatus, bool) {
 	}
 	return "", false
 }
+
+// 作業ログ（entity=goal）の action。目標を足した・直した・取り下げた記録。
+const (
+	ActivityActionGoalAdd      = "goal_add"
+	ActivityActionGoalEdit     = "goal_edit"
+	ActivityActionGoalWithdraw = "goal_withdraw"
+)

@@ -111,6 +111,15 @@ async function open(hash = "#/a/alpha/now") {
 }
 const panel = () => within(screen.getByTestId("chat-panel"));
 const input = () => screen.getByLabelText("オーケストレーターへの文");
+// 会話の一覧・新しい会話・費用は見出しの ☰ のメニューの中。契約の利用枠は「使用量」の中。
+const openMenu = () => {
+  if (!panel().queryByRole("toolbar", { name: "対話のメニュー" }))
+    fireEvent.click(panel().getByRole("button", { name: "メニュー" }));
+};
+const openUsage = () => {
+  if (panel().getByRole("button", { name: "使用量" }).ariaExpanded !== "true")
+    fireEvent.click(panel().getByRole("button", { name: "使用量" }));
+};
 
 // AC-1: 共通の枠を使う画面のルートのそれぞれで、欄の要素が描かれる。
 const ROUTES: [string, string][] = [
@@ -130,7 +139,9 @@ const ROUTES: [string, string][] = [
 for (const [name, hash] of ROUTES) {
   it(`AC-1: ${name}（${hash}）で、対話の欄の要素が描かれる`, async () => {
     await open(hash);
-    expect(panel().getByRole("button", { name: "たたむ" })).toBeInTheDocument();
+    expect(
+      panel().getByRole("button", { name: "対話の欄をたたむ" }),
+    ).toBeInTheDocument();
     expect(input()).toBeInTheDocument();
     expect(panel().getByRole("button", { name: "送る" })).toBeInTheDocument();
   });
@@ -138,7 +149,7 @@ for (const [name, hash] of ROUTES) {
 
 it("AC-2: たたんだ状態で見えるのは、開く操作だけ", async () => {
   await open();
-  fireEvent.click(panel().getByRole("button", { name: "たたむ" }));
+  fireEvent.click(panel().getByRole("button", { name: "対話の欄をたたむ" }));
   const p = within(screen.getByTestId("chat-panel"));
   expect(p.getAllByRole("button").map((b) => b.textContent)).toEqual([
     "対話の欄を開く",
@@ -149,7 +160,7 @@ it("AC-2: たたんだ状態で見えるのは、開く操作だけ", async () =
 
 it("AC-3: たたんで別の画面へ移ると、たたんだままになっている", async () => {
   await open();
-  fireEvent.click(panel().getByRole("button", { name: "たたむ" }));
+  fireEvent.click(panel().getByRole("button", { name: "対話の欄をたたむ" }));
   act(() => {
     window.location.hash = "#/a/alpha/challenges";
     window.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -183,7 +194,7 @@ it("AC-6: 課題もタスクも開いていない画面では、「いま見て�
 
 it("AC-7/8: 「この課題について相談する」で、たたんでいた欄が開き、入力にフォーカスが移る", async () => {
   await open("#/a/alpha/challenges/C-3");
-  fireEvent.click(panel().getByRole("button", { name: "たたむ" }));
+  fireEvent.click(panel().getByRole("button", { name: "対話の欄をたたむ" }));
   expect(screen.queryByLabelText("オーケストレーターへの文")).toBeNull();
   fireEvent.click(
     await screen.findByRole("button", { name: "この課題について相談する" }),
@@ -313,6 +324,7 @@ it("AC-59: 「新しい会話」を押すと、chat/new が呼ばれ、欄のや
   chatBody = chatOf({ messages: [msg({ id: 1, role: "owner", body: "前" })] });
   await open();
   await panel().findByText("前");
+  openMenu();
   fireEvent.click(panel().getByRole("button", { name: "新しい会話" }));
   await waitFor(() => expect(calls).toEqual(["new"]));
   expect(await panel().findByText(/相談や指示/)).toBeInTheDocument();
@@ -322,11 +334,13 @@ it("AC-59: 「新しい会話」を押すと、chat/new が呼ばれ、欄のや
 it("AC-154: その会話の費用が $0.42 の形で出る（小数 2 桁）", async () => {
   chatBody = chatOf({ cost_usd: 0.42, messages: [msg({ id: 1 })] });
   await open();
+  openMenu();
   expect(await screen.findByTestId("chat-cost")).toHaveTextContent("$0.42");
 });
 it("費用 0.4 は $0.40、0 は $0.00 と出る", async () => {
   chatBody = chatOf({ cost_usd: 0.4 });
   await open();
+  openMenu();
   expect(await screen.findByTestId("chat-cost")).toHaveTextContent("$0.40");
 });
 
@@ -417,6 +431,7 @@ it("送っている間に打ち足した文は、送信の成功で消えない"
   fireEvent.click(panel().getByRole("button", { name: "送る" }));
   fireEvent.change(input(), { target: { value: "最初の続き" } });
   await waitFor(() => expect(sendBodies).toHaveLength(1));
+  openMenu();
   await waitFor(() =>
     expect(panel().getByRole("button", { name: "新しい会話" })).toBeEnabled(),
   );
@@ -588,7 +603,7 @@ it("#1460: 応答中はショートカットでも次の文を送らない", asy
 it("#1460: 未送信文はエージェントごとに保持し、折りたたみや切り替えで失わない", async () => {
   await open();
   fireEvent.change(input(), { target: { value: "alpha の下書き" } });
-  fireEvent.click(panel().getByRole("button", { name: "たたむ" }));
+  fireEvent.click(panel().getByRole("button", { name: "対話の欄をたたむ" }));
   fireEvent.click(panel().getByRole("button", { name: "対話の欄を開く" }));
   expect(input()).toHaveValue("alpha の下書き");
   const go = async (name: string) => {
@@ -757,6 +772,7 @@ it("同じ会話の次の発言に選んだモデルと effort を添え、実�
     },
   ];
   await open();
+  openUsage();
   const model = panel().getByLabelText("対話モデル");
   await waitFor(() => expect(model).toBeEnabled());
   expect(
@@ -785,6 +801,7 @@ it("同じ会話の次の発言に選んだモデルと effort を添え、実�
 it("返事や確認の進行中にモデルと effort を変更できない", async () => {
   chatBody = chatOf({ session_id: "session1", state: "replying" });
   await open();
+  openUsage();
   await waitFor(() =>
     expect(panel().getByLabelText("対話モデル")).toBeDisabled(),
   );
@@ -797,6 +814,7 @@ it("送信済みの設定は別タブから更新された会話設定を上書�
     settings: { model: "", effort: "" },
   });
   await open();
+  openUsage();
   const model = panel().getByLabelText("対話モデル");
   await waitFor(() => expect(model).toBeEnabled());
   fireEvent.change(model, { target: { value: "sonnet" } });
@@ -819,4 +837,79 @@ it("送信済みの設定は別タブから更新された会話設定を上書�
   fireEvent.click(panel().getByRole("button", { name: "送る" }));
   await waitFor(() => expect(sendBodies).toHaveLength(2));
   expect(sendBodies[1]).toEqual({ text: "二通目" });
+});
+
+it("会話の一覧・新しい会話・費用・枠は常には出ず、☰ と「使用量」で開く。モデルと残量は常に見える", async () => {
+  chatBody = chatOf({
+    cost_usd: 0.42,
+    messages: [msg({ id: 1 })],
+    usage: {
+      model: "claude-opus-example",
+      effort: "low",
+      input_tokens: 25000,
+      context_window: 100000,
+      measured_at: new Date().toISOString(),
+    },
+  });
+  runtimeBody.rate_limits = [
+    {
+      kind: "session",
+      used_percent: 30,
+      resets_at: new Date(Date.now() + 60 * 60_000).toISOString(),
+    },
+  ];
+  await open();
+  await panel().findByTestId("chat-log");
+  expect(
+    panel().getByRole("heading", { name: "alpha との対話" }),
+  ).toBeVisible();
+  expect(panel().queryByRole("button", { name: "会話の一覧" })).toBeNull();
+  expect(panel().queryByRole("button", { name: "新しい会話" })).toBeNull();
+  expect(panel().queryByTestId("chat-cost")).toBeNull();
+  expect(panel().queryByText(/5時間/)).toBeNull();
+  expect(panel().getByLabelText("対話モデル")).toBeVisible();
+  expect(panel().getByLabelText("対話 effort")).toBeVisible();
+  expect(panel().getByText("会話のコンテキスト残量: 75%")).toBeVisible();
+  openMenu();
+  expect(panel().getByTestId("chat-cost")).toHaveTextContent("$0.42");
+  expect(panel().getByRole("button", { name: "会話の一覧" })).toBeVisible();
+  expect(panel().getByRole("button", { name: "新しい会話" })).toBeVisible();
+  openUsage();
+  const session = panel().getByText(/5時間: 70%.*に戻る/);
+  expect(session).toBeVisible();
+  // 戻る時刻は時刻・日付だけ（秒・年は出さない）
+  expect(session.textContent).not.toMatch(/\d{1,2}:\d{2}:\d{2}/);
+  expect(session.textContent).not.toMatch(/\d{4}/);
+  expect(panel().getByText("週間: 不明")).toBeVisible();
+});
+
+it("☰ のメニューは Escape・外側のクリック・たたむで閉じる", async () => {
+  await open();
+  await panel().findByTestId("chat-log");
+  const toggle = panel().getByRole("button", { name: "メニュー" });
+  openMenu();
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  // ☰ とメニューの中を押しても閉じない
+  fireEvent.pointerDown(toggle);
+  fireEvent.pointerDown(panel().getByRole("button", { name: "新しい会話" }));
+  expect(
+    panel().getByRole("toolbar", { name: "対話のメニュー" }),
+  ).toBeInTheDocument();
+  panel().getByRole("button", { name: "新しい会話" }).focus();
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(panel().queryByRole("toolbar", { name: "対話のメニュー" })).toBeNull();
+  expect(toggle).toHaveFocus();
+  // 入力欄で打っている途中の Escape は、メニューを閉じてもフォーカスを奪わない
+  openMenu();
+  input().focus();
+  fireEvent.keyDown(input(), { key: "Escape" });
+  expect(panel().queryByRole("toolbar", { name: "対話のメニュー" })).toBeNull();
+  expect(input()).toHaveFocus();
+  openMenu();
+  fireEvent.pointerDown(panel().getByTestId("chat-log"));
+  expect(panel().queryByRole("toolbar", { name: "対話のメニュー" })).toBeNull();
+  openMenu();
+  fireEvent.click(panel().getByRole("button", { name: "対話の欄をたたむ" }));
+  fireEvent.click(screen.getByRole("button", { name: "対話の欄を開く" }));
+  expect(panel().queryByRole("toolbar", { name: "対話のメニュー" })).toBeNull();
 });
