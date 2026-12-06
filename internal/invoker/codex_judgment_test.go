@@ -94,6 +94,7 @@ read -r finish
 	}
 	l := NewLauncherWithLookPath(func(string) (string, error) { return bin, nil })
 	in := baseLaunchInput(t, dir)
+	in.TimeoutSec = 60 // 既定の 5 秒は負荷（-race・並列）で足りなくなる
 	in.Judgment = core.JudgmentSV
 	in.Sections = []core.JudgmentDataSection{{Label: "止まり方と保留の問い", Content: "止まり方: rework_limit"}}
 	in.OutputSchema = []byte(`{"type":"object"}`)
