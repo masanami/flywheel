@@ -72,6 +72,7 @@ export function ChallengeDetail({
       <div data-testid="detail-judgment" className="detail-judgment">
         <Waiting
           show={show}
+          live={live}
           agentName={agentName}
           workspacePath={workspacePath}
           reload={reload}

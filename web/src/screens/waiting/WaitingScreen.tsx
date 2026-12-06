@@ -1,3 +1,10 @@
+import { useState } from "react";
+import {
+  ApprovedNote,
+  type ApprovedResult,
+  CompletionApproval,
+} from "../../approve-completion/CompletionApproval.tsx";
+import { CLOSE_LABEL, OPEN_LABEL } from "../../approve-completion/words.ts";
 import { useChat } from "../../chat/context.ts";
 import { LOADING_TEXT } from "../../labels.ts";
 import type { LiveState } from "../../live/useLive.ts";
@@ -20,8 +27,20 @@ import {
   WAITING_TITLE,
 } from "./words.ts";
 
-function WaitingItem({ row }: { row: WaitingRow }) {
+function WaitingItem({
+  row,
+  live,
+  agentName,
+  onApproved,
+}: {
+  row: WaitingRow;
+  live: LiveState;
+  agentName: string;
+  onApproved: (title: string, result: ApprovedResult) => void;
+}) {
   const chat = useChat();
+  // 完了確認の行は、開いたときだけ本文と承認の操作を出す（承認の要約は GitHub を読むので、一覧を出すときには読まない）。
+  const [open, setOpen] = useState(false);
   const category = CATEGORY_OF[row.kind];
   const other = OTHER_LABELS[row.kind];
   const waited =
@@ -66,6 +85,26 @@ function WaitingItem({ row }: { row: WaitingRow }) {
                 {SLOT_ACTION}
               </button>
             ) : null}
+            {row.kind === "completion_approval" && row.challengeId ? (
+              <>
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  data-testid="completion-toggle"
+                  onClick={() => setOpen((v) => !v)}
+                >
+                  {open ? CLOSE_LABEL : OPEN_LABEL}
+                </button>
+                {open ? (
+                  <CompletionApproval
+                    live={live}
+                    agentName={agentName}
+                    id={row.challengeId}
+                    onApproved={(r) => onApproved(row.title, r)}
+                  />
+                ) : null}
+              </>
+            ) : null}
           </>
         )}
       </div>
@@ -79,6 +118,10 @@ export function WaitingScreen({
   live,
   agentName,
 }: { live: LiveState; agentName: string }) {
+  // 承認した結果は、承認した行が一覧から外れても残す。
+  const [approvedList, setApprovedList] = useState<
+    { title: string; result: ApprovedResult }[]
+  >([]);
   const waiting = fleetWaiting(live, agentName);
   const data = live.data[agentName];
   const titles = new Map(
@@ -134,6 +177,13 @@ export function WaitingScreen({
           <span className="waiting-count"> {rows.length} 件</span>
         ) : null}
       </h2>
+      {approvedList.map((a, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: 追記だけの一覧
+        <div key={i}>
+          <p className="waiting-hint">{a.title}</p>
+          <ApprovedNote result={a.result} />
+        </div>
+      ))}
       {waiting.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
       {waiting.state === "error" ? (
         <p role="alert">{WAITING_READ_ERROR}</p>
@@ -143,7 +193,15 @@ export function WaitingScreen({
           {rows.length ? (
             <ul className="waiting-list" data-testid="waiting-rows">
               {sorted.map((row, i) => (
-                <WaitingItem key={`${row.key}#${i}`} row={row} />
+                <WaitingItem
+                  key={`${row.key}#${i}`}
+                  row={row}
+                  live={live}
+                  agentName={agentName}
+                  onApproved={(t, r) =>
+                    setApprovedList((l) => [...l, { title: t, result: r }])
+                  }
+                />
               ))}
             </ul>
           ) : (

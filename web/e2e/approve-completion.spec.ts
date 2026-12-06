@@ -94,3 +94,79 @@ test("#970: 完了承認画面は承認の要約 1 つだけを読み、課題�
   // mock モードはブラウザ内の偽の応答なので、ネットワークの要求の検査は、要求が出ていないことだけを確かめる。
   expect(requests.filter((p) => p.endsWith("/challenges/C-7"))).toHaveLength(0);
 });
+
+// ---- #1558: あなた待ちの行を開くと、本文・推奨・承認の対象が出て、「承認」の 1 回で済む ----
+
+const rowOf = (page: import("@playwright/test").Page, title: string) =>
+  page
+    .locator('[data-kind="completion_approval"]')
+    .filter({ has: page.getByRole("link", { name: title }) });
+
+test("#1558: 完了確認の行は、開くまで本文を出さず、開くと要旨・期待する結果・検証の判定と理由・推奨・承認の対象・使った額が出る", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/waiting");
+  const row = rowOf(page, "料金表の計算を直す");
+  await expect(row).toBeVisible();
+  // 開くまで本文は出ない（承認の要約は、行を開いたときだけ読む。偽の API は通信しないので、描画の有無で見る）。
+  await expect(row.getByTestId("completion-approval")).toHaveCount(0);
+  await row.getByTestId("completion-toggle").click();
+  const body = row.getByTestId("completion-approval");
+  await expect(body.getByTestId("completion-headline")).toHaveText(
+    "料金表の丸めを請求書とそろえる",
+  );
+  await expect(body.getByTestId("completion-expected")).toContainText(
+    "請求書と同じ金額が出た",
+  );
+  await expect(body.getByTestId("completion-verification")).toContainText(
+    "丸めの計算を直す: 満たした（請求書と全件一致した）",
+  );
+  await expect(body.getByTestId("completion-recommendation")).toContainText(
+    "承認",
+  );
+  await expect(body.getByTestId("completion-targets")).toContainText(
+    "承認すると PR #412 を main マージする（最新のコミット 3f9c2ab7d41e）",
+  );
+  await expect(
+    body.getByTestId("approval-conditions-after-release"),
+  ).toContainText("本番の料金表の画面で、請求書と同じ金額が出る");
+  await expect(body.getByTestId("completion-budget")).toContainText(
+    "使った額 5 USD",
+  );
+});
+
+test("#1558: 行の「承認」の 1 回で完了と main マージが承認され、承認した旨が出る", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/waiting");
+  const row = rowOf(page, "料金表の計算を直す");
+  await row.getByTestId("completion-toggle").click();
+  await row.getByRole("button", { name: "承認", exact: true }).click();
+  await expect(
+    page.getByTestId("waiting-screen").getByRole("status"),
+  ).toContainText(
+    "「同時に承認されます」と示した main マージ（main に入る PR）も同時に承認しました。",
+  );
+});
+
+test("#1558: 課題の詳細の頭にも同じ承認の部品が出て、そこで承認できる", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/challenges/C-7");
+  const w = page.getByTestId("detail-waiting");
+  await expect(w.getByTestId("completion-approval")).toBeVisible();
+  await w.getByRole("button", { name: "承認", exact: true }).click();
+  await expect(w.getByRole("status")).toContainText("完了確認を記録しました");
+});
+
+test("#1558: 承認の後に先頭が動いてやり直した課題が、もう一度完了確認に出ると「先頭が動いたため確かめ直しました」が出る。動いていない課題には出ない", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/challenges/C-29");
+  await expect(
+    page.getByTestId("detail-waiting").getByTestId("completion-head-moved"),
+  ).toHaveText("先頭が動いたため確かめ直しました");
+  await page.goto("/#/a/alpha/challenges/C-7");
+  await expect(page.getByTestId("completion-approval")).toBeVisible();
+  await expect(page.getByTestId("completion-head-moved")).toHaveCount(0);
+});

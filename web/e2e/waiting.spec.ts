@@ -86,7 +86,8 @@ test("#1551: 8種類の順、件数、複数の問いの経過時間と全行の
   await expect(rows).toHaveCount(8);
   const screen = page.getByTestId("waiting-screen");
   await expect(screen.locator("form, input, textarea, select")).toHaveCount(0);
-  await expect(screen.getByRole("button")).toHaveCount(1);
+  // スロットの行の相談のボタンと、完了確認の行を開くボタンの 2 つ。
+  await expect(screen.getByRole("button")).toHaveCount(2);
 });
 
 test("#1551: AI が対応中の区分は判断待ちに含めず、特別な問いも同じ区分で表示する", async ({

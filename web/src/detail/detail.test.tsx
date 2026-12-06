@@ -345,6 +345,7 @@ const summary = {
     spec_is_draft: false,
     spec_path: null,
     releases: [],
+    tasks: [],
     stages: {
       actual: null,
       expected: null,
@@ -358,7 +359,7 @@ const summary = {
   },
 };
 
-it("AC-234 #808: approve_completion がある課題の詳細に、完了承認画面へのリンクが出て、要約は出ない（S3d）", async () => {
+it("#1558: approve_completion がある課題の詳細の頭に、完了確認の本文と承認のボタンが出て、承認の要約を読む", async () => {
   const { root, requests } = await open(
     show({ actions: ["approve_completion"] }),
     {
@@ -369,18 +370,12 @@ it("AC-234 #808: approve_completion がある課題の詳細に、完了承認�
   expect(
     within(w).getByRole("link", { name: "完了確認の画面を開く" }),
   ).toHaveAttribute("href", "#/a/alpha/challenges/C-1/approve-completion");
-  expect(q(root).queryByTestId("approval-summary")).toBeNull();
-  expect(requests.some((r) => r.url.endsWith("/approval"))).toBe(false);
-});
-
-it("AC-235 #808: approve_completion がある課題の詳細に、承認のボタンは無い（S3d）", async () => {
-  const { root } = await open(show({ actions: ["approve_completion"] }), {
-    extra: { [`${BASE}/challenges/C-1/approval`]: summary },
-  });
-  await q(root).findByTestId("detail-waiting");
-  expect(
-    q(root).queryByRole("button", { name: /承認/, hidden: true }),
-  ).toBeNull();
+  expect(await within(w).findByTestId("completion-approval")).toBeTruthy();
+  expect(within(w).getByRole("button", { name: "承認" })).toBeTruthy();
+  expect(within(w).getByTestId("completion-no-merge")).toHaveTextContent(
+    "main マージはありません",
+  );
+  expect(requests.some((r) => r.url.endsWith("/approval"))).toBe(true);
 });
 
 it("AC-236 #808: answer_question がある課題の詳細に、その保留の問いの文が出る", async () => {
