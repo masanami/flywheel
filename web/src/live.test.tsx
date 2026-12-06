@@ -164,14 +164,15 @@ it("GET …/cycle だけが失敗しても、そのエージェントの画面�
   const b = fixtures();
   b["/api/v1/workspaces/alpha/cycle"] = () =>
     new Response("{}", { status: 500 });
+  window.location.hash = "#/a/alpha/other";
   installFakes(b);
   render(<App />);
   act(() => FakeEventSource.latest.open());
-  // alpha（先頭。既定の行き先）の画面は出る。
+  // alpha の「その他」（サイクルの状態を出す画面）は出る。
   expect(
     await screen.findByRole("heading", {
       level: 2,
-      name: "いま進められること",
+      name: /その他/,
     }),
   ).toBeInTheDocument();
   await waitFor(() =>
