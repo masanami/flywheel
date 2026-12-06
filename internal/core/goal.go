@@ -15,7 +15,7 @@ import (
 // このファイルは目標（エージェントごとの「文」と任意の「期限」）の core の口を持つ。ストアはワークスペースごとに 1 つで、
 // ワークスペース＝エージェントなので、表に agent の列は持たない。足す・直す・取り下げるは本人確認つき（端末か、
 // 対話で受けたことの記録〔--relayed〕、対話の欄の印）で、どれも作業ログ（entity=goal）に残す。取り下げた目標は消さず、
-// 状態を withdrawn にして残す。画面（経路 ui・本人確認なし）からは書けない。
+// 状態を withdrawn にして残す。画面（経路 ui・本人確認なし）からも、足す・直す・取り下げるだけは書ける（目標を課題へ付け外すのは画面から書けない）。
 
 // GoalStatus は目標の状態。
 type GoalStatus string
@@ -84,6 +84,9 @@ type GoalEdit struct {
 	Statement *string
 	// DueDate は期限（YYYY-MM-DD）。空の文字列は期限を外す。
 	DueDate *string
+	// ExpectedUpdatedAt は読んだ時点の目標の更新時刻（view の updated_at と同じ書式）。空でなければ、更新時刻が違う・
+	// 取り下げ済みのとき上書きせず ErrConflict を返す（別の経路で先に変わっていた）。空は照合しない。
+	ExpectedUpdatedAt string
 }
 
 // GoalFilter は ListGoals の絞り込み。
@@ -173,6 +176,44 @@ func loadActiveGoal(ctx context.Context, tx *sql.Tx, id string) (int64, *Goal, e
 	}
 	if g.Status != GoalStatusActive {
 		return 0, nil, ErrValidation
+	}
+	return n, g, nil
+}
+
+// goalVersionCheck は expected（空なら照合しない）が現在の目標の版（更新時刻・状態）と合うかを照らす。合わなければ ErrConflict。
+// goalUIVersionRequired は、画面の経路（ui）の書き込みが版を持たないとき ErrValidation を返す（上書きを避けるため。範囲の検査は core に置く）。
+func goalUIVersionRequired(att Attestation, expected string) error {
+	if att.channel == ChannelUI && expected == "" {
+		return ErrValidation
+	}
+	return nil
+}
+
+func goalVersionCheck(g *Goal, expected string) error {
+	if expected == "" {
+		return nil
+	}
+	if g.Status != GoalStatusActive || formatTimestamp(g.UpdatedAt) != expected {
+		return ErrConflict
+	}
+	return nil
+}
+
+// loadGoalForWrite は書く前に目標を読む。expected があるときは版を先に照らし（取り下げ済みも ErrConflict）、無いときは loadActiveGoal と同じ。
+func loadGoalForWrite(ctx context.Context, tx *sql.Tx, id, expected string) (int64, *Goal, error) {
+	if expected == "" {
+		return loadActiveGoal(ctx, tx, id)
+	}
+	n, ok := parseGoalID(id)
+	if !ok {
+		return 0, nil, ErrNotFound
+	}
+	g, err := loadGoal(ctx, tx, n)
+	if err != nil {
+		return 0, nil, err
+	}
+	if err := goalVersionCheck(g, expected); err != nil {
+		return 0, nil, err
 	}
 	return n, g, nil
 }
@@ -293,12 +334,15 @@ func (s *Store) EditGoal(ctx context.Context, id string, e GoalEdit, att Attesta
 	if err != nil {
 		return nil, err
 	}
+	if err := goalUIVersionRequired(att, e.ExpectedUpdatedAt); err != nil {
+		return nil, err
+	}
 	var out *Goal
 	err = s.mutateAs(ctx, att.actor, att.channel, att.verification, func(tx *sql.Tx, rec *activityRecorder) error {
 		if err := s.chatGate(ctx, tx, att, actionGoalEdit, ""); err != nil {
 			return err
 		}
-		n, cur, err := loadActiveGoal(ctx, tx, id)
+		n, cur, err := loadGoalForWrite(ctx, tx, id, e.ExpectedUpdatedAt)
 		if err != nil {
 			return err
 		}
@@ -368,6 +412,11 @@ func (s *Store) PrepareGoalWithdraw(ctx context.Context, id, reason string) (*Go
 // WithdrawGoal は active の目標を取り下げる（行は消さず、状態を withdrawn にして理由と時刻を残す）。理由が必須。
 // 本人確認の対象は目標の ID。
 func (s *Store) WithdrawGoal(ctx context.Context, id, reason string, att Attestation) (*Goal, error) {
+	return s.WithdrawGoalIf(ctx, id, reason, "", att)
+}
+
+// WithdrawGoalIf は WithdrawGoal に、読んだ時点の更新時刻の照合を足したもの（expectedUpdatedAt の意味は GoalEdit.ExpectedUpdatedAt と同じ）。
+func (s *Store) WithdrawGoalIf(ctx context.Context, id, reason, expectedUpdatedAt string, att Attestation) (*Goal, error) {
 	if err := goalAttestation(att, id, actionGoalWithdraw); err != nil {
 		return nil, err
 	}
@@ -375,12 +424,15 @@ func (s *Store) WithdrawGoal(ctx context.Context, id, reason string, att Attesta
 	if reason == "" {
 		return nil, ErrValidation
 	}
+	if err := goalUIVersionRequired(att, expectedUpdatedAt); err != nil {
+		return nil, err
+	}
 	var out *Goal
 	err := s.mutateAs(ctx, att.actor, att.channel, att.verification, func(tx *sql.Tx, rec *activityRecorder) error {
 		if err := s.chatGate(ctx, tx, att, actionGoalWithdraw, ""); err != nil {
 			return err
 		}
-		n, _, err := loadActiveGoal(ctx, tx, id)
+		n, _, err := loadGoalForWrite(ctx, tx, id, expectedUpdatedAt)
 		if err != nil {
 			return err
 		}

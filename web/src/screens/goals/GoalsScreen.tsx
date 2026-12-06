@@ -1,11 +1,15 @@
+import { useEffect, useState } from "react";
 import { api } from "../../api/client.ts";
+import type { Goal } from "../../api/types.gen.ts";
 import { useChat } from "../../chat/context.ts";
 import { LOADING_TEXT } from "../../labels.ts";
 import type { LiveState } from "../../live/useLive.ts";
 import { Markdown } from "../../markdown/Markdown.tsx";
 import { useScreenData } from "../../shell/useScreenData.ts";
+import { GoalForm } from "./GoalForm.tsx";
 import {
   EDIT_LABEL,
+  GOALS_ADD_LABEL,
   GOALS_CHANGE_EXAMPLE,
   GOALS_CHANGE_GUIDE,
   GOALS_EFFECT_NOTE,
@@ -16,6 +20,7 @@ import {
   GOALS_LIST_GUIDE,
   GOALS_NO_DUE,
   GOALS_TITLE,
+  GOALS_WRITE_NOTE,
   NO_SECTION_TEXT,
   PRIORITIES_HEADING,
   PRIORITIES_NOTE,
@@ -26,7 +31,8 @@ import {
 } from "./words.ts";
 
 // 目標と優先度の画面。目標の一覧（API の既定＝取り下げを除く。返る順のまま全件）と、
-// 優先度の決め方（ポジションのファイルの優先度の節）を表示する。目標には編集の部品を置かない（変更は対話の欄で伝える）。
+// 優先度の決め方（ポジションのファイルの優先度の節）を表示する。目標は「編集」「目標を足す」のフォームで足す・直す・取り下げる
+// （対話の欄で変えても同じ記録に残る）。フォームを開けるのは 1 つだけ。
 // 優先度の各行の「編集」は、対話の欄の入力へ依頼の書き出しを入れるだけ（ファイルは書き換えず、送信もしない）。
 export function GoalsScreen({
   live,
@@ -39,9 +45,25 @@ export function GoalsScreen({
   const { result } = useScreenData(live, agentName, () =>
     api.priorities(agentName),
   );
-  const { result: goals } = useScreenData(live, agentName, () =>
+  const { result: goals, reload } = useScreenData(live, agentName, () =>
     api.goals(agentName),
   );
+  // null: 閉じている。{goal: null}: 足す。{goal}: その目標を直す（開いた時点の目標を版の照合に使う）
+  const [form, setForm] = useState<{ goal: Goal | null } | null>(null);
+  const close = () => setForm(null);
+  // 直している目標が、別の経路で取り下げられるなどして一覧から消えたら、フォームを閉じる（開いたままだと操作できなくなる）
+  const editingId = form?.goal?.id;
+  const stillShown =
+    goals.state !== "ready" ||
+    editingId === undefined ||
+    goals.data.goals.some((x) => x.id === editingId);
+  useEffect(() => {
+    if (!stillShown) setForm(null);
+  }, [stillShown]);
+  const done = () => {
+    close();
+    reload();
+  };
   return (
     <section
       className="goals-screen"
@@ -55,7 +77,25 @@ export function GoalsScreen({
         <small>{GOALS_CHANGE_EXAMPLE}</small>
       </p>
       <section className="goals-sec" aria-labelledby="goals-list-heading">
-        <h3 id="goals-list-heading">{GOALS_HEADING}</h3>
+        <div className="goals-sec-head">
+          <h3 id="goals-list-heading">{GOALS_HEADING}</h3>
+          <button
+            type="button"
+            data-testid="goals-add"
+            disabled={form !== null}
+            onClick={() => setForm({ goal: null })}
+          >
+            {GOALS_ADD_LABEL}
+          </button>
+        </div>
+        {form !== null && form.goal === null ? (
+          <GoalForm
+            workspace={agentName}
+            goal={null}
+            onDone={done}
+            onCancel={close}
+          />
+        ) : null}
         {goals.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
         {goals.state === "error" ? (
           <p role="alert" data-testid="goals-list-error">
@@ -69,10 +109,32 @@ export function GoalsScreen({
           <ul className="goals-list" data-testid="goals-list">
             {goals.data.goals.map((g) => (
               <li key={g.id} data-testid="goals-item">
-                <span className="goals-statement">{g.statement}</span>
-                <span className="goals-due">
-                  {g.due_date === null ? GOALS_NO_DUE : `期限: ${g.due_date}`}
-                </span>
+                {form?.goal?.id === g.id ? (
+                  <GoalForm
+                    workspace={agentName}
+                    goal={form.goal}
+                    onDone={done}
+                    onCancel={close}
+                  />
+                ) : (
+                  <>
+                    <span className="goals-statement">{g.statement}</span>
+                    <span className="goals-due">
+                      {g.due_date === null
+                        ? GOALS_NO_DUE
+                        : `期限: ${g.due_date}`}
+                    </span>
+                    <button
+                      type="button"
+                      className="goals-edit"
+                      aria-label={`${g.statement} を編集`}
+                      disabled={form !== null}
+                      onClick={() => setForm({ goal: g })}
+                    >
+                      {EDIT_LABEL}
+                    </button>
+                  </>
+                )}
               </li>
             ))}
           </ul>
@@ -80,6 +142,9 @@ export function GoalsScreen({
         <p className="goals-hint" data-testid="goals-list-guide">
           {GOALS_LIST_GUIDE}
           <small>{GOALS_LIST_EXAMPLE}</small>
+        </p>
+        <p className="goals-hint" data-testid="goals-write-note">
+          {GOALS_WRITE_NOTE}
         </p>
         <p className="goals-hint" data-testid="goals-effect">
           {GOALS_EFFECT_NOTE}

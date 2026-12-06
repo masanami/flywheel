@@ -1458,6 +1458,26 @@ export interface FollowupDropRequest {
   reason: string;
 }
 
+export interface GoalAddRequest {
+  due_date: string;
+  statement: string;
+}
+
+export interface GoalResponse {
+  goal: Goal;
+}
+
+export interface GoalEditRequest {
+  due_date: string;
+  expected_updated_at: string;
+  statement: string;
+}
+
+export interface GoalWithdrawRequest {
+  expected_updated_at: string;
+  reason: string;
+}
+
 export interface CycleScreen {
   costs: CycleCost[];
   last_end_reason: string | null;

@@ -21,12 +21,14 @@ func TestRegistryPermits_PerEntryActionSets(t *testing.T) {
 	all := []attestedAction{
 		actionApprovePlan, actionApproveCompletion, actionApproveCompletionHold, actionReject,
 		actionAnswer, actionAnswerPlan, actionWithdraw, actionBudget, actionOperationApprove, actionOperationReject, actionFollowupDrop, actionFollowupPromote,
+		actionGoalAdd, actionGoalEdit, actionGoalWithdraw, actionGoalAttach, actionGoalDetach,
 	}
 	for _, a := range all {
 		if !registryPermits(ChannelCLI, VerificationTTYConfirm, a) {
 			t.Errorf("(cli, tty_confirm) must permit %q", a)
 		}
-		want := a == actionApprovePlan || a == actionApproveCompletion || a == actionApproveCompletionHold || a == actionAnswer || a == actionFollowupDrop
+		want := a == actionApprovePlan || a == actionApproveCompletion || a == actionApproveCompletionHold || a == actionAnswer || a == actionFollowupDrop ||
+			a == actionGoalAdd || a == actionGoalEdit || a == actionGoalWithdraw
 		if got := registryPermits(ChannelUI, VerificationNone, a); got != want {
 			t.Errorf("(ui, none) permit %q = %v, want %v", a, got, want)
 		}

@@ -50,3 +50,54 @@ describe("サイクルを止める・フォローアップを済みにする／�
     expect(open.followups.map((f) => f.id)).toEqual(["F-3"]);
   });
 });
+
+describe("目標を足す・直す・取り下げる（偽）", () => {
+  it("足す・直すは一覧に出て、版が違う・取り下げ済みは conflict で書かず、誤りの入力は validation_failed", async () => {
+    const { goal } = await api.goalAdd("alpha", {
+      statement: "新しい目標",
+      due_date: "2027-05-01",
+    });
+    expect((await api.goals("alpha")).goals.map((g) => g.id)).toContain(
+      goal.id,
+    );
+    expect(
+      await codeOf(api.goalAdd("alpha", { statement: " ", due_date: "" })),
+    ).toBe("validation_failed");
+    expect(
+      await codeOf(
+        api.goalAdd("alpha", { statement: "x", due_date: "2027-02-30" }),
+      ),
+    ).toBe("validation_failed");
+    expect(
+      await codeOf(
+        api.goalEdit("alpha", goal.id, {
+          statement: "上書き",
+          due_date: "",
+          expected_updated_at: "2000-01-01T00:00:00.000Z",
+        }),
+      ),
+    ).toBe("conflict");
+    const edited = await api.goalEdit("alpha", goal.id, {
+      statement: "直した",
+      due_date: "",
+      expected_updated_at: goal.updated_at,
+    });
+    expect(edited.goal).toMatchObject({ statement: "直した", due_date: null });
+    await api.goalWithdraw("alpha", goal.id, {
+      reason: "不要",
+      expected_updated_at: edited.goal.updated_at,
+    });
+    expect((await api.goals("alpha")).goals.map((g) => g.id)).not.toContain(
+      goal.id,
+    );
+    expect(
+      await codeOf(
+        api.goalEdit("alpha", goal.id, {
+          statement: "x",
+          due_date: "",
+          expected_updated_at: edited.goal.updated_at,
+        }),
+      ),
+    ).toBe("conflict");
+  });
+});

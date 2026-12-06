@@ -224,7 +224,7 @@ test("#1553: 本物の serve の課題の区分・件数・詳細・最近の完
   await expect(page.getByTestId("detail-title")).toContainText("進行中の課題");
 });
 
-test("目標と優先度: 本物の serve で、優先度の API が状態つきで返り、画面に節の中身か「読めない・節が無い」の旨が出て、編集の部品は無い", async ({
+test("目標と優先度: 本物の serve で、優先度の API が状態つきで返り、画面に節の中身か「読めない・節が無い」の旨が出て、目標のフォームは閉じている", async ({
   page,
   request,
 }) => {
@@ -249,8 +249,97 @@ test("目標と優先度: 本物の serve で、優先度の API が状態つき
     "当面は右の対話の欄で伝えてください。",
   );
   const screen = page.getByTestId("goals-screen");
-  await expect(screen.getByRole("button")).toHaveCount(0);
+  await expect(page.getByTestId("goals-add")).toBeVisible();
   await expect(screen.locator("input, select, textarea")).toHaveCount(0);
+});
+
+// 画面のフォームの書き込みを本物の serve に向けて確かめる。目標は種に無いので、足すところから始める。
+test("目標と優先度: 本物の serve で、フォームから足す・直す・取り下げると API の読み取りに反映され、別の経路で先に変わっていれば上書きせずに知らせる", async ({
+  page,
+}) => {
+  const base = process.env[BASE_URL_ENV];
+  const goalsApi = `${base}/api/v1/workspaces/${AGENT}/goals`;
+  const listed = async () =>
+    (await (await page.request.get(`${goalsApi}?status=all`)).json()) as {
+      goals: {
+        id: string;
+        statement: string;
+        status: string;
+        due_date: string | null;
+      }[];
+    };
+  await page.goto(`/#/a/${AGENT}/goals`);
+  await page.getByTestId("goals-add").click();
+  const form = page.getByTestId("goals-form");
+  await form.getByLabel("目標").fill("画面から足した目標");
+  await form.getByLabel("期限").fill("2027-09-30");
+  await form.getByRole("button", { name: "保存" }).click();
+  await expect(form).toHaveCount(0);
+  const item = page
+    .getByTestId("goals-item")
+    .filter({ hasText: "画面から足した目標" });
+  await expect(item).toContainText("2027-09-30");
+  const added = (await listed()).goals.find(
+    (g) => g.statement === "画面から足した目標",
+  );
+  expect(added?.status).toBe("active");
+
+  // 直す: 保存で API の読み取りも変わる
+  await item.getByRole("button", { name: /を編集$/ }).click();
+  await form.getByLabel("目標").fill("画面で直した目標");
+  await form.getByLabel("期限").fill("");
+  await form.getByRole("button", { name: "保存" }).click();
+  await expect(form).toHaveCount(0);
+  const edited = (await listed()).goals.find((g) => g.id === added?.id);
+  expect(edited).toMatchObject({
+    statement: "画面で直した目標",
+    due_date: null,
+  });
+
+  // 別の経路で先に変わっていたら、上書きせずに知らせ、入力を残す
+  const row = page
+    .getByTestId("goals-item")
+    .filter({ hasText: "画面で直した目標" });
+  await row.getByRole("button", { name: /を編集$/ }).click();
+  const csrf = await page
+    .locator('meta[name="flywheel-csrf"]')
+    .getAttribute("content");
+  const current = await (await page.request.get(goalsApi)).json();
+  const cur = current.goals.find((g: { id: string }) => g.id === added?.id);
+  const other = await page.request.post(`${goalsApi}/${added?.id}/edit`, {
+    headers: { "X-Flywheel-CSRF": csrf ?? "" },
+    data: {
+      statement: "別の経路で直した目標",
+      due_date: "",
+      expected_updated_at: cur.updated_at,
+    },
+  });
+  expect(other.status()).toBe(200);
+  await form.getByLabel("目標").fill("自分の入力");
+  await form.getByRole("button", { name: "保存" }).click();
+  await expect(page.getByTestId("goals-form-error")).toContainText(
+    "上書きしていません",
+  );
+  await expect(form.getByLabel("目標")).toHaveValue("自分の入力");
+  expect(
+    (await listed()).goals.find((g) => g.id === added?.id)?.statement,
+  ).toBe("別の経路で直した目標");
+
+  // キャンセルして開き直し、最新の内容を取り下げる
+  await form.getByRole("button", { name: "キャンセル" }).click();
+  await expect(
+    page.getByTestId("goals-item").filter({ hasText: "別の経路で直した目標" }),
+  ).toHaveCount(1);
+  await page
+    .getByTestId("goals-item")
+    .filter({ hasText: "別の経路で直した目標" })
+    .getByRole("button", { name: /を編集$/ })
+    .click();
+  await form.getByRole("button", { name: "削除" }).click();
+  await expect(form).toHaveCount(0);
+  expect((await listed()).goals.find((g) => g.id === added?.id)?.status).toBe(
+    "withdrawn",
+  );
 });
 
 // 種を書き換える（C-1 が進行中になる）ので、最後に置く

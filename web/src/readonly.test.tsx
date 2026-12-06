@@ -377,6 +377,8 @@ it("AC-221: 全画面を操作しても fetch は GET と許可表の POST（承
     /^\/api\/v1\/workspaces\/[^/]+\/ingest$/,
     /^\/api\/v1\/workspaces\/[^/]+\/cycle\/stop$/,
     /^\/api\/v1\/workspaces\/[^/]+\/followups\/(done|drop)$/,
+    // 目標を足す・直す・取り下げる（#1579）
+    /^\/api\/v1\/workspaces\/[^/]+\/goals\/(add|[^/]+\/(edit|withdraw))$/,
   ];
   for (const r of requests) {
     if (r.method === "GET") continue;
