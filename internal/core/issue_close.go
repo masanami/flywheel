@@ -91,7 +91,7 @@ func (s *Store) closeJobBody(ctx context.Context, tx *sql.Tx, j issueCloseJob) (
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&b, "Flywheel で課題を完了しました: %s\n\n%s\n\n反映済み PR:\n", ch.Title, ch.DoneCriteria)
+		fmt.Fprintf(&b, "Flywheel で課題を完了しました: %s\n\n%s\n\nマージ済み PR:\n", ch.Title, ch.DoneCriteria)
 		n := 0
 		err = forEachRow(ctx, tx, `SELECT DISTINCT ref FROM operation WHERE challenge_id=? AND kind='release' AND (state='executed' OR (state='closed' AND closed_reason='merged_outside')) AND ref IS NOT NULL ORDER BY ref`, []any{j.id}, func(rows *sql.Rows) error {
 			var ref string

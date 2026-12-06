@@ -42,43 +42,43 @@ func (s *Store) isReflectRun(ctx context.Context, rep *ContractRunReport) (bool,
 }
 
 func reflectEndedQuestion(runID string, state ContractState, summary string) string {
-	return fmt.Sprintf("委譲先の実行（%s）の、統合先から反映先へ上げる依頼が、反映先へ入れる前に終わった（%s）。委譲先の要約: %s\n", runID, contractStateWord(state), summary) +
+	return fmt.Sprintf("委譲先の実行（%s）の、統合先からマージ先へ上げる依頼が、マージ先へ入れる前に終わった（%s）。委譲先の要約: %s\n", runID, contractStateWord(state), summary) +
 		"課題を進行中へ戻して保留にした。委譲先を確かめてから回答するか、課題を取り下げる。回答すると、次の委譲の段が上げる依頼を始め直す。"
 }
 
 func reflectNoLandablePRQuestion(runID string) string {
-	return fmt.Sprintf("委譲先の実行（%s）のレビュー待ちに、反映先宛ての成果物が見つからない。統合先から反映先へ上げる依頼は、反映先宛ての成果物がちょうど 1 つ要るので、検証中へ進めなかった。", runID) +
+	return fmt.Sprintf("委譲先の実行（%s）のレビュー待ちに、マージ先宛ての成果物が見つからない。統合先からマージ先へ上げる依頼は、マージ先宛ての成果物がちょうど 1 つ要るので、検証中へ進めなかった。", runID) +
 		"委譲先の出力を直してから回答するか、課題を取り下げる。回答しても、回答の文は委譲先へ返さない。次に読んだレビュー待ちも同じなら、もう一度保留にする。"
 }
 
 func reflectUnavailableQuestion(challengeRepo string) string {
-	return fmt.Sprintf("統合先から反映先へ上げる依頼を始められない。リポジトリ（%s）の委譲先に、反映の依頼の口（commands.reflect）が宣言されていない。", challengeRepo) +
+	return fmt.Sprintf("統合先からマージ先へ上げる依頼を始められない。リポジトリ（%s）の委譲先に、main マージの依頼の口（commands.reflect）が宣言されていない。", challengeRepo) +
 		"口を宣言に足してから回答するか、課題を取り下げる。回答すると、次の委譲の段が上げる依頼を始め直す。"
 }
 
 func reflectFailedQuestion(detail string) string {
-	return "統合先から反映先へ上げる依頼を始められなかった。" + detail + "\n委譲先を確かめてから回答するか、課題を取り下げる。回答すると、次の委譲の段が上げる依頼を始め直す。"
+	return "統合先からマージ先へ上げる依頼を始められなかった。" + detail + "\n委譲先を確かめてから回答するか、課題を取り下げる。回答すると、次の委譲の段が上げる依頼を始め直す。"
 }
 
 // reflectNoReleaseOperationQuestion は、上げる依頼の成果物（ref）の、承認できる反映の操作を作れなかったときの問い。
 // 回答の後に取れる道（取り下げる・手で反映の操作を足す）を書く。何もせずに回答しても、同じ成果物で作れないのでもう一度保留になる。
 func reflectNoReleaseOperationQuestion(challengeID, ref string) string {
-	return fmt.Sprintf("統合先から反映先へ上げる依頼の成果物（%s）について、承認して反映先へ入れる操作（反映の操作）を作れなかった。"+
-		"同じ成果物の反映の操作が、置き換え・差し戻し以外の理由で閉じているため、自動では作り直さない。\n", ref) +
+	return fmt.Sprintf("統合先からマージ先へ上げる依頼の成果物（%s）について、承認してマージ先へ入れる操作（main マージの操作）を作れなかった。"+
+		"同じ成果物のmain マージの操作が、置き換え・差し戻し以外の理由で閉じているため、自動では作り直さない。\n", ref) +
 		fmt.Sprintf("次のどちらかで進める。①課題を取り下げる（`flywheel withdraw %s --reason <理由>`）。"+
-			"②手で反映の操作を足す（`flywheel op add %s --kind release --ref %s --summary <要約>`）。", challengeID, challengeID, ref) +
-		"足してから回答すると、次の委譲の段が、足した反映の操作を成果物に結び付けて、課題を検証中へ進める。足さずに回答すると、同じ理由でもう一度保留にする。"
+			"②手でmain マージの操作を足す（`flywheel op add %s --kind release --ref %s --summary <要約>`）。", challengeID, challengeID, ref) +
+		"足してから回答すると、次の委譲の段が、足したmain マージの操作を成果物に結び付けて、課題を検証中へ進める。足さずに回答すると、同じ理由でもう一度保留にする。"
 }
 
 func integrationRefMissingQuestion() string {
-	return "統合先から反映先へ上げる依頼を始められない。この課題に統合先の識別が記録されていない。" +
+	return "統合先からマージ先へ上げる依頼を始められない。この課題に統合先の識別が記録されていない。" +
 		"統合先を確かめてから回答するか、課題を取り下げる。回答すると、次の委譲の段が上げる依頼を始め直す（記録が無いままなら、もう一度保留にする）。"
 }
 
 // closeReflectOperation は、上げる依頼（課題 cid の、外部の実行 ID が externalRunID の契約の実行）が結び付いた、承認待ち・承認済みの
 // 反映の操作を、遷移 tc と同じトランザクションで閉じる（無ければ何もしない）。
 func closeReflectOperation(ctx context.Context, tc *transitionCtx, cid int64, externalRunID string) error {
-	return closeReflectOperations(ctx, tc, cid, externalRunID, "統合先から反映先へ上げる依頼が、反映先へ入れる前に終わったため、反映の操作を閉じた")
+	return closeReflectOperations(ctx, tc, cid, externalRunID, "統合先からマージ先へ上げる依頼が、マージ先へ入れる前に終わったため、main マージの操作を閉じた")
 }
 
 // closeReflectOperations は closeReflectOperation の、対象の上げる依頼（externalRunID が空なら、課題の上げる依頼のすべて）と、作業ログへ書く理由 why を
@@ -568,7 +568,7 @@ func (s *Store) obsoleteContractRun(ctx context.Context, row *contractRunRow) (s
 		if err != nil {
 			return "", err
 		}
-		return "反映の操作を閉じたため（課題の単位の確かめが満たしていない、または完了の差し戻し）、統合先から反映先へ上げる依頼の中止を依頼した。", nil
+		return "main マージの操作を閉じたため（課題の単位の確かめが満たしていない、または完了の差し戻し）、統合先からマージ先へ上げる依頼の中止を依頼した。", nil
 	}
 	switch row.Kind {
 	case contractRunKindReflect:
@@ -607,7 +607,7 @@ func (s *Store) obsoleteContractRun(ctx context.Context, row *contractRunRow) (s
 		if err = classifyReadWriteErr(err); err != nil || !stale {
 			return "", err
 		}
-		return "計画を作り直して承認し直した、またはフォローアップをタスクとして上げたため、統合先から反映先へ上げる依頼の中止を依頼した（足したタスクが済んだら、上げる依頼を始め直す）。", nil
+		return "計画を作り直して承認し直した、またはフォローアップをタスクとして上げたため、統合先からマージ先へ上げる依頼の中止を依頼した（足したタスクが済んだら、上げる依頼を始め直す）。", nil
 	case contractRunKindTask:
 		if row.TaskID == nil {
 			return "", nil

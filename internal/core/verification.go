@@ -115,7 +115,7 @@ type attestedAction string
 
 const (
 	actionApprovePlan           attestedAction = "approve_plan"            // T5
-	actionApproveCompletion     attestedAction = "approve_completion"      // T13（本番反映の保留を外す）
+	actionApproveCompletion     attestedAction = "approve_completion"      // T13（main マージの保留を外す）
 	actionApproveCompletionHold attestedAction = "approve_completion_hold" // T14（HoldRelease=true）
 	actionReject                attestedAction = "reject"                  // T6・T15
 	actionAnswer                attestedAction = "answer"                  // T12

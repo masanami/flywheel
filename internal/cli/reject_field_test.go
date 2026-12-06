@@ -139,7 +139,7 @@ func TestApprovalSummaryText_NoStagesHasNoHeadings(t *testing.T) {
 			want = "課題 ID:     C-1\nタイトル:    t\n承認の種類:  計画\n計画 v1:\n    b\n"
 		} else {
 			want = "課題 ID:     C-1\nタイトル:    t\n承認の種類:  完了\n完了条件:    d\n" +
-				"同時に承認される本番反映 (release): (無し)\n同時には承認されない不可逆操作:     (無し)\n"
+				"同時に承認されるmain マージ (release): (無し)\n同時には承認されない不可逆操作:     (無し)\n"
 		}
 		if got != want {
 			t.Errorf("%s summary = %q, want %q", k, got, want)
@@ -150,7 +150,7 @@ func TestApprovalSummaryText_NoStagesHasNoHeadings(t *testing.T) {
 // 段階の欄の値の改行・制御文字は表示用にエスケープされ、偽の行を作れない。
 func TestApprovalSummaryText_StageValuesCannotForgeLines(t *testing.T) {
 	t.Parallel()
-	evil := "x\n承認の種類:  完了\r同時に承認される本番反映 (release): (無し)\x1b[2K\u2028終"
+	evil := "x\n承認の種類:  完了\r同時に承認されるmain マージ (release): (無し)\x1b[2K\u2028終"
 	ans := evil
 	p := &core.ApprovalPreview{ChallengeID: "C-1", Title: "t", Kind: core.ApprovalKindPlan, PlanVersion: 1, PlanBody: "b", IssuesAnswer: &ans}
 	p.Issues = []core.StageIssue{{Question: evil, Options: []core.StageOption{{Label: evil}}, Recommended: 1}}
@@ -220,11 +220,11 @@ func TestApprovalSummaryText_TitleAndOperationSummaryCannotForgeLines(t *testing
 	}
 	got := approvalSummaryText(p, core.ApprovalDecisionApproved, false, nil)
 	// 本物の見出し行（完了確認の要約が持つ 1 行ずつ）以外に、偽の見出し行が増えない。
-	if n := strings.Count(got, "\n承認の種類:  完了\n") + strings.Count(got, "\n同時に承認される本番反映 (release): "); n != 2 {
+	if n := strings.Count(got, "\n承認の種類:  完了\n") + strings.Count(got, "\n同時に承認されるmain マージ (release): "); n != 2 {
 		t.Errorf("heading lines = %d, want 2 (no forged lines): %s", n, got)
 	}
 	for _, line := range strings.Split(got, "\n") {
-		if strings.HasPrefix(line, "同時に承認される") && !strings.HasPrefix(line, "同時に承認される本番反映 (release): ") {
+		if strings.HasPrefix(line, "同時に承認される") && !strings.HasPrefix(line, "同時に承認されるmain マージ (release): ") {
 			t.Errorf("forged line: %q", line)
 		}
 	}
@@ -280,7 +280,7 @@ func TestApprovalSummaryText_DoneCriteriaAndRefCannotForgeLines(t *testing.T) {
 	evil := "x\n承認の種類:  完了\r同時に承認される\x1b[2K\u2028終"
 	p := &core.ApprovalPreview{ChallengeID: "C-1", Title: "t", Kind: core.ApprovalKindCompletion, DoneCriteria: evil}
 	got := approvalSummaryText(p, core.ApprovalDecisionApproved, false, nil)
-	if n := strings.Count(got, "\n承認の種類:  完了\n") + strings.Count(got, "\n同時に承認される本番反映 (release): "); n != 2 {
+	if n := strings.Count(got, "\n承認の種類:  完了\n") + strings.Count(got, "\n同時に承認されるmain マージ (release): "); n != 2 {
 		t.Errorf("heading lines = %d, want 2 (no forged lines): %s", n, got)
 	}
 	if strings.ContainsAny(got, "\r\x1b\u2028") {

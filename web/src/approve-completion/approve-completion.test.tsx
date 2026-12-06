@@ -336,7 +336,7 @@ it("AC-5: 完了したら見えるものと実物の対が pairs の件数だけ
   expect(checks.textContent).toContain("実物1");
 });
 
-it("AC-6: 反映の後に確かめる条件が出る。無ければ出さない", async () => {
+it("AC-6: main マージの後に確かめる条件が出る。無ければ出さない", async () => {
   setup(
     {},
     {
@@ -357,7 +357,7 @@ it("AC-6: 反映の後に確かめる条件が出る。無ければ出さない"
   ).toBeNull();
 });
 
-it("AC-7: 反映の操作ごとに要約と成果物へのリンクが出る（http・https だけがリンク）", async () => {
+it("AC-7: main マージの操作ごとに要約と成果物へのリンクが出る（http・https だけがリンク）", async () => {
   setup(
     {},
     {
@@ -400,7 +400,7 @@ it("AC-7: 反映の操作ごとに要約と成果物へのリンクが出る（h
   expect(within(r3).queryByRole("link")).toBeNull();
 });
 
-it("反映の操作の head（head_sha）が null のときは「取得できませんでした」が出て、あるときは出ない", async () => {
+it("main マージの操作の head（head_sha）が null のときは「取得できませんでした」が出て、あるときは出ない", async () => {
   setup(
     {},
     {
@@ -989,7 +989,7 @@ it("取り込みの可否の注記は、あるときだけ出す", async () => {
   expect(within(m2).queryByTestId("approval-mergeability")).toBeNull();
 });
 
-it("反映の後に確かめる条件の見出しは、サーバが返す見出しをそのまま出す", async () => {
+it("main マージの後に確かめる条件の見出しは、サーバが返す見出しをそのまま出す", async () => {
   const [heading] = CONDITIONS_AFTER_RELEASE_HEADINGS;
   setup(
     {},

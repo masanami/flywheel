@@ -623,7 +623,7 @@ func (s *Store) verifyFixTarget(ctx context.Context, in J5AutoInput, jc *Judgmen
 		Invoker:      in.Invoker,
 		PlanVersion:  &planVersion,
 		WorkDir:      head.WorkDir,
-		TaskID:       tg.TaskID, // 統合先宛てはそのタスクの実行。反映先宛ては nil（課題の実行）
+		TaskID:       tg.TaskID, // 統合先宛てはそのタスクの実行。マージ先宛ては nil（課題の実行）
 	}
 	res, notStarted, err := s.runJ5Correctable(ctx, in, jc, runIn, 0, false, nil, func(ctx context.Context, tx *sql.Tx) (bool, error) {
 		return j5FixStillCurrent(ctx, tx, scope)

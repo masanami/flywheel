@@ -171,7 +171,7 @@ func (s *Store) restoreFactsCount(ctx context.Context, rep *ContractRunReport) e
 
 func landUnavailableQuestion(runID string) string {
 	return fmt.Sprintf("接続ツールの run（%s）のレビュー待ちの選択肢に %s が無い。委譲先が「入れてよい」の答えを受けられないので、検証中へ進めなかった。", runID, contractOptionLand) +
-		"flywheel は自分では反映しない。委譲先を「入れてよい」の答えを受けられる版に上げてから回答するか、課題を取り下げる。" +
+		"flywheel は自分ではマージしない。委譲先を「入れてよい」の答えを受けられる版に上げてから回答するか、課題を取り下げる。" +
 		"回答しても、回答の文は委譲先へ返さない。次に読んだレビュー待ちにも選択肢 land が無ければ、もう一度保留にする。"
 }
 
@@ -181,12 +181,12 @@ func contentRefInvalidQuestion(runID string, n int) string {
 }
 
 func tooManyLandablePRsQuestion(runID string, n int) string {
-	return fmt.Sprintf("接続ツールの run（%s）のレビュー待ちに、反映先（既定ブランチ）宛ての成果物（PR）が %d 個ある。1 つの実行が反映先へ入れる成果物は 1 つに限るので、検証中へ進めなかった。", runID, n) +
+	return fmt.Sprintf("接続ツールの run（%s）のレビュー待ちに、マージ先（既定ブランチ）宛ての成果物（PR）が %d 個ある。1 つの実行がマージ先へ入れる成果物は 1 つに限るので、検証中へ進めなかった。", runID, n) +
 		"委譲先の出力を直してから回答するか、課題を取り下げる。回答しても、回答の文は委譲先へ返さない。次に読んだレビュー待ちも同じなら、もう一度保留にする。"
 }
 
 func integrationLandablePRQuestion(runID string, n int) string {
-	return fmt.Sprintf("委譲先の実行（%s）のレビュー待ちに、反映先宛ての成果物が %d 個ある。統合先を使うタスクの成果は反映先ではなく統合先へ入れるものなので、検証へ進めなかった。", runID, n) +
+	return fmt.Sprintf("委譲先の実行（%s）のレビュー待ちに、マージ先宛ての成果物が %d 個ある。統合先を使うタスクの成果はマージ先ではなく統合先へ入れるものなので、検証へ進めなかった。", runID, n) +
 		"委譲先の出力を直してから回答するか、課題を取り下げる。回答しても、回答の文は委譲先へ返さない。次に読んだレビュー待ちも同じなら、もう一度保留にする。"
 }
 

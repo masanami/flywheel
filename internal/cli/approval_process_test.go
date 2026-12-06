@@ -523,7 +523,7 @@ func summaryLine(t *testing.T, ptyOutput, prefix string) string {
 }
 
 const (
-	approvedReleasesPrefix      = "同時に承認される本番反映 (release):"
+	approvedReleasesPrefix      = "同時に承認されるmain マージ (release):"
 	notApprovedOperationsPrefix = "同時には承認されない不可逆操作:"
 )
 
@@ -953,8 +953,8 @@ func TestReject_CompletionApproval_SummaryAndOutputReportWithdrawnAndRunningRele
 	}
 	// 確認前の要約: 取り消す本番反映と、実行中のためマージされうる本番反映を見通しとして出す。
 	for _, want := range []string{
-		"未実行の本番反映 " + withdrawn + " を取り消す",
-		"実行中のため本番反映 " + running + " は止めない（マージされうる）",
+		"未実行のmain マージ " + withdrawn + " を取り消す",
+		"実行中のためmain マージ " + running + " は止めない（マージされうる）",
 	} {
 		if !strings.Contains(ptyOutput, want) {
 			t.Errorf("pty output = %q, want it to contain %q", ptyOutput, want)
@@ -964,8 +964,8 @@ func TestReject_CompletionApproval_SummaryAndOutputReportWithdrawnAndRunningRele
 	assertOperationListing(t, ptyOutput, notApprovedOperationsPrefix, []string{del, running}, []string{withdrawn})
 	// 実行後の出力: 結果として取り消した ID と、止めなかった ID を出す。
 	for _, want := range []string{
-		"未実行の本番反映 " + withdrawn + " を取り消した",
-		"実行中のため本番反映 " + running + " は止めていない（マージされうる）",
+		"未実行のmain マージ " + withdrawn + " を取り消した",
+		"実行中のためmain マージ " + running + " は止めていない（マージされうる）",
 	} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("stdout = %q, want it to contain %q", stdout, want)

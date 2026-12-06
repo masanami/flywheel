@@ -536,7 +536,7 @@ func TestTaskSpent_DoesNotCountJudgmentCostsOrReflectRuns_AC60_AC64_AC65(t *test
 	costRun(t, f.s, cid, a, "judgment", "J5", "judgment", 7, 0) // タスクの検証（J5）
 	costRun(t, f.s, cid, 0, "judgment", "J5", "judgment", 5, 0) // 課題の単位の確かめ（J5）
 	costRun(t, f.s, cid, a, "judgment", "J4", "judgment", 3, 0) // 上げる依頼（J4）
-	costRun(t, f.s, cid, a, "contract", "", "impl", 11, 1)      // 反映の依頼の run
+	costRun(t, f.s, cid, a, "contract", "", "impl", 11, 1)      // main マージの依頼の run
 	b := f.budgetOf(t, id)
 	if got := f.taskBudgetOf(t, id, tasks[0].ID).SpentUSD; got != 2 {
 		t.Errorf("AC-60/64: task a spent_usd = %v, want 2 (judgment and reflect costs excluded)", got)

@@ -538,7 +538,7 @@ var worklogCases = []worklogCase{
 			closeRelease := func(id string) wantActivity {
 				return wantActivity{"operation", id, "op_close",
 					map[string]any{"state": "pending"},
-					map[string]any{"state": "closed", "version": 2.0, "closed_reason": "challenge_rejected", "reason": "課題の完了が差し戻されたため、未実行の本番反映を取り消した"}}
+					map[string]any{"state": "closed", "version": 2.0, "closed_reason": "challenge_rejected", "reason": "課題の完了が差し戻されたため、未実行のmain マージを取り消した"}}
 			}
 			return []wantActivity{closeRelease("OP-1"), closeRelease("OP-2"), {"challenge", "C-1", "reject",
 				map[string]any{"status": "awaiting_completion_approval"},
@@ -771,7 +771,7 @@ func TestWorklog_CasesCoverEveryTransitionTableRow(t *testing.T) {
 	}
 	for _, row := range core.Table {
 		if row.Restricted {
-			continue // T18 は専用の core の書き込み（本番反映の段・承認の ①）だけが使い、CLI のコマンドに対応しない。core のテストが作業ログを検証する。
+			continue // T18 は専用の core の書き込み（main マージの段・承認の ①）だけが使い、CLI のコマンドに対応しない。core のテストが作業ログを検証する。
 		}
 		if row.From == core.StatusAwaitingHuman && row.Op == core.OpHold {
 			continue // 保留を重ねる行は、止める範囲を渡せる core の書き込みだけが使い、CLI の hold には対応しない（core のテストが作業ログを検証する）。

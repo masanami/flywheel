@@ -414,7 +414,7 @@ describe("あなたを待っている", () => {
     merge_commit: null,
     ref: null,
     state: "pending",
-    summary: "本番へ反映する",
+    summary: "main マージする",
     superseded_by: null,
     supersedes: null,
     version: 1,
@@ -451,7 +451,7 @@ describe("あなたを待っている", () => {
       within(rowOf("discrepancy")).getByRole("link").getAttribute("href"),
     ).toBe("#/a/alpha/challenges/C-5");
   });
-  it("#1484: 承認待ちでも、いま承認できない本番反映は「あなたの判断が必要」に出さず、理由つきで「対応が進行中」に出す", async () => {
+  it("#1484: 承認待ちでも、いま承認できないmain マージは「あなたの判断が必要」に出さず、理由つきで「対応が進行中」に出す", async () => {
     await openNow({
       nh: {
         operations: [
@@ -467,14 +467,14 @@ describe("あなたを待っている", () => {
       } as NH,
     });
     const waiting = within(screen.getByTestId("waiting-list"));
-    expect(waiting.getByText("本番へ反映する")).toBeInTheDocument();
+    expect(waiting.getByText("main マージする")).toBeInTheDocument();
     expect(waiting.queryByText("完了確認前の反映")).toBeNull();
     expect(screen.getByTestId("count-waiting")).toHaveTextContent("1 件");
     const blocked = within(screen.getByTestId("blocked-operations"));
     expect(blocked.getByText("完了確認前の反映")).toBeInTheDocument();
     expect(blocked.getByText(/完了確認の後に承認できます/)).toBeInTheDocument();
   });
-  it("#1484: 承認なしで反映された後の再承認は、できない理由を示して「対応が進行中」に出す", async () => {
+  it("#1484: 承認なしでマージされた後の再承認は、できない理由を示して「対応が進行中」に出す", async () => {
     await openNow({
       nh: {
         operations: [

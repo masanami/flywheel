@@ -506,7 +506,7 @@ func linkSupersededApprovals(ctx context.Context, tx *sql.Tx, challengeID, newAp
 }
 
 // labelReopenReason は委譲のブリーフを書く判断点（J3）の入力で、完了から戻した理由を渡すデータの区画の名前。
-const labelReopenReason = "本番反映のやり直し"
+const labelReopenReason = "main マージのやり直し"
 
 // reopenNote は、課題を完了から戻した記録のうち、その課題の最後の委譲より新しいもの。
 type reopenNote struct {
@@ -561,17 +561,17 @@ func formatReopenSection(n *reopenNote, defaultBranch string) string {
 		pr = "PR " + n.Ref
 	}
 	var b strings.Builder
-	b.WriteString("この課題は完了確認を受けたが、本番反映の段で完了から戻され、完了の検証で達成条件を満たさないと判定されて進行中へ戻った。\n")
+	b.WriteString("この課題は完了確認を受けたが、main マージの段で完了から戻され、完了の検証で達成条件を満たさないと判定されて進行中へ戻った。\n")
 	switch n.Reason {
 	case ReopenReasonContentChanged:
 		fmt.Fprintf(&b, "理由: 検証の後に、%s へ既定ブランチ（%s）の取り込み以外の変更が入った。入った変更を含めた中身が検証で満たされなかった。\n", pr, defaultBranch)
 	case ReopenReasonUndeterminable:
 		fmt.Fprintf(&b, "理由: 検証の後に、%s の head が動き、既定ブランチ（%s）の取り込みだけとは確かめられなかった（人が完了から戻した）。動いた中身が検証で満たされなかった。\n", pr, defaultBranch)
 	case ReopenReasonLimitReached:
-		fmt.Fprintf(&b, "理由: 本番反映の段で、%s が既定ブランチ（%s）へマージできない状態が連続の上限に達した。\n", pr, defaultBranch)
+		fmt.Fprintf(&b, "理由: main マージの段で、%s が既定ブランチ（%s）へマージできない状態が連続の上限に達した。\n", pr, defaultBranch)
 	default:
-		fmt.Fprintf(&b, "理由: 本番反映の段で、%s が既定ブランチ（%s）へマージできなくなった。\n", pr, defaultBranch)
+		fmt.Fprintf(&b, "理由: main マージの段で、%s が既定ブランチ（%s）へマージできなくなった。\n", pr, defaultBranch)
 	}
-	b.WriteString("やること: 検証の後に入った変更を含めた中身が、承認済みの計画の達成条件を満たすよう直し、リポジトリの検査（テスト等）を通して、同じ PR へ反映する。新しい PR を作らない。")
+	b.WriteString("やること: 検証の後に入った変更を含めた中身が、承認済みの計画の達成条件を満たすよう直し、リポジトリの検査（テスト等）を通して、同じ PR へ追加する。新しい PR を作らない。")
 	return b.String()
 }

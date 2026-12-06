@@ -268,7 +268,7 @@ func approvalBlockedReasonText(r core.ApprovalBlockedReason) string {
 	case core.ApprovalBlockedBeforeCompletion:
 		return "完了確認の後に承認できます"
 	case core.ApprovalBlockedMergedUnapproved:
-		return "承認なしで本番へ反映された後のため、承認し直せません"
+		return "承認なしでmain マージされた後のため、承認し直せません"
 	}
 	return "いまは承認できません"
 }

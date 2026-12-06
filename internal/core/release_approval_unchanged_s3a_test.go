@@ -14,7 +14,7 @@ func TestS3a_AC325_AC326_TerminalCompletionApprovalApprovesTheReleaseAndRecordsT
 	f.toVerifying(t)
 	ctx := context.Background()
 	ref := reviewPRURL
-	if _, err := f.s.CreateOperation(ctx, ChannelCLI, OperationInput{ChallengeID: f.cid, Kind: "release", Summary: "PR 1 を反映先へ", Ref: &ref}); err != nil {
+	if _, err := f.s.CreateOperation(ctx, ChannelCLI, OperationInput{ChallengeID: f.cid, Kind: "release", Summary: "PR 1 をマージ先へ", Ref: &ref}); err != nil {
 		t.Fatal(err)
 	}
 	f.j5.j5.result = j5Out("met", nil, nil)

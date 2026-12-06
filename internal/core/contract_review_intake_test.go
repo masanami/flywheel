@@ -140,7 +140,7 @@ func TestReceiveReview_WithoutLandHoldsAsLandUnavailable(t *testing.T) {
 		}
 	})
 	t.Run("AC-84 flywheel does not land", func(t *testing.T) {
-		if !strings.Contains(q, "flywheel は自分では反映しない") {
+		if !strings.Contains(q, "flywheel は自分ではマージしない") {
 			t.Fatalf("question = %q", q)
 		}
 	})

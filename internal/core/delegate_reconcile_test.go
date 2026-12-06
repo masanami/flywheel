@@ -368,7 +368,7 @@ func TestReconcile_ArtifactCheckMapping(t *testing.T) {
 			f.branches.prs["feat/x"] = []UpstreamPullRequest{mkPR(1, "closed", "develop")}
 		}, StatusAwaitingHuman, "成果物が見つからない"},
 		{"pr not found", "impl", func(*delegateFixture) {}, StatusAwaitingHuman, "成果物が見つからない"},
-		{"pr merged into default, release unapproved", "impl", func(f *delegateFixture) { f.branches.prs["feat/x"] = []UpstreamPullRequest{mkPR(1, "merged", "main")} }, StatusAwaitingHuman, "承認なしの本番反映"},
+		{"pr merged into default, release unapproved", "impl", func(f *delegateFixture) { f.branches.prs["feat/x"] = []UpstreamPullRequest{mkPR(1, "merged", "main")} }, StatusAwaitingHuman, "承認なしのmain マージ"},
 		{"branch exists", "impl-branch", func(f *delegateFixture) { f.branches.branches["feat/x"] = true }, StatusVerifying, ""},
 		{"branch is the default branch itself", "impl-branch", func(f *delegateFixture) {
 			f.branches.branches["main"] = true
@@ -503,7 +503,7 @@ func TestReconcile_UnapprovedProductionReleaseDetection(t *testing.T) {
 			t.Fatal(err)
 		}
 		d := f.detail(t, "C-1")
-		if d.Status != StatusAwaitingHuman || !strings.Contains(d.Holds[0].Question, "承認なしの本番反映を検出") || !strings.Contains(d.Holds[0].Question, pr.URL) {
+		if d.Status != StatusAwaitingHuman || !strings.Contains(d.Holds[0].Question, "承認なしのmain マージを検出") || !strings.Contains(d.Holds[0].Question, pr.URL) {
 			t.Fatalf("status=%s holds=%+v", d.Status, d.Holds)
 		}
 		wantLastHoldStop(t, f.s, stopNone) // AC-19: unapproved_merge は対象にしない

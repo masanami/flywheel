@@ -1426,7 +1426,7 @@ func withdrawUnexecutedReleases(ctx context.Context, tc *transitionCtx) (withdra
 		if err := tc.rec.record("operation", t.id, ActivityActionOpClose,
 			map[string]any{"state": t.state},
 			map[string]any{"state": string(OperationStateClosed), "version": t.version + 1, "closed_reason": string(ClosedReasonChallengeRejected),
-				"reason": "課題の完了が差し戻されたため、未実行の本番反映を取り消した"}); err != nil {
+				"reason": "課題の完了が差し戻されたため、未実行のmain マージを取り消した"}); err != nil {
 			return nil, nil, err
 		}
 		withdrawn = append(withdrawn, formatOperationID(t.id))

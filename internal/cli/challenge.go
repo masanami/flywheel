@@ -407,7 +407,7 @@ func challengeDetailText(d *core.ChallengeDetail) string {
 				id = *f.TaskID
 			}
 			if f.Target == core.ConflictFixTargetRelease {
-				dest = "反映先"
+				dest = "マージ先"
 				if f.OperationID != nil {
 					id = *f.OperationID
 				}

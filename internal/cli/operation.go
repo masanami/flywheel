@@ -154,7 +154,7 @@ func releasePhaseText(res *core.ReleaseExecResult, chat bool) string {
 				fmt.Fprintf(&b, "%s\t%s\t(人間待ち)\t取り込みだけとも中身の変更とも確かめられません（%s）。承認するか、approve %s --reopen で検証中へ戻すかを選んでください\n", t.OperationID, t.ChallengeID, escapeControl(t.WaitReason), t.OperationID)
 			}
 		case core.ReleaseTidySkipped:
-			fmt.Fprintf(&b, "%s\t%s\t(飛ばした)\t課題を検証中へ戻せませんでした（%s）。次の反映の段でやり直します\n", t.OperationID, t.ChallengeID, escapeControl(t.WaitReason))
+			fmt.Fprintf(&b, "%s\t%s\t(飛ばした)\t課題を検証中へ戻せませんでした（%s）。次のmain マージの段でやり直します\n", t.OperationID, t.ChallengeID, escapeControl(t.WaitReason))
 		default:
 			fmt.Fprintf(&b, "%s\t%s\t(閉じた)\t%s", t.OperationID, t.ChallengeID, t.ClosedReason)
 			if t.CancelNote != "" {

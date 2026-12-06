@@ -98,7 +98,7 @@ it("反映の試行の結果のすべての値に語があり、S3a の語は親
     expect(EXECUTION_RESULT_LABELS[c], c).toBe(EXECUTION_RESULT_WORDS[i]);
   });
   expect(EXECUTION_RESULT_LABELS.upstream_failed).toBe("上流を読めなかった");
-  expect(EXECUTION_RESULT_LABELS.landed).toBe("委譲先が反映先へ入れた");
+  expect(EXECUTION_RESULT_LABELS.landed).toBe("委譲先がマージ先へ入れた");
   expect(EXECUTION_RESULT_LABELS.land_refused).toBe("委譲先が入れられなかった");
   expect(EXECUTION_RESULT_LABELS.delegate_ended).toBe(
     "委譲先の実行が、入れずに終わった",

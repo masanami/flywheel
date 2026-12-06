@@ -124,7 +124,7 @@ func operationReleaseDecision(ctx context.Context, a Args, p *core.OperationAppr
 				}
 				if res.Reopened {
 					return nil, newReleaseNotApprovableError(fmt.Sprintf(
-						"%s を承認の対象にできません: %s（%s）。課題 %s を完了から検証中へ戻し、本番反映を %s に置き換えました（%s は取り下げました）。"+
+						"%s を承認の対象にできません: %s（%s）。課題 %s を完了から検証中へ戻し、main マージを %s に置き換えました（%s は取り下げました）。"+
 							"検証をやり直し、完了確認で %s を承認してください",
 						p.OperationID, d.Reason, d.Detail, res.ChallengeID, res.NewOperationID, res.ClosedOperationID, res.NewOperationID))
 				}

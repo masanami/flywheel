@@ -33,7 +33,7 @@ func runShowOperation(a Args, id string) (any, error) {
 
 // operationKindLabels・operationStateLabels は `show <OP-ID>` のテキストの語。
 var operationKindLabels = map[core.OperationKind]string{
-	core.OperationKindRelease:      "本番への反映",
+	core.OperationKindRelease:      "main マージ",
 	core.OperationKindDelete:       "削除",
 	core.OperationKindExternalSend: "外部への送信",
 	core.OperationKindOther:        "その他",
@@ -66,7 +66,7 @@ func operationDetailText(d *core.OperationDetail) string {
 	fmt.Fprintf(&b, "課題 ID:      %s\n", op.ChallengeID)
 	fmt.Fprintf(&b, "課題タイトル: %s\n", escapeControl(d.ChallengeTitle))
 	fmt.Fprintf(&b, "リポジトリ:   %s\n", orDash(t.Repo))
-	fmt.Fprintf(&b, "反映先:       %s\n", orDash(t.BaseBranch))
+	fmt.Fprintf(&b, "マージ先:       %s\n", orDash(t.BaseBranch))
 	fmt.Fprintf(&b, "PR:           %s\n", pr)
 	fmt.Fprintf(&b, "参照:         %s\n", orDash(op.Ref))
 	fmt.Fprintf(&b, "要約:         %s\n", escapeControl(op.Summary))

@@ -86,11 +86,11 @@ func loadJ5ChallengeScope(ctx context.Context, tx *sql.Tx, cid int64) (*j5Challe
 }
 
 // j5ChallengeCheckNote は区画「達成条件」の後ろへ足す、課題の単位の確かめであることの注記。
-const j5ChallengeCheckNote = "この確認は課題の単位の確かめである。課題の達成条件（完了したら見えるもの）で、反映先へ上げる実物（成果物の PR）の全体を確かめる。" +
+const j5ChallengeCheckNote = "この確認は課題の単位の確かめである。課題の達成条件（完了したら見えるもの）で、マージ先へ上げる実物（成果物の PR）の全体を確かめる。" +
 	"タスクごとの検証は済んでいるので、やり直さない。"
 
 // j5ChallengeCheckDelegationReport は、課題の単位の確かめでの区画「直前の委譲の報告」の本文。
-const j5ChallengeCheckDelegationReport = "課題の単位の確かめでは、委譲の報告は無い。反映先へ上げる実物（成果物の PR）を、「照合の結果」「PR の状態とチェックの結果」「PR の差分」で読む。"
+const j5ChallengeCheckDelegationReport = "課題の単位の確かめでは、委譲の報告は無い。マージ先へ上げる実物（成果物の PR）を、「照合の結果」「PR の状態とチェックの結果」「PR の差分」で読む。"
 
 func taskStatusLabel(s TaskStatus) string {
 	switch s {
@@ -210,7 +210,7 @@ func (s *Store) applyJ5ChallengeNotMet(ctx context.Context, runIDDisplay, challe
 		if heads := vh.logEntries(); len(heads) > 0 {
 			tc.after[activityKeyVerifiedHeads] = heads
 		}
-		if err := closeReflectOperations(ctx, tc, tc.id, "", "課題の単位の確かめが満たしていなかったため、反映の操作を閉じた"); err != nil {
+		if err := closeReflectOperations(ctx, tc, tc.id, "", "課題の単位の確かめが満たしていなかったため、main マージの操作を閉じた"); err != nil {
 			return err
 		}
 		if v.Actual != nil {

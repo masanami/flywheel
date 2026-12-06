@@ -13,7 +13,7 @@ import (
 
 const (
 	splitCondA = "公開の後に、利用者へ案内が届くこと"
-	splitCondB = "本番反映の後に、設定が有効になること"
+	splitCondB = "main マージの後に、設定が有効になること"
 )
 
 // splitFixture は、止まり方 verify_uncertain の、タスクを指す保留（スーパーバイザー待ち）と、その原因の J5 の実行を持つ。

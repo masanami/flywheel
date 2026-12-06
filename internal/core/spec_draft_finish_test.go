@@ -352,7 +352,7 @@ func TestFinishSpecDraft_SpecRunStaysOutOfTaskPaths(t *testing.T) {
 		if _, err := tx.ExecContext(ctx, `UPDATE contract_run SET fix_pending_ref = NULL WHERE challenge_id = ?`, f.cid); err != nil {
 			return err
 		}
-		run, err := loadOpenRunInTx(ctx, tx, f.cid) // 反映の段が読む実行
+		run, err := loadOpenRunInTx(ctx, tx, f.cid) // main マージの段が読む実行
 		if err != nil || run != nil {
 			return fmt.Errorf("release run = %+v %w", run, errors.Join(errors.New("unexpected"), err))
 		}

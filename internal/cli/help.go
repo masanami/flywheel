@@ -22,7 +22,7 @@ const usageText = `flywheel - flywheel の core を操作する CLI
             対話の欄から実行すると会話を持つ記録になる）
   close-issue <C-ID|RQ-ID>   （条件を満たした Issue のクローズを再試行する）
   show <ID> [--plan]   （<ID>＝課題の ID〔C-<n>〕と操作の ID〔OP-<n>〕の両方を受ける。--plan は課題の ID だけで使える）
-            （操作の ID では、操作の種類・どの課題のものか・反映の対象〔リポジトリ・反映先のブランチ・PR〕・いまの状態を出す）
+            （操作の ID では、操作の種類・どの課題のものか・マージの対象〔リポジトリ・マージ先のブランチ・PR〕・いまの状態を出す）
             （--plan＝最新の計画の方針・問いと推奨・タスクのツリー・予算の見込み・統合先を使うかを出す）
   list [--status <状態>]
   edit <ID> [--title <t>] [--description <d>] [--done-criteria <c>] [--urgency <高|中|低>]

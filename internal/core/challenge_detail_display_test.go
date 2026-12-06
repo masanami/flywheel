@@ -16,7 +16,7 @@ func TestChallengeDetail_TasksCarryTheirFramesAndSpent(t *testing.T) {
 	costRun(t, f.s, cid, a, "delegate", "", "impl", 2, 0)
 	costRun(t, f.s, cid, a, "delegate", "", "review", 1.5, 0)
 	costRun(t, f.s, cid, a, "judgment", "J5", "judgment", 7, 0) // 判断点の費用は数えない
-	costRun(t, f.s, cid, a, "contract", "", "impl", 11, 1)      // 反映の依頼の run は数えない
+	costRun(t, f.s, cid, a, "contract", "", "impl", 11, 1)      // main マージの依頼の run は数えない
 	if _, err := f.raise(t, id, tasks[1].ID, 55, nil); err != nil {
 		t.Fatalf("raise: %v", err)
 	}

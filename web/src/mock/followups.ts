@@ -22,7 +22,8 @@ const f = (id: string, p: Partial<Followup>): Followup => ({
 export const ALPHA_FOLLOWUPS: Followup[] = [
   f("F-1", {
     challenge_id: "C-11",
-    title: "反映の後に、実際の差し戻しで同じ成果物が続くかを 1 回確かめる",
+    title:
+      "main マージの後に、実際の差し戻しで同じ成果物が続くかを 1 回確かめる",
     source: "完了の検証が回した条件",
     detail: "差し戻しの後も、同じ成果物のままタスクが続くことを見る。",
   }),

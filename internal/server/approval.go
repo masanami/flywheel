@@ -136,7 +136,7 @@ func approveHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig, start Cy
 		}
 		// ① で人が見た head と押した時点の head が食い違えば、承認せずに 409 で拒む（画面は ① を取り直す）。
 		if pre.Kind == core.ApprovalKindCompletion && !releaseHeadsMatch(rel.decisions, body.releaseHeads) {
-			writeError(w, http.StatusConflict, CodeConflict, "本番反映の PR の head が要約を読んだ後に変わりました。要約を読み直してください")
+			writeError(w, http.StatusConflict, CodeConflict, "main マージの PR の head が要約を読んだ後に変わりました。要約を読み直してください")
 			return
 		}
 		err = readForCards(ctx, fleet, r.PathValue("name"), func(st *core.Store) error {

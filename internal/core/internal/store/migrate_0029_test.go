@@ -121,7 +121,7 @@ func TestS3bMigration(t *testing.T) {
 			if _, err := tx.Exec(`INSERT INTO operation (challenge_id, kind, summary, state, created_at) VALUES (1, 'merge', 's', 'pending', '2026-11-01T00:00:00.000Z')`); err != nil {
 				return err
 			}
-			if err := insertRunRow(tx, nil, 1); err != nil { // 反映の操作を持つ行
+			if err := insertRunRow(tx, nil, 1); err != nil { // main マージの操作を持つ行
 				return err
 			}
 			if _, err := tx.Exec(`UPDATE run SET result = 'completed' WHERE id = 1`); err != nil {

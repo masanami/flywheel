@@ -205,9 +205,9 @@ func TestCheckPromptSizes_ExactLimitPasses_OneByteOverFails(t *testing.T) {
 	limits := map[string]int{
 		"j1.md":   4941,
 		"j10.md":  6144,
-		"j2.md":   21495,
+		"j2.md":   21504,
 		"j3.md":   8192,
-		"j5.md":   16271,
+		"j5.md":   16303,
 		"j6.md":   6144,
 		"j8.md":   8192,
 		"sv.md":   7168,
@@ -597,14 +597,14 @@ func TestInstructions_J2CriteriaStopBeforeTheReleaseAndHumanActionsGoToTheSteps(
 	}
 	criteria := item("- 達成条件（課題の達成条件）:")
 	for _, want := range []string{
-		"達成条件は、この課題の本番反映の一歩手前まで（例: 成果物が揃い、自動の検査が通る）にする",
+		"達成条件は、この課題のmain マージの一歩手前まで（例: 成果物が揃い、自動の検査が通る）にする",
 		"人の操作は達成条件に入れない",
 	} {
 		if !strings.Contains(criteria, want) {
 			t.Errorf("the item of 達成条件 in Instructions(J2) lacks %q", want)
 		}
 	}
-	if tasks := item("- タスク（tasks）:"); !strings.Contains(tasks, "本番反映の後に人が行う作業は、最後のタスクの body の末尾に『本番反映の後に人が行うこと』として書く") {
+	if tasks := item("- タスク（tasks）:"); !strings.Contains(tasks, "main マージの後に人が行う作業は、最後のタスクの body の末尾に『main マージの後に人が行うこと』として書く") {
 		t.Errorf("the item of タスク in Instructions(J2) lacks where to write the human work after the release: %q", tasks)
 	}
 }
@@ -616,12 +616,12 @@ func TestInstructions_J5DescribesTheTwoConditionCategories(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"## 本番反映より前には満たせない条件",
-		"- 本番反映で満たされる見込み:",
+		"## main マージより前には満たせない条件",
+		"- main マージで満たされる見込み:",
 		"- 人の操作の後でしか満たせない:",
 		"判断の 3 つは、区分を付けた条件を除いた残りの条件で選ぶ",
 		"区分は、いま確かめられる条件には付けない",
-		"保留の記録で人がその条件に答えている（済ませた・本番反映の後に行う等）ときは、回答に従い、同じ区分を付け直さない",
+		"保留の記録で人がその条件に答えている（済ませた・main マージの後に行う等）ときは、回答に従い、同じ区分を付け直さない",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Instructions(J5) lacks %q", want)
@@ -636,7 +636,7 @@ func TestInstructions_J5DescribesTheAnswersToTheNoReleaseHold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	start := strings.Index(got, "### 「本番反映が無いので条件を満たせない」保留への回答")
+	start := strings.Index(got, "### 「main マージが無いので条件を満たせない」保留への回答")
 	end := strings.Index(got, "## 守ること")
 	if start < 0 || end < start {
 		t.Fatalf("Instructions(J5) lacks the subsection about the answers to the no-release hold: %d %d", start, end)
@@ -644,7 +644,7 @@ func TestInstructions_J5DescribesTheAnswersToTheNoReleaseHold(t *testing.T) {
 	sub := got[start:end]
 	for _, want := range []string{
 		"- マージ済み: 既定ブランチ（main）で取り込まれたことを確かめてから、その条件は満たしているとして判定する",
-		"- PR が無い: その条件は満たしていない。満たしていないを選び、差し戻しの指摘に、本番反映する PR を子に作らせることを書く",
+		"- PR が無い: その条件は満たしていない。満たしていないを選び、差し戻しの指摘に、main マージする PR を子に作らせることを書く",
 		"- 条件が不要: その条件を達成条件から除いて判定する",
 		"同じ区分を付け直さない",
 	} {
@@ -1015,7 +1015,7 @@ func TestJ5Prompt_ChallengeCheckVerifiesTheWholeAgainstTheChallengeCriteria(t *t
 	}
 	for _, want := range []string{
 		"課題の単位の確かめ",
-		"課題の達成条件で、反映先へ上げる実物（成果物の PR）の全体を確かめる",
+		"課題の達成条件で、マージ先へ上げる実物（成果物の PR）の全体を確かめる",
 		"タスクごとの検証は済んでいるので、やり直さない",
 		"「全部のタスク」", "「計画の背景」", "「上げる依頼が値で返したこと」", "「確かめの指摘への回答」",
 	} {

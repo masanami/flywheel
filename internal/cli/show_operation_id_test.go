@@ -32,11 +32,11 @@ func TestShowOperation_TextHasKindChallengeTargetAndState(t *testing.T) {
 	got := runText(t, ws, "show", "OP-1")
 	for _, want := range []string{
 		"操作 ID:      OP-1\n",
-		"種類:         本番への反映 (release)\n",
+		"種類:         main マージ (release)\n",
 		"課題 ID:      " + id + "\n",
 		"課題タイトル: 反映する課題\n",
 		"リポジトリ:   o/r\n",
-		"反映先:       trunk\n",
+		"マージ先:       trunk\n",
 		"PR:           #12 " + showOpRef + "\n",
 		"参照:         " + showOpRef + "\n",
 		"要約:         昇格の PR\n",
@@ -76,7 +76,7 @@ func TestShowOperation_WithoutRefShowsDashes(t *testing.T) {
 	runJSON(t, ws, "op", "add", id, "--kind", "delete", "--summary", "消す")
 
 	got := runText(t, ws, "show", "OP-1")
-	for _, want := range []string{"種類:         削除 (delete)\n", "リポジトリ:   -\n", "反映先:       -\n", "PR:           -\n", "参照:         -\n"} {
+	for _, want := range []string{"種類:         削除 (delete)\n", "リポジトリ:   -\n", "マージ先:       -\n", "PR:           -\n", "参照:         -\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("show OP-1 lacks %q:\n%s", want, got)
 		}
