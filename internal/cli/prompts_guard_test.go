@@ -56,7 +56,7 @@ func stateCodesAndLabels(vocab []core.StatusVocabEntry) []string {
 // 定義から組み立てる（#84以降がCLIへ結線するときの生成の実例でもある）。
 func realForbiddenSources() invoker.ForbiddenSources {
 	return invoker.ForbiddenSources{
-		StateCodesAndLabels: stateCodesAndLabels(core.StatusVocabulary),
+		StateCodesAndLabels: core.AcceptedStatusNames(),
 		Subcommands:         subcommandTokens(),
 		ConfigKeys:          core.AgentDeclarationKeys(),
 		OutputClosedValues:  core.AllJudgmentOutputClosedValues(),
@@ -197,7 +197,7 @@ func TestForbiddenTerms_GeneratedFromCode_PicksUpNewStateVocabularyValue(t *test
 	})
 
 	src := realForbiddenSources()
-	src.StateCodesAndLabels = stateCodesAndLabels(extendedVocab)
+	src.StateCodesAndLabels = append(core.AcceptedStatusNames(), stateCodesAndLabels(extendedVocab[len(core.StatusVocabulary):])...)
 	terms := invoker.ForbiddenTerms(src)
 
 	found := false

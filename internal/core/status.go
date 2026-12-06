@@ -6,7 +6,10 @@
 // 記録・ストアの操作は後続チケット（#9・#10）が担い、本パッケージには持たない。
 package core
 
-import "strings"
+import (
+	"sort"
+	"strings"
+)
 
 // Status は状態語彙のコード（ストア・JSON 出力で使う安定した英字の識別子）。
 // 生成は必ず StatusVocabulary の定数、または ParseStatus を経由する。
@@ -52,7 +55,21 @@ var legacyStatusLabels = map[string]Status{
 	"計画承認待ち": StatusAwaitingPlanApproval,
 	"着手中":    StatusInProgress,
 	"人間対応待ち": StatusAwaitingHuman,
-	"あなた待ち":  StatusAwaitingHuman,
+}
+
+// AcceptedStatusNames は、ParseStatus が状態として受け付ける名前の全部（コード・表示名・替える前の
+// 表示名）を、コード・表示名・旧名の順で返す。禁止語の作り元など、入力として通る名前を網羅したい所が使う。
+func AcceptedStatusNames() []string {
+	var out []string
+	for _, e := range StatusVocabulary {
+		out = append(out, string(e.Code), e.Label)
+	}
+	legacy := make([]string, 0, len(legacyStatusLabels))
+	for name := range legacyStatusLabels {
+		legacy = append(legacy, name)
+	}
+	sort.Strings(legacy)
+	return append(out, legacy...)
 }
 
 // ParseStatus は s を状態として解釈する。前後の空白を除いた後、語彙のコードか

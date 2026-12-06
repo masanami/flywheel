@@ -18,7 +18,7 @@ import (
 var watchStateWords = map[core.WatchState]string{
 	core.WatchStateWorking:      "作業中",
 	core.WatchStateVerifying:    "検証待ち",
-	core.WatchStateWaitingOwner: "あなた待ち",
+	core.WatchStateWaitingOwner: "対応待ち",
 }
 
 func runCycleStatus(a Args) (any, error) {
@@ -56,7 +56,7 @@ func cycleStatusText(cs *core.CycleStatus, now time.Time) string {
 				fmt.Fprintf(&b, "  消失: %s\n", strings.Join(scope.Missing, ", "))
 			}
 			for _, w := range scope.Waiting {
-				fmt.Fprintf(&b, "  %s: 範囲外の依存先 %s の完了・反映待ち\n", w.ChallengeID, w.DependencyID)
+				fmt.Fprintf(&b, "  %s: 範囲外の依存先 %s の完了・main マージ待ち\n", w.ChallengeID, w.DependencyID)
 			}
 		}
 	}

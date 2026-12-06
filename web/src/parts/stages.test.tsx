@@ -144,13 +144,6 @@ it("実物がどの行にも無い間は「実物なし」の印を出さず、�
   );
   expect(container.textContent).not.toContain(ACTUAL_MISSING_MARK);
   expect(container.querySelector('[data-mark="actual-missing"]')).toBeNull();
-  // #1549: 実物がまだ無い間は、実物の欄に「未実施」（NOT_STARTED_LABEL）を出す。
-  expect(
-    container.querySelectorAll('[data-mark="actual-not-started"]'),
-  ).toHaveLength(2);
-  expect(
-    container.querySelector('[data-mark="actual-not-started"]')?.textContent,
-  ).toBe("実物: 未実施");
   const p0 = container.querySelector('[data-pair="0"]');
   expect(p0?.textContent).toContain("画面");
   expect(p0?.textContent).toContain("s1");

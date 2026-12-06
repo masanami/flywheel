@@ -41,7 +41,7 @@ func (r ReleaseExcludeReason) Description() string {
 	case ReleaseExcludeMergedUnapproved:
 		return "承認していない head で既にマージされ、承認を取り消した release です（承認し直せません。差し戻しは reject <OP-ID>）"
 	case ReleaseExcludeUINotApprovable:
-		return "宣言（agent.json）の chat_approvable_operations に release が無いため、画面からは本番反映を承認しません（ターミナルの approve で承認してください）"
+		return "宣言（agent.json）の chat_approvable_operations に release が無いため、画面からは main マージを承認しません（ターミナルの approve で承認してください）"
 	}
 	return string(r)
 }

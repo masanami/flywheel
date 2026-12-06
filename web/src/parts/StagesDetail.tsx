@@ -4,7 +4,7 @@ import type {
   StagePair,
   Stages,
 } from "../api/types.gen.ts";
-import { EXPECTED_KIND_LABELS, NOT_STARTED_LABEL, label } from "../labels.ts";
+import { EXPECTED_KIND_LABELS, label } from "../labels.ts";
 import { ClampedText } from "./ClampedText.tsx";
 import { ACTUAL_MISSING_MARK, EXPECTED_MISSING_MARK } from "./stage-marks.ts";
 
@@ -84,7 +84,7 @@ export function ExpectedView({ expected }: { expected: StageExpected[] }) {
 
 // 予想と実物の対。core の Pairs の結果をそのまま 1 行ずつ出す（UI では位置で対を組まない）。
 // 片側が null の行には印を出す。quietWhenNoActual のときは、実物がどの行にも無い間
-// （計画の承認の時点。実物は完了確認で入る）だけ実物の欄に印を出さず、「未実施」を出す（欠けているのではなく、まだ無いだけ）。
+// （計画の承認の時点。実物は完了確認で入る）だけ実物の欄に印を出さない（欠けているのではなく、まだ無いだけ）。
 // 完了確認の要約は指定せず、常に印を出す。
 export function PairsView({
   pairs,
@@ -119,11 +119,7 @@ export function PairsView({
               <div data-field="actual" data-mark="actual-missing">
                 {ACTUAL_MISSING_MARK}
               </div>
-            ) : (
-              <div data-field="actual" data-mark="actual-not-started">
-                実物: {NOT_STARTED_LABEL}
-              </div>
-            )}
+            ) : null}
           </li>
         ))}
       </ol>

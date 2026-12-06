@@ -672,10 +672,8 @@ export const COMPLETION_CHECK_LABEL = "完了確認";
 
 // ボタンの語（用語集の「画面の状態の語」の「ステップの名前とボタンの語」）。
 export const BUTTON_LABELS = {
-  completion: { approve: "承認", sendBack: "差し戻す" },
-  plan: { approve: "承認", reject: "却下" },
-  proposal: { adopt: "採用", skip: "見送り" },
-  edit: { save: "保存", cancel: "キャンセル", remove: "削除" },
+  completion: { approve: "承認" },
+  plan: { approve: "承認" },
 } as const;
 
 // 委譲先（flow の形）のステップの名前。識別子 → 日本語名。表に無い識別子は、画面が識別子だけを出す。

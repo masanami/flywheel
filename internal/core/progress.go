@@ -270,7 +270,7 @@ func inNeedsHuman(id string, card *Card, st *Overview) bool {
 			return true
 		}
 	}
-	// あなた待ち・承認待ち以外の待ち（振り分け・予算・不可逆な操作・食い違い・スロット）はカードの操作と同じ導出。
+	// 対応待ち・承認待ち以外の待ち（振り分け・予算・不可逆な操作・食い違い・スロット）はカードの操作と同じ導出。
 	for _, a := range card.NextHumanActions {
 		switch a {
 		case CardActionTriage, CardActionIncreaseBudget, CardActionApproveOperation, CardActionReviewDiscrepancy, CardActionClearSlot:

@@ -149,7 +149,6 @@ func TestParseStatus_AcceptsNewLabelsAndLegacyLabels(t *testing.T) {
 		"着手中":     StatusInProgress,
 		"対応待ち":    StatusAwaitingHuman,
 		"人間対応待ち":  StatusAwaitingHuman,
-		"あなた待ち":   StatusAwaitingHuman,
 		"計画の承認待ち": StatusAwaitingPlanApproval,
 		"計画承認待ち":  StatusAwaitingPlanApproval,
 	}
@@ -159,11 +158,38 @@ func TestParseStatus_AcceptsNewLabelsAndLegacyLabels(t *testing.T) {
 			t.Errorf("ParseStatus(%q) = %q, %v, want %q, true", in, got, ok, want)
 		}
 	}
+	// 「あなた待ち」は状態の名前として出荷されたことが無い（画面の区分の語）ので、入力としても受けない。
+	if code, ok := ParseStatus("あなた待ち"); ok {
+		t.Errorf("ParseStatus(あなた待ち) = %q, true, want false", code)
+	}
 	for _, old := range []string{"着手中", "人間対応待ち", "あなた待ち", "計画承認待ち"} {
 		for _, e := range StatusVocabulary {
 			if e.Label == old {
 				t.Errorf("StatusVocabulary に替える前の名前 %q が残っている", old)
 			}
+		}
+	}
+}
+
+// TestAcceptedStatusNames_CoversCodesLabelsAndLegacyNames は、受け付ける名前の全部（コード・表示名・旧名）が
+// 返り、そのどれも ParseStatus で解釈できることを検証する。
+func TestAcceptedStatusNames_CoversCodesLabelsAndLegacyNames(t *testing.T) {
+	t.Parallel()
+	got := map[string]bool{}
+	for _, n := range AcceptedStatusNames() {
+		got[n] = true
+		if _, ok := ParseStatus(n); !ok {
+			t.Errorf("AcceptedStatusNames に ParseStatus が受けない名前 %q がある", n)
+		}
+	}
+	for _, e := range StatusVocabulary {
+		if !got[string(e.Code)] || !got[e.Label] {
+			t.Errorf("AcceptedStatusNames に %q・%q が無い", e.Code, e.Label)
+		}
+	}
+	for _, old := range []string{"着手中", "人間対応待ち", "計画承認待ち"} {
+		if !got[old] {
+			t.Errorf("AcceptedStatusNames に旧名 %q が無い", old)
 		}
 	}
 }

@@ -37,11 +37,11 @@ func OutlookFor(releasing, approvedRelease bool) ConditionsOutlook {
 func ConditionsAfterReleaseHeading(o ConditionsOutlook) string {
 	switch o {
 	case OutlookReleasing:
-		return "承認で本番反映されると満たされる条件:"
+		return "承認で main マージされると満たされる条件:"
 	case OutlookApprovedRelease:
-		return "承認済みの本番反映が走れば満たされる条件:"
+		return "承認済みの main マージが走れば満たされる条件:"
 	}
-	return "本番反映で満たされる見込みの条件（この操作では本番反映が承認されないため、満たされないまま残る）:"
+	return "main マージで満たされる見込みの条件（この操作では main マージが承認されないため、満たされないまま残る）:"
 }
 
 // ApprovalPlan は計画の承認待ちの要約の計画（最新の版と本文、論点と問い、タスク、統合先を使うか）。
