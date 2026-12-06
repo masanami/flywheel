@@ -79,6 +79,19 @@ export interface Viewing {
   title: string | null;
 }
 
+/** 送信ショートカットの修飾キーが Cmd（macOS 系）か Ctrl か。 */
+export function isMacLike(): boolean {
+  const nav = globalThis.navigator;
+  if (!nav) return false;
+  // キーの修飾は実際の入力機器に合わせるため、platform を先に見る。
+  const platform =
+    nav.platform ||
+    (nav as Navigator & { userAgentData?: { platform?: string } }).userAgentData
+      ?.platform ||
+    "";
+  return /mac|iphone|ipad/i.test(platform);
+}
+
 // 送るときの viewing。無いものは省く。
 export function postViewing(v: Viewing | null): ChatPostRequest["viewing"] {
   if (v === null) return undefined;
@@ -552,7 +565,11 @@ export function ChatPanel({
           onKeyDown={(e) => {
             if (
               e.key !== "Enter" ||
-              !e.shiftKey ||
+              e.shiftKey ||
+              e.altKey ||
+              !(isMacLike()
+                ? e.metaKey && !e.ctrlKey
+                : e.ctrlKey && !e.metaKey) ||
               e.nativeEvent.isComposing ||
               e.keyCode === 229 ||
               composing.current
@@ -565,7 +582,9 @@ export function ChatPanel({
           rows={2}
         />
         <div className="chat-actions">
-          <small id="chat-send-hint">Shift+Enter で送信</small>
+          <small id="chat-send-hint">
+            {isMacLike() ? "⌘+Enter で送信" : "Ctrl+Enter で送信"}
+          </small>
           {replying ? (
             <button
               type="button"

@@ -521,38 +521,66 @@ it("AC-186: 知らせが欄に出ているときも、送る要求の本文は�
   expect(JSON.stringify(sendBodies[0])).not.toContain("知らせの課題");
 });
 
-it("#1460: Shift+Enter だけで送信し、IME の変換確定や連打で送らない", async () => {
-  await open();
-  await panel().findByText(/相談や指示/);
-  fireEvent.change(input(), { target: { value: "日本語" } });
-  expect(fireEvent.keyDown(input(), { key: "Enter" })).toBe(true);
-  fireEvent.compositionStart(input());
-  fireEvent.keyDown(input(), { key: "Enter", shiftKey: true });
-  fireEvent.compositionEnd(input());
-  fireEvent.keyDown(input(), {
-    key: "Enter",
-    shiftKey: true,
-    isComposing: true,
+function setPlatform(platform: string) {
+  Object.defineProperty(navigator, "platform", {
+    value: platform,
+    configurable: true,
   });
-  fireEvent.keyDown(input(), { key: "Enter", shiftKey: true, keyCode: 229 });
-  expect(sendBodies).toHaveLength(0);
-  expect(fireEvent.keyDown(input(), { key: "Enter", shiftKey: true })).toBe(
-    false,
-  );
-  fireEvent.keyDown(input(), { key: "Enter", shiftKey: true });
-  fireEvent.keyDown(input(), { key: "Enter", shiftKey: true, repeat: true });
-  await waitFor(() => expect(input()).toHaveValue(""));
-  expect(sendBodies).toEqual([{ text: "日本語" }]);
-  fireEvent.keyDown(input(), { key: "Enter", shiftKey: true });
-  expect(sendBodies).toHaveLength(1);
+}
+
+afterEach(() => {
+  // biome-ignore lint/performance/noDelete: jsdom の既定の platform へ戻す
+  delete (navigator as unknown as Record<string, unknown>).platform;
 });
+
+for (const [platform, mac] of [
+  ["MacIntel", true],
+  ["Win32", false],
+] as const) {
+  it(`#1476: ${platform} では ${mac ? "Cmd" : "Ctrl"}+Enter だけで送信し、Enter・Shift+Enter・逆の修飾キー・IME・連打では送らない`, async () => {
+    setPlatform(platform);
+    const send = {
+      key: "Enter",
+      ...(mac ? { metaKey: true } : { ctrlKey: true }),
+    };
+    const other = {
+      key: "Enter",
+      ...(mac ? { ctrlKey: true } : { metaKey: true }),
+    };
+    await open();
+    await panel().findByText(/相談や指示/);
+    fireEvent.change(input(), { target: { value: "日本語" } });
+    expect(fireEvent.keyDown(input(), { key: "Enter" })).toBe(true);
+    expect(fireEvent.keyDown(input(), { key: "Enter", shiftKey: true })).toBe(
+      true,
+    );
+    expect(fireEvent.keyDown(input(), other)).toBe(true);
+    fireEvent.compositionStart(input());
+    fireEvent.keyDown(input(), send);
+    fireEvent.compositionEnd(input());
+    fireEvent.keyDown(input(), { ...send, isComposing: true });
+    fireEvent.keyDown(input(), { ...send, keyCode: 229 });
+    expect(sendBodies).toHaveLength(0);
+    expect(fireEvent.keyDown(input(), send)).toBe(false);
+    fireEvent.keyDown(input(), send);
+    fireEvent.keyDown(input(), { ...send, repeat: true });
+    await waitFor(() => expect(input()).toHaveValue(""));
+    expect(sendBodies).toEqual([{ text: "日本語" }]);
+    fireEvent.keyDown(input(), send);
+    expect(sendBodies).toHaveLength(1);
+    expect(
+      panel().getByText(mac ? "⌘+Enter で送信" : "Ctrl+Enter で送信"),
+    ).toBeTruthy();
+  });
+}
 
 it("#1460: 応答中はショートカットでも次の文を送らない", async () => {
   chatBody = chatOf({ state: "replying" });
   await open();
   await panel().findByRole("button", { name: "止める" });
   fireEvent.change(input(), { target: { value: "続き" } });
-  fireEvent.keyDown(input(), { key: "Enter", shiftKey: true });
+  setPlatform("Win32");
+  fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true });
   expect(sendBodies).toHaveLength(0);
   expect(input()).toHaveValue("続き");
 });
@@ -665,6 +693,7 @@ it("#1460: 下端では追従し、過去の履歴を読んでいる間は追従
 });
 
 it("#1460: 送信中に別エージェントへ移っても二重送信せず、成功した相手の文だけを消す", async () => {
+  setPlatform("Win32");
   let finishSend: () => void = () => {};
   sendHold = new Promise<void>((resolve) => {
     finishSend = resolve;
@@ -684,12 +713,18 @@ it("#1460: 送信中に別エージェントへ移っても二重送信せず、
     await open();
     await panel().findByText(/相談や指示/);
     fireEvent.change(input(), { target: { value: "alpha の送信" } });
-    fireEvent.keyDown(input(), { key: "Enter", shiftKey: true });
+    fireEvent.keyDown(input(), {
+      key: "Enter",
+      ctrlKey: true,
+    });
     await waitFor(() => expect(sendBodies).toHaveLength(1));
     await go("beta");
     fireEvent.change(input(), { target: { value: "beta の下書き" } });
     await go("alpha");
-    fireEvent.keyDown(input(), { key: "Enter", shiftKey: true });
+    fireEvent.keyDown(input(), {
+      key: "Enter",
+      ctrlKey: true,
+    });
     expect(sendBodies).toHaveLength(1);
     await go("beta");
     await act(async () => finishSend());
