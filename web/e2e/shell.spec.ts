@@ -88,6 +88,6 @@ test("#1547: 左の列の「その他」から、古い画面への一覧が開�
     .getByRole("link", { name: "その他" })
     .click();
   await expect(page).toHaveURL(/#\/a\/alpha\/other$/);
-  await page.getByRole("link", { name: "フォローアップ" }).click();
+  await page.getByRole("link", { name: "フォローアップ", exact: true }).click();
   await expect(page).toHaveURL(/#\/a\/alpha\/followups$/);
 });
