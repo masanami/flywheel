@@ -425,6 +425,19 @@ function cycleWorkOf(items: MockChallenge[]): CycleWork {
   return { stages, total: Object.values(stages).reduce((a, b) => a + b, 0) };
 }
 
+// 偽の待ち時間（時間）から、待ち始めた時刻と停滞中の判定を作る。本物は core が決める（境は 24 時間）。
+const MOCK_STALLED_HOURS = 24;
+function waitOf(hours: number | undefined): {
+  stalled: boolean;
+  wait_started_at: string;
+} {
+  const h = hours ?? 2;
+  return {
+    stalled: h >= MOCK_STALLED_HOURS,
+    wait_started_at: new Date(Date.now() - h * 3_600_000).toISOString(),
+  };
+}
+
 export function statusOf(w: MockWorkspace): StatusResponse {
   const items = w.items;
   const parentAgent = items.filter(isParentAgent);
@@ -456,16 +469,25 @@ export function statusOf(w: MockWorkspace): StatusResponse {
     followups: { open: 0 },
     ingestable: null,
     needs_human: {
+      // 予算の枠切れは枠が尽きた時刻の記録が無いので、時刻なし（停滞中にしない）。
       budget_exhausted: items.flatMap((m) =>
-        m.flags.budget ? [m.flags.budget] : [],
+        m.flags.budget
+          ? [{ ...m.flags.budget, stalled: false, wait_started_at: null }]
+          : [],
       ),
-      challenges: nhChallenges.map((m) => m.c),
+      challenges: nhChallenges.map((m) => ({
+        ...m.c,
+        ...waitOf(m.flags.waitHours),
+      })),
       discrepancies: items.flatMap((m) =>
         m.flags.discrepancy
           ? [
               {
                 challenge_id: m.c.id,
                 kinds: m.flags.discrepancy,
+                // 上流の食い違いは見つけた時刻の記録が無いので、時刻なし。
+                stalled: false,
+                wait_started_at: null,
                 ...(m.flags.discrepancy.length > 0 &&
                 m.flags.discrepancy.every((k) => k === CYCLE_KIND)
                   ? { cycle_only: true }
@@ -478,12 +500,24 @@ export function statusOf(w: MockWorkspace): StatusResponse {
             ]
           : [],
       ),
-      operations: ops("pending"),
+      operations: items.flatMap((m) =>
+        m.operations
+          .filter((o) => o.state === "pending")
+          .map((o) => ({ ...o, ...waitOf(m.flags.waitHours) })),
+      ),
       slots: items.flatMap((m) =>
-        m.flags.slot ? [{ ...m.flags.slot }].map((s) => ({ ...s })) : [],
+        m.flags.slot ? [{ ...m.flags.slot, ...waitOf(m.flags.waitHours) }] : [],
       ),
       triage: items.flatMap((m) =>
-        m.flags.triage ? [{ challenge_id: m.c.id, ...m.flags.triage }] : [],
+        m.flags.triage
+          ? [
+              {
+                challenge_id: m.c.id,
+                ...m.flags.triage,
+                ...waitOf(m.flags.waitHours),
+              },
+            ]
+          : [],
       ),
     },
     parent_agent: { challenges: parentAgent.map((m) => m.c) },

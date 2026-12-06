@@ -866,9 +866,9 @@ J5 の `deferred_conditions`（#451・#460 で追加。正本は `internal/core/
 
 #### `status`・`show`・`runs` の拡張
 
-- `status.needs_human.triage`（S1）: `[{"challenge_id", "run_id", "reason"}]`。`challenge_id` の昇順。
-- `status.needs_human.budget_exhausted`（S2）: `[{"challenge_id", "plan_version", "impl_remaining_usd", "review_remaining_usd", "task_id"}]`。`task_id` は実装の枠が尽きたタスクの ID（core の見直し S3b。タスクを持たない過去の課題は `null`）。
-- `status.needs_human.slots`（S2）: `[{"slot_id", "repo", "path", "run_id"}]`。
+- `status.needs_human.triage`（S1）: `[{"challenge_id", "run_id", "reason", "stalled", "wait_started_at"}]`。`challenge_id` の昇順。`stalled`・`wait_started_at` は m1-core.md の「待ち始めた時刻と停滞中」。
+- `status.needs_human.budget_exhausted`（S2）: `[{"challenge_id", "plan_version", "impl_remaining_usd", "review_remaining_usd", "task_id", "stalled", "wait_started_at"}]`（`wait_started_at` は常に `null`、`stalled` は偽。理由は m1-core.md の「待ち始めた時刻と停滞中」）。`task_id` は実装の枠が尽きたタスクの ID（core の見直し S3b。タスクを持たない過去の課題は `null`）。
+- `status.needs_human.slots`（S2）: `[{"slot_id", "repo", "path", "run_id", "stalled", "wait_started_at"}]`（`wait_started_at` は `needs_attention` に入れた時刻。m1-core.md の「待ち始めた時刻と停滞中」）。
 - `slot clear`（S2）: `{"slot": {"slot_id", "repo", "path", "state"}}`（戻した後のスロット）【仮定: 形】。
 - `status.waiting_external`（S2。最上位の 4 つ目のキー）: `{"challenges": [{"challenge_id", "pr_url", "checks": "pending"}]}`。
 - `show`: 最上位に `runs`（新しい順・最大 100 件（区切り S3d で 20 件から上げた）。要素は `runs` の要素と同じ形で、周の上限額 `cycle_budget_usd` を含む。`--auto` の個別の操作が既定の周の上限額で評価したことは、この値で観測する【決定 2026-09-28 親】（#83））を足し、`plans` の要素に `spec`（J2 の構造化した出力。無ければ `null`）を足す。

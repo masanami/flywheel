@@ -1302,7 +1302,7 @@ func (s *Store) launchDelegation(ctx context.Context, in DelegateInput, jc *Judg
 			if cur == nil {
 				return ErrNotFound
 			}
-			_, err = updateSlotState(recordCtx, tx, sid, slotStateNeedsAttention, nil, recon.AttentionReason)
+			_, err = updateSlotStateAt(recordCtx, tx, sid, slotStateNeedsAttention, nil, recon.AttentionReason, s.currentTime())
 			return err
 		}
 		return releaseSlot(recordCtx, tx, sid)

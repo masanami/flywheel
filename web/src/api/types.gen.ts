@@ -64,11 +64,13 @@ export interface Operation {
   last_execution_result: string | null;
   merge_commit: string | null;
   ref: string | null;
+  stalled?: boolean;
   state: string;
   summary: string;
   superseded_by: string | null;
   supersedes: string | null;
   version: number;
+  wait_started_at?: string | null;
   waiting_since: string | null;
 }
 
@@ -146,7 +148,9 @@ export interface BudgetExhausted {
   impl_remaining_usd: number;
   plan_version: number;
   review_remaining_usd: number;
+  stalled: boolean;
   task_id: string | null;
+  wait_started_at: string | null;
 }
 
 export interface Challenge {
@@ -158,12 +162,14 @@ export interface Challenge {
   id: string;
   priority: string | null;
   reporter: string;
+  stalled?: boolean;
   status: string;
   status_label: string;
   title: string;
   updated_at: string;
   urgency: string | null;
   version: number;
+  wait_started_at?: string | null;
 }
 
 export interface Discrepancy {
@@ -173,6 +179,8 @@ export interface Discrepancy {
   kinds: string[];
   notification_only?: boolean;
   operation_id?: string;
+  stalled: boolean;
+  wait_started_at: string | null;
 }
 
 export interface StatusHold {
@@ -195,12 +203,16 @@ export interface Slot {
   repo: string;
   run_id: string | null;
   slot_id: string;
+  stalled: boolean;
+  wait_started_at: string | null;
 }
 
 export interface Triage {
   challenge_id: string;
   reason: string;
   run_id: string;
+  stalled: boolean;
+  wait_started_at: string | null;
 }
 
 export interface StatusParentAgent {

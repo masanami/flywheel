@@ -1023,6 +1023,24 @@ a.task-box:hover {
   background: var(--board-needs-human-bg);
   border-color: var(--board-needs-human-border);
 }
+.now-waited {
+  margin-left: 0.25rem;
+  color: var(--board-muted-fg);
+  font-size: 12px;
+}
+.now-stalled {
+  display: inline-block;
+  padding: 0 0.5rem;
+  border-radius: 999px;
+  background: #b3261e;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+.now-row[data-stalled="true"] {
+  border-left: 4px solid #b3261e;
+  padding-left: 0.5rem;
+}
 .now-hint {
   margin: 0.1rem 0;
   color: var(--board-muted-fg);

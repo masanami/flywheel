@@ -373,7 +373,21 @@ T18 は**制限つきの行**で、通常の操作（`Lookup`・`OutgoingFrom`�
 |---|---|
 | `ingestable_item`（`ingestable.items` の要素＝取り込めるものの根） | `{"external_key", "number", "repo", "title", "url", "parent_external_key", "parent_challenge_id", "children"}`（`parent_external_key` は親が無ければ `null`、`parent_challenge_id` は親がすでに課題になっているときの課題の ID で、無ければ `null`） |
 | `ingestable_child`（`ingestable.items[].children` の要素） | `{"external_key", "number", "title", "url", "parent_external_key"}` |
-| `discrepancy`（`needs_human.discrepancies` の要素。1 列目は照合テストが読む要素の名前） | `{"challenge_id", "kinds"}`（`kinds` は `upstream_closed`・`upstream_missing`・`out_of_policy`・`upstream_commented`・`upstream_updated` の空でない部分集合。この列挙の順。`upstream_commented`・`upstream_updated` は #72〔上流の更新の観測と既読〕が追加） |
+| `discrepancy`（`needs_human.discrepancies` の要素。1 列目は照合テストが読む要素の名前） | `{"challenge_id", "kinds", "stalled", "wait_started_at"}`（`stalled`・`wait_started_at` は下の「待ち始めた時刻と停滞中」。`kinds` は `upstream_closed`・`upstream_missing`・`out_of_policy`・`upstream_commented`・`upstream_updated` の空でない部分集合。この列挙の順。`upstream_commented`・`upstream_updated` は #72〔上流の更新の観測と既読〕が追加） |
+
+#### 待ち始めた時刻と停滞中（`needs_human` の各行。flywheel#1556）
+
+`needs_human` の各行（課題・不可逆な操作・食い違い・予算・分類・スロット）は、待ち始めた時刻 `wait_started_at`（ミリ秒・UTC の時刻、または `null`）と、停滞中か `stalled`（真偽）を持つ（課題・不可逆な操作の要素は共有の形に、値のあるときだけ足す〔`stalled` が偽なら省く〕）。**停滞中**は、あなた待ちが 24 時間以上続いていること（`StalledAfter`。境は core の 1 か所〔`internal/core/stalled.go`〕にあり、画面は表示だけ。ちょうど 24 時間は停滞中、23 時間 59 分は違う）。`wait_started_at` が `null` の行は停滞中にしない（`stalled` は偽）。「停止」とは別の語。件数・並びは変えない。
+
+| 行の種類 | `wait_started_at` の出どころ |
+|---|---|
+| 課題（計画の承認待ち・完了確認待ち・対応待ち） | 作業ログ（`activity`、entity が課題）の状態の変化のうち、いまの状態へ入った最後の記録の `at`（差し戻し・保留が重なっても、最後に入った時刻）。記録の無い古い課題は課題の `updated_at` |
+| 不可逆な操作（未承認） | 操作の `created_at` |
+| 分類（`triage`） | 課題の作業ログの最後の記録の `at`（無ければ課題の `updated_at`。近似） |
+| スロット（`needs_attention`） | `slot.attention_at`（`needs_attention` に入れるときに記録。移行 0058 より前から `needs_attention` の行は `null`） |
+| 食い違い（`merged_unapproved`） | 対応する release の操作の `created_at` |
+| 食い違い（上流の変更・閉じ・消え・ポリシー外・依存の輪など） | `null`。読むたびに取り込み元の情報から導いており、見つけた時刻の記録が無いため（記録するなら別の移行が要る） |
+| 予算の枠切れ（`budget_exhausted`） | `null`。使った額から読むたびに導いており、枠が尽きた時刻の記録が無いため |
 
 完了（`done`）の課題と差し戻し済み（`state=rejected`）の不可逆操作はどの一覧にも含めない。各一覧は `id` 昇順（`discrepancies` は `challenge_id` の昇順）。
 

@@ -189,7 +189,7 @@ func TestSlotClone_MissingPathAppearsInStatusAndClearReturnsItToIdle(t *testing.
 		t.Fatalf("needs_human.slots = %v", slots)
 	}
 	e := slots[0].(map[string]any)
-	if e["slot_id"] != "SL-1" || e["repo"] != "r" || e["path"] != filepath.Join(ws, "clones", "gone") || e["run_id"] != nil || len(e) != 4 {
+	if e["slot_id"] != "SL-1" || e["repo"] != "r" || e["path"] != filepath.Join(ws, "clones", "gone") || e["run_id"] != nil || e["stalled"] != false || e["wait_started_at"] == nil || len(e) != 6 {
 		t.Errorf("slot entry = %v", e)
 	}
 	all, _ := s.ListSlots(context.Background())

@@ -134,3 +134,17 @@ test("#1484: 偽のデータで、新しいコメントのある取り込み元�
     "取り込み元に新しいコメントがあります",
   );
 });
+
+test("flywheel#1556: 偽のデータで、24 時間以上待っている計画の承認の行に「停滞中」と「n 時間待ち」が出る", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/now");
+  const rows = page.locator('[data-kind="plan_approval"]');
+  const stalled = rows.filter({ hasText: "通知メールの再送制御" });
+  await expect(stalled.getByTestId("stalled-mark")).toHaveText("停滞中");
+  await expect(stalled.getByTestId("waited")).toHaveText("30 時間待ち");
+  // 3 時間待ちの行には、待ち時間は出るが停滞中の印は出ない
+  const recent = rows.filter({ hasText: "管理画面の権限チェックを直す" });
+  await expect(recent.getByTestId("waited")).toHaveText("3 時間待ち");
+  await expect(recent.getByTestId("stalled-mark")).toHaveCount(0);
+});

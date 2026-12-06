@@ -288,8 +288,8 @@ func TestFromDiscrepancies_OperationIDOmittedWhenEmpty(t *testing.T) {
 	got := marshal(t, view.FromDiscrepancies([]core.Discrepancy{
 		{ChallengeID: "C-1", Kinds: []core.DiscrepancyKind{core.DiscrepancyKindUpstreamClosed}},
 		{ChallengeID: "C-2", Kinds: []core.DiscrepancyKind{core.DiscrepancyKindMergedUnapproved}, OperationID: "OP-3"},
-	}))
-	want := `[{"challenge_id":"C-1","kinds":["upstream_closed"]},{"challenge_id":"C-2","kinds":["merged_unapproved"],"operation_id":"OP-3"}]`
+	}, nil))
+	want := `[{"challenge_id":"C-1","kinds":["upstream_closed"],"stalled":false,"wait_started_at":null},{"challenge_id":"C-2","kinds":["merged_unapproved"],"operation_id":"OP-3","stalled":false,"wait_started_at":null}]`
 	if got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
@@ -299,8 +299,8 @@ func TestFromDiscrepancies_ChallengeIDsOmittedUnlessDependencyCycle(t *testing.T
 	got := marshal(t, view.FromDiscrepancies([]core.Discrepancy{
 		{ChallengeID: "C-1", Kinds: []core.DiscrepancyKind{core.DiscrepancyKindDependencyCycle}, ChallengeIDs: []string{"C-1", "C-2"}},
 		{ChallengeID: "C-3", Kinds: []core.DiscrepancyKind{core.DiscrepancyKindUpstreamClosed}},
-	}))
-	want := `[{"challenge_id":"C-1","challenge_ids":["C-1","C-2"],"cycle_only":true,"kinds":["dependency_cycle"]},{"challenge_id":"C-3","kinds":["upstream_closed"]}]`
+	}, nil))
+	want := `[{"challenge_id":"C-1","challenge_ids":["C-1","C-2"],"cycle_only":true,"kinds":["dependency_cycle"],"stalled":false,"wait_started_at":null},{"challenge_id":"C-3","kinds":["upstream_closed"],"stalled":false,"wait_started_at":null}]`
 	if got != want {
 		t.Errorf("got %s, want %s", got, want)
 	}
@@ -340,6 +340,9 @@ func TestShowAndActionableChallengeCarryEveryChallengeKey(t *testing.T) {
 		return out
 	}
 	base := tags(view.Challenge{})
+	// 横断の待ちの行だけが持つキー（status.needs_human.challenges）。show・actionable には無い。
+	delete(base, "stalled")
+	delete(base, "wait_started_at")
 	for name, extra := range map[string]struct {
 		got   map[string]bool
 		added []string

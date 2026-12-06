@@ -21,7 +21,19 @@ export interface WaitingRow {
   slotId?: string;
   // 回答の行だけ持つ。選択肢のボタンを置く課題。
   challengeId?: string;
+  // 待ち始めた時刻（core が返した値。出せない種類は null）と、停滞中か（core の判定。ここでは境を持たない）。
+  waitStartedAt: string | null;
+  stalled: boolean;
 }
+
+// core が返した待ち始めた時刻と停滞中かの判定を、行へ写す。
+const waitOf = (x: {
+  wait_started_at?: string | null;
+  stalled?: boolean;
+}): Pick<WaitingRow, "waitStartedAt" | "stalled"> => ({
+  waitStartedAt: x.wait_started_at ?? null,
+  stalled: x.stalled === true,
+});
 
 const challengeHref = (name: string, id: string) =>
   hrefOf({ kind: "challenge", name, id, view: "tree" });
@@ -42,12 +54,14 @@ export function buildWaitingRows(
       key: `plan:${c.id}`,
       title: c.title,
       href: hrefOf({ kind: "approve_plan", name, id: c.id }),
+      ...waitOf(c),
     })),
     completion_approval: inState("awaiting_completion_approval").map((c) => ({
       kind: "completion_approval",
       key: `completion:${c.id}`,
       title: c.title,
       href: hrefOf({ kind: "approve_completion", name, id: c.id }),
+      ...waitOf(c),
     })),
     operation: nh.operations
       .filter((o) => o.approvable)
@@ -57,6 +71,7 @@ export function buildWaitingRows(
         title: o.summary,
         href: challengeHref(name, o.challenge_id),
         hint: titleOf(o.challenge_id),
+        ...waitOf(o),
       })),
     answer: inState("awaiting_human").flatMap((c): WaitingRow[] => {
       const qs = questions.filter(
@@ -70,6 +85,7 @@ export function buildWaitingRows(
             title: c.title,
             href: challengeHref(name, c.id),
             challengeId: c.id,
+            ...waitOf(c),
           },
         ];
       }
@@ -87,6 +103,7 @@ export function buildWaitingRows(
           href: hrefOf(route),
           challengeId: c.id,
           hint: [c.title, ...qs.slice(1).map((q) => q.question)].join(" / "),
+          ...waitOf(c),
         },
       ];
     }),
@@ -114,12 +131,23 @@ export function buildWaitingRows(
       ]
         .map((k) => label(DISCREPANCY_LABELS, k))
         .join("・"),
+      // 同じ課題の要素のうち、時刻を持つもの（merged_unapproved）があればそれを使う。
+      ...waitOf(
+        nh.discrepancies.find(
+          (x) =>
+            x.challenge_id === d.challenge_id &&
+            x.wait_started_at !== null &&
+            x.cycle_only !== true &&
+            x.notification_only !== true,
+        ) ?? d,
+      ),
     })),
     budget: nh.budget_exhausted.map((b) => ({
       kind: "budget",
       key: `budget:${b.challenge_id}`,
       title: titleOf(b.challenge_id),
       href: challengeHref(name, b.challenge_id),
+      ...waitOf(b),
     })),
     triage: nh.triage.map((t) => ({
       kind: "triage",
@@ -127,6 +155,7 @@ export function buildWaitingRows(
       title: titleOf(t.challenge_id),
       href: challengeHref(name, t.challenge_id),
       hint: t.reason,
+      ...waitOf(t),
     })),
     slot: nh.slots.map((s) => ({
       kind: "slot",
@@ -135,6 +164,7 @@ export function buildWaitingRows(
       href: null,
       hint: s.repo,
       slotId: s.slot_id,
+      ...waitOf(s),
     })),
   };
   return WAITING_KINDS.flatMap((k) => rows[k]);

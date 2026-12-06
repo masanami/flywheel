@@ -12,7 +12,7 @@ func TestFromDiscrepanciesCycleOnly(t *testing.T) {
 	out := view.FromDiscrepancies([]core.Discrepancy{
 		{ChallengeID: "C-1", Kinds: []core.DiscrepancyKind{core.DiscrepancyKindDependencyCycle}},
 		{ChallengeID: "C-2", Kinds: []core.DiscrepancyKind{core.DiscrepancyKindMergedUnapproved}},
-	})
+	}, nil)
 	if !out[0].CycleOnly || out[1].CycleOnly {
 		t.Fatalf("CycleOnly = %v,%v, want true,false", out[0].CycleOnly, out[1].CycleOnly)
 	}

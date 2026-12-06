@@ -208,7 +208,7 @@ func TestOpenWorkspace_Version5ColumnSetIsFixed(t *testing.T) {
 	if got := pragmaTableInfoColumnsForTest(t, s, "run"); !stringSlicesEqual(got, wantRun) {
 		t.Fatalf("run columns = %v, want %v", got, wantRun)
 	}
-	wantSlot := []string{"id", "repo", "provider", "path", "state", "run_id", "attention_reason"}
+	wantSlot := []string{"id", "repo", "provider", "path", "state", "run_id", "attention_reason", "attention_at"}
 	if got := pragmaTableInfoColumnsForTest(t, s, "slot"); !stringSlicesEqual(got, wantSlot) {
 		t.Fatalf("slot columns = %v, want %v", got, wantSlot)
 	}

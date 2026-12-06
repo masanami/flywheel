@@ -94,9 +94,25 @@ it("#803: 件数の数え方 — 循環だけの食い違いは数えず、食�
   const c = waitingCounts(
     nh({
       discrepancies: [
-        { challenge_id: "C-1", kinds: ["upstream_closed"] },
-        { challenge_id: "C-1", kinds: ["out_of_policy"] },
-        { challenge_id: "C-2", kinds: ["dependency_cycle"], cycle_only: true },
+        {
+          challenge_id: "C-1",
+          kinds: ["upstream_closed"],
+          stalled: false,
+          wait_started_at: null,
+        },
+        {
+          challenge_id: "C-1",
+          kinds: ["out_of_policy"],
+          stalled: false,
+          wait_started_at: null,
+        },
+        {
+          challenge_id: "C-2",
+          kinds: ["dependency_cycle"],
+          cycle_only: true,
+          stalled: false,
+          wait_started_at: null,
+        },
       ],
       budget_exhausted: [
         {
@@ -105,10 +121,29 @@ it("#803: 件数の数え方 — 循環だけの食い違いは数えず、食�
           plan_version: 1,
           review_remaining_usd: 0,
           task_id: null,
+          stalled: false,
+          wait_started_at: null,
         },
       ],
-      triage: [{ challenge_id: "C-4", reason: "r", run_id: "R-1" }],
-      slots: [{ path: "/p", repo: "r", run_id: null, slot_id: "S-1" }],
+      triage: [
+        {
+          challenge_id: "C-4",
+          reason: "r",
+          run_id: "R-1",
+          stalled: false,
+          wait_started_at: null,
+        },
+      ],
+      slots: [
+        {
+          path: "/p",
+          repo: "r",
+          run_id: null,
+          slot_id: "S-1",
+          stalled: false,
+          wait_started_at: null,
+        },
+      ],
     }),
   );
   expect(c).toMatchObject({ discrepancy: 1, budget: 1, triage: 1, slot: 1 });
