@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ActivityBadge } from "../activity.tsx";
 import { api } from "../api/client.ts";
+import type { Progress } from "../api/types.gen.ts";
 import type { TreeChallenge } from "../api/types.gen.ts";
 import {
   CHALLENGE_PROGRESS_LABELS,
@@ -12,6 +13,7 @@ import {
   label,
 } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
+import { ProgressCategory } from "../parts/ChallengeProgress.tsx";
 import { hrefOf } from "../shell/route.ts";
 import { useScreenData } from "../shell/useScreenData.ts";
 import { WAITING_LABELS, waitingKindsOfActions } from "../shell/waiting.ts";
@@ -49,7 +51,16 @@ export function ChallengesScreen({
             </p>
           ) : (
             result.data.challenges.map((c) => (
-              <ChallengeFrame key={c.id} agentName={agentName} c={c} />
+              <ChallengeFrame
+                key={c.id}
+                agentName={agentName}
+                c={c}
+                progress={
+                  live.data[agentName]?.challenges?.challenges.find(
+                    (card) => card.id === c.id,
+                  )?.card.progress ?? null
+                }
+              />
             ))
           )}
           {result.data.recent_done.length > 0 ? (
@@ -64,7 +75,16 @@ export function ChallengesScreen({
               </button>
               {showDone
                 ? result.data.recent_done.map((c) => (
-                    <ChallengeFrame key={c.id} agentName={agentName} c={c} />
+                    <ChallengeFrame
+                      key={c.id}
+                      agentName={agentName}
+                      c={c}
+                      progress={
+                        live.data[agentName]?.challenges?.challenges.find(
+                          (card) => card.id === c.id,
+                        )?.card.progress ?? null
+                      }
+                    />
                   ))
                 : null}
             </div>
@@ -91,9 +111,11 @@ function Legend() {
 function ChallengeFrame({
   agentName,
   c,
+  progress,
 }: {
   agentName: string;
   c: TreeChallenge;
+  progress: Progress | null;
 }) {
   const detail = hrefOf({
     kind: "challenge",
@@ -106,7 +128,7 @@ function ChallengeFrame({
     <article className="challenge-frame" data-testid="challenge-frame">
       <h3>
         <a href={detail}>{c.title}</a>{" "}
-        <span className="status-pill">{c.status_label}</span>
+        <ProgressCategory progress={progress} state={c.status} />
         {c.progress != null ? (
           <>
             {" "}

@@ -687,6 +687,22 @@ export const BUTTON_LABELS = {
   plan: { approve: "承認" },
 } as const;
 
+// card.progress の区分と停止・順番待ちの理由の語（一覧と詳細で共用）。
+export const PROGRESS_CATEGORY_LABELS: Record<string, string> = {
+  in_progress: "進行中",
+  stopped: "停止",
+  awaiting_human: "あなた待ち",
+  queued: "順番待ち",
+  unknown: "不明",
+};
+
+export const PROGRESS_REASON_LABELS: Record<string, string> = {
+  rate_limited: "利用上限に達した",
+  budget: "費用の上限に達した",
+  unmet_dependencies: "前提の課題が未完了",
+  slots_full: "同時に走らせる枠が満杯",
+};
+
 // 委譲先（flow の形）のステップの名前。識別子 → 日本語名。表に無い識別子は、画面が識別子だけを出す。
 export const STEP_LABELS: Record<string, string> = {
   resolve: "入力の確かめ",
