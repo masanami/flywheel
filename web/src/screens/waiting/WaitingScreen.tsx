@@ -11,19 +11,26 @@ import { useChat } from "../../chat/context.ts";
 import { LOADING_TEXT } from "../../labels.ts";
 import type { LiveState } from "../../live/useLive.ts";
 import { AnswerHolds } from "../../parts/HoldAnswer.tsx";
+import { IssueLifecycleView } from "../../parts/IssueLifecycleView.tsx";
 import { PlanApprovalPanel } from "../../parts/PlanApprovalPanel.tsx";
 import { CycleStartLine } from "../../shell/CycleStartLine.tsx";
 import { ReleaseOnlyLine } from "../../shell/ReleaseOnlyLine.tsx";
 import { hrefOf } from "../../shell/route.ts";
 import { formatWaited } from "../../shell/waited.ts";
 import { NO_WAITING_TEXT, fleetWaiting } from "../../shell/waiting.ts";
-import { type WaitingRow, buildWaitingRows } from "../../shell/waitingRows.ts";
+import {
+  type WaitingRow,
+  buildBlockedOperationRows,
+  buildWaitingRows,
+} from "../../shell/waitingRows.ts";
 import { WaitingGreeting } from "./Greeting.tsx";
 import {
   AI_EMPTY,
   AI_READ_ERROR,
   AI_TITLE,
+  BLOCKED_TITLE,
   CATEGORY_LABELS,
+  CI_REASON,
   CLOSE_ACTION,
   DISPLAY_KINDS,
   OPEN_ACTION,
@@ -31,6 +38,7 @@ import {
   PARENT_REASON,
   PROPOSAL_ACTION,
   SLOT_ACTION,
+  STALLED_LABEL,
   SUPERVISOR_REASON,
   WAITING_READ_ERROR,
   WAITING_TITLE,
@@ -76,6 +84,11 @@ function WaitingItem({
     <li className="waiting-row" data-kind={row.kind} data-category={category}>
       <span className="waiting-kind">{CATEGORY_LABELS[category]}</span>
       <div className="waiting-content">
+        {row.stalled ? (
+          <strong className="waiting-stalled" data-testid="stalled-mark">
+            {STALLED_LABEL}
+          </strong>
+        ) : null}
         {other ? <p className="waiting-hint">{other}</p> : null}
         {row.questions?.length ? (
           <>
@@ -254,6 +267,14 @@ export function WaitingScreen({
   for (const c of data?.challenges?.challenges ?? []) {
     if (c.card?.slot_ids?.some((id) => slots.has(id))) seen.add(c.id);
   }
+  const blocked =
+    waiting.state === "ready"
+      ? buildBlockedOperationRows(
+          { name: agentName },
+          waiting.needsHuman,
+          (id) => titles.get(id) ?? id,
+        )
+      : [];
   const ai = [
     ...(data?.status?.parent_agent?.challenges ?? []).map((c) => ({
       ...c,
@@ -262,6 +283,11 @@ export function WaitingScreen({
     ...(data?.status?.supervisor_checking?.challenges ?? []).map((c) => ({
       ...c,
       reason: SUPERVISOR_REASON,
+    })),
+    ...(data?.status?.waiting_external.challenges ?? []).map((c) => ({
+      id: c.challenge_id,
+      title: titles.get(c.challenge_id) ?? c.challenge_id,
+      reason: CI_REASON,
     })),
   ].filter((c) => {
     if (seen.has(c.id)) return false;
@@ -293,6 +319,13 @@ export function WaitingScreen({
           <p className="waiting-hint">{a.title}</p>
           <ApprovedNote result={a.result} />
         </div>
+      ))}
+      {data?.status?.failed_issue_closures?.map((failure) => (
+        <IssueLifecycleView
+          key={failure.target}
+          agentName={agentName}
+          status={failure}
+        />
       ))}
       {waiting.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
       {waiting.state === "error" ? (
@@ -331,6 +364,28 @@ export function WaitingScreen({
           ) : (
             <p>{NO_WAITING_TEXT}</p>
           )}
+          {blocked.length > 0 ? (
+            <section
+              className="waiting-ai"
+              aria-labelledby="waiting-blocked-title"
+              data-testid="blocked-operations"
+            >
+              <h3 id="waiting-blocked-title">
+                {BLOCKED_TITLE} {blocked.length} 件
+              </h3>
+              <ul className="waiting-list">
+                {blocked.map((o) => (
+                  <li key={o.key} className="waiting-row">
+                    <span className="waiting-hint">{o.title}</span>
+                    <div className="waiting-content">
+                      <a href={o.href}>{o.summary}</a>
+                      <p className="waiting-hint">{o.reason}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
           <section className="waiting-ai" aria-labelledby="waiting-ai-title">
             <h3 id="waiting-ai-title">
               {AI_TITLE}

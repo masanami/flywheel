@@ -70,3 +70,7 @@ export const OTHER_LABELS: Partial<Record<WaitingKind, string>> = {
   triage: "分類",
   slot: "スロットの片付け",
 };
+
+export const STALLED_LABEL = "停滞中";
+export const BLOCKED_TITLE = "まだ承認できない操作";
+export const CI_REASON = "CI の完了待ち";

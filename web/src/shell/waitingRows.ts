@@ -84,7 +84,7 @@ export function buildWaitingRows(
       title: c.title,
       challengeId: c.id,
       source: c.source,
-      href: hrefOf({ kind: "approve_plan", name, id: c.id }),
+      href: challengeHref(name, c.id),
       ...waitOf(c),
     })),
     completion_approval: entries.completion_approval.map((c) => ({
@@ -92,7 +92,7 @@ export function buildWaitingRows(
       key: `completion:${c.id}`,
       title: c.title,
       challengeId: c.id,
-      href: hrefOf({ kind: "approve_completion", name, id: c.id }),
+      href: challengeHref(name, c.id),
       ...waitOf(c),
     })),
     operation: entries.operation.map((o) => ({

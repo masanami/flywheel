@@ -42,14 +42,14 @@ test("#803 #1547: 上の帯の「仕事の状態」を押すとハッシュが�
   ).toBeVisible();
 });
 
-test("#803: 無いエージェントを指す URL は「見つかりません」と「いま進められること」へのリンクが出る", async ({
+test("#803: 無いエージェントを指す URL は「見つかりません」と「あなた待ち」へのリンクが出る", async ({
   page,
 }) => {
-  await page.goto("/#/a/nobody/now");
+  await page.goto("/#/a/nobody/old/now");
   await expect(page.getByText("見つかりません。")).toBeVisible();
-  await page.getByRole("link", { name: "「いま進められること」へ" }).click();
+  await page.getByRole("link", { name: "「あなた待ち」へ" }).click();
   await expect(
-    page.getByRole("heading", { name: "いま進められること" }),
+    page.getByRole("heading", { name: /^あなた待ち/ }),
   ).toBeVisible();
 });
 
@@ -88,6 +88,8 @@ test("#1547: 左の列の「その他」から、古い画面への一覧が開�
     .getByRole("link", { name: "その他" })
     .click();
   await expect(page).toHaveURL(/#\/a\/alpha\/other$/);
-  await page.getByRole("link", { name: "フォローアップ", exact: true }).click();
-  await expect(page).toHaveURL(/#\/a\/alpha\/followups$/);
+  await page
+    .getByRole("link", { name: "いま進められること", exact: true })
+    .click();
+  await expect(page).toHaveURL(/#\/a\/alpha\/old\/now$/);
 });

@@ -294,7 +294,7 @@ function setup(o: Over = {}, extra: Record<string, unknown> = {}) {
 }
 
 async function open(): Promise<HTMLElement> {
-  window.location.hash = "#/a/alpha/challenges/C-1/approve-completion";
+  window.location.hash = "#/a/alpha/old/challenges/C-1/approve-completion";
   render(<App />);
   act(() => FakeEventSource.latest.open());
   return await screen.findByTestId("approve-completion");
@@ -808,7 +808,7 @@ it.each([
 );
 
 async function openNot(): Promise<HTMLElement> {
-  window.location.hash = "#/a/alpha/challenges/C-1/approve-completion";
+  window.location.hash = "#/a/alpha/old/challenges/C-1/approve-completion";
   render(<App />);
   act(() => FakeEventSource.latest.open());
   return await screen.findByTestId("completion-not-awaiting");
@@ -890,7 +890,7 @@ it("承認の口が invalid_transition を返したとき、完了確認待ち�
   expect(document.body.textContent).not.toContain("invalid transition");
 });
 
-it("AC-2: 「いま進められること」の完了確認待ちの行は、完了承認画面へのリンク", async () => {
+it("AC-2: 「いま進められること」の完了確認待ちの行は、課題の詳細へのリンク", async () => {
   const { buildWaitingRows } = await import("../shell/waitingRows.ts");
   const rows = buildWaitingRows(
     { name: "alpha" },
@@ -911,25 +911,70 @@ it("AC-2: 「いま進められること」の完了確認待ちの行は、完�
     [],
     () => "",
   );
-  expect(rows[0]?.href).toBe("#/a/alpha/challenges/C-1/approve-completion");
+  expect(rows[0]?.href).toBe("#/a/alpha/challenges/C-1");
 });
 
-it("#1558: 課題の詳細の「あなたを待っているもの」には完了承認画面へのリンクと、同じ部品の承認のボタンが出る", async () => {
+it("#1558: 課題の詳細の「あなたを待っているもの」には同じ部品の承認のボタンが出る（古い承認の画面へのリンクは出さない）", async () => {
   const { requests } = setup();
   window.location.hash = "#/a/alpha/challenges/C-1";
   render(<App />);
   act(() => FakeEventSource.latest.open());
   const d = await screen.findByTestId("challenge-detail");
-  const link = await within(d).findByRole("link", {
-    name: "完了確認の画面を開く",
-    hidden: true,
-  });
-  expect(link).toHaveAttribute(
-    "href",
-    "#/a/alpha/challenges/C-1/approve-completion",
-  );
   expect(await within(d).findByRole("button", { name: "承認" })).toBeTruthy();
+  expect(
+    within(d).queryByRole("link", {
+      name: "完了確認の画面を開く",
+      hidden: true,
+    }),
+  ).toBeNull();
   expect(requests.some((r) => r.url === APPROVAL)).toBe(true);
+});
+
+it("#1582: 課題の詳細の完了確認の部品に、取り込みの可否・検証の後に入ったコミット・通したコンフリクトの解消が出る", async () => {
+  setup(
+    {},
+    {
+      [APPROVAL]: summary({
+        mergeability_note: "競合はありません",
+        conflict_fixes: [
+          {
+            at: "2026-11-01T00:00:00Z",
+            files: ["a.go"],
+            run_id: "R-1",
+            target: "default_branch",
+            task_id: null,
+          },
+        ],
+        releases: [
+          {
+            approved_with_completion: true,
+            excluded_note: null,
+            excluded_reason: null,
+            head_sha: "def456",
+            id: "O-1",
+            merge_in: {
+              verified_head: "abc123",
+              head: "def456",
+              commits: ["def456"],
+            },
+            ref: null,
+            summary: "出す",
+          },
+        ],
+      } as unknown as Partial<ApprovalSummary>),
+    },
+  );
+  window.location.hash = "#/a/alpha/challenges/C-1";
+  render(<App />);
+  act(() => FakeEventSource.latest.open());
+  const part = await screen.findByTestId("completion-approval");
+  expect(within(part).getByTestId("approval-mergeability")).toHaveTextContent(
+    "競合はありません",
+  );
+  expect(within(part).getByTestId("release-merge-in")).toHaveTextContent(
+    "後から入ったコミット 1 件",
+  );
+  expect(within(part).getByTestId("conflict-fixes")).toHaveTextContent("a.go");
 });
 
 it("完了承認画面は、承認の要約 1 つだけを読む（課題の詳細は読まない）", async () => {
@@ -1081,7 +1126,7 @@ it("完了確認待ちでない要約は、読み直さず、承認待ちでな�
       },
     },
   );
-  window.location.hash = "#/a/alpha/challenges/C-1/approve-completion";
+  window.location.hash = "#/a/alpha/old/challenges/C-1/approve-completion";
   render(<App />);
   act(() => FakeEventSource.latest.open());
   await screen.findByText(NOT_AWAITING_COMPLETION_TEXT);

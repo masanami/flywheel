@@ -76,10 +76,7 @@ const DEFAULT: Followup[] = [
 
 let requests: ReturnType<typeof installFakes>["requests"];
 
-async function open(
-  followups: Followup[] = DEFAULT,
-  hash = "#/a/alpha/followups",
-) {
+async function open(followups: Followup[] = DEFAULT, hash = "#/a/alpha/other") {
   window.location.hash = hash;
   const f = installFakes({
     ...fixtures(),
@@ -111,10 +108,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("AC-353 #812: 見出し「フォローアップ」が出る", async () => {
+it("AC-353 #812 #1582: 「その他」の節の見出し「フォローアップ」が出る", async () => {
   await open();
   expect(
-    screen.getByRole("heading", { level: 2, name: "フォローアップ" }),
+    screen.getByRole("heading", { level: 3, name: "フォローアップ" }),
   ).toBeInTheDocument();
 });
 
@@ -158,18 +155,18 @@ it("AC-358 #812: 「済み」を押すと、URL のハッシュの status が do
   await open();
   const len = window.history.length;
   fireEvent.click(screen.getByRole("button", { name: /^済み（/ }));
-  expect(window.location.hash).toBe("#/a/alpha/followups?status=done");
+  expect(window.location.hash).toBe("#/a/alpha/other?status=done");
   expect(window.history.length).toBe(len);
 });
 
 it("AC-359 #812: status が open・done・dropped のどれでもないとき、未が出る", async () => {
-  await open(DEFAULT, "#/a/alpha/followups?status=bogus");
+  await open(DEFAULT, "#/a/alpha/other?status=bogus");
   expect(["F-1", "F-2", "F-3"].every(hasTitle)).toBe(true);
   expect(["F-4", "F-5", "F-6"].some(hasTitle)).toBe(false);
 });
 
 it("#812: ハッシュの status=dropped で捨てたが出る（開いた時点の URL を読む）", async () => {
-  await open(DEFAULT, "#/a/alpha/followups?status=dropped");
+  await open(DEFAULT, "#/a/alpha/other?status=dropped");
   expect(hasTitle("F-6")).toBe(true);
 });
 
@@ -283,17 +280,17 @@ it("AC-369 #812: promoted_challenge_id がある行に、上げた先の課題�
 });
 
 it("AC-370 #812: ?challenge=<C> のとき、その課題のフォローアップだけが出る", async () => {
-  await open(DEFAULT, "#/a/alpha/followups?challenge=C-1");
+  await open(DEFAULT, "#/a/alpha/other?challenge=C-1");
   expect(hasTitle("F-1")).toBe(true);
   expect(["F-2", "F-3"].some(hasTitle)).toBe(false);
 });
 
 it("AC-371 #812: 課題で絞っているとき、絞っている旨と、絞りを外すリンクが出る", async () => {
-  await open(DEFAULT, "#/a/alpha/followups?challenge=C-1");
+  await open(DEFAULT, "#/a/alpha/other?challenge=C-1");
   expect(screen.getByTestId("followup-filter")).toHaveTextContent("課題の一");
   expect(screen.getByTestId("followup-unfilter")).toHaveAttribute(
     "href",
-    "#/a/alpha/followups",
+    "#/a/alpha/other",
   );
 });
 
@@ -313,15 +310,12 @@ it("AC-373 #812・AC-116・AC-117: チェックは未の行にだけ出る（済
   }
 });
 
-it("AC-374 #812: 未の一覧の下に、タスクに上げる案内（対話で伝える・promote のコマンド）だけが出る", async () => {
+it("AC-374 #812 #1582: 未の一覧の下に、対話の欄で伝える案内だけが出る（コマンドは出さない）", async () => {
   await open();
   const guide = screen.getByTestId("followup-guide");
   const text = guide.textContent ?? "";
   expect(text).toContain("対話の欄で伝えます");
-  expect(text).toContain("flywheel followup promote");
-  expect(text).not.toContain("flywheel followup done");
-  expect(text).not.toContain("flywheel followup drop");
-  expect(text).toContain("--workspace '/w/alpha'");
+  expect(text).not.toContain("flywheel");
   // 一覧より後ろ
   const list = screen.getAllByTestId("followup-group").at(-1) as HTMLElement;
   expect(
@@ -350,7 +344,7 @@ async function openWith(
   extra: Record<string, unknown>,
   followups: Followup[] = DEFAULT,
 ) {
-  window.location.hash = "#/a/alpha/followups";
+  window.location.hash = "#/a/alpha/other";
   const f = installFakes({
     ...fixtures(),
     "/api/v1/workspaces/alpha/challenges": { challenges: [] },

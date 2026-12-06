@@ -731,3 +731,67 @@ it("#1574: 却下の版が変わっていたら記録せずに知らせ、理由
     ).toEqual({ version: 6, reason: "理由" }),
   );
 });
+
+it("#1582: 停滞中の印・まだ承認できない操作と理由・CI の完了待ち・クローズに失敗した Issue を出す", async () => {
+  const stalledPlan = {
+    ...plan,
+    stalled: true,
+    wait_started_at: "2026-10-01T00:00:00Z",
+  };
+  const nh = {
+    ...emptyStatus.needs_human,
+    challenges: [stalledPlan],
+    operations: [
+      {
+        id: "OP-1",
+        challenge_id: "C-9",
+        summary: "main へ上げる",
+        approvable: false,
+        approval_blocked_reason: "before_completion",
+        stalled: false,
+        wait_started_at: null,
+      },
+    ],
+  };
+  window.location.hash = "#/a/alpha/waiting";
+  installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": {
+      unreadable_workspaces: [],
+      workspaces: [{ name: "alpha", needs_human: nh }],
+    },
+    "/api/v1/workspaces/alpha/status": {
+      ...emptyStatus,
+      waiting_external: { challenges: [{ challenge_id: "C-8" }] },
+      failed_issue_closures: [
+        {
+          target: "C-7",
+          title: "閉じられない Issue",
+          repo: "o/r",
+          url: null,
+          create_state: null,
+          create_error: null,
+          create_failures: 0,
+          close_state: "pending",
+          close_error: "権限がありません",
+          close_failures: 1,
+        },
+      ],
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  expect(await screen.findByTestId("stalled-mark")).toHaveTextContent("停滞中");
+  const blocked = screen.getByTestId("blocked-operations");
+  expect(blocked).toHaveTextContent("main へ上げる");
+  expect(blocked).toHaveTextContent("完了確認の後に承認できます。");
+  const ai = screen.getByRole("region", { name: /AI が対応中/ });
+  expect(ai).toHaveTextContent("CI の完了待ち");
+  expect(within(ai).getByRole("link")).toHaveAttribute(
+    "href",
+    "#/a/alpha/challenges/C-8",
+  );
+  expect(
+    screen.getByRole("button", { name: "クローズを再試行" }),
+  ).toBeInTheDocument();
+});

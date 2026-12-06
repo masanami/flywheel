@@ -10,10 +10,12 @@ import { COMPLETION_APPROVED_NOTE } from "../guidance.ts";
 import {
   LOADING_TEXT,
   OPERATION_KIND_LABELS,
+  RELEASE_MERGE_IN_TEXT,
   VERDICT_LABELS,
   label,
 } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
+import { ConflictFixesView } from "../parts/ConflictFixesView.tsx";
 import { DirectCompletionView } from "../parts/DirectCompletionView.tsx";
 import { PairsView } from "../parts/StagesDetail.tsx";
 import { safeHref } from "../safeHref.ts";
@@ -156,6 +158,16 @@ export function CompletionApproval({
           showNote
         />
       )}
+      {approval.mergeability_note !== "" && (
+        <p data-testid="approval-mergeability">
+          取り込みの可否: {approval.mergeability_note}
+        </p>
+      )}
+      <ConflictFixesView
+        fixes={approval.conflict_fixes}
+        titleOfTask={(tid) => approval.tasks.find((t) => t.id === tid)?.title}
+        showAt={false}
+      />
       <section aria-label="推奨" data-testid="completion-recommendation">
         <h4>推奨</h4>
         <p>{recommendationOf(show.tasks)}</p>
@@ -195,6 +207,16 @@ export function CompletionApproval({
                         name
                       )}{" "}
                       を main マージする（{head}）
+                      {r.merge_in !== null && (
+                        <span data-testid="release-merge-in">
+                          {" "}
+                          {RELEASE_MERGE_IN_TEXT}
+                          <code>{r.merge_in.verified_head}</code>
+                          {" → "}
+                          <code>{r.merge_in.head}</code>
+                          {`（後から入ったコミット ${r.merge_in.commits.length} 件）`}
+                        </span>
+                      )}
                     </>
                   ) : (
                     <>

@@ -69,7 +69,7 @@ interface Tree {
 let requests: ReturnType<typeof installFakes>["requests"];
 
 async function open(tree: Tree) {
-  window.location.hash = "#/a/alpha/challenges";
+  window.location.hash = "#/a/alpha/old/challenges";
   const f = installFakes({
     ...fixtures(),
     [TREE_URL]: { recent_done: [], ...tree },
@@ -152,7 +152,7 @@ it("AC-185 #807: approve_plan がある課題の枠に、計画の承認の画�
   const f = (await screen.findAllByTestId("challenge-frame"))[0] as HTMLElement;
   expect(
     within(f).getByRole("link", { name: "計画の承認の画面へ" }),
-  ).toHaveAttribute("href", "#/a/alpha/challenges/C-1/approve-plan");
+  ).toHaveAttribute("href", "#/a/alpha/old/challenges/C-1/approve-plan");
 });
 
 it("AC-186 #807: approve_completion がある課題の枠に「完了確認」の語が出る", async () => {
@@ -262,7 +262,7 @@ it("AC-199 #807: challenges が空のとき「開いている課題はありま�
   ).toBeInTheDocument();
   expect(
     screen.getByRole("link", { name: "「いま進められること」へ" }),
-  ).toHaveAttribute("href", "#/a/alpha/now");
+  ).toHaveAttribute("href", "#/a/alpha/old/now");
 });
 
 it("AC-200 #807: recent_done が 2 件のとき「完了した課題を開く（最近の 2 件）」が出る", async () => {
@@ -294,7 +294,7 @@ it("AC-202 #807: 「完了した課題を開く」を押すと、完了した課
 });
 
 it("#798: エージェントを切り替えても、前のエージェントで開いた「完了した課題」の開いた状態は残らない", async () => {
-  window.location.hash = "#/a/alpha/challenges";
+  window.location.hash = "#/a/alpha/old/challenges";
   const fakes = installFakes({
     ...fixtures(),
     [TREE_URL]: { challenges: [], recent_done: [challenge("C-8")] },
@@ -312,7 +312,7 @@ it("#798: エージェントを切り替えても、前のエージェントで�
   );
   expect(await screen.findByText("課題 C-8")).toBeInTheDocument();
   act(() => {
-    window.location.hash = "#/a/beta/challenges";
+    window.location.hash = "#/a/beta/old/challenges";
   });
   await waitFor(() =>
     expect(
@@ -525,7 +525,7 @@ it("AC-114 #807: 課題の画面を開いたまま 60 秒たつと、課題の�
 });
 
 it("#807: 課題の画面を開く前は、課題のツリーの API を読まない", async () => {
-  window.location.hash = "#/a/alpha/now";
+  window.location.hash = "#/a/alpha/old/now";
   const f = installFakes({
     ...fixtures(),
     [TREE_URL]: { challenges: [], recent_done: [] },

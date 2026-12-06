@@ -9,7 +9,7 @@ const box = (page: import("@playwright/test").Page, title: string) =>
 test("#1481: 着手済みで再開待ちのタスクと、AI が動いているタスクを、文言で区別できる", async ({
   page,
 }) => {
-  await page.goto("/#/a/alpha/challenges");
+  await page.goto("/#/a/alpha/old/challenges");
   const live = box(page, "手順 4 を進める");
   await expect(live.getByTestId("task-box-activity")).toContainText(
     "AI 稼働中",
@@ -33,7 +33,7 @@ test("#1481: 動きのある表示を無効にしても、文言で状態を区�
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/#/a/alpha/challenges");
+  await page.goto("/#/a/alpha/old/challenges");
   const dot = box(page, "手順 4 を進める").locator(".activity-dot");
   await expect(dot).toBeVisible();
   expect(await dot.evaluate((el) => getComputedStyle(el).animationName)).toBe(

@@ -7,10 +7,13 @@ import type { LiveState } from "../live/useLive.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
 import { hrefOf } from "../shell/route.ts";
 import { useScreenData } from "../shell/useScreenData.ts";
+import { TaskTree } from "../tree/TaskTree.tsx";
 import { usd } from "../usd.ts";
 import { ANSWER_IN_CHAT_TEXT } from "./HoldAnswer.tsx";
+import { PlanTaskFlows } from "./PlanTaskFlows.tsx";
 import { PlanTopicView } from "./PlanTopicView.tsx";
 import { RejectControl } from "./RejectControl.tsx";
+import { SpecAnswerList } from "./SpecAnswers.tsx";
 import {
   CONFLICT_TEXT,
   PLAN_UPDATED_TEXT,
@@ -157,6 +160,41 @@ function PanelBody({
             ? `${usd(plan.budget_limit_usd)} USD`
             : BUDGET_UNSET}
         </p>
+      ) : null}
+      {plan ? (
+        <p data-testid="plan-panel-estimate">
+          費用の見込み{" "}
+          {plan.budget_usd !== null
+            ? `${usd(plan.budget_usd)} USD`
+            : BUDGET_UNSET}
+        </p>
+      ) : null}
+      {plan && plan.budget_limit_reason !== null ? (
+        <p data-testid="plan-panel-limit-reason">
+          上限の理由: {plan.budget_limit_reason}
+        </p>
+      ) : null}
+      {plan?.issue_repo ? (
+        <p data-testid="plan-panel-issue-repo">
+          Issue 作成先: {plan.issue_repo}
+        </p>
+      ) : null}
+      {plan && plan.tasks.length > 0 ? (
+        <section aria-label="計画のタスク" data-testid="plan-panel-tasks">
+          <h4>計画のタスク（{plan.tasks.length}）</h4>
+          {/* 承認の前はタスクの ID が無いので、箱は押せない */}
+          <TaskTree tasks={plan.tasks} />
+        </section>
+      ) : null}
+      {plan ? <PlanTaskFlows tasks={plan.tasks} heading="h4" /> : null}
+      {summary.spec_draft_answers.length > 0 ? (
+        <section
+          aria-label="下書きづくりで答えた問い"
+          data-testid="plan-panel-spec-answers"
+        >
+          <h4>下書きづくりで答えた問い</h4>
+          <SpecAnswerList answers={summary.spec_draft_answers} showBy />
+        </section>
       ) : null}
       {plan && plan.topics.length > 0 ? (
         <section aria-label="決めてほしいこと" data-testid="plan-panel-topics">

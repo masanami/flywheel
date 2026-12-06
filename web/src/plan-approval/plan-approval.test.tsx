@@ -135,7 +135,7 @@ interface Opts {
 }
 
 async function open(approval: unknown, o: Opts = {}) {
-  window.location.hash = "#/a/alpha/challenges/C-1/approve-plan";
+  window.location.hash = "#/a/alpha/old/challenges/C-1/approve-plan";
   const f = fixtures();
   f["/api/v1/workspaces/alpha/challenges"] = {
     challenges: [

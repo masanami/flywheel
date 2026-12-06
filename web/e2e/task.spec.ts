@@ -14,7 +14,7 @@ const C28 = "請求データの夜間集計を新しい基盤へ載せ替える"
 test("AC-426 #810: 課題の画面から課題の詳細、タスクの詳細の順に移れる", async ({
   page,
 }) => {
-  await page.goto("/#/a/alpha/challenges");
+  await page.goto("/#/a/alpha/old/challenges");
   await expect(page.getByTestId("challenge-frame").first()).toBeVisible();
   await page.getByRole("link", { name: C28, exact: true }).click();
   await expect(page.getByTestId("challenge-detail")).toBeVisible();
@@ -48,13 +48,13 @@ test("AC-432 #810: 幅 360px で、タスクの詳細の画面は、ページ全
   );
 });
 
-test("AC-108 #810: その課題に無いタスクを指す URL では、「見つかりません」と「いま進められること」へのリンクが出る", async ({
+test("AC-108 #810: その課題に無いタスクを指す URL では、「見つかりません」と「あなた待ち」へのリンクが出る", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/challenges/C-28/tasks/T-999");
   await expect(page.getByRole("alert")).toContainText("見つかりません");
   await expect(
-    page.getByRole("link", { name: "「いま進められること」へ" }),
+    page.getByRole("link", { name: "「あなた待ち」へ" }),
   ).toBeVisible();
 });
 

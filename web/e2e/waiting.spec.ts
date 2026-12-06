@@ -56,10 +56,10 @@ test("#1551: 8種類の順、件数、複数の問いの経過時間と全行の
   ]);
   await expect(answer).not.toContainText("beta の問い");
   const destinations = [
-    "/challenges/C-7/approve-completion",
+    "/challenges/C-7",
     "/challenges/C-28/tasks/T-44",
-    "/challenges/C-3/approve-plan",
-    "/challenges/C-112/approve-plan",
+    "/challenges/C-3",
+    "/challenges/C-112",
     "/challenges/C-101",
     "/challenges/C-102",
     "/challenges/C-103",
@@ -164,8 +164,9 @@ test("#1551: 計画承認後の定期再取得で左の件数と一覧が同時�
     .getByRole("link")
     .first()
     .click();
-  await page.getByRole("button", { name: "承認", exact: true }).click();
-  await expect(page.getByText("承認しました。")).toBeVisible();
+  await page.getByTestId("detail-plan-panel-toggle").click();
+  await page.getByTestId("plan-panel-approve").click();
+  await expect(page.getByTestId("detail-plan-approved")).toBeVisible();
   await page.goBack();
   await page.clock.fastForward(60_000);
   await expect(railCount).toHaveText("8");

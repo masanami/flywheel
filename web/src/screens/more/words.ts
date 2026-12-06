@@ -14,7 +14,6 @@ export const LINKS_HEADING = "ほかの画面";
 export const OLD_SCREEN_LINKS = [
   { screen: "now", label: "いま進められること" },
   { screen: "challenges", label: "課題" },
-  { screen: "followups", label: "フォローアップ" },
   { screen: "cycle", label: "サイクル" },
 ] as const;
 export const ALL_LINK_LABEL = "すべて";

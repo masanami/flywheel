@@ -101,7 +101,7 @@ export function NowScreen({
   const followupsHref = hrefOf({
     kind: "agent",
     name: agentName,
-    screen: "followups",
+    screen: "other",
   });
   const slotGuide = guideOf("slot", agent.path);
   const approvalCount = rows.filter(

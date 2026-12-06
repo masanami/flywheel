@@ -39,7 +39,7 @@ export function TranscriptScreen({
   if (code === "not_found") {
     return (
       <NotFound
-        homeHref={hrefOf({ kind: "agent", name: agentName, screen: "now" })}
+        homeHref={hrefOf({ kind: "agent", name: agentName, screen: "waiting" })}
       />
     );
   }

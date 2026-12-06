@@ -268,7 +268,7 @@ it("AC-92 #810: タスクの詳細の画面では、上の帯の「仕事の状�
   ).toBeNull();
 });
 
-it("AC-108 #810: その課題に無いタスクを指す URL では、「見つかりません」と「いま進められること」へのリンクが出る", async () => {
+it("AC-108 #810: その課題に無いタスクを指す URL では、「見つかりません」と「あなた待ち」へのリンクが出る", async () => {
   window.location.hash = "#/a/alpha/challenges/C-1/tasks/T-99";
   installFakes({
     ...fixtures(),
@@ -280,19 +280,17 @@ it("AC-108 #810: その課題に無いタスクを指す URL では、「見つ�
     "見つかりません",
   );
   expect(
-    screen
-      .getByRole("link", { name: "「いま進められること」へ" })
-      .getAttribute("href"),
-  ).toBe("#/a/alpha/now");
+    screen.getByRole("link", { name: "「あなた待ち」へ" }).getAttribute("href"),
+  ).toBe("#/a/alpha/waiting");
   expect(screen.queryByTestId("task-detail")).toBeNull();
 });
 
-it("AC-285 #810: 課題の画面へのリンク（「課題」）と、その課題の詳細へのリンク（課題の題名）が出る", async () => {
+it("AC-285 #810: 「仕事の状態」へのリンクと、その課題の詳細へのリンク（課題の題名）が出る", async () => {
   const { root } = await open(show());
   const crumb = within(within(root).getByTestId("task-crumb"));
-  expect(crumb.getByRole("link", { name: "課題" }).getAttribute("href")).toBe(
-    "#/a/alpha/challenges",
-  );
+  expect(
+    crumb.getByRole("link", { name: "仕事の状態" }).getAttribute("href"),
+  ).toBe("#/a/alpha/work");
   expect(
     crumb.getByRole("link", { name: "請求の集計を直す" }).getAttribute("href"),
   ).toBe("#/a/alpha/challenges/C-1");
@@ -1498,7 +1496,7 @@ it("AC-160 #1185: 出どころがフォローアップの、足されたタス�
   };
   const { root } = await open(withExtra({ tasks: [t] }, { followups: [f] }));
   const link = within(root).getByTestId("task-added-followups-link");
-  expect(link.getAttribute("href")).toBe("#/a/alpha/followups");
+  expect(link.getAttribute("href")).toBe("#/a/alpha/other");
   expect(within(root).getByTestId("task-added-origin").textContent).toContain(
     "スーパーバイザー",
   );

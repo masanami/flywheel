@@ -22,7 +22,7 @@ const AGENT = "seed";
 test("AC-440 #813: 本物の serve で、課題の画面に、種にした課題のタスクのツリーが出る", async ({
   page,
 }) => {
-  await page.goto(`/#/a/${AGENT}/challenges`);
+  await page.goto(`/#/a/${AGENT}/old/challenges`);
   await expect(
     page.getByRole("heading", { name: "課題", exact: true }),
   ).toBeVisible();
@@ -50,7 +50,7 @@ test("AC-440 #813: 本物の serve で、課題の画面に、種にした課題
 test("AC-441 #813: 本物の serve で、フォローアップの一覧に、種にしたフォローアップの題名が出る", async ({
   page,
 }) => {
-  await page.goto(`/#/a/${AGENT}/followups`);
+  await page.goto(`/#/a/${AGENT}/other`);
   await expect(
     page.getByRole("heading", { name: "フォローアップ" }),
   ).toBeVisible();
@@ -77,7 +77,7 @@ test("AC-441 #813: 本物の serve で、フォローアップの一覧に、種
 test("AC-442 #813: 本物の serve で、「いま進められること」に、種にした計画の承認待ちの課題の題名が出る", async ({
   page,
 }) => {
-  await page.goto(`/#/a/${AGENT}/now`);
+  await page.goto(`/#/a/${AGENT}/old/now`);
   await expect(
     page.getByRole("heading", { name: "いま進められること" }),
   ).toBeVisible();
@@ -171,10 +171,8 @@ test("#1551: 本物の serve のあなた待ちに計画・問いが出て、件
   await expect(page).toHaveURL(/#\/a\/seed\/challenges\/C-3\/tasks\/T-\d+$/);
   await page.goBack();
   await rows.getByRole("link", { name: "計画の承認待ちの課題" }).click();
-  await expect(page).toHaveURL(/#\/a\/seed\/challenges\/C-1\/approve-plan$/);
-  await expect(
-    page.getByRole("heading", { name: /^計画の承認:/ }),
-  ).toBeVisible();
+  await expect(page).toHaveURL(/#\/a\/seed\/challenges\/C-1$/);
+  await expect(page.getByTestId("detail-plan-panel-toggle")).toBeVisible();
   // #1557: 行を開くと、本物の承認の要約から中身が出て、そこでだけ「承認」が押せる（押さない。種は最後の試験が使う）
   await page.goBack();
   const planRow = rows.locator('[data-kind="plan_approval"]');
@@ -388,7 +386,7 @@ test("目標と優先度: 本物の serve で、フォームから足す・直�
 test("#1055: 本物の serve で、対話の欄の「新しい会話」が 204（本文なし）で成功し、欄にエラーが出ない", async ({
   page,
 }) => {
-  await page.goto(`/#/a/${AGENT}/challenges`);
+  await page.goto(`/#/a/${AGENT}/old/challenges`);
   const panel = page.getByTestId("chat-panel");
   await expect(panel).toBeVisible();
   const done = page.waitForResponse(
@@ -416,7 +414,7 @@ test("AC-352 #813: 本物の serve で、計画の承認の画面の「承認」
   };
   expect(await stateOf()).toBe("awaiting_plan_approval");
 
-  await page.goto(`/#/a/${AGENT}/challenges/C-1/approve-plan`);
+  await page.goto(`/#/a/${AGENT}/old/challenges/C-1/approve-plan`);
   await expect(
     page.getByRole("heading", { name: /^計画の承認: / }),
   ).toBeVisible();
