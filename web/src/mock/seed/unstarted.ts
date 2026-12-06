@@ -45,7 +45,7 @@ export function alphaUnstarted(): MockChallenge[] {
         "開発の待ち時間を減らす計画の土台。検索 API のページング（C-2）の配布もここで整えた手順に乗る。",
     }),
     mk("C-16", "依存のキャッシュ", "classified", {
-      priority: "P2",
+      priority: "P4",
       headline: "依存の取得を毎回やり直さない",
       context: "ビルドの高速化のうち、取得の待ちを削る部分。",
     }),
