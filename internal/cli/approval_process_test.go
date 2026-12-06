@@ -480,6 +480,9 @@ func drainSnapshot(d *ptyDrain) string {
 	return d.buf.String()
 }
 
+// loadTolerantPTYWait は疑似端末の子を待つ上限。条件が満たされればすぐ返り、上限は負荷（-race・並列）での取りこぼしを避ける長さにする。
+const loadTolerantPTYWait = 60 * time.Second
+
 // runConfirmedChild は args を疑似端末つきの子プロセスとして起動し、対象 ID
 // （confirmInput）を確認として書き込んでから終了を待つ。#13 の新規テスト
 // （D12・T14・OP-ID の承認・差し戻し）が、approval_process_test.go 冒頭の
@@ -501,8 +504,8 @@ func runConfirmedChild(t *testing.T, args []string, confirmInput string) (code i
 		t.Fatalf("write to master: %v", err)
 	}
 
-	code = waitChild(t, cmd, 10*time.Second)
-	ptyOutput = drain.waitDone(5 * time.Second)
+	code = waitChild(t, cmd, loadTolerantPTYWait)
+	ptyOutput = drain.waitDone(loadTolerantPTYWait)
 	return code, ptyOutput, stdoutBuf.String(), stderrBuf.String()
 }
 
@@ -695,7 +698,7 @@ func TestApprove_ConflictWhenReleaseApprovedStandaloneDuringCompletionApprovalWi
 	defer func() { _ = master.Close() }()
 	drain := startPTYDrain(master)
 
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(loadTolerantPTYWait)
 	for !strings.Contains(drainSnapshot(drain), id) {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for the summary to appear on the pty")
@@ -714,8 +717,8 @@ func TestApprove_ConflictWhenReleaseApprovedStandaloneDuringCompletionApprovalWi
 		t.Fatalf("write to master: %v", err)
 	}
 
-	code := waitChild(t, cmd, 10*time.Second)
-	ptyOutput := drain.waitDone(5 * time.Second)
+	code := waitChild(t, cmd, loadTolerantPTYWait)
+	ptyOutput := drain.waitDone(loadTolerantPTYWait)
 	if code != 1 {
 		t.Fatalf("exit=%d, want 1 (stdout=%q stderr=%q pty=%q)", code, stdout.String(), stderr.String(), ptyOutput)
 	}

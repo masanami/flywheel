@@ -137,7 +137,9 @@ func (r *linuxCIRepo) run(extraEnv []string, args ...string) linuxCIResult {
 }
 
 func (r *linuxCIRepo) std(extraEnv ...string) linuxCIResult {
-	return r.run(extraEnv, "--pr", "7", "--base", "main", "--head", r.head, "--timeout", "2")
+	// 時間切れを試す試験は --timeout を自分で渡す。ここの上限は、負荷（-race・並列）で判定や起動に数秒かかっても
+	// 終わる run を取りこぼさない長さにする（run が終われば待ちはすぐ返る）。
+	return r.run(extraEnv, "--pr", "7", "--base", "main", "--head", r.head, "--timeout", "60")
 }
 
 var ciMain = map[string]string{".github/workflows/ci.yml": linuxCIWorkflow}

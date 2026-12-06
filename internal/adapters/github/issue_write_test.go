@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/masanami/flywheel/internal/core"
 )
@@ -18,7 +17,8 @@ func issueWriteClient(t *testing.T, script string) *Client {
 	if err := os.WriteFile(path, []byte("#!/bin/sh\nset -eu\n"+script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	return &Client{ghPath: path, timeout: 5 * time.Second}
+	// 時間切れを試す口ではないので、上限は負荷（-race・並列）に左右されない本番の既定値にする。
+	return &Client{ghPath: path, timeout: defaultTimeout}
 }
 
 const writeIssueJSON = `{"number":7,"title":"title","body":"body <!-- marker -->","user":{"login":"me"},"assignees":[{"login":"me"}],"labels":[],"state":"open","html_url":"https://github.com/o/r/issues/7","repository_url":"https://api.github.com/repos/o/r","comments":0,"updated_at":"2026-11-30T00:00:00Z"}`

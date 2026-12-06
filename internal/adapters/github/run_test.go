@@ -21,7 +21,8 @@ func TestRun_CapturesStdoutStderrAndExitCode(t *testing.T) {
 	scriptPath := filepath.Join(dir, "fake-gh")
 	writeExecutableScript(t, scriptPath, "#!/bin/sh\necho out-line\necho err-line 1>&2\nexit 3\n")
 
-	c := &Client{ghPath: scriptPath, timeout: 5 * time.Second}
+	// 時間切れを試す試験ではないので、上限は負荷（-race・並列）に左右されない本番の既定値にする。
+	c := &Client{ghPath: scriptPath, timeout: defaultTimeout}
 	res := c.run(context.Background())
 
 	if string(res.stdout) != "out-line\n" {

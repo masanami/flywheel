@@ -312,11 +312,13 @@ func TestNewReleaseStarter_LaunchesOpExecScopedToTheChallenge(t *testing.T) {
 func TestNewReleaseStarterWait_ReportsAnImmediateFailure(t *testing.T) {
 	ws := initWorkspaceWithWork(t)
 	exe := scriptExecutable(t, "echo 'config_invalid: connectors.json の不備' >&2\nexit 3\n")
-	err := NewReleaseStarterWait(func() (string, error) { return exe, nil }, 5*time.Second, nil)(ws, "C-1")
+	// 子が終われば待ちはすぐ返る。上限は、負荷（-race・並列）で子の終わりが遅れても取りこぼさない長さにする。
+	const failWait = 60 * time.Second
+	err := NewReleaseStarterWait(func() (string, error) { return exe, nil }, failWait, nil)(ws, "C-1")
 	if err == nil || !strings.Contains(err.Error(), "config_invalid: connectors.json の不備") {
 		t.Fatalf("err = %v, want the child's stderr", err)
 	}
-	if err := NewReleaseStarterWait(func() (string, error) { return scriptExecutable(t, "exit 0\n"), nil }, 5*time.Second, nil)(ws, "C-1"); err != nil {
+	if err := NewReleaseStarterWait(func() (string, error) { return scriptExecutable(t, "exit 0\n"), nil }, failWait, nil)(ws, "C-1"); err != nil {
 		t.Fatalf("a child that ended with 0: err = %v", err)
 	}
 }
