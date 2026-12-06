@@ -135,7 +135,7 @@ export function ChallengeDetail({
           challengeId={id}
         />
       ) : null}
-      <TreeView show={show} agentName={agentName} titleOf={titleOf} />
+      <TreeView show={show} agentName={agentName} />
       <DetailStages show={show} agentName={agentName} />
       <PlanView
         key={`${agentName}/${id}`}

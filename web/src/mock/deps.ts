@@ -36,7 +36,7 @@ export function seedDeps(): { alpha: DepSeed; beta: DepSeed } {
         dep("C-19", "C-2", "prerequisite"),
         dep("C-21", "C-18", "prerequisite"),
         dep("C-23", "C-24", "prerequisite"),
-        // 親子の外の C-34 から、説明の文が長い親 C-31 の子 C-32 へ（課題の詳細の「関係する課題」に出る。flywheel#482）
+        // 親子の外の C-34 から、説明の文が長い親 C-31 の子 C-32 へ（flywheel#482。親子の関係は課題の詳細に出さない）
         dep("C-34", "C-32", "prerequisite"),
       ],
     },

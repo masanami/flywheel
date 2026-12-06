@@ -639,7 +639,7 @@ const rel = (id: string, title: string, label = "進行中") => ({
   title,
 });
 
-it("AC-249 #808: 前提の課題がある課題の詳細の、関係する課題の区画に、前提の課題の題名と状態が出る", async () => {
+it("AC-249 #808: 前提の課題がある課題の詳細の、関係の節に、前提の課題の題名と状態と未解消が出る", async () => {
   const { root } = await open(
     show({
       tree: {
@@ -649,7 +649,7 @@ it("AC-249 #808: 前提の課題がある課題の詳細の、関係する課題
       },
     }),
   );
-  const r = q(root).getByTestId("detail-related");
+  const r = q(root).getByTestId("detail-relation");
   const link = within(r).getByRole("link", { name: "ビルドの高速化" });
   expect(link).toHaveAttribute("href", "#/a/alpha/challenges/C-5");
   expect(within(r).getByText("進行中")).toBeInTheDocument();
@@ -657,38 +657,44 @@ it("AC-249 #808: 前提の課題がある課題の詳細の、関係する課題
   expect(within(r).queryByText("未完了")).toBeNull();
 });
 
-it("AC-250 #808: この課題を前提にしている課題があるとき、関係する課題の区画に、その課題が出る", async () => {
+it("AC-249b #1571: 満たされている前提には未解消を付けない", async () => {
+  const { root } = await open(
+    show({
+      tree: {
+        dependencies: [
+          { ...rel("C-5", "ビルドの高速化", "完了"), satisfied: true },
+        ],
+      },
+    }),
+  );
+  const r = q(root).getByTestId("detail-relation");
+  expect(within(r).getByText("完了")).toBeInTheDocument();
+  expect(within(r).queryByText("未解消")).toBeNull();
+});
+
+it("AC-250 #808: この課題を前提にしている課題があるとき、関係の節に、その課題が出る", async () => {
   const { root } = await open(show({ challenge: { dependents: ["C-2"] } }));
-  const r = q(root).getByTestId("detail-related");
+  const r = q(root).getByTestId("detail-relation");
   expect(
     within(r).getByRole("link", { name: "後から続く課題" }),
   ).toHaveAttribute("href", "#/a/alpha/challenges/C-2");
 });
 
-it("AC-251 #808: 親の課題がある課題の詳細の、関係する課題の区画に、親の課題の題名が出る", async () => {
-  const { root } = await open(
-    show({ tree: { parent: rel("C-8", "親の課題") } }),
-  );
-  expect(
-    within(q(root).getByTestId("detail-related")).getByRole("link", {
-      name: "親の課題",
-    }),
-  ).toBeInTheDocument();
-});
-
-it("AC-252 #808: 子の課題がある課題の詳細の、関係する課題の区画に、子の課題の題名が出る", async () => {
-  const { root } = await open(
-    show({ tree: { children: [rel("C-9", "子の課題")] } }),
-  );
-  expect(
-    within(q(root).getByTestId("detail-related")).getByRole("link", {
-      name: "子の課題",
-    }),
-  ).toBeInTheDocument();
-});
-
-it("AC-253 #808: 前提・親・子のどれも無く、この課題を前提にしている課題も無いとき、関係する課題の区画は出ない", async () => {
+it("AC-253 #808: 前提も、この課題を前提にしている課題も無いとき、関係の節は出ない。「関係する課題」の節は出さない", async () => {
   const { root } = await open(show());
+  expect(q(root).queryByTestId("detail-relation")).toBeNull();
+  expect(q(root).queryByTestId("detail-related")).toBeNull();
+});
+
+it("#1571: 親・子の課題があっても、「関係する課題」の節は出さない（前提と待つ課題は関係の節だけに出す）", async () => {
+  const { root } = await open(
+    show({
+      tree: {
+        parent: rel("C-8", "親の課題"),
+        children: [rel("C-9", "子の課題")],
+      },
+    }),
+  );
   expect(q(root).queryByTestId("detail-related")).toBeNull();
 });
 
@@ -1978,12 +1984,9 @@ const goal = (id: string, statement: string, status = "active") => ({
   withdraw_reason: null,
   withdrawn_at: null,
 });
-const dep = (id: string, status: string) => ({
-  challenge_id: id,
-  policy_state: null,
+const treeDep = (id: string, title: string) => ({
+  ...rel(id, title),
   satisfied: false,
-  status,
-  upstream_state: null,
 });
 
 it("#1571: 目標・前提・待つ課題があると、見出しの横に目標の文、図に前提とこの課題を待つ課題が出て、押すとその課題の詳細へ移る", async () => {
@@ -1991,9 +1994,9 @@ it("#1571: 目標・前提・待つ課題があると、見出しの横に目標
     show({
       goals: [goal("G-1", "外部の依存を減らす")],
       challenge: {
-        dependencies: [dep("C-5", "in_progress")],
         dependents: ["C-2"],
       },
+      tree: { dependencies: [treeDep("C-5", "ビルドの高速化")] },
     }),
   );
   const r = q(root).getByTestId("detail-relation");
@@ -2005,8 +2008,8 @@ it("#1571: 目標・前提・待つ課題があると、見出しの横に目標
     "href",
     "#/a/alpha/challenges/C-5",
   );
-  // 一覧に無い課題は ID で出し、状態は依存が持つ状態の語で出す
-  expect(before.getByRole("link")).toHaveTextContent("C-5");
+  // 前提の題名と状態の語は詳細の応答（tree.dependencies）から取り、課題の一覧に頼らない
+  expect(before.getByRole("link")).toHaveTextContent("ビルドの高速化");
   expect(before.getByText("進行中")).toBeInTheDocument();
   const after = within(r).getByTestId("relation-after");
   expect(within(after).getByRole("link")).toHaveAttribute(
@@ -2027,7 +2030,7 @@ it("#1571: 目標だけがあるとき、見出しと目標だけを出し、図
 
 it("#1571: 目標が無く、前提だけがあるとき、見出しの横は空で、図は出る", async () => {
   const { root } = await open(
-    show({ challenge: { dependencies: [dep("C-5", "in_progress")] } }),
+    show({ tree: { dependencies: [treeDep("C-5", "ビルドの高速化")] } }),
   );
   const r = q(root).getByTestId("detail-relation");
   expect(within(r).queryByTestId("relation-goal")).toBeNull();

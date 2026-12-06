@@ -1,16 +1,21 @@
 import type { ShowCardResponse } from "../api/types.gen.ts";
-import { STATE_LABELS, label } from "../labels.ts";
+import { DEPENDENCY_UNMET_LABEL } from "../labels.ts";
 import { hrefOf } from "../shell/route.ts";
 
 export const RELATION_HEADING = "関係";
 
-type Neighbor = { id: string; title: string | undefined; state: string };
+type Neighbor = {
+  id: string;
+  title: string | undefined;
+  state: string;
+  unmet?: boolean;
+};
 
 // 課題の詳細の「関係」の節の中身（この課題が向いている目標・前提の課題・この課題を待つ課題）があるか。
 export function hasRelation(show: ShowCardResponse): boolean {
   return (
     activeGoals(show).length > 0 ||
-    show.challenge.dependencies.length > 0 ||
+    show.tree.dependencies.length > 0 ||
     show.challenge.dependents.length > 0
   );
 }
@@ -21,7 +26,7 @@ const activeGoals = (show: ShowCardResponse) =>
 // この課題を中心にした近所だけの小さな図（前提の課題 → この課題 → この課題を待つ課題）。
 // 目標は見出しの横に文だけを出し、図の線では結ばない。前提は challenge.dependencies、待つ課題は
 // challenge.dependents から取る（課題の親子の parent・children は別のものなので使わない）。
-// 題名と状態の語は課題の一覧から補い、補えない課題は ID（と依存が持つ状態）で出す。
+// 待つ課題の題名と状態の語は課題の一覧から補い、補えなければ ID で出す。
 export function Relation({
   show,
   agentName,
@@ -35,10 +40,11 @@ export function Relation({
 }) {
   if (!hasRelation(show)) return null;
   const goals = activeGoals(show);
-  const before: Neighbor[] = show.challenge.dependencies.map((d) => ({
+  const before: Neighbor[] = show.tree.dependencies.map((d) => ({
     id: d.challenge_id,
-    title: titleOf(d.challenge_id),
-    state: stateLabelOf(d.challenge_id) ?? label(STATE_LABELS, d.status),
+    title: d.title,
+    state: d.status_label,
+    unmet: !d.satisfied,
   }));
   const after: Neighbor[] = show.challenge.dependents.map((id) => ({
     id,
@@ -122,6 +128,12 @@ function Column({
             {n.title ?? n.id}
           </a>{" "}
           {n.state && <span className="status-pill">{n.state}</span>}
+          {n.unmet && (
+            <>
+              {" "}
+              <span className="dep-unmet">{DEPENDENCY_UNMET_LABEL}</span>
+            </>
+          )}
         </li>
       ))}
     </ul>

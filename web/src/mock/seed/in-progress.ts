@@ -129,7 +129,7 @@ export function alphaInProgress(): MockChallenge[] {
       priority: "P1",
       headline: "決済チームに返金 API の上限を問い合わせている",
     }),
-    // 人間の操作待ちの親 C-3 の子（進行中）。親の課題の詳細の「関係する課題」に子として出る
+    // 人間の操作待ちの親 C-3 の子（進行中）。親の課題の子
     mk("C-26", "再送の重複テストの追加", "in_progress", {
       priority: "P2",
       headline: "冪等キーの再送が 1 通だけ届くことを確かめるテストを足す",
