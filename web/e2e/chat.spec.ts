@@ -1,4 +1,12 @@
-import { type Page, expect, test } from "@playwright/test";
+import { type Locator, type Page, expect, test } from "@playwright/test";
+
+// 会話の一覧・新しい会話・費用は見出しの ☰ のメニューの中。閉じていれば開いて返す。
+async function menuItem(panel: Locator, name: string, exact = false) {
+  const menu = panel.getByRole("toolbar", { name: "対話のメニュー" });
+  if (!(await menu.isVisible()))
+    await panel.getByRole("button", { name: "メニュー" }).click();
+  return panel.getByRole("button", { name, exact });
+}
 
 // 対話の欄の通し（偽の API＝テスト用の実行エンジン）。実物の実行エンジンでの確かめは、
 // オーケストレーターが試し用のワークスペースで行う（受入基準 AC-185〜AC-191）。
@@ -158,7 +166,7 @@ test("会話の一覧で、閉じた会話の全文を開き、続けられる�
 }) => {
   await page.goto("/");
   const panel = page.getByTestId("chat-panel");
-  await panel.getByRole("button", { name: "会話の一覧" }).click();
+  await (await menuItem(panel, "会話の一覧")).click();
   const rows = panel.getByTestId("chat-session");
   await expect(rows).toHaveCount(2);
   const gone = rows.filter({ hasText: "古い相談の続き" });
@@ -178,7 +186,7 @@ test("会話の一覧で、閉じた会話の全文を開き、続けられる�
     "通知メールの再送の仕様を作りたい",
   );
   // 開いた会話の行には「続ける」が出ない
-  await panel.getByRole("button", { name: "会話の一覧" }).click();
+  await (await menuItem(panel, "会話の一覧")).click();
   await expect(kept).toContainText("いまの会話");
   await expect(kept.getByRole("button", { name: "続ける" })).toHaveCount(0);
 });
@@ -455,6 +463,7 @@ test("#1462: モデルと effort を選んで送ると、同じ会話に選択�
 }) => {
   await page.goto("/#/a/alpha/now");
   const panel = page.getByTestId("chat-panel");
+  await panel.getByRole("button", { name: "使用量" }).click();
   const model = panel.getByLabel("対話モデル");
   const effort = panel.getByLabel("対話 effort");
   await expect(model).toBeEnabled();

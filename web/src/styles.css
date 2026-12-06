@@ -1659,3 +1659,14 @@ textarea {
     opacity: 0.35;
   }
 }
+
+.chat-usage-toggle {
+  display: flex;
+  justify-content: flex-end;
+  padding: 2px 10px;
+  border-top: 1px solid var(--board-border);
+}
+.chat-usage-toggle button {
+  font-size: 12px;
+  padding: 2px 8px;
+}

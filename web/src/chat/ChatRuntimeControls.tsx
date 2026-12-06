@@ -56,7 +56,7 @@ function limitText(limit: ChatRateLimit | undefined, now: number) {
   if (Number.isFinite(minutes) && minutes <= 0) return "更新が必要";
   const remaining = percent(100 - limit.used_percent);
   return Number.isFinite(minutes)
-    ? `${remaining}（${Math.floor(minutes / 60)}h ${minutes % 60}m 後にリセット）`
+    ? `${remaining}（${new Date(reset).toLocaleString()} に戻る・あと ${Math.floor(minutes / 60)}h ${minutes % 60}m）`
     : `${remaining}（リセット不明）`;
 }
 

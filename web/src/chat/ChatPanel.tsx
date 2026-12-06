@@ -222,6 +222,8 @@ export function ChatPanel({
   const notices = useNotices(live, agentName);
   const [error, setError] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [usageOpen, setUsageOpen] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const runtime = useChatRuntime(
     agentName,
@@ -423,42 +425,57 @@ export function ChatPanel({
       style={{ "--chat-width": `${width}px` } as CSSProperties}
     >
       <header className="chat-header">
+        <button
+          type="button"
+          aria-label="メニュー"
+          aria-haspopup="true"
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen((o) => !o)}
+        >
+          ☰
+        </button>
         <h2>オーケストレーターとの対話（{agentName}）</h2>
         <button type="button" aria-expanded={true} onClick={onToggle}>
           たたむ
         </button>
       </header>
+      {menuOpen ? (
+        <div className="chat-meta" role="toolbar" aria-label="対話のメニュー">
+          {chat ? (
+            <span data-testid="chat-cost">
+              {chatCost(chat.cost_usd)}
+              {chat.engine === "codex" ? "（API料金相当の概算）" : ""}
+              {chat.cost_unknown ? "・一部不明" : ""}
+            </span>
+          ) : null}
+          <button
+            type="button"
+            aria-expanded={listOpen}
+            onClick={() => {
+              setListOpen((o) => !o);
+              setMenuOpen(false);
+            }}
+          >
+            {listOpen ? "会話の一覧を閉じる" : "会話の一覧"}
+          </button>
+          <button
+            type="button"
+            disabled={busy || replying}
+            onClick={() => {
+              setListOpen(false);
+              setMenuOpen(false);
+              void run(() => api.chatNew(agentName));
+            }}
+          >
+            新しい会話
+          </button>
+        </div>
+      ) : null}
       {viewing !== null && viewing.title !== null ? (
         <p className="chat-viewing" data-testid="chat-viewing">
           いま見ているもの: {viewing.title}
         </p>
       ) : null}
-      <div className="chat-meta">
-        {chat ? (
-          <span data-testid="chat-cost">
-            {chatCost(chat.cost_usd)}
-            {chat.engine === "codex" ? "（API料金相当の概算）" : ""}
-            {chat.cost_unknown ? "・一部不明" : ""}
-          </span>
-        ) : null}
-        <button
-          type="button"
-          aria-expanded={listOpen}
-          onClick={() => setListOpen((o) => !o)}
-        >
-          {listOpen ? "会話の一覧を閉じる" : "会話の一覧"}
-        </button>
-        <button
-          type="button"
-          disabled={busy || replying}
-          onClick={() => {
-            setListOpen(false);
-            void run(() => api.chatNew(agentName));
-          }}
-        >
-          新しい会話
-        </button>
-      </div>
       {listOpen ? (
         <SessionList
           live={live}
@@ -531,13 +548,24 @@ export function ChatPanel({
           {error}
         </p>
       ) : null}
-      <ChatRuntimeControls
-        runtime={runtime}
-        settings={settings}
-        usage={chat?.usage ?? undefined}
-        disabled={busy || replying || result.state !== "ready"}
-        onChange={(value) => setSettingsDraft({ session, value })}
-      />
+      <div className="chat-usage-toggle">
+        <button
+          type="button"
+          aria-expanded={usageOpen}
+          onClick={() => setUsageOpen((o) => !o)}
+        >
+          使用量
+        </button>
+      </div>
+      {usageOpen ? (
+        <ChatRuntimeControls
+          runtime={runtime}
+          settings={settings}
+          usage={chat?.usage ?? undefined}
+          disabled={busy || replying || result.state !== "ready"}
+          onChange={(value) => setSettingsDraft({ session, value })}
+        />
+      ) : null}
       <form
         className="chat-form"
         onSubmit={(e) => {

@@ -1,7 +1,15 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Page, expect, test } from "@playwright/test";
+import { type Locator, type Page, expect, test } from "@playwright/test";
 import { BASE_URL_ENV, FAKE_LOG_ENV } from "./global-setup";
+
+// 会話の一覧・新しい会話・費用は見出しの ☰ のメニューの中。閉じていれば開いて返す。
+async function menuItem(panel: Locator, name: string, exact = false) {
+  const menu = panel.getByRole("toolbar", { name: "対話のメニュー" });
+  if (!(await menu.isVisible()))
+    await panel.getByRole("button", { name: "メニュー" }).click();
+  return panel.getByRole("button", { name, exact });
+}
 
 // 対話の欄を、ブラウザから本物の `flywheel serve` と本物の対話の実行（internal/invoker）まで通して確かめる（#1289）。
 // 偽にするのは claude（e2e-real/fake-claude.sh）だけ。返事の文の「起動N <指定> 受信M」で、同じプロセスへ
@@ -12,7 +20,7 @@ async function openFresh(page: Page) {
   await page.goto("/#/a/seed/challenges");
   const panel = page.getByTestId("chat-panel");
   await expect(panel).toBeVisible();
-  const fresh = panel.getByRole("button", { name: "新しい会話" });
+  const fresh = await menuItem(panel, "新しい会話");
   await expect(fresh).toBeEnabled();
   await fresh.click();
   await expect(panel.getByTestId("chat-message-owner")).toHaveCount(0);
@@ -76,11 +84,12 @@ test("#1289: 2 通目は同じプロセスへ送られ、「新しい会話」�
   expect(await engineLine(page, 1)).toEqual({ ...first, received: 2 });
   await idle(page);
   // 費用は累計の差で数える（0.1 → 0.2 の合計は 0.20）。
+  await menuItem(panel, "新しい会話");
   await expect(panel.getByTestId("chat-cost")).toHaveText("$0.20");
 
   const pid = pidOf(first.start, "pid");
   expect(alive(pid)).toBe(true);
-  await panel.getByRole("button", { name: "新しい会話" }).click();
+  await (await menuItem(panel, "新しい会話")).click();
   await expect(panel.getByTestId("chat-message-owner")).toHaveCount(0);
   await expect.poll(() => alive(pid)).toBe(false);
   await send(page, "別の会話");
@@ -99,9 +108,7 @@ test("#1289: 「止める」はプロセスと子を終わらせて出た文を�
   await expect.poll(() => pidOf(first.start, "child")).toBeGreaterThan(0);
   const pids = [pidOf(first.start, "pid"), pidOf(first.start, "child")];
   // 返事の進行中は「新しい会話」を押せない。
-  await expect(
-    panel.getByRole("button", { name: "新しい会話" }),
-  ).toBeDisabled();
+  await expect(await menuItem(panel, "新しい会話")).toBeDisabled();
 
   await panel.getByRole("button", { name: "止める" }).click();
   await expect(replies(page).nth(0).getByTestId("chat-state")).toHaveText(
@@ -240,10 +247,9 @@ const sessionRows = (page: Page) =>
   page.getByTestId("chat-panel").getByTestId("chat-session");
 
 async function openSessionList(page: Page) {
-  await page
-    .getByTestId("chat-panel")
-    .getByRole("button", { name: "会話の一覧", exact: true })
-    .click();
+  await (
+    await menuItem(page.getByTestId("chat-panel"), "会話の一覧", true)
+  ).click();
 }
 
 test("#1290: 会話の一覧から閉じた会話を続けると、前のプロセスが終わり、次の発言は --resume で起動する。全文も開ける", async ({
@@ -253,7 +259,7 @@ test("#1290: 会話の一覧から閉じた会話を続けると、前のプロ�
   await send(page, "続きを話す相談");
   await engineLine(page, 0);
   await idle(page);
-  await panel.getByRole("button", { name: "新しい会話" }).click();
+  await (await menuItem(panel, "新しい会話")).click();
   await expect(panel.getByTestId("chat-message-owner")).toHaveCount(0);
   await send(page, "別の相談");
   const other = await engineLine(page, 0);
@@ -307,7 +313,7 @@ test("#1290: 全文のファイルが無い会話は「全文はもう無い」�
   const chat = await (
     await page.request.get("/api/v1/workspaces/seed/chat")
   ).json();
-  await panel.getByRole("button", { name: "新しい会話" }).click();
+  await (await menuItem(panel, "新しい会話")).click();
   await expect(panel.getByTestId("chat-message-owner")).toHaveCount(0);
 
   await openSessionList(page);
