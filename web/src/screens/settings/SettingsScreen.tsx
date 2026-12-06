@@ -1,0 +1,140 @@
+import { api } from "../../api/client.ts";
+import type { SettingsAmount } from "../../api/types.gen.ts";
+import { LOADING_TEXT } from "../../labels.ts";
+import type { LiveState } from "../../live/useLive.ts";
+import { useScreenData } from "../../shell/useScreenData.ts";
+import { usd } from "../../usd.ts";
+import {
+  AUTO_CYCLE_HEADING,
+  AUTO_CYCLE_LABELS,
+  COST_HEADING,
+  COST_NOTE,
+  CYCLE_BUDGET_LABEL,
+  DEFAULT_MARK,
+  IMPL_LABEL,
+  MAX_RUN_BUDGET_LABEL,
+  NO_REPOS_TEXT,
+  REPOS_HEADING,
+  REPOS_HELP,
+  REPO_ROLE_LABELS,
+  REVIEW_LABEL,
+  SETTINGS_CHANGE_EXAMPLE,
+  SETTINGS_CHANGE_GUIDE,
+  SETTINGS_LEAD,
+  SETTINGS_TITLE,
+  SIZE_BUDGET_HEADING,
+  SIZE_LABELS,
+} from "./words.ts";
+
+function Default({ on }: { on: boolean }) {
+  return on ? (
+    <span className="settings-default" data-testid="settings-default">
+      {DEFAULT_MARK}
+    </span>
+  ) : null;
+}
+
+function Amount({ a }: { a: SettingsAmount }) {
+  return (
+    <>
+      {usd(a.usd)} USD <Default on={a.default} />
+    </>
+  );
+}
+
+// 設定の画面。いま効いている設定を表示するだけで、編集の部品は置かない（変更は対話の欄で伝える）。
+export function SettingsScreen({
+  live,
+  agentName,
+}: {
+  live: LiveState;
+  agentName: string;
+}) {
+  const { result } = useScreenData(live, agentName, () =>
+    api.settings(agentName),
+  );
+  return (
+    <section
+      className="settings-screen"
+      aria-labelledby="screen-title"
+      data-testid="settings-screen"
+    >
+      <h2 id="screen-title">{SETTINGS_TITLE}</h2>
+      <p className="settings-lead">{SETTINGS_LEAD}</p>
+      <p className="settings-guide" data-testid="settings-guide">
+        {SETTINGS_CHANGE_GUIDE}
+        <small>{SETTINGS_CHANGE_EXAMPLE}</small>
+      </p>
+      {result.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
+      {result.state === "error" ? (
+        <p role="alert">{String(result.error)}</p>
+      ) : null}
+      {result.state === "ready" ? (
+        <>
+          <section className="settings-sec" aria-labelledby="settings-repos">
+            <h3 id="settings-repos">{REPOS_HEADING}</h3>
+            <p className="settings-hint">{REPOS_HELP}</p>
+            {result.data.repos.length === 0 ? (
+              <p>{NO_REPOS_TEXT}</p>
+            ) : (
+              <table className="settings-kv" data-testid="settings-repos">
+                <tbody>
+                  {result.data.repos.map((r) => (
+                    <tr key={`${r.role}:${r.name}`} data-role={r.role}>
+                      <th scope="row">{r.name}</th>
+                      <td>{REPO_ROLE_LABELS[r.role] ?? r.role}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+          <section className="settings-sec" aria-labelledby="settings-cost">
+            <h3 id="settings-cost">{COST_HEADING}</h3>
+            <table className="settings-kv" data-testid="settings-cost">
+              <tbody>
+                <tr>
+                  <th scope="row">{CYCLE_BUDGET_LABEL}</th>
+                  <td>
+                    <Amount a={result.data.cycle_budget} />
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row">{MAX_RUN_BUDGET_LABEL}</th>
+                  <td>
+                    <Amount a={result.data.max_run_budget} />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <h4>{SIZE_BUDGET_HEADING}</h4>
+            <table className="settings-kv" data-testid="settings-sizes">
+              <tbody>
+                {result.data.size_budgets.map((b) => (
+                  <tr key={b.size}>
+                    <th scope="row">{SIZE_LABELS[b.size] ?? b.size}</th>
+                    <td>
+                      {IMPL_LABEL} <Amount a={b.impl} />
+                      {" ・ "}
+                      {REVIEW_LABEL} <Amount a={b.review} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="settings-hint">{COST_NOTE}</p>
+          </section>
+          <section className="settings-sec" aria-labelledby="settings-auto">
+            <h3 id="settings-auto">{AUTO_CYCLE_HEADING}</h3>
+            <p data-testid="settings-auto-cycle">
+              {result.data.auto_cycle.enabled
+                ? AUTO_CYCLE_LABELS.on
+                : AUTO_CYCLE_LABELS.off}{" "}
+              <Default on={result.data.auto_cycle.default} />
+            </p>
+          </section>
+        </>
+      ) : null}
+    </section>
+  );
+}

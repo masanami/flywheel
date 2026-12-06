@@ -67,6 +67,22 @@ describe("読み取り（types.gen.ts の形）", () => {
   });
 });
 
+describe("設定の偽の口", () => {
+  it("alpha は宣言した値と役割、それ以外は既定の値で、読めないワークスペースは失敗する", async () => {
+    const a = await api.settings("alpha");
+    expect(a.repos.map((r) => r.role)).toEqual([
+      "improve",
+      "improve",
+      "ingest_only",
+    ]);
+    expect(a.auto_cycle).toEqual({ default: false, enabled: false });
+    const b = await api.settings("beta");
+    expect(b.repos).toEqual([]);
+    expect(b.cycle_budget.default).toBe(true);
+    expect(await codeOf(api.settings("nope"))).toBe("not_found");
+  });
+});
+
 describe("知らせと取り込みの偽の口", () => {
   it("知らせは alpha だけが 4 種を新しい順に返し、読めないワークスペースは失敗する", async () => {
     const { notices } = await api.notices("alpha");

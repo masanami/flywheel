@@ -32,6 +32,7 @@ import { ingestMock } from "./ingest.ts";
 import { alphaLogExtras } from "./log.ts";
 import { noticesMock } from "./notices.ts";
 import { RICH_PLANS } from "./plan.ts";
+import { settingsMock } from "./settings.ts";
 import {
   type MockChallenge,
   type MockStore,
@@ -185,7 +186,7 @@ export function createMockApi(
     };
   };
 
-  // 口ごとのファイル（chat・answer・ingest・cycle・followup-actions・notices）へ振り分ける。
+  // 口ごとのファイル（chat・answer・ingest・cycle・followup-actions・notices・settings）へ振り分ける。
   const ctx: MockContext = { store, wait, wsOf, itemOf };
   const chat = chatMock(ctx);
 
@@ -197,6 +198,7 @@ export function createMockApi(
     ...cycleMock(ctx),
     ...followupActionsMock(ctx),
     ...noticesMock(ctx),
+    ...settingsMock(ctx),
     async workspaces(): Promise<WorkspaceList> {
       await wait();
       return { workspaces: Object.values(store.workspaces).map((w) => w.meta) };

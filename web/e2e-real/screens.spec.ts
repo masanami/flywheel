@@ -69,6 +69,33 @@ test("AC-442 #813: 本物の serve で、「いま進められること」に、
   ).toBeVisible();
 });
 
+test("#1560: 本物の serve で、設定の画面に、いま効いている設定が出て、編集の部品は無く、対話の欄で伝える案内がある", async ({
+  page,
+  request,
+}) => {
+  const res = await request.get(
+    `${process.env[BASE_URL_ENV]}/api/v1/workspaces/${AGENT}/settings`,
+  );
+  expect(res.status()).toBe(200);
+  expect(Object.keys(await res.json()).sort()).toEqual([
+    "auto_cycle",
+    "cycle_budget",
+    "max_run_budget",
+    "repos",
+    "size_budgets",
+  ]);
+  await page.goto(`/#/a/${AGENT}/settings`);
+  await expect(page.getByRole("heading", { name: "設定" })).toBeVisible();
+  await expect(page.getByTestId("settings-cost")).toContainText("USD");
+  await expect(page.getByTestId("settings-auto-cycle")).toBeVisible();
+  await expect(page.getByTestId("settings-guide")).toContainText(
+    "当面は右の対話の欄で伝えてください。",
+  );
+  const screen = page.getByTestId("settings-screen");
+  await expect(screen.getByRole("button")).toHaveCount(0);
+  await expect(screen.locator("input, select, textarea")).toHaveCount(0);
+});
+
 // 種を書き換える（C-1 が進行中になる）ので、最後に置く
 test("#1055: 本物の serve で、対話の欄の「新しい会話」が 204（本文なし）で成功し、欄にエラーが出ない", async ({
   page,
