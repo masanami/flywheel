@@ -350,3 +350,82 @@ func TestRelease_SweepReopensWhenTheHistoryWasRewritten(t *testing.T) {
 		t.Fatalf("tidied = %+v, want reopened", res.Tidied)
 	}
 }
+
+// 課題で絞った実行（`op exec --challenge`）は、その課題の承認済みの release だけを実行し、他の課題の承認待ちの release を片付けない
+// （閉じない・課題を戻さない）。承認の後に release だけを流す起動が、承認していない課題に触れないための決まり。
+func TestRelease_ChallengeScopedRunTouchesOnlyThatChallenge(t *testing.T) {
+	t.Parallel()
+	f := newRelFixture(t)
+	f.setOpState(t, OperationStatePending) // 他の課題の、片付けの対象になる承認待ちの release（PR はマージ済み）
+	f.fake.pr = UpstreamPullRequestChecks{State: "merged", Base: "main", HeadSHA: relHead}
+	_, v0 := f.challengeStatus(t)
+	other := createAndAdvance(t, f.s, StatusDone)
+	otherOp := coretest.InsertApprovedRelease(t, f.s.workspace, int(mustParseChallengeID(t, other.ID)), relRef, relHead, execTS(0))
+
+	opts := f.opts()
+	opts.ChallengeID = other.ID
+	res, err := f.s.ExecuteReleases(context.Background(), nil, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Tidied) != 0 {
+		t.Errorf("tidied = %+v, want none for a challenge-scoped run", res.Tidied)
+	}
+	for _, it := range res.Items {
+		if it.OperationID != formatOperationID(otherOp) {
+			t.Errorf("executed %s, want only %s", it.OperationID, formatOperationID(otherOp))
+		}
+	}
+	for _, ns := range res.NotStarted {
+		if ns.OperationID != formatOperationID(otherOp) {
+			t.Errorf("not started %+v, want only %s", ns, formatOperationID(otherOp))
+		}
+	}
+	if len(res.Items)+len(res.NotStarted) != 1 {
+		t.Errorf("result = %+v, want the one release of %s attempted", res, other.ID)
+	}
+	snap := snapshotReopen(t, f.s, f.cid)
+	if snap.ops[0].state != string(OperationStatePending) || snap.chVersion != v0 {
+		t.Errorf("other challenge: operation = %+v, version = %d (want pending, %d)", snap.ops[0], snap.chVersion, v0)
+	}
+}
+
+// 課題で絞る指定と ID の指定は同時に使えない。形式不正・存在しない課題は not found。
+func TestRelease_ChallengeScopeValidation(t *testing.T) {
+	t.Parallel()
+	f := newRelFixture(t)
+	opts := f.opts()
+	opts.ChallengeID = formatChallengeID(f.cid)
+	if _, err := f.s.ExecuteReleases(context.Background(), []string{formatOperationID(f.opID)}, opts); !errors.Is(err, ErrValidation) {
+		t.Errorf("ids with a challenge: err = %v, want ErrValidation", err)
+	}
+	for _, id := range []string{"C-0", "X", "C-999"} {
+		opts.ChallengeID = id
+		if _, err := f.s.ExecuteReleases(context.Background(), nil, opts); !errors.Is(err, ErrNotFound) {
+			t.Errorf("challenge %q: err = %v, want ErrNotFound", id, err)
+		}
+	}
+}
+
+// 課題で絞った実行は、同じ release の試行が別のプロセスで終わっていなければ in_progress で飛ばし、試行を増やさない
+// （承認の後に release だけを流す起動を、走っているサイクルの有無に関わらず起こしても二重に実行しない）。
+func TestRelease_ChallengeScopedRunSkipsAReleaseWhoseAttemptIsOpen(t *testing.T) {
+	t.Parallel()
+	f := newRelFixture(t)
+	coretest.InsertOperationExecution(t, f.s.workspace, f.opID, coretest.ExecutionAttempt{StartedAt: formatTimestamp(f.now), Host: "other", PID: 9})
+	before := coretest.CountOperationExecutions(t, f.s.workspace)
+
+	opts := f.opts()
+	opts.ChallengeID = formatChallengeID(f.cid)
+	res, err := f.s.ExecuteReleases(context.Background(), nil, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 0 || len(res.NotStarted) != 1 || res.NotStarted[0].Reason != NotStartedInProgress ||
+		res.NotStarted[0].OperationID != formatOperationID(f.opID) {
+		t.Fatalf("result = %+v, want only %s not started as in_progress", res, formatOperationID(f.opID))
+	}
+	if got := coretest.CountOperationExecutions(t, f.s.workspace); got != before {
+		t.Errorf("executions = %d, want %d (no new attempt)", got, before)
+	}
+}

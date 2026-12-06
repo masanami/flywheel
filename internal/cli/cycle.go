@@ -293,6 +293,18 @@ func cycleStartText(c view.CycleStart) string {
 	}
 }
 
+// releaseOnlyText は、承認の後に release だけを流そうとしたときの表示（1 行。流そうとしていなければ空）。
+func releaseOnlyText(r *view.ReleaseOnlyStart) string {
+	switch {
+	case r == nil:
+		return ""
+	case r.Started:
+		return fmt.Sprintf("%s の承認済みの main マージ（release）だけを流し始めました（サイクルは始めていません）。\n", r.ChallengeID)
+	default:
+		return fmt.Sprintf("承認済みの main マージ（release）を流せませんでした（%s）。`flywheel op exec --challenge <C-ID>` で流せます。\n", escapeControl(r.Error))
+	}
+}
+
 // withCycleOutput は、操作の出力に、サイクルを始めたかの結果（JSON のキー cycle・テキストの 1 行）を足す。
 func withCycleOutput(data any, c view.CycleStart) any {
 	to, ok := data.(textOutput)
@@ -311,7 +323,7 @@ func withCycleOutput(data any, c view.CycleStart) any {
 	if text != "" && !strings.HasSuffix(text, "\n") {
 		text += "\n"
 	}
-	return textOutput{json: view.WithCycle{Body: body, Cycle: c}, text: text + cycleStartText(c), exit: to.exit}
+	return textOutput{json: view.WithCycle{Body: body, Cycle: c}, text: text + cycleStartText(c) + releaseOnlyText(c.ReleaseOnly), exit: to.exit}
 }
 
 // ingestStartsCycle は、取り込み元（位置引数）を指定した ingest だけサイクルを始める。引数の無い取り込み（追従だけ）は始めない。

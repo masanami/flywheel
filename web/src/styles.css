@@ -373,17 +373,7 @@ body {
   font-size: 0.75rem;
 }
 
-/* ---- 人間待ちの帯（本番）と列の見出しのサイクルの状態（案） ---- */
-.cycle-start {
-  margin-left: 8px;
-  padding: 2px 8px;
-  font-size: 12px;
-  cursor: pointer;
-}
-.cycle-start:disabled {
-  cursor: default;
-  opacity: 0.6;
-}
+/* 「サイクルを回す」「サイクルを止める」の結果の知らせ（外枠とサイクルの画面で共有）。 */
 .cycle-notice {
   flex-basis: 100%;
   margin-top: 4px;
@@ -393,6 +383,9 @@ body {
 }
 .cycle-notice[data-kind="failed"] {
   color: var(--board-error-fg);
+}
+.cycle-notice {
+  margin-left: 0.5rem;
 }
 
 /* 長い文字列の「全文を開く／折りたたむ」: ボタンの見た目ではなく、下線を引いた文字のリンクにする。
@@ -498,92 +491,6 @@ body {
   color: var(--board-link);
 }
 
-/* 画面の枠組み: 左の列・上の帯・本文 */
-.shell {
-  display: flex;
-  height: 100vh;
-}
-.agent-rail {
-  flex: 0 0 64px;
-  min-width: 0;
-  background: #1c1c1f;
-  padding: 10px 0;
-  overflow-y: auto;
-}
-.agent-rail-brand {
-  display: block;
-  margin: 0 0 12px;
-  color: #b5b5bd;
-  font-size: 10px;
-  font-weight: 600;
-  text-align: center;
-}
-.agent-rail ul,
-.top-bar-items {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.agent-rail li {
-  margin-bottom: 10px;
-}
-.agent-item {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  color: #d0d0d6;
-  text-decoration: none;
-  padding: 0 4px;
-}
-.agent-initial {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 12px;
-  background: #3a3b42;
-  color: #fff;
-  font-size: 16px;
-  font-weight: 700;
-}
-.agent-all .agent-initial {
-  border-radius: 50%;
-}
-.agent-item[aria-current="page"] .agent-initial {
-  background: #fff;
-  color: #1c1c1f;
-  outline: 3px solid #7cc4b4;
-}
-.agent-name {
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  font-size: 11px;
-  line-height: 1.25;
-  text-align: center;
-}
-.agent-unreadable {
-  font-size: 10px;
-  line-height: 1.2;
-  color: #ffc4bc;
-  text-align: center;
-}
-.agent-count {
-  position: absolute;
-  top: -4px;
-  right: 4px;
-  min-width: 17px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: #e8b93f;
-  color: #1c1c1f;
-  font-size: 10px;
-  line-height: 17px;
-  font-weight: 600;
-  text-align: center;
-}
 .chat-panel {
   flex: 0 0 clamp(280px, var(--chat-width, 320px), calc(100% - 432px));
   min-width: 0;
@@ -794,95 +701,8 @@ body {
   color: var(--board-muted-fg);
   font-size: 11px;
 }
-.shell-column {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-.shell-main {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.top-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 16px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--board-border);
-  background: var(--board-card-bg);
-  font-size: 14px;
-}
-.agent-other {
-  display: block;
-  margin-top: 6px;
-  padding: 6px 0;
-  color: #b5b5bd;
-  font-size: 11px;
-  text-align: center;
-  text-decoration: none;
-}
-.agent-other[aria-current="page"] {
-  color: #fff;
-}
-.other-cycle-state {
-  margin-left: 12px;
-  color: var(--board-muted-fg);
-  font-size: 12px;
-  font-weight: normal;
-}
-.top-bar-items {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.top-bar-items a {
-  display: block;
-  padding: 4px 10px;
-  border-radius: 999px;
-  color: var(--board-fg);
-  text-decoration: none;
-}
-.top-bar-items a[aria-current="page"] {
-  background: var(--board-chip-active-bg);
-  color: var(--board-chip-active-fg);
-}
-.top-bar-status {
-  margin-left: auto;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  color: var(--board-muted-fg);
-  font-size: 12px;
-}
-.shell-body {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  padding: 16px;
-  overflow-wrap: anywhere;
-}
-.shell-body > section,
-.shell-body > article {
-  max-width: 1180px;
-  margin-inline: auto;
-}
-/* 狭い画面では本文の下に対話を並べる。レールは狭い画面でも操作できる。 */
+/* 狭い画面では本文の下に対話を並べる（外枠の分は screens/shell/shell.css）。 */
 @media (max-width: 60rem) {
-  .shell {
-    height: auto;
-    min-height: 100vh;
-  }
-  .shell {
-    flex-wrap: wrap;
-  }
-  .shell-column {
-    flex: 1 1 calc(100% - 64px);
-  }
   .chat-resize {
     display: none;
   }
@@ -894,12 +714,6 @@ body {
   .chat-log {
     max-height: 60vh;
   }
-  .shell-body {
-    padding: 12px;
-  }
-}
-.cycle-notice {
-  margin-left: 0.5rem;
 }
 
 /* 課題の画面: 凡例・課題の枠・タスクのツリー */
@@ -1742,21 +1556,6 @@ textarea {
   border: 1px solid var(--board-card-border);
   border-radius: 9px;
   background: var(--board-card-bg);
-}
-.other-cycle-state[data-cycle-state]::before {
-  content: "";
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  margin-right: 6px;
-  background: var(--board-muted-fg);
-}
-.other-cycle-state[data-cycle-state="running"]::before {
-  background: var(--phase-running-border);
-}
-.other-cycle-state[data-cycle-state="stale"]::before {
-  background: var(--board-error-fg);
 }
 .now-row[data-kind="plan_approval"] > a,
 .now-row[data-kind="completion_approval"] > a {

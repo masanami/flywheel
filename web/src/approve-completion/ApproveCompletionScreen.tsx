@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client.ts";
 import { ApiError, isNotAwaitingError } from "../api/error.ts";
-import type { ApprovalSummary } from "../api/types.gen.ts";
+import type { ApprovalSummary, ReleaseOnlyStart } from "../api/types.gen.ts";
 import {
   APPROVAL_REJECT_NOTE,
   COMPLETION_APPROVED_NOTE,
@@ -28,6 +28,7 @@ import { DirectCompletionView } from "../parts/DirectCompletionView.tsx";
 import { PairsView } from "../parts/StagesDetail.tsx";
 import { safeHref } from "../safeHref.ts";
 import { CycleStartLine } from "../shell/CycleStartLine.tsx";
+import { ReleaseOnlyLine } from "../shell/ReleaseOnlyLine.tsx";
 import { hrefOf } from "../shell/route.ts";
 import { type ScreenData, useScreenData } from "../shell/useScreenData.ts";
 import { usd } from "../usd.ts";
@@ -63,6 +64,7 @@ export function ApproveCompletionScreen({
   const [approved, setApproved] = useState<{
     title: string;
     cycle: string;
+    releaseOnly?: ReleaseOnlyStart | null;
   } | null>(null);
   const challengeHref = hrefOf({
     kind: "challenge",
@@ -81,6 +83,7 @@ export function ApproveCompletionScreen({
           {COMPLETION_APPROVED_NOTE}
         </output>
         <CycleStartLine reason={approved.cycle} />
+        <ReleaseOnlyLine release={approved.releaseOnly} />
         <p>
           <a href={challengeHref}>課題の詳細を開く</a>
         </p>
@@ -94,7 +97,9 @@ export function ApproveCompletionScreen({
       agentName={agentName}
       id={id}
       challengeHref={challengeHref}
-      onApproved={(title, cycle) => setApproved({ title, cycle })}
+      onApproved={(title, cycle, releaseOnly) =>
+        setApproved({ title, cycle, releaseOnly })
+      }
     />
   );
 }
@@ -127,7 +132,11 @@ function Body({
   agentName: string;
   id: string;
   challengeHref: string;
-  onApproved: (title: string, cycle: string) => void;
+  onApproved: (
+    title: string,
+    cycle: string,
+    releaseOnly?: ReleaseOnlyStart | null,
+  ) => void;
 }) {
   if (result.state === "loading") return <p>{LOADING_TEXT}</p>;
   if (result.state === "error") {
@@ -166,7 +175,11 @@ function CompletionView({
   agentName: string;
   id: string;
   challengeHref: string;
-  onApproved: (title: string, cycle: string) => void;
+  onApproved: (
+    title: string,
+    cycle: string,
+    releaseOnly?: ReleaseOnlyStart | null,
+  ) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -207,7 +220,11 @@ function CompletionView({
       for (const r of approval.releases)
         heads[r.id] = r.approved_with_completion ? r.head_sha : null;
       const res = await api.approve(agentName, id, approval.version, heads);
-      onApproved(approval.title, res.cycle?.reason ?? "unavailable");
+      onApproved(
+        approval.title,
+        res.cycle?.reason ?? "unavailable",
+        res.cycle?.release_only,
+      );
     } catch (e) {
       if (!alive.current) return;
       if (isNotAwaitingError(e)) {

@@ -30,7 +30,6 @@ import {
   CHALLENGE_PROGRESS_LABELS,
   CONFLICT_FIX_TARGET_LABELS,
   CYCLE_STATES,
-  CYCLE_STATE_LABELS,
   CYCLE_STATE_SHORT_LABELS,
   CYCLE_WORK_STAGES,
   CYCLE_WORK_STAGE_LABELS,
@@ -62,6 +61,7 @@ import {
   artifactKindLabel,
   label,
 } from "./labels.ts";
+import { CYCLE_STATE_LABELS } from "./screens/shell/words.ts";
 import { emptyStatus } from "./testing/fakes.ts";
 
 it("AC-102: 閉集合のすべてのコードに文言があり、core の定義と一致する", () => {

@@ -299,15 +299,10 @@ export const OPERATION_STATE_LABELS: Record<OperationState, string> = {
   closed: "終了",
 };
 
-// サイクルの状態（サイクルの API の state）。値は core が決め、ここは上の帯に出す語だけを持つ。
+// サイクルの状態（サイクルの API の state）。値は core が決める。複数の画面が使うのでここに置く
+// （上の帯に出す語 CYCLE_STATE_LABELS だけは screens/shell/words.ts）。
 export const CYCLE_STATES = ["running", "idle", "stale"] as const;
 export type CycleState = (typeof CYCLE_STATES)[number];
-
-export const CYCLE_STATE_LABELS: Record<CycleState, string> = {
-  running: "サイクル: 実行中",
-  idle: "サイクル: 走っていない",
-  stale: "サイクル: 止まっているかもしれない",
-};
 
 // 読み込みの最中に出す文（枠と各画面で同じ）。
 export const LOADING_TEXT = "読み込んでいます";

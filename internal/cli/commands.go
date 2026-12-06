@@ -76,6 +76,9 @@ type Args struct {
 	// CycleStart は操作が成立した後にサイクルを切り離して始める処理（nil なら始められない扱い〔unavailable〕。
 	// 本番の入口の Run が server.StartCycle を渡す。テストが偽の処理を渡して、呼ばれた回数と渡された契機を確かめる）。
 	CycleStart server.CycleStarter
+	// ReleaseStart は承認の後に、サイクルは始めずに承認した課題の承認済みの release だけを流す処理（auto_cycle が偽のとき。
+	// nil なら起動できない扱い。本番の入口の Run が server.StartRelease を渡す）。
+	ReleaseStart server.ReleaseStarter
 	// ReadVersion は動いているバイナリの版の読み取り。nil なら core.ReadVersion（Issue #593）。
 	// テストが、パッケージ変数を差し替えずに、ビルド情報の有り・無しをテストごとに渡すために使う。
 	ReadVersion func() (core.VersionInfo, error)
@@ -397,7 +400,10 @@ func defaultCommands() []Command {
 			Path:          []string{"op", "exec"},
 			RequiresStore: true,
 			MaxPositional: 1,
-			Run:           runOpExec,
+			// --challenge は、その課題の承認済みで未実行の release だけを実行する（承認待ちの release の片付けはしない）。
+			// 承認の後に release だけを流す起動（auto_cycle が偽のとき）が使う。
+			Flags: []flagDef{{Name: "challenge", HasValue: true}},
+			Run:   runOpExec,
 		},
 		{
 			// 課題どうしの依存を足す・外す（docs/features/m4.5-learning-and-self-improvement.md

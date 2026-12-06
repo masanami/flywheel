@@ -3,10 +3,14 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
+	"unicode/utf8"
 
 	"github.com/masanami/flywheel/internal/core"
 	"github.com/masanami/flywheel/internal/core/coretest"
@@ -203,5 +207,178 @@ func TestCyclePostWithStaleLockStartsTheChild(t *testing.T) {
 func TestCycleLockedMarkerValue(t *testing.T) {
 	if cycleLockedMarker != "(locked)" {
 		t.Fatalf("marker = %q", cycleLockedMarker)
+	}
+}
+
+// 承認済みで未実行の release がある、auto_cycle が偽のワークスペース（connectors.json あり）を作る。
+func wsWithApprovedReleaseAutoCycleOff(t *testing.T) string {
+	t.Helper()
+	ws := initWorkspaceWithWork(t)
+	writeAgentAutoCycleFalse(t, ws)
+	declareRepoOR(t, ws)
+	coretest.InsertApprovedRelease(t, ws, 1, "o/r#1", "abc123", "2026-01-01T00:00:00.000Z")
+	return ws
+}
+
+// releaseRecorder は release だけを流す起動の呼び出し（回数・課題）を記録する。
+type releaseRecorder struct {
+	calls     int32
+	challenge string
+	err       error
+}
+
+func (r *releaseRecorder) start(_, challengeID string) error {
+	atomic.AddInt32(&r.calls, 1)
+	r.challenge = challengeID
+	return r.err
+}
+
+func afterApprove(t *testing.T, ws, target string, noCycle bool, c *startRecorder, r *releaseRecorder) view.CycleStart {
+	t.Helper()
+	return StartAfterApprove(context.Background(), openStore(t, ws), target, noCycle, c.start, r.start)
+}
+
+// auto_cycle が偽でも、承認の後は承認した課題の承認済みの release だけを流す（サイクルは始めず、reason は disabled のまま）。
+// 流したことは cycle.release_only に出る。
+func TestStartAfterApprove_RunsOnlyTheApprovedChallengesReleaseWhenAutoCycleIsOff(t *testing.T) {
+	ws := wsWithApprovedReleaseAutoCycleOff(t)
+	c, r := &startRecorder{launch: CycleLaunch{Started: true}}, &releaseRecorder{}
+	got := afterApprove(t, ws, "C-1", false, c, r)
+	want := view.CycleStart{Started: false, Reason: "disabled", ReleaseOnly: &view.ReleaseOnlyStart{ChallengeID: "C-1", Started: true}}
+	if got.Reason != want.Reason || got.Started || got.ReleaseOnly == nil || *got.ReleaseOnly != *want.ReleaseOnly {
+		t.Fatalf("got %+v (release_only %+v), want %+v", got, got.ReleaseOnly, want.ReleaseOnly)
+	}
+	if r.calls != 1 || r.challenge != "C-1" || c.calls != 0 {
+		t.Fatalf("release calls=%d challenge=%q, cycle calls=%d", r.calls, r.challenge, c.calls)
+	}
+}
+
+// 起動に失敗したら、承認は成立したまま、理由を cycle.release_only.error に出す（捨てない）。
+func TestStartAfterApprove_ReportsAFailedReleaseStart(t *testing.T) {
+	ws := wsWithApprovedReleaseAutoCycleOff(t)
+	c, r := &startRecorder{}, &releaseRecorder{err: errors.New("boom")}
+	got := afterApprove(t, ws, "C-1", false, c, r)
+	if got.Reason != "disabled" || got.ReleaseOnly == nil || got.ReleaseOnly.Started || got.ReleaseOnly.Error != "boom" {
+		t.Fatalf("got %+v (release_only %+v)", got, got.ReleaseOnly)
+	}
+	got = StartAfterApprove(context.Background(), openStore(t, ws), "C-1", false, c.start, nil)
+	if got.ReleaseOnly == nil || got.ReleaseOnly.Started || got.ReleaseOnly.Error == "" {
+		t.Fatalf("nil starter: got %+v (release_only %+v)", got, got.ReleaseOnly)
+	}
+}
+
+// --no-cycle・承認以外の操作・承認した課題に流す release が無いときは、release も流さず、release_only も出さない。
+func TestStartAfterApprove_ReleaseOnlyIsNotStartedOtherwise(t *testing.T) {
+	ws := wsWithApprovedReleaseAutoCycleOff(t)
+	c, r := &startRecorder{launch: CycleLaunch{Started: true}}, &releaseRecorder{}
+	if got := afterApprove(t, ws, "C-1", true, c, r); got.ReleaseOnly != nil {
+		t.Fatalf("--no-cycle: got %+v", got.ReleaseOnly)
+	}
+	if got := StartCycleAfterOperation(context.Background(), openStore(t, ws), "answer", false, c.start); got.ReleaseOnly != nil {
+		t.Fatalf("answer: got %+v", got.ReleaseOnly)
+	}
+	if got := afterApprove(t, ws, "C-999", false, c, r); got.ReleaseOnly != nil {
+		t.Fatalf("other challenge: got %+v", got.ReleaseOnly)
+	}
+	if r.calls != 0 || c.calls != 0 {
+		t.Fatalf("release calls=%d cycle calls=%d", r.calls, c.calls)
+	}
+	ws2 := initWorkspaceWithWork(t)
+	writeAgentAutoCycleFalse(t, ws2)
+	declareRepoOR(t, ws2)
+	if got := afterApprove(t, ws2, "C-1", false, c, r); got.ReleaseOnly != nil || r.calls != 0 {
+		t.Fatalf("no approved release: got %+v, calls=%d", got.ReleaseOnly, r.calls)
+	}
+}
+
+// release だけを流す起動は、`op exec --challenge <C-ID>` を起動する（cycle ではない）ので、取り込み・分類・計画・委譲は動かず、
+// 他の課題の release にも触れない。
+func TestNewReleaseStarter_LaunchesOpExecScopedToTheChallenge(t *testing.T) {
+	ws := initWorkspaceWithWork(t)
+	exe, rec := fakeExecutable(t)
+	if err := NewReleaseStarter(func() (string, error) { return exe, nil })(ws, "C-1"); err != nil {
+		t.Fatal(err)
+	}
+	args := waitFile(t, rec)
+	if want := "op exec --challenge C-1 --workspace " + ws; !strings.HasPrefix(args, want) {
+		t.Errorf("args = %q, want prefix %q", args, want)
+	}
+	if err := NewReleaseStarter(func() (string, error) { return "", errors.New("no exe") })(ws, "C-1"); err == nil {
+		t.Error("an unresolvable executable must be an error")
+	}
+}
+
+// 起動の直後に子（op exec）が失敗したら、標準エラーの末尾を添えたエラーを返す（承認の応答の release_only.error に出る）。
+func TestNewReleaseStarterWait_ReportsAnImmediateFailure(t *testing.T) {
+	ws := initWorkspaceWithWork(t)
+	exe := scriptExecutable(t, "echo 'config_invalid: connectors.json の不備' >&2\nexit 3\n")
+	err := NewReleaseStarterWait(func() (string, error) { return exe, nil }, 5*time.Second, nil)(ws, "C-1")
+	if err == nil || !strings.Contains(err.Error(), "config_invalid: connectors.json の不備") {
+		t.Fatalf("err = %v, want the child's stderr", err)
+	}
+	if err := NewReleaseStarterWait(func() (string, error) { return scriptExecutable(t, "exit 0\n"), nil }, 5*time.Second, nil)(ws, "C-1"); err != nil {
+		t.Fatalf("a child that ended with 0: err = %v", err)
+	}
+}
+
+// 待ちきれなかった後に子が失敗したら、ログの口に理由を残す（起動は成功として返す）。
+func TestNewReleaseStarterWait_LogsALateFailure(t *testing.T) {
+	ws := initWorkspaceWithWork(t)
+	exe := scriptExecutable(t, "sleep 0.3\necho 'merge に失敗' >&2\nexit 1\n")
+	logged := make(chan string, 1)
+	logf := func(format string, args ...any) { logged <- fmt.Sprintf(format, args...) }
+	if err := NewReleaseStarterWait(func() (string, error) { return exe, nil }, 10*time.Millisecond, logf)(ws, "C-1"); err != nil {
+		t.Fatalf("err = %v, want a started release", err)
+	}
+	select {
+	case msg := <-logged:
+		if !strings.Contains(msg, "C-1") || !strings.Contains(msg, "merge に失敗") {
+			t.Fatalf("log = %q", msg)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the late failure was not logged")
+	}
+}
+
+// release だけを流す判定は agent.json だけで auto_cycle を読む（sources.json の誤りで release を止めない）。
+func TestStartAfterApprove_RunsTheReleaseEvenIfSourcesJSONIsInvalid(t *testing.T) {
+	ws := wsWithApprovedReleaseAutoCycleOff(t)
+	if err := os.WriteFile(filepath.Join(ws, ".flywheel", "sources.json"), []byte("{not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, r := &startRecorder{launch: CycleLaunch{Started: true}}, &releaseRecorder{}
+	got := afterApprove(t, ws, "C-1", false, c, r)
+	if got.ReleaseOnly == nil || !got.ReleaseOnly.Started || r.calls != 1 || c.calls != 0 {
+		t.Fatalf("got %+v (release_only %+v), release calls=%d cycle calls=%d", got, got.ReleaseOnly, r.calls, c.calls)
+	}
+}
+
+// サイクルの排他が生きていても（release の段を持たない `flywheel run` も同じ排他を取る）、承認の後に release だけを流す。
+func TestStartAfterApprove_RunsTheReleaseWhileTheExclusiveLockIsHeld(t *testing.T) {
+	ws := wsWithApprovedReleaseAutoCycleOff(t)
+	now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := coretest.InsertCycle(t, ws, "run", 10_000_000, now)
+	coretest.InsertLock(t, ws, id, int64(os.Getpid()), host, now, now) // 生きている保持者（自プロセス）
+	if st, err := openStore(t, ws).ReadCycleStatus(context.Background()); err != nil || st.State != core.CycleStateRunning {
+		t.Fatalf("precondition: cycle status = %+v, %v, want running", st, err)
+	}
+	c, r := &startRecorder{launch: CycleLaunch{Started: true}}, &releaseRecorder{}
+	got := afterApprove(t, ws, "C-1", false, c, r)
+	if got.ReleaseOnly == nil || !got.ReleaseOnly.Started || r.calls != 1 {
+		t.Fatalf("got %+v (release_only %+v), release calls=%d", got, got.ReleaseOnly, r.calls)
+	}
+}
+
+// 標準エラーの末尾を切り出すときに、途中で切った文字を残さない（エラーの文は正しい UTF-8 のまま）。
+func TestNewReleaseStarterWait_TailKeepsValidUTF8(t *testing.T) {
+	ws := initWorkspaceWithWork(t)
+	exe := scriptExecutable(t, "i=0\nwhile [ $i -lt 1500 ]; do printf 'あ' >&2; i=$((i+1)); done\nprintf 'x' >&2\nexit 1\n")
+	err := NewReleaseStarterWait(func() (string, error) { return exe, nil }, 5*time.Second, nil)(ws, "C-1")
+	if err == nil || !utf8.ValidString(err.Error()) || !strings.HasSuffix(err.Error(), "あx") {
+		t.Fatalf("err = %q, want a valid UTF-8 tail", err)
 	}
 }

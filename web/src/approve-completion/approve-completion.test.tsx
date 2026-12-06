@@ -1130,3 +1130,62 @@ it("② の本文に、① で見せた release ごとの head（取れなかっ
     { version: 5, release_heads: { "O-1": "abc123", "O-3": null } },
   ]);
 });
+
+it("#1546: 承認の応答に cycle.release_only があれば、main マージを始めた／始められなかったを 1 行で出す", async () => {
+  setup(
+    { challenge: { version: 7 } },
+    {
+      [APPROVAL]: summary({ version: 7 }),
+      [APPROVE]: () =>
+        json(200, {
+          cycle: {
+            reason: "disabled",
+            started: false,
+            release_only: { challenge_id: "C-1", started: true },
+          },
+        }),
+    },
+  );
+  const m = await open();
+  fireEvent.click(await button(m));
+  const line = await screen.findByTestId(
+    "release-only-line",
+    {},
+    { timeout: 2000 },
+  );
+  expect(line.textContent).toBe(
+    "承認した課題（C-1）の main マージを始めました。",
+  );
+  expect(line.textContent).not.toMatch(/反映/);
+});
+
+it("#1546: cycle.release_only.error があれば、main マージを始められなかった理由を出す", async () => {
+  setup(
+    { challenge: { version: 7 } },
+    {
+      [APPROVAL]: summary({ version: 7 }),
+      [APPROVE]: () =>
+        json(200, {
+          cycle: {
+            reason: "disabled",
+            started: false,
+            release_only: {
+              challenge_id: "C-1",
+              started: false,
+              error: "config_invalid",
+            },
+          },
+        }),
+    },
+  );
+  const m = await open();
+  fireEvent.click(await button(m));
+  const line = await screen.findByTestId(
+    "release-only-line",
+    {},
+    { timeout: 2000 },
+  );
+  expect(line.textContent).toBe(
+    "承認した課題（C-1）の main マージを始められませんでした: config_invalid",
+  );
+});

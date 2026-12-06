@@ -1050,3 +1050,31 @@ it("AC-151 #1263: 表に無いフローの識別子は、識別子だけを出�
     "フロー: custom-flow",
   );
 });
+
+it("#1546: 計画の承認の応答に cycle.release_only があれば、main マージを始めたことを 1 行で出し、無ければ出さない", async () => {
+  await opened(summary(), {
+    extra: {
+      [APPROVE]: {
+        cycle: {
+          reason: "disabled",
+          started: false,
+          release_only: { challenge_id: "C-1", started: true },
+        },
+      },
+    },
+  });
+  fireEvent.click(await approveBtn());
+  await screen.findByText("承認しました。");
+  expect(screen.getByTestId("release-only-line")).toHaveTextContent(
+    "承認した課題（C-1）の main マージを始めました。",
+  );
+});
+
+it("#1546: cycle.release_only が無い応答では main マージの行を出さない", async () => {
+  await opened(summary(), {
+    extra: { [APPROVE]: { cycle: { reason: "disabled", started: false } } },
+  });
+  fireEvent.click(await approveBtn());
+  await screen.findByText("承認しました。");
+  expect(screen.queryByTestId("release-only-line")).toBeNull();
+});

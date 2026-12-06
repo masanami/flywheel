@@ -520,7 +520,18 @@ type CycleStarted struct {
 // CycleStart は、操作（承認・回答など）が成立した後にサイクルを始めたかの結果（操作の出力のキー `cycle`）。
 // reason は started・already_running・no_work・disabled・unavailable（CYCLE_START_REASON_CODES）。
 type CycleStart struct {
-	Reason  string `json:"reason"`
+	Reason string `json:"reason"`
+	// ReleaseOnly は、サイクルは始めずに承認した課題の承認済みの release だけを流そうとしたときだけ出す（承認の後・auto_cycle が偽のとき）。
+	ReleaseOnly *ReleaseOnlyStart `json:"release_only,omitempty"`
+	Started     bool              `json:"started"`
+}
+
+// ReleaseOnlyStart は、承認の後に release だけを流す処理（`op exec --challenge`）を起動したかの結果。
+type ReleaseOnlyStart struct {
+	// ChallengeID は流す対象の課題（"C-<n>"）。
+	ChallengeID string `json:"challenge_id"`
+	// Error は起動できなかった、または起動の直後に子が失敗した理由（それ以外は出さない）。
+	Error   string `json:"error,omitempty"`
 	Started bool   `json:"started"`
 }
 

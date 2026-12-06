@@ -1,0 +1,212 @@
+/* 画面の外枠（左の列・上の帯・本文の枠・「サイクルを回す」）の見た目。
+ *
+ * 置き方（web/src/screens/<画面>/ の形の見本）:
+ * - 画面ごとに web/src/screens/<画面>/ を作り、その画面の見た目を <画面>.css、語を words.ts に置く。
+ * - <画面>.css は web/src/main.tsx が styles.css の後に読み込む。後から読むので、styles.css に同じセレクタの規則を残さない。
+ *   狭い画面の @media も、その画面の分はこのファイルに置く。
+ * - 複数の画面で共有する語（読み込み中の文など）と色の変数は、これまでどおり labels.ts・styles.css に置く。
+ * - いまの画面（外枠以外）は、作り直す課題が自分の分をここへ移す。
+ */
+.cycle-start {
+  margin-left: 8px;
+  padding: 2px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.cycle-start:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.shell {
+  display: flex;
+  height: 100vh;
+}
+.agent-rail {
+  flex: 0 0 64px;
+  min-width: 0;
+  background: #1c1c1f;
+  padding: 10px 0;
+  overflow-y: auto;
+}
+.agent-rail-brand {
+  display: block;
+  margin: 0 0 12px;
+  color: #b5b5bd;
+  font-size: 10px;
+  font-weight: 600;
+  text-align: center;
+}
+.agent-rail ul,
+.top-bar-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.agent-rail li {
+  margin-bottom: 10px;
+}
+.agent-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  color: #d0d0d6;
+  text-decoration: none;
+  padding: 0 4px;
+}
+.agent-initial {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: #3a3b42;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+}
+.agent-all .agent-initial {
+  border-radius: 50%;
+}
+.agent-item[aria-current="page"] .agent-initial {
+  background: #fff;
+  color: #1c1c1f;
+  outline: 3px solid #7cc4b4;
+}
+.agent-name {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  line-height: 1.25;
+  text-align: center;
+}
+.agent-unreadable {
+  font-size: 10px;
+  line-height: 1.2;
+  color: #ffc4bc;
+  text-align: center;
+}
+.agent-count {
+  position: absolute;
+  top: -4px;
+  right: 4px;
+  min-width: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #e8b93f;
+  color: #1c1c1f;
+  font-size: 10px;
+  line-height: 17px;
+  font-weight: 600;
+  text-align: center;
+}
+.shell-column {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.shell-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.top-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--board-border);
+  background: var(--board-card-bg);
+  font-size: 14px;
+}
+.agent-other {
+  display: block;
+  margin-top: 6px;
+  padding: 6px 0;
+  color: #b5b5bd;
+  font-size: 11px;
+  text-align: center;
+  text-decoration: none;
+}
+.agent-other[aria-current="page"] {
+  color: #fff;
+}
+.other-cycle-state {
+  margin-left: 12px;
+  color: var(--board-muted-fg);
+  font-size: 12px;
+  font-weight: normal;
+}
+.top-bar-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.top-bar-items a {
+  display: block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  color: var(--board-fg);
+  text-decoration: none;
+}
+.top-bar-items a[aria-current="page"] {
+  background: var(--board-chip-active-bg);
+  color: var(--board-chip-active-fg);
+}
+.top-bar-status {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--board-muted-fg);
+  font-size: 12px;
+}
+.shell-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.shell-body > section,
+.shell-body > article {
+  max-width: 1180px;
+  margin-inline: auto;
+}
+/* 狭い画面では本文の下に対話を並べる。レールは狭い画面でも操作できる。 */
+@media (max-width: 60rem) {
+  .shell {
+    height: auto;
+    min-height: 100vh;
+  }
+  .shell {
+    flex-wrap: wrap;
+  }
+  .shell-column {
+    flex: 1 1 calc(100% - 64px);
+  }
+  .shell-body {
+    padding: 12px;
+  }
+}
+.other-cycle-state[data-cycle-state]::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+  background: var(--board-muted-fg);
+}
+.other-cycle-state[data-cycle-state="running"]::before {
+  background: var(--phase-running-border);
+}
+.other-cycle-state[data-cycle-state="stale"]::before {
+  background: var(--board-error-fg);
+}

@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client.ts";
 import { ApiError, isNotAwaitingError } from "../api/error.ts";
-import type { ApprovalSummary, PlanTopic } from "../api/types.gen.ts";
+import type {
+  ApprovalSummary,
+  PlanTopic,
+  ReleaseOnlyStart,
+} from "../api/types.gen.ts";
 import { APPROVAL_REJECT_NOTE, guidesForContext } from "../guidance.ts";
 import {
   BUTTON_LABELS,
@@ -23,6 +27,7 @@ import { SpecDocument } from "../parts/SpecDocument.tsx";
 import { IssuesAnswerView, IssuesView } from "../parts/StagesDetail.tsx";
 import { CycleStartButton } from "../shell/CycleStartButton.tsx";
 import { CycleStartLine } from "../shell/CycleStartLine.tsx";
+import { ReleaseOnlyLine } from "../shell/ReleaseOnlyLine.tsx";
 import { hrefOf } from "../shell/route.ts";
 import { type ScreenData, useScreenData } from "../shell/useScreenData.ts";
 import { TaskTree } from "../tree/TaskTree.tsx";
@@ -63,6 +68,7 @@ export function PlanApprovalScreen({
   const [approved, setApproved] = useState<{
     title: string;
     cycle: string;
+    releaseOnly?: ReleaseOnlyStart | null;
   } | null>(null);
   // 開いている間に、読み直しで計画の版が変わったら知らせる。直前に表示していた版（seen）と、読み直した版を比べる。
   // 中身の入れ替えそのものは useScreenData が行い、承認の口へ送る版は表示している応答の版のまま。
@@ -91,6 +97,7 @@ export function PlanApprovalScreen({
         <h2 id="screen-title">計画の承認: {approved.title}</h2>
         <output className="plan-approved-note">{APPROVED_TEXT}</output>
         <CycleStartLine reason={approved.cycle} />
+        <ReleaseOnlyLine release={approved.releaseOnly} />
         <p>
           <a href={challengeHref}>課題の詳細を開く</a>
         </p>
@@ -112,7 +119,9 @@ export function PlanApprovalScreen({
       challengeHref={challengeHref}
       updated={updated}
       onApproveStart={() => setUpdated(false)}
-      onApproved={(title, cycle) => setApproved({ title, cycle })}
+      onApproved={(title, cycle, releaseOnly) =>
+        setApproved({ title, cycle, releaseOnly })
+      }
     />
   );
 }
@@ -148,7 +157,11 @@ function Body({
   challengeHref: string;
   updated: boolean;
   onApproveStart: () => void;
-  onApproved: (title: string, cycle: string) => void;
+  onApproved: (
+    title: string,
+    cycle: string,
+    releaseOnly?: ReleaseOnlyStart | null,
+  ) => void;
 }) {
   if (result.state === "loading") return <p>{LOADING_TEXT}</p>;
   if (result.state === "error") {
@@ -194,7 +207,11 @@ function PlanView({
   challengeHref: string;
   updated: boolean;
   onApproveStart: () => void;
-  onApproved: (title: string, cycle: string) => void;
+  onApproved: (
+    title: string,
+    cycle: string,
+    releaseOnly?: ReleaseOnlyStart | null,
+  ) => void;
 }) {
   const plan = summary.plan;
   const { expected, non_goals, figure } = summary.stages;
@@ -218,7 +235,11 @@ function PlanView({
     try {
       const res = await api.approve(agentName, id, summary.version);
       // 承認が通った後は、要約の読み直しが先に着いてこの部品が外れていても、承認した旨を出す（親が持つ）。
-      onApproved(summary.title, res.cycle?.reason ?? "unavailable");
+      onApproved(
+        summary.title,
+        res.cycle?.reason ?? "unavailable",
+        res.cycle?.release_only,
+      );
     } catch (e) {
       if (!alive.current) return;
       if (isNotAwaitingError(e)) {

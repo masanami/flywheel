@@ -3,11 +3,14 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"strconv"
 	"sync/atomic"
 	"testing"
 
 	"github.com/masanami/flywheel/internal/core"
+	"github.com/masanami/flywheel/internal/core/coretest"
+	"github.com/masanami/flywheel/internal/view"
 )
 
 // 画面の承認の口（POST …/approve）がサイクルを始める決まりの試験（AC-112〜116）。始める処理はサーバへ渡す差し替えで確かめる。
@@ -121,5 +124,50 @@ func TestApprovePlanChildRefusedReportsAlreadyRunning(t *testing.T) {
 	port, _ := recordingServer(t, ws, CycleLaunch{AlreadyRunning: true})
 	if reason, started := approveCycle(t, port); reason != "already_running" || started {
 		t.Errorf("cycle = %s %v", reason, started)
+	}
+}
+
+// 指摘 7: 画面の承認の口も、auto_cycle が偽のときに承認した課題に承認済みの release があれば、サイクルは始めずに
+// その課題の release だけを流し、応答の cycle.release_only に出す（cycle.reason は disabled のまま）。
+func TestApproveRunsOnlyTheReleaseWhenAutoCycleIsOff(t *testing.T) {
+	ws := initWorkspace(t)
+	approvalFixture(t, ws, "awaiting_plan_approval")
+	writeAgentAutoCycleFalse(t, ws)
+	declareRepoOR(t, ws)
+	coretest.InsertApprovedRelease(t, ws, 1, "o/r#1", "abc123", "2026-01-01T00:00:00.000Z")
+	c, r := &startRecorder{launch: CycleLaunch{Started: true}}, &releaseRecorder{}
+	ln, err := Listen(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newServerWithLauncher(ln, []core.FleetWorkspace{{Name: "w", Path: ws}}, eventsConfig{startRelease: r.start}, c.start)
+	errc := make(chan error, 1)
+	go func() { errc <- s.Serve() }()
+	t.Cleanup(func() {
+		_ = s.Shutdown()
+		<-errc
+	})
+	port := ln.Addr().(*net.TCPAddr).Port
+
+	v := currentVersion(t, port)
+	code, body := apiPost(t, port, approvePath, `{"version":`+strconv.Itoa(v)+`}`)
+	if code != 200 {
+		t.Fatalf("approve = %d %s", code, body)
+	}
+	var doc struct {
+		Cycle view.CycleStart `json:"cycle"`
+	}
+	if err := json.Unmarshal([]byte(body), &doc); err != nil {
+		t.Fatal(err)
+	}
+	got := doc.Cycle
+	if got.Reason != "disabled" || got.Started || got.ReleaseOnly == nil || *got.ReleaseOnly != (view.ReleaseOnlyStart{ChallengeID: "C-1", Started: true}) {
+		t.Fatalf("cycle = %+v (release_only %+v)", got, got.ReleaseOnly)
+	}
+	if n := atomic.LoadInt32(&r.calls); n != 1 || r.challenge != "C-1" {
+		t.Errorf("release calls=%d challenge=%q", n, r.challenge)
+	}
+	if n := atomic.LoadInt32(&c.calls); n != 0 {
+		t.Errorf("cycle calls=%d", n)
 	}
 }

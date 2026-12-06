@@ -1,0 +1,99 @@
+// 偽のデータ（workspace alpha）のうち、完了確認待ちの課題。
+//
+// 課題の種類（状態）ごとにファイルを分け、課題どうしの並びは seed()（../store.ts）の ALPHA_ORDER が決める。
+// 新しい課題はこのファイルに足し、ALPHA_ORDER へ id を足す。
+import type {
+  Approval,
+  Card,
+  DirectCompletion,
+  Hold,
+  Requirement,
+  SliceSplit,
+  SpecDraft,
+} from "../../api/types.gen.ts";
+import {
+  LONG,
+  NO_STAGES,
+  iso,
+  mk,
+  op,
+  plan,
+  run,
+  taskHold,
+} from "./helpers.ts";
+import type { MockChallenge } from "./helpers.ts";
+
+export function alphaCompletionApproval(): MockChallenge[] {
+  return [
+    mk("C-7", "料金表の計算を直す", "awaiting_completion_approval", {
+      priority: "P0",
+      version: 4,
+      description: "端数の丸めが請求書とずれる。",
+      done_criteria: "請求書の金額と画面の金額が全件一致する。",
+      conditionsAfterRelease: ["本番の料金表の画面で、請求書と同じ金額が出る"],
+      headline: "料金表の丸めを請求書とそろえる",
+      context: "月次請求の締め前に必要。経理の突合作業が減る。",
+      stages: {
+        ...NO_STAGES,
+        expected: [
+          {
+            kind: "ui",
+            scene: "料金表の画面",
+            before: "請求書と 1 円ずれる",
+            after: "請求書と同じ金額が出る",
+          },
+          {
+            kind: "cli",
+            scene: "突合コマンド",
+            before: "差分が出る",
+            after: "差分が 0 件",
+          },
+          {
+            kind: "behavior",
+            scene: "月次の締め処理",
+            before: "手で直す",
+            after: "そのまま通る",
+          },
+        ],
+        // 実物は 2 件だけ。3 件目は「実物なし」の行になる。
+        actual: [
+          { scene: "料金表の画面", after: "請求書と同じ金額が出た" },
+          { scene: "突合コマンド", after: "差分は 0 件だった" },
+        ],
+      },
+      operations: [
+        op("O-1", "C-7", "release", "pending", "v1.4.0 を本番へ出す"),
+      ],
+    }),
+    // 人間の操作待ちが多い親（flywheel#464）。完了確認・トリアージ・予算・操作の承認・食い違いの 5 つを待ちながら
+    // 自身も実施中で、実施中の子 C-30 を持つ（待ちが多い親の例）
+    mk(
+      "C-29",
+      "問い合わせ窓口の一本化と旧フォームの撤去",
+      "awaiting_completion_approval",
+      {
+        priority: "P1",
+        headline: "窓口を 1 つにまとめ、古いフォームを消す",
+        flags: {
+          running: true,
+          triage: {
+            reason: "子の run が旧フォームの削除で止まった。",
+            run_id: "R-12",
+          },
+          budget: {
+            challenge_id: "C-29",
+            impl_remaining_usd: 0,
+            plan_version: 2,
+            review_remaining_usd: 1,
+            task_id: null,
+          },
+          discrepancy: ["upstream_commented"],
+        },
+        runs: [run("R-12", "C-29", { started_at: iso(25) })],
+        operations: [
+          op("O-1", "C-29", "release", "pending", "旧フォームを本番から外す"),
+        ],
+      },
+    ),
+  ];
+}

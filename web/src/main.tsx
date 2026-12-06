@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
 import "./styles.css";
+import "./screens/shell/shell.css";
 
 async function start() {
   // 偽の API は開発時の mock モードだけ。リテラルの比較なので、本番のビルドでは分岐ごと消え、
