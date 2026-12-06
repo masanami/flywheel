@@ -406,3 +406,26 @@ func TestRelease_ChallengeScopeValidation(t *testing.T) {
 		}
 	}
 }
+
+// 課題で絞った実行は、同じ release の試行が別のプロセスで終わっていなければ in_progress で飛ばし、試行を増やさない
+// （承認の後に release だけを流す起動を、走っているサイクルの有無に関わらず起こしても二重に実行しない）。
+func TestRelease_ChallengeScopedRunSkipsAReleaseWhoseAttemptIsOpen(t *testing.T) {
+	t.Parallel()
+	f := newRelFixture(t)
+	coretest.InsertOperationExecution(t, f.s.workspace, f.opID, coretest.ExecutionAttempt{StartedAt: formatTimestamp(f.now), Host: "other", PID: 9})
+	before := coretest.CountOperationExecutions(t, f.s.workspace)
+
+	opts := f.opts()
+	opts.ChallengeID = formatChallengeID(f.cid)
+	res, err := f.s.ExecuteReleases(context.Background(), nil, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 0 || len(res.NotStarted) != 1 || res.NotStarted[0].Reason != NotStartedInProgress ||
+		res.NotStarted[0].OperationID != formatOperationID(f.opID) {
+		t.Fatalf("result = %+v, want only %s not started as in_progress", res, formatOperationID(f.opID))
+	}
+	if got := coretest.CountOperationExecutions(t, f.s.workspace); got != before {
+		t.Errorf("executions = %d, want %d (no new attempt)", got, before)
+	}
+}

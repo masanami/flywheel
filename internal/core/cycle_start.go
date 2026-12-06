@@ -94,11 +94,12 @@ func (s *Store) CheckCycleStart(ctx context.Context, agent *AgentDeclaration) (C
 
 // CheckReleaseOnlyStart は、宣言の auto_cycle が偽のワークスペースで、承認（target は承認した課題の "C-<n>" か不可逆操作の "OP-<n>"）の
 // 後に、承認した課題の承認済みの release だけを流すべきかを判定し、流すなら対象の課題の ID（"C-<n>"）を返す（流さないなら空）。
-// 状態を読むだけ（ただし ReadCycleStatus が、止まった周があれば中断で閉じる）。
-// 流すのは、auto_cycle が偽・connectors.json がある・サイクルが走っていない・承認した課題に承認済みで未実行の release が 1 件以上、の
+// 状態を読むだけ。
+// 流すのは、auto_cycle が偽・connectors.json がある・承認した課題に承認済みで未実行の release が 1 件以上、の
 // すべてを満たすときだけ（承認の種類は問わない。計画の承認など、承認済みの release が無い承認では流さない）。
 // 取り込み・分類・計画・委譲は動かさない（auto_cycle を偽にする意図は、勝手に新しい作業を始めないこと）。他の課題の release にも触れない。
-// 走っているサイクルは、自分の release の段で拾う。target の形が不正・存在しないときは流さない（承認は既に成立している）。
+// サイクルの排他が生きていても流す（同じ排他は release の段を持たない `flywheel run` も取るので、走っているサイクルが拾うとは限らない。
+// 流す `op exec` は排他を取らず、試行が終わっていない release は ExecuteReleases が in_progress で飛ばすので、二重には実行しない）。target の形が不正・存在しないときは流さない（承認は既に成立している）。
 func (s *Store) CheckReleaseOnlyStart(ctx context.Context, agent *AgentDeclaration, target string) (string, error) {
 	if agent == nil || agent.AutoCycle {
 		return "", nil
@@ -112,13 +113,6 @@ func (s *Store) CheckReleaseOnlyStart(ctx context.Context, agent *AgentDeclarati
 	cid, err := s.challengeOfApprovalTarget(ctx, target)
 	if err != nil || cid == 0 {
 		return "", err
-	}
-	st, err := s.ReadCycleStatus(ctx)
-	if err != nil {
-		return "", err
-	}
-	if st.State == CycleStateRunning {
-		return "", nil
 	}
 	ids, err := s.listExecutableReleases(ctx, &cid)
 	if err != nil || len(ids) == 0 {

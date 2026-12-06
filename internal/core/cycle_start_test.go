@@ -151,7 +151,7 @@ func TestCheckReleaseOnlyStart(t *testing.T) {
 		{"auto_cycle true leaves it to the cycle", true, true, true, false, "self", false},
 		{"no approved release", false, true, false, false, "self", false},
 		{"no connectors.json", false, false, true, false, "self", false},
-		{"a live cycle picks the release up itself", false, true, true, true, "self", false},
+		{"a held exclusive lock does not stop it (flywheel run holds it without a release phase)", false, true, true, true, "self", true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
