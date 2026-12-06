@@ -905,8 +905,8 @@ func (s *Store) ReapInterruptedRuns(ctx context.Context) error {
 					if cur, err := loadSlotByID(ctx, tx, sid); err != nil {
 						return err
 					} else if cur != nil && cur.State == slotStateBusy {
-						if _, err := updateSlotState(ctx, tx, sid, slotStateNeedsAttention, nil,
-							"the delegation run was interrupted; its child may still be working in this tree"); err != nil {
+						if _, err := updateSlotStateAt(ctx, tx, sid, slotStateNeedsAttention, nil,
+							"the delegation run was interrupted; its child may still be working in this tree", s.currentTime()); err != nil {
 							return err
 						}
 					}

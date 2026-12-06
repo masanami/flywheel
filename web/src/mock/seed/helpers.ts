@@ -29,6 +29,8 @@ export interface Flags {
   discrepancy?: DiscrepancyKind[];
   triage?: { reason: string; run_id: string };
   slot?: { path: string; repo: string; slot_id: string; run_id: string };
+  // この課題の待ちが始まってからの時間（時間）。偽の API が待ち始めた時刻と停滞中（24 時間以上）を作る。無ければ 2 時間。
+  waitHours?: number;
 }
 
 // 段階の欄のサンプル（無ければ全部 null）。本物では core が持つ値を写す。

@@ -436,6 +436,8 @@ describe("あなたを待っている", () => {
   const disc = (id: string, kinds = ["upstream_closed"]) => ({
     challenge_id: id,
     kinds,
+    stalled: false,
+    wait_started_at: null,
   });
   it("AC-134 #805: 取り込み元の確認が要るとき、種類「取り込み元の確認」の行が出る", async () => {
     await openNow({ nh: { discrepancies: [disc("C-5")] } as NH });
@@ -543,6 +545,8 @@ describe("あなたを待っている", () => {
     plan_version: 1,
     review_remaining_usd: 0,
     task_id: null,
+    stalled: false,
+    wait_started_at: null,
   };
   it("AC-137 #805: 予算を使い切った課題は、種類「予算の増額」の行が出る", async () => {
     await openNow({ nh: { budget_exhausted: [budget] } as NH });
@@ -555,7 +559,13 @@ describe("あなたを待っている", () => {
     );
   });
 
-  const triage = { challenge_id: "C-7", reason: "判断できない", run_id: "R-1" };
+  const triage = {
+    challenge_id: "C-7",
+    reason: "判断できない",
+    run_id: "R-1",
+    stalled: false,
+    wait_started_at: null,
+  };
   it("AC-139 #805: トリアージを待つ課題は、種類「トリアージ」の行が出る", async () => {
     await openNow({ nh: { triage: [triage] } as NH });
     expect(within(rowOf("triage")).getByText("トリアージ")).toBeInTheDocument();
@@ -567,7 +577,14 @@ describe("あなたを待っている", () => {
     );
   });
 
-  const slot = { path: "/s/1", repo: "o/r", run_id: null, slot_id: "S-1" };
+  const slot = {
+    path: "/s/1",
+    repo: "o/r",
+    run_id: null,
+    slot_id: "S-1",
+    stalled: false,
+    wait_started_at: null,
+  };
   it("AC-141 #805: 片付けを待つスロットは、種類「スロットの片付け」とスロットの ID が出る", async () => {
     await openNow({ nh: { slots: [slot] } as NH });
     const row = rowOf("slot");
@@ -581,6 +598,65 @@ describe("あなたを待っている", () => {
         /flywheel slot clear S-1 --workspace '\/w\/alpha'/,
       ),
     ).toBeInTheDocument();
+  });
+
+  describe("待ち時間と停滞中の印（flywheel#1556）", () => {
+    const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+    const HOUR = 3_600_000;
+    it("待ち始めた時刻のある行に「n 時間待ち」が出る。停滞中でなければ印は出ない", async () => {
+      await openNow({
+        nh: {
+          challenges: [
+            {
+              ...ch("C-2", "awaiting_plan_approval"),
+              stalled: false,
+              wait_started_at: ago(5 * HOUR + 60_000),
+            },
+          ],
+        } as NH,
+      });
+      const row = rowOf("plan_approval");
+      expect(within(row).getByTestId("waited")).toHaveTextContent("5 時間待ち");
+      expect(within(row).queryByTestId("stalled-mark")).toBeNull();
+    });
+    it("1 時間未満は「n 分待ち」", async () => {
+      await openNow({
+        nh: {
+          triage: [
+            { ...triage, stalled: false, wait_started_at: ago(20 * 60_000) },
+          ],
+        } as NH,
+      });
+      expect(within(rowOf("triage")).getByTestId("waited")).toHaveTextContent(
+        "20 分待ち",
+      );
+    });
+    it("core が停滞中と判定した行に「停滞中」の印が出る（画面は境を持たず、core の値で決める）", async () => {
+      await openNow({
+        nh: {
+          challenges: [
+            {
+              ...ch("C-2", "awaiting_plan_approval"),
+              stalled: true,
+              wait_started_at: ago(30 * HOUR),
+            },
+          ],
+        } as NH,
+      });
+      const row = rowOf("plan_approval");
+      expect(within(row).getByTestId("stalled-mark")).toHaveTextContent(
+        "停滞中",
+      );
+      expect(within(row).getByTestId("waited")).toHaveTextContent(
+        "30 時間待ち",
+      );
+    });
+    it("時刻の無い行（上流の食い違い・予算など）は待ち時間も印も出さない", async () => {
+      await openNow({ nh: { budget_exhausted: [budget] } as NH });
+      const row = rowOf("budget");
+      expect(within(row).queryByTestId("waited")).toBeNull();
+      expect(within(row).queryByTestId("stalled-mark")).toBeNull();
+    });
   });
 
   const all: NH = {

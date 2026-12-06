@@ -14,6 +14,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 )
 
 // needsHumanStatuses は「人間の操作を待っているもの」に出す課題の状態
@@ -92,6 +93,8 @@ type Overview struct {
 	// UnmetDependencies は ActionableChallenges の課題 ID ごとの、満たされていない依存先（S2。依存先の ID の昇順）。
 	// 満たされていない依存先が無い課題はキーを持たない。
 	UnmetDependencies map[string][]DependencyView
+	// Waiting は横断の待ち（NeedsHuman*・Discrepancies）の各行の、待ち始めた時刻と停滞中か（GetOverviewFor が組み立てる）。
+	Waiting OverviewWaiting
 	// Cycle は課題の区分（Progress）の導出に要るサイクルの状況（GetOverviewFor が読む。nil は読んでいない）。CLI の --json には出さない。
 	Cycle *OverviewCycle
 }
@@ -429,7 +432,7 @@ func (s *Store) GetOverview(ctx context.Context) (*Overview, error) {
 func (s *Store) GetOverviewFor(ctx context.Context, agent *AgentDeclaration) (*Overview, error) {
 	var result *Overview
 	err := s.db.Read(ctx, func(tx *sql.Tx) (err error) {
-		if result, err = overviewTx(ctx, tx, agent); err != nil {
+		if result, err = overviewTx(ctx, tx, agent, s.currentTime()); err != nil {
 			return err
 		}
 		result.Cycle, err = s.readOverviewCycle(ctx, tx, agent)
@@ -442,7 +445,7 @@ func (s *Store) GetOverviewFor(ctx context.Context, agent *AgentDeclaration) (*O
 }
 
 // overviewTx は GetOverviewFor の読み取り（読み取りのトランザクションの中で呼ぶ）。
-func overviewTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration) (*Overview, error) {
+func overviewTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration, now time.Time) (*Overview, error) {
 	result := Overview{WaitingExternal: []WaitingExternal{}}
 	var issueErr error
 	result.FailedIssueClosures, issueErr = failedIssueClosures(ctx, tx)
@@ -539,6 +542,9 @@ func overviewTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration) (*Over
 
 	result.FollowupsOpen, err = countOpenFollowupsToTriage(ctx, tx)
 	if err != nil {
+		return nil, err
+	}
+	if result.Waiting, err = buildOverviewWaiting(ctx, tx, &result, now); err != nil {
 		return nil, err
 	}
 	return &result, nil

@@ -86,6 +86,8 @@ export function alphaCompletionApproval(): MockChallenge[] {
             plan_version: 2,
             review_remaining_usd: 1,
             task_id: null,
+            stalled: false,
+            wait_started_at: null,
           },
           discrepancy: ["upstream_commented"],
         },

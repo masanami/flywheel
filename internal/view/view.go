@@ -43,12 +43,16 @@ type Challenge struct {
 	ID           string  `json:"id"`
 	Priority     *string `json:"priority"`
 	Reporter     string  `json:"reporter"`
-	Status       string  `json:"status"`
-	StatusLabel  string  `json:"status_label"`
-	Title        string  `json:"title"`
-	UpdatedAt    string  `json:"updated_at"`
-	Urgency      *string `json:"urgency"`
-	Version      int     `json:"version"`
+	// Stalled・WaitStartedAt は横断の待ち（status.needs_human.challenges）の行だけが持つ（停滞中か・待ち始めた時刻。ほかの口では省く）。
+	// 停滞中の境は core の StalledAfter（24 時間）。
+	Stalled       bool    `json:"stalled,omitempty"`
+	Status        string  `json:"status"`
+	StatusLabel   string  `json:"status_label"`
+	Title         string  `json:"title"`
+	UpdatedAt     string  `json:"updated_at"`
+	Urgency       *string `json:"urgency"`
+	Version       int     `json:"version"`
+	WaitStartedAt *string `json:"wait_started_at,omitempty"`
 }
 
 // FromChallenge は core.Challenge を Challenge へ変換する。
@@ -353,13 +357,17 @@ type Operation struct {
 	LastExecutionResult *string `json:"last_execution_result"`
 	MergeCommit         *string `json:"merge_commit"`
 	Ref                 *string `json:"ref"`
-	State               string  `json:"state"`
-	Summary             string  `json:"summary"`
+	// Stalled・WaitStartedAt は横断の待ち（status.needs_human.operations）の行だけが持つ（停滞中か・待ち始めた時刻。ほかの口では省く）。
+	// WaitingSince（承認の後の最初の試行の開始）とは別の値。
+	Stalled bool   `json:"stalled,omitempty"`
+	State   string `json:"state"`
+	Summary string `json:"summary"`
 	// SupersededBy はこの操作を置き換えた新しい操作の ID、Supersedes はこの操作が置き換えた古い操作の ID（本番反映のやり直し）。
-	SupersededBy *string `json:"superseded_by"`
-	Supersedes   *string `json:"supersedes"`
-	Version      int     `json:"version"`
-	WaitingSince *string `json:"waiting_since"`
+	SupersededBy  *string `json:"superseded_by"`
+	Supersedes    *string `json:"supersedes"`
+	Version       int     `json:"version"`
+	WaitStartedAt *string `json:"wait_started_at,omitempty"`
+	WaitingSince  *string `json:"waiting_since"`
 }
 
 // FromOperation は core.IrreversibleOperation を Operation へ変換する。

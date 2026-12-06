@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // このファイルは実行スロットの規則（親要件チケット #98 §実行スロット・
@@ -33,12 +34,14 @@ type Slot struct {
 	State           string
 	RunID           *string
 	AttentionReason string
+	// AttentionAt は needs_attention に入れた時刻（移行前から needs_attention の行は nil）。
+	AttentionAt *time.Time
 }
 
 func slotFromRow(r *slotRow) Slot {
 	return Slot{
 		ID: r.ID, Repo: r.Repo, Provider: string(r.Provider), Path: r.Path,
-		State: string(r.State), RunID: r.RunID, AttentionReason: r.AttentionReason,
+		State: string(r.State), RunID: r.RunID, AttentionReason: r.AttentionReason, AttentionAt: r.AttentionAt,
 	}
 }
 
@@ -660,7 +663,7 @@ func (s *Store) markSlotNeedsAttention(ctx context.Context, slot slotRow, reason
 		if cur == nil || cur.State != slotStateIdle {
 			return nil
 		}
-		_, err = updateSlotState(ctx, tx, id, slotStateNeedsAttention, nil, reason)
+		_, err = updateSlotStateAt(ctx, tx, id, slotStateNeedsAttention, nil, reason, s.currentTime())
 		return err
 	})
 	return classifyReadWriteErr(err)
@@ -772,6 +775,8 @@ type SlotAttention struct {
 	Path   string
 	RunID  *string
 	Reason string
+	// AttentionAt は needs_attention に入れた時刻（移行前から needs_attention の行は nil）。
+	AttentionAt *time.Time
 }
 
 func listSlotsNeedingAttention(ctx context.Context, tx *sql.Tx) ([]SlotAttention, error) {
@@ -786,7 +791,7 @@ func listSlotsNeedingAttention(ctx context.Context, tx *sql.Tx) ([]SlotAttention
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, SlotAttention{SlotID: r.ID, Repo: r.Repo, Path: r.Path, RunID: r.RunID, Reason: r.AttentionReason})
+		out = append(out, SlotAttention{SlotID: r.ID, Repo: r.Repo, Path: r.Path, RunID: r.RunID, Reason: r.AttentionReason, AttentionAt: r.AttentionAt})
 	}
 	return out, rows.Err()
 }

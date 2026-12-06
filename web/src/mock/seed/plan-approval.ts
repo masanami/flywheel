@@ -67,11 +67,15 @@ export function alphaPlanApproval(): MockChallenge[] {
           "1. 送信に冪等キーを足す\n2. キューの再試行で同じキーを使う\n3. 重複送信のテストを足す",
         ),
       ],
+      // 24 時間以上待っている（停滞中の印の確認に使う）
+      flags: { waitHours: 30 },
     }),
     mk("C-4", "管理画面の権限チェックを直す", "awaiting_plan_approval", {
       priority: "P1",
       headline: "閲覧者が編集ボタンを押せてしまう穴をふさぐ",
       version: 2,
+      // 3 時間待ち（停滞中ではない）
+      flags: { waitHours: 3 },
       plans: [plan(1, "権限表を一箇所にまとめ、画面ごとの判定を表から引く。")],
       // 下書きを持つ計画の承認待ち（仕様の文書を開く口と、下書きづくりの答えの一覧の画面の通しの試験が使う）
       specPath: ".flywheel/specs/c-4.md",

@@ -76,9 +76,11 @@ type slotRow struct {
 	State           slotState
 	RunID           *string
 	AttentionReason string
+	// AttentionAt は state が needs_attention に入った時刻（移行 0058 より前から needs_attention の行・needs_attention でない行は nil）。
+	AttentionAt *time.Time
 }
 
-const slotSelectColumns = `SELECT id, repo, provider, path, state, run_id, attention_reason FROM slot`
+const slotSelectColumns = `SELECT id, repo, provider, path, state, run_id, attention_reason, attention_at FROM slot`
 
 func scanSlotRow(row interface{ Scan(dest ...any) error }) (*slotRow, error) {
 	var (
@@ -86,8 +88,9 @@ func scanSlotRow(row interface{ Scan(dest ...any) error }) (*slotRow, error) {
 		repo, provider, path, state string
 		runID                       sql.NullInt64
 		reason                      sql.NullString
+		attentionAt                 sql.NullString
 	)
-	if err := row.Scan(&id, &repo, &provider, &path, &state, &runID, &reason); err != nil {
+	if err := row.Scan(&id, &repo, &provider, &path, &state, &runID, &reason, &attentionAt); err != nil {
 		return nil, err
 	}
 	r := &slotRow{
@@ -97,6 +100,13 @@ func scanSlotRow(row interface{ Scan(dest ...any) error }) (*slotRow, error) {
 	if runID.Valid {
 		v := formatRunID(runID.Int64)
 		r.RunID = &v
+	}
+	if attentionAt.Valid {
+		t, err := parseTimestamp(attentionAt.String)
+		if err != nil {
+			return nil, err
+		}
+		r.AttentionAt = &t
 	}
 	return r, nil
 }
@@ -147,6 +157,12 @@ func loadSlotByID(ctx context.Context, tx *sql.Tx, id int64) (*slotRow, error) {
 // 持たない。attention_reason は needs_attention のときだけ必須（非空）で、
 // それ以外では NULL にする。スロットが無ければ (nil, nil)。
 func updateSlotState(ctx context.Context, tx *sql.Tx, id int64, state slotState, runID *int64, reason string) (*slotRow, error) {
+	return updateSlotStateAt(ctx, tx, id, state, runID, reason, time.Now())
+}
+
+// updateSlotStateAt は updateSlotState に、needs_attention へ入れる時刻（attention_at。ほかの状態では NULL にする）を渡す版。
+// ストアの時計（Store.currentTime）を使う呼び出しはこちらを呼ぶ。
+func updateSlotStateAt(ctx context.Context, tx *sql.Tx, id int64, state slotState, runID *int64, reason string, at time.Time) (*slotRow, error) {
 	if !state.valid() {
 		return nil, ErrValidation
 	}
@@ -157,8 +173,8 @@ func updateSlotState(ctx context.Context, tx *sql.Tx, id int64, state slotState,
 		return nil, ErrValidation
 	}
 	res, err := tx.ExecContext(ctx,
-		`UPDATE slot SET state = ?, run_id = ?, attention_reason = ? WHERE id = ?`,
-		string(state), int64PtrColumn(runID), nullableTextColumn(reason), id)
+		`UPDATE slot SET state = ?, run_id = ?, attention_reason = ?, attention_at = ? WHERE id = ?`,
+		string(state), int64PtrColumn(runID), nullableTextColumn(reason), attentionAtColumn(state, at), id)
 	if err != nil {
 		return nil, err
 	}
@@ -368,4 +384,12 @@ func loadPlanBudgetOverride(ctx context.Context, tx *sql.Tx, challengeID, versio
 		o.ReviewBudgetUSD = &v
 	}
 	return o, nil
+}
+
+// attentionAtColumn は slot.attention_at の値（needs_attention に入れるときだけ時刻、それ以外は NULL）。
+func attentionAtColumn(state slotState, at time.Time) any {
+	if state != slotStateNeedsAttention {
+		return nil
+	}
+	return formatTimestamp(at)
 }

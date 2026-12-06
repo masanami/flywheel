@@ -23,6 +23,7 @@ import { safeHref } from "../safeHref.ts";
 import { CycleWorkPart } from "../shell/CycleWorkPart.tsx";
 import { ReleaseOnlyLine } from "../shell/ReleaseOnlyLine.tsx";
 import { hrefOf } from "../shell/route.ts";
+import { formatWaited } from "../shell/waited.ts";
 import {
   NO_WAITING_TEXT,
   WAITING_LABELS,
@@ -394,14 +395,29 @@ function WaitingItem({
   onAnswered: (a: Omit<Answered, "title"> | null) => void;
 }) {
   const group = waitingKindGroup(row.kind);
+  const waited = formatWaited(row.waitStartedAt, Date.now());
   return (
-    <li className="now-row" data-kind={row.kind}>
+    <li
+      className="now-row"
+      data-kind={row.kind}
+      data-stalled={row.stalled ? "true" : "false"}
+    >
       <span
         className="now-kind"
         {...(group ? { "data-kind-group": group } : {})}
       >
         {WAITING_LABELS[row.kind]}
       </span>{" "}
+      {row.stalled ? (
+        <strong className="now-stalled" data-testid="stalled-mark">
+          停滞中
+        </strong>
+      ) : null}
+      {waited !== null ? (
+        <span className="now-waited" data-testid="waited">
+          {waited}
+        </span>
+      ) : null}{" "}
       {row.href ? (
         <a href={row.href}>
           <b>{row.title}</b>

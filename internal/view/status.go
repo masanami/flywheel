@@ -14,6 +14,10 @@ type Discrepancy struct {
 	NotificationOnly bool `json:"notification_only,omitempty"`
 	// OperationID は merged_unapproved の release の ID。上流の食い違いだけの要素では省く。
 	OperationID string `json:"operation_id,omitempty"`
+	// Stalled は待ち始めて 24 時間以上か（WaitStartedAt が null なら false）。
+	Stalled bool `json:"stalled"`
+	// WaitStartedAt は待ち始めた時刻。上流の食い違い（見つけた時刻の記録が無い）は null。merged_unapproved は対応する release の作成時刻。
+	WaitStartedAt *string `json:"wait_started_at"`
 }
 
 // Triage は status.needs_human.triage の要素。
@@ -21,6 +25,10 @@ type Triage struct {
 	ChallengeID string `json:"challenge_id"`
 	Reason      string `json:"reason"`
 	RunID       string `json:"run_id"`
+	// Stalled は待ち始めて 24 時間以上か（WaitStartedAt が null なら false）。
+	Stalled bool `json:"stalled"`
+	// WaitStartedAt は待ち始めた時刻（課題の作業ログの最後の記録の時刻。近似）。
+	WaitStartedAt *string `json:"wait_started_at"`
 }
 
 // BudgetExhausted は status.needs_human.budget_exhausted の要素。
@@ -29,8 +37,12 @@ type BudgetExhausted struct {
 	ImplRemainingUSD   float64 `json:"impl_remaining_usd"`
 	PlanVersion        int     `json:"plan_version"`
 	ReviewRemainingUSD float64 `json:"review_remaining_usd"`
+	// Stalled は常に false（WaitStartedAt が null）。
+	Stalled bool `json:"stalled"`
 	// TaskID は実装の枠が尽きたタスク（タスクを持たない過去の課題は null）。
 	TaskID *string `json:"task_id"`
+	// WaitStartedAt は常に null（枠が尽きた時刻の記録が無い）。
+	WaitStartedAt *string `json:"wait_started_at"`
 }
 
 // WaitingExternal は status.waiting_external.challenges の要素。
@@ -46,6 +58,10 @@ type Slot struct {
 	Repo   string  `json:"repo"`
 	RunID  *string `json:"run_id"`
 	SlotID string  `json:"slot_id"`
+	// Stalled は待ち始めて 24 時間以上か（WaitStartedAt が null なら false）。
+	Stalled bool `json:"stalled"`
+	// WaitStartedAt は needs_attention に入れた時刻（移行前から needs_attention の行は null）。
+	WaitStartedAt *string `json:"wait_started_at"`
 }
 
 // DiscrepancyKinds は食い違いの種類を文字列の一覧へ変換する（空でも `[]`）。
@@ -58,10 +74,11 @@ func DiscrepancyKinds(kinds []core.DiscrepancyKind) []string {
 }
 
 // FromDiscrepancies は食い違いの一覧を変換する。
-func FromDiscrepancies(ds []core.Discrepancy) []Discrepancy {
+func FromDiscrepancies(ds []core.Discrepancy, waiting map[string]core.WaitTime) []Discrepancy {
 	out := make([]Discrepancy, 0, len(ds))
 	for _, d := range ds {
-		out = append(out, Discrepancy{ChallengeID: d.ChallengeID, Kinds: DiscrepancyKinds(d.Kinds), OperationID: d.OperationID, ChallengeIDs: d.ChallengeIDs, CycleOnly: d.CycleOnly(), NotificationOnly: d.NotificationOnly()})
+		w := waiting[d.OperationID] // 上流の食い違いだけの要素（OperationID が空）は載っておらず、時刻なし
+		out = append(out, Discrepancy{ChallengeID: d.ChallengeID, Kinds: DiscrepancyKinds(d.Kinds), OperationID: d.OperationID, ChallengeIDs: d.ChallengeIDs, CycleOnly: d.CycleOnly(), NotificationOnly: d.NotificationOnly(), Stalled: w.Stalled, WaitStartedAt: ts(w.Since)})
 	}
 	return out
 }
@@ -237,7 +254,8 @@ type StatusResponse struct {
 func FromOverview(ov *core.Overview) StatusResponse {
 	triage := make([]Triage, 0, len(ov.NeedsHumanTriage))
 	for _, it := range ov.NeedsHumanTriage {
-		triage = append(triage, Triage{ChallengeID: it.ChallengeID, Reason: it.Reason, RunID: it.RunID})
+		w := ov.Waiting.Triage[it.ChallengeID]
+		triage = append(triage, Triage{ChallengeID: it.ChallengeID, Reason: it.Reason, RunID: it.RunID, Stalled: w.Stalled, WaitStartedAt: ts(w.Since)})
 	}
 	budget := make([]BudgetExhausted, 0, len(ov.NeedsHumanBudgetExhausted))
 	for _, it := range ov.NeedsHumanBudgetExhausted {
@@ -256,7 +274,8 @@ func FromOverview(ov *core.Overview) StatusResponse {
 	}
 	slots := make([]Slot, 0, len(ov.NeedsHumanSlots))
 	for _, it := range ov.NeedsHumanSlots {
-		slots = append(slots, Slot{Path: it.Path, Repo: it.Repo, RunID: it.RunID, SlotID: it.SlotID})
+		w := ov.Waiting.Slots[it.SlotID]
+		slots = append(slots, Slot{Path: it.Path, Repo: it.Repo, RunID: it.RunID, SlotID: it.SlotID, Stalled: w.Stalled, WaitStartedAt: ts(w.Since)})
 	}
 	waiting := make([]WaitingExternal, 0, len(ov.WaitingExternal))
 	for _, it := range ov.WaitingExternal {
@@ -276,9 +295,9 @@ func FromOverview(ov *core.Overview) StatusResponse {
 		Ingestable:          FromIngestable(ov.Ingestable),
 		NeedsHuman: StatusNeedsHuman{
 			BudgetExhausted: budget,
-			Challenges:      FromChallenges(ov.NeedsHumanChallenges),
-			Discrepancies:   FromDiscrepancies(ov.Discrepancies),
-			Operations:      FromOperations(ov.NeedsHumanOperations),
+			Challenges:      withChallengeWaiting(FromChallenges(ov.NeedsHumanChallenges), ov.Waiting.Challenges),
+			Discrepancies:   FromDiscrepancies(ov.Discrepancies, ov.Waiting.Discrepancies),
+			Operations:      withOperationWaiting(FromOperations(ov.NeedsHumanOperations), ov.Waiting.Operations),
 			Slots:           slots,
 			Triage:          triage,
 		},
@@ -301,4 +320,22 @@ func FromOverviewForScreen(ov *core.Overview) StatusResponse {
 	}
 	out.NeedsHuman.Holds = holds
 	return out
+}
+
+// withChallengeWaiting は横断の待ちの課題の行に、待ち始めた時刻と停滞中かを足す。
+func withChallengeWaiting(cs []Challenge, waiting map[string]core.WaitTime) []Challenge {
+	for i := range cs {
+		w := waiting[cs[i].ID]
+		cs[i].WaitStartedAt, cs[i].Stalled = ts(w.Since), w.Stalled
+	}
+	return cs
+}
+
+// withOperationWaiting は横断の待ちの不可逆な操作の行に、待ち始めた時刻と停滞中かを足す。
+func withOperationWaiting(ops []Operation, waiting map[string]core.WaitTime) []Operation {
+	for i := range ops {
+		w := waiting[ops[i].ID]
+		ops[i].WaitStartedAt, ops[i].Stalled = ts(w.Since), w.Stalled
+	}
+	return ops
 }
