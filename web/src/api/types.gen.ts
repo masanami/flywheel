@@ -495,7 +495,34 @@ export interface PlanDetail {
   body: string;
   created_at: string;
   spec: unknown;
+  topics: PlanTopic[];
   version: number;
+}
+
+export interface PlanTopic {
+  decision: string;
+  questions: PlanQuestion[];
+  title: string;
+}
+
+export interface PlanQuestion {
+  answer: PlanAnswer | null;
+  number: number;
+  options: StageOption[];
+  question: string;
+  recommended: number;
+}
+
+export interface PlanAnswer {
+  choice: number | null;
+  label: string | null;
+  recommended: boolean;
+  text: string | null;
+}
+
+export interface StageOption {
+  example: string | null;
+  label: string;
 }
 
 export interface ReleaseHeadChange {
@@ -630,11 +657,6 @@ export interface StageIssue {
   options: StageOption[];
   question: string;
   recommended: number;
-}
-
-export interface StageOption {
-  example: string | null;
-  label: string;
 }
 
 export interface SupervisorAction {
@@ -1073,27 +1095,6 @@ export interface ApprovalPlanTask {
   planned_flow: string | null;
   source: string | null;
   title: string;
-}
-
-export interface PlanTopic {
-  decision: string;
-  questions: PlanQuestion[];
-  title: string;
-}
-
-export interface PlanQuestion {
-  answer: PlanAnswer | null;
-  number: number;
-  options: StageOption[];
-  question: string;
-  recommended: number;
-}
-
-export interface PlanAnswer {
-  choice: number | null;
-  label: string | null;
-  recommended: boolean;
-  text: string | null;
 }
 
 export interface ApprovalRelease {

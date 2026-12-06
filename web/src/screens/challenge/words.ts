@@ -13,6 +13,3 @@ export const COST_LABEL = "費用";
 export const BUDGET_LABEL = "予算の上限";
 export const SPEC_COST_NOTE = "（実装の予算には数えません）";
 export const BEFORE_LABEL = "現状";
-export const PLAN_ANSWERS_LOADING = "計画の問いの回答状態を確認しています。";
-export const PLAN_ANSWERS_UNAVAILABLE =
-  "計画の問いの回答状態を確認できません。答え済みの問いも含めて出しています。";

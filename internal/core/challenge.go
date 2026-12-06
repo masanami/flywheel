@@ -237,9 +237,12 @@ func (o IrreversibleOperation) Approvable() bool {
 type ChallengeDetail struct {
 	IssueLifecycle *IssueLifecycle
 	Challenge
-	Plans     []Plan
-	Approvals []Approval
-	Holds     []Hold
+	Plans []Plan
+	// PlanTopics は計画の版ごとの論点に回答の記録（plan_answer）を付けたもの（Plan.Spec は J2 の出力そのままで回答を含まない）。
+	// 構造化していない計画・論点が無い計画の版は載せない。
+	PlanTopics map[int][]PlanTopicView
+	Approvals  []Approval
+	Holds      []Hold
 	// DirectCompletions は親が直接行った完了の記録（古い順。無ければ空のスライス）。1 件以上あることが「親が直接行った」印。
 	DirectCompletions []DirectCompletion
 	Operations        []IrreversibleOperation
@@ -1008,6 +1011,16 @@ func (s *Store) getChallenge(ctx context.Context, id string, reap bool) (*Challe
 			return err
 		}
 		detail.Plans = plans
+		detail.PlanTopics = map[int][]PlanTopicView{}
+		for _, p := range plans {
+			topics, err := loadPlanTopicViews(ctx, tx, cid, int64(p.Version), p.Spec)
+			if err != nil {
+				return err
+			}
+			if len(topics) > 0 {
+				detail.PlanTopics[p.Version] = topics
+			}
+		}
 
 		approvals, err := loadApprovals(ctx, tx, cid)
 		if err != nil {

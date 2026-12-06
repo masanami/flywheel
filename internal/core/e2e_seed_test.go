@@ -54,11 +54,19 @@ func seedPlanSpec(t *testing.T, keys []string, deps map[string][]string, withQue
 	if withQuestion {
 		topics = append(topics, map[string]any{
 			"title": "進め方", "decision": "段階を分けて進める",
-			"questions": []any{map[string]any{
-				"question":    "どちらの案で進めますか",
-				"options":     []any{map[string]any{"label": "案 A"}, map[string]any{"label": "案 B"}},
-				"recommended": 1,
-			}},
+			"questions": []any{
+				map[string]any{
+					"question":    "どちらの案で進めますか",
+					"options":     []any{map[string]any{"label": "案 A"}, map[string]any{"label": "案 B"}},
+					"recommended": 1,
+				},
+				// 回答の記録つき（課題の詳細が「決めてほしいこと」から外すことを、本物の serve の試験が確かめる）
+				map[string]any{
+					"question":    "いつ始めますか",
+					"options":     []any{map[string]any{"label": "今週"}, map[string]any{"label": "来週"}},
+					"recommended": 1,
+				},
+			},
 		})
 	}
 	b, err := json.Marshal(map[string]any{"verdict": "plan", "size": "S", "uses_integration": false, "summary": "要約", "topics": topics, "tasks": tasks})
@@ -71,7 +79,7 @@ func seedPlanSpec(t *testing.T, keys []string, deps map[string][]string, withQue
 // TestE2ESeed は本物の serve の E2E の種のストアを作り、中身を確かめる（AC-439・#813）。
 // ID は作る順（C-1 から・F-1 から）で、web/e2e-real/ の試験が題名で探す。
 //
-//	C-1 計画の承認待ち（タスク 2 件・問い 1 件）
+//	C-1 計画の承認待ち（タスク 2 件・問い 2 件。2 件目だけ回答済み）
 //	C-2 進行中（タスク 3 件。済み・作業中・未着手）
 //	C-3 対応待ち（作業中のタスクに保留が付いている）
 //	C-4 完了
@@ -117,7 +125,7 @@ func TestE2ESeed(t *testing.T) {
 	must(err)
 	must(st.Close())
 
-	// C-1: 分類済みにして計画を登録する（計画の承認待ちになる）。分類は公開の口（ClassifyChallenge）で記録する。構造化した出力（タスク 2 件・問い 1 件）を付ける。
+	// C-1: 分類済みにして計画を登録する（計画の承認待ちになる）。分類は公開の口（ClassifyChallenge）で記録する。構造化した出力（タスク 2 件・問い 2 件）を付ける。
 	st, err = core.OpenWorkspace(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -128,6 +136,9 @@ func TestE2ESeed(t *testing.T) {
 	must(err)
 	must(st.Close())
 	coretest.SetPlanSpec(t, dir, 1, 1, seedPlanSpec(t, []string{"a", "b"}, map[string][]string{"b": {"a"}}, true))
+	// 2 つ目の問い（「いつ始めますか」）には回答の記録がある（1 つ目は未回答）。
+	coretest.Exec(t, dir, `INSERT INTO plan_answer (challenge_id, plan_version, question_number, choice, text, recommended, actor, channel, verification, answered_at)
+		VALUES (1, 1, 2, 2, NULL, 0, 'tester', 'cli', 'tty_confirm', '2026-11-01T00:00:00.000Z')`)
 
 	// C-2・C-3: 承認済みの計画（進行中）。公開 API では作れない状態（タスクの進み・保留・完了・捨てた）だけを直接書く。
 	coretest.InsertApprovedPlan(t, dir, 2, "進行中の計画", seedPlanSpec(t, []string{"a", "b", "c"}, map[string][]string{"b": {"a"}, "c": {"b"}}, false))
@@ -232,7 +243,7 @@ func assertE2ESeed(t *testing.T, dir string) {
 	if want := map[string]core.TaskPhase{"a": core.TaskPhaseWaiting, "b": core.TaskPhaseBlocked}; !reflect.DeepEqual(phases("C-3"), want) {
 		t.Errorf("C-3 task phases = %v, want %v", phases("C-3"), want)
 	}
-	// 計画の承認待ちの計画の問いは 1 件
+	// 計画の承認待ちの計画の問いは 2 件（1 件目は未回答・2 件目は回答済み）
 	d, err := st.GetChallengeWithoutReap(ctx, "C-1")
 	if err != nil {
 		t.Fatal(err)
@@ -252,8 +263,8 @@ func assertE2ESeed(t *testing.T, dir string) {
 	for _, tp := range spec.Topics {
 		questions += len(tp.Questions)
 	}
-	if questions != 1 {
-		t.Errorf("C-1 plan questions = %d, want 1", questions)
+	if questions != 2 {
+		t.Errorf("C-1 plan questions = %d, want 2", questions)
 	}
 
 	// 画面に渡される区分を実ストアで確かめる。実行中の周や停止した周は種にしない。
