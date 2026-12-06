@@ -82,3 +82,25 @@
 .plan-panel {
   margin-top: 0.5rem;
 }
+.waiting-screen .waiting-greeting {
+  border: 1px solid var(--board-border);
+  border-radius: 6px;
+  background: var(--board-card-bg);
+  padding: 12px;
+  margin: 8px 0;
+}
+.waiting-screen .waiting-greeting header {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.waiting-screen .waiting-greeting button {
+  margin-left: auto;
+}
+.waiting-screen .waiting-greeting-since {
+  color: var(--board-muted-fg);
+}
+.waiting-screen .waiting-greeting ul {
+  margin: 8px 0 0;
+  padding-left: 20px;
+}

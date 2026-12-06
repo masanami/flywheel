@@ -424,3 +424,53 @@ test("#1557: 問いの行を開くと、ボタンで選べる選択肢で答え�
   expect((await buttons.count()) + conversation).toBe(optionCount);
   if ((await buttons.count()) === 0) await expect(chat.first()).toBeVisible();
 });
+
+const STAMP_KEY = "flywheel.lastOpened.alpha";
+const NOW = new Date("2026-10-12T09:00:00Z").getTime();
+const seed =
+  (hoursAgo: number) => async (page: import("@playwright/test").Page) =>
+    page.addInitScript(
+      ([key, at]) => {
+        if (!localStorage.getItem(key))
+          localStorage.setItem(key, JSON.stringify({ at, keys: [] }));
+      },
+      [STAMP_KEY, NOW - hoursAgo * 3600_000] as const,
+    );
+
+test("#1559: 1 時間以上空くと挨拶と要約が出て、× で閉じると読み直しても出ない", async ({
+  page,
+}) => {
+  await seed(7)(page);
+  await page.goto(url);
+  const g = page.getByTestId("waiting-greeting");
+  await expect(g).toContainText("7 時間ぶり");
+  await expect(g).toContainText("あなた待ちが 9 件増えました");
+  await expect(g).toContainText("main マージ");
+  await g.getByRole("button", { name: "閉じる" }).click();
+  await expect(g).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId("waiting-rows")).toBeVisible();
+  await expect(page.getByTestId("waiting-greeting")).toHaveCount(0);
+});
+
+test("#1559: 1 時間未満なら見出しも要約も出ない", async ({ page }) => {
+  await seed(0.5)(page);
+  await page.goto(url);
+  await expect(page.getByTestId("waiting-rows")).toBeVisible();
+  await expect(page.getByTestId("waiting-greeting")).toHaveCount(0);
+});
+
+test("#1559: ブラウザの保存が使えなくても画面は壊れず、見出しは出ない", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", {
+      get() {
+        throw new Error("denied");
+      },
+    });
+  });
+  await page.goto(url);
+  await expect(page.getByTestId("waiting-rows")).toBeVisible();
+  await expect(page.getByTestId("waiting-greeting")).toHaveCount(0);
+});
