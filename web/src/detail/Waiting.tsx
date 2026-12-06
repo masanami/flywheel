@@ -11,6 +11,7 @@ import {
   useHoldAnswer,
 } from "../parts/HoldOptions.tsx";
 import { SpecDocument } from "../parts/SpecDocument.tsx";
+import { WAITING_HEADING } from "../screens/challenge/words.ts";
 import { hrefOf } from "../shell/route.ts";
 import {
   NO_WAITING_TEXT,
@@ -83,10 +84,10 @@ export function Waiting({
   return (
     <section
       className="detail-waiting"
-      aria-label="あなたを待っているもの"
+      aria-label={WAITING_HEADING}
       data-testid="detail-waiting"
     >
-      <h3>あなたを待っているもの</h3>
+      <h3>{WAITING_HEADING}</h3>
       {actions.length === 0 ? <p>{NO_WAITING_TEXT}</p> : null}
       {parentDirect ? (
         <p data-testid="parent-direct">{PARENT_DIRECT_HOLD_NOTE}</p>

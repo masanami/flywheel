@@ -67,6 +67,18 @@ export function alphaInProgress(): MockChallenge[] {
       priority: "P2",
       headline: "決済画面を新しいビルド基盤でビルドし直す",
       flags: {
+        progress: {
+          ai_blocked: false,
+          ai_handling: false,
+          category: "in_progress",
+          planning: false,
+          queued_reason: null,
+          resume_at: null,
+          step: { id: "quality", attempt: 3, other_running_tasks: 1 },
+          stop_reason: null,
+          tasks_done: 2,
+          tasks_total: 5,
+        },
         waitingCi: {
           checks: "ci/unit: pending, ci/e2e: pending",
           pr_url: "https://example.invalid/pr/88",

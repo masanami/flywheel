@@ -330,3 +330,36 @@ it("区切りの案に単一行の要旨と範囲が表示され、理由が nul
   expect(within(row).getByText("範囲: 設定画面")).toBeInTheDocument();
   expect(within(proposal(root)).queryByText(/^分ける理由:/)).toBeNull();
 });
+
+it("背景に課題と要求の両方の IssueLifecycleView を残す", async () => {
+  const lifecycle = (target: string, title: string) => ({
+    target,
+    title,
+    url: "https://github.com/o/app/issues/41",
+    repo: "o/app",
+    create_state: "done",
+    create_failures: 0,
+    create_error: "",
+    close_state: "retrying",
+    close_failures: 1,
+    close_error: "再試行が必要",
+  });
+  const root = await open(
+    show({
+      issue_lifecycle: lifecycle("C-1", "課題の Issue"),
+      requirement: requirement({
+        issue_lifecycle: lifecycle("RQ-3", "要求の Issue"),
+      }),
+    }),
+  );
+  const background = within(root).getByTestId("detail-background");
+  const groups = within(background).getAllByRole("region", {
+    name: "Issue の作成とクローズ",
+  });
+  expect(groups).toHaveLength(2);
+  expect(groups[0]).toHaveTextContent("課題の Issue");
+  expect(groups[1]).toHaveTextContent("要求の Issue");
+  expect(
+    within(background).getAllByRole("button", { name: "クローズを再試行" }),
+  ).toHaveLength(2);
+});
