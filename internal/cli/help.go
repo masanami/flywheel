@@ -30,7 +30,7 @@ const usageText = `flywheel - flywheel の core を操作する CLI
             [--non-goals <json>] [--figure <mermaid>]   （上の 6 つは空文字を渡すとその欄を NULL にする）
             [--spec <パス>]   （仕様の文書の場所。空文字を渡すと消す）
             [--spec-base <パス>]   （置き換える元の文書の場所。空文字を渡すと消す）
-  classify (<ID> --priority <P0|P1|P2> | --auto [<C-ID>])
+  classify (<ID> --priority <P0|P1|P2|P3|P4> | --auto [<C-ID>])
   plan (<ID> (--file <path> | --stdin) | --auto [<C-ID>])
   submit <ID>
   verify (<ID> --result <met|not_met|uncertain> [--question <q>] | --auto [<C-ID>])

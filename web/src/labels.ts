@@ -165,6 +165,22 @@ export const DEPENDENCY_UNMET_LABEL = "未解消";
 
 export const NO_ACTION_LABEL = "なし（エージェントが進める）";
 export const NO_PRIORITY_LABEL = "優先度なし";
+// 優先度（P0〜P4）の語。知らない値は値のまま出す（priorityLabel）。
+export const PRIORITY_LABELS: Record<string, string> = {
+  P0: "P0（最優先）",
+  P1: "P1（高）",
+  P2: "P2（通常）",
+  P3: "P3（放置しても壊れない改善）",
+  P4: "P4（アイデア・自動では進めない）",
+};
+export function priorityLabel(priority: string | null): string {
+  if (priority === null) return NO_PRIORITY_LABEL;
+  // 継承プロパティ名（toString 等）を語と取り違えないよう、自身のキーだけを引く。
+  const word = Object.hasOwn(PRIORITY_LABELS, priority)
+    ? PRIORITY_LABELS[priority]
+    : undefined;
+  return word ?? priority;
+}
 
 // 仕様の文書の本文を読めない訳（本文を返す口の unreadable_reason）の文。
 export const SPEC_UNREADABLE_TEXTS = {

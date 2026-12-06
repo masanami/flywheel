@@ -537,7 +537,7 @@ var ifAPIRequiredFlagExceptions = map[string]map[string]bool{
 // もう1対1に対応しないコマンド（#84: `classify` に
 // docs/features/m3-invoker-delegation.md §IF / API「CLI」が
 // `--auto [<C-ID>]` の呼び出し形を足した。m1 の書式〈`<C-ID> --priority
-// <P0|P1|P2>`〉と m3 の書式〈`--auto [<C-ID>]`〉のどちらも受け付けるように
+// <P0|P1|P2|P3|P4>`〉と m3 の書式〈`--auto [<C-ID>]`〉のどちらも受け付けるように
 // なり、単一の Required／OneOfGroups の宣言では m1 単独の書式と一致しない）。
 // これらは TestDefaultCommands_RequiredArgumentsMatchCLIContract の対象から
 // 除き、専用のテスト
