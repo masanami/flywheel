@@ -128,8 +128,8 @@ export interface ReadApi {
     challengeId: string,
     group: RunObservationGroup,
   ): Promise<RunsResponse>;
-  // 実行の記録の全件（期間では絞れない。呼ぶ側が started_at で絞る）。
-  runs(name: string): Promise<RunsResponse>;
+  // since（RFC3339）より後に始まった実行の記録。
+  runs(name: string, since: string): Promise<RunsResponse>;
   needsHuman(): Promise<NeedsHumanResponse>;
   questions(): Promise<QuestionsResponse>;
   // 起きたことの知らせ（新しい順に、直近の 20 件まで）。
@@ -276,7 +276,8 @@ const readApi: ReadApi = {
     }
     return get<RunsResponse>(`${ws(name)}/runs?${q.toString()}`);
   },
-  runs: (name) => get<RunsResponse>(`${ws(name)}/runs`),
+  runs: (name, since) =>
+    get<RunsResponse>(`${ws(name)}/runs?since=${encodeURIComponent(since)}`),
   needsHuman: () => get<NeedsHumanResponse>("/api/v1/needs-human"),
   questions: () => get<QuestionsResponse>("/api/v1/questions"),
   notices: (name) => get<NoticesResponse>(`${ws(name)}/notices`),
@@ -394,7 +395,7 @@ export const api: ApiClient = {
   log: (n, id) => impl.log(n, id),
   runReport: (n, r) => impl.runReport(n, r),
   observedRuns: (n, c, g) => impl.observedRuns(n, c, g),
-  runs: (n) => impl.runs(n),
+  runs: (n, since) => impl.runs(n, since),
   needsHuman: () => impl.needsHuman(),
   questions: () => impl.questions(),
   notices: (n) => impl.notices(n),

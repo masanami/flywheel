@@ -36,10 +36,14 @@ import { hrefOf } from "../shell/route.ts";
 import { useScreenData } from "../shell/useScreenData.ts";
 import { waitingCounts } from "../shell/waiting.ts";
 import { usd } from "../usd.ts";
+import {
+  NO_TIME_TEXT,
+  cycleEndReasonText,
+  cycleResultText,
+} from "./cycleText.ts";
+export { NO_TIME_TEXT, cycleEndReasonText, cycleResultText };
 import { CycleScopePanel } from "./CycleScopePanel.tsx";
 import { CycleStopButton, STOP_REQUESTED_TEXT } from "./CycleStopButton.tsx";
-
-export const NO_TIME_TEXT = "まだありません";
 
 export function Time({ iso }: { iso: string | null }) {
   if (iso === null) return <>{NO_TIME_TEXT}</>;
@@ -49,19 +53,6 @@ export function Time({ iso }: { iso: string | null }) {
       {Number.isNaN(d.getTime()) ? iso : d.toLocaleString()}
     </time>
   );
-}
-
-export function cycleResultText(result: string | null): string {
-  if (result === null) return NO_TIME_TEXT;
-  return CYCLE_RESULTS.some((r) => r === result)
-    ? CYCLE_RESULT_LABELS[result as CycleResult]
-    : result;
-}
-
-export function cycleEndReasonText(reason: string | null): string {
-  return reason === null
-    ? NO_TIME_TEXT
-    : label(CYCLE_END_REASON_LABELS, reason);
 }
 
 // 承認待ち（計画・完了・不可逆操作）と回答待ちの件数。共通の数え方（shell/waiting.ts）を足し合わせるだけ。

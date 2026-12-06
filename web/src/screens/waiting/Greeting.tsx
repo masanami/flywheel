@@ -27,7 +27,11 @@ function Summary({
   const notices = useScreenData(live, agentName, () =>
     api.notices(agentName),
   ).result;
-  const runs = useScreenData(live, agentName, () => api.runs(agentName)).result;
+  // 保存の値が壊れて日時の範囲を外れていても画面が落ちないように、1970 年より前は 1970 年にする。
+  const since = new Date(Math.max(prev.at, 0)).toISOString();
+  const runs = useScreenData(live, agentName, () =>
+    api.runs(agentName, since),
+  ).result;
   const known = new Set(prev.keys);
   const added = new Map<string, number>();
   for (const r of rows) {
@@ -63,9 +67,7 @@ function Summary({
   }
   if (stopped > 0) items.push(`停止中 ${stopped} 件。`);
   if (runs.state === "ready") {
-    const cost = runs.data.runs
-      .filter((r) => Date.parse(r.started_at) > prev.at)
-      .reduce((a, r) => a + (r.cost_usd ?? 0), 0);
+    const cost = runs.data.runs.reduce((a, r) => a + (r.cost_usd ?? 0), 0);
     if (cost > 0) items.push(`この間に使った額 ${usd(cost)} USD。`);
   }
   if (items.length === 0) return null;
