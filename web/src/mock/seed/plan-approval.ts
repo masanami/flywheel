@@ -81,6 +81,8 @@ export function alphaPlanApproval(): MockChallenge[] {
                 })),
               })) ?? [],
           },
+          // 課題の詳細の API は、回答つきの論点（承認の要約と同じ形）を plans[].topics で返す。
+          topics: RICH_PLANS["alpha/C-3"]?.topics ?? [],
         },
       ],
       // 24 時間以上待っている（停滞中の印の確認に使う）

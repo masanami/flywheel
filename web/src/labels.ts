@@ -737,7 +737,20 @@ export const STEP_LABELS: Record<string, string> = {
   "verify-review": "レビュー指摘の懐疑確認",
   "peer-review": "別系統レビュー",
   "self-review-fix": "セルフレビューの修正",
+  review: "レビュー",
+  "review-human": "人の判断待ち",
+  "ci-pending": "CI",
+  "human-merge": "main マージ待ち",
 };
+
+// 図で表示する識別の判別と、一覧での未知識別の表示を分ける。
+export function isKnownStep(id: string): boolean {
+  return Object.hasOwn(STEP_LABELS, id);
+}
+
+export function stepLabel(id: string): string {
+  return label(STEP_LABELS, id);
+}
 
 // 委譲先の実行が動いたフローの定義の出どころ（tasks[].delegate.definition.source）。表に無い値は、値だけを出す。
 // 画面には「ワークスペース」の語を出さない（用語集）ので、ワークスペースに置いた定義は「置いた定義」と書く。

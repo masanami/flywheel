@@ -1,0 +1,224 @@
+import { confirmedText } from "../../activity.tsx";
+import { api } from "../../api/client.ts";
+import type { ChallengeCard } from "../../api/types.gen.ts";
+import { LOADING_TEXT, label, stepLabel } from "../../labels.ts";
+import type { LiveState } from "../../live/useLive.ts";
+import { hrefOf } from "../../shell/route.ts";
+import { useScreenData } from "../../shell/useScreenData.ts";
+import { shortTime } from "../../when.ts";
+import {
+  QUEUED_REASONS,
+  STOP_REASONS,
+  WORK_CATEGORIES,
+  WORK_HELP,
+  WORK_UNKNOWN,
+  type WorkCategory,
+} from "./words.ts";
+import "./work.css";
+
+function categoryOf(c: ChallengeCard): WorkCategory {
+  return (
+    WORK_CATEGORIES.find(([key]) => key === c.card.progress?.category)?.[0] ??
+    "unknown"
+  );
+}
+
+// 区分の導出は core の責務。ここでは対象外を数え、受け取った区分に並べるだけ。
+function collect(cards: ChallengeCard[]) {
+  const groups: Record<WorkCategory, ChallengeCard[]> = {
+    in_progress: [],
+    stopped: [],
+    awaiting_human: [],
+    queued: [],
+    unknown: [],
+  };
+  const seen = new Set<string>();
+  let planning = 0;
+  let completion = 0;
+  let aiBlocked = 0;
+  for (const c of cards) {
+    if (seen.has(c.id)) continue;
+    seen.add(c.id);
+    if (c.status === "done" || c.status === "withdrawn") continue;
+    if (c.status === "awaiting_completion_approval") completion++;
+    else if (c.card.progress?.planning) planning++;
+    else if (c.card.progress?.ai_blocked) aiBlocked++;
+    else groups[categoryOf(c)].push(c);
+  }
+  return { groups, planning, completion, aiBlocked };
+}
+
+function detailHref(agentName: string, id: string) {
+  return hrefOf({ kind: "challenge", name: agentName, id, view: "tree" });
+}
+
+function reasonOf(c: ChallengeCard, category: WorkCategory) {
+  const p = c.card.progress;
+  if (category === "stopped")
+    return p?.stop_reason
+      ? label(STOP_REASONS, p.stop_reason)
+      : "停止理由は不明";
+  if (category === "queued")
+    return p?.queued_reason ? label(QUEUED_REASONS, p.queued_reason) : null;
+  if (category === "unknown") {
+    if (
+      c.card.modifiers.includes("unresponsive") ||
+      c.card.activity?.kind === "unconfirmed"
+    ) {
+      const at =
+        c.card.activity?.kind === "unconfirmed"
+          ? confirmedText(c.card.activity)
+          : null;
+      return ["確認が途絶えた", at, WORK_UNKNOWN].filter(Boolean).join("・");
+    }
+    return WORK_UNKNOWN;
+  }
+  return p?.ai_handling ? "AI が対応中" : null;
+}
+
+function WorkRow({
+  c,
+  category,
+  agentName,
+}: { c: ChallengeCard; category: WorkCategory; agentName: string }) {
+  const p = c.card.progress;
+  const step = p?.step;
+  const stepName = step ? stepLabel(step.id) : null;
+  const reason = reasonOf(c, category);
+  const headline = c.card.headline;
+  const resumeAt =
+    category === "stopped" &&
+    p?.resume_at &&
+    Number.isFinite(Date.parse(p.resume_at))
+      ? p.resume_at
+      : null;
+  return (
+    <li>
+      <a
+        className="work-row"
+        data-work-id={c.id}
+        href={detailHref(agentName, c.id)}
+      >
+        <span className="work-id">{c.id}</span>
+        <span className="work-title">{c.title}</span>
+        <span className="work-latest" title={headline ?? undefined}>
+          {headline ?? "—"}
+        </span>
+        <small className="work-tasks">
+          {p?.tasks_done != null && p.tasks_total != null
+            ? `タスク ${p.tasks_done} / ${p.tasks_total}`
+            : "—"}
+        </small>
+        <span className="work-step">
+          {stepName ?? "—"}
+          {step && step.attempt > 1 ? `の${step.attempt}回目` : ""}
+          {step && step.other_running_tasks > 0 ? (
+            <small>他 {step.other_running_tasks} タスク実行中</small>
+          ) : null}
+        </span>
+        {reason || resumeAt ? (
+          <span className="work-reason">
+            {reason}
+            {resumeAt ? (
+              <>
+                ・<time dateTime={resumeAt}>{shortTime(resumeAt)}</time>{" "}
+                に上限回復（自動再開なし）
+              </>
+            ) : null}
+          </span>
+        ) : null}
+      </a>
+    </li>
+  );
+}
+
+export function WorkScreen({
+  live,
+  agentName,
+}: { live: LiveState; agentName: string }) {
+  const { result } = useScreenData(live, agentName, () => api.tree(agentName));
+  const data = live.data[agentName];
+  const work =
+    data?.challenges && !data.error
+      ? collect(data.challenges.challenges)
+      : null;
+  return (
+    <section
+      className="work-screen"
+      data-testid="work-screen"
+      aria-labelledby="screen-title"
+    >
+      <h2 id="screen-title">仕事の状態</h2>
+      {data?.error ? (
+        <p role="alert">{data.error}</p>
+      ) : !work ? (
+        <p>{LOADING_TEXT}</p>
+      ) : null}
+      {work &&
+        WORK_CATEGORIES.map(([key, title]) => (
+          <section className="work-group" key={key} data-work-category={key}>
+            <h3 className="work-heading">
+              <span>
+                {title}
+                <span className="work-count">{work.groups[key].length}</span>
+              </span>
+              {WORK_HELP[key] ? (
+                <details className="work-help">
+                  <summary aria-label={`${title}の説明`}>?</summary>
+                  <span>{WORK_HELP[key]}</span>
+                </details>
+              ) : null}
+            </h3>
+            <ul className="work-rows">
+              {work.groups[key].map((c) => (
+                <WorkRow
+                  key={c.id}
+                  c={c}
+                  category={key}
+                  agentName={agentName}
+                />
+              ))}
+            </ul>
+            {key === "in_progress" ? (
+              <p className="work-hint">
+                AI が計画を作っているもの {work.planning}{" "}
+                件。できたら「あなた待ち」に出ます。
+              </p>
+            ) : null}
+            {key === "awaiting_human" ? (
+              <p className="work-hint">
+                完了確認を待っているもの {work.completion}{" "}
+                件は、あなた待ちの画面にだけ出します。
+              </p>
+            ) : null}
+          </section>
+        ))}
+      {work ? (
+        <p className="work-hint">
+          AI からは進めないもの {work.aiBlocked}{" "}
+          件は、一覧の区分には出しません。
+        </p>
+      ) : null}
+      {result.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
+      {result.state === "error" ? (
+        <p role="alert">
+          最近の完了を読み込めませんでした: {String(result.error)}
+        </p>
+      ) : null}
+      {result.state === "ready" ? (
+        <details className="work-recent" data-testid="work-recent">
+          <summary>最近の完了 {result.data.recent_done.length} 件</summary>
+          <ul className="work-rows">
+            {result.data.recent_done.map((c) => (
+              <li key={c.id}>
+                <a href={detailHref(agentName, c.id)}>
+                  {c.id} {c.title}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </section>
+  );
+}

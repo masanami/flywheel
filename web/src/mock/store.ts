@@ -283,18 +283,18 @@ export function cardOf(m: MockChallenge): Card {
     headline: m.headline,
     modifiers,
     next_human_actions: actions,
-    progress: mockProgress(s, f, actions),
+    progress: mockProgress(m, actions),
     slot_ids: f.slot ? [f.slot.slot_id] : [],
     state: s,
   };
 }
 
 // 偽の API の課題の区分。core の判定表（状態を読めない → あなた待ち → 進行中 …）を、偽の材料で見える範囲だけ写した簡易版。
-function mockProgress(
-  status: string,
-  f: Flags,
-  actions: string[],
-): Progress | null {
+function mockProgress(m: MockChallenge, actions: string[]): Progress {
+  const {
+    flags: f,
+    c: { status, priority },
+  } = m;
   const base: Progress = {
     ai_blocked: false,
     ai_handling: false,
@@ -306,15 +306,26 @@ function mockProgress(
     stop_reason: null,
     tasks_done: null,
     tasks_total: null,
+    ...f.progress,
   };
   if (status === "done" || status === "withdrawn") return base;
+  // 種や試験が区分まで決めたときは、そのまま返す（本物の区分は core が返す）。
+  if (f.progress?.category !== undefined) return base;
   if (f.unresponsive) return { ...base, category: "unknown" };
-  if (actions.length > 0 || status === "awaiting_plan_approval")
+  if (
+    actions.length > 0 ||
+    (HUMAN_STATES.includes(status) && !isParentAgent(m))
+  )
     return { ...base, category: "awaiting_human" };
+  if (isParentAgent(m))
+    return { ...base, category: "in_progress", ai_handling: true };
+  if (base.stop_reason) return { ...base, category: "stopped" };
   if (f.running || f.waitingCi || status === "verifying")
-    return f.progress ?? { ...base, category: "in_progress" };
+    return { ...base, category: "in_progress" };
+  if (priority === "P4") return { ...base, ai_blocked: true };
   if (status === "unclassified" || status === "classified")
     return { ...base, planning: true };
+  if (base.queued_reason) return { ...base, category: "queued" };
   return { ...base, category: "in_progress" };
 }
 
@@ -508,9 +519,14 @@ export function statusOf(w: MockWorkspace): StatusResponse {
           .filter((o) => o.state === "pending")
           .map((o) => ({ ...o, ...waitOf(m.flags.waitHours) })),
       ),
-      slots: items.flatMap((m) =>
-        m.flags.slot ? [{ ...m.flags.slot, ...waitOf(m.flags.waitHours) }] : [],
-      ),
+      slots: [
+        ...items.flatMap((m) =>
+          m.flags.slot
+            ? [{ ...m.flags.slot, ...waitOf(m.flags.waitHours) }]
+            : [],
+        ),
+        ...(w.unlinkedSlots ?? []),
+      ],
       triage: items.flatMap((m) =>
         m.flags.triage
           ? [
@@ -542,6 +558,32 @@ export function seedParentDirect(): Record<string, MockWorkspace> {
   const m = ws.alpha?.items.find((i) => i.c.id === "C-8");
   if (!m) throw new Error("seed に C-8 が無い");
   for (const h of m.holds) h.kind = HOLD_KIND_PARENT_DIRECT;
+  return ws;
+}
+
+// 仕事の状態とあなた待ちの集合比較専用。既定の待ち件数を変えない。
+export function seedWorkSlots(): Record<string, MockWorkspace> {
+  const ws = seed();
+  const alpha = ws.alpha;
+  const linked = alpha?.items.find((m) => m.c.id === "C-26");
+  if (!alpha || !linked) throw new Error("seed に C-26 が無い");
+  // この課題はスロットの片付けだけを待つ。ほかに判断待ちの行は無い。
+  linked.flags.slot = {
+    slot_id: "SL-1",
+    repo: "example/app",
+    path: "/mock/slot-1",
+    run_id: "R-26",
+  };
+  alpha.unlinkedSlots = [
+    {
+      slot_id: "SL-2",
+      repo: "example/app",
+      path: "/mock/slot-2",
+      run_id: null,
+      stalled: false,
+      wait_started_at: null,
+    },
+  ];
   return ws;
 }
 
