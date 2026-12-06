@@ -253,6 +253,14 @@ func runsHandler(fleet *Fleet) http.HandlerFunc {
 			opt.ChallengeID = &v
 		}
 		opt.OpenOnly = r.URL.Query().Get("open") == "true"
+		if v := r.URL.Query().Get("since"); v != "" {
+			since, err := time.Parse(time.RFC3339, v)
+			if err != nil {
+				writeCoreError(w, fmt.Errorf("%w: since must be an RFC3339 timestamp", core.ErrValidation))
+				return
+			}
+			opt.Since = &since
+		}
 		// 束ねた確認の中身（課題の詳細の observation_groups の 1 要素を開く）。observed_first・observed_last の両方が要る。
 		if q := r.URL.Query(); q.Get("observed_first") != "" || q.Get("observed_last") != "" {
 			g := core.RunObservationRange{FirstRunID: q.Get("observed_first"), LastRunID: q.Get("observed_last")}

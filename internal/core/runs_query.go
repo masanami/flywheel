@@ -59,6 +59,8 @@ type RunListOptions struct {
 	ChallengeID *string
 	// OpenOnly が true なら、終了していない run だけに絞る。
 	OpenOnly bool
+	// Since が非nilなら、その時刻より後に始まった run だけに絞る（ちょうど同じ時刻は含めない）。
+	Since *time.Time
 	// Limit が正なら、新しい方から最大その件数だけ返す（`show` の runs は 100 件。
 	// 0 以下は件数を絞らない）。
 	Limit int
@@ -139,6 +141,11 @@ func listRunsTx(ctx context.Context, tx *sql.Tx, opt RunListOptions, cid *int64)
 	}
 	if opt.OpenOnly {
 		conds = append(conds, "result IS NULL")
+	}
+	if opt.Since != nil {
+		// 保存形（UTC・ミリ秒固定）は文字列の大小が時刻の前後と一致する。ミリ秒より細かい端数の切り捨ては結果を変えない。
+		conds = append(conds, "started_at > ?")
+		args = append(args, formatTimestamp(*opt.Since))
 	}
 	if opt.ExcludeObservationUnchanged {
 		conds = append(conds, "observation_unchanged = 0")

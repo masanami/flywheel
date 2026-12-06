@@ -95,6 +95,21 @@ func browseWorkspace(t *testing.T) string {
 	return ws
 }
 
+// runs の since は、その時刻より後に始まった run だけを返す。
+func TestBrowseAPI_RunsSince(t *testing.T) {
+	ws := browseWorkspace(t) // run は 2026-10-02T00:00:00.000Z に始まった 1 件
+	_, port := startFleetServer(t, core.FleetWorkspace{Name: "w", Path: ws})
+	for since, want := range map[string]int{"2026-10-01T23:59:59.999Z": 1, "2026-10-02T00:00:00.000Z": 0} {
+		code, body := apiGet(t, port, "/api/v1/workspaces/w/runs?since="+since)
+		var doc struct {
+			Runs []map[string]any `json:"runs"`
+		}
+		if err := json.Unmarshal([]byte(body), &doc); err != nil || code != 200 || len(doc.Runs) != want {
+			t.Errorf("since=%s = %d %s (err %v), want %d runs", since, code, body, err, want)
+		}
+	}
+}
+
 // 課題に付けた目標は、一覧（各課題の goals）と詳細（goals）の API で読める。目標の無い課題は空の配列。取り下げた目標のつながりも読める。
 func TestBrowseAPI_ChallengeGoals(t *testing.T) {
 	ws := browseWorkspace(t)
@@ -209,6 +224,7 @@ func TestBrowseAPI_Errors(t *testing.T) {
 		// 束ねた確認の中身を引く問い合わせは、課題・束の両端が要る。契約の実行の識別は整数。
 		{"/api/v1/workspaces/w/runs?observed_first=R-1&observed_last=R-2", 400, "validation_failed"},
 		{"/api/v1/workspaces/w/runs?challenge=C-1&observed_first=R-1&observed_last=R-2&contract_run=x", 400, "validation_failed"},
+		{"/api/v1/workspaces/w/runs?since=yesterday", 400, "validation_failed"},
 	}
 	for _, c := range cases {
 		code, body := apiGet(t, port, c.path)

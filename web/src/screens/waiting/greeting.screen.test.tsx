@@ -34,6 +34,11 @@ const stamp = (hoursAgo: number, keys: string[]) =>
     JSON.stringify({ at: NOW.getTime() - hoursAgo * 3600_000, keys }),
   );
 
+// 7 時間前に開いた後の要約は、その時刻より後に始まった実行だけを問い合わせる（絞るのは API 側）。
+const RUNS_SINCE_LAST_OPENED = `/api/v1/workspaces/alpha/runs?since=${encodeURIComponent(
+  new Date(NOW.getTime() - 7 * 3600_000).toISOString(),
+)}`;
+
 async function open(extra: Record<string, unknown> = {}) {
   window.location.hash = "#/a/alpha/waiting";
   installFakes({
@@ -69,15 +74,11 @@ async function open(extra: Record<string, unknown> = {}) {
         },
       ],
     },
-    "/api/v1/workspaces/alpha/runs": {
+    [RUNS_SINCE_LAST_OPENED]: {
       runs: [
         {
           started_at: new Date(NOW.getTime() - 3600_000).toISOString(),
           cost_usd: 1.25,
-        },
-        {
-          started_at: new Date(NOW.getTime() - 99 * 3600_000).toISOString(),
-          cost_usd: 50,
         },
       ],
     },
