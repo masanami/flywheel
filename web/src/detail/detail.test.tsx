@@ -1847,3 +1847,14 @@ it("計画の問いへの回答が記録され課題の版が進むと、詳細�
     expect(q(root).queryByTestId("detail-issues")).toBeNull(),
   );
 });
+
+it("回答済みの計画の問いを「決めた問いと回答」に出す（未回答の問いは出さない）", async () => {
+  const { root } = await open(structuredDetail());
+  await q(root).findByText("新しい問い");
+  const answers = q(root).getByTestId("detail-answers");
+  expect(answers).toHaveTextContent("記録済みの問い");
+  expect(answers).toHaveTextContent("回答済み案");
+  expect(answers).toHaveTextContent("推奨どおり");
+  expect(answers).not.toHaveTextContent("新しい問い");
+  expect(answers).not.toHaveTextContent("古い問い");
+});

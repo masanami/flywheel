@@ -1,4 +1,4 @@
-import type { Hold, ShowCardResponse } from "../api/types.gen.ts";
+import type { Hold, PlanQuestion, ShowCardResponse } from "../api/types.gen.ts";
 import { ClampedText } from "../parts/ClampedText.tsx";
 import { NonGoalsView, PairsView } from "../parts/StagesDetail.tsx";
 import {
@@ -31,6 +31,24 @@ function Answer({ hold }: { hold: Hold }) {
           <time dateTime={hold.answered_at}>{shortTime(hold.answered_at)}</time>
         )}
       </small>
+    </li>
+  );
+}
+
+function PlanAnswer({ q }: { q: PlanQuestion }) {
+  const a = q.answer;
+  const text = a?.text?.trim() || a?.label?.trim() || "";
+  return (
+    <li data-testid="detail-plan-answer">
+      <div>
+        <ClampedText text={q.question} />
+      </div>
+      {text && (
+        <div>
+          <ClampedText text={text} />
+        </div>
+      )}
+      {a?.recommended && <small>推奨どおり</small>}
     </li>
   );
 }
@@ -69,6 +87,11 @@ export function DetailStages({ show }: { show: ShowCardResponse }) {
     );
   const latest = answered[0];
   const older = answered.slice(1);
+  // 計画の問いへの回答（詳細の API の plans[].topics。最新版の回答済みの問い）。
+  const latestPlan = [...show.plans].sort((a, b) => b.version - a.version)[0];
+  const planAnswered = (latestPlan?.topics ?? [])
+    .flatMap((t) => t.questions)
+    .filter((q) => q.answer !== null);
   const standaloneDecision =
     decision && !answered.some((h) => h.answer?.trim() === decision);
   return (
@@ -98,13 +121,20 @@ export function DetailStages({ show }: { show: ShowCardResponse }) {
       ) : null}
       {nonGoals.length > 0 && <NonGoalsView nonGoals={nonGoals} detail />}
       <PlanIssues show={show} legacyIssues={issues} />
-      {latest || standaloneDecision ? (
+      {latest || standaloneDecision || planAnswered.length > 0 ? (
         <section
           className="detail-section"
           aria-label={ANSWERS_HEADING}
           data-testid="detail-answers"
         >
           <h3>{ANSWERS_HEADING}</h3>
+          {planAnswered.length > 0 && (
+            <ol className="detail-answers">
+              {planAnswered.map((q) => (
+                <PlanAnswer key={q.number} q={q} />
+              ))}
+            </ol>
+          )}
           {latest && (
             <ol className="detail-answers">
               <Answer hold={latest} />
