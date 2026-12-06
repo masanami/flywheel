@@ -1,0 +1,45 @@
+/* 設定の画面の見た目。表示だけの画面なので、表と見出しと注記だけを持つ。 */
+.settings-screen .settings-lead {
+  color: var(--board-muted-fg);
+}
+.settings-screen .settings-guide {
+  margin: 8px 0 16px;
+  padding: 8px 12px;
+  background: var(--board-column-bg);
+  border-left: 3px solid var(--board-link);
+}
+.settings-screen .settings-guide small {
+  display: block;
+  color: var(--board-muted-fg);
+}
+.settings-screen .settings-sec {
+  margin: 16px 0;
+}
+.settings-screen .settings-hint {
+  color: var(--board-muted-fg);
+  font-size: 12px;
+}
+.settings-screen .settings-kv {
+  border-collapse: collapse;
+}
+.settings-screen .settings-kv th,
+.settings-screen .settings-kv td {
+  text-align: left;
+  padding: 4px 16px 4px 0;
+  font-weight: normal;
+  vertical-align: top;
+}
+.settings-screen .settings-kv th {
+  color: var(--board-fg);
+  font-weight: 600;
+}
+.settings-screen .settings-default {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 6px;
+  font-size: 11px;
+  color: var(--board-muted-fg);
+  background: var(--board-chip-bg);
+  border-radius: 8px;
+  border: 1px solid var(--board-border);
+}

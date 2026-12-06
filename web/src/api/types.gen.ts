@@ -1169,6 +1169,35 @@ export interface FollowupListResponse {
   followups: Followup[];
 }
 
+export interface SettingsResponse {
+  auto_cycle: SettingsAutoCycle;
+  cycle_budget: SettingsAmount;
+  max_run_budget: SettingsAmount;
+  repos: SettingsRepo[];
+  size_budgets: SettingsSizeBudget[];
+}
+
+export interface SettingsAutoCycle {
+  default: boolean;
+  enabled: boolean;
+}
+
+export interface SettingsAmount {
+  default: boolean;
+  usd: number;
+}
+
+export interface SettingsRepo {
+  name: string;
+  role: string;
+}
+
+export interface SettingsSizeBudget {
+  impl: SettingsAmount;
+  review: SettingsAmount;
+  size: string;
+}
+
 export interface ChatResponse {
   cost_unknown?: boolean;
   cost_usd: number;

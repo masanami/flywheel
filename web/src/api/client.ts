@@ -30,6 +30,7 @@ import type {
   RunObservationGroup,
   RunReportResponse,
   RunsResponse,
+  SettingsResponse,
   ShowCardResponse,
   StatusResponse,
   TreeResponse,
@@ -123,6 +124,8 @@ export interface ReadApi {
   questions(): Promise<QuestionsResponse>;
   // 起きたことの知らせ（新しい順に、直近の 20 件まで）。
   notices(name: string): Promise<NoticesResponse>;
+  // いま効いている設定（表示だけ。書く口は無い）。
+  settings(name: string): Promise<SettingsResponse>;
 }
 
 // 承認の応答は、承認後の課題（ShowCardResponse）に、サイクルを始めたかの結果 cycle を足した形。
@@ -244,6 +247,7 @@ const readApi: ReadApi = {
   needsHuman: () => get<NeedsHumanResponse>("/api/v1/needs-human"),
   questions: () => get<QuestionsResponse>("/api/v1/questions"),
   notices: (name) => get<NoticesResponse>(`${ws(name)}/notices`),
+  settings: (name) => get<SettingsResponse>(`${ws(name)}/settings`),
 };
 
 const approvalApi: ApprovalApi = {
@@ -342,6 +346,7 @@ export const api: ApiClient = {
   needsHuman: () => impl.needsHuman(),
   questions: () => impl.questions(),
   notices: (n) => impl.notices(n),
+  settings: (n) => impl.settings(n),
   approvalSummary: (n, id) => impl.approvalSummary(n, id),
   approve: (n, id, v, h) => impl.approve(n, id, v, h),
   startCycle: (n) => impl.startCycle(n),

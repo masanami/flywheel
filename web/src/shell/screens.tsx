@@ -3,6 +3,7 @@ import { ChallengesScreen } from "../challenges/ChallengesScreen.tsx";
 import { CYCLE_STATES, type CycleState } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { NowScreen } from "../now/NowScreen.tsx";
+import { SettingsScreen } from "../screens/settings/SettingsScreen.tsx";
 import { CYCLE_STATE_LABELS } from "../screens/shell/words.ts";
 import { type AgentScreen, type Route, hrefOf } from "./route.ts";
 
@@ -14,7 +15,7 @@ export type ScreenProps = {
 
 export const EMPTY_SCREEN_TEXT = "当面は右の対話の欄で伝えてください。";
 
-// 中身がまだ無い画面（目標と優先度・設定）。
+// 中身がまだ無い画面（目標と優先度）。
 function EmptyScreen({ title }: { title: string }) {
   return (
     <section aria-labelledby="screen-title">
@@ -87,6 +88,8 @@ export const NEW_SCREENS: Record<
     <ChallengesScreen key={agentName} live={live} agentName={agentName} />
   ),
   goals: () => <EmptyScreen title="目標と優先度" />,
-  settings: () => <EmptyScreen title="設定" />,
+  settings: ({ live, agentName }) => (
+    <SettingsScreen key={agentName} live={live} agentName={agentName} />
+  ),
   other: OtherScreen,
 };
