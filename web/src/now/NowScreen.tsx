@@ -2,7 +2,11 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { NoticeItem } from "../NoticeItem.tsx";
 import { api } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
-import type { IngestableItem, Question } from "../api/types.gen.ts";
+import type {
+  IngestableItem,
+  Question,
+  ReleaseOnlyStart,
+} from "../api/types.gen.ts";
 import { type Guide, guidesForContext } from "../guidance.ts";
 import { LOADING_TEXT, RELOAD_TEXT } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
@@ -17,6 +21,7 @@ import {
 import { IssueLifecycleView } from "../parts/IssueLifecycleView.tsx";
 import { safeHref } from "../safeHref.ts";
 import { CycleWorkPart } from "../shell/CycleWorkPart.tsx";
+import { ReleaseOnlyLine } from "../shell/ReleaseOnlyLine.tsx";
 import { hrefOf } from "../shell/route.ts";
 import {
   NO_WAITING_TEXT,
@@ -497,6 +502,7 @@ function IngestList({
   const [done, setDone] = useState<{
     created: { id: string; title: string }[];
     cycle: string;
+    releaseOnly?: ReleaseOnlyStart | null;
   } | null>(null);
 
   // 一覧が読み直されて無くなった行の選択は外す。
@@ -528,6 +534,7 @@ function IngestList({
           title: titleByKey.get(g.external_key) ?? "",
         })),
         cycle: res.cycle.started ? "started" : res.cycle.reason,
+        releaseOnly: res.cycle.release_only,
       });
       setSelected(new Set());
       onIngested();
@@ -649,6 +656,7 @@ function IngestList({
           ) : done.cycle === "already_running" ? (
             <p className="now-hint">{INGEST_CYCLE_RUNNING_TEXT}</p>
           ) : null}
+          <ReleaseOnlyLine release={done.releaseOnly} />
         </div>
       ) : null}
     </>

@@ -62,7 +62,7 @@ type Server struct {
 // 作る。許可する Host と Origin は、ln が実際に bind したポートから導く。ストアは
 // 要求ごとに開く・判定し直す（開けないワークスペースがあっても作れる）。
 func New(ln net.Listener, workspaces []core.FleetWorkspace) *Server {
-	return newServerWithLauncher(ln, workspaces, eventsConfig{}, StartCycle)
+	return newServerWithLauncher(ln, workspaces, eventsConfig{startRelease: StartRelease}, StartCycle)
 }
 
 // newServer は SSE の時間の設定を渡せる版（テストが間隔を短くする）。サイクルの起動は常に失敗させ、

@@ -50,6 +50,14 @@ func runOpAdd(a Args) (any, error) {
 // config_not_found、無くした項目が残っていれば config_invalid）→ 周の開始（trigger "op exec"。
 // 排他ロックは取らない）→ ExecuteReleases → EndCycle。
 func runOpExec(a Args) (any, error) {
+	// 引数の組の検査は、宣言を読む前に済ませる（入力規則の違反が宣言の有無で別の終了コードにならないように）。
+	challenge, hasChallenge := a.Values["challenge"]
+	if hasChallenge && strings.TrimSpace(challenge) == "" {
+		return nil, NewError(CodeUsageError, "--challenge に課題の ID がありません")
+	}
+	if hasChallenge && len(a.Positional) > 0 {
+		return nil, NewError(CodeUsageError, "--challenge と <OP-ID> は同時に指定できません")
+	}
 	ctx := context.Background()
 	ws := a.Store.Workspace()
 
@@ -83,9 +91,10 @@ func runOpExec(a Args) (any, error) {
 		Connectors: conn,
 		Agent:      decl,
 		// 契約のコマンド（status・resume）の起動。claude は起動しない。
-		Contract: launcher,
-		Trigger:  core.ReleaseExecTriggerOpExec,
-		CycleID:  cyc.ID,
+		Contract:    launcher,
+		Trigger:     core.ReleaseExecTriggerOpExec,
+		CycleID:     cyc.ID,
+		ChallengeID: challenge,
 	})
 
 	endResult := core.CycleResultCompleted

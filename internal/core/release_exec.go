@@ -67,6 +67,10 @@ type ReleaseExecOptions struct {
 	CycleID string
 	// cycleID は ExecuteReleases が CycleID を解釈した内部整数 ID。
 	cycleID *int64
+	// ChallengeID（"C-<n>"）が空でなければ、ids を指定しない呼び出しでも、その課題の承認済みで未実行の release だけを実行し、
+	// 承認待ちの release の片付けはしない（他の課題の release を閉じたり、課題を戻したりしない）。ids と同時の指定は ErrValidation、
+	// 形式不正・存在しない課題は ErrNotFound。
+	ChallengeID string
 	// Trigger は作業ログの契機（ReleaseExecTrigger*）。空なら ReleaseExecTriggerOpExec。
 	Trigger string
 	// Now は現在時刻。nil ならストアの時計（テストから与えられる）。
@@ -148,10 +152,20 @@ type ReleaseExecResult struct {
 
 // ListExecutableReleases は状態が approved の release の ID を、ID の昇順に返す。
 func (s *Store) ListExecutableReleases(ctx context.Context) ([]string, error) {
+	return s.listExecutableReleases(ctx, nil)
+}
+
+// listExecutableReleases は ListExecutableReleases の本体。challengeID が nil でなければ、その課題の release だけに絞る。
+func (s *Store) listExecutableReleases(ctx context.Context, challengeID *int64) ([]string, error) {
 	var out []string
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx,
-			`SELECT id FROM operation WHERE kind = 'release' AND state = ?`+cycleScopeWhere(ctx, "challenge_id")+` ORDER BY id ASC`, string(OperationStateApproved))
+		q := `SELECT id FROM operation WHERE kind = 'release' AND state = ?` + cycleScopeWhere(ctx, "challenge_id")
+		args := []any{string(OperationStateApproved)}
+		if challengeID != nil {
+			q += ` AND challenge_id = ?`
+			args = append(args, *challengeID)
+		}
+		rows, err := tx.QueryContext(ctx, q+` ORDER BY id ASC`, args...)
 		if err != nil {
 			return err
 		}
@@ -192,10 +206,35 @@ func (s *Store) ExecuteReleases(ctx context.Context, ids []string, opts ReleaseE
 		opts.cycleID = &n
 	}
 
-	// ids を指定しない呼び出し（周の release の段・`op exec` の ID なし）だけ、承認待ちの release の片付けも行う。
-	sweepPending := len(ids) == 0
+	// ids も課題も指定しない呼び出し（周の release の段・`op exec` の指定なし）だけ、承認待ちの release の片付けも行う。
+	sweepPending := len(ids) == 0 && opts.ChallengeID == ""
 	var opIDs []int64
-	if len(ids) == 0 {
+	if opts.ChallengeID != "" {
+		if len(ids) > 0 {
+			return nil, ErrValidation
+		}
+		cid, ok := parseChallengeID(opts.ChallengeID)
+		if !ok {
+			return nil, ErrNotFound
+		}
+		if err := s.db.Read(ctx, func(tx *sql.Tx) error {
+			var n int
+			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM challenge WHERE id = ?`, cid).Scan(&n); err != nil {
+				return err
+			}
+			if n == 0 {
+				return ErrNotFound
+			}
+			return nil
+		}); err != nil {
+			return nil, classifyReadWriteErr(err)
+		}
+		listed, err := s.listExecutableReleases(ctx, &cid)
+		if err != nil {
+			return nil, err
+		}
+		ids = listed
+	} else if len(ids) == 0 {
 		listed, err := s.ListExecutableReleases(ctx)
 		if err != nil {
 			return nil, err

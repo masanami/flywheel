@@ -566,6 +566,8 @@ var runLevelUsageErrorCases = [][]string{
 	{"serve", "--port", "abc"},                                     // --port が 0〜65535 の整数でない（bind する前に拒否する）
 	{"serve", "--port", "0", "--fleet", "/nonexistent/fleet.json"}, // --fleet と --workspace の同時指定（この列挙は --workspace を足して呼ぶ）
 	{"edit", "C-1"},                                                           // 変更する項目が 1 つも無い
+	{"op", "exec", "--challenge", ""},                                         // --challenge の値が空（空白だけも同じ）
+	{"op", "exec", "OP-1", "--challenge", "C-1"},                              // --challenge と <OP-ID> の同時指定
 	{"show", "OP-1", "--plan"},                                                // --plan は課題の ID だけで使える
 	{"followup", "done", "F-1", "F-1", "--note", "n"},                         // 同じ ID を 2 度指定した（drop も同じ関数。S2b）
 	{"followup", "list", "--status", "bogus"},                                 // --status が open・done・dropped・all のいずれでもない（S2b）

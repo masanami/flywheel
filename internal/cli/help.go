@@ -55,7 +55,7 @@ const usageText = `flywheel - flywheel の core を操作する CLI
   learn [<C-ID>]
   improve
   op add <C-ID> --kind <release|delete|external_send|other> --summary <s> [--ref <r>]
-  op exec [<OP-ID>]
+  op exec [<OP-ID> | --challenge <C-ID>]   （--challenge はその課題の承認済みの release だけを実行し、他の課題の承認待ちの release を片付けない）
   dep add <C-ID> <依存先の C-ID>...
   dep rm <C-ID> <依存先の C-ID>...
   bind <C-ID> <owner/repo#番号>   （取り込み元の Issue の無い課題を、open の GitHub Issue に紐づける。宣言の取り込み元のリポジトリだけ）
@@ -91,6 +91,8 @@ const usageText = `flywheel - flywheel の core を操作する CLI
 
 approve・reject・answer・budget・ingest <指定>・followup promote は、成立した後に、いま始められるものがあればサイクルを 1 回始める
 （--no-cycle か宣言の auto_cycle が偽なら始めない。結果は --json のキー cycle の started と reason）。
+approve は、宣言の auto_cycle が偽でも、承認した課題に承認済みで未実行の release があれば、サイクルは始めずにその課題の release だけを流す
+（取り込み・分類・計画・委譲は動かさず、他の課題にも触れない。--no-cycle なら流さない。結果は --json のキー cycle.release_only）。
 
 --relayed は、人間と会話しているエージェントが会話で受けた操作を記録する口（端末での確認は行わない。
 --session は会話の識別、--quote は発言の要旨で、どちらも必須）。

@@ -1150,6 +1150,13 @@ export interface CycleStarted {
 
 export interface CycleStart {
   reason: string;
+  release_only?: ReleaseOnlyStart | null;
+  started: boolean;
+}
+
+export interface ReleaseOnlyStart {
+  challenge_id: string;
+  error?: string;
   started: boolean;
 }
 
