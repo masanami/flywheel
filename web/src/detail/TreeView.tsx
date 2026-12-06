@@ -1,8 +1,6 @@
-import type { ShowCardResponse, TreeRelative } from "../api/types.gen.ts";
+import type { ShowCardResponse } from "../api/types.gen.ts";
 import {
   CHALLENGE_PROGRESS_LABELS,
-  DEPENDENCY_SATISFIED_LABEL,
-  DEPENDENCY_UNMET_LABEL,
   FOLLOWUP_SOURCE_LABELS,
   FOLLOWUP_STATUS_LABELS,
   OPERATION_KIND_LABELS,
@@ -16,36 +14,22 @@ import { TREE_HEADING } from "../screens/challenge/words.ts";
 import { hrefOf } from "../shell/route.ts";
 import { TaskTree } from "../tree/TaskTree.tsx";
 
-const challengeHref = (agentName: string, id: string) =>
-  hrefOf({ kind: "challenge", name: agentName, id, view: "tree" });
-
-// タスクのツリー・フォローアップ・関係する課題・不可逆操作。該当が無い区画は出さない。
+// タスクのツリー・フォローアップ・不可逆操作。該当が無い区画は出さない。
 export function TreeView({
   show,
   agentName,
-  titleOf,
 }: {
   show: ShowCardResponse;
   agentName: string;
-  // 課題の ID から題名を引く（この課題を前提にしている課題の題名。引けなければ ID を出す）。
-  titleOf: (id: string) => string | undefined;
 }) {
   const id = show.challenge.id;
-  const { tree, card, challenge } = show;
+  const { tree, card } = show;
   const hasTree =
     tree.tasks.length > 0 ||
     tree.tasks_total > 0 ||
     tree.uses_integration !== null ||
     tree.progress !== null;
-  if (
-    !hasTree &&
-    !show.followups.length &&
-    !tree.dependencies.length &&
-    !tree.parent &&
-    !tree.children.length &&
-    !challenge.dependents.length &&
-    !show.operations.length
-  )
+  if (!hasTree && !show.followups.length && !show.operations.length)
     return null;
   return (
     <div className="detail-tree" data-testid="detail-tree-view">
@@ -96,7 +80,6 @@ export function TreeView({
         </section>
       )}
       <Followups show={show} agentName={agentName} />
-      <Related show={show} agentName={agentName} titleOf={titleOf} />
       <Operations show={show} />
     </div>
   );
@@ -182,80 +165,6 @@ export function SourceChildren({ show }: { show: ShowCardResponse }) {
           );
         })}
       </ul>
-    </section>
-  );
-}
-
-function Related({
-  show,
-  agentName,
-  titleOf,
-}: {
-  show: ShowCardResponse;
-  agentName: string;
-  titleOf: (id: string) => string | undefined;
-}) {
-  const { dependencies, parent, children } = show.tree;
-  const dependents = show.challenge.dependents;
-  if (
-    dependencies.length === 0 &&
-    parent === null &&
-    children.length === 0 &&
-    dependents.length === 0
-  ) {
-    return null;
-  }
-  const rel = (r: TreeRelative) => (
-    <li key={r.challenge_id}>
-      <a href={challengeHref(agentName, r.challenge_id)}>{r.title}</a>{" "}
-      <span className="status-pill">{r.status_label}</span>
-    </li>
-  );
-  return (
-    <section aria-label="関係する課題" data-testid="detail-related">
-      <h3>関係する課題</h3>
-      {dependencies.length > 0 ? (
-        <div data-related="dependencies">
-          <h4>前提</h4>
-          <ul>
-            {dependencies.map((d) => (
-              <li key={d.challenge_id}>
-                <a href={challengeHref(agentName, d.challenge_id)}>{d.title}</a>{" "}
-                <span className="status-pill">{d.status_label}</span>{" "}
-                <span className={d.satisfied ? undefined : "dep-unmet"}>
-                  {d.satisfied
-                    ? DEPENDENCY_SATISFIED_LABEL
-                    : DEPENDENCY_UNMET_LABEL}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-      {dependents.length > 0 ? (
-        <div data-related="dependents">
-          <h4>この課題を前提にしている課題</h4>
-          <ul>
-            {dependents.map((d) => (
-              <li key={d}>
-                <a href={challengeHref(agentName, d)}>{titleOf(d) ?? d}</a>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-      {parent !== null ? (
-        <div data-related="parent">
-          <h4>親</h4>
-          <ul>{rel(parent)}</ul>
-        </div>
-      ) : null}
-      {children.length > 0 ? (
-        <div data-related="children">
-          <h4>子</h4>
-          <ul>{children.map(rel)}</ul>
-        </div>
-      ) : null}
     </section>
   );
 }
