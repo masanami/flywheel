@@ -1505,6 +1505,21 @@ export interface Notice {
   task_title: string | null;
 }
 
+export interface GoalListResponse {
+  goals: Goal[];
+}
+
+export interface Goal {
+  created_at: string;
+  due_date: string | null;
+  id: string;
+  statement: string;
+  status: string;
+  updated_at: string;
+  withdraw_reason: string | null;
+  withdrawn_at: string | null;
+}
+
 export const CARD_ACTION_CODES = [
   "approve_plan",
   "approve_completion",
