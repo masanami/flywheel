@@ -181,7 +181,7 @@ func TestLookup_CreateNotAvailableFromExistingStatus(t *testing.T) {
 	}
 }
 
-// TestTable_RowCount は、Table の物理行数が33（T1〜T22、うちT11が6遷移元〔人間対応待ちからの、保留を重ねる行を含む〕・T16が7遷移元に展開）であることを検証する。
+// TestTable_RowCount は、Table の物理行数が33（T1〜T22、うちT11が6遷移元〔対応待ちからの、保留を重ねる行を含む〕・T16が7遷移元に展開）であることを検証する。
 func TestTable_RowCount(t *testing.T) {
 	t.Parallel()
 	if len(Table) != 33 {
@@ -189,7 +189,7 @@ func TestTable_RowCount(t *testing.T) {
 	}
 }
 
-// 遷移表に、操作 flow_definition_unhold（遷移元は人間対応待ち）の行 T22 があり、本人確認の要らない制限つきの行で、保留に入る直前の状態へ戻る。
+// 遷移表に、操作 flow_definition_unhold（遷移元は対応待ち）の行 T22 があり、本人確認の要らない制限つきの行で、保留に入る直前の状態へ戻る。
 func TestTable_T22FlowDefinitionUnholdRow(t *testing.T) {
 	t.Parallel()
 	if _, ok := Lookup(StatusAwaitingHuman, OpFlowDefinitionUnhold); ok {
@@ -201,7 +201,7 @@ func TestTable_T22FlowDefinitionUnholdRow(t *testing.T) {
 	}
 }
 
-// AC-112: 遷移表に、操作 supervisor_resolve（遷移元は人間対応待ち）の行 T20 があり、本人確認の要らない制限つきの行である。
+// AC-112: 遷移表に、操作 supervisor_resolve（遷移元は対応待ち）の行 T20 があり、本人確認の要らない制限つきの行である。
 // 通常の操作（Lookup）には現れず、保留に入る直前の状態へ戻る（replan の手の先は人の作り直しの回答と同じ分類済）。
 func TestTable_T20SupervisorResolveRow(t *testing.T) {
 	t.Parallel()
@@ -281,8 +281,8 @@ func TestTransitionTargetResolve_PrecedingHold_RejectsInvalidPreceding(t *testin
 	}
 }
 
-// TestHoldEntrySources は、人間対応待ちへ遷移できる状態の集合
-// （T10・T11 の遷移元の和集合）が、未分類・分類済・計画承認待ち・着手中・検証中であることを検証する。
+// TestHoldEntrySources は、対応待ちへ遷移できる状態の集合
+// （T10・T11 の遷移元の和集合）が、未分類・分類済・計画の承認待ち・進行中・検証中であることを検証する。
 func TestHoldEntrySources(t *testing.T) {
 	t.Parallel()
 	got := HoldEntrySources(Table)
@@ -304,7 +304,7 @@ func TestHoldEntrySources(t *testing.T) {
 }
 
 // TestHoldEntrySources_ExcludesNoStatusFrom は、From が NoStatus（T1 相当）の行は
-// 人間対応待ちを固定遷移先に持っていても対象に含めないことを検証する
+// 対応待ちを固定遷移先に持っていても対象に含めないことを検証する
 // （fail-closed）。
 func TestHoldEntrySources_ExcludesNoStatusFrom(t *testing.T) {
 	t.Parallel()

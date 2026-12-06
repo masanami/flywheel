@@ -161,7 +161,7 @@ func (s *Store) createReleaseForPR(ctx context.Context, challengeID string, runI
 	return nil
 }
 
-// registerContractReleases は、課題が着手中なら rep の成果物の PR の release を作り、前の PR の release を置き換える。
+// registerContractReleases は、課題が進行中なら rep の成果物の PR の release を作り、前の PR の release を置き換える。
 // 検証中へ進める遷移の前に呼ぶ（作れなかったときに、release の無い検証中を作らない）。
 func (s *Store) registerContractReleases(ctx context.Context, rs *contractReleaseSource, rep *ContractRunReport) error {
 	if rs == nil || rs.Reconcile == nil {

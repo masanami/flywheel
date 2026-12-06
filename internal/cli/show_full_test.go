@@ -74,8 +74,8 @@ func TestRunShow_FullChallenge(t *testing.T) {
 		if c["id"] != id || c["title"] != "full" || c["description"] != fullDescription || c["done_criteria"] != fullDoneCriteria || c["urgency"] != "高" || c["priority"] != "P1" {
 			t.Errorf("challenge = %+v, want the human-entry fields and priority=P1", c)
 		}
-		if c["status"] != "in_progress" || c["status_label"] != "着手中" {
-			t.Errorf("status/status_label = %v/%v, want in_progress/着手中", c["status"], c["status_label"])
+		if c["status"] != "in_progress" || c["status_label"] != "進行中" {
+			t.Errorf("status/status_label = %v/%v, want in_progress/進行中", c["status"], c["status_label"])
 		}
 
 		// 計画: 全版が昇順で、各版の本文を持つ。

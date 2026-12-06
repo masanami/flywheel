@@ -11,7 +11,7 @@ import (
 	"github.com/masanami/flywheel/internal/core/coretest"
 )
 
-// #485: 完了の承認まで済んだ PR が本番反映でマージできなくなったときの立て直し。
+// #485: 完了確認まで済んだ PR が本番反映でマージできなくなったときの立て直し。
 // D＝検証の後に head が動いても、既定ブランチの取り込みだけで CI が通っていれば承認し直せる。
 // A＝それ以外の変更が入った・マージできない場合は、課題を完了から検証中へ戻して検証し直す。
 // 偽の gh（PATH の先頭）の応答だけで動かし、本物の GitHub は読まない。
@@ -125,7 +125,7 @@ func concatRoutes(rs ...[]fakeGHRoute) []fakeGHRoute {
 	return out
 }
 
-// --- D: 完了の承認 ---
+// --- D: 完了確認 ---
 
 func TestMergeIn_RelayedCompletionApprovesTheMovedHeadAndPrintsWhatCameIn(t *testing.T) {
 	parallelTools(t, false)
@@ -270,7 +270,7 @@ func TestMergeIn_MatchingHeadNeedsNoComparison(t *testing.T) {
 	}
 }
 
-// (d) 別の課題に付け直した release（op add で着手中でない課題に付けたもの）でも、同じ PR の検証の head と比べて同じ判定になる。
+// (d) 別の課題に付け直した release（op add で進行中でない課題に付けたもの）でも、同じ PR の検証の head と比べて同じ判定になる。
 func TestMergeIn_ReleaseAttachedToAnotherChallengeIsAssessedAgainstThePRsVerifiedHead(t *testing.T) {
 	parallelTools(t, false)
 	v, h := releaseHead(1, 0), releaseHead(1, 1)
@@ -317,7 +317,7 @@ func TestMergeIn_SingleOperationApprovalOfAMergeInHead(t *testing.T) {
 	}
 }
 
-// 課題が完了で、検証の後に取り込み以外の変更が入った release を承認しようとすると、承認せず、課題を着手中へ戻す。
+// 課題が完了で、検証の後に取り込み以外の変更が入った release を承認しようとすると、承認せず、課題を進行中へ戻す。
 func TestMergeIn_SingleApprovalOfAContentChangeOnADoneChallengeReopensTheChallenge(t *testing.T) {
 	parallelTools(t, false)
 	v, h := releaseHead(1, 0), releaseHead(1, 1)
@@ -492,7 +492,7 @@ func TestUndeterminable_SingleApprovalByAHumanIsAcceptedWithTheReason(t *testing
 	}
 }
 
-// 完了の承認と同時の承認は、判定できない release を外す（人が単独の承認で選ぶ）。
+// 完了確認と同時の承認は、判定できない release を外す（人が単独の承認で選ぶ）。
 func TestUndeterminable_CompletionApprovalStillExcludesIt(t *testing.T) {
 	parallelTools(t, false)
 	v, h := releaseHead(1, 0), releaseHead(1, 1)
@@ -665,7 +665,7 @@ func TestUndeterminable_ReopenFromTheChatPanelIsRefused(t *testing.T) {
 	}
 }
 
-// 欄からの完了の承認の中で、検証の後に中身が変わった release を見つけても、課題を検証中へ戻さない（欄は戻す書き込みを持たない）。
+// 欄からの完了確認の中で、検証の後に中身が変わった release を見つけても、課題を検証中へ戻さない（欄は戻す書き込みを持たない）。
 func TestMergeIn_ContentChangeFromTheChatPanelDoesNotReopenTheChallenge(t *testing.T) {
 	parallelTools(t, true)
 	v, h := releaseHead(1, 0), releaseHead(1, 1)

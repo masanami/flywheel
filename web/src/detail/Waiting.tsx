@@ -47,7 +47,7 @@ export function showsSpecDraftHold(show: ShowCardResponse): boolean {
 }
 
 // あなたを待っているもの。next_human_actions ごとに出す。
-// 計画の承認・完了の承認は、それぞれの承認の画面へのリンク（ボタンは承認の画面にある）。回答・予算の増額などはターミナルのコマンドの案内を出す（答える欄は置かない）。
+// 計画の承認・完了確認は、それぞれの承認の画面へのリンク（ボタンは承認の画面にある）。回答・予算の増額などはターミナルのコマンドの案内を出す（答える欄は置かない）。
 export function Waiting({
   show,
   agentName,
@@ -117,7 +117,7 @@ export function Waiting({
                   })}
                   data-testid="completion-approval-link"
                 >
-                  完了の承認の画面を開く
+                  完了確認の画面を開く
                 </a>
               </>
             ) : null}

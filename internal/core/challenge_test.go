@@ -396,7 +396,7 @@ func TestListChallenges_FiltersByStatus(t *testing.T) {
 func TestListChallenges_InvalidStatusIsValidationError(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
-	for _, status := range []string{"計画承認待ち（未分類 → … → 完了）", "レビュー待ち", "bogus"} {
+	for _, status := range []string{"計画の承認待ち（未分類 → … → 完了）", "レビュー待ち", "bogus"} {
 		_, err := s.ListChallenges(context.Background(), ListOptions{Status: strPtr(status)})
 		if !errors.Is(err, ErrValidation) {
 			t.Errorf("status=%q: err = %v, want ErrValidation", status, err)

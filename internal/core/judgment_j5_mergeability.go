@@ -5,7 +5,7 @@ package core
 //   - 取得した PR の mergeable・mergeable_state を J5 の区画「PR のマージ可否」へ書く
 //   - mergeable が null（GitHub が計算中）の PR は、J5 の起動の前に設定の回数だけ取り直す
 //   - コンフリクト（mergeable=false）の open な PR があれば、J5 の判定（met・uncertain・not_met）に関わらず core が
-//     コンフリクトによる差し戻しの not_met に置き換える（課題は着手中へ戻り、ブランチの更新が差し戻しの指摘つきの追従の委譲になる。人には問わない）。
+//     コンフリクトによる差し戻しの not_met に置き換える（課題は進行中へ戻り、ブランチの更新が差し戻しの指摘つきの追従の委譲になる。人には問わない）。
 //     置き換えた出力には元の判定（conflict_overridden_from）と J5 の元の出力（j5_output）を残し、差し戻しの
 //     上限と発生（verification_not_met）には数えない
 //   - なお不明（null）のまま met になった課題は、承認の要約に「マージ可否は未確認」を出す

@@ -57,7 +57,7 @@ func TestVerifyAutoJ5_ConflictingPR_SectionIsWrittenAndMetIsOverriddenAndTheChal
 	}
 }
 
-// コンフリクトの PR に J5 が uncertain を返しても、人への保留にせず着手中へ戻す（決定 2「人には聞かない」）。
+// コンフリクトの PR に J5 が uncertain を返しても、人への保留にせず進行中へ戻す（決定 2「人には聞かない」）。
 func TestVerifyAutoJ5_ConflictingPR_UncertainIsAlsoOverriddenWithoutAHold(t *testing.T) {
 	f := newJ5Fixture(t, "impl")
 	f.delegateToVerifying(t, "C-1")

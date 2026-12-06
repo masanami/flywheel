@@ -303,7 +303,7 @@ func TestTaskActivity_IdleTaskDuringPlanApprovalAwaitsHuman(t *testing.T) {
 }
 
 // 作り直しの計画を差し戻した後（課題は分類済みへ戻る）も、新しい版が残る間は前の版の動いていないタスクは続かない
-// （委譲は着手中の課題だけを進める）ので、再開待ちではなく人の判断待ち。
+// （委譲は進行中の課題だけを進める）ので、再開待ちではなく人の判断待ち。
 func TestTaskActivity_IdleTaskAfterReplanRejectedAwaitsHuman(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 2, 10, 0, 5, 0, time.UTC)

@@ -69,7 +69,7 @@ const hold = (p: Partial<Hold> = {}): Hold => ({
   answered_verification: null,
   closed_at: null,
   from_status: "in_progress",
-  from_status_label: "着手中",
+  from_status_label: "進行中",
   kind: "human",
   options: [],
   question: "どちらにしますか",
@@ -206,13 +206,13 @@ it("AC-113 #808: 課題の詳細を開いている間に、そのエージェン
 
 it("AC-223 #808: 課題の詳細の画面に、その課題の題名と status_label が出る", async () => {
   const { root } = await open(
-    show({ challenge: { status_label: "着手中（ラベル）" } }),
+    show({ challenge: { status_label: "進行中（ラベル）" } }),
   );
   expect(
     q(root).getByRole("heading", { name: "請求の集計を直す" }),
   ).toBeInTheDocument();
   expect(q(root).getByTestId("detail-status")).toHaveTextContent(
-    "着手中（ラベル）",
+    "進行中（ラベル）",
   );
 });
 
@@ -366,7 +366,7 @@ it("AC-234 #808: approve_completion がある課題の詳細に、完了承認�
   );
   const w = q(root).getByTestId("detail-waiting");
   expect(
-    within(w).getByRole("link", { name: "完了の承認の画面を開く" }),
+    within(w).getByRole("link", { name: "完了確認の画面を開く" }),
   ).toHaveAttribute("href", "#/a/alpha/challenges/C-1/approve-completion");
   expect(q(root).queryByTestId("approval-summary")).toBeNull();
   expect(requests.some((r) => r.url.endsWith("/approval"))).toBe(false);
@@ -631,7 +631,7 @@ it("AC-248 #808: 取り込み元の子が無い課題の詳細に、取り込み
   expect(q(root).queryByTestId("detail-source-children")).toBeNull();
 });
 
-const rel = (id: string, title: string, label = "着手中") => ({
+const rel = (id: string, title: string, label = "進行中") => ({
   challenge_id: id,
   status: "in_progress",
   status_label: label,
@@ -643,7 +643,7 @@ it("AC-249 #808: 前提の課題がある課題の詳細の、関係する課題
     show({
       tree: {
         dependencies: [
-          { ...rel("C-5", "ビルドの高速化", "着手中"), satisfied: false },
+          { ...rel("C-5", "ビルドの高速化", "進行中"), satisfied: false },
         ],
       },
     }),
@@ -651,7 +651,7 @@ it("AC-249 #808: 前提の課題がある課題の詳細の、関係する課題
   const r = q(root).getByTestId("detail-related");
   const link = within(r).getByRole("link", { name: "ビルドの高速化" });
   expect(link).toHaveAttribute("href", "#/a/alpha/challenges/C-5");
-  expect(within(r).getByText("着手中")).toBeInTheDocument();
+  expect(within(r).getByText("進行中")).toBeInTheDocument();
   expect(within(r).getByText("未解消")).toBeInTheDocument();
   expect(within(r).queryByText("未完了")).toBeNull();
 });
@@ -717,7 +717,7 @@ it("AC-254 #808: 不可逆操作がある課題の詳細に、その種類と状
   };
   const { root } = await open(show({ operations: [op] }));
   const o = q(root).getByTestId("detail-operations");
-  expect(o).toHaveTextContent("反映 / 承認待ち");
+  expect(o).toHaveTextContent("main マージ / 承認待ち");
   expect(o).not.toHaveTextContent("release");
   expect(o).not.toHaveTextContent("pending");
   expect(o).toHaveTextContent("本番へ反映する");
@@ -1042,7 +1042,7 @@ it("AC-107 #932: 課題の詳細のツリーの箱に、タスクの progress �
 });
 
 it.each([
-  ["reflecting", "反映中"],
+  ["reflecting", "main マージ中"],
   ["checking", "全体の確認中"],
 ])(
   "課題の詳細のタスクのツリーの見出しに、課題の progress（%s）の語「%s」が出る",
@@ -1087,7 +1087,7 @@ it("AC-127: 課題の詳細に、通したコンフリクトの解消の件数�
   const rows = q(box).getAllByTestId("conflict-fix");
   expect(rows[0]?.textContent).toContain("統合先（T-9）");
   expect(rows[0]?.textContent).toContain("runtime/internal/cli/ticket.go");
-  expect(rows[1]?.textContent).toContain("反映先");
+  expect(rows[1]?.textContent).toContain("マージ先");
 });
 
 it("AC-128: 通したコンフリクトの解消が 0 件なら、課題の詳細に区画を出さない", async () => {

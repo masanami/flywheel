@@ -1,4 +1,5 @@
 import type { CARD_ACTION_CODES, StatusNeedsHuman } from "../api/types.gen.ts";
+import { COMPLETION_CHECK_LABEL } from "../labels.ts";
 
 // あなたを待っているものの種類。表示の順もこの並び。後の画面（いま進められること・すべて）が共通に使う。
 export const NO_WAITING_TEXT = "あなたを待っているものはありません。";
@@ -17,7 +18,7 @@ export type WaitingKind = (typeof WAITING_KINDS)[number];
 
 export const WAITING_LABELS: Record<WaitingKind, string> = {
   plan_approval: "計画の承認",
-  completion_approval: "完了の承認",
+  completion_approval: COMPLETION_CHECK_LABEL,
   operation: "不可逆操作の承認",
   answer: "回答",
   discrepancy: "取り込み元の確認",

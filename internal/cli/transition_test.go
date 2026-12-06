@@ -102,7 +102,7 @@ func TestRunPlan_MissingFileIsUsageErrorAndUnreadableFileIsInternalError(t *test
 	requireErrorCode(t, []string{"plan", id, "--file", t.TempDir(), "--workspace", ws}, 2, CodeInternalError)
 }
 
-// AC-35: 計画承認待ちの課題に plan を再度行うと、計画の版が1増え、以前の版も show で読める。
+// AC-35: 計画の承認待ちの課題に plan を再度行うと、計画の版が1増え、以前の版も show で読める。
 func TestRunPlan_RerunBumpsPlanVersionAndShowHasBothVersions(t *testing.T) {
 	t.Parallel()
 	ws := initializedWorkspace(t)
@@ -313,7 +313,7 @@ var transitionCommandCases = []transitionCommandCase{
 	{"submit", func(_ *testing.T, id string) []string { return []string{"submit", id} }},
 	{"verify", func(_ *testing.T, id string) []string { return []string{"verify", id, "--result", "met"} }},
 	{"hold", func(_ *testing.T, id string) []string { return []string{"hold", id, "--question", "why?"} }},
-	// complete-direct（T17。#452）: 人間対応待ち以外の状態では invalid_transition／terminal_state（人間対応待ちは遷移表にある組）。
+	// complete-direct（T17。#452）: 対応待ち以外の状態では invalid_transition／terminal_state（対応待ちは遷移表にある組）。
 	{"completeDirect", func(_ *testing.T, id string) []string {
 		return []string{"complete-direct", id, "--artifact", "https://example.com/1"}
 	}},
@@ -327,10 +327,10 @@ var transitionCommandCases = []transitionCommandCase{
 	{"answerPlan", func(_ *testing.T, id string) []string { return []string{"answer", id, "--choice", "Q1=1"} }},
 	// withdraw（M4.5 S4）: 完了・取り下げの課題は core.PrepareWithdraw（①）が端末を開く前に terminal_state を返す。
 	{"withdraw", func(_ *testing.T, id string) []string { return []string{"withdraw", id, "--reason", "r"} }},
-	// approve --hold-release（T14。#13）: 計画承認待ちの課題への --hold-release は
+	// approve --hold-release（T14。#13）: 計画の承認待ちの課題への --hold-release は
 	// core.PrepareApproval が端末を開く前に usage_error を返す（runApproveChallenge）ため、
 	// この枠組みでも検証できる。ただし、この枠組みは invalid_transition／
-	// terminal_state だけを期待するため、計画承認待ち（usage_error＝終了コード2）は
+	// terminal_state だけを期待するため、計画の承認待ち（usage_error＝終了コード2）は
 	// wantExit/wantCode の決定ロジック側で特別扱いする
 	// （TestTransitionCommands_UndefinedStatusCombinationsAreRejected を参照）。
 	{"approveHoldRelease", func(_ *testing.T, id string) []string { return []string{"approve", id, "--hold-release"} }},
@@ -436,7 +436,7 @@ func TestTransitionCommands_UndefinedStatusCombinationsAreRejected(t *testing.T)
 				continue // 遷移表にある組は別のテストが検証する
 			}
 			if tc.name == "approveHoldRelease" && st == core.StatusAwaitingPlanApproval {
-				// 計画承認待ちへの --hold-release は usage_error（core の
+				// 計画の承認待ちへの --hold-release は usage_error（core の
 				// Lookup が判定する invalid_transition ではない。CLI の入力
 				// 規則）であり、この汎用枠組み（invalid_transition／
 				// terminal_state だけを期待し、計画行を用意しない）では
@@ -474,14 +474,14 @@ func TestTransitionCommands_UndefinedStatusCombinationsAreRejected(t *testing.T)
 	// 遷移表にある組（T2=1・T3/T4=2・T7=1・T8=1・T11=6・approve=2〈T5・T13〉・
 	// reject=2〈T6・T15〉・answer=1〈T12〉・approveHoldRelease=1〈T14〉・withdraw=7〈T16〉・
 	// completeDirect=1〈T17〉・answerPlan=1〈T19〉の計 26）と、
-	// この汎用枠組みでは検証できない1組（approveHoldRelease/計画承認待ち。
+	// この汎用枠組みでは検証できない1組（approveHoldRelease/計画の承認待ち。
 	// usage_error であり、専用テストが担う）を除いた 81 組を回したことを固定する。
 	if tested != 81 {
 		t.Fatalf("tested %d undefined (command, status) combinations, want 81", tested)
 	}
 }
 
-// --- AC-36 (CLI 経由): 着手中の同じ課題に submit と hold を並行実行すると直列化される ---
+// --- AC-36 (CLI 経由): 進行中の同じ課題に submit と hold を並行実行すると直列化される ---
 
 // このテストは CLI の入口（run）を 2 本同時に叩いた結果が「いずれかの直列化と
 // 一致し、失われた変更が無い」ことを見るスモークである。重なり（後発が先発の

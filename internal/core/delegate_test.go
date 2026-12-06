@@ -165,7 +165,7 @@ func briefSpec(mut func(m map[string]any)) string {
 	})
 }
 
-// newInProgress は着手中で承認済みの計画（版 1。spec 付き）を持つ課題を作る。spec が空なら
+// newInProgress は進行中で承認済みの計画（版 1。spec 付き）を持つ課題を作る。spec が空なら
 // 構造化した出力の無い計画（人が登録した計画）にする。
 func (f *delegateFixture) newInProgress(t *testing.T, title, priority, spec string) string {
 	t.Helper()
@@ -380,7 +380,7 @@ func TestRunDelegation_OmittedID_OnlyInProgressWithApprovedPlanAndNoActiveRun(t 
 			t.Fatal(err)
 		}
 	}
-	// 終了していない run を持つ着手中の課題。
+	// 終了していない run を持つ進行中の課題。
 	bn, _ := parseChallengeID(busy)
 	now := time.Now()
 	if err := f.s.db.Write(ctx, func(tx *sql.Tx) error {
@@ -751,7 +751,7 @@ func TestRunDelegation_RecordsResultCostAndReleasesSlot(t *testing.T) {
 	t.Parallel()
 	f := newDelegateFixture(t)
 	f.newInProgress(t, "t", "P1", planSpec(nil))
-	// 結末 blocked は保留（人間対応待ち）になる。
+	// 結末 blocked は保留（対応待ち）になる。
 	f.deleg.result.StructuredOutput = reportJSON(func(m map[string]any) { m["outcome"] = "blocked" })
 	var busyDuring string
 	f.deleg.onInvoke = func(DelegateLaunchInput) { busyDuring = f.slotStates(t)["slot1"] }

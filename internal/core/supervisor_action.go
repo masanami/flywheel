@@ -486,7 +486,7 @@ func countExecutedSupervisorHands(ctx context.Context, tx *sql.Tx, challengeID i
 }
 
 // executedSupervisorQuestions は課題で、スーパーバイザーが答えた子の問い（結果が executed の対処の記録の questions）を古い順に返す。
-// 完了の承認のときにオーナーへ見せる（無ければ空のスライス）。下書きの問いは入れない（記録の答えの一覧で見せる）。
+// 完了確認のときにオーナーへ見せる（無ければ空のスライス）。下書きの問いは入れない（記録の答えの一覧で見せる）。
 func executedSupervisorQuestions(ctx context.Context, tx *sql.Tx, challengeID int64) ([]SupervisorQuestion, error) {
 	actions, err := querySupervisorActions(ctx, tx, `WHERE challenge_id = ? AND result = ? AND stop_kind <> ? AND questions IS NOT NULL`,
 		challengeID, string(ActionExecuted), string(StopKindSpecQuestion))

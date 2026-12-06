@@ -511,7 +511,7 @@ func (s *Store) runAdvancePhases(ctx context.Context, in CycleRunInput, cycleID 
 		return phases, err
 	}
 
-	// 委譲（flywheel run と同じ処理。着手中で承認済みの計画を持つ課題が対象）。
+	// 委譲（flywheel run と同じ処理。進行中で承認済みの計画を持つ課題が対象）。
 	run := CyclePhaseResult{Phase: CyclePhaseRun, Skipped: advancePhaseSkipped(in, CyclePhaseRun)}
 	if in.ConnDecl != nil {
 		res, err := s.RunDelegation(ctx, DelegateInput{

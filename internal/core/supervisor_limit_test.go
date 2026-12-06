@@ -17,7 +17,7 @@ type limitCase struct {
 	cycID string
 }
 
-// newLimitCase は、着手中の課題 C-1 とタスク T-1 と周 Y-1 を持つストアを作る。
+// newLimitCase は、進行中の課題 C-1 とタスク T-1 と周 Y-1 を持つストアを作る。
 func newLimitCase(t *testing.T) *limitCase {
 	t.Helper()
 	f := newDelegateFixture(t)
@@ -33,7 +33,7 @@ func (c *limitCase) act(t *testing.T, kind StopKind, hand SupervisorHand, result
 	}
 }
 
-// hold は課題に保留を作り、問い・stop_kind・supervisor_state を返す（課題が着手中でなければ着手中へ戻してから）。
+// hold は課題に保留を作り、問い・stop_kind・supervisor_state を返す（課題が進行中でなければ進行中へ戻してから）。
 func (c *limitCase) hold(t *testing.T, kind StopKind, withTask bool) (question string, stop, state sql.NullString) {
 	t.Helper()
 	cid, _ := parseChallengeID(c.cid)
@@ -57,7 +57,7 @@ func (c *limitCase) hold(t *testing.T, kind StopKind, withTask bool) (question s
 	return
 }
 
-// release は保留を閉じて課題を着手中へ戻す（足場。answeredBy が空なら閉じた者は記録しない）。
+// release は保留を閉じて課題を進行中へ戻す（足場。answeredBy が空なら閉じた者は記録しない）。
 func (c *limitCase) release(t *testing.T, answeredBy string) {
 	t.Helper()
 	if err := c.s.db.Write(context.Background(), func(tx *sql.Tx) error {

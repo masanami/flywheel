@@ -22,7 +22,7 @@ func (f *delegateFixture) answer(t *testing.T, id, answer string, replan bool) (
 	return f.s.ExecuteAnswer(ctx, AnswerRequest{ChallengeID: id, ExpectedVersion: preview.Version, Answer: answer, Replan: replan}, att)
 }
 
-// questionHold は着手中の課題を委譲して問いの保留（成果物〔変更の提案・作業ブランチ〕・費用つき）にする。
+// questionHold は進行中の課題を委譲して問いの保留（成果物〔変更の提案・作業ブランチ〕・費用つき）にする。
 func (f *delegateFixture) questionHold(t *testing.T) string {
 	t.Helper()
 	id := f.newInProgress(t, "t", "P1", briefSpec(func(m map[string]any) { m["size"] = "S" }))
@@ -88,7 +88,7 @@ func TestAnswerReplan_WithoutTheMarkReturnsToThePrecedingStatus(t *testing.T) {
 	}
 }
 
-// 保留の直前の状態が着手中・検証中でなければ、印は成立せず、何も書かない。
+// 保留の直前の状態が進行中・検証中でなければ、印は成立せず、何も書かない。
 func TestAnswerReplan_RejectedWhenTheHoldWasNotRaisedFromWork(t *testing.T) {
 	t.Parallel()
 	f := newDelegateFixture(t)

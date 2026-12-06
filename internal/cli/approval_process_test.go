@@ -544,7 +544,7 @@ func assertOperationListing(t *testing.T, ptyOutput, prefix string, wantIDs, not
 	}
 }
 
-// --- D12: 完了の承認は未承認の release を同じトランザクションで一括承認する（#13） ---
+// --- D12: 完了確認は未承認の release を同じトランザクションで一括承認する（#13） ---
 
 func setUpChallengeAwaitingCompletionWithOperationsForCLI(t *testing.T, ws string) (id, release1, release2, del string) {
 	t.Helper()
@@ -566,7 +566,7 @@ func TestApprove_Success_CompletionApprovalAutoApprovesPendingReleasesButNotOthe
 	if code != 0 {
 		t.Fatalf("exit=%d, want 0 (stdout=%q stderr=%q pty=%q)", code, stdout, stderr, ptyOutput)
 	}
-	// AC「完了の承認は…同時に承認される release・同時には承認されない不可逆操作を表示する」。
+	// AC「完了確認は…同時に承認される release・同時には承認されない不可逆操作を表示する」。
 	for _, want := range []string{confirmPrompt(id), "it works"} {
 		if !strings.Contains(ptyOutput, want) {
 			t.Errorf("pty output = %q, want it to contain %q", ptyOutput, want)
@@ -614,7 +614,7 @@ func TestApprove_Success_CompletionApprovalAutoApprovesPendingReleasesButNotOthe
 		t.Errorf("release approvals = %d, want 2", releaseApprovals)
 	}
 
-	// AC-56: 作業ログには完了の承認と release ごとの承認が別々のエントリとして
+	// AC-56: 作業ログには完了確認と release ごとの承認が別々のエントリとして
 	// （それぞれ actor・経路・本人確認の方式つきで）残る。
 	log := runJSON(t, ws, "log", id)
 	var challengeApproveEntries, operationApproveEntries int
@@ -680,7 +680,7 @@ func TestApprove_Success_CompletionApprovalWithHoldRelease(t *testing.T) {
 	}
 }
 
-// AC-46（D12 の conflict の一方）: 完了の承認の要約表示後・確認の入力前に、
+// AC-46（D12 の conflict の一方）: 完了確認の要約表示後・確認の入力前に、
 // 別のプロセスが対象の release を approve <OP-ID> で先に承認すると、完了の
 // 承認は成立しない。
 func TestApprove_ConflictWhenReleaseApprovedStandaloneDuringCompletionApprovalWindow(t *testing.T) {
@@ -736,8 +736,8 @@ func TestApprove_ConflictWhenReleaseApprovedStandaloneDuringCompletionApprovalWi
 	}
 }
 
-// AC-46（D12 の conflict のもう一方）: 完了の承認の要約表示後・確認の入力前に、
-// 別のプロセスが op add で不可逆操作を足すと、完了の承認は成立しない。
+// AC-46（D12 の conflict のもう一方）: 完了確認の要約表示後・確認の入力前に、
+// 別のプロセスが op add で不可逆操作を足すと、完了確認は成立しない。
 func TestApprove_ConflictWhenOpAddHappensDuringCompletionApprovalWindow(t *testing.T) {
 	ws := initializedWorkspace(t)
 	id, _, _, _ := setUpChallengeAwaitingCompletionWithOperationsForCLI(t, ws)

@@ -99,7 +99,7 @@ func (out *j10Output) proposal() sliceSplitProposal {
 	return p
 }
 
-// applyJ10Split は証跡のファイルを書き、分けるかの保留で課題を人間対応待ちにして、記録を awaiting_owner にする。
+// applyJ10Split は証跡のファイルを書き、分けるかの保留で課題を対応待ちにして、記録を awaiting_owner にする。
 // ファイルは、写してよいことを確かめた書き込みの中で、ほかの行より先に書く。書けなければ書き込みを取り消し、作業ログだけを残す。
 func (s *Store) applyJ10Split(ctx context.Context, runDisplay string, runID, cid int64, id string, out *j10Output) (*string, error) {
 	p := out.proposal()

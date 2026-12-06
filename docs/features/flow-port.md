@@ -271,17 +271,17 @@ API（どれも `internal/view` に置き、`go generate ./internal/view` で画
 
 | 識別子 | 名前 | 識別子 | 名前 |
 |---|---|---|---|
-| `resolve` | 入力の確かめ | `publish` | PR の作成・更新 |
-| `integration` | 統合ブランチの用意 | `ci` | CI 待ち |
-| `analyze` | 分析 | `respond` | レビュー対応 |
-| `workspace` | 作業ツリーの用意 | `land` | 反映 |
-| `implement` | 実装 | `land-sync` | 反映前の取り込み |
-| `fix` | 直し | `land-sync-resolve` | 反映前のコンフリクトの解消 |
+| `resolve` | 入力の確かめ | `publish` | PR作成 |
+| `integration` | 統合ブランチの用意 | `ci` | CI |
+| `analyze` | 分析 | `respond` | 指摘対応 |
+| `workspace` | 作業ツリーの用意 | `land` | PR のマージ |
+| `implement` | 実装 | `land-sync` | PR のマージ前の取り込み |
+| `fix` | 修正 | `land-sync-resolve` | PR のマージ前のコンフリクトの解消 |
 | `commit` | コミット | `land-push` | 取り込みの push |
 | `sync` | 取り込み | `merge` | マージ |
 | `sync-resolve` | コンフリクトの解消 | `cleanup` | 片付け |
 | `e2e` | E2E テスト | `adopt` | 成果物の受け取り |
-| `quality` | 品質の検査 | `describe` | PR の説明 |
+| `quality` | 品質検査 | `describe` | PR の説明 |
 | `open` | PR を開く | `push` | push |
 | `retire` | 統合ブランチの片付け | `head-check` | 品質の根拠の確かめ |
 | `linux-ci` | Linux の CI 待ち | | |
@@ -679,7 +679,7 @@ Tom の flywheel のリポジトリ（`repos[]` の `flywheel`。いまは `conn
 
 ### 切り替える手順（S1・実装済み）
 
-1. **走っている委譲が 0 件であることを確かめる。** 着手中（`in_progress`）と検証中（`verifying`）の課題が 0 件（`flywheel list --status in_progress`・`flywheel list --status verifying`。`flywheel status` の一覧でも見る）で、反映の依頼も走っていない（`flywheel runs` と、各課題の `flywheel show` の委譲先の実行で、終わっていない実行が無い）こと。1 件でもあれば、終わるまで待つか、オーナーの判断で止めてから行う。サイクルは止めておく（切り替えの間に新しい委譲を始めない）。
+1. **走っている委譲が 0 件であることを確かめる。** 進行中（`in_progress`）と検証中（`verifying`）の課題が 0 件（`flywheel list --status in_progress`・`flywheel list --status verifying`。`flywheel status` の一覧でも見る）で、反映の依頼も走っていない（`flywheel runs` と、各課題の `flywheel show` の委譲先の実行で、終わっていない実行が無い）こと。1 件でもあれば、終わるまで待つか、オーナーの判断で止めてから行う。サイクルは止めておく（切り替えの間に新しい委譲を始めない）。
 2. **ストアを書き出しておく（入れ替える前の、古いバイナリで）。** `flywheel export --out <ファイル>` で書き出す。新しいバイナリでストアを開くと版 39 へ上がり、バイナリより新しいストアは古いバイナリで開けないので、戻すときのバックアップはこの時点でしか取れない。
 3. **バイナリを入れ替える。** この機能を含む版（`flywheel flow` を持つもの）をビルドし（`make build`。成果物は `build/flywheel`）、Tom が使っている `flywheel` の実行ファイルを置き換える。置き換えた後、`flywheel help` に `flow`（内部向け）が出ることを確かめる。
 4. **ストアの版を確かめる。** `flywheel version` の `schema_version`（このバイナリが扱える版）が 39 以上であること。この版のバイナリでストアを開くと、ストアは版 39（`contract_run_step` の表と `contract_run.flow` の列）へ上がる。
@@ -703,7 +703,7 @@ Tom の flywheel のリポジトリ（`repos[]` の `flywheel`。いまは `conn
     - モデルを差し替えたいときだけ、委譲先に `models`（フロー名 → 変数 → 値）を書く。S1 で移す 2 つのフローは変数を定義していないので、書くと始めるときの誤りになる（書かない）。S2 のバイナリでは `models` は書けない（設定の誤り）。
     - 反映の依頼の口は、宣言に書かなくても持つ。いまの `commands.reflect` の代わりは、`reflect_connector` を省くか `flow` の形の委譲先へ向ける。
     - `required_facts` は、いまの `harness-cli` と同じ値を写す（例は Tom のいまの値）。
-6. **宣言を確かめる。** 次のサイクルの前に `flywheel status` が `config_invalid` にならないこと。1 件目の委譲は、状態（着手中→検証中→完了確認待ち→完了）が `cli` の形と同じ順で進み、タスクの詳細の画面の「委譲先の実行」にフローの名前とステップの一覧が出ることを、オーナーが見る。
+6. **宣言を確かめる。** 次のサイクルの前に `flywheel status` が `config_invalid` にならないこと。1 件目の委譲は、状態（進行中→検証中→完了確認待ち→完了）が `cli` の形と同じ順で進み、タスクの詳細の画面の「委譲先の実行」にフローの名前とステップの一覧が出ることを、オーナーが見る。
 
 ### 戻す手順（S1・実装済み）
 
@@ -1035,7 +1035,7 @@ Tom の flywheel のリポジトリ（`repos[]` の `flywheel`。いまは `conn
 - [ ] `flow` の形の委譲は、スロットの行を使わない
 - [ ] `flow` の形の委譲で、作業している実行の数が同時に走らせる数の上限に達しているとき、次のタスクを始めない
 - [ ] `flow` の形の委譲先で、`required_facts` を満たさないレビュー待ちは、`cli` の形と同じに、受け取らない
-- [ ] `flow` の形の委譲先の、タスクが 1 件・統合先を使わない課題で、契約のコマンドに次の出力を順に返すと、課題の状態が 着手中 → 検証中 → 完了確認待ち → 完了 の順に変わる: 始める＝`running`／状態を読む＝`waiting` と `review` のレビュー待ち（PR の成果物と、`required_facts` を満たす `facts` つき）／完了の検証が「満たす」／完了と反映の承認の後の、続ける（`land` と通した中身）＝`running`／状態を読む＝`succeeded`（新しく足す core の通しの試験。契約のコマンドは、出力を返す偽の実行ファイルで受ける）
+- [ ] `flow` の形の委譲先の、タスクが 1 件・統合先を使わない課題で、契約のコマンドに次の出力を順に返すと、課題の状態が 進行中 → 検証中 → 完了確認待ち → 完了 の順に変わる: 始める＝`running`／状態を読む＝`waiting` と `review` のレビュー待ち（PR の成果物と、`required_facts` を満たす `facts` つき）／完了の検証が「満たす」／完了と反映の承認の後の、続ける（`land` と通した中身）＝`running`／状態を読む＝`succeeded`（新しく足す core の通しの試験。契約のコマンドは、出力を返す偽の実行ファイルで受ける）
 - [ ] 上の試験と同じ出力の並びを、`cli` の形の委譲先（同じ偽の実行ファイルを `commands` に書いた宣言）に返したときと、課題の状態の変わる順・承認の記録の件数・不可逆操作の状態が一致する
 - [ ] `flow` の形の委譲先の、統合先を使う課題（タスクが 2 件）で、タスクごとのレビュー待ちと、統合先を上げる反映の依頼（`reflect`）の出力を順に返すと、2 件のタスクが済みになった後に、反映の依頼のコマンドが 1 回だけ起動する
 

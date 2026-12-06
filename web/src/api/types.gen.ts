@@ -1699,9 +1699,9 @@ export const EXECUTION_RESULT_WORDS = [
 ] as const;
 
 export const CONDITIONS_AFTER_RELEASE_HEADINGS = [
-  "本番反映で満たされる見込みの条件（この操作では本番反映が承認されないため、満たされないまま残る）:",
-  "承認で本番反映されると満たされる条件:",
-  "承認済みの本番反映が走れば満たされる条件:",
+  "main マージで満たされる見込みの条件（この操作では main マージが承認されないため、満たされないまま残る）:",
+  "承認で main マージされると満たされる条件:",
+  "承認済みの main マージが走れば満たされる条件:",
 ] as const;
 
 export const CHAT_MESSAGE_STATE_CODES = [

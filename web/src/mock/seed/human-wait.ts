@@ -1,4 +1,4 @@
-// 偽のデータ（workspace alpha）のうち、人間対応待ちの課題。
+// 偽のデータ（workspace alpha）のうち、対応待ちの課題。
 //
 // 課題の種類（状態）ごとにファイルを分け、課題どうしの並びは seed()（../store.ts）の ALPHA_ORDER が決める。
 // 新しい課題はこのファイルに足し、ALPHA_ORDER へ id を足す。
@@ -44,7 +44,7 @@ export function alphaHumanWait(): MockChallenge[] {
           relay_session: null,
           replan: false,
           from_status: "in_progress",
-          from_status_label: "着手中",
+          from_status_label: "進行中",
           kind: "human",
           // 画面のボタンで答えられる選択肢（ボタンの回答の画面の通しの試験が使う）。
           check: "seed-h1",

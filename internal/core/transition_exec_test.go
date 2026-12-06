@@ -213,7 +213,7 @@ func TestPlanChallenge_FirstPlanBeforeHasNullPlanVersion(t *testing.T) {
 	}
 }
 
-// AC-35: 計画承認待ちの課題に plan を再度行うと、計画の版が1増え、以前の版も show で読める。
+// AC-35: 計画の承認待ちの課題に plan を再度行うと、計画の版が1増え、以前の版も show で読める。
 func TestPlanChallenge_RevisionBumpsPlanVersionAndKeepsPriorVersions(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
@@ -543,7 +543,7 @@ func TestHoldChallenge_WrongStateIsInvalidTransition(t *testing.T) {
 	}
 }
 
-// 計画承認待ちから入れるのは親が直接行う保留だけ。人の対応を待つ保留は拒否し、何も変えない。
+// 計画の承認待ちから入れるのは親が直接行う保留だけ。人の対応を待つ保留は拒否し、何も変えない。
 func TestHoldChallenge_PlanApprovalAcceptsOnlyParentDirect(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
@@ -673,7 +673,7 @@ func dispatchOperation(t *testing.T, s *Store, id string, op Operation) dispatch
 	case OpHold:
 		in := HoldInput{Question: "why?"}
 		if cur, gerr := s.GetChallenge(context.Background(), id); gerr == nil && cur.Status == StatusAwaitingPlanApproval {
-			in.Kind = string(HoldKindParentDirect) // 計画承認待ちから入れるのは親が直接行う保留だけ
+			in.Kind = string(HoldKindParentDirect) // 計画の承認待ちから入れるのは親が直接行う保留だけ
 		}
 		c, err := s.HoldChallenge(context.Background(), ChannelCLI, id, in)
 		return resultOf(c, err)
@@ -789,10 +789,10 @@ func insertUnansweredHold(t *testing.T, s *Store, challengeID int64, fromStatus 
 }
 
 // insertPlanRow は challengeID（内部整数 ID）に task_plan 行を 1 行だけ追加
-// する。AC-23 の列挙テストが T5・T6（計画承認待ちからの approve・reject）を
+// する。AC-23 の列挙テストが T5・T6（計画の承認待ちからの approve・reject）を
 // 検証するために使う（createAndAdvance は生 SQL で status を直接書き換える
 // だけで、計画行までは作らないため。PrepareApproval/PrepareRejection は
-// 計画承認待ちの課題に計画行が無いと fail-closed にエラーを返す＝
+// 計画の承認待ちの課題に計画行が無いと fail-closed にエラーを返す＝
 // self-review 指摘の修正）。
 func insertPlanRow(t *testing.T, s *Store, challengeID int64, version int, body string) {
 	t.Helper()
@@ -893,7 +893,7 @@ func TestDispatchTable_AC23_NonVerificationRowsTransitionToTarget(t *testing.T) 
 			setHoldKindForTest(t, s, cid, HoldKindParentDirect)
 		}
 
-		// T5・T6（計画承認待ちからの approve・reject）は PrepareApproval/
+		// T5・T6（計画の承認待ちからの approve・reject）は PrepareApproval/
 		// PrepareRejection が計画行を要求する（fail-closed。self-review 指摘:
 		// 計画行が無いまま承認が成立してしまう fail-open を塞いだ）ため、
 		// createAndAdvance とは別に計画行を用意する。
@@ -1018,8 +1018,8 @@ func TestDispatchTable_AC24_UndefinedCombinationsAreRejectedAndChangeNothing(t *
 			c := createAndAdvance(t, s, status)
 
 			// approve_hold_release（T14 以外の状態への呼び出し）は
-			// PrepareApproval を経由するため、計画承認待ちの状態では
-			// AC-23 と同じ理由（PrepareApproval が計画承認待ちに計画行を
+			// PrepareApproval を経由するため、計画の承認待ちの状態では
+			// AC-23 と同じ理由（PrepareApproval が計画の承認待ちに計画行を
 			// 要求する）で計画行を用意しておく必要がある（さもないと
 			// Lookup の判定に到達する前に「計画が無い」という別のエラーで
 			// 失敗し、この AC が検証したい invalid_transition の判定を
@@ -1056,7 +1056,7 @@ func TestDispatchTable_AC24_UndefinedCombinationsAreRejectedAndChangeNothing(t *
 	}
 }
 
-// --- AC-36: 着手中の同じ課題に submit と hold を並行実行すると直列化される ---
+// --- AC-36: 進行中の同じ課題に submit と hold を並行実行すると直列化される ---
 
 // concurrentOpResult は並行に実行した操作 1 件の結果。
 type concurrentOpResult struct {
@@ -1183,7 +1183,7 @@ func TestConcurrentSubmitAndHold_HoldFirst_SubmitBecomesInvalidTransition(t *tes
 
 // レビュー指摘・仕様への指摘の対象（ブリーフ§3.4）: submit が先勝ちすると、
 // T11 の遷移元に「検証中」が含まれるため、後発の hold は表の上では有効
-// （検証中→人間対応待ち）で成功する。AC-36 の文言「他方は invalid_transition」は
+// （検証中→対応待ち）で成功する。AC-36 の文言「他方は invalid_transition」は
 // この順では成り立たない。遷移表を正として、hold も成功し最終状態が
 // awaiting_human・hold.from_status=verifying になることを検証する。
 func TestConcurrentSubmitAndHold_SubmitFirst_HoldAlsoSucceedsBecauseVerifyingIsAValidHoldSource(t *testing.T) {

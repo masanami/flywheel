@@ -16,7 +16,7 @@ func (f *holdScopeFixture) holdScopeOf(t *testing.T) string {
 	return f.q(t, `SELECT COALESCE(scope, 'NULL') FROM hold ORDER BY id DESC LIMIT 1`)
 }
 
-// newHoldScopeLaunchFixture は、統合先を使う、tasks を持つ着手中の課題（委譲の段は回さない）。
+// newHoldScopeLaunchFixture は、統合先を使う、tasks を持つ進行中の課題（委譲の段は回さない）。
 func newHoldScopeLaunchFixture(t *testing.T, tasks ...multiTask) *holdScopeFixture {
 	t.Helper()
 	f := newMultiFixture(t, 3)
@@ -172,7 +172,7 @@ func TestHoldScope_AC3_NonIntegrationChallengeNeverGetsATaskScopedHold(t *testin
 	}
 }
 
-// タスク a を止める保留が立つと、課題の状態は人間対応待ちになる（AC-17）。
+// タスク a を止める保留が立つと、課題の状態は対応待ちになる（AC-17）。
 func TestHoldScope_AC17_TaskHoldPutsTheChallengeToAwaitingHuman(t *testing.T) {
 	t.Parallel()
 	f := newHoldScopeFixture(t)
@@ -293,7 +293,7 @@ func TestHoldScope_CycleWorkCountsTheProceedableTaskOfAHeldChallenge(t *testing.
 	}
 }
 
-// 起動できるタスクがすべて保留で外れたときは、起動しなかった理由を残す（人間対応待ちの分岐が、理由を落とさない）。
+// 起動できるタスクがすべて保留で外れたときは、起動しなかった理由を残す（対応待ちの分岐が、理由を落とさない）。
 func TestHoldScope_SelectLaunchTasksKeepsTheNotStartedReasonWhenAllTasksAreHeld(t *testing.T) {
 	t.Parallel()
 	f := newHoldScopeLaunchFixture(t, multiTask{key: "a"}, multiTask{key: "b", deps: []string{"a"}})

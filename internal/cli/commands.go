@@ -567,7 +567,7 @@ func defaultCommands() []Command {
 		},
 		{
 			// docs/features/m3-invoker-delegation.md §IF / API「CLI」（S2。#102）。
-			// `<C-ID>` は省略できる（着手中で承認済みの計画を持つ課題すべて）。
+			// `<C-ID>` は省略できる（進行中で承認済みの計画を持つ課題すべて）。
 			Path:          []string{"run"},
 			RequiresStore: true,
 			MinPositional: 0,
@@ -576,7 +576,7 @@ func defaultCommands() []Command {
 		},
 		{
 			// docs/features/m4.5-learning-and-self-improvement.md §IF / API（S3）。
-			// `<C-ID>` は省略できる（未分類の発生を持つ完了・人間対応待ちの課題すべて）。
+			// `<C-ID>` は省略できる（未分類の発生を持つ完了・対応待ちの課題すべて）。
 			Path:          []string{"learn"},
 			RequiresStore: true,
 			MinPositional: 0,

@@ -278,7 +278,7 @@ it("AC-266 #809: 「計画と承認」は plan・approve・approve_hold_release�
     [
       "計画を作った",
       "承認した",
-      "完了を承認した（反映は保留のまま）",
+      "完了を承認した（main マージは保留のまま）",
       "差し戻した",
       "不可逆操作を承認した",
     ].sort(),
@@ -351,7 +351,7 @@ it("#933: 不可逆操作の側の承認・差し戻しの行は出さず、課�
   await firstRow(root);
   expect(whatOf(root).sort()).toEqual([
     "不可逆操作を差し戻した（削除）",
-    "不可逆操作を承認した（反映）",
+    "不可逆操作を承認した（main マージ）",
   ]);
 });
 
@@ -388,9 +388,9 @@ it("#933: 対になる課題の側の行が無い不可逆操作の側の承認�
   await firstRow(root);
   expect(whatOf(root).sort()).toEqual(
     [
-      "不可逆操作を承認した（反映）",
+      "不可逆操作を承認した（main マージ）",
       "不可逆操作を差し戻した（削除）",
-      "不可逆操作を承認した（反映）",
+      "不可逆操作を承認した（main マージ）",
     ].sort(),
   );
 });
@@ -422,7 +422,10 @@ it("#933: 対になる課題の側の行が無い不可逆操作の側の承認�
   await firstRow(root);
   pick(root, "計画と承認");
   expect(whatOf(root).sort()).toEqual(
-    ["不可逆操作を承認した（反映）", "不可逆操作を差し戻した（削除）"].sort(),
+    [
+      "不可逆操作を承認した（main マージ）",
+      "不可逆操作を差し戻した（削除）",
+    ].sort(),
   );
 });
 
@@ -560,7 +563,11 @@ const ADDED_WORDS: [string, string, string][] = [
     "complete_direct",
     "オーケストレーターが直接行った作業を、完了として記録した",
   ],
-  ["challenge", "reopen_for_release", "反映をやり直すため、完了から戻した"],
+  [
+    "challenge",
+    "reopen_for_release",
+    "main マージをやり直すため、完了から戻した",
+  ],
   ["challenge", "ingest_create", "取り込み元から課題を作った"],
   ["challenge", "ingest_update", "取り込み元の変更を取り込んだ"],
   ["challenge", "bind", "取り込み元と対応付けた"],

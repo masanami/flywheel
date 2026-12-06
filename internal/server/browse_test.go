@@ -65,7 +65,7 @@ func assertKeys(t *testing.T, what string, m map[string]any, want ...string) {
 	}
 }
 
-// browseWorkspace は課題 2 件（C-1 計画承認待ち・C-2 未分類）と、終了済みの run 1 件を持つワークスペース。
+// browseWorkspace は課題 2 件（C-1 計画の承認待ち・C-2 未分類）と、終了済みの run 1 件を持つワークスペース。
 func browseWorkspace(t *testing.T) string {
 	t.Helper()
 	ws := initWorkspace(t)
@@ -504,9 +504,9 @@ func TestBrowseAPI_CardRunModifiers(t *testing.T) {
 //
 //	C-1 検証中・PR あり（waiting_ci。偽の gh は呼び出し元が PATH に置く）
 //	C-2 未分類・J1 が not_mine・未承認の不可逆操作・食い違い（上流が closed）
-//	C-3 着手中・承認済みの計画（実装枠 0.5 USD → 予算の使い切り）・heartbeat が 301 秒前の run が
+//	C-3 進行中・承認済みの計画（実装枠 0.5 USD → 予算の使い切り）・heartbeat が 301 秒前の run が
 //	    needs_attention のスロットに結ばれている・食い違い（上流が closed）
-//	C-4 着手中・heartbeat が 299 秒前の run  C-5 同 300 秒前  C-6 同 301 秒前
+//	C-4 進行中・heartbeat が 299 秒前の run  C-5 同 300 秒前  C-6 同 301 秒前
 //
 // waiting_ci は終了していない run が無い検証中の課題だけが持つので、running・unresponsive とは
 // 同じ課題に重ならない。実データで 1 つの課題に重なるのは 4 つ（C-3）までで、5 つすべてに当たる課題での

@@ -176,7 +176,7 @@ func TestSupervisorResolve_PlainTransitionCannotUseT20(t *testing.T) {
 	}
 }
 
-// intake_unverified の reverify: 着手中へ戻り、オーナーの回答のときと同じに、そのタスクの統合先の受け取りがやり直される（通す中身の記録が消える）。
+// intake_unverified の reverify: 進行中へ戻り、オーナーの回答のときと同じに、そのタスクの統合先の受け取りがやり直される（通す中身の記録が消える）。
 func TestSupervisorResolve_Reverify_IntakeUnverifiedRestartsTheIntegrationIntake(t *testing.T) {
 	t.Parallel()
 	f := newIgLandFixture(t)
@@ -209,7 +209,7 @@ func TestSupervisorResolve_Reverify_IntakeUnverifiedRestartsTheIntegrationIntake
 	}
 }
 
-// 保留が待ちのままでも、課題が人間対応待ちでなくなっていれば（取り下げ）、手は断られ、何も書かない。
+// 保留が待ちのままでも、課題が対応待ちでなくなっていれば（取り下げ）、手は断られ、何も書かない。
 func TestSupervisorResolve_ChallengeNoLongerAwaitingHumanIsRejected(t *testing.T) {
 	t.Parallel()
 	f := newSVFixture(t)

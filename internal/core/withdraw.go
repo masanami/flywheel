@@ -51,7 +51,7 @@ type withdrawConflictError struct{ msg string }
 func (e *withdrawConflictError) Error() string { return e.msg }
 func (e *withdrawConflictError) Unwrap() error { return ErrConflict }
 
-// errWithdrawOpenDelegation は、着手中で終わっていない委譲の run がある課題を取り下げようとしたこと。
+// errWithdrawOpenDelegation は、進行中で終わっていない委譲の run がある課題を取り下げようとしたこと。
 func errWithdrawOpenDelegation(challengeID string) error {
 	return &withdrawConflictError{msg: fmt.Sprintf(
 		"core: cannot withdraw challenge %s: it has an unfinished delegation run; wait for the run to end", challengeID)}
@@ -120,7 +120,7 @@ func openReleaseAttempts(ctx context.Context, tx *sql.Tx, cid int64) ([]*operati
 	return out, nil
 }
 
-// checkWithdrawable は取り下げの前提（完了・取り下げでない、着手中なら終わっていない委譲の run が無い、
+// checkWithdrawable は取り下げの前提（完了・取り下げでない、進行中なら終わっていない委譲の run が無い、
 // 結果の無い下書きづくりの実行の記録が無い、止まっていない release の実行の試行が無い）を調べる。
 //
 // release の実行の試行は `op exec` と同じ判定（releaseAttemptStale）で止まったものを開いていないとみなし、
@@ -170,7 +170,7 @@ func checkWithdrawable(ctx context.Context, tx *sql.Tx, cid int64, current *Chal
 }
 
 // PrepareWithdraw は withdraw の ①（読み取り）。理由が空なら ErrValidation、課題が無ければ ErrNotFound、
-// 完了か取り下げなら ErrTerminalState、着手中で終わっていない委譲の run があるか、結果の無い下書きづくりの実行の記録が
+// 完了か取り下げなら ErrTerminalState、進行中で終わっていない委譲の run があるか、結果の無い下書きづくりの実行の記録が
 // あれば ErrConflict。
 func (s *Store) PrepareWithdraw(ctx context.Context, id string, reason string) (*WithdrawPreview, error) {
 	if strings.TrimSpace(reason) == "" {

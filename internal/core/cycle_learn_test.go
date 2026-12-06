@@ -39,7 +39,7 @@ func TestRunCycle_LearnPhaseRunsLastWithoutConnectors(t *testing.T) {
 	if f.unclassified(t) != 0 || f.learnActivities(t) != 1 {
 		t.Errorf("unclassified = %d, learn activities = %d, want 0 and 1", f.unclassified(t), f.learnActivities(t))
 	}
-	// 対象外（着手中）の課題は黙って除かれ、J6 を呼ばない。
+	// 対象外（進行中）の課題は黙って除かれ、J6 を呼ばない。
 	other := f.challenge(t, StatusInProgress)
 	f.occ(t, other, "plan_rejected", "bad", nil)
 	before := len(f.inputs)

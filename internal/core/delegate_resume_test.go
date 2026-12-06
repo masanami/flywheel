@@ -631,7 +631,7 @@ func TestFailureLimit_AnswerRestartsTheCount(t *testing.T) {
 	f.deleg.queue = []JudgmentLaunchOutput{failOut(RunResultErrored), failOut(RunResultErrored)}
 	f.runDelegation(t, id)
 	f.runDelegation(t, id)
-	f.runDelegation(t, id) // 上限を検出して人間対応待ち
+	f.runDelegation(t, id) // 上限を検出して対応待ち
 	if f.detail(t, id).Status != StatusAwaitingHuman {
 		t.Fatalf("status = %s", f.detail(t, id).Status)
 	}

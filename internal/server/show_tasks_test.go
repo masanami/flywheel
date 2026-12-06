@@ -77,7 +77,7 @@ func TestChallengeDetailAPI_CarriesTasks(t *testing.T) {
 	}
 }
 
-// planApproval は計画承認待ちの課題（approvalPlanSpec の計画）の承認の要約の plan を返す。
+// planApproval は計画の承認待ちの課題（approvalPlanSpec の計画）の承認の要約の plan を返す。
 func planApproval(t *testing.T, port int) map[string]json.RawMessage {
 	t.Helper()
 	code, body := apiGet(t, port, approvalPath)

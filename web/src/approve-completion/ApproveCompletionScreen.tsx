@@ -9,6 +9,8 @@ import {
   COMPLETION_RELEASE_NOTE,
 } from "../guidance.ts";
 import {
+  BUTTON_LABELS,
+  COMPLETION_CHECK_LABEL,
   LOADING_TEXT,
   OPERATION_KIND_LABELS,
   PHASE_LABELS,
@@ -32,16 +34,16 @@ import { type ScreenData, useScreenData } from "../shell/useScreenData.ts";
 import { usd } from "../usd.ts";
 
 export const NOT_AWAITING_COMPLETION_TEXT =
-  "この課題は、完了の承認待ちではありません。";
+  "この課題は、完了確認待ちではありません。";
 export const NO_OPEN_FOLLOWUPS_TEXT = "未のフォローアップはありません";
 export const COMPLETION_CONFLICT_TEXT =
   "承認の対象が更新されていました。最新の要約を読み直しました。内容を確かめて、もう一度ボタンを押してください。";
 export const COMPLETION_UPDATED_TEXT =
   "承認の対象が更新されました。内容を確かめてから承認してください。";
-export const APPROVE_BUTTON_TEXT = "完了を承認する";
+export const APPROVE_BUTTON_TEXT = BUTTON_LABELS.completion.approve;
 
-// 完了の承認の画面。承認の要約 1 つ（タスク・フォローアップ・通したコンフリクトの解消も入っている）を読み、左の列に確かめの結果・反映するもの・タスク・
-// フォローアップを、右の列に承認の操作を出す。画面のボタンで受けるのは、同時に反映（main に入る PR）を承認する完了の承認だけ
+// 完了確認の画面。承認の要約 1 つ（タスク・フォローアップ・通したコンフリクトの解消も入っている）を読み、左の列に確かめの結果・main マージするもの・タスク・
+// フォローアップを、右の列に承認の操作を出す。画面のボタンで受けるのは、同時に main マージ（main に入る PR）を承認する完了確認だけ
 // （差し戻す・問いに答えるは、対話で伝える案内だけを出す）。
 export function ApproveCompletionScreen({
   live,
@@ -74,7 +76,9 @@ export function ApproveCompletionScreen({
   if (approved) {
     return (
       <section aria-labelledby="screen-title" data-testid="completion-approved">
-        <h2 id="screen-title">完了の承認: {approved.title}</h2>
+        <h2 id="screen-title">
+          {COMPLETION_CHECK_LABEL}: {approved.title}
+        </h2>
         <output className="plan-approved-note">
           {COMPLETION_APPROVED_NOTE}
         </output>
@@ -106,7 +110,7 @@ function NotAwaiting({ href }: { href: string }) {
       aria-labelledby="screen-title"
       data-testid="completion-not-awaiting"
     >
-      <h2 id="screen-title">完了の承認</h2>
+      <h2 id="screen-title">{COMPLETION_CHECK_LABEL}</h2>
       <p>{NOT_AWAITING_COMPLETION_TEXT}</p>
       <p>
         <a href={href}>課題の詳細を開く</a>
@@ -254,7 +258,9 @@ function CompletionView({
       className="plan-approval"
       data-testid="approve-completion"
     >
-      <h2 id="screen-title">完了の承認: {approval.title}</h2>
+      <h2 id="screen-title">
+        {COMPLETION_CHECK_LABEL}: {approval.title}
+      </h2>
       <div className="plan-cols">
         <div className="plan-main" data-testid="completion-main">
           <section aria-label="確かめの結果" data-testid="completion-checks">
@@ -290,8 +296,11 @@ function CompletionView({
             )}
           </section>
 
-          <section aria-label="反映するもの" data-testid="completion-reflect">
-            <h3>反映するもの</h3>
+          <section
+            aria-label="main マージするもの"
+            data-testid="completion-reflect"
+          >
+            <h3>main マージするもの</h3>
             {showIntegration && (
               <p data-testid="completion-integration">
                 統合先:{" "}
@@ -299,11 +308,12 @@ function CompletionView({
               </p>
             )}
             {approval.releases.length === 0 ? (
-              <p>反映の操作はありません</p>
+              <p>main マージの操作はありません</p>
             ) : (
               <p data-testid="completion-release-merge-note">
-                承認すると、下の反映のうち「同時に承認されます」と示したもの（main
-                に入る PR）が同時に承認されます
+                承認すると、下の main
+                マージのうち「同時に承認されます」と示したもの（main に入る
+                PR）が同時に承認されます
               </p>
             )}
             {approval.releases.length > 0 && (

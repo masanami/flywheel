@@ -22,7 +22,7 @@ func planAwaitingApproval(t *testing.T) (ws, id string) {
 	return ws, id
 }
 
-// #988 AC-89: 始める処理がエラーを返しても、承認の記録そのものは残る（終了コード 0・承認が 1 件・課題は着手中）。
+// #988 AC-89: 始める処理がエラーを返しても、承認の記録そのものは残る（終了コード 0・承認が 1 件・課題は進行中）。
 func TestApprove_AC89_StarterErrorKeepsTheApprovalRecord(t *testing.T) {
 	parallelTools(t, false)
 	ws, id := planAwaitingApproval(t)

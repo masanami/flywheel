@@ -332,7 +332,7 @@ func TestSpecBody_ChangesNothing(t *testing.T) {
 	}
 }
 
-// approvalDoc は計画承認待ちの課題 C-1 の承認の要約の approval。
+// approvalDoc は計画の承認待ちの課題 C-1 の承認の要約の approval。
 func approvalDoc(t *testing.T, port int) map[string]any {
 	t.Helper()
 	code, body := apiGet(t, port, approvalPath)

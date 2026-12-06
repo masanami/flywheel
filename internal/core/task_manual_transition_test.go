@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-// inProgressTaskFixture は、タスク t1 が 1 個（pending）ある着手中の課題 C-1 の delegateFixture。
+// inProgressTaskFixture は、タスク t1 が 1 個（pending）ある進行中の課題 C-1 の delegateFixture。
 func inProgressTaskFixture(t *testing.T) (*delegateFixture, string) {
 	t.Helper()
 	f := newDelegateFixture(t)
@@ -37,7 +37,7 @@ func verifyByHand(t *testing.T, s *Store, id, result string, question *string) {
 	}
 }
 
-// AC-192: タスクが 1 個（pending）の着手中の課題を手で検証中へ進めると、タスクの status が verifying になる。
+// AC-192: タスクが 1 個（pending）の進行中の課題を手で検証中へ進めると、タスクの status が verifying になる。
 func TestManualTask_AC192_SubmitMovesThePendingTaskToVerifying(t *testing.T) {
 	t.Parallel()
 	f, id := inProgressTaskFixture(t)
@@ -50,7 +50,7 @@ func TestManualTask_AC192_SubmitMovesThePendingTaskToVerifying(t *testing.T) {
 	}
 }
 
-// AC-193: タスクが 1 個（in_progress）の着手中の課題を手で検証中へ進めると、タスクの status が verifying になる。
+// AC-193: タスクが 1 個（in_progress）の進行中の課題を手で検証中へ進めると、タスクの status が verifying になる。
 func TestManualTask_AC193_SubmitMovesTheInProgressTaskToVerifying(t *testing.T) {
 	t.Parallel()
 	f, id := inProgressTaskFixture(t)
@@ -67,7 +67,7 @@ func TestManualTask_AC193_SubmitMovesTheInProgressTaskToVerifying(t *testing.T) 
 	}
 }
 
-// AC-194: 起動できるタスクが 2 個の着手中の課題を手で検証中へ進めても、どのタスクの status も変わらない。
+// AC-194: 起動できるタスクが 2 個の進行中の課題を手で検証中へ進めても、どのタスクの status も変わらない。
 func TestManualTask_AC194_SubmitLeavesTwoTasksUntouched(t *testing.T) {
 	t.Parallel()
 	f := newDelegateFixture(t)
@@ -113,7 +113,7 @@ func TestManualTask_AC196_VerifyNotMetMovesTheTaskToInProgress(t *testing.T) {
 	}
 }
 
-// AC-197: 手で「満たさない」を記録して着手中へ戻った課題に委譲の段を実行すると、そのタスクの委譲が起動する
+// AC-197: 手で「満たさない」を記録して進行中へ戻った課題に委譲の段を実行すると、そのタスクの委譲が起動する
 // （起動できるタスクが無い〔no_tasks〕にならない）。
 func TestManualTask_AC197_AfterManualNotMetTheTaskIsDelegatedAgain(t *testing.T) {
 	t.Parallel()

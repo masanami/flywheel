@@ -19,7 +19,7 @@ const ChannelInvoker Channel = "invoker"
 
 // ChannelUI は UI（flywheel serve の HTTP API）から呼び出されたことを表す経路
 // （M4H20・M4P23）。登録簿では (ui, none) の組だけを持ち、受けられる操作は
-// 計画の承認と本番反映を保留した完了の承認に限る。
+// 計画の承認と本番反映を保留した完了確認に限る。
 const ChannelUI Channel = "ui"
 
 // Verification は本人確認の方式（§データモデル activity.verification /

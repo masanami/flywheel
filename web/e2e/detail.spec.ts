@@ -93,7 +93,7 @@ test("AC-127 #964: 課題の詳細の画面に、通したコンフリクトの�
     "billing/nightly.sql",
   );
   await expect(rows.nth(1).getByTestId("conflict-fix-target")).toHaveText(
-    "反映先",
+    "マージ先",
   );
   await expect(rows.nth(1).getByTestId("conflict-fix-files")).toContainText(
     "docs/billing.md",
@@ -108,7 +108,7 @@ test("AC-126 #964: 完了承認画面に、通したコンフリクトの解消�
   const box = page.getByTestId("conflict-fixes");
   await expect(box).toBeVisible();
   await expect(box.getByTestId("conflict-fixes-count")).toHaveText("1");
-  await expect(box.getByTestId("conflict-fix-target")).toHaveText("反映先");
+  await expect(box.getByTestId("conflict-fix-target")).toHaveText("マージ先");
   await expect(box.getByTestId("conflict-fix-files")).toContainText(
     "pricing/table.csv",
   );
@@ -117,7 +117,7 @@ test("AC-126 #964: 完了承認画面に、通したコンフリクトの解消�
 test("AC-128 #964: 通したコンフリクトの解消が 0 件の課題では、完了承認画面にも課題の詳細にも、その区画が出ない", async ({
   page,
 }) => {
-  // beta の C-3 は完了の承認待ちで、通したコンフリクトの解消を持たない
+  // beta の C-3 は完了確認待ちで、通したコンフリクトの解消を持たない
   await page.goto("/#/a/beta/challenges/C-3/approve-completion");
   await expect(page.getByTestId("approve-completion")).toBeVisible();
   await expect(page.getByTestId("conflict-fixes")).toHaveCount(0);

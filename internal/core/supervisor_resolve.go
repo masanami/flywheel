@@ -38,7 +38,7 @@ func isSupervisorAnswerColumns(by, channel, verification string) bool {
 
 // resolveSupervisorHold は in.HoldID の保留を、in.Tx の中で閉じる（手の書き込みは、対処の記録・作業ログと同じトランザクション）。
 // 課題を保留の直前の状態（replan のときは分類済）へ戻し、回答の列（answered_by=supervisor・経路 invoker・本人確認 none）と supervisor_state=handled を書き、
-// 作業ログは操作 supervisor_resolve で残す。保留がスーパーバイザー待ちでなくなっていた・課題が人間対応待ちでなくなっていたときは、
+// 作業ログは操作 supervisor_resolve で残す。保留がスーパーバイザー待ちでなくなっていた・課題が対応待ちでなくなっていたときは、
 // 何も書かず errSupervisorHoldNotPending を返す。
 func (s *Store) resolveSupervisorHold(ctx context.Context, in supervisorHandInput, replan bool) error {
 	actor, err := s.resolveActor()

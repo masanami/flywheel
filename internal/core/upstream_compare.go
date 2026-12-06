@@ -118,11 +118,11 @@ type HeadChange struct {
 	HistoryRewritten bool
 	// HumanDecidable は、判定できない理由が上流の返す量の上限（コミット・ファイルの打ち切り）や、PR 側の head が
 	// 無いことなど、取り直しても変わらない理由であること（取得の失敗・PR が open でない場合は立てない）。
-	// 立っているとき、人が根拠を見て承認するか、課題を着手中へ戻すかを選ぶ（人間待ち）。
+	// 立っているとき、人が根拠を見て承認するか、課題を進行中へ戻すかを選ぶ（人間待ち）。
 	HumanDecidable bool
 }
 
-// RequiresReverification は、検証の head の中身をそのまま信頼できず、課題を着手中へ戻して検証し直す必要があると
+// RequiresReverification は、検証の head の中身をそのまま信頼できず、課題を進行中へ戻して検証し直す必要があると
 // 確かに言えるかを返す。取り込み以外のコミットが入った（content_changed）か、履歴が書き換わった（force-push 等）ときに真。
 // 取得の失敗・打ち切りで判定できないときは、一時的な失敗で課題を戻さないよう偽。
 func (c HeadChange) RequiresReverification() bool {
@@ -140,7 +140,7 @@ func undeterminableForHuman(format string, args ...any) HeadChange {
 	return c
 }
 
-// WaitsForHuman は、取り込みだけとも中身の変更とも確かめられず、人が選ぶ（承認するか着手中へ戻すか）べきかを返す。
+// WaitsForHuman は、取り込みだけとも中身の変更とも確かめられず、人が選ぶ（承認するか進行中へ戻すか）べきかを返す。
 // 履歴が書き換わった（検証し直しが確かに必要）場合・取得の失敗の場合は偽。
 func (c HeadChange) WaitsForHuman() bool {
 	return c.Kind == HeadChangeUndeterminable && c.HumanDecidable && !c.HistoryRewritten

@@ -8,7 +8,7 @@ import (
 )
 
 // 区切り S4c-3 の見せ方を、実ストアで検証する（AC-100・AC-105・AC-106・AC-107・AC-117）。
-// タスク a・b を止める保留（H-1・H-2）が開いている、人間対応待ちの課題を使う。
+// タスク a・b を止める保留（H-1・H-2）が開いている、対応待ちの課題を使う。
 
 func twoTaskHoldsFixture(t *testing.T) *holdScopeFixture {
 	t.Helper()

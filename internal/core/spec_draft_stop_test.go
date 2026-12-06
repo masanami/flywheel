@@ -266,7 +266,7 @@ func TestSpecDraftEdit_OtherFieldsAndClearingLeaveTheDraftingAlone(t *testing.T)
 func TestSpecDraftEdit_CancelsOnlyTheSpecRun(t *testing.T) { // AC-254
 	t.Parallel()
 	f := newSEFixture(t, "")
-	// 着手中でタスクの実行を持つ課題に、実行中の記録と種類 spec の実行を置く（作り得る状況）。
+	// 進行中でタスクの実行を持つ課題に、実行中の記録と種類 spec の実行を置く（作り得る状況）。
 	if _, err := f.start(t); err != nil {
 		t.Fatal(err)
 	}

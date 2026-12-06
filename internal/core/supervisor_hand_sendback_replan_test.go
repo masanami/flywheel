@@ -79,7 +79,7 @@ func (f *sbFixture) wantRespond(t *testing.T, want ...string) {
 	}
 }
 
-// AC-132〜135・138: send_back は保留を閉じ、課題とタスクを着手中にし、次の回りで note つきの respond が 1 回だけ返る。
+// AC-132〜135・138: send_back は保留を閉じ、課題とタスクを進行中にし、次の回りで note つきの respond が 1 回だけ返る。
 func TestSupervisorSendBack_ClosesTheHoldAndDeliversTheNoteOnce(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []StopKind{StopKindVerifyUncertain, StopKindFactsUnmet, StopKindReworkLimit} {

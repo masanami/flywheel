@@ -15,7 +15,7 @@ import (
 // シンボリックリンクを含む）で、置き場の中か外かの判定が成り立つことを固定する。偽の claude・gh だけを置く。
 
 // setupHeldBranchWorkspace は direct-repo を worktree（元のクローン slot-d・1 本）にし、前の委譲の run が
-// ブランチ feat/held を報告した、着手中の課題を作る。ブランチは元のクローンにあり、まだ誰も checkout しない。
+// ブランチ feat/held を報告した、進行中の課題を作る。ブランチは元のクローンにあり、まだ誰も checkout しない。
 func setupHeldBranchWorkspace(t *testing.T) (ws, id string) {
 	t.Helper()
 	ws = setupRunWorkspace(t)

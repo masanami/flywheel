@@ -1,7 +1,7 @@
 package core
 
 // #451: J5 の条件ごとの判定の区分（本番反映で満たされる見込み・人の操作の後でしか満たせない）の
-// 検査と、区分による振り分け（完了確認待ち・人間待ちの保留・着手中）を固定する。
+// 検査と、区分による振り分け（完了確認待ち・人間待ちの保留・進行中）を固定する。
 
 import (
 	"context"
@@ -163,7 +163,7 @@ func TestVerifyAutoJ5_OnlyAfterReleaseLeftWithAPendingRelease_AwaitsCompletionAp
 	}
 }
 
-// (c) 区分の無い未達・不確かが無く、「人の操作の後でしか満たせない」が 1 つでもあれば、着手中に戻さず
+// (c) 区分の無い未達・不確かが無く、「人の操作の後でしか満たせない」が 1 つでもあれば、進行中に戻さず
 // 人間待ちの保留へ置き、理由に該当の条件を書く。次の周で子は起動されない。回答すると検証中へ戻る。
 func TestVerifyAutoJ5_AfterHumanActionLeft_HoldsWithTheConditionsAndDoesNotRelaunchTheChild(t *testing.T) {
 	t.Parallel()
@@ -301,7 +301,7 @@ func TestPrepareApproval_UnreadableConditionsAfterReleaseAreIgnored(t *testing.T
 	}
 }
 
-// (d) 区分の無い未達は、従来どおり着手中へ戻る（区分の無い旧い出力も同じ）。
+// (d) 区分の無い未達は、従来どおり進行中へ戻る（区分の無い旧い出力も同じ）。
 func TestVerifyAutoJ5_NotMetWithoutCategories_ReturnsToInProgressAsBefore(t *testing.T) {
 	t.Parallel()
 	for name, out := range map[string]JudgmentLaunchOutput{
@@ -341,7 +341,7 @@ func TestVerifyAutoJ5_MetWithoutCategories_SummaryHasNoConditionsAfterRelease(t 
 	}
 }
 
-// (e) 区分の付いた条件と区分の無い未達・不確かが混在するとき: 区分の無い未達があれば着手中へ戻り、
+// (e) 区分の付いた条件と区分の無い未達・不確かが混在するとき: 区分の無い未達があれば進行中へ戻り、
 // 区分の無い不確かがあればその問いで保留になる（人の操作の保留の理由にはしない）。
 func TestVerifyAutoJ5_CategoriesMixedWithPlainVerdicts(t *testing.T) {
 	t.Parallel()
@@ -399,7 +399,7 @@ func TestVerifyAutoJ5_CategoriesMixedWithPlainVerdicts(t *testing.T) {
 
 // (c) 残りが after_release だけで待っている本番反映（未承認の release）が無いと、条件は満たされないまま
 // 完了確認待ちへ進んでしまう。進めず、「本番反映が無いので条件を満たせない」と条件を問いに書いた人間待ちの
-// 保留へ置く。着手中へ戻さず（子を再起動しない）、失敗ではないので発生も作らず、実物は課題へ書かない。
+// 保留へ置く。進行中へ戻さず（子を再起動しない）、失敗ではないので発生も作らず、実物は課題へ書かない。
 func TestVerifyAutoJ5_OnlyAfterReleaseLeftWithNoPendingRelease_HoldsAndDoesNotRelaunchTheChild(t *testing.T) {
 	t.Parallel()
 	f := newJ5Fixture(t, "impl")
@@ -586,7 +586,7 @@ func TestVerifyAutoJ5_NoPendingReleaseWithActualMismatch_OneHoldListsBoth(t *tes
 	}
 }
 
-// 承認済みで未実行の release しか無くても完了確認待ちへ進み、完了の承認の要約の PendingReleases には
+// 承認済みで未実行の release しか無くても完了確認待ちへ進み、完了確認の要約の PendingReleases には
 // state=pending の release だけが入る（approved を二重に承認しない）。条件は要約に出る。
 func TestVerifyAutoJ5_ApprovedUnexecutedReleaseOnly_AwaitsCompletionApprovalWithoutListingItAsPending(t *testing.T) {
 	t.Parallel()

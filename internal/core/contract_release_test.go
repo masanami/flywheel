@@ -75,7 +75,7 @@ func TestPollContractRuns_ReviewWaitDoesNotCreateReleaseForANonDefaultBasePR(t *
 	}
 }
 
-// PR の取得に失敗したときは release の無い検証中を作らず、課題は着手中のまま次の周で読み直す。
+// PR の取得に失敗したときは release の無い検証中を作らず、課題は進行中のまま次の周で読み直す。
 func TestPollContractRuns_ReviewWaitWithPRLookupFailureDoesNotVerifyAndIsRetried(t *testing.T) {
 	t.Parallel()
 	f := newReviewFlowFixture(t)
@@ -150,7 +150,7 @@ func TestPollContractRuns_AStaleReleaseLeftFromBeforeIsReplacedOnTheNextRead(t *
 	}
 }
 
-// (3) 完了の承認から、反映の段が入ったことを読んで実行済みにするまでが手の補い無しに通る（ready は返さない）。
+// (3) 完了確認から、反映の段が入ったことを読んで実行済みにするまでが手の補い無しに通る（ready は返さない）。
 func TestPollContractRuns_ApprovalThenTheReleasePhaseReadsTheLandedPRWithoutReady(t *testing.T) {
 	t.Parallel()
 	f := newReviewFlowFixture(t)
@@ -218,7 +218,7 @@ func TestPollContractRuns_ReturningToAnEarlierPRRecreatesAnApprovableRelease(t *
 	}
 }
 
-// succeeded の写しでも release を作って検証中へ進む。PR の取得に失敗しても、課題を着手中のまま取り残さず検証中へ進める。
+// succeeded の写しでも release を作って検証中へ進む。PR の取得に失敗しても、課題を進行中のまま取り残さず検証中へ進める。
 func TestPollContractRuns_SucceededCreatesReleaseAndStillVerifiesWhenTheLookupFails(t *testing.T) {
 	t.Parallel()
 	for _, fail := range []bool{false, true} {
@@ -260,7 +260,7 @@ func TestPollContractRuns_ReadingTheSamePRTwiceKeepsOneRelease(t *testing.T) {
 	f := newReviewFlowFixture(t)
 	f.setPR(1, reviewPRURL, "open", "main")
 	f.toVerifying(t)
-	// 差し戻し（J5 が満たさない）で着手中へ戻し、同じ PR のレビュー待ちをもう一度読む。
+	// 差し戻し（J5 が満たさない）で進行中へ戻し、同じ PR のレビュー待ちをもう一度読む。
 	if _, err := f.s.VerifyAutoJ5(context.Background(), f.j5.input(f.cycle(t, 300), &f.cid)); err != nil {
 		t.Fatal(err)
 	}

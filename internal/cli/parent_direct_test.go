@@ -171,7 +171,7 @@ func TestRunStatus_ParentDirectHoldIsParentAgentsTurn(t *testing.T) {
 	if got := idsOf(t, doc["needs_human"].(map[string]any)["challenges"]); len(got) != 1 || got[0] != human {
 		t.Errorf("needs_human.challenges = %v, want [%s]", got, human)
 	}
-	// 状態は人間対応待ちのまま（新しい状態は作らない）。
+	// 状態は対応待ちのまま（新しい状態は作らない）。
 	for _, c := range doc["parent_agent"].(map[string]any)["challenges"].([]any) {
 		if c.(map[string]any)["status"] != "awaiting_human" {
 			t.Errorf("status = %v, want awaiting_human", c.(map[string]any)["status"])

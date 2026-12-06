@@ -114,7 +114,7 @@ var occAtts = []occAttKind{
 	{"ui", uiAttestationForTest, true},
 }
 
-// approvalReqFor は要求を作る（経路によらず、完了の承認は T13 で release を同時に承認する）。
+// approvalReqFor は要求を作る（経路によらず、完了確認は T13 で release を同時に承認する）。
 func approvalReqFor(prev *ApprovalPreview, c *Challenge, dec ApprovalDecision) ApprovalRequest {
 	req := ApprovalRequest{ChallengeID: c.ID, ExpectedVersion: prev.Version, Decision: dec}
 	if dec == ApprovalDecisionRejected {
@@ -430,7 +430,7 @@ func TestExecuteApproval_TriggerFailureRollsBackApproval(t *testing.T) {
 	}
 }
 
-// 完了の承認で release が自動承認されるときも、発生の参照は kind=completion の行で、
+// 完了確認で release が自動承認されるときも、発生の参照は kind=completion の行で、
 // 発生の挿入の失敗では release の承認も含めてすべて残らない。
 func TestExecuteApproval_CompletionWithReleasesReferencesCompletionRow(t *testing.T) {
 	t.Parallel()

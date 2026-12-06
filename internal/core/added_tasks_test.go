@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// 区切り S4c-1: 計画の後に足されたタスクの値（周の出力・完了の承認の要約）。足す依頼は、テストの中で直接置く。
+// 区切り S4c-1: 計画の後に足されたタスクの値（周の出力・完了確認の要約）。足す依頼は、テストの中で直接置く。
 
 // markAddedForTest は課題 cid の足す依頼を 1 件置き、タスク tid をその依頼で足したタスク（作成日時 createdAt）にする。
 func markAddedForTest(t *testing.T, s *Store, cid, tid int64, createdAt time.Time) {
@@ -64,7 +64,7 @@ func TestRunCycle_AddedTasksAreTheOnesAddedInThisCycle_AC207(t *testing.T) {
 	}
 }
 
-// AC-209: 完了の承認の要約に、計画の後に足したタスクが入る。計画の承認で作ったタスクは入らない。
+// AC-209: 完了確認の要約に、計画の後に足したタスクが入る。計画の承認で作ったタスクは入らない。
 func TestPrepareApproval_CompletionSummaryListsTheAddedTasks_AC209(t *testing.T) {
 	t.Parallel()
 	s, id, tasks := additionFixture(t)

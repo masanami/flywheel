@@ -9,8 +9,8 @@ import (
 
 // supervisorHandReverify は手 reverify の実行。保留を閉じ、課題を保留の直前の状態へ戻す（共通の resolveSupervisorHold）。
 // verify_uncertain は検証中へ戻り、次の回りの検証の入力（保留の記録の区画）に、回答の文（findings と note）が渡る。
-// intake_unverified は着手中へ戻り、オーナーの回答のときと同じに、そのタスクの統合先の受け取りがやり直される。
-// artifact_missing は着手中へ戻り、課題に「照合をやり直す」印を付ける（次の回りの委譲の段が、新しい委譲を起動せず、その実行の成果物の照合だけを行う）。
+// intake_unverified は進行中へ戻り、オーナーの回答のときと同じに、そのタスクの統合先の受け取りがやり直される。
+// artifact_missing は進行中へ戻り、課題に「照合をやり直す」印を付ける（次の回りの委譲の段が、新しい委譲を起動せず、その実行の成果物の照合だけを行う）。
 func (s *Store) supervisorHandReverify(ctx context.Context, in supervisorHandInput) (supervisorHandOutcome, error) {
 	var causeRun sql.NullInt64
 	if in.StopKind == StopKindArtifactMissing {

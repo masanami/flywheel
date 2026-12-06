@@ -220,7 +220,7 @@ function showBody(o: Over = {}) {
         next_human_actions: [],
         parent: null,
         status: "in_progress",
-        status_label: "着手中",
+        status_label: "進行中",
         tasks: tasks
           .filter((t) => (o.treeTaskIds ?? [t.id]).includes(t.id))
           .map((t) => ({
@@ -301,13 +301,13 @@ async function open(): Promise<HTMLElement> {
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status });
 const button = (m: HTMLElement) =>
-  within(m).findByRole("button", { name: "完了を承認する" });
+  within(m).findByRole("button", { name: "承認" });
 
 it("AC-1: 行き先が approve-completion のとき、完了承認画面が出る", async () => {
   setup();
   const m = await open();
   expect(
-    within(m).getByRole("heading", { level: 2, name: "完了の承認: 題名" }),
+    within(m).getByRole("heading", { level: 2, name: "完了確認: 題名" }),
   ).toBeTruthy();
 });
 
@@ -574,7 +574,7 @@ it("AC-18・AC-19・AC-22・AC-23・AC-31・AC-32: ボタンの文言・完了�
   setup();
   const m = await open();
   const b = await button(m);
-  expect(b.textContent).toBe("完了を承認する");
+  expect(b.textContent).toBe("承認");
   expect(within(m).getAllByRole("button")).toHaveLength(1);
   const note = within(m).getByTestId("completion-button-note");
   expect(note.textContent).toBe(COMPLETION_BUTTON_NOTE);
@@ -625,7 +625,7 @@ it("AC-20・AC-21・AC-24・AC-25・AC-33: ボタンは読んだ版を CSRF つ�
   fireEvent.click(await button(m));
   const out = await screen.findByRole("status", {}, { timeout: 2000 });
   expect(out.textContent).toBe(COMPLETION_APPROVED_NOTE);
-  expect(out.textContent).toContain("承認を記録しました");
+  expect(out.textContent).toContain("完了確認を記録しました");
   expect(out.textContent).toContain("同時に承認しました");
   const posts = requests.filter((r) => r.method === "POST");
   expect(posts).toHaveLength(1);
@@ -790,7 +790,7 @@ it.each([
   ["AC-27: 計画の承認待ち", { kind: "plan" }],
   ["AC-28: 何も待っていない", { kind: "none" }],
 ])(
-  "%s のとき、ボタンが出ず、完了の承認待ちでない旨と課題の詳細へのリンクが出る",
+  "%s のとき、ボタンが出ず、完了確認待ちでない旨と課題の詳細へのリンクが出る",
   async (_n, over) => {
     setup(
       { status: "in_progress", actions: [] },
@@ -812,7 +812,7 @@ async function openNot(): Promise<HTMLElement> {
   return await screen.findByTestId("completion-not-awaiting");
 }
 
-it("要約の API が invalid_transition を返したときも、完了の承認待ちでない旨を出す", async () => {
+it("要約の API が invalid_transition を返したときも、完了確認待ちでない旨を出す", async () => {
   setup(
     { status: "in_progress", actions: [] },
     {
@@ -827,7 +827,7 @@ it("要約の API が invalid_transition を返したときも、完了の承認
   );
 });
 
-it("要約の API が terminal_state を返したとき（完了した課題）も、完了の承認待ちでない旨を出し、内部の英語の文は出ない", async () => {
+it("要約の API が terminal_state を返したとき（完了した課題）も、完了確認待ちでない旨を出し、内部の英語の文は出ない", async () => {
   setup(
     { status: "done", actions: [] },
     {
@@ -848,7 +848,7 @@ it("要約の API が terminal_state を返したとき（完了した課題）�
   expect(document.body.textContent).not.toContain("terminal state");
 });
 
-it("承認の口が terminal_state を返したとき、完了の承認待ちでない旨を出し、内部の英語の文は出ない", async () => {
+it("承認の口が terminal_state を返したとき、完了確認待ちでない旨を出し、内部の英語の文は出ない", async () => {
   setup(
     {},
     {
@@ -868,7 +868,7 @@ it("承認の口が terminal_state を返したとき、完了の承認待ちで
   expect(document.body.textContent).not.toContain("terminal state");
 });
 
-it("承認の口が invalid_transition を返したとき、完了の承認待ちでない旨を出し、内部の英語の文は出ない", async () => {
+it("承認の口が invalid_transition を返したとき、完了確認待ちでない旨を出し、内部の英語の文は出ない", async () => {
   setup(
     {},
     {
@@ -888,7 +888,7 @@ it("承認の口が invalid_transition を返したとき、完了の承認待�
   expect(document.body.textContent).not.toContain("invalid transition");
 });
 
-it("AC-2: 「いま進められること」の完了の承認待ちの行は、完了承認画面へのリンク", async () => {
+it("AC-2: 「いま進められること」の完了確認待ちの行は、完了承認画面へのリンク", async () => {
   const { buildWaitingRows } = await import("../shell/waitingRows.ts");
   const rows = buildWaitingRows(
     { name: "alpha" },
@@ -919,7 +919,7 @@ it("AC-3・AC-4: 課題の詳細の「あなたを待っているもの」には
   act(() => FakeEventSource.latest.open());
   const d = await screen.findByTestId("challenge-detail");
   const link = await within(d).findByRole("link", {
-    name: "完了の承認の画面を開く",
+    name: "完了確認の画面を開く",
     hidden: true,
   });
   expect(link).toHaveAttribute(
@@ -1032,7 +1032,7 @@ const fix = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-it("AC-126: 反映するものの下に、通したコンフリクトの解消の件数と、宛先・直したファイルの名前が出る", async () => {
+it("AC-126: main マージするものの下に、通したコンフリクトの解消の件数と、宛先・直したファイルの名前が出る", async () => {
   setup({
     tasks: [task("T-1")],
     conflictFixes: [
@@ -1059,7 +1059,7 @@ it("AC-126: 反映するものの下に、通したコンフリクトの解消�
   const rows = within(box).getAllByTestId("conflict-fix");
   expect(rows[0]?.textContent).toContain("統合先（タスク T-1）");
   expect(rows[0]?.textContent).toContain("runtime/internal/cli/ticket.go");
-  expect(rows[1]?.textContent).toContain("反映先");
+  expect(rows[1]?.textContent).toContain("マージ先");
   // 文字として出す（HTML として解釈しない）
   expect(rows[1]?.textContent).toContain("<b>.go");
   expect(rows[1]?.querySelector("b")).toBeNull();
@@ -1071,7 +1071,7 @@ it("AC-128: 通したコンフリクトの解消が 0 件なら、完了承認�
   expect(within(m).queryByTestId("conflict-fixes")).toBeNull();
 });
 
-it("完了の承認待ちでない要約は、読み直さず、承認待ちでない旨を出す", async () => {
+it("完了確認待ちでない要約は、読み直さず、承認待ちでない旨を出す", async () => {
   let reads = 0;
   setup(
     {},

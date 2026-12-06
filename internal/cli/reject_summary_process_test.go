@@ -15,7 +15,7 @@ import (
 
 // このファイルは受入基準 41（端末ありの reject <C-ID> --reason <r> は、確認の
 // 入力を求める前に、対応する承認と同じ要約と入力された理由を表示する）を、
-// 計画承認待ち・完了承認待ちの両方の課題について、approve の要約と実際に
+// 計画の承認待ち・完了承認待ちの両方の課題について、approve の要約と実際に
 // 並べて比べることで確かめる（#33。既存の approval_process_test.go は要約に
 // 特定の文字列が含まれることだけを見ていた）。承認待ちの release がある完了の
 // 承認では、受入基準 41 に明記した例外（D12: 振り分けの 2 行は今回の操作の
@@ -165,7 +165,7 @@ func TestReject_CompletionApproval_ShowsTheApprovalSummaryPlusReason(t *testing.
 
 // TestReject_CompletionApprovalWithPendingRelease_MatchesApprovalWithD12Reassignment
 // は、受入基準 41 の「対応する承認と同じ要約と入力された理由を表示する」を、
-// 承認待ちの release がある完了の承認についても文字どおりの一致で確かめる。
+// 承認待ちの release がある完了確認についても文字どおりの一致で確かめる。
 // docs/features/m1-core.md の §承認・受入基準 41 に明記された例外（D12:
 // 差し戻しでは release も承認されないため、「同時に承認される本番反映」
 // 「同時には承認されない不可逆操作」の 2 行は今回の操作の結果に従う）を踏まえ、

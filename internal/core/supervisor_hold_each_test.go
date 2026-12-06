@@ -73,7 +73,7 @@ func TestSupervisorHoldEach_AC26_ChildQuestionOfAnotherTaskGoesToTheSupervisor(t
 	}
 }
 
-// AC-56・57・131: 保留が 2 つ開いた課題で片方を閉じても人間対応待ちのまま。最後の 1 つを閉じると戻り先へ戻る。作業ログに保留の ID が残る。
+// AC-56・57・131: 保留が 2 つ開いた課題で片方を閉じても対応待ちのまま。最後の 1 つを閉じると戻り先へ戻る。作業ログに保留の ID が残る。
 func TestSupervisorHoldEach_AC56_AC57_AC131_ResolveKeepsAwaitingHumanUntilTheLastHold(t *testing.T) {
 	t.Parallel()
 	f := newTwoHoldsFixture(t, HoldOptionsInput{})
@@ -98,7 +98,7 @@ func TestSupervisorHoldEach_AC56_AC57_AC131_ResolveKeepsAwaitingHumanUntilTheLas
 	}
 }
 
-// AC-58: 課題が人間対応待ちで保留が 2 つ開いていても、スーパーバイザー待ちの保留への手は実行される（reverify・send_back 以外の retry で確かめる）。
+// AC-58: 課題が対応待ちで保留が 2 つ開いていても、スーパーバイザー待ちの保留への手は実行される（reverify・send_back 以外の retry で確かめる）。
 func TestSupervisorHoldEach_AC58_HandRunsWhileTheChallengeIsAwaitingHuman(t *testing.T) {
 	t.Parallel()
 	f := newTwoHoldsFixture(t, HoldOptionsInput{})

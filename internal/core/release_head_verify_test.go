@@ -151,7 +151,7 @@ func TestExecuteOperationApproval_CoreVerifiesTheHeadItself(t *testing.T) {
 	}
 }
 
-// 完了の承認と同時に承認する release も、core が自分で確かめる（CLI が取り込みだけと言っても使わない）。
+// 完了確認と同時に承認する release も、core が自分で確かめる（CLI が取り込みだけと言っても使わない）。
 func TestExecuteApproval_CoreVerifiesMergeInItself(t *testing.T) {
 	t.Parallel()
 	f := newHeadFixture(t)
@@ -362,7 +362,7 @@ func TestRelease_SweepReportsAHumanWaitWithoutWriting(t *testing.T) {
 	}
 }
 
-// 人間待ちの release は、人が承認せず着手中へ戻す方を選べる（待ちのままにならない）。
+// 人間待ちの release は、人が承認せず進行中へ戻す方を選べる（待ちのままにならない）。
 func TestRelease_HumanWaitCanBeResolvedByReopening(t *testing.T) {
 	t.Parallel()
 	f := newRelFixture(t)
@@ -409,7 +409,7 @@ func TestExecuteOperationApproval_HeadlessHumanWaitIsNotApprovable(t *testing.T)
 	}
 }
 
-// (b) head 無しで人間待ちになった release は、理由 undeterminable で課題を着手中へ戻せる（人の出口）。
+// (b) head 無しで人間待ちになった release は、理由 undeterminable で課題を進行中へ戻せる（人の出口）。
 func TestRelease_HeadlessHumanWaitCanBeResolvedByReopening(t *testing.T) {
 	t.Parallel()
 	for _, state := range []OperationState{OperationStatePending, OperationStateApproved} {

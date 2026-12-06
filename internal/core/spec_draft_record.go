@@ -292,7 +292,7 @@ func specDraftUnavailable(d *SpecDraft, specPath *string, tasks []Task, repos []
 	return ""
 }
 
-// taskStarted はタスクが着手済み（着手中・検証中・済み）か。
+// taskStarted はタスクが着手済み（進行中・検証中・済み）か。
 func taskStarted(t Task) bool {
 	return t.Status == TaskStatusInProgress || t.Status == TaskStatusVerifying || t.Status == TaskStatusDone
 }

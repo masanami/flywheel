@@ -182,7 +182,7 @@ func specDraftNotStartedDetail(result RunResult, errSummary string) string {
 }
 
 // selectSpecDraftWork は、分類済の課題（優先度・ID の昇順）のうち、下書きづくりを始められるものと、行き止まりのものを返す。
-// only が非 nil ならその課題だけを見る。取り下げた課題と人間対応待ちの課題は、分類済でないので選ばない。
+// only が非 nil ならその課題だけを見る。取り下げた課題と対応待ちの課題は、分類済でないので選ばない。
 func selectSpecDraftWork(ctx context.Context, tx *sql.Tx, only *int64) (startable []int64, stalls []specDraftStall, err error) {
 	challenges, err := loadChallengesByStatusSorted(ctx, tx, StatusClassified)
 	if err != nil {

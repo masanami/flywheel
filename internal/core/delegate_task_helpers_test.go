@@ -7,7 +7,7 @@ import (
 )
 
 // seedPlanTasks は、計画の承認（onPlanApproved）が行うタスクの記録を、計画の版 version について直に行う
-// （既存のテストの足場が承認を通さずに着手中の課題を作るため）。同じ課題の済みでも取りやめでもないタスクを取りやめにし、
+// （既存のテストの足場が承認を通さずに進行中の課題を作るため）。同じ課題の済みでも取りやめでもないタスクを取りやめにし、
 // その版の構造化した出力の tasks から task の行（pending）を作り、統合先を使うかを課題へ記録する。
 // 構造化した出力を持たない計画（spec が NULL）・タスクを持たない過去の形では、タスクを作らない。
 func seedPlanTasks(t *testing.T, s *Store, cid, version int64) []Task {
@@ -65,8 +65,8 @@ func setAllTasksStatus(t *testing.T, s *Store, cid int64, from, to TaskStatus) {
 }
 
 // moveVerifyingTasksRaw は、検証中（verifying）のタスクを to へ直に書き換える（作業ログを残さない）。
-// テストの足場が core の遷移を通さずに課題の状態を直に書き換える箇所（完了の検証を通さずに完了の承認待ちへ置く・
-// 保留への回答を通さずに着手中へ置く）で、本物の遷移なら core が進めていたタスクの状態を合わせるためだけに使う。
+// テストの足場が core の遷移を通さずに課題の状態を直に書き換える箇所（完了の検証を通さずに完了確認待ちへ置く・
+// 保留への回答を通さずに進行中へ置く）で、本物の遷移なら core が進めていたタスクの状態を合わせるためだけに使う。
 // core の遷移を通すテストでは使わない（遷移がタスクを進める）。
 func moveVerifyingTasksRaw(t *testing.T, s *Store, to TaskStatus) {
 	t.Helper()

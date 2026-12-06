@@ -299,7 +299,7 @@ type RunJudgmentInput struct {
 	// 他の判断点は nil のまま）。
 	TaskID *int64
 	// TaskLess が真のとき、「終わっていない実行」の検査を、タスクに結び付かない実行（taskLessHasActiveRun）に絞る
-	// （J2 の「足す」の形だけが使う。別のタスクの実行が着手中でも起動する）。TaskID が非 nil のときは使わない。
+	// （J2 の「足す」の形だけが使う。別のタスクの実行が進行中でも起動する）。TaskID が非 nil のときは使わない。
 	TaskLess bool
 	// WorkDir が空でなければ、ワークスペースの代わりにこのディレクトリで起動する（J5 だけが使う）。
 	WorkDir string

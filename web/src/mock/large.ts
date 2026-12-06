@@ -6,11 +6,11 @@
 // - 親 9 件（C-1〜C-9）。親ごとに子 9 件（C-10〜C-90）。子の 1 件目は、子の 8・9 件目の親（入れ子の 2 段）。
 // - 親の中の依存: 子の 2 → 3 → 4 → 5 の連鎖（前提）、4 → 7（前提）。
 // - 親をまたぐ依存: 親 g の子 5 → 親 g+1 の子 2（前提）。9 つの親が 1 本の長い連鎖でつながり、何段もの依存になる。
-// - 関係を持たない課題 10 件（C-91〜C-100）。完了・取り下げ・起点（人間の操作待ち・着手中・P0 の分類待ち）を混ぜ、
+// - 関係を持たない課題 10 件（C-91〜C-100）。完了・取り下げ・起点（人間の操作待ち・進行中・P0 の分類待ち）を混ぜ、
 //   起点でない動いている課題を置かない（「ほかの課題」が空になる形を確かめるため）。
-// - 状態: 連鎖の前のほう（親 1〜3）は終わった課題が多く、親 4・5 に着手中・実行中、親 6〜9 は分類済・計画承認待ちが多い。
+// - 状態: 連鎖の前のほう（親 1〜3）は終わった課題が多く、親 4・5 に進行中・実行中、親 6〜9 は分類済・計画の承認待ちが多い。
 //   親 6〜9 の多くは起点ではなく、起点から何段も先で推移的に注目に入る。
-//   先行が完了していない依存の後続は、分類済か計画承認待ちに直す。
+//   先行が完了していない依存の後続は、分類済か計画の承認待ちに直す。
 
 import type { MockDep } from "./deps.ts";
 import type { MockChallenge, MockWorkspace } from "./store.ts";
@@ -60,7 +60,7 @@ function draftChild(g: number, i: number): Omit<LargeSpec, "id" | "title"> {
           }
         : { status: "done", priority: "P2" };
     if (i === 7) return { status: "done", priority: "P3" };
-    // 親 1 の孫は着手中（終わった連鎖が隠れても、親 1 のまとまりに起点が残る）
+    // 親 1 の孫は進行中（終わった連鎖が隠れても、親 1 のまとまりに起点が残る）
     if (i === 8)
       return g === 0
         ? { status: "in_progress", priority: "P2" }
@@ -68,7 +68,7 @@ function draftChild(g: number, i: number): Omit<LargeSpec, "id" | "title"> {
     return { status: "classified", priority: "P2" };
   }
   if (g === 3 || g === 4) {
-    // 着手中・実行中（連鎖の先頭は前の親の完了の後ろ）
+    // 進行中・実行中（連鎖の先頭は前の親の完了の後ろ）
     if (i === 1)
       return {
         status: "in_progress",
@@ -86,7 +86,7 @@ function draftChild(g: number, i: number): Omit<LargeSpec, "id" | "title"> {
       };
     return { status: "classified", priority: i % 2 === 0 ? "P2" : "P3" };
   }
-  // 後ろのほう: 起点でない分類済・未分類が中心。ところどころ計画承認待ち（人間の操作待ち）
+  // 後ろのほう: 起点でない分類済・未分類が中心。ところどころ計画の承認待ち（人間の操作待ち）
   if (i === 3 && g === 7)
     return { status: "awaiting_plan_approval", priority: "P2" };
   if (i === 0) return { status: "unclassified", priority: null };
@@ -163,7 +163,7 @@ export function largeShape(connected: boolean): LargeShape {
     specs.push({ id: looseId(k), title: `単発の作業 ${k + 1}`, ...s }),
   );
 
-  // 先行が完了していない依存の後続は、着手できないので分類済か計画承認待ちに直す。
+  // 先行が完了していない依存の後続は、着手できないので分類済か計画の承認待ちに直す。
   // ID の順に直すと、直した課題が後続の先行になる場合も先に確定している（依存はどれも ID の小さい方から大きい方）。
   const byId = new Map(specs.map((s) => [s.id, s]));
   const idNum = (id: string) => Number(id.slice(2));

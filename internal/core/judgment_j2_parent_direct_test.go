@@ -313,7 +313,7 @@ func TestPlanAutoJ2_ParentDirect_ChallengeLeftClassifiedDuringJ2_IsNotMapped(t *
 	prevCriteria := f.detail(t, ch.ID).DoneCriteria
 	inv := succeededInvoker([]byte(j2ParentDirectOutput))
 	inv.onInvoke = func(JudgmentLaunchInput) {
-		// J2 の実行中に、人間が先に人間対応待ちへ進めた。
+		// J2 の実行中に、人間が先に対応待ちへ進めた。
 		if _, err := f.s.HoldChallenge(context.Background(), ChannelCLI, ch.ID, HoldInput{Question: "human moved it"}); err != nil {
 			t.Errorf("HoldChallenge: %v", err)
 		}

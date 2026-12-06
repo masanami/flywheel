@@ -129,7 +129,7 @@ func TestApprovalSummaryCarriesConditionsAfterRelease(t *testing.T) {
 	got := marshal(t, view.FromApprovalPreview(p, nil))
 	for _, sub := range []string{
 		`"conditions_after_release":["本番で画面に出る","通知が届く"]`,
-		`"conditions_after_release_heading":"本番反映で満たされる見込みの条件（この操作では本番反映が承認されないため、満たされないまま残る）:"`,
+		`"conditions_after_release_heading":"main マージで満たされる見込みの条件（この操作では main マージが承認されないため、満たされないまま残る）:"`,
 	} {
 		if !strings.Contains(got, sub) {
 			t.Errorf("approval summary lacks %s:\n%s", sub, got)
@@ -144,10 +144,10 @@ func TestApprovalSummaryCarriesConditionsAfterRelease(t *testing.T) {
 
 // CLI（承認の要約）と API が同じ見出しを引く 1 か所。文言は CLI の出力どおり（変えない）。
 func TestConditionsAfterReleaseHeadingWording(t *testing.T) {
-	if got, want := view.ConditionsAfterReleaseHeading(view.OutlookReleasing), "承認で本番反映されると満たされる条件:"; got != want {
+	if got, want := view.ConditionsAfterReleaseHeading(view.OutlookReleasing), "承認で main マージされると満たされる条件:"; got != want {
 		t.Errorf("releasing heading = %q, want %q", got, want)
 	}
-	if got, want := view.ConditionsAfterReleaseHeading(view.OutlookApprovedRelease), "承認済みの本番反映が走れば満たされる条件:"; got != want {
+	if got, want := view.ConditionsAfterReleaseHeading(view.OutlookApprovedRelease), "承認済みの main マージが走れば満たされる条件:"; got != want {
 		t.Errorf("approved-release heading = %q, want %q", got, want)
 	}
 	if got := view.ConditionsAfterReleaseHeading(view.OutlookNotReleasing); strings.Contains(view.ConditionsAfterReleaseHeading(view.OutlookApprovedRelease), "満たされないまま残る") || got == view.ConditionsAfterReleaseHeading(view.OutlookApprovedRelease) {
@@ -156,7 +156,7 @@ func TestConditionsAfterReleaseHeadingWording(t *testing.T) {
 	if view.OutlookFor(true, true) != view.OutlookReleasing || view.OutlookFor(false, true) != view.OutlookApprovedRelease || view.OutlookFor(false, false) != view.OutlookNotReleasing {
 		t.Error("OutlookFor mapping is wrong")
 	}
-	if got, want := view.ConditionsAfterReleaseHeading(view.OutlookNotReleasing), "本番反映で満たされる見込みの条件（この操作では本番反映が承認されないため、満たされないまま残る）:"; got != want {
+	if got, want := view.ConditionsAfterReleaseHeading(view.OutlookNotReleasing), "main マージで満たされる見込みの条件（この操作では main マージが承認されないため、満たされないまま残る）:"; got != want {
 		t.Errorf("held heading = %q, want %q", got, want)
 	}
 }
@@ -472,12 +472,12 @@ func TestFromApprovalPreviewHeadingFollowsApprovedRelease(t *testing.T) {
 		t.Errorf("heading = %q, want the held one", got)
 	}
 	p.HasApprovedRelease = true
-	if got := view.FromApprovalPreview(p, nil).Approval.ConditionsAfterReleaseHeading; got != "承認済みの本番反映が走れば満たされる条件:" {
+	if got := view.FromApprovalPreview(p, nil).Approval.ConditionsAfterReleaseHeading; got != "承認済みの main マージが走れば満たされる条件:" {
 		t.Errorf("heading = %q, want the approved-release one", got)
 	}
 }
 
-// 完了の承認の要約は、core の要約に計画の版・本文が残っていても計画を出さず（計画は計画の承認のときだけ）、
+// 完了確認の要約は、core の要約に計画の版・本文が残っていても計画を出さず（計画は計画の承認のときだけ）、
 // 親が直接行った完了の記録を direct_completion に出す（#519。承認画面の API の plan・direct_completion）。
 func TestFromApprovalPreview_CompletionWithDirectCompletionHasNoPlan(t *testing.T) {
 	p := &core.ApprovalPreview{
@@ -525,7 +525,7 @@ func TestFromRun_Error(t *testing.T) {
 	}
 }
 
-// 完了の承認の要約（API・UI）にも、CLI と同じ「マージ可否は未確認」を出す（#629 の決定 3）。
+// 完了確認の要約（API・UI）にも、CLI と同じ「マージ可否は未確認」を出す（#629 の決定 3）。
 func TestApprovalSummaryCarriesMergeabilityUnconfirmed(t *testing.T) {
 	p := &core.ApprovalPreview{ChallengeID: "C-1", Kind: core.ApprovalKindCompletion, MergeabilityUnconfirmed: true}
 	if got := view.FromApprovalPreview(p, nil).Approval.MergeabilityNote; got != core.MergeabilityUnconfirmedNote {

@@ -144,7 +144,7 @@ func awaitingCompletionWithReleasesForCase(t *testing.T, ws string) string {
 }
 
 func holdFromCase(from string) worklogCase {
-	// 計画承認待ちから入れるのは親が直接行う保留だけ。
+	// 計画の承認待ちから入れるのは親が直接行う保留だけ。
 	extra := []string{}
 	after := map[string]any{"question": "q", "status": "awaiting_human", "version": 2.0, "hold_id": "H-1", "hold_scope": "challenge"}
 	if from == "awaiting_plan_approval" {
@@ -500,7 +500,7 @@ var worklogCases = []worklogCase{
 		},
 		want: func(string) []wantActivity {
 			return []wantActivity{
-				// D12: release ごとの承認と完了の承認を別々のエントリとして残す。
+				// D12: release ごとの承認と完了確認を別々のエントリとして残す。
 				// 仕様はエントリの順を定めていないが、ここでは実装の記録順
 				// （不可逆操作が先・課題が後）を固定する。順を変えたらここを直す。
 				{"operation", "OP-1", "approve",

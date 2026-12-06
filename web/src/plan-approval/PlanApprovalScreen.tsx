@@ -8,6 +8,7 @@ import type {
 } from "../api/types.gen.ts";
 import { APPROVAL_REJECT_NOTE, guidesForContext } from "../guidance.ts";
 import {
+  BUTTON_LABELS,
   FLOW_LABELS,
   LOADING_TEXT,
   PLAN_TASK_FLOWS_HEADING,
@@ -45,7 +46,7 @@ export const BUDGET_UNSET_TEXT = "未設定";
 
 // 計画の承認の画面。承認の要約の API の応答から、計画の中身（方針・完了したら見えるもの・やらないこと・
 // ツリー・問いと推奨・予算の見込みと上限・統合先）を出す。区分（phase）は応答の値をそのまま出し、画面では導かない。
-// 画面のボタンで受けるのは「この計画を承認する」と、承認の後の「サイクルを回す」だけ。
+// 画面のボタンで受けるのは「承認」と、承認の後の「サイクルを回す」だけ。
 export function PlanApprovalScreen({
   live,
   agentName,
@@ -487,7 +488,7 @@ function PlanView({
           disabled={busy}
           onClick={approve}
         >
-          この計画を承認する
+          {BUTTON_LABELS.plan.approve}
         </button>
         {notice && (
           <p className="approval-control-error" role="alert">

@@ -61,7 +61,7 @@ func (c *perRunClient) Cancel(_ context.Context, in ContractLaunchInput) (Contra
 }
 
 // ownerWaitFixture は、同時委譲数の上限を持つ 2 リポジトリの宣言と、run ごとの偽のクライアント。
-// first は main-repo の課題（フィクスチャが作る着手中の課題）。
+// first は main-repo の課題（フィクスチャが作る進行中の課題）。
 type ownerWaitFixture struct {
 	*contractFixture
 	pc    *perRunClient
@@ -122,7 +122,7 @@ func (f *ownerWaitFixture) answerFirst(t *testing.T) {
 	}
 }
 
-// newOther は other-repo の着手中の課題を作る。
+// newOther は other-repo の進行中の課題を作る。
 func (f *ownerWaitFixture) newOther(t *testing.T) string {
 	t.Helper()
 	return f.newInProgress(t, "T2", "P2", planSpec(func(m map[string]any) { m["repo"] = "other-repo" }))
@@ -180,13 +180,13 @@ func TestRunDelegation_OwnerAndReviewWaitsDoNotFillMaxParallelRuns(t *testing.T)
 			f.stage(t)
 			f.assertRun(t, f.first, "waiting", StatusVerifying)
 		}, true},
-		{"AC-52 課題が着手中で run が動いているとき、別の課題の委譲は起動しない", func(t *testing.T, f *ownerWaitFixture) {
+		{"AC-52 課題が進行中で run が動いているとき、別の課題の委譲は起動しない", func(t *testing.T, f *ownerWaitFixture) {
 			f.assertRun(t, f.first, "running", StatusInProgress)
 		}, false},
-		{"AC-53 回答を受けて課題が着手中へ戻ったとき、別の課題の委譲は起動しない", func(t *testing.T, f *ownerWaitFixture) {
+		{"AC-53 回答を受けて課題が進行中へ戻ったとき、別の課題の委譲は起動しない", func(t *testing.T, f *ownerWaitFixture) {
 			f.holdFirst(t)
 			f.answerFirst(t)
-			// 回答の直後（再開のコマンドを送る前。run は waiting のまま・課題は着手中）から数える。
+			// 回答の直後（再開のコマンドを送る前。run は waiting のまま・課題は進行中）から数える。
 			f.assertRun(t, f.first, "waiting", StatusInProgress)
 		}, false},
 	} {
@@ -237,7 +237,7 @@ func TestRunDelegation_AnswerToAnOwnerWaitIsResumedEvenWhenMaxParallelRunsIsFull
 	}
 }
 
-// AC-55: 回答を受けて着手中へ戻り、契約の run がまだ終わっていない課題へ、新しい委譲を起動しない。
+// AC-55: 回答を受けて進行中へ戻り、契約の run がまだ終わっていない課題へ、新しい委譲を起動しない。
 // 上限は 2 にして、止めているのが同時委譲数ではなく課題ごとの「実行中か」の判定であることを確かめる。
 func TestRunDelegation_AnsweredChallengeWithAnOpenContractRunIsNotDelegatedAgain(t *testing.T) {
 	t.Parallel()

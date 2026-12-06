@@ -245,7 +245,7 @@ const CYCLE_KIND: DiscrepancyKind = "dependency_cycle";
 // 更新日時だけの変化（確認用の通知）。印と review_discrepancy に数えない（core の NotificationOnly と同じ）。
 const NOTIFICATION_KIND: DiscrepancyKind = "upstream_updated";
 
-// 人間対応待ちで、いま開いている保留の種類が親が直接行う（core の listParentAgentChallenges と同じ規則）。
+// 対応待ちで、いま開いている保留の種類が親が直接行う（core の listParentAgentChallenges と同じ規則）。
 export function isParentAgent(m: MockChallenge): boolean {
   if (m.c.status !== "awaiting_human") return false;
   const open = m.holds.filter((h) => h.answer === null && h.closed_at === null);
@@ -499,7 +499,7 @@ export function statusOf(w: MockWorkspace): StatusResponse {
 }
 
 // 「親が直接行う」保留の例を入れた偽のデータ（`?mock=parent-direct`のときだけ。既定の seed() は件数を使う試験が多いので
-// 例を足さない）。seed() の課題 C-8（人間対応待ち）の開いている保留を、種類が親が直接行うにする。
+// 例を足さない）。seed() の課題 C-8（対応待ち）の開いている保留を、種類が親が直接行うにする。
 export function seedParentDirect(): Record<string, MockWorkspace> {
   const ws = seed();
   const m = ws.alpha?.items.find((i) => i.c.id === "C-8");

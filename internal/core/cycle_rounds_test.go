@@ -17,7 +17,7 @@ import (
 
 const roundsPollSec = 5
 
-// roundsFixture は、form: cli の委譲先を持つ、着手中で承認済みの計画付きの課題 1 件（C-1。統合先を使わない）を持つフィクスチャ。
+// roundsFixture は、form: cli の委譲先を持つ、進行中で承認済みの計画付きの課題 1 件（C-1。統合先を使わない）を持つフィクスチャ。
 type roundsFixture struct {
 	*reviewFlowFixture
 	mu    sync.Mutex
@@ -118,7 +118,7 @@ func (f *roundsFixture) runCycle(t *testing.T, in CycleRunInput) *CycleRunResult
 // 委譲先の状態の読みを、見たい順に並べる（最初の読みは「作業中」。start の戻りは作業中）。
 func (f *roundsFixture) reads(outs ...ContractLaunchOutput) { f.client.queue = outs }
 
-// AC-1: 統合先を使わない課題が、委譲先の「作業中 → レビュー待ち」と J5 の「満たした」で、1 回のサイクルで完了の承認待ちになる。
+// AC-1: 統合先を使わない課題が、委譲先の「作業中 → レビュー待ち」と J5 の「満たした」で、1 回のサイクルで完了確認待ちになる。
 // AC-6: いま始められるものが 0 件で作業中の実行が 1 件以上の回りの終わりは、待ちが 1 回、宣言の間隔の長さで呼ばれてから次の回りが始まる。
 // AC-20（の後半）: 落ち着いた回りの後は、次の回りが始まらない（end_reason は settled）。
 func TestRunCycle_Rounds_AC1_OneCycleReachesCompletionApproval(t *testing.T) {
@@ -157,7 +157,7 @@ func TestRunCycle_Rounds_AC1_OneCycleReachesCompletionApproval(t *testing.T) {
 
 func (f *roundsFixture) startOut(o ContractLaunchOutput) { f.client.startOut = o }
 
-// AC-3・AC-4・AC-5: J5 が 1 度「満たしていない」を返し、次に「満たした」を返す → 1 回のサイクルで完了の承認待ちになり、
+// AC-3・AC-4・AC-5: J5 が 1 度「満たしていない」を返し、次に「満たした」を返す → 1 回のサイクルで完了確認待ちになり、
 // 差し戻し（respond）は、その実行にちょうど 1 回返る。差し戻しを返す番（いま始められるもの 1 件）で進みがあった回りの後は、待たずに次の回りへ進む。
 func TestRunCycle_Rounds_AC3_AC4_AC5_NotMetThenMetRespondsOnce(t *testing.T) {
 	t.Parallel()
@@ -600,7 +600,7 @@ func TestRunCycle_Rounds_AC25_OwnerWaitingRunOnlyEndsSettled(t *testing.T) {
 }
 
 // AC-38: 走っているサイクルの回りの間に、保留への回答が記録された → 次の回りで、その回答が委譲先への再開（commands.resume）に入る。
-// AC-39: 回りの間に、別の課題の計画の承認が記録された（着手中で承認済みの計画付きになった）→ 次の回りで、その課題のタスクが起動される。
+// AC-39: 回りの間に、別の課題の計画の承認が記録された（進行中で承認済みの計画付きになった）→ 次の回りで、その課題のタスクが起動される。
 func TestRunCycle_Rounds_AC38_AC39_ApprovalsRecordedBetweenRoundsAreReadByTheNextRound(t *testing.T) {
 	t.Parallel()
 	f := newOwnerWaitFixture(t, 3)
@@ -621,7 +621,7 @@ func TestRunCycle_Rounds_AC38_AC39_ApprovalsRecordedBetweenRoundsAreReadByTheNex
 			// 1 回目の待ち: C-1 の委譲先がオーナーへの問いを返す。
 			f.pc.set(f.extOf(f.first), waitingOut(&ContractRequestedAction{Kind: "answer", Decider: "human", Text: "どうする"}, nil))
 		case f.status(t, f.first) == StatusAwaitingHuman:
-			// 2 回目の待ち: オーナーの回答が記録される。別の課題の計画の承認も記録される（着手中で承認済みの計画付きの課題が増える）。
+			// 2 回目の待ち: オーナーの回答が記録される。別の課題の計画の承認も記録される（進行中で承認済みの計画付きの課題が増える）。
 			f.answerFirst(t)
 			secondID = f.newInProgress(t, "T3", "P2", planSpec(nil))
 		default:
@@ -673,7 +673,7 @@ func (c routedClient) Status(ctx context.Context, in ContractLaunchInput) (Contr
 	return c.ContractClient.Status(ctx, in)
 }
 
-// addRunningContractRun は、着手中の別の課題と、その課題の終わっていない契約の実行（ext）を 1 本置く（サイクルを回し続けさせる作業中の実行）。
+// addRunningContractRun は、進行中の別の課題と、その課題の終わっていない契約の実行（ext）を 1 本置く（サイクルを回し続けさせる作業中の実行）。
 func addRunningContractRun(t *testing.T, s *Store, ext string) {
 	t.Helper()
 	c := createAndAdvance(t, s, StatusInProgress)

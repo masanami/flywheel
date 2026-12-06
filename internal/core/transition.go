@@ -60,16 +60,16 @@ type TransitionTarget struct {
 	Fixed Status
 	// IfCompletionDirect は、課題の completion_direct（いまの完了確認待ちが親が直接行った完了〔T17〕で入ったもの
 	// であること）が真のときの遷移先。ゼロ値（NoStatus）なら無い（Fixed だけ）。T15（差し戻し）だけが持ち、
-	// 親が直接した完了の差し戻しを着手中ではなく「親が直接やる」保留（人間対応待ち）へ戻す（#481）。
+	// 親が直接した完了の差し戻しを進行中ではなく「親が直接やる」保留（対応待ち）へ戻す（#481）。
 	// 値は遷移のたびに runTransition が書き（T17 で真・ほかで偽）、Resolve は読まない（既存の呼び出し元が見る遷移先は
 	// Fixed のまま）。真偽を渡して引くのは ResolveForCompletionDirect。
 	IfCompletionDirect Status
 	// IfUsesIntegration は、課題が統合先を使う（challenge.uses_integration）ときの遷移先。ゼロ値なら無い。T15（完了の差し戻し）だけが持ち、
-	// 統合先を使う課題を、着手中ではなく計画を作り直す道（分類済）へ送る（済みのタスクは残る）。
+	// 統合先を使う課題を、進行中ではなく計画を作り直す道（分類済）へ送る（済みのタスクは残る）。
 	IfUsesIntegration Status
 	// IfReplan は、回答に「範囲が変わる」印が付いたとき（runTransitionParams.replan）の遷移先。ゼロ値なら無い。
 	// T12（answer）だけが持ち、保留に入る直前の状態へ戻さず、計画を作り直す分類済へ戻す。印の付いた回答は
-	// 保留の直前の状態が着手中・検証中（承認済みの計画に基づく作業の途中）のときだけ成立する（ResolveForReplan）。
+	// 保留の直前の状態が進行中・検証中（承認済みの計画に基づく作業の途中）のときだけ成立する（ResolveForReplan）。
 	IfReplan Status
 }
 
@@ -154,20 +154,20 @@ var Table = []Transition{
 	{ID: "T10", From: StatusVerifying, Op: OpVerifyUncertain, Target: TransitionTarget{Fixed: StatusAwaitingHuman}},
 	{ID: "T11", From: StatusUnclassified, Op: OpHold, Target: TransitionTarget{Fixed: StatusAwaitingHuman}},
 	{ID: "T11", From: StatusClassified, Op: OpHold, Target: TransitionTarget{Fixed: StatusAwaitingHuman}},
-	// 計画承認待ちから入れるのは種類が親が直接行う保留だけ（insertHoldKind が検査する。承認待ちの計画は残り、
-	// 回答で計画承認待ちへ戻る。完了確認待ちからは入れない）。
+	// 計画の承認待ちから入れるのは種類が親が直接行う保留だけ（insertHoldKind が検査する。承認待ちの計画は残り、
+	// 回答で計画の承認待ちへ戻る。完了確認待ちからは入れない）。
 	{ID: "T11", From: StatusAwaitingPlanApproval, Op: OpHold, Target: TransitionTarget{Fixed: StatusAwaitingHuman}},
 	{ID: "T11", From: StatusInProgress, Op: OpHold, Target: TransitionTarget{Fixed: StatusAwaitingHuman}},
 	{ID: "T11", From: StatusVerifying, Op: OpHold, Target: TransitionTarget{Fixed: StatusAwaitingHuman}},
-	// 人間対応待ちからの行は、保留を課題に重ねる（課題の状態は人間対応待ちのまま、版は進める）。表はストアを読まない。
+	// 対応待ちからの行は、保留を課題に重ねる（課題の状態は対応待ちのまま、版は進める）。表はストアを読まない。
 	// 重ねられる条件（開いている保留がどれもタスクを止める保留・新しい保留が開いている保留の無い別のタスクを止める保留）は、
 	// 保留の行を作る共通の所（insertHoldWithOptions）が同じ書き込みの中で確かめ、満たさなければ ErrInvalidTransition で断る。
 	{ID: "T11", From: StatusAwaitingHuman, Op: OpHold, Target: TransitionTarget{Fixed: StatusAwaitingHuman}},
 	{ID: "T12", From: StatusAwaitingHuman, Op: OpAnswer, Target: TransitionTarget{ReturnToPrecedingHoldStatus: true, IfReplan: StatusClassified}, RequiresVerification: true},
 	{ID: "T13", From: StatusAwaitingCompletionApproval, Op: OpApprove, Target: TransitionTarget{Fixed: StatusDone}, RequiresVerification: true},
 	{ID: "T14", From: StatusAwaitingCompletionApproval, Op: OpApproveHoldRelease, Target: TransitionTarget{Fixed: StatusDone}, RequiresVerification: true},
-	// T15: 完了の差し戻し。着手中へ戻す。ただし、いまの完了確認待ちが親が直接行った完了（T17）で入ったもの
-	// （challenge.completion_direct が真）なら、着手中ではなく人間対応待ちへ戻し、同じトランザクションで種類が
+	// T15: 完了の差し戻し。進行中へ戻す。ただし、いまの完了確認待ちが親が直接行った完了（T17）で入ったもの
+	// （challenge.completion_direct が真）なら、進行中ではなく対応待ちへ戻し、同じトランザクションで種類が
 	// 親が直接行うの保留を新しく立てる（ExecuteApproval。#481）。戻り先が 2 つあるが遷移表の行は 1 つで、
 	// 後者は IfCompletionDirect で表す。
 	{ID: "T15", From: StatusAwaitingCompletionApproval, Op: OpReject, Target: TransitionTarget{Fixed: StatusInProgress, IfCompletionDirect: StatusAwaitingHuman, IfUsesIntegration: StatusClassified}, RequiresVerification: true},
@@ -180,14 +180,14 @@ var Table = []Transition{
 	{ID: "T16", From: StatusVerifying, Op: OpWithdraw, Target: TransitionTarget{Fixed: StatusWithdrawn}, RequiresVerification: true},
 	{ID: "T16", From: StatusAwaitingCompletionApproval, Op: OpWithdraw, Target: TransitionTarget{Fixed: StatusWithdrawn}, RequiresVerification: true},
 	{ID: "T16", From: StatusAwaitingHuman, Op: OpWithdraw, Target: TransitionTarget{Fixed: StatusWithdrawn}, RequiresVerification: true},
-	// T17: 親が直接行った作業の完了の記録（docs/features/m1-core.md §状態機械。課題 #452）。人間対応待ちから
+	// T17: 親が直接行った作業の完了の記録（docs/features/m1-core.md §状態機械。課題 #452）。対応待ちから
 	// 完了確認待ちへ進む。遷移表の行は状態だけで決まるため、「開いている保留の種類が親が直接行う」ことと
 	// 「成果物の参照が 1 件以上」は CompleteDirect が検査する（T12 の戻り先の検査と同じ位置づけ）。
-	// 完了の承認は T13・T14 のとおり本人確認つきで、この行は本人確認を要さない（submit・hold と同じ、エージェントの記録）。
+	// 完了確認は T13・T14 のとおり本人確認つきで、この行は本人確認を要さない（submit・hold と同じ、エージェントの記録）。
 	{ID: "T17", From: StatusAwaitingHuman, Op: OpCompleteDirect, Target: TransitionTarget{Fixed: StatusAwaitingCompletionApproval}},
-	// T18: 本番反映のやり直しで完了の課題を検証中へ戻す（マージできない・検証の後に中身が取り込みだけでは済まない形で変わった）（#485。戻り先は core の見直し S3a で着手中から改めた）。本番反映のやり直し（ReopenChallengeForRelease）
+	// T18: 本番反映のやり直しで完了の課題を検証中へ戻す（マージできない・検証の後に中身が取り込みだけでは済まない形で変わった）（#485。戻り先は core の見直し S3a で進行中から改めた）。本番反映のやり直し（ReopenChallengeForRelease）
 	// だけが使う制限つきの行で、通常の操作の対象にならない。本人確認は要さない（エージェントの記録。戻す理由は
-	// 本番反映の結果か、検証の後の中身の変更で、人の承認はやり直しの完了の承認で受ける）。
+	// 本番反映の結果か、検証の後の中身の変更で、人の承認はやり直しの完了確認で受ける）。
 	{ID: "T18", From: StatusDone, Op: OpReopenForRelease, Target: TransitionTarget{Fixed: StatusVerifying}, Restricted: true},
 	// T19: 計画の問いへの、推奨と違う（か文の）答え。計画の承認待ちから分類済へ戻して計画を作り直させる
 	// （差し戻し T6 と同じ経路）。本人確認つき。
@@ -200,7 +200,7 @@ var Table = []Transition{
 	// 本人確認の無い操作で、回答でも承認でもない）。制限つきの行で、通常の操作には現れない。
 	{ID: "T21", From: StatusAwaitingHuman, Op: OpSpecDraftUnhold, Target: TransitionTarget{Fixed: StatusClassified}, Restricted: true},
 	// T22: 委譲の前の確かめが通らずに立てた保留を、定義が直って確かめが通ったときに閉じる。保留に入る直前の状態へ戻す（ほかの開いている
-	// 保留が残っていれば人間対応待ちのまま）。本人確認は要さない（回答でも承認でもない）。制限つきの行で、通常の操作には現れない。
+	// 保留が残っていれば対応待ちのまま）。本人確認は要さない（回答でも承認でもない）。制限つきの行で、通常の操作には現れない。
 	{ID: "T22", From: StatusAwaitingHuman, Op: OpFlowDefinitionUnhold, Target: TransitionTarget{ReturnToPrecedingHoldStatus: true}, Restricted: true},
 }
 
@@ -238,10 +238,10 @@ func OutgoingFrom(table []Transition, from Status) []Transition {
 	return out
 }
 
-// HoldEntrySources は table の中で人間対応待ちへ遷移する行（T10・T11 相当）の
+// HoldEntrySources は table の中で対応待ちへ遷移する行（T10・T11 相当）の
 // 遷移元の集合を返す。T12（answer）の Resolve が妥当性検査に使う。
 // From が NoStatus（T1 のような「遷移元が無い」行）の場合は対象から除く
-// （fail-closed。T1 が誤って人間対応待ちを Target にする壊れたデータでも、
+// （fail-closed。T1 が誤って対応待ちを Target にする壊れたデータでも、
 // 「遷移元なし」を保留の戻り先として受理しないようにする）。
 func HoldEntrySources(table []Transition) []Status {
 	seen := map[Status]bool{}
@@ -256,7 +256,7 @@ func HoldEntrySources(table []Transition) []Status {
 		if tr.Target.Fixed != StatusAwaitingHuman {
 			continue
 		}
-		// 人間対応待ちから人間対応待ちへの行（T11 の保留を重ねる行）は、人間対応待ちへ入る道ではない。
+		// 対応待ちから対応待ちへの行（T11 の保留を重ねる行）は、対応待ちへ入る道ではない。
 		if tr.From == StatusAwaitingHuman {
 			continue
 		}
@@ -307,11 +307,11 @@ func OperationForVerify(r VerifyResult) (Operation, bool) {
 
 // OperationForApprove は `approve`（holdRelease=false）/ `approve --hold-release`
 // （holdRelease=true）に対応する Operation を返す。holdRelease=false は
-// OpApprove（計画承認待ちからは T5、完了確認待ちからは T13 として Lookup で
+// OpApprove（計画の承認待ちからは T5、完了確認待ちからは T13 として Lookup で
 // 引ける）、holdRelease=true は OpApproveHoldRelease（完了確認待ちからは T14
-// として引けるが、計画承認待ちや不可逆操作の ID にはそもそも表に行が無い）を返す。
+// として引けるが、計画の承認待ちや不可逆操作の ID にはそもそも表に行が無い）を返す。
 //
-// --hold-release が計画承認待ちの課題・不可逆操作の ID に指定された場合の
+// --hold-release が計画の承認待ちの課題・不可逆操作の ID に指定された場合の
 // usage_error（docs/features/m1-core.md §承認・§受入基準「不可逆操作と D12」）は、
 // 遷移表の検査（Lookup の ok=false）では表現できない CLI 入力規則であり、core
 // はその判定を担わない。CLI 層（#10）が、対象の種別・現在の状態を見て

@@ -53,9 +53,9 @@ func UnknownStatusesReferencedByTable(table []Transition, vocab []StatusVocabEnt
 // ReturnToPrecedingHoldStatus の行（T12 相当）は、この閉包計算では新たな
 // 到達性を生まない（no-op）として扱う。理由: T12（answer）は「保留に入る
 // 直前の状態へ戻る」遷移であり、その直前状態 S は、そもそも T10・T11
-// （S --hold--> 人間対応待ち）を辿れた時点で既に reached[S] が真でなければ
+// （S --hold--> 対応待ち）を辿れた時点で既に reached[S] が真でなければ
 // ならない（hold は「今 S にいる」ことが前提の遷移であり、結果ではない）。
-// そのため T12 を「人間対応待ちが reached になった時点で HoldEntrySources を
+// そのため T12 を「対応待ちが reached になった時点で HoldEntrySources を
 // 無条件に reached にする」と実装すると、S 自身への正規の到達経路
 // （T2・T5・T7 など）が壊れていても、hold 経由で S が reached に見えてしまう
 // 偽陰性を生む（T2 を遷移表から除いても classified が unreachable と

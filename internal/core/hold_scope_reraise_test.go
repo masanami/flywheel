@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// answerOnlyOpenHold は、開いている保留が 1 つの課題の、その保留に答える（課題は戻り先〔着手中〕へ戻る）。
+// answerOnlyOpenHold は、開いている保留が 1 つの課題の、その保留に答える（課題は戻り先〔進行中〕へ戻る）。
 func (f *holdScopeFixture) answerOnlyOpenHold(t *testing.T) {
 	t.Helper()
 	att := verifiedAttestationForTest(t, f.id)
@@ -51,7 +51,7 @@ func TestHoldScope_AC43_AC44_StopOfTheSameTaskIsRaisedAgainAfterItsHoldIsClosed(
 }
 
 // 課題を止める保留が開いている間に、タスク b の止まりが起きても、保留は立たず（AC-45）、課題を止める保留に読み替えた行も増えない（AC-46）。
-// 課題を止める保留が閉じて着手中へ戻った後の回りでは、b について待っていた止まりが、タスクを止める保留になる（AC-47）。
+// 課題を止める保留が閉じて進行中へ戻った後の回りでは、b について待っていた止まりが、タスクを止める保留になる（AC-47）。
 func TestHoldScope_AC45_AC46_AC47_TaskStopWaitsForTheChallengeHoldAndIsRaisedAfterIt(t *testing.T) {
 	t.Parallel()
 	f := newHoldScopeFixture(t)

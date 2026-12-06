@@ -67,7 +67,7 @@ func supervisorHandOfferable(ctx context.Context, tx *sql.Tx, t supervisorTarget
 
 // sendBackOfferable は、send_back を選べる組かを返す。「止まり方 × 保留が指すタスクの最後の契約の実行の形」の表で「できる」のもの
 // （開いている、契約のレビュー待ちの実行）だけを残す。委譲の報告の形の実行・終わった実行・実行なしは、いずれもできない。
-// 加えて、保留の直前の状態が着手中のときだけ残し、rework_limit は同じタスクに 1 回までにする。checks_failed はいつも外す。
+// 加えて、保留の直前の状態が進行中のときだけ残し、rework_limit は同じタスクに 1 回までにする。checks_failed はいつも外す。
 func sendBackOfferable(ctx context.Context, tx *sql.Tx, t supervisorTarget, from Status) (bool, error) {
 	switch t.StopKind {
 	case StopKindVerifyUncertain, StopKindFactsUnmet, StopKindReworkLimit:

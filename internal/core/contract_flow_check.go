@@ -146,7 +146,7 @@ func formatFlowCheckProblem(p FlowCheckProblem) string {
 }
 
 // holdFlowDefinitionInvalid は、定義が確かめを通らないときの委譲を止める保留を立て、起動しないことを表す ErrValidation の誤りを返す。
-// 同じタスクに同じ理由の保留が開いていれば立て直さない。課題が着手中でも人間対応待ちでもなければ、保留は立てない。
+// 同じタスクに同じ理由の保留が開いていれば立て直さない。課題が進行中でも対応待ちでもなければ、保留は立てない。
 func (s *Store) holdFlowDefinitionInvalid(ctx context.Context, challengeID string, task Task, name string, d *FlowCheckDefinition) error {
 	question := flowDefinitionInvalidQuestion(task, name, d)
 	actor, err := s.resolveActor()
@@ -176,7 +176,7 @@ func (s *Store) holdFlowDefinitionInvalid(ctx context.Context, challengeID strin
 			return err
 		}
 		if tc.current.Status == StatusAwaitingHuman && scoped.Scope != HoldScopeTask {
-			return errReconcileNotEligible // 人間対応待ちに重ねられるのは、タスクを止める保留だけ
+			return errReconcileNotEligible // 対応待ちに重ねられるのは、タスクを止める保留だけ
 		}
 		_, err = s.insertHoldWithOccurrenceOptions(ctx, tc, question, holdReasonFlowDefinitionInvalid, "", scoped)
 		return err
@@ -269,8 +269,8 @@ func (s *Store) recheckFlowDefinitionHolds(ctx context.Context, client ContractC
 	return closed, nil
 }
 
-// closeFlowDefinitionHold は保留 h を回答なしで閉じ、課題を保留の直前の状態へ戻す（ほかの開いている保留が残れば人間対応待ちのまま）。
-// 保留が既に閉じていた・課題が人間対応待ちでなくなっていたときは何もしない（偽）。
+// closeFlowDefinitionHold は保留 h を回答なしで閉じ、課題を保留の直前の状態へ戻す（ほかの開いている保留が残れば対応待ちのまま）。
+// 保留が既に閉じていた・課題が対応待ちでなくなっていたときは何もしない（偽）。
 func (s *Store) closeFlowDefinitionHold(ctx context.Context, h flowDefinitionHold, name string, d *FlowCheckDefinition) (bool, error) {
 	actor, err := s.resolveActor()
 	if err != nil {

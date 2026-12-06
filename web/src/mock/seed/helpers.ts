@@ -92,12 +92,12 @@ export interface MockWorkspace {
 export const STATUS_LABEL: Record<string, string> = {
   unclassified: "未分類",
   classified: "分類済",
-  awaiting_plan_approval: "計画承認待ち",
-  in_progress: "着手中",
+  awaiting_plan_approval: "計画の承認待ち",
+  in_progress: "進行中",
   verifying: "検証中",
   awaiting_completion_approval: "完了確認待ち",
   done: "完了",
-  awaiting_human: "人間対応待ち",
+  awaiting_human: "対応待ち",
   withdrawn: "取り下げ",
 };
 
@@ -246,7 +246,7 @@ export const taskHold = (
   answered_verification: null,
   closed_at: null,
   from_status: "in_progress",
-  from_status_label: "着手中",
+  from_status_label: "進行中",
   kind: "human",
   options: [],
   question: "",

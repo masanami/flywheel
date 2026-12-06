@@ -295,7 +295,7 @@ type StagePair struct {
 	Actual   *StageActual
 }
 
-// Pairs は予想と実物を位置で対にする（完了の承認の要約の唯一の組み立て）。多い方の個数だけ
+// Pairs は予想と実物を位置で対にする（完了確認の要約の唯一の組み立て）。多い方の個数だけ
 // 並べ、足りない側は nil。どちらも空なら空（nil でないスライス）。
 func Pairs(expected []StageExpected, actual []StageActual) []StagePair {
 	n := max(len(expected), len(actual))

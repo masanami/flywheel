@@ -144,7 +144,7 @@ func TestUpRequest_AC151_AC152_AC153_AC154_StartsWhenAllTasksAreDone(t *testing.
 	}
 }
 
-// AC-155・AC-156: 済みでないタスク（未着手・着手中・検証中）が残る課題では、上げる依頼を始めない。
+// AC-155・AC-156: 済みでないタスク（未着手・進行中・検証中）が残る課題では、上げる依頼を始めない。
 func TestUpRequest_AC155_AC156_UnfinishedTasksPreventStarting(t *testing.T) {
 	t.Parallel()
 	for _, st := range []TaskStatus{TaskStatusPending, TaskStatusInProgress, TaskStatusVerifying} {
@@ -424,7 +424,7 @@ func TestUpRequest_AC171_WithoutTheLandOptionTheChallengeIsHeld(t *testing.T) {
 // ---- 終わりの状態を読む ----
 
 // AC-196・AC-197・AC-198・AC-199: 完了でない課題の上げる依頼の failed を読むと、契約の実行は終わった記録になり、作っていた反映の操作は閉じられ、
-// 課題は着手中を経て awaiting_human（reason reflect_failed）になる。その保留が解けるまで、commands.reflect は呼ばれない。
+// 課題は進行中を経て awaiting_human（reason reflect_failed）になる。その保留が解けるまで、commands.reflect は呼ばれない。
 func TestUpRequest_AC196_AC197_AC198_AC199_AFailedRequestEndsTheRecordClosesTheOperationAndHolds(t *testing.T) {
 	t.Parallel()
 	f, id := newUpFixture(t, upConnectorsJSON())
@@ -447,7 +447,7 @@ func TestUpRequest_AC196_AC197_AC198_AC199_AFailedRequestEndsTheRecordClosesTheO
 		t.Errorf("reason = %q, want reflect_failed", got)
 	}
 	wantLastHoldScopeNull(t, f.s) // AC-9
-	// 保留は検証中から直接立てる（遷移 1 つ）が、回答で戻る先は着手中（戻れば、次の委譲の段が上げる依頼を始め直す）。
+	// 保留は検証中から直接立てる（遷移 1 つ）が、回答で戻る先は進行中（戻れば、次の委譲の段が上げる依頼を始め直す）。
 	var from string
 	readForTest(t, f.s, func(tx *sql.Tx) error {
 		return tx.QueryRow(`SELECT from_status FROM hold ORDER BY id DESC LIMIT 1`).Scan(&from)
@@ -467,7 +467,7 @@ func TestUpRequest_AC196_AC197_AC198_AC199_AFailedRequestEndsTheRecordClosesTheO
 	if got := len(f.reflectStarts()); got != before { // AC-199
 		t.Errorf("reflect starts %d -> %d while the hold is open", before, got)
 	}
-	// 保留が解けたら（着手中へ戻ったら）、次の委譲の段が上げる依頼を始め直す。
+	// 保留が解けたら（進行中へ戻ったら）、次の委譲の段が上げる依頼を始め直す。
 	f.sqlExec(t, `UPDATE challenge SET status = 'in_progress'`)
 	f.runDelegationStage(t, nil)
 	if got := len(f.reflectStarts()); got != before+1 {
@@ -475,7 +475,7 @@ func TestUpRequest_AC196_AC197_AC198_AC199_AFailedRequestEndsTheRecordClosesTheO
 	}
 }
 
-// 着手中の課題の上げる依頼が終わりの状態（succeeded を含む）を返したときも、reflect_failed で保留にする（タスクの実行の成功として扱わない）。
+// 進行中の課題の上げる依頼が終わりの状態（succeeded を含む）を返したときも、reflect_failed で保留にする（タスクの実行の成功として扱わない）。
 func TestUpRequest_ASucceededRequestBeforeLandingIsReflectFailedNotATaskSuccess(t *testing.T) {
 	t.Parallel()
 	f, id := newUpFixture(t, upConnectorsJSON())
@@ -504,7 +504,7 @@ func TestHoldIntegrationSucceeded_IgnoresTheReflectRequest(t *testing.T) {
 	}
 }
 
-// 着手中の課題の上げる依頼が failed・cancelled を返したときは、タスクの実行の停止の保留ではなく、理由 reflect_failed で保留にする。
+// 進行中の課題の上げる依頼が failed・cancelled を返したときは、タスクの実行の停止の保留ではなく、理由 reflect_failed で保留にする。
 func TestUpRequest_AFailedOrCancelledRequestOfAnInProgressChallengeIsReflectFailed(t *testing.T) {
 	t.Parallel()
 	for _, st := range []ContractState{ContractStateFailed, ContractStateCancelled} {
@@ -534,7 +534,7 @@ func TestUpRequest_RunsOfTheRequestAreMarkedAsReflect(t *testing.T) {
 	}
 }
 
-// 終わりの状態を読んだときの書き込みが途中で失敗したら、課題は検証中のまま残る（着手中へ戻らない）。書き込みを直せば、次の読みでやり直せる。
+// 終わりの状態を読んだときの書き込みが途中で失敗したら、課題は検証中のまま残る（進行中へ戻らない）。書き込みを直せば、次の読みでやり直せる。
 func TestUpRequest_AFailedWriteWhileHoldingLeavesTheChallengeVerifyingAndIsRetried(t *testing.T) {
 	t.Parallel()
 	for name, trigger := range map[string]string{
@@ -680,7 +680,7 @@ func TestUpRequest_ReviewWithoutExactlyOnePRAndOneContentRefIsHeld(t *testing.T)
 	}
 }
 
-// 始める条件（reflectCandidates）: 着手中で、統合先を使い、未完のタスクが 0 個、済みが 1 個以上、終わっていない契約の実行が無い課題だけ。
+// 始める条件（reflectCandidates）: 進行中で、統合先を使い、未完のタスクが 0 個、済みが 1 個以上、終わっていない契約の実行が無い課題だけ。
 // 委譲の段の経路の試験（上）は、開始の後の段階（作業ディレクトリ・実行の始まり）でも外れるので、条件そのものを直接確かめる。
 func TestUpRequest_TheStartingConditionsAreSelectedByTheCandidates(t *testing.T) {
 	t.Parallel()
@@ -724,7 +724,7 @@ func TestUpRequest_TheStartingConditionsAreSelectedByTheCandidates(t *testing.T)
 	}
 }
 
-// 委譲の段の状態の確認が読む上げる依頼は、着手中・検証中・保留中の課題のもの（保留中も状態・費用を読み続ける）。完了の承認待ちの課題のものは、
+// 委譲の段の状態の確認が読む上げる依頼は、進行中・検証中・保留中の課題のもの（保留中も状態・費用を読み続ける）。完了確認待ちの課題のものは、
 // 状態を読まない。ただし、反映の操作を閉じた上げる依頼は、課題の状態によらず（保留中でも）取り消す（その動きは judgment_j5_challenge_test.go の
 // AC-183・AC-184・AC-206 の試験）。
 func TestUpRequest_TheStatusReadSkipsOnlyChallengesAwaitingCompletionApproval(t *testing.T) {

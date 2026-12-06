@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// このファイルは、課題が着手中のときに読んだ成果物つきのレビュー待ちを検証中へ進める前の確認（land・中身の識別・
+// このファイルは、課題が進行中のときに読んだ成果物つきのレビュー待ちを検証中へ進める前の確認（land・中身の識別・
 // 反映先宛ての成果物の数・required_facts）を、実ストア・偽の ContractClient で固定する。
 
 var requiredSelfReviewJSON = strings.Replace(reviewConnectorsJSON, `"contract_version": 1,`,
@@ -355,7 +355,7 @@ func TestReceiveReview_MetReadResetsTheUnmetCount(t *testing.T) {
 	f.client.resumeOut = contractOut(ContractStateRunning, nil, nil)
 	unmet := intakeOut(intakeOptsWithLand, intakeArtsOK, map[string]string{"self_review": "incomplete", "gate": "pass"})
 	f.readOnce(t, unmet)
-	// 満たすレビュー待ちは検証中へ進むので、課題を着手中へ戻して続ける。
+	// 満たすレビュー待ちは検証中へ進むので、課題を進行中へ戻して続ける。
 	f.readOnce(t, intakeOut(intakeOptsWithLand, intakeArtsOK, intakeFactsMet))
 	if got := f.status(t, f.cid); got != StatusVerifying {
 		t.Fatalf("status = %s", got)
@@ -379,7 +379,7 @@ func TestReceiveReview_FactsAreNotCarriedOverFromThePreviousRead(t *testing.T) {
 	if got := f.status(t, f.cid); got != StatusVerifying {
 		t.Fatalf("status = %s", got)
 	}
-	// 差し戻し（respond）で着手中へ戻った後に、facts の無いレビュー待ちを読む。
+	// 差し戻し（respond）で進行中へ戻った後に、facts の無いレビュー待ちを読む。
 	f.setStatus(t, StatusInProgress)
 	before := len(f.client.resumes)
 	f.readOnce(t, intakeOut(intakeOptsWithLand, intakeArtsOK, nil))

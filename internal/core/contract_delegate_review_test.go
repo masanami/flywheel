@@ -118,7 +118,7 @@ func TestPollContractRuns_FailedResumeHoldsAndTheAnswerIsNotReturnedTwice(t *tes
 			if len(qs) != 2 || !strings.Contains(qs[1], "resume") || !strings.Contains(qs[1], "RESUME-BOOM") || !strings.Contains(qs[1], "返し直さない") {
 				t.Fatalf("questions = %q, want the resume failure and no automatic retry", qs)
 			}
-			// オーナーが回答して着手中へ戻っても、同じ答えを返し直さない。
+			// オーナーが回答して進行中へ戻っても、同じ答えを返し直さない。
 			f.answerLatestHold(t, f.cid, "確かめた")
 			f.poll(t)
 			f.poll(t)
@@ -516,12 +516,12 @@ func TestRunDelegation_CLISecondContractAfterSendBackDoesNotCountTheFirstCostTwi
 		t.Fatalf("status = %s, want verifying after the first contract run", got)
 	}
 
-	// 差し戻し: 課題を着手中へ戻し、2 回目の契約の run を始める。
+	// 差し戻し: 課題を進行中へ戻し、2 回目の契約の run を始める。
 	cid, _ := parseChallengeID(f.cid)
 	if _, err := f.exec(`UPDATE challenge SET status = 'in_progress', version = version + 1 WHERE id = ?`, cid); err != nil {
 		t.Fatal(err)
 	}
-	// 課題を直に着手中へ書き換えたので、タスクも合わせて着手中へ置く。
+	// 課題を直に進行中へ書き換えたので、タスクも合わせて進行中へ置く。
 	moveVerifyingTasksRaw(t, f.s, TaskStatusInProgress)
 	ext2 := func(st *ContractStatus) { st.RunID = "ext-2" }
 	f.client.startOut = contractOut(ContractStateRunning, nil, ext2)

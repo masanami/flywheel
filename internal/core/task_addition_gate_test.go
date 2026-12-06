@@ -68,7 +68,7 @@ func (f *contractFixture) reflectIDs(t *testing.T) []int64 {
 	return ids
 }
 
-// AC-173: 済みの expand_after のタスクがあり、足す依頼がまだ無い課題は、未着手・着手中・検証中のタスクが 0 個でも、上げる依頼を始めない。
+// AC-173: 済みの expand_after のタスクがあり、足す依頼がまだ無い課題は、未着手・進行中・検証中のタスクが 0 個でも、上げる依頼を始めない。
 func TestOpenAdditions_AC173_DoneExpandTaskWithoutAnAdditionDoesNotStartTheUpRequest(t *testing.T) {
 	t.Parallel()
 	f, id := newUpFixture(t, upConnectorsJSON(), multiTask{key: "a"}, multiTask{key: "b"})
@@ -178,7 +178,7 @@ func TestOpenAdditions_AC177to179_TheReflectReviewDoesNotSubmitWhileAdditionsAre
 	}
 }
 
-// AC-211・AC-212: 着手中の課題に pending の足す依頼があれば、同じ課題の別のタスクが着手中でも、「いま始められるもの」に数える。
+// AC-211・AC-212: 進行中の課題に pending の足す依頼があれば、同じ課題の別のタスクが進行中でも、「いま始められるもの」に数える。
 func TestOpenAdditions_AC211and212_PendingAdditionIsStartable(t *testing.T) {
 	t.Parallel()
 	f := newExpandFixture(t)
@@ -195,7 +195,7 @@ func TestOpenAdditions_AC211and212_PendingAdditionIsStartable(t *testing.T) {
 	}
 }
 
-// AC-213: 足せる着手中の課題の、済みの expand_after のタスクで足す依頼がまだ無いものは、「いま始められるもの」に数える。
+// AC-213: 足せる進行中の課題の、済みの expand_after のタスクで足す依頼がまだ無いものは、「いま始められるもの」に数える。
 func TestOpenAdditions_AC213_DoneExpandTaskWithoutAnAdditionIsStartable(t *testing.T) {
 	t.Parallel()
 	f := newExpandFixture(t)

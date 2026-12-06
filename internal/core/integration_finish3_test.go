@@ -133,7 +133,7 @@ func TestFinish3_StoppedAfterLandChecksWhetherTheContentLanded(t *testing.T) {
 			if f.text(t, `SELECT COALESCE(ended_at, '') FROM contract_run`) == "" {
 				t.Fatal("the run is still open")
 			}
-			// 保留と着手中への戻しは同じ書き込み: 保留の書き込みを失敗させると、タスクも通す中身も変わらない。
+			// 保留と進行中への戻しは同じ書き込み: 保留の書き込みを失敗させると、タスクも通す中身も変わらない。
 		})
 		t.Run(string(state)+"/unreadable writes nothing and retries from the record", func(t *testing.T) {
 			t.Parallel()
@@ -157,7 +157,7 @@ func TestFinish3_StoppedAfterLandChecksWhetherTheContentLanded(t *testing.T) {
 	}
 }
 
-// 項目 2: 保留と、検証中のタスクの着手中への戻し・通す中身の無効化は、同じ書き込みで行う（保留の書き込みが失敗したら、どれも変わらない）。
+// 項目 2: 保留と、検証中のタスクの進行中への戻し・通す中身の無効化は、同じ書き込みで行う（保留の書き込みが失敗したら、どれも変わらない）。
 func TestFinish3_StoppedNotLandedIsOneWrite(t *testing.T) {
 	t.Parallel()
 	f := newIgLandFixture(t)
@@ -259,7 +259,7 @@ func TestFinish3_EndedAtIsNotLaterThanTheHoldRaisedInTheSameWrite(t *testing.T) 
 	}
 }
 
-// 項目 2: 課題が保留の間に読んだ、「入れてよい」を返し済みの実行の失敗は、行を開けたまま残す。そのあと別の保留への回答で課題が着手中へ戻っても、
+// 項目 2: 課題が保留の間に読んだ、「入れてよい」を返し済みの実行の失敗は、行を開けたまま残す。そのあと別の保留への回答で課題が進行中へ戻っても、
 // 開けたままの失敗の行の通す中身は消さない（消すと、次の状態の確認が、統合先へ入ったかを確かめられない）。
 func TestFinish3_AnswerKeepsTheLandRefOfAnOpenStoppedRun(t *testing.T) {
 	t.Parallel()
@@ -310,7 +310,7 @@ func TestFinish3_StoppedNotLandedHoldCarriesLeftWorkAndOptions(t *testing.T) {
 					t.Errorf("question = %q, want it to name %q", h.Question, want)
 				}
 			}
-			// いまの失敗の扱い（着手中への戻し・通す中身の無効化・終わった記録）は変わらない。終わりの時刻は保留の時刻と同じ。
+			// いまの失敗の扱い（進行中への戻し・通す中身の無効化・終わった記録）は変わらない。終わりの時刻は保留の時刻と同じ。
 			if f.taskStatus(t) != "in_progress" || f.ref(t, "land_ref") != "" {
 				t.Fatalf("task = %s, land_ref = %q", f.taskStatus(t), f.ref(t, "land_ref"))
 			}

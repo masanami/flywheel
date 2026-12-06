@@ -156,7 +156,7 @@ func TestWithdraw_AnyOrigin_Succeeds(t *testing.T) {
 	}
 }
 
-// 着手中で終わっていない委譲の run がある課題は conflict で、何も書かない（M45H29）。
+// 進行中で終わっていない委譲の run がある課題は conflict で、何も書かない（M45H29）。
 func TestWithdraw_InProgressWithOpenDelegationRun_IsConflictAndWritesNothing(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
@@ -585,9 +585,9 @@ func TestWithdraw_J6ExplicitTarget_IsLearnable(t *testing.T) {
 	}
 }
 
-// 取り下げた課題は metrics の対象（期間に完了の承認を受けた課題）に入らない（AC-387）。
-// 取り下げは完了の承認の前の状態からだけ起こる（終端の done からは出られない）ので、取り下げた課題は
-// 完了の承認を受けていない。対象の条件は承認だけで決まるため、この構造が崩れないことをここで固定する
+// 取り下げた課題は metrics の対象（期間に完了確認を受けた課題）に入らない（AC-387）。
+// 取り下げは完了確認の前の状態からだけ起こる（終端の done からは出られない）ので、取り下げた課題は
+// 完了確認を受けていない。対象の条件は承認だけで決まるため、この構造が崩れないことをここで固定する
 // （取り下げ側に承認済みの完了が付く状態は作れない。計画の承認と完了の却下だけを持たせる）。
 func TestWithdraw_IsNotAMetricsTarget(t *testing.T) {
 	t.Parallel()

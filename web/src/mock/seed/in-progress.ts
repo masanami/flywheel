@@ -1,4 +1,4 @@
-// 偽のデータ（workspace alpha）のうち、進行中（着手中・検証中）の課題。
+// 偽のデータ（workspace alpha）のうち、進行中（検証中を含む）の課題。
 //
 // 課題の種類（状態）ごとにファイルを分け、課題どうしの並びは seed()（../store.ts）の ALPHA_ORDER が決める。
 // 新しい課題はこのファイルに足し、ALPHA_ORDER へ id を足す。
@@ -81,7 +81,7 @@ export function alphaInProgress(): MockChallenge[] {
         },
       },
     }),
-    // 人間の操作は待たない着手中の課題。
+    // 人間の操作は待たない進行中の課題。
     mk("C-14", "旧基盤の撤去", "in_progress", {
       priority: "P2",
       headline: "旧バッチ基盤を止めて消す",
@@ -99,7 +99,7 @@ export function alphaInProgress(): MockChallenge[] {
       priority: "P1",
       headline: "決済チームに返金 API の上限を問い合わせている",
     }),
-    // 人間の操作待ちの親 C-3 の子（着手中）。親の課題の詳細の「関係する課題」に子として出る
+    // 人間の操作待ちの親 C-3 の子（進行中）。親の課題の詳細の「関係する課題」に子として出る
     mk("C-26", "再送の重複テストの追加", "in_progress", {
       priority: "P2",
       headline: "冪等キーの再送が 1 通だけ届くことを確かめるテストを足す",

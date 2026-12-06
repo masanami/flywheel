@@ -68,7 +68,7 @@ func setupClassifiedSliceSplit(t *testing.T, j10Fixture string) (ws, id string, 
 }
 
 // flywheel classify --auto は区切りを分ける判断点の出力を写す。single は記録を single にし、split は分けるかの保留で
-// 課題を人間対応待ちにする（その課題を指定した plan --auto は、状態の検査で invalid_transition になる）。
+// 課題を対応待ちにする（その課題を指定した plan --auto は、状態の検査で invalid_transition になる）。
 func TestClassifyAuto_AppliesTheSliceSplitOutput(t *testing.T) {
 	parallelTools(t, false)
 	t.Run("single", func(t *testing.T) {

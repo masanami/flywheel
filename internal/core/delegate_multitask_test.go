@@ -347,7 +347,7 @@ func TestMultiTask_AC10_ReviewWaitingContractRunsAreNotCounted(t *testing.T) {
 	}
 }
 
-// レビュー待ちの契約の実行（終わっていない）だけを持つ着手中のタスクは、起動できるタスクの候補に入らない（beginContractRunForTask が
+// レビュー待ちの契約の実行（終わっていない）だけを持つ進行中のタスクは、起動できるタスクの候補に入らない（beginContractRunForTask が
 // ErrRunInProgress で断る経路へ進まない）。課題を保留にもしない（レビュー待ちは成果物の受け取りが扱う）。ほかの起動できる
 // タスクは、そのまま起動される。
 func TestMultiTask_ReviewWaitingContractRunTaskIsNotALaunchCandidate(t *testing.T) {

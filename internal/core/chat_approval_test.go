@@ -89,7 +89,7 @@ func opState(t *testing.T, s *Store, opID string) string {
 	return st
 }
 
-// AC-107・AC-109・AC-130: 既定の宣言で、反映の承認を含む完了の承認が成立し、記録の発言は印の発言の body、
+// AC-107・AC-109・AC-130: 既定の宣言で、反映の承認を含む完了確認が成立し、記録の発言は印の発言の body、
 // 会話の識別は印の会話の識別になる。
 func TestChatApproval_CompletionWithReleaseRecordsTheOwnerMessageAndSession(t *testing.T) {
 	t.Parallel()
@@ -116,7 +116,7 @@ func TestChatApproval_CompletionWithReleaseRecordsTheOwnerMessageAndSession(t *t
 	if approval.RelayQuote == nil || *approval.RelayQuote != chatOwnerText || approval.RelaySession == nil || *approval.RelaySession != f.turn.EngineSession {
 		t.Errorf("returned relay = %v/%v, want %q/%q", approval.RelaySession, approval.RelayQuote, f.turn.EngineSession, chatOwnerText)
 	}
-	// 完了の承認と、release ごとの承認のすべての記録に、同じ文面・会話の識別が入る。
+	// 完了確認と、release ごとの承認のすべての記録に、同じ文面・会話の識別が入る。
 	rows := 0
 	if err := s.db.Read(context.Background(), func(tx *sql.Tx) error {
 		rs, err := tx.Query(`SELECT channel, verification, relay_session, relay_quote FROM approval`)
@@ -278,8 +278,8 @@ func TestChatApproval_ApproveThenRaiseBudgetUnderOneMessage(t *testing.T) {
 	}
 }
 
-// AC-132・AC-133・AC-137: chat_approvable_operations が空の一覧のとき、反映の承認を含む完了の承認は断られ、
-// 反映を保留にした完了の承認は成立する。断りの文言はターミナルで行う旨。
+// AC-132・AC-133・AC-137: chat_approvable_operations が空の一覧のとき、反映の承認を含む完了確認は断られ、
+// 反映を保留にした完了確認は成立する。断りの文言はターミナルで行う旨。
 func TestChatApproval_EmptyListRejectsCompletionWithReleaseButAcceptsHold(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)

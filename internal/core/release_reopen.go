@@ -1,6 +1,6 @@
 package core
 
-// このファイルは、完了の承認まで済んだ課題の release の PR の中身が、検証の後に取り込みだけではない形で変わったとき、課題を完了から
+// このファイルは、完了確認まで済んだ課題の release の PR の中身が、検証の後に取り込みだけではない形で変わったとき、課題を完了から
 // 検証中へ戻して検証を通って立て直す書き込み（docs/features/m4.5-learning-and-self-improvement.md
 // §本番反映の立て直し。遷移表の T18）を持つ。
 //
@@ -166,7 +166,7 @@ type ReopenForReleaseResult struct {
 }
 
 // ReopenChallengeForRelease は opID の release の課題が完了なら、同じトランザクションで次を行う（T18）:
-// 課題を検証中へ戻し（版 +1）、有効な前の完了の承認に「置き換えられた」日時と理由を記録し、古い release を
+// 課題を検証中へ戻し（版 +1）、有効な前の完了確認に「置き換えられた」日時と理由を記録し、古い release を
 // closed（理由 superseded）にし、同じ種類・要約・参照の未承認の release を 1 件作って古い操作と結び、
 // 戻した記録（challenge_reopen）と作業ログを残す。
 //
@@ -174,7 +174,7 @@ type ReopenForReleaseResult struct {
 // （content_changed は「検証し直しが確かに要る」、undeterminable は「人間待ち」のときだけ）。
 // 課題が完了でない・操作が release でない・状態が pending か approved でないときは、何も書かず
 // Reopened=false を返す。reason が不正なら ErrValidation、opID が存在しなければ ErrNotFound。
-// 新しい release は、戻した課題が検証を通って次の完了の承認を受けるとき、D12 で同時に承認される。
+// 新しい release は、戻した課題が検証を通って次の完了確認を受けるとき、D12 で同時に承認される。
 func (s *Store) ReopenChallengeForRelease(ctx context.Context, ch Channel, in ReopenForReleaseInput) (*ReopenForReleaseResult, error) {
 	if _, ok := ParseReopenReason(string(in.Reason)); !ok {
 		return nil, ErrValidation
@@ -312,8 +312,8 @@ func reopenForReleaseInTx(ctx context.Context, tx *sql.Tx, rec *activityRecorder
 
 	nowStr := formatTimestamp(rec.at)
 
-	// 同じ課題のほかの承認待ち・承認済みの release も置き換える（前の完了の承認が置き換えられるので、
-	// その承認で同時に承認された release を、課題が検証中・着手中の間に実行させない）。実行の試行が終わっている
+	// 同じ課題のほかの承認待ち・承認済みの release も置き換える（前の完了確認が置き換えられるので、
+	// その承認で同時に承認された release を、課題が検証中・進行中の間に実行させない）。実行の試行が終わっている
 	// release だけがここへ来る（終わっていない試行が課題のどれかにあれば、上で何も書かず競合で終えている）。新しい操作を作る前に選ぶ。
 	siblings, err := siblingReleasesToSupersede(ctx, tx, row.ChallengeID, opID)
 	if err != nil {
@@ -336,7 +336,7 @@ func reopenForReleaseInTx(ctx context.Context, tx *sql.Tx, rec *activityRecorder
 		siblingNew = append(siblingNew, formatOperationID(nid))
 	}
 
-	// 有効な前の完了の承認を「置き換えられた」にする（置き換えた承認は、次の完了の承認が成立したときに結ぶ）。
+	// 有効な前の完了確認を「置き換えられた」にする（置き換えた承認は、次の完了確認が成立したときに結ぶ）。
 	var supersededApproval sql.NullInt64
 	err = tx.QueryRowContext(ctx,
 		`SELECT MAX(id) FROM approval WHERE challenge_id = ? AND kind = ? AND decision = ? AND superseded_at IS NULL`,
@@ -495,8 +495,8 @@ func nullableNullString(s sql.NullString) any {
 	return s.String
 }
 
-// linkSupersededApprovals は、本番反映のやり直しで置き換えられた前の完了の承認（置き換えた承認がまだ無いもの）に、
-// いま成立した完了の承認 newApprovalID を結ぶ。完了の承認（T13・T14）の書き込みと同じトランザクションで呼ぶ。
+// linkSupersededApprovals は、本番反映のやり直しで置き換えられた前の完了確認（置き換えた承認がまだ無いもの）に、
+// いま成立した完了確認 newApprovalID を結ぶ。完了確認（T13・T14）の書き込みと同じトランザクションで呼ぶ。
 func linkSupersededApprovals(ctx context.Context, tx *sql.Tx, challengeID, newApprovalID int64) error {
 	_, err := tx.ExecContext(ctx,
 		`UPDATE approval SET superseded_by_approval_id = ?
@@ -552,8 +552,8 @@ func loadReopenNoteAfterRuns(ctx context.Context, tx *sql.Tx, challengeID int64,
 	return &reopenNote{Reason: ReopenReason(reason), Ref: ref.String}, nil
 }
 
-// formatReopenSection は J3 の入力の区画「本番反映のやり直し」の本文。課題が完了の承認を受けた後に本番反映の段で
-// 完了から戻され、検証の後に着手中へ戻ったこと、戻した理由と PR、委譲先にやらせること（検証の後に入った変更を含めた中身を、達成条件を
+// formatReopenSection は J3 の入力の区画「本番反映のやり直し」の本文。課題が完了確認を受けた後に本番反映の段で
+// 完了から戻され、検証の後に進行中へ戻ったこと、戻した理由と PR、委譲先にやらせること（検証の後に入った変更を含めた中身を、達成条件を
 // 満たすよう直し、検査を通し、同じ PR へ反映する。新しい PR を作らない）を書く。
 func formatReopenSection(n *reopenNote, defaultBranch string) string {
 	pr := "この課題の PR"
@@ -561,7 +561,7 @@ func formatReopenSection(n *reopenNote, defaultBranch string) string {
 		pr = "PR " + n.Ref
 	}
 	var b strings.Builder
-	b.WriteString("この課題は完了の承認を受けたが、本番反映の段で完了から戻され、完了の検証で達成条件を満たさないと判定されて着手中へ戻った。\n")
+	b.WriteString("この課題は完了確認を受けたが、本番反映の段で完了から戻され、完了の検証で達成条件を満たさないと判定されて進行中へ戻った。\n")
 	switch n.Reason {
 	case ReopenReasonContentChanged:
 		fmt.Fprintf(&b, "理由: 検証の後に、%s へ既定ブランチ（%s）の取り込み以外の変更が入った。入った変更を含めた中身が検証で満たされなかった。\n", pr, defaultBranch)

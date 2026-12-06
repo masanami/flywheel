@@ -541,7 +541,7 @@ func TestChallengeRejection_ARejectionBeforeTheLatestPlanIsNotPassedToJ2(t *test
 	}
 }
 
-// AC-207: 統合先を使わない課題の完了の差し戻しは、S3a と同じに、タスクを in_progress にし、課題は着手中へ戻る。
+// AC-207: 統合先を使わない課題の完了の差し戻しは、S3a と同じに、タスクを in_progress にし、課題は進行中へ戻る。
 func TestChallengeRejection_NonIntegrationReturnsTheTaskToInProgress(t *testing.T) {
 	t.Parallel()
 	f := newJ5Fixture(t, "impl")

@@ -101,7 +101,7 @@ func TestPollContractRuns_FailedAndCancelledHoldTheChallengeWithTheSummary(t *te
 			if n := f.count(t, `SELECT COUNT(*) FROM occurrence`); n != 0 {
 				t.Fatalf("occurrences = %d, want 0", n)
 			}
-			// 保留にした課題は自動では委譲し直さない: 読みは start を呼ばず、オーナーが回答して着手中に戻しても
+			// 保留にした課題は自動では委譲し直さない: 読みは start を呼ばず、オーナーが回答して進行中に戻しても
 			// 同じ契約の run の停止で保留し直さない（再び委譲するかは回答の後の周が決める）。
 			f.assertNoAutomaticRedelegation(t)
 		})
@@ -171,7 +171,7 @@ func TestStartContractDelegation_ReclaimedDuringStartHoldsTheChallenge(t *testin
 func TestContractRun_ExcludesTheChallengeFromJudgmentAutoTargets(t *testing.T) {
 	t.Parallel()
 	f := newContractFixture(t)
-	if _, err := f.start(t); err != nil { // 課題 1（着手中）の契約の run を開く
+	if _, err := f.start(t); err != nil { // 課題 1（進行中）の契約の run を開く
 		t.Fatal(err)
 	}
 	type sel func(context.Context, *sql.Tx) ([]int64, []NotStarted, error)
@@ -448,7 +448,7 @@ func TestStartContractDelegation_RefusedWhileReclaimedStartIsNotYetHeld(t *testi
 
 // assertNoAutomaticRedelegation は、保留にした課題を flywheel が自動で委譲し直さないことを確かめる。
 //   - 保留の後の読み・掃引は start を呼ばない（契約の start の回数が変わらない）。
-//   - オーナーが回答して課題を着手中に戻すと、委譲の対象に戻る（外していたのは保留であって、恒久の除外ではない）。
+//   - オーナーが回答して課題を進行中に戻すと、委譲の対象に戻る（外していたのは保留であって、恒久の除外ではない）。
 //   - 回答の後の読み・掃引は、同じ停止で課題を保留し直さない（回答が委譲し直す唯一の入口）。
 func (f *contractFixture) assertNoAutomaticRedelegation(t *testing.T) {
 	t.Helper()
@@ -772,7 +772,7 @@ func TestHoldUnrecordedContractStops_StartAtSameInstantAsPreviousRunEnd(t *testi
 				VALUES (?, 'contract', 1, 's0', 1, 'h', ?, ?, ?, 'succeeded', 1000000, 'impl')`, 1, prevStart, prevStart, prevEnd)
 			f.insertRow(t, `INSERT INTO contract_run (challenge_id, connector_id, external_run_id, start_run_id, state, summary, max_budget_usd, started_at, observed_at, ended_at)
 				VALUES (?, 'tool', 'ext-prev', ?, 'succeeded', 's', 1000000, ?, ?, ?)`, 1, prev, prevStart, prevEnd, prevEnd)
-			// 直前の契約の run は成功で終わっていて（保留の掃引の対象外）、課題は着手中のまま次の契約のコマンドの run が失敗した場合を想定する。
+			// 直前の契約の run は成功で終わっていて（保留の掃引の対象外）、課題は進行中のまま次の契約のコマンドの run が失敗した場合を想定する。
 			f.insertRow(t, `INSERT INTO run (challenge_id, kind, challenge_version, session_id, pid, host, heartbeat_at, started_at, ended_at, result, error, max_budget_usd, budget_bucket)
 				VALUES (?, 'contract', 1, 's1', 1, 'h', ?, ?, ?, ?, 'timed out', 1000000, 'impl')`, 1, tc.startedAt, tc.startedAt, prevEnd, string(tc.result))
 			n, err := f.s.HoldUnrecordedContractStops(context.Background())
@@ -809,7 +809,7 @@ func (f *contractFixture) insertRow(t *testing.T, q string, args ...any) int64 {
 
 // オーナーの回答待ち（契約の run が waiting で課題が保留）は同時委譲数に数えない（AC-50）。
 // この AC-<n> は core の見直しの区切り S1（docs/features/core-redesign.md。番号は masanami/flywheel#732 の受入基準の並び順）の番号。
-// 着手中の run は従来どおり数え（AC-52）、回答を受けて着手中へ戻れば数える（AC-53）。
+// 進行中の run は従来どおり数え（AC-52）、回答を受けて進行中へ戻れば数える（AC-53）。
 // 課題ごとの「実行中か」の判定は保留の間も真のまま（AC-55: 同じ課題へ新しい委譲を起動しない）。
 // このテストは数えだけを検証する。委譲の段を通した検証（AC-50〜AC-55。回答による再開〔resume〕が上限で止まらないことを含む）は
 // contract_delegate_ownerwait_test.go にある。

@@ -74,7 +74,7 @@ func stableSortChallengesByPriority(out []Challenge) {
 }
 
 // contractRunReviewWaitWhere は、契約の run（k）が成果物のレビュー待ち（waiting・review）である条件。課題の状態は問わない。
-// 成果物を取り込んで検証中へ進める前も、検証中・完了の承認待ち・本番反映の間も、ready を返して run が終わるまで、契約の run は
+// 成果物を取り込んで検証中へ進める前も、検証中・完了確認待ち・本番反映の間も、ready を返して run が終わるまで、契約の run は
 // 開いたままだが、実行中としては数えない（同じ課題の別のタスクの起動・検証・反映を妨げない）。
 const contractRunReviewWaitWhere = `(k.state = 'waiting' AND k.requested_kind = 'review')`
 
@@ -129,7 +129,7 @@ func activeRunScoped(ctx context.Context, tx *sql.Tx, challengeID int64, taskID 
 		return ok, err
 	}
 	// 周をまたいで続く契約の run（form: cli）も、実行中として数える。ただし、レビュー待ち（contractRunReviewWaitWhere）は数えない
-	// （検証・完了の承認・本番反映の間、J5 などの対象から外さないため）。タスクの単位では、オーナーへの問いの待ちも数えない。
+	// （検証・完了確認・本番反映の間、J5 などの対象から外さないため）。タスクの単位では、オーナーへの問いの待ちも数えない。
 	q := `SELECT COUNT(*) FROM contract_run k JOIN challenge c ON c.id = k.challenge_id
 		WHERE k.challenge_id = ? AND k.ended_at IS NULL AND NOT ` + contractRunReviewWaitWhere
 	if taskID != nil {

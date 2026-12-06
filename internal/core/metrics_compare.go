@@ -71,7 +71,7 @@ func metricsCompare(ctx context.Context, tx *sql.Tx, cid int64) (*MetricsCompare
 		return nil, err
 	}
 	if !applied.Valid {
-		return nil, fmt.Errorf("%w: %s は適用の時点（release の実行・完了の承認）を持たない", ErrValidation, c.ID)
+		return nil, fmt.Errorf("%w: %s は適用の時点（release の実行・完了確認）を持たない", ErrValidation, c.ID)
 	}
 	out := &MetricsCompareResult{ChallengeID: c.ID, AppliedAt: applied.String}
 	before, err := metricsCompareTargets(ctx, tx, cid, "<", "DESC", applied.String)
@@ -113,7 +113,7 @@ func metricsOpenReleases(ctx context.Context, tx *sql.Tx, cid int64) (int, error
 	return open, err
 }
 
-// metricsAppliedAt は課題 cid の適用の時点を返す: 実行済みの release の最も遅い executed_at、無ければ完了の承認の
+// metricsAppliedAt は課題 cid の適用の時点を返す: 実行済みの release の最も遅い executed_at、無ければ完了確認の
 // 最も遅い decided_at。どちらも無ければ Valid でない値。
 func metricsAppliedAt(ctx context.Context, tx *sql.Tx, cid int64) (sql.NullString, error) {
 	var applied sql.NullString
@@ -131,7 +131,7 @@ func metricsAppliedAt(ctx context.Context, tx *sql.Tx, cid int64) (sql.NullStrin
 	return applied, err
 }
 
-// metricsCompareTargets は、完了の承認の日時（課題ごとの最も遅いもの）が applied と op（"<" か ">"）の関係にある課題
+// metricsCompareTargets は、完了確認の日時（課題ごとの最も遅いもの）が applied と op（"<" か ">"）の関係にある課題
 // （cid を除く）の内部 ID を、dir（DESC か ASC）の日時の順に最大 MetricsCompareGroupSize 件返す。
 func metricsCompareTargets(ctx context.Context, tx *sql.Tx, cid int64, op, dir, applied string) ([]int64, error) {
 	rows, err := tx.QueryContext(ctx,

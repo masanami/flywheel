@@ -27,7 +27,7 @@ func assertRunWithIDIsNotStarted(t *testing.T, ws, id, reason string) {
 	}
 }
 
-// newTwoTaskIntegrationForRun は、起動できるタスクが 2 個ある（統合先を使う）承認済みの計画を持つ着手中の課題を作る。
+// newTwoTaskIntegrationForRun は、起動できるタスクが 2 個ある（統合先を使う）承認済みの計画を持つ進行中の課題を作る。
 func newTwoTaskIntegrationForRun(t *testing.T, ws string) string {
 	t.Helper()
 	return newInProgressForRun(t, ws, func(m map[string]any) {
@@ -40,7 +40,7 @@ func newTwoTaskIntegrationForRun(t *testing.T, ws string) string {
 	})
 }
 
-// newOldShapePlanForRun は、タスクを持たない過去の形の計画（tasks のキーが無い）が承認済みで、task の行が無い着手中の課題を作る。
+// newOldShapePlanForRun は、タスクを持たない過去の形の計画（tasks のキーが無い）が承認済みで、task の行が無い進行中の課題を作る。
 func newOldShapePlanForRun(t *testing.T, ws string) string {
 	t.Helper()
 	id := createForCase(t, ws)
@@ -49,7 +49,7 @@ func newOldShapePlanForRun(t *testing.T, ws string) string {
 	return id
 }
 
-// S2a（AC-119）: タスクが 2 個の着手中の課題（統合先を使う）に `flywheel run <課題の ID>` を実行すると、
+// S2a（AC-119）: タスクが 2 個の進行中の課題（統合先を使う）に `flywheel run <課題の ID>` を実行すると、
 // エラーではなく、起動しなかった理由 integration_unavailable が返る。
 func TestRun_WithChallengeID_TwoTasksIsIntegrationUnavailable(t *testing.T) {
 	parallelTools(t, false)
@@ -60,7 +60,7 @@ func TestRun_WithChallengeID_TwoTasksIsIntegrationUnavailable(t *testing.T) {
 	assertRunWithIDIsNotStarted(t, ws, id, "integration_unavailable")
 }
 
-// S2a（AC-122）: タスクを持たない過去の形の計画（tasks のキーが無い）で task の行が無い着手中の課題に
+// S2a（AC-122）: タスクを持たない過去の形の計画（tasks のキーが無い）で task の行が無い進行中の課題に
 // `flywheel run <課題の ID>` を実行すると、エラーではなく、起動しなかった理由 no_tasks が返る。
 func TestRun_WithChallengeID_OldShapePlanIsNoTasks(t *testing.T) {
 	parallelTools(t, false)

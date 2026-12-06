@@ -200,7 +200,7 @@ func TestPlanAutoJ2_Plan_SizeSAllowsEmptyExpectedAndNoIssues(t *testing.T) {
 	}
 }
 
-// AC-298: サイズ M・L × expected の []・null の 4 通りのどれも、計画を登録せず人間対応待ちになる。
+// AC-298: サイズ M・L × expected の []・null の 4 通りのどれも、計画を登録せず対応待ちになる。
 func TestPlanAutoJ2_Plan_SizeMLWithEmptyExpectedHoldsWithoutPlan(t *testing.T) {
 	t.Parallel()
 	for _, size := range []string{"M", "L"} {

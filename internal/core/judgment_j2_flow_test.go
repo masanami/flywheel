@@ -214,7 +214,7 @@ func TestPlanAutoJ2_Plan_RegistersPlanBodyAndSpec(t *testing.T) {
 	}
 
 	d := f.detail(t, ch.ID)
-	// AC-95: 計画承認待ちになり、計画が 1 版登録される。
+	// AC-95: 計画の承認待ちになり、計画が 1 版登録される。
 	if d.Status != StatusAwaitingPlanApproval {
 		t.Errorf("status = %s, want awaiting_plan_approval", d.Status)
 	}
@@ -733,7 +733,7 @@ func TestPlanAutoJ2_ChallengeLeftClassifiedDuringJ2_OnlyTheRunOutputIsKept(t *te
 	f.bind(t, ch, 7, simpleThread("b", "c1"))
 	inv := succeededInvoker(j2OutputFor(true, nil))
 	inv.onInvoke = func(JudgmentLaunchInput) {
-		// J2 の実行中に、人間が先に人間対応待ちへ進めた。
+		// J2 の実行中に、人間が先に対応待ちへ進めた。
 		if _, err := f.s.HoldChallenge(context.Background(), ChannelCLI, ch.ID, HoldInput{Question: "human moved it"}); err != nil {
 			t.Errorf("HoldChallenge: %v", err)
 		}
@@ -792,7 +792,7 @@ func TestPlanAutoJ2_AutoTargets_OnlyClassifiedInPriorityThenIDOrder(t *testing.T
 	p0 := f.newClassified(t, "p0", "P0")
 	p1 := f.newClassified(t, "p1", "P1")
 	p2b := f.newClassified(t, "p2-second", "P2")
-	// 対象外: 未分類・計画承認待ち・人間対応待ち。
+	// 対象外: 未分類・計画の承認待ち・対応待ち。
 	if _, err := f.s.CreateChallenge(context.Background(), ChannelCLI, CreateInput{Title: "unclassified"}); err != nil {
 		t.Fatal(err)
 	}
@@ -831,7 +831,7 @@ func TestPlanAutoJ2_AutoTargets_OnlyClassifiedInPriorityThenIDOrder(t *testing.T
 			t.Errorf("%s status = %s, want awaiting_plan_approval", ch.ID, st)
 		}
 	}
-	// 計画承認待ち・人間対応待ちだった課題は変わらない。
+	// 計画の承認待ち・対応待ちだった課題は変わらない。
 	if st := f.detail(t, held.ID).Status; st != StatusAwaitingHuman {
 		t.Errorf("held status = %s", st)
 	}

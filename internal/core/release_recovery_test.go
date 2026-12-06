@@ -10,7 +10,7 @@ import (
 	"github.com/masanami/flywheel/internal/core/coretest"
 )
 
-// 本番反映の立て直し（#485）: 本番反映でマージできなくなった完了の課題を着手中へ戻し、マージ済みの操作を閉じる。
+// 本番反映の立て直し（#485）: 本番反映でマージできなくなった完了の課題を進行中へ戻し、マージ済みの操作を閉じる。
 
 func (f *relFixture) setOpState(t *testing.T, state OperationState) {
 	t.Helper()
@@ -275,7 +275,7 @@ func TestRelease_SweepOnlyRunsWhenNoIDIsGiven(t *testing.T) {
 	}
 }
 
-// (iii) 完了の課題の承認待ちの release の PR に、検証の後に取り込み以外の変更が入っていれば、課題を着手中へ戻す。
+// (iii) 完了の課題の承認待ちの release の PR に、検証の後に取り込み以外の変更が入っていれば、課題を進行中へ戻す。
 func TestRelease_SweepReopensADoneChallengeWhenTheVerifiedPRContentChanged(t *testing.T) {
 	t.Parallel()
 	f := newRelFixture(t)

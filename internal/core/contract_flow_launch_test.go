@@ -397,7 +397,7 @@ func landScenario(t *testing.T, connectorsJSON string, facts map[string]string) 
 	return f, tr
 }
 
-// AC-85・AC-86: flow の形で、状態は 着手中 → 検証中 → 完了確認待ち → 完了 の順に変わり、cli の形（同じ出力を返す）と、状態の変わる順・
+// AC-85・AC-86: flow の形で、状態は 進行中 → 検証中 → 完了確認待ち → 完了 の順に変わり、cli の形（同じ出力を返す）と、状態の変わる順・
 // 承認の記録の件数・不可逆操作の状態が一致する。
 func TestFlowLaunch_AC85_AC86_StatesApprovalsAndOperationMatchTheCLIForm(t *testing.T) {
 	t.Parallel()

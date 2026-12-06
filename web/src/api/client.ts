@@ -53,7 +53,7 @@ async function failure(res: Response, what: string): Promise<ApiError> {
   return new ApiError(code, message, res.status);
 }
 
-// 読み取りは GET（SSE は EventSource）。書き込みは下の post だけで、呼ぶのは計画の承認・完了の承認・「サイクルを回す」・対話の欄・画面のボタン（選ぶだけの回答・取り込み・サイクルを止める・フォローアップを済みにする／捨てる）の POST に限る。
+// 読み取りは GET（SSE は EventSource）。書き込みは下の post だけで、呼ぶのは計画の承認・完了確認・「サイクルを回す」・対話の欄・画面のボタン（選ぶだけの回答・取り込み・サイクルを止める・フォローアップを済みにする／捨てる）の POST に限る。
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(path, {
     method: "GET",
@@ -132,8 +132,8 @@ export type ApproveResponse = Omit<ShowCardResponse, "tree"> & {
   cycle: CycleStart;
 };
 
-// 承認（計画の承認・完了の承認。2 段階）。① 要約と版を得る → ② 版を添えて承認する。
-// 完了の承認は、① が示した release ごとの head（releaseHeads。取れなかったものは null）も添える。押した時点の
+// 承認（計画の承認・完了確認。2 段階）。① 要約と版を得る → ② 版を添えて承認する。
+// 完了確認は、① が示した release ごとの head（releaseHeads。取れなかったものは null）も添える。押した時点の
 // head と食い違えば conflict（409）で拒まれ、画面は ① を取り直す。
 export interface ApprovalApi {
   approvalSummary(name: string, id: string): Promise<ApprovalSummaryResponse>;

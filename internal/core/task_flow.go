@@ -1,7 +1,7 @@
 package core
 
 // このファイルは、課題の遷移に合わせてタスクの状態を進める口を持つ（完了の検証・完了の差し戻し・反映のやり直し・
-// 取り下げ・完了の承認）。タスクの行の読み書きは task.go の口を使い、状態の変化と作業ログは遷移と同じトランザクションで書く。
+// 取り下げ・完了確認）。タスクの行の読み書きは task.go の口を使い、状態の変化と作業ログは遷移と同じトランザクションで書く。
 // 課題の状態と遷移はここでは変えない。
 
 import (
@@ -95,7 +95,7 @@ func shownPlanVersion(ctx context.Context, tx *sql.Tx, cid int64) (version int64
 }
 
 // reopenDoneTasks は課題 cid の、承認済みの計画の版のタスクのうち done のものを in_progress にする
-// （完了の差し戻しで課題が着手中へ戻るとき）。前の版の計画の done のタスクは動かさない。
+// （完了の差し戻しで課題が進行中へ戻るとき）。前の版の計画の done のタスクは動かさない。
 func reopenDoneTasks(ctx context.Context, tx *sql.Tx, rec *activityRecorder, cid int64) error {
 	v, ok, err := approvedPlanVersionOf(ctx, tx, cid)
 	if err != nil || !ok {
@@ -119,7 +119,7 @@ func reverifyDoneTasks(ctx context.Context, tx *sql.Tx, rec *activityRecorder, c
 }
 
 // cancelUnfinishedTasks は課題 cid の、done でも cancelled でもないタスク（pending・in_progress・verifying）を
-// cancelled にする（取り下げ・完了の承認で課題が終わるとき）。done のタスクは残す。
+// cancelled にする（取り下げ・完了確認で課題が終わるとき）。done のタスクは残す。
 func cancelUnfinishedTasks(ctx context.Context, tx *sql.Tx, rec *activityRecorder, cid int64) error {
 	_, err := setTasksStatus(ctx, tx, rec, cid,
 		taskFilter{Statuses: []TaskStatus{TaskStatusPending, TaskStatusInProgress, TaskStatusVerifying}}, TaskStatusCancelled)

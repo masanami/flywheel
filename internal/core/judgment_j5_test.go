@@ -71,7 +71,7 @@ type j5Fixture struct {
 	j5Inputs []JudgmentLaunchInput
 }
 
-// newJ5Fixture は C-1（operation の宣言の課題。着手中で承認済みの計画付き）を持つフィクスチャ。
+// newJ5Fixture は C-1（operation の宣言の課題。進行中で承認済みの計画付き）を持つフィクスチャ。
 func newJ5Fixture(t *testing.T, operation string) *j5Fixture {
 	t.Helper()
 	f := &j5Fixture{delegateFixture: newDelegateFixture(t), checks: newFakeChecks()}
@@ -219,7 +219,7 @@ func TestVerifyAutoJ5_OmittedID_OnlyVerifyingChallengesWithoutAnActiveRun(t *tes
 	f := newJ5Fixture(t, "impl")
 	f.delegateToVerifying(t, "C-1") // 検証中・終了していない run なし
 	other := f.newInProgress(t, "other", "P1", planSpec(nil))
-	_ = other // 着手中: 対象外
+	_ = other // 進行中: 対象外
 	busy := f.newInProgress(t, "busy", "P1", planSpec(nil))
 	f.setStatus(t, busy, "verifying")
 	cid, _ := parseChallengeID(busy)
@@ -249,7 +249,7 @@ func TestVerifyAutoJ5_OmittedID_OnlyVerifyingChallengesWithoutAnActiveRun(t *tes
 func TestVerifyAutoJ5_ExplicitID_StatusAndActiveRunErrors(t *testing.T) {
 	t.Parallel()
 	f := newJ5Fixture(t, "impl")
-	id := "C-1" // 着手中
+	id := "C-1" // 進行中
 	if _, err := f.verify(t, &id); !errors.Is(err, ErrInvalidTransition) {
 		t.Fatalf("err = %v, want ErrInvalidTransition for a challenge that is not verifying", err)
 	}
@@ -731,7 +731,7 @@ func TestVerifyAutoJ5_StatusChangedWhileJ5Ran_IsNotMapped(t *testing.T) {
 
 // --- 差し戻しの上限と --resume（AC-265〜267） ---
 
-// notMetRound は C-1 を検証中から J5 の not_met で着手中へ戻し、次の委譲を起動する。
+// notMetRound は C-1 を検証中から J5 の not_met で進行中へ戻し、次の委譲を起動する。
 func (f *j5Fixture) notMetRound(t *testing.T, id string) {
 	t.Helper()
 	f.j5.result = j5Out("not_met", "FEEDBACK-TEXT", nil)
@@ -782,7 +782,7 @@ func TestRework_LimitIsDetectedInTheNextCycle_TwoStillLaunch(t *testing.T) {
 		t.Fatalf("status = %s", got)
 	}
 
-	// 3 回目の not_met の後の周では、委譲を起動せず人間対応待ちにする。
+	// 3 回目の not_met の後の周では、委譲を起動せず対応待ちにする。
 	launches := len(f.deleg.launched())
 	f.notMetRound(t, "C-1")
 	res = f.runDelegation(t, "C-1")
@@ -871,13 +871,13 @@ func TestRework_WithoutNotMetTheNormalFlowIsUnchanged(t *testing.T) {
 	t.Parallel()
 	f := newJ5Fixture(t, "impl")
 	f.delegateToVerifying(t, "C-1")
-	// J5 の uncertain の後に人間が回答して着手中へ戻っても、差し戻しの再開にはならない。
+	// J5 の uncertain の後に人間が回答して進行中へ戻っても、差し戻しの再開にはならない。
 	f.j5.result = j5Out("uncertain", nil, "Q?")
 	if _, err := f.verify(t, nil); err != nil {
 		t.Fatal(err)
 	}
 	f.answerLatestHold(t, "C-1", "A")
-	// answerLatestHold は保留への回答の遷移を通さずに課題を着手中へ直に置く。タスクも合わせて着手中へ置く。
+	// answerLatestHold は保留への回答の遷移を通さずに課題を進行中へ直に置く。タスクも合わせて進行中へ置く。
 	moveVerifyingTasksRaw(t, f.s, TaskStatusInProgress)
 	launches := len(f.deleg.launched())
 	f.runDelegation(t, "C-1")
@@ -1068,7 +1068,7 @@ func TestVerifyAutoJ5_Actual_MetAndNotMetWriteItInTheSameTransaction(t *testing.
 }
 
 // AC-320〜AC-322: 予想が 2 個の課題で met の実物の個数がそろわなければ（AC が挙げる 1 個と、多すぎる 3 個）、
-// 完了確認待ちにせず人間対応待ちにし、actual は写す前の値のままにする。
+// 完了確認待ちにせず対応待ちにし、actual は写す前の値のままにする。
 func TestVerifyAutoJ5_Actual_CountMismatchHoldsAndDoesNotWrite(t *testing.T) {
 	t.Parallel()
 	for _, n := range []int{1, 3} {
@@ -1108,7 +1108,7 @@ func TestVerifyAutoJ5_Actual_CountMismatchHoldsAndDoesNotWrite(t *testing.T) {
 	}
 }
 
-// AC-324・AC-325: not_met・実物 1 個の出力は、予想の有無・個数にかかわらず着手中へ戻し、
+// AC-324・AC-325: not_met・実物 1 個の出力は、予想の有無・個数にかかわらず進行中へ戻し、
 // actual を出力の値にする（個数の照合は met だけ）。
 func TestVerifyAutoJ5_Actual_NotMetWithOneActualReturnsToInProgressAndWritesIt(t *testing.T) {
 	t.Parallel()

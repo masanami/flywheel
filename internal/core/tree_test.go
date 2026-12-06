@@ -137,7 +137,7 @@ func treePhases(n *TreeChallenge) map[string]TaskPhase {
 
 func TestChallengeTree_SelectionAndOrder_AC2to10_802(t *testing.T) {
 	f := newTreeFx(t)
-	inProg := f.challenge("着手中", "in_progress")
+	inProg := f.challenge("進行中", "in_progress")
 	done := f.challenge("済み", "done")
 	withdrawn := f.challenge("取り下げ", "withdrawn")
 	_, _, _ = inProg, done, withdrawn
@@ -750,7 +750,7 @@ func TestTaskPhaseValues_AC74_802(t *testing.T) {
 	}
 }
 
-// 完了の承認の要約（PrepareApprovalFor）は、完了承認画面に並べるタスクを同じ読み取りで返す。
+// 完了確認の要約（PrepareApprovalFor）は、完了承認画面に並べるタスクを同じ読み取りで返す。
 // 最新の版（木）のタスクは木の区分で、木に無い前の版は済みのものだけ並べる。端末の要約（PrepareApproval）は読まない。
 func TestPrepareApprovalFor_CompletionTasksListsTreeAndPriorDone(t *testing.T) {
 	f := newTreeFx(t)

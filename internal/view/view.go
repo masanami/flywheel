@@ -137,8 +137,8 @@ type Approval struct {
 	RejectedFields      []string `json:"rejected_fields" ts:"nullable"`
 	RelayQuote          *string  `json:"relay_quote"`
 	RelaySession        *string  `json:"relay_session"`
-	// SupersededAt・SupersededReason・SupersededBy は、完了の承認が本番反映のやり直しで置き換えられた日時・理由
-	// （not_mergeable・limit_reached・content_changed）・置き換えた次の完了の承認の ID。有効な承認は null。
+	// SupersededAt・SupersededReason・SupersededBy は、完了確認が本番反映のやり直しで置き換えられた日時・理由
+	// （not_mergeable・limit_reached・content_changed）・置き換えた次の完了確認の ID。有効な承認は null。
 	SupersededAt     *string `json:"superseded_at"`
 	SupersededBy     *string `json:"superseded_by"`
 	SupersededReason *string `json:"superseded_reason"`
@@ -588,7 +588,7 @@ type ChallengeWithPlanResponse struct {
 
 // ChallengeApprovalResponse は課題の approve・reject の `{"approval": …, "challenge": …}`。
 //
-// 完了の承認では、同時に承認した release（Releases）と外した release（ExcludedReleases）も持つ
+// 完了確認では、同時に承認した release（Releases）と外した release（ExcludedReleases）も持つ
 // （release が 1 件も無いときは両方とも出さない）。
 type ChallengeApprovalResponse struct {
 	Approval         Approval          `json:"approval"`
@@ -601,7 +601,7 @@ type ChallengeApprovalResponse struct {
 	WithdrawnReleases []string `json:"withdrawn_releases,omitempty"`
 }
 
-// ApprovedRelease は完了の承認で同時に承認した release 1 件と、承認の記録に残した head（完全形）。
+// ApprovedRelease は完了確認で同時に承認した release 1 件と、承認の記録に残した head（完全形）。
 type ApprovedRelease struct {
 	HeadSHA string `json:"head_sha"`
 	// MergeIn は、検証の head から「既定ブランチを取り込んだだけ（CI は通っている）」と判定して承認した release の評価
@@ -610,7 +610,7 @@ type ApprovedRelease struct {
 	OperationID string      `json:"operation_id"`
 }
 
-// ExcludedRelease は完了の承認で同時には承認せず pending のまま残した release 1 件と、外した理由の名前。
+// ExcludedRelease は完了確認で同時には承認せず pending のまま残した release 1 件と、外した理由の名前。
 type ExcludedRelease struct {
 	// Detail は外した理由の根拠（検証の後に入った取り込み以外のコミット・判定できなかった理由・CI が通っていないこと）。無ければ出さない。
 	Detail      string `json:"detail,omitempty"`
@@ -646,7 +646,7 @@ type OperationApprovalResponse struct {
 	Undeterminable *HeadChange `json:"undeterminable,omitempty"`
 }
 
-// OperationReopenResponse は `approve <OP-ID> --reopen` の結果（人間待ちの release の課題を完了から着手中へ戻し、release を置き換えた）。
+// OperationReopenResponse は `approve <OP-ID> --reopen` の結果（人間待ちの release の課題を完了から進行中へ戻し、release を置き換えた）。
 type OperationReopenResponse struct {
 	ChallengeID       string `json:"challenge_id"`
 	ClosedOperationID string `json:"closed_operation_id"`

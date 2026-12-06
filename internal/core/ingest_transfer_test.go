@@ -65,7 +65,7 @@ func TestIngest_CloseDetection_TransferredMarksMissing(t *testing.T) {
 	assertCloseCheckRecorded(t, s, ch, "missing")
 }
 
-// --- 移管の反映は課題の状態を変えない（未分類・着手中・完了確認待ちのそれぞれ） ---
+// --- 移管の反映は課題の状態を変えない（未分類・進行中・完了確認待ちのそれぞれ） ---
 
 func TestIngest_CloseDetection_TransferredDoesNotChangeChallengeStatus(t *testing.T) {
 	t.Parallel()

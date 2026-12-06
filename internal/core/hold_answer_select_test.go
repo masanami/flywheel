@@ -52,7 +52,7 @@ func (f *holdScopeFixture) holdAnswer(t *testing.T, id string) string {
 	return f.q(t, `SELECT COALESCE(answer, '') FROM hold WHERE id = ?`, n)
 }
 
-// AC-49・50・55・62・63・130: --hold で指定した保留だけに答える。答えた後も課題は人間対応待ちで、ほかの保留は開いたまま。両方に答えると着手中へ戻る。
+// AC-49・50・55・62・63・130: --hold で指定した保留だけに答える。答えた後も課題は対応待ちで、ほかの保留は開いたまま。両方に答えると進行中へ戻る。
 func TestAnswerHold_AnswersTheSpecifiedHoldAndKeepsAwaitingHuman(t *testing.T) {
 	t.Parallel()
 	f := newTwoHoldsFixture(t, HoldOptionsInput{})
@@ -258,7 +258,7 @@ func TestAnswerHold_FactsUnmetCountIsResetWhileAnotherHoldIsOpen(t *testing.T) {
 	}
 }
 
-// AC-53: タスク a の統合先の保留（委譲先の終わり）に答えると、タスク a は受け取り直しの状態（着手中）へ戻る（課題は人間対応待ちのまま）。
+// AC-53: タスク a の統合先の保留（委譲先の終わり）に答えると、タスク a は受け取り直しの状態（進行中）へ戻る（課題は対応待ちのまま）。
 func TestAnswerHold_IntegrationTaskIsResumedWhileAnotherHoldIsOpen(t *testing.T) {
 	t.Parallel()
 	f := newTwoHoldsFixture(t, HoldOptionsInput{})
@@ -276,7 +276,7 @@ func TestAnswerHold_IntegrationTaskIsResumedWhileAnotherHoldIsOpen(t *testing.T)
 	}
 }
 
-// AC-54: タスク a の契約の待ちの保留に答えると、課題が着手中へ戻るのを待たず、次の回りで答えが委譲先へ返る（タスク b の保留は開いたまま）。
+// AC-54: タスク a の契約の待ちの保留に答えると、課題が進行中へ戻るのを待たず、次の回りで答えが委譲先へ返る（タスク b の保留は開いたまま）。
 func TestAnswerHold_ContractWaitAnswerIsReturnedWhileAnotherHoldIsOpen(t *testing.T) {
 	t.Parallel()
 	f := newTwoHoldsFixture(t, HoldOptionsInput{})

@@ -9,7 +9,7 @@ export const TOP_ITEMS: { screen: AgentScreen; label: string }[] = [
   { screen: "settings", label: "設定" },
 ];
 
-// 課題の詳細・タスクの詳細・計画と完了の承認の画面では「仕事の状態」を選んでいることにする。
+// 課題の詳細・タスクの詳細・計画と完了確認の画面では「仕事の状態」を選んでいることにする。
 function selectedScreen(r: Route): AgentScreen | null {
   switch (r.kind) {
     case "agent":

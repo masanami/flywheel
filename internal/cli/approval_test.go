@@ -159,7 +159,7 @@ func TestApprovalSummaryText_PlanIncludesBodyAndVersion(t *testing.T) {
 	}
 }
 
-// 完了の検証が PR のマージ可否を確かめられないまま完了確認待ちへ進めた課題は、完了の承認の要約に
+// 完了の検証が PR のマージ可否を確かめられないまま完了確認待ちへ進めた課題は、完了確認の要約に
 // 「マージ可否は未確認」と出す。確かめられた課題には出さない（#629）。
 func TestApprovalSummaryText_CompletionShowsMergeabilityUnconfirmed(t *testing.T) {
 	for _, tc := range []struct {
@@ -197,13 +197,13 @@ func TestApprovalSummaryText_CompletionIncludesDoneCriteria(t *testing.T) {
 	}
 }
 
-// #451: 検証が「本番反映で満たされる見込み」と区分した条件は、完了の承認の要約に並ぶ。この操作で本番反映が
+// #451: 検証が「本番反映で満たされる見込み」と区分した条件は、完了確認の要約に並ぶ。この操作で本番反映が
 // 承認されるときだけ「満たされる」と書き、承認されない（--hold-release・差し戻し・release が無い）ときは
 // 満たされないまま残ることを示す。条件が無ければ見出しも出ない。
 func TestApprovalSummaryText_CompletionListsTheConditionsSatisfiedByTheRelease(t *testing.T) {
 	t.Parallel()
-	const releasing = "承認で本番反映されると満たされる条件:\n  - A が取り込まれている\n  - B\n"
-	const notReleasing = "本番反映で満たされる見込みの条件（この操作では本番反映が承認されないため、満たされないまま残る）:\n  - A が取り込まれている\n  - B\n"
+	const releasing = "承認で main マージされると満たされる条件:\n  - A が取り込まれている\n  - B\n"
+	const notReleasing = "main マージで満たされる見込みの条件（この操作では main マージが承認されないため、満たされないまま残る）:\n  - A が取り込まれている\n  - B\n"
 	p := &core.ApprovalPreview{
 		ChallengeID: "C-1", Title: "t", Kind: core.ApprovalKindCompletion,
 		DoneCriteria: "it works", ConditionsAfterRelease: []string{"A が取り込まれている", "B"},
@@ -231,7 +231,7 @@ func TestApprovalSummaryText_CompletionListsTheConditionsSatisfiedByTheRelease(t
 		t.Errorf("no release: summary = %q, want %q", got, notReleasing)
 	}
 	// 承認済みで未実行の release があれば、この操作で承認されなくても「満たされないまま残る」とは書かない。
-	const approvedRelease = "承認済みの本番反映が走れば満たされる条件:\n  - A が取り込まれている\n  - B\n"
+	const approvedRelease = "承認済みの main マージが走れば満たされる条件:\n  - A が取り込まれている\n  - B\n"
 	withApproved := *p
 	withApproved.PendingReleases = nil
 	withApproved.HasApprovedRelease = true

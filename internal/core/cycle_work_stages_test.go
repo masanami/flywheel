@@ -132,8 +132,8 @@ func cycleWorkCases() []cycleWorkCase {
 			},
 		},
 		{
-			// AC-205: 着手中で、起動できるタスクを持つ課題が 1 件あるだけ → run 1。
-			name: "AC-205_起動できるタスクを持つ着手中の課題_run=1", want: CycleWorkStages{Run: 1},
+			// AC-205: 進行中で、起動できるタスクを持つ課題が 1 件あるだけ → run 1。
+			name: "AC-205_起動できるタスクを持つ進行中の課題_run=1", want: CycleWorkStages{Run: 1},
 			build: func(t *testing.T) (*Store, *AgentDeclaration, *ConnectorsDeclaration, func(*testing.T)) {
 				f := newDelegateFixture(t)
 				f.newInProgress(t, "t", "P1", planSpec(nil))
@@ -228,8 +228,8 @@ func cycleWorkCases() []cycleWorkCase {
 			},
 		},
 		{
-			// AC-217: 予算の枠が尽きた（run_budget）着手中の課題があるだけ → run 0。
-			name: "AC-217_run_budgetの着手中の課題だけ_run=0", want: CycleWorkStages{},
+			// AC-217: 予算の枠が尽きた（run_budget）進行中の課題があるだけ → run 0。
+			name: "AC-217_run_budgetの進行中の課題だけ_run=0", want: CycleWorkStages{},
 			build: func(t *testing.T) (*Store, *AgentDeclaration, *ConnectorsDeclaration, func(*testing.T)) {
 				f := newDelegateFixture(t)
 				id := f.newInProgress(t, "lowbudget", "P1", planSpec(func(m map[string]any) { m["budget_impl_usd"] = 0.5 }))
@@ -237,8 +237,8 @@ func cycleWorkCases() []cycleWorkCase {
 			},
 		},
 		{
-			// AC-218・AC-256: 統合先を使う（integration_unavailable）着手中の課題があるだけ → run 0。
-			name: "AC-218_AC-256_integration_unavailableの着手中の課題だけ_run=0", want: CycleWorkStages{},
+			// AC-218・AC-256: 統合先を使う（integration_unavailable）進行中の課題があるだけ → run 0。
+			name: "AC-218_AC-256_integration_unavailableの進行中の課題だけ_run=0", want: CycleWorkStages{},
 			build: func(t *testing.T) (*Store, *AgentDeclaration, *ConnectorsDeclaration, func(*testing.T)) {
 				f := newDelegateFixture(t)
 				id := f.newInProgress(t, "one", "P1", planSpec(nil))
@@ -249,9 +249,9 @@ func cycleWorkCases() []cycleWorkCase {
 			},
 		},
 		{
-			// AC-219: 記録した前提が終わっていない（dependency）着手中の課題があるだけ → run 0。
+			// AC-219: 記録した前提が終わっていない（dependency）進行中の課題があるだけ → run 0。
 			// 前提の側の課題は、どの段の対象にもならない状態（計画の承認待ち）にして、「だけ」を保つ。
-			name: "AC-219_dependencyの着手中の課題だけ_run=0", want: CycleWorkStages{},
+			name: "AC-219_dependencyの進行中の課題だけ_run=0", want: CycleWorkStages{},
 			build: func(t *testing.T) (*Store, *AgentDeclaration, *ConnectorsDeclaration, func(*testing.T)) {
 				f := newDelegateFixture(t)
 				id := f.newInProgress(t, "t", "P1", planSpec(nil))
@@ -268,8 +268,8 @@ func cycleWorkCases() []cycleWorkCase {
 			},
 		},
 		{
-			// AC-220: 起動できるタスクが無い（no_tasks）着手中の課題があるだけ → run 0。
-			name: "AC-220_no_tasksの着手中の課題だけ_run=0", want: CycleWorkStages{},
+			// AC-220: 起動できるタスクが無い（no_tasks）進行中の課題があるだけ → run 0。
+			name: "AC-220_no_tasksの進行中の課題だけ_run=0", want: CycleWorkStages{},
 			build: func(t *testing.T) (*Store, *AgentDeclaration, *ConnectorsDeclaration, func(*testing.T)) {
 				f := newDelegateFixture(t)
 				id := f.newInProgress(t, "old", "P1", oldShapePlanSpec)
@@ -277,8 +277,8 @@ func cycleWorkCases() []cycleWorkCase {
 			},
 		},
 		{
-			// AC-221: スロットに空きが無い（slot_unavailable）着手中の課題があるだけ → run 1（時間がたてば解ける理由は外さない）。
-			name: "AC-221_slot_unavailableの着手中の課題だけ_run=1", want: CycleWorkStages{Run: 1},
+			// AC-221: スロットに空きが無い（slot_unavailable）進行中の課題があるだけ → run 1（時間がたてば解ける理由は外さない）。
+			name: "AC-221_slot_unavailableの進行中の課題だけ_run=1", want: CycleWorkStages{Run: 1},
 			build: func(t *testing.T) (*Store, *AgentDeclaration, *ConnectorsDeclaration, func(*testing.T)) {
 				f := newPlanFixture(t)
 				f.ensure(t, "solo")
@@ -346,8 +346,8 @@ func TestCountCycleWork_AC211_OpenUpstreamIssueWithoutAChallengeIsZero(t *testin
 	}
 }
 
-// 連続の失敗の上限に達した着手中の課題は、サイクルを回すと進むものに数える（委譲の段が、その課題を人間対応待ちにして
-// オーナーへ見せる。数えから外すと、ほかに進むものが無いときにサイクルが始まらず、課題が着手中のまま止まる）。
+// 連続の失敗の上限に達した進行中の課題は、サイクルを回すと進むものに数える（委譲の段が、その課題を対応待ちにして
+// オーナーへ見せる。数えから外すと、ほかに進むものが無いときにサイクルが始まらず、課題が進行中のまま止まる）。
 // 段が保留にした後は、数えない。
 func TestCountCycleWork_FailureLimitHitIsCountedUntilTheStagePutsItOnHold(t *testing.T) {
 	t.Parallel()
@@ -365,7 +365,7 @@ func TestCountCycleWork_FailureLimitHitIsCountedUntilTheStagePutsItOnHold(t *tes
 	if w.Stages.Run != 1 || w.Total != 1 {
 		t.Fatalf("work = %+v, want run=1 (the stage will put the challenge on hold)", *w)
 	}
-	// 数えたとおり、段を回すと進む: 起動はせず、人間対応待ちになる。
+	// 数えたとおり、段を回すと進む: 起動はせず、対応待ちになる。
 	res, err := f.s.RunDelegation(ctx, f.input(f.cycle(t, 300), nil))
 	if err != nil {
 		t.Fatal(err)
@@ -387,7 +387,7 @@ func TestCountCycleWork_FailureLimitHitIsCountedUntilTheStagePutsItOnHold(t *tes
 }
 
 // 数えの判定（委譲の段がこの課題に着くと何かが進むか）を、上限と実装枠の組み合わせの全部で確かめる。
-// 失敗の上限・やり直しの上限に達した課題は、実装枠が尽きていても進む（段が、枠より先に上限を見て、人間対応待ちにする）。
+// 失敗の上限・やり直しの上限に達した課題は、実装枠が尽きていても進む（段が、枠より先に上限を見て、対応待ちにする）。
 func TestDelegationContext_AdvancesWhenTheStageRuns(t *testing.T) {
 	t.Parallel()
 	enough, exhausted := minImplLaunchMicros, minImplLaunchMicros-1

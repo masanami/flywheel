@@ -24,8 +24,8 @@ import (
 // 定義から生成される」）。呼び出し元（internal/cli）が core・cli の定義から
 // 集めて渡す。
 type ForbiddenSources struct {
-	// StateCodesAndLabels は状態語彙のコードと表示名
-	// （core.StatusVocabulary の Code・Label の全値）。
+	// StateCodesAndLabels は状態語彙のコードと表示名と、替える前の表示名
+	// （core.AcceptedStatusNames() の全値）。
 	StateCodesAndLabels []string
 	// Subcommands は flywheel のサブコマンド名
 	// （internal/cli の defaultCommands() の各 Path のトークン）。

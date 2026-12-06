@@ -65,7 +65,7 @@ export function alphaCompletionApproval(): MockChallenge[] {
         op("O-1", "C-7", "release", "pending", "v1.4.0 を本番へ出す"),
       ],
     }),
-    // 人間の操作待ちが多い親（flywheel#464）。完了の承認・トリアージ・予算・操作の承認・食い違いの 5 つを待ちながら
+    // 人間の操作待ちが多い親（flywheel#464）。完了確認・トリアージ・予算・操作の承認・食い違いの 5 つを待ちながら
     // 自身も実施中で、実施中の子 C-30 を持つ（待ちが多い親の例）
     mk(
       "C-29",

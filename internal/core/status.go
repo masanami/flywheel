@@ -6,7 +6,10 @@
 // 記録・ストアの操作は後続チケット（#9・#10）が担い、本パッケージには持たない。
 package core
 
-import "strings"
+import (
+	"sort"
+	"strings"
+)
 
 // Status は状態語彙のコード（ストア・JSON 出力で使う安定した英字の識別子）。
 // 生成は必ず StatusVocabulary の定数、または ParseStatus を経由する。
@@ -38,13 +41,35 @@ type StatusVocabEntry struct {
 var StatusVocabulary = []StatusVocabEntry{
 	{Code: StatusUnclassified, Label: "未分類"},
 	{Code: StatusClassified, Label: "分類済"},
-	{Code: StatusAwaitingPlanApproval, Label: "計画承認待ち"},
-	{Code: StatusInProgress, Label: "着手中"},
+	{Code: StatusAwaitingPlanApproval, Label: "計画の承認待ち"},
+	{Code: StatusInProgress, Label: "進行中"},
 	{Code: StatusVerifying, Label: "検証中"},
 	{Code: StatusAwaitingCompletionApproval, Label: "完了確認待ち"},
 	{Code: StatusDone, Label: "完了"},
-	{Code: StatusAwaitingHuman, Label: "人間対応待ち"},
+	{Code: StatusAwaitingHuman, Label: "対応待ち"},
 	{Code: StatusWithdrawn, Label: "取り下げ"},
+}
+
+// legacyStatusLabels は、画面の語へ替える前の表示名。入力の解釈だけに使い、出力には使わない。
+var legacyStatusLabels = map[string]Status{
+	"計画承認待ち": StatusAwaitingPlanApproval,
+	"着手中":    StatusInProgress,
+	"人間対応待ち": StatusAwaitingHuman,
+}
+
+// AcceptedStatusNames は、ParseStatus が状態として受け付ける名前の全部（コード・表示名・替える前の
+// 表示名）を、コード・表示名・旧名の順で返す。禁止語の作り元など、入力として通る名前を網羅したい所が使う。
+func AcceptedStatusNames() []string {
+	var out []string
+	for _, e := range StatusVocabulary {
+		out = append(out, string(e.Code), e.Label)
+	}
+	legacy := make([]string, 0, len(legacyStatusLabels))
+	for name := range legacyStatusLabels {
+		legacy = append(legacy, name)
+	}
+	sort.Strings(legacy)
+	return append(out, legacy...)
 }
 
 // ParseStatus は s を状態として解釈する。前後の空白を除いた後、語彙のコードか
@@ -62,6 +87,10 @@ func ParseStatus(s string) (Status, bool) {
 		if string(e.Code) == trimmed || e.Label == trimmed {
 			return e.Code, true
 		}
+	}
+	// 画面の語へ替える前の表示名（旧 CLI の入力・既存のスクリプト）も受理する。
+	if code, ok := legacyStatusLabels[trimmed]; ok {
+		return code, true
 	}
 	return "", false
 }

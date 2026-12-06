@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// S3a AC-324〜AC-326（見直し前と同じ）: 完了の承認の後の反映の操作の状態と、承認の記録に残る承認した中身。
-// 実ストアで、J5 の met → 完了の承認（端末の形。反映を保留にしない）を通す。
+// S3a AC-324〜AC-326（見直し前と同じ）: 完了確認の後の反映の操作の状態と、承認の記録に残る承認した中身。
+// 実ストアで、J5 の met → 完了確認（端末の形。反映を保留にしない）を通す。
 func TestS3a_AC325_AC326_TerminalCompletionApprovalApprovesTheReleaseAndRecordsTheApprovedContent(t *testing.T) {
 	t.Parallel()
 	f := newReviewFlowFixture(t)

@@ -39,7 +39,7 @@ type CycleStatus struct {
 type WatchState string
 
 // WatchState の 3 値。working は同時に走らせる数に数える実行、waiting_owner はオーナーの回答か承認を待つ実行
-// （課題が保留・完了の承認待ち）、verifying はそのどちらでもない終わっていない実行。
+// （課題が保留・完了確認待ち）、verifying はそのどちらでもない終わっていない実行。
 const (
 	WatchStateWorking      WatchState = "working"
 	WatchStateVerifying    WatchState = "verifying"

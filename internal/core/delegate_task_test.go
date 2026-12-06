@@ -1,6 +1,6 @@
 package core
 
-// このファイルは、委譲の段の対象を「着手中の課題の起動できるタスク」にする変更（区切り S2a。
+// このファイルは、委譲の段の対象を「進行中の課題の起動できるタスク」にする変更（区切り S2a。
 // docs/features/core-redesign.md の受入基準 AC-104〜AC-125）を、実ストア・偽の claude・偽の契約のコマンドで検証する。
 // 受入基準 1 件ごとに、基準の文が述べる条件・結果・値を確かめるテストを置く。
 
@@ -108,7 +108,7 @@ func firstTaskID(t *testing.T, s *Store, id string) string {
 	return tasks[0].ID
 }
 
-// AC-104: タスクが 1 個の着手中の課題に委譲の段を実行すると（form: plugin）、委譲の run の task_id がそのタスクの ID である。
+// AC-104: タスクが 1 個の進行中の課題に委譲の段を実行すると（form: plugin）、委譲の run の task_id がそのタスクの ID である。
 func TestDelegateTask_AC104_PluginRunHasTheTaskID(t *testing.T) {
 	t.Parallel()
 	f := newDelegateFixture(t)
@@ -263,7 +263,7 @@ func TestDelegateTask_AC109_RunRepoIsTheTaskRepo(t *testing.T) {
 	}
 }
 
-// AC-110: 前の版の計画の done のタスクが残っていて、新しい版のタスクが pending で 1 個ある着手中の課題（統合先を使わない）に
+// AC-110: 前の版の計画の done のタスクが残っていて、新しい版のタスクが pending で 1 個ある進行中の課題（統合先を使わない）に
 // 委譲の段を実行すると、新しい版のタスクの委譲が起動する。
 func TestDelegateTask_AC110_AdoneTaskOfAnEarlierPlanVersionDoesNotBlockTheNewVersionsTask(t *testing.T) {
 	t.Parallel()
@@ -463,7 +463,7 @@ func assertNothingLaunched(t *testing.T, f *delegateFixture, wantJ3 int) {
 	}
 }
 
-// AC-116: タスクが 2 個の着手中の課題（統合先を使う）に委譲の段を実行しても、委譲の run が増えない。
+// AC-116: タスクが 2 個の進行中の課題（統合先を使う）に委譲の段を実行しても、委譲の run が増えない。
 func TestDelegateTask_AC116_TwoTasksLaunchNothing(t *testing.T) {
 	t.Parallel()
 	f := newDelegateFixture(t)
@@ -483,7 +483,7 @@ func TestDelegateTask_AC116_TwoTasksLaunchNothing(t *testing.T) {
 	}
 }
 
-// AC-117: タスクが 2 個の着手中の課題（統合先を使う）に委譲の段を実行すると、起動しなかった理由が integration_unavailable で返る。
+// AC-117: タスクが 2 個の進行中の課題（統合先を使う）に委譲の段を実行すると、起動しなかった理由が integration_unavailable で返る。
 func TestDelegateTask_AC117_TwoTasksReasonIsIntegrationUnavailable(t *testing.T) {
 	t.Parallel()
 	f := newDelegateFixture(t)
@@ -492,7 +492,7 @@ func TestDelegateTask_AC117_TwoTasksReasonIsIntegrationUnavailable(t *testing.T)
 	assertOnlyNotStarted(t, res, id, NotStartedIntegrationUnavailable)
 }
 
-// AC-118: タスクが 1 個で、統合先を使う（uses_integration が 1）着手中の課題に委譲の段を実行すると、integration_unavailable で返る。
+// AC-118: タスクが 1 個で、統合先を使う（uses_integration が 1）進行中の課題に委譲の段を実行すると、integration_unavailable で返る。
 func TestDelegateTask_AC118_OneTaskOfAnIntegrationChallengeIsNotLaunched(t *testing.T) {
 	t.Parallel()
 	f := newDelegateFixture(t)
@@ -512,7 +512,7 @@ func TestDelegateTask_AC118_OneTaskOfAnIntegrationChallengeIsNotLaunched(t *test
 	assertOnlyNotStarted(t, res, id, NotStartedIntegrationUnavailable)
 }
 
-// AC-119: タスクが 2 個の着手中の課題（統合先を使う）に `flywheel run <課題の ID>` を実行すると、エラーではなく、
+// AC-119: タスクが 2 個の進行中の課題（統合先を使う）に `flywheel run <課題の ID>` を実行すると、エラーではなく、
 // 起動しなかった理由 integration_unavailable が返る。
 func TestDelegateTask_AC119_ExplicitIDReturnsTheReasonNotAnError(t *testing.T) {
 	t.Parallel()
@@ -525,7 +525,7 @@ func TestDelegateTask_AC119_ExplicitIDReturnsTheReasonNotAnError(t *testing.T) {
 	assertOnlyNotStarted(t, res, id, NotStartedIntegrationUnavailable)
 }
 
-// AC-120: 記録した課題の前提が終わっておらず、タスクが 2 個ある着手中の課題に委譲の段を実行すると、起動しなかった理由は
+// AC-120: 記録した課題の前提が終わっておらず、タスクが 2 個ある進行中の課題に委譲の段を実行すると、起動しなかった理由は
 // 見直し前と同じ前提の理由（dependency）で返る。
 func TestDelegateTask_AC120_DependencyComesBeforeTheTaskCount(t *testing.T) {
 	t.Parallel()
@@ -546,7 +546,7 @@ func TestDelegateTask_AC120_DependencyComesBeforeTheTaskCount(t *testing.T) {
 // 過去の形の計画（tasks のキーが無い構造化した出力）で task の行が無い課題。
 const oldShapePlanSpec = `{"verdict":"plan","summary":"s","steps":["a"],"repo":"main-repo","operation":"impl","size":"S","done_criteria":"d","cross_repo":false,"related_repos":[]}`
 
-// AC-121: 承認済みの計画が、タスクを持たない過去の形の構造化した出力で、task の行が無い着手中の課題に委譲の段を実行すると、
+// AC-121: 承認済みの計画が、タスクを持たない過去の形の構造化した出力で、task の行が無い進行中の課題に委譲の段を実行すると、
 // 起動しなかった理由が no_tasks で返る（計画の検査は掛けない）。
 func TestDelegateTask_AC121_NoTasksForAnOldShapePlan(t *testing.T) {
 	t.Parallel()
@@ -574,7 +574,7 @@ func TestDelegateTask_AC122_ExplicitIDNoTasks(t *testing.T) {
 	assertNothingLaunched(t, f, 0)
 }
 
-// AC-123: 承認済みの計画が構造化した出力を持たない（task_plan.spec が NULL）着手中の課題に委譲の段を実行すると、起動しなかった理由は
+// AC-123: 承認済みの計画が構造化した出力を持たない（task_plan.spec が NULL）進行中の課題に委譲の段を実行すると、起動しなかった理由は
 // 見直し前と同じ plan_unavailable で返る（ID を指定した `flywheel run <課題の ID>` は validation_failed に当たる ErrValidation）。
 func TestDelegateTask_AC123_PlanWithoutSpecIsStillPlanUnavailable(t *testing.T) {
 	t.Parallel()

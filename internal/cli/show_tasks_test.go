@@ -26,7 +26,7 @@ const showTasksSpec = `{"verdict":"plan","size":"M","summary":"SUMMARY-TEXT","us
 	`{"key":"kb","title":"TITLE-B","body":"BODY-B","done_criteria":"DC-B","non_goals":[],"depends_on":["ka"],"repo":"repo-b","operation":"brief"},` +
 	`{"key":"kc","title":"TITLE-C","body":"BODY-C","done_criteria":"DC-C","non_goals":[],"depends_on":["kb"],"repo":"repo-c","operation":"brief"}]}`
 
-// approvedTasksWorkspace は計画の承認の後（着手中。タスク T-1〜T-3 は pending）の課題を持つワークスペースを作る。
+// approvedTasksWorkspace は計画の承認の後（進行中。タスク T-1〜T-3 は pending）の課題を持つワークスペースを作る。
 func approvedTasksWorkspace(t *testing.T) (ws, id string) {
 	t.Helper()
 	ws = initializedWorkspace(t)

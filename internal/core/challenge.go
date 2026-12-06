@@ -91,9 +91,9 @@ type Approval struct {
 	// MergeInVerifiedHead は release を、検証の head から「既定ブランチを取り込んだだけ」と判定して承認したときの
 	// 検証の head（承認の ① で CLI が判定し、② の core が検査した）。それ以外の承認は nil。
 	MergeInVerifiedHead *string
-	// SupersededAt・SupersededReason は、完了の承認が本番反映のやり直しで置き換えられた日時と理由
-	// （ReopenReason の値）。有効な承認は nil。SupersededBy は置き換えた次の完了の承認の ID（"AP-<n>"）で、
-	// 次の完了の承認が成立するまで nil。
+	// SupersededAt・SupersededReason は、完了確認が本番反映のやり直しで置き換えられた日時と理由
+	// （ReopenReason の値）。有効な承認は nil。SupersededBy は置き換えた次の完了確認の ID（"AP-<n>"）で、
+	// 次の完了確認が成立するまで nil。
 	SupersededAt     *time.Time
 	SupersededReason *string
 	SupersededBy     *string

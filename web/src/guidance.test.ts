@@ -79,7 +79,7 @@ it("<パス> は単一引用符で囲み、中の単一引用符は '\\'' にす
   );
 });
 
-// AC-445 #814: S2c で足した案内（本番に届く完了の承認の案内 approve-with-release 以外）に「本番反映」の文字は入らない。
+// AC-445 #814: S2c で足した案内（本番に届く完了確認の案内 approve-with-release 以外）に「本番反映」の文字は入らない。
 it("AC-445 #814: guidance.json の S2c で足した案内に「本番反映」の文字は入っていない", async () => {
   const { default: json } = await import("./guidance.json");
   const s2c = json.templates.filter((t) => t.id !== "approve-with-release");
@@ -102,7 +102,7 @@ it("#927: 完了承認画面の案内は、ターミナルのコマンドの例�
   }
   expect(COMPLETION_RELEASE_NOTE).toContain("対話");
   expect(APPROVAL_REJECT_NOTE).toContain("対話");
-  expect(COMPLETION_BUTTON_NOTE).toContain("同時に反映先");
+  expect(COMPLETION_BUTTON_NOTE).toContain("同時に main マージ");
   expect(COMPLETION_APPROVED_NOTE).toContain("記録しました");
 });
 

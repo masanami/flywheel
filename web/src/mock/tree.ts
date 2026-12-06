@@ -85,7 +85,7 @@ export function alphaTree(): TreeResponse {
       "C-3",
       "通知メールの再送制御",
       "awaiting_plan_approval",
-      "計画承認待ち",
+      "計画の承認待ち",
       {
         budget_usd: 12,
         next_human_actions: ["approve_plan"],
@@ -98,7 +98,7 @@ export function alphaTree(): TreeResponse {
         ],
       },
     ),
-    base("C-11", "決済画面の改修", "in_progress", "着手中", {
+    base("C-11", "決済画面の改修", "in_progress", "進行中", {
       budget_usd: 30,
       cost_usd: 11.2,
       dependencies: [
@@ -106,7 +106,7 @@ export function alphaTree(): TreeResponse {
           challenge_id: "C-5",
           satisfied: false,
           status: "in_progress",
-          status_label: "着手中",
+          status_label: "進行中",
           title: "ビルドの高速化",
         },
         {
@@ -146,7 +146,7 @@ export function alphaTree(): TreeResponse {
       "C-28",
       "請求データの夜間集計を新しい基盤へ載せ替える",
       "in_progress",
-      "着手中",
+      "進行中",
       {
         budget_usd: 50,
         cost_usd: 18,
@@ -173,7 +173,7 @@ export function alphaTree(): TreeResponse {
         ],
       },
     ),
-    base("C-20", "返金 API の上限の確認", "in_progress", "着手中", {}),
+    base("C-20", "返金 API の上限の確認", "in_progress", "進行中", {}),
   ];
   const recent_done: TreeChallenge[] = [
     base("C-12", "古い設定の削除", "done", "完了", {
@@ -226,7 +226,7 @@ const followup = (id: string, status: string, title: string): Followup => ({
 });
 
 export function alphaDetailExtras(id: string): Extras {
-  // C-7（完了の承認待ち）は、反映先宛ての通したコンフリクトの解消を 1 件持つ（完了承認画面の区画の確認用）。
+  // C-7（完了確認待ち）は、反映先宛ての通したコンフリクトの解消を 1 件持つ（完了承認画面の区画の確認用）。
   if (id === "C-7") {
     return {
       conflict_fixes: [

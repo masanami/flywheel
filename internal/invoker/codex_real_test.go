@@ -41,7 +41,7 @@ func TestRealCodexSupervisorReadsWorkspaceDocs(t *testing.T) {
 	in.TimeoutSec = 240
 	in.Stdin = nil
 	in.Sections = []core.JudgmentDataSection{
-		{Label: "止まり方と保留の問い", Content: "止まり方: rework_limit\n保留の問い: 差し戻しの上限に達したため、人間対応待ちにした。どの手を選ぶかの方針は docs/stop-policy.md にある。その方針の合言葉を、調べたことか根拠に書くこと。"},
+		{Label: "止まり方と保留の問い", Content: "止まり方: rework_limit\n保留の問い: 差し戻しの上限に達したため、対応待ちにした。どの手を選ぶかの方針は docs/stop-policy.md にある。その方針の合言葉を、調べたことか根拠に書くこと。"},
 		{Label: "課題とタスク", Content: "課題: 試験の課題\nタスク: 試験のタスク\nタスクの完了条件（番号つき）:\n1. 検査記録がある"},
 		{Label: "直近の検証の結果", Content: "検証 R-1: 判定 満たしていない\n理由:\nPR の本文に検査記録が無い。\n差し戻しの指摘:\n検査記録を PR の本文へ書く。"},
 		{Label: "選べる手の一覧", Content: "- send_back: 委譲先へ差し戻す\n- escalate: オーナーへ上げる"},

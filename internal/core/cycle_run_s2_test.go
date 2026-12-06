@@ -33,7 +33,7 @@ func (f *j5Fixture) cycleInput(inv JudgmentInvoker) CycleRunInput {
 	}
 }
 
-// 着手中の課題は、同じ周の委譲の段で委譲され、同じ周の検証の段で J5 の対象になる。J5 の最初の起動は、
+// 進行中の課題は、同じ周の委譲の段で委譲され、同じ周の検証の段で J5 の対象になる。J5 の最初の起動は、
 // その周の委譲の run がすべて終わってからである（run の started_at と ended_at で検証する）。
 func TestRunCycle_DelegatesThenVerifiesInTheSameCycle(t *testing.T) {
 	t.Parallel()

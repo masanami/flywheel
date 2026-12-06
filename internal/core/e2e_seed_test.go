@@ -20,9 +20,9 @@ const E2ESeedEnvVar = "FLYWHEEL_E2E_SEED_WORKSPACE"
 
 // 種の課題・フォローアップの題名。web/e2e-real/ の試験が同じ題名を探す（変えるときは両方を直す）。
 const (
-	seedTitlePlanApproval = "計画承認待ちの課題"
-	seedTitleInProgress   = "着手中の課題"
-	seedTitleNeedsHuman   = "人間対応待ちの課題"
+	seedTitlePlanApproval = "計画の承認待ちの課題"
+	seedTitleInProgress   = "進行中の課題"
+	seedTitleNeedsHuman   = "対応待ちの課題"
 	seedTitleDone         = "完了した課題"
 	seedFollowupOpen      = "未のフォローアップ"
 	seedFollowupDone      = "済みのフォローアップ"
@@ -71,9 +71,9 @@ func seedPlanSpec(t *testing.T, keys []string, deps map[string][]string, withQue
 // TestE2ESeed は本物の serve の E2E の種のストアを作り、中身を確かめる（AC-439・#813）。
 // ID は作る順（C-1 から・F-1 から）で、web/e2e-real/ の試験が題名で探す。
 //
-//	C-1 計画承認待ち（タスク 2 件・問い 1 件）
-//	C-2 着手中（タスク 3 件。済み・作業中・未着手）
-//	C-3 人間対応待ち（作業中のタスクに保留が付いている）
+//	C-1 計画の承認待ち（タスク 2 件・問い 1 件）
+//	C-2 進行中（タスク 3 件。済み・作業中・未着手）
+//	C-3 対応待ち（作業中のタスクに保留が付いている）
 //	C-4 完了
 //	F-1 未 / F-2 済み / F-3 捨てた（フォローアップ。取り込めるものは上流を読むので種にしない）
 func TestE2ESeed(t *testing.T) {
@@ -116,7 +116,7 @@ func TestE2ESeed(t *testing.T) {
 	must(err)
 	must(st.Close())
 
-	// C-1: 分類済みにして計画を登録する（計画承認待ちになる）。分類は公開の口（ClassifyChallenge）で記録する。構造化した出力（タスク 2 件・問い 1 件）を付ける。
+	// C-1: 分類済みにして計画を登録する（計画の承認待ちになる）。分類は公開の口（ClassifyChallenge）で記録する。構造化した出力（タスク 2 件・問い 1 件）を付ける。
 	st, err = core.OpenWorkspace(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -128,11 +128,11 @@ func TestE2ESeed(t *testing.T) {
 	must(st.Close())
 	coretest.SetPlanSpec(t, dir, 1, 1, seedPlanSpec(t, []string{"a", "b"}, map[string][]string{"b": {"a"}}, true))
 
-	// C-2・C-3: 承認済みの計画（着手中）。公開 API では作れない状態（タスクの進み・保留・完了・捨てた）だけを直接書く。
-	coretest.InsertApprovedPlan(t, dir, 2, "着手中の計画", seedPlanSpec(t, []string{"a", "b", "c"}, map[string][]string{"b": {"a"}, "c": {"b"}}, false))
+	// C-2・C-3: 承認済みの計画（進行中）。公開 API では作れない状態（タスクの進み・保留・完了・捨てた）だけを直接書く。
+	coretest.InsertApprovedPlan(t, dir, 2, "進行中の計画", seedPlanSpec(t, []string{"a", "b", "c"}, map[string][]string{"b": {"a"}, "c": {"b"}}, false))
 	coretest.Exec(t, dir, `UPDATE task SET status = 'done' WHERE challenge_id = 2 AND key = 'a'`)
 	coretest.Exec(t, dir, `UPDATE task SET status = 'in_progress' WHERE challenge_id = 2 AND key = 'b'`)
-	coretest.InsertApprovedPlan(t, dir, 3, "人間対応待ちの計画", seedPlanSpec(t, []string{"a", "b"}, map[string][]string{"b": {"a"}}, false))
+	coretest.InsertApprovedPlan(t, dir, 3, "対応待ちの計画", seedPlanSpec(t, []string{"a", "b"}, map[string][]string{"b": {"a"}}, false))
 	coretest.Exec(t, dir, `UPDATE task SET status = 'in_progress' WHERE challenge_id = 3 AND key = 'a'`)
 	coretest.InsertHold(t, dir, 3, "どちらの案で進めますか", "in_progress", "2026-11-19T00:00:00.000Z", nil)
 	coretest.Exec(t, dir, `UPDATE hold SET task_id = (SELECT id FROM task WHERE challenge_id = 3 AND key = 'a') WHERE challenge_id = 3`)
@@ -182,22 +182,22 @@ func assertE2ESeed(t *testing.T, dir string) {
 		}
 		return out
 	}
-	// 計画承認待ち: タスク 2 件（承認の前なので、前提のないものが「次」、前提のあるものが「待ち」）
+	// 計画の承認待ち: タスク 2 件（承認の前なので、前提のないものが「次」、前提のあるものが「待ち」）
 	if want := map[string]core.TaskPhase{"a": core.TaskPhaseNext, "b": core.TaskPhaseBlocked}; !reflect.DeepEqual(phases("C-1"), want) {
 		t.Errorf("C-1 task phases = %v, want %v", phases("C-1"), want)
 	}
-	// 着手中: タスク 3 件（済み・作業中・未着手）
+	// 進行中: タスク 3 件（済み・作業中・未着手）
 	if want := map[string]core.TaskPhase{"a": core.TaskPhaseDone, "b": core.TaskPhaseRunning, "c": core.TaskPhaseBlocked}; !reflect.DeepEqual(phases("C-2"), want) {
 		t.Errorf("C-2 task phases = %v, want %v", phases("C-2"), want)
 	}
 	if all["C-2"].TasksTotal != 3 || all["C-2"].TasksDone != 1 {
 		t.Errorf("C-2 tasks = %d/%d, want 1/3 done", all["C-2"].TasksDone, all["C-2"].TasksTotal)
 	}
-	// 人間対応待ち: タスクに保留が付いている（そのタスクはオーナーの返事を待つ区分になる）
+	// 対応待ち: タスクに保留が付いている（そのタスクはオーナーの返事を待つ区分になる）
 	if want := map[string]core.TaskPhase{"a": core.TaskPhaseWaiting, "b": core.TaskPhaseBlocked}; !reflect.DeepEqual(phases("C-3"), want) {
 		t.Errorf("C-3 task phases = %v, want %v", phases("C-3"), want)
 	}
-	// 計画承認待ちの計画の問いは 1 件
+	// 計画の承認待ちの計画の問いは 1 件
 	d, err := st.GetChallengeWithoutReap(ctx, "C-1")
 	if err != nil {
 		t.Fatal(err)

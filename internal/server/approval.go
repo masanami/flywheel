@@ -14,7 +14,7 @@ import (
 )
 
 // このファイルは承認の API（docs/features/m4-ui-server.md §IF / API「書き込みの API」）。
-// 置くのは計画の承認と、完了の承認（T13。課題の未承認の release を同時に承認する）だけで、差し戻し・回答・予算の増額・
+// 置くのは計画の承認と、完了確認（T13。課題の未承認の release を同時に承認する）だけで、差し戻し・回答・予算の増額・
 // 不可逆操作の単独の承認のエンドポイントは置かない（ルートが無いので 404）。経路 ui で受けられる
 // 操作の範囲の強制は core（登録簿）が持ち、ここでは再実装しない。
 
@@ -61,7 +61,7 @@ func approvalSummaryHandler(fleet *Fleet, heads func() core.UpstreamCheckSource)
 	}
 }
 
-// approveBody は承認の要求本文。release_heads は完了の承認で ① が示した release ごとの head
+// approveBody は承認の要求本文。release_heads は完了確認で ① が示した release ごとの head
 // （ApprovalRelease.head_sha。取れなかった release は null か省略）で、② は押した時点の head と照らす（楽観的照合）。
 type approveBody struct {
 	version      int
@@ -90,8 +90,8 @@ func decodeApproveBody(r *http.Request) (approveBody, bool) {
 	return approveBody{version: *body.Version, releaseHeads: body.ReleaseHeads}, true
 }
 
-// approveHandler は POST …/challenges/{id}/approve。計画承認待ちなら計画の承認、完了確認待ちなら
-// T13 の完了の承認（同時に release を承認する）を行う。成立した後に、CLI の承認と同じ決まりでサイクルを始め（きっかけは approve）、応答に cycle を足す。
+// approveHandler は POST …/challenges/{id}/approve。計画の承認待ちなら計画の承認、完了確認待ちなら
+// T13 の完了確認（同時に release を承認する）を行う。成立した後に、CLI の承認と同じ決まりでサイクルを始め（きっかけは approve）、応答に cycle を足す。
 func approveHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig, start CycleStarter, newSource func() core.UpstreamCheckSource) http.HandlerFunc {
 	now := cfg.now
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -116,7 +116,7 @@ func approveHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig, start Cy
 			path string
 		)
 		at := now() // カード・ツリー・タスクの稼働は同じ時刻の基準で導く
-		// 完了の承認と同時に承認する release の head は、ストアの借りを返してから取る（head は承認の根拠なので保持を通さない）。
+		// 完了確認と同時に承認する release の head は、ストアの借りを返してから取る（head は承認の根拠なので保持を通さない）。
 		var (
 			pre *core.ApprovalPreview
 			ws  string
@@ -175,7 +175,7 @@ func approveAndRead(ctx context.Context, st *core.Store, id string, version int,
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	// 完了の承認は T13。同じ操作で課題の未承認の release を承認する（判定で外した release は未承認のまま残す）。
+	// 完了確認は T13。同じ操作で課題の未承認の release を承認する（判定で外した release は未承認のまま残す）。
 	// 宣言が release の承認を許さないときは本番反映の保留つき（T14）にする。
 	req := core.ApprovalRequest{
 		ChallengeID:     preview.ChallengeID,
@@ -218,7 +218,7 @@ func approveAndRead(ctx context.Context, st *core.Store, id string, version int,
 	return d, runs, tree, read, nil
 }
 
-// uiReleases は画面の完了の承認で同時に承認する release の判定（① の要約と ② の承認で同じものを使う）。
+// uiReleases は画面の完了確認で同時に承認する release の判定（① の要約と ② の承認で同じものを使う）。
 type uiReleases struct {
 	// decisions は release ごとの判定（core.DecideCompletionReleases。CLI の approve と同じ規則）。
 	decisions []core.ReleaseDecision

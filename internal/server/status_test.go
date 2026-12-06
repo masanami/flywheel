@@ -259,7 +259,7 @@ func TestStatusAPI_EqualsCLIStatusJSON(t *testing.T) {
 	}
 }
 
-// budgetWorkspace は、着手中で承認済みの計画（サイズ M・額は agent.json の既定から引く）を持つ課題
+// budgetWorkspace は、進行中で承認済みの計画（サイズ M・額は agent.json の既定から引く）を持つ課題
 // を含むワークスペース。agent.json の宣言を読めたときだけ needs_human.budget_exhausted に載る
 // （実装枠の既定が 0.5 USD で 1 USD 未満のため）。
 func budgetWorkspace(t *testing.T) string {

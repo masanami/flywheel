@@ -110,7 +110,7 @@ func TestUnreachableFromCreate_DetectsUnreachableStatus(t *testing.T) {
 // 回帰の固定: T12 の行を「HoldEntrySources を無条件に reached へ追加する」と
 // 扱う実装では、T2（未分類→分類済）を遷移表から除いても、classified が
 // 「到達可能」と誤判定される（誤マスク経路: T1 で unclassified が
-// reached になり、T11 の unclassified --hold--> 人間対応待ち で
+// reached になり、T11 の unclassified --hold--> 対応待ち で
 // awaiting_human が reached になった時点で、hold の遷移元候補
 // {unclassified, classified, in_progress, verifying} 全体が無条件に
 // reached 扱いになる。T2 が無いため classified・awaiting_plan_approval

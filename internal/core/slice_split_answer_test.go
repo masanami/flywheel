@@ -16,7 +16,7 @@ import (
 
 type sliceAnswerFixture struct {
 	*j10Fixture
-	// id は分けるかの保留で人間対応待ちの元の課題、key はその取り込み元の外部キー。
+	// id は分けるかの保留で対応待ちの元の課題、key はその取り込み元の外部キー。
 	id, key string
 	cid     int64
 }

@@ -114,7 +114,7 @@ func TestPollContractRuns_ReviewWaitWithOnlyOtherArtifactIsNotSubmitted(t *testi
 	}
 }
 
-// (2) J5 が not_met なら、同じ契約の run へ resume（選択肢 respond・添え書きに差し戻しの理由）を返し、課題は着手中のまま。
+// (2) J5 が not_met なら、同じ契約の run へ resume（選択肢 respond・添え書きに差し戻しの理由）を返し、課題は進行中のまま。
 // 次のレビュー待ちで、また検証中へ進む。
 func TestPollContractRuns_NotMetIsReturnedByResumeAndTheNextReviewWaitVerifiesAgain(t *testing.T) {
 	t.Parallel()
@@ -183,7 +183,7 @@ func TestPollContractRuns_ADoneChallengesRunIsNotReadAndReadyIsNeverReturned(t *
 		t.Fatalf("resumes = %v, want none before the release", f.client.resumes)
 	}
 	insertReleaseForTest(t, f.s, f.cid, reviewPRURL, OperationStateExecuted, "merge-sha")
-	// 課題がまだ検証中の間は、release が executed でも ready を返さない（J5 と完了の承認の前に終わらせない）。
+	// 課題がまだ検証中の間は、release が executed でも ready を返さない（J5 と完了確認の前に終わらせない）。
 	f.poll(t)
 	if len(f.client.resumes) != 0 {
 		t.Fatalf("resumes = %v, want none while the challenge is not done", f.client.resumes)
@@ -205,7 +205,7 @@ func TestPollContractRuns_ADoneChallengesRunIsNotReadAndReadyIsNeverReturned(t *
 	}
 }
 
-// reopenAfterRelease は検証中の課題を本物の経路で T18 まで進める: release を足し、J5 の met → 完了の承認（D12 で release も承認）
+// reopenAfterRelease は検証中の課題を本物の経路で T18 まで進める: release を足し、J5 の met → 完了確認（D12 で release も承認）
 // → ReopenChallengeForRelease（not_mergeable）で検証中へ戻す。戻した記録が契約の run の開始より新しくなるよう時計を進める。
 func (f *reviewFlowFixture) reopenAfterRelease(t *testing.T, advance func()) {
 	t.Helper()
@@ -272,7 +272,7 @@ func TestPollContractRuns_ReopenedForReleaseDoesNotResumeTheWaitingRun(t *testin
 	}
 }
 
-// (4b) T18 の後の J5 が not_met なら、見直し前と同じに、課題は着手中へ戻り、待っている run へ指摘を添えた respond を返す。
+// (4b) T18 の後の J5 が not_met なら、見直し前と同じに、課題は進行中へ戻り、待っている run へ指摘を添えた respond を返す。
 func TestPollContractRuns_NotMetAfterReopenIsReturnedByRespond(t *testing.T) {
 	t.Parallel()
 	f := newReviewFlowFixture(t)
@@ -295,7 +295,7 @@ func TestPollContractRuns_NotMetAfterReopenIsReturnedByRespond(t *testing.T) {
 	}
 }
 
-// (4c) T18 → 検証 met → 人が完了の承認を差し戻した（T15）後の respond は、差し戻しの理由だけを返す
+// (4c) T18 → 検証 met → 人が完了確認を差し戻した（T15）後の respond は、差し戻しの理由だけを返す
 // （T18 の追従の添え書きを返さない）。
 func TestPollContractRuns_RejectionAfterReopenReturnsOnlyTheRejectionReason(t *testing.T) {
 	t.Parallel()
@@ -319,7 +319,7 @@ func TestPollContractRuns_RejectionAfterReopenReturnsOnlyTheRejectionReason(t *t
 	}
 }
 
-// (c) T18 の記録が無い着手中の課題は、成果物つきのレビュー待ちを読んでも resume を呼ばず、検証中へ進む。
+// (c) T18 の記録が無い進行中の課題は、成果物つきのレビュー待ちを読んでも resume を呼ばず、検証中へ進む。
 func TestPollContractRuns_InProgressWithoutReopenDoesNotResumeAndVerifies(t *testing.T) {
 	t.Parallel()
 	f := newReviewFlowFixture(t)
@@ -364,8 +364,8 @@ func (f *reviewFlowFixture) rejectCompletion(t *testing.T, reason string) {
 	}
 }
 
-// (d) 人が完了の承認を差し戻した（T15）後は、同じ契約の run へ respond と差し戻しの理由を 1 回だけ返す。
-// 課題は着手中のまま。resume が同じレビュー待ちを返しても取り込み直さず、次のレビュー待ちで再び検証中へ進む。
+// (d) 人が完了確認を差し戻した（T15）後は、同じ契約の run へ respond と差し戻しの理由を 1 回だけ返す。
+// 課題は進行中のまま。resume が同じレビュー待ちを返しても取り込み直さず、次のレビュー待ちで再び検証中へ進む。
 func TestPollContractRuns_CompletionRejectionIsReturnedByRespondOnceAndVerifiesAgain(t *testing.T) {
 	t.Parallel()
 	f := newReviewFlowFixture(t)
@@ -399,7 +399,7 @@ func TestPollContractRuns_CompletionRejectionIsReturnedByRespondOnceAndVerifiesA
 	}
 }
 
-// (e) 計画の承認での差し戻し（kind=plan）の記録は、着手中の課題でも respond で返さない。
+// (e) 計画の承認での差し戻し（kind=plan）の記録は、進行中の課題でも respond で返さない。
 func TestPollContractRuns_PlanRejectionIsNotReturnedByRespond(t *testing.T) {
 	t.Parallel()
 	f := newReviewFlowFixture(t)

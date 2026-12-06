@@ -152,7 +152,7 @@ func TestCycle_WithoutConnectors_RunAndVerifyPhasesAreSkipped(t *testing.T) {
 	}
 }
 
-// 計画承認待ち・完了確認待ち・人間対応待ちの課題は、委譲・検証のどちらの段の対象にもならず、
+// 計画の承認待ち・完了確認待ち・対応待ちの課題は、委譲・検証のどちらの段の対象にもならず、
 // cycle は承認を行わない（AC-358）。
 func TestCycle_WaitingChallengesAreNotTargetsOfRunOrVerify(t *testing.T) {
 	parallelTools(t, false)

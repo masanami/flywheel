@@ -1,7 +1,7 @@
 package core
 
 // このファイルは、区切り S4c-3 の「課題の単位の段の止め方・課題の最後の保留の読み・サイクルと枠の数え」を実ストアで検証する。
-// タスクを止める保留は、保留の行を直接作って（課題は人間対応待ち）用意する。受入基準の番号は、親 Issue の「## 受入基準」の並びの順。
+// タスクを止める保留は、保留の行を直接作って（課題は対応待ち）用意する。受入基準の番号は、親 Issue の「## 受入基準」の並びの順。
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// rawTaskHold は、課題の task（内部整数 ID）を止める保留の行を直接作り、課題を人間対応待ちにする（戻り先は着手中）。
+// rawTaskHold は、課題の task（内部整数 ID）を止める保留の行を直接作り、課題を対応待ちにする（戻り先は進行中）。
 func rawTaskHold(t *testing.T, s *Store, cid, task int64, raisedAt string) {
 	t.Helper()
 	writeForTest(t, s, func(tx *sql.Tx) error {
@@ -24,7 +24,7 @@ func rawTaskHold(t *testing.T, s *Store, cid, task int64, raisedAt string) {
 	})
 }
 
-// closeRawHolds は、課題の開いている保留を回答なしで閉じ、課題を着手中へ戻す。
+// closeRawHolds は、課題の開いている保留を回答なしで閉じ、課題を進行中へ戻す。
 func closeRawHolds(t *testing.T, s *Store, cid int64) {
 	t.Helper()
 	writeForTest(t, s, func(tx *sql.Tx) error {
@@ -36,7 +36,7 @@ func closeRawHolds(t *testing.T, s *Store, cid int64) {
 	})
 }
 
-// AC-33: タスク a を止める保留が開いている間、その課題の、仕様待ちの足す依頼について、判断点は呼ばれない（保留が閉じて着手中へ戻れば呼ばれる）。
+// AC-33: タスク a を止める保留が開いている間、その課題の、仕様待ちの足す依頼について、判断点は呼ばれない（保留が閉じて進行中へ戻れば呼ばれる）。
 func TestHoldScopeStages_AC33_TaskHoldKeepsTheExpandJudgmentFromRunning(t *testing.T) {
 	t.Parallel()
 	f := newExpandFixture(t)
@@ -108,7 +108,7 @@ func TestHoldScopeStages_AC35_TaskHoldKeepsTheChallengeCheckFromStarting(t *test
 	}
 }
 
-// AC-37: タスク a を止める保留が開いている間、a 以外のタスクが全部済みになっても、課題の状態は人間対応待ちのまま。
+// AC-37: タスク a を止める保留が開いている間、a 以外のタスクが全部済みになっても、課題の状態は対応待ちのまま。
 func TestHoldScopeStages_AC37_ChallengeStaysAwaitingHumanWhenTheOtherTasksAreDone(t *testing.T) {
 	t.Parallel()
 	f := newHoldScopeFixture(t)
@@ -301,7 +301,7 @@ func TestHoldScopeStages_ChallengeScopedReadsIgnoreTheTaskHold(t *testing.T) {
 			t.Errorf("loadOpenHoldKind err = %v, want sql.ErrNoRows (the only open hold stops a task)", err)
 		}
 		ok, reason, err := expandAddableReason(context.Background(), tx, f.cid, f.agent)
-		if err != nil || ok || !strings.Contains(reason, "着手中から置かれたものではない") {
+		if err != nil || ok || !strings.Contains(reason, "進行中から置かれたものではない") {
 			t.Errorf("expandAddableReason = %v, %q, %v, want not addable under a task hold", ok, reason, err)
 		}
 		return nil

@@ -168,7 +168,7 @@ function setup(
       next_human_actions: [],
       parent: null,
       status: "in_progress",
-      status_label: "着手中",
+      status_label: "進行中",
       tasks: [],
       tasks_done: 0,
       tasks_total: 0,
@@ -223,13 +223,13 @@ it("AC-214: approve_plan には reject のターミナルのコマンドと対�
   expect(t).not.toContain("flywheel approve");
 });
 
-it("AC-215: approve_completion には本番反映を同時に承認する approve のコマンドと対話の案内", async () => {
+it("AC-215: approve_completion には main マージを同時に承認する approve のコマンドと対話の案内", async () => {
   setup("awaiting_completion_approval", ["approve_completion"], {
     [APPROVAL]: summary(),
   });
   const t = await guideText(await open());
   expect(t).toContain("flywheel approve C-1 --workspace '/w/alpha'");
-  expect(t).toContain("本番反映");
+  expect(t).toContain("main マージ");
   expect(t).toContain(CONVERSATION_NOTE);
 });
 

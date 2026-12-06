@@ -148,7 +148,7 @@ func TestOfferedHands_ReplanIsRemovedWhileAContractRunIsWorking(t *testing.T) {
 	wantOffered(t, "running", f.offered(t, f.hold(t, StatusInProgress, StopKindDelegateStopped, true)), HandRetry, HandDefer, HandEscalate)
 }
 
-// AC-99: 保留の直前の状態が着手中でも検証中でもないとき、replan が外れる（判定は ReplanAllowedFrom）。
+// AC-99: 保留の直前の状態が進行中でも検証中でもないとき、replan が外れる（判定は ReplanAllowedFrom）。
 func TestOfferedHands_ReplanIsRemovedWhenThePriorStatusIsNeitherInProgressNorVerifying(t *testing.T) {
 	t.Parallel()
 	f := newOfferedFixture(t)

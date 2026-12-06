@@ -17,7 +17,7 @@ import (
 )
 
 // needsHumanStatuses は「人間の操作を待っているもの」に出す課題の状態
-// （計画承認待ち・完了確認待ち・人間対応待ち）。
+// （計画の承認待ち・完了確認待ち・対応待ち）。
 var needsHumanStatuses = []Status{
 	StatusAwaitingPlanApproval,
 	StatusAwaitingCompletionApproval,
@@ -25,7 +25,7 @@ var needsHumanStatuses = []Status{
 }
 
 // actionableStatuses は「システムが次に進められるもの」に出す課題の状態
-// （未分類・分類済・着手中・検証中）。
+// （未分類・分類済・進行中・検証中）。
 var actionableStatuses = []Status{
 	StatusUnclassified,
 	StatusClassified,
@@ -43,25 +43,25 @@ type Overview struct {
 	// FollowupsOpen は未のフォローアップの件数（上げてあって、上げた先の課題が取り下げでないものを除く。
 	// GetOverviewFor が数える）。
 	FollowupsOpen int
-	// NeedsHumanChallenges は計画承認待ち・完了確認待ち・人間対応待ちの課題
-	// （id 昇順）。人間対応待ちのうち、いま開いている保留の種類が親が直接行うの課題は
+	// NeedsHumanChallenges は計画の承認待ち・完了確認待ち・対応待ちの課題
+	// （id 昇順）。対応待ちのうち、いま開いている保留の種類が親が直接行うの課題は
 	// ParentAgentChallenges へ分けて、ここには含めない。
 	NeedsHumanChallenges []Challenge
-	// SupervisorCheckingChallenges は、スーパーバイザーが確認中の課題（id 昇順）。人間対応待ちで、いま開いている保留が
+	// SupervisorCheckingChallenges は、スーパーバイザーが確認中の課題（id 昇順）。対応待ちで、いま開いている保留が
 	// すべてスーパーバイザー待ち（supervisor_state が pending）のもの。NeedsHumanChallenges（オーナー待ち）には入れない。
 	// 上げた（escalated）保留・止まり方を渡さずに作った（NULL）保留が 1 つでもある課題は、オーナー待ちのまま。
 	SupervisorCheckingChallenges []Challenge
-	// OpenHolds は人間対応待ちの課題の、いま開いている保留（種類を問わない。回答の相手の数え方と同じ）を保留ごとに並べたもの（キーは課題の ID。保留の番号の昇順）。
+	// OpenHolds は対応待ちの課題の、いま開いている保留（種類を問わない。回答の相手の数え方と同じ）を保留ごとに並べたもの（キーは課題の ID。保留の番号の昇順）。
 	// 開いている保留の無い課題は載らない。`status` のテキストの表示と、画面の状況の口（needs_human.holds。オーナー待ちの課題の分だけ）が使う（CLI の --json には出さない）。
 	OpenHolds map[string][]OpenHold
 	// SpecDrafts は下書きづくりが実行待ち・実行中の、終わっていない課題（課題の番号の昇順）。`status` のテキストの表示だけが使う。
 	SpecDrafts []OverviewSpecDraft
-	// ParentAgentChallenges は「親のエージェントが動く番」の課題（id 昇順）。状態は人間対応待ちのままで、
+	// ParentAgentChallenges は「親のエージェントが動く番」の課題（id 昇順）。状態は対応待ちのままで、
 	// いま開いている保留の種類が親が直接行う課題だけ（課題 #452。新しい状態は作らない）。
 	ParentAgentChallenges []Challenge
 	// NeedsHumanOperations は未承認（pending）の不可逆操作（id 昇順）。
 	NeedsHumanOperations []IrreversibleOperation
-	// ActionableChallenges は未分類・分類済・着手中・検証中の課題（id 昇順）。
+	// ActionableChallenges は未分類・分類済・進行中・検証中の課題（id 昇順）。
 	ActionableChallenges []Challenge
 	// ApprovedOperations は承認済み（approved）の不可逆操作（id 昇順）。
 	ApprovedOperations []IrreversibleOperation
@@ -79,7 +79,7 @@ type Overview struct {
 	// docs/features/m3-invoker-delegation.md §IF / API の
 	// status.needs_human.slots。S2）。無ければ空スライス。
 	NeedsHumanSlots []SlotAttention
-	// NeedsHumanBudgetExhausted は実装枠の残りが 1 USD 未満の着手中の課題（challenge_id 昇順。
+	// NeedsHumanBudgetExhausted は実装枠の残りが 1 USD 未満の進行中の課題（challenge_id 昇順。
 	// status.needs_human.budget_exhausted。S2）。無ければ空スライス。
 	NeedsHumanBudgetExhausted []BudgetExhausted
 	// WaitingExternal は CI の完了を待っている検証中の課題（status.waiting_external.challenges。S2）。
@@ -412,8 +412,8 @@ func listUnmetDependencies(ctx context.Context, tx *sql.Tx, challenges []Challen
 }
 
 // GetOverview は `flywheel status` の本体。課題を「人間の操作を待っているもの」
-// （計画承認待ち・完了確認待ち・人間対応待ち）と「システムが次に進められるもの」
-// （未分類・分類済・着手中・検証中）に、不可逆操作を「未承認（pending）」と
+// （計画の承認待ち・完了確認待ち・対応待ち）と「システムが次に進められるもの」
+// （未分類・分類済・進行中・検証中）に、不可逆操作を「未承認（pending）」と
 // 「承認済み（approved）」に分ける。完了（done）の課題と差し戻し済み（rejected）の
 // 不可逆操作はどちらの結果にも含めない（docs/features/m1-core.md §状況の表示）。
 //
@@ -544,7 +544,7 @@ func overviewTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration) (*Over
 	return &result, nil
 }
 
-// OpenHold は人間対応待ちの課題のいま開いている保留 1 件（`status` の表示用）。TaskTitle は保留が結び付くタスクの題名（結び付かなければ空）。
+// OpenHold は対応待ちの課題のいま開いている保留 1 件（`status` の表示用）。TaskTitle は保留が結び付くタスクの題名（結び付かなければ空）。
 // Options は保留の選択肢（無ければ nil）。
 type OpenHold struct {
 	HoldID    string
@@ -557,7 +557,7 @@ type OpenHold struct {
 	OptionButtons []bool
 }
 
-// listOpenHolds は人間対応待ちの課題の、いま開いている保留（種類を問わない）を、課題の ID ごとに保留の番号の昇順で返す。
+// listOpenHolds は対応待ちの課題の、いま開いている保留（種類を問わない）を、課題の ID ごとに保留の番号の昇順で返す。
 func listOpenHolds(ctx context.Context, tx *sql.Tx) (map[string][]OpenHold, error) {
 	rows, err := tx.QueryContext(ctx,
 		`SELECT h.challenge_id, h.id, h.options, COALESCE(t.title, ''), h.question, h.option_required, h.reason
@@ -600,7 +600,7 @@ func listOpenHolds(ctx context.Context, tx *sql.Tx) (map[string][]OpenHold, erro
 	return out, rows.Err()
 }
 
-// listSupervisorCheckingIDs は、いま開いている保留がすべてスーパーバイザー待ち（supervisor_state が pending）の、人間対応待ちの課題の ID を返す。
+// listSupervisorCheckingIDs は、いま開いている保留がすべてスーパーバイザー待ち（supervisor_state が pending）の、対応待ちの課題の ID を返す。
 // 宣言の supervisor が偽なら空。pending でない保留（escalated・NULL）が 1 つでも開いている課題は含めない（オーナーの回答を待つ保留があるため）。
 func listSupervisorCheckingIDs(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration) (map[string]bool, error) {
 	if !supervisorEnabled(agent) {

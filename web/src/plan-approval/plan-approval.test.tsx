@@ -496,10 +496,9 @@ it("AC-335 #811: 問いが 0 件のとき、「問いはありません。」が
   expect(s.textContent).not.toContain("推奨のままでよければ");
 });
 
-const approveBtn = () =>
-  screen.findByRole("button", { name: "この計画を承認する" });
+const approveBtn = () => screen.findByRole("button", { name: "承認" });
 
-it("AC-336 #811: 「この計画を承認する」で、承認の口が approval.version を本文にして 1 回呼ばれる", async () => {
+it("AC-336 #811: 「承認」で、承認の口が approval.version を本文にして 1 回呼ばれる", async () => {
   const { requests } = await opened(summary(), {
     extra: { [APPROVE]: { cycle: { reason: "started", started: true } } },
   });
@@ -749,7 +748,7 @@ it("AC-346 #811: 差し戻しのボタンは無い", async () => {
     within(screen.getByTestId("plan-approval"))
       .getAllByRole("button")
       .map((b) => b.textContent),
-  ).toEqual(["この計画を承認する"]);
+  ).toEqual(["承認"]);
 });
 
 it("AC-347 #811: 差し戻しの案内は、コマンドの例を出さず、対話で伝える方法だけを出す", async () => {
@@ -766,9 +765,7 @@ it("AC-348 #811: kind が plan でない課題では、承認待ちでない旨�
   expect(
     screen.getByRole("link", { name: "課題の詳細を開く" }),
   ).toHaveAttribute("href", "#/a/alpha/challenges/C-1");
-  expect(
-    screen.queryByRole("button", { name: "この計画を承認する" }),
-  ).toBeNull();
+  expect(screen.queryByRole("button", { name: "承認" })).toBeNull();
 });
 
 it("AC-349 #811: 要約の API が invalid_transition を返すと、承認待ちでない旨が出る", async () => {
@@ -811,9 +808,7 @@ it("承認の口が terminal_state を返すと、承認待ちでない旨が出
   fireEvent.click(await approveBtn());
   await screen.findByText("この課題は、計画の承認待ちではありません。");
   expect(document.body.textContent).not.toContain("terminal state");
-  expect(
-    screen.queryByRole("button", { name: "この計画を承認する" }),
-  ).toBeNull();
+  expect(screen.queryByRole("button", { name: "承認" })).toBeNull();
 });
 
 it("承認の口が invalid_transition を返すと、承認待ちでない旨が出て、内部の英語の文は出ない", async () => {
@@ -853,7 +848,7 @@ it("AC-350 #811: 過去の形の計画では、計画の本文（plan.body）が
   expect(screen.queryByTestId("task-tree")).toBeNull();
 });
 
-it("AC-351 #811: 過去の形の計画にも、「この計画を承認する」のボタンが出る", async () => {
+it("AC-351 #811: 過去の形の計画にも、「承認」のボタンが出る", async () => {
   await opened(legacy());
   expect(await approveBtn()).toBeInTheDocument();
 });

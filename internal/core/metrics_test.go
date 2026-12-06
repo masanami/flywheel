@@ -126,7 +126,7 @@ func TestMetrics_PeriodTargetsAreInclusiveLocalDays(t *testing.T) {
 	b := mChallenge(t, s, "b")
 	c := mChallenge(t, s, "c")
 	d := mChallenge(t, s, "d")
-	e := mChallenge(t, s, "e") // 完了の承認なし
+	e := mChallenge(t, s, "e") // 完了確認なし
 	_ = e
 	mApproval(t, s, a, "completion", "approved", "cli", "tty_confirm", local("2026-03-01", 0, 0), nil)   // since の日の 0:00
 	mApproval(t, s, b, "completion", "approved", "cli", "tty_confirm", local("2026-03-03", 23, 59), nil) // until の日の終わり
@@ -166,7 +166,7 @@ func TestMetrics_RejectionRate(t *testing.T) {
 	a := mChallenge(t, s, "a") // 完了の差し戻しを 2 回（欄 issues+expected、issues）
 	b := mChallenge(t, s, "b") // 計画の差し戻しだけ
 	c := mChallenge(t, s, "c") // 差し戻しなし
-	x := mChallenge(t, s, "x") // 対象外（完了の承認なし）だが完了の差し戻しあり
+	x := mChallenge(t, s, "x") // 対象外（完了確認なし）だが完了の差し戻しあり
 	for _, id := range []int64{a, b, c} {
 		mApproval(t, s, id, "completion", "approved", "cli", "tty_confirm", at, nil)
 	}
@@ -247,7 +247,7 @@ func TestMetrics_ApprovalCountCoversAllRowsInPeriod(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	a := mChallenge(t, s, "a")
-	b := mChallenge(t, s, "b") // 完了の承認を受けない課題の承認も数える
+	b := mChallenge(t, s, "b") // 完了確認を受けない課題の承認も数える
 	mApproval(t, s, a, "completion", "approved", "cli", "tty_confirm", local("2026-03-02", 9, 0), nil)
 	mApproval(t, s, a, "plan", "approved", "cli", "tty_confirm", local("2026-03-02", 8, 0), nil)
 	mApproval(t, s, b, "plan", "approved", "cli", "tty_confirm", local("2026-03-02", 8, 5), nil)

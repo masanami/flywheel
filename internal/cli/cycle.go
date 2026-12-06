@@ -299,9 +299,9 @@ func releaseOnlyText(r *view.ReleaseOnlyStart) string {
 	case r == nil:
 		return ""
 	case r.Started:
-		return fmt.Sprintf("%s の承認済みの本番反映（release）だけを流し始めました（サイクルは始めていません）。\n", r.ChallengeID)
+		return fmt.Sprintf("%s の承認済みの main マージ（release）だけを流し始めました（サイクルは始めていません）。\n", r.ChallengeID)
 	default:
-		return fmt.Sprintf("承認済みの本番反映（release）を流せませんでした（%s）。`flywheel op exec --challenge <C-ID>` で流せます。\n", escapeControl(r.Error))
+		return fmt.Sprintf("承認済みの main マージ（release）を流せませんでした（%s）。`flywheel op exec --challenge <C-ID>` で流せます。\n", escapeControl(r.Error))
 	}
 }
 

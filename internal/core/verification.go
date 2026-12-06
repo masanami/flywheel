@@ -109,7 +109,7 @@ func (a Attestation) Channel() Channel { return a.channel }
 func (a Attestation) Verification() Verification { return a.verification }
 
 // attestedAction は Attestation で成立させる操作の種類（登録簿の行が受けられる
-// 操作の集合の要素。M4P23）。遷移表の Operation とは別に、完了の承認を保留の
+// 操作の集合の要素。M4P23）。遷移表の Operation とは別に、完了確認を保留の
 // 有無で、承認と差し戻しを対象で分けて持つ。
 type attestedAction string
 
@@ -164,8 +164,8 @@ type verificationRegistryEntry struct {
 // （§クリティカル設計決定 1）。データ（テーブル）として持ち、組ごとに受けられる
 // 操作の集合を持つ（M4P23。検査は core に置き、server を通らない経路でも範囲が
 // 崩れないようにする）。(cli, tty_confirm)・(cli, relayed) は全操作、(ui, none) は計画の承認・
-// 保留を外した完了の承認（T13。同時に課題の未承認の release を承認する。宣言の chat_approvable_operations が
-// release を含むときだけ。transitionGateInTx が照らす）・本番反映の保留つきの完了の承認（T14。宣言が release を
+// 保留を外した完了確認（T13。同時に課題の未承認の release を承認する。宣言の chat_approvable_operations が
+// release を含むときだけ。transitionGateInTx が照らす）・本番反映の保留つきの完了確認（T14。宣言が release を
 // 含まないときに画面が使う）・選ぶだけの回答（経路 ui の回答の限りは checkUIAnswer）・フォローアップを捨てるだけ
 // （差し戻し・計画の問いへの答え・予算の増額・不可逆操作の単独の承認・フォローアップをタスクに上げるは受けない）。
 var verificationRegistry = []verificationRegistryEntry{

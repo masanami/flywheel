@@ -192,7 +192,7 @@ func TestOverview_PendingRelease_ApprovableOnlyWhenCompletionIsReadyAndNotMerged
 	if o := find(ov.NeedsHumanOperations, f.relA.ID); o.Approvable() || o.ApprovalBlockedReason != ApprovalBlockedBeforeCompletion {
 		t.Errorf("検証中の release = %+v, want before_completion", o)
 	}
-	// 完了した課題の、保留した release は承認できる（完了の承認で本番反映を保留した後に承認する）。
+	// 完了した課題の、保留した release は承認できる（完了確認で本番反映を保留した後に承認する）。
 	setChallengeStatus(t, f.s, cid, StatusDone)
 	ov, err = f.s.GetOverview(ctx)
 	if err != nil {

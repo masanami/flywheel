@@ -1,6 +1,6 @@
 package core
 
-// このファイルは、release の PR の head が最新の検証の head と異なるとき、承認と着手中へ戻す判定を
+// このファイルは、release の PR の head が最新の検証の head と異なるとき、承認と進行中へ戻す判定を
 // core が自分で比較し直して確かめる規則を持つ。CLI が申告した「取り込みだけ」「検証し直しが必要」は
 // 使わない（申告は表示と、core が確かめる入力の組み立てにだけ使う）。比較の取得は IF（UpstreamCheckSource・
 // UpstreamCompareSource）経由で、ストアの書き込みのトランザクションの外で行う。
@@ -12,7 +12,7 @@ import (
 )
 
 // ReleaseHeadSources は、core が release の head を自分で評価するための取得の口。どちらかが nil なら評価できず、
-// 検証の head と異なる head は承認も着手中へ戻すこともできない（fail-closed）。
+// 検証の head と異なる head は承認も進行中へ戻すこともできない（fail-closed）。
 type ReleaseHeadSources struct {
 	Checks  UpstreamCheckSource
 	Compare UpstreamCompareSource
@@ -91,7 +91,7 @@ func releaseHeadVerdict(verified *string, head string, a *ReleaseHeadAssessment,
 	return false, false, ""
 }
 
-// ReleaseReopenVerdict は、完了の課題の release を着手中へ戻すかの判定。
+// ReleaseReopenVerdict は、完了の課題の release を進行中へ戻すかの判定。
 type ReleaseReopenVerdict string
 
 const (
@@ -101,7 +101,7 @@ const (
 	// ReleaseReopenRequired は、取り込み以外のコミットが入った・履歴が書き換わったと確かに言え、戻して検証し直す。
 	ReleaseReopenRequired ReleaseReopenVerdict = "reopen"
 	// ReleaseReopenNeedsHuman は、取り込みだけとも中身の変更とも確かめられず（比較の打ち切り・head 無し等）、人が
-	// 承認するか着手中へ戻すかを選ぶ。
+	// 承認するか進行中へ戻すかを選ぶ。
 	ReleaseReopenNeedsHuman ReleaseReopenVerdict = "needs_human"
 )
 
@@ -116,7 +116,7 @@ type ReleaseReopenAssessment struct {
 	Assessment *ReleaseHeadAssessment
 }
 
-// AssessReleaseReopen は opID の release を着手中へ戻すべきかを、core が自分で比較して判定する（戻す判定の唯一の場所。
+// AssessReleaseReopen は opID の release を進行中へ戻すべきかを、core が自分で比較して判定する（戻す判定の唯一の場所。
 // CLI・本番反映の片付け・ReopenChallengeForRelease が使う）。戻す対象でない・評価できないときは none（エラーにしない）。
 // opID が存在しなければ ErrNotFound。
 func (s *Store) AssessReleaseReopen(ctx context.Context, opID string, src ReleaseHeadSources) (*ReleaseReopenAssessment, error) {

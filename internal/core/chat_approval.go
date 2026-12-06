@@ -15,7 +15,7 @@ import (
 //   - 操作を行う core の処理が、同じトランザクションの中で chatGate を呼び、印の検査をして、最後のオーナーの発言を
 //     ストアから引いて記録の手がかり（relay_session・relay_quote）を埋める。
 //   - 操作が成立したら、同じトランザクションの中で会話と課題を紐づける（chat_link.go）。
-//   - 不可逆操作の承認と、反映の承認を含む完了の承認は、宣言の chat_approvable_operations にある種類だけを受ける。
+//   - 不可逆操作の承認と、反映の承認を含む完了確認は、宣言の chat_approvable_operations にある種類だけを受ける。
 
 // ErrChatMarkInvalid は経路 chat の印の検査に通らなかったことを表す。errors.Is(err, ErrVerificationRejected) も真。
 var ErrChatMarkInvalid error = chatMarkError{}
@@ -88,7 +88,7 @@ func (*chatMarkVerifier) Confirm(_, _ string) (string, error) { return CurrentAc
 
 // chatGate は経路 chat の操作の入口の検査。経路が chat でなければ何もしない。操作を行う書き込みトランザクション
 // の中（何も書く前）で呼ぶ。印を検査して att の手がかりを埋め、act が不可逆操作の承認（kind はその種類）
-// または反映の承認を含む完了の承認なら、宣言の chat_approvable_operations を照らす。断るときは何も書かない。
+// または反映の承認を含む完了確認なら、宣言の chat_approvable_operations を照らす。断るときは何も書かない。
 func (s *Store) chatGate(ctx context.Context, tx *sql.Tx, att Attestation, act attestedAction, kind OperationKind) error {
 	if att.channel != ChannelChat {
 		return nil

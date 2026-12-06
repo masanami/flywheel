@@ -23,6 +23,7 @@ import {
 import {
   ACTION_LABELS,
   ARTIFACT_KIND_LABELS,
+  BUTTON_LABELS,
   CARD_ACTIONS,
   CARD_MODIFIERS,
   CARD_STATES,
@@ -44,6 +45,7 @@ import {
   MARK_KINDS,
   MARK_LABELS,
   MODIFIER_LABELS,
+  NOT_STARTED_LABEL,
   NOT_STARTED_REASON_LABELS,
   OPERATION_KIND_LABELS,
   OPERATION_STATE_LABELS,
@@ -51,6 +53,7 @@ import {
   PHASE_LEGEND_LABELS,
   REQUESTED_KIND_LABELS,
   STATE_LABELS,
+  STEP_LABELS,
   TASK_PHASES,
   TASK_PROGRESS_LABELS,
   VERDICT_LABELS,
@@ -146,7 +149,7 @@ it("#805: サイクルを回すと進むものの 10 の段すべてに語があ
     expect(CYCLE_WORK_STAGE_LABELS[s], s).toBeTruthy();
   }
   expect(CYCLE_WORK_STAGES.map((s) => CYCLE_WORK_STAGE_LABELS[s])).toEqual([
-    "反映",
+    "main マージ",
     "要求の片付け",
     "分類",
     "計画",
@@ -245,7 +248,7 @@ it("AC-108 #927: progress の全部の値（タスクの 4 つ・課題の 2 つ
     landing: "統合中",
   });
   expect(CHALLENGE_PROGRESS_LABELS).toEqual({
-    reflecting: "反映中",
+    reflecting: "main マージ中",
     checking: "全体の確認中",
   });
 });
@@ -264,7 +267,7 @@ it("AC-122 #927: 不可逆操作の状態の全部の値の語がある", () => 
 it("AC-123 #927: 不可逆操作の種類の全部の値の語がある", () => {
   coversAll(OPERATION_KIND_LABELS, OPERATION_KIND_CODES);
   expect(OPERATION_KIND_LABELS).toEqual({
-    release: "反映",
+    release: "main マージ",
     delete: "削除",
     external_send: "外部送信",
     other: "その他",
@@ -315,4 +318,26 @@ it("#964: 委譲先が求めていること・コンフリクトの解消の宛�
     cli: "コマンド",
     behavior: "振る舞い",
   });
+});
+
+it("#1549: 状態の名前・未実施・ステップの名前・ボタンの語は、用語集の語のとおり", () => {
+  expect(STATE_LABELS).toEqual({
+    unclassified: "未分類",
+    classified: "分類済",
+    awaiting_plan_approval: "計画の承認待ち",
+    in_progress: "進行中",
+    verifying: "検証中",
+    awaiting_completion_approval: "完了確認待ち",
+    done: "完了",
+    awaiting_human: "対応待ち",
+    withdrawn: "取り下げ",
+  });
+  expect(NOT_STARTED_LABEL).toBe("未実施");
+  expect(
+    ["implement", "quality", "fix", "publish", "ci", "respond"].map(
+      (k) => STEP_LABELS[k],
+    ),
+  ).toEqual(["実装", "品質検査", "修正", "PR作成", "CI", "指摘対応"]);
+  expect(BUTTON_LABELS.completion).toEqual({ approve: "承認" });
+  expect(BUTTON_LABELS.plan).toEqual({ approve: "承認" });
 });

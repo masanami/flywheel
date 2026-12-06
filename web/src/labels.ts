@@ -79,12 +79,12 @@ export type DiscrepancyKind = (typeof DISCREPANCY_KINDS)[number];
 export const STATE_LABELS: Record<CardState, string> = {
   unclassified: "未分類",
   classified: "分類済",
-  awaiting_plan_approval: "計画承認待ち",
-  in_progress: "着手中",
+  awaiting_plan_approval: "計画の承認待ち",
+  in_progress: "進行中",
   verifying: "検証中",
   awaiting_completion_approval: "完了確認待ち",
   done: "完了",
-  awaiting_human: "人間対応待ち",
+  awaiting_human: "対応待ち",
   withdrawn: "取り下げ",
 };
 
@@ -114,7 +114,7 @@ export const DISCREPANCY_LABELS: Record<DiscrepancyKind, string> = {
   upstream_commented: "取り込み元に新しいコメントがあります",
   upstream_updated: "取り込み元が更新されました",
   upstream_content_changed: "取り込み元の題名・本文が変わりました",
-  merged_unapproved: "承認される前に本番へ反映されました",
+  merged_unapproved: "承認される前に main へマージされました",
   dependency_cycle: "依存が循環しています",
 };
 
@@ -234,7 +234,7 @@ export const TASK_PROGRESS_LABELS: Record<TaskProgress, string> = {
 
 // 課題の細かい進み（ツリーの課題の progress。統合先を使う課題だけ）。
 export const CHALLENGE_PROGRESS_LABELS: Record<ChallengeProgress, string> = {
-  reflecting: "反映中",
+  reflecting: "main マージ中",
   checking: "全体の確認中",
 };
 
@@ -285,7 +285,7 @@ export function artifactKindLabel(kind: string): string {
 
 // 不可逆操作の種類（operations[].kind）と状態（operations[].state）。
 export const OPERATION_KIND_LABELS: Record<OperationKind, string> = {
-  release: "反映",
+  release: "main マージ",
   delete: "削除",
   external_send: "外部送信",
   other: "その他",
@@ -309,7 +309,7 @@ export const LOADING_TEXT = "読み込んでいます";
 
 // 完了承認画面の反映の操作で、PR の head（head_sha）が null のとき。
 export const RELEASE_HEAD_MISSING_TEXT = "取得できませんでした";
-// 完了承認画面の反映の操作で、この完了の承認と同時に承認されるか（approved_with_completion）の表示。
+// 完了承認画面の反映の操作で、この完了確認と同時に承認されるか（approved_with_completion）の表示。
 // 承認されないときは、後ろに理由（excluded_note）を続ける。
 export const RELEASE_APPROVED_WITH_COMPLETION_TEXT = "同時に承認されます";
 // 検証の後に既定ブランチの取り込みだけが入り、CI が通っている head を同時に承認するときの注記（merge_in）。
@@ -440,7 +440,7 @@ export const CYCLE_WORK_STAGES = [
 export type CycleWorkStage = (typeof CYCLE_WORK_STAGES)[number];
 
 export const CYCLE_WORK_STAGE_LABELS: Record<keyof CycleWorkStages, string> = {
-  release: "反映",
+  release: "main マージ",
   settle: "要求の片付け",
   classify: "分類",
   plan: "計画",
@@ -502,7 +502,7 @@ export const HISTORY_ACTION_LABELS: Record<string, string> = {
   approve: "承認した",
   "operation:approve": "不可逆操作を承認した",
   "operation:reject": "不可逆操作を差し戻した",
-  approve_hold_release: "完了を承認した（反映は保留のまま）",
+  approve_hold_release: "完了を承認した（main マージは保留のまま）",
   reject: "差し戻した",
   hold: "保留にして、問いを上げた",
   answer: "問いに答えた",
@@ -543,7 +543,7 @@ export const HISTORY_ACTION_LABELS: Record<string, string> = {
   op_approve: "不可逆操作を承認した",
   op_reject: "不可逆操作を差し戻した",
   complete_direct: "オーケストレーターが直接行った作業を、完了として記録した",
-  reopen_for_release: "反映をやり直すため、完了から戻した",
+  reopen_for_release: "main マージをやり直すため、完了から戻した",
   ingest_create: "取り込み元から課題を作った",
   ingest_update: "取り込み元の変更を取り込んだ",
   bind: "取り込み元と対応付けた",
@@ -623,10 +623,10 @@ export const RUN_RESULT_LABELS: Record<string, string> = {
   interrupted: "中断",
 };
 export const RUN_RUNNING_LABEL = "実行中";
-// 通したコンフリクトの解消の宛先。`integration`＝統合先、`release`＝反映先。
+// 通したコンフリクトの解消の宛先。`integration`＝統合先、`release`＝マージ先（仕組みの名前は反映先）。
 export const CONFLICT_FIX_TARGET_LABELS: Record<ConflictFixTarget, string> = {
   integration: "統合先",
-  release: "反映先",
+  release: "マージ先",
 };
 // 予想の例の種別（stages の expected[].kind）。完了の確かめの対の見出しに出す。
 export const EXPECTED_KIND_LABELS: Record<ExpectedKind, string> = {
@@ -659,6 +659,18 @@ export const LINUX_CI_OUTCOME_LABELS: Record<string, string> = {
   disabled: "Linux の CI は無効（宣言）",
 };
 
+// 計画の承認の前など、タスクがまだ始まっていない状態の語（用語集の「画面の状態の語」）。
+export const NOT_STARTED_LABEL = "未実施";
+
+// 完了確認の画面の題名と、あなた待ちの種類の語（用語集の「完了確認」）。
+export const COMPLETION_CHECK_LABEL = "完了確認";
+
+// ボタンの語（用語集の「画面の状態の語」の「ステップの名前とボタンの語」）。
+export const BUTTON_LABELS = {
+  completion: { approve: "承認" },
+  plan: { approve: "承認" },
+} as const;
+
 // 委譲先（flow の形）のステップの名前。識別子 → 日本語名。表に無い識別子は、画面が識別子だけを出す。
 export const STEP_LABELS: Record<string, string> = {
   resolve: "入力の確かめ",
@@ -666,20 +678,20 @@ export const STEP_LABELS: Record<string, string> = {
   analyze: "分析",
   workspace: "作業ツリーの用意",
   implement: "実装",
-  fix: "直し",
+  fix: "修正",
   commit: "コミット",
   sync: "取り込み",
   "sync-resolve": "コンフリクトの解消",
   e2e: "E2E テスト",
-  quality: "品質の検査",
+  quality: "品質検査",
   open: "PR を開く",
   retire: "統合ブランチの片付け",
-  publish: "PR の作成・更新",
-  ci: "CI 待ち",
-  respond: "レビュー対応",
-  land: "反映",
-  "land-sync": "反映前の取り込み",
-  "land-sync-resolve": "反映前のコンフリクトの解消",
+  publish: "PR作成",
+  ci: "CI",
+  respond: "指摘対応",
+  land: "PR のマージ",
+  "land-sync": "PR のマージ前の取り込み",
+  "land-sync-resolve": "PR のマージ前のコンフリクトの解消",
   "land-push": "取り込みの push",
   "head-check": "品質の根拠の確かめ",
   "linux-ci": "Linux の CI 待ち",
@@ -692,7 +704,7 @@ export const STEP_LABELS: Record<string, string> = {
   "self-review": "セルフレビュー",
   "verify-review": "レビュー指摘の懐疑確認",
   "peer-review": "別系統レビュー",
-  "self-review-fix": "セルフレビューの直し",
+  "self-review-fix": "セルフレビューの修正",
 };
 
 // 委譲先の実行が動いたフローの定義の出どころ（tasks[].delegate.definition.source）。表に無い値は、値だけを出す。

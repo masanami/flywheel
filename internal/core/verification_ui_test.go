@@ -90,7 +90,7 @@ func TestExecuteApproval_UICompletionApprovesReleasesButRejectRefused(t *testing
 		t.Fatalf("state changed by refused ops: %+v", after)
 	}
 
-	// 保留を外した完了の承認は成立し、未承認の release が同時に承認される。
+	// 保留を外した完了確認は成立し、未承認の release が同時に承認される。
 	got, ap, err := s.ExecuteApproval(context.Background(), ApprovalRequest{
 		ChallengeID: c.ID, ExpectedVersion: prev.Version, Decision: ApprovalDecisionApproved,
 		ReleaseHeads: headsForAll(prev),
@@ -160,8 +160,8 @@ func TestActionForTransition_CoversExactlyVerificationRows(t *testing.T) {
 	}
 }
 
-// 宣言の chat_approvable_operations が release を含まないワークスペースでは、経路 ui の保留を外した完了の承認
-// （release を同時に承認する）は断り、何も書かない。本番反映の保留つきの完了の承認は成立し、release は未承認のまま残る。
+// 宣言の chat_approvable_operations が release を含まないワークスペースでは、経路 ui の保留を外した完了確認
+// （release を同時に承認する）は断り、何も書かない。本番反映の保留つきの完了確認は成立し、release は未承認のまま残る。
 func TestExecuteApproval_UICompletionNarrowedByChatApprovableOperations(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)

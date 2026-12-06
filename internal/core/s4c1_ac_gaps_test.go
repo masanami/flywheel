@@ -11,7 +11,7 @@ import (
 // 区切り S4c-1 の受入基準のうち、その場面を直接固定する試験が無かったもの（AC-19・20・71・73・102・104・106・108〜110・130・155・184）。
 // 実ストアと偽の判断の IF で確かめる（既存の準備: newExpandFixture・expandDoneFixture・overLimitHeld・answerHoldFull）。
 
-// 上限を書かなかった課題（上限の列が NULL）の、足せる着手中の課題。上限は見込み（10 USD）と同じ額として扱われる。
+// 上限を書かなかった課題（上限の列が NULL）の、足せる進行中の課題。上限は見込み（10 USD）と同じ額として扱われる。
 func expandNoLimitFixture(t *testing.T) *paFixture {
 	t.Helper()
 	f := expandDoneFixture(t)

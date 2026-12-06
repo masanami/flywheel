@@ -164,7 +164,7 @@ func TestHeldSuccess_FailedDuringHoldIsNotAdvanced(t *testing.T) {
 	}
 }
 
-// 着手中のまま succeeded を読む通常の経路は、印を付けずその場で検証中へ進める（従来どおり）。
+// 進行中のまま succeeded を読む通常の経路は、印を付けずその場で検証中へ進める（従来どおり）。
 func TestHeldSuccess_SucceededWhileInProgressDoesNotMark(t *testing.T) {
 	t.Parallel()
 	f := newContractFixture(t)
