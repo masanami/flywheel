@@ -22,3 +22,11 @@
   color: var(--board-muted-fg);
   font-size: 12px;
 }
+.goals-screen .goals-list {
+  padding-left: 20px;
+}
+.goals-screen .goals-due {
+  margin-left: 12px;
+  color: var(--board-muted-fg);
+  font-size: 12px;
+}

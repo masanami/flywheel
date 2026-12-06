@@ -23,3 +23,14 @@ export const NO_SECTION_TEXT =
   "ポジションのファイルに、優先度の節（見出しに「優先度」を含むもの）が見つかりません。";
 export const UNREADABLE_TEXT =
   "ポジションのファイルを読めません。エージェントの宣言の position_file とファイルの場所を確かめてください。";
+
+export const GOALS_HEADING = "目標";
+export const GOALS_NO_DUE = "期限なし";
+export const GOALS_EMPTY_TEXT =
+  "目標はまだありません。右の対話の欄で足せます。";
+export const GOALS_LIST_EXAMPLE =
+  "例:「目標に『依存の整理を 3 月までに』を足して」";
+export const GOALS_EFFECT_NOTE =
+  "目標が効くのは 2 つだけです: AI が新しい課題を提案するときの向きと、同じ優先度の中の並べ順。優先度を飛び越えて課題を先にはしません。なお、並べ順に効くようになるのは後の版です。";
+export const GOALS_LIST_GUIDE =
+  "目標の足し方・変え方・取り下げは、右の対話の欄で伝えてください。";

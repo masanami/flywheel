@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../../App.tsx";
-import type { PrioritiesResponse } from "../../api/types.gen.ts";
+import type { Goal, PrioritiesResponse } from "../../api/types.gen.ts";
 import {
   FakeEventSource,
   fixtures,
@@ -17,11 +17,12 @@ import {
 
 // 目標と優先度の画面（表示だけ）。値は架空のもの。
 
-async function open(body: PrioritiesResponse) {
+async function open(body: PrioritiesResponse, goals: Goal[] = []) {
   window.location.hash = "#/a/alpha/goals";
   installFakes({
     ...fixtures(),
     "/api/v1/workspaces/alpha/priorities": body,
+    "/api/v1/workspaces/alpha/goals": { goals },
   });
   render(<App />);
   await act(async () => {
@@ -154,5 +155,78 @@ it("読み込みに失敗したときは誤りを出す", async () => {
     FakeEventSource.latest.open();
   });
   const root = await screen.findByTestId("goals-screen");
-  expect(await within(root).findByRole("alert")).toBeInTheDocument();
+  expect(
+    await within(root).findByTestId("goals-priorities-error"),
+  ).toBeInTheDocument();
+  expect(
+    await within(root).findByTestId("goals-list-error"),
+  ).toBeInTheDocument();
+});
+
+const goal = (id: string, statement: string, due: string | null): Goal => ({
+  created_at: "2026-11-10T01:00:00.000Z",
+  due_date: due,
+  id,
+  statement,
+  status: "active",
+  updated_at: "2026-11-10T01:00:00.000Z",
+  withdraw_reason: null,
+  withdrawn_at: null,
+});
+
+const OK = { body: "- **P0**: 架空", heading: "優先度", state: "ok" } as const;
+
+it("目標が返る順のまま全件出て、期限の無いものは「期限なし」", async () => {
+  const root = await open(OK, [
+    goal("G-2", "架空の目標B", null),
+    goal("G-1", "架空の目標A", "2027-03-31"),
+  ]);
+  const items = await within(root).findAllByTestId("goals-item");
+  expect(items.map((i) => i.textContent)).toEqual([
+    "架空の目標B期限なし",
+    "架空の目標A期限: 2027-03-31",
+  ]);
+});
+
+it("目標が 0 件のときは、対話の欄で足せる旨が出る", async () => {
+  const root = await open(OK, []);
+  expect(await within(root).findByTestId("goals-empty")).toHaveTextContent(
+    "対話の欄で足せます",
+  );
+  expect(within(root).queryByTestId("goals-list")).toBeNull();
+});
+
+it("目標の節に、対話の欄で変える案内と例、効く 2 点と「後の版」の説明があり、編集の部品は無い", async () => {
+  const root = await open(OK, [goal("G-1", "架空の目標A", null)]);
+  await within(root).findByTestId("goals-list");
+  const guide = within(root).getByTestId("goals-list-guide").textContent;
+  expect(guide).toContain("対話の欄で伝えてください");
+  expect(guide).toContain("例:");
+  const eff = within(root).getByTestId("goals-effect").textContent;
+  expect(eff).toContain("提案するときの向き");
+  expect(eff).toContain("並べ順");
+  expect(eff).toContain("後の版");
+  // 目標の一覧には編集の部品を置かない（優先度の行の「編集」は #1580）。
+  expect(
+    within(within(root).getByTestId("goals-list")).queryAllByRole("button"),
+  ).toHaveLength(0);
+});
+
+it("目標を読めないときはその旨が出て、優先度の節は出る", async () => {
+  window.location.hash = "#/a/alpha/goals";
+  installFakes({
+    ...fixtures(),
+    "/api/v1/workspaces/alpha/priorities": OK,
+  });
+  render(<App />);
+  await act(async () => {
+    FakeEventSource.latest.open();
+  });
+  const root = await screen.findByTestId("goals-screen");
+  expect(
+    await within(root).findByTestId("goals-list-error"),
+  ).toBeInTheDocument();
+  expect(
+    await within(root).findByTestId("goals-priorities"),
+  ).toBeInTheDocument();
 });

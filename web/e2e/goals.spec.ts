@@ -38,6 +38,37 @@ test("目標と優先度: 優先度の節が無いエージェントは、その
   await expect(page.getByTestId("goals-guide")).toBeVisible();
 });
 
+test("目標と優先度: 目標の一覧（期限あり・期限なし）と、案内・例・効く範囲の説明が出て、編集のボタンは無い", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/goals");
+  const items = page.getByTestId("goals-item");
+  await expect(items).toHaveCount(2);
+  await expect(items.nth(0)).toContainText("外部の依存を減らす");
+  await expect(items.nth(0)).toContainText("2027-03-31");
+  await expect(items.nth(1)).toContainText("週次の振り返りを定着させる");
+  await expect(items.nth(1)).toContainText("期限なし");
+  await expect(page.getByText("古い方針の移行")).toHaveCount(0);
+  await expect(page.getByTestId("goals-list-guide")).toContainText(
+    "対話の欄で伝えてください",
+  );
+  await expect(page.getByTestId("goals-list-guide")).toContainText("例:");
+  await expect(page.getByTestId("goals-effect")).toContainText("並べ順");
+  await expect(page.getByTestId("goals-effect")).toContainText("後の版");
+  // 目標の一覧には編集のボタンを置かない（優先度の行の「編集」は #1580）。
+  await expect(page.getByTestId("goals-list").getByRole("button")).toHaveCount(
+    0,
+  );
+});
+
+test("目標と優先度: 目標が 0 件のエージェントは、対話の欄で足せる旨が出る", async ({
+  page,
+}) => {
+  await page.goto("/#/a/beta/goals");
+  await expect(page.getByTestId("goals-empty")).toContainText("足せます");
+  await expect(page.getByTestId("goals-item")).toHaveCount(0);
+});
+
 const draftOf = (p: string) => `${p} の説明を次のように直して: `;
 
 test("目標と優先度: 「編集」で対話の欄が開いて書き出しが入り、未送信文の保持・重複防止・別エージェントへの非混入・自動送信なし", async ({
