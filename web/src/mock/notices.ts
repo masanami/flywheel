@@ -5,8 +5,10 @@ import type { ApiClient } from "../api/client.ts";
 import type { Notice } from "../api/types.gen.ts";
 import type { MockContext } from "./context.ts";
 
+// 本物の知らせの時刻は記録に固定されている。読むたびに変えると、同じ知らせが新しい知らせに見える。
+const loadedAt = Date.now();
 const at = (minutesAgo: number) =>
-  new Date(Date.now() - minutesAgo * 60_000).toISOString();
+  new Date(loadedAt - minutesAgo * 60_000).toISOString();
 
 const base: Notice = {
   added_count: null,
@@ -21,12 +23,30 @@ const base: Notice = {
   task_title: null,
 };
 
+// 画面の試験が「開いた後に増えた知らせ」を作るための口。`window.__mockPushNotice` として install.ts が出す。
+const pushed: Record<string, Notice[]> = {};
+export function pushMockNotice(
+  ctx: Pick<MockContext, "store">,
+  name: string,
+  partial: Partial<Notice> & { kind: string },
+): void {
+  pushed[name] = [
+    {
+      ...base,
+      at: new Date().toISOString(),
+      ...partial,
+    },
+    ...(pushed[name] ?? []),
+  ];
+  ctx.store.emit(name);
+}
+
 export function noticesMock(ctx: MockContext): Pick<ApiClient, "notices"> {
   return {
     async notices(name) {
       await ctx.wait();
       const ws = ctx.wsOf(name);
-      if (name !== "alpha") return { notices: [] };
+      if (name !== "alpha") return { notices: pushed[name] ?? [] };
       const out: Notice[] = [];
       const withTask = ws.items.find((m) =>
         m.holds.some((h) => h.task_id !== null),
@@ -72,7 +92,7 @@ export function noticesMock(ctx: MockContext): Pick<ApiClient, "notices"> {
           origin: "followup",
         });
       }
-      return { notices: out };
+      return { notices: [...(pushed.alpha ?? []), ...out] };
     },
   };
 }

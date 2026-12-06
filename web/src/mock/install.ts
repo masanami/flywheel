@@ -1,6 +1,7 @@
 import { chatApi, setApi } from "../api/client.ts";
 import { createMockApi } from "./api.ts";
 import { createMockEventSource } from "./events.ts";
+import { pushMockNotice } from "./notices.ts";
 import { waitingSeed } from "./seed/waiting.ts";
 import {
   MockStore,
@@ -37,4 +38,8 @@ export function installMock(search: string = window.location.search): void {
   );
   setApi(mode === "chat-http" ? { ...api, ...chatApi } : api);
   window.EventSource = createMockEventSource(store);
+  (window as unknown as Record<string, unknown>).__mockPushNotice = (
+    name: string,
+    partial: Parameters<typeof pushMockNotice>[2],
+  ) => pushMockNotice({ store }, name, partial);
 }
