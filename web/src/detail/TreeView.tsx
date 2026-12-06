@@ -13,6 +13,7 @@ import { safeHref } from "../safeHref.ts";
 import { TREE_HEADING } from "../screens/challenge/words.ts";
 import { hrefOf } from "../shell/route.ts";
 import { TaskTree } from "../tree/TaskTree.tsx";
+import { TaskFlowList } from "./TaskFlow.tsx";
 
 // タスクのツリー・フォローアップ・不可逆操作。該当が無い区画は出さない。
 export function TreeView({
@@ -77,6 +78,7 @@ export function TreeView({
               hrefOf({ kind: "task", name: agentName, id, taskId })
             }
           />
+          <TaskFlowList tasks={show.tasks ?? []} />
         </section>
       )}
       <Followups show={show} agentName={agentName} />

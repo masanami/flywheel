@@ -327,7 +327,7 @@ export function alphaDetailExtras(id: string): Extras {
         budget_impl_usd: 0,
         budget_review_usd: 0,
         artifacts: [],
-        delegate: null,
+        delegate: mockDelegate(i),
         facts: {},
         landing: null,
         verification: null,
@@ -350,6 +350,85 @@ export function alphaDetailExtras(id: string): Extras {
         spent_usd: 0,
         status: i < 3 ? "done" : i < 5 ? "in_progress" : "pending",
         title: `手順 ${i + 1} を進める`,
+      };
+    }),
+  };
+}
+
+// 手順 4〜8（T-43〜T-47）にだけ委譲の記録を持たせる（フローの図の試験用）。
+// 本物の記録の並びにそろえる: ステップの state は running・finished、kind は定義の種類（llm・command・pull-request）、
+// レビューは待ちのステップ（gate）で steps に行を持たない（待ちは delegate の state が waiting・requested_kind が review）。
+const STEP_KIND: Record<string, string> = {
+  implement: "llm",
+  fix: "llm",
+  respond: "llm",
+  quality: "command",
+  ci: "command",
+  prepare: "command",
+  verify: "command",
+  resolve: "command",
+  workspace: "workspace",
+  publish: "pull-request",
+  sync: "pull-request",
+  land: "pull-request",
+};
+
+function mockDelegate(i: number): Task["delegate"] {
+  const seq: Record<
+    number,
+    {
+      flow: string;
+      steps: string[];
+      state?: string;
+      requested_kind?: string;
+    }
+  > = {
+    // 修正へ戻った回あり。今は CI の最中
+    3: {
+      flow: "ticket-light",
+      steps: ["implement", "quality", "fix", "quality", "publish", "ci"],
+    },
+    // CI の後にレビューを通って指摘対応へ、直して戻り、今はレビュー待ち
+    4: {
+      flow: "ticket",
+      steps: ["implement", "sync", "quality", "publish", "ci", "respond"],
+      state: "waiting",
+      requested_kind: "review",
+    },
+    5: { flow: "custom-flow", steps: ["prepare", "implement", "verify"] },
+    6: { flow: "ticket-light", steps: [] },
+    // 図に写せるステップがまだ無い（準備の最中）
+    7: { flow: "ticket", steps: ["resolve", "workspace"] },
+  };
+  const d = seq[i];
+  if (!d) return null;
+  return {
+    definition: null,
+    flow: d.flow,
+    requested_kind: d.requested_kind ?? null,
+    run_id: `R-${100 + i}`,
+    state: d.state ?? "running",
+    summary: "",
+    steps: d.steps.map((step, n) => {
+      const last = n === d.steps.length - 1;
+      const running = last && d.state === undefined;
+      return {
+        ai: STEP_KIND[step] === "llm",
+        attempt: 1,
+        cost_unknown: false,
+        cost_usd: null,
+        effort: null,
+        ended_at: running
+          ? null
+          : `2026-12-01T00:${String(n).padStart(2, "0")}:30.000Z`,
+        findings_count: null,
+        kind: STEP_KIND[step] ?? "command",
+        model: null,
+        models_used: [],
+        outcome: running ? null : "pass",
+        started_at: `2026-12-01T00:${String(n).padStart(2, "0")}:00.000Z`,
+        state: running ? "running" : "finished",
+        step,
       };
     }),
   };
