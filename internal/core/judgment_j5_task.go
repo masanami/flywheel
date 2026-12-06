@@ -72,7 +72,7 @@ func needsTaskVerification(contentRef, verifiedRef sql.NullString) bool {
 	return contentRef.Valid && contentRef.String != "" && (!verifiedRef.Valid || verifiedRef.String != contentRef.String)
 }
 
-// selectJ5TaskTargets は、検証するタスクの組を、課題の ID の昇順（課題の中ではタスクの ID の昇順）で返す。
+// selectJ5TaskTargets は、検証するタスクの組を、優先度→目標に向いているか→課題の ID の順（課題の中ではタスクの ID の昇順）で返す。
 func selectJ5TaskTargets(ctx context.Context, tx *sql.Tx) ([]j5TaskTarget, error) {
 	challenges, err := loadChallengesWithProceedableTasks(ctx, tx)
 	if err != nil {

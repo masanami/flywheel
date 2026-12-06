@@ -112,7 +112,8 @@ func TestE2ESeed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, title := range []string{seedTitlePlanApproval, seedTitleInProgress, seedTitleNeedsHuman, seedTitleDone} {
+	for _, title := range []string{seedTitlePlanApproval, seedTitleInProgress, seedTitleNeedsHuman, seedTitleDone,
+		"順番待ちの課題", "状態不明で回答待ちの課題", "計画作成中の課題", "AI からは進めない課題", "完了確認待ちの課題", "取り下げた課題", "スロットの片付け待ちの課題"} {
 		_, err := st.CreateChallenge(ctx, core.ChannelCLI, core.CreateInput{Title: title, DoneCriteria: "完了条件"})
 		must(err)
 	}
@@ -150,6 +151,40 @@ func TestE2ESeed(t *testing.T) {
 	coretest.Exec(t, dir, `UPDATE challenge SET status = 'awaiting_human', version = version + 1 WHERE id = 3`)
 	coretest.SetChallengeStatus(t, dir, 4, "done")
 	coretest.Exec(t, dir, `UPDATE followup SET status = 'dropped', reason = '要らなくなった' WHERE id = 3`)
+
+	// 仕事の状態 (#1553) の種。既存の C-1〜4 とその計画・問いは変えない。
+	coretest.SetChallengeStatus(t, dir, 5, "in_progress")
+	st, err = core.OpenWorkspace(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = st.AddDependencies(ctx, core.ChannelCLI, "C-5", []string{"C-2"})
+	must(err)
+	_, err = st.ClassifyChallenge(ctx, core.ChannelCLI, "C-8", core.ClassifyInput{Priority: "P2"})
+	must(err)
+	must(st.Close())
+	// P4 は分類の入力にはまだ許されないため、保存済みの値を種にする。
+	coretest.Exec(t, dir, `UPDATE challenge SET priority = 'P4' WHERE id = 8`)
+	coretest.InsertApprovedPlan(t, dir, 6, "回答待ちの計画", seedPlanSpec(t, []string{"a"}, nil, false))
+	coretest.Exec(t, dir, `UPDATE task SET status = 'in_progress' WHERE challenge_id = 6`)
+	coretest.InsertHold(t, dir, 6, "どちらで進めますか", "in_progress", "2026-11-19T00:00:00.000Z", nil)
+	coretest.Exec(t, dir, `UPDATE hold SET task_id = (SELECT id FROM task WHERE challenge_id = 6 AND key = 'a') WHERE challenge_id = 6`)
+	coretest.SetChallengeStatus(t, dir, 6, "awaiting_human")
+	// 古い観測の契約実行があり、回答待ちでも区分は不明になる。
+	coretest.InsertTaskContractRun(t, dir, 6, "a", "seed-connector", "seed-work-unknown", "running")
+	coretest.SetChallengeStatus(t, dir, 9, "awaiting_completion_approval")
+	coretest.SetChallengeStatus(t, dir, 10, "withdrawn")
+	// スロットだけで判断を待つ課題と、課題に結び付かないスロット。
+	coretest.SetChallengeStatus(t, dir, 11, "in_progress")
+	linked := coretest.InsertSlot(t, dir, "example/repo", "worktree", filepath.Join(dir, "slot-linked"), "needs_attention", "片付け待ち")
+	coretest.InsertSlot(t, dir, "example/repo", "worktree", filepath.Join(dir, "slot-unlinked"), "needs_attention", "片付け待ち")
+	run := coretest.InsertRun(t, dir, coretest.InsertRunInput{
+		ChallengeID: 11, Kind: "delegate", ChallengeVersion: 1,
+		SessionID: "seed-slot", PID: 1, Host: "seed",
+		HeartbeatAt: "2026-11-19T00:00:00.000Z", StartedAt: "2026-11-19T00:00:00.000Z",
+		EndedAt: "2026-11-19T00:00:01.000Z", Result: "succeeded", BudgetBucket: "delegate",
+	})
+	coretest.SetRunSlot(t, dir, run, linked)
 
 	assertE2ESeed(t, dir)
 }
@@ -232,6 +267,49 @@ func assertE2ESeed(t *testing.T, dir string) {
 		t.Errorf("C-1 plan questions = %d, want 2", questions)
 	}
 
+	// 画面に渡される区分を実ストアで確かめる。実行中の周や停止した周は種にしない。
+	ov, err := st.GetOverviewFor(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantCategories := map[string]core.ProgressCategory{
+		"C-1": core.ProgressAwaitingHuman, "C-2": core.ProgressInProgress,
+		"C-3": core.ProgressAwaitingHuman, "C-5": core.ProgressQueued,
+		"C-6": core.ProgressUnknown, "C-9": core.ProgressAwaitingHuman,
+		"C-11": core.ProgressAwaitingHuman,
+	}
+	if len(ov.NeedsHumanSlots) != 2 || ov.NeedsHumanSlots[0].SlotID != "SL-1" || ov.NeedsHumanSlots[1].SlotID != "SL-2" {
+		t.Fatalf("needs human slots = %+v, want SL-1 and SL-2", ov.NeedsHumanSlots)
+	}
+	cards, err := st.ListChallenges(ctx, core.ListOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cards {
+		card, err := st.DeriveCard(ctx, c, ov, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.ID == "C-11" {
+			if !reflect.DeepEqual(card.SlotIDs, []string{"SL-1"}) || !reflect.DeepEqual(card.NextHumanActions, []core.CardAction{core.CardActionClearSlot}) {
+				t.Errorf("C-11 slot ids = %v, actions = %v", card.SlotIDs, card.NextHumanActions)
+			}
+		} else if len(card.SlotIDs) != 0 {
+			t.Errorf("%s unexpectedly has slot IDs %v", c.ID, card.SlotIDs)
+		}
+		p := card.Progress
+		if want, ok := wantCategories[c.ID]; ok {
+			if p == nil || p.Category == nil || *p.Category != want {
+				t.Errorf("%s progress = %+v, want %s", c.ID, p, want)
+			}
+		}
+		if c.ID == "C-7" && (p == nil || !p.Planning) {
+			t.Errorf("C-7 progress = %+v, want planning", p)
+		}
+		if c.ID == "C-8" && (p == nil || !p.AIBlocked) {
+			t.Errorf("C-8 progress = %+v, want ai_blocked", p)
+		}
+	}
 	// フォローアップ: 未・済み・捨てたが各 1 件
 	fs, err := st.ListFollowups(ctx, core.FollowupFilter{Status: "all"})
 	if err != nil {
