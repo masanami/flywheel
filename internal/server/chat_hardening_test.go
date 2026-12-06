@@ -52,7 +52,12 @@ func TestChat_PromptThatCanNeitherBeRecordedNorDeniedStopsTheProcess(t *testing.
 	conv := e.send(t, 0, "x")
 	conv.answerErr = errChatAnswerNotSent
 	conv.prompt(core.ChatPromptRequest{RequestID: "bad"}) // 記録できない形
-	if r := lastReply(waitReply(t, e.port)); r.State != "failed" || !conv.isExited() {
+	r := lastReply(waitReply(t, e.port))
+	// 返事の失敗の記録とプロセスの停止は別々に起きるので、停止は待って見る。
+	for end := time.Now().Add(30 * time.Second); !conv.isExited() && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if r.State != "failed" || !conv.isExited() {
 		t.Errorf("reply = %+v, exited = %v", r, conv.isExited())
 	}
 }
