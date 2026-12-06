@@ -100,6 +100,8 @@ func formatEntityID(entity string, id int64) string {
 		return formatRequirementID(id)
 	case "task_addition":
 		return formatTaskAdditionID(id)
+	case "goal":
+		return formatGoalID(id)
 	default:
 		return fmt.Sprintf("%d", id)
 	}
