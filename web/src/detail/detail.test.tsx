@@ -21,7 +21,12 @@ import type {
 } from "../api/types.gen.ts";
 import { type MermaidLike, setMermaidLoader } from "../parts/loadMermaid.ts";
 import { bodies, show } from "../testing/detailFixture.ts";
-import { FakeEventSource, fixtures, installFakes } from "../testing/fakes.ts";
+import {
+  FakeEventSource,
+  emptyStatus,
+  fixtures,
+  installFakes,
+} from "../testing/fakes.ts";
 import { shortTime } from "../when.ts";
 
 // 課題の詳細の画面（#808）。完了条件の 1 つずつを、名前の AC-<番号> が直接確かめる。
@@ -1938,4 +1943,58 @@ it("回答済みの計画の問いを「決めた問いと回答」に出す（�
   expect(answers).toHaveTextContent("推奨どおり");
   expect(answers).not.toHaveTextContent("新しい問い");
   expect(answers).not.toHaveTextContent("古い問い");
+});
+
+it("#1574: 課題の詳細の頭の計画の承認にも「却下」があり、理由と版を送って却下した旨が残る。提案には出ない", async () => {
+  const planSummary = {
+    approval: { ...summary.approval, kind: "plan", version: 4 },
+  };
+  const needs = (source: string) => ({
+    unreadable_workspaces: [],
+    workspaces: [
+      {
+        name: "alpha",
+        needs_human: {
+          ...emptyStatus.needs_human,
+          challenges: [
+            {
+              id: "C-1",
+              title: "請求の集計を直す",
+              status: "awaiting_plan_approval",
+              source,
+            },
+          ],
+        },
+      },
+    ],
+  });
+  const detail = show({ actions: ["approve_plan"] });
+  const extra = (source: string) => ({
+    "/api/v1/needs-human": needs(source),
+    [`${BASE}/challenges/C-1/approval`]: planSummary,
+    [`POST ${BASE}/challenges/C-1/reject`]: {
+      cycle: { reason: "started", started: true },
+      running_releases: [],
+      withdrawn_releases: [],
+    },
+  });
+  const { root, requests } = await open(detail, { extra: extra("chat") });
+  fireEvent.click(q(root).getByTestId("detail-plan-panel-toggle"));
+  fireEvent.change(
+    await q(root).findByRole("textbox", { name: "却下の理由" }),
+    { target: { value: "別の方針にする" } },
+  );
+  fireEvent.click(q(root).getByRole("button", { name: "却下" }));
+  expect(await screen.findByTestId("detail-plan-rejected")).toHaveTextContent(
+    "計画を却下しました。",
+  );
+  expect(
+    JSON.parse(requests.find((r) => r.method === "POST")?.body ?? ""),
+  ).toEqual({ version: 4, reason: "別の方針にする" });
+
+  cleanup();
+  const again = await open(detail, { extra: extra("issue") });
+  fireEvent.click(q(again.root).getByTestId("detail-plan-panel-toggle"));
+  await q(again.root).findByRole("button", { name: "採用" });
+  expect(q(again.root).queryByRole("button", { name: "却下" })).toBeNull();
 });

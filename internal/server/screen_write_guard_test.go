@@ -15,6 +15,7 @@ import (
 // 区切り S4d-2 で足した書き込みの 5 つの口。許可表（web/src/readonly.test.tsx）と同じ集合。
 var screenWriteRoutes = []string{
 	"/api/v1/workspaces/a/close-issue/RQ-1",
+	"/api/v1/workspaces/a/challenges/C-1/reject",
 	"/api/v1/workspaces/a/challenges/C-1/holds/H-1/answer",
 	"/api/v1/workspaces/a/ingest",
 	"/api/v1/workspaces/a/cycle/stop",

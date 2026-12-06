@@ -37,16 +37,37 @@ interface Loaded {
   show: ShowCardResponse;
 }
 
-// 完了確認の本文と承認の操作。あなた待ちの行と課題の詳細の頭が同じ部品を使う。
+// 完了確認の本文と承認・差し戻しの操作。あなた待ちの行と課題の詳細の頭が同じ部品を使う。
 // 値は、いまの API（課題の詳細・承認の要約）にあるものだけ。承認の要約は GitHub を読むので、開いたときだけ読む
 // （この部品は、開いた行・詳細の頭だけが描画する）。値の無い項目は出さない。
 export interface ApprovedResult {
+  // 差し戻したときだけ持つ。runningReleases は実行中で止められなかった main マージの ID。
+  rejected?: { runningReleases: string[] };
   cycle: string;
   releaseOnly?: ReleaseOnlyStart | null;
 }
 
-// 承認した結果の表示。承認の後は課題の状態が進んで行・承認の部品が外れるので、結果は外れない親が持ってこれで出す。
+export const COMPLETION_REJECTED_NOTE = "完了を差し戻しました。";
+
+// 承認・差し戻しした結果の表示。承認の後は課題の状態が進んで行・承認の部品が外れるので、結果は外れない親が持ってこれで出す。
 export function ApprovedNote({ result }: { result: ApprovedResult }) {
+  if (result.rejected) {
+    const running = result.rejected.runningReleases;
+    return (
+      <div data-testid="completion-rejected">
+        <output className="plan-approved-note">
+          {COMPLETION_REJECTED_NOTE}
+        </output>
+        {running.length > 0 ? (
+          <p role="alert">
+            実行中の main マージ（{running.join(", ")}
+            ）は止めていないため、マージされることがあります。
+          </p>
+        ) : null}
+        <CycleStartLine reason={result.cycle} />
+      </div>
+    );
+  }
   return (
     <div data-testid="completion-approved">
       <output className="plan-approved-note">{COMPLETION_APPROVED_NOTE}</output>
@@ -65,7 +86,7 @@ export function CompletionApproval({
   live: LiveState;
   agentName: string;
   id: string;
-  // 承認が通ったとき。結果は、部品が外れても残る親が持つ。
+  // 承認か差し戻しが通ったとき。結果は、部品が外れても残る親が持つ。
   onApproved: (result: ApprovedResult) => void;
 }) {
   const { result, reload } = useScreenData<Loaded>(
@@ -222,6 +243,9 @@ export function CompletionApproval({
         reload={reload}
         onApproved={(_title, cycle, releaseOnly) =>
           onApproved({ cycle, releaseOnly })
+        }
+        onRejected={(cycle, runningReleases) =>
+          onApproved({ cycle, rejected: { runningReleases } })
         }
         onGone={() => setGone(true)}
       />

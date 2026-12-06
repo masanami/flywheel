@@ -5,6 +5,7 @@ import type { ApiClient, ApproveResponse } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
 import { CONDITIONS_AFTER_RELEASE_HEADINGS } from "../api/types.gen.ts";
 import type {
+  Approval,
   ApprovalSummaryResponse,
   ChallengeSpecResponse,
   CycleStarted,
@@ -12,6 +13,7 @@ import type {
   LogResponse,
   NeedsHumanResponse,
   QuestionsResponse,
+  RejectResponse,
   Run,
   RunObservationGroup,
   RunReportResponse,
@@ -545,6 +547,50 @@ export function createMockApi(
       return {
         ...showOf(name, id, m),
         cycle: { reason: "started", started: true },
+      };
+    },
+    // 版が違えば conflict、理由が空なら validation_failed。通れば理由つきで記録して状態を戻す。
+    async reject(name, id, version, reason): Promise<RejectResponse> {
+      await wait();
+      const m = itemOf(name, id);
+      if (reason.trim() === "")
+        throw new ApiError("validation_failed", "理由がありません", 400);
+      const completion = m.c.status === "awaiting_completion_approval";
+      if (!completion && m.c.status !== "awaiting_plan_approval")
+        throw new ApiError("invalid_transition", "承認待ちではない", 409);
+      if (m.c.version !== version)
+        throw new ApiError("conflict", "版が違う", 409);
+      const approval: Approval = {
+        actor: "mock",
+        channel: "ui",
+        decided_at: new Date().toISOString(),
+        decision: "rejected",
+        id: `AP-${m.approvals.length + 1}`,
+        kind: completion ? "completion" : "plan",
+        merge_in_verified_head: null,
+        operation_id: null,
+        reason,
+        rejected_fields: null,
+        relay_quote: null,
+        relay_session: null,
+        superseded_at: null,
+        superseded_by: null,
+        superseded_reason: null,
+        target_version: m.c.version,
+        verification: "none",
+      };
+      m.approvals = [...m.approvals, approval];
+      m.c.status = completion ? "in_progress" : "classified";
+      m.completionDirect = false;
+      m.c.status_label = STATUS_LABEL[m.c.status] ?? m.c.status;
+      m.c.version += 1;
+      store.emit(name);
+      return {
+        approval,
+        challenge: { ...showOf(name, id, m).challenge },
+        cycle: { reason: "started", started: true },
+        running_releases: [],
+        withdrawn_releases: [],
       };
     },
     async cycle(name) {

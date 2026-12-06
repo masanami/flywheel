@@ -377,7 +377,7 @@ it("AC-221: 全画面を操作しても fetch は GET と許可表の POST（承
     "/api/v1/workspaces/beta/cycle",
   ]);
   const allowed = [
-    /^\/api\/v1\/workspaces\/[^/]+\/challenges\/[^/]+\/approve$/,
+    /^\/api\/v1\/workspaces\/[^/]+\/challenges\/[^/]+\/(approve|reject)$/,
     /^\/api\/v1\/workspaces\/[^/]+\/cycle$/,
     // 対話の欄（#1002）の書き込み。確認への答えと、閉じた会話の続き（#1288）を含む
     /^\/api\/v1\/workspaces\/[^/]+\/chat\/(messages|stop|new)$/,

@@ -59,7 +59,7 @@ func TestE2EApprovalWithRealBinary(t *testing.T) {
 		t.Errorf("stale = %d", code)
 	}
 	// AC-172〜175: 他の書き込みは 404（正しい CSRF でも）。
-	for _, p := range []string{"/reject", "/answer"} {
+	for _, p := range []string{"/answer"} {
 		if code, _ := do("POST", base+p, `{"version":1}`, true); code != 404 {
 			t.Errorf("POST %s = %d", p, code)
 		}

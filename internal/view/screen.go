@@ -17,6 +17,24 @@ type HoldAnswerResponse struct {
 	Hold  Hold       `json:"hold"`
 }
 
+// RejectRequest は `POST …/challenges/{id}/reject`（計画の却下・完了の差し戻し）の本文。version は画面が承認の要約で読んだ課題の版、
+// reason は差し戻しの理由（空白だけは断る）。
+type RejectRequest struct {
+	Reason  string `json:"reason"`
+	Version int    `json:"version"`
+}
+
+// RejectResponse は差し戻しが成立したときの本文。approval は決定が rejected の記録、challenge は差し戻した後の課題。
+// running_releases・withdrawn_releases は完了の差し戻しだけが値を持つ（前者は試行が終わっていないため止めなかった release の ID
+// 〔マージされうる〕、後者は取り消した未実行の release の ID。無ければ空の配列）。
+type RejectResponse struct {
+	Approval          Approval   `json:"approval"`
+	Challenge         Challenge  `json:"challenge"`
+	Cycle             CycleStart `json:"cycle"`
+	RunningReleases   []string   `json:"running_releases"`
+	WithdrawnReleases []string   `json:"withdrawn_releases"`
+}
+
 // IngestRequest は `POST …/ingest` の本文。items は取り込めるものの指定（`<owner>/<repo>#<番号>` か番号だけ。ターミナルの指定と同じ形）。
 type IngestRequest struct {
 	Items []string `json:"items"`

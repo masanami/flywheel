@@ -33,6 +33,8 @@ import type {
   NoticesResponse,
   PrioritiesResponse,
   QuestionsResponse,
+  RejectRequest,
+  RejectResponse,
   RunObservationGroup,
   RunReportResponse,
   RunsResponse,
@@ -158,6 +160,13 @@ export interface ApprovalApi {
     version: number,
     releaseHeads?: Record<string, string | null>,
   ): Promise<ApproveResponse>;
+  // 計画の却下・完了の差し戻し。理由は必須。版が変わっていれば conflict で、何も記録しない。
+  reject(
+    name: string,
+    id: string,
+    version: number,
+    reason: string,
+  ): Promise<RejectResponse>;
 }
 
 // 「サイクルを回す」のボタンが呼ぶサイクルの起動。成功は {"started": true}。
@@ -292,6 +301,11 @@ const approvalApi: ApprovalApi = {
         ? { version }
         : { version, release_heads: releaseHeads },
     ),
+  reject: (name, id, version, reason) =>
+    post<RejectResponse>(
+      `${ws(name)}/challenges/${encodeURIComponent(id)}/reject`,
+      { version, reason } satisfies RejectRequest,
+    ),
 };
 
 const cycleApi: CycleApi = {
@@ -390,6 +404,7 @@ export const api: ApiClient = {
   priorities: (n) => impl.priorities(n),
   approvalSummary: (n, id) => impl.approvalSummary(n, id),
   approve: (n, id, v, h) => impl.approve(n, id, v, h),
+  reject: (n, id, v, r) => impl.reject(n, id, v, r),
   startCycle: (n) => impl.startCycle(n),
   setCycleScope: (n, selected, clear) => impl.setCycleScope(n, selected, clear),
   chat: (n) => impl.chat(n),

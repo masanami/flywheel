@@ -501,22 +501,6 @@ func TestChatApproval_MarkCheckIsUnchangedWhileNoticesExist(t *testing.T) {
 	}
 }
 
-// AC-142: 画面のボタンの承認（経路 ui）で、差し戻しは断られるまま。
-func TestChatApproval_UIRejectIsStillRefused(t *testing.T) {
-	t.Parallel()
-	s := newStoreForTest(t)
-	fixedActor(t, "alice")
-	c, _, _ := setUpChallengeAwaitingCompletionWithOperations(t, s)
-	prev, err := s.PrepareApproval(context.Background(), c.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	reason := "直して"
-	v0, st0 := challengeVersion(t, s, c.ID)
-	_, _, err = s.ExecuteApproval(context.Background(), ApprovalRequest{ChallengeID: c.ID, ExpectedVersion: prev.Version, Decision: ApprovalDecisionRejected, Reason: &reason}, uiAttestationForTest(t, c.ID))
-	rejectedAndUnchanged(t, s, c.ID, err, nil, v0, st0)
-}
-
 // 経路 chat の計画の問いへの答え（分類済へ戻る答えも記録だけの答えも）は、plan_answer に印の発言の body と
 // 会話の識別を残す。
 func TestChatApproval_PlanAnswerRecordsTheOwnerMessage(t *testing.T) {

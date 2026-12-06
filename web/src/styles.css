@@ -1707,3 +1707,25 @@ textarea {
   font: inherit;
   cursor: pointer;
 }
+
+/* 理由を書いて押す、却下・差し戻しの口 */
+.reject-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+}
+
+.reject-control label {
+  display: flex;
+  flex: 1 1 16rem;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.reject-control textarea {
+  font: inherit;
+  resize: vertical;
+}

@@ -37,7 +37,7 @@ import {
   categoryOf,
 } from "./words.ts";
 
-// 通った承認・回答の知らせ。承認では、承認の口が返したサイクルと main マージの結果も出す。
+// 通った承認・却下・回答の知らせ。承認では、承認の口が返したサイクルと main マージの結果も出す。
 interface Done {
   text: string;
   cycle?: string;
@@ -175,7 +175,11 @@ function WaitingItem({
             agentName={agentName}
             id={row.challengeId}
             proposal={category === "proposal"}
+            rejectable={category === "plan"}
             onStart={() => onDone(null)}
+            onRejected={(title, cycle) =>
+              onDone({ text: `「${title}」の計画を却下しました。`, cycle })
+            }
             onApproved={(title, cycle, releaseOnly) =>
               onDone({
                 text: `「${title}」を${category === "proposal" ? PROPOSAL_ACTION : "承認"}しました。`,
