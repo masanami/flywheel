@@ -209,7 +209,7 @@ func selectExpandAdditionCandidates(ctx context.Context, tx *sql.Tx, agent *Agen
 			continue
 		}
 		if !checked[p.cid] {
-			ok, err := expandAddable(ctx, tx, p.cid, agent)
+			ok, err := expandAutoAddable(ctx, tx, p.cid, agent)
 			if err != nil {
 				return nil, err
 			}
@@ -236,6 +236,18 @@ func expandAdditionStillCandidate(ctx context.Context, tx *sql.Tx, cid, tid int6
 		}
 	}
 	if !found {
+		return false, nil
+	}
+	return expandAutoAddable(ctx, tx, cid, agent)
+}
+
+// expandAutoAddable は expandAddable に、自動の段だけの条件（P4 は進めない）を足したもの。
+func expandAutoAddable(ctx context.Context, tx *sql.Tx, cid int64, agent *AgentDeclaration) (bool, error) {
+	ch, err := loadChallenge(ctx, tx, cid)
+	if err != nil {
+		return false, err
+	}
+	if priorityStopsAuto(ch.Priority) {
 		return false, nil
 	}
 	return expandAddable(ctx, tx, cid, agent)
@@ -323,7 +335,8 @@ func selectJ2ExpandTargets(ctx context.Context, tx *sql.Tx, agent *AgentDeclarat
 	}
 	for _, ch := range challenges {
 		cid, ok := parseChallengeID(ch.ID)
-		if !ok || !cycleScopeAllows(ctx, cid) {
+		// P4 は自動ではタスクを足す判断へ進めない（計画の段の一部）。
+		if !ok || !cycleScopeAllows(ctx, cid) || priorityStopsAuto(ch.Priority) {
 			continue
 		}
 		var aid int64

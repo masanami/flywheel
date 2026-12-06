@@ -162,7 +162,8 @@ func selectJ10AutoTargets(ctx context.Context, tx *sql.Tx) (out []int64, exclude
 	}
 	for _, ch := range challenges {
 		cid, ok := parseChallengeID(ch.ID)
-		if !ok || !cycleScopeAllows(ctx, cid) {
+		// P4 は自動では区切りを分ける判断へ進めない（計画の前段なので計画と同じに外す）。
+		if !ok || !cycleScopeAllows(ctx, cid) || priorityStopsAuto(ch.Priority) {
 			continue
 		}
 		state, _, found, err := sliceSplitState(ctx, tx, cid)

@@ -184,11 +184,12 @@ func queryHoldRunIDForTest(t *testing.T, s *Store, challengeDisplayID string) *i
 
 func TestPriorityRank_OrdersP0ThenP1ThenP2ThenUnset(t *testing.T) {
 	t.Parallel()
-	p0, p1, p2 := PriorityP0, PriorityP1, PriorityP2
-	ranks := []int{priorityRank(&p0), priorityRank(&p1), priorityRank(&p2), priorityRank(nil)}
+	p0, p1, p2, p3, p4 := PriorityP0, PriorityP1, PriorityP2, PriorityP3, PriorityP4
+	unknown := Priority("P9")
+	ranks := []int{priorityRank(&p0), priorityRank(&p1), priorityRank(&p2), priorityRank(nil), priorityRank(&p3), priorityRank(&p4), priorityRank(&unknown)}
 	for i := 1; i < len(ranks); i++ {
 		if ranks[i-1] >= ranks[i] {
-			t.Fatalf("priorityRank ranks = %v, want strictly increasing (P0 < P1 < P2 < unset)", ranks)
+			t.Fatalf("priorityRank ranks = %v, want strictly increasing (P0 < P1 < P2 < unset < P3 < P4 < unknown)", ranks)
 		}
 	}
 }

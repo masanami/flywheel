@@ -42,6 +42,17 @@ func TestRunClassify_InvalidPriorityIsValidationFailed(t *testing.T) {
 	requireErrorCode(t, []string{"classify", id, "--priority", "bogus", "--workspace", ws}, 1, CodeValidationFailed)
 }
 
+// P3・P4 は値としては持てるが、入力（classify --priority）は #1573 まで拒む。
+func TestRunClassify_P3AndP4AreValidationFailed(t *testing.T) {
+	t.Parallel()
+	ws := initializedWorkspace(t)
+	created := runJSON(t, ws, "create", "--title", "t")
+	id := created["challenge"].(map[string]any)["id"].(string)
+	for _, p := range []string{"P3", "P4"} {
+		requireErrorCode(t, []string{"classify", id, "--priority", p, "--workspace", ws}, 1, CodeValidationFailed)
+	}
+}
+
 // --- plan ---
 
 func TestRunPlan_FileFlagReadsFileAsBody(t *testing.T) {

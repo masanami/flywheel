@@ -54,11 +54,13 @@ type ProgressStep struct {
 	OtherRunningTasks int
 }
 
-// Progress は課題の区分の導出結果。Category が nil のとき、完了・取り下げ（区分を返さない）か、Planning（区分に入れない）。
+// Progress は課題の区分の導出結果。Category が nil のとき、完了・取り下げ（区分を返さない）か、Planning・AIBlocked（区分に入れない）。
 type Progress struct {
 	Category *ProgressCategory
 	// Planning は未分類・分類済（区分に入れず「AI が計画を作っているもの」に数える）。
 	Planning bool
+	// AIBlocked は優先度 P4 の課題（区分に入れず「AI からは進めないもの」に数える。判定表の 8 行目）。
+	AIBlocked bool
 	// AIHandling は、親のエージェントの番・スーパーバイザーが確認中で、AI が対応中の補足を付けること。
 	AIHandling bool
 	// QueuedReason は Category が queued のときの理由。
@@ -241,6 +243,12 @@ func deriveProgress(c Challenge, card *Card, st *Overview, src *progressSource) 
 	// 5. タスクが走っている・CI の結果待ち・検証中。
 	if taskRunning || has(CardModifierRunning) || has(CardModifierWaitingCI) || c.Status == StatusVerifying {
 		return set(ProgressInProgress)
+	}
+	// 8. 優先度 P4 は AI からは進めない。順番待ちにも「AI が計画を作っている」にも入れないので、7・6 より前で採る
+	// （走っている実行・検証・CI 待ち〔1〜5〕は止めないので、それらの後）。
+	if priorityStopsAuto(c.Priority) {
+		p.AIBlocked = true
+		return p
 	}
 	// 6. 未分類・分類済は区分に入れない。
 	if c.Status == StatusUnclassified || c.Status == StatusClassified {

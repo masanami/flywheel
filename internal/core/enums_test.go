@@ -15,7 +15,7 @@ func TestParsePriority_AcceptsKnownValues(t *testing.T) {
 
 func TestParsePriority_RejectsUnknownValue(t *testing.T) {
 	t.Parallel()
-	for _, s := range []string{"P3", "p0", ""} {
+	for _, s := range []string{"P3", "P4", "p0", ""} {
 		if _, ok := ParsePriority(s); ok {
 			t.Errorf("ParsePriority(%q) ok = true, want false", s)
 		}

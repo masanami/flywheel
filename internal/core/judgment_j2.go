@@ -1246,7 +1246,8 @@ func selectJ2AutoTargets(ctx context.Context, tx *sql.Tx) (out []int64, excluded
 	}
 	for _, ch := range challenges {
 		cid, ok := parseChallengeID(ch.ID)
-		if !ok || !cycleScopeAllows(ctx, cid) {
+		// P4 は自動では計画へ進めない（理由を残さず外す。ID を指定した plan --auto は通る）。
+		if !ok || !cycleScopeAllows(ctx, cid) || priorityStopsAuto(ch.Priority) {
 			continue
 		}
 		active, err := challengeHasActiveRun(ctx, tx, cid)

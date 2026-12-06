@@ -15,19 +15,33 @@ import "strings"
 // Priority は課題の優先度（`classify --priority` の閉集合）。
 type Priority string
 
-// Priority の3値。
+// Priority の値。P0〜P2 が入力（classify --priority・J1）で受理する値で、
+// P3・P4 はストアに持てる値だが、入力は後続の課題（#1573）が開くまで拒む。
 const (
 	PriorityP0 Priority = "P0"
 	PriorityP1 Priority = "P1"
 	PriorityP2 Priority = "P2"
+	// PriorityP3 は放置しても壊れない改善（手が空いたときに進める）。
+	PriorityP3 Priority = "P3"
+	// PriorityP4 はアイデア。サイクルの計画・委譲と個別の自動の操作では進めない（priorityStopsAuto）。
+	PriorityP4 Priority = "P4"
 )
 
-var priorityValues = []Priority{PriorityP0, PriorityP1, PriorityP2}
+// acceptedPriorityValues は入力で受理する優先度（ParsePriority・J1 の出力スキーマ・禁止語の生成元）。
+// ストアに持てる値（P0〜P4）より狭い。P3・P4 を入力で開くときはこの定義だけを広げる。
+var acceptedPriorityValues = []Priority{PriorityP0, PriorityP1, PriorityP2}
 
-// ParsePriority は s を優先度として解釈する。前後の空白を除いた完全一致のみ受理する。
+// priorityStopsAuto は p の課題を、サイクルの計画・委譲と個別の自動の操作（ID を省いた plan --auto・run）が
+// 進めないか（P4）。ID を指定した操作（オーナーの直接の指示）には当てない。
+func priorityStopsAuto(p *Priority) bool {
+	return p != nil && *p == PriorityP4
+}
+
+// ParsePriority は s を入力の優先度として解釈する。前後の空白を除いた完全一致のみ受理し、
+// 受理するのは acceptedPriorityValues（P0〜P2）だけ。
 func ParsePriority(s string) (Priority, bool) {
 	trimmed := strings.TrimSpace(s)
-	for _, v := range priorityValues {
+	for _, v := range acceptedPriorityValues {
 		if string(v) == trimmed {
 			return v, true
 		}

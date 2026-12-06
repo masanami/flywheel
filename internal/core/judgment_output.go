@@ -189,7 +189,7 @@ var QuestionKindValues = []QuestionKind{
 // （J1〜J5・JSONスキーマの組み立て）からも参照されうる。
 func AllJudgmentOutputClosedValues() []string {
 	var vals []string
-	for _, v := range priorityValues {
+	for _, v := range acceptedPriorityValues {
 		vals = append(vals, string(v))
 	}
 	for _, v := range J1VerdictValues {

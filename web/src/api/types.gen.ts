@@ -845,6 +845,7 @@ export interface Card {
 }
 
 export interface Progress {
+  ai_blocked: boolean;
   ai_handling: boolean;
   category: string | null;
   planning: boolean;

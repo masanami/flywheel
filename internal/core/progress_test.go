@@ -15,6 +15,8 @@ func progressCat(p *Progress) string {
 		return string(*p.Category)
 	case p.Planning:
 		return "planning"
+	case p.AIBlocked:
+		return "ai_blocked"
 	}
 	return "none"
 }
@@ -25,14 +27,16 @@ func TestDeriveProgress_DecisionTable(t *testing.T) {
 	rl, bud := CycleEndRateLimited, CycleEndBudget
 	stoppedCycle := func(r *CycleEndReason) *OverviewCycle { return &OverviewCycle{LastEndReason: r} }
 	unfinished := &progressSource{total: 2, unfinished: 2}
+	p3, p4 := PriorityP3, PriorityP4
 	for _, c := range []struct {
-		name   string
-		status Status
-		card   Card
-		ov     Overview
-		src    *progressSource
-		want   string
-		check  func(t *testing.T, p *Progress)
+		name     string
+		status   Status
+		card     Card
+		ov       Overview
+		src      *progressSource
+		priority *Priority
+		want     string
+		check    func(t *testing.T, p *Progress)
 	}{
 		{name: "done has no category", status: StatusDone, want: "none"},
 		{name: "withdrawn has no category", status: StatusWithdrawn, want: "none"},
@@ -99,6 +103,15 @@ func TestDeriveProgress_DecisionTable(t *testing.T) {
 					t.Errorf("progress = %+v step = %+v", p, p.Step)
 				}
 			}},
+		{name: "row8 P4 is not queued and not planning", status: StatusInProgress, priority: &p4,
+			ov: Overview{UnmetDependencies: map[string][]DependencyView{"C-1": {{}}}}, want: "ai_blocked"},
+		{name: "row8 P4 unclassified-like classified is not planning", status: StatusClassified, priority: &p4, want: "ai_blocked"},
+		{name: "row8 P4 still running task stays in progress", status: StatusInProgress, priority: &p4,
+			card: Card{Modifiers: []CardModifier{CardModifierRunning}, Activity: &TaskActivity{Kind: TaskActivityAIWorking}}, want: "in_progress"},
+		{name: "row8 P4 beats nothing above: needs human stays awaiting", status: StatusAwaitingPlanApproval, priority: &p4,
+			ov: Overview{NeedsHumanChallenges: []Challenge{{ID: "C-1"}}}, want: "awaiting_human"},
+		{name: "row8 P3 is queued like any other", status: StatusInProgress, priority: &p3,
+			ov: Overview{UnmetDependencies: map[string][]DependencyView{"C-1": {{}}}}, want: "queued"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -106,7 +119,7 @@ func TestDeriveProgress_DecisionTable(t *testing.T) {
 			if card.Modifiers == nil {
 				card.Modifiers = []CardModifier{}
 			}
-			p := deriveProgress(Challenge{ID: "C-1", Status: c.status}, &card, &c.ov, c.src)
+			p := deriveProgress(Challenge{ID: "C-1", Status: c.status, Priority: c.priority}, &card, &c.ov, c.src)
 			if got := progressCat(p); got != c.want {
 				t.Fatalf("category = %s, want %s", got, c.want)
 			}

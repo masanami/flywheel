@@ -296,6 +296,7 @@ function mockProgress(
   actions: string[],
 ): Progress | null {
   const base: Progress = {
+    ai_blocked: false,
     ai_handling: false,
     category: null,
     planning: false,

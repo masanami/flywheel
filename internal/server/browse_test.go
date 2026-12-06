@@ -415,7 +415,7 @@ func cardOf(t *testing.T, port int, id string) map[string]any {
 	if c["headline"] != nil || c["context"] != nil {
 		t.Errorf("headline/context must be null: %v", c)
 	}
-	assertKeys(t, "card.progress", c["progress"].(map[string]any), "ai_handling", "category", "planning", "queued_reason", "resume_at", "step", "stop_reason", "tasks_done", "tasks_total")
+	assertKeys(t, "card.progress", c["progress"].(map[string]any), "ai_blocked", "ai_handling", "category", "planning", "queued_reason", "resume_at", "step", "stop_reason", "tasks_done", "tasks_total")
 	return c
 }
 

@@ -61,7 +61,11 @@ func j1OutputSchema() []byte {
 	for _, v := range J1VerdictValues {
 		verdicts = append(verdicts, string(v))
 	}
-	priorities := []any{string(PriorityP0), string(PriorityP1), string(PriorityP2), nil}
+	priorities := make([]any, 0, len(acceptedPriorityValues)+1)
+	for _, v := range acceptedPriorityValues {
+		priorities = append(priorities, string(v))
+	}
+	priorities = append(priorities, nil)
 	sizes := []any{string(JudgmentSizeS), string(JudgmentSizeM), string(JudgmentSizeL), nil}
 
 	schema := map[string]any{
