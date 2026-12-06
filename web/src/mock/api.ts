@@ -322,6 +322,11 @@ export function createMockApi(
         ),
       };
     },
+    async runs(name): Promise<RunsResponse> {
+      await wait();
+      wsOf(name);
+      return { runs: [] };
+    },
     async runReport(name, runId): Promise<RunReportResponse> {
       await wait();
       wsOf(name);
