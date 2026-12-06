@@ -114,15 +114,12 @@ var occAtts = []occAttKind{
 	{"ui", uiAttestationForTest, true},
 }
 
-// approvalReqFor は経路ごとの要求を作る。UI の承認は完了の保留つき承認（T14。release を承認しない）だけ通る。
-func approvalReqFor(prev *ApprovalPreview, c *Challenge, dec ApprovalDecision, att Attestation) ApprovalRequest {
+// approvalReqFor は要求を作る（経路によらず、完了の承認は T13 で release を同時に承認する）。
+func approvalReqFor(prev *ApprovalPreview, c *Challenge, dec ApprovalDecision) ApprovalRequest {
 	req := ApprovalRequest{ChallengeID: c.ID, ExpectedVersion: prev.Version, Decision: dec}
-	switch {
-	case dec == ApprovalDecisionRejected:
+	if dec == ApprovalDecisionRejected {
 		req.Reason = strPtr("no")
-	case att.Channel() == ChannelUI && prev.Kind == ApprovalKindCompletion:
-		req.HoldRelease = true
-	default:
+	} else {
 		req.ReleaseHeads = headsForAll(prev)
 	}
 	return req
@@ -134,7 +131,7 @@ func runApproval(t *testing.T, s *Store, c *Challenge, dec ApprovalDecision, att
 	if err != nil {
 		t.Fatalf("PrepareApproval() error = %v", err)
 	}
-	req := approvalReqFor(prev, c, dec, att)
+	req := approvalReqFor(prev, c, dec)
 	_, a, err := s.ExecuteApproval(context.Background(), req, att)
 	return a, err
 }
@@ -364,7 +361,7 @@ func TestExecuteApproval_OccurrenceInsertFailureRollsEverythingBack(t *testing.T
 			actBefore := countActivityRows(t, s)
 			s.insertOccurrence = func(*sql.Tx, occurrenceRow) error { return errors.New("boom: injected occurrence failure") }
 			att := tc.att.make(t, c.ID)
-			req := approvalReqFor(prev, c, tc.dec, att)
+			req := approvalReqFor(prev, c, tc.dec)
 			if _, _, err := s.ExecuteApproval(context.Background(), req, att); err == nil || !strings.Contains(err.Error(), "injected occurrence failure") {
 				t.Fatalf("ExecuteApproval() error = %v, want the injected failure", err)
 			}

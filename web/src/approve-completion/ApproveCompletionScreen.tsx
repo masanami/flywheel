@@ -12,7 +12,10 @@ import {
   LOADING_TEXT,
   OPERATION_KIND_LABELS,
   PHASE_LABELS,
+  RELEASE_APPROVED_WITH_COMPLETION_TEXT,
   RELEASE_HEAD_MISSING_TEXT,
+  RELEASE_MERGE_IN_TEXT,
+  RELEASE_NOT_APPROVED_TEXT,
   RELOAD_TEXT,
   TASK_SPENT_LABEL,
   label,
@@ -37,8 +40,8 @@ export const COMPLETION_UPDATED_TEXT =
 export const APPROVE_BUTTON_TEXT = "完了を承認する";
 
 // 完了の承認の画面。承認の要約 1 つ（タスク・フォローアップ・通したコンフリクトの解消も入っている）を読み、左の列に確かめの結果・反映するもの・タスク・
-// フォローアップを、右の列に承認の操作を出す。画面のボタンで受けるのは、反映を保留にした完了の承認だけ
-// （反映まで承認する・差し戻す・問いに答えるは、対話で伝える案内だけを出す）。
+// フォローアップを、右の列に承認の操作を出す。画面のボタンで受けるのは、同時に反映（main に入る PR）を承認する完了の承認だけ
+// （差し戻す・問いに答えるは、対話で伝える案内だけを出す）。
 export function ApproveCompletionScreen({
   live,
   agentName,
@@ -194,7 +197,12 @@ function CompletionView({
     setSeen(approval.version);
     let reloading = false;
     try {
-      const res = await api.approve(agentName, id, approval.version);
+      // ① で見せた release ごとの head を添える（押した時点の head と食い違えば conflict で読み直す）。
+      const heads: Record<string, string | null> = {};
+      // 同時に承認されると示した release はその head、示さなかった release は null（判定が変われば conflict）。
+      for (const r of approval.releases)
+        heads[r.id] = r.approved_with_completion ? r.head_sha : null;
+      const res = await api.approve(agentName, id, approval.version, heads);
       onApproved(approval.title, res.cycle?.reason ?? "unavailable");
     } catch (e) {
       if (!alive.current) return;
@@ -276,6 +284,12 @@ function CompletionView({
             {approval.releases.length === 0 ? (
               <p>反映の操作はありません</p>
             ) : (
+              <p data-testid="completion-release-merge-note">
+                承認すると、下の反映のうち「同時に承認されます」と示したもの（main
+                に入る PR）が同時に承認されます
+              </p>
+            )}
+            {approval.releases.length > 0 && (
               <ul>
                 {approval.releases.map((r) => {
                   const href = safeHref(r.ref);
@@ -305,6 +319,20 @@ function CompletionView({
                         ) : (
                           RELEASE_HEAD_MISSING_TEXT
                         )}
+                      </span>{" "}
+                      {r.merge_in !== null && (
+                        <span data-testid="release-merge-in">
+                          {RELEASE_MERGE_IN_TEXT}
+                          <code>{r.merge_in.verified_head}</code>
+                          {" → "}
+                          <code>{r.merge_in.head}</code>
+                          {`（後から入ったコミット ${r.merge_in.commits.length} 件）`}
+                        </span>
+                      )}{" "}
+                      <span data-testid="release-decision">
+                        {r.approved_with_completion
+                          ? RELEASE_APPROVED_WITH_COMPLETION_TEXT
+                          : `${RELEASE_NOT_APPROVED_TEXT}${r.excluded_note ?? ""}`}
                       </span>
                     </li>
                   );

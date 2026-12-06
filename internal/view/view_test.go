@@ -93,24 +93,26 @@ const emptyStages = `{"actual":null,"expected":null,"figure":null,"issues":null,
 
 func TestFromApprovalPreview(t *testing.T) {
 	ref := "https://github.com/o/r/pull/3"
-	sha := "abc"
 	p := &core.ApprovalPreview{
 		ChallengeID: "C-1", Title: "t", Kind: core.ApprovalKindCompletion, Version: 4, DoneCriteria: "d",
 		OtherPendingOperations: []core.IrreversibleOperation{{ID: "OP-2", Kind: core.OperationKindDelete, Summary: "del"}},
 	}
-	heads := []core.ReleaseHead{{Operation: core.IrreversibleOperation{ID: "OP-1", Kind: core.OperationKindRelease, Summary: "rel", Ref: &ref}, HeadSHA: &sha}}
-	b, err := json.Marshal(view.FromApprovalPreview(p, heads))
+	ds := []core.ReleaseDecision{
+		{Op: core.IrreversibleOperation{ID: "OP-1", Kind: core.OperationKindRelease, Summary: "rel", Ref: &ref}, Head: "abc", FetchedHead: "abc"},
+		{Op: core.IrreversibleOperation{ID: "OP-3", Kind: core.OperationKindRelease, Summary: "rel3", Ref: &ref}, Reason: core.ReleaseExcludeMergedUnapproved},
+	}
+	b, err := json.Marshal(view.FromApprovalPreview(p, ds))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"approval":{"added_tasks":[],"challenge_id":"C-1","conditions_after_release":[],"conditions_after_release_heading":"` + view.ConditionsAfterReleaseHeading(view.OutlookNotReleasing) + `","conflict_fixes":[],"direct_completion":null,"done_criteria":"d","followups":[],"integration_ref":null,"kind":"completion","mergeability_note":"","other_pending_operations":[{"id":"OP-2","kind":"delete","summary":"del"}],"pairs":[],"plan":null,"release_held":true,"releases":[{"head_sha":"abc","id":"OP-1","ref":"https://github.com/o/r/pull/3","summary":"rel"}],"spec_draft_answers":[],"spec_is_draft":false,"spec_path":null,"stages":` + emptyStages + `,"supervisor_hands_taken":{},"supervisor_questions":[],"tasks":[],"title":"t","uses_integration":null,"version":4}}`
+	want := `{"approval":{"added_tasks":[],"challenge_id":"C-1","conditions_after_release":[],"conditions_after_release_heading":"` + view.ConditionsAfterReleaseHeading(view.OutlookReleasing) + `","conflict_fixes":[],"direct_completion":null,"done_criteria":"d","followups":[],"integration_ref":null,"kind":"completion","mergeability_note":"","other_pending_operations":[{"id":"OP-2","kind":"delete","summary":"del"}],"pairs":[],"plan":null,"releases":[{"approved_with_completion":true,"excluded_note":null,"excluded_reason":null,"head_sha":"abc","id":"OP-1","merge_in":null,"ref":"https://github.com/o/r/pull/3","summary":"rel"},{"approved_with_completion":false,"excluded_note":"承認していない head で既にマージされ、承認を取り消した release です（承認し直せません。差し戻しは reject \u003cOP-ID\u003e）","excluded_reason":"merged_unapproved","head_sha":null,"id":"OP-3","merge_in":null,"ref":"https://github.com/o/r/pull/3","summary":"rel3"}],"spec_draft_answers":[],"spec_is_draft":false,"spec_path":null,"stages":` + emptyStages + `,"supervisor_hands_taken":{},"supervisor_questions":[],"tasks":[],"title":"t","uses_integration":null,"version":4}}`
 	if string(b) != want {
 		t.Errorf("got  %s\nwant %s", b, want)
 	}
 
 	plan := &core.ApprovalPreview{ChallengeID: "C-1", Title: "t", Kind: core.ApprovalKindPlan, Version: 2, PlanVersion: 3, PlanBody: "B"}
 	b, _ = json.Marshal(view.FromApprovalPreview(plan, nil))
-	want = `{"approval":{"added_tasks":[],"challenge_id":"C-1","conditions_after_release":[],"conditions_after_release_heading":"` + view.ConditionsAfterReleaseHeading(view.OutlookNotReleasing) + `","conflict_fixes":[],"direct_completion":null,"done_criteria":null,"followups":[],"integration_ref":null,"kind":"plan","mergeability_note":"","other_pending_operations":[],"pairs":[],"plan":{"body":"B","budget_limit_reason":null,"budget_limit_usd":null,"budget_usd":null,"summary":null,"tasks":[],"topics":[],"uses_integration":null,"version":3},"release_held":true,"releases":[],"spec_draft_answers":[],"spec_is_draft":false,"spec_path":null,"stages":` + emptyStages + `,"supervisor_hands_taken":{},"supervisor_questions":[],"tasks":[],"title":"t","uses_integration":null,"version":2}}`
+	want = `{"approval":{"added_tasks":[],"challenge_id":"C-1","conditions_after_release":[],"conditions_after_release_heading":"` + view.ConditionsAfterReleaseHeading(view.OutlookNotReleasing) + `","conflict_fixes":[],"direct_completion":null,"done_criteria":null,"followups":[],"integration_ref":null,"kind":"plan","mergeability_note":"","other_pending_operations":[],"pairs":[],"plan":{"body":"B","budget_limit_reason":null,"budget_limit_usd":null,"budget_usd":null,"summary":null,"tasks":[],"topics":[],"uses_integration":null,"version":3},"releases":[],"spec_draft_answers":[],"spec_is_draft":false,"spec_path":null,"stages":` + emptyStages + `,"supervisor_hands_taken":{},"supervisor_questions":[],"tasks":[],"title":"t","uses_integration":null,"version":2}}`
 	if string(b) != want {
 		t.Errorf("got  %s\nwant %s", b, want)
 	}

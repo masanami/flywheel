@@ -14,12 +14,12 @@ import (
 )
 
 // このファイルは承認の API（docs/features/m4-ui-server.md §IF / API「書き込みの API」）。
-// 置くのは計画の承認と、本番反映の保留つきの完了の承認だけで、差し戻し・回答・予算の増額・
-// 不可逆操作の承認のエンドポイントは置かない（ルートが無いので 404）。経路 ui で受けられる
+// 置くのは計画の承認と、完了の承認（T13。課題の未承認の release を同時に承認する）だけで、差し戻し・回答・予算の増額・
+// 不可逆操作の単独の承認のエンドポイントは置かない（ルートが無いので 404）。経路 ui で受けられる
 // 操作の範囲の強制は core（登録簿）が持ち、ここでは再実装しない。
 
-// maxApproveBody は承認の要求本文の上限（本文は {"version": N} だけ）。
-const maxApproveBody = 4 << 10
+// maxApproveBody は承認の要求本文の上限（本文は {"version": N} と release ごとの head だけ）。
+const maxApproveBody = 16 << 10
 
 // noneVerifier は方式 none の Verifier。確認の入力を求めず、actor は CLI と同じ規則で解決する。
 type noneVerifier struct{}
@@ -39,54 +39,72 @@ func approvalSummaryHandler(fleet *Fleet, heads func() core.UpstreamCheckSource)
 			return
 		}
 		ctx := r.Context()
-		var p *core.ApprovalPreview
+		var (
+			p  *core.ApprovalPreview
+			ws string
+		)
 		err := readForCards(ctx, fleet, r.PathValue("name"), func(st *core.Store) (err error) {
 			p, err = st.PrepareApprovalFor(ctx, r.PathValue("id"), agentDeclOrNil(st))
+			ws = st.Workspace()
 			return err
 		})
 		if err != nil {
 			writeLookupOrCoreError(w, err)
 			return
 		}
-		hs := core.ResolveReleaseHeads(ctx, p.PendingReleases, heads())
-		writeJSON(w, http.StatusOK, view.FromApprovalPreview(p, hs))
+		rel, err := decideUIReleases(ctx, ws, p, heads())
+		if err != nil {
+			writeLookupOrCoreError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, view.FromApprovalPreview(p, rel.decisions))
 	}
 }
 
-// decodeApproveBody は本文が {"version": <整数>} だけであることを厳密に検査する。
-func decodeApproveBody(r *http.Request) (int, bool) {
+// approveBody は承認の要求本文。release_heads は完了の承認で ① が示した release ごとの head
+// （ApprovalRelease.head_sha。取れなかった release は null か省略）で、② は押した時点の head と照らす（楽観的照合）。
+type approveBody struct {
+	version      int
+	releaseHeads map[string]*string
+}
+
+// decodeApproveBody は本文が {"version": <整数>, "release_heads": {<OP-ID>: <head か null>}}（release_heads は省略可）
+// だけであることを厳密に検査する。
+func decodeApproveBody(r *http.Request) (approveBody, bool) {
 	data, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, maxApproveBody))
 	if err != nil {
-		return 0, false
+		return approveBody{}, false
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	var body struct {
-		Version *int `json:"version"`
+		Version      *int               `json:"version"`
+		ReleaseHeads map[string]*string `json:"release_heads"`
 	}
 	if err := dec.Decode(&body); err != nil || body.Version == nil {
-		return 0, false
+		return approveBody{}, false
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) { // 本文の後ろに続きがある
-		return 0, false
+		return approveBody{}, false
 	}
-	return *body.Version, true
+	return approveBody{version: *body.Version, releaseHeads: body.ReleaseHeads}, true
 }
 
 // approveHandler は POST …/challenges/{id}/approve。計画承認待ちなら計画の承認、完了確認待ちなら
-// HoldRelease=true の完了の承認を行う。成立した後に、CLI の承認と同じ決まりでサイクルを始め（きっかけは approve）、応答に cycle を足す。
-func approveHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig, start CycleStarter) http.HandlerFunc {
+// T13 の完了の承認（同時に release を承認する）を行う。成立した後に、CLI の承認と同じ決まりでサイクルを始め（きっかけは approve）、応答に cycle を足す。
+func approveHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig, start CycleStarter, newSource func() core.UpstreamCheckSource) http.HandlerFunc {
 	now := cfg.now
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeError(w, http.StatusNotFound, CodeNotFound, "not found")
 			return
 		}
-		version, ok := decodeApproveBody(r)
+		body, ok := decodeApproveBody(r)
 		if !ok {
-			writeError(w, http.StatusBadRequest, CodeValidationFailed, `本文は {"version": <整数>} だけを受け付ける`)
+			writeError(w, http.StatusBadRequest, CodeValidationFailed, `本文は {"version": <整数>, "release_heads": {<OP-ID>: <head か null>}} だけを受け付ける`)
 			return
 		}
+		version := body.version
 		ctx := r.Context()
 		id := r.PathValue("id")
 		var (
@@ -98,9 +116,32 @@ func approveHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig, start Cy
 			path string
 		)
 		at := now() // カード・ツリー・タスクの稼働は同じ時刻の基準で導く
-		err := readForCards(ctx, fleet, r.PathValue("name"), func(st *core.Store) error {
+		// 完了の承認と同時に承認する release の head は、ストアの借りを返してから取る（head は承認の根拠なので保持を通さない）。
+		var (
+			pre *core.ApprovalPreview
+			ws  string
+		)
+		if err := readForCards(ctx, fleet, r.PathValue("name"), func(st *core.Store) (err error) {
+			pre, err = st.PrepareApproval(ctx, id)
+			ws = st.Workspace()
+			return err
+		}); err != nil {
+			writeLookupOrCoreError(w, err)
+			return
+		}
+		rel, err := decideUIReleases(ctx, ws, pre, newSource())
+		if err != nil {
+			writeLookupOrCoreError(w, err)
+			return
+		}
+		// ① で人が見た head と押した時点の head が食い違えば、承認せずに 409 で拒む（画面は ① を取り直す）。
+		if pre.Kind == core.ApprovalKindCompletion && !releaseHeadsMatch(rel.decisions, body.releaseHeads) {
+			writeError(w, http.StatusConflict, CodeConflict, "本番反映の PR の head が要約を読んだ後に変わりました。要約を読み直してください")
+			return
+		}
+		err = readForCards(ctx, fleet, r.PathValue("name"), func(st *core.Store) error {
 			var err error
-			d, runs, tree, read, err = approveAndRead(ctx, st, id, version, at, cfg)
+			d, runs, tree, read, err = approveAndRead(ctx, st, id, version, rel, at, cfg)
 			if err != nil {
 				return err
 			}
@@ -126,7 +167,7 @@ func approveHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig, start Cy
 // 種類の判定（①）で状態が対象外なら、版の違いより先に invalid_transition で拒否する。
 // 状況（Overview）は承認の確定の後に 1 回だけ組み立てる。承認が確定した後の課題のツリーの読み直しが失敗しても、
 // 承認は通っているのでエラーにせず、ツリーだけを nil にして返す（失敗はログに残す。画面は次の読み直しでツリーを出す）。
-func approveAndRead(ctx context.Context, st *core.Store, id string, version int, now time.Time, cfg eventsConfig) (*core.ChallengeDetail, *core.CardRuns, *core.TreeChallenge, *cardRead, error) {
+func approveAndRead(ctx context.Context, st *core.Store, id string, version int, rel uiReleases, now time.Time, cfg eventsConfig) (*core.ChallengeDetail, *core.CardRuns, *core.TreeChallenge, *cardRead, error) {
 	preview, err := st.PrepareApproval(ctx, id)
 	if err != nil {
 		return nil, nil, nil, nil, err
@@ -135,14 +176,22 @@ func approveAndRead(ctx context.Context, st *core.Store, id string, version int,
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	// 計画の承認に保留の概念は無い。完了の承認は常に本番反映の保留つき（T14）。
-	_, _, err = st.ExecuteApproval(ctx, core.ApprovalRequest{
+	// 完了の承認は T13。同じ操作で課題の未承認の release を承認する（判定で外した release は未承認のまま残す）。
+	// 宣言が release の承認を許さないときは本番反映の保留つき（T14）にする。
+	req := core.ApprovalRequest{
 		ChallengeID:     preview.ChallengeID,
 		ExpectedVersion: version,
 		Decision:        core.ApprovalDecisionApproved,
-		HoldRelease:     preview.Kind == core.ApprovalKindCompletion,
 		Agent:           agentDeclOrNil(st),
-	}, att)
+	}
+	if preview.Kind == core.ApprovalKindCompletion {
+		if rel.hold {
+			req.HoldRelease = true
+		} else {
+			req.ReleaseHeads, req.ExcludedReleaseIDs, req.HeadSources = core.ReleaseHeadsOf(rel.decisions), core.ExcludedReleaseIDsOf(rel.decisions), rel.sources
+		}
+	}
+	_, _, err = st.ExecuteApproval(ctx, req, att)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -168,4 +217,65 @@ func approveAndRead(ctx context.Context, st *core.Store, id string, version int,
 		return nil, nil, nil, nil, err
 	}
 	return d, runs, tree, read, nil
+}
+
+// uiReleases は画面の完了の承認で同時に承認する release の判定（① の要約と ② の承認で同じものを使う）。
+type uiReleases struct {
+	// decisions は release ごとの判定（core.DecideCompletionReleases。CLI の approve と同じ規則）。
+	decisions []core.ReleaseDecision
+	// hold は宣言の chat_approvable_operations が release を含まない（読めないを含む）ので、本番反映の保留つきで承認すること。
+	hold    bool
+	sources core.ReleaseHeadSources
+}
+
+// decideUIReleases は完了確認待ちの課題について、release ごとの判定を core で行う。宣言が release の承認を
+// 許さなければ全部を外し、保留つきにする。完了確認待ち以外は空。
+func decideUIReleases(ctx context.Context, ws string, p *core.ApprovalPreview, src core.UpstreamCheckSource) (uiReleases, error) {
+	var out uiReleases
+	if p.Kind != core.ApprovalKindCompletion {
+		return out, nil
+	}
+	out.sources.Checks = src
+	if cmp, ok := src.(core.UpstreamCompareSource); ok {
+		out.sources.Compare = cmp
+	}
+	ds, err := core.DecideCompletionReleases(ctx, ws, out.sources, p)
+	if err != nil {
+		return out, err
+	}
+	approvable, err := core.UIReleaseApprovable(ws)
+	if err != nil || !approvable {
+		// 宣言を読めないときも、release を承認しない側に倒す（core も保留を外した承認を断る）。
+		out.hold = true
+		ds = core.ExcludeAllReleases(ds, core.ReleaseExcludeUINotApprovable)
+	}
+	out.decisions = ds
+	return out, nil
+}
+
+// releaseHeadsMatch は、② の判定が ① の要約が示したものと同じかを返す。要求本文（seen。省略は null）は、① で
+// 同時に承認されると示した release にはその head を、承認されないと示した release には null を持つ。② で同時に
+// 承認する release はその head と、外す release（保留つきを含む）は null と一致し、本文に知らない release が無いこと。
+// これで ① と ② の間に head が動いた場合も、同じ head のまま判定（外す・入れる・保留）が変わった場合も断る。
+func releaseHeadsMatch(ds []core.ReleaseDecision, seen map[string]*string) bool {
+	known := make(map[string]bool, len(ds))
+	for _, d := range ds {
+		known[d.Op.ID] = true
+		var got, want string
+		if h := seen[d.Op.ID]; h != nil {
+			got = *h
+		}
+		if d.Reason == "" {
+			want = d.Head
+		}
+		if got != want {
+			return false
+		}
+	}
+	for id := range seen {
+		if !known[id] {
+			return false
+		}
+	}
+	return true
 }

@@ -19,7 +19,11 @@ import {
   COMPLETION_BUTTON_NOTE,
   COMPLETION_RELEASE_NOTE,
 } from "../guidance.ts";
-import { RELEASE_HEAD_MISSING_TEXT } from "../labels.ts";
+import {
+  RELEASE_APPROVED_WITH_COMPLETION_TEXT,
+  RELEASE_HEAD_MISSING_TEXT,
+  RELEASE_NOT_APPROVED_TEXT,
+} from "../labels.ts";
 import {
   FakeEventSource,
   type FakeResponder,
@@ -78,7 +82,6 @@ function summary(over: Partial<ApprovalSummary> = {}): {
       other_pending_operations: [],
       pairs: [],
       plan: null,
-      release_held: true,
       spec_draft_answers: [],
       spec_is_draft: false,
       spec_path: null,
@@ -361,14 +364,22 @@ it("AC-7: 反映の操作ごとに要約と成果物へのリンクが出る（h
       [APPROVAL]: summary({
         releases: [
           {
+            approved_with_completion: true,
+            excluded_note: null,
+            excluded_reason: null,
             head_sha: "abc123",
             id: "O-1",
+            merge_in: null,
             ref: "https://example.com/r/9",
             summary: "v1.0 を出す",
           },
           {
+            approved_with_completion: false,
+            excluded_note: null,
+            excluded_reason: "head_unavailable",
             head_sha: null,
             id: "O-3",
+            merge_in: null,
             ref: "javascript:alert(1)",
             summary: "別の反映",
           },
@@ -395,8 +406,27 @@ it("反映の操作の head（head_sha）が null のときは「取得できま
     {
       [APPROVAL]: summary({
         releases: [
-          { head_sha: "abc123", id: "O-1", ref: null, summary: "あり" },
-          { head_sha: null, id: "O-3", ref: null, summary: "なし" },
+          {
+            approved_with_completion: true,
+            excluded_note: null,
+            excluded_reason: null,
+            head_sha: "abc123",
+            id: "O-1",
+            merge_in: null,
+            ref: null,
+            summary: "あり",
+          },
+          {
+            approved_with_completion: false,
+            excluded_note:
+              "参照の PR の head を GitHub から取得できませんでした",
+            excluded_reason: "head_unavailable",
+            head_sha: null,
+            id: "O-3",
+            merge_in: null,
+            ref: null,
+            summary: "なし",
+          },
         ],
       }),
     },
@@ -408,6 +438,17 @@ it("反映の操作の head（head_sha）が null のときは「取得できま
   expect(r1.textContent).not.toContain(RELEASE_HEAD_MISSING_TEXT);
   expect(r3.textContent).toContain(RELEASE_HEAD_MISSING_TEXT);
   expect(r3.textContent).toContain("取得できませんでした");
+  // 同時に承認されるかは、サーバの判定（approved_with_completion・excluded_note）のとおりに示す。
+  expect(r1.textContent).toContain(RELEASE_APPROVED_WITH_COMPLETION_TEXT);
+  expect(r3.textContent).toContain(RELEASE_NOT_APPROVED_TEXT);
+  expect(r3.textContent).not.toContain(RELEASE_APPROVED_WITH_COMPLETION_TEXT);
+  expect(within(r3).getByTestId("release-decision").textContent).toContain(
+    "GitHub から取得できませんでした",
+  );
+  expect(
+    m.querySelector('[data-testid="completion-release-merge-note"]')
+      ?.textContent,
+  ).toContain("main に入る PR");
 });
 
 it("AC-8: 統合先を使う課題では統合先の識別が出る", async () => {
@@ -585,11 +626,11 @@ it("AC-20・AC-21・AC-24・AC-25・AC-33: ボタンは読んだ版を CSRF つ�
   const out = await screen.findByRole("status", {}, { timeout: 2000 });
   expect(out.textContent).toBe(COMPLETION_APPROVED_NOTE);
   expect(out.textContent).toContain("承認を記録しました");
-  expect(out.textContent).toContain("対話で行います");
+  expect(out.textContent).toContain("同時に承認しました");
   const posts = requests.filter((r) => r.method === "POST");
   expect(posts).toHaveLength(1);
   expect(posts[0]?.url).toBe(`${BASE}/challenges/C-1/approve`);
-  expect(posts[0]?.body).toBe('{"version":7}');
+  expect(posts[0]?.body).toBe('{"version":7,"release_heads":{}}');
   expect(posts[0]?.headers["X-Flywheel-CSRF"]).toBe("tok-123");
   // AC-33: GET と …/approve の POST だけ
   for (const r of requests) {
@@ -653,7 +694,10 @@ it("AC-26: 版の食い違いのとき、要約を読み直し、承認の要求
   await screen.findByText(COMPLETION_APPROVED_NOTE);
   expect(
     requests.filter((r) => r.method === "POST").map((p) => p.body),
-  ).toEqual(['{"version":3}', '{"version":4}']);
+  ).toEqual([
+    '{"version":3,"release_heads":{}}',
+    '{"version":4,"release_heads":{}}',
+  ]);
 });
 
 it("版の食い違いのとき、読み直しが終わるまでボタンは押せず、通知は読み直しの後に 1 つだけ出る", async () => {
@@ -1043,4 +1087,46 @@ it("完了の承認待ちでない要約は、読み直さず、承認待ちで�
   act(() => FakeEventSource.latest.open());
   await screen.findByText(NOT_AWAITING_COMPLETION_TEXT);
   expect(reads).toBe(1);
+});
+
+it("② の本文に、① で見せた release ごとの head（取れなかったものは null）を添える", async () => {
+  const { requests } = setup(
+    { challenge: { version: 5 } },
+    {
+      [APPROVAL]: summary({
+        version: 5,
+        releases: [
+          {
+            approved_with_completion: true,
+            excluded_note: null,
+            excluded_reason: null,
+            head_sha: "abc123",
+            id: "O-1",
+            merge_in: null,
+            ref: null,
+            summary: "あり",
+          },
+          {
+            approved_with_completion: false,
+            excluded_note: "x",
+            excluded_reason: "head_unavailable",
+            head_sha: null,
+            id: "O-3",
+            merge_in: null,
+            ref: null,
+            summary: "なし",
+          },
+        ],
+      }),
+      [APPROVE]: () =>
+        json(200, { cycle: { reason: "started", started: true } }),
+    },
+  );
+  const m = await open();
+  fireEvent.click(await button(m));
+  await screen.findByText(COMPLETION_APPROVED_NOTE);
+  const posts = requests.filter((r) => r.method === "POST");
+  expect(posts.map((p) => JSON.parse(p.body ?? ""))).toEqual([
+    { version: 5, release_heads: { "O-1": "abc123", "O-3": null } },
+  ]);
 });

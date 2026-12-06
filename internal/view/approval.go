@@ -4,7 +4,7 @@ import "github.com/masanami/flywheel/internal/core"
 
 // このファイルは承認の API（docs/features/m4-ui-server.md §IF / API「書き込みの API」①）の応答の型。
 // CLI の approve の要約・--json の形は変えない（core.ApprovalPreview の中身に、release ごとの PR の
-// head と release_held を足した形）。
+// head を足した形）。
 
 // ConditionsOutlook は、完了の承認の要約で「本番反映で満たされる見込みの条件」が満たされる見通し。
 type ConditionsOutlook int
@@ -78,11 +78,22 @@ type ApprovalPlanTask struct {
 
 // ApprovalRelease は完了の承認で扱う未承認の release 1 件。HeadSHA は ref が PR の URL でない・
 // 取得に失敗したとき null。
+//
+// ApprovedWithCompletion は、この完了の承認で同時に承認されるか（core.DecideCompletionReleases の判定。CLI の approve と同じ）。
+// 承認されないときは ExcludedReason に理由の名前、ExcludedNote に説明の文（根拠があれば続ける）が入る（承認されるときは null）。
+// HeadSHA は取得した PR の head（取れなければ null）。② の要求本文の release_heads へ、同時に承認される release は
+// この値を、承認されない release は null を返す（② は判定と head の両方が ① と同じかを照らす）。
 type ApprovalRelease struct {
-	HeadSHA *string `json:"head_sha"`
-	ID      string  `json:"id"`
-	Ref     *string `json:"ref"`
-	Summary string  `json:"summary"`
+	ApprovedWithCompletion bool    `json:"approved_with_completion"`
+	ExcludedNote           *string `json:"excluded_note"`
+	ExcludedReason         *string `json:"excluded_reason"`
+	HeadSHA                *string `json:"head_sha"`
+	ID                     string  `json:"id"`
+	// MergeIn は、head が検証の head と異なるが既定ブランチの取り込みだけで CI が通っているとして同時に承認する
+	// ときの根拠（検証の head・今の head・後から入ったコミット。CLI の要約と同じ中身）。それ以外は null。
+	MergeIn *HeadChange `json:"merge_in"`
+	Ref     *string     `json:"ref"`
+	Summary string      `json:"summary"`
 }
 
 // ApprovalOtherOperation は完了の承認では承認されない未承認の不可逆操作。
@@ -93,12 +104,11 @@ type ApprovalOtherOperation struct {
 }
 
 // ApprovalSummary は承認の①の要約。Plan は計画承認待ちのときだけ、DoneCriteria は完了確認待ちの
-// ときだけ非 null。ReleaseHeld は常に true（UI の承認は本番反映の保留つきの完了の承認だけ）。
+// ときだけ非 null。完了の承認は同時に Releases のうち approved_with_completion の release（PR と、その最新のコミット head）を承認する。
 //
 // ConditionsAfterRelease は、完了確認待ちへ進めた検証が「本番反映で満たされる見込み」と区分した条件
-// （無い・完了確認待ち以外は空配列）。ConditionsAfterReleaseHeading はその見出しで、UI の承認は本番反映を
-// 承認しない（ReleaseHeld）ので、承認済みで未実行の release が無ければ CLI の --hold-release と同じ
-// 「満たされないまま残る」側、あれば「承認済みの本番反映が走れば満たされる」側の文言。
+// （無い・完了確認待ち以外は空配列）。ConditionsAfterReleaseHeading はその見出しで、同時に承認される
+// release（判定で外れなかったもの）があれば「承認で本番反映されると満たされる」側、無ければ承認済みで未実行の release の有無で決まる文言。
 //
 // ConflictFixes・Followups・IntegrationRef・Tasks・UsesIntegration は完了承認画面が使う値で、完了確認待ちのときだけ中身が入る
 // （それ以外は空配列か null）。要約と同じ読み取りで返すので、画面は課題の詳細を別に読んで版を見比べなくてよい。
@@ -123,7 +133,6 @@ type ApprovalSummary struct {
 	OtherPendingOperations []ApprovalOtherOperation `json:"other_pending_operations"`
 	Pairs                  []StagePair              `json:"pairs"`
 	Plan                   *ApprovalPlan            `json:"plan"`
-	ReleaseHeld            bool                     `json:"release_held"`
 	Releases               []ApprovalRelease        `json:"releases"`
 	// SpecDraftAnswers は下書きづくりの記録の答えと添え書き（課題の詳細の spec_draft.answers と同じ要素。記録が無ければ []）。
 	// SpecIsDraft は仕様の文書が下書きか。SpecPath は仕様の文書の場所（無ければ null）。
@@ -174,9 +183,10 @@ type ApprovalSummaryResponse struct {
 	Approval ApprovalSummary `json:"approval"`
 }
 
-// FromApprovalPreview は core.ApprovalPreview と release ごとの head（core.ResolveReleaseHeads。
-// p.PendingReleases と同じ順序・件数）を ApprovalSummaryResponse へ変換する。
-func FromApprovalPreview(p *core.ApprovalPreview, heads []core.ReleaseHead) ApprovalSummaryResponse {
+// FromApprovalPreview は core.ApprovalPreview と release ごとの判定（core.DecideCompletionReleases。
+// p.PendingReleases と同じ順序・件数。画面は宣言で release を承認しないときに core.ExcludeAllReleases をかけた判定）を
+// ApprovalSummaryResponse へ変換する。
+func FromApprovalPreview(p *core.ApprovalPreview, decisions []core.ReleaseDecision) ApprovalSummaryResponse {
 	s := ApprovalSummary{
 		AddedTasks:             FromAddedTasks(p.AddedTasks),
 		ChallengeID:            p.ChallengeID,
@@ -184,8 +194,7 @@ func FromApprovalPreview(p *core.ApprovalPreview, heads []core.ReleaseHead) Appr
 		Kind:                   string(p.Kind),
 		OtherPendingOperations: make([]ApprovalOtherOperation, 0, len(p.OtherPendingOperations)),
 		Pairs:                  FromPairs(p.Pairs),
-		ReleaseHeld:            true,
-		Releases:               make([]ApprovalRelease, 0, len(heads)),
+		Releases:               make([]ApprovalRelease, 0, len(decisions)),
 		SpecDraftAnswers:       fromSpecDraftAnswers(p.SpecDraftAnswers),
 		SpecIsDraft:            p.SpecIsDraft,
 		SpecPath:               p.SpecPath,
@@ -203,9 +212,9 @@ func FromApprovalPreview(p *core.ApprovalPreview, heads []core.ReleaseHead) Appr
 	for _, t := range p.CompletionTasks {
 		s.Tasks = append(s.Tasks, ApprovalCompletionTask{BudgetUSD: t.BudgetImplUSD + t.BudgetReviewUSD, ID: t.ID, InTree: t.InTree, Phase: string(t.Phase), SpentUSD: t.SpentUSD, Title: t.Title})
 	}
-	// ReleaseHeld は常に true なので、この操作では本番反映が承認されない。承認済みで未実行の release が
-	// あるときだけ、それが走れば満たされる側の見出し。
-	s.ConditionsAfterReleaseHeading = ConditionsAfterReleaseHeading(OutlookFor(false, p.HasApprovedRelease))
+	// 完了の承認は、判定（decisions）で承認の対象になった release を同時に承認する。
+	releasing := p.Kind == core.ApprovalKindCompletion && len(core.IncludedReleaseDecisions(decisions)) > 0
+	s.ConditionsAfterReleaseHeading = ConditionsAfterReleaseHeading(OutlookFor(releasing, p.HasApprovedRelease))
 	switch p.Kind {
 	case core.ApprovalKindPlan:
 		tasks := make([]ApprovalPlanTask, 0, len(p.PlanTasks))
@@ -228,8 +237,24 @@ func FromApprovalPreview(p *core.ApprovalPreview, heads []core.ReleaseHead) Appr
 			s.DirectCompletion = &d
 		}
 	}
-	for _, h := range heads {
-		s.Releases = append(s.Releases, ApprovalRelease{HeadSHA: h.HeadSHA, ID: h.Operation.ID, Ref: h.Operation.Ref, Summary: h.Operation.Summary})
+	for _, d := range decisions {
+		r := ApprovalRelease{ApprovedWithCompletion: d.Reason == "", ID: d.Op.ID, Ref: d.Op.Ref, Summary: d.Op.Summary}
+		if d.FetchedHead != "" {
+			h := d.FetchedHead
+			r.HeadSHA = &h
+		}
+		if d.MergeIn != nil {
+			hc := FromReleaseHeadAssessment(d.MergeIn)
+			r.MergeIn = &hc
+		}
+		if d.Reason != "" {
+			name, note := string(d.Reason), d.Reason.Description()
+			if d.Detail != "" {
+				note += "。根拠: " + d.Detail
+			}
+			r.ExcludedReason, r.ExcludedNote = &name, &note
+		}
+		s.Releases = append(s.Releases, r)
 	}
 	for _, op := range p.OtherPendingOperations {
 		s.OtherPendingOperations = append(s.OtherPendingOperations, ApprovalOtherOperation{ID: op.ID, Kind: string(op.Kind), Summary: op.Summary})

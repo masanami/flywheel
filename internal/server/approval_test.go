@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/masanami/flywheel/internal/core"
 	"github.com/masanami/flywheel/internal/core/coretest"
+	"github.com/masanami/flywheel/internal/view"
 )
 
 // approvalFixture は ws に課題 C-1 を作り、status にする。plan のときは計画（本文 "PLAN"）つき。
@@ -111,7 +114,7 @@ func TestApprovalSummaryForPlan(t *testing.T) {
 	}
 	want := map[string]string{
 		"challenge_id": `"C-1"`, "title": `"title"`, "kind": `"plan"`, "done_criteria": `null`, "direct_completion": `null`,
-		"plan": `{"body":"PLAN","budget_limit_reason":null,"budget_limit_usd":null,"budget_usd":null,"summary":null,"tasks":[],"topics":[],"uses_integration":null,"version":1}`, "releases": `[]`, "other_pending_operations": `[]`, "release_held": `true`, "mergeability_note": `""`,
+		"plan": `{"body":"PLAN","budget_limit_reason":null,"budget_limit_usd":null,"budget_usd":null,"summary":null,"tasks":[],"topics":[],"uses_integration":null,"version":1}`, "releases": `[]`, "other_pending_operations": `[]`, "mergeability_note": `""`,
 		"conditions_after_release": `[]`, "conditions_after_release_heading": `"本番反映で満たされる見込みの条件（この操作では本番反映が承認されないため、満たされないまま残る）:"`,
 		"pairs": `[]`, "stages": `{"actual":null,"expected":null,"figure":null,"issues":null,"issues_answer":null,"non_goals":null}`,
 		"added_tasks": `[]`, "conflict_fixes": `[]`, "followups": `[]`, "tasks": `[]`, "integration_ref": `null`, "uses_integration": `null`,
@@ -135,6 +138,7 @@ func TestApprovalSummaryForCompletionResolvesHeads(t *testing.T) {
 	addOp(t, ws, "release", "PR2", strp("https://github.com/o/r/pull/2"))
 	addOp(t, ws, "release", "tag", strp("v1.0.0"))
 	addOp(t, ws, "delete", "rm", nil)
+	declareRepoOR(t, ws)
 	routes := ghRoutesPendingFor(1)
 	// PR 2 の取得は失敗させる（経路を置かない）
 	dir, calls := writeFakeGH(t, routes)
@@ -159,14 +163,13 @@ func TestApprovalSummaryForCompletionResolvesHeads(t *testing.T) {
 			Other []struct {
 				ID, Kind, Summary string
 			} `json:"other_pending_operations"`
-			ReleaseHeld bool `json:"release_held"`
 		} `json:"approval"`
 	}
 	if err := json.Unmarshal([]byte(body), &doc); err != nil {
 		t.Fatal(err)
 	}
 	a := doc.Approval
-	if a.Kind != "completion" || a.DoneCriteria == nil || *a.DoneCriteria != "crit" || a.Plan != nil || !a.ReleaseHeld {
+	if a.Kind != "completion" || a.DoneCriteria == nil || *a.DoneCriteria != "crit" || a.Plan != nil {
 		t.Errorf("approval = %+v", a)
 	}
 	if len(a.Releases) != 3 {
@@ -272,28 +275,43 @@ func TestApprovePlan(t *testing.T) {
 	}
 }
 
-func TestApproveCompletionHoldsRelease(t *testing.T) {
+func TestApproveCompletionApprovesReleasesWithHead(t *testing.T) {
 	ws := initWorkspace(t)
 	approvalFixture(t, ws, "awaiting_completion_approval")
-	addOp(t, ws, "release", "rel", strp("v1"))
+	addOp(t, ws, "release", "PR1", strp("https://github.com/o/r/pull/1"))
+	addOp(t, ws, "release", "tag", strp("v1"))
+	declareRepoOR(t, ws)
+	dir, _ := writeFakeGH(t, ghRoutesPendingFor(1))
+	withGHOnPATH(t, dir)
 	port := approvalServer(t, ws)
 	v := currentVersion(t, port)
-	code, body := apiPost(t, port, approvePath, `{"version":`+strconv.Itoa(v)+`}`)
+	code, body := apiPost(t, port, approvePath, `{"version":`+strconv.Itoa(v)+`,"release_heads":{"OP-1":"abc1","OP-2":null}}`)
 	if code != 200 {
 		t.Fatalf("%d %s", code, body)
 	}
 	d := showApprovals(t, ws)
-	if len(d.Operations) != 1 || d.Operations[0].State != core.OperationStatePending {
-		t.Errorf("release must stay pending: %+v", d.Operations)
+	state := map[string]core.OperationState{}
+	for _, op := range d.Operations {
+		state[op.Summary] = op.State
 	}
-	last := d.Approvals[len(d.Approvals)-1]
-	if last.Kind != core.ApprovalKindCompletion || last.Channel != "ui" || last.Verification != "none" {
-		t.Errorf("approval = %+v", last)
+	// head の取れた release は同時に承認され、取れなかった release は未承認のまま残る。
+	if state["PR1"] != core.OperationStateApproved || state["tag"] != core.OperationStatePending {
+		t.Errorf("operations = %+v", d.Operations)
 	}
+	var completion, release int
 	for _, a := range d.Approvals {
-		if a.Kind == core.ApprovalKindRelease {
-			t.Errorf("release was approved: %+v", a)
+		switch a.Kind {
+		case core.ApprovalKindCompletion:
+			completion++
+			if a.Channel != "ui" || a.Verification != "none" {
+				t.Errorf("approval = %+v", a)
+			}
+		case core.ApprovalKindRelease:
+			release++
 		}
+	}
+	if completion != 1 || release != 1 {
+		t.Errorf("approvals = %+v", d.Approvals)
 	}
 }
 
@@ -510,5 +528,187 @@ func TestApprovalSummaryForCompletionShowsAnsweredChildQuestions(t *testing.T) {
 	want := `[{"answer":"JSON","basis":[{"locator":"節","path":"docs/a.md"}],"question":"どちらの形式か"}]`
 	if string(doc.Approval.Questions) != want {
 		t.Errorf("supervisor_questions = %s, want %s", doc.Approval.Questions, want)
+	}
+}
+
+// declareRepoOR は repos[].remote に o/r を持つ connectors.json を置く（CLI の approve と同じく、宣言に無い
+// リポジトリの release は同時に承認しない）。
+func declareRepoOR(t *testing.T, ws string) {
+	t.Helper()
+	const decl = `{"version": 1,
+  "connectors": [{"id": "harness", "form": "plugin", "permission_mode": "acceptEdits", "operations": [
+    {"id": "impl-op", "invocation": "/h:impl {issue_number}", "interactive": false, "child_may_decide": true, "artifacts": "pr"}]}],
+  "repos": [{"name": "r-repo", "remote": "o/r", "default_branch": "main", "connector": "harness"}]}`
+	if err := os.WriteFile(filepath.Join(ws, ".flywheel", "connectors.json"), []byte(decl), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type summaryRelease struct {
+	ID                     string  `json:"id"`
+	HeadSHA                *string `json:"head_sha"`
+	ApprovedWithCompletion bool    `json:"approved_with_completion"`
+	ExcludedReason         *string `json:"excluded_reason"`
+	ExcludedNote           *string `json:"excluded_note"`
+}
+
+func summaryReleases(t *testing.T, port int) (int, []summaryRelease, string) {
+	t.Helper()
+	code, body := apiGet(t, port, approvalPath)
+	if code != 200 {
+		t.Fatalf("summary: %d %s", code, body)
+	}
+	var doc struct {
+		Approval struct {
+			Version  int              `json:"version"`
+			Releases []summaryRelease `json:"releases"`
+			Heading  string           `json:"conditions_after_release_heading"`
+		} `json:"approval"`
+	}
+	if err := json.Unmarshal([]byte(body), &doc); err != nil {
+		t.Fatal(err)
+	}
+	return doc.Approval.Version, doc.Approval.Releases, doc.Approval.Heading
+}
+
+// approveBodyFrom は ① の要約が示した head をそのまま返す ② の本文。
+func approveBodyFrom(t *testing.T, version int, rs []summaryRelease) string {
+	t.Helper()
+	heads := map[string]*string{}
+	for _, r := range rs {
+		if r.ApprovedWithCompletion {
+			heads[r.ID] = r.HeadSHA
+		} else {
+			heads[r.ID] = nil // 同時に承認されないと示した release は null
+		}
+	}
+	b, err := json.Marshal(map[string]any{"version": version, "release_heads": heads})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// 画面の完了の承認は、CLI の approve と同じ判定（core.DecideCompletionReleases）で release を外す: 検証の head と
+// 異なり取り込みだけと確かめられない・承認を取り消した（merged_unapproved）・宣言に無いリポジトリの release は
+// 同時に承認せず未承認のまま残し、① の要約もその判定を示す。
+func TestApproveCompletionExcludesReleasesLikeTheCLI(t *testing.T) {
+	ws := initWorkspace(t)
+	approvalFixture(t, ws, "awaiting_completion_approval")
+	addOp(t, ws, "release", "ok", strp("https://github.com/o/r/pull/1"))
+	addOp(t, ws, "release", "moved", strp("https://github.com/o/r/pull/2"))
+	addOp(t, ws, "release", "revoked", strp("https://github.com/o/r/pull/3"))
+	addOp(t, ws, "release", "undeclared", strp("https://github.com/x/y/pull/4"))
+	declareRepoOR(t, ws)
+	// OP-2 は検証の head（old2）と今の head（abc2）が異なる。比較の API の経路は置かない（取り込みだけと確かめられない）。
+	runID := coretest.InsertRun(t, ws, coretest.InsertRunInput{
+		ChallengeID: 1, Kind: "delegate", ChallengeVersion: 1, SessionID: "22222222-2222-4222-8222-222222222222",
+		PID: 1, Host: "h", HeartbeatAt: "2026-10-02T00:00:00.000Z", StartedAt: "2026-10-02T00:00:00.000Z",
+		EndedAt: "2026-10-02T00:10:00.000Z", Result: "succeeded", MaxBudgetUSD: 5_000_000, BudgetBucket: "impl",
+	})
+	coretest.InsertRunArtifact(t, ws, runID, "pr", "https://github.com/o/r/pull/2", "open", "main")
+	coretest.SetRunArtifactVerifiedHead(t, ws, runID, "https://github.com/o/r/pull/2", "old2")
+	coretest.InsertOperationExecution(t, ws, 3, coretest.ExecutionAttempt{
+		StartedAt: "2026-10-22T00:00:00.000Z", EndedAt: "2026-10-22T00:00:01.000Z", Result: "merged_unapproved",
+	})
+	routes := ghRoutesPendingFor(1)
+	for k, v := range ghRoutesPendingFor(2) {
+		routes[k] = v
+	}
+	dir, _ := writeFakeGH(t, routes)
+	withGHOnPATH(t, dir)
+	port := approvalServer(t, ws)
+
+	v, rs, heading := summaryReleases(t, port)
+	want := map[string]string{"OP-1": "", "OP-2": "verified_head_mismatch", "OP-3": "merged_unapproved", "OP-4": "repo_not_declared"}
+	if len(rs) != len(want) {
+		t.Fatalf("releases = %+v", rs)
+	}
+	for _, r := range rs {
+		got := ""
+		if r.ExcludedReason != nil {
+			got = *r.ExcludedReason
+		}
+		if got != want[r.ID] || r.ApprovedWithCompletion != (got == "") || (got != "") != (r.ExcludedNote != nil) {
+			t.Errorf("release %s = %+v, want excluded_reason %q", r.ID, r, want[r.ID])
+		}
+	}
+	if heading != view.ConditionsAfterReleaseHeading(view.OutlookReleasing) {
+		t.Errorf("heading = %q", heading)
+	}
+	code, body := apiPost(t, port, approvePath, approveBodyFrom(t, v, rs))
+	if code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	d := showApprovals(t, ws)
+	for _, op := range d.Operations {
+		wantState := core.OperationStatePending
+		if op.ID == "OP-1" {
+			wantState = core.OperationStateApproved
+		}
+		if op.State != wantState {
+			t.Errorf("operation %s state = %s, want %s", op.ID, op.State, wantState)
+		}
+		if op.ID == "OP-1" && (op.ApprovedHead == nil || *op.ApprovedHead != "abc1") {
+			t.Errorf("OP-1 approved head = %v, want abc1 (the head shown in ①)", op.ApprovedHead)
+		}
+	}
+}
+
+// ② は、① で人が見た head（要求本文の release_heads）と押した時点の head が食い違えば、何も書かず 409 で拒む。
+func TestApproveCompletionRefusesWhenTheHeadChangedAfterTheSummary(t *testing.T) {
+	ws := initWorkspace(t)
+	approvalFixture(t, ws, "awaiting_completion_approval")
+	addOp(t, ws, "release", "PR1", strp("https://github.com/o/r/pull/1"))
+	declareRepoOR(t, ws)
+	dir, _ := writeFakeGH(t, ghRoutesPendingFor(1))
+	withGHOnPATH(t, dir)
+	port := approvalServer(t, ws)
+	v := currentVersion(t, port)
+	for name, b := range map[string]string{
+		"stale head":    `{"version":` + strconv.Itoa(v) + `,"release_heads":{"OP-1":"old1"}}`,
+		"missing heads": `{"version":` + strconv.Itoa(v) + `}`,
+		"unknown op":    `{"version":` + strconv.Itoa(v) + `,"release_heads":{"OP-1":"abc1","OP-9":"x"}}`,
+		// ① で「同時には承認されない」と示した（null）のに、② の判定では承認の対象になる（同じ head のまま判定が変わった）。
+		"decision changed": `{"version":` + strconv.Itoa(v) + `,"release_heads":{"OP-1":null}}`,
+	} {
+		if code, body := apiPost(t, port, approvePath, b); code != 409 || errCode(t, body) != "conflict" {
+			t.Errorf("%s: %d %s", name, code, body)
+		}
+	}
+	d := showApprovals(t, ws)
+	if d.Status != core.StatusAwaitingCompletionApproval || len(d.Approvals) != 0 || d.Operations[0].State != core.OperationStatePending {
+		t.Errorf("refused approval must write nothing: %+v", d)
+	}
+}
+
+// 宣言の chat_approvable_operations が release を含まないワークスペースでは、画面の完了の承認は release を
+// 承認せず（本番反映の保留つき）、① の要約も全部を ui_not_approvable で外して示す。
+func TestApproveCompletionHoldsReleasesWhenNotChatApprovable(t *testing.T) {
+	ws := initWorkspace(t)
+	approvalFixture(t, ws, "awaiting_completion_approval")
+	addOp(t, ws, "release", "PR1", strp("https://github.com/o/r/pull/1"))
+	declareRepoOR(t, ws)
+	if err := os.WriteFile(filepath.Join(ws, ".flywheel", "agent.json"), []byte(`{"chat_approvable_operations": []}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir, _ := writeFakeGH(t, ghRoutesPendingFor(1))
+	withGHOnPATH(t, dir)
+	port := approvalServer(t, ws)
+	v, rs, _ := summaryReleases(t, port)
+	if len(rs) != 1 || rs[0].ApprovedWithCompletion || rs[0].ExcludedReason == nil || *rs[0].ExcludedReason != "ui_not_approvable" {
+		t.Fatalf("releases = %+v", rs)
+	}
+	if code, body := apiPost(t, port, approvePath, approveBodyFrom(t, v, rs)); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	d := showApprovals(t, ws)
+	if d.Status != core.StatusDone || d.Operations[0].State != core.OperationStatePending {
+		t.Errorf("status = %s operations = %+v, want done with the release pending", d.Status, d.Operations)
+	}
+	for _, a := range d.Approvals {
+		if a.Kind == core.ApprovalKindRelease {
+			t.Errorf("no release approval expected: %+v", a)
+		}
 	}
 }

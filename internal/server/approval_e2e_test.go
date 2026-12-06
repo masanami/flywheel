@@ -43,7 +43,7 @@ func TestE2EApprovalWithRealBinary(t *testing.T) {
 	}
 
 	code, body := do("GET", base+"/approval", "", false)
-	if code != 200 || !strings.Contains(body, `"release_held":true`) || !strings.Contains(body, `"head_sha":null`) {
+	if code != 200 || strings.Contains(body, "release_held") || !strings.Contains(body, `"head_sha":null`) {
 		t.Fatalf("summary: %d %s", code, body)
 	}
 	var sum struct {
@@ -86,7 +86,7 @@ func TestE2EApprovalWithRealBinary(t *testing.T) {
 		t.Errorf("approvals = %+v", d.Approvals)
 	}
 	if len(d.Operations) != 1 || d.Operations[0].State != "pending" {
-		t.Errorf("release must stay held: %+v", d.Operations)
+		t.Errorf("a release without a PR head must stay pending: %+v", d.Operations)
 	}
 	if code, b := do("POST", base+"/approve", `{"version":99}`, true); code != 409 {
 		t.Errorf("after approval = %d %s", code, b)

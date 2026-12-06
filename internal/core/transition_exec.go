@@ -220,6 +220,17 @@ func (s *Store) transitionGateInTx(ctx context.Context, tx *sql.Tx, p runTransit
 		if err := s.chatGate(ctx, tx, p.att, act, ""); err != nil {
 			return nil, Transition{}, err
 		}
+		// 経路 ui の保留を外した完了の承認（release を同時に承認する）は、経路 chat と同じく宣言の
+		// chat_approvable_operations が release を含むときだけ受ける（含まなければ画面は保留つきで承認する）。
+		if p.channel == ChannelUI && act == actionApproveCompletion {
+			ok, err := UIReleaseApprovable(s.workspace)
+			if err != nil {
+				return nil, Transition{}, err
+			}
+			if !ok {
+				return nil, Transition{}, ErrVerificationRejected
+			}
+		}
 	}
 
 	return current, tr, nil
