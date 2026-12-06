@@ -1774,7 +1774,7 @@ func reviewContentRefs(arts []ContractArtifact) (ref string, n int) {
 // afterContractSucceeded は succeeded を読んだときの記録（保留の間に読んだ印と成果物の取り込み）。
 func (s *Store) afterContractSucceeded(ctx context.Context, tx *sql.Tx, c contractCall, st *ContractStatus, report *ContractRunReport) error {
 	if c.ReleaseStage {
-		return nil // main マージの段が読んだ成果物は、課題の成果物の記録へ取り込まない（完了の検証が読む直前の委譲の実行の成果物を変えない）
+		return nil // 反映の段が読んだ成果物は、課題の成果物の記録へ取り込まない（完了の検証が読む直前の委譲の実行の成果物を変えない）
 	}
 	// 課題が保留（awaiting_human）の間に succeeded を読んだ印。答えの後の周で、start も resume も呼ばずに検証中へ進める。
 	// 統合先を使う課題には付けない（SubmitHeldContractSuccesses が扱わず、印が残ると実行中と数え続けて止まるため。終わった実行のタスクは委譲の段が委譲し直す）。

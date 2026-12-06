@@ -282,7 +282,7 @@ func (s *Store) releaseContractCommand(ctx context.Context, opts ReleaseExecOpti
 	fill.Source = run.binding
 	fill.EmptySource = startTakesTaskFile(connector)
 	if run.row.Kind == contractRunKindReflect {
-		fill.Source, fill.EmptySource = nil, true // main マージの依頼の取り込み元の差し込みは空の文字列
+		fill.Source, fill.EmptySource = nil, true // 反映の依頼の取り込み元の差し込みは空の文字列
 	}
 	fill.RunID = run.row.ExternalRunID
 	command, err := s.contractCommandArgs(connector, cmd, fill)

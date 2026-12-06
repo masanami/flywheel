@@ -205,9 +205,9 @@ func TestCheckPromptSizes_ExactLimitPasses_OneByteOverFails(t *testing.T) {
 	limits := map[string]int{
 		"j1.md":   4941,
 		"j10.md":  6144,
-		"j2.md":   21504,
+		"j2.md":   21495,
 		"j3.md":   8192,
-		"j5.md":   16303,
+		"j5.md":   16271,
 		"j6.md":   6144,
 		"j8.md":   8192,
 		"sv.md":   7168,
@@ -621,7 +621,7 @@ func TestInstructions_J5DescribesTheTwoConditionCategories(t *testing.T) {
 		"- 人の操作の後でしか満たせない:",
 		"判断の 3 つは、区分を付けた条件を除いた残りの条件で選ぶ",
 		"区分は、いま確かめられる条件には付けない",
-		"保留の記録で人がその条件に答えている（済ませた・main マージの後に行う等）ときは、回答に従い、同じ区分を付け直さない",
+		"保留の記録で人がその条件に答えている（済ませた・マージの後に行う等）ときは、回答に従い、同じ区分を付け直さない",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Instructions(J5) lacks %q", want)
