@@ -283,6 +283,8 @@ type ChallengeDetail struct {
 	IntegrationRef *string
 	// Followups は課題にぶら下がるフォローアップ（状態を問わず全部。ID の昇順）。無ければ空のスライス（nil でない）。
 	Followups []Followup
+	// Goals は課題に付いた目標（目標の番号の昇順。取り下げた目標も含む。無ければ空のスライス。nil でない）。
+	Goals []Goal
 	// ConflictFixes は通したコンフリクトの解消（古い順。無ければ空のスライス。nil でない）。作業ログの conflict_fix_passed から読む。
 	ConflictFixes []ConflictFixPassed
 	// SupervisorActions は課題の対処の記録（古い順。無ければ空のスライス。nil でない）。
@@ -1131,6 +1133,9 @@ func (s *Store) getChallenge(ctx context.Context, id string, reap bool) (*Challe
 			return err
 		}
 		if detail.Followups, err = listFollowups(ctx, tx, FollowupFilter{ChallengeID: id}); err != nil {
+			return err
+		}
+		if detail.Goals, err = loadChallengeGoals(ctx, tx, cid); err != nil {
 			return err
 		}
 		var followupOf, impLayer, impTarget sql.NullString

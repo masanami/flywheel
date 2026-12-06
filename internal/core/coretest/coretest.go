@@ -1205,6 +1205,8 @@ func FillAllTables(t *testing.T, workspace string) {
 			  VALUES ('g1 "quoted"', '2027-03-31', 'active', NULL, ?, ?, NULL)`, []any{at, at}},
 			{`INSERT INTO goal (statement, due_date, status, withdraw_reason, created_at, updated_at, withdrawn_at)
 			  VALUES ('g2', NULL, 'withdrawn', '要らない', ?, ?, ?)`, []any{at, at, at}},
+			{`INSERT INTO challenge_goal (challenge_id, goal_id, created_at) VALUES (1, 1, ?)`, []any{at}},
+			{`INSERT INTO challenge_goal (challenge_id, goal_id, created_at) VALUES (1, 2, ?)`, []any{at}},
 			{`INSERT INTO chat_session (engine_session, engine_started, started_at, closed_at) VALUES ('11111111-1111-4111-8111-111111111111', 1, ?, ?)`, []any{at, at}},
 			{`INSERT INTO chat_session (engine_session, engine_started, started_at, closed_at) VALUES ('22222222-2222-4222-8222-222222222222', 0, ?, NULL)`, []any{at}},
 			{`INSERT INTO chat_message (session_id, role, body, state, cost_usd, viewing_challenge_id, viewing_task_id, viewing_title, activity, created_at, ended_at)

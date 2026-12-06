@@ -283,6 +283,28 @@ var worklogCases = []worklogCase{
 		},
 	},
 	{
+		name: "goal link", command: "goal link",
+		setup: func(t *testing.T, ws string) []string {
+			runJSON(t, ws, "goal", "add", "--statement", "目標", "--relayed", "--session", "s", "--quote", "q")
+			return []string{"goal", "link", createForCase(t, ws), "G-1"}
+		},
+		want: func(string) []wantActivity {
+			return []wantActivity{{"challenge", "C-1", "goal_attach", nil, map[string]any{"goal_id": "G-1"}}}
+		},
+	},
+	{
+		name: "goal unlink", command: "goal unlink",
+		setup: func(t *testing.T, ws string) []string {
+			runJSON(t, ws, "goal", "add", "--statement", "目標", "--relayed", "--session", "s", "--quote", "q")
+			id := createForCase(t, ws)
+			runJSON(t, ws, "goal", "link", id, "G-1", "--relayed", "--session", "s", "--quote", "q")
+			return []string{"goal", "unlink", id, "G-1"}
+		},
+		want: func(string) []wantActivity {
+			return []wantActivity{{"challenge", "C-1", "goal_detach", nil, map[string]any{"goal_id": "G-1"}}}
+		},
+	},
+	{
 		name: "dep add", command: "dep add",
 		setup: func(t *testing.T, ws string) []string {
 			id := createForCase(t, ws)
