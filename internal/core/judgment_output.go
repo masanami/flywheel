@@ -174,7 +174,7 @@ var QuestionKindValues = []QuestionKind{
 // 文字としては同じ）。
 //
 // J1 の出力が持つ優先度（`priority`。§IF / API「J1 | {"verdict": …,
-// "priority": "P0|P1|P2"|null, …}」）も判断点の出力スキーマの閉集合の値の
+// "priority": "P0|P1|P2|P3|P4"|null, …}」）も判断点の出力スキーマの閉集合の値の
 // 1つであり、ここに含める（既存の Priority 型〈enums.go〉を再利用する。
 // self-review 指摘: 当初 J1 の優先度がここから漏れており、指示文に
 // P0/P1/P2 が現れても禁止語のテストが検出できなかった＝AC「指示文に判断点の

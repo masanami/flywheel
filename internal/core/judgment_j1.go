@@ -54,7 +54,7 @@ type j1ValidatedOutput struct {
 
 // j1OutputSchema は J1 の `--json-schema` に渡すスキーマを返す（§IF / API
 // 「判断点の出力」の J1 の行から機械的に組み立てる。閉集合の値は
-// core.J1VerdictValues・core.Priority の3値・core.JudgmentSizeValues の
+// core.J1VerdictValues・core.acceptedPriorityValues・core.JudgmentSizeValues の
 // 定義を直接参照し、手で書き写さない）。
 func j1OutputSchema() []byte {
 	verdicts := make([]string, 0, len(J1VerdictValues))
