@@ -315,3 +315,7 @@ body.v3-hide-notes .v3-note { display: none; }
 .v3-group > h3.v8-h .v8-h-label { display: inline-flex; min-width: 0; margin: 0; padding: 0; border-radius: 0; background: none; font-size: inherit; text-align: left; }
 .v3-group > h3.v8-h .v8-count { display: inline-flex; min-width: 18px; margin: 0 0 0 3px; padding: 0 5px; border-radius: 999px; background: var(--board-muted-fg); color: #fff; font-size: 11px; }
 .v3-group > h3.v8-h .v4-help > span { display: block; min-width: 0; margin: 0; padding: 6px 10px; border-radius: 6px; background: var(--board-card-bg); font-size: 12px; text-align: left; }
+/* 対話の欄をたたむ: 見出しの左端の » */
+.chat-header .v8-fold { border: 0; background: none; padding: 0 6px 0 0; font-size: 16px; line-height: 1; color: var(--board-muted-fg, #666); cursor: pointer; }
+.chat-header .v8-fold:hover { color: inherit; }
+.chat-header h2 { margin-right: auto; }
