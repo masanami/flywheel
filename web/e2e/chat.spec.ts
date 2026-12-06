@@ -357,7 +357,7 @@ test("#1460: 境界で幅を調整し、折りたたみ・再読み込み・狭�
   ).toBeLessThanOrEqual(700);
 });
 
-test("#1460: 入力欄は改行で伸び、長文は欄内スクロール、Shift+Enter で送信", async ({
+test("#1460: 入力欄は改行で伸び、長文は欄内スクロール、Ctrl/Cmd+Enter で送信（Enter・Shift+Enter は送らない）", async ({
   page,
 }) => {
   await page.goto("/");
@@ -381,7 +381,14 @@ test("#1460: 入力欄は改行で伸び、長文は欄内スクロール、Shif
   await input.fill("一行目\n二行目");
   // 読み込み中はショートカットでも送信しない。送信可能になってから操作する。
   await expect(panel.getByRole("button", { name: "送る" })).toBeEnabled();
+  await input.press("Enter");
   await input.press("Shift+Enter");
+  // 改行として入るだけで送られない（送信は非同期なので少し待ってから確かめる）。
+  await expect(input).toHaveValue("一行目\n二行目\n\n");
+  await page.waitForTimeout(500);
+  await expect(panel.getByTestId("chat-message-owner")).toHaveCount(0);
+  await input.fill("一行目\n二行目");
+  await input.press("ControlOrMeta+Enter");
   await expect(panel.getByTestId("chat-message-owner")).toHaveText(
     "一行目 二行目",
   );
