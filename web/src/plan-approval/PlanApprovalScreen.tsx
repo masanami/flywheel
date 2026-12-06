@@ -1,11 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { api } from "../api/client.ts";
-import { ApiError, isNotAwaitingError } from "../api/error.ts";
-import type {
-  ApprovalSummary,
-  PlanTopic,
-  ReleaseOnlyStart,
-} from "../api/types.gen.ts";
+import { isNotAwaitingError } from "../api/error.ts";
+import type { ApprovalSummary, ReleaseOnlyStart } from "../api/types.gen.ts";
 import { APPROVAL_REJECT_NOTE, guidesForContext } from "../guidance.ts";
 import {
   BUTTON_LABELS,
@@ -13,7 +9,6 @@ import {
   LOADING_TEXT,
   PLAN_TASK_FLOWS_HEADING,
   PLAN_TASK_FLOW_REASON_LABEL,
-  RELOAD_TEXT,
   TASK_FLOW_LABEL,
   label,
 } from "../labels.ts";
@@ -21,10 +16,16 @@ import type { LiveState } from "../live/useLive.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
 import { ClampedText } from "../parts/ClampedText.tsx";
 import { FigureView } from "../parts/FigureView.tsx";
-import { PlanQuestionView } from "../parts/PlanQuestionView.tsx";
+import { PlanTopicView } from "../parts/PlanTopicView.tsx";
 import { SpecAnswerList } from "../parts/SpecAnswers.tsx";
 import { SpecDocument } from "../parts/SpecDocument.tsx";
 import { IssuesAnswerView, IssuesView } from "../parts/StagesDetail.tsx";
+import {
+  CONFLICT_TEXT,
+  PLAN_UPDATED_TEXT,
+  usePlanApprove,
+  usePlanUpdated,
+} from "../parts/usePlanApprove.ts";
 import { CycleStartButton } from "../shell/CycleStartButton.tsx";
 import { CycleStartLine } from "../shell/CycleStartLine.tsx";
 import { ReleaseOnlyLine } from "../shell/ReleaseOnlyLine.tsx";
@@ -36,10 +37,7 @@ import { usd } from "../usd.ts";
 export const NOT_AWAITING_PLAN_TEXT =
   "この課題は、計画の承認待ちではありません。";
 export const APPROVED_TEXT = "承認しました。";
-export const CONFLICT_TEXT =
-  "計画が変わりました。最新の計画を読み直しました。内容を確かめて、もう一度承認してください。";
-export const PLAN_UPDATED_TEXT =
-  "計画が更新されました。内容を確かめてから承認してください。";
+export { CONFLICT_TEXT, PLAN_UPDATED_TEXT };
 export const RECOMMEND_OK_TEXT = "推奨のままでよければ、そのまま承認できます。";
 export const NO_QUESTIONS_TEXT = "問いはありません。";
 export const BUDGET_UNSET_TEXT = "未設定";
@@ -70,19 +68,12 @@ export function PlanApprovalScreen({
     cycle: string;
     releaseOnly?: ReleaseOnlyStart | null;
   } | null>(null);
-  // 開いている間に、読み直しで計画の版が変わったら知らせる。直前に表示していた版（seen）と、読み直した版を比べる。
-  // 中身の入れ替えそのものは useScreenData が行い、承認の口へ送る版は表示している応答の版のまま。
-  // 知らせは、承認を押すか、画面を開き直す（この部品が作り直される）まで出したままにする。
-  const [seen, setSeen] = useState<number | null>(null);
-  const [updated, setUpdated] = useState(false);
+  // 開いている間に、読み直しで計画の版が変わったら知らせる（承認の口へ送る版は表示している応答の版のまま）。
   const shownVersion =
     result.state === "ready" && result.data.approval.kind === "plan"
       ? result.data.approval.version
       : null;
-  if (shownVersion !== null && shownVersion !== seen) {
-    setSeen(shownVersion);
-    if (seen !== null) setUpdated(true);
-  }
+  const { updated, clear: clearUpdated } = usePlanUpdated(shownVersion);
   const challengeHref = hrefOf({
     kind: "challenge",
     name: agentName,
@@ -118,7 +109,7 @@ export function PlanApprovalScreen({
       workspacePath={workspacePath}
       challengeHref={challengeHref}
       updated={updated}
-      onApproveStart={() => setUpdated(false)}
+      onApproveStart={clearUpdated}
       onApproved={(title, cycle, releaseOnly) =>
         setApproved({ title, cycle, releaseOnly })
       }
@@ -215,50 +206,15 @@ function PlanView({
 }) {
   const plan = summary.plan;
   const { expected, non_goals, figure } = summary.stages;
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-  // 押した結果が「終わりの状態」だったとき、承認待ちでない旨の案内に切り替える。
-  const [gone, setGone] = useState(false);
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
-
-  // 見せた中身と同じ応答の版を送る。自動の再送はしない。
-  const approve = async () => {
-    setBusy(true);
-    setNotice(null);
-    onApproveStart();
-    try {
-      const res = await api.approve(agentName, id, summary.version);
-      // 承認が通った後は、要約の読み直しが先に着いてこの部品が外れていても、承認した旨を出す（親が持つ）。
-      onApproved(
-        summary.title,
-        res.cycle?.reason ?? "unavailable",
-        res.cycle?.release_only,
-      );
-    } catch (e) {
-      if (!alive.current) return;
-      if (isNotAwaitingError(e)) {
-        setGone(true);
-      } else if (e instanceof ApiError && e.code === "conflict") {
-        setNotice(CONFLICT_TEXT);
-        reload();
-      } else if (
-        e instanceof ApiError &&
-        (e.status === 403 || e.code === "forbidden_origin")
-      ) {
-        setNotice(RELOAD_TEXT);
-      } else {
-        setNotice(e instanceof Error ? e.message : String(e));
-      }
-    } finally {
-      if (alive.current) setBusy(false);
-    }
-  };
+  const { busy, notice, gone, approve } = usePlanApprove({
+    agentName,
+    id,
+    title: summary.title,
+    version: summary.version,
+    reload,
+    onApproveStart,
+    onApproved,
+  });
 
   if (gone) return <NotAwaiting href={challengeHref} />;
 
@@ -450,7 +406,7 @@ function PlanView({
           >
             <h3>問いと推奨</h3>
             {plan?.topics.map((t, i) => (
-              <TopicView key={`${i}:${t.title}`} topic={t} />
+              <PlanTopicView key={`${i}:${t.title}`} topic={t} />
             ))}
             {questionCount === 0 ? (
               <p>{NO_QUESTIONS_TEXT}</p>
@@ -498,17 +454,5 @@ function PlanView({
         <p className="approval-control-question">{APPROVAL_REJECT_NOTE}</p>
       </div>
     </section>
-  );
-}
-
-function TopicView({ topic }: { topic: PlanTopic }) {
-  return (
-    <article className="plan-topic" data-testid="plan-topic">
-      <h4>{topic.title}</h4>
-      <Markdown text={topic.decision} />
-      {topic.questions.map((q) => (
-        <PlanQuestionView key={q.number} q={q} />
-      ))}
-    </article>
   );
 }

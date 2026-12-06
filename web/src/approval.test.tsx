@@ -1,4 +1,12 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "./App.tsx";
 import type { ApprovalSummary } from "./api/types.gen.ts";
@@ -202,8 +210,46 @@ it("AC-207: approve_plan を持つ課題の詳細には、承認のボタンで�
   expect(
     within(m).queryByRole("button", { name: /承認/, hidden: true }),
   ).toBeNull();
-  // 詳細を開いただけでは承認の要約を読まない（読むのは承認の画面）
+  // 詳細を開いただけでは承認の要約を読まない（読むのは、部品を開いたとき）
   expect(requests.some((r) => r.url === APPROVAL)).toBe(false);
+});
+
+it("課題の詳細の頭でも、計画の部品を開くと同じ承認ができる（版つきで承認の口を 1 回呼ぶ）", async () => {
+  const { requests } = setup("awaiting_plan_approval", ["approve_plan"], {
+    [APPROVAL]: summary({
+      kind: "plan",
+      version: 9,
+      plan: {
+        body: "本文",
+        summary: "方針",
+        budget_usd: 1,
+        budget_limit_usd: 2,
+        budget_limit_reason: null,
+        uses_integration: null,
+        issue_repo: null,
+        tasks: [],
+        topics: [],
+        version: 9,
+      },
+    } as unknown as Partial<ApprovalSummary>),
+    "POST /api/v1/workspaces/alpha/challenges/C-1/approve": {
+      cycle: { reason: "started", started: true },
+    },
+  });
+  const m = await open();
+  fireEvent.click(
+    await within(m).findByRole("button", {
+      name: "計画を開いて確かめる",
+      hidden: true,
+    }),
+  );
+  fireEvent.click(
+    await within(m).findByRole("button", { name: "承認", hidden: true }),
+  );
+  await waitFor(() =>
+    expect(requests.filter((r) => r.method === "POST")).toHaveLength(1),
+  );
+  expect(requests.find((r) => r.method === "POST")?.body).toBe('{"version":9}');
 });
 
 const guideText = async (m: HTMLElement) =>

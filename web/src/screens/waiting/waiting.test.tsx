@@ -1,5 +1,12 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../../App.tsx";
 import {
   FakeEventSource,
@@ -8,7 +15,17 @@ import {
   installFakes,
 } from "../../testing/fakes.ts";
 
-afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => {
+  const m = document.createElement("meta");
+  m.name = "flywheel-csrf";
+  m.content = "tok";
+  document.head.append(m);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  for (const m of document.head.querySelectorAll("meta[name=flywheel-csrf]"))
+    m.remove();
+});
 
 const answer = { id: "C-1", title: "回答待ちの課題", status: "awaiting_human" };
 const plan = {
@@ -305,7 +322,10 @@ it("同じ種類の API 順を維持し、食い違いは課題単位、予算�
   expect(screen.getByRole("region", { name: /AI が対応中/ })).toHaveTextContent(
     "0 件",
   );
-  const buttons = within(rows).getAllByRole("button");
+  // 行を開く「開く」のボタンは計画の承認の行にだけ付く（ここでは 2 行）。片付けの行のボタンは 2 つ。
+  const buttons = within(rows)
+    .getAllByRole("button")
+    .filter((b) => b.textContent !== "開く");
   expect(buttons).toHaveLength(2);
   fireEvent.click(buttons[0] as HTMLButtonElement);
   // 片付けの行のボタンは対話の欄を開くだけで、クリックのイベントを書き出し文として渡さない。
@@ -315,7 +335,134 @@ it("同じ種類の API 順を維持し、食い違いは課題単位、予算�
   expect(requests.filter((r) => r.method === "POST")).toEqual([]);
 });
 
-it("計画の承認待ちのうち出どころが issue のものは「提案」で「採用」を出し、それ以外は「計画の承認」のまま", async () => {
+const approvalSummary = (version: number) => ({
+  approval: {
+    kind: "plan",
+    challenge_id: "C-2",
+    title: "計画の課題",
+    version,
+    spec_path: null,
+    spec_draft_answers: [],
+    stages: {
+      actual: null,
+      expected: null,
+      figure: null,
+      issues: null,
+      issues_answer: null,
+      non_goals: null,
+    },
+    plan: {
+      body: "本文",
+      summary: "計画の要旨の文",
+      budget_usd: 30,
+      budget_limit_usd: 45,
+      budget_limit_reason: null,
+      uses_integration: null,
+      issue_repo: null,
+      tasks: [],
+      version,
+      topics: [
+        {
+          title: "論点の題",
+          decision: "決めたこと",
+          questions: [
+            {
+              number: 1,
+              question: "どちらにしますか。",
+              recommended: 2,
+              options: [
+                { label: "案A", example: null },
+                { label: "案B", example: null },
+              ],
+              answer: null,
+            },
+          ],
+        },
+      ],
+    },
+  },
+});
+const APPROVAL = "/api/v1/workspaces/alpha/challenges/C-2/approval";
+const APPROVE = "POST /api/v1/workspaces/alpha/challenges/C-2/approve";
+
+const openRow = async (name: string) => {
+  const rows = within(screen.getByTestId("waiting-rows")).getAllByRole(
+    "listitem",
+  );
+  const row = rows.find((r) => r.textContent?.includes(name)) as HTMLElement;
+  fireEvent.click(within(row).getByRole("button", { name: "開く" }));
+  return row;
+};
+
+it("計画の承認の行を開くと要旨・費用の上限・決めてほしいこと（推奨つき）が出て、「承認」で版つきの承認が記録される。提案の行は「採用」の語で出る", async () => {
+  const nh = fleet([
+    { ...plan, id: "C-2", source: "chat" },
+    { ...plan, id: "C-3", title: "取り込んだ提案", source: "issue" },
+  ]);
+  window.location.hash = "#/a/alpha/waiting";
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    [APPROVAL]: approvalSummary(5),
+    [APPROVE]: { cycle: { reason: "started", started: true } },
+    "/api/v1/workspaces/alpha/challenges/C-3/approval": {
+      approval: {
+        ...approvalSummary(2).approval,
+        challenge_id: "C-3",
+        title: "取り込んだ提案",
+      },
+    },
+    "POST /api/v1/workspaces/alpha/challenges/C-3/approve": {
+      cycle: { reason: "started", started: true },
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const rows = within(screen.getByTestId("waiting-rows")).getAllByRole(
+    "listitem",
+  );
+  // 開くまでは中身を読まず、ボタンも無い
+  expect(requests.some((r) => r.url === APPROVAL)).toBe(false);
+  expect(screen.queryByRole("button", { name: "承認" })).toBeNull();
+  const plan2 = await openRow("計画の課題");
+  const panel = await within(plan2).findByTestId("plan-panel");
+  expect(panel).toHaveTextContent("計画の要旨の文");
+  expect(panel).toHaveTextContent("費用の上限 45 USD");
+  expect(panel).toHaveTextContent("決めてほしいこと");
+  expect(panel).toHaveTextContent("案B 推奨");
+  expect(
+    within(panel).getByRole("button", { name: "承認" }),
+  ).toBeInTheDocument();
+  expect(within(panel).queryByRole("button", { name: "採用" })).toBeNull();
+  // 計画の論点への答えは画面から受けられないので、対話の欄へつなぐ
+  fireEvent.click(
+    within(panel).getByRole("button", { name: "対話の欄で答える" }),
+  );
+  expect(
+    screen.getByRole("textbox", { name: "オーケストレーターへの文" }),
+  ).toBeInTheDocument();
+  fireEvent.click(within(panel).getByRole("button", { name: "承認" }));
+  await screen.findByTestId("waiting-done");
+  expect(screen.getByTestId("waiting-done")).toHaveTextContent(
+    "「計画の課題」を承認しました。",
+  );
+  const post = requests.find((r) => r.url.endsWith("C-2/approve"));
+  expect(post?.method).toBe("POST");
+  expect(post?.body).toBe('{"version":5}');
+
+  const proposal = await openRow("取り込んだ提案");
+  const p = await within(proposal).findByTestId("plan-panel");
+  expect(within(p).queryByRole("button", { name: "承認" })).toBeNull();
+  fireEvent.click(within(p).getByRole("button", { name: "採用" }));
+  await screen.findByText(/「取り込んだ提案」を採用しました。/);
+  expect(requests.find((r) => r.url.endsWith("C-3/approve"))?.body).toBe(
+    '{"version":2}',
+  );
+  // 承認の口が返したサイクルの結果も出る
+  expect(screen.getByTestId("waiting-done")).toBeInTheDocument();
+});
+
+it("提案の行の種類の語は「提案」、それ以外の計画の承認は「計画の承認」のまま", async () => {
   const nh = fleet([
     { ...plan, id: "C-2", source: "issue" },
     { ...plan, id: "C-3", title: "対話で頼んだ計画", source: "chat" },
@@ -333,8 +480,173 @@ it("計画の承認待ちのうち出どころが issue のものは「提案」
   expect(
     rows.map((r) => r.querySelector(".waiting-kind")?.textContent),
   ).toEqual(["提案", "計画の承認"]);
+});
+
+it("承認の版が変わっていたら承認せずに知らせ、読み直した計画を出す", async () => {
+  const nh = fleet([{ ...plan, id: "C-2", source: "chat" }]);
+  window.location.hash = "#/a/alpha/waiting";
+  let version = 5;
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    [APPROVAL]: () => new Response(JSON.stringify(approvalSummary(version))),
+    [APPROVE]: () => {
+      version = 6;
+      return new Response(
+        JSON.stringify({ error: { code: "conflict", message: "版が違う" } }),
+        { status: 409 },
+      );
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("計画の課題");
+  fireEvent.click(await within(row).findByRole("button", { name: "承認" }));
+  await within(row).findByText(/計画が変わりました/);
+  expect(screen.queryByTestId("waiting-done")).toBeNull();
+  expect(requests.filter((r) => r.method === "POST")).toHaveLength(1);
+  // 読み直した版 6 の要約を読み、次の承認はその版で送られる
+  expect(requests.filter((r) => r.url === APPROVAL).length).toBeGreaterThan(1);
+  fireEvent.click(within(row).getByRole("button", { name: "承認" }));
+  await waitFor(() =>
+    expect(requests.filter((r) => r.method === "POST").at(-1)?.body).toBe(
+      '{"version":6}',
+    ),
+  );
+});
+
+const q = (hold: string, over: Record<string, unknown> = {}) => ({
+  ...question,
+  hold_id: hold,
+  question: `問い ${hold}`,
+  check: `chk-${hold}`,
+  options: [
+    { id: "a", label: "案A", description: "", button: true },
+    { id: "b", label: "案B", description: "", button: false },
+  ],
+  from_status: "awaiting_human",
+  run_id: null,
+  scope: "challenge",
+  supervisor_findings: null,
+  supervisor_recommendation: null,
+  title: "t",
+  ...over,
+});
+
+it("問いの行を開くと、ボタンで選べる選択肢だけがボタンになり、答えても残りの問いが行に出て、全部答えたときだけ消える", async () => {
+  let qs = [q("H-1"), q("H-2")];
+  let nh = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    "/api/v1/questions": () =>
+      new Response(
+        JSON.stringify({ questions: qs, unreadable_workspaces: [] }),
+      ),
+    "POST /api/v1/workspaces/alpha/challenges/C-1/holds/H-1/answer": () => {
+      qs = qs.filter((x) => x.hold_id !== "H-1");
+      return new Response(
+        JSON.stringify({ cycle: { started: false }, hold: {} }),
+      );
+    },
+    "POST /api/v1/workspaces/alpha/challenges/C-1/holds/H-2/answer": () => {
+      qs = [];
+      nh = fleet([]);
+      return new Response(
+        JSON.stringify({ cycle: { started: false }, hold: {} }),
+      );
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  // ボタンで選べる選択肢だけがボタン。選べない選択肢には「対話で伝えてください」
+  expect(within(row).getAllByTestId("hold-option-button")).toHaveLength(2);
+  expect(within(row).getAllByTestId("hold-option-conversation")).toHaveLength(
+    2,
+  );
+  fireEvent.click(
+    within(row).getAllByRole("button", { name: "案A" })[0] as HTMLElement,
+  );
+  fireEvent.click(await within(row).findByTestId("hold-confirm-send"));
+  await screen.findByTestId("waiting-done");
+  expect(requests.find((r) => r.url.endsWith("H-1/answer"))?.body).toBe(
+    '{"option":"a","check":"chk-H-1"}',
+  );
+  // 残りの問いは行に出続ける
+  await waitFor(() =>
+    expect(within(row).getAllByTestId("hold-option-button")).toHaveLength(1),
+  );
+  expect(within(row).queryByText("問い H-1")).toBeNull();
+  expect(screen.getByTestId("waiting-rows")).toContainElement(row);
+  fireEvent.click(within(row).getByRole("button", { name: "案A" }));
+  fireEvent.click(await within(row).findByTestId("hold-confirm-send"));
+  await waitFor(() =>
+    expect(requests.some((r) => r.url.endsWith("H-2/answer"))).toBe(true),
+  );
+  // 全部答え終わって次の読み直しが来たときだけ、行が消える
+  await act(async () =>
+    FakeEventSource.latest.send({
+      type: "workspace_changed",
+      workspace: "alpha",
+    }),
+  );
+  await waitFor(() => expect(screen.queryByTestId("waiting-rows")).toBeNull());
+  expect(screen.getByTestId("waiting-done")).toHaveTextContent("で答えました");
+});
+
+it("照合が古くて回答が 409 のときは記録せず、読み直しを促す", async () => {
+  const nh = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    "/api/v1/questions": { questions: [q("H-1")], unreadable_workspaces: [] },
+    "POST /api/v1/workspaces/alpha/challenges/C-1/holds/H-1/answer": () =>
+      new Response(
+        JSON.stringify({ error: { code: "hold_changed", message: "x" } }),
+        {
+          status: 409,
+        },
+      ),
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  fireEvent.click(within(row).getByRole("button", { name: "案A" }));
+  fireEvent.click(await within(row).findByTestId("hold-confirm-send"));
+  await within(row).findByTestId("hold-changed");
+  expect(screen.queryByTestId("waiting-done")).toBeNull();
+});
+
+it("ボタンで選べる選択肢が無い問いには、ボタンの代わりに「対話の欄で答える」が出て、押すと入力欄へ移る", async () => {
+  const nh = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    "/api/v1/questions": {
+      questions: [
+        q("H-1", { options: [], check: "" }),
+        q("H-2", {
+          options: [{ id: "b", label: "案B", description: "", button: false }],
+        }),
+      ],
+      unreadable_workspaces: [],
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  expect(within(row).queryByTestId("hold-option-button")).toBeNull();
+  const chatButtons = within(row).getAllByRole("button", {
+    name: "対話の欄で答える",
+  });
+  expect(chatButtons).toHaveLength(2);
+  fireEvent.click(chatButtons[0] as HTMLElement);
   expect(
-    within(rows[0] as HTMLElement).getByRole("link", { name: "採用" }),
-  ).toHaveAttribute("href", "#/a/alpha/challenges/C-2/approve-plan");
-  expect(within(rows[1] as HTMLElement).queryByText("採用")).toBeNull();
+    screen.getByRole("textbox", { name: "オーケストレーターへの文" }),
+  ).toBeInTheDocument();
+  expect(requests.filter((r) => r.method === "POST")).toEqual([]);
 });

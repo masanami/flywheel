@@ -89,14 +89,12 @@ test("#1551: 8種類の順、件数、複数の問いの経過時間と全行の
   await expect(rows).toHaveCount(9);
   const screen = page.getByTestId("waiting-screen");
   await expect(screen.locator("form, input, textarea, select")).toHaveCount(0);
-  // スロットの行の相談のボタンと、完了確認の行を開くボタンの 2 つ。
-  await expect(screen.getByRole("button")).toHaveCount(2);
-  // 提案の行は計画の承認と同じ行き先へ「採用」で入る（却下のボタンは承認の画面にある）。
-  await expect(rows.nth(3).getByRole("link", { name: "採用" })).toHaveAttribute(
-    "href",
-    "#/a/alpha/challenges/C-112/approve-plan",
-  );
-  await expect(rows.nth(2).getByRole("link", { name: "採用" })).toHaveCount(0);
+  // 行の中のボタンは、問い・計画・提案・完了確認の行を開く「開く」の 4 つと、スロットの行の 1 つ（開くまで承認・採用のボタンは無い）。
+  await expect(screen.getByRole("button", { name: "開く" })).toHaveCount(4);
+  await expect(screen.getByRole("button")).toHaveCount(5);
+  await expect(
+    screen.getByRole("button", { name: /^(承認|採用)$/ }),
+  ).toHaveCount(0);
 });
 
 test("#1551: AI が対応中の区分は判断待ちに含めず、特別な問いも同じ区分で表示する", async ({
@@ -353,7 +351,6 @@ test("#1551: 同種のAPI順と集計単位を保ち、判断待ちとAIが対�
     "先に返った計画",
     "通知メールの再送制御",
     "取り込んだ Issue の計画",
-    "採用",
   ]);
   await expect(
     rows.locator('[data-kind="operation"]').getByRole("link"),
@@ -374,6 +371,58 @@ test("#1551: 同種のAPI順と集計単位を保ち、判断待ちとAIが対�
   const ai = page.getByRole("region", { name: /AI が対応中/ });
   await expect(ai.getByRole("link")).toHaveCount(1);
   await expect(ai.getByRole("link")).toHaveText("スーパーバイザー確認中の課題");
+});
+
+test("#1557: 提案の行を開くと「採用」が出て、押すと承認と同じ操作が記録され、行が消える。計画の承認の行は「承認」", async ({
+  page,
+}) => {
+  await page.goto(url);
+  const rows = page.getByTestId("waiting-rows").locator(":scope > li");
+  await expect(rows).toHaveCount(9);
+  // 計画の承認の行: 要旨・費用の上限・決めてほしいことが出て、「承認」だけが押せる
+  await rows.nth(2).getByRole("button", { name: "開く" }).click();
+  const plan = rows.nth(2).getByTestId("plan-panel");
+  await expect(plan.getByRole("button", { name: "承認" })).toBeVisible();
+  await expect(plan.getByRole("button", { name: "採用" })).toHaveCount(0);
+  await expect(plan).toContainText("費用の上限");
+  // 提案の行: 同じ操作を「採用」で出す
+  await rows.nth(3).getByRole("button", { name: "開く" }).click();
+  const proposal = rows.nth(3).getByTestId("plan-panel");
+  await expect(proposal.getByRole("button", { name: "承認" })).toHaveCount(0);
+  await proposal.getByRole("button", { name: "採用" }).click();
+  await expect(page.getByTestId("waiting-done")).toContainText("採用しました");
+  await expect(
+    page.getByTestId("waiting-rows").locator(":scope > li"),
+  ).toHaveCount(8);
+  await expect(
+    page.getByRole("heading", { name: "あなた待ち 8 件" }),
+  ).toBeVisible();
+  const rail = page.getByRole("navigation", { name: "エージェント" });
+  await expect(
+    rail.getByRole("link", { name: /alpha/ }).getByTestId("waiting-count"),
+  ).toHaveText("8");
+});
+
+test("#1557: 問いの行を開くと、ボタンで選べる選択肢で答えられ、選べないものはボタンにならず、答えが無ければ「対話の欄で答える」が出る", async ({
+  page,
+}) => {
+  await page.goto(url);
+  const rows = page.getByTestId("waiting-rows").locator(":scope > li");
+  await rows.nth(1).getByRole("button", { name: "開く" }).click();
+  const answer = rows.nth(1).getByTestId("now-answer");
+  await expect(answer).toBeVisible();
+  const buttons = answer.getByTestId("hold-option-button");
+  const chat = answer.getByRole("button", { name: "対話の欄で答える" });
+  // 選べない選択肢はボタンにならず（ボタンの数は選択肢の数以下）、ボタンで選べる選択肢が無い問いには対話の欄へのつなぎが出る
+  const optionCount = await answer
+    .getByTestId("hold-options")
+    .locator("li")
+    .count();
+  const conversation = await answer
+    .getByTestId("hold-option-conversation")
+    .count();
+  expect((await buttons.count()) + conversation).toBe(optionCount);
+  if ((await buttons.count()) === 0) await expect(chat.first()).toBeVisible();
 });
 
 const STAMP_KEY = "flywheel.lastOpened.alpha";

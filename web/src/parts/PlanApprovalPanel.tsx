@@ -1,0 +1,191 @@
+import { api } from "../api/client.ts";
+import { isNotAwaitingError } from "../api/error.ts";
+import type { ApprovalSummary, ReleaseOnlyStart } from "../api/types.gen.ts";
+import { useChat } from "../chat/context.ts";
+import { BUTTON_LABELS, LOADING_TEXT } from "../labels.ts";
+import type { LiveState } from "../live/useLive.ts";
+import { Markdown } from "../markdown/Markdown.tsx";
+import { hrefOf } from "../shell/route.ts";
+import { useScreenData } from "../shell/useScreenData.ts";
+import { usd } from "../usd.ts";
+import { ANSWER_IN_CHAT_TEXT } from "./HoldAnswer.tsx";
+import { PlanTopicView } from "./PlanTopicView.tsx";
+import {
+  CONFLICT_TEXT,
+  PLAN_UPDATED_TEXT,
+  usePlanApprove,
+  usePlanUpdated,
+} from "./usePlanApprove.ts";
+
+export const PROPOSAL_ADOPT_TEXT = "採用";
+export const PANEL_NOT_AWAITING_TEXT =
+  "この課題は、計画の承認待ちではありません。";
+const BUDGET_UNSET = "未設定";
+
+// 計画の承認・提案の採用の部品。「あなた待ち」の行と課題の詳細の頭で同じものを使う。
+// 要約の API の版を見せた中身と一緒に承認の口へ送る（計画の承認の画面と同じ照合）。提案の行では同じ操作を「採用」の語で出す。
+// 計画の論点への答えは画面から受けられないので、問いがあるときは「対話の欄で答える」を出す。
+export function PlanApprovalPanel({
+  live,
+  agentName,
+  id,
+  proposal,
+  onStart,
+  onApproved,
+}: {
+  live: LiveState;
+  agentName: string;
+  id: string;
+  proposal: boolean;
+  onStart?: () => void;
+  onApproved?: (
+    title: string,
+    cycle: string,
+    releaseOnly?: ReleaseOnlyStart | null,
+  ) => void;
+}) {
+  const { result, reload } = useScreenData(
+    live,
+    agentName,
+    () => api.approvalSummary(agentName, id),
+    [id],
+  );
+  const shownVersion =
+    result.state === "ready" && result.data.approval.kind === "plan"
+      ? result.data.approval.version
+      : null;
+  const { updated, clear } = usePlanUpdated(shownVersion);
+  if (result.state === "loading") return <p>{LOADING_TEXT}</p>;
+  if (result.state === "error") {
+    return isNotAwaitingError(result.error) ? (
+      <p data-testid="panel-not-awaiting">{PANEL_NOT_AWAITING_TEXT}</p>
+    ) : (
+      <p role="alert">
+        {result.error instanceof Error
+          ? result.error.message
+          : String(result.error)}
+      </p>
+    );
+  }
+  const summary = result.data.approval;
+  if (summary.kind !== "plan") {
+    return <p data-testid="panel-not-awaiting">{PANEL_NOT_AWAITING_TEXT}</p>;
+  }
+  return (
+    <PanelBody
+      summary={summary}
+      agentName={agentName}
+      id={id}
+      proposal={proposal}
+      reload={reload}
+      updated={updated}
+      onApproveStart={() => {
+        clear();
+        onStart?.();
+      }}
+      onApproved={onApproved ?? (() => {})}
+    />
+  );
+}
+
+function PanelBody({
+  summary,
+  agentName,
+  id,
+  proposal,
+  reload,
+  updated,
+  onApproveStart,
+  onApproved,
+}: {
+  summary: ApprovalSummary;
+  agentName: string;
+  id: string;
+  proposal: boolean;
+  reload: () => void;
+  updated: boolean;
+  onApproveStart: () => void;
+  onApproved: (
+    title: string,
+    cycle: string,
+    releaseOnly?: ReleaseOnlyStart | null,
+  ) => void;
+}) {
+  const chat = useChat();
+  const { busy, notice, gone, approve } = usePlanApprove({
+    agentName,
+    id,
+    title: summary.title,
+    version: summary.version,
+    reload,
+    onApproveStart,
+    onApproved,
+  });
+  if (gone) {
+    return <p data-testid="panel-not-awaiting">{PANEL_NOT_AWAITING_TEXT}</p>;
+  }
+  const plan = summary.plan;
+  const questionCount =
+    plan?.topics.reduce((n, t) => n + t.questions.length, 0) ?? 0;
+  const body = plan?.summary ?? plan?.body ?? null;
+  return (
+    <div className="plan-panel" data-testid="plan-panel">
+      {body !== null ? (
+        <section aria-label="計画の要旨" data-testid="plan-panel-summary">
+          <Markdown text={body} />
+        </section>
+      ) : null}
+      {plan ? (
+        <p data-testid="plan-panel-budget">
+          費用の上限{" "}
+          {plan.budget_limit_usd !== null
+            ? `${usd(plan.budget_limit_usd)} USD`
+            : BUDGET_UNSET}
+        </p>
+      ) : null}
+      {plan && plan.topics.length > 0 ? (
+        <section aria-label="決めてほしいこと" data-testid="plan-panel-topics">
+          <h4>決めてほしいこと</h4>
+          {plan.topics.map((t, i) => (
+            <PlanTopicView key={`${i}:${t.title}`} topic={t} />
+          ))}
+        </section>
+      ) : null}
+      {updated && notice !== CONFLICT_TEXT ? (
+        <p role="alert" data-testid="plan-updated">
+          {PLAN_UPDATED_TEXT}
+        </p>
+      ) : null}
+      <div className="plan-panel-actions">
+        <button
+          type="button"
+          data-testid="plan-panel-approve"
+          disabled={busy}
+          onClick={() => void approve()}
+        >
+          {proposal ? PROPOSAL_ADOPT_TEXT : BUTTON_LABELS.plan.approve}
+        </button>{" "}
+        {questionCount > 0 ? (
+          <button
+            type="button"
+            data-testid="answer-in-chat"
+            onClick={() => chat.openAndFocus()}
+          >
+            {ANSWER_IN_CHAT_TEXT}
+          </button>
+        ) : null}{" "}
+        <a
+          href={hrefOf({
+            kind: "challenge",
+            name: agentName,
+            id,
+            view: "plan",
+          })}
+        >
+          計画を見る
+        </a>
+      </div>
+      {notice ? <p role="alert">{notice}</p> : null}
+    </div>
+  );
+}
