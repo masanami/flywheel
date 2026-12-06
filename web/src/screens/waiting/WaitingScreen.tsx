@@ -10,19 +10,20 @@ import {
   AI_READ_ERROR,
   AI_TITLE,
   CATEGORY_LABELS,
-  CATEGORY_OF,
   DISPLAY_KINDS,
   OTHER_LABELS,
   PARENT_REASON,
+  PROPOSAL_ACTION,
   SLOT_ACTION,
   SUPERVISOR_REASON,
   WAITING_READ_ERROR,
   WAITING_TITLE,
+  categoryOf,
 } from "./words.ts";
 
 function WaitingItem({ row }: { row: WaitingRow }) {
   const chat = useChat();
-  const category = CATEGORY_OF[row.kind];
+  const category = categoryOf(row);
   const other = OTHER_LABELS[row.kind];
   const waited =
     row.kind === "answer" ? null : formatWaited(row.waitStartedAt, Date.now());
@@ -61,6 +62,11 @@ function WaitingItem({ row }: { row: WaitingRow }) {
               <b>{row.title}</b>
             )}
             {row.hint ? <p className="waiting-hint">{row.hint}</p> : null}
+            {category === "proposal" && row.href !== null ? (
+              <a className="waiting-action" href={row.href}>
+                {PROPOSAL_ACTION}
+              </a>
+            ) : null}
             {row.kind === "slot" ? (
               <button type="button" onClick={() => chat.openAndFocus()}>
                 {SLOT_ACTION}

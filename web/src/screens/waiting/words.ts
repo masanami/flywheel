@@ -21,7 +21,25 @@ export const DISPLAY_KINDS: readonly WaitingKind[] = [
 ];
 
 // 新画面の 4 区分。旧画面・課題の詳細で使う WaitingKind とは別にする。
-type WaitingCategory = "completion" | "question" | "plan" | "other";
+type WaitingCategory =
+  | "completion"
+  | "question"
+  | "proposal"
+  | "plan"
+  | "other";
+
+// 計画の承認待ちのうち、Issue から取り込んだものは「提案」の種類にする（提案を作る仕組みができるまでの決め方）。
+export const PROPOSAL_SOURCE = "issue";
+export const PROPOSAL_ACTION = "採用";
+
+export function categoryOf(row: {
+  kind: WaitingKind;
+  source?: string;
+}): WaitingCategory {
+  if (row.kind === "plan_approval" && row.source === PROPOSAL_SOURCE)
+    return "proposal";
+  return CATEGORY_OF[row.kind];
+}
 
 export const CATEGORY_OF: Record<WaitingKind, WaitingCategory> = {
   completion_approval: "completion",
@@ -37,6 +55,7 @@ export const CATEGORY_OF: Record<WaitingKind, WaitingCategory> = {
 export const CATEGORY_LABELS: Record<WaitingCategory, string> = {
   completion: "完了確認",
   question: "問い",
+  proposal: "提案",
   plan: "計画の承認",
   other: "その他",
 };

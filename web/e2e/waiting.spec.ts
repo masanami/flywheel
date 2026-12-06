@@ -6,6 +6,7 @@ const kinds = [
   "completion_approval",
   "answer",
   "plan_approval",
+  "plan_approval",
   "operation",
   "discrepancy",
   "budget",
@@ -24,7 +25,7 @@ test("#1551: 8種類の順、件数、複数の問いの経過時間と全行の
   await page.goto(url);
   const list = page.getByTestId("waiting-rows");
   const rows = list.locator(":scope > li");
-  await expect(rows).toHaveCount(8);
+  await expect(rows).toHaveCount(9);
   expect(
     await rows.evaluateAll((els) =>
       els.map((el) => el.getAttribute("data-kind")),
@@ -34,6 +35,7 @@ test("#1551: 8種類の順、件数、複数の問いの経過時間と全行の
     "完了確認",
     "問い",
     "計画の承認",
+    "提案",
     "その他",
     "その他",
     "その他",
@@ -41,12 +43,12 @@ test("#1551: 8種類の順、件数、複数の問いの経過時間と全行の
     "その他",
   ]);
   await expect(
-    page.getByRole("heading", { name: "あなた待ち 8 件" }),
+    page.getByRole("heading", { name: "あなた待ち 9 件" }),
   ).toBeVisible();
   const rail = page.getByRole("navigation", { name: "エージェント" });
   await expect(
     rail.getByRole("link", { name: /alpha/ }).getByTestId("waiting-count"),
-  ).toHaveText("8");
+  ).toHaveText("9");
   const answer = rows.nth(1);
   await expect(answer.getByTestId("question-waited")).toHaveText([
     "2 時間待ち",
@@ -57,6 +59,7 @@ test("#1551: 8種類の順、件数、複数の問いの経過時間と全行の
     "/challenges/C-7/approve-completion",
     "/challenges/C-28/tasks/T-44",
     "/challenges/C-3/approve-plan",
+    "/challenges/C-112/approve-plan",
     "/challenges/C-101",
     "/challenges/C-102",
     "/challenges/C-103",
@@ -66,27 +69,33 @@ test("#1551: 8種類の順、件数、複数の問いの経過時間と全行の
     await rows.nth(i).getByRole("link").first().click();
     await expect(page).toHaveURL(new RegExp(`#/a/alpha${dest}$`));
     await page.goBack();
-    await expect(rows).toHaveCount(8);
+    await expect(rows).toHaveCount(9);
   }
   await answer.getByRole("link").nth(1).click();
   await expect(page).toHaveURL(/#\/a\/alpha\/challenges\/C-28$/);
   await page.goBack();
-  await expect(rows).toHaveCount(8);
-  await expect(rows.nth(7)).toContainText("S-1");
-  await expect(rows.nth(7)).toContainText("example/repo");
+  await expect(rows).toHaveCount(9);
+  await expect(rows.nth(8)).toContainText("S-1");
+  await expect(rows.nth(8)).toContainText("example/repo");
   const panel = page.getByTestId("chat-panel");
   await panel.getByRole("button", { name: "たたむ" }).click();
-  await rows.nth(7).getByRole("button").click();
+  await rows.nth(8).getByRole("button").click();
   const input = panel.getByRole("textbox", {
     name: "オーケストレーターへの文",
   });
   await expect(input).toBeFocused();
   await expect(input).toHaveValue("");
   await expect(panel.getByRole("heading", { name: /alpha/ })).toBeVisible();
-  await expect(rows).toHaveCount(8);
+  await expect(rows).toHaveCount(9);
   const screen = page.getByTestId("waiting-screen");
   await expect(screen.locator("form, input, textarea, select")).toHaveCount(0);
   await expect(screen.getByRole("button")).toHaveCount(1);
+  // 提案の行は計画の承認と同じ行き先へ「採用」で入る（却下のボタンは承認の画面にある）。
+  await expect(rows.nth(3).getByRole("link", { name: "採用" })).toHaveAttribute(
+    "href",
+    "#/a/alpha/challenges/C-112/approve-plan",
+  );
+  await expect(rows.nth(2).getByRole("link", { name: "採用" })).toHaveCount(0);
 });
 
 test("#1551: AI が対応中の区分は判断待ちに含めず、特別な問いも同じ区分で表示する", async ({
@@ -134,7 +143,7 @@ test("#1551: 幅360pxで横にはみ出さない", async ({ page }) => {
   await page.goto(url);
   await expect(
     page.getByTestId("waiting-rows").locator(":scope > li"),
-  ).toHaveCount(8);
+  ).toHaveCount(9);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(360);
@@ -148,23 +157,25 @@ test("#1551: 計画承認後の定期再取得で左の件数と一覧が同時�
     .getByRole("navigation", { name: "エージェント" })
     .getByRole("link", { name: /alpha/ })
     .getByTestId("waiting-count");
-  await expect(railCount).toHaveText("8");
+  await expect(railCount).toHaveText("9");
   await page
     .getByTestId("waiting-rows")
     .locator('[data-kind="plan_approval"]')
+    .first()
     .getByRole("link")
+    .first()
     .click();
   await page.getByRole("button", { name: "承認", exact: true }).click();
   await expect(page.getByText("承認しました。")).toBeVisible();
   await page.goBack();
   await page.clock.fastForward(60_000);
-  await expect(railCount).toHaveText("7");
+  await expect(railCount).toHaveText("8");
   await expect(
-    page.getByRole("heading", { name: "あなた待ち 7 件" }),
+    page.getByRole("heading", { name: "あなた待ち 8 件" }),
   ).toBeVisible();
   await expect(
     page.getByTestId("waiting-rows").locator(":scope > li"),
-  ).toHaveCount(7);
+  ).toHaveCount(8);
 });
 
 // 開発時の mock モードでは読み口がブラウザ内にある。試験の中だけでその読み口の
@@ -180,7 +191,7 @@ test("#1551: 再取得で問いが読めなくても課題は残り、判断待�
   const answer = page
     .getByTestId("waiting-rows")
     .locator('[data-kind="answer"]');
-  await expect(heading).toHaveText("あなた待ち 8 件");
+  await expect(heading).toHaveText("あなた待ち 9 件");
   await expect(answer.getByTestId("question-waited")).toHaveText([
     "2 時間待ち",
     "30 分待ち",
@@ -204,8 +215,8 @@ test("#1551: 再取得で問いが読めなくても課題は残り、判断待�
   );
   await expect(answer).not.toContainText("書き出し先の表を作り直しますか。");
   await expect(answer.getByTestId("question-waited")).toHaveCount(0);
-  await expect(heading).toHaveText("あなた待ち 8 件");
-  await expect(rail.getByTestId("waiting-count")).toHaveText("8");
+  await expect(heading).toHaveText("あなた待ち 9 件");
+  await expect(rail.getByTestId("waiting-count")).toHaveText("9");
 
   // 別の問いが立って取得が回復したら、その問いだけが表示される。
   await page.evaluate(
@@ -225,7 +236,7 @@ test("#1551: 再取得で問いが読めなくても課題は残り、判断待�
   await page.clock.fastForward(60_000);
   await expect(answer.getByRole("link")).toHaveText("新しい問い");
   await expect(answer.getByTestId("question-waited")).toHaveCount(1);
-  await expect(rail.getByTestId("waiting-count")).toHaveText("8");
+  await expect(rail.getByTestId("waiting-count")).toHaveText("9");
 
   await page.evaluate(async () => {
     const path = "/src/api/client.ts";
@@ -281,7 +292,7 @@ test("#1551: 同種のAPI順と集計単位を保ち、判断待ちとAIが対�
 }) => {
   await page.goto(url);
   const rows = page.getByTestId("waiting-rows");
-  await expect(rows.locator(":scope > li")).toHaveCount(8);
+  await expect(rows.locator(":scope > li")).toHaveCount(9);
   // status は元の種のまま、横断の needs-human の取得時差と複数要素を再現する。
   await page.evaluate(async () => {
     const path = "/src/api/client.ts";
@@ -327,17 +338,22 @@ test("#1551: 同種のAPI順と集計単位を保ち、判断待ちとAIが対�
     api.needsHuman = async () => response;
   });
   await page.clock.fastForward(60_000);
-  await expect(rows.locator(":scope > li")).toHaveCount(14);
-  await expect(page.locator("#screen-title")).toHaveText("あなた待ち 14 件");
+  await expect(rows.locator(":scope > li")).toHaveCount(15);
+  await expect(page.locator("#screen-title")).toHaveText("あなた待ち 15 件");
   await expect(
     page
       .getByRole("navigation", { name: "エージェント" })
       .getByRole("link", { name: /alpha/ })
       .getByTestId("waiting-count"),
-  ).toHaveText("14");
+  ).toHaveText("15");
   await expect(
     rows.locator('[data-kind="plan_approval"]').getByRole("link"),
-  ).toHaveText(["先に返った計画", "通知メールの再送制御"]);
+  ).toHaveText([
+    "先に返った計画",
+    "通知メールの再送制御",
+    "取り込んだ Issue の計画",
+    "採用",
+  ]);
   await expect(
     rows.locator('[data-kind="operation"]').getByRole("link"),
   ).toHaveText(["先に返った操作", "変更を通知する"]);

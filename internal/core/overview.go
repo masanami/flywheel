@@ -95,6 +95,8 @@ type Overview struct {
 	UnmetDependencies map[string][]DependencyView
 	// Waiting は横断の待ち（NeedsHuman*・Discrepancies）の各行の、待ち始めた時刻と停滞中か（GetOverviewFor が組み立てる）。
 	Waiting OverviewWaiting
+	// Sources は NeedsHumanChallenges の課題の ID ごとの出どころ（導出。ストアには持たない）。
+	Sources map[string]ChallengeSource
 	// Cycle は課題の区分（Progress）の導出に要るサイクルの状況（GetOverviewFor が読む。nil は読んでいない）。CLI の --json には出さない。
 	Cycle *OverviewCycle
 }
@@ -486,6 +488,9 @@ func overviewTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration, now ti
 		return nil, err
 	}
 	result.OpenHolds = openHolds
+	if result.Sources, err = loadChallengeSources(ctx, tx, result.NeedsHumanChallenges); err != nil {
+		return nil, err
+	}
 
 	result.SpecDrafts, err = listOverviewSpecDrafts(ctx, tx)
 	if err != nil {

@@ -162,6 +162,7 @@ export interface Challenge {
   id: string;
   priority: string | null;
   reporter: string;
+  source?: string;
   stalled?: boolean;
   status: string;
   status_label: string;

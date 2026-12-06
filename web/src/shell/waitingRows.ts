@@ -24,6 +24,8 @@ export interface WaitingRow {
   // 問いの行だけ持つ。旧画面の title / hint と別に各問いの情報を残す。
   questions?: readonly WaitingQuestion[];
   challengeTitle?: string;
+  // 課題の出どころ（core が導いた値。計画の承認の行だけ持つ）。
+  source?: string;
   // 待ち始めた時刻（core が返した値。出せない種類は null）と、停滞中か（core の判定。ここでは境を持たない）。
   waitStartedAt: string | null;
   stalled: boolean;
@@ -81,6 +83,7 @@ export function buildWaitingRows(
       key: `plan:${c.id}`,
       title: c.title,
       challengeId: c.id,
+      source: c.source,
       href: hrefOf({ kind: "approve_plan", name, id: c.id }),
       ...waitOf(c),
     })),
