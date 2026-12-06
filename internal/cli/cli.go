@@ -16,12 +16,13 @@ import (
 	"github.com/masanami/flywheel/internal/core"
 	"github.com/masanami/flywheel/internal/flow"
 	"github.com/masanami/flywheel/internal/server"
+	"github.com/masanami/flywheel/internal/view"
 )
 
 // Run は cmd/flywheel/main.go から呼ばれる唯一の入口。
 // os.Exit にそのまま渡せる終了コード（0/1/2。利用上限で途中終了した周は 3）を返す。
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	return runWithDeps(args, stdin, stdout, stderr, defaultCommands(), runDeps{CycleStart: server.StartCycle, Managed: true})
+	return runWithDeps(args, stdin, stdout, stderr, defaultCommands(), runDeps{CycleStart: server.StartCycle, ReleaseStart: server.StartRelease, Managed: true})
 }
 
 // run は Run の内部実装。commands を外から差し込めるようにして、
@@ -41,7 +42,9 @@ func runWithLookPath(rawArgs []string, stdin io.Reader, stdout, stderr io.Writer
 type runDeps struct {
 	LookPath   lookPathFunc
 	CycleStart server.CycleStarter
-	Managed    bool
+	// ReleaseStart は承認の後に release だけを流す起動（nil なら起動できない扱い）。
+	ReleaseStart server.ReleaseStarter
+	Managed      bool
 }
 
 func runWithDeps(rawArgs []string, stdin io.Reader, stdout, stderr io.Writer, commands []Command, deps runDeps) int {
@@ -100,6 +103,7 @@ func runWithDeps(rawArgs []string, stdin io.Reader, stdout, stderr io.Writer, co
 	parsed.LookPath = lookPath
 	parsed.Chat = chatMarkFromEnv()
 	parsed.CycleStart = deps.CycleStart
+	parsed.ReleaseStart = deps.ReleaseStart
 
 	// 解析が成功した後は解析結果を正とする（事前走査はフラグの値としての
 	// "--json" も拾うため、解析に失敗したときの出力形式の判定にだけ使う）。
@@ -210,7 +214,13 @@ func runWithDeps(rawArgs []string, stdin io.Reader, stdout, stderr io.Writer, co
 	// 操作が成立した後で、サイクルを始めるかを決めて始める。結果は操作の出力に足すだけで、終了コードは変えない。
 	if cmd.StartsCycle != nil {
 		if trigger := cmd.StartsCycle(parsed); trigger != "" {
-			cyc := server.StartCycleAfterOperation(context.Background(), parsed.Store, trigger, parsed.Bools["no-cycle"], parsed.CycleStart)
+			var cyc view.CycleStart
+			if trigger == core.CycleTriggerApprove {
+				// 承認は、auto_cycle が偽でも、承認した課題の承認済みの release だけを流しうる（対象は承認した ID から core が引く）。
+				cyc = server.StartAfterApprove(context.Background(), parsed.Store, parsed.Positional[0], parsed.Bools["no-cycle"], parsed.CycleStart, parsed.ReleaseStart)
+			} else {
+				cyc = server.StartCycleAfterOperation(context.Background(), parsed.Store, trigger, parsed.Bools["no-cycle"], parsed.CycleStart)
+			}
 			data = withCycleOutput(data, cyc)
 		}
 	}

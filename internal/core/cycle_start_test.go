@@ -131,7 +131,8 @@ func TestReadCycleStatus_NewTriggersAreNotIndividualOperations(t *testing.T) {
 	}
 }
 
-// 承認の後に release だけを流すかの判定: auto_cycle が偽・connectors.json あり・走っていない・承認済みで未実行の release あり、のすべてで真。
+// 承認の後に release だけを流すかの判定: auto_cycle が偽・connectors.json あり・走っていない・承認した課題に承認済みで未実行の release あり、
+// のすべてで、その課題の ID を返す。承認した課題でない課題の release では流さない。対象は課題の ID でも不可逆操作の ID でも引ける。
 func TestCheckReleaseOnlyStart(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -139,21 +140,28 @@ func TestCheckReleaseOnlyStart(t *testing.T) {
 		connectors bool
 		release    bool
 		running    bool
+		target     string // "self"（承認した課題）・"op"（その release の OP-ID）・"other"（release の無い別の課題）・そのほかは値のまま
 		want       bool
 	}{
-		{"auto_cycle false with an approved release", false, true, true, false, true},
-		{"auto_cycle true leaves it to the cycle", true, true, true, false, false},
-		{"no approved release", false, true, false, false, false},
-		{"no connectors.json", false, false, true, false, false},
-		{"a live cycle picks the release up itself", false, true, true, true, false},
+		{"auto_cycle false with an approved release", false, true, true, false, "self", true},
+		{"the approved operation ID resolves to its challenge", false, true, true, false, "op", true},
+		{"another challenge's release is not run", false, true, true, false, "other", false},
+		{"a malformed target runs nothing", false, true, true, false, "X-1", false},
+		{"an unknown operation runs nothing", false, true, true, false, "OP-999", false},
+		{"auto_cycle true leaves it to the cycle", true, true, true, false, "self", false},
+		{"no approved release", false, true, false, false, "self", false},
+		{"no connectors.json", false, false, true, false, "self", false},
+		{"a live cycle picks the release up itself", false, true, true, true, "self", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			s := newStoreForTest(t)
 			fixedActor(t, "alice")
+			c := createAndAdvance(t, s, StatusDone)
+			other := createAndAdvance(t, s, StatusDone)
+			var opID int64
 			if tc.release {
-				c := createAndAdvance(t, s, StatusDone)
-				coretest.InsertApprovedRelease(t, s.workspace, int(mustParseChallengeID(t, c.ID)), relRef, relHead, execTS(0))
+				opID = coretest.InsertApprovedRelease(t, s.workspace, int(mustParseChallengeID(t, c.ID)), relRef, relHead, execTS(0))
 			}
 			if tc.connectors {
 				if err := os.WriteFile(filepath.Join(s.Workspace(), ".flywheel", "connectors.json"), []byte(j2TestConnectorsJSON), 0o644); err != nil {
@@ -165,9 +173,22 @@ func TestCheckReleaseOnlyStart(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			got, err := s.CheckReleaseOnlyStart(context.Background(), startAgent(tc.autoCycle))
-			if err != nil || got != tc.want {
-				t.Fatalf("CheckReleaseOnlyStart() = %v, %v, want %v", got, err, tc.want)
+			target := tc.target
+			switch target {
+			case "self":
+				target = c.ID
+			case "op":
+				target = formatOperationID(opID)
+			case "other":
+				target = other.ID
+			}
+			want := ""
+			if tc.want {
+				want = c.ID
+			}
+			got, err := s.CheckReleaseOnlyStart(context.Background(), startAgent(tc.autoCycle), target)
+			if err != nil || got != want {
+				t.Fatalf("CheckReleaseOnlyStart(%q) = %q, %v, want %q", target, got, err, want)
 			}
 		})
 	}

@@ -145,8 +145,9 @@ func approveHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig, start Cy
 			if err != nil {
 				return err
 			}
-			// 承認が成立した後（本人確認と版の検査を通った後）にだけ、CLI と同じ決まりでサイクルを始める。
-			dec, path = decideApproveStart(ctx, st, false), st.Workspace()
+			// 承認が成立した後（本人確認と版の検査を通った後）にだけ、CLI と同じ決まりでサイクルを始める（auto_cycle が偽なら、
+			// 承認した課題に承認済みで未実行の release があるときだけ、その課題の release だけを流す）。
+			dec, path = decideApproveStart(ctx, st, id, false), st.Workspace()
 			return nil
 		})
 		if err != nil {
@@ -154,10 +155,10 @@ func approveHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig, start Cy
 			return
 		}
 		// 子の起動と合図の待ちは、ワークスペースの借りを返した後に行う（借りを持ったまま待たない）。
-		cyc := startApproveDecision(path, dec, start)
+		cyc := startApproveDecision(path, dec, start, cfg.startRelease)
 		ov := read.resolve(ctx, checks)
 		runs.ApplyTaskActivities(d.Tasks, at)
-		writeJSON(w, http.StatusOK, view.WithCycle{Body: view.FromApprovedChallengeDetailCard(d, runs.Derive(d.Challenge, ov, at), tree), Cycle: view.FromCycleStartReason(cyc)})
+		writeJSON(w, http.StatusOK, view.WithCycle{Body: view.FromApprovedChallengeDetailCard(d, runs.Derive(d.Challenge, ov, at), tree), Cycle: cyc})
 	}
 }
 

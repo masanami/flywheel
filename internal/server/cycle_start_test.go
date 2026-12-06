@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -216,47 +217,90 @@ func wsWithApprovedReleaseAutoCycleOff(t *testing.T) string {
 	return ws
 }
 
-// auto_cycle が偽でも、承認の後は承認済みの release だけを流す（サイクルは始めず、reason は disabled のまま）。
-func TestStartCycleAfterOperation_ApproveRunsOnlyTheReleaseWhenAutoCycleIsOff(t *testing.T) {
+// releaseRecorder は release だけを流す起動の呼び出し（回数・課題）を記録する。
+type releaseRecorder struct {
+	calls     int32
+	challenge string
+	err       error
+}
+
+func (r *releaseRecorder) start(_, challengeID string) error {
+	atomic.AddInt32(&r.calls, 1)
+	r.challenge = challengeID
+	return r.err
+}
+
+func afterApprove(t *testing.T, ws, target string, noCycle bool, c *startRecorder, r *releaseRecorder) view.CycleStart {
+	t.Helper()
+	return StartAfterApprove(context.Background(), openStore(t, ws), target, noCycle, c.start, r.start)
+}
+
+// auto_cycle が偽でも、承認の後は承認した課題の承認済みの release だけを流す（サイクルは始めず、reason は disabled のまま）。
+// 流したことは cycle.release_only に出る。
+func TestStartAfterApprove_RunsOnlyTheApprovedChallengesReleaseWhenAutoCycleIsOff(t *testing.T) {
 	ws := wsWithApprovedReleaseAutoCycleOff(t)
-	r := &startRecorder{launch: CycleLaunch{Started: true}}
-	got := afterOp(t, ws, false, r)
-	if got != (view.CycleStart{Started: false, Reason: "disabled"}) {
-		t.Fatalf("got %+v", got)
+	c, r := &startRecorder{launch: CycleLaunch{Started: true}}, &releaseRecorder{}
+	got := afterApprove(t, ws, "C-1", false, c, r)
+	want := view.CycleStart{Started: false, Reason: "disabled", ReleaseOnly: &view.ReleaseOnlyStart{ChallengeID: "C-1", Started: true}}
+	if got.Reason != want.Reason || got.Started || got.ReleaseOnly == nil || *got.ReleaseOnly != *want.ReleaseOnly {
+		t.Fatalf("got %+v (release_only %+v), want %+v", got, got.ReleaseOnly, want.ReleaseOnly)
 	}
-	if r.calls != 1 || r.trigger != releaseOnlyTrigger {
-		t.Fatalf("calls=%d trigger=%q, want one release-only start", r.calls, r.trigger)
+	if r.calls != 1 || r.challenge != "C-1" || c.calls != 0 {
+		t.Fatalf("release calls=%d challenge=%q, cycle calls=%d", r.calls, r.challenge, c.calls)
 	}
 }
 
-// --no-cycle・承認以外の操作・流す release が無いときは、release も流さない。
-func TestStartCycleAfterOperation_ReleaseOnlyIsNotStartedOtherwise(t *testing.T) {
+// 起動に失敗したら、承認は成立したまま、理由を cycle.release_only.error に出す（捨てない）。
+func TestStartAfterApprove_ReportsAFailedReleaseStart(t *testing.T) {
 	ws := wsWithApprovedReleaseAutoCycleOff(t)
-	r := &startRecorder{launch: CycleLaunch{Started: true}}
-	afterOp(t, ws, true, r)
-	StartCycleAfterOperation(context.Background(), openStore(t, ws), "answer", false, r.start)
-	if r.calls != 0 {
-		t.Fatalf("--no-cycle / answer started %d times (%q)", r.calls, r.trigger)
+	c, r := &startRecorder{}, &releaseRecorder{err: errors.New("boom")}
+	got := afterApprove(t, ws, "C-1", false, c, r)
+	if got.Reason != "disabled" || got.ReleaseOnly == nil || got.ReleaseOnly.Started || got.ReleaseOnly.Error != "boom" {
+		t.Fatalf("got %+v (release_only %+v)", got, got.ReleaseOnly)
+	}
+	got = StartAfterApprove(context.Background(), openStore(t, ws), "C-1", false, c.start, nil)
+	if got.ReleaseOnly == nil || got.ReleaseOnly.Started || got.ReleaseOnly.Error == "" {
+		t.Fatalf("nil starter: got %+v (release_only %+v)", got, got.ReleaseOnly)
+	}
+}
+
+// --no-cycle・承認以外の操作・承認した課題に流す release が無いときは、release も流さず、release_only も出さない。
+func TestStartAfterApprove_ReleaseOnlyIsNotStartedOtherwise(t *testing.T) {
+	ws := wsWithApprovedReleaseAutoCycleOff(t)
+	c, r := &startRecorder{launch: CycleLaunch{Started: true}}, &releaseRecorder{}
+	if got := afterApprove(t, ws, "C-1", true, c, r); got.ReleaseOnly != nil {
+		t.Fatalf("--no-cycle: got %+v", got.ReleaseOnly)
+	}
+	if got := StartCycleAfterOperation(context.Background(), openStore(t, ws), "answer", false, c.start); got.ReleaseOnly != nil {
+		t.Fatalf("answer: got %+v", got.ReleaseOnly)
+	}
+	if got := afterApprove(t, ws, "C-999", false, c, r); got.ReleaseOnly != nil {
+		t.Fatalf("other challenge: got %+v", got.ReleaseOnly)
+	}
+	if r.calls != 0 || c.calls != 0 {
+		t.Fatalf("release calls=%d cycle calls=%d", r.calls, c.calls)
 	}
 	ws2 := initWorkspaceWithWork(t)
 	writeAgentAutoCycleFalse(t, ws2)
 	declareRepoOR(t, ws2)
-	afterOp(t, ws2, false, r)
-	if r.calls != 0 {
-		t.Fatalf("no approved release started %d times", r.calls)
+	if got := afterApprove(t, ws2, "C-1", false, c, r); got.ReleaseOnly != nil || r.calls != 0 {
+		t.Fatalf("no approved release: got %+v, calls=%d", got.ReleaseOnly, r.calls)
 	}
 }
 
-// release だけを流す起動は、`op exec` を起動する（cycle ではない）ので、取り込み・分類・計画・委譲は動かない。
-func TestNewCycleStarter_ReleaseOnlyLaunchesOpExec(t *testing.T) {
+// release だけを流す起動は、`op exec --challenge <C-ID>` を起動する（cycle ではない）ので、取り込み・分類・計画・委譲は動かず、
+// 他の課題の release にも触れない。
+func TestNewReleaseStarter_LaunchesOpExecScopedToTheChallenge(t *testing.T) {
 	ws := initWorkspaceWithWork(t)
 	exe, rec := fakeExecutable(t)
-	got, err := NewCycleStarterWait(func() (string, error) { return exe, nil }, testSignalWait)(ws, releaseOnlyTrigger)
-	if err != nil || !got.Started {
-		t.Fatalf("got %+v err=%v", got, err)
+	if err := NewReleaseStarter(func() (string, error) { return exe, nil })(ws, "C-1"); err != nil {
+		t.Fatal(err)
 	}
 	args := waitFile(t, rec)
-	if want := "op exec --workspace " + ws; len(args) < len(want) || args[:len(want)] != want {
+	if want := "op exec --challenge C-1 --workspace " + ws; !strings.HasPrefix(args, want) {
 		t.Errorf("args = %q, want prefix %q", args, want)
+	}
+	if err := NewReleaseStarter(func() (string, error) { return "", errors.New("no exe") })(ws, "C-1"); err == nil {
+		t.Error("an unresolvable executable must be an error")
 	}
 }

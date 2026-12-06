@@ -30,6 +30,8 @@ type eventsConfig struct {
 	buildOverview func(ctx context.Context, st *core.Store) (*core.Overview, error)
 	readTreeNode  func(ctx context.Context, st *core.Store, id string, now time.Time, ov *core.Overview) (*core.TreeChallenge, error)
 	logf          func(format string, args ...any)
+	// startRelease は承認の後に release だけを流す起動（New が StartRelease を入れる。nil なら起動できない扱い。テストが差し替える）。
+	startRelease ReleaseStarter
 }
 
 // overview はカードの導出に使う状況を 1 回組み立てる。

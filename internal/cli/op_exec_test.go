@@ -654,3 +654,19 @@ func TestOpExec_AnEntranceStartsAReflectRequestAndTheNextRunReadsIt(t *testing.T
 		t.Errorf("gh was asked to write to the upstream: %v", w)
 	}
 }
+
+// --challenge は、その課題の承認済みの release だけを実行する。<OP-ID> と同時には指定できず（usage_error）、
+// 存在しない課題は not_found。
+func TestOpExec_ChallengeRunsOnlyThatChallengesReleases(t *testing.T) {
+	parallelTools(t, false)
+	ws, cid, op := execWorkspace(t)
+	newReleaseGH(t, execHead).mergeOutside(t)
+	opExecEnvelope(t, ws, 2, CodeUsageError, op, "--challenge", cid)
+	opExecEnvelope(t, ws, 1, CodeNotFound, "--challenge", "C-999")
+
+	doc := runJSON(t, ws, "op", "exec", "--challenge", cid)
+	_, items, _ := execItems(t, doc)
+	if len(items) != 1 || items[0].(map[string]any)["operation_id"] != op {
+		t.Fatalf("items = %v, want only %s", items, op)
+	}
+}

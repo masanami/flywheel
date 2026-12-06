@@ -66,6 +66,10 @@ func runOpExec(a Args) (any, error) {
 	if len(a.Positional) == 1 {
 		ids = []string{a.Positional[0]}
 	}
+	challenge := a.Values["challenge"]
+	if challenge != "" && len(ids) > 0 {
+		return nil, NewError(CodeUsageError, "--challenge と <OP-ID> は同時に指定できません")
+	}
 
 	cyc, err := a.Store.BeginCycle(ctx, core.BeginCycleInput{
 		Trigger:   core.ReleaseExecTriggerOpExec,
@@ -83,9 +87,10 @@ func runOpExec(a Args) (any, error) {
 		Connectors: conn,
 		Agent:      decl,
 		// 契約のコマンド（status・resume）の起動。claude は起動しない。
-		Contract: launcher,
-		Trigger:  core.ReleaseExecTriggerOpExec,
-		CycleID:  cyc.ID,
+		Contract:    launcher,
+		Trigger:     core.ReleaseExecTriggerOpExec,
+		CycleID:     cyc.ID,
+		ChallengeID: challenge,
 	})
 
 	endResult := core.CycleResultCompleted

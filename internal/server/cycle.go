@@ -135,9 +135,6 @@ func NewCycleStarter(executable func() (string, error)) CycleStarter {
 // NewCycleStarterWait は、合図を待つ時間も渡せる版。
 func NewCycleStarterWait(executable func() (string, error), signalWait time.Duration) CycleStarter {
 	return func(workspace, trigger string) (CycleLaunch, error) {
-		if trigger == releaseOnlyTrigger {
-			return launchReleaseOnly(executable, workspace)
-		}
 		l, err := launchCycle(executable, signalWait, workspace, trigger)
 		var ce *cycleChildExit
 		if errors.As(err, &ce) && strings.Contains(ce.stderr, cycleLockedMarker) {
@@ -222,23 +219,37 @@ func launchCycle(executable func() (string, error), signalWait time.Duration, wo
 	}
 }
 
-// launchReleaseOnly は、自分と同じ実行ファイルの `op exec` を切り離して起動する（承認済みの release の実行だけ。取り込み・分類・計画・委譲はしない）。
-// 終わりは待たない。
-func launchReleaseOnly(executable func() (string, error), workspacePath string) (CycleLaunch, error) {
-	exe, err := executable()
-	if err != nil {
-		return CycleLaunch{}, fmt.Errorf("release の実行を起動できない: %w", err)
+// ReleaseStarter は workspace で、課題 challengeID（"C-<n>"）の承認済みの release だけを流す処理を切り離して起動する（終わりは待たない）。
+// サイクルを始める CycleStarter とは別の口にして、サイクルの起動と取り違えないようにする（試験が差し替える）。
+type ReleaseStarter func(workspace, challengeID string) error
+
+// StartRelease は自分と同じ実行ファイルの `op exec --challenge <C-ID>` を切り離して起動する（その課題の承認済みの release の実行だけ。
+// 取り込み・分類・計画・委譲はせず、他の課題の承認待ちの release の片付けもしない）。
+func StartRelease(workspace, challengeID string) error {
+	return NewReleaseStarter(defaultExecutable)(workspace, challengeID)
+}
+
+// NewReleaseStarter は、実行ファイルの解決を差し替えられる StartRelease の形（試験が偽の実行ファイルを渡す）。
+func NewReleaseStarter(executable func() (string, error)) ReleaseStarter {
+	return func(workspacePath, challengeID string) error {
+		if challengeID == "" {
+			return errors.New("流す課題が指定されていない")
+		}
+		exe, err := executable()
+		if err != nil {
+			return fmt.Errorf("release の実行を起動できない: %w", err)
+		}
+		cmd := exec.Command(exe, "op", "exec", "--challenge", challengeID, "--workspace", workspacePath)
+		cmd.Dir = workspacePath
+		cmd.Env = envWithoutChatMark(os.Environ())
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		// 標準出力・標準エラーは /dev/null のまま（親が先に終わっても、子が SIGPIPE で release の途中に死なない）。
+		if err := cmd.Start(); err != nil {
+			return fmt.Errorf("release の実行を起動できない: %w", err)
+		}
+		go func() { _ = cmd.Wait() }()
+		return nil
 	}
-	cmd := exec.Command(exe, "op", "exec", "--workspace", workspacePath)
-	cmd.Dir = workspacePath
-	cmd.Env = envWithoutChatMark(os.Environ())
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	// 標準出力・標準エラーは /dev/null のまま（親が先に終わっても、子が SIGPIPE で release の途中に死なない）。
-	if err := cmd.Start(); err != nil {
-		return CycleLaunch{}, fmt.Errorf("release の実行を起動できない: %w", err)
-	}
-	go func() { _ = cmd.Wait() }()
-	return CycleLaunch{Started: true}, nil
 }
 
 // StartCycleAfterOperation は、操作（approve・reject・answer など）が成立した後に、サイクルを始めるかを決めて、始める。
@@ -252,10 +263,6 @@ func StartCycleAfterOperation(ctx context.Context, st *core.Store, trigger strin
 }
 
 func decideAndStartCycle(ctx context.Context, st *core.Store, trigger string, noCycle bool, start CycleStarter) core.CycleStartReason {
-	if trigger == core.CycleTriggerApprove {
-		d := decideApproveStart(ctx, st, noCycle)
-		return startApproveDecision(st.Workspace(), d, start)
-	}
 	reason := decideCycleStart(ctx, st, noCycle)
 	if reason != core.CycleStartStarted {
 		return reason
@@ -263,46 +270,66 @@ func decideAndStartCycle(ctx context.Context, st *core.Store, trigger string, no
 	return startDecidedCycle(st.Workspace(), trigger, start)
 }
 
-// releaseOnlyTrigger は CycleStarter へ「サイクルではなく、承認済みの release だけを流す（`op exec`）」を頼むための印
-// （サイクルの記録の trigger ではない）。
-const releaseOnlyTrigger = "release_only"
+// StartAfterApprove は、承認（target は承認した "C-<n>" か "OP-<n>"）が成立した後の StartCycleAfterOperation（きっかけは approve）。
+// 決まりは StartCycleAfterOperation と同じで、加えて、サイクルを自動で始めない宣言（auto_cycle が偽）のときに、承認した課題に承認済みで
+// 未実行の release があれば、サイクルは始めずに、その課題の release だけを release で流す（cycle.reason は disabled のまま。
+// 流そうとした結果は cycle.release_only に出す）。--no-cycle のときは何も流さない。承認の成否には影響しない。
+func StartAfterApprove(ctx context.Context, st *core.Store, target string, noCycle bool, start CycleStarter, release ReleaseStarter) view.CycleStart {
+	return startApproveDecision(st.Workspace(), decideApproveStart(ctx, st, target, noCycle), start, release)
+}
 
-// approveDecision は承認の後の判定。releaseOnly が真なら、サイクルは始めず（reason は disabled のまま）、承認済みの release だけを流す。
+// approveDecision は承認の後の判定。release が nil でなければ、サイクルは始めず（reason は disabled のまま）、
+// release の課題の release だけを流す（判定で読めなかったときは、release.Error に理由を入れて流さない）。
 type approveDecision struct {
-	reason      core.CycleStartReason
-	releaseOnly bool
+	reason  core.CycleStartReason
+	release *view.ReleaseOnlyStart
 }
 
 // decideApproveStart は承認の後の判定（子は起動しない）。サイクルを自動で始めない宣言（auto_cycle が偽）のときは、
-// 承認済みで未実行の release があれば、release だけを流す。--no-cycle のときは何も始めない。
-func decideApproveStart(ctx context.Context, st *core.Store, noCycle bool) approveDecision {
+// 承認した課題に承認済みで未実行の release があれば、その課題の release だけを流す。--no-cycle のときは何も始めない。
+func decideApproveStart(ctx context.Context, st *core.Store, target string, noCycle bool) approveDecision {
 	d := approveDecision{reason: decideCycleStart(ctx, st, noCycle)}
 	if d.reason != core.CycleStartDisabled || noCycle {
 		return d
 	}
 	agent, err := core.CheckDeclarations(st.Workspace())
 	if err != nil {
-		return d
+		return d // auto_cycle が偽と読めたので disabled になっている。ここで読めないのは、読んだ後に宣言が変わったときだけ
 	}
-	if ok, err := st.CheckReleaseOnlyStart(ctx, agent); err == nil && ok {
-		d.releaseOnly = true
+	cid, err := st.CheckReleaseOnlyStart(ctx, agent, target)
+	switch {
+	case err != nil:
+		d.release = &view.ReleaseOnlyStart{Error: "承認済みの release を流すかを判定できない: " + err.Error()}
+	case cid != "":
+		d.release = &view.ReleaseOnlyStart{ChallengeID: cid}
 	}
 	return d
 }
 
-// startApproveDecision は decideApproveStart の判定を実行する。release だけを流す場合も、返す reason は disabled のまま
-// （サイクルは始めていない）。流す処理を起動できなくても、承認の結果には影響しない。
-func startApproveDecision(workspace string, d approveDecision, start CycleStarter) core.CycleStartReason {
-	if d.releaseOnly {
-		if start != nil {
-			_, _ = start(workspace, releaseOnlyTrigger)
+// startApproveDecision は decideApproveStart の判定を実行する（ストアを使わない。画面の口はワークスペースの借りを返してから呼ぶ）。
+// release だけを流す場合も、返す reason は disabled のまま（サイクルは始めていない）。起動できたかは release_only に出す。
+func startApproveDecision(workspace string, d approveDecision, start CycleStarter, release ReleaseStarter) view.CycleStart {
+	if d.release != nil {
+		out := view.FromCycleStartReason(d.reason)
+		r := *d.release
+		switch {
+		case r.Error != "":
+		case release == nil:
+			r.Error = "release の実行を起動できない: 起動の手段が無い"
+		default:
+			if err := release(workspace, r.ChallengeID); err != nil {
+				r.Error = err.Error()
+			} else {
+				r.Started = true
+			}
 		}
-		return d.reason
+		out.ReleaseOnly = &r
+		return out
 	}
 	if d.reason != core.CycleStartStarted {
-		return d.reason
+		return view.FromCycleStartReason(d.reason)
 	}
-	return startDecidedCycle(workspace, core.CycleTriggerApprove, start)
+	return view.FromCycleStartReason(startDecidedCycle(workspace, core.CycleTriggerApprove, start))
 }
 
 // decideCycleStart は、始めるかどうかの判定だけを行う（子は起動しない）。始めてよいときは started を返す。
