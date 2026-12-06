@@ -1,0 +1,33 @@
+/* 「その他」の画面の見た目。日常では使わない画面なので、控えめな見出しと注記だけを持つ。 */
+.more-screen .more-lead {
+  color: var(--board-muted-fg);
+}
+.more-screen .more-sec {
+  margin: 16px 0;
+}
+.more-screen .more-links {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.cycle-state-badge {
+  color: var(--board-muted-fg);
+}
+.cycle-state-badge[data-cycle-state]::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+  background: var(--board-muted-fg);
+}
+.cycle-state-badge[data-cycle-state="running"]::before {
+  background: var(--phase-running-border);
+}
+.cycle-state-badge[data-cycle-state="stale"]::before {
+  background: var(--board-error-fg);
+}
