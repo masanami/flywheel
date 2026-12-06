@@ -1,4 +1,4 @@
-/* 構造の試作の見た目。画面の土台は ../prototype/app.css（web/src/styles.css の写し）。 */
+/* 構造の試作の見た目。画面の土台は app.css（web/src/styles.css の写し）。 */
 :root {
   --st-bar-h: 40px;
   --st-human: #b4530b;

@@ -3,33 +3,39 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>設定・構造の試作 v5・#1518</title>
-<link rel="stylesheet" href="../prototype/app.css">
-<link rel="stylesheet" href="../prototype-structure/structure.css">
-<link rel="stylesheet" href="v5.css">
+<title>設定・構造の試作 v8・#1518</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="structure.css">
+<link rel="stylesheet" href="v8.css">
 </head>
 <body>
-<div class="proto-bar"><a href="index.html">目次</a><span class="proto-bar-title">v5: 設定</span><button type="button" class="v3-note-toggle" aria-pressed="true">v4 からの変更の注記: 出す</button><span class="proto-note">構造の試作。ボタンは動きません。<span class="tag tag-ex">例の値</span>は実物に無い値。</span></div>
+<div class="proto-bar"><a href="index.html">目次</a><span class="proto-bar-title">v8: 設定</span><button type="button" class="v3-note-toggle" aria-pressed="true">v6 からの変更の注記: 出す</button><span class="proto-note">構造の試作。ボタンは動きません。<span class="tag tag-ex">例の値</span>は実物に無い値。</span></div>
 <div id="root"><div class="shell">
 <nav class="agent-rail" aria-label="エージェント"><span class="agent-rail-brand">flywheel</span><ul><li><a class="agent-item agent-all" href="#"><span class="agent-initial">★</span><span class="agent-name">すべて</span></a></li><li><a class="agent-item" href="#"><span class="agent-initial">R</span><span class="agent-name">rupert</span><span class="agent-count">1</span></a></li><li><a class="agent-item" href="turn.html" aria-current="page"><span class="agent-initial">T</span><span class="agent-name">tom</span><span class="agent-count">6</span></a></li></ul>
 <div class="rail-more"><a class="agent-item" href="more.html" title="手動の操作"><span class="agent-initial">…</span><span class="agent-name">その他</span></a></div></nav>
 <div class="shell-workspace">
-<header class="top-bar"><nav aria-label="画面"><ul class="top-bar-items"><li><a href="turn.html">あなた待ち<span class="top-count" title="あなたの判断を待っているもの">6</span></a></li><li><a href="work.html">仕事の状態</a></li><li><a href="goals.html">目標と優先度</a></li><li><a href="settings.html" aria-current="page">設定</a></li></ul></nav><span class="v3-usage ex" data-notag title="いちばん近い使用量の上限">使用量 65%・13:00 にリセット</span></header>
+
 <div class="shell-content">
-<div class="shell-main"><div class="shell-body">
+<div class="shell-main"><header class="top-bar"><nav aria-label="画面"><ul class="top-bar-items"><li><a href="turn.html">あなた待ち<span class="top-count" title="あなたの判断を待っているもの">6</span></a></li><li><a href="work.html">仕事の状態</a></li><li><a href="goals.html">目標と優先度</a></li><li><a href="settings.html" aria-current="page">設定</a></li></ul></nav></header><div class="shell-body">
 <section class="st-screen" aria-labelledby="screen-title">
-<aside class="v3-note" aria-label="v4 からの変更"><b>v4 からの変更</b><ul><li><b>提案のソース</b>の編集を、flywheel で使える元を<b>説明付きで選ぶ</b>形にした（GitHub の Issue・AI の改善案・終わった課題の振り返り・チャット欄での依頼）。flywheel をよく知らなくても選べるよう、1 行の説明を添えた。</li><li>「取り込む範囲」の行は、提案のソースの「GitHub の Issue」の中（リポジトリとラベル）へまとめた。</li></ul></aside>
+<aside class="v3-note" aria-label="v6 からの変更"><b>v6 からの変更</b><ul><li>「読むだけ」の役割の仮決めを外した（無くてよい。要れば後で足す）。</li><li>全画面: 上の帯は左の本文の列の上だけにし、対話の欄は上端から下端まで使う。上の帯の使用量を外した（対話の欄の「使用量」に一本化）。会話の一覧と新しい会話は対話の欄の見出しのメニューから開く。</li></ul></aside>
 <h2 id="screen-title">設定</h2>
 <p class="st-lead">AI が課題を持ってくるやり方と、費用の上限です。ふだんは変えなくても仕事は進みます。</p>
 
 <section class="st-sec"><div class="v3-sec-head"><h3>提案の作り方</h3><button type="button" class="v3-edit">編集</button></div>
 <table class="st-kv ex" data-notag>
-<tr><th><span class="tag tag-ex">例の値</span>提案のソース<details class="v4-help"><summary aria-label="説明">?</summary><span>AI が新しい課題の候補を持ってくる元。選んだものからだけ持ってくる。</span></details></th><td>GitHub の Issue（masanami/flywheel）・AI の改善案・終わった課題の振り返り
+<tr><th><span class="tag tag-ex">例の値</span>提案のソース<details class="v4-help"><summary aria-label="説明">?</summary><span>AI が新しい課題の候補を持ってくる元。選んだものからだけ持ってくる。</span></details></th><td>GitHub の Issue（4 リポジトリ。改修する 3・取り込むだけ 1）・AI の改善案・終わった課題の振り返り
 <details class="v5-ms" open><summary>編集: 提案のソースを選ぶ</summary>
 <div class="v5-ms-list">
-<label><input type="checkbox" checked><span><b>GitHub の Issue</b><small>リポジトリに書かれた Issue を課題の候補にする。</small>
-<span class="v5-ms-sub">取り込むリポジトリ: <label><input type="checkbox" checked>masanami/flywheel</label><label><input type="checkbox">masanami/claude-harness</label>
-<span class="v5-ms-filter">ラベルで絞る: <input type="text" value="flywheel" aria-label="取り込むラベル"> 除くラベル: <input type="text" value="検討" aria-label="除くラベル"></span></span></span></label>
+<div class="v7-src"><input type="checkbox" checked aria-label="GitHub の Issue"><span><b>GitHub の Issue</b><small>リポジトリに書かれた Issue を課題の候補にする。</small>
+<span class="v5-ms-sub v7-repos"><span class="v7-repos-head">リポジトリと役割<details class="v4-help"><summary aria-label="説明">?</summary><span>改修する: Issue を取り込み、flywheel が PR を作って直す。Issue を取り込むだけ: Issue は課題の候補にするが、PR は作らない。</span></details></span>
+<label class="v7-all"><input type="checkbox">すべて</label>
+<span class="v7-repo"><label><input type="checkbox" checked>masanami/flywheel</label><select aria-label="役割"><option selected>改修する</option><option>Issue を取り込むだけ</option></select></span>
+<span class="v7-repo"><label><input type="checkbox" checked>masanami/claude-harness</label><select aria-label="役割"><option selected>改修する</option><option>Issue を取り込むだけ</option></select></span>
+<span class="v7-repo"><label><input type="checkbox" checked>masanami/claude-flywheel</label><select aria-label="役割"><option selected>改修する</option><option>Issue を取り込むだけ</option></select></span>
+<span class="v7-repo"><label><input type="checkbox" checked>masanami/claude-flywheel-board</label><select aria-label="役割"><option>改修する</option><option selected>Issue を取り込むだけ</option></select></span>
+</span>
+<span class="v5-ms-filter">ラベルで絞る: <input type="text" value="flywheel" aria-label="取り込むラベル"> 除くラベル: <input type="text" value="検討" aria-label="除くラベル"></span></span></div>
 <label><input type="checkbox" checked><span><b>AI の改善案</b><small>失敗した実行や、遅い品質検査などの記録から、AI が直すとよい所を見つけて出す。</small></span></label>
 <label><input type="checkbox" checked><span><b>終わった課題の振り返り</b><small>課題が終わったときに AI が残した学びや、やり残しから、次の課題を出す（例: 「〜のフォローアップ」）。</small></span></label>
 <label><input type="checkbox" disabled checked><span><b>チャット欄での依頼</b><small>右の対話の欄で頼んだことは、いつでも課題になる。外せない。</small></span></label>
@@ -59,7 +65,7 @@
 <p class="st-note">当面は、右の対話の欄で伝えて変えてもかまいません。例:「提案は週に 1 件まででいい」。</p>
 </section>
 </div></div>
-<div class="chat-resize" role="separator" aria-label="対話欄の横幅"></div><aside class="chat-panel" aria-label="対話の欄"><header class="chat-header"><h2>オーケストレーターとの対話</h2><button type="button">たたむ</button></header><div class="chat-meta"><button type="button">会話の一覧</button> <button type="button">新しい会話</button></div><div class="chat-log"><div><ol class="chat-messages">
+<div class="chat-resize" role="separator" aria-label="対話欄の横幅"></div><aside class="chat-panel" aria-label="対話の欄"><header class="chat-header"><button type="button" class="v8-fold" aria-label="対話の欄をたたむ">»</button><h2>Tom との対話</h2><details class="v7-menu"><summary aria-label="会話のメニュー">☰</summary><div><button type="button">会話の一覧</button><button type="button">新しい会話</button></div></details></header><div class="chat-log"><div><ol class="chat-messages">
 <li class="chat-message chat-owner"><p class="chat-owner-body">「計画と実行のサイクルの分離」は、なぜ 3 つのタスクに分けたの？</p></li>
 <li class="chat-message chat-orchestrator"><div class="md"><p>依存の順に並べると、土台 → 費用と同時の枠 → 画面と CLI になるからです。</p><ul><li>土台が無いと、費用の共有を試せません。</li><li>画面は、2 つの側の行が出せる値がそろってから作るほうが手戻りが少ないです。</li></ul><p>1 つにまとめると検証が 1 回で済む代わりに、途中で止まったときの戻りが大きくなります。いまの推奨は 3 つです。</p></div></li>
 <li class="chat-message chat-owner"><p class="chat-owner-body">分かった。承認で進めて。</p></li>
@@ -69,12 +75,12 @@
 <div class="v4-ctx ex" data-notag><span>コンテキスト 42%</span><details><summary>使用量</summary><div>5 時間の枠 38%・14:00 にリセット<br>週の枠 61%・12/09 にリセット</div></details></div></section>
 <form class="chat-form" onsubmit="return false">
 <ul class="v4-slash" aria-label="「/」を打つと出る候補の見本"><li><code>/clear</code>会話を消して新しく始める</li><li><code>/compact</code>会話を要約して続ける</li></ul>
-<textarea aria-label="オーケストレーターへの文" placeholder="例: 目標 2 の期限を 3 月に延ばして">/</textarea><div class="chat-actions"><small>⌘+Enter で送信・Windows と Linux は Ctrl+Enter</small><button type="button" disabled>送る</button></div></form></aside>
+<textarea aria-label="Tom への文" placeholder="例: 目標 2 の期限を 3 月に延ばして">/</textarea><div class="chat-actions"><small>⌘+Enter で送信・Windows と Linux は Ctrl+Enter</small><button type="button" disabled>送る</button></div></form></aside>
 </div>
 </div>
 </div></div>
 <div class="st-toast" role="status"><span class="notice-badge">知らせ</span> <span class="ex" data-notag>提案の頻度を週に 3 件までにしました。</span><small>数秒で消える。会話の記録には残さない。</small><button type="button" aria-label="閉じる">×</button></div>
-<script src="../prototype-structure/structure.js"></script>
-<script src="v5.js"></script>
+<script src="structure.js"></script>
+<script src="v8.js"></script>
 </body>
 </html>
