@@ -92,7 +92,7 @@ M5 は、旧 claude-flywheel の run-cycle で周を回しているエージェ�
 | `challenge-sources.md`（取り込み元 `harness-repo-issues`・4 リポジトリ・`self-only`・`[masanami]`・`priority:*` のラベル） | `.flywheel/sources.json` | M2 §宣言ファイルの形。リポジトリは `owner/name` で書く（旧マーカーの外部キー `flywheel#176` には owner が無い＝M2 の未検証事項）【決定 M2 QP1 から導く】 |
 | `positions/harness.md` §5（接続ツール・対話前提の操作・子に決めさせてよい操作・人間へ上げる問いの種類 5 つ） | `.flywheel/connectors.json` | M3 §現行の宣言からの写し方の表【決定 M3 から導く】。flywheel への委譲は、案 B の `form: cli` の接続ツール（`harness-cli`。`harness contract start|status|resume|cancel`）で宣言する。2026-11-16 に、暫定の `plugin` 形態（案 A）から切り替えた（§他のワークスペースの移行の「claude-harness 5.0 への更新との順番と、委譲の形」）【決定 M5P5・M5H12】 |
 | `positions/harness.md` のミッション・守備範囲・関連度の判定基準 | そのまま `positions/harness.md`、`agent.json` の `position_file` で指す | 【決定 M3H2 から導く】。§3・§5 の旧 run-cycle の手順の記述は §旧側にしか無い運用の知識の移し先 |
-| `repos.tsv`（4 リポジトリ）と `.flywheel/repos/<name>` の作業用クローン | `connectors.json` の `repos[]` と `slots` | `repos[]` は claude-harness・claude-flywheel・flywheel の 3 つ。claude-flywheel-board と Tom のワークスペース自身は入れない（Tom の `knowledge` の層の改修課題は Issue にとどまる＝M45H9 の C）【決定 M5P5】。既存のクローンをスロットに使い、クローンの作成と fetch は自動化しない（M3 §やらないこと） |
+| `repos.tsv`（4 リポジトリ）と `.flywheel/repos/<name>` の作業用クローン | `connectors.json` の `repos[]` と `slots` | `repos[]` は claude-harness・claude-flywheel・flywheel の 3 つ。claude-flywheel-board と Tom のワークスペース自身は入れない（Tom の `knowledge` の層の改修課題は Issue にとどまる＝M45H9 の C）【決定 M5P5】。既存のクローンをスロットに使い、クローンの作成は自動化しない。fetch は、サイクルの始めの手元の更新（M3 §判断の呼び出し）だけが元のクローンに行う |
 | `.flywheel/cadence.json`（`execution_mode: native`・`reflect.every_n_cycles: 10`）と `CLAUDE.md` の費用ガード（委譲 1 回の上限 100 USD） | `.flywheel/agent.json` | 周の上限 300・`improve_threshold` 10（意味は「未処理の bad の発生 10 件」に変わる）・`max_run_budget_usd` 100【決定 M5P5】。`execution_mode` は写さない（新側は手元の実行だけ） |
 | `memory/harness/`（2026-10-29 は 226 ファイル: experience 147・tacit 72・reference 6・`INDEX.md`） | `agent.json` の `memory_dir: memory/harness` | 変換しない（M4.5 M45H22・設計書 §18） |
 | `priority-policy.md`（モード 10・`active: systemization-first`） | ポジションの定義と依存 | 稼働中のモードの優先度の判定規則（P0〜P2 の基準）を `positions/harness.md` へ移す。着手順の規則（並行の枠・直列の順）は、移す課題の間の依存（`dep add`）で表す。モードの仕組み（`active:` の切り替え）は持ち込まない【決定 2026-10-29 オーナー M5H8】 |
@@ -312,7 +312,7 @@ S2（手順）: 1. 旧側と両立する変更（宣言と `.gitignore`）→ 2.
 | `.gitignore` の調整（M2 §宣言ファイル） | S2 で宣言と書き出しの例外を足す |
 | 旧マーカーの外部キーに owner が無い（M2 の未検証事項） | `sources.json` の `repos` に `owner/name` で書き、対応表を作るスクリプトが owner を補う |
 | 移行で入れる上流の観測値の初期値（M2 の未検証事項） | 取り込みで入れ直すので、M2 の作成時の扱いのとおり |
-| 作業用クローンの作成と更新（M3 §やらないこと） | 既存のクローンをスロットに使い、作成と fetch は自動化しない |
+| 作業用クローンの作成と更新（M3 §やらないこと） | 既存のクローンをスロットに使い、作成は自動化しない（fetch はサイクルの始めの手元の更新だけ） |
 | fleet への登録の手順（M4 M4P5・M4P14） | S2 で `fleet.json` に Tom を足す |
 | 優先度の方針のモード（M4 M4H29） | 持ち込まない。判定規則はポジション、着手順は依存（M5H8） |
 | 記憶のファイルのコミット（M4.5 M45P7） | S1 の `backup` の段で書き出しと一緒にコミットする（M5P3） |
@@ -343,7 +343,7 @@ M5 の完了の目安（設計書 §17）のうち、「Tom が新しい flywhee
 - 旧側と新しい側を並走させる期間・互換層（理由: 設計書 §18。同じ課題を 2 つのシステムが動かすと二重管理になる＝§19）
 - 旧 claude-flywheel・claude-flywheel-board の変更（理由: D2 の保守モード）
 - 書き出しの push（理由: 旧側も周のコミットを push していない。push は外部への送信になる）
-- 作業用クローンの作成・fetch の自動化（理由: M3 §やらないこと。既存のクローンを使う）
+- 作業用クローンの作成と、サイクルの始めの手元の更新を除く fetch の自動化（理由: M3 §やらないこと。既存のクローンを使う）
 - 優先度の方針のモードの仕組みを core に持たせること（理由: M5H8）
 - 公開・他者への配布（理由: D13。M5 の後に判断する）
 - M5 の後の段（モバイルからの経路 S5・埋め込みターミナル S6・#176・#265・#266・#348・#380〜#382）（理由: D19・#404 のスコープ外）
