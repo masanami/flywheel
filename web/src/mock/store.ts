@@ -252,6 +252,17 @@ export function isParentAgent(m: MockChallenge): boolean {
   return open[open.length - 1]?.kind === HOLD_KIND_PARENT_DIRECT;
 }
 
+// スーパーバイザーが有効な偽の環境では、開いた保留がすべて pending の課題は AI の番。
+function isSupervisorChecking(m: MockChallenge): boolean {
+  const open = m.holds.filter((h) => h.answer === null && h.closed_at === null);
+  return (
+    m.c.status === "awaiting_human" &&
+    !isParentAgent(m) &&
+    open.length > 0 &&
+    open.every((h) => h.supervisor_state === "pending")
+  );
+}
+
 export function cardOf(m: MockChallenge): Card {
   const f = m.flags;
   // 種類が dependency_cycle だけの食い違いは印と review_discrepancy に数えない（M45H19。core と同じ）。
@@ -269,7 +280,7 @@ export function cardOf(m: MockChallenge): Card {
   const s = m.c.status;
   if (s === "awaiting_plan_approval") actions.push("approve_plan");
   if (s === "awaiting_completion_approval") actions.push("approve_completion");
-  if (s === "awaiting_human" && !isParentAgent(m))
+  if (s === "awaiting_human" && !isParentAgent(m) && !isSupervisorChecking(m))
     actions.push("answer_question");
   if (f.triage) actions.push("triage");
   if (f.budget) actions.push("increase_budget");
@@ -455,11 +466,15 @@ function waitOf(hours: number | undefined): {
 export function statusOf(w: MockWorkspace): StatusResponse {
   const items = w.items;
   const parentAgent = items.filter(isParentAgent);
+  const supervisorChecking = items.filter(isSupervisorChecking);
   const nhChallenges = items.filter(
-    (m) => HUMAN_STATES.includes(m.c.status) && !isParentAgent(m),
+    (m) =>
+      HUMAN_STATES.includes(m.c.status) &&
+      !isParentAgent(m) &&
+      !isSupervisorChecking(m),
   );
   const humanIds = new Set(
-    [...nhChallenges, ...parentAgent].map((m) => m.c.id),
+    [...nhChallenges, ...parentAgent, ...supervisorChecking].map((m) => m.c.id),
   );
   const actionable = items.filter(
     (m) =>
@@ -540,7 +555,10 @@ export function statusOf(w: MockWorkspace): StatusResponse {
       ),
     },
     parent_agent: { challenges: parentAgent.map((m) => m.c) },
-    supervisor_checking: { challenges: [], count: 0 },
+    supervisor_checking: {
+      challenges: supervisorChecking.map((m) => m.c),
+      count: supervisorChecking.length,
+    },
     waiting_external: {
       challenges: items.flatMap((m) =>
         m.flags.waitingCi

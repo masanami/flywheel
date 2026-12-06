@@ -1,6 +1,7 @@
 import { chatApi, setApi } from "../api/client.ts";
 import { createMockApi } from "./api.ts";
 import { createMockEventSource } from "./events.ts";
+import { waitingSeed } from "./seed/waiting.ts";
 import {
   MockStore,
   seed,
@@ -23,9 +24,11 @@ export function installMock(search: string = window.location.search): void {
       ? seedLarge()
       : mode === "parent-direct"
         ? seedParentDirect()
-        : mode === "work-slots"
-          ? seedWorkSlots()
-          : seed(),
+        : mode === "waiting"
+          ? waitingSeed(seed())
+          : mode === "work-slots"
+            ? seedWorkSlots()
+            : seed(),
   );
   const latency = Number(q.get("latency"));
   const api = createMockApi(

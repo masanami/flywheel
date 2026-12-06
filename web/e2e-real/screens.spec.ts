@@ -146,6 +146,37 @@ test("#1560: 本物の serve で、設定の画面に、いま効いている設
   await expect(screen.locator("input, select, textarea")).toHaveCount(0);
 });
 
+test("#1551: 本物の serve のあなた待ちに計画・問いが出て、件数と行き先が一致する", async ({
+  page,
+}) => {
+  await page.goto(`/#/a/${AGENT}/waiting`);
+  const rows = page.getByTestId("waiting-rows");
+  await expect(rows.locator(":scope > li")).toHaveCount(6);
+  await expect(
+    page.getByRole("heading", { name: "あなた待ち 6 件" }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("navigation", { name: "エージェント" })
+      .getByTestId("waiting-count"),
+  ).toHaveText("6");
+  // #1553 の種の追加分（C-6・C-9・スロット2件）も判断待ちに含まれる。
+  await expect(rows.locator('[data-kind="answer"]')).toHaveCount(2);
+  await expect(rows.locator('[data-kind="completion_approval"]')).toHaveCount(
+    1,
+  );
+  await expect(rows.locator('[data-kind="plan_approval"]')).toHaveCount(1);
+  await expect(rows.locator('[data-kind="slot"]')).toHaveCount(2);
+  await rows.getByRole("link", { name: "どちらの案で進めますか" }).click();
+  await expect(page).toHaveURL(/#\/a\/seed\/challenges\/C-3\/tasks\/T-\d+$/);
+  await page.goBack();
+  await rows.getByRole("link", { name: "計画の承認待ちの課題" }).click();
+  await expect(page).toHaveURL(/#\/a\/seed\/challenges\/C-1\/approve-plan$/);
+  await expect(
+    page.getByRole("heading", { name: /^計画の承認:/ }),
+  ).toBeVisible();
+});
+
 test("#1553: 本物の serve の課題の区分・件数・詳細・最近の完了・あなた待ちの集合が対応する", async ({
   page,
   request,
@@ -187,7 +218,7 @@ test("#1553: 本物の serve の課題の区分・件数・詳細・最近の完
     .getByRole("navigation", { name: "画面" })
     .getByRole("link", { name: "あなた待ち" })
     .click();
-  const list = page.getByTestId("waiting-list");
+  const list = page.getByTestId("waiting-rows");
   await expect(list).toBeVisible();
   const response = await request.get(
     `${process.env[BASE_URL_ENV]}/api/v1/workspaces/${AGENT}/challenges`,

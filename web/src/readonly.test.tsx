@@ -43,6 +43,12 @@ function destinations(agents: string[], challengeId?: string): Destination[] {
   for (const a of agents) {
     out.push(
       {
+        id: `${a}/waiting`,
+        hash: `#/a/${a}/waiting`,
+        wait: () =>
+          screen.findByRole("heading", { level: 2, name: /^あなた待ち/ }),
+      },
+      {
         id: `${a}/now`,
         hash: `#/a/${a}/now`,
         wait: title("いま進められること"),
@@ -114,15 +120,17 @@ async function operate(
   dests: Destination[],
   check: (container: HTMLElement, id: string) => void,
 ) {
-  window.location.hash = "";
+  // 各画面を実際に描画して調べる試験。最初の画面と一連の GET がそろってから、次の行き先を指定する。
+  window.history.replaceState(null, "", dests[0]?.hash ?? "#/all");
   const { container } = render(<App />);
-  act(() => FakeEventSource.latest.open());
+  await act(async () => FakeEventSource.latest.open());
   await waitFor(() =>
     expect(screen.getAllByText(/alpha/).length).toBeGreaterThan(0),
   );
   for (const d of dests) {
     await act(async () => {
-      window.location.hash = d.hash;
+      // 自然発火と手動発火の hashchange が重ならないようにする。遷移の履歴は shell の試験で確かめる。
+      window.history.replaceState(null, "", d.hash);
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     });
     await d.wait();
@@ -310,7 +318,10 @@ function awaitingApproval(): Record<string, unknown> {
     },
     "/api/v1/needs-human": {
       unreadable_workspaces: [],
-      workspaces: [{ name: "alpha", needs_human: status.needs_human }],
+      workspaces: [
+        { name: "alpha", needs_human: status.needs_human },
+        { name: "beta", needs_human: noNeedsHuman },
+      ],
     },
   };
 }

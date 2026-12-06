@@ -1,5 +1,6 @@
 import type { CARD_ACTION_CODES, StatusNeedsHuman } from "../api/types.gen.ts";
 import { COMPLETION_CHECK_LABEL } from "../labels.ts";
+import type { LiveState } from "../live/useLive.ts";
 
 // あなたを待っているものの種類。表示の順もこの並び。後の画面（いま進められること・すべて）が共通に使う。
 export const NO_WAITING_TEXT = "あなたを待っているものはありません。";
@@ -72,25 +73,51 @@ export type WaitingCounts = Record<WaitingKind, number>;
 // 件数の数え方は、見直し前の人間待ちの帯の区分と同じ。承認待ちと回答は課題の状態で分け、
 // 取り込み元の確認は同じ課題に要素が複数あっても 1 件（循環だけ・更新日時だけの要素は数えない。後者は確認用の通知）、
 // 不可逆操作はいま承認できるものだけ（できないものは「対応が進行中」）、ほかは要素の数。
-export function waitingCounts(nh: StatusNeedsHuman): WaitingCounts {
-  const inState = (s: string) =>
-    nh.challenges.filter((c) => c.status === s).length;
+export function waitingEntries(nh: StatusNeedsHuman) {
+  const inState = (s: string) => nh.challenges.filter((c) => c.status === s);
+  const seen = new Set<string>();
   return {
     plan_approval: inState("awaiting_plan_approval"),
     completion_approval: inState("awaiting_completion_approval"),
     answer: inState("awaiting_human"),
-    operation: nh.operations.filter((o) => o.approvable).length,
-    discrepancy: new Set(
-      nh.discrepancies
-        .filter((d) => d.cycle_only !== true && d.notification_only !== true)
-        .map((d) => d.challenge_id),
-    ).size,
-    budget: nh.budget_exhausted.length,
-    triage: nh.triage.length,
-    slot: nh.slots.length,
+    operation: nh.operations.filter((o) => o.approvable),
+    discrepancy: nh.discrepancies.filter((d) => {
+      if (d.cycle_only || d.notification_only || seen.has(d.challenge_id))
+        return false;
+      seen.add(d.challenge_id);
+      return true;
+    }),
+    budget: nh.budget_exhausted,
+    triage: nh.triage,
+    slot: nh.slots,
+  };
+}
+
+export function waitingCounts(nh: StatusNeedsHuman): WaitingCounts {
+  const entries = waitingEntries(nh);
+  return {
+    plan_approval: entries.plan_approval.length,
+    completion_approval: entries.completion_approval.length,
+    answer: entries.answer.length,
+    operation: entries.operation.length,
+    discrepancy: entries.discrepancy.length,
+    budget: entries.budget.length,
+    triage: entries.triage.length,
+    slot: entries.slot.length,
   };
 }
 
 export function waitingTotal(c: WaitingCounts): number {
   return WAITING_KINDS.reduce((a, k) => a + c[k], 0);
+}
+
+// 横断の取得結果を正本にする。取得失敗や欠落を 0 件とは扱わない。
+export function fleetWaiting(live: LiveState, name: string) {
+  if (live.fleetError || live.needsHuman?.unreadable_workspaces.includes(name))
+    return { state: "error" } as const;
+  if (!live.needsHuman) return { state: "loading" } as const;
+  const nh = live.needsHuman.workspaces.find((w) => w.name === name);
+  return nh
+    ? ({ state: "ready", needsHuman: nh.needs_human } as const)
+    : ({ state: "error" } as const);
 }
