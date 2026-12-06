@@ -15,6 +15,9 @@
 .goals-screen .goals-sec {
   margin: 16px 0;
 }
+.goals-screen .goals-edit {
+  margin-left: 8px;
+}
 .goals-screen .goals-hint {
   color: var(--board-muted-fg);
   font-size: 12px;

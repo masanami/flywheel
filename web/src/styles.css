@@ -1624,6 +1624,25 @@ textarea {
   background: var(--board-card-border);
 }
 
+.task-flow-list {
+  list-style: none;
+  padding-left: 0;
+}
+.task-flow-toggle {
+  border: 0;
+  background: none;
+  cursor: pointer;
+  width: 1.5em;
+}
+.task-flow-toggle-space {
+  display: inline-block;
+  width: 1.5em;
+}
+.task-flow-body {
+  margin: 0.5em 0 0.5em 1.5em;
+  overflow-x: auto;
+}
+
 /* 課題の詳細の「関係」: 前提の課題 → この課題 → この課題を待つ課題（近所だけの小さな図） */
 .relation-figure {
   display: flex;

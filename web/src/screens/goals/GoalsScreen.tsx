@@ -1,9 +1,11 @@
 import { api } from "../../api/client.ts";
+import { useChat } from "../../chat/context.ts";
 import { LOADING_TEXT } from "../../labels.ts";
 import type { LiveState } from "../../live/useLive.ts";
 import { Markdown } from "../../markdown/Markdown.tsx";
 import { useScreenData } from "../../shell/useScreenData.ts";
 import {
+  EDIT_LABEL,
   GOALS_CHANGE_EXAMPLE,
   GOALS_CHANGE_GUIDE,
   GOALS_EFFECT_NOTE,
@@ -19,10 +21,13 @@ import {
   PRIORITIES_NOTE,
   PRIORITIES_SOURCE,
   UNREADABLE_TEXT,
+  priorityEditDraft,
+  priorityIdOf,
 } from "./words.ts";
 
 // 目標と優先度の画面。目標の一覧（API の既定＝取り下げを除く。返る順のまま全件）と、
-// 優先度の決め方（ポジションのファイルの優先度の節）を表示するだけで、編集の部品は置かない（変更は対話の欄で伝える）。
+// 優先度の決め方（ポジションのファイルの優先度の節）を表示する。目標には編集の部品を置かない（変更は対話の欄で伝える）。
+// 優先度の各行の「編集」は、対話の欄の入力へ依頼の書き出しを入れるだけ（ファイルは書き換えず、送信もしない）。
 export function GoalsScreen({
   live,
   agentName,
@@ -30,6 +35,7 @@ export function GoalsScreen({
   live: LiveState;
   agentName: string;
 }) {
+  const chat = useChat();
   const { result } = useScreenData(live, agentName, () =>
     api.priorities(agentName),
   );
@@ -93,7 +99,22 @@ export function GoalsScreen({
               {PRIORITIES_SOURCE}
               <span data-testid="goals-source">{result.data.heading}</span>
             </p>
-            <Markdown text={result.data.body} />
+            <Markdown
+              text={result.data.body}
+              itemAction={(itemText) => {
+                const id = priorityIdOf(itemText);
+                return id === null ? null : (
+                  <button
+                    type="button"
+                    className="goals-edit"
+                    aria-label={`${id} を編集`}
+                    onClick={() => chat.openAndFocus(priorityEditDraft(id))}
+                  >
+                    {EDIT_LABEL}
+                  </button>
+                );
+              }}
+            />
             <p className="goals-hint">{PRIORITIES_NOTE}</p>
           </div>
         ) : null}

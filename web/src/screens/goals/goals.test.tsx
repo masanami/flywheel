@@ -1,4 +1,11 @@
-import { act, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../../App.tsx";
 import type { Goal, PrioritiesResponse } from "../../api/types.gen.ts";
@@ -38,8 +45,8 @@ it("ポジションのファイルの節の中身が、書かれているとお�
   const sec = await within(root).findByTestId("goals-priorities");
   const items = within(sec).getAllByRole("listitem");
   expect(items.map((i) => i.textContent)).toEqual([
-    "P0: 壊れているもの",
-    "P3: 放置しても壊れない改善",
+    "P0: 壊れているもの編集",
+    "P3: 放置しても壊れない改善編集",
   ]);
   expect(sec.textContent).not.toContain("P4");
   expect(within(root).getByTestId("goals-source").textContent).toBe(
@@ -66,9 +73,9 @@ it("ファイルを読めないときはその旨が出て、画面は壊れな�
   expect(within(root).getByTestId("goals-guide")).toBeInTheDocument();
 });
 
-it("編集の部品は無く、対話の欄で変える旨の案内と例がある", async () => {
+it("案内と例があり、編集のボタンは優先度の行にだけあって、入力の部品は無い", async () => {
   const root = await open({
-    body: "- **P0**: 壊れているもの",
+    body: "- **P0**: 壊れているもの\n- 補足の行",
     heading: "優先度",
     state: "ok",
   });
@@ -76,9 +83,68 @@ it("編集の部品は無く、対話の欄で変える旨の案内と例があ�
   expect(within(root).getByTestId("goals-guide").textContent).toContain(
     "当面は右の対話の欄で伝えてください。",
   );
-  expect(within(root).getByTestId("goals-guide").textContent).toContain("例:");
-  expect(within(root).queryAllByRole("button")).toHaveLength(0);
+  expect(within(root).getAllByRole("button")).toHaveLength(1);
+  expect(
+    within(root).getByRole("button", { name: "P0 を編集" }),
+  ).toBeInTheDocument();
   expect(root.querySelectorAll("input, select, textarea")).toHaveLength(0);
+});
+
+const box = () =>
+  screen.getByRole("textbox", {
+    name: "オーケストレーターへの文",
+  }) as HTMLTextAreaElement;
+
+it("編集で、書き出しが入力へ入り（P0〜P4 の固定ではなく書かれた行だけ）、フォーカスが移り、送信はされない", async () => {
+  const root = await open({
+    body: "- **P0**: 壊れているもの\n- **P7**: 独自の行",
+    heading: "優先度",
+    state: "ok",
+  });
+  await within(root).findByTestId("goals-priorities");
+  expect(within(root).queryByRole("button", { name: "P3 を編集" })).toBeNull();
+  const posted = vi.mocked(fetch).mock.calls.length;
+  fireEvent.click(within(root).getByRole("button", { name: "P7 を編集" }));
+  await waitFor(() => expect(box()).toHaveFocus());
+  expect(box().value).toBe("P7 の説明を次のように直して: ");
+  const methods = vi
+    .mocked(fetch)
+    .mock.calls.slice(posted)
+    .map(([, init]) => (init as RequestInit | undefined)?.method ?? "GET");
+  expect(methods.filter((m) => m !== "GET")).toEqual([]);
+});
+
+it("未送信文は残して末尾へ改行して足し、同じ書き出しは重ねず、別の行は足す", async () => {
+  const root = await open({
+    body: "- **P0**: 壊れているもの\n- **P3**: 改善",
+    heading: "優先度",
+    state: "ok",
+  });
+  await within(root).findByTestId("goals-priorities");
+  fireEvent.change(box(), { target: { value: "書きかけ" } });
+  const edit = (id: string) =>
+    fireEvent.click(within(root).getByRole("button", { name: `${id} を編集` }));
+  edit("P3");
+  expect(box().value).toBe("書きかけ\nP3 の説明を次のように直して: ");
+  edit("P3");
+  expect(box().value).toBe("書きかけ\nP3 の説明を次のように直して: ");
+  edit("P0");
+  expect(box().value).toBe(
+    "書きかけ\nP3 の説明を次のように直して: \nP0 の説明を次のように直して: ",
+  );
+});
+
+it("たたんだ対話の欄は、編集で開く", async () => {
+  const root = await open({
+    body: "- **P3**: 改善",
+    heading: "優先度",
+    state: "ok",
+  });
+  await within(root).findByTestId("goals-priorities");
+  fireEvent.click(screen.getByRole("button", { name: "対話の欄をたたむ" }));
+  fireEvent.click(within(root).getByRole("button", { name: "P3 を編集" }));
+  await waitFor(() => expect(box()).toHaveFocus());
+  expect(box().value).toBe("P3 の説明を次のように直して: ");
 });
 
 it("読み込みに失敗したときは誤りを出す", async () => {
@@ -140,7 +206,10 @@ it("目標の節に、対話の欄で変える案内と例、効く 2 点と「�
   expect(eff).toContain("提案するときの向き");
   expect(eff).toContain("並べ順");
   expect(eff).toContain("後の版");
-  expect(within(root).queryAllByRole("button")).toHaveLength(0);
+  // 目標の一覧には編集の部品を置かない（優先度の行の「編集」は #1580）。
+  expect(
+    within(within(root).getByTestId("goals-list")).queryAllByRole("button"),
+  ).toHaveLength(0);
 });
 
 it("目標を読めないときはその旨が出て、優先度の節は出る", async () => {
