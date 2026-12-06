@@ -309,6 +309,8 @@ function mockProgress(m: MockChallenge, actions: string[]): Progress {
     ...f.progress,
   };
   if (status === "done" || status === "withdrawn") return base;
+  // 種や試験が区分まで決めたときは、そのまま返す（本物の区分は core が返す）。
+  if (f.progress?.category !== undefined) return base;
   if (f.unresponsive) return { ...base, category: "unknown" };
   if (
     actions.length > 0 ||
