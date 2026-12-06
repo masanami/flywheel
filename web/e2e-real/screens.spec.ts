@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { waitingRowsWithIds } from "../e2e/waitingIds";
+import type { ListCardResponse } from "../src/api/types.gen.ts";
 import { BASE_URL_ENV } from "./global-setup";
 
 // 本物の `flywheel serve` と種のストア（Go のテスト TestE2ESeed）で、画面が出そろった後の筋書きを確かめる。#813
@@ -94,6 +96,84 @@ test("#1560: 本物の serve で、設定の画面に、いま効いている設
   const screen = page.getByTestId("settings-screen");
   await expect(screen.getByRole("button")).toHaveCount(0);
   await expect(screen.locator("input, select, textarea")).toHaveCount(0);
+});
+
+test("#1553: 本物の serve の課題の区分・件数・詳細・最近の完了・あなた待ちの集合が対応する", async ({
+  page,
+  request,
+}) => {
+  await page.goto(`/#/a/${AGENT}/work`);
+  const root = page.getByTestId("work-screen");
+  await expect(root.locator("[data-work-category]")).toHaveCount(5);
+  const expected = [
+    ["in_progress", ["C-2"]],
+    ["stopped", []],
+    ["awaiting_human", ["C-1", "C-3", "C-11"]],
+    ["queued", ["C-5"]],
+    ["unknown", ["C-6"]],
+  ] as const;
+  const groupIds = async (category: string) =>
+    root
+      .locator(`[data-work-category="${category}"] [data-work-id]`)
+      .evaluateAll((els) =>
+        els.map((el) => el.getAttribute("data-work-id") as string),
+      );
+  for (const [category, ids] of expected) {
+    await expect(
+      root.locator(`[data-work-category="${category}"] .work-count`),
+    ).toHaveText(String(ids.length));
+    expect(await groupIds(category)).toEqual(ids);
+  }
+  await expect(root).toContainText("AI が計画を作っているもの 1 件");
+  await expect(root).toContainText("完了確認を待っているもの 1 件");
+  await expect(root).toContainText("AI からは進めないもの 1 件");
+  const recent = root.getByTestId("work-recent");
+  await expect(recent.locator("summary")).toHaveText("最近の完了 1 件");
+  await recent.locator("summary").click();
+  await expect(recent.getByRole("link")).toHaveText("C-4 完了した課題");
+
+  const waiting = await groupIds("awaiting_human");
+  const unknown = await groupIds("unknown");
+  expect(unknown).toContain("C-6");
+  await page
+    .getByRole("navigation", { name: "画面" })
+    .getByRole("link", { name: "あなた待ち" })
+    .click();
+  const list = page.getByTestId("waiting-list");
+  await expect(list).toBeVisible();
+  const response = await request.get(
+    `${process.env[BASE_URL_ENV]}/api/v1/workspaces/${AGENT}/challenges`,
+  );
+  expect(response.status()).toBe(200);
+  const { challenges } = (await response.json()) as ListCardResponse;
+  const rows = await waitingRowsWithIds(list, challenges);
+  expect(rows.some((r) => r.kind === "answer" && r.ids.includes("C-6"))).toBe(
+    true,
+  );
+  expect(rows.filter((r) => r.kind === "slot")).toEqual([
+    { kind: "slot", slotId: "SL-1", ids: ["C-11"] },
+    { kind: "slot", slotId: "SL-2", ids: [] },
+  ]);
+  expect(rows.filter((r) => r.ids.includes("C-11")).map((r) => r.kind)).toEqual(
+    ["slot"],
+  );
+  const completion = new Set(
+    rows.filter((r) => r.kind === "completion_approval").flatMap((r) => r.ids),
+  );
+  expect(completion.has("C-9")).toBe(true);
+  const actionable = new Set(
+    rows
+      .flatMap((r) => r.ids)
+      .filter((id) => !completion.has(id) && id !== "C-6"),
+  );
+  expect([...actionable].sort()).toEqual(waiting.sort());
+  await page
+    .getByRole("navigation", { name: "画面" })
+    .getByRole("link", { name: "仕事の状態" })
+    .click();
+  await root.locator('[data-work-id="C-2"]').click();
+  await expect(page).toHaveURL(/#\/a\/seed\/challenges\/C-2$/);
+  await expect(page.getByTestId("detail-title")).toContainText("進行中の課題");
 });
 
 // 種を書き換える（C-1 が進行中になる）ので、最後に置く

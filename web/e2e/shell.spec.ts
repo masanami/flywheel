@@ -35,7 +35,7 @@ test("#803 #1547: 上の帯の「仕事の状態」を押すとハッシュが�
     .getByRole("link", { name: "仕事の状態" })
     .click();
   await expect(page).toHaveURL(/#\/a\/alpha\/work$/);
-  await expect(page.getByRole("heading", { name: "課題" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "仕事の状態" })).toBeVisible();
   await page.goBack();
   await expect(
     page.getByRole("heading", { name: "いま進められること" }),

@@ -1669,6 +1669,10 @@ it("AC-157 #1229・フローのカスタマイズ S1: 既知の全ステップ�
     "レビュー指摘の懐疑確認 verify-review",
     "別系統レビュー peer-review",
     "セルフレビューの修正 self-review-fix",
+    "レビュー review",
+    "人の判断待ち review-human",
+    "CI ci-pending",
+    "main マージ待ち human-merge",
   ];
   const sec = await openSteps(
     want.map((w) => S({ step: w.slice(w.lastIndexOf(" ") + 1) })),
