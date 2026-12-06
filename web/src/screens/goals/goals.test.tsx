@@ -1,0 +1,92 @@
+import { act, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { App } from "../../App.tsx";
+import type { PrioritiesResponse } from "../../api/types.gen.ts";
+import {
+  FakeEventSource,
+  fixtures,
+  installFakes,
+} from "../../testing/fakes.ts";
+
+// 目標と優先度の画面（表示だけ）。値は架空のもの。
+
+async function open(body: PrioritiesResponse) {
+  window.location.hash = "#/a/alpha/goals";
+  installFakes({
+    ...fixtures(),
+    "/api/v1/workspaces/alpha/priorities": body,
+  });
+  render(<App />);
+  await act(async () => {
+    FakeEventSource.latest.open();
+  });
+  return screen.findByTestId("goals-screen");
+}
+
+beforeEach(() => {
+  window.location.hash = "";
+});
+afterEach(() => vi.unstubAllGlobals());
+
+it("ポジションのファイルの節の中身が、書かれているとおり（P3 まで）に出て、書かれていない P4 は出ない", async () => {
+  const root = await open({
+    body: "- **P0**: 壊れているもの\n- **P3**: 放置しても壊れない改善",
+    heading: "5. 優先度の判定規則（P0〜P3）",
+    state: "ok",
+  });
+  const sec = await within(root).findByTestId("goals-priorities");
+  const items = within(sec).getAllByRole("listitem");
+  expect(items.map((i) => i.textContent)).toEqual([
+    "P0: 壊れているもの",
+    "P3: 放置しても壊れない改善",
+  ]);
+  expect(sec.textContent).not.toContain("P4");
+  expect(within(root).getByTestId("goals-source").textContent).toBe(
+    "5. 優先度の判定規則（P0〜P3）",
+  );
+});
+
+it("節が無いときはその旨が出て、画面の見出しと案内は残る", async () => {
+  const root = await open({ body: "", heading: "", state: "no_section" });
+  expect(await within(root).findByTestId("goals-no-section")).toHaveTextContent(
+    "優先度の節",
+  );
+  expect(
+    within(root).getByRole("heading", { name: "目標と優先度" }),
+  ).toBeInTheDocument();
+  expect(within(root).queryByTestId("goals-priorities")).toBeNull();
+});
+
+it("ファイルを読めないときはその旨が出て、画面は壊れない", async () => {
+  const root = await open({ body: "", heading: "", state: "unreadable" });
+  expect(await within(root).findByTestId("goals-unreadable")).toHaveTextContent(
+    "読めません",
+  );
+  expect(within(root).getByTestId("goals-guide")).toBeInTheDocument();
+});
+
+it("編集の部品は無く、対話の欄で変える旨の案内と例がある", async () => {
+  const root = await open({
+    body: "- **P0**: 壊れているもの",
+    heading: "優先度",
+    state: "ok",
+  });
+  await within(root).findByTestId("goals-priorities");
+  expect(within(root).getByTestId("goals-guide").textContent).toContain(
+    "当面は右の対話の欄で伝えてください。",
+  );
+  expect(within(root).getByTestId("goals-guide").textContent).toContain("例:");
+  expect(within(root).queryAllByRole("button")).toHaveLength(0);
+  expect(root.querySelectorAll("input, select, textarea")).toHaveLength(0);
+});
+
+it("読み込みに失敗したときは誤りを出す", async () => {
+  window.location.hash = "#/a/alpha/goals";
+  installFakes({ ...fixtures() });
+  render(<App />);
+  await act(async () => {
+    FakeEventSource.latest.open();
+  });
+  const root = await screen.findByTestId("goals-screen");
+  expect(await within(root).findByRole("alert")).toBeInTheDocument();
+});
