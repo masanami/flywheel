@@ -15,6 +15,7 @@ import { safeHref } from "../safeHref.ts";
 import { TREE_HEADING } from "../screens/challenge/words.ts";
 import { hrefOf } from "../shell/route.ts";
 import { TaskTree } from "../tree/TaskTree.tsx";
+import { TaskFlowList } from "./TaskFlow.tsx";
 
 const challengeHref = (agentName: string, id: string) =>
   hrefOf({ kind: "challenge", name: agentName, id, view: "tree" });
@@ -93,6 +94,7 @@ export function TreeView({
               hrefOf({ kind: "task", name: agentName, id, taskId })
             }
           />
+          <TaskFlowList tasks={show.tasks ?? []} />
         </section>
       )}
       <Followups show={show} agentName={agentName} />

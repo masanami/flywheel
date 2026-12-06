@@ -318,7 +318,7 @@ export function alphaDetailExtras(id: string): Extras {
         budget_impl_usd: 0,
         budget_review_usd: 0,
         artifacts: [],
-        delegate: null,
+        delegate: mockDelegate(i),
         facts: {},
         landing: null,
         verification: null,
@@ -343,5 +343,56 @@ export function alphaDetailExtras(id: string): Extras {
         title: `手順 ${i + 1} を進める`,
       };
     }),
+  };
+}
+
+// 手順 4〜7（T-43〜T-46）にだけ委譲の記録を持たせる（フローの図の試験用）。
+function mockDelegate(i: number): Task["delegate"] {
+  const seq: Record<number, { flow: string; steps: string[] }> = {
+    3: {
+      flow: "ticket-light",
+      steps: ["implement", "quality", "fix", "quality", "publish", "ci"],
+    },
+    4: {
+      flow: "ticket",
+      steps: [
+        "implement",
+        "sync",
+        "quality",
+        "publish",
+        "ci",
+        "review",
+        "respond",
+        "review",
+      ],
+    },
+    5: { flow: "custom-flow", steps: ["prepare", "implement", "verify"] },
+    6: { flow: "ticket-light", steps: [] },
+  };
+  const d = seq[i];
+  if (!d) return null;
+  return {
+    definition: null,
+    flow: d.flow,
+    requested_kind: null,
+    run_id: `R-${100 + i}`,
+    state: "running",
+    summary: "",
+    steps: d.steps.map((step, n) => ({
+      ai: false,
+      attempt: 1,
+      cost_unknown: false,
+      cost_usd: null,
+      effort: null,
+      ended_at: null,
+      findings_count: null,
+      kind: "action",
+      model: null,
+      models_used: [],
+      outcome: null,
+      started_at: `2026-12-01T00:${String(n).padStart(2, "0")}:00.000Z`,
+      state: "done",
+      step,
+    })),
   };
 }
