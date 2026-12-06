@@ -32,6 +32,7 @@ import {
   installFakes,
 } from "../testing/fakes.ts";
 import {
+  COMPLETION_CONFLICT_TEXT,
   COMPLETION_UPDATED_TEXT,
   NOT_AWAITING_COMPLETION_TEXT,
   NO_OPEN_FOLLOWUPS_TEXT,
@@ -191,6 +192,7 @@ function showBody(o: Over = {}) {
     challenge,
     body: {
       approvals: [],
+      budget: { estimate_usd: null, limit_reason: null, limit_usd: null },
       card,
       challenge,
       conflict_fixes: o.conflictFixes ?? [],
@@ -912,7 +914,7 @@ it("AC-2: 「いま進められること」の完了確認待ちの行は、完�
   expect(rows[0]?.href).toBe("#/a/alpha/challenges/C-1/approve-completion");
 });
 
-it("AC-3・AC-4: 課題の詳細の「あなたを待っているもの」には完了承認画面へのリンクがあり、承認のボタンも要約も無い", async () => {
+it("#1558: 課題の詳細の「あなたを待っているもの」には完了承認画面へのリンクと、同じ部品の承認のボタンが出る", async () => {
   const { requests } = setup();
   window.location.hash = "#/a/alpha/challenges/C-1";
   render(<App />);
@@ -926,11 +928,8 @@ it("AC-3・AC-4: 課題の詳細の「あなたを待っているもの」には
     "href",
     "#/a/alpha/challenges/C-1/approve-completion",
   );
-  expect(
-    within(d).queryByRole("button", { name: /承認/, hidden: true }),
-  ).toBeNull();
-  expect(within(d).queryByTestId("approval-summary")).toBeNull();
-  expect(requests.some((r) => r.url === APPROVAL)).toBe(false);
+  expect(await within(d).findByRole("button", { name: "承認" })).toBeTruthy();
+  expect(requests.some((r) => r.url === APPROVAL)).toBe(true);
 });
 
 it("完了承認画面は、承認の要約 1 つだけを読む（課題の詳細は読まない）", async () => {
@@ -1188,4 +1187,245 @@ it("#1546: cycle.release_only.error があれば、main マージを始められ
   expect(line.textContent).toBe(
     "承認した課題（C-1）の main マージを始められませんでした: config_invalid",
   );
+});
+
+// ---- #1558: 完了確認の本文・推奨・承認の対象（課題の詳細の頭で確かめる。あなた待ちの行も同じ部品） ----
+
+const SHOW = `${BASE}/challenges/C-1`;
+const verified = (id: string, verdict: string, reason: string) =>
+  task(id, {
+    verification: { at: "2026-11-01T00:00:00Z", reason, verdict },
+  });
+const release = (id: string, ref: string | null, head: string | null) => ({
+  approved_with_completion: true,
+  excluded_note: null,
+  excluded_reason: null,
+  head_sha: head,
+  id,
+  merge_in: null,
+  ref,
+  summary: `release ${id}`,
+});
+
+async function openBody(
+  o: Over,
+  sum: Partial<ApprovalSummary>,
+  showOver: Record<string, unknown> = {},
+  extra: Record<string, FakeResponder | unknown> = {},
+) {
+  const s = showBody(o);
+  const r = setup(o, {
+    [SHOW]: { ...s.body, ...showOver },
+    [APPROVAL]: summary(sum),
+    ...extra,
+  });
+  window.location.hash = "#/a/alpha/challenges/C-1";
+  render(<App />);
+  act(() => FakeEventSource.latest.open());
+  const d = await screen.findByTestId("challenge-detail");
+  const body = await within(d).findByTestId("completion-approval");
+  return { ...r, body };
+}
+
+it("#1558: 要旨・期待する結果・タスクごとの完了の検証の判定と理由・推奨・使った額と上限が出る", async () => {
+  const { body } = await openBody(
+    {
+      tasks: [
+        verified("T-1", "met", "全件一致した"),
+        verified("T-2", "met", "差分は 0 件"),
+      ],
+      challenge: { headline: "x" },
+    },
+    {
+      pairs: [
+        {
+          expected: {
+            kind: "ui",
+            scene: "料金表",
+            before: "ずれる",
+            after: "そろう",
+          },
+          actual: { scene: "料金表", after: "そろった" },
+        },
+      ],
+      tasks: [
+        {
+          budget_usd: 12,
+          id: "T-1",
+          in_tree: true,
+          phase: "done",
+          spent_usd: 3.5,
+          title: "タスク T-1",
+        },
+        {
+          budget_usd: 12,
+          id: "T-2",
+          in_tree: true,
+          phase: "done",
+          spent_usd: 1.5,
+          title: "タスク T-2",
+        },
+      ],
+    },
+    {
+      card: { ...showBody({}).card, headline: "料金表を請求書とそろえる" },
+      budget: { estimate_usd: null, limit_reason: null, limit_usd: 30 },
+    },
+  );
+  expect(within(body).getByTestId("completion-headline").textContent).toBe(
+    "料金表を請求書とそろえる",
+  );
+  expect(within(body).getByTestId("completion-expected").textContent).toContain(
+    "そろった",
+  );
+  const v = within(body).getByTestId("completion-verification");
+  expect(v.textContent).toContain("タスク T-1: 満たした（全件一致した）");
+  expect(v.textContent).toContain("タスク T-2: 満たした（差分は 0 件）");
+  expect(
+    within(body).getByTestId("completion-recommendation").textContent,
+  ).toContain("承認");
+  expect(within(body).getByTestId("completion-budget").textContent).toBe(
+    "使った額 5 USD / 上限 30 USD",
+  );
+});
+
+it("#1558: 満たしていない検証が 1 つでもあれば推奨は「詳細を確かめる」。値の無い項目（検証・額・要旨）は出さない", async () => {
+  const { body } = await openBody(
+    {
+      tasks: [
+        verified("T-1", "met", "ok"),
+        verified("T-2", "not_met", "足りない"),
+      ],
+    },
+    {},
+  );
+  expect(
+    within(body).getByTestId("completion-recommendation").textContent,
+  ).toContain("詳細を確かめる");
+  const { body: empty } = await (async () => {
+    cleanup();
+    return openBody({}, {});
+  })();
+  expect(within(empty).queryByTestId("completion-verification")).toBeNull();
+  expect(within(empty).queryByTestId("completion-budget")).toBeNull();
+  expect(within(empty).queryByTestId("completion-headline")).toBeNull();
+  expect(within(empty).queryByTestId("completion-expected")).toBeNull();
+});
+
+it("#1558: PR が 1 つなら「承認すると PR #<番号> を main マージする（最新のコミット …）」、2 つ以上なら全件、先頭を読めない PR は「先頭を読めません」", async () => {
+  const { body } = await openBody(
+    {},
+    {
+      releases: [
+        release("O-1", "https://github.com/o/r/pull/412", "3f9c2ab7d41e"),
+        release("O-2", "https://github.com/o/r/pull/413", null),
+      ],
+    },
+  );
+  const items = within(body)
+    .getByTestId("completion-targets")
+    .querySelectorAll("li");
+  expect(items).toHaveLength(2);
+  expect(items[0]?.textContent).toBe(
+    "承認すると PR #412 を main マージする（最新のコミット 3f9c2ab7d41e）",
+  );
+  expect(items[1]?.textContent).toBe(
+    "承認すると PR #413 を main マージする（先頭を読めません）",
+  );
+  expect(within(body).queryByTestId("completion-no-merge")).toBeNull();
+});
+
+it("#1558: PR の無い課題は「main マージはありません」。main に入って初めて満たす条件があれば見出しと一覧が出る", async () => {
+  const { body } = await openBody(
+    {},
+    {
+      conditions_after_release: ["本番の画面で確かめる"],
+      conditions_after_release_heading: "main に入った後に確かめる条件",
+    },
+  );
+  expect(within(body).getByTestId("completion-no-merge").textContent).toBe(
+    "main マージはありません",
+  );
+  const c = within(body).getByTestId("approval-conditions-after-release");
+  expect(c.textContent).toContain("main に入った後に確かめる条件");
+  expect(c.textContent).toContain("本番の画面で確かめる");
+});
+
+it("#1558: 「承認」の 1 回で、読んだ版と release の先頭を添えて承認を POST し、承認した旨が出る（完了の承認と main マージの承認は 1 回）", async () => {
+  const { requests, body } = await openBody(
+    { challenge: { version: 7 } },
+    {
+      version: 7,
+      releases: [release("O-1", "https://github.com/o/r/pull/412", "abc")],
+    },
+    {},
+    {
+      [APPROVE]: () =>
+        json(200, { cycle: { reason: "started", started: true } }),
+    },
+  );
+  expect(requests.filter((r) => r.method === "POST")).toHaveLength(0);
+  fireEvent.click(within(body).getByRole("button", { name: "承認" }));
+  const out = await screen.findByRole("status", {}, { timeout: 2000 });
+  expect(out.textContent).toBe(COMPLETION_APPROVED_NOTE);
+  const posts = requests.filter((r) => r.method === "POST");
+  expect(posts).toHaveLength(1);
+  expect(posts[0]?.body).toBe('{"version":7,"release_heads":{"O-1":"abc"}}');
+});
+
+it("#1558: 行を開いた後に版が変わっていて承認が conflict で拒まれたら、承認せずに最新の要約を読み直して知らせる", async () => {
+  const { requests, body } = await openBody(
+    {},
+    { version: 3 },
+    {},
+    {
+      [APPROVE]: () =>
+        json(409, { error: { code: "conflict", message: "版が違う" } }),
+    },
+  );
+  fireEvent.click(within(body).getByRole("button", { name: "承認" }));
+  const alert = await screen.findByText(
+    COMPLETION_CONFLICT_TEXT,
+    {},
+    { timeout: 2000 },
+  );
+  expect(alert).toBeTruthy();
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(requests.filter((r) => r.url === APPROVAL).length).toBeGreaterThan(1);
+});
+
+it("#1558: 承認の後に先頭が動いてもう一度完了確認に出た課題には「先頭が動いたため確かめ直しました」が出る。動いていなければ出ない", async () => {
+  const { body } = await openBody(
+    {},
+    {},
+    {
+      approvals: [
+        {
+          actor: "a",
+          channel: "ui",
+          decided_at: "2026-11-01T00:00:00Z",
+          decision: "approved",
+          id: "A-1",
+          kind: "completion",
+          operation_id: null,
+          reason: null,
+          rejected_fields: null,
+          relay_quote: null,
+          relay_session: null,
+          superseded_at: "2026-11-02T00:00:00Z",
+          superseded_by: null,
+          superseded_reason: "content_changed",
+          target_version: 3,
+          verification: "none",
+          merge_in_verified_head: null,
+        },
+      ],
+    },
+  );
+  expect(within(body).getByTestId("completion-head-moved").textContent).toBe(
+    "先頭が動いたため確かめ直しました",
+  );
+  cleanup();
+  const { body: plain } = await openBody({}, {});
+  expect(within(plain).queryByTestId("completion-head-moved")).toBeNull();
 });

@@ -89,7 +89,8 @@ test("#1551: 8種類の順、件数、複数の問いの経過時間と全行の
   await expect(rows).toHaveCount(9);
   const screen = page.getByTestId("waiting-screen");
   await expect(screen.locator("form, input, textarea, select")).toHaveCount(0);
-  await expect(screen.getByRole("button")).toHaveCount(1);
+  // スロットの行の相談のボタンと、完了確認の行を開くボタンの 2 つ。
+  await expect(screen.getByRole("button")).toHaveCount(2);
   // 提案の行は計画の承認と同じ行き先へ「採用」で入る（却下のボタンは承認の画面にある）。
   await expect(rows.nth(3).getByRole("link", { name: "採用" })).toHaveAttribute(
     "href",
