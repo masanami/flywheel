@@ -30,9 +30,13 @@ func resolveReleaseDecisions(ctx context.Context, lp lookPathFunc, ws string, op
 	return ds, nil
 }
 
-func includedReleases(ds []releaseDecision) []releaseDecision { return core.IncludedReleaseDecisions(ds) }
+func includedReleases(ds []releaseDecision) []releaseDecision {
+	return core.IncludedReleaseDecisions(ds)
+}
 
-func excludedReleases(ds []releaseDecision) []releaseDecision { return core.ExcludedReleaseDecisions(ds) }
+func excludedReleases(ds []releaseDecision) []releaseDecision {
+	return core.ExcludedReleaseDecisions(ds)
+}
 
 // coreReleaseHeads は承認する組を core.ApprovalRequest.ReleaseHeads の形にする。
 func coreReleaseHeads(ds []releaseDecision) []core.ReleaseHead { return core.ReleaseHeadsOf(ds) }
