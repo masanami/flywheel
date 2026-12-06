@@ -61,9 +61,13 @@ func (s *Store) loadPlanCandidates(ctx context.Context, in DelegateInput, cid in
 	var binding *sourceBinding
 	var sel *launchSelection
 	var doneCovers map[string]bool
+	var onGoal bool
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
 		var err error
 		if ch, err = loadChallenge(ctx, tx, cid); err != nil {
+			return err
+		}
+		if onGoal, err = challengeOnActiveGoal(ctx, tx, cid); err != nil {
 			return err
 		}
 		if plan, planOK, err = loadApprovedPlan(ctx, tx, cid); err != nil || !planOK {
@@ -100,7 +104,7 @@ func (s *Store) loadPlanCandidates(ctx context.Context, in DelegateInput, cid in
 		if repo == nil {
 			return nil, false, "起動するタスクのリポジトリが今の宣言に無い", nil
 		}
-		c := planCandidate{ID: ch.ID, Rank: priorityRank(ch.Priority), Seq: cid, TaskSeq: taskIntID(&sel.Tasks[i]),
+		c := planCandidate{ID: ch.ID, Rank: priorityRank(ch.Priority), OffGoal: !onGoal, Seq: cid, TaskSeq: taskIntID(&sel.Tasks[i]),
 			SpecDraft: sel.SpecDrafts[sel.Tasks[i].ID]}
 		ones = append(ones, planOne{cand: c, repo: repo.Name})
 	}
@@ -202,7 +206,9 @@ func (s *Store) planDelegation(ctx context.Context, in DelegateInput, targets []
 type schedWaiter struct {
 	repo ConnectorRepo
 	rank int
-	seq  int64
+	// offGoal は planCandidate.OffGoal と同じ（同じ優先度の中で、目標に向いている課題を先に待ちから出す）。
+	offGoal bool
+	seq     int64
 	// taskSeq は起動するタスクの内部整数 ID（同じ課題の候補の順）。
 	taskSeq int64
 	queued  bool
@@ -240,7 +246,7 @@ func newDelegationScheduler(s *Store, in DelegateInput) *delegationScheduler {
 }
 
 func (sch *delegationScheduler) newWaiter(repo ConnectorRepo, c planCandidate) *schedWaiter {
-	w := &schedWaiter{repo: repo, rank: c.Rank, seq: c.Seq, taskSeq: c.TaskSeq}
+	w := &schedWaiter{repo: repo, rank: c.Rank, offGoal: c.OffGoal, seq: c.Seq, taskSeq: c.TaskSeq}
 	if sch.conn != nil {
 		if _, conn := sch.conn.findConnectorRepo(repo.Name); conn.UsesContractCommands() {
 			w.contract = true
@@ -265,6 +271,9 @@ func (sch *delegationScheduler) enqueueLocked(w *schedWaiter) {
 		x := sch.waiters[i]
 		if x.rank != w.rank {
 			return x.rank > w.rank
+		}
+		if x.offGoal != w.offGoal {
+			return x.offGoal
 		}
 		if x.seq != w.seq {
 			return x.seq > w.seq
@@ -571,6 +580,7 @@ func (r *delegateRun) admitContract(ctx context.Context) (*admission, error) {
 
 type delegateOutcome struct {
 	rank    int
+	offGoal bool
 	seq     int64
 	taskSeq int64
 	item    *JudgmentAutoItem
@@ -657,7 +667,7 @@ func (s *Store) executePlan(ctx context.Context, in DelegateInput, jc *JudgmentC
 				fail(err)
 				return
 			}
-			record(delegateOutcome{rank: c.Rank, seq: c.Seq, taskSeq: c.TaskSeq, item: item, ns: ns})
+			record(delegateOutcome{rank: c.Rank, offGoal: c.OffGoal, seq: c.Seq, taskSeq: c.TaskSeq, item: item, ns: ns})
 		}()
 	}
 	wg.Wait()
@@ -667,6 +677,9 @@ func (s *Store) executePlan(ctx context.Context, in DelegateInput, jc *JudgmentC
 	sort.SliceStable(outcomes, func(i, j int) bool {
 		if outcomes[i].rank != outcomes[j].rank {
 			return outcomes[i].rank < outcomes[j].rank
+		}
+		if outcomes[i].offGoal != outcomes[j].offGoal {
+			return !outcomes[i].offGoal
 		}
 		if outcomes[i].seq != outcomes[j].seq {
 			return outcomes[i].seq < outcomes[j].seq

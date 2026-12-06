@@ -208,7 +208,7 @@ func (s *Store) taskMayProceedFor(ctx context.Context, cid int64, taskID *int64)
 }
 
 // loadChallengesWithProceedableTasks は、タスクを進めうる課題（進行中の課題と、開いている保留がどれもタスクを止める保留の対応待ちの課題）を、
-// 優先度→ID の順に返す。対応待ちの課題の、どのタスクを進めてよいかは、taskMayProceed が決める。
+// 優先度→目標に向いているかの順（同じ中では進行中の課題が先）に返す。対応待ちの課題の、どのタスクを進めてよいかは、taskMayProceed が決める。
 func loadChallengesWithProceedableTasks(ctx context.Context, tx *sql.Tx) ([]Challenge, error) {
 	in, err := loadChallengesByStatusSorted(ctx, tx, StatusInProgress)
 	if err != nil {
@@ -233,7 +233,9 @@ func loadChallengesWithProceedableTasks(ctx context.Context, tx *sql.Tx) ([]Chal
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	stableSortChallengesByPriority(out)
+	if err := sortChallengesByPriorityThenGoal(ctx, tx, out); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
