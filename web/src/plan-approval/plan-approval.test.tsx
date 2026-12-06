@@ -178,9 +178,9 @@ const opened = async (s = summary(), o: Opts = {}) => {
   return r;
 };
 
-it("AC-93 #811: 上の帯の「課題」に、選んでいる印が付く", async () => {
+it("AC-93 #811: 上の帯の「仕事の状態」に、選んでいる印が付く", async () => {
   await opened();
-  expect(screen.getByRole("link", { name: "課題" })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: "仕事の状態" })).toHaveAttribute(
     "aria-current",
     "page",
   );

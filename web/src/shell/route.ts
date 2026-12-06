@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 
 // 画面の行き先は URL のハッシュに持つ（ルーティングのライブラリは使わない）。
 //   #/all                                  すべて
-//   #/a/<名前>/now|challenges|followups|cycle
+//   #/a/<名前>/waiting|work|goals|settings|other  新しい画面（あなた待ち・仕事の状態・目標と優先度・設定・その他）
+//   #/a/<名前>/now|challenges|followups|cycle  古い画面（「その他」から開く）
 //   #/a/<名前>/challenges/<課題>           課題の詳細
 //   #/a/<名前>/challenges/<課題>/history|plan  課題の詳細（経緯・計画の本文）
 //   #/a/<名前>/challenges/<課題>/approve-plan  計画の承認
@@ -11,6 +12,11 @@ import { useCallback, useEffect, useState } from "react";
 //   #/a/<名前>/chat/<会話の識別>           対話の会話の全文
 // `#` の後ろは最初の `?` で道と問い合わせに分ける（フォローアップの ?status=・?challenge=）。
 export const AGENT_SCREENS = [
+  "waiting",
+  "work",
+  "goals",
+  "settings",
+  "other",
   "now",
   "challenges",
   "followups",

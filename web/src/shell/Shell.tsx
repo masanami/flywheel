@@ -1,4 +1,11 @@
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  createElement,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { AllScreen } from "../all/AllScreen.tsx";
 import { ApproveCompletionScreen } from "../approve-completion/ApproveCompletionScreen.tsx";
 import { ChallengesScreen } from "../challenges/ChallengesScreen.tsx";
@@ -18,20 +25,21 @@ import { AgentRail } from "./AgentRail.tsx";
 import { NotFound } from "./NotFound.tsx";
 import { TopBar } from "./TopBar.tsx";
 import { type Route, hrefOf, useHashRoute } from "./route.ts";
+import { NEW_SCREENS } from "./screens.tsx";
 
 export const NO_AGENTS_TEXT = "エージェントがありません。";
 export { LOADING_TEXT };
 
-// 画面の枠組み: 左の列（エージェント）・上の帯・本文・右の対話の欄。
+// 画面の枠組み: 左の列（エージェント）・上の帯と本文（1 つの列）・右の対話の欄（上端から下端まで）。
 export function Shell({ live }: { live: LiveState }) {
   const [route, go] = useHashRoute();
   const agents = live.workspaces;
   const first = agents[0];
 
-  // ハッシュが無いときは、一覧の先頭のエージェントの「いま進められること」。
+  // ハッシュが無いときは、一覧の先頭のエージェントの「あなた待ち」。
   const current: Route | null =
     route ??
-    (first ? { kind: "agent", name: first.name, screen: "now" } : null);
+    (first ? { kind: "agent", name: first.name, screen: "waiting" } : null);
   const agentName =
     current && current.kind !== "all" && current.kind !== "unknown"
       ? current.name
@@ -150,42 +158,40 @@ export function Shell({ live }: { live: LiveState }) {
     <ChatContext.Provider value={chatContext}>
       <div className="shell">
         <AgentRail live={live} current={current} />
-        <div className="shell-workspace">
+        <div className="shell-column">
           <TopBar live={live} current={current} agent={agent} />
-          <div className="shell-content">
-            <div className="shell-main">
-              {live.listLoaded && live.loadError ? (
-                <p role="alert">読み込みに失敗: {live.loadError}</p>
-              ) : null}
-              {live.fleetError ? (
-                <p role="alert">集約の読み込みに失敗: {live.fleetError}</p>
-              ) : null}
-              <div className="shell-body">{body}</div>
-            </div>
-            {chatAgent ? (
-              <>
-                {chatOpen ? (
-                  <ChatResizeHandle width={chatWidth} onWidth={setChatWidth} />
-                ) : null}
-                <ChatPanel
-                  key={chatAgent.name}
-                  width={chatWidth}
-                  text={drafts.get(chatAgent.name) ?? ""}
-                  updateText={(update) => updateDraft(chatAgent.name, update)}
-                  busy={chatBusy.has(chatAgent.name)}
-                  lock={() => lockChat(chatAgent.name)}
-                  unlock={() => unlockChat(chatAgent.name)}
-                  live={live}
-                  agentName={chatAgent.name}
-                  open={chatOpen}
-                  onToggle={() => setChatOpen((o) => !o)}
-                  viewing={viewing}
-                  focusRequest={focusRequest}
-                />
-              </>
+          <div className="shell-main">
+            {live.listLoaded && live.loadError ? (
+              <p role="alert">読み込みに失敗: {live.loadError}</p>
             ) : null}
+            {live.fleetError ? (
+              <p role="alert">集約の読み込みに失敗: {live.fleetError}</p>
+            ) : null}
+            <div className="shell-body">{body}</div>
           </div>
         </div>
+        {chatAgent ? (
+          <>
+            {chatOpen ? (
+              <ChatResizeHandle width={chatWidth} onWidth={setChatWidth} />
+            ) : null}
+            <ChatPanel
+              key={chatAgent.name}
+              width={chatWidth}
+              text={drafts.get(chatAgent.name) ?? ""}
+              updateText={(update) => updateDraft(chatAgent.name, update)}
+              busy={chatBusy.has(chatAgent.name)}
+              lock={() => lockChat(chatAgent.name)}
+              unlock={() => unlockChat(chatAgent.name)}
+              live={live}
+              agentName={chatAgent.name}
+              open={chatOpen}
+              onToggle={() => setChatOpen((o) => !o)}
+              viewing={viewing}
+              focusRequest={focusRequest}
+            />
+          </>
+        ) : null}
       </div>
     </ChatContext.Provider>
   );
@@ -208,6 +214,17 @@ function AgentBody({
     case "agent":
       // 画面が自分の状態（ボタンの結果・開いた状態）を持つものは、エージェントごとに作り直す（key）。
       switch (route.screen) {
+        case "waiting":
+        case "work":
+        case "goals":
+        case "settings":
+        case "other":
+          return createElement(NEW_SCREENS[route.screen], {
+            key: agentName,
+            live,
+            agentName,
+            go,
+          });
         case "now":
           return (
             <NowScreen key={agentName} live={live} agentName={agentName} />

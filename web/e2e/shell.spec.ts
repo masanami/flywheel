@@ -17,7 +17,7 @@ test("AC-424 #803: 偽のデータで開くと、左の列にエージェント�
   ]);
 });
 
-test("AC-425 #803: 偽のデータで開くと、最初に「いま進められること」が出る", async ({
+test("AC-425 #803 #1547: 偽のデータで開くと、最初に「あなた待ち」（いまの「いま進められること」）が出る", async ({
   page,
 }) => {
   await page.goto("/");
@@ -26,15 +26,15 @@ test("AC-425 #803: 偽のデータで開くと、最初に「いま進められ�
   ).toBeVisible();
 });
 
-test("#803: 上の帯の「課題」を押すとハッシュが変わり、戻るで前の画面に戻る", async ({
+test("#803 #1547: 上の帯の「仕事の状態」を押すとハッシュが変わり、戻るで前の画面に戻る", async ({
   page,
 }) => {
   await page.goto("/");
   await page
     .getByRole("navigation", { name: "画面" })
-    .getByRole("link", { name: "課題" })
+    .getByRole("link", { name: "仕事の状態" })
     .click();
-  await expect(page).toHaveURL(/#\/a\/alpha\/challenges$/);
+  await expect(page).toHaveURL(/#\/a\/alpha\/work$/);
   await expect(page.getByRole("heading", { name: "課題" })).toBeVisible();
   await page.goBack();
   await expect(
@@ -64,4 +64,30 @@ test("#803: 読めないエージェントを選ぶと、error の文が本文�
   await expect(page.getByTestId("agent-error")).toHaveText(
     "ストアが見つかりません",
   );
+});
+
+test("#1547: 対話の欄は上端から下端まで使い、上の帯は本文の列の上だけにある", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const chat = await page.getByTestId("chat-panel").boundingBox();
+  const bar = await page.locator(".top-bar").boundingBox();
+  if (!chat || !bar) throw new Error("画面が見つかりません");
+  expect(chat.y).toBe(0);
+  expect(chat.height).toBeGreaterThanOrEqual(899);
+  expect(bar.x + bar.width).toBeLessThanOrEqual(chat.x + 1);
+});
+
+test("#1547: 左の列の「その他」から、古い画面への一覧が開く", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByRole("navigation", { name: "エージェント" })
+    .getByRole("link", { name: "その他" })
+    .click();
+  await expect(page).toHaveURL(/#\/a\/alpha\/other$/);
+  await page.getByRole("link", { name: "フォローアップ" }).click();
+  await expect(page).toHaveURL(/#\/a\/alpha\/followups$/);
 });

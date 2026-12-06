@@ -79,6 +79,7 @@ async function open(agents: Agent[], hash = "") {
 }
 
 const rail = () => screen.getByRole("navigation", { name: "エージェント" });
+const topBar = () => document.querySelector(".top-bar") as HTMLElement;
 const topNav = () => screen.getByRole("navigation", { name: "画面" });
 
 beforeEach(() => {
@@ -98,6 +99,7 @@ it("AC-78 #803: 3 つのエージェントの名前が、一覧の API の順に
   await within(rail()).findByText("zeta");
   const names = within(rail())
     .getAllByRole("link")
+    .filter((a) => a.classList.contains("agent-item"))
     .map((a) => a.querySelector(".agent-name")?.textContent);
   expect(names).toEqual(["すべて", "zeta", "alpha", "mid"]);
 });
@@ -220,19 +222,19 @@ it("AC-88 #803: 読めないエージェントを選ぶと、本文に error の
 
 it("AC-89 #803: 上の帯に 4 つの項目がこの順に出る", async () => {
   await open([{ name: "alpha" }]);
-  await within(topNav()).findByText("課題");
+  await within(topNav()).findByText("仕事の状態");
   expect(
     within(topNav())
       .getAllByRole("link")
       .map((a) => a.textContent),
-  ).toEqual(["いま進められること", "課題", "フォローアップ", "サイクル"]);
+  ).toEqual(["あなた待ち", "仕事の状態", "目標と優先度", "設定"]);
 });
 
-it("AC-90 #803: 上の帯に、選んでいるエージェントの名前が出る", async () => {
-  await open([{ name: "alpha" }, { name: "beta" }], "#/a/beta/now");
-  expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
-    "beta",
-  );
+it("AC-90 #803 #1547: 上の帯にエージェントの名前は出ない（名前は左の列で選ぶ）", async () => {
+  await open([{ name: "alpha" }, { name: "beta" }], "#/a/beta/waiting");
+  await within(topNav()).findByText("あなた待ち");
+  expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
+  expect(within(topBar()).queryByText("beta")).toBeNull();
 });
 
 it.each([
@@ -242,8 +244,9 @@ it.each([
 ])(
   "%s #803: サイクルの state が %s のとき「%s」が出る",
   async (_ac, state, text) => {
-    await open([{ name: "alpha", cycle: state }]);
+    await open([{ name: "alpha", cycle: state }], "#/a/alpha/other");
     expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(within(topBar()).queryByText(text)).toBeNull();
   },
 );
 
@@ -260,48 +263,116 @@ it("AC-98 #803: 「すべて」を選んでいるとき、上の帯に 4 つの�
   expect(screen.queryByRole("navigation", { name: "画面" })).toBeNull();
 });
 
+it("#1547: 上の帯にサイクルの状態は出ない", async () => {
+  await open([{ name: "alpha", cycle: "running" }]);
+  await within(topNav()).findByText("あなた待ち");
+  expect(within(topBar()).queryByTestId("cycle-state")).toBeNull();
+});
+
 it("AC-99 #803: 「すべて」を選んでいるとき、上の帯にサイクルの状態は出ない", async () => {
   await open([{ name: "alpha" }, { name: "beta" }], "#/all");
   await screen.findByRole("heading", { name: "すべてのエージェント" });
   expect(screen.queryByTestId("cycle-state")).toBeNull();
 });
 
-it("AC-100 #803: ハッシュが無いとき、先頭のエージェントの「いま進められること」が出る", async () => {
+it("AC-100 #803 #1547: ハッシュが無いとき、先頭のエージェントの「あなた待ち」が出る", async () => {
   await open([{ name: "alpha" }, { name: "beta" }]);
   expect(
     await screen.findByRole("heading", { name: "いま進められること" }),
   ).toBeInTheDocument();
-  expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(
-    "alpha",
-  );
-});
-
-it("AC-101 #803: ハッシュが #/a/<名前>/challenges のとき課題の画面が出る", async () => {
-  await open([{ name: "alpha" }], "#/a/alpha/challenges");
   expect(
-    await screen.findByRole("heading", { name: "課題" }),
-  ).toBeInTheDocument();
-  expect(within(topNav()).getByRole("link", { name: "課題" })).toHaveAttribute(
+    within(topNav()).getByRole("link", { name: "あなた待ち" }),
+  ).toHaveAttribute("aria-current", "page");
+  expect(within(rail()).getByRole("link", { name: /alpha/ })).toHaveAttribute(
     "aria-current",
     "page",
   );
 });
 
-it("AC-102 #803: 左の列のエージェントを押すと、ハッシュが #/a/<名前>/now になる", async () => {
-  await open([{ name: "alpha" }, { name: "beta" }], "#/a/alpha/challenges");
+it("AC-101 #803 #1547: ハッシュが #/a/<名前>/work のとき「仕事の状態」（いまの課題の画面）が出る", async () => {
+  await open([{ name: "alpha" }], "#/a/alpha/work");
+  expect(
+    await screen.findByRole("heading", { name: "課題" }),
+  ).toBeInTheDocument();
+  expect(
+    within(topNav()).getByRole("link", { name: "仕事の状態" }),
+  ).toHaveAttribute("aria-current", "page");
+});
+
+it.each([
+  ["now", "いま進められること"],
+  ["challenges", "課題"],
+  ["followups", "フォローアップ"],
+  ["cycle", "サイクル"],
+])("#1547: 古い URL（%s）はいまの画面をそのまま開く", async (path, title) => {
+  await open([{ name: "alpha" }], `#/a/alpha/${path}`);
+  expect(
+    await screen.findByRole("heading", { name: title }),
+  ).toBeInTheDocument();
+  expect(within(rail()).getByRole("link", { name: "その他" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+});
+
+it("#1547: 目標と優先度・設定は、右の対話の欄で伝える旨の空の画面を出す", async () => {
+  await open([{ name: "alpha" }], "#/a/alpha/goals");
+  expect(
+    await screen.findByRole("heading", { name: "目標と優先度" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText("当面は右の対話の欄で伝えてください。"),
+  ).toBeInTheDocument();
+  window.location.hash = "#/a/alpha/settings";
+  expect(
+    await screen.findByRole("heading", { name: "設定" }),
+  ).toBeInTheDocument();
+});
+
+it("#1547: 左の列の「その他」は、古い画面への行き先の一覧を開く", async () => {
+  await open([{ name: "alpha" }]);
+  fireEvent.click(await within(rail()).findByRole("link", { name: "その他" }));
+  await waitFor(() => expect(window.location.hash).toBe("#/a/alpha/other"));
+  const main = await screen.findByRole("heading", { name: /その他/ });
+  const section = main.closest("section") as HTMLElement;
+  expect(
+    within(section)
+      .getAllByRole("link")
+      .map((a) => a.getAttribute("href")),
+  ).toEqual([
+    "#/a/alpha/now",
+    "#/a/alpha/challenges",
+    "#/a/alpha/followups",
+    "#/a/alpha/cycle",
+    "#/all",
+  ]);
+});
+
+it("#1547: 対話の欄は上の帯の下ではなく、本文の列と並んで置く", async () => {
+  await open([{ name: "alpha" }]);
+  await within(topNav()).findByText("あなた待ち");
+  const bar = topBar();
+  const chat = document.querySelector(".chat-panel") as HTMLElement;
+  expect(chat).not.toBeNull();
+  expect(bar.parentElement?.contains(chat)).toBe(false);
+  expect(chat.parentElement).toBe(document.querySelector(".shell"));
+});
+
+it("AC-102 #803 #1547: 左の列のエージェントを押すと、ハッシュが #/a/<名前>/waiting になる", async () => {
+  await open([{ name: "alpha" }, { name: "beta" }], "#/a/alpha/work");
   fireEvent.click(await within(rail()).findByRole("link", { name: /beta/ }));
-  await waitFor(() => expect(window.location.hash).toBe("#/a/beta/now"));
+  await waitFor(() => expect(window.location.hash).toBe("#/a/beta/waiting"));
   expect(
     await screen.findByRole("heading", { name: "いま進められること" }),
   ).toBeInTheDocument();
 });
 
-it("AC-103 #803: 上の帯の「課題」を押すと、ハッシュが #/a/<名前>/challenges になる", async () => {
+it("AC-103 #803 #1547: 上の帯の「仕事の状態」を押すと、ハッシュが #/a/<名前>/work になる", async () => {
   await open([{ name: "alpha" }]);
-  fireEvent.click(await within(topNav()).findByRole("link", { name: "課題" }));
-  await waitFor(() =>
-    expect(window.location.hash).toBe("#/a/alpha/challenges"),
+  fireEvent.click(
+    await within(topNav()).findByRole("link", { name: "仕事の状態" }),
   );
+  await waitFor(() => expect(window.location.hash).toBe("#/a/alpha/work"));
 });
 
 it("AC-106 #803: 無いエージェントを指す URL は「見つかりません」と「いま進められること」へのリンクが出る", async () => {

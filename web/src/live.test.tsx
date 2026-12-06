@@ -164,14 +164,15 @@ it("GET …/cycle だけが失敗しても、そのエージェントの画面�
   const b = fixtures();
   b["/api/v1/workspaces/alpha/cycle"] = () =>
     new Response("{}", { status: 500 });
+  window.location.hash = "#/a/alpha/other";
   installFakes(b);
   render(<App />);
   act(() => FakeEventSource.latest.open());
-  // alpha（先頭。既定の行き先）の画面は出る。
+  // alpha の「その他」（サイクルの状態を出す画面）は出る。
   expect(
     await screen.findByRole("heading", {
       level: 2,
-      name: "いま進められること",
+      name: /その他/,
     }),
   ).toBeInTheDocument();
   await waitFor(() =>
@@ -365,7 +366,7 @@ it("AC-206b: hidden の間は 60 秒の何倍進めても発行しない", async
   setVisibility("visible");
 });
 
-it("AC-206c: 取り直した cycle が running→stale なら、上の帯のサイクルの状態が「止まっているかもしれない」に変わる", async () => {
+it("AC-206c: 取り直した cycle が running→stale なら、「その他」の見出しの横のサイクルの状態が「止まっているかもしれない」に変わる", async () => {
   setVisibility("visible");
   const b = fixtures();
   let n = 0;
@@ -382,6 +383,7 @@ it("AC-206c: 取り直した cycle が running→stale なら、上の帯のサ�
     );
   };
   installFakes(b);
+  window.location.hash = "#/a/alpha/other";
   render(<App />);
   act(() => FakeEventSource.latest.open());
   await waitFor(() =>
