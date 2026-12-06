@@ -437,6 +437,26 @@ test("#1574: 本物の serve で、課題の詳細の頭の「差し戻す」を
   const button = waiting.getByRole("button", { name: "差し戻す" });
   await expect(button).toBeDisabled();
   await waiting.getByLabel("差し戻しの理由").fill("E2E の差し戻しの理由");
+  // 画面が読んだ版が古い要求は、本物の serve が断り、何も記録しない（送る版だけを 1 回ずらす）
+  const detailURL = `${base}/api/v1/workspaces/${AGENT}/challenges/C-9`;
+  const before = await (await request.get(detailURL)).json();
+  await page.route(
+    "**/challenges/C-9/reject",
+    async (route) => {
+      const sent = route.request().postDataJSON();
+      await route.continue({
+        postData: JSON.stringify({ ...sent, version: sent.version + 100 }),
+      });
+    },
+    { times: 1 },
+  );
+  await button.click();
+  await expect(
+    waiting.getByText("承認の対象が更新されていました。"),
+  ).toBeVisible();
+  const refused = await (await request.get(detailURL)).json();
+  expect(refused.challenge.status).toBe("awaiting_completion_approval");
+  expect(refused.approvals).toEqual(before.approvals);
   await button.click();
   await expect(page.getByTestId("completion-rejected")).toContainText(
     "完了を差し戻しました。",

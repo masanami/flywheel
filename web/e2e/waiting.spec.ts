@@ -521,3 +521,16 @@ test("#1574: 課題の詳細の頭からも「差し戻す」ができる", asyn
     "完了を差し戻しました。",
   );
 });
+
+test("#1574: 課題の詳細の頭からも計画の「却下」ができる", async ({ page }) => {
+  await page.goto("/#/a/alpha/challenges/C-3");
+  const waiting = page.getByTestId("detail-waiting");
+  await waiting.getByTestId("detail-plan-panel-toggle").click();
+  const reject = waiting.getByRole("button", { name: "却下" });
+  await expect(reject).toBeDisabled();
+  await waiting.getByLabel("却下の理由").fill("範囲が広すぎる");
+  await reject.click();
+  await expect(page.getByTestId("detail-plan-rejected")).toContainText(
+    "計画を却下しました。",
+  );
+});
