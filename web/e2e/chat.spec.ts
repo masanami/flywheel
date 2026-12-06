@@ -342,7 +342,7 @@ test("#1460: 境界で幅を調整し、折りたたみ・再読み込み・狭�
   await separator.press("ArrowLeft");
   await expect.poll(width).toBe(dragged + 20);
   const adjusted = await width();
-  await panel.getByRole("button", { name: "たたむ" }).click();
+  await panel.getByRole("button", { name: "対話の欄をたたむ" }).click();
   await expect(separator).toBeHidden();
   await panel.getByRole("button", { name: "対話の欄を開く" }).click();
   await expect.poll(width).toBe(adjusted);

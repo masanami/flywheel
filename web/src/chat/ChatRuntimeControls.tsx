@@ -50,7 +50,7 @@ function percent(value: number) {
 }
 
 // 戻る時刻は時刻・日付だけを出す（年・秒は出さない）。今日なら時刻だけ。
-export function resetText(reset: number, now: number) {
+function resetText(reset: number, now: number) {
   const at = new Date(reset);
   const time = at.toLocaleTimeString(undefined, {
     hour: "2-digit",

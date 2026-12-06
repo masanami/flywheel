@@ -889,9 +889,22 @@ it("☰ のメニューは Escape・外側のクリック・たたむで閉じ�
   const toggle = panel().getByRole("button", { name: "メニュー" });
   openMenu();
   expect(toggle).toHaveAttribute("aria-expanded", "true");
+  // ☰ とメニューの中を押しても閉じない
+  fireEvent.pointerDown(toggle);
+  fireEvent.pointerDown(panel().getByRole("button", { name: "新しい会話" }));
+  expect(
+    panel().getByRole("toolbar", { name: "対話のメニュー" }),
+  ).toBeInTheDocument();
+  panel().getByRole("button", { name: "新しい会話" }).focus();
   fireEvent.keyDown(document, { key: "Escape" });
   expect(panel().queryByRole("toolbar", { name: "対話のメニュー" })).toBeNull();
   expect(toggle).toHaveFocus();
+  // 入力欄で打っている途中の Escape は、メニューを閉じてもフォーカスを奪わない
+  openMenu();
+  input().focus();
+  fireEvent.keyDown(input(), { key: "Escape" });
+  expect(panel().queryByRole("toolbar", { name: "対話のメニュー" })).toBeNull();
+  expect(input()).toHaveFocus();
   openMenu();
   fireEvent.pointerDown(panel().getByTestId("chat-log"));
   expect(panel().queryByRole("toolbar", { name: "対話のメニュー" })).toBeNull();

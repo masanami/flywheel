@@ -231,9 +231,14 @@ export function ChatPanel({
   useEffect(() => {
     if (!menuOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.isComposing) return;
+      const active = document.activeElement;
+      // フォーカスがメニューか ☰ にあるときだけ ☰ へ戻す（入力欄で打っている途中の文を奪わない）。
+      const inside =
+        active !== null &&
+        (menu.current?.contains(active) || menuButton.current === active);
       setMenuOpen(false);
-      menuButton.current?.focus();
+      if (inside) menuButton.current?.focus();
     };
     const onPointer = (e: PointerEvent) => {
       const target = e.target as Node | null;
