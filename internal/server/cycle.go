@@ -230,7 +230,8 @@ const releaseFailWait = time.Second
 
 // StartRelease は自分と同じ実行ファイルの `op exec --challenge <C-ID>` を切り離して起動する（その課題の承認済みの release の実行だけ。
 // 取り込み・分類・計画・委譲はせず、他の課題の承認待ちの release の片付けもしない）。起動の直後（releaseFailWait 以内）に子が 0 以外で
-// 終わったら、標準エラーの末尾を添えたエラーを返す。待ちきれなかった後の失敗は、サーバのログ（log.Printf）に残す。
+// 終わったら、標準エラーの末尾を添えたエラーを返す。待ちきれなかった後の失敗は、親が生きていればログ（log.Printf。serve ならサーバのログ）に残す
+// （CLI の approve は先に終わるので残らない。release の試行の結果は子の op exec がストアに残す）。
 func StartRelease(workspace, challengeID string) error {
 	return NewReleaseStarterWait(defaultExecutable, releaseFailWait, log.Printf)(workspace, challengeID)
 }
@@ -272,7 +273,7 @@ func NewReleaseStarterWait(executable func() (string, error), failWait time.Dura
 			if werr == nil {
 				return nil
 			}
-			return fmt.Errorf("release の実行が失敗した（%v）: %s", werr, fileTail(errFile, cycleStderrTail))
+			return fmt.Errorf("release の実行が失敗した（%w）: %s", werr, fileTail(errFile, cycleStderrTail))
 		}
 		timer := time.NewTimer(failWait)
 		defer timer.Stop()
@@ -304,7 +305,11 @@ func fileTail(f *os.File, limit int64) string {
 	}
 	buf := make([]byte, fi.Size()-off)
 	n, _ := f.ReadAt(buf, off)
-	return strings.TrimSpace(string(buf[:n]))
+	b := buf[:n]
+	for off > 0 && len(b) > 0 && !utf8.RuneStart(b[0]) { // 途中で切った文字の残りを落とす（tailWriter と同じ）
+		b = b[1:]
+	}
+	return strings.TrimSpace(string(b))
 }
 
 // StartCycleAfterOperation は、操作（approve・reject・answer など）が成立した後に、サイクルを始めるかを決めて、始める。

@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/masanami/flywheel/internal/core"
 	"github.com/masanami/flywheel/internal/core/coretest"
@@ -369,5 +370,15 @@ func TestStartAfterApprove_RunsTheReleaseWhileTheExclusiveLockIsHeld(t *testing.
 	got := afterApprove(t, ws, "C-1", false, c, r)
 	if got.ReleaseOnly == nil || !got.ReleaseOnly.Started || r.calls != 1 {
 		t.Fatalf("got %+v (release_only %+v), release calls=%d", got, got.ReleaseOnly, r.calls)
+	}
+}
+
+// 標準エラーの末尾を切り出すときに、途中で切った文字を残さない（エラーの文は正しい UTF-8 のまま）。
+func TestNewReleaseStarterWait_TailKeepsValidUTF8(t *testing.T) {
+	ws := initWorkspaceWithWork(t)
+	exe := scriptExecutable(t, "i=0\nwhile [ $i -lt 1500 ]; do printf 'あ' >&2; i=$((i+1)); done\nprintf 'x' >&2\nexit 1\n")
+	err := NewReleaseStarterWait(func() (string, error) { return exe, nil }, 5*time.Second, nil)(ws, "C-1")
+	if err == nil || !utf8.ValidString(err.Error()) || !strings.HasSuffix(err.Error(), "あx") {
+		t.Fatalf("err = %q, want a valid UTF-8 tail", err)
 	}
 }
