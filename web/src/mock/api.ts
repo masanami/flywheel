@@ -159,6 +159,7 @@ export function createMockApi(
       conflict_fixes: extra.conflict_fixes ?? [],
       direct_completions: m.directCompletions,
       followups: extra.followups ?? [],
+      goals: [],
       holds: m.holds,
       operations: m.operations,
       plans: m.plans,

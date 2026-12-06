@@ -770,7 +770,9 @@ type ShowResponse struct {
 	// DirectCompletions は親が直接行った完了の記録（古い順。無ければ []）。1 件以上あることが「親が直接行った」印。
 	DirectCompletions []DirectCompletion `json:"direct_completions"`
 	// Followups は課題のフォローアップ（状態を問わず全部。無ければ []）。
-	Followups      []Followup           `json:"followups"`
+	Followups []Followup `json:"followups"`
+	// Goals は課題に付いた目標（目標の番号の昇順。取り下げた目標も含む。無ければ []）。
+	Goals          []Goal               `json:"goals"`
 	Holds          []Hold               `json:"holds"`
 	IssueLifecycle *core.IssueLifecycle `json:"issue_lifecycle,omitempty"`
 	// ObservationGroups は変化の無かった状態確認を委譲ごとに束ねたもの（新しい順。無ければ []）。印付きの run は runs に入れない。
@@ -808,6 +810,7 @@ func FromChallengeDetail(d *core.ChallengeDetail) ShowResponse {
 		ConflictFixes:        FromConflictFixes(d.ConflictFixes),
 		DirectCompletions:    FromDirectCompletions(d.DirectCompletions),
 		Followups:            FromFollowups(d.Followups),
+		Goals:                FromGoals(d.Goals),
 		Holds:                FromHolds(d.Holds),
 		ObservationGroups:    FromRunObservationGroups(d.ObservationGroups),
 		Operations:           FromOperations(d.Operations),

@@ -140,6 +140,8 @@ func TestRun_AllRequiresStoreCommandsRejectTooNewStoreForEveryRegisteredCommand(
 		{"goal", "add", "--statement", "s"},
 		{"goal", "edit", "G-1", "--statement", "s"},
 		{"goal", "withdraw", "G-1", "--reason", "r"},
+		{"goal", "link", "C-1", "G-1"},
+		{"goal", "unlink", "C-1", "G-1"},
 		{"runs", "C-1"},
 		{"metrics"},
 		{"learn"},

@@ -68,6 +68,8 @@ const usageText = `flywheel - flywheel の core を操作する CLI
   goal add --statement <文> [--due <YYYY-MM-DD>] [--relayed --session <s> --quote <q>]   （目標を足す）
   goal edit <G-ID> [--statement <文>] [--due <YYYY-MM-DD> | --clear-due] [--relayed --session <s> --quote <q>]   （目標の文・期限を直す）
   goal withdraw <G-ID> --reason <理由> [--relayed --session <s> --quote <q>]   （目標を取り下げる。記録は残る）
+  goal link <C-ID> <G-ID> [--relayed --session <s> --quote <q>]   （課題に目標を付ける。取り下げた目標は付けられない）
+  goal unlink <C-ID> <G-ID> [--relayed --session <s> --quote <q>]   （課題から目標を外す）
   status
   version   （動いているバイナリのコミットとストアのスキーマの版）
   update [--check | --download-to <dir>] [--version <vX.Y.Z>] | update --forget-workspace <dir>   （共通インストールの更新・配布版の確認・別ディレクトリへの取得）

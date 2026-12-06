@@ -246,6 +246,7 @@ export interface ShowResponse {
   conflict_fixes: PassedConflictFix[];
   direct_completions: DirectCompletion[];
   followups: Followup[];
+  goals: Goal[];
   holds: Hold[];
   issue_lifecycle?: IssueLifecycle | null;
   observation_groups: RunObservationGroup[];
@@ -422,6 +423,17 @@ export interface Followup {
   status: string;
   title: string;
   updated_at: string;
+}
+
+export interface Goal {
+  created_at: string;
+  due_date: string | null;
+  id: string;
+  statement: string;
+  status: string;
+  updated_at: string;
+  withdraw_reason: string | null;
+  withdrawn_at: string | null;
 }
 
 export interface Hold {
@@ -821,6 +833,7 @@ export interface ChallengeCard {
   created_at: string;
   description: string;
   done_criteria: string;
+  goals: Goal[];
   headline: string | null;
   id: string;
   priority: string | null;
@@ -872,6 +885,7 @@ export interface ShowCardResponse {
   conflict_fixes: PassedConflictFix[];
   direct_completions: DirectCompletion[];
   followups: Followup[];
+  goals: Goal[];
   holds: Hold[];
   issue_lifecycle?: IssueLifecycle | null;
   observation_groups: RunObservationGroup[];
