@@ -1056,6 +1056,7 @@ export interface ApprovalRelease {
   excluded_reason: string | null;
   head_sha: string | null;
   id: string;
+  merge_in: HeadChange | null;
   ref: string | null;
   summary: string;
 }

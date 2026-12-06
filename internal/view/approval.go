@@ -81,15 +81,19 @@ type ApprovalPlanTask struct {
 //
 // ApprovedWithCompletion は、この完了の承認で同時に承認されるか（core.DecideCompletionReleases の判定。CLI の approve と同じ）。
 // 承認されないときは ExcludedReason に理由の名前、ExcludedNote に説明の文（根拠があれば続ける）が入る（承認されるときは null）。
-// HeadSHA は取得した PR の head（取れなければ null）。② の要求本文の release_heads へ、この値をそのまま返す。
+// HeadSHA は取得した PR の head（取れなければ null）。② の要求本文の release_heads へ、同時に承認される release は
+// この値を、承認されない release は null を返す（② は判定と head の両方が ① と同じかを照らす）。
 type ApprovalRelease struct {
 	ApprovedWithCompletion bool    `json:"approved_with_completion"`
 	ExcludedNote           *string `json:"excluded_note"`
 	ExcludedReason         *string `json:"excluded_reason"`
 	HeadSHA                *string `json:"head_sha"`
 	ID                     string  `json:"id"`
-	Ref                    *string `json:"ref"`
-	Summary                string  `json:"summary"`
+	// MergeIn は、head が検証の head と異なるが既定ブランチの取り込みだけで CI が通っているとして同時に承認する
+	// ときの根拠（検証の head・今の head・後から入ったコミット。CLI の要約と同じ中身）。それ以外は null。
+	MergeIn *HeadChange `json:"merge_in"`
+	Ref     *string     `json:"ref"`
+	Summary string      `json:"summary"`
 }
 
 // ApprovalOtherOperation は完了の承認では承認されない未承認の不可逆操作。
@@ -238,6 +242,10 @@ func FromApprovalPreview(p *core.ApprovalPreview, decisions []core.ReleaseDecisi
 		if d.FetchedHead != "" {
 			h := d.FetchedHead
 			r.HeadSHA = &h
+		}
+		if d.MergeIn != nil {
+			hc := FromReleaseHeadAssessment(d.MergeIn)
+			r.MergeIn = &hc
 		}
 		if d.Reason != "" {
 			name, note := string(d.Reason), d.Reason.Description()

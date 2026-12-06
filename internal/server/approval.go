@@ -135,7 +135,7 @@ func approveHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig, start Cy
 			return
 		}
 		// ① で人が見た head と押した時点の head が食い違えば、承認せずに 409 で拒む（画面は ① を取り直す）。
-		if !rel.hold && !releaseHeadsMatch(rel.decisions, body.releaseHeads) {
+		if pre.Kind == core.ApprovalKindCompletion && !releaseHeadsMatch(rel.decisions, body.releaseHeads) {
 			writeError(w, http.StatusConflict, CodeConflict, "本番反映の PR の head が要約を読んだ後に変わりました。要約を読み直してください")
 			return
 		}
@@ -253,17 +253,22 @@ func decideUIReleases(ctx context.Context, ws string, p *core.ApprovalPreview, s
 	return out, nil
 }
 
-// releaseHeadsMatch は、② で判定した release ごとの head（取れなければ null）が、① の要約が示し要求本文で返された
-// head（seen。省略は null）と全部一致し、本文に知らない release が無いかを返す。
+// releaseHeadsMatch は、② の判定が ① の要約が示したものと同じかを返す。要求本文（seen。省略は null）は、① で
+// 同時に承認されると示した release にはその head を、承認されないと示した release には null を持つ。② で同時に
+// 承認する release はその head と、外す release（保留つきを含む）は null と一致し、本文に知らない release が無いこと。
+// これで ① と ② の間に head が動いた場合も、同じ head のまま判定（外す・入れる・保留）が変わった場合も断る。
 func releaseHeadsMatch(ds []core.ReleaseDecision, seen map[string]*string) bool {
 	known := make(map[string]bool, len(ds))
 	for _, d := range ds {
 		known[d.Op.ID] = true
-		var want string
+		var got, want string
 		if h := seen[d.Op.ID]; h != nil {
-			want = *h
+			got = *h
 		}
-		if want != d.FetchedHead {
+		if d.Reason == "" {
+			want = d.Head
+		}
+		if got != want {
 			return false
 		}
 	}

@@ -576,7 +576,11 @@ func approveBodyFrom(t *testing.T, version int, rs []summaryRelease) string {
 	t.Helper()
 	heads := map[string]*string{}
 	for _, r := range rs {
-		heads[r.ID] = r.HeadSHA
+		if r.ApprovedWithCompletion {
+			heads[r.ID] = r.HeadSHA
+		} else {
+			heads[r.ID] = nil // 同時に承認されないと示した release は null
+		}
 	}
 	b, err := json.Marshal(map[string]any{"version": version, "release_heads": heads})
 	if err != nil {
@@ -665,6 +669,8 @@ func TestApproveCompletionRefusesWhenTheHeadChangedAfterTheSummary(t *testing.T)
 		"stale head":    `{"version":` + strconv.Itoa(v) + `,"release_heads":{"OP-1":"old1"}}`,
 		"missing heads": `{"version":` + strconv.Itoa(v) + `}`,
 		"unknown op":    `{"version":` + strconv.Itoa(v) + `,"release_heads":{"OP-1":"abc1","OP-9":"x"}}`,
+		// ① で「同時には承認されない」と示した（null）のに、② の判定では承認の対象になる（同じ head のまま判定が変わった）。
+		"decision changed": `{"version":` + strconv.Itoa(v) + `,"release_heads":{"OP-1":null}}`,
 	} {
 		if code, body := apiPost(t, port, approvePath, b); code != 409 || errCode(t, body) != "conflict" {
 			t.Errorf("%s: %d %s", name, code, body)

@@ -14,6 +14,7 @@ import {
   PHASE_LABELS,
   RELEASE_APPROVED_WITH_COMPLETION_TEXT,
   RELEASE_HEAD_MISSING_TEXT,
+  RELEASE_MERGE_IN_TEXT,
   RELEASE_NOT_APPROVED_TEXT,
   RELOAD_TEXT,
   TASK_SPENT_LABEL,
@@ -198,7 +199,9 @@ function CompletionView({
     try {
       // ① で見せた release ごとの head を添える（押した時点の head と食い違えば conflict で読み直す）。
       const heads: Record<string, string | null> = {};
-      for (const r of approval.releases) heads[r.id] = r.head_sha;
+      // 同時に承認されると示した release はその head、示さなかった release は null（判定が変われば conflict）。
+      for (const r of approval.releases)
+        heads[r.id] = r.approved_with_completion ? r.head_sha : null;
       const res = await api.approve(agentName, id, approval.version, heads);
       onApproved(approval.title, res.cycle?.reason ?? "unavailable");
     } catch (e) {
@@ -317,6 +320,15 @@ function CompletionView({
                           RELEASE_HEAD_MISSING_TEXT
                         )}
                       </span>{" "}
+                      {r.merge_in !== null && (
+                        <span data-testid="release-merge-in">
+                          {RELEASE_MERGE_IN_TEXT}
+                          <code>{r.merge_in.verified_head}</code>
+                          {" → "}
+                          <code>{r.merge_in.head}</code>
+                          {`（後から入ったコミット ${r.merge_in.commits.length} 件）`}
+                        </span>
+                      )}{" "}
                       <span data-testid="release-decision">
                         {r.approved_with_completion
                           ? RELEASE_APPROVED_WITH_COMPLETION_TEXT

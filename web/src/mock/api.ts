@@ -458,6 +458,7 @@ export function createMockApi(
                   excluded_reason: i === 0 ? null : "head_unavailable",
                   head_sha: i === 0 ? "3f9c2ab7d41e" : null,
                   id: o.id,
+                  merge_in: null,
                   ref: o.ref ?? "refs/pull/412/head",
                   summary: o.summary,
                 }))
