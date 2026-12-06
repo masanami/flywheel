@@ -15,6 +15,10 @@
 # web/ の差分があるときだけ、UI のゲート（make ui-check）と make e2e を流す。
 # ここで拾えないもの（差分の外のパッケージが読むファイル・Go の差分が無い変更・UI の差分が無いときの E2E）は、
 # 反映先へ上げる前のフルの make gate で拾う。
+#
+# 手元の切り替え（作業者を何本も並べて負荷が高い間だけ使う）: 環境変数 FLYWHEEL_GATE_PR_LIGHT=1 か、
+# ファイル ${XDG_CONFIG_HOME:-$HOME/.config}/flywheel-dev/gate-pr-light があるときは、宛先が統合ブランチでなくても
+# 軽い検査にする。拾えないものは main へ入った後の CI（make check・make e2e）で拾う。リポジトリには置かない。
 set -eu
 
 MAKE=${MAKE:-make}
@@ -41,10 +45,20 @@ if [ -z "$bases" ]; then
 	fi
 fi
 [ -n "$bases" ] || full "cannot tell the destination of the pull request"
+light_switch=false
+if [ "${FLYWHEEL_GATE_PR_LIGHT:-}" = 1 ] || [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/flywheel-dev/gate-pr-light" ]; then
+	light_switch=true
+fi
 for base in $bases; do
 	case "$base" in
 	integration/?*) ;;
-	*) full "the destination is not an integration branch ($base)" ;;
+	*)
+		if [ "$light_switch" = true ]; then
+			echo "==> gate-pr: the local light switch is on; using the light gate for $base"
+		else
+			full "the destination is not an integration branch ($base)"
+		fi
+		;;
 	esac
 done
 

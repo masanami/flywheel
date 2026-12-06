@@ -12,8 +12,8 @@ import (
 )
 
 type gatePRRepo struct {
-	dir, bin, log string
-	env           []string
+	dir, bin, log, config string
+	env                   []string
 }
 
 func writeGatePRFile(t *testing.T, path, content string, mode os.FileMode) {
@@ -43,17 +43,18 @@ func newGatePRRepo(t *testing.T) *gatePRRepo {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &gatePRRepo{dir: t.TempDir(), bin: t.TempDir()}
+	r := &gatePRRepo{dir: t.TempDir(), bin: t.TempDir(), config: t.TempDir()}
 	r.log = filepath.Join(r.bin, "calls")
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(name, "GIT_") || strings.HasPrefix(name, "MAKE") || name == "PATH" || name == "GOFLAGS" || name == "GOWORK" {
+		if strings.HasPrefix(name, "GIT_") || strings.HasPrefix(name, "MAKE") || name == "PATH" || name == "GOFLAGS" || name == "GOWORK" ||
+			name == "FLYWHEEL_GATE_PR_LIGHT" || name == "XDG_CONFIG_HOME" {
 			continue
 		}
 		r.env = append(r.env, kv)
 	}
 	r.env = append(r.env, "PATH="+r.bin+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GOWORK=off", "MAKE=fakemake",
+		"XDG_CONFIG_HOME="+r.config, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GOWORK=off", "MAKE=fakemake",
 		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
 	writeGatePRFile(t, filepath.Join(r.bin, "fakemake"), "#!/bin/sh\necho \"make $*\" >>'"+r.log+"'\n", 0o755)
 	writeGatePRFile(t, filepath.Join(r.bin, "go"), "#!/bin/sh\nif [ \"$1\" = test ]; then echo \"go $*\" >>'"+r.log+"'; exit 0; fi\nexec '"+realGo+"' \"$@\"\n", 0o755)
@@ -176,6 +177,25 @@ func TestGatePR_RunsTheFullGateUnlessTheDestinationIsAnIntegrationBranch(t *test
 			r := newGatePRRepo(t)
 			setup(t, r)
 			wantCalls(t, r.calls(t), "make gate")
+		})
+	}
+}
+
+// 手元の切り替え（環境変数かファイル）が有れば、宛先が main でも軽い検査にする。
+func TestGatePR_TheLocalLightSwitchMakesAPullRequestToMainLight(t *testing.T) {
+	t.Parallel()
+	for name, on := range map[string]func(t *testing.T, r *gatePRRepo){
+		"environment variable": func(t *testing.T, r *gatePRRepo) { r.env = append(r.env, "FLYWHEEL_GATE_PR_LIGHT=1") },
+		"file": func(t *testing.T, r *gatePRRepo) {
+			writeGatePRFile(t, filepath.Join(r.config, "flywheel-dev", "gate-pr-light"), "", 0o644)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newGatePRRepo(t)
+			r.upstream(t, "origin", "main")
+			on(t, r)
+			wantCalls(t, r.calls(t), "make fmt-check vet lint", "make build")
 		})
 	}
 }
