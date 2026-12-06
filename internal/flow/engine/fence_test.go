@@ -500,6 +500,7 @@ func TestFenceHookLongPipelineIsFast(t *testing.T) {
 	if small < time.Millisecond {
 		small = time.Millisecond // 速すぎて比が測れないときの下駄
 	}
+	t.Logf("small=%v large=%v", small, large)
 	if ratio := float64(large) / float64(small); ratio > 3.2 {
 		t.Errorf("入力を 2 倍にすると時間が %.2f 倍（%v → %v）。2 乗に伸びている", ratio, small, large)
 	}
