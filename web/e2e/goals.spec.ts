@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 // 目標と優先度の画面（表示だけ）を、偽のデータ（mock モード）で確かめる。値は架空のもの。
 
-test("目標と優先度: 優先度の節の中身が P0〜P4 とも出て、各行に編集のボタンがあり、入力の部品は無い", async ({
+test("目標と優先度: 優先度の節の中身が P0〜P4 とも出て、各行に編集のボタンがあり、目標のフォームは閉じている", async ({
   page,
 }) => {
   await page.goto("/");
@@ -24,7 +24,8 @@ test("目標と優先度: 優先度の節の中身が P0〜P4 とも出て、各
     "当面は右の対話の欄で伝えてください。",
   );
   const screen = page.getByTestId("goals-screen");
-  await expect(screen.getByRole("button")).toHaveCount(5);
+  // 優先度の 5 行の「編集」・目標の 2 行の「編集」・「目標を足す」
+  await expect(screen.getByRole("button")).toHaveCount(8);
   await expect(screen.locator("input, select, textarea")).toHaveCount(0);
 });
 
@@ -38,7 +39,7 @@ test("目標と優先度: 優先度の節が無いエージェントは、その
   await expect(page.getByTestId("goals-guide")).toBeVisible();
 });
 
-test("目標と優先度: 目標の一覧（期限あり・期限なし）と、案内・例・効く範囲の説明が出て、編集のボタンは無い", async ({
+test("目標と優先度: 目標の一覧（期限あり・期限なし）と、案内・例・効く範囲の説明が出る", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/goals");
@@ -55,9 +56,8 @@ test("目標と優先度: 目標の一覧（期限あり・期限なし）と、
   await expect(page.getByTestId("goals-list-guide")).toContainText("例:");
   await expect(page.getByTestId("goals-effect")).toContainText("並べ順");
   await expect(page.getByTestId("goals-effect")).toContainText("後の版");
-  // 目標の一覧には編集のボタンを置かない（優先度の行の「編集」は #1580）。
   await expect(page.getByTestId("goals-list").getByRole("button")).toHaveCount(
-    0,
+    2,
   );
 });
 
@@ -67,6 +67,62 @@ test("目標と優先度: 目標が 0 件のエージェントは、対話の欄
   await page.goto("/#/a/beta/goals");
   await expect(page.getByTestId("goals-empty")).toContainText("足せます");
   await expect(page.getByTestId("goals-item")).toHaveCount(0);
+});
+
+test("目標と優先度: 「目標を足す」で足すと一覧に出る。キャンセルでは何も変わらず、入力が正しくないと理由が出て入力が残る", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/goals");
+  const items = page.getByTestId("goals-item");
+  await expect(items).toHaveCount(2);
+  await page.getByTestId("goals-add").click();
+  const form = page.getByTestId("goals-form");
+  await form.getByLabel("目標").fill("書きかけ");
+  await form.getByRole("button", { name: "キャンセル" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(items).toHaveCount(2);
+
+  await page.getByTestId("goals-add").click();
+  await form.getByLabel("目標").fill("依存の整理");
+  await form.getByLabel("期限").fill("来月");
+  await form.getByRole("button", { name: "保存" }).click();
+  await expect(page.getByTestId("goals-form-error")).toContainText("期限は");
+  await expect(form.getByLabel("目標")).toHaveValue("依存の整理");
+  await form.getByLabel("期限").fill("2027-06-30");
+  await form.getByRole("button", { name: "保存" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(items).toHaveCount(3);
+  await expect(items.nth(2)).toContainText("依存の整理");
+  await expect(items.nth(2)).toContainText("2027-06-30");
+});
+
+test("目標と優先度: 「編集」で文と期限を直して保存でき、「削除」で一覧から外れる", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/goals");
+  const items = page.getByTestId("goals-item");
+  await items
+    .nth(0)
+    .getByRole("button", { name: /を編集$/ })
+    .click();
+  const form = page.getByTestId("goals-form");
+  await expect(form.getByLabel("目標")).toHaveValue("外部の依存を減らす");
+  await expect(form.getByLabel("期限")).toHaveValue("2027-03-31");
+  await form.getByLabel("目標").fill("外部の依存を半分にする");
+  await form.getByLabel("期限").fill("");
+  await form.getByRole("button", { name: "保存" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(items.nth(0)).toContainText("外部の依存を半分にする");
+  await expect(items.nth(0)).toContainText("期限なし");
+
+  await items
+    .nth(1)
+    .getByRole("button", { name: /を編集$/ })
+    .click();
+  await page.getByRole("button", { name: "削除" }).click();
+  await expect(page.getByTestId("goals-form")).toHaveCount(0);
+  await expect(items).toHaveCount(1);
+  await expect(page.getByText("週次の振り返りを定着させる")).toHaveCount(0);
 });
 
 const draftOf = (p: string) => `${p} の説明を次のように直して: `;

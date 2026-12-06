@@ -21,6 +21,27 @@ type GoalResponse struct {
 	Goal Goal `json:"goal"`
 }
 
+// GoalAddRequest は `POST …/goals/add` の本文。due_date は YYYY-MM-DD で、空は期限なし。成功の本文は GoalResponse。
+type GoalAddRequest struct {
+	DueDate   string `json:"due_date"`
+	Statement string `json:"statement"`
+}
+
+// GoalEditRequest は `POST …/goals/{id}/edit` の本文。文と期限の両方を送り（期限の空は期限を外す）、
+// expected_updated_at は読んだ時点の目標の updated_at（空では送れない。違えば 409 で上書きしない）。成功の本文は GoalResponse。
+type GoalEditRequest struct {
+	DueDate           string `json:"due_date"`
+	ExpectedUpdatedAt string `json:"expected_updated_at"`
+	Statement         string `json:"statement"`
+}
+
+// GoalWithdrawRequest は `POST …/goals/{id}/withdraw` の本文。reason は取り下げる理由（空では送れない）、
+// expected_updated_at は GoalEditRequest と同じ。成功の本文は GoalResponse。
+type GoalWithdrawRequest struct {
+	ExpectedUpdatedAt string `json:"expected_updated_at"`
+	Reason            string `json:"reason"`
+}
+
 // GoalListResponse は `goal list` の成功の形。
 type GoalListResponse struct {
 	Goals []Goal `json:"goals"`

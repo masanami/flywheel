@@ -66,13 +66,6 @@ func TestAddGoal_RejectsUnverifiedAndInvalidInputsWithoutWriting(t *testing.T) {
 	if _, err := s.AddGoal(ctx, GoalInput{Statement: "x"}, relayedAttestation(t, "G-1", "s", "q")); !errors.Is(err, ErrVerificationRejected) {
 		t.Errorf("wrong target: %v", err)
 	}
-	ui, err := Verify(ChannelUI, &fakeVerifier{method: VerificationNone, actor: "alice"}, "s", GoalAddAttestationTarget)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.AddGoal(ctx, GoalInput{Statement: "x"}, ui); !errors.Is(err, ErrVerificationRejected) {
-		t.Errorf("screen route must not write goals: %v", err)
-	}
 	for name, in := range map[string]GoalInput{
 		"empty":     {Statement: "  "},
 		"newline":   {Statement: "a\nb"},
@@ -200,5 +193,86 @@ func TestGoals_SurviveExportImportRoundTrip(t *testing.T) {
 	gs, err := dst.ListGoals(context.Background(), GoalFilter{Status: "all"})
 	if err != nil || len(gs) != 2 || gs[0].Status != GoalStatusWithdrawn {
 		t.Errorf("goals after import = %+v, %v", gs, err)
+	}
+}
+
+func uiGoalAtt(t *testing.T, target string) Attestation {
+	t.Helper()
+	att, err := Verify(ChannelUI, &fakeVerifier{method: VerificationNone, actor: "alice"}, "s", target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return att
+}
+
+func TestGoals_ScreenRouteAddsEditsWithdrawsAndRecordsChannelUI(t *testing.T) {
+	t.Parallel()
+	s := newFollowupStore(t)
+	ctx := context.Background()
+	g, err := s.AddGoal(ctx, GoalInput{Statement: "画面から", DueDate: "2027-01-01"}, uiGoalAtt(t, GoalAddAttestationTarget))
+	if err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	stmt := "直した"
+	g, err = s.EditGoal(ctx, g.ID, GoalEdit{Statement: &stmt, ExpectedUpdatedAt: formatTimestamp(g.UpdatedAt)}, uiGoalAtt(t, g.ID))
+	if err != nil || g.Statement != "直した" {
+		t.Fatalf("edit: %v %+v", err, g)
+	}
+	g, err = s.WithdrawGoalIf(ctx, g.ID, "画面から取り下げた", formatTimestamp(g.UpdatedAt), uiGoalAtt(t, g.ID))
+	if err != nil || g.Status != GoalStatusWithdrawn {
+		t.Fatalf("withdraw: %v %+v", err, g)
+	}
+	for _, a := range []string{ActivityActionGoalAdd, ActivityActionGoalEdit, ActivityActionGoalWithdraw} {
+		acts := fuActs(t, s, "goal", a)
+		if len(acts) != 1 || acts[0].Channel != "ui" {
+			t.Errorf("%s activities = %+v, want 1 with channel ui", a, acts)
+		}
+	}
+}
+
+func TestGoals_ExpectedUpdatedAtMismatchIsConflictAndWritesNothing(t *testing.T) {
+	t.Parallel()
+	s := newFollowupStore(t)
+	ctx := context.Background()
+	g := goalAdd(t, s, "元", "")
+	// 読んだ後に別の経路で変わった状況。読んだ版は、いまの版と必ず違う値で表す（同じミリ秒で書いても揺れない）。
+	stale := "2000-01-01T00:00:00.000Z"
+	other := "別の経路で直した"
+	if _, err := s.EditGoal(ctx, g.ID, GoalEdit{Statement: &other}, relayedAttestation(t, g.ID, "s", "q")); err != nil {
+		t.Fatal(err)
+	}
+	mine := "自分の入力"
+	if _, err := s.EditGoal(ctx, g.ID, GoalEdit{Statement: &mine, ExpectedUpdatedAt: stale}, uiGoalAtt(t, g.ID)); !errors.Is(err, ErrConflict) {
+		t.Errorf("edit stale: %v, want ErrConflict", err)
+	}
+	if _, err := s.WithdrawGoalIf(ctx, g.ID, "r", stale, uiGoalAtt(t, g.ID)); !errors.Is(err, ErrConflict) {
+		t.Errorf("withdraw stale: %v, want ErrConflict", err)
+	}
+	gs, _ := s.ListGoals(ctx, GoalFilter{Status: "all"})
+	if len(gs) != 1 || gs[0].Statement != other || gs[0].Status != GoalStatusActive {
+		t.Errorf("goal overwritten: %+v", gs)
+	}
+	// 取り下げ済みの目標への照合つきの書き込みも conflict。
+	w, err := s.WithdrawGoal(ctx, g.ID, "r", relayedAttestation(t, g.ID, "s", "q"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 取り下げ後の版（時刻は一致する）でも、状態が active でなければ conflict。
+	if _, err := s.EditGoal(ctx, g.ID, GoalEdit{Statement: &mine, ExpectedUpdatedAt: formatTimestamp(w.UpdatedAt)}, uiGoalAtt(t, g.ID)); !errors.Is(err, ErrConflict) {
+		t.Errorf("edit withdrawn: %v, want ErrConflict", err)
+	}
+}
+
+func TestGoals_ScreenRouteRequiresExpectedUpdatedAt(t *testing.T) {
+	t.Parallel()
+	s := newFollowupStore(t)
+	ctx := context.Background()
+	g := goalAdd(t, s, "元", "")
+	x := "x"
+	if _, err := s.EditGoal(ctx, g.ID, GoalEdit{Statement: &x}, uiGoalAtt(t, g.ID)); !errors.Is(err, ErrValidation) {
+		t.Errorf("edit without version: %v", err)
+	}
+	if _, err := s.WithdrawGoalIf(ctx, g.ID, "r", "", uiGoalAtt(t, g.ID)); !errors.Is(err, ErrValidation) {
+		t.Errorf("withdraw without version: %v", err)
 	}
 }

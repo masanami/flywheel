@@ -171,13 +171,13 @@ type verificationRegistryEntry struct {
 // 崩れないようにする）。(cli, tty_confirm)・(cli, relayed) は全操作、(ui, none) は計画の承認・
 // 保留を外した完了確認（T13。同時に課題の未承認の release を承認する。宣言の chat_approvable_operations が
 // release を含むときだけ。transitionGateInTx が照らす）・本番反映の保留つきの完了確認（T14。宣言が release を
-// 含まないときに画面が使う）・選ぶだけの回答（経路 ui の回答の限りは checkUIAnswer）・フォローアップを捨てるだけ
+// 含まないときに画面が使う）・選ぶだけの回答（経路 ui の回答の限りは checkUIAnswer）・フォローアップを捨てるだけ・目標を足す／直す／取り下げる
 // （差し戻し・計画の問いへの答え・予算の増額・不可逆操作の単独の承認・フォローアップをタスクに上げるは受けない）。
 var verificationRegistry = []verificationRegistryEntry{
 	{Channel: ChannelCLI, Verification: VerificationTTYConfirm, anyAction: true},
 	{Channel: ChannelCLI, Verification: VerificationRelayed, anyAction: true},
 	{Channel: ChannelChat, Verification: VerificationRelayed, anyAction: true},
-	{Channel: ChannelUI, Verification: VerificationNone, actions: []attestedAction{actionApprovePlan, actionApproveCompletion, actionApproveCompletionHold, actionAnswer, actionFollowupDrop}},
+	{Channel: ChannelUI, Verification: VerificationNone, actions: []attestedAction{actionApprovePlan, actionApproveCompletion, actionApproveCompletionHold, actionAnswer, actionFollowupDrop, actionGoalAdd, actionGoalEdit, actionGoalWithdraw}},
 }
 
 // registryAllows は (ch, v) の組が登録簿にあるかを判定する。
