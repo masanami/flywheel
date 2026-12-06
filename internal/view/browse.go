@@ -260,12 +260,13 @@ func FromRunReport(r *core.RunReport) RunReportResponse {
 
 // Progress は課題の区分（進行中・停止・あなた待ち・順番待ち・不明）と、走っているタスクの今のステップ・止まった理由。
 // category は ProgressCategory の値（in_progress・stopped・awaiting_human・queued・unknown）。完了・取り下げの課題と、
-// 区分に入れない課題（planning が true の、AI が計画を作っているもの）は null。ai_handling は「AI が対応中」の補足。
+// 区分に入れない課題（planning が true の、AI が計画を作っているもの。ai_blocked が true の、優先度 P4 で AI からは進めないもの）は null。ai_handling は「AI が対応中」の補足。
 // queued_reason は queued のときの理由（unmet_dependencies・slots_full）、stop_reason は stopped のときの理由（rate_limited・budget）、
 // resume_at は使用量の上限が戻る時刻（記録から読めたときだけ。いまは常に null）。step は走っているタスクの今のステップの識別
 // （画面に出す名前への対応表は画面の側。走っているタスクが無ければ null）。tasks_done・tasks_total は走っているタスクのある課題の
 // タスクの済んだ数と全数（無ければ null）。
 type Progress struct {
+	AIBlocked    bool          `json:"ai_blocked"`
 	AIHandling   bool          `json:"ai_handling"`
 	Category     *string       `json:"category"`
 	Planning     bool          `json:"planning"`
@@ -289,7 +290,7 @@ func FromProgress(p *core.Progress) *Progress {
 	if p == nil {
 		return nil
 	}
-	out := &Progress{AIHandling: p.AIHandling, Planning: p.Planning, ResumeAt: ts(p.ResumeAt)}
+	out := &Progress{AIBlocked: p.AIBlocked, AIHandling: p.AIHandling, Planning: p.Planning, ResumeAt: ts(p.ResumeAt)}
 	if p.Category != nil {
 		c := string(*p.Category)
 		out.Category = &c
