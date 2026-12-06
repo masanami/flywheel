@@ -109,14 +109,16 @@ type PlanDetail struct {
 	Body      string          `json:"body"`
 	CreatedAt string          `json:"created_at"`
 	Spec      json.RawMessage `json:"spec"` // 無ければ null
-	Version   int             `json:"version"`
+	// Topics は計画の論点と、論点ごとの回答（FromPlanTopics と同じ形。spec は J2 の出力そのままで回答を含まない）。無ければ []。
+	Topics  []PlanTopic `json:"topics"`
+	Version int         `json:"version"`
 }
 
 // FromPlans は show の plans を変換する。
-func FromPlans(ps []core.Plan) []PlanDetail {
+func FromPlans(ps []core.Plan, topics map[int][]core.PlanTopicView) []PlanDetail {
 	out := make([]PlanDetail, 0, len(ps))
 	for _, p := range ps {
-		d := PlanDetail{Body: p.Body, CreatedAt: FormatTimestamp(p.CreatedAt), Version: p.Version}
+		d := PlanDetail{Body: p.Body, CreatedAt: FormatTimestamp(p.CreatedAt), Topics: FromPlanTopics(topics[p.Version]), Version: p.Version}
 		if p.Spec != nil {
 			d.Spec = json.RawMessage(*p.Spec)
 		}
@@ -815,7 +817,7 @@ func FromChallengeDetail(d *core.ChallengeDetail) ShowResponse {
 		ObservationGroups:    FromRunObservationGroups(d.ObservationGroups),
 		Operations:           FromOperations(d.Operations),
 		Pairs:                FromPairs(core.Pairs(d.Expected, d.Actual)),
-		Plans:                FromPlans(d.Plans),
+		Plans:                FromPlans(d.Plans, d.PlanTopics),
 		Requirement:          FromRequirement(d.Requirement),
 		Runs:                 FromShowRuns(d.Runs),
 		SliceSplit:           FromSliceSplit(d.SliceSplit),

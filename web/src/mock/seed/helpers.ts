@@ -211,6 +211,7 @@ export const plan = (version: number, body: string): PlanDetail => ({
   body,
   created_at: iso(300),
   spec: null,
+  topics: [],
   version,
 });
 

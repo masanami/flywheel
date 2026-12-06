@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"sort"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/masanami/flywheel/internal/core/coretest"
@@ -258,5 +259,71 @@ func TestChallengeDetailAPI_ChallengeAndTasksCarryTheSameKeysAsShowJSON(t *testi
 	}
 	if doc.Challenge["integration_ref"] != "flywheel/integration/c-1" {
 		t.Errorf("challenge.integration_ref = %v", doc.Challenge["integration_ref"])
+	}
+}
+
+// 課題の詳細の API の plans[].topics は、計画の論点ごとの回答の有無と中身を、承認の要約の API と同じ形で返す
+// （plans[].spec は J2 の出力そのままで回答を含まない）。回答の記録が無い版・論点の無い版は空の配列。
+func TestChallengeDetailAPI_PlansCarryTopicsWithAnswers(t *testing.T) {
+	ws := initWorkspace(t)
+	approvalFixture(t, ws, "awaiting_plan_approval")
+	coretest.SetPlanSpec(t, ws, 1, 1, approvalPlanSpec)
+	coretest.Exec(t, ws,
+		`INSERT INTO plan_answer (challenge_id, plan_version, question_number, choice, text, recommended, actor, channel, verification, answered_at)
+		 VALUES (1, 1, 1, 3, NULL, 0, 'tester', 'cli', 'tty_confirm', '2026-11-01T00:00:00.000Z'),
+		        (1, 1, 2, NULL, '自由記述の答え', 0, 'tester', 'cli', 'tty_confirm', '2026-11-01T00:00:00.000Z')`)
+	port := approvalServer(t, ws)
+
+	code, body := apiGet(t, port, challengePath)
+	if code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	var doc struct {
+		Plans []struct {
+			Spec   json.RawMessage `json:"spec"`
+			Topics []struct {
+				Title     string `json:"title"`
+				Decision  string `json:"decision"`
+				Questions []struct {
+					Number int64 `json:"number"`
+					Answer *struct {
+						Choice *int64  `json:"choice"`
+						Label  *string `json:"label"`
+						Text   *string `json:"text"`
+					} `json:"answer"`
+				} `json:"questions"`
+			} `json:"topics"`
+		} `json:"plans"`
+	}
+	if err := json.Unmarshal([]byte(body), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Plans) != 1 || len(doc.Plans[0].Topics) != 1 || doc.Plans[0].Topics[0].Title != "T" {
+		t.Fatalf("plans = %s", body)
+	}
+	if strings.Contains(string(doc.Plans[0].Spec), `"answer"`) {
+		t.Errorf("plans[].spec carries answers: %s", doc.Plans[0].Spec)
+	}
+	qs := doc.Plans[0].Topics[0].Questions
+	if len(qs) != 2 || qs[0].Number != 1 || qs[1].Number != 2 {
+		t.Fatalf("questions = %+v", qs)
+	}
+	if a := qs[0].Answer; a == nil || a.Choice == nil || *a.Choice != 3 || a.Label == nil || *a.Label != "a3" || a.Text != nil {
+		t.Errorf("question 1 answer = %+v, want choice 3 labelled a3", a)
+	}
+	if a := qs[1].Answer; a == nil || a.Choice != nil || a.Text == nil || *a.Text != "自由記述の答え" {
+		t.Errorf("question 2 answer = %+v, want the free-text answer", a)
+	}
+
+	// 回答の無い論点は answer が null、論点の無い計画（spec なし）は topics が []。
+	coretest.Exec(t, ws, `DELETE FROM plan_answer`)
+	_, body = apiGet(t, port, challengePath)
+	if strings.Count(body, `"answer":null`) != 2 {
+		t.Errorf("without answers, want answer:null: %s", body)
+	}
+	coretest.SetPlanSpec(t, ws, 1, 1, `{"verdict":"plan","size":"S","topics":[],"tasks":[]}`)
+	_, body = apiGet(t, port, challengePath)
+	if !strings.Contains(body, `"topics":[]`) {
+		t.Errorf("plan without topics should carry topics:[]: %s", body)
 	}
 }

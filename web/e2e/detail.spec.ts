@@ -150,6 +150,11 @@ test("#1288: 全文が無くなった会話の全文の画面は、欄の記録�
 test("計画承認待ちでは背景より前に承認の入口があり、期待と決定を同じ画面で読める", async ({
   page,
 }) => {
+  // 回答済みの問いを外すのは詳細の API の値だけで行う（承認の要約の API は読まない）。
+  const approvalRequests: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/approval")) approvalRequests.push(r.url());
+  });
   await page.goto("/#/a/alpha/challenges/C-3");
   const status = page.getByTestId("detail-status");
   await expect(status).toContainText("あなた待ち");
@@ -184,6 +189,7 @@ test("計画承認待ちでは背景より前に承認の入口があり、期�
     "失敗が続いたとき、あなたに知らせますか。",
   );
   await expect(issues).not.toContainText("再送の重複をどこで止めますか");
+  expect(approvalRequests).toEqual([]);
 });
 
 test("進行中の課題の一覧と詳細で区分が一致し、core の今のステップと回数を表示する", async ({
