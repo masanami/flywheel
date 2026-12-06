@@ -299,7 +299,12 @@ export function ChatPanel({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: フォーカスの合図は focusRequest だけ
   useEffect(() => {
-    if (focusRequest > 0 && open) input.current?.focus();
+    const el = input.current;
+    if (focusRequest > 0 && open && el) {
+      el.focus();
+      // 入れた書き出しの後ろから続きを書けるよう、カーソルは末尾へ置く
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
   }, [focusRequest]);
 
   // 答えを待つ確認のうち先頭（いちばん古いもの）が変わったら、欄の見える位置まで送る（flywheel#1303）。

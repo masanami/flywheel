@@ -72,7 +72,7 @@ export function ChallengeDetail({
         {show.challenge.title}
       </h2>
       <p>
-        <button type="button" onClick={chat.openAndFocus}>
+        <button type="button" onClick={() => chat.openAndFocus()}>
           この課題について相談する
         </button>
       </p>
