@@ -46,6 +46,7 @@ read -r finish
 			}
 			l := NewLauncherWithLookPath(func(string) (string, error) { return bin, nil })
 			in := baseLaunchInput(t, dir)
+			in.TimeoutSec = 60 // 既定の 5 秒は負荷（-race・並列）で足りなくなる
 			in.OutputSchema = []byte(`{"type":"object","properties":{"outcome":{"type":"string"}},"required":["outcome"],"additionalProperties":false}`)
 			out, err := l.invokeCodexJudgment(context.Background(), in)
 			if err != nil || out.Result != tc.want {

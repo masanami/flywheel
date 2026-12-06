@@ -481,14 +481,31 @@ func TestFenceHookNestedWrappingIsFast(t *testing.T) {
 
 // パイプでつないだコマンドが長く続いても、シェルへ渡るかの判定は 2 乗で伸びない。
 func TestFenceHookLongPipelineIsFast(t *testing.T) {
-	cmd := strings.Repeat("a|", 225000) + "cat"
-	start := time.Now()
-	FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(cmd)+`}}`), false, "")
-	if d := time.Since(start); d > 10*time.Second { // 2 乗なら数分かかる。-race と並列の負荷でも収まる余裕を見る
-		t.Errorf("%v（入力の長さ %d）", d, len(cmd))
+	// 絶対時間は負荷（-race・並列）で揺れるので、入力を 2 倍にしたときの時間の比で伸びを見る。
+	// 線形なら比は 2 前後、2 乗なら 4 前後。各長さの最短を取り、一時的な遅れを除く。
+	measure := func(n int) time.Duration {
+		cmd := strings.Repeat("a|", n) + "cat"
+		in := []byte(`{"tool_input":{"command":` + quoteJSON(cmd) + `}}`)
+		best := time.Duration(1 << 62)
+		for i := 0; i < 3; i++ {
+			start := time.Now()
+			FenceHook(in, false, "")
+			if d := time.Since(start); d < best {
+				best = d
+			}
+		}
+		return best
+	}
+	small, large := measure(50000), measure(100000)
+	if small < time.Millisecond {
+		small = time.Millisecond // 速すぎて比が測れないときの下駄
+	}
+	t.Logf("small=%v large=%v", small, large)
+	if ratio := float64(large) / float64(small); ratio > 3.2 {
+		t.Errorf("入力を 2 倍にすると時間が %.2f 倍（%v → %v）。2 乗に伸びている", ratio, small, large)
 	}
 	// パイプの先のシェルは、長く続いていても見つける。
-	cmd = "cat <<'EOF'" + strings.Repeat(" | a", 1000) + " | bash\ngit push origin main\nEOF"
+	cmd := "cat <<'EOF'" + strings.Repeat(" | a", 1000) + " | bash\ngit push origin main\nEOF"
 	if blocked, _ := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(cmd)+`}}`), false, ""); !blocked {
 		t.Error("not blocked: 長いパイプの先のシェル")
 	}

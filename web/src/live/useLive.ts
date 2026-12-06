@@ -26,7 +26,7 @@ export interface LiveState {
   listLoaded: boolean;
   data: Record<string, WorkspaceData>;
   needsHuman: NeedsHumanResponse | null;
-  // 問いの一覧（全エージェント横断）。まだ読めていなければ null。
+  // 問いの一覧（全エージェント横断）。最新の取得に成功していなければ null。
   questions: QuestionsResponse | null;
   // エージェントごとの変化の通し番号。workspace_changed の合図と 60 秒ごとの読み直しで進む。
   // 画面ごとの読み込み（useScreenData）は、そのエージェントの番号が進んだら読み直す。
@@ -88,7 +88,8 @@ export function useLive(): LiveState {
     setState((s) => ({
       ...s,
       needsHuman: nh.status === "fulfilled" ? nh.value : s.needsHuman,
-      questions: qs.status === "fulfilled" ? qs.value : s.questions,
+      // 古い問いを最新の判断待ちに結び付けない。取得失敗時は課題だけを表示する。
+      questions: qs.status === "fulfilled" ? qs.value : null,
       lastUpdated: nh.status === "fulfilled" ? new Date() : s.lastUpdated,
       fleetError: nh.status === "rejected" ? String(nh.reason) : null,
     }));

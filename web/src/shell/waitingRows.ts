@@ -4,8 +4,8 @@ import type {
   Workspace,
 } from "../api/types.gen.ts";
 import { DISCREPANCY_LABELS, label } from "../labels.ts";
-import { type Route, hrefOf } from "./route.ts";
-import { WAITING_KINDS, type WaitingKind } from "./waiting.ts";
+import { hrefOf } from "./route.ts";
+import { WAITING_KINDS, type WaitingKind, waitingEntries } from "./waiting.ts";
 
 // 「あなたを待っている」の 1 行。種類の並びは WAITING_KINDS、同じ種類の中は API の並び。
 export interface WaitingRow {
@@ -19,11 +19,38 @@ export interface WaitingRow {
   hint?: string;
   // スロットの片付けの行だけ持つ。ターミナルのコマンドの案内の差し込み口を埋める値。
   slotId?: string;
-  // 回答の行だけ持つ。選択肢のボタンを置く課題。
+  // 課題に結び付いた行。スロットの片付けには無い。
   challengeId?: string;
+  // 問いの行だけ持つ。旧画面の title / hint と別に各問いの情報を残す。
+  questions?: readonly WaitingQuestion[];
+  challengeTitle?: string;
   // 待ち始めた時刻（core が返した値。出せない種類は null）と、停滞中か（core の判定。ここでは境を持たない）。
   waitStartedAt: string | null;
   stalled: boolean;
+}
+
+interface WaitingQuestion {
+  key: string;
+  title: string;
+  href: string;
+  raisedAt: string;
+}
+
+function questionRow(q: Question): WaitingQuestion {
+  return {
+    key: q.hold_id,
+    title: q.question,
+    href:
+      q.task_id !== null
+        ? hrefOf({
+            kind: "task",
+            name: q.workspace,
+            id: q.challenge_id,
+            taskId: q.task_id,
+          })
+        : challengeHref(q.workspace, q.challenge_id),
+    raisedAt: q.raised_at,
+  };
 }
 
 // core が返した待ち始めた時刻と停滞中かの判定を、行へ写す。
@@ -47,36 +74,37 @@ export function buildWaitingRows(
   titleOf: (challengeId: string) => string,
 ): WaitingRow[] {
   const name = agent.name;
-  const inState = (s: string) => nh.challenges.filter((c) => c.status === s);
+  const entries = waitingEntries(nh);
   const rows: Record<WaitingKind, WaitingRow[]> = {
-    plan_approval: inState("awaiting_plan_approval").map((c) => ({
+    plan_approval: entries.plan_approval.map((c) => ({
       kind: "plan_approval",
       key: `plan:${c.id}`,
       title: c.title,
+      challengeId: c.id,
       href: hrefOf({ kind: "approve_plan", name, id: c.id }),
       ...waitOf(c),
     })),
-    completion_approval: inState("awaiting_completion_approval").map((c) => ({
+    completion_approval: entries.completion_approval.map((c) => ({
       kind: "completion_approval",
       key: `completion:${c.id}`,
       title: c.title,
+      challengeId: c.id,
       href: hrefOf({ kind: "approve_completion", name, id: c.id }),
       ...waitOf(c),
     })),
-    operation: nh.operations
-      .filter((o) => o.approvable)
-      .map((o) => ({
-        kind: "operation",
-        key: `operation:${o.id}`,
-        title: o.summary,
-        href: challengeHref(name, o.challenge_id),
-        hint: titleOf(o.challenge_id),
-        ...waitOf(o),
-      })),
-    answer: inState("awaiting_human").flatMap((c): WaitingRow[] => {
-      const qs = questions.filter(
-        (q) => q.workspace === name && q.challenge_id === c.id,
-      );
+    operation: entries.operation.map((o) => ({
+      kind: "operation",
+      key: `operation:${o.id}`,
+      title: o.summary,
+      challengeId: o.challenge_id,
+      href: challengeHref(name, o.challenge_id),
+      hint: titleOf(o.challenge_id),
+      ...waitOf(o),
+    })),
+    answer: entries.answer.flatMap((c): WaitingRow[] => {
+      const qs = questions
+        .filter((q) => q.workspace === name && q.challenge_id === c.id)
+        .map(questionRow);
       if (qs.length === 0) {
         return [
           {
@@ -89,32 +117,27 @@ export function buildWaitingRows(
           },
         ];
       }
-      // 数え方の 1 件が 1 行: 問いが複数あっても、課題ごとに 1 行（先頭の問いの行き先。残りは補足に並べる）。
-      const first = qs[0] as Question;
-      const route: Route =
-        first.task_id !== null
-          ? { kind: "task", name, id: c.id, taskId: first.task_id }
-          : { kind: "challenge", name, id: c.id, view: "tree" };
+      // 数え方の 1 件が 1 行: 問いが複数あっても、課題ごとに 1 行（旧画面は先頭の問いの行き先と、残りを補足に並べる）。
+      const first = qs[0] as WaitingQuestion;
       return [
         {
           kind: "answer",
           key: `answer:${c.id}`,
-          title: first.question,
-          href: hrefOf(route),
+          title: first.title,
+          href: first.href,
           challengeId: c.id,
-          hint: [c.title, ...qs.slice(1).map((q) => q.question)].join(" / "),
+          questions: qs,
+          challengeTitle: c.title,
+          hint: [c.title, ...qs.slice(1).map((q) => q.title)].join(" / "),
           ...waitOf(c),
         },
       ];
     }),
-    discrepancy: uniqueByChallenge(
-      nh.discrepancies.filter(
-        (d) => d.cycle_only !== true && d.notification_only !== true,
-      ),
-    ).map((d) => ({
+    discrepancy: entries.discrepancy.map((d) => ({
       kind: "discrepancy",
       key: `discrepancy:${d.challenge_id}`,
       title: titleOf(d.challenge_id),
+      challengeId: d.challenge_id,
       href: challengeHref(name, d.challenge_id),
       // 同じ課題の要素が複数あれば、種類を重複なく合わせる。
       hint: [
@@ -142,22 +165,24 @@ export function buildWaitingRows(
         ) ?? d,
       ),
     })),
-    budget: nh.budget_exhausted.map((b) => ({
+    budget: entries.budget.map((b) => ({
       kind: "budget",
       key: `budget:${b.challenge_id}`,
       title: titleOf(b.challenge_id),
+      challengeId: b.challenge_id,
       href: challengeHref(name, b.challenge_id),
       ...waitOf(b),
     })),
-    triage: nh.triage.map((t) => ({
+    triage: entries.triage.map((t) => ({
       kind: "triage",
       key: `triage:${t.challenge_id}:${t.run_id}`,
       title: titleOf(t.challenge_id),
+      challengeId: t.challenge_id,
       href: challengeHref(name, t.challenge_id),
       hint: t.reason,
       ...waitOf(t),
     })),
-    slot: nh.slots.map((s) => ({
+    slot: entries.slot.map((s) => ({
       kind: "slot",
       key: `slot:${s.slot_id}`,
       title: s.slot_id,

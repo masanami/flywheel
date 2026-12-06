@@ -8,19 +8,21 @@ export async function waitingRowsWithIds(
   list: Locator,
   cards: readonly ChallengeCard[],
 ) {
-  const rows = await list.locator("li.now-row").evaluateAll((els) =>
-    els.map((el) => ({
-      kind: el.getAttribute("data-kind"),
-      id: el
-        .querySelector("a")
-        ?.getAttribute("href")
-        ?.match(/\/challenges\/([^/]+)/)?.[1],
-      slotId:
-        el.getAttribute("data-kind") === "slot"
-          ? el.querySelector(":scope > b")?.textContent
-          : undefined,
-    })),
-  );
+  const rows = await list
+    .locator(":scope > li.waiting-row")
+    .evaluateAll((els) =>
+      els.map((el) => ({
+        kind: el.getAttribute("data-kind"),
+        id: el
+          .querySelector("a")
+          ?.getAttribute("href")
+          ?.match(/\/challenges\/([^/]+)/)?.[1],
+        slotId:
+          el.getAttribute("data-kind") === "slot"
+            ? el.querySelector(":scope > .waiting-content > b")?.textContent
+            : undefined,
+      })),
+    );
   return rows.map(({ kind, id, slotId }) => {
     if (kind === "slot") {
       expect(slotId).toMatch(/^SL-\d+$/);

@@ -350,7 +350,7 @@ func getChat(t *testing.T, port int) view.ChatResponse {
 // waitReply は返事が進行中でなくなるまで待ち、その時点の会話を返す。
 func waitReply(t *testing.T, port int) view.ChatResponse {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(60 * time.Second) // 上限は負荷（-race・並列）での取りこぼし避け。通常は即返る
 	for {
 		c := getChat(t, port)
 		if c.State == view.ChatStateIdle {
