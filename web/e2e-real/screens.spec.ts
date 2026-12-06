@@ -1,7 +1,10 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { type Locator, expect, test } from "@playwright/test";
 import { waitingRowsWithIds } from "../e2e/waitingIds";
 import type { ListCardResponse } from "../src/api/types.gen.ts";
-import { BASE_URL_ENV } from "./global-setup";
+import { BASE_URL_ENV, WORKSPACE_ENV } from "./global-setup";
 
 // 会話の一覧・新しい会話・費用は見出しの ☰ のメニューの中。閉じていれば開いて返す。
 async function menuItem(panel: Locator, name: string, exact = false) {
@@ -147,53 +150,117 @@ test("#1560: 本物の serve で、設定の画面に、いま効いている設
   await expect(screen.locator("input, select, textarea")).toHaveCount(0);
 });
 
-test("#1581: 本物の serve で、設定の保存が API の読み取りに反映され、0 の上限は断られ、別の経路で先に変わっていれば上書きしない", async ({
+// 種のワークスペースを一時的に Git の作業ツリーにし、決まった中身の agent.json をコミットする。
+// 返す restore は、agent.json を元に戻し（無かったなら消し）、.git を消す（後の試験は同じ種を使う）。
+function gitWorkspaceWithAgent(content: string) {
+  const ws = process.env[WORKSPACE_ENV] ?? "";
+  const agent = join(ws, ".flywheel", "agent.json");
+  const original = existsSync(agent) ? readFileSync(agent, "utf8") : null;
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: ws, encoding: "utf8" }).trim();
+  writeFileSync(agent, content);
+  git("init", "-q");
+  // コミットするのは serve の中の git なので、名乗りはリポジトリの設定に置く
+  git("config", "user.name", "e2e");
+  git("config", "user.email", "e2e@example.com");
+  git("config", "commit.gpgsign", "false");
+  git("add", "-f", ".flywheel/agent.json");
+  git("commit", "-q", "-m", "base");
+  writeFileSync(join(ws, "unrelated.txt"), "手元の別の変更\n");
+  return {
+    git,
+    agentText: () => readFileSync(agent, "utf8"),
+    restore: () => {
+      if (original === null) rmSync(agent, { force: true });
+      else writeFileSync(agent, original);
+      rmSync(join(ws, "unrelated.txt"), { force: true });
+      rmSync(join(ws, ".git"), { recursive: true, force: true });
+    },
+  };
+}
+
+test("#1581: 本物の serve で、設定の保存は agent.json のその欄だけを書き換えてそのファイルだけをコミットし、経路 ui で記録される。0 の上限は断られ、別の経路で先に変わっていれば上書きしない", async ({
   page,
 }) => {
-  const api = `${process.env[BASE_URL_ENV]}/api/v1/workspaces/${AGENT}/settings`;
+  const base = process.env[BASE_URL_ENV];
+  const api = `${base}/api/v1/workspaces/${AGENT}/settings`;
   const read = async () =>
     (await (await page.request.get(api)).json()) as {
       cycle_budget: { usd: number };
       max_run_budget: { usd: number };
       version: string;
     };
-  await page.goto(`/#/a/${AGENT}/settings`);
-  const budgets = page.getByTestId("settings-block-budgets");
-  const input = page.getByLabel("サイクル 1 回の上限（USD）");
+  const before =
+    '{\n  "version": 1,\n  "auto_cycle": true,\n  "cycle_budget_usd": 300,\n  "rework_limit": 3\n}\n';
+  const ws = gitWorkspaceWithAgent(before);
+  try {
+    await page.goto(`/#/a/${AGENT}/settings`);
+    const budgets = page.getByTestId("settings-block-budgets");
+    const input = page.getByLabel("サイクル 1 回の上限（USD）");
 
-  await budgets.getByRole("button", { name: "編集" }).click();
-  await input.fill("0");
-  await budgets.getByRole("button", { name: "保存" }).click();
-  await expect(page.getByTestId("settings-error")).toContainText(
-    "0 より大きい数",
-  );
+    await budgets.getByRole("button", { name: "編集" }).click();
+    await input.fill("0");
+    await budgets.getByRole("button", { name: "保存" }).click();
+    await expect(page.getByTestId("settings-error")).toContainText(
+      "0 より大きい数",
+    );
+    expect(ws.agentText()).toBe(before);
 
-  await input.fill("123");
-  await budgets.getByRole("button", { name: "保存" }).click();
-  await expect(page.getByTestId("settings-notice")).toContainText(
-    "保存しました",
-  );
-  expect((await read()).cycle_budget.usd).toBe(123);
+    await input.fill("123");
+    await budgets.getByRole("button", { name: "保存" }).click();
+    await expect(page.getByTestId("settings-notice")).toHaveText(
+      "保存しました。",
+    );
+    expect(ws.agentText()).toBe(before.replace("300", "123"));
+    expect(ws.git("show", "--name-only", "--format=", "HEAD")).toBe(
+      ".flywheel/agent.json",
+    );
+    expect(ws.git("rev-list", "--count", "HEAD")).toBe("2");
+    expect(ws.git("status", "--porcelain", "--", "unrelated.txt")).toBe(
+      "?? unrelated.txt",
+    );
+    const log = (await (
+      await page.request.get(`${base}/api/v1/workspaces/${AGENT}/log`)
+    ).json()) as {
+      activities: {
+        entity: string;
+        channel: string;
+        before: unknown;
+        after: unknown;
+      }[];
+    };
+    expect(
+      log.activities.filter((a) => a.entity === "settings").at(-1),
+    ).toMatchObject({
+      channel: "ui",
+      before: { cycle_budget_usd: 300 },
+      after: { cycle_budget_usd: 123 },
+    });
 
-  // 画面が編集を始めた後に、別の経路（同じ API）で先に変える。
-  await expect(page.getByTestId("settings-cost")).toContainText("123 USD");
-  await budgets.getByRole("button", { name: "編集" }).click();
-  const token = await page
-    .locator('meta[name="flywheel-csrf"]')
-    .getAttribute("content");
-  const other = await page.request.post(api, {
-    headers: { "X-Flywheel-CSRF": token ?? "" },
-    data: {
-      max_run_budget_usd: 45,
-      expected_version: (await read()).version,
-    },
-  });
-  expect(other.status()).toBe(200);
-  await input.fill("999");
-  await budgets.getByRole("button", { name: "保存" }).click();
-  await expect(page.getByTestId("settings-error")).toContainText("読み直して");
-  const now = await read();
-  expect([now.cycle_budget.usd, now.max_run_budget.usd]).toEqual([123, 45]);
+    // 画面が編集を始めた後に、別の経路（同じ API）で先に変える。
+    await expect(page.getByTestId("settings-cost")).toContainText("123 USD");
+    await budgets.getByRole("button", { name: "編集" }).click();
+    const token = await page
+      .locator('meta[name="flywheel-csrf"]')
+      .getAttribute("content");
+    const other = await page.request.post(api, {
+      headers: { "X-Flywheel-CSRF": token ?? "" },
+      data: {
+        max_run_budget_usd: 45,
+        expected_version: (await read()).version,
+      },
+    });
+    expect(other.status()).toBe(200);
+    await input.fill("999");
+    await budgets.getByRole("button", { name: "保存" }).click();
+    await expect(page.getByTestId("settings-error")).toContainText(
+      "読み直して",
+    );
+    const now = await read();
+    expect([now.cycle_budget.usd, now.max_run_budget.usd]).toEqual([123, 45]);
+  } finally {
+    ws.restore();
+  }
 });
 
 test("#1551: 本物の serve のあなた待ちに計画・問いが出て、件数と行き先が一致する", async ({
