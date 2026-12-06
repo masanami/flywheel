@@ -6,7 +6,7 @@ import "github.com/masanami/flywheel/internal/core"
 // CLI の approve の要約・--json の形は変えない（core.ApprovalPreview の中身に、release ごとの PR の
 // head を足した形）。
 
-// ConditionsOutlook は、完了の承認の要約で「本番反映で満たされる見込みの条件」が満たされる見通し。
+// ConditionsOutlook は、完了確認の要約で「本番反映で満たされる見込みの条件」が満たされる見通し。
 type ConditionsOutlook int
 
 const (
@@ -31,7 +31,7 @@ func OutlookFor(releasing, approvedRelease bool) ConditionsOutlook {
 	return OutlookNotReleasing
 }
 
-// ConditionsAfterReleaseHeading は、完了の承認の要約に並べる「本番反映で満たされる見込みの条件」の見出し。
+// ConditionsAfterReleaseHeading は、完了確認の要約に並べる「本番反映で満たされる見込みの条件」の見出し。
 // CLI の approve の要約と API（ApprovalSummary.ConditionsAfterReleaseHeading）と UI の偽のサーバが
 // 同じ文言を引く 1 か所。
 func ConditionsAfterReleaseHeading(o ConditionsOutlook) string {
@@ -44,7 +44,7 @@ func ConditionsAfterReleaseHeading(o ConditionsOutlook) string {
 	return "本番反映で満たされる見込みの条件（この操作では本番反映が承認されないため、満たされないまま残る）:"
 }
 
-// ApprovalPlan は計画承認待ちの要約の計画（最新の版と本文、論点と問い、タスク、統合先を使うか）。
+// ApprovalPlan は計画の承認待ちの要約の計画（最新の版と本文、論点と問い、タスク、統合先を使うか）。
 // 構造化した出力を持たない計画では topics・tasks は []、uses_integration は null。
 type ApprovalPlan struct {
 	Body string `json:"body"`
@@ -62,7 +62,7 @@ type ApprovalPlan struct {
 	Version           int                `json:"version"`
 }
 
-// ApprovalPlanTask は計画承認待ちの要約のタスク 1 件。承認の前はタスクの ID が無いので、計画の中の識別子（key）と、
+// ApprovalPlanTask は計画の承認待ちの要約のタスク 1 件。承認の前はタスクの ID が無いので、計画の中の識別子（key）と、
 // 前提のタスクの key で出す。planned_flow・flow_reason は、承認の前は計画の出力の記録、承認の後はタスクの記録の値（無ければ null）。budget_impl_usd・budget_review_usd はタスクの枠（計画が書いたときだけ。書いていなければ null）。phase は表示の区分（承認の前なので next か blocked）。source は対応する取り込み元の子の external_key（対応しなければ null）。
 type ApprovalPlanTask struct {
 	BudgetImplUSD   *float64 `json:"budget_impl_usd"`
@@ -76,10 +76,10 @@ type ApprovalPlanTask struct {
 	Title           string   `json:"title"`
 }
 
-// ApprovalRelease は完了の承認で扱う未承認の release 1 件。HeadSHA は ref が PR の URL でない・
+// ApprovalRelease は完了確認で扱う未承認の release 1 件。HeadSHA は ref が PR の URL でない・
 // 取得に失敗したとき null。
 //
-// ApprovedWithCompletion は、この完了の承認で同時に承認されるか（core.DecideCompletionReleases の判定。CLI の approve と同じ）。
+// ApprovedWithCompletion は、この完了確認で同時に承認されるか（core.DecideCompletionReleases の判定。CLI の approve と同じ）。
 // 承認されないときは ExcludedReason に理由の名前、ExcludedNote に説明の文（根拠があれば続ける）が入る（承認されるときは null）。
 // HeadSHA は取得した PR の head（取れなければ null）。② の要求本文の release_heads へ、同時に承認される release は
 // この値を、承認されない release は null を返す（② は判定と head の両方が ① と同じかを照らす）。
@@ -96,15 +96,15 @@ type ApprovalRelease struct {
 	Summary string      `json:"summary"`
 }
 
-// ApprovalOtherOperation は完了の承認では承認されない未承認の不可逆操作。
+// ApprovalOtherOperation は完了確認では承認されない未承認の不可逆操作。
 type ApprovalOtherOperation struct {
 	ID      string `json:"id"`
 	Kind    string `json:"kind"`
 	Summary string `json:"summary"`
 }
 
-// ApprovalSummary は承認の①の要約。Plan は計画承認待ちのときだけ、DoneCriteria は完了確認待ちの
-// ときだけ非 null。完了の承認は同時に Releases のうち approved_with_completion の release（PR と、その最新のコミット head）を承認する。
+// ApprovalSummary は承認の①の要約。Plan は計画の承認待ちのときだけ、DoneCriteria は完了確認待ちの
+// ときだけ非 null。完了確認は同時に Releases のうち approved_with_completion の release（PR と、その最新のコミット head）を承認する。
 //
 // ConditionsAfterRelease は、完了確認待ちへ進めた検証が「本番反映で満たされる見込み」と区分した条件
 // （無い・完了確認待ち以外は空配列）。ConditionsAfterReleaseHeading はその見出しで、同時に承認される
@@ -142,7 +142,7 @@ type ApprovalSummary struct {
 	Stages           Stages            `json:"stages"`
 	// SupervisorHandsTaken は打った手の件数（手 → 結果が executed の対処の記録の数。failed は入れない。無ければ {}）。
 	SupervisorHandsTaken map[string]int `json:"supervisor_hands_taken"`
-	// SupervisorQuestions はスーパーバイザーが答えた子の問い（問い・答え・根拠。無ければ []）。完了の承認のときにオーナーへ見せる。
+	// SupervisorQuestions はスーパーバイザーが答えた子の問い（問い・答え・根拠。無ければ []）。完了確認のときにオーナーへ見せる。
 	SupervisorQuestions []SupervisorQuestion     `json:"supervisor_questions"`
 	Tasks               []ApprovalCompletionTask `json:"tasks"`
 	Title               string                   `json:"title"`
@@ -150,7 +150,7 @@ type ApprovalSummary struct {
 	Version             int                      `json:"version"`
 }
 
-// AddedTask は計画の後に足されたタスク 1 件（課題・題名・出どころ）。完了の承認の要約と cycle の出力が使う。
+// AddedTask は計画の後に足されたタスク 1 件（課題・題名・出どころ）。完了確認の要約と cycle の出力が使う。
 type AddedTask struct {
 	ChallengeID string `json:"challenge_id"`
 	Origin      string `json:"origin"`
@@ -212,7 +212,7 @@ func FromApprovalPreview(p *core.ApprovalPreview, decisions []core.ReleaseDecisi
 	for _, t := range p.CompletionTasks {
 		s.Tasks = append(s.Tasks, ApprovalCompletionTask{BudgetUSD: t.BudgetImplUSD + t.BudgetReviewUSD, ID: t.ID, InTree: t.InTree, Phase: string(t.Phase), SpentUSD: t.SpentUSD, Title: t.Title})
 	}
-	// 完了の承認は、判定（decisions）で承認の対象になった release を同時に承認する。
+	// 完了確認は、判定（decisions）で承認の対象になった release を同時に承認する。
 	releasing := p.Kind == core.ApprovalKindCompletion && len(core.IncludedReleaseDecisions(decisions)) > 0
 	s.ConditionsAfterReleaseHeading = ConditionsAfterReleaseHeading(OutlookFor(releasing, p.HasApprovedRelease))
 	switch p.Kind {

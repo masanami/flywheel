@@ -158,7 +158,7 @@ func TestWithdraw_TerminalChallenges_AreRejectedWithTerminalStateAndWriteNothing
 	}
 }
 
-// AC-376: 着手中で終わっていない委譲の run がある課題は conflict で、何も書かない。
+// AC-376: 進行中で終わっていない委譲の run がある課題は conflict で、何も書かない。
 func TestWithdraw_InProgressWithOpenDelegationRun_IsConflict(t *testing.T) {
 	t.Parallel()
 	ws := initializedWorkspace(t)
@@ -226,7 +226,7 @@ func TestWithdraw_RejectsPendingAndApprovedOperationsAndLogsEach(t *testing.T) {
 	}
 }
 
-// AC-380: 人間対応待ちの課題の開いている保留は、回答なしで閉じる（closed_at が入り answer は NULL）。
+// AC-380: あなた待ちの課題の開いている保留は、回答なしで閉じる（closed_at が入り answer は NULL）。
 func TestWithdraw_ClosesOpenHoldWithoutAnswer(t *testing.T) {
 	t.Parallel()
 	ws := initializedWorkspace(t)

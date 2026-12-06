@@ -84,7 +84,7 @@ async function open(
     ...fixtures(),
     "/api/v1/workspaces/alpha/challenges": {
       challenges: [
-        card("C-1", "課題の一", "着手中"),
+        card("C-1", "課題の一", "進行中"),
         card("C-2", "課題の二", "完了"),
       ],
     },
@@ -193,7 +193,7 @@ it("AC-361 #812: まとまりの見出しに、課題の題名（詳細へのリ
   const g = screen.getAllByTestId("followup-group")[0] as HTMLElement;
   const link = within(g).getByRole("link", { name: "課題の一" });
   expect(link).toHaveAttribute("href", "#/a/alpha/challenges/C-1");
-  expect(within(g).getByText("着手中")).toBeInTheDocument();
+  expect(within(g).getByText("進行中")).toBeInTheDocument();
 });
 
 it("AC-362 #812: 課題に属さないものは、「課題に属さないもの」のまとまりで最後に出る", async () => {

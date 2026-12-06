@@ -85,7 +85,7 @@ export function ExpectedView({ expected }: { expected: StageExpected[] }) {
 // 予想と実物の対。core の Pairs の結果をそのまま 1 行ずつ出す（UI では位置で対を組まない）。
 // 片側が null の行には印を出す。quietWhenNoActual のときは、実物がどの行にも無い間
 // （計画の承認の時点。実物は完了確認で入る）だけ実物の欄に印を出さない（欠けているのではなく、まだ無いだけ）。
-// 完了の承認の要約は指定せず、常に印を出す。
+// 完了確認の要約は指定せず、常に印を出す。
 export function PairsView({
   pairs,
   quietWhenNoActual = false,

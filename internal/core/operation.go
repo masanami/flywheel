@@ -1,6 +1,6 @@
 // このファイルは不可逆操作（operation）の登録 `op add` と、単独の承認・
 // 差し戻し（`approve <OP-ID>` / `reject <OP-ID> --reason`）の公開 API を持つ
-// （Issue #13）。完了の承認（T13）が未承認の release を同じトランザクションで
+// （Issue #13）。完了確認（T13）が未承認の release を同じトランザクションで
 // 一括承認する D12 のロジックは internal/core/approval.go に置く（承認の
 // 種類ごとの分岐は approve <C-ID> の①②の枠組みに属するため）。
 //
@@ -454,8 +454,8 @@ func (s *Store) ExecuteOperationApproval(ctx context.Context, req OperationAppro
 		}
 
 		// 不可逆操作の承認・差し戻しでも課題の版を1増やす（親要件チケット #4
-		// §アーキテクチャ決定）。これにより、完了の承認の要約表示後・確認前に
-		// 別プロセスが対象の release を先に承認した場合、その完了の承認の
+		// §アーキテクチャ決定）。これにより、完了確認の要約表示後・確認前に
+		// 別プロセスが対象の release を先に承認した場合、その完了確認の
 		// ExpectedVersion 比較が ErrConflict を検出できる。action は
 		// entity="challenge" の approve/reject（課題そのものの承認・差し戻し。
 		// approval_kind を持つ）と紛れないよう op_approve／op_reject を使う。
@@ -536,7 +536,7 @@ func (s *Store) ExecuteOperationApproval(ctx context.Context, req OperationAppro
 // 書く経路を作らない（エントリが無いと log <C-ID> で課題の版が飛んで見える）。
 // before は null（変わった項目は版だけで、版は before に載せない＝S1）、after は
 // 新しい課題の版と、原因になった不可逆操作への参照（operation_id）を持つ。
-// D12 の一括承認は、完了の承認の遷移が版の増分と記録を行うため、これを呼ばない。
+// D12 の一括承認は、完了確認の遷移が版の増分と記録を行うため、これを呼ばない。
 func bumpChallengeVersionForOperation(ctx context.Context, tx *sql.Tx, rec *activityRecorder, challengeID int64, currentVersion int, opID int64, action string, nowStr string, att Attestation) error {
 	newVersion := currentVersion + 1
 	res, err := tx.ExecContext(ctx,

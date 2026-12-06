@@ -26,8 +26,8 @@ func localStamp(t *testing.T, d string, hour int) string {
 	return time.Date(day.Year(), day.Month(), day.Day(), hour, 0, 0, 0, time.Local).UTC().Format("2006-01-02T15:04:05.000Z")
 }
 
-// metricsWorkspace は 3 つの課題を持つワークスペースを作る。C-1 は 3/1 に完了の承認（その前に完了の差し戻し 1 回〔issues〕）、
-// C-2 は 3/3 に完了の承認、C-3 は 3/9 に完了の承認。
+// metricsWorkspace は 3 つの課題を持つワークスペースを作る。C-1 は 3/1 に完了確認（その前に完了の差し戻し 1 回〔issues〕）、
+// C-2 は 3/3 に完了確認、C-3 は 3/9 に完了確認。
 func metricsWorkspace(t *testing.T) string {
 	t.Helper()
 	ws := initializedWorkspace(t)

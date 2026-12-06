@@ -102,7 +102,7 @@ func TestStuckPaths_SucceededWithoutLandWritesTheHoldAndTheEndedRecordTogether(t
 }
 
 // heldWithTaskRunSucceeded は、タスクの契約の実行が「入れてよい」を返さずに（land_ref が無い）走っている間に、課題が保留になった場面を作る。
-// タスクの状態は taskStatus（検証中・着手中）。保留は 1 件（いまの理由は、実行の成功とは別のもの）。
+// タスクの状態は taskStatus（検証中・進行中）。保留は 1 件（いまの理由は、実行の成功とは別のもの）。
 func (f *igLandFixture) heldWithTaskRun(t *testing.T, taskStatus string) {
 	t.Helper()
 	f.sql(t, `UPDATE contract_run SET verified_ref = NULL, land_ref = NULL, land_delivered = 0, state = 'running',
@@ -115,8 +115,8 @@ func (f *igLandFixture) heldWithTaskRun(t *testing.T, taskStatus string) {
 }
 
 // 保留中に、「入れてよい」を返していないタスクの実行の succeeded を読んでも、契約の実行を終わった記録にしない（開けたまま残す）。
-// 回答で着手中へ戻った後の状態の確認が、同じ終わりを読み直して保留（merged_unverified）を立て、そのとき終わった記録にする。
-// 検証中のタスクも着手中のタスクも同じ。開いている間は、タスクは二重に起動されず、計画を作り直す回答の「作業している契約の実行」にも数えない。
+// 回答で進行中へ戻った後の状態の確認が、同じ終わりを読み直して保留（merged_unverified）を立て、そのとき終わった記録にする。
+// 検証中のタスクも進行中のタスクも同じ。開いている間は、タスクは二重に起動されず、計画を作り直す回答の「作業している契約の実行」にも数えない。
 func TestStuckPaths_SucceededReadWhileHeldIsHandledAfterTheAnswer(t *testing.T) {
 	t.Parallel()
 	for _, taskStatus := range []string{"verifying", "in_progress"} {

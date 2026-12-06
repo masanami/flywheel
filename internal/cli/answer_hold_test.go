@@ -15,7 +15,7 @@ import (
 
 const twoHoldsPlanSpec = taskAdditionPlanSpec
 
-// twoHoldsWorkspace は、タスク a・b の保留（H-1・H-2。問いは「a への問い」「b への問い」）が開いている、人間対応待ちの課題を作る。
+// twoHoldsWorkspace は、タスク a・b の保留（H-1・H-2。問いは「a への問い」「b への問い」）が開いている、あなた待ちの課題を作る。
 func twoHoldsWorkspace(t *testing.T) (ws, id string) {
 	t.Helper()
 	ws = initializedWorkspace(t)
@@ -72,7 +72,7 @@ func TestRunAnswer_RelayedWithoutHoldIsRefusedWhenTwoHoldsAreOpen(t *testing.T) 
 	}
 }
 
-// AC-79: --relayed で --hold を付けた回答は、指定した保留に書く。もう一方は空のまま。課題は人間対応待ちのまま。
+// AC-79: --relayed で --hold を付けた回答は、指定した保留に書く。もう一方は空のまま。課題はあなた待ちのまま。
 func TestRunAnswer_RelayedWithHoldAnswersOnlyThatHold(t *testing.T) {
 	t.Parallel()
 	ws, id := twoHoldsWorkspace(t)

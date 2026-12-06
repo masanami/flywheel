@@ -95,7 +95,7 @@ func TestExecuteApproval_InvalidReleaseInputIsConflictAndWritesNothing(t *testin
 	}
 }
 
-// 未承認の release が無い課題では、空の入力で完了の承認が成立する（和集合は空どうしで一致する）。
+// 未承認の release が無い課題では、空の入力で完了確認が成立する（和集合は空どうしで一致する）。
 func TestExecuteApproval_NoPendingReleasesNeedsNoInput(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
@@ -141,7 +141,7 @@ func TestExecuteApproval_ExcludedReleaseIsNotComparedWithTheVerifiedHead(t *test
 	}
 }
 
-// 完了の承認の以外（--hold-release・差し戻し）は release を承認せず、head の入力を要さない。
+// 完了確認の以外（--hold-release・差し戻し）は release を承認せず、head の入力を要さない。
 func TestExecuteApproval_HoldReleaseNeedsNoReleaseInput(t *testing.T) {
 	t.Parallel()
 	f := newHeadFixture(t)
@@ -422,7 +422,7 @@ func TestOperationApproval_OnlyTheLatestAttemptDecides(t *testing.T) {
 	}
 }
 
-// --- 完了の承認での merged_unapproved の release（M45H16。AC-107a〜AC-107c） ---
+// --- 完了確認での merged_unapproved の release（M45H16。AC-107a〜AC-107c） ---
 
 // AC-107c: ① は release ごとに、承認し直せないか（直前の試行の結果が merged_unapproved か）を返す。
 func TestApprovalPreview_ReapprovalForbiddenIsPerRelease(t *testing.T) {

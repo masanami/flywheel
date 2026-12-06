@@ -30,7 +30,7 @@ func (f *delegateFixture) useSourceOperations(t *testing.T) {
 	f.conn = conn
 }
 
-// newSourceChallenge は取り込み元 o/r#7 に対応する着手中の課題を作る（タスクは impl-src の 1 個）。
+// newSourceChallenge は取り込み元 o/r#7 に対応する進行中の課題を作る（タスクは impl-src の 1 個）。
 func (f *delegateFixture) newSourceChallenge(t *testing.T, title string) string {
 	t.Helper()
 	id := f.newInProgress(t, title, "P1", planSpec(func(m map[string]any) { m["operation"] = "impl-src" }))

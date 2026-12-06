@@ -168,7 +168,7 @@ function setup(
       next_human_actions: [],
       parent: null,
       status: "in_progress",
-      status_label: "着手中",
+      status_label: "進行中",
       tasks: [],
       tasks_done: 0,
       tasks_total: 0,

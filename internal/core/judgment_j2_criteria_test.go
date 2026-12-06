@@ -226,7 +226,7 @@ func TestReplanJ2_Criteria_OnlyCriteriaCoveredByDoneTasksAreMarkedDone(t *testin
 	f := newReplanJ2Fixture(t, nil)
 	writeWorkspaceFile(t, f.s.workspace, criteriaDocPath, "## 受入基準\n- [ ] 済みの基準\n- [ ] 未完のタスクの基準\n- [ ] 誰も持たない基準\n")
 	f.setSpec(t, f.id, criteriaDocPath)
-	// a は済み、b は着手中。b の受け持ちは済みに数えない。
+	// a は済み、b は進行中。b の受け持ちは済みに数えない。
 	setTaskCovers(t, f.s, f.cid(), "a", `["`+acceptanceCriterionID("済みの基準")+`"]`)
 	setTaskCovers(t, f.s, f.cid(), "b", `["`+acceptanceCriterionID("未完のタスクの基準")+`"]`)
 

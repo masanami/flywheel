@@ -397,7 +397,7 @@ func setTaskStatus(ctx context.Context, tx *sql.Tx, rec *activityRecorder, id in
 		return false, err
 	}
 	if to == TaskStatusInProgress {
-		// 着手中へ戻ったタスクの契約の実行は、確かめ待ちの中身を持たない（戻した後の中身は、検証し直す）。
+		// 進行中へ戻ったタスクの契約の実行は、確かめ待ちの中身を持たない（戻した後の中身は、検証し直す）。
 		if _, err := tx.ExecContext(ctx, `UPDATE contract_run SET fix_pending_ref = NULL WHERE task_id = ? AND fix_pending_ref IS NOT NULL
 			AND EXISTS (SELECT 1 FROM challenge WHERE id = contract_run.challenge_id AND uses_integration = 1)`, id); err != nil {
 			return false, err

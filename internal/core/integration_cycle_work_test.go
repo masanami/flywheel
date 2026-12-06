@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// 項目 3: 全部のタスクが済み、開いた契約の実行が無い、統合先を使う着手中の課題（上げる依頼を始められる課題）は、
+// 項目 3: 全部のタスクが済み、開いた契約の実行が無い、統合先を使う進行中の課題（上げる依頼を始められる課題）は、
 // サイクルを回すと進むものに数える。
 func TestStuckPaths_CountCycleWorkCountsAChallengeThatCanStartTheUpRequest(t *testing.T) {
 	t.Parallel()

@@ -477,7 +477,7 @@ func TestFromApprovalPreviewHeadingFollowsApprovedRelease(t *testing.T) {
 	}
 }
 
-// 完了の承認の要約は、core の要約に計画の版・本文が残っていても計画を出さず（計画は計画の承認のときだけ）、
+// 完了確認の要約は、core の要約に計画の版・本文が残っていても計画を出さず（計画は計画の承認のときだけ）、
 // 親が直接行った完了の記録を direct_completion に出す（#519。承認画面の API の plan・direct_completion）。
 func TestFromApprovalPreview_CompletionWithDirectCompletionHasNoPlan(t *testing.T) {
 	p := &core.ApprovalPreview{
@@ -525,7 +525,7 @@ func TestFromRun_Error(t *testing.T) {
 	}
 }
 
-// 完了の承認の要約（API・UI）にも、CLI と同じ「マージ可否は未確認」を出す（#629 の決定 3）。
+// 完了確認の要約（API・UI）にも、CLI と同じ「マージ可否は未確認」を出す（#629 の決定 3）。
 func TestApprovalSummaryCarriesMergeabilityUnconfirmed(t *testing.T) {
 	p := &core.ApprovalPreview{ChallengeID: "C-1", Kind: core.ApprovalKindCompletion, MergeabilityUnconfirmed: true}
 	if got := view.FromApprovalPreview(p, nil).Approval.MergeabilityNote; got != core.MergeabilityUnconfirmedNote {

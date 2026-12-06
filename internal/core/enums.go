@@ -159,7 +159,7 @@ func ParseApprovalDecision(s string) (ApprovalDecision, bool) {
 
 // OperationState は不可逆操作の状態（§データモデル `operation.state`）。
 // 登録直後は OperationStatePending で、単独の承認・差し戻し
-// （ExecuteOperationApproval）、完了の承認による一括承認（D12）、および release の
+// （ExecuteOperationApproval）、完了確認による一括承認（D12）、および release の
 // 実行（executed）・取り消し（approved から pending へ戻す）で変わる。他の閉集合（Status・OperationKind・ApprovalKind・ApprovalDecision）
 // と同じく、値の正本をここ 1 箇所に置く。
 type OperationState string

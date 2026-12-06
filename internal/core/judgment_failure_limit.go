@@ -146,9 +146,9 @@ func loadJudgmentLimitLastHold(ctx context.Context, tx *sql.Tx, challengeID int6
 	return &ref, nil
 }
 
-// judgmentLimitQuestion は判断点の連続失敗の上限で人間対応待ちにするときの保留の問い。
+// judgmentLimitQuestion は判断点の連続失敗の上限であなた待ちにするときの保留の問い。
 func judgmentLimitQuestion(hit *judgmentLimitHit) string {
-	q := fmt.Sprintf("判断点 %s の連続失敗の上限に達したため、自動の判断の呼び出しを止めて人間対応待ちにした（判断点: %s、連続失敗: %d 回、上限: %d）。\n"+
+	q := fmt.Sprintf("判断点 %s の連続失敗の上限に達したため、自動の判断の呼び出しを止めてあなた待ちにした（判断点: %s、連続失敗: %d 回、上限: %d）。\n"+
 		"直近の失敗: %s（結果: %s）。回答すると、次の周から数え直して再び自動で呼び出す。",
 		hit.Judgment, hit.Judgment, hit.Count, hit.Limit, hit.Last.ID, hit.Last.Result)
 	if hit.Judgment == JudgmentJ5 && (hit.Last.Result == RunResultInvalidOutput || hit.Last.Result == RunResultMalformed) && hit.Last.Error != "" {
@@ -158,7 +158,7 @@ func judgmentLimitQuestion(hit *judgmentLimitHit) string {
 }
 
 // holdForJudgmentFailureLimit は、自動の段が判断点 j を起動する直前に呼ぶ。課題の連続失敗が上限に
-// 達していれば、判断を起動せず課題を人間対応待ち（T11）にして NotStarted（failure_limit）を返す。
+// 達していれば、判断を起動せず課題をあなた待ち（T11）にして NotStarted（failure_limit）を返す。
 // 達していなければ (nil, nil)。want は j を起動してよい課題の状態で、読み直した状態が違えば何もしない。
 func (s *Store) holdForJudgmentFailureLimit(ctx context.Context, ch Challenge, j JudgmentPoint, want Status, decl *AgentDeclaration, cycleID string) (ns *NotStarted, skip bool, err error) {
 	cid, ok := parseChallengeID(ch.ID)

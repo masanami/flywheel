@@ -3,7 +3,7 @@ package core
 // このファイルは、コンフリクトの解消の確かめ（J5 の 3 つ目の動き方）の、対象選び・入力・実行の記録・結果の振り分けの口を持つ
 // （docs/features/core-redesign.md §コンフリクトの解消の確かめ（J5 の動き方））。
 //
-//   - 対象: 確かめ待ちの中身（contract_run.fix_pending_ref）を持ち、終わっていない契約の実行。統合先宛ては着手中の課題の、検証中のタスクの実行。
+//   - 対象: 確かめ待ちの中身（contract_run.fix_pending_ref）を持ち、終わっていない契約の実行。統合先宛ては進行中の課題の、検証中のタスクの実行。
 //     反映先宛ては完了の課題の、終わっていない反映の操作に対応する実行。保留中の課題の実行は選ばない。見直し前の対象（検証中の課題・検証中のタスク・
 //     課題の単位の確かめ）の後に処理する。
 //   - 入力: 通した中身から確かめ待ちの中身への変わり方を、上流の比較の口で読み直し、コンフリクトの解消ありのときだけ組み立てる（そうでなければ run を作らない）。
@@ -39,7 +39,7 @@ const j5FixModeNote = "この確認はコンフリクトの解消の確かめで
 type j5FixDest string
 
 const (
-	// j5FixDestIntegration は統合先宛て（着手中の課題の、検証中のタスクの実行）。
+	// j5FixDestIntegration は統合先宛て（進行中の課題の、検証中のタスクの実行）。
 	j5FixDestIntegration j5FixDest = "integration"
 	// j5FixDestReflect は反映先宛て（完了の課題の、終わっていない反映の操作に対応する実行）。
 	j5FixDestReflect j5FixDest = "reflect"
@@ -175,7 +175,7 @@ func scanJ5FixCandidates(ctx context.Context, tx *sql.Tx, where string, args ...
 	return out, rows.Err()
 }
 
-// resolveJ5FixTarget は c が確かめの対象か（宛先の条件を満たすか）を返す。保留中・着手中でも完了でもない課題の実行は対象にしない。
+// resolveJ5FixTarget は c が確かめの対象か（宛先の条件を満たすか）を返す。保留中・進行中でも完了でもない課題の実行は対象にしない。
 func resolveJ5FixTarget(ctx context.Context, tx *sql.Tx, c j5FixCandidate) (*j5FixTarget, error) {
 	switch Status(c.ChallengeStatus) {
 	case StatusInProgress:
@@ -414,7 +414,7 @@ func loadJ5FixScope(ctx context.Context, tx *sql.Tx, in J5AutoInput, tg j5FixTar
 }
 
 // j5FixStillCurrent は、確かめの結果を書く直前の読み直し（書き込みのトランザクションの中）。契約の実行がまだ終わっておらず、確かめ待ちの
-// 中身が確かめを始めたときと同じで、課題がまだ対象の状態（統合先宛ては着手中・反映先宛ては完了。保留中ではない）で、反映先宛てなら対応する
+// 中身が確かめを始めたときと同じで、課題がまだ対象の状態（統合先宛ては進行中・反映先宛ては完了。保留中ではない）で、反映先宛てなら対応する
 // 反映の操作も同じなら真。違えば結果を捨てる。統合先宛ては、中身の識別（content_ref）も確かめ待ちの中身と同じことを確かめる。反映先宛ての
 // 確かめ待ちの中身は、反映の段が上流から読んだ中身で、委譲先が言う中身の識別（content_ref）とは別に動くので、content_ref は条件にしない。
 func j5FixStillCurrent(ctx context.Context, tx *sql.Tx, sc *j5FixScope) (bool, error) {

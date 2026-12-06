@@ -6,8 +6,8 @@ package core
 //     （済み・取りやめの別）・上げる依頼が用意した実物（反映の操作の成果物。上げる依頼の成果物の PR）・終わっていない上げる依頼の facts・
 //     直前の保留が challenge_check_not_met で計画を作り直さない回答だったときの回答の文。タスクごとの検証はやり直さない。
 //   - 実行の記録の task_id は NULL（タスクに結び付かない実行）。
-//   - 結果: 満たした・判断できないは、見直し前と同じ（applyJ5）。満たしていない（applyJ5ChallengeNotMet）は、課題を着手中へ戻して保留にし
-//     （1 つの遷移。保留の理由は challenge_check_not_met・回答で戻る先は着手中）、作った反映の操作を閉じる。上げる依頼は、次の状態の確認が
+//   - 結果: 満たした・判断できないは、見直し前と同じ（applyJ5）。満たしていない（applyJ5ChallengeNotMet）は、課題を進行中へ戻して保留にし
+//     （1 つの遷移。保留の理由は challenge_check_not_met・回答で戻る先は進行中）、作った反映の操作を閉じる。上げる依頼は、次の状態の確認が
 //     commands.cancel で取り消す（PollContractRuns の cancelObsoleteContractRun）。
 
 import (
@@ -173,7 +173,7 @@ func challengeCheckNotMetQuestion(v *j5ValidatedOutput) string {
 	if v.Feedback != nil {
 		feedback = strings.TrimSpace(*v.Feedback)
 	}
-	return "課題の単位の確かめ（統合先に集めた全体を、課題の完了条件で確かめた結果）が、満たしていなかった。課題を着手中へ戻して保留にした。\n" +
+	return "課題の単位の確かめ（統合先に集めた全体を、課題の完了条件で確かめた結果）が、満たしていなかった。課題を進行中へ戻して保留にした。\n" +
 		"理由: " + v.Reason + "\n指摘:\n" + feedback + "\n" +
 		"計画を作り直す回答（--replan）で、直すタスクを足せる（済みのタスクは残り、同じ統合先に続けて集まる）。" +
 		"統合先を flywheel の外で直した、または確かめの読み違いだと考えるときは、計画を作り直さずに回答する（回答の文は、次の確かめの入力に入る）。" +
@@ -199,8 +199,8 @@ func (s *Store) finalizeJ5ChallengeOutput(ctx context.Context, runIDDisplay, cha
 	return outcome, &st, RunResultSucceeded, nil
 }
 
-// applyJ5ChallengeNotMet は、課題の単位の確かめが満たしていないとき、1 つの遷移（保留 T11）で、反映の操作を閉じ、課題を着手中へ戻して保留にする
-// （保留の理由は challenge_check_not_met・回答で戻る先は着手中・どのタスクにも結び付けない）。課題が検証中でないか検証開始時と版が違えば書かず、mapped=false。
+// applyJ5ChallengeNotMet は、課題の単位の確かめが満たしていないとき、1 つの遷移（保留 T11）で、反映の操作を閉じ、課題を進行中へ戻して保留にする
+// （保留の理由は challenge_check_not_met・回答で戻る先は進行中・どのタスクにも結び付けない）。課題が検証中でないか検証開始時と版が違えば書かず、mapped=false。
 func (s *Store) applyJ5ChallengeNotMet(ctx context.Context, runIDDisplay, challengeIDDisplay string, challengeVersion int, v *j5ValidatedOutput, vh *j5VerifiedHeads) (mapped bool, err error) {
 	_, err = s.transitionAsInvoker(ctx, runIDDisplay, challengeIDDisplay, OpHold, func(ctx context.Context, tc *transitionCtx) error {
 		if tc.current.Status != StatusVerifying || tc.current.Version != challengeVersion {

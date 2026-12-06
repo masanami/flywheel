@@ -191,7 +191,7 @@ func TestLandVerified_WithoutVerifiedRefReturnsNoLand(t *testing.T) {
 	}
 }
 
-// AC-113・AC-114: 終わっていないチェックがあれば、何も返さず待つ（課題は着手中のまま）。
+// AC-113・AC-114: 終わっていないチェックがあれば、何も返さず待つ（課題は進行中のまま）。
 func TestLandVerified_PendingChecksWait(t *testing.T) {
 	t.Parallel()
 	f := newIgLandFixture(t)
@@ -492,13 +492,13 @@ func TestLandVerified_HeldChallengeDoesNotResume(t *testing.T) {
 	}
 }
 
-// landVerifiedReview・sendLand の確かめ（着手中・検証中・検証した中身の一致）を、読みの途中の変化で通す。
+// landVerifiedReview・sendLand の確かめ（進行中・検証中・検証した中身の一致）を、読みの途中の変化で通す。
 // 状態の確認の呼び出しの間（読みの前に判断の入口を通った後）か、チェックを読む間（land を書く直前）に、状態を変える。
 func TestLandVerified_GuardsAfterTheReadDoNotReturnLand(t *testing.T) {
 	t.Parallel()
 	const held = `UPDATE challenge SET status = 'awaiting_human'`
 	cases := map[string]struct{ onStatus, onChecks string }{
-		// 状態の確認の間に保留になる（受け取りは着手中でなければ何もせず、入れる側の着手中の確かめが止める）。
+		// 状態の確認の間に保留になる（受け取りは進行中でなければ何もせず、入れる側の進行中の確かめが止める）。
 		"AC-26 held between the status read and the land step": {onStatus: held},
 		"AC-26 held right before land is written":              {onChecks: held},
 		"the task is not verifying":                            {onStatus: `UPDATE task SET status = 'cancelled'`},
@@ -527,7 +527,7 @@ func TestLandVerified_GuardsAfterTheReadDoNotReturnLand(t *testing.T) {
 	}
 }
 
-// 保留中の課題では、取り込みだけで動いた中身も、検証した中身を改めない（着手中の確かめが、状態の確認の間に保留になった課題でも効く）。
+// 保留中の課題では、取り込みだけで動いた中身も、検証した中身を改めない（進行中の確かめが、状態の確認の間に保留になった課題でも効く）。
 func TestLandVerified_HeldChallengeKeepsTheVerifiedContentOfAMovedReview(t *testing.T) {
 	t.Parallel()
 	f := newIgLandFixture(t)
@@ -579,7 +579,7 @@ func TestLandSucceeded_LandedSameContentCompletesTask(t *testing.T) {
 	}
 }
 
-// AC-27・AC-28: 保留中の課題でも、succeeded を読んで統合先へ入っていれば、タスクは done になり、課題は人間対応待ちのまま。
+// AC-27・AC-28: 保留中の課題でも、succeeded を読んで統合先へ入っていれば、タスクは done になり、課題はあなた待ちのまま。
 func TestLandSucceeded_WhileHeldCompletesTaskAndKeepsChallengeHeld(t *testing.T) {
 	t.Parallel()
 	f := newIgLandFixture(t)

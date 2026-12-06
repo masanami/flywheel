@@ -243,7 +243,7 @@ func TestAnswerSpecDraftCLI_ChoiceWithoutOptionGuidesToOptionAnswer(t *testing.T
 	}
 }
 
-// 下書きの問いの保留でない人間対応待ちの課題への --option 無しの --choice は、いままでどおり遷移できない誤り。
+// 下書きの問いの保留でないあなた待ちの課題への --option 無しの --choice は、いままでどおり遷移できない誤り。
 func TestAnswerSpecDraftCLI_ChoiceWithoutOptionOnOtherSpecHoldsIsUnchanged(t *testing.T) {
 	t.Parallel()
 	ws, id := saWorkspace(t, "spec_failed", "", saFailedOptions)

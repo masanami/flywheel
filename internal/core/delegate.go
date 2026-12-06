@@ -105,7 +105,7 @@ type DelegateInput struct {
 	requeuedSpecDrafts map[int64]bool
 	// ChallengeID が非 nil なら、その課題 1 件だけを対象にする（ID を指定した個別の
 	// 操作。状態の条件は適用し、上流の状態による除外は適用しない）。nil なら、
-	// 着手中で承認済みの計画を持ち、終了していない run を持たない課題すべてを、
+	// 進行中で承認済みの計画を持ち、終了していない run を持たない課題すべてを、
 	// 優先度→ID の昇順に処理する。
 	ChallengeID *string
 	AgentDecl   *AgentDeclaration
@@ -138,7 +138,7 @@ type DelegateInput struct {
 type DelegateResult = JudgmentAutoResult
 
 // errDelegationNotEligible は、スロットを割り当てる直前に読み直した課題が、委譲の
-// 対象でなくなっていた（着手中でなくなった）ことを表す。
+// 対象でなくなっていた（進行中でなくなった）ことを表す。
 var errDelegationNotEligible = fmt.Errorf("%w: the challenge is no longer in progress", ErrInvalidTransition)
 
 // approvedPlan は課題の承認済みの計画（最後に承認された版）。HasSpec は構造化した出力
@@ -283,7 +283,7 @@ func loadApprovedPlan(ctx context.Context, tx *sql.Tx, challengeID int64) (appro
 }
 
 // selectDelegationTargets は ID を省略した `run` の対象の課題の内部整数 ID を、優先度→ID の
-// 昇順で返す。対象は着手中で、構造化した出力を持つ承認済みの計画があり、終了していない run を
+// 昇順で返す。対象は進行中で、構造化した出力を持つ承認済みの計画があり、終了していない run を
 // 持たず、取り込み元の食い違いで外れない（challengeAutoExclusion。外した課題は skipped に理由つきで
 // 返す。#440）課題。
 // 計画の承認が済んでいるのに計画を引けない（承認に計画の版が無い・版の計画が無い・構造化した
@@ -312,7 +312,7 @@ type blockedChallenge struct {
 // selectDelegationTargetsFor は selectDelegationTargets の、委譲先の宣言 conn（nil なら、委譲先の形による判定をしない）を
 // 受け取り、進めようが無い課題も返す版。統合先を使う課題は、終わっていない実行をタスクの単位で見る（課題の単位では見ない）。
 func selectDelegationTargetsFor(ctx context.Context, tx *sql.Tx, workspace string, conn *ConnectorsDeclaration) (out delegationTargets, err error) {
-	// 着手中の課題と、タスクを止める保留だけが開いている人間対応待ちの課題（保留が結び付くタスク以外を進める）。
+	// 進行中の課題と、タスクを止める保留だけが開いているあなた待ちの課題（保留が結び付くタスク以外を進める）。
 	challenges, err := loadChallengesWithProceedableTasks(ctx, tx)
 	if err != nil {
 		return out, err
@@ -389,8 +389,8 @@ func tasksBlockedNotStarted(challengeID string) NotStarted {
 	return NotStarted{ChallengeID: challengeID, Reason: NotStartedNoTasks, Detail: "進めるタスクが無いので、課題を保留にした"}
 }
 
-// holdTasksBlocked は課題が着手中なら、進めようが無いことを理由（tasks_blocked）に、保留にする（原因の run は無い。
-// 保留はどのタスクにも結び付けない）。着手中でなければ何もしない（偽）。
+// holdTasksBlocked は課題が進行中なら、進めようが無いことを理由（tasks_blocked）に、保留にする（原因の run は無い。
+// 保留はどのタスクにも結び付けない）。進行中でなければ何もしない（偽）。
 func (s *Store) holdTasksBlocked(ctx context.Context, challengeID, question string) (bool, error) {
 	actor, err := s.resolveActor()
 	if err != nil {
@@ -679,7 +679,7 @@ func (s *Store) prepareJ3(ctx context.Context, in DelegateInput, dc *delegationC
 // 呼び出し元（internal/cli）は宣言の読み込み・invoker と取得と git の組み立て・周の開始と
 // 終了だけを行う（P2）。
 //
-//   - in.ChallengeID が非 nil: 着手中でなければ ErrInvalidTransition、終了していない run が
+//   - in.ChallengeID が非 nil: 進行中でなければ ErrInvalidTransition、終了していない run が
 //     あれば ErrRunInProgress、使えるスロットが無ければ ErrSlotUnavailable、周の上限で起動
 //     できなければ ErrBudgetExceeded を返す。
 //   - in.ChallengeID が nil: 対象を優先度→ID の昇順に順に処理する。枠超過・周の上限・

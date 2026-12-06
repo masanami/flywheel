@@ -44,7 +44,7 @@ func loadUnansweredHold(ctx context.Context, tx *sql.Tx, cid int64) (holdID int6
 	return holdID, question, Status(fs), raisedAt, nil
 }
 
-// errNoUnansweredHold は、人間対応待ちの課題に開いている保留が 1 つも無いときの、文脈つきのエラーを組み立てる
+// errNoUnansweredHold は、あなた待ちの課題に開いている保留が 1 つも無いときの、文脈つきのエラーを組み立てる
 // （回答の相手を決める selectAnswerHold〔PrepareAnswer・ExecuteAnswer の両方が通る〕と、親が直接行う保留の読み〔parent_direct.go〕が使う）。
 func errNoUnansweredHold(challengeID string) error {
 	return fmt.Errorf("core: challenge %s is awaiting_human but has no unanswered hold", challengeID)
@@ -52,7 +52,7 @@ func errNoUnansweredHold(challengeID string) error {
 
 // approvalKindForStatus は、課題の現在の状態から承認の種類を決める
 // （「approve <課題 ID> は、課題の状態から承認の種類を決める」）。
-// 遷移表 T5・T6（計画承認待ち）／T13・T15（完了確認待ち）の遷移元と一致する
+// 遷移表 T5・T6（計画の承認待ち）／T13・T15（完了確認待ち）の遷移元と一致する
 // 状態だけを解決できる。それ以外は ok=false。
 func approvalKindForStatus(s Status) (ApprovalKind, bool) {
 	switch s {
@@ -103,7 +103,7 @@ type ApprovalPreview struct {
 
 	// Kind == ApprovalKindCompletion のときだけ有効。
 	DoneCriteria string
-	// AddedTasks は、計画の後に足されたタスク（ID の昇順。完了の承認の要約に出す。PrepareApproval でも埋める。計画の承認では空）。
+	// AddedTasks は、計画の後に足されたタスク（ID の昇順。完了確認の要約に出す。PrepareApproval でも埋める。計画の承認では空）。
 	AddedTasks []AddedTask
 	// DirectCompletion は、この完了確認待ちが親が直接行った完了の記録（T17）によるときだけ非 nil。
 	// 成果物の参照を完了条件と並べて見せる（完了の検証〈J5〉は通っていない）。
@@ -114,14 +114,14 @@ type ApprovalPreview struct {
 	// MergeabilityUnconfirmed は、完了確認待ちへ進めた検証（T8）が PR のマージ可否を確かめられないまま
 	// 進めたとき true。要約に「マージ可否は未確認」と出す。
 	MergeabilityUnconfirmed bool
-	// PendingReleases は、この完了の承認と同時に承認される未承認の release
+	// PendingReleases は、この完了確認と同時に承認される未承認の release
 	// （D12）。PendingOperations の kind==release の部分集合。
 	PendingReleases []IrreversibleOperation
 	// HasApprovedRelease は、課題に承認済みで未実行の release（state=approved）があるか。あれば、この
 	// 操作で本番反映が承認されなくても、その release が走れば ConditionsAfterRelease は満たされうる
 	// （判定は isApprovedUnexecutedRelease で、noWaitingRelease と共有する）。
 	HasApprovedRelease bool
-	// OtherPendingOperations は、この完了の承認では承認されない未承認の
+	// OtherPendingOperations は、この完了確認では承認されない未承認の
 	// 不可逆操作（delete・external_send・other。§決定事項の記録 A1）。
 	OtherPendingOperations []IrreversibleOperation
 	// VerifiedHeadSHAs は PendingReleases の release の ID ごとに、J5 が検証の入力にした
@@ -143,7 +143,7 @@ type ApprovalPreview struct {
 	SpecIsDraft      bool
 	SpecDraftAnswers []SpecDraftAnswer
 
-	// 以下は完了の承認の要約を PrepareApprovalFor で読んだときだけ埋める、完了承認画面の値（要約と同じ
+	// 以下は完了確認の要約を PrepareApprovalFor で読んだときだけ埋める、完了承認画面の値（要約と同じ
 	// 読み取りで読む）。端末の要約（PrepareApproval）は埋めない。
 	// CompletionTasks は課題のタスク（ツリーに出す版〔shownPlanVersion〕のタスクと、ほかの版の済みのタスク）。
 	CompletionTasks []CompletionTask
@@ -154,7 +154,7 @@ type ApprovalPreview struct {
 	// SupervisorHandsTaken は打った手の件数（結果が executed の対処の記録を、手ごとに数えた値。無ければ空の写像）。
 	SupervisorHandsTaken map[SupervisorHand]int
 	// SupervisorQuestions はスーパーバイザーが答えた子の問い（問い・答え・根拠。古い順。無ければ空のスライス）。
-	// 中身が合っているかは core が確かめられないので、完了の承認のときにオーナーへ見せる。
+	// 中身が合っているかは core が確かめられないので、完了確認のときにオーナーへ見せる。
 	SupervisorQuestions []SupervisorQuestion
 	// UsesIntegration・IntegrationRef は課題が統合先を使うかと、記録した統合先の識別。
 	UsesIntegration *bool
@@ -257,7 +257,7 @@ type ReleaseEffect struct {
 }
 
 // ReleaseEffect は、decision・holdRelease を指定したときの不可逆操作への影響を
-// 返す（D12・A1）。完了の承認（holdRelease==false）なら未承認の release だけが
+// 返す（D12・A1）。完了確認（holdRelease==false）なら未承認の release だけが
 // Approved、それ以外（--hold-release＝T14・差し戻し・計画の承認）は未承認の
 // 不可逆操作がすべて NotApproved になる。
 func (p *ApprovalPreview) ReleaseEffect(decision ApprovalDecision, holdRelease bool) ReleaseEffect {
@@ -272,7 +272,7 @@ func (p *ApprovalPreview) ReleaseEffect(decision ApprovalDecision, holdRelease b
 
 // prepareApproval は PrepareApproval・PrepareRejection が共有する読み取り。
 // 課題が存在しない／ID の形式が不正なら ErrNotFound、完了なら
-// ErrTerminalState、計画承認待ち・完了確認待ちのいずれでもなければ
+// ErrTerminalState、計画の承認待ち・完了確認待ちのいずれでもなければ
 // ErrInvalidTransition（Lookup(current.Status, OpApprove/OpReject) の定義域と
 // 一致する。T5・T6・T13・T15 以外の（状態, 操作）の組は遷移表に無い）。
 func (s *Store) prepareApproval(ctx context.Context, id string, agent *AgentDeclaration, withScreen bool) (*ApprovalPreview, error) {
@@ -346,7 +346,7 @@ func (s *Store) prepareApproval(ctx context.Context, id string, agent *AgentDecl
 					}
 				}
 			case errors.Is(err, sql.ErrNoRows):
-				// 計画承認待ちなのに計画行が無い状態は本来到達しない
+				// 計画の承認待ちなのに計画行が無い状態は本来到達しない
 				// （PlanChallenge が常に計画を登録してから遷移する）。以前は
 				// ここで 0 件のまま preview を返しており、結果として
 				// 「計画 v0:」＋空本文の要約のまま承認が成立してしまう
@@ -383,7 +383,7 @@ func (s *Store) prepareApproval(ctx context.Context, id string, agent *AgentDecl
 			if preview.MergeabilityUnconfirmed, err = loadMergeabilityUnconfirmed(ctx, tx, cid); err != nil {
 				return err
 			}
-			// 完了の承認の要約は、同時に承認される release と、同時には承認
+			// 完了確認の要約は、同時に承認される release と、同時には承認
 			// されない不可逆操作の一覧を含む（D12・A1）。
 			ops, err := loadOperations(ctx, tx, cid)
 			if err != nil {
@@ -502,7 +502,7 @@ func (s *Store) PrepareApprovalFor(ctx context.Context, id string, agent *AgentD
 // （「差し戻しは理由を必須とする」。AC-48）。戻り値の形は PrepareApproval と
 // 同じで、理由は呼び出し側が保持する。
 //
-// 差し戻しは release を承認しない（D12 の一括承認は完了の承認にだけ伴う）
+// 差し戻しは release を承認しない（D12 の一括承認は完了確認にだけ伴う）
 // ため、完了確認待ちの課題への差し戻しでは ReleaseEffect は未承認の不可逆
 // 操作をすべて「同時には承認されない」側に分類する（要約と実挙動を一致させる
 // ため）。これは「差し戻しの要約は、対応する承認の要約と同じ内容に、入力
@@ -543,8 +543,8 @@ type AnswerPreview struct {
 }
 
 // PrepareAnswer は answer の①（読み取り）。answer が空なら、端末を開く前に
-// ErrValidation で拒否する。課題が人間対応待ちでなければ ErrInvalidTransition
-// （完了なら ErrTerminalState）。人間対応待ちなのに未回答の保留が無い場合は
+// ErrValidation で拒否する。課題があなた待ちでなければ ErrInvalidTransition
+// （完了なら ErrTerminalState）。あなた待ちなのに未回答の保留が無い場合は
 // （状態機械の不変条件が破れているため）fail-closed にエラーを返す。
 func (s *Store) PrepareAnswer(ctx context.Context, id string, answer string) (*AnswerPreview, error) {
 	return s.PrepareAnswerOption(ctx, id, answer, "", false)
@@ -566,7 +566,7 @@ func (s *Store) PrepareAnswerHold(ctx context.Context, id string, hold string, a
 
 // PrepareAnswerWithItems は PrepareAnswerHold に、下書きの問いの保留への問いごとの答え（items。無ければ nil）を足した版。
 // 下書きづくりの保留では、選択肢と items も検査する（proceed は下書きを読む）。items があるのに答える相手が下書きの問いの保留でない
-// （課題が無い・人間対応待ちでない・保留を決められないときを含む）なら ErrSpecAnswersNotAccepted で、その訳の誤りも errors.Is で見分けられる。
+// （課題が無い・あなた待ちでない・保留を決められないときを含む）なら ErrSpecAnswersNotAccepted で、その訳の誤りも errors.Is で見分けられる。
 func (s *Store) PrepareAnswerWithItems(ctx context.Context, id string, hold string, answer string, option string, replan bool, items []PlanAnswerItem) (*AnswerPreview, error) {
 	// notAccepted は、保留を決める前の誤りを、items があるときだけ「問いごとの答えを受けられない」にも見分けられるようにする。
 	notAccepted := func(err error) error {
@@ -673,12 +673,12 @@ type ApprovalRequest struct {
 	// 閉集合の順に記録する）。差し戻し以外・閉集合の外の値は ErrValidation。
 	RejectedFields []string
 
-	// ReleaseHeads と ExcludedReleaseIDs は、完了の承認（HoldRelease==false）で同時に承認する
+	// ReleaseHeads と ExcludedReleaseIDs は、完了確認（HoldRelease==false）で同時に承認する
 	// release の ID と ① で取った head の組（Operation.ID と HeadSHA だけを使う）と、① が外した
 	// release の ID。2 つの和集合が ② の時点の未承認の release の全体と一致しない入力・head が空の組・
 	// 承認する組の head が最新の検証の head（記録があるとき）と異なる入力は、何も書かず ErrConflict。
 	// 外した release は pending のまま残る。head は ② で取り直さず、承認の記録の head_sha にそのまま残す。
-	// 完了の承認以外（計画・差し戻し・HoldRelease）では使わない。
+	// 完了確認以外（計画・差し戻し・HoldRelease）では使わない。
 	ReleaseHeads       []ReleaseHead
 	ExcludedReleaseIDs []string
 	// HeadSources は、承認する組の head が検証の head と異なるとき、core が自分で比較して「既定ブランチの取り込みだけで
@@ -694,9 +694,9 @@ type ApprovalRequest struct {
 // まだ最新であることを条件に、承認の記録・遷移・作業ログを 1 つの
 // トランザクションで行う。版が変わっていれば ErrConflict。
 //
-// D12: 完了の承認（T13。Decision==Approved かつ HoldRelease==false）は、
+// D12: 完了確認（T13。Decision==Approved かつ HoldRelease==false）は、
 // 同じトランザクションでその課題の未承認の release をすべて自動承認する
-// （承認の記録・作業ログのエントリは、完了の承認そのものとは別に、release
+// （承認の記録・作業ログのエントリは、完了確認そのものとは別に、release
 // ごとに1件ずつ残る）。HoldRelease==true（T14）では release を一切承認せず
 // 未承認のまま残す。
 func (s *Store) ExecuteApproval(ctx context.Context, req ApprovalRequest, att Attestation) (*Challenge, *Approval, error) {
@@ -816,7 +816,7 @@ func (s *Store) ExecuteApproval(ctx context.Context, req ApprovalRequest, att At
 				return err
 			}
 		}
-		// 本番反映のやり直し（#485）で置き換えられた前の完了の承認に、この承認を結ぶ。
+		// 本番反映のやり直し（#485）で置き換えられた前の完了確認に、この承認を結ぶ。
 		if kind == ApprovalKindCompletion && req.Decision == ApprovalDecisionApproved {
 			if err := linkSupersededApprovals(ctx, tc.tx, tc.id, approvalRowID); err != nil {
 				return err
@@ -855,7 +855,7 @@ func (s *Store) ExecuteApproval(ctx context.Context, req ApprovalRequest, att At
 		}
 		approvalOut.RelaySession, approvalOut.RelayQuote = att.relayPtrs()
 
-		// 親が直接した完了の差し戻し（T15 の戻り先が人間対応待ち）は、「親が直接やる」保留を立てて戻す。
+		// 親が直接した完了の差し戻し（T15 の戻り先があなた待ち）は、「親が直接やる」保留を立てて戻す。
 		// 問いの文は差し戻しの理由（#481）。
 		if req.Decision == ApprovalDecisionRejected && tc.target == StatusAwaitingHuman {
 			if err := raiseParentDirectHoldOnReject(ctx, tc, *req.Reason); err != nil {
@@ -865,7 +865,7 @@ func (s *Store) ExecuteApproval(ctx context.Context, req ApprovalRequest, att At
 
 		// 完了の差し戻しは、その課題の未実行の release を同じトランザクションで取り消す。
 		if kind == ApprovalKindCompletion && req.Decision == ApprovalDecisionRejected {
-			// 課題が着手中へ戻るとき、承認済みの計画の版の done のタスクを in_progress にする。
+			// 課題が進行中へ戻るとき、承認済みの計画の版の done のタスクを in_progress にする。
 			// オーケストレーターの直接の完了の差し戻し（保留へ戻る）ではタスクの状態を変えない。
 			// 統合先を使う課題は、計画を作り直す道へ送られ（分類済へ戻る）、タスクを済みのまま残す。
 			if tc.target == StatusInProgress {
@@ -886,8 +886,8 @@ func (s *Store) ExecuteApproval(ctx context.Context, req ApprovalRequest, att At
 			}
 		}
 
-		// D12: 完了の承認（HoldRelease==false）は、同じトランザクションで
-		// その課題の未承認の release をすべて自動承認する。完了の承認と
+		// D12: 完了確認（HoldRelease==false）は、同じトランザクションで
+		// その課題の未承認の release をすべて自動承認する。完了確認と
 		// release ごとの承認は、それぞれ別の approval 行・別の作業ログの
 		// エントリとして残る（この if の外で1件だけ積んだ上の approvalOut・
 		// activity とは別に、release の数だけ積む）。T14（HoldRelease==true）・
@@ -907,9 +907,9 @@ func (s *Store) ExecuteApproval(ctx context.Context, req ApprovalRequest, att At
 	return c, &approvalOut, nil
 }
 
-// recordApprovalOccurrence は計画・完了の承認と差し戻しの発生を、承認の行と同じ
+// recordApprovalOccurrence は計画・完了確認と差し戻しの発生を、承認の行と同じ
 // トランザクションの中で 1 行作る。種類は承認の種類（kind）と決定で決め、
-// rejected_fields の有無では決めない。参照はその承認の行（完了の承認は kind=completion の行。
+// rejected_fields の有無では決めない。参照はその承認の行（完了確認は kind=completion の行。
 // release ごとの承認の行ではない）。周は作らない経路なので NULL。計画の承認は発生を作らない。
 func (s *Store) recordApprovalOccurrence(ctx context.Context, tc *transitionCtx, kind ApprovalKind, decision ApprovalDecision, approvalRowID int64) error {
 	var occKind OccurrenceKind
@@ -1096,7 +1096,7 @@ type AnswerRequest struct {
 	ExpectedVersion int
 	Answer          string
 	// Replan は回答に付ける「範囲が変わる」印。真なら、委譲を再開せず、課題を計画の作り直し（分類済）へ戻す。
-	// 保留の直前の状態が着手中・検証中でなければ ErrValidation（何も書かない）。
+	// 保留の直前の状態が進行中・検証中でなければ ErrValidation（何も書かない）。
 	Replan bool
 	// Option は回答で選ぶ選択肢の識別（空なら選ばない）。空でなければ Answer は添え書き（空でもよい）で、回答の文は選んだ選択肢の
 	// 見出し（添え書きがあれば「見出し・改行・添え書き」）。保留の選択肢から解決し直して記録する（answer_option）。

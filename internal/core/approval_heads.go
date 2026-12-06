@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// ReleaseHead は完了の承認の要約に載せる release 1 件と、その ref が指す PR の head の
+// ReleaseHead は完了確認の要約に載せる release 1 件と、その ref が指す PR の head の
 // コミット。HeadSHA が nil なのは、ref が PR の URL でない・取得に失敗した場合
 // （承認を止めない）。
 type ReleaseHead struct {

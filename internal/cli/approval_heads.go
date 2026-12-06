@@ -9,7 +9,7 @@ import (
 	"github.com/masanami/flywheel/internal/view"
 )
 
-// このファイルは approve の ① で、承認の対象の release ごとの判定（core.DecideReleases。CLI と画面の完了の承認が
+// このファイルは approve の ① で、承認の対象の release ごとの判定（core.DecideReleases。CLI と画面の完了確認が
 // 共用する）を呼び、要約の行と JSON の形へ写す。
 
 // releaseDecision は core の判定の型の別名（判定は core が持つ）。
@@ -50,7 +50,7 @@ func shortHead(h string) string {
 	return h
 }
 
-// writeReleaseHeadLines は完了の承認の要約へ、承認の対象の release ごとの head（短縮形・完全形）と、
+// writeReleaseHeadLines は完了確認の要約へ、承認の対象の release ごとの head（短縮形・完全形）と、
 // 外した release の理由（名前と説明の文）を書く。
 func writeReleaseHeadLines(b *strings.Builder, ds []releaseDecision) {
 	for _, d := range includedReleases(ds) {
@@ -72,7 +72,7 @@ func writeReleaseHeadLines(b *strings.Builder, ds []releaseDecision) {
 	}
 }
 
-// completionReleaseDecisions は完了の承認（--hold-release なし）の ① の判定。承認の対象の release が
+// completionReleaseDecisions は完了確認（--hold-release なし）の ① の判定。承認の対象の release が
 // 無ければ nil。
 func completionReleaseDecisions(ctx context.Context, a Args, p *core.ApprovalPreview) ([]releaseDecision, error) {
 	if len(p.PendingReleases) == 0 {
@@ -125,7 +125,7 @@ func operationReleaseDecision(ctx context.Context, a Args, p *core.OperationAppr
 				if res.Reopened {
 					return nil, newReleaseNotApprovableError(fmt.Sprintf(
 						"%s を承認の対象にできません: %s（%s）。課題 %s を完了から検証中へ戻し、本番反映を %s に置き換えました（%s は取り下げました）。"+
-							"検証をやり直し、完了の承認で %s を承認してください",
+							"検証をやり直し、完了確認で %s を承認してください",
 						p.OperationID, d.Reason, d.Detail, res.ChallengeID, res.NewOperationID, res.ClosedOperationID, res.NewOperationID))
 				}
 			}

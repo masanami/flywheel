@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 
-// 完了承認画面を、偽のデータ（mock モード。alpha の C-7 は完了の承認待ち）で確かめる。
+// 完了承認画面を、偽のデータ（mock モード。alpha の C-7 は完了確認待ち）で確かめる。
 
-test("AC-34 #930: 「いま進められること」の完了の承認の行から完了承認画面を開き、「完了を承認する」を押すと、承認を記録した旨が出る", async ({
+test("AC-34 #930: 「いま進められること」の完了確認の行から完了承認画面を開き、「完了を承認する」を押すと、承認を記録した旨が出る", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/now");
@@ -13,7 +13,7 @@ test("AC-34 #930: 「いま進められること」の完了の承認の行か�
     /#\/a\/alpha\/challenges\/[^/]+\/approve-completion$/,
   );
   await expect(
-    page.getByRole("heading", { level: 2, name: /^完了の承認: / }),
+    page.getByRole("heading", { level: 2, name: /^完了確認: / }),
   ).toBeVisible();
   await expect(page.getByTestId("approve-completion")).toBeVisible();
   await expect(
@@ -23,7 +23,7 @@ test("AC-34 #930: 「いま進められること」の完了の承認の行か�
   ).toHaveAttribute("aria-current", "page");
   await page.getByRole("button", { name: "完了を承認する" }).click();
   await expect(page.getByRole("status")).toContainText(
-    "完了の承認を記録しました。「同時に承認されます」と示した反映先（main に入る PR）も同時に承認しました。",
+    "完了確認を記録しました。「同時に承認されます」と示した反映先（main に入る PR）も同時に承認しました。",
   );
   // AC-180 #995: 承認の応答の cycle.reason に応じた 1 行が、計画の承認の画面と同じ部品で出る
   await expect(page.getByTestId("cycle-start-line")).toHaveText(
@@ -31,7 +31,7 @@ test("AC-34 #930: 「いま進められること」の完了の承認の行か�
   );
 });
 
-test("AC-27・AC-29・AC-30 #930: 計画の承認待ちの課題の完了承認画面には、ボタンが出ず、完了の承認待ちでない旨と課題の詳細へのリンクが出る", async ({
+test("AC-27・AC-29・AC-30 #930: 計画の承認待ちの課題の完了承認画面には、ボタンが出ず、完了確認待ちでない旨と課題の詳細へのリンクが出る", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/challenges/C-3/approve-completion");
@@ -40,7 +40,7 @@ test("AC-27・AC-29・AC-30 #930: 計画の承認待ちの課題の完了承認�
     page.getByRole("button", { name: "完了を承認する" }),
   ).toHaveCount(0);
   await expect(
-    page.getByText("この課題は、完了の承認待ちではありません。"),
+    page.getByText("この課題は、完了確認待ちではありません。"),
   ).toBeVisible();
   await expect(
     page.getByRole("link", { name: "課題の詳細を開く" }),

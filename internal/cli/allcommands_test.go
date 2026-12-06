@@ -65,7 +65,7 @@ func createPlannedForCase(t *testing.T, ws string) string {
 // 枠は、宣言を読まなくても決まる）。
 const budgetCaseSpec = `{"verdict":"plan","size":"M","budget_impl_usd":50,"budget_review_usd":30}`
 
-// createBudgetTargetForCase は着手中で承認済みの計画（版 1。実装枠 50・レビュー対応枠 30）を持つ
+// createBudgetTargetForCase は進行中で承認済みの計画（版 1。実装枠 50・レビュー対応枠 30）を持つ
 // 課題を作る。
 func createBudgetTargetForCase(t *testing.T, ws string) string {
 	t.Helper()
@@ -74,7 +74,7 @@ func createBudgetTargetForCase(t *testing.T, ws string) string {
 	return id
 }
 
-// takenOverTaskForCase は、着手中の課題（統合先を使わず、タスクは 1 個）の引き取り中のタスクと、その委譲の run を作り、タスクの ID を返す。
+// takenOverTaskForCase は、進行中の課題（統合先を使わず、タスクは 1 個）の引き取り中のタスクと、その委譲の run を作り、タスクの ID を返す。
 func takenOverTaskForCase(t *testing.T, ws string) string {
 	t.Helper()
 	id := createForCase(t, ws)
@@ -226,7 +226,7 @@ var allCommandSuccessCases = map[string]commandSuccessCase{
 		return []string{"runs", createForCase(t, ws)}
 	}},
 	"metrics": {setup: func(t *testing.T, ws string) []string {
-		// 完了の承認・差し戻し・発生を 1 件ずつ持たせ、入れ子（by・by_field など）の要素の形も照合する。
+		// 完了確認・差し戻し・発生を 1 件ずつ持たせ、入れ子（by・by_field など）の要素の形も照合する。
 		id := createForCase(t, ws)
 		cid := challengeIDToInternalID(t, id)
 		coretest.Exec(t, ws, `INSERT INTO approval (challenge_id, kind, decision, target_version, actor, channel, verification, decided_at, rejected_fields)
@@ -572,7 +572,7 @@ var runLevelUsageErrorCases = [][]string{
 	{"plan", "C-1", "--file", "/nonexistent/flywheel-plan.txt"},               // --file が読めない
 	{"verify", "C-1", "--result", "met", "--question", "q"},                   // met と --question の同時指定
 	{"approve", "OP-1", "--hold-release"},                                     // 不可逆操作の ID への --hold-release
-	{"approve", "C-2", "--hold-release"},                                      // 計画承認待ちの課題への --hold-release
+	{"approve", "C-2", "--hold-release"},                                      // 計画の承認待ちの課題への --hold-release
 	{"approve", "C-2", "--reopen"},                                            // 課題の ID への --reopen（不可逆操作の ID にだけ指定できる）
 	{"classify", "--priority", "P0"},                                          // --priority に課題の ID が無い（#84。--auto は ID を省略できるため MinPositional では表せない）
 	{"plan", "--stdin"},                                                       // --file／--stdin に課題の ID が無い（#85。--auto は ID を省略できるため MinPositional では表せない）
@@ -644,7 +644,7 @@ func TestAllCommands_UnknownFlagAndMissingRequiredArgumentAreUsageErrorAndLeaveS
 	ws := initializedWorkspace(t)
 	c1 := createForCase(t, ws) // C-1 を実在させ、欠落以外の引数が妥当な状態で検査する
 	runJSON(t, ws, "op", "add", c1, "--kind", "release", "--summary", "s")
-	createPlannedForCase(t, ws)                            // C-2（計画承認待ち）
+	createPlannedForCase(t, ws)                            // C-2（計画の承認待ち）
 	c3 := challengeIDToInternalID(t, createForCase(t, ws)) // C-3（下書きの問いの保留）
 	coretest.InsertSpecDraftHold(t, ws, c3, "spec_question", saQuestionsJSON, saQuestionOptions)
 	coretest.SetChallengeStatus(t, ws, c3, "awaiting_human")

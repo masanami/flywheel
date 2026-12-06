@@ -22,7 +22,7 @@ type CompletionRejection struct {
 }
 
 // loadCompletionRejections は課題の完了確認での差し戻しを、古い順（記録した順）に返す。
-// 計画の承認での差し戻し・完了の承認は含めない。
+// 計画の承認での差し戻し・完了確認は含めない。
 func loadCompletionRejections(ctx context.Context, tx *sql.Tx, challengeID int64) ([]CompletionRejection, error) {
 	return loadRejectionsOfKind(ctx, tx, challengeID, ApprovalKindCompletion)
 }
@@ -119,6 +119,6 @@ const CompletionRejectionsForReplanSectionLabel = "人間の成果物の差し�
 
 // formatCompletionRejectionsForReplanSection は、計画を作り直す J2 の入力の、完了の差し戻しの理由の区画の本文（差し戻しが無ければ空）。
 func formatCompletionRejectionsForReplanSection(rs []CompletionRejection) string {
-	return formatRejectionsWithHeader("人間が完了の承認で差し戻した理由。次の計画が満たすべき条件である。済みのタスクはやり直さず、足りない分のタスクだけを出す。古い順に並べている。"+
+	return formatRejectionsWithHeader("人間が完了確認で差し戻した理由。次の計画が満たすべき条件である。済みのタスクはやり直さず、足りない分のタスクだけを出す。古い順に並べている。"+
 		"後の差し戻しが前の差し戻しの方針を置き換えているときは、後のものに従う。", rs)
 }

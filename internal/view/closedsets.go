@@ -87,7 +87,7 @@ func ClosedSets() []ClosedSet {
 	for _, v := range core.ExpectedKindValues() {
 		expectedKinds = append(expectedKinds, string(v))
 	}
-	// 完了の承認の要約の見出し。添字は ConditionsOutlook の値（OutlookNotReleasing, OutlookReleasing, OutlookApprovedRelease の順）。
+	// 完了確認の要約の見出し。添字は ConditionsOutlook の値（OutlookNotReleasing, OutlookReleasing, OutlookApprovedRelease の順）。
 	headings := make([]string, 0, 3)
 	for _, o := range []ConditionsOutlook{OutlookNotReleasing, OutlookReleasing, OutlookApprovedRelease} {
 		headings = append(headings, ConditionsAfterReleaseHeading(o))

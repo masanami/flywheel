@@ -3,13 +3,13 @@ package core
 // このファイルは、完了の照合（成果物の種類 pr）が取得の失敗で終わった課題の、次の周での照合の
 // やり直し（#487・決定 2026-11-08 オーナー）を持つ。
 //
-// 取得の失敗の後、課題は着手中のまま、終了した委譲の run（結果 succeeded・結末 completed）だけを
+// 取得の失敗の後、課題は進行中のまま、終了した委譲の run（結果 succeeded・結末 completed）だけを
 // 持つ。そのまま委譲の対象に選ぶと新しい子を起動してしまうため、`run`（ID を省いた経路と ID を
 // 指定した経路の両方）は、委譲の前にやり直しの対象を見分け、子を起動せず照合だけを行う:
 //
 //   - 対象: 照合の取得の失敗の連続回数が 1 以上、または「照合をやり直す」印（スーパーバイザーの
 //     reverify が付ける reconcile_supervisor_action_id）があり、照合した run（reconcile_fetch_run_id）が
-//     最後の委譲の run で、succeeded で終わっていて、その run より後に保留も J5 の run も無い着手中の
+//     最後の委譲の run で、succeeded で終わっていて、その run より後に保留も J5 の run も無い進行中の
 //     課題（人が提出して J5 が差し戻した・回答で再開した課題は、通常の起動の判定に任せる）。
 //     印のある課題は、その印の対処の記録が閉じた保留を「その run より後の保留」に数えない
 //   - 調べる先: 最後の委譲の run の報告（ブランチ・pr_urls）と、前の照合で調べたブランチ
@@ -140,7 +140,7 @@ func (s *Store) retryReconciliation(ctx context.Context, in DelegateInput, ch Ch
 	report, reason := checkDelegationReport([]byte(p.Run.Output), in.ConnDecl.HumanQuestionKinds)
 	if reason != "" || report == nil {
 		// 前の照合のときに検査を通った報告が、宣言の変更で通らなくなった。照合をやり直せないので、
-		// 着手中のまま残さず人間対応待ちにする（回数は戻さない）。
+		// 進行中のまま残さずあなた待ちにする（回数は戻さない）。
 		q := "照合をやり直せない（取得の失敗の後、またはスーパーバイザーが照合のやり直しを選んだ後）: 委譲の run " + p.Run.ID + " の報告が現在の宣言の検査を通らない（" + reason + "）。\n" +
 			"子は完了を報告したが、成果物の有無を確かめられていない（宣言の成果物の種類: " + dc.Operation.Artifacts + "）。"
 		status, note, err := s.mapReconciliationStop(ctx, dc, p.Run.ID, q, holdReasonArtifactMissing, in.CycleID, false, StopKindArtifactMissing)
@@ -195,7 +195,7 @@ func (s *Store) retryReconciliation(ctx context.Context, in DelegateInput, ch Ch
 	if err != nil {
 		return nil, nil, err
 	}
-	// 印は、結果を写す書き込みの中で消える。結果を写さなかった経路（課題が着手中でなくなっていた・
+	// 印は、結果を写す書き込みの中で消える。結果を写さなかった経路（課題が進行中でなくなっていた・
 	// 検証の対象でない報告）でも、同じ印で次の周にやり直し続けないよう、ここで消す。
 	if err := s.db.Write(ctx, func(tx *sql.Tx) error { return clearReconcileSupervisorMark(ctx, tx, p.ChallengeID) }); classifyReadWriteErr(err) != nil {
 		return nil, nil, classifyReadWriteErr(err)

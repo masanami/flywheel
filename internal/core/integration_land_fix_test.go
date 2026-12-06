@@ -190,7 +190,7 @@ func TestConflictFixCheck_MetPassesTheContentAndLandsNext(t *testing.T) {
 	}
 }
 
-// AC-14〜AC-17・AC-106: 確かめが満たしていない → タスクは着手中に戻り、両方の中身は NULL。J5 の指摘が respond で委譲先へ返る。記録は増えない。
+// AC-14〜AC-17・AC-106: 確かめが満たしていない → タスクは進行中に戻り、両方の中身は NULL。J5 の指摘が respond で委譲先へ返る。記録は増えない。
 func TestConflictFixCheck_NotMetReturnsTaskAndRespondsWithFeedback(t *testing.T) {
 	t.Parallel()
 	f := newConflictFixed(t)
@@ -301,7 +301,7 @@ func TestConflictFixPending_ClearedWhenTheRunFails(t *testing.T) {
 	}
 }
 
-// AC-31（終わり）・AC-32: 確かめ待ちの中身は、タスクが着手中へ戻ったときに消える。課題が保留になっても消えない。
+// AC-31（終わり）・AC-32: 確かめ待ちの中身は、タスクが進行中へ戻ったときに消える。課題が保留になっても消えない。
 func TestConflictFixPending_ClearedWhenTheTaskReturnsToInProgress(t *testing.T) {
 	t.Parallel()
 	f := newConflictFixed(t)

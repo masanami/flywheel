@@ -143,7 +143,7 @@ func (s *Store) routeChildQuestions(ctx context.Context, p childRouteParams) (ch
 			return childRoute{}, err
 		}
 		if !executed {
-			// 判断の間に課題が着手中でなくなった。答えを返さず、保留も作らない（保留を作る入口が、着手中でない課題には作らない）。
+			// 判断の間に課題が進行中でなくなった。答えを返さず、保留も作らない（保留を作る入口が、進行中でない課題には作らない）。
 			return childRoute{}, nil
 		}
 		return childRoute{Answered: true, Answers: answers}, nil
@@ -153,7 +153,7 @@ func (s *Store) routeChildQuestions(ctx context.Context, p childRouteParams) (ch
 		return childRoute{}, err
 	}
 	if !executed {
-		// 判断の間に課題が着手中でなくなった。保留は作れない（保留を作る入口が、着手中でない課題には作らない）ので、断りの記録だけを残す。
+		// 判断の間に課題が進行中でなくなった。保留は作れない（保留を作る入口が、進行中でない課題には作らない）ので、断りの記録だけを残す。
 		return childRoute{}, nil
 	}
 	return childRoute{Escalation: &HoldEscalation{Findings: out.Findings, Recommendation: out.Recommendation, ActionID: id}}, nil

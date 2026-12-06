@@ -21,7 +21,7 @@ func idsIn(t *testing.T, v any) []string {
 }
 
 func TestStatusAPI_SupervisorPendingIsCheckingNotOwnerWaiting_AC235_AC236(t *testing.T) {
-	ws := browseWorkspace(t) // C-1（計画承認待ち）・C-2
+	ws := browseWorkspace(t) // C-1（計画の承認待ち）・C-2
 	at := "2026-11-22T00:00:00.000Z"
 	coretest.SetChallengeStatus(t, ws, 1, "awaiting_human")
 	coretest.SetChallengeStatus(t, ws, 2, "awaiting_human")

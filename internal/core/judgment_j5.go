@@ -110,7 +110,7 @@ func (v *j5ValidatedOutput) conditionsWith(st J5ConditionStatus) []string {
 }
 
 // awaitsHumanAction は、区分の無い条件がすべて満たされ（met）、残りに人の操作の後でしか満たせない
-// 条件が 1 つでもあるか（#451）。このときは完了確認待ちへ進めず、着手中にも戻さず、人間待ちの
+// 条件が 1 つでもあるか（#451）。このときは完了確認待ちへ進めず、進行中にも戻さず、人間待ちの
 // 保留へ置く。区分の無い未達・不確かが混じるとき（not_met・uncertain）は今までどおりに扱う。
 func (v *j5ValidatedOutput) awaitsHumanAction() bool {
 	return v.Verdict == J5VerdictMet && len(v.conditionsWith(J5ConditionAfterHumanAction)) > 0
@@ -911,7 +911,7 @@ func (s *Store) applyJ5Route(ctx context.Context, runIDDisplay, challengeIDDispl
 		}
 		if v.heldByDeferred(noRelease) {
 			// 残りが人の操作の後でしか満たせない条件を含む（#451）、または本番反映で満たされる見込みの条件だけが
-			// 残るのに待っている本番反映が無い（#466）: 完了確認待ちへ進めず、着手中にも戻さず（子を再起動しない）、
+			// 残るのに待っている本番反映が無い（#466）: 完了確認待ちへ進めず、進行中にも戻さず（子を再起動しない）、
 			// 該当の条件を理由に書いた保留へ置く（T10）。回答すると検証中へ戻る（T12）。他の T10 と同じく
 			// 実物は課題へ書かず、失敗ではないので発生も作らない。
 			return insertHold(ctx, tc, v.deferredHoldQuestion(noRelease))
@@ -922,7 +922,7 @@ func (s *Store) applyJ5Route(ctx context.Context, runIDDisplay, challengeIDDispl
 		if v.Verdict == J5VerdictNotMet {
 			if v.uncounted() {
 				// コンフリクトの PR・品質ゲートの回し直しのための core の置き換え: 達成条件の未達ではないので、発生（verification_not_met）に
-				// 数えない（完了の承認の良し悪し〔completionApprovedIsGood〕を下げない）。
+				// 数えない（完了確認の良し悪し〔completionApprovedIsGood〕を下げない）。
 				return moveVerifyingTask(ctx, tc, verifyTask, TaskStatusInProgress)
 			}
 			if err := moveVerifyingTask(ctx, tc, verifyTask, TaskStatusInProgress); err != nil {
@@ -931,17 +931,17 @@ func (s *Store) applyJ5Route(ctx context.Context, runIDDisplay, challengeIDDispl
 			return s.insertJ5Occurrence(ctx, tc, OccurrenceKindVerificationNotMet)
 		}
 		if v.Verdict == J5VerdictMet {
-			// 本番反映で満たされる見込みの条件は、完了の承認の要約に出すため作業ログ（T8）へ残す。
+			// 本番反映で満たされる見込みの条件は、完了確認の要約に出すため作業ログ（T8）へ残す。
 			if conds := v.conditionsWith(J5ConditionAfterRelease); len(conds) > 0 {
 				tc.after[activityKeyConditionsAfterRelease] = conds
 			}
-			// マージ可否を確かめられないまま進めたことは、完了の承認の要約に出すため作業ログ（T8）へ残す。
+			// マージ可否を確かめられないまま進めたことは、完了確認の要約に出すため作業ログ（T8）へ残す。
 			if vh != nil {
 				if urls := unconfirmedMergeability(vh.PRs); len(urls) > 0 {
 					tc.after[activityKeyMergeabilityUnconfirmed] = urls
 				}
 			}
-			// 課題が完了の承認待ちへ進むので、検証したタスクを done にする。
+			// 課題が完了確認待ちへ進むので、検証したタスクを done にする。
 			if err := moveVerifyingTask(ctx, tc, verifyTask, TaskStatusDone); err != nil {
 				return err
 			}
@@ -995,7 +995,7 @@ func noWaitingRelease(ctx context.Context, tx *sql.Tx, cid int64) (bool, error) 
 }
 
 // isApprovedUnexecutedRelease は op が承認済みで未実行の本番反映（state=approved の kind=release）か。
-// 完了の承認の要約（prepareApproval の HasApprovedRelease）と J5 の待っている本番反映の判定が共有する。
+// 完了確認の要約（prepareApproval の HasApprovedRelease）と J5 の待っている本番反映の判定が共有する。
 func isApprovedUnexecutedRelease(op IrreversibleOperation) bool {
 	return op.Kind == OperationKindRelease && op.State == OperationStateApproved
 }
@@ -1120,7 +1120,7 @@ type J5AutoInput struct {
 // 出力の写像は core が持ち、呼び出し元（internal/cli）は宣言の読み込み・invoker と取得の組み立て・
 // 周の開始と終了だけを行う。
 //
-//   - in.ChallengeID が非 nil: 対象は、検証中の課題・着手中の課題（検証中のタスクと、統合先宛てのコンフリクトの解消の確かめ）・完了の課題（反映先宛ての
+//   - in.ChallengeID が非 nil: 対象は、検証中の課題・進行中の課題（検証中のタスクと、統合先宛てのコンフリクトの解消の確かめ）・完了の課題（反映先宛ての
 //     コンフリクトの解消の確かめ）。対象が無ければ ErrInvalidTransition（終わっていない実行のある単位は対象選びで外れるので、確かめでは
 //     ErrRunInProgress でなくこちらになる）。検証中の課題で、終了していない run があれば
 //     ErrRunInProgress、周の上限で起動できなければ ErrBudgetExceeded を返す。CI の待ち・上流の取得の
@@ -1152,7 +1152,7 @@ func (s *Store) VerifyAutoJ5(ctx context.Context, in J5AutoInput) (*JudgmentAuto
 			}
 		}
 		if ch.Status == StatusInProgress || taskHoldsOnly {
-			// 統合先を使う着手中の課題は、検証中のタスクを 1 個ずつ検証する（対象が無ければ ErrInvalidTransition）。
+			// 統合先を使う進行中の課題は、検証中のタスクを 1 個ずつ検証する（対象が無ければ ErrInvalidTransition）。
 			var targets []j5TaskTarget
 			if err := classifyReadWriteErr(s.db.Read(ctx, func(tx *sql.Tx) error {
 				var err error
@@ -1276,7 +1276,7 @@ func (s *Store) VerifyAutoJ5(ctx context.Context, in J5AutoInput) (*JudgmentAuto
 		}
 		appendDelegateOutcome(result, item, notStarted)
 	}
-	// 統合先を使う着手中の課題の、検証中のタスク（課題とタスクの組ごと）。
+	// 統合先を使う進行中の課題の、検証中のタスク（課題とタスクの組ごと）。
 	for _, tg := range taskTargets {
 		ch, err := s.loadChallengeForAuto(ctx, formatChallengeID(tg.ChallengeID))
 		if err != nil {
@@ -1362,7 +1362,7 @@ func (s *Store) verifyOne(ctx context.Context, in J5AutoInput, jc *JudgmentCycle
 	return s.verifyTarget(ctx, in, jc, ch, nil)
 }
 
-// verifyTarget は verifyOne の本体。taskID が非 nil なら、統合先を使う着手中の課題のタスク 1 個の検証（タスクの単位の J5。
+// verifyTarget は verifyOne の本体。taskID が非 nil なら、統合先を使う進行中の課題のタスク 1 個の検証（タスクの単位の J5。
 // 結果は課題の遷移を使わずに書く）。nil なら課題の検証（検証中の課題）。
 func (s *Store) verifyTarget(ctx context.Context, in J5AutoInput, jc *JudgmentCycle, ch Challenge, taskID *int64) (*JudgmentAutoItem, *NotStarted, error) {
 	if jc != nil && jc.RateLimited() {
@@ -1523,7 +1523,7 @@ func (s *Store) verifyTarget(ctx context.Context, in J5AutoInput, jc *JudgmentCy
 		}
 		structured := res.StructuredOutput
 		// コンフリクトの PR があれば、J5 の判定に関わらず core がコンフリクトによる差し戻しの not_met に置き換える（課題は承認待ちにも
-		// 人への保留にも進まず、着手中へ戻る。差し戻しの上限と発生には数えない）。
+		// 人への保留にも進まず、進行中へ戻る。差し戻しの上限と発生には数えない）。
 		overridden, err := s.overrideForConflict(ctx, res.RunID, structured, prs)
 		if err != nil {
 			return nil, nil, err

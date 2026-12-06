@@ -3,7 +3,7 @@ package core
 // このファイルは、統合先を使う課題の「上げる依頼」（統合先から反映先へ上げる反映の依頼。契約の実行の kind が reflect で、
 // 完了でない課題のもの）を、委譲の段から始める・状態の確認で読む処理を持つ（docs/features/core-redesign.md §課題の単位の確かめと、反映先へ上げる）:
 //
-//   - 始める（startIntegrationReflects）: 統合先を使う、着手中の課題で、未着手・着手中・検証中のタスクが無く、済みのタスクが 1 個以上あり、
+//   - 始める（startIntegrationReflects）: 統合先を使う、進行中の課題で、未着手・進行中・検証中のタスクが無く、済みのタスクが 1 個以上あり、
 //     終わっていない契約の実行が無いとき、commands.reflect を、{artifact_ref} に課題に記録した統合先の識別を入れて呼ぶ。
 //     契約の実行は kind が reflect、task_id と operation_id が NULL。閉じていない足す依頼がある課題、足せる課題の済みの expand_after の
 //     タスクで足す依頼がまだ無いものがある課題は、始めず、検証中へも進めない（challengeAwaitsAddition）。
@@ -43,7 +43,7 @@ func (s *Store) isReflectRun(ctx context.Context, rep *ContractRunReport) (bool,
 
 func reflectEndedQuestion(runID string, state ContractState, summary string) string {
 	return fmt.Sprintf("委譲先の実行（%s）の、統合先から反映先へ上げる依頼が、反映先へ入れる前に終わった（%s）。委譲先の要約: %s\n", runID, contractStateWord(state), summary) +
-		"課題を着手中へ戻して保留にした。委譲先を確かめてから回答するか、課題を取り下げる。回答すると、次の委譲の段が上げる依頼を始め直す。"
+		"課題を進行中へ戻して保留にした。委譲先を確かめてから回答するか、課題を取り下げる。回答すると、次の委譲の段が上げる依頼を始め直す。"
 }
 
 func reflectNoLandablePRQuestion(runID string) string {
@@ -139,8 +139,8 @@ func closeReflectOperations(ctx context.Context, tc *transitionCtx, cid int64, e
 }
 
 // holdReflectEnded は、完了でない課題の上げる依頼が終わりの状態を返したとき（契約の実行は、読んだ記録と同じ書き込みで終わった記録になっている）、
-// 作っていた反映の操作を閉じ、理由 reflect_failed で保留にする（保留への遷移 1 つ・トランザクション 1 つ。回答で戻る先は着手中）。
-// 課題が着手中・検証中のときだけ行う。保留中の課題は、契約の実行を開けたまま残し（回答の後の状態の確認が同じ終わりを読み直す）、取り下げなどは終わった記録にするだけ。
+// 作っていた反映の操作を閉じ、理由 reflect_failed で保留にする（保留への遷移 1 つ・トランザクション 1 つ。回答で戻る先は進行中）。
+// 課題が進行中・検証中のときだけ行う。保留中の課題は、契約の実行を開けたまま残し（回答の後の状態の確認が同じ終わりを読み直す）、取り下げなどは終わった記録にするだけ。
 func (s *Store) holdReflectEnded(ctx context.Context, rep *ContractRunReport) error {
 	cid, ok := parseChallengeID(rep.ChallengeID)
 	if !ok {
@@ -148,9 +148,9 @@ func (s *Store) holdReflectEnded(ctx context.Context, rep *ContractRunReport) er
 	}
 	ctx = context.WithoutCancel(ctx)
 	question := reflectEndedQuestion(rep.ExternalRunID, rep.State, rep.Summary)
-	// 1 つの遷移（保留 T11。検証中からも着手中からも入れる）・1 つのトランザクションで、反映の操作を閉じて保留を立てる。
-	// 検証中から入るときも、保留に入る前の状態（回答で戻る先）は着手中にする（上げる依頼は終わったので、
-	// 検証中へ戻すと待つものが無くなる。着手中へ戻れば、回答の後に次の委譲の段が上げる依頼を始め直す）。
+	// 1 つの遷移（保留 T11。検証中からも進行中からも入れる）・1 つのトランザクションで、反映の操作を閉じて保留を立てる。
+	// 検証中から入るときも、保留に入る前の状態（回答で戻る先）は進行中にする（上げる依頼は終わったので、
+	// 検証中へ戻すと待つものが無くなる。進行中へ戻れば、回答の後に次の委譲の段が上げる依頼を始め直す）。
 	_, err := s.transitionAsInvoker(ctx, rep.RunID, rep.ChallengeID, OpHold,
 		func(ctx context.Context, tc *transitionCtx) error {
 			if tc.current.Status != StatusInProgress && tc.current.Status != StatusVerifying {
@@ -166,7 +166,7 @@ func (s *Store) holdReflectEnded(ctx context.Context, rep *ContractRunReport) er
 		})
 	if err != nil {
 		if errors.Is(err, ErrInvalidTransition) || errors.Is(err, ErrTerminalState) || errors.Is(err, errReconcileNotEligible) {
-			// 保留中の課題は、終わりを記録するだけで、行を開けたまま残す（回答で着手中・検証中へ戻った後の状態の確認が、同じ終わりを読み直して、
+			// 保留中の課題は、終わりを記録するだけで、行を開けたまま残す（回答で進行中・検証中へ戻った後の状態の確認が、同じ終わりを読み直して、
 			// 反映の操作を閉じ、保留を立てる）。
 			if held, herr := s.challengeStatusIs(ctx, cid, StatusAwaitingHuman); herr != nil || held {
 				return herr
@@ -213,7 +213,7 @@ func (s *Store) checkReflectPRs(ctx context.Context, rep *ContractRunReport, rs 
 	return nil, hold(tooManyLandablePRsQuestion(rep.ExternalRunID, len(prs)), holdReasonContentRefInvalid)
 }
 
-// submitReflectReview は課題が着手中なら、上げる依頼のレビュー待ちの PR の反映の操作を作り（作り方はタスクの実行のレビュー待ちと同じ）、
+// submitReflectReview は課題が進行中なら、上げる依頼のレビュー待ちの PR の反映の操作を作り（作り方はタスクの実行のレビュー待ちと同じ）、
 // 契約の実行の operation_id へ記録し、成果物を取り込んで課題を検証中へ進める（タスクは済みのまま）。
 func (s *Store) submitReflectReview(ctx context.Context, rep *ContractRunReport, rs *contractReleaseSource, pr UpstreamPullRequest) error {
 	runInt, ok := parseRunID(rep.RunID)
@@ -279,7 +279,7 @@ func (s *Store) submitReflectReview(ctx context.Context, rep *ContractRunReport,
 	return nil
 }
 
-// holdChallengeForReflect は課題が着手中なら、上げる依頼を始められない保留を理由 reason で立てる（保留はどのタスクにも結び付けない）。
+// holdChallengeForReflect は課題が進行中なら、上げる依頼を始められない保留を理由 reason で立てる（保留はどのタスクにも結び付けない）。
 func (s *Store) holdChallengeForReflect(ctx context.Context, challengeID, question string, reason holdReason) error {
 	actor, err := s.resolveActor()
 	if err != nil {
@@ -300,10 +300,10 @@ func (s *Store) holdChallengeForReflect(ctx context.Context, challengeID, questi
 }
 
 // reflectCandidates は、上げる依頼を始める条件に当たる課題の内部整数 ID（優先度→ID の昇順）。only が非 nil ならその課題だけ。
-// 条件: 統合先を使う・着手中で、未着手・着手中・検証中のタスクが 0 個、済みのタスクが 1 個以上（取りやめは数えない）、終わっていない契約の実行が無い。
+// 条件: 統合先を使う・進行中で、未着手・進行中・検証中のタスクが 0 個、済みのタスクが 1 個以上（取りやめは数えない）、終わっていない契約の実行が無い。
 // 閉じていない足す依頼（仕様待ち・オーナー待ち）、または足せる課題の、済みの expand_after のタスクで足す依頼がまだ無いものがあれば、始めない
 // （challengeAwaitsAddition。足す依頼が「足さない」などで閉じていれば始める）。
-// 保留中の課題は着手中でないので、対象にならない。
+// 保留中の課題は進行中でないので、対象にならない。
 func (s *Store) reflectCandidates(ctx context.Context, only *int64, agent *AgentDeclaration) ([]int64, error) {
 	var out []int64
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {

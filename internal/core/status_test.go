@@ -41,10 +41,10 @@ func TestParseStatus_TrimsSurroundingWhitespaceOnly(t *testing.T) {
 }
 
 // TestParseStatus_RejectsPartialMatch は、部分一致（前後に文字列が付く場合）を拒否することを検証する。
-// 現行 validate-artifact のテストが固定する「計画承認待ち（未分類 → … → 完了）」の拒否に相当。
+// 現行 validate-artifact のテストが固定する「計画の承認待ち（未分類 → … → 完了）」の拒否に相当。
 func TestParseStatus_RejectsPartialMatch(t *testing.T) {
 	t.Parallel()
-	if _, ok := ParseStatus("計画承認待ち（未分類 → … → 完了）"); ok {
+	if _, ok := ParseStatus("計画の承認待ち（未分類 → … → 完了）"); ok {
 		t.Errorf("ParseStatus with extra surrounding text: ok = true, want false")
 	}
 }
@@ -96,12 +96,12 @@ func TestStatusVocabulary_MatchesSpecCodesAndLabels(t *testing.T) {
 	want := []StatusVocabEntry{
 		{Code: StatusUnclassified, Label: "未分類"},
 		{Code: StatusClassified, Label: "分類済"},
-		{Code: StatusAwaitingPlanApproval, Label: "計画承認待ち"},
-		{Code: StatusInProgress, Label: "着手中"},
+		{Code: StatusAwaitingPlanApproval, Label: "計画の承認待ち"},
+		{Code: StatusInProgress, Label: "進行中"},
 		{Code: StatusVerifying, Label: "検証中"},
 		{Code: StatusAwaitingCompletionApproval, Label: "完了確認待ち"},
 		{Code: StatusDone, Label: "完了"},
-		{Code: StatusAwaitingHuman, Label: "人間対応待ち"},
+		{Code: StatusAwaitingHuman, Label: "あなた待ち"},
 		{Code: StatusWithdrawn, Label: "取り下げ"},
 	}
 	if len(StatusVocabulary) != len(want) {
@@ -131,5 +131,32 @@ func TestStatusLabel_UnknownCodeReturnsFalse(t *testing.T) {
 	t.Parallel()
 	if _, ok := Status("bogus").Label(); ok {
 		t.Errorf("Status(bogus).Label() ok = true, want false")
+	}
+}
+
+// TestParseStatus_AcceptsNewLabelsAndLegacyLabels は、画面の語へ替えた表示名と、替える前の表示名の
+// どちらも同じ状態コードへ解釈され、出力（Label）は新しい語だけになることを検証する。
+func TestParseStatus_AcceptsNewLabelsAndLegacyLabels(t *testing.T) {
+	t.Parallel()
+	cases := map[string]Status{
+		"進行中":     StatusInProgress,
+		"着手中":     StatusInProgress,
+		"あなた待ち":   StatusAwaitingHuman,
+		"人間対応待ち":  StatusAwaitingHuman,
+		"計画の承認待ち": StatusAwaitingPlanApproval,
+		"計画承認待ち":  StatusAwaitingPlanApproval,
+	}
+	for in, want := range cases {
+		got, ok := ParseStatus(in)
+		if !ok || got != want {
+			t.Errorf("ParseStatus(%q) = %q, %v, want %q, true", in, got, ok, want)
+		}
+	}
+	for _, old := range []string{"着手中", "人間対応待ち", "計画承認待ち"} {
+		for _, e := range StatusVocabulary {
+			if e.Label == old {
+				t.Errorf("StatusVocabulary に替える前の名前 %q が残っている", old)
+			}
+		}
 	}
 }

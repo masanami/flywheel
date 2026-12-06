@@ -12,7 +12,7 @@ import (
 // M4.5 S4 の `flywheel metrics --compare <C-ID>`（AC-390〜AC-400）を CLI の入口から検査する。
 // 組の作り方・指標の数え方は core の metrics_compare_test.go が実ストアで検査する。
 
-// compareWorkspace は C-1・C-2（前）、C-3（比べる課題）、C-4（後）を完了の承認の順に持つワークスペース。
+// compareWorkspace は C-1・C-2（前）、C-3（比べる課題）、C-4（後）を完了確認の順に持つワークスペース。
 func compareWorkspace(t *testing.T) string {
 	t.Helper()
 	ws := initializedWorkspace(t)

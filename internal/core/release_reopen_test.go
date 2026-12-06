@@ -9,9 +9,9 @@ import (
 	"github.com/masanami/flywheel/internal/core/coretest"
 )
 
-// 本番反映でマージできなくなった完了の課題を着手中へ戻す書き込み（T18。#485）。
+// 本番反映でマージできなくなった完了の課題を進行中へ戻す書き込み（T18。#485）。
 
-// insertCompletionApprovalForTest は課題に、有効な完了の承認（kind=completion・approved）を 1 件足し、その ID を返す。
+// insertCompletionApprovalForTest は課題に、有効な完了確認（kind=completion・approved）を 1 件足し、その ID を返す。
 func insertCompletionApprovalForTest(t *testing.T, s *Store, cid int64) int64 {
 	t.Helper()
 	var id int64
@@ -282,7 +282,7 @@ func TestReopenChallengeForRelease_RejectsBadInput(t *testing.T) {
 	}
 }
 
-// 次の完了の承認が成立したとき、前の承認の行に新しい承認を結び、新しい release を同時に承認する。
+// 次の完了確認が成立したとき、前の承認の行に新しい承認を結び、新しい release を同時に承認する。
 func TestReopenChallengeForRelease_NextCompletionApprovalLinksThePreviousOneAndApprovesTheNewRelease(t *testing.T) {
 	t.Parallel()
 	f := newRelFixture(t)
@@ -338,7 +338,7 @@ func TestReopenChallengeForRelease_NextCompletionApprovalLinksThePreviousOneAndA
 	}
 }
 
-// 2 回戻しても、有効な完了の承認は常に 1 件で、前の承認はその次の承認に結ばれる。
+// 2 回戻しても、有効な完了確認は常に 1 件で、前の承認はその次の承認に結ばれる。
 func TestReopenChallengeForRelease_SecondReopenSupersedesOnlyTheEffectiveApproval(t *testing.T) {
 	t.Parallel()
 	f := newRelFixture(t)
@@ -347,7 +347,7 @@ func TestReopenChallengeForRelease_SecondReopenSupersedesOnlyTheEffectiveApprova
 	if err != nil || !r1.Reopened {
 		t.Fatalf("reopen 1: %+v %v", r1, err)
 	}
-	// 2 回目の完了の承認が成立した状態を作る（最初の承認は 2 番目に結ばれ、新しい release は承認済み）。
+	// 2 回目の完了確認が成立した状態を作る（最初の承認は 2 番目に結ばれ、新しい release は承認済み）。
 	second := insertCompletionApprovalForTest(t, f.s, f.cid)
 	newOp, _ := parseOperationID(r1.NewOperationID)
 	writeForTest(t, f.s, func(tx *sql.Tx) error {
@@ -385,7 +385,7 @@ func TestReopenChallengeForRelease_SecondReopenSupersedesOnlyTheEffectiveApprova
 	}
 }
 
-// 戻すとき、同じ課題のほかの承認済み・承認待ちの release も置き換える（前の完了の承認で同時に承認された release を、
+// 戻すとき、同じ課題のほかの承認済み・承認待ちの release も置き換える（前の完了確認で同時に承認された release を、
 // 課題が検証中の間に実行させない）。
 func TestReopenChallengeForRelease_SupersedesSiblingReleases(t *testing.T) {
 	t.Parallel()

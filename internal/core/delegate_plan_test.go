@@ -171,7 +171,7 @@ func newPlanFixture(t *testing.T) *planFixture {
 	return f
 }
 
-// candidate は repo の着手中の課題（取り込み元の Issue 番号 issue を持つ。0 なら対応無し）を作る。
+// candidate は repo の進行中の課題（取り込み元の Issue 番号 issue を持つ。0 なら対応無し）を作る。
 func (f *planFixture) candidate(t *testing.T, repo, priority string, issue int) string {
 	t.Helper()
 	f.nextIssue++
@@ -557,7 +557,7 @@ func (f *planFixture) countRuns(t *testing.T, where string) int {
 	return n
 }
 
-// 同じリポジトリの着手中の課題 2 件は、記録した前提が無く、枠に空きがあれば、1 回の委譲の段で両方起動する。
+// 同じリポジトリの進行中の課題 2 件は、記録した前提が無く、枠に空きがあれば、1 回の委譲の段で両方起動する。
 // 予測も J9 も起動しない。
 func TestPlan_SameRepoCandidates_BothLaunchInOnePass_WithoutPredictionOrJ9(t *testing.T) {
 	t.Parallel()

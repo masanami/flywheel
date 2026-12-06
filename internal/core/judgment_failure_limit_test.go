@@ -238,7 +238,7 @@ func TestClassifyAutoJ1_AnswerAfterTheLimitStartsCountingAgain(t *testing.T) {
 	}
 }
 
-// j5FailUntilHeld は C-1（検証中）の J5 を失敗させ続け、連続失敗の上限で人間対応待ちになるまで回す。
+// j5FailUntilHeld は C-1（検証中）の J5 を失敗させ続け、連続失敗の上限であなた待ちになるまで回す。
 func (f *j5Fixture) j5FailUntilHeld(t *testing.T) {
 	t.Helper()
 	f.j5.result = JudgmentLaunchOutput{Result: RunResultErrored}

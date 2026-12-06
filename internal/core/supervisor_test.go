@@ -143,7 +143,7 @@ func TestHoldEntrance_StopKindMakesAPendingHoldOnlyWhenTheDeclarationEnablesIt(t
 		if err != nil {
 			t.Fatal(err)
 		}
-		// 課題の状態の遷移は、いまの保留と同じ（人間対応待ち）。
+		// 課題の状態の遷移は、いまの保留と同じ（あなた待ち）。
 		if c.Status != StatusAwaitingHuman || len(c.Holds) != 1 || c.Holds[0].StopKind != StopKindVerifyUncertain {
 			t.Errorf("enabled=%v: status=%s holds=%+v", enabled, c.Status, c.Holds)
 		}
@@ -186,7 +186,7 @@ func TestHoldEntrance_UnknownStopKindIsRejectedAndWritesNothing(t *testing.T) {
 	}
 }
 
-// AC-37: 計画承認待ちの課題に、対話のセッションが引き取る保留でない保留を作ろうとすると、いまと同じ誤り（成立しない遷移）で断られる。
+// AC-37: 計画の承認待ちの課題に、対話のセッションが引き取る保留でない保留を作ろうとすると、いまと同じ誤り（成立しない遷移）で断られる。
 // 止まり方を渡しても同じ。対話のセッションが引き取る保留は作れる。
 func TestHoldEntrance_AwaitingPlanApprovalOnlyTakesAParentDirectHold(t *testing.T) {
 	t.Parallel()

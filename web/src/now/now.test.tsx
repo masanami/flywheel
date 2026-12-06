@@ -334,13 +334,13 @@ describe("あなたを待っている", () => {
   const completion: NH = {
     challenges: [ch("C-2", "awaiting_completion_approval", "完了の題名")],
   };
-  it("AC-126 #805: awaiting_completion_approval の課題は、種類「完了の承認」と題名が出る", async () => {
+  it("AC-126 #805: awaiting_completion_approval の課題は、種類「完了確認」と題名が出る", async () => {
     await openNow({ nh: completion });
     const row = rowOf("completion_approval");
-    expect(within(row).getByText("完了の承認")).toBeInTheDocument();
+    expect(within(row).getByText("完了確認")).toBeInTheDocument();
     expect(within(row).getByText("完了の題名")).toBeInTheDocument();
   });
-  it("AC-127 #805: 完了の承認の行のリンクは、その課題の完了承認画面を指す", async () => {
+  it("AC-127 #805: 完了確認の行のリンクは、その課題の完了承認画面を指す", async () => {
     await openNow({ nh: completion });
     expect(
       within(rowOf("completion_approval"))
@@ -596,7 +596,7 @@ describe("あなたを待っている", () => {
       ch("C-1", "awaiting_plan_approval"),
     ],
   };
-  it("AC-143 #805: 8 つの種類が 1 つずつあるとき、計画の承認・完了の承認・不可逆操作の承認・回答・食い違い・予算の増額・トリアージ・スロットの片付けの順", async () => {
+  it("AC-143 #805: 8 つの種類が 1 つずつあるとき、計画の承認・完了確認・不可逆操作の承認・回答・食い違い・予算の増額・トリアージ・スロットの片付けの順", async () => {
     await openNow({ nh: all });
     const kinds = within(screen.getByTestId("waiting-list"))
       .getAllByRole("listitem")
@@ -620,11 +620,11 @@ describe("あなたを待っている", () => {
         .getAttribute("data-kind-group"),
     ).toBe("approval");
   });
-  it("AC-145 #805: 完了の承認の種類の印は、data-kind-group が approval", async () => {
+  it("AC-145 #805: 完了確認の種類の印は、data-kind-group が approval", async () => {
     await openNow({ nh: all });
     expect(
       within(rowOf("completion_approval"))
-        .getByText("完了の承認")
+        .getByText("完了確認")
         .getAttribute("data-kind-group"),
     ).toBe("approval");
   });
@@ -788,7 +788,7 @@ describe("サイクルを回すと進むもの", () => {
       "listitem",
     );
     expect(items.map((li) => li.textContent?.replace(/\s*1$/, ""))).toEqual([
-      "反映",
+      "main マージ",
       "分類",
       "計画",
       "委譲",

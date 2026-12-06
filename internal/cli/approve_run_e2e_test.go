@@ -12,7 +12,7 @@ import (
 // ことを、子プロセスの CLI を通して検証する（承認を SQL で直接挿入しない）。
 
 // approvedByCLI は create→classify→plan（2 版）→ 版 2 に構造化した出力 → 本物の approve の順で、
-// 着手中の課題を作る。課題の版（承認の target_version）と計画の版（2）は一致しない。
+// 進行中の課題を作る。課題の版（承認の target_version）と計画の版（2）は一致しない。
 func approvedByCLI(t *testing.T, ws string) string {
 	t.Helper()
 	id := createForCase(t, ws)

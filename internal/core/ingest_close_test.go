@@ -219,7 +219,7 @@ func TestIngest_CloseDetection_ReappearingInOpenListReopens(t *testing.T) {
 	}
 }
 
-// --- AC-73: 上流の状態が変わっても課題の状態は変わらない（未分類・着手中・
+// --- AC-73: 上流の状態が変わっても課題の状態は変わらない（未分類・進行中・
 // 完了確認待ちのそれぞれ） ---
 
 func TestIngest_CloseDetection_DoesNotChangeChallengeStatus(t *testing.T) {

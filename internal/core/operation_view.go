@@ -107,7 +107,7 @@ func firstAttemptSinceApproval(ctx context.Context, tx *sql.Tx, opID int64) (*ti
 //
 //   - 承認し直しの禁止は rejectReapproval と同じ判定（reapprovalForbidden）。
 //   - 本番反映は、課題が完了確認待ちになる前は承認できない（完了確認の後に承認できる）。
-//     「前」は未分類〜検証中。人間対応待ちは保留に入る直前の状態（hold.from_status）で振り分け、
+//     「前」は未分類〜検証中。あなた待ちは保留に入る直前の状態（hold.from_status）で振り分け、
 //     取り下げは承認待ちの操作が残らない（取り下げで閉じる）ので承認できない側には入れない。
 //
 // 差し戻し（rejected）はこの検査の対象外（常に通す）。

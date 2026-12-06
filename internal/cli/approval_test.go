@@ -159,7 +159,7 @@ func TestApprovalSummaryText_PlanIncludesBodyAndVersion(t *testing.T) {
 	}
 }
 
-// 完了の検証が PR のマージ可否を確かめられないまま完了確認待ちへ進めた課題は、完了の承認の要約に
+// 完了の検証が PR のマージ可否を確かめられないまま完了確認待ちへ進めた課題は、完了確認の要約に
 // 「マージ可否は未確認」と出す。確かめられた課題には出さない（#629）。
 func TestApprovalSummaryText_CompletionShowsMergeabilityUnconfirmed(t *testing.T) {
 	for _, tc := range []struct {
@@ -197,7 +197,7 @@ func TestApprovalSummaryText_CompletionIncludesDoneCriteria(t *testing.T) {
 	}
 }
 
-// #451: 検証が「本番反映で満たされる見込み」と区分した条件は、完了の承認の要約に並ぶ。この操作で本番反映が
+// #451: 検証が「本番反映で満たされる見込み」と区分した条件は、完了確認の要約に並ぶ。この操作で本番反映が
 // 承認されるときだけ「満たされる」と書き、承認されない（--hold-release・差し戻し・release が無い）ときは
 // 満たされないまま残ることを示す。条件が無ければ見出しも出ない。
 func TestApprovalSummaryText_CompletionListsTheConditionsSatisfiedByTheRelease(t *testing.T) {

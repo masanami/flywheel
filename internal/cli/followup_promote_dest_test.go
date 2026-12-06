@@ -27,7 +27,7 @@ func promoteRun(t *testing.T, ws, id string, extra ...string) (int, string, stri
 	return fuRun(t, ws, args...)
 }
 
-// 足せる着手中の課題 C-1（見込み 10 USD・上限 14 USD）に属する未のフォローアップ F-1 を置く。
+// 足せる進行中の課題 C-1（見込み 10 USD・上限 14 USD）に属する未のフォローアップ F-1 を置く。
 func addableFollowupWorkspace(t *testing.T) string {
 	t.Helper()
 	ws, _ := overLimitAdditionWorkspaceBase(t)

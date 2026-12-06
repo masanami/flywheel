@@ -147,7 +147,7 @@ func sdsRead(t *testing.T, path string) string {
 	return string(b)
 }
 
-// requireSpecFailed は、課題が理由 spec_failed の保留で人間対応待ちで、記録の回数が attempts であることを確かめる。
+// requireSpecFailed は、課題が理由 spec_failed の保留であなた待ちで、記録の回数が attempts であることを確かめる。
 func (f *sdsFixture) requireSpecFailed(t *testing.T, id string, attempts int) Hold {
 	t.Helper()
 	d := f.detail(t, id)
@@ -255,11 +255,11 @@ func TestStartSpecDraft_NotStartedForIneligibleChallenges(t *testing.T) {
 		state  SpecDraftState
 		status Status
 	}{
-		"AC-55 取り下げ":         {SpecDraftStatePending, StatusWithdrawn},
-		"AC-56 ほかの理由の人間対応待ち": {SpecDraftStatePending, StatusAwaitingHuman},
-		"AC-104 回答待ち":        {SpecDraftStateAwaitingOwner, StatusClassified},
-		"AC-105 済み":          {SpecDraftStateDone, StatusClassified},
-		"AC-106 省いた":         {SpecDraftStateSkipped, StatusClassified},
+		"AC-55 取り下げ":        {SpecDraftStatePending, StatusWithdrawn},
+		"AC-56 ほかの理由のあなた待ち": {SpecDraftStatePending, StatusAwaitingHuman},
+		"AC-104 回答待ち":       {SpecDraftStateAwaitingOwner, StatusClassified},
+		"AC-105 済み":         {SpecDraftStateDone, StatusClassified},
+		"AC-106 省いた":        {SpecDraftStateSkipped, StatusClassified},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

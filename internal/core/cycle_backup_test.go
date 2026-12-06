@@ -354,7 +354,7 @@ func TestRunCycle_BackupRunsAfterAPhaseError(t *testing.T) {
 // AC-21: 周の上限で起動を打ち切った周でも backup を実行する。
 func TestRunCycle_BackupRunsInACycleCutByTheCycleBudget(t *testing.T) {
 	t.Parallel()
-	// 委譲の対象（着手中の課題）がある周で、周の上限を J3 と実装枠には足りない額にする（フィクスチャに J1・J2 の
+	// 委譲の対象（進行中の課題）がある周で、周の上限を J3 と実装枠には足りない額にする（フィクスチャに J1・J2 の
 	// 対象は無く、判断の呼び出しは起きない。上限の額は J1・J2 の枠の和に 1 を足したもの）。
 	// 委譲の段（run）が not_started: cycle_budget を出し、それでも backup は実行される。
 	f := newJ5Fixture(t, "impl")

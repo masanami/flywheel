@@ -196,7 +196,7 @@ type j2ExpandFinalized struct {
 
 // finalizeJ2ExpandOutput は run（runIDDisplay）の「足す」の形の出力を検査し、足す依頼 additionID に写す。検査・読み・書きは 1 つの
 // 書き込みトランザクションで行う。検査に通らなければ run を invalid_output にし、足す依頼もタスクも変えない。
-// 足す依頼が仕様待ちでない・課題が着手中でないときは、何も書かない（出力は受けた扱い）。
+// 足す依頼が仕様待ちでない・課題が進行中でないときは、何も書かない（出力は受けた扱い）。
 func (s *Store) finalizeJ2ExpandOutput(ctx context.Context, in J2AutoInput, runIDDisplay string, additionID int64, structuredOutput []byte) (j2ExpandFinalized, error) {
 	runInt, ok := parseRunID(runIDDisplay)
 	if !ok {

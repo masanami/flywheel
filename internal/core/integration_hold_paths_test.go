@@ -98,7 +98,7 @@ func TestStuckPaths_UnheldStopSweepIsPerTask(t *testing.T) {
 	f := newIgLandFixture(t)
 	other := addTaskRowForTest(t, f.s, f.intID(t), 1, "t2", "main-repo", "impl")
 	otherID, _ := parseTaskID(other.ID)
-	// タスク 1 の実行が失敗で終わったのに、保留を作れていない。その後に、タスク 2 の保留が立って回答され、課題は着手中へ戻った。
+	// タスク 1 の実行が失敗で終わったのに、保留を作れていない。その後に、タスク 2 の保留が立って回答され、課題は進行中へ戻った。
 	f.sql(t, `UPDATE contract_run SET state = 'failed', ended_at = '2026-11-20T00:00:00.000Z', verified_ref = NULL, land_ref = NULL`)
 	f.sql(t, `INSERT INTO hold (challenge_id, question, from_status, raised_at, answer, answered_at, answered_by, task_id)
 		VALUES (?, 'q', 'in_progress', '2026-11-20T01:00:00.000Z', 'a', '2026-11-20T02:00:00.000Z', 'owner', ?)`, f.intID(t), otherID)
@@ -153,7 +153,7 @@ func TestStuckPaths_RecordingTheIntegrationRefIsLogged(t *testing.T) {
 	}
 }
 
-// 項目 9（保留中に終わりを読んだとき）: 契約の実行は開けたまま残し、回答で着手中へ戻った後の状態の確認が、反映の操作を閉じて reflect_failed で保留にする。
+// 項目 9（保留中に終わりを読んだとき）: 契約の実行は開けたまま残し、回答で進行中へ戻った後の状態の確認が、反映の操作を閉じて reflect_failed で保留にする。
 func TestStuckPaths_UpRequestEndedWhileHeldIsHandledAfterTheAnswer(t *testing.T) {
 	t.Parallel()
 	f, id := newUpFixture(t, upConnectorsJSON())
@@ -216,7 +216,7 @@ func TestStuckPaths_NoReleaseOperationQuestionNamesTheWaysAndTheManualOperationW
 			t.Errorf("the question lacks %q:\n%s", want, q)
 		}
 	}
-	// 書いた道: 手で反映の操作を足し、回答で着手中へ戻った後の読みが、検証中へ進める。
+	// 書いた道: 手で反映の操作を足し、回答で進行中へ戻った後の読みが、検証中へ進める。
 	ref := upPRURL
 	if _, err := f.s.CreateOperation(context.Background(), ChannelCLI, OperationInput{ChallengeID: id, Kind: "release", Summary: "手で足した", Ref: &ref}); err != nil {
 		t.Fatalf("op add: %v", err)

@@ -61,7 +61,7 @@ func TestApprovePlanStartsTheCycleOnceWithApprove(t *testing.T) {
 	}
 }
 
-// AC-116: 反映を保留にした完了の承認が成立し、始められるものが 0 件なら、始める処理を呼ばず cycle.reason は no_work。
+// AC-116: 反映を保留にした完了確認が成立し、始められるものが 0 件なら、始める処理を呼ばず cycle.reason は no_work。
 func TestApproveCompletionWithoutWorkReportsNoWork(t *testing.T) {
 	ws := initWorkspace(t)
 	approvalFixture(t, ws, "awaiting_completion_approval")

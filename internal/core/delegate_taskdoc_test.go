@@ -12,7 +12,7 @@ import (
 // このファイルは、起動するタスクの文面の組み立て（LLM を使わない）と、form: cli の起動での {task_file}・{task_id}・
 // {uses_integration} の差し込み、取り込み元の無いタスクの起動、form: plugin の委譲が J3 を呼ばないことを検証する。
 
-// taskDocFixture は、論点・問い・タスク 3 個の承認済みの計画を持つ着手中の課題。
+// taskDocFixture は、論点・問い・タスク 3 個の承認済みの計画を持つ進行中の課題。
 type taskDocFixture struct {
 	*delegateFixture
 	id  string

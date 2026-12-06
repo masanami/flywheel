@@ -69,7 +69,7 @@ func TestChallengeDetailAPI_AddedMarkAndAdditions(t *testing.T) {
 	}
 }
 
-// AC-185: 着手中の課題の詳細の budget.limit_usd は、課題に記録した上限。
+// AC-185: 進行中の課題の詳細の budget.limit_usd は、課題に記録した上限。
 func TestChallengeDetailAPI_BudgetLimitIsTheRecordedOne_AC185(t *testing.T) {
 	ws := initWorkspace(t)
 	port := approvePlanThroughTheUI(t, ws)
@@ -84,7 +84,7 @@ func TestChallengeDetailAPI_BudgetLimitIsTheRecordedOne_AC185(t *testing.T) {
 	}
 }
 
-// AC-209: 完了の承認の要約の API に、計画の後に足したタスクが入る。
+// AC-209: 完了確認の要約の API に、計画の後に足したタスクが入る。
 func TestApprovalSummaryAPI_CompletionListsAddedTasks_AC209(t *testing.T) {
 	ws := initWorkspace(t)
 	port := approvePlanThroughTheUI(t, ws)

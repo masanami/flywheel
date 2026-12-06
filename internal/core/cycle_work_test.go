@@ -32,7 +32,7 @@ func TestCountCycleWork_NoAgentDeclarationIsZero(t *testing.T) {
 	}
 }
 
-// 着手中で承認済みの計画を持つ課題は、委譲の段で 1 件と数える。合計は段の合計。
+// 進行中で承認済みの計画を持つ課題は、委譲の段で 1 件と数える。合計は段の合計。
 // 接続ツールの宣言が無ければ、委譲の段は 0 になる。数えは状態を書かない。
 func TestCountCycleWork_InProgressChallengeCountsOneRun(t *testing.T) {
 	t.Parallel()

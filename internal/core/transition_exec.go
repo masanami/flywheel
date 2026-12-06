@@ -53,7 +53,7 @@ type transitionCtx struct {
 	// runTransition が課題の UPDATE と同じトランザクションで書き、戻り値の Challenge に写す。
 	stage StageFields
 	// target は、この遷移で確定した遷移先の状態（tr.Target の解決の結果）。apply が戻り先で書き込みを分ける
-	// （T15 が人間対応待ちへ戻るときだけ保留を立てる）のに使う。
+	// （T15 があなた待ちへ戻るときだけ保留を立てる）のに使う。
 	target Status
 	nowStr string    // rec.at をミリ秒精度に丸めた文字列（task_plan.created_at・hold.raised_at に使う）
 	now    time.Time // nowStr を parseTimestamp した値（返却する Plan.CreatedAt に使う）
@@ -64,7 +64,7 @@ type transitionCtx struct {
 	// rec は、この遷移が属する書き込みトランザクションの activityRecorder。
 	// apply（操作固有の書き込み）は、当該遷移そのものの1件（entity="challenge"）
 	// とは別に、他エンティティへのエントリを追加で積みたい場合に使う
-	// （#13: D12 の完了の承認が、release ごとに entity="operation" のエントリを
+	// （#13: D12 の完了確認が、release ごとに entity="operation" のエントリを
 	// 追加で積む）。
 	rec *activityRecorder
 	// taskID は、この遷移で作る保留（hold.task_id）が結び付くタスクの内部整数 ID。委譲の子の問い・停止で作る
@@ -216,11 +216,11 @@ func (s *Store) transitionGateInTx(ctx context.Context, tx *sql.Tx, p runTransit
 		if !ok || !registryPermits(p.channel, p.verification, act) {
 			return nil, Transition{}, ErrVerificationRejected
 		}
-		// 経路 chat は、印の検査と手がかりの解決、反映の承認を含む完了の承認の絞りをここで行う。
+		// 経路 chat は、印の検査と手がかりの解決、反映の承認を含む完了確認の絞りをここで行う。
 		if err := s.chatGate(ctx, tx, p.att, act, ""); err != nil {
 			return nil, Transition{}, err
 		}
-		// 経路 ui の保留を外した完了の承認（release を同時に承認する）は、経路 chat と同じく宣言の
+		// 経路 ui の保留を外した完了確認（release を同時に承認する）は、経路 chat と同じく宣言の
 		// chat_approvable_operations が release を含むときだけ受ける（含まなければ画面は保留つきで承認する）。
 		if p.channel == ChannelUI && act == actionApproveCompletion {
 			ok, err := UIReleaseApprovable(s.workspace)
@@ -275,7 +275,7 @@ func (s *Store) transitionInTx(ctx context.Context, tx *sql.Tx, rec *activityRec
 		}
 	}
 
-	// 統合先を使う課題の完了の差し戻し（T15）は、着手中へ戻さず、計画を作り直す道（分類済）へ送る（済みのタスクは残る）。
+	// 統合先を使う課題の完了の差し戻し（T15）は、進行中へ戻さず、計画を作り直す道（分類済）へ送る（済みのタスクは残る）。
 	if tr.Target.IfUsesIntegration != NoStatus && target == tr.Target.Fixed {
 		integ, err := challengeUsesIntegration(ctx, tx, cid)
 		if err != nil {
@@ -322,7 +322,7 @@ func (s *Store) transitionInTx(ctx context.Context, tx *sql.Tx, rec *activityRec
 			return nil, err
 		}
 	}
-	// 保留を閉じる遷移（T12・T20）は、ほかの開いている保留が残っていれば、保留の戻り先ではなく人間対応待ちのまま（版は進める）。
+	// 保留を閉じる遷移（T12・T20）は、ほかの開いている保留が残っていれば、保留の戻り先ではなくあなた待ちのまま（版は進める）。
 	// 残りは、閉じる書き込み（apply）の後に、同じ書き込みの中で数える。
 	if tr.Target.ReturnToPrecedingHoldStatus && target != StatusAwaitingHuman {
 		open, err := countOpenHolds(ctx, tx, cid)
@@ -573,7 +573,7 @@ func insertHoldID(ctx context.Context, tc *transitionCtx, question string) (int6
 }
 
 // insertHoldKind は insertHoldID の、保留の種類を指定する版。human 以外のときだけ作業ログの after に種類を載せる
-// （既存の保留の作業ログの形は変えない）。計画承認待ちから入れる保留の検査は、保留を作る入口（insertHoldWithOptions）にある。
+// （既存の保留の作業ログの形は変えない）。計画の承認待ちから入れる保留の検査は、保留を作る入口（insertHoldWithOptions）にある。
 func insertHoldKind(ctx context.Context, tc *transitionCtx, question string, kind HoldKind) (int64, error) {
 	return insertHoldKindFrom(ctx, tc, question, kind, tc.current.Status)
 }
@@ -593,7 +593,7 @@ func insertHoldKindFromTask(ctx context.Context, tc *transitionCtx, question str
 // 追加の指定なしでここへ委ねる。選択肢の誤りは ErrHoldOptionInvalid、止まり方が閉集合の外か、保留に渡さない下書きの問い
 // （spec_question）なら ErrValidation で断り、何も書かない。
 //
-// 計画承認待ちの課題へ作れる保留は、対話のセッションが引き取る保留（parent_direct）だけで、それ以外は ErrInvalidTransition で断る
+// 計画の承認待ちの課題へ作れる保留は、対話のセッションが引き取る保留（parent_direct）だけで、それ以外は ErrInvalidTransition で断る
 // （承認の待ち先が人のままで、人の対応を待つ保留は意味を持たない。保留を書く入口すべてが通るここで検査する）。
 //
 // 止まり方（opts.StopKind）が渡され、opts.SupervisorEnabled（宣言の supervisor。呼び出し元が渡す）が真のとき、行を作るのと同じ書き込みの中で
@@ -609,11 +609,11 @@ func insertHoldWithOptions(ctx context.Context, tc *transitionCtx, question stri
 		return 0, fmt.Errorf("%w: hold scope %q needs a task-bound hold", ErrValidation, opts.Scope)
 	}
 	if opts.Scope == HoldScopeTask && tc.current.Status != StatusInProgress && tc.current.Status != StatusAwaitingHuman {
-		// タスクを止める保留は、課題が着手中のときか、重ねる条件を満たす人間対応待ちのときだけ立てられる。
+		// タスクを止める保留は、課題が進行中のときか、重ねる条件を満たすあなた待ちのときだけ立てられる。
 		return 0, ErrInvalidTransition
 	}
 	if tc.current.Status == StatusAwaitingHuman {
-		// 保留を課題に重ねる（T11 の人間対応待ちからの行）。重ねられるのは、開いている保留がどれもタスクを止める保留で、
+		// 保留を課題に重ねる（T11 のあなた待ちからの行）。重ねられるのは、開いている保留がどれもタスクを止める保留で、
 		// 新しい保留が、開いている保留の無い別のタスクを止める保留のとき。満たさなければ、いまの「保留にできない」と同じ遷移の誤り。
 		// 課題を止める保留とタスクを止める保留は同時に開かない（索引では防げないので、ここで確かめる）。
 		if opts.Scope != HoldScopeTask {
@@ -797,7 +797,7 @@ func insertTaskPlanVersion(ctx context.Context, tc *transitionCtx, body string, 
 	return plan, nil
 }
 
-// SubmitChallenge は着手中の課題を検証中へ進める（T7）。起動できるタスクがちょうど 1 個なら、そのタスクも検証中にする。
+// SubmitChallenge は進行中の課題を検証中へ進める（T7）。起動できるタスクがちょうど 1 個なら、そのタスクも検証中にする。
 func (s *Store) SubmitChallenge(ctx context.Context, ch Channel, id string) (*Challenge, error) {
 	return s.transition(ctx, ch, id, OpSubmit, submitTaskInTransition)
 }
@@ -842,7 +842,7 @@ func (s *Store) VerifyChallenge(ctx context.Context, ch Channel, id string, in V
 	})
 }
 
-// HoldChallenge は課題を人間対応待ちへ進める（T11）。Question が
+// HoldChallenge は課題をあなた待ちへ進める（T11）。Question が
 // strings.TrimSpace で空なら ErrValidation。Kind が空でも HoldKind の値でもなければ ErrValidation
 // （空は人の対応を待つ保留）。
 func (s *Store) HoldChallenge(ctx context.Context, ch Channel, id string, in HoldInput) (*Challenge, error) {

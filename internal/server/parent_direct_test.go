@@ -97,8 +97,8 @@ func TestParentDirect_StatusBoardAndQuestionsSeparateItFromHumanTurns(t *testing
 		}
 	}
 
-	// ボードのカード: C-2 に問いに答える操作は出ず（状態は人間対応待ちのまま）、オーナーが答える保留の C-3 と、
-	// 直接行った完了の承認待ちの C-4 には、人間の操作が出る。
+	// ボードのカード: C-2 に問いに答える操作は出ず（状態はあなた待ちのまま）、オーナーが答える保留の C-3 と、
+	// 直接行った完了確認待ちの C-4 には、人間の操作が出る。
 	state, actions := map[string]string{}, map[string][]string{}
 	for _, c := range mustJSON(t, port, "/api/v1/workspaces/w/challenges")["challenges"].([]any) {
 		m := c.(map[string]any)
@@ -168,7 +168,7 @@ func TestParentDirect_ApprovalSummaryAndDetailCarryTheArtifactsThenApprovalCompl
 	if after["challenge"].(map[string]any)["status"] != "done" || len(after["direct_completions"].([]any)) != 1 {
 		t.Errorf("after approval: %v", after)
 	}
-	// 完了の承認の要約は、承認後は読めない（完了は終端）。
+	// 完了確認の要約は、承認後は読めない（完了は終端）。
 	if code, _ := apiGet(t, port, "/api/v1/workspaces/w/challenges/C-4/approval"); code == http.StatusOK {
 		t.Errorf("approval summary after completion = %d, want an error", code)
 	}

@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 //   #/a/<名前>/challenges/<課題>           課題の詳細
 //   #/a/<名前>/challenges/<課題>/history|plan  課題の詳細（経緯・計画の本文）
 //   #/a/<名前>/challenges/<課題>/approve-plan  計画の承認
-//   #/a/<名前>/challenges/<課題>/approve-completion  完了の承認
+//   #/a/<名前>/challenges/<課題>/approve-completion  完了確認
 //   #/a/<名前>/challenges/<課題>/tasks/<タスクの ID>  タスクの詳細
 //   #/a/<名前>/chat/<会話の識別>           対話の会話の全文
 // `#` の後ろは最初の `?` で道と問い合わせに分ける（フォローアップの ?status=・?challenge=）。

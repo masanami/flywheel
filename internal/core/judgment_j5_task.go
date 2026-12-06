@@ -1,7 +1,7 @@
 package core
 
 // このファイルは、タスクの検証（統合先を使う課題の、進めてよい検証中のタスク 1 個を対象にする J5）を持つ。
-// 「タスクを進めてよい」は述語 taskMayProceed（課題が着手中、または、タスクを止める保留だけが開いた人間対応待ちで、
+// 「タスクを進めてよい」は述語 taskMayProceed（課題が進行中、または、タスクを止める保留だけが開いたあなた待ちで、
 // そのタスクに開いている保留が無い）。
 //
 //   - 対象: タスクを進めてよい・統合先を使う・タスクが検証中で、タスクの契約の実行（最後の 1 件）の中身の識別（content_ref）が、
@@ -11,7 +11,7 @@ package core
 //   - 結果: 課題の遷移（T8〜T10）を使わずに書く。書く直前に、タスクを進めてよい・タスクが検証中・契約の実行の中身の識別が検証を
 //     始めたときと同じことを確かめ、違えば捨てる（何も書かない。次の J5 がやり直す）。
 //     満たした→契約の実行の verified_ref に中身の識別を記録するだけ（タスクは検証中のまま・課題の状態も変えない。承認は求めず、
-//     反映の操作・課題の実物の記録は作らない）。満たしていない→タスクを着手中へ戻す（次の状態の確認が、契約の実行へ respond を
+//     反映の操作・課題の実物の記録は作らない）。満たしていない→タスクを進行中へ戻す（次の状態の確認が、契約の実行へ respond を
 //     返す）。判断できない→課題を保留にし、保留をそのタスクに結び付ける。
 
 import (
@@ -89,7 +89,7 @@ func selectJ5TaskTargets(ctx context.Context, tx *sql.Tx) ([]j5TaskTarget, error
 	return out, nil
 }
 
-// selectJ5TaskTargetsOf は課題 ch（着手中でも人間対応待ちでもなければ対象なし。タスクごとに述語 taskMayProceed で絞る）の、検証するタスクの組を返す。統合先を使わない課題は対象にしない。
+// selectJ5TaskTargetsOf は課題 ch（進行中でもあなた待ちでもなければ対象なし。タスクごとに述語 taskMayProceed で絞る）の、検証するタスクの組を返す。統合先を使わない課題は対象にしない。
 // 終わっていない実行を持つタスク（タスクの検証・契約のコマンドの実行中）は、今は選ばない。
 func selectJ5TaskTargetsOf(ctx context.Context, tx *sql.Tx, ch Challenge) ([]j5TaskTarget, error) {
 	cid, ok := parseChallengeID(ch.ID)
@@ -219,7 +219,7 @@ func j5TaskStillCurrent(ctx context.Context, tx *sql.Tx, cid int64, scope *j5Tas
 
 // finalizeJ5TaskOutput は run が succeeded のときに、タスクの検証の出力を検査し直して書く。検査に落ちたら run の結果を
 // invalid_output にし、何も書かない。書かなかった（直前の読み直しで対象が変わっていた）ときは status が nil。
-// status は書いた後の課題の状態（満たした・満たしていないは、課題が着手中なら着手中のまま、ほかのタスクの保留で人間対応待ちならそのまま。判断できない・差し戻しの上限に達したは保留）。
+// status は書いた後の課題の状態（満たした・満たしていないは、課題が進行中なら進行中のまま、ほかのタスクの保留であなた待ちならそのまま。判断できない・差し戻しの上限に達したは保留）。
 func (s *Store) finalizeJ5TaskOutput(ctx context.Context, runIDDisplay, challengeIDDisplay string, structured []byte, scope *j5TaskScope, vh *j5VerifiedHeads, agent *AgentDeclaration) (outcome string, status *string, result RunResult, err error) {
 	v, ok := validateJ5Output(structured)
 	if !ok {
@@ -240,7 +240,7 @@ func (s *Store) finalizeJ5TaskOutput(ctx context.Context, runIDDisplay, challeng
 	if v.Verdict == J5VerdictUncertain || held {
 		st = string(StatusAwaitingHuman)
 	} else if cid, ok := parseChallengeID(challengeIDDisplay); ok {
-		// 保留の無いタスクの検証は、ほかのタスクを止める保留が開いている間も行う。課題は人間対応待ちのままなので、書いた後の状態を読む。
+		// 保留の無いタスクの検証は、ほかのタスクを止める保留が開いている間も行う。課題はあなた待ちのままなので、書いた後の状態を読む。
 		var cur string
 		if rerr := s.db.Read(ctx, func(tx *sql.Tx) error {
 			return tx.QueryRowContext(ctx, `SELECT status FROM challenge WHERE id = ?`, cid).Scan(&cur)

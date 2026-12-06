@@ -216,7 +216,7 @@ func TestCycle_ImprovePhaseIsLast_CallsJ8OnlyAtThreshold(t *testing.T) {
 	assertCycleContract(t, loadJSONContract(t), doc)
 }
 
-// AC-354・AC-355: 起票した改修課題は次の周の分類の段（J1）の対象になる。計画と完了の承認は、ほかの課題と同じ
+// AC-354・AC-355: 起票した改修課題は次の周の分類の段（J1）の対象になる。計画と完了確認は、ほかの課題と同じ
 // 種類（plan・completion）で記録される。
 func TestCycle_FiledImprovementChallengeIsClassifiedNextCycle_AndUsesPlanAndCompletionApprovals(t *testing.T) {
 	parallelTools(t, false)
@@ -256,7 +256,7 @@ func TestCycle_FiledImprovementChallengeIsClassifiedNextCycle_AndUsesPlanAndComp
 		t.Fatalf("2nd cycle classify items = %v, want to include %s", cyclePhase(t, doc2, "classify")["items"], id)
 	}
 
-	// 計画と完了の承認は plan・completion で記録される。
+	// 計画と完了確認は plan・completion で記録される。
 	runJSON(t, ws, "plan", id, "--file", writePlanFileForTest(t, "PLAN"))
 	runJSON(t, ws, "approve", id, "--relayed", "--session", "s", "--quote", "q")
 	coretest.SetChallengeStatus(t, ws, challengeIDToInternalID(t, id), "awaiting_completion_approval")

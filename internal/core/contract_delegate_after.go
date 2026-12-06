@@ -18,7 +18,7 @@ type contractWaitDest int
 const (
 	// contractWaitObserve は保留にせず、次の周で読み直す。
 	contractWaitObserve contractWaitDest = iota
-	// contractWaitOwnerHold はオーナーの保留（人間対応待ち）へ写す。
+	// contractWaitOwnerHold はオーナーの保留（あなた待ち）へ写す。
 	contractWaitOwnerHold
 	// contractWaitReview は成果物のレビュー待ち。保留にせず、成果物を取り込んで課題を検証中へ進める。
 	contractWaitReview
@@ -145,7 +145,7 @@ func sameRequestedAction(row *contractRunRow, ra *ContractRequestedAction) bool 
 }
 
 // afterContractRead は読めた状態に応じた課題への写しを行う: waiting は求められた操作に従って保留へ写し、
-// succeeded は課題を着手中から検証中へ進める（統合先を使う課題は進めず、holdIntegrationSucceeded が保留にする）。読みが成功していない（Result が succeeded でない）・既に保留にした
+// succeeded は課題を進行中から検証中へ進める（統合先を使う課題は進めず、holdIntegrationSucceeded が保留にする）。読みが成功していない（Result が succeeded でない）・既に保留にした
 // ときは何もしない。
 func (s *Store) afterContractRead(ctx context.Context, rep *ContractRunReport, connector *Connector, rs *contractReleaseSource) error {
 	if rep.Result != RunResultSucceeded || rep.Held {
@@ -194,14 +194,14 @@ func (s *Store) afterContractRead(ctx context.Context, rep *ContractRunReport, c
 			return err
 		}
 		// succeeded の run は読んだ時点で終わりとして記録済みで、次の周に読み直されない。release を作れなくても検証中へ進める
-		// （進めないと課題が着手中のまま取り残される）。release が無いときは人が op add で補う。
+		// （進めないと課題が進行中のまま取り残される）。release が無いときは人が op add で補う。
 		_ = s.registerContractReleases(ctx, rs, rep)
 		_, err := s.transitionAsInvoker(context.WithoutCancel(ctx), rep.RunID, rep.ChallengeID, OpSubmit,
 			func(ctx context.Context, tc *transitionCtx) error {
 				if tc.current.Status != StatusInProgress {
 					return errReconcileNotEligible
 				}
-				// 読んだ後で答えが付いて着手中へ戻っていたときは、ここで進めるので印は不要。
+				// 読んだ後で答えが付いて進行中へ戻っていたときは、ここで進めるので印は不要。
 				if _, err := tc.tx.ExecContext(ctx, `UPDATE contract_run SET held_success = 0 WHERE challenge_id = ? AND external_run_id = ?`, tc.id, rep.ExternalRunID); err != nil {
 					return err
 				}
@@ -262,7 +262,7 @@ func (s *Store) loadIntegrationTaskEnd(ctx context.Context, cid int64, externalR
 }
 
 // holdIntegrationSucceeded は、統合先を使う課題のタスクの実行が、レビュー待ちを経ずに succeeded になったとき（land_ref が無い）、
-// 検証へ進めず、課題が着手中なら保留にする（上流の成果物が統合先へ入っていれば merged_unverified、入っていなければ delegate_ended）。
+// 検証へ進めず、課題が進行中なら保留にする（上流の成果物が統合先へ入っていれば merged_unverified、入っていなければ delegate_ended）。
 // 統合先を使う課題では、succeeded を課題の検証中への移り変わりに使わないので、処理した（真）。land_ref があるときの succeeded は、
 // 「入れてよい」を返し済みの実行の終わりの確かめ（finishIntegrationLanding）が扱う。統合先を使わない課題では何もしない（偽）。
 func (s *Store) holdIntegrationSucceeded(ctx context.Context, rep *ContractRunReport, rs *contractReleaseSource) (bool, error) {
@@ -278,7 +278,7 @@ func (s *Store) holdIntegrationSucceeded(ctx context.Context, rep *ContractRunRe
 		// 「入れてよい」を返し済み。成果物が統合先へ入ったかを上流で確かめ、入っていればタスクを済みにする（課題の状態によらない）。
 		return true, s.finishIntegrationLanding(ctx, rep, rs, cid, landRef, recorded)
 	}
-	// 保留にしない場合（課題が着手中でない・取りやめのタスク）は、契約の実行を終わった記録にするだけ。保留にする場合は、保留と終わりの記録を
+	// 保留にしない場合（課題が進行中でない・取りやめのタスク）は、契約の実行を終わった記録にするだけ。保留にする場合は、保留と終わりの記録を
 	// 1 つの書き込みにする（間でプロセスが止まっても、保留の無い終わった記録だけが残らない。開いたままなら次の状態の確認が読み直す）。
 	endTask, err := s.contractRunTaskIDFor(ctx, cid, rep.ExternalRunID)
 	if err != nil {
@@ -288,8 +288,8 @@ func (s *Store) holdIntegrationSucceeded(ctx context.Context, rep *ContractRunRe
 		if err != nil {
 			return true, err
 		}
-		// 保留中の課題（このタスクを進めてよくない）は、契約の実行を開けたまま残す（上げる依頼の終わりと同じ形。回答で着手中へ戻った後の状態の確認が、同じ終わりを読み直して、
-		// 統合先へ入ったかを確かめて保留を立て、終わった記録にする。ここで終わった記録にすると、タスクが検証中・着手中のまま、保留が立たない）。
+		// 保留中の課題（このタスクを進めてよくない）は、契約の実行を開けたまま残す（上げる依頼の終わりと同じ形。回答で進行中へ戻った後の状態の確認が、同じ終わりを読み直して、
+		// 統合先へ入ったかを確かめて保留を立て、終わった記録にする。ここで終わった記録にすると、タスクが検証中・進行中のまま、保留が立たない）。
 		// 開けたままの実行は、タスクの二重の起動を止め、state が succeeded で land_ref が空なので、計画を作り直す回答の「作業している実行」に数えない。
 		if held, err := s.challengeStatusIs(ctx, cid, StatusAwaitingHuman); err != nil || held {
 			return true, err
@@ -333,7 +333,7 @@ const heldSuccessWhere = `k.held_success = 1 AND c.status = 'in_progress' AND CO
 			AND NOT EXISTS (SELECT 1 FROM task t WHERE t.id = k.task_id AND t.status = 'cancelled')`
 
 // SubmitHeldContractSuccesses は、課題が保留の間に契約の run が succeeded まで進み（held_success）、オーナーが答えて課題が
-// 着手中へ戻ったものを、start も resume も呼ばずに検証中へ進める。成果物は succeeded を読んだときに取り込み済み。
+// 進行中へ戻ったものを、start も resume も呼ばずに検証中へ進める。成果物は succeeded を読んだときに取り込み済み。
 // 答えは保留に残り、完了の検証（J5）の材料に入る。オーナーが答える前（課題がまだ保留）は何も変えない。
 // 検証中へ進めた課題の数を返す。only が非 nil ならその課題だけを対象にする。統合先を使う課題は対象にしない。
 func (s *Store) SubmitHeldContractSuccesses(ctx context.Context, only *int64) (int, error) {
@@ -402,8 +402,8 @@ func contractHoldOptions(ra *ContractRequestedAction) HoldOptionsInput {
 	return holdOptionsFromLabels(ra.Options)
 }
 
-// holdContractWait は課題が着手中なら、契約の waiting を写した保留を作り、その保留の ID を契約の run に結び付ける
-// （保留への答えを resume で返すとき、この保留の答えだけを返すため）。着手中でなければ何もしない（偽）。
+// holdContractWait は課題が進行中なら、契約の waiting を写した保留を作り、その保留の ID を契約の run に結び付ける
+// （保留への答えを resume で返すとき、この保留の答えだけを返すため）。進行中でなければ何もしない（偽）。
 func (s *Store) holdContractWait(ctx context.Context, rep *ContractRunReport, question string) (bool, error) {
 	return s.holdContractWaitWith(ctx, rep, question, contractHoldOptions(rep.RequestedAction))
 }
@@ -426,7 +426,7 @@ func (s *Store) holdContractWaitWith(ctx context.Context, rep *ContractRunReport
 			if err != nil {
 				return err
 			}
-			// 着手中のほか、タスクを止める保留だけが開いている人間対応待ちでも、このタスクに保留が無ければ立てる（重ねる条件は共通の所が確かめる）。
+			// 進行中のほか、タスクを止める保留だけが開いているあなた待ちでも、このタスクに保留が無ければ立てる（重ねる条件は共通の所が確かめる）。
 			if may, err := tcTaskMayProceed(ctx, tc, taskID); err != nil {
 				return err
 			} else if !may {
@@ -594,7 +594,7 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 		}
 	}
 	if !resume && row.State == ContractStateWaiting && row.RequestedKind == contractRequestedKindObserve && stillObserving(rep) {
-		// オーナーの保留（人間対応待ち）の間は、接続ツールの run を進める resume を呼ばない。
+		// オーナーの保留（あなた待ち）の間は、接続ツールの run を進める resume を呼ばない。
 		if ok, err := s.taskMayProceedFor(ctx, row.ChallengeID, row.TaskID); err != nil || !ok {
 			return rep, err
 		}
@@ -730,7 +730,7 @@ func (s *Store) runExistingContractCommandWith(ctx context.Context, client Contr
 }
 
 // loadContractAnswer は、契約の run が waiting のまま、その waiting を写した保留（wait_hold_id）へオーナーが答え、
-// 課題が着手中へ戻っているとき、その答えを返す（無ければ resume=false）。答えが無い確認は読み取りだけで済ませ、
+// 課題が進行中へ戻っているとき、その答えを返す（無ければ resume=false）。答えが無い確認は読み取りだけで済ませ、
 // 書き込みのロックを取らない。答えがあれば、check（resume の引数を埋められるかの確認。失敗したら答えを失わないよう何も変えずに
 // エラーを返す）を通した後、保留との結び付きを外す（resume が失敗しても同じ答えを二重に返さない）。別の理由で立った保留・
 // 古い保留の答えは返さない。
@@ -748,8 +748,8 @@ func (s *Store) loadContractAnswer(ctx context.Context, row *contractRunRow, che
 		if qerr != nil {
 			return qerr
 		}
-		// 答えを返してよいのは、課題が着手中、または、人間対応待ちでも、このタスクを進めてよいとき（ほかのタスクの保留が開いているだけのとき）。
-		// 課題が着手中へ戻るのを待たない。
+		// 答えを返してよいのは、課題が進行中、または、あなた待ちでも、このタスクを進めてよいとき（ほかのタスクの保留が開いているだけのとき）。
+		// 課題が進行中へ戻るのを待たない。
 		found, qerr = s.rowMayProceed(ctx, tx, row)
 		return qerr
 	})
@@ -765,7 +765,7 @@ func (s *Store) loadContractAnswer(ctx context.Context, row *contractRunRow, che
 		}
 	}
 	err = s.db.Write(ctx, func(tx *sql.Tx) error {
-		// 読んだ後に別の周が先に結び付きを外した・課題が着手中でなくなったときは 0 件になり、答えは返さない。
+		// 読んだ後に別の周が先に結び付きを外した・課題が進行中でなくなったときは 0 件になり、答えは返さない。
 		res, qerr := tx.ExecContext(ctx, `UPDATE contract_run SET wait_hold_id = NULL WHERE id = ? AND wait_hold_id = ? AND state = 'waiting'
 			 AND EXISTS (SELECT 1 FROM challenge c WHERE c.id = contract_run.challenge_id AND `+taskMayProceedSQL("c", "contract_run.task_id")+`)`, row.ID, holdID)
 		if qerr != nil {
@@ -781,7 +781,7 @@ func (s *Store) loadContractAnswer(ctx context.Context, row *contractRunRow, che
 
 // cancelOverBudget は契約の累計の費用が、課題の実装の枠とレビュー対応の枠の残りの合計（run の上限額）を上回ったとき
 // （同額では中止しない）、宣言の cancel で中止して課題を保留にする。中止が失敗した（コマンドの失敗・中止されない状態）
-// ときも保留にし、費用が増え続けうることを問いに書く。自動ではやり直さない（課題が着手中のときだけ中止する）。
+// ときも保留にし、費用が増え続けうることを問いに書く。自動ではやり直さない（課題が進行中のときだけ中止する）。
 func (s *Store) cancelOverBudget(ctx context.Context, in ContractPollInput, row *contractRunRow, connector *Connector, binding *sourceBinding, planVersion, cycleID *int64, rep *ContractRunReport) error {
 	if usdToMicros(rep.CostTotalUSD) <= row.MaxBudget {
 		return nil

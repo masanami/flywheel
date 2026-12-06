@@ -505,7 +505,7 @@ func fillTaskAdded(ctx context.Context, tx *sql.Tx, cid int64, tasks []Task) err
 	return nil
 }
 
-// AddedTask は計画の後に足されたタスク 1 件（課題・題名・出どころ）。完了の承認の要約と cycle の出力が使う。
+// AddedTask は計画の後に足されたタスク 1 件（課題・題名・出どころ）。完了確認の要約と cycle の出力が使う。
 type AddedTask struct {
 	ChallengeID string
 	TaskID      string

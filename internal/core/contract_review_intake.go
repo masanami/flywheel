@@ -1,6 +1,6 @@
 package core
 
-// このファイルは、課題が着手中のときに読んだ成果物つきのレビュー待ちを、検証中へ進める前に確かめる順序を持つ:
+// このファイルは、課題が進行中のときに読んだ成果物つきのレビュー待ちを、検証中へ進める前に確かめる順序を持つ:
 //
 //  1. options に land が無い → 保留（land_unavailable）。
 //  2. 中身の識別がちょうど 1 つでない・反映先宛ての成果物が 2 つ以上 → 保留（content_ref_invalid）。
@@ -112,7 +112,7 @@ func reviewReachesFactsCheck(st *ContractStatus) bool {
 }
 
 // countUnmetFacts は状態の記録と同じ書き込みで、満たさなかった回数（contract_run.facts_unmet_count）を更新する。
-// 数えるのは、状態の確認（c.CountFacts）で、宣言に required_facts があり、課題が着手中で、レビュー待ちが land・中身の識別の
+// 数えるのは、状態の確認（c.CountFacts）で、宣言に required_facts があり、課題が進行中で、レビュー待ちが land・中身の識別の
 // 確認を通ったとき。満たさなければ 1 増やし、満たせば 0 に戻す。
 func countUnmetFacts(ctx context.Context, tx *sql.Tx, c contractCall, st *ContractStatus, rowID int64, report *ContractRunReport) error {
 	if len(c.FactsRequired) == 0 || report == nil || !reviewReachesFactsCheck(st) {
@@ -139,7 +139,7 @@ func countUnmetFacts(ctx context.Context, tx *sql.Tx, c contractCall, st *Contra
 	}
 	next := 0
 	if unmet {
-		// 回数が上限に達しているのに課題が着手中なら、その保留には回答が付いている（上限に達すると同じ読みで保留にする）ので、数え直す。
+		// 回数が上限に達しているのに課題が進行中なら、その保留には回答が付いている（上限に達すると同じ読みで保留にする）ので、数え直す。
 		next = prev + 1
 		if prev >= factsUnmetLimit {
 			next = 1
@@ -210,7 +210,7 @@ func integrationSucceededQuestion(runID string, merged, unreadable bool) string 
 		note = "上流の成果物を読めなかったので、入っていないものとして扱った。"
 	}
 	return fmt.Sprintf("委譲先の実行（%s）が、レビュー待ちを経ずに終わった（成功）。成果物は統合先へ入っていない。%s検証へ進めなかった。", runID, note) +
-		"回答すると、このタスクを着手中へ戻して委譲し直す。課題を取り下げることもできる。"
+		"回答すると、このタスクを進行中へ戻して委譲し直す。課題を取り下げることもできる。"
 }
 
 func factsUnmetQuestion(runID string, us []unmetFact) string {
@@ -218,7 +218,7 @@ func factsUnmetQuestion(runID string, us []unmetFact) string {
 		describeUnmetFacts(us) + "\n回答すると、回答の文を添えて、もう一度委譲先へ差し戻す。"
 }
 
-// holdContractReviewWith は課題が着手中なら、レビュー待ちを受け取れない保留を理由 reason で立てる（契約の run が結び付くタスクに結び付ける。回答は委譲先へ返さないので wait_hold_id は使わない）。止まり方の指定 opts（空なら渡さない）と、保留を立てる同じトランザクションで行う書き込み extra（nil なら無し）を足したもの。
+// holdContractReviewWith は課題が進行中なら、レビュー待ちを受け取れない保留を理由 reason で立てる（契約の run が結び付くタスクに結び付ける。回答は委譲先へ返さないので wait_hold_id は使わない）。止まり方の指定 opts（空なら渡さない）と、保留を立てる同じトランザクションで行う書き込み extra（nil なら無し）を足したもの。
 func (s *Store) holdContractReviewWith(ctx context.Context, rep *ContractRunReport, question string, reason holdReason, opts HoldOptionsInput, extra func(ctx context.Context, tx *sql.Tx) error) (bool, error) {
 	return s.holdContractReviewWithOptionsReason(ctx, rep, question, reason, opts, nil, extra)
 }
@@ -239,7 +239,7 @@ func (s *Store) holdContractReviewWithOptionsReason(ctx context.Context, rep *Co
 			if err != nil {
 				return err
 			}
-			// 着手中のほか、タスクを止める保留だけが開いている人間対応待ちでも、このタスクに保留が無ければ立てる。
+			// 進行中のほか、タスクを止める保留だけが開いているあなた待ちでも、このタスクに保留が無ければ立てる。
 			if may, err := tcTaskMayProceed(ctx, tc, taskID); err != nil {
 				return err
 			} else if !may {
@@ -316,7 +316,7 @@ func (s *Store) loadReviewIntakeScope(ctx context.Context, cid int64, externalRu
 	return sc, classifyReadWriteErr(err)
 }
 
-// receiveContractReview は、課題が着手中のレビュー待ちを、上の順で確かめる。保留にしたら rep.Held を立てる。
+// receiveContractReview は、課題が進行中のレビュー待ちを、上の順で確かめる。保留にしたら rep.Held を立てる。
 // respond を返すと決めたら rep.PendingRespond に答えを置く（返すのは状態の確認の呼び出し元）。
 func (s *Store) receiveContractReview(ctx context.Context, rep *ContractRunReport, connector *Connector, rs *contractReleaseSource) error {
 	cid, ok := parseChallengeID(rep.ChallengeID)
@@ -327,7 +327,7 @@ func (s *Store) receiveContractReview(ctx context.Context, rep *ContractRunRepor
 	if err != nil {
 		return err
 	}
-	// 受け取ってよいのは、課題が着手中のとき、または、人間対応待ちでも、このタスクを止める保留が開いていないとき
+	// 受け取ってよいのは、課題が進行中のとき、または、あなた待ちでも、このタスクを止める保留が開いていないとき
 	// （ほかのタスクを止める保留だけが開いているとき）。
 	var may bool
 	if err := s.db.Read(ctx, func(tx *sql.Tx) error {
@@ -427,7 +427,7 @@ func integrationArtifactRefs(arts []ContractArtifact) (branches, commits []strin
 }
 
 // receiveIntegrationReview は、統合先を使う課題のタスクの実行のレビュー待ち（S3a の確かめを通ったもの）を、上の a〜d で確かめ、
-// 通ったら成果物を取り込んでタスクだけを検証中にする（課題は着手中のまま。反映の操作は作らない）。
+// 通ったら成果物を取り込んでタスクだけを検証中にする（課題は進行中のまま。反映の操作は作らない）。
 func (s *Store) receiveIntegrationReview(ctx context.Context, rep *ContractRunReport, rs *contractReleaseSource, cid int64, scope reviewIntakeScope, holdStop func(string, holdReason, StopKind) error) error {
 	if rs != nil && rs.Reconcile != nil {
 		prs, err := rs.defaultBranchPRs(context.WithoutCancel(ctx), rep.Artifacts)
@@ -460,7 +460,7 @@ func (s *Store) challengeIntegrationRef(ctx context.Context, cid int64) (string,
 	return ref.String, classifyReadWriteErr(err)
 }
 
-// importIntegrationReview は課題が着手中なら、統合先の識別が無ければ課題へ記録し、成果物を rep の run へ取り込み、タスクを
+// importIntegrationReview は課題が進行中なら、統合先の識別が無ければ課題へ記録し、成果物を rep の run へ取り込み、タスクを
 // 検証中にする（同じトランザクション。課題の状態は変えない）。タスクが既に検証中で、直前に取り込んだ成果物と同じ中身の読みは、
 // 成果物を取り込み直さない（中身が変わったときだけ、新しい成果物を取り込む）。
 func (s *Store) importIntegrationReview(ctx context.Context, rep *ContractRunReport, cid int64, scope reviewIntakeScope, integrationRef string) error {

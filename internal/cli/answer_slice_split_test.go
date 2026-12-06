@@ -35,7 +35,7 @@ func TestRunAnswer_SliceSplitNeedsOnlyTheAnswerVerification(t *testing.T) {
 	}
 }
 
-// AC-131・134: 2 件目の区切りの課題の作成が失敗すると、終了コードが 0 でなく、元の課題は人間対応待ちのまま。
+// AC-131・134: 2 件目の区切りの課題の作成が失敗すると、終了コードが 0 でなく、元の課題はあなた待ちのまま。
 func TestRunAnswer_SliceSplitExitsNonZeroWhenAWriteFails(t *testing.T) {
 	t.Parallel()
 	ws := sliceSplitWorkspace(t)

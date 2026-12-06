@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// このファイルは、統合先を使う課題（タスク 2 個。2 個目は 1 個目を前提にする）が、手で回さず 1 回のサイクルで完了の承認待ちへ届くこと
+// このファイルは、統合先を使う課題（タスク 2 個。2 個目は 1 個目を前提にする）が、手で回さず 1 回のサイクルで完了確認待ちへ届くこと
 // （AC-2・AC-3・AC-4。区切り S4a の Issue #991）を、実ストア・偽の委譲先・偽の判断の呼び出しで確かめる。
 // 委譲先（integFlowClient）は、実行ごとに、状態の読み取りのたびに決めた順に状態を進める
 // （起動 → 作業中 → レビュー待ち → 「入れてよい」が返ったら成功。差し戻しが返ったら、また作業中 → レビュー待ち）。
@@ -202,7 +202,7 @@ func runIntegrationCycleWith(t *testing.T, verdicts []string, flow *flowShimClie
 }
 
 // AC-2: 統合先を使う、計画を承認した課題（タスク 2 個。2 個目は 1 個目を前提にする）について、どちらのタスクも、委譲先が「作業中 → レビュー待ち」と進み、
-// J5 が「満たした」を返し、課題の単位の確かめも「満たした」を返す → 1 回のサイクルで、課題は完了の承認待ちになる。
+// J5 が「満たした」を返し、課題の単位の確かめも「満たした」を返す → 1 回のサイクルで、課題は完了確認待ちになる。
 func TestRunCycle_Rounds_AC2_IntegrationChallengeReachesCompletionApprovalInOneCycle(t *testing.T) {
 	t.Parallel()
 	f, id, c, res, j5 := runIntegrationCycle(t, []string{"met"})
@@ -234,7 +234,7 @@ func TestRunCycle_Rounds_AC2_IntegrationChallengeReachesCompletionApprovalInOneC
 	}
 }
 
-// AC-3・AC-4: 同じ課題で、1 個目のタスクの J5 が、1 度「満たしていない」を返し、その次に「満たした」を返す → 1 回のサイクルで、課題は完了の承認待ちになり、
+// AC-3・AC-4: 同じ課題で、1 個目のタスクの J5 が、1 度「満たしていない」を返し、その次に「満たした」を返す → 1 回のサイクルで、課題は完了確認待ちになり、
 // 差し戻し（respond）は、1 個目のタスクの実行に、ちょうど 1 回返る。
 func TestRunCycle_Rounds_AC3_AC4_IntegrationChallengeWithOneNotMetVerdict(t *testing.T) {
 	t.Parallel()

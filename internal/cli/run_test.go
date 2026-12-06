@@ -63,7 +63,7 @@ func setupRunWorkspace(t *testing.T) string {
 	return ws
 }
 
-// newInProgressForRun は着手中で承認済みの計画（repo・operation を mut で選べる）を持つ課題を作る。
+// newInProgressForRun は進行中で承認済みの計画（repo・operation を mut で選べる）を持つ課題を作る。
 func newInProgressForRun(t *testing.T, ws string, mut func(m map[string]any)) string {
 	t.Helper()
 	id := createForCase(t, ws)

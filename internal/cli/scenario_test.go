@@ -89,7 +89,7 @@ func TestScenario_CLIOnly_InitThroughApprove_ReachesDoneWithConsistentLogAndStat
 		t.Fatalf("op add.state = %v, want pending", opAdded["operation"].(map[string]any)["state"])
 	}
 
-	// approve（T13: 完了の承認。D12 により同じ操作で release も承認される。
+	// approve（T13: 完了確認。D12 により同じ操作で release も承認される。
 	// 本人確認つき＝疑似端末）。
 	approveViaPTY(t, ws, id)
 
@@ -141,7 +141,7 @@ func TestScenario_CLIOnly_InitThroughApprove_ReachesDoneWithConsistentLogAndStat
 		// entity="challenge" のエントリも同じ操作で残る（log <C-ID> で課題の
 		// エントリの version が飛ばないようにするため）。
 		"challenge " + id + " op_add",
-		// 完了の承認（T13）と D12 による release の一括承認は同じ操作で記録され、
+		// 完了確認（T13）と D12 による release の一括承認は同じ操作で記録され、
 		// 実装は release の承認を先に書く（仕様は両者の順を定めていない）。
 		"operation " + opID + " approve",
 		"challenge " + id + " approve",

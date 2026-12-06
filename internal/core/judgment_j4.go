@@ -180,7 +180,7 @@ func formatJ4Answers(ds []j4Decision) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-// j4RuleEscalates は、J4 を呼ばずに人間対応待ちにする問いの種類を含むか（親も代わりに決めない問い）。
+// j4RuleEscalates は、J4 を呼ばずにあなた待ちにする問いの種類を含むか（親も代わりに決めない問い）。
 func j4RuleEscalates(qs []DelegationQuestion, declared []HumanQuestionKind) bool {
 	for _, q := range qs {
 		switch QuestionKind(q.Kind) {

@@ -101,12 +101,12 @@ export interface MockWorkspace {
 export const STATUS_LABEL: Record<string, string> = {
   unclassified: "未分類",
   classified: "分類済",
-  awaiting_plan_approval: "計画承認待ち",
-  in_progress: "着手中",
+  awaiting_plan_approval: "計画の承認待ち",
+  in_progress: "進行中",
   verifying: "検証中",
   awaiting_completion_approval: "完了確認待ち",
   done: "完了",
-  awaiting_human: "人間対応待ち",
+  awaiting_human: "あなた待ち",
   withdrawn: "取り下げ",
 };
 
@@ -250,7 +250,7 @@ const taskHold = (
   answered_verification: null,
   closed_at: null,
   from_status: "in_progress",
-  from_status_label: "着手中",
+  from_status_label: "進行中",
   kind: "human",
   options: [],
   question: "",
@@ -640,7 +640,7 @@ export function seed(): Record<string, MockWorkspace> {
           relay_session: null,
           replan: false,
           from_status: "in_progress",
-          from_status_label: "着手中",
+          from_status_label: "進行中",
           kind: "human",
           // 画面のボタンで答えられる選択肢（ボタンの回答の画面の通しの試験が使う）。
           check: "seed-h1",
@@ -725,7 +725,7 @@ export function seed(): Record<string, MockWorkspace> {
         },
       },
     }),
-    // 人間の操作は待たない着手中の課題。
+    // 人間の操作は待たない進行中の課題。
     mk("C-14", "旧基盤の撤去", "in_progress", {
       priority: "P2",
       headline: "旧バッチ基盤を止めて消す",
@@ -749,7 +749,7 @@ export function seed(): Record<string, MockWorkspace> {
       flags: { running: true },
       runs: [run("R-10", "C-17", { started_at: iso(15) })],
     }),
-    // 先行が終わるのを待つ後続（依存の後続は、先行が完了するまで分類済か計画承認待ちに留まる）
+    // 先行が終わるのを待つ後続（依存の後続は、先行が完了するまで分類済か計画の承認待ちに留まる）
     mk("C-18", "旧テーブルの削除", "classified", {
       priority: "P2",
       headline: "移行が済んだ旧テーブルを消す",
@@ -784,7 +784,7 @@ export function seed(): Record<string, MockWorkspace> {
       priority: "P2",
       headline: "出力時に文字コードを選べるようにする",
     }),
-    // 人間の操作待ちの親 C-3 の子（着手中）。親の課題の詳細の「関係する課題」に子として出る
+    // 人間の操作待ちの親 C-3 の子（進行中）。親の課題の詳細の「関係する課題」に子として出る
     mk("C-26", "再送の重複テストの追加", "in_progress", {
       priority: "P2",
       headline: "冪等キーの再送が 1 通だけ届くことを確かめるテストを足す",
@@ -903,7 +903,7 @@ export function seed(): Record<string, MockWorkspace> {
         op("O-1", "C-28", "release", "pending", "集計の切り替えを本番へ反映"),
       ],
     }),
-    // 人間の操作待ちが多い親（flywheel#464）。完了の承認・トリアージ・予算・操作の承認・食い違いの 5 つを待ちながら
+    // 人間の操作待ちが多い親（flywheel#464）。完了確認・トリアージ・予算・操作の承認・食い違いの 5 つを待ちながら
     // 自身も実施中で、実施中の子 C-30 を持つ（待ちが多い親の例）
     mk(
       "C-29",
@@ -1086,7 +1086,7 @@ const CYCLE_KIND: DiscrepancyKind = "dependency_cycle";
 // 更新日時だけの変化（確認用の通知）。印と review_discrepancy に数えない（core の NotificationOnly と同じ）。
 const NOTIFICATION_KIND: DiscrepancyKind = "upstream_updated";
 
-// 人間対応待ちで、いま開いている保留の種類が親が直接行う（core の listParentAgentChallenges と同じ規則）。
+// あなた待ちで、いま開いている保留の種類が親が直接行う（core の listParentAgentChallenges と同じ規則）。
 export function isParentAgent(m: MockChallenge): boolean {
   if (m.c.status !== "awaiting_human") return false;
   const open = m.holds.filter((h) => h.answer === null && h.closed_at === null);
@@ -1340,7 +1340,7 @@ export function statusOf(w: MockWorkspace): StatusResponse {
 }
 
 // 「親が直接行う」保留の例を入れた偽のデータ（`?mock=parent-direct`のときだけ。既定の seed() は件数を使う試験が多いので
-// 例を足さない）。seed() の課題 C-8（人間対応待ち）の開いている保留を、種類が親が直接行うにする。
+// 例を足さない）。seed() の課題 C-8（あなた待ち）の開いている保留を、種類が親が直接行うにする。
 export function seedParentDirect(): Record<string, MockWorkspace> {
   const ws = seed();
   const m = ws.alpha?.items.find((i) => i.c.id === "C-8");

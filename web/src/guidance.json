@@ -11,7 +11,7 @@
     "disabled": "サイクルを自動で始めない設定です。",
     "unavailable": "サイクルを始められませんでした。サイクルの画面の「サイクルを回す」から始められます。"
   },
-  "completion_approved_note": "完了の承認を記録しました。「同時に承認されます」と示した反映先（main に入る PR）も同時に承認しました。",
+  "completion_approved_note": "完了確認を記録しました。「同時に承認されます」と示した反映先（main に入る PR）も同時に承認しました。",
   "conversation_actions": [
     "approve_plan",
     "approve_completion",

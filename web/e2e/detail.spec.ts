@@ -117,7 +117,7 @@ test("AC-126 #964: 完了承認画面に、通したコンフリクトの解消�
 test("AC-128 #964: 通したコンフリクトの解消が 0 件の課題では、完了承認画面にも課題の詳細にも、その区画が出ない", async ({
   page,
 }) => {
-  // beta の C-3 は完了の承認待ちで、通したコンフリクトの解消を持たない
+  // beta の C-3 は完了確認待ちで、通したコンフリクトの解消を持たない
   await page.goto("/#/a/beta/challenges/C-3/approve-completion");
   await expect(page.getByTestId("approve-completion")).toBeVisible();
   await expect(page.getByTestId("conflict-fixes")).toHaveCount(0);

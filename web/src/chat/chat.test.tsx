@@ -123,7 +123,7 @@ const ROUTES: [string, string][] = [
   ["経緯", "#/a/alpha/challenges/C-3/history"],
   ["計画の本文", "#/a/alpha/challenges/C-3/plan"],
   ["計画の承認", "#/a/alpha/challenges/C-3/approve-plan"],
-  ["完了の承認", "#/a/alpha/challenges/C-7/approve-completion"],
+  ["完了確認", "#/a/alpha/challenges/C-7/approve-completion"],
   ["タスクの詳細", "#/a/alpha/challenges/C-28/tasks/T-40"],
   ["見つかりません", "#/a/alpha/nothing"],
 ];

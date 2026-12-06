@@ -44,7 +44,7 @@ const usageText = `flywheel - flywheel の core を操作する CLI
             （下書きの問いの保留へは --option answer。推奨と違う答えは --choice・--text を付ける: --option answer [--choice <Q番号>=<選択肢の番号>]... [--text <Q番号>=<文>]... [--hold <H-ID>]。付けない問いは推奨を答える）
             （下書きの問いの保留への --option answer では、--choice・--text と --answer（添え書き）を一緒に渡せる。
               下書きづくりの保留の answer・retry の添え書き（2000 文字まで）は、次の下書きづくりの実行へ渡る。proceed・skip の添え書きは回答の文にだけ残る）
-            （--replan＝範囲・方針・達成条件が変わる回答の印。委譲を再開せず、計画を作り直して計画の承認待ちへ戻す。着手中・検証中の保留だけ）
+            （--replan＝範囲・方針・達成条件が変わる回答の印。委譲を再開せず、計画を作り直して計画の承認待ちへ戻す。進行中・検証中の保留だけ）
   approve <ID> [--hold-release | --reopen] [--relayed --session <s> --quote <q>]
             （--reopen＝OP-ID だけ。検証の後に動いた head が取り込みだけとも中身の変更とも確かめられず人間待ちの release について、
               承認せず課題を完了から検証中へ戻して検証し直す）

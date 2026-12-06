@@ -51,7 +51,7 @@ const challenge = (
   parent: null,
   progress: null,
   status: "in_progress",
-  status_label: "着手中",
+  status_label: "進行中",
   tasks: [],
   tasks_done: 0,
   tasks_total: 0,
@@ -152,14 +152,14 @@ it("AC-185 #807: approve_plan がある課題の枠に、計画の承認の画�
   ).toHaveAttribute("href", "#/a/alpha/challenges/C-1/approve-plan");
 });
 
-it("AC-186 #807: approve_completion がある課題の枠に「完了の承認」の語が出る", async () => {
+it("AC-186 #807: approve_completion がある課題の枠に「完了確認」の語が出る", async () => {
   await open({
     challenges: [
       challenge("C-1", { next_human_actions: ["approve_completion"] }),
     ],
   });
   const f = (await screen.findAllByTestId("challenge-frame"))[0] as HTMLElement;
-  expect(within(f).getByText("完了の承認")).toBeInTheDocument();
+  expect(within(f).getByText("完了確認")).toBeInTheDocument();
   expect(within(f).queryByText("計画の承認")).toBeNull();
 });
 

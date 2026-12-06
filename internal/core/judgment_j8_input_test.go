@@ -287,7 +287,7 @@ func TestJ8Input_PastImprovementsNewestTenWithCompareOnlyWhenApplied(t *testing.
 	mexec(t, s, `UPDATE challenge SET status = 'done' WHERE id = ?`, applied)
 	mApproval(t, s, applied, "completion", "approved", "cli", "tty_confirm", mAt(5), nil)
 	noPoint := ids[9]
-	mexec(t, s, `UPDATE challenge SET status = 'done' WHERE id = ?`, noPoint) // 完了の承認も release も無い
+	mexec(t, s, `UPDATE challenge SET status = 'done' WHERE id = ?`, noPoint) // 完了確認も release も無い
 	mDone(t, s, "before", 2)
 	mDone(t, s, "after", 8)
 

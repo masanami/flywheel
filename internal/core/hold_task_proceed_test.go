@@ -82,7 +82,7 @@ func (f *proceedFixture) pollBy(t *testing.T, outs map[string]ContractLaunchOutp
 	}
 }
 
-// holdTaskA はタスク a を止める保留を立てる（課題は人間対応待ちになる）。
+// holdTaskA はタスク a を止める保留を立てる（課題はあなた待ちになる）。
 func (f *proceedFixture) holdTaskA(t *testing.T) {
 	t.Helper()
 	f.holdTask(t, f.taskA)
@@ -135,7 +135,7 @@ func (f *proceedFixture) resumeRuns() []string {
 	return out
 }
 
-// 両方のタスクを、まだ成果物を受け取っていない（着手中）の状態に戻す。
+// 両方のタスクを、まだ成果物を受け取っていない（進行中）の状態に戻す。
 func (f *proceedFixture) resetToInProgress(t *testing.T) {
 	t.Helper()
 	f.sql(t, `UPDATE task SET status = 'in_progress'`)
@@ -307,7 +307,7 @@ func TestHoldTaskProceed_ChallengeHoldResumesNoObservation(t *testing.T) {
 	}
 }
 
-// 保留が結び付くタスクの契約の待ちへの答えは、その保留が回答済みになった後の回りで委譲先へ返る（課題が着手中へ戻るのを待たない）。
+// 保留が結び付くタスクの契約の待ちへの答えは、その保留が回答済みになった後の回りで委譲先へ返る（課題が進行中へ戻るのを待たない）。
 func TestHoldTaskProceed_AnswerToAContractWaitIsReturnedWhileAnotherHoldIsOpen(t *testing.T) {
 	t.Parallel()
 	f := newHoldScopeFixture(t)

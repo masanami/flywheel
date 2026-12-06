@@ -103,7 +103,7 @@ func TestLearn_WithID_RunsJ6ForLearnableAndNotLearnableOtherwise(t *testing.T) {
 		t.Errorf("J6 was called %d times, want 1", n)
 	}
 
-	// 対象外（状態が着手中）の課題は J6 を呼ばない。
+	// 対象外（状態が進行中）の課題は J6 を呼ばない。
 	other, _ := newLearnableForCase(t, ws, "in_progress", 2)
 	out = runJSON(t, ws, "learn", other)
 	pm = out["phase"].(map[string]any)

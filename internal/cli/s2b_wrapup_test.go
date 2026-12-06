@@ -81,7 +81,7 @@ func TestApprove_AC99_AC100_AC101_CompletingThePromotedChallengeCompletesTheFoll
 	coretest.InsertFollowup(t, ws, coretest.FollowupRow{ChallengeID: challengeIDToInternalID(t, origin), Title: "上げるもの"})
 	promoted := runJSON(t, ws, "followup", "promote", "F-1", "--relayed", "--session", "s", "--quote", "q")
 	cid := promoted["challenge"].(map[string]any)["id"].(string)
-	// 上げた先の課題を、完了の承認待ちまで進める（検証の結果を「満たした」で記録する）。
+	// 上げた先の課題を、完了確認待ちまで進める（検証の結果を「満たした」で記録する）。
 	coretest.SetChallengeStatus(t, ws, challengeIDToInternalID(t, cid), "verifying")
 	runJSON(t, ws, "verify", cid, "--result", "met")
 	doneActs := func() int {

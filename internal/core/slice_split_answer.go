@@ -55,7 +55,7 @@ func applySliceSplitSingle(ctx context.Context, tc *transitionCtx, att Attestati
 // 返すのは取り下げた元の課題。
 //
 // 取り下げは、回答の本人確認だけで受ける（p.coveredBy）。前提の検査・不可逆操作の差し戻しは、取り下げ（ExecuteWithdraw）と同じ。
-// 終わっていない委譲の実行は、課題の状態によらず ErrConflict で断る（回答の遷移の後の課題は着手中ではないため、ここで確かめる）。
+// 終わっていない委譲の実行は、課題の状態によらず ErrConflict で断る（回答の遷移の後の課題は進行中ではないため、ここで確かめる）。
 func (s *Store) applySliceSplit(ctx context.Context, tx *sql.Tx, rec *activityRecorder, p runTransitionParams, answered *Challenge, split *sliceSplitAnswer) (*Challenge, error) {
 	cid, ok := parseChallengeID(answered.ID)
 	if !ok {

@@ -99,7 +99,7 @@ func TestIngest_Policy_OutOfPolicyReturnsToInPolicy(t *testing.T) {
 }
 
 // --- AC-79: out_of_policy になっても課題は削除されず、状態も変わらない
-// （未分類・着手中のそれぞれ） ---
+// （未分類・進行中のそれぞれ） ---
 
 func TestIngest_Policy_OutOfPolicyDoesNotDeleteOrChangeStatus(t *testing.T) {
 	t.Parallel()

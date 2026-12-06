@@ -220,7 +220,7 @@ func TestExecuteAnswer_RecordsAnsweredChannelVerificationAndEvidence(t *testing.
 	})
 }
 
-// AC-238/240: 不可逆操作の承認（relayed）と、完了の承認に伴う release の一括承認。
+// AC-238/240: 不可逆操作の承認（relayed）と、完了確認に伴う release の一括承認。
 func TestExecuteOperationApproval_RelayedRecordsEvidence(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)

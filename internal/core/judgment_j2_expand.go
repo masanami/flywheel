@@ -4,7 +4,7 @@ package core
 //
 //   - 足す依頼を作る: 足せる課題（統合先を使う課題）の、済みになった expand_after のタスクで、足す依頼がまだ無いものに、
 //     出どころ expand・状態 pending の足す依頼を 1 件だけ作る（同じ出どころの expand の行は 1 つ）。
-//   - 判断点（J2）を「足す」の形で呼ぶ: 着手中の課題ごとに、pending の足す依頼の古いほうの 1 件だけ。
+//   - 判断点（J2）を「足す」の形で呼ぶ: 進行中の課題ごとに、pending の足す依頼の古いほうの 1 件だけ。
 //     計画の形（selectJ2AutoTargets・prepareJ2・j2OutputSchema・validateJ2Output）とは、対象の選び方・入力の区画・出力の形を別に持つ。
 //   - 出力の検査と足す処理は judgment_j2_expand_apply.go（finalizeJ2ExpandOutput）。
 //
@@ -111,7 +111,7 @@ type expandAdditionCandidate struct {
 	TaskID      string
 }
 
-// expandAddable は課題 cid が足せる状態か（統合先を使い、着手中か保留中で、見込みが分かる）を返す。
+// expandAddable は課題 cid が足せる状態か（統合先を使い、進行中か保留中で、見込みが分かる）を返す。
 func expandAddable(ctx context.Context, tx *sql.Tx, cid int64, agent *AgentDeclaration) (bool, error) {
 	ok, _, err := expandAddableReason(ctx, tx, cid, agent)
 	return ok, err
@@ -126,23 +126,23 @@ func expandAddableReason(ctx context.Context, tx *sql.Tx, cid int64, agent *Agen
 	switch ch.Status {
 	case StatusInProgress:
 	case StatusAwaitingHuman:
-		// 保留中は、着手中から置かれた保留のときだけ足せる（計画前・検証中から置かれた保留では足せない）。
+		// 保留中は、進行中から置かれた保留のときだけ足せる（計画前・検証中から置かれた保留では足せない）。
 		var from string
 		err := tx.QueryRowContext(ctx,
 			`SELECT from_status FROM hold WHERE challenge_id = ? AND answer IS NULL AND closed_at IS NULL AND `+challengeScopedHoldSQL+` ORDER BY id DESC LIMIT 1`, cid).Scan(&from)
 		if errors.Is(err, sql.ErrNoRows) {
-			return false, "元の課題の保留が、着手中から置かれたものではない", nil
+			return false, "元の課題の保留が、進行中から置かれたものではない", nil
 		}
 		if err != nil {
 			return false, "", err
 		}
 		if Status(from) != StatusInProgress {
-			return false, "元の課題の保留が、着手中から置かれたものではない", nil
+			return false, "元の課題の保留が、進行中から置かれたものではない", nil
 		}
 	case StatusVerifying:
 		return false, "元の課題が検証中のため、タスクを足せない", nil
 	default:
-		return false, "元の課題が着手中でも保留中でもないため、タスクを足せない（状態: " + string(ch.Status) + "）", nil
+		return false, "元の課題が進行中でも保留中でもないため、タスクを足せない（状態: " + string(ch.Status) + "）", nil
 	}
 	integ, err := challengeUsesIntegration(ctx, tx, cid)
 	if err != nil {
@@ -299,7 +299,7 @@ type expandTarget struct {
 	Followup *int64
 }
 
-// expandCallable は着手中の課題 cid について、判断点を「足す」の形で呼べるかを返す（足せる・タスクに結び付かない実行が無い）。
+// expandCallable は進行中の課題 cid について、判断点を「足す」の形で呼べるかを返す（足せる・タスクに結び付かない実行が無い）。
 // 周の中で自動で選ぶ対象の共通の規則（取り込み元の食い違い）で外れる課題は、ex に理由を返す。
 // 対象の選び方（selectJ2ExpandTargets）と「いま始められるもの」の数え（countExpandWork）が、この 1 つの判定を使う。
 func expandCallable(ctx context.Context, tx *sql.Tx, cid int64, agent *AgentDeclaration) (callable bool, ex *NotStarted, err error) {
@@ -313,9 +313,9 @@ func expandCallable(ctx context.Context, tx *sql.Tx, cid int64, agent *AgentDecl
 	return ex == nil, ex, err
 }
 
-// selectJ2ExpandTargets は判断点を「足す」の形で呼ぶ対象を、課題の優先度→ID の順で返す。対象は、着手中で、統合先を使い、見込みが
+// selectJ2ExpandTargets は判断点を「足す」の形で呼ぶ対象を、課題の優先度→ID の順で返す。対象は、進行中で、統合先を使い、見込みが
 // 分かり、タスクに結び付かない実行が無く、pending の足す依頼（出どころ expand・followup）を持つ課題。課題ごとに古いほうの 1 件だけ。保留中・見込みが不明の課題は
-// 含まない。別のタスクの実行が着手中でも対象になる。
+// 含まない。別のタスクの実行が進行中でも対象になる。
 func selectJ2ExpandTargets(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration) (out []expandTarget, excluded []NotStarted, err error) {
 	challenges, err := loadChallengesByStatusSorted(ctx, tx, StatusInProgress)
 	if err != nil {
@@ -610,7 +610,7 @@ func formatExpandDoneResultsSection(tasks []Task) string {
 }
 
 // expandAutoJ2 は計画の段の「足す」の処理（足す依頼を作る→判断点を「足す」の形で呼ぶ）。PlanAutoJ2 の後に呼ぶ。
-// 保留中の課題・見込みが不明の課題・タスクに結び付かない実行が着手中の課題では判断点を呼ばない。出力は検査して足す依頼に写す
+// 保留中の課題・見込みが不明の課題・タスクに結び付かない実行が進行中の課題では判断点を呼ばない。出力は検査して足す依頼に写す
 // （finalizeJ2ExpandOutput）。課題の状態は変えない。
 func (s *Store) expandAutoJ2(ctx context.Context, in J2AutoInput) (*J2AutoResult, error) {
 	if in.AgentDecl == nil || in.ConnDecl == nil || in.Invoker == nil || in.CycleID == "" {
@@ -646,7 +646,7 @@ func (s *Store) expandAutoJ2(ctx context.Context, in J2AutoInput) (*J2AutoResult
 		if ch.Status != StatusInProgress {
 			continue
 		}
-		// 判断点の連続失敗の上限に達していれば、いまある連続失敗の保留にする（課題が着手中であることを前提に呼ぶ）。
+		// 判断点の連続失敗の上限に達していれば、いまある連続失敗の保留にする（課題が進行中であることを前提に呼ぶ）。
 		held, skip, err := s.holdForJudgmentFailureLimit(ctx, *ch, JudgmentJ2, StatusInProgress, in.AgentDecl, in.CycleID)
 		if err != nil {
 			return nil, err

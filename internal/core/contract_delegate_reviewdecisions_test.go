@@ -10,7 +10,7 @@ import (
 )
 
 // このファイルは、レビュー待ちの契約の run をめぐる決定（2026-11-15 オーナー。PR の親のレビューの後の差し戻し）を固定する:
-// 観測の待ちの resume は着手中だけ・完了の間もレビュー待ちを実行中に数えない・取り下げと計画の作り直しの前に開いた run を cancel で止める・
+// 観測の待ちの resume は進行中だけ・完了の間もレビュー待ちを実行中に数えない・取り下げと計画の作り直しの前に開いた run を cancel で止める・
 // 差し戻しの上限の保留の問いと回答の返し方・検証中の問いの保留の間は status を呼ばない。
 
 func (f *contractFixture) setStatus(t *testing.T, st Status) {
@@ -44,7 +44,7 @@ func TestPollContractRuns_ObserveWaitIsNotResumedWhileTheOwnerHold(t *testing.T)
 	}
 }
 
-// 2・6(a)・AC-30: 開いたレビュー待ちの run は、課題の状態によらず、実行中の数え・同時委譲数に入らない（着手中でも入らない）。
+// 2・6(a)・AC-30: 開いたレビュー待ちの run は、課題の状態によらず、実行中の数え・同時委譲数に入らない（進行中でも入らない）。
 func TestContractReviewWait_IsNotCountedAsActiveWhileVerifyingOrDone(t *testing.T) {
 	t.Parallel()
 	f := newReviewFlowFixture(t)

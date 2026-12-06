@@ -40,7 +40,7 @@ func (r *expandRecorder) count() int {
 // expandAskOutput は足す依頼を仕様待ちのまま残す出力（ask は、保留の処理が後続のため、何も書かない）。
 const expandAskOutput = `{"verdict":"ask","tasks":null,"question":"続きは何か"}`
 
-// newExpandFixture は、2 個のタスク（a は続きを決める印つき・b。枠は 3+2 USD ずつ）で承認済みの、着手中の課題を作る。
+// newExpandFixture は、2 個のタスク（a は続きを決める印つき・b。枠は 3+2 USD ずつ）で承認済みの、進行中の課題を作る。
 func newExpandFixture(t *testing.T) *paFixture {
 	t.Helper()
 	f := newLimitFixture(t, func(m map[string]any) { m["budget_limit_usd"] = 14.0; m["budget_limit_reason"] = "続きを足す分" })

@@ -219,7 +219,7 @@ func TestApprovalSummaryText_TitleAndOperationSummaryCannotForgeLines(t *testing
 		t.Errorf("operationListSummary has raw control: %q", got)
 	}
 	got := approvalSummaryText(p, core.ApprovalDecisionApproved, false, nil)
-	// 本物の見出し行（完了の承認の要約が持つ 1 行ずつ）以外に、偽の見出し行が増えない。
+	// 本物の見出し行（完了確認の要約が持つ 1 行ずつ）以外に、偽の見出し行が増えない。
 	if n := strings.Count(got, "\n承認の種類:  完了\n") + strings.Count(got, "\n同時に承認される本番反映 (release): "); n != 2 {
 		t.Errorf("heading lines = %d, want 2 (no forged lines): %s", n, got)
 	}

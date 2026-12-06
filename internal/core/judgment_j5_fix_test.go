@@ -67,7 +67,7 @@ type fixFixture struct {
 	log *fixWriterLog
 }
 
-// newFixIntegrationFixture は、統合先を使う着手中の課題 C-1 の検証中のタスクが、検証した中身（fixPassed）と確かめ待ちの中身（fixPending）を持つ足場。
+// newFixIntegrationFixture は、統合先を使う進行中の課題 C-1 の検証中のタスクが、検証した中身（fixPassed）と確かめ待ちの中身（fixPending）を持つ足場。
 func newFixIntegrationFixture(t *testing.T) *fixFixture {
 	t.Helper()
 	f := &fixFixture{reviewFlowFixture: newTaskVerifyFixture(t), cmp: newFakeCompare(), git: &fixHeadGit{}, log: &fixWriterLog{}}
@@ -552,7 +552,7 @@ func TestJ5Fix_NotMetDoesNotCapTheNumberOfChecks(t *testing.T) {
 	}
 }
 
-// ID を指定した操作でも、着手中の課題の確かめと、完了の課題の確かめが処理される。対象が無ければ、握りつぶさずに ErrInvalidTransition を返す。
+// ID を指定した操作でも、進行中の課題の確かめと、完了の課題の確かめが処理される。対象が無ければ、握りつぶさずに ErrInvalidTransition を返す。
 func TestJ5Fix_ChallengeIDPathProcessesTargetsAndReportsNone(t *testing.T) {
 	t.Parallel()
 	for name, mk := range map[string]func(*testing.T) *fixFixture{"integration": newFixIntegrationFixture, "reflect": newFixReflectFixture} {

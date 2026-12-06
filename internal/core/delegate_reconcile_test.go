@@ -113,7 +113,7 @@ func mkPR(n int, state, base string) UpstreamPullRequest {
 	return UpstreamPullRequest{URL: "https://github.com/o/r/pull/" + string(rune('0'+n)), Title: "PR title " + string(rune('0'+n)), State: state, Base: base}
 }
 
-// reconFixture は課題 C-1（artifacts の宣言が operation のもの）を着手中で用意する。
+// reconFixture は課題 C-1（artifacts の宣言が operation のもの）を進行中で用意する。
 func newReconFixture(t *testing.T, operation string) *delegateFixture {
 	t.Helper()
 	f := newDelegateFixture(t)
@@ -693,7 +693,7 @@ func TestReconcile_WithdrawnBeforeMappingIsNotedAndNotMapped(t *testing.T) {
 	}
 }
 
-// 取り下げ以外の理由（例: 人間対応待ちへ移された）で写さなかったときは、取り下げの注記を出さない。
+// 取り下げ以外の理由（例: あなた待ちへ移された）で写さなかったときは、取り下げの注記を出さない。
 func TestReconcile_NotWithdrawnSkipHasNoWithdrawalNote(t *testing.T) {
 	t.Parallel()
 	f := newReconFixture(t, "impl")

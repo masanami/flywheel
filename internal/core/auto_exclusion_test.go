@@ -72,7 +72,7 @@ func newClosedVerifyingFixture(t *testing.T) *j5Fixture {
 }
 
 // (a) 本番反映が実行済みで PR のマージが記録され、取り込み元が closed → 完了の検証の対象に入り、
-// not_started に出ない。後続の完了の承認・学びの対象選びでも外れない。
+// not_started に出ない。後続の完了確認・学びの対象選びでも外れない。
 func TestAutoExclusion_ClosedByOwnRelease_IsVerifiedThenApprovedThenLearned(t *testing.T) {
 	t.Parallel()
 	f := newClosedVerifyingFixture(t)
@@ -90,7 +90,7 @@ func TestAutoExclusion_ClosedByOwnRelease_IsVerifiedThenApprovedThenLearned(t *t
 		t.Fatalf("status = %s, want awaiting completion approval", got)
 	}
 
-	// 完了の承認は ID を指定した個別の操作で、取り込み元が閉じていても成立する。
+	// 完了確認は ID を指定した個別の操作で、取り込み元が閉じていても成立する。
 	prev, err := f.s.PrepareApproval(context.Background(), "C-1")
 	if err != nil {
 		t.Fatal(err)
@@ -103,7 +103,7 @@ func TestAutoExclusion_ClosedByOwnRelease_IsVerifiedThenApprovedThenLearned(t *t
 		t.Fatalf("status = %s, want done", got)
 	}
 
-	// 学びの段の対象（完了の承認の発生を持つ完了の課題）からも外れない。
+	// 学びの段の対象（完了確認の発生を持つ完了の課題）からも外れない。
 	var learn []int64
 	if err := f.s.db.Read(context.Background(), func(tx *sql.Tx) error {
 		var err error
@@ -117,7 +117,7 @@ func TestAutoExclusion_ClosedByOwnRelease_IsVerifiedThenApprovedThenLearned(t *t
 	}
 }
 
-// (a) の続き: 自身の本番反映で閉じた課題が完了の検証で not_met になり着手中へ戻っても、委譲（手直し）の
+// (a) の続き: 自身の本番反映で閉じた課題が完了の検証で not_met になり進行中へ戻っても、委譲（手直し）の
 // 対象から外れない（完了までの経路の段すべてに当てる）。
 func TestAutoExclusion_ClosedByOwnRelease_ReworkDelegationIsNotExcluded(t *testing.T) {
 	t.Parallel()
@@ -263,11 +263,11 @@ func TestAutoExclusion_OtherStagesReportTheExcludedChallenges(t *testing.T) {
 
 // (c) Y-10 の再現: 完了の検証の問い（保留）への回答と、委譲の PR の本番反映の承認が同じ発言で届き、
 // 次の 1 周の release の段が PR をマージして取り込み元が閉じる。同じ周の取り込みの段が閉じたことを
-// 記録し、続く検証の段が J5 を起動して完了の承認待ちまで進む（not_started は空）。
+// 記録し、続く検証の段が J5 を起動して完了確認待ちまで進む（not_started は空）。
 func TestRunCycle_Y10_ReleaseClosesTheSourceAndVerifyStillRunsInTheSameCycle(t *testing.T) {
 	t.Parallel()
 	f := newClosedVerifyingFixture(t)
-	// 1 回目の J5 が uncertain で問いを上げ、課題は人間対応待ちになる。
+	// 1 回目の J5 が uncertain で問いを上げ、課題はあなた待ちになる。
 	f.j5.result = j5Out("uncertain", nil, "QUESTION")
 	if _, err := f.verify(t, nil); err != nil {
 		t.Fatal(err)

@@ -12,7 +12,7 @@ import (
 	"github.com/masanami/flywheel/internal/core/coretest"
 )
 
-// planPendingChallenge は計画承認待ちの課題を作って ID を返す。
+// planPendingChallenge は計画の承認待ちの課題を作って ID を返す。
 func planPendingChallenge(t *testing.T, ws string) string {
 	t.Helper()
 	created := runJSON(t, ws, "create", "--title", "t", "--done-criteria", "ok")
@@ -239,7 +239,7 @@ func activityAfters(t *testing.T, ws, action string) []map[string]any {
 	return out
 }
 
-// AC-230: 完了の承認を --relayed --hold-release で受けた後も、未承認の release は未承認のまま残る。
+// AC-230: 完了確認を --relayed --hold-release で受けた後も、未承認の release は未承認のまま残る。
 func TestRelayed_AC230_HoldReleaseLeavesReleasePending(t *testing.T) {
 	t.Setenv(claudeCodeEnvVar, "1")
 	ws := initializedWorkspace(t)
@@ -314,8 +314,8 @@ func TestRelayed_RejectLogAfterCarriesEvidence(t *testing.T) {
 	}
 }
 
-// answer --replan は、着手中の保留への回答を、委譲に戻さず分類済（計画の作り直し）へ戻す。
-// 印の無い回答は着手中へ戻る。保留が着手中・検証中から出たものでなければ validation_failed で、何も書かない。
+// answer --replan は、進行中の保留への回答を、委譲に戻さず分類済（計画の作り直し）へ戻す。
+// 印の無い回答は進行中へ戻る。保留が進行中・検証中から出たものでなければ validation_failed で、何も書かない。
 func TestRelayed_AnswerReplanReturnsToClassified(t *testing.T) {
 	t.Parallel()
 	rel := []string{"--relayed", "--session", "s", "--quote", "範囲を変える"}

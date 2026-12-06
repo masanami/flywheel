@@ -18,7 +18,7 @@ const twoTaskSpec = `{"verdict":"plan","size":"M","uses_integration":true,"tasks
   {"key":"a","title":"A","body":"b","done_criteria":"d","repo":"r-repo","operation":"impl"},
   {"key":"b","title":"B","body":"b","done_criteria":"d","repo":"r-repo","operation":"impl"}]}`
 
-// integrationChallengeWithTaskRuns は、承認済みの 2 個のタスクの計画を持つ着手中の課題を作り、タスク a・b に終わっていない契約の実行
+// integrationChallengeWithTaskRuns は、承認済みの 2 個のタスクの計画を持つ進行中の課題を作り、タスク a・b に終わっていない契約の実行
 // （ext-1・ext-2。状態は states の順）を結び付ける。
 func integrationChallengeWithTaskRuns(t *testing.T, ws string, states ...string) (id string, cid int) {
 	t.Helper()
@@ -125,7 +125,7 @@ func TestWithdrawCommand_AC218_TheReflectRequestIsCancelled(t *testing.T) {
 	}
 }
 
-// replanHoldFixture は、着手中の課題に、待ち（waiting）・動いている（running）などの状態のタスクの実行を持たせ、着手中の保留を開く。
+// replanHoldFixture は、進行中の課題に、待ち（waiting）・動いている（running）などの状態のタスクの実行を持たせ、進行中の保留を開く。
 func replanHoldFixture(t *testing.T, states ...string) (ws, id, logFile string) {
 	t.Helper()
 	ws = initializedWorkspace(t)

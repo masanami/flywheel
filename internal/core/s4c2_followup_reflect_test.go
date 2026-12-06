@@ -11,9 +11,9 @@ import (
 // 区切り S4c-2 の 4: 上げる前の値（--preview・要約の元）・上限が変わらないこと・上げ直し・開いている上げる依頼の取り消しと始め直し
 // （AC-20〜AC-24・AC-43・AC-76〜AC-79）。
 
-// promoteUpFixture は、着手中で、上げる依頼が開いている足せる課題と、その課題に属する未のフォローアップを作る。
-// withOperation が真なら、上げる依頼が読まれて反映の操作ができた状態にする（課題は検証中へ進むので、着手中へ戻して、
-// 着手中で操作が残る状態を作る）。偽なら、上げる依頼を始めただけで、反映の操作はまだ無い。
+// promoteUpFixture は、進行中で、上げる依頼が開いている足せる課題と、その課題に属する未のフォローアップを作る。
+// withOperation が真なら、上げる依頼が読まれて反映の操作ができた状態にする（課題は検証中へ進むので、進行中へ戻して、
+// 進行中で操作が残る状態を作る）。偽なら、上げる依頼を始めただけで、反映の操作はまだ無い。
 func promoteUpFixture(t *testing.T, withOperation bool) (f *contractFixture, challengeID, followupID string) {
 	t.Helper()
 	f, challengeID = newUpFixture(t, upConnectorsJSON())
@@ -124,7 +124,7 @@ func TestPromoteTask_WithinLimitLeavesTheLimitUnchanged_AC43(t *testing.T) {
 	}
 }
 
-// AC-76: 上げた先の課題が取り下げのフォローアップが、足せる着手中の課題に属するとき、上げ直すと、その課題に足す依頼ができる。
+// AC-76: 上げた先の課題が取り下げのフォローアップが、足せる進行中の課題に属するとき、上げ直すと、その課題に足す依頼ができる。
 func TestPromoteTask_RepromoteFromAWithdrawnChallengeAddsToTheInProgressChallenge_AC76(t *testing.T) {
 	t.Parallel()
 	f := newExpandFixture(t)
@@ -151,7 +151,7 @@ func TestPromoteTask_RepromoteFromAWithdrawnChallengeAddsToTheInProgressChalleng
 	}
 }
 
-// AC-78: 上げる依頼が開いている着手中の課題にタスクとして上げると、同じ書き込みで、作ってあった反映の操作は閉じる。
+// AC-78: 上げる依頼が開いている進行中の課題にタスクとして上げると、同じ書き込みで、作ってあった反映の操作は閉じる。
 func TestPromoteTask_ClosesTheReflectOperationInTheSameWrite_AC78(t *testing.T) {
 	t.Parallel()
 	f, _, fid := promoteUpFixture(t, true)

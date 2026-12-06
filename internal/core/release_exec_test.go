@@ -70,7 +70,7 @@ type relFixture struct {
 func newRelFixture(t *testing.T) *relFixture { return newRelFixtureAt(t, StatusDone) }
 
 // newRelFixtureAt は課題が status にある newRelFixture。本番反映でマージできなくなった release は、課題が完了のときだけ
-// 課題を着手中へ戻す（#485）ので、その連続の回数・上限の扱いを確かめるテストは完了でない状態で作る。
+// 課題を進行中へ戻す（#485）ので、その連続の回数・上限の扱いを確かめるテストは完了でない状態で作る。
 func newRelFixtureAt(t *testing.T, status Status) *relFixture {
 	t.Helper()
 	s := newStoreForTest(t)

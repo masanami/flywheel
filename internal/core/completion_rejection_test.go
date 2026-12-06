@@ -11,12 +11,12 @@ import (
 // このファイルは、完了確認での差し戻しの理由（approval の kind=completion・decision=rejected の
 // reason）を、次の J3・委譲の再開・J5 へ渡すための収集と整形（#457）を検証する。
 
-// rejectCompletionForTest は id を完了確認待ちにして、at の時刻に reason で差し戻す（T15。着手中へ戻る）。
+// rejectCompletionForTest は id を完了確認待ちにして、at の時刻に reason で差し戻す（T15。進行中へ戻る）。
 func (f *delegateFixture) rejectCompletionForTest(t *testing.T, id, reason string, at time.Time, att func(t *testing.T, id string) Attestation) {
 	t.Helper()
 	ctx := context.Background()
 	f.setStatus(t, id, string(StatusAwaitingCompletionApproval))
-	// 完了の検証を通さずに完了の承認待ちへ置いたので、検証が「満たした」で進めていたはずのタスクの状態（done）を合わせる。
+	// 完了の検証を通さずに完了確認待ちへ置いたので、検証が「満たした」で進めていたはずのタスクの状態（done）を合わせる。
 	moveVerifyingTasksRaw(t, f.s, TaskStatusDone)
 	f.s.now = func() time.Time { return at }
 	t.Cleanup(func() { f.s.now = nil })
@@ -107,7 +107,7 @@ func TestLoadCompletionRejections_RelayedRejectionUsesTheReasonNotTheQuote(t *te
 	}
 }
 
-// 計画承認での差し戻しや、完了の承認は含めない。他の課題の差し戻しも含めない。
+// 計画承認での差し戻しや、完了確認は含めない。他の課題の差し戻しも含めない。
 func TestLoadCompletionRejections_OnlyCompletionRejectionsOfThisChallenge(t *testing.T) {
 	t.Parallel()
 	f := newDelegateFixture(t)

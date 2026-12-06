@@ -38,13 +38,20 @@ type StatusVocabEntry struct {
 var StatusVocabulary = []StatusVocabEntry{
 	{Code: StatusUnclassified, Label: "未分類"},
 	{Code: StatusClassified, Label: "分類済"},
-	{Code: StatusAwaitingPlanApproval, Label: "計画承認待ち"},
-	{Code: StatusInProgress, Label: "着手中"},
+	{Code: StatusAwaitingPlanApproval, Label: "計画の承認待ち"},
+	{Code: StatusInProgress, Label: "進行中"},
 	{Code: StatusVerifying, Label: "検証中"},
 	{Code: StatusAwaitingCompletionApproval, Label: "完了確認待ち"},
 	{Code: StatusDone, Label: "完了"},
-	{Code: StatusAwaitingHuman, Label: "人間対応待ち"},
+	{Code: StatusAwaitingHuman, Label: "あなた待ち"},
 	{Code: StatusWithdrawn, Label: "取り下げ"},
+}
+
+// legacyStatusLabels は、画面の語へ替える前の表示名。入力の解釈だけに使い、出力には使わない。
+var legacyStatusLabels = map[string]Status{
+	"計画承認待ち": StatusAwaitingPlanApproval,
+	"着手中":    StatusInProgress,
+	"人間対応待ち": StatusAwaitingHuman,
 }
 
 // ParseStatus は s を状態として解釈する。前後の空白を除いた後、語彙のコードか
@@ -62,6 +69,10 @@ func ParseStatus(s string) (Status, bool) {
 		if string(e.Code) == trimmed || e.Label == trimmed {
 			return e.Code, true
 		}
+	}
+	// 画面の語へ替える前の表示名（旧 CLI の入力・既存のスクリプト）も受理する。
+	if code, ok := legacyStatusLabels[trimmed]; ok {
+		return code, true
 	}
 	return "", false
 }

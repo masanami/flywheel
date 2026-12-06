@@ -84,16 +84,16 @@ func landRefusedQuestion(runID, ref, summary, text string) string {
 // landedStoppedQuestion は、「入れてよい」を返し済みの実行が失敗・取り消しで終わったが、統合先へ入った中身が検証した中身（ref）と違うときの問い。
 func landedStoppedQuestion(runID string, state ContractState, ref string) string {
 	return fmt.Sprintf("委譲先の実行（%s）が「入れてよい」を受け取った後に、%sした。統合先へ入っているが、入った中身が、検証した中身（%s）と違う。", runID, contractStateWord(state), ref) +
-		"入った中身を確かめてから回答すると、このタスクを着手中へ戻して委譲し直す。課題を取り下げることもできる。"
+		"入った中身を確かめてから回答すると、このタスクを進行中へ戻して委譲し直す。課題を取り下げることもできる。"
 }
 
 func landedEndedQuestion(runID, ref string, otherContent bool) string {
 	if otherContent {
 		return fmt.Sprintf("委譲先の実行（%s）が「入れてよい」を受け取って終わった（成功）。統合先へ入っているが、入った中身が、検証した中身（%s）と違う。", runID, ref) +
-			"入った中身を確かめてから回答すると、このタスクを着手中へ戻して委譲し直す。課題を取り下げることもできる。"
+			"入った中身を確かめてから回答すると、このタスクを進行中へ戻して委譲し直す。課題を取り下げることもできる。"
 	}
 	return fmt.Sprintf("委譲先の実行（%s）が「入れてよい」を受け取って終わった（成功）が、成果物は統合先へ入っていない。", runID) +
-		"回答すると、このタスクを着手中へ戻して委譲し直す。課題を取り下げることもできる。"
+		"回答すると、このタスクを進行中へ戻して委譲し直す。課題を取り下げることもできる。"
 }
 
 // landVerifiedReview は、統合先を使う課題のタスクの実行が、成果物つきのレビュー待ちを返した（状態の確認の読み rep）とき、
@@ -460,14 +460,14 @@ func (s *Store) finishIntegrationLanding(ctx context.Context, rep *ContractRunRe
 }
 
 // stopLandingNotLanded は、「入れてよい」を返し済みの実行が失敗・取り消しで終わり、成果物が統合先へ入っていないとき、いまの失敗の扱い
-// （検証した中身と通す中身を無効にし、検証中のタスクを着手中へ戻し、契約の実行を終わった記録にして、課題が着手中なら保留にする）を
+// （検証した中身と通す中身を無効にし、検証中のタスクを進行中へ戻し、契約の実行を終わった記録にして、課題が進行中なら保留にする）を
 // 1 つの書き込みで行う。課題が保留中なら、何も書かず行を開けたまま残す（回答の後の状態の確認が同じ終わりを読み直す）。
 func (s *Store) stopLandingNotLanded(ctx context.Context, rep *ContractRunReport, cid int64) error {
 	runInt, ok := parseRunID(rep.RunID)
 	if !ok {
 		return nil
 	}
-	// end は、通す中身を無効にし、検証中のタスクを着手中へ戻し、契約の実行を終わった記録にする。保留を立てるときは、保留を立てる前に
+	// end は、通す中身を無効にし、検証中のタスクを進行中へ戻し、契約の実行を終わった記録にする。保留を立てるときは、保留を立てる前に
 	// 同じトランザクションで行い（失敗の保留の場所と選択肢は、タスクに終わっていない契約の実行が無いときに足す）、終わりの時刻を
 	// これから立てる保留の時刻（tc.nowStr）にする（保留の時刻が終わりの時刻より前になると、保留にし損ねた停止の掃引が、
 	// 保留を立てた後の回答の後に、二重の保留を立てる）。
@@ -628,9 +628,9 @@ func (s *Store) completeIntegrationLanding(ctx context.Context, rep *ContractRun
 }
 
 // resumeIntegrationTaskAfterAnswer は、統合先へ入れる間の保留（checks_failed・land_refused・delegate_ended・merged_unverified。
-// どれもタスクに結び付く）への回答で課題が着手中へ戻るとき、そのタスクの、終わっていない契約の実行の通す中身（land_ref）を消し、
+// どれもタスクに結び付く）への回答で課題が進行中へ戻るとき、そのタスクの、終わっていない契約の実行の通す中身（land_ref）を消し、
 // 届いた記録（land_delivered）を偽にする（検証した中身は残す。次の状態の確認が、決まりどおりに進め直す）。ほかのタスクの実行と、
-// 反映の依頼の記録は変えない。delegate_ended・merged_unverified では、タスクの契約の実行がもう終わっているなら、タスクを着手中へ戻す
+// 反映の依頼の記録は変えない。delegate_ended・merged_unverified では、タスクの契約の実行がもう終わっているなら、タスクを進行中へ戻す
 // （次の委譲の段が委譲し直す）。
 func resumeIntegrationTaskAfterAnswer(ctx context.Context, tc *transitionCtx, reason holdReason, taskID int64) error {
 	switch reason {
@@ -677,7 +677,7 @@ func (s *Store) resetUnreadableRounds(ctx context.Context, cid int64, externalRu
 // noteLandUnreadable は、「入れてよい」を返した実行の、上流を読めなかった回りを数える。3 回続いたら、止まり方 upstream_unreadable の保留
 // （宣言の supervisor が真ならスーパーバイザー待ち）を、数えの書き込みと同じ書き込みで立てる。実行は取り消さず、契約の実行の行も終わりにしない
 // （次の状態の確認が読み直す）。保留ができたら数えを 0 に戻す（保留への回答の後の回りをすぐ上限にしないため）。
-// 課題が着手中でないとき（保留中など）は、数えない。
+// 課題が進行中でないとき（保留中など）は、数えない。
 func (s *Store) noteLandUnreadable(ctx context.Context, rep *ContractRunReport, rs *contractReleaseSource, cid int64) error {
 	bump := func(tx *sql.Tx) (int, error) {
 		if _, err := tx.ExecContext(ctx, `UPDATE contract_run SET upstream_unreadable_rounds = upstream_unreadable_rounds + 1
@@ -691,7 +691,7 @@ func (s *Store) noteLandUnreadable(ctx context.Context, rep *ContractRunReport, 
 		}
 		return n, err
 	}
-	// 課題が着手中でない間（保留中など）の回りは数えない（保留への回答の後の最初の回りで、すぐ上限にならないため）。
+	// 課題が進行中でない間（保留中など）の回りは数えない（保留への回答の後の最初の回りで、すぐ上限にならないため）。
 	runTask, err := s.contractRunTaskIDFor(ctx, cid, rep.ExternalRunID)
 	if err != nil {
 		return err

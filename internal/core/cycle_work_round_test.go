@@ -22,7 +22,7 @@ func (f *delegateFixture) setStatusRaw(t *testing.T, id string, st Status) {
 	cid, _ := parseChallengeID(id)
 	mexec(t, f.s, `UPDATE challenge SET status = ?, version = version + 1 WHERE id = ?`, string(st), cid)
 	if st != StatusAwaitingHuman {
-		// 人間対応待ちを離れる書き換えは、開いている保留を閉じる（closeOpenHoldsUnlessHeld の理由を参照）。
+		// あなた待ちを離れる書き換えは、開いている保留を閉じる（closeOpenHoldsUnlessHeld の理由を参照）。
 		mexec(t, f.s, `UPDATE hold SET closed_at = '2026-11-23T00:00:00.000Z' WHERE challenge_id = ? AND answer IS NULL AND closed_at IS NULL`, cid)
 	}
 }
@@ -122,7 +122,7 @@ func TestCountRoundWork_AC21_OwnerWaitingRunIsNeitherActiveNorStartable(t *testi
 	}
 }
 
-// AC-22・AC-23: 完了の承認を待っているだけの課題の実行は作業中の実行に数えず、その課題はいま始められるものにも数えない。
+// AC-22・AC-23: 完了確認を待っているだけの課題の実行は作業中の実行に数えず、その課題はいま始められるものにも数えない。
 func TestCountRoundWork_AC22_AC23_CompletionApprovalWaitIsNeitherActiveNorStartable(t *testing.T) {
 	t.Parallel()
 	f := newOwnerWaitFixture(t, 2)

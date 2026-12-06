@@ -7,10 +7,10 @@ import (
 	"github.com/masanami/flywheel/internal/core/coretest"
 )
 
-// 区切り S4c-1: `flywheel show` の足されたタスクの印（tasks[].added）・足す依頼の一覧（additions[]）・完了の承認の要約。
+// 区切り S4c-1: `flywheel show` の足されたタスクの印（tasks[].added）・足す依頼の一覧（additions[]）・完了確認の要約。
 // 足す依頼は、土台の道具（coretest.InsertTaskAddition）で直接置いて確かめる。
 
-// addedTaskWorkspace は T-1〜T-3 を持つ着手中の課題に、T-1 を出どころとする足す依頼 TA-1 を置き、T-3 をその依頼で足したタスクにする。
+// addedTaskWorkspace は T-1〜T-3 を持つ進行中の課題に、T-1 を出どころとする足す依頼 TA-1 を置き、T-3 をその依頼で足したタスクにする。
 func addedTaskWorkspace(t *testing.T) (ws, id string) {
 	t.Helper()
 	ws, id = approvedTasksWorkspace(t)
@@ -83,7 +83,7 @@ func TestShowJSON_AdditionsIsAnEmptyArrayWithoutAdditions_AC202(t *testing.T) {
 	}
 }
 
-// AC-208: 完了の承認待ちの課題の show に、計画の後に足したタスクの題名が出る。それ以外の状態では出さない。
+// AC-208: 完了確認待ちの課題の show に、計画の後に足したタスクの題名が出る。それ以外の状態では出さない。
 func TestShowText_AddedTasksAreListedWhileAwaitingCompletion_AC208(t *testing.T) {
 	t.Parallel()
 	ws, id := addedTaskWorkspace(t)

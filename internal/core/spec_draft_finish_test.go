@@ -304,7 +304,7 @@ func TestFinishSpecDraft_RequiredFactsAreNotCounted(t *testing.T) {
 	t.Parallel()
 	f := sfStart(t, SpecDraft{})
 	f.flowConnector().RequiredFacts = map[string][]string{"quality_gate": {"pass"}}
-	// 数える処理は、タスクを持たない実行では課題が着手中のときだけ数えるので、その状態にして読む（分類済では守りが無くても数えない）。
+	// 数える処理は、タスクを持たない実行では課題が進行中のときだけ数えるので、その状態にして読む（分類済では守りが無くても数えない）。
 	f.write(t, func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `UPDATE challenge SET status = 'in_progress' WHERE id = ?`, f.cid)
 		return err

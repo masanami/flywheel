@@ -35,9 +35,9 @@ func challengeAwaitsAddition(ctx context.Context, tx *sql.Tx, cid int64, agent *
 }
 
 // countExpandWork は、計画の段が「足す」の形で進められる課題の数（課題ごとに 1 と数える。判断点は課題ごとに 1 回呼ぶ）。
-// 着手中の課題で、判断点を呼ぶ対象（selectJ2ExpandTargets。pending の足す依頼を持ち、足せて、タスクに結び付かない実行が無い）、
+// 進行中の課題で、判断点を呼ぶ対象（selectJ2ExpandTargets。pending の足す依頼を持ち、足せて、タスクに結び付かない実行が無い）、
 // または、足せる課題に、済みの expand_after のタスクで足す依頼がまだ無いもの（段が足す依頼を作ってから呼ぶ）。
-// 同じ課題の別のタスクが着手中でも数える。awaiting_owner の足す依頼・保留中の課題・見込みが不明の課題は数えない。
+// 同じ課題の別のタスクが進行中でも数える。awaiting_owner の足す依頼・保留中の課題・見込みが不明の課題は数えない。
 func countExpandWork(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration) (int, error) {
 	targets, _, err := selectJ2ExpandTargets(ctx, tx, agent)
 	if err != nil {

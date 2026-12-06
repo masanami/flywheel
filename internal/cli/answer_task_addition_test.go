@@ -36,7 +36,7 @@ const taskAdditionHoldOptions = `[{"id":"add","label":"足す","description":"�
 	`{"id":"skip","label":"足さずに進める","description":"タスクを足さず、いまの計画のまま進める"},` +
 	`{"id":"replan","label":"計画を作り直す","description":"計画を作り直す（動いている作業が終わるまで選べない）"}]`
 
-// overLimitAdditionWorkspace は、上限 14 USD・見込み 10 USD の着手中の課題に、上限を超える足す依頼（足した後の見込み 15 USD）と、
+// overLimitAdditionWorkspace は、上限 14 USD・見込み 10 USD の進行中の課題に、上限を超える足す依頼（足した後の見込み 15 USD）と、
 // その保留（task_add_over_limit。選択肢 add の説明は $15）を置いた、保留中の課題を作る。
 func overLimitAdditionWorkspace(t *testing.T) (ws, id string) {
 	t.Helper()

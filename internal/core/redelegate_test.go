@@ -119,7 +119,7 @@ func TestFailureHold_TakenOverTaskIsNotDelegatedAgainAndCanBeMarkedDone(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 手の submit と同じく、タスクは検証中になる（検証が満たさなければ着手中へ戻る）。
+	// 手の submit と同じく、タスクは検証中になる（検証が満たさなければ進行中へ戻る）。
 	if task.Status != TaskStatusVerifying || task.TakenOver {
 		t.Errorf("task = %+v, want verifying and not taken over", task)
 	}

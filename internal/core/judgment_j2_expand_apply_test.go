@@ -290,7 +290,7 @@ func TestExpandApply_ConsecutiveInvalidOutputsHoldTheInProgressChallengeAndAnswe
 	if adds := f.additions(t); len(adds) != 1 || adds[0].State != TaskAdditionPending {
 		t.Errorf("additions = %+v, want pending kept", adds)
 	}
-	// 保留に回答すると、課題は着手中へ戻る。
+	// 保留に回答すると、課題は進行中へ戻る。
 	if _, _, err := f.s.ExecuteAnswer(context.Background(), AnswerRequest{ChallengeID: f.id, ExpectedVersion: d.Version, Answer: "続けて"}, verifiedAttestationForTest(t, f.id)); err != nil {
 		t.Fatalf("answer: %v", err)
 	}

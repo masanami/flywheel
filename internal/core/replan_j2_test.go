@@ -9,7 +9,7 @@ import (
 // このファイルは、計画の作り直しの J2 の入力（済みのタスク・課題の単位の確かめの指摘）と、済みのタスクがある課題の計画の検査（uses_integration が真）を、
 // 実ストアと偽の判断の IF で検証する。
 
-// replanFixture は、統合先を使う 2 個のタスク（a が済み・b が着手中）の計画を承認済みで持ち、保留への --replan の回答の後（分類済）の課題。
+// replanFixture は、統合先を使う 2 個のタスク（a が済み・b が進行中）の計画を承認済みで持ち、保留への --replan の回答の後（分類済）の課題。
 // holdMut が非 nil なら、回答の前に、開いている保留の行（問い・理由）をそれで書き換える。
 func newReplanJ2Fixture(t *testing.T, holdMut func(f *paFixture, cid int64)) *paFixture {
 	t.Helper()

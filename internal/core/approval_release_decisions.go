@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-// このファイルは、完了の承認（T13）と release の単独の承認の ① で、承認の対象の release ごとに PR の head を
-// 取得し、承認の対象にできない release を理由つきで外す判定を持つ。CLI の approve と画面の完了の承認
+// このファイルは、完了確認（T13）と release の単独の承認の ① で、承認の対象の release ごとに PR の head を
+// 取得し、承認の対象にできない release を理由つきで外す判定を持つ。CLI の approve と画面の完了確認
 // （server）の両方がこの判定を使い、どの release を同時に承認するかを経路で変えない。
 // GitHub は読まない（取得の口は呼び出し元が ReleaseHeadSources で渡す）。
 
@@ -23,7 +23,7 @@ const (
 	ReleaseExcludeVerifiedHeadMismatch ReleaseExcludeReason = "verified_head_mismatch"
 	ReleaseExcludeMergedUnapproved     ReleaseExcludeReason = "merged_unapproved"
 	// ReleaseExcludeUINotApprovable は、宣言の chat_approvable_operations が release を含まないので、画面の
-	// 完了の承認では release を承認しない（本番反映の保留つきの完了の承認になる）ことを表す（CLI では使わない）。
+	// 完了確認では release を承認しない（本番反映の保留つきの完了確認になる）ことを表す（CLI では使わない）。
 	ReleaseExcludeUINotApprovable ReleaseExcludeReason = "ui_not_approvable"
 )
 
@@ -133,7 +133,7 @@ func DecideReleases(ctx context.Context, ws string, src ReleaseHeadSources, ops 
 	return out, nil
 }
 
-// DecideCompletionReleases は完了の承認（保留なし）の ① の判定。p.PendingReleases が無ければ nil。
+// DecideCompletionReleases は完了確認（保留なし）の ① の判定。p.PendingReleases が無ければ nil。
 func DecideCompletionReleases(ctx context.Context, ws string, src ReleaseHeadSources, p *ApprovalPreview) ([]ReleaseDecision, error) {
 	if len(p.PendingReleases) == 0 {
 		return nil, nil
@@ -242,7 +242,7 @@ func ExcludedReleaseIDsOf(ds []ReleaseDecision) []string {
 	return out
 }
 
-// UIReleaseApprovable は、画面（経路 ui）の完了の承認が release を同時に承認してよいか（宣言の
+// UIReleaseApprovable は、画面（経路 ui）の完了確認が release を同時に承認してよいか（宣言の
 // chat_approvable_operations が release を含むか）を返す。宣言を読めなければ誤り。
 func UIReleaseApprovable(ws string) (bool, error) {
 	decl, err := LoadAgentDeclaration(ws)

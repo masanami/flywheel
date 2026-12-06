@@ -1,6 +1,6 @@
 package core
 
-// このファイルは、タスクの検証（統合先を使う着手中の課題の、検証中のタスク 1 個を対象にする J5。区切り S3b）を、実ストア・偽の
+// このファイルは、タスクの検証（統合先を使う進行中の課題の、検証中のタスク 1 個を対象にする J5。区切り S3b）を、実ストア・偽の
 // 判断の呼び出し・偽の契約のコマンドで固定する。受入基準ごとに、基準の文が述べる条件・結果・値を確かめる。
 
 import (
@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// taskVerifyFixture は、統合先を使う課題 C-1 が着手中で、タスクが検証中（成果物は取り込み済み。中身の識別は c0ffee1）の足場。
+// taskVerifyFixture は、統合先を使う課題 C-1 が進行中で、タスクが検証中（成果物は取り込み済み。中身の識別は c0ffee1）の足場。
 func newTaskVerifyFixture(t *testing.T) *reviewFlowFixture {
 	t.Helper()
 	f := newIntegrationFixture(t)
@@ -116,7 +116,7 @@ func (f *reviewFlowFixture) addSecondVerifyingTask(t *testing.T, sourceKey strin
 	}
 }
 
-// AC-97・AC-98: 統合先を使う着手中の課題の検証中のタスク（検証した中身が無い）は対象になり、J5 の run の task_id はそのタスクである。
+// AC-97・AC-98: 統合先を使う進行中の課題の検証中のタスク（検証した中身が無い）は対象になり、J5 の run の task_id はそのタスクである。
 func TestJ5TaskTarget_VerifyingTaskWithoutVerifiedRefIsTargetedAndRunRecordsTheTask(t *testing.T) {
 	t.Parallel()
 	f := newTaskVerifyFixture(t)
@@ -223,7 +223,7 @@ func TestJ5TaskTarget_HeldChallengesTaskIsNotTargeted(t *testing.T) {
 	}
 }
 
-// 統合先を使わない課題の着手中の検証中のタスクは、タスクの検証の対象にしない（S3a のまま）。
+// 統合先を使わない課題の進行中の検証中のタスクは、タスクの検証の対象にしない（S3a のまま）。
 func TestJ5TaskTarget_NonIntegrationChallengeIsNotTargeted(t *testing.T) {
 	t.Parallel()
 	f := newTaskVerifyFixture(t)
@@ -436,7 +436,7 @@ func TestJ5TaskResult_DiscardedResultIsRedoneByTheNextJ5(t *testing.T) {
 	}
 }
 
-// ID を指定した操作: 着手中の統合先の課題は検証中のタスクを検証する。対象が無ければ ErrInvalidTransition。
+// ID を指定した操作: 進行中の統合先の課題は検証中のタスクを検証する。対象が無ければ ErrInvalidTransition。
 func TestJ5TaskTarget_ExplicitChallengeIDVerifiesItsTasks(t *testing.T) {
 	t.Parallel()
 	f := newTaskVerifyFixture(t)
@@ -521,7 +521,7 @@ func TestJ5TaskTarget_UnfinishedRunKeepsTheTaskOutOfTargets(t *testing.T) {
 	})
 }
 
-// 検証中でないタスク（着手中）は、契約の実行があっても対象にしない。
+// 検証中でないタスク（進行中）は、契約の実行があっても対象にしない。
 func TestJ5TaskTarget_TaskNotVerifyingIsNotTargeted(t *testing.T) {
 	t.Parallel()
 	f := newTaskVerifyFixture(t)

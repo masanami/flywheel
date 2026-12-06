@@ -127,7 +127,7 @@ it("AC-181 #995・AC-381 #806: サイクルを回すと進むものの合計と�
     "計画 2",
   );
   expect(structure.querySelector('[data-stage="release"]')).toHaveTextContent(
-    "反映 0",
+    "main マージ 0",
   );
   expect(
     [...structure.querySelectorAll("[data-stage]")].map((e) =>
@@ -158,7 +158,7 @@ it("#806: サイクルの状態・結果・段の全部の値に文言がある"
     expect(cycleResultText(r)).toBe(CYCLE_RESULT_LABELS[r]);
   }
   expect(CYCLE_WORK_STAGES.map((s) => CYCLE_WORK_STAGE_LABELS[s])).toEqual([
-    "反映",
+    "main マージ",
     "要求の片付け",
     "分類",
     "計画",

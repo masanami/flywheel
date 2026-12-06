@@ -635,7 +635,7 @@ func TestReplanAfterStartCancelsOldTasksKeepsDoneAndCreatesNewOnes(t *testing.T)
 	}
 	snapshot := statuses()
 
-	// 着手中の保留へ、範囲が変わる印つきで回答する。
+	// 進行中の保留へ、範囲が変わる印つきで回答する。
 	if _, err := f.s.HoldChallenge(ctx0, ChannelCLI, f.id, HoldInput{Question: "範囲を変えたい"}); err != nil {
 		t.Fatalf("hold: %v", err)
 	}

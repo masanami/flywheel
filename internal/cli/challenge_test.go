@@ -182,7 +182,7 @@ func TestRunList_FiltersByStatusCodeAndLabel(t *testing.T) {
 func TestRunList_InvalidStatusIsValidationFailed(t *testing.T) {
 	t.Parallel()
 	ws := initializedWorkspace(t)
-	for _, status := range []string{"計画承認待ち（未分類 → … → 完了）", "レビュー待ち"} {
+	for _, status := range []string{"計画の承認待ち（未分類 → … → 完了）", "レビュー待ち"} {
 		requireErrorCode(t, []string{"list", "--status", status, "--workspace", ws}, 1, CodeValidationFailed)
 	}
 }

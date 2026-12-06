@@ -61,7 +61,7 @@ func TestMetricsCompare_GroupsAreNearestTenExcludingTheTargetAndTheBoundary(t *t
 	for d := 16; d <= 20; d++ { // 5 件が後
 		mRun(t, s, mDone(t, s, "a", d), "delegate", nil, int64(d)*1_000_000)
 	}
-	mChallenge(t, s, "never approved") // 完了の承認なしは入らない
+	mChallenge(t, s, "never approved") // 完了確認なしは入らない
 	// 差し戻しだけの課題は入らない。
 	rej := mChallenge(t, s, "rej")
 	mApproval(t, s, rej, "completion", "rejected", "cli", "tty_confirm", mAt(14), `["issues"]`)

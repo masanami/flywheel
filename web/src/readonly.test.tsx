@@ -65,7 +65,7 @@ function destinations(agents: string[], challengeId?: string): Destination[] {
         id: `${first}/approve-completion`,
         hash: `${c}/approve-completion`,
         wait: () =>
-          screen.findByRole("heading", { level: 2, name: /^完了の承認/ }),
+          screen.findByRole("heading", { level: 2, name: /^完了確認/ }),
       },
       {
         id: `${first}/task`,

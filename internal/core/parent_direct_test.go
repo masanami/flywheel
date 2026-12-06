@@ -333,7 +333,7 @@ func TestParentDirectChallenge_IsNeverAnAutoTargetWhileHeldNorAfterCompleteDirec
 	}
 }
 
-// --- 完了の承認と、承認後の完了 ---
+// --- 完了確認と、承認後の完了 ---
 
 func approveCompletionForTest(t *testing.T, s *Store, id string) {
 	t.Helper()
@@ -453,7 +453,7 @@ func TestApproval_AfterApprovalItIsAnOrdinaryCompletionCountedAndMarkedDirect(t 
 		t.Errorf("direct completion mark after approval = %+v", d.DirectCompletions)
 	}
 
-	// 普段の完了と同じに数える（完了の承認を受けた課題として metrics の対象になり、完了の承認の発生が残る）。
+	// 普段の完了と同じに数える（完了確認を受けた課題として metrics の対象になり、完了確認の発生が残る）。
 	m, err := s.Metrics(context.Background(), MetricsOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -734,7 +734,7 @@ func TestTable_T15_HasADirectCompletionTargetOfAwaitingHuman(t *testing.T) {
 	}
 }
 
-// ① 親が直接した完了の差し戻しは、着手中ではなく「親が直接やる」保留（人間対応待ち）へ戻る。保留を立てた元の状態に
+// ① 親が直接した完了の差し戻しは、進行中ではなく「親が直接やる」保留（あなた待ち）へ戻る。保留を立てた元の状態に
 // よらず同じで（②）、戻した保留の from_status は元の保留の from_status、問いの文は差し戻しの理由（③）。
 func TestReject_OfADirectCompletionReturnsToAParentDirectHold(t *testing.T) {
 	t.Parallel()
@@ -843,7 +843,7 @@ func TestReject_DirectCompletionCanBeCompletedAgainAndRejectedAgain(t *testing.T
 	}
 }
 
-// ⑤ 通常の完了（T8 由来）の差し戻しは従来どおり着手中へ戻り、保留は立たない。
+// ⑤ 通常の完了（T8 由来）の差し戻しは従来どおり進行中へ戻り、保留は立たない。
 func TestReject_OfAnOrdinaryCompletionStillReturnsToInProgressWithoutAHold(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
@@ -1018,7 +1018,7 @@ func TestExportImport_CarriesTheCompletionDirectFlag(t *testing.T) {
 	}
 }
 
-// 計画承認待ちの課題で、親が直接行う保留を立て、完了として記録し、差し戻されたら親が直接行う保留へ戻る
+// 計画の承認待ちの課題で、親が直接行う保留を立て、完了として記録し、差し戻されたら親が直接行う保留へ戻る
 // （#519）。承認を待っている計画は一連の流れを通して残る。
 func TestPlanApproval_ParentDirectHoldCompleteDirectAndRejectKeepThePlan(t *testing.T) {
 	t.Parallel()
@@ -1061,7 +1061,7 @@ func TestPlanApproval_ParentDirectHoldCompleteDirectAndRejectKeepThePlan(t *test
 	}
 }
 
-// 計画承認待ちから立てた保留を回答で解くと、計画承認待ちへ戻り、承認待ちの計画は残る。
+// 計画の承認待ちから立てた保留を回答で解くと、計画の承認待ちへ戻り、承認待ちの計画は残る。
 func TestPlanApproval_AnswerReturnsToPlanApprovalAndKeepsThePlan(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
@@ -1084,7 +1084,7 @@ func TestPlanApproval_AnswerReturnsToPlanApprovalAndKeepsThePlan(t *testing.T) {
 	}
 }
 
-// 計画承認待ちから親が直接行う保留を立てた課題を作る（承認待ちの計画を 1 版持つ）。
+// 計画の承認待ちから親が直接行う保留を立てた課題を作る（承認待ちの計画を 1 版持つ）。
 func holdFromPlanApprovalForTest(t *testing.T, s *Store) *Challenge {
 	t.Helper()
 	c := createAndAdvance(t, s, StatusAwaitingPlanApproval)
@@ -1096,7 +1096,7 @@ func holdFromPlanApprovalForTest(t *testing.T, s *Store) *Challenge {
 	return h
 }
 
-// 計画承認待ちから立てた親が直接行う保留のあいだは、計画の承認（T5）は invalid_transition で断られ、
+// 計画の承認待ちから立てた親が直接行う保留のあいだは、計画の承認（T5）は invalid_transition で断られ、
 // 状態・計画・作業ログが変わらない（#519）。
 func TestPlanApproval_ParentDirectHoldBlocksPlanApprovalAndChangesNothing(t *testing.T) {
 	t.Parallel()
@@ -1131,7 +1131,7 @@ func TestPlanApproval_ParentDirectHoldBlocksPlanApprovalAndChangesNothing(t *tes
 	}
 }
 
-// 計画承認待ちから立てた親が直接行う保留のあいだも、親が直接行った完了を差し戻して保留へ戻った後も、
+// 計画の承認待ちから立てた親が直接行う保留のあいだも、親が直接行った完了を差し戻して保留へ戻った後も、
 // 委譲と自動の計画（J2）の対象に選ばれない（選び方は変えず、既存の関数で確かめる。#519）。
 // 保留中と差し戻し後の課題は、委譲の対象になりうる承認済みで spec つきの計画を持たせ、状態だけが
 // 外れる理由になるようにする。
@@ -1141,7 +1141,7 @@ func TestPlanApproval_ParentDirectHoldIsNotADelegationOrJ2TargetBeforeAndAfterRe
 	s := f.s
 	fixedActor(t, "alice")
 	ctx := context.Background()
-	// 承認済みで spec つきの計画 v1 を持つ課題を計画承認待ちへ置き（計画 v1 の承認の後に作り直した計画を
+	// 承認済みで spec つきの計画 v1 を持つ課題を計画の承認待ちへ置き（計画 v1 の承認の後に作り直した計画を
 	// 待っている形）、そこから親が直接行う保留を立てる。
 	holdFromPlanApprovalWithApprovedSpec := func(title string) string {
 		t.Helper()
@@ -1168,7 +1168,7 @@ func TestPlanApproval_ParentDirectHoldIsNotADelegationOrJ2TargetBeforeAndAfterRe
 		t.Fatalf("status after reject = %q, want awaiting_human", r.Status)
 	}
 	// 比較用（選び方が働いていることの確認）: 保留にしていない分類済の課題は J2 の対象になり、
-	// 同じ形の計画を持つ着手中の課題は委譲の対象になる。
+	// 同じ形の計画を持つ進行中の課題は委譲の対象になる。
 	other := createAndAdvance(t, s, StatusClassified)
 	otherID, _ := parseChallengeID(other.ID)
 	inProgress := f.newInProgress(t, "in-progress", "P1", planSpec(nil))
@@ -1193,8 +1193,8 @@ func TestPlanApproval_ParentDirectHoldIsNotADelegationOrJ2TargetBeforeAndAfterRe
 	}
 }
 
-// 計画承認待ちから立てた親が直接行う保留のあいだは計画の承認の依頼（承認の要約・カードの approve_plan）が
-// 出ず、回答で計画承認待ちへ戻ると再び出て、承認（T5）すると保留の前から残っていた計画のまま着手中へ進む（#519）。
+// 計画の承認待ちから立てた親が直接行う保留のあいだは計画の承認の依頼（承認の要約・カードの approve_plan）が
+// 出ず、回答で計画の承認待ちへ戻ると再び出て、承認（T5）すると保留の前から残っていた計画のまま進行中へ進む（#519）。
 func TestPlanApproval_AnswerRestoresTheApprovalRequestAndApprovalProceedsWithTheKeptPlan(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
@@ -1252,7 +1252,7 @@ func TestPlanApproval_AnswerRestoresTheApprovalRequestAndApprovalProceedsWithThe
 	}
 }
 
-// 計画承認待ちから来て計画が残っている課題が、親が直接行った完了で完了確認待ちにあるとき、完了の承認の要約は
+// 計画の承認待ちから来て計画が残っている課題が、親が直接行った完了で完了確認待ちにあるとき、完了確認の要約は
 // 計画を持たず（計画は計画の承認のときだけ）、親が直接行った完了の記録を持つ（#519。承認画面の API の形への
 // 変換は internal/view の TestFromApprovalPreview_CompletionWithDirectCompletionHasNoPlan が確かめる）。
 func TestPlanApproval_CompletionSummaryAfterCompleteDirectHasDirectCompletionAndNoPlan(t *testing.T) {

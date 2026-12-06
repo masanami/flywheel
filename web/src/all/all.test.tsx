@@ -63,7 +63,7 @@ it("AC-383 #806: 「あなたを待っている」に、2 つのエージェン�
   );
   expect(r[0]).toHaveTextContent("計画の承認");
   expect(r[0]).toHaveTextContent("計画を待つ課題");
-  expect(r[3]).toHaveTextContent("完了の承認");
+  expect(r[3]).toHaveTextContent("完了確認");
   // 不可逆操作の承認の題名は課題の一覧から引く
   // 並びは種類の順（承認 → 回答）。同じ種類の中は API の並び。
   expect(r[1]).toHaveTextContent("不可逆操作の承認");

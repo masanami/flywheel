@@ -17,7 +17,7 @@ export type WaitingKind = (typeof WAITING_KINDS)[number];
 
 export const WAITING_LABELS: Record<WaitingKind, string> = {
   plan_approval: "計画の承認",
-  completion_approval: "完了の承認",
+  completion_approval: "完了確認",
   operation: "不可逆操作の承認",
   answer: "回答",
   discrepancy: "取り込み元の確認",

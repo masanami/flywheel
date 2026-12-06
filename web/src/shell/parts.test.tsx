@@ -53,7 +53,7 @@ const nh = (p: Partial<StatusNeedsHuman>): StatusNeedsHuman => ({
 it("#803: あなたを待っているものの種類は 8 つで、全部に語があり、並びが決まっている", () => {
   expect(WAITING_KINDS.map((k) => WAITING_LABELS[k])).toEqual([
     "計画の承認",
-    "完了の承認",
+    "完了確認",
     "不可逆操作の承認",
     "回答",
     "取り込み元の確認",

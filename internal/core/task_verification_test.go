@@ -1,6 +1,6 @@
 package core
 
-// このファイルは、完了の検証（J5）・完了の差し戻し・反映のやり直し・取り下げ・完了の承認を、タスクの単位に合わせる変更
+// このファイルは、完了の検証（J5）・完了の差し戻し・反映のやり直し・取り下げ・完了確認を、タスクの単位に合わせる変更
 // （区切り S2a。docs/features/core-redesign.md の受入基準 AC-126〜AC-143）を、実ストアで検証する。
 // 受入基準 1 件ごとに、基準の文が述べる条件・結果・値を確かめるテストを置く。
 // AC-129（指示文 j5.md の記述）は internal/invoker の TestJ5Prompt_TaskSection... が確かめる。
@@ -394,7 +394,7 @@ func TestJ5Task_AC139_WithdrawLeavesDoneTasks(t *testing.T) {
 
 // --- オーケストレーターの直接の完了 ---
 
-// directCompletionFixture は、タスク t1（in_progress）と済みのタスク dn を持つ着手中の C-1 を、親が直接やる保留へ置いたもの。
+// directCompletionFixture は、タスク t1（in_progress）と済みのタスク dn を持つ進行中の C-1 を、親が直接やる保留へ置いたもの。
 func directCompletionFixture(t *testing.T) *delegateFixture {
 	t.Helper()
 	f := newDelegateFixture(t)
@@ -494,7 +494,7 @@ func TestJ5Task_AC143_AfterADirectCompletionIsRejectedAndAnsweredTheRemainingTas
 	completeDirectNow(t, f)
 	rejectCompletionNow(t, f.s, "C-1", "やり直して")
 
-	// 保留への回答で着手中へ戻る。
+	// 保留への回答で進行中へ戻る。
 	prev, err := f.s.PrepareAnswer(context.Background(), "C-1", "続けて")
 	if err != nil {
 		t.Fatalf("PrepareAnswer: %v", err)

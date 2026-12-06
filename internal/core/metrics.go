@@ -98,17 +98,17 @@ func MetricsDefinitions() map[string]MetricsDefinition {
 		"rejection_rate": {
 			Numerator:   "対象の課題のうち、完了の差し戻しを 1 回以上受けた課題の数（計画の差し戻しは入れない）",
 			Denominator: "対象の課題の数",
-			Period:      "対象の課題は、期間（ローカルの時刻の日付。両端を含む）に完了の承認を受けた課題",
+			Period:      "対象の課題は、期間（ローカルの時刻の日付。両端を含む）に完了確認を受けた課題",
 		},
 		"resume_count": {
 			Numerator:   "対象の課題の委譲の run のうち、再開（resumed_from_run_id を持つ）の件数",
 			Denominator: "対象の課題の数（課題あたりの平均）",
-			Period:      "対象の課題は、期間（ローカルの時刻の日付。両端を含む）に完了の承認を受けた課題",
+			Period:      "対象の課題は、期間（ローカルの時刻の日付。両端を含む）に完了確認を受けた課題",
 		},
 		"cost_per_challenge": {
 			Numerator:   "対象の課題ごとの、課題に紐づくすべての run の cost_usd の合計（NULL の run は入れず unknown_cost_runs に件数を添える）",
 			Denominator: "対象の課題の数（平均と中央値）",
-			Period:      "対象の課題は、期間（ローカルの時刻の日付。両端を含む）に完了の承認を受けた課題",
+			Period:      "対象の課題は、期間（ローカルの時刻の日付。両端を含む）に完了確認を受けた課題",
 		},
 		"approval_count": {
 			Numerator:   "期間に記録した承認と差し戻しの行の数（種類・決定・経路・本人確認の方式ごと）",
@@ -118,7 +118,7 @@ func MetricsDefinitions() map[string]MetricsDefinition {
 	}
 }
 
-// Metrics は期間に完了の承認を受けた課題を対象に、指標を数える。ストアを書かない。
+// Metrics は期間に完了確認を受けた課題を対象に、指標を数える。ストアを書かない。
 // 同じ入力に対して同じ結果を返す（並びは固定）。
 func (s *Store) Metrics(ctx context.Context, opt MetricsOptions) (*MetricsResult, error) {
 	res := &MetricsResult{}
@@ -185,7 +185,7 @@ func metricsRange(col, lo, hi string) (string, []any) {
 	return strings.Join(conds, " AND "), args
 }
 
-// metricsTargets は期間に完了の承認を受けた課題の内部 ID（昇順）。
+// metricsTargets は期間に完了確認を受けた課題の内部 ID（昇順）。
 func metricsTargets(ctx context.Context, tx *sql.Tx, lo, hi string) ([]int64, error) {
 	cond, args := metricsRange("decided_at", lo, hi)
 	rows, err := tx.QueryContext(ctx,

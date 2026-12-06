@@ -18,7 +18,7 @@ type TaskPhase string
 
 // TaskPhase の値。
 const (
-	// TaskPhaseRunning は着手中か検証中（状態が in_progress か verifying）。
+	// TaskPhaseRunning は進行中か検証中（状態が in_progress か verifying）。
 	TaskPhaseRunning TaskPhase = "running"
 	// TaskPhaseWaiting は、そのタスクに答えていないオーナー宛ての保留がある（種類が親が直接行うの保留は数えない）。
 	TaskPhaseWaiting TaskPhase = "waiting"
@@ -64,7 +64,7 @@ func taskPhase(status *TaskStatus, waiting bool, deps []string, depStatus map[st
 	return TaskPhaseNext
 }
 
-// taskProgress は表示の区分が running のタスクの細かい進みを決める（それ以外は nil）。着手中は working。検証中は、
+// taskProgress は表示の区分が running のタスクの細かい進みを決める（それ以外は nil）。進行中は working。検証中は、
 // 統合先を使う課題で、終わっていない最後の契約の実行が、統合先へ入れる依頼を出していれば（land_ref がある）landing、
 // 検証を通っただけ（verified_ref だけがある）なら verified、それ以外（統合先を使わない課題を含む）は verifying。
 // landing と verified の決め方は、タスクの詳細の統合先へ入れる進み（sent・verified）と同じ。
@@ -89,7 +89,7 @@ func taskProgress(phase TaskPhase, status *TaskStatus, usesIntegration *bool, ve
 }
 
 // challengeProgress は統合先を使う課題の細かい進みを決める（統合先を使わない課題・どれにも当たらないときは nil）。
-// 検証中は checking。着手中で、取りやめを除く全部のタスクが済みで、上げる依頼の終わっていない契約の実行があれば reflecting。
+// 検証中は checking。進行中で、取りやめを除く全部のタスクが済みで、上げる依頼の終わっていない契約の実行があれば reflecting。
 func challengeProgress(status Status, usesIntegration *bool, tasks []TreeTask, reflecting bool) *ChallengeProgress {
 	if usesIntegration == nil || !*usesIntegration {
 		return nil
@@ -114,7 +114,7 @@ func challengeProgress(status Status, usesIntegration *bool, tasks []TreeTask, r
 	return &p
 }
 
-// planTaskPhases は計画承認待ちの要約のタスク（前提は計画の中の key。状態は無い）の表示の区分を、tasks と同じ順で返す。
+// planTaskPhases は計画の承認待ちの要約のタスク（前提は計画の中の key。状態は無い）の表示の区分を、tasks と同じ順で返す。
 func planTaskPhases(tasks []PlanTaskView) []TaskPhase {
 	out := make([]TaskPhase, 0, len(tasks))
 	for _, t := range tasks {

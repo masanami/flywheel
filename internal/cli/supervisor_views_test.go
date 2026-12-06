@@ -14,7 +14,7 @@ import (
 
 const svRaisedAt = "2026-11-22T00:00:00.000Z"
 
-// svHoldChallenge は人間対応待ちの課題に、止まり方 verify_uncertain と、スーパーバイザーの状態 state の保留を 1 件置く。
+// svHoldChallenge はあなた待ちの課題に、止まり方 verify_uncertain と、スーパーバイザーの状態 state の保留を 1 件置く。
 func svHoldChallenge(t *testing.T, ws, state, findings, recommendation string) string {
 	t.Helper()
 	id := createForCase(t, ws)
@@ -159,7 +159,7 @@ func TestStatus_PendingMixedWithEscalatedOrNullStaysOwnerWaiting_AC237_AC238(t *
 		}
 		n := challengeIDToInternalID(t, id)
 		// 仕様で起こりうる形にする: 課題を止める保留とタスクを止める保留は同時に開かないので、別々のタスクを止める保留を 2 つ並べる
-		// （着手中から立つ。1 つはスーパーバイザー待ち〔pending〕、もう 1 つは上げた〔escalated〕か印の無い保留）。
+		// （進行中から立つ。1 つはスーパーバイザー待ち〔pending〕、もう 1 つは上げた〔escalated〕か印の無い保留）。
 		coretest.InsertApprovedPlan(t, ws, n, "BODY", showTasksSpec)
 		coretest.Exec(t, ws, `INSERT INTO hold (challenge_id, question, from_status, raised_at, stop_kind, supervisor_state, task_id, scope)
 			VALUES (?, 'どうしますか？', 'in_progress', ?, 'verify_uncertain', 'pending', (SELECT MIN(id) FROM task WHERE challenge_id = ?), 'task')`,

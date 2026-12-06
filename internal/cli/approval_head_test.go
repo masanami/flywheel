@@ -476,7 +476,7 @@ func TestApproveHead_HoldReleaseCreatesNoReleaseApproval(t *testing.T) {
 	}
 }
 
-// --- 完了の承認での merged_unapproved の release（M45H16。AC-107a〜AC-107c） ---
+// --- 完了確認での merged_unapproved の release（M45H16。AC-107a〜AC-107c） ---
 
 func (f *completionFixture) revokedAsMergedUnapproved(t *testing.T, op string) {
 	t.Helper()

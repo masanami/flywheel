@@ -646,7 +646,7 @@ func usesIntegrationText(v *bool) string {
 	return "使わない"
 }
 
-// writeAddedTasks は完了の承認の要約へ、計画の後に足したタスクの一覧（題名・出どころ）を書く。無ければ何も書かない。
+// writeAddedTasks は完了確認の要約へ、計画の後に足したタスクの一覧（題名・出どころ）を書く。無ければ何も書かない。
 func writeAddedTasks(b *strings.Builder, ts []core.AddedTask) {
 	if len(ts) == 0 {
 		return
@@ -789,7 +789,7 @@ func supervisorHandsTakenText(m map[core.SupervisorHand]int) string {
 }
 
 // supervisorQuestionsText は、スーパーバイザーが答えた子の問い（core が結果 executed の対処の記録から集めたもの）を、
-// 問い・答え・根拠の順に並べる。完了の承認のときにオーナーが中身を確かめるための表示。無ければ空。
+// 問い・答え・根拠の順に並べる。完了確認のときにオーナーが中身を確かめるための表示。無ければ空。
 func supervisorQuestionsText(qs []core.SupervisorQuestion) string {
 	if len(qs) == 0 {
 		return ""

@@ -152,7 +152,7 @@ func runApproveOperation(a Args, verifier core.Verifier, id string, holdRelease 
 
 // runApproveChallenge は `flywheel approve <C-ID> [--hold-release]` の実装
 // （T5・T13・T14）。--hold-release は完了確認待ちの課題にだけ指定できる。
-// 計画承認待ちの課題への指定は usage_error（fail-closed。core.Verify を
+// 計画の承認待ちの課題への指定は usage_error（fail-closed。core.Verify を
 // 呼ぶ前＝端末を開く前に拒否する）。完了確認待ちなら core.ExecuteApproval に
 // HoldRelease をそのまま渡す（T14。D12 の release の一括承認を core 側で
 // 抑止する）。
@@ -165,7 +165,7 @@ func runApproveChallenge(a Args, verifier core.Verifier, id string, holdRelease 
 	if holdRelease {
 		switch preview.Kind {
 		case core.ApprovalKindPlan:
-			return nil, NewError(CodeUsageError, "計画承認待ちの課題への --hold-release は指定できません")
+			return nil, NewError(CodeUsageError, "計画の承認待ちの課題への --hold-release は指定できません")
 		case core.ApprovalKindCompletion:
 			// 完了確認待ち: T14 として下の通常経路（本人確認→Execute）へ進む。
 		default:
@@ -178,7 +178,7 @@ func runApproveChallenge(a Args, verifier core.Verifier, id string, holdRelease 
 		}
 	}
 
-	// 完了の承認（--hold-release なし）は、同時に承認する release の head を ① で取得し、承認の対象に
+	// 完了確認（--hold-release なし）は、同時に承認する release の head を ① で取得し、承認の対象に
 	// できない release を外す。
 	var rds []releaseDecision
 	if preview.Kind == core.ApprovalKindCompletion && !holdRelease {
@@ -358,7 +358,7 @@ func runAnswer(a Args) (any, error) {
 	}
 
 	if replan && !core.ReplanAllowedFrom(preview.FromStatus) {
-		return nil, NewError(CodeValidationFailed, "--replan は、保留の直前の状態が着手中・検証中（承認済みの計画に基づく作業の途中）の課題にだけ付けられます")
+		return nil, NewError(CodeValidationFailed, "--replan は、保留の直前の状態が進行中・検証中（承認済みの計画に基づく作業の途中）の課題にだけ付けられます")
 	}
 	summary := answerSummaryText(preview, replan)
 	att, err := core.Verify(channelFor(a), verifier, summary, id)
@@ -595,7 +595,7 @@ func approvalSummaryText(p *core.ApprovalPreview, decision core.ApprovalDecision
 	return buildApprovalSummary(p, decision, holdRelease, reason, nil)
 }
 
-// approvalSummaryTextWithReleases は完了の承認（--hold-release なし）の要約。同時に承認される release を
+// approvalSummaryTextWithReleases は完了確認（--hold-release なし）の要約。同時に承認される release を
 // ① の判定（rds）の承認の対象だけにし、外した release は同時には承認されない側に示す。head と理由を添える。
 func approvalSummaryTextWithReleases(p *core.ApprovalPreview, rds []releaseDecision) string {
 	return buildApprovalSummary(p, core.ApprovalDecisionApproved, false, nil, rds)
@@ -634,7 +634,7 @@ func buildApprovalSummary(p *core.ApprovalPreview, decision core.ApprovalDecisio
 		writeCompletionStageSummary(&b, p)
 	}
 	if p.Kind == core.ApprovalKindCompletion {
-		// D12: 完了の承認の要約は、同時に承認される release と、同時には
+		// D12: 完了確認の要約は、同時に承認される release と、同時には
 		// 承認されない不可逆操作の一覧を含む（#13）。どちらへ振り分けるかは
 		// core が今回の操作（承認か差し戻しか・--hold-release か）から決める
 		// ため、要約は常に実際の結果と一致する（self-review 指摘）。
@@ -670,7 +670,7 @@ func buildApprovalSummary(p *core.ApprovalPreview, decision core.ApprovalDecisio
 	return b.String()
 }
 
-// writeDirectCompletionSummary は完了の承認の要約へ、親が直接行った完了の記録の成果物の参照と説明を、完了条件の
+// writeDirectCompletionSummary は完了確認の要約へ、親が直接行った完了の記録の成果物の参照と説明を、完了条件の
 // 次に書く（完了の検証〈J5〉を通っていないので、承認の根拠はこれらと完了条件）。記録が無ければ何も足さない。
 func writeDirectCompletionSummary(b *strings.Builder, p *core.ApprovalPreview) {
 	dc := p.DirectCompletion
@@ -686,7 +686,7 @@ func writeDirectCompletionSummary(b *strings.Builder, p *core.ApprovalPreview) {
 	}
 }
 
-// writeConditionsAfterRelease は完了の承認の要約へ、検証が「本番反映で満たされる見込み」と区分した
+// writeConditionsAfterRelease は完了確認の要約へ、検証が「本番反映で満たされる見込み」と区分した
 // 達成条件を書く（#451）。無ければ何も書かない。この操作で本番反映が 1 つも承認されない
 // （--hold-release・差し戻し・head の照合で外れた・release が無い）ときは、満たされないまま残ることを
 // 見出しで示す。承認済みで未実行の release があれば、それが走れば満たされることを示す。
@@ -766,7 +766,7 @@ func taskFrameText(t core.PlanTaskView) string {
 	return "（枠: 実装 " + strconv.FormatFloat(*t.BudgetImplUSD, 'f', -1, 64) + " USD・レビュー対応 " + strconv.FormatFloat(*t.BudgetReviewUSD, 'f', -1, 64) + " USD）"
 }
 
-// writeCompletionStageSummary は完了の承認の要約へ、予想と実物の変更後の対を書く
+// writeCompletionStageSummary は完了確認の要約へ、予想と実物の変更後の対を書く
 // （対の組み立ては core の Pairs。足りない位置は印を出す）。
 func writeCompletionStageSummary(b *strings.Builder, p *core.ApprovalPreview) {
 	if len(p.Pairs) == 0 {
@@ -785,7 +785,7 @@ func writeCompletionStageSummary(b *strings.Builder, p *core.ApprovalPreview) {
 	}
 }
 
-// operationListSummary は不可逆操作の一覧を、完了の承認の要約に埋め込む
+// operationListSummary は不可逆操作の一覧を、完了確認の要約に埋め込む
 // 1行の要約テキストにする。空なら「(無し)」。
 func operationListSummary(ops []core.IrreversibleOperation) string {
 	if len(ops) == 0 {

@@ -141,8 +141,8 @@ func selectLaunchTasks(ctx context.Context, tx *sql.Tx, workspace string, conn *
 	if Status(status) != StatusAwaitingHuman {
 		return sel, nil
 	}
-	// 人間対応待ちの課題（タスクを止める保留だけが開いているものだけが、ここへ来る）は、進めてよいタスクだけを選ぶ（述語 taskMayProceed）。
-	// 進めようが無い課題の保留（tasks_blocked）は、課題の状態で決めるので、着手中へ戻ってから行う（Blocked を返さない）。
+	// あなた待ちの課題（タスクを止める保留だけが開いているものだけが、ここへ来る）は、進めてよいタスクだけを選ぶ（述語 taskMayProceed）。
+	// 進めようが無い課題の保留（tasks_blocked）は、課題の状態で決めるので、進行中へ戻ってから行う（Blocked を返さない）。
 	out := &launchSelection{Busy: sel.Busy, NotStarted: sel.NotStarted, SpecDrafts: sel.SpecDrafts}
 	held := 0
 	for _, t := range sel.Tasks {
@@ -156,7 +156,7 @@ func selectLaunchTasks(ctx context.Context, tx *sql.Tx, workspace string, conn *
 			held++
 		}
 	}
-	// 起動できるタスクが保留で外れて残らなかったときも、起動しなかった理由を残す（課題が着手中のときの理由は引き継ぐ）。
+	// 起動できるタスクが保留で外れて残らなかったときも、起動しなかった理由を残す（課題が進行中のときの理由は引き継ぐ）。
 	if len(out.Tasks) == 0 && held > 0 && len(out.NotStarted) == 0 && !out.Busy {
 		out.NotStarted = append(out.NotStarted, NotStarted{ChallengeID: challengeID, Reason: NotStartedNoTasks,
 			Detail: "起動できるタスクは、タスクを止める保留の回答を待っている"})
@@ -253,7 +253,7 @@ func selectLaunchTasksOfChallenge(ctx context.Context, tx *sql.Tx, workspace str
 	}
 
 	// タスクを止める保留が開いているタスクは起動しない（保留が閉じるまで延ばす）。開いている間は、進めようが無い課題の保留
-	// （tasks_blocked）も立てない（課題の状態で決めるまま。人間対応待ちの間は立てない）。
+	// （tasks_blocked）も立てない（課題の状態で決めるまま。あなた待ちの間は立てない）。
 	heldTasks, err := openTaskHoldTaskIDs(ctx, tx, cid)
 	if err != nil {
 		return nil, err

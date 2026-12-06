@@ -187,7 +187,7 @@ func TestPollContractRuns_CancelFailureHoldsAndIsNotRetried(t *testing.T) {
 	}
 }
 
-// succeeded で課題は着手中から検証中へ進み、成果物が J5 から見える。
+// succeeded で課題は進行中から検証中へ進み、成果物が J5 から見える。
 func TestPollContractRuns_SucceededMovesTheChallengeToVerifyingAndJ5SeesTheArtifacts(t *testing.T) {
 	t.Parallel()
 	f := newContractFixture(t)
@@ -410,7 +410,7 @@ func TestPollContractRuns_MalformedStatusHoldsWithoutUpdatingTheContract(t *test
 		t.Fatalf("question = %q, want the malformed kind and no options listed", q)
 	}
 	if n := f.count(t, `SELECT COUNT(*) FROM challenge WHERE status = 'in_progress'`); n != 0 {
-		t.Fatalf("in_progress challenges = %d, want 0（保留で人間対応待ち）", n)
+		t.Fatalf("in_progress challenges = %d, want 0（保留であなた待ち）", n)
 	}
 }
 

@@ -37,7 +37,7 @@ func artifactMissingPending(t *testing.T) *delegateFixture {
 	return f
 }
 
-// 保留を reverify で閉じると、課題は着手中へ戻り、印にその対処の記録の ID が入り、照合する実行は保留の原因の実行になる。
+// 保留を reverify で閉じると、課題は進行中へ戻り、印にその対処の記録の ID が入り、照合する実行は保留の原因の実行になる。
 func TestSupervisorReverify_ArtifactMissingMarksTheChallengeForReconciliation(t *testing.T) {
 	t.Parallel()
 	f := artifactMissingPending(t)
@@ -112,7 +112,7 @@ func TestSupervisorReverify_ArtifactMissingThenStillNotFoundHoldsAgain(t *testin
 	}
 }
 
-// 取得の失敗なら、いまの取得の失敗の扱い（連続の数え）へ入り、課題は着手中のまま、印は NULL に戻る。
+// 取得の失敗なら、いまの取得の失敗の扱い（連続の数え）へ入り、課題は進行中のまま、印は NULL に戻る。
 func TestSupervisorReverify_ArtifactMissingThenFetchFailureCountsAsAFetchFailure(t *testing.T) {
 	t.Parallel()
 	f := artifactMissingPending(t)

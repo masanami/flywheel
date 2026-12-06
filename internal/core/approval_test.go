@@ -656,7 +656,7 @@ func TestExecuteApproval_DecisionOutsideClosedSetIsValidationError(t *testing.T)
 	}
 }
 
-// --- D12: 完了の承認は未承認の release を同じトランザクションで一括承認する（#13） ---
+// --- D12: 完了確認は未承認の release を同じトランザクションで一括承認する（#13） ---
 
 // setUpChallengeAwaitingCompletionWithOperations は、完了確認待ちの課題に
 // pending の release を2件・delete/external_send/other を1件ずつ登録した
@@ -740,7 +740,7 @@ func TestExecuteApproval_CompletionApprovesAllPendingReleasesButNotOtherKinds(t 
 		}
 	}
 
-	// D12: 完了の承認と release ごとの承認は別々の approval 記録として残る
+	// D12: 完了確認と release ごとの承認は別々の approval 記録として残る
 	// （kind=completion が1件、kind=release が release の数だけ）。
 	var completionCount, releaseCount int
 	for _, a := range detail.Approvals {
@@ -762,7 +762,7 @@ func TestExecuteApproval_CompletionApprovesAllPendingReleasesButNotOtherKinds(t 
 	}
 }
 
-// AC-56 相当（core 側）: 作業ログには完了の承認と release ごとの承認が別々の
+// AC-56 相当（core 側）: 作業ログには完了確認と release ごとの承認が別々の
 // エントリとして（それぞれ actor・経路・本人確認の方式つきで）残る。
 func TestExecuteApproval_CompletionRecordsSeparateActivityEntriesForEachRelease(t *testing.T) {
 	t.Parallel()
@@ -899,8 +899,8 @@ func TestApprovalPreview_ReleaseEffect(t *testing.T) {
 		wantApproved    []string
 		wantNotApproved []string
 	}{
-		{"完了の承認", completion, ApprovalDecisionApproved, false, []string{"OP-1"}, []string{"OP-2"}},
-		{"完了の承認 --hold-release", completion, ApprovalDecisionApproved, true, nil, []string{"OP-1", "OP-2"}},
+		{"完了確認", completion, ApprovalDecisionApproved, false, []string{"OP-1"}, []string{"OP-2"}},
+		{"完了確認 --hold-release", completion, ApprovalDecisionApproved, true, nil, []string{"OP-1", "OP-2"}},
 		{"完了の差し戻し", completion, ApprovalDecisionRejected, false, nil, []string{"OP-1", "OP-2"}},
 		{
 			"計画の承認",
@@ -980,8 +980,8 @@ func TestExecuteApproval_RejectedWithHoldReleaseIsValidationError(t *testing.T) 
 	}
 }
 
-// AC-46 相当（D12 の conflict の一方）: 完了の承認の要約表示後・確認前に
-// 別プロセスが対象の release を先に承認すると、完了の承認は成立しない。
+// AC-46 相当（D12 の conflict の一方）: 完了確認の要約表示後・確認前に
+// 別プロセスが対象の release を先に承認すると、完了確認は成立しない。
 func TestExecuteApproval_ConflictWhenAReleaseIsApprovedStandaloneAfterSummaryShown(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
@@ -1005,7 +1005,7 @@ func TestExecuteApproval_ConflictWhenAReleaseIsApprovedStandaloneAfterSummarySho
 		t.Fatalf("ExecuteOperationApproval() error = %v", err)
 	}
 
-	// 完了の承認は、Prepare 時点の古い版のままでは conflict。
+	// 完了確認は、Prepare 時点の古い版のままでは conflict。
 	att := verifiedAttestationForTest(t, c.ID)
 	_, _, err = s.ExecuteApproval(context.Background(), ApprovalRequest{
 		ChallengeID: c.ID, ExpectedVersion: prev.Version, Decision: ApprovalDecisionApproved,
@@ -1024,8 +1024,8 @@ func TestExecuteApproval_ConflictWhenAReleaseIsApprovedStandaloneAfterSummarySho
 	}
 }
 
-// AC-46 相当（D12 の conflict のもう一方）: 完了の承認の要約表示後・確認前に
-// 別プロセスが op add で不可逆操作を足すと、完了の承認は成立しない。
+// AC-46 相当（D12 の conflict のもう一方）: 完了確認の要約表示後・確認前に
+// 別プロセスが op add で不可逆操作を足すと、完了確認は成立しない。
 func TestExecuteApproval_ConflictWhenOpAddHappensAfterSummaryShown(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
@@ -1092,7 +1092,7 @@ func TestExecuteAnswer_HoldCarriesCauseRunID(t *testing.T) {
 	}
 }
 
-// 承認済みで未実行の release（state=approved）が課題にあるとき、完了の承認の要約はそれを知らせる
+// 承認済みで未実行の release（state=approved）が課題にあるとき、完了確認の要約はそれを知らせる
 // （承認の見出しが「満たされないまま残る」とは別になる根拠。noWaitingRelease と同じ見方）。
 func TestPrepareApproval_CompletionReportsApprovedUnexecutedRelease(t *testing.T) {
 	t.Parallel()

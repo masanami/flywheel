@@ -318,7 +318,7 @@ func TestIntegrationReview_HeldChallengeDoesNotVerifyTaskUntilResolved(t *testin
 	}
 }
 
-// 取りやめのタスクのレビュー待ちは、統合先を使わない課題でも受け取らない（課題は着手中のまま・操作も保留も作らない）。
+// 取りやめのタスクのレビュー待ちは、統合先を使わない課題でも受け取らない（課題は進行中のまま・操作も保留も作らない）。
 func TestReceiveReview_CancelledTaskIsNotReceivedForNonIntegration(t *testing.T) {
 	t.Parallel()
 	f := newIntakeFixture(t, reviewConnectorsJSON)

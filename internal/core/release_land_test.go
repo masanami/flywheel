@@ -20,11 +20,11 @@ type landFixture struct {
 	fake *fakeRelease
 	// head は承認した中身で、委譲先のレビュー待ちの中身の識別と同じ。
 	head string
-	// trace は newLandFixtureWith が進めた間の課題の状態（着手中・検証中・完了の承認待ち・完了）。
+	// trace は newLandFixtureWith が進めた間の課題の状態（進行中・検証中・完了確認待ち・完了）。
 	trace []Status
 }
 
-// newLandFixture は、検証中のタスクの実行（レビュー待ち）を、完了の承認（反映の操作も承認）まで進める。課題は完了になる。
+// newLandFixture は、検証中のタスクの実行（レビュー待ち）を、完了確認（反映の操作も承認）まで進める。課題は完了になる。
 func newLandFixture(t *testing.T) *landFixture {
 	t.Helper()
 	return newLandFixtureWith(t, landConnectorsJSON, nil)
@@ -463,7 +463,7 @@ func TestPollContractRuns_AReflectRequestOfADoneChallengeIsNotReadByTheDelegatio
 	}
 }
 
-// 課題が着手中で、タスクの実行が running のとき、委譲の段の先頭の状態の確認は commands.status を呼ぶ（見直し前と同じ）。
+// 課題が進行中で、タスクの実行が running のとき、委譲の段の先頭の状態の確認は commands.status を呼ぶ（見直し前と同じ）。
 func TestPollContractRuns_ARunningTaskRunOfAnInProgressChallengeIsStillRead(t *testing.T) {
 	t.Parallel()
 	f := newContractFixture(t)

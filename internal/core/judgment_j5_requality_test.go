@@ -32,7 +32,7 @@ func requalityOutputOfLastJ5(t *testing.T, f *reviewFlowFixture) (result, output
 	return string(r.Result), r.Output
 }
 
-// 記録の版が先頭と違えば、J5 を呼ばずに not_met で閉じ、課題を着手中へ戻し、上限にも発生にも数えない。
+// 記録の版が先頭と違えば、J5 を呼ばずに not_met で閉じ、課題を進行中へ戻し、上限にも発生にも数えない。
 func TestJ5Requality_StaleRecordClosesWithoutCallingJ5AndIsNotCounted(t *testing.T) {
 	t.Parallel()
 	f := newRequalityFixture(t)
@@ -342,7 +342,7 @@ func TestJ5Requality_TaskVerificationIsNotCounted(t *testing.T) {
 		t.Fatalf("items = %+v, J5 inputs = %d, want one item and no J5 call", res.Items, len(f.j5.j5Inputs))
 	}
 	if n := f.count(t, `SELECT COUNT(*) FROM task WHERE status = 'in_progress'`); n != 1 {
-		t.Fatalf("in_progress tasks = %d, want 1（着手中へ戻す）", n)
+		t.Fatalf("in_progress tasks = %d, want 1（進行中へ戻す）", n)
 	}
 	if n := f.count(t, `SELECT verify_not_met_streak FROM task`); n != 0 {
 		t.Fatalf("verify_not_met_streak = %d, want 0", n)

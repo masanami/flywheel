@@ -75,7 +75,7 @@ func (f *headFixture) rh(op *IrreversibleOperation, head string) ReleaseHead {
 	return r
 }
 
-// approve は完了の承認を、①の直後の版で要求する。
+// approve は完了確認を、①の直後の版で要求する。
 func (f *headFixture) approve(t *testing.T, heads []ReleaseHead, excluded []string) error {
 	t.Helper()
 	prev, err := f.s.PrepareApproval(context.Background(), f.c.ID)

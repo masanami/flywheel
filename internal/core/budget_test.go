@@ -80,7 +80,7 @@ func TestBudget_MaxBudgetAndReservedAreTheImplRemainingOnly(t *testing.T) {
 	}
 }
 
-// refreshInProgress は succeeded の run の後に、課題を着手中へ戻す（検証中へ進んだ課題を再び委譲の対象にする）。
+// refreshInProgress は succeeded の run の後に、課題を進行中へ戻す（検証中へ進んだ課題を再び委譲の対象にする）。
 func (f *delegateFixture) refreshInProgress(t *testing.T, id string) {
 	t.Helper()
 	cid, _ := parseChallengeID(id)

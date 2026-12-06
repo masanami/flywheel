@@ -11,7 +11,7 @@ import (
 
 // 完了の照合（成果物の種類 pr）で、GitHub からの取得の失敗と「見つからない」を分ける（#487・
 // 決定 2026-11-08 オーナー）。取得の失敗だけなら保留を作らず課題の状態も変えず、連続回数を 1 増やして
-// 次の周で照合だけをやり直す。連続 3 回で人間対応待ち。「成果物あり」か「見つからない」で 0 に戻す。
+// 次の周で照合だけをやり直す。連続 3 回であなた待ち。「成果物あり」か「見つからない」で 0 に戻す。
 // 既定の報告はブランチ feat/x・pr_urls https://github.com/o/r/pull/1（委譲先 o/r）。
 
 // fetchFailures は課題 C-1 の照合の取得の失敗の連続回数と、記録した調べたブランチ（NULL は ""）。
@@ -21,7 +21,7 @@ func (f *delegateFixture) fetchFailures(t *testing.T) (string, string) {
 		f.queryString(t, `SELECT reconcile_fetch_branch FROM challenge WHERE id = 1`)
 }
 
-// assertUnchangedAfterFetchFailure は、取得の失敗の後に課題が着手中のまま・未回答の保留なし・回数が want であることを確かめる。
+// assertUnchangedAfterFetchFailure は、取得の失敗の後に課題が進行中のまま・未回答の保留なし・回数が want であることを確かめる。
 func assertUnchangedAfterFetchFailure(t *testing.T, f *delegateFixture, res *DelegateResult, want string) {
 	t.Helper()
 	d := f.detail(t, "C-1")
@@ -63,7 +63,7 @@ func TestReconcileFetchFailure_OnlyFailuresDoNotHoldAndCount(t *testing.T) {
 	}
 }
 
-// (b) 次の周では子を起動せず照合だけをやり直し、3 回続けて失敗したら人間対応待ちにする。理由には
+// (b) 次の周では子を起動せず照合だけをやり直し、3 回続けて失敗したらあなた待ちにする。理由には
 // 取得の失敗・連続の回数・最後のエラーのメッセージが出る。
 func TestReconcileFetchFailure_RetriesWithoutLaunchingAndHoldsOnTheThirdFailure(t *testing.T) {
 	t.Parallel()
@@ -118,7 +118,7 @@ func TestReconcileFetchFailure_RetriesWithoutLaunchingAndHoldsOnTheThirdFailure(
 }
 
 // (c) 見つからないと確定した場合（ブランチの 404・PR の空の一覧・pr_urls の 404）は、いまと同じく
-// 人間対応待ちにし、問いに「成果物が見つからない」と書く。回数は 0 のまま。
+// あなた待ちにし、問いに「成果物が見つからない」と書く。回数は 0 のまま。
 func TestReconcileFetchFailure_ConfirmedNotFoundStillHolds(t *testing.T) {
 	t.Parallel()
 	f := newReconFixture(t, "impl")
@@ -459,7 +459,7 @@ func TestReconcileFetchFailure_NotRetriedAfterAJ5Run(t *testing.T) {
 	}
 }
 
-// やり直しの時点で報告が宣言の検査を通らなくなっていたら、着手中のまま残さず人間対応待ちにする。
+// やり直しの時点で報告が宣言の検査を通らなくなっていたら、進行中のまま残さずあなた待ちにする。
 func TestReconcileFetchFailure_UnretriableReportHolds(t *testing.T) {
 	t.Parallel()
 	f := newReconFixture(t, "impl")

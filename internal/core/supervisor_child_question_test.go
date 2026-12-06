@@ -534,7 +534,7 @@ func TestChildQuestion_AnswerChangesNoApprovalOrBudget(t *testing.T) {
 	}
 }
 
-// 判断の間に課題が着手中でなくなっていたら、答えは実行せず、断りの記録（rejected・state_changed）を残す（委譲先へ答えを返さない）。
+// 判断の間に課題が進行中でなくなっていたら、答えは実行せず、断りの記録（rejected・state_changed）を残す（委譲先へ答えを返さない）。
 func TestChildQuestion_AnswerIsRejectedWhenTheChallengeLeftProgress(t *testing.T) {
 	t.Parallel()
 	c := newLimitCase(t)
@@ -563,7 +563,7 @@ func TestChildQuestion_AnswerIsRejectedWhenTheChallengeLeftProgress(t *testing.T
 	}
 }
 
-// 判断の間に課題が着手中でなくなったら、上げる手も実行済みにしない（保留を作れないので、断りの記録 rejected・state_changed だけを残す）。
+// 判断の間に課題が進行中でなくなったら、上げる手も実行済みにしない（保留を作れないので、断りの記録 rejected・state_changed だけを残す）。
 func TestChildQuestion_EscalateIsRejectedWhenTheChallengeLeftProgress(t *testing.T) {
 	t.Parallel()
 	c := newLimitCase(t)

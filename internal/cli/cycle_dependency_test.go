@@ -11,7 +11,7 @@ import (
 // 偽の claude・偽の gh で検証する。本物の claude・gh は起動しない。
 
 // newUnmetDependencyTarget は依存先として満たされない（完了していない）課題を作る。どの段の対象にもならない
-// 状態（完了の承認待ち）に置き、J1・J2・J5 の対象が依存元だけになるようにする。
+// 状態（完了確認待ち）に置き、J1・J2・J5 の対象が依存元だけになるようにする。
 func newUnmetDependencyTarget(t *testing.T, ws string) string {
 	t.Helper()
 	return createWithStatusForCase(t, ws, "awaiting_completion_approval")

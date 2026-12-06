@@ -78,7 +78,7 @@ func sdSetSpec(t *testing.T, s *Store, id, specPath, base string) {
 	})
 }
 
-// sdNew は下書き（sdDoc）を持つ着手中の課題を作る。
+// sdNew は下書き（sdDoc）を持つ進行中の課題を作る。
 func sdNew(t *testing.T, f *delegateFixture, title string, list planAcceptanceCriteria, repo, operation string, keys ...string) string {
 	t.Helper()
 	id := f.newInProgress(t, title, "P1", sdPlan(list, repo, operation, keys...))

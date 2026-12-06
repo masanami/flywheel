@@ -15,7 +15,7 @@ import (
 // 下書きづくりの保留への回答（docs/features/request-to-plan-s2b.md の「保留への答え方」）を実ストアで確かめる。
 // テストの名前の AC の番号は、Issue #1354 の受け持ち（親 #1339 の受入基準の並び順）。
 
-// saFixture は理由 reason の下書きづくりの保留を持つ人間対応待ちの課題を作る。
+// saFixture は理由 reason の下書きづくりの保留を持つあなた待ちの課題を作る。
 func saFixture(t *testing.T, reason SpecDraftHoldReason, attempts int) (*j2Fixture, string, Hold) {
 	t.Helper()
 	f, id, runID := shDrafting(t, SpecDraftStateRunning, attempts)

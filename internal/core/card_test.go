@@ -95,7 +95,7 @@ func TestDeriveCard_NoRunNoModifiersAndEmptyLists(t *testing.T) {
 	}
 }
 
-// 8 つのうち 3 つ以上（計画承認待ち・triage・予算切れ・未承認操作・食い違い）が重なる課題は定義順で並ぶ。
+// 8 つのうち 3 つ以上（計画の承認待ち・triage・予算切れ・未承認操作・食い違い）が重なる課題は定義順で並ぶ。
 func TestDeriveCard_ActionsOrderMultiple(t *testing.T) {
 	t.Parallel()
 	c := Challenge{ID: "C-1", Status: StatusAwaitingPlanApproval}

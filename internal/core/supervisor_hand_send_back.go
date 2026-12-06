@@ -6,7 +6,7 @@ import (
 	"fmt"
 )
 
-// supervisorHandSendBack は手 send_back の実行。保留を閉じ（共通の resolveSupervisorHold）、課題を着手中に、保留が指すタスクも着手中にする。
+// supervisorHandSendBack は手 send_back の実行。保留を閉じ（共通の resolveSupervisorHold）、課題を進行中に、保留が指すタスクも進行中にする。
 // 添え書き（note）は、対処の記録に残る。次の回りの状態の確認で、レビュー待ちへの返しを決める所（pendingReviewReply）が、
 // 最後の契約のコマンドより新しい send_back の note を、指摘として委譲先へ 1 回だけ返す。
 // 差し戻しの回数には数える（decideRework が、結果が executed の send_back を数える）が、タスクの検証の連続の「満たしていない」の数えは変えない。

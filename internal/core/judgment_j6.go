@@ -26,7 +26,7 @@ import (
 	"strings"
 )
 
-// NotStartedNotLearnable は、ID を指定した `learn` の課題が対象の条件（状態が完了か人間対応待ちで、
+// NotStartedNotLearnable は、ID を指定した `learn` の課題が対象の条件（状態が完了かあなた待ちで、
 // 未分類の発生を持つ）を満たさず、J6 を起動しなかったことを表す。`cycle` の not_started の閉集合
 // （NotStartedReasonValues）に含まれる。
 const NotStartedNotLearnable NotStartedReason = "not_learnable"
@@ -321,7 +321,7 @@ func loadJ6Runs(ctx context.Context, tx *sql.Tx, cid int64) ([]runRow, error) {
 	return out, nil
 }
 
-// learnableStatus は J6 の対象になる課題の状態（完了・取り下げ・人間対応待ち）。取り下げは結末が
+// learnableStatus は J6 の対象になる課題の状態（完了・取り下げ・あなた待ち）。取り下げは結末が
 // 出ている点で完了と同じで、対象にしないと未分類の発生が metrics に残り続ける（M45P32）。
 func learnableStatus(st Status) bool {
 	return st == StatusDone || st == StatusWithdrawn || st == StatusAwaitingHuman
@@ -849,7 +849,7 @@ func (s *Store) finalizeJ6Output(ctx context.Context, in J6AutoInput, runIDDispl
 // --- 対象の選び方と本体 ---
 
 // selectJ6AutoTargets は ID を省略した `learn` が対象にする課題の内部整数 ID を ID の昇順で返す。
-// 対象は、未分類の発生を持ち、状態が完了・取り下げ・人間対応待ちの課題。上流の状態による除外はしない
+// 対象は、未分類の発生を持ち、状態が完了・取り下げ・あなた待ちの課題。上流の状態による除外はしない
 // （完了した課題は上流が closed のことが多い）。終了していない run（周をまたいで続く契約の run を含む。
 // challengeHasActiveRun）を持つ課題は、J1・J2・J5 の自動の対象選びと同じく選ばない。
 func selectJ6AutoTargets(ctx context.Context, tx *sql.Tx) ([]int64, error) {
@@ -961,7 +961,7 @@ func (s *Store) LearnJ6(ctx context.Context, in J6AutoInput) (*JudgmentAutoResul
 
 // j6FailureLimitHit は課題の J6 の連続失敗が上限に達していれば NotStarted（failure_limit）を返す。
 // 数え方は loadJudgmentLimitHit（課題の現在の版と、最後の回答済みの保留で区切る）を使う。J6 は
-// 課題の状態と版を変えないので、完了の課題では失敗が溜まれば外れたままになり、人間対応待ちの課題では
+// 課題の状態と版を変えないので、完了の課題では失敗が溜まれば外れたままになり、あなた待ちの課題では
 // 保留への回答（版が変わる）で数え直しになる。
 func (s *Store) j6FailureLimitHit(ctx context.Context, ch Challenge, cid int64, decl *AgentDeclaration) (*NotStarted, error) {
 	limit := judgmentFailureLimit(decl)

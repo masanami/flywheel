@@ -482,7 +482,7 @@ func TestApprovalSummaryForCompletionCarriesScreenValues(t *testing.T) {
 	}
 }
 
-// 計画承認待ちの要約には、完了承認画面の値は入らない（空配列）。
+// 計画の承認待ちの要約には、完了承認画面の値は入らない（空配列）。
 func TestApprovalSummaryForPlanHasNoScreenValues(t *testing.T) {
 	ws := initWorkspace(t)
 	approvalFixture(t, ws, "awaiting_plan_approval")
@@ -589,7 +589,7 @@ func approveBodyFrom(t *testing.T, version int, rs []summaryRelease) string {
 	return string(b)
 }
 
-// 画面の完了の承認は、CLI の approve と同じ判定（core.DecideCompletionReleases）で release を外す: 検証の head と
+// 画面の完了確認は、CLI の approve と同じ判定（core.DecideCompletionReleases）で release を外す: 検証の head と
 // 異なり取り込みだけと確かめられない・承認を取り消した（merged_unapproved）・宣言に無いリポジトリの release は
 // 同時に承認せず未承認のまま残し、① の要約もその判定を示す。
 func TestApproveCompletionExcludesReleasesLikeTheCLI(t *testing.T) {
@@ -682,7 +682,7 @@ func TestApproveCompletionRefusesWhenTheHeadChangedAfterTheSummary(t *testing.T)
 	}
 }
 
-// 宣言の chat_approvable_operations が release を含まないワークスペースでは、画面の完了の承認は release を
+// 宣言の chat_approvable_operations が release を含まないワークスペースでは、画面の完了確認は release を
 // 承認せず（本番反映の保留つき）、① の要約も全部を ui_not_approvable で外して示す。
 func TestApproveCompletionHoldsReleasesWhenNotChatApprovable(t *testing.T) {
 	ws := initWorkspace(t)
