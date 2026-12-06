@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -32,6 +33,8 @@ type j1RawOutput struct {
 	Context  *string `json:"context"`
 	// FitsOneSlice は区切り 1 つに収まるか。mine では必須。
 	FitsOneSlice *bool `json:"fits_one_slice"`
+	// GoalIDs は課題が向いている目標の ID（"G-<n>"）。入力の「目標」区画にある active の目標から選ぶ。無ければ空か null。
+	GoalIDs []string `json:"goal_ids"`
 }
 
 // j1ValidatedOutput は core の閉集合・必須の組の検査を通った J1 の出力
@@ -50,6 +53,8 @@ type j1ValidatedOutput struct {
 	Context  *string
 	// FitsOneSlice は mine だけが持つ（mine では必ず非 nil。uncertain・not_mine の値は使わないので nil）。
 	FitsOneSlice *bool
+	// GoalIDs は形（G-<n>）の検査を通った目標の ID（重複なし）。存在・active かは書き込みの時点で見る。
+	GoalIDs []string
 }
 
 // j1OutputSchema は J1 の `--json-schema` に渡すスキーマを返す（§IF / API
@@ -78,6 +83,7 @@ func j1OutputSchema() []byte {
 			"reason":         map[string]any{"type": "string"},
 			"question":       map[string]any{"type": []string{"string", "null"}},
 			"headline":       map[string]any{"type": []string{"string", "null"}},
+			"goal_ids":       map[string]any{"type": []string{"array", "null"}, "items": map[string]any{"type": "string"}, "description": "この課題が向いている目標の ID（入力の「目標」区画の G-<n>。向いていなければ空）"},
 			"context":        map[string]any{"type": []string{"string", "null"}, "description": "位置づけ（この課題が全体の計画のどこにあり、なぜ要るか）"},
 		},
 		"required":             []string{"verdict", "reason"},
@@ -150,7 +156,19 @@ func validateJ1Output(data []byte) (*j1ValidatedOutput, bool) {
 		fits = raw.FitsOneSlice
 	}
 
-	return &j1ValidatedOutput{Verdict: verdict, Priority: priority, Size: size, Reason: raw.Reason, Question: raw.Question, Headline: headline, Context: jctx, FitsOneSlice: fits}, true
+	var goalIDs []string
+	seen := map[string]bool{}
+	for _, g := range raw.GoalIDs {
+		if _, ok := parseGoalID(g); !ok {
+			return nil, false
+		}
+		if !seen[g] {
+			seen[g] = true
+			goalIDs = append(goalIDs, g)
+		}
+	}
+
+	return &j1ValidatedOutput{Verdict: verdict, Priority: priority, Size: size, Reason: raw.Reason, Question: raw.Question, Headline: headline, Context: jctx, FitsOneSlice: fits, GoalIDs: goalIDs}, true
 }
 
 // checkedJ1Text は s が非 nil で check を通るときだけ s を返す（通らなければ nil）。
@@ -284,13 +302,18 @@ type TriageItem struct {
 
 // listJ1Triage は §J1「判定が not_mine で自動の対象から外れている課題は、
 // status の needs_human.triage に、理由と run の ID つきで出る」の一覧を
-// challenge_id の昇順で返す（loadChallengesByStatusSorted は未分類の課題の
-// 優先度が常に未設定であることから、結果として ID 昇順と一致する）。
+// challenge_id の昇順で返す（loadChallengesByStatusSorted は目標に向いた課題を先にするので、
+// ここで ID の昇順に並べ直す。表示の順に目標を効かせない）。
 func listJ1Triage(ctx context.Context, tx *sql.Tx) ([]TriageItem, error) {
 	challenges, err := loadChallengesByStatusSorted(ctx, tx, StatusUnclassified)
 	if err != nil {
 		return nil, err
 	}
+	sort.SliceStable(challenges, func(i, k int) bool {
+		a, _ := parseChallengeID(challenges[i].ID)
+		b, _ := parseChallengeID(challenges[k].ID)
+		return a < b
+	})
 	out := make([]TriageItem, 0)
 	for _, ch := range challenges {
 		cid, ok := parseChallengeID(ch.ID)
@@ -339,7 +362,13 @@ func (s *Store) buildJ1Sections(ctx context.Context, ch Challenge, decl *AgentDe
 
 	var holds []Hold
 	var sb *sourceBinding
+	var goals []Goal
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		gs, err := loadActiveGoals(ctx, tx)
+		if err != nil {
+			return err
+		}
+		goals = gs
 		hs, err := loadHolds(ctx, tx, cid)
 		if err != nil {
 			return err
@@ -371,6 +400,9 @@ func (s *Store) buildJ1Sections(ctx context.Context, ch Challenge, decl *AgentDe
 	}
 	if holdsText := formatHoldsSection(holds); holdsText != "" {
 		sections = append(sections, JudgmentDataSection{Label: "保留の記録", Content: holdsText})
+	}
+	if goalsText := formatGoalsSection(goals); goalsText != "" {
+		sections = append(sections, JudgmentDataSection{Label: "目標", Content: goalsText})
 	}
 	return sections, nil
 }
@@ -450,6 +482,9 @@ func (s *Store) applyJ1Mine(ctx context.Context, runIDDisplay, challengeIDDispla
 		tc.after["priority"] = nullablePriority(&priority)
 		tc.priority = &priority
 		patchJ1Text(tc, headline, jctx)
+		if err := attachJ1Goals(ctx, tc, out.GoalIDs); err != nil {
+			return err
+		}
 		mapped = true
 		return nil
 	})

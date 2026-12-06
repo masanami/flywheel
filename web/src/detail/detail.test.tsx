@@ -1543,12 +1543,20 @@ it.each([
     );
     render(<App />);
     act(() => FakeEventSource.latest.open());
-    const frame = await screen.findByTestId("challenge-frame");
-    const listCategory = await within(frame).findByTestId("progress-category");
-    expect(listCategory).toHaveTextContent(expected);
-    fireEvent.click(
-      within(frame).getByRole("link", { name: detail.tree.title }),
+    // 「仕事の状態」の画面（#1553）では、区分ごとの節に行が並ぶ。
+    const work = await screen.findByTestId("work-screen");
+    const row = await waitFor(() => {
+      const r = work.querySelector<HTMLAnchorElement>(
+        `[data-work-id="${detail.tree.id}"]`,
+      );
+      if (!r) throw new Error("row not found");
+      return r;
+    });
+    const group = row.closest("[data-work-category]");
+    expect(group?.querySelector(".work-heading span")).toHaveTextContent(
+      expected,
     );
+    fireEvent.click(row);
     const root = await screen.findByTestId("challenge-detail");
     expect(within(root).getByTestId("progress-category")).toHaveTextContent(
       expected,
@@ -1827,12 +1835,13 @@ it("一覧のカード API が失敗しても進行中に倒さず、詳細の�
   );
   render(<App />);
   act(() => FakeEventSource.latest.open());
-  const frame = await screen.findByTestId("challenge-frame");
-  expect(
-    await within(frame).findByTestId("progress-category"),
-  ).toHaveTextContent("区分を確認できません");
-  expect(within(frame).queryByText("進行中", { exact: true })).toBeNull();
-  fireEvent.click(within(frame).getByRole("link", { name: detail.tree.title }));
+  // 「仕事の状態」の画面（#1553）は、課題の一覧を読めないとき誤りを出し、行を「進行中」に置かない。
+  const work = await screen.findByTestId("work-screen");
+  expect(await within(work).findAllByRole("alert")).not.toHaveLength(0);
+  expect(work.querySelector(`[data-work-id="${detail.tree.id}"]`)).toBeNull();
+  act(() => {
+    window.location.hash = `#/a/alpha/challenges/${detail.tree.id}`;
+  });
   const root = await screen.findByTestId("challenge-detail");
   expect(q(root).getByTestId("progress-category")).toHaveTextContent(
     "区分を確認できません",

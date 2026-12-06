@@ -190,13 +190,14 @@ test("進行中の課題の一覧と詳細で区分が一致し、core の今の
   page,
 }) => {
   await page.goto("/#/a/alpha/work");
-  const frame = page.getByTestId("challenge-frame").filter({
-    has: page.getByRole("link", { name: "決済画面の改修", exact: true }),
-  });
-  await expect(frame.getByTestId("progress-category")).toHaveText("進行中");
-  await frame
-    .getByRole("link", { name: "決済画面の改修", exact: true })
-    .click();
+  // 「仕事の状態」の画面（#1553）では、区分ごとの節に行が並ぶ。
+  const row = page.locator('[data-work-id="C-11"]');
+  await expect(
+    page
+      .locator('[data-work-category="in_progress"]')
+      .locator('[data-work-id="C-11"]'),
+  ).toBeVisible();
+  await row.click();
   const status = page.getByTestId("detail-status");
   await expect(status.getByTestId("progress-category")).toHaveText("進行中");
   await expect(status).toContainText("品質検査（3 回目）");
