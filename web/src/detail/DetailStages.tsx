@@ -35,10 +35,7 @@ function Answer({ hold }: { hold: Hold }) {
   );
 }
 
-export function DetailStages({
-  show,
-  agentName,
-}: { show: ShowCardResponse; agentName: string }) {
+export function DetailStages({ show }: { show: ShowCardResponse }) {
   const { stages, challenge } = show;
   // 対は API の順序を保つ。両側とも空の行には表示する情報が無い。
   const pairs = show.pairs.filter(
@@ -100,7 +97,7 @@ export function DetailStages({
         </section>
       ) : null}
       {nonGoals.length > 0 && <NonGoalsView nonGoals={nonGoals} detail />}
-      <PlanIssues show={show} agentName={agentName} legacyIssues={issues} />
+      <PlanIssues show={show} legacyIssues={issues} />
       {latest || standaloneDecision ? (
         <section
           className="detail-section"

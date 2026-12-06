@@ -10,7 +10,7 @@ async function menuItem(panel: Locator, name: string, exact = false) {
 }
 
 // 本物の `flywheel serve` と種のストア（Go のテスト TestE2ESeed）で、画面が出そろった後の筋書きを確かめる。#813
-// 種: C-1 計画の承認待ち（タスク 2 件・問い 1 件）・C-2 進行中（タスク 3 件）・C-3 対応待ち・C-4 完了、
+// 種: C-1 計画の承認待ち（タスク 2 件・問い 2 件。2 件目だけ回答済み）・C-2 進行中（タスク 3 件）・C-3 対応待ち・C-4 完了、
 // F-1 未・F-2 済み・F-3 捨てた（フォローアップ）。種の題名は internal/core/e2e_seed_test.go と同じにする。
 // 試験は 1 つの serve と 1 つの種を共有する。計画の承認の試験だけが種を書き換えるので、最後に置く。
 test.use({ baseURL: process.env[BASE_URL_ENV] });
@@ -75,6 +75,37 @@ test("AC-442 #813: 本物の serve で、「いま進められること」に、
       .locator('[data-kind="plan_approval"]')
       .filter({ hasText: "計画の承認待ちの課題" }),
   ).toBeVisible();
+});
+
+test("#1604: 本物の serve で、課題の詳細は、詳細の API だけで回答済みの問いを「決めてほしいこと」から外す", async ({
+  page,
+  request,
+}) => {
+  const base = process.env[BASE_URL_ENV];
+  const res = await request.get(
+    `${base}/api/v1/workspaces/${AGENT}/challenges/C-1`,
+  );
+  expect(res.status()).toBe(200);
+  const detail = (await res.json()) as {
+    plans: {
+      topics: { questions: { question: string; answer: unknown }[] }[];
+    }[];
+  };
+  const qs = detail.plans[0]?.topics.flatMap((t) => t.questions) ?? [];
+  expect(qs.map((q) => [q.question, q.answer !== null])).toEqual([
+    ["どちらの案で進めますか", false],
+    ["いつ始めますか", true],
+  ]);
+
+  const approvalRequests: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/approval")) approvalRequests.push(r.url());
+  });
+  await page.goto(`/#/a/${AGENT}/challenges/C-1`);
+  const issues = page.getByTestId("detail-issues");
+  await expect(issues).toContainText("どちらの案で進めますか");
+  await expect(issues).not.toContainText("いつ始めますか");
+  expect(approvalRequests).toEqual([]);
 });
 
 test("#1560: 本物の serve で、設定の画面に、いま効いている設定が出て、編集の部品は無く、対話の欄で伝える案内がある", async ({
