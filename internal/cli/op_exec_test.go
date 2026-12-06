@@ -663,6 +663,8 @@ func TestOpExec_ChallengeRunsOnlyThatChallengesReleases(t *testing.T) {
 	newReleaseGH(t, execHead).mergeOutside(t)
 	opExecEnvelope(t, ws, 2, CodeUsageError, op, "--challenge", cid)
 	opExecEnvelope(t, ws, 1, CodeNotFound, "--challenge", "C-999")
+	opExecEnvelope(t, ws, 2, CodeUsageError, "--challenge", "")  // 値が空の --challenge は、全件の実行にしない
+	opExecEnvelope(t, ws, 2, CodeUsageError, "--challenge", " ") // 空白だけも同じ
 
 	doc := runJSON(t, ws, "op", "exec", "--challenge", cid)
 	_, items, _ := execItems(t, doc)

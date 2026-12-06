@@ -51,8 +51,11 @@ func runOpAdd(a Args) (any, error) {
 // 排他ロックは取らない）→ ExecuteReleases → EndCycle。
 func runOpExec(a Args) (any, error) {
 	// 引数の組の検査は、宣言を読む前に済ませる（入力規則の違反が宣言の有無で別の終了コードにならないように）。
-	challenge := a.Values["challenge"]
-	if challenge != "" && len(a.Positional) > 0 {
+	challenge, hasChallenge := a.Values["challenge"]
+	if hasChallenge && strings.TrimSpace(challenge) == "" {
+		return nil, NewError(CodeUsageError, "--challenge に課題の ID がありません")
+	}
+	if hasChallenge && len(a.Positional) > 0 {
 		return nil, NewError(CodeUsageError, "--challenge と <OP-ID> は同時に指定できません")
 	}
 	ctx := context.Background()
