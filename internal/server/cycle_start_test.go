@@ -310,13 +310,14 @@ func TestNewReleaseStarter_LaunchesOpExecScopedToTheChallenge(t *testing.T) {
 
 // 起動の直後に子（op exec）が失敗したら、標準エラーの末尾を添えたエラーを返す（承認の応答の release_only.error に出る）。
 func TestNewReleaseStarterWait_ReportsAnImmediateFailure(t *testing.T) {
+	// 子の終了結果を検査する試験なので、cycle の試験と同じく負荷時の起動遅延を待てる値を使う。
 	ws := initWorkspaceWithWork(t)
 	exe := scriptExecutable(t, "echo 'config_invalid: connectors.json の不備' >&2\nexit 3\n")
-	err := NewReleaseStarterWait(func() (string, error) { return exe, nil }, 5*time.Second, nil)(ws, "C-1")
+	err := NewReleaseStarterWait(func() (string, error) { return exe, nil }, testSignalWait, nil)(ws, "C-1")
 	if err == nil || !strings.Contains(err.Error(), "config_invalid: connectors.json の不備") {
 		t.Fatalf("err = %v, want the child's stderr", err)
 	}
-	if err := NewReleaseStarterWait(func() (string, error) { return scriptExecutable(t, "exit 0\n"), nil }, 5*time.Second, nil)(ws, "C-1"); err != nil {
+	if err := NewReleaseStarterWait(func() (string, error) { return scriptExecutable(t, "exit 0\n"), nil }, testSignalWait, nil)(ws, "C-1"); err != nil {
 		t.Fatalf("a child that ended with 0: err = %v", err)
 	}
 }

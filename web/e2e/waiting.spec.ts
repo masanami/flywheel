@@ -1,0 +1,360 @@
+import { expect, test } from "@playwright/test";
+import type { ApiClient } from "../src/api/client.ts";
+
+const url = "/?mock=waiting#/a/alpha/waiting";
+const kinds = [
+  "completion_approval",
+  "answer",
+  "plan_approval",
+  "operation",
+  "discrepancy",
+  "budget",
+  "triage",
+  "slot",
+];
+
+test.beforeEach(async ({ page }) => {
+  await page.clock.install({ time: new Date("2026-10-12T09:00:00Z") });
+  await page.clock.setFixedTime(new Date("2026-10-12T09:00:00Z"));
+});
+
+test("#1551: 8種類の順、件数、複数の問いの経過時間と全行の行き先", async ({
+  page,
+}) => {
+  await page.goto(url);
+  const list = page.getByTestId("waiting-rows");
+  const rows = list.locator(":scope > li");
+  await expect(rows).toHaveCount(8);
+  expect(
+    await rows.evaluateAll((els) =>
+      els.map((el) => el.getAttribute("data-kind")),
+    ),
+  ).toEqual(kinds);
+  await expect(rows.locator(".waiting-kind")).toHaveText([
+    "完了確認",
+    "問い",
+    "計画の承認",
+    "その他",
+    "その他",
+    "その他",
+    "その他",
+    "その他",
+  ]);
+  await expect(
+    page.getByRole("heading", { name: "あなた待ち 8 件" }),
+  ).toBeVisible();
+  const rail = page.getByRole("navigation", { name: "エージェント" });
+  await expect(
+    rail.getByRole("link", { name: /alpha/ }).getByTestId("waiting-count"),
+  ).toHaveText("8");
+  const answer = rows.nth(1);
+  await expect(answer.getByTestId("question-waited")).toHaveText([
+    "2 時間待ち",
+    "30 分待ち",
+  ]);
+  await expect(answer).not.toContainText("beta の問い");
+  const destinations = [
+    "/challenges/C-7/approve-completion",
+    "/challenges/C-28/tasks/T-44",
+    "/challenges/C-3/approve-plan",
+    "/challenges/C-101",
+    "/challenges/C-102",
+    "/challenges/C-103",
+    "/challenges/C-104",
+  ];
+  for (const [i, dest] of destinations.entries()) {
+    await rows.nth(i).getByRole("link").first().click();
+    await expect(page).toHaveURL(new RegExp(`#/a/alpha${dest}$`));
+    await page.goBack();
+    await expect(rows).toHaveCount(8);
+  }
+  await answer.getByRole("link").nth(1).click();
+  await expect(page).toHaveURL(/#\/a\/alpha\/challenges\/C-28$/);
+  await page.goBack();
+  await expect(rows).toHaveCount(8);
+  await expect(rows.nth(7)).toContainText("S-1");
+  await expect(rows.nth(7)).toContainText("example/repo");
+  const panel = page.getByTestId("chat-panel");
+  await panel.getByRole("button", { name: "たたむ" }).click();
+  await rows.nth(7).getByRole("button").click();
+  const input = panel.getByRole("textbox", {
+    name: "オーケストレーターへの文",
+  });
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("");
+  await expect(panel.getByRole("heading", { name: /alpha/ })).toBeVisible();
+  await expect(rows).toHaveCount(8);
+  const screen = page.getByTestId("waiting-screen");
+  await expect(screen.locator("form, input, textarea, select")).toHaveCount(0);
+  await expect(screen.getByRole("button")).toHaveCount(1);
+});
+
+test("#1551: AI が対応中の区分は判断待ちに含めず、特別な問いも同じ区分で表示する", async ({
+  page,
+}) => {
+  await page.goto(url);
+  const ai = page.getByRole("region", { name: /AI が対応中/ });
+  await expect(ai.getByRole("link")).toHaveCount(2);
+  await expect(ai).toContainText("親のエージェントの番");
+  await expect(ai).toContainText("スーパーバイザーが確認中");
+  await expect(page.getByTestId("waiting-rows")).not.toContainText(
+    "確認中の問い",
+  );
+  for (const id of ["C-106", "C-107"]) {
+    await ai.locator(`a[href="#/a/alpha/challenges/${id}"]`).click();
+    await expect(page).toHaveURL(new RegExp(`${id}$`));
+    await page.goBack();
+  }
+  await page
+    .getByRole("navigation", { name: "エージェント" })
+    .getByRole("link", { name: /beta/ })
+    .click();
+  const rows = page.getByTestId("waiting-rows");
+  await expect(rows.locator(":scope > li")).toHaveCount(4);
+  await expect(rows).toContainText("区切り");
+  await expect(rows).toContainText("仕様の下書き");
+  await expect(rows).toContainText("足すと上限を超えるので、足してよいか");
+  await expect(rows).toContainText("beta の問い");
+  await expect(rows.locator(".waiting-kind")).toHaveText([
+    "問い",
+    "問い",
+    "問い",
+    "問い",
+  ]);
+  const links = rows.getByRole("link");
+  expect(
+    await links.evaluateAll((els) => els.map((el) => el.getAttribute("href"))),
+  ).toEqual(
+    ["C-7", "C-4", "C-111", "C-28"].map((id) => `#/a/beta/challenges/${id}`),
+  );
+});
+
+test("#1551: 幅360pxで横にはみ出さない", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto(url);
+  await expect(
+    page.getByTestId("waiting-rows").locator(":scope > li"),
+  ).toHaveCount(8);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(360);
+});
+
+test("#1551: 計画承認後の定期再取得で左の件数と一覧が同時に減る", async ({
+  page,
+}) => {
+  await page.goto(url);
+  const railCount = page
+    .getByRole("navigation", { name: "エージェント" })
+    .getByRole("link", { name: /alpha/ })
+    .getByTestId("waiting-count");
+  await expect(railCount).toHaveText("8");
+  await page
+    .getByTestId("waiting-rows")
+    .locator('[data-kind="plan_approval"]')
+    .getByRole("link")
+    .click();
+  await page.getByRole("button", { name: "承認", exact: true }).click();
+  await expect(page.getByText("承認しました。")).toBeVisible();
+  await page.goBack();
+  await page.clock.fastForward(60_000);
+  await expect(railCount).toHaveText("7");
+  await expect(
+    page.getByRole("heading", { name: "あなた待ち 7 件" }),
+  ).toBeVisible();
+  await expect(
+    page.getByTestId("waiting-rows").locator(":scope > li"),
+  ).toHaveCount(7);
+});
+
+// 開発時の mock モードでは読み口がブラウザ内にある。試験の中だけでその読み口の
+// 応答を差し替え、60 秒の再取得を通して実際の画面を確かめる（本番コードは変えない）。
+test("#1551: 再取得で問いが読めなくても課題は残り、判断待ちの取得失敗と0件を区別する", async ({
+  page,
+}) => {
+  await page.goto(url);
+  const heading = page.locator("#screen-title");
+  const rail = page
+    .getByRole("navigation", { name: "エージェント" })
+    .getByRole("link", { name: /alpha/ });
+  const answer = page
+    .getByTestId("waiting-rows")
+    .locator('[data-kind="answer"]');
+  await expect(heading).toHaveText("あなた待ち 8 件");
+  await expect(answer.getByTestId("question-waited")).toHaveText([
+    "2 時間待ち",
+    "30 分待ち",
+  ]);
+
+  const { questions, needsHuman } = await page.evaluate(async () => {
+    const path = "/src/api/client.ts";
+    const { api } = (await import(path)) as { api: ApiClient };
+    const questions = await api.questions();
+    const needsHuman = await api.needsHuman();
+    api.questions = async () => {
+      throw new Error("questions unavailable");
+    };
+    return { questions, needsHuman };
+  });
+  await page.clock.fastForward(60_000);
+  await expect(answer.getByRole("link")).toHaveCount(1);
+  await expect(answer.getByRole("link")).toHaveAttribute(
+    "href",
+    "#/a/alpha/challenges/C-28",
+  );
+  await expect(answer).not.toContainText("書き出し先の表を作り直しますか。");
+  await expect(answer.getByTestId("question-waited")).toHaveCount(0);
+  await expect(heading).toHaveText("あなた待ち 8 件");
+  await expect(rail.getByTestId("waiting-count")).toHaveText("8");
+
+  // 別の問いが立って取得が回復したら、その問いだけが表示される。
+  await page.evaluate(
+    async (response) => {
+      const path = "/src/api/client.ts";
+      const { api } = (await import(path)) as { api: ApiClient };
+      api.questions = async () => response;
+    },
+    {
+      ...questions,
+      questions: questions.questions
+        .filter((q) => q.workspace === "alpha" && q.challenge_id === "C-28")
+        .slice(0, 1)
+        .map((q) => ({ ...q, question: "新しい問い", task_id: null })),
+    },
+  );
+  await page.clock.fastForward(60_000);
+  await expect(answer.getByRole("link")).toHaveText("新しい問い");
+  await expect(answer.getByTestId("question-waited")).toHaveCount(1);
+  await expect(rail.getByTestId("waiting-count")).toHaveText("8");
+
+  await page.evaluate(async () => {
+    const path = "/src/api/client.ts";
+    const { api } = (await import(path)) as { api: ApiClient };
+    api.needsHuman = async () => {
+      throw new Error("needs-human unavailable");
+    };
+  });
+  await page.clock.fastForward(60_000);
+  await expect(page.getByTestId("waiting-screen")).toContainText(
+    "判断待ちを読めませんでした。",
+  );
+  await expect(heading).toHaveText("あなた待ち");
+  await expect(rail).toContainText("待ちを読めません");
+  await expect(rail.getByTestId("waiting-count")).toHaveCount(0);
+
+  await page.evaluate(
+    async (response) => {
+      const path = "/src/api/client.ts";
+      const { api } = (await import(path)) as { api: ApiClient };
+      api.needsHuman = async () => response;
+    },
+    {
+      ...needsHuman,
+      workspaces: needsHuman.workspaces.map((w) =>
+        w.name === "alpha"
+          ? {
+              ...w,
+              needs_human: {
+                challenges: [],
+                operations: [],
+                discrepancies: [],
+                budget_exhausted: [],
+                triage: [],
+                slots: [],
+              },
+            }
+          : w,
+      ),
+    },
+  );
+  await page.clock.fastForward(60_000);
+  await expect(heading).toHaveText("あなた待ち 0 件");
+  await expect(page.getByTestId("waiting-screen")).toContainText(
+    "あなたを待っているものはありません。",
+  );
+  await expect(rail).not.toContainText("待ちを読めません");
+  await expect(rail.getByTestId("waiting-count")).toHaveCount(0);
+});
+
+test("#1551: 同種のAPI順と集計単位を保ち、判断待ちとAIが対応中の重複を除く", async ({
+  page,
+}) => {
+  await page.goto(url);
+  const rows = page.getByTestId("waiting-rows");
+  await expect(rows.locator(":scope > li")).toHaveCount(8);
+  // status は元の種のまま、横断の needs-human の取得時差と複数要素を再現する。
+  await page.evaluate(async () => {
+    const path = "/src/api/client.ts";
+    const { api } = (await import(path)) as { api: ApiClient };
+    const response = await api.needsHuman();
+    const alpha = response.workspaces.find((w) => w.name === "alpha");
+    if (!alpha) throw new Error("alpha の種がありません");
+    const nh = alpha.needs_human;
+    const plan = nh.challenges.find(
+      (c) => c.status === "awaiting_plan_approval",
+    );
+    const operation = nh.operations.find((o) => o.approvable);
+    const discrepancy = nh.discrepancies.find(
+      (d) => !d.cycle_only && !d.notification_only,
+    );
+    const [budget] = nh.budget_exhausted;
+    const [triage] = nh.triage;
+    const [slot] = nh.slots;
+    const [parent] = (await api.status("alpha")).parent_agent.challenges;
+    if (
+      !plan ||
+      !operation ||
+      !discrepancy ||
+      !budget ||
+      !triage ||
+      !slot ||
+      !parent
+    )
+      throw new Error("あなた待ちの種が不足しています");
+    nh.challenges.unshift(
+      { ...plan, id: "C-109", title: "先に返った計画" },
+      parent,
+    );
+    nh.operations.unshift({
+      ...operation,
+      id: "O-999",
+      summary: "先に返った操作",
+    });
+    nh.discrepancies.push({ ...discrepancy, kinds: ["out_of_policy"] });
+    nh.budget_exhausted.push({ ...budget, task_id: "T-99" });
+    nh.triage.unshift({ ...triage, run_id: "R-999", reason: "先に返った分類" });
+    nh.slots.unshift({ ...slot, slot_id: "S-99" });
+    api.needsHuman = async () => response;
+  });
+  await page.clock.fastForward(60_000);
+  await expect(rows.locator(":scope > li")).toHaveCount(14);
+  await expect(page.locator("#screen-title")).toHaveText("あなた待ち 14 件");
+  await expect(
+    page
+      .getByRole("navigation", { name: "エージェント" })
+      .getByRole("link", { name: /alpha/ })
+      .getByTestId("waiting-count"),
+  ).toHaveText("14");
+  await expect(
+    rows.locator('[data-kind="plan_approval"]').getByRole("link"),
+  ).toHaveText(["先に返った計画", "通知メールの再送制御"]);
+  await expect(
+    rows.locator('[data-kind="operation"]').getByRole("link"),
+  ).toHaveText(["先に返った操作", "変更を通知する"]);
+  await expect(rows.locator('[data-kind="discrepancy"]')).toHaveCount(1);
+  await expect(rows.locator('[data-kind="budget"]')).toHaveCount(2);
+  const triage = rows.locator('[data-kind="triage"]');
+  await expect(triage).toHaveCount(2);
+  await expect(triage.first()).toContainText("先に返った分類");
+  const slots = rows.locator('[data-kind="slot"]');
+  await expect(slots).toHaveCount(2);
+  await expect(slots.first()).toContainText("S-99");
+  await expect(slots.last()).toContainText("S-1");
+  await expect(rows.locator('[data-kind="answer"]')).toHaveCount(2);
+  await expect(
+    rows.getByRole("link", { name: "親が調べている課題" }),
+  ).toHaveAttribute("href", "#/a/alpha/challenges/C-106");
+  const ai = page.getByRole("region", { name: /AI が対応中/ });
+  await expect(ai.getByRole("link")).toHaveCount(1);
+  await expect(ai.getByRole("link")).toHaveText("スーパーバイザー確認中の課題");
+});

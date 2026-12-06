@@ -17,12 +17,12 @@ test("AC-424 #803: 偽のデータで開くと、左の列にエージェント�
   ]);
 });
 
-test("AC-425 #803 #1547: 偽のデータで開くと、最初に「あなた待ち」（いまの「いま進められること」）が出る", async ({
+test("AC-425 #803 #1547: 偽のデータで開くと、最初に「あなた待ち」が出る", async ({
   page,
 }) => {
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "いま進められること" }),
+    page.getByRole("heading", { name: /^あなた待ち/ }),
   ).toBeVisible();
 });
 
@@ -38,7 +38,7 @@ test("#803 #1547: 上の帯の「仕事の状態」を押すとハッシュが�
   await expect(page.getByRole("heading", { name: "課題" })).toBeVisible();
   await page.goBack();
   await expect(
-    page.getByRole("heading", { name: "いま進められること" }),
+    page.getByRole("heading", { name: /^あなた待ち/ }),
   ).toBeVisible();
 });
 

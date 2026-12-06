@@ -104,6 +104,30 @@ test("#1560: 本物の serve で、設定の画面に、いま効いている設
   await expect(screen.locator("input, select, textarea")).toHaveCount(0);
 });
 
+test("#1551: 本物の serve のあなた待ちに計画・問いが出て、件数と行き先が一致する", async ({
+  page,
+}) => {
+  await page.goto(`/#/a/${AGENT}/waiting`);
+  const rows = page.getByTestId("waiting-rows");
+  await expect(rows.locator(":scope > li")).toHaveCount(2);
+  await expect(
+    page.getByRole("heading", { name: "あなた待ち 2 件" }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("navigation", { name: "エージェント" })
+      .getByTestId("waiting-count"),
+  ).toHaveText("2");
+  await rows.getByRole("link", { name: "どちらの案で進めますか" }).click();
+  await expect(page).toHaveURL(/#\/a\/seed\/challenges\/C-3\/tasks\/T-\d+$/);
+  await page.goBack();
+  await rows.getByRole("link", { name: "計画の承認待ちの課題" }).click();
+  await expect(page).toHaveURL(/#\/a\/seed\/challenges\/C-1\/approve-plan$/);
+  await expect(
+    page.getByRole("heading", { name: /^計画の承認:/ }),
+  ).toBeVisible();
+});
+
 test("目標と優先度: 本物の serve で、優先度の API が状態つきで返り、画面に節の中身か「読めない・節が無い」の旨が出て、編集の部品は無い", async ({
   page,
   request,

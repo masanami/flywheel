@@ -366,7 +366,7 @@ export function createMockApi(
                 scope: h.scope,
                 supervisor_findings: h.supervisor_findings,
                 supervisor_recommendation: h.supervisor_recommendation,
-                task_id: null,
+                task_id: h.task_id,
                 title: m.c.title,
                 workspace: w.meta.name,
               })),

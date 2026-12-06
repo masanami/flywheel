@@ -2,10 +2,10 @@ import type { ComponentType } from "react";
 import { ChallengesScreen } from "../challenges/ChallengesScreen.tsx";
 import { CYCLE_STATES, type CycleState } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
-import { NowScreen } from "../now/NowScreen.tsx";
 import { GoalsScreen } from "../screens/goals/GoalsScreen.tsx";
 import { SettingsScreen } from "../screens/settings/SettingsScreen.tsx";
 import { CYCLE_STATE_LABELS } from "../screens/shell/words.ts";
+import { WaitingScreen } from "../screens/waiting/WaitingScreen.tsx";
 import { type AgentScreen, type Route, hrefOf } from "./route.ts";
 
 export type ScreenProps = {
@@ -71,7 +71,7 @@ export const NEW_SCREENS: Record<
   ComponentType<ScreenProps>
 > = {
   waiting: ({ live, agentName }) => (
-    <NowScreen key={agentName} live={live} agentName={agentName} />
+    <WaitingScreen key={agentName} live={live} agentName={agentName} />
   ),
   work: ({ live, agentName }) => (
     <ChallengesScreen key={agentName} live={live} agentName={agentName} />
