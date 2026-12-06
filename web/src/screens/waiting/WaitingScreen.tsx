@@ -12,6 +12,7 @@ import { hrefOf } from "../../shell/route.ts";
 import { formatWaited } from "../../shell/waited.ts";
 import { NO_WAITING_TEXT, fleetWaiting } from "../../shell/waiting.ts";
 import { type WaitingRow, buildWaitingRows } from "../../shell/waitingRows.ts";
+import { WaitingGreeting } from "./Greeting.tsx";
 import {
   AI_EMPTY,
   AI_READ_ERROR,
@@ -183,6 +184,12 @@ export function WaitingScreen({
           <span className="waiting-count"> {rows.length} 件</span>
         ) : null}
       </h2>
+      <WaitingGreeting
+        key={agentName}
+        live={live}
+        agentName={agentName}
+        rows={waiting.state === "ready" ? rows : null}
+      />
       {approvedList.map((a, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: 追記だけの一覧
         <div key={i}>
