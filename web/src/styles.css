@@ -1688,3 +1688,27 @@ textarea {
   display: grid;
   gap: 2px;
 }
+.chat-commands {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 4px;
+  background: var(--board-bg);
+  border: 1px solid var(--board-card-border);
+  border-radius: 8px;
+}
+.chat-commands button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: 0;
+}
+.chat-commands li {
+  padding: 4px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.chat-commands li:hover,
+.chat-commands li:focus-visible {
+  background: var(--board-card-border);
+}
