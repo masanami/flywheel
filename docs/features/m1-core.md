@@ -81,7 +81,7 @@ M1 の遷移表（**この表に無い遷移はすべて拒否する**）。M1 �
 | T11 | 未分類・分類済・計画の承認待ち・進行中・検証中 | `hold --question` | 対応待ち | 計画の承認待ちからは `--kind parent_direct` の保留だけ（人の対応を待つ保留は `invalid_transition`）。承認待ちの計画は残り、回答で計画の承認待ちへ戻る。完了確認待ちからは入れない【決定 #519 のオーナーの決定 Q1〜Q4（2026-11-10）】 |
 | T12 | 対応待ち | `answer --answer` | 保留に入る直前の状態（T15 が親が直接した完了の差し戻しで立てた保留は、その完了が閉じた保留の直前の状態。#481） | 要【決定 2026-09-21 H8（オーナー）】。回答に `--replan`（範囲が変わる印）を付けたときの戻り先は §範囲が変わる回答 |
 | T13 | 完了確認待ち | `approve` | 完了（＋未承認の本番反映を承認） | 要 |
-| T14 | 完了確認待ち | `approve --hold-release` | 完了（本番反映は未承認のまま。端末・対話の経路だけ。画面の承認は T13） | 要 |
+| T14 | 完了確認待ち | `approve --hold-release` | 完了（本番反映は未承認のまま。端末・対話の経路と、画面の承認のうち宣言 `chat_approvable_operations` が `release` を含まないとき。含むときの画面の承認は T13） | 要 |
 | T15 | 完了確認待ち | `reject --reason` | 進行中。ただし、その完了確認待ちが T17 で入ったもの（`challenge.completion_direct` が真）なら対応待ち（「親が直接やる」保留を新しく立てて戻す）【決定 2026-11 オーナー（#481 の Q1〜Q4）】。区切り S3b から、通常の完了（T8 で入ったもの）の差し戻しで、課題が統合先を使う（`challenge.uses_integration` が真）なら、進行中ではなく分類済（計画を作り直す道。済みのタスクは残る）へ戻す | 要 |
 | T17 | 対応待ち（開いている保留の種類が `parent_direct`） | `complete-direct --artifact`（親が直接行った作業を成果物の参照つきで記録する） | 完了確認待ち | —【決定 2026-11-05 オーナー（#452 の Q1=1）。T16 は取り下げ（M4.5）】 |
 | T18 | 完了 | （CLI のコマンドは無い。検証の後に中身が変わった release を立て直す core の書き込みだけが起こす） | 検証中 | —【決定 2026-11-07 オーナー（#485 の Q3）。M4.5 §本番反映の立て直し。区切り S3a で、戻す理由を「検証の後に中身が、取り込みだけではない形で変わった」に改めた（「マージできなくなった」は外した）。戻り先は core の見直し S3a で進行中から検証中に改めた（過去の作業ログの戻り先が進行中の行はそのまま読める）】 |
@@ -282,7 +282,7 @@ T18 は**制限つきの行**で、通常の操作（`Lookup`・`OutgoingFrom`�
 
 | 一覧 | 要素の形 |
 |---|---|
-| `plans` | `{"version", "body", "created_at"}` |
+| `plans` | `{"version", "body", "created_at", "spec", "topics"}`（`spec` は J2 の構造化した出力で無ければ `null`。`topics` は計画の論点と論点ごとの回答で `[{"title", "decision", "questions": [{"number", "question", "options", "recommended", "answer"}]}]`、無ければ `[]`〔PR #1613〕） |
 | `approvals` | `{"id", "kind", "decision", "operation_id", "target_version", "actor", "channel", "verification", "reason", "decided_at", "merge_in_verified_head", "superseded_at", "superseded_reason", "superseded_by"}`（`operation_id`・`reason` は `null` 可。`id` は承認の行の ID `"AP-<n>"`。`merge_in_verified_head` は release を「検証の head から既定ブランチを取り込んだだけ」と判定して承認したときの検証の head、`superseded_at`・`superseded_reason`・`superseded_by` は完了確認が本番反映のやり直しで置き換えられた日時・理由・置き換えた次の完了確認の ID。有効な承認と、これらに当てはまらない承認は `null`。M4.5 §本番反映の立て直し・#485） |
 | `holds` | `{"question", "from_status", "from_status_label", "kind", "raised_at", "answer", "answered_at", "answered_by", "closed_at", "replan"}`（`answer`・`answered_at`・`answered_by` は未回答なら `null`。`closed_at` は保留を回答なしで閉じた時刻〔課題の取り下げ〔M4.5〕と、親が直接行った作業の完了の記録〔T17。#452〕〕で、閉じていなければ `null`。`kind` は保留の種類 `human`\|`parent_direct`。`replan` は回答に「範囲が変わる」印〔`answer --replan`。§範囲が変わる回答〕が付いたかの真偽で、未回答と印の無い回答は `false`） |
 | `direct_completions` | `{"artifacts", "note", "created_at"}`（親が直接行った完了の記録。古い順で、無ければ `[]`。`artifacts` は成果物の参照の文字列の配列〔1 件以上〕、`note` は短い説明で無ければ `null`。1 件以上あることが「親が直接行った」印。#452） |
@@ -336,7 +336,7 @@ T18 は**制限つきの行**で、通常の操作（`Lookup`・`OutgoingFrom`�
 
 ##### `plan`（#10 で追加）
 
-`{"challenge": {…}, "plan": {"version", "body", "created_at"}}`。`challenge` は上表と同じ形、`plan` は `show` の `plans` の要素と同じ形。
+`{"challenge": {…}, "plan": {"version", "body", "created_at"}}`。`challenge` は上表と同じ形、`plan` は `{"version", "body", "created_at"}` の 3 つだけ（`show` の `plans` の要素が持つ `spec`・`topics` は持たない）。
 
 ##### `log`
 
@@ -378,7 +378,7 @@ T18 は**制限つきの行**で、通常の操作（`Lookup`・`OutgoingFrom`�
 
 | フィールド | 型 | 内容 |
 |---|---|---|
-| `needs_human.challenges` | array | 人間の操作を待っているもの: 計画の承認待ち・完了確認待ち・対応待ちの課題（対応待ちのうち、いま開いている保留の種類が `parent_direct` の課題は `parent_agent.challenges` へ分け、ここには含めない）。要素は `challenge`（上表と同じ形） |
+| `needs_human.challenges` | array | 人間の操作を待っているもの: 計画の承認待ち・完了確認待ち・対応待ちの課題（対応待ちのうち、いま開いている保留の種類が `parent_direct` の課題は `parent_agent.challenges` へ分け、ここには含めない）。要素は `challenge`（上表と同じ形）に、出どころ `source` を足したもの（2026-12-07・#1552・PR #1623。`flywheel status --json` と画面の API の両方に出る。ほかの口の `challenge` には無い）。値は下の「待ちの行の出どころ `source`」 |
 | `parent_agent.challenges` | array | 親のエージェントが動く番: 状態が対応待ちのまま、いま開いている保留の種類が `parent_direct` の課題（#452。オーナーが答える問いではない）。要素は `challenge`（上表と同じ形）。無ければ `[]` |
 | `needs_human.operations` | array | 人間の操作を待っているもの: 未承認（`state=pending`）の不可逆操作。要素は `show` の `operations` の要素と同じ形 |
 | `needs_human.discrepancies` | array | 完了していない課題のうち、上流の close・消失（`upstream_state` が `closed`／`missing`）、取り込み元のポリシーに合わなくなった（`policy_state` が `out_of_policy`）、または未読の更新がある（docs/features/m2-github-issue-ingest.md §上流の更新の観測と既読）もの。要素は下表と同じ形。`challenge_id` 昇順。食い違いの無いワークスペースでは `[]` |
@@ -390,6 +390,10 @@ T18 は**制限つきの行**で、通常の操作（`Lookup`・`OutgoingFrom`�
 | `ingestable_item`（`ingestable.items` の要素＝取り込めるものの根） | `{"external_key", "number", "repo", "title", "url", "parent_external_key", "parent_challenge_id", "children"}`（`parent_external_key` は親が無ければ `null`、`parent_challenge_id` は親がすでに課題になっているときの課題の ID で、無ければ `null`） |
 | `ingestable_child`（`ingestable.items[].children` の要素） | `{"external_key", "number", "title", "url", "parent_external_key"}` |
 | `discrepancy`（`needs_human.discrepancies` の要素。1 列目は照合テストが読む要素の名前） | `{"challenge_id", "kinds", "stalled", "wait_started_at"}`（`stalled`・`wait_started_at` は下の「待ち始めた時刻と停滞中」。`kinds` は `upstream_closed`・`upstream_missing`・`out_of_policy`・`upstream_commented`・`upstream_updated` の空でない部分集合。この列挙の順。`upstream_commented`・`upstream_updated` は #72〔上流の更新の観測と既読〕が追加） |
+
+#### 待ちの行の出どころ `source`（`needs_human.challenges` の各行。flywheel#1552）
+
+`source` は `issue`（Issue から取り込んだ）・`chat`（対話の欄で頼んだ）・`followup`（フォローアップから作った）・`improvement`（改修の提案から作った）・`split`（区切りを分ける回答で作った）・`manual`（このどれでもない）の 6 つの値の 1 つ。ストアには持たず、core の `DeriveChallengeSource` が、課題の出どころ・取り込み元の結び付き・要求の記録の出どころから、次の順で最初に当たるものに決める: 課題の出どころが取り込みなら `issue`、フォローアップなら `followup`、要求の記録の出どころが対話なら `chat`（後から Issue が結び付いても `chat`）、課題の出どころが改修の提案なら `improvement`、区切りの分けなら `split`、取り込み元の結び付きがあるか要求の記録の出どころが Issue なら `issue`、どれでもなければ `manual`。
 
 #### 待ち始めた時刻と停滞中（`needs_human` の各行。flywheel#1556）
 
@@ -517,7 +521,7 @@ CLI は本体の公開機能を呼び、遷移の可否・承認・作業ログ�
 ### 1. 承認の本人確認と、経路の拡張性（セキュリティ）
 
 - **採用案**【決定 2026-09-21: 登録簿方式と成立条件 1〜2・確認の読み取り方は親、H9・H10 はオーナー】:
-  - core は承認を「**要求（対象・期待する版・決定・理由）**」と「**経路（channel）**」「**本人確認の方式（verification）**」の組で受け取る。core は**許可した（経路, 方式）の組の登録簿**を持ち、登録簿に無い組の要求を `verification_rejected` で拒否する。M1 の登録簿は `(cli, tty_confirm)` の 1 組だけ（M4 の `(ui, none)` の行は、計画の承認と保留を外した完了確認〔T13。未承認の `release` を同時に承認する〕・課題の差し戻し〔計画の却下 T6 と完了の差し戻し T15。flywheel#1574〕・選ぶだけの回答・フォローアップを捨てる操作だけを受ける。T14・不可逆操作の単独の承認と差し戻しなどは受けない）。M4 でパスキーつきのブラウザ経路などを足すときは、方式の実装と登録を足すだけで core の遷移規則は変えない。
+  - core は承認を「**要求（対象・期待する版・決定・理由）**」と「**経路（channel）**」「**本人確認の方式（verification）**」の組で受け取る。core は**許可した（経路, 方式）の組の登録簿**を持ち、登録簿に無い組の要求を `verification_rejected` で拒否する。M1 の登録簿は `(cli, tty_confirm)` の 1 組だけ（M4 の `(ui, none)` の行は、計画の承認と保留を外した完了確認〔T13。未承認の `release` を同時に承認する〕・本番反映の保留つきの完了確認〔T14〕・課題の差し戻し〔計画の却下 T6 と完了の差し戻し T15。2026-12-07・flywheel#1574・PR #1631〕・選ぶだけの回答・フォローアップを捨てる操作・目標を足す／直す／取り下げる操作〔2026-12-07・#1579・PR #1622〕だけを受ける。T13 は宣言 `chat_approvable_operations` が `release` を含むときだけ受け、不可逆操作の単独の承認と差し戻しなどは受けない）。M4 でパスキーつきのブラウザ経路などを足すときは、方式の実装と登録を足すだけで core の遷移規則は変えない。
   - 本人確認の方式は Verifier として実装し、core は Verifier が返した結果（本人確認済みの actor・方式）だけを信用する。呼び出し側が「確認済み」と申告する経路は持たない。
   - `tty_confirm` の成立条件（すべてを満たさなければ `tty_required`）:
     1. 標準入力が端末である

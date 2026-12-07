@@ -842,7 +842,7 @@ func formatBlockedHold(rep *DelegationReport) string {
 // failureLimitQuestion は連続失敗の上限で対応待ちにするときの保留の問い。
 func failureLimitQuestion(hit *failureLimitHit) string {
 	return fmt.Sprintf("連続失敗の上限に達したため、委譲を起動せず対応待ちにした（上限の種類: 連続失敗、回数: %d、上限: %d）。\n"+
-		"直近の失敗: %s（結果: %s）。回答すると、次の周から数え直して委譲を起動する。",
+		"直近の失敗: %s（結果: %s）。文だけの回答か「委譲し直す」なら、次の周から数え直して委譲を起動する（「引き取る」「やめる」を選ぶと、このタスクは委譲しない）。",
 		hit.Count, hit.Limit, hit.Last.ID, hit.Last.Result)
 }
 
@@ -984,7 +984,9 @@ func (s *Store) slotStateOf(ctx context.Context, slotID string) (slotState, erro
 // タスクを止める保留を重ねられる対応待ちでもない）何もしない。
 func (s *Store) holdForFailureLimit(ctx context.Context, dc *delegationContext, cycleID string) (*JudgmentAutoItem, *NotStarted, error) {
 	hit := dc.LimitHit
-	status, _, err := s.mapReconciliationStop(ctx, dc, hit.Last.ID, failureLimitQuestion(hit), holdReasonFailureLimit, cycleID, false, StopKindDelegateStopped)
+	opts := stopHoldOptions(StopKindDelegateStopped, dc.Agent)
+	opts.Options = delegationStopOptions(dc.Task.ID, "同じタスクを、次の周から数え直して委譲し直す")
+	status, _, err := s.mapReconciliationOptions(ctx, dc, hit.Last.ID, OpHold, failureLimitQuestion(hit), holdReasonFailureLimit, cycleID, false, opts)
 	if err != nil {
 		return nil, nil, err
 	}

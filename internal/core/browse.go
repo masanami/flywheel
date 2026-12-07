@@ -104,7 +104,7 @@ func (s *Store) ListUnansweredHolds(ctx context.Context) ([]UnansweredHold, erro
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx,
 			`SELECT h.id, h.scope, h.challenge_id, c.title, h.question, h.raised_at, h.from_status, h.run_id, h.task_id,
-			        h.options, h.option_required, h.reason, h.supervisor_findings, h.supervisor_recommendation
+			        h.options, h.option_required, h.reason, h.supervisor_findings, h.supervisor_recommendation, h.stop_kind
 			 FROM hold h JOIN challenge c ON c.id = h.challenge_id
 			 WHERE h.answer IS NULL AND h.closed_at IS NULL AND h.kind = ?
 			 ORDER BY h.raised_at, h.challenge_id, h.id`, string(HoldKindHuman))
@@ -126,9 +126,10 @@ func (s *Store) ListUnansweredHolds(ctx context.Context) ([]UnansweredHold, erro
 				reason     sql.NullString
 				supFind    sql.NullString
 				supRec     sql.NullString
+				stopKind   sql.NullString
 				h          UnansweredHold
 			)
-			if err := rows.Scan(&hid, &scope, &cid, &h.Title, &h.Question, &raisedAt, &fromStatus, &runID, &taskID, &optsJSON, &optReq, &reason, &supFind, &supRec); err != nil {
+			if err := rows.Scan(&hid, &scope, &cid, &h.Title, &h.Question, &raisedAt, &fromStatus, &runID, &taskID, &optsJSON, &optReq, &reason, &supFind, &supRec, &stopKind); err != nil {
 				return err
 			}
 			if optsJSON.Valid {
@@ -139,7 +140,7 @@ func (s *Store) ListUnansweredHolds(ctx context.Context) ([]UnansweredHold, erro
 				h.Options = opts
 			}
 			h.Check = holdCheckValue(h.Question, h.Options, optReq == 1)
-			h.OptionButtons = holdOptionButtons(holdReason(reason.String), h.Options)
+			h.OptionButtons = holdOptionButtons(holdButtonReason(reason.String, stopKind.String), h.Options)
 			h.SupervisorFindings, h.SupervisorRecommendation = supFind.String, supRec.String
 			t, err := parseTimestamp(raisedAt)
 			if err != nil {
