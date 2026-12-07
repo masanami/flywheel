@@ -110,6 +110,9 @@ type ApprovalPreview struct {
 	// DirectCompletion は、この完了確認待ちが親が直接行った完了の記録（T17）によるときだけ非 nil。
 	// 成果物の参照を完了条件と並べて見せる（完了の検証〈J5〉は通っていない）。
 	DirectCompletion *DirectCompletion
+	// CompletionBrief は、完了確認待ちへ進めた検証（T8）が書いた完了確認の本文（#1576）。書かれていない・使えない・親が直接
+	// 行った完了の記録のときは nil。
+	CompletionBrief *CompletionBrief
 	// ConditionsAfterRelease は、完了確認待ちへ進めた検証（T8）が「本番反映で満たされる見込み」と
 	// 区分した達成条件（#451）。承認で本番反映されると満たされる条件として要約に出す。無ければ nil。
 	ConditionsAfterRelease []string
@@ -378,6 +381,12 @@ func (s *Store) prepareApproval(ctx context.Context, id string, agent *AgentDecl
 				return err
 			}
 			preview.DirectCompletion = dc
+			if dc == nil {
+				// 直接の完了の記録は検証を通っていないので、前の検証の本文を出さない。
+				if preview.CompletionBrief, err = loadCompletionBrief(ctx, tx, cid); err != nil {
+					return err
+				}
+			}
 			conds, err := loadConditionsAfterRelease(ctx, tx, cid)
 			if err != nil {
 				return err

@@ -815,6 +815,14 @@ J5 の `deferred_conditions`（#451・#460 で追加。正本は `internal/core/
   - `verdict` が `not_met`・`uncertain`: `deferred_conditions` は振り分けに使わず、従来どおり `not_met` は T9 で進行中、`uncertain` は T10 で対応待ちにする。
 - 承認の要約への表示: 完了確認（`approve`・`reject` の `<C-ID>`）の確認の要約に、最新の T8 の作業ログの `conditions_after_release` を出す（`internal/cli/approval.go` の `writeConditionsAfterRelease`）。その操作で本番反映（`release`）が 1 つ以上承認されるときは見出し「承認で本番反映されると満たされる条件:」、承認されないが、課題に承認済みで未実行の `release` があるとき（`core.ApprovalPreview.HasApprovedRelease`。`noWaitingRelease` と同じ「待っている本番反映」の見方）は見出し「承認済みの本番反映が走れば満たされる条件:」、承認されず待っている本番反映も無いとき（`--hold-release`・差し戻し・`release` が無い等）は「満たされないまま残る」ことを示す見出しで出す。出し先は 3 つ: CLI（`writeConditionsAfterRelease`）、API（`internal/view/approval.go` の `ApprovalSummary.ConditionsAfterRelease`・`ConditionsAfterReleaseHeading`。JSON のキーは `conditions_after_release`・`conditions_after_release_heading`）、UI（承認カード）。見出しの文言の正本は `view.ConditionsAfterReleaseHeading(view.ConditionsOutlook)` 1 か所（場合分けは `view.OutlookFor(releasing, approvedRelease)`）で、CLI と API が同じものを使う。UI の偽のサーバ（`web/src/mock/api.ts`）とテストは、生成物 `web/src/api/types.gen.ts` の `CONDITIONS_AFTER_RELEASE_HEADINGS`（添字は `ConditionsOutlook` の値。`view.ClosedSets()` から書き出す）を import し、文言の写しを持たない（生成物との差は gentypes のテストが検出する）。UI の完了確認は #1542 から T13 と同じで、CLI と同じ判定（`core.DecideCompletionReleases`）で同時に承認される `release` があれば「承認で本番反映されると満たされる」側、無ければ承認済みで未実行の `release` の有無で決まる見出しになる。
 
+J5 の `completion_brief`（#1576。完了確認の本文と推奨。正本は `internal/core/judgment_j5_brief.go`）:
+
+- **出力の形**: 任意の項目で、オブジェクトか `null`。欄は `changes`（何を変えたか・400 字以内）・`verification`（何をどう確かめたか・400 字以内）・`remaining`（残した点・確かめられなかった点・400 字以内か `null`）・`recommendation`（`approve` か `check`）・`recommendation_reason`（理由。`check` なら何を確かめるか・300 字以内）で、ほかのキーを持たない。型の中の値の制約（閉集合・字数・必須）はプロバイダへ渡す前に外し（`x-flywheel-advisory` の印。`internal/invoker/schema_wire.go`）、core が受け取った後に検査する。任意の欄の不備で出力の全体が拒まれないようにするため。
+- **書くとき**: 判定が `met` で、タスクの検証でないとき（統合先を使わない課題の検証と、課題の単位の確かめ）だけ。
+- **記録**: T8 で完了確認待ちへ進むとき、T8 の作業ログの `after` に `completion_brief` として残す（ストアの移行は無い）。完了の承認の要約は最新の T8 から読み、検証し直せば置き換わる。親が直接行った完了の記録による完了確認待ちでは出さない。API の承認の要約の `completion_brief`（無ければ `null`）で返し、画面は文字のまま出す。端末の要約には出さない。
+- **書けなかったときの扱い**: 欄が無い・`null`・形が違う・空白だけ・長すぎ・推奨が閉集合の外なら、本文だけを捨てて判定はそのまま採る（`invalid_output` にせず、出し直させない）。作業ログに `completion_brief_discarded`（`entity=challenge`。`after` は `reason`）を 1 行残す。承認はできる（画面は API の値から規則で組み立てた本文と推奨を出す）。
+- **費用**: 同じ呼び出しで書くので入力は増えず、増えるのは出力の数百〜千トークン程度の見込み。判断点の費用の上限は変えない。
+
 #### CLI
 
 | コマンド | 内容 | 本人確認 | スライス |

@@ -123,8 +123,10 @@ type ApprovalOtherOperation struct {
 // Followups は課題にぶら下がる未（open）のものだけ。
 type ApprovalSummary struct {
 	// AddedTasks は計画の後に足されたタスク（完了確認待ちのときだけ中身が入る。無ければ空配列）。
-	AddedTasks                    []AddedTask         `json:"added_tasks"`
-	ChallengeID                   string              `json:"challenge_id"`
+	AddedTasks  []AddedTask `json:"added_tasks"`
+	ChallengeID string      `json:"challenge_id"`
+	// CompletionBrief は完了の検証が書いた完了確認の本文と推奨。無ければ null（画面は規則の本文を出す）。
+	CompletionBrief               *CompletionBrief    `json:"completion_brief"`
 	ConditionsAfterRelease        []string            `json:"conditions_after_release"`
 	ConditionsAfterReleaseHeading string              `json:"conditions_after_release_heading"`
 	ConflictFixes                 []PassedConflictFix `json:"conflict_fixes"`
@@ -156,6 +158,15 @@ type ApprovalSummary struct {
 	Title               string                   `json:"title"`
 	UsesIntegration     *bool                    `json:"uses_integration"`
 	Version             int                      `json:"version"`
+}
+
+// CompletionBrief は完了確認の本文（何を変えたか・何をどう確かめたか・残した点）と推奨（approve か check）とその理由。
+type CompletionBrief struct {
+	Changes              string  `json:"changes"`
+	Recommendation       string  `json:"recommendation"`
+	RecommendationReason string  `json:"recommendation_reason"`
+	Remaining            *string `json:"remaining"`
+	Verification         string  `json:"verification"`
 }
 
 // AddedTask は計画の後に足されたタスク 1 件（課題・題名・出どころ）。完了確認の要約と cycle の出力が使う。
@@ -242,6 +253,9 @@ func FromApprovalPreview(p *core.ApprovalPreview, decisions []core.ReleaseDecisi
 		s.DoneCriteria = &dc
 		if p.MergeabilityUnconfirmed {
 			s.MergeabilityNote = core.MergeabilityUnconfirmedNote
+		}
+		if b := p.CompletionBrief; b != nil {
+			s.CompletionBrief = &CompletionBrief{Changes: b.Changes, Recommendation: string(b.Recommendation), RecommendationReason: b.RecommendationReason, Remaining: b.Remaining, Verification: b.Verification}
 		}
 		if p.DirectCompletion != nil {
 			d := FromDirectCompletion(*p.DirectCompletion)

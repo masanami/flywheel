@@ -1036,6 +1036,7 @@ export interface ApprovalSummaryResponse {
 export interface ApprovalSummary {
   added_tasks: AddedTask[];
   challenge_id: string;
+  completion_brief: CompletionBrief | null;
   conditions_after_release: string[];
   conditions_after_release_heading: string;
   conflict_fixes: PassedConflictFix[];
@@ -1066,6 +1067,14 @@ export interface AddedTask {
   origin: string;
   task_id: string;
   title: string;
+}
+
+export interface CompletionBrief {
+  changes: string;
+  recommendation: string;
+  recommendation_reason: string;
+  remaining: string | null;
+  verification: string;
 }
 
 export interface ApprovalOtherOperation {

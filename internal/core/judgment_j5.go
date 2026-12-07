@@ -49,6 +49,8 @@ type j5RawOutput struct {
 	ConflictOverriddenFrom *string `json:"conflict_overridden_from"`
 	// Requality は core が J5 を呼ばずに、品質ゲートを回し直させるために書いた出力のときだけ付く（#1535。J5 自身の出力には無い）。
 	Requality *j5RawRequality `json:"requality"`
+	// CompletionBrief は完了確認の本文（#1576）。使えるかは判定の検査と別に parseCompletionBrief で確かめる。
+	CompletionBrief json.RawMessage `json:"completion_brief"`
 }
 
 // j5RawDeferredCondition は J5 の出力の条件ごとの判定のうち、区分（J5ConditionStatus）を付けた
@@ -96,6 +98,8 @@ type j5ValidatedOutput struct {
 	// Requality は core が J5 を呼ばずに、品質ゲートを回し直させるために書いた not_met の出力のときだけ非 nil（#1535）。
 	// 差し戻しの上限（decideRework）にも発生（verification_not_met）にも数えない。
 	Requality *J5Requality
+	// CompletionBrief は出力の completion_brief の生の値（無ければ空）。完了確認待ちへ進む遷移だけが使う。
+	CompletionBrief json.RawMessage
 }
 
 // conditionsWith は Deferred のうち区分が st の条件の文字列を、出力の順に返す。
@@ -194,6 +198,7 @@ func j5OutputSchemaForExpected(expectedCount int) []byte {
 					"additionalProperties": false,
 				},
 			},
+			"completion_brief": completionBriefSchema(),
 			"deferred_conditions": map[string]any{
 				"type":     []string{"array", "null"},
 				"maxItems": MaxJ5DeferredConditions,
@@ -291,7 +296,7 @@ func inspectJ5Output(data []byte) (*j5ValidatedOutput, string) {
 	if !ok {
 		return nil, "deferred_conditions の項目・区分・件数が不正"
 	}
-	out := &j5ValidatedOutput{Verdict: verdict, Reason: *raw.Reason, Feedback: raw.Feedback, Question: raw.Question, Actual: actual, Deferred: deferred}
+	out := &j5ValidatedOutput{Verdict: verdict, Reason: *raw.Reason, Feedback: raw.Feedback, Question: raw.Question, Actual: actual, Deferred: deferred, CompletionBrief: raw.CompletionBrief}
 	if raw.ConflictOverriddenFrom != nil {
 		out.ConflictOverriddenFrom = *raw.ConflictOverriddenFrom
 	}
@@ -931,6 +936,10 @@ func (s *Store) applyJ5Route(ctx context.Context, runIDDisplay, challengeIDDispl
 			return s.insertJ5Occurrence(ctx, tc, OccurrenceKindVerificationNotMet)
 		}
 		if v.Verdict == J5VerdictMet {
+			// 完了確認の本文は、完了確認待ちへ進む遷移（T8）の作業ログに残す（#1576）。
+			if err := recordCompletionBrief(tc, v.CompletionBrief); err != nil {
+				return err
+			}
 			// 本番反映で満たされる見込みの条件は、完了確認の要約に出すため作業ログ（T8）へ残す。
 			if conds := v.conditionsWith(J5ConditionAfterRelease); len(conds) > 0 {
 				tc.after[activityKeyConditionsAfterRelease] = conds

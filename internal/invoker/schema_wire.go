@@ -1,6 +1,10 @@
 package invoker
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/masanami/flywheel/internal/core"
+)
 
 // claudeTopLevelUnsupported は、claude の --json-schema（構造化出力の道具の input_schema）が
 // 最上位から外す合成・条件のキーワード。受け付けないものが最上位にあると API が 400 で拒否し、判断の呼び出しが
@@ -14,6 +18,7 @@ var claudeTopLevelUnsupported = []string{"allOf", "anyOf", "oneOf", "not", "if",
 // 入れ子の properties の中の anyOf などは claude が受け付けるので触らない。
 // JSON として読めない・オブジェクトでないときは、そのまま返す（検査は core に任せる）。
 func claudeWireSchema(raw []byte) string {
+	raw = relaxAdvisorySchema(raw)
 	var doc map[string]any
 	if err := json.Unmarshal(raw, &doc); err != nil || doc == nil {
 		return string(raw)
@@ -33,4 +38,45 @@ func claudeWireSchema(raw []byte) string {
 		return string(raw)
 	}
 	return string(b)
+}
+
+// relaxAdvisorySchema は、印の付いた欄の中の値の制約（閉集合・字数・必須）と印を外す。プロバイダの型の検査で
+// 出力の全体が拒まれると、任意の欄の不備が判定の失敗になるため。値の検査は core が受け取った後に行う。
+// 印が無い・JSON として読めないときは、そのまま返す。
+func relaxAdvisorySchema(raw []byte) []byte {
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil || doc == nil {
+		return raw
+	}
+	props, _ := doc["properties"].(map[string]any)
+	changed := false
+	for _, p := range props {
+		node, ok := p.(map[string]any)
+		if !ok || node[core.AdvisorySchemaKey] != true {
+			continue
+		}
+		delete(node, core.AdvisorySchemaKey)
+		stripValueConstraints(node)
+		changed = true
+	}
+	if !changed {
+		return raw
+	}
+	b, err := json.Marshal(doc)
+	if err != nil {
+		return raw
+	}
+	return b
+}
+
+func stripValueConstraints(node map[string]any) {
+	for _, k := range []string{"enum", "maxLength", "minLength", "required"} {
+		delete(node, k)
+	}
+	props, _ := node["properties"].(map[string]any)
+	for _, p := range props {
+		if child, ok := p.(map[string]any); ok {
+			stripValueConstraints(child)
+		}
+	}
 }
