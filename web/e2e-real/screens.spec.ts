@@ -118,6 +118,7 @@ test("#1560: 本物の serve で、設定の画面に、いま効いている設
     "auto_cycle",
     "cycle_budget",
     "max_run_budget",
+    "proposal_limit",
     "repos",
     "size_budgets",
     "version",
@@ -126,6 +127,7 @@ test("#1560: 本物の serve で、設定の画面に、いま効いている設
   await expect(page.getByRole("heading", { name: "設定" })).toBeVisible();
   await expect(page.getByTestId("settings-cost")).toContainText("USD");
   await expect(page.getByTestId("settings-auto-cycle")).toBeVisible();
+  await expect(page.getByTestId("settings-proposal-limit")).toBeVisible();
   await expect(page.getByTestId("settings-guide")).toContainText(
     "ほかの設定は右の対話の欄で伝えてください。",
   );
