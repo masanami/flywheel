@@ -1,6 +1,6 @@
 package core
 
-// 区切り S4d-2 の core の読み取り: サイクルの口（スーパーバイザーの手・費用の内訳。AC-74〜AC-81）と
+// 区切り S4d-2 の core の読み取り: サイクルの口（対象のサイクルと費用の内訳。AC-74〜AC-81）と
 // 知らせの口（AC-82〜AC-94）を、実ストアで検証する。
 
 import (
@@ -55,17 +55,6 @@ func (f *insightsFixture) run(t *testing.T, cycle int64, kind, judgment string, 
 		cycle, f.cid, kind, nullableTextColumn(judgment), formatTimestamp(statusBase), formatTimestamp(statusBase), endedAt, result, cost)
 }
 
-func (f *insightsFixture) action(t *testing.T, cycle int64, hand SupervisorHand, note string) {
-	t.Helper()
-	_, err := f.s.recordSupervisorAction(context.Background(), SupervisorActionInput{
-		CycleID: formatCycleID(cycle), ChallengeID: formatChallengeID(f.cid), StopKind: StopKindVerifyUncertain,
-		Hand: hand, Findings: note, Note: note, Result: ActionExecuted,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
 func (f *insightsFixture) insights(t *testing.T) *CycleInsights {
 	t.Helper()
 	got, err := f.s.ReadCycleInsights(context.Background())
@@ -75,48 +64,38 @@ func (f *insightsFixture) insights(t *testing.T) *CycleInsights {
 	return got
 }
 
-// AC-81: サイクルを一度も回していないとき、手と内訳は空。
+// AC-81: サイクルを一度も回していないとき、内訳は空。
 func TestReadCycleInsights_NoCycleIsEmpty(t *testing.T) {
 	t.Parallel()
 	f := newInsightsFixture(t)
 	got := f.insights(t)
-	if got.CycleID != "" || got.SupervisorActions == nil || len(got.SupervisorActions) != 0 || got.Costs == nil || len(got.Costs) != 0 || got.CostTotalMicros != 0 {
-		t.Errorf("insights = %+v, want empty (non-nil) lists", got)
+	if got.CycleID != "" || got.Costs == nil || len(got.Costs) != 0 || got.CostTotalMicros != 0 {
+		t.Errorf("insights = %+v, want an empty (non-nil) list", got)
 	}
 }
 
-// AC-74: 走っているとき、そのサイクルで打った手だけを新しい順に返す。
-func TestReadCycleInsights_RunningCycleActionsNewestFirst(t *testing.T) {
+// AC-74: 走っているとき、対象は走っているサイクル（個別の操作の周ではない）。
+func TestReadCycleInsights_RunningCycleIsTheTarget(t *testing.T) {
 	t.Parallel()
 	f := newInsightsFixture(t)
-	old := seedCycle(t, f.s, statusBase.Add(-time.Hour), ptrTime(statusBase.Add(-30*time.Minute)), CycleResultCompleted)
+	seedCycle(t, f.s, statusBase.Add(-time.Hour), ptrTime(statusBase.Add(-30*time.Minute)), CycleResultCompleted)
 	cur := seedCycleTrigger(t, f.s, "manual", statusBase, nil, "")
 	seedLock(t, f.s, cur, statusBase)
 	f.s.now = func() time.Time { return statusBase.Add(10 * time.Second) }
 	// 排他の持ち主より新しい、個別の操作の周（対象にならない）と、持ち主でないふつうの周。
 	seedCycleTrigger(t, f.s, "run", statusBase.Add(time.Minute), nil, "")
-	f.action(t, old, HandRetry, "old")
-	f.action(t, cur, HandRetry, "first")
-	f.action(t, cur, HandDefer, "second")
-	got := f.insights(t)
-	if got.CycleID != formatCycleID(cur) || len(got.SupervisorActions) != 2 || got.SupervisorActions[0].Note != "second" || got.SupervisorActions[1].Note != "first" {
-		t.Fatalf("insights = %+v, want the running cycle's two actions, newest first", got)
-	}
-	a := got.SupervisorActions[0]
-	if a.ChallengeID != formatChallengeID(f.cid) || a.Hand == nil || *a.Hand != HandDefer || a.Findings != "second" || a.Result != ActionExecuted {
-		t.Errorf("action = %+v", a)
+	if got := f.insights(t); got.CycleID != formatCycleID(cur) {
+		t.Fatalf("insights = %+v, want the running cycle %s", got, formatCycleID(cur))
 	}
 }
 
-// AC-75・AC-79・stale: 走っていないとき（stale を含む）は、個別の操作の周を除いた最後のサイクルの手を返す。
+// AC-75・AC-79・stale: 走っていないとき（stale を含む）は、個別の操作の周を除いた最後のサイクルが対象。
 func TestReadCycleInsights_NotRunningUsesLastOrdinaryCycle(t *testing.T) {
 	t.Parallel()
 	f := newInsightsFixture(t)
 	last := seedCycle(t, f.s, statusBase, ptrTime(statusBase.Add(time.Minute)), CycleResultCompleted)
-	op := seedCycleTrigger(t, f.s, "run", statusBase.Add(time.Hour), ptrTime(statusBase.Add(2*time.Hour)), CycleResultCompleted)
-	f.action(t, last, HandRetry, "last")
-	f.action(t, op, HandRetry, "individual")
-	if got := f.insights(t); got.CycleID != formatCycleID(last) || len(got.SupervisorActions) != 1 || got.SupervisorActions[0].Note != "last" {
+	seedCycleTrigger(t, f.s, "run", statusBase.Add(time.Hour), ptrTime(statusBase.Add(2*time.Hour)), CycleResultCompleted)
+	if got := f.insights(t); got.CycleID != formatCycleID(last) {
 		t.Errorf("idle insights = %+v, want the last ordinary cycle (%d)", got, last)
 	}
 	// 走っていない扱い（stale）でも、対象は最後のサイクル。
@@ -342,9 +321,7 @@ func TestReadCycleInsights_RunningIndividualOpHolderIsSkipped(t *testing.T) {
 	op := seedCycleTrigger(t, f.s, "run", statusBase, nil, "")
 	seedLock(t, f.s, op, statusBase)
 	f.s.now = func() time.Time { return statusBase.Add(10 * time.Second) }
-	f.action(t, ordinary, HandRetry, "ordinary")
-	f.action(t, op, HandRetry, "individual")
-	if got := f.insights(t); got.CycleID != formatCycleID(ordinary) || len(got.SupervisorActions) != 1 || got.SupervisorActions[0].Note != "ordinary" {
+	if got := f.insights(t); got.CycleID != formatCycleID(ordinary) {
 		t.Errorf("insights = %+v, want the ordinary cycle", got)
 	}
 }

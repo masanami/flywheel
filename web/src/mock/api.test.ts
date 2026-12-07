@@ -55,9 +55,8 @@ describe("読み取り（types.gen.ts の形）", () => {
       "running",
       "scope",
       "state",
-      "supervisor_actions",
     ]);
-    expect(Array.isArray(c.supervisor_actions)).toBe(true);
+    expect("supervisor_actions" in c).toBe(false);
     expect(Array.isArray(c.costs)).toBe(true);
     expect((await api.cycle("beta")).state).toBe("idle");
   });

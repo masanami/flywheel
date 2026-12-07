@@ -343,8 +343,8 @@ func TestNoticesAPI_PostIs404(t *testing.T) {
 	}
 }
 
-// AC-80: サイクルの口には supervisor_actions・costs が足され、ターミナルの `cycle status --json` には足されない。
-func TestCycleAPI_AddsSupervisorActionsAndCostsButCLIIsUnchanged(t *testing.T) {
+// AC-80: サイクルの口には costs が足され（supervisor_actions は無い）、ターミナルの `cycle status --json` には足されない。
+func TestCycleAPI_AddsCostsAndNoSupervisorActionsButCLIIsUnchanged(t *testing.T) {
 	ws := initWorkspaceWithWork(t)
 	port, _ := recordingServer(t, ws, CycleLaunch{})
 	code, body := apiGet(t, port, "/api/v1/workspaces/w/cycle")
@@ -352,10 +352,11 @@ func TestCycleAPI_AddsSupervisorActionsAndCostsButCLIIsUnchanged(t *testing.T) {
 		t.Fatalf("%d %s", code, body)
 	}
 	m := decodeMap(t, body)
-	for _, k := range []string{"supervisor_actions", "costs"} {
-		if a, ok := m[k].([]any); !ok || len(a) != 0 {
-			t.Errorf("%s = %v, want []", k, m[k])
-		}
+	if a, ok := m["costs"].([]any); !ok || len(a) != 0 {
+		t.Errorf("costs = %v, want []", m["costs"])
+	}
+	if _, ok := m["supervisor_actions"]; ok {
+		t.Errorf("API has supervisor_actions: %s", body)
 	}
 	cli := decodeMap(t, cliJSON(t, ws, "cycle", "status"))
 	for _, k := range []string{"supervisor_actions", "costs"} {
@@ -370,23 +371,33 @@ func TestCycleAPI_AddsSupervisorActionsAndCostsButCLIIsUnchanged(t *testing.T) {
 	}
 }
 
-// サイクルの口の supervisor_actions は、対象のサイクルの手を、課題の題名つきで返す。
-func TestCycleAPI_SupervisorActionsOfTheTargetCycle(t *testing.T) {
+// サイクルの口の costs は、対象のサイクルの終わった実行を種類で足した額を返す（supervisor_actions は返さない）。
+func TestCycleAPI_CostsOfTheTargetCycleWithoutSupervisorActions(t *testing.T) {
 	ws := browseWorkspace(t)
 	cycle := coretest.InsertCycle(t, ws, "manual", 0, "2026-11-22T00:00:00.000Z")
 	coretest.InsertSupervisorAction(t, ws, cycle, 2, "verify_uncertain", "reverify", "executed", "調べたこと", "2026-11-22T00:01:00.000Z")
+	cost := int64(1_500_000)
+	coretest.InsertRun(t, ws, coretest.InsertRunInput{
+		CycleID: &cycle, ChallengeID: 2, Kind: "delegate", ChallengeVersion: 1, SessionID: "33333333-3333-4333-8333-333333333333",
+		PID: 1, Host: "h", HeartbeatAt: "2026-11-22T00:00:00.000Z", StartedAt: "2026-11-22T00:00:00.000Z",
+		EndedAt: "2026-11-22T00:10:00.000Z", Result: "succeeded", MaxBudgetUSD: 5_000_000, BudgetBucket: "impl", CostUSD: &cost,
+	})
 	_, port := startFleetServer(t, core.FleetWorkspace{Name: "w", Path: ws})
 	code, body := apiGet(t, port, "/api/v1/workspaces/w/cycle")
 	if code != http.StatusOK {
 		t.Fatalf("%d %s", code, body)
 	}
-	acts, _ := decodeMap(t, body)["supervisor_actions"].([]any)
-	if len(acts) != 1 {
-		t.Fatalf("supervisor_actions = %s", body)
+	m := decodeMap(t, body)
+	if _, ok := m["supervisor_actions"]; ok {
+		t.Errorf("supervisor_actions is still in the response: %s", body)
 	}
-	a := acts[0].(map[string]any)
-	assertKeys(t, "action", a, "at", "challenge_id", "challenge_title", "findings", "hand", "id", "reject_reason", "result", "task_id", "task_title")
-	if a["challenge_id"] != "C-2" || a["challenge_title"] == "" || a["hand"] != "reverify" || a["result"] != "executed" || a["findings"] != "調べたこと" || a["task_id"] != nil {
-		t.Errorf("action = %v", a)
+	costs, _ := m["costs"].([]any)
+	if len(costs) != 1 {
+		t.Fatalf("costs = %s", body)
+	}
+	c := costs[0].(map[string]any)
+	assertKeys(t, "cost", c, "cost_usd", "kind", "role")
+	if c["kind"] != "delegate" || c["cost_usd"] != 1.5 || c["role"] != nil {
+		t.Errorf("cost = %v", c)
 	}
 }
