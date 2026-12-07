@@ -265,21 +265,21 @@ test("#1551: 本物の serve のあなた待ちに計画・問いが出て、件
 }) => {
   await page.goto(`/#/a/${AGENT}/waiting`);
   const rows = page.getByTestId("waiting-rows");
-  await expect(rows.locator(":scope > li")).toHaveCount(6);
+  await expect(rows.locator(":scope > li")).toHaveCount(7);
   await expect(
-    page.getByRole("heading", { name: "あなた待ち 6 件" }),
+    page.getByRole("heading", { name: "あなた待ち 7 件" }),
   ).toBeVisible();
   await expect(
     page
       .getByRole("navigation", { name: "エージェント" })
       .getByTestId("waiting-count"),
-  ).toHaveText("6");
+  ).toHaveText("7");
   // #1553 の種の追加分（C-6・C-9・スロット2件）も判断待ちに含まれる。
   await expect(rows.locator('[data-kind="answer"]')).toHaveCount(2);
   await expect(rows.locator('[data-kind="completion_approval"]')).toHaveCount(
     1,
   );
-  await expect(rows.locator('[data-kind="plan_approval"]')).toHaveCount(1);
+  await expect(rows.locator('[data-kind="plan_approval"]')).toHaveCount(2);
   await expect(rows.locator('[data-kind="slot"]')).toHaveCount(2);
   await rows.getByRole("link", { name: "どちらの案で進めますか" }).click();
   await expect(page).toHaveURL(/#\/a\/seed\/challenges\/C-3\/tasks\/T-\d+$/);
@@ -289,7 +289,9 @@ test("#1551: 本物の serve のあなた待ちに計画・問いが出て、件
   await expect(page.getByTestId("detail-plan-panel-toggle")).toBeVisible();
   // #1557: 行を開くと、本物の承認の要約から中身が出て、そこでだけ「承認」が押せる（押さない。種は最後の試験が使う）
   await page.goBack();
-  const planRow = rows.locator('[data-kind="plan_approval"]');
+  const planRow = rows
+    .locator('[data-kind="plan_approval"]')
+    .filter({ hasText: "計画の承認待ちの課題" });
   await expect(planRow.getByRole("button", { name: "承認" })).toHaveCount(0);
   await planRow.getByRole("button", { name: "開く" }).click();
   await expect(planRow.getByTestId("plan-panel")).toContainText("費用の上限");
@@ -310,7 +312,7 @@ test("#1553: 本物の serve の課題の区分・件数・詳細・最近の完
   const expected = [
     ["in_progress", ["C-2"]],
     ["stopped", []],
-    ["awaiting_human", ["C-1", "C-3", "C-11"]],
+    ["awaiting_human", ["C-1", "C-3", "C-11", "C-12"]],
     ["queued", ["C-5"]],
     ["unknown", ["C-6"]],
   ] as const;
@@ -408,7 +410,7 @@ test("目標と優先度: 本物の serve で、優先度の API が状態つき
 });
 
 // 画面のフォームの書き込みを本物の serve に向けて確かめる。目標は種に無いので、足すところから始める。
-test("目標と優先度: 本物の serve で、フォームから足す・直す・取り下げると API の読み取りに反映され、別の経路で先に変わっていれば上書きせずに知らせる", async ({
+test("目標と優先度: 本物の serve で、フォームから足す・直す・理由を書いて取り下げると API の読み取りに反映され、別の経路で先に変わっていれば上書きせずに知らせる", async ({
   page,
 }) => {
   const base = process.env[BASE_URL_ENV];
@@ -489,7 +491,17 @@ test("目標と優先度: 本物の serve で、フォームから足す・直�
     .filter({ hasText: "別の経路で直した目標" })
     .getByRole("button", { name: /を編集$/ })
     .click();
-  await form.getByRole("button", { name: "削除" }).click();
+  // 「取り下げ」は理由の欄を開くだけ。「取り下げる」で確定するまで取り下げない（#1652）
+  await form.getByRole("button", { name: "取り下げ", exact: true }).click();
+  const withdraw = page.getByTestId("goals-withdraw");
+  await expect(withdraw).toBeVisible();
+  expect((await listed()).goals.find((g) => g.id === added?.id)?.status).toBe(
+    "active",
+  );
+  await withdraw.getByRole("textbox").fill("方針が変わったため");
+  await withdraw
+    .getByRole("button", { name: "取り下げる", exact: true })
+    .click();
   await expect(form).toHaveCount(0);
   expect((await listed()).goals.find((g) => g.id === added?.id)?.status).toBe(
     "withdrawn",
@@ -587,25 +599,15 @@ test("#1574: 本物の serve で、課題の詳細の頭の「差し戻す」を
   );
 });
 
-// 種を書き換える（C-8 に計画を足して提案にし、見送る）ので、後ろに置く
+// 種を書き換える（C-12 の提案を見送る）ので、後ろに置く。提案は種で用意する（internal/core/e2e_seed_test.go の C-12）。
+// 手で書いた計画の版（flywheel plan <C-ID> --file）は、#1648 から「提案」と表示しないので、試験の中では作れない。
 test("#1575: 本物の serve で、あなた待ちの提案の「見送り」を押すと、経路 ui の passed の記録になり、課題は分類済・P4 になる", async ({
   page,
   request,
   baseURL,
 }) => {
   const base = baseURL ?? "";
-  const workspace = process.env[WORKSPACE_ENV] ?? "";
-  const planFile = join(workspace, "..", "pass-plan.txt");
-  writeFileSync(planFile, "見送る提案の計画");
-  execFileSync(resolve(import.meta.dirname, "..", "..", "build", "flywheel"), [
-    "plan",
-    "C-8",
-    "--file",
-    planFile,
-    "--workspace",
-    workspace,
-  ]);
-  const detailURL = `${base}/api/v1/workspaces/${AGENT}/challenges/C-8`;
+  const detailURL = `${base}/api/v1/workspaces/${AGENT}/challenges/C-12`;
   const before = await (await request.get(detailURL)).json();
   expect(before.challenge.status).toBe("awaiting_plan_approval");
 
@@ -613,13 +615,13 @@ test("#1575: 本物の serve で、あなた待ちの提案の「見送り」を
   const row = page
     .getByTestId("waiting-rows")
     .locator(":scope > li")
-    .filter({ hasText: "AI からは進めない課題" });
+    .filter({ hasText: "AI が提案した課題" });
   await row.getByRole("button", { name: "開く" }).click();
   await expect(row.getByRole("button", { name: "採用" })).toBeVisible();
   await expect(row.getByRole("button", { name: "却下" })).toHaveCount(0);
   // 画面が読んだ版が古い要求は、本物の serve が断り、何も記録しない（送る版だけを 1 回ずらす）
   await page.route(
-    "**/challenges/C-8/pass",
+    "**/challenges/C-12/pass",
     async (route) => {
       const sent = route.request().postDataJSON();
       await route.continue({
@@ -650,7 +652,7 @@ test("#1575: 本物の serve で、あなた待ちの提案の「見送り」を
     reason: null,
     channel: "ui",
   });
-  const log = activityLog("C-8");
+  const log = activityLog("C-12");
   expect(log.activities).toContainEqual(
     expect.objectContaining({ action: "pass", channel: "ui" }),
   );
