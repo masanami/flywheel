@@ -1,7 +1,6 @@
 import { api } from "../../api/client.ts";
 import type { CycleScreen as CycleScreenData } from "../../api/types.gen.ts";
 import { CycleScopePanel } from "../../cycle/CycleScopePanel.tsx";
-import { CycleStateBadge } from "../../cycle/CycleStateBadge.tsx";
 import {
   CycleStopButton,
   STOP_REQUESTED_TEXT,
@@ -16,6 +15,7 @@ import { CycleWorkPart } from "../../shell/CycleWorkPart.tsx";
 import { type Query, type Route, hrefOf } from "../../shell/route.ts";
 import { useScreenData } from "../../shell/useScreenData.ts";
 import { usd } from "../../usd.ts";
+import { CycleStateBadge } from "./CycleStateBadge.tsx";
 import {
   ALL_LINK_LABEL,
   CYCLE_END_REASON_LABEL,

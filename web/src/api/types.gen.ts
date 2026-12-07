@@ -1075,6 +1075,7 @@ export interface ApprovalOtherOperation {
 
 export interface ApprovalPlan {
   body: string;
+  brief: ApprovalPlanBrief | null;
   budget_limit_reason: string | null;
   budget_limit_usd: number | null;
   budget_usd: number | null;
@@ -1084,6 +1085,11 @@ export interface ApprovalPlan {
   topics: PlanTopic[];
   uses_integration: boolean | null;
   version: number;
+}
+
+export interface ApprovalPlanBrief {
+  what: string;
+  why: string;
 }
 
 export interface ApprovalPlanTask {
@@ -1204,6 +1210,7 @@ export interface SettingsResponse {
   max_run_budget: SettingsAmount;
   repos: SettingsRepo[];
   size_budgets: SettingsSizeBudget[];
+  version: string;
 }
 
 export interface SettingsAutoCycle {
@@ -1225,6 +1232,25 @@ export interface SettingsSizeBudget {
   impl: SettingsAmount;
   review: SettingsAmount;
   size: string;
+}
+
+export interface SettingsUpdateRequest {
+  auto_cycle?: boolean | null;
+  cycle_budget_usd?: number | null;
+  expected_version: string;
+  max_run_budget_usd?: number | null;
+}
+
+export interface SettingsUpdateResponse {
+  changed: string[];
+  commit: SettingsCommit;
+  version: string;
+}
+
+export interface SettingsCommit {
+  commit: string | null;
+  detail: string | null;
+  outcome: string;
 }
 
 export interface PrioritiesResponse {
@@ -1443,6 +1469,16 @@ export interface RejectResponse {
   cycle: CycleStart;
   running_releases: string[];
   withdrawn_releases: string[];
+}
+
+export interface PassRequest {
+  reason?: string;
+  version: number;
+}
+
+export interface PassResponse {
+  approval: Approval;
+  challenge: Challenge;
 }
 
 export interface IngestAcceptedResponse {

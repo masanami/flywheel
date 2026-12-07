@@ -59,7 +59,7 @@ func (e *Engine) executeCodex(ctx context.Context, st *runstate.State, u *runsta
 		}
 		started.SessionID, started.Resume = sid, true
 	}
-	schema, err := claudeSchemaArg(step.OutputSchema.Path)
+	schema, err := codexSchemaArg(step.OutputSchema.Path)
 	if err != nil {
 		return notStarted("step_error", err.Error())
 	}

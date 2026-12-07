@@ -8,6 +8,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../../App.tsx";
+import type { StatusNeedsHuman } from "../../api/types.gen.ts";
+import { buildWaitingRows } from "../../shell/waitingRows.ts";
 import {
   FakeEventSource,
   emptyStatus,
@@ -353,6 +355,7 @@ const approvalSummary = (version: number) => ({
     },
     plan: {
       body: "本文",
+      brief: null,
       summary: "計画の要旨の文",
       budget_usd: 30,
       budget_limit_usd: 45,
@@ -426,7 +429,11 @@ it("計画の承認の行を開くと要旨・費用の上限・決めてほし�
   expect(screen.queryByRole("button", { name: "承認" })).toBeNull();
   const plan2 = await openRow("計画の課題");
   const panel = await within(plan2).findByTestId("plan-panel");
-  expect(panel).toHaveTextContent("計画の要旨の文");
+  // 本文の無い計画では、要旨を先頭に出す
+  expect(within(panel).getByTestId("plan-panel-summary")).toHaveTextContent(
+    "計画の要旨の文",
+  );
+  expect(within(panel).queryByTestId("plan-panel-brief")).toBeNull();
   expect(panel).toHaveTextContent("費用の上限 45 USD");
   expect(panel).toHaveTextContent("決めてほしいこと");
   expect(panel).toHaveTextContent("案B 推奨");
@@ -795,3 +802,126 @@ it("#1582: 停滞中の印・まだ承認できない操作と理由・CI の完
     screen.getByRole("button", { name: "クローズを再試行" }),
   ).toBeInTheDocument();
 });
+
+it("#1635: 同じ課題の予算の行は、タスクごとに別の鍵を持つ（並びの番号を使わない）", () => {
+  const rows = buildWaitingRows(
+    { name: "alpha" },
+    {
+      ...emptyStatus.needs_human,
+      budget_exhausted: [
+        { challenge_id: "C-4", task_id: "T-1" },
+        { challenge_id: "C-4", task_id: "T-2" },
+      ],
+    } as unknown as StatusNeedsHuman,
+    [],
+    (id) => id,
+  );
+  expect(rows.map((r) => r.key)).toEqual(["budget:C-4:T-1", "budget:C-4:T-2"]);
+});
+
+it("#1575: 提案の行の「見送り」は理由なしで押せ、版と理由を送る。版が変わっていたら知らせて読み直した版で押し直せる。計画の承認の行には出ない", async () => {
+  const PASS = "POST /api/v1/workspaces/alpha/challenges/C-2/pass";
+  const nh = fleet([
+    { ...plan, id: "C-2", title: "取り込んだ提案", source: "issue" },
+    { ...plan, id: "C-3", source: "chat" },
+  ]);
+  window.location.hash = "#/a/alpha/waiting";
+  let version = 5;
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    [APPROVAL]: () => new Response(JSON.stringify(approvalSummary(version))),
+    "/api/v1/workspaces/alpha/challenges/C-3/approval": approvalSummary(2),
+    [PASS]: () => {
+      if (version === 6) return new Response(JSON.stringify({}));
+      version = 6;
+      return new Response(
+        JSON.stringify({ error: { code: "conflict", message: "版が違う" } }),
+        { status: 409 },
+      );
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const other = await openRow("計画の課題");
+  await within(other).findByTestId("plan-panel");
+  expect(within(other).queryByRole("button", { name: "見送り" })).toBeNull();
+
+  const row = await openRow("取り込んだ提案");
+  const button = await within(row).findByRole("button", { name: "見送り" });
+  expect(button).toBeEnabled();
+  fireEvent.click(button);
+  await within(row).findByText(/もう一度見送ってください/);
+  expect(screen.queryByTestId("waiting-done")).toBeNull();
+  fireEvent.click(within(row).getByRole("button", { name: "見送り" }));
+  await screen.findByText("「計画の課題」を見送りました。");
+  const posts = requests.filter((r) => r.method === "POST");
+  expect(posts.map((r) => JSON.parse(r.body ?? ""))).toEqual([
+    { version: 5, reason: "" },
+    { version: 6, reason: "" },
+  ]);
+});
+
+// flywheel#1577: 計画の承認の本文があれば、本文 → 費用の上限 → 決めてほしいこと → ボタンの順に出し、方針は出さない。
+const briefSummary = (version: number) => {
+  const base = approvalSummary(version).approval;
+  return {
+    approval: {
+      ...base,
+      plan: {
+        ...base.plan,
+        brief: {
+          what: "# 見出しではない\n[リンクではない](https://example.com)",
+          why: "いま要るから",
+        },
+      },
+    },
+  };
+};
+
+it.each([
+  ["chat", "承認"],
+  ["issue", "採用"],
+])(
+  "計画の承認の本文は文字のまま、費用の上限・決めてほしいこと・ボタンより先に出る（起票元 %s）",
+  async (source, button) => {
+    window.location.hash = "#/a/alpha/waiting";
+    const { requests } = installFakes({
+      ...fixtures(),
+      "/api/v1/needs-human": () =>
+        new Response(JSON.stringify(fleet([{ ...plan, id: "C-2", source }]))),
+      [APPROVAL]: briefSummary(5),
+      [APPROVE]: { cycle: { reason: "started", started: true } },
+    });
+    render(<App />);
+    await act(async () => FakeEventSource.latest.open());
+    const row = await openRow("計画の課題");
+    const panel = await within(row).findByTestId("plan-panel");
+    const brief = within(panel).getByTestId("plan-panel-brief");
+    expect(brief).toHaveTextContent("# 見出しではない");
+    expect(brief).toHaveTextContent("[リンクではない](https://example.com)");
+    expect(brief).toHaveTextContent("いま要るから");
+    expect(within(brief).queryByRole("link")).toBeNull();
+    expect(
+      within(brief).queryByRole("heading", { name: "見出しではない" }),
+    ).toBeNull();
+    expect(panel).not.toHaveTextContent("計画の要旨の文");
+    const order = [
+      brief,
+      within(panel).getByTestId("plan-panel-budget"),
+      within(panel).getByTestId("plan-panel-topics"),
+      within(panel).getByRole("button", { name: button }),
+    ];
+    for (let i = 1; i < order.length; i++) {
+      expect(
+        (order[i - 1] as Node).compareDocumentPosition(order[i] as Node) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+    fireEvent.click(within(panel).getByRole("button", { name: button }));
+    await screen.findByTestId("waiting-done");
+    expect(requests.find((r) => r.url.endsWith("C-2/approve"))?.body).toBe(
+      '{"version":5}',
+    );
+  },
+);

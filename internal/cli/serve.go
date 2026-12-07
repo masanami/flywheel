@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"syscall"
 
+	"github.com/masanami/flywheel/internal/adapters/git"
 	"github.com/masanami/flywheel/internal/core"
 	"github.com/masanami/flywheel/internal/invoker"
 	"github.com/masanami/flywheel/internal/server"
@@ -97,6 +98,7 @@ func runServe(a Args) (any, error) {
 	srv := server.New(ln, workspaces)
 	// 対話の欄の実行エンジン。起動器が会話の単位の core.ChatConversationInvoker を満たすことは、SetChatInvoker の引数の型でコンパイル時に確かめる（実装側にも var _ がある）。
 	srv.SetChatInvoker(invoker.NewLauncherWithLookPath(a.LookPath))
+	srv.SetWorkspaceGit(git.NewWorkspace())
 	if control != nil && restarting {
 		if err := srv.VerifyUpdateReady(); err != nil {
 			_ = ln.Close()

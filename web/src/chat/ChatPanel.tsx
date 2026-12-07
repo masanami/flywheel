@@ -225,7 +225,7 @@ export function ChatPanel({
   const { result, reload } = useScreenData(live, agentName, () =>
     api.chat(agentName),
   );
-  const notices = useNotices(live, agentName);
+  const notices = useNotices(agentName);
   const [error, setError] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);

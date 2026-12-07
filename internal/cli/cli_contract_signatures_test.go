@@ -16,6 +16,7 @@ func expectedCLISignatures(group string) map[string][]ifAPISignature {
 			"followup list":    {{minPositional: 0, required: contractKeys(""), oneOf: nil}},
 			"followup promote": {{minPositional: 1, required: contractKeys(""), oneOf: nil}},
 			"goal add":         {{minPositional: 0, required: contractKeys("statement"), oneOf: nil}},
+			"settings set":     {{minPositional: 0, required: contractKeys(""), oneOf: nil}},
 			"goal link":        {{minPositional: 2, required: contractKeys(""), oneOf: nil}},
 			"goal unlink":      {{minPositional: 2, required: contractKeys(""), oneOf: nil}},
 			"goal edit":        {{minPositional: 1, required: contractKeys(""), oneOf: nil}},

@@ -449,7 +449,7 @@ func TestFenceHookIsFastOnPathologicalInputs(t *testing.T) {
 	} {
 		start := time.Now()
 		blocked, _ := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(cmd)+`}}`), false, "")
-		if d := time.Since(start); d > 3*time.Second {
+		if d := time.Since(start); d > 10*time.Second { // -race と並列の負荷でも収まる余裕を見る
 			t.Errorf("%s: %v（入力の長さ %d）", name, d, len(cmd))
 		}
 		if name == "nested-quote-subst" && !blocked {

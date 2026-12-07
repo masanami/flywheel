@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-// 設定の画面（表示だけ）を、偽のデータ（mock モード）で確かめる。値は架空のもの。
+// 設定の画面（表示と、3 欄の編集）を、偽のデータ（mock モード）で確かめる。値は架空のもの。
 
 test("設定: リポジトリと役割・費用の上限・自動でサイクルを始めるかが出て、変更は対話の欄へ誘導される", async ({
   page,
@@ -23,12 +23,49 @@ test("設定: リポジトリと役割・費用の上限・自動でサイクル
     "始めない",
   );
   await expect(page.getByTestId("settings-guide")).toContainText(
-    "当面は右の対話の欄で伝えてください。",
+    "ほかの設定は右の対話の欄で伝えてください。",
   );
-  // 編集のボタン・フォームは無い
+  // 編集のボタンは費用の上限と自動サイクルの 2 つだけで、開くまで入力欄は無い
   const screen = page.getByTestId("settings-screen");
-  await expect(screen.getByRole("button")).toHaveCount(0);
+  await expect(screen.getByRole("button", { name: "編集" })).toHaveCount(2);
   await expect(screen.locator("input, select, textarea")).toHaveCount(0);
+});
+
+test("設定: 保存すると値が変わり、0 の上限は断られ、別の経路で先に変わっていれば読み直しを促す", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/settings");
+  const budgets = page.getByTestId("settings-block-budgets");
+  const input = page.getByLabel("サイクル 1 回の上限（USD）");
+
+  await budgets.getByRole("button", { name: "編集" }).click();
+  await input.fill("0");
+  await budgets.getByRole("button", { name: "保存" }).click();
+  await expect(page.getByTestId("settings-error")).toContainText(
+    "0 より大きい数",
+  );
+
+  await input.fill("250");
+  await budgets.getByRole("button", { name: "保存" }).click();
+  await expect(page.getByTestId("settings-notice")).toContainText(
+    "保存しました",
+  );
+  await expect(page.getByTestId("settings-cost")).toContainText("250 USD");
+
+  const auto = page.getByTestId("settings-block-auto");
+  await auto.getByRole("button", { name: "編集" }).click();
+  await auto.getByRole("combobox").selectOption("on");
+  await page.evaluate(() =>
+    (
+      window as unknown as { __mockTouchSettings: (name: string) => void }
+    ).__mockTouchSettings("alpha"),
+  );
+  await auto.getByRole("button", { name: "保存" }).click();
+  await expect(page.getByTestId("settings-error")).toContainText("読み直して");
+  await auto.getByRole("button", { name: "読み直す" }).click();
+  await expect(page.getByTestId("settings-auto-cycle")).toContainText(
+    "始めない",
+  );
 });
 
 test("設定: 宣言の無いエージェントは、既定の値に「既定」の印が付く", async ({

@@ -52,7 +52,7 @@ func TestLLMJSONSchemaDialectStillValidates(t *testing.T) {
 }
 
 // 同梱のスキーマ（runtime/workflows/schemas）はどれも、--json-schema へ渡る文字列に $schema を含まず、
-// それ以外のキーは元のファイルと同じ値を保つ。
+// それ以外のキーは、API が最上位に受け付けない合成のキーワードを除いて、元のファイルと同じ値を保つ。
 func TestClaudeSchemaArgBundledSchemas(t *testing.T) {
 	paths, err := filepath.Glob(filepath.Join(bundledWorkflowDir(t), "schemas", "*.json"))
 	if err != nil {
@@ -84,11 +84,37 @@ func TestClaudeSchemaArgBundledSchemas(t *testing.T) {
 			if err := json.Unmarshal([]byte(got), &arg); err != nil {
 				t.Fatalf("not JSON: %v: %s", err, got)
 			}
-			delete(orig, "$schema")
+			for _, k := range []string{"$schema", "allOf", "anyOf", "oneOf"} {
+				delete(orig, k)
+			}
 			if !reflect.DeepEqual(orig, arg) {
-				t.Fatalf("the schema changed beyond dropping $schema:\n got %v\nwant %v", arg, orig)
+				t.Fatalf("the schema changed beyond dropping $schema and the top-level combinators:\n got %v\nwant %v", arg, orig)
 			}
 		})
+	}
+}
+
+// claude の API は最上位の allOf・anyOf・oneOf を 400 で断るので、claude へ渡すときだけ落とす。
+// 入れ子の中と、API が受け付ける最上位の if/then は残す。Codex の側へ渡す文字列は元の制約を保つ。
+func TestSchemaArgTopLevelCombinators(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "s.json")
+	body := `{"$schema":"x","type":"object","allOf":[{}],"anyOf":[{}],"oneOf":[{}],"if":{},"then":{},"properties":{"a":{"anyOf":[{"type":"null"}]}}}`
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	claude, err := claudeSchemaArg(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"type":"object","if":{},"then":{},"properties":{"a":{"anyOf":[{"type":"null"}]}}}`; claude != want {
+		t.Errorf("claude = %s, want %s", claude, want)
+	}
+	other, err := codexSchemaArg(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"type":"object","allOf":[{}],"anyOf":[{}],"oneOf":[{}],"if":{},"then":{},"properties":{"a":{"anyOf":[{"type":"null"}]}}}`; other != want {
+		t.Errorf("codex = %s, want %s", other, want)
 	}
 }
 

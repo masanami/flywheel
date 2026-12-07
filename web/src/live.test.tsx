@@ -2,7 +2,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "./App.tsx";
 import { POLL_MS, RECONNECT_MS } from "./live/useLive.ts";
-import { CYCLE_STATE_LABELS } from "./screens/shell/words.ts";
+import { CYCLE_STATE_LABELS } from "./screens/more/words.ts";
 import {
   FakeEventSource,
   type Recorded,

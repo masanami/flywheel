@@ -4,6 +4,7 @@ import { createMockEventSource } from "./events.ts";
 import { withMovedItems } from "./moved.ts";
 import { pushMockNotice } from "./notices.ts";
 import { waitingSeed } from "./seed/waiting.ts";
+import { touchMockSettings } from "./settings.ts";
 import {
   MockStore,
   seed,
@@ -50,4 +51,7 @@ export function installMock(search: string = window.location.search): void {
     name: string,
     partial: Parameters<typeof pushMockNotice>[2],
   ) => pushMockNotice({ store }, name, partial);
+  (window as unknown as Record<string, unknown>).__mockTouchSettings = (
+    name: string,
+  ) => touchMockSettings({ store }, name);
 }

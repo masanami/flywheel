@@ -16,6 +16,7 @@ import (
 var screenWriteRoutes = []string{
 	"/api/v1/workspaces/a/close-issue/RQ-1",
 	"/api/v1/workspaces/a/challenges/C-1/reject",
+	"/api/v1/workspaces/a/challenges/C-1/pass",
 	"/api/v1/workspaces/a/challenges/C-1/holds/H-1/answer",
 	"/api/v1/workspaces/a/ingest",
 	"/api/v1/workspaces/a/cycle/stop",

@@ -36,6 +36,7 @@ const summary = (over: Partial<ApprovalSummary> = {}) => ({
     pairs: [],
     plan: {
       body: "本文",
+      brief: null,
       budget_limit_reason: null,
       budget_limit_usd: 30,
       budget_usd: 30,

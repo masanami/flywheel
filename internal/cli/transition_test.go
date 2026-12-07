@@ -338,6 +338,8 @@ var transitionCommandCases = []transitionCommandCase{
 	// ため、この in-process の枠組み（stdin は空のまま）でも検証できる。
 	{"approve", func(_ *testing.T, id string) []string { return []string{"approve", id} }},
 	{"reject", func(_ *testing.T, id string) []string { return []string{"reject", id, "--reason", "r"} }},
+	// pass（T23。提案の見送り）: 計画の承認待ち以外の課題は core.PreparePass が端末を開く前に断る。
+	{"pass", func(_ *testing.T, id string) []string { return []string{"pass", id} }},
 	{"answer", func(_ *testing.T, id string) []string { return []string{"answer", id, "--answer", "a"} }},
 	// answer --choice（T19。計画の承認待ちの問いへの答え）: 計画の承認待ち以外の課題は invalid_transition／terminal_state。
 	{"answerPlan", func(_ *testing.T, id string) []string { return []string{"answer", id, "--choice", "Q1=1"} }},
@@ -366,6 +368,7 @@ var operationByCommand = map[string]core.Operation{
 	"completeDirect":     core.OpCompleteDirect,
 	"approve":            core.OpApprove,
 	"reject":             core.OpReject,
+	"pass":               core.OpPass,
 	"answer":             core.OpAnswer,
 	"answerPlan":         core.OpAnswerPlan,
 	"withdraw":           core.OpWithdraw,
@@ -486,14 +489,14 @@ func TestTransitionCommands_UndefinedStatusCombinationsAreRejected(t *testing.T)
 			})
 		}
 	}
-	// 12 コマンド（#13 で approveHoldRelease、M4.5 S4 で withdraw、#452 で completeDirect、T19 で answerPlan を追加）× 9 状態 = 108 組のうち、
+	// 13 コマンド（#13 で approveHoldRelease、M4.5 S4 で withdraw、#452 で completeDirect、T19 で answerPlan、#1575 で pass を追加）× 9 状態 = 117 組のうち、
 	// 遷移表にある組（T2=1・T3/T4=2・T7=1・T8=1・T11=6・approve=2〈T5・T13〉・
 	// reject=2〈T6・T15〉・answer=1〈T12〉・approveHoldRelease=1〈T14〉・withdraw=7〈T16〉・
-	// completeDirect=1〈T17〉・answerPlan=1〈T19〉の計 26）と、
+	// completeDirect=1〈T17〉・answerPlan=1〈T19〉・pass=1〈T23〉の計 27）と、
 	// この汎用枠組みでは検証できない1組（approveHoldRelease/計画の承認待ち。
-	// usage_error であり、専用テストが担う）を除いた 81 組を回したことを固定する。
-	if tested != 81 {
-		t.Fatalf("tested %d undefined (command, status) combinations, want 81", tested)
+	// usage_error であり、専用テストが担う）を除いた 89 組を回したことを固定する。
+	if tested != 89 {
+		t.Fatalf("tested %d undefined (command, status) combinations, want 89", tested)
 	}
 }
 

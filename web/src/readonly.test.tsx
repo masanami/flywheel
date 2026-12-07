@@ -296,6 +296,7 @@ function awaitingApproval(): Record<string, unknown> {
         pairs: S4_PAIRS,
         plan: {
           body: "承認する計画",
+          brief: null,
           budget_limit_reason: null,
           budget_limit_usd: null,
           budget_usd: null,

@@ -12,6 +12,7 @@ import type {
   FollowupListResponse,
   LogResponse,
   NeedsHumanResponse,
+  PassResponse,
   QuestionsResponse,
   RejectResponse,
   Run,
@@ -456,6 +457,7 @@ export function createMockApi(
             kind === "plan" && plan
               ? {
                   body: plan.body,
+                  brief: null,
                   budget_limit_reason: null,
                   budget_limit_usd: null,
                   budget_usd: null,
@@ -592,6 +594,43 @@ export function createMockApi(
         running_releases: [],
         withdrawn_releases: [],
       };
+    },
+    // 提案（出どころが Issue の計画の承認待ち）だけを見送れる。分類済へ戻して P4 にする。サイクルは始めない。
+    async pass(name, id, version, reason): Promise<PassResponse> {
+      await wait();
+      const m = itemOf(name, id);
+      if (m.c.status !== "awaiting_plan_approval")
+        throw new ApiError("invalid_transition", "承認待ちではない", 409);
+      if (m.c.source !== "issue")
+        throw new ApiError("validation_failed", "提案ではありません", 400);
+      if (m.c.version !== version)
+        throw new ApiError("conflict", "版が違う", 409);
+      const approval: Approval = {
+        actor: "mock",
+        channel: "ui",
+        decided_at: new Date().toISOString(),
+        decision: "passed",
+        id: `AP-${m.approvals.length + 1}`,
+        kind: "plan",
+        merge_in_verified_head: null,
+        operation_id: null,
+        reason: reason.trim() === "" ? null : reason,
+        rejected_fields: null,
+        relay_quote: null,
+        relay_session: null,
+        superseded_at: null,
+        superseded_by: null,
+        superseded_reason: null,
+        target_version: m.c.version,
+        verification: "none",
+      };
+      m.approvals = [...m.approvals, approval];
+      m.c.status = "classified";
+      m.c.priority = "P4";
+      m.c.status_label = STATUS_LABEL[m.c.status] ?? m.c.status;
+      m.c.version += 1;
+      store.emit(name);
+      return { approval, challenge: { ...showOf(name, id, m).challenge } };
     },
     async cycle(name) {
       await wait();

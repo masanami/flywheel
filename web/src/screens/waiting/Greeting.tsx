@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client.ts";
+import { CLOSE_LABEL } from "../../labels.ts";
 import type { LiveState } from "../../live/useLive.ts";
 import { useScreenData } from "../../shell/useScreenData.ts";
 import type { WaitingRow } from "../../shell/waitingRows.ts";
 import { usd } from "../../usd.ts";
+import { useNoticesResult } from "../../useNotices.ts";
 import {
   type OpenedStamp,
   greetingOf,
@@ -24,9 +26,7 @@ function Summary({
   rows: WaitingRow[];
   prev: OpenedStamp;
 }) {
-  const notices = useScreenData(live, agentName, () =>
-    api.notices(agentName),
-  ).result;
+  const notices = useNoticesResult(agentName);
   // 保存の値が壊れて日時の範囲を外れていても画面が落ちないように、1970 年より前は 1970 年にする。
   const since = new Date(Math.max(prev.at, 0)).toISOString();
   const runs = useScreenData(live, agentName, () =>
@@ -139,7 +139,7 @@ export function WaitingGreeting({
       <header>
         <b>{greeting.hello}</b>{" "}
         <span className="waiting-greeting-since">{greeting.since}</span>
-        <button type="button" aria-label="閉じる" onClick={close}>
+        <button type="button" aria-label={CLOSE_LABEL} onClick={close}>
           ×
         </button>
       </header>

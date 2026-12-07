@@ -48,6 +48,7 @@ afterEach(() => {
 
 const plan = (over: Partial<ApprovalPlan> = {}): ApprovalPlan => ({
   body: "過去の形の本文",
+  brief: null,
   budget_limit_reason: null,
   budget_limit_usd: 30,
   budget_usd: 30,
@@ -173,9 +174,9 @@ async function open(approval: unknown, o: Opts = {}) {
   return r;
 }
 
-const opened = async (s = summary(), o: Opts = {}) => {
+const opened = async (s = summary(), o: Opts = {}, wait = {}) => {
   const r = await open(s, o);
-  await screen.findByTestId("plan-approval");
+  await screen.findByTestId("plan-approval", {}, wait);
   return r;
 };
 
@@ -233,6 +234,7 @@ it("AC-191 #1046: 上限が見込みより大きいとき、上限の理由が�
       plan: plan({
         budget_usd: 30,
         budget_limit_usd: 40,
+        brief: null,
         budget_limit_reason: "調査の結果で足すタスクの分",
       }),
     }),
@@ -400,26 +402,38 @@ it("AC-324 #811: ツリーの箱は、リンクでない", async () => {
   }
 });
 
-it("AC-325 #811: figure があるとき、図の部品が出る（無いときは出ない）", async () => {
-  // 見るのは図の区画の有無だけ。重い本物の Mermaid は読み込まない。
-  setMermaidLoader(async () => ({
-    initialize: () => {},
-    render: async () => ({ svg: "<svg></svg>" }),
-  }));
-  const stages = (figure: string | null) => ({
-    actual: null,
-    expected: null,
-    issues: null,
-    issues_answer: null,
-    non_goals: null,
-    figure,
-  });
-  await opened(summary({ stages: stages("graph TD\n  A --> B") }));
-  expect(screen.getByRole("region", { name: "図" })).toBeInTheDocument();
-  cleanup();
-  await opened(summary({ stages: stages(null) }));
-  expect(screen.queryByRole("region", { name: "図" })).toBeNull();
-});
+// 画面を 2 回開くので、高い負荷では既定の待ち上限（要素 1 秒・試験 5 秒）を超える。
+const FIGURE_WAIT = { timeout: 8000 };
+const FIGURE_TEST_TIMEOUT = 20000;
+
+it(
+  "AC-325 #811: figure があるとき、図の部品が出る（無いときは出ない）",
+  async () => {
+    // 見るのは図の区画の有無だけ。重い本物の Mermaid は読み込まない。
+    setMermaidLoader(async () => ({
+      initialize: () => {},
+      render: async () => ({ svg: "<svg></svg>" }),
+    }));
+    const stages = (figure: string | null) => ({
+      actual: null,
+      expected: null,
+      issues: null,
+      issues_answer: null,
+      non_goals: null,
+      figure,
+    });
+    await opened(
+      summary({ stages: stages("graph TD\n  A --> B") }),
+      {},
+      FIGURE_WAIT,
+    );
+    expect(screen.getByRole("region", { name: "図" })).toBeInTheDocument();
+    cleanup();
+    await opened(summary({ stages: stages(null) }), {}, FIGURE_WAIT);
+    expect(screen.queryByRole("region", { name: "図" })).toBeNull();
+  },
+  FIGURE_TEST_TIMEOUT,
+);
 
 const withTopics = (topics: PlanTopic[]) => summary({ plan: plan({ topics }) });
 

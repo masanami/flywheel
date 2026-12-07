@@ -2002,6 +2002,56 @@ it("#1574: 課題の詳細の頭の計画の承認にも「却下」があり、
   expect(q(again.root).queryByRole("button", { name: "却下" })).toBeNull();
 });
 
+it("#1575: 課題の詳細の頭の提案には「採用」と「見送り」があり、理由と版を送って見送った旨が残る。提案でなければ「見送り」は出ない", async () => {
+  const needs = (source: string) => ({
+    unreadable_workspaces: [],
+    workspaces: [
+      {
+        name: "alpha",
+        needs_human: {
+          ...emptyStatus.needs_human,
+          challenges: [
+            {
+              id: "C-1",
+              title: "請求の集計を直す",
+              status: "awaiting_plan_approval",
+              source,
+            },
+          ],
+        },
+      },
+    ],
+  });
+  const detail = show({ actions: ["approve_plan"] });
+  const extra = (source: string) => ({
+    "/api/v1/needs-human": needs(source),
+    [`${BASE}/challenges/C-1/approval`]: {
+      approval: { ...summary.approval, kind: "plan", version: 4 },
+    },
+    [`POST ${BASE}/challenges/C-1/pass`]: {},
+  });
+  const { root, requests } = await open(detail, { extra: extra("issue") });
+  fireEvent.click(q(root).getByTestId("detail-plan-panel-toggle"));
+  fireEvent.change(
+    await q(root).findByRole("textbox", { name: "見送りの理由（任意）" }),
+    { target: { value: "いまはやらない" } },
+  );
+  expect(q(root).getByRole("button", { name: "採用" })).toBeEnabled();
+  fireEvent.click(q(root).getByRole("button", { name: "見送り" }));
+  expect(await screen.findByTestId("detail-plan-passed")).toHaveTextContent(
+    "を見送りました。",
+  );
+  expect(
+    JSON.parse(requests.find((r) => r.method === "POST")?.body ?? ""),
+  ).toEqual({ version: 4, reason: "いまはやらない" });
+
+  cleanup();
+  const again = await open(detail, { extra: extra("chat") });
+  fireEvent.click(q(again.root).getByTestId("detail-plan-panel-toggle"));
+  await q(again.root).findByRole("button", { name: "承認" });
+  expect(q(again.root).queryByRole("button", { name: "見送り" })).toBeNull();
+});
+
 it("#1634: 画面で却下・差し戻しできる課題の詳細の案内には、flywheel reject を出さない。提案には出す", async () => {
   const needs = (source: string) => ({
     "/api/v1/needs-human": {

@@ -72,6 +72,8 @@ UI のゲートと make e2e は web/ の差分があるときだけ。宛先が 
 フルの検査は make gate（make check の後に make e2e）。統合ブランチを main へ上げる組み込み reflect フローで、レビュー待ちの前に統合ブランチの先頭で回し（宣言 .claude-harness/promotion-gate.json）、通らなければ上げない。承認した先頭が検査済みの先頭と異なれば入れない。ワークスペースの定義で検査のステップを省くことはできる。make check は UI の lint（Biome）・テスト（Vitest）・ビルドを先に実行し、続けて次の 5 つを順に実行し、1 つでも失敗すれば非 0 で終わる。
 CI も make check と make e2e を実行する（ubuntu-latest だけ。macOS はローカルの make check で確かめる）。CI は PR の push では走らず、main への push（マージの後）と手動の起動（`workflow_dispatch`）だけで走る。main の保護の必須チェックは置かない。
 Linux だけで壊れうる変更（画面の見た目・疑似端末・子のプロセス・シグナル・時間）は、組み込みの ticket 系フローの `linux-ci` ステップが、レビュー待ちの前に PR の先頭で CI を手動起動して結果を記録に残す（規則は `internal/flow/README.md`。宛先の `.claude-harness/linux-ci.json` で上書き）。
+出力の型の実物の確かめは make schema-real（claude・Codex の認証と費用が要るので、make check・make gate には入れない）。出力の型（core の OutputSchemas() とフローの schemas/）・
+判断点の指示文・型を渡す口（internal/invoker・internal/flow/engine の型の写し方と internal/adapters/codex の schema.go）を変えた PR と、claude の CLI の版を上げたときに回す。
 claude-harness の ticket の流れが CI を待たないよう、.claude-harness/ci.json で after-merge を宣言している（{"trigger": "after-merge"}）。
 
 1. 整形      gofmt -l .                              出力が空
@@ -86,6 +88,7 @@ claude-harness の ticket の流れが CI を待たないよう、.claude-harnes
 
 ```bash
 make check                          # 下の 5 つのゲート（ブラウザの試験は含まない）
+make schema-real                    # 出力の型を本物の claude・Codex の API に通す（認証と費用が要る。回す条件は品質方針）
 make e2e                            # ブラウザの試験（Playwright）。初回は cd web && npx playwright install chromium（落とせなければ PLAYWRIGHT_CHANNEL=chrome）。無いと手順を示して失敗する
 make gate-pr                        # タスクの PR の前に必ず通す（宛先が統合ブランチなら軽い検査、ほかは make gate）
 make gate                           # フルのゲート（make check の後に make e2e。main へ上げる前に組み込み reflect が回す）

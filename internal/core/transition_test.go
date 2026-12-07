@@ -52,6 +52,7 @@ func TestLookup_AllRows(t *testing.T) {
 		{id: "T13", from: StatusAwaitingCompletionApproval, op: OpApprove, wantTo: StatusDone, wantVfy: true},
 		{id: "T14", from: StatusAwaitingCompletionApproval, op: OpApproveHoldRelease, wantTo: StatusDone, wantVfy: true},
 		{id: "T15", from: StatusAwaitingCompletionApproval, op: OpReject, wantTo: StatusInProgress, wantVfy: true},
+		{id: "T23", from: StatusAwaitingPlanApproval, op: OpPass, wantTo: StatusClassified, wantVfy: true},
 	}
 	for _, c := range cases {
 		t.Run(c.id, func(t *testing.T) {
@@ -153,7 +154,7 @@ func TestLookup_AllPairsNotInTableAreRejected(t *testing.T) {
 	}
 	ops := []Operation{
 		OpClassify, OpPlan, OpSubmit, OpVerifyMet, OpVerifyNotMet, OpVerifyUncertain,
-		OpHold, OpAnswer, OpApprove, OpApproveHoldRelease, OpReject,
+		OpHold, OpAnswer, OpApprove, OpApproveHoldRelease, OpReject, OpPass,
 	}
 
 	checked := 0
@@ -181,11 +182,11 @@ func TestLookup_CreateNotAvailableFromExistingStatus(t *testing.T) {
 	}
 }
 
-// TestTable_RowCount は、Table の物理行数が33（T1〜T22、うちT11が6遷移元〔対応待ちからの、保留を重ねる行を含む〕・T16が7遷移元に展開）であることを検証する。
+// TestTable_RowCount は、Table の物理行数が34（T1〜T23、うちT11が6遷移元〔対応待ちからの、保留を重ねる行を含む〕・T16が7遷移元に展開）であることを検証する。
 func TestTable_RowCount(t *testing.T) {
 	t.Parallel()
-	if len(Table) != 33 {
-		t.Fatalf("len(Table) = %d, want 33", len(Table))
+	if len(Table) != 34 {
+		t.Fatalf("len(Table) = %d, want 34", len(Table))
 	}
 }
 

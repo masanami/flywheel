@@ -4,6 +4,7 @@ import { LOADING_TEXT } from "../../labels.ts";
 import type { LiveState } from "../../live/useLive.ts";
 import { useScreenData } from "../../shell/useScreenData.ts";
 import { usd } from "../../usd.ts";
+import { AutoCycleEditor, BudgetEditor } from "./SettingsEditor.tsx";
 import {
   AUTO_CYCLE_HEADING,
   AUTO_CYCLE_LABELS,
@@ -42,7 +43,8 @@ function Amount({ a }: { a: SettingsAmount }) {
   );
 }
 
-// 設定の画面。いま効いている設定を表示するだけで、編集の部品は置かない（変更は対話の欄で伝える）。
+// 設定の画面。いま効いている設定を表示し、費用の上限 2 つと自動でサイクルを始めるかだけをここで変えられる
+// （ほかの設定は対話の欄で伝える）。
 export function SettingsScreen({
   live,
   agentName,
@@ -50,7 +52,7 @@ export function SettingsScreen({
   live: LiveState;
   agentName: string;
 }) {
-  const { result } = useScreenData(live, agentName, () =>
+  const { result, reload } = useScreenData(live, agentName, () =>
     api.settings(agentName),
   );
   return (
@@ -91,22 +93,29 @@ export function SettingsScreen({
           </section>
           <section className="settings-sec" aria-labelledby="settings-cost">
             <h3 id="settings-cost">{COST_HEADING}</h3>
-            <table className="settings-kv" data-testid="settings-cost">
-              <tbody>
-                <tr>
-                  <th scope="row">{CYCLE_BUDGET_LABEL}</th>
-                  <td>
-                    <Amount a={result.data.cycle_budget} />
-                  </td>
-                </tr>
-                <tr>
-                  <th scope="row">{MAX_RUN_BUDGET_LABEL}</th>
-                  <td>
-                    <Amount a={result.data.max_run_budget} />
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+            <BudgetEditor
+              agentName={agentName}
+              data={result.data}
+              reload={reload}
+              view={
+                <table className="settings-kv" data-testid="settings-cost">
+                  <tbody>
+                    <tr>
+                      <th scope="row">{CYCLE_BUDGET_LABEL}</th>
+                      <td>
+                        <Amount a={result.data.cycle_budget} />
+                      </td>
+                    </tr>
+                    <tr>
+                      <th scope="row">{MAX_RUN_BUDGET_LABEL}</th>
+                      <td>
+                        <Amount a={result.data.max_run_budget} />
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              }
+            />
             <h4>{SIZE_BUDGET_HEADING}</h4>
             <table className="settings-kv" data-testid="settings-sizes">
               <tbody>
@@ -126,12 +135,19 @@ export function SettingsScreen({
           </section>
           <section className="settings-sec" aria-labelledby="settings-auto">
             <h3 id="settings-auto">{AUTO_CYCLE_HEADING}</h3>
-            <p data-testid="settings-auto-cycle">
-              {result.data.auto_cycle.enabled
-                ? AUTO_CYCLE_LABELS.on
-                : AUTO_CYCLE_LABELS.off}{" "}
-              <Default on={result.data.auto_cycle.default} />
-            </p>
+            <AutoCycleEditor
+              agentName={agentName}
+              data={result.data}
+              reload={reload}
+              view={
+                <p data-testid="settings-auto-cycle">
+                  {result.data.auto_cycle.enabled
+                    ? AUTO_CYCLE_LABELS.on
+                    : AUTO_CYCLE_LABELS.off}{" "}
+                  <Default on={result.data.auto_cycle.default} />
+                </p>
+              }
+            />
           </section>
         </>
       ) : null}

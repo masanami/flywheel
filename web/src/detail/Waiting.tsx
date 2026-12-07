@@ -9,7 +9,13 @@ import {
   type ApprovedResult,
   CompletionApproval,
 } from "../approve-completion/CompletionApproval.tsx";
-import { HOLD_KIND_PARENT_DIRECT, PARENT_DIRECT_HOLD_NOTE } from "../labels.ts";
+import {
+  BUTTON_LABELS,
+  CLOSE_LABEL,
+  HOLD_KIND_PARENT_DIRECT,
+  PARENT_DIRECT_HOLD_NOTE,
+  PROPOSAL_ACTION,
+} from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
 import { ApprovalGuide } from "../parts/ApprovalGuide.tsx";
@@ -24,7 +30,7 @@ import {
 import { PlanApprovalPanel } from "../parts/PlanApprovalPanel.tsx";
 import { SpecDocument } from "../parts/SpecDocument.tsx";
 import { WAITING_HEADING } from "../screens/challenge/words.ts";
-import { PROPOSAL_ACTION, isProposal } from "../screens/waiting/words.ts";
+import { categoryOf } from "../screens/waiting/words.ts";
 import { CycleStartLine } from "../shell/CycleStartLine.tsx";
 import { ReleaseOnlyLine } from "../shell/ReleaseOnlyLine.tsx";
 import { hrefOf } from "../shell/route.ts";
@@ -46,6 +52,7 @@ function OpenPlanPanel({
   rejectable,
   onApproved,
   onRejected,
+  onPassed,
 }: {
   live: LiveState;
   agentName: string;
@@ -53,6 +60,7 @@ function OpenPlanPanel({
   proposal: boolean;
   rejectable: boolean;
   onRejected: (title: string, cycle: string) => void;
+  onPassed: (title: string) => void;
   onApproved: (
     title: string,
     cycle: string,
@@ -68,7 +76,7 @@ function OpenPlanPanel({
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
-        {open ? "閉じる" : "計画を開いて確かめる"}
+        {open ? CLOSE_LABEL : "計画を開いて確かめる"}
       </button>
       {open ? (
         <PlanApprovalPanel
@@ -79,6 +87,7 @@ function OpenPlanPanel({
           rejectable={rejectable}
           onApproved={onApproved}
           onRejected={onRejected}
+          onPassed={onPassed}
         />
       ) : null}
     </div>
@@ -130,7 +139,8 @@ export function Waiting({
   const entry = live.needsHuman?.workspaces
     .find((w) => w.name === agentName)
     ?.needs_human.challenges.find((c) => c.id === id);
-  const proposal = isProposal("plan_approval", entry?.source);
+  const proposal =
+    categoryOf({ kind: "plan_approval", source: entry?.source }) === "proposal";
   // 提案かどうかが分からない間は、却下を出さない。
   const rejectable = entry !== undefined && !proposal;
   // 却下した結果は、却下の後に計画の承認の項目が外れても残す。
@@ -138,6 +148,8 @@ export function Waiting({
     title: string;
     cycle: string;
   } | null>(null);
+  // 見送った結果も、計画の承認の項目が外れた後に残す。
+  const [passedPlan, setPassedPlan] = useState<string | null>(null);
   const [approved, setApproved] = useState<ApprovedResult | null>(null);
   // 承認した結果も、承認の後に項目が外れても残す（語は承認した時点のもの）。
   const [approvedPlan, setApprovedPlan] = useState<{
@@ -187,6 +199,11 @@ export function Waiting({
           <CycleStartLine reason={rejectedPlan.cycle} />
         </output>
       ) : null}
+      {passedPlan !== null ? (
+        <output data-testid="detail-plan-passed">
+          「{passedPlan}」を見送りました。
+        </output>
+      ) : null}
       {actions.length === 0 ? <p>{NO_WAITING_TEXT}</p> : null}
       {parentDirect ? (
         <p data-testid="parent-direct">{PARENT_DIRECT_HOLD_NOTE}</p>
@@ -207,6 +224,10 @@ export function Waiting({
                     setRejectedPlan({ title, cycle });
                     reload();
                   }}
+                  onPassed={(title) => {
+                    setPassedPlan(title);
+                    reload();
+                  }}
                   onApproved={(title, cycle, releaseOnly) => {
                     setApprovedPlan({
                       action: proposal ? PROPOSAL_ACTION : "承認",
@@ -225,7 +246,9 @@ export function Waiting({
                   live={live}
                   agentName={agentName}
                   id={id}
-                  onApproved={setApproved}
+                  show={show}
+                  onReload={reload}
+                  onResult={setApproved}
                 />
               </>
             ) : null}
