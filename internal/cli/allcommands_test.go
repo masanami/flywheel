@@ -229,22 +229,6 @@ var allCommandSuccessCases = map[string]commandSuccessCase{
 		runJSON(t, ws, "goal", "link", id, "G-1", "--relayed", "--session", "s", "--quote", "q")
 		return []string{"goal", "unlink", id, "G-1"}
 	}},
-	"followup list": {setup: func(t *testing.T, ws string) []string {
-		coretest.InsertFollowup(t, ws, coretest.FollowupRow{ChallengeID: challengeIDToInternalID(t, createForCase(t, ws)), Title: "f", Detail: "d"})
-		return []string{"followup", "list", "--status", "all"}
-	}},
-	"followup done": {setup: func(t *testing.T, ws string) []string {
-		coretest.InsertFollowup(t, ws, coretest.FollowupRow{ChallengeID: challengeIDToInternalID(t, createForCase(t, ws)), Title: "f", Detail: "d"})
-		return []string{"followup", "done", "F-1", "--note", "n"}
-	}},
-	"followup drop": {needsTTY: true, setup: func(t *testing.T, ws string) []string {
-		coretest.InsertFollowup(t, ws, coretest.FollowupRow{ChallengeID: challengeIDToInternalID(t, createForCase(t, ws)), Title: "f", Detail: "d"})
-		return []string{"followup", "drop", "F-1", "--reason", "r"}
-	}},
-	"followup promote": {needsTTY: true, setup: func(t *testing.T, ws string) []string {
-		coretest.InsertFollowup(t, ws, coretest.FollowupRow{ChallengeID: challengeIDToInternalID(t, createForCase(t, ws)), Title: "f", Detail: "d"})
-		return []string{"followup", "promote", "F-1"}
-	}},
 	"mark-read": {setup: func(t *testing.T, ws string) []string {
 		id := createForCase(t, ws)
 		bindSourceForDiscrepancyCase(t, ws, id, "o/r#1", "open", "in_policy")
@@ -612,12 +596,10 @@ var runLevelUsageErrorCases = [][]string{
 	{"op", "exec", "--challenge", ""},                                         // --challenge の値が空（空白だけも同じ）
 	{"op", "exec", "OP-1", "--challenge", "C-1"},                              // --challenge と <OP-ID> の同時指定
 	{"show", "OP-1", "--plan"},                                                // --plan は課題の ID だけで使える
-	{"followup", "done", "F-1", "F-1", "--note", "n"},                         // 同じ ID を 2 度指定した（drop も同じ関数。S2b）
 	{"settings", "set"},                                                       // 変える欄が 1 つも無い
 	{"goal", "list", "--status", "bogus"},                                     // --status が active・withdrawn・all のいずれでもない
 	{"goal", "edit", "G-1"},                                                   // 直す項目が 1 つも無い
 	{"goal", "edit", "G-1", "--due", "2027-01-01", "--clear-due"},             // --due と --clear-due の同時指定
-	{"followup", "list", "--status", "bogus"},                                 // --status が open・done・dropped・all のいずれでもない（S2b）
 	{"plan", "C-1", "--file", "/nonexistent/flywheel-plan.txt"},               // --file が読めない
 	{"verify", "C-1", "--result", "met", "--question", "q"},                   // met と --question の同時指定
 	{"approve", "OP-1", "--hold-release"},                                     // 不可逆操作の ID への --hold-release

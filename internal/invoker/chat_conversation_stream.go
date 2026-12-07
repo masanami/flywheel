@@ -28,7 +28,10 @@ type conversationLine struct {
 	Subtype string `json:"subtype"`
 	// ParentToolUseID は、サブエージェントの中の行で非 null になる。
 	ParentToolUseID *string `json:"parent_tool_use_id"`
-	Message         struct {
+	// UUID・IsReplay は、標準入力から受けた発言を読んだときに返す行（--replay-user-messages）が持つ。
+	UUID     string `json:"uuid"`
+	IsReplay bool   `json:"isReplay"`
+	Message  struct {
 		// Content は塊の配列か、文字列（文字列の行からは何も読まない）。
 		Content json.RawMessage `json:"content"`
 		Model   string          `json:"model"`
@@ -143,6 +146,10 @@ func (s *conversationStream) handle(l conversationLine, raw string) {
 		}
 	case "user":
 		if l.ParentToolUseID == nil {
+			if l.IsReplay {
+				s.replayed(l.UUID)
+				return
+			}
 			s.toolResults(contentBlocks(l.Message.Content))
 		}
 	case "control_response":
@@ -156,6 +163,11 @@ func (s *conversationStream) handle(l conversationLine, raw string) {
 		}
 	case "result":
 		end := s.classify(l, raw)
+		if end.State != core.ChatStateDone && s.c.hasAdditions() {
+			// Claude Code は、読んでいない追加の指示を、返事の後に次の返事として読む。失敗で終わった返事の後に
+			// 意図しない次の返事を始めないよう、プロセスを止める（会話は次の発言で続きから起動する）。
+			_ = s.c.kill()
+		}
 		if s.usage != nil {
 			if s.usage.ContextWindow == -1 {
 				s.usage.ContextWindow = l.ModelUsage[s.usage.Model].ContextWindow
@@ -168,6 +180,22 @@ func (s *conversationStream) handle(l conversationLine, raw string) {
 			s.usage = nil
 		}
 		s.replyEnded(end)
+	}
+}
+
+// replayed は、標準入力から受けた発言を読んだ行を扱う。Steer で渡した追加の指示なら、進行中の返事の途中で
+// 読んだか、前の返事の後に次の返事として読んだ（その返事が始まった）かを知らせる。ほかの発言は何もしない。
+func (s *conversationStream) replayed(ref string) {
+	if ref == "" || !s.c.additionRead(ref) {
+		return
+	}
+	intoReply := s.c.awaiting.Load()
+	if !intoReply {
+		// 次の返事が始まった。その返事の終わりを渡すまで、返事の途中として扱う。
+		s.c.awaiting.Store(true)
+	}
+	if s.ev.AdditionRead != nil {
+		s.ev.AdditionRead(ref, intoReply)
 	}
 }
 

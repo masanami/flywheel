@@ -111,6 +111,24 @@ func (c *Client) StartTurn(ctx context.Context, threadID, text, model, effort st
 	return out.Turn, err
 }
 
+// SteerTurn adds user input to the active turn expectedTurnID without
+// starting a new turn or changing the model or effort (turn/steer). The app
+// server rejects it with an RPC error when no turn is active, a different turn
+// is active, or the active turn cannot be steered; then nothing was added.
+func (c *Client) SteerTurn(ctx context.Context, threadID, expectedTurnID, text string) error {
+	params := map[string]any{"threadId": threadID, "expectedTurnId": expectedTurnID, "input": []map[string]string{{"type": "text", "text": text}}}
+	var out struct {
+		TurnID string `json:"turnId"`
+	}
+	if err := c.Call(ctx, "turn/steer", params, &out); err != nil {
+		return err
+	}
+	if out.TurnID != expectedTurnID {
+		return fmt.Errorf("codex: turn/steer answered for turn %q, want %q", out.TurnID, expectedTurnID)
+	}
+	return nil
+}
+
 // Interrupt requests cancellation of the active turn.
 func (c *Client) Interrupt(ctx context.Context, threadID, turnID string) error {
 	return c.Call(ctx, "turn/interrupt", map[string]string{"threadId": threadID, "turnId": turnID}, nil)

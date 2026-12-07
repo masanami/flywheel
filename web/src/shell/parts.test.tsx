@@ -281,12 +281,9 @@ it("AC-421 #803: 偽のデータは 4 つの状態の課題をそれぞれ 1 件
   expect(Object.keys(store.workspaces)).toHaveLength(3);
 });
 
-it("#803: 偽の API は課題のツリー・フォローアップ・ingestable 付きの状況を返す", async () => {
+it("#803: 偽の API は課題のツリー・ingestable 付きの状況を返す", async () => {
   const api = createMockApi(new MockStore(), { latencyMs: 0 });
   expect((await api.tree("alpha")).challenges.length).toBeGreaterThan(0);
-  const open = (await api.followups("alpha")).followups;
-  expect(open.length).toBeGreaterThan(0);
-  expect(open.every((f) => f.status === "open")).toBe(true);
   const ing = (await api.statusIngestable("alpha")).ingestable;
   expect(ing?.error).toBeNull();
   expect(ing?.items.length).toBeGreaterThan(0);
@@ -302,20 +299,17 @@ it("AC-423 #805: 偽のデータの状況は、ingestable=true を付けた問�
   expect(ing?.items.some((i) => i.parent_challenge_id !== null)).toBe(true);
 });
 
-it("#803: 実 API の口は ingestable=true・tree・followups の URL を呼ぶ", async () => {
+it("#803: 実 API の口は ingestable=true・tree の URL を呼ぶ", async () => {
   const { requests } = installFakes({
     "/api/v1/workspaces/a%20b/status?ingestable=true": {},
     "/api/v1/workspaces/a%20b/tree": {},
-    "/api/v1/workspaces/a%20b/followups?status=all": {},
   });
   const { api } = await import("../api/client.ts");
   await api.statusIngestable("a b");
   await api.tree("a b");
-  await api.followups("a b", "all");
   expect(requests.map((r) => `${r.method} ${r.url}`)).toEqual([
     "GET /api/v1/workspaces/a%20b/status?ingestable=true",
     "GET /api/v1/workspaces/a%20b/tree",
-    "GET /api/v1/workspaces/a%20b/followups?status=all",
   ]);
 });
 

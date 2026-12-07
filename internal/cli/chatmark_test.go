@@ -121,8 +121,8 @@ func TestChatMark_RecordCommandsAreCheckedAgainstTheReply(t *testing.T) {
 	f.finishReply(t, 0)
 	for _, c := range [][]string{
 		{"approve", "C-1"}, {"reject", "C-1", "--reason", "x"}, {"answer", "C-1", "--answer", "x"}, {"withdraw", "C-1", "--reason", "x"},
-		{"budget", "C-1", "--impl-usd", "1"}, {"followup", "drop", "F-1", "--reason", "x"}, {"followup", "promote", "F-1"},
-		{"followup", "done", "F-1", "--note", "x"}, {"create", "--title", "t"}, {"ingest", "o/r#1"}, {"cycle", "stop"}, {"cycle", "--detach"},
+		{"budget", "C-1", "--impl-usd", "1"},
+		{"create", "--title", "t"}, {"ingest", "o/r#1"}, {"cycle", "stop"}, {"cycle", "--detach"},
 	} {
 		code, _, stderr := chatRun(t, ws, c...)
 		if code == 0 || !strings.Contains(stderr, "verification_rejected") || !strings.Contains(stderr, "chat mark") {
@@ -231,10 +231,11 @@ func TestChatMark_DelegatedMarkWinsAndReadsSkipTheMarkCheck(t *testing.T) {
 	}
 }
 
-// AC-126・AC-127・AC-129: 本人確認を通らない記録するコマンド（followup done・create）は、印の検査だけをかけて成立する。
+// AC-126・AC-127・AC-129: 本人確認を通らない記録するコマンド（create）は、印の検査だけをかけて成立する。
 // 会話が閉じているときは断られ、何も書かない。
 func TestChatMark_UnattestedRecordCommandsCheckTheMarkOnly(t *testing.T) {
-	ws := fuWorkspace(t)
+	ws := initializedWorkspace(t)
+	createForCase(t, ws)
 	f := openChat(t, ws)
 	f.set(t)
 
@@ -245,25 +246,12 @@ func TestChatMark_UnattestedRecordCommandsCheckTheMarkOnly(t *testing.T) {
 	if after := len(runJSON(t, ws, "list")["challenges"].([]any)); after != before+1 {
 		t.Errorf("challenges = %d, want %d", after, before+1)
 	}
-	if code, _, stderr := chatRun(t, ws, "followup", "done", "F-1", "--note", "確かめた"); code != 0 {
-		t.Fatalf("followup done: exit=%d stderr=%s", code, stderr)
-	}
-	if got := fuStatus(t, ws, 1); got != "done" {
-		t.Errorf("F-1 status = %q, want done", got)
-	}
 	// 経路は渡さない（作業ログの経路は cli のまま）。
 	if rows := coretest.QueryRows(t, ws, `SELECT COUNT(*) FROM activity WHERE channel = 'chat'`); rows[0][0].(int64) != 0 {
 		t.Errorf("chat activities = %v, want 0 (経路は渡さない)", rows[0][0])
 	}
 
 	f.close(t)
-	code, _, stderr := chatRun(t, ws, "followup", "done", "F-2", "--note", "x")
-	if code == 0 || !strings.Contains(stderr, "verification_rejected") {
-		t.Fatalf("followup done on a closed chat: exit=%d stderr=%s", code, stderr)
-	}
-	if got := fuStatus(t, ws, 2); got == "done" {
-		t.Errorf("F-2 status = %q, want unchanged", got)
-	}
 	n := len(runJSON(t, ws, "list")["challenges"].([]any))
 	if code, _, _ := chatRun(t, ws, "create", "--title", "x", "--done-criteria", "ok"); code == 0 {
 		t.Error("create on a closed chat must be refused")
@@ -444,24 +432,6 @@ func TestChatMark_BudgetRecordsChat(t *testing.T) {
 	}
 	if got := lastActivityChannel(t, ws2); got != "chat" {
 		t.Errorf("budget channel = %q, want chat", got)
-	}
-}
-
-// AC-124・AC-125: フォローアップを捨てる・上げる記録の経路は chat になる。
-func TestChatMark_FollowupDropAndPromoteRecordChat(t *testing.T) {
-	ws := fuWorkspace(t)
-	openChat(t, ws).set(t)
-	if code, _, stderr := chatRun(t, ws, "followup", "drop", "F-1", "--reason", "不要"); code != 0 {
-		t.Fatalf("drop: exit=%d stderr=%s", code, stderr)
-	}
-	if got := lastActivityChannel(t, ws); got != "chat" {
-		t.Errorf("drop channel = %q, want chat", got)
-	}
-	if code, _, stderr := chatRun(t, ws, "followup", "promote", "F-2"); code != 0 {
-		t.Fatalf("promote: exit=%d stderr=%s", code, stderr)
-	}
-	if got := lastActivityChannel(t, ws); got != "chat" {
-		t.Errorf("promote channel = %q, want chat", got)
 	}
 }
 

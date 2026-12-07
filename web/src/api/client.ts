@@ -14,9 +14,6 @@ import type {
   CycleStart,
   CycleStarted,
   CycleStopResponse,
-  FollowupDoneRequest,
-  FollowupDropRequest,
-  FollowupListResponse,
   GoalAddRequest,
   GoalEditRequest,
   GoalListResponse,
@@ -65,7 +62,7 @@ async function failure(res: Response, what: string): Promise<ApiError> {
   return new ApiError(code, message, res.status);
 }
 
-// 読み取りは GET（SSE は EventSource）。書き込みは下の post だけで、呼ぶのは計画の承認・完了確認・「サイクルを回す」・対話の欄・画面のボタン（選ぶだけの回答・取り込み・サイクルを止める・フォローアップを済みにする／捨てる）の POST に限る。
+// 読み取りは GET（SSE は EventSource）。書き込みは下の post だけで、呼ぶのは計画の承認・完了確認・「サイクルを回す」・対話の欄・画面のボタン（選ぶだけの回答・取り込み・サイクルを止める）の POST に限る。
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(path, {
     method: "GET",
@@ -117,10 +114,8 @@ export interface ReadApi {
     name: string,
     opts?: { refresh?: boolean },
   ): Promise<StatusResponse>;
-  // 課題のツリー（表示の区分・タスクの進み・費用・未のフォローアップの件数は core の値）。
+  // 課題のツリー（表示の区分・タスクの進み・費用は core の値）。
   tree(name: string): Promise<TreeResponse>;
-  // フォローアップ。status の既定は open。
-  followups(name: string, status?: string): Promise<FollowupListResponse>;
   challenges(name: string): Promise<ListCardResponse>;
   // サイクルの様子。対象のサイクルの費用の内訳（costs）を含む。
   cycle(name: string): Promise<CycleScreen>;
@@ -201,6 +196,8 @@ export interface ChatApi {
   chatRuntime(name: string): Promise<ChatRuntimeInfo>;
   chatSend(name: string, req: ChatPostRequest): Promise<ChatPostResponse>;
   chatStop(name: string): Promise<unknown>;
+  // 返事が進行中の間に送って、まだ渡していない発言（送信待ち）の取り消し。
+  chatCancelAddition(name: string, additionId: number): Promise<unknown>;
   chatNew(name: string): Promise<unknown>;
   // 許可の確認と問いへの答え。
   chatAnswer(
@@ -227,14 +224,6 @@ export interface ScreenWriteApi {
   ): Promise<HoldAnswerResponse>;
   ingest(name: string, req: IngestRequest): Promise<IngestAcceptedResponse>;
   cycleStop(name: string): Promise<CycleStopResponse>;
-  followupsDone(
-    name: string,
-    req: FollowupDoneRequest,
-  ): Promise<FollowupListResponse>;
-  followupsDrop(
-    name: string,
-    req: FollowupDropRequest,
-  ): Promise<FollowupListResponse>;
   settingsUpdate(
     name: string,
     req: SettingsUpdateRequest,
@@ -266,10 +255,6 @@ const readApi: ReadApi = {
       `${ws(name)}/status?ingestable=true${opts?.refresh ? "&refresh=true" : ""}`,
     ),
   tree: (name) => get<TreeResponse>(`${ws(name)}/tree`),
-  followups: (name, status) =>
-    get<FollowupListResponse>(
-      `${ws(name)}/followups${status === undefined ? "" : `?status=${encodeURIComponent(status)}`}`,
-    ),
   challenges: (name) => get<ListCardResponse>(`${ws(name)}/challenges`),
   cycle: (name) => get<CycleScreen>(`${ws(name)}/cycle`),
   challenge: (name, id) =>
@@ -350,6 +335,8 @@ export const chatApi: ChatApi = {
   chatSend: (name, req) =>
     post<ChatPostResponse>(`${ws(name)}/chat/messages`, req),
   chatStop: (name) => post<unknown>(`${ws(name)}/chat/stop`),
+  chatCancelAddition: (name, additionId) =>
+    post<unknown>(`${ws(name)}/chat/additions/${additionId}/cancel`),
   chatNew: (name) => post<unknown>(`${ws(name)}/chat/new`),
   chatAnswer: (name, promptId, req) =>
     post<unknown>(`${ws(name)}/chat/prompts/${promptId}/answer`, req),
@@ -376,10 +363,6 @@ const screenWriteApi: ScreenWriteApi = {
   ingest: (name, req) =>
     post<IngestAcceptedResponse>(`${ws(name)}/ingest`, req),
   cycleStop: (name) => post<CycleStopResponse>(`${ws(name)}/cycle/stop`),
-  followupsDone: (name, req) =>
-    post<FollowupListResponse>(`${ws(name)}/followups/done`, req),
-  followupsDrop: (name, req) =>
-    post<FollowupListResponse>(`${ws(name)}/followups/drop`, req),
   settingsUpdate: (name, req) =>
     post<SettingsUpdateResponse>(`${ws(name)}/settings`, req),
   goalAdd: (name, req) => post<GoalResponse>(`${ws(name)}/goals/add`, req),
@@ -415,7 +398,6 @@ export const api: ApiClient = {
   status: (n) => impl.status(n),
   statusIngestable: (n, o) => impl.statusIngestable(n, o),
   tree: (n) => impl.tree(n),
-  followups: (n, s) => impl.followups(n, s),
   challenges: (n) => impl.challenges(n),
   cycle: (n) => impl.cycle(n),
   challenge: (n, id) => impl.challenge(n, id),
@@ -439,6 +421,7 @@ export const api: ApiClient = {
   chatRuntime: (n) => impl.chatRuntime(n),
   chatSend: (n, r) => impl.chatSend(n, r),
   chatStop: (n) => impl.chatStop(n),
+  chatCancelAddition: (n, a) => impl.chatCancelAddition(n, a),
   chatNew: (n) => impl.chatNew(n),
   chatAnswer: (n, p, r) => impl.chatAnswer(n, p, r),
   chatSessions: (n) => impl.chatSessions(n),
@@ -448,8 +431,6 @@ export const api: ApiClient = {
   answerHold: (n, c, h, r) => impl.answerHold(n, c, h, r),
   ingest: (n, r) => impl.ingest(n, r),
   cycleStop: (n) => impl.cycleStop(n),
-  followupsDone: (n, r) => impl.followupsDone(n, r),
-  followupsDrop: (n, r) => impl.followupsDrop(n, r),
   settingsUpdate: (n, r) => impl.settingsUpdate(n, r),
   goalAdd: (n, r) => impl.goalAdd(n, r),
   goalEdit: (n, i, r) => impl.goalEdit(n, i, r),

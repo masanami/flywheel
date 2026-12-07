@@ -10,7 +10,6 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../App.tsx";
 import type {
-  Followup,
   Hold,
   Progress,
   ShowCardResponse,
@@ -91,21 +90,6 @@ const hold = (p: Partial<Hold> = {}): Hold => ({
   supervisor_state: null,
   task_id: null,
   ...p,
-});
-
-const followup = (id: string, status: string, title: string): Followup => ({
-  challenge_id: "C-1",
-  created_at: "2026-11-01T00:00:00Z",
-  detail: "",
-  id,
-  note: null,
-  promoted_challenge_id: null,
-  promoted_task_id: null,
-  reason: null,
-  source: "learn",
-  status,
-  title,
-  updated_at: "2026-11-01T00:00:00Z",
 });
 
 async function open(
@@ -532,44 +516,6 @@ it("AC-411 #808: 保留の問いの **太字** が、強調の要素になる", 
   );
   const strong = q(root).getByTestId("hold-question").querySelector("strong");
   expect(strong?.textContent).toBe("重要");
-});
-
-const followupsShow = () =>
-  show({
-    followups: [
-      followup("F-1", "open", "ログの整理"),
-      followup("F-2", "open", "文言の見直し"),
-      followup("F-3", "done", "済んだ項目"),
-    ],
-    tree: { followups_open: 2 },
-  });
-
-it("AC-242 #808: 未のフォローアップが 2 件、済みが 1 件の課題の詳細の、フォローアップの区画に、未の 2 と、済みの 1 が出る", async () => {
-  const { root } = await open(followupsShow());
-  const f = q(root).getByTestId("detail-followups");
-  expect(within(f).getByTestId("followups-open")).toHaveTextContent("2");
-  expect(within(f).getByTestId("followups-done")).toHaveTextContent("1");
-});
-
-it("AC-243 #808: フォローアップの区画に、未のフォローアップの題名が出る（済みの題名は出さない）", async () => {
-  const { root } = await open(followupsShow());
-  const f = q(root).getByTestId("detail-followups");
-  expect(within(f).getByText("ログの整理")).toBeInTheDocument();
-  expect(within(f).getByText("文言の見直し")).toBeInTheDocument();
-  expect(within(f).queryByText("済んだ項目")).toBeNull();
-});
-
-it("AC-244 #808: フォローアップの区画に、その課題で絞ったフォローアップの一覧へのリンクが出る", async () => {
-  const { root } = await open(followupsShow());
-  const f = q(root).getByTestId("detail-followups");
-  expect(
-    within(f).getByRole("link", { name: /フォローアップの一覧/ }),
-  ).toHaveAttribute("href", "#/a/alpha/other?challenge=C-1");
-});
-
-it("AC-245 #808: フォローアップが 1 件も無い課題の詳細に、フォローアップの区画は出ない", async () => {
-  const { root } = await open(show({ followups: [] }));
-  expect(q(root).queryByTestId("detail-followups")).toBeNull();
 });
 
 const withChildren = () =>
@@ -1319,7 +1265,6 @@ const svAction = (p: Partial<SupervisorAction> = {}): SupervisorAction => ({
 const addition = (p: Partial<TaskAddition> = {}): TaskAddition => ({
   created_at: "2026-11-01T05:00:00Z",
   decided_at: null,
-  followup_id: null,
   id: "TA-1",
   limit_usd: 20,
   origin: "expand",
@@ -1334,7 +1279,6 @@ const addition = (p: Partial<TaskAddition> = {}): TaskAddition => ({
 it("AC-163 #1185: ツリーの、足されたタスクに「後から足した」の印が出る。足されていないタスクには出ない", async () => {
   const added = {
     added_at: "2026-11-01T05:00:00Z",
-    followup_id: null,
     origin: "expand",
     origin_task_id: "T-1",
   };

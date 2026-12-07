@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -64,13 +65,35 @@ func (f *splitFixture) do(t *testing.T, conds ...int) supervisorHandOutcome {
 	return o
 }
 
-func (f *splitFixture) followups(t *testing.T) []Followup {
+// splitItem は「<元の課題>のフォローアップ」の課題の本文の 1 項目（題名と、字下げした説明の行）。
+type splitItem struct {
+	Title  string
+	Detail []string
+}
+
+// followups は課題の「<元の課題>のフォローアップ」の課題の本文の項目を返す（課題が無ければ空）。
+func (f *splitFixture) followups(t *testing.T) []splitItem {
 	t.Helper()
-	fs, err := f.s.ListFollowups(context.Background(), FollowupFilter{ChallengeID: f.cid})
-	if err != nil {
+	var desc sql.NullString
+	if err := f.s.db.Read(context.Background(), func(tx *sql.Tx) error {
+		err := tx.QueryRow(`SELECT description FROM challenge WHERE origin = 'followup' AND followup_of = ?`, f.cid).Scan(&desc)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	}); err != nil {
 		t.Fatal(err)
 	}
-	return fs
+	var out []splitItem
+	for _, line := range strings.Split(desc.String, "\n") {
+		switch {
+		case strings.HasPrefix(line, "- "):
+			out = append(out, splitItem{Title: strings.TrimPrefix(line, "- ")})
+		case strings.HasPrefix(line, "  ") && len(out) > 0:
+			out[len(out)-1].Detail = append(out[len(out)-1].Detail, strings.TrimPrefix(line, "  "))
+		}
+	}
+	return out
 }
 
 func (f *splitFixture) actions(t *testing.T) []SupervisorAction {
@@ -149,7 +172,8 @@ func TestSplitFollowup_AC198_AC199_SectionNumbersTheDeferredConditionsInOrder(t 
 	}
 }
 
-// AC-200・201・202・210・保留を閉じる: 番号 1 つで、そのタスクにぶら下がるフォローアップが 1 件でき、出どころは supervisor・題名は条件の文。
+// AC-200・201・202・210・保留を閉じる: 番号 1 つで、「<元の課題>のフォローアップ」の課題（P4）の本文に 1 項目が足される。題名は条件の文で、
+// 説明にどのタスクの検証から回したかを書く（flywheel#1669）。
 func TestSplitFollowup_AC200_AC201_AC202_AC210_OneNumberMakesOneFollowup(t *testing.T) {
 	t.Parallel()
 	f := newSplitFixture(t, [2]string{splitCondA, "after_release"}, [2]string{splitCondB, "after_human_action"})
@@ -157,11 +181,11 @@ func TestSplitFollowup_AC200_AC201_AC202_AC210_OneNumberMakesOneFollowup(t *test
 		t.Fatalf("result = %s, want executed", o.Result)
 	}
 	fs := f.followups(t)
-	if len(fs) != 1 || fs[0].Title != splitCondB || fs[0].Source != FollowupSourceSupervisor || fs[0].Status != FollowupStatusOpen {
+	if len(fs) != 1 || fs[0].Title != splitCondB || len(fs[0].Detail) != 1 || !strings.Contains(fs[0].Detail[0], formatTaskID(f.taskID)) {
 		t.Fatalf("followups = %+v", fs)
 	}
-	if got := f.queryString(t, `SELECT task_id FROM followup`); got.String != formatTaskIDDigits(f.taskID) {
-		t.Errorf("followup.task_id = %q, want %d", got.String, f.taskID)
+	if got := f.queryString(t, `SELECT priority FROM challenge WHERE origin = 'followup'`); got.String != "P4" {
+		t.Errorf("priority of the follow-up challenge = %q, want P4", got.String)
 	}
 	as := f.actions(t)
 	if len(as) != 1 || as[0].Result != ActionExecuted || len(as[0].Conditions) != 1 || as[0].Conditions[0] != (SupervisorCondition{Number: 2, Text: splitCondB}) {
@@ -244,7 +268,7 @@ func TestSplitFollowup_MultilineConditionBecomesASingleLineTitle(t *testing.T) {
 		t.Fatalf("result = %s", o.Result)
 	}
 	fs := f.followups(t)
-	if len(fs) != 1 || fs[0].Title != "一行目 二行目" || fs[0].Detail != "一行目\n二行目" {
+	if len(fs) != 1 || fs[0].Title != "一行目 二行目" || len(fs[0].Detail) != 3 || fs[0].Detail[0] != "一行目" || fs[0].Detail[1] != "二行目" {
 		t.Errorf("followups = %+v", fs)
 	}
 }
@@ -317,5 +341,3 @@ func TestSplitFollowup_AC204_SectionIsPartOfTheTaskVerificationInput(t *testing.
 		t.Errorf("section = %q, want the split condition", got)
 	}
 }
-
-func formatTaskIDDigits(id int64) string { return strings.TrimPrefix(formatTaskID(id), "T-") }

@@ -19,10 +19,8 @@ it.each([
   ["#/a/alpha/challenges", "#/a/alpha/work"],
   ["#/a/alpha/cycle", "#/a/alpha/other"],
   ["#/a/alpha/followups", "#/a/alpha/other"],
-  [
-    "#/a/alpha/followups?status=done&challenge=C-1",
-    "#/a/alpha/other?status=done&challenge=C-1",
-  ],
+  // フォローアップの一覧は無くなった（flywheel#1669）ので、問い合わせは捨てる
+  ["#/a/alpha/followups?status=done&challenge=C-1", "#/a/alpha/other"],
   ["#/a/alpha/challenges/C-1/approve-plan", "#/a/alpha/challenges/C-1"],
   ["#/a/alpha/challenges/C-1/approve-completion", "#/a/alpha/challenges/C-1"],
   ["#/a/alpha/challenges/C-1/history", "#/a/alpha/challenges/C-1"],

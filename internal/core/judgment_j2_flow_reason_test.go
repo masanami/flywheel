@@ -95,11 +95,11 @@ func TestJ2FlowReason_NonFlowOperation(t *testing.T) {
 	}
 }
 
-// AC-49・AC-50: 続きのタスクを足す判断とフォローアップのタスク化も、同じ検査を通る（足す形は validateJ2TaskFields を共有する）。
+// AC-49: 続きのタスクを足す判断も、同じ検査を通る（足す形は validateJ2TaskFields を共有する）。
 func TestJ2FlowReason_ExpandAndFollowupRequireItToo(t *testing.T) {
 	t.Parallel()
 	vc := j2FlowContext(t)
-	for _, origin := range []TaskAdditionOrigin{TaskAdditionOriginExpand, TaskAdditionOriginFollowup} {
+	for _, origin := range []TaskAdditionOrigin{TaskAdditionOriginExpand} {
 		for _, withReason := range []bool{false, true} {
 			task := j2TestTask("b", "flow-repo", "impl")
 			task["budget_impl_usd"], task["budget_review_usd"] = 1.0, 1.0
@@ -108,7 +108,7 @@ func TestJ2FlowReason_ExpandAndFollowupRequireItToo(t *testing.T) {
 			}
 			data, _ := json.Marshal(map[string]any{"verdict": "add", "tasks": []any{task}})
 			ec := j2ExpandValidationContext{
-				Agent: vc.Agent, Conn: vc.Conn, Repos: []string{"flow-repo"}, TakenKeys: map[string]bool{}, DepKeys: map[string]bool{}, Origin: origin,
+				Agent: vc.Agent, Conn: vc.Conn, Repos: []string{"flow-repo"}, TakenKeys: map[string]bool{}, DepKeys: map[string]bool{},
 			}
 			_, reason := validateJ2ExpandOutputReason(data, ec)
 			if withReason && reason != "" {

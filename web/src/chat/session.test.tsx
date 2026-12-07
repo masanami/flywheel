@@ -31,6 +31,7 @@ const msg = (o: Partial<ChatMessage> & { id: number }): ChatMessage => ({
   body: "",
   cost_usd: 0,
   created_at: "2026-11-25T00:00:00.000Z",
+  delivery: "",
   prompts: [],
   role: "orchestrator",
   state: "done",
@@ -106,6 +107,7 @@ let transcriptAsked: string[];
 let stops: number;
 
 const chatOf = (o: Partial<ChatResponse> = {}): ChatResponse => ({
+  additions: [],
   cost_usd: 0,
   messages: [],
   session_id: null,

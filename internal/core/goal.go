@@ -232,7 +232,7 @@ func goalAttestation(att Attestation, target string, act attestedAction) error {
 	return nil
 }
 
-// PrepareGoalAdd は足す前の検査（本人確認を求める前に終えるため。ストアは読まない）。DropFollowups の Prepare と同じ位置づけ。
+// PrepareGoalAdd は足す前の検査（本人確認を求める前に終えるため。ストアは読まない）。
 func PrepareGoalAdd(in GoalInput) error {
 	if _, err := normalizeGoalStatement(in.Statement); err != nil {
 		return err

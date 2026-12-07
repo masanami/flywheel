@@ -110,55 +110,36 @@ type j6Context struct {
 	// entity=operation の作業ログに載るので、作業ログの区画とこの区画の両方に出る。
 	ConflictFixes []ConflictFixPassed
 	Runs          []runRow
-	// Followups はこの課題にぶら下がる followup の行（状態を問わない）。ID の昇順。
+	// Followups はこの課題を followup_of に持つ課題（「<元の課題>のフォローアップ」の課題と、過去の形で起票した課題）。ID の昇順。
 	Followups []j6Followup
-	// PastFollowups はこの課題を followup_of に持つ課題。過去の形（学びの判断点が課題として起票したもの）と、
-	// この課題のフォローアップを上げて作った課題の両方が入る。ID の昇順。
-	PastFollowups []j6Followup
 }
 
-// j6Followup はこの課題から起票済みのフォローアップ 1 件（題名と状態）。
+// j6Followup はこの課題を元の課題とするフォローアップの課題 1 件（題名・状態・本文）。
 type j6Followup struct {
-	ID     string // 表示の ID（F-<n> または C-<n>）
-	Title  string
-	Status string
+	ID          string // 表示の ID（C-<n>）
+	Title       string
+	Status      string
+	Description string
 }
 
-func loadJ6Followups(ctx context.Context, tx *sql.Tx, cid int64) (rows []j6Followup, past []j6Followup, err error) {
-	fr, err := tx.QueryContext(ctx,
-		`SELECT id, title, status FROM followup WHERE challenge_id = ? ORDER BY id ASC`, cid)
+func loadJ6Followups(ctx context.Context, tx *sql.Tx, cid int64) ([]j6Followup, error) {
+	rows, err := tx.QueryContext(ctx,
+		`SELECT id, title, status, description FROM challenge WHERE followup_of = ? ORDER BY id ASC`, formatChallengeID(cid))
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	defer func() { _ = fr.Close() }()
-	for fr.Next() {
+	defer func() { _ = rows.Close() }()
+	var out []j6Followup
+	for rows.Next() {
 		var id int64
 		var f j6Followup
-		if err := fr.Scan(&id, &f.Title, &f.Status); err != nil {
-			return nil, nil, err
-		}
-		f.ID = formatFollowupID(id)
-		rows = append(rows, f)
-	}
-	if err := fr.Err(); err != nil {
-		return nil, nil, err
-	}
-	pr, err := tx.QueryContext(ctx,
-		`SELECT id, title, status FROM challenge WHERE followup_of = ? ORDER BY id ASC`, formatChallengeID(cid))
-	if err != nil {
-		return nil, nil, err
-	}
-	defer func() { _ = pr.Close() }()
-	for pr.Next() {
-		var id int64
-		var f j6Followup
-		if err := pr.Scan(&id, &f.Title, &f.Status); err != nil {
-			return nil, nil, err
+		if err := rows.Scan(&id, &f.Title, &f.Status, &f.Description); err != nil {
+			return nil, err
 		}
 		f.ID = formatChallengeID(id)
-		past = append(past, f)
+		out = append(out, f)
 	}
-	return rows, past, pr.Err()
+	return out, rows.Err()
 }
 
 func nullStrValue(n sql.NullString) string {
@@ -362,7 +343,7 @@ func (s *Store) loadJ6Context(ctx context.Context, cid int64) (*j6Context, error
 		if jc.Runs, err = loadJ6Runs(ctx, tx, cid); err != nil {
 			return err
 		}
-		jc.Followups, jc.PastFollowups, err = loadJ6Followups(ctx, tx, cid)
+		jc.Followups, err = loadJ6Followups(ctx, tx, cid)
 		return err
 	})
 	if err = classifyReadWriteErr(err); err != nil {
@@ -381,7 +362,7 @@ const j6DirectCompletionLabel = "親が直接行った記録"
 // j6ConflictFixesLabel は、コンフリクトの解消の確かめが通した記録の区画のラベル（記録がある課題にだけ載せる）。
 const j6ConflictFixesLabel = "通したコンフリクトの解消"
 
-// j6FollowupsLabel はこの課題から起票済みのフォローアップの区画のラベル。
+// j6FollowupsLabel は、この課題を元の課題とする「<元の課題>のフォローアップ」の課題の区画のラベル。
 const j6FollowupsLabel = "起票済みのフォローアップ"
 
 func j6Cost(r runRow) string {
@@ -535,10 +516,16 @@ func prepareJ6(jc *j6Context, memoryIndex string) []JudgmentDataSection {
 	sections = append(sections, JudgmentDataSection{Label: "承認と保留の記録", Content: strings.TrimRight(b.String(), "\n")})
 
 	b.Reset()
-	for _, f := range append(append([]j6Followup{}, jc.Followups...), jc.PastFollowups...) {
+	for _, f := range jc.Followups {
 		fmt.Fprintf(&b, "- ID: %s / 状態: %s / 題名: %s\n", f.ID, f.Status, oneLine(f.Title))
+		// 閉じていない課題は、足してある項目（本文）も渡す（同じ気づきを重ねて書かないため）。
+		if st := Status(f.Status); st != StatusDone && st != StatusWithdrawn && strings.TrimSpace(f.Description) != "" {
+			for _, line := range strings.Split(strings.TrimRight(f.Description, "\n"), "\n") {
+				fmt.Fprintf(&b, "    %s\n", line)
+			}
+		}
 	}
-	if len(jc.Followups)+len(jc.PastFollowups) == 0 {
+	if len(jc.Followups) == 0 {
 		b.WriteString("既存のフォローアップは無い。")
 	}
 	sections = append(sections, JudgmentDataSection{Label: j6FollowupsLabel, Content: strings.TrimRight(b.String(), "\n")})
@@ -770,16 +757,17 @@ func (s *Store) applyJ6(ctx context.Context, runIDDisplay string, cid int64, v *
 				return err
 			}
 		}
-		// フォローアップは課題にぶら下げた 1 行として同じトランザクションで書く（課題は起票せず、保留も作らない）。
-		filed := []string{}
+		// フォローアップは「<元の課題>のフォローアップ」の課題（P4）の本文に箇条書きで足す（同じトランザクション。
+		// 項目が無ければ課題を作らない。タスクも保留も作らない）。
+		items := make([]FollowupItem, 0, len(v.Followups))
 		for _, f := range v.Followups {
-			fid, err := createFollowup(ctx, tx, rec, FollowupInput{
-				ChallengeID: formatChallengeID(cid), Title: f.Title, Detail: f.Description, Source: FollowupSourceLearn,
-			})
-			if err != nil {
-				return err
-			}
-			filed = append(filed, formatFollowupID(fid))
+			items = append(items, FollowupItem{Title: f.Title, Detail: f.Description})
+		}
+		filed := []string{}
+		if fcid, err := appendFollowupItems(ctx, tx, rec, cid, items); err != nil {
+			return err
+		} else if fcid != 0 {
+			filed = append(filed, formatChallengeID(fcid))
 		}
 		return rec.record("challenge", cid, ActivityActionLearn, nil, map[string]any{
 			"classified": len(v.Classifications),

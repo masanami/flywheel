@@ -29,6 +29,7 @@ const msg = (o: Partial<ChatMessage> & { id: number }): ChatMessage => ({
   body: "",
   cost_usd: 0,
   created_at: "2026-11-22T00:00:00.000Z",
+  delivery: "",
   prompts: [],
   role: "orchestrator",
   state: "done",
@@ -45,6 +46,7 @@ let noticesBody: Notice[] = [];
 let runtimeBody: ChatRuntimeInfo;
 
 const chatOf = (o: Partial<ChatResponse> = {}): ChatResponse => ({
+  additions: [],
   cost_usd: 0,
   messages: [],
   session_id: null,
@@ -91,6 +93,10 @@ beforeEach(() => {
       calls.push("stop");
       return {};
     },
+    chatCancelAddition: async (_n, id) => {
+      calls.push(`cancel ${id}`);
+      return {};
+    },
     chatNew: async () => {
       calls.push("new");
       chatBody = chatOf();
@@ -134,7 +140,7 @@ const ROUTES: [string, string][] = [
   ["仕事の状態", "#/a/alpha/work"],
   ["目標と優先度", "#/a/alpha/goals"],
   ["設定", "#/a/alpha/settings"],
-  ["フォローアップ", "#/a/alpha/other"],
+  ["その他", "#/a/alpha/other"],
   ["課題の詳細", "#/a/alpha/challenges/C-3"],
   ["旧 history URL", "#/a/alpha/challenges/C-3/history"],
   ["計画の本文", "#/a/alpha/challenges/C-3/plan"],
@@ -242,7 +248,7 @@ it("AC-25/26: 返事の本文の見出しと箇条書きが、見出し・箇条
   expect(md?.querySelector("ul > li")).toHaveTextContent("項目です");
 });
 
-it("AC-27/30: 返事が進行中のとき「返事を待っています…」が出て、送るボタンは押せない", async () => {
+it("AC-27/30・#1475: 返事が進行中のとき「返事を待っています…」が出て、送るボタンで追加の指示を送れる（設定は添えない）", async () => {
   chatBody = chatOf({
     state: "replying",
     messages: [
@@ -252,9 +258,115 @@ it("AC-27/30: 返事が進行中のとき「返事を待っています…」が
   });
   await open();
   expect(await panel().findByText("返事を待っています…")).toBeInTheDocument();
+  expect(
+    panel().getByText(/返事の途中でも送れます。/, { selector: "small" }),
+  ).toBeInTheDocument();
   fireEvent.change(input(), { target: { value: "続き" } });
+  fireEvent.click(panel().getByRole("button", { name: "送る" }));
+  await waitFor(() => expect(calls).toEqual(["send"]));
+  expect(sendBodies).toEqual([{ text: "続き" }]);
+});
+
+it("#1475: 返事の途中の /clear は送らない（送るボタンも押せない）", async () => {
+  chatBody = chatOf({ state: "replying" });
+  await open();
+  await panel().findByRole("button", { name: "止める" });
+  fireEvent.change(input(), { target: { value: "/clear" } });
   expect(panel().getByRole("button", { name: "送る" })).toBeDisabled();
   expect(calls).toEqual([]);
+});
+
+it("#1475: 返事の合間でも、まだ読まれていない指示があれば返事の途中と同じに扱う（/clear を送らない・止められる）", async () => {
+  chatBody = chatOf({
+    state: "idle",
+    additions: [
+      {
+        id: 8,
+        body: "渡した指示",
+        state: "sent",
+        created_at: "2026-11-22T00:00:02.000Z",
+        viewing: null,
+      },
+    ],
+  });
+  await open();
+  await panel().findByRole("button", { name: "止める" });
+  fireEvent.change(input(), { target: { value: "/clear" } });
+  expect(panel().getByRole("button", { name: "送る" })).toBeDisabled();
+  expect(calls).toEqual([]);
+});
+
+it("#1475: まだ読まれていない指示を一覧に出し、送信待ちだけを取り消せる", async () => {
+  chatBody = chatOf({
+    state: "replying",
+    messages: [
+      msg({ id: 1, role: "owner", body: "状況は" }),
+      msg({ id: 2, state: "replying" }),
+    ],
+    additions: [
+      {
+        id: 7,
+        body: "待っている指示",
+        state: "queued",
+        created_at: "2026-11-22T00:00:01.000Z",
+        viewing: null,
+      },
+      {
+        id: 8,
+        body: "渡した指示",
+        state: "sent",
+        created_at: "2026-11-22T00:00:02.000Z",
+        viewing: null,
+      },
+    ],
+  });
+  await open();
+  const list = within(await panel().findByTestId("chat-additions"));
+  const items = list.getAllByRole("listitem");
+  expect(items).toHaveLength(2);
+  expect(
+    within(items[0] as HTMLElement).getByText(
+      "送信待ち（いまの返事が終わったら送ります）",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(items[1] as HTMLElement).getByText(
+      "送信済み（AI が作業の区切りで読みます）",
+    ),
+  ).toBeInTheDocument();
+  expect(
+    within(items[1] as HTMLElement).queryByRole("button", { name: "取り消す" }),
+  ).toBeNull();
+  fireEvent.click(
+    within(items[0] as HTMLElement).getByRole("button", { name: "取り消す" }),
+  );
+  await waitFor(() => expect(calls).toEqual(["cancel 7"]));
+});
+
+it("#1475: 読まれ方を自分の発言に添える（返事を始めた発言には出さない）", async () => {
+  chatBody = chatOf({
+    messages: [
+      msg({ id: 1, role: "owner", body: "状況は" }),
+      msg({ id: 2, body: "返事" }),
+      msg({ id: 3, role: "owner", body: "途中の指示", delivery: "steered" }),
+      msg({ id: 4, role: "owner", body: "後の指示", delivery: "next" }),
+      msg({ id: 5, body: "次の返事" }),
+      msg({ id: 6, role: "owner", body: "止めた指示", delivery: "dropped" }),
+      msg({
+        id: 7,
+        role: "owner",
+        body: "分からない指示",
+        delivery: "unknown",
+      }),
+    ],
+  });
+  await open();
+  await panel().findByText("次の返事");
+  const notes = panel()
+    .getAllByTestId("chat-delivery")
+    .map((n) => n.getAttribute("data-delivery"));
+  expect(notes).toEqual(["steered", "next", "dropped", "unknown"]);
+  expect(panel().getByText("返事の途中で読まれました")).toBeInTheDocument();
 });
 
 it("AC-36: 返事の進行中に「止める」を押すと、stop が呼ばれる", async () => {
@@ -628,15 +740,14 @@ for (const [platform, mac] of [
   });
 }
 
-it("#1460: 応答中はショートカットでも次の文を送らない", async () => {
+it("#1475: 応答中もショートカットで次の文を送れる", async () => {
   chatBody = chatOf({ state: "replying" });
   await open();
   await panel().findByRole("button", { name: "止める" });
   fireEvent.change(input(), { target: { value: "続き" } });
   setPlatform("Win32");
   fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true });
-  expect(sendBodies).toHaveLength(0);
-  expect(input()).toHaveValue("続き");
+  await waitFor(() => expect(sendBodies).toEqual([{ text: "続き" }]));
 });
 
 it("#1460: 未送信文はエージェントごとに保持し、折りたたみや切り替えで失わない", async () => {

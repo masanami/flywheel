@@ -227,7 +227,9 @@ func selectJ1AutoTargets(ctx context.Context, tx *sql.Tx) (out []int64, excluded
 	}
 	for _, ch := range challenges {
 		cid, ok := parseChallengeID(ch.ID)
-		if !ok || !cycleScopeAllows(ctx, cid) {
+		// 優先度がもう P4 の未分類の課題（「<元の課題>のフォローアップ」の課題。flywheel#1669）は、自動では分類しない。
+		// オーナーが classify --priority で上げるまで待つ（ID を指定した classify --auto は進める）。
+		if !ok || !cycleScopeAllows(ctx, cid) || priorityStopsAuto(ch.Priority) {
 			continue
 		}
 		active, err := challengeHasActiveRun(ctx, tx, cid)

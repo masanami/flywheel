@@ -280,8 +280,6 @@ var jsonEntityOf = map[string]string{
 	"items":   "item",
 	// runs（#81。docs/features/m3-invoker-delegation.md §IF / API「runs」）。
 	"runs": "run",
-	// show の followups と followup list の followups の要素（S2b）。
-	"followups": "followup",
 	// goal list の goals の要素と、goal add・edit・withdraw の goal（目標の記録）。
 	"goals": "goal",
 	// show の source_children の要素（S2b。取り込み元の子）。文書の表の行の名前は、末尾の s を除いても変わらない
@@ -310,10 +308,6 @@ func assertEntityContract(t *testing.T, doc jsonContract, where string, v map[st
 		if k == "runs" && where == "show" {
 			// show の runs[] は run の形に fix_pending_ref を足した形（S3c）。
 			entity, known = "show_run", true
-		}
-		if k == "followups" && where == "status" {
-			// status.followups は未の件数 {"open"}（show・followup list の followups〔一覧〕ではない）。
-			known = false
 		}
 		if k == "items" && where == "status.ingestable" {
 			entity, known = "ingestable_item", true // ingest の items の要素ではない

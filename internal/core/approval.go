@@ -152,8 +152,6 @@ type ApprovalPreview struct {
 	// 読み取りで読む）。端末の要約（PrepareApproval）は埋めない。
 	// CompletionTasks は課題のタスク（ツリーに出す版〔shownPlanVersion〕のタスクと、ほかの版の済みのタスク）。
 	CompletionTasks []CompletionTask
-	// OpenFollowups は課題にぶら下がる未（open）のフォローアップ。
-	OpenFollowups []Followup
 	// ConflictFixes は通したコンフリクトの解消（古い順）。
 	ConflictFixes []ConflictFixPassed
 	// SupervisorHandsTaken は打った手の件数（結果が executed の対処の記録を、手ごとに数えた値。無ければ空の写像）。
@@ -213,11 +211,6 @@ func loadCompletionScreen(ctx context.Context, tx *sql.Tx, cid int64, agent *Age
 		}
 		p.CompletionTasks = append(p.CompletionTasks, ct)
 	}
-	fs, err := listFollowups(ctx, tx, FollowupFilter{Status: string(FollowupStatusOpen), ChallengeID: formatChallengeID(cid)})
-	if err != nil {
-		return err
-	}
-	p.OpenFollowups = fs
 	if p.ConflictFixes, err = loadConflictFixes(ctx, tx, cid); err != nil {
 		return err
 	}

@@ -7,13 +7,13 @@ import { useCallback, useEffect, useState } from "react";
 //   #/a/<名前>/challenges/<課題>/plan      課題の詳細（計画の本文の節を開く）
 //   #/a/<名前>/challenges/<課題>/tasks/<タスクの ID>  タスクの詳細
 //   #/a/<名前>/chat/<会話の識別>           対話の会話の全文
-// `#` の後ろは最初の `?` で道と問い合わせに分ける（「その他」のフォローアップの ?status=・?challenge=）。
+// `#` の後ろは最初の `?` で道と問い合わせに分ける。
 //
 // 古い URL は新しい行き先へ移す（移行表。docs/features/screen-cleanup/url-migration.md）。
 //   #/a/<名前>/now                  → waiting
 //   #/a/<名前>/challenges           → work
 //   #/a/<名前>/cycle                → other
-//   #/a/<名前>/followups            → other（?status=・?challenge= を保つ）
+//   #/a/<名前>/followups            → other（フォローアップの一覧は無くなった〔flywheel#1669〕。問い合わせは捨てる）
 //   #/a/<名前>/challenges/<課題>/approve-plan|approve-completion|history  → 課題の詳細
 export const AGENT_SCREENS = [
   "waiting",
@@ -86,7 +86,7 @@ function movedRoute(parts: string[], query: Query): Route | null {
     if (screen === "now") return agentRoute(name, "waiting");
     if (screen === "challenges") return agentRoute(name, "work");
     if (screen === "cycle") return agentRoute(name, "other");
-    if (screen === "followups") return agentRoute(name, "other", query);
+    if (screen === "followups") return agentRoute(name, "other");
   }
   if (
     parts.length === 5 &&

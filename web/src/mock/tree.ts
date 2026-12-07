@@ -2,7 +2,6 @@
 // ここでは画面が出すだけであることを確かめられるよう、値を直に書く。開発時の mock モードだけが読み込む。
 
 import type {
-  Followup,
   PassedConflictFix,
   SourceBinding,
   SourceChild,
@@ -24,7 +23,6 @@ const base = (
   children: [],
   cost_usd: 0,
   dependencies: [],
-  followups_open: 0,
   id,
   next_human_actions: [],
   parent: null,
@@ -117,7 +115,6 @@ export function alphaTree(): TreeResponse {
           title: "古い設定の削除",
         },
       ],
-      followups_open: 3,
       tasks_done: 2,
       tasks_total: 5,
       uses_integration: true,
@@ -188,7 +185,6 @@ export function alphaTree(): TreeResponse {
     base("C-12", "古い設定の削除", "done", "完了", {
       budget_usd: 8,
       cost_usd: 6.3,
-      followups_open: 2,
       tasks_done: 2,
       tasks_total: 2,
       tasks: [
@@ -206,33 +202,17 @@ export function alphaTree(): TreeResponse {
   return { challenges, recent_done };
 }
 
-// 課題の詳細（課題の詳細の API）で、alpha の課題に足す値。C-28 は、取り込み元の子・フォローアップ・
+// 課題の詳細（課題の詳細の API）で、alpha の課題に足す値。C-28 は、取り込み元の子・
 // 前提にされている課題を持つ（幅 360px の画面で折り返しや横の溢れを確かめるため、長い題名・長い URL も含む）。
 type Extras = {
   conflict_fixes?: PassedConflictFix[];
   // コンフリクトの解消の確かめ待ちの中身（fix_pending_ref）を持つ実行の ID（タスクの詳細に「確かめを待っている」旨が出る）。
   fix_pending_runs?: string[];
   dependents?: string[];
-  followups?: Followup[];
   source_binding?: SourceBinding | null;
   source_children?: SourceChild[];
   tasks?: Task[];
 };
-
-const followup = (id: string, status: string, title: string): Followup => ({
-  challenge_id: "C-28",
-  created_at: "2026-11-01T00:00:00.000Z",
-  detail: "",
-  id,
-  note: null,
-  promoted_challenge_id: null,
-  promoted_task_id: null,
-  reason: null,
-  source: "learn",
-  status,
-  title,
-  updated_at: "2026-11-01T00:00:00.000Z",
-});
 
 // 完了して、完了の検証の記録（verdict・reason）を持つ偽のタスク。
 function doneTask(
@@ -328,11 +308,6 @@ export function alphaDetailExtras(id: string): Extras {
       },
     ],
     dependents: ["C-20"],
-    followups: [
-      followup("F-1", "open", "集計の遅い夜のログを整理する"),
-      followup("F-2", "open", "旧基盤の撤去の手順を書き出す"),
-      followup("F-3", "done", "テーブル名の揺れを直す"),
-    ],
     source_binding: {
       comments_count: 0,
       created_at: "2026-10-01T00:00:00.000Z",

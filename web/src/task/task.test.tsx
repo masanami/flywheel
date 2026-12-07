@@ -187,7 +187,6 @@ function show(o: Over = {}): ShowCardResponse {
     },
     conflict_fixes: [],
     direct_completions: [],
-    followups: [],
     goals: [],
     holds: o.holds ?? [],
     observation_groups: o.observation_groups ?? [],
@@ -217,7 +216,6 @@ function show(o: Over = {}): ShowCardResponse {
       children: [],
       cost_usd: 0,
       dependencies: [],
-      followups_open: 0,
       id: "C-1",
       next_human_actions: [],
       parent: null,
@@ -1431,7 +1429,6 @@ it("AC-157 #1185: 足されたタスクの意思決定の記録に、足され�
   const t = T("T-2", {
     added: {
       added_at: "2026-11-01T05:00:00Z",
-      followup_id: null,
       origin: "expand",
       origin_task_id: "T-1",
     },
@@ -1451,7 +1448,6 @@ const addedTask = (p: Partial<NonNullable<Task["added"]>> = {}) =>
   T("T-2", {
     added: {
       added_at: "2026-11-01T05:00:00Z",
-      followup_id: null,
       origin: "expand",
       origin_task_id: "T-1",
       ...p,
@@ -1474,31 +1470,11 @@ it("AC-159 #1185: 足されたタスクの詳細に、「後から足したタ�
   );
 });
 
-it("AC-160 #1185: 出どころがフォローアップの、足されたタスクでは、フォローアップの一覧へのリンクが出る。スーパーバイザーのものはその旨", async () => {
-  const t = addedTask({
-    origin: "followup",
-    followup_id: "F-1",
-    origin_task_id: null,
-  });
-  const f = {
-    challenge_id: "C-1",
-    created_at: "2026-11-01T00:00:00Z",
-    detail: "",
-    id: "F-1",
-    note: null,
-    promoted_challenge_id: null,
-    promoted_task_id: null,
-    reason: null,
-    source: "supervisor",
-    status: "open",
-    title: "続き",
-    updated_at: "2026-11-01T00:00:00Z",
-  };
-  const { root } = await open(withExtra({ tasks: [t] }, { followups: [f] }));
-  const link = within(root).getByTestId("task-added-followups-link");
-  expect(link.getAttribute("href")).toBe("#/a/alpha/other");
+it("#1669: 出どころがフォローアップの過去の足されたタスクは、出どころの語だけを出し、リンクは出さない", async () => {
+  const t = addedTask({ origin: "followup", origin_task_id: null });
+  const { root } = await open(show({ tasks: [t], nodes: [N("T-2")] }));
   expect(within(root).getByTestId("task-added-origin").textContent).toContain(
-    "スーパーバイザー",
+    "フォローアップ",
   );
   expect(within(root).queryByTestId("task-added-origin-link")).toBeNull();
 });
@@ -1509,7 +1485,6 @@ it("AC-161 #1185: 出どころがタスクの、足されたタスクでは、�
   );
   const link = within(root).getByTestId("task-added-origin-link");
   expect(link.getAttribute("href")).toBe("#/a/alpha/challenges/C-1/tasks/T-1");
-  expect(within(root).queryByTestId("task-added-followups-link")).toBeNull();
 });
 
 it("AC-162 #1185: 足されていないタスクの詳細に、「後から足したタスク」の印は出ない", async () => {

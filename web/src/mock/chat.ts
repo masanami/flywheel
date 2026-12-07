@@ -5,6 +5,7 @@ import type { ChatApi } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
 import type {
   ChallengeChatSession,
+  ChatAddition,
   ChatMessage,
   ChatPrompt,
   ChatPromptAnswerRequest,
@@ -30,6 +31,8 @@ interface MockSession {
   started_at: string;
   closed_at: string | null;
   messages: ChatMessage[];
+  // 返事が進行中の間に送った発言（追加の指示）。偽の口では受けられない形（queued）で持ち、返事が終わったら送る。
+  additions?: ChatAddition[];
   links: MockLink[];
   transcript_available: boolean;
 }
@@ -43,6 +46,7 @@ const message = (
   body: "",
   cost_usd: 0,
   created_at: at,
+  delivery: "",
   id,
   prompts: [],
   role: "orchestrator",
@@ -195,6 +199,7 @@ export function chatMock(ctx: MockContext) {
       await ctx.wait();
       const s = openOf(name);
       return structuredClone({
+        additions: s?.additions ?? [],
         cost_usd: s ? costOf(s) : 0,
         messages: s?.messages ?? [],
         session_id: s?.id ?? null,
@@ -230,8 +235,21 @@ export function chatMock(ctx: MockContext) {
     async chatSend(name, req) {
       await ctx.wait();
       let s = openOf(name);
-      if (isReplying(s)) throw conflict("返事が進行中です");
       const now = new Date().toISOString();
+      if (s && isReplying(s)) {
+        const additionId = ++nextId;
+        s.additions = [
+          ...(s.additions ?? []),
+          {
+            body: req.text,
+            created_at: now,
+            id: additionId,
+            state: "queued",
+            viewing: null,
+          },
+        ];
+        return { addition_id: additionId, id: 0 };
+      }
       if (!s) {
         s = {
           id: `mock-${name}-${++nextId}`,
@@ -277,8 +295,33 @@ export function chatMock(ctx: MockContext) {
       );
       return { id };
     },
+    async chatCancelAddition(name, additionId) {
+      await ctx.wait();
+      const s = openOf(name);
+      const a = s?.additions?.find((x) => x.id === additionId);
+      if (!s || !a) {
+        throw new ApiError("not_found", "その送信待ちの指示はありません", 404);
+      }
+      if (a.state !== "queued") throw conflict("もう渡したので取り消せません");
+      s.additions = (s.additions ?? []).filter((x) => x !== a);
+      return {};
+    },
     async chatStop(name) {
       await ctx.wait();
+      const open = openOf(name);
+      if (open?.additions?.length) {
+        const now = new Date().toISOString();
+        for (const a of open.additions) {
+          open.messages.push(
+            message(++nextId, now, {
+              role: "owner",
+              body: a.body,
+              delivery: a.state === "queued" ? "dropped" : "unknown",
+            }),
+          );
+        }
+        open.additions = [];
+      }
       for (const m of openOf(name)?.messages ?? []) {
         if (m.state !== "replying") continue;
         m.state = "stopped";
@@ -331,6 +374,25 @@ export function chatMock(ctx: MockContext) {
       }
       m.state = "done";
       m.cost_usd = REPLY_COST;
+      // 返事が終わったので、持っていた追加の指示を順に次の発言として送る（偽の口では、すぐ返事が終わる）。
+      const open = openOf(name);
+      if (open?.additions?.length) {
+        const now = new Date().toISOString();
+        for (const a of open.additions) {
+          open.messages.push(
+            message(++nextId, now, {
+              role: "owner",
+              body: a.body,
+              delivery: "next",
+            }),
+            message(++nextId, now, {
+              body: "続けて確認しました。",
+              cost_usd: REPLY_COST,
+            }),
+          );
+        }
+        open.additions = [];
+      }
       return {};
     },
     async chatSessions(name) {

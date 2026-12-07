@@ -23,7 +23,7 @@ func chatJSON(t *testing.T, v any) string {
 // 会話が無いとき: session_id・started_at は null、messages は空の配列、state は idle。
 func TestFromChat_NoSession(t *testing.T) {
 	got := chatJSON(t, view.FromChat(&core.Chat{Messages: []core.ChatMessage{}}))
-	want := `{"cost_usd":0,"messages":[],"session_id":null,"started_at":null,"state":"idle"}`
+	want := `{"additions":[],"cost_usd":0,"messages":[],"session_id":null,"started_at":null,"state":"idle"}`
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
@@ -45,9 +45,9 @@ func TestFromChat_MessagesViewingActivityAndState(t *testing.T) {
 		},
 	}
 	got := chatJSON(t, view.FromChat(chat))
-	want := `{"cost_usd":1.5,"messages":[` +
-		`{"activity":[],"body":"q","cost_usd":0,"created_at":"2026-11-22T01:02:03.000Z","id":1,"prompts":[],"role":"owner","state":"done","viewing":{"challenge_id":"C-1","task_id":null,"title":"題"}},` +
-		`{"activity":[{"id":"toolu_1","state":"error","target":"flywheel status","tool":"Bash"}],"body":"a","cost_usd":1.5,"created_at":"2026-11-22T01:02:03.000Z","id":2,"prompts":[],"role":"orchestrator","state":"replying","viewing":null}` +
+	want := `{"additions":[],"cost_usd":1.5,"messages":[` +
+		`{"activity":[],"body":"q","cost_usd":0,"created_at":"2026-11-22T01:02:03.000Z","delivery":"","id":1,"prompts":[],"role":"owner","state":"done","viewing":{"challenge_id":"C-1","task_id":null,"title":"題"}},` +
+		`{"activity":[{"id":"toolu_1","state":"error","target":"flywheel status","tool":"Bash"}],"body":"a","cost_usd":1.5,"created_at":"2026-11-22T01:02:03.000Z","delivery":"","id":2,"prompts":[],"role":"orchestrator","state":"replying","viewing":null}` +
 		`],"session_id":"uuid-1","started_at":"2026-11-22T01:02:03.000Z","state":"replying"}`
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)

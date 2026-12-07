@@ -137,9 +137,6 @@ func evaluateTaskAddition(ctx context.Context, tx *sql.Tx, cid, additionID int64
 	if !ready {
 		return taskAdditionEval{}, fmt.Errorf("%w: the challenge has no approved plan to add tasks to", ErrValidation)
 	}
-	if err := st.useAdditionOrigin(ctx, tx, additionID); err != nil {
-		return taskAdditionEval{}, err
-	}
 	// 保存済みの spec の検査し直しでは flow_reason を求めない（検査したときの宣言と、いまの宣言が違いうる）。
 	recheck := st.j2ExpandValidationContext
 	recheck.SkipFlowReason = true

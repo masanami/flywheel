@@ -119,9 +119,8 @@ func TestValidateJ2Output_SpecLanding(t *testing.T) {
 func TestJ2OutputSchema_LandsSpec(t *testing.T) {
 	t.Parallel()
 	for name, schema := range map[string][]byte{
-		"plan":            j2OutputSchema(),
-		"expand":          j2ExpandOutputSchema(),
-		"expand followup": j2ExpandOutputSchemaFor(TaskAdditionOriginFollowup),
+		"plan":   j2OutputSchema(),
+		"expand": j2ExpandOutputSchema(),
 	} {
 		lands, ok := j2SchemaTaskProps(t, schema)["lands_spec"].(map[string]any)
 		if !ok {

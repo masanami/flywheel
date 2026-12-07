@@ -22,7 +22,7 @@ func marshal(t *testing.T, v any) string {
 
 func TestEmptyListsAreArraysAndNullsStayNull(t *testing.T) {
 	got := marshal(t, view.FromOverview(&core.Overview{}))
-	want := `{"approved":{"operations":[]},"binary_commit":"unknown","cycle_work":{"stages":{"classify":0,"cleanup":0,"improve":0,"learn":0,"plan":0,"release":0,"run":0,"settle":0,"supervise":0,"verify":0},"total":0},"followups":{"open":0},"ingestable":null,"needs_human":{"budget_exhausted":[],"challenges":[],"discrepancies":[],"operations":[],"slots":[],"triage":[]},"parent_agent":{"challenges":[]},"supervisor_checking":{"challenges":[],"count":0},"waiting_external":{"challenges":[]}}`
+	want := `{"approved":{"operations":[]},"binary_commit":"unknown","cycle_work":{"stages":{"classify":0,"cleanup":0,"improve":0,"learn":0,"plan":0,"release":0,"run":0,"settle":0,"supervise":0,"verify":0},"total":0},"ingestable":null,"needs_human":{"budget_exhausted":[],"challenges":[],"discrepancies":[],"operations":[],"slots":[],"triage":[]},"parent_agent":{"challenges":[]},"supervisor_checking":{"challenges":[],"count":0},"waiting_external":{"challenges":[]}}`
 	if got != want {
 		t.Errorf("status:\n got %s\nwant %s", got, want)
 	}
@@ -71,7 +71,7 @@ func TestStructFieldsAreInKeyOrder(t *testing.T) {
 		view.CycleResponse{}, view.CycleStarted{}, view.CycleStatus{}, view.SlotCleared{}, view.SlotResponse{}, view.InitResponse{},
 		view.MarkReadResponse{}, view.BudgetResponse{}, view.ExportBody{}, view.ExportResponse{}, view.ImportBody{}, view.ImportResponse{},
 		view.ApprovalPlan{}, view.ApprovalRelease{}, view.ApprovalOtherOperation{}, view.ApprovalSummary{}, view.ApprovalSummaryResponse{}, view.DirectCompletion{}, view.ChallengeDirectCompletionResponse{}, view.StatusParentAgent{}, view.ShowCardResponse{}, view.ApprovedCardResponse{},
-		view.VersionResponse{}, view.FollowupPromoteResponse{}, view.ChallengeSpecResponse{},
+		view.VersionResponse{}, view.ChallengeSpecResponse{},
 		view.ChatActivity{}, view.ChatMessage{}, view.ChatResponse{}, view.ChatQuestionOption{}, view.ChatQuestion{}, view.ChatPromptAnswer{}, view.ChatPrompt{},
 		view.ChatPromptAnswerRequest{}, view.ChatSessionChallenge{}, view.ChatSessionSummary{}, view.ChatSessionsResponse{},
 		view.ChallengeChatSession{}, view.ChatTranscriptEntry{}, view.ChatTranscriptResponse{}, view.ShowChallenge{},
@@ -105,14 +105,14 @@ func TestFromApprovalPreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"approval":{"added_tasks":[],"challenge_id":"C-1","completion_brief":null,"conditions_after_release":[],"conditions_after_release_heading":"` + view.ConditionsAfterReleaseHeading(view.OutlookReleasing) + `","conflict_fixes":[],"direct_completion":null,"done_criteria":"d","followups":[],"integration_ref":null,"kind":"completion","mergeability_note":"","other_pending_operations":[{"id":"OP-2","kind":"delete","summary":"del"}],"pairs":[],"plan":null,"releases":[{"approved_with_completion":true,"excluded_note":null,"excluded_reason":null,"head_sha":"abc","id":"OP-1","merge_in":null,"ref":"https://github.com/o/r/pull/3","summary":"rel"},{"approved_with_completion":false,"excluded_note":"承認していない head で既にマージされ、承認を取り消した release です（承認し直せません。差し戻しは reject \u003cOP-ID\u003e）","excluded_reason":"merged_unapproved","head_sha":null,"id":"OP-3","merge_in":null,"ref":"https://github.com/o/r/pull/3","summary":"rel3"}],"spec_draft_answers":[],"spec_is_draft":false,"spec_path":null,"stages":` + emptyStages + `,"supervisor_hands_taken":{},"supervisor_questions":[],"tasks":[],"title":"t","uses_integration":null,"version":4}}`
+	want := `{"approval":{"added_tasks":[],"challenge_id":"C-1","completion_brief":null,"conditions_after_release":[],"conditions_after_release_heading":"` + view.ConditionsAfterReleaseHeading(view.OutlookReleasing) + `","conflict_fixes":[],"direct_completion":null,"done_criteria":"d","integration_ref":null,"kind":"completion","mergeability_note":"","other_pending_operations":[{"id":"OP-2","kind":"delete","summary":"del"}],"pairs":[],"plan":null,"releases":[{"approved_with_completion":true,"excluded_note":null,"excluded_reason":null,"head_sha":"abc","id":"OP-1","merge_in":null,"ref":"https://github.com/o/r/pull/3","summary":"rel"},{"approved_with_completion":false,"excluded_note":"承認していない head で既にマージされ、承認を取り消した release です（承認し直せません。差し戻しは reject \u003cOP-ID\u003e）","excluded_reason":"merged_unapproved","head_sha":null,"id":"OP-3","merge_in":null,"ref":"https://github.com/o/r/pull/3","summary":"rel3"}],"spec_draft_answers":[],"spec_is_draft":false,"spec_path":null,"stages":` + emptyStages + `,"supervisor_hands_taken":{},"supervisor_questions":[],"tasks":[],"title":"t","uses_integration":null,"version":4}}`
 	if string(b) != want {
 		t.Errorf("got  %s\nwant %s", b, want)
 	}
 
 	plan := &core.ApprovalPreview{ChallengeID: "C-1", Title: "t", Kind: core.ApprovalKindPlan, Version: 2, PlanVersion: 3, PlanBody: "B"}
 	b, _ = json.Marshal(view.FromApprovalPreview(plan, nil))
-	want = `{"approval":{"added_tasks":[],"challenge_id":"C-1","completion_brief":null,"conditions_after_release":[],"conditions_after_release_heading":"` + view.ConditionsAfterReleaseHeading(view.OutlookNotReleasing) + `","conflict_fixes":[],"direct_completion":null,"done_criteria":null,"followups":[],"integration_ref":null,"kind":"plan","mergeability_note":"","other_pending_operations":[],"pairs":[],"plan":{"body":"B","brief":null,"budget_limit_reason":null,"budget_limit_usd":null,"budget_usd":null,"summary":null,"tasks":[],"topics":[],"uses_integration":null,"version":3},"releases":[],"spec_draft_answers":[],"spec_is_draft":false,"spec_path":null,"stages":` + emptyStages + `,"supervisor_hands_taken":{},"supervisor_questions":[],"tasks":[],"title":"t","uses_integration":null,"version":2}}`
+	want = `{"approval":{"added_tasks":[],"challenge_id":"C-1","completion_brief":null,"conditions_after_release":[],"conditions_after_release_heading":"` + view.ConditionsAfterReleaseHeading(view.OutlookNotReleasing) + `","conflict_fixes":[],"direct_completion":null,"done_criteria":null,"integration_ref":null,"kind":"plan","mergeability_note":"","other_pending_operations":[],"pairs":[],"plan":{"body":"B","brief":null,"budget_limit_reason":null,"budget_limit_usd":null,"budget_usd":null,"summary":null,"tasks":[],"topics":[],"uses_integration":null,"version":3},"releases":[],"spec_draft_answers":[],"spec_is_draft":false,"spec_path":null,"stages":` + emptyStages + `,"supervisor_hands_taken":{},"supervisor_questions":[],"tasks":[],"title":"t","uses_integration":null,"version":2}}`
 	if string(b) != want {
 		t.Errorf("got  %s\nwant %s", b, want)
 	}
@@ -697,36 +697,15 @@ func TestFromTaskAdditions_UnjudgedValuesAreNull(t *testing.T) {
 	}
 }
 
-func TestFollowupTaskKeys_AC84_AC85(t *testing.T) {
-	fid, tid := "F-3", "T-9"
-	var tasks []struct {
-		Added *struct {
-			FollowupID *string `json:"followup_id"`
-		} `json:"added"`
-	}
-	if err := json.Unmarshal([]byte(marshal(t, view.FromTasks([]core.Task{{ID: "T-1", Added: &core.TaskAdded{Origin: "followup", FollowupID: &fid}}, {ID: "T-2"}}))), &tasks); err != nil {
-		t.Fatal(err)
-	}
-	if len(tasks) != 2 || tasks[0].Added == nil || tasks[0].Added.FollowupID == nil || *tasks[0].Added.FollowupID != fid || tasks[1].Added != nil {
-		t.Errorf("AC-84: tasks = %+v, want T-1.added.followup_id = F-3 and T-2.added = null", tasks)
-	}
-	var adds []struct {
-		FollowupID *string `json:"followup_id"`
-	}
-	if err := json.Unmarshal([]byte(marshal(t, view.FromTaskAdditions([]core.TaskAddition{{ID: "TA-1", Origin: "followup", FollowupID: &fid}, {ID: "TA-2"}}))), &adds); err != nil {
-		t.Fatal(err)
-	}
-	if len(adds) != 2 || adds[0].FollowupID == nil || *adds[0].FollowupID != fid || adds[1].FollowupID != nil {
-		t.Errorf("AC-84: additions = %+v, want [F-3, null]", adds)
-	}
-	var fus []struct {
-		PromotedTaskID *string `json:"promoted_task_id"`
-	}
-	if err := json.Unmarshal([]byte(marshal(t, view.FromFollowups([]core.Followup{{ID: "F-3", PromotedTaskID: &tid}, {ID: "F-4"}}))), &fus); err != nil {
-		t.Fatal(err)
-	}
-	if len(fus) != 2 || fus[0].PromotedTaskID == nil || *fus[0].PromotedTaskID != tid || fus[1].PromotedTaskID != nil {
-		t.Errorf("AC-85: followups = %+v, want [T-9, null]", fus)
+// flywheel#1669: 足されたタスクの印と足す依頼に followup_id のキーは無い（出どころは文字列のまま写す）。
+func TestTaskAddedKeys_NoFollowupID_1669(t *testing.T) {
+	for _, got := range []string{
+		marshal(t, view.FromTasks([]core.Task{{ID: "T-1", Added: &core.TaskAdded{Origin: "followup"}}})),
+		marshal(t, view.FromTaskAdditions([]core.TaskAddition{{ID: "TA-1", Origin: "followup"}})),
+	} {
+		if strings.Contains(got, "followup_id") || !strings.Contains(got, `"origin":"followup"`) {
+			t.Errorf("json = %s", got)
+		}
 	}
 }
 

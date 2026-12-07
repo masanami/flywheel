@@ -775,8 +775,6 @@ type ShowResponse struct {
 	ConflictFixes []PassedConflictFix `json:"conflict_fixes"`
 	// DirectCompletions は親が直接行った完了の記録（古い順。無ければ []）。1 件以上あることが「親が直接行った」印。
 	DirectCompletions []DirectCompletion `json:"direct_completions"`
-	// Followups は課題のフォローアップ（状態を問わず全部。無ければ []）。
-	Followups []Followup `json:"followups"`
 	// Goals は課題に付いた目標（目標の番号の昇順。取り下げた目標も含む。無ければ []）。
 	Goals          []Goal               `json:"goals"`
 	Holds          []Hold               `json:"holds"`
@@ -815,7 +813,6 @@ func FromChallengeDetail(d *core.ChallengeDetail) ShowResponse {
 		Challenge:            FromShowChallenge(d),
 		ConflictFixes:        FromConflictFixes(d.ConflictFixes),
 		DirectCompletions:    FromDirectCompletions(d.DirectCompletions),
-		Followups:            FromFollowups(d.Followups),
 		Goals:                FromGoals(d.Goals),
 		Holds:                FromHolds(d.Holds),
 		ObservationGroups:    FromRunObservationGroups(d.ObservationGroups),

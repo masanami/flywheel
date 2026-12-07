@@ -15,6 +15,25 @@ export const CHAT_STATE_TEXTS: Record<string, string> = {
   failed: "返事を作れませんでした。もう一度送れます。",
 };
 
+// 返事が進行中の間に送った発言（追加の指示。#1475）。
+// 送ってすぐ（まだ読まれていない）の状態ごとの文。
+export const CHAT_ADDITION_STATE_TEXTS: Record<string, string> = {
+  queued: "送信待ち（いまの返事が終わったら送ります）",
+  sent: "送信済み（AI が作業の区切りで読みます）",
+};
+// 読まれた後の、自分の発言に添える文。返事を始めた発言（空）には出さない。
+export const CHAT_DELIVERY_TEXTS: Record<string, string> = {
+  steered: "返事の途中で読まれました",
+  next: "前の返事の後に読まれました",
+  dropped:
+    "前の返事が止まったので送っていません。必要なら、もう一度送ってください。",
+  unknown:
+    "読まれたか確かめられないまま返事が終わりました（送り直していません）。必要なら、もう一度送ってください。",
+};
+export const CHAT_ADDITION_HINT =
+  "返事の途中でも送れます。AI が作業の区切りで読むか、返事が終わってから送ります。";
+export const CHAT_ADDITIONS_LABEL = "まだ読まれていない指示";
+
 // 費用は小数 2 桁（$0.42）。
 export const chatCost = (n: number): string => `$${n.toFixed(2)}`;
 

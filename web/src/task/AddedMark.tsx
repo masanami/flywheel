@@ -5,7 +5,7 @@ import { shortTime } from "../when.ts";
 import { addedOriginWord } from "./DecisionRecords.tsx";
 
 // 後から足したタスクの印。足されていない（added が null）タスクには出さない。
-// 出どころがタスクなら、そのタスクの詳細へ。フォローアップなら、フォローアップの一覧へ移れる。
+// 出どころがタスクなら、そのタスクの詳細へ移れる。
 export function AddedMark({
   show,
   task,
@@ -32,9 +32,7 @@ export function AddedMark({
         {shortTime(added.added_at)}
       </time>
       {" ・ "}
-      <span data-testid="task-added-origin">
-        {addedOriginWord(show, added)}
-      </span>
+      <span data-testid="task-added-origin">{addedOriginWord(added)}</span>
       {origin !== null ? (
         <>
           {" ・ "}
@@ -48,21 +46,6 @@ export function AddedMark({
             })}
           >
             {originTitle}
-          </a>
-        </>
-      ) : null}
-      {added.origin === "followup" ? (
-        <>
-          {" ・ "}
-          <a
-            data-testid="task-added-followups-link"
-            href={hrefOf({
-              kind: "agent",
-              name: agentName,
-              screen: "other",
-            })}
-          >
-            フォローアップの一覧
           </a>
         </>
       ) : null}

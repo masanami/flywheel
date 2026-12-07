@@ -69,7 +69,6 @@ interface Setup {
   questions?: Partial<Question>[];
   challenges?: ReturnType<typeof ch>[];
   stages?: Partial<typeof stagesZero>;
-  followups?: number;
   cycle?: string;
   ingestable?: Ingestable | FakeResponder;
   post?: unknown;
@@ -82,7 +81,6 @@ function setup(s: Setup = {}) {
   const status = {
     ...emptyStatus,
     cycle_work: { stages, total },
-    followups: { open: s.followups ?? 0 },
     needs_human: { ...emptyStatus.needs_human, ...(s.nh ?? {}) },
   };
   const bodies: Record<string, unknown> = {
@@ -122,7 +120,6 @@ function setup(s: Setup = {}) {
     },
     [`POST ${P}/cycle`]: s.post ?? { started: true },
   };
-  bodies[`${P}/followups?status=all`] = { followups: [] };
   if (s.ingestPost !== undefined) bodies[`POST ${P}/ingest`] = s.ingestPost;
   const ing = s.ingestable ?? { error: null, items: [] };
   bodies[`${P}/status?ingestable=true`] =

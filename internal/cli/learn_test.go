@@ -235,8 +235,9 @@ func TestCycle_LearnPhaseIsBeforeImproveAndClassifiesWithoutConnectors(t *testin
 	requireNoLearnTargets(t, ws)
 }
 
-// #772: learn の段で J6 が書いたフォローアップは followup の行になり、課題は増えず、分類の対象にもならない。
-func TestCycle_FollowupWrittenByLearnIsAFollowupRowNotAChallenge(t *testing.T) {
+// #772・flywheel#1669: learn の段で J6 が書いたフォローアップは、元の課題の「<元の課題>のフォローアップ」の課題
+// （優先度 P4・未分類・元の課題を前提）の本文へ箇条書きで入る。課題は 1 件増えるが、P4 なので分類の対象にならない。
+func TestCycle_FollowupWrittenByLearnGoesIntoTheFollowupChallenge(t *testing.T) {
 	parallelTools(t, false)
 	ws := setupWorkspaceWithPosition(t)
 	first, occ := newLearnableForCase(t, ws, "done", 1)
@@ -255,11 +256,25 @@ func TestCycle_FollowupWrittenByLearnIsAFollowupRowNotAChallenge(t *testing.T) {
 	if len(items) != 1 || items[0]["challenge_id"] != first {
 		t.Fatalf("learn items = %v", items)
 	}
-	if got := len(runJSON(t, ws, "list")["challenges"].([]any)); got != challengesBefore {
-		t.Errorf("challenges %d → %d, want unchanged", challengesBefore, got)
+	all := runJSON(t, ws, "list")["challenges"].([]any)
+	if len(all) != challengesBefore+1 {
+		t.Fatalf("challenges %d → %d, want +1", challengesBefore, len(all))
 	}
-	fu := runJSON(t, ws, "followup", "list")["followups"].([]any)
-	if len(fu) != 1 || fu[0].(map[string]any)["title"] != "FOLLOWUP-FROM-J6" || fu[0].(map[string]any)["challenge_id"] != first {
-		t.Fatalf("followups = %v", fu)
+	var fu map[string]any
+	for _, c := range all {
+		if m := c.(map[string]any); m["id"] != first && m["title"] == "tのフォローアップ" {
+			fu = m
+		}
+	}
+	if fu == nil {
+		t.Fatalf("no follow-up challenge in %v", all)
+	}
+	show := runJSON(t, ws, "show", fu["id"].(string))["challenge"].(map[string]any)
+	if show["description"] != "- FOLLOWUP-FROM-J6\n  d" || show["priority"] != "P4" || show["status"] != "unclassified" || show["followup_of"] != first {
+		t.Errorf("follow-up challenge = %v", show)
+	}
+	deps, _ := show["dependencies"].([]any)
+	if len(deps) != 1 || deps[0].(map[string]any)["challenge_id"] != first {
+		t.Errorf("dependencies = %v, want [%s]", deps, first)
 	}
 }

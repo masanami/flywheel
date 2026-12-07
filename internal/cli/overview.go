@@ -75,7 +75,7 @@ func statusIngestable(ctx context.Context, a Args) (*core.Ingestable, error) {
 
 // overviewText は --json 無しの status の表示。見出し「いま進められること」の下に、あなたを待っているもの
 // （承認・回答・そのほかの操作）・取り込めるもの・サイクルを回すと進むもの・オーケストレーターの番・外を
-// 待っているもの・承認済みの不可逆操作・未のフォローアップの件数を出す。区分の判定は core が行う。
+// 待っているもの・承認済みの不可逆操作を出す。区分の判定は core が行う。
 func overviewText(ov *core.Overview) string {
 	var b strings.Builder
 	commit := ov.BinaryCommit
@@ -257,8 +257,6 @@ func overviewText(ov *core.Overview) string {
 	for _, op := range ov.ApprovedOperations {
 		fmt.Fprintf(&b, "  %s\t%s\t%s\t%s%s\n", op.ID, op.ChallengeID, op.Kind, op.Summary, lastAttemptWord(op))
 	}
-
-	fmt.Fprintf(&b, "未のフォローアップ: %d 件\n", ov.FollowupsOpen)
 	return b.String()
 }
 

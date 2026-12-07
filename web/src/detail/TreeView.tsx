@@ -1,8 +1,6 @@
 import type { ShowCardResponse } from "../api/types.gen.ts";
 import {
   CHALLENGE_PROGRESS_LABELS,
-  FOLLOWUP_SOURCE_LABELS,
-  FOLLOWUP_STATUS_LABELS,
   OPERATION_KIND_LABELS,
   OPERATION_STATE_LABELS,
   UPSTREAM_STATE_LABELS,
@@ -15,7 +13,7 @@ import { hrefOf } from "../shell/route.ts";
 import { TaskTree } from "../tree/TaskTree.tsx";
 import { taskFlowExpand } from "./TaskFlow.tsx";
 
-// タスクのツリー・フォローアップ・不可逆操作。該当が無い区画は出さない。
+// タスクのツリー・不可逆操作。該当が無い区画は出さない。
 export function TreeView({
   show,
   agentName,
@@ -30,8 +28,7 @@ export function TreeView({
     tree.tasks_total > 0 ||
     tree.uses_integration !== null ||
     tree.progress !== null;
-  if (!hasTree && !show.followups.length && !show.operations.length)
-    return null;
+  if (!hasTree && !show.operations.length) return null;
   return (
     <div className="detail-tree" data-testid="detail-tree-view">
       {hasTree && (
@@ -81,59 +78,8 @@ export function TreeView({
           />
         </section>
       )}
-      <Followups show={show} agentName={agentName} />
       <Operations show={show} />
     </div>
-  );
-}
-
-function Followups({
-  show,
-  agentName,
-}: {
-  show: ShowCardResponse;
-  agentName: string;
-}) {
-  if (show.followups.length === 0) return null;
-  const count = (s: string) =>
-    show.followups.filter((f) => f.status === s).length;
-  const open = show.followups.filter((f) => f.status === "open");
-  return (
-    <section aria-label="フォローアップ" data-testid="detail-followups">
-      <h3>フォローアップ</h3>
-      <p>
-        {label(FOLLOWUP_STATUS_LABELS, "open")}{" "}
-        <b data-testid="followups-open">{show.tree.followups_open}</b>
-        {" ・ "}
-        {label(FOLLOWUP_STATUS_LABELS, "done")}{" "}
-        <b data-testid="followups-done">{count("done")}</b>
-        {" ・ "}
-        {label(FOLLOWUP_STATUS_LABELS, "dropped")}{" "}
-        <b data-testid="followups-dropped">{count("dropped")}</b>
-      </p>
-      {open.length > 0 ? (
-        <ul>
-          {open.map((f) => (
-            <li key={f.id}>
-              <ClampedText text={f.title} />{" "}
-              <small>
-                （出どころ: {label(FOLLOWUP_SOURCE_LABELS, f.source)}）
-              </small>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <a
-        href={hrefOf({
-          kind: "agent",
-          name: agentName,
-          screen: "other",
-          query: { challenge: show.challenge.id },
-        })}
-      >
-        この課題のフォローアップの一覧へ
-      </a>
-    </section>
   );
 }
 

@@ -265,7 +265,7 @@ func validateJ6Output(data []byte) (*j6ValidatedOutput, string) {
 		if f.Title == nil || f.Description == nil {
 			return nil, fmt.Sprintf("followups[%d]: title and description are required", fi)
 		}
-		if !followupTitleValid(*f.Title) {
+		if !followupItemTitleValid(*f.Title) {
 			return nil, fmt.Sprintf("followups[%d]: title must be a non-empty single line", fi)
 		}
 		out.Followups = append(out.Followups, J6Followup{Title: *f.Title, Description: *f.Description})

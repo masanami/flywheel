@@ -1,5 +1,7 @@
 # core の見直し 区切り S4b — スーパーバイザーのその場の対処
 
+> **改めた（flywheel#1669・2026-12-07。オーナーの決定）**: フォローアップの概念（表 `followup`・`F-<番号>`・`flywheel followup list|done|drop|promote`・対話の欄の `followup` の印・API の `…/followups`・`…/followups/done`・`…/followups/drop`・画面の「その他」のフォローアップの節・課題の詳細と承認の要約の `followups`・状況の `followups.open`・課題のツリーの `followups_open`・足す依頼の出どころ `followup` と `followup_id`・サイクルのきっかけ `followup_promote`）を外した。学びの判断点（J6）の出力の `followups` と、スーパーバイザーの手 `split_followup` が判定から外した条件は、元の課題 1 件ごとの「<元の課題の題名>のフォローアップ」の課題（出どころ `followup`・`followup_of` に元の課題・優先度 P4・元の課題を前提の課題に付ける）の本文に箇条書きで足す。P4 なので AI は自分では計画・委譲せず、オーナーが優先度を上げたら、ふつうの計画と計画の承認を通る。ストアの版 61 の移行で、未のフォローアップをこの形の課題へ移してから表を消した。この文書の、手 `split_followup` がフォローアップの行を作る記述は当時の仕様として残す（手の動き〔回した条件を判定から外す〕は変わらない）。
+
 ## 概要
 
 `docs/features/core-redesign.md` の区切り S4b の仕様。S4a（長く走るサイクル）の実装の間に書くので、その間だけ別の文書に書き、main に入れた後に `core-redesign.md` へ畳む（S3d・S4d と同じ進め方。オーナーの決定 2026-11-22）。
