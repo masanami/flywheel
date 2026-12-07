@@ -191,7 +191,7 @@ it("AC-85 #803: エージェントが 1 つだけのとき「すべて」は出�
 });
 
 it("AC-86 #803: 選んでいるエージェントの要素に aria-current が付く", async () => {
-  await open([{ name: "alpha" }, { name: "beta" }], "#/a/beta/now");
+  await open([{ name: "alpha" }, { name: "beta" }], "#/a/beta/old/now");
   const beta = await within(rail()).findByRole("link", { name: /beta/ });
   expect(beta).toHaveAttribute("aria-current", "page");
   expect(
@@ -302,10 +302,9 @@ it("AC-101 #803 #1547: ハッシュが #/a/<名前>/work のとき「仕事の�
 it.each([
   ["now", "いま進められること"],
   ["challenges", "課題"],
-  ["followups", "フォローアップ"],
   ["cycle", "サイクル"],
-])("#1547: 古い URL（%s）はいまの画面をそのまま開く", async (path, title) => {
-  await open([{ name: "alpha" }], `#/a/alpha/${path}`);
+])("#1547: 古い画面（old/%s）は開ける", async (path, title) => {
+  await open([{ name: "alpha" }], `#/a/alpha/old/${path}`);
   expect(
     await screen.findByRole("heading", { name: title }),
   ).toBeInTheDocument();
@@ -313,6 +312,19 @@ it.each([
     "aria-current",
     "page",
   );
+});
+
+it.each([
+  ["now", "waiting", /^あなた待ち/],
+  ["challenges", "work", /^仕事の状態$/],
+  ["cycle", "other", /^その他$/],
+  ["followups", "other", /^その他$/],
+])("#1582: 古い URL（%s）は %s へ移る", async (path, to, title) => {
+  await open([{ name: "alpha" }], `#/a/alpha/${path}`);
+  expect(
+    await screen.findByRole("heading", { level: 2, name: title }),
+  ).toBeInTheDocument();
+  expect(window.location.hash).toBe(`#/a/alpha/${to}`);
 });
 
 it("#1547: 目標と優先度・設定は、右の対話の欄で伝える旨の空の画面を出す", async () => {
@@ -340,10 +352,9 @@ it("#1547: 左の列の「その他」は、古い画面への行き先の一覧
       .getAllByRole("link")
       .map((a) => a.getAttribute("href")),
   ).toEqual([
-    "#/a/alpha/now",
-    "#/a/alpha/challenges",
-    "#/a/alpha/followups",
-    "#/a/alpha/cycle",
+    "#/a/alpha/old/now",
+    "#/a/alpha/old/challenges",
+    "#/a/alpha/old/cycle",
     "#/all",
   ]);
 });
@@ -375,16 +386,16 @@ it("AC-103 #803 #1547: 上の帯の「仕事の状態」を押すと、ハッシ
   await waitFor(() => expect(window.location.hash).toBe("#/a/alpha/work"));
 });
 
-it("AC-106 #803: 無いエージェントを指す URL は「見つかりません」と「いま進められること」へのリンクが出る", async () => {
-  await open([{ name: "alpha" }], "#/a/nobody/now");
+it("AC-106 #803: 無いエージェントを指す URL は「見つかりません」と「あなた待ち」へのリンクが出る", async () => {
+  await open([{ name: "alpha" }], "#/a/nobody/waiting");
   expect(await screen.findByText("見つかりません。")).toBeInTheDocument();
   expect(
-    screen.getByRole("link", { name: "「いま進められること」へ" }),
-  ).toHaveAttribute("href", "#/a/alpha/now");
+    screen.getByRole("link", { name: "「あなた待ち」へ" }),
+  ).toHaveAttribute("href", "#/a/alpha/waiting");
 });
 
 it("AC-109 #803: 一覧の応答が返るまで「見つかりません」は出ず「読み込んでいます」が出る", async () => {
-  window.location.hash = "#/a/nobody/now";
+  window.location.hash = "#/a/nobody/old/now";
   installFakes({
     ...bodiesOf([{ name: "alpha" }]),
     "/api/v1/workspaces": () =>

@@ -21,9 +21,9 @@ const CYCLE_END_GUIDES: Record<string, string> = {
   budget: CYCLE_BUDGET_GUIDE_TEXT,
   rate_limited:
     "利用上限が戻ってから「サイクルを回す」を押すと、続きから進みます。",
-  stalled: "進まなかった理由をサイクルの画面で確かめてから、続けてください。",
+  stalled: "進まなかった理由を「その他」の画面で確かめてから、続けてください。",
   error:
-    "原因をサイクルの画面で確かめてから、「サイクルを回す」を押してください。",
+    "原因を「その他」の画面で確かめてから、「サイクルを回す」を押してください。",
   interrupted: "「サイクルを回す」を押すと、続きから進みます。",
 };
 
@@ -77,7 +77,7 @@ export function noticeLine(n: Notice, agentName: string): NoticeLine {
           reason === ""
             ? "サイクルが終わりました。"
             : `サイクルが終わりました（${label(CYCLE_END_REASON_LABELS, reason)}）。`,
-        href: hrefOf({ kind: "agent", name: agentName, screen: "cycle" }),
+        href: hrefOf({ kind: "agent", name: agentName, screen: "other" }),
         guide: CYCLE_END_GUIDES[reason] ?? null,
       };
     }

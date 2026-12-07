@@ -106,7 +106,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function open(hash = "#/a/alpha/now") {
+async function open(hash = "#/a/alpha/old/now") {
   window.location.hash = hash;
   const r = render(<App />);
   await act(async () => {
@@ -130,15 +130,15 @@ const openUsage = () => {
 // AC-1: 共通の枠を使う画面のルートのそれぞれで、欄の要素が描かれる。
 const ROUTES: [string, string][] = [
   ["すべて", "#/all"],
-  ["いま進められること", "#/a/alpha/now"],
-  ["課題", "#/a/alpha/challenges"],
-  ["フォローアップ", "#/a/alpha/followups"],
-  ["サイクル", "#/a/alpha/cycle"],
+  ["いま進められること", "#/a/alpha/old/now"],
+  ["課題", "#/a/alpha/old/challenges"],
+  ["フォローアップ", "#/a/alpha/other"],
+  ["サイクル", "#/a/alpha/old/cycle"],
   ["課題の詳細", "#/a/alpha/challenges/C-3"],
   ["旧 history URL", "#/a/alpha/challenges/C-3/history"],
   ["計画の本文", "#/a/alpha/challenges/C-3/plan"],
-  ["計画の承認", "#/a/alpha/challenges/C-3/approve-plan"],
-  ["完了確認", "#/a/alpha/challenges/C-7/approve-completion"],
+  ["計画の承認", "#/a/alpha/old/challenges/C-3/approve-plan"],
+  ["完了確認", "#/a/alpha/old/challenges/C-7/approve-completion"],
   ["タスクの詳細", "#/a/alpha/challenges/C-28/tasks/T-40"],
   ["見つかりません", "#/a/alpha/nothing"],
 ];
@@ -168,7 +168,7 @@ it("AC-3: たたんで別の画面へ移ると、たたんだままになって�
   await open();
   fireEvent.click(panel().getByRole("button", { name: "対話の欄をたたむ" }));
   act(() => {
-    window.location.hash = "#/a/alpha/challenges";
+    window.location.hash = "#/a/alpha/old/challenges";
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   });
   await screen
@@ -193,7 +193,7 @@ it("AC-5: タスクの詳細を開いているとき、欄の上に、そのタ�
 });
 
 it("AC-6: 課題もタスクも開いていない画面では、「いま見ているもの」が出ない", async () => {
-  await open("#/a/alpha/challenges");
+  await open("#/a/alpha/old/challenges");
   expect(screen.queryByTestId("chat-viewing")).toBeNull();
   expect(screen.queryByText(/いま見ているもの/)).toBeNull();
 });
@@ -409,7 +409,7 @@ it("文を送ると、viewing（見ている課題）を添えた POST になり
   await waitFor(() => expect(input()).toHaveValue(""));
 
   act(() => {
-    window.location.hash = "#/a/alpha/challenges";
+    window.location.hash = "#/a/alpha/old/challenges";
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   });
   await waitFor(() => expect(screen.queryByTestId("chat-viewing")).toBeNull());
@@ -451,7 +451,7 @@ it("変化の知らせ（workspace_changed）を受けると、GET …/chat を�
 });
 
 it("選んだエージェントが一覧に無いとき、代わりのエージェントの欄は出さない", async () => {
-  window.location.hash = "#/a/nothing/now";
+  window.location.hash = "#/a/nothing/old/now";
   render(<App />);
   await act(async () => {
     FakeEventSource.latest.open();
@@ -461,7 +461,7 @@ it("選んだエージェントが一覧に無いとき、代わりのエージ�
 });
 
 it("欄の見出しに、相手のエージェントの名前が出る", async () => {
-  await open("#/a/alpha/now");
+  await open("#/a/alpha/old/now");
   expect(panel().getByRole("heading", { level: 2 })).toHaveTextContent("alpha");
 });
 
@@ -648,7 +648,7 @@ it("#1460: 未送信文はエージェントごとに保持し、折りたたみ
   expect(input()).toHaveValue("alpha の下書き");
   const go = async (name: string) => {
     act(() => {
-      window.location.hash = `#/a/${name}/now`;
+      window.location.hash = `#/a/${name}/old/now`;
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     });
     await waitFor(() =>
@@ -755,7 +755,7 @@ it("#1460: 送信中に別エージェントへ移っても二重送信せず、
   });
   const go = async (name: string) => {
     act(() => {
-      window.location.hash = `#/a/${name}/now`;
+      window.location.hash = `#/a/${name}/old/now`;
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     });
     await waitFor(() =>

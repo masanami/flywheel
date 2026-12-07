@@ -65,16 +65,16 @@ test("その他: 取り込める Issue を選んで取り込むと、課題へ�
   await expect(page.getByTestId("ingestable-list")).toBeVisible();
 });
 
-test("その他: いまの画面への行き先から、フォローアップとサイクルの画面が開く", async ({
+test("その他: フォローアップの節があり、古い画面への行き先からサイクルの画面が開く", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/other");
+  await expect(
+    page.getByRole("heading", { name: "フォローアップ" }),
+  ).toBeVisible();
   const nav = page.getByRole("navigation", { name: "ほかの画面" });
-  await nav.getByRole("link", { name: "フォローアップ", exact: true }).click();
-  await expect(page).toHaveURL(/#\/a\/alpha\/followups$/);
-  await page.goto("/#/a/alpha/other");
   await nav.getByRole("link", { name: "サイクル", exact: true }).click();
-  await expect(page).toHaveURL(/#\/a\/alpha\/cycle$/);
+  await expect(page).toHaveURL(/#\/a\/alpha\/old\/cycle$/);
   await expect(
     page.getByRole("heading", { name: "サイクル", exact: true }),
   ).toBeVisible();

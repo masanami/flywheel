@@ -50,20 +50,21 @@ function destinations(agents: string[], challengeId?: string): Destination[] {
       },
       {
         id: `${a}/now`,
-        hash: `#/a/${a}/now`,
+        hash: `#/a/${a}/old/now`,
         wait: title("いま進められること"),
       },
       {
         id: `${a}/challenges`,
-        hash: `#/a/${a}/challenges`,
+        hash: `#/a/${a}/old/challenges`,
         wait: title("課題"),
       },
       {
         id: `${a}/followups`,
-        hash: `#/a/${a}/followups`,
-        wait: title("フォローアップ"),
+        hash: `#/a/${a}/other`,
+        wait: () =>
+          screen.findByRole("heading", { level: 3, name: "フォローアップ" }),
       },
-      { id: `${a}/cycle`, hash: `#/a/${a}/cycle`, wait: title("サイクル") },
+      { id: `${a}/cycle`, hash: `#/a/${a}/old/cycle`, wait: title("サイクル") },
     );
   }
   const first = agents[0];
@@ -72,12 +73,12 @@ function destinations(agents: string[], challengeId?: string): Destination[] {
     out.push(
       {
         id: `${first}/approve-plan`,
-        hash: `${c}/approve-plan`,
+        hash: `#/a/${first}/old/challenges/${challengeId}/approve-plan`,
         wait: title("計画の承認: 題名"),
       },
       {
         id: `${first}/approve-completion`,
-        hash: `${c}/approve-completion`,
+        hash: `#/a/${first}/old/challenges/${challengeId}/approve-completion`,
         wait: () =>
           screen.findByRole("heading", { level: 2, name: /^完了確認/ }),
       },
@@ -348,9 +349,9 @@ it("AC-221: 全画面を操作しても fetch は GET と許可表の POST（承
   await within(m).findByTestId("stages-detail");
   await within(m).findByTestId("figure-svg");
   // 計画の承認は、計画の承認の画面のボタンで行う
-  window.location.hash = "#/a/alpha/challenges/C-1/approve-plan";
+  window.location.hash = "#/a/alpha/old/challenges/C-1/approve-plan";
   fireEvent.click(await screen.findByRole("button", { name: "承認" }));
-  await screen.findByText("承認しました。", {}, { timeout: 2000 });
+  await screen.findByText("承認しました。");
   act(() =>
     FakeEventSource.latest.send({
       type: "workspace_changed",
@@ -359,8 +360,8 @@ it("AC-221: 全画面を操作しても fetch は GET と許可表の POST（承
   );
   await waitFor(() => expect(requests.length).toBeGreaterThan(5));
   const posts = () => requests.filter((r) => r.method === "POST");
-  // 承認が 1 回と、サイクルを回すのが 2 つのエージェント × 2 つの画面（いま進められること・サイクル）。
-  await waitFor(() => expect(posts()).toHaveLength(5));
+  // 承認が 1 回と、サイクルを回すのが 2 つのエージェント × 3 つの画面（いま進められること・その他・サイクル）。
+  await waitFor(() => expect(posts()).toHaveLength(7));
   // 承認の操作で記録した要求に POST …/approve が実際に現れる
   expect(
     posts().filter(
@@ -374,6 +375,8 @@ it("AC-221: 全画面を操作しても fetch は GET と許可表の POST（承
   ).toEqual([
     "/api/v1/workspaces/alpha/cycle",
     "/api/v1/workspaces/alpha/cycle",
+    "/api/v1/workspaces/alpha/cycle",
+    "/api/v1/workspaces/beta/cycle",
     "/api/v1/workspaces/beta/cycle",
     "/api/v1/workspaces/beta/cycle",
   ]);

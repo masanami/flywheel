@@ -10,7 +10,7 @@ const pageOverflows = (page: import("@playwright/test").Page) =>
   );
 
 async function openChallenges(page: import("@playwright/test").Page) {
-  await page.goto("/#/a/alpha/challenges");
+  await page.goto("/#/a/alpha/old/challenges");
   await expect(page.getByRole("heading", { name: "課題" })).toBeVisible();
   await expect(page.getByTestId("challenge-frame").first()).toBeVisible();
 }

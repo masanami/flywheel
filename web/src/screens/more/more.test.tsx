@@ -193,7 +193,7 @@ it("取り込める Issue の一覧が出て、選んで「取り込む」と取
   await waitFor(() => expect(ingestCalls()).toHaveLength(3));
 });
 
-it("いまの画面（いま進められること・課題・フォローアップ・サイクル・すべて）への行き先がある", async () => {
+it("古い画面（いま進められること・課題・サイクル）と「すべて」への行き先がある", async () => {
   const { root } = await open();
   const nav = within(root).getByRole("navigation", { name: "ほかの画面" });
   expect(
@@ -201,10 +201,9 @@ it("いまの画面（いま進められること・課題・フォローアッ�
       .getAllByRole("link")
       .map((a) => [a.textContent, a.getAttribute("href")]),
   ).toEqual([
-    ["いま進められること", "#/a/alpha/now"],
-    ["課題", "#/a/alpha/challenges"],
-    ["フォローアップ", "#/a/alpha/followups"],
-    ["サイクル", "#/a/alpha/cycle"],
+    ["いま進められること", "#/a/alpha/old/now"],
+    ["課題", "#/a/alpha/old/challenges"],
+    ["サイクル", "#/a/alpha/old/cycle"],
     ["すべて", "#/all"],
   ]);
 });

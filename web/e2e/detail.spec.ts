@@ -25,14 +25,14 @@ test("AC-104 #808: 課題の詳細の画面で再読み込みすると、同じ�
 test("AC-105 #808: 課題の画面から課題の詳細へ移った後、ブラウザの「戻る」を押すと、課題の画面に戻る", async ({
   page,
 }) => {
-  await page.goto("/#/a/alpha/challenges");
+  await page.goto("/#/a/alpha/old/challenges");
   await expect(page.getByTestId("challenge-frame").first()).toBeVisible();
   await page.getByRole("link", { name: C28, exact: true }).click();
   await expect(page.getByTestId("challenge-detail")).toBeVisible();
   expect(page.url()).toContain("/challenges/C-28");
   await page.goBack();
   await expect(page.getByTestId("challenge-frame").first()).toBeVisible();
-  expect(page.url()).toMatch(/#\/a\/alpha\/challenges$/);
+  expect(page.url()).toMatch(/#\/a\/alpha\/old\/challenges$/);
 });
 
 test("AC-431 #808: 幅 360px で、課題の詳細の画面は、ページ全体が横にスクロールしない", async ({
@@ -92,7 +92,7 @@ test("旧 history URL は同じ課題の詳細を開き、独立した記録を�
 test("AC-126 #964: 完了承認画面に、通したコンフリクトの解消の件数と、宛先の語・直したファイルが出る", async ({
   page,
 }) => {
-  await page.goto("/#/a/alpha/challenges/C-7/approve-completion");
+  await page.goto("/#/a/alpha/old/challenges/C-7/approve-completion");
   await expect(page.getByTestId("approve-completion")).toBeVisible();
   const box = page.getByTestId("conflict-fixes");
   await expect(box).toBeVisible();
@@ -107,7 +107,7 @@ test("AC-128 #964: 通したコンフリクトの解消が 0 件の課題では�
   page,
 }) => {
   // beta の C-3 は完了確認待ちで、通したコンフリクトの解消を持たない
-  await page.goto("/#/a/beta/challenges/C-3/approve-completion");
+  await page.goto("/#/a/beta/old/challenges/C-3/approve-completion");
   await expect(page.getByTestId("approve-completion")).toBeVisible();
   await expect(page.getByTestId("conflict-fixes")).toHaveCount(0);
   await page.goto("/#/a/alpha/challenges/C-5");
@@ -159,10 +159,7 @@ test("計画承認待ちでは背景より前に承認の入口があり、期�
   const status = page.getByTestId("detail-status");
   await expect(status).toContainText("あなた待ち");
   const judgment = page.getByTestId("detail-judgment");
-  await expect(judgment.getByTestId("plan-approval-link")).toHaveAttribute(
-    "href",
-    "#/a/alpha/challenges/C-3/approve-plan",
-  );
+  await expect(judgment.getByTestId("detail-plan-panel-toggle")).toBeVisible();
   const background = page.getByTestId("detail-background");
   await expect(background).toContainText("同じ通知が 2 通届く");
   expect(
@@ -217,8 +214,8 @@ test("完了確認待ちは期待と実物を対応させ、片側の対と確�
 }) => {
   await page.goto("/#/a/alpha/challenges/C-7");
   await expect(
-    page.getByTestId("detail-judgment").getByTestId("completion-approval-link"),
-  ).toHaveAttribute("href", "#/a/alpha/challenges/C-7/approve-completion");
+    page.getByTestId("detail-judgment").getByTestId("completion-approval"),
+  ).toBeVisible();
   const pairs = page.getByTestId("stages-detail").locator("[data-pair]");
   await expect(pairs).toHaveCount(3);
   await expect(pairs.nth(0)).toContainText("請求書と同じ金額が出る");

@@ -79,7 +79,11 @@ export function AllScreen({ live }: { live: LiveState }) {
               <li key={w.name} data-testid="all-agent-row">
                 <a
                   className="all-agent-name"
-                  href={hrefOf({ kind: "agent", name: w.name, screen: "now" })}
+                  href={hrefOf({
+                    kind: "agent",
+                    name: w.name,
+                    screen: "waiting",
+                  })}
                 >
                   {w.name}
                 </a>{" "}
