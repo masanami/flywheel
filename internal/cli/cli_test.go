@@ -659,6 +659,8 @@ func TestDefaultCommands_MatchCLIContract(t *testing.T) {
 	wantSet["settings set"] = true
 	// 失敗の保留の「引き取る」: 同じ理由で、`task mark-done` を個別に足す。
 	wantSet["task mark-done"] = true
+	// 提案の見送り（#1575）: 同じ理由で、`pass` を個別に足す（仕様は docs/features/proposal-pass.md）。
+	wantSet["pass"] = true
 	gotSet := map[string]bool{}
 	for _, c := range defaultCommands() {
 		key := strings.Join(c.Path, " ")

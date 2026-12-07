@@ -165,6 +165,8 @@ func TestE2ESeed(t *testing.T) {
 	must(st.Close())
 	// P4 は分類の入力にはまだ許されないため、保存済みの値を種にする。
 	coretest.Exec(t, dir, `UPDATE challenge SET priority = 'P4' WHERE id = 8`)
+	// C-8 は取り込み元の Issue を持つ。見送りの E2E (#1575) が、試験の中で計画を足して提案にする。
+	coretest.InsertSourceBinding(t, dir, 8, "seed-source", "example/repo#8", "https://github.com/example/repo/issues/8", "v2:seed", "open", "in_policy", "2026-11-19T00:00:00.000Z")
 	coretest.InsertApprovedPlan(t, dir, 6, "回答待ちの計画", seedPlanSpec(t, []string{"a"}, nil, false))
 	coretest.Exec(t, dir, `UPDATE task SET status = 'in_progress' WHERE challenge_id = 6`)
 	coretest.InsertHold(t, dir, 6, "どちらで進めますか", "in_progress", "2026-11-19T00:00:00.000Z", nil)

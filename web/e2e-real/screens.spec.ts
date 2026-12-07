@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { type Locator, expect, test } from "@playwright/test";
 import { waitingRowsWithIds } from "../e2e/waitingIds";
 import type { ListCardResponse } from "../src/api/types.gen.ts";
@@ -593,5 +593,76 @@ test("#1574: 本物の serve で、課題の詳細の頭の「差し戻す」を
   ).json();
   expect(log.activities).toContainEqual(
     expect.objectContaining({ action: "reject", channel: "ui" }),
+  );
+});
+
+// 種を書き換える（C-8 に計画を足して提案にし、見送る）ので、後ろに置く
+test("#1575: 本物の serve で、あなた待ちの提案の「見送り」を押すと、経路 ui の passed の記録になり、課題は分類済・P4 になる", async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const base = baseURL ?? "";
+  const workspace = process.env[WORKSPACE_ENV] ?? "";
+  const planFile = join(workspace, "..", "pass-plan.txt");
+  writeFileSync(planFile, "見送る提案の計画");
+  execFileSync(resolve(import.meta.dirname, "..", "..", "build", "flywheel"), [
+    "plan",
+    "C-8",
+    "--file",
+    planFile,
+    "--workspace",
+    workspace,
+  ]);
+  const detailURL = `${base}/api/v1/workspaces/${AGENT}/challenges/C-8`;
+  const before = await (await request.get(detailURL)).json();
+  expect(before.challenge.status).toBe("awaiting_plan_approval");
+
+  await page.goto(`/#/a/${AGENT}/waiting`);
+  const row = page
+    .getByTestId("waiting-rows")
+    .locator(":scope > li")
+    .filter({ hasText: "AI からは進めない課題" });
+  await row.getByRole("button", { name: "開く" }).click();
+  await expect(row.getByRole("button", { name: "採用" })).toBeVisible();
+  await expect(row.getByRole("button", { name: "却下" })).toHaveCount(0);
+  // 画面が読んだ版が古い要求は、本物の serve が断り、何も記録しない（送る版だけを 1 回ずらす）
+  await page.route(
+    "**/challenges/C-8/pass",
+    async (route) => {
+      const sent = route.request().postDataJSON();
+      await route.continue({
+        postData: JSON.stringify({ ...sent, version: sent.version + 100 }),
+      });
+    },
+    { times: 1 },
+  );
+  await row.getByRole("button", { name: "見送り" }).click();
+  await expect(row.getByText("もう一度見送ってください")).toBeVisible();
+  const refused = await (await request.get(detailURL)).json();
+  expect(refused.challenge.status).toBe("awaiting_plan_approval");
+  expect(refused.approvals).toEqual(before.approvals);
+
+  await row.getByRole("button", { name: "見送り" }).click();
+  await expect(page.getByTestId("waiting-done")).toContainText(
+    "を見送りました。",
+  );
+  await expect(row).toHaveCount(0);
+  const body = await (await request.get(detailURL)).json();
+  expect(body.challenge).toMatchObject({
+    status: "classified",
+    priority: "P4",
+  });
+  expect(body.approvals.at(-1)).toMatchObject({
+    kind: "plan",
+    decision: "passed",
+    reason: null,
+    channel: "ui",
+  });
+  const log = await (
+    await request.get(`${base}/api/v1/workspaces/${AGENT}/log?challenge=C-8`)
+  ).json();
+  expect(log.activities).toContainEqual(
+    expect.objectContaining({ action: "pass", channel: "ui" }),
   );
 });

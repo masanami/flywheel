@@ -35,6 +35,19 @@ type RejectResponse struct {
 	WithdrawnReleases []string   `json:"withdrawn_releases"`
 }
 
+// PassRequest は `POST …/challenges/{id}/pass`（提案の見送り）の本文。version は画面が承認の要約で読んだ課題の版、
+// reason は見送りの理由（省略可。空白だけは理由なし）。
+type PassRequest struct {
+	Reason  string `json:"reason,omitempty"`
+	Version int    `json:"version"`
+}
+
+// PassResponse は見送りが成立したときの本文。approval は決定が passed の記録、challenge は分類済・P4 になった課題。
+type PassResponse struct {
+	Approval  Approval  `json:"approval"`
+	Challenge Challenge `json:"challenge"`
+}
+
 // IngestRequest は `POST …/ingest` の本文。items は取り込めるものの指定（`<owner>/<repo>#<番号>` か番号だけ。ターミナルの指定と同じ形）。
 type IngestRequest struct {
 	Items []string `json:"items"`

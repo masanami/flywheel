@@ -180,6 +180,9 @@ function WaitingItem({
             onRejected={(title, cycle) =>
               onDone({ text: `「${title}」の計画を却下しました。`, cycle })
             }
+            onPassed={(title) =>
+              onDone({ text: `「${title}」を見送りました。` })
+            }
             onApproved={(title, cycle, releaseOnly) =>
               onDone({
                 text: `「${title}」を${category === "proposal" ? PROPOSAL_ACTION : "承認"}しました。`,

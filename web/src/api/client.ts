@@ -31,6 +31,8 @@ import type {
   LogResponse,
   NeedsHumanResponse,
   NoticesResponse,
+  PassRequest,
+  PassResponse,
   PrioritiesResponse,
   QuestionsResponse,
   RejectRequest,
@@ -169,6 +171,13 @@ export interface ApprovalApi {
     version: number,
     reason: string,
   ): Promise<RejectResponse>;
+  // 提案の見送り。理由は任意。版が変わっていれば conflict で、何も記録しない。
+  pass(
+    name: string,
+    id: string,
+    version: number,
+    reason: string,
+  ): Promise<PassResponse>;
 }
 
 // 「サイクルを回す」のボタンが呼ぶサイクルの起動。成功は {"started": true}。
@@ -312,6 +321,11 @@ const approvalApi: ApprovalApi = {
       `${ws(name)}/challenges/${encodeURIComponent(id)}/reject`,
       { version, reason } satisfies RejectRequest,
     ),
+  pass: (name, id, version, reason) =>
+    post<PassResponse>(
+      `${ws(name)}/challenges/${encodeURIComponent(id)}/pass`,
+      { version, reason } satisfies PassRequest,
+    ),
 };
 
 const cycleApi: CycleApi = {
@@ -413,6 +427,7 @@ export const api: ApiClient = {
   approvalSummary: (n, id) => impl.approvalSummary(n, id),
   approve: (n, id, v, h) => impl.approve(n, id, v, h),
   reject: (n, id, v, r) => impl.reject(n, id, v, r),
+  pass: (n, id, v, r) => impl.pass(n, id, v, r),
   startCycle: (n) => impl.startCycle(n),
   setCycleScope: (n, selected, clear) => impl.setCycleScope(n, selected, clear),
   chat: (n) => impl.chat(n),

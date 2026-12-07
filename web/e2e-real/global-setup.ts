@@ -29,7 +29,7 @@ const repoRoot = resolve(import.meta.dirname, "..", "..");
 const binary = join(repoRoot, "build", "flywheel");
 export const BASE_URL_ENV = "FLYWHEEL_E2E_REAL_BASE_URL";
 export const FAKE_LOG_ENV = "FAKE_CLAUDE_LOG";
-// 種のワークスペースの場所（設定の保存がファイルと Git に何を残すかを試験が確かめる）
+// 種のワークスペースの場所（試験が、ビルド済みの flywheel で種を進めるときと、設定の保存がファイルと Git に何を残すかを確かめるときに使う）。
 export const WORKSPACE_ENV = "FLYWHEEL_E2E_REAL_WORKSPACE";
 const SEED_ENV = "FLYWHEEL_E2E_SEED_WORKSPACE";
 
