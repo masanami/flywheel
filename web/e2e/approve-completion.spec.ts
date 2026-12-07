@@ -208,3 +208,38 @@ test("#1576: 本文のある完了確認は、本文 → 推奨（理由つき�
   await w.getByRole("button", { name: "承認", exact: true }).click();
   await expect(w.getByRole("status")).toContainText("完了確認を記録しました");
 });
+
+test("#1576: あなた待ちの行を開くと本文と推奨が出て、行の「承認」の 1 回で承認できる", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/waiting");
+  const row = rowOf(page, "問い合わせ窓口の一本化と旧フォームの撤去");
+  await row.getByTestId("completion-toggle").click();
+  const body = row.getByTestId("completion-approval");
+  await expect(body.getByTestId("completion-brief")).toContainText(
+    "問い合わせの窓口を 1 つにまとめ",
+  );
+  await expect(body.getByTestId("completion-recommendation")).toContainText(
+    "確かめてから",
+  );
+  await row.getByRole("button", { name: "承認", exact: true }).click();
+  await expect(
+    page.getByTestId("waiting-screen").getByRole("status"),
+  ).toContainText("完了確認を記録しました");
+});
+
+test("#1576: 本文の無い完了確認は、規則の本文と推奨が畳まれずに出る", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/challenges/C-7");
+  const body = page
+    .getByTestId("detail-waiting")
+    .getByTestId("completion-approval");
+  await expect(body.getByTestId("completion-headline")).toBeVisible();
+  await expect(body.getByTestId("completion-verification")).toBeVisible();
+  await expect(body.getByTestId("completion-recommendation")).toContainText(
+    "承認",
+  );
+  await expect(body.getByTestId("completion-brief")).toHaveCount(0);
+  await expect(body.getByTestId("completion-details")).toHaveCount(0);
+});
