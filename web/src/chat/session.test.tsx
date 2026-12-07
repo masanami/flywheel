@@ -671,30 +671,42 @@ it("知らない会話の全文の画面は「見つかりません」になる"
 
 // ---- 課題の詳細 ----
 
-it("課題の詳細の費用の欄に、仕様づくりの額と、実装の予算に数えない旨が出る", async () => {
-  detail = { spec_cost_usd: 0.4 };
-  await open("#/a/alpha/challenges/C-3");
-  const spec = await screen.findByTestId("spec-cost");
-  expect(spec).toHaveTextContent("仕様づくり $0.40");
-  expect(spec).toHaveTextContent("実装の予算には数えません");
-  expect(spec.closest("dd")).toContainElement(screen.getByTestId("cost"));
-});
+// 全部の試験を並べて走らせる高い負荷では、詳細の描画が既定の待ち上限（要素 1 秒・試験 5 秒）を超える。
+const DETAIL_WAIT = { timeout: 15000 };
+const DETAIL_TEST_TIMEOUT = 20000;
 
-it("紐づいた会話がある課題の詳細にも独立した会話区画を出さない", async () => {
-  detail = {
-    chat_sessions: [
-      {
-        id: "s-1",
-        started_at: "2026-11-24T09:00:00.000Z",
-        first_message: "仕様を作りたい",
-        cost_usd: 0.42,
-      },
-    ],
-  };
-  await open("#/a/alpha/challenges/C-3");
-  await screen.findByTestId("spec-cost");
-  expect(screen.queryByTestId("detail-chat-sessions")).toBeNull();
-});
+it(
+  "課題の詳細の費用の欄に、仕様づくりの額と、実装の予算に数えない旨が出る",
+  async () => {
+    detail = { spec_cost_usd: 0.4 };
+    await open("#/a/alpha/challenges/C-3");
+    const spec = await screen.findByTestId("spec-cost", {}, DETAIL_WAIT);
+    expect(spec).toHaveTextContent("仕様づくり $0.40");
+    expect(spec).toHaveTextContent("実装の予算には数えません");
+    expect(spec.closest("dd")).toContainElement(screen.getByTestId("cost"));
+  },
+  DETAIL_TEST_TIMEOUT,
+);
+
+it(
+  "紐づいた会話がある課題の詳細にも独立した会話区画を出さない",
+  async () => {
+    detail = {
+      chat_sessions: [
+        {
+          id: "s-1",
+          started_at: "2026-11-24T09:00:00.000Z",
+          first_message: "仕様を作りたい",
+          cost_usd: 0.42,
+        },
+      ],
+    };
+    await open("#/a/alpha/challenges/C-3");
+    await screen.findByTestId("spec-cost", {}, DETAIL_WAIT);
+    expect(screen.queryByTestId("detail-chat-sessions")).toBeNull();
+  },
+  DETAIL_TEST_TIMEOUT,
+);
 // ---- 新しい確認を見える位置へ送る（flywheel#1303） ----
 
 const changed = () =>

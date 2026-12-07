@@ -31,6 +31,7 @@ const (
 	OpApprove            Operation = "approve"
 	OpApproveHoldRelease Operation = "approve_hold_release"
 	OpReject             Operation = "reject"
+	OpPass               Operation = "pass"
 	OpWithdraw           Operation = "withdraw"
 	// OpCompleteDirect は、親が直接行った作業を完了として記録する操作（T17）。
 	OpCompleteDirect Operation = "complete_direct"
@@ -138,7 +139,7 @@ type Transition struct {
 	Restricted bool
 }
 
-// Table は遷移表 T1〜T21 の正本。docs/features/m1-core.md §状態機械 の
+// Table は遷移表 T1〜T23 の正本。docs/features/m1-core.md §状態機械 の
 // 遷移表と1対1に対応する（T11 は遷移元5つに展開して5行として持つ）。
 // この表に無い（状態, 操作）の組はすべて不可（Lookup が ok=false を返す）。
 var Table = []Transition{
@@ -202,6 +203,9 @@ var Table = []Transition{
 	// T22: 委譲の前の確かめが通らずに立てた保留を、定義が直って確かめが通ったときに閉じる。保留に入る直前の状態へ戻す（ほかの開いている
 	// 保留が残っていれば対応待ちのまま）。本人確認は要さない（回答でも承認でもない）。制限つきの行で、通常の操作には現れない。
 	{ID: "T22", From: StatusAwaitingHuman, Op: OpFlowDefinitionUnhold, Target: TransitionTarget{ReturnToPrecedingHoldStatus: true}, Restricted: true},
+	// T23: 提案の見送り（#1575。docs/features/proposal-pass.md）。「いまはやらないが、アイデアとして残す」。分類済へ戻し、同じ書き込みで
+	// 優先度を P4 にする。本人確認つき。対象を出どころが Issue の課題に限る検査は ExecutePass が持つ。
+	{ID: "T23", From: StatusAwaitingPlanApproval, Op: OpPass, Target: TransitionTarget{Fixed: StatusClassified}, RequiresVerification: true},
 }
 
 // Lookup は (from, op) から遷移表の行を引く。表に無い組は ok=false を返す

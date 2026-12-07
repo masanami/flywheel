@@ -1075,6 +1075,7 @@ export interface ApprovalOtherOperation {
 
 export interface ApprovalPlan {
   body: string;
+  brief: ApprovalPlanBrief | null;
   budget_limit_reason: string | null;
   budget_limit_usd: number | null;
   budget_usd: number | null;
@@ -1084,6 +1085,11 @@ export interface ApprovalPlan {
   topics: PlanTopic[];
   uses_integration: boolean | null;
   version: number;
+}
+
+export interface ApprovalPlanBrief {
+  what: string;
+  why: string;
 }
 
 export interface ApprovalPlanTask {
@@ -1443,6 +1449,16 @@ export interface RejectResponse {
   cycle: CycleStart;
   running_releases: string[];
   withdrawn_releases: string[];
+}
+
+export interface PassRequest {
+  reason?: string;
+  version: number;
+}
+
+export interface PassResponse {
+  approval: Approval;
+  challenge: Challenge;
 }
 
 export interface IngestAcceptedResponse {

@@ -12,6 +12,9 @@ export const PLAN_UPDATED_TEXT =
 export const REJECT_CONFLICT_TEXT =
   "計画が変わりました。最新の計画を読み直しました。内容を確かめて、もう一度却下してください。";
 
+export const PASS_CONFLICT_TEXT =
+  "計画が変わりました。最新の計画を読み直しました。内容を確かめて、もう一度見送ってください。";
+
 // 開いている間に、読み直しで計画の版が変わったら知らせる。直前に表示していた版と読み直した版を比べる。
 // 知らせは、承認を押す（clear）か、部品が作り直されるまで出したままにする。
 export function usePlanUpdated(shownVersion: number | null): {
@@ -27,7 +30,7 @@ export function usePlanUpdated(shownVersion: number | null): {
   return { updated, clear: () => setUpdated(false) };
 }
 
-// 計画の承認・提案の採用・却下の口。見せた中身と同じ応答の版を送る。自動の再送はしない。
+// 計画の承認・提案の採用と見送り・却下の口。見せた中身と同じ応答の版を送る。自動の再送はしない。
 // 版が変わっていた（conflict）ときは承認せず、読み直して知らせる。
 export function usePlanApprove({
   agentName,
@@ -38,6 +41,7 @@ export function usePlanApprove({
   onApproveStart,
   onApproved,
   onRejected,
+  onPassed,
 }: {
   agentName: string;
   id: string;
@@ -51,6 +55,7 @@ export function usePlanApprove({
     releaseOnly?: ReleaseOnlyStart | null,
   ) => void;
   onRejected?: (title: string, cycle: string) => void;
+  onPassed?: (title: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -104,5 +109,10 @@ export function usePlanApprove({
       const res = await api.reject(agentName, id, version, reason);
       onRejected?.(title, res.cycle.reason);
     });
-  return { busy, notice, gone, approve, reject };
+  const pass = (reason: string) =>
+    send(PASS_CONFLICT_TEXT, async () => {
+      await api.pass(agentName, id, version, reason);
+      onPassed?.(title);
+    });
+  return { busy, notice, gone, approve, reject, pass };
 }

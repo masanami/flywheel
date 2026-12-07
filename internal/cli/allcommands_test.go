@@ -155,6 +155,9 @@ var allCommandSuccessCases = map[string]commandSuccessCase{
 	"reject": {needsTTY: true, setup: func(t *testing.T, ws string) []string {
 		return []string{"reject", createPlannedForCase(t, ws), "--reason", "r"}
 	}},
+	"pass": {needsTTY: true, setup: func(t *testing.T, ws string) []string {
+		return []string{"pass", createProposalForCase(t, ws)}
+	}},
 	"budget": {needsTTY: true, setup: func(t *testing.T, ws string) []string {
 		return []string{"budget", createBudgetTargetForCase(t, ws), "--impl-usd", "80"}
 	}},
