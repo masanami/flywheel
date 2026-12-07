@@ -41,6 +41,43 @@ func TestSourceChildCLI_AC147_IngestedChildrenIsTheNumberOfRecordedChildren(t *t
 	}
 }
 
+// #799: 子孫の一覧を読めなかったリポジトリがあっても取り込みは止めず、そのことを JSON とテキストの結果に出す。
+func TestSourceChildCLI_UnreadRepoIsReportedInTheIngestResult(t *testing.T) {
+	parallelTools(t, false)
+	ws := initializedWorkspace(t)
+	const unreadRepo = "owner/unread-repo"
+	writeSourcesDeclaration(t, ws, `{
+  "version": 1,
+  "sources": [
+    {"id": "child-source", "type": "github-issue", "repos": ["`+childRepo+`"], "self_assignees": ["someone"]},
+    {"id": "unread-source", "type": "github-issue", "repos": ["`+unreadRepo+`"], "self_assignees": ["someone"]}
+  ]
+}`)
+	// unreadRepo の一覧の応答を置かない（偽の gh は終了コード 1 で失敗する）。
+	withFakeGHRoutesOnPATH(t, []fakeGHRoute{
+		fakeGHListRoute(childRepo, 1, fakeGHIssueListBody(t, []fakeGHIssue{
+			{Number: 1, Title: "parent", Body: "bp", Repo: childRepo},
+			{Number: 2, Title: "child two", Body: "b2", Repo: childRepo, ParentNumber: 1},
+			{Number: 4, Title: "another parent", Body: "b4", Repo: childRepo},
+		}), 0),
+	})
+	got := runJSON(t, ws, "ingest", childRepo+"#1")
+	if items := got["ingested"].([]any); len(items) != 1 || items[0].(map[string]any)["children"] != 1.0 {
+		t.Fatalf("ingested = %v, want 1 challenge with 1 child", items)
+	}
+	failed, ok := got["list_failed_repos"].([]any)
+	if !ok || len(failed) != 1 || failed[0] != unreadRepo {
+		t.Fatalf("list_failed_repos = %v, want [%s]", got["list_failed_repos"], unreadRepo)
+	}
+	if un, ok := got["unresolved_sources"].([]any); !ok || len(un) != 0 {
+		t.Fatalf("unresolved_sources = %v, want []", got["unresolved_sources"])
+	}
+	text := runText(t, ws, "ingest", childRepo+"#4")
+	if !strings.Contains(text, unreadRepo) || !strings.Contains(text, "子") {
+		t.Fatalf("ingest text = %q, want a line naming %s and the possibly missing children", text, unreadRepo)
+	}
+}
+
 func TestSourceChildCLI_AC291_292_ShowJSONCarriesSourceChildren(t *testing.T) { // #776
 	parallelTools(t, false)
 	ws := childSetup(t)

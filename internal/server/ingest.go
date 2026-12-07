@@ -64,6 +64,12 @@ func ingestHandler(fleet *Fleet, issues func() (core.UpstreamIssueSource, error)
 		}
 		// 子の起動と合図の待ちは、ワークスペースの借りを返した後に行う。
 		started := startDecidedCycle(path, core.CycleTriggerIngest, cyc, launch)
-		writeJSON(w, http.StatusOK, view.IngestAcceptedResponse{Cycle: started, Ingested: view.FromIngestSelectedResult(res).Ingested})
+		got := view.FromIngestSelectedResult(res)
+		writeJSON(w, http.StatusOK, view.IngestAcceptedResponse{
+			Cycle:             started,
+			Ingested:          got.Ingested,
+			ListFailedRepos:   got.ListFailedRepos,
+			UnresolvedSources: got.UnresolvedSources,
+		})
 	}
 }

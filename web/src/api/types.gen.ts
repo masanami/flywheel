@@ -1447,6 +1447,8 @@ export interface PassResponse {
 export interface IngestAcceptedResponse {
   cycle: CycleStart;
   ingested: IngestedItem[];
+  list_failed_repos: string[];
+  unresolved_sources: string[];
 }
 
 export interface IngestedItem {
