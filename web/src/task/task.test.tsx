@@ -1648,6 +1648,10 @@ it("AC-157 #1229・フローのカスタマイズ S1: 既知の全ステップ�
     "人の判断待ち review-human",
     "CI ci-pending",
     "main マージ待ち human-merge",
+    "統合先の振り分け integration-route",
+    "E2E の振り分け e2e-route",
+    "マージ先の振り分け merge-route",
+    "設計の判断待ち design-deviation",
   ];
   const sec = await openSteps(
     want.map((w) => S({ step: w.slice(w.lastIndexOf(" ") + 1) })),
