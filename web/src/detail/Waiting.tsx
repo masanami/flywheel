@@ -114,7 +114,7 @@ export function showsSpecDraftHold(show: ShowCardResponse): boolean {
 }
 
 // あなたを待っているもの。next_human_actions ごとに出す。
-// 計画の承認は、この場で開いて承認・採用できる。完了確認は、承認の画面へのリンクに加えて、同じ承認の部品をここに置く。問いには選択肢のボタンか「対話の欄で答える」を出す。予算の増額などはターミナルのコマンドの案内を出す。
+// 計画の承認は、この場で開いて承認・採用できる。完了確認は、承認の画面へのリンクに加えて、同じ承認の部品をここに置く。問いには選択肢のボタンか「対話の欄で答える」を出す。予算の増額などはターミナルのコマンドの案内を出す（この画面で却下・差し戻しできるときは、差し戻しのコマンドを出さない）。
 export function Waiting({
   live,
   show,
@@ -320,6 +320,10 @@ export function Waiting({
           .filter((h) => !hasOptions(h))
           .map((h) => h.hold_id)}
         needsHold={openHolds.length >= 2}
+        rejectOnScreen={
+          actions.includes("approve_completion") ||
+          (actions.includes("approve_plan") && rejectable)
+        }
       />
     </section>
   );

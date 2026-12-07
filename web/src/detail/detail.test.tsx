@@ -19,6 +19,7 @@ import type {
   TaskAddition,
   TreeTask,
 } from "../api/types.gen.ts";
+import { OUTSIDE_NOTE } from "../guidance.ts";
 import { type MermaidLike, setMermaidLoader } from "../parts/loadMermaid.ts";
 import { bodies, show } from "../testing/detailFixture.ts";
 import {
@@ -2047,4 +2048,60 @@ it("#1575: 課題の詳細の頭の提案には「採用」と「見送り」が
   fireEvent.click(q(again.root).getByTestId("detail-plan-panel-toggle"));
   await q(again.root).findByRole("button", { name: "承認" });
   expect(q(again.root).queryByRole("button", { name: "見送り" })).toBeNull();
+});
+
+it("#1634: 画面で却下・差し戻しできる課題の詳細の案内には、flywheel reject を出さない。提案には出す", async () => {
+  const needs = (source: string) => ({
+    "/api/v1/needs-human": {
+      unreadable_workspaces: [],
+      workspaces: [
+        {
+          name: "alpha",
+          needs_human: {
+            ...emptyStatus.needs_human,
+            challenges: [
+              {
+                id: "C-1",
+                title: "請求の集計を直す",
+                status: "awaiting_plan_approval",
+                source,
+              },
+            ],
+          },
+        },
+      ],
+    },
+  });
+  const guideOf = (root: HTMLElement) =>
+    q(root).getByLabelText("承認方法の案内");
+
+  const plan = await open(show({ actions: ["approve_plan"] }), {
+    extra: needs("chat"),
+  });
+  await waitFor(() =>
+    expect(guideOf(plan.root).textContent).not.toContain("flywheel reject"),
+  );
+  expect(guideOf(plan.root).textContent).not.toContain(OUTSIDE_NOTE);
+  expect(q(plan.root).getByTestId("conversation-note")).toBeTruthy();
+
+  cleanup();
+  const proposal = await open(show({ actions: ["approve_plan"] }), {
+    extra: {
+      ...needs("issue"),
+      [`${BASE}/challenges/C-1/approval`]: {
+        approval: { ...summary.approval, kind: "plan", version: 4 },
+      },
+    },
+  });
+  fireEvent.click(q(proposal.root).getByTestId("detail-plan-panel-toggle"));
+  // 提案と分かった後（出どころが分からない間もコマンドは出るため）
+  await q(proposal.root).findByRole("button", { name: "採用" });
+  expect(guideOf(proposal.root).textContent).toContain("flywheel reject C-1");
+
+  cleanup();
+  const done = await open(show({ actions: ["approve_completion"] }));
+  const guide = guideOf(done.root).textContent ?? "";
+  expect(guide).not.toContain("flywheel reject");
+  expect(guide).toContain("flywheel approve C-1");
+  expect(guide).not.toContain("この画面からは行えません");
 });
