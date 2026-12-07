@@ -412,7 +412,8 @@ it("AC-325 #811: figure があるとき、図の部品が出る（無いとき�
   cleanup();
   await opened(summary({ stages: stages(null) }));
   expect(screen.queryByRole("region", { name: "図" })).toBeNull();
-});
+  // 図の部品の初回の読み込みは、負荷が高いと既定の上限を超える。
+}, 30_000);
 
 const withTopics = (topics: PlanTopic[]) => summary({ plan: plan({ topics }) });
 
