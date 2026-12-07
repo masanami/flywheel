@@ -82,7 +82,9 @@ type PlanView struct {
 	Body        string
 	Structured  bool
 
-	Summary         *string
+	Summary *string
+	// Brief は計画の承認の本文（書かれていない・使えない・過去の形の計画では nil）。
+	Brief           *PlanBrief
 	Expected        []StageExpected
 	NonGoals        []string
 	Topics          []PlanTopicView
@@ -203,6 +205,7 @@ func loadPlanViewVersion(ctx context.Context, tx *sql.Tx, cid, version int64, ag
 	}
 
 	pv.Summary = raw.Summary
+	pv.Brief = parsePlanBrief(raw.ApprovalBrief)
 	pv.Expected = raw.Expected
 	pv.NonGoals = raw.NonGoals
 	pv.UsesIntegration = raw.UsesIntegration

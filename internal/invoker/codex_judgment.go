@@ -72,7 +72,7 @@ func (l *Launcher) invokeCodexJudgment(ctx context.Context, in core.JudgmentLaun
 	enc := json.NewEncoder(log)
 	result, runErr := c.Run(runCtx, codex.RunOptions{
 		ThreadParams: codex.ReadOnlyThreadParams(workDir),
-		ResumeID:     resume, Prompt: string(prompt), Schema: json.RawMessage(in.OutputSchema), Prices: prices, BudgetUSD: in.MaxBudgetUSD, PreviousUsage: previous,
+		ResumeID:     resume, Prompt: string(prompt), Schema: codexJudgmentSchema(in), Prices: prices, BudgetUSD: in.MaxBudgetUSD, PreviousUsage: previous,
 		OnThread: func(t codex.ThreadResponse) error {
 			if in.OnProviderSession != nil {
 				return in.OnProviderSession(t.Thread.ID)
@@ -136,4 +136,12 @@ func (l *Launcher) invokeCodexJudgment(ctx context.Context, in core.JudgmentLaun
 		out.ErrorSummary += fmt.Sprintf("; cannot save final response: %v", err)
 	}
 	return out, nil
+}
+
+// codexJudgmentSchema は Codex と Claude へ渡す出力の型（Claude の経路でも上限つきの型だと出し直しになりうるため）。Codex の経路は返った出力を型の全体で検査するので、core が緩めた型を渡していればそれを使う。
+func codexJudgmentSchema(in core.JudgmentLaunchInput) json.RawMessage {
+	if len(in.LenientOutputSchema) > 0 {
+		return in.LenientOutputSchema
+	}
+	return in.OutputSchema
 }
