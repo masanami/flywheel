@@ -353,6 +353,7 @@ const approvalSummary = (version: number) => ({
     },
     plan: {
       body: "本文",
+      brief: null,
       summary: "計画の要旨の文",
       budget_usd: 30,
       budget_limit_usd: 45,
@@ -426,7 +427,11 @@ it("計画の承認の行を開くと要旨・費用の上限・決めてほし�
   expect(screen.queryByRole("button", { name: "承認" })).toBeNull();
   const plan2 = await openRow("計画の課題");
   const panel = await within(plan2).findByTestId("plan-panel");
-  expect(panel).toHaveTextContent("計画の要旨の文");
+  // 本文の無い計画では、要旨を先頭に出す
+  expect(within(panel).getByTestId("plan-panel-summary")).toHaveTextContent(
+    "計画の要旨の文",
+  );
+  expect(within(panel).queryByTestId("plan-panel-brief")).toBeNull();
   expect(panel).toHaveTextContent("費用の上限 45 USD");
   expect(panel).toHaveTextContent("決めてほしいこと");
   expect(panel).toHaveTextContent("案B 推奨");
@@ -731,3 +736,67 @@ it("#1574: 却下の版が変わっていたら記録せずに知らせ、理由
     ).toEqual({ version: 6, reason: "理由" }),
   );
 });
+
+// flywheel#1577: 計画の承認の本文があれば、本文 → 費用の上限 → 決めてほしいこと → ボタンの順に出し、方針は出さない。
+const briefSummary = (version: number) => {
+  const base = approvalSummary(version).approval;
+  return {
+    approval: {
+      ...base,
+      plan: {
+        ...base.plan,
+        brief: {
+          what: "# 見出しではない\n[リンクではない](https://example.com)",
+          why: "いま要るから",
+        },
+      },
+    },
+  };
+};
+
+it.each([
+  ["chat", "承認"],
+  ["issue", "採用"],
+])(
+  "計画の承認の本文は文字のまま、費用の上限・決めてほしいこと・ボタンより先に出る（起票元 %s）",
+  async (source, button) => {
+    window.location.hash = "#/a/alpha/waiting";
+    const { requests } = installFakes({
+      ...fixtures(),
+      "/api/v1/needs-human": () =>
+        new Response(JSON.stringify(fleet([{ ...plan, id: "C-2", source }]))),
+      [APPROVAL]: briefSummary(5),
+      [APPROVE]: { cycle: { reason: "started", started: true } },
+    });
+    render(<App />);
+    await act(async () => FakeEventSource.latest.open());
+    const row = await openRow("計画の課題");
+    const panel = await within(row).findByTestId("plan-panel");
+    const brief = within(panel).getByTestId("plan-panel-brief");
+    expect(brief).toHaveTextContent("# 見出しではない");
+    expect(brief).toHaveTextContent("[リンクではない](https://example.com)");
+    expect(brief).toHaveTextContent("いま要るから");
+    expect(within(brief).queryByRole("link")).toBeNull();
+    expect(
+      within(brief).queryByRole("heading", { name: "見出しではない" }),
+    ).toBeNull();
+    expect(panel).not.toHaveTextContent("計画の要旨の文");
+    const order = [
+      brief,
+      within(panel).getByTestId("plan-panel-budget"),
+      within(panel).getByTestId("plan-panel-topics"),
+      within(panel).getByRole("button", { name: button }),
+    ];
+    for (let i = 1; i < order.length; i++) {
+      expect(
+        (order[i - 1] as Node).compareDocumentPosition(order[i] as Node) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+    fireEvent.click(within(panel).getByRole("button", { name: button }));
+    await screen.findByTestId("waiting-done");
+    expect(requests.find((r) => r.url.endsWith("C-2/approve"))?.body).toBe(
+      '{"version":5}',
+    );
+  },
+);

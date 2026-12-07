@@ -44,7 +44,7 @@ func buildArgs(in core.JudgmentLaunchInput) []string {
 		"-p",
 		sessionFlag, in.SessionID,
 		"--output-format", "json",
-		"--json-schema", claudeWireSchema(in.OutputSchema),
+		"--json-schema", claudeWireSchema(codexJudgmentSchema(in)),
 		"--max-budget-usd", formatUSDArg(in.MaxBudgetUSD),
 		"--allowedTools", "Read", "Grep", "Glob",
 		"--disallowedTools", "Bash", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Task",
