@@ -992,7 +992,7 @@ func TestChat_StartupCleansUpLeftoversAndSkipsMissingStores(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	turn, err := st.PostChatMessage(ctx, "x", nil)
+	turn, err := st.PostChatMessageWithEngine(ctx, "x", nil, nil, "claude")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1009,11 +1009,11 @@ func TestChat_StartupCleansUpLeftoversAndSkipsMissingStores(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := st.PostChatMessage(ctx, "x", nil)
+	other, err := st.PostChatMessageWithEngine(ctx, "x", nil, nil, "claude")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.FinishChatReplyWithTotal(ctx, other.ReplyMessageID, core.ChatStateDone, nil); err != nil {
+	if err := st.FinishChatReplyWithUsage(ctx, other.ReplyMessageID, core.ChatStateDone, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	_ = st.Close()

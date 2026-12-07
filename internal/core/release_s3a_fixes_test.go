@@ -79,7 +79,7 @@ func TestS3aFix_A_AMarkedFailedRunIsNotAReclaimedStart(t *testing.T) {
 			active, err = challengeHasActiveRun(context.Background(), tx, cid)
 			return err
 		})
-		n, err := s.HoldUnrecordedContractStops(context.Background())
+		n, err := s.holdUnrecordedContractStops(context.Background(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}

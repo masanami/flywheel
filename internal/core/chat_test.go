@@ -25,7 +25,7 @@ func chatCount(t *testing.T, s *Store, query string, args ...any) (n int) {
 
 func mustPost(t *testing.T, s *Store, text string, v *ChatViewing) *ChatTurn {
 	t.Helper()
-	turn, err := s.PostChatMessage(context.Background(), text, v)
+	turn, err := s.PostChatMessageWithEngine(context.Background(), text, v, nil, "claude")
 	if err != nil {
 		t.Fatalf("PostChatMessage(%q): %v", text, err)
 	}
@@ -134,7 +134,7 @@ func TestChat_UnresolvableViewingIsRefusedWithoutWriting(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s, _ := newWorkspaceStore(t)
 			chatTaskFixture(t, s)
-			if _, err := s.PostChatMessage(context.Background(), "q", v); !errors.Is(err, ErrValidation) {
+			if _, err := s.PostChatMessageWithEngine(context.Background(), "q", v, nil, "claude"); !errors.Is(err, ErrValidation) {
 				t.Fatalf("error = %v, want ErrValidation", err)
 			}
 			if n := chatCount(t, s, `SELECT (SELECT COUNT(*) FROM chat_session) + (SELECT COUNT(*) FROM chat_message)`); n != 0 {
@@ -153,7 +153,7 @@ func TestChat_SessionLostClosesTheSession(t *testing.T) {
 	if err := s.MarkChatEngineStarted(ctx, first.SessionID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FinishChatReplyWithTotal(ctx, first.ReplyMessageID, ChatStateSessionLost, nil); err != nil {
+	if err := s.FinishChatReplyWithUsage(ctx, first.ReplyMessageID, ChatStateSessionLost, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if n := chatCount(t, s, `SELECT COUNT(*) FROM chat_session WHERE closed_at IS NOT NULL`); n != 1 {
@@ -173,7 +173,7 @@ func TestChat_EmptySpeechOnAFinishedReplyIsStillRefused(t *testing.T) {
 	if err := s.AppendChatSpeech(ctx, turn.ReplyMessageID, " "); err != nil {
 		t.Errorf("empty speech on a replying message = %v, want nil", err)
 	}
-	if err := s.FinishChatReplyWithTotal(ctx, turn.ReplyMessageID, ChatStateDone, nil); err != nil {
+	if err := s.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, ChatStateDone, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.AppendChatSpeech(ctx, turn.ReplyMessageID, ""); !errors.Is(err, ErrValidation) {
@@ -188,7 +188,7 @@ func TestChat_EmptyTextIsRefusedWithoutWriting(t *testing.T) {
 	t.Parallel()
 	s, _ := newWorkspaceStore(t)
 	for _, text := range []string{"", "  \n\t"} {
-		if _, err := s.PostChatMessage(context.Background(), text, nil); !errors.Is(err, ErrValidation) {
+		if _, err := s.PostChatMessageWithEngine(context.Background(), text, nil, nil, "claude"); !errors.Is(err, ErrValidation) {
 			t.Errorf("PostChatMessage(%q) = %v, want ErrValidation", text, err)
 		}
 	}
@@ -203,13 +203,13 @@ func TestChat_PostWhileReplyingIsRefused(t *testing.T) {
 	s, _ := newWorkspaceStore(t)
 	ctx := context.Background()
 	turn := mustPost(t, s, "1 通目", nil)
-	if _, err := s.PostChatMessage(ctx, "2 通目", nil); !errors.Is(err, ErrChatReplying) {
+	if _, err := s.PostChatMessageWithEngine(ctx, "2 通目", nil, nil, "claude"); !errors.Is(err, ErrChatReplying) {
 		t.Fatalf("second post while replying = %v, want ErrChatReplying", err)
 	}
 	if n := chatCount(t, s, `SELECT COUNT(*) FROM chat_message`); n != 2 {
 		t.Errorf("messages = %d, want 2 (the refused post wrote nothing)", n)
 	}
-	if err := s.FinishChatReplyWithTotal(ctx, turn.ReplyMessageID, ChatStateDone, usd(0.5)); err != nil {
+	if err := s.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, ChatStateDone, usd(0.5), nil); err != nil {
 		t.Fatal(err)
 	}
 	second := mustPost(t, s, "2 通目", nil)
@@ -246,7 +246,7 @@ func TestChat_ResumeFollowsEngineStartedNotTheEnding(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := s.FinishChatReplyWithTotal(ctx, first.ReplyMessageID, c.end, nil); err != nil {
+			if err := s.FinishChatReplyWithUsage(ctx, first.ReplyMessageID, c.end, nil, nil); err != nil {
 				t.Fatal(err)
 			}
 			if second := mustPost(t, s, "2", nil); second.Resume != c.resume {
@@ -302,7 +302,7 @@ func TestChat_FinishRecordsEndingCostAndTime(t *testing.T) {
 	fixed := time.Date(2026, 11, 22, 3, 4, 5, 0, time.UTC)
 	s.now = func() time.Time { return fixed }
 	turn := mustPost(t, s, "q", nil)
-	if err := s.FinishChatReplyWithTotal(ctx, turn.ReplyMessageID, ChatStateRateLimited, usd(1.234567)); err != nil {
+	if err := s.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, ChatStateRateLimited, usd(1.234567), nil); err != nil {
 		t.Fatal(err)
 	}
 	chat, _ := s.ReadChat(ctx)
@@ -323,24 +323,24 @@ func TestChat_FinishAndAppendRefusals(t *testing.T) {
 	id := turn.ReplyMessageID
 
 	for _, bad := range []ChatMessageState{ChatStateReplying, "unknown", ""} {
-		if err := s.FinishChatReplyWithTotal(ctx, id, bad, nil); !errors.Is(err, ErrValidation) {
+		if err := s.FinishChatReplyWithUsage(ctx, id, bad, nil, nil); !errors.Is(err, ErrValidation) {
 			t.Errorf("FinishChatReplyWithTotal(%q) = %v, want ErrValidation", bad, err)
 		}
 	}
-	if err := s.FinishChatReplyWithTotal(ctx, id, ChatStateDone, usd(-1)); !errors.Is(err, ErrValidation) {
+	if err := s.FinishChatReplyWithUsage(ctx, id, ChatStateDone, usd(-1), nil); !errors.Is(err, ErrValidation) {
 		t.Errorf("negative cost = %v, want ErrValidation", err)
 	}
-	if err := s.FinishChatReplyWithTotal(ctx, turn.OwnerMessageID, ChatStateDone, nil); !errors.Is(err, ErrNotFound) {
+	if err := s.FinishChatReplyWithUsage(ctx, turn.OwnerMessageID, ChatStateDone, nil, nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("finishing an owner message = %v, want ErrNotFound", err)
 	}
-	if err := s.FinishChatReplyWithTotal(ctx, 999, ChatStateDone, nil); !errors.Is(err, ErrNotFound) {
+	if err := s.FinishChatReplyWithUsage(ctx, 999, ChatStateDone, nil, nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("finishing a missing message = %v, want ErrNotFound", err)
 	}
-	if err := s.FinishChatReplyWithTotal(ctx, id, ChatStateStopped, usd(0.1)); err != nil {
+	if err := s.FinishChatReplyWithUsage(ctx, id, ChatStateStopped, usd(0.1), nil); err != nil {
 		t.Fatal(err)
 	}
 	// 終えた後の足し込み・二重の終わりは断る（止めた後に遅れて届いた分で、止めた返事を書き換えない）。
-	if err := s.FinishChatReplyWithTotal(ctx, id, ChatStateDone, usd(9)); !errors.Is(err, ErrValidation) {
+	if err := s.FinishChatReplyWithUsage(ctx, id, ChatStateDone, usd(9), nil); !errors.Is(err, ErrValidation) {
 		t.Errorf("finishing twice = %v, want ErrValidation", err)
 	}
 	if err := s.AppendChatSpeech(ctx, id, "遅れた発言"); !errors.Is(err, ErrValidation) {
@@ -366,7 +366,7 @@ func TestChat_CloseStartsANewSessionOnTheNextMessage(t *testing.T) {
 	if err := s.MarkChatEngineStarted(ctx, first.SessionID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FinishChatReplyWithTotal(ctx, first.ReplyMessageID, ChatStateDone, usd(1)); err != nil {
+	if err := s.FinishChatReplyWithUsage(ctx, first.ReplyMessageID, ChatStateDone, usd(1), nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.CloseChat(ctx); err != nil {
@@ -422,7 +422,7 @@ func TestChat_StopInterruptedRepliesStopsOnlyTheReplying(t *testing.T) {
 		t.Fatalf("with nothing to stop = %d, %v", n, err)
 	}
 	first := mustPost(t, s, "1", nil)
-	if err := s.FinishChatReplyWithTotal(ctx, first.ReplyMessageID, ChatStateDone, usd(2)); err != nil {
+	if err := s.FinishChatReplyWithUsage(ctx, first.ReplyMessageID, ChatStateDone, usd(2), nil); err != nil {
 		t.Fatal(err)
 	}
 	second := mustPost(t, s, "2", nil)
@@ -447,7 +447,7 @@ func TestChat_StopInterruptedRepliesStopsOnlyTheReplying(t *testing.T) {
 		t.Error("chat still replying")
 	}
 	// 止めた後は、次の発言を受ける。
-	if _, err := s.PostChatMessage(ctx, "3", nil); err != nil {
+	if _, err := s.PostChatMessageWithEngine(ctx, "3", nil, nil, "claude"); err != nil {
 		t.Errorf("post after stopping the interrupted reply: %v", err)
 	}
 }
@@ -483,7 +483,7 @@ func TestChat_ExportImportRoundTripKeepsTheRows(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := src.FinishChatReplyWithTotal(ctx, old.ReplyMessageID, ChatStateLimit, usd(0.75)); err != nil {
+	if err := src.FinishChatReplyWithUsage(ctx, old.ReplyMessageID, ChatStateLimit, usd(0.75), nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := src.CloseChat(ctx); err != nil {

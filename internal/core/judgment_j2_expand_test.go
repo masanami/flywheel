@@ -93,7 +93,7 @@ func (f *paFixture) expand(t *testing.T, inv JudgmentInvoker) *J2AutoResult {
 
 func (f *paFixture) additions(t *testing.T) []TaskAddition {
 	t.Helper()
-	adds, err := f.s.ListTaskAdditions(context.Background(), f.id)
+	adds, err := taskAdditionsOf(context.Background(), f.s, f.id)
 	if err != nil {
 		t.Fatalf("ListTaskAdditions: %v", err)
 	}

@@ -130,7 +130,7 @@ func TestPrepareAnswer_ReturnsQuestionAndFromStatus(t *testing.T) {
 		t.Fatalf("VerifyChallenge() error = %v", err)
 	}
 
-	prev, err := s.PrepareAnswer(context.Background(), c.ID, "because")
+	prev, err := s.PrepareAnswerOption(context.Background(), c.ID, "because", "", false)
 	if err != nil {
 		t.Fatalf("PrepareAnswer() error = %v", err)
 	}
@@ -155,7 +155,7 @@ func TestPrepareAnswer_EmptyAnswerIsValidationErrorBeforeTouchingStore(t *testin
 	}
 
 	for _, answer := range []string{"", "   ", "\t\n"} {
-		_, err := s.PrepareAnswer(context.Background(), c.ID, answer)
+		_, err := s.PrepareAnswerOption(context.Background(), c.ID, answer, "", false)
 		if !errors.Is(err, ErrValidation) {
 			t.Errorf("answer=%q: err = %v, want ErrValidation", answer, err)
 		}
@@ -168,7 +168,7 @@ func TestPrepareAnswer_WrongStateIsInvalidTransition(t *testing.T) {
 	fixedActor(t, "alice")
 	c := createAndAdvance(t, s, StatusUnclassified)
 
-	_, err := s.PrepareAnswer(context.Background(), c.ID, "because")
+	_, err := s.PrepareAnswerOption(context.Background(), c.ID, "because", "", false)
 	if !errors.Is(err, ErrInvalidTransition) {
 		t.Fatalf("err = %v, want ErrInvalidTransition", err)
 	}
@@ -191,7 +191,7 @@ func TestExecuteAnswer_ReturnsToPrecedingHoldStatusForAllFourSources(t *testing.
 			t.Fatalf("from=%q: Status = %q, want %q", from, got.Status, StatusAwaitingHuman)
 		}
 
-		prev, err := s.PrepareAnswer(context.Background(), c.ID, "because")
+		prev, err := s.PrepareAnswerOption(context.Background(), c.ID, "because", "", false)
 		if err != nil {
 			t.Fatalf("from=%q: PrepareAnswer() error = %v", from, err)
 		}
@@ -229,7 +229,7 @@ func TestExecuteAnswer_BeforeHasNullAnswer(t *testing.T) {
 	if _, err := s.HoldChallenge(context.Background(), ChannelCLI, c.ID, HoldInput{Question: "why?"}); err != nil {
 		t.Fatalf("HoldChallenge() error = %v", err)
 	}
-	prev, err := s.PrepareAnswer(context.Background(), c.ID, "because")
+	prev, err := s.PrepareAnswerOption(context.Background(), c.ID, "because", "", false)
 	if err != nil {
 		t.Fatalf("PrepareAnswer() error = %v", err)
 	}
@@ -272,7 +272,7 @@ func TestExecuteAnswer_ReenteringHoldLeavesOldAnswerOnOldHoldAndNewHoldUnanswere
 	if _, err := s.HoldChallenge(context.Background(), ChannelCLI, c.ID, HoldInput{Question: "first?"}); err != nil {
 		t.Fatalf("HoldChallenge() 1 error = %v", err)
 	}
-	prev, err := s.PrepareAnswer(context.Background(), c.ID, "first answer")
+	prev, err := s.PrepareAnswerOption(context.Background(), c.ID, "first answer", "", false)
 	if err != nil {
 		t.Fatalf("PrepareAnswer() error = %v", err)
 	}
@@ -512,7 +512,7 @@ func TestExecuteAnswer_ZeroValueAttestationIsRejected(t *testing.T) {
 	if _, err := s.HoldChallenge(context.Background(), ChannelCLI, c.ID, HoldInput{Question: "why?"}); err != nil {
 		t.Fatalf("HoldChallenge() error = %v", err)
 	}
-	prev, err := s.PrepareAnswer(context.Background(), c.ID, "because")
+	prev, err := s.PrepareAnswerOption(context.Background(), c.ID, "because", "", false)
 	if err != nil {
 		t.Fatalf("PrepareAnswer() error = %v", err)
 	}
@@ -1079,7 +1079,7 @@ func TestExecuteAnswer_HoldCarriesCauseRunID(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	prev, err := s.PrepareAnswer(ctx, c.ID, "a")
+	prev, err := s.PrepareAnswerOption(ctx, c.ID, "a", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

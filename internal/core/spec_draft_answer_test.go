@@ -301,7 +301,7 @@ func TestSpecDraftAnswer_PreviewReportsTheReasonAndQuestions(t *testing.T) {
 		if _, err := f.s.HoldChallenge(context.Background(), ChannelCLI, id, HoldInput{Question: "どうする？"}); err != nil {
 			t.Fatal(err)
 		}
-		p, err := f.s.PrepareAnswer(context.Background(), id, "a")
+		p, err := f.s.PrepareAnswerOption(context.Background(), id, "a", "", false)
 		if err != nil {
 			t.Fatal(err)
 		}

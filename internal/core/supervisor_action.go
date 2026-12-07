@@ -78,7 +78,7 @@ type SupervisorActionInput struct {
 	RejectReason SupervisorRejectReason
 }
 
-// SupervisorActionCountQuery は CountSupervisorActions の条件。
+// SupervisorActionCountQuery は countSupervisorActions の条件。
 type SupervisorActionCountQuery struct {
 	ChallengeID string
 	// TaskID が空なら、タスクを指さない記録（task_id が NULL）だけを数える。
@@ -314,39 +314,6 @@ func querySupervisorActions(ctx context.Context, tx *sql.Tx, where string, args 
 	return out, rows.Err()
 }
 
-// ListSupervisorActionsByChallenge は課題の対処の記録を古い順（ID の昇順）に返す。課題が無ければ ErrNotFound。
-func (s *Store) ListSupervisorActionsByChallenge(ctx context.Context, challengeID string) ([]SupervisorAction, error) {
-	cid, ok := parseChallengeID(challengeID)
-	if !ok {
-		return nil, ErrNotFound
-	}
-	var out []SupervisorAction
-	err := classifyReadWriteErr(s.db.Read(ctx, func(tx *sql.Tx) error {
-		if _, err := loadChallenge(ctx, tx, cid); err != nil {
-			return err
-		}
-		var err error
-		out, err = querySupervisorActions(ctx, tx, `WHERE challenge_id = ?`, cid)
-		return err
-	}))
-	return out, err
-}
-
-// ListSupervisorActionsByTask はタスクの対処の記録を古い順（ID の昇順）に返す。形式の不正なタスクの ID は ErrNotFound。
-func (s *Store) ListSupervisorActionsByTask(ctx context.Context, taskID string) ([]SupervisorAction, error) {
-	id, ok := parseTaskID(taskID)
-	if !ok {
-		return nil, ErrNotFound
-	}
-	var out []SupervisorAction
-	err := classifyReadWriteErr(s.db.Read(ctx, func(tx *sql.Tx) error {
-		var err error
-		out, err = querySupervisorActions(ctx, tx, `WHERE task_id = ?`, id)
-		return err
-	}))
-	return out, err
-}
-
 // lastOwnerAnswerAt は課題の最後のオーナーの回答の時刻（回答した者が supervisor でない回答済みの保留の、最大の回答時刻）。無ければ ""。
 func lastOwnerAnswerAt(ctx context.Context, tx *sql.Tx, challengeID int64) (string, error) {
 	var at sql.NullString
@@ -450,17 +417,6 @@ func supervisorActionHands(ctx context.Context, tx *sql.Tx, q SupervisorActionCo
 		out = append(out, SupervisorHand(h.String)) // 手が無い記録（判断できなかった）は空の名前
 	}
 	return out, rows.Err()
-}
-
-// CountSupervisorActions は q に当たる対処の記録の件数を返す（課題・タスクの形式の不正は ErrNotFound）。
-func (s *Store) CountSupervisorActions(ctx context.Context, q SupervisorActionCountQuery) (int, error) {
-	var n int
-	err := classifyReadWriteErr(s.db.Read(ctx, func(tx *sql.Tx) error {
-		var err error
-		n, err = countSupervisorActions(ctx, tx, q)
-		return err
-	}))
-	return n, err
 }
 
 // countExecutedSupervisorHands は課題の、結果が executed の対処の記録を、手ごとに数えた値を返す（打った手の件数）。

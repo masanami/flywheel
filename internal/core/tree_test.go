@@ -555,7 +555,7 @@ func TestChallengeTree_NextHumanActionsEqualCardDerivation_AC50_798(t *testing.T
 	}
 	sawEmpty, sawNonEmpty := false, false
 	for i, c := range all {
-		card, err := f.s.DeriveCard(ctx, c, ov, treeNow)
+		card, err := deriveCardViaRuns(ctx, f.s, c, ov, treeNow)
 		if err != nil {
 			t.Fatal(err)
 		}

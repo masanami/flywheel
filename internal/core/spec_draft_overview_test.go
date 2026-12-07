@@ -35,7 +35,7 @@ func TestGetOverview_SpecDraftEndRecordedAndDeferred(t *testing.T) {
 				f.insertRow(t, `UPDATE contract_run SET ended_at = observed_at WHERE challenge_id = ?`, f.cid)
 			}
 			f.insertRow(t, `UPDATE challenge SET status = ? WHERE id = ?`, string(c.status), f.cid)
-			ov, err := f.s.GetOverview(context.Background())
+			ov, err := f.s.GetOverviewFor(context.Background(), nil)
 			if err != nil {
 				t.Fatal(err)
 			}

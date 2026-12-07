@@ -69,7 +69,7 @@ func TestDeriveCard_HeartbeatBoundary(t *testing.T) {
 		s := newStoreForTest(t)
 		c := cardChallenge(t, s, StatusInProgress)
 		cardInsertRun(t, s, c, now.Add(-time.Duration(tc.sec)*time.Second), nil)
-		card, err := s.DeriveCard(context.Background(), c, &Overview{}, now)
+		card, err := deriveCardViaRuns(context.Background(), s, c, &Overview{}, now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -86,7 +86,7 @@ func TestDeriveCard_NoRunNoModifiersAndEmptyLists(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	c := cardChallenge(t, s, StatusClassified)
-	card, err := s.DeriveCard(context.Background(), c, nil, time.Now())
+	card, err := deriveCardViaRuns(context.Background(), s, c, nil, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestDeriveCard_AllModifiersAndSlotLink(t *testing.T) {
 	}
 	cardInsertRun(t, s, c, now.Add(-10*time.Minute), nil) // 応答なしの未終了 run
 
-	st, err := s.GetOverview(ctx)
+	st, err := s.GetOverviewFor(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestDeriveCard_AllModifiersAndSlotLink(t *testing.T) {
 	st.Discrepancies = []Discrepancy{{ChallengeID: c.ID}}
 	st.WaitingExternal = []WaitingExternal{{ChallengeID: c.ID}}
 
-	card, err := s.DeriveCard(ctx, c, st, now)
+	card, err := deriveCardViaRuns(ctx, s, c, st, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +253,7 @@ func TestDeriveCard_OtherChallengesAndEndedRunsDoNotLeak(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	st, err := s.GetOverview(ctx)
+	st, err := s.GetOverviewFor(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,14 +262,14 @@ func TestDeriveCard_OtherChallengesAndEndedRunsDoNotLeak(t *testing.T) {
 	st.WaitingExternal = []WaitingExternal{{ChallengeID: other.ID}}
 	st.NeedsHumanOperations = []IrreversibleOperation{{ChallengeID: other.ID, State: OperationStatePending}}
 
-	card, err := s.DeriveCard(ctx, c, st, now)
+	card, err := deriveCardViaRuns(ctx, s, c, st, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(card.Modifiers) != 0 || len(card.NextHumanActions) != 0 {
 		t.Errorf("card = %+v, want no modifiers/actions", card)
 	}
-	otherCard, err := s.DeriveCard(ctx, other, st, now)
+	otherCard, err := deriveCardViaRuns(ctx, s, other, st, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +286,7 @@ func TestDeriveCard_UsesStoreStaleThreshold(t *testing.T) {
 	now := time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC)
 	c := cardChallenge(t, s, StatusInProgress)
 	cardInsertRun(t, s, c, now.Add(-11*time.Second), nil)
-	card, err := s.DeriveCard(context.Background(), c, &Overview{}, now)
+	card, err := deriveCardViaRuns(context.Background(), s, c, &Overview{}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +344,7 @@ func TestDeriveCard_SlotBindsOnlyToLatestRunChallenge(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	st, err := s.GetOverview(ctx)
+	st, err := s.GetOverviewFor(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,7 +360,7 @@ func TestDeriveCard_SlotBindsOnlyToLatestRunChallenge(t *testing.T) {
 		{newer, []string{formatSlotID(slotIDs[0])}, []CardAction{CardActionClearSlot}},
 		{idle, []string{}, []CardAction{}},
 	} {
-		card, err := s.DeriveCard(ctx, tc.c, st, now)
+		card, err := deriveCardViaRuns(ctx, s, tc.c, st, now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -402,4 +402,13 @@ func TestDeriveCard_CycleOnlyDiscrepancyNotCounted(t *testing.T) {
 			t.Errorf("%s: action=%v modifier=%v, want %v", tc.name, hasA, hasM, tc.want)
 		}
 	}
+}
+
+// deriveCardViaRuns は本番の入口（LoadCardRuns で課題の run を読んでから Derive）でカードを導く。
+func deriveCardViaRuns(ctx context.Context, s *Store, challenge Challenge, st *Overview, now time.Time) (*Card, error) {
+	runs, err := s.LoadCardRuns(ctx, challenge)
+	if err != nil {
+		return nil, err
+	}
+	return runs.Derive(challenge, st, now), nil
 }

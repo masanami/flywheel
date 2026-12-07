@@ -102,7 +102,7 @@ func TestStuckPaths_UnheldStopSweepIsPerTask(t *testing.T) {
 	f.sql(t, `UPDATE contract_run SET state = 'failed', ended_at = '2026-11-20T00:00:00.000Z', verified_ref = NULL, land_ref = NULL`)
 	f.sql(t, `INSERT INTO hold (challenge_id, question, from_status, raised_at, answer, answered_at, answered_by, task_id)
 		VALUES (?, 'q', 'in_progress', '2026-11-20T01:00:00.000Z', 'a', '2026-11-20T02:00:00.000Z', 'owner', ?)`, f.intID(t), otherID)
-	n, err := f.s.HoldUnrecordedContractStops(context.Background())
+	n, err := f.s.holdUnrecordedContractStops(context.Background(), nil)
 	if err != nil || n != 1 {
 		t.Fatalf("held = %d, err = %v, want the failed task's stop to be held", n, err)
 	}

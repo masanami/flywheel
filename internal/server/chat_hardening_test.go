@@ -75,7 +75,7 @@ func TestChat_DeniedBetweenRepliesStaysOnTheFinishedReply(t *testing.T) {
 			return
 		}
 		defer func() { _ = st.Close() }()
-		if _, err := st.PostChatMessage(context.Background(), "次", nil); err != nil {
+		if _, err := st.PostChatMessageWithEngine(context.Background(), "次", nil, nil, "claude"); err != nil {
 			t.Error(err)
 		}
 	}

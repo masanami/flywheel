@@ -83,7 +83,7 @@ func TestIngest_ContentChange_TitleOnlyIsContentChangedAndUpdatedAtOnlyIsNotific
 	}
 	ctx := context.Background()
 	disc := func() *Discrepancy {
-		ov, err := s.GetOverview(ctx)
+		ov, err := s.GetOverviewFor(ctx, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -141,7 +141,7 @@ func TestIngest_LegacyBindingWithoutContentFingerprint_FirstObservationIsNotACha
 		"o/r": {observedIssue("o/r#1", url, "題名", "本文", "carol", nil, nil, 0, "2026-09-25T08:00:00Z")},
 	}}
 	ingestObserved(t, s, up, src)
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestIngest_LegacyBindingWithoutContentFingerprint_FirstObservationIsNotACha
 	// 次に題名が変われば、題名・本文の変化として出る。
 	up.issues["o/r"][0] = observedIssue("o/r#1", url, "題名を変えた", "本文", "carol", nil, nil, 0, "2026-09-26T08:00:00Z")
 	ingestObserved(t, s, up, src)
-	ov, err = s.GetOverview(context.Background())
+	ov, err = s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestOverview_PendingRelease_ApprovableOnlyWhenCompletionIsReadyAndNotMerged
 		t.Fatalf("operation %s がない", id)
 		return IrreversibleOperation{}
 	}
-	ov, err := f.s.GetOverview(ctx)
+	ov, err := f.s.GetOverviewFor(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestOverview_PendingRelease_ApprovableOnlyWhenCompletionIsReadyAndNotMerged
 	// 完了確認の前（検証中）に戻すと、承認できない。
 	cid := mustParseChallengeID(t, f.c.ID)
 	setChallengeStatus(t, f.s, cid, StatusVerifying)
-	ov, err = f.s.GetOverview(ctx)
+	ov, err = f.s.GetOverviewFor(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestOverview_PendingRelease_ApprovableOnlyWhenCompletionIsReadyAndNotMerged
 	}
 	// 完了した課題の、保留した release は承認できる（完了確認で本番反映を保留した後に承認する）。
 	setChallengeStatus(t, f.s, cid, StatusDone)
-	ov, err = f.s.GetOverview(ctx)
+	ov, err = f.s.GetOverviewFor(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func TestOverview_PendingRelease_ApprovableOnlyWhenCompletionIsReadyAndNotMerged
 
 	// 承認なしで反映された後の承認待ちは、承認し直せない。
 	f.revokeAsMergedUnapproved(t, f.relA)
-	ov, err = f.s.GetOverview(ctx)
+	ov, err = f.s.GetOverviewFor(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +217,7 @@ func TestOverview_PendingRelease_ApprovableOnlyWhenCompletionIsReadyAndNotMerged
 	_, err = f.s.PrepareOperationApproval(ctx, f.relA.ID)
 	assertReapprovalForbidden(t, err)
 	// 承認できない操作は、課題の「承認する」操作（approve_operation）に数えない。
-	cs, err := f.s.GetOverview(ctx)
+	cs, err := f.s.GetOverviewFor(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +230,7 @@ func TestOverview_PendingRelease_ApprovableOnlyWhenCompletionIsReadyAndNotMerged
 		t.Errorf("承認できる release が残るので approve_operation が出る: %v", card.NextHumanActions)
 	}
 	f.revokeAsMergedUnapproved(t, f.relB)
-	cs, err = f.s.GetOverview(ctx)
+	cs, err = f.s.GetOverviewFor(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

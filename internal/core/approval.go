@@ -526,14 +526,6 @@ type AnswerPreview struct {
 	SpecAnswers    []SpecDraftAnswer
 }
 
-// PrepareAnswer は answer の①（読み取り）。answer が空なら、端末を開く前に
-// ErrValidation で拒否する。課題が対応待ちでなければ ErrInvalidTransition
-// （完了なら ErrTerminalState）。対応待ちなのに未回答の保留が無い場合は
-// （状態機械の不変条件が破れているため）fail-closed にエラーを返す。
-func (s *Store) PrepareAnswer(ctx context.Context, id string, answer string) (*AnswerPreview, error) {
-	return s.PrepareAnswerOption(ctx, id, answer, "", false)
-}
-
 // PrepareAnswerOption は PrepareAnswer に、選ぶ選択肢の識別（option。空なら選ばない）を足した版。option が空でないときは answer が空でもよく
 // （見出しが回答の文になる）、返す値の OptionLabel に解決した見出しが入る。保留の選択肢に無い識別・選択肢を持たない保留への識別・
 // 識別の無い回答を断る印のある保留への識別の無い回答・識別と replan の併用は、何も書かず ErrValidation（本人確認の前に断る）。

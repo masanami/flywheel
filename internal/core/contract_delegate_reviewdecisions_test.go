@@ -196,7 +196,7 @@ func TestAnswerReplan_AcceptsWhileOnlyAReviewWaitingTaskRunIsOpen(t *testing.T) 
 	if state, _, _, ended := f.contractRow(t); state != "waiting" || ended {
 		t.Fatalf("contract_run state=%s ended=%v, want an open waiting (review) run", state, ended)
 	}
-	p, err := f.s.PrepareAnswer(context.Background(), f.cid, "NEW-SCOPE")
+	p, err := f.s.PrepareAnswerOption(context.Background(), f.cid, "NEW-SCOPE", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestAnswerReplan_ProceedsWhenTheCancelReturnsSucceeded(t *testing.T) {
 	if held != 0 {
 		t.Fatalf("held_success rows = %d, want 0 after the cancel for withdraw/replan", held)
 	}
-	p, err := f.s.PrepareAnswer(context.Background(), f.cid, "NEW-SCOPE")
+	p, err := f.s.PrepareAnswerOption(context.Background(), f.cid, "NEW-SCOPE", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

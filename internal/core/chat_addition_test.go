@@ -51,10 +51,10 @@ func TestChatAddition_OnlyWhileReplyingAndBlocksNewTurns(t *testing.T) {
 	if a.EngineSession != turn.EngineSession || !uuidV4Lower.MatchString(a.Ref) {
 		t.Errorf("ticket = %+v", a)
 	}
-	if err := s.FinishChatReplyWithTotal(ctx, turn.ReplyMessageID, ChatStateDone, nil); err != nil {
+	if err := s.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, ChatStateDone, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.PostChatMessage(ctx, "次", nil); !errors.Is(err, ErrChatReplying) {
+	if _, err := s.PostChatMessageWithEngine(ctx, "次", nil, nil, "claude"); !errors.Is(err, ErrChatReplying) {
 		t.Errorf("post with a pending addition = %v", err)
 	}
 	if err := s.CloseChat(ctx); !errors.Is(err, ErrChatReplying) {
@@ -74,7 +74,7 @@ func TestChatAddition_ConsumeAndStartNext(t *testing.T) {
 	t.Parallel()
 	s, _ := newWorkspaceStore(t)
 	ctx := context.Background()
-	turn, err := s.PostChatMessageWithSettings(ctx, "調べて", nil, &ChatSettings{Model: "sonnet"})
+	turn, err := s.PostChatMessageWithEngine(ctx, "調べて", nil, &ChatSettings{Model: "sonnet"}, "claude")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestChatAddition_ConsumeAndStartNext(t *testing.T) {
 	if _, err := s.StartChatReplyForAddition(ctx, next.Ref); !errors.Is(err, ErrChatReplying) {
 		t.Errorf("start while replying = %v", err)
 	}
-	if err := s.FinishChatReplyWithTotal(ctx, turn.ReplyMessageID, ChatStateDone, nil); err != nil {
+	if err := s.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, ChatStateDone, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	t2, err := s.StartChatReplyForAddition(ctx, next.Ref)
@@ -130,7 +130,7 @@ func TestChatAddition_QueueOrderAndCancel(t *testing.T) {
 	if tr, err := s.StartNextQueuedChatReply(ctx); tr != nil || err != nil {
 		t.Fatalf("while replying = %+v, %v", tr, err)
 	}
-	if err := s.FinishChatReplyWithTotal(ctx, turn.ReplyMessageID, ChatStateDone, nil); err != nil {
+	if err := s.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, ChatStateDone, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if tr, err := s.StartNextQueuedChatReply(ctx); tr != nil || err != nil {
@@ -146,7 +146,7 @@ func TestChatAddition_QueueOrderAndCancel(t *testing.T) {
 	if err != nil || tr == nil || tr.Text != "渡した" {
 		t.Fatalf("next = %+v, %v", tr, err)
 	}
-	if err := s.FinishChatReplyWithTotal(ctx, tr.ReplyMessageID, ChatStateDone, nil); err != nil {
+	if err := s.FinishChatReplyWithUsage(ctx, tr.ReplyMessageID, ChatStateDone, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	tr, err = s.StartNextQueuedChatReply(ctx)
@@ -170,7 +170,7 @@ func TestChatAddition_SettleOnFailureStopAndExit(t *testing.T) {
 		mustAdd(t, s, "持っていた")
 		sent := mustAdd(t, s, "渡した")
 		_ = s.MarkChatAdditionSent(ctx, sent.Ref)
-		if err := s.FinishChatReplyWithTotal(ctx, turn.ReplyMessageID, ChatStateFailed, nil); err != nil {
+		if err := s.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, ChatStateFailed, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		if got := strings.Join(owners(t, s), ","); got != "調べて:,持っていた:dropped,渡した:unknown" {
@@ -202,7 +202,7 @@ func TestChatAddition_SettleOnFailureStopAndExit(t *testing.T) {
 		q := mustAdd(t, s, "持っていた")
 		sent := mustAdd(t, s, "渡した")
 		_ = s.MarkChatAdditionSent(ctx, sent.Ref)
-		_ = s.FinishChatReplyWithTotal(ctx, turn.ReplyMessageID, ChatStateDone, nil)
+		_ = s.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, ChatStateDone, nil, nil)
 		if queued, n, err := s.PendingChatAdditions(ctx); queued != 1 || n != 1 || err != nil {
 			t.Fatalf("pending = %d/%d, %v", queued, n, err)
 		}
@@ -224,7 +224,7 @@ func TestChatAddition_SettleOnFailureStopAndExit(t *testing.T) {
 		mustAdd(t, s, "持っていた")
 		sent := mustAdd(t, s, "渡した")
 		_ = s.MarkChatAdditionSent(ctx, sent.Ref)
-		_ = s.FinishChatReplyWithTotal(ctx, turn.ReplyMessageID, ChatStateDone, nil)
+		_ = s.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, ChatStateDone, nil, nil)
 		if err := s.SettleChatAdditions(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -265,7 +265,7 @@ func TestChatAddition_ChatMarkQuotesSteeredInstructions(t *testing.T) {
 	if quote != "反映して\n\n予算も上げて" {
 		t.Errorf("quote = %q", quote)
 	}
-	if err := s.FinishChatReplyWithTotal(ctx, turn.ReplyMessageID, ChatStateDone, nil); err != nil {
+	if err := s.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, ChatStateDone, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.CheckChatMark(ctx, turn.EngineSession); !errors.Is(err, ErrChatMarkInvalid) {

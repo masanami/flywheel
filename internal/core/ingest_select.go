@@ -92,7 +92,7 @@ func loadTakenExternalKeys(ctx context.Context, q interface {
 }
 
 // ScanIngestable は sources（宣言の取り込み元の全部）の開いている Issue を読み、
-// 取り込めるもの（isIngestable）を返す。状況の出力（ListIngestable）もこの判定を使う。
+// 取り込めるもの（isIngestable）を返す。状況の出力（ResolveIngestable）もこの判定を使う。
 func (s *Store) ScanIngestable(ctx context.Context, sources []SourceEntry, upstream UpstreamIssueSource) (*IngestScan, error) {
 	var taken map[string]bool
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {

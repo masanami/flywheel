@@ -173,7 +173,7 @@ func (f *spqFixture) openHold(t *testing.T) *Hold {
 
 func (f *spqFixture) actions(t *testing.T) []SupervisorAction {
 	t.Helper()
-	out, err := f.s.ListSupervisorActionsByChallenge(context.Background(), f.id)
+	out, err := listSupervisorActions(context.Background(), f.s, f.id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -633,7 +633,7 @@ func TestSpecSupervise_AllAnswered(t *testing.T) { // AC-104〜AC-116・AC-128�
 	if err != nil || len(after) != len(notices) {
 		t.Errorf("notices = %d %v, want %d", len(after), err, len(notices))
 	}
-	ov, err := f.s.GetOverview(context.Background())
+	ov, err := f.s.GetOverviewFor(context.Background(), nil)
 	if err != nil || containsChallengeID(ov.NeedsHumanChallenges, f.id) {
 		t.Errorf("needs_human = %+v %v", ov.NeedsHumanChallenges, err)
 	}
@@ -989,7 +989,7 @@ func TestSpecSupervise_RefusedNullAnswerWritesNoActionNorLog(t *testing.T) {
 	if !errors.Is(err, ErrValidation) {
 		t.Fatalf("err = %v, want ErrValidation", err)
 	}
-	actions, err := f.s.ListSupervisorActionsByChallenge(context.Background(), id)
+	actions, err := listSupervisorActions(context.Background(), f.s, id)
 	if err != nil || len(actions) != 0 || len(saLogs(t, f.s, id, ActivityActionSupervise)) != 0 {
 		t.Fatalf("actions = %+v %v logs = %v", actions, err, saLogs(t, f.s, id, ActivityActionSupervise))
 	}

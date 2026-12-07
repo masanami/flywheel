@@ -177,7 +177,7 @@ func TestIssueLifecycle_ClosureWaitsForReflectionAndResumesWithoutDuplicateComme
 			t.Fatal(err)
 		}
 	}
-	ov, err := f.s.GetOverview(ctx)
+	ov, err := f.s.GetOverviewFor(ctx, nil)
 	if err != nil || len(ov.FailedIssueClosures) != 1 || w.posts != 1 {
 		t.Fatalf("failure: %+v %v posts=%d", ov.FailedIssueClosures, err, w.posts)
 	}
