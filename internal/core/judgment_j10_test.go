@@ -442,7 +442,7 @@ func TestSelectJ2AutoTargets_ExcludesOpenSliceSplit(t *testing.T) {
 		var targets []int64
 		var excluded []NotStarted
 		if err := f.s.db.Read(context.Background(), func(tx *sql.Tx) (err error) {
-			targets, excluded, err = selectJ2AutoTargets(context.Background(), tx)
+			targets, excluded, err = selectJ2AutoTargetsNoDecl(context.Background(), tx)
 			return err
 		}); err != nil {
 			t.Fatal(err)

@@ -96,7 +96,7 @@ func runCycle(a Args) (any, error) {
 	if err != nil {
 		return nil, mapCoreErr(err)
 	}
-	if work.Total == 0 {
+	if work.Idle() {
 		defaults := []string{}
 		if agent.DefaultsUsed {
 			defaults = append(defaults, "agent.json")

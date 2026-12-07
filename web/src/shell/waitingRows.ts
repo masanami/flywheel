@@ -26,6 +26,7 @@ export interface WaitingRow {
   challengeTitle?: string;
   // 課題の出どころ（core が導いた値。計画の承認の行だけ持つ）。
   source?: string;
+  proposal?: boolean;
   // 待ち始めた時刻（core が返した値。出せない種類は null）と、停滞中か（core の判定。ここでは境を持たない）。
   waitStartedAt: string | null;
   stalled: boolean;
@@ -84,6 +85,7 @@ export function buildWaitingRows(
       title: c.title,
       challengeId: c.id,
       source: c.source,
+      proposal: c.proposal,
       href: hrefOf({ kind: "approve_plan", name, id: c.id }),
       ...waitOf(c),
     })),

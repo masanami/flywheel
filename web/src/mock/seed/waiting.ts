@@ -40,6 +40,7 @@ export function waitingSeed(
     "awaiting_plan_approval",
     {
       source: "issue",
+      proposal: true,
       headline: "Issue から取り込んだ計画",
     },
   );

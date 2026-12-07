@@ -28,19 +28,18 @@ type WaitingCategory =
   | "plan"
   | "other";
 
-// 計画の承認待ちのうち、Issue から取り込んだものは「提案」の種類にする（提案を作る仕組みができるまでの決め方）。
-export const PROPOSAL_SOURCE = "issue";
-export const isProposal = (kind: WaitingKind, source?: string): boolean =>
-  kind === "plan_approval" && source === PROPOSAL_SOURCE;
+// 計画の承認待ちのうち、状況の応答が「提案」（proposal）とするものは「提案」の種類にする。判定は core が持つ。
+export const isProposal = (kind: WaitingKind, proposal?: boolean): boolean =>
+  kind === "plan_approval" && proposal === true;
 export const PROPOSAL_ACTION = "採用";
 export const OPEN_ACTION = "開く";
 export const CLOSE_ACTION = "閉じる";
 
 export function categoryOf(row: {
   kind: WaitingKind;
-  source?: string;
+  proposal?: boolean;
 }): WaitingCategory {
-  if (isProposal(row.kind, row.source)) return "proposal";
+  if (isProposal(row.kind, row.proposal)) return "proposal";
   return CATEGORY_OF[row.kind];
 }
 

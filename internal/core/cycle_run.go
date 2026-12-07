@@ -456,6 +456,10 @@ func (s *Store) runAdvancePhases(ctx context.Context, in CycleRunInput, cycleID 
 		if err != nil {
 			return nil, err
 		}
+		// AI が自分で選んで取り込む道（宣言で有効にした取り込み元だけ）。
+		if err := s.ingestAutoSelected(ctx, in.Ingest.Channel, in.Ingest.Sources, in.Ingest.Upstream, res); err != nil {
+			return nil, err
+		}
 		ingest.Ingest = res
 	}
 	phases = append(phases, ingest)

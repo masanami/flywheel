@@ -1962,6 +1962,7 @@ it("#1574: 課題の詳細の頭の計画の承認にも「却下」があり、
               title: "請求の集計を直す",
               status: "awaiting_plan_approval",
               source,
+              proposal: source === "issue",
             },
           ],
         },

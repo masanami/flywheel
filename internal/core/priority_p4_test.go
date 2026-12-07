@@ -138,7 +138,7 @@ func TestPriority_P4IsNotAutoPlanned_AndRaisingItSelectsItAgain(t *testing.T) {
 	setPriorityForTest(t, s, p3, "P3")
 	c4, c3 := mustChallengeInternalID(t, p4), mustChallengeInternalID(t, p3)
 
-	ids, ex := readTargets(t, s, selectJ2AutoTargets)
+	ids, ex := readTargets(t, s, selectJ2AutoTargetsNoDecl)
 	if fmt.Sprint(ids) != fmt.Sprint([]int64{c3}) || len(ex) != 0 {
 		t.Errorf("J2 targets = %v excluded = %+v, want only P3", ids, ex)
 	}
@@ -176,7 +176,7 @@ func TestPriority_P4IsNotAutoPlanned_AndRaisingItSelectsItAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	setPriorityForTest(t, s, p4, "P1")
-	ids, _ = readTargets(t, s, selectJ2AutoTargets)
+	ids, _ = readTargets(t, s, selectJ2AutoTargetsNoDecl)
 	if fmt.Sprint(ids) != fmt.Sprint([]int64{c4, c3}) {
 		t.Errorf("after raising: J2 targets = %v, want [%d %d]", ids, c4, c3)
 	}

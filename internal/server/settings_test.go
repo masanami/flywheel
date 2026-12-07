@@ -47,7 +47,7 @@ func TestSettingsAPI_DeclaredValuesAndRoles(t *testing.T) {
 		t.Fatalf("GET = %d %s", code, body)
 	}
 	m := decodeMap(t, body)
-	assertKeys(t, "settings", m, "auto_cycle", "cycle_budget", "max_run_budget", "repos", "size_budgets")
+	assertKeys(t, "settings", m, "auto_cycle", "cycle_budget", "max_run_budget", "proposal_limit", "repos", "size_budgets")
 	repos := m["repos"].([]any)
 	if len(repos) != 2 {
 		t.Fatalf("repos = %v, want improve app + ingest_only example-org/docs", repos)

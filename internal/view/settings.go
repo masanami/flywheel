@@ -30,23 +30,31 @@ type SettingsAutoCycle struct {
 	Enabled bool `json:"enabled"`
 }
 
+// SettingsProposalLimit は計画の承認待ちに同時に並べる提案の数と、それが宣言に無く既定の値かどうか。
+type SettingsProposalLimit struct {
+	Count   int  `json:"count"`
+	Default bool `json:"default"`
+}
+
 // SettingsResponse は設定の API の成功の形。
 type SettingsResponse struct {
-	AutoCycle    SettingsAutoCycle    `json:"auto_cycle"`
-	CycleBudget  SettingsAmount       `json:"cycle_budget"`
-	MaxRunBudget SettingsAmount       `json:"max_run_budget"`
-	Repos        []SettingsRepo       `json:"repos"`
-	SizeBudgets  []SettingsSizeBudget `json:"size_budgets"`
+	AutoCycle     SettingsAutoCycle     `json:"auto_cycle"`
+	CycleBudget   SettingsAmount        `json:"cycle_budget"`
+	MaxRunBudget  SettingsAmount        `json:"max_run_budget"`
+	ProposalLimit SettingsProposalLimit `json:"proposal_limit"`
+	Repos         []SettingsRepo        `json:"repos"`
+	SizeBudgets   []SettingsSizeBudget  `json:"size_budgets"`
 }
 
 // FromSettings は core の設定を API の形へ写す（欄ごとに列挙して写す。空でも repos・size_budgets は `[]`）。
 func FromSettings(s core.WorkspaceSettings) SettingsResponse {
 	out := SettingsResponse{
-		AutoCycle:    SettingsAutoCycle{Default: s.AutoCycleDefault, Enabled: s.AutoCycle},
-		CycleBudget:  SettingsAmount{Default: s.CycleBudgetDefault, USD: s.CycleBudgetUSD},
-		MaxRunBudget: SettingsAmount{Default: s.MaxRunBudgetDefault, USD: s.MaxRunBudgetUSD},
-		Repos:        make([]SettingsRepo, 0, len(s.Repos)),
-		SizeBudgets:  make([]SettingsSizeBudget, 0, len(s.SizeBudgets)),
+		AutoCycle:     SettingsAutoCycle{Default: s.AutoCycleDefault, Enabled: s.AutoCycle},
+		ProposalLimit: SettingsProposalLimit{Count: s.ProposalLimit, Default: s.ProposalLimitDefault},
+		CycleBudget:   SettingsAmount{Default: s.CycleBudgetDefault, USD: s.CycleBudgetUSD},
+		MaxRunBudget:  SettingsAmount{Default: s.MaxRunBudgetDefault, USD: s.MaxRunBudgetUSD},
+		Repos:         make([]SettingsRepo, 0, len(s.Repos)),
+		SizeBudgets:   make([]SettingsSizeBudget, 0, len(s.SizeBudgets)),
 	}
 	for _, r := range s.Repos {
 		out.Repos = append(out.Repos, SettingsRepo{Name: r.Name, Role: string(r.Role)})

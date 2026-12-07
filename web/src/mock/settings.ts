@@ -11,6 +11,7 @@ const DEFAULTS: SettingsResponse = {
   auto_cycle: { default: true, enabled: true },
   cycle_budget: amount(300, true),
   max_run_budget: amount(200, true),
+  proposal_limit: { count: 5, default: true },
   repos: [],
   size_budgets: [
     { impl: amount(30, true), review: amount(25, true), size: "S" },
@@ -23,6 +24,7 @@ const ALPHA: SettingsResponse = {
   auto_cycle: { default: false, enabled: false },
   cycle_budget: amount(100, false),
   max_run_budget: amount(200, true),
+  proposal_limit: { count: 3, default: false },
   repos: [
     { name: "app", role: "improve" },
     { name: "tools", role: "improve" },

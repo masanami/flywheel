@@ -283,7 +283,7 @@ func autoTargetsForTest(t *testing.T, s *Store) (j1, j2, deleg, j5 []int64) {
 		if j1, _, err = selectJ1AutoTargets(context.Background(), tx); err != nil {
 			return err
 		}
-		if j2, _, err = selectJ2AutoTargets(context.Background(), tx); err != nil {
+		if j2, _, err = selectJ2AutoTargetsNoDecl(context.Background(), tx); err != nil {
 			return err
 		}
 		if deleg, _, err = selectDelegationTargets(context.Background(), tx); err != nil {

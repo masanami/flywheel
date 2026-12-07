@@ -40,6 +40,7 @@ const (
 	defaultFailureLimit       = 2
 	// defaultImproveThreshold は improve_threshold の既定（改修の提案を作る発生の件数のしきい値）。
 	defaultImproveThreshold = 10
+	// proposal_limit の既定は defaultProposalLimit（proposal.go）。
 	// defaultCyclePollIntervalSec は cycle_poll_interval_sec の既定（秒）。
 	defaultCyclePollIntervalSec = 30
 
@@ -115,6 +116,8 @@ type AgentDeclaration struct {
 	FailureLimit      int
 	// ImproveThreshold は improve_threshold（正の整数。既定 10）。
 	ImproveThreshold int
+	// ProposalLimit は proposal_limit（正の整数。計画の承認待ちに同時に並べる提案の数。既定 5）。
+	ProposalLimit int
 	// CyclePollIntervalSec は cycle_poll_interval_sec（1 以上の整数〔秒〕。既定 30）。
 	CyclePollIntervalSec int
 	// AutoCycle は auto_cycle（自動でサイクルを始めるか。既定は真）。
@@ -157,6 +160,7 @@ func defaultAgentDeclaration() *AgentDeclaration {
 		ReworkLimit:          defaultReworkLimit,
 		FailureLimit:         defaultFailureLimit,
 		ImproveThreshold:     defaultImproveThreshold,
+		ProposalLimit:        defaultProposalLimit,
 		CyclePollIntervalSec: defaultCyclePollIntervalSec,
 		AutoCycle:            true,
 		Supervisor:           true,
@@ -267,6 +271,7 @@ var agentTopLevelKeys = map[string]bool{
 	"version": true, "primary_engine": true, "position_file": true, "cycle_budget_usd": true,
 	"size_budgets_usd": true, "max_run_budget_usd": true, "judgment_budget_usd": true,
 	"timeout_sec": true, "max_parallel_runs": true, "rework_limit": true, "failure_limit": true, "improve_threshold": true,
+	"proposal_limit":          true,
 	"cycle_poll_interval_sec": true, "auto_cycle": true, "supervisor": true,
 	"memory_dir": true, "memory_write_limit": true,
 	"chat_approvable_operations": true,
@@ -391,6 +396,17 @@ func parseAgentDeclaration(data []byte) (*AgentDeclaration, error) {
 		decl.ImproveThreshold = i
 	} else {
 		decl.ImproveThreshold = defaultImproveThreshold
+		usedDefault = true
+	}
+
+	if v, ok := raw["proposal_limit"]; ok {
+		i, err := decodeIntLiteral(v)
+		if err != nil {
+			return nil, fmt.Errorf("proposal_limit: %w", err)
+		}
+		decl.ProposalLimit = i
+	} else {
+		decl.ProposalLimit = defaultProposalLimit
 		usedDefault = true
 	}
 
@@ -860,6 +876,9 @@ func (d *AgentDeclaration) validate() error {
 	}
 	if d.ImproveThreshold <= 0 {
 		return fmt.Errorf("%w: improve_threshold must be a positive integer, got %d", ErrConfigInvalid, d.ImproveThreshold)
+	}
+	if d.ProposalLimit <= 0 {
+		return fmt.Errorf("%w: proposal_limit must be a positive integer, got %d", ErrConfigInvalid, d.ProposalLimit)
 	}
 	if d.CyclePollIntervalSec <= 0 {
 		return fmt.Errorf("%w: cycle_poll_interval_sec must be a positive integer, got %d", ErrConfigInvalid, d.CyclePollIntervalSec)

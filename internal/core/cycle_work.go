@@ -34,7 +34,13 @@ type CycleWorkStages struct {
 type CycleWork struct {
 	Total  int
 	Stages CycleWorkStages
+	// IngestCheck は、自動の取り込みの確認のためだけに周を始めてよいか。上流を読まないと件数が分からないので、
+	// 段の件数と Total には数えない。
+	IngestCheck bool
 }
+
+// Idle は周を始める理由が無いかを返す。
+func (w *CycleWork) Idle() bool { return w.Total == 0 && !w.IngestCheck }
 
 // sum は段の件数の合計を返す。
 func (st CycleWorkStages) sum() int {
@@ -54,14 +60,26 @@ func (s *Store) CountCycleWork(ctx context.Context, agent *AgentDeclaration, con
 	if err != nil {
 		return nil, err
 	}
+	// 宣言が無い・読めないときは、自動の取り込みは数えない（読めないことは取り込みを呼ぶ側が示す）。
+	sources, err := LoadSourcesDeclaration(s.Workspace())
+	if err != nil {
+		sources = nil
+	}
 	var runTargets []int64
 	var contractRuns, blockedRuns, specDrafts, flowHolds int
+	var ingestCheck bool
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
 		ids, _, err := selectJ1AutoTargets(ctx, tx)
 		if err != nil {
 			return err
 		}
 		st.Classify = len(ids)
+
+		if sources != nil && !cycleScopeRestricted(ctx) {
+			if ingestCheck, err = autoIngestDue(ctx, tx, sources.Sources, s.currentTime()); err != nil {
+				return err
+			}
+		}
 
 		settle, err := selectRequirementSettleTargets(ctx, tx)
 		if err != nil {
@@ -105,7 +123,7 @@ func (s *Store) CountCycleWork(ctx context.Context, agent *AgentDeclaration, con
 			return err
 		}
 		st.Classify += len(splits)
-		plan, _, err := selectJ2AutoTargets(ctx, tx)
+		plan, _, err := selectJ2AutoTargets(ctx, tx, agent)
 		if err != nil {
 			return err
 		}
@@ -172,7 +190,7 @@ func (s *Store) CountCycleWork(ctx context.Context, agent *AgentDeclaration, con
 		}
 		st.Run = n + contractRuns + blockedRuns + len(reflects) + specDrafts + flowHolds
 	}
-	return &CycleWork{Total: st.sum(), Stages: st}, nil
+	return &CycleWork{Total: st.sum(), Stages: st, IngestCheck: ingestCheck}, nil
 }
 
 // CountCycleWorkInWorkspace は connectors.json をワークスペースから読んで CountCycleWork を呼ぶ
@@ -361,7 +379,7 @@ func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, con
 			return err
 		}
 		st.Classify += len(splits)
-		plan, _, err := selectJ2AutoTargets(ctx, tx)
+		plan, _, err := selectJ2AutoTargets(ctx, tx, agent)
 		if err != nil {
 			return err
 		}

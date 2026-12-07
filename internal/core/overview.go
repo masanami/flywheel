@@ -97,6 +97,8 @@ type Overview struct {
 	Waiting OverviewWaiting
 	// Sources は NeedsHumanChallenges の課題の ID ごとの出どころ（導出。ストアには持たない）。
 	Sources map[string]ChallengeSource
+	// Proposals は NeedsHumanChallenges のうち、計画の承認待ちの提案の課題の ID。
+	Proposals map[string]bool
 	// Cycle は課題の区分（Progress）の導出に要るサイクルの状況（GetOverviewFor が読む。nil は読んでいない）。CLI の --json には出さない。
 	Cycle *OverviewCycle
 }
@@ -489,6 +491,9 @@ func overviewTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration, now ti
 	}
 	result.OpenHolds = openHolds
 	if result.Sources, err = loadChallengeSources(ctx, tx, result.NeedsHumanChallenges); err != nil {
+		return nil, err
+	}
+	if result.Proposals, err = loadProposalMarks(ctx, tx, result.NeedsHumanChallenges); err != nil {
 		return nil, err
 	}
 
