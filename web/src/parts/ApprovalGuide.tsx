@@ -14,6 +14,7 @@ export function ApprovalGuide({
   className,
   openHoldIds,
   needsHold,
+  rejectOnScreen = false,
 }: {
   challengeId: string;
   actions: string[];
@@ -23,6 +24,8 @@ export function ApprovalGuide({
   openHoldIds?: string[];
   // 回答の相手の保留を --hold で指定するか（省略は openHoldIds が 2 つ以上のとき）。
   needsHold?: boolean;
+  // この画面に却下・差し戻しのボタンがあるか。あれば差し戻しのコマンドは出さない。
+  rejectOnScreen?: boolean;
 }) {
   const guides = guidesFor(
     challengeId,
@@ -30,7 +33,7 @@ export function ApprovalGuide({
     actions,
     openHoldIds,
     needsHold,
-  );
+  ).filter((g) => !(rejectOnScreen && g.id === "reject"));
   const conversation = showsConversationNote(actions);
   if (guides.length === 0 && !conversation) {
     return null;

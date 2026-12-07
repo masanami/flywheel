@@ -1268,9 +1268,15 @@ func (s *Store) ExecuteAnswer(ctx context.Context, req AnswerRequest, att Attest
 		// S3（Issue #39）: 未設定（保留の answer が無い）から値が入るので、
 		// before にそのキーを null で載せる（plan の plan_version・classify の
 		// priority・edit の urgency とそろえる）。
-		if chosenOption != nil && holdReasonValue == holdReasonContractStopped && holdTaskID.Valid {
-			if err := applyFailureAnswer(ctx, tc, holdTaskID.Int64, *chosenOption); err != nil {
+		if chosenOption != nil && holdTaskID.Valid {
+			stop, err := isDelegationStopHold(ctx, tc.tx, holdID)
+			if err != nil {
 				return err
+			}
+			if stop {
+				if err := applyFailureAnswer(ctx, tc, holdTaskID.Int64, *chosenOption); err != nil {
+					return err
+				}
 			}
 		}
 		tc.before["answer"] = nil
