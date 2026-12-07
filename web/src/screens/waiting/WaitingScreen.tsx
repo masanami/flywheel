@@ -45,6 +45,7 @@ import {
   WAITING_READ_ERROR,
   WAITING_TITLE,
   categoryOf,
+  rejectableOf,
 } from "./words.ts";
 
 // 通った承認・却下・回答の知らせ。承認では、承認の口が返したサイクルと main マージの結果も出す。
@@ -190,7 +191,7 @@ function WaitingItem({
             agentName={agentName}
             id={row.challengeId}
             proposal={category === "proposal"}
-            rejectable={category === "plan"}
+            rejectable={rejectableOf(row)}
             onStart={() => onDone(null)}
             onRejected={(title, cycle) =>
               onDone({ text: `「${title}」の計画を却下しました。`, cycle })
