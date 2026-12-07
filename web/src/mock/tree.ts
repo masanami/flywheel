@@ -38,6 +38,17 @@ const base = (
   ...p,
 });
 
+// 計画の承認の後のタスク（id を持つ）の状態。本物の core と同じく、表示の区分と食い違わない値にする
+// （承認の前のタスクは id も状態も null）。あなた待ちは、着手したタスクに問いが付いた形。
+const STATUS_OF_PHASE: Record<string, string> = {
+  running: "in_progress",
+  waiting: "in_progress",
+  next: "pending",
+  blocked: "pending",
+  done: "done",
+  cancelled: "cancelled",
+};
+
 const task = (
   key: string,
   title: string,
@@ -53,7 +64,7 @@ const task = (
   key,
   phase,
   progress: null,
-  status: null,
+  status: id === null ? null : (STATUS_OF_PHASE[phase] ?? null),
   title,
 });
 
@@ -156,7 +167,6 @@ export function alphaTree(): TreeResponse {
             title: "ビルドの高速化",
           },
         ],
-        next_human_actions: ["approve_completion"],
         tasks_done: 3,
         tasks_total: 8,
         uses_integration: false,
@@ -253,7 +263,7 @@ function doneTask(
 }
 
 export function alphaDetailExtras(id: string): Extras {
-  // C-7（完了確認待ち）は、反映先宛ての通したコンフリクトの解消を 1 件持つ（完了承認画面の区画の確認用）。
+  // C-7（完了確認待ち）は、反映先宛ての通したコンフリクトの解消を 1 件持つ（完了確認の区画の確認用）。
   if (id === "C-7") {
     return {
       // 完了の検証の判定と理由を持つタスク（完了確認の本文の確認用。どちらも「満たした」）。

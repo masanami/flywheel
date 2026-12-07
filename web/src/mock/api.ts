@@ -373,7 +373,7 @@ export function createMockApi(
       const hasApprovedRelease = m.operations.some(
         (o) => o.kind === "release" && o.state === "approved",
       );
-      // 完了承認画面の値は、本物と同じく要約と 1 回で返す（課題の詳細の偽の応答から、完了確認待ちのときだけ引く）。
+      // 完了確認の値は、本物と同じく要約と 1 回で返す（課題の詳細の偽の応答から、完了確認待ちのときだけ引く）。
       const show = kind === "completion" ? showOf(name, id, m) : null;
       const tasks = (show?.tasks ?? []).flatMap((t) => {
         const node = show?.tree.tasks.find((n) => n.id === t.id);

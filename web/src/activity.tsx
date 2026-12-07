@@ -1,5 +1,6 @@
 import type { TASK_ACTIVITY_CODES, TaskActivity } from "./api/types.gen.ts";
 import { label } from "./labels.ts";
+import { shortTime } from "./when.ts";
 
 // 「いま実際に動いているか」の表示。進捗（着手済み・検証待ちなど）とは別の軸で、区分は core が導いた値をそのまま出す。
 // 「実行中」の文言・緑の表示・動きのある印は、実際に動いている区分（ai_working・machine_processing）だけに使う。
@@ -31,18 +32,11 @@ export function isLive(a: TaskActivity | null | undefined): boolean {
   return a != null && LIVE_ACTIVITIES.includes(a.kind);
 }
 
-function hhmm(iso: string): string | null {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return null;
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-
 // 「最終確認 HH:MM」。確認した時刻が無ければ null。
 export function confirmedText(a: TaskActivity): string | null {
-  if (a.confirmed_at === null) return null;
-  const t = hhmm(a.confirmed_at);
-  return t === null ? null : `最終確認 ${t}`;
+  if (a.confirmed_at === null || Number.isNaN(Date.parse(a.confirmed_at)))
+    return null;
+  return `最終確認 ${shortTime(a.confirmed_at, { clock: true })}`;
 }
 
 export function ActivityBadge({

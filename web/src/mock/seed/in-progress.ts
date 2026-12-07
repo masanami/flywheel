@@ -73,7 +73,7 @@ export function alphaInProgress(): MockChallenge[] {
         discrepancy: ["upstream_updated", "upstream_commented"],
       },
     }),
-    mk("C-11", "決済画面の改修", "verifying", {
+    mk("C-11", "決済画面の改修", "in_progress", {
       priority: "P2",
       headline: "決済画面を新しいビルド基盤でビルドし直す",
       flags: {
@@ -174,7 +174,7 @@ export function alphaInProgress(): MockChallenge[] {
       // タスクの詳細の実行の記録（#810）。T-43 は委譲が 2 件（古い方は失敗・新しい方は実行中）、T-42 は別のタスクの実行。
       runs: [
         run("R-11", "C-28", { started_at: iso(20) }),
-        // 経緯の実行の行（#809）。判断点の実行と、タスクに付いた失敗の実行。
+        // 実行の記録（#809）。判断点の実行と、タスクに付いた失敗の実行。
         run("R-14", "C-28", {
           kind: "judgment",
           judgment: "J2",
@@ -203,7 +203,7 @@ export function alphaInProgress(): MockChallenge[] {
           started_at: iso(30),
           cost_usd: 1.25,
         }),
-        // 変化の無かった状態確認（#1482）。印付きの連続した 3 件は、経緯で 1 件に束ねる。
+        // 変化の無かった状態確認（#1482）。印付きの連続した 3 件は、委譲ごとの束（observation_groups）で 1 件にまとめる。
         ...[0, 1, 2].map((i) =>
           run(`R-2${i}`, "C-28", {
             kind: "contract",
