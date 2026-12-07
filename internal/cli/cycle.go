@@ -252,14 +252,13 @@ func withRunningSides(outcomes []sideOutcome, running []core.CycleSide) []sideOu
 		outcomes = append(outcomes, sideOutcome{side: s, err: core.ErrLocked})
 	}
 	slices.SortStableFunc(outcomes, func(a, b sideOutcome) int {
-		switch {
-		case a.side == b.side:
+		if a.side == b.side {
 			return 0
-		case a.side == core.CycleSidePlan:
-			return -1
-		default:
-			return 1
 		}
+		if a.side == core.CycleSidePlan {
+			return -1
+		}
+		return 1
 	})
 	return outcomes
 }
