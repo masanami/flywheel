@@ -3,6 +3,7 @@ import { api } from "../api/client.ts";
 import { isNotAwaitingError } from "../api/error.ts";
 import type {
   ApprovalSummary,
+  CompletionBrief,
   ReleaseOnlyStart,
   ShowCardResponse,
 } from "../api/types.gen.ts";
@@ -23,10 +24,13 @@ import { useScreenData } from "../shell/useScreenData.ts";
 import { usd } from "../usd.ts";
 import { CompletionApproveControl } from "./CompletionApproveControl.tsx";
 import {
+  BRIEF_DETAILS_LABEL,
+  BRIEF_RECOMMEND_CHECK,
   HEAD_MOVED_TEXT,
   HEAD_UNREADABLE_TEXT,
   NOT_AWAITING_COMPLETION_TEXT,
   NO_MERGE_TEXT,
+  RECOMMEND_APPROVE,
   headMoved,
   prNumberOf,
   recommendationOf,
@@ -38,7 +42,8 @@ interface Loaded {
 }
 
 // 完了確認の本文と承認・差し戻しの操作。あなた待ちの行と課題の詳細の頭が同じ部品を使う。
-// 値は、いまの API（課題の詳細・承認の要約）にあるものだけ。承認の要約は GitHub を読むので、開いたときだけ読む
+// 値は、いまの API（課題の詳細・承認の要約）にあるものだけ。完了の検証が書いた本文（completion_brief）があれば先頭に出し、
+// 規則で組み立てる本文は「詳しく」に畳む。無ければ規則の本文と推奨を出す。承認の要約は GitHub を読むので、開いたときだけ読む
 // （この部品は、開いた行・詳細の頭だけが描画する）。値の無い項目は出さない。
 export interface ApprovedResult {
   // 差し戻したときだけ持つ。runningReleases は実行中で止められなかった main マージの ID。
@@ -74,6 +79,24 @@ export function ApprovedNote({ result }: { result: ApprovedResult }) {
       <CycleStartLine reason={result.cycle} />
       <ReleaseOnlyLine release={result.releaseOnly} />
     </div>
+  );
+}
+
+// 完了の検証が書いた本文。外から来た文を元に書くので、文字のまま出す（リンクや見出しとして描かない）。
+function BriefView({ brief }: { brief: CompletionBrief }) {
+  return (
+    <section aria-label="完了確認の本文" data-testid="completion-brief">
+      <h4>何を変えたか</h4>
+      <p className="card-detail-multiline">{brief.changes}</p>
+      <h4>何をどう確かめたか</h4>
+      <p className="card-detail-multiline">{brief.verification}</p>
+      {brief.remaining !== null && (
+        <>
+          <h4>残した点・確かめられなかった点</h4>
+          <p className="card-detail-multiline">{brief.remaining}</p>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -124,11 +147,9 @@ export function CompletionApproval({
   const verified = show.tasks.filter((t) => t.verification !== null);
   const spent = approval.tasks.reduce((n, t) => n + t.spent_usd, 0);
   const limit = show.budget.limit_usd;
-  return (
-    <div className="completion-approval" data-testid="completion-approval">
-      {headMoved(show.approvals, approval) && (
-        <p data-testid="completion-head-moved">{HEAD_MOVED_TEXT}</p>
-      )}
+  const brief = approval.completion_brief;
+  const ruleBody = (
+    <>
       {headline !== "" && <p data-testid="completion-headline">{headline}</p>}
       {approval.pairs.length > 0 && (
         <section aria-label="期待する結果" data-testid="completion-expected">
@@ -156,10 +177,39 @@ export function CompletionApproval({
           showNote
         />
       )}
-      <section aria-label="推奨" data-testid="completion-recommendation">
-        <h4>推奨</h4>
-        <p>{recommendationOf(show.tasks)}</p>
-      </section>
+    </>
+  );
+  return (
+    <div className="completion-approval" data-testid="completion-approval">
+      {headMoved(show.approvals, approval) && (
+        <p data-testid="completion-head-moved">{HEAD_MOVED_TEXT}</p>
+      )}
+      {brief ? (
+        <>
+          <BriefView brief={brief} />
+          <section aria-label="推奨" data-testid="completion-recommendation">
+            <h4>推奨</h4>
+            <p>
+              <b>
+                {brief.recommendation === "approve"
+                  ? RECOMMEND_APPROVE
+                  : BRIEF_RECOMMEND_CHECK}
+              </b>
+            </p>
+            <p className="card-detail-multiline">
+              {brief.recommendation_reason}
+            </p>
+          </section>
+        </>
+      ) : (
+        <>
+          {ruleBody}
+          <section aria-label="推奨" data-testid="completion-recommendation">
+            <h4>推奨</h4>
+            <p>{recommendationOf(show.tasks)}</p>
+          </section>
+        </>
+      )}
       <section aria-label="承認の対象" data-testid="completion-targets">
         <h4>承認の対象</h4>
         {approval.releases.length === 0 ? (
@@ -235,6 +285,12 @@ export function CompletionApproval({
           使った額 {usd(spent)} USD
           {limit !== null ? ` / 上限 ${usd(limit)} USD` : ""}
         </p>
+      )}
+      {brief && (
+        <details data-testid="completion-details">
+          <summary>{BRIEF_DETAILS_LABEL}</summary>
+          {ruleBody}
+        </details>
       )}
       <CompletionApproveControl
         approval={approval}

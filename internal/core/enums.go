@@ -391,6 +391,10 @@ const ActivityActionIntegrationRef = "integration_ref_set"
 // 検証した中身の識別を持つ。
 const ActivityActionTaskVerify = "task_verify"
 
+// ActivityActionCompletionBriefDiscarded は作業ログ（entity=challenge）の action。完了の検証が「満たした」で完了確認待ちへ進めたが、
+// 完了確認の本文が使えず捨てた記録（after の reason は訳）。判定はそのまま採る。
+const ActivityActionCompletionBriefDiscarded = "completion_brief_discarded"
+
 // ActivityActionConflictFixPassed は作業ログ（entity=task または entity=operation）の action。コンフリクトの解消の確かめが「満たした」とした
 // ときに残す。before は {"ref": 通す前の中身}、after は {"ref", "files", "run_id"}。
 const ActivityActionConflictFixPassed = "conflict_fix_passed"

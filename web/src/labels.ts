@@ -579,6 +579,7 @@ export const HISTORY_ACTION_LABELS: Record<string, string> = {
   "task_addition:add_tasks": "計画の後にタスクを足した",
   "task_addition:state": "タスクを足す依頼の状態が変わった",
   spec_draft_cleanup_failed: "仕様の下書きを消せなかった",
+  completion_brief_discarded: "完了確認の本文を使えず、捨てた",
 };
 
 // 委譲を起動しない（着手しなかった）理由（not_started[].reason）の文言。一部だけの表で、持つのは仕様の下書きの理由だけ

@@ -435,6 +435,10 @@ export function createMockApi(
             title: t.title,
           })),
           uses_integration: show?.challenge.uses_integration ?? null,
+          completion_brief:
+            kind === "completion" && !m.completionDirect
+              ? (m.completionBrief ?? null)
+              : null,
           conditions_after_release:
             kind === "completion" ? m.conditionsAfterRelease : [],
           conditions_after_release_heading: hasApprovedRelease

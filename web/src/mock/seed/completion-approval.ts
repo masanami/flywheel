@@ -74,6 +74,15 @@ export function alphaCompletionApproval(): MockChallenge[] {
       {
         priority: "P1",
         headline: "窓口を 1 つにまとめ、古いフォームを消す",
+        completionBrief: {
+          changes: "問い合わせの窓口を 1 つにまとめ、古いフォームを消した。",
+          verification:
+            "新しい窓口から送れることを確かめた。[手順](https://example.com/steps) は文字のまま出る。",
+          remaining: "# 古い通知先の削除は確かめていない。",
+          recommendation: "check",
+          recommendation_reason:
+            "古い通知先を誰も使っていないか確かめてほしい。",
+        },
         // 承認の後に PR の先頭が動いて検証中へ戻り、もう一度完了確認に出た（遷移 T18）。置き換えられた前の完了確認が残る。
         approvals: [
           {
