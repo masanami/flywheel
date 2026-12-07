@@ -39,7 +39,7 @@ func TestTask_S3dKeysShape_927(t *testing.T) {
 	})
 	for _, want := range []string{
 		`"artifacts":[{"kind":"pr","ref":"https://example.com/1","role":"integration","state":"open"}]`,
-		`"delegate":{"definition":null,"flow":null,"requested_kind":"review","run_id":"R-1","state":"waiting","steps":[],"summary":"要約"}`,
+		`"delegate":{"definition":null,"flow":null,"graph":null,"requested_kind":"review","run_id":"R-1","state":"waiting","steps":[],"summary":"要約"}`,
 		`"facts":{"self_review":"done"}`,
 		`"landing":"sent"`,
 		`"verification":{"at":"2026-11-21T00:00:00Z","reason":"理由","verdict":"met"}`,
@@ -93,7 +93,7 @@ func TestTaskDelegate_StepsShape_1229(t *testing.T) {
 		AI: true, Attempt: 1, CostUnknown: true, CostUSD: &cost, Kind: "llm", ModelsUsed: []string{"a", "b"}, Outcome: &outcome,
 		StartedAt: "2026-11-01T00:00:00Z", State: "finished", Step: "implement",
 	}}})
-	want := `{"definition":null,"flow":null,"requested_kind":null,"run_id":"","state":"","steps":[{"ai":true,"attempt":1,"cost_unknown":true,"cost_usd":1.9429,"effort":null,"ended_at":null,"findings_count":null,"kind":"llm","model":null,"models_used":["a","b"],"outcome":"pass","started_at":"2026-11-01T00:00:00Z","state":"finished","step":"implement"}],"summary":""}`
+	want := `{"definition":null,"flow":null,"graph":null,"requested_kind":null,"run_id":"","state":"","steps":[{"ai":true,"attempt":1,"cost_unknown":true,"cost_usd":1.9429,"effort":null,"ended_at":null,"findings_count":null,"kind":"llm","model":null,"models_used":["a","b"],"outcome":"pass","started_at":"2026-11-01T00:00:00Z","state":"finished","step":"implement"}],"summary":""}`
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
