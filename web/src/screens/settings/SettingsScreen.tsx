@@ -15,6 +15,7 @@ import {
   IMPL_LABEL,
   MAX_RUN_BUDGET_LABEL,
   NO_REPOS_TEXT,
+  PROPOSAL_HEADING,
   REPOS_HEADING,
   REPOS_HELP,
   REPO_ROLE_LABELS,
@@ -25,6 +26,7 @@ import {
   SETTINGS_TITLE,
   SIZE_BUDGET_HEADING,
   SIZE_LABELS,
+  proposalLimitText,
 } from "./words.ts";
 
 function Default({ on }: { on: boolean }) {
@@ -148,6 +150,13 @@ export function SettingsScreen({
                 </p>
               }
             />
+          </section>
+          <section className="settings-sec" aria-labelledby="settings-proposal">
+            <h3 id="settings-proposal">{PROPOSAL_HEADING}</h3>
+            <p data-testid="settings-proposal-limit">
+              {proposalLimitText(result.data.proposal_limit.count)}{" "}
+              <Default on={result.data.proposal_limit.default} />
+            </p>
           </section>
         </>
       ) : null}

@@ -78,6 +78,79 @@ test("#1558: 承認の後に先頭が動いてやり直した課題が、もう�
   await expect(page.getByTestId("completion-head-moved")).toHaveCount(0);
 });
 
+// ---- #1576: 完了の検証が書いた本文と推奨 ----
+
+test("#1576: 本文のある完了確認は、本文 → 推奨（理由つき）→ 承認の対象の順に出て、規則の本文は畳まれ、「承認」の 1 回で承認できる", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/challenges/C-29");
+  const w = page.getByTestId("detail-waiting");
+  const body = w.getByTestId("completion-approval");
+  await expect(body.getByTestId("completion-brief")).toContainText(
+    "問い合わせの窓口を 1 つにまとめ",
+  );
+  await expect(body.getByTestId("completion-recommendation")).toContainText(
+    "古い通知先を誰も使っていないか",
+  );
+  const ids = await body
+    .locator(
+      '[data-testid="completion-brief"], [data-testid="completion-recommendation"], [data-testid="completion-targets"]',
+    )
+    .evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")));
+  expect(ids).toEqual([
+    "completion-brief",
+    "completion-recommendation",
+    "completion-targets",
+  ]);
+  await expect(body.getByTestId("completion-headline")).toBeHidden();
+  await body.getByText("詳しく").click();
+  await expect(body.getByTestId("completion-headline")).toBeVisible();
+  // 本文は文字のまま（リンクにしない）。
+  await expect(body.getByTestId("completion-brief")).toContainText(
+    "[手順](https://example.com/steps)",
+  );
+  await expect(
+    body.getByTestId("completion-brief").getByRole("link"),
+  ).toHaveCount(0);
+  await w.getByRole("button", { name: "承認", exact: true }).click();
+  await expect(w.getByRole("status")).toContainText("完了確認を記録しました");
+});
+
+test("#1576: あなた待ちの行を開くと本文と推奨が出て、行の「承認」の 1 回で承認できる", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/waiting");
+  const row = rowOf(page, "問い合わせ窓口の一本化と旧フォームの撤去");
+  await row.getByTestId("completion-toggle").click();
+  const body = row.getByTestId("completion-approval");
+  await expect(body.getByTestId("completion-brief")).toContainText(
+    "問い合わせの窓口を 1 つにまとめ",
+  );
+  await expect(body.getByTestId("completion-recommendation")).toContainText(
+    "確かめてから",
+  );
+  await row.getByRole("button", { name: "承認", exact: true }).click();
+  await expect(
+    page.getByTestId("waiting-screen").getByRole("status"),
+  ).toContainText("完了確認を記録しました");
+});
+
+test("#1576: 本文の無い完了確認は、規則の本文と推奨が畳まれずに出る", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/challenges/C-7");
+  const body = page
+    .getByTestId("detail-waiting")
+    .getByTestId("completion-approval");
+  await expect(body.getByTestId("completion-headline")).toBeVisible();
+  await expect(body.getByTestId("completion-verification")).toBeVisible();
+  await expect(body.getByTestId("completion-recommendation")).toContainText(
+    "承認",
+  );
+  await expect(body.getByTestId("completion-brief")).toHaveCount(0);
+  await expect(body.getByTestId("completion-details")).toHaveCount(0);
+});
+
 test("AC-34 #930・AC-180 #995: 課題の詳細の頭で承認すると、承認を記録した旨と、サイクルを始めた 1 行が出る", async ({
   page,
 }) => {

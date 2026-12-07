@@ -135,12 +135,13 @@ export function Waiting({
   reload: () => void;
 }) {
   const id = show.challenge.id;
-  // 計画の承認待ちのうち Issue から取り込んだものは「提案」で、同じ操作を「採用」の語で出す（「あなた待ち」の行と同じ決め方）。
+  // 計画の承認待ちのうち提案（状況の応答の proposal）は、同じ操作を「採用」の語で出す（「あなた待ち」の行と同じ決め方）。
   const entry = live.needsHuman?.workspaces
     .find((w) => w.name === agentName)
     ?.needs_human.challenges.find((c) => c.id === id);
   const proposal =
-    categoryOf({ kind: "plan_approval", source: entry?.source }) === "proposal";
+    categoryOf({ kind: "plan_approval", proposal: entry?.proposal }) ===
+    "proposal";
   // 提案かどうかが分からない間は、却下を出さない。
   const rejectable = entry !== undefined && !proposal;
   // 却下した結果は、却下の後に計画の承認の項目が外れても残す。

@@ -160,6 +160,53 @@ func TestExecutePass_FromUIAndRelayed(t *testing.T) {
 	}
 }
 
+// 改修の提案も「提案」なので、画面の「見送り」が通る。
+func TestExecutePass_AcceptsAnImprovementProposal(t *testing.T) {
+	t.Parallel()
+	s := newStoreForTest(t)
+	fixedActor(t, "alice")
+	c := createAndAdvance(t, s, StatusAwaitingPlanApproval)
+	insertPlanRowForTest(t, s, c.ID, 1, "x")
+	if err := s.mutateAs(context.Background(), "alice", ChannelCLI, VerificationNone, func(tx *sql.Tx, _ *activityRecorder) error {
+		_, err := tx.ExecContext(context.Background(), `UPDATE challenge SET origin = ? WHERE id = ?`,
+			string(ChallengeOriginImprovement), mustChallengeInternalID(t, c.ID))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, _, err := passForTest(s, c.ID, c.Version, "", uiAttestationForTest(t, c.ID))
+	if err != nil {
+		t.Fatalf("ExecutePass: %v", err)
+	}
+	if got.Status != StatusClassified || got.Priority == nil || *got.Priority != PriorityP4 {
+		t.Errorf("challenge = %+v, want classified P4", got)
+	}
+}
+
+// 対話の欄の依頼は提案ではないので、Issue が結び付いていても見送れない。
+func TestExecutePass_RefusesAChallengeAskedInChat(t *testing.T) {
+	t.Parallel()
+	s := newStoreForTest(t)
+	fixedActor(t, "alice")
+	ctx := context.Background()
+	c := newProposalForTest(t, s, "")
+	chat := newChatFix(t, s)
+	if err := s.mutateAs(ctx, "alice", ChannelCLI, VerificationNone, func(tx *sql.Tx, rec *activityRecorder) error {
+		mark, err := resolveChatMark(ctx, tx, chat.sessionMark().Session)
+		if err != nil {
+			return err
+		}
+		return linkChatChallenge(ctx, tx, mark, mustChallengeInternalID(t, c.ID), chatLinkIngest, formatTimestamp(rec.at))
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.PreparePass(ctx, c.ID); !errors.Is(err, ErrValidation) {
+		t.Fatalf("PreparePass() error = %v, want ErrValidation", err)
+	}
+}
+
 func TestExecutePass_RefusesWithoutWriting(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
@@ -225,7 +272,7 @@ func TestExecutePass_PassedChallengeIsNotPlannedAgain_AndReasonStaysOutOfRejecti
 	if _, _, err := passForTest(s, c.ID, c.Version, "要らない", uiAttestationForTest(t, c.ID)); err != nil {
 		t.Fatal(err)
 	}
-	if ids, _ := readTargets(t, s, selectJ2AutoTargets); len(ids) != 0 {
+	if ids, _ := readTargets(t, s, selectJ2AutoTargetsNoDecl); len(ids) != 0 {
 		t.Errorf("J2 targets = %v, want none", ids)
 	}
 	if err := s.db.Read(context.Background(), func(tx *sql.Tx) error {
@@ -238,7 +285,7 @@ func TestExecutePass_PassedChallengeIsNotPlannedAgain_AndReasonStaysOutOfRejecti
 		t.Fatal(err)
 	}
 	setPriorityForTest(t, s, c.ID, "P3")
-	if ids, _ := readTargets(t, s, selectJ2AutoTargets); len(ids) != 1 || ids[0] != cid {
+	if ids, _ := readTargets(t, s, selectJ2AutoTargetsNoDecl); len(ids) != 1 || ids[0] != cid {
 		t.Errorf("after raising: J2 targets = %v, want [%d]", ids, cid)
 	}
 }

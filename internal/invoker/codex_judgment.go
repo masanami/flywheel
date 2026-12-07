@@ -72,7 +72,7 @@ func (l *Launcher) invokeCodexJudgment(ctx context.Context, in core.JudgmentLaun
 	enc := json.NewEncoder(log)
 	result, runErr := c.Run(runCtx, codex.RunOptions{
 		ThreadParams: codex.ReadOnlyThreadParams(workDir),
-		ResumeID:     resume, Prompt: string(prompt), Schema: codexJudgmentSchema(in), Prices: prices, BudgetUSD: in.MaxBudgetUSD, PreviousUsage: previous,
+		ResumeID:     resume, Prompt: string(prompt), Schema: json.RawMessage(relaxAdvisorySchema(codexJudgmentSchema(in))), Prices: prices, BudgetUSD: in.MaxBudgetUSD, PreviousUsage: previous,
 		OnThread: func(t codex.ThreadResponse) error {
 			if in.OnProviderSession != nil {
 				return in.OnProviderSession(t.Thread.ID)

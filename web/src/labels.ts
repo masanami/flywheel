@@ -462,6 +462,8 @@ export const HISTORY_ACTION_LABELS: Record<string, string> = {
   complete_direct: "オーケストレーターが直接行った作業を、完了として記録した",
   reopen_for_release: "main マージをやり直すため、完了から戻した",
   ingest_create: "取り込み元から課題を作った",
+  ingest_auto: "AI が Issue を選んで取り込んだ",
+  plan_direct: "指定を受けて提案の計画を作った",
   ingest_update: "取り込み元の変更を取り込んだ",
   bind: "取り込み元と対応付けた",
   unbind: "取り込み元との対応を外した",
@@ -480,6 +482,7 @@ export const HISTORY_ACTION_LABELS: Record<string, string> = {
   "task_addition:add_tasks": "計画の後にタスクを足した",
   "task_addition:state": "タスクを足す依頼の状態が変わった",
   spec_draft_cleanup_failed: "仕様の下書きを消せなかった",
+  completion_brief_discarded: "完了確認の本文を使えず、捨てた",
 };
 
 // 委譲を起動しない（着手しなかった）理由（not_started[].reason）の文言。一部だけの表で、持つのは仕様の下書きの理由だけ

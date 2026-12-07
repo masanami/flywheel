@@ -51,4 +51,8 @@ export const AUTO_CYCLE_LABELS = {
   off: "始めない（手で「サイクルを回す」を押したときだけ）",
 } as const;
 
+export const PROPOSAL_HEADING = "あなた待ちに並べる提案の数";
+export const proposalLimitText = (count: number): string =>
+  `同時に ${count} 件まで（超える分は分類までして待たせます）`;
+
 export const DEFAULT_MARK = "既定";

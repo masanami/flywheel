@@ -181,7 +181,7 @@ func TestContractRun_ExcludesTheChallengeFromJudgmentAutoTargets(t *testing.T) {
 		sel    sel
 	}{
 		{"J1", StatusUnclassified, selectJ1AutoTargets},
-		{"J2", StatusClassified, selectJ2AutoTargets},
+		{"J2", StatusClassified, selectJ2AutoTargetsNoDecl},
 		{"J5", StatusVerifying, selectJ5AutoTargets},
 	}
 	for _, c := range cases {

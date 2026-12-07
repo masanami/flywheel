@@ -161,6 +161,7 @@ export interface Challenge {
   headline: string | null;
   id: string;
   priority: string | null;
+  proposal?: boolean;
   reporter: string;
   source?: string;
   stalled?: boolean;
@@ -1035,6 +1036,7 @@ export interface ApprovalSummaryResponse {
 export interface ApprovalSummary {
   added_tasks: AddedTask[];
   challenge_id: string;
+  completion_brief: CompletionBrief | null;
   conditions_after_release: string[];
   conditions_after_release_heading: string;
   conflict_fixes: PassedConflictFix[];
@@ -1065,6 +1067,14 @@ export interface AddedTask {
   origin: string;
   task_id: string;
   title: string;
+}
+
+export interface CompletionBrief {
+  changes: string;
+  recommendation: string;
+  recommendation_reason: string;
+  remaining: string | null;
+  verification: string;
 }
 
 export interface ApprovalOtherOperation {
@@ -1208,6 +1218,7 @@ export interface SettingsResponse {
   auto_cycle: SettingsAutoCycle;
   cycle_budget: SettingsAmount;
   max_run_budget: SettingsAmount;
+  proposal_limit: SettingsProposalLimit;
   repos: SettingsRepo[];
   size_budgets: SettingsSizeBudget[];
   version: string;
@@ -1221,6 +1232,11 @@ export interface SettingsAutoCycle {
 export interface SettingsAmount {
   default: boolean;
   usd: number;
+}
+
+export interface SettingsProposalLimit {
+  count: number;
+  default: boolean;
 }
 
 export interface SettingsRepo {

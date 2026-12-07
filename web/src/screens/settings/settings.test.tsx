@@ -17,6 +17,7 @@ const settings = (p: Partial<SettingsResponse> = {}): SettingsResponse => ({
   auto_cycle: { default: false, enabled: true },
   cycle_budget: amount(100),
   max_run_budget: amount(60, true),
+  proposal_limit: { count: 3, default: false },
   repos: [
     { name: "app", role: "improve" },
     { name: "example-org/docs", role: "ingest_only" },
@@ -115,6 +116,13 @@ it("自動でサイクルを始めるかが出る（宣言に無ければ既定�
   await open(settings({ auto_cycle: { default: true, enabled: false } }));
   const line = await screen.findByTestId("settings-auto-cycle");
   expect(line.textContent).toContain("始めない");
+  expect(within(line).getByTestId("settings-default")).toBeInTheDocument();
+});
+
+it("あなた待ちに並べる提案の数の上限が出る（宣言に無ければ既定の印つき）", async () => {
+  await open(settings({ proposal_limit: { count: 5, default: true } }));
+  const line = await screen.findByTestId("settings-proposal-limit");
+  expect(line.textContent).toContain("同時に 5 件まで");
   expect(within(line).getByTestId("settings-default")).toBeInTheDocument();
 });
 

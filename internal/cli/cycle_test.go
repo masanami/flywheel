@@ -42,6 +42,7 @@ const cycleFullAgentJSON = `{
   "rework_limit": 3,
   "failure_limit": 2,
   "improve_threshold": 10,
+  "proposal_limit": 5,
   "cycle_poll_interval_sec": 30,
   "auto_cycle": true,
   "supervisor": true,

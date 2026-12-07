@@ -42,7 +42,9 @@ type Challenge struct {
 	Headline     *string `json:"headline"`
 	ID           string  `json:"id"`
 	Priority     *string `json:"priority"`
-	Reporter     string  `json:"reporter"`
+	// Proposal は横断の待ちの行だけが持つ「提案か」（core の判定。ほかの口では省く）。
+	Proposal bool   `json:"proposal,omitempty"`
+	Reporter string `json:"reporter"`
 	// Source は横断の待ち（status.needs_human.challenges）の行だけが持つ出どころ（core の ChallengeSource。ほかの口では省く）。
 	Source string `json:"source,omitempty"`
 	// Stalled・WaitStartedAt は横断の待ち（status.needs_human.challenges）の行だけが持つ（停滞中か・待ち始めた時刻。ほかの口では省く）。

@@ -232,7 +232,7 @@ func TestAutoExclusion_OtherStagesReportTheExcludedChallenges(t *testing.T) {
 		want NotStartedReason
 	}{
 		{"classify", selectJ1AutoTargets, unclassified.ID, NotStartedUpstreamClosed},
-		{"plan", selectJ2AutoTargets, classified.ID, NotStartedUpstreamMissing},
+		{"plan", selectJ2AutoTargetsNoDecl, classified.ID, NotStartedUpstreamMissing},
 		{"run", selectDelegationTargets, inProgress, NotStartedOutOfPolicy},
 	} {
 		var ids []int64

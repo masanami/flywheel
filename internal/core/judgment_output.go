@@ -213,6 +213,9 @@ func AllJudgmentOutputClosedValues() []string {
 	for _, v := range J5ConditionStatusValues {
 		vals = append(vals, string(v))
 	}
+	for _, v := range CompletionRecommendationValues {
+		vals = append(vals, string(v))
+	}
 	for _, v := range OccurrenceCauseValues {
 		vals = append(vals, string(v))
 	}

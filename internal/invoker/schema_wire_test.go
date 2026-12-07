@@ -2,6 +2,7 @@ package invoker
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 
 	"github.com/masanami/flywheel/internal/core"
@@ -61,4 +62,25 @@ func TestBuildArgs_JSONSchemaHasNoTopLevelComposition(t *testing.T) {
 	}
 	check("judgment", buildArgs(core.JudgmentLaunchInput{SessionID: "s", OutputSchema: schema, MaxBudgetUSD: 1}))
 	check("delegate", buildDelegateArgs(core.DelegateLaunchInput{SessionID: "s", OutputSchema: schema, MaxBudgetUSD: 1}))
+}
+
+// #1576: 印の付いた欄は、プロバイダへ渡す型で値の制約を持たない（任意の欄の不備で出力の全体を拒まない）。
+func TestRelaxAdvisorySchema_StripsOnlyTheValueConstraintsOfMarkedProperties(t *testing.T) {
+	t.Parallel()
+	in := []byte(`{"type":"object","required":["verdict"],"additionalProperties":false,"properties":{
+		"verdict":{"type":"string","enum":["a"]},
+		"brief":{"type":["object","null"],"x-flywheel-advisory":true,"required":["t"],"additionalProperties":false,
+			"properties":{"t":{"type":"string","maxLength":1,"enum":["x"],"description":"d"}}}}}`)
+	var got, want any
+	if err := json.Unmarshal([]byte(claudeWireSchema(in)), &got); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(`{"type":"object","required":["verdict"],"additionalProperties":false,"properties":{
+		"verdict":{"type":"string","enum":["a"]},
+		"brief":{"type":["object","null"],"additionalProperties":false,"properties":{"t":{"type":"string","description":"d"}}}}}`), &want); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("wire = %v, want %v", got, want)
+	}
 }

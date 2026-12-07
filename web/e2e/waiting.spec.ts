@@ -587,3 +587,48 @@ test("#1575: 課題の詳細の頭からも、理由を書いて「見送り」�
     "を見送りました。",
   );
 });
+
+test("#1578: 「提案」の区分は出どころではなく応答の proposal で決まり、改修の提案も提案に出る", async ({
+  page,
+}) => {
+  await page.goto(url);
+  const rows = page.getByTestId("waiting-rows");
+  await expect(rows.locator(":scope > li")).toHaveCount(9);
+  await page.evaluate(async () => {
+    const path = "/src/api/client.ts";
+    const { api } = (await import(path)) as { api: ApiClient };
+    const response = await api.needsHuman();
+    const alpha = response.workspaces.find((w) => w.name === "alpha");
+    const plan = alpha?.needs_human.challenges.find(
+      (c) => c.status === "awaiting_plan_approval" && c.proposal,
+    );
+    if (!alpha || !plan) throw new Error("提案の種がありません");
+    alpha.needs_human.challenges.push(
+      {
+        ...plan,
+        id: "C-120",
+        title: "改修の提案の計画",
+        source: "improvement",
+        proposal: true,
+      },
+      {
+        ...plan,
+        id: "C-121",
+        title: "対話で頼んで取り込んだ計画",
+        source: "issue",
+        proposal: undefined,
+      },
+    );
+    api.needsHuman = async () => response;
+  });
+  await page.clock.fastForward(60_000);
+  await expect(rows.locator(":scope > li")).toHaveCount(11);
+  const row = (title: string) =>
+    rows.locator(":scope > li").filter({ hasText: title });
+  await expect(row("改修の提案の計画").locator(".waiting-kind")).toHaveText(
+    "提案",
+  );
+  await expect(
+    row("対話で頼んで取り込んだ計画").locator(".waiting-kind"),
+  ).toHaveText("計画の承認");
+});

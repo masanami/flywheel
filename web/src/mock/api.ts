@@ -436,6 +436,10 @@ export function createMockApi(
             title: t.title,
           })),
           uses_integration: show?.challenge.uses_integration ?? null,
+          completion_brief:
+            kind === "completion" && !m.completionDirect
+              ? (m.completionBrief ?? null)
+              : null,
           conditions_after_release:
             kind === "completion" ? m.conditionsAfterRelease : [],
           conditions_after_release_heading: hasApprovedRelease
@@ -595,13 +599,13 @@ export function createMockApi(
         withdrawn_releases: [],
       };
     },
-    // 提案（出どころが Issue の計画の承認待ち）だけを見送れる。分類済へ戻して P4 にする。サイクルは始めない。
+    // 提案（出どころが Issue・改修の提案の計画の承認待ち）だけを見送れる。分類済へ戻して P4 にする。サイクルは始めない。
     async pass(name, id, version, reason): Promise<PassResponse> {
       await wait();
       const m = itemOf(name, id);
       if (m.c.status !== "awaiting_plan_approval")
         throw new ApiError("invalid_transition", "承認待ちではない", 409);
-      if (m.c.source !== "issue")
+      if (m.c.source !== "issue" && m.c.source !== "improvement")
         throw new ApiError("validation_failed", "提案ではありません", 400);
       if (m.c.version !== version)
         throw new ApiError("conflict", "版が違う", 409);

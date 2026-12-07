@@ -107,6 +107,22 @@ type SourceEntry struct {
 	// 別ファイルが握ってしまう）。
 	SelfAssignees []string          `json:"self_assignees"`
 	UrgencyLabels map[string]string `json:"urgency_labels"`
+	// AutoIngest・ExcludeLabels・WeeklyLimit は AI が自分で Issue を選んで取り込む道の宣言（docs/features/proposal.md）。
+	// 既定は無効。除くラベルと週あたりの件数は、手動の取り込みには効かない。
+	AutoIngest    bool     `json:"auto_ingest"`
+	ExcludeLabels []string `json:"exclude_labels"`
+	WeeklyLimit   *int     `json:"weekly_limit"`
+}
+
+// defaultWeeklyAutoIngest は weekly_limit の既定。
+const defaultWeeklyAutoIngest = 3
+
+// weeklyLimit は AI が 1 週間に取り込める件数の上限を返す。
+func (e SourceEntry) weeklyLimit() int {
+	if e.WeeklyLimit == nil {
+		return defaultWeeklyAutoIngest
+	}
+	return *e.WeeklyLimit
 }
 
 // Policy は e の実効の assignee_policy を返す（省略時は exclude-others。
@@ -141,6 +157,7 @@ var topLevelKeys = map[string]bool{"version": true, "sources": true}
 var sourceEntryKeys = map[string]bool{
 	"id": true, "type": true, "repos": true,
 	"assignee_policy": true, "self_assignees": true, "urgency_labels": true,
+	"auto_ingest": true, "exclude_labels": true, "weekly_limit": true,
 }
 
 // LoadSourcesDeclaration は base（ワークスペースの基点ディレクトリ。
@@ -297,6 +314,15 @@ func (d *SourcesDeclaration) validate() error {
 			raw := string(*e.AssigneePolicy)
 			if !isKnownAssigneePolicy(raw) {
 				return fmt.Errorf("%w: source %q has invalid assignee_policy %q", ErrConfigInvalid, e.ID, raw)
+			}
+		}
+
+		if e.WeeklyLimit != nil && *e.WeeklyLimit <= 0 {
+			return fmt.Errorf("%w: source %q weekly_limit must be a positive integer, got %d", ErrConfigInvalid, e.ID, *e.WeeklyLimit)
+		}
+		for _, label := range e.ExcludeLabels {
+			if strings.TrimSpace(label) == "" {
+				return fmt.Errorf("%w: source %q exclude_labels contains an empty label", ErrConfigInvalid, e.ID)
 			}
 		}
 

@@ -295,7 +295,7 @@ func FromOverview(ov *core.Overview) StatusResponse {
 		Ingestable:          FromIngestable(ov.Ingestable),
 		NeedsHuman: StatusNeedsHuman{
 			BudgetExhausted: budget,
-			Challenges:      withChallengeSource(withChallengeWaiting(FromChallenges(ov.NeedsHumanChallenges), ov.Waiting.Challenges), ov.Sources),
+			Challenges:      withChallengeSource(withChallengeWaiting(FromChallenges(ov.NeedsHumanChallenges), ov.Waiting.Challenges), ov.Sources, ov.Proposals),
 			Discrepancies:   FromDiscrepancies(ov.Discrepancies, ov.Waiting.Discrepancies),
 			Operations:      withOperationWaiting(FromOperations(ov.NeedsHumanOperations), ov.Waiting.Operations),
 			Slots:           slots,
@@ -332,9 +332,10 @@ func withChallengeWaiting(cs []Challenge, waiting map[string]core.WaitTime) []Ch
 }
 
 // withChallengeSource は横断の待ちの課題の行に、core が導いた出どころを足す。
-func withChallengeSource(cs []Challenge, sources map[string]core.ChallengeSource) []Challenge {
+func withChallengeSource(cs []Challenge, sources map[string]core.ChallengeSource, proposals map[string]bool) []Challenge {
 	for i := range cs {
 		cs[i].Source = string(sources[cs[i].ID])
+		cs[i].Proposal = proposals[cs[i].ID]
 	}
 	return cs
 }

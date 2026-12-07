@@ -4,6 +4,7 @@ import type {
   BudgetExhausted,
   Card,
   Challenge,
+  CompletionBrief,
   CycleStatus,
   CycleWork,
   DirectCompletion,
@@ -66,6 +67,8 @@ export interface MockChallenge {
   directCompletions: DirectCompletion[];
   // 完了確認待ちの検証が「本番反映で満たされる見込み」と区分した条件（無ければ空）
   conditionsAfterRelease: string[];
+  // 完了の検証が書いた完了確認の本文（無ければ画面は規則の本文を出す）
+  completionBrief?: CompletionBrief;
   // いまの完了確認待ちが、直接行った完了（T17）で入ったものか。本物の challenge.completion_direct と同じ意味で、
   // 承認の ① が direct_completion を返すのはこれが真のときだけ（記録があっても、検証の met で入り直したときは返さない）。
   // 完了確認待ちを出る遷移で偽に戻る。
@@ -125,6 +128,7 @@ export function mk(
     holds,
     directCompletions,
     conditionsAfterRelease,
+    completionBrief,
     completionDirect,
     operations,
     plans,
@@ -163,6 +167,7 @@ export function mk(
     holds: holds ?? [],
     directCompletions: directCompletions ?? [],
     conditionsAfterRelease: conditionsAfterRelease ?? [],
+    completionBrief,
     completionDirect: completionDirect ?? false,
     operations: operations ?? [],
     plans: plans ?? [],

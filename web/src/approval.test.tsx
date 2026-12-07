@@ -69,6 +69,7 @@ function summary(over: Partial<ApprovalSummary> = {}): {
     approval: {
       added_tasks: [],
       challenge_id: "C-1",
+      completion_brief: null,
       conditions_after_release: [],
       conditions_after_release_heading: "",
       conflict_fixes: [],
