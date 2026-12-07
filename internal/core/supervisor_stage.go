@@ -54,7 +54,21 @@ func selectSupervisorTargets(ctx context.Context, tx *sql.Tx, cycleDBID int64) (
 		}
 		out = append(out, *t)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// 保留は、その課題を受け持つ側の周だけが扱う。
+	mine := out[:0]
+	for _, t := range out {
+		ok, err := sideAllowsTx(ctx, tx, t.ChallengeID)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			mine = append(mine, t)
+		}
+	}
+	return mine, nil
 }
 
 func scanSupervisorTarget(rows interface{ Scan(...any) error }) (*supervisorTarget, error) {
@@ -129,8 +143,8 @@ func (s *Store) superviseStage(ctx context.Context, in CycleRunInput, cycleID st
 		}
 		r, err := s.superviseOne(ctx, in, cycleID, jc, *cur)
 		if err != nil {
-			if errors.Is(err, ErrRunInProgress) {
-				continue // 課題に終わっていない run がある。待ちのまま次の回りへ残す
+			if errors.Is(err, ErrRunInProgress) || errors.Is(err, ErrConflict) {
+				continue // 課題に終わっていない run がある・版が食い違った。待ちのまま次の回りへ残す
 			}
 			return res, fmt.Errorf("supervise hold %d: %w", cur.HoldID, err)
 		}

@@ -64,7 +64,7 @@ func loadChallengesByStatusSorted(ctx context.Context, tx *sql.Tx, status Status
 	if err := sortChallengesByPriorityThenGoal(ctx, tx, out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return withoutOtherSideChallengesTx(ctx, tx, out)
 }
 
 // sortChallengesByPriorityThenGoal は out を、優先度（priorityRank）→目標に向いているか→元の並び（ID 昇順）で並べ直す。

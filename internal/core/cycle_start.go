@@ -95,7 +95,7 @@ func (s *Store) CheckCycleStart(ctx context.Context, agent *AgentDeclaration, si
 	if running {
 		return CycleStartAlreadyRunning, nil
 	}
-	work, err := s.CountRoundWorkInWorkspace(ctx, agent)
+	work, err := s.CountRoundWorkInWorkspace(withCycleSide(ctx, side), agent)
 	if err != nil {
 		return "", err
 	}

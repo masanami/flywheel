@@ -937,7 +937,7 @@ func (s *Store) LearnJ6(ctx context.Context, in J6AutoInput) (*JudgmentAutoResul
 		item, ns, err := s.learnOne(ctx, in, jc, cid, false)
 		if err != nil {
 			// 1 件の課題の問題で、他の課題の学習を止めない。
-			if errors.Is(err, ErrRunInProgress) || errors.Is(err, ErrNotFound) {
+			if errors.Is(err, ErrRunInProgress) || errors.Is(err, ErrConflict) || errors.Is(err, ErrNotFound) {
 				continue
 			}
 			return nil, err

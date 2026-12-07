@@ -353,13 +353,33 @@ const endRecordedContractRunWhere = `k.state IN ('succeeded', 'failed', 'cancell
 // （課題とタスクの組ごとに 1 と数える。タスクに結び付かない契約の run は、課題ごとに 1）。
 // レビュー待ち（contractRunReviewWaitWhere）・オーナーの回答待ち（ownerWaitContractRunWhere）・記録した状態が終わり（endRecordedContractRunWhere）の契約の run は数えない。
 func activeDelegationCount(ctx context.Context, tx *sql.Tx) (int, error) {
+	return countActiveDelegations(ctx, tx, "", "", "")
+}
+
+// activeSideDelegationCount は activeDelegationCount のうち、context の側が受け持つ実行の数（側を分けないときは全部）。
+// 回りの終わりの「作業中の実行」に使う。同時に走らせる数の枠は両側で 1 つなので、こちらを使わない。
+func activeSideDelegationCount(ctx context.Context, tx *sql.Tx) (int, error) {
+	delegate := ""
+	if cycleSideOf(ctx) == CycleSidePlan {
+		delegate = " AND 0"
+	}
+	return countActiveDelegations(ctx, tx, delegate, runSideCond(ctx, specContractRunWhere), runSideCond(ctx, specRunWhere))
+}
+
+func countActiveDelegations(ctx context.Context, tx *sql.Tx, delegateCond, contractCond, runCond string) (int, error) {
 	var n int
-	err := tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM run WHERE kind = 'delegate' AND result IS NULL)
+	err := tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM run WHERE kind = 'delegate' AND result IS NULL`+delegateCond+`)
 		+ (SELECT COUNT(*) FROM (SELECT k.challenge_id, COALESCE(k.task_id, 0) FROM contract_run k JOIN challenge c ON c.id = k.challenge_id
-			WHERE k.ended_at IS NULL AND NOT `+contractRunReviewWaitWhere+` AND NOT `+ownerWaitContractRunWhere+` AND NOT `+endRecordedContractRunWhere+`
-			UNION SELECT challenge_id, COALESCE(task_id, 0) FROM run WHERE kind = 'contract' AND result IS NULL))`).Scan(&n)
+			WHERE k.ended_at IS NULL AND NOT `+contractRunReviewWaitWhere+` AND NOT `+ownerWaitContractRunWhere+` AND NOT `+endRecordedContractRunWhere+contractCond+`
+			UNION SELECT challenge_id, COALESCE(task_id, 0) FROM run WHERE kind = 'contract' AND result IS NULL`+runCond+`))`).Scan(&n)
 	return n, err
 }
+
+// specContractRunWhere は契約の実行（k）が、specRunWhere は実行の記録（run）が、仕様の下書きの実行である条件。
+const (
+	specContractRunWhere = `(k.kind = 'spec')`
+	specRunWhere         = `(COALESCE(budget_bucket, '') = 'spec')`
+)
 
 func (sch *delegationScheduler) fitsLocked(c slotCapacity, repo string) bool {
 	return c.usable > 0 && c.dbTotal+sch.pre < sch.maxParallel && c.dbRepo+sch.preRepo[repo] < c.usable

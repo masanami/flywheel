@@ -308,7 +308,7 @@ func (s *Store) splitAutoJ10(ctx context.Context, in J1AutoInput, jc *JudgmentCy
 			continue
 		}
 		if err := s.splitOneJ10(ctx, in, jc, *ch, result); err != nil {
-			if errors.Is(err, ErrRunInProgress) {
+			if errors.Is(err, ErrRunInProgress) || errors.Is(err, ErrConflict) {
 				continue
 			}
 			return err
