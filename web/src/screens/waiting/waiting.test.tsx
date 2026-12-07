@@ -714,6 +714,61 @@ it("#1574: 計画の承認の行の「却下」は理由が空の間は押せず
   });
 });
 
+it("#1649: 改修の提案の行には「採用」「見送り」に加えて「却下」が出て、理由と版を送って却下できる。Issue から来た提案には出ない", async () => {
+  const nh = fleet([
+    {
+      ...plan,
+      id: "C-2",
+      title: "改修の提案",
+      source: "improvement",
+      proposal: true,
+    },
+    {
+      ...plan,
+      id: "C-3",
+      title: "取り込んだ提案",
+      source: "issue",
+      proposal: true,
+    },
+  ]);
+  window.location.hash = "#/a/alpha/waiting";
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    [APPROVAL]: approvalSummary(5),
+    [REJECT]: rejected,
+    "/api/v1/workspaces/alpha/challenges/C-3/approval": approvalSummary(2),
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const issue = await openRow("取り込んだ提案");
+  const ip = await within(issue).findByTestId("plan-panel");
+  expect(within(ip).getByRole("button", { name: "採用" })).toBeInTheDocument();
+  expect(within(ip).queryByRole("button", { name: "却下" })).toBeNull();
+
+  const row = await openRow("改修の提案");
+  const panel = await within(row).findByTestId("plan-panel");
+  expect(
+    within(panel).getByRole("button", { name: "採用" }),
+  ).toBeInTheDocument();
+  expect(
+    within(panel).getByRole("button", { name: "見送り" }),
+  ).toBeInTheDocument();
+  const button = within(panel).getByRole("button", { name: "却下" });
+  const reason = within(panel).getByRole("textbox", { name: "却下の理由" });
+  expect(button).toBeDisabled();
+  fireEvent.change(reason, { target: { value: "もう要らない" } });
+  fireEvent.click(button);
+  await screen.findByText("「計画の課題」の計画を却下しました。");
+  const posts = requests.filter((r) => r.method === "POST");
+  expect(posts).toHaveLength(1);
+  expect(posts[0]?.url).toBe("/api/v1/workspaces/alpha/challenges/C-2/reject");
+  expect(JSON.parse(posts[0]?.body ?? "")).toEqual({
+    version: 5,
+    reason: "もう要らない",
+  });
+});
+
 it("#1574: 却下の版が変わっていたら記録せずに知らせ、理由を残して読み直した版で押し直せる", async () => {
   const nh = fleet([{ ...plan, id: "C-2", source: "chat" }]);
   window.location.hash = "#/a/alpha/waiting";

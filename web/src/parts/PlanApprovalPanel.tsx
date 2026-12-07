@@ -52,7 +52,7 @@ export function PlanApprovalPanel({
   agentName: string;
   id: string;
   proposal: boolean;
-  // 却下を出すか。提案の行（と、提案かどうかが分からない間）は出さない。
+  // 却下を出すか。Issue から来た提案の行（と、提案かどうかが分からない間）は出さない。改修の提案の行は出す。
   rejectable: boolean;
   onStart?: () => void;
   onApproved?: (
@@ -96,7 +96,7 @@ export function PlanApprovalPanel({
       agentName={agentName}
       id={id}
       proposal={proposal}
-      rejectable={rejectable && !proposal}
+      rejectable={rejectable}
       onRejected={onRejected}
       onPassed={onPassed}
       reload={reload}

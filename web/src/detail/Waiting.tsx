@@ -30,7 +30,7 @@ import {
 import { PlanApprovalPanel } from "../parts/PlanApprovalPanel.tsx";
 import { SpecDocument } from "../parts/SpecDocument.tsx";
 import { WAITING_HEADING } from "../screens/challenge/words.ts";
-import { categoryOf } from "../screens/waiting/words.ts";
+import { categoryOf, rejectableOf } from "../screens/waiting/words.ts";
 import { CycleStartLine } from "../shell/CycleStartLine.tsx";
 import { ReleaseOnlyLine } from "../shell/ReleaseOnlyLine.tsx";
 import { hrefOf } from "../shell/route.ts";
@@ -142,8 +142,14 @@ export function Waiting({
   const proposal =
     categoryOf({ kind: "plan_approval", proposal: entry?.proposal }) ===
     "proposal";
-  // 提案かどうかが分からない間は、却下を出さない。
-  const rejectable = entry !== undefined && !proposal;
+  // 提案かどうかが分からない間は、却下を出さない。提案は出どころが改修の提案のときだけ出す。
+  const rejectable =
+    entry !== undefined &&
+    rejectableOf({
+      kind: "plan_approval",
+      proposal: entry.proposal,
+      source: entry.source,
+    });
   // 却下した結果は、却下の後に計画の承認の項目が外れても残す。
   const [rejectedPlan, setRejectedPlan] = useState<{
     title: string;
