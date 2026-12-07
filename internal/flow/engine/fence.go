@@ -159,11 +159,14 @@ func commandText(raw json.RawMessage) (string, error) {
 //   - bash（5.2）の読み方。読めなければ止める（`zsh` だけの書き方〔`=(…)` など〕も、ここで止まる）。
 //   - 古い bash（macOS の /bin/bash の 3.2）の読み方。`$(…)` の終わりを、括弧の数と引用符・注釈だけで決める（case の `)`・`${…}` の中の `)`・
 //     ヒアドキュメントの本文の `)` で閉じる）。終わりが bash（5.2）と違う置換があれば、古い読み方で読み直したコマンドも調べる。
-//   - zsh・POSIX（dash）の読み方。読めなければ、読めない行より前だけを調べる（bash だけの書き方〔`$'…'` など〕で止めないため）。
+//   - zsh・POSIX（dash）の読み方。読めなければ、読めない行より前だけを調べる（bash だけの書き方〔`[[`・配列など〕で止めないため）。
+//     ただし、引用符・ヒアドキュメントが終わりまで閉じない（bash の `$'…'` を dash が読まないなど、読み方が分かれる）なら止める。
+//
+// 中括弧の展開（`{main,}`）は展開した形のそれぞれを規則に当て、xargs が引数を足す `git push`・`gh pr` は止める。
 //
 // zsh が glob の修飾子（`*(e:…:)`）としてコマンドを実行しうる、括弧つきの glob（bash の extglob の形）も止める。
 func FenceBlocked(command string, rules []string) (string, bool) {
-	fc := &fenceCheck{rules: rules, m: newMeter(len(command))}
+	fc := &fenceCheck{rules: rules, m: newMeter(len(command)), seen: map[string]int{}}
 	return fc.script(command, 0, true)
 }
 
@@ -177,6 +180,10 @@ const (
 	ruleTooComplex = "読みきれないほど入り組んだコマンド"
 	// ruleUnparsable は、bash の構文として読めないコマンド。
 	ruleUnparsable = "シェルの構文として読めないコマンド"
+	// ruleDivergent は、bash では読みきれるのに、zsh・POSIX（dash）では引用符・ヒアドキュメントが閉じないコマンド（読み方が分かれる）。
+	ruleDivergent = "シェルによって読み方が分かれるコマンド"
+	// ruleXargsPush は、xargs が標準入力の語を足して実行する git push・gh pr。
+	ruleXargsPush = "xargs が引数を足して実行する git push・gh pr"
 	// ruleGlobQualifier は、zsh が glob の修飾子としてコマンドを実行しうる、括弧つきの glob。
 	ruleGlobQualifier = "括弧つきの glob（zsh がコマンドとして実行しうる）"
 )
@@ -196,14 +203,20 @@ func readsScript(words []string) bool {
 // stdinPaths は、標準入力を指すパス。
 var stdinPaths = map[string]bool{"/dev/stdin": true, "/dev/fd/0": true, "/proc/self/fd/0": true}
 
-// pipesToShell は、標準入力をスクリプトとして読むコマンド（`bash`・`sh -s`・`. /dev/stdin` など。`-c` の無いもの）か。
+// pipesToShell は、標準入力をスクリプトとして読みうるコマンド（`bash`・`sh -s`・`. /dev/stdin` など）か。`sh -c '…'` も含める
+// （`-c` の文字列が標準入力を読んで実行しうる〔`bash -c bash`・`sh -c '. /dev/stdin'`〕）。
 func pipesToShell(words []string) bool {
-	words = stripLauncher(words)
-	if len(words) == 0 || !readsScript(words) {
-		return false
+	words = commandWords(stripLauncher(words))
+	return len(words) > 0 && readsScript(words)
+}
+
+// commandWords は、コマンドの名前の頭の `=`（zsh の `=git` はパスに展開される）を外した語の列（words は変えない）。
+func commandWords(words []string) []string {
+	if len(words) == 0 || len(words[0]) < 2 || words[0][0] != '=' {
+		return words
 	}
-	_, hasScript := nestedScript(words)
-	return !hasScript
+	out := append([]string{words[0][1:]}, words[1:]...)
+	return out
 }
 
 // meter は、1 回の判定（FenceBlocked）で読む量の上限。入れ子の読み直しも同じ meter を使う。超えた（over）ら、判定は止める。
@@ -228,6 +241,7 @@ func (m *meter) spend(n int) bool {
 type fenceCheck struct {
 	rules []string
 	m     *meter
+	seen  map[string]int // 読み直したスクリプトと、その深さ（同じ文字列を、同じか浅い深さで読み直さない）
 }
 
 func parseShell(src string, lang syntax.LangVariant) (*syntax.File, error) {
@@ -242,13 +256,20 @@ func (fc *fenceCheck) script(src string, depth int, others bool) (string, bool) 
 	}
 	f, err := parseShell(src, syntax.LangBash)
 	if err != nil {
-		return ruleUnparsable, true
+		if others {
+			return ruleUnparsable, true
+		}
+		// 古い bash の読み方で読み直したコマンドは、読めない行より前だけを調べる（古い bash も、読めない行の前までを実行する）。
+		var ok bool
+		if src, f, ok = fc.prefixOf(src, syntax.LangBash, err); !ok {
+			return "", false
+		}
 	}
 	if rule, hit := fc.file(f, src, depth, true); hit {
 		return rule, true
 	}
 	if alt, body, ok := legacyReading(fc.m, f, src); ok {
-		if rule, hit := fc.prefix(body, syntax.LangBash, depth); hit {
+		if rule, hit := fc.prefix(body, syntax.LangBash, depth, false); hit {
 			return rule, true
 		}
 		if rule, hit := fc.script(alt, depth, false); hit {
@@ -257,7 +278,7 @@ func (fc *fenceCheck) script(src string, depth int, others bool) (string, bool) 
 	}
 	if others {
 		for _, lang := range []syntax.LangVariant{syntax.LangZsh, syntax.LangPOSIX} {
-			if rule, hit := fc.prefix(src, lang, depth); hit {
+			if rule, hit := fc.prefix(src, lang, depth, true); hit {
 				return rule, true
 			}
 		}
@@ -269,27 +290,42 @@ func (fc *fenceCheck) script(src string, depth int, others bool) (string, bool) 
 }
 
 // prefix は src を lang で読んで調べる。読めなければ、読めない行より前だけを調べる（シェルは読めない行の前までを実行する）。
-// その前の部分も読めなければ調べない。
-func (fc *fenceCheck) prefix(src string, lang syntax.LangVariant, depth int) (string, bool) {
+// その前の部分も読めなければ調べない。strictIncomplete が真なら、bash では読みきれた入力が、終わりまで来ても閉じない
+// （引用符・ヒアドキュメントが閉じない）ときは止める（読み方がシェルで分かれている）。
+func (fc *fenceCheck) prefix(src string, lang syntax.LangVariant, depth int, strictIncomplete bool) (string, bool) {
 	if !fc.m.spend(len(src)) {
 		return ruleTooComplex, true
 	}
 	f, err := parseShell(src, lang)
 	if err != nil {
 		var pe syntax.ParseError
-		if !errors.As(err, &pe) || pe.Pos.Line() <= 1 {
-			return "", false
+		if strictIncomplete && errors.As(err, &pe) && pe.Incomplete {
+			return ruleDivergent, true
 		}
-		lines := strings.SplitAfter(src, "\n")
-		src = strings.Join(lines[:min(int(pe.Pos.Line())-1, len(lines))], "")
-		if !fc.m.spend(len(src)) {
-			return ruleTooComplex, true
-		}
-		if f, err = parseShell(src, lang); err != nil {
+		var ok bool
+		if src, f, ok = fc.prefixOf(src, lang, err); !ok {
 			return "", false
 		}
 	}
 	return fc.file(f, src, depth, lang == syntax.LangBash)
+}
+
+// prefixOf は、読めなかった src（err）の、読めない行より前の部分と、その木。読めない行が 1 行目か、前の部分も読めなければ偽。
+func (fc *fenceCheck) prefixOf(src string, lang syntax.LangVariant, err error) (string, *syntax.File, bool) {
+	var pe syntax.ParseError
+	if !errors.As(err, &pe) || pe.Pos.Line() <= 1 {
+		return "", nil, false
+	}
+	lines := strings.SplitAfter(src, "\n")
+	src = strings.Join(lines[:min(int(pe.Pos.Line())-1, len(lines))], "")
+	if !fc.m.spend(len(src)) {
+		return "", nil, false
+	}
+	f, err := parseShell(src, lang)
+	if err != nil {
+		return "", nil, false
+	}
+	return src, f, true
 }
 
 // fileCheck は、読んだ 1 つの木を調べる状態。
@@ -341,6 +377,10 @@ func (c *fileCheck) sub(text string) {
 	if c.found {
 		return
 	}
+	if d, ok := c.seen[text]; ok && d <= c.depth+1 {
+		return
+	}
+	c.seen[text] = c.depth + 1
 	if rule, hit := c.script(text, c.depth+1, true); hit {
 		c.block(rule)
 	}
@@ -368,6 +408,17 @@ func (c *fileCheck) stmt(s *syntax.Stmt) {
 		readsStdin = pipesToShell(static)
 	} else if s.Cmd != nil && hasStdinBody(s) {
 		readsStdin = c.containsShellReader(s.Cmd)
+	}
+	// 出力をシェルが読むプロセス置換へ渡す形（`echo '…' > >(bash)`）では、出力の見込みがスクリプト。
+	for _, r := range s.Redirs {
+		if r.Op == syntax.RdrIn || r.Op == syntax.Hdoc || r.Op == syntax.DashHdoc || r.Op == syntax.WordHdoc {
+			continue
+		}
+		for _, ps := range procSubsts(r.Word) {
+			if c.containsShellReader(ps) {
+				c.sub(c.emit(s))
+			}
+		}
 	}
 	if !readsStdin || c.found {
 		return
@@ -401,23 +452,34 @@ func (c *fileCheck) words(args []*syntax.Word, splice bool) []string {
 // 中身の出力の見込みに置き換えた語（`git push origin $(echo main)`）。
 func (c *fileCheck) call(args []*syntax.Word, static, spliced []string) {
 	for _, words := range [][]string{static, spliced} {
-		stripped := stripLauncher(words)
-		if len(stripped) == 0 {
-			continue
-		}
-		line := strings.Join(foldGlobalOptions(stripped), " ")
-		for _, rule := range c.rules {
-			if ruleMatches(rule, line) {
-				c.block(rule)
-				return
-			}
+		if c.matchRules(words) {
+			return
 		}
 	}
-	stripped := stripLauncher(static)
+	// 中括弧の展開（`git push origin {main,}`）は、展開した形のそれぞれを規則に当てる。
+	combos, ok := c.braceCombos(args)
+	if !ok {
+		c.block(ruleTooComplex)
+		return
+	}
+	for _, words := range combos {
+		if c.matchRules(words) {
+			return
+		}
+	}
+	stripped := commandWords(stripLauncher(static))
 	if len(stripped) == 0 {
 		return
 	}
 	off := len(static) - len(stripped)
+	// xargs は標準入力の語を引数に足すので、git push・gh pr の引数は分からない。
+	if hasLauncher(static[:off], "xargs") {
+		line := strings.Join(foldGlobalOptions(stripped), " ")
+		if line == "git push" || strings.HasPrefix(line, "git push ") || (c.denyMerge() && (line == "gh pr" || strings.HasPrefix(line, "gh pr "))) {
+			c.block(ruleXargsPush)
+			return
+		}
+	}
 	// コマンドの名前が置換なら、置換の出力がコマンドになる（`$(cat <<'EOF' … EOF)`）。
 	if hasCmdSubst(args[off]) {
 		c.sub(strings.Join(spliced[off:], " "))
@@ -425,8 +487,8 @@ func (c *fileCheck) call(args []*syntax.Word, static, spliced []string) {
 	// eval・sh -c の文字列はスクリプト。
 	if i, ok := nestedScriptIndex(stripped); ok {
 		if path.Base(stripped[0]) == "eval" {
-			c.sub(strings.Join(static[off+1:], " "))
-			if s := strings.Join(spliced[off+1:], " "); s != strings.Join(static[off+1:], " ") {
+			c.sub(strings.Join(static[off+i:], " "))
+			if s := strings.Join(spliced[off+i:], " "); s != strings.Join(static[off+i:], " ") {
 				c.sub(s)
 			}
 		} else {
@@ -444,6 +506,29 @@ func (c *fileCheck) call(args []*syntax.Word, static, spliced []string) {
 				c.scriptWord(args[j].Parts, ctxPlain)
 			}
 			break
+		}
+	case "flock", "script": // `flock <ファイル> <コマンド>`・`script -q <ファイル> <コマンド>`（macOS）と、`-c <文字列>`
+		valued := map[string]bool{"-w": true, "-E": true, "--timeout": true, "--conflict-exit-code": true, "-F": true, "-t": true, "-T": true}
+		positional := 1
+		for j := off + 1; j < len(static); j++ {
+			w := static[j]
+			switch {
+			case w == "-c" || w == "--command":
+				if j+1 < len(static) {
+					c.scriptWord(args[j+1].Parts, ctxPlain)
+				}
+				return
+			case w == "--":
+			case strings.HasPrefix(w, "-") && len(w) > 1:
+				if valued[w] {
+					j++
+				}
+			case positional > 0:
+				positional--
+			default:
+				c.call(args[j:], static[j:], spliced[j:])
+				return
+			}
 		}
 	case "find": // find の -exec・-execdir・-ok・-okdir の後ろ（`;`・`+` まで）は、コマンドの呼び出し
 		for j := off + 1; j < len(static); j++ {
@@ -463,7 +548,7 @@ func (c *fileCheck) call(args []*syntax.Word, static, spliced []string) {
 	if c.found {
 		return
 	}
-	// シェル（-c なし）・`.`・`source` が読むプロセス置換（`sh <(…)`・`source <(…)`）の出力はスクリプト。
+	// シェル・`.`・`source` が読むプロセス置換（`sh <(…)`・`source <(…)`）の出力はスクリプト。
 	if readsScript([]string{stripped[0]}) {
 		for _, w := range args[off+1:] {
 			for _, ps := range procSubsts(w) {
@@ -471,6 +556,121 @@ func (c *fileCheck) call(args []*syntax.Word, static, spliced []string) {
 			}
 		}
 	}
+}
+
+// matchRules は、語の列（前置きを外し、全体のオプションを畳んだ形）が規則に当たれば止める。
+func (c *fileCheck) matchRules(words []string) bool {
+	stripped := commandWords(stripLauncher(words))
+	if len(stripped) == 0 {
+		return false
+	}
+	line := strings.Join(foldGlobalOptions(stripped), " ")
+	for _, rule := range c.rules {
+		if ruleMatches(rule, line) {
+			c.block(rule)
+			return true
+		}
+	}
+	return false
+}
+
+// denyMerge は、gh pr merge を止める規則があるか。
+func (c *fileCheck) denyMerge() bool {
+	for _, r := range c.rules {
+		if r == denyPRMerge {
+			return true
+		}
+	}
+	return false
+}
+
+// hasLauncher は、外した前置きの語の中に name があるか。
+func hasLauncher(prefix []string, name string) bool {
+	for _, w := range prefix {
+		if path.Base(w) == name {
+			return true
+		}
+	}
+	return false
+}
+
+// braceLimit は、中括弧の展開で作る語の列の数の上限。超えたら読みきれないものとして止める。
+const braceLimit = 256
+
+// braceCombos は、中括弧の展開（`{a,b}`）を含む語があれば、展開した語の列をすべて返す（無ければ空）。多すぎれば偽。
+func (c *fileCheck) braceCombos(args []*syntax.Word) ([][]string, bool) {
+	alts := make([][]string, len(args))
+	expanded := false
+	for i, w := range args {
+		cp := &syntax.Word{Parts: append([]syntax.WordPart(nil), w.Parts...)}
+		if syntax.SplitBraces(cp) {
+			a, ok := c.braceAlts(cp.Parts)
+			if !ok {
+				return nil, false
+			}
+			alts[i], expanded = a, expanded || len(a) > 1
+		} else {
+			alts[i] = []string{c.partsText(w.Parts, ctxPlain, false)}
+		}
+	}
+	if !expanded {
+		return nil, true
+	}
+	combos := [][]string{nil}
+	for _, a := range alts {
+		if len(combos)*len(a) > braceLimit {
+			return nil, false
+		}
+		var next [][]string
+		for _, prev := range combos {
+			for _, v := range a {
+				next = append(next, append(append([]string(nil), prev...), v))
+			}
+		}
+		combos = next
+	}
+	return combos, true
+}
+
+// braceAlts は、中括弧の展開を分けた語の部分（SplitBraces の後）を展開した文字列の候補。並び（`{1..3}`）は展開せずそのまま。
+func (c *fileCheck) braceAlts(parts []syntax.WordPart) ([]string, bool) {
+	out := []string{""}
+	for _, p := range parts {
+		var a []string
+		if be, ok := p.(*syntax.BraceExp); ok && !be.Sequence {
+			for _, e := range be.Elems {
+				sub, ok := c.braceAlts(e.Parts)
+				if !ok {
+					return nil, false
+				}
+				a = append(a, sub...)
+			}
+		} else if ok && be.Sequence {
+			var b strings.Builder
+			b.WriteByte('{')
+			for i, e := range be.Elems {
+				if i > 0 {
+					b.WriteString("..")
+				}
+				b.WriteString(c.partsText(e.Parts, ctxPlain, false))
+			}
+			b.WriteByte('}')
+			a = []string{b.String()}
+		} else {
+			a = []string{c.partsText([]syntax.WordPart{p}, ctxPlain, false)}
+		}
+		if len(out)*len(a) > braceLimit {
+			return nil, false
+		}
+		var next []string
+		for _, prev := range out {
+			for _, v := range a {
+				next = append(next, prev+v)
+			}
+		}
+		out = next
+	}
+	return out, true
 }
 
 // pipeline は、パイプでつないだコマンドの列で、後ろ（最後までたどる）にシェルとして読むものがあれば、前の段の出力の見込みを
@@ -549,9 +749,12 @@ func (c *fileCheck) emit(n syntax.Node) string {
 		case *syntax.Stmt:
 			if call, ok := y.Cmd.(*syntax.CallExpr); ok && len(call.Args) > 1 {
 				args := c.words(call.Args[1:], true)
-				if path.Base(c.partsText(call.Args[0].Parts, ctxPlain, false)) == "printf" {
+				switch path.Base(c.partsText(call.Args[0].Parts, ctxPlain, false)) {
+				case "printf":
 					b.WriteString(printfOutput(args))
-				} else {
+				case "echo":
+					b.WriteString(echoOutput(args))
+				default:
 					b.WriteString(strings.Join(args, " "))
 				}
 				b.WriteByte('\n')
@@ -577,6 +780,20 @@ func (c *fileCheck) emit(n syntax.Node) string {
 	c.m.spend(len(s))
 	c.emits[n] = s
 	return s
+}
+
+// echoOutput は、`echo <引数>…` の出力の見込み。頭の `-n`・`-e`・`-E`（組み合わせを含む）を外し、`-e` なら逃がしを外す。
+func echoOutput(args []string) string {
+	escapes := false
+	for len(args) > 0 && len(args[0]) > 1 && args[0][0] == '-' && strings.Trim(args[0][1:], "neE") == "" {
+		escapes = escapes || strings.ContainsRune(args[0], 'e')
+		args = args[1:]
+	}
+	out := strings.Join(args, " ")
+	if escapes {
+		out = decodeANSIC(out)
+	}
+	return out
 }
 
 // printfOutput は、`printf <書式> <引数>…` の出力の見込み。書式の `%s`・`%b`・`%d` などを引数で順に埋め、
@@ -777,14 +994,21 @@ func decodeANSIC(v string) string {
 
 // hasCmdSubst は、語に（二重引用符の中を含めて）コマンド置換があるか。
 func hasCmdSubst(w *syntax.Word) bool {
-	found := false
-	syntax.Walk(w, func(n syntax.Node) bool {
-		if _, ok := n.(*syntax.CmdSubst); ok {
-			found = true
+	return partsHaveCmdSubst(w.Parts)
+}
+
+func partsHaveCmdSubst(parts []syntax.WordPart) bool {
+	for _, p := range parts {
+		switch x := p.(type) {
+		case *syntax.CmdSubst:
+			return true
+		case *syntax.DblQuoted:
+			if partsHaveCmdSubst(x.Parts) {
+				return true
+			}
 		}
-		return !found
-	})
-	return found
+	}
+	return false
 }
 
 // procSubsts は、語の直下（二重引用符の外）のプロセス置換。
@@ -980,14 +1204,19 @@ func wildcardMatch(pattern, s string) bool {
 // launcherValued は、あとに続くコマンドをそのまま実行する語（先頭から外す）と、そのオプションのうち値を別の語で取るもの。
 var launcherValued = map[string]map[string]bool{
 	"{": nil, "}": nil, "!": nil, "if": nil, "then": nil, "else": nil, "elif": nil, "do": nil, "while": nil, "until": nil,
-	"command": nil, "builtin": nil, "nohup": nil,
-	"time":    {"-f": true, "-o": true, "--format": true, "--output": true},
-	"exec":    {"-a": true},
-	"env":     {"-u": true, "-C": true, "-S": true, "--unset": true, "--chdir": true, "--split-string": true},
-	"sudo":    {"-u": true, "-g": true, "-C": true, "-D": true, "-h": true, "-p": true, "-r": true, "-t": true, "-U": true, "--user": true, "--group": true, "--close-from": true, "--chdir": true, "--host": true, "--prompt": true, "--role": true, "--type": true, "--other-user": true},
-	"nice":    {"-n": true, "--adjustment": true},
-	"timeout": {"-s": true, "-k": true, "--signal": true, "--kill-after": true},
-	"xargs":   {"-I": true, "-L": true, "-n": true, "-P": true, "-s": true, "-d": true, "-E": true, "-a": true, "--max-args": true, "--max-procs": true, "--max-chars": true, "--max-lines": true, "--delimiter": true, "--arg-file": true, "--eof": true, "--replace": true},
+	"command": nil, "builtin": nil, "nohup": nil, "noglob": nil, "nocorrect": nil, "setsid": nil,
+	"repeat":     nil,
+	"caffeinate": {"-t": true, "-w": true},
+	"arch":       {"-arch": true},
+	"stdbuf":     {"-i": true, "-o": true, "-e": true},
+	"ionice":     {"-c": true, "-n": true, "-p": true, "-P": true, "-u": true},
+	"time":       {"-f": true, "-o": true, "--format": true, "--output": true},
+	"exec":       {"-a": true},
+	"env":        {"-u": true, "-C": true, "-S": true, "--unset": true, "--chdir": true, "--split-string": true},
+	"sudo":       {"-u": true, "-g": true, "-C": true, "-D": true, "-h": true, "-p": true, "-r": true, "-t": true, "-U": true, "--user": true, "--group": true, "--close-from": true, "--chdir": true, "--host": true, "--prompt": true, "--role": true, "--type": true, "--other-user": true},
+	"nice":       {"-n": true, "--adjustment": true},
+	"timeout":    {"-s": true, "-k": true, "--signal": true, "--kill-after": true},
+	"xargs":      {"-I": true, "-L": true, "-n": true, "-P": true, "-s": true, "-d": true, "-E": true, "-a": true, "--max-args": true, "--max-procs": true, "--max-chars": true, "--max-lines": true, "--delimiter": true, "--arg-file": true, "--eof": true, "--replace": true},
 }
 
 // stripLauncher はコマンドの先頭の、環境変数の代入（`NAME=値`）・前置き（launcherValued）・前置きのオプションと、
@@ -1011,12 +1240,12 @@ func stripLauncher(words []string) []string {
 		case isAssignment(w):
 			words = words[1:]
 		default:
-			name := path.Base(w)
+			name := path.Base(strings.TrimPrefix(w, "="))
 			if _, ok := launcherValued[name]; !ok {
 				return words
 			}
 			launcher, optsDone, positional = name, false, 0
-			if name == "timeout" {
+			if name == "timeout" || name == "repeat" {
 				positional = 1
 			}
 			words = words[1:]
@@ -1039,42 +1268,44 @@ func isAssignment(w string) bool {
 	return true
 }
 
-// nestedScript は `sh -c '…'`・`bash -lc '…'`・`bash --login -o pipefail -c '…'`・`eval …` のスクリプトの文字列。
-func nestedScript(words []string) (string, bool) {
-	i, ok := nestedScriptIndex(words)
-	if !ok {
-		return "", false
-	}
-	if path.Base(words[0]) == "eval" {
-		return strings.Join(words[1:], " "), true
-	}
-	return words[i], true
-}
-
 // nestedScriptIndex は、スクリプトの文字列の語の添字（eval なら 1。そこから後ろをつないだものがスクリプト）。
 func nestedScriptIndex(words []string) (int, bool) {
 	name := path.Base(words[0])
 	if name == "eval" {
+		if len(words) > 1 && words[1] == "--" {
+			return 2, len(words) > 2
+		}
 		return 1, len(words) > 1
+	}
+	if name == "su" { // `su -c '…'`
+		for i := 1; i+1 < len(words); i++ {
+			if words[i] == "-c" || words[i] == "--command" {
+				return i + 1, true
+			}
+		}
+		return 0, false
 	}
 	if !shells[name] {
 		return 0, false
 	}
+	// `-c` があれば、スクリプトはオプションの後の最初の語（`sh -c -e '…'`・`bash -c -- '…'`）。
+	sawC := false
 	for i := 1; i < len(words); i++ {
 		w := words[i]
 		switch {
 		case w == "-o" || w == "+o" || w == "-O" || w == "+O" || w == "--rcfile" || w == "--init-file":
 			i++
 		case w == "--":
+			if sawC && i+1 < len(words) {
+				return i + 1, true
+			}
 			return 0, false
 		case strings.HasPrefix(w, "--"):
 		case strings.HasPrefix(w, "-") && len(w) > 1:
-			if strings.Contains(w, "c") && i+1 < len(words) {
-				return i + 1, true
-			}
+			sawC = sawC || strings.Contains(w, "c")
 		case strings.HasPrefix(w, "+") && len(w) > 1:
 		default:
-			return 0, false
+			return i, sawC
 		}
 	}
 	return 0, false

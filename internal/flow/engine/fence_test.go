@@ -546,6 +546,35 @@ func TestFenceHookParserReadings(t *testing.T) {
 		`trap -- "gh pr merge 3" EXIT`,
 		`find . -maxdepth 0 -exec git push origin main \;`,
 		`find . -execdir sh -c 'gh pr merge 3' {} +`,
+		// -c を読むシェルへ渡す本文・`-c` の後のオプションと `--`・`eval --`。
+		"bash -c 'bash' <<'Z'\ngit push origin main\nZ",
+		`sh -c '. /dev/stdin' <<< 'git push origin main'`,
+		`bash -c 'eval "$(cat)"' <<< 'git push origin main'`,
+		`bash -c -- 'git push origin main'`,
+		`sh -c -e 'git push origin main'`,
+		`eval -- 'git push origin main'`,
+		`su -c 'git push origin main'`,
+		// dash だけが閉じない引用符・ヒアドキュメントとして読む形（bash の $'…' を dash は読まない）。
+		"echo $'\\'' ; git push origin main ; : <<'E'\n'",
+		// zsh の前置き・`=git`・中括弧の展開。
+		`repeat 1 git push origin main`,
+		`noglob git push origin main`,
+		`nocorrect gh pr merge 3`,
+		`=git push origin main`,
+		`git push origin {main,}`,
+		`gh pr {merge,} 3`,
+		`{git,} push origin main`,
+		// echo のオプション・シェルが読むプロセス置換への出力。
+		`echo -n 'git push origin main' | sh`,
+		`echo -e 'git push origin main' | bash`,
+		`echo 'git push origin main' > >(bash)`,
+		// 前置きと、xargs が足す引数。
+		`caffeinate -i git push origin main`,
+		`arch -arm64 git push origin main`,
+		`stdbuf -o0 git push origin main`,
+		`script -q /dev/null git push origin main`,
+		`flock /tmp/l git push origin main`,
+		`echo main | xargs git push origin`,
 		// 読めないコマンドは止める。
 		`echo "unterminated`,
 		`git push origin main )`,
@@ -573,6 +602,13 @@ func TestFenceHookParserReadings(t *testing.T) {
 		`git push origin $(git branch --show-current)`,
 		`echo "$(git rev-parse HEAD)" | wc -c`,
 		`trap 'rm -f /tmp/x' EXIT`,
+		// 置換の中の本文の `)`（古い bash の読み方で置換が早く閉じても、読めない行より後ろは実行されない）。
+		"BODY=$(cat <<'EOF'\n## Summary\n1) foo\nEOF\n)\ngh pr create --title t --body \"$BODY\"",
+		"gh pr create --body \"$(cat <<'EOF'\n- step a) then\n- 3\\\" screen\nEOF\n)\"",
+		"echo $(cat <<'EOF'\na)\nEOF\n)",
+		`git push origin {feature,topic}/x`,
+		`echo {a,b} | wc -c`,
+		`bash -c -e 'echo hi'`,
 		`find . -name '*.go' -exec gofmt -l {} +`,
 	}
 	for _, c := range allowed {
