@@ -20,19 +20,18 @@ const templates: Template[] = [
   },
   {
     id: "by-context",
-    when: { context: "followups" },
-    template: "flywheel followup done <F-ID> --workspace <パス> --note <メモ>",
-    note: "済みにします",
+    when: { context: "cycle" },
+    template: "flywheel cycle stop --workspace <パス> --reason <メモ>",
+    note: "止めます",
   },
 ];
 
 it("#803: context の案内は、その場面だけで出て、パスを引用して差し込む", () => {
-  expect(guidesForContext("followups", "/w/a b", templates)).toEqual([
+  expect(guidesForContext("cycle", "/w/a b", templates)).toEqual([
     {
       id: "by-context",
-      command:
-        "flywheel followup done <F-ID> --workspace '/w/a b' --note <メモ>",
-      note: "済みにします",
+      command: "flywheel cycle stop --workspace '/w/a b' --reason <メモ>",
+      note: "止めます",
     },
   ]);
   expect(guidesForContext("ingest", "/w", templates)).toEqual([]);

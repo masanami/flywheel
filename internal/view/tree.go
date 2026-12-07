@@ -3,7 +3,7 @@ package view
 import "github.com/masanami/flywheel/internal/core"
 
 // このファイルは課題のツリー（`GET /api/v1/workspaces/{name}/tree` と、課題の詳細の API の根の tree）の応答の型を持つ。
-// API 専用で、CLI の --json には出さない。表示の区分（phase）・タスクの進み・費用・予算・未のフォローアップの件数は core が決めた値。
+// API 専用で、CLI の --json には出さない。表示の区分（phase）・タスクの進み・費用・予算は core が決めた値。
 
 // TreeTask は課題のツリーのタスク 1 件。progress は表示の区分（phase）が running のタスクの細かい進み（TaskProgress の値。ほかは null）。id・status は、ツリーに出す版（承認済みの版。承認の前は最新の版）が承認済みのときだけ（承認の前は null。計画の作り直しの承認待ちの間は承認済みの前の版のタスクなので非 null）。depends_on は、承認の後でも
 // 前提のタスクの計画の中の識別子（key）。
@@ -46,7 +46,6 @@ type TreeChallenge struct {
 	Children         []TreeRelative   `json:"children"`
 	CostUSD          float64          `json:"cost_usd"`
 	Dependencies     []TreeDependency `json:"dependencies"`
-	FollowupsOpen    int              `json:"followups_open"`
 	ID               string           `json:"id"`
 	NextHumanActions []string         `json:"next_human_actions"`
 	Parent           *TreeRelative    `json:"parent"`
@@ -113,7 +112,7 @@ func FromTreeChallenge(c core.TreeChallenge) TreeChallenge {
 		kids = append(kids, rel(k))
 	}
 	return TreeChallenge{
-		Activity: FromTaskActivity(c.Activity), BudgetUSD: c.BudgetUSD, Children: kids, CostUSD: c.CostUSD, Dependencies: deps, FollowupsOpen: c.FollowupsOpen, ID: c.ID,
+		Activity: FromTaskActivity(c.Activity), BudgetUSD: c.BudgetUSD, Children: kids, CostUSD: c.CostUSD, Dependencies: deps, ID: c.ID,
 		NextHumanActions: acts, Parent: parent, Progress: progress, Status: string(c.Status), StatusLabel: statusLabel(c.Status), Tasks: tasks,
 		TasksDone: c.TasksDone, TasksTotal: c.TasksTotal, Title: c.Title, UpdatedAt: FormatTimestamp(c.UpdatedAt), UsesIntegration: c.UsesIntegration,
 	}

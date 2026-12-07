@@ -41,7 +41,7 @@ func (m *chatMark) coreMark() *core.ChatSessionMark {
 func needsChatMarkCheck(cmd Command, a Args) bool {
 	switch strings.Join(cmd.Path, " ") {
 	case "approve", "reject", "pass", "answer", "withdraw", "budget", "create", "requirement create",
-		"followup drop", "followup promote", "followup done", "cycle stop",
+		"cycle stop",
 		"goal add", "goal edit", "goal withdraw", "goal link", "goal unlink", "settings set":
 		return true
 	case "ingest":

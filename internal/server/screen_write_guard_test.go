@@ -21,8 +21,6 @@ var screenWriteRoutes = []string{
 	"/api/v1/workspaces/a/ingest",
 	"/api/v1/workspaces/a/cycle/stop",
 	"/api/v1/workspaces/a/cycle/scope",
-	"/api/v1/workspaces/a/followups/done",
-	"/api/v1/workspaces/a/followups/drop",
 	"/api/v1/workspaces/a/goals/add",
 	"/api/v1/workspaces/a/goals/G-1/edit",
 	"/api/v1/workspaces/a/goals/G-1/withdraw",

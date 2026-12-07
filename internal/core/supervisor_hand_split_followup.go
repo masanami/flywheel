@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// このファイルは手 split_followup（残った条件をフォローアップへ回して、ほかの条件で判定する）と、その手が使う
+// このファイルは手 split_followup（残った条件を「<元の課題>のフォローアップ」の課題の本文へ回して、ほかの条件で判定する）と、その手が使う
 // 「回せる条件」の引き方・「フォローアップへ回した条件（判定から外す）」の引き方を持つ。
 // 回せるのは、保留の原因の、タスクの検証の判断点の実行の記録済みの出力にある、区分つきの条件（deferred_conditions）だけ。
 // 判断点は番号（SVOutput.Conditions）で返し、条件の文は core が番号から引く（判断点が条件を書き換える・作ることを防ぐ）。
@@ -51,17 +51,18 @@ func formatSplittableConditions(conds []SupervisorCondition) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-// splitFollowupTitle は条件の文からフォローアップの題名（1 行）を作る。1 行ならそのまま、改行を含むときは空白 1 つにまとめる。
+// splitFollowupTitle は条件の文から、本文へ足す項目の題名（1 行）を作る。1 行ならそのまま、改行を含むときは空白 1 つにまとめる。
 func splitFollowupTitle(text string) string {
-	if followupTitleValid(text) {
+	if followupItemTitleValid(text) {
 		return text
 	}
 	return strings.Join(strings.Fields(text), " ")
 }
 
 // supervisorHandSplitFollowup は手 split_followup の実行。conditions の番号を、入力の「回せる条件」から引き（番号が空・回せる条件に無い・
-// 重複のときは何も書かずに ErrValidation。呼び出し側が対処の記録を failed にし、保留をオーナーへ上げる）、番号 1 件ごとに、そのタスクに
-// ぶら下がるフォローアップ（出どころ supervisor・題名は条件の文）を作り、対処の記録の conditions に回した番号と文を残し、保留を閉じる。
+// 重複のときは何も書かずに ErrValidation。呼び出し側が対処の記録を failed にし、保留をオーナーへ上げる）、回した条件を、課題の
+// 「<元の課題>のフォローアップ」の課題（無ければ P4 で作る）の本文に箇条書きで足し（1 件ごとに 1 項目。題名は条件の文で、
+// 説明にどのタスクの検証から回したかを書く）、対処の記録の conditions に回した番号と文を残し、保留を閉じる。
 func (s *Store) supervisorHandSplitFollowup(ctx context.Context, in supervisorHandInput) (supervisorHandOutcome, error) {
 	if in.TaskID == nil {
 		return supervisorHandOutcome{}, fmt.Errorf("%w: split_followup needs a hold that points at a task", ErrValidation)
@@ -95,17 +96,16 @@ func (s *Store) supervisorHandSplitFollowup(ctx context.Context, in supervisorHa
 		return supervisorHandOutcome{}, err
 	}
 	rec := &activityRecorder{tx: in.Tx, at: s.currentTime(), actor: actor, channel: ChannelInvoker, verification: VerificationNone, insert: s.insertActivity, runID: in.RunID}
+	items := make([]FollowupItem, 0, len(picked))
 	for _, c := range picked {
-		fin := FollowupInput{
-			ChallengeID: formatChallengeID(in.ChallengeID), TaskID: formatTaskID(*in.TaskID),
-			Title: splitFollowupTitle(c.Text), Source: FollowupSourceSupervisor,
+		it := FollowupItem{Title: splitFollowupTitle(c.Text), Detail: fmt.Sprintf("（タスク %s の検証から回した条件）", formatTaskID(*in.TaskID))}
+		if it.Title != c.Text {
+			it.Detail = c.Text + "\n" + it.Detail
 		}
-		if fin.Title != c.Text {
-			fin.Detail = c.Text
-		}
-		if _, err := createFollowup(ctx, in.Tx, rec, fin); err != nil {
-			return supervisorHandOutcome{}, err
-		}
+		items = append(items, it)
+	}
+	if _, err := appendFollowupItems(ctx, in.Tx, rec, in.ChallengeID, items); err != nil {
+		return supervisorHandOutcome{}, err
 	}
 	if err := setSupervisorActionConditions(ctx, in.Tx, in.ActionID, picked); err != nil {
 		return supervisorHandOutcome{}, err

@@ -125,8 +125,6 @@ const (
 	actionBudget                attestedAction = "budget"
 	actionOperationApprove      attestedAction = "operation_approve"
 	actionOperationReject       attestedAction = "operation_reject"
-	actionFollowupDrop          attestedAction = "followup_drop"
-	actionFollowupPromote       attestedAction = "followup_promote"
 	actionGoalAdd               attestedAction = "goal_add"
 	actionGoalEdit              attestedAction = "goal_edit"
 	actionGoalWithdraw          attestedAction = "goal_withdraw"
@@ -175,13 +173,13 @@ type verificationRegistryEntry struct {
 // 崩れないようにする）。(cli, tty_confirm)・(cli, relayed) は全操作、(ui, none) は計画の承認・
 // 保留を外した完了確認（T13。同時に課題の未承認の release を承認する。宣言の chat_approvable_operations が
 // release を含むときだけ。transitionGateInTx が照らす）・本番反映の保留つきの完了確認（T14。宣言が release を
-// 含まないときに画面が使う）・課題の差し戻し（計画の却下 T6 と完了の差し戻し T15）・提案の見送り（T23）・選ぶだけの回答（経路 ui の回答の限りは checkUIAnswer）・フォローアップを捨てるだけ・目標を足す／直す／取り下げる・設定の変更（agent.json の 3 欄。費用の上限は上げる・下げるとも受ける）
-// （計画の問いへの答え・予算の増額・不可逆操作の単独の承認と差し戻し・フォローアップをタスクに上げるは受けない）。
+// 含まないときに画面が使う）・課題の差し戻し（計画の却下 T6 と完了の差し戻し T15）・提案の見送り（T23）・選ぶだけの回答（経路 ui の回答の限りは checkUIAnswer）・目標を足す／直す／取り下げる・設定の変更（agent.json の 3 欄。費用の上限は上げる・下げるとも受ける）
+// （計画の問いへの答え・予算の増額・不可逆操作の単独の承認と差し戻しは受けない）。
 var verificationRegistry = []verificationRegistryEntry{
 	{Channel: ChannelCLI, Verification: VerificationTTYConfirm, anyAction: true},
 	{Channel: ChannelCLI, Verification: VerificationRelayed, anyAction: true},
 	{Channel: ChannelChat, Verification: VerificationRelayed, anyAction: true},
-	{Channel: ChannelUI, Verification: VerificationNone, actions: []attestedAction{actionApprovePlan, actionApproveCompletion, actionApproveCompletionHold, actionReject, actionPass, actionAnswer, actionFollowupDrop, actionGoalAdd, actionGoalEdit, actionGoalWithdraw, actionSettingsEdit}},
+	{Channel: ChannelUI, Verification: VerificationNone, actions: []attestedAction{actionApprovePlan, actionApproveCompletion, actionApproveCompletionHold, actionReject, actionPass, actionAnswer, actionGoalAdd, actionGoalEdit, actionGoalWithdraw, actionSettingsEdit}},
 }
 
 // registryAllows は (ch, v) の組が登録簿にあるかを判定する。

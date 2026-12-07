@@ -3,7 +3,6 @@ import {
   HOLD_KIND_PARENT_DIRECT,
   JUDGMENT_LABELS,
   TASK_ADDED_ORIGIN_LABELS,
-  TASK_ADDED_ORIGIN_SUPERVISOR_LABEL,
   VERDICT_LABELS,
   WHO_ME_UI_BUTTON,
   WHO_SUPERVISOR,
@@ -42,18 +41,8 @@ export const answeredBy = (h: ShowCardResponse["holds"][number]): string =>
       ? WHO_ME_UI_BUTTON
       : whoOf(h.answered_channel, h.answered_verification);
 
-// 足されたタスクの出どころの語。フォローアップの出どころがスーパーバイザーなら、その旨の語。
-export function addedOriginWord(
-  show: ShowCardResponse,
-  added: NonNullable<Task["added"]>,
-): string {
-  const followup =
-    added.followup_id === null
-      ? undefined
-      : (show.followups ?? []).find((f) => f.id === added.followup_id);
-  if (added.origin === "followup" && followup?.source === "supervisor") {
-    return TASK_ADDED_ORIGIN_SUPERVISOR_LABEL;
-  }
+// 足されたタスクの出どころの語。
+export function addedOriginWord(added: NonNullable<Task["added"]>): string {
   return label(TASK_ADDED_ORIGIN_LABELS, added.origin);
 }
 
@@ -122,7 +111,7 @@ export function decisionRows(
     rows.push({
       key: "added",
       at: task.added.added_at,
-      who: addedOriginWord(show, task.added),
+      who: addedOriginWord(task.added),
       what: "後から足されたタスク",
       reason: null,
       hand: null,

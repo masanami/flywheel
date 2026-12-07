@@ -9,7 +9,6 @@ import type {
   ApprovalSummaryResponse,
   ChallengeSpecResponse,
   CycleStarted,
-  FollowupListResponse,
   NeedsHumanResponse,
   PassResponse,
   QuestionsResponse,
@@ -28,8 +27,6 @@ import { answerMock } from "./answer.ts";
 import { chatMock } from "./chat.ts";
 import type { MockContext } from "./context.ts";
 import { cycleMock, cycleScreenExtras } from "./cycle.ts";
-import { followupActionsMock } from "./followup-actions.ts";
-import { ALPHA_FOLLOWUPS } from "./followups.ts";
 import { alphaGoal, goalsMock } from "./goals.ts";
 import { ingestMock } from "./ingest.ts";
 import { noticesMock } from "./notices.ts";
@@ -63,7 +60,6 @@ function emptyTree(
     children: [],
     cost_usd: 0,
     dependencies: [],
-    followups_open: 0,
     id,
     next_human_actions: [],
     parent: null,
@@ -167,7 +163,6 @@ export function createMockApi(
       },
       conflict_fixes: extra.conflict_fixes ?? [],
       direct_completions: m.directCompletions,
-      followups: extra.followups ?? [],
       goals: name === "alpha" && id === "C-28" ? [alphaGoal("G-1")] : [],
       holds: m.holds,
       operations: m.operations,
@@ -196,7 +191,7 @@ export function createMockApi(
     };
   };
 
-  // 口ごとのファイル（chat・answer・ingest・cycle・followup-actions・notices・settings・priorities）へ振り分ける。
+  // 口ごとのファイル（chat・answer・ingest・cycle・notices・settings・priorities）へ振り分ける。
   const ctx: MockContext = { store, wait, wsOf, itemOf };
   const chat = chatMock(ctx);
 
@@ -206,7 +201,6 @@ export function createMockApi(
     closeIssue: async () => null,
     ...ingestMock(ctx),
     ...cycleMock(ctx),
-    ...followupActionsMock(ctx),
     ...noticesMock(ctx),
     ...goalsMock(ctx),
     ...settingsMock(ctx),
@@ -243,16 +237,6 @@ export function createMockApi(
       return {
         challenges: all.filter((t) => t.status !== "done"),
         recent_done: all.filter((t) => t.status === "done"),
-      };
-    },
-    async followups(name, status): Promise<FollowupListResponse> {
-      await wait();
-      wsOf(name);
-      const all = name === "alpha" ? ALPHA_FOLLOWUPS : [];
-      return {
-        followups: all.filter(
-          (f) => status === "all" || f.status === (status ?? "open"),
-        ),
       };
     },
     async challenges(name) {
@@ -403,7 +387,6 @@ export function createMockApi(
           added_tasks: [],
           challenge_id: id,
           conflict_fixes: show?.conflict_fixes ?? [],
-          followups: (show?.followups ?? []).filter((f) => f.status === "open"),
           integration_ref: show?.challenge.integration_ref ?? null,
           tasks: tasks.map(({ t, phase, inTree }) => ({
             budget_usd: t.budget_impl_usd + t.budget_review_usd,

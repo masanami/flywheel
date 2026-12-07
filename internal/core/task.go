@@ -119,9 +119,7 @@ type Task struct {
 type TaskAdded struct {
 	Origin       TaskAdditionOrigin
 	OriginTaskID *string
-	// FollowupID は出どころが followup のとき、元のフォローアップの ID（"F-<n>"）。無ければ nil。
-	FollowupID *string
-	AddedAt    time.Time
+	AddedAt      time.Time
 }
 
 func (in TaskInput) valid() bool {
@@ -405,12 +403,6 @@ func setTaskStatus(ctx context.Context, tx *sql.Tx, rec *activityRecorder, id in
 	}
 	if err := rec.record("task", id, "task_status", map[string]any{"status": from}, map[string]any{"status": string(to)}); err != nil {
 		return false, err
-	}
-	if to == TaskStatusDone {
-		// 上げた先がこのタスクのフォローアップは、同じ書き込みで済みにする（タスクの状態を書く共通の所なので、呼び出し元に散らさない）。
-		if err := completeFollowupsPromotedToTask(ctx, tx, rec, id); err != nil {
-			return false, err
-		}
 	}
 	return true, nil
 }

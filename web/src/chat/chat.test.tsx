@@ -134,7 +134,7 @@ const ROUTES: [string, string][] = [
   ["仕事の状態", "#/a/alpha/work"],
   ["目標と優先度", "#/a/alpha/goals"],
   ["設定", "#/a/alpha/settings"],
-  ["フォローアップ", "#/a/alpha/other"],
+  ["その他", "#/a/alpha/other"],
   ["課題の詳細", "#/a/alpha/challenges/C-3"],
   ["旧 history URL", "#/a/alpha/challenges/C-3/history"],
   ["計画の本文", "#/a/alpha/challenges/C-3/plan"],

@@ -165,11 +165,11 @@ func TestNewCycleStarter_MapsTheChildsOutcome(t *testing.T) {
 func TestNewCycleStarter_PassesTheTriggerAndWorkspace(t *testing.T) {
 	ws := initWorkspaceWithWork(t)
 	exe, rec := fakeExecutable(t)
-	if got, err := NewCycleStarterWait(func() (string, error) { return exe, nil }, testSignalWait)(ws, "followup_promote"); err != nil || !got.Started {
+	if got, err := NewCycleStarterWait(func() (string, error) { return exe, nil }, testSignalWait)(ws, "ingest"); err != nil || !got.Started {
 		t.Fatalf("got %+v err=%v", got, err)
 	}
 	args := waitFile(t, rec)
-	if want := "cycle --trigger followup_promote --workspace " + ws; len(args) < len(want) || args[:len(want)] != want {
+	if want := "cycle --trigger ingest --workspace " + ws; len(args) < len(want) || args[:len(want)] != want {
 		t.Errorf("args = %q, want prefix %q", args, want)
 	}
 }

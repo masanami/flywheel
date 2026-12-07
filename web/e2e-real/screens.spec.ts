@@ -15,8 +15,7 @@ async function menuItem(panel: Locator, name: string, exact = false) {
 }
 
 // 本物の `flywheel serve` と種のストア（Go のテスト TestE2ESeed）で、画面が出そろった後の筋書きを確かめる。#813
-// 種: C-1 計画の承認待ち（タスク 2 件・問い 2 件。2 件目だけ回答済み）・C-2 進行中（タスク 3 件）・C-3 対応待ち・C-4 完了、
-// F-1 未・F-2 済み・F-3 捨てた（フォローアップ）。種の題名は internal/core/e2e_seed_test.go と同じにする。
+// 種: C-1 計画の承認待ち（タスク 2 件・問い 2 件。2 件目だけ回答済み）・C-2 進行中（タスク 3 件）・C-3 対応待ち・C-4 完了。種の題名は internal/core/e2e_seed_test.go と同じにする。
 // 試験は 1 つの serve と 1 つの種を共有する。計画の承認の試験だけが種を書き換えるので、最後に置く。
 test.use({ baseURL: process.env[BASE_URL_ENV] });
 
@@ -34,33 +33,6 @@ test("AC-440 #813: 本物の serve で、課題の詳細に、種にした課題
   for (const key of ["タスク a", "タスク b", "タスク c"]) {
     await expect(tree.getByText(key, { exact: false }).first()).toBeVisible();
   }
-});
-
-test("AC-441 #813: 本物の serve で、フォローアップの一覧に、種にしたフォローアップの題名が出る", async ({
-  page,
-}) => {
-  await page.goto(`/#/a/${AGENT}/other`);
-  await expect(
-    page.getByRole("heading", { name: "フォローアップ" }),
-  ).toBeVisible();
-  await expect(
-    page.getByTestId("followup-row").filter({ hasText: "未のフォローアップ" }),
-  ).toBeVisible();
-  // 済みへ切り替えると、済みの題名が出る。切り替えの札は「済み（件数）」の形で、
-  // 未の行をまとめて整理する「済みにする」のボタンと取り違えないよう、括弧まで合わせる。
-  await page.getByRole("button", { name: /^済み（/ }).click();
-  await expect(
-    page
-      .getByTestId("followup-row")
-      .filter({ hasText: "済みのフォローアップ" }),
-  ).toBeVisible();
-  // 捨てたへ切り替えると、捨てた題名が出る
-  await page.getByRole("button", { name: /^捨てた（/ }).click();
-  await expect(
-    page
-      .getByTestId("followup-row")
-      .filter({ hasText: "捨てたフォローアップ" }),
-  ).toBeVisible();
 });
 
 test("AC-442 #813: 本物の serve で、「あなた待ち」に、種にした計画の承認待ちの課題の題名が出る", async ({

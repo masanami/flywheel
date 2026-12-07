@@ -75,7 +75,6 @@ type ShowCardResponse struct {
 	Challenge         ShowChallenge         `json:"challenge"`
 	ConflictFixes     []PassedConflictFix   `json:"conflict_fixes"`
 	DirectCompletions []DirectCompletion    `json:"direct_completions"`
-	Followups         []Followup            `json:"followups"`
 	Goals             []Goal                `json:"goals"`
 	Holds             []Hold                `json:"holds"`
 	IssueLifecycle    *core.IssueLifecycle  `json:"issue_lifecycle,omitempty"`
@@ -108,7 +107,6 @@ type ApprovedCardResponse struct {
 	Challenge         ShowChallenge         `json:"challenge"`
 	ConflictFixes     []PassedConflictFix   `json:"conflict_fixes"`
 	DirectCompletions []DirectCompletion    `json:"direct_completions"`
-	Followups         []Followup            `json:"followups"`
 	Goals             []Goal                `json:"goals"`
 	Holds             []Hold                `json:"holds"`
 	ObservationGroups []RunObservationGroup `json:"observation_groups"`
@@ -135,7 +133,7 @@ func FromApprovedChallengeDetailCard(d *core.ChallengeDetail, card *core.Card, t
 	s := FromChallengeDetailCard(d, card, core.TreeChallenge{})
 	out := ApprovedCardResponse{
 		Additions: s.Additions, Approvals: s.Approvals, Budget: s.Budget, Card: s.Card, Challenge: s.Challenge, ConflictFixes: s.ConflictFixes,
-		DirectCompletions: s.DirectCompletions, Followups: s.Followups, Goals: s.Goals, Holds: s.Holds, ObservationGroups: s.ObservationGroups, Operations: s.Operations, Pairs: s.Pairs, Plans: s.Plans,
+		DirectCompletions: s.DirectCompletions, Goals: s.Goals, Holds: s.Holds, ObservationGroups: s.ObservationGroups, Operations: s.Operations, Pairs: s.Pairs, Plans: s.Plans,
 		Requirement: s.Requirement, Runs: s.Runs, SliceSplit: s.SliceSplit, SourceBinding: s.SourceBinding, SourceChildren: s.SourceChildren, Stages: s.Stages,
 		SupervisorActions: s.SupervisorActions, SupervisorHandsTaken: s.SupervisorHandsTaken, Tasks: s.Tasks, Waiting: s.Waiting,
 	}
@@ -172,7 +170,7 @@ func FromChallengeDetailCard(d *core.ChallengeDetail, card *core.Card, tree core
 	s := FromChallengeDetail(d)
 	return ShowCardResponse{
 		IssueLifecycle: s.IssueLifecycle,
-		Additions:      FromTaskAdditionsForScreen(d.Additions), Approvals: s.Approvals, Budget: s.Budget, Card: FromCard(card), Challenge: s.Challenge, ConflictFixes: s.ConflictFixes, DirectCompletions: s.DirectCompletions, Followups: s.Followups, Goals: s.Goals, Holds: FromHoldsForScreen(d.Holds), ObservationGroups: s.ObservationGroups,
+		Additions:      FromTaskAdditionsForScreen(d.Additions), Approvals: s.Approvals, Budget: s.Budget, Card: FromCard(card), Challenge: s.Challenge, ConflictFixes: s.ConflictFixes, DirectCompletions: s.DirectCompletions, Goals: s.Goals, Holds: FromHoldsForScreen(d.Holds), ObservationGroups: s.ObservationGroups,
 		Operations: s.Operations, Pairs: s.Pairs, Plans: s.Plans, Requirement: s.Requirement, Runs: s.Runs, SliceSplit: s.SliceSplit, SourceBinding: s.SourceBinding, SourceChildren: s.SourceChildren, Stages: s.Stages,
 		SupervisorActions: s.SupervisorActions, SupervisorHandsTaken: s.SupervisorHandsTaken,
 		Tasks:   s.Tasks,

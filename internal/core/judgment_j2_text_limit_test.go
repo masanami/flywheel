@@ -88,9 +88,8 @@ func TestJ2OutputSchema_TaskTextsCarryTheSameLimitsAsTheValidation(t *testing.T)
 	t.Parallel()
 	want := map[string]float64{"key": 2000, "title": 2000, "body": 6000, "done_criteria": 2000}
 	for name, schema := range map[string][]byte{
-		"plan":            j2OutputSchema(),
-		"expand":          j2ExpandOutputSchema(),
-		"expand followup": j2ExpandOutputSchemaFor(TaskAdditionOriginFollowup),
+		"plan":   j2OutputSchema(),
+		"expand": j2ExpandOutputSchema(),
 	} {
 		props := j2SchemaTaskProps(t, schema)
 		for field, limit := range want {

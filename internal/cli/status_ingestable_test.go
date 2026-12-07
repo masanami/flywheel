@@ -7,7 +7,7 @@ import (
 	"github.com/masanami/flywheel/internal/core/coretest"
 )
 
-// `flywheel status` の ingestable・followups と、文の出力「いま進められること」
+// `flywheel status` の ingestable と、文の出力「いま進められること」
 // （masanami/flywheel#779。受入基準の番号は AC-<番号>）。
 
 const ingRepo = "owner/ing-repo"
@@ -40,7 +40,7 @@ func TestStatus_AC230_AC231_AC233_AC247_RootKeysAndEmptyIngestable(t *testing.T)
 	t.Parallel()
 	ws := initializedWorkspace(t)
 	doc := runJSON(t, ws, "status")
-	for _, k := range []string{"ingestable", "followups", "approved", "binary_commit", "needs_human", "parent_agent", "waiting_external", "cycle_work"} {
+	for _, k := range []string{"ingestable", "approved", "binary_commit", "needs_human", "parent_agent", "waiting_external", "cycle_work"} {
 		if _, ok := doc[k]; !ok {
 			t.Errorf("status root has no %q key: %v", k, doc)
 		}
@@ -130,16 +130,12 @@ func TestStatus_AC248_UnresolvedSelfAssigneesSetsError(t *testing.T) {
 	}
 }
 
-// AC-249（#779）: 未のフォローアップが 2 件のとき followups.open は 2。AC-250・AC-251 は core のテストが直接確かめる。
-func TestStatus_AC249_FollowupsOpen(t *testing.T) {
+// flywheel#1669: 状況に followups のキーは無い（フォローアップの概念を外した）。
+func TestStatus_NoFollowupsKey_1669(t *testing.T) {
 	t.Parallel()
 	ws := initializedWorkspace(t)
-	coretest.InsertFollowup(t, ws, coretest.FollowupRow{Title: "a"})
-	coretest.InsertFollowup(t, ws, coretest.FollowupRow{Title: "b"})
-	coretest.InsertFollowup(t, ws, coretest.FollowupRow{Title: "done", Status: "done", Note: "n"})
-	f, ok := runJSON(t, ws, "status")["followups"].(map[string]any)
-	if !ok || f["open"] != 2.0 || len(f) != 1 {
-		t.Fatalf("followups = %v, want {open: 2}", f)
+	if _, ok := runJSON(t, ws, "status")["followups"]; ok {
+		t.Fatal("status still has the followups key")
 	}
 }
 
@@ -147,7 +143,7 @@ func TestStatus_AC249_FollowupsOpen(t *testing.T) {
 
 var statusTextHeadings = []string{
 	"あなたの承認を待っているもの:", "あなたの回答を待っているもの:", "そのほかの、あなたの操作を待っているもの:",
-	"対応が進行中（いまは承認できないもの）:", "確認用の通知:", "取り込めるもの:", "サイクルを回すと進むもの", "オーケストレーターの番:", "外を待っているもの:", "承認済みの不可逆操作:", "未のフォローアップ",
+	"対応が進行中（いまは承認できないもの）:", "確認用の通知:", "取り込めるもの:", "サイクルを回すと進むもの", "オーケストレーターの番:", "外を待っているもの:", "承認済みの不可逆操作:",
 }
 
 // textSection は heading から次の見出しの直前までを返す（見出しが無ければ空）。
@@ -184,8 +180,6 @@ func TestStatusText_SectionsOfWhatCanBeAdvanced(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("approve exit=%d (stdout=%q stderr=%q pty=%q)", code, stdout, stderr, pty)
 	}
-	coretest.InsertFollowup(t, ws, coretest.FollowupRow{Title: "f1"})
-	coretest.InsertFollowup(t, ws, coretest.FollowupRow{Title: "f2"})
 
 	got := runText(t, ws, "status")
 	if !strings.Contains(got, "いま進められること") { // AC-265
@@ -210,8 +204,8 @@ func TestStatusText_SectionsOfWhatCanBeAdvanced(t *testing.T) {
 	if a := textSection(got, "承認済みの不可逆操作:"); !strings.Contains(a, approvedOp) { // AC-277
 		t.Errorf("approved section = %q, want %s", a, approvedOp)
 	}
-	if f := textSection(got, "未のフォローアップ"); !strings.Contains(f, "2 件") { // AC-271
-		t.Errorf("followups line = %q, want 2 件", f)
+	if strings.Contains(got, "未のフォローアップ") { // flywheel#1669 で外した
+		t.Errorf("status text still has the followups line: %q", got)
 	}
 	if c := textSection(got, "サイクルを回すと進むもの"); !strings.Contains(c, "件") || strings.Contains(c, "なし") { // AC-278
 		t.Errorf("cycle work line = %q, want a count", c)
@@ -261,7 +255,7 @@ func TestStatusText_AC276_WaitingExternalSection(t *testing.T) {
 }
 
 // AC-280・AC-281・AC-282（#779）: あなたを待つもの・取り込めるもの・サイクルを回すと進むものが無ければ、その旨が出る。
-// 未のフォローアップがあっても同じで、終了コードは 0（runText が 0 を要求する）。
+// 優先度 P4 の「<元の課題>のフォローアップ」の課題があっても同じで、終了コードは 0（runText が 0 を要求する）。
 func TestStatusText_AC280_AC281_AC282_NothingToAdvanceIsStated(t *testing.T) {
 	t.Parallel()
 	ws := initializedWorkspace(t)
@@ -269,10 +263,12 @@ func TestStatusText_AC280_AC281_AC282_NothingToAdvanceIsStated(t *testing.T) {
 	if got := runText(t, ws, "status"); !strings.Contains(got, nothing) {
 		t.Errorf("empty workspace text = %q, want %q", got, nothing)
 	}
-	coretest.InsertFollowup(t, ws, coretest.FollowupRow{Title: "f"})
-	got := runText(t, ws, "status")
-	if !strings.Contains(got, nothing) || !strings.Contains(got, "1 件") {
-		t.Errorf("text with only a followup = %q, want %q and the followup count", got, nothing)
+	orig := createForCase(t, ws)
+	coretest.Exec(t, ws, `UPDATE challenge SET status = 'done' WHERE id = ?`, challengeIDToInternalID(t, orig))
+	fu := createForCase(t, ws)
+	coretest.Exec(t, ws, `UPDATE challenge SET priority = 'P4', origin = 'followup', followup_of = ? WHERE id = ?`, orig, challengeIDToInternalID(t, fu))
+	if got := runText(t, ws, "status"); !strings.Contains(got, nothing) {
+		t.Errorf("text with only a P4 follow-up challenge = %q, want %q", got, nothing)
 	}
 }
 

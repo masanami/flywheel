@@ -1,6 +1,6 @@
 package view
 
-// このファイルは、画面のボタンで受ける操作（回答・取り込み・サイクルを止める・フォローアップを済みにする／捨てる）と、サイクルの画面の値・起きたことの知らせの
+// このファイルは、画面のボタンで受ける操作（回答・取り込み・サイクルを止める）と、サイクルの画面の値・起きたことの知らせの
 // JSON の形を持つ。API（internal/server）が返す・受ける形で、`flywheel` のコマンドの --json とは共有しない
 // （サイクルの画面の値は、CLI の `cycle status --json` の型 CycleStatus に足さず、別の型 CycleScreen に分ける）。
 
@@ -67,20 +67,6 @@ type CycleStopResponse struct {
 	Requested bool    `json:"requested"`
 	Running   bool    `json:"running"`
 }
-
-// FollowupDoneRequest は `POST …/followups/done` の本文（ids は済みにするフォローアップ。note は確かめた結果で、空では送れない）。
-type FollowupDoneRequest struct {
-	IDs  []string `json:"ids"`
-	Note string   `json:"note"`
-}
-
-// FollowupDropRequest は `POST …/followups/drop` の本文（ids は捨てるフォローアップ。reason は捨てる理由で、空では送れない）。
-type FollowupDropRequest struct {
-	IDs    []string `json:"ids"`
-	Reason string   `json:"reason"`
-}
-
-// 済みにする・捨てるの成功の本文は、FollowupListResponse（変えたフォローアップ）。
 
 // CycleCost は、サイクルの画面の費用の内訳の 1 行（対象のサイクルの、終わった実行を種類で分けた額）。
 // kind は実行の種類（judgment・delegate・contract）、role は判断点の役割（判断点の実行だけ。それ以外は null）。

@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// 本物の `flywheel serve` に向けたブラウザの E2E（課題のツリー・フォローアップの一覧・「いま進められること」・計画の承認）。偽の API の E2E
+// 本物の `flywheel serve` に向けたブラウザの E2E（課題のツリー・「いま進められること」・計画の承認）。偽の API の E2E
 // （playwright.config.ts・e2e/）とは設定も置き場も分け、`make e2e-real`（ui-build と build の後）で流す。
 // make check と `make e2e` には入らない。準備の段（e2e-real/global-setup.ts）が一時ディレクトリに
 // HOME・XDG_CONFIG_HOME・作業ディレクトリ・ワークスペースを作り、Go のテスト（TestE2ESeed）で

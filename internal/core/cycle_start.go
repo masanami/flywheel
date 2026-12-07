@@ -30,22 +30,21 @@ func CycleStartReasonValues() []CycleStartReason {
 
 // サイクルの記録の trigger の値のうち、決まった値（`flywheel cycle --trigger` は自由な文字列も受ける）。
 const (
-	CycleTriggerManual          = "manual"
-	CycleTriggerUI              = "ui"
-	CycleTriggerApprove         = "approve"
-	CycleTriggerReject          = "reject"
-	CycleTriggerAnswer          = "answer"
-	CycleTriggerBudget          = "budget"
-	CycleTriggerIngest          = "ingest"
-	CycleTriggerFollowupPromote = "followup_promote"
-	CycleTriggerContinue        = "continue"
+	CycleTriggerManual   = "manual"
+	CycleTriggerUI       = "ui"
+	CycleTriggerApprove  = "approve"
+	CycleTriggerReject   = "reject"
+	CycleTriggerAnswer   = "answer"
+	CycleTriggerBudget   = "budget"
+	CycleTriggerIngest   = "ingest"
+	CycleTriggerContinue = "continue"
 )
 
 // CycleTriggerValues は決まった trigger の全値を返す。
 func CycleTriggerValues() []string {
 	return []string{
 		CycleTriggerManual, CycleTriggerUI, CycleTriggerApprove, CycleTriggerReject, CycleTriggerAnswer,
-		CycleTriggerBudget, CycleTriggerIngest, CycleTriggerFollowupPromote, CycleTriggerContinue,
+		CycleTriggerBudget, CycleTriggerIngest, CycleTriggerContinue,
 	}
 }
 

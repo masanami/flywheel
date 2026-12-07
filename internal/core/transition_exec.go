@@ -384,12 +384,6 @@ func (s *Store) transitionInTx(ctx context.Context, tx *sql.Tx, rec *activityRec
 			}
 		}
 	}
-	// 完了（T13・T14 の両方）になる課題へ上げてある未のフォローアップを、同じトランザクションで済みにする。
-	if target == StatusDone {
-		if err := completeFollowupsPromotedTo(ctx, tx, rec, cid); err != nil {
-			return nil, err
-		}
-	}
 
 	return &Challenge{
 		ID:           formatChallengeID(cid),
