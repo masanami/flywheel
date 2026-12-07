@@ -108,6 +108,11 @@ func (s *Store) acquireNamedLock(ctx context.Context, name, cycleID string) (rel
 	}()
 	for {
 		acquired, err := s.tryNamedLock(ctx, name, holder)
+		if err != nil && ctx.Err() != nil {
+			// 待ちの途中で ctx が切れると、database/sql がトランザクションを先に巻き戻し、
+			// 「transaction has already been committed or rolled back」が返ることがある。呼び手には ctx の誤りを返す。
+			return nil, ctx.Err()
+		}
 		if err != nil && !errors.Is(err, ErrStoreBusy) {
 			return nil, err
 		}
