@@ -274,14 +274,14 @@ it("キャンセルでは何も送らず、フォームが閉じて一覧はそ�
   );
 });
 
-it("「目標を足す」で空のフォームが開き（削除は無い）、保存で add を送る", async () => {
+it("「目標を足す」で空のフォームが開き（取り下げは無い）、保存で add を送る", async () => {
   const root = await open(OK, [], {
     "POST /api/v1/workspaces/alpha/goals/add": jsonResp(200, { goal: G1 }),
   });
   await within(root).findByTestId("goals-empty");
   fireEvent.click(within(root).getByTestId("goals-add"));
   const form = within(root).getByTestId("goals-form");
-  expect(within(form).queryByRole("button", { name: "削除" })).toBeNull();
+  expect(within(form).queryByRole("button", { name: "取り下げ" })).toBeNull();
   fireEvent.change(within(form).getByLabelText("目標"), {
     target: { value: "新しい目標" },
   });
@@ -297,19 +297,59 @@ it("「目標を足す」で空のフォームが開き（削除は無い）、�
   });
 });
 
-it("「削除」は取り下げの口を、理由と版つきで呼ぶ", async () => {
+const openWithdraw = async (root: HTMLElement) => {
+  await within(root).findByTestId("goals-list");
+  fireEvent.click(
+    within(root).getByRole("button", { name: "架空の目標A を編集" }),
+  );
+  fireEvent.click(within(root).getByRole("button", { name: "取り下げ" }));
+};
+
+it("「取り下げ」は理由の欄を開くだけで、「取り下げる」で確定するまで送らない", async () => {
   const root = await open(OK, [G1], {
     "POST /api/v1/workspaces/alpha/goals/G-1/withdraw": jsonResp(200, {
       goal: G1,
     }),
   });
-  await within(root).findByTestId("goals-list");
-  fireEvent.click(
-    within(root).getByRole("button", { name: "架空の目標A を編集" }),
-  );
-  fireEvent.click(within(root).getByRole("button", { name: "削除" }));
+  await openWithdraw(root);
+  const box = within(root).getByTestId("goals-withdraw");
+  expect(within(box).getByRole("button", { name: "取り下げる" })).toBeEnabled();
+  expect(posts()).toHaveLength(0);
+});
+
+it("書いた理由が取り下げの口の reason に、版つきで渡る", async () => {
+  const root = await open(OK, [G1], {
+    "POST /api/v1/workspaces/alpha/goals/G-1/withdraw": jsonResp(200, {
+      goal: G1,
+    }),
+  });
+  await openWithdraw(root);
+  const box = within(root).getByTestId("goals-withdraw");
+  fireEvent.change(within(box).getByRole("textbox"), {
+    target: { value: "  方針が変わったため  " },
+  });
+  fireEvent.click(within(box).getByRole("button", { name: "取り下げる" }));
   await waitFor(() => expect(posts()).toHaveLength(1));
   expect(posts()[0]?.url).toBe("/api/v1/workspaces/alpha/goals/G-1/withdraw");
+  expect(JSON.parse(posts()[0]?.body ?? "{}")).toEqual({
+    reason: "方針が変わったため",
+    expected_updated_at: "2026-11-10T01:00:00.000Z",
+  });
+});
+
+it("理由が空（空白だけ）のまま確定すると、決まった文が reason に渡る", async () => {
+  const root = await open(OK, [G1], {
+    "POST /api/v1/workspaces/alpha/goals/G-1/withdraw": jsonResp(200, {
+      goal: G1,
+    }),
+  });
+  await openWithdraw(root);
+  const box = within(root).getByTestId("goals-withdraw");
+  fireEvent.change(within(box).getByRole("textbox"), {
+    target: { value: "   " },
+  });
+  fireEvent.click(within(box).getByRole("button", { name: "取り下げる" }));
+  await waitFor(() => expect(posts()).toHaveLength(1));
   expect(JSON.parse(posts()[0]?.body ?? "{}")).toEqual({
     reason: "画面から取り下げた",
     expected_updated_at: "2026-11-10T01:00:00.000Z",

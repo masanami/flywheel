@@ -38,7 +38,8 @@ export const GOALS_LIST_GUIDE =
 export const GOALS_ADD_LABEL = "目標を足す";
 export const GOALS_SAVE_LABEL = "保存";
 export const GOALS_CANCEL_LABEL = "キャンセル";
-export const GOALS_DELETE_LABEL = "削除";
+export const GOALS_WITHDRAW_LABEL = "取り下げ";
+export const GOALS_WITHDRAW_CONFIRM_LABEL = "取り下げる";
 export const GOALS_STATEMENT_LABEL = "目標";
 export const GOALS_DUE_LABEL = "期限";
 export const GOALS_DUE_PLACEHOLDER = "なくてもよい。例: 2027-03-31";
@@ -49,7 +50,10 @@ export const GOALS_SAVE_FAILED =
   "保存できませんでした。文（改行なし・500 文字まで）と期限の形を確かめてください。";
 export const GOALS_CONFLICT_TEXT =
   "ほかの経路で先に変わっています。上書きしていません。キャンセルして目標を開き直し、最新の内容で操作し直してください。";
-// 「削除」は目標を消さず取り下げる。取り下げた目標は一覧に出ないが、記録には残る
+// 「取り下げ」は目標を消さず取り下げる。取り下げた目標は一覧に出ないが、記録には残る。
+// 理由は任意で、空のときだけこの決まった文を記録する（取り下げた目標とその理由は、対話の欄の AI が読める）
 export const GOALS_WITHDRAW_REASON = "画面から取り下げた";
+export const GOALS_WITHDRAW_REASON_LABEL =
+  "取り下げる理由（なくてもよい。空なら「画面から取り下げた」と記録します）";
 export const GOALS_WRITE_NOTE =
-  "画面で変えても対話の欄で変えても、同じ記録に残ります。「削除」は目標を取り下げます（記録には残ります）。";
+  "画面で変えても対話の欄で変えても、同じ記録に残ります。「取り下げ」は理由を書いて目標を取り下げます（記録には残ります）。";
