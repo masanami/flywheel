@@ -181,6 +181,16 @@ func runFakeGH(argv []string) int {
 	case "current_login_ok":
 		fmt.Print(`{"login":"masanami"}`)
 		return 0
+	case "auth_token_ok":
+		if strings.Join(argv, " ") != "auth token" {
+			fmt.Fprintf(os.Stderr, "fake gh: unexpected args %q\n", argv)
+			return 1
+		}
+		fmt.Println("gho_secret_value")
+		return 0
+	case "auth_token_empty":
+		fmt.Println("")
+		return 0
 	case "current_login_fail_empty":
 		fmt.Print(`{"login":""}`)
 		return 0
