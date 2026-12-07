@@ -645,7 +645,6 @@ describe("サイクルを止める・終わった理由（#806）", () => {
       watching: [],
     },
     state: "running",
-    supervisor_actions: [],
   });
 
   async function openRunning(extra: Record<string, unknown>) {

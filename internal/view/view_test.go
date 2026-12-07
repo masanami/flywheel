@@ -756,13 +756,16 @@ func TestFromHoldForScreenAddsCheckAndButtonsButFromHoldDoesNot(t *testing.T) {
 	}
 }
 
-func TestNewCycleScreenKeepsTheStatusAndNeverNullsTheNewLists(t *testing.T) {
+func TestNewCycleScreenKeepsTheStatusAndNeverNullsCosts(t *testing.T) {
 	reason := "settled"
-	got := marshal(t, view.NewCycleScreen(view.CycleStatus{State: "idle", LastEndReason: &reason}, nil, nil))
-	for _, want := range []string{`"state":"idle"`, `"last_end_reason":"settled"`, `"supervisor_actions":[]`, `"costs":[]`} {
+	got := marshal(t, view.NewCycleScreen(view.CycleStatus{State: "idle", LastEndReason: &reason}, nil))
+	for _, want := range []string{`"state":"idle"`, `"last_end_reason":"settled"`, `"costs":[]`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("NewCycleScreen = %s, want %s", got, want)
 		}
+	}
+	if strings.Contains(got, "supervisor_actions") {
+		t.Errorf("NewCycleScreen = %s, want no supervisor_actions", got)
 	}
 }
 
