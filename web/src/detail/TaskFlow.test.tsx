@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import type { Task, TaskDelegate } from "../api/types.gen.ts";
-import { path, EDGES, TaskFlowList, edgeGeometry } from "./TaskFlow.tsx";
+import { TaskTree } from "../tree/TaskTree.tsx";
+import { path, EDGES, edgeGeometry, taskFlowExpand } from "./TaskFlow.tsx";
 
 afterEach(cleanup);
 
@@ -37,11 +38,27 @@ function delegate(
   };
 }
 
-function task(d: TaskDelegate): Task {
-  return { id: "T-1", title: "題名", delegate: d } as Task;
+function task(d: TaskDelegate | null, id = "T-1"): Task {
+  return { id, title: `題名 ${id}`, delegate: d } as Task;
 }
 
-test("CI の次に完了確認が来たら、steps に行の無いレビューを間に補う", () => {
+// 詳細の TreeView と同じく、TaskTree に taskFlowExpand を渡して出す。
+function renderTree(tasks: Task[]) {
+  return render(
+    <TaskTree
+      tasks={tasks.map((t) => ({
+        key: t.id,
+        id: t.id,
+        title: t.title,
+        depends_on: [],
+        phase: "running",
+      }))}
+      expand={taskFlowExpand(tasks)}
+    />,
+  );
+}
+
+test("CI の次にマージが来たら、steps に行の無いレビューを間に補う", () => {
   expect(path(delegate(["quality", "publish", "ci", "land"]))).toEqual([
     "quality",
     "publish",
@@ -60,7 +77,7 @@ test("CI の次に指摘対応が来たら、間にレビューを補う", () =>
   ]);
 });
 
-test("指摘対応の後に完了確認、完了確認の後に指摘対応が来ても、間にレビューを補う", () => {
+test("指摘対応の後にマージ、マージの後に指摘対応が来ても、間にレビューを補う", () => {
   expect(path(delegate(["ci", "respond", "land", "respond"]))).toEqual([
     "ci",
     "review",
@@ -132,7 +149,7 @@ test("線は箱の縁で止まり、往復の組は別の座標を通る", () =>
 });
 
 test("右端の節点が viewBox の内に収まる", () => {
-  render(<TaskFlowList tasks={[task(delegate(["quality", "ci"]))]} />);
+  renderTree([task(delegate(["quality", "ci"]))]);
   fireEvent.click(screen.getByTestId("task-flow-toggle"));
   const svg = screen.getByTestId("task-flow-diagram");
   const w = Number(svg.getAttribute("viewBox")?.split(" ")[2]);
@@ -146,7 +163,7 @@ test("右端の節点が viewBox の内に収まる", () => {
 });
 
 test("aria-label に今いるステップが入る", () => {
-  render(<TaskFlowList tasks={[task(delegate(["quality", "ci"]))]} />);
+  renderTree([task(delegate(["quality", "ci"]))]);
   fireEvent.click(screen.getByTestId("task-flow-toggle"));
   expect(
     screen.getByTestId("task-flow-diagram").getAttribute("aria-label"),
@@ -154,10 +171,55 @@ test("aria-label に今いるステップが入る", () => {
 });
 
 test("写せるステップが 0 件なら図の代わりに「まだ始まっていません」を出す", () => {
-  render(<TaskFlowList tasks={[task(delegate(["resolve", "workspace"]))]} />);
+  renderTree([task(delegate(["resolve", "workspace"]))]);
   fireEvent.click(screen.getByTestId("task-flow-toggle"));
   expect(screen.queryByTestId("task-flow-diagram")).toBeNull();
   expect(screen.getByTestId("task-flow-body").textContent).toBe(
     "まだ始まっていません",
   );
+});
+
+test("図の節点に「完了確認」は出ず、「マージ」が出る", () => {
+  renderTree([task(delegate(["quality", "ci"]))]);
+  fireEvent.click(screen.getByTestId("task-flow-toggle"));
+  const svg = screen.getByTestId("task-flow-diagram");
+  expect(svg.querySelector('[data-node="マージ"]')).not.toBeNull();
+  expect(svg.querySelector('[data-node="完了確認"]')).toBeNull();
+  expect(svg.textContent).not.toContain("完了確認");
+});
+
+test("タスクの名前は 1 回だけ出て、開いても増えず、開けるのは 1 つだけ", () => {
+  renderTree([
+    task(delegate(["quality", "ci"]), "T-1"),
+    task(delegate(["implement"]), "T-2"),
+  ]);
+  expect(screen.getAllByText("題名 T-1")).toHaveLength(1);
+  const [t1, t2] = screen.getAllByTestId("task-flow-toggle") as HTMLElement[];
+  fireEvent.click(t1 as HTMLElement);
+  expect(screen.getAllByText("題名 T-1")).toHaveLength(1);
+  expect(screen.getAllByTestId("task-flow-diagram")).toHaveLength(1);
+  expect(screen.getByTestId("task-flow-body")).toHaveAttribute(
+    "data-task",
+    "T-1",
+  );
+  fireEvent.click(t2 as HTMLElement);
+  expect(screen.getAllByTestId("task-flow-diagram")).toHaveLength(1);
+  expect(screen.getByTestId("task-flow-body")).toHaveAttribute(
+    "data-task",
+    "T-2",
+  );
+  fireEvent.click(t2 as HTMLElement);
+  expect(screen.queryByTestId("task-flow-body")).toBeNull();
+});
+
+test("委譲の記録の無い・steps が 0 件のタスクには ▶ を出さない", () => {
+  renderTree([
+    task(null, "T-1"),
+    task(delegate([]), "T-2"),
+    task(delegate(["implement"]), "T-3"),
+  ]);
+  const toggles = screen.getAllByTestId("task-flow-toggle");
+  expect(toggles).toHaveLength(1);
+  expect(toggles[0]).toHaveAttribute("data-task", "T-3");
+  expect(toggles[0]).toHaveTextContent("▶");
 });

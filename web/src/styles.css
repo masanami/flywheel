@@ -1432,22 +1432,20 @@ textarea {
   background: var(--board-card-border);
 }
 
-.task-flow-list {
-  list-style: none;
-  padding-left: 0;
-}
 .task-flow-toggle {
+  position: absolute;
   border: 0;
   background: none;
   cursor: pointer;
   width: 1.5em;
+  padding: 0;
+  color: var(--board-fg);
 }
-.task-flow-toggle-space {
-  display: inline-block;
-  width: 1.5em;
+.task-box[data-expandable="true"] {
+  padding-left: 1.7rem;
 }
 .task-flow-body {
-  margin: 0.5em 0 0.5em 1.5em;
+  margin: 0.5em 0;
   overflow-x: auto;
 }
 

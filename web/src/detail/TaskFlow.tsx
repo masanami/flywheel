@@ -1,4 +1,3 @@
-import { useState } from "react";
 import type { Task, TaskDelegate } from "../api/types.gen.ts";
 import {
   DIAGRAM_FLOWS,
@@ -8,6 +7,7 @@ import {
   stepName,
   stepNode,
 } from "../flow/stepNames.ts";
+import type { TaskExpand } from "../tree/TaskTree.tsx";
 
 // 図の固定の形。節点の位置（列・行）と、引ける線。フローの定義（YAML）から自動では描かない。
 const POS: Record<FlowNode, [number, number]> = {
@@ -138,7 +138,7 @@ function ordered(d: TaskDelegate) {
 }
 
 // レビューは待ちのステップ（gate）で、実行の記録の steps に行を持たない。
-// CI・完了確認・指摘対応の次に、レビューの待ちを通らずに完了確認か指摘対応へ進むことは無いので、間に補う。
+// CI・マージ・指摘対応の次に、レビューの待ちを通らずにマージか指摘対応へ進むことは無いので、間に補う。
 const BEFORE_REVIEW: ReadonlySet<FlowNode> = new Set(["ci", "land", "respond"]);
 const AFTER_REVIEW: ReadonlySet<FlowNode> = new Set(["land", "respond"]);
 
@@ -273,45 +273,27 @@ function FlowDiagram({ d }: { d: TaskDelegate }) {
   );
 }
 
-// タスクの行（▼ の開閉つき）。開いているのは 1 つだけで、その状態はこの一覧が持つ。
-export function TaskFlowList({ tasks }: { tasks: readonly Task[] }) {
-  const [open, setOpen] = useState<string | null>(null);
-  if (tasks.length === 0) return null;
-  return (
-    <ul className="task-flow-list" data-testid="task-flow-list">
-      {tasks.map((t) => {
-        const d = t.delegate;
-        const expandable = hasFlow(t) && d !== null;
-        const isOpen = expandable && open === t.id;
-        return (
-          <li key={t.id} data-testid="task-flow-row" data-task={t.id}>
-            {expandable ? (
-              <button
-                type="button"
-                className="task-flow-toggle"
-                data-testid="task-flow-toggle"
-                aria-expanded={isOpen}
-                aria-label={`${t.title}のフローを${isOpen ? "閉じる" : "開く"}`}
-                onClick={() => setOpen(isOpen ? null : t.id)}
-              >
-                {isOpen ? "▼" : "▶"}
-              </button>
-            ) : (
-              <span className="task-flow-toggle-space" aria-hidden="true" />
-            )}{" "}
-            <span>{t.title}</span>
-            {isOpen && d !== null ? (
-              <div className="task-flow-body" data-testid="task-flow-body">
-                {d.flow !== null && DIAGRAM_FLOWS.includes(d.flow) ? (
-                  <FlowDiagram d={d} />
-                ) : (
-                  <FlatSteps d={d} />
-                )}
-              </div>
-            ) : null}
-          </li>
-        );
-      })}
-    </ul>
+// 図を出すフローなら図、表に無いフローなら平らなステップの並び。TaskTree の開いたタスクの下に出す。
+export function TaskFlowBody({ d }: { d: TaskDelegate }) {
+  return d.flow !== null && DIAGRAM_FLOWS.includes(d.flow) ? (
+    <FlowDiagram d={d} />
+  ) : (
+    <FlatSteps d={d} />
   );
+}
+
+// TaskTree の ▶／▼ に渡す部品。委譲の記録（steps）の無いタスクには ▶ を出さない。
+export function taskFlowExpand(tasks: readonly Task[]): TaskExpand {
+  const find = (id: string | null | undefined) =>
+    id == null ? undefined : tasks.find((t) => t.id === id);
+  return {
+    has: (n) => {
+      const t = find(n.id);
+      return t !== undefined && hasFlow(t);
+    },
+    render: (n) => {
+      const d = find(n.id)?.delegate;
+      return d == null ? null : <TaskFlowBody d={d} />;
+    },
+  };
 }
