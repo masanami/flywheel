@@ -118,12 +118,10 @@ type ApprovalOtherOperation struct {
 // （無い・完了確認待ち以外は空配列）。ConditionsAfterReleaseHeading はその見出しで、同時に承認される
 // release（判定で外れなかったもの）があれば「承認で本番反映されると満たされる」側、無ければ承認済みで未実行の release の有無で決まる文言。
 //
-// ConflictFixes・IntegrationRef・Tasks・UsesIntegration は完了承認画面が使う値で、完了確認待ちのときだけ中身が入る
+// ConflictFixes・Tasks・UsesIntegration は画面の完了確認が使う値で、完了確認待ちのときだけ中身が入る
 // （それ以外は空配列か null）。要約と同じ読み取りで返すので、画面は課題の詳細を別に読んで版を見比べなくてよい。
 type ApprovalSummary struct {
-	// AddedTasks は計画の後に足されたタスク（完了確認待ちのときだけ中身が入る。無ければ空配列）。
-	AddedTasks  []AddedTask `json:"added_tasks"`
-	ChallengeID string      `json:"challenge_id"`
+	ChallengeID string `json:"challenge_id"`
 	// CompletionBrief は完了の検証が書いた完了確認の本文と推奨。無ければ null（画面は規則の本文を出す）。
 	CompletionBrief               *CompletionBrief    `json:"completion_brief"`
 	ConditionsAfterRelease        []string            `json:"conditions_after_release"`
@@ -133,7 +131,6 @@ type ApprovalSummary struct {
 	// 完了条件と並べて見せる。完了の検証は通っていない）。
 	DirectCompletion *DirectCompletion `json:"direct_completion"`
 	DoneCriteria     *string           `json:"done_criteria"`
-	IntegrationRef   *string           `json:"integration_ref"`
 	Kind             string            `json:"kind"`
 	// MergeabilityNote は、検証が PR のマージ可否を確かめられないまま完了確認待ちへ進めたときだけ
 	// core.MergeabilityUnconfirmedNote（「マージ可否は未確認」）。それ以外は ""。CLI の要約の「PR のマージ可否」の行と同じ。
@@ -143,19 +140,14 @@ type ApprovalSummary struct {
 	Plan                   *ApprovalPlan            `json:"plan"`
 	Releases               []ApprovalRelease        `json:"releases"`
 	// SpecDraftAnswers は下書きづくりの記録の答えと添え書き（課題の詳細の spec_draft.answers と同じ要素。記録が無ければ []）。
-	// SpecIsDraft は仕様の文書が下書きか。SpecPath は仕様の文書の場所（無ければ null）。
-	SpecDraftAnswers []SpecDraftAnswer `json:"spec_draft_answers"`
-	SpecIsDraft      bool              `json:"spec_is_draft"`
-	SpecPath         *string           `json:"spec_path"`
-	Stages           Stages            `json:"stages"`
-	// SupervisorHandsTaken は打った手の件数（手 → 結果が executed の対処の記録の数。failed は入れない。無ければ {}）。
-	SupervisorHandsTaken map[string]int `json:"supervisor_hands_taken"`
-	// SupervisorQuestions はスーパーバイザーが答えた子の問い（問い・答え・根拠。無ければ []）。完了確認のときにオーナーへ見せる。
-	SupervisorQuestions []SupervisorQuestion     `json:"supervisor_questions"`
-	Tasks               []ApprovalCompletionTask `json:"tasks"`
-	Title               string                   `json:"title"`
-	UsesIntegration     *bool                    `json:"uses_integration"`
-	Version             int                      `json:"version"`
+	// SpecPath は仕様の文書の場所（無ければ null）。
+	SpecDraftAnswers []SpecDraftAnswer        `json:"spec_draft_answers"`
+	SpecPath         *string                  `json:"spec_path"`
+	Stages           Stages                   `json:"stages"`
+	Tasks            []ApprovalCompletionTask `json:"tasks"`
+	Title            string                   `json:"title"`
+	UsesIntegration  *bool                    `json:"uses_integration"`
+	Version          int                      `json:"version"`
 }
 
 // CompletionBrief は完了確認の本文（何を変えたか・何をどう確かめたか・残した点）と推奨（approve か check）とその理由。
@@ -184,12 +176,10 @@ func FromAddedTasks(ts []core.AddedTask) []AddedTask {
 	return out
 }
 
-// ApprovalCompletionTask は完了承認画面に並べるタスク 1 件（core.CompletionTask）。Phase はタスクの表示の区分（ツリーと同じ値）。
-// InTree が false のタスク（計画を作り直す前の版の済みのタスク）は詳細の画面が開けない。
+// ApprovalCompletionTask は画面の完了確認に並べるタスク 1 件（core.CompletionTask）。Phase はタスクの表示の区分（ツリーと同じ値）。
 type ApprovalCompletionTask struct {
 	BudgetUSD float64 `json:"budget_usd"` // 実装の枠とレビュー対応の枠の合計
 	ID        string  `json:"id"`
-	InTree    bool    `json:"in_tree"`
 	Phase     string  `json:"phase"`
 	SpentUSD  float64 `json:"spent_usd"`
 	Title     string  `json:"title"`
@@ -205,7 +195,6 @@ type ApprovalSummaryResponse struct {
 // ApprovalSummaryResponse へ変換する。
 func FromApprovalPreview(p *core.ApprovalPreview, decisions []core.ReleaseDecision) ApprovalSummaryResponse {
 	s := ApprovalSummary{
-		AddedTasks:             FromAddedTasks(p.AddedTasks),
 		ChallengeID:            p.ChallengeID,
 		ConditionsAfterRelease: append([]string{}, p.ConditionsAfterRelease...),
 		Kind:                   string(p.Kind),
@@ -213,20 +202,16 @@ func FromApprovalPreview(p *core.ApprovalPreview, decisions []core.ReleaseDecisi
 		Pairs:                  FromPairs(p.Pairs),
 		Releases:               make([]ApprovalRelease, 0, len(decisions)),
 		SpecDraftAnswers:       fromSpecDraftAnswers(p.SpecDraftAnswers),
-		SpecIsDraft:            p.SpecIsDraft,
 		SpecPath:               p.SpecPath,
 		Stages:                 FromStages(p.StageFields, p.IssuesAnswer),
 		Tasks:                  make([]ApprovalCompletionTask, 0, len(p.CompletionTasks)),
 		Title:                  p.Title,
 		Version:                p.Version,
 		ConflictFixes:          FromConflictFixes(p.ConflictFixes),
-		SupervisorHandsTaken:   FromSupervisorHandsTaken(p.SupervisorHandsTaken),
-		SupervisorQuestions:    FromSupervisorQuestions(p.SupervisorQuestions),
-		IntegrationRef:         p.IntegrationRef,
 		UsesIntegration:        p.UsesIntegration,
 	}
 	for _, t := range p.CompletionTasks {
-		s.Tasks = append(s.Tasks, ApprovalCompletionTask{BudgetUSD: t.BudgetImplUSD + t.BudgetReviewUSD, ID: t.ID, InTree: t.InTree, Phase: string(t.Phase), SpentUSD: t.SpentUSD, Title: t.Title})
+		s.Tasks = append(s.Tasks, ApprovalCompletionTask{BudgetUSD: t.BudgetImplUSD + t.BudgetReviewUSD, ID: t.ID, Phase: string(t.Phase), SpentUSD: t.SpentUSD, Title: t.Title})
 	}
 	// 完了確認は、判定（decisions）で承認の対象になった release を同時に承認する。
 	releasing := p.Kind == core.ApprovalKindCompletion && len(core.IncludedReleaseDecisions(decisions)) > 0

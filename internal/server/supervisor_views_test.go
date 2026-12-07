@@ -1,7 +1,6 @@
 package server
 
 import (
-	"net/http"
 	"reflect"
 	"testing"
 
@@ -82,24 +81,5 @@ func TestChallengeAPI_SupervisorActionsHaveTheSameKeysAsShowJSON_AC230(t *testin
 	cli := decodeMap(t, cliJSON(t, ws, "show", "C-2"))
 	if !reflect.DeepEqual(cli["supervisor_actions"], api["supervisor_actions"]) {
 		t.Errorf("API の supervisor_actions が CLI の show --json と違う:\n api=%v\n cli=%v", api["supervisor_actions"], cli["supervisor_actions"])
-	}
-}
-
-// 承認待ちの API の supervisor_hands_taken は、結果が executed の対処の記録を手ごとに数える（failed は入れない）。
-func TestApprovalAPI_HandsTakenCountsExecutedActions_AC243(t *testing.T) {
-	ws := initWorkspace(t)
-	approvalFixture(t, ws, "awaiting_completion_approval")
-	cycle := coretest.InsertCycle(t, ws, "manual", 0, "2026-11-22T00:00:00.000Z")
-	for i, c := range []struct{ hand, result string }{{"reverify", "executed"}, {"reverify", "executed"}, {"defer", "executed"}, {"reverify", "failed"}} {
-		coretest.InsertSupervisorAction(t, ws, cycle, 1, "verify_uncertain", c.hand, c.result, "f", "2026-11-22T00:0"+string(rune('1'+i))+":00.000Z")
-	}
-	port := approvalServer(t, ws)
-	code, body := apiGet(t, port, approvalPath)
-	if code != http.StatusOK {
-		t.Fatalf("%d %s", code, body)
-	}
-	got := decodeMap(t, body)["approval"].(map[string]any)["supervisor_hands_taken"]
-	if !reflect.DeepEqual(got, map[string]any{"reverify": float64(2), "defer": float64(1)}) {
-		t.Errorf("supervisor_hands_taken = %v", got)
 	}
 }

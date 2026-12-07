@@ -879,7 +879,7 @@ J5 の `completion_brief`（#1576。完了確認の本文と推奨。正本は `
 - `status.needs_human.budget_exhausted`（S2）: `[{"challenge_id", "plan_version", "impl_remaining_usd", "review_remaining_usd", "task_id", "stalled", "wait_started_at"}]`（`wait_started_at` は常に `null`、`stalled` は偽。理由は m1-core.md の「待ち始めた時刻と停滞中」）。`task_id` は実装の枠が尽きたタスクの ID（core の見直し S3b。タスクを持たない過去の課題は `null`）。
 - `status.needs_human.slots`（S2）: `[{"slot_id", "repo", "path", "run_id", "stalled", "wait_started_at"}]`（`wait_started_at` は `needs_attention` に入れた時刻。m1-core.md の「待ち始めた時刻と停滞中」）。
 - `slot clear`（S2）: `{"slot": {"slot_id", "repo", "path", "state"}}`（戻した後のスロット）【仮定: 形】。
-- `status.waiting_external`（S2。最上位の 4 つ目のキー）: `{"challenges": [{"challenge_id", "pr_url", "checks": "pending"}]}`。
+- `status.waiting_external`（S2。最上位の 4 つ目のキー）: `{"challenges": [{"challenge_id", "pr_url"}]}`（2026-12-07 に、いつも `"pending"` で何も伝えない `checks` を外した。#1584）。
 - `show`: 最上位に `runs`（新しい順・最大 100 件（区切り S3d で 20 件から上げた）。要素は `runs` の要素と同じ形で、周の上限額 `cycle_budget_usd` を含む。`--auto` の個別の操作が既定の周の上限額で評価したことは、この値で観測する【決定 2026-09-28 親】（#83））を足し、`plans` の要素に `spec`（J2 の構造化した出力。無ければ `null`）を足す（その後、計画の論点と回答の `topics` も足した＝PR #1613。形は m1-core.md の `show`）。
 - `runs`: `{"runs": [{"id", "kind", "judgment", "challenge_id", "cycle_id", "cycle_budget_usd", "session_id", "result", "rate_limited", "cost_usd", "cost_source", "max_budget_usd", "started_at", "ended_at", "error"}]}`。`cycle_budget_usd` は `cycle_id` が `null`（周の外で記録された run）なら `null`、そうでなければその周の上限額（USD）【決定 2026-09-28 親】（#83）。 `error` は run の失敗の要約（`run.error`）で、無ければ `null`。`show` の runs の要素も同じ形。テキストの `runs` は、失敗した run にだけ `error` の 1 行目（長ければ切る）を添える。テキストの `runs` は、変化の無かった状態確認の印の付いた run を、課題の中の委譲ごとの束にして 1 行で出す（件数・最初と最後の run の ID と時刻。範囲の途中に束に入らない run が挟まりうるので、ID は「R-1 … R-3（2 件）」の形にする。同じ委譲の印の無い契約のコマンドの run で束を切る。束に入らない印付きの run は、ふつうの行で出す。`--json` は 1 件ずつのまま）。
 - M1 の `internal/cli/jsondoc_test.go` に、新しいコマンドと上の拡張を足す。
@@ -1306,7 +1306,7 @@ J5 の `completion_brief`（#1576。完了確認の本文と推奨。正本は `
 ### J5 検証（S2）
 
 - [ ] `verify --auto`（ID の省略）の対象は、検証中で終了していない run を持たない課題だけである（他の状態の課題と、終了していない run を持つ検証中の課題を置いて検証する）
-- [ ] 直前の委譲の成果物の PR のチェックが 1 つでも完了していなければ、J5 が起動されず、課題の状態と版が変わらず、`status` の `waiting_external.challenges` に課題の ID・PR の URL・`checks: "pending"` で出て、`cycle --json` の検証の段の `not_started` に理由 `waiting_external` で出る【決定 2026-10-01 親 M3P42】
+- [ ] 直前の委譲の成果物の PR のチェックが 1 つでも完了していなければ、J5 が起動されず、課題の状態と版が変わらず、`status` の `waiting_external.challenges` に課題の ID・PR の URL で出て（`checks: "pending"` は 2026-12-07 に外した。#1584）、`cycle --json` の検証の段の `not_started` に理由 `waiting_external` で出る【決定 2026-10-01 親 M3P42】
 - [ ] 直前の委譲の成果物の PR のチェックがすべて完了していれば（失敗したチェックを含んでも）、J5 が起動され、その標準入力がチェックの結果を含む
 - [ ] 成果物の種類が `branch`・`none` で PR の無い課題は、CI を調べずに J5 が起動され、その標準入力が PR が無いことを示す（2 つの種類のそれぞれで検証する）【決定 2026-10-01 親 M3P42】
 - [ ] J5 の標準入力は、課題・承認済みの計画・完了条件・直前の委譲の報告・照合の結果・PR の状態・上流の最新の本文とコメント・保留の記録を含む

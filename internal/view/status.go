@@ -48,7 +48,6 @@ type BudgetExhausted struct {
 // WaitingExternal は status.waiting_external.challenges の要素。
 type WaitingExternal struct {
 	ChallengeID string `json:"challenge_id"`
-	Checks      string `json:"checks"`
 	PRURL       string `json:"pr_url"`
 }
 
@@ -267,7 +266,7 @@ func FromOverview(ov *core.Overview) StatusResponse {
 	}
 	waiting := make([]WaitingExternal, 0, len(ov.WaitingExternal))
 	for _, it := range ov.WaitingExternal {
-		waiting = append(waiting, WaitingExternal{ChallengeID: it.ChallengeID, Checks: "pending", PRURL: it.PRURL})
+		waiting = append(waiting, WaitingExternal{ChallengeID: it.ChallengeID, PRURL: it.PRURL})
 	}
 	binaryCommit := ov.BinaryCommit
 	if binaryCommit == "" {

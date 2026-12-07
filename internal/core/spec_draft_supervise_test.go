@@ -252,9 +252,9 @@ func TestSpecSupervise_CallAndCost(t *testing.T) { // AC-15・AC-16・AC-17・AC
 		t.Errorf("hands taken = %v, supervisor questions = %#v", d.SupervisorHandsTaken, d.SupervisorQuestions)
 	}
 	if err := f.s.db.Read(context.Background(), func(tx *sql.Tx) error {
-		qs, err := executedSupervisorQuestions(context.Background(), tx, f.cid) // 完了確認の要約が読む口
+		qs, err := executedSupervisorQuestions(context.Background(), tx, f.cid) // 課題の詳細が読む口
 		if len(qs) != 0 {
-			t.Errorf("approval supervisor questions = %+v", qs)
+			t.Errorf("supervisor questions = %+v", qs)
 		}
 		return err
 	}); err != nil {

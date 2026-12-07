@@ -274,15 +274,15 @@ S4b は大きいので、3 つのスライスに分けて、1 回ごとに実装
 - [ ] `flywheel show <課題>`（テキストと `--json`）と、課題の詳細の API に、その課題の対処の記録（`supervisor_actions[]`）を、古い順に出す。
 
   JSON の形（S4b-2 の実装で決めた名前）:
-  - 根に `supervisor_actions`（配列。要素の形は `internal/view` の `SupervisorAction`。無ければ `[]`）と `supervisor_hands_taken`（手 → 件数の写像。結果が `executed` の対処の記録だけを手ごとに数える。無ければ `{}`）を足す。`show --json`・課題の詳細の API・承認待ちの API（`supervisor_hands_taken` だけ）は同じキーを持つ。
+  - 根に `supervisor_actions`（配列。要素の形は `internal/view` の `SupervisorAction`。無ければ `[]`）と `supervisor_hands_taken`（手 → 件数の写像。結果が `executed` の対処の記録だけを手ごとに数える。無ければ `{}`）を足す。`show --json`・課題の詳細の API は同じキーを持つ（承認待ちの API の `supervisor_hands_taken` は、画面が読まないので 2026-12-07 に外した。#1584）。
   - `status` の最上位に `supervisor_checking`（`challenges`＝スーパーバイザーが確認中の課題の配列、`count`＝その件数）を足す。`cycle_work.stages` に `supervise`（サイクルが走っていない間に残るスーパーバイザー待ちの保留の数）を足す。
   - テキストの `show` の保留には、止まり方・スーパーバイザーの状態を出し、`escalated` の保留には調べたこと・推奨も出す。テキストの `status` は「スーパーバイザーが確認中」の件数と課題を、「あなたの回答を待っているもの」とは別の節に出す。
 - [ ] **（S4b-3）** 完了確認待ちの課題の要約（`flywheel show`・承認待ちの API）に、「スーパーバイザーが答えた子の問い」（問い・答え・根拠）を出す。
 
   JSON の形（S4b-3 の実装で決めた名前）:
   - 対処の記録（`supervisor_actions[]` の要素）に `questions`（配列。要素は `question`・`answer`・`basis[]`。答えた問いが無ければ `[]`）を足す。
-  - 承認待ちの API の `approval` に `supervisor_questions`（結果が `executed` の対処の記録の `questions` を古い順に並べた配列。無ければ `[]`）を足す。
-  - テキストの `flywheel show` は、結果が `executed` の対処の記録の問いを、問い・答え・根拠の順に「スーパーバイザーが答えた子の問い:」の節へ出す。課題の状態を問わず出す（途中でも完了の後でも確かめられるように。オーナーの決定 2026-11-23）。承認待ちの API の `supervisor_questions` は、完了確認待ちの要約にだけ出る。
+  - 承認待ちの API の `approval` に `supervisor_questions`（結果が `executed` の対処の記録の `questions` を古い順に並べた配列。無ければ `[]`）を足す。**【2026-12-07 に外した。#1584】** 画面が読まないので、承認の要約の API からは外した（`flywheel show` のテキストと課題の詳細の API の `supervisor_actions[].questions` は残る）。
+  - テキストの `flywheel show` は、結果が `executed` の対処の記録の問いを、問い・答え・根拠の順に「スーパーバイザーが答えた子の問い:」の節へ出す。課題の状態を問わず出す（途中でも完了の後でも確かめられるように。オーナーの決定 2026-11-23）。承認待ちの API の `supervisor_questions` は、完了確認待ちの要約にだけ出ていたが、2026-12-07 に外した（#1584）。
 - [ ] 完了確認待ちの課題の要約に、「打った手」の件数を出す。件数は、その課題の、結果が `executed` の対処の記録を、手ごとに数えた値（例: `reverify` が 2 件・`defer` が 1 件なら、`reverify: 2`・`defer: 1`）。
 - [ ] `flywheel cycle` の出力の段（`phases`）に `supervise` を足し、処理した件数と、手ごとの件数を出す。処理した件数は、そのサイクルで、スーパーバイザーの判断点を 1 回呼んだ保留・子の問いの数（結果が `failed`・`rejected` のものを含む。判断点を呼ばずに上げたものは含まない）。手ごとの件数は、そのサイクルの、結果が `executed` の対処の記録を、手ごとに数えた値。
 - [ ] 画面の表示は、S4d-2（この区切りでは、型と偽のデータの追従だけ）。

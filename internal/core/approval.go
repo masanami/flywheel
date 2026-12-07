@@ -148,30 +148,23 @@ type ApprovalPreview struct {
 	SpecIsDraft      bool
 	SpecDraftAnswers []SpecDraftAnswer
 
-	// 以下は完了確認の要約を PrepareApprovalFor で読んだときだけ埋める、完了承認画面の値（要約と同じ
+	// 以下は完了確認の要約を PrepareApprovalFor で読んだときだけ埋める、画面の完了確認の値（要約と同じ
 	// 読み取りで読む）。端末の要約（PrepareApproval）は埋めない。
 	// CompletionTasks は課題のタスク（ツリーに出す版〔shownPlanVersion〕のタスクと、ほかの版の済みのタスク）。
 	CompletionTasks []CompletionTask
 	// ConflictFixes は通したコンフリクトの解消（古い順）。
 	ConflictFixes []ConflictFixPassed
-	// SupervisorHandsTaken は打った手の件数（結果が executed の対処の記録を、手ごとに数えた値。無ければ空の写像）。
-	SupervisorHandsTaken map[SupervisorHand]int
-	// SupervisorQuestions はスーパーバイザーが答えた子の問い（問い・答え・根拠。古い順。無ければ空のスライス）。
-	// 中身が合っているかは core が確かめられないので、完了確認のときにオーナーへ見せる。
-	SupervisorQuestions []SupervisorQuestion
-	// UsesIntegration・IntegrationRef は課題が統合先を使うかと、記録した統合先の識別。
+	// UsesIntegration は課題が統合先を使うか。
 	UsesIntegration *bool
-	IntegrationRef  *string
 }
 
-// CompletionTask は完了承認画面に並べるタスク 1 件。計画を作り直した課題では、前の版のタスクも課題のタスクに入るので、
+// CompletionTask は画面の完了確認に並べるタスク 1 件。計画を作り直した課題では、前の版のタスクも課題のタスクに入るので、
 // 木（ツリーに出す版）にあるものに加えて、前の版の済みのタスク（課題の上限の枠に数え、反映するものの一部）だけを並べる。
-// 前の版の未完・取りやめのタスクは並べない。木に無いタスクは InTree=false（詳細の画面が開けない）。
+// 前の版の未完・取りやめのタスクは並べない。
 type CompletionTask struct {
 	ID              string
 	Title           string
 	Phase           TaskPhase
-	InTree          bool
 	SpentUSD        float64
 	BudgetImplUSD   float64
 	BudgetReviewUSD float64
@@ -203,7 +196,7 @@ func loadCompletionScreen(ctx context.Context, tx *sql.Tx, cid int64, agent *Age
 	for _, t := range tasks {
 		ct := CompletionTask{ID: t.ID, Title: t.Title, SpentUSD: t.SpentUSD, BudgetImplUSD: t.BudgetImplUSD, BudgetReviewUSD: t.BudgetReviewUSD}
 		if ph, ok := phaseByID[t.ID]; ok {
-			ct.Phase, ct.InTree = ph, true
+			ct.Phase = ph
 		} else if t.Status == TaskStatusDone {
 			ct.Phase = TaskPhaseDone
 		} else {
@@ -214,22 +207,8 @@ func loadCompletionScreen(ctx context.Context, tx *sql.Tx, cid int64, agent *Age
 	if p.ConflictFixes, err = loadConflictFixes(ctx, tx, cid); err != nil {
 		return err
 	}
-	if p.SupervisorHandsTaken, err = countExecutedSupervisorHands(ctx, tx, cid); err != nil {
-		return err
-	}
-	if p.SupervisorQuestions, err = executedSupervisorQuestions(ctx, tx, cid); err != nil {
-		return err
-	}
 	if p.UsesIntegration, err = challengeUsesIntegration(ctx, tx, cid); err != nil {
 		return err
-	}
-	var ref sql.NullString
-	if err := tx.QueryRowContext(ctx, `SELECT integration_ref FROM challenge WHERE id = ?`, cid).Scan(&ref); err != nil {
-		return err
-	}
-	if ref.Valid && ref.String != "" {
-		v := ref.String
-		p.IntegrationRef = &v
 	}
 	return nil
 }
@@ -363,7 +342,7 @@ func (s *Store) prepareApproval(ctx context.Context, id string, agent *AgentDecl
 				return err
 			}
 			if withScreen {
-				// 完了承認画面が使う値は、要約と同じ読み取り（同じトランザクション）で読む。
+				// 画面の完了確認が使う値は、要約と同じ読み取り（同じトランザクション）で読む。
 				// 別の読み取りにすると、間に課題が動いたとき要約と食い違う。
 				if err := loadCompletionScreen(ctx, tx, cid, agent, &preview); err != nil {
 					return err
@@ -497,7 +476,7 @@ func (s *Store) PrepareApproval(ctx context.Context, id string) (*ApprovalPrevie
 }
 
 // PrepareApprovalFor は PrepareApproval に、計画の予算の上限をサイズごとの既定から決めるための宣言を渡す版
-// （API の承認の要約が使う。仕様の文書の値と、完了確認待ちなら完了承認画面の値も、同じ読み取りで読む。agent が nil でも読む）。
+// （API の承認の要約が使う。仕様の文書の値と、完了確認待ちなら画面の完了確認の値も、同じ読み取りで読む。agent が nil でも読む）。
 func (s *Store) PrepareApprovalFor(ctx context.Context, id string, agent *AgentDeclaration) (*ApprovalPreview, error) {
 	return s.prepareApproval(ctx, id, agent, true)
 }
