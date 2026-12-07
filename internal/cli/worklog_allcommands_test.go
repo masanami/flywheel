@@ -253,6 +253,16 @@ var worklogCases = []worklogCase{
 		},
 	},
 	{
+		name: "settings set", command: "settings set",
+		setup: func(*testing.T, string) []string {
+			return []string{"settings", "set", "--cycle-budget-usd", "10"}
+		},
+		want: func(string) []wantActivity {
+			return []wantActivity{{"settings", "agent.json", "settings_edit",
+				map[string]any{"cycle_budget_usd": 300.0}, map[string]any{"cycle_budget_usd": 10.0}}}
+		},
+	},
+	{
 		name: "goal add", command: "goal add",
 		setup: func(*testing.T, string) []string {
 			return []string{"goal", "add", "--statement", "目標", "--due", "2027-03-31"}
@@ -428,6 +438,18 @@ var worklogCases = []worklogCase{
 			return []wantActivity{{"challenge", "C-1", "reject",
 				map[string]any{"status": "awaiting_plan_approval"},
 				map[string]any{"approval_kind": "plan", "decision": "rejected", "reason": "r", "status": "classified", "target_version": 3.0, "version": 4.0}}}
+		},
+	},
+	{
+		name: "T23 pass", command: "pass", transition: tableRow("T23", core.StatusAwaitingPlanApproval),
+		setup: func(t *testing.T, ws string) []string {
+			return []string{"pass", createProposalForCase(t, ws)}
+		},
+		want: func(string) []wantActivity {
+			return []wantActivity{{"challenge", "C-1", "pass",
+				map[string]any{"status": "awaiting_plan_approval", "priority": "P0"},
+				map[string]any{"approval_kind": "plan", "decision": "passed", "reason": nil, "upstream_updated_at": nil,
+					"priority": "P4", "status": "classified", "target_version": 3.0, "version": 4.0}}}
 		},
 	},
 	{

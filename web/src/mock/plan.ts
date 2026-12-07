@@ -5,6 +5,10 @@ import type { ApprovalPlan } from "../api/types.gen.ts";
 export const RICH_PLANS: Record<string, Omit<ApprovalPlan, "version">> = {
   "alpha/C-3": {
     body: "1. 送信に冪等キーを足す\n2. キューの再試行で同じキーを使う",
+    brief: {
+      what: "通知の再送で、同じ通知が重ならないようにします。送信の部分だけを直します。",
+      why: "重複した通知の問い合わせが続いているためです。",
+    },
     budget_limit_reason: null,
     budget_limit_usd: 12,
     budget_usd: 12,

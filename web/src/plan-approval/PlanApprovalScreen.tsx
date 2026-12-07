@@ -4,6 +4,7 @@ import { isNotAwaitingError } from "../api/error.ts";
 import type { ApprovalSummary, ReleaseOnlyStart } from "../api/types.gen.ts";
 import { APPROVAL_REJECT_NOTE, guidesForContext } from "../guidance.ts";
 import {
+  BUDGET_UNSET_TEXT,
   BUTTON_LABELS,
   FLOW_LABELS,
   LOADING_TEXT,
@@ -40,7 +41,6 @@ export const APPROVED_TEXT = "承認しました。";
 export { CONFLICT_TEXT, PLAN_UPDATED_TEXT };
 export const RECOMMEND_OK_TEXT = "推奨のままでよければ、そのまま承認できます。";
 export const NO_QUESTIONS_TEXT = "問いはありません。";
-export const BUDGET_UNSET_TEXT = "未設定";
 
 // 計画の承認の画面。承認の要約の API の応答から、計画の中身（方針・完了したら見えるもの・やらないこと・
 // ツリー・問いと推奨・予算の見込みと上限・統合先）を出す。区分（phase）は応答の値をそのまま出し、画面では導かない。

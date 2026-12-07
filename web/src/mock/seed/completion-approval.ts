@@ -62,7 +62,7 @@ export function alphaCompletionApproval(): MockChallenge[] {
         ],
       },
       operations: [
-        op("O-1", "C-7", "release", "pending", "v1.4.0 を本番へ出す"),
+        op("O-7", "C-7", "release", "pending", "v1.4.0 を本番へ出す"),
       ],
     }),
     // 人間の操作待ちが多い親（flywheel#464）。完了確認・トリアージ・予算・操作の承認・食い違いの 5 つを待ちながら
@@ -124,7 +124,7 @@ export function alphaCompletionApproval(): MockChallenge[] {
         },
         runs: [run("R-12", "C-29", { started_at: iso(25) })],
         operations: [
-          op("O-1", "C-29", "release", "pending", "旧フォームを本番から外す"),
+          op("O-29", "C-29", "release", "pending", "旧フォームを本番から外す"),
         ],
       },
     ),

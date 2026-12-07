@@ -17,6 +17,7 @@ const (
 	chatLinkIngest   chatLinkAction = "ingest"
 	chatLinkApprove  chatLinkAction = "approve"
 	chatLinkReject   chatLinkAction = "reject"
+	chatLinkPass     chatLinkAction = "pass"
 	chatLinkAnswer   chatLinkAction = "answer"
 	chatLinkWithdraw chatLinkAction = "withdraw"
 	chatLinkBudget   chatLinkAction = "budget"
@@ -29,6 +30,8 @@ func chatLinkActionOfTransition(act attestedAction) (chatLinkAction, bool) {
 		return chatLinkApprove, true
 	case actionReject:
 		return chatLinkReject, true
+	case actionPass:
+		return chatLinkPass, true
 	case actionAnswer, actionAnswerPlan:
 		return chatLinkAnswer, true
 	case actionWithdraw:

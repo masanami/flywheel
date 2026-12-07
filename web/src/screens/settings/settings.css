@@ -1,4 +1,4 @@
-/* 設定の画面の見た目。表示だけの画面なので、表と見出しと注記だけを持つ。 */
+/* 設定の画面の見た目。表と見出しと注記、費用の上限と自動サイクルの編集欄。 */
 .settings-screen .settings-lead {
   color: var(--board-muted-fg);
 }
@@ -42,4 +42,20 @@
   background: var(--board-chip-bg);
   border-radius: 8px;
   border: 1px solid var(--board-border);
+}
+.settings-screen .settings-field {
+  display: block;
+  margin: 8px 0;
+}
+.settings-screen .settings-field input,
+.settings-screen .settings-field select {
+  display: block;
+  margin-top: 2px;
+}
+.settings-screen .settings-button {
+  margin: 4px 8px 0 0;
+}
+.settings-screen .settings-notice {
+  display: block;
+  margin-top: 8px;
 }

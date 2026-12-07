@@ -170,7 +170,8 @@ export function buildWaitingRows(
     })),
     budget: entries.budget.map((b) => ({
       kind: "budget",
-      key: `budget:${b.challenge_id}`,
+      // core は枠の尽きたタスクごとに 1 件返すので、鍵にタスクも入れる（並びの番号は使わない）。
+      key: `budget:${b.challenge_id}:${b.task_id ?? ""}`,
       title: titleOf(b.challenge_id),
       challengeId: b.challenge_id,
       href: challengeHref(name, b.challenge_id),

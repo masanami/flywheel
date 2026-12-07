@@ -61,7 +61,7 @@ import {
   artifactKindLabel,
   label,
 } from "./labels.ts";
-import { CYCLE_STATE_LABELS } from "./screens/shell/words.ts";
+import { CYCLE_STATE_LABELS } from "./screens/more/words.ts";
 import { emptyStatus } from "./testing/fakes.ts";
 
 it("AC-102: 閉集合のすべてのコードに文言があり、core の定義と一致する", () => {

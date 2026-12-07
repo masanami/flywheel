@@ -29,6 +29,8 @@ const repoRoot = resolve(import.meta.dirname, "..", "..");
 const binary = join(repoRoot, "build", "flywheel");
 export const BASE_URL_ENV = "FLYWHEEL_E2E_REAL_BASE_URL";
 export const FAKE_LOG_ENV = "FAKE_CLAUDE_LOG";
+// 種のワークスペースの場所（試験が、ビルド済みの flywheel で種を進めるときと、設定の保存がファイルと Git に何を残すかを確かめるときに使う）。
+export const WORKSPACE_ENV = "FLYWHEEL_E2E_REAL_WORKSPACE";
 const SEED_ENV = "FLYWHEEL_E2E_SEED_WORKSPACE";
 
 function waitForListening(serve: ChildProcess): Promise<string> {
@@ -139,6 +141,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     const addr = await waitForListening(serve);
     serve.stderr?.on("data", (chunk: Buffer) => process.stderr.write(chunk));
     process.env[BASE_URL_ENV] = `http://${addr}`;
+    process.env[WORKSPACE_ENV] = workspace;
   } catch (e) {
     if (serve) await stopServe(serve);
     rmSync(root, { recursive: true, force: true });

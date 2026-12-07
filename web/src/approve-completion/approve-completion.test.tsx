@@ -1537,3 +1537,56 @@ it("#1576: 本文が無ければ規則の本文と推奨がそのまま出て、
   expect(within(body).queryByTestId("completion-details")).toBeNull();
   expect(within(body).getByTestId("completion-verification")).toBeTruthy();
 });
+
+it("#1635: 取り消したタスクには「満たした」を求めず、残りがすべて満たしていれば推奨は「承認」", async () => {
+  const { body } = await openBody(
+    {
+      tasks: [
+        verified("T-1", "met", "ok"),
+        task("T-2", { status: "cancelled" }),
+      ],
+    },
+    {},
+  );
+  expect(
+    within(body).getByTestId("completion-recommendation").textContent,
+  ).toBe("推奨承認");
+});
+
+it("#1635: タスクがすべて取り消しなら、推奨は「詳細を確かめる」", async () => {
+  const { body } = await openBody(
+    { tasks: [task("T-1", { status: "cancelled" })] },
+    {},
+  );
+  expect(
+    within(body).getByTestId("completion-recommendation").textContent,
+  ).toContain("詳細を確かめる");
+});
+
+it("#1635: 「先頭が動いた」はいちばん新しい置き換えの理由だけで決める（古い置き換えは見ない）", async () => {
+  const superseded = (id: string, at: string, reason: string) => ({
+    id,
+    kind: "completion",
+    superseded_at: at,
+    superseded_reason: reason,
+  });
+  const { body } = await openBody(
+    {},
+    {},
+    {
+      approvals: [
+        superseded("A-2", "2026-11-03T00:00:00Z", "not_mergeable"),
+        superseded("A-1", "2026-11-02T00:00:00Z", "content_changed"),
+      ],
+    },
+  );
+  expect(within(body).queryByTestId("completion-head-moved")).toBeNull();
+});
+
+it("#1635: 課題の詳細の頭の完了確認は、課題の詳細をもう一度読まない", async () => {
+  const { requests } = await openBody({}, {});
+  const reads = (url: string) => requests.filter((r) => r.url === url).length;
+  // 変化の合図で読み直す回数は同じ。完了確認の部品が課題の詳細を読めば、SHOW が APPROVAL より多くなる。
+  expect(reads(APPROVAL)).toBeGreaterThan(0);
+  expect(reads(SHOW)).toBe(reads(APPROVAL));
+});

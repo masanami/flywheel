@@ -151,13 +151,14 @@ func ParseApprovalKind(s string) (ApprovalKind, bool) {
 // ApprovalDecision は承認・差し戻しの決定（§データモデル `approval.decision`）。
 type ApprovalDecision string
 
-// ApprovalDecision の2値。
+// ApprovalDecision の3値。passed は提案の見送り（種類 plan だけ。差し戻しとは数え分ける）。
 const (
 	ApprovalDecisionApproved ApprovalDecision = "approved"
 	ApprovalDecisionRejected ApprovalDecision = "rejected"
+	ApprovalDecisionPassed   ApprovalDecision = "passed"
 )
 
-var approvalDecisionValues = []ApprovalDecision{ApprovalDecisionApproved, ApprovalDecisionRejected}
+var approvalDecisionValues = []ApprovalDecision{ApprovalDecisionApproved, ApprovalDecisionRejected, ApprovalDecisionPassed}
 
 // ParseApprovalDecision は s を承認の決定として解釈する。前後の空白を除いた完全一致のみ受理する。
 func ParseApprovalDecision(s string) (ApprovalDecision, bool) {

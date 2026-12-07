@@ -48,6 +48,8 @@ func ConditionsAfterReleaseHeading(o ConditionsOutlook) string {
 // 構造化した出力を持たない計画では topics・tasks は []、uses_integration は null。
 type ApprovalPlan struct {
 	Body string `json:"body"`
+	// Brief は計画の承認の本文（計画を作る判断点が書いた文。書かれていない計画では null）。表示は文字のまま出す。
+	Brief *ApprovalPlanBrief `json:"brief"`
 	// BudgetUSD・Summary は `show --plan --json` の plan.budget_usd・plan.summary と同じ値（API だけ。端末の approve の要約と --json には無い）。
 	// BudgetLimitUSD は計画の上限（計画が書かなければ見込みと同じ額。見込みが不明なら null）、BudgetLimitReason は上限が見込みより大きいときだけの
 	// 上限の理由（同じ額なら null）。budget_usd は見込み。
@@ -60,6 +62,12 @@ type ApprovalPlan struct {
 	Topics            []PlanTopic        `json:"topics"`
 	UsesIntegration   *bool              `json:"uses_integration"`
 	Version           int                `json:"version"`
+}
+
+// ApprovalPlanBrief は計画の承認の本文（what は何を・どこまでやるか、why はなぜいまやるか）。
+type ApprovalPlanBrief struct {
+	What string `json:"what"`
+	Why  string `json:"why"`
 }
 
 // ApprovalPlanTask は計画の承認待ちの要約のタスク 1 件。承認の前はタスクの ID が無いので、計画の中の識別子（key）と、
@@ -237,6 +245,9 @@ func FromApprovalPreview(p *core.ApprovalPreview, decisions []core.ReleaseDecisi
 			tasks = append(tasks, ApprovalPlanTask{BudgetImplUSD: t.BudgetImplUSD, BudgetReviewUSD: t.BudgetReviewUSD, DependsOn: append([]string{}, t.DependsOn...), FlowReason: strOrNil(t.FlowReason), Key: t.Key, Phase: phase, PlannedFlow: strOrNil(t.PlannedFlow), Source: strOrNil(t.Source), Title: t.Title})
 		}
 		s.Plan = &ApprovalPlan{IssueRepo: p.PlanIssueRepo, Body: p.PlanBody, BudgetLimitReason: p.PlanBudgetLimitReason, BudgetLimitUSD: p.PlanBudgetLimitUSD, BudgetUSD: p.PlanBudgetUSD, Summary: p.PlanSummary, Tasks: tasks, Topics: FromPlanTopics(p.PlanTopics), UsesIntegration: p.PlanUsesIntegration, Version: p.PlanVersion}
+		if b := p.PlanBrief; b != nil {
+			s.Plan.Brief = &ApprovalPlanBrief{What: b.What, Why: b.Why}
+		}
 	case core.ApprovalKindCompletion:
 		dc := p.DoneCriteria
 		s.DoneCriteria = &dc

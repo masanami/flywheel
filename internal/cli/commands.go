@@ -383,6 +383,15 @@ func defaultCommands() []Command {
 			Run: runReject,
 		},
 		{
+			// 提案の見送り（docs/features/proposal-pass.md。T23）。本人確認つき。進める仕事が増えないので、サイクルは始めない。
+			Path:          []string{"pass"},
+			RequiresStore: true,
+			MinPositional: 1,
+			MaxPositional: 1,
+			Flags:         append([]flagDef{{Name: "reason", HasValue: true}}, relayedFlags()...),
+			Run:           runPass,
+		},
+		{
 			Path:          []string{"op", "add"},
 			RequiresStore: true,
 			MinPositional: 1,
@@ -488,6 +497,13 @@ func defaultCommands() []Command {
 				{Name: "raise-limit", HasValue: true},
 			}, relayedFlags()...),
 			Run: runFollowupPromote,
+		},
+		{
+			// agent.json の許可した欄を書き換える。本人確認つき（端末か --relayed）。
+			Path:          []string{"settings", "set"},
+			RequiresStore: true,
+			Flags:         append([]flagDef{{Name: "auto-cycle", HasValue: true}, {Name: "cycle-budget-usd", HasValue: true}, {Name: "max-run-budget-usd", HasValue: true}}, relayedFlags()...),
+			Run:           runSettingsSet,
 		},
 		{
 			// 目標の一覧（読み取りだけ。既定は active）。
