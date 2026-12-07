@@ -367,3 +367,18 @@ func TestTreeAPI_ChallengeProgressChecking_929(t *testing.T) {
 		t.Errorf("challenges = %v, want progress checking", d.Challenges)
 	}
 }
+
+// flywheel#1577: 承認の要約の approval.plan の brief は、計画の出力の approval_brief。無い計画では null。
+func TestApprovalSummary_PlanBrief_1577(t *testing.T) {
+	ws := initWorkspace(t)
+	approvalFixture(t, ws, "awaiting_plan_approval")
+	coretest.SetPlanSpec(t, ws, 1, 1, `{"approval_brief":{"what":"何を","why":"なぜ"},`+approvalPlanSpec[1:])
+	port := approvalServer(t, ws)
+	if got := string(planApproval(t, port)["brief"]); got != `{"what":"何を","why":"なぜ"}` {
+		t.Errorf("brief = %s", got)
+	}
+	coretest.SetPlanSpec(t, ws, 1, 1, approvalPlanSpec)
+	if got := string(planApproval(t, port)["brief"]); got != "null" {
+		t.Errorf("brief of a plan without it = %s, want null", got)
+	}
+}

@@ -15,17 +15,26 @@ import (
 // 経路 ui の回答の限り（回答の書き込みの中で強制する）。経路 cli・chat の回答には効かない。
 
 // holdOptionButtonOK は、保留の理由 reason の選択肢 optionID を、画面のボタンで選べるか。保留の理由と選択肢の識別だけで決め、選択肢の文は読まない。
-// 選べないのは、足す依頼の保留（上限を超える足す依頼）の「足す」（上限が上がる）と「計画を作り直す」（範囲が変わる）だけ。
+// 選べないのは、足す依頼の保留（上限を超える足す依頼）の「足す」（上限が上がる）と「計画を作り直す」（範囲が変わる）、委譲の止まりの保留の
+// 「計画を作り直す」だけ。
 // 分けるかの保留（理由を持たない）はどれも選べる。その split は元の課題の取り下げを伴うが、取り下げを伴う回答をボタンで受けない
 // 決まりの例外。
 func holdOptionButtonOK(reason holdReason, optionID string) bool {
-	if reason == holdReasonContractStopped {
+	if reason == holdReasonContractStopped || reason == holdReasonFailureLimit {
 		return optionID != failureOptionReplan // 計画の作り直しは画面から受けない
 	}
 	if reason != holdReasonTaskAddOverLimit {
 		return true
 	}
 	return optionID != taskAddOptionAdd && optionID != taskAddOptionReplan
+}
+
+// holdButtonReason は、ボタンで選べるかを決める理由。連続失敗の上限の保留は理由を行に書かないので、止まり方から補う。
+func holdButtonReason(reason, stopKind string) holdReason {
+	if reason == "" && StopKind(stopKind) == StopKindDelegateStopped {
+		return holdReasonFailureLimit
+	}
+	return holdReason(reason)
 }
 
 // holdOptionButtons は opts と同じ並びの、選択肢ごとの「ボタンで選べるか」。
@@ -66,10 +75,10 @@ func checkUIAnswer(ctx context.Context, tx *sql.Tx, cid int64, req AnswerRequest
 		return fmt.Errorf("%w: the check value of the hold is required", ErrValidation)
 	}
 	var question string
-	var raw, reason, answered, closed sql.NullString
+	var raw, reason, stopKind, answered, closed sql.NullString
 	var required int
-	if err := tx.QueryRowContext(ctx, `SELECT question, options, option_required, reason, answered_at, closed_at FROM hold WHERE id = ? AND challenge_id = ?`, n, cid).
-		Scan(&question, &raw, &required, &reason, &answered, &closed); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT question, options, option_required, reason, stop_kind, answered_at, closed_at FROM hold WHERE id = ? AND challenge_id = ?`, n, cid).
+		Scan(&question, &raw, &required, &reason, &stopKind, &answered, &closed); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -105,7 +114,7 @@ func checkUIAnswer(ctx context.Context, tx *sql.Tx, cid int64, req AnswerRequest
 		if o.ID != req.Option {
 			continue
 		}
-		if !holdOptionButtonOK(holdReason(reason.String), o.ID) {
+		if !holdOptionButtonOK(holdButtonReason(reason.String, stopKind.String), o.ID) {
 			return fmt.Errorf("%w: this option cannot be chosen from the screen", ErrVerificationRejected)
 		}
 		return nil

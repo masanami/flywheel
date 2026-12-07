@@ -1729,3 +1729,8 @@ textarea {
   font: inherit;
   resize: vertical;
 }
+
+.plan-brief-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

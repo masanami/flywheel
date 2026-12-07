@@ -155,6 +155,9 @@ type JudgmentLaunchInput struct {
 	RunDir string
 	// OutputSchema は --json-schema に渡す、この run の出力スキーマ。
 	OutputSchema []byte
+	// LenientOutputSchema が空でなければ、返った出力を型の全体で検査して出力ごと不正にするエンジン（Codex・Claude）は、OutputSchema の代わりにこれを使う。
+	// 超えても core が該当の欄だけを捨てる制約を外した型。
+	LenientOutputSchema []byte
 	// MaxBudgetUSD は --max-budget-usd に渡す上限額（USD）。
 	MaxBudgetUSD float64
 	// TimeoutSec は1回の起動に置く時間の上限（秒）。
@@ -278,6 +281,8 @@ type RunJudgmentInput struct {
 	Sections []JudgmentDataSection
 	// OutputSchema はこの判断点の出力スキーマ。
 	OutputSchema []byte
+	// LenientOutputSchema は JudgmentLaunchInput.LenientOutputSchema へそのまま渡す（無ければ nil）。
+	LenientOutputSchema []byte
 	// Invoker は判断の呼び出しの実行者（internal/invoker.Launcher、または
 	// テストの偽の実装）。nil は ErrValidation。
 	Invoker JudgmentInvoker
@@ -587,10 +592,12 @@ func (s *Store) RunJudgment(ctx context.Context, in RunJudgmentInput) (*RunJudgm
 		WorkDir:      in.WorkDir,
 		RunDir:       runDirPath(s.workspace, runIDDisplay),
 		OutputSchema: in.OutputSchema,
-		MaxBudgetUSD: in.MaxBudgetUSD,
-		TimeoutSec:   in.TimeoutSec,
-		Stdin:        in.Stdin,
-		Sections:     in.Sections,
+
+		LenientOutputSchema: in.LenientOutputSchema,
+		MaxBudgetUSD:        in.MaxBudgetUSD,
+		TimeoutSec:          in.TimeoutSec,
+		Stdin:               in.Stdin,
+		Sections:            in.Sections,
 	}
 
 	if in.WorkDir != "" {
