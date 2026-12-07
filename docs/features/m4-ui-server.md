@@ -159,7 +159,7 @@ M4 の完了の目安は「ボードから計画・完了を承認でき、対�
 S1 の UI は旧 board の画面を移植した 4 つのタブ（ボード・人間の対応待ち・ワークスペース・問いの一覧）を持つ。S2 でボードの 1 枚へ集約する（下の [S2] の要件。M4H23）。S1 の要件と受入基準は S1 の出荷の判定のために残し、S2 で改める受入基準には改める先を注記した。
 
 - [ ] UI の最上位に、fleet 全体の「人間の操作を待っているもの」を集める。中身は各ワークスペースの `status.needs_human`（課題・不可逆操作・食い違い・`triage`・`budget_exhausted`・`slots`）と同じ区分である（設計書 §12.3 の迷い 2）
-- [ ] UI は「人間の操作を待っているもの」「システムが次に進められるもの」「外部を待っているもの（`status.waiting_external`）」「承認済みの不可逆操作」を分けて示す（設計書 §12.3 の迷い 1・3）
+- [ ] UI は「人間の操作を待っているもの」「外部を待っているもの（`status.waiting_external`）」「承認済みの不可逆操作」を分けて示す（設計書 §12.3 の迷い 1・3）
 - [ ] 実行中の run（終了していない run）を課題とワークスペースごとに示す。heartbeat が 300 秒より古い終了していない run は「応答なし」として区別して示す（M3 の中断の判定と同じしきい値。回収はしない）【仮定】。S2 で語を「更新なし」に改める（AC-192）【決定 2026-10-17 オーナー M4H34】
 - [ ] 別のプロセス（CLI・`cycle`・別のブラウザ）がストアを変えたら、UI は再読み込みの操作なしに表示を更新する【決定 2026-10-09 親 M4P4】
 - [ ] server との接続が切れたら、UI は切れていることと最後に更新した時刻を示し、再接続を試み続ける。再接続したら全体を読み直す
@@ -168,7 +168,7 @@ S1 の UI は旧 board の画面を移植した 4 つのタブ（ボード・人
 - [ ] ボードは当面、ワークスペース（エージェント）ごとの列と段階の並びを保つ。列の見出しには、そのワークスペースのサイクルの状態（実行中・停止中・更新なし）と最後の周の終わった時刻・結果を示す [S2]【決定 2026-10-12 オーナー M4H23・M4H24。2026-10-17 オーナー M4H34 で「応答なし」を「更新なし」に改めた】
 - [ ] ボードの上に人間待ちの帯を置く。帯は fleet 全体の `needs-human` の区分（承認待ち・未回答の問い・不可逆操作の承認・食い違い・予算の使い切り・トリアージ・片づけ待ちのスロット）ごとの件数を、ワークスペースごとに示す。件数が 0 の区分は出さない [S2]【決定 2026-10-12 オーナー M4H23。PR #206 の `NeedsHumanStrip` の試作】
 - [ ] 帯の区分を選ぶと、ボードはその区分に当たるカードだけに絞り込まれる。もう一度選ぶか解除の操作で絞り込みを外せる [S2]【決定 2026-10-12 オーナー M4H23】
-- [ ] カードには区分の印を付ける。印は、人間の操作待ち（`card.next_human_actions` が空でない）・外部待ち（`card.modifiers` に `waiting_ci`）・システムが次に進めるもの（`status.actionable` にある）・実行中（`running`）・更新なし（`unresponsive`）・承認済みの不可逆操作が未実行（`status.approved.operations` にある）とし、UI が既存の API の値から導く [S2]【決定 2026-10-12 オーナー M4H23。区分を API に足さないことは起草者の仮定。2026-10-17 オーナー M4H34 で `unresponsive` の印の語を「応答なし」から「更新なし」に改めた】（【方針の更新 #523】ボードのカードの「CI 待ち」の印は外す方針。委譲先が CI を待つ間は委譲が「実行中」に見える。コードの変更は #547 の後に別の PR で行い、それまでは今の印が残る。この行の期待値は書き換えない。M3P48 を参照）
+- [ ] カードには区分の印を付ける。印は、人間の操作待ち（`card.next_human_actions` が空でない）・外部待ち（`card.modifiers` に `waiting_ci`）・実行中（`running`）・更新なし（`unresponsive`）・承認済みの不可逆操作が未実行（`status.approved.operations` にある）とし、UI が既存の API の値から導く [S2]【決定 2026-10-12 オーナー M4H23。区分を API に足さないことは起草者の仮定。2026-10-17 オーナー M4H34 で `unresponsive` の印の語を「応答なし」から「更新なし」に改めた】（【方針の更新 #523】ボードのカードの「CI 待ち」の印は外す方針。委譲先が CI を待つ間は委譲が「実行中」に見える。コードの変更は #547 の後に別の PR で行い、それまでは今の印が残る。この行の期待値は書き換えない。M3P48 を参照）
 - [ ] UI は画面を表示している間、60 秒ごとに、表示している各ワークスペースの `GET …/cycle` と `GET …/challenges` を取り直す。画面が裏に回っている間（`document.visibilityState` が `hidden`）は取り直さない。周のプロセスが落ちるとストアへの書き込みも `workspace_changed` も止まるので、時間の経過だけで変わる表示（列の見出しの `stale`＝「更新なし」と、カードの `unresponsive` の印）は通知では変わらない。取り直しの契機に時間を足し、再読み込みの操作なしにこれらの表示を変える。`GET …/challenges` を取り直すのは、ボードのカードの `card.modifiers`（`unresponsive` を含む）がこの応答の各要素の `card` から来るからである。server は変えない。周を起動する定期実行（M4H11）とは別で、この取り直しは `GET` だけを発行する [S2]【決定 2026-10-18 オーナー M4H37。`unresponsive` の元を `GET …/challenges` としたことは起草者の仮定】
 - [ ] 帯の区分と `needs-human` の値の対応は次の表のとおりとする。件数は区分に入る要素の数とする。ただし食い違いの区分だけは、同じ課題に要素が複数あっても 1 件と数え、課題の数とする（絞り込みで残るカードの数と一致させる） [S2]【仮定。食い違いの区分を課題の数で数えることは決定 2026-10-24 オーナー（flywheel#318 の計画の承認）】
 
@@ -482,7 +482,6 @@ S1 の UI は旧 board の画面を移植した 4 つのタブ（ボード・人
 | `GET /api/v1/workspaces/{name}/challenges/{id}` | `flywheel show --json` と同じ形の最上位に `card` を足したもの。S2c で、最上位に `tree`（課題のツリーの要素と同じ形。完了・取り下げの課題でも出す）を足した。画面は、課題の詳細の表示の区分・タスクの進み・費用・前提と親子を、この `tree` から読む |
 | `GET /api/v1/workspaces/{name}/challenges/{id}/spec` | 課題の仕様の文書の本文（S2b）。`{"path", "is_draft", "body": string \| null, "unreadable_reason": "missing" \| "invalid_path" \| "not_regular_file" \| "too_large" \| "unreadable" \| null}`。読む場所は core が決め、要求からは受け取らない（課題の仕様の文書の場所、無ければ途中の下書きづくりの記録の下書きの場所）。どちらも無い課題と無い課題は 404・`not_found`。読めないときも 200 で、`body` を `null` にして `unreadable_reason` に訳を入れる。受入基準が 0 件の文書も返す。読むだけで、ストアもファイルも変えない。正本は `docs/features/request-to-plan-s2b.md` の「仕様の文書の本文を返す口」 |
 | `GET /api/v1/workspaces/{name}/tree` | 課題のツリー（S2c）。`{"challenges": [<課題のツリーの要素>], "recent_done": [<課題のツリーの要素>]}`。`challenges` は開いている課題（状態が完了でも取り下げでもない課題）の全部を課題の ID の小さい順に、`recent_done` は完了した課題を、更新（`updated_at`）が新しい順に 10 件まで返す（更新が同じ時刻のものは、ID の大きい順。取り下げた課題は入れない）。課題のツリーの要素は、`id`・`title`・`status`・`status_label`・`updated_at`・`budget_usd`（数か `null`）・`cost_usd`・`dependencies`（記録した前提。要素は `challenge_id`・`satisfied`・`status`・`status_label`・`title`）・`parent`・`children`（課題の親子。要素は `challenge_id`・`status`・`status_label`・`title`。`parent` は無ければ `null`）・`followups_open`（未のフォローアップの件数）・`next_human_actions`・`tasks`（要素は `id`・`key`・`title`・`status`・`phase`・`depends_on`・`cost_usd`）・`tasks_done`・`tasks_total`・`uses_integration`。タスクの表示の区分（`phase`。`running`・`waiting`・`next`・`blocked`・`done`・`cancelled`）・進み・費用の合計・未のフォローアップの件数は core が決めて返し、画面は返った値を出すだけにする。グラフの API（`GET /api/v1/workspaces/{name}/graph`）は S2c で外した（無いパスと同じく 404 `not_found`） |
-| `GET /api/v1/workspaces/{name}/log?challenge={id}` | `flywheel log [<C-ID>] --json` と同じ形 |
 | `GET /api/v1/workspaces/{name}/followups[?status={open\|done\|dropped\|all}][&challenge={id}]` | `flywheel followup list [--status <状態>] [--challenge <C-ID>] --json` と同じ形（`status` の既定は `open`）。読み取りだけで、書き込みの口は持たない |
 | `GET /api/v1/workspaces/{name}/priorities` | 「目標と優先度」の画面が出す、ポジションのファイル（`agent.json` の `position_file`）の優先度の節（#1565・#1518 の決定）。`{"state": "ok" \| "no_section" \| "unreadable", "heading": string, "body": string}`。節は、見出し（`#` の 1〜6 個。コードのフェンスの中の行は数えない）の文に「優先度」を含む最初のものから、次の同じかより浅い見出しの手前まで（より深い見出しは節に含める）。`heading` は見出しの文（`#` を除く）、`body` は節の中身の Markdown（制御文字は見える形へ置き換える）。`ok` 以外は `heading`・`body` が空文字。節が無い・中身が空は `no_section`。宣言が無い・`position_file` が空・ファイルが無い／ワークスペースの外／通常のファイルでない／1 MiB を超える・`agent.json` が読めないは `unreadable`（どれも 200 で返し、パスや OS の文は載せない）。読み取りだけで、書き込みの口は持たない |
 | `GET /api/v1/workspaces/{name}/runs[?since={RFC3339 の時刻}]` | `flywheel runs --json` と同じ形。`since` を付けると、その時刻より後に始まった run だけを返す（同じ時刻は含めない。絞るのは core）。時刻として読めない値は `validation_failed` |
@@ -678,7 +677,6 @@ S1 は 2026-10-12（flywheel#159）、S2 は 2026-10-18（flywheel#212）、S3 �
 - [ ] `GET /api/v1/events` の購読とストアの変化の観測だけでは、`gh` を起動しない
 - [ ] `GET /api/v1/workspaces/{name}/challenges` の本文は、各要素から `card` を除くと、`flywheel list --json` の標準出力と JSON として等しい
 - [ ] `GET /api/v1/workspaces/{name}/challenges/{id}` の本文は、最上位の `card` を除くと、`flywheel show <id> --json` の標準出力と JSON として等しい
-- [ ] `GET /api/v1/workspaces/{name}/log?challenge={id}` の本文は、`flywheel log <id> --json` の標準出力と JSON として等しい
 - [ ] `GET /api/v1/workspaces/{name}/runs` の本文は、`flywheel runs --json` の標準出力と JSON として等しい
 - [ ] 存在しない課題への `GET /api/v1/workspaces/{name}/challenges/{id}` は 404・`not_found` で返る
 - [ ] 失敗の応答の本文は `{"error":{"code","message"}}` の形で、`code` は §IF / API の表のエラーコードの 1 つである
@@ -749,7 +747,6 @@ S1 は 2026-10-12（flywheel#159）、S2 は 2026-10-18（flywheel#212）、S3 �
 - [ ] 最上位の画面は、`needs_human.budget_exhausted` の課題を、ワークスペースごとに表示する
 - [ ] 最上位の画面は、`needs_human.slots` のスロットを、ワークスペースごとに表示する
   - AC-92〜AC-97 は S2 で AC-182（タブを外す）・AC-184〜AC-187（人間待ちの帯と絞り込み）に改める【2026-10-12 M4H23】
-- [ ] ワークスペースの画面は、`status.actionable.challenges` の課題を「システムが次に進められるもの」として表示する
 - [ ] ワークスペースの画面は、`status.waiting_external.challenges` の課題を「外部を待っているもの」として表示する
 - [ ] ワークスペースの画面は、`status.approved.operations` の不可逆操作を「承認済みの不可逆操作」として、人間の操作を待っているものと別に表示する
   - AC-98〜AC-100 は S2 で AC-188〜AC-193（カードの区分の印）に改める【2026-10-12 M4H23】
@@ -881,7 +878,6 @@ S1 は 2026-10-12（flywheel#159）、S2 は 2026-10-18（flywheel#212）、S3 �
 - [ ] 帯の「片づけ待ちのスロット」を選ぶと、課題の run に結ばれないスロットの一覧がボードの上に表示される
 - [ ] `card.next_human_actions` が空でない課題のカードに、人間の操作待ちの印が出る
 - [ ] `card.modifiers` に `waiting_ci` を持つ課題のカードに、外部待ちの印が出る
-- [ ] `status.actionable.challenges` にある課題のカードに、システムが次に進めるものの印が出る
 - [ ] `card.modifiers` に `running` を持ち `unresponsive` を持たない課題のカードに、実行中の印が出る
 - [ ] `card.modifiers` に `unresponsive` を持つ課題のカードに、実行中の印と区別できる「更新なし」の印が出る（UI のテスト）【決定 2026-10-17 オーナー M4H34 で、「応答なし」を「更新なし」に改めた】
 - [ ] `status.approved.operations` に不可逆操作がある課題のカードに、承認済みの不可逆操作が未実行である印が出る

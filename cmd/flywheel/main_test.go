@@ -124,7 +124,7 @@ func TestBinary_InitCreatesStoreAndStatusSeesIt(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &doc); err != nil {
 		t.Fatalf("status stdout is not JSON: %v (stdout=%s)", err, stdout.String())
 	}
-	for _, key := range []string{"needs_human", "actionable", "approved"} {
+	for _, key := range []string{"needs_human", "approved"} {
 		if _, ok := doc[key]; !ok {
 			t.Fatalf("status output missing %q (store found upward): %s", key, stdout.String())
 		}

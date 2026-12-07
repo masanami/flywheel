@@ -40,7 +40,7 @@ func TestStatus_AC230_AC231_AC233_AC247_RootKeysAndEmptyIngestable(t *testing.T)
 	t.Parallel()
 	ws := initializedWorkspace(t)
 	doc := runJSON(t, ws, "status")
-	for _, k := range []string{"ingestable", "followups", "actionable", "approved", "binary_commit", "needs_human", "parent_agent", "waiting_external", "cycle_work"} {
+	for _, k := range []string{"ingestable", "followups", "approved", "binary_commit", "needs_human", "parent_agent", "waiting_external", "cycle_work"} {
 		if _, ok := doc[k]; !ok {
 			t.Errorf("status root has no %q key: %v", k, doc)
 		}

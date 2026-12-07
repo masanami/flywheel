@@ -31,7 +31,6 @@ export class FakeEventSource {
 }
 
 export const emptyStatus = {
-  actionable: { challenges: [] },
   approved: { operations: [] },
   binary_commit: "unknown",
   cycle_work: {

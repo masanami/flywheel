@@ -280,7 +280,6 @@ function setup(o: Over = {}, extra: Record<string, unknown> = {}) {
     challenges: [{ ...s.challenge, card: s.card }],
   };
   f[`${BASE}/challenges/C-1`] = s.body;
-  f[`${BASE}/log?challenge=C-1`] = { activities: [] };
   return installFakes({
     ...f,
     [APPROVAL]: summary(approvalFromOver(o)),
@@ -543,7 +542,6 @@ it("AC-26: 版の食い違いのとき、要約を読み直し、承認の要求
         challenges: [{ ...s.challenge, card: s.card }],
       };
       f[`${BASE}/challenges/C-1`] = s.body;
-      f[`${BASE}/log?challenge=C-1`] = { activities: [] };
       const b = f[rec.url];
       return b === undefined ? json(404, {}) : json(200, b);
     }),
@@ -604,7 +602,6 @@ it("版の食い違いのとき、読み直しが終わるまでボタンは押�
         challenges: [{ ...s.challenge, card: s.card }],
       };
       f[`${BASE}/challenges/C-1`] = s.body;
-      f[`${BASE}/log?challenge=C-1`] = { activities: [] };
       const b = f[String(input)];
       return b === undefined ? json(404, {}) : json(200, b);
     }),

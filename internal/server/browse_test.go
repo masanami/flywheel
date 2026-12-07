@@ -183,17 +183,7 @@ func TestBrowseAPI_EqualsCLI(t *testing.T) {
 	b, _ = json.Marshal(m)
 	sameJSON(t, string(b), cliJSON(t, ws, "show", "C-1"))
 
-	// log・runs
-	code, body = apiGet(t, port, "/api/v1/workspaces/w/log?challenge=C-1")
-	if code != http.StatusOK {
-		t.Fatalf("log = %d %s", code, body)
-	}
-	sameJSON(t, body, cliJSON(t, ws, "log", "C-1"))
-	code, body = apiGet(t, port, "/api/v1/workspaces/w/log")
-	if code != http.StatusOK {
-		t.Fatalf("log all = %d %s", code, body)
-	}
-	sameJSON(t, body, cliJSON(t, ws, "log"))
+	// runs（作業ログは API に出さない。CLI の `log` だけが読む口。#1659）
 	code, body = apiGet(t, port, "/api/v1/workspaces/w/runs")
 	if code != http.StatusOK {
 		t.Fatalf("runs = %d %s", code, body)
@@ -214,13 +204,14 @@ func TestBrowseAPI_Errors(t *testing.T) {
 		{"/api/v1/workspaces/w/challenges/bogus", 404, "not_found"},
 		{"/api/v1/workspaces/nope/challenges", 404, "not_found"},
 		{"/api/v1/workspaces/nope/challenges/C-1", 404, "not_found"},
-		{"/api/v1/workspaces/nope/log", 404, "not_found"},
 		{"/api/v1/workspaces/nope/runs", 404, "not_found"},
 		{"/api/v1/workspaces/nope/runs/R-1/report", 404, "not_found"},
 		{"/api/v1/workspaces/none/challenges", 404, "store_not_found"},
 		{"/api/v1/workspaces/none/runs", 404, "store_not_found"},
 		{"/api/v1/workspaces/w/runs/R-99/report", 404, "not_found"},
-		{"/api/v1/workspaces/w/log?challenge=C-99", 404, "not_found"},
+		// 作業ログの口は外した（#1659）。404 になる。
+		{"/api/v1/workspaces/w/log", 404, "not_found"},
+		{"/api/v1/workspaces/w/log?challenge=C-1", 404, "not_found"},
 		// 束ねた確認の中身を引く問い合わせは、課題・束の両端が要る。契約の実行の識別は整数。
 		{"/api/v1/workspaces/w/runs?observed_first=R-1&observed_last=R-2", 400, "validation_failed"},
 		{"/api/v1/workspaces/w/runs?challenge=C-1&observed_first=R-1&observed_last=R-2&contract_run=x", 400, "validation_failed"},
@@ -725,7 +716,7 @@ func TestBrowseAPI_ReadOnlyDoesNotWrite(t *testing.T) {
 	s, port := startFleetServer(t, core.FleetWorkspace{Name: "w", Path: ws})
 	for _, p := range []string{
 		"/api/v1/workspaces", "/api/v1/workspaces/w/status", "/api/v1/workspaces/w/challenges", "/api/v1/workspaces/w/challenges/C-1",
-		"/api/v1/workspaces/w/log", "/api/v1/workspaces/w/log?challenge=C-1", "/api/v1/workspaces/w/runs", "/api/v1/workspaces/w/runs?challenge=C-1",
+		"/api/v1/workspaces/w/runs", "/api/v1/workspaces/w/runs?challenge=C-1",
 		"/api/v1/needs-human", "/api/v1/questions", "/api/v1/workspaces/w/runs/R-1/report", "/api/v1/workspaces/w/runs/R-2/report",
 	} {
 		if code, body := apiGet(t, port, p); code != 200 {

@@ -563,7 +563,6 @@ M2 では決めず、M3 の設計への入力として記録する（flywheel#65
 - [ ] `policy_state` が `out_of_policy` の完了していない課題は、`status` の `needs_human.discrepancies` に `kinds` `out_of_policy` つきで出る
 - [ ] 上流が closed で、かつポリシーに合わない課題の `kinds` は、`upstream_closed` と `out_of_policy` の両方を含む
 - [ ] 食い違いのある課題が完了すると、`status` の `needs_human.discrepancies` に出なくなる
-- [ ] 食い違いのある未分類の課題は、M1 の `status` の `actionable.challenges` にも出る（M1 の区分の規則が変わらないことの検証）
 - [ ] 食い違いの無いワークスペースの `status` の `needs_human.discrepancies` は `[]` である
 
 ### 作業ログと版

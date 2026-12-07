@@ -139,7 +139,6 @@ export const EXECUTION_RESULT_LABELS = Object.fromEntries(
 export const MARK_KINDS = [
   "needs_human",
   "external",
-  "actionable",
   "running",
   "unresponsive",
   "approved_operation",
@@ -149,7 +148,6 @@ export type MarkKind = (typeof MARK_KINDS)[number];
 export const MARK_LABELS: Record<MarkKind, string> = {
   needs_human: "人間の操作待ち",
   external: "外部待ち",
-  actionable: "システムが次に進める",
   running: "実行中",
   unresponsive: "更新なし",
   approved_operation: "承認済みの操作が未実行",

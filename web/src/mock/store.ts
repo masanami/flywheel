@@ -473,21 +473,9 @@ export function statusOf(w: MockWorkspace): StatusResponse {
       !isParentAgent(m) &&
       !isSupervisorChecking(m),
   );
-  const humanIds = new Set(
-    [...nhChallenges, ...parentAgent, ...supervisorChecking].map((m) => m.c.id),
-  );
-  const actionable = items.filter(
-    (m) =>
-      m.c.status !== "done" &&
-      !humanIds.has(m.c.id) &&
-      cardOf(m).next_human_actions.length === 0,
-  );
   const ops = (state: string) =>
     items.flatMap((m) => m.operations.filter((o) => o.state === state));
   return {
-    actionable: {
-      challenges: actionable.map((m) => ({ ...m.c, unmet_dependencies: [] })),
-    },
     approved: { operations: ops("approved") },
     binary_commit: "unknown",
     cycle_work: w.cycle.scope?.selected.length

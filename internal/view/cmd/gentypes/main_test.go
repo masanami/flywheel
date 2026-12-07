@@ -85,7 +85,7 @@ func TestRootsCoverCLIResponses(t *testing.T) {
 	for _, r := range roots {
 		names = append(names, r.Name())
 	}
-	for _, w := range []string{"StatusResponse", "ListResponse", "ShowResponse", "LogResponse", "RunsResponse"} {
+	for _, w := range []string{"StatusResponse", "ListResponse", "ShowResponse", "RunsResponse"} {
 		found := false
 		for _, n := range names {
 			found = found || n == w

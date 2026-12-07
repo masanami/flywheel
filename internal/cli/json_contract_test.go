@@ -268,8 +268,8 @@ var jsonEntityOf = map[string]string{
 	"operation": "operation", "operations": "operation",
 	"activities":     "activity",
 	"source_binding": "source_binding",
-	// show の challenge.dependencies・status の actionable.challenges[].unmet_dependencies の要素（M4.5 S2）。
-	"dependencies": "dependency", "unmet_dependencies": "unmet_dependency",
+	// show の challenge.dependencies の要素（M4.5 S2）。
+	"dependencies": "dependency",
 	// discrepancies は status の needs_human 配下の食い違いの一覧
 	// （docs/features/m2-github-issue-ingest.md §食い違いの表示。#58 で追加）。
 	"discrepancies": "discrepancy",
@@ -306,10 +306,6 @@ func assertEntityContract(t *testing.T, doc jsonContract, where string, v map[st
 		if k == "challenge" && where == "show" {
 			// show の challenge は共有の課題の形に dependencies・dependents を足した形（M4.5 S2）。
 			entity, known = "show_challenge", true
-		}
-		if k == "challenges" && strings.HasSuffix(where, "actionable") {
-			// status の actionable.challenges[] は共有の課題の形に unmet_dependencies を足した形（M4.5 S2）。
-			entity, known = "actionable_challenge", true
 		}
 		if k == "runs" && where == "show" {
 			// show の runs[] は run の形に fix_pending_ref を足した形（S3c）。

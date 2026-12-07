@@ -102,8 +102,8 @@ it("反映の試行の結果のすべての値に語があり、S3a の語は親
   );
 });
 
-it("区分の印の 6 種すべてに文言がある", () => {
-  expect(MARK_KINDS).toHaveLength(6);
+it("区分の印の 5 種すべてに文言がある", () => {
+  expect(MARK_KINDS).toHaveLength(5);
   for (const k of MARK_KINDS) expect(MARK_LABELS[k], k).toBeTruthy();
 });
 

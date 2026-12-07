@@ -65,7 +65,8 @@ func TestShow_CycleDependencyIsNotSatisfied(t *testing.T) {
 	}
 }
 
-func TestStatus_UnmetDependencies(t *testing.T) {
+// status の actionable は外した（#1659）。満たされていない依存先は show の dependencies[].satisfied が持つ。
+func TestShow_UnmetDependencies(t *testing.T) {
 	t.Parallel() // AC-183・AC-195
 	ws := initializedWorkspace(t)
 	a, b, c := createForCase(t, ws), createForCase(t, ws), createForCase(t, ws)
@@ -73,34 +74,19 @@ func TestStatus_UnmetDependencies(t *testing.T) {
 	coretest.SetChallengeStatus(t, ws, challengeIDToInternalID(t, c), "done")
 	coretest.InsertSourceBinding(t, ws, challengeIDToInternalID(t, b), "s", "o/r#9", "https://example.invalid/9", "1:a", "missing", "out_of_policy", "2026-10-24T00:00:00.000Z")
 
-	doc := runJSON(t, ws, "status")
-	byID := map[string]map[string]any{}
-	for _, v := range anySlice(t, doc["actionable"].(map[string]any)["challenges"], "actionable.challenges") {
+	if _, ok := runJSON(t, ws, "status")["actionable"]; ok {
+		t.Error("status --json must not have actionable (#1659)")
+	}
+	byDep := map[string]map[string]any{}
+	for _, v := range anySlice(t, runJSON(t, ws, "show", a)["challenge"].(map[string]any)["dependencies"], "dependencies") {
 		m := v.(map[string]any)
-		byID[m["id"].(string)] = m
+		byDep[m["challenge_id"].(string)] = m
 	}
-	unmet := anySlice(t, byID[a]["unmet_dependencies"], "unmet_dependencies")
-	if len(unmet) != 1 {
-		t.Fatalf("unmet_dependencies of %s = %#v, want only %s (%s is satisfied)", a, unmet, b, c)
+	if got := byDep[b]; got["satisfied"] != false || got["upstream_state"] != "missing" || got["policy_state"] != "out_of_policy" || got["status"] != "unclassified" {
+		t.Errorf("dependency %s = %#v", b, got)
 	}
-	u := unmet[0].(map[string]any)
-	if u["challenge_id"] != b || u["upstream_state"] != "missing" || u["policy_state"] != "out_of_policy" || u["status"] != "unclassified" {
-		t.Errorf("unmet[0] = %#v", u)
-	}
-	// 満たされている・依存の無い課題は空の配列（null でも省略でもない）。
-	for _, id := range []string{b} {
-		v, ok := byID[id]["unmet_dependencies"]
-		if !ok || v == nil || len(v.([]any)) != 0 {
-			t.Errorf("unmet_dependencies of %s = %#v (present=%v), want []", id, v, ok)
-		}
-	}
-	runJSON(t, ws, "dep", "rm", a, b)
-	doc = runJSON(t, ws, "status")
-	for _, v := range anySlice(t, doc["actionable"].(map[string]any)["challenges"], "actionable.challenges") {
-		m := v.(map[string]any)
-		if m["id"] == a && len(m["unmet_dependencies"].([]any)) != 0 {
-			t.Errorf("after dep rm, unmet_dependencies = %#v, want []", m["unmet_dependencies"])
-		}
+	if got := byDep[c]; got["satisfied"] != true {
+		t.Errorf("dependency %s = %#v, want satisfied", c, got)
 	}
 }
 
@@ -142,8 +128,7 @@ func TestText_ShowAndStatusDependencyLines(t *testing.T) {
 	if out := runText(t, ws, "show", b); !strings.Contains(out, "依存先:        -\n") || !strings.Contains(out, "依存元:        "+a+"\n") {
 		t.Errorf("show %s text = %q", b, out)
 	}
-	// 状況の文の出力は区分ごとの件数・一覧だけを出す（#779）。満たされていない依存先は JSON の
-	// actionable.challenges[].unmet_dependencies が持つ。
+	// 状況の文の出力は区分ごとの件数・一覧だけを出す（#779）。満たされていない依存先は show の dependencies が持つ。
 	out := runText(t, ws, "status")
 	if strings.Contains(out, "満たされていない依存先") {
 		t.Errorf("status text must not list unmet dependencies any more: %q", out)
@@ -153,7 +138,7 @@ func TestText_ShowAndStatusDependencyLines(t *testing.T) {
 	}
 }
 
-// 依存・循環のある実出力の要素（dependencies・unmet_dependencies の要素）も、仕様の表から読んだ形と照合する。
+// 依存・循環のある実出力の要素（dependencies の要素）も、仕様の表から読んだ形と照合する。
 func TestDocumentedShape_DependencyElementsAreCheckedAgainstSpec(t *testing.T) {
 	t.Parallel()
 	doc := loadJSONContract(t)
@@ -169,38 +154,25 @@ func TestDocumentedShape_DependencyElementsAreCheckedAgainstSpec(t *testing.T) {
 	assertJSONContract(t, doc, "show", show)
 	status := runJSON(t, ws, "status")
 	assertJSONContract(t, doc, "status", status)
-	n := 0
-	for _, v := range anySlice(t, status["actionable"].(map[string]any)["challenges"], "challenges") {
-		n += len(anySlice(t, v.(map[string]any)["unmet_dependencies"], "unmet_dependencies"))
-	}
-	if n == 0 || len(discrepancyEntries(t, status)) == 0 {
-		t.Fatalf("fixture must have unmet dependencies and a cycle (unmet=%d)", n)
+	if len(discrepancyEntries(t, status)) == 0 {
+		t.Fatal("fixture must have a cycle")
 	}
 }
 
-// AC-385: 取り下げた依存先は満たされず、unmet_dependencies[].status は withdrawn。
-func TestStatus_UnmetDependencies_WithdrawnDependency(t *testing.T) {
+// AC-385: 取り下げた依存先は満たされず、dependencies[].status は withdrawn。
+func TestShow_UnmetDependencies_WithdrawnDependency(t *testing.T) {
 	t.Parallel()
 	ws := initializedWorkspace(t)
 	a, b := createForCase(t, ws), createForCase(t, ws)
 	runJSON(t, ws, "dep", "add", a, b)
 	coretest.SetChallengeStatus(t, ws, challengeIDToInternalID(t, b), "withdrawn")
 
-	doc := runJSON(t, ws, "status")
-	for _, v := range anySlice(t, doc["actionable"].(map[string]any)["challenges"], "actionable.challenges") {
-		m := v.(map[string]any)
-		if m["id"] != a {
-			continue
-		}
-		unmet := anySlice(t, m["unmet_dependencies"], "unmet_dependencies")
-		if len(unmet) != 1 {
-			t.Fatalf("unmet_dependencies = %#v, want [%s]", unmet, b)
-		}
-		u := unmet[0].(map[string]any)
-		if u["challenge_id"] != b || u["status"] != "withdrawn" {
-			t.Errorf("unmet[0] = %#v, want challenge_id %s with status withdrawn", u, b)
-		}
-		return
+	deps := anySlice(t, runJSON(t, ws, "show", a)["challenge"].(map[string]any)["dependencies"], "dependencies")
+	if len(deps) != 1 {
+		t.Fatalf("dependencies = %#v, want [%s]", deps, b)
 	}
-	t.Fatalf("%s is not in actionable.challenges", a)
+	d := deps[0].(map[string]any)
+	if d["challenge_id"] != b || d["status"] != "withdrawn" || d["satisfied"] != false {
+		t.Errorf("dependencies[0] = %#v, want challenge_id %s, status withdrawn, unsatisfied", d, b)
+	}
 }

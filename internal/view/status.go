@@ -123,11 +123,6 @@ type StatusSupervisorChecking struct {
 	Count int `json:"count"`
 }
 
-// StatusActionable は status.actionable。
-type StatusActionable struct {
-	Challenges []ActionableChallenge `json:"challenges"`
-}
-
 // StatusApproved は status.approved。
 type StatusApproved struct {
 	Operations []Operation `json:"operations"`
@@ -234,8 +229,7 @@ func FromIngestable(in *core.Ingestable) *Ingestable {
 
 // StatusResponse は `status` の成功の形。
 type StatusResponse struct {
-	Actionable StatusActionable `json:"actionable"`
-	Approved   StatusApproved   `json:"approved"`
+	Approved StatusApproved `json:"approved"`
 	// BinaryCommit は動いているバイナリのコミット（status のテキストの行と同じ値。Issue #593）。
 	// ビルド情報が無いときは "unknown"。
 	BinaryCommit        string                `json:"binary_commit"`
@@ -287,7 +281,6 @@ func FromOverview(ov *core.Overview) StatusResponse {
 	}
 	return StatusResponse{
 		FailedIssueClosures: ov.FailedIssueClosures,
-		Actionable:          StatusActionable{Challenges: FromActionableChallenges(ov.ActionableChallenges, ov.UnmetDependencies)},
 		Approved:            StatusApproved{Operations: FromOperations(ov.ApprovedOperations)},
 		BinaryCommit:        binaryCommit,
 		CycleWork:           FromCycleWork(ov.CycleWork),

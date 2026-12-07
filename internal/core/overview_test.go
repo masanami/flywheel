@@ -30,9 +30,6 @@ func TestGetOverview_EmptyStoreReturnsEmptyListsForAllFourBuckets(t *testing.T) 
 	if len(ov.NeedsHumanOperations) != 0 {
 		t.Errorf("NeedsHumanOperations = %+v, want empty", ov.NeedsHumanOperations)
 	}
-	if len(ov.ActionableChallenges) != 0 {
-		t.Errorf("ActionableChallenges = %+v, want empty", ov.ActionableChallenges)
-	}
 	if len(ov.ApprovedOperations) != 0 {
 		t.Errorf("ApprovedOperations = %+v, want empty", ov.ApprovedOperations)
 	}
@@ -42,19 +39,20 @@ func TestGetOverview_EmptyStoreReturnsEmptyListsForAllFourBuckets(t *testing.T) 
 
 func TestGetOverview_ChallengeStatusClassification(t *testing.T) {
 	t.Parallel()
-	// bucket は課題がどの区分に出るべきかを表す（"human"|"actionable"|"none"）。
+	// human は課題が NeedsHumanChallenges に出るべきか。ほかの状態はどの人間待ちの区分にも出ない
+	// （システムが次に進められるものの区分は外した。#1659）。
 	tests := []struct {
 		status Status
-		bucket string
+		human  bool
 	}{
-		{StatusUnclassified, "actionable"},
-		{StatusClassified, "actionable"},
-		{StatusAwaitingPlanApproval, "human"},
-		{StatusInProgress, "actionable"},
-		{StatusVerifying, "actionable"},
-		{StatusAwaitingCompletionApproval, "human"},
-		{StatusDone, "none"},
-		{StatusAwaitingHuman, "human"},
+		{StatusUnclassified, false},
+		{StatusClassified, false},
+		{StatusAwaitingPlanApproval, true},
+		{StatusInProgress, false},
+		{StatusVerifying, false},
+		{StatusAwaitingCompletionApproval, true},
+		{StatusDone, false},
+		{StatusAwaitingHuman, true},
 	}
 
 	for _, tt := range tests {
@@ -68,28 +66,8 @@ func TestGetOverview_ChallengeStatusClassification(t *testing.T) {
 				t.Fatalf("GetOverview() error = %v", err)
 			}
 
-			inHuman := containsChallengeID(ov.NeedsHumanChallenges, c.ID)
-			inActionable := containsChallengeID(ov.ActionableChallenges, c.ID)
-
-			switch tt.bucket {
-			case "human":
-				if !inHuman {
-					t.Errorf("status=%s: want in NeedsHumanChallenges, got human=%v actionable=%v", tt.status, inHuman, inActionable)
-				}
-				if inActionable {
-					t.Errorf("status=%s: unexpectedly in ActionableChallenges", tt.status)
-				}
-			case "actionable":
-				if !inActionable {
-					t.Errorf("status=%s: want in ActionableChallenges, got human=%v actionable=%v", tt.status, inHuman, inActionable)
-				}
-				if inHuman {
-					t.Errorf("status=%s: unexpectedly in NeedsHumanChallenges", tt.status)
-				}
-			case "none":
-				if inHuman || inActionable {
-					t.Errorf("status=%s: want in neither bucket, got human=%v actionable=%v", tt.status, inHuman, inActionable)
-				}
+			if got := containsChallengeID(ov.NeedsHumanChallenges, c.ID); got != tt.human {
+				t.Errorf("status=%s: in NeedsHumanChallenges = %v, want %v", tt.status, got, tt.human)
 			}
 		})
 	}
@@ -237,8 +215,8 @@ func TestGetOverview_DoneChallengeExcludedButItsPendingOperationStillShown(t *te
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}
-	if containsChallengeID(ov.NeedsHumanChallenges, c.ID) || containsChallengeID(ov.ActionableChallenges, c.ID) {
-		t.Errorf("done challenge %s unexpectedly present in a challenge bucket", c.ID)
+	if containsChallengeID(ov.NeedsHumanChallenges, c.ID) {
+		t.Errorf("done challenge %s unexpectedly present in NeedsHumanChallenges", c.ID)
 	}
 	if !containsOperationID(ov.NeedsHumanOperations, op.ID) {
 		t.Errorf("pending operation %s of a done challenge must still be listed", op.ID)
@@ -375,20 +353,6 @@ func TestGetOverview_ChallengesAndOperationsAreOrderedByIDAscending(t *testing.T
 	ov, err := s.GetOverview(context.Background())
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
-	}
-
-	var gotChallenges []string
-	for _, c := range ov.ActionableChallenges {
-		gotChallenges = append(gotChallenges, c.ID)
-	}
-	wantChallenges := []string{"C-2", "C-5"}
-	if len(gotChallenges) != len(wantChallenges) {
-		t.Fatalf("ActionableChallenges ids = %v, want %v", gotChallenges, wantChallenges)
-	}
-	for i := range wantChallenges {
-		if gotChallenges[i] != wantChallenges[i] {
-			t.Errorf("ActionableChallenges[%d] = %s, want %s (id ascending, not insertion order)", i, gotChallenges[i], wantChallenges[i])
-		}
 	}
 
 	var gotOps []string
