@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-// このファイルは提案の見送り（T23。docs/features/proposal-pass.md）を持つ。提案は、出どころが Issue で計画の承認を
-// 待っている課題。見送りは分類済へ戻して優先度を P4 にし、承認の記録（plan・passed）と作業ログに残す。
+// このファイルは提案の見送り（T23。docs/features/proposal-pass.md）を持つ。対象は、計画の承認を待っている提案
+// （loadProposalFacts）。見送りは分類済へ戻して優先度を P4 にし、承認の記録（plan・passed）と作業ログに残す。
 // 取り込み元への書き込み・発生（occurrence）の記録・サイクルの開始はしない。
 
 // PassPreview は PreparePass が返す、見送りの①（読み取り）の結果。
@@ -28,7 +28,7 @@ type PassRequest struct {
 }
 
 // PreparePass は見送りの①（読み取り）。課題が無ければ ErrNotFound、完了・取り下げなら ErrTerminalState、
-// 計画の承認待ちでなければ ErrInvalidTransition、出どころが Issue でなければ ErrValidation。
+// 計画の承認待ちでなければ ErrInvalidTransition、提案でなければ ErrValidation。
 func (s *Store) PreparePass(ctx context.Context, id string) (*PassPreview, error) {
 	cid, ok := parseChallengeID(id)
 	if !ok {
@@ -58,14 +58,19 @@ func (s *Store) PreparePass(ctx context.Context, id string) (*PassPreview, error
 	return &preview, nil
 }
 
-// requirePassableSource は、課題の出どころが Issue でなければ ErrValidation を返す。
+// requirePassableSource は、課題が提案（loadProposalFacts。出どころが Issue・改修の提案で、対話の欄の依頼でないもの）で
+// なければ ErrValidation を返す。
 func requirePassableSource(ctx context.Context, tx *sql.Tx, c Challenge) error {
-	sources, err := loadChallengeSources(ctx, tx, []Challenge{c})
+	cid, ok := parseChallengeID(c.ID)
+	if !ok {
+		return ErrNotFound
+	}
+	f, err := loadProposalFacts(ctx, tx, cid)
 	if err != nil {
 		return err
 	}
-	if sources[c.ID] != ChallengeSourceIssue {
-		return fmt.Errorf("%w: only a challenge that came from an issue can be passed", ErrValidation)
+	if !f.Proposal {
+		return fmt.Errorf("%w: only a proposal can be passed", ErrValidation)
 	}
 	return nil
 }

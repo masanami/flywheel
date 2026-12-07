@@ -834,7 +834,13 @@ it("#1635: 同じ課題の予算の行は、タスクごとに別の鍵を持つ
 it("#1575: 提案の行の「見送り」は理由なしで押せ、版と理由を送る。版が変わっていたら知らせて読み直した版で押し直せる。計画の承認の行には出ない", async () => {
   const PASS = "POST /api/v1/workspaces/alpha/challenges/C-2/pass";
   const nh = fleet([
-    { ...plan, id: "C-2", title: "取り込んだ提案", source: "issue" },
+    {
+      ...plan,
+      id: "C-2",
+      title: "取り込んだ提案",
+      source: "issue",
+      proposal: true,
+    },
     { ...plan, id: "C-3", source: "chat" },
   ]);
   window.location.hash = "#/a/alpha/waiting";
@@ -901,7 +907,13 @@ it.each([
     const { requests } = installFakes({
       ...fixtures(),
       "/api/v1/needs-human": () =>
-        new Response(JSON.stringify(fleet([{ ...plan, id: "C-2", source }]))),
+        new Response(
+          JSON.stringify(
+            fleet([
+              { ...plan, id: "C-2", source, proposal: source === "issue" },
+            ]),
+          ),
+        ),
       [APPROVAL]: briefSummary(5),
       [APPROVE]: { cycle: { reason: "started", started: true } },
     });

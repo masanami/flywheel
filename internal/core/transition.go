@@ -204,7 +204,7 @@ var Table = []Transition{
 	// 保留が残っていれば対応待ちのまま）。本人確認は要さない（回答でも承認でもない）。制限つきの行で、通常の操作には現れない。
 	{ID: "T22", From: StatusAwaitingHuman, Op: OpFlowDefinitionUnhold, Target: TransitionTarget{ReturnToPrecedingHoldStatus: true}, Restricted: true},
 	// T23: 提案の見送り（#1575。docs/features/proposal-pass.md）。「いまはやらないが、アイデアとして残す」。分類済へ戻し、同じ書き込みで
-	// 優先度を P4 にする。本人確認つき。対象を出どころが Issue の課題に限る検査は ExecutePass が持つ。
+	// 優先度を P4 にする。本人確認つき。対象を提案に限る検査は ExecutePass が持つ。
 	{ID: "T23", From: StatusAwaitingPlanApproval, Op: OpPass, Target: TransitionTarget{Fixed: StatusClassified}, RequiresVerification: true},
 }
 
