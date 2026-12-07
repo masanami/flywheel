@@ -29,6 +29,10 @@ var errSupervisorHoldNotPending = errors.New("core: hold is no longer waiting fo
 // escalateSupervisorHold は保留 holdID を tx の中でオーナーへ上げる（supervisor_state を escalated にし、調べたことと推奨と対処の記録の ID を残す）。
 // 保留は閉じず、課題の状態も変えない（遷移を通らない）。スーパーバイザー待ちでなければ errSupervisorHoldNotPending。
 func escalateSupervisorHold(ctx context.Context, tx *sql.Tx, holdID int64, e supervisorEscalation) error {
+	e, err := keepDelegationStopOptions(ctx, tx, holdID, e)
+	if err != nil {
+		return err
+	}
 	var optionsJSON *string
 	if e.ReplaceOptions {
 		_, raw, err := resolveHoldOptions(e.Options)
