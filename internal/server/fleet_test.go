@@ -420,3 +420,24 @@ func TestCancelledRequestDoesNotChangeState(t *testing.T) {
 		t.Errorf("state = %q after a cancelled request, want ok", e.State)
 	}
 }
+
+// 借りが残ったまま閉じたストアは、最後の借りを返したときに閉じる（flywheel#1693）。
+func TestFleet_StoreLeasedAtCloseIsClosedOnRelease(t *testing.T) {
+	f := NewFleet([]core.FleetWorkspace{{Name: "w", Path: initWorkspace(t)}})
+	_, release, le := f.Acquire(context.Background(), "w")
+	if le != nil {
+		t.Fatal(le)
+	}
+	f.Close()
+	e := f.byName["w"]
+	if e.store == nil {
+		t.Fatal("the leased store was closed under the borrower")
+	}
+	release()
+	if e.store != nil {
+		t.Error("the store stayed open after the last lease was returned")
+	}
+	if _, _, le := f.Acquire(context.Background(), "w"); le == nil || le.Code != CodeStoreError {
+		t.Errorf("acquire after close = %+v", le)
+	}
+}

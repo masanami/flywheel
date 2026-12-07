@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"sync"
+	"sync/atomic"
 
 	"github.com/masanami/flywheel/internal/core"
 )
@@ -44,7 +45,13 @@ type Fleet struct {
 	byName  map[string]*fleetEntry
 	latest  int
 	latestE error
+	// closed は Close の後であること。閉じた後に借りに来た者（終了の待ちを過ぎてから書きに来た対話の欄の
+	// goroutine など）にストアを開き直させない（flywheel#1693）。
+	closed atomic.Bool
 }
+
+// errFleetClosed は、閉じた Fleet のストアを借りようとしたときの理由。
+var errFleetClosed = errors.New("the server is shutting down")
 
 type fleetEntry struct {
 	name string
@@ -70,10 +77,11 @@ func NewFleet(workspaces []core.FleetWorkspace) *Fleet {
 	return f
 }
 
-// Close は保持しているストアをすべて閉じる。
+// Close は保持しているストアをすべて閉じ、以後は借りを渡さない（ストアを開き直さない）。
 func (f *Fleet) Close() {
+	f.closed.Store(true)
 	for _, e := range f.entries {
-		// 借りが残っている（終了を待たずに閉じた）ストアは閉じない。プロセスが終わる。
+		// 借りが残っている（終了を待たずに閉じた）ストアはここでは閉じず、最後の借りを返した者が閉じる。
 		if e.mu.TryLock() {
 			e.closeStore()
 			e.mu.Unlock()
@@ -124,11 +132,18 @@ func (f *Fleet) Acquire(ctx context.Context, name string) (*core.Store, func(), 
 func (e *fleetEntry) lease(ctx context.Context, f *Fleet) (*core.Store, func(), WorkspaceStatus) {
 	noop := func() {}
 	for attempt := 0; ; attempt++ {
+		if f.closed.Load() {
+			// 閉じた後は開き直さない。Close と行き違いに開いたストアが残っていれば、ここで閉じる。
+			e.mu.Lock()
+			e.closeStore()
+			e.mu.Unlock()
+			return nil, noop, WorkspaceStatus{Name: e.name, Path: e.path, State: StateStoreError, Err: errFleetClosed}
+		}
 		e.mu.RLock()
 		if s, st, settled := e.checkHeld(ctx, f); settled {
 			if st.State == StateOK {
 				var once sync.Once
-				return s, func() { once.Do(e.mu.RUnlock) }, st
+				return s, func() { once.Do(func() { e.unlease(f) }) }, st
 			}
 			e.mu.RUnlock()
 			return nil, noop, st
@@ -148,6 +163,15 @@ func (e *fleetEntry) lease(ctx context.Context, f *Fleet) (*core.Store, func(), 
 				Err: errors.New("workspace state kept changing; retry the request")}
 		}
 		// ok になったので、借り直す（その間に変わっていれば最初からやり直す）。
+	}
+}
+
+// unlease は借りを返す。Close が借りの残りで閉じられなかったストアは、最後に返した者が閉じる。
+func (e *fleetEntry) unlease(f *Fleet) {
+	e.mu.RUnlock()
+	if f.closed.Load() && e.mu.TryLock() {
+		e.closeStore()
+		e.mu.Unlock()
 	}
 }
 

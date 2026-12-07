@@ -295,6 +295,25 @@ func TestChat_ShutdownRecordsStoppedEvenIfTheProcessIsSlowToEnd(t *testing.T) {
 	}
 }
 
+// 終了の待ちを過ぎてから書きに来た者（止まらなかったプロセスの後始末）は、閉じたストアを開き直さない
+// （開き直すと、サーバが終わった後もワークスペースの .flywheel にファイルが書かれる。flywheel#1693）。
+func TestChat_WriteAfterShutdownDoesNotReopenTheStore(t *testing.T) {
+	ws := initWorkspace(t)
+	s, _ := startChatServer(t, newFakeChat(), eventsConfig{}, core.FleetWorkspace{Name: "w", Path: ws})
+	s.chat.withStore("w", func(*core.Store) {})
+	if err := s.Shutdown(); err != nil {
+		t.Fatal(err)
+	}
+	wrote := false
+	s.chat.withStore("w", func(*core.Store) { wrote = true })
+	if wrote {
+		t.Error("a write after shutdown borrowed the store")
+	}
+	if e := s.fleet.byName["w"]; e.store != nil {
+		t.Error("the store was reopened after shutdown")
+	}
+}
+
 // 起動の片付けは、終わったサーバの一時のディレクトリだけを消す。
 func TestChat_StartupRemovesOnlyDeadServersPathDirectories(t *testing.T) {
 	tmp := t.TempDir()
