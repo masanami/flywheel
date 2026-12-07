@@ -84,9 +84,9 @@ const notIndividualOpFilter = `trigger NOT IN ('run', 'classify --auto', 'plan -
 // 無いまま止まった周（保持者でなく、終わっていない run が無く、動いているプロセスが無いもの。findOrphanCycleIDs）を
 // 中断で閉じることだけで、閉じる対象が無ければ書き込みを取らない。
 //
-// state はロックだけで決める。heartbeat_at が閾値（300 秒。BeginCycle の回収と同じ値）以内なら
-// running、より古ければ stale（保持者のプロセスの生死は見ない）、ロックが無ければ idle
-// （終了していない周の有無は数えない）。
+// state は周の排他（allCycleLockNames）だけで決める。どれかの heartbeat_at が閾値（300 秒。BeginCycle の回収と同じ値）以内なら
+// running、どれもそれより古ければ stale（保持者のプロセスの生死は見ない）、排他が無ければ idle
+// （終了していない周の有無は数えない）。Running は、生きている排他のうち allCycleLockNames の順で最初のものの周。
 func (s *Store) ReadCycleStatus(ctx context.Context) (*CycleStatus, error) {
 	now := s.currentTime()
 	threshold := s.lockStaleThreshold()
@@ -115,18 +115,17 @@ func (s *Store) ReadCycleStatus(ctx context.Context) (*CycleStatus, error) {
 			return err
 		}
 		out.Scope = &scope.CycleScope
-		lock, err := loadLockByName(ctx, tx, cycleLockName)
+		locks, err := loadCycleLocks(ctx, tx, allCycleLockNames)
 		if err != nil {
 			return err
 		}
+		live := liveLocks(locks, now, threshold)
+		out.LockHeld = len(locks) > 0
 		switch {
-		case lock != nil:
-			out.LockHeld = true
-			if now.Sub(lock.HeartbeatAt) <= threshold {
-				out.State = CycleStateRunning
-			} else {
-				out.State = CycleStateStale
-			}
+		case len(live) > 0:
+			out.State = CycleStateRunning
+		case len(locks) > 0:
+			out.State = CycleStateStale
 		default:
 			out.State = CycleStateIdle
 		}
@@ -160,7 +159,7 @@ func (s *Store) ReadCycleStatus(ctx context.Context) (*CycleStatus, error) {
 			if derr != nil {
 				return derr
 			}
-			out.Running, err = readRunningCycle(ctx, tx, lock.Holder, decl.MaxParallelRuns)
+			out.Running, err = readRunningCycle(ctx, tx, live[0].Holder, decl.MaxParallelRuns)
 			if err != nil {
 				return err
 			}
@@ -293,28 +292,30 @@ type CycleStopResult struct {
 	CycleID string
 }
 
-// RequestCycleStop は、排他を持っているサイクル（heartbeat が回収の時間以内）の記録の stop_requested_at に時刻を書く。
-// 走っているサイクルが無ければ何も書かずに Requested=false を返す（エラーにしない）。すでに止める指示があれば時刻を
-// 書き換えない。委譲先の実行は取り消さない。
+// RequestCycleStop は、周の排他を持っているサイクル（heartbeat が回収の時間以内）の記録の stop_requested_at に時刻を書く。
+// 両側が走っていれば両方に書く（CycleID は allCycleLockNames の順で最初のもの）。走っているサイクルが無ければ何も書かずに
+// Requested=false を返す（エラーにしない）。すでに止める指示があれば時刻を書き換えない。委譲先の実行は取り消さない。
 func (s *Store) RequestCycleStop(ctx context.Context) (*CycleStopResult, error) {
 	now := s.currentTime()
 	threshold := s.lockStaleThreshold()
 	out := &CycleStopResult{}
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		lock, err := loadLockByName(ctx, tx, cycleLockName)
-		if err != nil || lock == nil || now.Sub(lock.HeartbeatAt) > threshold {
-			return err
-		}
-		id, ok := parseCycleID(lock.Holder)
-		if !ok {
-			return nil
-		}
-		res, err := tx.ExecContext(ctx, `UPDATE cycle SET stop_requested_at = COALESCE(stop_requested_at, ?) WHERE id = ? AND ended_at IS NULL`, formatTimestamp(now), id)
+		locks, err := loadCycleLocks(ctx, tx, allCycleLockNames)
 		if err != nil {
 			return err
 		}
-		if n, _ := res.RowsAffected(); n > 0 {
-			out.Requested, out.CycleID = true, formatCycleID(id)
+		for _, lock := range liveLocks(locks, now, threshold) {
+			id, ok := parseCycleID(lock.Holder)
+			if !ok {
+				continue
+			}
+			res, err := tx.ExecContext(ctx, `UPDATE cycle SET stop_requested_at = COALESCE(stop_requested_at, ?) WHERE id = ? AND ended_at IS NULL`, formatTimestamp(now), id)
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n > 0 && !out.Requested {
+				out.Requested, out.CycleID = true, formatCycleID(id)
+			}
 		}
 		return nil
 	})

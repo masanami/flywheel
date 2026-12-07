@@ -65,20 +65,34 @@ func (s *Store) CountRoundWorkInWorkspace(ctx context.Context, agent *AgentDecla
 // 止まった周があれば中断で閉じる）。
 // 始めてよいときは CycleStartStarted（これから始める、の意味）、そうでなければその理由を返す。
 //   - 宣言の auto_cycle が偽 → disabled
-//   - サイクルの排他を、生きている保持者が持っている → already_running（heartbeat が回収の時間を過ぎた排他は、走っていない扱い。
-//     始めたサイクルが古い排他を回収する）
+//   - 側 side の開始を断る排他（cycleLockNamesBlocking）を、生きている保持者が持っている → already_running（heartbeat が回収の
+//     時間を過ぎた排他は、走っていない扱い。始めたサイクルが古い排他を回収する）。side が空（側を分けないサイクル）なら、どの排他も見る
 //   - いま始められるもの（CountRoundWork。回りの終わりの数えと同じ。学び・改修の提案・書き出し・片付けは数えない）が 0 → no_work
 //
 // agent が nil（agent.json が無い）ときは、始められるものが無いので no_work。
-func (s *Store) CheckCycleStart(ctx context.Context, agent *AgentDeclaration) (CycleStartReason, error) {
+func (s *Store) CheckCycleStart(ctx context.Context, agent *AgentDeclaration, side CycleSide) (CycleStartReason, error) {
+	if !side.validOrNone() {
+		return "", ErrValidation
+	}
 	if agent != nil && !agent.AutoCycle {
 		return CycleStartDisabled, nil
 	}
-	st, err := s.ReadCycleStatus(ctx)
-	if err != nil {
+	// 状態を読むのは、止まった周を中断で閉じるため（走っているかは、側の排他だけで決める）。
+	if _, err := s.ReadCycleStatus(ctx); err != nil {
 		return "", err
 	}
-	if st.State == CycleStateRunning {
+	running := false
+	if err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		locks, err := loadCycleLocks(ctx, tx, cycleLockNamesBlocking(side))
+		if err != nil {
+			return err
+		}
+		running = len(liveLocks(locks, s.currentTime(), s.lockStaleThreshold())) > 0
+		return nil
+	}); err != nil {
+		return "", classifyReadWriteErr(err)
+	}
+	if running {
 		return CycleStartAlreadyRunning, nil
 	}
 	work, err := s.CountRoundWorkInWorkspace(ctx, agent)

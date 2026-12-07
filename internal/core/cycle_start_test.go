@@ -19,7 +19,7 @@ func startAgent(autoCycle bool) *AgentDeclaration {
 
 func checkStart(t *testing.T, s *Store, agent *AgentDeclaration) CycleStartReason {
 	t.Helper()
-	r, err := s.CheckCycleStart(context.Background(), agent)
+	r, err := s.CheckCycleStart(context.Background(), agent, CycleSideNone)
 	if err != nil {
 		t.Fatalf("CheckCycleStart: %v", err)
 	}

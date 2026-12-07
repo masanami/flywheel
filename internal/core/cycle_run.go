@@ -234,7 +234,7 @@ func (s *Store) RunCycle(ctx context.Context, in CycleRunInput) (*CycleRunResult
 
 	// 判断点が古い手元を読まないよう、段を始める前に手元を進める。失敗は周を止めず、作業ログにも残せなければ捨てる。
 	if in.BaseSync != nil && in.ConnDecl != nil {
-		items := s.SyncBaseClones(ctx, in.ConnDecl, in.Git, in.BaseSync)
+		items := s.syncBaseClonesInTurn(ctx, in, cyc.ID)
 		_ = s.recordBaseSync(context.WithoutCancel(ctx), cyc.ID, items)
 	}
 
@@ -252,7 +252,7 @@ func (s *Store) RunCycle(ctx context.Context, in CycleRunInput) (*CycleRunResult
 	// （開始した周と排他を残さない）。backup も同じで、ほかの段の成否にかかわらず周を閉じる前に実行する。
 	// ctx が取り消されていても実行する【仮定】。backup の failed は周の成否・終了コードを変えない。
 	endCtx := context.WithoutCancel(ctx)
-	backup := s.BackupWorkspace(endCtx, in.WorkspaceGit, in.AgentDecl, cyc.ID)
+	backup := s.backupWorkspaceInTurn(ctx, in.WorkspaceGit, in.AgentDecl, cyc.ID)
 	// 作業ログの記録だけが失敗しても周は止めない（phases を失わない）。detail に残して警告にする。
 	if recordErr := s.recordBackup(endCtx, cyc.ID, backup); recordErr != nil {
 		note := "backup was not recorded in the activity log: " + recordErr.Error()
@@ -312,6 +312,45 @@ func (s *Store) RunCycle(ctx context.Context, in CycleRunInput) (*CycleRunResult
 		}
 	}
 	return res, nil
+}
+
+// syncBaseClonesInTurn は、排他 base_sync を持つ間だけ手元のクローンを同期する（両側の同期を重ねない。飛ばさず待つ）。
+// 排他を取れなかったときは、同期せず failed の 1 件にする（周は止めない）。
+func (s *Store) syncBaseClonesInTurn(ctx context.Context, in CycleRunInput, cycleID string) []BaseSyncItem {
+	release, err := s.acquireNamedLock(ctx, baseSyncLockName, cycleID)
+	if err != nil {
+		return []BaseSyncItem{{Outcome: BaseSyncFailed, Detail: "lock " + baseSyncLockName + ": " + err.Error()}}
+	}
+	defer release()
+	return s.SyncBaseClones(ctx, in.ConnDecl, in.Git, in.BaseSync)
+}
+
+// backupWorkspaceInTurn は、排他 backup を持つ間だけ書き出しを通す（両側の書き出しとコミットを重ねない。飛ばさず待つ）。
+// ctx はサイクルの ctx。書き出しは ctx が取り消されていても通すが、順番の待ちは、取り消されてから backupInterruptedWait
+// （既定は書き出しの期限 backupTimeout。保持者の書き出しが終わるのに足りる長さ）で打ち切って failed にする
+// （回収できない保持者がいても、中断で周を閉じられるようにする）。取り消されていなければ上限なく待つ。
+func (s *Store) backupWorkspaceInTurn(ctx context.Context, git WorkspaceGit, agent *AgentDeclaration, cycleID string) BackupResult {
+	grace := s.backupInterruptedWait
+	if grace <= 0 {
+		grace = backupTimeout
+	}
+	run := context.WithoutCancel(ctx)
+	waitCtx, cancel := context.WithCancel(run)
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() {
+		select {
+		case <-time.After(grace):
+			cancel()
+		case <-waitCtx.Done():
+		}
+	})
+	defer stop()
+	release, err := s.acquireNamedLock(waitCtx, backupLockName, cycleID)
+	if err != nil {
+		return backupFailed("lock " + backupLockName + ": " + err.Error())
+	}
+	defer release()
+	return s.BackupWorkspace(run, git, agent, cycleID)
 }
 
 // runCyclePhases は回りを、進められるものが無くなるまで繰り返し（進める段 = 反映・片付け・取り込み・分類・計画・委譲・完了の検証）、

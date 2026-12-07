@@ -27,10 +27,6 @@ import (
 	"time"
 )
 
-// cycleLockName はサイクルの排他ロック（lock 表）の名前。1 つしか無い
-// （§サイクルの排他「ストアの中の名前つきのロック」）。
-const cycleLockName = "cycle"
-
 // defaultLockStaleAfter は、サイクルの排他ロックの保持者の heartbeat が
 // これより古く、かつ保持者のプロセスがそのホストで生きていなければ stale
 // として回収する閾値（§サイクルの排他「保持者の heartbeat が300秒より
@@ -70,6 +66,8 @@ type Cycle struct {
 	// EndReason は終わった理由（終わっていない周・この版より前の周は空）。Rounds は通した回りの数。
 	EndReason CycleEndReason
 	Rounds    int
+	// Side は周が受け持つ側（側を分けない周・個別の操作の周・この版より前の周は空）。
+	Side CycleSide
 }
 
 // CycleEndReason はサイクルが終わった理由（cycle.end_reason の値）。
@@ -122,6 +120,7 @@ func toPublicCycle(c *cycleRow) *Cycle {
 		SpentUSD:  microsToUSD(c.SpentUSD),
 		EndReason: CycleEndReason(c.EndReason),
 		Rounds:    c.Rounds,
+		Side:      CycleSide(c.Side),
 	}
 	if c.EndedAt != nil {
 		t := *c.EndedAt
@@ -143,6 +142,9 @@ type BeginCycleInput struct {
 	// （--auto の個別の操作が使う。§サイクルの排他「run 以外の個別の操作は
 	// サイクルのロックを取らない」）。
 	Exclusive bool
+	// Side は周が受け持つ側。周の記録に残し、その側の排他（cycle_plan・cycle_exec）を取る。空なら側を分けず、
+	// 排他 cycle を取る（どの側の排他があっても始めない）。空でない値は Exclusive が必要。
+	Side CycleSide
 }
 
 // BeginCycle は新しい周を記録する（§一括の操作（サイクル）・§予算ガード・
@@ -150,7 +152,7 @@ type BeginCycleInput struct {
 //
 // Exclusive=true のときは、1 つの書き込みトランザクションで:
 //
-//  1. サイクルの排他ロックを読む
+//  1. in.Side の開始を断る排他（cycleLockNamesBlocking）を読む
 //  2. 生きている保持者がいれば、何も作らず ErrLocked で終わる（cycle 行も
 //     作らない）
 //  3. 保持者が stale（heartbeat が閾値より古く、かつそのホストでプロセスが
@@ -163,7 +165,7 @@ type BeginCycleInput struct {
 // 同じ課題に対する二重の起動はストアの一意制約〈run の部分一意索引〉で
 // 防ぐ、という既存の規則をそのまま使う）。
 func (s *Store) BeginCycle(ctx context.Context, in BeginCycleInput) (*Cycle, error) {
-	if in.Trigger == "" || in.BudgetUSD <= 0 {
+	if in.Trigger == "" || in.BudgetUSD <= 0 || !in.Side.validOrNone() || (in.Side != CycleSideNone && !in.Exclusive) {
 		return nil, ErrValidation
 	}
 
@@ -193,7 +195,7 @@ func (s *Store) BeginCycle(ctx context.Context, in BeginCycleInput) (*Cycle, err
 	var result *cycleRow
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		if in.Exclusive {
-			if err := s.reclaimStaleLockOrErrLocked(ctx, tx, now); err != nil {
+			if err := s.reclaimStaleLocksOrErrLocked(ctx, tx, cycleLockNamesBlocking(in.Side), now); err != nil {
 				return err
 			}
 		}
@@ -204,7 +206,7 @@ func (s *Store) BeginCycle(ctx context.Context, in BeginCycleInput) (*Cycle, err
 			return err
 		}
 
-		row, err := insertCycle(ctx, tx, insertCycleInput{Trigger: in.Trigger, StartedAt: now, BudgetUSD: budgetMicros, PID: cyclePID, Host: host})
+		row, err := insertCycle(ctx, tx, insertCycleInput{Trigger: in.Trigger, StartedAt: now, BudgetUSD: budgetMicros, PID: cyclePID, Host: host, Side: in.Side})
 		if err != nil {
 			return err
 		}
@@ -216,7 +218,7 @@ func (s *Store) BeginCycle(ctx context.Context, in BeginCycleInput) (*Cycle, err
 				return fmt.Errorf("core: BeginCycle: malformed cycle id %q", row.ID)
 			}
 			if _, err := insertLock(ctx, tx, insertLockInput{
-				Name: cycleLockName, Holder: cycleIDInt, PID: pid, Host: host, AcquiredAt: now, HeartbeatAt: now,
+				Name: cycleLockNameFor(in.Side), Holder: cycleIDInt, PID: pid, Host: host, AcquiredAt: now, HeartbeatAt: now,
 			}); err != nil {
 				return err
 			}
@@ -229,12 +231,22 @@ func (s *Store) BeginCycle(ctx context.Context, in BeginCycleInput) (*Cycle, err
 	return toPublicCycle(result), nil
 }
 
-// reclaimStaleLockOrErrLocked は、サイクルの排他ロックが無ければ何もしない
+// reclaimStaleLocksOrErrLocked は names の排他を順に reclaimStaleLockOrErrLocked へ渡す。
+func (s *Store) reclaimStaleLocksOrErrLocked(ctx context.Context, tx *sql.Tx, names []string, now time.Time) error {
+	for _, name := range names {
+		if err := s.reclaimStaleLockOrErrLocked(ctx, tx, name, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// reclaimStaleLockOrErrLocked は、排他 name が無ければ何もしない
 // （呼び出し元が新しく取得してよい）。ロックがあり、生きている保持者なら
 // ErrLocked を返す。stale なら、古いロックを消し（古い周が終了していなければ
 // interrupted で閉じてから）、呼び出し元が新しいロックを作れるようにする。
-func (s *Store) reclaimStaleLockOrErrLocked(ctx context.Context, tx *sql.Tx, now time.Time) error {
-	lock, err := loadLockByName(ctx, tx, cycleLockName)
+func (s *Store) reclaimStaleLockOrErrLocked(ctx context.Context, tx *sql.Tx, name string, now time.Time) error {
+	lock, err := loadLockByName(ctx, tx, name)
 	if err != nil {
 		return err
 	}
@@ -242,12 +254,7 @@ func (s *Store) reclaimStaleLockOrErrLocked(ctx context.Context, tx *sql.Tx, now
 		return nil
 	}
 
-	threshold := s.lockStaleAfter
-	if threshold <= 0 {
-		threshold = defaultLockStaleAfter
-	}
-	stale := now.Sub(lock.HeartbeatAt) > threshold && !isRunProcessAlive(lock.Host, lock.PID)
-	if !stale {
+	if !s.lockReclaimable(lock, now) {
 		return ErrLocked
 	}
 
@@ -278,7 +285,7 @@ func (s *Store) reclaimStaleLockOrErrLocked(ctx context.Context, tx *sql.Tx, now
 			return err
 		}
 	}
-	return deleteLock(ctx, tx, cycleLockName)
+	return deleteLock(ctx, tx, name)
 }
 
 // closeDeadHolderRuns は cycleID に属する「終了していない run」のうち、
@@ -373,6 +380,9 @@ func (s *Store) EndCycleWithReason(ctx context.Context, cycleID string, result C
 			return err
 		}
 		row = updated
+		if err := releaseTurnLocksIfHolder(ctx, tx, formatCycleID(id)); err != nil {
+			return err
+		}
 		return releaseCycleLockIfHolder(ctx, tx, formatCycleID(id))
 	})
 	if err != nil {
@@ -414,19 +424,22 @@ func (s *Store) SetCycleRounds(ctx context.Context, cycleID string, rounds int) 
 	return classifyReadWriteErr(err)
 }
 
-// releaseCycleLockIfHolder は、サイクルの排他ロックの保持者が
-// holderCycleIDDisplay（"Y-<n>" の形）であれば解放する。保持者が違う・
-// ロックが無ければ何もしない（§サイクルの排他「保持者が自分でなければ
-// 解放しない」）。
+// releaseCycleLockIfHolder は、周の排他の保持者が holderCycleIDDisplay（"Y-<n>" の形）であれば解放する。
+// 保持者が違う・ロックが無ければ何もしない（§サイクルの排他「保持者が自分でなければ解放しない」）。
 func releaseCycleLockIfHolder(ctx context.Context, tx *sql.Tx, holderCycleIDDisplay string) error {
-	lock, err := loadLockByName(ctx, tx, cycleLockName)
+	locks, err := loadCycleLocks(ctx, tx, allCycleLockNames)
 	if err != nil {
 		return err
 	}
-	if lock == nil || lock.Holder != holderCycleIDDisplay {
-		return nil
+	for _, l := range locks {
+		if l.Holder != holderCycleIDDisplay {
+			continue
+		}
+		if err := deleteLock(ctx, tx, l.Name); err != nil {
+			return err
+		}
 	}
-	return deleteLock(ctx, tx, cycleLockName)
+	return nil
 }
 
 // ReleaseCycleLock は cycleID がサイクルの排他ロックの保持者であれば解放する
@@ -454,15 +467,17 @@ func (s *Store) HeartbeatCycleLock(ctx context.Context, cycleID string) error {
 	}
 	now := s.currentTime()
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		lock, err := loadLockByName(ctx, tx, cycleLockName)
+		locks, err := loadCycleLocks(ctx, tx, allCycleLockNames)
 		if err != nil {
 			return err
 		}
-		if lock == nil || lock.Holder != formatCycleID(id) {
-			return ErrLockLost
+		for _, l := range locks {
+			if l.Holder == formatCycleID(id) {
+				_, err = updateLockHeartbeat(ctx, tx, l.Name, now)
+				return err
+			}
 		}
-		_, err = updateLockHeartbeat(ctx, tx, cycleLockName, now)
-		return err
+		return ErrLockLost
 	})
 	if err != nil {
 		return classifyReadWriteErr(err)

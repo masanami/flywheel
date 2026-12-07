@@ -46,11 +46,11 @@ func (s *Store) ReadCycleInsights(ctx context.Context) (*CycleInsights, error) {
 // targetCycleID はサイクルの口の対象のサイクルの内部 ID を返す（無ければ 0）。走っているサイクル（排他の保持者）か、
 // 走っていなければ個別の操作の周を除いた最後のサイクル。
 func targetCycleID(ctx context.Context, tx *sql.Tx, now time.Time, threshold time.Duration) (int64, error) {
-	lock, err := loadLockByName(ctx, tx, cycleLockName)
+	locks, err := loadCycleLocks(ctx, tx, allCycleLockNames)
 	if err != nil {
 		return 0, err
 	}
-	if lock != nil && now.Sub(lock.HeartbeatAt) <= threshold {
+	for _, lock := range liveLocks(locks, now, threshold) {
 		// 排他の持ち主でも、個別の操作の周なら対象にしない（その前のふつうのサイクルへ落ちる）。
 		if id, ok := parseCycleID(lock.Holder); ok {
 			c, err := scanOptionalCycle(tx.QueryRowContext(ctx, cycleSelectColumns+` WHERE id = ? AND `+notIndividualOpFilter, id))

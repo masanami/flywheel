@@ -403,7 +403,8 @@ func decideCycleStart(ctx context.Context, st *core.Store, noCycle bool) core.Cy
 	if err != nil {
 		return core.CycleStartUnavailable
 	}
-	reason, err := st.CheckCycleStart(ctx, agent)
+	// 始めるのは側を分けないサイクルなので、側は指定しない（どちらの側の排他が生きていても already_running）。
+	reason, err := st.CheckCycleStart(ctx, agent, core.CycleSideNone)
 	if err != nil {
 		return core.CycleStartUnavailable
 	}
