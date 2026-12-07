@@ -362,13 +362,7 @@ it("AC-217: 案内の文言の定数は空でなく、5 つの操作それぞれ
           : {},
     );
     const m = await open();
-    const note = await within(m).findByTestId(
-      "conversation-note",
-      {},
-      {
-        timeout: 3000,
-      },
-    );
+    const note = await within(m).findByTestId("conversation-note");
     expect(note.textContent, code).toBe(CONVERSATION_NOTE);
   }
 });

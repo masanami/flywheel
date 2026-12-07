@@ -15,6 +15,7 @@ import type {
   PlanTopic,
 } from "../api/types.gen.ts";
 import { APPROVAL_REJECT_NOTE } from "../guidance.ts";
+import { setMermaidLoader } from "../parts/loadMermaid.ts";
 import {
   FakeEventSource,
   emptyStatus,
@@ -37,6 +38,7 @@ beforeEach(() => {
   document.head.append(m);
 });
 afterEach(() => {
+  setMermaidLoader();
   vi.unstubAllGlobals();
   for (const m of document.head.querySelectorAll("meta[name=flywheel-csrf]"))
     m.remove();
@@ -399,6 +401,11 @@ it("AC-324 #811: ツリーの箱は、リンクでない", async () => {
 });
 
 it("AC-325 #811: figure があるとき、図の部品が出る（無いときは出ない）", async () => {
+  // 見るのは図の区画の有無だけ。重い本物の Mermaid は読み込まない。
+  setMermaidLoader(async () => ({
+    initialize: () => {},
+    render: async () => ({ svg: "<svg></svg>" }),
+  }));
   const stages = (figure: string | null) => ({
     actual: null,
     expected: null,

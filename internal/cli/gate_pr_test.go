@@ -185,7 +185,7 @@ func TestGatePR_RunsTheFullGateUnlessTheDestinationIsAnIntegrationBranch(t *test
 func TestGatePR_TheLocalLightSwitchMakesAPullRequestToMainLight(t *testing.T) {
 	t.Parallel()
 	for name, on := range map[string]func(t *testing.T, r *gatePRRepo){
-		"environment variable": func(t *testing.T, r *gatePRRepo) { r.env = append(r.env, "FLYWHEEL_GATE_PR_LIGHT=1") },
+		"environment variable": func(_ *testing.T, r *gatePRRepo) { r.env = append(r.env, "FLYWHEEL_GATE_PR_LIGHT=1") },
 		"file": func(t *testing.T, r *gatePRRepo) {
 			writeGatePRFile(t, filepath.Join(r.config, "flywheel-dev", "gate-pr-light"), "", 0o644)
 		},

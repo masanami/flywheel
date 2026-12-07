@@ -604,11 +604,7 @@ it("AC-180 #995: 承認の応答の cycle.reason が no_work → 「いま進め
   );
   const m = await open();
   fireEvent.click(await button(m));
-  const line = await screen.findByTestId(
-    "cycle-start-line",
-    {},
-    { timeout: 2000 },
-  );
+  const line = await screen.findByTestId("cycle-start-line");
   expect(line.textContent).toBe(
     "いま進められるものが無いので、サイクルは始めていません。",
   );
@@ -625,7 +621,7 @@ it("AC-20・AC-21・AC-24・AC-25・AC-33: ボタンは読んだ版を CSRF つ�
   );
   const m = await open();
   fireEvent.click(await button(m));
-  const out = await screen.findByRole("status", {}, { timeout: 2000 });
+  const out = await screen.findByRole("status");
   expect(out.textContent).toBe(COMPLETION_APPROVED_NOTE);
   expect(out.textContent).toContain("完了確認を記録しました");
   expect(out.textContent).toContain("同時に承認しました");
@@ -685,11 +681,7 @@ it("AC-26: 版の食い違いのとき、要約を読み直し、承認の要求
   );
   const m = await open();
   fireEvent.click(await button(m));
-  await within(m).findByText(
-    /最新の要約を読み直しました/,
-    {},
-    { timeout: 2000 },
-  );
+  await within(m).findByText(/最新の要約を読み直しました/);
   await within(m).findByText("新しい条件");
   expect(requests.filter((r) => r.method === "POST")).toHaveLength(1);
   fireEvent.click(await button(m));
@@ -782,7 +774,7 @@ it.each([
     );
     const m = await open();
     fireEvent.click(await button(m));
-    await within(m).findByText(/再読み込み/, {}, { timeout: 2000 });
+    await within(m).findByText(/再読み込み/);
     await new Promise((r) => setTimeout(r, 50));
     expect(requests.filter((r) => r.method === "POST")).toHaveLength(1);
   },
@@ -1192,11 +1184,7 @@ it("#1546: 承認の応答に cycle.release_only があれば、main マージ�
   );
   const m = await open();
   fireEvent.click(await button(m));
-  const line = await screen.findByTestId(
-    "release-only-line",
-    {},
-    { timeout: 2000 },
-  );
+  const line = await screen.findByTestId("release-only-line");
   expect(line.textContent).toBe(
     "承認した課題（C-1）の main マージを始めました。",
   );
@@ -1224,11 +1212,7 @@ it("#1546: cycle.release_only.error があれば、main マージを始められ
   );
   const m = await open();
   fireEvent.click(await button(m));
-  const line = await screen.findByTestId(
-    "release-only-line",
-    {},
-    { timeout: 2000 },
-  );
+  const line = await screen.findByTestId("release-only-line");
   expect(line.textContent).toBe(
     "承認した課題（C-1）の main マージを始められませんでした: config_invalid",
   );
@@ -1411,7 +1395,7 @@ it("#1558: 「承認」の 1 回で、読んだ版と release の先頭を添え
   );
   expect(requests.filter((r) => r.method === "POST")).toHaveLength(0);
   fireEvent.click(within(body).getByRole("button", { name: "承認" }));
-  const out = await screen.findByRole("status", {}, { timeout: 2000 });
+  const out = await screen.findByRole("status");
   expect(out.textContent).toBe(COMPLETION_APPROVED_NOTE);
   const posts = requests.filter((r) => r.method === "POST");
   expect(posts).toHaveLength(1);
@@ -1429,11 +1413,7 @@ it("#1558: 行を開いた後に版が変わっていて承認が conflict で�
     },
   );
   fireEvent.click(within(body).getByRole("button", { name: "承認" }));
-  const alert = await screen.findByText(
-    COMPLETION_CONFLICT_TEXT,
-    {},
-    { timeout: 2000 },
-  );
+  const alert = await screen.findByText(COMPLETION_CONFLICT_TEXT);
   expect(alert).toBeTruthy();
   expect(screen.queryByRole("status")).toBeNull();
   expect(requests.filter((r) => r.url === APPROVAL).length).toBeGreaterThan(1);

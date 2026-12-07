@@ -350,7 +350,7 @@ it("AC-221: 全画面を操作しても fetch は GET と許可表の POST（承
   // 計画の承認は、計画の承認の画面のボタンで行う
   window.location.hash = "#/a/alpha/old/challenges/C-1/approve-plan";
   fireEvent.click(await screen.findByRole("button", { name: "承認" }));
-  await screen.findByText("承認しました。", {}, { timeout: 2000 });
+  await screen.findByText("承認しました。");
   act(() =>
     FakeEventSource.latest.send({
       type: "workspace_changed",
