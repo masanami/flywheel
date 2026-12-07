@@ -655,8 +655,12 @@ func TestDefaultCommands_MatchCLIContract(t *testing.T) {
 	// 区切り S3a: 同じ理由で、`requirement create` を個別に足す（仕様は docs/features/request-to-plan-s3.md の「画面・API設計」）。
 	wantSet["requirement create"] = true
 	wantSet["close-issue"] = true
+	// 設定の 3 欄の書き換え（仕様は docs/features/m1-core.md の「settings set」）。
+	wantSet["settings set"] = true
 	// 失敗の保留の「引き取る」: 同じ理由で、`task mark-done` を個別に足す。
 	wantSet["task mark-done"] = true
+	// 提案の見送り（#1575）: 同じ理由で、`pass` を個別に足す（仕様は docs/features/proposal-pass.md）。
+	wantSet["pass"] = true
 	gotSet := map[string]bool{}
 	for _, c := range defaultCommands() {
 		key := strings.Join(c.Path, " ")

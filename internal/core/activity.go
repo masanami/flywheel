@@ -102,6 +102,8 @@ func formatEntityID(entity string, id int64) string {
 		return formatTaskAdditionID(id)
 	case "goal":
 		return formatGoalID(id)
+	case "settings":
+		return agentFileName
 	default:
 		return fmt.Sprintf("%d", id)
 	}

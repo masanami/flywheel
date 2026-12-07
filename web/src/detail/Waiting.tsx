@@ -46,6 +46,7 @@ function OpenPlanPanel({
   rejectable,
   onApproved,
   onRejected,
+  onPassed,
 }: {
   live: LiveState;
   agentName: string;
@@ -53,6 +54,7 @@ function OpenPlanPanel({
   proposal: boolean;
   rejectable: boolean;
   onRejected: (title: string, cycle: string) => void;
+  onPassed: (title: string) => void;
   onApproved: (
     title: string,
     cycle: string,
@@ -79,6 +81,7 @@ function OpenPlanPanel({
           rejectable={rejectable}
           onApproved={onApproved}
           onRejected={onRejected}
+          onPassed={onPassed}
         />
       ) : null}
     </div>
@@ -138,6 +141,8 @@ export function Waiting({
     title: string;
     cycle: string;
   } | null>(null);
+  // 見送った結果も、計画の承認の項目が外れた後に残す。
+  const [passedPlan, setPassedPlan] = useState<string | null>(null);
   const [approved, setApproved] = useState<ApprovedResult | null>(null);
   const [approvedPlan, setApprovedPlan] = useState<{
     title: string;
@@ -178,6 +183,11 @@ export function Waiting({
           <CycleStartLine reason={rejectedPlan.cycle} />
         </output>
       ) : null}
+      {passedPlan !== null ? (
+        <output data-testid="detail-plan-passed">
+          「{passedPlan}」を見送りました。
+        </output>
+      ) : null}
       {actions.length === 0 ? <p>{NO_WAITING_TEXT}</p> : null}
       {parentDirect ? (
         <p data-testid="parent-direct">{PARENT_DIRECT_HOLD_NOTE}</p>
@@ -203,6 +213,10 @@ export function Waiting({
                   rejectable={rejectable}
                   onRejected={(title, cycle) => {
                     setRejectedPlan({ title, cycle });
+                    reload();
+                  }}
+                  onPassed={(title) => {
+                    setPassedPlan(title);
                     reload();
                   }}
                   onApproved={(title, cycle, releaseOnly) => {

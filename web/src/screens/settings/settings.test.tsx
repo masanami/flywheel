@@ -1,14 +1,15 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../../App.tsx";
 import type { SettingsResponse } from "../../api/types.gen.ts";
 import {
   FakeEventSource,
+  type FakeResponder,
   fixtures,
   installFakes,
 } from "../../testing/fakes.ts";
 
-// 設定の画面（表示だけ）。値は架空のもの。
+// 設定の画面（表示と、3 欄の編集）。値は架空のもの。
 
 const amount = (usd: number, def = false) => ({ default: def, usd });
 
@@ -25,20 +26,54 @@ const settings = (p: Partial<SettingsResponse> = {}): SettingsResponse => ({
     { impl: amount(50), review: amount(30, true), size: "M" },
     { impl: amount(100, true), review: amount(40, true), size: "L" },
   ],
+  version: "v1",
   ...p,
 });
 
-async function open(body: SettingsResponse) {
+async function open(body: SettingsResponse, post?: FakeResponder) {
   window.location.hash = "#/a/alpha/settings";
-  installFakes({
+  fakes = installFakes({
     ...fixtures(),
     "/api/v1/workspaces/alpha/settings": body,
+    ...(post ? { "POST /api/v1/workspaces/alpha/settings": post } : {}),
   });
   render(<App />);
   await act(async () => {
     FakeEventSource.latest.open();
   });
   return screen.findByTestId("settings-screen");
+}
+
+let fakes: ReturnType<typeof installFakes>;
+
+const posts = () => fakes.requests.filter((r) => r.method === "POST");
+
+const saved =
+  (outcome = "committed", detail: string | null = null) =>
+  () =>
+    new Response(
+      JSON.stringify({
+        changed: ["cycle_budget_usd"],
+        commit: { commit: null, detail, outcome },
+        version: "v2",
+      }),
+      { status: 200 },
+    );
+
+const failed = (code: string, status: number) => () =>
+  new Response(JSON.stringify({ error: { code, message: "誤り" } }), {
+    status,
+  });
+
+async function editBudgets(value: string) {
+  const block = await screen.findByTestId("settings-block-budgets");
+  fireEvent.click(within(block).getByRole("button", { name: "編集" }));
+  fireEvent.change(screen.getByLabelText("サイクル 1 回の上限（USD）"), {
+    target: { value },
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+  });
 }
 
 beforeEach(() => {
@@ -83,13 +118,13 @@ it("自動でサイクルを始めるかが出る（宣言に無ければ既定�
   expect(within(line).getByTestId("settings-default")).toBeInTheDocument();
 });
 
-it("編集のボタン・フォームは無く、対話の欄で伝える案内がある。提案の作り方の節は出さない", async () => {
+it("編集できるのは費用の上限 2 つと自動サイクルだけで、ほかは対話の欄の案内。提案の作り方の節は出さない", async () => {
   const root = await open(settings());
   await within(root).findByTestId("settings-repos");
-  expect(within(root).queryByRole("button")).toBeNull();
+  expect(within(root).getAllByRole("button", { name: "編集" })).toHaveLength(2);
   expect(root.querySelector("input, select, textarea, form")).toBeNull();
   expect(screen.getByTestId("settings-guide")).toHaveTextContent(
-    "当面は右の対話の欄で伝えてください。",
+    "ほかの設定は右の対話の欄で伝えてください。",
   );
   for (const gone of [
     "提案の作り方",
@@ -99,6 +134,78 @@ it("編集のボタン・フォームは無く、対話の欄で伝える案内�
   ]) {
     expect(root.textContent).not.toContain(gone);
   }
+});
+
+it("保存すると、変えた欄だけを読んだ版つきで送り、効く時点を編集中に示す", async () => {
+  await open(settings(), saved());
+  const block = await screen.findByTestId("settings-block-budgets");
+  fireEvent.click(within(block).getByRole("button", { name: "編集" }));
+  expect(screen.getByTestId("settings-block-budgets")).toHaveTextContent(
+    "走っているサイクルは、前の値のまま終わります。",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "キャンセル" }));
+  await editBudgets("250");
+  expect(posts().map((r) => JSON.parse(r.body ?? ""))).toEqual([
+    { cycle_budget_usd: 250, expected_version: "v1" },
+  ]);
+  expect(screen.getByTestId("settings-notice")).toHaveTextContent(
+    "保存しました。",
+  );
+});
+
+it("コミットできなかった結果は、保存の後に知らせる", async () => {
+  await open(settings(), saved("failed", "hook refused"));
+  await editBudgets("250");
+  expect(screen.getByTestId("settings-notice")).toHaveTextContent(
+    "コミットできなかった: hook refused",
+  );
+});
+
+it("自動サイクルを切り替えて保存できる", async () => {
+  await open(settings(), saved());
+  const block = await screen.findByTestId("settings-block-auto");
+  fireEvent.click(within(block).getByRole("button", { name: "編集" }));
+  fireEvent.change(
+    screen.getByRole("combobox", { name: "自動でサイクルを始めるか" }),
+    {
+      target: { value: "off" },
+    },
+  );
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+  });
+  expect(JSON.parse(posts()[0]?.body ?? "")).toEqual({
+    auto_cycle: false,
+    expected_version: "v1",
+  });
+});
+
+it("数でない入力は送らずに知らせ、サーバの検査の失敗は文を出して編集のまま残る", async () => {
+  await open(settings(), failed("validation_failed", 400));
+  await editBudgets("abc");
+  expect(posts()).toHaveLength(0);
+  expect(screen.getByTestId("settings-error")).toHaveTextContent(
+    "0 より大きい数",
+  );
+  fireEvent.change(screen.getByLabelText("サイクル 1 回の上限（USD）"), {
+    target: { value: "0" },
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+  });
+  expect(screen.getByTestId("settings-error")).toHaveTextContent("誤り");
+  expect(screen.getByRole("button", { name: "保存" })).toBeInTheDocument();
+});
+
+it("版の食い違いは読み直しを促し、保存は押せなくする", async () => {
+  await open(settings(), failed("conflict", 409));
+  await editBudgets("250");
+  expect(screen.getByTestId("settings-error")).toHaveTextContent("読み直して");
+  expect(screen.queryByRole("button", { name: "保存" })).toBeNull();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "読み直す" }));
+  });
+  expect(screen.queryByTestId("settings-error")).toBeNull();
 });
 
 it("リポジトリが無いときは、無い旨の文を出す", async () => {
