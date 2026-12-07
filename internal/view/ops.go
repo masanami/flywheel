@@ -48,9 +48,13 @@ type IngestedItem struct {
 	ExternalKey string `json:"external_key"`
 }
 
-// IngestedResponse は `ingest <指定>...` の成功の形。
+// IngestedResponse は `ingest <指定>...` の成功の形。list_failed_repos は開いている Issue の一覧を読めなかった
+// リポジトリ、unresolved_sources は self_assignees を解決できなかった取り込み元の ID で、どちらもそこにある子孫は
+// 子として記録していない（欠けているかもしれない）。全部を読めたときは空の配列。
 type IngestedResponse struct {
-	Ingested []IngestedItem `json:"ingested"`
+	Ingested          []IngestedItem `json:"ingested"`
+	ListFailedRepos   []string       `json:"list_failed_repos"`
+	UnresolvedSources []string       `json:"unresolved_sources"`
 }
 
 // FromIngestSelectedResult は core.IngestSelectedResult を IngestedResponse へ変換する。
@@ -59,7 +63,11 @@ func FromIngestSelectedResult(res *core.IngestSelectedResult) IngestedResponse {
 	for _, c := range res.Ingested {
 		items = append(items, IngestedItem{ChallengeID: c.ChallengeID, Children: c.Children, ExternalKey: c.ExternalKey})
 	}
-	return IngestedResponse{Ingested: items}
+	return IngestedResponse{
+		Ingested:          items,
+		ListFailedRepos:   append([]string{}, res.ListFailedRepos...),
+		UnresolvedSources: append([]string{}, res.UnresolvedSources...),
+	}
 }
 
 // FromIngestResult は core.IngestResult を IngestResponse へ変換する。

@@ -38,9 +38,16 @@ func TestIngestSelect_JSONRootIsIngestedAndOnlyChosenIssuesBecomeChallenges(t *t
 		t.Fatalf("ingest <指定> --json = %v, want the key cycle", got)
 	}
 	delete(got, "cycle")
+	// 子を探せなかった場所（#799）。全部を読めたので、どちらも空の配列。
+	for _, k := range []string{"list_failed_repos", "unresolved_sources"} {
+		if v, ok := got[k].([]any); !ok || len(v) != 0 {
+			t.Fatalf("ingest --json %s = %v, want []", k, got[k])
+		}
+		delete(got, k)
+	}
 	items, ok := got["ingested"].([]any)
 	if !ok || len(items) != 1 || len(got) != 1 {
-		t.Fatalf("ingest --json = %v, want the single root key ingested with 1 element", got)
+		t.Fatalf("ingest --json = %v, want the root key ingested with 1 element", got)
 	}
 	it := items[0].(map[string]any)
 	if it["challenge_id"] != "C-1" || it["external_key"] != selectRepo+"#2" || it["children"] != 0.0 || len(it) != 3 {
