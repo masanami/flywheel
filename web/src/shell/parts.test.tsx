@@ -163,7 +163,7 @@ it("#803: ハッシュの読み書きが往復し、解釈できないハッシ�
     {
       kind: "agent",
       name: "alpha",
-      screen: "followups",
+      screen: "other",
       query: { status: "done", challenge: "C-1" },
     },
   ] as const) {
@@ -335,7 +335,7 @@ it("#803: URL の形は仕様の表の文字列そのもの（approve-plan・his
     "#/a/alpha/challenges/C-1/plan",
   );
   expect(h({ kind: "approve_plan", name: "alpha", id: "C-1" })).toBe(
-    "#/a/alpha/challenges/C-1/approve-plan",
+    "#/a/alpha/old/challenges/C-1/approve-plan",
   );
   expect(h({ kind: "task", name: "alpha", id: "C-1", taskId: "T-2" })).toBe(
     "#/a/alpha/challenges/C-1/tasks/T-2",
@@ -344,14 +344,14 @@ it("#803: URL の形は仕様の表の文字列そのもの（approve-plan・his
     h({
       kind: "agent",
       name: "alpha",
-      screen: "followups",
+      screen: "other",
       query: { status: "done", challenge: "C-1" },
     }),
-  ).toBe("#/a/alpha/followups?status=done&challenge=C-1");
-  expect(parseHash("#/a/alpha/followups?status=done")).toEqual({
+  ).toBe("#/a/alpha/other?status=done&challenge=C-1");
+  expect(parseHash("#/a/alpha/other?status=done")).toEqual({
     kind: "agent",
     name: "alpha",
-    screen: "followups",
+    screen: "other",
     query: { status: "done" },
   });
 });

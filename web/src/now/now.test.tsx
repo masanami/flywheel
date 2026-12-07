@@ -151,7 +151,7 @@ function setup(s: Setup = {}) {
 }
 
 async function openNow(s: Setup = {}) {
-  window.location.hash = "#/a/alpha/now";
+  window.location.hash = "#/a/alpha/old/now";
   const f = installFakes(setup(s));
   render(<App />);
   await act(async () => {
@@ -312,7 +312,7 @@ describe("件数の行と見出し", () => {
     await openNow({ followups: 3 });
     const link = screen.getByTestId("count-followups");
     expect(link).toHaveTextContent("3");
-    expect(link.getAttribute("href")).toBe("#/a/alpha/followups");
+    expect(link.getAttribute("href")).toBe("#/a/alpha/other");
   });
 });
 
@@ -324,11 +324,11 @@ describe("あなたを待っている", () => {
     expect(within(row).getByText("計画の題名")).toBeInTheDocument();
   });
 
-  it("AC-125 #805: 計画の承認の行のリンクは、計画の承認の画面を指す", async () => {
+  it("AC-125 #805: 計画の承認の行のリンクは、課題の詳細を指す", async () => {
     await openNow({ nh: planOnly });
     expect(
       within(rowOf("plan_approval")).getByRole("link").getAttribute("href"),
-    ).toBe("#/a/alpha/challenges/C-1/approve-plan");
+    ).toBe("#/a/alpha/challenges/C-1");
   });
 
   const completion: NH = {
@@ -340,13 +340,13 @@ describe("あなたを待っている", () => {
     expect(within(row).getByText("完了確認")).toBeInTheDocument();
     expect(within(row).getByText("完了の題名")).toBeInTheDocument();
   });
-  it("AC-127 #805: 完了確認の行のリンクは、その課題の完了承認画面を指す", async () => {
+  it("AC-127 #805: 完了確認の行のリンクは、その課題の詳細を指す", async () => {
     await openNow({ nh: completion });
     expect(
       within(rowOf("completion_approval"))
         .getByRole("link")
         .getAttribute("href"),
-    ).toBe("#/a/alpha/challenges/C-2/approve-completion");
+    ).toBe("#/a/alpha/challenges/C-2");
   });
 
   const human: NH = { challenges: [ch("C-3", "awaiting_human", "回答の題名")] };
@@ -1377,12 +1377,12 @@ describe("画面: 知らせ（#1184）", () => {
       "#/a/alpha/challenges/C-1",
     );
   });
-  it("AC-177 #1184: 「サイクルが終わった」の文に、終わった理由の言葉が入り、リンク先はサイクルの画面", async () => {
+  it("AC-177 #1184: 「サイクルが終わった」の文に、終わった理由の言葉が入り、リンク先は「その他」の画面", async () => {
     await openNow({ notices: [ended("stopped")] });
     const li = (await (await box()).findByTestId("notice-item")) as HTMLElement;
     expect(li).toHaveTextContent("サイクルが終わりました（止めた）。");
     expect(within(li).getByRole("link").getAttribute("href")).toBe(
-      "#/a/alpha/cycle",
+      "#/a/alpha/other",
     );
   });
   it("AC-178 #1184: 終わった理由が費用の上限のとき、続け方の案内が付く", async () => {

@@ -17,7 +17,7 @@ async function menuItem(panel: Locator, name: string, exact = false) {
 test.use({ baseURL: process.env[BASE_URL_ENV] });
 
 async function openFresh(page: Page) {
-  await page.goto("/#/a/seed/challenges");
+  await page.goto("/#/a/seed/old/challenges");
   const panel = page.getByTestId("chat-panel");
   await expect(panel).toBeVisible();
   const fresh = await menuItem(panel, "新しい会話");

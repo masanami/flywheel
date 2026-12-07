@@ -10,7 +10,7 @@ const pageOverflows = (page: import("@playwright/test").Page) =>
   );
 
 async function openPlan(page: import("@playwright/test").Page) {
-  await page.goto("/#/a/alpha/challenges/C-3/approve-plan");
+  await page.goto("/#/a/alpha/old/challenges/C-3/approve-plan");
   await expect(
     page.getByRole("heading", { name: /^計画の承認: / }),
   ).toBeVisible();
@@ -74,7 +74,7 @@ test("AC-339・AC-315・AC-328・AC-332 #1383: 下書きを持つ計画の承認
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 800 });
-  await page.goto("/#/a/alpha/challenges/C-4/approve-plan");
+  await page.goto("/#/a/alpha/old/challenges/C-4/approve-plan");
   await expect(page.getByTestId("plan-approval")).toBeVisible();
   const answers = page.getByTestId("spec-answers");
   await expect(answers).toContainText("答えた者: スーパーバイザー");
@@ -111,7 +111,7 @@ test("AC-316・AC-334 #1383: 仕様の文書の場所も答えも無い計画の
 test("AC-328・AC-329・AC-331・AC-333 #1383: 計画の承認の画面の答えの一覧に、問い・答え・答えた者・根拠の場所・添え書きの文が出る", async ({
   page,
 }) => {
-  await page.goto("/#/a/alpha/challenges/C-4/approve-plan");
+  await page.goto("/#/a/alpha/old/challenges/C-4/approve-plan");
   const items = page.getByTestId("spec-answers").getByRole("listitem");
   await expect(items).toHaveCount(2);
   await expect(items.nth(0)).toContainText("権限の表は、どこに置きますか");

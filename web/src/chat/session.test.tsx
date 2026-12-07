@@ -174,7 +174,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function open(hash = "#/a/alpha/now") {
+async function open(hash = "#/a/alpha/old/now") {
   window.location.hash = hash;
   const r = render(<App />);
   await act(async () => {

@@ -138,7 +138,7 @@ it("#1635: 状態が ok から外れている間は隠し、ok に戻ると自�
 
 it("#1635: 知らせは、1 回の変化で 1 回だけ読む（トースト・対話の欄・一覧で共有する）", async () => {
   const { change, requests } = await openWith([old]);
-  await go("#/a/alpha/now");
+  await go("#/a/alpha/old/now");
   await screen.findByTestId("notices");
   const reads = () =>
     requests.filter((r) => r.url === "/api/v1/workspaces/alpha/notices").length;

@@ -40,7 +40,7 @@ export function ChallengeDetail({
     () => api.challenge(agentName, id),
     [id],
   );
-  const home = hrefOf({ kind: "agent", name: agentName, screen: "now" });
+  const home = hrefOf({ kind: "agent", name: agentName, screen: "waiting" });
   if (result.state === "loading") return <p>{LOADING_TEXT}</p>;
   if (result.state === "error") {
     const e = result.error;

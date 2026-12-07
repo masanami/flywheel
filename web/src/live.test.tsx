@@ -249,7 +249,7 @@ it("AC-206a #838: visible の間、59 秒では発行せず 60 秒ごとに各 w
 
 it("AC-206a (a)(b)(c)(d) #838: 「いま進められること」を開いて 60 秒進めると、そのエージェントの status と questions が呼ばれ、ingestable と他のエージェントの status は呼ばれない", async () => {
   setVisibility("visible");
-  const requests = await openAt("#/a/alpha/now");
+  const requests = await openAt("#/a/alpha/old/now");
   const ingestBefore = requests.filter((r) =>
     r.url.includes("ingestable=true"),
   ).length;
@@ -328,7 +328,7 @@ it("AC-206a #838: 合図なしで 60 秒進めて読んだ中身が変われば�
       { status: 200 },
     );
   };
-  await openAt("#/a/alpha/now", b);
+  await openAt("#/a/alpha/old/now", b);
   expect(screen.getByTestId("count-waiting")).toHaveTextContent(
     "あなたの判断が必要 0 件",
   );
@@ -345,7 +345,7 @@ it("AC-206a #838: 合図なしで 60 秒進めて読んだ中身が変われば�
 
 it("AC-206b #838: hidden の間は、status・questions・needs-human も 60 秒の何倍進めても発行しない", async () => {
   setVisibility("visible");
-  const requests = await openAt("#/a/alpha/now");
+  const requests = await openAt("#/a/alpha/old/now");
   setVisibility("hidden");
   requests.length = 0;
   await act(async () => {

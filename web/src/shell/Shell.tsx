@@ -15,7 +15,6 @@ import { TranscriptScreen } from "../chat/TranscriptScreen.tsx";
 import { ChatContext } from "../chat/context.ts";
 import { CycleScreen } from "../cycle/CycleScreen.tsx";
 import { ChallengeDetail } from "../detail/ChallengeDetail.tsx";
-import { FollowupsScreen } from "../followups/FollowupsScreen.tsx";
 import { LOADING_TEXT } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { NowScreen } from "../now/NowScreen.tsx";
@@ -220,7 +219,8 @@ export function Shell({ live }: { live: LiveState }) {
   );
 }
 
-const homeOf = (name: string) => hrefOf({ kind: "agent", name, screen: "now" });
+const homeOf = (name: string) =>
+  hrefOf({ kind: "agent", name, screen: "waiting" });
 
 function AgentBody({
   live,
@@ -247,6 +247,7 @@ function AgentBody({
             live,
             agentName,
             go,
+            query: route.query,
           });
         case "now":
           return (
@@ -258,15 +259,6 @@ function AgentBody({
               key={agentName}
               live={live}
               agentName={agentName}
-            />
-          );
-        case "followups":
-          return (
-            <FollowupsScreen
-              live={live}
-              agentName={agentName}
-              query={route.query}
-              onNavigate={go}
             />
           );
         case "cycle":

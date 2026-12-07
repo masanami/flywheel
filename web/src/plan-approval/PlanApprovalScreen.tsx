@@ -3,20 +3,12 @@ import { api } from "../api/client.ts";
 import { isNotAwaitingError } from "../api/error.ts";
 import type { ApprovalSummary, ReleaseOnlyStart } from "../api/types.gen.ts";
 import { APPROVAL_REJECT_NOTE, guidesForContext } from "../guidance.ts";
-import {
-  BUDGET_UNSET_TEXT,
-  BUTTON_LABELS,
-  FLOW_LABELS,
-  LOADING_TEXT,
-  PLAN_TASK_FLOWS_HEADING,
-  PLAN_TASK_FLOW_REASON_LABEL,
-  TASK_FLOW_LABEL,
-  label,
-} from "../labels.ts";
+import { BUDGET_UNSET_TEXT, BUTTON_LABELS, LOADING_TEXT } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
 import { ClampedText } from "../parts/ClampedText.tsx";
 import { FigureView } from "../parts/FigureView.tsx";
+import { PlanTaskFlows } from "../parts/PlanTaskFlows.tsx";
 import { PlanTopicView } from "../parts/PlanTopicView.tsx";
 import { SpecAnswerList } from "../parts/SpecAnswers.tsx";
 import { SpecDocument } from "../parts/SpecDocument.tsx";
@@ -352,35 +344,7 @@ function PlanView({
               <TaskTree tasks={plan.tasks} />
             </section>
           )}
-          {plan?.tasks.some((t) => t.planned_flow !== null) && (
-            <section
-              aria-label={PLAN_TASK_FLOWS_HEADING}
-              data-testid="plan-task-flows"
-            >
-              <h3>{PLAN_TASK_FLOWS_HEADING}</h3>
-              <ul>
-                {plan.tasks
-                  .filter((t) => t.planned_flow !== null)
-                  .map((t) => (
-                    <li key={t.key} data-testid="plan-task-flow">
-                      <b>{t.title}</b>
-                      <div data-testid="plan-task-flow-name">
-                        {TASK_FLOW_LABEL}:{" "}
-                        {label(FLOW_LABELS, t.planned_flow ?? "")}
-                      </div>
-                      {t.flow_reason !== null ? (
-                        <div
-                          data-testid="plan-task-flow-reason"
-                          style={{ whiteSpace: "pre-wrap" }}
-                        >
-                          {PLAN_TASK_FLOW_REASON_LABEL}: {t.flow_reason}
-                        </div>
-                      ) : null}
-                    </li>
-                  ))}
-              </ul>
-            </section>
-          )}
+          {plan && <PlanTaskFlows tasks={plan.tasks} />}
           <FigureView figure={figure} />
           {summary.spec_draft_answers.length > 0 && (
             <section

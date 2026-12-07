@@ -65,7 +65,7 @@ const summary = (over: Partial<ApprovalSummary> = {}) => ({
 });
 
 async function open(approval: unknown) {
-  window.location.hash = "#/a/alpha/challenges/C-1/approve-plan";
+  window.location.hash = "#/a/alpha/old/challenges/C-1/approve-plan";
   const r = installFakes({
     ...fixtures(),
     // 画面の枠は、一覧に無い課題を「見つかりません」にする

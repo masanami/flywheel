@@ -6,7 +6,7 @@ test("AC-429 #805: 幅 360px で、「いま進められること」の画面は
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 800 });
-  await page.goto("/#/a/alpha/now");
+  await page.goto("/#/a/alpha/old/now");
   await expect(
     page.getByRole("heading", { name: "いま進められること" }),
   ).toBeVisible();
@@ -26,7 +26,7 @@ test("AC-429 #805: 幅 360px で、「いま進められること」の画面は
 test("#805: 偽のデータで、取り込めるものと待っているものと「サイクルを回す」が出る", async ({
   page,
 }) => {
-  await page.goto("/#/a/alpha/now");
+  await page.goto("/#/a/alpha/old/now");
   await expect(page.getByTestId("ingestable-list")).toContainText(
     "取り込める例",
   );
@@ -41,28 +41,28 @@ test("AC-157 #805: 偽のデータで「読み直す」を押すと「読んで�
 }) => {
   // 偽の API はブラウザの中にあり通信が出ないので、要求の回数は Vitest（AC-156・AC-157）で確かめ、
   // ここでは押した後も画面が読み直しを終えて元の一覧に戻ることを確かめる。
-  await page.goto("/#/a/alpha/now");
+  await page.goto("/#/a/alpha/old/now");
   await expect(page.getByTestId("ingestable-list")).toBeVisible();
   await page.getByRole("button", { name: "読み直す" }).click();
   await expect(page.getByTestId("ingestable-list")).toBeVisible();
   await expect(page.getByTestId("ingest-button")).toBeDisabled();
 });
 
-test("AC-125 #805: 偽のデータで、計画の承認の行のリンクを押すと計画の承認の画面へ移る", async ({
+test("AC-125 #805 #1582: 偽のデータで、計画の承認の行のリンクを押すと課題の詳細へ移る", async ({
   page,
 }) => {
-  await page.goto("/#/a/alpha/now");
+  await page.goto("/#/a/alpha/old/now");
   const row = page.locator('[data-kind="plan_approval"]').first();
   await expect(row).toBeVisible();
   await row.getByRole("link").click();
-  await expect(page).toHaveURL(/#\/a\/alpha\/challenges\/[^/]+\/approve-plan$/);
-  await expect(page.getByRole("heading", { name: "計画の承認" })).toBeVisible();
+  await expect(page).toHaveURL(/#\/a\/alpha\/challenges\/[^/]+$/);
+  await expect(page.getByTestId("detail-plan-panel-toggle")).toBeVisible();
 });
 
 test("AC-144 #805: 偽のデータで、承認の種類の印は data-kind-group=approval を持ち、回答の印は持たない", async ({
   page,
 }) => {
-  await page.goto("/#/a/alpha/now");
+  await page.goto("/#/a/alpha/old/now");
   const plan = page.locator('[data-kind="plan_approval"] .now-kind').first();
   await expect(plan).toHaveAttribute("data-kind-group", "approval");
   const answer = page.locator('[data-kind="answer"] .now-kind').first();
@@ -74,7 +74,7 @@ test("AC-109・AC-110・AC-114 #1184: 偽のデータで、チェックを付け
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 800 });
-  await page.goto("/#/a/alpha/now");
+  await page.goto("/#/a/alpha/old/now");
   await expect(page.getByTestId("ingestable-list")).toBeVisible();
   await expect(page.getByTestId("ingest-button")).toBeDisabled();
   await page
@@ -99,7 +99,7 @@ test("AC-109・AC-110・AC-114 #1184: 偽のデータで、チェックを付け
 test("#1484: 偽のデータで、「いま進められること」は判断が必要・対応が進行中・確認用の通知の 3 区分に分かれる", async ({
   page,
 }) => {
-  await page.goto("/#/a/alpha/now");
+  await page.goto("/#/a/alpha/old/now");
   await expect(
     page.getByRole("heading", { name: /あなたの判断が必要/ }),
   ).toBeVisible();
@@ -114,7 +114,7 @@ test("#1484: 偽のデータで、「いま進められること」は判断が�
 test("#1484: 偽のデータで、更新日時だけの変化は「取り込み元が更新されました」として通知に出て、判断待ちには出ない", async ({
   page,
 }) => {
-  await page.goto("/#/a/alpha/now");
+  await page.goto("/#/a/alpha/old/now");
   const notices = page.getByTestId("source-updated-list");
   await expect(notices).toBeVisible();
   await expect(notices).toContainText("取り込み元が更新されました");
@@ -129,7 +129,7 @@ test("#1484: 偽のデータで、更新日時だけの変化は「取り込み�
 test("#1484: 偽のデータで、新しいコメントのある取り込み元は、判断待ちに内容を言葉で示して出る", async ({
   page,
 }) => {
-  await page.goto("/#/a/alpha/now");
+  await page.goto("/#/a/alpha/old/now");
   await expect(page.getByTestId("waiting-list")).toContainText(
     "取り込み元に新しいコメントがあります",
   );
@@ -138,7 +138,7 @@ test("#1484: 偽のデータで、新しいコメントのある取り込み元�
 test("flywheel#1556: 偽のデータで、24 時間以上待っている計画の承認の行に「停滞中」と「n 時間待ち」が出る", async ({
   page,
 }) => {
-  await page.goto("/#/a/alpha/now");
+  await page.goto("/#/a/alpha/old/now");
   const rows = page.locator('[data-kind="plan_approval"]');
   const stalled = rows.filter({ hasText: "通知メールの再送制御" });
   await expect(stalled.getByTestId("stalled-mark")).toHaveText("停滞中");

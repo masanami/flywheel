@@ -1,8 +1,7 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
 import type { ChallengeCard, Followup } from "../api/types.gen.ts";
-import { guidesForContext } from "../guidance.ts";
 import {
   FOLLOWUP_SOURCE_LABELS,
   FOLLOWUP_STATUS_LABELS,
@@ -19,8 +18,8 @@ export type FollowupStatus = (typeof FOLLOWUP_STATUSES)[number];
 
 export const NO_OPEN_FOLLOWUPS_TEXT = "未のフォローアップはありません。";
 export const UNATTACHED_TEXT = "課題に属さないもの";
-export const PROMOTE_GUIDE_ID = "followup-promote";
-export const GUIDANCE_CONTEXT = "followups";
+export const PROMOTE_NOTE_TEXT =
+  "課題やタスクに上げるときは、対話の欄で伝えます。";
 
 // ?status= の値。open・done・dropped のどれでもなければ open。
 export function statusOf(value: string | undefined): FollowupStatus {
@@ -49,14 +48,14 @@ export function groupByChallenge(
   return out;
 }
 
-// フォローアップの画面。一覧の API を status=all で 1 回だけ読み、未・済み・捨てたの切り替えは画面の側で行う。
+// 「その他」のフォローアップの節。一覧の API を status=all で 1 回だけ読み、未・済み・捨てたの切り替えは画面の側で行う。
 // 未の行にチェックを出し、選んだものを「済みにする」（確かめた結果）・「捨てる」（理由）で口へ送る。課題やタスクへ上げるボタンは置かない。
-export function FollowupsScreen(props: FollowupsScreenProps) {
+export function FollowupsSection(props: FollowupsSectionProps) {
   // 選びと書いた文は、エージェントごとに持つ（切り替えたら持ち越さない）。
   return <FollowupsBody key={props.agentName} {...props} />;
 }
 
-interface FollowupsScreenProps {
+interface FollowupsSectionProps {
   live: LiveState;
   agentName: string;
   query: Record<string, string> | undefined;
@@ -68,7 +67,7 @@ function FollowupsBody({
   agentName,
   query,
   onNavigate,
-}: FollowupsScreenProps) {
+}: FollowupsSectionProps) {
   const { result, reload } = useScreenData(live, agentName, () =>
     api.followups(agentName, "all"),
   );
@@ -77,12 +76,19 @@ function FollowupsBody({
   const only = query?.challenge ? query.challenge : null;
   const challenges: ChallengeCard[] =
     live.data[agentName]?.challenges?.challenges ?? [];
-  const agentPath = live.workspaces.find((w) => w.name === agentName)?.path;
+  // 課題で絞って開いたときは、この節まで移る（上にサイクルと取り込みの節がある）。
+  const section = useRef<HTMLElement>(null);
+  const ready = result.state === "ready";
+  useEffect(() => {
+    if (ready && only !== null) {
+      section.current?.scrollIntoView?.({ block: "start" });
+    }
+  }, [ready, only]);
 
   const route = (q: Record<string, string>): Route => ({
     kind: "agent",
     name: agentName,
-    screen: "followups",
+    screen: "other",
     ...(Object.keys(q).length > 0 ? { query: q } : {}),
   });
   const choose = (s: FollowupStatus) =>
@@ -108,12 +114,6 @@ function FollowupsBody({
       : [];
   const count = (s: FollowupStatus) => all.filter((f) => f.status === s).length;
   const shown = all.filter((f) => f.status === status);
-  const guides =
-    agentPath === undefined
-      ? []
-      : guidesForContext(GUIDANCE_CONTEXT, agentPath).filter(
-          (g) => g.id === PROMOTE_GUIDE_ID,
-        );
   // 選んだものは、いま未で出ているものだけに絞る（読み直しで済み・捨てたに変わったものを送らない）。
   const openIds = new Set(
     all.filter((f) => f.status === "open").map((f) => f.id),
@@ -128,8 +128,13 @@ function FollowupsBody({
     });
 
   return (
-    <section aria-labelledby="screen-title" className="followups">
-      <h2 id="screen-title">フォローアップ</h2>
+    <section
+      ref={section}
+      aria-labelledby="followups-title"
+      className="followups more-sec"
+      data-testid="followups"
+    >
+      <h3 id="followups-title">フォローアップ</h3>
       {result.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
       {result.state === "error" ? (
         <p role="alert">{String(result.error)}</p>
@@ -178,7 +183,7 @@ function FollowupsBody({
                   className="followup-group"
                   data-testid="followup-group"
                 >
-                  <h3>
+                  <h4>
                     {g.challengeId === null ? (
                       UNATTACHED_TEXT
                     ) : (
@@ -189,7 +194,7 @@ function FollowupsBody({
                         ) : null}
                       </>
                     )}
-                  </h3>
+                  </h4>
                   <ul className="followup-list">
                     {g.items.map((f) => (
                       <FollowupRow
@@ -219,22 +224,8 @@ function FollowupsBody({
               }}
             />
           ) : null}
-          {status === "open" && guides.length > 0 ? (
-            <div className="followup-guide" data-testid="followup-guide">
-              <p>
-                課題やタスクに上げるときは、対話の欄で伝えます。ターミナルなら、次のコマンドを実行します。
-              </p>
-              <ul>
-                {guides.map((g) => (
-                  <li key={g.id}>
-                    <code>{g.command}</code>
-                    {g.note ? (
-                      <span className="followup-note"> {g.note}</span>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </div>
+          {status === "open" ? (
+            <p data-testid="followup-guide">{PROMOTE_NOTE_TEXT}</p>
           ) : null}
         </>
       ) : null}

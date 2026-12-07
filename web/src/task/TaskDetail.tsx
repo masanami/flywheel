@@ -93,7 +93,7 @@ export function TaskDetail({
     reportTask(taskId, taskTitle);
     return () => reportTask(null, null);
   }, [reportTask, taskId, taskTitle]);
-  const home = hrefOf({ kind: "agent", name: agentName, screen: "now" });
+  const home = hrefOf({ kind: "agent", name: agentName, screen: "waiting" });
   if (result.state === "loading") return <p>{LOADING_TEXT}</p>;
   if (result.state === "error") {
     const e = result.error;
@@ -190,10 +190,10 @@ function TaskView({
           href={hrefOf({
             kind: "agent",
             name: agentName,
-            screen: "challenges",
+            screen: "work",
           })}
         >
-          課題
+          仕事の状態
         </a>
         {" › "}
         <a

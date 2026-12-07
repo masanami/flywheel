@@ -80,10 +80,10 @@ it("AC-384 #806: 行のリンクは、そのエージェントの画面（#/a/<�
     within(r).getByRole("link").getAttribute("href"),
   );
   expect(hrefs).toEqual([
-    "#/a/alpha/challenges/C-1/approve-plan",
+    "#/a/alpha/challenges/C-1",
     "#/a/alpha/challenges/C-9",
     "#/a/alpha/challenges/C-2",
-    "#/a/beta/challenges/C-3/approve-completion",
+    "#/a/beta/challenges/C-3",
   ]);
   for (const h of hrefs) expect(h).toMatch(/^#\/a\/(alpha|beta)\//);
 });
@@ -106,16 +106,16 @@ it("AC-385 #806: 「エージェント」の区分に、エージェントごと
   expect(b).toHaveTextContent("あなたを待っている 1 件");
 });
 
-it("AC-386 #806: 「エージェント」の区分の名前は、そのエージェントの「いま進められること」を指す", async () => {
+it("AC-386 #806: 「エージェント」の区分の名前は、そのエージェントの「あなた待ち」を指す", async () => {
   await openAgents([alpha, beta], "#/all");
   const list = await screen.findByTestId("all-agents");
   const link = within(list).getByRole("link", { name: "beta" });
-  expect(link.getAttribute("href")).toBe("#/a/beta/now");
+  expect(link.getAttribute("href")).toBe("#/a/beta/waiting");
   link.click();
   expect(
-    await screen.findByRole("heading", { name: "いま進められること" }),
+    await screen.findByRole("heading", { name: /^あなた待ち/ }),
   ).toBeInTheDocument();
-  expect(window.location.hash).toBe("#/a/beta/now");
+  expect(window.location.hash).toBe("#/a/beta/waiting");
 });
 
 it("AC-387 #806: 読めないエージェントは、「エージェント」の区分の行に、読めない旨と理由が出る", async () => {

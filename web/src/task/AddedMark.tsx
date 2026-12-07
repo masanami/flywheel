@@ -59,7 +59,7 @@ export function AddedMark({
             href={hrefOf({
               kind: "agent",
               name: agentName,
-              screen: "followups",
+              screen: "other",
             })}
           >
             フォローアップの一覧

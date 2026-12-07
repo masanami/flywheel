@@ -143,7 +143,7 @@ it("AC-91 #808: 課題の詳細の画面では、上の帯の「仕事の状態�
   ).toBeNull();
 });
 
-it("AC-107 #808: 課題の詳細の API が not_found なら、「見つかりません」と「いま進められること」へのリンクが出る", async () => {
+it("AC-107 #808: 課題の詳細の API が not_found なら、「見つかりません」と「あなた待ち」へのリンクが出る", async () => {
   window.location.hash = "#/a/alpha/challenges/C-9";
   installFakes({
     ...fixtures(),
@@ -159,8 +159,8 @@ it("AC-107 #808: 課題の詳細の API が not_found なら、「見つかり�
   act(() => FakeEventSource.latest.open());
   expect(await screen.findByText("見つかりません。")).toBeInTheDocument();
   expect(
-    screen.getByRole("link", { name: "「いま進められること」へ" }),
-  ).toHaveAttribute("href", "#/a/alpha/now");
+    screen.getByRole("link", { name: "「あなた待ち」へ" }),
+  ).toHaveAttribute("href", "#/a/alpha/waiting");
 });
 
 it("AC-110 #808: 課題の詳細の API の応答が返るまで、「見つかりません」は出ない", async () => {
@@ -327,12 +327,13 @@ it("AC-232 #808: 課題の詳細に、タスクのツリーが出て切り替え
   ).toBeNull();
 });
 
-it("AC-233 #808: approve_plan がある課題の詳細の、あなたを待っているものの区画に、計画の承認の画面へのリンクが出る", async () => {
+it("AC-233 #808 #1582: approve_plan がある課題の詳細の頭に、計画を開く口が出る（古い承認の画面へのリンクは出さない）", async () => {
   const { root } = await open(show({ actions: ["approve_plan"] }));
   const w = q(root).getByTestId("detail-waiting");
+  expect(within(w).getByTestId("detail-plan-panel-toggle")).toBeTruthy();
   expect(
-    within(w).getByRole("link", { name: "計画の承認の画面を開く" }),
-  ).toHaveAttribute("href", "#/a/alpha/challenges/C-1/approve-plan");
+    within(w).queryByRole("link", { name: "計画の承認の画面を開く" }),
+  ).toBeNull();
 });
 
 const summary = {
@@ -340,6 +341,7 @@ const summary = {
     challenge_id: "C-1",
     conditions_after_release: [],
     conditions_after_release_heading: "",
+    conflict_fixes: [],
     direct_completion: null,
     done_criteria: "要約の完了条件",
     kind: "completion",
@@ -374,8 +376,8 @@ it("#1558: approve_completion がある課題の詳細の頭に、完了確認�
   );
   const w = q(root).getByTestId("detail-waiting");
   expect(
-    within(w).getByRole("link", { name: "完了確認の画面を開く" }),
-  ).toHaveAttribute("href", "#/a/alpha/challenges/C-1/approve-completion");
+    within(w).queryByRole("link", { name: "完了確認の画面を開く" }),
+  ).toBeNull();
   expect(await within(w).findByTestId("completion-approval")).toBeTruthy();
   expect(within(w).getByRole("button", { name: "承認" })).toBeTruthy();
   expect(within(w).getByTestId("completion-no-merge")).toHaveTextContent(
@@ -562,7 +564,7 @@ it("AC-244 #808: フォローアップの区画に、その課題で絞ったフ
   const f = q(root).getByTestId("detail-followups");
   expect(
     within(f).getByRole("link", { name: /フォローアップの一覧/ }),
-  ).toHaveAttribute("href", "#/a/alpha/followups?challenge=C-1");
+  ).toHaveAttribute("href", "#/a/alpha/other?challenge=C-1");
 });
 
 it("AC-245 #808: フォローアップが 1 件も無い課題の詳細に、フォローアップの区画は出ない", async () => {
@@ -1383,9 +1385,9 @@ const progress = (p: Partial<Progress> = {}): Progress => ({
 });
 
 it.each([
-  ["approve_plan", "awaiting_human", "plan-approval-link"],
+  ["approve_plan", "awaiting_human", "detail-plan-panel"],
   ["", "in_progress", ""],
-  ["approve_completion", "awaiting_human", "completion-approval-link"],
+  ["approve_completion", "awaiting_human", "detail-waiting"],
 ])(
   "試作の状態 %s で判断・背景・タスク・期待・非目標・論点・回答・計画を順に読める",
   async (action, category, link) => {
