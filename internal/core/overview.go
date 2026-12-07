@@ -1,5 +1,5 @@
 // このファイルは `flywheel status` の実コマンドが呼ぶ読み取り専用の問い合わせ
-// API（GetOverview）を持つ（Issue #14）。区分の判定（どの状態の課題・どの状態の
+// API（GetOverviewFor）を持つ（Issue #14）。区分の判定（どの状態の課題・どの状態の
 // 不可逆操作がどの区分に属するか）は core が持ち、internal/cli には持たせない
 // （親要件チケット #4 の指示。docs/features/m1-core.md §状況の表示）。
 //
@@ -34,7 +34,7 @@ var actionableStatuses = []Status{
 	StatusVerifying,
 }
 
-// Overview は GetOverview の結果（`flywheel status` の3区分）。
+// Overview は GetOverviewFor の結果（`flywheel status` の3区分）。
 type Overview struct {
 	FailedIssueClosures []IssueLifecycle
 	// CycleWork はサイクルを回すと進むものの数え（呼び出し元が CountCycleWork で入れる。nil は全て 0）。
@@ -79,10 +79,10 @@ type Overview struct {
 	// status.needs_human.budget_exhausted。S2）。無ければ空スライス。
 	NeedsHumanBudgetExhausted []BudgetExhausted
 	// WaitingExternal は CI の完了を待っている検証中の課題（status.waiting_external.challenges。S2）。
-	// GetOverview は GitHub を呼ばないため空のまま返し、呼び出し元が ListWaitingExternal の結果を
+	// GetOverviewFor は GitHub を呼ばないため空のまま返し、呼び出し元が ListWaitingExternal の結果を
 	// 入れる。
 	WaitingExternal []WaitingExternal
-	// BinaryCommit は動いているバイナリのコミットの表示（VersionInfo.CommitLabel。Issue #593）。GetOverview は
+	// BinaryCommit は動いているバイナリのコミットの表示（VersionInfo.CommitLabel。Issue #593）。GetOverviewFor は
 	// 空のまま返し、呼び出し元（status の CLI・API）が埋める。空なら表示は UnknownBuildValue。
 	BinaryCommit string
 	// UnmetDependencies は actionableStatuses の課題 ID ごとの、満たされていない依存先（S2。依存先の ID の昇順）。
@@ -413,21 +413,15 @@ func listUnmetDependencies(ctx context.Context, tx *sql.Tx, challenges []Challen
 	return out, nil
 }
 
-// GetOverview は `flywheel status` の本体。課題を「人間の操作を待っているもの」
+// GetOverviewFor は `flywheel status` の本体。課題を「人間の操作を待っているもの」
 // （計画の承認待ち・完了確認待ち・対応待ち）と「システムが次に進められるもの」
 // （未分類・分類済・進行中・検証中）に、不可逆操作を「未承認（pending）」と
 // 「承認済み（approved）」に分ける。完了（done）の課題と差し戻し済み（rejected）の
 // 不可逆操作はどちらの結果にも含めない（docs/features/m1-core.md §状況の表示）。
 //
 // 読み取り専用: 状態・版・作業ログを一切変えない（s.db.Read を使い、mutate は
-// 呼ばない）。
-func (s *Store) GetOverview(ctx context.Context) (*Overview, error) {
-	return s.GetOverviewFor(ctx, nil)
-}
-
-// GetOverviewFor は GetOverview に、計画の枠の額を引く宣言（サイズの既定。nil 可）を渡す版。
-// agent が nil のときの needs_human.budget_exhausted は、計画の出力が枠の額を明記する課題だけを
-// 判定できる。
+// 呼ばない）。agent は計画の枠の額を引く宣言（サイズの既定。nil 可）。agent が nil のときの
+// needs_human.budget_exhausted は、計画の出力が枠の額を明記する課題だけを判定できる。
 func (s *Store) GetOverviewFor(ctx context.Context, agent *AgentDeclaration) (*Overview, error) {
 	var result *Overview
 	err := s.db.Read(ctx, func(tx *sql.Tx) (err error) {

@@ -69,7 +69,7 @@ type ChatReplyEnd struct {
 	// State は終わり方（replying 以外の値。新しい返事に limit は付けない）。
 	State ChatMessageState
 	// CostTotalUSD は実行エンジンが返した費用の累計（USD）。分からなければ nil
-	// （FinishChatReplyWithTotal へそのまま渡す）。
+	// （FinishChatReplyWithUsage へそのまま渡す）。
 	CostTotalUSD *float64
 	Usage        *ChatUsage
 	// ErrorSummary は失敗の要約（無ければ空）。

@@ -495,7 +495,7 @@ func TestJ5Task_AC143_AfterADirectCompletionIsRejectedAndAnsweredTheRemainingTas
 	rejectCompletionNow(t, f.s, "C-1", "やり直して")
 
 	// 保留への回答で進行中へ戻る。
-	prev, err := f.s.PrepareAnswer(context.Background(), "C-1", "続けて")
+	prev, err := f.s.PrepareAnswerOption(context.Background(), "C-1", "続けて", "", false)
 	if err != nil {
 		t.Fatalf("PrepareAnswer: %v", err)
 	}

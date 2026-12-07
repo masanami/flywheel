@@ -10,58 +10,6 @@ import (
 // 依存の評価には使わない。親は 0 個か 1 個（2 つ目の登録は付け替え）。課題の版は上げない
 // （版は承認の照合に使うので、表示だけの関係の変更では動かさない）。
 
-// SetParent は id の課題の親を parentID の課題にする。検査の順は 自己参照（ErrSelfParent）→
-// 存在（ErrNotFound。子・親のどちらも。形式不正の ID を含む）→ 循環（ErrParentCycle）で、
-// 最初に当たったもので何も書かずに終わる。既に同じ親なら何もしない。親がある課題には付け替えになる。
-// 課題の状態（完了を含む）は問わない。変えたときは作業ログに entity=challenge・action=parent_set を残す。
-func (s *Store) SetParent(ctx context.Context, ch Channel, id, parentID string) error {
-	cid, parsedChild := parseChallengeID(id)
-	pid, parsedParent := parseChallengeID(parentID)
-	if parsedChild && parsedParent && cid == pid {
-		return ErrSelfParent
-	}
-	if !parsedChild || !parsedParent {
-		return ErrNotFound
-	}
-	return s.mutate(ctx, ch, func(tx *sql.Tx, rec *activityRecorder) error {
-		if err := challengeExists(ctx, tx, cid); err != nil {
-			return err
-		}
-		if err := challengeExists(ctx, tx, pid); err != nil {
-			return err
-		}
-		_, err := setParentInTx(ctx, tx, rec, cid, pid)
-		return err
-	})
-}
-
-// ClearParent は id の課題の親を外す。親が無ければ何もしない。外したときは作業ログに
-// entity=challenge・action=parent_clear を残す。
-func (s *Store) ClearParent(ctx context.Context, ch Channel, id string) error {
-	cid, ok := parseChallengeID(id)
-	if !ok {
-		return ErrNotFound
-	}
-	return s.mutate(ctx, ch, func(tx *sql.Tx, rec *activityRecorder) error {
-		if err := challengeExists(ctx, tx, cid); err != nil {
-			return err
-		}
-		_, err := clearParentInTx(ctx, tx, rec, cid)
-		return err
-	})
-}
-
-func challengeExists(ctx context.Context, tx *sql.Tx, id int64) error {
-	var one int
-	if err := tx.QueryRowContext(ctx, `SELECT 1 FROM challenge WHERE id = ?`, id).Scan(&one); err != nil {
-		if err == sql.ErrNoRows {
-			return ErrNotFound
-		}
-		return err
-	}
-	return nil
-}
-
 // loadParentOf は cid の親の内部 ID を返す（無ければ ok=false）。
 func loadParentOf(ctx context.Context, tx *sql.Tx, cid int64) (parent int64, ok bool, err error) {
 	err = tx.QueryRowContext(ctx, `SELECT parent_id FROM challenge_parent WHERE challenge_id = ?`, cid).Scan(&parent)

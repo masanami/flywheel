@@ -30,7 +30,7 @@ func (f *reviewFlowFixture) holdByTheRealPath(t *testing.T) {
 func (f *reviewFlowFixture) answerByTheRealPath(t *testing.T) {
 	t.Helper()
 	fixedStoreActor(f.s, "alice")
-	prev, err := f.s.PrepareAnswer(context.Background(), f.cid, "because")
+	prev, err := f.s.PrepareAnswerOption(context.Background(), f.cid, "because", "", false)
 	if err != nil {
 		t.Fatalf("PrepareAnswer: %v", err)
 	}

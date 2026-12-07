@@ -22,11 +22,11 @@ func ingSource() SourceEntry {
 
 func listIngestable(t *testing.T, s *Store, up UpstreamIssueSource, sources ...SourceEntry) *Ingestable {
 	t.Helper()
-	got, err := s.ListIngestable(context.Background(), sources, up)
+	state, err := s.ReadIngestableState(context.Background())
 	if err != nil {
-		t.Fatalf("ListIngestable() error = %v", err)
+		t.Fatalf("ReadIngestableState() error = %v", err)
 	}
-	return got
+	return ResolveIngestable(context.Background(), state, sources, up)
 }
 
 func ingKeys(in *Ingestable) []string {

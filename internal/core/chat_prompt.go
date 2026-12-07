@@ -396,17 +396,6 @@ func (s *Store) ExpireChatPromptByRequest(ctx context.Context, messageID int64, 
 	return n, err
 }
 
-// ExpireAllChatPrompts は答えを待っているすべての確認を「答えられなかった」（expired）にし、件数を返す。
-func (s *Store) ExpireAllChatPrompts(ctx context.Context) (int, error) {
-	var n int
-	err := s.chatWrite(ctx, func(tx *sql.Tx) error {
-		var err error
-		n, err = expireAllChatPrompts(ctx, tx)
-		return err
-	})
-	return n, err
-}
-
 func expireChatReplyPrompts(ctx context.Context, tx *sql.Tx, messageID int64) (int, error) {
 	return affectedRows(tx.ExecContext(ctx, `UPDATE chat_prompt SET state = ? WHERE message_id = ? AND state = ?`,
 		string(ChatPromptExpired), messageID, string(ChatPromptPending)))

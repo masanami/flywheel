@@ -552,7 +552,7 @@ func TestOverview_ParentDirectHoldIsParentAgentsTurnNotNeedsHuman(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -584,7 +584,7 @@ func TestOverview_ParentDirectChallengeLeavesParentAgentSectionWhenCompletedDire
 	if _, _, err := s.CompleteDirect(context.Background(), ChannelCLI, c.ID, completeDirectInput("https://example.com/1")); err != nil {
 		t.Fatal(err)
 	}
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -623,18 +623,18 @@ func TestCard_ParentDirectHoldHasNoAnswerQuestionAction(t *testing.T) {
 	if _, err := s.HoldChallenge(context.Background(), ChannelCLI, human.ID, HoldInput{Question: "聞く"}); err != nil {
 		t.Fatal(err)
 	}
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cd, err := s.DeriveCard(context.Background(), mustChallenge(t, s, direct.ID), ov, s.currentTime())
+	cd, err := deriveCardViaRuns(context.Background(), s, mustChallenge(t, s, direct.ID), ov, s.currentTime())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(cd.NextHumanActions) != 0 || cd.State != StatusAwaitingHuman {
 		t.Errorf("direct card = state %q actions %v, want awaiting_human with no actions", cd.State, cd.NextHumanActions)
 	}
-	ch, err := s.DeriveCard(context.Background(), mustChallenge(t, s, human.ID), ov, s.currentTime())
+	ch, err := deriveCardViaRuns(context.Background(), s, mustChallenge(t, s, human.ID), ov, s.currentTime())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -771,7 +771,7 @@ func TestReject_OfADirectCompletionReturnsToAParentDirectHold(t *testing.T) {
 			}
 
 			// 親のエージェントが動く番（status の parent_agent 区分）で、周の自動の対象には選ばれない。
-			ov, err := s.GetOverview(context.Background())
+			ov, err := s.GetOverviewFor(context.Background(), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1206,7 +1206,7 @@ func TestPlanApproval_AnswerRestoresTheApprovalRequestAndApprovalProceedsWithThe
 		if err != nil {
 			t.Fatal(err)
 		}
-		card, err := s.DeriveCard(context.Background(), cur.Challenge, &Overview{}, time.Now())
+		card, err := deriveCardViaRuns(context.Background(), s, cur.Challenge, &Overview{}, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}

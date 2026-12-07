@@ -233,7 +233,7 @@ func TestPlanApproval_ReplacesThePreviousLimitAndSupersedesOpenAdditions(t *test
 	if l, r := f.limitColumns(t); !l.Valid || microsToUSD(l.Int64) != *estimateBefore || r.Valid {
 		t.Errorf("limit=%+v reason=%+v, want the previous values replaced by the estimate without a reason", l, r)
 	}
-	adds, err := f.s.ListTaskAdditions(context.Background(), f.id)
+	adds, err := taskAdditionsOf(context.Background(), f.s, f.id)
 	if err != nil || len(adds) != 4 {
 		t.Fatalf("ListTaskAdditions: %v %+v", err, adds)
 	}

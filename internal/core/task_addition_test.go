@@ -31,18 +31,18 @@ func TestTaskAddition_CreateReadAndList(t *testing.T) {
 		ta.LimitUSD != nil || ta.HoldID != nil || ta.DecidedAt != nil || len(ta.TaskIDs) != 0 {
 		t.Errorf("created = %+v", ta)
 	}
-	got, err := s.GetTaskAddition(ctx, "TA-1")
+	got, err := taskAdditionOf(ctx, s, id, "TA-1")
 	if err != nil || got.ID != "TA-1" {
-		t.Errorf("GetTaskAddition = %+v, err %v", got, err)
+		t.Errorf("addition TA-1 of the detail = %+v, err %v", got, err)
 	}
-	list, err := s.ListTaskAdditions(ctx, id)
+	list, err := taskAdditionsOf(ctx, s, id)
 	if err != nil || len(list) != 1 || list[0].ID != "TA-1" {
-		t.Errorf("ListTaskAdditions = %+v, err %v", list, err)
+		t.Errorf("additions of the detail = %+v, err %v", list, err)
 	}
-	if _, err := s.GetTaskAddition(ctx, "TA-9"); !errors.Is(err, ErrNotFound) {
+	if _, err := taskAdditionOf(ctx, s, id, "TA-9"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("missing: err = %v, want ErrNotFound", err)
 	}
-	if _, err := s.ListTaskAdditions(ctx, "C-9999"); !errors.Is(err, ErrNotFound) {
+	if _, err := taskAdditionsOf(ctx, s, "C-9999"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("missing challenge: err = %v, want ErrNotFound", err)
 	}
 	acts, _ := s.ListActivities(ctx, &id)
@@ -156,7 +156,7 @@ func TestTaskAddition_TaskIDsComeFromTheTaskMark(t *testing.T) {
 		_, err := tx.Exec(`UPDATE task SET addition_id = 1 WHERE id = ?`, mustTaskID(t, tasks[1].ID))
 		return err
 	})
-	got, err := s.GetTaskAddition(ctx, ta.ID)
+	got, err := taskAdditionOf(ctx, s, id, ta.ID)
 	if err != nil || len(got.TaskIDs) != 1 || got.TaskIDs[0] != tasks[1].ID {
 		t.Errorf("TaskIDs = %+v, err %v; want [%s]", got, err, tasks[1].ID)
 	}
@@ -180,4 +180,27 @@ func TestTaskAdditionClosedSets(t *testing.T) {
 	if got := TaskAdditionOriginValues(); len(got) != 1 || got[0] != TaskAdditionOriginExpand {
 		t.Errorf("origins = %v, want [expand]", got)
 	}
+}
+
+// taskAdditionsOf は課題の足す依頼を ID の昇順で返す（本番の読み口は課題の詳細の Additions）。課題が無ければ ErrNotFound。
+func taskAdditionsOf(ctx context.Context, s *Store, challengeID string) ([]TaskAddition, error) {
+	d, err := s.GetChallenge(ctx, challengeID)
+	if err != nil {
+		return nil, err
+	}
+	return d.Additions, nil
+}
+
+// taskAdditionOf は課題の足す依頼 id を課題の詳細から返す。無ければ ErrNotFound。
+func taskAdditionOf(ctx context.Context, s *Store, challengeID, id string) (*TaskAddition, error) {
+	list, err := taskAdditionsOf(ctx, s, challengeID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		if list[i].ID == id {
+			return &list[i], nil
+		}
+	}
+	return nil, ErrNotFound
 }

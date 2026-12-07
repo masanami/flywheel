@@ -161,14 +161,14 @@ func TestUIAnswer_CheckValueChangesWithTheQuestionAndOptionsAndAStaleOneConflict
 	s, id := optionHoldFixture(t, answerOptsFixture)
 	read := holdsOf(t, s, id)[0]
 	q := "新しい問い"
-	if _, err := s.EditHoldText(context.Background(), ChannelCLI, id, HoldTextEdit{Question: &q}); err != nil {
+	if err := editOpenHoldForTest(context.Background(), s, id, HoldTextEdit{Question: &q}); err != nil {
 		t.Fatal(err)
 	}
 	afterQ := holdsOf(t, s, id)[0]
 	if afterQ.Check == read.Check { // AC-18
 		t.Error("check did not change with the question")
 	}
-	if _, err := s.EditHoldText(context.Background(), ChannelCLI, id, HoldTextEdit{Descriptions: map[string]string{"add": "別の説明"}}); err != nil {
+	if err := editOpenHoldForTest(context.Background(), s, id, HoldTextEdit{Descriptions: map[string]string{"add": "別の説明"}}); err != nil {
 		t.Fatal(err)
 	}
 	afterO := holdsOf(t, s, id)[0]

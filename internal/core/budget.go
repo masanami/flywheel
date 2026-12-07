@@ -313,7 +313,7 @@ func listBudgetExhausted(ctx context.Context, tx *sql.Tx, agent *AgentDeclaratio
 
 // --- flywheel budget ---
 
-// BudgetPreview は PrepareBudget が返す、flywheel budget の①（読み取り）の結果。
+// BudgetPreview は PrepareBudgetForTask が返す、flywheel budget の①（読み取り）の結果。
 type BudgetPreview struct {
 	ChallengeID string
 	Title       string
@@ -371,13 +371,8 @@ func loadBudgetTarget(ctx context.Context, tx *sql.Tx, cid int64) (*Challenge, a
 	return current, plan, nil
 }
 
-// PrepareBudget は flywheel budget の①（読み取り）。額が正の有限値でなければ、端末を開く前に
-// ErrValidation で拒否する。agent は現在の額の表示にだけ使う（nil 可）。
-func (s *Store) PrepareBudget(ctx context.Context, id string, agent *AgentDeclaration, implUSD float64, reviewUSD *float64) (*BudgetPreview, error) {
-	return s.PrepareBudgetForTask(ctx, id, "", agent, implUSD, reviewUSD)
-}
-
-// PrepareBudgetForTask は PrepareBudget の、枠を改めるタスク taskID を指定する形。taskID が空のとき、未完のタスクが
+// PrepareBudgetForTask は flywheel budget の①（読み取り）。額が正の有限値でなければ、端末を開く前に
+// ErrValidation で拒否する。agent は現在の額の表示にだけ使う（nil 可）。枠を改めるタスク taskID を指定する。taskID が空のとき、未完のタスクが
 // ちょうど 1 個ならそのタスク、2 個以上なら ErrBudgetTaskRequired。その課題のタスクでない ID は失敗する（ストアは変えない）。
 func (s *Store) PrepareBudgetForTask(ctx context.Context, id, taskID string, agent *AgentDeclaration, implUSD float64, reviewUSD *float64) (*BudgetPreview, error) {
 	if !validBudgetAmount(implUSD) || (reviewUSD != nil && !validBudgetAmount(*reviewUSD)) {

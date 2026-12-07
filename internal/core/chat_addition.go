@@ -83,7 +83,7 @@ type ChatAdditionTicket struct {
 
 // AddChatAddition は、返事が進行中（か、まだ読まれていない追加の指示がある）ときのオーナーの発言を、追加の指示
 // （queued）として記録する。開いている会話が無い・返事が進行中でなく追加の指示も無いときは ErrChatNotReplying で、
-// 何も書かない。発言が空なら ErrValidation。viewing の扱いは PostChatMessage と同じ。設定（モデル・effort）は
+// 何も書かない。発言が空なら ErrValidation。viewing の扱いは PostChatMessageWithEngine と同じ。設定（モデル・effort）は
 // 受けない（追加の指示で会話の設定を変えない）。
 func (s *Store) AddChatAddition(ctx context.Context, text string, viewing *ChatViewing) (*ChatAdditionTicket, error) {
 	if strings.TrimSpace(text) == "" {

@@ -53,7 +53,7 @@ func TestOperationStateExecuted_IsNotCountedInStatusLists(t *testing.T) {
 	cid := int(mustParseChallengeID(t, c.ID))
 	coretest.InsertReleaseOperation(t, s.workspace, cid, "https://github.com/o/r/pull/1", string(OperationStateExecuted))
 
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}

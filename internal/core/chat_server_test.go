@@ -24,7 +24,7 @@ func TestChat_HasInterruptedChat(t *testing.T) {
 	want(false)
 	turn := mustPost(t, s, "q", nil)
 	want(true)
-	must(t, s.FinishChatReplyWithTotal(ctx, turn.ReplyMessageID, ChatStateDone, nil))
+	must(t, s.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, ChatStateDone, nil, nil))
 	want(false)
 	// 返事が進行中でないのに答えを待ったまま残った確認も、片付けの対象。
 	must(t, s.db.Write(ctx, func(tx *sql.Tx) error {
@@ -45,7 +45,7 @@ func TestChat_RecordDeniedChatPromptOnTheGivenReply(t *testing.T) {
 	s, _ := newWorkspaceStore(t)
 	ctx := context.Background()
 	first := mustPost(t, s, "1", nil)
-	must(t, s.FinishChatReplyWithTotal(ctx, first.ReplyMessageID, ChatStateDone, nil))
+	must(t, s.FinishChatReplyWithUsage(ctx, first.ReplyMessageID, ChatStateDone, nil, nil))
 	second := mustPost(t, s, "2", nil)
 
 	permission := ChatPromptRequest{RequestID: "r1", Kind: ChatPromptPermission, Tool: "Bash", Target: "rm x"}
@@ -96,13 +96,13 @@ func TestChat_CancelChatTurnRestoresTheSession(t *testing.T) {
 	t.Parallel()
 	s, _ := newWorkspaceStore(t)
 	ctx := context.Background()
-	first, err := s.PostChatMessageWithSettings(ctx, "1", nil, &ChatSettings{Model: "sonnet", Effort: "low"})
+	first, err := s.PostChatMessageWithEngine(ctx, "1", nil, &ChatSettings{Model: "sonnet", Effort: "low"}, "claude")
 	must(t, err)
 	usage := &ChatUsage{Model: "sonnet", Effort: "low", InputTokens: 10, ContextWindow: 100, MeasuredAt: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}
 	must(t, s.FinishChatReplyWithUsage(ctx, first.ReplyMessageID, ChatStateDone, nil, usage))
 	before, err := s.ReadChat(ctx)
 	must(t, err)
-	second, err := s.PostChatMessageWithSettings(ctx, "2", nil, &ChatSettings{Model: "opus", Effort: "high"})
+	second, err := s.PostChatMessageWithEngine(ctx, "2", nil, &ChatSettings{Model: "opus", Effort: "high"}, "claude")
 	must(t, err)
 	must(t, s.CancelChatTurn(ctx, second))
 	after, err := s.ReadChat(ctx)
@@ -122,7 +122,7 @@ func TestChat_CancelChatTurnRefusesAReplyWithContent(t *testing.T) {
 	if err := s.CancelChatTurn(ctx, turn); !errors.Is(err, ErrValidation) {
 		t.Errorf("with speech = %v", err)
 	}
-	must(t, s.FinishChatReplyWithTotal(ctx, turn.ReplyMessageID, ChatStateDone, nil))
+	must(t, s.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, ChatStateDone, nil, nil))
 	if err := s.CancelChatTurn(ctx, turn); !errors.Is(err, ErrValidation) {
 		t.Errorf("finished = %v", err)
 	}
@@ -139,7 +139,7 @@ func TestChat_CancelChatTurnRefusesATurnWithoutTheSavedSettings(t *testing.T) {
 	s, _ := newWorkspaceStore(t)
 	ctx := context.Background()
 	first := mustPost(t, s, "1", nil)
-	must(t, s.FinishChatReplyWithTotal(ctx, first.ReplyMessageID, ChatStateDone, nil))
+	must(t, s.FinishChatReplyWithUsage(ctx, first.ReplyMessageID, ChatStateDone, nil, nil))
 	second := mustPost(t, s, "2", nil)
 	forged := &ChatTurn{SessionID: second.SessionID, OwnerMessageID: second.OwnerMessageID, ReplyMessageID: second.ReplyMessageID}
 	if err := s.CancelChatTurn(ctx, forged); !errors.Is(err, ErrValidation) {

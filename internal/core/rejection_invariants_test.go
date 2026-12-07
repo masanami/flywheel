@@ -102,7 +102,7 @@ func TestExecuteAnswer_VerificationRejectedDoesNotAddActivityLogEntry(t *testing
 	if _, err := s.HoldChallenge(context.Background(), ChannelCLI, c.ID, HoldInput{Question: "why?"}); err != nil {
 		t.Fatalf("HoldChallenge() error = %v", err)
 	}
-	prev, err := s.PrepareAnswer(context.Background(), c.ID, "because")
+	prev, err := s.PrepareAnswerOption(context.Background(), c.ID, "because", "", false)
 	if err != nil {
 		t.Fatalf("PrepareAnswer() error = %v", err)
 	}

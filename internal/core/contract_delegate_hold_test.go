@@ -325,7 +325,7 @@ func TestHoldUnrecordedContractStops_ReclaimedStartByAnotherProcess(t *testing.T
 	if len(targets) != 0 {
 		t.Fatalf("targets = %v, want none（保留にするまで委譲し直さない）", targets)
 	}
-	n, err := f.s.HoldUnrecordedContractStops(context.Background())
+	n, err := f.s.holdUnrecordedContractStops(context.Background(), nil)
 	if err != nil || n != 1 {
 		t.Fatalf("held = %d, err = %v, want 1", n, err)
 	}
@@ -333,7 +333,7 @@ func TestHoldUnrecordedContractStops_ReclaimedStartByAnotherProcess(t *testing.T
 	if d.Status != StatusAwaitingHuman || len(d.Holds) != 1 || !strings.Contains(d.Holds[0].Question, "追っていない") {
 		t.Fatalf("status=%s holds=%+v", d.Status, d.Holds)
 	}
-	if n, err := f.s.HoldUnrecordedContractStops(context.Background()); err != nil || n != 0 {
+	if n, err := f.s.holdUnrecordedContractStops(context.Background(), nil); err != nil || n != 0 {
 		t.Fatalf("second sweep held = %d, err = %v, want 0", n, err)
 	}
 }
@@ -454,7 +454,7 @@ func (f *contractFixture) assertNoAutomaticRedelegation(t *testing.T) {
 	t.Helper()
 	starts := len(f.client.starts)
 	f.poll(t)
-	if n, err := f.s.HoldUnrecordedContractStops(context.Background()); err != nil || n != 0 {
+	if n, err := f.s.holdUnrecordedContractStops(context.Background(), nil); err != nil || n != 0 {
 		t.Fatalf("sweep while held = %d, %v, want 0", n, err)
 	}
 	if got := len(f.client.starts); got != starts {
@@ -467,7 +467,7 @@ func (f *contractFixture) assertNoAutomaticRedelegation(t *testing.T) {
 	if !f.isDelegationTarget(t) {
 		t.Fatal("challenge is not a delegation target after the owner answered the hold")
 	}
-	if n, err := f.s.HoldUnrecordedContractStops(context.Background()); err != nil || n != 0 {
+	if n, err := f.s.holdUnrecordedContractStops(context.Background(), nil); err != nil || n != 0 {
 		t.Fatalf("sweep after the answer held = %d, %v, want 0（回答で戻した課題を同じ停止で保留し直さない）", n, err)
 	}
 	if got := len(f.client.starts); got != starts {
@@ -561,7 +561,7 @@ func TestHoldUnrecordedContractStops_FailedStartWithoutHold(t *testing.T) {
 	if f.isDelegationTarget(t) {
 		t.Fatal("challenge is a delegation target before the failed start is held")
 	}
-	if n, err := f.s.HoldUnrecordedContractStops(context.Background()); err != nil || n != 1 {
+	if n, err := f.s.holdUnrecordedContractStops(context.Background(), nil); err != nil || n != 1 {
 		t.Fatalf("held = %d, err = %v, want 1", n, err)
 	}
 	d := f.detail(t, f.cid)
@@ -775,7 +775,7 @@ func TestHoldUnrecordedContractStops_StartAtSameInstantAsPreviousRunEnd(t *testi
 			// 直前の契約の run は成功で終わっていて（保留の掃引の対象外）、課題は進行中のまま次の契約のコマンドの run が失敗した場合を想定する。
 			f.insertRow(t, `INSERT INTO run (challenge_id, kind, challenge_version, session_id, pid, host, heartbeat_at, started_at, ended_at, result, error, max_budget_usd, budget_bucket)
 				VALUES (?, 'contract', 1, 's1', 1, 'h', ?, ?, ?, ?, 'timed out', 1000000, 'impl')`, 1, tc.startedAt, tc.startedAt, prevEnd, string(tc.result))
-			n, err := f.s.HoldUnrecordedContractStops(context.Background())
+			n, err := f.s.holdUnrecordedContractStops(context.Background(), nil)
 			if err != nil || n != tc.wantHeld {
 				t.Fatalf("held = %d, err = %v, want %d", n, err, tc.wantHeld)
 			}

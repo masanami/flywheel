@@ -1104,6 +1104,13 @@ func Exec(t *testing.T, workspace, query string, args ...any) {
 	}
 }
 
+// SetChallengeParent は課題 child の親を課題 parent にする行を直接書く（親子の登録口は取り込みだけで、
+// 取り込みを通さずに親子のある状態を作りたい試験の足場）。
+func SetChallengeParent(t *testing.T, workspace string, child, parent int64) {
+	t.Helper()
+	Exec(t, workspace, `INSERT INTO challenge_parent (challenge_id, parent_id, created_at) VALUES (?, ?, '2026-11-05T12:00:00.000Z')`, child, parent)
+}
+
 // OccurrenceCycleIDs は occurrence の cycle_id を ID の昇順に返す（NULL は 0）。
 func OccurrenceCycleIDs(t *testing.T, workspace string) []int64 {
 	t.Helper()

@@ -60,7 +60,7 @@ func TestChatProviderIsFixedUntilNewConversation(t *testing.T) {
 	if err != nil || turn.Engine != "codex" {
 		t.Fatalf("turn %+v %v", turn, err)
 	}
-	if err := s.FinishChatReplyWithTotal(ctx, turn.ReplyMessageID, ChatStateDone, nil); err != nil {
+	if err := s.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, ChatStateDone, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	chat, err := s.ReadChat(ctx)
@@ -72,7 +72,7 @@ func TestChatProviderIsFixedUntilNewConversation(t *testing.T) {
 		t.Fatalf("switched existing chat %+v %v", next, err)
 	}
 	cost := 0.003
-	if err := s.FinishChatReplyWithTotal(ctx, next.ReplyMessageID, ChatStateDone, &cost); err != nil {
+	if err := s.FinishChatReplyWithUsage(ctx, next.ReplyMessageID, ChatStateDone, &cost, nil); err != nil {
 		t.Fatal(err)
 	}
 	chat, err = s.ReadChat(ctx)
