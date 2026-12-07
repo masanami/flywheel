@@ -155,7 +155,7 @@ type JudgmentLaunchInput struct {
 	RunDir string
 	// OutputSchema は --json-schema に渡す、この run の出力スキーマ。
 	OutputSchema []byte
-	// LenientOutputSchema が空でなければ、返った出力を型の全体で検査して出力ごと不正にするエンジン（Codex）は、OutputSchema の代わりにこれを使う。
+	// LenientOutputSchema が空でなければ、返った出力を型の全体で検査して出力ごと不正にするエンジン（Codex・Claude）は、OutputSchema の代わりにこれを使う。
 	// 超えても core が該当の欄だけを捨てる制約を外した型。
 	LenientOutputSchema []byte
 	// MaxBudgetUSD は --max-budget-usd に渡す上限額（USD）。

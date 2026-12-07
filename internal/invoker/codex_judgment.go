@@ -138,7 +138,7 @@ func (l *Launcher) invokeCodexJudgment(ctx context.Context, in core.JudgmentLaun
 	return out, nil
 }
 
-// codexJudgmentSchema は Codex へ渡す出力の型。Codex の経路は返った出力を型の全体で検査するので、core が緩めた型を渡していればそれを使う。
+// codexJudgmentSchema は Codex と Claude へ渡す出力の型（Claude の経路でも上限つきの型だと出し直しになりうるため）。Codex の経路は返った出力を型の全体で検査するので、core が緩めた型を渡していればそれを使う。
 func codexJudgmentSchema(in core.JudgmentLaunchInput) json.RawMessage {
 	if len(in.LenientOutputSchema) > 0 {
 		return in.LenientOutputSchema

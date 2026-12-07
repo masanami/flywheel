@@ -1,6 +1,7 @@
 package invoker
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/masanami/flywheel/internal/core"
@@ -17,4 +18,18 @@ func TestCodexJudgmentSchemaPrefersTheLenientSchema(t *testing.T) {
 	if got := string(codexJudgmentSchema(in)); got != "lenient" {
 		t.Errorf("schema = %s, want lenient", got)
 	}
+}
+
+func TestBuildArgs_UsesLenientSchemaWhenGiven(t *testing.T) {
+	in := core.JudgmentLaunchInput{SessionID: "s", OutputSchema: []byte(`{"type":"object","title":"strict"}`), LenientOutputSchema: []byte(`{"type":"object","title":"lenient"}`)}
+	args := buildArgs(in)
+	for i, a := range args {
+		if a == "--json-schema" {
+			if !strings.Contains(args[i+1], "lenient") || strings.Contains(args[i+1], "strict") {
+				t.Fatalf("schema = %s", args[i+1])
+			}
+			return
+		}
+	}
+	t.Fatal("no --json-schema")
 }
