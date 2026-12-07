@@ -1210,6 +1210,7 @@ export interface SettingsResponse {
   max_run_budget: SettingsAmount;
   repos: SettingsRepo[];
   size_budgets: SettingsSizeBudget[];
+  version: string;
 }
 
 export interface SettingsAutoCycle {
@@ -1231,6 +1232,25 @@ export interface SettingsSizeBudget {
   impl: SettingsAmount;
   review: SettingsAmount;
   size: string;
+}
+
+export interface SettingsUpdateRequest {
+  auto_cycle?: boolean | null;
+  cycle_budget_usd?: number | null;
+  expected_version: string;
+  max_run_budget_usd?: number | null;
+}
+
+export interface SettingsUpdateResponse {
+  changed: string[];
+  commit: SettingsCommit;
+  version: string;
+}
+
+export interface SettingsCommit {
+  commit: string | null;
+  detail: string | null;
+  outcome: string;
 }
 
 export interface PrioritiesResponse {

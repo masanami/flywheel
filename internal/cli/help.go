@@ -65,6 +65,8 @@ const usageText = `flywheel - flywheel の core を操作する CLI
   followup done <F-ID>... --note <確かめた結果>   （済みにする。本人確認は要らない）
   followup drop <F-ID>... --reason <理由> [--relayed --session <s> --quote <q>]   （捨てる）
   followup promote <F-ID> [--preview] [--new-challenge] [--budget-impl-usd <額>] [--budget-review-usd <額>] [--raise-limit <額>] [--relayed --session <s> --quote <q>]   （元の課題のタスクか新しい課題に上げる。1 回に 1 件）
+  settings set [--auto-cycle <on|off>] [--cycle-budget-usd <n>] [--max-run-budget-usd <n>] [--relayed --session <s> --quote <q>]
+            （自動でサイクルを始めるか・サイクル 1 回の上限・1 回の実行の上限を .flywheel/agent.json に書き、そのファイルだけをコミットする。push しない）
   goal list [--status <active|withdrawn|all>]   （目標の一覧。既定は active）
   goal add --statement <文> [--due <YYYY-MM-DD>] [--relayed --session <s> --quote <q>]   （目標を足す）
   goal edit <G-ID> [--statement <文>] [--due <YYYY-MM-DD> | --clear-due] [--relayed --session <s> --quote <q>]   （目標の文・期限を直す）

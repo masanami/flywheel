@@ -253,6 +253,16 @@ var worklogCases = []worklogCase{
 		},
 	},
 	{
+		name: "settings set", command: "settings set",
+		setup: func(*testing.T, string) []string {
+			return []string{"settings", "set", "--cycle-budget-usd", "10"}
+		},
+		want: func(string) []wantActivity {
+			return []wantActivity{{"settings", "agent.json", "settings_edit",
+				map[string]any{"cycle_budget_usd": 300.0}, map[string]any{"cycle_budget_usd": 10.0}}}
+		},
+	},
+	{
 		name: "goal add", command: "goal add",
 		setup: func(*testing.T, string) []string {
 			return []string{"goal", "add", "--statement", "目標", "--due", "2027-03-31"}

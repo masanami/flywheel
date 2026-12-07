@@ -137,6 +137,7 @@ func TestRun_AllRequiresStoreCommandsRejectTooNewStoreForEveryRegisteredCommand(
 		{"followup", "done", "F-1", "--note", "n"},
 		{"followup", "drop", "F-1", "--reason", "r"},
 		{"followup", "promote", "F-1"},
+		{"settings", "set", "--auto-cycle", "off"},
 		{"goal", "list"},
 		{"goal", "add", "--statement", "s"},
 		{"goal", "edit", "G-1", "--statement", "s"},
