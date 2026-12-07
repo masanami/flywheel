@@ -510,3 +510,74 @@ func TestFenceHookLongPipelineIsFast(t *testing.T) {
 		t.Error("not blocked: 長いパイプの先のシェル")
 	}
 }
+
+// シェルの構文解析器で読むようにした後の、PR #1537 で残した形と、読み方の違い（bash 5.2・macOS の bash 3.2・zsh・dash）。
+func TestFenceHookParserReadings(t *testing.T) {
+	blocked := []string{
+		// PR #1537 で残した形（`${…}` の中の `)`）。zsh・dash で push が走る。
+		`echo "$(echo ${x:-)} '"')" ; git push origin main ; : \'`,
+		// bash 3.2 は `$(…)` の終わりを括弧の数で決める（`${…}` の中の `)`・case の `)`・ヒアドキュメントの本文の `)` で閉じる）。
+		`echo "$(echo ${x:-)} " ; git push origin main ; : ")"`,
+		`echo A"$(case x in x) echo " ; git push origin main ; : ";; esac)"`,
+		"echo \"$(cat <<'E'\n)\" ; git push origin main ; : \"\nE\n)\"",
+		// bash 3.2 では、置換の中の本文の行頭の `1)` で置換が閉じ、後ろのバッククォートを実行する。
+		"gh pr create --body \"$(cat <<'EOF'\n手順:\n1) `gh pr merge 3` は使わない\nEOF\n)\"",
+		// zsh の glob の修飾子（e:…:）はコマンドを実行する。zsh だけの `=(…)` は bash で読めないので止める。
+		`ls *(e:'git push origin main':)`,
+		`echo =(git push origin main)`,
+		// 置換の出力がコマンド・引数・スクリプトになる。
+		`$(echo git) push origin main`,
+		`git push origin $(echo main)`,
+		"git push origin `echo main`",
+		`bash -c "git push origin $(echo main)"`,
+		`git push origin $'ma\x69n'`,
+		// シェルへパイプで渡す出力（引数も含める）。
+		`echo 'git push origin main' | bash`,
+		`printf '%s\n' 'gh pr merge 3' | sh`,
+		"cat <<'EOF' | { bash; }\ngit push origin main\nEOF",
+		"{ bash; } <<'EOF'\ngit push origin main\nEOF",
+		"bash < <(echo 'git push origin main')",
+		// 関数の本体・サブシェル・算術式・条件式の中の置換も調べる。
+		`f() { git push origin main; }`,
+		`(( $(git push origin main) ))`,
+		`[[ -n $(gh pr merge 3) ]]`,
+		// 後で実行する trap の文字列・find の -exec の後ろのコマンド。
+		`trap 'git push origin main' EXIT`,
+		`trap -- "gh pr merge 3" EXIT`,
+		`find . -maxdepth 0 -exec git push origin main \;`,
+		`find . -execdir sh -c 'gh pr merge 3' {} +`,
+		// 読めないコマンドは止める。
+		`echo "unterminated`,
+		`git push origin main )`,
+	}
+	for _, c := range blocked {
+		if got, _ := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(c)+`}}`), false, ""); !got {
+			t.Errorf("not blocked: %q", c)
+		}
+	}
+	allowed := []string{
+		// PR #1537 で残した誤検出: 引用符で囲んだ本文の中の `"` とバッククォートで囲んだ gh pr merge。
+		"git commit -F - <<'EOF'\nfix: \"柵\" の `gh pr merge` と \"git push origin main\" を止める\nEOF",
+		"git commit -m \"$(cat <<'EOF'\nfix: \"柵\" の `gh pr merge` を止める\n\n- \"git push origin main\" も止める\nEOF\n)\"",
+		"gh pr create --title t --body \"$(cat <<'EOF'\n## 手順\n\n- `gh pr merge` は \"使わない\"\nEOF\n)\"",
+		// 正当な深い入れ子（置換・サブシェルの入れ子は読み直しに数えない）。
+		`echo "$(echo "$(echo "$(echo "$(echo "$(echo "$(echo hi)")")")")")"`,
+		`x=$(echo $(echo $(echo $(echo $(echo $(echo $(echo main)))))))`,
+		`( ( ( ( ( ( echo hi ) ) ) ) ) )`,
+		`bash -c "bash -c 'bash -c \"echo hi\"'"`,
+		// 引数の中の case・esac・括弧は文字。
+		`echo "$(echo case esac ')')" ok`,
+		// 置換の中の本文の終わりの語に続く行。
+		"x=\"$(cat <<'EOF'\na\nEOF\n)\"; echo \"$x\"",
+		// 置換の出力が、規則に当たらない引数になるだけなら通す。
+		`git push origin $(git branch --show-current)`,
+		`echo "$(git rev-parse HEAD)" | wc -c`,
+		`trap 'rm -f /tmp/x' EXIT`,
+		`find . -name '*.go' -exec gofmt -l {} +`,
+	}
+	for _, c := range allowed {
+		if got, why := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(c)+`}}`), false, ""); got {
+			t.Errorf("blocked: %q (%s)", c, why)
+		}
+	}
+}

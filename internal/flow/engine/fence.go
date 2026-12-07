@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"strconv"
 	"strings"
+
+	"mvdan.cc/sh/v3/syntax"
 )
 
 // Codex のステップの子に掛ける、gh pr merge と既定ブランチへの git push の柵。
@@ -15,8 +18,8 @@ import (
 // deny.go と同じ規則（disallowedTools の値）に当てて、当たれば終了コード 2 で止める。
 // 規則は Claude の子と同じ 1 つの定義（denyPRMerge・PushDenyRules）から作り、Codex 側だけ別の規則を持たない。
 //
-// コマンドの形で当てる柵で、壁ではない。Claude の子との違いは、規則に当てる前にコマンドを字句に分けて、引用符・
-// `git -C … push`・`git -c … push`・`gh -R … pr merge`・`command git`・`env git`・`bash -c '…'` などを畳むこと。
+// コマンドの形で当てる柵で、壁ではない。Claude の子との違いは、規則に当てる前にコマンドをシェルの構文解析器で木として読み、引用符・
+// `git -C … push`・`git -c … push`・`gh -R … pr merge`・`command git`・`env git`・`bash -c '…'` などを畳むこと（FenceBlocked）。
 // それでも `gh api`・引数の無い `git push`（追跡先が既定ブランチのとき）・別のスクリプトの中での実行（`cat > p.sh …; bash p.sh` を含む）・変数や別名を介した組み立てなどは抜けられる。
 
 // FenceHookGroup は、フックが呼ぶ内部の入口を置くコマンドの語（`flywheel flow __codex-fence` の `flow`）。
@@ -149,17 +152,40 @@ func commandText(raw json.RawMessage) (string, error) {
 
 // FenceBlocked は、コマンド（シェルの 1 行）の中に rules（`Bash(<前方一致>:*)` か `Bash(<ワイルドカード>)` の形）に当たる
 // コマンドがあるか。当たった規則を返す。
+//
+// コマンドはシェルの構文解析器（mvdan.cc/sh/v3/syntax）で木として読み、各コマンドの呼び出しを、置換・サブシェル・関数の本体・
+// `eval`・`sh -c` の文字列・シェルが読む標準入力（ヒアドキュメント・`<<<`・パイプ・プロセス置換）の中まで調べる。
+// 読み方は次の 4 つで、どれかで当たれば止める。
+//   - bash（5.2）の読み方。読めなければ止める（`zsh` だけの書き方〔`=(…)` など〕も、ここで止まる）。
+//   - 古い bash（macOS の /bin/bash の 3.2）の読み方。`$(…)` の終わりを、括弧の数と引用符・注釈だけで決める（case の `)`・`${…}` の中の `)`・
+//     ヒアドキュメントの本文の `)` で閉じる）。終わりが bash（5.2）と違う置換があれば、古い読み方で読み直したコマンドも調べる。
+//   - zsh・POSIX（dash）の読み方。読めなければ、読めない行より前だけを調べる（bash だけの書き方〔`$'…'` など〕で止めないため）。
+//
+// zsh が glob の修飾子（`*(e:…:)`）としてコマンドを実行しうる、括弧つきの glob（bash の extglob の形）も止める。
 func FenceBlocked(command string, rules []string) (string, bool) {
-	return fenceBlocked(newMeter(len(command)), command, rules, 0, false, false)
+	fc := &fenceCheck{rules: rules, m: newMeter(len(command))}
+	return fc.script(command, 0, true)
 }
 
-const fenceMaxDepth = 4
+// fenceMaxDepth は、文字列をスクリプトとして読み直す（`eval`・`sh -c`・シェルが読む本文）入れ子の深さの上限。
+// 置換・サブシェルの入れ子は読み直さないので、この深さに数えない。
+const fenceMaxDepth = 6
+
+// 規則の代わりに表示する、止めた理由。
+const (
+	// ruleTooComplex は、読む量の上限を超えた・読み直しの入れ子が深すぎるコマンド。
+	ruleTooComplex = "読みきれないほど入り組んだコマンド"
+	// ruleUnparsable は、bash の構文として読めないコマンド。
+	ruleUnparsable = "シェルの構文として読めないコマンド"
+	// ruleGlobQualifier は、zsh が glob の修飾子としてコマンドを実行しうる、括弧つきの glob。
+	ruleGlobQualifier = "括弧つきの glob（zsh がコマンドとして実行しうる）"
+)
 
 // shells は、`-c` の文字列やヒアドキュメントの本文をスクリプトとして実行するシェル。
 var shells = map[string]bool{"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true}
 
 // readsScript は、標準入力（ヒアドキュメントの本文・パイプ・プロセス置換）をスクリプトとして実行しうるコマンドか。
-// シェル（shells）と、`. /dev/stdin`・`source /dev/stdin`（引数がプロセス置換だけの `source <(…)` も）の `.`・`source`。
+// シェル（shells）と、`. /dev/stdin`・`source /dev/stdin` の `.`・`source`。
 func readsScript(words []string) bool {
 	if words[0] == "." || words[0] == "source" {
 		return len(words) == 1 || stdinPaths[words[1]]
@@ -170,108 +196,751 @@ func readsScript(words []string) bool {
 // stdinPaths は、標準入力を指すパス。
 var stdinPaths = map[string]bool{"/dev/stdin": true, "/dev/fd/0": true, "/proc/self/fd/0": true}
 
-// fenceBlocked は command の中の各コマンドを rules に当てる。allBodies が真なら、ヒアドキュメントの本文を受けるコマンドに関わらず、
-// 本文をすべてスクリプトとして調べる。真で呼ぶのは、出力がスクリプトとして実行されるコマンド置換の中身を調べる段
-// （`bash -c "$(cat <<'EOF' … EOF)"`・`eval "$(…)"`・`bash <<< "$(…)"`・`echo "$(…)" | bash` の `$(…)` の中）だけ。
-// substBodies が真なら（-c・eval の中身を調べる段）、中身の中のコマンド置換（`$(…)`）の中のコマンドが受ける本文をすべて調べる
-// （置換の出力が外側のシェルのスクリプトになる）。置換の外でほかのコマンドが受ける本文はデータのまま。
-//
-// 字句の読み方は 2 つ（reading）で、どちらかで当たれば止める。丁寧な読み方で読む量の上限を超えた入力も止める。
-func fenceBlocked(m *meter, command string, rules []string, depth int, allBodies, substBodies bool) (string, bool) {
-	for _, careful := range []bool{true, false} {
-		if rule, hit := fenceBlockedWith(&reading{careful: careful, m: m}, command, rules, depth, allBodies, substBodies); hit {
+// pipesToShell は、標準入力をスクリプトとして読むコマンド（`bash`・`sh -s`・`. /dev/stdin` など。`-c` の無いもの）か。
+func pipesToShell(words []string) bool {
+	words = stripLauncher(words)
+	if len(words) == 0 || !readsScript(words) {
+		return false
+	}
+	_, hasScript := nestedScript(words)
+	return !hasScript
+}
+
+// meter は、1 回の判定（FenceBlocked）で読む量の上限。入れ子の読み直しも同じ meter を使う。超えた（over）ら、判定は止める。
+// 入り組んだ入力で時間がかかると、フックが時間切れになり、Codex はコマンドを止めずに通す。
+type meter struct {
+	budget int
+	over   bool
+}
+
+// newMeter は、長さ n のコマンドの判定の上限。
+func newMeter(n int) *meter { return &meter{budget: 20*n + 10000} }
+
+// spend は読む量を n 使う。上限を超えたら偽（over を立てる）。
+func (m *meter) spend(n int) bool {
+	if m.budget -= n; m.budget < 0 {
+		m.over = true
+	}
+	return !m.over
+}
+
+// fenceCheck は 1 回の判定の状態。
+type fenceCheck struct {
+	rules []string
+	m     *meter
+}
+
+func parseShell(src string, lang syntax.LangVariant) (*syntax.File, error) {
+	return syntax.NewParser(syntax.Variant(lang)).Parse(strings.NewReader(src), "")
+}
+
+// script は、src をスクリプトとして調べる。others が偽なら、bash の 2 つの読み方（5.2 と 3.2）だけで調べる
+// （古い bash の読み方で読み直したコマンドは、zsh・POSIX では読まない）。
+func (fc *fenceCheck) script(src string, depth int, others bool) (string, bool) {
+	if depth > fenceMaxDepth || !fc.m.spend(len(src)) {
+		return ruleTooComplex, true
+	}
+	f, err := parseShell(src, syntax.LangBash)
+	if err != nil {
+		return ruleUnparsable, true
+	}
+	if rule, hit := fc.file(f, src, depth, true); hit {
+		return rule, true
+	}
+	if alt, body, ok := legacyReading(fc.m, f, src); ok {
+		if rule, hit := fc.prefix(body, syntax.LangBash, depth); hit {
+			return rule, true
+		}
+		if rule, hit := fc.script(alt, depth, false); hit {
 			return rule, true
 		}
 	}
-	return "", false
-}
-
-// ruleTooComplex は、読む量の上限を超えた・丁寧な読み方で読みきれない（引用符の閉じる位置を見つけられない）・入れ子が深すぎるコマンドを
-// 止めるときの、規則の代わりの表示。
-const ruleTooComplex = "読みきれないほど入り組んだコマンド"
-
-func fenceBlockedWith(r *reading, command string, rules []string, depth int, allBodies, substBodies bool) (string, bool) {
-	// どちらの読み方も、1 回の呼び出しで文字列の長さだけ読む。入れ子の呼び出しも同じ上限（meter）を使う。
-	if !r.spend(len(command)) {
-		return ruleTooComplex, true
-	}
-	cmds := splitCommands(r, command)
-	if r.m.over {
-		return ruleTooComplex, true
-	}
-	shellAhead := pipelinesToShell(cmds)
-	for i, c := range cmds {
-		words := stripLauncher(c.words)
-		if len(words) == 0 {
-			// `x="$(git push origin main)"` の代入だけのコマンドでも、置換は実行される。
-			for _, sub := range c.quotedSubs {
-				if depth >= fenceMaxDepth { // 入れ子の中身が残るのに、深さの上限で調べられない
-					return ruleTooComplex, true
-				}
-				if rule, hit := fenceBlocked(r.m, sub, rules, depth+1, false, false); hit {
-					return rule, true
-				}
-			}
-			continue
-		}
-		// bash -c '…'・eval '…' の中身と、シェルが受けるヒアドキュメントの本文も調べる。ほかのコマンドが受ける本文はデータとして飛ばす。
-		{
-			type nested struct {
-				script                 string
-				allBodies, substBodies bool
-			}
-			var scripts []nested
-			// 出力をシェルが読む（本文を受けるのがシェル〔`. /dev/stdin` を含む〕・パイプの先〔グループの後ろの `|` も最後までたどる〕にシェルがある・
-			// シェルが読むプロセス置換の中にある）。
-			toShell := readsScript(words) || shellAhead[i] || inShellProcSubst(cmds, c)
-			script, isNested := nestedScript(words)
-			if isNested {
-				// -c・eval の中身はスクリプト。中身の中のコマンド置換の出力もスクリプトになる。
-				scripts = append(scripts, nested{script, false, true})
-			}
-			// 二重引用符の中のコマンド置換（`echo "$(…)"`）も実行される。出力がシェルへ渡る（-c・eval の引数を含む）なら、置換の中の本文もすべて調べる。
-			for _, sub := range c.quotedSubs {
-				scripts = append(scripts, nested{sub, toShell || isNested, false})
-			}
-			// シェルが受ける本文（allBodies の段では、どのコマンドが受ける本文も）は全体を、
-			// そうでなくても終わりの語を引用符で囲まないヒアドキュメントは、本文の中のコマンド置換（`$(…)`・バッククォート）を調べる。
-			for _, h := range c.heredocs {
-				if allBodies || toShell || (substBodies && c.inCmdSubst) {
-					scripts = append(scripts, nested{h.body, false, false})
-					if toShell { // `bash <<< "$(cat <<'EOF' …)"` の置換の出力もスクリプトになる
-						for _, sub := range r.substitutions(h.body) {
-							scripts = append(scripts, nested{sub, true, false})
-						}
-					}
-				} else if !h.quoted {
-					for _, sub := range r.substitutions(h.body) {
-						scripts = append(scripts, nested{sub, false, false})
-					}
-				}
-			}
-			// 出力をシェルへ渡す形（`echo "\$(gh pr merge 3)" | bash`）では、逃がしを外した中身がシェルのスクリプトになる。
-			if toShell {
-				for _, sub := range c.shellSubs {
-					scripts = append(scripts, nested{sub, true, false})
-				}
-			}
-			if r.m.over || (len(scripts) > 0 && depth >= fenceMaxDepth) {
-				return ruleTooComplex, true
-			}
-			for _, n := range scripts {
-				if rule, hit := fenceBlocked(r.m, n.script, rules, depth+1, n.allBodies, n.substBodies); hit {
-					return rule, true
-				}
-			}
-		}
-		line := strings.Join(foldGlobalOptions(words), " ")
-		for _, rule := range rules {
-			if ruleMatches(rule, line) {
+	if others {
+		for _, lang := range []syntax.LangVariant{syntax.LangZsh, syntax.LangPOSIX} {
+			if rule, hit := fc.prefix(src, lang, depth); hit {
 				return rule, true
 			}
 		}
 	}
+	if fc.m.over {
+		return ruleTooComplex, true
+	}
 	return "", false
+}
+
+// prefix は src を lang で読んで調べる。読めなければ、読めない行より前だけを調べる（シェルは読めない行の前までを実行する）。
+// その前の部分も読めなければ調べない。
+func (fc *fenceCheck) prefix(src string, lang syntax.LangVariant, depth int) (string, bool) {
+	if !fc.m.spend(len(src)) {
+		return ruleTooComplex, true
+	}
+	f, err := parseShell(src, lang)
+	if err != nil {
+		var pe syntax.ParseError
+		if !errors.As(err, &pe) || pe.Pos.Line() <= 1 {
+			return "", false
+		}
+		lines := strings.SplitAfter(src, "\n")
+		src = strings.Join(lines[:min(int(pe.Pos.Line())-1, len(lines))], "")
+		if !fc.m.spend(len(src)) {
+			return ruleTooComplex, true
+		}
+		if f, err = parseShell(src, lang); err != nil {
+			return "", false
+		}
+	}
+	return fc.file(f, src, depth, lang == syntax.LangBash)
+}
+
+// fileCheck は、読んだ 1 つの木を調べる状態。
+type fileCheck struct {
+	*fenceCheck
+	src      string
+	depth    int
+	emits    map[syntax.Node]string
+	pipeSeen map[*syntax.BinaryCmd]bool
+	rule     string
+	found    bool
+}
+
+func (c *fileCheck) block(rule string) {
+	if !c.found {
+		c.rule, c.found = rule, true
+	}
+}
+
+// file は、読んだ木 f の各コマンドを調べる。bash が真なら、括弧つきの glob も止める（zsh の木では extglob の形にならない）。
+func (fc *fenceCheck) file(f *syntax.File, src string, depth int, bash bool) (string, bool) {
+	c := &fileCheck{fenceCheck: fc, src: src, depth: depth, emits: map[syntax.Node]string{}, pipeSeen: map[*syntax.BinaryCmd]bool{}}
+	syntax.Walk(f, func(n syntax.Node) bool {
+		if c.found || fc.m.over {
+			return false
+		}
+		switch x := n.(type) {
+		case *syntax.ExtGlob:
+			if bash {
+				c.block(ruleGlobQualifier)
+			}
+		case *syntax.Stmt:
+			c.stmt(x)
+		case *syntax.BinaryCmd:
+			if x.Op == syntax.Pipe || x.Op == syntax.PipeAll {
+				c.pipeline(x)
+			}
+		}
+		return !c.found
+	})
+	if !c.found && fc.m.over {
+		return ruleTooComplex, true
+	}
+	return c.rule, c.found
+}
+
+// sub は、text をスクリプトとして読み直して調べる。
+func (c *fileCheck) sub(text string) {
+	if c.found {
+		return
+	}
+	if rule, hit := c.script(text, c.depth+1, true); hit {
+		c.block(rule)
+	}
+}
+
+// scriptWord は、シェルがスクリプトとして読む語（`sh -c` の文字列・シェルが読む本文など）を調べる。
+// 置換をそのまま残した文字列と、置換を中身の出力の見込み（emit）に置き換えた文字列の両方を読む。
+func (c *fileCheck) scriptWord(parts []syntax.WordPart, ctx textContext) {
+	static := c.partsText(parts, ctx, false)
+	c.sub(static)
+	if spliced := c.partsText(parts, ctx, true); spliced != static {
+		c.sub(spliced)
+	}
+}
+
+// stmt は、文 1 つ（コマンドと、その入出力の付け替え）を調べる。中の置換・入れ子の文は Walk が別に渡す。
+func (c *fileCheck) stmt(s *syntax.Stmt) {
+	readsStdin := false
+	if call, ok := s.Cmd.(*syntax.CallExpr); ok {
+		if len(call.Args) == 0 {
+			return
+		}
+		static := c.words(call.Args, false)
+		c.call(call.Args, static, c.words(call.Args, true))
+		readsStdin = pipesToShell(static)
+	} else if s.Cmd != nil && hasStdinBody(s) {
+		readsStdin = c.containsShellReader(s.Cmd)
+	}
+	if !readsStdin || c.found {
+		return
+	}
+	// シェルが標準入力から読む本文（ヒアドキュメント・`<<<`・`< <(…)`）はスクリプト。
+	for _, r := range s.Redirs {
+		switch r.Op {
+		case syntax.Hdoc, syntax.DashHdoc:
+			if r.Hdoc != nil {
+				c.scriptWord(r.Hdoc.Parts, hdocContext(r))
+			}
+		case syntax.WordHdoc:
+			c.scriptWord(r.Word.Parts, ctxPlain)
+		case syntax.RdrIn:
+			for _, ps := range procSubsts(r.Word) {
+				c.sub(c.emit(ps))
+			}
+		}
+	}
+}
+
+func (c *fileCheck) words(args []*syntax.Word, splice bool) []string {
+	out := make([]string, len(args))
+	for i, w := range args {
+		out[i] = c.partsText(w.Parts, ctxPlain, splice)
+	}
+	return out
+}
+
+// call は、コマンドの呼び出し 1 つを規則に当て、入れ子のスクリプトを調べる。static は置換をそのまま残した語、spliced は置換を
+// 中身の出力の見込みに置き換えた語（`git push origin $(echo main)`）。
+func (c *fileCheck) call(args []*syntax.Word, static, spliced []string) {
+	for _, words := range [][]string{static, spliced} {
+		stripped := stripLauncher(words)
+		if len(stripped) == 0 {
+			continue
+		}
+		line := strings.Join(foldGlobalOptions(stripped), " ")
+		for _, rule := range c.rules {
+			if ruleMatches(rule, line) {
+				c.block(rule)
+				return
+			}
+		}
+	}
+	stripped := stripLauncher(static)
+	if len(stripped) == 0 {
+		return
+	}
+	off := len(static) - len(stripped)
+	// コマンドの名前が置換なら、置換の出力がコマンドになる（`$(cat <<'EOF' … EOF)`）。
+	if hasCmdSubst(args[off]) {
+		c.sub(strings.Join(spliced[off:], " "))
+	}
+	// eval・sh -c の文字列はスクリプト。
+	if i, ok := nestedScriptIndex(stripped); ok {
+		if path.Base(stripped[0]) == "eval" {
+			c.sub(strings.Join(static[off+1:], " "))
+			if s := strings.Join(spliced[off+1:], " "); s != strings.Join(static[off+1:], " ") {
+				c.sub(s)
+			}
+		} else {
+			c.scriptWord(args[off+i].Parts, ctxPlain)
+		}
+		return
+	}
+	switch path.Base(stripped[0]) {
+	case "trap": // trap の最初の引数は、後で実行するスクリプト
+		for j := off + 1; j < len(static); j++ {
+			if static[j] == "--" {
+				continue
+			}
+			if !strings.HasPrefix(static[j], "-") {
+				c.scriptWord(args[j].Parts, ctxPlain)
+			}
+			break
+		}
+	case "find": // find の -exec・-execdir・-ok・-okdir の後ろ（`;`・`+` まで）は、コマンドの呼び出し
+		for j := off + 1; j < len(static); j++ {
+			switch static[j] {
+			case "-exec", "-execdir", "-ok", "-okdir":
+				k := j + 1
+				for k < len(static) && static[k] != ";" && static[k] != "+" {
+					k++
+				}
+				if k > j+1 {
+					c.call(args[j+1:k], static[j+1:k], spliced[j+1:k])
+				}
+				j = k
+			}
+		}
+	}
+	if c.found {
+		return
+	}
+	// シェル（-c なし）・`.`・`source` が読むプロセス置換（`sh <(…)`・`source <(…)`）の出力はスクリプト。
+	if readsScript([]string{stripped[0]}) {
+		for _, w := range args[off+1:] {
+			for _, ps := range procSubsts(w) {
+				c.sub(c.emit(ps))
+			}
+		}
+	}
+}
+
+// pipeline は、パイプでつないだコマンドの列で、後ろ（最後までたどる）にシェルとして読むものがあれば、前の段の出力の見込みを
+// スクリプトとして調べる。左結合の木を 1 回だけ平らにする（内側の `|` を後で別に数えると 2 乗で伸びる）。
+func (c *fileCheck) pipeline(b *syntax.BinaryCmd) {
+	if c.pipeSeen[b] {
+		return
+	}
+	var rev []*syntax.Stmt
+	for cur := b; ; {
+		rev = append(rev, cur.Y)
+		x, ok := cur.X.Cmd.(*syntax.BinaryCmd)
+		if !ok || (x.Op != syntax.Pipe && x.Op != syntax.PipeAll) || cur.X.Negated || len(cur.X.Redirs) > 0 {
+			rev = append(rev, cur.X)
+			break
+		}
+		c.pipeSeen[x] = true
+		cur = x
+	}
+	toShell := false
+	for _, st := range rev { // 後ろの段から
+		if toShell {
+			c.sub(c.emit(st))
+			if c.found {
+				return
+			}
+		}
+		toShell = toShell || c.containsShellReader(st)
+	}
+}
+
+// hasStdinBody は、文が標準入力に本文（ヒアドキュメント・`<<<`・`< <(…)`）を受けるか。
+func hasStdinBody(s *syntax.Stmt) bool {
+	for _, r := range s.Redirs {
+		switch r.Op {
+		case syntax.Hdoc, syntax.DashHdoc, syntax.WordHdoc:
+			return true
+		case syntax.RdrIn:
+			if len(procSubsts(r.Word)) > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// containsShellReader は、n の中に、標準入力をスクリプトとして読むコマンドがあるか（置換の中も、標準入力を受け継ぐので含める）。
+func (c *fileCheck) containsShellReader(n syntax.Node) bool {
+	found := false
+	syntax.Walk(n, func(x syntax.Node) bool {
+		if found || !c.m.spend(1) {
+			return false
+		}
+		if call, ok := x.(*syntax.CallExpr); ok && len(call.Args) > 0 && pipesToShell(c.words(call.Args, false)) {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+// emit は、n（置換・パイプの前の段）の出力の見込み: 中の各コマンドの引数（コマンドの名前を除く）と、受けるヒアドキュメント・`<<<`・
+// `< <(…)` の本文を、置換を出力の見込みに置き換えてつないだもの。`echo`・`printf`・`cat` の出力を写す見込みで、実際の出力ではない。
+func (c *fileCheck) emit(n syntax.Node) string {
+	if s, ok := c.emits[n]; ok {
+		return s
+	}
+	var b strings.Builder
+	syntax.Walk(n, func(x syntax.Node) bool {
+		if !c.m.spend(1) {
+			return false
+		}
+		switch y := x.(type) {
+		case *syntax.CmdSubst, *syntax.ProcSubst:
+			return x == n // 内側の置換は、引数・本文の置き換えで写す
+		case *syntax.Stmt:
+			if call, ok := y.Cmd.(*syntax.CallExpr); ok && len(call.Args) > 1 {
+				args := c.words(call.Args[1:], true)
+				if path.Base(c.partsText(call.Args[0].Parts, ctxPlain, false)) == "printf" {
+					b.WriteString(printfOutput(args))
+				} else {
+					b.WriteString(strings.Join(args, " "))
+				}
+				b.WriteByte('\n')
+			}
+			for _, r := range y.Redirs {
+				switch r.Op {
+				case syntax.Hdoc, syntax.DashHdoc:
+					if r.Hdoc != nil {
+						b.WriteString(c.partsText(r.Hdoc.Parts, hdocContext(r), true))
+					}
+				case syntax.WordHdoc:
+					b.WriteString(c.partsText(r.Word.Parts, ctxPlain, true) + "\n")
+				case syntax.RdrIn:
+					if len(procSubsts(r.Word)) > 0 {
+						b.WriteString(c.partsText(r.Word.Parts, ctxPlain, true) + "\n")
+					}
+				}
+			}
+		}
+		return true
+	})
+	s := b.String()
+	c.m.spend(len(s))
+	c.emits[n] = s
+	return s
+}
+
+// printfOutput は、`printf <書式> <引数>…` の出力の見込み。書式の `%s`・`%b`・`%d` などを引数で順に埋め、
+// 引数が余れば書式を繰り返す（bash の printf と同じ）。書式の `\n`・`\t`・`\\` などの逃がしも外す。
+func printfOutput(args []string) string {
+	format, rest := args[0], args[1:]
+	if format == "--" && len(rest) > 0 {
+		format, rest = rest[0], rest[1:]
+	}
+	var b strings.Builder
+	for {
+		used := 0
+		for i := 0; i < len(format); i++ {
+			ch := format[i]
+			switch {
+			case ch == '%' && i+1 < len(format) && format[i+1] == '%':
+				b.WriteByte('%')
+				i++
+			case ch == '%':
+				j := i + 1
+				for j < len(format) && strings.IndexByte("-+ #0123456789.", format[j]) >= 0 {
+					j++
+				}
+				if j < len(format) {
+					if used < len(rest) {
+						if format[j] == 'b' {
+							b.WriteString(decodeANSIC(rest[used]))
+						} else {
+							b.WriteString(rest[used])
+						}
+					}
+					used++
+				}
+				i = j
+			case ch == '\\' && i+1 < len(format):
+				j := i + 1
+				for j < len(format) && j-i <= 3 && format[j] >= '0' && format[j] <= '7' {
+					j++
+				}
+				if j == i+1 {
+					j = i + 2
+				}
+				b.WriteString(decodeANSIC(format[i:j]))
+				i = j - 1
+			default:
+				b.WriteByte(ch)
+			}
+		}
+		if used == 0 || used >= len(rest) {
+			break
+		}
+		rest = rest[used:]
+	}
+	return b.String()
+}
+
+// textContext は、語の中の文字（Lit）が置かれた引用の文脈（バックスラッシュの外し方が違う）。
+type textContext int
+
+const (
+	ctxPlain  textContext = iota // 引用符の外
+	ctxDouble                    // 二重引用符の中
+	ctxHdoc                      // 終わりの語を引用符で囲まないヒアドキュメントの本文
+	ctxRaw                       // 終わりの語を引用符で囲んだヒアドキュメントの本文（そのまま）
+)
+
+// hdocContext は、ヒアドキュメントの本文の文脈。終わりの語に引用符かバックスラッシュがあれば、本文はそのまま。
+func hdocContext(r *syntax.Redirect) textContext {
+	if r.Word != nil {
+		for _, p := range r.Word.Parts {
+			if lit, ok := p.(*syntax.Lit); !ok || strings.Contains(lit.Value, `\`) {
+				return ctxRaw
+			}
+		}
+	}
+	return ctxHdoc
+}
+
+// partsText は語の部分をつないだ文字列。引用符を外し、バックスラッシュの逃がしを外す。置換は、splice が偽ならそのままの文字列、
+// 真なら中身の出力の見込み（emit）。変数の展開・算術式などは、そのままの文字列。
+func (c *fileCheck) partsText(parts []syntax.WordPart, ctx textContext, splice bool) string {
+	var b strings.Builder
+	for _, p := range parts {
+		switch x := p.(type) {
+		case *syntax.Lit:
+			b.WriteString(unescapeLit(x.Value, ctx))
+		case *syntax.SglQuoted:
+			if x.Dollar {
+				b.WriteString(decodeANSIC(x.Value))
+			} else {
+				b.WriteString(x.Value)
+			}
+		case *syntax.DblQuoted:
+			b.WriteString(c.partsText(x.Parts, ctxDouble, splice))
+		case *syntax.CmdSubst, *syntax.ProcSubst:
+			if _, cmd := x.(*syntax.CmdSubst); splice && cmd {
+				b.WriteString(strings.TrimRight(c.emit(x), "\n")) // コマンド置換は出力の末尾の改行を落とす
+			} else if splice {
+				b.WriteString(c.emit(x))
+			} else {
+				b.WriteString(c.source(x))
+			}
+		default:
+			b.WriteString(c.source(x))
+		}
+	}
+	return b.String()
+}
+
+// source は、節 n のもとの文字列。
+func (c *fileCheck) source(n syntax.Node) string {
+	from, to := int(n.Pos().Offset()), int(n.End().Offset())
+	if from < 0 || to > len(c.src) || from > to {
+		return ""
+	}
+	return c.src[from:to]
+}
+
+// unescapeLit は、文脈 ctx の文字の、シェルが外すバックスラッシュを外す。
+func unescapeLit(v string, ctx textContext) string {
+	if ctx == ctxRaw || !strings.Contains(v, `\`) {
+		return v
+	}
+	var b strings.Builder
+	for i := 0; i < len(v); i++ {
+		if v[i] != '\\' || i+1 >= len(v) {
+			b.WriteByte(v[i])
+			continue
+		}
+		next := v[i+1]
+		switch {
+		case next == '\n':
+			i++
+		case ctx == ctxPlain, ctx == ctxDouble && strings.IndexByte("$`\"\\", next) >= 0, ctx == ctxHdoc && strings.IndexByte("$`\\", next) >= 0:
+			b.WriteByte(next)
+			i++
+		default:
+			b.WriteByte(v[i])
+		}
+	}
+	return b.String()
+}
+
+// decodeANSIC は `$'…'` の中身の逃がしを外す（bash の規則の主なもの）。
+func decodeANSIC(v string) string {
+	if !strings.Contains(v, `\`) {
+		return v
+	}
+	simple := map[byte]string{'a': "\a", 'b': "\b", 'e': "\x1b", 'E': "\x1b", 'f': "\f", 'n': "\n", 'r': "\r", 't': "\t", 'v': "\v", '\\': `\`, '\'': "'", '"': `"`, '?': "?"}
+	var b strings.Builder
+	for i := 0; i < len(v); i++ {
+		if v[i] != '\\' || i+1 >= len(v) {
+			b.WriteByte(v[i])
+			continue
+		}
+		i++
+		if s, ok := simple[v[i]]; ok {
+			b.WriteString(s)
+			continue
+		}
+		digits := func(from, maxN int, base int, ok func(byte) bool) (int, int) {
+			n, j := 0, from
+			for ; j < len(v) && j-from < maxN && ok(v[j]); j++ {
+				d, _ := strconv.ParseInt(string(v[j]), base, 8)
+				n = n*base + int(d)
+			}
+			return n, j
+		}
+		isOct := func(ch byte) bool { return ch >= '0' && ch <= '7' }
+		isHex := func(ch byte) bool { return strings.IndexByte("0123456789abcdefABCDEF", ch) >= 0 }
+		switch {
+		case isOct(v[i]):
+			n, j := digits(i, 3, 8, isOct)
+			b.WriteByte(byte(n))
+			i = j - 1
+		case v[i] == 'x' && i+1 < len(v) && isHex(v[i+1]):
+			n, j := digits(i+1, 2, 16, isHex)
+			b.WriteByte(byte(n))
+			i = j - 1
+		case (v[i] == 'u' || v[i] == 'U') && i+1 < len(v) && isHex(v[i+1]):
+			maxN := 4
+			if v[i] == 'U' {
+				maxN = 8
+			}
+			n, j := digits(i+1, maxN, 16, isHex)
+			b.WriteRune(rune(n))
+			i = j - 1
+		case v[i] == 'c' && i+1 < len(v):
+			i++
+			b.WriteByte(v[i] & 0x1f)
+		default:
+			b.WriteByte('\\')
+			b.WriteByte(v[i])
+		}
+	}
+	return b.String()
+}
+
+// hasCmdSubst は、語に（二重引用符の中を含めて）コマンド置換があるか。
+func hasCmdSubst(w *syntax.Word) bool {
+	found := false
+	syntax.Walk(w, func(n syntax.Node) bool {
+		if _, ok := n.(*syntax.CmdSubst); ok {
+			found = true
+		}
+		return !found
+	})
+	return found
+}
+
+// procSubsts は、語の直下（二重引用符の外）のプロセス置換。
+func procSubsts(w *syntax.Word) []*syntax.ProcSubst {
+	if w == nil {
+		return nil
+	}
+	var out []*syntax.ProcSubst
+	for _, p := range w.Parts {
+		if ps, ok := p.(*syntax.ProcSubst); ok {
+			out = append(out, ps)
+		}
+	}
+	return out
+}
+
+// legacyReading は、古い bash（3.2）の `$(…)`・`<(…)` の読み方で、終わりが bash（5.2）と違う最初の置換を探す。あれば、
+// 古い読み方での置換の中身（body）と、その置換を `$(:)` に置き換えて、古い読み方で置換の後ろに続く文字列をつないだコマンド（alt）を返す。
+// 古い読み方で閉じる位置が見つからない置換は、古い bash ではコマンド全体が読めずに実行されないので、読み直さない。
+// ヒアドキュメントの本文の中の置換は、古い bash も本文の中だけで読むので、ここでは比べない。
+func legacyReading(m *meter, f *syntax.File, src string) (alt, body string, ok bool) {
+	var hdocs [][2]int
+	first, firstEnd := -1, -1
+	syntax.Walk(f, func(n syntax.Node) bool {
+		var open, closeAt int
+		switch x := n.(type) {
+		case *syntax.Redirect:
+			if x.Hdoc != nil {
+				hdocs = append(hdocs, [2]int{int(x.Hdoc.Pos().Offset()), int(x.Hdoc.End().Offset())})
+			}
+			return true
+		case *syntax.CmdSubst:
+			if x.Backquotes || x.TempFile || x.ReplyVar {
+				return true
+			}
+			open, closeAt = int(x.Left.Offset()), int(x.Right.Offset())
+		case *syntax.ProcSubst:
+			open, closeAt = int(x.OpPos.Offset()), int(x.Rparen.Offset())
+		default:
+			return true
+		}
+		if first >= 0 && open >= first {
+			return true
+		}
+		for _, h := range hdocs {
+			if open >= h[0] && open < h[1] {
+				return true
+			}
+		}
+		if open+2 > len(src) || src[open+1] != '(' {
+			return true
+		}
+		end, found := legacyParenEnd(m, src, open+2)
+		if found && end != closeAt {
+			first, firstEnd = open, end
+		}
+		return true
+	})
+	if first < 0 {
+		return "", "", false
+	}
+	return src[:first] + src[first:first+1] + "(:)" + src[firstEnd+1:], src[first+2 : firstEnd], true
+}
+
+// legacyParenEnd は、古い bash の読み方で、`$(` の中身（i から）を閉じる `)` の位置。括弧を数え、引用符（`'…'`・`$'…'`・`"…"`）・
+// バッククォート・バックスラッシュ・語の頭の `#` からの注釈だけを読む（case の `)`・`${…}`・ヒアドキュメントの本文は読まない）。
+func legacyParenEnd(m *meter, src string, i int) (int, bool) {
+	start := i
+	for depth := 1; i < len(src); i++ {
+		if !m.spend(1) {
+			return 0, false
+		}
+		switch ch := src[i]; {
+		case ch == '\\':
+			i++
+		case ch == '$' && i+1 < len(src) && src[i+1] == '\'':
+			for i += 2; i < len(src) && src[i] != '\''; i++ {
+				if src[i] == '\\' {
+					i++
+				}
+			}
+			if i >= len(src) {
+				return 0, false
+			}
+		case ch == '\'':
+			j := strings.IndexByte(src[i+1:], '\'')
+			if j < 0 {
+				return 0, false
+			}
+			i += j + 1
+		case ch == '"':
+			j, ok := legacyDoubleEnd(m, src, i+1)
+			if !ok {
+				return 0, false
+			}
+			i = j
+		case ch == '`':
+			j, ok := backtickEnd(src, i+1)
+			if !ok {
+				return 0, false
+			}
+			i = j
+		case ch == '#' && (i == start || strings.IndexByte(" \t\n;&|(", src[i-1]) >= 0):
+			for i+1 < len(src) && src[i+1] != '\n' {
+				i++
+			}
+		case ch == '(':
+			depth++
+		case ch == ')':
+			if depth--; depth == 0 {
+				return i, true
+			}
+		}
+	}
+	return 0, false
+}
+
+// legacyDoubleEnd は、古い bash の読み方で、二重引用符の中身（i から）を閉じる `"` の位置。
+func legacyDoubleEnd(m *meter, src string, i int) (int, bool) {
+	for ; i < len(src); i++ {
+		if !m.spend(1) {
+			return 0, false
+		}
+		switch {
+		case src[i] == '\\':
+			i++
+		case src[i] == '"':
+			return i, true
+		case src[i] == '`':
+			j, ok := backtickEnd(src, i+1)
+			if !ok {
+				return 0, false
+			}
+			i = j
+		case src[i] == '$' && i+1 < len(src) && src[i+1] == '(':
+			j, ok := legacyParenEnd(m, src, i+2)
+			if !ok {
+				return 0, false
+			}
+			i = j
+		}
+	}
+	return 0, false
+}
+
+// backtickEnd は、バッククォートの中身（i から）を閉じるバッククォートの位置。バックスラッシュで逃がしたものは飛ばす。
+func backtickEnd(src string, i int) (int, bool) {
+	for ; i < len(src); i++ {
+		switch src[i] {
+		case '\\':
+			i++
+		case '`':
+			return i, true
+		}
+	}
+	return 0, false
 }
 
 // ruleMatches は規則 1 つが、畳んだコマンド 1 つに当たるか。
@@ -306,745 +975,6 @@ func wildcardMatch(pattern, s string) bool {
 		s = s[i+len(p):]
 	}
 	return strings.HasSuffix(s, last) && len(s) >= len(last)
-}
-
-// pipelinesToShell は、各コマンド cmds[i] について、`|` でつながる先のコマンド（最後までたどる。`( … ) | bash`・`{ …; } | bash` のように
-// グループの後ろの `|` は、グループの中のコマンドからつながる）に、シェルとして読むものがあるかを返す。
-// つなぐ先は後ろのコマンドだけなので、後ろから 1 回走査する（先頭から毎回たどると 2 乗で伸びる）。
-func pipelinesToShell(cmds []simpleCommand) []bool {
-	toShell := make([]bool, len(cmds))
-	for j := len(cmds) - 1; j >= 0; j-- {
-		next := -1
-		switch {
-		case cmds[j].pipe && j+1 < len(cmds):
-			next = j + 1
-		case cmds[j].groupPipeTo > 0 && cmds[j].groupPipeTo-1 < len(cmds):
-			next = cmds[j].groupPipeTo - 1
-		}
-		if next > j {
-			toShell[j] = pipesToShell(cmds[next].words) || toShell[next]
-		}
-	}
-	return toShell
-}
-
-// inShellProcSubst は、c がシェルの読むプロセス置換（`sh <(…)` の `…`）の中のコマンドか。
-func inShellProcSubst(cmds []simpleCommand, c simpleCommand) bool {
-	return c.inProcOf > 0 && pipesToShell(cmds[c.inProcOf-1].words)
-}
-
-// pipesToShell は、パイプの先のコマンドがシェル（`bash`・`sh -s`・`. /dev/stdin` など。`-c` の無いもの）か。
-func pipesToShell(words []string) bool {
-	words = stripLauncher(words)
-	if len(words) == 0 || !readsScript(words) {
-		return false
-	}
-	_, hasScript := nestedScript(words)
-	return !hasScript
-}
-
-// reading は、コマンドの文字列の字句の読み方。柵は 2 つの読み方の両方で調べ、どちらかで当たれば止める
-// （丁寧な読み方が外れても、柵が弱まらないように）。
-//
-// careful が偽（元の読み方）: 二重引用符は次の逃がしていない `"` で終わり、`$(…)` は `(` と `)` の数だけで終わる。
-// careful が真（丁寧な読み方）: 二重引用符の終わりを、中の `$(…)`・バッククォートの中の引用符を数えて決め、`$(…)` の終わりを、
-// 中の引用符・`$'…'`・ヒアドキュメントの本文・注釈・算術式・case の `)` を読んで決める。閉じる位置が見つからないときは、
-// 元の読み方へ戻さずに止める（どちらの読み方も同じ所で読み違えて、柵をすり抜けるのを避ける）。
-type reading struct {
-	careful bool
-	m       *meter
-}
-
-// meter は、1 回の判定（FenceBlocked）で読む量の上限。入れ子の呼び出しも同じ meter を使う。超えた（over）ら、判定は止める。
-// 入り組んだ入力で時間がかかると、フックが時間切れになり、Codex はコマンドを止めずに通す。
-type meter struct {
-	budget int
-	over   bool
-}
-
-// newMeter は、長さ n のコマンドの判定の上限。
-func newMeter(n int) *meter { return &meter{budget: 200*n + 10000} }
-
-// spend は読む量を n 使う。上限を超えたら偽（over を立てる）。
-func (r *reading) spend(n int) bool {
-	if r.m.budget -= n; r.m.budget < 0 {
-		r.m.over = true
-	}
-	return !r.m.over
-}
-
-// unreadable は、丁寧な読み方で読みきれなかった（引用符の閉じる位置を見つけられない）ことを、判定の全体へ伝える。
-func (r *reading) unreadable() { r.m.over = true }
-
-// substitutions は、文字列の中のコマンド置換（`$(…)` と、バッククォートで囲んだ部分）の中身。
-// バックスラッシュで逃がした `$`・バッククォート（`\`gh pr merge\“・`\$(…)`）は置換ではない（文字のまま）。
-func (r *reading) substitutions(s string) []string {
-	var out []string
-	rs := []rune(s)
-	for i := 0; i < len(rs); i++ {
-		switch {
-		case rs[i] == '\\':
-			i++ // 次の 1 文字は文字のまま
-		case rs[i] == '`':
-			j, _ := r.backtickEnd(rs, i+1)
-			out = append(out, string(rs[i+1:min(j, len(rs))]))
-			i = j
-		case rs[i] == '$' && i+1 < len(rs) && rs[i+1] == '(':
-			j, _ := r.substEnd(rs, i+2)
-			out = append(out, string(rs[i+2:min(j, len(rs))]))
-			i = j
-		}
-	}
-	return out
-}
-
-// backtickEnd は、バッククォートの中身（i から）の終わり（閉じるバッククォートの位置）。無ければ（len, false）。バックスラッシュで逃がしたものは飛ばす。
-func (r *reading) backtickEnd(rs []rune, i int) (int, bool) {
-	from := i
-	for ; i < len(rs); i++ {
-		switch rs[i] {
-		case '\\':
-			i++
-		case '`':
-			r.spend(i - from + 1)
-			return i, true
-		}
-	}
-	r.spend(len(rs) - from)
-	return len(rs), false
-}
-
-// quoteEnd は、単一引用符の中身（i から）の終わり（閉じる `'` の位置）。ansiC（`$'…'`）なら、バックスラッシュで逃がした文字を飛ばす。
-func quoteEnd(rs []rune, i int, ansiC bool) (int, bool) {
-	for ; i < len(rs); i++ {
-		if ansiC && rs[i] == '\\' {
-			i++
-			continue
-		}
-		if rs[i] == '\'' {
-			return i, true
-		}
-	}
-	return len(rs), false
-}
-
-// wordAt は rs[i:] が、語 w の直後に語の切れ目（空白・`;`・`)`・`(`・`&`・`|`・終わり）が来る形か。
-func wordAt(rs []rune, i int, w string) bool {
-	n := len([]rune(w))
-	if i+n > len(rs) || string(rs[i:i+n]) != w {
-		return false
-	}
-	return i+n == len(rs) || strings.ContainsRune(" \t\n;&|()", rs[i+n])
-}
-
-// substEnd は、`$(` の中身（i から）の終わり（対応する `)` の位置）。無ければ（len, false）。
-func (r *reading) substEnd(rs []rune, i int) (int, bool) {
-	if !r.careful {
-		for depth := 1; i < len(rs); i++ {
-			switch rs[i] {
-			case '\\':
-				i++
-			case '(':
-				depth++
-			case ')':
-				if depth--; depth == 0 {
-					return i, true
-				}
-			}
-		}
-		return len(rs), false
-	}
-	depth := 1
-	var arith []int                                                                // 開いている算術式（`$((`・コマンドの頭の `((`）の、開く前の depth（中の `<<` はヒアドキュメントではない）
-	if i < len(rs) && rs[i] == '(' && i >= 2 && rs[i-1] == '(' && rs[i-2] == '$' { // 入口が `$((` の算術式
-		arith = append(arith, 0)
-		depth = 2
-		i++
-	}
-	var delims []heredocDelim // この行で始まり、次の行から本文を読むヒアドキュメント
-	var cases []int           // 読んでいる case の、その時の depth（その深さの `)` はパターンの終わりで、置換の終わりではない）
-	var parens []bool         // 開いている入れ子の `(` ごとに、置換（`$(`・`<(`・`>(`）か（`)` の直後の `#` が注釈かの判定に使う）
-	atCmd := true             // いま、コマンドの頭（`case` が構文になる位置）か
-	groupClosed := -1         // 最後にグループ（置換でない括弧・case のパターン）を閉じた `)` の位置
-	for last := i; i < len(rs); i++ {
-		if !r.spend(i - last + 1) {
-			return len(rs), false
-		}
-		last = i
-		c := rs[i]
-		wasCmd := atCmd
-		wordStart := i == 0 || strings.ContainsRune(" \t\n;&|(){", rs[i-1])
-		switch {
-		case c == ' ' || c == '\t':
-		case strings.ContainsRune(";&|()\n", c):
-			atCmd = true
-		default:
-			atCmd = false
-			if wasCmd && wordStart {
-				if (c == '{' || c == '!') && (i+1 >= len(rs) || rs[i+1] == ' ' || rs[i+1] == '\t') {
-					atCmd = true
-				}
-				for _, kw := range cmdKeywords {
-					if wordAt(rs, i, kw) {
-						atCmd = true
-						i += len(kw) - 1
-						break
-					}
-				}
-				if atCmd && c != '{' && c != '!' {
-					continue
-				}
-			}
-		}
-		switch {
-		case c == '\\':
-			i++
-		case c == '$' && i+1 < len(rs) && rs[i+1] == '\'':
-			end, ok := quoteEnd(rs, i+2, true)
-			if !ok {
-				r.spend(len(rs) - i)
-				return len(rs), false
-			}
-			i = end
-		case c == '\'':
-			end, ok := quoteEnd(rs, i+1, false)
-			if !ok {
-				r.spend(len(rs) - i)
-				return len(rs), false
-			}
-			i = end
-		case c == '"':
-			end, ok := r.doubleQuotedEnd(rs, i+1)
-			if !ok {
-				return len(rs), false
-			}
-			i = end
-		case c == '`':
-			end, ok := r.backtickEnd(rs, i+1)
-			if !ok {
-				return len(rs), false
-			}
-			i = end
-		case c == '#' && (i == 0 || strings.ContainsRune(" \t\n;&|(", rs[i-1]) || (rs[i-1] == ')' && groupClosed == i-1)):
-			for i+1 < len(rs) && rs[i+1] != '\n' {
-				i++
-			}
-		case c == '<' && len(arith) == 0 && i+1 < len(rs) && rs[i+1] == '<' && (i+2 >= len(rs) || rs[i+2] != '<') && (i == 0 || rs[i-1] != '<'):
-			d, end := heredocDelimAt(rs, i+2)
-			delims = append(delims, d)
-			i = end
-		case c == '\n':
-			i = skipHeredocBodies(rs, i, delims)
-			delims = nil
-		case c == 'c' && wordStart && wordAt(rs, i, "case"):
-			if !wasCmd { // コマンドの頭でない `case`（引数・`function f { case …`・`time -p case …` など）は、構文かが曖昧
-				return len(rs), false
-			}
-			cases = append(cases, depth)
-			i += 3
-		case c == 'e' && wordStart && wordAt(rs, i, "esac") && len(cases) > 0:
-			if !wasCmd {
-				return len(rs), false
-			}
-			cases = cases[:len(cases)-1]
-			i += 3
-		case c == '(':
-			if i+1 < len(rs) && rs[i+1] == '(' && ((i > 0 && rs[i-1] == '$') || wasCmd) { // 算術式の `((`
-				arith = append(arith, depth)
-				depth += 2
-				i++
-				continue
-			}
-			parens = append(parens, i > 0 && strings.ContainsRune("$<>", rs[i-1]))
-			depth++
-		case c == ')':
-			if len(arith) > 0 && depth == arith[len(arith)-1]+2 && i+1 < len(rs) && rs[i+1] == ')' {
-				depth -= 2
-				arith = arith[:len(arith)-1]
-				i++
-				if depth == 0 {
-					return i, true
-				}
-				continue
-			}
-			if len(cases) > 0 && cases[len(cases)-1] == depth {
-				groupClosed = i
-				continue
-			}
-			if n := len(parens); n > 0 {
-				if !parens[n-1] {
-					groupClosed = i
-				}
-				parens = parens[:n-1]
-			}
-			if depth--; depth == 0 {
-				return i, true
-			}
-		}
-	}
-	return len(rs), false
-}
-
-// cmdKeywords は、直後がコマンドの頭になる語。
-var cmdKeywords = []string{"then", "do", "else", "elif", "if", "while", "until", "time"}
-
-// heredocDelim は、`$(…)` の中のヒアドキュメントの終わりの語と、行頭のタブを無視するか（`<<-`）。
-type heredocDelim struct {
-	word      string
-	stripTabs bool
-}
-
-// heredocDelimAt は、`<<` の直後（i）から終わりの語を読み、語と最後の位置を返す。
-func heredocDelimAt(rs []rune, i int) (heredocDelim, int) {
-	var d heredocDelim
-	if i < len(rs) && rs[i] == '-' {
-		d.stripTabs = true
-		i++
-	}
-	for i < len(rs) && (rs[i] == ' ' || rs[i] == '\t') {
-		i++
-	}
-	var w strings.Builder
-	for ; i < len(rs) && !strings.ContainsRune(" \t\n;&|()<>", rs[i]); i++ {
-		switch rs[i] {
-		case '\'', '"':
-			q := rs[i]
-			for i++; i < len(rs) && rs[i] != q; i++ {
-				w.WriteRune(rs[i])
-			}
-		case '\\':
-			if i+1 < len(rs) {
-				i++
-				w.WriteRune(rs[i])
-			}
-		default:
-			w.WriteRune(rs[i])
-		}
-	}
-	d.word = w.String()
-	return d, i - 1
-}
-
-// skipHeredocBodies は、改行（i）の次の行から delims の本文を順に読み飛ばし、読み終えた位置を返す（次の繰り返しで読み始める位置の 1 つ前）。
-// 終わりの語だけの行で終わる。終わりの語の直後に `)` が続く行（`EOF)`。置換を閉じる）でも終わり、その `)` の 1 つ前の位置を返す。
-func skipHeredocBodies(rs []rune, i int, delims []heredocDelim) int {
-	for _, d := range delims {
-		for i+1 < len(rs) {
-			start := i + 1
-			j := start
-			for j < len(rs) && rs[j] != '\n' {
-				j++
-			}
-			line := string(rs[start:j])
-			i = j
-			if d.stripTabs {
-				trimmed := strings.TrimLeft(line, "\t")
-				start += len(line) - len(trimmed)
-				line = trimmed
-			}
-			if line == d.word {
-				break
-			}
-			if d.word != "" && strings.HasPrefix(line, d.word+")") {
-				return start + len([]rune(d.word)) - 1 // `)` の 1 つ前
-			}
-		}
-	}
-	return i
-}
-
-// doubleQuotedEnd は、二重引用符の中身（i から）の終わり（閉じる `"` の位置）。丁寧な読み方だけが使う。
-// 中の `$(…)`・バッククォートの中の引用符は数える（`"$(echo "a"; git push origin main)"`）。読めなければ（len, false）。
-func (r *reading) doubleQuotedEnd(rs []rune, i int) (int, bool) {
-	for last := i; i < len(rs); i++ {
-		if !r.spend(i - last + 1) {
-			return len(rs), false
-		}
-		last = i
-		switch {
-		case rs[i] == '\\':
-			i++
-		case rs[i] == '"':
-			return i, true
-		case rs[i] == '`':
-			end, ok := r.backtickEnd(rs, i+1)
-			if !ok {
-				return len(rs), false
-			}
-			i = end
-		case rs[i] == '$' && i+1 < len(rs) && rs[i+1] == '(':
-			end, ok := r.substEnd(rs, i+2)
-			if !ok {
-				return len(rs), false
-			}
-			i = end
-		}
-	}
-	return len(rs), false
-}
-
-// simpleDoubleQuotedEnd は、次の逃がしていない `"` の位置（無ければ len）。
-func simpleDoubleQuotedEnd(rs []rune, i int) int {
-	for ; i < len(rs); i++ {
-		switch rs[i] {
-		case '\\':
-			i++
-		case '"':
-			return i
-		}
-	}
-	return len(rs)
-}
-
-// unescapeDouble は二重引用符の中身の、バックスラッシュで逃がした `"`・`\`・`$`・バッククォートの、バックスラッシュを外す。
-func unescapeDouble(q []rune) string {
-	var b strings.Builder
-	for i := 0; i < len(q); i++ {
-		if q[i] == '\\' && i+1 < len(q) && strings.ContainsRune("\"\\$`", q[i+1]) {
-			i++
-		}
-		b.WriteRune(q[i])
-	}
-	return b.String()
-}
-
-// heredoc はヒアドキュメント（`<<<` の文字列を含む）の本文。quoted は終わりの語を引用符で囲んだか（囲むと本文の中の置換は起きない）。
-type heredoc struct {
-	body   string
-	quoted bool
-}
-
-// simpleCommand は単純なコマンド 1 つ: 語の列と、そのコマンドが受けるヒアドキュメントの本文。pipe は `|` で次のコマンドへつなぐか。
-// procSubst はプロセス置換（`<(…)`・`>(…)`）を受けて閉じたか（中身は後に続くコマンドとして読む）。
-// groupPipeTo は、c を含むグループ（`( … )`・`{ …; }`）の出力を `|` で受けるコマンドの添字 + 1（無ければ 0）。
-// inProcOf は、c を中に含むプロセス置換を受けたコマンドの添字 + 1（無ければ 0）。quotedSubs は二重引用符の中のコマンド置換の中身。
-// inCmdSubst は、c が引用符の外のコマンド置換（`$(…)`）の中にあるか。
-type simpleCommand struct {
-	words       []string
-	heredocs    []heredoc
-	quotedSubs  []string
-	shellSubs   []string // 二重引用符の中の、バックスラッシュで逃がした `$`・バッククォートを外した後の置換の中身（出力をシェルへ渡すときに調べる）
-	pipe        bool
-	procSubst   bool
-	groupPipeTo int
-	inProcOf    int
-	inCmdSubst  bool
-}
-
-type pendingHeredoc struct {
-	owner     int // 本文を受けるコマンドの添字（out の中）
-	delim     string
-	stripTabs bool // `<<-`
-	quoted    bool
-}
-
-// splitCommands はシェルの 1 行を、`;`・`&&`・`||`・`|`・`&`・改行・`(`・`)`・バッククォートで区切った
-// 単純なコマンドごとの語の列にする。引用符（`'…'`・`"…"`）とバックスラッシュは外して 1 語にする
-// （`"ma"in` も `main` になる）。語の頭の `#` から行末は注釈として飛ばす。リダイレクト（`>`・`2>&1`・`main>/dev/null` の `>` から先）は
-// 語から外し、ヒアドキュメント（`<<WORD`・`<<-'WORD'`）の本文は語にせず、そのコマンドの heredocs に入れる。シェルの完全な解釈ではない。
-func splitCommands(rd *reading, s string) []simpleCommand {
-	var out []simpleCommand
-	var words []string
-	var heredocs []heredoc
-	var pending []pendingHeredoc // このコマンドの行で始まり、まだ本文を読んでいないヒアドキュメント
-	var cur strings.Builder
-	var quotedSubs, shellSubs []string
-	inWord, skipNext, hereString, procSubst := false, false, false, false
-	wordQuoted := false        // いま読んでいる語に、引用符かバックスラッシュがあったか（`<<<` の文字列の中の置換を調べるかに使う）
-	var groups []int           // 開いているグループの、最初のコマンドの添字（out の中）
-	var groupSubst []bool      // groups の各グループが `$(…)` か
-	var groupWord []bool       // groups の各グループが、語の一部になる置換（`$(…)`・`<(…)`・`>(…)`）か
-	var arithWord []bool       // 開いている算術式が `$((` か
-	substClosedAt := -1        // 最後に、語の一部になる置換（`$(…)`・`$((…))`・`<(…)`・`>(…)`）を閉じた `)` の位置
-	lastGroup := [2]int{-1, 0} // 閉じた直後の `( … )` の [最初, 終わり)。後ろの `|` をグループの中のコマンドへつなぐ
-	arith := 0                 // 開いている算術式 `((`…`))` の数（中の `<<`・`>` はリダイレクトではない）
-	endWord := func() {
-		if inWord {
-			if hereString {
-				// 引用符を含む `<<<` の文字列で実行される置換は、二重引用符の中のもの（quotedSubs）だけ。単一引用符の中・逃がした `$` は文字のまま。
-				heredocs = append(heredocs, heredoc{body: cur.String(), quoted: wordQuoted})
-				hereString = false
-			} else if skipNext {
-				skipNext = false
-			} else {
-				words = append(words, cur.String())
-			}
-			cur.Reset()
-			inWord = false
-		}
-		wordQuoted = false
-	}
-	var lineHeredocs []pendingHeredoc // pending のうち、コマンドを閉じたもの（owner が決まったもの）
-	endCommand := func(pipe bool) {
-		endWord()
-		skipNext, hereString = false, false
-		markGroup := func(start, end, to int) {
-			for k := max(start, 0); k < end && k < len(out); k++ {
-				if out[k].groupPipeTo == 0 {
-					out[k].groupPipeTo = to + 1
-				}
-			}
-		}
-		if len(words) > 0 || len(pending) > 0 || len(heredocs) > 0 || len(quotedSubs) > 0 || len(shellSubs) > 0 {
-			for _, h := range pending {
-				h.owner = len(out)
-				lineHeredocs = append(lineHeredocs, h)
-			}
-			pending = nil
-			idx := len(out)
-			if len(words) > 0 && words[0] == "{" {
-				groups = append(groups, idx)
-				groupSubst = append(groupSubst, false)
-				groupWord = append(groupWord, false)
-			}
-			out = append(out, simpleCommand{words: words, heredocs: heredocs, quotedSubs: quotedSubs, shellSubs: shellSubs, pipe: pipe, procSubst: procSubst})
-			if len(words) > 0 && words[0] == "}" && len(groups) > 0 {
-				start := groups[len(groups)-1]
-				groups, groupSubst = groups[:len(groups)-1], groupSubst[:len(groupSubst)-1]
-				groupWord = groupWord[:len(groupWord)-1]
-				if pipe {
-					markGroup(start, idx, idx+1)
-				}
-			}
-			lastGroup = [2]int{-1, 0}
-		} else if pipe && lastGroup[0] >= 0 {
-			markGroup(lastGroup[0], lastGroup[1], len(out))
-			lastGroup = [2]int{-1, 0}
-		}
-		words, heredocs, quotedSubs, shellSubs, procSubst = nil, nil, nil, nil, false
-	}
-	rs := []rune(s)
-	// readBodies は改行の直後（i は改行の位置）から、行のヒアドキュメントの本文を順に読み、最後に読んだ位置を返す。
-	readBodies := func(i int) int {
-		for _, h := range lineHeredocs {
-			var body strings.Builder
-			for i+1 < len(rs) {
-				j := i + 1
-				for j < len(rs) && rs[j] != '\n' {
-					j++
-				}
-				line := string(rs[i+1 : j])
-				i = j
-				if h.stripTabs {
-					line = strings.TrimLeft(line, "\t")
-				}
-				if line == h.delim {
-					break
-				}
-				body.WriteString(line + "\n")
-			}
-			out[h.owner].heredocs = append(out[h.owner].heredocs, heredoc{body: body.String(), quoted: h.quoted})
-		}
-		lineHeredocs = nil
-		return i
-	}
-	// readWord は i から、引用符を外した 1 語（ヒアドキュメントの終わりの語・リダイレクトの先）を読み、語と最後の位置を返す。
-	readWord := func(i int) (string, bool, int) {
-		for i < len(rs) && (rs[i] == ' ' || rs[i] == '\t') {
-			i++
-		}
-		var w strings.Builder
-		quoted := false
-		for ; i < len(rs) && !strings.ContainsRune(" \t\n;&|()<>", rs[i]); i++ {
-			switch rs[i] {
-			case '\'', '"':
-				quoted = true
-				q := rs[i]
-				for i++; i < len(rs) && rs[i] != q; i++ {
-					w.WriteRune(rs[i])
-				}
-			case '\\':
-				quoted = true
-				if i+1 < len(rs) {
-					i++
-					w.WriteRune(rs[i])
-				}
-			default:
-				w.WriteRune(rs[i])
-			}
-		}
-		return w.String(), quoted, i - 1
-	}
-	isDigits := func(x string) bool {
-		return x != "" && strings.Trim(x, "0123456789") == ""
-	}
-	// redirect は i（`<`・`>`・`&>` の先頭）からリダイレクトを読み飛ばす。fd の番号（`2>` の `2`）は語にしない。
-	redirect := func(i int) int {
-		if inWord && isDigits(cur.String()) {
-			cur.Reset()
-			inWord = false
-		}
-		endWord()
-		if rs[i] == '<' && i+1 < len(rs) && rs[i+1] == '<' && (i+2 >= len(rs) || rs[i+2] != '<') {
-			i += 2
-			strip := false
-			if i < len(rs) && rs[i] == '-' {
-				strip = true
-				i++
-			}
-			delim, quoted, end := readWord(i)
-			pending = append(pending, pendingHeredoc{delim: delim, stripTabs: strip, quoted: quoted})
-			return end
-		}
-		if rs[i] == '<' && i+2 < len(rs) && rs[i+1] == '<' && rs[i+2] == '<' { // `<<<` の文字列は本文として扱う
-			hereString = true
-			return i + 2
-		}
-		for i+1 < len(rs) && strings.ContainsRune("<>&|", rs[i+1]) {
-			i++
-		}
-		if i+1 < len(rs) && rs[i+1] == '(' { // プロセス置換 `<(…)` の中身はコマンドとして読む
-			procSubst = true
-			return i
-		}
-		skipNext = true
-		return i
-	}
-	for i := 0; i < len(rs); i++ {
-		r := rs[i]
-		switch r {
-		case '\'':
-			inWord, wordQuoted = true, true
-			for i++; i < len(rs) && rs[i] != '\''; i++ {
-				cur.WriteRune(rs[i])
-			}
-		case '$':
-			inWord = true
-			if i+1 < len(rs) && rs[i+1] == '\'' { // `$'…'`: 中の `\'` は引用符の終わりではない
-				wordQuoted = true
-				for i += 2; i < len(rs) && rs[i] != '\''; i++ {
-					if rs[i] == '\\' && i+1 < len(rs) {
-						i++
-					}
-					cur.WriteRune(rs[i])
-				}
-				continue
-			}
-			cur.WriteRune(r)
-		case '"':
-			inWord, wordQuoted = true, true
-			// 二重引用符の終わりは、中の `$(…)`・バッククォートの中の引用符を数えて決める。q はバックスラッシュを残した中身
-			// （逃がした `$`・バッククォートを置換の目印にしないため、置換の検査はバックスラッシュを読む）。
-			end := simpleDoubleQuotedEnd(rs, i+1)
-			if rd.careful {
-				var ok bool
-				if end, ok = rd.doubleQuotedEnd(rs, i+1); !ok {
-					rd.unreadable() // 閉じる位置を見つけられない（元の読み方へ戻すと、どちらも同じ所で読み違える）。判定の全体で止める。
-					end = simpleDoubleQuotedEnd(rs, i+1)
-				}
-			}
-			q := rs[i+1 : end]
-			unescaped := unescapeDouble(q)
-			cur.WriteString(unescaped)
-			quotedSubs = append(quotedSubs, rd.substitutions(string(q))...)
-			if unescaped != string(q) {
-				shellSubs = append(shellSubs, rd.substitutions(unescaped)...)
-			}
-			i = end
-		case '\\':
-			if i+1 < len(rs) {
-				i++
-				if rs[i] != '\n' {
-					inWord, wordQuoted = true, true
-					cur.WriteRune(rs[i])
-				}
-			}
-		case '#':
-			// 語の途中の `#`、と、`$(…)`・`$((…))`・`<(…)` を閉じた `)` の直後の `#`（語が続く）は文字。
-			if inWord || (i > 0 && substClosedAt == i-1) {
-				inWord = true
-				cur.WriteRune(r)
-				continue
-			}
-			for i+1 < len(rs) && rs[i+1] != '\n' {
-				i++
-			}
-		case ' ', '\t':
-			endWord()
-		case '<', '>':
-			if arith > 0 {
-				inWord = true
-				cur.WriteRune(r)
-				continue
-			}
-			i = redirect(i)
-		case '&':
-			if i+1 < len(rs) && rs[i+1] == '>' {
-				i = redirect(i)
-				continue
-			}
-			endCommand(false)
-		case '\n':
-			endCommand(false)
-			i = readBodies(i)
-		case '|':
-			if i+1 < len(rs) && rs[i+1] == '|' {
-				i++
-				endCommand(false)
-				continue
-			}
-			if i+1 < len(rs) && rs[i+1] == '&' {
-				i++
-			}
-			endCommand(true)
-		case '(':
-			if i+1 < len(rs) && rs[i+1] == '(' {
-				arith++
-				arithWord = append(arithWord, i > 0 && rs[i-1] == '$')
-				i++
-				endCommand(false)
-				continue
-			}
-			endCommand(false)
-			groups = append(groups, len(out))
-			groupSubst = append(groupSubst, i > 0 && rs[i-1] == '$')
-			groupWord = append(groupWord, i > 0 && strings.ContainsRune("$<>", rs[i-1]))
-		case ')':
-			if arith > 0 && i+1 < len(rs) && rs[i+1] == ')' {
-				arith--
-				i++
-				if n := len(arithWord); n > 0 {
-					if arithWord[n-1] {
-						substClosedAt = i
-					}
-					arithWord = arithWord[:n-1]
-				}
-				endCommand(false)
-				continue
-			}
-			endCommand(false)
-			if len(groups) > 0 {
-				start := groups[len(groups)-1]
-				groups = groups[:len(groups)-1]
-				if word := groupWord[len(groupWord)-1]; word {
-					substClosedAt = i
-				}
-				groupWord = groupWord[:len(groupWord)-1]
-				if subst := groupSubst[len(groupSubst)-1]; subst {
-					for k := start; k < len(out); k++ {
-						out[k].inCmdSubst = true
-					}
-				}
-				groupSubst = groupSubst[:len(groupSubst)-1]
-				// プロセス置換（`sh <(…)`）なら、中のコマンドに受けたコマンドを覚える。
-				if start > 0 && out[start-1].procSubst {
-					for k := start; k < len(out); k++ {
-						if out[k].inProcOf == 0 {
-							out[k].inProcOf = start
-						}
-					}
-				}
-				lastGroup = [2]int{start, len(out)}
-			}
-		case ';', '`':
-			endCommand(false)
-		default:
-			inWord = true
-			cur.WriteRune(r)
-		}
-	}
-	endCommand(false)
-	return out
 }
 
 // launcherValued は、あとに続くコマンドをそのまま実行する語（先頭から外す）と、そのオプションのうち値を別の語で取るもの。
@@ -1111,12 +1041,24 @@ func isAssignment(w string) bool {
 
 // nestedScript は `sh -c '…'`・`bash -lc '…'`・`bash --login -o pipefail -c '…'`・`eval …` のスクリプトの文字列。
 func nestedScript(words []string) (string, bool) {
+	i, ok := nestedScriptIndex(words)
+	if !ok {
+		return "", false
+	}
+	if path.Base(words[0]) == "eval" {
+		return strings.Join(words[1:], " "), true
+	}
+	return words[i], true
+}
+
+// nestedScriptIndex は、スクリプトの文字列の語の添字（eval なら 1。そこから後ろをつないだものがスクリプト）。
+func nestedScriptIndex(words []string) (int, bool) {
 	name := path.Base(words[0])
 	if name == "eval" {
-		return strings.Join(words[1:], " "), len(words) > 1
+		return 1, len(words) > 1
 	}
 	if !shells[name] {
-		return "", false
+		return 0, false
 	}
 	for i := 1; i < len(words); i++ {
 		w := words[i]
@@ -1124,18 +1066,18 @@ func nestedScript(words []string) (string, bool) {
 		case w == "-o" || w == "+o" || w == "-O" || w == "+O" || w == "--rcfile" || w == "--init-file":
 			i++
 		case w == "--":
-			return "", false
+			return 0, false
 		case strings.HasPrefix(w, "--"):
 		case strings.HasPrefix(w, "-") && len(w) > 1:
 			if strings.Contains(w, "c") && i+1 < len(words) {
-				return words[i+1], true
+				return i + 1, true
 			}
 		case strings.HasPrefix(w, "+") && len(w) > 1:
 		default:
-			return "", false
+			return 0, false
 		}
 	}
-	return "", false
+	return 0, false
 }
 
 // foldGlobalOptions は git・gh の、サブコマンドの前にある全体のオプションを外す。
