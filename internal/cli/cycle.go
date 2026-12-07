@@ -50,12 +50,9 @@ func runCycle(a Args) (any, error) {
 		trigger = v
 	}
 
-	side := core.CycleSideNone
-	if v, ok := a.Values["side"]; ok {
-		side = core.CycleSide(v)
-		if side != core.CycleSidePlan && side != core.CycleSideExec {
-			return nil, NewError(CodeUsageError, "--side は plan か exec")
-		}
+	side, err := sideFlag(a)
+	if err != nil {
+		return nil, err
 	}
 
 	if a.Bools["detach"] {
@@ -570,4 +567,17 @@ func runCycleDetach(ctx context.Context, a Args, trigger string, side core.Cycle
 	c := view.FromCycleStartReason(reason)
 	c.Side = string(side)
 	return textOutput{json: view.WithCycle{Body: struct{}{}, Cycle: c}, text: cycleStartText(c)}, nil
+}
+
+// sideFlag は --side の値を読む（省略は core.CycleSideNone。plan と exec 以外は usage_error）。
+func sideFlag(a Args) (core.CycleSide, error) {
+	v, ok := a.Values["side"]
+	if !ok {
+		return core.CycleSideNone, nil
+	}
+	side := core.CycleSide(v)
+	if side != core.CycleSidePlan && side != core.CycleSideExec {
+		return core.CycleSideNone, NewError(CodeUsageError, "--side は plan か exec")
+	}
+	return side, nil
 }

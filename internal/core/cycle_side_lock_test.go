@@ -203,7 +203,7 @@ func TestCycleStatusAndStop_SeeTheSideLocks(t *testing.T) {
 	if st.State != CycleStateRunning || !st.LockHeld || st.Running == nil {
 		t.Fatalf("status = %+v, want running", st)
 	}
-	res, err := s.RequestCycleStop(ctx)
+	res, err := s.RequestCycleStop(ctx, CycleSideNone)
 	if err != nil {
 		t.Fatal(err)
 	}

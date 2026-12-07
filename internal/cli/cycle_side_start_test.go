@@ -34,7 +34,7 @@ func holdSideRun(t *testing.T, ws string, side core.CycleSide) {
 }
 
 // AC-fdff2908・b65f10cc・8d4b7253 以外の操作の側: 成立した操作の後は、その側だけを 1 回始める。
-// AC-cf9d3bfb・5a8069e4・0daf5518・96f0f2a9・19912a0a。
+// AC-cf9d3bfb・b2b46eed・c08a9210・0daf5518・96f0f2a9・19912a0a。
 func TestStartsCycle_OnlyTheSideOfTheOperatedChallenge(t *testing.T) {
 	parallelTools(t, false)
 	relayed := []string{"--relayed", "--session", "s", "--quote", "q"}
@@ -304,7 +304,7 @@ func TestCycle_OneSideFailingWaitsForTheOtherAndExitsNonZero(t *testing.T) {
 	}
 }
 
-// AC-55abe070・344f98dd: 走らせる側が 1 つなら、回すのはその側だけで、トップもその側。走っている側は始めず、
+// AC-55abe070・344f98dd・7a7021a7: 走らせる側が 1 つなら、回すのはその側だけで、トップもその側。走っている側は始めず、
 // sides に already_running の要素（phases を持たない）として入れる。進むものの数えが 0 でも、排他が生きていれば走っている側。
 func TestCycle_SingleRunnableSide(t *testing.T) {
 	parallelTools(t, false)
