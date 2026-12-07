@@ -96,7 +96,7 @@ test("目標と優先度: 「目標を足す」で足すと一覧に出る。キ
   await expect(items.nth(2)).toContainText("2027-06-30");
 });
 
-test("目標と優先度: 「編集」で文と期限を直して保存でき、「削除」で一覧から外れる", async ({
+test("目標と優先度: 「編集」で文と期限を直して保存でき、「取り下げ」で理由の欄を開き「取り下げる」で一覧から外れる", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/goals");
@@ -119,7 +119,15 @@ test("目標と優先度: 「編集」で文と期限を直して保存でき、
     .nth(1)
     .getByRole("button", { name: /を編集$/ })
     .click();
-  await page.getByRole("button", { name: "削除" }).click();
+  await page.getByRole("button", { name: "取り下げ", exact: true }).click();
+  // 理由の欄が開くだけで、確定するまで取り下げない
+  await expect(page.getByTestId("goals-withdraw")).toBeVisible();
+  await expect(items).toHaveCount(2);
+  await page
+    .getByTestId("goals-withdraw")
+    .getByRole("textbox")
+    .fill("方針が変わったため");
+  await page.getByRole("button", { name: "取り下げる", exact: true }).click();
   await expect(page.getByTestId("goals-form")).toHaveCount(0);
   await expect(items).toHaveCount(1);
   await expect(page.getByText("週次の振り返りを定着させる")).toHaveCount(0);
