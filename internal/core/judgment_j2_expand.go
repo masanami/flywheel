@@ -661,8 +661,8 @@ func (s *Store) runJ2ExpandOnce(ctx context.Context, in J2AutoInput, jc *Judgmen
 	}
 	maxBudget := in.AgentDecl.JudgmentBudgetFor(JudgmentJ2)
 	if err := s.checkCycleBudget(ctx, in.CycleID, maxBudget); err != nil {
-		if errors.Is(err, ErrBudgetExceeded) {
-			return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedCycleBudget}, nil
+		if reason, ok := cycleRefusal(err); ok {
+			return nil, &NotStarted{ChallengeID: ch.ID, Reason: reason}, nil
 		}
 		return nil, nil, err
 	}

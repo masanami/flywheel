@@ -699,7 +699,7 @@ func (s *Store) runExistingContractCommandWith(ctx context.Context, client Contr
 	if row.Kind == contractRunKindSpec {
 		bucket = budgetBucketSpec
 	}
-	runIDInt, err := s.beginContractRunMarked(ctx, row.ChallengeID, cycleID, planVersion, sessionID, row.MaxBudget, false, row.TaskID, releaseOp, row.Kind == contractRunKindReflect, bucket)
+	runIDInt, err := s.beginContractRunMarked(ctx, row.ChallengeID, cycleID, planVersion, sessionID, row.MaxBudget, false, row.TaskID, releaseOp, row.Kind == contractRunKindReflect, bucket, 0)
 	if err != nil {
 		return nil, err
 	}

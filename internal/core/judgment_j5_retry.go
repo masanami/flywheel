@@ -41,7 +41,7 @@ func (s *Store) runJ5Correctable(ctx context.Context, in J5AutoInput, jc *Judgme
 		return s.finishJ5Format(ctx, res, problem, mismatch)
 	}
 	if err := s.checkCycleBudget(ctx, in.CycleID, remaining); err != nil {
-		if !errors.Is(err, ErrBudgetExceeded) {
+		if _, refused := cycleRefusal(err); !refused {
 			return nil, nil, err
 		}
 		return s.finishJ5Format(ctx, res, problem, mismatch)
@@ -61,7 +61,7 @@ func (s *Store) runJ5Correctable(ctx context.Context, in J5AutoInput, jc *Judgme
 		Content: fmt.Sprintf("前回の検証結果 %s は形式を満たさなかった。%s。同じ証拠と判定基準で構造化出力を返し直す。確認していない実物を作らない。証拠が不足し判断できなければ uncertain と具体的な問いを返す。", res.RunID, problem),
 	})
 	next, ns, err := launch(runIn)
-	if ns != nil || errors.Is(err, ErrBudgetExceeded) || errors.Is(err, ErrRunInProgress) {
+	if _, refused := cycleRefusal(err); ns != nil || refused || errors.Is(err, ErrRunInProgress) {
 		return res, nil, nil // first run (failed) is already recorded
 	}
 	if err != nil || next == nil {

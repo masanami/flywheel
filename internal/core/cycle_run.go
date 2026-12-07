@@ -413,7 +413,8 @@ func (s *Store) runCyclePhases(ctx context.Context, in CycleRunInput, cycleID st
 	// 達したときだけ呼び、J8 の連続失敗が上限に達していれば呼ばない）。
 	if cycleScopeRestricted(ctx) {
 		phases = append(phases, CyclePhaseResult{Phase: CyclePhaseImprove, Skipped: true})
-		return phases, reason, nil
+		reason, err = s.haltedEndReason(ctx, cycleID, reason)
+		return phases, reason, err
 	}
 	j8, err := s.ImproveJ8(ctx, ImproveJ8Input{
 		AgentDecl: in.AgentDecl,
@@ -428,7 +429,8 @@ func (s *Store) runCyclePhases(ctx context.Context, in CycleRunInput, cycleID st
 	}
 	phases = append(phases, CyclePhaseResult{Phase: CyclePhaseImprove, ImproveItems: j8.ImproveItems(), NotStarted: j8.NotStarted})
 
-	return phases, reason, nil
+	reason, err = s.haltedEndReason(ctx, cycleID, reason)
+	return phases, reason, err
 }
 
 // runAdvancePhases は周の側の進める段（advancePhaseOrderFor）を、順に 1 回ずつ通す（1 つの回り）。executed には、

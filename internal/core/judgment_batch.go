@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"errors"
 	"sync/atomic"
 )
 
@@ -175,7 +174,7 @@ func (c *JudgmentCycle) RateLimited() bool { return c.rateLimited.Load() }
 // 返す。c に周の ID があれば、呼び出しごとに in.CycleID へその ID を差し込み
 // （呼び出し元が個別に渡す必要は無い）、s.RunJudgment が
 // ErrBudgetExceeded を返したら、周を止めずに理由 cycle_budget の NotStarted
-// へ翻訳する（§予算ガード「周の上限で起動しなかった…周は、LLM を呼ばない
+// へ翻訳する（もう片方の側の利用上限の印で起動しないときは理由 rate_limited）（§予算ガード「周の上限で起動しなかった…周は、LLM を呼ばない
 // 処理…を続ける」＝この周の次の課題の評価は独立に行う）。
 // 返り値は run の結果と NotStarted のどちらか一方だけが非 nil（エラー時は両方 nil）。
 func (c *JudgmentCycle) RunJudgment(ctx context.Context, s *Store, in RunJudgmentInput) (*RunJudgmentResult, *NotStarted, error) {
@@ -188,8 +187,8 @@ func (c *JudgmentCycle) RunJudgment(ctx context.Context, s *Store, in RunJudgmen
 	}
 	res, err := s.RunJudgment(ctx, in)
 	if err != nil {
-		if errors.Is(err, ErrBudgetExceeded) {
-			return nil, &NotStarted{ChallengeID: in.ChallengeID, Reason: NotStartedCycleBudget}, nil
+		if reason, ok := cycleRefusal(err); ok {
+			return nil, &NotStarted{ChallengeID: in.ChallengeID, Reason: reason}, nil
 		}
 		return nil, nil, err
 	}

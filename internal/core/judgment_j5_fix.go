@@ -587,8 +587,8 @@ func (s *Store) verifyFixTarget(ctx context.Context, in J5AutoInput, jc *Judgmen
 
 	j5Budget := in.AgentDecl.JudgmentBudgetFor(JudgmentJ5)
 	if err := s.checkCycleBudget(ctx, in.CycleID, j5Budget); err != nil {
-		if jc != nil && errors.Is(err, ErrBudgetExceeded) {
-			return nil, &NotStarted{ChallengeID: chID, Reason: NotStartedCycleBudget}, nil
+		if reason, ok := cycleRefusal(err); ok && jc != nil {
+			return nil, &NotStarted{ChallengeID: chID, Reason: reason}, nil
 		}
 		return nil, nil, err
 	}
