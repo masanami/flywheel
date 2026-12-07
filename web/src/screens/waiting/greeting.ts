@@ -1,3 +1,5 @@
+import { NOTICES_LIMIT } from "../../useNotices.ts";
+
 // 前に画面を開いてからの経過で変わる挨拶の見出しと、その間の要約の規則（時計は呼び出し側が渡す）。
 
 export const GREETING_MIN_MS = 60 * 60 * 1000;
@@ -62,9 +64,6 @@ export function writeStamp(agent: string, stamp: OpenedStamp): void {
   }
 }
 
-// 知らせの API は新しい順に直近この件数までしか返さない（正本は internal/core/notices.go の noticeLimit）。
-export const NOTICES_CAP = 20;
-
 // 期間内の main マージの数。返された件数が上限で、いちばん古い知らせも期間内なら、期間の途中で切れている。
 export function mergedSummary(
   notices: readonly { kind: string; at: string }[],
@@ -75,6 +74,6 @@ export function mergedSummary(
     (n) => n.kind === "released" && time(n) > sinceMs,
   ).length;
   const truncated =
-    notices.length >= NOTICES_CAP && notices.every((n) => time(n) > sinceMs);
+    notices.length >= NOTICES_LIMIT && notices.every((n) => time(n) > sinceMs);
   return { count, atLeast: truncated };
 }

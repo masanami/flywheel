@@ -2,7 +2,12 @@ import { api } from "../api/client.ts";
 import { isNotAwaitingError } from "../api/error.ts";
 import type { ApprovalSummary, ReleaseOnlyStart } from "../api/types.gen.ts";
 import { useChat } from "../chat/context.ts";
-import { BUTTON_LABELS, LOADING_TEXT } from "../labels.ts";
+import {
+  BUDGET_UNSET_TEXT,
+  BUTTON_LABELS,
+  LOADING_TEXT,
+  PROPOSAL_ACTION,
+} from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
 import { hrefOf } from "../shell/route.ts";
@@ -20,13 +25,11 @@ import {
   usePlanUpdated,
 } from "./usePlanApprove.ts";
 
-export const PROPOSAL_ADOPT_TEXT = "採用";
 export const PLAN_REJECT_REASON_LABEL = "却下の理由";
 export const PROPOSAL_PASS_TEXT = "見送り";
 export const PASS_REASON_LABEL = "見送りの理由（任意）";
 export const PANEL_NOT_AWAITING_TEXT =
   "この課題は、計画の承認待ちではありません。";
-const BUDGET_UNSET = "未設定";
 
 // 計画の承認・却下・提案の採用と見送りの部品。「あなた待ち」の行と課題の詳細の頭で同じものを使う。
 // 要約の API の版を見せた中身と一緒に承認の口へ送る（計画の承認の画面と同じ照合）。提案の行では同じ操作を「採用」の語で出す。
@@ -173,7 +176,7 @@ function PanelBody({
           費用の上限{" "}
           {plan.budget_limit_usd !== null
             ? `${usd(plan.budget_limit_usd)} USD`
-            : BUDGET_UNSET}
+            : BUDGET_UNSET_TEXT}
         </p>
       ) : null}
       {plan && plan.topics.length > 0 ? (
@@ -199,7 +202,7 @@ function PanelBody({
           disabled={busy}
           onClick={() => void approve()}
         >
-          {proposal ? PROPOSAL_ADOPT_TEXT : BUTTON_LABELS.plan.approve}
+          {proposal ? PROPOSAL_ACTION : BUTTON_LABELS.plan.approve}
         </button>{" "}
         {questionCount > 0 ? (
           <button

@@ -1,14 +1,19 @@
-import { useCallback, useEffect, useState } from "react";
-import { api } from "../../api/client.ts";
+import { useState } from "react";
 import type { Question, ReleaseOnlyStart } from "../../api/types.gen.ts";
 import {
   ApprovedNote,
   type ApprovedResult,
   CompletionApproval,
 } from "../../approve-completion/CompletionApproval.tsx";
-import { CLOSE_LABEL, OPEN_LABEL } from "../../approve-completion/words.ts";
 import { useChat } from "../../chat/context.ts";
-import { LOADING_TEXT } from "../../labels.ts";
+import {
+  BUTTON_LABELS,
+  CLOSE_LABEL,
+  LOADING_TEXT,
+  OPEN_LABEL,
+  PROPOSAL_ACTION,
+} from "../../labels.ts";
+import { useFreshQuestions } from "../../live/useFreshQuestions.ts";
 import type { LiveState } from "../../live/useLive.ts";
 import { AnswerHolds } from "../../parts/HoldAnswer.tsx";
 import { PlanApprovalPanel } from "../../parts/PlanApprovalPanel.tsx";
@@ -24,12 +29,9 @@ import {
   AI_READ_ERROR,
   AI_TITLE,
   CATEGORY_LABELS,
-  CLOSE_ACTION,
   DISPLAY_KINDS,
-  OPEN_ACTION,
   OTHER_LABELS,
   PARENT_REASON,
-  PROPOSAL_ACTION,
   SLOT_ACTION,
   SUPERVISOR_REASON,
   WAITING_READ_ERROR,
@@ -52,7 +54,7 @@ function WaitingItem({
   questions,
   onQuestionsChanged,
   onDone,
-  onApproved,
+  onResult,
 }: {
   row: WaitingRow;
   live: LiveState;
@@ -60,7 +62,7 @@ function WaitingItem({
   questions: readonly Question[];
   onQuestionsChanged: () => void;
   onDone: (d: Done | null) => void;
-  onApproved: (title: string, result: ApprovedResult) => void;
+  onResult: (title: string, result: ApprovedResult) => void;
 }) {
   const chat = useChat();
   // 完了確認の行は、開いたときだけ本文と承認の操作を出す（承認の要約は GitHub を読むので、一覧を出すときには読まない）。
@@ -104,7 +106,7 @@ function WaitingItem({
               aria-expanded={open}
               onClick={() => setOpen((o) => !o)}
             >
-              {open ? CLOSE_ACTION : OPEN_ACTION}
+              {open ? CLOSE_LABEL : OPEN_LABEL}
             </button>
           </>
         ) : (
@@ -122,7 +124,7 @@ function WaitingItem({
                 aria-expanded={open}
                 onClick={() => setOpen((o) => !o)}
               >
-                {open ? CLOSE_ACTION : OPEN_ACTION}
+                {open ? CLOSE_LABEL : OPEN_LABEL}
               </button>
             ) : null}
             {row.kind === "slot" ? (
@@ -145,7 +147,7 @@ function WaitingItem({
                     live={live}
                     agentName={agentName}
                     id={row.challengeId}
-                    onApproved={(r) => onApproved(row.title, r)}
+                    onResult={(r) => onResult(row.title, r)}
                   />
                 ) : null}
               </>
@@ -185,7 +187,7 @@ function WaitingItem({
             }
             onApproved={(title, cycle, releaseOnly) =>
               onDone({
-                text: `「${title}」を${category === "proposal" ? PROPOSAL_ACTION : "承認"}しました。`,
+                text: `「${title}」を${category === "proposal" ? PROPOSAL_ACTION : BUTTON_LABELS.plan.approve}しました。`,
                 cycle,
                 releaseOnly,
               })
@@ -208,21 +210,10 @@ export function WaitingScreen({
     { title: string; result: ApprovedResult }[]
   >([]);
   const waiting = fleetWaiting(live, agentName);
-  // 問いは全体の値を使う。答えた後だけ 1 回読み直し、全体の値が次に変わるまで使う（残りの問いは行に出し続ける）。
-  const [fresh, setFresh] = useState<readonly Question[] | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 全体の値が変わったら、読み直した値は捨てる
-  useEffect(() => setFresh(null), [live.questions]);
-  const reloadQuestions = useCallback(() => {
-    api.questions().then(
-      (r) => setFresh(r.questions),
-      () => {},
-    );
-  }, []);
+  const { questions, reload: reloadQuestions } = useFreshQuestions(live);
   // 通った承認・回答は、行が消えた後も画面に残す。次の操作を始めたら消す。
   const [done, setDone] = useState<Done | null>(null);
-  const allQuestions = (fresh ?? live.questions?.questions ?? []).filter(
-    (q) => q.workspace === agentName,
-  );
+  const allQuestions = questions.filter((q) => q.workspace === agentName);
   const data = live.data[agentName];
   const titles = new Map(
     data?.challenges?.challenges.map((c) => [c.id, c.title]),
@@ -242,13 +233,6 @@ export function WaitingScreen({
   const sorted = DISPLAY_KINDS.flatMap((kind) =>
     rows.filter((row) => row.kind === kind),
   );
-  // 行の鍵は種類ごとの鍵と、同じ鍵の何番目か（行が消えても下の行の開閉を作り直さない）。
-  const occurrences = new Map<string, number>();
-  const keyOf = (row: WaitingRow) => {
-    const n = occurrences.get(row.key) ?? 0;
-    occurrences.set(row.key, n + 1);
-    return `${row.key}#${n}`;
-  };
   const seen = new Set(rows.map((row) => row.challengeId));
   // スロット行の課題 ID は横断 API に無い。カードが返した直近の run との結びを使う。
   const slots = new Set(
@@ -318,14 +302,14 @@ export function WaitingScreen({
             <ul className="waiting-list" data-testid="waiting-rows">
               {sorted.map((row) => (
                 <WaitingItem
-                  key={keyOf(row)}
+                  key={row.key}
                   row={row}
                   live={live}
                   agentName={agentName}
                   questions={allQuestions}
                   onQuestionsChanged={reloadQuestions}
                   onDone={setDone}
-                  onApproved={(t, r) =>
+                  onResult={(t, r) =>
                     setApprovedList((l) => [...l, { title: t, result: r }])
                   }
                 />

@@ -8,6 +8,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../../App.tsx";
+import type { StatusNeedsHuman } from "../../api/types.gen.ts";
+import { buildWaitingRows } from "../../shell/waitingRows.ts";
 import {
   FakeEventSource,
   emptyStatus,
@@ -735,6 +737,22 @@ it("#1574: 却下の版が変わっていたら記録せずに知らせ、理由
       ),
     ).toEqual({ version: 6, reason: "理由" }),
   );
+});
+
+it("#1635: 同じ課題の予算の行は、タスクごとに別の鍵を持つ（並びの番号を使わない）", () => {
+  const rows = buildWaitingRows(
+    { name: "alpha" },
+    {
+      ...emptyStatus.needs_human,
+      budget_exhausted: [
+        { challenge_id: "C-4", task_id: "T-1" },
+        { challenge_id: "C-4", task_id: "T-2" },
+      ],
+    } as unknown as StatusNeedsHuman,
+    [],
+    (id) => id,
+  );
+  expect(rows.map((r) => r.key)).toEqual(["budget:C-4:T-1", "budget:C-4:T-2"]);
 });
 
 it("#1575: 提案の行の「見送り」は理由なしで押せ、版と理由を送る。版が変わっていたら知らせて読み直した版で押し直せる。計画の承認の行には出ない", async () => {

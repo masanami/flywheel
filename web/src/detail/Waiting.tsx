@@ -9,7 +9,13 @@ import {
   type ApprovedResult,
   CompletionApproval,
 } from "../approve-completion/CompletionApproval.tsx";
-import { HOLD_KIND_PARENT_DIRECT, PARENT_DIRECT_HOLD_NOTE } from "../labels.ts";
+import {
+  BUTTON_LABELS,
+  CLOSE_LABEL,
+  HOLD_KIND_PARENT_DIRECT,
+  PARENT_DIRECT_HOLD_NOTE,
+  PROPOSAL_ACTION,
+} from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
 import { ApprovalGuide } from "../parts/ApprovalGuide.tsx";
@@ -24,7 +30,7 @@ import {
 import { PlanApprovalPanel } from "../parts/PlanApprovalPanel.tsx";
 import { SpecDocument } from "../parts/SpecDocument.tsx";
 import { WAITING_HEADING } from "../screens/challenge/words.ts";
-import { PROPOSAL_ACTION, isProposal } from "../screens/waiting/words.ts";
+import { categoryOf } from "../screens/waiting/words.ts";
 import { CycleStartLine } from "../shell/CycleStartLine.tsx";
 import { ReleaseOnlyLine } from "../shell/ReleaseOnlyLine.tsx";
 import { hrefOf } from "../shell/route.ts";
@@ -70,7 +76,7 @@ function OpenPlanPanel({
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
-        {open ? "閉じる" : "計画を開いて確かめる"}
+        {open ? CLOSE_LABEL : "計画を開いて確かめる"}
       </button>
       {open ? (
         <PlanApprovalPanel
@@ -133,7 +139,8 @@ export function Waiting({
   const entry = live.needsHuman?.workspaces
     .find((w) => w.name === agentName)
     ?.needs_human.challenges.find((c) => c.id === id);
-  const proposal = isProposal("plan_approval", entry?.source);
+  const proposal =
+    categoryOf({ kind: "plan_approval", source: entry?.source }) === "proposal";
   // 提案かどうかが分からない間は、却下を出さない。
   const rejectable = entry !== undefined && !proposal;
   // 却下した結果は、却下の後に計画の承認の項目が外れても残す。
@@ -227,7 +234,8 @@ export function Waiting({
                 {approvedPlan ? (
                   <output data-testid="detail-plan-approved">
                     「{approvedPlan.title}」を
-                    {proposal ? PROPOSAL_ACTION : "承認"}しました。
+                    {proposal ? PROPOSAL_ACTION : BUTTON_LABELS.plan.approve}
+                    しました。
                     <CycleStartLine reason={approvedPlan.cycle} />
                     <ReleaseOnlyLine release={approvedPlan.releaseOnly} />
                   </output>
@@ -251,7 +259,9 @@ export function Waiting({
                   live={live}
                   agentName={agentName}
                   id={id}
-                  onApproved={setApproved}
+                  show={show}
+                  onReload={reload}
+                  onResult={setApproved}
                 />
               </>
             ) : null}
