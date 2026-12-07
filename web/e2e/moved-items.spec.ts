@@ -58,7 +58,7 @@ test("#1582: 古い完了の承認の URL から開いた課題の詳細に、�
     "競合はありません",
   );
   await expect(part.getByTestId("release-merge-in").first()).toContainText(
-    "後から入ったコミット 1 件",
+    "検証の後にコミットが 1 件足されました",
   );
   await expect(part.getByTestId("conflict-fixes")).toContainText(
     "billing/total.go",
