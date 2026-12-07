@@ -163,6 +163,8 @@ export interface ApprovalApi {
     id: string,
     version: number,
     releaseHeads?: Record<string, string | null>,
+    // 真なら main マージを承認せず、完了だけを承認する（「完了だけ承認」）。完了確認待ち以外では拒まれる。
+    holdRelease?: boolean,
   ): Promise<ApproveResponse>;
   // 計画の却下・完了の差し戻し。理由は必須。版が変わっていれば conflict で、何も記録しない。
   reject(
@@ -309,12 +311,14 @@ const approvalApi: ApprovalApi = {
     get<ApprovalSummaryResponse>(
       `${ws(name)}/challenges/${encodeURIComponent(id)}/approval`,
     ),
-  approve: (name, id, version, releaseHeads) =>
+  approve: (name, id, version, releaseHeads, holdRelease) =>
     post<ApproveResponse>(
       `${ws(name)}/challenges/${encodeURIComponent(id)}/approve`,
-      releaseHeads === undefined
-        ? { version }
-        : { version, release_heads: releaseHeads },
+      {
+        version,
+        ...(releaseHeads === undefined ? {} : { release_heads: releaseHeads }),
+        ...(holdRelease === true ? { hold_release: true } : {}),
+      },
     ),
   reject: (name, id, version, reason) =>
     post<RejectResponse>(
@@ -425,7 +429,7 @@ export const api: ApiClient = {
   settings: (n) => impl.settings(n),
   priorities: (n) => impl.priorities(n),
   approvalSummary: (n, id) => impl.approvalSummary(n, id),
-  approve: (n, id, v, h) => impl.approve(n, id, v, h),
+  approve: (n, id, v, h, hold) => impl.approve(n, id, v, h, hold),
   reject: (n, id, v, r) => impl.reject(n, id, v, r),
   pass: (n, id, v, r) => impl.pass(n, id, v, r),
   startCycle: (n) => impl.startCycle(n),

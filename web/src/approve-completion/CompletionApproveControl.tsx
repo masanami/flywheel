@@ -5,12 +5,14 @@ import type { ApprovalSummary, ReleaseOnlyStart } from "../api/types.gen.ts";
 import { COMPLETION_BUTTON_NOTE } from "../guidance.ts";
 import { BUTTON_LABELS, RELOAD_TEXT } from "../labels.ts";
 import { RejectControl } from "../parts/RejectControl.tsx";
+import { HOLD_BUTTON_NOTE } from "./words.ts";
 
 export const COMPLETION_CONFLICT_TEXT =
   "承認の対象が更新されていました。最新の要約を読み直しました。内容を確かめて、もう一度ボタンを押してください。";
 export const COMPLETION_UPDATED_TEXT =
   "承認の対象が更新されました。内容を確かめてから承認してください。";
 export const APPROVE_BUTTON_TEXT = BUTTON_LABELS.completion.approve;
+export const HOLD_APPROVE_BUTTON_TEXT = BUTTON_LABELS.completion.approveHold;
 export const COMPLETION_REJECT_REASON_LABEL = "差し戻しの理由";
 
 // 完了確認の承認・差し戻しの操作（ボタン・版の食い違いの知らせ）。あなた待ちの行と課題の詳細の頭が同じ部品を使う。
@@ -28,7 +30,12 @@ export function CompletionApproveControl({
   agentName: string;
   id: string;
   reload: () => void;
-  onApproved: (cycle: string, releaseOnly?: ReleaseOnlyStart | null) => void;
+  // held は「完了だけ承認」（main マージを保留した）で通ったとき真。
+  onApproved: (
+    cycle: string,
+    releaseOnly?: ReleaseOnlyStart | null,
+    held?: boolean,
+  ) => void;
   // runningReleases は止められなかった main マージ。
   onRejected: (cycle: string, runningReleases: string[]) => void;
   // 押した結果が「終わりの状態」（承認待ちでない）だったとき。
@@ -97,6 +104,22 @@ export function CompletionApproveControl({
       const res = await api.approve(agentName, id, approval.version, heads);
       onApproved(res.cycle?.reason ?? "unavailable", res.cycle?.release_only);
     });
+  // main マージを承認せず、完了だけを承認する。release の head は添えない（release を承認しないので照合が要らない）。
+  const approveHold = () =>
+    send(async () => {
+      const res = await api.approve(
+        agentName,
+        id,
+        approval.version,
+        undefined,
+        true,
+      );
+      onApproved(
+        res.cycle?.reason ?? "unavailable",
+        res.cycle?.release_only,
+        true,
+      );
+    });
   const reject = (reason: string) =>
     send(async () => {
       const res = await api.reject(agentName, id, approval.version, reason);
@@ -114,8 +137,18 @@ export function CompletionApproveControl({
         >
           {APPROVE_BUTTON_TEXT}
         </button>
+        <button
+          type="button"
+          className="approval-control-secondary"
+          data-testid="completion-approve-hold"
+          disabled={busy}
+          onClick={() => void approveHold()}
+        >
+          {HOLD_APPROVE_BUTTON_TEXT}
+        </button>
       </div>
       <p data-testid="completion-button-note">{COMPLETION_BUTTON_NOTE}</p>
+      <p data-testid="completion-hold-note">{HOLD_BUTTON_NOTE}</p>
       <RejectControl
         label={BUTTON_LABELS.completion.reject}
         reasonLabel={COMPLETION_REJECT_REASON_LABEL}

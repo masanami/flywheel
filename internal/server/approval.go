@@ -66,10 +66,12 @@ func approvalSummaryHandler(fleet *Fleet, heads func() core.UpstreamCheckSource)
 type approveBody struct {
 	version      int
 	releaseHeads map[string]*string
+	// holdRelease は main マージを承認せずに完了だけを承認する印（T14。CLI の approve --hold-release と同じ）。
+	holdRelease bool
 }
 
-// decodeApproveBody は本文が {"version": <整数>, "release_heads": {<OP-ID>: <head か null>}}（release_heads は省略可）
-// だけであることを厳密に検査する。
+// decodeApproveBody は本文が {"version": <整数>, "release_heads": {<OP-ID>: <head か null>}, "hold_release": <真偽>}
+// （release_heads・hold_release は省略可）だけであることを厳密に検査する。
 func decodeApproveBody(r *http.Request) (approveBody, bool) {
 	data, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, maxApproveBody))
 	if err != nil {
@@ -80,6 +82,7 @@ func decodeApproveBody(r *http.Request) (approveBody, bool) {
 	var body struct {
 		Version      *int               `json:"version"`
 		ReleaseHeads map[string]*string `json:"release_heads"`
+		HoldRelease  bool               `json:"hold_release"`
 	}
 	if err := dec.Decode(&body); err != nil || body.Version == nil {
 		return approveBody{}, false
@@ -87,7 +90,7 @@ func decodeApproveBody(r *http.Request) (approveBody, bool) {
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) { // 本文の後ろに続きがある
 		return approveBody{}, false
 	}
-	return approveBody{version: *body.Version, releaseHeads: body.ReleaseHeads}, true
+	return approveBody{version: *body.Version, releaseHeads: body.ReleaseHeads, holdRelease: body.HoldRelease}, true
 }
 
 // approveHandler は POST …/challenges/{id}/approve。計画の承認待ちなら計画の承認、完了確認待ちなら
@@ -101,7 +104,7 @@ func approveHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig, start Cy
 		}
 		body, ok := decodeApproveBody(r)
 		if !ok {
-			writeError(w, http.StatusBadRequest, CodeValidationFailed, `本文は {"version": <整数>, "release_heads": {<OP-ID>: <head か null>}} だけを受け付ける`)
+			writeError(w, http.StatusBadRequest, CodeValidationFailed, `本文は {"version": <整数>, "release_heads": {<OP-ID>: <head か null>}, "hold_release": <真偽>} だけを受け付ける`)
 			return
 		}
 		version := body.version
@@ -134,8 +137,17 @@ func approveHandler(fleet *Fleet, checks *checkCache, cfg eventsConfig, start Cy
 			writeLookupOrCoreError(w, err)
 			return
 		}
+		// main マージを保留して完了だけを承認する印は、完了確認待ちにだけ付けられる。release は承認しないので、
+		// ① の head との照合も要らない。
+		if body.holdRelease {
+			if pre.Kind != core.ApprovalKindCompletion {
+				writeError(w, http.StatusBadRequest, CodeValidationFailed, "hold_release は完了確認待ちの課題にだけ付けられる")
+				return
+			}
+			rel.hold = true
+		}
 		// ① で人が見た head と押した時点の head が食い違えば、承認せずに 409 で拒む（画面は ① を取り直す）。
-		if pre.Kind == core.ApprovalKindCompletion && !releaseHeadsMatch(rel.decisions, body.releaseHeads) {
+		if pre.Kind == core.ApprovalKindCompletion && !body.holdRelease && !releaseHeadsMatch(rel.decisions, body.releaseHeads) {
 			writeError(w, http.StatusConflict, CodeConflict, "main マージの PR の head が要約を読んだ後に変わりました。要約を読み直してください")
 			return
 		}

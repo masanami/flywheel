@@ -25,7 +25,12 @@ import {
   installFakes,
 } from "../testing/fakes.ts";
 import { COMPLETION_CONFLICT_TEXT } from "./CompletionApproveControl.tsx";
-import { HEAD_UNREADABLE_TEXT, NOT_AWAITING_COMPLETION_TEXT } from "./words.ts";
+import {
+  COMPLETION_HELD_NOTE,
+  HEAD_UNREADABLE_TEXT,
+  HOLD_BUTTON_NOTE,
+  NOT_AWAITING_COMPLETION_TEXT,
+} from "./words.ts";
 
 beforeEach(() => {
   const m = document.createElement("meta");
@@ -1446,4 +1451,53 @@ it("#1635: 課題の詳細の頭の完了確認は、課題の詳細をもう一
   // 変化の合図で読み直す回数は同じ。完了確認の部品が課題の詳細を読めば、SHOW が APPROVAL より多くなる。
   expect(reads(APPROVAL)).toBeGreaterThan(0);
   expect(reads(SHOW)).toBe(reads(APPROVAL));
+});
+
+it("#1654: 「承認」の横に控えめな「完了だけ承認」が出て、押すと hold_release だけを添えて POST し、main マージが保留のままの旨が出る", async () => {
+  const { requests, body } = await openBody(
+    { challenge: { version: 7 } },
+    {
+      version: 7,
+      releases: [release("O-1", "https://github.com/o/r/pull/412", "abc")],
+    },
+    {},
+    {
+      [APPROVE]: () =>
+        json(200, { cycle: { reason: "started", started: true } }),
+    },
+  );
+  expect(within(body).getByRole("button", { name: "承認" })).toBeTruthy();
+  expect(within(body).getByTestId("completion-hold-note").textContent).toBe(
+    HOLD_BUTTON_NOTE,
+  );
+  fireEvent.click(within(body).getByRole("button", { name: "完了だけ承認" }));
+  const out = await screen.findByRole("status");
+  expect(out.textContent).toContain(COMPLETION_HELD_NOTE);
+  expect(out.textContent).not.toContain(COMPLETION_APPROVED_NOTE);
+  const posts = requests.filter((r) => r.method === "POST");
+  expect(posts).toHaveLength(1);
+  expect(posts[0]?.body).toBe('{"version":7,"hold_release":true}');
+});
+
+it("#1654: 課題の詳細の頭にも 2 つのボタンが出て、「承認」は従来どおり hold_release を送らない", async () => {
+  const { requests } = setup(
+    { challenge: { version: 7 } },
+    {
+      [APPROVAL]: summary({ version: 7 }),
+      [APPROVE]: () =>
+        json(200, { cycle: { reason: "started", started: true } }),
+    },
+  );
+  window.location.hash = "#/a/alpha/challenges/C-1";
+  render(<App />);
+  act(() => FakeEventSource.latest.open());
+  const d = await screen.findByTestId("challenge-detail");
+  expect(
+    await within(d).findByRole("button", { name: "完了だけ承認" }),
+  ).toBeTruthy();
+  fireEvent.click(within(d).getByRole("button", { name: "承認" }));
+  await screen.findByRole("status");
+  const posts = requests.filter((r) => r.method === "POST");
+  expect(posts).toHaveLength(1);
+  expect(posts[0]?.body).toBe('{"version":7,"release_heads":{}}');
 });

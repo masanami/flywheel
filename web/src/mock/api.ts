@@ -535,7 +535,13 @@ export function createMockApi(
       return { started: true };
     },
     // ② 版が違えば conflict。通れば状態を進める（ブラウザ内だけの偽の書き込み）。
-    async approve(name, id, version): Promise<ApproveResponse> {
+    async approve(
+      name,
+      id,
+      version,
+      _heads,
+      holdRelease,
+    ): Promise<ApproveResponse> {
       await wait();
       const m = itemOf(name, id);
       if (m.c.version !== version)
@@ -543,6 +549,12 @@ export function createMockApi(
       const completion = m.c.status === "awaiting_completion_approval";
       if (!completion && m.c.status !== "awaiting_plan_approval")
         throw new ApiError("invalid_transition", "承認待ちではない", 409);
+      if (holdRelease === true && !completion)
+        throw new ApiError(
+          "validation_failed",
+          "hold_release は完了確認待ちの課題にだけ付けられる",
+          400,
+        );
       m.c.status = completion ? "done" : "in_progress";
       // 完了確認待ちを出る遷移で、直接行った完了の印は消える（本物の challenge.completion_direct と同じ）
       m.completionDirect = false;

@@ -330,7 +330,8 @@ func TestApproveConflictAndValidation(t *testing.T) {
 		"null":      `{"version":null}`,
 		"string":    `{"version":"1"}`,
 		"float":     `{"version":1.5}`,
-		"unknown":   `{"version":1,"hold_release":false}`,
+		"unknown":   `{"version":1,"hold":false}`,
+		"hold-type": `{"version":1,"hold_release":"yes"}`,
 		"empty":     ``,
 		"trailing":  `{"version":1} {"version":1}`,
 		"not-json":  `version=1`,
@@ -710,5 +711,60 @@ func TestApproveCompletionHoldsReleasesWhenNotChatApprovable(t *testing.T) {
 		if a.Kind == core.ApprovalKindRelease {
 			t.Errorf("no release approval expected: %+v", a)
 		}
+	}
+}
+
+// 「完了だけ承認」（hold_release）: release を承認してよい宣言でも、main マージを保留して完了だけを承認する（T14）。
+func TestApproveCompletionWithHoldReleaseLeavesReleasesPending(t *testing.T) {
+	ws := initWorkspace(t)
+	approvalFixture(t, ws, "awaiting_completion_approval")
+	addOp(t, ws, "release", "PR1", strp("https://github.com/o/r/pull/1"))
+	declareRepoOR(t, ws)
+	dir, _ := writeFakeGH(t, ghRoutesPendingFor(1))
+	withGHOnPATH(t, dir)
+	port := approvalServer(t, ws)
+	v, rs, _ := summaryReleases(t, port)
+	if len(rs) != 1 || !rs[0].ApprovedWithCompletion {
+		t.Fatalf("releases = %+v, want approved with completion in the summary", rs)
+	}
+	if code, body := apiPost(t, port, approvePath, `{"version":`+strconv.Itoa(v)+`,"hold_release":true}`); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	d := showApprovals(t, ws)
+	if d.Status != core.StatusDone || d.Operations[0].State != core.OperationStatePending {
+		t.Errorf("status = %s operations = %+v, want done with the release pending", d.Status, d.Operations)
+	}
+	for _, a := range d.Approvals {
+		if a.Kind == core.ApprovalKindRelease {
+			t.Errorf("no release approval expected: %+v", a)
+		}
+	}
+}
+
+// 印が付いても、本文の検査は変わらない（版の食い違いは conflict で、何も記録しない）。
+func TestApproveWithHoldReleaseChecksVersion(t *testing.T) {
+	ws := initWorkspace(t)
+	approvalFixture(t, ws, "awaiting_completion_approval")
+	port := approvalServer(t, ws)
+	v := currentVersion(t, port)
+	if code, body := apiPost(t, port, approvePath, `{"version":`+strconv.Itoa(v+5)+`,"hold_release":true}`); code != 409 || errCode(t, body) != "conflict" {
+		t.Fatalf("%d %s, want 409 conflict", code, body)
+	}
+	if d := showApprovals(t, ws); d.Status != core.StatusAwaitingCompletionApproval {
+		t.Errorf("status = %s, want unchanged", d.Status)
+	}
+}
+
+// 完了確認待ち以外（計画の承認待ち）に付いた hold_release は断り、何も記録しない。
+func TestApproveHoldReleaseIsRefusedOutsideCompletion(t *testing.T) {
+	ws := initWorkspace(t)
+	approvalFixture(t, ws, "awaiting_plan_approval")
+	port := approvalServer(t, ws)
+	v := currentVersion(t, port)
+	if code, body := apiPost(t, port, approvePath, `{"version":`+strconv.Itoa(v)+`,"hold_release":true}`); code != 400 || errCode(t, body) != "validation_failed" {
+		t.Fatalf("%d %s, want 400 validation_failed", code, body)
+	}
+	if d := showApprovals(t, ws); d.Status != core.StatusAwaitingPlanApproval {
+		t.Errorf("status = %s, want unchanged", d.Status)
 	}
 }
