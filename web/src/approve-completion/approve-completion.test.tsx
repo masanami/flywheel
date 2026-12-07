@@ -63,7 +63,6 @@ function summary(over: Partial<ApprovalSummary> = {}): {
 } {
   return {
     approval: {
-      added_tasks: [],
       challenge_id: "C-1",
       completion_brief: null,
       conditions_after_release: [],
@@ -71,18 +70,14 @@ function summary(over: Partial<ApprovalSummary> = {}): {
       conflict_fixes: [],
       direct_completion: null,
       done_criteria: "完了条件の本文",
-      integration_ref: null,
       kind: "completion",
       mergeability_note: "",
       other_pending_operations: [],
       pairs: [],
       plan: null,
       spec_draft_answers: [],
-      spec_is_draft: false,
       spec_path: null,
       releases: [],
-      supervisor_hands_taken: {},
-      supervisor_questions: [],
       stages: STAGES,
       tasks: [],
       title: "題名",
@@ -230,15 +225,12 @@ function approvalFromOver(o: Over): Partial<ApprovalSummary> {
   return {
     conflict_fixes: (o.conflictFixes ??
       []) as unknown as ApprovalSummary["conflict_fixes"],
-    integration_ref:
-      (o.challenge?.integration_ref as string | null | undefined) ?? null,
     tasks: (o.tasks ?? []).flatMap((t) =>
       inTree(t.id) || t.status === "done"
         ? [
             {
               budget_usd: t.budget_impl_usd + t.budget_review_usd,
               id: t.id,
-              in_tree: inTree(t.id),
               phase: "done",
               spent_usd: t.spent_usd,
               title: t.title,
@@ -1098,7 +1090,6 @@ it("#1558: 要旨・期待する結果・タスクごとの完了の検証の判
         {
           budget_usd: 12,
           id: "T-1",
-          in_tree: true,
           phase: "done",
           spent_usd: 3.5,
           title: "タスク T-1",
@@ -1106,7 +1097,6 @@ it("#1558: 要旨・期待する結果・タスクごとの完了の検証の判
         {
           budget_usd: 12,
           id: "T-2",
-          in_tree: true,
           phase: "done",
           spent_usd: 1.5,
           title: "タスク T-2",

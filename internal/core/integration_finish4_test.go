@@ -10,7 +10,7 @@ import (
 
 func (f *igLandFixture) replanAnswer(t *testing.T) (*Challenge, error) {
 	t.Helper()
-	prev, err := f.s.PrepareAnswerOption(context.Background(), f.cid, "NEW-SCOPE", "", false)
+	prev, err := f.s.PrepareAnswerHold(context.Background(), f.cid, "", "NEW-SCOPE", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

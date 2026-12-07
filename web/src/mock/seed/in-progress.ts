@@ -90,7 +90,6 @@ export function alphaInProgress(): MockChallenge[] {
           tasks_total: 5,
         },
         waitingCi: {
-          checks: "ci/unit: pending, ci/e2e: pending",
           pr_url: "https://example.invalid/pr/88",
         },
       },

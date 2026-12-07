@@ -719,14 +719,14 @@ func TestTaskPhaseValues_AC74_802(t *testing.T) {
 	}
 }
 
-// 完了確認の要約（PrepareApprovalFor）は、完了承認画面に並べるタスクを同じ読み取りで返す。
+// 完了確認の要約（PrepareApprovalFor）は、画面の完了確認に並べるタスクを同じ読み取りで返す。
 // 最新の版（木）のタスクは木の区分で、木に無い前の版は済みのものだけ並べる。端末の要約（PrepareApproval）は読まない。
 func TestPrepareApprovalFor_CompletionTasksListsTreeAndPriorDone(t *testing.T) {
 	f := newTreeFx(t)
 	cid := f.challenge("c", "awaiting_completion_approval")
 	f.plan(cid, 1, treeSpec(nil, "S", []treeTK{{"old-done", nil, "done"}, {"old-open", nil, "in_progress"}}), []treeTK{{"old-done", nil, "done"}, {"old-open", nil, "in_progress"}})
 	nw := []treeTK{{"new", nil, "done"}}
-	ids := f.plan(cid, 2, treeSpec(nil, "S", nw), nw)
+	f.plan(cid, 2, treeSpec(nil, "S", nw), nw)
 	coretest.Exec(t, f.ws, `UPDATE challenge SET integration_ref = 'integ/x', uses_integration = 1 WHERE id = ?`, cid)
 	id := formatChallengeID(int64(cid))
 	p, err := f.s.PrepareApprovalFor(context.Background(), id, f.decl())
@@ -737,13 +737,12 @@ func TestPrepareApprovalFor_CompletionTasksListsTreeAndPriorDone(t *testing.T) {
 		t.Fatalf("tasks = %+v, want old-done and new only", p.CompletionTasks)
 	}
 	for _, ct := range p.CompletionTasks {
-		wantInTree := ct.ID == formatTaskID(ids["new"])
-		if ct.Phase != TaskPhaseDone || ct.InTree != wantInTree {
-			t.Errorf("task %+v: want phase done, in_tree=%v", ct, wantInTree)
+		if ct.Phase != TaskPhaseDone {
+			t.Errorf("task %+v: want phase done", ct)
 		}
 	}
-	if p.IntegrationRef == nil || *p.IntegrationRef != "integ/x" || p.UsesIntegration == nil || !*p.UsesIntegration {
-		t.Errorf("integration = %v / %v, want integ/x / true", p.IntegrationRef, p.UsesIntegration)
+	if p.UsesIntegration == nil || !*p.UsesIntegration {
+		t.Errorf("uses integration = %v, want true", p.UsesIntegration)
 	}
 	plain, err := f.s.PrepareApproval(context.Background(), id)
 	if err != nil {
@@ -849,9 +848,9 @@ func TestChallengeTree_BudgetFollowsShownPlanVersion(t *testing.T) {
 	}
 }
 
-// 完了承認画面のタスク（CompletionTasks）の InTree は、ツリーに出す版（最後に承認した版）のタスクだけが true。
-// 前の版の済みのタスクは InTree=false で並ぶ。
-func TestPrepareApprovalFor_CompletionTasksInTreeFollowsApprovedVersion(t *testing.T) {
+// 画面の完了確認のタスク（CompletionTasks）は、ツリーに出す版（最後に承認した版）のタスクと、前の版の済みのタスクだけが並ぶ
+// （前の版の取りやめのタスクは並ばない）。
+func TestPrepareApprovalFor_CompletionTasksFollowApprovedVersion(t *testing.T) {
 	f := newTreeFx(t)
 	cid := f.challenge("c", "awaiting_completion_approval")
 	old := []treeTK{{"old-done", nil, "done"}, {"old-open", nil, "cancelled"}}
@@ -866,10 +865,10 @@ func TestPrepareApprovalFor_CompletionTasksInTreeFollowsApprovedVersion(t *testi
 	}
 	got := map[string]bool{}
 	for _, ct := range p.CompletionTasks {
-		got[ct.ID] = ct.InTree
+		got[ct.ID] = true
 	}
-	want := map[string]bool{formatTaskID(ids["new"]): true, formatTaskID(oldIDs["old-done"]): false}
+	want := map[string]bool{formatTaskID(ids["new"]): true, formatTaskID(oldIDs["old-done"]): true}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("in_tree = %v, want %v", got, want)
+		t.Errorf("tasks = %v, want %v", got, want)
 	}
 }

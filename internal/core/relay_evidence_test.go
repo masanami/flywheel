@@ -192,7 +192,7 @@ func TestExecuteAnswer_RecordsAnsweredChannelVerificationAndEvidence(t *testing.
 		if _, err := s.HoldChallenge(context.Background(), ChannelCLI, c.ID, HoldInput{Question: "why?"}); err != nil {
 			t.Fatal(err)
 		}
-		prev, err := s.PrepareAnswerOption(context.Background(), c.ID, "because", "", false)
+		prev, err := s.PrepareAnswerHold(context.Background(), c.ID, "", "because", "", false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -339,7 +339,7 @@ func TestGetChallenge_ExposesRelayEvidenceOfApprovalAndHold(t *testing.T) {
 	if h.AnsweredChannel != nil || h.AnsweredVerification != nil || h.RelaySession != nil || h.RelayQuote != nil {
 		t.Errorf("unanswered hold = %+v, want all new fields nil", h)
 	}
-	prev, err := s.PrepareAnswerOption(ctx, c.ID, "because", "", false)
+	prev, err := s.PrepareAnswerHold(ctx, c.ID, "", "because", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -412,7 +412,7 @@ func TestExecuteAnswer_TTYConfirmReturnsChannelVerificationAndNilEvidence(t *tes
 	if _, err := s.HoldChallenge(ctx, ChannelCLI, c.ID, HoldInput{Question: "why?"}); err != nil {
 		t.Fatal(err)
 	}
-	prev, err := s.PrepareAnswerOption(ctx, c.ID, "because", "", false)
+	prev, err := s.PrepareAnswerHold(ctx, c.ID, "", "because", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

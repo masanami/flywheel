@@ -67,7 +67,6 @@ function summary(over: Partial<ApprovalSummary> = {}): {
 } {
   return {
     approval: {
-      added_tasks: [],
       challenge_id: "C-1",
       completion_brief: null,
       conditions_after_release: [],
@@ -75,7 +74,6 @@ function summary(over: Partial<ApprovalSummary> = {}): {
       conflict_fixes: [],
       direct_completion: null,
       done_criteria: "完了条件の本文",
-      integration_ref: null,
       kind: "completion",
       mergeability_note: "",
       other_pending_operations: [
@@ -84,10 +82,7 @@ function summary(over: Partial<ApprovalSummary> = {}): {
       pairs: [],
       plan: null,
       spec_draft_answers: [],
-      spec_is_draft: false,
       spec_path: null,
-      supervisor_hands_taken: {},
-      supervisor_questions: [],
       stages: {
         actual: null,
         expected: null,

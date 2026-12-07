@@ -639,7 +639,7 @@ func TestReplanAfterStartCancelsOldTasksKeepsDoneAndCreatesNewOnes(t *testing.T)
 	if _, err := f.s.HoldChallenge(ctx0, ChannelCLI, f.id, HoldInput{Question: "範囲を変えたい"}); err != nil {
 		t.Fatalf("hold: %v", err)
 	}
-	pre, err := f.s.PrepareAnswerOption(ctx0, f.id, "新しい範囲", "", false)
+	pre, err := f.s.PrepareAnswerHold(ctx0, f.id, "", "新しい範囲", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

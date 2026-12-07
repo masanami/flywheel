@@ -17,7 +17,7 @@ const holdAnswerRoute = "/api/v1/workspaces/{name}/challenges/{id}/holds/{hold}/
 const chatPromptAnswerRoute = "/api/v1/workspaces/{name}/chat/prompts/{id}/answer"
 
 // coreAnswerRefs は保留の回答の API の参照。AnswerRequest は識別子の全体で照合する（view.ChatPromptAnswerRequest は別の型）。
-var coreAnswerRefs = []*regexp.Regexp{regexp.MustCompile(`ExecuteAnswer`), regexp.MustCompile(`PrepareAnswer`), regexp.MustCompile(`\bAnswerRequest\b`)}
+var coreAnswerRefs = []*regexp.Regexp{regexp.MustCompile(`ExecuteAnswer`), regexp.MustCompile(`PrepareAnswerHold`), regexp.MustCompile(`\bAnswerRequest\b`)}
 
 func TestRoutesHaveNoWayToAnswerHoldByOption(t *testing.T) {
 	src, err := os.ReadFile("server.go")
@@ -49,7 +49,7 @@ func TestRoutesHaveNoWayToAnswerHoldByOption(t *testing.T) {
 	}
 }
 
-// 経路の名前だけでなく、サーバーのソース（hold_answer.go を除く）が回答の口（ExecuteAnswer・PrepareAnswer・AnswerRequest）を呼ばないことも固定する
+// 経路の名前だけでなく、サーバーのソース（hold_answer.go を除く）が回答の口（ExecuteAnswer・PrepareAnswerHold・AnswerRequest）を呼ばないことも固定する
 // （既存の経路が選択肢で答える口に化けても検出する）。
 func TestServerSourcesDoNotCallCoreAnswer(t *testing.T) {
 	files, err := filepath.Glob("*.go")

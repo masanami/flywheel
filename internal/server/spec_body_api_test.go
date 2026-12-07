@@ -363,7 +363,7 @@ func TestApprovalSummary_CarriesTheSpecPathAndNoAnswersWithoutARecord(t *testing
 	approvalFixture(t, ws, "awaiting_plan_approval")
 	putSpecPath(t, ws, specDocLocation)
 	assertApprovalSpec(t, approvalDoc(t, approvalServer(t, ws)), map[string]any{
-		"spec_path": specDocLocation, "spec_is_draft": false, "spec_draft_answers": []any{},
+		"spec_path": specDocLocation, "spec_draft_answers": []any{},
 	})
 }
 
@@ -372,7 +372,7 @@ func TestApprovalSummary_SpecPathIsNullWithoutALocation(t *testing.T) {
 	ws := initWorkspace(t)
 	approvalFixture(t, ws, "awaiting_plan_approval")
 	assertApprovalSpec(t, approvalDoc(t, approvalServer(t, ws)), map[string]any{
-		"spec_path": nil, "spec_is_draft": false, "spec_draft_answers": []any{},
+		"spec_path": nil, "spec_draft_answers": []any{},
 	})
 }
 
@@ -405,6 +405,6 @@ func TestApprovalSummary_DraftSpecCarriesTheSameAnswersAsTheDetail(t *testing.T)
 		t.Fatalf("detail answers = %v, want 3 elements: %s", detail.Challenge.SpecDraft.Answers, body)
 	}
 	assertApprovalSpec(t, approvalDoc(t, port), map[string]any{
-		"spec_path": specDraftLocation, "spec_is_draft": true, "spec_draft_answers": detail.Challenge.SpecDraft.Answers,
+		"spec_path": specDraftLocation, "spec_draft_answers": detail.Challenge.SpecDraft.Answers,
 	})
 }

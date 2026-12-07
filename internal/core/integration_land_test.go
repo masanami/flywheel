@@ -742,7 +742,7 @@ func TestLandAfter_FailedAndCancelledClearRefs(t *testing.T) {
 
 func (f *igLandFixture) answer(t *testing.T, text string) {
 	t.Helper()
-	prev, err := f.s.PrepareAnswerOption(context.Background(), f.cid, text, "", false)
+	prev, err := f.s.PrepareAnswerHold(context.Background(), f.cid, "", text, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

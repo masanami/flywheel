@@ -116,7 +116,7 @@ func TestAC102_AC104_AddAnswerLogsTheLimitBeforeAndTheVerification(t *testing.T)
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := overLimitHeld(t) // 上限 14・足した後の見込み 15
-			prev, err := f.s.PrepareAnswerOption(context.Background(), f.id, "", taskAddOptionAdd, false)
+			prev, err := f.s.PrepareAnswerHold(context.Background(), f.id, "", "", taskAddOptionAdd, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -246,9 +246,9 @@ func TestAC155_TaskAddQuestionWithoutOptionsCanBeAnsweredWithASentence(t *testin
 		t.Fatalf("hold = %+v reason %q, want an open task_add_question without options", h, reason)
 	}
 	const answer = "B 方針で足してください"
-	prev, err := f.s.PrepareAnswerOption(context.Background(), f.id, answer, "", false)
+	prev, err := f.s.PrepareAnswerHold(context.Background(), f.id, "", answer, "", false)
 	if err != nil {
-		t.Fatalf("PrepareAnswer: %v", err)
+		t.Fatalf("PrepareAnswerHold: %v", err)
 	}
 	c, hold, err := f.s.ExecuteAnswer(context.Background(), AnswerRequest{ChallengeID: f.id, ExpectedVersion: prev.Version, Answer: answer, Agent: f.agent, Conn: f.conn},
 		relayedAttestation(t, f.id, "sess", "quote"))
