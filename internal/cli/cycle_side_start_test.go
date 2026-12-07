@@ -304,26 +304,67 @@ func TestCycle_OneSideFailingWaitsForTheOtherAndExitsNonZero(t *testing.T) {
 	}
 }
 
-// AC-55abe070・344f98dd: 走らせる側が 1 つなら sides は 1 要素で、トップもその側。走っている側は始めない。
+// AC-55abe070・344f98dd: 走らせる側が 1 つなら、回すのはその側だけで、トップもその側。走っている側は始めず、
+// sides に already_running の要素（phases を持たない）として入れる。進むものの数えが 0 でも、排他が生きていれば走っている側。
 func TestCycle_SingleRunnableSide(t *testing.T) {
 	parallelTools(t, false)
-	for _, execRunning := range []bool{false, true} {
-		ws := setupWorkspaceWithPosition(t)
-		createTitled(t, ws, "work")
-		if execRunning {
-			seedLearnWork(t, ws)
-			holdSideRun(t, ws, core.CycleSideExec)
-		}
-		putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{j1RouteMine("P1")}, "")
+	for _, tc := range []struct {
+		name        string
+		execRunning bool
+		execWork    bool
+		sides       []string // "側:reason"（回した側は "側:ran"）
+	}{
+		{"実行の側が走っていない", false, false, []string{"plan:ran"}},
+		{"実行の側が走っていて進むものがある", true, true, []string{"plan:ran", "exec:already_running"}},
+		{"実行の側が走っていて数えが 0", true, false, []string{"plan:ran", "exec:already_running"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ws := setupWorkspaceWithPosition(t)
+			createTitled(t, ws, "work")
+			if tc.execWork {
+				seedLearnWork(t, ws)
+			}
+			if tc.execRunning {
+				holdSideRun(t, ws, core.CycleSideExec)
+			}
+			putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{j1RouteMine("P1")}, "")
 
-		code, doc, stderr := runSidesCycle(t, ws)
+			code, doc, stderr := runSidesCycle(t, ws)
 
-		if code != 0 || !slices.Equal(doc.names(), []string{"plan"}) || doc.Cycle["side"] != "plan" {
-			t.Errorf("execRunning=%v: exit=%d sides=%v top=%v stderr=%s", execRunning, code, doc.names(), doc.Cycle, stderr)
-		}
-		if got := coretest.QueryRows(t, ws, `SELECT COUNT(*) FROM cycle WHERE trigger = 'manual'`)[0][0]; fmt.Sprint(got) != "1" {
-			t.Errorf("execRunning=%v: recorded cycles = %v, want 1", execRunning, got)
-		}
+			got := []string{}
+			for _, s := range doc.Sides {
+				if s.Cycle["reason"] == nil {
+					got = append(got, s.Side+":ran")
+					if s.Cycle["side"] != s.Side || s.Phases == nil {
+						t.Errorf("ran element = %+v, want the cycle of that side with phases", s)
+					}
+					continue
+				}
+				got = append(got, fmt.Sprint(s.Side, ":", s.Cycle["reason"]))
+				if s.Cycle["side"] != s.Side || s.Cycle["started"] != false || s.Phases != nil {
+					t.Errorf("already_running element = %+v, want {side, cycle:{reason, started:false, side}} without phases", s)
+				}
+			}
+			if code != 0 || !slices.Equal(got, tc.sides) || doc.Cycle["side"] != "plan" || doc.Cycle["reason"] != nil || doc.Phases == nil {
+				t.Errorf("exit=%d sides=%v top=%v stderr=%s", code, got, doc.Cycle, stderr)
+			}
+			if got := coretest.QueryRows(t, ws, `SELECT COUNT(*) FROM cycle WHERE trigger = 'manual'`)[0][0]; fmt.Sprint(got) != "1" {
+				t.Errorf("recorded cycles = %v, want 1", got)
+			}
+		})
+	}
+}
+
+// 走らせる側が無く、走っている側（進むものの数えが 0 を含む）だけがあるときは、sides を出さずに locked のエラー。
+func TestCycle_OnlyRunningSidesIsLocked(t *testing.T) {
+	parallelTools(t, false)
+	ws := setupWorkspaceWithPosition(t)
+	holdSideRun(t, ws, core.CycleSideExec)
+	putRoutedFakeClaudeOnPATH(t, nil, "")
+
+	requireJSONErrorEnvelope(t, []string{"cycle", "--workspace", ws}, 1, CodeLocked)
+	if got := coretest.QueryRows(t, ws, `SELECT COUNT(*) FROM cycle WHERE trigger = 'manual'`)[0][0]; fmt.Sprint(got) != "0" {
+		t.Errorf("recorded cycles = %v, want 0", got)
 	}
 }
 
@@ -340,6 +381,11 @@ func TestCycleDetach_PerSide(t *testing.T) {
 	}{
 		{"両側", startWorkspace, "", []core.CycleSide{"plan", "exec"}, []string{"plan:started", "exec:started"}, "exec:started"},
 		{"実行の側が走っている", startWorkspace, "exec", []core.CycleSide{"plan"}, []string{"plan:started", "exec:already_running"}, "exec:already_running"},
+		{"実行の側が走っていて数えが 0", func(t *testing.T) string {
+			ws := setupWorkspaceWithPosition(t)
+			createTitled(t, ws, "work")
+			return ws
+		}, "exec", []core.CycleSide{"plan"}, []string{"plan:started", "exec:already_running"}, "exec:already_running"},
 		{"計画の側だけ", func(t *testing.T) string {
 			ws := setupWorkspaceWithPosition(t)
 			createTitled(t, ws, "work")

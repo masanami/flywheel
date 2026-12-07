@@ -408,15 +408,17 @@ type CycleResponse struct {
 	NotStartedReason   *string     `json:"not_started_reason"`
 	Phases             []any       `json:"phases"`
 	RateLimited        bool        `json:"rate_limited"`
-	// Sides は、側を指定せず切り離さない `cycle` だけが出す、走らせた側ごとの周と段。
+	// Sides は、側を指定せず切り離さない `cycle` だけが出す、側ごとの要素（この起動で回した側の周と段と、すでに走っていて始めなかった側）。
 	Sides   *[]CycleSideRun `json:"sides,omitempty"`
 	Started bool            `json:"started"`
 }
 
 // CycleSideRun は CycleResponse の側ごとの要素。
 type CycleSideRun struct {
-	Cycle  *Cycle `json:"cycle"`
-	Phases []any  `json:"phases"`
+	// Cycle は、この起動で回した側では周（*Cycle）、すでに走っていて始めなかった側では CycleStart（reason が already_running・started が偽）。
+	Cycle any `json:"cycle"`
+	// Phases は、この起動で回した側だけが持つ段の並び。すでに走っていて始めなかった側では出さない。
+	Phases *[]any `json:"phases,omitempty"`
 	Side   string `json:"side"`
 }
 

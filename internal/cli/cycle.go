@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -103,7 +104,7 @@ func runCycle(a Args) (any, error) {
 	// どの段も実行せず、バックアップも行わない。終了コードは 0）。数えからサイクルの記録までの間に対象が無くなることは許す。
 	// 数えは道具を使わないので、gh・claude の有無を確かめる前に行う（進められるものが無いワークスペースでは、
 	// 道具が無くても「始めなかった」で終わる。道具が要るのは、始めるときだけ）。
-	var run []core.CycleSide
+	var run, running []core.CycleSide
 	if side != core.CycleSideNone {
 		work, err := a.Store.CountCycleWorkForSide(ctx, agent, conn, side)
 		if err != nil {
@@ -117,17 +118,17 @@ func runCycle(a Args) (any, error) {
 		if err != nil {
 			return nil, mapCoreErr(err)
 		}
-		locked := false
+		// 走っている側は、進むものの数えが 0 でも（排他が生きている）sides の already_running の要素にし、走らせない。
 		for _, r := range readiness {
 			switch {
-			case !r.HasWork:
 			case r.Running:
-				locked = true
-			default:
+				running = append(running, r.Side)
+			case r.HasWork:
 				run = append(run, r.Side)
 			}
 		}
-		if len(run) == 0 && locked {
+		// 走らせる側が無く走っている側があるときは locked（sides を持つのは成功の出力だけなので、sides の形と矛盾しない）。
+		if len(run) == 0 && len(running) > 0 {
 			return nil, mapCoreErr(core.ErrLocked)
 		}
 	}
@@ -241,7 +242,26 @@ func runCycle(a Args) (any, error) {
 		}
 		return out, nil
 	}
-	return cycleSidesOutput(outcomes)
+	return cycleSidesOutput(withRunningSides(outcomes, running))
+}
+
+// withRunningSides は、走っていて始めなかった側を、排他で断られた結果（res が nil・err が core.ErrLocked）として足し、
+// 計画の側・実行の側の順に並べる。
+func withRunningSides(outcomes []sideOutcome, running []core.CycleSide) []sideOutcome {
+	for _, s := range running {
+		outcomes = append(outcomes, sideOutcome{side: s, err: core.ErrLocked})
+	}
+	slices.SortStableFunc(outcomes, func(a, b sideOutcome) int {
+		switch {
+		case a.side == b.side:
+			return 0
+		case a.side == core.CycleSidePlan:
+			return -1
+		default:
+			return 1
+		}
+	})
+	return outcomes
 }
 
 // sideOutcome は 1 つの側の周の結果。段の途中で失敗した周は res と err の両方を持つ。
@@ -299,8 +319,10 @@ func cycleRunError(err error) *Error {
 	return mapCoreErr(err)
 }
 
-// cycleSidesOutput は、--side を付けない cycle の出力。sides に走らせた側ごとの周と段を並べ、トップの cycle・phases は
-// 実行の側の値（実行の側が無ければ計画の側の値）にする。数えの後にほかが先に始めて排他で断られた側は載せない。
+// cycleSidesOutput は、--side を付けない cycle の出力。sides に、この起動で回した側の周と段と、すでに走っていて始めなかった側
+// （数えの後にほかが先に始めて排他で断られた側を含む。cycle は reason が already_running の CycleStart・phases は出さない）を
+// 計画の側・実行の側の順に並べる。トップの cycle・phases は、この起動で回した側の値（実行の側を回したなら実行の側、
+// 回していなければ計画の側）にし、走っていて始めなかった側の値にはしない。どの側も回せなかったら locked のエラー。
 // 失敗した側があれば、両側の結果を出したうえで、そのエラーを標準エラーへ書いて 0 でない終了コードで終わる
 // （走らせたのが 1 つの側だけなら、エラーだけを返す）。
 func cycleSidesOutput(outcomes []sideOutcome) (any, error) {
@@ -328,7 +350,15 @@ func cycleSidesOutput(outcomes []sideOutcome) (any, error) {
 		rateLimited bool
 	)
 	// outcomes は計画の側・実行の側の順なので、最後に結果を持つ側がトップになる。
-	for _, o := range ran {
+	haveTop := false
+	for _, o := range outcomes {
+		if o.res == nil && errors.Is(o.err, core.ErrLocked) {
+			c := view.FromCycleStartReason(core.CycleStartAlreadyRunning)
+			c.Side = string(o.side)
+			sides = append(sides, view.CycleSideRun{Cycle: c, Side: string(o.side)})
+			fmt.Fprintf(&text, "%s: %s", strings.TrimSuffix(cycleSideLabel(o.side), "・"), cycleStartText(c))
+			continue
+		}
 		// 両側が失敗したときは、実行済みの release を持つ失敗を残す（エラーの文言にしか残らない）。
 		var partial *core.PartialReleaseError
 		if o.err != nil && (failed == nil || errors.As(o.err, &partial)) {
@@ -338,12 +368,13 @@ func cycleSidesOutput(outcomes []sideOutcome) (any, error) {
 			continue
 		}
 		r := view.FromCycleRunResult(o.res)
-		sides = append(sides, view.CycleSideRun{Cycle: r.Cycle, Phases: r.Phases, Side: string(o.side)})
-		top = r
+		phases := r.Phases
+		sides = append(sides, view.CycleSideRun{Cycle: r.Cycle, Phases: &phases, Side: string(o.side)})
+		top, haveTop = r, true
 		rateLimited = rateLimited || r.RateLimited
 		text.WriteString(cycleResultText(o.res))
 	}
-	if len(sides) == 0 {
+	if !haveTop {
 		return nil, failed
 	}
 	top.RateLimited, top.Sides = rateLimited, &sides

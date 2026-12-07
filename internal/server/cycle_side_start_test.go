@@ -14,18 +14,25 @@ import (
 func TestCyclePost_StartsEachSideWithWork(t *testing.T) {
 	for _, tc := range []struct {
 		execRunning bool
+		execWork    bool
 		started     []core.CycleSide
 		body        string
 	}{
-		{false, []core.CycleSide{core.CycleSidePlan, core.CycleSideExec}, `{"cycle":{"reason":"started","side":"exec","started":true},"sides":[` +
+		{false, true, []core.CycleSide{core.CycleSidePlan, core.CycleSideExec}, `{"cycle":{"reason":"started","side":"exec","started":true},"sides":[` +
 			`{"cycle":{"reason":"started","side":"plan","started":true},"side":"plan"},` +
 			`{"cycle":{"reason":"started","side":"exec","started":true},"side":"exec"}]}` + "\n"},
-		{true, []core.CycleSide{core.CycleSidePlan}, `{"cycle":{"reason":"already_running","side":"exec","started":false},"sides":[` +
+		{true, true, []core.CycleSide{core.CycleSidePlan}, `{"cycle":{"reason":"already_running","side":"exec","started":false},"sides":[` +
+			`{"cycle":{"reason":"started","side":"plan","started":true},"side":"plan"},` +
+			`{"cycle":{"reason":"already_running","side":"exec","started":false},"side":"exec"}]}` + "\n"},
+		// 走っていて進むものの数えが 0 の側（排他は生きている）も already_running の要素にする。
+		{true, false, []core.CycleSide{core.CycleSidePlan}, `{"cycle":{"reason":"already_running","side":"exec","started":false},"sides":[` +
 			`{"cycle":{"reason":"started","side":"plan","started":true},"side":"plan"},` +
 			`{"cycle":{"reason":"already_running","side":"exec","started":false},"side":"exec"}]}` + "\n"},
 	} {
 		ws := initWorkspaceWithWork(t)
-		addExecWork(t, ws)
+		if tc.execWork {
+			addExecWork(t, ws)
+		}
 		if tc.execRunning {
 			if _, err := openStore(t, ws).BeginCycle(context.Background(), core.BeginCycleInput{Trigger: "cron", BudgetUSD: 10, Exclusive: true, Side: core.CycleSideExec}); err != nil {
 				t.Fatal(err)
@@ -36,7 +43,7 @@ func TestCyclePost_StartsEachSideWithWork(t *testing.T) {
 		code, body := apiPost(t, port, cyclePath, "")
 
 		if code != 200 || body != tc.body {
-			t.Errorf("execRunning=%v: POST = %d %s, want %s", tc.execRunning, code, body, tc.body)
+			t.Errorf("execRunning=%v execWork=%v: POST = %d %s, want %s", tc.execRunning, tc.execWork, code, body, tc.body)
 		}
 		if !slices.Equal(r.sides, tc.started) || r.trigger != core.CycleTriggerUI {
 			t.Errorf("execRunning=%v: started sides = %v trigger = %q, want %v", tc.execRunning, r.sides, r.trigger, tc.started)
