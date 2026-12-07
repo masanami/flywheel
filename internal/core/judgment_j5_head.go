@@ -186,16 +186,25 @@ func (s *Store) headClone(conn *ConnectorsDeclaration, repo string) (clone, name
 			if !strings.EqualFold(r.Remote, repo) {
 				continue
 			}
-			switch {
-			case r.Slots.Provider == string(slotProviderWorktree):
-				return filepath.Join(s.workspace, r.Slots.Base), r.Name, ""
-			case r.Slots.Provider == string(slotProviderClone) && len(r.Slots.Paths) > 0:
-				return filepath.Join(s.workspace, r.Slots.Paths[0]), r.Name, ""
+			if rel := repoReadClone(r); rel != "" {
+				return filepath.Join(s.workspace, rel), r.Name, ""
 			}
 			return "", "", "このリポジトリのスロットに、head を取り出すクローンが無い"
 		}
 	}
 	return "", "", "このリポジトリは接続の宣言に無い"
+}
+
+// repoReadClone は、リポジトリの中身を読む元のクローンのワークスペースからの相対パス。worktree のスロットは
+// 元のクローン（slots.base）、clone のスロットは paths の先頭のクローン。どちらも無ければ ""。
+func repoReadClone(r ConnectorRepo) string {
+	switch {
+	case r.Slots.Provider == string(slotProviderWorktree):
+		return r.Slots.Base
+	case r.Slots.Provider == string(slotProviderClone) && len(r.Slots.Paths) > 0:
+		return r.Slots.Paths[0]
+	}
+	return ""
 }
 
 // j5HeadHostTag はこのホストの目印。ワークスペースを共有する別のホスト（コンテナ等）の PID を
