@@ -83,6 +83,7 @@ func seedPlanSpec(t *testing.T, keys []string, deps map[string][]string, withQue
 //	C-2 進行中（タスク 3 件。済み・作業中・未着手）
 //	C-3 対応待ち（作業中のタスクに保留が付いている）
 //	C-4 完了
+//	C-12 計画の承認待ちの提案（取り込み元の Issue を持ち、計画は手書きでない。#1575 の見送りの試験が使う）
 //	F-1 未 / F-2 済み / F-3 捨てた（フォローアップ。取り込めるものは上流を読むので種にしない）
 func TestE2ESeed(t *testing.T) {
 	t.Parallel()
@@ -113,7 +114,7 @@ func TestE2ESeed(t *testing.T) {
 		}
 	}
 	for _, title := range []string{seedTitlePlanApproval, seedTitleInProgress, seedTitleNeedsHuman, seedTitleDone,
-		"順番待ちの課題", "状態不明で回答待ちの課題", "計画作成中の課題", "AI からは進めない課題", "完了確認待ちの課題", "取り下げた課題", "スロットの片付け待ちの課題"} {
+		"順番待ちの課題", "状態不明で回答待ちの課題", "計画作成中の課題", "AI からは進めない課題", "完了確認待ちの課題", "取り下げた課題", "スロットの片付け待ちの課題", "AI が提案した課題"} {
 		_, err := st.CreateChallenge(ctx, core.ChannelCLI, core.CreateInput{Title: title, DoneCriteria: "完了条件"})
 		must(err)
 	}
@@ -165,8 +166,21 @@ func TestE2ESeed(t *testing.T) {
 	must(st.Close())
 	// P4 は分類の入力にはまだ許されないため、保存済みの値を種にする。
 	coretest.Exec(t, dir, `UPDATE challenge SET priority = 'P4' WHERE id = 8`)
-	// C-8 は取り込み元の Issue を持つ。見送りの E2E (#1575) が、試験の中で計画を足して提案にする。
+	// C-8 は取り込み元の Issue を持つ（出どころが Issue でも、AI からは進められない P4 のまま）。
 	coretest.InsertSourceBinding(t, dir, 8, "seed-source", "example/repo#8", "https://github.com/example/repo/issues/8", "v2:seed", "open", "in_policy", "2026-11-19T00:00:00.000Z")
+	// C-12 は AI が持ってきた提案（見送りの E2E #1575 が使う）。提案は、取り込み元の Issue を持ち、最新の計画の版が手書き
+	// （作業ログ plan_direct を持つ版。#1648）でない課題。計画の版は、取り込み元の対応を付ける前に足し（足した時点で提案でなければ
+	// plan_direct が残らない）、その後に対応を付けて、計画の承認待ちの提案にする。
+	st, err = core.OpenWorkspace(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = st.ClassifyChallenge(ctx, core.ChannelCLI, "C-12", core.ClassifyInput{Priority: "P2"})
+	must(err)
+	_, _, err = st.PlanChallenge(ctx, core.ChannelCLI, "C-12", core.PlanInput{Body: "見送る提案の計画"})
+	must(err)
+	must(st.Close())
+	coretest.InsertSourceBinding(t, dir, 12, "seed-source", "example/repo#12", "https://github.com/example/repo/issues/12", "v2:seed", "open", "in_policy", "2026-11-19T00:00:00.000Z")
 	coretest.InsertApprovedPlan(t, dir, 6, "回答待ちの計画", seedPlanSpec(t, []string{"a"}, nil, false))
 	coretest.Exec(t, dir, `UPDATE task SET status = 'in_progress' WHERE challenge_id = 6`)
 	coretest.InsertHold(t, dir, 6, "どちらで進めますか", "in_progress", "2026-11-19T00:00:00.000Z", nil)
@@ -276,7 +290,7 @@ func assertE2ESeed(t *testing.T, dir string) {
 	}
 	wantCategories := map[string]core.ProgressCategory{
 		"C-1": core.ProgressAwaitingHuman, "C-2": core.ProgressInProgress,
-		"C-3": core.ProgressAwaitingHuman, "C-5": core.ProgressQueued,
+		"C-3": core.ProgressAwaitingHuman, "C-5": core.ProgressQueued, "C-12": core.ProgressAwaitingHuman,
 		"C-6": core.ProgressUnknown, "C-9": core.ProgressAwaitingHuman,
 		"C-11": core.ProgressAwaitingHuman,
 	}
