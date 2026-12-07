@@ -649,43 +649,84 @@ func FromCycleScope(s *core.CycleScope) *CycleScope {
 
 // CycleStatus は `GET /api/v1/workspaces/{name}/cycle` と `flywheel cycle status --json` の形。
 // state は idle・running・stale。running は走っているサイクルの様子（走っていなければ null）、
-// last_end_reason は最後に終わったサイクルの終わった理由（無ければ null）。
+// last_end_reason は最後に終わったサイクルの終わった理由（無ければ null）。running は両側が走っていれば実行の側の値。
+// sides は計画の側・実行の側の順の 2 要素。
 type CycleStatus struct {
+	LastEndReason *string           `json:"last_end_reason"`
+	LastEndedAt   *string           `json:"last_ended_at"`
+	LastResult    *string           `json:"last_result"`
+	LastStartedAt *string           `json:"last_started_at"`
+	Running       *CycleRunning     `json:"running"`
+	Scope         *CycleScope       `json:"scope,omitempty"`
+	SharedBudget  CycleSharedBudget `json:"shared_budget"`
+	Sides         []CycleSideState  `json:"sides"`
+	State         string            `json:"state"`
+}
+
+// CycleSideState は CycleStatus の側 1 つの状況（side は plan・exec）。state はその側の排他だけで決まる。
+type CycleSideState struct {
 	LastEndReason *string       `json:"last_end_reason"`
 	LastEndedAt   *string       `json:"last_ended_at"`
 	LastResult    *string       `json:"last_result"`
 	LastStartedAt *string       `json:"last_started_at"`
 	Running       *CycleRunning `json:"running"`
-	Scope         *CycleScope   `json:"scope,omitempty"`
+	Side          string        `json:"side"`
 	State         string        `json:"state"`
+}
+
+// CycleSharedBudget は両側で共有する費用の上限の様子。limit_usd は宣言が読めなければ null、halted_by は
+// いま効いている止まりの印の理由（無ければ null）。
+type CycleSharedBudget struct {
+	HaltedBy    *string  `json:"halted_by"`
+	LimitUSD    *float64 `json:"limit_usd"`
+	ReservedUSD float64  `json:"reserved_usd"`
+	SpentUSD    float64  `json:"spent_usd"`
 }
 
 // FromCycleStatus は core.CycleStatus を CycleStatus へ変換する。
 func FromCycleStatus(s *core.CycleStatus) CycleStatus {
-	out := CycleStatus{Scope: FromCycleScope(s.Scope), State: string(s.State), LastStartedAt: ts(s.LastStartedAt), LastEndedAt: ts(s.LastEndedAt)}
-	if s.LastResult != nil {
-		r := string(*s.LastResult)
-		out.LastResult = &r
+	b := s.SharedBudget
+	out := CycleStatus{
+		Scope: FromCycleScope(s.Scope), State: string(s.State), Running: fromRunningCycle(s.Running), Sides: []CycleSideState{},
+		SharedBudget: CycleSharedBudget{HaltedBy: strOrNil(string(b.HaltedBy)), LimitUSD: b.LimitUSD, ReservedUSD: b.ReservedUSD, SpentUSD: b.SpentUSD},
 	}
-	if s.LastEndReason != nil {
-		r := string(*s.LastEndReason)
-		out.LastEndReason = &r
-	}
-	if r := s.Running; r != nil {
-		run := &CycleRunning{
-			ActiveRuns: r.ActiveRuns, BudgetUSD: r.BudgetUSD, MaxParallelRuns: r.MaxParallelRuns, Rounds: r.Rounds,
-			SpentUSD: r.SpentUSD, StartedAt: FormatTimestamp(r.StartedAt), StopRequested: r.StopRequested, Trigger: r.Trigger,
-			Watching: []CycleWatching{},
-		}
-		for _, w := range r.Watching {
-			run.Watching = append(run.Watching, CycleWatching{
-				ChallengeID: w.ChallengeID, RunStartedAt: FormatTimestamp(w.RunStartedAt), SpentUSD: w.SpentUSD,
-				State: string(w.State), TaskID: strOrNil(w.TaskID), Title: w.Title,
-			})
-		}
-		out.Running = run
+	out.LastStartedAt, out.LastEndedAt, out.LastResult, out.LastEndReason = fromCycleLastValues(s.CycleLastValues)
+	for _, side := range s.Sides {
+		v := CycleSideState{Side: string(side.Side), State: string(side.State), Running: fromRunningCycle(side.Running)}
+		v.LastStartedAt, v.LastEndedAt, v.LastResult, v.LastEndReason = fromCycleLastValues(side.CycleLastValues)
+		out.Sides = append(out.Sides, v)
 	}
 	return out
+}
+
+func fromCycleLastValues(v core.CycleLastValues) (startedAt, endedAt, result, endReason *string) {
+	if v.LastResult != nil {
+		r := string(*v.LastResult)
+		result = &r
+	}
+	if v.LastEndReason != nil {
+		r := string(*v.LastEndReason)
+		endReason = &r
+	}
+	return ts(v.LastStartedAt), ts(v.LastEndedAt), result, endReason
+}
+
+func fromRunningCycle(r *core.RunningCycle) *CycleRunning {
+	if r == nil {
+		return nil
+	}
+	run := &CycleRunning{
+		ActiveRuns: r.ActiveRuns, BudgetUSD: r.BudgetUSD, MaxParallelRuns: r.MaxParallelRuns, Rounds: r.Rounds,
+		SpentUSD: r.SpentUSD, StartedAt: FormatTimestamp(r.StartedAt), StopRequested: r.StopRequested, Trigger: r.Trigger,
+		Watching: []CycleWatching{},
+	}
+	for _, w := range r.Watching {
+		run.Watching = append(run.Watching, CycleWatching{
+			ChallengeID: w.ChallengeID, RunStartedAt: FormatTimestamp(w.RunStartedAt), SpentUSD: w.SpentUSD,
+			State: string(w.State), TaskID: strOrNil(w.TaskID), Title: w.Title,
+		})
+	}
+	return run
 }
 
 // CycleStop は `flywheel cycle stop --json` の形。requested は止める指示を書いたか（走っているサイクルが無ければ false）。

@@ -550,7 +550,7 @@ func TestCycleGetRunningAndLastEndReason(t *testing.T) {
 	if !ok || r["trigger"] != "cron" || r["budget_usd"] != 10.0 || r["stop_requested"] != false || r["max_parallel_runs"] != float64(2) {
 		t.Fatalf("running = %v", r)
 	}
-	if res, err := st.RequestCycleStop(context.Background()); err != nil || !res.Requested {
+	if res, err := st.RequestCycleStop(context.Background(), core.CycleSideNone); err != nil || !res.Requested {
 		t.Fatalf("RequestCycleStop = %+v, %v", res, err)
 	}
 	if r, _ := get()["running"].(map[string]any); r == nil || r["stop_requested"] != true {

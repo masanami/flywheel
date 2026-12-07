@@ -39,6 +39,36 @@ func cycleRefusal(err error) (NotStartedReason, bool) {
 	return "", false
 }
 
+// openSideCycleCond は周（別名 c）が、両側で共有する費用の合計に入る周（開いている、側を持つ周）である条件。
+const openSideCycleCond = `c.ended_at IS NULL AND c.side IS NOT NULL`
+
+// otherSideSinceCond は周（別名 o）が、周（別名 c）のもう片方の側の、c の開始以後の止まりの印を持ちうる行である条件。
+const otherSideSinceCond = `o.side = CASE c.side WHEN 'plan' THEN 'exec' WHEN 'exec' THEN 'plan' END AND o.halted_at >= c.started_at`
+
+// sharedUsageTx は開いている両側の周の、使った額（終わった run の費用）と予約額（終わっていない run の上限）の合計を返す。
+func sharedUsageTx(ctx context.Context, tx *sql.Tx) (spent, reserved int64, err error) {
+	err = tx.QueryRowContext(ctx,
+		`SELECT COALESCE(SUM(CASE WHEN r.ended_at IS NULL THEN 0 ELSE r.cost_usd END), 0),
+		        COALESCE(SUM(CASE WHEN r.ended_at IS NULL THEN r.max_budget_usd ELSE 0 END), 0)
+		   FROM run r JOIN cycle c ON c.id = r.cycle_id
+		  WHERE `+openSideCycleCond).Scan(&spent, &reserved)
+	return spent, reserved, err
+}
+
+// sharedHaltTx はいま効いている止まりの印の理由を返す（無ければ空）。開いている周それぞれについて、自分の行の印と、
+// その周の起動を止める印（otherSideHaltTx と同じ範囲）を集め、halted_at が最も新しいものを選ぶ。
+func sharedHaltTx(ctx context.Context, tx *sql.Tx) (CycleEndReason, error) {
+	var reason string
+	err := tx.QueryRowContext(ctx,
+		`SELECT o.halt_reason FROM cycle c JOIN cycle o ON o.id = c.id OR (`+otherSideSinceCond+`)
+		  WHERE `+openSideCycleCond+` AND o.halt_reason IS NOT NULL
+		  ORDER BY o.halted_at DESC, o.id DESC LIMIT 1`).Scan(&reason)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return CycleEndReason(reason), err
+}
+
 // evalCycleBudgetTx は、周 cyid（内部整数 ID）に評価額 maxBudgetMicros（USD の 100 万分の 1）の run を起動できるかを、
 // tx の中で評価する。run の記録を足すトランザクションと checkCycleBudget（読み取り）が共有する唯一の実装。
 //
@@ -69,7 +99,7 @@ func evalCycleBudgetTx(ctx context.Context, tx *sql.Tx, cyid, maxBudgetMicros in
 		`SELECT COALESCE(SUM(CASE WHEN r.ended_at IS NULL THEN r.max_budget_usd ELSE r.cost_usd END), 0)
 		   FROM run r JOIN cycle c ON c.id = r.cycle_id
 		  WHERE c.id = ?1
-		     OR (c.ended_at IS NULL AND c.side IS NOT NULL AND (SELECT side FROM cycle WHERE id = ?1) IS NOT NULL)`,
+		     OR (`+openSideCycleCond+` AND (SELECT side FROM cycle WHERE id = ?1) IS NOT NULL)`,
 		cyid).Scan(&used); err != nil {
 		return err
 	}
@@ -84,9 +114,7 @@ func evalCycleBudgetTx(ctx context.Context, tx *sql.Tx, cyid, maxBudgetMicros in
 func otherSideHaltTx(ctx context.Context, tx *sql.Tx, cyid int64) (CycleEndReason, error) {
 	var reason string
 	err := tx.QueryRowContext(ctx,
-		`SELECT o.halt_reason FROM cycle c JOIN cycle o
-		     ON o.side = CASE c.side WHEN 'plan' THEN 'exec' WHEN 'exec' THEN 'plan' END
-		    AND o.halted_at >= c.started_at
+		`SELECT o.halt_reason FROM cycle c JOIN cycle o ON `+otherSideSinceCond+`
 		  WHERE c.id = ? AND o.halt_reason IS NOT NULL
 		  ORDER BY o.halted_at DESC, o.id DESC LIMIT 1`, cyid).Scan(&reason)
 	if errors.Is(err, sql.ErrNoRows) {

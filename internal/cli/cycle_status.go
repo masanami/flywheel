@@ -21,6 +21,29 @@ var watchStateWords = map[core.WatchState]string{
 	core.WatchStateWaitingOwner: "対応待ち",
 }
 
+// cycleSideWords は側の語。
+var cycleSideWords = map[core.CycleSide]string{
+	core.CycleSidePlan: "計画の側",
+	core.CycleSideExec: "実行の側",
+}
+
+// cycleSideLine は側 1 つの行（走っているか・使った額・終わった理由）。使った額は、走っていればその周の、
+// 走っていなければ最後に終わった周の額。
+func cycleSideLine(s core.CycleSideStatus) string {
+	state, spent, reasonLabel := "走っていません", s.LastSpentUSD, "終わった理由"
+	switch {
+	case s.Running != nil:
+		state, spent, reasonLabel = "走っています", s.Running.SpentUSD, "前回の終わった理由"
+	case s.State == core.CycleStateStale:
+		state = "走っていません（排他が古いまま）"
+	}
+	reason := "なし"
+	if s.LastEndReason != nil {
+		reason = string(*s.LastEndReason)
+	}
+	return fmt.Sprintf("%s: %s・使った額 %.4f USD・%s %s\n", cycleSideWords[s.Side], state, spent, reasonLabel, reason)
+}
+
 func runCycleStatus(a Args) (any, error) {
 	cs, err := a.Store.ReadCycleStatus(context.Background())
 	if err != nil {
@@ -30,13 +53,20 @@ func runCycleStatus(a Args) (any, error) {
 }
 
 func runCycleStop(a Args) (any, error) {
-	res, err := a.Store.RequestCycleStop(context.Background())
+	side, err := sideFlag(a)
+	if err != nil {
+		return nil, err
+	}
+	res, err := a.Store.RequestCycleStop(context.Background(), side)
 	if err != nil {
 		return nil, mapCoreErr(err)
 	}
 	text := "走っているサイクルは無いので、何もしませんでした。\n"
+	if side != core.CycleSideNone {
+		text = fmt.Sprintf("%sに走っているサイクルは無いので、何もしませんでした。\n", cycleSideWords[side])
+	}
 	if res.Requested {
-		text = fmt.Sprintf("走っているサイクル（%s）に止める指示を残しました。段の切れ目で読んで終えます（段の途中では効きません。委譲先の実行は取り消しません）。\n", res.CycleID)
+		text = fmt.Sprintf("走っているサイクル（%s）に止める指示を残しました。段の切れ目で読んで終えます（段の途中では効きません。委譲先の実行は取り消しません）。\n", strings.Join(res.CycleIDs, ", "))
 	}
 	return textOutput{json: view.FromCycleStopResult(res), text: text}, nil
 }
@@ -59,6 +89,9 @@ func cycleStatusText(cs *core.CycleStatus, now time.Time) string {
 				fmt.Fprintf(&b, "  %s: 範囲外の依存先 %s の完了・main マージ待ち\n", w.ChallengeID, w.DependencyID)
 			}
 		}
+	}
+	for _, s := range cs.Sides {
+		b.WriteString(cycleSideLine(s))
 	}
 	if r := cs.Running; r != nil {
 		fmt.Fprintf(&b, "サイクルが走っています（始まった時刻: %s・きっかけ: %s・回り %d 回）\n", view.FormatTimestamp(r.StartedAt), r.Trigger, r.Rounds)

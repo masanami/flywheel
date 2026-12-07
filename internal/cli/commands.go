@@ -588,6 +588,7 @@ func defaultCommands() []Command {
 			// （止めても、取り消せない操作は起きない）。
 			Path:          []string{"cycle", "stop"},
 			RequiresStore: true,
+			Flags:         []flagDef{{Name: "side", HasValue: true}},
 			Run:           runCycleStop,
 		},
 		{
