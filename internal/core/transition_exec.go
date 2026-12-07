@@ -734,7 +734,7 @@ func (s *Store) ClassifyChallenge(ctx context.Context, ch Channel, id string, in
 // PlanChallenge は計画を版つきで登録・改訂する（T3・T4）。Body が
 // strings.TrimSpace で空なら ErrValidation。新しい版は既存の最大版+1
 // （無ければ 1）。作業ログの after には plan_version だけを載せ、本文は
-// 載せない。
+// 載せない。課題が提案なら、その版を手書きの版として作業ログ plan_direct にも残す。
 func (s *Store) PlanChallenge(ctx context.Context, ch Channel, id string, in PlanInput) (*Challenge, *Plan, error) {
 	if strings.TrimSpace(in.Body) == "" {
 		return nil, nil, ErrValidation
@@ -747,7 +747,8 @@ func (s *Store) PlanChallenge(ctx context.Context, ch Channel, id string, in Pla
 			return err
 		}
 		plan = p
-		return nil
+		// 手で本文を書いた計画はオーナーの直接の指示なので、提案の上限に数えず「提案」とも出さない（AI が作り直した版は元どおり提案）。
+		return recordPlanDirect(ctx, tc, p.Version)
 	})
 	if err != nil {
 		return nil, nil, err
