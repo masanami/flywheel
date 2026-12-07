@@ -189,12 +189,12 @@ func TestPlanAutoJ2_HoldsAfterConsecutiveFailuresReachLimit(t *testing.T) {
 	}
 }
 
-// answerHoldForTest は課題の未回答の保留に、本人確認済みの回答の経路（PrepareAnswer・ExecuteAnswer）で回答する。
+// answerHoldForTest は課題の未回答の保留に、本人確認済みの回答の経路（PrepareAnswerHold・ExecuteAnswer）で回答する。
 func answerHoldForTest(t *testing.T, s *Store, id, answer string) {
 	t.Helper()
-	prev, err := s.PrepareAnswerOption(context.Background(), id, answer, "", false)
+	prev, err := s.PrepareAnswerHold(context.Background(), id, "", answer, "", false)
 	if err != nil {
-		t.Fatalf("PrepareAnswer: %v", err)
+		t.Fatalf("PrepareAnswerHold: %v", err)
 	}
 	if _, _, err := s.ExecuteAnswer(context.Background(), AnswerRequest{
 		ChallengeID: id, ExpectedVersion: prev.Version, Answer: answer,

@@ -740,7 +740,7 @@ func dispatchOperation(t *testing.T, s *Store, id string, op Operation) dispatch
 		return resultOf(c, err)
 	case OpAnswer:
 		answer := "ans"
-		prev, err := s.PrepareAnswerOption(context.Background(), id, answer, "", false)
+		prev, err := s.PrepareAnswerHold(context.Background(), id, "", answer, "", false)
 		if err != nil {
 			return dispatchResult{err: err}
 		}

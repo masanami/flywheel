@@ -184,7 +184,7 @@ func TestPlanAutoJ2_ParentDirect_AnsweringTheHoldReturnsToClassifiedAndJ2Replans
 	if _, err := f.run(t, succeededInvoker([]byte(j2ParentDirectOutput)), idPtr(ch.ID)); err != nil {
 		t.Fatalf("PlanAutoJ2: %v", err)
 	}
-	prev, err := f.s.PrepareAnswerOption(context.Background(), ch.ID, "委譲できる形に直した", "", false)
+	prev, err := f.s.PrepareAnswerHold(context.Background(), ch.ID, "", "委譲できる形に直した", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestPlanAutoJ2_ParentDirect_SameCriteriaIsNotAppendedTwice(t *testing.T) {
 	if _, err := f.run(t, succeededInvoker([]byte(j2ParentDirectOutput)), idPtr(ch.ID)); err != nil {
 		t.Fatalf("PlanAutoJ2: %v", err)
 	}
-	prev, err := f.s.PrepareAnswerOption(context.Background(), ch.ID, "まだ委譲できない", "", false)
+	prev, err := f.s.PrepareAnswerHold(context.Background(), ch.ID, "", "まだ委譲できない", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

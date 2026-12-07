@@ -340,9 +340,9 @@ func answerHold(t *testing.T, s *Store, id, answer string) {
 	if err != nil {
 		t.Fatalf("Verify: %v", err)
 	}
-	preview, err := s.PrepareAnswerOption(context.Background(), id, answer, "", false)
+	preview, err := s.PrepareAnswerHold(context.Background(), id, "", answer, "", false)
 	if err != nil {
-		t.Fatalf("PrepareAnswer: %v", err)
+		t.Fatalf("PrepareAnswerHold: %v", err)
 	}
 	if _, _, err := s.ExecuteAnswer(context.Background(), AnswerRequest{ChallengeID: id, Answer: answer, ExpectedVersion: preview.Version}, att); err != nil {
 		t.Fatalf("ExecuteAnswer: %v", err)

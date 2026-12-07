@@ -106,12 +106,12 @@ func (f *ownerWaitFixture) holdFirst(t *testing.T) {
 	f.assertRun(t, f.first, "waiting", StatusAwaitingHuman)
 }
 
-// answerFirst は first の保留へ、回答の口（PrepareAnswer・ExecuteAnswer。flywheel answer が呼ぶもの）で回答する。
+// answerFirst は first の保留へ、回答の口（PrepareAnswerHold・ExecuteAnswer。flywheel answer が呼ぶもの）で回答する。
 func (f *ownerWaitFixture) answerFirst(t *testing.T) {
 	t.Helper()
-	p, err := f.s.PrepareAnswerOption(context.Background(), f.first, "ANSWER-MARKER", "", false)
+	p, err := f.s.PrepareAnswerHold(context.Background(), f.first, "", "ANSWER-MARKER", "", false)
 	if err != nil {
-		t.Fatalf("PrepareAnswer: %v", err)
+		t.Fatalf("PrepareAnswerHold: %v", err)
 	}
 	if _, _, err := f.s.ExecuteAnswer(context.Background(), AnswerRequest{ChallengeID: f.first, ExpectedVersion: p.Version, Answer: "ANSWER-MARKER"},
 		verifiedAttestationForTest(t, f.first)); err != nil {

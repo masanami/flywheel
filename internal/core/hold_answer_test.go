@@ -32,7 +32,7 @@ func optionHoldFixture(t *testing.T, in HoldOptionsInput) (*Store, string) {
 
 func answerWith(t *testing.T, s *Store, id, answer, option string, replan bool) (*Challenge, *Hold, error) {
 	t.Helper()
-	prev, err := s.PrepareAnswerOption(context.Background(), id, answer, option, replan)
+	prev, err := s.PrepareAnswerHold(context.Background(), id, "", answer, option, replan)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -109,12 +109,12 @@ func TestAnswerOption_InvalidIsRefusedWithoutWritingAndHoldStaysOpen(t *testing.
 			s, id := optionHoldFixture(t, tc.in)
 			before, _ := s.GetChallenge(context.Background(), id)
 			// 確かめ（本人確認の前）で断る。
-			if _, err := s.PrepareAnswerOption(context.Background(), id, tc.answer, tc.option, tc.replan); !errors.Is(err, ErrValidation) {
+			if _, err := s.PrepareAnswerHold(context.Background(), id, "", tc.answer, tc.option, tc.replan); !errors.Is(err, ErrValidation) {
 				t.Errorf("Prepare err = %v, want ErrValidation", err)
 			}
 			if tc.replan {
 				// 作り直しの指定との組が理由で断られる（選択肢が無い・識別が無いからではない）。
-				if _, err := s.PrepareAnswerOption(context.Background(), id, tc.answer, tc.option, true); err == nil || !strings.Contains(err.Error(), "cannot be combined") {
+				if _, err := s.PrepareAnswerHold(context.Background(), id, "", tc.answer, tc.option, true); err == nil || !strings.Contains(err.Error(), "cannot be combined") {
 					t.Errorf("Prepare err = %v, want the --option/--replan refusal", err)
 				}
 			}
@@ -153,10 +153,10 @@ func TestAnswerOption_RequiredHoldRefusesAnswerWithoutOptionAndListsOptions(t *t
 	}
 }
 
-func TestPrepareAnswerOption_ReturnsResolvedLabel(t *testing.T) {
+func TestPrepareAnswerHold_ReturnsResolvedLabel(t *testing.T) {
 	t.Parallel()
 	s, id := optionHoldFixture(t, answerOptsFixture)
-	p, err := s.PrepareAnswerOption(context.Background(), id, "", "skip", false)
+	p, err := s.PrepareAnswerHold(context.Background(), id, "", "", "skip", false)
 	if err != nil {
 		t.Fatal(err)
 	}

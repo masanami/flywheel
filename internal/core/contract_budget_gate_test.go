@@ -52,7 +52,7 @@ func (f *contractFixture) openQuestion(t *testing.T) string {
 func (f *contractFixture) answerHold(t *testing.T, answer string) {
 	t.Helper()
 	fixedActor(t, "alice")
-	prev, err := f.s.PrepareAnswerOption(context.Background(), f.cid, answer, "", false)
+	prev, err := f.s.PrepareAnswerHold(context.Background(), f.cid, "", answer, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

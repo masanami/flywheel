@@ -25,7 +25,7 @@ func overLimitHeld(t *testing.T) *paFixture {
 
 func (f *paFixture) answerHold(t *testing.T, option string) (*Challenge, error) {
 	t.Helper()
-	prev, err := f.s.PrepareAnswerOption(context.Background(), f.id, "", option, false)
+	prev, err := f.s.PrepareAnswerHold(context.Background(), f.id, "", "", option, false)
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +206,7 @@ func TestHoldAnswerTaskAddition_AddWhoseSavedOutputNoLongerPassesChangesNothing(
 func TestHoldAnswerTaskAddition_AddWithUnreadableDeclarationsIsRefusedWithoutPanicking(t *testing.T) {
 	t.Parallel()
 	f := overLimitHeld(t)
-	prev, err := f.s.PrepareAnswerOption(context.Background(), f.id, "", taskAddOptionAdd, false)
+	prev, err := f.s.PrepareAnswerHold(context.Background(), f.id, "", "", taskAddOptionAdd, false)
 	if err != nil {
 		t.Fatal(err)
 	}

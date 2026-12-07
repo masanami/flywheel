@@ -162,9 +162,9 @@ func TestBuildJ1Sections_IncludesHoldQuestionsAndAnswers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Verify: %v", err)
 	}
-	preview, err := s.PrepareAnswerOption(context.Background(), ch.ID, "UNIQUE-ANSWER-1", "", false)
+	preview, err := s.PrepareAnswerHold(context.Background(), ch.ID, "", "UNIQUE-ANSWER-1", "", false)
 	if err != nil {
-		t.Fatalf("PrepareAnswer: %v", err)
+		t.Fatalf("PrepareAnswerHold: %v", err)
 	}
 	if _, _, err := s.ExecuteAnswer(context.Background(), AnswerRequest{ChallengeID: ch.ID, Answer: "UNIQUE-ANSWER-1", ExpectedVersion: preview.Version}, att); err != nil {
 		t.Fatalf("ExecuteAnswer: %v", err)

@@ -235,7 +235,7 @@ func TestChatLink_Answer(t *testing.T) {
 		_, err := s.VerifyChallenge(context.Background(), ChannelCLI, c.ID, VerifyInput{Result: "uncertain", Question: sp("why?")})
 		must(t, err)
 		f := newChatFix(t, s)
-		prev, err := s.PrepareAnswerOption(context.Background(), c.ID, "because", "", false)
+		prev, err := s.PrepareAnswerHold(context.Background(), c.ID, "", "because", "", false)
 		must(t, err)
 		_, _, err = s.ExecuteAnswer(context.Background(), AnswerRequest{ChallengeID: c.ID, ExpectedVersion: prev.Version, Answer: "because"}, f.mark(t, c.ID))
 		must(t, err)
