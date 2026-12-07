@@ -136,10 +136,10 @@ it("#1635: 状態が ok から外れている間は隠し、ok に戻ると自�
   expect(await screen.findByTestId("toast")).toBeInTheDocument();
 });
 
-it("#1635: 知らせは、1 回の変化で 1 回だけ読む（トースト・対話の欄・一覧で共有する）", async () => {
+it("#1635: 知らせは、1 回の変化で 1 回だけ読む（トースト・対話の欄・あなた待ちの冒頭で共有する）", async () => {
   const { change, requests } = await openWith([old]);
-  await go("#/a/alpha/old/now");
-  await screen.findByTestId("notices");
+  await go("#/a/alpha/waiting");
+  await screen.findByRole("heading", { level: 2, name: /^あなた待ち/ });
   const reads = () =>
     requests.filter((r) => r.url === "/api/v1/workspaces/alpha/notices").length;
   const before = reads();

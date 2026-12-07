@@ -18,13 +18,10 @@ import {
 } from "./api/types.gen.ts";
 import type {
   CYCLE_END_REASON_CODES,
-  CYCLE_TRIGGER_CODES,
-  CycleWorkStages,
   REQUIREMENT_ORIGIN_CODES,
   SUPERVISOR_HAND_CODES,
   SUPERVISOR_REJECT_REASON_CODES,
   SUPERVISOR_RESULT_CODES,
-  WATCH_STATE_CODES,
 } from "./api/types.gen.ts";
 
 export const CARD_STATES = [
@@ -160,7 +157,7 @@ export const MARK_LABELS: Record<MarkKind, string> = {
 
 // 前提の課題の充足の表示。値は API の satisfied をそのまま写す（画面では導かない）。
 export const DEPENDENCY_SATISFIED_LABEL = "満たされている";
-// 満たされていない前提に添える語（課題の画面・課題の詳細で同じ語）。
+// 満たされていない前提に添える語。
 export const DEPENDENCY_UNMET_LABEL = "未解消";
 
 export const NO_ACTION_LABEL = "なし（エージェントが進める）";
@@ -323,24 +320,17 @@ export type CycleState = (typeof CYCLE_STATES)[number];
 // 読み込みの最中に出す文（枠と各画面で同じ）。
 export const LOADING_TEXT = "読み込んでいます";
 
-// 完了承認画面の反映の操作で、PR の head（head_sha）が null のとき。
-export const RELEASE_HEAD_MISSING_TEXT = "取得できませんでした";
-// 完了承認画面の反映の操作で、この完了確認と同時に承認されるか（approved_with_completion）の表示。
-// 承認されないときは、後ろに理由（excluded_note）を続ける。
-export const RELEASE_APPROVED_WITH_COMPLETION_TEXT = "同時に承認されます";
 // 検証の後に既定ブランチの取り込みだけが入り、CI が通っている head を同時に承認するときの注記（merge_in）。
 export const RELEASE_MERGE_IN_TEXT =
   "検証の後に既定ブランチの取り込みだけが入った head です（CI は通っています。検証の head → 今の head）: ";
-export const RELEASE_NOT_APPROVED_TEXT =
-  "同時には承認されません（未承認のまま残ります）: ";
-// 枠に数える使った額（tasks[].spent_usd）の見出し（タスクの詳細の「枠」の欄・完了承認画面のタスクの一覧）。
+// 枠に数える使った額（tasks[].spent_usd）の見出し（タスクの詳細の「枠」の欄）。
 export const TASK_SPENT_LABEL = "使った額";
 
 // 書き込みの口が 403・forbidden_origin で拒否されたときの案内（計画の承認と「サイクルを回す」で同じ文）。
 export const RELOAD_TEXT =
   "操作を受け付けられませんでした。ページを再読み込みしてからやり直してください（自動では再送しません）。";
 
-// サイクルの画面・「すべて」の区分に出す、状態だけの語（上の帯の語から「サイクル: 」を除いたもの）。
+// 「その他」の画面・「すべて」の区分に出す、状態だけの語（上の帯の語から「サイクル: 」を除いたもの）。
 export const CYCLE_STATE_SHORT_LABELS: Record<CycleState, string> = {
   running: "実行中",
   idle: "走っていない",
@@ -352,16 +342,6 @@ export function cycleStateText(state: string): string {
     ? CYCLE_STATE_SHORT_LABELS[state as CycleState]
     : state;
 }
-
-// 最後のサイクルの結果（サイクルの API の last_result。core の閉集合）。
-export const CYCLE_RESULTS = ["completed", "aborted", "interrupted"] as const;
-export type CycleResult = (typeof CYCLE_RESULTS)[number];
-
-export const CYCLE_RESULT_LABELS: Record<CycleResult, string> = {
-  completed: "異常なく終わった",
-  aborted: "途中でやめた",
-  interrupted: "途中で止まった",
-};
 
 // 終わった理由（サイクルの API の last_end_reason。core の閉集合）。知らない値は値のまま出す。
 export const CYCLE_END_REASON_LABELS: Record<
@@ -379,32 +359,6 @@ export const CYCLE_END_REASON_LABELS: Record<
 // 終わった理由が費用の上限のときの、続け方の案内。
 export const CYCLE_BUDGET_GUIDE_TEXT =
   "「サイクルを回す」を押すと、続きから進みます。費用の上限は、宣言で変えます。";
-
-// サイクルを始めたきっかけ（running.trigger）。
-export const CYCLE_TRIGGER_LABELS: Record<
-  (typeof CYCLE_TRIGGER_CODES)[number],
-  string
-> = {
-  manual: "手動",
-  ui: "画面のボタン",
-  approve: "承認",
-  reject: "差し戻し",
-  answer: "回答",
-  budget: "予算の変更",
-  ingest: "取り込み",
-  followup_promote: "フォローアップを課題に上げた",
-  continue: "続きから",
-};
-
-// 見ているタスクの様子（running.watching[].state）。
-export const WATCH_STATE_LABELS: Record<
-  (typeof WATCH_STATE_CODES)[number],
-  string
-> = {
-  working: "作業中",
-  verifying: "検証中",
-  waiting_owner: "あなたの回答か承認待ち",
-};
 
 // スーパーバイザーの手の種類（supervisor_actions[].hand）。null は判断できなかったとき。
 export const SUPERVISOR_HAND_LABELS: Record<
@@ -436,60 +390,6 @@ export const SUPERVISOR_REJECT_REASON_LABELS: Record<
   state_changed: "状態が変わっていた",
   owner_answered: "あなたが先に回答していた",
 };
-export const NO_SUPERVISOR_ACTIONS_TEXT =
-  "このサイクルでは、スーパーバイザーの手はありません";
-
-// サイクルを回すと進むものの段（状況の API の cycle_work.stages のキー）。表示の順もこの並び。
-// 段の件数は core が数え、ここは語と並びだけを持つ（Record の型で、全部のキーに語があることを守る）。
-export const CYCLE_WORK_STAGES = [
-  "release",
-  "settle",
-  "classify",
-  "plan",
-  "run",
-  "verify",
-  "learn",
-  "improve",
-  "cleanup",
-  "supervise",
-] as const satisfies readonly (keyof CycleWorkStages)[];
-export type CycleWorkStage = (typeof CYCLE_WORK_STAGES)[number];
-
-export const CYCLE_WORK_STAGE_LABELS: Record<keyof CycleWorkStages, string> = {
-  release: "main マージ",
-  settle: "要求の片付け",
-  classify: "分類",
-  plan: "計画",
-  run: "委譲",
-  verify: "完了の検証",
-  learn: "学び",
-  improve: "改修の提案",
-  cleanup: "片付け",
-  supervise: "スーパーバイザー待ち",
-};
-
-// 課題の画面の凡例。区分の語は PHASE_LABELS と同じで、「次に実行」だけ括弧の補足を添える。
-export const PHASE_LEGEND_ORDER = [
-  "running",
-  "waiting",
-  "next",
-  "blocked",
-  "done",
-] as const satisfies readonly TaskPhase[];
-
-export const PHASE_LEGEND_LABELS: Record<
-  (typeof PHASE_LEGEND_ORDER)[number],
-  string
-> = {
-  running: PHASE_LABELS.running,
-  waiting: PHASE_LABELS.waiting,
-  next: "次に実行（前提は済み）",
-  blocked: PHASE_LABELS.blocked,
-  done: PHASE_LABELS.done,
-};
-
-export const LEGEND_EDGE_HINT = "線は前提です（左が終わると、右が走れます）。";
-
 // 課題の詳細の語。値は core が決め、ここは文言だけを持つ。
 export const FOLLOWUP_STATUS_LABELS: Record<string, string> = {
   open: "未",

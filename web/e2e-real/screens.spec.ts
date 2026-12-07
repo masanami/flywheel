@@ -22,27 +22,13 @@ test.use({ baseURL: process.env[BASE_URL_ENV] });
 
 const AGENT = "seed";
 
-test("AC-440 #813: 本物の serve で、課題の画面に、種にした課題のタスクのツリーが出る", async ({
+test("AC-440 #813: 本物の serve で、課題の詳細に、種にした課題のタスクのツリーが出る", async ({
   page,
 }) => {
-  await page.goto(`/#/a/${AGENT}/old/challenges`);
-  await expect(
-    page.getByRole("heading", { name: "課題", exact: true }),
-  ).toBeVisible();
-  // C-2 を前提にする課題にも同じリンクが出るので、枠の見出しにある課題自身のリンクで特定する。
-  const frame = page.getByTestId("challenge-frame").filter({
-    has: page
-      .getByRole("heading", { level: 3 })
-      .getByRole("link", { name: "進行中の課題", exact: true }),
-  });
-  await expect(frame).toHaveCount(1);
-  await expect(frame).toBeVisible();
-  await expect(
-    frame
-      .getByRole("heading", { level: 3 })
-      .getByRole("link", { name: "進行中の課題", exact: true }),
-  ).toHaveAttribute("href", `#/a/${AGENT}/challenges/C-2`);
-  const tree = frame.getByTestId("task-tree");
+  await page.goto(`/#/a/${AGENT}/work`);
+  await page.getByRole("link", { name: "進行中の課題" }).first().click();
+  await expect(page).toHaveURL(new RegExp(`#/a/${AGENT}/challenges/C-2$`));
+  const tree = page.getByTestId("task-tree");
   await expect(tree).toBeVisible();
   // 進行中の課題のタスク 3 件
   for (const key of ["タスク a", "タスク b", "タスク c"]) {
@@ -77,15 +63,13 @@ test("AC-441 #813: 本物の serve で、フォローアップの一覧に、種
   ).toBeVisible();
 });
 
-test("AC-442 #813: 本物の serve で、「いま進められること」に、種にした計画の承認待ちの課題の題名が出る", async ({
+test("AC-442 #813: 本物の serve で、「あなた待ち」に、種にした計画の承認待ちの課題の題名が出る", async ({
   page,
 }) => {
-  await page.goto(`/#/a/${AGENT}/old/now`);
-  await expect(
-    page.getByRole("heading", { name: "いま進められること" }),
-  ).toBeVisible();
+  await page.goto(`/#/a/${AGENT}/waiting`);
   await expect(
     page
+      .getByTestId("waiting-rows")
       .locator('[data-kind="plan_approval"]')
       .filter({ hasText: "計画の承認待ちの課題" }),
   ).toBeVisible();
@@ -134,6 +118,7 @@ test("#1560: 本物の serve で、設定の画面に、いま効いている設
     "auto_cycle",
     "cycle_budget",
     "max_run_budget",
+    "proposal_limit",
     "repos",
     "size_budgets",
     "version",
@@ -142,6 +127,7 @@ test("#1560: 本物の serve で、設定の画面に、いま効いている設
   await expect(page.getByRole("heading", { name: "設定" })).toBeVisible();
   await expect(page.getByTestId("settings-cost")).toContainText("USD");
   await expect(page.getByTestId("settings-auto-cycle")).toBeVisible();
+  await expect(page.getByTestId("settings-proposal-limit")).toBeVisible();
   await expect(page.getByTestId("settings-guide")).toContainText(
     "ほかの設定は右の対話の欄で伝えてください。",
   );
@@ -503,7 +489,7 @@ test("目標と優先度: 本物の serve で、フォームから足す・直�
 test("#1055: 本物の serve で、対話の欄の「新しい会話」が 204（本文なし）で成功し、欄にエラーが出ない", async ({
   page,
 }) => {
-  await page.goto(`/#/a/${AGENT}/old/challenges`);
+  await page.goto(`/#/a/${AGENT}/waiting`);
   const panel = page.getByTestId("chat-panel");
   await expect(panel).toBeVisible();
   const done = page.waitForResponse(
@@ -516,7 +502,7 @@ test("#1055: 本物の serve で、対話の欄の「新しい会話」が 204�
   await expect(panel.getByTestId("chat-error")).toHaveCount(0);
 });
 
-test("AC-352 #813: 本物の serve で、計画の承認の画面の「承認」を押すと、課題が進行中（in_progress）になる", async ({
+test("AC-352 #813: 本物の serve で、課題の詳細の計画の部品の「承認」を押すと、課題が進行中（in_progress）になる", async ({
   page,
   request,
 }) => {
@@ -531,11 +517,9 @@ test("AC-352 #813: 本物の serve で、計画の承認の画面の「承認」
   };
   expect(await stateOf()).toBe("awaiting_plan_approval");
 
-  await page.goto(`/#/a/${AGENT}/old/challenges/C-1/approve-plan`);
-  await expect(
-    page.getByRole("heading", { name: /^計画の承認: / }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "承認", exact: true }).click();
+  await page.goto(`/#/a/${AGENT}/challenges/C-1`);
+  await page.getByTestId("detail-plan-panel-toggle").click();
+  await page.getByTestId("plan-panel-approve").click();
   await expect(page.getByText("承認しました。")).toBeVisible();
   expect(await stateOf()).toBe("in_progress");
 });

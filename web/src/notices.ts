@@ -10,7 +10,6 @@ import { hrefOf } from "./shell/route.ts";
 // 知らせ（GET …/notices）の文の部品。種類・件数・理由は core の値で、ここは文に直して行き先を付けるだけ。
 // 終わった理由の言葉は labels.ts から読むだけ。知らせの言葉はこのファイルに置く。
 
-export const NOTICE_SECTION_TITLE = "最近起きたこと";
 export const NOTICE_BADGE = "知らせ";
 const UNKNOWN_CHALLENGE_TITLE = "題名を読めない課題";
 const UNKNOWN_TASK_TITLE = "題名を読めないタスク";

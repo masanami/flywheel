@@ -5,7 +5,7 @@ import { MoreScreen } from "../screens/more/MoreScreen.tsx";
 import { SettingsScreen } from "../screens/settings/SettingsScreen.tsx";
 import { WaitingScreen } from "../screens/waiting/WaitingScreen.tsx";
 import { WorkScreen } from "../screens/work/WorkScreen.tsx";
-import type { Query, Route } from "./route.ts";
+import type { AgentScreen, Query, Route } from "./route.ts";
 
 export type ScreenProps = {
   live: LiveState;
@@ -16,10 +16,7 @@ export type ScreenProps = {
 
 // 新しい行き先ごとの画面。後の課題は、自分の行を差し替えるだけで画面を差し込める。
 // 画面が自分の状態を持つものは、エージェントごとに作り直す（key）。
-export const NEW_SCREENS: Record<
-  "waiting" | "work" | "goals" | "settings" | "other",
-  ComponentType<ScreenProps>
-> = {
+export const NEW_SCREENS: Record<AgentScreen, ComponentType<ScreenProps>> = {
   waiting: ({ live, agentName }) => (
     <WaitingScreen key={agentName} live={live} agentName={agentName} />
   ),

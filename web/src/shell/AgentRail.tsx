@@ -1,9 +1,6 @@
 import type { LiveState } from "../live/useLive.ts";
-import { type AgentScreen, type Route, hrefOf } from "./route.ts";
+import { type Route, hrefOf } from "./route.ts";
 import { fleetWaiting, waitingCounts, waitingTotal } from "./waiting.ts";
-
-// 「その他」の下に置く古い画面。
-const OTHER_SCREENS: AgentScreen[] = ["other", "now", "challenges", "cycle"];
 
 // 頭文字は名前の先頭の 1 字（英字は大文字）。
 export function initialOf(name: string): string {
@@ -28,9 +25,7 @@ export function AgentRail({
   // 「その他」は選んでいるエージェント（無ければ先頭の読めるエージェント）の「その他」を開く。
   const otherTarget =
     selected ?? agents.find((w) => w.state === "ok")?.name ?? null;
-  const selectedOther =
-    current?.kind === "agent" &&
-    OTHER_SCREENS.some((s) => s === current.screen);
+  const selectedOther = current?.kind === "agent" && current.screen === "other";
   return (
     <nav className="agent-rail" aria-label="エージェント">
       <span className="agent-rail-brand">flywheel</span>

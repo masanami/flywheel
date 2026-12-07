@@ -112,7 +112,7 @@ const ws = (name: string) => `/api/v1/workspaces/${encodeURIComponent(name)}`;
 export interface ReadApi {
   workspaces(): Promise<WorkspaceList>;
   status(name: string): Promise<StatusResponse>;
-  // 取り込めるもの（上流の読み取り）を含む状況。「いま進められること」の画面だけが呼ぶ。
+  // 取り込めるもの（上流の読み取り）を含む状況。手動の取り込みの節を出す画面だけが呼ぶ。
   statusIngestable(name: string): Promise<StatusResponse>;
   // 課題のツリー（表示の区分・タスクの進み・費用・未のフォローアップの件数は core の値）。
   tree(name: string): Promise<TreeResponse>;

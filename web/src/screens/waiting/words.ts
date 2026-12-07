@@ -20,7 +20,7 @@ export const DISPLAY_KINDS: readonly WaitingKind[] = [
   "slot",
 ];
 
-// 新画面の 4 区分。旧画面・課題の詳細で使う WaitingKind とは別にする。
+// 新画面の 4 区分。課題の詳細などで使う WaitingKind とは別にする。
 type WaitingCategory =
   | "completion"
   | "question"

@@ -13,11 +13,6 @@ export const CYCLE_END_REASON_LABEL = "最後に終わった理由";
 export const CYCLE_UNREADABLE_TEXT = "サイクルの状態を読めませんでした。";
 
 export const LINKS_HEADING = "ほかの画面";
-export const OLD_SCREEN_LINKS = [
-  { screen: "now", label: "いま進められること" },
-  { screen: "challenges", label: "課題" },
-  { screen: "cycle", label: "サイクル" },
-] as const;
 export const ALL_LINK_LABEL = "すべて";
 
 // サイクルの状態の表示の語。状態の型と並びは複数の画面が使うので labels.ts にある。

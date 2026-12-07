@@ -22,17 +22,16 @@ test("AC-104 #808: 課題の詳細の画面で再読み込みすると、同じ�
   await expect(page.getByTestId("detail-plan-view")).toBeVisible();
 });
 
-test("AC-105 #808: 課題の画面から課題の詳細へ移った後、ブラウザの「戻る」を押すと、課題の画面に戻る", async ({
+test("AC-105 #808: 仕事の状態から課題の詳細へ移った後、ブラウザの「戻る」を押すと、仕事の状態に戻る", async ({
   page,
 }) => {
-  await page.goto("/#/a/alpha/old/challenges");
-  await expect(page.getByTestId("challenge-frame").first()).toBeVisible();
-  await page.getByRole("link", { name: C28, exact: true }).click();
+  await page.goto("/#/a/alpha/work");
+  await page.getByRole("link", { name: "C-28" }).click();
   await expect(page.getByTestId("challenge-detail")).toBeVisible();
   expect(page.url()).toContain("/challenges/C-28");
   await page.goBack();
-  await expect(page.getByTestId("challenge-frame").first()).toBeVisible();
-  expect(page.url()).toMatch(/#\/a\/alpha\/old\/challenges$/);
+  await expect(page.getByRole("heading", { name: "仕事の状態" })).toBeVisible();
+  expect(page.url()).toMatch(/#\/a\/alpha\/work$/);
 });
 
 test("AC-431 #808: 幅 360px で、課題の詳細の画面は、ページ全体が横にスクロールしない", async ({
@@ -89,27 +88,9 @@ test("旧 history URL は同じ課題の詳細を開き、独立した記録を�
   expect(requests.some((url) => url.includes("/log?challenge="))).toBe(false);
 });
 
-test("AC-126 #964: 完了承認画面に、通したコンフリクトの解消の件数と、宛先の語・直したファイルが出る", async ({
+test("AC-128 #964: 通したコンフリクトの解消が 0 件の課題の詳細には、その区画が出ない", async ({
   page,
 }) => {
-  await page.goto("/#/a/alpha/old/challenges/C-7/approve-completion");
-  await expect(page.getByTestId("approve-completion")).toBeVisible();
-  const box = page.getByTestId("conflict-fixes");
-  await expect(box).toBeVisible();
-  await expect(box.getByTestId("conflict-fixes-count")).toHaveText("1");
-  await expect(box.getByTestId("conflict-fix-target")).toHaveText("マージ先");
-  await expect(box.getByTestId("conflict-fix-files")).toContainText(
-    "pricing/table.csv",
-  );
-});
-
-test("AC-128 #964: 通したコンフリクトの解消が 0 件の課題では、完了承認画面にも課題の詳細にも、その区画が出ない", async ({
-  page,
-}) => {
-  // beta の C-3 は完了確認待ちで、通したコンフリクトの解消を持たない
-  await page.goto("/#/a/beta/old/challenges/C-3/approve-completion");
-  await expect(page.getByTestId("approve-completion")).toBeVisible();
-  await expect(page.getByTestId("conflict-fixes")).toHaveCount(0);
   await page.goto("/#/a/alpha/challenges/C-5");
   await expect(page.getByTestId("challenge-detail")).toBeVisible();
   await expect(page.getByTestId("conflict-fixes")).toHaveCount(0);

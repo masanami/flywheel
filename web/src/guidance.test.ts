@@ -1,10 +1,8 @@
 import { expect, it } from "vitest";
 import guidance from "./guidance.json";
 import {
-  APPROVAL_REJECT_NOTE,
   COMPLETION_APPROVED_NOTE,
   COMPLETION_BUTTON_NOTE,
-  COMPLETION_RELEASE_NOTE,
   CONVERSATION_NOTE,
   OUTSIDE_NOTE,
   type Template,
@@ -89,19 +87,12 @@ it("AC-445 #814: guidance.json の S2c で足した案内に「main マージ」
   }
 });
 
-// #927: 完了承認画面の案内は、対話で伝える方法だけを出す（コマンドの例は出さない）。
-it("#927: 完了承認画面の案内は、ターミナルのコマンドの例（flywheel）を含まず、対話で伝える方法を示す", () => {
-  for (const note of [
-    COMPLETION_BUTTON_NOTE,
-    COMPLETION_RELEASE_NOTE,
-    APPROVAL_REJECT_NOTE,
-    COMPLETION_APPROVED_NOTE,
-  ]) {
+// #927: 完了確認の承認の案内は、コマンドの例を出さない。
+it("#927: 完了確認の承認の案内は、ターミナルのコマンドの例（flywheel）を含まない", () => {
+  for (const note of [COMPLETION_BUTTON_NOTE, COMPLETION_APPROVED_NOTE]) {
     expect(note.length).toBeGreaterThan(0);
     expect(note).not.toContain("flywheel");
   }
-  expect(COMPLETION_RELEASE_NOTE).toContain("対話");
-  expect(APPROVAL_REJECT_NOTE).toContain("対話");
   expect(COMPLETION_BUTTON_NOTE).toContain("同時に main マージ");
   expect(COMPLETION_APPROVED_NOTE).toContain("記録しました");
 });

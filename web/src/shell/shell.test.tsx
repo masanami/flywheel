@@ -191,7 +191,7 @@ it("AC-85 #803: エージェントが 1 つだけのとき「すべて」は出�
 });
 
 it("AC-86 #803: 選んでいるエージェントの要素に aria-current が付く", async () => {
-  await open([{ name: "alpha" }, { name: "beta" }], "#/a/beta/old/now");
+  await open([{ name: "alpha" }, { name: "beta" }], "#/a/beta/work");
   const beta = await within(rail()).findByRole("link", { name: /beta/ });
   expect(beta).toHaveAttribute("aria-current", "page");
   expect(
@@ -300,21 +300,6 @@ it("AC-101 #803 #1547: ハッシュが #/a/<名前>/work のとき「仕事の�
 });
 
 it.each([
-  ["now", "いま進められること"],
-  ["challenges", "課題"],
-  ["cycle", "サイクル"],
-])("#1547: 古い画面（old/%s）は開ける", async (path, title) => {
-  await open([{ name: "alpha" }], `#/a/alpha/old/${path}`);
-  expect(
-    await screen.findByRole("heading", { name: title }),
-  ).toBeInTheDocument();
-  expect(within(rail()).getByRole("link", { name: "その他" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
-});
-
-it.each([
   ["now", "waiting", /^あなた待ち/],
   ["challenges", "work", /^仕事の状態$/],
   ["cycle", "other", /^その他$/],
@@ -341,7 +326,7 @@ it("#1547: 目標と優先度・設定は、右の対話の欄で伝える旨の
   ).toBeInTheDocument();
 });
 
-it("#1547: 左の列の「その他」は、古い画面への行き先の一覧を開く", async () => {
+it("#1547: 左の列の「その他」は「その他」の画面を開く", async () => {
   await open([{ name: "alpha" }]);
   fireEvent.click(await within(rail()).findByRole("link", { name: "その他" }));
   await waitFor(() => expect(window.location.hash).toBe("#/a/alpha/other"));
@@ -351,12 +336,7 @@ it("#1547: 左の列の「その他」は、古い画面への行き先の一覧
     within(section)
       .getAllByRole("link")
       .map((a) => a.getAttribute("href")),
-  ).toEqual([
-    "#/a/alpha/old/now",
-    "#/a/alpha/old/challenges",
-    "#/a/alpha/old/cycle",
-    "#/all",
-  ]);
+  ).toEqual(["#/all"]);
 });
 
 it("#1547: 対話の欄は上の帯の下ではなく、本文の列と並んで置く", async () => {
@@ -395,7 +375,7 @@ it("AC-106 #803: 無いエージェントを指す URL は「見つかりませ�
 });
 
 it("AC-109 #803: 一覧の応答が返るまで「見つかりません」は出ず「読み込んでいます」が出る", async () => {
-  window.location.hash = "#/a/nobody/old/now";
+  window.location.hash = "#/a/nobody/waiting";
   installFakes({
     ...bodiesOf([{ name: "alpha" }]),
     "/api/v1/workspaces": () =>

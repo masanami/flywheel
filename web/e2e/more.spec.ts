@@ -59,13 +59,17 @@ test("その他: 取り込める Issue を選んで取り込むと、課題へ�
     .getByRole("checkbox")
     .first()
     .check();
+  await expect(page.getByTestId("ingest-button")).toContainText(
+    "選んだ 1 件を取り込んで、計画まで進める",
+  );
   await page.getByTestId("ingest-button").click();
   await expect(page.getByTestId("ingest-done")).toBeVisible();
+  await noHorizontalScroll(page);
   await page.getByRole("button", { name: "読み直す" }).click();
   await expect(page.getByTestId("ingestable-list")).toBeVisible();
 });
 
-test("その他: フォローアップの節があり、古い画面への行き先からサイクルの画面が開く", async ({
+test("その他: フォローアップの節があり、ほかの画面の行き先から「すべて」が開く", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/other");
@@ -73,9 +77,6 @@ test("その他: フォローアップの節があり、古い画面への行き
     page.getByRole("heading", { name: "フォローアップ" }),
   ).toBeVisible();
   const nav = page.getByRole("navigation", { name: "ほかの画面" });
-  await nav.getByRole("link", { name: "サイクル", exact: true }).click();
-  await expect(page).toHaveURL(/#\/a\/alpha\/old\/cycle$/);
-  await expect(
-    page.getByRole("heading", { name: "サイクル", exact: true }),
-  ).toBeVisible();
+  await nav.getByRole("link", { name: "すべて", exact: true }).click();
+  await expect(page).toHaveURL(/#\/all$/);
 });

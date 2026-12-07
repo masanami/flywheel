@@ -94,7 +94,7 @@ function OpenPlanPanel({
   );
 }
 
-// 種類の語は課題の画面と同じ（shell/waiting.ts）。知らないコードは生のコードを出す。
+// 種類の語は shell/waiting.ts。知らないコードは生のコードを出す。
 const waitingLabel = (a: string): string => {
   const k = waitingKindsOfActions([a])[0];
   return k ? WAITING_LABELS[k] : a;

@@ -2,7 +2,7 @@ import type { CARD_ACTION_CODES, StatusNeedsHuman } from "../api/types.gen.ts";
 import { COMPLETION_CHECK_LABEL } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 
-// あなたを待っているものの種類。表示の順もこの並び。後の画面（いま進められること・すべて）が共通に使う。
+// あなたを待っているものの種類。表示の順もこの並び。画面（あなた待ち・すべて）が共通に使う。
 export const NO_WAITING_TEXT = "あなたを待っているものはありません。";
 
 export const WAITING_KINDS = [

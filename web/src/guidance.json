@@ -2,14 +2,12 @@
   "outside_note": "本人確認が要る操作です。ターミナルで行うときは、Claude Code の外のターミナルで次のコマンドを実行してください。",
   "conversation_note": "Claude Code との対話で伝えれば、LLM が記録します（ターミナルのコマンドの代わりに使えます）。",
   "completion_button_note": "このボタンは、完了を承認し、同時に main マージ（main に入る PR）のうち「同時に承認されます」と示したものも承認します。",
-  "completion_release_note": "main へマージせずに完了だけを承認したいときは、Claude Code との対話かターミナルで、main マージを保留して承認すると伝えてください。",
-  "completion_reject_note": "差し戻すときは、Claude Code との対話で、差し戻す旨と理由を伝えてください。",
   "cycle_start_notes": {
     "started": "サイクルを始めました。",
     "already_running": "走っているサイクルが、続きを進めます。",
     "no_work": "いま進められるものが無いので、サイクルは始めていません。",
     "disabled": "サイクルを自動で始めない設定です。",
-    "unavailable": "サイクルを始められませんでした。サイクルの画面の「サイクルを回す」から始められます。"
+    "unavailable": "サイクルを始められませんでした。「その他」の画面の「サイクルを回す」から始められます。"
   },
   "completion_approved_note": "完了確認を記録しました。「同時に承認されます」と示した main マージ（main に入る PR）も同時に承認しました。",
   "conversation_actions": [
@@ -50,13 +48,6 @@
       "template": "flywheel answer <C-ID> --workspace <パス> --hold <H-ID> --answer <回答>"
     },
     {
-      "id": "answer-choice",
-      "when": { "context": "plan_approval" },
-      "command": ["answer"],
-      "flags": ["workspace", "choice"],
-      "template": "flywheel answer <C-ID> --workspace <パス> --choice <問いの番号>=<選択肢の番号>"
-    },
-    {
       "id": "answer-spec-choice",
       "when": { "context": "spec_question" },
       "command": ["answer"],
@@ -78,49 +69,11 @@
       "template": "flywheel budget <C-ID> --workspace <パス> --impl-usd <額>"
     },
     {
-      "id": "ingest",
-      "when": { "context": "ingest" },
-      "command": ["ingest"],
-      "flags": ["workspace"],
-      "template": "flywheel ingest <external_key> --workspace <パス>"
-    },
-    {
       "id": "cycle",
       "when": { "context": "cycle" },
       "command": ["cycle"],
       "flags": ["workspace"],
       "template": "flywheel cycle --workspace <パス>"
-    },
-    {
-      "id": "slot-clear",
-      "when": { "context": "slot" },
-      "command": ["slot", "clear"],
-      "flags": ["workspace"],
-      "template": "flywheel slot clear <SLOT-ID> --workspace <パス>"
-    },
-    {
-      "id": "followup-done",
-      "when": { "context": "followups" },
-      "command": ["followup", "done"],
-      "flags": ["workspace", "note"],
-      "template": "flywheel followup done <F-ID> --workspace <パス> --note <確かめた結果>",
-      "note": "済みにします（確かめた結果を書きます）"
-    },
-    {
-      "id": "followup-drop",
-      "when": { "context": "followups" },
-      "command": ["followup", "drop"],
-      "flags": ["workspace", "reason"],
-      "template": "flywheel followup drop <F-ID> --workspace <パス> --reason <理由>",
-      "note": "捨てます（本人確認が要ります）"
-    },
-    {
-      "id": "followup-promote",
-      "when": { "context": "followups" },
-      "command": ["followup", "promote"],
-      "flags": ["workspace"],
-      "template": "flywheel followup promote <F-ID> --workspace <パス>",
-      "note": "課題に上げます（1 回に 1 件。本人確認が要ります）"
     }
   ]
 }

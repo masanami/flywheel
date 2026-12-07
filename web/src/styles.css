@@ -373,7 +373,7 @@ body {
   font-size: 0.75rem;
 }
 
-/* 「サイクルを回す」「サイクルを止める」の結果の知らせ（外枠とサイクルの画面で共有）。 */
+/* 「サイクルを回す」「サイクルを止める」の結果の知らせ（外枠と「その他」の画面で共有）。 */
 .cycle-notice {
   flex-basis: 100%;
   margin-top: 4px;
@@ -711,66 +711,31 @@ body {
   }
 }
 
-/* 課題の画面: 凡例・課題の枠・タスクのツリー */
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem 0.6rem;
-  margin: 0.5rem 0;
-  font-size: 0.85rem;
-}
-.legend-hint {
-  color: var(--board-muted-fg);
-}
-.phase-pill {
-  padding: 0.1rem 0.5rem;
-  border: 1px solid var(--phase-border);
-  border-radius: 999px;
-}
-.phase-pill[data-phase="running"],
+/* タスクのツリー */
 .task-box[data-phase="running"] {
   background: var(--phase-running-bg);
   border-color: var(--phase-running-border);
 }
-.phase-pill[data-phase="waiting"],
 .task-box[data-phase="waiting"] {
   background: var(--phase-waiting-bg);
   border-color: var(--board-needs-human-border);
 }
-.phase-pill[data-phase="next"],
 .task-box[data-phase="next"] {
   background: var(--phase-next-bg);
   border-color: var(--phase-next-border);
 }
-.phase-pill[data-phase="blocked"],
 .task-box[data-phase="blocked"] {
   background: var(--phase-blocked-bg);
   border-color: var(--phase-blocked-border);
 }
-.phase-pill[data-phase="done"],
 .task-box[data-phase="done"] {
   background: var(--phase-done-bg);
   border-color: var(--phase-done-bg);
   color: var(--board-muted-fg);
 }
-.phase-pill[data-phase="cancelled"],
 .task-box[data-phase="cancelled"] {
   background: var(--phase-cancelled-bg);
   border-color: var(--board-error-fg);
-}
-.challenge-frame {
-  min-width: 0;
-  margin: 0.75rem 0;
-  padding: 12px 14px;
-  border: 1px solid var(--board-card-border);
-  border-radius: 10px;
-  background: var(--board-card-bg);
-}
-.challenge-frame h3 {
-  margin: 0 0 0.4rem;
-  font-size: 1rem;
-  overflow-wrap: anywhere;
 }
 .status-pill,
 .action-pill {
@@ -783,21 +748,6 @@ body {
 .action-pill {
   background: var(--board-needs-human-bg);
   border-color: var(--board-needs-human-border);
-}
-.frame-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-  font-size: 0.85rem;
-  color: var(--board-muted-fg);
-}
-.frame-meta b {
-  color: var(--board-fg);
-}
-.frame-deps {
-  margin: 0.4rem 0;
-  font-size: 0.85rem;
-  overflow-wrap: anywhere;
 }
 .dep-unmet {
   color: var(--board-error-fg);
@@ -857,9 +807,6 @@ a.task-box:hover {
 .task-phase {
   color: var(--board-muted-fg);
 }
-.done-toggle {
-  margin: 0.5rem 0;
-}
 
 /* 課題・タスクの詳細の共通スタイル */
 .detail {
@@ -918,22 +865,7 @@ a.task-box:hover {
   margin: 0.3rem 0;
   overflow-wrap: anywhere;
 }
-/* ---- 「いま進められること」 ---- */
-.now-screen {
-  min-width: 0;
-  max-width: 100%;
-}
-.now-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-  margin: 0.5rem 0;
-  color: var(--board-muted-fg);
-  font-size: 0.9rem;
-}
-.now-meta a {
-  color: var(--board-link);
-}
+/* ---- 区分・一覧の行・補足の文（now-*） ---- */
 .now-block {
   margin: 1rem 0;
   min-width: 0;
@@ -949,7 +881,6 @@ a.task-box:hover {
   font-size: 1rem;
 }
 .now-list,
-.now-stages,
 .now-children {
   margin: 0.25rem 0;
   padding-left: 0;
@@ -959,44 +890,10 @@ a.task-box:hover {
   padding-left: 1rem;
   list-style: disc;
 }
-.now-stages {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-}
 .now-row {
   padding: 0.4rem 0;
   border-bottom: 1px solid var(--board-border);
   overflow-wrap: anywhere;
-}
-.now-kind {
-  display: inline-block;
-  padding: 0 0.4rem;
-  border: 1px solid var(--board-border);
-  border-radius: 999px;
-  font-size: 12px;
-}
-.now-kind[data-kind-group="approval"] {
-  background: var(--board-needs-human-bg);
-  border-color: var(--board-needs-human-border);
-}
-.now-waited {
-  margin-left: 0.25rem;
-  color: var(--board-muted-fg);
-  font-size: 12px;
-}
-.now-stalled {
-  display: inline-block;
-  padding: 0 0.5rem;
-  border-radius: 999px;
-  background: #b3261e;
-  color: #fff;
-  font-size: 12px;
-  font-weight: 700;
-}
-.now-row[data-stalled="true"] {
-  border-left: 4px solid #b3261e;
-  padding-left: 0.5rem;
 }
 .now-hint {
   margin: 0.1rem 0;
@@ -1089,42 +986,9 @@ a.task-box:hover {
   white-space: pre;
 }
 
-/* 計画の承認の画面 */
-.plan-approval,
+/* 計画の論点と、承認の後の知らせ */
 .plan-approved-note {
   max-width: 100%;
-}
-/* 計画の中身（左）と「問いと推奨」（右）。狭い画面では縦に並べる */
-.plan-cols {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0 1.5rem;
-}
-.plan-main,
-.plan-side {
-  min-width: 0;
-}
-@media (min-width: 60rem) {
-  .plan-cols {
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    align-items: start;
-  }
-  /* 「問いと推奨」が無い（過去の形の計画）ときは、1 列のまま */
-  .plan-cols > .plan-main:only-child {
-    grid-column: 1 / -1;
-  }
-}
-.plan-meta {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.25rem 1rem;
-  margin: 0 0 0.75rem;
-}
-.plan-meta dt {
-  font-weight: bold;
-}
-.plan-meta dd {
-  margin: 0;
 }
 .plan-topic {
   border-left: 3px solid currentColor;
@@ -1134,10 +998,6 @@ a.task-box:hover {
 }
 .plan-recommended-mark {
   font-weight: bold;
-}
-.plan-approval pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 /* 仕様の文書を開く所と、下書きづくりの答えの一覧（長いパスで画面を横に伸ばさない） */
@@ -1149,7 +1009,7 @@ a.task-box:hover {
   overflow-wrap: anywhere;
 }
 
-/* サイクルの画面・すべてのエージェント */
+/* 「その他」のサイクルの値・すべてのエージェント */
 .cycle-facts {
   display: grid;
   gap: 0.4rem;
@@ -1325,12 +1185,6 @@ textarea {
 .shell-body h3 {
   font-size: 15px;
 }
-.now-meta b {
-  color: var(--board-fg);
-}
-.now-screen .now-block {
-  margin: 22px 0 10px;
-}
 .now-block h3 {
   margin: 0 0 8px;
 }
@@ -1343,7 +1197,6 @@ textarea {
   border-radius: 10px;
   padding: 10px 14px;
 }
-.now-list[data-testid="waiting-list"],
 .all-waiting {
   background: var(--board-needs-human-bg);
   border-color: var(--board-needs-human-border);
@@ -1352,10 +1205,6 @@ textarea {
 .all-waiting > :last-child,
 .all-agents > :last-child {
   border-bottom: none;
-}
-.now-kind {
-  background: var(--board-card-bg);
-  border-radius: 999px;
 }
 .now-hint {
   font-size: 12px;
@@ -1418,9 +1267,6 @@ textarea {
 .chat-session-actions {
   flex-wrap: wrap;
 }
-.plan-main > section,
-.plan-side,
-.plan-side > section,
 .task-detail > section:not(.detail-waiting) {
   min-width: 0;
   padding: 12px 14px;
@@ -1429,19 +1275,6 @@ textarea {
   border: 1px solid var(--board-card-border);
   border-radius: 10px;
 }
-.plan-main > section:first-child,
-.plan-side,
-.plan-side > section:first-child {
-  margin-top: 0;
-}
-.plan-side:has(> section) {
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-.plan-main > section > h3:first-child,
-.plan-side > h3:first-child,
-.plan-side > section > h3:first-child,
 .task-detail > section > h3:first-child {
   margin-top: 0;
 }
@@ -1465,13 +1298,6 @@ textarea {
 .approval-control-error {
   font-size: 12px;
 }
-.plan-approval > .approval-control {
-  padding: 12px 14px;
-  background: var(--board-card-bg);
-  border: 1px solid var(--board-card-border);
-  border-radius: 10px;
-  margin: 12px 0;
-}
 .followup-tab {
   color: var(--board-fg);
   border-radius: 999px;
@@ -1479,24 +1305,6 @@ textarea {
 .followup-tab[aria-pressed="true"] {
   background: var(--board-chip-active-bg);
   color: var(--board-chip-active-fg);
-}
-.now-stages > li {
-  padding: 6px 9px;
-  border: 1px solid var(--board-card-border);
-  border-radius: 9px;
-  background: var(--board-card-bg);
-}
-.now-row[data-kind="plan_approval"] > a,
-.now-row[data-kind="completion_approval"] > a {
-  display: inline-block;
-  padding: 5px 10px;
-  border-radius: 8px;
-  margin: 2px 0;
-  background: var(--board-chip-active-bg);
-  color: var(--board-chip-active-fg);
-  text-decoration: none;
-  max-width: 100%;
-  vertical-align: middle;
 }
 
 .chat-runtime {

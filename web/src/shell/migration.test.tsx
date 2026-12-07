@@ -37,11 +37,6 @@ it.each([
   "#/a/alpha/challenges/C-1/plan",
   "#/a/alpha/challenges/C-1/tasks/T-1",
   "#/a/alpha/chat/s-1",
-  "#/a/alpha/old/now",
-  "#/a/alpha/old/challenges",
-  "#/a/alpha/old/cycle",
-  "#/a/alpha/old/challenges/C-1/approve-plan",
-  "#/a/alpha/old/challenges/C-1/approve-completion",
 ])("#1582: %s はそのまま開く", (hash) => {
   expect(moved(hash)).toBe(hash);
 });
@@ -49,8 +44,12 @@ it.each([
 it.each([
   "#/a/alpha/nope",
   "#/a/alpha/now/x",
-  "#/a/alpha/old/followups",
-  "#/a/alpha/old/waiting",
+  // 消した古い画面の置き場（#1583）
+  "#/a/alpha/old/now",
+  "#/a/alpha/old/challenges",
+  "#/a/alpha/old/cycle",
+  "#/a/alpha/old/challenges/C-1/approve-plan",
+  "#/a/alpha/old/challenges/C-1/approve-completion",
   "#/a/alpha/old/challenges/C-1",
   "#/a/alpha/challenges/C-1/nope",
 ])("#1582: 表に無い URL %s は「見つかりません」", (hash) => {

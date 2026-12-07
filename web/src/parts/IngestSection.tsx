@@ -24,7 +24,7 @@ export function withIdIfUntitled(label: string, id: string): string {
   return label === id ? `課題（${id}）` : label;
 }
 
-// 手動の取り込みの節（「いま進められること」と「その他」が共通で使う）。
+// 手動の取り込みの節（「その他」の画面が使う）。
 // 取り込めるものの読み取り（useIngestable）は呼び出し側が持ち、結果と読み直しを受け取る。
 export function IngestSection({
   agentName,

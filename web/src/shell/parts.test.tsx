@@ -155,10 +155,9 @@ it("#803: ハッシュの読み書きが往復し、解釈できないハッシ�
   expect(parseHash("#/")).toBeNull();
   expect(parseHash("#/all")).toEqual({ kind: "all" });
   for (const r of [
-    { kind: "agent", name: "a b", screen: "cycle" },
+    { kind: "agent", name: "a b", screen: "work" },
     { kind: "challenge", name: "alpha", id: "C-1", view: "tree" },
     { kind: "challenge", name: "alpha", id: "C-1", view: "plan" },
-    { kind: "approve_plan", name: "alpha", id: "C-1" },
     { kind: "task", name: "alpha", id: "C-1", taskId: "T-1/x" },
     {
       kind: "agent",
@@ -320,7 +319,7 @@ it("#803: 実 API の口は ingestable=true・tree・followups の URL を呼ぶ
   ]);
 });
 
-it("#803: URL の形は仕様の表の文字列そのもの（approve-plan・history・plan・tasks・?query）", () => {
+it("#803: URL の形は仕様の表の文字列そのもの（history・plan・tasks・?query）", () => {
   const h = (r: Parameters<typeof hrefOf>[0]) => hrefOf(r);
   expect(h({ kind: "challenge", name: "alpha", id: "C-1", view: "tree" })).toBe(
     "#/a/alpha/challenges/C-1",
@@ -333,9 +332,6 @@ it("#803: URL の形は仕様の表の文字列そのもの（approve-plan・his
   });
   expect(h({ kind: "challenge", name: "alpha", id: "C-1", view: "plan" })).toBe(
     "#/a/alpha/challenges/C-1/plan",
-  );
-  expect(h({ kind: "approve_plan", name: "alpha", id: "C-1" })).toBe(
-    "#/a/alpha/old/challenges/C-1/approve-plan",
   );
   expect(h({ kind: "task", name: "alpha", id: "C-1", taskId: "T-2" })).toBe(
     "#/a/alpha/challenges/C-1/tasks/T-2",

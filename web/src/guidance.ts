@@ -1,7 +1,7 @@
 import guidance from "./guidance.json";
 
 // 案内を出す場面。課題の操作（next_human_actions のコード）に結び付く案内は actions で、
-// 結び付かない案内（取り込み・フォローアップなど）は、それを出す画面の名前 context で書く。どちらか一方だけを持つ。
+// 結び付かない案内（サイクル・仕様の問い）は、それを出す場面の名前 context で書く。どちらか一方だけを持つ。
 export interface When {
   actions?: string[];
   context?: string;
@@ -19,10 +19,8 @@ export interface Template {
 export const OUTSIDE_NOTE: string = guidance.outside_note;
 export const CONVERSATION_NOTE: string = guidance.conversation_note;
 
-// 承認の画面の案内。APPROVAL_REJECT_NOTE は完了承認画面と計画の承認の画面の両方の差し戻しの案内に使う。対話で伝える方法だけを出す（コマンドの例は出さない）。
+// 完了確認の承認の案内。コマンドの例は出さない。
 export const COMPLETION_BUTTON_NOTE: string = guidance.completion_button_note;
-export const COMPLETION_RELEASE_NOTE: string = guidance.completion_release_note;
-export const APPROVAL_REJECT_NOTE: string = guidance.completion_reject_note;
 export const COMPLETION_APPROVED_NOTE: string =
   guidance.completion_approved_note;
 

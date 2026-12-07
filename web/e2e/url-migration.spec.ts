@@ -89,3 +89,19 @@ test("#1582: #/all はそのまま開き、名前から「あなた待ち」へ�
     .click();
   await expect(page).toHaveURL(/#\/a\/alpha\/waiting$/);
 });
+
+const REMOVED = [
+  "old/now",
+  "old/challenges",
+  "old/cycle",
+  "old/challenges/C-3/approve-plan",
+  "old/challenges/C-7/approve-completion",
+];
+for (const path of REMOVED) {
+  test(`#1583: 消した古い画面の #/a/alpha/${path} は「見つかりません」になる`, async ({
+    page,
+  }) => {
+    await page.goto(`/#/a/alpha/${path}`);
+    await expect(page.getByText("見つかりません。")).toBeVisible();
+  });
+}

@@ -22,12 +22,11 @@ afterEach(() => {
 });
 
 // useLive（一覧・集約・エージェントごとの読み込みと、通知・再接続・60 秒ごとの取り直し）の動きを、
-// 画面の枠組み（#803。既定の行き先は先頭のエージェントの「いま進められること」）の上で確かめる。
+// 画面の枠組み（#803。既定の行き先は先頭のエージェントの「あなた待ち」）の上で確かめる。
 const connection = () => screen.getByTestId("connection");
 
 async function mounted() {
-  // 「いま進められること」は開いたときに ingestable=true の状況を読む（#805）。読み込みの要求の数を測る
-  // この試験では、その画面を開かないよう「すべて」を開く。
+  // 読み込みの要求の数を測る試験なので、画面ごとの読み込みが無い「すべて」を開く。
   window.location.hash = "#/all";
   const { requests: all } = installFakes();
   render(<App />);
@@ -54,7 +53,7 @@ it("AC-87/204/206: workspace_changed は該当 ws の status/challenges/cycle �
       workspace: "alpha",
     }),
   );
-  // 開いている画面（いま進められること）が、知らせの口も読み直す（AC-187）。
+  // 対話の欄の相手の知らせの口も読み直す（AC-187）。
   await waitFor(() => expect(requests).toHaveLength(7));
   expect(requests.map((r) => r.url).sort()).toEqual(
     [
@@ -247,9 +246,9 @@ it("AC-206a #838: visible の間、59 秒では発行せず 60 秒ごとに各 w
   expect(requests.every((r) => r.method === "GET")).toBe(true);
 });
 
-it("AC-206a (a)(b)(c)(d) #838: 「いま進められること」を開いて 60 秒進めると、そのエージェントの status と questions が呼ばれ、ingestable と他のエージェントの status は呼ばれない", async () => {
+it("AC-206a (a)(b)(c)(d) #838: 「その他」を開いて 60 秒進めると、そのエージェントの status と questions が呼ばれ、ingestable と他のエージェントの status は呼ばれない", async () => {
   setVisibility("visible");
-  const requests = await openAt("#/a/alpha/old/now");
+  const requests = await openAt("#/a/alpha/other");
   const ingestBefore = requests.filter((r) =>
     r.url.includes("ingestable=true"),
   ).length;
@@ -293,11 +292,11 @@ it("AC-206a (e) #838: 「すべてのエージェント」を開いて 60 秒進
   expect(statusCalls(requests, "beta")).toHaveLength(0);
 });
 
-it("AC-206a #838: 合図なしで 60 秒進めて読んだ中身が変われば、「あなたを待っている」の行と件数が変わる", async () => {
+it("AC-206a #838: 合図なしで 60 秒進めて読んだ中身が変われば、「あなた待ち」の行が変わる", async () => {
   setVisibility("visible");
   const b = pollBodies();
   let n = 0;
-  b["/api/v1/workspaces/alpha/status"] = () => {
+  b["/api/v1/needs-human"] = () => {
     n += 1;
     const challenges =
       n === 1
@@ -322,30 +321,32 @@ it("AC-206a #838: 合図なしで 60 秒進めて読んだ中身が変われば�
           ];
     return new Response(
       JSON.stringify({
-        ...emptyStatus,
-        needs_human: { ...emptyStatus.needs_human, challenges },
+        unreadable_workspaces: [],
+        workspaces: [
+          {
+            name: "alpha",
+            needs_human: { ...emptyStatus.needs_human, challenges },
+          },
+        ],
       }),
       { status: 200 },
     );
   };
-  await openAt("#/a/alpha/old/now", b);
-  expect(screen.getByTestId("count-waiting")).toHaveTextContent(
-    "あなたの判断が必要 0 件",
-  );
+  await openAt("#/a/alpha/waiting", b);
+  expect(screen.queryByText("増えた課題")).toBeNull();
   await act(async () => {
     await vi.advanceTimersByTimeAsync(POLL_MS);
   });
   await waitFor(() =>
-    expect(screen.getByTestId("count-waiting")).toHaveTextContent(
-      "あなたの判断が必要 1 件",
-    ),
+    expect(
+      screen.getByRole("link", { name: "増えた課題" }),
+    ).toBeInTheDocument(),
   );
-  expect(screen.getByText("増えた課題")).toBeInTheDocument();
 });
 
 it("AC-206b #838: hidden の間は、status・questions・needs-human も 60 秒の何倍進めても発行しない", async () => {
   setVisibility("visible");
-  const requests = await openAt("#/a/alpha/old/now");
+  const requests = await openAt("#/a/alpha/other");
   setVisibility("hidden");
   requests.length = 0;
   await act(async () => {

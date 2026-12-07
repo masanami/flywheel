@@ -330,9 +330,7 @@ export function CompletionApproval({
           reload();
           onReload?.();
         }}
-        onApproved={(_title, cycle, releaseOnly) =>
-          onResult({ cycle, releaseOnly })
-        }
+        onApproved={(cycle, releaseOnly) => onResult({ cycle, releaseOnly })}
         onRejected={(cycle, runningReleases) =>
           onResult({ cycle, rejected: { runningReleases } })
         }

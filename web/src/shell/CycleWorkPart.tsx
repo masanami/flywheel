@@ -1,27 +1,22 @@
 import type { CycleWork } from "../api/types.gen.ts";
 import { guidesForContext } from "../guidance.ts";
-import { CYCLE_WORK_STAGES, CYCLE_WORK_STAGE_LABELS } from "../labels.ts";
 import { CycleStartButton } from "./CycleStartButton.tsx";
 
 export const NO_CYCLE_WORK_TEXT =
   "進められるものが無いので、サイクルは始めません。";
 
-// サイクルを回すと進むもの（合計と段ごとの件数）と「サイクルを回す」のボタン。
-// 「いま進められること」とサイクルの画面が、同じこの部品を使う。件数は API の値をそのまま出す。
+// サイクルを回すと進むものの合計と「サイクルを回す」のボタン。「その他」の画面が使う。件数は API の値をそのまま出す。
 // 止まっているかもしれないときは、画面からは始められないので、ターミナルのコマンドの案内を出す。
 export function CycleWorkPart({
   workspace,
   workspacePath,
   work,
   cycleState,
-  hideStages = false,
 }: {
   workspace: string;
   workspacePath: string | undefined;
   work: CycleWork | undefined;
   cycleState: string;
-  // 段ごとの件数を、呼ぶ側が別の形で出すとき。
-  hideStages?: boolean;
 }) {
   const cycleGuide =
     workspacePath === undefined
@@ -38,15 +33,6 @@ export function CycleWorkPart({
         <span data-testid="cycle-work-total">{work ? work.total : "—"}</span>{" "}
         件）
       </h3>
-      {!hideStages && work && work.total > 0 ? (
-        <ul className="now-stages" data-testid="cycle-stages">
-          {CYCLE_WORK_STAGES.filter((s) => work.stages[s] > 0).map((s) => (
-            <li key={s} data-stage={s}>
-              {CYCLE_WORK_STAGE_LABELS[s]} <b>{work.stages[s]}</b>
-            </li>
-          ))}
-        </ul>
-      ) : null}
       {work && work.total === 0 ? <p>{NO_CYCLE_WORK_TEXT}</p> : null}
       <CycleStartButton
         workspace={workspace}
