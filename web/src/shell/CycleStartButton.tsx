@@ -3,7 +3,7 @@ import { api } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
 import { RELOAD_TEXT } from "../labels.ts";
 
-// 「サイクルを回す」のボタン。「いま進められること」・サイクルの画面・計画の承認の後で共通に使う。
+// 「サイクルを回す」のボタン。
 // 押せるのは、サイクルを回すと進むものが 1 件以上あり、サイクルの状態が走っていない（idle）ときだけ。
 export function canStartCycle(total: number, cycleState: string): boolean {
   return total >= 1 && cycleState === "idle";

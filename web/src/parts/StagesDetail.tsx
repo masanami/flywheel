@@ -60,15 +60,6 @@ export function IssuesView({
   );
 }
 
-export function IssuesAnswerView({ answer }: { answer: string }) {
-  return (
-    <section aria-label="論点の決定" data-stage="issues-answer">
-      <h3>論点の決定</h3>
-      <ClampedText text={answer} />
-    </section>
-  );
-}
-
 // 予想の例 1 つ。種類・場面・変更前・変更後を出す（仕様の表の各例と同じ。ターミナルの要約も変更前を出す）。
 function ExpectedBody({
   e,
@@ -93,23 +84,6 @@ function ExpectedBody({
         </div>
       )}
     </>
-  );
-}
-
-// 予想（完了したら見えるもの）の一覧。計画の承認の要約で使う。
-export function ExpectedView({ expected }: { expected: StageExpected[] }) {
-  return (
-    <section aria-label="予想" data-stage="expected">
-      <h3>予想</h3>
-      <ol>
-        {expected.map((e, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: 固定の一覧
-          <li key={i} data-field="expected">
-            <ExpectedBody e={e} />
-          </li>
-        ))}
-      </ol>
-    </section>
   );
 }
 

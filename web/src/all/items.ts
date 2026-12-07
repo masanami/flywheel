@@ -13,7 +13,7 @@ export interface WaitingItem {
   note?: string;
 }
 
-// あなたを待っているものを、1 件ごとの種類・題名・行き先にする。行の組み立ては「いま進められること」と
+// あなたを待っているものを、1 件ごとの種類・題名・行き先にする。行の組み立ては「あなた待ち」と
 // 同じ部品（buildWaitingRows）で、ここは「すべて」の見た目に合わせて並べ直すだけ。題名は課題の一覧から引き、無ければ課題の ID。
 export function waitingItems(
   agentName: string,

@@ -15,7 +15,7 @@ import {
 
 export const NO_TASKS_TEXT = "タスクはまだありません。";
 
-// タスクのツリー。課題の画面・課題の詳細・計画の承認の画面が使う、画面から独立した部品。
+// タスクのツリー。画面から独立した部品。
 // 箱の区分（phase）は core が決めた値をそのまま属性と文字で出す。id があるときだけリンクにする。
 export function TaskTree({
   tasks,

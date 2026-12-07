@@ -13,7 +13,7 @@ export const COMPLETION_UPDATED_TEXT =
 export const APPROVE_BUTTON_TEXT = BUTTON_LABELS.completion.approve;
 export const COMPLETION_REJECT_REASON_LABEL = "差し戻しの理由";
 
-// 完了確認の承認・差し戻しの操作（ボタン・版の食い違いの知らせ）。完了確認の画面・あなた待ちの行・課題の詳細の頭が同じ部品を使う。
+// 完了確認の承認・差し戻しの操作（ボタン・版の食い違いの知らせ）。あなた待ちの行と課題の詳細の頭が同じ部品を使う。
 // 見せた中身と同じ応答の版と release ごとの head を送る。食い違いのときは読み直すだけで、自動では送り直さない。
 export function CompletionApproveControl({
   approval,
@@ -28,13 +28,9 @@ export function CompletionApproveControl({
   agentName: string;
   id: string;
   reload: () => void;
-  onApproved: (
-    title: string,
-    cycle: string,
-    releaseOnly?: ReleaseOnlyStart | null,
-  ) => void;
-  // 渡したときだけ「差し戻す」を出す（あなた待ちの行・課題の詳細の頭）。runningReleases は止められなかった main マージ。
-  onRejected?: (cycle: string, runningReleases: string[]) => void;
+  onApproved: (cycle: string, releaseOnly?: ReleaseOnlyStart | null) => void;
+  // runningReleases は止められなかった main マージ。
+  onRejected: (cycle: string, runningReleases: string[]) => void;
   // 押した結果が「終わりの状態」（承認待ちでない）だったとき。
   onGone: () => void;
 }) {
@@ -99,16 +95,12 @@ export function CompletionApproveControl({
       for (const r of approval.releases)
         heads[r.id] = r.approved_with_completion ? r.head_sha : null;
       const res = await api.approve(agentName, id, approval.version, heads);
-      onApproved(
-        approval.title,
-        res.cycle?.reason ?? "unavailable",
-        res.cycle?.release_only,
-      );
+      onApproved(res.cycle?.reason ?? "unavailable", res.cycle?.release_only);
     });
   const reject = (reason: string) =>
     send(async () => {
       const res = await api.reject(agentName, id, approval.version, reason);
-      onRejected?.(res.cycle.reason, res.running_releases);
+      onRejected(res.cycle.reason, res.running_releases);
     });
 
   return (
@@ -124,14 +116,12 @@ export function CompletionApproveControl({
         </button>
       </div>
       <p data-testid="completion-button-note">{COMPLETION_BUTTON_NOTE}</p>
-      {onRejected ? (
-        <RejectControl
-          label={BUTTON_LABELS.completion.reject}
-          reasonLabel={COMPLETION_REJECT_REASON_LABEL}
-          busy={busy}
-          onReject={(reason) => void reject(reason)}
-        />
-      ) : null}
+      <RejectControl
+        label={BUTTON_LABELS.completion.reject}
+        reasonLabel={COMPLETION_REJECT_REASON_LABEL}
+        busy={busy}
+        onReject={(reason) => void reject(reason)}
+      />
       {updated && <p role="alert">{COMPLETION_UPDATED_TEXT}</p>}
       {notice && (
         <p className="approval-control-error" role="alert">

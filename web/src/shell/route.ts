@@ -7,8 +7,6 @@ import { useCallback, useEffect, useState } from "react";
 //   #/a/<名前>/challenges/<課題>/plan      課題の詳細（計画の本文の節を開く）
 //   #/a/<名前>/challenges/<課題>/tasks/<タスクの ID>  タスクの詳細
 //   #/a/<名前>/chat/<会話の識別>           対話の会話の全文
-//   #/a/<名前>/old/now|challenges|cycle    古い画面（「その他」から開く）
-//   #/a/<名前>/old/challenges/<課題>/approve-plan|approve-completion  古い承認の画面
 // `#` の後ろは最初の `?` で道と問い合わせに分ける（「その他」のフォローアップの ?status=・?challenge=）。
 //
 // 古い URL は新しい行き先へ移す（移行表。docs/features/screen-cleanup/url-migration.md）。
@@ -23,14 +21,8 @@ export const AGENT_SCREENS = [
   "goals",
   "settings",
   "other",
-  "now",
-  "challenges",
-  "cycle",
 ] as const;
 export type AgentScreen = (typeof AGENT_SCREENS)[number];
-
-// 古い画面（URL は old/ の下）。
-const OLD_SCREENS: readonly AgentScreen[] = ["now", "challenges", "cycle"];
 
 export const CHALLENGE_VIEWS = ["tree", "plan"] as const;
 export type ChallengeView = (typeof CHALLENGE_VIEWS)[number];
@@ -41,8 +33,6 @@ export type Route =
   | { kind: "all" }
   | { kind: "agent"; name: string; screen: AgentScreen; query?: Query }
   | { kind: "challenge"; name: string; id: string; view: ChallengeView }
-  | { kind: "approve_plan"; name: string; id: string }
-  | { kind: "approve_completion"; name: string; id: string }
   | { kind: "task"; name: string; id: string; taskId: string }
   | { kind: "transcript"; name: string; sessionId: string }
   | { kind: "unknown" };
@@ -117,11 +107,7 @@ function currentRoute(parts: string[], query: Query): Route {
   if (parts[0] === "all" && parts.length === 1) return { kind: "all" };
   const [a, name, screen, id] = parts;
   if (a !== "a" || !name) return unknown;
-  if (screen === "old") return oldRoute(name, parts.slice(3)) ?? unknown;
-  if (
-    parts.length === 3 &&
-    AGENT_SCREENS.some((s) => s === screen && !OLD_SCREENS.includes(s))
-  ) {
+  if (parts.length === 3 && AGENT_SCREENS.some((s) => s === screen)) {
     return agentRoute(name, screen as AgentScreen, query);
   }
   if (screen === "chat" && parts.length === 4 && id) {
@@ -141,35 +127,16 @@ function currentRoute(parts: string[], query: Query): Route {
   return unknown;
 }
 
-// old/ の後ろ。
-function oldRoute(name: string, rest: string[]): Route | null {
-  const [screen, id, view] = rest;
-  const old = OLD_SCREENS.find((s) => s === screen);
-  if (rest.length === 1 && old) return agentRoute(name, old);
-  if (rest.length === 3 && screen === "challenges" && id) {
-    if (view === "approve-plan") return { kind: "approve_plan", name, id };
-    if (view === "approve-completion") {
-      return { kind: "approve_completion", name, id };
-    }
-  }
-  return null;
-}
-
 export function hrefOf(r: Route): string {
   switch (r.kind) {
     case "all":
       return "#/all";
     case "agent": {
       const qs = new URLSearchParams(r.query ?? {}).toString();
-      const old = OLD_SCREENS.includes(r.screen) ? "old/" : "";
-      return `#/a/${enc(r.name)}/${old}${r.screen}${qs ? `?${qs}` : ""}`;
+      return `#/a/${enc(r.name)}/${r.screen}${qs ? `?${qs}` : ""}`;
     }
     case "challenge":
       return `#/a/${enc(r.name)}/challenges/${enc(r.id)}${r.view === "tree" ? "" : `/${r.view}`}`;
-    case "approve_plan":
-      return `#/a/${enc(r.name)}/old/challenges/${enc(r.id)}/approve-plan`;
-    case "approve_completion":
-      return `#/a/${enc(r.name)}/old/challenges/${enc(r.id)}/approve-completion`;
     case "task":
       return `#/a/${enc(r.name)}/challenges/${enc(r.id)}/tasks/${enc(r.taskId)}`;
     case "transcript":

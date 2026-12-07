@@ -21,7 +21,7 @@ export interface WaitingRow {
   slotId?: string;
   // 課題に結び付いた行。スロットの片付けには無い。
   challengeId?: string;
-  // 問いの行だけ持つ。旧画面の title / hint と別に各問いの情報を残す。
+  // 問いの行だけ持つ。title / hint と別に各問いの情報を残す。
   questions?: readonly WaitingQuestion[];
   challengeTitle?: string;
   // 課題の出どころ（core が導いた値。計画の承認の行だけ持つ）。
@@ -120,7 +120,7 @@ export function buildWaitingRows(
           },
         ];
       }
-      // 数え方の 1 件が 1 行: 問いが複数あっても、課題ごとに 1 行（旧画面は先頭の問いの行き先と、残りを補足に並べる）。
+      // 数え方の 1 件が 1 行: 問いが複数あっても、課題ごとに 1 行（行の行き先は先頭の問い、残りの問いは補足に並べる）。
       const first = qs[0] as WaitingQuestion;
       return [
         {
@@ -199,18 +199,7 @@ export function buildWaitingRows(
   return WAITING_KINDS.flatMap((k) => rows[k]);
 }
 
-function uniqueByChallenge<T extends { challenge_id: string }>(
-  xs: readonly T[],
-): T[] {
-  const seen = new Set<string>();
-  return xs.filter((x) => {
-    if (seen.has(x.challenge_id)) return false;
-    seen.add(x.challenge_id);
-    return true;
-  });
-}
-
-// 承認待ちだが、いま承認できない不可逆操作（理由つき）。「対応が進行中」に出す。承認の条件は core が判定した値で、ここは並べるだけ。
+// 承認待ちだが、いま承認できない不可逆操作（理由つき）。承認の条件は core が判定した値で、ここは並べるだけ。
 export interface BlockedOperationRow {
   key: string;
   summary: string;
@@ -241,34 +230,4 @@ export function buildBlockedOperationRows(
         APPROVAL_BLOCKED_REASON_TEXT[o.approval_blocked_reason ?? ""] ??
         "いまは承認できません。",
     }));
-}
-
-// 更新日時だけが変わった取り込み元（確認用の通知）。課題ごとに 1 行。
-export interface UpdateNoticeRow {
-  key: string;
-  challengeId: string;
-  title: string;
-  href: string;
-}
-
-export function buildUpdateNoticeRows(
-  agent: Pick<Workspace, "name">,
-  nh: StatusNeedsHuman,
-  titleOf: (challengeId: string) => string,
-): UpdateNoticeRow[] {
-  const needsReview = new Set(
-    nh.discrepancies
-      .filter((d) => d.cycle_only !== true && d.notification_only !== true)
-      .map((d) => d.challenge_id),
-  );
-  return uniqueByChallenge(
-    nh.discrepancies.filter(
-      (d) => d.notification_only === true && !needsReview.has(d.challenge_id),
-    ),
-  ).map((d) => ({
-    key: `source-updated:${d.challenge_id}`,
-    challengeId: d.challenge_id,
-    title: titleOf(d.challenge_id),
-    href: challengeHref(agent.name, d.challenge_id),
-  }));
 }

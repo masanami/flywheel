@@ -193,17 +193,12 @@ it("取り込める Issue の一覧が出て、選んで「取り込む」と取
   await waitFor(() => expect(ingestCalls()).toHaveLength(3));
 });
 
-it("古い画面（いま進められること・課題・サイクル）と「すべて」への行き先がある", async () => {
+it("「すべて」への行き先がある（消した古い画面への行き先は無い）", async () => {
   const { root } = await open();
   const nav = within(root).getByRole("navigation", { name: "ほかの画面" });
   expect(
     within(nav)
       .getAllByRole("link")
       .map((a) => [a.textContent, a.getAttribute("href")]),
-  ).toEqual([
-    ["いま進められること", "#/a/alpha/old/now"],
-    ["課題", "#/a/alpha/old/challenges"],
-    ["サイクル", "#/a/alpha/old/cycle"],
-    ["すべて", "#/all"],
-  ]);
+  ).toEqual([["すべて", "#/all"]]);
 });

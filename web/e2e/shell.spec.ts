@@ -45,7 +45,7 @@ test("#803 #1547: 上の帯の「仕事の状態」を押すとハッシュが�
 test("#803: 無いエージェントを指す URL は「見つかりません」と「あなた待ち」へのリンクが出る", async ({
   page,
 }) => {
-  await page.goto("/#/a/nobody/old/now");
+  await page.goto("/#/a/nobody/waiting");
   await expect(page.getByText("見つかりません。")).toBeVisible();
   await page.getByRole("link", { name: "「あなた待ち」へ" }).click();
   await expect(
@@ -79,7 +79,7 @@ test("#1547: 対話の欄は上端から下端まで使い、上の帯は本文�
   expect(bar.x + bar.width).toBeLessThanOrEqual(chat.x + 1);
 });
 
-test("#1547: 左の列の「その他」から、古い画面への一覧が開く", async ({
+test("#1547: 左の列の「その他」から、「その他」の画面が開く", async ({
   page,
 }) => {
   await page.goto("/");
@@ -88,8 +88,7 @@ test("#1547: 左の列の「その他」から、古い画面への一覧が開�
     .getByRole("link", { name: "その他" })
     .click();
   await expect(page).toHaveURL(/#\/a\/alpha\/other$/);
-  await page
-    .getByRole("link", { name: "いま進められること", exact: true })
-    .click();
-  await expect(page).toHaveURL(/#\/a\/alpha\/old\/now$/);
+  await expect(
+    page.getByRole("heading", { name: "その他", exact: true }),
+  ).toBeVisible();
 });

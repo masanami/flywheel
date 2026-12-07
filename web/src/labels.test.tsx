@@ -31,8 +31,6 @@ import {
   CONFLICT_FIX_TARGET_LABELS,
   CYCLE_STATES,
   CYCLE_STATE_SHORT_LABELS,
-  CYCLE_WORK_STAGES,
-  CYCLE_WORK_STAGE_LABELS,
   DELEGATE_STATE_LABELS,
   DISCREPANCY_KINDS,
   DISCREPANCY_LABELS,
@@ -50,7 +48,6 @@ import {
   OPERATION_KIND_LABELS,
   OPERATION_STATE_LABELS,
   PHASE_LABELS,
-  PHASE_LEGEND_LABELS,
   REQUESTED_KIND_LABELS,
   STATE_LABELS,
   STEP_LABELS,
@@ -142,26 +139,6 @@ it("#803: サイクルの状態（state）の全部の値に文言がある（�
   });
 });
 
-it("#805: サイクルを回すと進むものの 10 の段すべてに語があり、状況の API の段のキーと一致する", () => {
-  const keys = Object.keys(emptyStatus.cycle_work.stages).sort();
-  expect([...CYCLE_WORK_STAGES].sort()).toEqual(keys);
-  for (const s of CYCLE_WORK_STAGES) {
-    expect(CYCLE_WORK_STAGE_LABELS[s], s).toBeTruthy();
-  }
-  expect(CYCLE_WORK_STAGES.map((s) => CYCLE_WORK_STAGE_LABELS[s])).toEqual([
-    "main マージ",
-    "要求の片付け",
-    "分類",
-    "計画",
-    "委譲",
-    "完了の検証",
-    "学び",
-    "改修の提案",
-    "片付け",
-    "スーパーバイザー待ち",
-  ]);
-});
-
 // #814 掃除 5: label() は表の自前のキーだけを引く。継承されたキーの名前の値は、そのまま文字で返る。
 it("#814: label() は、constructor・toString・__proto__ のような名前の値を、そのまま文字で返す", () => {
   const table = { a: "あ" };
@@ -226,7 +203,6 @@ it("AC-101〜104 #927: phase の札は 着手済み・あなた待ち・次に�
 it("AC-105 #927: 語の表のどこにも「走っている」の語は無い", () => {
   const tables: Record<string, string>[] = [
     PHASE_LABELS,
-    PHASE_LEGEND_LABELS,
     CYCLE_STATE_LABELS,
     CYCLE_STATE_SHORT_LABELS,
     TASK_PROGRESS_LABELS,

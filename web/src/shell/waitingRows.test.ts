@@ -1,0 +1,118 @@
+import { expect, it } from "vitest";
+import type { Question, StatusNeedsHuman } from "../api/types.gen.ts";
+import { emptyStatus } from "../testing/fakes.ts";
+import { WAITING_KINDS } from "./waiting.ts";
+import { buildWaitingRows } from "./waitingRows.ts";
+
+// あなたを待っているものの行の組み立て（#805）。
+
+const ch = (id: string, status: string, title = `題名 ${id}`) =>
+  ({ id, status, title }) as StatusNeedsHuman["challenges"][number];
+
+const rows = (
+  nh: Record<string, unknown>,
+  questions: Partial<Question>[] = [],
+) =>
+  buildWaitingRows(
+    { name: "alpha" },
+    { ...emptyStatus.needs_human, ...nh } as StatusNeedsHuman,
+    questions.map(
+      (q) =>
+        ({
+          challenge_id: "C-3",
+          hold_id: "H-1",
+          question: "問い",
+          raised_at: "2026-11-01T00:00:00Z",
+          task_id: null,
+          workspace: "alpha",
+          ...q,
+        }) as Question,
+    ),
+    (id) => `題名 ${id}`,
+  );
+
+const answering = { challenges: [ch("C-3", "awaiting_human", "回答の題名")] };
+
+it("AC-124〜AC-127 #805: 計画の承認と完了確認の行は、課題の題名と、課題の詳細への行き先を持つ", () => {
+  const r = rows({
+    challenges: [
+      ch("C-1", "awaiting_plan_approval"),
+      ch("C-2", "awaiting_completion_approval"),
+    ],
+  });
+  expect(r.map((x) => [x.kind, x.title, x.href])).toEqual([
+    ["plan_approval", "題名 C-1", "#/a/alpha/challenges/C-1"],
+    ["completion_approval", "題名 C-2", "#/a/alpha/challenges/C-2"],
+  ]);
+});
+
+it("AC-128・AC-130・AC-148 #805: 回答の行は課題ごとに 1 行で、問いの文を出し、課題の詳細へ向かう", () => {
+  const r = rows(answering, [
+    { question: "どちらにしますか", hold_id: "H-1" },
+    { question: "二つめ", hold_id: "H-2" },
+  ]);
+  expect(r).toHaveLength(1);
+  expect(r[0]?.title).toBe("どちらにしますか");
+  expect(r[0]?.href).toBe("#/a/alpha/challenges/C-3");
+});
+
+it("AC-129 #805: 問いの task_id があるとき、回答の行は、そのタスクの詳細を指す", () => {
+  expect(rows(answering, [{ task_id: "T-9" }])[0]?.href).toBe(
+    "#/a/alpha/challenges/C-3/tasks/T-9",
+  );
+});
+
+it("AC-131 #805: 問いが一覧に無いとき、回答の行に課題の題名が出る", () => {
+  const r = rows(answering);
+  expect(r[0]?.title).toBe("回答の題名");
+  expect(r[0]?.href).toBe("#/a/alpha/challenges/C-3");
+});
+
+const all = {
+  budget_exhausted: [{ challenge_id: "C-6", task_id: null }],
+  challenges: [
+    ch("C-3", "awaiting_human"),
+    ch("C-2", "awaiting_completion_approval"),
+    ch("C-1", "awaiting_plan_approval"),
+  ],
+  discrepancies: [
+    { challenge_id: "C-5", kinds: ["upstream_closed"], wait_started_at: null },
+    { challenge_id: "C-5", kinds: ["upstream_closed"], wait_started_at: null },
+  ],
+  operations: [
+    { id: "O-1", challenge_id: "C-4", summary: "出す", approvable: true },
+  ],
+  slots: [{ slot_id: "S-1", repo: "o/r" }],
+  triage: [{ challenge_id: "C-7", run_id: "R-1", reason: "分類できない" }],
+};
+
+it("AC-132〜AC-143 #805: 8 つの種類は決まった順に並び、課題に結び付く行は課題の詳細を指す。食い違いは課題ごとに 1 行", () => {
+  const r = rows(all);
+  expect(r.map((x) => x.kind)).toEqual([...WAITING_KINDS]);
+  expect(Object.fromEntries(r.map((x) => [x.kind, x.href]))).toMatchObject({
+    operation: "#/a/alpha/challenges/C-4",
+    discrepancy: "#/a/alpha/challenges/C-5",
+    budget: "#/a/alpha/challenges/C-6",
+    triage: "#/a/alpha/challenges/C-7",
+    slot: null,
+  });
+  expect(r.find((x) => x.kind === "slot")?.title).toBe("S-1");
+});
+
+it("#1484: 更新日時だけが変わった取り込み元と、いま承認できない不可逆操作は、待ちの行にしない", () => {
+  expect(
+    rows({
+      discrepancies: [
+        {
+          challenge_id: "C-5",
+          kinds: ["upstream_updated"],
+          notification_only: true,
+          wait_started_at: null,
+        },
+      ],
+      operations: [
+        { id: "O-1", challenge_id: "C-4", summary: "出す", approvable: false },
+      ],
+    }),
+  ).toEqual([]);
+});

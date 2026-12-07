@@ -26,11 +26,10 @@ import {
   LINKS_HEADING,
   MORE_LEAD,
   MORE_TITLE,
-  OLD_SCREEN_LINKS,
 } from "./words.ts";
 
-// 「その他」: 日常では使わない操作（サイクルの状態と手動の取り込み）・フォローアップ・古い画面への行き先。
-// 値の判定は core が持ち、ここは API の値を写す。操作の部品は、いまのサイクルの画面・「いま進められること」と共通。
+// 「その他」: 日常では使わない操作（サイクルの状態と手動の取り込み）・フォローアップ・「すべて」への行き先。
+// 値の判定は core が持ち、ここは API の値を写す。
 export function MoreScreen({
   live,
   agentName,
@@ -120,7 +119,6 @@ export function MoreScreen({
           workspacePath={workspacePath}
           work={data?.status?.cycle_work}
           cycleState={cycle?.state ?? ""}
-          hideStages
         />
       </section>
 
@@ -141,19 +139,6 @@ export function MoreScreen({
       <nav aria-labelledby="more-links-title" className="more-sec">
         <h3 id="more-links-title">{LINKS_HEADING}</h3>
         <ul className="more-links">
-          {OLD_SCREEN_LINKS.map((it) => (
-            <li key={it.screen}>
-              <a
-                href={hrefOf({
-                  kind: "agent",
-                  name: agentName,
-                  screen: it.screen,
-                })}
-              >
-                {it.label}
-              </a>
-            </li>
-          ))}
           <li>
             <a href="#/all">{ALL_LINK_LABEL}</a>
           </li>

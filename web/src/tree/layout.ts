@@ -3,7 +3,7 @@
 
 import type { TreeTask } from "../api/types.gen.ts";
 
-// ツリーの部品が使う項目だけの型。計画の承認の画面のタスク（id・費用を持たない）も、そのまま渡せる。
+// ツリーの部品が使う項目だけの型。計画のタスク（id・費用を持たない）も、そのまま渡せる。
 export type TreeNode = Pick<
   TreeTask,
   "key" | "title" | "depends_on" | "phase"

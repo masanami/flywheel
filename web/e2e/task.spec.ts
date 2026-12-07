@@ -11,12 +11,11 @@ const pageOverflows = (page: Page) =>
 
 const C28 = "請求データの夜間集計を新しい基盤へ載せ替える";
 
-test("AC-426 #810: 課題の画面から課題の詳細、タスクの詳細の順に移れる", async ({
+test("AC-426 #810: 仕事の状態から課題の詳細、タスクの詳細の順に移れる", async ({
   page,
 }) => {
-  await page.goto("/#/a/alpha/old/challenges");
-  await expect(page.getByTestId("challenge-frame").first()).toBeVisible();
-  await page.getByRole("link", { name: C28, exact: true }).click();
+  await page.goto("/#/a/alpha/work");
+  await page.getByRole("link", { name: "C-28" }).click();
   await expect(page.getByTestId("challenge-detail")).toBeVisible();
   await page
     .getByTestId("task-box")

@@ -7,18 +7,13 @@ import {
   useState,
 } from "react";
 import { AllScreen } from "../all/AllScreen.tsx";
-import { ApproveCompletionScreen } from "../approve-completion/ApproveCompletionScreen.tsx";
-import { ChallengesScreen } from "../challenges/ChallengesScreen.tsx";
 import { ChatPanel, type Viewing } from "../chat/ChatPanel.tsx";
 import { ChatResizeHandle, readChatWidth } from "../chat/ChatResizeHandle.tsx";
 import { TranscriptScreen } from "../chat/TranscriptScreen.tsx";
 import { ChatContext } from "../chat/context.ts";
-import { CycleScreen } from "../cycle/CycleScreen.tsx";
 import { ChallengeDetail } from "../detail/ChallengeDetail.tsx";
 import { LOADING_TEXT } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
-import { NowScreen } from "../now/NowScreen.tsx";
-import { PlanApprovalScreen } from "../plan-approval/PlanApprovalScreen.tsx";
 import { TaskDetail } from "../task/TaskDetail.tsx";
 import { NoticesContext, useNoticesSource } from "../useNotices.ts";
 import { AgentRail } from "./AgentRail.tsx";
@@ -126,11 +121,7 @@ export function Shell({ live }: { live: LiveState }) {
       ?.title ?? null;
   let viewing: Viewing | null = null;
   if (current && agent && agent.state === "ok") {
-    if (
-      current.kind === "challenge" ||
-      current.kind === "approve_plan" ||
-      current.kind === "approve_completion"
-    ) {
+    if (current.kind === "challenge") {
       viewing = {
         challengeId: current.id,
         taskId: null,
@@ -236,37 +227,13 @@ function AgentBody({
   switch (route.kind) {
     case "agent":
       // 画面が自分の状態（ボタンの結果・開いた状態）を持つものは、エージェントごとに作り直す（key）。
-      switch (route.screen) {
-        case "waiting":
-        case "work":
-        case "goals":
-        case "settings":
-        case "other":
-          return createElement(NEW_SCREENS[route.screen], {
-            key: agentName,
-            live,
-            agentName,
-            go,
-            query: route.query,
-          });
-        case "now":
-          return (
-            <NowScreen key={agentName} live={live} agentName={agentName} />
-          );
-        case "challenges":
-          return (
-            <ChallengesScreen
-              key={agentName}
-              live={live}
-              agentName={agentName}
-            />
-          );
-        case "cycle":
-          return (
-            <CycleScreen key={agentName} live={live} agentName={agentName} />
-          );
-      }
-      return null;
+      return createElement(NEW_SCREENS[route.screen], {
+        key: agentName,
+        live,
+        agentName,
+        go,
+        query: route.query,
+      });
     case "challenge":
       return (
         <ChallengeDetail
@@ -278,31 +245,6 @@ function AgentBody({
           id={route.id}
           view={route.view}
         />
-      );
-    case "approve_plan":
-      return (
-        <ChallengeGate live={live} agentName={agentName} id={route.id}>
-          <PlanApprovalScreen
-            key={`${agentName}/${route.id}`}
-            live={live}
-            agentName={agentName}
-            id={route.id}
-            workspacePath={
-              live.workspaces.find((w) => w.name === agentName)?.path ?? ""
-            }
-          />
-        </ChallengeGate>
-      );
-    case "approve_completion":
-      return (
-        <ChallengeGate live={live} agentName={agentName} id={route.id}>
-          <ApproveCompletionScreen
-            key={`${agentName}/${route.id}`}
-            live={live}
-            agentName={agentName}
-            id={route.id}
-          />
-        </ChallengeGate>
       );
     case "transcript":
       return (
@@ -325,25 +267,4 @@ function AgentBody({
         />
       );
   }
-}
-
-// 課題が一覧に無いときは「見つかりません」。一覧を読み終えるまでは出さない。
-function ChallengeGate({
-  live,
-  agentName,
-  id,
-  children,
-}: {
-  live: LiveState;
-  agentName: string;
-  id: string;
-  children: ReactNode;
-}) {
-  const data = live.data[agentName];
-  if (!data) return <p>{LOADING_TEXT}</p>;
-  if (data.error) return <p role="alert">{data.error}</p>;
-  if (!data.challenges?.challenges.some((c) => c.id === id)) {
-    return <NotFound homeHref={homeOf(agentName)} />;
-  }
-  return <>{children}</>;
 }

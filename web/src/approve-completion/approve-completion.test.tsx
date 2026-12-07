@@ -14,16 +14,9 @@ import {
   CONDITIONS_AFTER_RELEASE_HEADINGS,
 } from "../api/types.gen.ts";
 import {
-  APPROVAL_REJECT_NOTE,
   COMPLETION_APPROVED_NOTE,
   COMPLETION_BUTTON_NOTE,
-  COMPLETION_RELEASE_NOTE,
 } from "../guidance.ts";
-import {
-  RELEASE_APPROVED_WITH_COMPLETION_TEXT,
-  RELEASE_HEAD_MISSING_TEXT,
-  RELEASE_NOT_APPROVED_TEXT,
-} from "../labels.ts";
 import {
   FakeEventSource,
   type FakeResponder,
@@ -31,12 +24,8 @@ import {
   fixtures,
   installFakes,
 } from "../testing/fakes.ts";
-import {
-  COMPLETION_CONFLICT_TEXT,
-  COMPLETION_UPDATED_TEXT,
-  NOT_AWAITING_COMPLETION_TEXT,
-  NO_OPEN_FOLLOWUPS_TEXT,
-} from "./ApproveCompletionScreen.tsx";
+import { COMPLETION_CONFLICT_TEXT } from "./CompletionApproveControl.tsx";
+import { HEAD_UNREADABLE_TEXT, NOT_AWAITING_COMPLETION_TEXT } from "./words.ts";
 
 beforeEach(() => {
   const m = document.createElement("meta");
@@ -294,24 +283,16 @@ function setup(o: Over = {}, extra: Record<string, unknown> = {}) {
 }
 
 async function open(): Promise<HTMLElement> {
-  window.location.hash = "#/a/alpha/old/challenges/C-1/approve-completion";
+  window.location.hash = "#/a/alpha/challenges/C-1";
   render(<App />);
   act(() => FakeEventSource.latest.open());
-  return await screen.findByTestId("approve-completion");
+  return await screen.findByTestId("completion-approval");
 }
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status });
 const button = (m: HTMLElement) =>
   within(m).findByRole("button", { name: "承認" });
-
-it("AC-1: 行き先が approve-completion のとき、完了承認画面が出る", async () => {
-  setup();
-  const m = await open();
-  expect(
-    within(m).getByRole("heading", { level: 2, name: "完了確認: 題名" }),
-  ).toBeTruthy();
-});
 
 it("AC-5: 完了したら見えるものと実物の対が pairs の件数だけ出る", async () => {
   setup(
@@ -332,8 +313,8 @@ it("AC-5: 完了したら見えるものと実物の対が pairs の件数だけ
     },
   );
   const m = await open();
-  const checks = within(m).getByTestId("completion-checks");
-  expect(checks.textContent).toContain("完了したら見えるもの");
+  const checks = within(m).getByTestId("completion-expected");
+  expect(checks.textContent).toContain("期待する結果");
   expect(checks.querySelectorAll("[data-pair]")).toHaveLength(2);
   expect(checks.textContent).toContain("実物1");
 });
@@ -359,7 +340,7 @@ it("AC-6: main マージの後に確かめる条件が出る。無ければ出�
   ).toBeNull();
 });
 
-it("AC-7: main マージの操作ごとに要約と成果物へのリンクが出る（http・https だけがリンク）", async () => {
+it("AC-7: main マージの操作ごとに対象とリンクが出る（http・https だけがリンク）", async () => {
   setup(
     {},
     {
@@ -391,18 +372,17 @@ it("AC-7: main マージの操作ごとに要約と成果物へのリンクが�
   );
   const m = await open();
   const r1 = m.querySelector('[data-release="O-1"]') as HTMLElement;
-  expect(r1.textContent).toContain("v1.0 を出す");
   expect(r1.textContent).toContain("abc123");
   expect(within(r1).getByRole("link")).toHaveAttribute(
     "href",
     "https://example.com/r/9",
   );
   const r3 = m.querySelector('[data-release="O-3"]') as HTMLElement;
-  expect(r3.textContent).toContain("別の反映");
+  expect(r3.textContent).toContain("javascript:alert(1)");
   expect(within(r3).queryByRole("link")).toBeNull();
 });
 
-it("main マージの操作の head（head_sha）が null のときは「取得できませんでした」が出て、あるときは出ない", async () => {
+it("main マージの操作の head（head_sha）が null のときは「先頭を読めません」が出て、あるときは出ない", async () => {
   setup(
     {},
     {
@@ -437,37 +417,12 @@ it("main マージの操作の head（head_sha）が null のときは「取得�
   const r1 = m.querySelector('[data-release="O-1"]') as HTMLElement;
   const r3 = m.querySelector('[data-release="O-3"]') as HTMLElement;
   expect(r1.textContent).toContain("abc123");
-  expect(r1.textContent).not.toContain(RELEASE_HEAD_MISSING_TEXT);
-  expect(r3.textContent).toContain(RELEASE_HEAD_MISSING_TEXT);
-  expect(r3.textContent).toContain("取得できませんでした");
+  expect(r1.textContent).not.toContain(HEAD_UNREADABLE_TEXT);
+  expect(r3.textContent).toContain(HEAD_UNREADABLE_TEXT);
   // 同時に承認されるかは、サーバの判定（approved_with_completion・excluded_note）のとおりに示す。
-  expect(r1.textContent).toContain(RELEASE_APPROVED_WITH_COMPLETION_TEXT);
-  expect(r3.textContent).toContain(RELEASE_NOT_APPROVED_TEXT);
-  expect(r3.textContent).not.toContain(RELEASE_APPROVED_WITH_COMPLETION_TEXT);
-  expect(within(r3).getByTestId("release-decision").textContent).toContain(
-    "GitHub から取得できませんでした",
-  );
-  expect(
-    m.querySelector('[data-testid="completion-release-merge-note"]')
-      ?.textContent,
-  ).toContain("main に入る PR");
-});
-
-it("AC-8: 統合先を使う課題では統合先の識別が出る", async () => {
-  setup({
-    challenge: { uses_integration: true, integration_ref: "feat/int-1" },
-  });
-  const m = await open();
-  expect(within(m).getByTestId("completion-integration").textContent).toContain(
-    "feat/int-1",
-  );
-});
-
-it("AC-9: 統合先を使わない課題では統合先の行が出ない", async () => {
-  setup({ challenge: { uses_integration: false, integration_ref: null } });
-  const m = await open();
-  expect(within(m).queryByTestId("completion-integration")).toBeNull();
-  expect(m.textContent).not.toContain("統合先");
+  expect(r1.textContent).toContain("承認すると");
+  expect(r3.textContent).toContain("同時には承認されません");
+  expect(r3.textContent).toContain("GitHub から取得できませんでした");
 });
 
 it("AC-10・AC-11: 同時には承認されない不可逆操作が出て、種類は語で、内部の値は出ない", async () => {
@@ -488,109 +443,14 @@ it("AC-10・AC-11: 同時には承認されない不可逆操作が出て、種�
   expect(row.textContent).not.toContain("delete");
 });
 
-it("AC-12〜AC-14: タスクごとに題名・状態の語・使った額と枠が出て、題名はタスクの詳細へのリンク", async () => {
-  setup({ tasks: [task("T-1"), task("T-2", { spent_usd: 0 })] });
-  const m = await open();
-  const t1 = m.querySelector('[data-task="T-1"]') as HTMLElement;
-  expect(within(t1).getByRole("link", { name: "タスク T-1" })).toHaveAttribute(
-    "href",
-    "#/a/alpha/challenges/C-1/tasks/T-1",
-  );
-  expect(within(t1).getByTestId("completion-task-state").textContent).toBe(
-    "済み",
-  );
-  expect(within(t1).getByTestId("completion-task-cost").textContent).toContain(
-    "3.5",
-  );
-  expect(within(t1).getByTestId("completion-task-cost").textContent).toContain(
-    "12",
-  );
-  expect(m.querySelectorAll("[data-task]")).toHaveLength(2);
-});
-
-it("計画を作り直した課題では、最新の版の木に無い前の版の未完・取りやめのタスクは、タスクの一覧に出ない", async () => {
-  setup({
-    tasks: [
-      task("T-1", { plan_version: 1, status: "cancelled" }),
-      task("T-3", { plan_version: 1, status: "in_progress" }),
-      task("T-2", { plan_version: 2, title: "新しいタスク" }),
-    ],
-    treeTaskIds: ["T-2"],
-  });
-  const m = await open();
-  const box = within(m).getByTestId("completion-tasks");
-  expect(box.querySelectorAll("[data-task]")).toHaveLength(1);
-  expect(box.querySelector('[data-task="T-1"]')).toBeNull();
-  expect(box.querySelector('[data-task="T-3"]')).toBeNull();
-  expect(within(box).getByRole("link", { name: "新しいタスク" })).toBeTruthy();
-  expect(box.textContent).not.toContain("—");
-});
-
-it("計画を作り直しても残る前の版の済みのタスクは、一覧に「済み」と使った額・枠つきで出る（詳細は開けないのでリンクにしない）", async () => {
-  setup({
-    tasks: [
-      task("T-1", { plan_version: 1, status: "done", title: "前の版の済み" }),
-      task("T-2", { plan_version: 2, title: "新しいタスク" }),
-    ],
-    treeTaskIds: ["T-2"],
-  });
-  const m = await open();
-  const box = within(m).getByTestId("completion-tasks");
-  const old = box.querySelector('[data-task="T-1"]') as HTMLElement;
-  expect(old.textContent).toContain("前の版の済み");
-  expect(within(old).queryByRole("link")).toBeNull();
-  expect(within(old).getByTestId("completion-task-state").textContent).toBe(
-    "済み",
-  );
-  expect(within(old).getByTestId("completion-task-cost").textContent).toContain(
-    "3.5",
-  );
-  expect(box.textContent).not.toContain("—");
-});
-
-it("AC-15・AC-17: 未のフォローアップの件数と題名が出て、あってもボタンは出る", async () => {
-  setup({
-    followups: [
-      followup("F-1", "open"),
-      followup("F-2", "open"),
-      followup("F-3", "closed"),
-    ],
-  });
-  const m = await open();
-  const box = within(m).getByTestId("completion-followups");
-  expect(box.textContent).toContain("2 件");
-  expect(box.textContent).toContain("フォローアップ F-1");
-  expect(box.textContent).toContain("フォローアップ F-2");
-  expect(box.textContent).not.toContain("フォローアップ F-3");
-  await button(m);
-});
-
-it("AC-16: 未のフォローアップが 0 件なら「未のフォローアップはありません」が出る", async () => {
-  setup({ followups: [followup("F-3", "closed")] });
-  const m = await open();
-  expect(NO_OPEN_FOLLOWUPS_TEXT).toBe("未のフォローアップはありません");
-  expect(within(m).getByText("未のフォローアップはありません")).toBeTruthy();
-});
-
-it("AC-18・AC-19・AC-22・AC-23・AC-31・AC-32: ボタンの文言・完了だけを記録する旨・対話の案内があり、コマンドの例と差し戻しのボタンは無い", async () => {
+it("AC-18・AC-19・AC-23 #927: 承認のボタンと、その説明の文が出て、コマンドの例は無い", async () => {
   setup();
   const m = await open();
-  const b = await button(m);
-  expect(b.textContent).toBe("承認");
-  expect(within(m).getAllByRole("button")).toHaveLength(1);
-  const note = within(m).getByTestId("completion-button-note");
-  expect(note.textContent).toBe(COMPLETION_BUTTON_NOTE);
-  expect(
-    b.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-  expect(within(m).getByTestId("completion-release-note").textContent).toBe(
-    COMPLETION_RELEASE_NOTE,
+  expect(await button(m)).toBeTruthy();
+  expect(within(m).getByTestId("completion-button-note").textContent).toBe(
+    COMPLETION_BUTTON_NOTE,
   );
-  expect(within(m).getByTestId("completion-reject-note").textContent).toBe(
-    APPROVAL_REJECT_NOTE,
-  );
-  expect(m.textContent).not.toMatch(/flywheel /);
-  expect(m.querySelector("pre, code[data-guide]")).toBeNull();
+  expect(m.textContent).not.toContain("flywheel");
 });
 
 it("AC-180 #995: 承認の応答の cycle.reason が no_work → 「いま進められるものが無いので、サイクルは始めていません。」が出る", async () => {
@@ -646,7 +506,7 @@ it("AC-26: 版の食い違いのとき、要約を読み直し、承認の要求
       ? json(409, { error: { code: "conflict", message: "版が違う" } })
       : json(200, { cycle: { reason: "started", started: true } });
   };
-  let reads = 0;
+  const reads = 0;
   const { requests } = setup();
   const s = showBody();
   vi.stubGlobal(
@@ -661,12 +521,13 @@ it("AC-26: 版の食い違いのとき、要約を読み直し、承認の要求
       };
       requests.push(rec);
       if (rec.url === APPROVAL) {
-        reads++;
+        // 版は、承認を 1 回送った後に変わる（読み直しの回数に頼らない）。
+        const posted = requests.some((r) => r.method === "POST");
         return json(
           200,
           summary({
-            version: reads === 1 ? 3 : 4,
-            done_criteria: reads === 1 ? "古い条件" : "新しい条件",
+            version: posted ? 4 : 3,
+            mergeability_note: posted ? "新しい条件" : "古い条件",
           }),
         );
       }
@@ -675,6 +536,8 @@ it("AC-26: 版の食い違いのとき、要約を読み直し、承認の要求
       f[`${BASE}/challenges`] = {
         challenges: [{ ...s.challenge, card: s.card }],
       };
+      f[`${BASE}/challenges/C-1`] = s.body;
+      f[`${BASE}/log?challenge=C-1`] = { activities: [] };
       const b = f[rec.url];
       return b === undefined ? json(404, {}) : json(200, b);
     }),
@@ -682,7 +545,7 @@ it("AC-26: 版の食い違いのとき、要約を読み直し、承認の要求
   const m = await open();
   fireEvent.click(await button(m));
   await within(m).findByText(/最新の要約を読み直しました/);
-  await within(m).findByText("新しい条件");
+  await within(m).findByText(/新しい条件/);
   expect(requests.filter((r) => r.method === "POST")).toHaveLength(1);
   fireEvent.click(await button(m));
   await screen.findByText(COMPLETION_APPROVED_NOTE);
@@ -699,7 +562,7 @@ it("版の食い違いのとき、読み直しが終わるまでボタンは押�
   const gate = new Promise<void>((r) => {
     release = r;
   });
-  let reads = 0;
+  let reloading = false;
   const { requests } = setup();
   const s = showBody();
   vi.stubGlobal(
@@ -713,13 +576,17 @@ it("版の食い違いのとき、読み直しが終わるまでボタンは押�
         body: typeof init?.body === "string" ? init.body : null,
       });
       if (String(input) === APPROVAL) {
-        reads++;
-        if (reads === 2) await gate;
+        // 承認を送った後の読み直しを止める。版はそこから変わる。
+        const posted = requests.some((r) => r.method === "POST");
+        if (posted) {
+          reloading = true;
+          await gate;
+        }
         return json(
           200,
           summary({
-            version: reads === 1 ? 3 : 4,
-            done_criteria: reads === 1 ? "古い条件" : "新しい条件",
+            version: posted ? 4 : 3,
+            mergeability_note: posted ? "新しい条件" : "古い条件",
           }),
         );
       }
@@ -730,6 +597,8 @@ it("版の食い違いのとき、読み直しが終わるまでボタンは押�
       f[`${BASE}/challenges`] = {
         challenges: [{ ...s.challenge, card: s.card }],
       };
+      f[`${BASE}/challenges/C-1`] = s.body;
+      f[`${BASE}/log?challenge=C-1`] = { activities: [] };
       const b = f[String(input)];
       return b === undefined ? json(404, {}) : json(200, b);
     }),
@@ -737,14 +606,14 @@ it("版の食い違いのとき、読み直しが終わるまでボタンは押�
   const m = await open();
   fireEvent.click(await button(m));
   // 読み直しが終わるまで: ボタンは押せず、どの通知も出ない
-  await waitFor(() => expect(reads).toBe(2));
+  await waitFor(() => expect(reloading).toBe(true));
   const b = await button(m);
   expect((b as HTMLButtonElement).disabled).toBe(true);
   expect(within(m).queryByText(/最新の要約を読み直しました/)).toBeNull();
   expect(within(m).queryByText(/承認の対象が更新されました/)).toBeNull();
   release();
   // 読み直しが終わったら: 食い違いの通知だけが出て、ボタンは押せる
-  await within(m).findByText("新しい条件");
+  await within(m).findByText(/新しい条件/);
   await within(m).findByText(/最新の要約を読み直しました/);
   expect((await button(m)) as HTMLButtonElement).toHaveProperty(
     "disabled",
@@ -783,39 +652,31 @@ it.each([
 it.each([
   ["AC-27: 計画の承認待ち", { kind: "plan" }],
   ["AC-28: 何も待っていない", { kind: "none" }],
-])(
-  "%s のとき、ボタンが出ず、完了確認待ちでない旨と課題の詳細へのリンクが出る",
-  async (_n, over) => {
-    setup(
-      { status: "in_progress", actions: [] },
-      { [APPROVAL]: summary(over) },
-    );
-    const m = await openNot();
-    expect(within(m).queryByRole("button")).toBeNull();
-    expect(m.textContent).toContain(NOT_AWAITING_COMPLETION_TEXT);
-    expect(
-      within(m).getByRole("link", { name: "課題の詳細を開く" }),
-    ).toHaveAttribute("href", "#/a/alpha/challenges/C-1");
-  },
-);
+])("%s のとき、ボタンが出ず、完了確認待ちでない旨が出る", async (_n, over) => {
+  setup({}, { [APPROVAL]: summary(over) });
+  const m = await openNot();
+  expect(within(m).queryByRole("button", { name: "承認" })).toBeNull();
+});
 
 async function openNot(): Promise<HTMLElement> {
-  window.location.hash = "#/a/alpha/old/challenges/C-1/approve-completion";
+  window.location.hash = "#/a/alpha/challenges/C-1";
   render(<App />);
   act(() => FakeEventSource.latest.open());
-  return await screen.findByTestId("completion-not-awaiting");
+  const d = await screen.findByTestId("challenge-detail");
+  await within(d).findByText(NOT_AWAITING_COMPLETION_TEXT);
+  return d;
 }
 
 it("要約の API が invalid_transition を返したときも、完了確認待ちでない旨を出す", async () => {
   setup(
-    { status: "in_progress", actions: [] },
+    {},
     {
       [APPROVAL]: () =>
         json(409, { error: { code: "invalid_transition", message: "x" } }),
     },
   );
   const m = await openNot();
-  expect(within(m).queryByRole("button")).toBeNull();
+  expect(within(m).queryByRole("button", { name: "承認" })).toBeNull();
   await waitFor(() =>
     expect(m.textContent).toContain(NOT_AWAITING_COMPLETION_TEXT),
   );
@@ -823,7 +684,7 @@ it("要約の API が invalid_transition を返したときも、完了確認待
 
 it("要約の API が terminal_state を返したとき（完了した課題）も、完了確認待ちでない旨を出し、内部の英語の文は出ない", async () => {
   setup(
-    { status: "done", actions: [] },
+    {},
     {
       [APPROVAL]: () =>
         json(409, {
@@ -835,7 +696,7 @@ it("要約の API が terminal_state を返したとき（完了した課題）�
     },
   );
   const m = await openNot();
-  expect(within(m).queryByRole("button")).toBeNull();
+  expect(within(m).queryByRole("button", { name: "承認" })).toBeNull();
   await waitFor(() =>
     expect(m.textContent).toContain(NOT_AWAITING_COMPLETION_TEXT),
   );
@@ -857,8 +718,8 @@ it("承認の口が terminal_state を返したとき、完了確認待ちでな
   );
   const m = await open();
   fireEvent.click(await button(m));
-  const n = await screen.findByTestId("completion-not-awaiting");
-  expect(n.textContent).toContain(NOT_AWAITING_COMPLETION_TEXT);
+  await screen.findByText(NOT_AWAITING_COMPLETION_TEXT);
+  expect(screen.queryByTestId("completion-approval")).toBeNull();
   expect(document.body.textContent).not.toContain("terminal state");
 });
 
@@ -877,33 +738,9 @@ it("承認の口が invalid_transition を返したとき、完了確認待ち�
   );
   const m = await open();
   fireEvent.click(await button(m));
-  const n = await screen.findByTestId("completion-not-awaiting");
-  expect(n.textContent).toContain(NOT_AWAITING_COMPLETION_TEXT);
+  await screen.findByText(NOT_AWAITING_COMPLETION_TEXT);
+  expect(screen.queryByTestId("completion-approval")).toBeNull();
   expect(document.body.textContent).not.toContain("invalid transition");
-});
-
-it("AC-2: 「いま進められること」の完了確認待ちの行は、課題の詳細へのリンク", async () => {
-  const { buildWaitingRows } = await import("../shell/waitingRows.ts");
-  const rows = buildWaitingRows(
-    { name: "alpha" },
-    {
-      budget_exhausted: [],
-      challenges: [
-        {
-          id: "C-1",
-          title: "題名",
-          status: "awaiting_completion_approval",
-        } as never,
-      ],
-      discrepancies: [],
-      operations: [],
-      slots: [],
-      triage: [],
-    },
-    [],
-    () => "",
-  );
-  expect(rows[0]?.href).toBe("#/a/alpha/challenges/C-1");
 });
 
 it("#1558: 課題の詳細の「あなたを待っているもの」には同じ部品の承認のボタンが出る（古い承認の画面へのリンクは出さない）", async () => {
@@ -967,19 +804,6 @@ it("#1582: 課題の詳細の完了確認の部品に、取り込みの可否・
     "後から入ったコミット 1 件",
   );
   expect(within(part).getByTestId("conflict-fixes")).toHaveTextContent("a.go");
-});
-
-it("完了承認画面は、承認の要約 1 つだけを読む（課題の詳細は読まない）", async () => {
-  const { requests } = setup({
-    tasks: [task("T-1")],
-    followups: [followup("F-1", "open")],
-  });
-  const m = await open();
-  expect(requests.filter((r) => r.url === APPROVAL)).toHaveLength(1);
-  expect(requests.some((r) => r.url === `${BASE}/challenges/C-1`)).toBe(false);
-  // タスクとフォローアップは、同じ要約の応答から出る。
-  expect(within(m).getByText("タスク T-1")).toBeTruthy();
-  expect(within(m).getByText("フォローアップ F-1")).toBeTruthy();
 });
 
 it("親が直接行った完了: 成果物は http・https だけがリンクで、完了の検証を通っていない旨が出る。通常の完了では欄を出さない", async () => {
@@ -1068,7 +892,7 @@ const fix = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-it("AC-126: main マージするものの下に、通したコンフリクトの解消の件数と、宛先・直したファイルの名前が出る", async () => {
+it("AC-126: 完了確認の部品に、通したコンフリクトの解消の件数と、宛先・直したファイルの名前が出る", async () => {
   setup({
     tasks: [task("T-1")],
     conflictFixes: [
@@ -1083,8 +907,12 @@ it("AC-126: main マージするものの下に、通したコンフリクトの
     ],
   });
   const m = await open();
-  const reflect = within(m).getByTestId("completion-reflect");
-  const box = within(reflect).getByTestId("conflict-fixes");
+  const box = within(m).getByTestId("conflict-fixes");
+  // 承認の対象より前に出す
+  expect(
+    box.compareDocumentPosition(within(m).getByTestId("completion-targets")) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   expect(
     within(box).getByRole("heading", {
       level: 4,
@@ -1101,7 +929,7 @@ it("AC-126: main マージするものの下に、通したコンフリクトの
   expect(rows[1]?.querySelector("b")).toBeNull();
 });
 
-it("AC-128: 通したコンフリクトの解消が 0 件なら、完了承認画面に区画を出さない", async () => {
+it("AC-128: 通したコンフリクトの解消が 0 件なら、完了確認の部品に区画を出さない", async () => {
   setup();
   const m = await open();
   expect(within(m).queryByTestId("conflict-fixes")).toBeNull();
@@ -1118,11 +946,15 @@ it("完了確認待ちでない要約は、読み直さず、承認待ちでな�
       },
     },
   );
-  window.location.hash = "#/a/alpha/old/challenges/C-1/approve-completion";
+  window.location.hash = "#/a/alpha/challenges/C-1";
   render(<App />);
   act(() => FakeEventSource.latest.open());
   await screen.findByText(NOT_AWAITING_COMPLETION_TEXT);
-  expect(reads).toBe(1);
+  // 開いた時点の読み込みが落ち着いた後は、読み直しを繰り返さない。
+  await act(() => new Promise((r) => setTimeout(r, 50)));
+  const settled = reads;
+  await act(() => new Promise((r) => setTimeout(r, 100)));
+  expect(reads).toBe(settled);
 });
 
 it("② の本文に、① で見せた release ごとの head（取れなかったものは null）を添える", async () => {

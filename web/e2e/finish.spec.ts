@@ -4,10 +4,9 @@ import { expect, test } from "@playwright/test";
 // 画面の本文に「ワークスペース」「1 周」の語が出ないこと（AC-443・AC-444）を、偽のデータ（mock モード）の全画面で確かめる。
 const SCREENS = [
   "#/all",
-  "#/a/alpha/old/now",
-  "#/a/alpha/old/challenges",
+  "#/a/alpha/waiting",
+  "#/a/alpha/work",
   "#/a/alpha/other",
-  "#/a/alpha/old/cycle",
 ];
 
 for (const hash of SCREENS) {
@@ -39,36 +38,6 @@ for (const hash of SCREENS) {
         page.locator(
           `input${outsideChat}:not(fieldset *):not([aria-label^="取り込む: "]):not([data-testid="followup-check"]), textarea${outsideChat}, select${outsideChat}`,
         ),
-      ).toHaveCount(0);
-    } else if (hash === "#/a/alpha/old/now") {
-      // 取り込めるものの読み込みを待つ。偽のデータでは取り込み対象は 2 件。
-      const rows = page.getByTestId("ingestable-list").locator(":scope > li");
-      await expect(rows).toHaveCount(2);
-      for (let i = 0; i < 2; i++) {
-        const check = rows
-          .nth(i)
-          .locator(
-            `input[type="checkbox"][aria-label^="取り込む: "]${outsideChat}`,
-          );
-        await expect(check).toHaveCount(1);
-        await expect(check).toBeVisible();
-      }
-      await expect(fields).toHaveCount(2);
-    } else if (hash === "#/a/alpha/old/cycle") {
-      // サイクルの画面には、対象の絞り込み（#1472）の課題のチェックが閉じた詳細の中にある。
-      // 課題一覧の読み込み後に描かれるので、読み込みを待ってから確かめる（待たないと 0 件に見える回と 31 件に見える回が出る）。
-      const picker = page.locator("fieldset", {
-        has: page.locator("legend", { hasText: "進める課題を選択" }),
-      });
-      await expect(picker).toBeAttached();
-      // 絞り込みの外には入力欄が無く、中は課題のチェックだけ。
-      await expect(
-        page.locator(
-          `input${outsideChat}:not(fieldset *), textarea${outsideChat}, select${outsideChat}`,
-        ),
-      ).toHaveCount(0);
-      await expect(
-        picker.locator('input:not([type="checkbox"]), textarea, select'),
       ).toHaveCount(0);
     } else {
       await expect(fields).toHaveCount(0);

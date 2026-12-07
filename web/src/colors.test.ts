@@ -42,9 +42,8 @@ it("AC-458 #814: 明るい配色でも暗い配色でも、6 つの表示の区�
   }
 });
 
-it("AC-458 #814: どの表示の区分も、箱と印（pill）の色の規則を持つ", () => {
+it("AC-458 #814: どの表示の区分も、箱の色の規則を持つ", () => {
   for (const p of TASK_PHASES) {
     expect(css, p).toContain(`.task-box[data-phase="${p}"]`);
-    expect(css, p).toContain(`.phase-pill[data-phase="${p}"]`);
   }
 });
