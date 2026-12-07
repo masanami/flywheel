@@ -8,8 +8,8 @@ import (
 )
 
 // このファイルは課題のツリー（画面の「課題とそのタスクの進み」）を、core の記録だけから決定的に作る公開 API
-// （ChallengeTree・ChallengeTreeNode）を持つ。表示の区分（TaskPhase）・タスクの進み・費用の合計・予算の見込み・
-// 未のフォローアップの件数は、ここで決める（画面の側で決めない・数え直さない）。ストアへ書かず、LLM も上流（GitHub）も
+// （ChallengeTree・ChallengeTreeNode）を持つ。表示の区分（TaskPhase）・タスクの進み・費用の合計・予算の見込みは、
+// ここで決める（画面の側で決めない・数え直さない）。ストアへ書かず、LLM も上流（GitHub）も
 // 呼ばない。
 
 // TaskPhase はタスクの表示の区分（閉集合。上から順に当てはめ、最初に当たったものにする:
@@ -181,11 +181,10 @@ type TreeChallenge struct {
 	CostUSD float64
 	// BudgetUSD は予算の見込み（決められないとき・計画が無いとき nil）。計画の承認待ちのときは承認を待つ最新の版の
 	// （GetPlanView の BudgetUSD と同じ値）、ほかはツリーに出す版（Tasks と同じ版）の見込み。
-	BudgetUSD     *float64
-	FollowupsOpen int
-	Dependencies  []TreeDependency
-	Parent        *TreeRelative
-	Children      []TreeRelative
+	BudgetUSD    *float64
+	Dependencies []TreeDependency
+	Parent       *TreeRelative
+	Children     []TreeRelative
 }
 
 // ChallengeTree は課題のツリー。Challenges は状態が完了でも取り下げでもない課題（ID の小さい順）、RecentDone は
@@ -209,7 +208,7 @@ func (s *Store) ChallengeTree(ctx context.Context, agent *AgentDeclaration, now 
 	return out, nil
 }
 
-// challengeTreeTx は ChallengeTree の読み取り。課題の一覧・親子・前提・フォローアップ・タスク・実行の記録・保留を、
+// challengeTreeTx は ChallengeTree の読み取り。課題の一覧・親子・前提・タスク・実行の記録・保留を、
 // tx（読み取りのトランザクション 1 つ）の中の同じ時点から読む。
 func (s *Store) challengeTreeTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration, now time.Time) (*ChallengeTree, error) {
 	all, err := listChallengesTx(ctx, tx, nil)
@@ -293,7 +292,6 @@ type treeShared struct {
 	eval        *dependencyEvaluation
 	costByChall map[int64]int64
 	costByTask  map[int64]int64
-	followups   map[int64]int
 	waiting     map[int64]bool // 答えていないオーナー宛ての保留があるタスクの内部 ID
 	// taskVerified は、タスクの最後の契約の実行（kind が task。終わっていないもの）に verified_ref があるタスクの内部 ID。
 	// taskSent は同じ実行に land_ref（統合先へ入れる依頼）もあるタスクの内部 ID。
@@ -339,7 +337,7 @@ func (s *Store) buildTreeNodes(ctx context.Context, tx *sql.Tx, all, picked []Ch
 		cid, _ := parseChallengeID(c.ID)
 		n := TreeChallenge{
 			ID: c.ID, Title: c.Title, Status: c.Status, UpdatedAt: c.UpdatedAt, NextHumanActions: actions[i],
-			Tasks: []TreeTask{}, CostUSD: microsToUSD(sh.costByChall[cid]), FollowupsOpen: sh.followups[cid],
+			Tasks: []TreeTask{}, CostUSD: microsToUSD(sh.costByChall[cid]),
 			Dependencies: []TreeDependency{}, Children: []TreeRelative{},
 		}
 		if err := fillTreeTasks(ctx, tx, cid, agent, sh, &n); err != nil {
@@ -380,7 +378,7 @@ func (s *Store) buildTreeNodes(ctx context.Context, tx *sql.Tx, all, picked []Ch
 }
 
 func loadTreeShared(ctx context.Context, tx *sql.Tx) (*treeShared, error) {
-	sh := &treeShared{costByChall: map[int64]int64{}, costByTask: map[int64]int64{}, followups: map[int64]int{}, waiting: map[int64]bool{}, taskVerified: map[int64]bool{}, taskSent: map[int64]bool{}, reflecting: map[int64]bool{}}
+	sh := &treeShared{costByChall: map[int64]int64{}, costByTask: map[int64]int64{}, waiting: map[int64]bool{}, taskVerified: map[int64]bool{}, taskSent: map[int64]bool{}, reflecting: map[int64]bool{}}
 	var err error
 	if sh.parents, err = loadParentMap(ctx, tx); err != nil {
 		return nil, err
@@ -393,11 +391,6 @@ func loadTreeShared(ctx context.Context, tx *sql.Tx) (*treeShared, error) {
 		return nil, err
 	}
 	if err := scanPairs(ctx, tx, `SELECT task_id, COALESCE(SUM(cost_usd), 0) FROM run WHERE task_id IS NOT NULL GROUP BY task_id`, func(k, v int64) { sh.costByTask[k] = v }); err != nil {
-		return nil, err
-	}
-	// 未のフォローアップの数え方は、状況の followups.open と同じ（上げてあって、上げた先が取り下げでないものは数えない）。
-	if err := scanPairs(ctx, tx, `SELECT f.challenge_id, COUNT(*) FROM followup f WHERE f.challenge_id IS NOT NULL AND `+openFollowupToTriageCond+`
-		GROUP BY f.challenge_id`, func(k, v int64) { sh.followups[k] = int(v) }); err != nil {
 		return nil, err
 	}
 	if err := scanPairs(ctx, tx, `SELECT DISTINCT task_id, 1 FROM hold WHERE task_id IS NOT NULL AND answer IS NULL AND closed_at IS NULL AND kind <> '`+string(HoldKindParentDirect)+`'`,

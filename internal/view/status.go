@@ -197,11 +197,6 @@ type Ingestable struct {
 	Items []IngestableItem `json:"items"`
 }
 
-// StatusFollowups は status.followups。
-type StatusFollowups struct {
-	Open int `json:"open"`
-}
-
 // FromIngestable は core.Ingestable を変換する（nil は null）。
 func FromIngestable(in *core.Ingestable) *Ingestable {
 	if in == nil {
@@ -235,7 +230,6 @@ type StatusResponse struct {
 	BinaryCommit        string                `json:"binary_commit"`
 	CycleWork           CycleWork             `json:"cycle_work"`
 	FailedIssueClosures []core.IssueLifecycle `json:"failed_issue_closures,omitempty"`
-	Followups           StatusFollowups       `json:"followups"`
 	// Ingestable は取り込めるもの。状況の API は問い合わせに ingestable=true が付いたときだけ読み、無いときは null。
 	Ingestable         *Ingestable              `json:"ingestable"`
 	NeedsHuman         StatusNeedsHuman         `json:"needs_human"`
@@ -284,7 +278,6 @@ func FromOverview(ov *core.Overview) StatusResponse {
 		Approved:            StatusApproved{Operations: FromOperations(ov.ApprovedOperations)},
 		BinaryCommit:        binaryCommit,
 		CycleWork:           FromCycleWork(ov.CycleWork),
-		Followups:           StatusFollowups{Open: ov.FollowupsOpen},
 		Ingestable:          FromIngestable(ov.Ingestable),
 		NeedsHuman: StatusNeedsHuman{
 			BudgetExhausted: budget,

@@ -8,7 +8,7 @@ import (
 	"net/http"
 )
 
-// maxScreenBody は画面のボタンの書き込みの口（取り込み・フォローアップ）の要求本文の上限。
+// maxScreenBody は画面のボタンの書き込みの口（取り込み）の要求本文の上限。
 const maxScreenBody = 64 << 10
 
 // decodeScreenBody は要求本文を v へ厳密に読む（未知の欄・本文の後ろの続きは断る）。読めなければ 400 validation_failed を書いて false を返す。
@@ -30,7 +30,7 @@ func decodeScreenBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
-// distinctNonEmpty は ids が 1 件以上で、重複が無いことを返す（ターミナルの followup done・drop が同じ ID の 2 度の指定を断るのと同じ）。
+// distinctNonEmpty は ids が 1 件以上で、重複が無いことを返す。
 func distinctNonEmpty(ids []string) bool {
 	if len(ids) == 0 {
 		return false

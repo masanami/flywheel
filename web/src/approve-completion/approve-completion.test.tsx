@@ -71,7 +71,6 @@ function summary(over: Partial<ApprovalSummary> = {}): {
       conflict_fixes: [],
       direct_completion: null,
       done_criteria: "完了条件の本文",
-      followups: [],
       integration_ref: null,
       kind: "completion",
       mergeability_note: "",
@@ -119,30 +118,12 @@ function task(id: string, over: Record<string, unknown> = {}) {
   };
 }
 
-function followup(id: string, status: string) {
-  return {
-    challenge_id: "C-1",
-    created_at: "",
-    detail: "",
-    id,
-    note: null,
-    promoted_challenge_id: null,
-    promoted_task_id: null,
-    reason: null,
-    source: "agent",
-    status,
-    title: `フォローアップ ${id}`,
-    updated_at: "",
-  };
-}
-
 interface Over {
   status?: string;
   actions?: string[];
   tasks?: ReturnType<typeof task>[];
   // 木（最新の版）に載せるタスクの ID。省略すると tasks の全部。
   treeTaskIds?: string[];
-  followups?: ReturnType<typeof followup>[];
   challenge?: Record<string, unknown>;
   conflictFixes?: Record<string, unknown>[];
 }
@@ -192,7 +173,6 @@ function showBody(o: Over = {}) {
       challenge,
       conflict_fixes: o.conflictFixes ?? [],
       direct_completions: [],
-      followups: o.followups ?? [],
       holds: [],
       observation_groups: [],
       operations: [],
@@ -212,7 +192,6 @@ function showBody(o: Over = {}) {
         children: [],
         cost_usd: 0,
         dependencies: [],
-        followups_open: 0,
         id: "C-1",
         next_human_actions: [],
         parent: null,
@@ -251,7 +230,6 @@ function approvalFromOver(o: Over): Partial<ApprovalSummary> {
   return {
     conflict_fixes: (o.conflictFixes ??
       []) as unknown as ApprovalSummary["conflict_fixes"],
-    followups: (o.followups ?? []).filter((f) => f.status === "open"),
     integration_ref:
       (o.challenge?.integration_ref as string | null | undefined) ?? null,
     tasks: (o.tasks ?? []).flatMap((t) =>

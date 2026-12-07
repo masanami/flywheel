@@ -69,12 +69,10 @@ test("その他: 取り込める Issue を選んで取り込むと、課題へ�
   await expect(page.getByTestId("ingestable-list")).toBeVisible();
 });
 
-test("その他: フォローアップの節があり、ほかの画面の行き先から「すべて」が開く", async ({
-  page,
-}) => {
+test("その他: ほかの画面の行き先から「すべて」が開く", async ({ page }) => {
   await page.goto("/#/a/alpha/other");
   await expect(
-    page.getByRole("heading", { name: "フォローアップ" }),
+    page.getByRole("heading", { level: 2, name: "その他" }),
   ).toBeVisible();
   const nav = page.getByRole("navigation", { name: "ほかの画面" });
   await nav.getByRole("link", { name: "すべて", exact: true }).click();

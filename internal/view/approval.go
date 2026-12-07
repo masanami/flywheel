@@ -118,9 +118,8 @@ type ApprovalOtherOperation struct {
 // （無い・完了確認待ち以外は空配列）。ConditionsAfterReleaseHeading はその見出しで、同時に承認される
 // release（判定で外れなかったもの）があれば「承認で本番反映されると満たされる」側、無ければ承認済みで未実行の release の有無で決まる文言。
 //
-// ConflictFixes・Followups・IntegrationRef・Tasks・UsesIntegration は完了承認画面が使う値で、完了確認待ちのときだけ中身が入る
+// ConflictFixes・IntegrationRef・Tasks・UsesIntegration は完了承認画面が使う値で、完了確認待ちのときだけ中身が入る
 // （それ以外は空配列か null）。要約と同じ読み取りで返すので、画面は課題の詳細を別に読んで版を見比べなくてよい。
-// Followups は課題にぶら下がる未（open）のものだけ。
 type ApprovalSummary struct {
 	// AddedTasks は計画の後に足されたタスク（完了確認待ちのときだけ中身が入る。無ければ空配列）。
 	AddedTasks  []AddedTask `json:"added_tasks"`
@@ -134,7 +133,6 @@ type ApprovalSummary struct {
 	// 完了条件と並べて見せる。完了の検証は通っていない）。
 	DirectCompletion *DirectCompletion `json:"direct_completion"`
 	DoneCriteria     *string           `json:"done_criteria"`
-	Followups        []Followup        `json:"followups"`
 	IntegrationRef   *string           `json:"integration_ref"`
 	Kind             string            `json:"kind"`
 	// MergeabilityNote は、検証が PR のマージ可否を確かめられないまま完了確認待ちへ進めたときだけ
@@ -224,7 +222,6 @@ func FromApprovalPreview(p *core.ApprovalPreview, decisions []core.ReleaseDecisi
 		ConflictFixes:          FromConflictFixes(p.ConflictFixes),
 		SupervisorHandsTaken:   FromSupervisorHandsTaken(p.SupervisorHandsTaken),
 		SupervisorQuestions:    FromSupervisorQuestions(p.SupervisorQuestions),
-		Followups:              FromFollowups(p.OpenFollowups),
 		IntegrationRef:         p.IntegrationRef,
 		UsesIntegration:        p.UsesIntegration,
 	}

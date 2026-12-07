@@ -119,18 +119,6 @@ describe("画面のボタンの口", () => {
       undefined,
     ],
     [
-      "済みにする",
-      () => api.followupsDone("w", { ids: ["F-1"], note: "確かめた" }),
-      "/followups/done",
-      { ids: ["F-1"], note: "確かめた" },
-    ],
-    [
-      "捨てる",
-      () => api.followupsDrop("w", { ids: ["F-1"], reason: "不要" }),
-      "/followups/drop",
-      { ids: ["F-1"], reason: "不要" },
-    ],
-    [
       "目標を足す",
       () => api.goalAdd("w", { statement: "目標", due_date: "" }),
       "/goals/add",

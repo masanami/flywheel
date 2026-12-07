@@ -409,7 +409,8 @@ const (
 
 // 作業ログ（entity=challenge）の action。学びの判断点（J6。learn）が課題の発生を分類したときに learn を残す。
 // followup は、区切り S2b より前に、学びの判断点がフォローアップを課題として起票したときに残した記録
-// （いまは書かない。過去の記録に残っているので、値は残す。いまのフォローアップは entity=followup の create）。
+// （いまは書かない。過去の記録に残っているので、値は残す。いまの学びの判断点は「<元の課題>のフォローアップ」の課題の
+// create・edit を残す。flywheel#1669）。
 const (
 	ActivityActionLearn    = "learn"
 	ActivityActionFollowup = "followup"
@@ -436,14 +437,6 @@ const (
 	ActivityActionContractCancel       = "contract_cancel"
 	// ActivityActionContractUpdate は、状態は同じで、要約・要求・成果物だけが変わった確認。
 	ActivityActionContractUpdate = "contract_update"
-)
-
-// 作業ログ（entity=followup）の action。create はフォローアップを書いた記録で、
-// ほかの 3 つが済み・捨てた・課題に上げた記録。
-const (
-	ActivityActionFollowupDone    = "followup_done"
-	ActivityActionFollowupDrop    = "followup_drop"
-	ActivityActionFollowupPromote = "followup_promote"
 )
 
 // ActivityActionBackup は作業ログ（entity=cycle）の action。`cycle` の最後の段 backup の結果を残す。

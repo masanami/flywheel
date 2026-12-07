@@ -21,7 +21,7 @@ import (
 
 // docs/features/m5-tom-migration-and-switchover.md S1（AC-1〜AC-16）。実ストアで書き出しと再構築を検証する。
 
-var allTablesForExportTest = []string{"activity", "approval", "challenge", "challenge_dependency", "challenge_goal", "challenge_issue", "challenge_parent", "challenge_reopen", "chat_link", "chat_message", "chat_prompt", "chat_session", "contract_run", "contract_run_step", "cycle", "cycle_scope", "direct_completion", "direct_completion_artifact", "followup", "goal", "hold", "lock",
+var allTablesForExportTest = []string{"activity", "approval", "challenge", "challenge_dependency", "challenge_goal", "challenge_issue", "challenge_parent", "challenge_reopen", "chat_link", "chat_message", "chat_prompt", "chat_session", "contract_run", "contract_run_step", "cycle", "cycle_scope", "direct_completion", "direct_completion_artifact", "goal", "hold", "lock",
 	"occurrence", "operation", "operation_execution", "plan_answer", "requirement", "requirement_issue", "run", "run_artifact", "slice_split", "slot", "source_binding", "source_child", "spec_draft", "supervisor_action", "task", "task_addition", "task_dependency", "task_plan"}
 
 func newWorkspaceStore(t *testing.T) (*Store, string) {
@@ -568,10 +568,9 @@ func TestImport_TaskTablesRowsSurviveTheRoundTrip(t *testing.T) {
 		{"AC-10", "task", 2},
 		{"AC-11", "task_dependency", 1},
 		{"AC-12", "plan_answer", 2},
-		{"S2b followup", "followup", 2},
 		{"#1568 challenge_goal", "challenge_goal", 2},
 		{"S2b source_child", "source_child", 1},
-		{"AC-223", "task_addition", 1},
+		{"AC-223", "task_addition", 2},
 	} {
 		t.Run(tc.ac+"_"+tc.table, func(t *testing.T) {
 			t.Parallel()
@@ -995,5 +994,25 @@ func TestLoadTask_ReadsPlannedFlowAndFlowReason(t *testing.T) {
 	}
 	if got := read(2); got.PlannedFlow != "" || got.FlowReason != "" {
 		t.Errorf("task 2 (NULL): PlannedFlow=%q FlowReason=%q, want empty", got.PlannedFlow, got.FlowReason)
+	}
+}
+
+// flywheel#1669: 「<元の課題>のフォローアップ」の課題（本文の箇条書き・P4・出どころ followup・元の課題・前提）が、書き出しと再構築の往復で残る。
+func TestImport_FollowupChallengeSurvivesTheRoundTrip_1669(t *testing.T) {
+	t.Parallel()
+	src, srcDir := filledStore(t)
+	appendFollowupItemsForTest(t, src, "C-1", FollowupItem{Title: "気づき", Detail: "説明"})
+	dst, dstDir := newWorkspaceStore(t)
+	if _, err := dst.Import(context.Background(), mustExport(t, src)); err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	for _, table := range []string{"challenge", "challenge_dependency", "activity"} {
+		if want, got := coretest.DumpTables(t, srcDir, table), coretest.DumpTables(t, dstDir, table); got != want {
+			t.Errorf("%s rows after the round trip differ:\nwant:\n%s\ngot:\n%s", table, want, got)
+		}
+	}
+	n := coretest.QueryRows(t, dstDir, `SELECT COUNT(*) FROM challenge WHERE origin = 'followup' AND followup_of = 'C-1' AND priority = 'P4' AND description = '- 気づき' || char(10) || '  説明'`)[0][0]
+	if n != int64(1) {
+		t.Errorf("follow-up challenges after the import = %v, want 1", n)
 	}
 }

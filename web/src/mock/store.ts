@@ -483,7 +483,6 @@ export function statusOf(w: MockWorkspace): StatusResponse {
           items.filter((m) => w.cycle.scope?.selected.includes(m.c.id)),
         )
       : (w.cycleWork ?? cycleWorkOf(items)),
-    followups: { open: 0 },
     ingestable: null,
     needs_human: {
       // 予算の枠切れは枠が尽きた時刻の記録が無いので、時刻なし（停滞中にしない）。

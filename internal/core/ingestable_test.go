@@ -238,40 +238,13 @@ func TestIngestableUnavailable_CarriesTheReason(t *testing.T) {
 	}
 }
 
-// AC-249・AC-250・AC-251（#779）: followups.open は、未の件数から上げてあって取り下げでない課題に上げたものを除く。
-func TestOverview_AC249_AC250_AC251_FollowupsOpenCount(t *testing.T) {
+// flywheel#1669: 「<元の課題>のフォローアップ」の課題（P4・未分類）があるだけでは、サイクルを回すと進むものは 0（分類の判断点も拾わない）。
+func TestCountCycleWork_FollowupChallengeAloneAdvancesNothing(t *testing.T) {
 	t.Parallel()
 	s := newFollowupStore(t)
-	ctx := context.Background()
-	count := func() int {
-		ov, err := s.GetOverview(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return ov.FollowupsOpen
-	}
-	a, _ := fuCreate(t, s, "", "a", ""), fuCreate(t, s, "", "b", "")
-	if count() != 2 {
-		t.Fatalf("followups.open = %d, want 2 (AC-249)", count())
-	}
-	ca, _, err := promoteViaPlan(ctx, s, a.ID, fuAtt(t, a.ID))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if count() != 1 {
-		t.Fatalf("followups.open after promote = %d, want 1 (AC-250)", count())
-	}
-	setChallengeStatus(t, s, mustParseChallengeID(t, ca.ID), StatusWithdrawn)
-	if count() != 2 {
-		t.Fatalf("followups.open after the promoted challenge is withdrawn = %d, want 2 (AC-251)", count())
-	}
-}
-
-// AC-212（#779）: 未のフォローアップがあるだけでは、サイクルを回すと進むものは 0（サイクルは始まらない）。
-func TestCountCycleWork_AC212_OpenFollowupAloneAdvancesNothing(t *testing.T) {
-	t.Parallel()
-	s := newFollowupStore(t)
-	fuCreate(t, s, "", "a", "")
+	orig := fuChallenge(t, s, "元")
+	setChallengeStatus(t, s, mustParseChallengeID(t, orig.ID), StatusDone)
+	appendFollowupItemsForTest(t, s, orig.ID, FollowupItem{Title: "a"})
 	w, err := s.CountCycleWork(context.Background(), &AgentDeclaration{PositionFile: "position.md"}, nil)
 	if err != nil {
 		t.Fatal(err)

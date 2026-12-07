@@ -48,13 +48,13 @@ func TestFollowupTaskMigration(t *testing.T) {
 		if err := old.Close(); err != nil {
 			t.Fatal(err)
 		}
-		db, err := Open(path, prodMigrations(t))
+		db, err := Open(path, migrationsUpTo(t, lastFollowupVersion))
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer func() { _ = db.Close() }()
-		if got := userVersion(t, db); got != latestProdVersion(t) || got < migrationFollowupTaskVersion {
-			t.Errorf("user_version = %d, want the latest %d (>= %d)", got, latestProdVersion(t), migrationFollowupTaskVersion)
+		if got := userVersion(t, db); got != lastFollowupVersion || got < migrationFollowupTaskVersion {
+			t.Errorf("user_version = %d, want the latest %d (>= %d)", got, lastFollowupVersion, migrationFollowupTaskVersion)
 		}
 		for _, c := range []struct{ table, col string }{
 			{"task_addition", "followup_id"}, {"task_addition", "budget_impl_micros"}, {"task_addition", "budget_review_micros"}, {"followup", "promoted_task_id"},

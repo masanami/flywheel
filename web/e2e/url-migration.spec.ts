@@ -32,26 +32,12 @@ for (const [id, view] of DETAILS) {
   });
 }
 
-test("#1582: フォローアップの ?status= を保って「その他」の節を開く", async ({
+test("#1669: フォローアップの一覧の古い URL は、問い合わせを捨てて「その他」へ移る", async ({
   page,
 }) => {
-  await page.goto("/#/a/alpha/followups?status=done");
-  await expect(page).toHaveURL(/#\/a\/alpha\/other\?status=done$/);
-  await expect(page.getByRole("button", { name: /^済み（/ })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  await expect(page.getByTestId("followup-row")).toHaveCount(2);
-});
-
-test("#1582: フォローアップの ?challenge= を保って、その課題で絞る", async ({
-  page,
-}) => {
-  await page.goto("/#/a/alpha/followups?challenge=C-28&status=open");
-  await expect(page).toHaveURL(
-    /#\/a\/alpha\/other\?challenge=C-28&status=open$/,
-  );
-  await expect(page.getByTestId("followup-filter")).toBeInViewport();
+  await page.goto("/#/a/alpha/followups?status=done&challenge=C-28");
+  await title(page, /^その他$/);
+  await expect(page).toHaveURL(/#\/a\/alpha\/other$/);
 });
 
 test("#1582: 古い URL から移った後の「戻る」は、移る前の画面へ戻る", async ({

@@ -29,13 +29,7 @@ export const NEW_SCREENS: Record<AgentScreen, ComponentType<ScreenProps>> = {
   settings: ({ live, agentName }) => (
     <SettingsScreen key={agentName} live={live} agentName={agentName} />
   ),
-  other: ({ live, agentName, query, go }) => (
-    <MoreScreen
-      key={agentName}
-      live={live}
-      agentName={agentName}
-      query={query}
-      go={go}
-    />
+  other: ({ live, agentName }) => (
+    <MoreScreen key={agentName} live={live} agentName={agentName} />
   ),
 };

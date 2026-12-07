@@ -19,35 +19,11 @@ const codeOf = async (p: Promise<unknown>) => {
   return "ok";
 };
 
-describe("サイクルを止める・フォローアップを済みにする／捨てる（偽）", () => {
+describe("サイクルを止める（偽）", () => {
   it("走っているサイクルを止めると、止める指示が出た旨が GET …/cycle に出る", async () => {
     expect((await api.cycle("alpha")).running?.stop_requested).toBe(false);
     expect(await api.cycleStop("alpha")).toMatchObject({ requested: true });
     expect((await api.cycle("alpha")).running?.stop_requested).toBe(true);
-  });
-  it("済みにする・捨てるは、1 つでも未でなければどれも変えない", async () => {
-    const before = structuredClone(await api.followups("alpha", "all"));
-    expect(
-      await codeOf(
-        api.followupsDone("alpha", { ids: ["F-1", "F-4"], note: "n" }),
-      ),
-    ).toBe("validation_failed");
-    expect(
-      await codeOf(
-        api.followupsDone("alpha", { ids: ["F-1", "F-1"], note: "n" }),
-      ),
-    ).toBe("validation_failed");
-    expect(
-      await codeOf(api.followupsDone("alpha", { ids: [], note: "n" })),
-    ).toBe("validation_failed");
-    expect(
-      await codeOf(api.followupsDrop("alpha", { ids: ["F-1"], reason: " " })),
-    ).toBe("validation_failed");
-    expect(await api.followups("alpha", "all")).toEqual(before);
-    await api.followupsDone("alpha", { ids: ["F-1"], note: "確かめた" });
-    await api.followupsDrop("alpha", { ids: ["F-2"], reason: "不要" });
-    const open = await api.followups("alpha");
-    expect(open.followups.map((f) => f.id)).toEqual(["F-3"]);
   });
 });
 

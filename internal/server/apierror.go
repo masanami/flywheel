@@ -102,7 +102,7 @@ func CodeForCoreErr(err error) string {
 // 表に無いコード（CLI の tty_required・config_*・run_in_progress・budget_exceeded・
 // slot_unavailable、今後 CodeForCoreErr に足されるものを含む）は internal_error に寄せる。
 //
-// 画面のボタンの口（回答・取り込み・フォローアップ）の誤りは、この表で次の状態コードになる: 問いか選択肢が変わった・保留が閉じていた（core.ErrConflict）は 409、
+// 画面のボタンの口（回答・取り込み）の誤りは、この表で次の状態コードになる: 問いか選択肢が変わった・保留が閉じていた（core.ErrConflict）は 409、
 // ボタンで受けない操作（core.ErrVerificationRejected）は 403、保留に無い識別・識別なし・添え書きつき・取り込めるものでない指定（core.ErrValidation）は 400、
 // 保留が無い・ほかの課題の保留（core.ErrNotFound）は 404、上流を読めない（core.ErrUpstreamFetchFailed）は 502。
 func apiCodeForCoreErr(err error) string {

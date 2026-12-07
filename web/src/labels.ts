@@ -363,7 +363,7 @@ export const SUPERVISOR_HAND_LABELS: Record<
   reverify: "検証し直す",
   send_back: "差し戻す",
   retry: "もう一度実行する",
-  split_followup: "フォローアップに分ける",
+  split_followup: "フォローアップの課題へ回す",
   replan: "計画を作り直す",
   defer: "見送る",
   escalate: "あなたへ上げる",
@@ -385,22 +385,10 @@ export const SUPERVISOR_REJECT_REASON_LABELS: Record<
   state_changed: "状態が変わっていた",
   owner_answered: "あなたが先に回答していた",
 };
-// 課題の詳細の語。値は core が決め、ここは文言だけを持つ。
-export const FOLLOWUP_STATUS_LABELS: Record<string, string> = {
-  open: "未",
-  done: "済み",
-  dropped: "捨てた",
-};
-
 // 取り込み元の状態（上流の状態）。対応の無い値は生のコードをそのまま出す。
 export const UPSTREAM_STATE_LABELS: Record<string, string> = {
   open: "開いている",
   closed: "閉じている",
-};
-
-// フォローアップの出どころ。対応の無い値は生のコードをそのまま出す。
-export const FOLLOWUP_SOURCE_LABELS: Record<string, string> = {
-  learn: "学び",
 };
 
 // 種類が親が直接行うの保留が開いているときの表示（オーナーが答える問いではない）。
@@ -408,6 +396,7 @@ export const PARENT_DIRECT_HOLD_NOTE =
   "親のエージェントが直接行う保留（オーナーが答える問いではありません）";
 
 // 経緯の「何が起きたか」。画面が知っている作業ログの action の値ごとの文言。知らない値は値のまま出す。
+// followup・followup_* と followup:create は、フォローアップの概念を外す前（flywheel#1669）の過去の記録を読むために残す。
 export const HISTORY_ACTION_LABELS: Record<string, string> = {
   plan: "計画を作った",
   approve: "承認した",
@@ -498,13 +487,11 @@ export const TASK_ADDITION_STATE_LABELS: Record<string, string> = {
   superseded: "取り消した",
 };
 
-// 後から足したタスクの出どころ（added.origin）。知らない値は値のまま出す。
+// 後から足したタスクの出どころ（added.origin）。知らない値は値のまま出す。いま足すのは expand だけ。followup は過去の記録の読み取りのため残す。
 export const TASK_ADDED_ORIGIN_LABELS: Record<string, string> = {
   expand: "タスクの完了の検証から足した",
   followup: "フォローアップをタスクに上げた",
 };
-export const TASK_ADDED_ORIGIN_SUPERVISOR_LABEL =
-  "スーパーバイザーのフォローアップをタスクに上げた";
 export const TASK_ADDED_MARK = "後から足したタスク";
 export const TASK_ADDED_TREE_MARK = "後から足した";
 export const WHO_SUPERVISOR = "スーパーバイザー";

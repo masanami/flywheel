@@ -17,7 +17,6 @@ func OutputSchemas() []NamedOutputSchema {
 		{Name: "J1", Judgment: JudgmentJ1, Schema: j1OutputSchema()},
 		{Name: "J2", Judgment: JudgmentJ2, Schema: j2OutputSchema()},
 		{Name: "J2-expand", Judgment: JudgmentJ2, Schema: j2ExpandOutputSchema()},
-		{Name: "J2-expand-followup", Judgment: JudgmentJ2, Schema: j2ExpandOutputSchemaFor(TaskAdditionOriginFollowup)},
 		{Name: "J3", Judgment: JudgmentJ3, Schema: j3OutputSchema()},
 		{Name: "J4", Judgment: JudgmentJ4, Schema: j4OutputSchema()},
 		{Name: "J5", Judgment: JudgmentJ5, Schema: j5OutputSchema()},

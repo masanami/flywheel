@@ -134,9 +134,8 @@ func TestJ2OutputSchema_CoversAndDeferredCriteria(t *testing.T) {
 	t.Parallel()
 	nullableArray := []any{"array", "null"}
 	for name, schema := range map[string][]byte{
-		"plan":            j2OutputSchema(),
-		"expand":          j2ExpandOutputSchema(),
-		"expand followup": j2ExpandOutputSchemaFor(TaskAdditionOriginFollowup),
+		"plan":   j2OutputSchema(),
+		"expand": j2ExpandOutputSchema(),
 	} {
 		covers, ok := j2SchemaTaskProps(t, schema)["covers"].(map[string]any)
 		if !ok {

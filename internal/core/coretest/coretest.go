@@ -1197,10 +1197,6 @@ func FillAllTables(t *testing.T, workspace string) {
 			  VALUES (1, 1, 1, 2, NULL, 1, 'tester', 'cli', 'tty_confirm', 's', 'q', ?)`, []any{at}},
 			{`INSERT INTO plan_answer (challenge_id, plan_version, question_number, choice, text, recommended, actor, channel, verification, relay_session, relay_quote, answered_at)
 			  VALUES (1, 1, 2, NULL, '文の答え', 0, 'tester', 'cli', 'tty_confirm', NULL, NULL, ?)`, []any{at}},
-			{`INSERT INTO followup (challenge_id, title, detail, source, status, note, reason, promoted_challenge_id, created_at, updated_at)
-			  VALUES (1, 'f1 "quoted"', 'detail', 'learn', 'open', NULL, NULL, 2, ?, ?)`, []any{at, at}},
-			{`INSERT INTO followup (challenge_id, title, detail, source, status, note, reason, promoted_challenge_id, created_at, updated_at)
-			  VALUES (NULL, 'f2', NULL, 'learn', 'dropped', NULL, '要らない', NULL, ?, ?)`, []any{at, at}},
 			{`INSERT INTO goal (statement, due_date, status, withdraw_reason, created_at, updated_at, withdrawn_at)
 			  VALUES ('g1 "quoted"', '2027-03-31', 'active', NULL, ?, ?, NULL)`, []any{at, at}},
 			{`INSERT INTO goal (statement, due_date, status, withdraw_reason, created_at, updated_at, withdrawn_at)
@@ -1234,9 +1230,9 @@ func FillAllTables(t *testing.T, workspace string) {
 			{`UPDATE challenge SET budget_limit_micros = 40000000, budget_limit_reason = '続きを足す分を見込む "quoted"' WHERE id = 1`, nil},
 			{`INSERT INTO task_addition (challenge_id, origin, origin_task_id, state, spec, total_after_micros, limit_micros, hold_id, created_at, decided_at)
 			  VALUES (1, 'expand', 1, 'applied', '{"tasks":[]}', 9000000, 40000000, 1, ?, ?)`, []any{at, at}},
-			{`INSERT INTO task_addition (challenge_id, origin, origin_task_id, state, followup_id, budget_impl_micros, budget_review_micros, created_at)
-			  VALUES (1, 'followup', NULL, 'pending', 1, 2000000, 1000000, ?)`, []any{at}},
-			{`UPDATE followup SET promoted_task_id = 2 WHERE id = 1`, nil},
+			// 出どころ followup の過去の足す依頼（flywheel#1669 より前の行。閉じたもの）も往復で残る。
+			{`INSERT INTO task_addition (challenge_id, origin, origin_task_id, state, created_at, decided_at)
+			  VALUES (1, 'followup', NULL, 'declined', ?, ?)`, []any{at, at}},
 			{`UPDATE task SET addition_id = 1, expand_after = 1 WHERE id = 2`, nil},
 			{`UPDATE contract_run SET verified_ref = 'deadbeef' WHERE id = 1`, nil},
 			{`UPDATE contract_run SET fix_pending_ref = 'pending01', fix_verified_ref = 'verified02', fix_rejected_ref = 'rejected03' WHERE id = 1`, nil},
@@ -1252,7 +1248,6 @@ func FillAllTables(t *testing.T, workspace string) {
 			{`UPDATE hold SET stop_kind = 'verify_uncertain', supervisor_state = 'handled', supervisor_findings = '調べたこと', supervisor_recommendation = '推奨', supervisor_action_id = 1,
 			  deferred_cycle_id = 1, deferred_count = 2 WHERE id = 1`, nil},
 			{`UPDATE challenge SET reconcile_supervisor_action_id = 1 WHERE id = 1`, nil},
-			{`UPDATE followup SET task_id = 1, source = 'supervisor' WHERE id = 1`, nil},
 			{`UPDATE task SET verify_not_met_streak = 2 WHERE id = 1`, nil},
 			{`UPDATE contract_run SET upstream_unreadable_rounds = 3 WHERE id = 1`, nil},
 			{`UPDATE contract_run SET flow = 'ticket' WHERE id = 1`, nil},
@@ -1338,65 +1333,6 @@ func QueryRows(t *testing.T, workspace, query string, args ...any) [][]any {
 	return out
 }
 
-// FollowupRow は InsertFollowup が書くフォローアップ 1 行。ChallengeID が 0 なら課題に属さない。
-// Status が空なら open、Source が空なら learn。Note・Reason・PromotedChallengeID が空（0）なら NULL。
-type FollowupRow struct {
-	ChallengeID         int
-	Title               string
-	Detail              string
-	Source              string
-	Status              string
-	Note                string
-	Reason              string
-	PromotedChallengeID int
-	// PromotedTaskID は上げた先のタスクの内部整数 ID（0 なら NULL）。
-	PromotedTaskID int
-}
-
-// InsertFollowup はテスト専用のフィクスチャとして、フォローアップを 1 行と、その作成の作業ログ（create）を 1 件挿入し、
-// 内部整数 ID を返す（本番の createFollowup が書く列と同じ）。
-func InsertFollowup(t *testing.T, workspace string, r FollowupRow) int64 {
-	t.Helper()
-	if r.Status == "" {
-		r.Status = "open"
-	}
-	if r.Source == "" {
-		r.Source = "learn"
-	}
-	nullInt := func(n int) any {
-		if n == 0 {
-			return nil
-		}
-		return n
-	}
-	nullStr := func(s string) any {
-		if s == "" {
-			return nil
-		}
-		return s
-	}
-	const at = "2026-11-18T00:00:00.000Z"
-	db := openExisting(t, workspace)
-	defer func() { _ = db.Close() }()
-	var id int64
-	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
-		res, err := tx.Exec(`INSERT INTO followup (challenge_id, title, detail, source, status, note, reason, promoted_challenge_id, promoted_task_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			nullInt(r.ChallengeID), r.Title, nullStr(r.Detail), r.Source, r.Status, nullStr(r.Note), nullStr(r.Reason), nullInt(r.PromotedChallengeID), nullInt(r.PromotedTaskID), at, at)
-		if err != nil {
-			return err
-		}
-		if id, err = res.LastInsertId(); err != nil {
-			return err
-		}
-		_, err = tx.Exec(`INSERT INTO activity (at, actor, channel, verification, entity, entity_id, action, before, after) VALUES (?, 'tester', 'cli', 'none', 'followup', ?, 'create', NULL, ?)`,
-			at, id, `{"status":"`+r.Status+`","title":"`+r.Title+`"}`)
-		return err
-	}); err != nil {
-		t.Fatalf("coretest: InsertFollowup: %v", err)
-	}
-	return id
-}
-
 // InsertContractRun は終わっていないタスクの契約の実行（contract_run）を 1 件挿入する（開始の run を終わった run として添える）。
 // 契約のコマンドを呼ぶ口（完了から戻す前の読みなど）の CLI のテストが、接続ツールの実行を持つ課題を作るために使う。
 func InsertContractRun(t *testing.T, workspace string, challengeID int, connectorID, externalRunID, state string) {
@@ -1467,11 +1403,6 @@ type TaskAdditionRow struct {
 	HoldID           int64
 	// DecidedAt は閉じた日時。空なら NULL。
 	DecidedAt string
-	// FollowupID は出どころが followup のときの元のフォローアップの内部整数 ID（0 なら NULL）。
-	// BudgetImplMicros・BudgetReviewMicros はそのときの枠（0 なら NULL）。
-	FollowupID         int64
-	BudgetImplMicros   int64
-	BudgetReviewMicros int64
 }
 
 // InsertTaskAddition はテスト専用のフィクスチャとして、足す依頼（task_addition）を 1 行直接置き、内部整数 ID を返す
@@ -1501,10 +1432,9 @@ func InsertTaskAddition(t *testing.T, workspace string, r TaskAdditionRow) int64
 	defer func() { _ = db.Close() }()
 	var id int64
 	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
-		res, err := tx.Exec(`INSERT INTO task_addition (challenge_id, origin, origin_task_id, state, spec, total_after_micros, limit_micros, hold_id, created_at, decided_at, followup_id, budget_impl_micros, budget_review_micros)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			r.ChallengeID, r.Origin, nullInt(int64(r.OriginTaskID)), r.State, nullStr(r.Spec), nullInt(r.TotalAfterMicros), nullInt(r.LimitMicros), nullInt(r.HoldID), at, nullStr(r.DecidedAt),
-			nullInt(r.FollowupID), nullInt(r.BudgetImplMicros), nullInt(r.BudgetReviewMicros))
+		res, err := tx.Exec(`INSERT INTO task_addition (challenge_id, origin, origin_task_id, state, spec, total_after_micros, limit_micros, hold_id, created_at, decided_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			r.ChallengeID, r.Origin, nullInt(int64(r.OriginTaskID)), r.State, nullStr(r.Spec), nullInt(r.TotalAfterMicros), nullInt(r.LimitMicros), nullInt(r.HoldID), at, nullStr(r.DecidedAt))
 		if err != nil {
 			return err
 		}

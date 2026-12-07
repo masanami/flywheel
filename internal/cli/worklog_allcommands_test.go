@@ -50,8 +50,6 @@ var worklogReadOnlyCommands = map[string]bool{
 	"version":   true,
 	"update":    true,
 	"log":       true,
-	// followup list（S2b）は読み取りだけ。
-	"followup list": true,
 	// runs（#81）は run・cycle・lock 表しか読み書きせず、それらの書き込みは
 	// 作業ログ（activity）に載せない（docs/features/m3-invoker-delegation.md
 	// §クリティカル設計決定 1）。ReapInterruptedRuns による run の更新も
@@ -215,41 +213,6 @@ var worklogCases = []worklogCase{
 			return []wantActivity{{"challenge", "C-1", "edit",
 				map[string]any{"title": "t", "description": "", "done_criteria": "d", "urgency": nil},
 				map[string]any{"title": "x", "description": "d1", "done_criteria": "d2", "urgency": "低", "version": 2.0}}}
-		},
-	},
-	{
-		name: "followup done", command: "followup done",
-		setup: func(t *testing.T, ws string) []string {
-			coretest.InsertFollowup(t, ws, coretest.FollowupRow{ChallengeID: challengeIDToInternalID(t, createForCase(t, ws)), Title: "f", Detail: "d"})
-			return []string{"followup", "done", "F-1", "--note", "n"}
-		},
-		want: func(string) []wantActivity {
-			return []wantActivity{{"followup", "F-1", "followup_done",
-				map[string]any{"status": "open"}, map[string]any{"status": "done", "note": "n"}}}
-		},
-	},
-	{
-		name: "followup drop", command: "followup drop",
-		setup: func(t *testing.T, ws string) []string {
-			coretest.InsertFollowup(t, ws, coretest.FollowupRow{ChallengeID: challengeIDToInternalID(t, createForCase(t, ws)), Title: "f", Detail: "d"})
-			return []string{"followup", "drop", "F-1", "--reason", "r"}
-		},
-		want: func(string) []wantActivity {
-			return []wantActivity{{"followup", "F-1", "followup_drop",
-				map[string]any{"status": "open"}, map[string]any{"status": "dropped", "reason": "r"}}}
-		},
-	},
-	{
-		name: "followup promote", command: "followup promote",
-		setup: func(t *testing.T, ws string) []string {
-			coretest.InsertFollowup(t, ws, coretest.FollowupRow{ChallengeID: challengeIDToInternalID(t, createForCase(t, ws)), Title: "f", Detail: "d"})
-			return []string{"followup", "promote", "F-1"}
-		},
-		want: func(actor string) []wantActivity {
-			return []wantActivity{
-				{"challenge", "C-2", "create", nil, map[string]any{"title": "f", "description": "d", "done_criteria": "", "urgency": nil, "reporter": actor, "status": "unclassified", "origin": "followup", "followup_of": "C-1"}},
-				{"followup", "F-1", "followup_promote", map[string]any{"promoted_challenge_id": nil}, map[string]any{"promoted_challenge_id": "C-2"}},
-			}
 		},
 	},
 	{

@@ -680,7 +680,7 @@ func TestCodeForCoreErr(t *testing.T) {
 const ingestableTestSources = `{"version":1,"sources":[{"id":"s","type":"github-issue","repos":["o/r"],"self_assignees":["me"]}]}`
 
 // AC-283・AC-284・AC-285（#779）: 問い合わせに ingestable=true が無いとき、ingestable は null（AC-283）で、上流の Issue の一覧を
-// 読まず（AC-284）、followups のキーはある（AC-285）。
+// 読まず（AC-284）、cycle_work のキーはある。followups のキーは無い（flywheel#1669 で外した）。
 func TestStatusAPI_AC283_AC284_AC285_IngestableIsNullAndUpstreamNotReadWithoutQuery(t *testing.T) {
 	ws := verifyingWorkspace(t)
 	if err := os.WriteFile(filepath.Join(ws, ".flywheel", "sources.json"), []byte(ingestableTestSources), 0o644); err != nil {
@@ -703,10 +703,11 @@ func TestStatusAPI_AC283_AC284_AC285_IngestableIsNullAndUpstreamNotReadWithoutQu
 	if string(root["ingestable"]) != "null" {
 		t.Errorf("ingestable = %s, want null", root["ingestable"])
 	}
-	for _, k := range []string{"followups", "cycle_work"} {
-		if _, ok := root[k]; !ok {
-			t.Errorf("status API has no %s key: %s", k, body)
-		}
+	if _, ok := root["cycle_work"]; !ok {
+		t.Errorf("status API has no cycle_work key: %s", body)
+	}
+	if _, ok := root["followups"]; ok {
+		t.Errorf("status API still has the followups key: %s", body)
 	}
 	log, _ := os.ReadFile(filepath.Join(dir, "calls.log"))
 	if strings.Contains(string(log), "issues?state=open") {

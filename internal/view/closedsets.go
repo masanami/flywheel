@@ -115,7 +115,7 @@ func ClosedSets() []ClosedSet {
 	for _, v := range core.ChatTranscriptKinds() {
 		transcriptKinds = append(transcriptKinds, string(v))
 	}
-	var stopKinds, hands, actionResults, rejectReasons, supervisorStates, followupSources []string
+	var stopKinds, hands, actionResults, rejectReasons, supervisorStates []string
 	for _, v := range core.StopKindValues() {
 		stopKinds = append(stopKinds, string(v))
 	}
@@ -130,9 +130,6 @@ func ClosedSets() []ClosedSet {
 	}
 	for _, v := range core.SupervisorStateValues() {
 		supervisorStates = append(supervisorStates, string(v))
-	}
-	for _, v := range core.FollowupSourceValues() {
-		followupSources = append(followupSources, string(v))
 	}
 	var requirementOrigins, sliceSplitStates []string
 	for _, v := range core.RequirementOriginValues() {
@@ -183,7 +180,6 @@ func ClosedSets() []ClosedSet {
 		{Name: "SUPERVISOR_RESULT_CODES", Codes: actionResults},
 		{Name: "SUPERVISOR_REJECT_REASON_CODES", Codes: rejectReasons},
 		{Name: "SUPERVISOR_STATE_CODES", Codes: supervisorStates},
-		{Name: "FOLLOWUP_SOURCE_CODES", Codes: followupSources},
 		{Name: "REQUIREMENT_ORIGIN_CODES", Codes: requirementOrigins},
 		{Name: "SLICE_SPLIT_STATE_CODES", Codes: sliceSplitStates},
 	}
