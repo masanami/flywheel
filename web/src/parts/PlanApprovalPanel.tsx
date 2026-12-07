@@ -151,10 +151,19 @@ function PanelBody({
   const plan = summary.plan;
   const questionCount =
     plan?.topics.reduce((n, t) => n + t.questions.length, 0) ?? 0;
+  const brief = plan?.brief ?? null;
+  // 承認の本文が無い計画では、要旨（無ければ計画の本文）を代わりに出す。
   const body = plan?.summary ?? plan?.body ?? null;
   return (
     <div className="plan-panel" data-testid="plan-panel">
-      {body !== null ? (
+      {brief !== null ? (
+        <section aria-label="承認の本文" data-testid="plan-panel-brief">
+          <h4>何を・どこまで</h4>
+          <p className="plan-brief-text">{brief.what}</p>
+          <h4>なぜいま</h4>
+          <p className="plan-brief-text">{brief.why}</p>
+        </section>
+      ) : body !== null ? (
         <section aria-label="計画の要旨" data-testid="plan-panel-summary">
           <Markdown text={body} />
         </section>

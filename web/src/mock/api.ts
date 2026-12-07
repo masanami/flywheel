@@ -457,6 +457,7 @@ export function createMockApi(
             kind === "plan" && plan
               ? {
                   body: plan.body,
+                  brief: null,
                   budget_limit_reason: null,
                   budget_limit_usd: null,
                   budget_usd: null,
