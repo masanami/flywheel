@@ -41,7 +41,11 @@ export function withMovedItems(api: ApiClient): ApiClient {
           conflict_fixes: [
             {
               at: "2026-10-12T00:00:00Z",
-              files: ["billing/total.go"],
+              // 2 件目は、空白の無い極端に長い名前。幅の試験が字の幅の差で変わらないように、枠に十分収まらない長さにする（#1066）。
+              files: [
+                "billing/total.go",
+                "internal/billing/nightly/aggregation/very_long_directory_name_without_any_spaces/conflict_resolution_target_file_name_that_never_fits.go",
+              ],
               from_ref: "main",
               operation_id: null,
               run_id: "R-1",
@@ -50,6 +54,18 @@ export function withMovedItems(api: ApiClient): ApiClient {
               to_ref: "feature",
             },
           ],
+          // 親が直接行った成果物の参照。2 件目は、空白の無い極端に長い URL（#1066）。
+          direct_completion:
+            approval.kind === "completion"
+              ? {
+                  artifacts: [
+                    "https://example.com/result",
+                    "https://example.com/artifacts/nightly-aggregation/very-long-segment-without-any-break-opportunity/0123456789abcdef0123456789abcdef0123456789abcdef/result.json",
+                  ],
+                  created_at: "2026-10-12T09:00:00Z",
+                  note: null,
+                }
+              : null,
           mergeability_note: "競合はありません",
           plan: approval.plan && {
             ...approval.plan,

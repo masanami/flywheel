@@ -1,13 +1,7 @@
 import { type Page, expect, test } from "@playwright/test";
+import { expectNoPageOverflow } from "./overflow.ts";
 
 // 計画の承認の部品（課題の詳細の頭）を、偽のデータ（mock モード。alpha の C-3・C-4 は計画の承認待ち）で確かめる。#811
-
-const pageOverflows = (page: Page) =>
-  page.evaluate(
-    () =>
-      document.documentElement.scrollWidth >
-      document.documentElement.clientWidth,
-  );
 
 async function openPlan(page: Page, id: string) {
   await page.goto(`/#/a/alpha/challenges/${id}`);
@@ -44,7 +38,7 @@ test("AC-328・AC-329・AC-331・AC-333・AC-433 #1383: 計画の部品の答え
   await expect(
     page.getByRole("heading", { name: "権限チェックの仕様" }),
   ).toBeVisible();
-  expect(await pageOverflows(page)).toBe(false);
+  await expectNoPageOverflow(page);
 });
 
 test("AC-309・AC-314・AC-312 #1383: 課題の詳細は、仕様の文書の場所を持つ課題で「仕様の文書を開く」を 1 つ出し、場所も記録も無い課題では出さない", async ({

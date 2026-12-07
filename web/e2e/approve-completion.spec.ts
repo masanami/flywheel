@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectNoPageOverflow } from "./overflow.ts";
 
 // 完了確認の承認（あなた待ちの行と課題の詳細の頭）を、偽のデータ（mock モード。alpha の C-7 は完了確認待ち）で確かめる。
 
@@ -213,10 +214,5 @@ test("#930: 幅 360px で、完了確認の承認の部品を開いた課題の�
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/#/a/alpha/challenges/C-7");
   await expect(page.getByTestId("completion-approval")).toBeVisible();
-  const overflows = await page.evaluate(
-    () =>
-      document.documentElement.scrollWidth >
-      document.documentElement.clientWidth,
-  );
-  expect(overflows).toBe(false);
+  await expectNoPageOverflow(page);
 });

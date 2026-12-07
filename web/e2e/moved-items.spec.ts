@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectNoPageOverflow } from "./overflow.ts";
 
 // 古い画面にしか無かった項目が、新しい画面にあることを偽のデータ（`?mock=moved`）で確かめる（#1582）。
 
@@ -66,4 +67,19 @@ test("#1582: 古い完了の承認の URL から開いた課題の詳細に、�
   await expect(
     part.getByRole("button", { name: "承認", exact: true }),
   ).toBeVisible();
+});
+
+test("#1066: 幅 360px で、空白の無い極端に長いファイル名・成果物の URL があっても、完了確認の部品を開いた課題の詳細は、ページ全体が横にスクロールしない", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/?mock=moved#/a/alpha/challenges/C-7");
+  const part = page.getByTestId("completion-approval");
+  await expect(part.getByTestId("conflict-fixes")).toContainText(
+    "conflict_resolution_target_file_name_that_never_fits.go",
+  );
+  await expect(part.getByTestId("direct-completion")).toContainText(
+    "result.json",
+  );
+  await expectNoPageOverflow(page);
 });

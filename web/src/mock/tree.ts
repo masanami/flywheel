@@ -298,7 +298,12 @@ export function alphaDetailExtras(id: string): Extras {
     conflict_fixes: [
       {
         at: "2026-11-02T01:00:00.000Z",
-        files: ["billing/nightly.sql", "billing/schema.sql"],
+        // 3 件目は、空白の無い極端に長い名前。幅 360px の試験の結果が、字の幅の差（OS ごとのフォント）で変わらないようにする（#1066）。
+        files: [
+          "billing/nightly.sql",
+          "billing/schema.sql",
+          "internal/billing/nightly/aggregation/very_long_directory_name_without_any_spaces/migration_script_with_an_extremely_long_file_name.sql",
+        ],
         from_ref: "aaa1111",
         operation_id: null,
         run_id: "R-7",

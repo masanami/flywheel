@@ -1,13 +1,7 @@
 import { type Page, expect, test } from "@playwright/test";
+import { expectNoPageOverflow } from "./overflow.ts";
 
 // 課題の詳細の画面を、偽のデータ（mock モード。alpha の C-28 は 8 列のツリー・長い URL・表とコードを含む計画）で確かめる。#808
-
-const pageOverflows = (page: Page) =>
-  page.evaluate(
-    () =>
-      document.documentElement.scrollWidth >
-      document.documentElement.clientWidth,
-  );
 
 const C28 = "請求データの夜間集計を新しい基盤へ載せ替える";
 
@@ -41,7 +35,7 @@ test("AC-431 #808: 幅 360px で、課題の詳細の画面は、ページ全体
   await page.goto("/#/a/alpha/challenges/C-28");
   await expect(page.getByTestId("detail-source-children")).toBeVisible();
   await expect(page.getByTestId("task-tree")).toBeVisible();
-  expect(await pageOverflows(page)).toBe(false);
+  await expectNoPageOverflow(page);
   // 8 列のツリーは、枠の中で横にスクロールする
   const sizes = await page
     .getByTestId("task-tree")
@@ -62,7 +56,7 @@ test("AC-436 #808: 幅 360px で、課題の詳細の「計画の本文」（表
   const plan = page.getByTestId("plan-body");
   await expect(plan.locator("table")).toBeVisible();
   await expect(plan.locator("pre")).toBeVisible();
-  expect(await pageOverflows(page)).toBe(false);
+  await expectNoPageOverflow(page);
   // 長い 1 行のコードは、そのブロックの中で横にスクロールする（表は枠の幅に収まるよう折り返す）
   const code = await plan
     .locator("pre")
@@ -256,7 +250,7 @@ test("#1571: 幅 360px で、「関係」の節はページ全体を横にスク
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/#/a/alpha/challenges/C-28");
   await expect(page.getByTestId("detail-relation")).toBeVisible();
-  expect(await pageOverflows(page)).toBe(false);
+  await expectNoPageOverflow(page);
 });
 
 // タスクの行の ▼ とフローの図（偽の API の C-28。T-43 は ticket-light で修正へ戻った回あり、
