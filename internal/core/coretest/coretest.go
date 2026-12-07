@@ -275,16 +275,22 @@ func InsertCycle(t *testing.T, workspace, trigger string, budgetUSDMicros int64,
 // の形式）。
 func InsertLock(t *testing.T, workspace string, holderCycleID int64, pid int64, host, acquiredAt, heartbeatAt string) {
 	t.Helper()
+	InsertNamedLock(t, workspace, "cycle", holderCycleID, pid, host, acquiredAt, heartbeatAt)
+}
+
+// InsertNamedLock は InsertLock と同じ形で、名前 name の排他の行を挿入する（側ごとの排他 "cycle_plan"・"cycle_exec" など）。
+func InsertNamedLock(t *testing.T, workspace, name string, holderCycleID int64, pid int64, host, acquiredAt, heartbeatAt string) {
+	t.Helper()
 	db := openExisting(t, workspace)
 	defer func() { _ = db.Close() }()
 	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
 		_, err := tx.Exec(
-			`INSERT INTO lock (name, holder, pid, host, acquired_at, heartbeat_at) VALUES ('cycle', ?, ?, ?, ?, ?)`,
-			holderCycleID, pid, host, acquiredAt, heartbeatAt,
+			`INSERT INTO lock (name, holder, pid, host, acquired_at, heartbeat_at) VALUES (?, ?, ?, ?, ?, ?)`,
+			name, holderCycleID, pid, host, acquiredAt, heartbeatAt,
 		)
 		return err
 	}); err != nil {
-		t.Fatalf("coretest: InsertLock: %v", err)
+		t.Fatalf("coretest: InsertNamedLock(%s): %v", name, err)
 	}
 }
 
@@ -292,21 +298,53 @@ func InsertLock(t *testing.T, workspace string, holderCycleID int64, pid int64, 
 // （行が無ければ 0, false）。
 func CycleLockHolder(t *testing.T, workspace string) (int64, bool) {
 	t.Helper()
+	return LockHolder(t, workspace, "cycle")
+}
+
+// LockHolder は lock 表の名前 name の行の保持者の周の内部整数IDを返す（行が無ければ 0, false）。
+func LockHolder(t *testing.T, workspace, name string) (int64, bool) {
+	t.Helper()
 	db := openExisting(t, workspace)
 	defer func() { _ = db.Close() }()
 	var holder int64
 	found := false
 	if err := db.Read(context.Background(), func(tx *sql.Tx) error {
-		err := tx.QueryRow(`SELECT holder FROM lock WHERE name = 'cycle'`).Scan(&holder)
+		err := tx.QueryRow(`SELECT holder FROM lock WHERE name = ?`, name).Scan(&holder)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
 		found = err == nil
 		return err
 	}); err != nil {
-		t.Fatalf("coretest: CycleLockHolder: %v", err)
+		t.Fatalf("coretest: LockHolder(%s): %v", name, err)
 	}
 	return holder, found
+}
+
+// CycleSidesByTrigger は trigger の周の side の値を ID の昇順で返す（NULL は空文字列）。
+func CycleSidesByTrigger(t *testing.T, workspace, trigger string) []string {
+	t.Helper()
+	db := openExisting(t, workspace)
+	defer func() { _ = db.Close() }()
+	var out []string
+	if err := db.Read(context.Background(), func(tx *sql.Tx) error {
+		rows, err := tx.Query(`SELECT COALESCE(side, '') FROM cycle WHERE trigger = ? ORDER BY id`, trigger)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var side string
+			if err := rows.Scan(&side); err != nil {
+				return err
+			}
+			out = append(out, side)
+		}
+		return rows.Err()
+	}); err != nil {
+		t.Fatalf("coretest: CycleSidesByTrigger: %v", err)
+	}
+	return out
 }
 
 // CycleResultOf は周 cycleID（内部整数ID）の result と ended_at が NULL でないかを
