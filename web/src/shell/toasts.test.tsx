@@ -31,7 +31,7 @@ async function openWith(initial: unknown[]) {
   let current = initial;
   bodies[path] = () => new Response(JSON.stringify({ notices: current }));
   window.location.hash = "#/a/alpha/waiting";
-  installFakes(bodies);
+  const { requests } = installFakes(bodies);
   render(<App />);
   await act(async () => {
     FakeEventSource.latest.open();
@@ -46,7 +46,7 @@ async function openWith(initial: unknown[]) {
       });
     });
   };
-  return { change };
+  return { change, bodies, requests };
 }
 
 beforeEach(() => {
@@ -89,4 +89,61 @@ it("#1563 条件③: 正常な知らせは数秒で消える", async () => {
     vi.advanceTimersByTime(TOAST_MS + 10);
   });
   await waitFor(() => expect(screen.queryByTestId("toast")).toBeNull());
+});
+
+const old = cycleEnded("settled", "2026-12-01T00:00:00Z");
+
+async function go(hash: string) {
+  await act(async () => {
+    window.location.hash = hash;
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
+}
+
+it("#1635: 自動で消さないトーストは、エージェントを切り替えても消えず、戻ると再び出る（自動で消える分は戻らない）", async () => {
+  const { change } = await openWith([old]);
+  await change([
+    cycleEnded("settled", "2026-12-03T00:00:00Z"),
+    cycleEnded("error", "2026-12-02T00:00:00Z"),
+    old,
+  ]);
+  await waitFor(() => expect(screen.getAllByTestId("toast")).toHaveLength(2));
+  await go("#/a/beta/waiting");
+  expect(screen.queryByTestId("toast")).toBeNull();
+  await go("#/a/alpha/waiting");
+  const back = await screen.findAllByTestId("toast");
+  expect(back).toHaveLength(1);
+  expect(back[0]?.dataset.sticky).toBe("true");
+  fireEvent.click(back[0]?.querySelector("button") as HTMLButtonElement);
+  await go("#/a/beta/waiting");
+  await go("#/a/alpha/waiting");
+  expect(screen.queryByTestId("toast")).toBeNull();
+});
+
+it("#1635: 状態が ok から外れている間は隠し、ok に戻ると自動で消さないトーストが再び出る", async () => {
+  const { change, bodies } = await openWith([old]);
+  await change([cycleEnded("error", "2026-12-02T00:00:00Z"), old]);
+  await screen.findByTestId("toast");
+  const setState = async (state: string) => {
+    bodies["/api/v1/workspaces"] = {
+      workspaces: [{ error: null, name: "alpha", path: "/w/alpha", state }],
+    };
+    await change([cycleEnded("error", "2026-12-02T00:00:00Z"), old]);
+  };
+  await setState("error");
+  await waitFor(() => expect(screen.queryByTestId("toast")).toBeNull());
+  await setState("ok");
+  expect(await screen.findByTestId("toast")).toBeInTheDocument();
+});
+
+it("#1635: 知らせは、1 回の変化で 1 回だけ読む（トースト・対話の欄・一覧で共有する）", async () => {
+  const { change, requests } = await openWith([old]);
+  await go("#/a/alpha/now");
+  await screen.findByTestId("notices");
+  const reads = () =>
+    requests.filter((r) => r.url === "/api/v1/workspaces/alpha/notices").length;
+  const before = reads();
+  await change([cycleEnded("settled", "2026-12-02T00:00:00Z"), old]);
+  await screen.findByTestId("toast");
+  expect(reads() - before).toBe(1);
 });

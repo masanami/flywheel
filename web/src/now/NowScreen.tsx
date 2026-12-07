@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { NoticeItem } from "../NoticeItem.tsx";
-import { api } from "../api/client.ts";
 import type { Question } from "../api/types.gen.ts";
 import { type Guide, guidesForContext } from "../guidance.ts";
 import { LOADING_TEXT } from "../labels.ts";
+import { useFreshQuestions } from "../live/useFreshQuestions.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { NOTICE_SECTION_TITLE, noticeLine } from "../notices.ts";
 import { AnswerHolds } from "../parts/HoldAnswer.tsx";
@@ -60,20 +60,12 @@ export function NowScreen({
   const data = live.data[agentName];
   const status = data?.status;
   const { result: ing, reload } = useIngestable(agentName);
-  const notices = useNotices(live, agentName);
-  // 問いは全体の値を使う。答えた後（問いが変わっていたときを含む）だけ、1 回読み直して、全体の値が次に変わるまで使う。
-  const [fresh, setFresh] = useState<readonly Question[] | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 全体の値が変わったら、読み直した値は捨てる
-  useEffect(() => setFresh(null), [live.questions]);
+  const notices = useNotices(agentName);
+  const { questions: allQuestions, reload: reloadQuestions } =
+    useFreshQuestions(live);
   // ボタンの回答が通ると、その行は一覧から消える。押した結果が見えるよう、通った回答を画面に残す。
   // 次の回答を送り始めたら消す（通らなかった回答の脇に、前の「答えました」を残さない）。題名は押した時点のもの。
   const [answered, setAnswered] = useState<Answered | null>(null);
-  const reloadQuestions = useCallback(() => {
-    api.questions().then(
-      (r) => setFresh(r.questions),
-      () => {},
-    );
-  }, []);
 
   if (!status || !agent) {
     return (
@@ -89,9 +81,7 @@ export function NowScreen({
   for (const c of status.needs_human.challenges) titles.set(c.id, c.title);
   const titleOf = (id: string) => titles.get(id) ?? id;
 
-  const questions = (fresh ?? live.questions?.questions ?? []).filter(
-    (q) => q.workspace === agentName,
-  );
+  const questions = allQuestions.filter((q) => q.workspace === agentName);
   const rows = buildWaitingRows(agent, status.needs_human, questions, titleOf);
 
   const work = status.cycle_work;
@@ -186,9 +176,9 @@ export function NowScreen({
           <p>{NO_WAITING_TEXT}</p>
         ) : (
           <ul className="now-list" data-testid="waiting-list">
-            {rows.map((r, i) => (
+            {rows.map((r) => (
               <WaitingItem
-                key={`${r.key}#${i}`}
+                key={r.key}
                 row={r}
                 slotGuide={slotGuide}
                 agentName={agentName}

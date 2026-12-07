@@ -34,7 +34,8 @@ import {
 
 interface Loaded {
   approval: ApprovalSummary;
-  show: ShowCardResponse;
+  // 親が課題の詳細を渡すときは読まないので null。
+  show: ShowCardResponse | null;
 }
 
 // 完了確認の本文と承認・差し戻しの操作。あなた待ちの行と課題の詳細の頭が同じ部品を使う。
@@ -81,13 +82,18 @@ export function CompletionApproval({
   live,
   agentName,
   id,
-  onApproved,
+  show: given,
+  onReload,
+  onResult,
 }: {
   live: LiveState;
   agentName: string;
   id: string;
+  // 親が課題の詳細を読んでいるときは渡す（この部品は二重に読まない）。onReload は親の読み直し。
+  show?: ShowCardResponse;
+  onReload?: () => void;
   // 承認か差し戻しが通ったとき。結果は、部品が外れても残る親が持つ。
-  onApproved: (result: ApprovedResult) => void;
+  onResult: (result: ApprovedResult) => void;
 }) {
   const { result, reload } = useScreenData<Loaded>(
     live,
@@ -95,7 +101,7 @@ export function CompletionApproval({
     async () => {
       const [a, show] = await Promise.all([
         api.approvalSummary(agentName, id),
-        api.challenge(agentName, id),
+        given === undefined ? api.challenge(agentName, id) : null,
       ]);
       return { approval: a.approval, show };
     },
@@ -116,7 +122,9 @@ export function CompletionApproval({
       </p>
     );
   }
-  const { approval, show } = result.data;
+  const { approval } = result.data;
+  const show = given ?? result.data.show;
+  if (show === null) return <p>{LOADING_TEXT}</p>;
   if (approval.kind !== "completion")
     return <p>{NOT_AWAITING_COMPLETION_TEXT}</p>;
 
@@ -240,12 +248,15 @@ export function CompletionApproval({
         approval={approval}
         agentName={agentName}
         id={id}
-        reload={reload}
+        reload={() => {
+          reload();
+          onReload?.();
+        }}
         onApproved={(_title, cycle, releaseOnly) =>
-          onApproved({ cycle, releaseOnly })
+          onResult({ cycle, releaseOnly })
         }
         onRejected={(cycle, runningReleases) =>
-          onApproved({ cycle, rejected: { runningReleases } })
+          onResult({ cycle, rejected: { runningReleases } })
         }
         onGone={() => setGone(true)}
       />
