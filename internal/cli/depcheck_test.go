@@ -272,7 +272,7 @@ func TestServerImportDirection(t *testing.T) {
 }
 
 // TestProductionDependenciesStayWithinAllowedSet は本番の依存のうち、標準ライブラリ・この module 自身以外が
-// modernc.org/sqlite・golang.org/x/term・gopkg.in/yaml.v3・github.com/santhosh-tekuri/jsonschema/v6 と、それらの
+// modernc.org/sqlite・golang.org/x/term・gopkg.in/yaml.v3・github.com/santhosh-tekuri/jsonschema/v6・mvdan.cc/sh/v3/syntax と、それらの
 // 推移的依存だけであることを、go list -deps -f の Module から検査する（AC-8）。対象は cmd/flywheel と
 // internal/flow/...（フローのパッケージは internal/cli が import するので cmd/flywheel の依存にも入る。別に数えるのは、フローのパッケージ自身の依存だけを見るため）。
 func TestProductionDependenciesStayWithinAllowedSet(t *testing.T) {
@@ -290,9 +290,9 @@ func TestProductionDependenciesStayWithinAllowedSet(t *testing.T) {
 		}
 		return strings.Fields(stdout.String())
 	}
-	// 許す集合は、直接の依存 4 つの推移的依存だけ。
+	// 許す集合は、直接の依存 5 つの推移的依存だけ（mvdan.cc/sh/v3 は、Codex の柵が使う syntax パッケージだけ）。
 	allowed := map[string]bool{"github.com/masanami/flywheel": true}
-	for _, p := range list("modernc.org/sqlite", "golang.org/x/term", "gopkg.in/yaml.v3", "github.com/santhosh-tekuri/jsonschema/v6") {
+	for _, p := range list("modernc.org/sqlite", "golang.org/x/term", "gopkg.in/yaml.v3", "github.com/santhosh-tekuri/jsonschema/v6", "mvdan.cc/sh/v3/syntax") {
 		allowed[p] = true
 	}
 	for _, target := range []string{"./cmd/flywheel", "./internal/flow/..."} {
