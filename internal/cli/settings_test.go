@@ -115,6 +115,12 @@ func TestSettingsSet_RejectsInvalidValuesWithoutWriting(t *testing.T) {
 		{[]string{"--cycle-budget-usd", "0"}, "validation_failed"},
 		{[]string{"--max-run-budget-usd", "abc"}, "validation_failed"},
 		{[]string{"--auto-cycle", "yes"}, "validation_failed"},
+		{[]string{"--size-budget", "XL.impl=5"}, "validation_failed"},
+		{[]string{"--size-budget", "S.plan=5"}, "validation_failed"},
+		{[]string{"--size-budget", "S.impl=-1"}, "validation_failed"},
+		{[]string{"--size-budget", "S.impl=abc"}, "validation_failed"},
+		{[]string{"--size-budget", "S.impl"}, "validation_failed"},
+		{[]string{"--size-budget", "S.impl=5", "--size-budget", "S.impl=6"}, "validation_failed"},
 		{nil, "usage_error"},
 	} {
 		_, stdout, stderr := runCLIRaw(t, relayedArgs(ws, append([]string{"settings", "set"}, c.args...)...)...)
@@ -125,4 +131,43 @@ func TestSettingsSet_RejectsInvalidValuesWithoutWriting(t *testing.T) {
 	if got := readSettingsAgent(t, ws); got != before {
 		t.Errorf("agent.json changed: %q", got)
 	}
+}
+
+func TestSettingsSet_SizeBudgetWritesAndLogs(t *testing.T) {
+	ws := settingsWorkspace(t)
+	doc := runJSON(t, ws, "settings", "set", "--size-budget", "S.impl=20", "--size-budget", "L.review=45",
+		"--relayed", "--session", "s", "--quote", "S の実装の枠を 20 USD にして")
+	if commit := doc["commit"].(map[string]any); commit["outcome"] != "committed" {
+		t.Fatalf("commit = %v", commit)
+	}
+	want := "{\n  \"position_file\": \"p.md\",\n  \"cycle_budget_usd\": 100,\n  \"auto_cycle\": true,\n  \"size_budgets_usd\": {\"S\": {\"impl\": 20}, \"L\": {\"review\": 45}}\n}\n"
+	if got := readSettingsAgent(t, ws); got != want {
+		t.Errorf("agent.json = %q", got)
+	}
+	changed := strings.Trim(strings.ReplaceAll(strings.Join(anyStrings(doc["changed"]), " "), "\n", ""), " ")
+	if changed != "size_budgets_usd.S.impl size_budgets_usd.L.review" {
+		t.Errorf("changed = %q", changed)
+	}
+	var found bool
+	for _, e := range runJSON(t, ws, "log")["activities"].([]any) {
+		m := e.(map[string]any)
+		if m["entity"] == "settings" {
+			found = true
+			after := m["after"].(map[string]any)
+			if after["size_budgets_usd.S.impl"] != 20.0 || after["size_budgets_usd.L.review"] != 45.0 {
+				t.Errorf("log entry = %v", m)
+			}
+		}
+	}
+	if !found {
+		t.Error("no settings log entry")
+	}
+}
+
+func anyStrings(v any) []string {
+	var out []string
+	for _, x := range v.([]any) {
+		out = append(out, x.(string))
+	}
+	return out
 }

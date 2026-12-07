@@ -17,8 +17,8 @@ const (
 	// j1BaseLimit と chatBaseLimit は、節を足す前の上限（バイト）。
 	j1BaseLimit   = 4096
 	chatBaseLimit = 5519
-	// chatCommandLinesAdded は、その後に「コマンドの形」へ見送り（flywheel#1575）と設定の変更（flywheel#1581）の行を足して上げた分。
-	chatCommandLinesAdded = 89
+	// chatCommandLinesAdded は、その後に「コマンドの形」へ見送り（flywheel#1575）と設定の変更（flywheel#1581）の行を足し、その行へ大きさごとの枠（flywheel#1657）を書き足して上げた分。
+	chatCommandLinesAdded = 167
 )
 
 // addedSectionBytes は、body に足した節 heading のバイト数（見出しの行から次の「## 」の見出しの直前まで。

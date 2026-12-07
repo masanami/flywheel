@@ -188,3 +188,110 @@ func TestUpdateSettings_SameValueIsNoOp(t *testing.T) {
 		t.Errorf("activities = %d", n)
 	}
 }
+
+// 大きさごとの枠（size_budgets_usd の S・M・L の impl・review）の書き換え。
+func TestUpdateSettings_SizeBudgetsEditNestedValuesAndRecordThem(t *testing.T) {
+	t.Parallel()
+	s := settingsStore(t, settingsAgentSrc)
+	res, err := s.UpdateSettings(context.Background(), nil, SettingsUpdate{SizeBudgets: []SizeBudgetEdit{
+		{Size: "S", Kind: "impl", USD: 20},
+		{Size: "S", Kind: "review", USD: 9.5},
+		{Size: "L", Kind: "impl", USD: 120},
+	}}, settingsAtt(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(settingsAgentSrc, `{"S": {"impl": 11}}`, `{"S": {"impl": 20, "review": 9.5}, "L": {"impl": 120}}`, 1)
+	if got := agentFileText(t, s); got != want {
+		t.Errorf("agent.json =\n%s\nwant\n%s", got, want)
+	}
+	if strings.Join(res.Changed, " ") != "size_budgets_usd.S.impl size_budgets_usd.S.review size_budgets_usd.L.impl" {
+		t.Errorf("changed = %v", res.Changed)
+	}
+	read, err := s.ReadSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sb := range read.SizeBudgets {
+		switch sb.Size {
+		case "S":
+			if sb.ImplUSD != 20 || sb.ReviewUSD != 9.5 || sb.ImplDefault || sb.ReviewDefault {
+				t.Errorf("S = %+v", sb)
+			}
+		case "M":
+			if sb.ImplUSD != 50 || !sb.ImplDefault {
+				t.Errorf("M = %+v", sb)
+			}
+		case "L":
+			if sb.ImplUSD != 120 || sb.ImplDefault || !sb.ReviewDefault {
+				t.Errorf("L = %+v", sb)
+			}
+		}
+	}
+	acts := fuActs(t, s, "settings", ActivityActionSettingsEdit)
+	if len(acts) != 1 {
+		t.Fatalf("activities = %+v", acts)
+	}
+	var before, after map[string]any
+	if err := json.Unmarshal(acts[0].Before, &before); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(acts[0].After, &after); err != nil {
+		t.Fatal(err)
+	}
+	if before["size_budgets_usd.S.impl"] != 11.0 || before["size_budgets_usd.S.review"] != 25.0 || before["size_budgets_usd.L.impl"] != 100.0 {
+		t.Errorf("before = %v", before)
+	}
+	if after["size_budgets_usd.S.impl"] != 20.0 || after["size_budgets_usd.L.impl"] != 120.0 {
+		t.Errorf("after = %v", after)
+	}
+}
+
+func TestUpdateSettings_SizeBudgetsCreateTheObjectWhenAbsent(t *testing.T) {
+	t.Parallel()
+	for _, src := range []string{"", `{"auto_cycle": true}` + "\n", `{"size_budgets_usd": {}}` + "\n", `{"size_budgets_usd": {"M": {}}}` + "\n"} {
+		s := settingsStore(t, src)
+		if src == "" {
+			_ = os.Remove(agentFilePath(s.Workspace()))
+		}
+		if _, err := s.UpdateSettings(context.Background(), nil, SettingsUpdate{SizeBudgets: []SizeBudgetEdit{{Size: "M", Kind: "review", USD: 7}}}, settingsAtt(t)); err != nil {
+			t.Fatalf("%q: %v", src, err)
+		}
+		read, err := s.ReadSettings()
+		if err != nil {
+			t.Fatalf("%q: %v", src, err)
+		}
+		if m := read.SizeBudgets[1]; m.ReviewUSD != 7 || m.ReviewDefault || !m.ImplDefault || m.ImplUSD != 50 {
+			t.Errorf("%q: M = %+v\n%s", src, m, agentFileText(t, s))
+		}
+	}
+}
+
+func TestUpdateSettings_SizeBudgetsSameValueIsNoOpAndRejectsInvalid(t *testing.T) {
+	t.Parallel()
+	s := settingsStore(t, settingsAgentSrc)
+	res, err := s.UpdateSettings(context.Background(), nil, SettingsUpdate{SizeBudgets: []SizeBudgetEdit{{Size: "S", Kind: "impl", USD: 11}}}, settingsAtt(t))
+	if err != nil || len(res.Changed) != 0 || agentFileText(t, s) != settingsAgentSrc {
+		t.Errorf("same value: res=%+v err=%v", res, err)
+	}
+	for name, e := range map[string]SizeBudgetEdit{
+		"unknown size": {Size: "XL", Kind: "impl", USD: 5},
+		"lower size":   {Size: "s", Kind: "impl", USD: 5},
+		"unknown kind": {Size: "S", Kind: "plan", USD: 5},
+		"negative":     {Size: "S", Kind: "impl", USD: -1},
+		"zero":         {Size: "S", Kind: "impl", USD: 0},
+		"nan":          {Size: "S", Kind: "impl", USD: math.NaN()},
+		"inf":          {Size: "S", Kind: "impl", USD: math.Inf(1)},
+	} {
+		if _, err := s.UpdateSettings(context.Background(), nil, SettingsUpdate{SizeBudgets: []SizeBudgetEdit{e}}, settingsAtt(t)); !errors.Is(err, ErrValidation) {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+	dup := []SizeBudgetEdit{{Size: "S", Kind: "impl", USD: 5}, {Size: "S", Kind: "impl", USD: 6}}
+	if _, err := s.UpdateSettings(context.Background(), nil, SettingsUpdate{SizeBudgets: dup}, settingsAtt(t)); !errors.Is(err, ErrValidation) {
+		t.Errorf("duplicate: err = %v", err)
+	}
+	if got := agentFileText(t, s); got != settingsAgentSrc {
+		t.Errorf("agent.json changed: %q", got)
+	}
+}

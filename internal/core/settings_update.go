@@ -40,10 +40,28 @@ type SettingsUpdate struct {
 	AutoCycle       *bool
 	CycleBudgetUSD  *float64
 	MaxRunBudgetUSD *float64
+	// SizeBudgets は大きさごとの枠（size_budgets_usd の S・M・L の impl・review）の変更。同じ大きさ・同じ種類は 1 回だけ。
+	SizeBudgets []SizeBudgetEdit
 	// ExpectedVersion は読んだときの版（WorkspaceSettings.Version）。空でなければ、いまの中身と違うとき書かずに
 	// ErrConflict。空は照合しない（画面の経路では必須）。
 	ExpectedVersion string
 }
+
+// SizeBudgetEdit は大きさごとの枠 1 件の変更。Size は S・M・L、Kind は impl か review。
+type SizeBudgetEdit struct {
+	Size string
+	Kind string
+	USD  float64
+}
+
+// SettingsSizeKeys は SizeBudgetEdit の Size に使える値の並び。
+var SettingsSizeKeys = []string{"S", "M", "L"}
+
+// SettingsSizeBudgetKinds は SizeBudgetEdit の Kind に使える値の並び。
+var SettingsSizeBudgetKinds = []string{"impl", "review"}
+
+// SettingsSizeBudgetKey は作業ログ・changed に出す、大きさごとの枠 1 件のキー（例: size_budgets_usd.S.impl）。
+func SettingsSizeBudgetKey(size, kind string) string { return "size_budgets_usd." + size + "." + kind }
 
 // SettingsUpdateResult は UpdateSettings の結果。
 type SettingsUpdateResult struct {
@@ -57,8 +75,25 @@ type SettingsUpdateResult struct {
 
 // PrepareSettingsUpdate は本人確認を求める前の値の検査（欄が 1 つも無い・上限が正の有限の数でないものは ErrValidation）。
 func PrepareSettingsUpdate(in SettingsUpdate) error {
-	if in.AutoCycle == nil && in.CycleBudgetUSD == nil && in.MaxRunBudgetUSD == nil {
+	if in.AutoCycle == nil && in.CycleBudgetUSD == nil && in.MaxRunBudgetUSD == nil && len(in.SizeBudgets) == 0 {
 		return fmt.Errorf("%w: 変える欄がありません", ErrValidation)
+	}
+	seen := map[string]bool{}
+	for _, e := range in.SizeBudgets {
+		if !slices.Contains(SettingsSizeKeys, e.Size) {
+			return fmt.Errorf("%w: 大きさは S・M・L のどれかにしてください", ErrValidation)
+		}
+		if !slices.Contains(SettingsSizeBudgetKinds, e.Kind) {
+			return fmt.Errorf("%w: 枠の種類は impl か review にしてください", ErrValidation)
+		}
+		if !(e.USD > 0) || math.IsInf(e.USD, 0) {
+			return fmt.Errorf("%w: 上限は 0 より大きい数にしてください", ErrValidation)
+		}
+		k := SettingsSizeBudgetKey(e.Size, e.Kind)
+		if seen[k] {
+			return fmt.Errorf("%w: %s を 2 回指定しています", ErrValidation, k)
+		}
+		seen[k] = true
 	}
 	for _, v := range []*float64{in.CycleBudgetUSD, in.MaxRunBudgetUSD} {
 		if v != nil && (!(*v > 0) || math.IsInf(*v, 0)) {
@@ -164,6 +199,19 @@ func (s *Store) UpdateSettings(ctx context.Context, git WorkspaceGit, in Setting
 		if v := in.MaxRunBudgetUSD; v != nil {
 			add("max_run_budget_usd", strconv.FormatFloat(*v, 'f', -1, 64), decl.MaxRunBudgetUSD, *v)
 		}
+		if len(in.SizeBudgets) > 0 {
+			literal, changed, err := sizeBudgetsLiteral(data, exists, declared, decl, in.SizeBudgets)
+			if err != nil {
+				return &SettingsDeclarationFile{File: agentFileName, Err: err}
+			}
+			if len(changed) > 0 {
+				edits = append(edits, jsonEdit{key: "size_budgets_usd", value: literal})
+				for _, c := range changed {
+					before[c.key], after[c.key] = c.old, c.next
+					out.Changed = append(out.Changed, c.key)
+				}
+			}
+		}
 		if len(edits) == 0 {
 			return nil
 		}
@@ -208,6 +256,81 @@ func (s *Store) UpdateSettings(ctx context.Context, git WorkspaceGit, in Setting
 		out.Commit = commitSettingsFile(cctx, git, s.Workspace(), path, "chore(flywheel): settings "+strings.Join(out.Changed, " "))
 	}
 	return out, nil
+}
+
+type sizeBudgetChange struct {
+	key       string
+	old, next float64
+}
+
+// sizeBudgetsLiteral は size_budgets_usd の新しい値（JSON のリテラル）と、実際に変わった枠の一覧を返す。
+// 書いていない大きさ・種類は足し、書いてある値は、値が同じなら変えない。ほかのバイトは変えない。変わるものが無ければ
+// 一覧が空。
+func sizeBudgetsLiteral(data []byte, exists bool, declared map[string]json.RawMessage, decl *AgentDeclaration, in []SizeBudgetEdit) (string, []sizeBudgetChange, error) {
+	keys, err := agentDeclaredKeys(data, exists)
+	if err != nil {
+		return "", nil, err
+	}
+	cur := map[string]SizeBudgetPair{"S": decl.SizeBudgetsUSD.S, "M": decl.SizeBudgetsUSD.M, "L": decl.SizeBudgetsUSD.L}
+	var changes []sizeBudgetChange
+	perSize := map[string][]jsonEdit{}
+	for _, e := range in {
+		old := cur[e.Size].Impl
+		if e.Kind == "review" {
+			old = cur[e.Size].Review
+		}
+		if keys.sizes[e.Size][e.Kind] && old == e.USD {
+			continue
+		}
+		perSize[e.Size] = append(perSize[e.Size], jsonEdit{key: e.Kind, value: strconv.FormatFloat(e.USD, 'f', -1, 64)})
+		changes = append(changes, sizeBudgetChange{key: SettingsSizeBudgetKey(e.Size, e.Kind), old: old, next: e.USD})
+	}
+	if len(changes) == 0 {
+		return "", nil, nil
+	}
+	var sizes map[string]json.RawMessage
+	raw := declared["size_budgets_usd"]
+	if raw != nil {
+		if err := json.Unmarshal(raw, &sizes); err != nil {
+			return "", nil, err
+		}
+	}
+	var sizeEdits []jsonEdit
+	for _, size := range SettingsSizeKeys {
+		edits := perSize[size]
+		if len(edits) == 0 {
+			continue
+		}
+		next, err := setObjectValues(sizes[size], edits)
+		if err != nil {
+			return "", nil, err
+		}
+		sizeEdits = append(sizeEdits, jsonEdit{key: size, value: strings.TrimRight(string(next), " \t\r\n")})
+	}
+	next, err := setObjectValues(raw, sizeEdits)
+	if err != nil {
+		return "", nil, err
+	}
+	return strings.TrimRight(string(next), " \t\r\n"), changes, nil
+}
+
+// setObjectValues は JSON のオブジェクト raw（無い・空のオブジェクトなら nil か空）のキーの値を差し替え・足す。
+// 空のとき（新しく作るとき）は 1 行の形（{"a": 1, "b": 2}）で作る。
+func setObjectValues(raw []byte, edits []jsonEdit) ([]byte, error) {
+	var members map[string]json.RawMessage
+	if raw != nil {
+		if err := json.Unmarshal(raw, &members); err != nil {
+			return nil, err
+		}
+	}
+	if len(members) > 0 {
+		return setTopLevelJSONValues(raw, edits)
+	}
+	parts := make([]string, 0, len(edits))
+	for _, e := range edits {
+		parts = append(parts, strconv.Quote(e.key)+": "+e.value)
+	}
+	return []byte("{" + strings.Join(parts, ", ") + "}"), nil
 }
 
 // commitSettingsFile は path だけをパス指定でコミットする（backup の段と同じ条件。push しない）。

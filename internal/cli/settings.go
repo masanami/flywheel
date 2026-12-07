@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -42,6 +43,10 @@ func runSettingsSet(a Args) (any, error) {
 	if v := in.MaxRunBudgetUSD; v != nil {
 		fmt.Fprintf(&b, "  1 回の実行の上限（USD）: %v → %v\n", cur.MaxRunBudgetUSD, *v)
 	}
+	for _, e := range in.SizeBudgets {
+		old := sizeBudgetCurrent(cur, e.Size, e.Kind)
+		fmt.Fprintf(&b, "  大きさ %s の%sの枠（USD）: %v → %v\n", e.Size, sizeKindWord(e.Kind), old, e.USD)
+	}
 	att, err := core.Verify(channelFor(a), verifier, b.String(), core.SettingsAttestationTarget)
 	if err != nil {
 		return nil, mapCoreErr(err)
@@ -77,10 +82,60 @@ func settingsUpdateFromArgs(a Args) (core.SettingsUpdate, error) {
 		}
 		*f.dst = &n
 	}
-	if in.AutoCycle == nil && in.CycleBudgetUSD == nil && in.MaxRunBudgetUSD == nil {
-		return in, NewError(CodeUsageError, "--auto-cycle・--cycle-budget-usd・--max-run-budget-usd のどれかを指定してください")
+	for _, v := range a.Multi["size-budget"] {
+		e, err := parseSizeBudget(v)
+		if err != nil {
+			return in, err
+		}
+		in.SizeBudgets = append(in.SizeBudgets, e)
+	}
+	if in.AutoCycle == nil && in.CycleBudgetUSD == nil && in.MaxRunBudgetUSD == nil && len(in.SizeBudgets) == 0 {
+		return in, NewError(CodeUsageError, "--auto-cycle・--cycle-budget-usd・--max-run-budget-usd・--size-budget のどれかを指定してください")
 	}
 	return in, nil
+}
+
+// parseSizeBudget は --size-budget の値 `<大きさ>.<impl|review>=<USD>`（例: S.impl=20）を読む。
+func parseSizeBudget(v string) (core.SizeBudgetEdit, error) {
+	bad := NewError(CodeValidationFailed, "--size-budget は <大きさ>.<impl|review>=<USD>（例: S.impl=20）で指定してください")
+	name, val, ok := strings.Cut(v, "=")
+	if !ok {
+		return core.SizeBudgetEdit{}, bad
+	}
+	size, kind, ok := strings.Cut(name, ".")
+	if !ok {
+		return core.SizeBudgetEdit{}, bad
+	}
+	if !slices.Contains(core.SettingsSizeKeys, size) {
+		return core.SizeBudgetEdit{}, NewError(CodeValidationFailed, "--size-budget の大きさは S・M・L のどれかにしてください")
+	}
+	if !slices.Contains(core.SettingsSizeBudgetKinds, kind) {
+		return core.SizeBudgetEdit{}, NewError(CodeValidationFailed, "--size-budget の種類は impl か review にしてください")
+	}
+	n, err := strconv.ParseFloat(val, 64)
+	if err != nil {
+		return core.SizeBudgetEdit{}, NewError(CodeValidationFailed, "--size-budget の値は数で指定してください")
+	}
+	return core.SizeBudgetEdit{Size: size, Kind: kind, USD: n}, nil
+}
+
+func sizeKindWord(kind string) string {
+	if kind == "review" {
+		return "レビュー"
+	}
+	return "実装"
+}
+
+func sizeBudgetCurrent(cur core.WorkspaceSettings, size, kind string) float64 {
+	for _, sb := range cur.SizeBudgets {
+		if sb.Size == size {
+			if kind == "review" {
+				return sb.ReviewUSD
+			}
+			return sb.ImplUSD
+		}
+	}
+	return 0
 }
 
 func onOff(b bool) string {
