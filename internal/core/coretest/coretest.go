@@ -1218,6 +1218,9 @@ func FillAllTables(t *testing.T, workspace string) {
 			{`INSERT INTO chat_prompt (message_id, request_id, kind, tool, target, questions, state, answer, created_at, answered_at)
 			  VALUES (2, 'req-1', 'question', 'AskUserQuestion', '', '[{"question":"どちら \"q\"","options":[{"label":"A","description":"d"}],"multi_select":false}]', 'answered', '{"answers":{"どちら \"q\"":"A"}}', ?, ?)`, []any{at, at}},
 			{`INSERT INTO chat_link (session_id, challenge_id, action, message_id, created_at) VALUES (1, 1, 'create', 2, ?)`, []any{at}},
+			{`UPDATE chat_message SET delivery = 'steered' WHERE id = 1`, nil},
+			{`INSERT INTO chat_addition (session_id, ref, body, state, viewing_challenge_id, viewing_task_id, viewing_title, created_at)
+			  VALUES (2, '33333333-3333-4333-8333-333333333333', '追加の指示 "quoted"', 'queued', 'C-1', NULL, '見ている題名', ?)`, []any{at}},
 			{`INSERT INTO source_child (challenge_id, source_id, external_key, parent_external_key, url, title, body, upstream_state, created_at, updated_at)
 			  VALUES (1, 'src', 'o/r#9', 'o/r#1', 'https://github.com/o/r/issues/9', 't', 'b', 'open', ?, ?)`, []any{at, at}},
 			{`UPDATE task SET source_key = 'o/r#9' WHERE id = 1`, nil},

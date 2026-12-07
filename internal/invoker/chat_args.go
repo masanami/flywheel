@@ -66,6 +66,8 @@ func buildConversationArgs(in core.ChatStartInput, instructions string) []string
 		"--input-format", "stream-json",
 		"--output-format", "stream-json",
 		"--verbose",
+		// 標準入力から受けた発言を、読んだときに出力へ返させる（追加の指示を読んだかを知るため。flywheel#1475）。
+		"--replay-user-messages",
 		"--permission-prompts", "host",
 		"--permission-prompt-tool", "stdio",
 		"--append-system-prompt", instructions,

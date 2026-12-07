@@ -197,6 +197,8 @@ export interface ChatApi {
   chatRuntime(name: string): Promise<ChatRuntimeInfo>;
   chatSend(name: string, req: ChatPostRequest): Promise<ChatPostResponse>;
   chatStop(name: string): Promise<unknown>;
+  // 返事が進行中の間に送って、まだ渡していない発言（送信待ち）の取り消し。
+  chatCancelAddition(name: string, additionId: number): Promise<unknown>;
   chatNew(name: string): Promise<unknown>;
   // 許可の確認と問いへの答え。
   chatAnswer(
@@ -344,6 +346,8 @@ export const chatApi: ChatApi = {
   chatSend: (name, req) =>
     post<ChatPostResponse>(`${ws(name)}/chat/messages`, req),
   chatStop: (name) => post<unknown>(`${ws(name)}/chat/stop`),
+  chatCancelAddition: (name, additionId) =>
+    post<unknown>(`${ws(name)}/chat/additions/${additionId}/cancel`),
   chatNew: (name) => post<unknown>(`${ws(name)}/chat/new`),
   chatAnswer: (name, promptId, req) =>
     post<unknown>(`${ws(name)}/chat/prompts/${promptId}/answer`, req),
@@ -433,6 +437,7 @@ export const api: ApiClient = {
   chatRuntime: (n) => impl.chatRuntime(n),
   chatSend: (n, r) => impl.chatSend(n, r),
   chatStop: (n) => impl.chatStop(n),
+  chatCancelAddition: (n, a) => impl.chatCancelAddition(n, a),
   chatNew: (n) => impl.chatNew(n),
   chatAnswer: (n, p, r) => impl.chatAnswer(n, p, r),
   chatSessions: (n) => impl.chatSessions(n),

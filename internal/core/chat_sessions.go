@@ -164,8 +164,24 @@ func (s *Store) ResumeChatSession(ctx context.Context, engineSession string, tra
 	})
 }
 
-// requireNoReply は会話に進行中の返事が無いことを確かめる。あれば ErrChatReplying。
+// requireNoReply は会話に進行中の返事も、まだ読まれていない追加の指示（chat_addition）も無いことを確かめる。
+// あれば ErrChatReplying（追加の指示が残る間に次の返事を始めると、指示の順が崩れるため）。
 func requireNoReply(ctx context.Context, tx *sql.Tx, sessionID int64) error {
+	if err := requireNoReplyRow(ctx, tx, sessionID); err != nil {
+		return err
+	}
+	pending, err := hasChatAdditions(ctx, tx, sessionID)
+	if err != nil {
+		return err
+	}
+	if pending {
+		return ErrChatReplying
+	}
+	return nil
+}
+
+// requireNoReplyRow は会話に進行中の返事の行が無いことだけを確かめる。あれば ErrChatReplying。
+func requireNoReplyRow(ctx context.Context, tx *sql.Tx, sessionID int64) error {
 	var n int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM chat_message WHERE session_id = ? AND state = ?`, sessionID, string(ChatStateReplying)).Scan(&n); err != nil {
 		return err

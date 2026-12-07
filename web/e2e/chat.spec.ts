@@ -102,6 +102,7 @@ test("許可の確認で「許可する」を押すと、確認への答えの�
       json: {
         cost_usd: 0,
         session_id: "s-1",
+        additions: [],
         started_at: at,
         state: state === "pending" ? "replying" : "idle",
         messages: [
@@ -271,6 +272,7 @@ test("道具の一覧の「実行中」は running の行だけに出て、複�
       json: {
         cost_usd: 0,
         session_id: "s-1",
+        additions: [],
         started_at: at,
         state: "replying",
         messages: [
@@ -441,6 +443,7 @@ test("#1460: 長い会話を最新位置で開き、過去を読んだ後に最�
       json: {
         cost_usd: 0,
         session_id: "s-1",
+        additions: [],
         started_at: at,
         state: "idle",
         messages: Array.from({ length: 40 }, (_, i) => ({

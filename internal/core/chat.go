@@ -118,6 +118,8 @@ type ChatMessage struct {
 	State     ChatMessageState
 	CostUSD   float64
 	Viewing   *ChatViewing
+	// Delivery はオーナーの発言がどう読まれたか（返事を始めた発言は空。chat_addition.go）。返事の行では常に空。
+	Delivery ChatDelivery
 	// Activity は道具の一覧（使い始めた順）。Prompts は返事に結び付いた確認（記録した順）。どちらも無ければ空のスライス。
 	Activity  []ChatActivity
 	Prompts   []ChatPrompt
@@ -133,6 +135,8 @@ type Chat struct {
 	CostUSD float64
 	// Replying は返事が進行中か。
 	Replying bool
+	// Additions は、返事が進行中の間に送って、まだ読まれていない追加の指示（送った順。無ければ空のスライス）。
+	Additions []ChatPendingAddition
 }
 
 // ChatTurn は発言を記録した結果。呼び出し元（サーバ）が実行エンジンを起動するのに要る値を持つ。
@@ -150,6 +154,9 @@ type ChatTurn struct {
 	Settings   ChatSettings
 	// Viewing は core が題名を引いた「いま見ているもの」（無ければ nil）。ChatUtterance.Viewing へそのまま渡す。
 	Viewing *ChatViewing
+	// Text は、追加の指示から始めた返事（StartChatReplyForAddition・StartNextQueuedChatReply）の発言の文。
+	// PostChatMessage では空（発言の文は呼び出し元が持っている）。
+	Text string
 
 	// before は、この発言が書き換える前の会話の設定と使用量（CancelChatTurn が戻す）。beforeSet は、
 	// PostChatMessage が before を読んだか（読んでいない ChatTurn は取り消せない）。
@@ -197,16 +204,19 @@ func readChat(ctx context.Context, tx *sql.Tx) (*Chat, error) {
 	if err != nil {
 		return nil, err
 	}
-	chat := &Chat{Messages: []ChatMessage{}}
+	chat := &Chat{Messages: []ChatMessage{}, Additions: []ChatPendingAddition{}}
 	if sess == nil {
 		return chat, nil
 	}
 	chat.Session = sess
+	if chat.Additions, err = readChatAdditions(ctx, tx, sess.ID); err != nil {
+		return nil, err
+	}
 	prompts, err := sessionChatPrompts(ctx, tx, sess.ID)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT id, session_id, role, body, state, cost_usd, viewing_challenge_id, viewing_task_id, viewing_title, activity, created_at, ended_at
+	rows, err := tx.QueryContext(ctx, `SELECT id, session_id, role, body, state, cost_usd, viewing_challenge_id, viewing_task_id, viewing_title, activity, created_at, ended_at, delivery
 		FROM chat_message WHERE session_id = ? ORDER BY id`, sess.ID)
 	if err != nil {
 		return nil, err
@@ -220,11 +230,12 @@ func readChat(ctx context.Context, tx *sql.Tx) (*Chat, error) {
 			micros                int64
 			vc, vt, vtitle, ended sql.NullString
 			activity, created     string
+			delivery              string
 		)
-		if err := rows.Scan(&m.ID, &m.SessionID, &role, &m.Body, &state, &micros, &vc, &vt, &vtitle, &activity, &created, &ended); err != nil {
+		if err := rows.Scan(&m.ID, &m.SessionID, &role, &m.Body, &state, &micros, &vc, &vt, &vtitle, &activity, &created, &ended, &delivery); err != nil {
 			return nil, err
 		}
-		m.Role, m.State = ChatRole(role), ChatMessageState(state)
+		m.Role, m.State, m.Delivery = ChatRole(role), ChatMessageState(state), ChatDelivery(delivery)
 		m.CostUSD = microsToUSD(micros)
 		total += micros
 		if vc.Valid || vt.Valid || vtitle.Valid {
@@ -290,7 +301,8 @@ func openChatSession(ctx context.Context, tx *sql.Tx) (*ChatSession, error) {
 }
 
 // PostChatMessage はオーナーの発言を記録し、返事の行（state は replying）を作って返す。開いている会話が無ければ
-// 会話を作り、会話の識別（UUID）を決める。返事が進行中なら ErrChatReplying で断り、何も書かない。
+// 会話を作り、会話の識別（UUID）を決める。返事が進行中か、まだ読まれていない追加の指示があれば ErrChatReplying で
+// 断り、何も書かない（呼び出し元は、追加の指示として受ける。AddChatAddition）。
 // 発言が空（空白だけを含む）なら ErrValidation。
 //
 // viewing は識別（課題・タスク）だけを使い、同じ書き込みトランザクションの中で検査して題名を引く。引けない識別
@@ -567,6 +579,12 @@ func (s *Store) FinishChatReplyWithUsage(ctx context.Context, messageID int64, s
 		if _, err := expireChatReplyPrompts(ctx, tx, messageID); err != nil {
 			return err
 		}
+		if state != ChatStateDone {
+			// 失敗・停止で終わった返事の後には、まだ読まれていない追加の指示を送らない（意図しない次の返事を始めない）。
+			if err := settleChatAdditions(ctx, tx, sessionID, now, false); err != nil {
+				return err
+			}
+		}
 		if state == ChatStateSessionLost {
 			// 続けられなかった会話は、同じトランザクションで閉じる（次の発言は新しい会話になる）。
 			return closeChatSession(ctx, tx, sessionID, now)
@@ -611,7 +629,8 @@ func (s *Store) CloseChat(ctx context.Context) error {
 
 // StopInterruptedChatReplies は進行中のまま残った返事（サーバの停止などで終わりを記録できなかったもの）を
 // すべて stopped にして終わった時刻を入れる起動の片付け。止めた返事の道具の一覧で running のまま残った要素は
-// error に締め、答えを待っているすべての確認は expired にする。止めた返事の件数を返す。
+// error に締め、答えを待っているすべての確認は expired にする。まだ読まれていない追加の指示は、送らずに止めた
+// （flywheel が持っていた分）か、読まれたか分からない（実行エンジンへ渡した分）発言にする。止めた返事の件数を返す。
 func (s *Store) StopInterruptedChatReplies(ctx context.Context) (int, error) {
 	var n int
 	err := s.chatWrite(ctx, func(tx *sql.Tx) error {
@@ -634,9 +653,13 @@ func (s *Store) StopInterruptedChatReplies(ctx context.Context) (int, error) {
 		if _, err := expireAllChatPrompts(ctx, tx); err != nil {
 			return err
 		}
+		now := formatTimestamp(s.currentTime())
+		if err := settleChatAdditions(ctx, tx, 0, now, false); err != nil {
+			return err
+		}
 		var err error
 		n, err = affectedRows(tx.ExecContext(ctx, `UPDATE chat_message SET state = ?, ended_at = ? WHERE state = ?`,
-			string(ChatStateStopped), formatTimestamp(s.currentTime()), string(ChatStateReplying)))
+			string(ChatStateStopped), now, string(ChatStateReplying)))
 		return err
 	})
 	return n, err

@@ -25,7 +25,7 @@ func TestChatMigration(t *testing.T) {
 		}
 		for table, cols := range map[string][]string{
 			"chat_session": {"id", "engine_session", "engine_started", "started_at", "closed_at", "engine_cost_total", "model", "effort", "actual_model", "actual_effort", "context_input_tokens", "context_window", "usage_measured_at", "engine", "cost_unknown"},
-			"chat_message": {"id", "session_id", "role", "body", "state", "cost_usd", "viewing_challenge_id", "viewing_task_id", "viewing_title", "activity", "created_at", "ended_at", "charged_challenge_id"},
+			"chat_message": {"id", "session_id", "role", "body", "state", "cost_usd", "viewing_challenge_id", "viewing_task_id", "viewing_title", "activity", "created_at", "ended_at", "charged_challenge_id", "delivery"},
 		} {
 			info := tableColumnInfo(t, db, table)
 			for _, c := range cols {

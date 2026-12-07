@@ -58,6 +58,8 @@ type conversation struct {
 	mu sync.Mutex
 	// pending は答えを待っている確認（確認の識別 → 要求の中身）。
 	pending map[string]pendingRequest
+	// additions は、渡して、まだ読まれていない追加の指示の識別。
+	additions map[string]bool
 }
 
 // StartConversation は core.ChatConversationInvoker の実装。claude を起動したまま残し、標準出力の stream-json を
@@ -97,14 +99,15 @@ func (l *Launcher) StartConversation(ctx context.Context, in core.ChatStartInput
 	}
 
 	c := &conversation{
-		cmd:      cmd,
-		stdin:    pipes.inW,
-		writing:  make(chan struct{}, 1),
-		exited:   make(chan struct{}),
-		finished: make(chan struct{}),
-		pending:  map[string]pendingRequest{},
-		settings: in.Settings,
-		controls: map[string]chan controlResponse{},
+		cmd:       cmd,
+		stdin:     pipes.inW,
+		writing:   make(chan struct{}, 1),
+		exited:    make(chan struct{}),
+		finished:  make(chan struct{}),
+		pending:   map[string]pendingRequest{},
+		additions: map[string]bool{},
+		settings:  in.Settings,
+		controls:  map[string]chan controlResponse{},
 	}
 	go func() {
 		c.waitErr = cmd.Wait()
@@ -152,6 +155,52 @@ func (c *conversation) Send(ctx context.Context, u core.ChatUtterance) error {
 	c.awaiting.Store(true)
 	c.heardArmed.Store(true)
 	return c.write(ctx, line)
+}
+
+// Steer は core.ChatConversation の実装。追加の指示を、識別（uuid）を付けた発言の行として標準入力へ書く。
+// Claude Code は、進行中の返事があれば次の区切り（道具の結果の後など）で読み、間に合わなければ返事の後に次の返事
+// として読む。どちらも、読んだときに同じ uuid の発言を出力へ返す（--replay-user-messages）ので、そこで
+// AdditionRead を呼ぶ。書けなければ（プロセスが終わっている・待ちが尽きた）core.ErrChatSteerUnavailable。
+func (c *conversation) Steer(ctx context.Context, a core.ChatAddition) (core.ChatSteerOutcome, error) {
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
+	select {
+	case <-c.exited:
+		return "", fmt.Errorf("%w: %w", core.ErrChatSteerUnavailable, errChatProcessExited)
+	default:
+	}
+	line, err := jsonLine(map[string]any{"type": "user", "uuid": a.Ref, "session_id": "", "parent_tool_use_id": nil,
+		"message": map[string]any{"role": "user", "content": chatUtteranceText(a.Text, a.Viewing)}})
+	if err != nil {
+		return "", err
+	}
+	// 書き終える前に読まれうるので、書く前に覚える。
+	c.mu.Lock()
+	c.additions[a.Ref] = true
+	c.mu.Unlock()
+	if err := c.write(ctx, line); err != nil {
+		// 書けなかった（書く前に待ちが尽きた・プロセスが終わった）か、書く途中で止めた（write がプロセスを止める）。
+		// どちらも、この行が読まれて使われることは無い。
+		c.additionRead(a.Ref)
+		return "", fmt.Errorf("%w: %w", core.ErrChatSteerUnavailable, err)
+	}
+	return core.ChatSteerHanded, nil
+}
+
+// additionRead は読まれた追加の指示 ref を外し、渡した分だったかを返す。
+func (c *conversation) additionRead(ref string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ok := c.additions[ref]
+	delete(c.additions, ref)
+	return ok
+}
+
+// hasAdditions は、渡して、まだ読まれていない追加の指示があるかを返す。
+func (c *conversation) hasAdditions() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.additions) > 0
 }
 
 // Answer は core.ChatConversation の実装。答えを待っている確認にだけ、1 回だけ答えを送る。

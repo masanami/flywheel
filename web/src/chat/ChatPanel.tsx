@@ -25,6 +25,10 @@ import { PromptView } from "./PromptView.tsx";
 import { SessionList } from "./SessionList.tsx";
 import { errorText } from "./errorText.ts";
 import {
+  CHAT_ADDITIONS_LABEL,
+  CHAT_ADDITION_HINT,
+  CHAT_ADDITION_STATE_TEXTS,
+  CHAT_DELIVERY_TEXTS,
   CHAT_EMPTY_TEXT,
   CHAT_NOTICE_LIMIT,
   CHAT_REPLYING_TEXT,
@@ -130,13 +134,26 @@ function MessageView({
   };
   const note =
     m.role === "orchestrator" ? CHAT_STATE_TEXTS[m.state] : undefined;
+  const delivery =
+    m.role === "owner" ? CHAT_DELIVERY_TEXTS[m.delivery] : undefined;
   return (
     <li
       className={`chat-message chat-${m.role}`}
       data-testid={`chat-message-${m.role}`}
     >
       {m.role === "owner" ? (
-        <p className="chat-owner-body">{m.body}</p>
+        <>
+          <p className="chat-owner-body">{m.body}</p>
+          {delivery !== undefined ? (
+            <p
+              className="chat-delivery"
+              data-delivery={m.delivery}
+              data-testid="chat-delivery"
+            >
+              {delivery}
+            </p>
+          ) : null}
+        </>
       ) : (
         <>
           {m.body !== "" ? <Markdown text={m.body} /> : null}
@@ -423,6 +440,9 @@ export function ChatPanel({
   const replying =
     chat !== null &&
     (chat.state === "replying" || messages.some((m) => m.state === "replying"));
+  // 返事の合間でも、まだ読まれていない追加の指示があれば、サーバは発言を追加の指示として受ける。返事の途中と
+  // 同じに扱う（/clear・設定の変更・新しい会話は受けない）。
+  const engaged = replying || (chat?.additions?.length ?? 0) > 0;
 
   const run = async (f: () => Promise<unknown>) => {
     if (!lock()) return;
@@ -444,14 +464,10 @@ export function ChatPanel({
 
   const send = () => {
     const t = text.trim();
-    if (
-      t === "" ||
-      busy ||
-      replying ||
-      composing.current ||
-      result.state === "loading"
-    )
+    if (t === "" || busy || composing.current || result.state === "loading")
       return;
+    // 返事の途中の /clear は、会話を閉じられない（サーバが 409 で断る）ので送らない。
+    if (t === CLEAR_COMMAND && engaged) return;
     if (t === CLEAR_COMMAND) {
       // /clear は発言として送らず「新しい会話」に写す（会話の識別をストアが持つため）。
       setListOpen(false);
@@ -464,7 +480,9 @@ export function ChatPanel({
     const req: ChatPostRequest = { text: t };
     const v = postViewing(viewing);
     if (v !== undefined) req.viewing = v;
-    if (requestedSettings !== undefined) req.settings = requestedSettings;
+    // 返事の途中に送る発言（追加の指示）では、モデルと effort を変えない。
+    if (requestedSettings !== undefined && !engaged)
+      req.settings = requestedSettings;
     follow.current = true;
     setListOpen(false);
     void run(async () => {
@@ -533,7 +551,7 @@ export function ChatPanel({
           </button>
           <button
             type="button"
-            disabled={busy || replying}
+            disabled={busy || engaged}
             onClick={() => {
               setListOpen(false);
               setMenuOpen(false);
@@ -564,7 +582,7 @@ export function ChatPanel({
         <SessionList
           live={live}
           agentName={agentName}
-          resumeDisabled={busy || replying}
+          resumeDisabled={busy || engaged}
           onResumed={() => {
             setListOpen(false);
             reload();
@@ -632,11 +650,40 @@ export function ChatPanel({
           {error}
         </p>
       ) : null}
+      {chat && chat.additions.length > 0 ? (
+        <section
+          className="chat-additions"
+          aria-label={CHAT_ADDITIONS_LABEL}
+          data-testid="chat-additions"
+        >
+          <ol>
+            {chat.additions.map((a) => (
+              <li key={a.id} data-state={a.state}>
+                <p className="chat-owner-body">{a.body}</p>
+                <p className="chat-delivery">
+                  {CHAT_ADDITION_STATE_TEXTS[a.state] ?? a.state}
+                </p>
+                {a.state === "queued" ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(() => api.chatCancelAddition(agentName, a.id))
+                    }
+                  >
+                    取り消す
+                  </button>
+                ) : null}
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
       <ChatRuntimeControls
         runtime={runtime}
         settings={settings}
         usage={chat?.usage ?? undefined}
-        disabled={busy || replying || result.state !== "ready"}
+        disabled={busy || engaged || result.state !== "ready"}
         onChange={(value) => setSettingsDraft({ session, value })}
       />
       <form
@@ -703,8 +750,9 @@ export function ChatPanel({
         <div className="chat-actions">
           <small id="chat-send-hint">
             {isMacLike() ? "⌘+Enter で送信" : "Ctrl+Enter で送信"}
+            {engaged ? ` ${CHAT_ADDITION_HINT}` : ""}
           </small>
-          {replying ? (
+          {engaged ? (
             <button
               type="button"
               disabled={busy}
@@ -717,9 +765,9 @@ export function ChatPanel({
             type="submit"
             disabled={
               busy ||
-              replying ||
               text.trim() === "" ||
-              result.state === "loading"
+              result.state === "loading" ||
+              (engaged && text.trim() === CLEAR_COMMAND)
             }
           >
             送る
