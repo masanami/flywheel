@@ -12,8 +12,8 @@ test("組み込みフローのステップの識別が、図の 8 つの名前�
   expect(stepName("review")).toBe("レビュー");
   expect(stepName("review-human")).toBe("レビュー");
   expect(stepName("respond")).toBe("指摘対応");
-  expect(stepName("land")).toBe("完了確認");
-  expect(stepName("merge")).toBe("完了確認");
+  expect(stepName("land")).toBe("マージ");
+  expect(stepName("merge")).toBe("マージ");
 });
 
 test("表に無い識別は写さない", () => {

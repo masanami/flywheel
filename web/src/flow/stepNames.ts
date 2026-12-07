@@ -36,7 +36,7 @@ export const STEP_TO_NODE: Readonly<Record<string, DiagramStep>> = {
 // 節点の画面の名前。STEP_LABELS にある名前をそのまま使い、無い 2 つだけここで決める。
 const NODE_NAME_OVERRIDES: Partial<Record<DiagramStep, string>> = {
   review: "レビュー",
-  land: "完了確認",
+  land: "マージ",
 };
 
 export function nodeName(node: DiagramStep): string {
