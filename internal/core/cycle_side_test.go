@@ -68,9 +68,9 @@ func (f *sideFixture) hold(t *testing.T) {
 func (f *sideFixture) answer(t *testing.T, replan bool) {
 	t.Helper()
 	ctx := context.Background()
-	prev, err := f.s.PrepareAnswer(ctx, f.id, "A")
+	prev, err := f.s.PrepareAnswerHold(ctx, f.id, "", "A", "", false)
 	if err != nil {
-		t.Fatalf("PrepareAnswer: %v", err)
+		t.Fatalf("PrepareAnswerHold: %v", err)
 	}
 	if _, _, err := f.s.ExecuteAnswer(ctx, AnswerRequest{ChallengeID: f.id, ExpectedVersion: prev.Version, Answer: "A", Replan: replan},
 		relayedAttestation(t, f.id, "sess", "quote")); err != nil {
