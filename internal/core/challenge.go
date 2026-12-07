@@ -618,7 +618,7 @@ func loadHolds(ctx context.Context, tx *sql.Tx, challengeID int64) ([]Hold, erro
 		}
 		h.OptionRequired = optionRequired == 1
 		h.Check = holdCheckValue(h.Question, h.Options, h.OptionRequired)
-		h.OptionButtons = holdOptionButtons(holdReason(reason.String), h.Options)
+		h.OptionButtons = holdOptionButtons(holdButtonReason(reason.String, stopKind.String), h.Options)
 		h.StopKind = StopKind(stopKind.String)
 		h.SupervisorState = SupervisorState(supState.String)
 		h.SupervisorFindings = supFindings.String
