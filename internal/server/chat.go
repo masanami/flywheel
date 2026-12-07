@@ -142,6 +142,29 @@ func chatMessagesHandler(c *chatRunner) http.HandlerFunc {
 			settings = &core.ChatSettings{Model: req.Settings.Model, Effort: req.Settings.Effort}
 		}
 		turn, err := st.PostChatMessageWithEngine(r.Context(), req.Text, viewing, settings, decl.Engine())
+		if errors.Is(err, core.ErrChatReplying) {
+			// 返事が進行中（か、まだ読まれていない追加の指示がある）。追加の指示として受ける（設定は変えない）。
+			release()
+			id, aerr := c.addition(r.Context(), a, name, req.Text, viewing)
+			if aerr == nil {
+				writeJSON(w, http.StatusOK, view.ChatPostResponse{AdditionID: &id})
+				return
+			}
+			if !errors.Is(aerr, core.ErrChatNotReplying) {
+				writeCoreError(w, aerr)
+				return
+			}
+			// 確かめる間に返事が終わった。ふつうの発言として受け直す。
+			var le *LookupError
+			st, release, le = c.fleet.Acquire(r.Context(), name)
+			if le != nil {
+				writeError(w, le.Status, le.Code, le.Message)
+				return
+			}
+			release = sync.OnceFunc(release)
+			defer release()
+			turn, err = st.PostChatMessageWithEngine(r.Context(), req.Text, viewing, settings, decl.Engine())
+		}
 		if err != nil {
 			if errors.Is(err, core.ErrChatReplying) {
 				writeError(w, http.StatusConflict, CodeConflict, err.Error())
@@ -200,15 +223,29 @@ func chatStopHandler(c *chatRunner) http.HandlerFunc {
 			}
 			// プロセスが終わり、発言を送り直す前の返事は、終わりを記録する者がいないので、ここで止めた状態にする。
 			c.finishReply(a, name, replyID, core.ChatStateStopped, nil)
+			// 止める直前に返事が正常に終わっていると、上は何も変えず、持っている追加の指示が次の発言として送られうる
+			// （drain が op を待っている）。止めたので、まだ読まれていない分は送らない。
+			_ = c.writeWithRetry(name, func(st *core.Store) error { return st.SettleChatAdditions(context.Background()) })
 		} else {
 			// このサーバが持つ返事が無いのに、ストアが進行中のままなら（終わりを書けなかった等）、行の側を止める。
-			a.settle.Lock()
-			defer a.settle.Unlock()
+			// 返事の合間に、まだ読まれていない追加の指示が残っていれば（実行エンジンが次の返事として読む前など）、
+			// プロセスを止めて、送らずに止めた・読まれたか分からない発言にする。
+			var pending bool
 			c.withStore(name, func(st *core.Store) {
-				if chat, err := st.ReadChat(r.Context()); err == nil && chat.Replying {
-					_, _ = st.StopInterruptedChatReplies(r.Context())
+				if chat, err := st.ReadChat(r.Context()); err == nil {
+					pending = chat.Replying || len(chat.Additions) > 0
 				}
 			})
+			if pending {
+				if p := a.current(); p != nil {
+					ctx, cancel := context.WithTimeout(context.Background(), chatStopWait)
+					defer cancel()
+					_ = c.stopProcess(ctx, a, p)
+				}
+				a.settle.Lock()
+				defer a.settle.Unlock()
+				c.withStore(name, func(st *core.Store) { _, _ = st.StopInterruptedChatReplies(r.Context()) })
+			}
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}

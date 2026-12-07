@@ -10,11 +10,11 @@ import (
 // （docs/features/chat-session.md「会話と Claude Code のプロセス」）。
 
 // HasInterruptedChat は、起動の片付け（StopInterruptedChatReplies）の対象があるかを返す（何も書かない）。
-// 対象は、進行中のまま残った返事と、答えを待ったまま残った確認。閉じた会話の分も数える。
+// 対象は、進行中のまま残った返事と、答えを待ったまま残った確認と、まだ読まれていない追加の指示。閉じた会話の分も数える。
 func (s *Store) HasInterruptedChat(ctx context.Context) (bool, error) {
 	var found bool
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM chat_message WHERE state = ?) OR EXISTS (SELECT 1 FROM chat_prompt WHERE state = ?)`,
+		return tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM chat_message WHERE state = ?) OR EXISTS (SELECT 1 FROM chat_prompt WHERE state = ?) OR EXISTS (SELECT 1 FROM chat_addition)`,
 			string(ChatStateReplying), string(ChatPromptPending)).Scan(&found)
 	})
 	if err != nil {

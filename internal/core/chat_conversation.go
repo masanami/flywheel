@@ -37,6 +37,33 @@ type ChatUtterance struct {
 	Viewing *ChatViewing
 }
 
+// ChatAddition は、返事が進行中の間に実行エンジンへ渡す追加の指示。
+type ChatAddition struct {
+	// Ref は追加の指示の識別（小文字の UUID。ChatPendingAddition.Ref）。実行エンジンが読んだことを
+	// ChatConversationEvents.AdditionRead で返すときに使う。
+	Ref  string
+	Text string
+	// Viewing は、そのとき欄が見せていたもの（無ければ nil）。
+	Viewing *ChatViewing
+}
+
+// ChatSteerOutcome は ChatConversation.Steer が誤りなしで返したときの結果。
+type ChatSteerOutcome string
+
+// ChatSteerOutcome の値。
+const (
+	// ChatSteerApplied は、追加の指示が進行中の返事に入ったことが確かなこと（Codex の turn/steer が受けた）。
+	ChatSteerApplied ChatSteerOutcome = "applied"
+	// ChatSteerHanded は、追加の指示を実行エンジンへ渡したこと。進行中の返事の途中で読むか、返事の後に次の返事として
+	// 読むかは実行エンジンが決め、読んだら AdditionRead で知らせる（Claude Code）。
+	ChatSteerHanded ChatSteerOutcome = "handed"
+)
+
+// ErrChatSteerUnavailable は、実行エンジンがいま追加の指示を受けられず、渡していないことが確かなことを表す（進行中の
+// 返事が無い・始まりかけ・終わりかけ・追加の指示を受けない種類の返事・プロセスが終わっている）。呼び出し元は、
+// 返事が正常に終わった後に送るために持っておける。
+var ErrChatSteerUnavailable = errors.New("core: the chat engine cannot take an additional instruction now")
+
 // ChatReplyEnd は返事の終わり。
 type ChatReplyEnd struct {
 	// State は終わり方（replying 以外の値。新しい返事に limit は付けない）。
@@ -77,6 +104,10 @@ type ChatConversationEvents struct {
 	ReplyEnded func(end ChatReplyEnd)
 	// Exited は、プロセスが終わったとき。起動した会話につき 1 回で、その後はどの関数も呼ばない。
 	Exited func(exit ChatExit)
+	// AdditionRead は、Steer で渡した追加の指示 ref を実行エンジンが読んだとき（ChatSteerHanded を返した分だけ。
+	// 1 つにつき高々 1 回）。intoReply が真なら進行中の返事の途中で読んだ。偽なら前の返事の後に、その追加の指示から
+	// 次の返事を始めた（以後の途中の分と ReplyEnded は、その返事のもの）。
+	AdditionRead func(ref string, intoReply bool)
 	// OutputAfterSend は、発言を送り始めた後に、実行エンジンの出力から最初の行を読んだとき（発言 1 つにつき
 	// 高々 1 回。ほかの関数を呼ばない行〔考えている途中の分・再試行の知らせ・制御の応答・サブエージェントの行など〕
 	// でも呼ぶ）。nil なら呼ばない。
@@ -87,6 +118,9 @@ type ChatConversationEvents struct {
 type ChatConversation interface {
 	// Send は発言を送る。送れなければ誤り。
 	Send(ctx context.Context, u ChatUtterance) error
+	// Steer は返事が進行中の間に追加の指示を渡す。設定（モデル・effort）は変えない。受けられないことが確かなら
+	// errors.Is(err, ErrChatSteerUnavailable)。ほかの誤り（書き込み・通信の失敗・時間切れ）は、渡ったかが分からない。
+	Steer(ctx context.Context, a ChatAddition) (ChatSteerOutcome, error)
 	// Answer は確認へ答える。requestID は ChatPromptRequest.RequestID。許可はその 1 回だけを許し、
 	// 以後も許す答えは返さない。送れなければ（プロセスが終わっていた・書き込めなかった）誤り。
 	Answer(ctx context.Context, requestID string, answer ChatPromptAnswer) error

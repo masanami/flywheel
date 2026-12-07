@@ -62,7 +62,8 @@ func (r *convRecord) events() core.ChatConversationEvents {
 		ReplyEnded: func(e core.ChatReplyEnd) {
 			r.add("end "+string(e.State), func() { r.ends = append(r.ends, e) })
 		},
-		Exited: func(e core.ChatExit) { r.add("exited", func() { r.exits = append(r.exits, e) }) },
+		Exited:       func(e core.ChatExit) { r.add("exited", func() { r.exits = append(r.exits, e) }) },
+		AdditionRead: func(ref string, intoReply bool) { r.add(fmt.Sprintf("read %s %t", ref, intoReply), nil) },
 		OutputAfterSend: func() {
 			r.mu.Lock()
 			r.heard = append(r.heard, len(r.log))
@@ -239,8 +240,10 @@ func TestConversation_Args(t *testing.T) {
 				t.Errorf("resume=%t: %s = %q, want %q", resume, flag, got, want)
 			}
 		}
-		if !slices.Contains(argv, "--verbose") {
-			t.Error("argv lacks --verbose")
+		for _, f := range []string{"--verbose", "--replay-user-messages"} {
+			if !slices.Contains(argv, f) {
+				t.Errorf("argv lacks %s", f)
+			}
 		}
 		for _, bad := range []string{"--setting-sources", "--allowedTools", "--disallowedTools", "--permission-mode", "--max-turns", "--dangerously-skip-permissions"} {
 			if slices.Contains(argv, bad) {

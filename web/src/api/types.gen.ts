@@ -1200,6 +1200,7 @@ export interface PrioritiesResponse {
 }
 
 export interface ChatResponse {
+  additions: ChatAddition[];
   cost_unknown?: boolean;
   cost_usd: number;
   engine?: string;
@@ -1211,11 +1212,26 @@ export interface ChatResponse {
   usage?: ChatUsage | null;
 }
 
+export interface ChatAddition {
+  body: string;
+  created_at: string;
+  id: number;
+  state: string;
+  viewing: ChatViewing | null;
+}
+
+export interface ChatViewing {
+  challenge_id: string | null;
+  task_id: string | null;
+  title: string | null;
+}
+
 export interface ChatMessage {
   activity: ChatActivity[];
   body: string;
   cost_usd: number;
   created_at: string;
+  delivery: string;
   id: number;
   prompts: ChatPrompt[];
   role: string;
@@ -1257,12 +1273,6 @@ export interface ChatQuestion {
 export interface ChatQuestionOption {
   description: string;
   label: string;
-}
-
-export interface ChatViewing {
-  challenge_id: string | null;
-  task_id: string | null;
-  title: string | null;
 }
 
 export interface ChatSettings {
@@ -1309,6 +1319,7 @@ export interface ChatPostViewing {
 }
 
 export interface ChatPostResponse {
+  addition_id?: number | null;
   id: number;
 }
 
@@ -1793,6 +1804,18 @@ export const CHAT_PROMPT_STATE_CODES = [
   "denied",
   "answered",
   "expired",
+] as const;
+
+export const CHAT_DELIVERY_CODES = [
+  "steered",
+  "next",
+  "dropped",
+  "unknown",
+] as const;
+
+export const CHAT_ADDITION_STATE_CODES = [
+  "queued",
+  "sent",
 ] as const;
 
 export const CHAT_DECISION_CODES = [

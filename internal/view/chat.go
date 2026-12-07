@@ -125,12 +125,14 @@ type ChatTranscriptResponse struct {
 	Entries []ChatTranscriptEntry `json:"entries"`
 }
 
-// ChatMessage は会話の発言 1 つ。viewing は見ていたものが無ければ null。
+// ChatMessage は会話の発言 1 つ。viewing は見ていたものが無ければ null。delivery はオーナーの発言がどう読まれたか
+// （返事を始めた発言と返事の行は空。steered・next・dropped・unknown は追加の指示）。
 type ChatMessage struct {
 	Activity  []ChatActivity `json:"activity"`
 	Body      string         `json:"body"`
 	CostUSD   float64        `json:"cost_usd"`
 	CreatedAt string         `json:"created_at"`
+	Delivery  string         `json:"delivery"`
 	ID        int64          `json:"id"`
 	Prompts   []ChatPrompt   `json:"prompts"`
 	Role      string         `json:"role"`
@@ -139,10 +141,11 @@ type ChatMessage struct {
 }
 
 // ChatResponse は `GET …/chat` の成功の形。会話が無ければ session_id・started_at は null で、messages は空。
-// cost_usd は会話の費用の合計。
+// cost_usd は会話の費用の合計。additions は、まだ読まれていない追加の指示（送った順。無ければ []）。
 type ChatResponse struct {
-	CostUnknown bool    `json:"cost_unknown,omitempty"`
-	CostUSD     float64 `json:"cost_usd"`
+	Additions   []ChatAddition `json:"additions"`
+	CostUnknown bool           `json:"cost_unknown,omitempty"`
+	CostUSD     float64        `json:"cost_usd"`
 
 	Engine    string        `json:"engine,omitempty"`
 	Messages  []ChatMessage `json:"messages"`
@@ -166,14 +169,33 @@ type ChatPostRequest struct {
 	Viewing  *ChatPostViewing `json:"viewing,omitempty"`
 }
 
-// ChatPostResponse は `POST …/chat/messages` の成功の形（受けたオーナーの発言の ID）。
+// ChatPostResponse は `POST …/chat/messages` の成功の形。返事を始めた発言なら id（受けたオーナーの発言の ID）、
+// 返事が進行中の間に送って追加の指示として受けたなら addition_id（ChatAddition.ID。id は 0）。
 type ChatPostResponse struct {
-	ID int64 `json:"id"`
+	AdditionID *int64 `json:"addition_id,omitempty"`
+	ID         int64  `json:"id"`
+}
+
+// ChatAddition は、返事が進行中の間に送って、まだ読まれていない追加の指示 1 つ。state は queued（flywheel が
+// 持っている。取り消せる）・sent（実行エンジンへ渡した。取り消せない）。
+type ChatAddition struct {
+	Body      string       `json:"body"`
+	CreatedAt string       `json:"created_at"`
+	ID        int64        `json:"id"`
+	State     string       `json:"state"`
+	Viewing   *ChatViewing `json:"viewing"`
 }
 
 // FromChat は読んだ会話を ChatResponse へ変換する。
 func FromChat(c *core.Chat) ChatResponse {
-	out := ChatResponse{CostUSD: c.CostUSD, Messages: make([]ChatMessage, 0, len(c.Messages)), State: ChatStateIdle}
+	out := ChatResponse{Additions: make([]ChatAddition, 0, len(c.Additions)), CostUSD: c.CostUSD, Messages: make([]ChatMessage, 0, len(c.Messages)), State: ChatStateIdle}
+	for _, a := range c.Additions {
+		v := ChatAddition{Body: a.Body, CreatedAt: FormatTimestamp(a.CreatedAt), ID: a.ID, State: string(a.State)}
+		if a.Viewing != nil {
+			v.Viewing = &ChatViewing{ChallengeID: nullable(a.Viewing.ChallengeID), TaskID: nullable(a.Viewing.TaskID), Title: nullable(a.Viewing.Title)}
+		}
+		out.Additions = append(out.Additions, v)
+	}
 	if c.Replying {
 		out.State = ChatStateReplying
 	}
@@ -192,7 +214,7 @@ func FromChat(c *core.Chat) ChatResponse {
 	for _, m := range c.Messages {
 		vm := ChatMessage{
 			Activity: make([]ChatActivity, 0, len(m.Activity)), Body: m.Body, CostUSD: m.CostUSD,
-			CreatedAt: FormatTimestamp(m.CreatedAt), ID: m.ID, Prompts: fromChatPrompts(m.Prompts), Role: string(m.Role), State: string(m.State),
+			CreatedAt: FormatTimestamp(m.CreatedAt), Delivery: string(m.Delivery), ID: m.ID, Prompts: fromChatPrompts(m.Prompts), Role: string(m.Role), State: string(m.State),
 		}
 		for _, a := range m.Activity {
 			vm.Activity = append(vm.Activity, ChatActivity{ID: a.ID, State: string(a.State), Target: a.Target, Tool: a.Tool})

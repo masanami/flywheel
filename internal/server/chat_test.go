@@ -40,6 +40,9 @@ type fakeChat struct {
 	// onStart は起動のたびに呼ぶ。onHasTranscript は全文のファイルの有無を調べるたびに呼ぶ。
 	onStart         func(core.ChatStartInput)
 	onHasTranscript func()
+	// steerOutcome・steerErr は、起動する会話が追加の指示を受けたときの結果（既定は handed）。
+	steerOutcome core.ChatSteerOutcome
+	steerErr     error
 }
 
 func newFakeChat() *fakeChat { return &fakeChat{} }
@@ -91,7 +94,8 @@ func (f *fakeChat) StartConversation(_ context.Context, in core.ChatStartInput, 
 	}
 	// 2 つ目のプロセスを起動していないことを、起動のたびに記録する。
 	overlap := slices.ContainsFunc(f.convs, func(c *fakeConv) bool { return c.in.WorkDir == in.WorkDir && !c.isExited() })
-	c := &fakeConv{in: in, ev: ev, overlap: overlap, sendErr: f.sendErr, sent: make(chan core.ChatUtterance, 16), answers: make(chan fakeAnswer, 16)}
+	c := &fakeConv{in: in, ev: ev, overlap: overlap, sendErr: f.sendErr, sent: make(chan core.ChatUtterance, 16), answers: make(chan fakeAnswer, 16), steers: make(chan core.ChatAddition, 16)}
+	c.steerOutcome, c.steerErr = f.steerOutcome, f.steerErr
 	f.convs = append(f.convs, c)
 	return c, nil
 }
@@ -129,6 +133,10 @@ type fakeConv struct {
 	// answerErr は答えを送るときの誤り。onAnswer は答えを受けた後、戻る前に呼ぶ。
 	answerErr error
 	onAnswer  func()
+	// steerOutcome・steerErr は追加の指示を受けたときの結果（既定は handed）。steers は受けた追加の指示。
+	steerOutcome core.ChatSteerOutcome
+	steerErr     error
+	steers       chan core.ChatAddition
 
 	events sync.Mutex
 	mu     sync.Mutex
@@ -142,6 +150,20 @@ func (c *fakeConv) Send(_ context.Context, u core.ChatUtterance) error {
 	}
 	c.sent <- u
 	return nil
+}
+
+func (c *fakeConv) Steer(_ context.Context, a core.ChatAddition) (core.ChatSteerOutcome, error) {
+	c.mu.Lock()
+	outcome, err := c.steerOutcome, c.steerErr
+	c.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	c.steers <- a
+	if outcome == "" {
+		outcome = core.ChatSteerHanded
+	}
+	return outcome, nil
 }
 
 func (c *fakeConv) Answer(_ context.Context, requestID string, a core.ChatPromptAnswer) error {
@@ -465,16 +487,19 @@ func TestChat_ProcessEnvAndPathDirectoryLastAsLongAsTheProcess(t *testing.T) {
 	}
 }
 
-// 返事が進行中の送信と「新しい会話」は 409 で、行を増やさず、会話もプロセスも変えない。
-func TestChat_ReplyingRefusesSendAndNew(t *testing.T) {
+// 返事が進行中の送信は追加の指示として受け（発言の行は増やさない）、「新しい会話」は 409 で、会話もプロセスも変えない。
+func TestChat_ReplyingTakesAnAdditionAndRefusesNew(t *testing.T) {
 	e := newChatEnv(t)
 	conv := e.send(t, 0, "x")
 	before := getChat(t, e.port)
-	if code, body := sendChat(t, e.port, "もう 1 つ"); code != 409 {
+	if code, body := sendChat(t, e.port, "もう 1 つ"); code != 200 || !strings.Contains(body, `"addition_id"`) {
 		t.Fatalf("send while replying = %d %s", code, body)
 	}
 	e.post(t, "/new", 409)
 	after := getChat(t, e.port)
+	if len(after.Additions) != 1 || after.Additions[0].Body != "もう 1 つ" {
+		t.Errorf("additions = %+v", after.Additions)
+	}
 	if len(after.Messages) != 2 || after.SessionID == nil || *after.SessionID != *before.SessionID || after.State != "replying" {
 		t.Errorf("chat = %+v", after)
 	}

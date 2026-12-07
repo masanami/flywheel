@@ -144,24 +144,45 @@ func resolveChatMark(ctx context.Context, tx *sql.Tx, session string) (resolvedC
 	if closed.Valid {
 		return none, chatMarkError{reason: "印の会話が閉じています"}
 	}
+	// 返事を始めた発言（最後の、返事を始めた発言か次の返事として読まれた追加の指示）を引き、その後の返事の行が
+	// 進行中であることを確かめる。進行中の返事の途中で読まれた追加の指示（steered）は、返事の行より後の発言の行に
+	// なるので、返事を始めた発言の後に、読まれた順につなげて「発言」に入れる（送らずに止めた・読まれたか分からない
+	// 発言は入れない）。
 	var (
 		ownerID int64
 		body    string
 	)
-	err = tx.QueryRowContext(ctx, `SELECT id, body FROM chat_message WHERE session_id = ? AND role = ? ORDER BY id DESC LIMIT 1`,
-		out.sessionID, string(ChatRoleOwner)).Scan(&ownerID, &body)
+	err = tx.QueryRowContext(ctx, `SELECT id, body FROM chat_message WHERE session_id = ? AND role = ? AND delivery IN (?, ?) ORDER BY id DESC LIMIT 1`,
+		out.sessionID, string(ChatRoleOwner), string(ChatDeliveryNone), string(ChatDeliveryNext)).Scan(&ownerID, &body)
 	if errors.Is(err, sql.ErrNoRows) {
 		return none, chatMarkError{reason: "印の会話にオーナーの発言がありません"}
 	}
 	if err != nil {
 		return none, err
 	}
-	err = tx.QueryRowContext(ctx, `SELECT id FROM chat_message WHERE session_id = ? AND id > ? AND state = ? ORDER BY id LIMIT 1`,
-		out.sessionID, ownerID, string(ChatStateReplying)).Scan(&out.replyMessageID)
+	err = tx.QueryRowContext(ctx, `SELECT id FROM chat_message WHERE session_id = ? AND id > ? AND role = ? ORDER BY id LIMIT 1`,
+		out.sessionID, ownerID, string(ChatRoleOrchestrator)).Scan(&out.replyMessageID)
+	if err == nil {
+		var state string
+		if err = tx.QueryRowContext(ctx, `SELECT state FROM chat_message WHERE id = ?`, out.replyMessageID).Scan(&state); err == nil && ChatMessageState(state) != ChatStateReplying {
+			err = sql.ErrNoRows
+		}
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return none, chatMarkError{reason: "印の会話の最後のオーナーの発言への返事が進行中ではありません"}
 	}
 	if err != nil {
+		return none, err
+	}
+	if err := forEachRow(ctx, tx, `SELECT body FROM chat_message WHERE session_id = ? AND id > ? AND role = ? AND delivery = ? ORDER BY id`,
+		[]any{out.sessionID, out.replyMessageID, string(ChatRoleOwner), string(ChatDeliverySteered)}, func(rows *sql.Rows) error {
+			var steered string
+			if err := rows.Scan(&steered); err != nil {
+				return err
+			}
+			body += "\n\n" + steered
+			return nil
+		}); err != nil {
 		return none, err
 	}
 	quote, err := chatRelayQuote(ctx, tx, body, out.replyMessageID)

@@ -613,6 +613,32 @@ body {
   color: var(--board-muted-fg);
   margin: 4px 0;
 }
+/* 返事の途中に送った発言の読まれ方と、まだ読まれていない指示の一覧（#1475）。 */
+.chat-delivery {
+  color: var(--board-muted-fg);
+  font-size: 12px;
+  margin: 2px 0 0;
+}
+.chat-additions {
+  border-top: 1px solid var(--board-card-border);
+  padding: 6px 0;
+}
+.chat-additions ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.chat-additions li {
+  border: 1px dashed var(--board-card-border);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+.chat-additions button {
+  margin-top: 4px;
+}
 .chat-viewing {
   margin: 0;
   padding: 6px 12px;

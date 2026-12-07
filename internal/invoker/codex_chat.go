@@ -272,6 +272,32 @@ func (c *codexChat) Send(ctx context.Context, u core.ChatUtterance) error {
 	return nil
 }
 
+// Steer は core.ChatConversation の実装。進行中のターンへ turn/steer で追加の指示を渡す（ターンの識別を前提に
+// 付けるので、別のターンへは入らない）。ターンが無い・識別がまだ分からない・app-server が断った（終わった・別の
+// ターン・追加を受けない種類のターン）ときは core.ErrChatSteerUnavailable。通信の失敗・時間切れは、渡ったかが
+// 分からないので、そのまま誤りで返す。
+func (c *codexChat) Steer(ctx context.Context, a core.ChatAddition) (core.ChatSteerOutcome, error) {
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
+	c.mu.Lock()
+	active, turnID := c.active, c.turnID
+	c.mu.Unlock()
+	if !active || turnID == "" {
+		return "", core.ErrChatSteerUnavailable
+	}
+	steerCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if err := c.client.SteerTurn(steerCtx, c.thread.Thread.ID, turnID, chatUtteranceText(a.Text, a.Viewing)); err != nil {
+		var rpc *codex.RPCError
+		if errors.As(err, &rpc) {
+			return "", fmt.Errorf("%w: %w", core.ErrChatSteerUnavailable, err)
+		}
+		return "", err
+	}
+	_ = c.record(core.ChatTranscriptEntry{Kind: core.ChatTranscriptOwner, Text: a.Text, At: time.Now()})
+	return core.ChatSteerApplied, nil
+}
+
 func (c *codexChat) record(e core.ChatTranscriptEntry) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

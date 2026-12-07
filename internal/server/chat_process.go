@@ -367,7 +367,11 @@ func (c *chatRunner) events(a *chatAgent, p *chatProcess) core.ChatConversationE
 			heard()
 			c.replyEnded(a, p, end)
 		},
-		Exited:          func(core.ChatExit) { c.exited(a, p) },
+		Exited: func(core.ChatExit) { c.exited(a, p) },
+		AdditionRead: func(ref string, intoReply bool) {
+			heard()
+			c.additionRead(a, p, ref, intoReply)
+		},
 		OutputAfterSend: heard,
 	}
 }
@@ -531,6 +535,11 @@ func (c *chatRunner) replyEnded(a *chatAgent, p *chatProcess, end core.ChatReply
 	}
 	c.finishReplyWithUsage(a, p.name, replyID, state, total, end.Usage)
 
+	if state == core.ChatStateDone {
+		// flywheel が持っている追加の指示があれば、次の発言として送る（op を取るので別に呼ぶ）。
+		go c.drain(a, p.name)
+	}
+
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if p.replyID != replyID {
@@ -573,6 +582,11 @@ func (c *chatRunner) exited(a *chatAgent, p *chatProcess) {
 			state = core.ChatStateStopped
 		}
 		c.finishReply(a, p.name, replyID, state, nil)
+	} else if !closing {
+		// 返事の合間に終わった。渡して、まだ読まれていない追加の指示は、もう読まれないので、読まれたか分からない
+		// 発言にする。flywheel が持っている分は、次の発言として送る。
+		// 発言と重ならないよう、op を持つ drain が数え直して記録する（途中の分を受ける関数の中では op を取らない）。
+		defer func() { go c.drain(a, p.name) }()
 	}
 	p.cleanup()
 	// 終わりを記録してから返事の行を手放して外す（記録の前に手放すと、サーバの停止が記録を待たずにストアを閉じる。

@@ -86,3 +86,34 @@ it("課題の詳細は、紐づいた会話と仕様づくりの費用を持つ"
   expect(challenge.spec_cost_usd).toBe(0.42);
   expect(challenge.chat_sessions.map((s) => s.id)).toEqual(["mock-alpha-spec"]);
 });
+
+it("#1475: 返事の途中の発言は送信待ちになり、取り消せる。返事が終わると残りを次の発言として送り、止めると送らない", async () => {
+  const api = mock();
+  await api.chatSend("alpha", { text: MOCK_PERMISSION_WORD });
+  const a = await api.chatSend("alpha", { text: "取り消す分" });
+  await api.chatSend("alpha", { text: "送る分" });
+  expect((await api.chat("alpha")).additions.map((x) => x.state)).toEqual([
+    "queued",
+    "queued",
+  ]);
+  await api.chatCancelAddition("alpha", a.addition_id ?? 0);
+  await expect(
+    api.chatCancelAddition("alpha", a.addition_id ?? 0),
+  ).rejects.toEqual(status(404));
+  await api.chatAnswer("alpha", (await lastPrompt(api)).id, {
+    decision: "allow",
+  });
+  const after = await api.chat("alpha");
+  expect(after.additions).toEqual([]);
+  expect(
+    after.messages
+      .filter((m) => m.role === "owner")
+      .map((m) => `${m.body}:${m.delivery}`),
+  ).toEqual([`${MOCK_PERMISSION_WORD}:`, "送る分:next"]);
+
+  await api.chatSend("alpha", { text: MOCK_QUESTION_WORD });
+  await api.chatSend("alpha", { text: "止める前" });
+  await api.chatStop("alpha");
+  const stopped = await api.chat("alpha");
+  expect(stopped.messages.at(-1)?.delivery).toBe("dropped");
+});
