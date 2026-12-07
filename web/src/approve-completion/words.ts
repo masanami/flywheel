@@ -7,6 +7,9 @@ export const NO_MERGE_TEXT = "main マージはありません";
 export const HEAD_UNREADABLE_TEXT = "先頭を読めません";
 export const RECOMMEND_APPROVE = BUTTON_LABELS.completion.approve;
 export const RECOMMEND_CHECK = "詳細を確かめる";
+// 完了の検証が書いた推奨が「確かめてから」のときの文言。
+export const BRIEF_RECOMMEND_CHECK = "確かめてから";
+export const BRIEF_DETAILS_LABEL = "詳しく";
 export const HEAD_MOVED_TEXT = "先頭が動いたため確かめ直しました";
 
 // PR の参照（URL か refs/pull/<番号>/head）から PR の番号を取る。取れなければ null。

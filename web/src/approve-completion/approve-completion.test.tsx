@@ -71,6 +71,7 @@ function summary(over: Partial<ApprovalSummary> = {}): {
     approval: {
       added_tasks: [],
       challenge_id: "C-1",
+      completion_brief: null,
       conditions_after_release: [],
       conditions_after_release_heading: "",
       conflict_fixes: [],
@@ -1484,6 +1485,82 @@ it("#1574: 課題の詳細の頭の「差し戻す」は理由が空の間は押
     version: 7,
     reason: "検証が足りない",
   });
+});
+
+const BRIEF = {
+  changes: "料金表の丸めを直した。",
+  verification: "[手順](https://example.com/x) のとおりに突き合わせた。",
+  remaining: "# 過去の請求書は確かめていない。",
+  recommendation: "check",
+  recommendation_reason: "過去の請求書を確かめてほしい。",
+};
+
+it("#1576: 本文があれば本文 → 推奨（理由つき）→ 承認の対象 → ボタンの順に出て、規則の本文は「詳しく」に畳まれる", async () => {
+  const { body } = await openBody(
+    { tasks: [verified("T-1", "met", "全件一致した")] },
+    { completion_brief: BRIEF },
+    { card: { ...showBody({}).card, headline: "料金表をそろえる" } },
+  );
+  const brief = within(body).getByTestId("completion-brief");
+  expect(brief.textContent).toContain(BRIEF.changes);
+  const rec = within(body).getByTestId("completion-recommendation");
+  expect(rec.textContent).toContain("確かめてから");
+  expect(rec.textContent).toContain(BRIEF.recommendation_reason);
+  const order = [
+    brief,
+    rec,
+    within(body).getByTestId("completion-targets"),
+    within(body).getByRole("button", { name: "承認" }),
+  ];
+  for (let i = 1; i < order.length; i++) {
+    expect(
+      (order[i - 1] as Node).compareDocumentPosition(order[i] as Node) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  }
+  const details = within(body).getByTestId(
+    "completion-details",
+  ) as HTMLDetailsElement;
+  expect(details.open).toBe(false);
+  for (const id of ["completion-headline", "completion-verification"]) {
+    expect(details.contains(within(body).getByTestId(id))).toBe(true);
+  }
+});
+
+it("#1576: 本文は文字のまま出す（Markdown のリンク・見出しにしない）。残した点が無ければその欄を出さない", async () => {
+  const { body } = await openBody({}, { completion_brief: BRIEF });
+  const brief = within(body).getByTestId("completion-brief");
+  expect(brief.textContent).toContain(BRIEF.verification);
+  expect(brief.textContent).toContain(BRIEF.remaining);
+  expect(within(brief).queryByRole("link")).toBeNull();
+  expect(within(brief).queryAllByRole("heading", { level: 1 })).toHaveLength(0);
+  cleanup();
+  const { body: none } = await openBody(
+    {},
+    {
+      completion_brief: {
+        ...BRIEF,
+        remaining: null,
+        recommendation: "approve",
+      },
+    },
+  );
+  expect(
+    within(none).getByTestId("completion-brief").textContent,
+  ).not.toContain("残した点");
+  expect(
+    within(none).getByTestId("completion-recommendation").textContent,
+  ).toContain("承認");
+});
+
+it("#1576: 本文が無ければ規則の本文と推奨がそのまま出て、畳まない", async () => {
+  const { body } = await openBody(
+    { tasks: [verified("T-1", "met", "全件一致した")] },
+    {},
+  );
+  expect(within(body).queryByTestId("completion-brief")).toBeNull();
+  expect(within(body).queryByTestId("completion-details")).toBeNull();
+  expect(within(body).getByTestId("completion-verification")).toBeTruthy();
 });
 
 it("#1635: 取り消したタスクには「満たした」を求めず、残りがすべて満たしていれば推奨は「承認」", async () => {
