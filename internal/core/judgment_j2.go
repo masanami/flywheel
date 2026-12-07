@@ -2303,8 +2303,8 @@ func (s *Store) planOneJ2(ctx context.Context, in J2AutoInput, jc *JudgmentCycle
 	// （最終の判定は RunJudgment の①のトランザクションが行う）。
 	maxBudget := in.AgentDecl.JudgmentBudgetFor(JudgmentJ2)
 	if err := s.checkCycleBudget(ctx, in.CycleID, maxBudget); err != nil {
-		if jc != nil && errors.Is(err, ErrBudgetExceeded) {
-			return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedCycleBudget}, nil
+		if reason, ok := cycleRefusal(err); ok && jc != nil {
+			return nil, &NotStarted{ChallengeID: ch.ID, Reason: reason}, nil
 		}
 		return nil, nil, err
 	}

@@ -7,7 +7,7 @@ package core
 // 回りごとに作り直すもの: 同じ実行・同じ課題に 1 回だけ触れるための見送り。段の中のそれは、段が呼ばれるたびにストアの状態と
 // 段の関数のローカルの値から作り直される（メモリ上に回りをまたいで持つ印は無い）。
 // サイクルを通して持つもの: 費用の集計（周の ID で束ねた run の費用。サイクルの費用の上限の評価に入る）と、利用上限の印
-// （JudgmentCycle）。
+// （JudgmentCycle）。もう片方の側へ伝える止まりの印は、周の行に持つ（cycle_halt.go）。
 
 import (
 	"context"
@@ -92,7 +92,12 @@ func (s *Store) runRounds(ctx context.Context, in CycleRunInput, cycleID string,
 		if err != nil {
 			return "", err
 		}
-		if reason, ended := roundEndReason(stop, jc.RateLimited(), roundHitCycleBudget(res)); ended {
+		// 止まりの印（自分の周と、開始以後のもう片方の側の周）があれば、この回りで終える。
+		haltRate, haltBudget, err := s.cycleHalt(ctx, cycleID)
+		if err != nil {
+			return "", err
+		}
+		if reason, ended := roundEndReason(stop, jc.RateLimited() || haltRate, roundHitCycleBudget(res) || haltBudget); ended {
 			return reason, nil
 		}
 		// 数えより先に読む（この後で実行が終わった課題は、数えの「いま始められるもの」に入る）。

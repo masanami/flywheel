@@ -266,6 +266,11 @@ func (s *Store) startSpecDrafts(ctx context.Context, in DelegateInput) (res *Del
 		if in.requeuedSpecDrafts[cid] {
 			continue
 		}
+		// 利用上限に当たった周は、下書きづくりも新しく起動しない。
+		if in.Cycle != nil && in.Cycle.RateLimited() {
+			res.NotStarted = append(res.NotStarted, NotStarted{ChallengeID: formatChallengeID(cid), Reason: NotStartedRateLimited})
+			continue
+		}
 		item, notStarted, err := s.startSpecDraft(ctx, in, cid)
 		if err != nil {
 			return nil, false, err
@@ -304,7 +309,7 @@ func (s *Store) beginSpecDraftRun(ctx context.Context, in DelegateInput, cid int
 	host, _ := os.Hostname()
 	now := s.currentTime()
 	var out *specDraftStartContext
-	err = s.db.Write(ctx, func(tx *sql.Tx) error {
+	err = s.writeLaunch(ctx, func(tx *sql.Tx) error {
 		ch, err := loadChallenge(ctx, tx, cid)
 		if err != nil {
 			return err
@@ -357,11 +362,12 @@ func (s *Store) beginSpecDraftRun(ctx context.Context, in DelegateInput, cid int
 			repo: repo, connector: connector, maxMicros: maxMicros}
 		return nil
 	})
+	if reason, ok := cycleRefusal(err); ok {
+		return nil, reason, nil
+	}
 	switch {
 	case errors.Is(err, ErrSlotUnavailable):
 		return nil, NotStartedSlotUnavailable, nil
-	case errors.Is(err, ErrBudgetExceeded):
-		return nil, NotStartedCycleBudget, nil
 	case errors.Is(err, errSpecDraftNotStartable), errors.Is(err, errActiveRunExists):
 		return nil, "", nil
 	}

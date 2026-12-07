@@ -929,10 +929,18 @@ func appendDelegateOutcome(r *DelegateResult, item *JudgmentAutoItem, notStarted
 // 不足を NotStarted で返し、nil（ID を指定した個別の操作）ならエラーで返す。item と
 // notStarted はどちらか一方だけが非 nil（エラー時は両方 nil）。
 func (s *Store) delegateOne(ctx context.Context, in DelegateInput, jc *JudgmentCycle, ch Challenge, run *delegateRun) (*JudgmentAutoItem, *NotStarted, error) {
-	item, ns, err := s.delegateOnce(ctx, in, jc, ch, run)
+	// もう片方の側の利用上限の印は、ID を指定した操作でも、起動しなかった理由として返す。
+	once := func() (*JudgmentAutoItem, *NotStarted, error) {
+		item, ns, err := s.delegateOnce(ctx, in, jc, ch, run)
+		if errors.Is(err, errHaltedByOtherSideRateLimit) {
+			return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedRateLimited}, nil
+		}
+		return item, ns, err
+	}
+	item, ns, err := once()
 	// J4 が子の問いに全問答えたら、同じ周で子を再開して回答を渡す（再開の回数の上限は J4 の呼び出しの前に確かめる）。
 	for i := 0; i <= j4MaxAnswerResumes && err == nil && ns == nil && item != nil && item.j4Answered; i++ {
-		next, nextNS, nextErr := s.delegateOnce(ctx, in, jc, ch, run)
+		next, nextNS, nextErr := once()
 		if nextErr != nil {
 			// 1 回目の起動と J4 の回答は記録済み。再開の失敗で操作全体を失敗にせず、次の起動が同じ回答を渡して再開する。
 			item.Note = strings.TrimPrefix(item.Note+"; the resume with the answers failed in this cycle ("+nextErr.Error()+")", "; ")
@@ -1130,6 +1138,7 @@ func (s *Store) launchDelegation(ctx context.Context, in DelegateInput, jc *Judg
 	deciderRow := int64(dc.DeciderRow)
 	taskID := taskIntID(&dc.Task)
 
+	parallelFull := false
 	bind := func(tx *sql.Tx, slotID int64) (int64, error) {
 		cur, err := loadChallenge(ctx, tx, cid)
 		if err != nil {
@@ -1139,6 +1148,16 @@ func (s *Store) launchDelegation(ctx context.Context, in DelegateInput, jc *Judg
 			return 0, err
 		} else if !may {
 			return 0, errDelegationNotEligible
+		}
+		// 同時に走らせる数は、run を記録する同じ書き込みの中で確かめる（もう片方の側のプロセスの起動はプロセスの中の予約に無い）。
+		running, err := activeDelegationCount(ctx, tx)
+		if err != nil {
+			return 0, err
+		}
+		if limit := in.AgentDecl.MaxParallelRuns; limit > 0 && running >= limit {
+			// ErrSlotUnavailable をそのまま返すと、元のスロットを待つ再開が、空いたままのスロットを取り直し続ける。
+			parallelFull = true
+			return 0, errParallelRunsFull
 		}
 		if cycleIDInt != nil {
 			if err := evalCycleBudgetTx(ctx, tx, *cycleIDInt, dc.estimateMicros()); err != nil {
@@ -1169,6 +1188,9 @@ func (s *Store) launchDelegation(ctx context.Context, in DelegateInput, jc *Judg
 	// 注: 契約の経路（StartContractDelegation の RunRecording）と違い、この経路は run の記録の確定から markInserted までの間に
 	// 別の許可の数えが入ると、確定した run を 2 回数えうる（admit は待って再試行するので遅れるだけ。admitContract は待たない）。
 	adm.markInserted() // run が記録された（または割り当てに失敗した）。以後は DB の数に入る。
+	if parallelFull {
+		err = ErrSlotUnavailable
+	}
 	switch {
 	case errors.Is(err, ErrSlotUnavailable):
 		if jc != nil {
@@ -1278,6 +1300,11 @@ func (s *Store) launchDelegation(ctx context.Context, in DelegateInput, jc *Judg
 	}
 	var reaped *runRow
 	err = s.mutateSlots(recordCtx, func(tx *sql.Tx) error {
+		if output.RateLimited && cycleIDInt != nil {
+			if err := s.haltCycleTx(recordCtx, tx, *cycleIDInt, CycleEndRateLimited); err != nil {
+				return err
+			}
+		}
 		// 起動の最中に回収（interrupted）された run は上書きせず、割り当て直されたかもしれない
 		// スロットも解放しない。
 		cur, err := loadRunByID(recordCtx, tx, runIDInt)

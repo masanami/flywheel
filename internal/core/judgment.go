@@ -440,7 +440,7 @@ func (s *Store) RunJudgment(ctx context.Context, in RunJudgmentInput) (*RunJudgm
 	var cycleIDInt *int64
 	var runIDInt int64
 
-	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+	err := s.writeLaunch(ctx, func(tx *sql.Tx) error {
 		var challengeVersion int64
 		if !noChallenge {
 			ch, err := loadChallenge(ctx, tx, cid)
@@ -678,6 +678,12 @@ func (s *Store) RunJudgment(ctx context.Context, in RunJudgmentInput) (*RunJudgm
 		}
 		if _, err := updateRunEnd(recordCtx, tx, runIDInt, updateInput); err != nil {
 			return err
+		}
+		// 利用上限の印は、run の終了（予約の解放）と同じ書き込みで周に残す。
+		if output.RateLimited && cycleIDInt != nil {
+			if err := s.haltCycleTx(recordCtx, tx, *cycleIDInt, CycleEndRateLimited); err != nil {
+				return err
+			}
 		}
 		// 連続失敗に数える結果なら、run の終了と同じトランザクションで judgment_failed を作る。
 		return s.insertRunFailureOccurrence(recordCtx, tx, runIDInt, result, output.RateLimited, updateInput.EndedAt)

@@ -133,9 +133,10 @@ func (s *Store) startReflectRequest(ctx context.Context, row *operationRow, opts
 	// サイクルの費用の上限は、flywheel の run を記録するのと同じ書き込みで評価する（超えるなら何も残らない）。
 	maxMicros := usdToMicros(agent.MaxRunBudgetUSD)
 	runIDInt, err := s.beginReflectRun(ctx, row, opts.cycleID, maxMicros, agent.MaxParallelRuns)
+	if reason, ok := cycleRefusal(err); ok {
+		return releaseJudgment{}, &releaseNotStartedError{reason: reason}
+	}
 	switch {
-	case errors.Is(err, ErrBudgetExceeded):
-		return releaseJudgment{}, &releaseNotStartedError{reason: NotStartedCycleBudget}
 	case errors.Is(err, errReflectSlotFull):
 		return releaseJudgment{}, &releaseNotStartedError{reason: NotStartedSlotUnavailable}
 	case errors.Is(err, ErrRunInProgress):
@@ -190,7 +191,7 @@ func (s *Store) beginReflectRun(ctx context.Context, row *operationRow, cycleID 
 	host, _ := os.Hostname()
 	now := s.currentTime()
 	var runIDInt int64
-	err = s.db.Write(ctx, func(tx *sql.Tx) error {
+	err = s.writeLaunch(ctx, func(tx *sql.Tx) error {
 		op, err := loadOperationRow(ctx, tx, row.ID)
 		if err != nil {
 			return err

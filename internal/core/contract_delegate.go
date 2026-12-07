@@ -907,7 +907,8 @@ func (s *Store) StartContractDelegation(ctx context.Context, in ContractStartInp
 		cycleIDInt = &n
 	}
 	runIDInt, err := s.recordContractStartRun(in.RunRecording, func() (int64, error) {
-		return s.beginContractRunForTask(ctx, cid, cycleIDInt, planVersion, sessionID, maxMicros, true, taskID, nil)
+		return s.beginContractRunMarked(ctx, cid, cycleIDInt, planVersion, sessionID, maxMicros, true, taskID, nil, false, budgetBucketImpl,
+			in.AgentDecl.MaxParallelRuns)
 	})
 	if err != nil {
 		return nil, err
@@ -967,16 +968,17 @@ func (s *Store) beginContractRun(ctx context.Context, cid int64, cycleID, planVe
 // operationID が非 nil なら、反映の操作のために呼んだ run として印を付ける（run.operation_id。反映の段・完了から戻す前の読み・
 // 片付けだけが渡す。印の付いた run は、課題の最後の委譲の run・最後の契約のコマンドを読む所から外れる）。
 func (s *Store) beginContractRunForTask(ctx context.Context, cid int64, cycleID, planVersion *int64, sessionID string, maxMicros int64, isStart bool, taskID, operationID *int64) (int64, error) {
-	return s.beginContractRunMarked(ctx, cid, cycleID, planVersion, sessionID, maxMicros, isStart, taskID, operationID, false, budgetBucketImpl)
+	return s.beginContractRunMarked(ctx, cid, cycleID, planVersion, sessionID, maxMicros, isStart, taskID, operationID, false, budgetBucketImpl, 0)
 }
 
 // beginContractRunMarked は beginContractRunForTask に、反映の依頼の印（run.reflect）を足したもの。reflect が真なら、反映の操作が無い
 // 反映の依頼（上げる依頼）の run にも印を付ける（課題の使った額・最後の委譲の実行の読みから外すため）。bucket は run の予算の枠。
-func (s *Store) beginContractRunMarked(ctx context.Context, cid int64, cycleID, planVersion *int64, sessionID string, maxMicros int64, isStart bool, taskID, operationID *int64, reflect bool, bucket budgetBucket) (int64, error) {
+// maxParallel が 1 以上の start は、同時に走らせる数が達していれば ErrSlotUnavailable（run の記録と同じ書き込みで数える）。
+func (s *Store) beginContractRunMarked(ctx context.Context, cid int64, cycleID, planVersion *int64, sessionID string, maxMicros int64, isStart bool, taskID, operationID *int64, reflect bool, bucket budgetBucket, maxParallel int) (int64, error) {
 	host, _ := os.Hostname()
 	now := s.currentTime()
 	var runIDInt int64
-	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+	err := s.writeLaunch(ctx, func(tx *sql.Tx) error {
 		cur, err := loadChallenge(ctx, tx, cid)
 		if err != nil {
 			return err
@@ -1018,6 +1020,15 @@ func (s *Store) beginContractRunMarked(ctx context.Context, cid int64, cycleID, 
 			}
 			if active {
 				return errActiveRunExists
+			}
+			if maxParallel > 0 {
+				running, err := activeDelegationCount(ctx, tx)
+				if err != nil {
+					return err
+				}
+				if running >= maxParallel {
+					return ErrSlotUnavailable
+				}
 			}
 			if cycleID != nil {
 				if err := evalCycleBudgetTx(ctx, tx, *cycleID, maxMicros); err != nil {
