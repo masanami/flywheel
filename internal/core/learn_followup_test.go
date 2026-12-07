@@ -5,12 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"regexp"
 	"testing"
 )
 
-// 学びの判断点（J6）がフォローアップを followup の行として書く（#772。受入基準 AC-12〜AC-31）を、
-// 実ストア・偽の判断の IF で検証する。
+// 学びの判断点（J6）の出力の followups が、元の課題ごとの「<元の課題>のフォローアップ」の課題（P4）の本文に
+// 箇条書きで足される（flywheel#1669）ことを、実ストア・偽の判断の IF で検証する。
 
 func j6Followups(n int) []any {
 	var fu []any
@@ -25,35 +24,42 @@ func learnFollowups(t *testing.T, n int) (f *j6Fixture, challenge string) {
 	t.Helper()
 	f = newJ6Fixture(t)
 	challenge = f.challenge(t, StatusDone)
+	f.learnOnce(t, challenge, n)
+	return f, challenge
+}
+
+// learnOnce は課題 challenge に発生を 1 件足し、フォローアップ n 件を返す J6 を走らせる。
+func (f *j6Fixture) learnOnce(t *testing.T, challenge string, n int) {
+	t.Helper()
 	o := f.occ(t, challenge, "plan_rejected", "bad", nil)
 	f.inv.result = j6Out([]any{j6Cls(o, "context", "prompt")}, nil, nil, j6Followups(n))
 	res := f.mustLearn(t, idp(challenge))
 	if len(res.Items) != 1 || res.Items[0].Outcome != "learned" {
 		t.Fatalf("items = %+v", res.Items)
 	}
-	return f, challenge
 }
 
-type followupRow struct {
-	ID, Challenge, Title, Detail, Source, Status string
+type followupChallengeRow struct {
+	ID, Title, Description, Priority, Status, FollowupOf string
 }
 
-func (f *j6Fixture) followupRows(t *testing.T) []followupRow {
+// followupChallenges は出どころ followup の課題を ID の昇順で返す。
+func (f *j6Fixture) followupChallenges(t *testing.T) []followupChallengeRow {
 	t.Helper()
-	var out []followupRow
+	var out []followupChallengeRow
 	if err := f.s.db.Read(context.Background(), func(tx *sql.Tx) error {
-		rows, err := tx.Query(`SELECT id, challenge_id, title, COALESCE(detail, ''), source, status FROM followup ORDER BY id`)
+		rows, err := tx.Query(`SELECT id, title, description, COALESCE(priority, ''), status, COALESCE(followup_of, '') FROM challenge WHERE origin = 'followup' ORDER BY id`)
 		if err != nil {
 			return err
 		}
 		defer func() { _ = rows.Close() }()
 		for rows.Next() {
-			var id, cid int64
-			var r followupRow
-			if err := rows.Scan(&id, &cid, &r.Title, &r.Detail, &r.Source, &r.Status); err != nil {
+			var id int64
+			var r followupChallengeRow
+			if err := rows.Scan(&id, &r.Title, &r.Description, &r.Priority, &r.Status, &r.FollowupOf); err != nil {
 				return err
 			}
-			r.ID, r.Challenge = formatFollowupID(id), formatChallengeID(cid)
+			r.ID = formatChallengeID(id)
 			out = append(out, r)
 		}
 		return rows.Err()
@@ -96,79 +102,69 @@ func TestJ6OutputSchema_FollowupHasNoDoneCriteria_AC12(t *testing.T) {
 	}
 }
 
-// AC-13（#772）: followups を 1 件返すと followup の行が 1 つ増える。
-func TestLearnJ6_OneFollowupAddsOneRow_AC13(t *testing.T) {
+// flywheel#1669: followups を返すと、「<元の課題>のフォローアップ」の課題（P4・未分類・元の課題を前提）が 1 つでき、
+// 項目は本文に箇条書きで入る。保留は作らない。
+func TestLearnJ6_FollowupsGoToTheFollowupChallenge_1669(t *testing.T) {
 	t.Parallel()
 	f := newJ6Fixture(t)
 	c := f.challenge(t, StatusDone)
-	o := f.occ(t, c, "plan_rejected", "bad", nil)
-	f.inv.result = j6Out([]any{j6Cls(o, "context", "prompt")}, nil, nil, j6Followups(1))
-	before := f.count(t, `SELECT COUNT(*) FROM followup`)
-	f.mustLearn(t, idp(c))
-	if got := f.count(t, `SELECT COUNT(*) FROM followup`); got != before+1 {
-		t.Errorf("followup rows %d → %d, want +1", before, got)
+	holds := f.count(t, `SELECT COUNT(*) FROM hold`)
+	f.learnOnce(t, c, 2)
+	rows := f.followupChallenges(t)
+	if len(rows) != 1 {
+		t.Fatalf("follow-up challenges = %+v, want 1", rows)
 	}
-}
-
-// AC-14（#772）: followups を 1 件返しても challenge の表の行数は変わらない（保留も作らない）。
-func TestLearnJ6_FollowupDoesNotAddChallenge_AC14(t *testing.T) {
-	t.Parallel()
-	f := newJ6Fixture(t)
-	c := f.challenge(t, StatusDone)
-	o := f.occ(t, c, "plan_rejected", "bad", nil)
-	f.inv.result = j6Out([]any{j6Cls(o, "context", "prompt")}, nil, nil, j6Followups(1))
-	before, holds := f.count(t, `SELECT COUNT(*) FROM challenge`), f.count(t, `SELECT COUNT(*) FROM hold`)
-	f.mustLearn(t, idp(c))
-	if got := f.count(t, `SELECT COUNT(*) FROM challenge`); got != before {
-		t.Errorf("challenge rows %d → %d, want unchanged", before, got)
+	r := rows[0]
+	ch, err := f.s.GetChallenge(context.Background(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Title != ch.Title+"のフォローアップ" || r.Priority != "P4" || r.Status != string(StatusUnclassified) || r.FollowupOf != c {
+		t.Errorf("row = %+v", r)
+	}
+	if want := "- follow 0\n  desc 0\n- follow 1\n  desc 1"; r.Description != want {
+		t.Errorf("description = %q, want %q", r.Description, want)
+	}
+	if got := f.count(t, `SELECT COUNT(*) FROM challenge_dependency WHERE challenge_id = ? AND depends_on_id = ?`, mustParseChallengeID(t, r.ID), mustParseChallengeID(t, c)); got != 1 {
+		t.Errorf("dependency on the original = %d, want 1", got)
 	}
 	if got := f.count(t, `SELECT COUNT(*) FROM hold`); got != holds {
 		t.Errorf("hold rows %d → %d, want unchanged", holds, got)
 	}
+	if got := f.count(t, `SELECT COUNT(*) FROM task`); got != 0 {
+		t.Errorf("tasks = %d, want 0 (no task is made)", got)
+	}
+	// 学びの記録（action=learn）の after.followups は、足した先の課題の ID。
+	after := f.activityAfter(t, `SELECT after FROM activity WHERE action = 'learn'`)
+	if got, _ := after["followups"].([]any); len(got) != 1 || got[0] != r.ID {
+		t.Errorf("after.followups = %v, want [%s]", after["followups"], r.ID)
+	}
 }
 
-// AC-15（#772）: 書いた followup の行の challenge_id は学びの対象の課題。
-func TestLearnJ6_FollowupHangsFromTheLearnedChallenge_AC15(t *testing.T) {
+// flywheel#1669: followups が空なら課題を作らない。
+func TestLearnJ6_NoFollowupsMakesNoChallenge_1669(t *testing.T) {
+	t.Parallel()
+	f, _ := learnFollowups(t, 0)
+	if rows := f.followupChallenges(t); len(rows) != 0 {
+		t.Errorf("follow-up challenges = %+v, want none", rows)
+	}
+	after := f.activityAfter(t, `SELECT after FROM activity WHERE action = 'learn'`)
+	if got, _ := after["followups"].([]any); len(got) != 0 {
+		t.Errorf("after.followups = %v, want []", after["followups"])
+	}
+}
+
+// flywheel#1669: 同じ元の課題の 2 回目の学びは、閉じていない同じ課題の本文に足す。
+func TestLearnJ6_SecondLearnAppendsToTheSameChallenge_1669(t *testing.T) {
 	t.Parallel()
 	f, c := learnFollowups(t, 1)
-	if rows := f.followupRows(t); len(rows) != 1 || rows[0].Challenge != c {
-		t.Errorf("rows = %+v, want challenge %s", rows, c)
+	f.learnOnce(t, c, 1)
+	rows := f.followupChallenges(t)
+	if len(rows) != 1 {
+		t.Fatalf("follow-up challenges = %+v, want 1", rows)
 	}
-}
-
-// AC-16（#772）: 書いた followup の行の status は open。
-func TestLearnJ6_FollowupStatusIsOpen_AC16(t *testing.T) {
-	t.Parallel()
-	f, _ := learnFollowups(t, 1)
-	if rows := f.followupRows(t); len(rows) != 1 || rows[0].Status != "open" {
-		t.Errorf("rows = %+v", rows)
-	}
-}
-
-// AC-17（#772）: 書いた followup の行の source は learn。
-func TestLearnJ6_FollowupSourceIsLearn_AC17(t *testing.T) {
-	t.Parallel()
-	f, _ := learnFollowups(t, 1)
-	if rows := f.followupRows(t); len(rows) != 1 || rows[0].Source != "learn" {
-		t.Errorf("rows = %+v", rows)
-	}
-}
-
-// AC-18（#772）: 書いた followup の行の title は出力の title と同じ。
-func TestLearnJ6_FollowupTitleIsTheOutputTitle_AC18(t *testing.T) {
-	t.Parallel()
-	f, _ := learnFollowups(t, 1)
-	if rows := f.followupRows(t); len(rows) != 1 || rows[0].Title != "follow 0" {
-		t.Errorf("rows = %+v", rows)
-	}
-}
-
-// AC-19（#772）: 書いた followup の行の detail は出力の description と同じ。
-func TestLearnJ6_FollowupDetailIsTheOutputDescription_AC19(t *testing.T) {
-	t.Parallel()
-	f, _ := learnFollowups(t, 1)
-	if rows := f.followupRows(t); len(rows) != 1 || rows[0].Detail != "desc 0" {
-		t.Errorf("rows = %+v", rows)
+	if want := "- follow 0\n  desc 0\n- follow 0\n  desc 0"; rows[0].Description != want {
+		t.Errorf("description = %q, want %q", rows[0].Description, want)
 	}
 }
 
@@ -182,19 +178,19 @@ func learnInvalidFollowups(t *testing.T, fu []any) {
 	if len(res.Items) != 1 || res.Items[0].Result != RunResultInvalidOutput {
 		t.Fatalf("items = %+v, want invalid_output", res.Items)
 	}
-	if f.count(t, `SELECT COUNT(*) FROM followup`) != 0 || f.count(t, `SELECT COUNT(*) FROM challenge`) != 1 || len(f.memFiles(t)) != 0 ||
-		f.unclassified(t) != 1 || f.learnActivities(t) != 0 || f.count(t, `SELECT COUNT(*) FROM activity WHERE entity = 'followup'`) != 0 {
+	if f.count(t, `SELECT COUNT(*) FROM challenge`) != 1 || len(f.memFiles(t)) != 0 ||
+		f.unclassified(t) != 1 || f.learnActivities(t) != 0 {
 		t.Error("something was written for an invalid output")
 	}
 }
 
-// AC-20（#772）: title が改行を含む出力は不正な出力で、followup の行は増えない。
+// AC-20（#772）: title が改行を含む出力は不正な出力で、何も書かない。
 func TestLearnJ6_NewlineTitleIsInvalidOutput_AC20(t *testing.T) {
 	t.Parallel()
 	learnInvalidFollowups(t, []any{map[string]any{"title": "a\nb", "description": "d"}})
 }
 
-// AC-21（#772）: title が空の文字列の出力は不正な出力で、followup の行は増えない。
+// AC-21（#772）: title が空の文字列の出力は不正な出力で、何も書かない。
 func TestLearnJ6_EmptyTitleIsInvalidOutput_AC21(t *testing.T) {
 	t.Parallel()
 	learnInvalidFollowups(t, []any{map[string]any{"title": "", "description": "d"}})
@@ -206,62 +202,15 @@ func TestLearnJ6_FourFollowupsIsInvalidOutput_AC22(t *testing.T) {
 	learnInvalidFollowups(t, j6Followups(4))
 }
 
-// AC-23（#772）: フォローアップを書くと、entity=followup・action=create の作業ログが 1 件増える。
-func TestLearnJ6_FollowupWritesOneCreateActivity_AC23(t *testing.T) {
-	t.Parallel()
-	f, _ := learnFollowups(t, 1)
-	if got := f.count(t, `SELECT COUNT(*) FROM activity WHERE entity = 'followup' AND action = 'create'`); got != 1 {
-		t.Errorf("create activities = %d, want 1", got)
-	}
-	if got := f.count(t, `SELECT COUNT(*) FROM activity WHERE action = 'followup'`); got != 0 {
-		t.Errorf("legacy followup activities = %d, want 0", got)
-	}
-}
-
-// AC-24（#772）: その記録の entity_id は F-<番号> の形（表示の形に写る内部の整数が followup の行の ID と一致する）。
-func TestLearnJ6_CreateActivityEntityIDIsAFollowupID_AC24(t *testing.T) {
-	t.Parallel()
-	f, _ := learnFollowups(t, 1)
-	rows := f.followupRows(t)
-	var entityID int64
-	if err := f.s.db.Read(context.Background(), func(tx *sql.Tx) error {
-		return tx.QueryRow(`SELECT entity_id FROM activity WHERE entity = 'followup' AND action = 'create'`).Scan(&entityID)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if got := formatFollowupID(entityID); !regexp.MustCompile(`^F-[1-9][0-9]*$`).MatchString(got) || len(rows) != 1 || got != rows[0].ID {
-		t.Errorf("entity_id = %d (%s), rows = %+v", entityID, got, rows)
-	}
-}
-
-// AC-25（#772）: 学びの記録（action=learn）の after.followups は、書いたフォローアップの ID（F-<番号>）の配列。
-func TestLearnJ6_LearnActivityListsFollowupIDs_AC25(t *testing.T) {
-	t.Parallel()
-	f, _ := learnFollowups(t, 3)
-	after := f.activityAfter(t, `SELECT after FROM activity WHERE action = 'learn'`)
-	got, _ := after["followups"].([]any)
-	rows := f.followupRows(t)
-	if len(rows) != 3 || len(got) != 3 {
-		t.Fatalf("rows = %+v, after = %v", rows, after)
-	}
-	for i, r := range rows {
-		if got[i] != r.ID {
-			t.Errorf("after.followups = %v, want ids of %+v", got, rows)
-		}
-	}
-}
-
-// 書き込みは J6 の写像と同じトランザクション。後の失敗で followup の行・作業ログ・記憶が残らない。
+// 書き込みは J6 の写像と同じトランザクション。後の失敗で「<元の課題>のフォローアップ」の課題・作業ログ・記憶が残らない。
 func TestLearnJ6_Followups_AtomicWithMapping_772(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name string
-		fail func(row activityRow, creates int) bool
+		fail func(row activityRow) bool
 	}{
-		{"second followup activity fails", func(row activityRow, n int) bool {
-			return row.Entity == "followup" && row.Action == "create" && n >= 2
-		}},
-		{"learn activity fails after writing", func(row activityRow, _ int) bool { return row.Action == ActivityActionLearn }},
+		{"the dependency activity fails", func(row activityRow) bool { return row.Action == ActivityActionDepAdd }},
+		{"learn activity fails after writing", func(row activityRow) bool { return row.Action == ActivityActionLearn }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newJ6Fixture(t)
@@ -269,12 +218,8 @@ func TestLearnJ6_Followups_AtomicWithMapping_772(t *testing.T) {
 			o := f.occ(t, c, "plan_rejected", "bad", nil)
 			f.inv.result = j6Out([]any{j6Cls(o, "context", "prompt")}, nil, []any{j6Mem("create", "tacit", "m")}, j6Followups(2))
 			boom := errors.New("injected activity failure")
-			seen := 0
 			f.s.insertActivity = func(tx *sql.Tx, row activityRow) error {
-				if row.Entity == "followup" && row.Action == "create" {
-					seen++
-				}
-				if tc.fail(row, seen) {
+				if tc.fail(row) {
 					return boom
 				}
 				return defaultInsertActivity(tx, row)
@@ -283,7 +228,7 @@ func TestLearnJ6_Followups_AtomicWithMapping_772(t *testing.T) {
 			if _, err := f.learn(t, idp(c)); !errors.Is(err, boom) {
 				t.Fatalf("err = %v", err)
 			}
-			if f.count(t, `SELECT COUNT(*) FROM followup`) != 0 || f.count(t, `SELECT COUNT(*) FROM activity WHERE entity = 'followup' OR action = 'learn'`) != 0 ||
+			if len(f.followupChallenges(t)) != 0 || f.count(t, `SELECT COUNT(*) FROM activity WHERE action IN ('learn', 'dep_add')`) != 0 ||
 				len(f.memFiles(t)) != 0 || f.unclassified(t) != 1 || f.occurrences(t) != occBefore {
 				t.Error("partial write remained")
 			}
@@ -305,7 +250,7 @@ func TestImproveJ8_OneProposalFilesOneImprovementChallenge_AC31(t *testing.T) {
 	if got := f.count(t, `SELECT COUNT(*) FROM challenge WHERE origin = 'improvement'`); got != before+1 {
 		t.Errorf("improvement challenges %d → %d, want +1", before, got)
 	}
-	if got := f.count(t, `SELECT COUNT(*) FROM followup`); got != 0 {
-		t.Errorf("followup rows = %d, want 0", got)
+	if got := f.count(t, `SELECT COUNT(*) FROM challenge WHERE origin = 'followup'`); got != 0 {
+		t.Errorf("follow-up challenges = %d, want 0", got)
 	}
 }

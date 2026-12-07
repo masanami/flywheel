@@ -41,9 +41,6 @@ type Overview struct {
 	CycleWork *CycleWork
 	// Ingestable は取り込めるもの（呼び出し元が ResolveIngestable の結果を入れる。nil は読んでいない）。
 	Ingestable *Ingestable
-	// FollowupsOpen は未のフォローアップの件数（上げてあって、上げた先の課題が取り下げでないものを除く。
-	// GetOverviewFor が数える）。
-	FollowupsOpen int
 	// NeedsHumanChallenges は計画の承認待ち・完了確認待ち・対応待ちの課題
 	// （id 昇順）。対応待ちのうち、いま開いている保留の種類が親が直接行うの課題は
 	// ParentAgentChallenges へ分けて、ここには含めない。
@@ -547,10 +544,6 @@ func overviewTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration, now ti
 	}
 	result.NeedsHumanBudgetExhausted = exhausted
 
-	result.FollowupsOpen, err = countOpenFollowupsToTriage(ctx, tx)
-	if err != nil {
-		return nil, err
-	}
 	if result.Waiting, err = buildOverviewWaiting(ctx, tx, &result, now); err != nil {
 		return nil, err
 	}

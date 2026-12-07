@@ -6,7 +6,6 @@ export interface StatusResponse {
   binary_commit: string;
   cycle_work: CycleWork;
   failed_issue_closures?: IssueLifecycle[];
-  followups: StatusFollowups;
   ingestable: Ingestable | null;
   needs_human: StatusNeedsHuman;
   parent_agent: StatusParentAgent;
@@ -73,10 +72,6 @@ export interface IssueLifecycle {
   close_state: string;
   close_failures: number;
   close_error: string;
-}
-
-export interface StatusFollowups {
-  open: number;
 }
 
 export interface Ingestable {
@@ -217,7 +212,6 @@ export interface ShowResponse {
   challenge: ShowChallenge;
   conflict_fixes: PassedConflictFix[];
   direct_completions: DirectCompletion[];
-  followups: Followup[];
   goals: Goal[];
   holds: Hold[];
   issue_lifecycle?: IssueLifecycle | null;
@@ -240,7 +234,6 @@ export interface ShowResponse {
 export interface TaskAddition {
   created_at: string;
   decided_at: string | null;
-  followup_id: string | null;
   id: string;
   limit_usd: number | null;
   origin: string;
@@ -380,21 +373,6 @@ export interface DirectCompletion {
   artifacts: string[];
   created_at: string;
   note: string | null;
-}
-
-export interface Followup {
-  challenge_id: string | null;
-  created_at: string;
-  detail: string;
-  id: string;
-  note: string | null;
-  promoted_challenge_id: string | null;
-  promoted_task_id: string | null;
-  reason: string | null;
-  source: string;
-  status: string;
-  title: string;
-  updated_at: string;
 }
 
 export interface Goal {
@@ -703,7 +681,6 @@ export interface TaskActivity {
 
 export interface TaskAdded {
   added_at: string;
-  followup_id: string | null;
   origin: string;
   origin_task_id: string | null;
 }
@@ -862,7 +839,6 @@ export interface ShowCardResponse {
   challenge: ShowChallenge;
   conflict_fixes: PassedConflictFix[];
   direct_completions: DirectCompletion[];
-  followups: Followup[];
   goals: Goal[];
   holds: Hold[];
   issue_lifecycle?: IssueLifecycle | null;
@@ -889,7 +865,6 @@ export interface TreeChallenge {
   children: TreeRelative[];
   cost_usd: number;
   dependencies: TreeDependency[];
-  followups_open: number;
   id: string;
   next_human_actions: string[];
   parent: TreeRelative | null;
@@ -996,7 +971,6 @@ export interface ApprovalSummary {
   conflict_fixes: PassedConflictFix[];
   direct_completion: DirectCompletion | null;
   done_criteria: string | null;
-  followups: Followup[];
   integration_ref: string | null;
   kind: string;
   mergeability_note: string;
@@ -1162,10 +1136,6 @@ export interface ReleaseOnlyStart {
 export interface TreeResponse {
   challenges: TreeChallenge[];
   recent_done: TreeChallenge[];
-}
-
-export interface FollowupListResponse {
-  followups: Followup[];
 }
 
 export interface SettingsResponse {
@@ -1479,16 +1449,6 @@ export interface CycleStopResponse {
   running: boolean;
 }
 
-export interface FollowupDoneRequest {
-  ids: string[];
-  note: string;
-}
-
-export interface FollowupDropRequest {
-  ids: string[];
-  reason: string;
-}
-
 export interface GoalAddRequest {
   due_date: string;
   statement: string;
@@ -1726,7 +1686,6 @@ export const CYCLE_TRIGGER_CODES = [
   "answer",
   "budget",
   "ingest",
-  "followup_promote",
   "continue",
 ] as const;
 
@@ -1911,11 +1870,6 @@ export const SUPERVISOR_STATE_CODES = [
   "pending",
   "handled",
   "escalated",
-] as const;
-
-export const FOLLOWUP_SOURCE_CODES = [
-  "learn",
-  "supervisor",
 ] as const;
 
 export const REQUIREMENT_ORIGIN_CODES = [

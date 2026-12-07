@@ -153,7 +153,7 @@ func newHandler(port int, fleet *Fleet, checks *checkCache, hub *eventHub, done 
 		}
 		writeJSON(w, http.StatusOK, workspaceList(fleet.Statuses(r.Context())))
 	})
-	mux.HandleFunc("/api/v1/workspaces/{name}/status", statusHandler(fleet, checks))
+	mux.HandleFunc("/api/v1/workspaces/{name}/status", statusHandler(fleet, checks, newIssueCache(defaultIssueListTTL)))
 	mux.HandleFunc("/api/v1/workspaces/{name}/challenges", challengesHandler(fleet, checks, cfg.now))
 	mux.HandleFunc("/api/v1/workspaces/{name}/tree", treeHandler(fleet, cfg.now))
 	mux.HandleFunc("/api/v1/workspaces/{name}/challenges/{id}", challengeHandler(fleet, checks, cfg))
@@ -175,9 +175,6 @@ func newHandler(port int, fleet *Fleet, checks *checkCache, hub *eventHub, done 
 	mux.HandleFunc("/api/v1/workspaces/{name}/challenges/{id}/holds/{hold}/answer", holdAnswerHandler(fleet, launch))
 	mux.HandleFunc("/api/v1/workspaces/{name}/close-issue/{id}", issueCloseHandler(fleet))
 	mux.HandleFunc("/api/v1/workspaces/{name}/ingest", ingestHandler(fleet, newGitHubIssueSource, launch))
-	mux.HandleFunc("/api/v1/workspaces/{name}/followups", followupsHandler(fleet))
-	mux.HandleFunc("/api/v1/workspaces/{name}/followups/done", followupsDoneHandler(fleet))
-	mux.HandleFunc("/api/v1/workspaces/{name}/followups/drop", followupsDropHandler(fleet))
 	mux.HandleFunc("/api/v1/workspaces/{name}/notices", noticesHandler(fleet))
 	mux.HandleFunc("/api/v1/workspaces/{name}/goals", goalsHandler(fleet))
 	mux.HandleFunc("/api/v1/workspaces/{name}/goals/add", goalsWriteHandler(fleet, goalWriteAdd))

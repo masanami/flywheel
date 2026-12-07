@@ -29,7 +29,6 @@ func TestClosedSets_Supervisor_AC251(t *testing.T) {
 		"SUPERVISOR_RESULT_CODES":        {"executed", "failed", "rejected"},
 		"SUPERVISOR_REJECT_REASON_CODES": {"state_changed", "owner_answered"},
 		"SUPERVISOR_STATE_CODES":         {"pending", "handled", "escalated"},
-		"FOLLOWUP_SOURCE_CODES":          {"learn", "supervisor"},
 	} {
 		if got := closedSet(t, name); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s = %v, want %v", name, got, want)

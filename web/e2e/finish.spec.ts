@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-// 区切り S2c の仕上げ（#814）。実際のブラウザで、対話の欄と未のフォローアップ・取り込み対象のチェック以外に入力欄が無いこと（AC-118）と、
+// 区切り S2c の仕上げ（#814）。実際のブラウザで、対話の欄と取り込み対象のチェック・サイクルの対象の絞り込み以外に入力欄が無いこと（AC-118）と、
 // 画面の本文に「ワークスペース」「1 周」の語が出ないこと（AC-443・AC-444）を、偽のデータ（mock モード）の全画面で確かめる。
 const SCREENS = [
   "#/all",
@@ -21,22 +21,10 @@ for (const hash of SCREENS) {
       `input${outsideChat}, textarea${outsideChat}, select${outsideChat}`,
     );
     if (hash === "#/a/alpha/other") {
-      // 見出しは一覧の読み込み前にも出る。未の 3 行がそろってから検査する。
-      const rows = page.getByTestId("followup-row");
-      await expect(rows).toHaveCount(3);
-      for (let i = 0; i < 3; i++) {
-        const check = rows
-          .nth(i)
-          .locator(
-            `input[type="checkbox"][data-testid="followup-check"]${outsideChat}`,
-          );
-        await expect(check).toHaveCount(1);
-        await expect(check).toBeVisible();
-      }
-      // 各行の正規のチェックと、取り込みのチェック・サイクルの対象の絞り込み（#1472）以外に入力欄が無いことも確かめる（#1183）。
+      // 取り込みのチェック・サイクルの対象の絞り込み（#1472）以外に入力欄が無いことを確かめる（#1183）。
       await expect(
         page.locator(
-          `input${outsideChat}:not(fieldset *):not([aria-label^="取り込む: "]):not([data-testid="followup-check"]), textarea${outsideChat}, select${outsideChat}`,
+          `input${outsideChat}:not(fieldset *):not([aria-label^="取り込む: "]), textarea${outsideChat}, select${outsideChat}`,
         ),
       ).toHaveCount(0);
     } else {

@@ -69,7 +69,6 @@ interface Setup {
   questions?: Partial<Question>[];
   challenges?: ReturnType<typeof ch>[];
   stages?: Partial<typeof stagesZero>;
-  followups?: number;
   cycle?: string;
   ingestable?: Ingestable | FakeResponder;
   post?: unknown;
@@ -82,7 +81,6 @@ function setup(s: Setup = {}) {
   const status = {
     ...emptyStatus,
     cycle_work: { stages, total },
-    followups: { open: s.followups ?? 0 },
     needs_human: { ...emptyStatus.needs_human, ...(s.nh ?? {}) },
   };
   const bodies: Record<string, unknown> = {
@@ -122,11 +120,12 @@ function setup(s: Setup = {}) {
     },
     [`POST ${P}/cycle`]: s.post ?? { started: true },
   };
-  bodies[`${P}/followups?status=all`] = { followups: [] };
   if (s.ingestPost !== undefined) bodies[`POST ${P}/ingest`] = s.ingestPost;
   const ing = s.ingestable ?? { error: null, items: [] };
   bodies[`${P}/status?ingestable=true`] =
     typeof ing === "function" ? ing : { ...status, ingestable: ing };
+  bodies[`${P}/status?ingestable=true&refresh=true`] =
+    bodies[`${P}/status?ingestable=true`];
   return bodies;
 }
 
@@ -202,6 +201,8 @@ describe("取り込めるものを読むとき", () => {
     const { requests } = await openOther();
     await ingestLoaded();
     expect(ingestCalls(requests)).toHaveLength(1);
+    // 画面を開いたときは、サーバの短時間の保持を使ってよい（#1471）。
+    expect(ingestCalls(requests)[0]?.url).not.toContain("refresh=true");
   });
 
   it("AC-157 #805: 「読み直す」を押すと、ingestable=true の状況の API が、もう 1 回呼ばれる", async () => {
@@ -210,6 +211,10 @@ describe("取り込めるものを読むとき", () => {
     await waitFor(() => expect(btn).toBeEnabled());
     fireEvent.click(btn);
     await waitFor(() => expect(ingestCalls(requests)).toHaveLength(2));
+    // 「読み直す」はサーバの保持を使わずに上流を読み直させる（#1471）。
+    expect(ingestCalls(requests)[1]?.url).toContain("refresh=true");
+    await ingestLoaded();
+    expect(screen.queryByTestId("ingestable-error")).toBeNull();
   });
 
   it("AC-158 #805: 応答が返るまで、取り込めるものの区分に「読んでいます」が出る", async () => {
@@ -548,6 +553,8 @@ describe("画面: 取り込み（#1184）", () => {
         .getAttribute("href"),
     ).toBe("#/a/alpha/challenges/C-77");
     await waitFor(() => expect(ingestCalls(requests)).toHaveLength(2));
+    // 取り込んだ直後の読み直しは保持を使ってよい（取り込み済みかはサーバが毎回判定し直す。#1471）。
+    expect(ingestCalls(requests)[1]?.url).not.toContain("refresh=true");
   });
   it("#1184: 成立後のリンクの題名が引けないとき、課題の ID を単独で出さない", async () => {
     await openOther({

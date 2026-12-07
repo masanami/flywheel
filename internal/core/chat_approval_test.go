@@ -442,9 +442,6 @@ func TestChatApproval_MarkCheckAppliesToWithdrawAndFollowups(t *testing.T) {
 	if _, st := challengeVersion(t, s, c.ID); st != StatusUnclassified {
 		t.Errorf("status = %q, want unchanged", st)
 	}
-	if _, err := s.DropFollowups(context.Background(), []string{"F-1"}, "r", f.mark(t, "F-1")); !errors.Is(err, ErrVerificationRejected) {
-		t.Errorf("drop followups error = %v, want ErrVerificationRejected", err)
-	}
 }
 
 // S4d-2 の AC-191: 知らせが出ている（知らせの元の記録がある）ときも、欄からの承認の印の検査の結果は変わらない。

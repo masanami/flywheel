@@ -519,39 +519,3 @@ func TestExecuteSupervisorHand_NotYetImplementedHandsAreScaffolds(t *testing.T) 
 		t.Errorf("an unknown hand: err = %v, want ErrValidation", err)
 	}
 }
-
-// フォローアップは、出どころ supervisor とぶら下がるタスクを持てる。
-func TestFollowup_SupervisorSourceAndTask(t *testing.T) {
-	t.Parallel()
-	s, _ := filledStore(t)
-	var id int64
-	if err := s.mutate(context.Background(), ChannelCLI, func(tx *sql.Tx, rec *activityRecorder) error {
-		var err error
-		id, err = createFollowup(context.Background(), tx, rec, FollowupInput{ChallengeID: "C-1", Title: "残った条件", Source: FollowupSourceSupervisor, TaskID: "T-1"})
-		if err != nil {
-			return err
-		}
-		if _, err := createFollowup(context.Background(), tx, rec, FollowupInput{ChallengeID: "C-1", Title: "x", Source: "other"}); !errors.Is(err, ErrValidation) {
-			t.Errorf("an unknown source: %v, want ErrValidation", err)
-		}
-		if _, err := createFollowup(context.Background(), tx, rec, FollowupInput{ChallengeID: "C-1", Title: "x", Source: FollowupSourceSupervisor, TaskID: "bad"}); !errors.Is(err, ErrValidation) {
-			t.Errorf("a bad task id: %v, want ErrValidation", err)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	var source string
-	var taskID sql.NullInt64
-	if err := s.db.Read(context.Background(), func(tx *sql.Tx) error {
-		return tx.QueryRow(`SELECT source, task_id FROM followup WHERE id = ?`, id).Scan(&source, &taskID)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if source != "supervisor" || !taskID.Valid || taskID.Int64 != 1 {
-		t.Errorf("source=%q task_id=%v, want supervisor and 1", source, taskID)
-	}
-	if !reflect.DeepEqual(FollowupSourceValues(), []FollowupSource{"learn", "supervisor"}) {
-		t.Errorf("FollowupSourceValues = %v", FollowupSourceValues())
-	}
-}

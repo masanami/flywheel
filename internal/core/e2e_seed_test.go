@@ -18,15 +18,12 @@ import (
 // （AC-439・#813）。渡されたときも同じ検査を通してから、そのディレクトリに種のストアを残す。
 const E2ESeedEnvVar = "FLYWHEEL_E2E_SEED_WORKSPACE"
 
-// 種の課題・フォローアップの題名。web/e2e-real/ の試験が同じ題名を探す（変えるときは両方を直す）。
+// 種の課題の題名。web/e2e-real/ の試験が同じ題名を探す（変えるときは両方を直す）。
 const (
 	seedTitlePlanApproval = "計画の承認待ちの課題"
 	seedTitleInProgress   = "進行中の課題"
 	seedTitleNeedsHuman   = "対応待ちの課題"
 	seedTitleDone         = "完了した課題"
-	seedFollowupOpen      = "未のフォローアップ"
-	seedFollowupDone      = "済みのフォローアップ"
-	seedFollowupDropped   = "捨てたフォローアップ"
 )
 
 // seedPlanSpec は計画の構造化した出力。tasks は (key, 前提) の並び。withQuestion は問いを 1 件持たせる。
@@ -77,14 +74,13 @@ func seedPlanSpec(t *testing.T, keys []string, deps map[string][]string, withQue
 }
 
 // TestE2ESeed は本物の serve の E2E の種のストアを作り、中身を確かめる（AC-439・#813）。
-// ID は作る順（C-1 から・F-1 から）で、web/e2e-real/ の試験が題名で探す。
+// ID は作る順（C-1 から）で、web/e2e-real/ の試験が題名で探す。
 //
 //	C-1 計画の承認待ち（タスク 2 件・問い 2 件。2 件目だけ回答済み）
 //	C-2 進行中（タスク 3 件。済み・作業中・未着手）
 //	C-3 対応待ち（作業中のタスクに保留が付いている）
 //	C-4 完了
 //	C-12 計画の承認待ちの提案（取り込み元の Issue を持ち、計画は手書きでない。#1575 の見送りの試験が使う）
-//	F-1 未 / F-2 済み / F-3 捨てた（フォローアップ。取り込めるものは上流を読むので種にしない）
 func TestE2ESeed(t *testing.T) {
 	t.Parallel()
 	dir := os.Getenv(E2ESeedEnvVar)
@@ -118,12 +114,6 @@ func TestE2ESeed(t *testing.T) {
 		_, err := st.CreateChallenge(ctx, core.ChannelCLI, core.CreateInput{Title: title, DoneCriteria: "完了条件"})
 		must(err)
 	}
-	for _, title := range []string{seedFollowupOpen, seedFollowupDone, seedFollowupDropped} {
-		_, err := st.CreateFollowup(ctx, core.ChannelCLI, core.FollowupInput{ChallengeID: "C-4", Title: title, Detail: title + "の説明", Source: core.FollowupSourceLearn})
-		must(err)
-	}
-	_, err = st.CompleteFollowups(ctx, core.ChannelCLI, []string{"F-2"}, "確かめた")
-	must(err)
 	must(st.Close())
 
 	// C-1: 分類済みにして計画を登録する（計画の承認待ちになる）。分類は公開の口（ClassifyChallenge）で記録する。構造化した出力（タスク 2 件・問い 2 件）を付ける。
@@ -151,7 +141,6 @@ func TestE2ESeed(t *testing.T) {
 	coretest.Exec(t, dir, `UPDATE hold SET task_id = (SELECT id FROM task WHERE challenge_id = 3 AND key = 'a') WHERE challenge_id = 3`)
 	coretest.Exec(t, dir, `UPDATE challenge SET status = 'awaiting_human', version = version + 1 WHERE id = 3`)
 	coretest.SetChallengeStatus(t, dir, 4, "done")
-	coretest.Exec(t, dir, `UPDATE followup SET status = 'dropped', reason = '要らなくなった' WHERE id = 3`)
 
 	// 仕事の状態 (#1553) の種。既存の C-1〜4 とその計画・問いは変えない。
 	coretest.SetChallengeStatus(t, dir, 5, "in_progress")
@@ -325,20 +314,5 @@ func assertE2ESeed(t *testing.T, dir string) {
 		if c.ID == "C-8" && (p == nil || !p.AIBlocked) {
 			t.Errorf("C-8 progress = %+v, want ai_blocked", p)
 		}
-	}
-	// フォローアップ: 未・済み・捨てたが各 1 件
-	fs, err := st.ListFollowups(ctx, core.FollowupFilter{Status: "all"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := map[core.FollowupStatus]string{}
-	for _, f := range fs {
-		got[f.Status] = f.Title
-	}
-	want := map[core.FollowupStatus]string{
-		core.FollowupStatusOpen: seedFollowupOpen, core.FollowupStatusDone: seedFollowupDone, core.FollowupStatusDropped: seedFollowupDropped,
-	}
-	if len(fs) != 3 || !reflect.DeepEqual(got, want) {
-		t.Errorf("followups = %v (%d rows), want %v", got, len(fs), want)
 	}
 }

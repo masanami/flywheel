@@ -17,8 +17,6 @@ import (
 var screenPostRoutes = []string{
 	"/api/v1/workspaces/w/ingest",
 	"/api/v1/workspaces/w/cycle/stop",
-	"/api/v1/workspaces/w/followups/done",
-	"/api/v1/workspaces/w/followups/drop",
 }
 
 func TestScreenRoutes_AreGuardedByCSRFAndHaveNoBodyYet(t *testing.T) {
@@ -30,7 +28,7 @@ func TestScreenRoutes_AreGuardedByCSRFAndHaveNoBodyYet(t *testing.T) {
 		}
 		// 本文を置いた口は、空の本文を 400 で断る。ワークスペースが無ければ 404（ストアを開く前の誤りは本文の検査が先）。
 		want := http.StatusNotFound
-		if strings.HasSuffix(p, "/ingest") || strings.Contains(p, "/followups/") {
+		if strings.HasSuffix(p, "/ingest") {
 			want = http.StatusBadRequest
 		}
 		if code, _ := post(t, port, p, token, token); code != want {

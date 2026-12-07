@@ -61,10 +61,6 @@ const usageText = `flywheel - flywheel の core を操作する CLI
   dep rm <C-ID> <依存先の C-ID>...
   bind <C-ID> <owner/repo#番号>   （取り込み元の Issue の無い課題を、open の GitHub Issue に紐づける。宣言の取り込み元のリポジトリだけ）
   unbind <C-ID>   （紐づけを外す）
-  followup list [--status <open|done|dropped|all>] [--challenge <C-ID>]   （フォローアップの一覧。既定は未だけ）
-  followup done <F-ID>... --note <確かめた結果>   （済みにする。本人確認は要らない）
-  followup drop <F-ID>... --reason <理由> [--relayed --session <s> --quote <q>]   （捨てる）
-  followup promote <F-ID> [--preview] [--new-challenge] [--budget-impl-usd <額>] [--budget-review-usd <額>] [--raise-limit <額>] [--relayed --session <s> --quote <q>]   （元の課題のタスクか新しい課題に上げる。1 回に 1 件）
   settings set [--auto-cycle <on|off>] [--cycle-budget-usd <n>] [--max-run-budget-usd <n>] [--size-budget <S|M|L>.<impl|review>=<n>]... [--relayed --session <s> --quote <q>]
             （自動でサイクルを始めるか・サイクル 1 回の上限・1 回の実行の上限・大きさごとの実装・レビューの枠を .flywheel/agent.json に書き、そのファイルだけをコミットする。push しない）
   goal list [--status <active|withdrawn|all>]   （目標の一覧。既定は active）
@@ -98,7 +94,7 @@ const usageText = `flywheel - flywheel の core を操作する CLI
   flow check [<フローの名前>...]   （定義を組み込みと同じ検査にかける。名前が無ければ .flywheel/flows/*.yaml をすべて。
             ワークスペースに置いていない名前は組み込みを検査する。すべて通れば 0、1 つでも通らなければ 1。--json で定義ごとの結果を JSON にする）
 
-approve・reject・answer・budget・ingest <指定>・followup promote は、成立した後に、いま始められるものがあればサイクルを 1 回始める
+approve・reject・answer・budget・ingest <指定> は、成立した後に、いま始められるものがあればサイクルを 1 回始める
 （--no-cycle か宣言の auto_cycle が偽なら始めない。結果は --json のキー cycle の started と reason）。
 approve は、宣言の auto_cycle が偽でも、承認した課題に承認済みで未実行の release があれば、サイクルは始めずにその課題の release だけを流す
 （取り込み・分類・計画・委譲は動かさず、他の課題にも触れない。--no-cycle なら流さない。結果は --json のキー cycle.release_only）。

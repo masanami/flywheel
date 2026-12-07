@@ -485,37 +485,6 @@ func TestChallengeTree_Budget_AC40to42_802(t *testing.T) {
 	})
 }
 
-func TestChallengeTree_Followups_AC43_AC44_802(t *testing.T) {
-	f := newTreeFx(t)
-	cid := f.challenge("c", "in_progress")
-	other := f.challenge("up", "in_progress")
-	coretest.InsertFollowup(t, f.ws, coretest.FollowupRow{ChallengeID: cid, Title: "u1"})
-	coretest.InsertFollowup(t, f.ws, coretest.FollowupRow{ChallengeID: cid, Title: "u2"})
-	coretest.InsertFollowup(t, f.ws, coretest.FollowupRow{ChallengeID: cid, Title: "済み", Status: "done", Note: "確認した"})
-	coretest.InsertFollowup(t, f.ws, coretest.FollowupRow{ChallengeID: cid, Title: "上げた", PromotedChallengeID: other})
-	t.Run("AC-43 followups_open counts the open followups", func(t *testing.T) {
-		// 未は u1・u2 と、上げてあるもの 1 件。上げた先が取り下げでないものは AC-44 で除く。
-		if got := f.node(cid).FollowupsOpen; got != 2 {
-			t.Errorf("followups_open = %d, want 2", got)
-		}
-	})
-	t.Run("AC-43 same value as status followups.open for the whole workspace", func(t *testing.T) {
-		total, err := f.s.CountOpenFollowupsToTriage(context.Background())
-		if err != nil || total != f.node(cid).FollowupsOpen {
-			t.Errorf("status count = %d (%v), node = %d", total, err, f.node(cid).FollowupsOpen)
-		}
-	})
-	t.Run("AC-44 a followup promoted to a non-withdrawn challenge is not counted", func(t *testing.T) {
-		if got := f.node(cid).FollowupsOpen; got != 2 {
-			t.Errorf("followups_open = %d, want 2 (promoted one excluded)", got)
-		}
-		coretest.SetChallengeStatus(t, f.ws, other, "withdrawn") // 上げた先が取り下げなら数える
-		if got := f.node(cid).FollowupsOpen; got != 3 {
-			t.Errorf("followups_open = %d, want 3 once the promoted challenge is withdrawn", got)
-		}
-	})
-}
-
 func TestChallengeTree_Relations_AC45to49_802(t *testing.T) {
 	f := newTreeFx(t)
 	pre := f.challenge("前提の課題", "in_progress")
@@ -780,13 +749,13 @@ func TestPrepareApprovalFor_CompletionTasksListsTreeAndPriorDone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plain.CompletionTasks != nil || plain.OpenFollowups != nil {
+	if plain.CompletionTasks != nil {
 		t.Errorf("PrepareApproval must not load screen values: %+v", plain)
 	}
 }
 
-// 課題のツリーの読み取りは、課題の一覧・親子・前提・フォローアップ・タスク・実行の記録を 1 つの読み取りのトランザクションの中で読む
-// （masanami/flywheel#837）。一覧を読んだ直後に別の接続がフォローアップと費用を足しても、結果は足す前の時点でそろう。
+// 課題のツリーの読み取りは、課題の一覧・親子・前提・タスク・実行の記録を 1 つの読み取りのトランザクションの中で読む
+// （masanami/flywheel#837）。一覧を読んだ直後に別の接続が課題と前提を足しても、結果は足す前の時点でそろう。
 func TestChallengeTree_ReadsOneSnapshot_837(t *testing.T) {
 	setup := func(t *testing.T) (*treeFx, int) {
 		f := newTreeFx(t)
@@ -795,8 +764,8 @@ func TestChallengeTree_ReadsOneSnapshot_837(t *testing.T) {
 	}
 	inject := func(f *treeFx, cid int) {
 		f.s.treeListRead = func() {
-			coretest.Exec(f.t, f.ws, `INSERT INTO followup (challenge_id, title, source, status, created_at, updated_at) VALUES (?, 'f', 'learn', 'open', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')`, cid)
 			coretest.InsertChallenge(f.t, f.ws, "途中で足した")
+			coretest.InsertDependency(f.t, f.ws, cid, cid+1)
 		}
 	}
 	countActivities := func(f *treeFx) int64 {
@@ -808,8 +777,8 @@ func TestChallengeTree_ReadsOneSnapshot_837(t *testing.T) {
 		inject(f, cid)
 		before := countActivities(f)
 		tr := f.tree()
-		if got := tr.Challenges[0].FollowupsOpen; got != 0 {
-			t.Errorf("followups_open = %d, want 0（一覧と同じ時点）", got)
+		if got := len(tr.Challenges[0].Dependencies); got != 0 {
+			t.Errorf("dependencies = %d, want 0（一覧と同じ時点）", got)
 		}
 		if n := len(tr.Challenges); n != 1 {
 			t.Errorf("challenges = %d, want 1（途中で足した課題は入らない）", n)
@@ -818,15 +787,15 @@ func TestChallengeTree_ReadsOneSnapshot_837(t *testing.T) {
 			t.Error("読み取りが作業ログを書いた")
 		}
 		f.s.treeListRead = nil
-		if got := f.tree().Challenges[0].FollowupsOpen; got != 1 {
-			t.Errorf("次の読み取りの followups_open = %d, want 1", got)
+		if got := len(f.node(cid).Dependencies); got != 1 {
+			t.Errorf("次の読み取りの dependencies = %d, want 1", got)
 		}
 	})
 	t.Run("ChallengeTreeNode", func(t *testing.T) {
 		f, cid := setup(t)
 		inject(f, cid)
-		if got := f.node(cid).FollowupsOpen; got != 0 {
-			t.Errorf("followups_open = %d, want 0（一覧と同じ時点）", got)
+		if got := len(f.node(cid).Dependencies); got != 0 {
+			t.Errorf("dependencies = %d, want 0（一覧と同じ時点）", got)
 		}
 	})
 }

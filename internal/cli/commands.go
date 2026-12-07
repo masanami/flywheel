@@ -458,47 +458,6 @@ func defaultCommands() []Command {
 			Run:   runUpdate,
 		},
 		{
-			// docs/features/core-redesign.md S2b。読み取りだけ（--status の既定は open）。
-			Path:          []string{"followup", "list"},
-			RequiresStore: true,
-			Flags:         []flagDef{{Name: "status", HasValue: true}, {Name: "challenge", HasValue: true}},
-			Run:           runFollowupList,
-		},
-		{
-			// 済みにする。本人確認は求めない（--note が必須。無ければ必須フラグの欠落）。
-			Path:          []string{"followup", "done"},
-			RequiresStore: true,
-			MinPositional: 1,
-			MaxPositional: UnlimitedPositional,
-			Flags:         []flagDef{{Name: "note", HasValue: true, Required: true}},
-			Run:           runFollowupDone,
-		},
-		{
-			// 捨てる。本人確認つき（端末か --relayed）。
-			Path:          []string{"followup", "drop"},
-			RequiresStore: true,
-			MinPositional: 1,
-			MaxPositional: UnlimitedPositional,
-			Flags:         append([]flagDef{{Name: "reason", HasValue: true, Required: true}}, relayedFlags()...),
-			Run:           runFollowupDrop,
-		},
-		{
-			// 課題かタスクに上げる（1 回に 1 件）。本人確認つき（端末か --relayed）。
-			Path:          []string{"followup", "promote"},
-			StartsCycle:   followupPromoteStartsCycle,
-			RequiresStore: true,
-			MinPositional: 1,
-			MaxPositional: 1,
-			Flags: append([]flagDef{
-				{Name: "preview", HasValue: false},
-				{Name: "new-challenge", HasValue: false},
-				{Name: "budget-impl-usd", HasValue: true},
-				{Name: "budget-review-usd", HasValue: true},
-				{Name: "raise-limit", HasValue: true},
-			}, relayedFlags()...),
-			Run: runFollowupPromote,
-		},
-		{
 			// agent.json の許可した欄を書き換える。本人確認つき（端末か --relayed）。
 			Path:          []string{"settings", "set"},
 			RequiresStore: true,

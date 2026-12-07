@@ -246,10 +246,8 @@ func TestValidateJ2Output_NeedsSpec(t *testing.T) { // AC-15〜AC-22
 
 func TestJ2ExpandOutputSchema_HasNoNeedsSpec(t *testing.T) { // AC-23
 	t.Parallel()
-	for _, origin := range []TaskAdditionOrigin{TaskAdditionOriginExpand, TaskAdditionOriginFollowup} {
-		if got := string(j2ExpandOutputSchemaFor(origin)); strings.Contains(got, "needs_spec") || strings.Contains(got, "spec_draft") {
-			t.Errorf("expand schema (%s) has the spec draft items: %s", origin, got)
-		}
+	if got := string(j2ExpandOutputSchema()); strings.Contains(got, "needs_spec") || strings.Contains(got, "spec_draft") {
+		t.Errorf("expand schema has the spec draft items: %s", got)
 	}
 	if got := string(j2OutputSchema()); !strings.Contains(got, `"needs_spec"`) || !strings.Contains(got, `"spec_draft"`) {
 		t.Errorf("plan schema lacks the spec draft items: %s", got)

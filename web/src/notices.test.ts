@@ -40,8 +40,8 @@ it("AC-175 #1184: 「タスクを足した」の文に、課題の題名と件�
 });
 
 it("#1184: 「タスクを足した」に出どころが付く", () => {
-  expect(line({ ...added, origin: "followup" }).text).toContain(
-    "件足しました（フォローアップをタスクに上げた）。",
+  expect(line({ ...added, origin: "expand" }).text).toContain(
+    "件足しました（タスクの完了の検証から足した）。",
   );
 });
 

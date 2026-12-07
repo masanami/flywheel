@@ -49,12 +49,7 @@ function destinations(agents: string[], challengeId?: string): Destination[] {
           screen.findByRole("heading", { level: 2, name: /^あなた待ち/ }),
       },
       { id: `${a}/work`, hash: `#/a/${a}/work`, wait: title("仕事の状態") },
-      {
-        id: `${a}/followups`,
-        hash: `#/a/${a}/other`,
-        wait: () =>
-          screen.findByRole("heading", { level: 3, name: "フォローアップ" }),
-      },
+      { id: `${a}/other`, hash: `#/a/${a}/other`, wait: title("その他") },
     );
   }
   const first = agents[0];
@@ -206,7 +201,6 @@ function awaitingApproval(): Record<string, unknown> {
       },
       total: 1,
     },
-    followups: { open: 0 },
     ingestable: null,
     needs_human: {
       budget_exhausted: [],
@@ -231,7 +225,6 @@ function awaitingApproval(): Record<string, unknown> {
       challenge,
       conflict_fixes: [],
       direct_completions: [],
-      followups: [],
       holds: [],
       observation_groups: [],
       operations: [],
@@ -243,7 +236,6 @@ function awaitingApproval(): Record<string, unknown> {
         children: [],
         cost_usd: 0,
         dependencies: [],
-        followups_open: 0,
         id: "C-1",
         next_human_actions: ["approve_plan"],
         parent: null,
@@ -360,11 +352,10 @@ it("AC-221: 全画面を操作しても fetch は GET と許可表の POST（承
     /^\/api\/v1\/workspaces\/[^/]+\/chat\/(messages|stop|new)$/,
     /^\/api\/v1\/workspaces\/[^/]+\/chat\/prompts\/\d+\/answer$/,
     /^\/api\/v1\/workspaces\/[^/]+\/chat\/sessions\/[^/]+\/resume$/,
-    // 画面のボタンで受ける操作（区切り S4d-2）: 選ぶだけの回答・取り込み・サイクルを止める・フォローアップを済みにする／捨てる
+    // 画面のボタンで受ける操作（区切り S4d-2）: 選ぶだけの回答・取り込み・サイクルを止める
     /^\/api\/v1\/workspaces\/[^/]+\/challenges\/[^/]+\/holds\/[^/]+\/answer$/,
     /^\/api\/v1\/workspaces\/[^/]+\/ingest$/,
     /^\/api\/v1\/workspaces\/[^/]+\/cycle\/stop$/,
-    /^\/api\/v1\/workspaces\/[^/]+\/followups\/(done|drop)$/,
     // 目標を足す・直す・取り下げる（#1579）
     /^\/api\/v1\/workspaces\/[^/]+\/goals\/(add|[^/]+\/(edit|withdraw))$/,
   ];

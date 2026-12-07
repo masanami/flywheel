@@ -9,7 +9,7 @@
 | `now` | `waiting`（あなた待ち） | エージェント |
 | `challenges` | `work`（仕事の状態） | エージェント |
 | `cycle` | `other`（その他） | エージェント |
-| `followups` | `other`（その他のフォローアップの節） | エージェント・`?status=`・`?challenge=` |
+| `followups` | `other`（「その他」の画面。フォローアップの節は flywheel#1669 で外した） | エージェント |
 | `challenges/<課題>/approve-plan` | `challenges/<課題>`（課題の詳細） | 課題 ID |
 | `challenges/<課題>/approve-completion` | `challenges/<課題>` | 課題 ID |
 | `challenges/<課題>/history` | `challenges/<課題>` | 課題 ID |
@@ -22,4 +22,4 @@
 
 置き換えた古い画面と、その置き場の URL（`old/…`）は削除した。`old/…` を開くと「見つかりません」になる。移行表の古い URL は、引き続き新しい画面へ移す。
 
-「その他」の節に使う `web/src/followups/` と、「すべて」（`web/src/all/`）は残している。
+「すべて」（`web/src/all/`）は残している。「その他」のフォローアップの節に使っていた `web/src/followups/` は、flywheel#1669 でフォローアップの概念ごと外した。

@@ -89,7 +89,7 @@ export function noticesMock(ctx: MockContext): Pick<ApiClient, "notices"> {
           challenge_id: first.c.id,
           challenge_title: first.c.title,
           added_count: 2,
-          origin: "followup",
+          origin: "expand",
         });
       }
       return { notices: [...(pushed.alpha ?? []), ...out] };

@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/masanami/flywheel/internal/core"
-	"github.com/masanami/flywheel/internal/core/coretest"
 	"github.com/masanami/flywheel/internal/server"
 	"github.com/masanami/flywheel/internal/view"
 )
@@ -42,12 +41,14 @@ func runWithStarter(t *testing.T, st *fakeStarter, args ...string) (code int, st
 	return code, out.String(), errb.String()
 }
 
-// startWorkspace は、いま始められるもの（未分類の課題）と、課題へ上げられるフォローアップ F-1 を持つワークスペース。
+// startWorkspace は、いま始められるもの（未分類の課題 C-1）と、承認できる計画の承認待ちの課題 C-2 を持つワークスペース。
 func startWorkspace(t *testing.T) string {
 	t.Helper()
 	ws := setupWorkspaceWithPosition(t)
 	createTitled(t, ws, "work")
-	coretest.InsertFollowup(t, ws, coretest.FollowupRow{Title: "題名 1", Detail: "説明 1"})
+	createTitled(t, ws, "承認するもの")
+	runJSON(t, ws, "classify", "C-2", "--priority", "P0")
+	runJSON(t, ws, "plan", "C-2", "--file", writePlanFileForTest(t, "x"))
 	return ws
 }
 
@@ -64,21 +65,22 @@ func decodeCycle(t *testing.T, stdout string) map[string]any {
 	return c
 }
 
-const promoteArgs = "followup promote F-1 --relayed --session S --quote Q"
+// startArgs は、成立した後にサイクルを始める操作（計画の承認）。
+const startArgs = "approve C-2 --relayed --session S --quote Q"
 
 // AC-74〜77・AC-100・AC-103: 成立した操作の後、始める処理が 1 回呼ばれ（きっかけは操作の名前）、cycle は started/started。
-func TestStartsCycle_FollowupPromoteStartsOnceWithItsTrigger(t *testing.T) {
+func TestStartsCycle_ApproveStartsOnceWithItsTrigger(t *testing.T) {
 	parallelTools(t, false)
 	ws := startWorkspace(t)
 	st := &fakeStarter{launch: server.CycleLaunch{Started: true}}
 
-	code, stdout, stderr := runWithStarter(t, st, append(strings.Fields(promoteArgs), "--workspace", ws, "--json")...)
+	code, stdout, stderr := runWithStarter(t, st, append(strings.Fields(startArgs), "--workspace", ws, "--json")...)
 
 	if code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, stderr)
 	}
-	if len(st.calls) != 1 || st.calls[0] != "followup_promote" {
-		t.Fatalf("starter calls = %v, want [followup_promote]", st.calls)
+	if len(st.calls) != 1 || st.calls[0] != "approve" {
+		t.Fatalf("starter calls = %v, want [approve]", st.calls)
 	}
 	c := decodeCycle(t, stdout)
 	if c["started"] != true || c["reason"] != "started" {
@@ -92,7 +94,7 @@ func TestStartsCycle_TextLineWhenStarted(t *testing.T) {
 	ws := startWorkspace(t)
 	st := &fakeStarter{launch: server.CycleLaunch{Started: true}}
 	var out, errb bytes.Buffer
-	code := runWithDeps(append(strings.Fields(promoteArgs), "--workspace", ws), strings.NewReader(""), &out, &errb, defaultCommands(), runDeps{LookPath: lookPathFor(t), CycleStart: st.start})
+	code := runWithDeps(append(strings.Fields(startArgs), "--workspace", ws), strings.NewReader(""), &out, &errb, defaultCommands(), runDeps{LookPath: lookPathFor(t), CycleStart: st.start})
 	if code != 0 || !strings.Contains(out.String(), "\nサイクルを始めました。\n") {
 		t.Fatalf("exit=%d stdout=%q stderr=%q", code, out.String(), errb.String())
 	}
@@ -103,7 +105,7 @@ func TestStartsCycle_NoCycleFlagDoesNotStart(t *testing.T) {
 	parallelTools(t, false)
 	ws := startWorkspace(t)
 	st := &fakeStarter{launch: server.CycleLaunch{Started: true}}
-	code, stdout, stderr := runWithStarter(t, st, append(strings.Fields(promoteArgs), "--no-cycle", "--workspace", ws, "--json")...)
+	code, stdout, stderr := runWithStarter(t, st, append(strings.Fields(startArgs), "--no-cycle", "--workspace", ws, "--json")...)
 	if code != 0 {
 		t.Fatalf("exit=%d stderr=%s", code, stderr)
 	}
@@ -121,7 +123,7 @@ func TestStartsCycle_AutoCycleFalseDoesNotStart(t *testing.T) {
 	ws := startWorkspace(t)
 	writeAgentJSONForTest(t, ws, `{"position_file":"position.md","auto_cycle":false}`)
 	st := &fakeStarter{launch: server.CycleLaunch{Started: true}}
-	code, stdout, _ := runWithStarter(t, st, append(strings.Fields(promoteArgs), "--workspace", ws, "--json")...)
+	code, stdout, _ := runWithStarter(t, st, append(strings.Fields(startArgs), "--workspace", ws, "--json")...)
 	if code != 0 || len(st.calls) != 0 {
 		t.Fatalf("exit=%d calls=%v", code, st.calls)
 	}
@@ -130,22 +132,22 @@ func TestStartsCycle_AutoCycleFalseDoesNotStart(t *testing.T) {
 	}
 }
 
-// AC-89〜92・AC-111: 始める処理がエラー → 操作は成立したまま（課題が増える）・終了コード 0・unavailable・「サイクルを始められませんでした。」。
+// AC-89〜92・AC-111: 始める処理がエラー → 操作は成立したまま（承認が残る）・終了コード 0・unavailable・「サイクルを始められませんでした。」。
 func TestStartsCycle_StarterErrorKeepsTheOperationAndExitsZero(t *testing.T) {
 	parallelTools(t, false)
 	ws := startWorkspace(t)
-	before := fuCount(t, ws, `SELECT COUNT(*) FROM challenge`)
+	before := fuCount(t, ws, `SELECT COUNT(*) FROM approval`)
 	st := &fakeStarter{err: errors.New("claude: executable file not found")}
 	var out, errb bytes.Buffer
-	code := runWithDeps(append(strings.Fields(promoteArgs), "--workspace", ws), strings.NewReader(""), &out, &errb, defaultCommands(), runDeps{LookPath: lookPathFor(t), CycleStart: st.start})
+	code := runWithDeps(append(strings.Fields(startArgs), "--workspace", ws), strings.NewReader(""), &out, &errb, defaultCommands(), runDeps{LookPath: lookPathFor(t), CycleStart: st.start})
 	if code != 0 {
 		t.Fatalf("exit=%d, want 0 (stderr=%q)", code, errb.String())
 	}
 	if len(st.calls) != 1 {
 		t.Fatalf("starter calls = %v", st.calls)
 	}
-	if after := fuCount(t, ws, `SELECT COUNT(*) FROM challenge`); after == before {
-		t.Errorf("the promoted challenge was not kept (rows %s)", after)
+	if after := fuCount(t, ws, `SELECT COUNT(*) FROM approval`); after == before {
+		t.Errorf("the approval was not kept (rows %s)", after)
 	}
 	if !strings.Contains(out.String(), "サイクルを始められませんでした。") {
 		t.Errorf("stdout = %q", out.String())
@@ -153,7 +155,7 @@ func TestStartsCycle_StarterErrorKeepsTheOperationAndExitsZero(t *testing.T) {
 	// 始める処理が無い（nil）ときも、操作は成立し、unavailable。
 	ws2 := startWorkspace(t)
 	var out2, errb2 bytes.Buffer
-	args2 := append(strings.Fields(promoteArgs), "--workspace", ws2, "--json")
+	args2 := append(strings.Fields(startArgs), "--workspace", ws2, "--json")
 	if code := runWithDeps(args2, strings.NewReader(""), &out2, &errb2, defaultCommands(), runDeps{LookPath: lookPathFor(t)}); code != 0 {
 		t.Fatalf("nil starter: exit=%d stderr=%q", code, errb2.String())
 	}
@@ -168,7 +170,7 @@ func TestStartsCycle_ChildRefusedByTheLockIsAlreadyRunning(t *testing.T) {
 	ws := startWorkspace(t)
 	st := &fakeStarter{launch: server.CycleLaunch{AlreadyRunning: true}}
 	var out, errb bytes.Buffer
-	code := runWithDeps(append(strings.Fields(promoteArgs), "--workspace", ws), strings.NewReader(""), &out, &errb, defaultCommands(), runDeps{LookPath: lookPathFor(t), CycleStart: st.start})
+	code := runWithDeps(append(strings.Fields(startArgs), "--workspace", ws), strings.NewReader(""), &out, &errb, defaultCommands(), runDeps{LookPath: lookPathFor(t), CycleStart: st.start})
 	if code != 0 || !strings.Contains(out.String(), "走っているサイクルが、続きを進めます。") {
 		t.Fatalf("exit=%d stdout=%q", code, out.String())
 	}
@@ -179,7 +181,7 @@ func TestStartsCycle_FailedOperationDoesNotStart(t *testing.T) {
 	parallelTools(t, false)
 	ws := startWorkspace(t)
 	st := &fakeStarter{launch: server.CycleLaunch{Started: true}}
-	code, stdout, _ := runWithStarter(t, st, "followup", "promote", "F-99", "--relayed", "--session", "S", "--quote", "Q", "--workspace", ws, "--json")
+	code, stdout, _ := runWithStarter(t, st, "approve", "C-99", "--relayed", "--session", "S", "--quote", "Q", "--workspace", ws, "--json")
 	if code == 0 || len(st.calls) != 0 || strings.Contains(stdout, "cycle") {
 		t.Fatalf("exit=%d calls=%v stdout=%q", code, st.calls, stdout)
 	}
@@ -188,8 +190,7 @@ func TestStartsCycle_FailedOperationDoesNotStart(t *testing.T) {
 // AC-80・AC-81・AC-82・AC-83・AC-108・AC-109: 排他がある・始められるものが無い → 呼ばれない。
 func TestStartsCycle_RunningAndNoWorkDoNotCall(t *testing.T) {
 	parallelTools(t, false)
-	ws := setupWorkspaceWithPosition(t) // 課題を作らない。promote が作る課題は未分類で、始められるものになる。
-	coretest.InsertFollowup(t, ws, coretest.FollowupRow{Title: "題名 1"})
+	ws := startWorkspace(t)
 	st := &fakeStarter{launch: server.CycleLaunch{Started: true}}
 	// 生きている排他。
 	s, err := core.OpenWorkspace(ws)
@@ -201,7 +202,7 @@ func TestStartsCycle_RunningAndNoWorkDoNotCall(t *testing.T) {
 	}
 	_ = s.Close()
 	var out, errb bytes.Buffer
-	code := runWithDeps(append(strings.Fields(promoteArgs), "--workspace", ws), strings.NewReader(""), &out, &errb, defaultCommands(), runDeps{LookPath: lookPathFor(t), CycleStart: st.start})
+	code := runWithDeps(append(strings.Fields(startArgs), "--workspace", ws), strings.NewReader(""), &out, &errb, defaultCommands(), runDeps{LookPath: lookPathFor(t), CycleStart: st.start})
 	if code != 0 || len(st.calls) != 0 || !strings.Contains(out.String(), "走っているサイクルが、続きを進めます。") {
 		t.Fatalf("running: exit=%d calls=%v stdout=%q stderr=%q", code, st.calls, out.String(), errb.String())
 	}
@@ -224,7 +225,7 @@ func TestStartsCycle_TriggerPerCommand(t *testing.T) {
 	t.Parallel()
 	for path, want := range map[string]string{
 		"approve": "approve", "reject": "reject", "answer": "answer", "budget": "budget",
-		"followup promote": "followup_promote", "ingest": "ingest",
+		"ingest": "ingest",
 	} {
 		cmd := commandByPath(t, path)
 		if cmd.StartsCycle == nil {
@@ -236,7 +237,7 @@ func TestStartsCycle_TriggerPerCommand(t *testing.T) {
 		}
 	}
 	// ほかのコマンド（取り下げ・読み取り・サイクルそのもの）は始めない。
-	for _, path := range []string{"withdraw", "status", "cycle", "cycle status", "cycle stop", "followup drop", "followup done"} {
+	for _, path := range []string{"withdraw", "status", "cycle", "cycle status", "cycle stop"} {
 		if commandByPath(t, path).StartsCycle != nil {
 			t.Errorf("%s must not start a cycle", path)
 		}

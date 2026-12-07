@@ -119,15 +119,21 @@ func (c *checkCache) checkSource() core.UpstreamCheckSource {
 
 // statusHandler は GET /api/v1/workspaces/{name}/status。本文は
 // `flywheel status --json` と同じ形（internal/view の型）。ingestable は問い合わせに `ingestable=true` が
-// 付いたときだけ上流を読んで返し、無いときは null（上流の Issue の一覧を読まない）。
-func statusHandler(fleet *Fleet, checks *checkCache) http.HandlerFunc {
+// 付いたときだけ上流を読んで返し、無いときは null（上流の Issue の一覧を読まない）。上流の一覧は issues で
+// 短時間保持し（flywheel#1471）、`refresh=true` が付いたら保持を使わずに読み直す。取り込めるものの判定
+// （課題になっている・子の記録）は保持した一覧に対して毎回ストアから読み直して行う。
+func statusHandler(fleet *Fleet, checks *checkCache, issues *issueCache) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeError(w, http.StatusNotFound, CodeNotFound, "not found")
 			return
 		}
-		withIngestable := r.URL.Query().Get("ingestable") == "true"
-		ov, err := statusOverview(r.Context(), fleet, r.PathValue("name"), checks, withIngestable)
+		q := r.URL.Query()
+		var ing *ingestableRead
+		if q.Get("ingestable") == "true" {
+			ing = &ingestableRead{cache: issues, refresh: q.Get("refresh") == "true"}
+		}
+		ov, err := statusOverview(r.Context(), fleet, r.PathValue("name"), checks, ing)
 		if err != nil {
 			var le *LookupError
 			if errors.As(err, &le) {
@@ -144,7 +150,14 @@ func statusHandler(fleet *Fleet, checks *checkCache) http.HandlerFunc {
 // statusOverview は status の Overview を返す。ストアの読み取りの借りを持つのは、ストアを読む間
 // （基本の Overview と waiting_external の候補の導出）だけで、gh によるチェックの取得は借りを
 // 返した後に行う（遅い gh が、ストアの状態更新の Lock を待たせないように）。
-func statusOverview(ctx context.Context, fleet *Fleet, name string, checks *checkCache, withIngestable bool) (*core.Overview, error) {
+// ingestableRead は状況の API で取り込めるものを読むときの指定（nil なら読まない）。
+type ingestableRead struct {
+	cache   *issueCache
+	refresh bool // 保持を使わずに上流を読み直す（画面の「読み直す」）
+}
+
+func statusOverview(ctx context.Context, fleet *Fleet, name string, checks *checkCache, ing *ingestableRead) (*core.Overview, error) {
+	withIngestable := ing != nil
 	st, release, le := fleet.Acquire(ctx, name)
 	if le != nil {
 		return nil, le
@@ -190,7 +203,7 @@ func statusOverview(ctx context.Context, fleet *Fleet, name string, checks *chec
 			if src, serr := newGitHubIssueSource(); serr != nil {
 				ov.Ingestable = core.IngestableUnavailable(serr)
 			} else {
-				ov.Ingestable = core.ResolveIngestable(ctx, ingState, ingSources, src)
+				ov.Ingestable = core.ResolveIngestable(ctx, ingState, ingSources, ing.cache.source(ctx, src, ing.refresh))
 			}
 		}
 	}

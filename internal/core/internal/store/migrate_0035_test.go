@@ -14,9 +14,9 @@ const migrationSupervisorVersion = 35
 
 func TestSupervisorMigration(t *testing.T) {
 	t.Run("fresh_store_has_the_columns_and_the_table", func(t *testing.T) {
-		db := openFresh(t)
-		if got := userVersion(t, db); got != latestProdVersion(t) || got < migrationSupervisorVersion {
-			t.Errorf("user_version = %d, want the latest %d (>= %d)", got, latestProdVersion(t), migrationSupervisorVersion)
+		db := openUpTo(t, lastFollowupVersion)
+		if got := userVersion(t, db); got != lastFollowupVersion || got < migrationSupervisorVersion {
+			t.Errorf("user_version = %d, want the latest %d (>= %d)", got, lastFollowupVersion, migrationSupervisorVersion)
 		}
 		hold := tableColumnInfo(t, db, "hold")
 		for _, col := range []string{"stop_kind", "supervisor_state", "supervisor_findings", "supervisor_recommendation", "supervisor_action_id", "deferred_cycle_id"} {
@@ -69,7 +69,7 @@ func TestSupervisorMigration(t *testing.T) {
 		if err := old.Close(); err != nil {
 			t.Fatal(err)
 		}
-		db, err := Open(path, prodMigrations(t))
+		db, err := Open(path, migrationsUpTo(t, lastFollowupVersion))
 		if err != nil {
 			t.Fatal(err)
 		}

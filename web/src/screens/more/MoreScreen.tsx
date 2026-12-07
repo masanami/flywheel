@@ -6,13 +6,11 @@ import {
   STOP_REQUESTED_TEXT,
 } from "../../cycle/CycleStopButton.tsx";
 import { cycleEndReasonText } from "../../cycle/cycleText.ts";
-import { FollowupsSection } from "../../followups/FollowupsScreen.tsx";
 import { LOADING_TEXT } from "../../labels.ts";
 import type { LiveState } from "../../live/useLive.ts";
 import { IngestSection } from "../../parts/IngestSection.tsx";
 import { useIngestable } from "../../parts/useIngestable.ts";
 import { CycleWorkPart } from "../../shell/CycleWorkPart.tsx";
-import { type Query, type Route, hrefOf } from "../../shell/route.ts";
 import { useScreenData } from "../../shell/useScreenData.ts";
 import { usd } from "../../usd.ts";
 import { CycleStateBadge } from "./CycleStateBadge.tsx";
@@ -28,18 +26,14 @@ import {
   MORE_TITLE,
 } from "./words.ts";
 
-// 「その他」: 日常では使わない操作（サイクルの状態と手動の取り込み）・フォローアップ・「すべて」への行き先。
+// 「その他」: 日常では使わない操作（サイクルの状態と手動の取り込み）・「すべて」への行き先。
 // 値の判定は core が持ち、ここは API の値を写す。
 export function MoreScreen({
   live,
   agentName,
-  query,
-  go,
 }: {
   live: LiveState;
   agentName: string;
-  query?: Query;
-  go: (r: Route, opts?: { replace?: boolean }) => void;
 }) {
   const data = live.data[agentName];
   const { result, reload } = useScreenData<CycleScreenData>(
@@ -47,7 +41,11 @@ export function MoreScreen({
     agentName,
     () => api.cycle(agentName),
   );
-  const { result: ing, reload: reloadIngest } = useIngestable(agentName);
+  const {
+    result: ing,
+    reload: reloadIngest,
+    refresh: refreshIngest,
+  } = useIngestable(agentName);
   const cycle = result.state === "ready" ? result.data : data?.cycle;
   const running = cycle?.state === "running" ? (cycle.running ?? null) : null;
   const spent = running
@@ -126,14 +124,8 @@ export function MoreScreen({
         agentName={agentName}
         ing={ing}
         reload={reloadIngest}
+        refresh={refreshIngest}
         titleOf={titleOf}
-      />
-
-      <FollowupsSection
-        live={live}
-        agentName={agentName}
-        query={query}
-        onNavigate={go}
       />
 
       <nav aria-labelledby="more-links-title" className="more-sec">
