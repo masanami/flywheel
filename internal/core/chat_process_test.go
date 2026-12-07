@@ -95,7 +95,7 @@ func TestChatTool_Refusals(t *testing.T) {
 	if err := s.FinishChatTool(ctx, turn.ReplyMessageID, "toolu_1", false); !errors.Is(err, ErrValidation) {
 		t.Errorf("a second result for the same tool use: err = %v, want ErrValidation", err)
 	}
-	must(t, s.FinishChatReplyWithTotal(ctx, turn.ReplyMessageID, ChatStateDone, nil))
+	must(t, s.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, ChatStateDone, nil, nil))
 	if err := s.StartChatTool(ctx, turn.ReplyMessageID, ChatToolUse{ID: "late", Tool: "Bash"}); !errors.Is(err, ErrValidation) {
 		t.Errorf("start after the reply ended: err = %v, want ErrValidation", err)
 	}
@@ -193,7 +193,7 @@ func TestChatPrompt_RecordRefusals(t *testing.T) {
 			t.Errorf("%s: err = %v, want ErrValidation", name, err)
 		}
 	}
-	must(t, s.FinishChatReplyWithTotal(ctx, turn.ReplyMessageID, ChatStateDone, nil))
+	must(t, s.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, ChatStateDone, nil, nil))
 	if _, err := s.RecordChatPrompt(ctx, turn.ReplyMessageID, permissionRequest("r")); !errors.Is(err, ErrValidation) {
 		t.Errorf("record after the reply ended: err = %v, want ErrValidation", err)
 	}
@@ -342,7 +342,7 @@ func TestChatReply_StoppedOrFailedClosesRunningToolsAndPendingPrompts(t *testing
 	ctx := context.Background()
 	finishers := map[string]func(s *Store, id int64, st ChatMessageState) error{
 		"cumulative": func(s *Store, id int64, st ChatMessageState) error {
-			return s.FinishChatReplyWithTotal(ctx, id, st, nil)
+			return s.FinishChatReplyWithUsage(ctx, id, st, nil, nil)
 		},
 	}
 	for how, finish := range finishers {
@@ -358,7 +358,7 @@ func TestChatReply_StoppedOrFailedClosesRunningToolsAndPendingPrompts(t *testing
 	t.Run("done keeps the activity and leaves no pending prompt", func(t *testing.T) {
 		s, _ := newWorkspaceStore(t)
 		turn := replyWithOpenWork(t, s)
-		must(t, s.FinishChatReplyWithTotal(ctx, turn.ReplyMessageID, ChatStateDone, nil))
+		must(t, s.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, ChatStateDone, nil, nil))
 		m := replyOf(t, s, turn.ReplyMessageID)
 		if m.Activity[1].State != ChatActivityRunning || m.Prompts[1].State != ChatPromptExpired {
 			t.Errorf("activity = %+v, prompts = %+v", m.Activity, m.Prompts)
@@ -381,7 +381,7 @@ func TestChatPrompt_ExpireByReplyAndAll(t *testing.T) {
 	ctx := context.Background()
 	s, dir := newWorkspaceStore(t)
 	first := mustPost(t, s, "1", nil)
-	must(t, s.FinishChatReplyWithTotal(ctx, first.ReplyMessageID, ChatStateDone, nil))
+	must(t, s.FinishChatReplyWithUsage(ctx, first.ReplyMessageID, ChatStateDone, nil, nil))
 	second := mustPost(t, s, "2", nil)
 	mustPrompt(t, s, second.ReplyMessageID, permissionRequest("a"))
 	answered := mustPrompt(t, s, second.ReplyMessageID, permissionRequest("b"))
@@ -399,19 +399,17 @@ func TestChatPrompt_ExpireByReplyAndAll(t *testing.T) {
 		t.Errorf("pending after per-reply expiry = %d, want the other reply's 1", got)
 	}
 	mustPrompt(t, s, second.ReplyMessageID, permissionRequest("c"))
-	n, err = s.ExpireAllChatPrompts(ctx)
-	must(t, err)
-	if n != 2 {
-		t.Errorf("expired all = %d, want 2", n)
+	// 起動の片付けは、答えを待っているすべての確認（終わった返事に残った pending の行を含む 2 件）を expired にし、
+	// 答えた確認は変えない。
+	must(t, errOf(s.StopInterruptedChatReplies(ctx)))
+	if got := chatCount(t, s, `SELECT COUNT(*) FROM chat_prompt WHERE state = 'expired'`); got != 3 {
+		t.Errorf("expired after startup cleanup = %d, want 3 (a and c of the second reply, z of the first)", got)
+	}
+	if got := chatCount(t, s, `SELECT COUNT(*) FROM chat_prompt WHERE state = 'pending'`); got != 0 {
+		t.Errorf("pending after startup cleanup = %d", got)
 	}
 	if got := chatCount(t, s, `SELECT COUNT(*) FROM chat_prompt WHERE state = 'denied'`); got != 1 {
 		t.Errorf("the answered prompt changed")
-	}
-	// 起動の片付けは、進行中の返事が無くても、残った pending の確認を expired にする。
-	coretest.Exec(t, dir, `UPDATE chat_prompt SET state = 'pending' WHERE request_id = 'z'`)
-	must(t, errOf(s.StopInterruptedChatReplies(ctx)))
-	if got := chatCount(t, s, `SELECT COUNT(*) FROM chat_prompt WHERE state = 'pending'`); got != 0 {
-		t.Errorf("pending after startup cleanup = %d", got)
 	}
 }
 
@@ -421,7 +419,7 @@ func TestChatPrompt_ExpireOneByRequestID(t *testing.T) {
 	ctx := context.Background()
 	s, dir := newWorkspaceStore(t)
 	first := mustPost(t, s, "1", nil)
-	must(t, s.FinishChatReplyWithTotal(ctx, first.ReplyMessageID, ChatStateDone, nil))
+	must(t, s.FinishChatReplyWithUsage(ctx, first.ReplyMessageID, ChatStateDone, nil, nil))
 	// 終わった返事に残った同じ識別の pending の行（過去の不整合）は、別の返事の取り下げで変えない。
 	coretest.Exec(t, dir, `INSERT INTO chat_prompt (message_id, request_id, kind, tool, target, state, created_at)
 		VALUES (?, 'a', 'permission', 'Bash', 'z', 'pending', '2026-11-25T00:00:00.000Z')`, first.ReplyMessageID)
@@ -471,7 +469,7 @@ func TestChatCost_CountedFromTheCumulativeTotal(t *testing.T) {
 	finish := func(state ChatMessageState, total *float64) (ChatMessage, int) {
 		t.Helper()
 		turn := mustPost(t, s, "q", nil)
-		must(t, s.FinishChatReplyWithTotal(ctx, turn.ReplyMessageID, state, total))
+		must(t, s.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, state, total, nil))
 		return replyOf(t, s, turn.ReplyMessageID), sessionTotalMicros(t, s, turn.SessionID)
 	}
 	for _, c := range []struct {
@@ -508,10 +506,10 @@ func TestChatCost_TotalsAreKeptPerSession(t *testing.T) {
 	ctx := context.Background()
 	s, _ := newWorkspaceStore(t)
 	first := mustPost(t, s, "a", nil)
-	must(t, s.FinishChatReplyWithTotal(ctx, first.ReplyMessageID, ChatStateDone, usd(0.10)))
+	must(t, s.FinishChatReplyWithUsage(ctx, first.ReplyMessageID, ChatStateDone, usd(0.10), nil))
 	must(t, s.CloseChat(ctx))
 	other := mustPost(t, s, "b", nil)
-	must(t, s.FinishChatReplyWithTotal(ctx, other.ReplyMessageID, ChatStateDone, usd(0.30)))
+	must(t, s.FinishChatReplyWithUsage(ctx, other.ReplyMessageID, ChatStateDone, usd(0.30), nil))
 	if got := replyOf(t, s, other.ReplyMessageID).CostUSD; got != 0.30 {
 		t.Errorf("a new session starts from 0: cost = %v", got)
 	}
@@ -526,17 +524,17 @@ func TestChatCost_Refusals(t *testing.T) {
 	s, _ := newWorkspaceStore(t)
 	turn := mustPost(t, s, "q", nil)
 	for name, err := range map[string]error{
-		"negative":   s.FinishChatReplyWithTotal(ctx, turn.ReplyMessageID, ChatStateDone, usd(-0.1)),
-		"NaN":        s.FinishChatReplyWithTotal(ctx, turn.ReplyMessageID, ChatStateDone, usd(math.NaN())),
-		"infinite":   s.FinishChatReplyWithTotal(ctx, turn.ReplyMessageID, ChatStateDone, usd(math.Inf(1))),
-		"not an end": s.FinishChatReplyWithTotal(ctx, turn.ReplyMessageID, ChatStateReplying, usd(1)),
+		"negative":   s.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, ChatStateDone, usd(-0.1), nil),
+		"NaN":        s.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, ChatStateDone, usd(math.NaN()), nil),
+		"infinite":   s.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, ChatStateDone, usd(math.Inf(1)), nil),
+		"not an end": s.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, ChatStateReplying, usd(1), nil),
 	} {
 		if !errors.Is(err, ErrValidation) {
 			t.Errorf("%s: err = %v", name, err)
 		}
 	}
-	must(t, s.FinishChatReplyWithTotal(ctx, turn.ReplyMessageID, ChatStateSessionLost, usd(0.2)))
-	if err := s.FinishChatReplyWithTotal(ctx, turn.ReplyMessageID, ChatStateDone, usd(0.5)); !errors.Is(err, ErrValidation) {
+	must(t, s.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, ChatStateSessionLost, usd(0.2), nil))
+	if err := s.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, ChatStateDone, usd(0.5), nil); !errors.Is(err, ErrValidation) {
 		t.Errorf("second finish: err = %v", err)
 	}
 	if got := sessionTotalMicros(t, s, turn.SessionID); got != 200000 {
@@ -558,9 +556,9 @@ func TestChatSessions_ListedNewestFirstWithTheirValues(t *testing.T) {
 	}
 	chatTaskFixture(t, s)
 	old := mustPost(t, s, "最初の\n発言 "+strings.Repeat("長", 200), nil)
-	must(t, s.FinishChatReplyWithTotal(ctx, old.ReplyMessageID, ChatStateDone, usd(0.10)))
+	must(t, s.FinishChatReplyWithUsage(ctx, old.ReplyMessageID, ChatStateDone, usd(0.10), nil))
 	two := mustPost(t, s, "二通目", nil)
-	must(t, s.FinishChatReplyWithTotal(ctx, two.ReplyMessageID, ChatStateDone, usd(0.25)))
+	must(t, s.FinishChatReplyWithUsage(ctx, two.ReplyMessageID, ChatStateDone, usd(0.25), nil))
 	coretest.Exec(t, dir, `INSERT INTO chat_link (session_id, challenge_id, action, message_id, created_at)
 		VALUES (?, 1, 'create', ?, '2026-11-25T00:00:00.000Z')`, old.SessionID, old.ReplyMessageID)
 	must(t, s.CloseChat(ctx))
@@ -606,7 +604,7 @@ func TestChatSessions_ResumeChecksInOrder(t *testing.T) {
 	yes, no := true, false
 	old := mustPost(t, s, "a", nil)
 	must(t, s.MarkChatEngineStarted(ctx, old.SessionID))
-	must(t, s.FinishChatReplyWithTotal(ctx, old.ReplyMessageID, ChatStateDone, usd(0.25)))
+	must(t, s.FinishChatReplyWithUsage(ctx, old.ReplyMessageID, ChatStateDone, usd(0.25), nil))
 	must(t, s.CloseChat(ctx))
 	cur := mustPost(t, s, "b", nil)
 
@@ -624,7 +622,7 @@ func TestChatSessions_ResumeChecksInOrder(t *testing.T) {
 	if string(dump()) != string(before) {
 		t.Fatal("a refused or no-op resume changed the store")
 	}
-	must(t, s.FinishChatReplyWithTotal(ctx, cur.ReplyMessageID, ChatStateDone, nil))
+	must(t, s.FinishChatReplyWithUsage(ctx, cur.ReplyMessageID, ChatStateDone, nil, nil))
 	before = dump()
 	if err := s.ResumeChatSession(ctx, old.EngineSession, no); !errors.Is(err, ErrChatTranscriptUnavailable) {
 		t.Errorf("no transcript: err = %v", err)
@@ -641,7 +639,7 @@ func TestChatSessions_ResumeChecksInOrder(t *testing.T) {
 		t.Errorf("next turn = %+v", next)
 	}
 	// 続けた会話の費用の累計は引き継ぐ。
-	must(t, s.FinishChatReplyWithTotal(ctx, next.ReplyMessageID, ChatStateDone, usd(0.40)))
+	must(t, s.FinishChatReplyWithUsage(ctx, next.ReplyMessageID, ChatStateDone, usd(0.40), nil))
 	if got := replyOf(t, s, next.ReplyMessageID).CostUSD; math.Abs(got-0.15) > 1e-9 {
 		t.Errorf("cost after resume = %v, want 0.15", got)
 	}
@@ -652,7 +650,7 @@ func TestChatSessions_ResumeWithNoOpenSession(t *testing.T) {
 	ctx := context.Background()
 	s, _ := newWorkspaceStore(t)
 	old := mustPost(t, s, "a", nil)
-	must(t, s.FinishChatReplyWithTotal(ctx, old.ReplyMessageID, ChatStateDone, nil))
+	must(t, s.FinishChatReplyWithUsage(ctx, old.ReplyMessageID, ChatStateDone, nil, nil))
 	must(t, s.CloseChat(ctx))
 	must(t, s.ResumeChatSession(ctx, old.EngineSession, true))
 	if got := openEngineSession(t, s); got != old.EngineSession {

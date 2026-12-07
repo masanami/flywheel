@@ -215,7 +215,7 @@ func TestAcquireSlot_ClonePathMissingMarksNeedsAttentionAndUnavailable(t *testin
 		t.Error("core created the clone directory")
 	}
 
-	ov, err := s.GetOverview(ctx)
+	ov, err := s.GetOverviewFor(ctx, nil)
 	if err != nil {
 		t.Fatalf("GetOverview: %v", err)
 	}

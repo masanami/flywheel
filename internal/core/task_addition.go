@@ -379,45 +379,6 @@ func setTaskAdditionStateTx(ctx context.Context, tx *sql.Tx, rec *activityRecord
 	return loadTaskAddition(ctx, tx, aid)
 }
 
-// GetTaskAddition は足す依頼 id を返す。無ければ ErrNotFound。
-func (s *Store) GetTaskAddition(ctx context.Context, id string) (*TaskAddition, error) {
-	aid, ok := parseTaskAdditionID(id)
-	if !ok {
-		return nil, ErrNotFound
-	}
-	var out *TaskAddition
-	err := s.db.Read(ctx, func(tx *sql.Tx) error {
-		var err error
-		out, err = loadTaskAddition(ctx, tx, aid)
-		return err
-	})
-	if err = classifyReadWriteErr(err); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// ListTaskAdditions は課題 challengeID の足す依頼を ID の昇順で返す（閉じたものも含む。無ければ空のスライス）。課題が無ければ ErrNotFound。
-func (s *Store) ListTaskAdditions(ctx context.Context, challengeID string) ([]TaskAddition, error) {
-	cid, ok := parseChallengeID(challengeID)
-	if !ok {
-		return nil, ErrNotFound
-	}
-	var out []TaskAddition
-	err := s.db.Read(ctx, func(tx *sql.Tx) error {
-		if _, err := loadChallenge(ctx, tx, cid); err != nil {
-			return err
-		}
-		var err error
-		out, err = listTaskAdditions(ctx, tx, cid)
-		return err
-	})
-	if err = classifyReadWriteErr(err); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 // supersedeOpenTaskAdditions は課題 cid の閉じていない足す依頼（pending・awaiting_owner）を、取り替え（superseded）で閉じる
 // （decided_at を記録し、作業ログに残す）。計画の承認の書き込みの中で呼ぶ。立てた保留は、ここでは触れない。
 func supersedeOpenTaskAdditions(ctx context.Context, tx *sql.Tx, rec *activityRecorder, cid int64) error {

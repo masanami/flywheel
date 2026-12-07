@@ -2,8 +2,8 @@ package core
 
 import (
 	"context"
+	"database/sql"
 	"errors"
-	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -210,37 +210,30 @@ func TestAnswerOption_UserSeesChosenIdInsideTheSameWriteAndFailureRollsBack(t *t
 	}
 }
 
-func TestEditHoldText_RewritesQuestionAndDescriptionsAndBumpsVersionOnce(t *testing.T) {
-	t.Parallel()
-	s, id := optionHoldFixture(t, answerOptsFixture)
-	before, _ := s.GetChallenge(context.Background(), id)
-	q := "新しい問い"
-	c, err := s.EditHoldText(context.Background(), ChannelCLI, id, HoldTextEdit{Question: &q, Descriptions: map[string]string{"add": "新説明", "skip": "説明 B"}})
-	if err != nil {
-		t.Fatal(err)
+// editOpenHoldForTest は課題の最新の保留へ editHoldText（本番では、回答の書き込みの中から呼ぶ）を 1 つの書き込みで当てる。
+func editOpenHoldForTest(ctx context.Context, s *Store, id string, edit HoldTextEdit) error {
+	cid, ok := parseChallengeID(id)
+	if !ok {
+		return ErrNotFound
 	}
-	if c.Version != before.Version+1 {
-		t.Errorf("version = %d, want %d", c.Version, before.Version+1)
-	}
-	d, _ := s.GetChallenge(context.Background(), id)
-	h := d.Holds[0]
-	want := []HoldOption{{ID: "add", Label: "足す", Description: "新説明"}, {ID: "skip", Label: "足さない", Description: "説明 B"}}
-	if h.Question != q || !reflect.DeepEqual(h.Options, want) {
-		t.Errorf("hold = %q %+v", h.Question, h.Options)
-	}
-	if a := lastAfter(t, s, id); fmt.Sprint(a["version"]) != fmt.Sprint(before.Version+1) {
-		t.Errorf("after = %+v", a)
-	}
+	return s.mutate(ctx, ChannelCLI, func(tx *sql.Tx, rec *activityRecorder) error {
+		var holdID int64
+		if err := tx.QueryRowContext(ctx, `SELECT id FROM hold WHERE challenge_id = ? ORDER BY id DESC LIMIT 1`, cid).Scan(&holdID); err != nil {
+			return err
+		}
+		_, err := editHoldText(ctx, tx, rec, cid, holdID, edit, nil)
+		return err
+	})
 }
 
 func TestEditHoldText_RefusesBadInputAndClosedHold(t *testing.T) {
 	t.Parallel()
 	s, id := optionHoldFixture(t, answerOptsFixture)
 	empty := " "
-	if _, err := s.EditHoldText(context.Background(), ChannelCLI, id, HoldTextEdit{Question: &empty}); !errors.Is(err, ErrValidation) {
+	if err := editOpenHoldForTest(context.Background(), s, id, HoldTextEdit{Question: &empty}); !errors.Is(err, ErrValidation) {
 		t.Errorf("empty question: %v", err)
 	}
-	if _, err := s.EditHoldText(context.Background(), ChannelCLI, id, HoldTextEdit{Descriptions: map[string]string{"zzz": "x"}}); !errors.Is(err, ErrValidation) {
+	if err := editOpenHoldForTest(context.Background(), s, id, HoldTextEdit{Descriptions: map[string]string{"zzz": "x"}}); !errors.Is(err, ErrValidation) {
 		t.Errorf("unknown option: %v", err)
 	}
 	d, _ := s.GetChallenge(context.Background(), id)
@@ -251,7 +244,7 @@ func TestEditHoldText_RefusesBadInputAndClosedHold(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := "x"
-	if _, err := s.EditHoldText(context.Background(), ChannelCLI, id, HoldTextEdit{Question: &q}); !errors.Is(err, ErrInvalidTransition) {
+	if err := editOpenHoldForTest(context.Background(), s, id, HoldTextEdit{Question: &q}); !errors.Is(err, ErrInvalidTransition) {
 		t.Errorf("answered: %v", err)
 	}
 }

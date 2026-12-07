@@ -15,7 +15,7 @@ import (
 func (f *chatFix) nextChatReply(t *testing.T, total float64) {
 	t.Helper()
 	f.finish(t, total)
-	turn, err := f.s.PostChatMessage(context.Background(), chatOwnerText, nil)
+	turn, err := f.s.PostChatMessageWithEngine(context.Background(), chatOwnerText, nil, nil, "claude")
 	must(t, err)
 	f.turn = turn
 }
@@ -23,7 +23,7 @@ func (f *chatFix) nextChatReply(t *testing.T, total float64) {
 // finish はいまの返事を、費用の累計 total で終える。
 func (f *chatFix) finish(t *testing.T, total float64) {
 	t.Helper()
-	must(t, f.s.FinishChatReplyWithTotal(context.Background(), f.turn.ReplyMessageID, ChatStateDone, &total))
+	must(t, f.s.FinishChatReplyWithUsage(context.Background(), f.turn.ReplyMessageID, ChatStateDone, &total, nil))
 }
 
 func (f *chatFix) sessionMark() *ChatSessionMark {
@@ -235,7 +235,7 @@ func TestChatLink_Answer(t *testing.T) {
 		_, err := s.VerifyChallenge(context.Background(), ChannelCLI, c.ID, VerifyInput{Result: "uncertain", Question: sp("why?")})
 		must(t, err)
 		f := newChatFix(t, s)
-		prev, err := s.PrepareAnswer(context.Background(), c.ID, "because")
+		prev, err := s.PrepareAnswerOption(context.Background(), c.ID, "because", "", false)
 		must(t, err)
 		_, _, err = s.ExecuteAnswer(context.Background(), AnswerRequest{ChallengeID: c.ID, ExpectedVersion: prev.Version, Answer: "because"}, f.mark(t, c.ID))
 		must(t, err)
@@ -260,7 +260,7 @@ func TestChatLink_BudgetThenWithdrawKeepsTheFirstLink(t *testing.T) {
 	f := newChatFix(t, s)
 	at := time.Date(2026, 11, 25, 1, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return at }
-	prev, err := s.PrepareBudget(context.Background(), id, d.agent, 80, nil)
+	prev, err := s.PrepareBudgetForTask(context.Background(), id, "", d.agent, 80, nil)
 	must(t, err)
 	_, err = s.ExecuteBudget(context.Background(), BudgetRequest{ChallengeID: id, ExpectedVersion: prev.Version, PlanVersion: prev.PlanVersion, ImplUSD: 80}, f.mark(t, id))
 	must(t, err)
@@ -429,7 +429,7 @@ func TestChatSpecCost_IsNotCountedInBudgetsOrCycles(t *testing.T) {
 		det, err := s.GetChallenge(ctx, id)
 		must(t, err)
 		out.detail = det.Budget
-		p, err := s.PrepareBudget(ctx, id, d.agent, 50, nil)
+		p, err := s.PrepareBudgetForTask(ctx, id, "", d.agent, 50, nil)
 		must(t, err)
 		out.implLeft, out.reviewLeft = p.ImplRemainingUSD, p.ReviewRemainingUSD
 		must(t, s.db.Read(ctx, func(tx *sql.Tx) error {
@@ -443,7 +443,7 @@ func TestChatSpecCost_IsNotCountedInBudgetsOrCycles(t *testing.T) {
 
 	f := newChatFix(t, s)
 	// 紐づけだけを起こす（枠を変えない増額）。
-	prev, err := s.PrepareBudget(ctx, id, d.agent, 50, nil)
+	prev, err := s.PrepareBudgetForTask(ctx, id, "", d.agent, 50, nil)
 	must(t, err)
 	_, err = s.ExecuteBudget(ctx, BudgetRequest{ChallengeID: id, ExpectedVersion: prev.Version, PlanVersion: prev.PlanVersion, ImplUSD: 50}, f.mark(t, id))
 	must(t, err)

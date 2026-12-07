@@ -90,7 +90,7 @@ func TestIngest_CreatedChallenge_UnreadKindsRightAfterCreation(t *testing.T) {
 			if item == nil {
 				t.Fatalf("item = nil, want created")
 			}
-			ov, err := s.GetOverview(context.Background())
+			ov, err := s.GetOverviewFor(context.Background(), nil)
 			if err != nil {
 				t.Fatalf("GetOverview() error = %v", err)
 			}
@@ -262,7 +262,7 @@ func TestIngest_ObservationReplace_DoesNotChangeReadValues(t *testing.T) {
 	}
 	// 未読の更新（コメントが増えたこと）は、上書きが繰り返されても消えずに残る（QH10 の帰結）。
 	// コメントが増えたときは更新日時の変化も伴うが、upstream_updated は更新日時だけの変化のときだけ出す。
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}

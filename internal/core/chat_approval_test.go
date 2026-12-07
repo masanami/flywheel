@@ -24,7 +24,7 @@ type chatFix struct {
 // newChatFix は会話を 1 つ開き、オーナーの発言 1 つと、進行中の返事を作る（印の発言への返事が進行中の状態）。
 func newChatFix(t *testing.T, s *Store) *chatFix {
 	t.Helper()
-	turn, err := s.PostChatMessage(context.Background(), chatOwnerText, nil)
+	turn, err := s.PostChatMessageWithEngine(context.Background(), chatOwnerText, nil, nil, "claude")
 	if err != nil {
 		t.Fatalf("PostChatMessage: %v", err)
 	}
@@ -182,7 +182,7 @@ func TestChatApproval_MarkChecksRejectAndChangeNothing(t *testing.T) {
 			return f.mark(t, "")
 		}},
 		{"AC-115 返事が進行中でない", func(t *testing.T, f *chatFix) Attestation {
-			if err := f.s.FinishChatReplyWithTotal(context.Background(), f.turn.ReplyMessageID, ChatStateDone, nil); err != nil {
+			if err := f.s.FinishChatReplyWithUsage(context.Background(), f.turn.ReplyMessageID, ChatStateDone, nil, nil); err != nil {
 				t.Fatal(err)
 			}
 			return f.mark(t, "")
@@ -262,7 +262,7 @@ func TestChatApproval_ApproveThenRaiseBudgetUnderOneMessage(t *testing.T) {
 	if _, _, err := s.ExecuteApproval(context.Background(), ApprovalRequest{ChallengeID: pc.ID, ExpectedVersion: pprev.Version, Decision: ApprovalDecisionApproved}, f.mark(t, pc.ID)); err != nil {
 		t.Fatalf("approve error = %v", err)
 	}
-	bprev, err := s.PrepareBudget(context.Background(), id, d.agent, 80, nil)
+	bprev, err := s.PrepareBudgetForTask(context.Background(), id, "", d.agent, 80, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -428,7 +428,7 @@ func TestChatApproval_MarkCheckAppliesToWithdrawAndFollowups(t *testing.T) {
 	fixedActor(t, "alice")
 	c := createAndAdvance(t, s, StatusUnclassified)
 	f := newChatFix(t, s)
-	if err := s.FinishChatReplyWithTotal(context.Background(), f.turn.ReplyMessageID, ChatStateDone, nil); err != nil {
+	if err := s.FinishChatReplyWithUsage(context.Background(), f.turn.ReplyMessageID, ChatStateDone, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	prev, err := s.PrepareWithdraw(context.Background(), c.ID, "やめる")
@@ -475,7 +475,7 @@ func TestChatApproval_MarkCheckIsUnchangedWhileNoticesExist(t *testing.T) {
 				t.Fatalf("the notice (%v) must come after the owner's message (%+v, %v)", notices[0].At, chat, err)
 			}
 			if !inProgress {
-				if err := s.FinishChatReplyWithTotal(context.Background(), f.turn.ReplyMessageID, ChatStateDone, nil); err != nil {
+				if err := s.FinishChatReplyWithUsage(context.Background(), f.turn.ReplyMessageID, ChatStateDone, nil, nil); err != nil {
 					t.Fatal(err)
 				}
 			}

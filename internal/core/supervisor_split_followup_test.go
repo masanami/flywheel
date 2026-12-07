@@ -98,7 +98,7 @@ func (f *splitFixture) followups(t *testing.T) []splitItem {
 
 func (f *splitFixture) actions(t *testing.T) []SupervisorAction {
 	t.Helper()
-	as, err := f.s.ListSupervisorActionsByChallenge(context.Background(), f.cid)
+	as, err := listSupervisorActions(context.Background(), f.s, f.cid)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -155,7 +155,7 @@ func TestIngest_PreSchemaV3Binding_FirstObservation(t *testing.T) {
 		t.Errorf("ReadUpstreamUpdatedAt/UpstreamUpdatedAt = %q/%q, want both 2026-09-28T00:00:00Z (AC-156)", sb.ReadUpstreamUpdatedAt, sb.UpstreamUpdatedAt)
 	}
 
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}

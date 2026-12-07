@@ -276,7 +276,7 @@ func TestRunCycle_Y10_ReleaseClosesTheSourceAndVerifyStillRunsInTheSameCycle(t *
 		t.Fatalf("status = %s, want awaiting human", got)
 	}
 	// 同じ発言の回答（検証中へ戻る）と、委譲の PR の release の承認。
-	prev, err := f.s.PrepareAnswer(context.Background(), "C-1", "ANSWER")
+	prev, err := f.s.PrepareAnswerOption(context.Background(), "C-1", "ANSWER", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

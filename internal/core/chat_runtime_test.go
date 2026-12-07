@@ -12,11 +12,11 @@ func TestChatRuntimeSettingsAndUsageStayWithConversation(t *testing.T) {
 	s, _ := newWorkspaceStore(t)
 	ctx := context.Background()
 	settings := ChatSettings{Model: "sonnet", Effort: "high"}
-	turn, err := s.PostChatMessageWithSettings(ctx, "first", nil, &settings)
+	turn, err := s.PostChatMessageWithEngine(ctx, "first", nil, &settings, "claude")
 	if err != nil || turn.Settings != settings {
 		t.Fatalf("turn=%+v err=%v", turn, err)
 	}
-	if _, err := s.PostChatMessageWithSettings(ctx, "busy", nil, &ChatSettings{}); !errors.Is(err, ErrChatReplying) {
+	if _, err := s.PostChatMessageWithEngine(ctx, "busy", nil, &ChatSettings{}, "claude"); !errors.Is(err, ErrChatReplying) {
 		t.Fatalf("busy: %v", err)
 	}
 	usage := &ChatUsage{Model: "sonnet-real", Effort: "medium", InputTokens: 12000, ContextWindow: 100000, MeasuredAt: time.Now()}
@@ -30,7 +30,7 @@ func TestChatRuntimeSettingsAndUsageStayWithConversation(t *testing.T) {
 	if err != nil || chat.Session.Settings != settings || chat.Session.Usage == nil || chat.Session.Usage.InputTokens != usage.InputTokens || chat.Session.Usage.Effort != usage.Effort {
 		t.Fatalf("chat=%+v err=%v", chat, err)
 	}
-	next, err := s.PostChatMessage(ctx, "continue", nil)
+	next, err := s.PostChatMessageWithEngine(ctx, "continue", nil, nil, "claude")
 	if err != nil || next.EngineSession != turn.EngineSession || !next.Resume || next.Settings != settings {
 		t.Fatalf("next=%+v err=%v", next, err)
 	}
@@ -38,13 +38,13 @@ func TestChatRuntimeSettingsAndUsageStayWithConversation(t *testing.T) {
 	if err != nil || chat.Session.Usage != nil {
 		t.Fatalf("superseded usage: %+v, %v", chat, err)
 	}
-	if err := s.FinishChatReplyWithTotal(ctx, next.ReplyMessageID, ChatStateDone, nil); err != nil {
+	if err := s.FinishChatReplyWithUsage(ctx, next.ReplyMessageID, ChatStateDone, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.CloseChat(ctx); err != nil {
 		t.Fatal(err)
 	}
-	fresh, err := s.PostChatMessage(ctx, "new", nil)
+	fresh, err := s.PostChatMessageWithEngine(ctx, "new", nil, nil, "claude")
 	if err != nil || fresh.EngineSession == turn.EngineSession || fresh.Settings != (ChatSettings{}) {
 		t.Fatalf("fresh=%+v err=%v", fresh, err)
 	}

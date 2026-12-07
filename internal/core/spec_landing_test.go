@@ -279,7 +279,7 @@ func TestReplanJ2_EditedSpecBaseIsInTheNewList(t *testing.T) { // AC-25
 	if _, err := f.s.HoldChallenge(ctx0, ChannelCLI, id, HoldInput{Question: "直す"}); err != nil {
 		t.Fatal(err)
 	}
-	pre, err := f.s.PrepareAnswer(ctx0, id, "作り直す")
+	pre, err := f.s.PrepareAnswerOption(ctx0, id, "作り直す", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

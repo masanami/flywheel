@@ -69,7 +69,7 @@ func TestOverviewNeedsHumanChallengeSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ov, err := s.GetOverview(ctx)
+	ov, err := s.GetOverviewFor(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

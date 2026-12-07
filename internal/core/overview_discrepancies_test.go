@@ -51,7 +51,7 @@ func TestGetOverview_Discrepancies_UpstreamClosed(t *testing.T) {
 	s := newStoreForTest(t)
 	ch := bindDiscrepancyFixture(t, s, "closed", "o/r#1", upstreamStateClosed, policyStateInPolicy)
 
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}
@@ -68,7 +68,7 @@ func TestGetOverview_Discrepancies_UpstreamMissing(t *testing.T) {
 	s := newStoreForTest(t)
 	ch := bindDiscrepancyFixture(t, s, "missing", "o/r#1", upstreamStateMissing, policyStateInPolicy)
 
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}
@@ -85,7 +85,7 @@ func TestGetOverview_Discrepancies_OutOfPolicy(t *testing.T) {
 	s := newStoreForTest(t)
 	ch := bindDiscrepancyFixture(t, s, "oop", "o/r#1", upstreamStateOpen, policyStateOutOfPolicy)
 
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}
@@ -102,7 +102,7 @@ func TestGetOverview_Discrepancies_ClosedAndOutOfPolicyIncludesBothKinds(t *test
 	s := newStoreForTest(t)
 	ch := bindDiscrepancyFixture(t, s, "both", "o/r#1", upstreamStateClosed, policyStateOutOfPolicy)
 
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}
@@ -121,7 +121,7 @@ func TestGetOverview_Discrepancies_DisappearsWhenChallengeCompletes(t *testing.T
 	cid := mustParseChallengeID(t, ch.ID)
 	setChallengeStatus(t, s, cid, StatusDone)
 
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}
@@ -137,7 +137,7 @@ func TestGetOverview_Discrepancies_ChallengeWithoutBindingIsNeverACandidate(t *t
 	s := newStoreForTest(t)
 	mustCreateChallenge(t, s, "no binding")
 
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}
@@ -151,7 +151,7 @@ func TestGetOverview_Discrepancies_ChallengeWithoutBindingIsNeverACandidate(t *t
 func TestGetOverview_Discrepancies_EmptyWorkspaceReturnsEmptySlice(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}
@@ -175,7 +175,7 @@ func TestGetOverview_Discrepancies_OrderedByChallengeIDAscending(t *testing.T) {
 		}
 	}
 
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}

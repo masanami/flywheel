@@ -291,10 +291,11 @@ func assertE2ESeed(t *testing.T, dir string) {
 		t.Fatal(err)
 	}
 	for _, c := range cards {
-		card, err := st.DeriveCard(ctx, c, ov, time.Now())
+		runs, err := st.LoadCardRuns(ctx, c)
 		if err != nil {
 			t.Fatal(err)
 		}
+		card := runs.Derive(c, ov, time.Now())
 		if c.ID == "C-11" {
 			if !reflect.DeepEqual(card.SlotIDs, []string{"SL-1"}) || !reflect.DeepEqual(card.NextHumanActions, []core.CardAction{core.CardActionClearSlot}) {
 				t.Errorf("C-11 slot ids = %v, actions = %v", card.SlotIDs, card.NextHumanActions)

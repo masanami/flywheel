@@ -55,18 +55,14 @@ func TestInsertTaskAdditionAndHold_AreReadableThroughCore(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = s.Close() }()
-	list, err := s.ListTaskAdditions(t.Context(), "C-1")
-	if err != nil || len(list) != 1 {
-		t.Fatalf("ListTaskAdditions = %+v, err %v", list, err)
+	d, err := s.GetChallenge(t.Context(), "C-1")
+	if err != nil || len(d.Additions) != 1 {
+		t.Fatalf("additions of the detail = %+v, err %v", d, err)
 	}
-	ta := list[0]
+	ta := d.Additions[0]
 	if ta.ID != "TA-1" || ta.State != core.TaskAdditionAwaitingOwner || ta.Origin != core.TaskAdditionOriginExpand ||
 		ta.TotalAfterUSD == nil || *ta.TotalAfterUSD != 41 || ta.LimitUSD == nil || *ta.LimitUSD != 30 || ta.HoldID == nil || *ta.HoldID != holdID {
 		t.Errorf("addition = %+v, want awaiting_owner expand, total 41, limit 30, hold %d", ta, holdID)
-	}
-	d, err := s.GetChallenge(t.Context(), "C-1")
-	if err != nil {
-		t.Fatal(err)
 	}
 	if len(d.Holds) != 1 || len(d.Holds[0].Options) != 2 || !d.Holds[0].OptionRequired || d.Holds[0].Options[0].ID != "add" {
 		t.Errorf("holds = %+v, want the one option-bearing hold", d.Holds)

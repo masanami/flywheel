@@ -31,7 +31,7 @@ func setOpState(t *testing.T, s *Store, opID int64, state OperationState) {
 
 func approvedOpOf(t *testing.T, s *Store, opID int64) IrreversibleOperation {
 	t.Helper()
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}
@@ -176,7 +176,7 @@ func TestOperationView_CancelledPendingReleaseShowsLastResultInNeedsHuman(t *tes
 	s, _, opID := releaseFixtureForTest(t)
 	attempt(t, s, opID, 10, ExecutionResultHeadChanged, "a1b2c3")
 	setOpState(t, s, opID, OperationStatePending)
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}
@@ -195,7 +195,7 @@ func TestOverview_Discrepancies_MergedUnapproved(t *testing.T) {
 	s, cid, opID := releaseFixtureForTest(t)
 	attempt(t, s, opID, 10, ExecutionResultMergedUnapproved, "a1b2c3")
 	setOpState(t, s, opID, OperationStatePending)
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}
@@ -212,7 +212,7 @@ func TestOverview_Discrepancies_MergedUnapprovedBoundaries(t *testing.T) {
 	up := bindDiscrepancyFixture(t, s, "closed", "o/r#1", upstreamStateClosed, policyStateInPolicy)
 	attempt(t, s, opID, 10, ExecutionResultMergedUnapproved, "a1b2c3")
 	attempt(t, s, opID, 20, ExecutionResultChecksFailed, "a1b2c3") // 直前の試行が違う
-	ov, _ := s.GetOverview(context.Background())
+	ov, _ := s.GetOverviewFor(context.Background(), nil)
 	if d := findDiscrepancy(ov.Discrepancies, formatChallengeID(cid)); d != nil {
 		t.Errorf("discrepancy = %+v, want none when the latest attempt is not merged_unapproved", d)
 	}
@@ -224,7 +224,7 @@ func TestOverview_Discrepancies_MergedUnapprovedBoundaries(t *testing.T) {
 	s2, cid2, op2 := releaseFixtureForTest(t)
 	attempt(t, s2, op2, 10, ExecutionResultMergedUnapproved, "a1b2c3")
 	setOpState(t, s2, op2, OperationStateRejected)
-	ov2, _ := s2.GetOverview(context.Background())
+	ov2, _ := s2.GetOverviewFor(context.Background(), nil)
 	if d := findDiscrepancy(ov2.Discrepancies, formatChallengeID(cid2)); d != nil {
 		t.Errorf("rejected release discrepancy = %+v, want none", d)
 	}
@@ -239,7 +239,7 @@ func TestOverview_Discrepancies_MergedUnapprovedJoinsUpstreamElement(t *testing.
 	cid := mustParseChallengeID(t, ch.ID)
 	opID := coretest.InsertReleaseOperation(t, s.workspace, int(cid), "https://github.com/o/r/pull/1", string(OperationStatePending))
 	attempt(t, s, opID, 10, ExecutionResultMergedUnapproved, "a1b2c3")
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}

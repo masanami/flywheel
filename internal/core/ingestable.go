@@ -157,13 +157,3 @@ func arrangeIngestable(cands []IngestCandidate, bindings map[string]string) []In
 	}
 	return items
 }
-
-// ListIngestable は ReadIngestableState と ResolveIngestable を続けて行う（CLI 用。ストアの借りを
-// 持ったまま上流を読まないよう、読みは先に終わる）。
-func (s *Store) ListIngestable(ctx context.Context, sources []SourceEntry, upstream UpstreamIssueSource) (*Ingestable, error) {
-	st, err := s.ReadIngestableState(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return ResolveIngestable(ctx, st, sources, upstream), nil
-}

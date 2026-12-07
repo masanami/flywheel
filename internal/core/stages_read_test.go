@@ -12,7 +12,7 @@ import (
 func TestDeriveCard_HeadlineAndContextFollowTheChallengeColumns(t *testing.T) {
 	t.Parallel()
 	s, c := newChallengeForStages(t)
-	card, err := s.DeriveCard(context.Background(), *c, &Overview{}, c.CreatedAt)
+	card, err := deriveCardViaRuns(context.Background(), s, *c, &Overview{}, c.CreatedAt)
 	if err != nil || card.Headline != nil || card.Context != nil {
 		t.Fatalf("unset: %+v %v", card, err)
 	}
@@ -20,7 +20,7 @@ func TestDeriveCard_HeadlineAndContextFollowTheChallengeColumns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	card, err = s.DeriveCard(context.Background(), *got, &Overview{}, got.UpdatedAt)
+	card, err = deriveCardViaRuns(context.Background(), s, *got, &Overview{}, got.UpdatedAt)
 	if err != nil || card.Headline == nil || *card.Headline != "一言" || card.Context == nil || *card.Context != "位置" {
 		t.Errorf("set: %+v %v", card, err)
 	}

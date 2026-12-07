@@ -246,7 +246,7 @@ func TestAC155_TaskAddQuestionWithoutOptionsCanBeAnsweredWithASentence(t *testin
 		t.Fatalf("hold = %+v reason %q, want an open task_add_question without options", h, reason)
 	}
 	const answer = "B 方針で足してください"
-	prev, err := f.s.PrepareAnswer(context.Background(), f.id, answer)
+	prev, err := f.s.PrepareAnswerOption(context.Background(), f.id, answer, "", false)
 	if err != nil {
 		t.Fatalf("PrepareAnswer: %v", err)
 	}

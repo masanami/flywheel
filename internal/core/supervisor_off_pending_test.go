@@ -63,7 +63,7 @@ func TestSupervisorOff_PendingHoldIsAnOrdinaryOwnerQuestion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	card, err := f.s.DeriveCard(ctx, d.Challenge, ov, time.Now())
+	card, err := deriveCardViaRuns(ctx, f.s, d.Challenge, ov, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -109,7 +109,7 @@ func (f *ownerWaitFixture) holdFirst(t *testing.T) {
 // answerFirst は first の保留へ、回答の口（PrepareAnswer・ExecuteAnswer。flywheel answer が呼ぶもの）で回答する。
 func (f *ownerWaitFixture) answerFirst(t *testing.T) {
 	t.Helper()
-	p, err := f.s.PrepareAnswer(context.Background(), f.first, "ANSWER-MARKER")
+	p, err := f.s.PrepareAnswerOption(context.Background(), f.first, "ANSWER-MARKER", "", false)
 	if err != nil {
 		t.Fatalf("PrepareAnswer: %v", err)
 	}

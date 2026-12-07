@@ -1,5 +1,5 @@
 // このファイルは課題カードの「現在の状態」と「人間の次の操作」を導く公開 API
-// （DeriveCard）を持つ。値は読むたびに決定的に導き、保存しない。表示文は持たず、
+// （LoadCardRuns と Derive）を持つ。値は読むたびに決定的に導き、保存しない。表示文は持たず、
 // 閉集合のコードだけを返す（表示文は UI が持つ）。ストアへは書かず、中断した run の
 // 回収（ReapInterruptedRuns）も呼ばない。
 
@@ -67,7 +67,7 @@ type Card struct {
 	// Activity は課題の、いま実際に動いているかの集約（着手済みのタスクが無ければ nil）。進捗（State）とは別の軸。
 	Activity *TaskActivity
 	// Progress は課題の区分（進行中・停止・あなた待ち・順番待ち・不明）と、走っているタスクの今のステップ・止まった理由。
-	// 課題の一覧の API と詳細が返す（小文字の deriveCard 単体では nil。Derive・DeriveCard は入れる）。
+	// 課題の一覧の API と詳細が返す（小文字の deriveCard 単体では nil。Derive は入れる）。
 	Progress *Progress
 }
 
@@ -179,17 +179,6 @@ func (r *CardRuns) ApplyTaskActivities(tasks []Task, now time.Time) {
 			tasks[i].Activity = &a
 		}
 	}
-}
-
-// DeriveCard は challenge のカードを導く。st は status の結果（GetOverviewFor の結果に
-// ListWaitingExternal の結果を WaitingExternal へ入れたもの）、now は現在時刻。
-// 課題の run（終了済みを含む）だけをストアから読む。
-func (s *Store) DeriveCard(ctx context.Context, challenge Challenge, st *Overview, now time.Time) (*Card, error) {
-	r, err := s.LoadCardRuns(ctx, challenge)
-	if err != nil {
-		return nil, err
-	}
-	return r.Derive(challenge, st, now), nil
 }
 
 func deriveCard(c Challenge, st *Overview, runs []*runRow, ownSlots []string, now time.Time, stale time.Duration) *Card {
