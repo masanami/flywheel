@@ -143,7 +143,7 @@ type BeginCycleInput struct {
 	// サイクルのロックを取らない」）。
 	Exclusive bool
 	// Side は周が受け持つ側。周の記録に残し、その側の排他（cycle_plan・cycle_exec）を取る。空なら側を分けず、
-	// 排他 cycle を取る（どの側の排他があっても始めない）。空でない値は Exclusive が必要。
+	// 排他 cycle を取る（どの側の排他があっても始めない）。Exclusive が false の周（個別の操作）は、側を記録するだけで排他を取らない。
 	Side CycleSide
 }
 
@@ -165,7 +165,7 @@ type BeginCycleInput struct {
 // 同じ課題に対する二重の起動はストアの一意制約〈run の部分一意索引〉で
 // 防ぐ、という既存の規則をそのまま使う）。
 func (s *Store) BeginCycle(ctx context.Context, in BeginCycleInput) (*Cycle, error) {
-	if in.Trigger == "" || in.BudgetUSD <= 0 || !in.Side.validOrNone() || (in.Side != CycleSideNone && !in.Exclusive) {
+	if in.Trigger == "" || in.BudgetUSD <= 0 || !in.Side.validOrNone() {
 		return nil, ErrValidation
 	}
 

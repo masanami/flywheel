@@ -47,6 +47,15 @@ func (st CycleWorkStages) sum() int {
 	return st.Release + st.Settle + st.Classify + st.Plan + st.Run + st.Verify + st.Supervise + st.Learn + st.Improve + st.Cleanup
 }
 
+// CountCycleWorkForSide は CountCycleWork のうち、側 side の周の段が進めるものだけを数える（空なら CountCycleWork と同じ）。
+// 終わっていない仕様の下書きの実行は計画の側、ほかの実行と、止まった実行の片付けは実行の側に数える。
+func (s *Store) CountCycleWorkForSide(ctx context.Context, agent *AgentDeclaration, conn *ConnectorsDeclaration, side CycleSide) (*CycleWork, error) {
+	if !side.validOrNone() {
+		return nil, ErrValidation
+	}
+	return s.CountCycleWork(withCycleSide(ctx, side), agent, conn)
+}
+
 // CountCycleWork はサイクルを回すと進むものを数える（読み取りだけ。ストアを書かない）。
 // agent が nil（agent.json が無い）なら全段 0。conn が nil（connectors.json が無い）なら、反映・計画・委譲・
 // 完了の検証の段は飛ぶので 0。
@@ -66,8 +75,9 @@ func (s *Store) CountCycleWork(ctx context.Context, agent *AgentDeclaration, con
 		sources = nil
 	}
 	var runTargets []int64
-	var contractRuns, blockedRuns, specDrafts, flowHolds int
+	var contractRuns, blockedRuns, specDrafts, flowHolds, expand int
 	var ingestCheck bool
+	side := cycleSideOf(ctx)
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
 		ids, _, err := selectJ1AutoTargets(ctx, tx)
 		if err != nil {
@@ -128,12 +138,10 @@ func (s *Store) CountCycleWork(ctx context.Context, agent *AgentDeclaration, con
 			return err
 		}
 		st.Plan = len(plan)
-		// 計画の後に足す処理（足す依頼を作る・判断点を「足す」の形で呼ぶ）も、計画の段が進める。
-		expand, err := countExpandWork(ctx, tx, agent)
-		if err != nil {
+		// 計画の後に足す処理（足す依頼を作る・判断点を「足す」の形で呼ぶ）。実行の側の周では委譲の段、側を分けない周では計画の段が進める。
+		if expand, err = countExpandWork(ctx, tx, agent); err != nil {
 			return err
 		}
-		st.Plan += expand
 		verify, _, err := selectJ5AutoTargets(ctx, tx)
 		if err != nil {
 			return err
@@ -166,14 +174,14 @@ func (s *Store) CountCycleWork(ctx context.Context, agent *AgentDeclaration, con
 			return err
 		}
 		if cycleScopeRestricted(ctx) {
-			return tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM contract_run WHERE ended_at IS NULL AND NOT `+deferredSpecEndWhere+` AND (state = 'running' OR (state = 'waiting' AND requested_kind = 'observe') OR (1=1`+cycleScopeWhere(ctx, "challenge_id")+`))`).Scan(&contractRuns)
+			return tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM contract_run WHERE ended_at IS NULL AND NOT `+deferredSpecEndWhere+` AND (state = 'running' OR (state = 'waiting' AND requested_kind = 'observe') OR (1=1`+cycleScopeWhere(ctx, "challenge_id")+`))`+runSideCond(ctx, `(kind = 'spec')`)).Scan(&contractRuns)
 		}
-		return tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM contract_run WHERE ended_at IS NULL AND NOT `+deferredSpecEndWhere).Scan(&contractRuns)
+		return tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM contract_run WHERE ended_at IS NULL AND NOT `+deferredSpecEndWhere+runSideCond(ctx, `(kind = 'spec')`)).Scan(&contractRuns)
 	})
 	if err = classifyReadWriteErr(err); err != nil {
 		return nil, err
 	}
-	if conn != nil {
+	if conn != nil && side != CycleSidePlan {
 		releases, err := s.ListExecutableReleases(ctx)
 		if err != nil {
 			return nil, err
@@ -188,7 +196,17 @@ func (s *Store) CountCycleWork(ctx context.Context, agent *AgentDeclaration, con
 		if err != nil {
 			return nil, err
 		}
-		st.Run = n + contractRuns + blockedRuns + len(reflects) + specDrafts + flowHolds
+		st.Run = n + contractRuns + blockedRuns + len(reflects) + flowHolds
+	}
+	switch side {
+	case CycleSidePlan:
+		st = CycleWorkStages{Classify: st.Classify, Plan: st.Plan + specDrafts + contractRuns, Supervise: st.Supervise}
+	case CycleSideExec:
+		st.Classify, st.Plan, ingestCheck = 0, 0, false
+		st.Run += expand
+	default:
+		st.Plan += expand
+		st.Run += specDrafts
 	}
 	return &CycleWork{Total: st.sum(), Stages: st, IngestCheck: ingestCheck}, nil
 }

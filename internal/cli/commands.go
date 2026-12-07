@@ -574,7 +574,7 @@ func defaultCommands() []Command {
 			// 取らない。`--trigger` の省略は manual（runCycle）。
 			Path:          []string{"cycle"},
 			RequiresStore: true,
-			Flags:         []flagDef{{Name: "trigger", HasValue: true}, {Name: "detach", HasValue: false}},
+			Flags:         []flagDef{{Name: "trigger", HasValue: true}, {Name: "detach", HasValue: false}, {Name: "side", HasValue: true}},
 			Run:           runCycle,
 		},
 		{

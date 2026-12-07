@@ -30,6 +30,14 @@ import {
 const P = "/api/v1/workspaces/alpha";
 const AGENT_PATH = "/w/alpha";
 
+// POST …/cycle の応答。reason が無ければ、どちらの側にも進むものが無い形。
+function cycleStarted(reason?: string) {
+  if (!reason)
+    return { cycle: { reason: "no_work", started: false }, sides: [] };
+  const cycle = { reason, side: "plan", started: reason === "started" };
+  return { cycle, sides: [{ cycle, side: "plan" }] };
+}
+
 const ch = (id: string, status: string, title = `題名 ${id}`) => ({
   context: null,
   created_at: "2026-11-01T00:00:00Z",
@@ -118,7 +126,7 @@ function setup(s: Setup = {}) {
       last_started_at: null,
       state: s.cycle ?? "idle",
     },
-    [`POST ${P}/cycle`]: s.post ?? { started: true },
+    [`POST ${P}/cycle`]: s.post ?? cycleStarted("started"),
   };
   if (s.ingestPost !== undefined) bodies[`POST ${P}/ingest`] = s.ingestPost;
   const ing = s.ingestable ?? { error: null, items: [] };
@@ -380,14 +388,14 @@ describe("サイクルを回すと進むもの", () => {
     ).toBeInTheDocument();
   });
   it("AC-173 #805: 応答の started が真のとき、「サイクルを始めました。」が出る", async () => {
-    await openOther({ stages: { plan: 1 }, post: { started: true } });
+    await openOther({ stages: { plan: 1 }, post: cycleStarted("started") });
     await clickStart();
     expect(
       await screen.findByText("サイクルを始めました。"),
     ).toBeInTheDocument();
   });
   it("AC-174 #805: 応答の started が偽のとき、「進められるものが無かったので、始めませんでした。」が出る", async () => {
-    await openOther({ stages: { plan: 1 }, post: { started: false } });
+    await openOther({ stages: { plan: 1 }, post: cycleStarted() });
     await clickStart();
     expect(
       await screen.findByText(
@@ -395,13 +403,11 @@ describe("サイクルを回すと進むもの", () => {
       ),
     ).toBeInTheDocument();
   });
-  it("AC-175 #805: コード locked で失敗したとき、ほかのサイクルが走っていて始められなかった旨が出る", async () => {
-    const locked: FakeResponder = () =>
-      new Response(
-        JSON.stringify({ error: { code: "locked", message: "locked" } }),
-        { status: 409 },
-      );
-    await openOther({ stages: { plan: 1 }, post: locked });
+  it("AC-175 #805: 走っている側だけのとき（already_running）、ほかのサイクルが走っていて始められなかった旨が出る", async () => {
+    await openOther({
+      stages: { plan: 1 },
+      post: cycleStarted("already_running"),
+    });
     await clickStart();
     expect(
       await screen.findByText(/ほかのサイクルが走っている/),

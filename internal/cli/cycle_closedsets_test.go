@@ -127,7 +127,7 @@ func TestCycle_NotStartedReasonsAreTheClosedSetInBothDirections(t *testing.T) {
 	}
 	observe := func(doc map[string]any) {
 		assertCycleContract(t, loadJSONContract(t), doc)
-		for _, p := range doc["phases"].([]any) {
+		for _, p := range allPhases(t, doc) {
 			ns, _ := p.(map[string]any)["not_started"].([]any)
 			for _, n := range ns {
 				observed[n.(map[string]any)["reason"].(string)] = true
@@ -356,12 +356,6 @@ func TestCycle_PhasesStartWithReleaseThenTheM3Phases(t *testing.T) {
 	ws := setupWorkspaceWithPosition(t)
 	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{j1RouteMine("P1")}, "")
 	createTitled(t, ws, "t") // 進められるものが無いと周は始まらない
-	var got []string
-	for _, p := range cycleDoc(t, ws)["phases"].([]any) {
-		got = append(got, p.(map[string]any)["phase"].(string))
-	}
-	want := []string{"release", "settle", "ingest", "classify", "plan", "run", "verify", "supervise", "learn", "improve", "backup"}
-	if !equalStringSlices(got, want) {
-		t.Errorf("phases = %v, want %v", got, want)
-	}
+	seedExecWork(t, ws)
+	assertSidePhases(t, cycleDoc(t, ws))
 }

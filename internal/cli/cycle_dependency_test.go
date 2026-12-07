@@ -163,6 +163,7 @@ func TestCycle_J2DependsOnStopsTheDelegationAfterPlanApproval(t *testing.T) {
 	runJSON(t, ws, "approve", id, "--relayed", "--session", "s", "--quote", "q")
 	// 依存が終わっていない課題は進むものに数えない。周を始めさせるために、進められる課題を 1 件置く。
 	createTitled(t, ws, "other")
+	seedExecWork(t, ws)
 	doc = cycleDoc(t, ws)
 	ns := phaseNotStarted(t, cyclePhase(t, doc, "run"))
 	if len(ns) < 1 {

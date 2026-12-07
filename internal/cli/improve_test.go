@@ -188,6 +188,7 @@ func TestCycle_ImprovePhaseIsLast_CallsJ8OnlyAtThreshold(t *testing.T) {
 	j8.ArgvLogPath = argvLog
 	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{j1RouteMine("P1"), j8}, "")
 
+	seedExecWork(t, ws)
 	doc := cycleDoc(t, ws)
 	phases := doc["phases"].([]any)
 	// M5 S1 で最後の段は backup になり、improve はその直前になる。
@@ -204,7 +205,8 @@ func TestCycle_ImprovePhaseIsLast_CallsJ8OnlyAtThreshold(t *testing.T) {
 	assertCycleContract(t, loadJSONContract(t), doc)
 
 	// 2 件目の発生でしきい値に達すると、次の周の improve の段は J8 を 1 回呼ぶ。
-	occ = append(occ, addJ8OccurrencesFor(t, ws, challengeIDToInternalID(t, "C-1"), 2, 1)...)
+	addJ8OccurrencesFor(t, ws, challengeIDToInternalID(t, "C-1"), 2, 1)
+	occ = append(occ, "O-3") // O-2 は seedExecWork の止まった実行を閉じたときの失敗の発生
 	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{j1RouteMine("P1"), j8Route("T", occ...)}, "")
 	doc = cycleDoc(t, ws)
 	phases = doc["phases"].([]any)
@@ -226,7 +228,7 @@ func TestCycle_FiledImprovementChallengeIsClassifiedNextCycle_AndUsesPlanAndComp
 	occ := addJ8Occurrences(t, ws, 1)
 	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{j1RouteMine("P1"), j8Route("T", occ...)}, "")
 
-	doc1 := cycleDoc(t, ws)
+	doc1 := cycleDoc(t, ws, "--side", "exec") // 起票するのは実行の側
 	imp := cyclePhase(t, doc1, "improve")
 	items := phaseItems(t, imp)
 	if len(items) != 1 {
@@ -239,11 +241,6 @@ func TestCycle_FiledImprovementChallengeIsClassifiedNextCycle_AndUsesPlanAndComp
 	id := created[0].(string)
 	if got := statusOfChallenge(t, ws, id); got != "unclassified" {
 		t.Fatalf("status after the cycle that filed it = %q, want unclassified", got)
-	}
-	for _, it := range phaseItems(t, cyclePhase(t, doc1, "classify")) {
-		if it["challenge_id"] == id {
-			t.Fatalf("%s was classified in the cycle that filed it", id)
-		}
 	}
 
 	// 2 周目: 分類の段（J1）の対象に入る。
@@ -290,7 +287,8 @@ func TestImprove_FailureLimit_StopsOnlyTheCyclePhase(t *testing.T) {
 	if doc := cycleDocAllowNotStarted(t, ws); doc["started"] != false || doc["not_started_reason"] != "nothing_to_advance" {
 		t.Fatalf("cycle at the failure limit with nothing else to advance = %v, want not started", doc)
 	}
-	createTitled(t, ws, "t") // 周を始めさせる（J1 の対象）。improve の段が上限を理由つきで示す。
+	createTitled(t, ws, "t") // 周を始めさせる（J1 の対象）。
+	seedExecWork(t, ws)      // 実行の側も始め、improve の段が上限を理由つきで示す。
 	doc := cycleDoc(t, ws)
 	imp := cyclePhase(t, doc, "improve")
 	ns := phaseNotStarted(t, imp)

@@ -390,7 +390,9 @@ type Cycle struct {
 	ID        string  `json:"id"`
 	Result    string  `json:"result"`
 	// Rounds は通した回りの数。
-	Rounds    int     `json:"rounds"`
+	Rounds int `json:"rounds"`
+	// Side は周が受け持った側（plan・exec）。
+	Side      string  `json:"side,omitempty"`
 	SpentUSD  float64 `json:"spent_usd"`
 	StartedAt string  `json:"started_at"`
 	Trigger   string  `json:"trigger"`
@@ -406,7 +408,16 @@ type CycleResponse struct {
 	NotStartedReason   *string     `json:"not_started_reason"`
 	Phases             []any       `json:"phases"`
 	RateLimited        bool        `json:"rate_limited"`
-	Started            bool        `json:"started"`
+	// Sides は、側を指定せず切り離さない `cycle` だけが出す、走らせた側ごとの周と段。
+	Sides   *[]CycleSideRun `json:"sides,omitempty"`
+	Started bool            `json:"started"`
+}
+
+// CycleSideRun は CycleResponse の側ごとの要素。
+type CycleSideRun struct {
+	Cycle  *Cycle `json:"cycle"`
+	Phases []any  `json:"phases"`
+	Side   string `json:"side"`
 }
 
 // FromCycleNotStarted は、周を始めなかった（サイクルを回すと進むものが無い）ときの CycleResponse。
@@ -440,6 +451,7 @@ func FromCycleRunResult(res *core.CycleRunResult) CycleResponse {
 			ID:        c.ID,
 			Result:    string(c.Result),
 			Rounds:    c.Rounds,
+			Side:      string(c.Side),
 			SpentUSD:  c.SpentUSD,
 			StartedAt: FormatTimestamp(c.StartedAt),
 			Trigger:   c.Trigger,
@@ -511,10 +523,17 @@ type BudgetResponse struct {
 	ReviewUSD   *float64 `json:"review_usd"`
 }
 
-// CycleStarted は `POST /api/v1/workspaces/{name}/cycle` の成功の形。
-// started が false のときは、サイクルを回すと進むものが無く、周を始めなかった。
+// CycleStarted は、側を指定しないサイクルの切り離した開始（`POST /api/v1/workspaces/{name}/cycle` と `cycle --detach`）の成功の形。
+// sides は進むものがある側と走っている側の要素。cycle は sides の実行の側の値（無ければ計画の側の値。どちらも無ければ no_work）。
 type CycleStarted struct {
-	Started bool `json:"started"`
+	Cycle CycleStart       `json:"cycle"`
+	Sides []CycleSideStart `json:"sides"`
+}
+
+// CycleSideStart は CycleStarted の側ごとの要素。
+type CycleSideStart struct {
+	Cycle CycleStart `json:"cycle"`
+	Side  string     `json:"side"`
 }
 
 // CycleStart は、操作（承認・回答など）が成立した後にサイクルを始めたかの結果（操作の出力のキー `cycle`）。
@@ -523,7 +542,9 @@ type CycleStart struct {
 	Reason string `json:"reason"`
 	// ReleaseOnly は、サイクルは始めずに承認した課題の承認済みの release だけを流そうとしたときだけ出す（承認の後・auto_cycle が偽のとき）。
 	ReleaseOnly *ReleaseOnlyStart `json:"release_only,omitempty"`
-	Started     bool              `json:"started"`
+	// Side は始めようとした側（plan・exec）。操作した課題がどちらの側にも居ないときは出さない。
+	Side    string `json:"side,omitempty"`
+	Started bool   `json:"started"`
 }
 
 // ReleaseOnlyStart は、承認の後に release だけを流す処理（`op exec --challenge`）を起動したかの結果。
