@@ -380,17 +380,17 @@ func TestCodexTicketE2EFailureReturnsToFixBeforePublishing(t *testing.T) {
 	}
 }
 
-func TestCodexTicketStandardReviewKeepsThreeFixLimitAndResiduals(t *testing.T) {
+func TestCodexTicketStandardReviewKeepsOneFixLimitAndResiduals(t *testing.T) {
 	c := newCodexTicketFixture(t)
 	c.analyze("no")
-	for i := 0; i < 4; i++ {
+	for i := 0; i < 2; i++ {
 		c.respond(3+i*3, ticketReview("findings", priorFinding))
 		c.respond(4+i*3, ticketVerifiedReview("findings", verifiedFinding))
-		if i < 3 {
+		if i < 1 {
 			c.respond(5+i*3, ticketFixPass())
 		}
 	}
-	c.respond(14, ticketCommitPass())
+	c.respond(8, ticketCommitPass())
 	id := c.start("ticket")
 	c.waitReview(id)
 	steps := c.f.lightEvents(id).started
@@ -400,7 +400,7 @@ func TestCodexTicketStandardReviewKeepsThreeFixLimitAndResiduals(t *testing.T) {
 			fixes++
 		}
 	}
-	if fixes != 3 {
+	if fixes != 1 {
 		t.Errorf("fix limit changed: %d, steps %v", fixes, steps)
 	}
 	body, err := os.ReadFile(filepath.Join(c.f.ghDir, "body.1.md"))
@@ -483,7 +483,7 @@ func TestCodexTicketRetainsConfirmedFindingsWithEmptyResiduals(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			c := newCodexTicketFixture(t)
 			c.analyze("no")
-			for i := range 4 {
+			for i := range 2 { // limits.self_review is 1: one repair, then the exhausted round
 				c.respond(3+i*3, ticketReview("findings", verifiedFinding))
 				r := ticketVerifiedReview("findings", verifiedFinding)
 				r["residual_findings"] = []map[string]string{}
@@ -491,11 +491,11 @@ func TestCodexTicketRetainsConfirmedFindingsWithEmptyResiduals(t *testing.T) {
 				if name == "ticket-codex-claude-review" {
 					c.f.respond(i+1, claudeStructured(r, 0.5))
 				}
-				if i < 3 {
+				if i < 1 {
 					c.respond(5+i*3, ticketFixPass())
 				}
 			}
-			c.respond(14, ticketCommitPass())
+			c.respond(8, ticketCommitPass())
 			id := c.start(name)
 			c.waitReview(id)
 			body := c.f.prBody()
@@ -513,7 +513,7 @@ func TestCodexTicketCarriesPriorRoundResidualAndUnverified(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			c := newCodexTicketFixture(t)
 			c.analyze("no")
-			for i := range 4 {
+			for i := range 2 { // limits.self_review is 1: one repair, then the exhausted round
 				c.respond(3+i*3, ticketReview("findings", verifiedFinding))
 				r := ticketVerifiedReview("findings", verifiedFinding)
 				recordPrior := func() {
@@ -530,11 +530,11 @@ func TestCodexTicketCarriesPriorRoundResidualAndUnverified(t *testing.T) {
 					}
 					c.f.respond(i+1, claudeStructured(r, 0.5))
 				}
-				if i < 3 {
+				if i < 1 {
 					c.respond(5+i*3, ticketFixPass())
 				}
 			}
-			c.respond(14, ticketCommitPass())
+			c.respond(8, ticketCommitPass())
 			id := c.start(name)
 			c.waitReview(id)
 			for _, item := range []string{oldResidual, oldUnverified} {
@@ -574,7 +574,9 @@ func TestCodexTicketPriorConfirmedFindingCannotBeClearedByOmission(t *testing.T)
 		t.Run(name, func(t *testing.T) {
 			c := newCodexTicketFixture(t)
 			c.analyze("no")
-			for i := range 4 {
+			// limits.self_review is 1: one repair, then a second review whose
+			// clean result omits the confirmed issue.
+			for i := range 2 {
 				c.respond(3+i*3, ticketReview("clean", ""))
 				r := ticketVerifiedReview("clean", "")
 				if i == 0 {
@@ -585,22 +587,28 @@ func TestCodexTicketPriorConfirmedFindingCannotBeClearedByOmission(t *testing.T)
 					// The peer omits even the current verifier's finding.
 					c.f.respond(i+1, claudeStructured(ticketVerifiedReview("clean", ""), 0.5))
 				}
-				if i < 3 {
+				if i < 1 {
 					c.respond(5+i*3, ticketFixPass())
 				}
 			}
-			c.respond(14, ticketCommitPass())
+			c.respond(8, ticketCommitPass())
 			id := c.start(name)
 			c.waitReview(id)
-			steps := c.f.lightEvents(id).started
+			l := c.f.lightEvents(id)
 			fixes := 0
-			for _, s := range steps {
+			for _, s := range l.started {
 				if s == "self-review-fix" {
 					fixes++
 				}
 			}
-			if fixes != 3 || !strings.Contains(c.f.prBody(), verifiedFinding) {
-				t.Fatalf("old confirmed issue was cleared or repair bound changed: %v", steps)
+			// The omitted issue keeps the last review at findings, so it reaches
+			// commit only because the repair bound is spent, not as clean.
+			last := "verify-review"
+			if name == "ticket-codex-claude-review" {
+				last = "peer-review"
+			}
+			if fixes != 1 || l.transitions[last] != "findings→commit" || !strings.Contains(c.f.prBody(), verifiedFinding) {
+				t.Fatalf("old confirmed issue was cleared or repair bound changed: %v", l.all)
 			}
 		})
 	}
@@ -649,17 +657,12 @@ func TestCodexTicketCarriesReviewEvidenceAcrossHumanDeviation(t *testing.T) {
 			c.respond(8, ticketFixPass()) // follow-decision -> fix
 			c.respond(9, ticketReview("clean", ""))
 			c.respond(10, ticketVerifiedReview("clean", ""))
-			c.respond(11, ticketFixPass())
-			c.respond(12, ticketReview("clean", ""))
-			c.respond(13, ticketVerifiedReview("clean", ""))
-			c.respond(14, ticketFixPass())
-			c.respond(15, ticketReview("clean", ""))
-			c.respond(16, ticketVerifiedReview("clean", ""))
-			c.respond(17, ticketCommitPass())
+			// The carried evidence keeps the review at findings; the single
+			// repair allowed by limits.self_review was spent before the
+			// deviation, so the flow proceeds to commit.
+			c.respond(11, ticketCommitPass())
 			if name == "ticket-codex-claude-review" {
-				for i := 3; i <= 5; i++ {
-					c.f.respond(i, claudeStructured(ticketVerifiedReview("clean", ""), 0.5))
-				}
+				c.f.respond(3, claudeStructured(ticketVerifiedReview("clean", ""), 0.5))
 			}
 
 			id := c.start(name)
