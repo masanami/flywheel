@@ -188,7 +188,7 @@ S1 の UI は旧 board の画面を移植した 4 つのタブ（ボード・人
 
 | コード | ボタン | 端末のコマンド | 対話の案内 |
 |---|---|---|---|
-| `approve_plan` | 計画の承認・却下（却下は提案には出さない） | 却下のボタンを出さないとき（Issue から取り込んだ提案と、出どころが分からない間）だけ `flywheel reject <C-ID> --reason <理由>`。`flywheel approve` は出さない【M4H38。却下のボタンは 2026-12-07・#1574・PR #1631】 | 出す |
+| `approve_plan` | 計画の承認・却下（却下は、Issue から来た提案には出さない。改修の提案には出す） | 却下のボタンを出さないとき（Issue から取り込んだ提案と、出どころが分からない間）だけ `flywheel reject <C-ID> --reason <理由>`。`flywheel approve` は出さない【M4H38。却下のボタンは 2026-12-07・#1574・PR #1631。改修の提案への却下は #1649】 | 出す |
 | `approve_completion` | 完了確認の承認・差し戻し（#1542 から release を同時に承認する） | 本番反映を同時に承認する `flywheel approve <C-ID>`（`flywheel reject` は出さない。差し戻しは画面のボタン＝2026-12-07・#1574・PR #1631） | 出す |
 | `answer_question` | なし | `flywheel answer <C-ID> --answer <回答>`（S1 のまま） | 出す |
 | `approve_operation` | なし | `flywheel approve <OP-ID>` | 出す |

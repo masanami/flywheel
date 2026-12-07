@@ -2003,6 +2003,61 @@ it("#1574: 課題の詳細の頭の計画の承認にも「却下」があり、
   expect(q(again.root).queryByRole("button", { name: "却下" })).toBeNull();
 });
 
+it("#1649: 課題の詳細の頭の改修の提案には「却下」もあり、理由と版を送って却下できる。案内には flywheel reject を出さない", async () => {
+  const needs = (source: string) => ({
+    unreadable_workspaces: [],
+    workspaces: [
+      {
+        name: "alpha",
+        needs_human: {
+          ...emptyStatus.needs_human,
+          challenges: [
+            {
+              id: "C-1",
+              title: "請求の集計を直す",
+              status: "awaiting_plan_approval",
+              source,
+              proposal: true,
+            },
+          ],
+        },
+      },
+    ],
+  });
+  const extra = (source: string) => ({
+    "/api/v1/needs-human": needs(source),
+    [`${BASE}/challenges/C-1/approval`]: {
+      approval: { ...summary.approval, kind: "plan", version: 4 },
+    },
+    [`POST ${BASE}/challenges/C-1/reject`]: {
+      cycle: { reason: "started", started: true },
+      running_releases: [],
+      withdrawn_releases: [],
+    },
+  });
+  const detail = show({ actions: ["approve_plan"] });
+  const { root, requests } = await open(detail, {
+    extra: extra("improvement"),
+  });
+  fireEvent.click(q(root).getByTestId("detail-plan-panel-toggle"));
+  await q(root).findByRole("button", { name: "採用" });
+  expect(q(root).getByRole("button", { name: "見送り" })).toBeInTheDocument();
+  fireEvent.change(
+    await q(root).findByRole("textbox", { name: "却下の理由" }),
+    { target: { value: "もう要らない" } },
+  );
+  fireEvent.click(q(root).getByRole("button", { name: "却下" }));
+  expect(await screen.findByTestId("detail-plan-rejected")).toHaveTextContent(
+    "計画を却下しました。",
+  );
+  expect(
+    JSON.parse(requests.find((r) => r.method === "POST")?.body ?? ""),
+  ).toEqual({ version: 4, reason: "もう要らない" });
+  expect(q(root).getByLabelText("承認方法の案内").textContent).not.toContain(
+    "flywheel reject",
+  );
+});
+
 it("#1575: 課題の詳細の頭の提案には「採用」と「見送り」があり、理由と版を送って見送った旨が残る。提案でなければ「見送り」は出ない", async () => {
   const needs = (source: string) => ({
     unreadable_workspaces: [],

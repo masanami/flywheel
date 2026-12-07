@@ -20,6 +20,9 @@ export const DISPLAY_KINDS: readonly WaitingKind[] = [
   "slot",
 ];
 
+// 課題の出どころ（core の ChallengeSource）のうち、改修の提案。
+const IMPROVEMENT_SOURCE = "improvement";
+
 // 新画面の 4 区分。課題の詳細などで使う WaitingKind とは別にする。
 type WaitingCategory =
   | "completion"
@@ -36,6 +39,18 @@ export function categoryOf(row: {
 }): WaitingCategory {
   if (row.kind === "plan_approval" && row.proposal === true) return "proposal";
   return CATEGORY_OF[row.kind];
+}
+
+// 画面から却下を出すか。計画の承認は出す。提案は、出どころが改修の提案のときだけ出す（Issue から来た提案は「採用」「見送り」だけ）。
+// 出どころが分からない間は出さない。
+export function rejectableOf(row: {
+  kind: WaitingKind;
+  proposal?: boolean;
+  source?: string;
+}): boolean {
+  const category = categoryOf(row);
+  if (category === "plan") return true;
+  return category === "proposal" && row.source === IMPROVEMENT_SOURCE;
 }
 
 export const CATEGORY_OF: Record<WaitingKind, WaitingCategory> = {
