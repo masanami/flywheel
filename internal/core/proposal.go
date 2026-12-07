@@ -14,7 +14,8 @@ import (
 // defaultProposalLimit は agent.json の proposal_limit の既定（計画の承認待ちに同時に並べる提案の数）。
 const defaultProposalLimit = 5
 
-// activityActionPlanDirect は、提案の課題の計画を ID の指定で作ったことの作業ログ。after の plan_version の版は上限に数えない。
+// activityActionPlanDirect は、提案の課題の計画を、オーナーの直接の指示（ID の指定・手で本文を書いた計画）で作ったことの作業ログ。
+// after の plan_version の版は上限に数えず、「提案」とも出さない。AI が作り直した新しい版は、この記録を持たないので元どおり提案。
 const activityActionPlanDirect = "plan_direct"
 
 // IsProposalSource は、出どころ src の課題が提案になりうるか（Issue と改修の提案）を返す。
@@ -49,7 +50,25 @@ func loadProposalFacts(ctx context.Context, tx *sql.Tx, cid int64) (proposalFact
 	return f, nil
 }
 
-// countWaitingProposals は上限に数える提案（計画の承認待ちの提案。ID を指定して作った計画の版は除く）の数を返す。
+// recordPlanDirect は、課題 tc.id が提案なら、いま作った計画の版 version をオーナーの直接の指示の版として作業ログに残す。
+func recordPlanDirect(ctx context.Context, tc *transitionCtx, version int) error {
+	f, err := loadProposalFacts(ctx, tc.tx, tc.id)
+	if err != nil || !f.Proposal {
+		return err
+	}
+	return tc.rec.record("challenge", tc.id, activityActionPlanDirect, nil, map[string]any{"plan_version": version})
+}
+
+// latestPlanIsDirect は、課題 cid の最新の計画の版が、オーナーの直接の指示で作った版か（作業ログ plan_direct を持つか）を返す。
+func latestPlanIsDirect(ctx context.Context, tx *sql.Tx, cid int64) (bool, error) {
+	var direct bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM activity a WHERE a.entity = 'challenge' AND a.entity_id = ? AND a.action = ?
+		AND json_extract(a.after, '$.plan_version') = (SELECT MAX(p.version) FROM task_plan p WHERE p.challenge_id = ?))`,
+		cid, activityActionPlanDirect, cid).Scan(&direct)
+	return direct, err
+}
+
+// countWaitingProposals は上限に数える提案（計画の承認待ちの提案。オーナーの直接の指示で作った計画の版は除く）の数を返す。
 func countWaitingProposals(ctx context.Context, tx *sql.Tx) (int, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT c.id FROM challenge c WHERE c.status = ? AND NOT EXISTS(
 		SELECT 1 FROM activity a WHERE a.entity = 'challenge' AND a.entity_id = c.id AND a.action = ?
@@ -117,6 +136,7 @@ func proposalHeldBack(ctx context.Context, tx *sql.Tx, cid int64, agent *AgentDe
 }
 
 // loadProposalMarks は cs のうち、計画の承認待ちの提案の課題の ID の集合を返す（状況の応答の「提案か」）。
+// 最新の版がオーナーの直接の指示（手で書いた計画・ID の指定）で作られた課題は、依頼なので含めない。
 func loadProposalMarks(ctx context.Context, tx *sql.Tx, cs []Challenge) (map[string]bool, error) {
 	out := map[string]bool{}
 	for _, c := range cs {
@@ -128,7 +148,14 @@ func loadProposalMarks(ctx context.Context, tx *sql.Tx, cs []Challenge) (map[str
 		if err != nil {
 			return nil, err
 		}
-		if f.Proposal {
+		if !f.Proposal {
+			continue
+		}
+		direct, err := latestPlanIsDirect(ctx, tx, cid)
+		if err != nil {
+			return nil, err
+		}
+		if !direct {
 			out[c.ID] = true
 		}
 	}

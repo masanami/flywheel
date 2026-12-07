@@ -1841,14 +1841,8 @@ func (s *Store) applyJ2PlanOnce(ctx context.Context, runIDDisplay, challengeIDDi
 			return err
 		}
 		if direct {
-			f, err := loadProposalFacts(ctx, tc.tx, tc.id)
-			if err != nil {
+			if err := recordPlanDirect(ctx, tc, plan.Version); err != nil {
 				return err
-			}
-			if f.Proposal {
-				if err := tc.rec.record("challenge", tc.id, activityActionPlanDirect, nil, map[string]any{"plan_version": plan.Version}); err != nil {
-					return err
-				}
 			}
 		}
 		if repo != "" {

@@ -25,6 +25,14 @@ func (f *j2Fixture) planManually(t *testing.T, id string) {
 	}
 }
 
+// planByAI は、いま分類済の提案を AI が自動で計画する（計画の承認待ちの提案に数える版）。
+func (f *j2Fixture) planByAI(t *testing.T) {
+	t.Helper()
+	if _, err := f.run(t, succeededInvoker(j2OutputFor(true, nil)), nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (f *j2Fixture) autoTargets(t *testing.T) []string {
 	t.Helper()
 	var ids []int64
@@ -45,8 +53,8 @@ func TestSelectJ2AutoTargets_ProposalLimitReached_LeavesProposalsClassified(t *t
 	t.Parallel()
 	f := newJ2Fixture(t)
 	f.agent.ProposalLimit = 1
-	waiting := f.newIssueProposal(t, 1, "P1")
-	f.planManually(t, waiting)
+	f.newIssueProposal(t, 1, "P1")
+	f.planByAI(t)
 	f.newIssueProposal(t, 2, "P1")
 	manual := f.newClassified(t, "manual", "P2").ID
 
@@ -97,8 +105,8 @@ func TestPlanAutoJ2_ByID_IgnoresTheLimitAndIsNotCounted(t *testing.T) {
 	t.Parallel()
 	f := newJ2Fixture(t)
 	f.agent.ProposalLimit = 1
-	waiting := f.newIssueProposal(t, 1, "P1")
-	f.planManually(t, waiting)
+	f.newIssueProposal(t, 1, "P1")
+	f.planByAI(t)
 	direct := f.newIssueProposal(t, 2, "P1")
 
 	if _, err := f.run(t, succeededInvoker(j2OutputFor(true, nil)), &direct); err != nil {
@@ -119,8 +127,8 @@ func TestProposal_ChallengeCreatedFromChat_IsNotAProposalEvenWithAnIssue(t *test
 	t.Parallel()
 	f := newJ2Fixture(t)
 	f.agent.ProposalLimit = 1
-	waiting := f.newIssueProposal(t, 1, "P1")
-	f.planManually(t, waiting)
+	f.newIssueProposal(t, 1, "P1")
+	f.planByAI(t)
 	asked := f.newIssueProposal(t, 2, "P1")
 	chat := newChatFix(t, f.s)
 	cid, _ := parseChallengeID(asked)
@@ -143,8 +151,8 @@ func TestProposal_IssueIngestedFromChat_IsNotAProposal(t *testing.T) {
 	t.Parallel()
 	f := newJ2Fixture(t)
 	f.agent.ProposalLimit = 1
-	waiting := f.newIssueProposal(t, 1, "P1")
-	f.planManually(t, waiting)
+	f.newIssueProposal(t, 1, "P1")
+	f.planByAI(t)
 	chat := newChatFix(t, f.s)
 	src := excludeOthersSource("s", []string{"o/q"}, []string{"masanami"})
 	up := &fakeUpstream{issues: map[string][]UpstreamIssue{"o/q": {issueFixture("o/q#7", "https://github.com/o/q/issues/7", "seven", "b", "carol", nil, nil)}}}
@@ -166,8 +174,8 @@ func TestOverview_MarksPlanApprovalProposals(t *testing.T) {
 	t.Parallel()
 	f := newJ2Fixture(t)
 	issue := f.newIssueProposal(t, 1, "P1")
+	f.planByAI(t)
 	manual := f.newClassified(t, "manual", "P1").ID
-	f.planManually(t, issue)
 	f.planManually(t, manual)
 
 	ov, err := f.s.GetOverview(context.Background())
@@ -176,6 +184,87 @@ func TestOverview_MarksPlanApprovalProposals(t *testing.T) {
 	}
 	if !ov.Proposals[issue] || ov.Proposals[manual] {
 		t.Fatalf("Proposals = %v, want only %s", ov.Proposals, issue)
+	}
+}
+
+func TestProposal_HandWrittenPlan_IsNotCountedAndNotMarked(t *testing.T) {
+	t.Parallel()
+	f := newJ2Fixture(t)
+	f.agent.ProposalLimit = 1
+	waiting := f.newIssueProposal(t, 1, "P1")
+	f.planByAI(t)
+	hand := f.newIssueProposal(t, 2, "P1")
+	f.planManually(t, hand)
+
+	// 手で書いた計画の課題を足しても、AI の提案の枠は減らない（上限 1 のまま、手書きでない待ちは 1 件）。
+	if got := f.detail(t, hand).Status; got != StatusAwaitingPlanApproval {
+		t.Fatalf("hand status = %s, want awaiting_plan_approval", got)
+	}
+	var n int
+	if err := f.s.db.Read(context.Background(), func(tx *sql.Tx) (err error) {
+		n, err = countWaitingProposals(context.Background(), tx)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("countWaitingProposals = %d, want 1（手書きの版は数えない）", n)
+	}
+	// 上限 2 なら、手書きを足した後でもう 1 件を AI が計画できる（枠が減っていない）。
+	f.agent.ProposalLimit = 2
+	next := f.newIssueProposal(t, 3, "P1")
+	if got, want := f.autoTargets(t), []string{next}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("targets = %v, want %v", got, want)
+	}
+
+	ov, err := f.s.GetOverview(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ov.Proposals[waiting] || ov.Proposals[hand] {
+		t.Fatalf("Proposals = %v, want only %s（手書きの版は「提案」に出さない）", ov.Proposals, waiting)
+	}
+}
+
+func TestProposal_AIRevisionAfterHandWrittenPlan_IsAProposalAgain(t *testing.T) {
+	t.Parallel()
+	f := newJ2Fixture(t)
+	fixedActor(t, "alice")
+	id := f.newIssueProposal(t, 1, "P1")
+	f.planManually(t, id)
+
+	// 手書きの版を差し戻すと分類済へ戻る。AI が作り直した新しい版は、どの版が手書きかで決めるので提案として数える。
+	reason := "作り直して"
+	prev, err := f.s.PrepareRejection(context.Background(), id, reason)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.s.ExecuteApproval(context.Background(), ApprovalRequest{
+		ChallengeID: id, ExpectedVersion: prev.Version, Decision: ApprovalDecisionRejected, Reason: &reason,
+	}, verifiedAttestationForTest(t, id)); err != nil {
+		t.Fatal(err)
+	}
+	f.planByAI(t)
+	if got := f.detail(t, id).Status; got != StatusAwaitingPlanApproval {
+		t.Fatalf("status = %s, want awaiting_plan_approval", got)
+	}
+
+	ov, err := f.s.GetOverview(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ov.Proposals[id] {
+		t.Fatalf("Proposals = %v, want %s（AI が作り直した版は提案）", ov.Proposals, id)
+	}
+	var n int
+	if err := f.s.db.Read(context.Background(), func(tx *sql.Tx) (err error) {
+		n, err = countWaitingProposals(context.Background(), tx)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("countWaitingProposals = %d, want 1", n)
 	}
 }
 
