@@ -7,6 +7,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"mvdan.cc/sh/v3/syntax"
 )
@@ -244,7 +245,12 @@ type fenceCheck struct {
 	seen  map[string]int // 読み直したスクリプトと、その深さ（同じ文字列を、同じか浅い深さで読み直さない）
 }
 
+// fenceParsedBytes は、柵の判定が構文解析器に渡した文字列の長さの累計（試験が、判定の手数が入力の長さに比例するかを見る口）。
+// 判定の時間の大半は構文解析と、その木を歩くこと（木の大きさは読んだ文字列の長さに比例する）なので、壁時計の代わりに数える。
+var fenceParsedBytes atomic.Int64
+
 func parseShell(src string, lang syntax.LangVariant) (*syntax.File, error) {
+	fenceParsedBytes.Add(int64(len(src)))
 	return syntax.NewParser(syntax.Variant(lang)).Parse(strings.NewReader(src), "")
 }
 
