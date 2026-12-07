@@ -82,7 +82,6 @@ export function fixtures(): Record<string, unknown> {
       last_result: "completed",
       last_started_at: "2026-10-17T00:50:00Z",
       state: "running",
-      supervisor_actions: [],
     },
     "/api/v1/workspaces/beta/cycle": {
       costs: [],
@@ -90,7 +89,6 @@ export function fixtures(): Record<string, unknown> {
       last_result: null,
       last_started_at: null,
       state: "idle",
-      supervisor_actions: [],
     },
     // 起きたことの知らせ（区切り S4d-2）。既定は 0 件。
     "/api/v1/workspaces/alpha/notices": emptyNotices,

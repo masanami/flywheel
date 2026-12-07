@@ -1507,26 +1507,12 @@ export interface CycleScreen {
   running: CycleRunning | null;
   scope?: CycleScope | null;
   state: string;
-  supervisor_actions: CycleSupervisorAction[];
 }
 
 export interface CycleCost {
   cost_usd: number;
   kind: string;
   role: string | null;
-}
-
-export interface CycleSupervisorAction {
-  at: string;
-  challenge_id: string;
-  challenge_title: string;
-  findings: string;
-  hand: string | null;
-  id: number;
-  reject_reason: string | null;
-  result: string;
-  task_id: string | null;
-  task_title: string | null;
 }
 
 export interface NoticesResponse {

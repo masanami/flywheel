@@ -7,13 +7,11 @@ import (
 	"time"
 )
 
-// CycleInsights は対象のサイクルの、スーパーバイザーの手と費用の内訳（サイクルの口の値）。
+// CycleInsights は対象のサイクルの費用の内訳（サイクルの口の値）。
 // CycleStatus（ターミナルの `cycle status --json` と共有する型）には足さず、別の型で返す。
 type CycleInsights struct {
-	// CycleID は対象のサイクル（"Y-<n>"）。サイクルを一度も回していなければ空で、手と内訳も空。
+	// CycleID は対象のサイクル（"Y-<n>"）。サイクルを一度も回していなければ空で、内訳も空。
 	CycleID string
-	// SupervisorActions は対象のサイクルで打った手（対処の記録）を新しい順に並べたもの。
-	SupervisorActions []SupervisorAction
 	// Costs は対象のサイクルの終わった実行を、実行の種類（判断点は役割ごと）で足したもの。
 	Costs []CycleCost
 	// CostTotalMicros は Costs の SpentMicros の合計（丸める前）。サイクルの費用（終わった実行の費用の合計）と等しい。
@@ -22,26 +20,19 @@ type CycleInsights struct {
 	CostTotalUSD float64
 }
 
-// ReadCycleInsights は対象のサイクルのスーパーバイザーの手と費用の内訳を読む。読むだけでストアは変わらない。
+// ReadCycleInsights は対象のサイクルの費用の内訳を読む。読むだけでストアは変わらない。
 //
 // 対象のサイクルは ReadCycleStatus と同じ決まりで選ぶ: 走っている（排他があり heartbeat が回収の時間以内）ならそのサイクル、
 // 走っていない（排他が無い・stale）なら、個別の操作の周を除いた最後のサイクル。
 func (s *Store) ReadCycleInsights(ctx context.Context) (*CycleInsights, error) {
 	now, threshold := s.currentTime(), s.lockStaleThreshold()
-	out := &CycleInsights{SupervisorActions: []SupervisorAction{}, Costs: []CycleCost{}}
+	out := &CycleInsights{Costs: []CycleCost{}}
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		id, err := targetCycleID(ctx, tx, now, threshold)
 		if err != nil || id == 0 {
 			return err
 		}
 		out.CycleID = formatCycleID(id)
-		actions, err := querySupervisorActions(ctx, tx, `WHERE cycle_id = ?`, id)
-		if err != nil {
-			return err
-		}
-		for i := len(actions) - 1; i >= 0; i-- {
-			out.SupervisorActions = append(out.SupervisorActions, actions[i])
-		}
 		out.Costs, out.CostTotalMicros, err = readCycleCosts(ctx, tx, id)
 		out.CostTotalUSD = microsToUSD(out.CostTotalMicros)
 		return err

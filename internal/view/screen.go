@@ -82,22 +82,6 @@ type FollowupDropRequest struct {
 
 // 済みにする・捨てるの成功の本文は、FollowupListResponse（変えたフォローアップ）。
 
-// CycleSupervisorAction は、サイクルの画面のスーパーバイザーの記録の 1 行（対象のサイクルで打った手。新しい順）。
-// hand は手の種類（判断できなかったときは null）、findings は調べたことの要旨、result は結果（executed・rejected・failed）、
-// reject_reason は断られた理由（断られていなければ null）。task_id・task_title は、タスクに結び付かない手では null。
-type CycleSupervisorAction struct {
-	At             string  `json:"at"`
-	ChallengeID    string  `json:"challenge_id"`
-	ChallengeTitle string  `json:"challenge_title"`
-	Findings       string  `json:"findings"`
-	Hand           *string `json:"hand"`
-	ID             int64   `json:"id"`
-	RejectReason   *string `json:"reject_reason"`
-	Result         string  `json:"result"`
-	TaskID         *string `json:"task_id"`
-	TaskTitle      *string `json:"task_title"`
-}
-
 // CycleCost は、サイクルの画面の費用の内訳の 1 行（対象のサイクルの、終わった実行を種類で分けた額）。
 // kind は実行の種類（judgment・delegate・contract）、role は判断点の役割（判断点の実行だけ。それ以外は null）。
 // 額は丸める前の値（合計はサイクルの費用と等しい）。
@@ -108,30 +92,26 @@ type CycleCost struct {
 }
 
 // CycleScreen は `GET …/cycle` の本文。CycleStatus の欄に、対象のサイクル（走っていればそのサイクル、走っていなければ最後のサイクル。
-// 個別の操作のために作られた周は除く）の supervisor_actions と costs を足した形。サイクルを一度も回していなければ、どちらも `[]`。
+// 個別の操作のために作られた周は除く）の costs を足した形。サイクルを一度も回していなければ `[]`。
 type CycleScreen struct {
-	Costs             []CycleCost             `json:"costs"`
-	LastEndReason     *string                 `json:"last_end_reason"`
-	LastEndedAt       *string                 `json:"last_ended_at"`
-	LastResult        *string                 `json:"last_result"`
-	LastStartedAt     *string                 `json:"last_started_at"`
-	Running           *CycleRunning           `json:"running"`
-	Scope             *CycleScope             `json:"scope,omitempty"`
-	State             string                  `json:"state"`
-	SupervisorActions []CycleSupervisorAction `json:"supervisor_actions"`
+	Costs         []CycleCost   `json:"costs"`
+	LastEndReason *string       `json:"last_end_reason"`
+	LastEndedAt   *string       `json:"last_ended_at"`
+	LastResult    *string       `json:"last_result"`
+	LastStartedAt *string       `json:"last_started_at"`
+	Running       *CycleRunning `json:"running"`
+	Scope         *CycleScope   `json:"scope,omitempty"`
+	State         string        `json:"state"`
 }
 
-// NewCycleScreen は CycleStatus に、サイクルの画面の 2 つの値を足して CycleScreen にする（nil は空の配列）。
-func NewCycleScreen(s CycleStatus, actions []CycleSupervisorAction, costs []CycleCost) CycleScreen {
-	if actions == nil {
-		actions = []CycleSupervisorAction{}
-	}
+// NewCycleScreen は CycleStatus に、サイクルの画面の費用の内訳を足して CycleScreen にする（nil は空の配列）。
+func NewCycleScreen(s CycleStatus, costs []CycleCost) CycleScreen {
 	if costs == nil {
 		costs = []CycleCost{}
 	}
 	return CycleScreen{
 		Costs: costs, LastEndReason: s.LastEndReason, LastEndedAt: s.LastEndedAt, LastResult: s.LastResult, LastStartedAt: s.LastStartedAt,
-		Running: s.Running, Scope: s.Scope, State: s.State, SupervisorActions: actions,
+		Running: s.Running, Scope: s.Scope, State: s.State,
 	}
 }
 
