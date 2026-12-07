@@ -199,7 +199,7 @@ T18 は**制限つきの行**で、通常の操作（`Lookup`・`OutgoingFrom`�
 
 ### 状況の表示
 
-- [ ] `status` は「人間の操作を待っているもの」（計画の承認待ち・完了確認待ち・対応待ちの課題と、未承認の不可逆操作）と「システムが次に進められるもの」（未分類・分類済・進行中・検証中の課題）と「承認済みの不可逆操作」を分けて示す（設計書 §7・§12.3 の迷い 1〜3 への対応）
+- [ ] `status` は「人間の操作を待っているもの」（計画の承認待ち・完了確認待ち・対応待ちの課題と、未承認の不可逆操作）と「承認済みの不可逆操作」を分けて示す（設計書 §7・§12.3 の迷い 1〜3 への対応。「システムが次に進められるもの」の区分〔`actionable`〕は、画面が読まないので 2026-12-07 に外した。#1659）
 
 ### CLI 共通
 
@@ -379,7 +379,7 @@ T18 は**制限つきの行**で、通常の操作（`Lookup`・`OutgoingFrom`�
 
 ##### `status`（#14 で追加。`discrepancies` は #58 で追加）
 
-`{"needs_human": {"challenges": [...], "operations": [...], "discrepancies": [...]}, "actionable": {"challenges": [...]}, "approved": {"operations": [...]}, "waiting_external": {"challenges": [...]}, "parent_agent": {"challenges": [...]}, "binary_commit": "...", "cycle_work": {"total": 0, "stages": {...}}, "followups": {"open": 0}, "ingestable": {"items": [...], "error": null}}`【仮定】。3 つの区分を最上位の 3 キーで分け（#5 の規約。`waiting_external` は M3 が、`parent_agent` は #452 が、区分ではない `binary_commit`〔動いているバイナリのコミット〕は #593 が足した）、各区分の下に一覧を複数形の名前つきキーで置く（「人間の操作を待っているもの」は課題・不可逆操作・食い違いの 3 種類を含むため）。区分のキーに `awaiting_human` を使わないのは、状態のコード `awaiting_human`（対応待ち。この区分に入る 3 状態の 1 つ）と紛れるため。
+`{"needs_human": {"challenges": [...], "operations": [...], "discrepancies": [...]}, "approved": {"operations": [...]}, "waiting_external": {"challenges": [...]}, "parent_agent": {"challenges": [...]}, "binary_commit": "...", "cycle_work": {"total": 0, "stages": {...}}, "followups": {"open": 0}, "ingestable": {"items": [...], "error": null}}`【仮定】。区分を最上位のキーで分け（#5 の規約。`waiting_external` は M3 が、`parent_agent` は #452 が、区分ではない `binary_commit`〔動いているバイナリのコミット〕は #593 が足した）、各区分の下に一覧を複数形の名前つきキーで置く（「人間の操作を待っているもの」は課題・不可逆操作・食い違いの 3 種類を含むため）。区分のキーに `awaiting_human` を使わないのは、状態のコード `awaiting_human`（対応待ち。この区分に入る 3 状態の 1 つ）と紛れるため。
 
 | フィールド | 型 | 内容 |
 |---|---|---|
@@ -387,7 +387,6 @@ T18 は**制限つきの行**で、通常の操作（`Lookup`・`OutgoingFrom`�
 | `parent_agent.challenges` | array | 親のエージェントが動く番: 状態が対応待ちのまま、いま開いている保留の種類が `parent_direct` の課題（#452。オーナーが答える問いではない）。要素は `challenge`（上表と同じ形）。無ければ `[]` |
 | `needs_human.operations` | array | 人間の操作を待っているもの: 未承認（`state=pending`）の不可逆操作。要素は `show` の `operations` の要素と同じ形 |
 | `needs_human.discrepancies` | array | 完了していない課題のうち、上流の close・消失（`upstream_state` が `closed`／`missing`）、取り込み元のポリシーに合わなくなった（`policy_state` が `out_of_policy`）、または未読の更新がある（docs/features/m2-github-issue-ingest.md §上流の更新の観測と既読）もの。要素は下表と同じ形。`challenge_id` 昇順。食い違いの無いワークスペースでは `[]` |
-| `actionable.challenges` | array | システムが次に進められるもの: 未分類・分類済・進行中・検証中の課題。要素は `challenge`（上表と同じ形） |
 | `approved.operations` | array | 承認済みの不可逆操作（`state=approved`）。要素は `show` の `operations` の要素と同じ形 |
 
 | 一覧 | 要素の形 |
@@ -739,7 +738,6 @@ CLI のコマンド（引数名は【仮定】。コマンドの集合と遷移�
 ### 状況の表示
 
 - [ ] `flywheel status` は、計画の承認待ち・完了確認待ち・対応待ちの課題と未承認の不可逆操作を「人間の操作を待っているもの」に出力する
-- [ ] `flywheel status` は、未分類・分類済・進行中・検証中の課題を「システムが次に進められるもの」に出力する
 - [ ] `flywheel status` は、承認済みの不可逆操作を「承認済みの不可逆操作」に出力する
 
 ### CLI 共通

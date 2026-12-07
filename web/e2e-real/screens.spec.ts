@@ -136,6 +136,26 @@ test("#1560: 本物の serve で、設定の画面に、いま効いている設
   await expect(screen.locator("input, select, textarea")).toHaveCount(0);
 });
 
+// 作業ログは、画面の API には出さない（#1659）。CLI の `flywheel log [<課題>] --json` で読む（本物のストアの記録）。
+function activityLog(challenge?: string): {
+  activities: {
+    action: string;
+    channel: string;
+    entity: string;
+    before: unknown;
+    after: unknown;
+  }[];
+} {
+  const args = ["log", ...(challenge ? [challenge] : []), "--json"];
+  return JSON.parse(
+    execFileSync(
+      resolve(import.meta.dirname, "..", "..", "build", "flywheel"),
+      [...args, "--workspace", process.env[WORKSPACE_ENV] ?? ""],
+      { encoding: "utf8" },
+    ),
+  );
+}
+
 // 種のワークスペースを一時的に Git の作業ツリーにし、決まった中身の agent.json をコミットする。
 // 返す restore は、agent.json を元に戻し（無かったなら消し）、.git を消す（後の試験は同じ種を使う）。
 function gitWorkspaceWithAgent(content: string) {
@@ -205,16 +225,7 @@ test("#1581: 本物の serve で、設定の保存は agent.json のその欄だ
     expect(ws.git("status", "--porcelain", "--", "unrelated.txt")).toBe(
       "?? unrelated.txt",
     );
-    const log = (await (
-      await page.request.get(`${base}/api/v1/workspaces/${AGENT}/log`)
-    ).json()) as {
-      activities: {
-        entity: string;
-        channel: string;
-        before: unknown;
-        after: unknown;
-      }[];
-    };
+    const log = activityLog();
     expect(
       log.activities.filter((a) => a.entity === "settings").at(-1),
     ).toMatchObject({
@@ -570,9 +581,7 @@ test("#1574: 本物の serve で、課題の詳細の頭の「差し戻す」を
     reason: "E2E の差し戻しの理由",
     channel: "ui",
   });
-  const log = await (
-    await request.get(`${base}/api/v1/workspaces/${AGENT}/log?challenge=C-9`)
-  ).json();
+  const log = activityLog("C-9");
   expect(log.activities).toContainEqual(
     expect.objectContaining({ action: "reject", channel: "ui" }),
   );
@@ -641,9 +650,7 @@ test("#1575: 本物の serve で、あなた待ちの提案の「見送り」を
     reason: null,
     channel: "ui",
   });
-  const log = await (
-    await request.get(`${base}/api/v1/workspaces/${AGENT}/log?challenge=C-8`)
-  ).json();
+  const log = activityLog("C-8");
   expect(log.activities).toContainEqual(
     expect.objectContaining({ action: "pass", channel: "ui" }),
   );

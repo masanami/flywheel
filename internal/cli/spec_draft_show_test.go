@@ -66,9 +66,6 @@ func TestRunStatus_PendingSpecDraftIsActionable(t *testing.T) { // AC-369
 		if got := doc["cycle_work"].(map[string]any)["stages"].(map[string]any)["plan"]; got != wantPlan {
 			t.Errorf("cycle_work.stages.plan = %v, want %v", got, wantPlan)
 		}
-		if !containsString(statusIDs(t, doc, "actionable.challenges"), id) {
-			t.Errorf("%s is not in actionable.challenges: %v", id, doc["actionable"])
-		}
 	}
 	check(1)
 	insertSpecDraftRow(t, ws, id)

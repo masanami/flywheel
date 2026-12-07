@@ -25,8 +25,8 @@ var needsHumanStatuses = []Status{
 	StatusAwaitingHuman,
 }
 
-// actionableStatuses は「システムが次に進められるもの」に出す課題の状態
-// （未分類・分類済・進行中・検証中）。
+// actionableStatuses は依存の未充足（Overview.UnmetDependencies）を調べる課題の状態
+// （未分類・分類済・進行中・検証中。課題の進みの判定が読む）。
 var actionableStatuses = []Status{
 	StatusUnclassified,
 	StatusClassified,
@@ -62,8 +62,6 @@ type Overview struct {
 	ParentAgentChallenges []Challenge
 	// NeedsHumanOperations は未承認（pending）の不可逆操作（id 昇順）。
 	NeedsHumanOperations []IrreversibleOperation
-	// ActionableChallenges は未分類・分類済・進行中・検証中の課題（id 昇順）。
-	ActionableChallenges []Challenge
 	// ApprovedOperations は承認済み（approved）の不可逆操作（id 昇順）。
 	ApprovedOperations []IrreversibleOperation
 	// Discrepancies は食い違いのある課題（id 昇順。docs/features/
@@ -90,7 +88,7 @@ type Overview struct {
 	// BinaryCommit は動いているバイナリのコミットの表示（VersionInfo.CommitLabel。Issue #593）。GetOverview は
 	// 空のまま返し、呼び出し元（status の CLI・API）が埋める。空なら表示は UnknownBuildValue。
 	BinaryCommit string
-	// UnmetDependencies は ActionableChallenges の課題 ID ごとの、満たされていない依存先（S2。依存先の ID の昇順）。
+	// UnmetDependencies は actionableStatuses の課題 ID ごとの、満たされていない依存先（S2。依存先の ID の昇順）。
 	// 満たされていない依存先が無い課題はキーを持たない。
 	UnmetDependencies map[string][]DependencyView
 	// Waiting は横断の待ち（NeedsHuman*・Discrepancies）の各行の、待ち始めた時刻と停滞中か（GetOverviewFor が組み立てる）。
@@ -506,7 +504,6 @@ func overviewTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration, now ti
 	if err != nil {
 		return nil, err
 	}
-	result.ActionableChallenges = actionable
 
 	unmet, err := listUnmetDependencies(ctx, tx, actionable)
 	if err != nil {

@@ -15,14 +15,13 @@ import (
 	"github.com/masanami/flywheel/internal/view"
 )
 
-// roots は生成の起点。CLI と同じ形の既存の応答（status・list・show・log・runs）と、
+// roots は生成の起点。CLI と同じ形の既存の応答（status・list・show・runs。`log` は画面が読まないので外した。#1659）と、
 // server が定めた fleet の応答（workspaces）・SSE の通知（workspace_changed）。
 // server が新しく定める応答の型は、それを足すチケットが view に型を置いてからここへ足す。
 var roots = []reflect.Type{
 	reflect.TypeOf(view.StatusResponse{}),
 	reflect.TypeOf(view.ListResponse{}),
 	reflect.TypeOf(view.ShowResponse{}),
-	reflect.TypeOf(view.LogResponse{}),
 	reflect.TypeOf(view.RunsResponse{}),
 	reflect.TypeOf(view.WorkspaceList{}),
 	reflect.TypeOf(view.WorkspaceChanged{}),

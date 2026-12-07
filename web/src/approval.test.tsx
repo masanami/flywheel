@@ -188,7 +188,6 @@ function setup(
       uses_integration: null,
     },
   };
-  f["/api/v1/workspaces/alpha/log?challenge=C-1"] = { activities: [] };
   return installFakes({ ...f, ...extra });
 }
 

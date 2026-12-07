@@ -187,7 +187,6 @@ func newHandler(port int, fleet *Fleet, checks *checkCache, hub *eventHub, done 
 	mux.HandleFunc("/api/v1/workspaces/{name}/cycle", cycleHandler(fleet, launch))
 	mux.HandleFunc("/api/v1/workspaces/{name}/cycle/scope", cycleScopeHandler(fleet))
 	mux.HandleFunc("/api/v1/workspaces/{name}/cycle/stop", cycleStopHandler(fleet))
-	mux.HandleFunc("/api/v1/workspaces/{name}/log", logHandler(fleet))
 	mux.HandleFunc("/api/v1/workspaces/{name}/runs", runsHandler(fleet))
 	mux.HandleFunc("/api/v1/workspaces/{name}/runs/{id}/report", runReportHandler(fleet))
 	mux.HandleFunc("/api/v1/needs-human", needsHumanHandler(fleet))

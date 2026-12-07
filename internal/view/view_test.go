@@ -22,7 +22,7 @@ func marshal(t *testing.T, v any) string {
 
 func TestEmptyListsAreArraysAndNullsStayNull(t *testing.T) {
 	got := marshal(t, view.FromOverview(&core.Overview{}))
-	want := `{"actionable":{"challenges":[]},"approved":{"operations":[]},"binary_commit":"unknown","cycle_work":{"stages":{"classify":0,"cleanup":0,"improve":0,"learn":0,"plan":0,"release":0,"run":0,"settle":0,"supervise":0,"verify":0},"total":0},"followups":{"open":0},"ingestable":null,"needs_human":{"budget_exhausted":[],"challenges":[],"discrepancies":[],"operations":[],"slots":[],"triage":[]},"parent_agent":{"challenges":[]},"supervisor_checking":{"challenges":[],"count":0},"waiting_external":{"challenges":[]}}`
+	want := `{"approved":{"operations":[]},"binary_commit":"unknown","cycle_work":{"stages":{"classify":0,"cleanup":0,"improve":0,"learn":0,"plan":0,"release":0,"run":0,"settle":0,"supervise":0,"verify":0},"total":0},"followups":{"open":0},"ingestable":null,"needs_human":{"budget_exhausted":[],"challenges":[],"discrepancies":[],"operations":[],"slots":[],"triage":[]},"parent_agent":{"challenges":[]},"supervisor_checking":{"challenges":[],"count":0},"waiting_external":{"challenges":[]}}`
 	if got != want {
 		t.Errorf("status:\n got %s\nwant %s", got, want)
 	}
@@ -64,7 +64,7 @@ func TestStructFieldsAreInKeyOrder(t *testing.T) {
 		view.OperationShowChallenge{}, view.OperationTarget{}, view.OperationShowResponse{},
 		view.OperationApprovalResponse{}, view.ListResponse{}, view.ShowResponse{}, view.LogResponse{},
 		view.RunsResponse{}, view.Discrepancy{}, view.Triage{}, view.BudgetExhausted{}, view.WaitingExternal{},
-		view.Slot{}, view.StatusNeedsHuman{}, view.StatusActionable{}, view.StatusApproved{},
+		view.Slot{}, view.StatusNeedsHuman{}, view.StatusApproved{},
 		view.StatusWaitingExternal{}, view.StatusResponse{}, view.IngestItem{}, view.IngestRepo{},
 		view.IngestSource{}, view.IngestResponse{}, view.IngestedItem{}, view.IngestedResponse{}, view.PhaseItem{}, view.PhaseNotStarted{}, view.ReleaseNotStarted{}, view.ReleaseItem{}, view.ReleaseTidied{}, view.ReleasePhase{},
 		view.JudgmentPhase{}, view.DelegationPhase{}, view.IngestPhase{}, view.PhaseResponse{}, view.Cycle{},
@@ -306,13 +306,6 @@ func TestFromDiscrepancies_ChallengeIDsOmittedUnlessDependencyCycle(t *testing.T
 	}
 }
 
-func TestFromActionableChallenges_UnmetDependenciesIsAlwaysAnArray(t *testing.T) {
-	got := marshal(t, view.FromActionableChallenges([]core.Challenge{{ID: "C-1"}}, nil))
-	if !strings.Contains(got, `"unmet_dependencies":[]`) {
-		t.Errorf("got %s, want unmet_dependencies:[]", got)
-	}
-}
-
 func TestFromShowChallenge_DependenciesAndDependentsAreArraysAndNullStatesStayNull(t *testing.T) {
 	got := marshal(t, view.FromShowChallenge(&core.ChallengeDetail{
 		Challenge:    core.Challenge{ID: "C-1"},
@@ -328,9 +321,9 @@ func TestFromShowChallenge_DependenciesAndDependentsAreArraysAndNullStatesStayNu
 	}
 }
 
-// ShowChallenge・ActionableChallenge は Challenge のフィールドを重複して持つ（gentypes が埋め込みに対応しないため）。
+// ShowChallenge は Challenge のフィールドを重複して持つ（gentypes が埋め込みに対応しないため）。
 // Challenge に足したキーが落ちないことを、JSON タグの集合で確かめる。
-func TestShowAndActionableChallengeCarryEveryChallengeKey(t *testing.T) {
+func TestShowChallengeCarriesEveryChallengeKey(t *testing.T) {
 	tags := func(v any) map[string]bool {
 		out := map[string]bool{}
 		rt := reflect.TypeOf(v)
@@ -340,7 +333,7 @@ func TestShowAndActionableChallengeCarryEveryChallengeKey(t *testing.T) {
 		return out
 	}
 	base := tags(view.Challenge{})
-	// 横断の待ちの行だけが持つキー（status.needs_human.challenges）。show・actionable には無い。
+	// 横断の待ちの行だけが持つキー（status.needs_human.challenges）。show には無い。
 	delete(base, "stalled")
 	delete(base, "source")
 	delete(base, "proposal")
@@ -349,8 +342,7 @@ func TestShowAndActionableChallengeCarryEveryChallengeKey(t *testing.T) {
 		got   map[string]bool
 		added []string
 	}{
-		"ShowChallenge":       {tags(view.ShowChallenge{}), []string{"chat_sessions", "spec_cost_usd", "spec_path", "spec_is_draft", "spec_base_path", "spec_draft", "dependencies", "dependents", "followup_of", "improvement", "integration_ref", "uses_integration"}},
-		"ActionableChallenge": {tags(view.ActionableChallenge{}), []string{"unmet_dependencies"}},
+		"ShowChallenge": {tags(view.ShowChallenge{}), []string{"chat_sessions", "spec_cost_usd", "spec_path", "spec_is_draft", "spec_base_path", "spec_draft", "dependencies", "dependents", "followup_of", "improvement", "integration_ref", "uses_integration"}},
 	} {
 		want := map[string]bool{}
 		for k := range base {
@@ -365,9 +357,9 @@ func TestShowAndActionableChallengeCarryEveryChallengeKey(t *testing.T) {
 	}
 }
 
-// ShowChallenge・ActionableChallenge へ写した Challenge の各キーの値が、FromChallenge の値と一致することを確かめる
+// ShowChallenge へ写した Challenge の各キーの値が、FromChallenge の値と一致することを確かめる
 // （キーの名前だけでなく、別のフィールドから写す・写し落とす誤りを捕まえるため、全項目に互いに異なる値を入れる）。
-func TestShowAndActionableChallengeCopyEveryChallengeValue(t *testing.T) {
+func TestShowChallengeCopiesEveryChallengeValue(t *testing.T) {
 	str := func(v string) *string { return &v }
 	urgency, priority := core.UrgencyHigh, core.PriorityP1
 	c := core.Challenge{
@@ -386,8 +378,7 @@ func TestShowAndActionableChallengeCopyEveryChallengeValue(t *testing.T) {
 	}
 	base := toMap(view.FromChallenge(c))
 	for name, got := range map[string]map[string]any{
-		"ShowChallenge":       toMap(view.FromShowChallenge(&core.ChallengeDetail{Challenge: c})),
-		"ActionableChallenge": toMap(view.FromActionableChallenges([]core.Challenge{c}, nil)[0]),
+		"ShowChallenge": toMap(view.FromShowChallenge(&core.ChallengeDetail{Challenge: c})),
 	} {
 		for k, want := range base {
 			if !reflect.DeepEqual(got[k], want) {

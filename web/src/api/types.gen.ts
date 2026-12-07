@@ -2,7 +2,6 @@
 // 正本は internal/view の構造体（json タグ）と、view.ClosedSets（core の閉集合の値と、view の承認の見出し）。
 
 export interface StatusResponse {
-  actionable: StatusActionable;
   approved: StatusApproved;
   binary_commit: string;
   cycle_work: CycleWork;
@@ -13,35 +12,6 @@ export interface StatusResponse {
   parent_agent: StatusParentAgent;
   supervisor_checking: StatusSupervisorChecking;
   waiting_external: StatusWaitingExternal;
-}
-
-export interface StatusActionable {
-  challenges: ActionableChallenge[];
-}
-
-export interface ActionableChallenge {
-  context: string | null;
-  created_at: string;
-  description: string;
-  done_criteria: string;
-  headline: string | null;
-  id: string;
-  priority: string | null;
-  reporter: string;
-  status: string;
-  status_label: string;
-  title: string;
-  unmet_dependencies: UnmetDependency[];
-  updated_at: string;
-  urgency: string | null;
-  version: number;
-}
-
-export interface UnmetDependency {
-  challenge_id: string;
-  policy_state: string | null;
-  status: string;
-  upstream_state: string | null;
 }
 
 export interface StatusApproved {
@@ -785,22 +755,6 @@ export interface TaskVerification {
   at: string;
   reason: string;
   verdict: string;
-}
-
-export interface LogResponse {
-  activities: Activity[];
-}
-
-export interface Activity {
-  action: string;
-  actor: string;
-  after: unknown;
-  at: string;
-  before: unknown;
-  channel: string;
-  entity: string;
-  entity_id: string;
-  verification: string;
 }
 
 export interface RunsResponse {

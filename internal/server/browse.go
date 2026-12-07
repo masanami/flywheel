@@ -231,21 +231,6 @@ func followupsHandler(fleet *Fleet) http.HandlerFunc {
 	})
 }
 
-func logHandler(fleet *Fleet) http.HandlerFunc {
-	return withStore(fleet, func(w http.ResponseWriter, r *http.Request, st *core.Store) {
-		var id *string
-		if v := r.URL.Query().Get("challenge"); v != "" {
-			id = &v
-		}
-		as, err := st.ListActivities(r.Context(), id)
-		if err != nil {
-			writeCoreError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, view.LogResponse{Activities: view.FromActivities(as)})
-	})
-}
-
 func runsHandler(fleet *Fleet) http.HandlerFunc {
 	return withStore(fleet, func(w http.ResponseWriter, r *http.Request, st *core.Store) {
 		opt := core.RunListOptions{}

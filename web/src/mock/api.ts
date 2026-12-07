@@ -10,7 +10,6 @@ import type {
   ChallengeSpecResponse,
   CycleStarted,
   FollowupListResponse,
-  LogResponse,
   NeedsHumanResponse,
   PassResponse,
   QuestionsResponse,
@@ -33,7 +32,6 @@ import { followupActionsMock } from "./followup-actions.ts";
 import { ALPHA_FOLLOWUPS } from "./followups.ts";
 import { alphaGoal, goalsMock } from "./goals.ts";
 import { ingestMock } from "./ingest.ts";
-import { alphaLogExtras } from "./log.ts";
 import { noticesMock } from "./notices.ts";
 import { RICH_PLANS } from "./plan.ts";
 import { prioritiesMock } from "./priorities.ts";
@@ -287,26 +285,6 @@ export function createMockApi(
         is_draft: isDraftPath(path),
         path,
         unreadable_reason: body === null ? "missing" : null,
-      };
-    },
-    async log(name, id): Promise<LogResponse> {
-      await wait();
-      const m = itemOf(name, id);
-      return {
-        activities: [
-          ...alphaLogExtras(id),
-          {
-            action: "create",
-            actor: m.c.reporter,
-            after: null,
-            at: m.c.created_at,
-            before: null,
-            channel: "cli",
-            entity: "challenge",
-            entity_id: id,
-            verification: "none",
-          },
-        ],
       };
     },
     async observedRuns(name, challengeId, g): Promise<RunsResponse> {

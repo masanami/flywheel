@@ -181,12 +181,6 @@ func TestScenario_CLIOnly_InitThroughApprove_ReachesDoneWithConsistentLogAndStat
 			t.Errorf("approved operation %s unexpectedly appears in status.needs_human.operations", opID)
 		}
 	}
-	actionable := statusDoc["actionable"].(map[string]any)
-	for _, c := range actionable["challenges"].([]any) {
-		if c.(map[string]any)["id"] == id {
-			t.Errorf("done challenge %s unexpectedly appears in status.actionable.challenges", id)
-		}
-	}
 	approved := statusDoc["approved"].(map[string]any)
 	foundApprovedOp := false
 	for _, op := range approved["operations"].([]any) {

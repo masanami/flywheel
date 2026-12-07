@@ -190,7 +190,6 @@ function awaitingApproval(): Record<string, unknown> {
     version: 3,
   };
   const status = {
-    actionable: { challenges: [] },
     approved: { operations: [] },
     binary_commit: "unknown",
     cycle_work: {
@@ -265,7 +264,6 @@ function awaitingApproval(): Record<string, unknown> {
       stages: S4_STAGES,
       waiting: { prerequisites: [] },
     },
-    [`${base}/log?challenge=C-1`]: { activities: [] },
     [`${base}/challenges/C-1/approval`]: {
       approval: {
         challenge_id: "C-1",

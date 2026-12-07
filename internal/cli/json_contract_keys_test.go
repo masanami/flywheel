@@ -64,7 +64,7 @@ func loadJSONContract(_ *testing.T) jsonContract {
 			"runs":               {contractKeys("runs")},
 			"show":               {contractKeys("additions approvals budget challenge conflict_fixes direct_completions followups goals holds observation_groups operations pairs plans requirement runs slice_split source_binding source_children stages supervisor_actions supervisor_hands_taken tasks")},
 			"slot clear":         {contractKeys("slot")},
-			"status":             {contractKeys("actionable approved binary_commit cycle_work followups ingestable needs_human parent_agent supervisor_checking waiting_external")},
+			"status":             {contractKeys("approved binary_commit cycle_work followups ingestable needs_human parent_agent supervisor_checking waiting_external")},
 			"submit":             {contractKeys("challenge")},
 			"task mark-done":     {contractKeys("task")},
 			"unbind":             {contractKeys("challenge")},
@@ -74,7 +74,6 @@ func loadJSONContract(_ *testing.T) jsonContract {
 			"withdraw":           {contractKeys("challenge")},
 		},
 		entity: map[string]map[string]bool{
-			"actionable_challenge":       contractKeys("context created_at description done_criteria headline id priority reporter status status_label title unmet_dependencies updated_at urgency version"),
 			"activity":                   contractKeys("action actor after at before channel entity entity_id verification"),
 			"approval":                   contractKeys("actor channel decided_at decision id kind merge_in_verified_head operation_id reason rejected_fields relay_quote relay_session superseded_at superseded_by superseded_reason target_version verification"),
 			"budget_exhausted":           contractKeys("challenge_id impl_remaining_usd plan_version review_remaining_usd stalled task_id wait_started_at"),
@@ -122,7 +121,6 @@ func loadJSONContract(_ *testing.T) jsonContract {
 			"source":                     contractKeys("id repos self_assignees_resolved"),
 			"source_binding":             contractKeys("comments_count created_at external_key fingerprint policy_state read_comments_count read_upstream_updated_at source_id updated_at upstream_state upstream_updated_at url"),
 			"source_children":            contractKeys("external_key parent_external_key title upstream_state url"),
-			"unmet_dependency":           contractKeys("challenge_id policy_state status upstream_state"),
 			"waiting_external_challenge": contractKeys("challenge_id checks pr_url"),
 		},
 	}

@@ -111,20 +111,15 @@ func equalStrings(a, b []string) bool {
 	return true
 }
 
-// --- AC-85: 食い違いのある未分類の課題は actionable.challenges にも出る
-// （M1 の区分の規則が変わらないことの検証） ---
+// --- AC-85: 食い違いのある未分類の課題は、食い違いの一覧に出る ---
 
-func TestRunStatus_Discrepancies_UnclassifiedChallengeAlsoAppearsInActionable(t *testing.T) {
+func TestRunStatus_Discrepancies_UnclassifiedChallengeAppearsInDiscrepancies(t *testing.T) {
 	t.Parallel()
 	ws := initializedWorkspace(t)
 	id := createForCase(t, ws)
 	bindSourceForDiscrepancyCase(t, ws, id, "o/r#1", "closed", "in_policy")
 
 	doc := runJSON(t, ws, "status")
-	actionable := statusIDs(t, doc, "actionable.challenges")
-	if !containsString(actionable, id) {
-		t.Errorf("actionable.challenges = %v, want to contain %s (AC-85)", actionable, id)
-	}
 	entries := discrepancyEntries(t, doc)
 	if findDiscrepancyEntry(entries, id) == nil {
 		t.Errorf("discrepancies = %+v, want to contain %s", entries, id)

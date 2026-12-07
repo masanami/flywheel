@@ -28,7 +28,6 @@ import type {
   IngestRequest,
   IssueLifecycle,
   ListCardResponse,
-  LogResponse,
   NeedsHumanResponse,
   NoticesResponse,
   PassRequest,
@@ -124,7 +123,6 @@ export interface ReadApi {
   challenge(name: string, id: string): Promise<ShowCardResponse>;
   // 課題の仕様の文書の本文。読む場所は core が決める（送るのは課題の ID だけ）。
   challengeSpec(name: string, id: string): Promise<ChallengeSpecResponse>;
-  log(name: string, id: string): Promise<LogResponse>;
   runReport(name: string, runId: string): Promise<RunReportResponse>;
   // 束ねた状態確認の中身（課題の詳細の observation_groups の 1 要素を開く）。
   observedRuns(
@@ -274,8 +272,6 @@ const readApi: ReadApi = {
     get<ChallengeSpecResponse>(
       `${ws(name)}/challenges/${encodeURIComponent(id)}/spec`,
     ),
-  log: (name, id) =>
-    get<LogResponse>(`${ws(name)}/log?challenge=${encodeURIComponent(id)}`),
   runReport: (name, runId) =>
     get<RunReportResponse>(
       `${ws(name)}/runs/${encodeURIComponent(runId)}/report`,
@@ -418,7 +414,6 @@ export const api: ApiClient = {
   cycle: (n) => impl.cycle(n),
   challenge: (n, id) => impl.challenge(n, id),
   challengeSpec: (n, id) => impl.challengeSpec(n, id),
-  log: (n, id) => impl.log(n, id),
   runReport: (n, r) => impl.runReport(n, r),
   observedRuns: (n, c, g) => impl.observedRuns(n, c, g),
   runs: (n, since) => impl.runs(n, since),

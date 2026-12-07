@@ -18,8 +18,11 @@ func TestRunStatus_EmptyWorkspaceReturnsTheBucketsWithEmptyArrays(t *testing.T) 
 	ws := initializedWorkspace(t)
 
 	doc := runJSON(t, ws, "status")
-	if len(doc) != 10 {
-		t.Errorf("status top-level keys = %d, want 10 (the three M1 buckets, waiting_external, parent_agent, supervisor_checking, binary_commit, cycle_work, followups and ingestable): %+v", len(doc), doc)
+	if len(doc) != 9 {
+		t.Errorf("status top-level keys = %d, want 9 (needs_human, approved, waiting_external, parent_agent, supervisor_checking, binary_commit, cycle_work, followups and ingestable): %+v", len(doc), doc)
+	}
+	if _, ok := doc["actionable"]; ok {
+		t.Errorf("status must not have actionable (#1659): %+v", doc)
 	}
 	if pa, ok := doc["parent_agent"].(map[string]any); !ok || len(pa) != 1 {
 		t.Errorf("status[\"parent_agent\"] = %v, want an object with only `challenges`", doc["parent_agent"])
@@ -33,7 +36,7 @@ func TestRunStatus_EmptyWorkspaceReturnsTheBucketsWithEmptyArrays(t *testing.T) 
 	}
 	for _, path := range []string{
 		"needs_human.challenges", "needs_human.operations",
-		"actionable.challenges", "approved.operations",
+		"approved.operations",
 	} {
 		if ids := statusIDs(t, doc, path); len(ids) != 0 {
 			t.Errorf("status[%q] = %v, want empty", path, ids)
@@ -51,40 +54,33 @@ func TestRunStatus_EmptyWorkspaceReturnsTheBucketsWithEmptyArrays(t *testing.T) 
 	if be, ok := needsHuman["budget_exhausted"].([]any); !ok || len(be) != 0 {
 		t.Errorf("status[\"needs_human\"][\"budget_exhausted\"] = %v, want an empty array", needsHuman["budget_exhausted"])
 	}
-	for bucket, want := range map[string]int{"needs_human": 6, "actionable": 1, "approved": 1} {
+	for bucket, want := range map[string]int{"needs_human": 6, "approved": 1} {
 		if m := doc[bucket].(map[string]any); len(m) != want {
 			t.Errorf("status[%q] has %d keys, want %d: %+v", bucket, len(m), want, m)
 		}
 	}
 }
 
-func TestRunStatus_ChallengesAreClassifiedIntoNeedsHumanAndActionableBuckets(t *testing.T) {
+func TestRunStatus_ChallengesAreClassifiedIntoTheNeedsHumanBucket(t *testing.T) {
 	t.Parallel()
 	ws := initializedWorkspace(t)
 
 	human := runJSON(t, ws, "create", "--title", "needs plan approval")["challenge"].(map[string]any)["id"].(string)
 	coretest.SetChallengeStatus(t, ws, challengeIDToInternalID(t, human), "awaiting_plan_approval")
 
-	actionable := runJSON(t, ws, "create", "--title", "still unclassified")["challenge"].(map[string]any)["id"].(string)
+	unclassified := runJSON(t, ws, "create", "--title", "still unclassified")["challenge"].(map[string]any)["id"].(string)
 
 	doneID := runJSON(t, ws, "create", "--title", "already done")["challenge"].(map[string]any)["id"].(string)
 	coretest.SetChallengeStatus(t, ws, challengeIDToInternalID(t, doneID), "done")
 
 	doc := runJSON(t, ws, "status")
 	humanChallenges := statusIDs(t, doc, "needs_human.challenges")
-	actionableChallenges := statusIDs(t, doc, "actionable.challenges")
 
 	if !containsString(humanChallenges, human) {
 		t.Errorf("needs_human.challenges = %v, want to contain %s", humanChallenges, human)
 	}
-	if !containsString(actionableChallenges, actionable) {
-		t.Errorf("actionable.challenges = %v, want to contain %s", actionableChallenges, actionable)
-	}
-	if containsString(humanChallenges, doneID) || containsString(actionableChallenges, doneID) {
-		t.Errorf("done challenge %s must not appear in either challenge bucket (human=%v actionable=%v)", doneID, humanChallenges, actionableChallenges)
-	}
-	if containsString(humanChallenges, actionable) || containsString(actionableChallenges, human) {
-		t.Errorf("challenges must not cross buckets: human=%v actionable=%v", humanChallenges, actionableChallenges)
+	if containsString(humanChallenges, doneID) || containsString(humanChallenges, unclassified) {
+		t.Errorf("done and unclassified challenges must not appear in needs_human.challenges (human=%v)", humanChallenges)
 	}
 }
 

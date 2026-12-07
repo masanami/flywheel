@@ -18,14 +18,6 @@ type Dependency struct {
 	UpstreamState *string `json:"upstream_state"`
 }
 
-// UnmetDependency は status の actionable.challenges[].unmet_dependencies の要素（満たされていない依存先）。
-type UnmetDependency struct {
-	ChallengeID   string  `json:"challenge_id"`
-	PolicyState   *string `json:"policy_state"`
-	Status        string  `json:"status"`
-	UpstreamState *string `json:"upstream_state"`
-}
-
 // ShowChallenge は show（UI の詳細の API を含む）の challenge。Challenge の各キーに dependencies・dependents を足した形。
 type ShowChallenge struct {
 	// ChatSessions は課題に紐づいた対話の欄の会話（無ければ []）。
@@ -70,39 +62,11 @@ type ImprovementKey struct {
 	Target string `json:"target"`
 }
 
-// ActionableChallenge は status の actionable.challenges[] の要素。Challenge の各キーに unmet_dependencies を足した形。
-type ActionableChallenge struct {
-	Context           *string           `json:"context"`
-	CreatedAt         string            `json:"created_at"`
-	Description       string            `json:"description"`
-	DoneCriteria      string            `json:"done_criteria"`
-	Headline          *string           `json:"headline"`
-	ID                string            `json:"id"`
-	Priority          *string           `json:"priority"`
-	Reporter          string            `json:"reporter"`
-	Status            string            `json:"status"`
-	StatusLabel       string            `json:"status_label"`
-	Title             string            `json:"title"`
-	UnmetDependencies []UnmetDependency `json:"unmet_dependencies"`
-	UpdatedAt         string            `json:"updated_at"`
-	Urgency           *string           `json:"urgency"`
-	Version           int               `json:"version"`
-}
-
 // FromDependencies は依存先の一覧を変換する（空でも `[]`）。
 func FromDependencies(ds []core.DependencyView) []Dependency {
 	out := make([]Dependency, 0, len(ds))
 	for _, d := range ds {
 		out = append(out, Dependency{ChallengeID: d.ChallengeID, PolicyState: d.PolicyState, Satisfied: d.Satisfied, Status: string(d.Status), UpstreamState: d.UpstreamState})
-	}
-	return out
-}
-
-// FromUnmetDependencies は満たされていない依存先の一覧を変換する（空でも `[]`）。
-func FromUnmetDependencies(ds []core.DependencyView) []UnmetDependency {
-	out := make([]UnmetDependency, 0, len(ds))
-	for _, d := range ds {
-		out = append(out, UnmetDependency{ChallengeID: d.ChallengeID, PolicyState: d.PolicyState, Status: string(d.Status), UpstreamState: d.UpstreamState})
 	}
 	return out
 }
@@ -123,19 +87,4 @@ func FromShowChallenge(d *core.ChallengeDetail) ShowChallenge {
 		Reporter: c.Reporter, Status: c.Status, StatusLabel: c.StatusLabel, Title: c.Title, UpdatedAt: c.UpdatedAt,
 		Urgency: c.Urgency, UsesIntegration: d.UsesIntegration, Version: c.Version,
 	}
-}
-
-// FromActionableChallenges は status の actionable の課題を、満たされていない依存先つきで変換する。
-func FromActionableChallenges(cs []core.Challenge, unmet map[string][]core.DependencyView) []ActionableChallenge {
-	out := make([]ActionableChallenge, 0, len(cs))
-	for _, ch := range cs {
-		c := FromChallenge(ch)
-		out = append(out, ActionableChallenge{
-			Context: c.Context, CreatedAt: c.CreatedAt, Description: c.Description, DoneCriteria: c.DoneCriteria,
-			Headline: c.Headline, ID: c.ID, Priority: c.Priority, Reporter: c.Reporter, Status: c.Status,
-			StatusLabel: c.StatusLabel, Title: c.Title, UnmetDependencies: FromUnmetDependencies(unmet[ch.ID]),
-			UpdatedAt: c.UpdatedAt, Urgency: c.Urgency, Version: c.Version,
-		})
-	}
-	return out
 }
