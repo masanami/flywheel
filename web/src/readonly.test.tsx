@@ -302,8 +302,24 @@ it("AC-221: 全画面を操作しても fetch は GET と許可表の POST（承
   const { requests } = installFakes({
     ...fixtures(),
     ...awaitingApproval(),
-    "POST /api/v1/workspaces/alpha/cycle": { started: true },
-    "POST /api/v1/workspaces/beta/cycle": { started: true },
+    "POST /api/v1/workspaces/alpha/cycle": {
+      cycle: { reason: "started", side: "exec", started: true },
+      sides: [
+        {
+          cycle: { reason: "started", side: "exec", started: true },
+          side: "exec",
+        },
+      ],
+    },
+    "POST /api/v1/workspaces/beta/cycle": {
+      cycle: { reason: "started", side: "exec", started: true },
+      sides: [
+        {
+          cycle: { reason: "started", side: "exec", started: true },
+          side: "exec",
+        },
+      ],
+    },
   });
   // 行き先を全部たどり、「サイクルを回す」のボタンがある行き先（その他）では押す。
   await operate(destinations(["alpha", "beta"], "C-1"), () => {

@@ -70,7 +70,7 @@ func New(ln net.Listener, workspaces []core.FleetWorkspace) *Server {
 // newServer は SSE の時間の設定を渡せる版（テストが間隔を短くする）。サイクルの起動は常に失敗させ、
 // テストが自分のバイナリを別プロセスとして起動しないようにする。
 func newServer(ln net.Listener, workspaces []core.FleetWorkspace, cfg eventsConfig) *Server {
-	return newServerWithLauncher(ln, workspaces, cfg, func(string, string) (CycleLaunch, error) {
+	return newServerWithLauncher(ln, workspaces, cfg, func(string, string, core.CycleSide) (CycleLaunch, error) {
 		return CycleLaunch{}, errors.New("サイクルの起動はこの server では無効")
 	})
 }

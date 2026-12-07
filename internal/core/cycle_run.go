@@ -205,6 +205,7 @@ const cycleStalledRounds = 3
 // 周の中の run の失敗（errored 等）は結果の items に示し、エラーにしない（§一括の操作
 // 「周の中の run が失敗しても、cycle は終了コード 0 で終わり」）。返すエラーは、排他が
 // 取れない（ErrLocked）・宣言や入力の不備・ストアの失敗など、周を続けられないものだけ。
+// 段の途中の失敗では、周を閉じられていれば、結果とエラーの両方を返す。
 func (s *Store) RunCycle(ctx context.Context, in CycleRunInput) (*CycleRunResult, error) {
 	if in.Trigger == "" || in.AgentDecl == nil || in.Invoker == nil || in.WorkspaceGit == nil || !in.Side.validOrNone() {
 		return nil, ErrValidation
@@ -291,12 +292,12 @@ func (s *Store) RunCycle(ctx context.Context, in CycleRunInput) (*CycleRunResult
 		}
 	}
 	ended, endErr := s.EndCycleWithReason(endCtx, cyc.ID, endResult, endReason)
-	if err := errors.Join(runErr, endErr); err != nil {
+	if endErr != nil {
 		if runErr != nil {
 			// PartialReleaseError など runErr の型を保つ。
 			return nil, runErr
 		}
-		return nil, err
+		return nil, endErr
 	}
 
 	defaults := []string{}
@@ -310,6 +311,10 @@ func (s *Store) RunCycle(ctx context.Context, in CycleRunInput) (*CycleRunResult
 		RateLimited:        jc.RateLimited(),
 	}
 	res.AddedTasks = added
+	if runErr != nil {
+		// 段の途中で失敗した周も、閉じた周の記録と通した段は返す（両側を回す呼び出し元が、失敗した側も出力に載せる）。
+		return res, runErr
+	}
 	// 終わりの段を通し、排他を放した後に、いま始められるものを数え直す（settled のときだけ）。
 	if in.Continue != nil && endReason == CycleEndSettled && in.AgentDecl.AutoCycle {
 		// そのサイクルで見送った保留は数えない（見送りだけで次のサイクルを始めない）。

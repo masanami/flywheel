@@ -61,6 +61,12 @@ func TestCycleScopeApproveAutoStart(t *testing.T) {
 			if _, err := st.SetCycleScope(ctx, selected, false); err != nil {
 				t.Fatal(err)
 			}
+			if selectedWork {
+				// 実行の側の仕事（承認済みで未実行の release）を、範囲に入れた C-3 に持たせる。
+				declareRepoOR(t, ws)
+				coretest.SetChallengeStatus(t, ws, 3, "done")
+				coretest.InsertApprovedRelease(t, ws, 3, "o/r#1", "abc123", "2026-01-01T00:00:00.000Z")
+			}
 			port, r := recordingServer(t, ws, CycleLaunch{Started: true})
 			reason, started := approveCycle(t, port)
 			want := "no_work"

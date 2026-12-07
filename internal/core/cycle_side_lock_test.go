@@ -169,12 +169,12 @@ func TestBeginCycle_WithoutSide_IsRefusedWhileEitherSideRuns(t *testing.T) {
 	}
 }
 
-func TestBeginCycle_RejectsUnknownSideAndSideWithoutExclusive(t *testing.T) {
+func TestBeginCycle_RejectsUnknownSide(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	for _, in := range []BeginCycleInput{
 		{Trigger: "x", BudgetUSD: 1, Exclusive: true, Side: "both"},
-		{Trigger: "x", BudgetUSD: 1, Side: CycleSideExec},
+		{Trigger: "x", BudgetUSD: 1, Side: "both"},
 	} {
 		if _, err := s.BeginCycle(context.Background(), in); !errors.Is(err, ErrValidation) {
 			t.Errorf("BeginCycle(%+v) err = %v, want ErrValidation", in, err)

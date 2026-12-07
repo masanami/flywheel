@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
+import type { CycleStarted } from "../api/types.gen.ts";
 import { RELOAD_TEXT } from "../labels.ts";
 
 // 「サイクルを回す」のボタン。
@@ -14,6 +15,12 @@ export const CYCLE_NOT_STARTED_NOTE =
   "進められるものが無かったので、始めませんでした。";
 export const CYCLE_LOCKED_NOTE =
   "ほかのサイクルが走っているので、始められませんでした。";
+
+// どれかの側を始めたら「始めた」、始めた側が無く走っている側があれば「走っている」、どちらも無ければ「進むものが無い」。
+function startedNote(res: CycleStarted): string {
+  if (res.sides.some((s) => s.cycle.started)) return CYCLE_STARTED_NOTE;
+  return res.sides.length > 0 ? CYCLE_LOCKED_NOTE : CYCLE_NOT_STARTED_NOTE;
+}
 
 export function CycleStartButton({
   workspace,
@@ -45,13 +52,11 @@ export function CycleStartButton({
       if (alive.current)
         setNote({
           failed: false,
-          text: res.started ? CYCLE_STARTED_NOTE : CYCLE_NOT_STARTED_NOTE,
+          text: startedNote(res),
         });
     } catch (e) {
       if (!alive.current) return;
-      if (e instanceof ApiError && e.code === "locked") {
-        setNote({ failed: false, text: CYCLE_LOCKED_NOTE });
-      } else if (
+      if (
         e instanceof ApiError &&
         (e.status === 403 || e.code === "forbidden_origin")
       ) {

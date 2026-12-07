@@ -2,7 +2,7 @@ package cli
 
 import (
 	"path/filepath"
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -64,17 +64,18 @@ func TestCycle_AllFivePhases_DelegatesAndVerifiesInTheSameCycleWithOnlyGETs(t *t
 	doc := cycleDoc(t, ws)
 
 	assertCycleContract(t, loadJSONContract(t), doc)
-	var names []string
-	for _, p := range doc["phases"].([]any) {
-		names = append(names, p.(map[string]any)["phase"].(string))
-	}
-	if !reflect.DeepEqual(names, []string{"release", "settle", "ingest", "classify", "plan", "run", "verify", "supervise", "learn", "improve", "backup"}) {
-		t.Fatalf("phases = %v", names)
-	}
-	got := collapseConsecutive(orderLogTags(readOrderLog(t, orderLog)))
-	want := []string{"gh", "claude J1", "gh", "claude J2", "claude J3", "claude DELEGATE", "gh", "claude J5"}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("call order = %v, want %v", got, want)
+	assertSidePhases(t, doc)
+	// 両側は並んで走るので、呼び出しの順は側の中でだけ決まる（計画の側は J1 → J2、実行の側は J3 → 委譲 → J5）。
+	got := orderLogTags(readOrderLog(t, orderLog))
+	for _, chain := range [][]string{{"claude J1", "claude J2"}, {"claude J3", "claude DELEGATE", "claude J5"}} {
+		last := -1
+		for _, tag := range chain {
+			i := slices.Index(got, tag)
+			if i <= last {
+				t.Fatalf("call order = %v, want %v in this order", got, chain)
+			}
+			last = i
+		}
 	}
 
 	run := cyclePhase(t, doc, "run")
@@ -130,6 +131,7 @@ func TestCycle_WithoutConnectors_RunAndVerifyPhasesAreSkipped(t *testing.T) {
 	newVerifyingForCase(t, ws, false)
 	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{j1RouteMine("P1")}, "")
 	createTitled(t, ws, "t") // 進められるものが無いと周は始まらない
+	seedExecWork(t, ws)
 
 	doc := cycleDoc(t, ws)
 	for _, r := range runJSON(t, ws, "runs")["runs"].([]any) {
@@ -166,6 +168,7 @@ func TestCycle_WaitingChallengesAreNotTargetsOfRunOrVerify(t *testing.T) {
 	}
 	putRoutedFakeClaudeOnPATH(t, nil, "")
 	createTitled(t, ws, "t") // 進められるものが無いと周は始まらない
+	seedExecWork(t, ws)
 
 	doc := cycleDoc(t, ws)
 

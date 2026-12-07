@@ -184,13 +184,20 @@ it("#803: 「サイクルを回す」を押した後の表示（始めた・始�
   setApi({ startCycle } as never);
   render(<CycleStartButton workspace="alpha" total={2} cycleState="idle" />);
   const btn = screen.getByRole("button", { name: "サイクルを回す" });
-  startCycle.mockResolvedValueOnce({ started: true });
+  const element = (reason: string) => {
+    const cycle = { reason, side: "exec", started: reason === "started" };
+    return { cycle, sides: [{ cycle, side: "exec" }] };
+  };
+  startCycle.mockResolvedValueOnce(element("started"));
   fireEvent.click(btn);
   expect(await screen.findByText(CYCLE_STARTED_NOTE)).toBeInTheDocument();
-  startCycle.mockResolvedValueOnce({ started: false });
+  startCycle.mockResolvedValueOnce({
+    cycle: { reason: "no_work", started: false },
+    sides: [],
+  });
   fireEvent.click(btn);
   expect(await screen.findByText(CYCLE_NOT_STARTED_NOTE)).toBeInTheDocument();
-  startCycle.mockRejectedValueOnce(new ApiError("locked", "locked", 409));
+  startCycle.mockResolvedValueOnce(element("already_running"));
   fireEvent.click(btn);
   expect(await screen.findByText(CYCLE_LOCKED_NOTE)).toBeInTheDocument();
   expect(startCycle).toHaveBeenCalledTimes(3);

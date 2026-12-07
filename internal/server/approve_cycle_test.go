@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -30,6 +31,16 @@ func addUnclassifiedChallenge(t *testing.T, ws string) {
 	}
 }
 
+// addExecWork は、実行の側にいま始められるもの（done の課題の、承認済みで未実行の release）を足す。
+func addExecWork(t *testing.T, ws string) {
+	t.Helper()
+	addUnclassifiedChallenge(t, ws)
+	declareRepoOR(t, ws)
+	id := int(coretest.QueryRows(t, ws, "SELECT MAX(id) FROM challenge")[0][0].(int64))
+	coretest.SetChallengeStatus(t, ws, id, "done")
+	coretest.InsertApprovedRelease(t, ws, id, "o/r#1", "abc123", "2026-01-01T00:00:00.000Z")
+}
+
 func approveCycle(t *testing.T, port int) (string, bool) {
 	t.Helper()
 	v := currentVersion(t, port)
@@ -53,7 +64,7 @@ func approveCycle(t *testing.T, port int) (string, bool) {
 func TestApprovePlanStartsTheCycleOnceWithApprove(t *testing.T) {
 	ws := initWorkspace(t)
 	approvalFixture(t, ws, "awaiting_plan_approval")
-	addUnclassifiedChallenge(t, ws)
+	addExecWork(t, ws)
 	port, r := recordingServer(t, ws, CycleLaunch{Started: true})
 	reason, started := approveCycle(t, port)
 	if reason != "started" || !started {
@@ -83,7 +94,7 @@ func TestApproveCompletionWithoutWorkReportsNoWork(t *testing.T) {
 func TestApproveConflictDoesNotStartTheCycle(t *testing.T) {
 	ws := initWorkspace(t)
 	approvalFixture(t, ws, "awaiting_plan_approval")
-	addUnclassifiedChallenge(t, ws)
+	addExecWork(t, ws)
 	port, r := recordingServer(t, ws, CycleLaunch{Started: true})
 	v := currentVersion(t, port)
 	if code, _ := apiPost(t, port, approvePath, `{"version":`+strconv.Itoa(v+5)+`}`); code != 409 {
@@ -99,7 +110,7 @@ func TestCyclePostKeepsTheUITrigger(t *testing.T) {
 	ws := initWorkspaceWithWork(t)
 	port, r := recordingServer(t, ws, CycleLaunch{Started: true})
 	code, body := apiPost(t, port, cyclePath, "")
-	if code != 200 || body != "{\"started\":true}\n" && body != `{"started":true}` {
+	if code != 200 || !postStarted(t, body) {
 		t.Fatalf("POST = %d %q", code, body)
 	}
 	if n := atomic.LoadInt32(&r.calls); n != 1 || r.trigger != core.CycleTriggerUI {
@@ -107,11 +118,11 @@ func TestCyclePostKeepsTheUITrigger(t *testing.T) {
 	}
 }
 
-// 読んだ後に、始めたプロセスが排他で断られたとき（ほかの操作が先に始めた）は、409 locked。
-func TestCyclePostChildRefusedByLockIsConflict(t *testing.T) {
+// 読んだ後に、始めたプロセスが排他で断られたとき（ほかの操作が先に始めた）は、その側が already_running。
+func TestCyclePostChildRefusedByLockIsAlreadyRunning(t *testing.T) {
 	ws := initWorkspaceWithWork(t)
 	port, _ := recordingServer(t, ws, CycleLaunch{AlreadyRunning: true})
-	if code, body := apiPost(t, port, cyclePath, ""); code != 409 || errCode(t, body) != "locked" {
+	if code, body := apiPost(t, port, cyclePath, ""); code != 200 || postStarted(t, body) || !strings.Contains(body, "already_running") {
 		t.Fatalf("POST = %d %s", code, body)
 	}
 }
@@ -120,7 +131,7 @@ func TestCyclePostChildRefusedByLockIsConflict(t *testing.T) {
 func TestApprovePlanChildRefusedReportsAlreadyRunning(t *testing.T) {
 	ws := initWorkspace(t)
 	approvalFixture(t, ws, "awaiting_plan_approval")
-	addUnclassifiedChallenge(t, ws)
+	addExecWork(t, ws)
 	port, _ := recordingServer(t, ws, CycleLaunch{AlreadyRunning: true})
 	if reason, started := approveCycle(t, port); reason != "already_running" || started {
 		t.Errorf("cycle = %s %v", reason, started)

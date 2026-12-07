@@ -30,7 +30,7 @@ func TestBudgetLimit_RelayedSetsTheLimitAndStartsTheCycle(t *testing.T) {
 	parallelTools(t, false)
 	ws := initializedWorkspace(t)
 	id := createTwoTaskTargetForCase(t, ws)
-	createForCase(t, ws) // いま始められるもの
+	seedExecRelease(t, ws) // 予算を上げた課題の側（実行の側）の、いま始められるもの
 	st := &fakeStarter{launch: server.CycleLaunch{Started: true}}
 
 	code, stdout, stderr := runWithStarter(t, st, "budget", id, "--limit", "25", "--relayed", "--session", "S", "--quote", "上げて", "--workspace", ws, "--json")

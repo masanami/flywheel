@@ -1118,12 +1118,14 @@ export interface CycleScopeRequest {
 }
 
 export interface CycleStarted {
-  started: boolean;
+  cycle: CycleStart;
+  sides: CycleSideStart[];
 }
 
 export interface CycleStart {
   reason: string;
   release_only?: ReleaseOnlyStart | null;
+  side?: string;
   started: boolean;
 }
 
@@ -1131,6 +1133,11 @@ export interface ReleaseOnlyStart {
   challenge_id: string;
   error?: string;
   started: boolean;
+}
+
+export interface CycleSideStart {
+  cycle: CycleStart;
+  side: string;
 }
 
 export interface TreeResponse {

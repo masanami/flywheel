@@ -583,6 +583,7 @@ func missingRequiredVariants(cmd Command) map[string][]string {
 // 本番コードの NewError(CodeUsageError, …) の箇所数と件数を照合する。
 // C-1 は課題、OP-1 は C-1 の不可逆操作として実在させておく。
 var runLevelUsageErrorCases = [][]string{
+	{"cycle", "--side", "other"},                      // --side が plan でも exec でもない
 	{"update", "--version", "../bad"},                 // 配布タグの形式が不正
 	{"update", "--check", "--download-to", "/unused"}, // 確認と候補取得の明示指定が競合
 	{"update"}, // 共通インストールでない実行ファイルから適用

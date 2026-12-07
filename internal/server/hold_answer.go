@@ -51,7 +51,7 @@ func holdAnswerHandler(fleet *Fleet, launch CycleStarter) http.HandlerFunc {
 		id := r.PathValue("id")
 		var (
 			hold *core.Hold
-			cyc  core.CycleStartReason
+			cyc  cycleDecision
 			path string
 		)
 		err := readForCards(ctx, fleet, r.PathValue("name"), func(st *core.Store) error {
@@ -67,7 +67,7 @@ func holdAnswerHandler(fleet *Fleet, launch CycleStarter) http.HandlerFunc {
 				return err
 			}
 			// 回答が成立した後にだけ、CLI と同じ決まりでサイクルを始める。
-			cyc, path = decideCycleStart(ctx, st, false), st.Workspace()
+			cyc, path = decideCycleStart(ctx, st, core.CycleTriggerAnswer, id, false), st.Workspace()
 			return nil
 		})
 		if err != nil {
@@ -75,9 +75,7 @@ func holdAnswerHandler(fleet *Fleet, launch CycleStarter) http.HandlerFunc {
 			return
 		}
 		// 子の起動と合図の待ちは、ワークスペースの借りを返した後に行う。
-		if cyc == core.CycleStartStarted {
-			cyc = startDecidedCycle(path, core.CycleTriggerAnswer, launch)
-		}
-		writeJSON(w, http.StatusOK, view.HoldAnswerResponse{Cycle: view.FromCycleStartReason(cyc), Hold: view.FromHold(*hold)})
+		started := startDecidedCycle(path, core.CycleTriggerAnswer, cyc, launch)
+		writeJSON(w, http.StatusOK, view.HoldAnswerResponse{Cycle: started, Hold: view.FromHold(*hold)})
 	}
 }
