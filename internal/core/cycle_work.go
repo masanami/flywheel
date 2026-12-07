@@ -328,7 +328,16 @@ func (s *Store) CountRoundWork(ctx context.Context, agent *AgentDeclaration, con
 	return s.countRoundWork(ctx, agent, conn, 0)
 }
 
-// countRoundWork は CountRoundWork の本体。cycleDBID が 0 でないとき、そのサイクルで見送った（手 defer）スーパーバイザー待ちの保留は数えない
+// CountRoundWorkForSide は CountRoundWork のうち、側 side の周の段が進めるものと、その側が受け持つ作業中の実行だけを数える
+// （空なら CountRoundWork と同じ）。承認済みで未実行の release の操作は実行の側に数える。
+func (s *Store) CountRoundWorkForSide(ctx context.Context, agent *AgentDeclaration, conn *ConnectorsDeclaration, side CycleSide) (*RoundWork, error) {
+	if !side.validOrNone() {
+		return nil, ErrValidation
+	}
+	return s.countRoundWork(withCycleSide(ctx, side), agent, conn, 0)
+}
+
+// countRoundWork は CountRoundWork の本体。context に周の側があれば、その側の分だけを数える。cycleDBID が 0 でないとき、そのサイクルで見送った（手 defer）スーパーバイザー待ちの保留は数えない
 // （見送りだけで次の回りへ進まない）。
 func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, conn *ConnectorsDeclaration, cycleDBID int64) (*RoundWork, error) {
 	w := &RoundWork{}
@@ -339,9 +348,12 @@ func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, con
 	if err != nil {
 		return nil, err
 	}
+	side := cycleSideOf(ctx)
 	var st CycleWorkStages
 	var runTargets []int64
 	var answered, heldSuccess, unheldStops, landable, parked int
+	// active は両側を合わせた作業中の実行（同時に走らせる数の枠の残りを出す）。specStarts・specStalls・expand は、側によって数える段が変わる。
+	var active, specStarts, specStalls, expand int
 	var reviewRuns []*contractRunRow
 	planVersions := map[int64]*int64{}
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
@@ -355,15 +367,16 @@ func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, con
 			return err
 		}
 		st.Settle = len(jobs)
-		active, err := activeDelegationCount(ctx, tx)
-		if err != nil {
+		if active, err = activeDelegationCount(ctx, tx); err != nil {
 			return err
 		}
-		w.Active = active
+		if w.Active, err = activeSideDelegationCount(ctx, tx); err != nil {
+			return err
+		}
 		if cycleScopeRestricted(ctx) {
 			// Waiting outside the saved scope is not newly actionable. Keep the shared capacity count unchanged.
 			q := `SELECT COUNT(DISTINCT k.challenge_id || ':' || COALESCE(k.task_id,0)) FROM contract_run k JOIN challenge c ON c.id = k.challenge_id WHERE k.ended_at IS NULL AND k.state = 'waiting' AND COALESCE(k.requested_kind, '') <> 'observe' AND NOT ` + contractRunReviewWaitWhere + ` AND NOT ` + ownerWaitContractRunWhere + ` AND NOT EXISTS (SELECT 1 FROM run r WHERE r.challenge_id = k.challenge_id AND r.task_id IS k.task_id AND r.result IS NULL)`
-			q += ` AND NOT (1=1` + cycleScopeWhere(ctx, "k.challenge_id") + `)`
+			q += ` AND NOT (1=1` + cycleScopeWhere(ctx, "k.challenge_id") + `)` + runSideCond(ctx, specContractRunWhere)
 			if err := tx.QueryRowContext(ctx, q).Scan(&parked); err != nil {
 				return err
 			}
@@ -384,12 +397,10 @@ func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, con
 			return err
 		}
 		st.Plan = len(plan)
-		// 計画の後に足す処理（足す依頼を作る・判断点を「足す」の形で呼ぶ）も、計画の段が進める。
-		expand, err := countExpandWork(ctx, tx, agent)
-		if err != nil {
+		// 計画の後に足す処理（足す依頼を作る・判断点を「足す」の形で呼ぶ）。実行の側の周では委譲の段、側を分けない周では計画の段が進める。
+		if expand, err = countExpandWork(ctx, tx, agent); err != nil {
 			return err
 		}
-		st.Plan += expand
 		verify, _, err := selectJ5AutoTargets(ctx, tx)
 		if err != nil {
 			return err
@@ -416,7 +427,8 @@ func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, con
 		if err != nil {
 			return err
 		}
-		st.Run = len(startable) + len(stalls) + flowHolds + len(picked.Blocked) // 進めようが無い課題は、委譲の段が保留にする
+		specStarts, specStalls = len(startable), len(stalls)
+		st.Run = flowHolds + len(picked.Blocked) // 進めようが無い課題は、委譲の段が保留にする
 		// 回答が記録された保留を持つ実行（resume で答えを返す番）。
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM contract_run k JOIN hold h ON h.id = k.wait_hold_id JOIN challenge c ON c.id = k.challenge_id
 			WHERE k.ended_at IS NULL AND k.state = 'waiting' AND h.answered_at IS NOT NULL
@@ -468,7 +480,9 @@ func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, con
 	if err = classifyReadWriteErr(err); err != nil {
 		return nil, err
 	}
-	if conn != nil {
+	// 同時に走らせる数の上限で待つタスクは数えない（作業中の実行が上限に達していれば起動できない）。
+	room := max(0, agent.MaxParallelRuns-active)
+	if conn != nil && side != CycleSidePlan {
 		releases, err := s.ListExecutableReleases(ctx)
 		if err != nil {
 			return nil, err
@@ -477,11 +491,6 @@ func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, con
 		parts, err := s.runnableDelegationParts(ctx, agent, conn, runTargets)
 		if err != nil {
 			return nil, err
-		}
-		// 同時に走らせる数の上限で待つタスクは数えない（作業中の実行が上限に達していれば起動できない）。
-		room := agent.MaxParallelRuns - w.Active
-		if room < 0 {
-			room = 0
 		}
 		launches := parts.launches
 		if launches > room {
@@ -505,6 +514,19 @@ func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, con
 		st.Run += parts.retries + parts.holds + launches + answered + heldSuccess + unheldStops + landable + replies + len(reflects)
 	}
 	w.Active = max(0, w.Active-parked)
+	switch side {
+	case CycleSidePlan:
+		// 下書きづくりも枠を使う。枠が埋まっている間は始められないので数えない。
+		if room == 0 {
+			specStarts = 0
+		}
+		st = CycleWorkStages{Classify: st.Classify, Plan: st.Plan + specStarts + specStalls, Supervise: st.Supervise}
+	case CycleSideExec:
+		st = CycleWorkStages{Release: st.Release, Settle: st.Settle, Run: st.Run + expand, Verify: st.Verify, Supervise: st.Supervise}
+	default:
+		st.Plan += expand
+		st.Run += specStarts + specStalls
+	}
 	w.Stages = st
 	w.Startable = st.sum()
 	return w, nil
@@ -518,9 +540,6 @@ func countSupervisorPendingHolds(ctx context.Context, tx *sql.Tx, agent *AgentDe
 	if !supervisorEnabled(agent) {
 		return 0, nil
 	}
-	var n int
-	err := tx.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM hold h JOIN challenge c ON c.id = h.challenge_id WHERE `+supervisorPendingWhere+supervisorNotDeferredIn+cycleScopeWhere(ctx, "h.challenge_id"),
-		cycleDBID, cycleDBID).Scan(&n)
-	return n, err
+	targets, err := selectSupervisorTargets(ctx, tx, cycleDBID)
+	return len(targets), err
 }

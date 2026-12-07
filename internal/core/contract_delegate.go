@@ -368,6 +368,8 @@ type ContractPollInput struct {
 	// 答える者は問わない）をスーパーバイザーへ回す（それ以外はオーナーの保留へ写す）。Cycle は周の枠超過の共有（nil なら共有しない）。
 	Judgment JudgmentInvoker
 	Cycle    *JudgmentCycle
+	// leaveSpecRuns は、下書きづくりの実行を読まない（計画の側の分）。
+	leaveSpecRuns bool
 }
 
 // ContractRunReport は start・status の 1 回の結果。
@@ -1836,12 +1838,15 @@ func (s *Store) PollContractRuns(ctx context.Context, in ContractPollInput) ([]C
 	}
 	// 保留にし損ねた課題の掃引が失敗しても、その失敗を記録して状態の読みを続ける（1 件の失敗で読み全体を止めない）。
 	var firstErr error
-	if _, err := s.holdUnrecordedContractStops(ctx, in.AgentDecl); err != nil {
-		firstErr = err
-	}
-	// 保留の間に成功していた課題（オーナーが答えて進行中へ戻ったもの）を、start も resume も呼ばずに検証中へ進める。
-	if _, err := s.SubmitHeldContractSuccesses(ctx, only); err != nil {
-		firstErr = firstErrOr(firstErr, err)
+	// 次の 2 つはタスクの実行の後始末なので、計画の側の周は行わない（実行の側が受け持つ）。
+	if cycleSideOf(ctx) != CycleSidePlan {
+		if _, err := s.holdUnrecordedContractStops(ctx, in.AgentDecl); err != nil {
+			firstErr = err
+		}
+		// 保留の間に成功していた課題（オーナーが答えて進行中へ戻ったもの）を、start も resume も呼ばずに検証中へ進める。
+		if _, err := s.SubmitHeldContractSuccesses(ctx, only); err != nil {
+			firstErr = firstErrOr(firstErr, err)
+		}
 	}
 	var rows []*contractRunRow
 	bindings := map[*contractRunRow]*sourceBinding{}
@@ -1853,6 +1858,11 @@ func (s *Store) PollContractRuns(ctx context.Context, in ContractPollInput) ([]C
 		q := contractRunSelect + ` WHERE ended_at IS NULL AND NOT ` + deferredSpecEndWhere + ` AND challenge_id NOT IN (SELECT id FROM challenge WHERE status = 'done')
 			AND (kind = 'task' OR (kind = 'spec' AND challenge_id NOT IN (SELECT id FROM challenge WHERE status = 'withdrawn')) OR (kind = 'reflect' AND (challenge_id IN (SELECT id FROM challenge WHERE status IN ('in_progress', 'verifying', 'awaiting_human'))
 				OR operation_id IN (SELECT id FROM operation WHERE state = 'closed' AND closed_reason IN ('superseded', 'challenge_rejected')))))`
+		// 周の側が受け持つ実行だけを読む（下書きの実行は計画の側、タスクの実行と上げる依頼は実行の側）。
+		q += runSideCond(ctx, `(kind = 'spec')`)
+		if in.leaveSpecRuns {
+			q += ` AND kind <> 'spec'`
+		}
 		args := []any{}
 		if only != nil {
 			q += ` AND challenge_id = ?`

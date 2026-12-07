@@ -103,6 +103,8 @@ type DelegationInvoker interface {
 type DelegateInput struct {
 	// requeuedSpecDrafts は、この呼び出しの状態の確認で下書きづくりの記録を実行待ちへ戻した課題。次の回かサイクルで始める。
 	requeuedSpecDrafts map[int64]bool
+	// leaveSpecDrafts は、下書きづくりを始めず、下書きの実行も読まない（計画の側の分）。
+	leaveSpecDrafts bool
 	// ChallengeID が非 nil なら、その課題 1 件だけを対象にする（ID を指定した個別の
 	// 操作。状態の条件は適用し、上流の状態による除外は適用しない）。nil なら、
 	// 進行中で承認済みの計画を持ち、終了していない run を持たない課題すべてを、
@@ -694,29 +696,20 @@ func (s *Store) RunDelegation(ctx context.Context, in DelegateInput) (*DelegateR
 	if in.Cycle != nil && in.Cycle.cycleID != in.CycleID {
 		return nil, ErrValidation
 	}
-	// 終わっていない契約の run（form: cli）の状態を読んで進める。1 件の読みの失敗は run に記録され、委譲は続ける。
-	// ストアの失敗は返す。それ以外の失敗は、周を止めずに、その課題の not_started（in_progress）として結果に見えるようにする。
-	var pollNotStarted []NotStarted
-	if in.Contract != nil {
-		reports, err := s.PollContractRuns(ctx, ContractPollInput{
-			ChallengeID: in.ChallengeID, AgentDecl: in.AgentDecl, ConnDecl: in.ConnDecl, Client: in.Contract, CycleID: in.CycleID, Reconcile: in.Reconcile,
-			Judgment: in.Judgment, Cycle: in.Cycle, Checks: in.Checks, Compare: in.Compare, Git: in.Git,
-		})
-		if errors.Is(err, ErrStoreError) {
+	// 個別の委譲（flywheel run）は context に側を持たないので、周の記録の側を読む。ID を省いた実行の側の呼び出しは下書きに
+	// 触れない。ID を指定した呼び出しは、オーナーの直接の指示なので絞らない。
+	if cycleSideOf(ctx) == CycleSideNone && in.ChallengeID == nil {
+		side, err := s.sideOfCycle(ctx, in.CycleID)
+		if err != nil {
 			return nil, err
 		}
-		for _, r := range reports {
-			if r.requeuedSpecDraft != 0 {
-				if in.requeuedSpecDrafts == nil {
-					in.requeuedSpecDrafts = map[int64]bool{}
-				}
-				in.requeuedSpecDrafts[r.requeuedSpecDraft] = true
-			}
-			if r.Result != RunResultSucceeded && !r.Held {
-				pollNotStarted = append(pollNotStarted, NotStarted{ChallengeID: r.ChallengeID, Reason: NotStartedInProgress,
-					Detail: fmt.Sprintf("接続ツールの run の状態を読めなかった（失敗の種類: %s。詳細: %s）", r.Result, r.Error)})
-			}
-		}
+		in.leaveSpecDrafts = side == CycleSideExec
+	}
+	// 終わっていない契約の run（form: cli）の状態を読んで進める。1 件の読みの失敗は run に記録され、委譲は続ける。
+	// ストアの失敗は返す。それ以外の失敗は、周を止めずに、その課題の not_started（in_progress）として結果に見えるようにする。
+	pollNotStarted, err := s.pollDelegationRuns(ctx, &in)
+	if err != nil {
+		return nil, err
 	}
 	// 委譲の前の確かめが通らずに立てた保留を確かめ直し、定義が直っていれば閉じる（閉じた課題・タスクは、この後の選びで委譲を始める）。
 	if in.Contract != nil {
@@ -732,12 +725,46 @@ func (s *Store) RunDelegation(ctx context.Context, in DelegateInput) (*DelegateR
 	return res, nil
 }
 
+// pollDelegationRuns は終わっていない契約の run の状態を読んで進め、読めなかったものを not_started にして返す。実行待ちへ戻した
+// 下書きづくりは in へ残す。context に周の側があれば、その側が受け持つ実行だけを読む（PollContractRuns）。
+func (s *Store) pollDelegationRuns(ctx context.Context, in *DelegateInput) ([]NotStarted, error) {
+	if in.Contract == nil {
+		return nil, nil
+	}
+	reports, err := s.PollContractRuns(ctx, ContractPollInput{
+		ChallengeID: in.ChallengeID, AgentDecl: in.AgentDecl, ConnDecl: in.ConnDecl, Client: in.Contract, CycleID: in.CycleID, Reconcile: in.Reconcile,
+		Judgment: in.Judgment, Cycle: in.Cycle, Checks: in.Checks, Compare: in.Compare, Git: in.Git,
+		leaveSpecRuns: in.leaveSpecDrafts,
+	})
+	if errors.Is(err, ErrStoreError) {
+		return nil, err
+	}
+	var notStarted []NotStarted
+	for _, r := range reports {
+		if r.requeuedSpecDraft != 0 {
+			if in.requeuedSpecDrafts == nil {
+				in.requeuedSpecDrafts = map[int64]bool{}
+			}
+			in.requeuedSpecDrafts[r.requeuedSpecDraft] = true
+		}
+		if r.Result != RunResultSucceeded && !r.Held {
+			notStarted = append(notStarted, NotStarted{ChallengeID: r.ChallengeID, Reason: NotStartedInProgress,
+				Detail: fmt.Sprintf("接続ツールの run の状態を読めなかった（失敗の種類: %s。詳細: %s）", r.Result, r.Error)})
+		}
+	}
+	return notStarted, nil
+}
+
 // runDelegationAfterPoll は RunDelegation の、契約の run の状態の読みより後の本体。
 func (s *Store) runDelegationAfterPoll(ctx context.Context, in DelegateInput) (*DelegateResult, error) {
 	// 下書きづくりを始める（承認なし。タスクの起動より先）。ID を指定した呼び出しで対象があれば、ここで終える。
-	specs, specHandled, err := s.startSpecDrafts(ctx, in)
-	if err != nil {
-		return nil, err
+	// 実行の側の周は始めない（計画の側の周が受け持つ）。
+	specs, specHandled := &DelegateResult{}, false
+	var err error
+	if cycleSideOf(ctx) != CycleSideExec && !in.leaveSpecDrafts {
+		if specs, specHandled, err = s.startSpecDrafts(ctx, in); err != nil {
+			return nil, err
+		}
 	}
 	if in.ChallengeID != nil && specHandled {
 		return specs, nil

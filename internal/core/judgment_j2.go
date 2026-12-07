@@ -2236,7 +2236,7 @@ func (s *Store) PlanAutoJ2(ctx context.Context, in J2AutoInput) (*J2AutoResult, 
 		}
 		items, notStarted, err := s.planOneJ2(ctx, in, jc, *ch)
 		if err != nil {
-			if errors.Is(err, ErrRunInProgress) {
+			if errors.Is(err, ErrRunInProgress) || errors.Is(err, ErrConflict) {
 				continue
 			}
 			return nil, err

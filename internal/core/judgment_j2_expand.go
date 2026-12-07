@@ -638,7 +638,7 @@ func (s *Store) expandAutoJ2(ctx context.Context, in J2AutoInput) (*J2AutoResult
 		}
 		item, ns, err := s.runJ2ExpandOnce(ctx, in, jc, *ch, tg)
 		if err != nil {
-			if errors.Is(err, ErrRunInProgress) {
+			if errors.Is(err, ErrRunInProgress) || errors.Is(err, ErrConflict) {
 				continue
 			}
 			return nil, err

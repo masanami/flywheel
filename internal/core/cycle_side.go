@@ -98,3 +98,80 @@ func replannedAfterApproval(ctx context.Context, tx *sql.Tx, cid int64) (bool, e
 	).Scan(&found)
 	return found, err
 }
+
+// cycleSideKey は、走っている周の側を段の中へ伝える context の鍵。段の並び・状態の確認の対象・数え・進みの判定は、この値を読む。
+// 値が無い（側を分けない周・個別の操作）ときは、どちらの側の分も扱う。
+type cycleSideKey struct{}
+
+func withCycleSide(ctx context.Context, side CycleSide) context.Context {
+	return context.WithValue(ctx, cycleSideKey{}, side)
+}
+
+func cycleSideOf(ctx context.Context) CycleSide {
+	side, _ := ctx.Value(cycleSideKey{}).(CycleSide)
+	return side
+}
+
+// sideOfCycle は周 cycleID の記録の側を返す（側を分けない周・記録の無い周は空）。
+func (s *Store) sideOfCycle(ctx context.Context, cycleID string) (CycleSide, error) {
+	id, ok := parseCycleID(cycleID)
+	if !ok {
+		return CycleSideNone, nil
+	}
+	var side string
+	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx, `SELECT COALESCE(side, '') FROM cycle WHERE id = ?`, id).Scan(&side)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	return CycleSide(side), classifyReadWriteErr(err)
+}
+
+// withoutOtherSideChallengesTx は、段の対象の課題の一覧から、context の側ではない側が受け持つ課題を外す
+// （側を分けないときは何も外さない）。
+func withoutOtherSideChallengesTx(ctx context.Context, tx *sql.Tx, challenges []Challenge) ([]Challenge, error) {
+	side := cycleSideOf(ctx)
+	if side == CycleSideNone {
+		return challenges, nil
+	}
+	out := challenges[:0]
+	for _, c := range challenges {
+		cid, ok := parseChallengeID(c.ID)
+		if !ok {
+			continue
+		}
+		got, err := challengeSideTx(ctx, tx, cid)
+		if err != nil {
+			return nil, err
+		}
+		if got == side || got == CycleSideNone {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+// sideAllowsTx は、context の側が課題 cid を受け持つか（側を分けないときは常に真）。スーパーバイザーの保留の選びと
+// 進みの判定が使う。
+func sideAllowsTx(ctx context.Context, tx *sql.Tx, cid int64) (bool, error) {
+	side := cycleSideOf(ctx)
+	if side == CycleSideNone {
+		return true, nil
+	}
+	got, err := challengeSideTx(ctx, tx, cid)
+	return got == side, err
+}
+
+// runSideCond は、実行の記録を context の側の分に絞る SQL の条件（" AND …"。側を分けないときは空）。実行の持ち主は、課題の側ではなく
+// 記録そのもので決める。spec は、記録が仕様の下書きの実行であることを表す SQL の式。下書きの実行は計画の側、ほかは実行の側が持つ。
+func runSideCond(ctx context.Context, spec string) string {
+	switch cycleSideOf(ctx) {
+	case CycleSidePlan:
+		return ` AND ` + spec
+	case CycleSideExec:
+		return ` AND NOT ` + spec
+	}
+	return ""
+}

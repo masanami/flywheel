@@ -95,6 +95,11 @@ func (s *Store) runRounds(ctx context.Context, in CycleRunInput, cycleID string,
 		if reason, ended := roundEndReason(stop, jc.RateLimited(), roundHitCycleBudget(res)); ended {
 			return reason, nil
 		}
+		// 数えより先に読む（この後で実行が終わった課題は、数えの「いま始められるもの」に入る）。
+		blocked, err := s.planWaitsForExecRun(ctx)
+		if err != nil {
+			return "", err
+		}
 		work, err := s.countRoundWork(ctx, in.AgentDecl, in.ConnDecl, cycleDBIDOf(cycleID))
 		if err != nil {
 			return "", err
@@ -107,7 +112,7 @@ func (s *Store) runRounds(ctx context.Context, in CycleRunInput, cycleID string,
 			gov.noProgress = 0
 			continue
 		}
-		switch gov.decide(progressed, work, roundWaitsForChecks(res)) {
+		switch gov.decide(progressed, work, roundWaitsForChecks(res) || blocked) {
 		case roundSettled:
 			return CycleEndSettled, nil
 		case roundStalled:
@@ -123,6 +128,38 @@ func (s *Store) runRounds(ctx context.Context, in CycleRunInput, cycleID string,
 			return CycleEndStopped, nil
 		}
 	}
+}
+
+// planWaitsForExecRun は、計画の側の周が、実行の側の実行が終わるのを待つか。実行の側の周が走っていて、分類済の課題に終わっていない
+// 実行（作り直しの前の版の実行と、その状態の確認）があるとき、その課題は区切り分け・計画の対象にならない。ここで終えると、
+// 実行が終わっても計画の側を始める契機が無い。「作業中の実行」の数えには足さない（その実行は実行の側の分）。
+// 実行の側が走っていなければ、実行を読み進める周が無いので待たない。
+func (s *Store) planWaitsForExecRun(ctx context.Context) (bool, error) {
+	if cycleSideOf(ctx) != CycleSidePlan {
+		return false, nil
+	}
+	var waits bool
+	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		locks, err := loadCycleLocks(ctx, tx, []string{cycleExecLockName})
+		if err != nil || len(liveLocks(locks, s.currentTime(), s.lockStaleThreshold())) == 0 {
+			return err
+		}
+		challenges, err := loadChallengesByStatusSorted(ctx, tx, StatusClassified)
+		if err != nil {
+			return err
+		}
+		for _, ch := range challenges {
+			cid, ok := parseChallengeID(ch.ID)
+			if !ok || !cycleScopeAllows(ctx, cid) || priorityStopsAuto(ch.Priority) {
+				continue
+			}
+			if waits, err = challengeHasActiveRun(ctx, tx, cid); err != nil || waits {
+				return err
+			}
+		}
+		return nil
+	})
+	return waits, classifyReadWriteErr(err)
 }
 
 // roundEndReason は、この回りの終わりで成り立っている理由（止める指示・利用上限・サイクルの費用の上限）から、終える理由を選ぶ。
@@ -244,8 +281,9 @@ func (s *Store) waitBetweenRounds(ctx context.Context, cycleID string, wait func
 
 // padAdvancePhases は、回りの途中で止めて通さなかった進める段を、空の結果で埋める（出力の phases は進める段のすべてを常に持つ）。
 func padAdvancePhases(in CycleRunInput, acc []CyclePhaseResult) []CyclePhaseResult {
-	for i := len(acc); i < len(advancePhaseOrder); i++ {
-		p := advancePhaseOrder[i]
+	order := advancePhaseOrderFor(in.Side)
+	for i := len(acc); i < len(order); i++ {
+		p := order[i]
 		r := CyclePhaseResult{Phase: p, Skipped: advancePhaseSkipped(in, p)}
 		if p == CyclePhaseRelease {
 			r.ReleaseItems = []ReleaseExecItem{}
@@ -255,8 +293,16 @@ func padAdvancePhases(in CycleRunInput, acc []CyclePhaseResult) []CyclePhaseResu
 	return acc
 }
 
-// advancePhaseOrder は進める段の順。
-var advancePhaseOrder = []CyclePhase{CyclePhaseRelease, CyclePhaseSettle, CyclePhaseIngest, CyclePhaseClassify, CyclePhasePlan, CyclePhaseRun, CyclePhaseVerify, CyclePhaseSupervise}
+// advancePhaseOrderFor は、側 side の周が通す進める段を、通す順に返す（空は側を分けない周で、全部の段）。
+func advancePhaseOrderFor(side CycleSide) []CyclePhase {
+	switch side {
+	case CycleSidePlan:
+		return []CyclePhase{CyclePhaseIngest, CyclePhaseClassify, CyclePhasePlan, CyclePhaseSupervise}
+	case CycleSideExec:
+		return []CyclePhase{CyclePhaseRelease, CyclePhaseSettle, CyclePhaseRun, CyclePhaseVerify, CyclePhaseSupervise}
+	}
+	return []CyclePhase{CyclePhaseRelease, CyclePhaseSettle, CyclePhaseIngest, CyclePhaseClassify, CyclePhasePlan, CyclePhaseRun, CyclePhaseVerify, CyclePhaseSupervise}
+}
 
 // roundHitCycleBudget は、この回りの段の結果に、起動しなかった理由がサイクルの費用の上限（cycle_budget）のものが 1 件でもあるか。
 // 課題の枠（run_budget）は含めない。
@@ -325,36 +371,65 @@ func mergeRoundPhases(acc, round []CyclePhaseResult) []CyclePhaseResult {
 func (s *Store) progressFingerprint(ctx context.Context) (string, error) {
 	h := sha256.New()
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
-		queries := []string{
-			`SELECT 'c', id, status FROM challenge ORDER BY id`,
-			`SELECT 't', id, status FROM task ORDER BY id`,
-			`SELECT 'k', id, state || '|' || COALESCE(ended_at, '') || '|' || land_delivered || '|' || COALESCE(land_ref, '') || '|' || COALESCE(requested_kind, '') || '|' || COALESCE(wait_hold_id, '') || '|' || COALESCE(verified_ref, '') || '|' || COALESCE(fix_verified_ref, '') || '|' || COALESCE(fix_pending_ref, '') || '|' || held_success FROM contract_run ORDER BY id`,
-			`SELECT 'o', id, state FROM operation ORDER BY id`,
-			`SELECT 'h', id, COALESCE(answered_at, '') || '|' || COALESCE(closed_at, '') FROM hold ORDER BY id`,
-			`SELECT 's', challenge_id, state FROM slice_split ORDER BY challenge_id`,
-			`SELECT 'ci', challenge_id, create_state || '|' || create_failures || '|' || close_state || '|' || close_failures FROM challenge_issue ORDER BY challenge_id`,
-			`SELECT 'ri', requirement_id, close_state || '|' || close_failures FROM requirement_issue ORDER BY requirement_id`,
+		// 周の側があれば、その側の分だけを見る（もう片方の側の進みを、この側の進みに数えない）。owner は行の持ち主の課題の ID
+		// （0 は課題で絞らない）、only はその表を受け持つ側（空は両側）。
+		queries := []struct {
+			only CycleSide
+			sql  string
+		}{
+			{"", `SELECT 'c', id, status, id FROM challenge ORDER BY id`},
+			{"", `SELECT 't', id, status, challenge_id FROM task ORDER BY id`},
+			{"", `SELECT 'k', id, state || '|' || COALESCE(ended_at, '') || '|' || land_delivered || '|' || COALESCE(land_ref, '') || '|' || COALESCE(requested_kind, '') || '|' || COALESCE(wait_hold_id, '') || '|' || COALESCE(verified_ref, '') || '|' || COALESCE(fix_verified_ref, '') || '|' || COALESCE(fix_pending_ref, '') || '|' || held_success, 0 FROM contract_run WHERE 1=1` + runSideCond(ctx, `(kind = 'spec')`) + ` ORDER BY id`},
+			{CycleSideExec, `SELECT 'o', id, state, 0 FROM operation ORDER BY id`},
+			{"", `SELECT 'h', id, COALESCE(answered_at, '') || '|' || COALESCE(closed_at, ''), challenge_id FROM hold ORDER BY id`},
+			{CycleSidePlan, `SELECT 's', challenge_id, state, 0 FROM slice_split ORDER BY challenge_id`},
+			{CycleSideExec, `SELECT 'ci', challenge_id, create_state || '|' || create_failures || '|' || close_state || '|' || close_failures, 0 FROM challenge_issue ORDER BY challenge_id`},
+			{CycleSideExec, `SELECT 'ri', requirement_id, close_state || '|' || close_failures, 0 FROM requirement_issue ORDER BY requirement_id`},
 		}
+		type row struct {
+			kind, v   string
+			id, owner int64
+		}
+		side := cycleSideOf(ctx)
+		mine := map[int64]bool{} // 課題ごとの受け持ちの判定は 1 回にする
 		for _, q := range queries {
-			rs, err := tx.QueryContext(ctx, q)
+			if side != CycleSideNone && q.only != CycleSideNone && q.only != side {
+				continue
+			}
+			rs, err := tx.QueryContext(ctx, q.sql)
 			if err != nil {
 				return err
 			}
+			var rows []row
 			for rs.Next() {
-				var kind string
-				var id int64
-				var v string
-				if err := rs.Scan(&kind, &id, &v); err != nil {
+				var r row
+				if err := rs.Scan(&r.kind, &r.id, &r.v, &r.owner); err != nil {
 					_ = rs.Close()
 					return err
 				}
-				_, _ = fmt.Fprintf(h, "%s:%d:%s\n", kind, id, v)
+				rows = append(rows, r)
 			}
 			if err := rs.Err(); err != nil {
 				_ = rs.Close()
 				return err
 			}
 			_ = rs.Close()
+			for _, r := range rows {
+				if r.owner != 0 {
+					ok, seen := mine[r.owner]
+					if !seen {
+						var err error
+						if ok, err = sideAllowsTx(ctx, tx, r.owner); err != nil {
+							return err
+						}
+						mine[r.owner] = ok
+					}
+					if !ok {
+						continue
+					}
+				}
+				_, _ = fmt.Fprintf(h, "%s:%d:%s\n", r.kind, r.id, r.v)
+			}
 		}
 		return nil
 	})

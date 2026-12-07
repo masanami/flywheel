@@ -236,7 +236,7 @@ func loadChallengesWithProceedableTasks(ctx context.Context, tx *sql.Tx) ([]Chal
 	if err := sortChallengesByPriorityThenGoal(ctx, tx, out); err != nil {
 		return nil, err
 	}
-	return out, nil
+	return withoutOtherSideChallengesTx(ctx, tx, out)
 }
 
 // openTaskHoldTaskIDs は、課題の、開いているタスクを止める保留が結び付くタスクの内部 ID の集合。
