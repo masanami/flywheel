@@ -262,23 +262,25 @@ test("#1571: 幅 360px で、「関係」の節はページ全体を横にスク
 // タスクの行の ▼ とフローの図（偽の API の C-28。T-43 は ticket-light で修正へ戻った回あり、
 // T-44 は ticket で CI の後にレビューを通って指摘対応へ進み今はレビュー待ち〔本物と同じくレビューの行は steps に無い〕、
 // T-45 は表に無いフロー、T-46 は steps が 0 件、T-47 は ticket でまだ図に写せるステップが無い、T-40 などは委譲の記録なし）
-const row = (page: Page, id: string) =>
-  page.locator(`[data-testid="task-flow-row"][data-task="${id}"]`);
+const toggle = (page: Page, id: string) =>
+  page.locator(`[data-testid="task-flow-toggle"][data-task="${id}"]`);
 
-test("タスクの行の ▼ で図が開閉し、開いているのは同時に 1 つだけ", async ({
+test("タスクの行の ▶／▼ で図が開閉し、開いているのは同時に 1 つだけ", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/challenges/C-28");
-  const t43 = row(page, "T-43");
-  const t44 = row(page, "T-44");
+  const t43 = toggle(page, "T-43");
+  const t44 = toggle(page, "T-44");
+  const body = page.getByTestId("task-flow-body");
   await expect(page.getByTestId("task-flow-diagram")).toHaveCount(0);
-  await t43.getByTestId("task-flow-toggle").click();
+  await t43.click();
   await expect(page.getByTestId("task-flow-diagram")).toHaveCount(1);
-  await expect(t43.getByTestId("task-flow-diagram")).toBeVisible();
-  await t44.getByTestId("task-flow-toggle").click();
+  await expect(body).toHaveAttribute("data-task", "T-43");
+  await expect(body.getByTestId("task-flow-diagram")).toBeVisible();
+  await t44.click();
   await expect(page.getByTestId("task-flow-diagram")).toHaveCount(1);
-  await expect(t44.getByTestId("task-flow-diagram")).toBeVisible();
-  await t44.getByTestId("task-flow-toggle").click();
+  await expect(body).toHaveAttribute("data-task", "T-44");
+  await t44.click();
   await expect(page.getByTestId("task-flow-diagram")).toHaveCount(0);
 });
 
@@ -286,7 +288,7 @@ test("ticket-light の図: 今いる CI を強調し、通った線と修正へ�
   page,
 }) => {
   await page.goto("/#/a/alpha/challenges/C-28");
-  await row(page, "T-43").getByTestId("task-flow-toggle").click();
+  await toggle(page, "T-43").click();
   const d = page.getByTestId("task-flow-diagram");
   await expect(d.locator('[data-node="CI"]')).toHaveAttribute(
     "data-current",
@@ -317,7 +319,7 @@ test("ticket の図: 表に無い同期は飛ばし、steps に行の無いレ�
   page,
 }) => {
   await page.goto("/#/a/alpha/challenges/C-28");
-  await row(page, "T-44").getByTestId("task-flow-toggle").click();
+  await toggle(page, "T-44").click();
   const d = page.getByTestId("task-flow-diagram");
   await expect(d.locator('[data-node="レビュー"]')).toHaveAttribute(
     "data-current",
@@ -343,7 +345,7 @@ test("ticket の図: 表に無い同期は飛ばし、steps に行の無いレ�
       "data-taken",
       "true",
     );
-  await expect(d.locator('[data-edge="レビュー>完了確認"]')).toHaveAttribute(
+  await expect(d.locator('[data-edge="レビュー>マージ"]')).toHaveAttribute(
     "data-taken",
     "false",
   );
@@ -351,10 +353,10 @@ test("ticket の図: 表に無い同期は飛ばし、steps に行の無いレ�
 
 test("図の右端の節点が切れず、往復の線は別の座標を通る", async ({ page }) => {
   await page.goto("/#/a/alpha/challenges/C-28");
-  await row(page, "T-44").getByTestId("task-flow-toggle").click();
+  await toggle(page, "T-44").click();
   const d = page.getByTestId("task-flow-diagram");
   const box = await d.boundingBox();
-  const land = await d.locator('[data-node="完了確認"] rect').boundingBox();
+  const land = await d.locator('[data-node="マージ"] rect').boundingBox();
   expect(box).not.toBeNull();
   expect(land).not.toBeNull();
   expect((land?.x ?? 0) + (land?.width ?? 0)).toBeLessThanOrEqual(
@@ -376,7 +378,7 @@ test("まだ図に写せるステップが無いタスクは、開くと図の�
   page,
 }) => {
   await page.goto("/#/a/alpha/challenges/C-28");
-  await row(page, "T-47").getByTestId("task-flow-toggle").click();
+  await toggle(page, "T-47").click();
   await expect(page.getByTestId("task-flow-diagram")).toHaveCount(0);
   await expect(page.getByTestId("task-flow-body")).toHaveText(
     "まだ始まっていません",
@@ -387,7 +389,7 @@ test("表に無いフローは図でなく、通ったステップが始まっ�
   page,
 }) => {
   await page.goto("/#/a/alpha/challenges/C-28");
-  await row(page, "T-45").getByTestId("task-flow-toggle").click();
+  await toggle(page, "T-45").click();
   await expect(page.getByTestId("task-flow-diagram")).toHaveCount(0);
   await expect(page.getByTestId("task-flow-steps").locator("li")).toHaveText([
     "prepare",
@@ -396,18 +398,32 @@ test("表に無いフローは図でなく、通ったステップが始まっ�
   ]);
 });
 
-test("委譲の記録が無い・steps が 0 件のタスクの行には ▼ が出ない", async ({
+test("委譲の記録が無い・steps が 0 件のタスクの行には ▶ が出ない", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/challenges/C-28");
-  await expect(row(page, "T-40")).toBeVisible();
-  await expect(row(page, "T-40").getByTestId("task-flow-toggle")).toHaveCount(
-    0,
-  );
-  await expect(row(page, "T-46").getByTestId("task-flow-toggle")).toHaveCount(
-    0,
-  );
-  await expect(row(page, "T-43").getByTestId("task-flow-toggle")).toHaveCount(
-    1,
-  );
+  await expect(
+    page.locator('[data-testid="task-box"][href*="T-40"]'),
+  ).toBeVisible();
+  await expect(toggle(page, "T-40")).toHaveCount(0);
+  await expect(toggle(page, "T-46")).toHaveCount(0);
+  await expect(toggle(page, "T-43")).toHaveCount(1);
+});
+
+test("タスクの名前は詳細の中で 1 回だけ出て、その行の ▶ で図が開き、図に「完了確認」が出ず「マージ」が出る", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/challenges/C-28");
+  const title = page
+    .getByTestId("detail-tree-view")
+    .getByText("手順 4 を進める", {
+      exact: true,
+    });
+  await expect(title).toHaveCount(1);
+  await expect(page.getByTestId("task-flow-list")).toHaveCount(0);
+  await toggle(page, "T-43").click();
+  await expect(title).toHaveCount(1);
+  const d = page.getByTestId("task-flow-diagram");
+  await expect(d.locator('[data-node="マージ"]')).toHaveCount(1);
+  await expect(d.getByText("完了確認")).toHaveCount(0);
 });

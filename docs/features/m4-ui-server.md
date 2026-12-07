@@ -221,7 +221,7 @@ S1 の UI は旧 board の画面を移植した 4 つのタブ（ボード・人
 - [ ] UI から一括の操作（`flywheel cycle`）を手動で起動できる。server は `flywheel cycle --trigger ui` を別のプロセスとして起動し、終わるのを待たない。サイクルの排他（M3 の `locked`）に当たれば、そのことを示す【決定 2026-10-09 オーナー M4H11】
 - [ ] 定期実行は要件にしない。flywheel は server の中のスケジューラも、cron の設定の生成も持たない。1 周は CLI か、上の UI の手動の起動から始める【決定 2026-10-09 オーナー M4H11】
 - [ ] UI から起票・人間記入欄の編集・優先度の変更・上流の更新の既読は行わない（起票は AI が行い、手動のときは GitHub の Issue に起票する。優先度は AI が付ける）【決定 2026-10-12 オーナー M4H19】
-- 上の決定の後、設定の画面から「自動でサイクルを始めるか」「サイクル 1 回の上限」「1 回の実行の上限」の 3 欄は変えられるようにした（上限は上げる・下げるとも受ける）。書き換えるのは宣言のファイル `agent.json` で、`GET …/settings` の `version` を `POST …/settings` の `expected_version` に添える。違えば `conflict`。コマンド `flywheel settings set` と同じ規則（[m1-core.md](m1-core.md)）【決定 2026-12-07 オーナー flywheel#1581】
+- 上の決定の後、設定の画面から「自動でサイクルを始めるか」「サイクル 1 回の上限」「1 回の実行の上限」の 3 欄は変えられるようにした（上限は上げる・下げるとも受ける）。書き換えるのは宣言のファイル `agent.json` で、`GET …/settings` の `version` を `POST …/settings` の `expected_version` に添える。違えば `conflict`。コマンド `flywheel settings set` と同じ規則（[m1-core.md](m1-core.md)）【決定 2026-12-07 オーナー flywheel#1581】。大きさごとの枠（`size_budgets_usd` の impl・review）は、コマンド `flywheel settings set --size-budget <S|M|L>.<impl|review>=<USD>` だけで変えられる（画面から編集する口は足さない。画面は対話の欄で頼む案内を出す）【決定 2026-12-07 オーナー flywheel#1657】
 
 ### 対話で受けた承認・回答・差し戻し・予算の増額の記録 [S3]
 

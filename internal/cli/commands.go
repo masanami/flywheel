@@ -502,7 +502,7 @@ func defaultCommands() []Command {
 			// agent.json の許可した欄を書き換える。本人確認つき（端末か --relayed）。
 			Path:          []string{"settings", "set"},
 			RequiresStore: true,
-			Flags:         append([]flagDef{{Name: "auto-cycle", HasValue: true}, {Name: "cycle-budget-usd", HasValue: true}, {Name: "max-run-budget-usd", HasValue: true}}, relayedFlags()...),
+			Flags:         append([]flagDef{{Name: "auto-cycle", HasValue: true}, {Name: "cycle-budget-usd", HasValue: true}, {Name: "max-run-budget-usd", HasValue: true}, {Name: "size-budget", HasValue: true, Repeatable: true}}, relayedFlags()...),
 			Run:           runSettingsSet,
 		},
 		{
