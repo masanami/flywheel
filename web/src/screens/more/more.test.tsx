@@ -40,7 +40,6 @@ const cycleBody = (over: Record<string, unknown> = {}) => ({
   last_started_at: null,
   running: null,
   state: "idle",
-  supervisor_actions: [],
   ...over,
 });
 

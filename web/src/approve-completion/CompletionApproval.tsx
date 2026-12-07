@@ -11,7 +11,6 @@ import { COMPLETION_APPROVED_NOTE } from "../guidance.ts";
 import {
   LOADING_TEXT,
   OPERATION_KIND_LABELS,
-  RELEASE_MERGE_IN_TEXT,
   VERDICT_LABELS,
   label,
 } from "../labels.ts";
@@ -37,6 +36,7 @@ import {
   headMoved,
   prNumberOf,
   recommendationOf,
+  releaseMergeInText,
 } from "./words.ts";
 
 interface Loaded {
@@ -245,14 +245,9 @@ export function CompletionApproval({
               const pr = prNumberOf(r.ref);
               const name = pr !== null ? `PR #${pr}` : (r.ref ?? r.summary);
               const href = safeHref(r.ref);
-              const head =
-                r.head_sha !== null ? (
-                  <>
-                    最新のコミット <code>{r.head_sha}</code>
-                  </>
-                ) : (
-                  HEAD_UNREADABLE_TEXT
-                );
+              // コミットのハッシュは出さない（押した時点で先頭が動いていればサーバが断る）。読めないときだけ知らせる。
+              const headNote =
+                r.head_sha === null ? `（${HEAD_UNREADABLE_TEXT}）` : "";
               return (
                 <li key={r.id} data-release={r.id}>
                   {r.approved_with_completion ? (
@@ -269,22 +264,19 @@ export function CompletionApproval({
                       ) : (
                         name
                       )}{" "}
-                      を main マージする（{head}）
+                      を main マージする{headNote}
                       {r.merge_in !== null && (
                         <span data-testid="release-merge-in">
                           {" "}
-                          {RELEASE_MERGE_IN_TEXT}
-                          <code>{r.merge_in.verified_head}</code>
-                          {" → "}
-                          <code>{r.merge_in.head}</code>
-                          {`（後から入ったコミット ${r.merge_in.commits.length} 件）`}
+                          {releaseMergeInText(r.merge_in.commits.length)}
                         </span>
                       )}
                     </>
                   ) : (
                     <>
                       {name} は同時には承認されません
-                      {r.excluded_note ? `: ${r.excluded_note}` : ""}（{head}）
+                      {r.excluded_note ? `: ${r.excluded_note}` : ""}
+                      {headNote}
                     </>
                   )}
                 </li>

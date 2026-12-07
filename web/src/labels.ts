@@ -320,9 +320,6 @@ export type CycleState = (typeof CYCLE_STATES)[number];
 // 読み込みの最中に出す文（枠と各画面で同じ）。
 export const LOADING_TEXT = "読み込んでいます";
 
-// 検証の後に既定ブランチの取り込みだけが入り、CI が通っている head を同時に承認するときの注記（merge_in）。
-export const RELEASE_MERGE_IN_TEXT =
-  "検証の後に既定ブランチの取り込みだけが入った head です（CI は通っています。検証の head → 今の head）: ";
 // 枠に数える使った額（tasks[].spent_usd）の見出し（タスクの詳細の「枠」の欄）。
 export const TASK_SPENT_LABEL = "使った額";
 

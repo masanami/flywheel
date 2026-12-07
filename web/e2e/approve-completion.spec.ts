@@ -32,7 +32,7 @@ test("#1558: 完了確認の行は、開くまで本文を出さず、開くと�
     "承認",
   );
   await expect(body.getByTestId("completion-targets")).toContainText(
-    "承認すると PR #412 を main マージする（最新のコミット 3f9c2ab7d41e）",
+    "承認すると PR #412 を main マージする",
   );
   await expect(
     body.getByTestId("approval-conditions-after-release"),

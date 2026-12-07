@@ -378,7 +378,7 @@ it("AC-7: main マージの操作ごとに対象とリンクが出る（http・h
   );
   const m = await open();
   const r1 = m.querySelector('[data-release="O-1"]') as HTMLElement;
-  expect(r1.textContent).toContain("abc123");
+  expect(r1.textContent).not.toContain("abc123");
   expect(within(r1).getByRole("link")).toHaveAttribute(
     "href",
     "https://example.com/r/9",
@@ -422,7 +422,7 @@ it("main マージの操作の head（head_sha）が null のときは「先頭�
   const m = await open();
   const r1 = m.querySelector('[data-release="O-1"]') as HTMLElement;
   const r3 = m.querySelector('[data-release="O-3"]') as HTMLElement;
-  expect(r1.textContent).toContain("abc123");
+  expect(r1.textContent).not.toContain("abc123");
   expect(r1.textContent).not.toContain(HEAD_UNREADABLE_TEXT);
   expect(r3.textContent).toContain(HEAD_UNREADABLE_TEXT);
   // 同時に承認されるかは、サーバの判定（approved_with_completion・excluded_note）のとおりに示す。
@@ -806,9 +806,13 @@ it("#1582: 課題の詳細の完了確認の部品に、取り込みの可否・
   expect(within(part).getByTestId("approval-mergeability")).toHaveTextContent(
     "競合はありません",
   );
-  expect(within(part).getByTestId("release-merge-in")).toHaveTextContent(
-    "後から入ったコミット 1 件",
-  );
+  const mergeIn = within(part).getByTestId("release-merge-in");
+  expect(mergeIn).toHaveTextContent("検証の後にコミットが 1 件足されました");
+  expect(mergeIn.textContent).not.toContain("abc123");
+  expect(mergeIn.textContent).not.toContain("def456");
+  expect(
+    within(part).getByTestId("completion-targets").textContent,
+  ).not.toContain("def456");
   expect(within(part).getByTestId("conflict-fixes")).toHaveTextContent("a.go");
 });
 
@@ -1179,7 +1183,7 @@ it("#1558: 満たしていない検証が 1 つでもあれば推奨は「詳細
   expect(within(empty).queryByTestId("completion-expected")).toBeNull();
 });
 
-it("#1558: PR が 1 つなら「承認すると PR #<番号> を main マージする（最新のコミット …）」、2 つ以上なら全件、先頭を読めない PR は「先頭を読めません」", async () => {
+it("#1558: PR が 1 つなら「承認すると PR #<番号> を main マージする」、2 つ以上なら全件、先頭を読めない PR は「先頭を読めません」", async () => {
   const { body } = await openBody(
     {},
     {
@@ -1193,9 +1197,7 @@ it("#1558: PR が 1 つなら「承認すると PR #<番号> を main マージ�
     .getByTestId("completion-targets")
     .querySelectorAll("li");
   expect(items).toHaveLength(2);
-  expect(items[0]?.textContent).toBe(
-    "承認すると PR #412 を main マージする（最新のコミット 3f9c2ab7d41e）",
-  );
+  expect(items[0]?.textContent).toBe("承認すると PR #412 を main マージする");
   expect(items[1]?.textContent).toBe(
     "承認すると PR #413 を main マージする（先頭を読めません）",
   );

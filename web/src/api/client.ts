@@ -119,7 +119,7 @@ export interface ReadApi {
   // フォローアップ。status の既定は open。
   followups(name: string, status?: string): Promise<FollowupListResponse>;
   challenges(name: string): Promise<ListCardResponse>;
-  // サイクルの様子。対象のサイクルのスーパーバイザーの手と費用の内訳（supervisor_actions・costs）を含む。
+  // サイクルの様子。対象のサイクルの費用の内訳（costs）を含む。
   cycle(name: string): Promise<CycleScreen>;
   challenge(name: string, id: string): Promise<ShowCardResponse>;
   // 課題の仕様の文書の本文。読む場所は core が決める（送るのは課題の ID だけ）。
