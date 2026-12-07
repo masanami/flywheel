@@ -138,6 +138,12 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* 通したコンフリクトの解消の行（共有の部品 ConflictFixesView）。直したファイルの名前は、ディレクトリを含む空白の無い長い語になりうる
+ * （幅 360px の試験では 19 字の名前でも枠に収まらなかった。極端に長い名前は web/src/mock/tree.ts・moved.ts の偽のデータ）。語の途中でも折り返す。 */
+.conflict-fix {
+  overflow-wrap: anywhere;
+}
+
 /* 承認方法の案内。ターミナルのコマンドは長い。flex の子の最小幅（内容幅）で親を押し広げず、列の幅の中で横スクロールさせる（幅 360px）。 */
 /* ターミナルのコマンドは長い。flex の子の最小幅（内容幅）で親を押し広げず、列の幅の中で横スクロールさせる（幅 360px）。 */
 .approval-guide-item {
@@ -799,11 +805,6 @@ a.task-box:hover {
 }
 .task-holds > li {
   margin-bottom: 0.5rem;
-}
-
-/* 通したコンフリクトの解消の行。直したファイルの名前（空白の無い長い語）が、狭い幅で枠からはみ出さないよう、語の途中でも折り返す。 */
-.conflict-fix {
-  overflow-wrap: anywhere;
 }
 
 /* 知らせ（最近起きたこと・対話の欄）。幅の狭い画面でも語が枠からはみ出さない。 */
