@@ -56,6 +56,8 @@ type Server struct {
 	chat       *chatRunner
 	updateGate sync.RWMutex
 	updating   bool
+	// workspaceGit は設定の書き換えをコミットする口。SetWorkspaceGit が渡す。
+	workspaceGit core.WorkspaceGit
 }
 
 // New は ln（Listen の戻り値）で、workspaces（宣言の順）を束ねて配信する Server を
@@ -83,6 +85,7 @@ func newServerWithLauncher(ln net.Listener, workspaces []core.FleetWorkspace, cf
 	s.chat.recoverInterrupted(context.Background())
 	removeStaleChatBins()
 	port := ln.Addr().(*net.TCPAddr).Port
+	cfg.workspaceGit = func() core.WorkspaceGit { return s.workspaceGit }
 	s.http = &http.Server{
 		Handler:           s.updateAdmission(newHandler(port, s.fleet, s.checks, s.hub, s.done, cfg, launch, s.chat)),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -98,6 +101,10 @@ func (s *Server) SetChatInvoker(inv core.ChatConversationInvoker) {
 	s.chat.invoker = inv
 	s.chat.mu.Unlock()
 }
+
+// SetWorkspaceGit はワークスペースの Git の口（設定の書き換えのコミットに使う）を渡す。Serve の前に呼ぶ。
+// 渡さなければ、書き換えの結果は「コミットできなかった」になる。
+func (s *Server) SetWorkspaceGit(git core.WorkspaceGit) { s.workspaceGit = git }
 
 // Addr は待ち受けのアドレス。
 func (s *Server) Addr() net.Addr { return s.ln.Addr() }
@@ -175,7 +182,7 @@ func newHandler(port int, fleet *Fleet, checks *checkCache, hub *eventHub, done 
 	mux.HandleFunc("/api/v1/workspaces/{name}/goals/add", goalsWriteHandler(fleet, goalWriteAdd))
 	mux.HandleFunc("/api/v1/workspaces/{name}/goals/{id}/edit", goalsWriteHandler(fleet, goalWriteEdit))
 	mux.HandleFunc("/api/v1/workspaces/{name}/goals/{id}/withdraw", goalsWriteHandler(fleet, goalWriteWithdraw))
-	mux.HandleFunc("/api/v1/workspaces/{name}/settings", settingsHandler(fleet))
+	mux.HandleFunc("/api/v1/workspaces/{name}/settings", settingsHandler(fleet, cfg.workspaceGit))
 	mux.HandleFunc("/api/v1/workspaces/{name}/priorities", prioritiesHandler(fleet))
 	mux.HandleFunc("/api/v1/workspaces/{name}/cycle", cycleHandler(fleet, launch))
 	mux.HandleFunc("/api/v1/workspaces/{name}/cycle/scope", cycleScopeHandler(fleet))

@@ -41,6 +41,8 @@ import type {
   RunReportResponse,
   RunsResponse,
   SettingsResponse,
+  SettingsUpdateRequest,
+  SettingsUpdateResponse,
   ShowCardResponse,
   StatusResponse,
   TreeResponse,
@@ -229,6 +231,10 @@ export interface ScreenWriteApi {
     name: string,
     req: FollowupDropRequest,
   ): Promise<FollowupListResponse>;
+  settingsUpdate(
+    name: string,
+    req: SettingsUpdateRequest,
+  ): Promise<SettingsUpdateResponse>;
   goalAdd(name: string, req: GoalAddRequest): Promise<GoalResponse>;
   goalEdit(
     name: string,
@@ -368,6 +374,8 @@ const screenWriteApi: ScreenWriteApi = {
     post<FollowupListResponse>(`${ws(name)}/followups/done`, req),
   followupsDrop: (name, req) =>
     post<FollowupListResponse>(`${ws(name)}/followups/drop`, req),
+  settingsUpdate: (name, req) =>
+    post<SettingsUpdateResponse>(`${ws(name)}/settings`, req),
   goalAdd: (name, req) => post<GoalResponse>(`${ws(name)}/goals/add`, req),
   goalEdit: (name, id, req) =>
     post<GoalResponse>(`${ws(name)}/goals/${encodeURIComponent(id)}/edit`, req),
@@ -437,6 +445,7 @@ export const api: ApiClient = {
   cycleStop: (n) => impl.cycleStop(n),
   followupsDone: (n, r) => impl.followupsDone(n, r),
   followupsDrop: (n, r) => impl.followupsDrop(n, r),
+  settingsUpdate: (n, r) => impl.settingsUpdate(n, r),
   goalAdd: (n, r) => impl.goalAdd(n, r),
   goalEdit: (n, i, r) => impl.goalEdit(n, i, r),
   goalWithdraw: (n, i, r) => impl.goalWithdraw(n, i, r),
