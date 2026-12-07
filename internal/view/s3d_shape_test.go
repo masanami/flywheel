@@ -125,3 +125,18 @@ func TestTaskDelegate_DefinitionShape(t *testing.T) {
 		t.Errorf("shape = %s", s)
 	}
 }
+
+// delegate.graph は、フローの定義のステップと遷移（#1694）。記録の無い実行は null。
+func TestTaskDelegate_GraphShape(t *testing.T) {
+	got := view.FromTasks([]core.Task{{Detail: core.TaskDetail{Delegate: &core.TaskDelegate{Graph: &core.ContractGraph{
+		Steps:       []core.ContractGraphStep{{ID: "implement", Kind: "llm"}, {ID: "review", Kind: "gate"}},
+		Transitions: []core.ContractGraphTransition{{From: "implement", Outcome: "pass", To: "review"}},
+	}}}}})
+	if s := marshal(t, *got[0].Delegate.Graph); s != `{"steps":[{"id":"implement","kind":"llm"},{"id":"review","kind":"gate"}],"transitions":[{"from":"implement","outcome":"pass","to":"review"}]}` {
+		t.Errorf("shape = %s", s)
+	}
+	none := view.FromTasks([]core.Task{{Detail: core.TaskDetail{Delegate: &core.TaskDelegate{}}}})
+	if s := marshal(t, *none[0].Delegate); !strings.Contains(s, `"graph":null`) {
+		t.Errorf("delegate without a graph = %s", s)
+	}
+}

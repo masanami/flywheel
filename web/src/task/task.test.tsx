@@ -770,6 +770,7 @@ const D = (p: Partial<NonNullable<Task["delegate"]>> = {}) => ({
   summary: "要約",
   flow: null,
   definition: null,
+  graph: null,
   steps: [],
   ...p,
 });

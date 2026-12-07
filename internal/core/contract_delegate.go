@@ -130,6 +130,9 @@ type ContractStatus struct {
 	// LinuxCI は出力の linux_ci（フローの Linux の CI のステップの、最後に出力を返した実行の機械の記録。無い・形が合わないときは nil）。
 	// contract_run.linux_ci に残す。nil のときは記録を変えない（完了の確かめが、検証する版の結果を読む）。
 	LinuxCI *ContractLinuxCI
+	// Graph は出力の graph（委譲の実行が動いたフローの定義のステップと遷移。#1694。無い・形が合わないときは nil）。
+	// 中身が正しい（validContractGraph）ときだけ contract_run.definition_graph に残す。nil・壊れた値のときは記録を変えない。
+	Graph *ContractGraph
 	// Steps は出力の steps。nil は「無い」（steps が無い・形が合わない）で、ステップの行に触らない。
 	// 空の非 nil は「在って 0 件」で、その委譲の実行のステップの行をすべて消す。
 	Steps []ContractStep
@@ -162,6 +165,47 @@ type ContractLinuxCI struct {
 	WorkflowChanged bool `json:"workflow_changed"`
 	// DeclarationChanged は PR が宣言 .claude-harness/linux-ci.json を変えているか（判定は宛先の版の宣言で行う。PR が入ると以後の規則が変わる）。
 	DeclarationChanged bool `json:"declaration_changed"`
+}
+
+// ContractGraph は契約の出力の graph（#1694）。json の名前は契約の出力と contract_run.definition_graph の形。
+// Steps は定義のステップ（宣言順。先頭が開始ステップ）、Transitions はステップからステップへの遷移（outcome ごと）。
+// 画面がタスクのフローの図を描くためだけに使い、core の規則はこれを読まない。
+type ContractGraph struct {
+	Steps       []ContractGraphStep       `json:"steps"`
+	Transitions []ContractGraphTransition `json:"transitions"`
+}
+
+// ContractGraphStep は ContractGraph.Steps の要素（ステップの id と種類）。
+type ContractGraphStep struct {
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+}
+
+// ContractGraphTransition は ContractGraph.Transitions の要素（From のステップが Outcome を返したら To のステップへ）。
+type ContractGraphTransition struct {
+	From    string `json:"from"`
+	Outcome string `json:"outcome"`
+	To      string `json:"to"`
+}
+
+// validContractGraph は g にステップが 1 つ以上あり、id が空でなく重ならず、遷移の両端がステップを指し、outcome が空でないか。
+func validContractGraph(g *ContractGraph) bool {
+	if g == nil || len(g.Steps) == 0 {
+		return false
+	}
+	ids := make(map[string]bool, len(g.Steps))
+	for _, s := range g.Steps {
+		if s.ID == "" || ids[s.ID] {
+			return false
+		}
+		ids[s.ID] = true
+	}
+	for _, tr := range g.Transitions {
+		if !ids[tr.From] || !ids[tr.To] || tr.Outcome == "" {
+			return false
+		}
+	}
+	return true
 }
 
 // ContractGateCheck は ContractQualityGate.Checks の要素（検査の runner が返したゲートの名前と結果 pass | fail | skip）。
@@ -1694,6 +1738,16 @@ func writeContractFlowAndSteps(ctx context.Context, tx *sql.Tx, rowID int64, st 
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE contract_run SET linux_ci = ? WHERE id = ?`, string(b), rowID); err != nil {
+			return err
+		}
+	}
+	// フローの定義のステップと遷移も、出力にあって中身が正しいときだけ写す（無い出力・壊れた値で、前の記録を消さない）。
+	if g := st.Graph; validContractGraph(g) {
+		b, err := json.Marshal(g)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE contract_run SET definition_graph = ? WHERE id = ?`, string(b), rowID); err != nil {
 			return err
 		}
 	}

@@ -10,6 +10,7 @@ import type {
   TreeResponse,
   TreeTask,
 } from "../api/types.gen.ts";
+import { TICKET_GRAPH, TICKET_LIGHT_GRAPH } from "./flowGraphs.ts";
 
 const base = (
   id: string,
@@ -395,62 +396,66 @@ export function alphaDetailExtras(id: string): Extras {
 }
 
 // 手順 4〜8（T-43〜T-47）にだけ委譲の記録を持たせる（フローの図の試験用）。
-// 本物の記録の並びにそろえる: ステップの state は running・finished、kind は定義の種類（llm・command・pull-request）、
-// レビューは待ちのステップ（gate）で steps に行を持たない（待ちは delegate の state が waiting・requested_kind が review）。
-const STEP_KIND: Record<string, string> = {
-  implement: "llm",
-  fix: "llm",
-  respond: "llm",
-  quality: "command",
-  ci: "command",
-  prepare: "command",
-  verify: "command",
-  resolve: "command",
-  workspace: "workspace",
-  publish: "pull-request",
-  sync: "pull-request",
-  land: "pull-request",
-};
+// 本物の記録の並びにそろえる: ステップは「id:結果」（実行中の最後のステップは結果なし）、待つステップ（gate）は steps に行を持たない
+// （待ちは delegate の state が waiting）。graph は組み込みの定義から写したもの（表に無いフローは graph なし）。
+const STEP_KIND: Record<string, string> = Object.fromEntries(
+  [...TICKET_GRAPH.steps, ...TICKET_LIGHT_GRAPH.steps].map((s) => [
+    s.id,
+    s.kind,
+  ]),
+);
 
 function mockDelegate(i: number): Task["delegate"] {
   const seq: Record<
     number,
     {
       flow: string;
-      steps: string[];
+      steps: string;
       state?: string;
       requested_kind?: string;
     }
   > = {
-    // 修正へ戻った回あり。今は CI の最中
+    // 品質検査から修正へ戻った回あり。今は CI の最中
     3: {
       flow: "ticket-light",
-      steps: ["implement", "quality", "fix", "quality", "publish", "ci"],
+      steps:
+        "resolve:ok integration-route:none branch:ok workspace:created implement:pass self-review:clean commit:committed sync:current quality:fail fix:pass self-review:clean commit:committed sync:current quality:pass publish:opened ci",
     },
     // CI の後にレビューを通って指摘対応へ、直して戻り、今はレビュー待ち
     4: {
       flow: "ticket",
-      steps: ["implement", "sync", "quality", "publish", "ci", "respond"],
+      steps:
+        "resolve:ok integration-route:none analyze:ok workspace:created implement:pass self-review:clean commit:committed sync:current e2e-route:no quality:pass publish:opened ci:green linux-ci:not_needed respond:pushed quality:pass publish:updated ci:green linux-ci:not_needed",
       state: "waiting",
       requested_kind: "review",
     },
-    5: { flow: "custom-flow", steps: ["prepare", "implement", "verify"] },
-    6: { flow: "ticket-light", steps: [] },
-    // 図に写せるステップがまだ無い（準備の最中）
-    7: { flow: "ticket", steps: ["resolve", "workspace"] },
+    5: { flow: "custom-flow", steps: "prepare:ok implement:pass verify" },
+    6: { flow: "ticket-light", steps: "" },
+    // 準備の最中（作業ツリーの用意）
+    7: {
+      flow: "ticket",
+      steps: "resolve:ok integration-route:none analyze:ok workspace",
+    },
   };
   const d = seq[i];
   if (!d) return null;
+  const recs = d.steps === "" ? [] : d.steps.split(" ");
   return {
     definition: null,
     flow: d.flow,
+    graph:
+      d.flow === "ticket"
+        ? TICKET_GRAPH
+        : d.flow === "ticket-light"
+          ? TICKET_LIGHT_GRAPH
+          : null,
     requested_kind: d.requested_kind ?? null,
     run_id: `R-${100 + i}`,
     state: d.state ?? "running",
     summary: "",
-    steps: d.steps.map((step, n) => {
-      const last = n === d.steps.length - 1;
-      const running = last && d.state === undefined;
+    steps: recs.map((r, n) => {
+      const [step = "", outcome] = r.split(":");
+      const running = outcome === undefined;
       return {
         ai: STEP_KIND[step] === "llm",
         attempt: 1,
@@ -464,7 +469,7 @@ function mockDelegate(i: number): Task["delegate"] {
         kind: STEP_KIND[step] ?? "command",
         model: null,
         models_used: [],
-        outcome: running ? null : "pass",
+        outcome: outcome ?? null,
         started_at: `2026-12-01T00:${String(n).padStart(2, "0")}:00.000Z`,
         state: running ? "running" : "finished",
         step,
