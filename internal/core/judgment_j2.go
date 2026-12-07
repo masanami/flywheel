@@ -1246,7 +1246,7 @@ func formatJ2PlanBody(v *j2ValidatedOutput) string {
 // 対象は分類済で、終了していない run を持たず、取り込み元の食い違いで外れない
 // （challengeAutoExclusion）課題。食い違いで外した課題は excluded に理由つきで返す
 // （not_started に出す。#440）。
-func selectJ2AutoTargets(ctx context.Context, tx *sql.Tx) (out []int64, excluded []NotStarted, err error) {
+func selectJ2AutoTargets(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration) (out []int64, excluded []NotStarted, err error) {
 	challenges, err := loadChallengesByStatusSorted(ctx, tx, StatusClassified)
 	if err != nil {
 		return nil, nil, err
@@ -1286,6 +1286,14 @@ func selectJ2AutoTargets(ctx context.Context, tx *sql.Tx) (out []int64, excluded
 		}
 		if ex != nil {
 			excluded = append(excluded, *ex)
+			continue
+		}
+		// 上限や目標で待たせる提案は、P4 と同じく理由を残さず分類済のまま外す。
+		heldBack, err := proposalHeldBack(ctx, tx, cid, agent)
+		if err != nil {
+			return nil, nil, err
+		}
+		if heldBack {
 			continue
 		}
 		out = append(out, cid)
@@ -1775,9 +1783,9 @@ func j2ExpectedEmptyQuestion(question *string) string {
 // 弾けない。J2 の対象は分類済の課題だけなので、写す直前に読み直した状態を照合する。
 // 予想が空のままのサイズ M・L は計画を登録せず保留（T11）にする。操作は事前の読み取りで
 // 選び、書き込みの中で読み直した判定がずれたら（間に edit が入った）書かずに選び直す。
-func (s *Store) applyJ2Plan(ctx context.Context, runIDDisplay, challengeIDDisplay, body string, v *j2ValidatedOutput) (j2PlanMapping, error) {
+func (s *Store) applyJ2Plan(ctx context.Context, runIDDisplay, challengeIDDisplay, body string, v *j2ValidatedOutput, direct bool) (j2PlanMapping, error) {
 	for attempt := 0; attempt < 3; attempt++ {
-		m, err := s.applyJ2PlanOnce(ctx, runIDDisplay, challengeIDDisplay, body, v)
+		m, err := s.applyJ2PlanOnce(ctx, runIDDisplay, challengeIDDisplay, body, v, direct)
 		if !errors.Is(err, errJ2PlanStale) {
 			return m, err
 		}
@@ -1785,7 +1793,7 @@ func (s *Store) applyJ2Plan(ctx context.Context, runIDDisplay, challengeIDDispla
 	return j2PlanMapping{}, ErrConflict
 }
 
-func (s *Store) applyJ2PlanOnce(ctx context.Context, runIDDisplay, challengeIDDisplay, body string, v *j2ValidatedOutput) (j2PlanMapping, error) {
+func (s *Store) applyJ2PlanOnce(ctx context.Context, runIDDisplay, challengeIDDisplay, body string, v *j2ValidatedOutput, direct bool) (j2PlanMapping, error) {
 	cid, ok := parseChallengeID(challengeIDDisplay)
 	if !ok {
 		return j2PlanMapping{}, ErrNotFound
@@ -1831,6 +1839,17 @@ func (s *Store) applyJ2PlanOnce(ctx context.Context, runIDDisplay, challengeIDDi
 		plan, err := insertTaskPlanVersion(ctx, tc, body, &specText)
 		if err != nil {
 			return err
+		}
+		if direct {
+			f, err := loadProposalFacts(ctx, tc.tx, tc.id)
+			if err != nil {
+				return err
+			}
+			if f.Proposal {
+				if err := tc.rec.record("challenge", tc.id, activityActionPlanDirect, nil, map[string]any{"plan_version": plan.Version}); err != nil {
+					return err
+				}
+			}
 		}
 		if repo != "" {
 			if _, err := tc.tx.ExecContext(ctx, `UPDATE task_plan SET issue_repo=? WHERE challenge_id=? AND version=?`, repo, tc.id, plan.Version); err != nil {
@@ -1984,6 +2003,8 @@ type j2Finalize struct {
 	Validation j2ValidationContext
 	// Read は j2Prepared.Read（nil なら読んだ記録を付けない）。
 	Read *readValues
+	// Direct は ID を指定した計画か（提案の上限に数えない）。
+	Direct bool
 }
 
 // j2Finalized は finalizeJ2Output の結果。Outcome は判定の文字列（invalid_output に落ちた場合は
@@ -2031,7 +2052,7 @@ func (s *Store) finalizeJ2Output(ctx context.Context, runIDDisplay, challengeIDD
 		if sources, err := LoadSourcesDeclaration(s.workspace); err == nil {
 			validated.issueSources = sources.Sources
 		}
-		pm, err := s.applyJ2Plan(ctx, runIDDisplay, challengeIDDisplay, formatJ2PlanBody(validated), validated)
+		pm, err := s.applyJ2Plan(ctx, runIDDisplay, challengeIDDisplay, formatJ2PlanBody(validated), validated, fin.Direct)
 		if err != nil {
 			return j2Finalized{}, err
 		}
@@ -2194,7 +2215,7 @@ func (s *Store) PlanAutoJ2(ctx context.Context, in J2AutoInput) (*J2AutoResult, 
 
 	var targetIDs []int64
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
-		ids, ex, err := selectJ2AutoTargets(ctx, tx)
+		ids, ex, err := selectJ2AutoTargets(ctx, tx, in.AgentDecl)
 		targetIDs = ids
 		result.NotStarted = append(result.NotStarted, ex...)
 		return err
@@ -2247,15 +2268,19 @@ func (s *Store) j2AutoPreLaunch(ctx context.Context, in J2AutoInput, cid int64) 
 		return nil, nil, nil
 	}
 	// 対象を選んだ後に下書きづくりへ回ったか、区切りを分ける途中になっていれば起動しない。
-	var drafting, splitting bool
+	// 同じ周で先に計画した提案が上限を埋めることがあるので、提案の関門も起動の直前に読み直す。
+	var drafting, splitting, heldBack bool
 	err = s.db.Read(ctx, func(tx *sql.Tx) (err error) {
 		if drafting, err = specDraftBlocksPlanning(ctx, tx, cid); err != nil {
 			return err
 		}
-		splitting, err = sliceSplitBlocksPlanning(ctx, tx, cid)
+		if splitting, err = sliceSplitBlocksPlanning(ctx, tx, cid); err != nil {
+			return err
+		}
+		heldBack, err = proposalHeldBack(ctx, tx, cid, in.AgentDecl)
 		return err
 	})
-	if err = classifyReadWriteErr(err); err != nil || drafting || splitting {
+	if err = classifyReadWriteErr(err); err != nil || drafting || splitting || heldBack {
 		return nil, nil, err
 	}
 	excluded, err := s.j2StillEligibleForAuto(ctx, cid)
@@ -2338,6 +2363,7 @@ func (s *Store) runJ2Once(ctx context.Context, in J2AutoInput, jc *JudgmentCycle
 		fin, err := s.finalizeJ2Output(ctx, res.RunID, res.ChallengeID, res.StructuredOutput, j2Finalize{
 			Validation: j2ValidationContext{Agent: in.AgentDecl, Conn: in.ConnDecl, HasSource: prepared.HasSource, CheckSource: true, CheckLimit: true, OpenChildKeys: prepared.OpenChildKeys, HasDoneTasks: prepared.HasDoneTasks, DoneRepos: prepared.DoneRepos, KeptBudgets: prepared.KeptBudgets, CheckCriteria: true, Criteria: prepared.Criteria, DoneCovers: prepared.DoneCovers, DoneSpecLanding: prepared.DoneSpecLanding, SpecDraftRepos: prepared.SpecDraftRepos, SpecDraftLandingRepo: prepared.SpecDraftLandingRepo},
 			Read:       prepared.Read,
+			Direct:     in.ChallengeID != nil,
 		})
 		if err != nil {
 			return nil, nil, err

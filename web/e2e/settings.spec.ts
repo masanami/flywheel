@@ -31,6 +31,15 @@ test("設定: リポジトリと役割・費用の上限・自動でサイクル
   await expect(screen.locator("input, select, textarea")).toHaveCount(0);
 });
 
+test("#1578: 設定の画面に、あなた待ちに同時に並べる提案の数の上限が出る", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/settings");
+  await expect(page.getByTestId("settings-proposal-limit")).toContainText(
+    "同時に 3 件まで",
+  );
+});
+
 test("設定: 保存すると値が変わり、0 の上限は断られ、別の経路で先に変わっていれば読み直しを促す", async ({
   page,
 }) => {

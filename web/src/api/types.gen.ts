@@ -161,6 +161,7 @@ export interface Challenge {
   headline: string | null;
   id: string;
   priority: string | null;
+  proposal?: boolean;
   reporter: string;
   source?: string;
   stalled?: boolean;
@@ -1217,6 +1218,7 @@ export interface SettingsResponse {
   auto_cycle: SettingsAutoCycle;
   cycle_budget: SettingsAmount;
   max_run_budget: SettingsAmount;
+  proposal_limit: SettingsProposalLimit;
   repos: SettingsRepo[];
   size_budgets: SettingsSizeBudget[];
   version: string;
@@ -1230,6 +1232,11 @@ export interface SettingsAutoCycle {
 export interface SettingsAmount {
   default: boolean;
   usd: number;
+}
+
+export interface SettingsProposalLimit {
+  count: number;
+  default: boolean;
 }
 
 export interface SettingsRepo {

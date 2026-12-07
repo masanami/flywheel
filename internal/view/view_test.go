@@ -343,6 +343,7 @@ func TestShowAndActionableChallengeCarryEveryChallengeKey(t *testing.T) {
 	// 横断の待ちの行だけが持つキー（status.needs_human.challenges）。show・actionable には無い。
 	delete(base, "stalled")
 	delete(base, "source")
+	delete(base, "proposal")
 	delete(base, "wait_started_at")
 	for name, extra := range map[string]struct {
 		got   map[string]bool

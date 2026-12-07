@@ -392,7 +392,7 @@ func TestSliceSplitAnswer_Single(t *testing.T) {
 	}
 	var targets []int64
 	if err := f.s.db.Read(context.Background(), func(tx *sql.Tx) (err error) {
-		targets, _, err = selectJ2AutoTargets(context.Background(), tx)
+		targets, _, err = selectJ2AutoTargetsNoDecl(context.Background(), tx)
 		return err
 	}); err != nil {
 		t.Fatal(err)

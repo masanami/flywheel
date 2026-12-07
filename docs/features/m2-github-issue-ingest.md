@@ -32,6 +32,7 @@ GitHub Issue を課題としてストアへ取り込む adapter を、LLM を一
 
 - [ ] 取り込み元の宣言は、ワークスペースの `.flywheel/sources.json` に置く（JSON。Git で追跡する設定ファイル＝設計書 §5【仮定】・§10）
 - [ ] 宣言は、取り込み元ごとに `id`・`type`・`repos`・`assignee_policy`・`self_assignees`・`urgency_labels` を持つ（形は §IF / API）
+- [ ] 宣言は、AI が自分で Issue を選んで取り込む欄 `auto_ingest`・`exclude_labels`・`weekly_limit` も持てる（任意。既定は無効。[proposal.md](proposal.md)）
 - [ ] `type` は `github-issue` だけの閉集合
 - [ ] `assignee_policy` は `self-only | exclude-others` の閉集合。省略時は `exclude-others`（現行と同じ）
 - [ ] `id` は `^[a-z0-9][a-z0-9-]*$` に一致し、宣言の中で重複しない
@@ -53,7 +54,7 @@ GitHub Issue を課題としてストアへ取り込む adapter を、LLM を一
 
 ### 取り込みの対象（assignee のポリシー）【決定 2026-09-24 オーナー QH4／親 QP8】
 
-> **core の見直し（S2b）で変わった点**: 取り込みは、開いている Issue を自動では課題にしなくなった。新しい課題を作るのは、オーナーが選んだ Issue だけ（`flywheel ingest <指定>...`。§実行の起点）。サイクルの取り込みの段と、引数の無い `flywheel ingest` は、取り込み済みの課題の追従（題名・本文・上流の状態・ポリシーの状態・観測値・親子の同期）だけを行う。下の「取り込まれる」「対象にする」は、「選んで取り込める（取り込めるもの）」と読む。取り込めるものは、取り込み元の方針に合い、まだ課題になっておらず、どの課題の子としても記録されていない、開いている Issue（`docs/features/core-redesign.md` の S2b。AC-304）。
+> **core の見直し（S2b）で変わった点**: 取り込みは、開いている Issue を自動では課題にしなくなった。新しい課題を作るのは、オーナーが選んだ Issue だけ（`flywheel ingest <指定>...`。§実行の起点）。サイクルの取り込みの段と、引数の無い `flywheel ingest` は、取り込み済みの課題の追従（題名・本文・上流の状態・ポリシーの状態・観測値・親子の同期）だけを行う（例外: `auto_ingest` を有効にした取り込み元は、サイクルの取り込みの段が新しい課題も作る。[proposal.md](proposal.md)）。下の「取り込まれる」「対象にする」は、「選んで取り込める（取り込めるもの）」と読む。取り込めるものは、取り込み元の方針に合い、まだ課題になっておらず、どの課題の子としても記録されていない、開いている Issue（`docs/features/core-redesign.md` の S2b。AC-304）。
 
 - [ ] `self_assignees` の login と Issue の assignee の login は、大文字小文字を無視し、先頭の `@` を除いて比較する
 - [ ] `self-only` は、assignee が 1 人以上いて、全員が `self_assignees` に含まれる Issue だけを対象にする

@@ -528,7 +528,7 @@ func TestWithdraw_IsNotATargetOfClassifyPlanDelegateVerifyStages(t *testing.T) {
 	_, j5 := mk(StatusVerifying)
 	stages := []stage{
 		{"classify", StatusUnclassified, j1, dropExcluded(selectJ1AutoTargets)},
-		{"plan", StatusClassified, j2, dropExcluded(selectJ2AutoTargets)},
+		{"plan", StatusClassified, j2, dropExcluded(selectJ2AutoTargetsNoDecl)},
 		{"verify", StatusVerifying, j5, dropExcluded(selectJ5AutoTargets)},
 		{"delegate", StatusInProgress, inProgressCID, func(ctx context.Context, tx *sql.Tx) ([]int64, error) {
 			ids, _, err := selectDelegationTargets(ctx, tx)

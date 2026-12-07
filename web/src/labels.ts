@@ -562,6 +562,8 @@ export const HISTORY_ACTION_LABELS: Record<string, string> = {
   complete_direct: "オーケストレーターが直接行った作業を、完了として記録した",
   reopen_for_release: "main マージをやり直すため、完了から戻した",
   ingest_create: "取り込み元から課題を作った",
+  ingest_auto: "AI が Issue を選んで取り込んだ",
+  plan_direct: "指定を受けて提案の計画を作った",
   ingest_update: "取り込み元の変更を取り込んだ",
   bind: "取り込み元と対応付けた",
   unbind: "取り込み元との対応を外した",

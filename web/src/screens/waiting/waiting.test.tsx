@@ -400,7 +400,13 @@ const openRow = async (name: string) => {
 it("計画の承認の行を開くと要旨・費用の上限・決めてほしいこと（推奨つき）が出て、「承認」で版つきの承認が記録される。提案の行は「採用」の語で出る", async () => {
   const nh = fleet([
     { ...plan, id: "C-2", source: "chat" },
-    { ...plan, id: "C-3", title: "取り込んだ提案", source: "issue" },
+    {
+      ...plan,
+      id: "C-3",
+      title: "取り込んだ提案",
+      source: "issue",
+      proposal: true,
+    },
   ]);
   window.location.hash = "#/a/alpha/waiting";
   const { requests } = installFakes({
@@ -471,7 +477,7 @@ it("計画の承認の行を開くと要旨・費用の上限・決めてほし�
 
 it("提案の行の種類の語は「提案」、それ以外の計画の承認は「計画の承認」のまま", async () => {
   const nh = fleet([
-    { ...plan, id: "C-2", source: "issue" },
+    { ...plan, id: "C-2", source: "issue", proposal: true },
     { ...plan, id: "C-3", title: "対話で頼んだ計画", source: "chat" },
   ]);
   window.location.hash = "#/a/alpha/waiting";
@@ -668,7 +674,13 @@ const rejected = {
 it("#1574: 計画の承認の行の「却下」は理由が空の間は押せず、版と理由を送る。提案の行には「却下」が出ない", async () => {
   const nh = fleet([
     { ...plan, id: "C-2", source: "chat" },
-    { ...plan, id: "C-3", title: "取り込んだ提案", source: "issue" },
+    {
+      ...plan,
+      id: "C-3",
+      title: "取り込んだ提案",
+      source: "issue",
+      proposal: true,
+    },
   ]);
   window.location.hash = "#/a/alpha/waiting";
   const { requests } = installFakes({
@@ -822,7 +834,13 @@ it("#1635: 同じ課題の予算の行は、タスクごとに別の鍵を持つ
 it("#1575: 提案の行の「見送り」は理由なしで押せ、版と理由を送る。版が変わっていたら知らせて読み直した版で押し直せる。計画の承認の行には出ない", async () => {
   const PASS = "POST /api/v1/workspaces/alpha/challenges/C-2/pass";
   const nh = fleet([
-    { ...plan, id: "C-2", title: "取り込んだ提案", source: "issue" },
+    {
+      ...plan,
+      id: "C-2",
+      title: "取り込んだ提案",
+      source: "issue",
+      proposal: true,
+    },
     { ...plan, id: "C-3", source: "chat" },
   ]);
   window.location.hash = "#/a/alpha/waiting";
@@ -889,7 +907,13 @@ it.each([
     const { requests } = installFakes({
       ...fixtures(),
       "/api/v1/needs-human": () =>
-        new Response(JSON.stringify(fleet([{ ...plan, id: "C-2", source }]))),
+        new Response(
+          JSON.stringify(
+            fleet([
+              { ...plan, id: "C-2", source, proposal: source === "issue" },
+            ]),
+          ),
+        ),
       [APPROVAL]: briefSummary(5),
       [APPROVE]: { cycle: { reason: "started", started: true } },
     });
