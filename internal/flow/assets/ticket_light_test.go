@@ -143,7 +143,7 @@ func TestTicketLightTableDifferences(t *testing.T) {
 	}
 }
 
-// AC-4: 上限（limits）は、レビューから直すステップへ戻る回数（self_review。標準 3・簡略 1）を除いて ticket と一致する。facts と overridable の無さもここで確かめる。
+// AC-4: 上限（limits）は、レビューから直すステップへ戻る回数（self_review）を除いて ticket と一致する。facts と overridable の無さもここで確かめる。
 func TestTicketLightLimitsAndFactsMatchTicketAndHaveNoOverridable(t *testing.T) {
 	ticket, light := parseEmbedded(t, "ticket"), parseEmbedded(t, "ticket-light")
 	text := func(w *workflow.Workflow) string {
