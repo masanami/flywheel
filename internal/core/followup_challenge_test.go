@@ -117,11 +117,11 @@ func TestFollowupChallenge_AppendsToTheOpenOneAndCreatesAgainAfterItCloses(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "- a\n- b\n  bの説明"; d.Challenge.Description != want {
-		t.Errorf("description = %q, want %q", d.Challenge.Description, want)
+	if want := "- a\n- b\n  bの説明"; d.Description != want {
+		t.Errorf("description = %q, want %q", d.Description, want)
 	}
-	if d.Challenge.Version != 2 {
-		t.Errorf("version = %d, want 2", d.Challenge.Version)
+	if d.Version != 2 {
+		t.Errorf("version = %d, want 2", d.Version)
 	}
 	if n := len(fuActs(t, s, "challenge", "edit")); n != 1 {
 		t.Errorf("edit activities = %d, want 1", n)
@@ -182,8 +182,8 @@ func TestFollowupChallenge_ClassifyAutoSkipsP4(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Challenge.Status != StatusClassified || d.Challenge.Priority == nil || *d.Challenge.Priority != PriorityP3 {
-		t.Errorf("after raising: status=%s priority=%v", d.Challenge.Status, d.Challenge.Priority)
+	if d.Status != StatusClassified || d.Priority == nil || *d.Priority != PriorityP3 {
+		t.Errorf("after raising: status=%s priority=%v", d.Status, d.Priority)
 	}
 }
 

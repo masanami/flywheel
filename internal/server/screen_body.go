@@ -29,18 +29,3 @@ func decodeScreenBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	}
 	return true
 }
-
-// distinctNonEmpty は ids が 1 件以上で、重複が無いことを返す。
-func distinctNonEmpty(ids []string) bool {
-	if len(ids) == 0 {
-		return false
-	}
-	seen := map[string]bool{}
-	for _, id := range ids {
-		if seen[id] {
-			return false
-		}
-		seen[id] = true
-	}
-	return true
-}

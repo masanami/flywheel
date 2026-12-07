@@ -341,5 +341,3 @@ func TestSplitFollowup_AC204_SectionIsPartOfTheTaskVerificationInput(t *testing.
 		t.Errorf("section = %q, want the split condition", got)
 	}
 }
-
-func formatTaskIDDigits(id int64) string { return strings.TrimPrefix(formatTaskID(id), "T-") }

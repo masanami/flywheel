@@ -119,7 +119,7 @@ func TestLearnJ6_FollowupsGoToTheFollowupChallenge_1669(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Title != ch.Challenge.Title+"のフォローアップ" || r.Priority != "P4" || r.Status != string(StatusUnclassified) || r.FollowupOf != c {
+	if r.Title != ch.Title+"のフォローアップ" || r.Priority != "P4" || r.Status != string(StatusUnclassified) || r.FollowupOf != c {
 		t.Errorf("row = %+v", r)
 	}
 	if want := "- follow 0\n  desc 0\n- follow 1\n  desc 1"; r.Description != want {
