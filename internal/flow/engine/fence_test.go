@@ -435,57 +435,33 @@ func TestFenceHookCommandExitCodeUnderShell(t *testing.T) {
 	}
 }
 
-// 入り組んだ入力でも、柵の判定にかかる時間は入力の長さにほぼ比例する（フックが時間切れになると Codex はコマンドを止めずに通す）。
-// 上限を超えた入力は、通さずに止める。
-func TestFenceHookIsFastOnPathologicalInputs(t *testing.T) {
-	for name, cmd := range map[string]string{
-		"nested-quote-subst": "git push origin main\n: " + strings.Repeat(`$("$(`, 4000),
-		"nested-subst-only":  ": " + strings.Repeat(`$(`, 20000),
-		"quote-subst-pairs":  strings.Repeat(`"$(`, 20000),
-		"backticks":          strings.Repeat("\"`$(", 20000),
-		"ansi-c":             strings.Repeat(`"$($'`, 20000),
-		"heredoc-in-subst":   strings.Repeat("\"$(cat <<E\nx'\n", 5000),
-		"plain-long":         strings.Repeat("echo \"a $(echo b) 'c' \\\"d\\\"\"; ", 5000),
-	} {
-		start := time.Now()
-		blocked, _ := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(cmd)+`}}`), false, "")
-		if d := time.Since(start); d > 10*time.Second { // -race と並列の負荷でも収まる余裕を見る
-			t.Errorf("%s: %v（入力の長さ %d）", name, d, len(cmd))
-		}
-		if name == "nested-quote-subst" && !blocked {
-			t.Errorf("%s: not blocked", name)
-		}
-		if name == "plain-long" && blocked {
-			t.Errorf("%s: a long ordinary command must not be blocked", name)
-		}
+// fenceHookParsed は、command を柵に掛けたときの、構文解析器に渡した文字列の長さの累計（判定の手数）と判定。
+// 累計は包みの外の数え（fenceParsedBytes）の差分で読む。この数えを使う試験は並列にしない（t.Parallel を付けない）。
+func fenceHookParsed(command string) (parsed int64, blocked bool) {
+	in := []byte(`{"tool_input":{"command":` + quoteJSON(command) + `}}`)
+	before := fenceParsedBytes.Load()
+	blocked, _ = FenceHook(in, false, "")
+	return fenceParsedBytes.Load() - before, blocked
+}
+
+// assertParsedWithinBudget は、判定の手数（構文解析器に渡した長さの累計）が、1 回の判定で共有する上限（newMeter）を超えていないかを見る。
+// 解析器に渡す前には、渡す長さを必ず上限から引く。上限を超えて止まるときも、超えた 1 回分（入力の長さ以下）しか余計に読まない。
+// 入れ子の読み直しが上限を共有しなくなる（読み直しごとに新しい上限を持つ）と、手数は入れ子の段の数に応じて伸び、ここで落ちる。
+func assertParsedWithinBudget(t *testing.T, name, command string, parsed int64) {
+	t.Helper()
+	if limit := int64(newMeter(len(command)).budget + len(command)); parsed > limit {
+		t.Errorf("%s: 構文解析器に渡した長さの累計 %d が、入力の長さ %d の判定の上限 %d を超えた（入力の %.1f 倍）",
+			name, parsed, len(command), limit, float64(parsed)/float64(len(command)))
 	}
 }
 
-// 入れ子の呼び出しにも、1 回の判定で 1 つの上限を共有する（本文を `bash <<E` と `$(…)` で何段も包んでも、時間は入力の長さに比例する）。
-func TestFenceHookNestedWrappingIsFast(t *testing.T) {
-	inner := strings.Repeat("echo \"x $(echo y)\"\n", 8000)
-	cmd := inner
-	for i := 1; i <= 4; i++ {
-		d := "E" + string(rune('0'+i))
-		cmd = "bash <<" + d + "\n$(" + cmd + ")\n" + d + "\n"
-	}
-	start := time.Now()
-	blocked, _ := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(cmd)+`}}`), false, "")
-	if d := time.Since(start); d > 5*time.Second {
-		t.Errorf("%v（入力の長さ %d）", d, len(cmd))
-	}
-	if !blocked {
-		t.Error("読みきれないほど入り組んだ入力は、通さずに止める")
-	}
-}
-
-// パイプでつないだコマンドが長く続いても、シェルへ渡るかの判定は 2 乗で伸びない。
-func TestFenceHookLongPipelineIsFast(t *testing.T) {
-	// 絶対時間は負荷（-race・並列）で揺れるので、入力を 2 倍にしたときの時間の比で伸びを見る。
-	// 線形なら比は 2 前後、2 乗なら 4 前後。各長さの最短を取り、一時的な遅れを除く。
+// assertLinearTime は、gen(n) の判定の時間が入力の大きさに比例するか（2 乗・指数で伸びないか）を、壁時計の絶対値ではなく、
+// 大きさ n と 2n の時間の比で見る。線形なら比は 2 前後、2 乗なら 4 前後。絶対時間も比も負荷（-race・並列）で揺れるので、
+// 各大きさで数回測った最短を取り、比が上限を超えたときは測り直す（どの回も超えたときだけ落とす）。
+func assertLinearTime(t *testing.T, name string, n int, gen func(n int) string) {
+	t.Helper()
 	measure := func(n int) time.Duration {
-		cmd := strings.Repeat("a|", n) + "cat"
-		in := []byte(`{"tool_input":{"command":` + quoteJSON(cmd) + `}}`)
+		in := []byte(`{"tool_input":{"command":` + quoteJSON(gen(n)) + `}}`)
 		best := time.Duration(1 << 62)
 		for i := 0; i < 3; i++ {
 			start := time.Now()
@@ -496,14 +472,66 @@ func TestFenceHookLongPipelineIsFast(t *testing.T) {
 		}
 		return best
 	}
-	small, large := measure(50000), measure(100000)
-	if small < time.Millisecond {
-		small = time.Millisecond // 速すぎて比が測れないときの下駄
+	var small, large time.Duration
+	var ratio float64
+	for attempt := 0; attempt < 3; attempt++ {
+		small, large = measure(n), measure(2*n)
+		small = max(small, time.Millisecond) // 速すぎて比が測れないときの下駄
+		if ratio = float64(large) / float64(small); ratio <= 3.2 {
+			return
+		}
 	}
-	t.Logf("small=%v large=%v", small, large)
-	if ratio := float64(large) / float64(small); ratio > 3.2 {
-		t.Errorf("入力を 2 倍にすると時間が %.2f 倍（%v → %v）。2 乗に伸びている", ratio, small, large)
+	t.Errorf("%s: 入力を 2 倍にすると時間が %.2f 倍（%v → %v）。入力の長さに比例していない", name, ratio, small, large)
+}
+
+// 入り組んだ入力でも、柵の判定にかかる時間は入力の長さにほぼ比例する（フックが時間切れになると Codex はコマンドを止めずに通す）。
+// 上限を超えた入力は、通さずに止める。時間は壁時計の絶対値でなく、入力を 2 倍にしたときの比と、判定の手数の数えで見る（#1700）。
+func TestFenceHookIsFastOnPathologicalInputs(t *testing.T) {
+	for name, c := range map[string]struct {
+		n   int
+		gen func(n int) string
+	}{
+		"nested-quote-subst": {2000, func(n int) string { return "git push origin main\n: " + strings.Repeat(`$("$(`, n) }},
+		"nested-subst-only":  {10000, func(n int) string { return ": " + strings.Repeat(`$(`, n) }},
+		"quote-subst-pairs":  {10000, func(n int) string { return strings.Repeat(`"$(`, n) }},
+		"backticks":          {10000, func(n int) string { return strings.Repeat("\"`$(", n) }},
+		"ansi-c":             {10000, func(n int) string { return strings.Repeat(`"$($'`, n) }},
+		"heredoc-in-subst":   {2500, func(n int) string { return strings.Repeat("\"$(cat <<E\nx'\n", n) }},
+		"plain-long":         {2500, func(n int) string { return strings.Repeat("echo \"a $(echo b) 'c' \\\"d\\\"\"; ", n) }},
+	} {
+		cmd := c.gen(c.n)
+		parsed, blocked := fenceHookParsed(cmd)
+		assertParsedWithinBudget(t, name, cmd, parsed)
+		assertLinearTime(t, name, c.n, c.gen)
+		if name == "nested-quote-subst" && !blocked {
+			t.Errorf("%s: not blocked", name)
+		}
+		if name == "plain-long" && blocked {
+			t.Errorf("%s: a long ordinary command must not be blocked", name)
+		}
 	}
+}
+
+// 入れ子の呼び出しにも、1 回の判定で 1 つの上限を共有する（本文を `bash <<E` と `$(…)` で何段も包んでも、時間は入力の長さに比例する）。
+// 包む段の数で伸びるかは、壁時計でなく判定の手数（構文解析器に渡した長さの累計）が上限に収まるかで見る（#1700）。
+func TestFenceHookNestedWrappingIsFast(t *testing.T) {
+	inner := strings.Repeat("echo \"x $(echo y)\"\n", 8000)
+	cmd := inner
+	for i := 1; i <= 4; i++ {
+		d := "E" + string(rune('0'+i))
+		cmd = "bash <<" + d + "\n$(" + cmd + ")\n" + d + "\n"
+	}
+	parsed, blocked := fenceHookParsed(cmd)
+	assertParsedWithinBudget(t, "nested", cmd, parsed)
+	if !blocked {
+		t.Error("読みきれないほど入り組んだ入力は、通さずに止める")
+	}
+}
+
+// パイプでつないだコマンドが長く続いても、シェルへ渡るかの判定は 2 乗で伸びない。
+func TestFenceHookLongPipelineIsFast(t *testing.T) {
+	// 絶対時間は負荷（-race・並列）で揺れるので、入力を 2 倍にしたときの時間の比で伸びを見る（assertLinearTime）。
+	assertLinearTime(t, "long-pipeline", 50000, func(n int) string { return strings.Repeat("a|", n) + "cat" })
 	// パイプの先のシェルは、長く続いていても見つける。
 	cmd := "cat <<'EOF'" + strings.Repeat(" | a", 1000) + " | bash\ngit push origin main\nEOF"
 	if blocked, _ := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(cmd)+`}}`), false, ""); !blocked {
