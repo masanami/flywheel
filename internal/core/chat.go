@@ -80,7 +80,7 @@ func isChatEndState(st ChatMessageState) bool {
 }
 
 // ChatViewing はオーナーが発言を送ったときに欄が見せていたもの（課題・タスク・題名）。何も見ていなければ nil。
-// PostChatMessage が受けるのは ChallengeID と TaskID だけで、題名は core が引く（呼び出し元が付けた Title・
+// PostChatMessageWithEngine が受けるのは ChallengeID と TaskID だけで、題名は core が引く（呼び出し元が付けた Title・
 // TaskTitle は使わない）。Title は課題の題名で、発言の行に残る。TaskTitle はタスクの題名で、発言の行には残さず、
 // 実行エンジンへの入力のために ChatTurn.Viewing だけに入る。
 type ChatViewing struct {
@@ -155,11 +155,11 @@ type ChatTurn struct {
 	// Viewing は core が題名を引いた「いま見ているもの」（無ければ nil）。ChatUtterance.Viewing へそのまま渡す。
 	Viewing *ChatViewing
 	// Text は、追加の指示から始めた返事（StartChatReplyForAddition・StartNextQueuedChatReply）の発言の文。
-	// PostChatMessage では空（発言の文は呼び出し元が持っている）。
+	// PostChatMessageWithEngine では空（発言の文は呼び出し元が持っている）。
 	Text string
 
 	// before は、この発言が書き換える前の会話の設定と使用量（CancelChatTurn が戻す）。beforeSet は、
-	// PostChatMessage が before を読んだか（読んでいない ChatTurn は取り消せない）。
+	// PostChatMessageWithEngine が before を読んだか（読んでいない ChatTurn は取り消せない）。
 	before    chatSessionSettingsRow
 	beforeSet bool
 }
@@ -300,25 +300,15 @@ func openChatSession(ctx context.Context, tx *sql.Tx) (*ChatSession, error) {
 	return &sess, nil
 }
 
-// PostChatMessage はオーナーの発言を記録し、返事の行（state は replying）を作って返す。開いている会話が無ければ
-// 会話を作り、会話の識別（UUID）を決める。返事が進行中か、まだ読まれていない追加の指示があれば ErrChatReplying で
+// PostChatMessageWithEngine はオーナーの発言を記録し、返事の行（state は replying）を作って返す。開いている会話が無ければ
+// 会話を作り、会話の識別（UUID）を決める。実行エンジン（engine は claude か codex）を選ぶのは会話を作るときだけ。
+// 返事が進行中か、まだ読まれていない追加の指示があれば ErrChatReplying で
 // 断り、何も書かない（呼び出し元は、追加の指示として受ける。AddChatAddition）。
 // 発言が空（空白だけを含む）なら ErrValidation。
 //
 // viewing は識別（課題・タスク）だけを使い、同じ書き込みトランザクションの中で検査して題名を引く。引けない識別
 // （存在しない課題・存在しないタスク・形の誤り・その課題に属さないタスク・課題の無いタスクだけ）は ErrValidation で
-// 断り、何も書かない。
-func (s *Store) PostChatMessage(ctx context.Context, text string, viewing *ChatViewing) (*ChatTurn, error) {
-	return s.PostChatMessageWithSettings(ctx, text, viewing, nil)
-}
-
-// PostChatMessageWithSettings は発言と同じトランザクションで次の発言の設定を記録する。
-// nil のときは既存の設定を保持する。
-func (s *Store) PostChatMessageWithSettings(ctx context.Context, text string, viewing *ChatViewing, settings *ChatSettings) (*ChatTurn, error) {
-	return s.PostChatMessageWithEngine(ctx, text, viewing, settings, "claude")
-}
-
-// PostChatMessageWithEngine chooses the engine only when creating a session.
+// 断り、何も書かない。settings は発言と同じトランザクションで次の発言の設定を記録する（nil のときは既存の設定を保持する）。
 func (s *Store) PostChatMessageWithEngine(ctx context.Context, text string, viewing *ChatViewing, settings *ChatSettings, engine string) (*ChatTurn, error) {
 	if engine != "claude" && engine != "codex" {
 		return nil, ErrValidation
@@ -406,10 +396,10 @@ func (s *Store) PostChatMessageWithEngine(ctx context.Context, text string, view
 	return turn, nil
 }
 
-// CancelChatTurn は、実行エンジンを起動できなかった発言を取り消す（PostChatMessage が書いた発言と返事の行を消し、
+// CancelChatTurn は、実行エンジンを起動できなかった発言を取り消す（PostChatMessageWithEngine が書いた発言と返事の行を消し、
 // この発言で作った会話は会話ごと消し、続きの会話は設定と使用量を発言の前の値に戻す）。取り消せるのは、返事が
 // 進行中で、本文・道具の一覧・確認がまだ何も無いときだけ（それ以外は ErrValidation で、何も変えない）。
-// turn は PostChatMessage が返した値をそのまま渡す（ほかで組み立てた ChatTurn は ErrValidation）。
+// turn は PostChatMessageWithEngine が返した値をそのまま渡す（ほかで組み立てた ChatTurn は ErrValidation）。
 func (s *Store) CancelChatTurn(ctx context.Context, turn *ChatTurn) error {
 	if turn == nil || !turn.beforeSet {
 		return ErrValidation
@@ -523,7 +513,7 @@ func setChatCostTotal(ctx context.Context, tx *sql.Tx, sessionID, micros int64) 
 	return err
 }
 
-// FinishChatReplyWithTotal は返事を終える。totalUSD は実行エンジンが返した費用の累計で、返事の費用は会話に記録した
+// FinishChatReplyWithUsage は返事を終え、実測値を一緒に記録する。totalUSD は実行エンジンが返した費用の累計で、返事の費用は会話に記録した
 // 前の累計との差（累計が前より小さくなったら、返った値そのもの）。会話の累計は返った値にする。終わりの行が届かず
 // 累計が分からないときは nil を渡す（返事の費用は 0 で、会話の累計は変えない。その分は次の返事の差に入る）。
 //
@@ -531,11 +521,6 @@ func setChatCostTotal(ctx context.Context, tx *sql.Tx, sessionID, micros int64) 
 // 累計は 0 以上（負は ErrValidation）。終わり方が stopped・failed のときは、道具の一覧で running のまま残った要素を
 // error に締める。答えを待っていた確認は、終わり方によらず expired にする（終わった返事の確認には答えられない）。
 // 終わり方が session_lost のときは会話も閉じる。すべて同じトランザクションで行う。
-func (s *Store) FinishChatReplyWithTotal(ctx context.Context, messageID int64, state ChatMessageState, totalUSD *float64) error {
-	return s.FinishChatReplyWithUsage(ctx, messageID, state, totalUSD, nil)
-}
-
-// FinishChatReplyWithUsage は返事の終わりと実測値を一緒に記録する。
 func (s *Store) FinishChatReplyWithUsage(ctx context.Context, messageID int64, state ChatMessageState, totalUSD *float64, usage *ChatUsage) error {
 	if totalUSD != nil && !validChatCost(*totalUSD) {
 		return ErrValidation

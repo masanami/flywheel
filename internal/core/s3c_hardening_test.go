@@ -26,13 +26,13 @@ func (f *reviewFlowFixture) holdByTheRealPath(t *testing.T) {
 	}
 }
 
-// answerByTheRealPath は、保留中の課題への回答を本物の経路（PrepareAnswer・ExecuteAnswer）で記録し、保留に入る直前の状態へ戻す。
+// answerByTheRealPath は、保留中の課題への回答を本物の経路（PrepareAnswerHold・ExecuteAnswer）で記録し、保留に入る直前の状態へ戻す。
 func (f *reviewFlowFixture) answerByTheRealPath(t *testing.T) {
 	t.Helper()
 	fixedStoreActor(f.s, "alice")
-	prev, err := f.s.PrepareAnswer(context.Background(), f.cid, "because")
+	prev, err := f.s.PrepareAnswerHold(context.Background(), f.cid, "", "because", "", false)
 	if err != nil {
-		t.Fatalf("PrepareAnswer: %v", err)
+		t.Fatalf("PrepareAnswerHold: %v", err)
 	}
 	if _, _, err := f.s.ExecuteAnswer(context.Background(), AnswerRequest{ChallengeID: f.cid, ExpectedVersion: prev.Version, Answer: "because"}, verifiedAttestationForTest(t, f.cid)); err != nil {
 		t.Fatalf("ExecuteAnswer: %v", err)

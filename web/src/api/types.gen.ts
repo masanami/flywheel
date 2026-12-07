@@ -197,7 +197,6 @@ export interface StatusWaitingExternal {
 
 export interface WaitingExternal {
   challenge_id: string;
-  checks: string;
   pr_url: string;
 }
 
@@ -963,7 +962,6 @@ export interface ApprovalSummaryResponse {
 }
 
 export interface ApprovalSummary {
-  added_tasks: AddedTask[];
   challenge_id: string;
   completion_brief: CompletionBrief | null;
   conditions_after_release: string[];
@@ -971,7 +969,6 @@ export interface ApprovalSummary {
   conflict_fixes: PassedConflictFix[];
   direct_completion: DirectCompletion | null;
   done_criteria: string | null;
-  integration_ref: string | null;
   kind: string;
   mergeability_note: string;
   other_pending_operations: ApprovalOtherOperation[];
@@ -979,22 +976,12 @@ export interface ApprovalSummary {
   plan: ApprovalPlan | null;
   releases: ApprovalRelease[];
   spec_draft_answers: SpecDraftAnswer[];
-  spec_is_draft: boolean;
   spec_path: string | null;
   stages: Stages;
-  supervisor_hands_taken: Record<string, number>;
-  supervisor_questions: SupervisorQuestion[];
   tasks: ApprovalCompletionTask[];
   title: string;
   uses_integration: boolean | null;
   version: number;
-}
-
-export interface AddedTask {
-  challenge_id: string;
-  origin: string;
-  task_id: string;
-  title: string;
 }
 
 export interface CompletionBrief {
@@ -1056,7 +1043,6 @@ export interface ApprovalRelease {
 export interface ApprovalCompletionTask {
   budget_usd: number;
   id: string;
-  in_tree: boolean;
   phase: string;
   spent_usd: number;
   title: string;

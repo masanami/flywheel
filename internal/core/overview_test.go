@@ -20,7 +20,7 @@ func TestGetOverview_EmptyStoreReturnsEmptyListsForAllFourBuckets(t *testing.T) 
 	t.Parallel()
 	s := newStoreForTest(t)
 
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}
@@ -61,7 +61,7 @@ func TestGetOverview_ChallengeStatusClassification(t *testing.T) {
 			fixedActor(t, "alice")
 			c := createAndAdvance(t, s, tt.status)
 
-			ov, err := s.GetOverview(context.Background())
+			ov, err := s.GetOverviewFor(context.Background(), nil)
 			if err != nil {
 				t.Fatalf("GetOverview() error = %v", err)
 			}
@@ -118,7 +118,7 @@ func TestGetOverview_PendingOperationGoesToNeedsHumanOperations(t *testing.T) {
 	c := createAndAdvance(t, s, StatusUnclassified)
 	op := createPendingOperation(t, s, c.ID, "release")
 
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}
@@ -148,7 +148,7 @@ func TestGetOverview_ApprovedOperationGoesToApprovedOperations(t *testing.T) {
 		t.Fatalf("ExecuteOperationApproval() error = %v", err)
 	}
 
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}
@@ -180,7 +180,7 @@ func TestGetOverview_RejectedOperationExcludedFromBothLists(t *testing.T) {
 		t.Fatalf("ExecuteOperationApproval() error = %v", err)
 	}
 
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}
@@ -211,7 +211,7 @@ func TestGetOverview_DoneChallengeExcludedButItsPendingOperationStillShown(t *te
 	op := createPendingOperation(t, s, c.ID, "release")
 	setChallengeStatus(t, s, mustParseChallengeID(t, c.ID), StatusDone)
 
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}
@@ -238,7 +238,7 @@ func TestGetOverview_DoesNotMutateChallengeVersionOrActivityLog(t *testing.T) {
 	}
 	beforeActs := activitiesFor(t, s, c.ID)
 
-	if _, err := s.GetOverview(context.Background()); err != nil {
+	if _, err := s.GetOverviewFor(context.Background(), nil); err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}
 
@@ -350,7 +350,7 @@ func TestGetOverview_ChallengesAndOperationsAreOrderedByIDAscending(t *testing.T
 	insertOperationWithID(t, s, 5, 2, OperationStatePending)
 	insertOperationWithID(t, s, 2, 2, OperationStatePending)
 
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}

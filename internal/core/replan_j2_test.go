@@ -26,7 +26,7 @@ func newReplanJ2Fixture(t *testing.T, holdMut func(f *paFixture, cid int64)) *pa
 	if holdMut != nil {
 		holdMut(f, cid)
 	}
-	pre, err := f.s.PrepareAnswer(ctx0, f.id, "足りない分を足す")
+	pre, err := f.s.PrepareAnswerHold(ctx0, f.id, "", "足りない分を足す", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestReplanJ2_AChallengeWithoutTheIntegrationKeepsTheOldBehavior(t *testing.
 	if _, err := f.s.HoldChallenge(ctx0, ChannelCLI, f.id, HoldInput{Question: "範囲を変えたい"}); err != nil {
 		t.Fatalf("hold: %v", err)
 	}
-	pre, err := f.s.PrepareAnswer(ctx0, f.id, "足りない分を足す")
+	pre, err := f.s.PrepareAnswerHold(ctx0, f.id, "", "足りない分を足す", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

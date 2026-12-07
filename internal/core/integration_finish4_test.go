@@ -10,7 +10,7 @@ import (
 
 func (f *igLandFixture) replanAnswer(t *testing.T) (*Challenge, error) {
 	t.Helper()
-	prev, err := f.s.PrepareAnswer(context.Background(), f.cid, "NEW-SCOPE")
+	prev, err := f.s.PrepareAnswerHold(context.Background(), f.cid, "", "NEW-SCOPE", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,11 +171,11 @@ func TestFinish4_SweepSkipsAnOpenStoppedRunAndTakesItOnceTheStatusCheckEndedIt(t
 	// 進行中へ戻った課題に開いている保留は無い（本番では回答が閉じる）。ended_at より後に閉じるので、停止は保留の間に起きたままになる。
 	f.sql(t, `UPDATE hold SET closed_at = '2026-11-23T00:00:00.000Z' WHERE answer IS NULL AND closed_at IS NULL`)
 	f.sql(t, `UPDATE contract_run SET state = 'failed', ended_at = NULL, land_ref = NULL`)
-	if n, err := f.s.HoldUnrecordedContractStops(context.Background()); err != nil || n != 0 {
+	if n, err := f.s.holdUnrecordedContractStops(context.Background(), nil); err != nil || n != 0 {
 		t.Fatalf("sweep held %d (%v) for an open stopped run, want 0", n, err)
 	}
 	f.sql(t, `UPDATE contract_run SET ended_at = '2026-11-21T00:00:00.000Z'`)
-	if n, err := f.s.HoldUnrecordedContractStops(context.Background()); err != nil || n != 1 {
+	if n, err := f.s.holdUnrecordedContractStops(context.Background(), nil); err != nil || n != 1 {
 		t.Fatalf("sweep held %d (%v) for an ended stopped run, want 1", n, err)
 	}
 }

@@ -159,8 +159,8 @@ func TestEmbeddedSelfReviewWithDefaults(t *testing.T) {
 			}
 		}
 	}
-	// 戻る回数の上限: 標準 3・簡略 1。
-	for id, n := range map[string]float64{"ticket": 3, "ticket-light": 1} {
+	// 戻る回数の上限: 標準も簡略も 1（2026-12-08 オーナー決定。2 回目以降の直しの実績が乏しいため）。
+	for id, n := range map[string]float64{"ticket": 1, "ticket-codex": 1, "ticket-codex-claude-review": 1, "ticket-light": 1} {
 		var got float64
 		for _, l := range parseEmbedded(t, id).Limits {
 			if l.Name == "self_review" {

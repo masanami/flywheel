@@ -434,11 +434,11 @@ func TestConversation_SecondReplyCostIsTheDifferenceOfTheTotals(t *testing.T) {
 	}
 	defer func() { _ = store.Close() }()
 	for i, e := range rec.ends {
-		turn, err := store.PostChatMessage(ctx, "発言"+strconv.Itoa(i), nil)
+		turn, err := store.PostChatMessageWithEngine(ctx, "発言"+strconv.Itoa(i), nil, nil, "claude")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := store.FinishChatReplyWithTotal(ctx, turn.ReplyMessageID, e.State, e.CostTotalUSD); err != nil {
+		if err := store.FinishChatReplyWithUsage(ctx, turn.ReplyMessageID, e.State, e.CostTotalUSD, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

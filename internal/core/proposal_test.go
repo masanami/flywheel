@@ -178,7 +178,7 @@ func TestOverview_MarksPlanApprovalProposals(t *testing.T) {
 	manual := f.newClassified(t, "manual", "P1").ID
 	f.planManually(t, manual)
 
-	ov, err := f.s.GetOverview(context.Background())
+	ov, err := f.s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +217,7 @@ func TestProposal_HandWrittenPlan_IsNotCountedAndNotMarked(t *testing.T) {
 		t.Fatalf("targets = %v, want %v", got, want)
 	}
 
-	ov, err := f.s.GetOverview(context.Background())
+	ov, err := f.s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +249,7 @@ func TestProposal_AIRevisionAfterHandWrittenPlan_IsAProposalAgain(t *testing.T) 
 		t.Fatalf("status = %s, want awaiting_plan_approval", got)
 	}
 
-	ov, err := f.s.GetOverview(context.Background())
+	ov, err := f.s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

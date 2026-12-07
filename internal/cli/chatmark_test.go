@@ -29,7 +29,7 @@ func openChat(t *testing.T, ws string) *chatEnvFix {
 		t.Fatal(err)
 	}
 	defer func() { _ = s.Close() }()
-	turn, err := s.PostChatMessage(context.Background(), chatOwnerBody, nil)
+	turn, err := s.PostChatMessageWithEngine(context.Background(), chatOwnerBody, nil, nil, "claude")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func (f *chatEnvFix) close(t *testing.T) {
 	}
 	for _, m := range chat.Messages {
 		if m.State == core.ChatStateReplying {
-			if err := s.FinishChatReplyWithTotal(context.Background(), m.ID, core.ChatStateDone, nil); err != nil {
+			if err := s.FinishChatReplyWithUsage(context.Background(), m.ID, core.ChatStateDone, nil, nil); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -80,7 +80,7 @@ func (f *chatEnvFix) finishReply(t *testing.T, totalUSD float64) {
 	}
 	for _, m := range chat.Messages {
 		if m.State == core.ChatStateReplying {
-			if err := s.FinishChatReplyWithTotal(context.Background(), m.ID, core.ChatStateDone, &totalUSD); err != nil {
+			if err := s.FinishChatReplyWithUsage(context.Background(), m.ID, core.ChatStateDone, &totalUSD, nil); err != nil {
 				t.Fatal(err)
 			}
 		}

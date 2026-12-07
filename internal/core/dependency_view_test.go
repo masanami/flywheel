@@ -94,7 +94,7 @@ func TestGetOverview_UnmetDependenciesAndCycleDiscrepancies(t *testing.T) {
 	insertDepEdge(t, s, 7, 5)
 	insertDepEdge(t, s, 4, 5)
 
-	ov, err := s.GetOverview(ctx)
+	ov, err := s.GetOverviewFor(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestGetOverview_UnmetDependenciesAndCycleDiscrepancies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	card, err := s.DeriveCard(ctx, ch.Challenge, ov, time.Now())
+	card, err := deriveCardViaRuns(ctx, s, ch.Challenge, ov, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestGetOverview_NoCycleNoDiscrepancy(t *testing.T) {
 	if _, err := s.AddDependencies(context.Background(), ChannelCLI, "C-1", []string{"C-2"}); err != nil {
 		t.Fatal(err)
 	}
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func TestGetOverview_CycleMergesIntoExistingDiscrepancyAndOrdersByChallengeID(t 
 	insertBindingForTest(t, s, 2, "closed", "in_policy")
 	insertBindingForTest(t, s, 9, "closed", "in_policy")
 
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

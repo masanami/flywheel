@@ -5,8 +5,6 @@ import {
   type CHALLENGE_PROGRESS_CODES,
   type CONFLICT_FIX_TARGET_CODES,
   type DELEGATE_STATE_CODES,
-  EXECUTION_RESULT_CODES,
-  EXECUTION_RESULT_WORDS,
   type EXPECTED_KIND_CODES,
   HOLD_KIND_CODES,
   type OPERATION_KIND_CODES,
@@ -37,27 +35,6 @@ export const CARD_STATES = [
 ] as const;
 export type CardState = (typeof CARD_STATES)[number];
 
-export const CARD_MODIFIERS = [
-  "running",
-  "unresponsive",
-  "waiting_ci",
-  "budget_exhausted",
-  "discrepancy",
-] as const;
-export type CardModifier = (typeof CARD_MODIFIERS)[number];
-
-export const CARD_ACTIONS = [
-  "approve_plan",
-  "approve_completion",
-  "answer_question",
-  "triage",
-  "increase_budget",
-  "approve_operation",
-  "review_discrepancy",
-  "clear_slot",
-] as const;
-export type CardAction = (typeof CARD_ACTIONS)[number];
-
 // 保留の種類。値は core の閉集合から生成した HOLD_KIND_CODES（types.gen.ts）の要素で、文字列の直書きで比べない。
 export const [HOLD_KIND_HUMAN, HOLD_KIND_PARENT_DIRECT] = HOLD_KIND_CODES;
 
@@ -85,25 +62,6 @@ export const STATE_LABELS: Record<CardState, string> = {
   withdrawn: "取り下げ",
 };
 
-export const MODIFIER_LABELS: Record<CardModifier, string> = {
-  running: "実行中",
-  unresponsive: "更新なし（実行中だが一定時間更新がない）",
-  waiting_ci: "自動の確認待ち",
-  budget_exhausted: "予算を使い切った",
-  discrepancy: "取り込み元の確認",
-};
-
-export const ACTION_LABELS: Record<CardAction, string> = {
-  approve_plan: "計画を承認する",
-  approve_completion: "完了を確認する",
-  answer_question: "問いに答える",
-  triage: "どう進めるか判断する（トリアージ）",
-  increase_budget: "予算を追加する",
-  approve_operation: "不可逆操作を承認する",
-  review_discrepancy: "取り込み元の記録を確認する",
-  clear_slot: "スロットを片づける",
-};
-
 export const DISCREPANCY_LABELS: Record<DiscrepancyKind, string> = {
   upstream_closed: "取り込み元の Issue が閉じられています",
   upstream_missing: "取り込み元の Issue が見つかりません",
@@ -126,56 +84,9 @@ type ArtifactKind = (typeof ARTIFACT_KIND_CODES)[number];
 type ExpectedKind = (typeof EXPECTED_KIND_CODES)[number];
 type ConflictFixTarget = (typeof CONFLICT_FIX_TARGET_CODES)[number];
 type OperationState = (typeof OPERATION_STATE_CODES)[number];
-type ExecutionResultCode = (typeof EXECUTION_RESULT_CODES)[number];
 
-// 反映の試行の結果（Operation.last_execution_result。core の閉集合 EXECUTION_RESULT_CODES）の語。
-// 語の正本は Go の表（internal/view の ExecutionResultLabel）で、生成物の EXECUTION_RESULT_WORDS を読む
-// （添字は EXECUTION_RESULT_CODES と同じ）。ここに語を直書きしない。
-export const EXECUTION_RESULT_LABELS = Object.fromEntries(
-  EXECUTION_RESULT_CODES.map((code, i) => [code, EXECUTION_RESULT_WORDS[i]]),
-) as Record<ExecutionResultCode, string>;
-
-// カードの面に出す区分の印（M4H23）。API の値から UI が導く（marks.ts は S2c の仕上げで外した。値の表だけ残してある）。
-export const MARK_KINDS = [
-  "needs_human",
-  "external",
-  "running",
-  "unresponsive",
-  "approved_operation",
-] as const;
-export type MarkKind = (typeof MARK_KINDS)[number];
-
-export const MARK_LABELS: Record<MarkKind, string> = {
-  needs_human: "人間の操作待ち",
-  external: "外部待ち",
-  running: "実行中",
-  unresponsive: "更新なし",
-  approved_operation: "承認済みの操作が未実行",
-};
-
-// 前提の課題の充足の表示。値は API の satisfied をそのまま写す（画面では導かない）。
-export const DEPENDENCY_SATISFIED_LABEL = "満たされている";
 // 満たされていない前提に添える語。
 export const DEPENDENCY_UNMET_LABEL = "未解消";
-
-export const NO_ACTION_LABEL = "なし（エージェントが進める）";
-export const NO_PRIORITY_LABEL = "優先度なし";
-// 優先度（P0〜P4）の語。知らない値は値のまま出す（priorityLabel）。
-export const PRIORITY_LABELS: Record<string, string> = {
-  P0: "P0（最優先）",
-  P1: "P1（高）",
-  P2: "P2（通常）",
-  P3: "P3（放置しても壊れない改善）",
-  P4: "P4（アイデア・自動では進めない）",
-};
-export function priorityLabel(priority: string | null): string {
-  if (priority === null) return NO_PRIORITY_LABEL;
-  // 継承プロパティ名（toString 等）を語と取り違えないよう、自身のキーだけを引く。
-  const word = Object.hasOwn(PRIORITY_LABELS, priority)
-    ? PRIORITY_LABELS[priority]
-    : undefined;
-  return word ?? priority;
-}
 
 // 仕様の文書の本文を読めない訳（本文を返す口の unreadable_reason）の文。
 export const SPEC_UNREADABLE_TEXTS = {
@@ -395,98 +306,6 @@ export const UPSTREAM_STATE_LABELS: Record<string, string> = {
 export const PARENT_DIRECT_HOLD_NOTE =
   "親のエージェントが直接行う保留（オーナーが答える問いではありません）";
 
-// 経緯の「何が起きたか」。画面が知っている作業ログの action の値ごとの文言。知らない値は値のまま出す。
-// followup・followup_* と followup:create は、フォローアップの概念を外す前（flywheel#1669）の過去の記録を読むために残す。
-export const HISTORY_ACTION_LABELS: Record<string, string> = {
-  plan: "計画を作った",
-  approve: "承認した",
-  "operation:approve": "不可逆操作を承認した",
-  "operation:reject": "不可逆操作を差し戻した",
-  approve_hold_release: "完了を承認した（main マージは保留のまま）",
-  reject: "差し戻した",
-  pass: "見送った",
-  hold: "保留にして、問いを上げた",
-  answer: "問いに答えた",
-  answer_plan: "計画の問いに答えた",
-  submit: "完了の検証へ出した",
-  verify_met: "完了条件を満たしていると確かめた",
-  verify_not_met: "完了条件を満たしていないと確かめた",
-  verify_uncertain: "完了条件を満たしているか判断できなかった",
-  create: "課題を作った",
-  "task:create": "タスクを足した",
-  "followup:create": "フォローアップを足した",
-  task_status: "タスクの状態が変わった",
-  task_verify: "タスクを検証した",
-  contract_start: "委譲先の実行を始めた",
-  contract_state_change: "委譲先の実行の状態が変わった",
-  contract_cost_increase: "委譲先の実行の費用が増えた",
-  contract_command_failed: "委譲先へのコマンドが失敗した",
-  contract_resume: "委譲先の実行を再開した",
-  contract_cancel: "委譲先の実行を取り消した",
-  contract_update: "委譲先の実行の要約・成果物が変わった",
-  integration_ref_set: "統合先を記録した",
-  spec_draft_requested: "下書きづくりへ回した",
-  slice_split_requested: "区切りに分けると決まった",
-  classify: "分類した",
-  withdraw: "取り下げた",
-  dep_add: "前提を足した",
-  dep_rm: "前提を外した",
-  parent_set: "親を付けた",
-  parent_clear: "親を外した",
-  learn: "学びを記録した",
-  followup: "フォローアップを足した",
-  followup_done: "フォローアップを済みにした",
-  followup_drop: "フォローアップを捨てた",
-  followup_promote: "フォローアップを課題に上げた",
-  op_execute: "不可逆操作を実行した",
-  op_close: "不可逆操作を閉じた",
-  op_add: "不可逆操作を足した",
-  op_approve: "不可逆操作を承認した",
-  op_reject: "不可逆操作を差し戻した",
-  complete_direct: "オーケストレーターが直接行った作業を、完了として記録した",
-  reopen_for_release: "main マージをやり直すため、完了から戻した",
-  ingest_create: "取り込み元から課題を作った",
-  ingest_auto: "AI が Issue を選んで取り込んだ",
-  plan_direct: "指定を受けて提案の計画を作った",
-  ingest_update: "取り込み元の変更を取り込んだ",
-  bind: "取り込み元と対応付けた",
-  unbind: "取り込み元との対応を外した",
-  edit: "課題を書き換えた",
-  improvement: "改修の提案から課題を作った",
-  upstream_read: "取り込み元の更新を読んだと記録した",
-  upstream_observation_change:
-    "取り込み元のコメント数・更新日時の観測が変わった",
-  upstream_state_change: "取り込み元の状態が変わった",
-  policy_state_change: "取り込みの方針の範囲内か外かが変わった",
-  supervise: "スーパーバイザーが手を打った",
-  raise_step_budget: "フローのステップの予算の上限を上げて続けた",
-  hold_edit: "問いを書き換えた",
-  budget_limit: "課題の費用の上限を変えた",
-  "task_addition:create": "タスクを足す依頼を作った",
-  "task_addition:add_tasks": "計画の後にタスクを足した",
-  "task_addition:state": "タスクを足す依頼の状態が変わった",
-  spec_draft_cleanup_failed: "仕様の下書きを消せなかった",
-  completion_brief_discarded: "完了確認の本文を使えず、捨てた",
-};
-
-// 委譲を起動しない（着手しなかった）理由（not_started[].reason）の文言。一部だけの表で、持つのは仕様の下書きの理由だけ
-// （ほかの理由の語は無く、この表を表示する画面もまだ無い）。画面で理由を出すときは、全部の値の語をそろえる。
-export const NOT_STARTED_REASON_LABELS: Record<string, string> = {
-  spec_draft_changed: "仕様の下書きが計画の後に変わった",
-  slice_split_pending: "区切りに分ける途中",
-  issue_creation_pending: "Issue 作成待ち",
-};
-
-// 足す依頼の状態（additions[].state）。開いているのは pending・awaiting_owner。知らない値は値のまま出す。
-export const TASK_ADDITION_STATE_LABELS: Record<string, string> = {
-  pending: "仕様を待っている",
-  awaiting_owner: "上限を超えるので問い中",
-  applied: "足した",
-  none: "足さなかった",
-  declined: "足さなかった",
-  superseded: "取り消した",
-};
-
 // 後から足したタスクの出どころ（added.origin）。知らない値は値のまま出す。いま足すのは expand だけ。followup は過去の記録の読み取りのため残す。
 export const TASK_ADDED_ORIGIN_LABELS: Record<string, string> = {
   expand: "タスクの完了の検証から足した",
@@ -542,13 +361,12 @@ export const CONFLICT_FIX_PENDING_TEXT =
 // 実行の記録に費用の値が無い（null）とき。0 とは違う。
 export const NO_COST_LABEL = "費用の記録なし";
 
-// 経緯の「誰が」
+// 記録の「誰が」
 export const WHO_ME_RELAYED = "あなた（対話）";
 export const WHO_ME_UI = "あなた（画面）";
 // 保留への回答を画面のボタンで受けた（経路 ui）ときの「誰が」。
 export const WHO_ME_UI_BUTTON = "あなた（画面のボタン）";
 export const WHO_ME_TTY = "あなた（ターミナル）";
-export const WHO_AGENT_RUN = "エージェント";
 
 // Linux の CI のステップ（linux-ci）の結果の札。表に無い値は、結果の値をそのまま出す。
 export const LINUX_CI_OUTCOME_LABELS: Record<string, string> = {
@@ -560,9 +378,6 @@ export const LINUX_CI_OUTCOME_LABELS: Record<string, string> = {
   skipped_no_ci: "Linux 未確認（起動できる CI なし）",
   disabled: "Linux の CI は無効（宣言）",
 };
-
-// 計画の承認の前など、タスクがまだ始まっていない状態の語（用語集の「画面の状態の語」）。
-export const NOT_STARTED_LABEL = "未実施";
 
 // 完了確認の画面の題名と、あなた待ちの種類の語（用語集の「完了確認」）。
 export const COMPLETION_CHECK_LABEL = "完了確認";
@@ -632,11 +447,6 @@ export const STEP_LABELS: Record<string, string> = {
   "ci-pending": "CI",
   "human-merge": "main マージ待ち",
 };
-
-// 図で表示する識別の判別と、一覧での未知識別の表示を分ける。
-export function isKnownStep(id: string): boolean {
-  return Object.hasOwn(STEP_LABELS, id);
-}
 
 export function stepLabel(id: string): string {
   return label(STEP_LABELS, id);

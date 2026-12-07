@@ -1999,19 +1999,13 @@ var unheldContractStopWhere = `k.kind = 'task' AND k.state IN ('failed', 'cancel
 		AND (h.task_id IS NULL OR k.task_id IS NULL OR h.task_id = k.task_id))
 	AND NOT EXISTS (SELECT 1 FROM task t WHERE t.id = k.task_id AND t.status IN ('cancelled', 'done'))`
 
-// HoldUnrecordedContractStops は、保留にし損ねた課題を保留にする。次の 2 つ（どちらも課題が進行中のときだけ）。
+// holdUnrecordedContractStops は、保留にし損ねた課題を保留にする。次の 2 つ（どちらも課題が進行中のときだけ）。
 //   - 契約の start の最中に flywheel の run が回収された（呼んだプロセスが止まって別のプロセスが回収した場合など）のに、
 //     まだ保留にしていない。外部の run が残っているかもしれないことを問いに書く。
 //   - 契約の run が failed・cancelled で終わったのに、保留を作れていない。
 //
-// 回収は run を interrupted で閉じるだけなので、PollContractRuns の先頭と、周から呼ぶ側が呼ぶ。
-// 保留にした課題の数を返す。
-// 宣言を受け取らないので、止まり方の保留は宣言の既定（supervisor 真）で作る。サイクルの経路は PollContractRuns（宣言を渡す）を使う。
-func (s *Store) HoldUnrecordedContractStops(ctx context.Context) (int, error) {
-	return s.holdUnrecordedContractStops(ctx, nil)
-}
-
-// holdUnrecordedContractStops は HoldUnrecordedContractStops の、宣言の agent（保留の止まり方と宣言の supervisor。nil は宣言の既定と同じ扱い）を渡す版。
+// 回収は run を interrupted で閉じるだけなので、PollContractRuns の先頭が呼ぶ。保留にした課題の数を返す。
+// agent は保留の止まり方と宣言の supervisor（nil は宣言の既定と同じ扱い）。
 func (s *Store) holdUnrecordedContractStops(ctx context.Context, agent *AgentDeclaration) (int, error) {
 	type target struct {
 		runID, challengeID int64

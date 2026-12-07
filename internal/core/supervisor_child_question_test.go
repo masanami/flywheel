@@ -281,7 +281,7 @@ func TestChildQuestion_FlawedAnswerRecordsFailedAndRaisesOneHold(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	acts, err := c.s.ListSupervisorActionsByChallenge(ctx, c.cid)
+	acts, err := listSupervisorActions(ctx, c.s, c.cid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +349,7 @@ func TestChildQuestion_AnswerLimit(t *testing.T) {
 		t.Fatal("3 executed answers must reach the limit (AC-45)")
 	}
 	// 上限のときの保留: 固定の 1 行・止まり方 child_question・supervisor_state は NULL・対処の記録は増えない（AC-46〜AC-48）。
-	before, _ := c.s.ListSupervisorActionsByChallenge(ctx, c.cid)
+	before, _ := listSupervisorActions(ctx, c.s, c.cid)
 	if _, err := c.s.transition(ctx, ChannelCLI, c.cid, OpHold, func(ctx context.Context, tc *transitionCtx) error {
 		_, err := insertHoldWithOptions(ctx, tc, "もとの問い", HoldKindHuman, tc.current.Status, nil, HoldOptionsInput{StopKind: StopKindChildQuestion, SupervisorEnabled: true})
 		return err
@@ -369,7 +369,7 @@ func TestChildQuestion_AnswerLimit(t *testing.T) {
 	if stop.String != "child_question" || state.Valid {
 		t.Errorf("stop_kind = %v, supervisor_state = %v, want child_question, NULL", stop, state)
 	}
-	if after, _ := c.s.ListSupervisorActionsByChallenge(ctx, c.cid); len(after) != len(before) {
+	if after, _ := listSupervisorActions(ctx, c.s, c.cid); len(after) != len(before) {
 		t.Errorf("actions %d -> %d, want no action record for the limit", len(before), len(after))
 	}
 	// オーナーが回答すると、その回答より後の数えは 0 から始まる（回答より後の時刻の記録だけを数える）。
@@ -435,7 +435,7 @@ func TestChildQuestion_AnswerRecordKeepsQuestionsAnswersAndBasis(t *testing.T) {
 	if err != nil || !executed {
 		t.Fatalf("executed = %v, err = %v", executed, err)
 	}
-	acts, err := c.s.ListSupervisorActionsByChallenge(ctx, c.cid)
+	acts, err := listSupervisorActions(ctx, c.s, c.cid)
 	if err != nil || len(acts) != 1 || acts[0].ID != id {
 		t.Fatalf("actions = %+v, %v", acts, err)
 	}
@@ -462,7 +462,7 @@ func TestChildQuestion_AnswerRecordKeepsQuestionsAnswersAndBasis(t *testing.T) {
 	}
 	// ほかの手の記録は questions が NULL（nil）。
 	c.act(t, StopKindFactsUnmet, HandReverify, ActionExecuted, "", c.task)
-	all, _ := c.s.ListSupervisorActionsByChallenge(ctx, c.cid)
+	all, _ := listSupervisorActions(ctx, c.s, c.cid)
 	if all[1].Questions != nil {
 		t.Errorf("a non-answer action has questions %+v, want none", all[1].Questions)
 	}
@@ -551,7 +551,7 @@ func TestChildQuestion_AnswerIsRejectedWhenTheChallengeLeftProgress(t *testing.T
 	if err != nil || executed {
 		t.Fatalf("executed = %v, err = %v; want not executed", executed, err)
 	}
-	acts, err := c.s.ListSupervisorActionsByChallenge(ctx, c.cid)
+	acts, err := listSupervisorActions(ctx, c.s, c.cid)
 	if err != nil || len(acts) != 1 {
 		t.Fatalf("actions = %d, %v", len(acts), err)
 	}
@@ -575,7 +575,7 @@ func TestChildQuestion_EscalateIsRejectedWhenTheChallengeLeftProgress(t *testing
 	if err != nil || executed {
 		t.Fatalf("executed = %v, err = %v; want not executed", executed, err)
 	}
-	acts, err := c.s.ListSupervisorActionsByChallenge(ctx, c.cid)
+	acts, err := listSupervisorActions(ctx, c.s, c.cid)
 	if err != nil || len(acts) != 1 {
 		t.Fatalf("actions = %d, %v", len(acts), err)
 	}

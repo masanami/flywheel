@@ -38,6 +38,17 @@ const base = (
   ...p,
 });
 
+// 計画の承認の後のタスク（id を持つ）の状態。本物の core と同じく、表示の区分と食い違わない値にする
+// （承認の前のタスクは id も状態も null）。あなた待ちは、着手したタスクに問いが付いた形。
+const STATUS_OF_PHASE: Record<string, string> = {
+  running: "in_progress",
+  waiting: "in_progress",
+  next: "pending",
+  blocked: "pending",
+  done: "done",
+  cancelled: "cancelled",
+};
+
 const task = (
   key: string,
   title: string,
@@ -53,7 +64,7 @@ const task = (
   key,
   phase,
   progress: null,
-  status: null,
+  status: id === null ? null : (STATUS_OF_PHASE[phase] ?? null),
   title,
 });
 
@@ -156,7 +167,6 @@ export function alphaTree(): TreeResponse {
             title: "ビルドの高速化",
           },
         ],
-        next_human_actions: ["approve_completion"],
         tasks_done: 3,
         tasks_total: 8,
         uses_integration: false,
@@ -253,7 +263,7 @@ function doneTask(
 }
 
 export function alphaDetailExtras(id: string): Extras {
-  // C-7（完了確認待ち）は、反映先宛ての通したコンフリクトの解消を 1 件持つ（完了承認画面の区画の確認用）。
+  // C-7（完了確認待ち）は、反映先宛ての通したコンフリクトの解消を 1 件持つ（完了確認の区画の確認用）。
   if (id === "C-7") {
     return {
       // 完了の検証の判定と理由を持つタスク（完了確認の本文の確認用。どちらも「満たした」）。
@@ -288,7 +298,12 @@ export function alphaDetailExtras(id: string): Extras {
     conflict_fixes: [
       {
         at: "2026-11-02T01:00:00.000Z",
-        files: ["billing/nightly.sql", "billing/schema.sql"],
+        // 3 件目は、空白の無い極端に長い名前。幅 360px の試験の結果が、字の幅の差（OS ごとのフォント）で変わらないようにする（#1066）。
+        files: [
+          "billing/nightly.sql",
+          "billing/schema.sql",
+          "internal/billing/nightly/aggregation/very_long_directory_name_without_any_spaces/migration_script_with_an_extremely_long_file_name.sql",
+        ],
         from_ref: "aaa1111",
         operation_id: null,
         run_id: "R-7",

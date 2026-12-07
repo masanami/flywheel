@@ -84,33 +84,6 @@ func TestChallengeDetailAPI_BudgetLimitIsTheRecordedOne_AC185(t *testing.T) {
 	}
 }
 
-// AC-209: 完了確認の要約の API に、計画の後に足したタスクが入る。
-func TestApprovalSummaryAPI_CompletionListsAddedTasks_AC209(t *testing.T) {
-	ws := initWorkspace(t)
-	port := approvePlanThroughTheUI(t, ws)
-	ta := coretest.InsertTaskAddition(t, ws, coretest.TaskAdditionRow{ChallengeID: 1, OriginTaskID: 1, State: "applied"})
-	coretest.Exec(t, ws, `UPDATE task SET addition_id = ? WHERE id = 3`, ta)
-	coretest.SetChallengeStatus(t, ws, 1, "awaiting_completion_approval")
-
-	_, body := apiGet(t, port, approvalPath)
-	var doc struct {
-		Approval struct {
-			AddedTasks []struct {
-				ChallengeID string `json:"challenge_id"`
-				Origin      string `json:"origin"`
-				TaskID      string `json:"task_id"`
-				Title       string `json:"title"`
-			} `json:"added_tasks"`
-		} `json:"approval"`
-	}
-	if err := json.Unmarshal([]byte(body), &doc); err != nil {
-		t.Fatal(err)
-	}
-	if got := doc.Approval.AddedTasks; len(got) != 1 || got[0].ChallengeID != "C-1" || got[0].TaskID != "T-3" || got[0].Title != "TC" || got[0].Origin != "expand" {
-		t.Errorf("added_tasks = %+v, want only T-3 (TC, expand)", got)
-	}
-}
-
 // AC-189〜AC-192: 計画の承認の要約の API の plan は、見込み（budget_usd）と上限（budget_limit_usd）を持ち、
 // 上限の理由（budget_limit_reason）は上限が見込みより大きいときだけ値を持つ。
 func TestApprovalSummaryAPI_PlanCarriesEstimateLimitAndReason(t *testing.T) {

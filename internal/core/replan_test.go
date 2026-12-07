@@ -15,9 +15,9 @@ func (f *delegateFixture) answer(t *testing.T, id, answer string, replan bool) (
 	t.Helper()
 	ctx := context.Background()
 	att := relayedAttestation(t, id, "sess", "quote")
-	preview, err := f.s.PrepareAnswer(ctx, id, answer)
+	preview, err := f.s.PrepareAnswerHold(ctx, id, "", answer, "", false)
 	if err != nil {
-		t.Fatalf("PrepareAnswer: %v", err)
+		t.Fatalf("PrepareAnswerHold: %v", err)
 	}
 	return f.s.ExecuteAnswer(ctx, AnswerRequest{ChallengeID: id, ExpectedVersion: preview.Version, Answer: answer, Replan: replan}, att)
 }

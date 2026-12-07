@@ -283,7 +283,7 @@ func TestSpecDraftAnswer_PreviewReportsTheReasonAndQuestions(t *testing.T) {
 	t.Run("AC-325 問いの保留", func(t *testing.T) {
 		t.Parallel()
 		f, id, _ := saFixture(t, SpecDraftHoldQuestion, 1)
-		p, err := f.s.PrepareAnswerOption(context.Background(), id, "", "answer", false)
+		p, err := f.s.PrepareAnswerHold(context.Background(), id, "", "", "answer", false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -301,7 +301,7 @@ func TestSpecDraftAnswer_PreviewReportsTheReasonAndQuestions(t *testing.T) {
 		if _, err := f.s.HoldChallenge(context.Background(), ChannelCLI, id, HoldInput{Question: "どうする？"}); err != nil {
 			t.Fatal(err)
 		}
-		p, err := f.s.PrepareAnswer(context.Background(), id, "a")
+		p, err := f.s.PrepareAnswerHold(context.Background(), id, "", "a", "", false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -366,7 +366,7 @@ func TestSpecDraftAnswer_ProceedNeedsAReadableDraftWithCriteria(t *testing.T) {
 			if body != nil {
 				saWriteDraft(t, f, f.detail(t, id).SpecDraft.Path, *body)
 			}
-			if _, err := f.s.PrepareAnswerOption(context.Background(), id, "", "proceed", false); !errors.Is(err, ErrValidation) {
+			if _, err := f.s.PrepareAnswerHold(context.Background(), id, "", "", "proceed", false); !errors.Is(err, ErrValidation) {
 				t.Errorf("prepare = %v, want ErrValidation", err)
 			}
 			// 確かめを通らない回答（画面のボタン）も、書き込みの側で断る。

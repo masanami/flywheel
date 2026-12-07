@@ -174,7 +174,7 @@ function TaskView({
     .filter((r) => r.task_id === task.id)
     .sort((a, b) => b.started_at.localeCompare(a.started_at));
   const latestDelegation = runs.find((r) => DELEGATION_KINDS.includes(r.kind));
-  // 変化の無かった状態確認は、サーバが委譲ごとに束ねたもの（show.observation_groups）だけを出す（課題の経緯と同じ束ね方）。
+  // 変化の無かった状態確認は、サーバが委譲ごとに束ねたもの（show.observation_groups）だけを出す（課題の詳細と同じ束ね方）。
   const observationGroups = show.observation_groups.filter(
     (g) => g.task_id === task.id,
   );

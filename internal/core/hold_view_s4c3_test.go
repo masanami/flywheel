@@ -40,7 +40,7 @@ func TestHoldView_ChallengeDetailHoldsCarryHoldIDAndScope(t *testing.T) { // AC-
 func TestHoldView_OverviewListsOpenHoldsPerHoldAndCountsTheChallengeOnce(t *testing.T) { // AC-105, AC-117
 	t.Parallel()
 	f := twoTaskHoldsFixture(t)
-	ov, err := f.s.GetOverview(context.Background())
+	ov, err := f.s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

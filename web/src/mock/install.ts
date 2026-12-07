@@ -5,16 +5,9 @@ import { withMovedItems } from "./moved.ts";
 import { pushMockNotice } from "./notices.ts";
 import { waitingSeed } from "./seed/waiting.ts";
 import { touchMockSettings } from "./settings.ts";
-import {
-  MockStore,
-  seed,
-  seedLarge,
-  seedParentDirect,
-  seedWorkSlots,
-} from "./store.ts";
+import { MockStore, seed, seedParentDirect, seedWorkSlots } from "./store.ts";
 
 // 開発時の mock モード（`npm run dev:mock`）だけが呼ぶ。偽の API・偽の EventSource を入れる。
-// URL に `?mock=large` を付けると、大きなまとまりの偽のデータ（課題 100 件。flywheel#470）に差し替える。
 // `?mock=parent-direct` は、課題 C-8 が「親が直接行う」保留の例（flywheel#502）。
 // `?mock=work-slots` は、課題に結び付く／結び付かない片付け待ちの例（#1553）。
 // `?mock=chat-http` は、対話の欄の口だけを本物の HTTP の呼び出しにする（画面の通しの試験が要求を受けて確かめる）。
@@ -24,15 +17,13 @@ export function installMock(search: string = window.location.search): void {
   const q = new URLSearchParams(search);
   const mode = q.get("mock");
   const store = new MockStore(
-    mode === "large"
-      ? seedLarge()
-      : mode === "parent-direct"
-        ? seedParentDirect()
-        : mode === "waiting" || mode === "moved"
-          ? waitingSeed(seed())
-          : mode === "work-slots"
-            ? seedWorkSlots()
-            : seed(),
+    mode === "parent-direct"
+      ? seedParentDirect()
+      : mode === "waiting" || mode === "moved"
+        ? waitingSeed(seed())
+        : mode === "work-slots"
+          ? seedWorkSlots()
+          : seed(),
   );
   const latency = Number(q.get("latency"));
   const api = createMockApi(

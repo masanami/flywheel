@@ -296,7 +296,7 @@ func TestChat_AnswerWithoutAProcessExpiresThePrompt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	turn, err := st.PostChatMessage(context.Background(), "x", nil)
+	turn, err := st.PostChatMessageWithEngine(context.Background(), "x", nil, nil, "claude")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,7 +443,7 @@ func TestChat_TranscriptCheckHoldsNeitherTheStoreNorTheWriteLock(t *testing.T) {
 					return
 				}
 				defer func() { _ = st.Close() }()
-				if _, err := st.ExpireAllChatPrompts(context.Background()); err != nil {
+				if _, err := st.ExpireChatReplyPrompts(context.Background(), 0); err != nil {
 					t.Errorf("a write during the transcript check failed: %v", err)
 				}
 			}
@@ -587,7 +587,7 @@ func TestChat_SessionsWithoutAnEngine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	turn, err := st.PostChatMessage(context.Background(), "x", nil)
+	turn, err := st.PostChatMessageWithEngine(context.Background(), "x", nil, nil, "claude")
 	_ = st.Close()
 	if err != nil {
 		t.Fatal(err)

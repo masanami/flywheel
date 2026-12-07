@@ -98,7 +98,7 @@ func (e chatE2E) store(fn func(s *core.Store) error) {
 func (e chatE2E) post(text string) (turn *core.ChatTurn) {
 	e.t.Helper()
 	e.store(func(s *core.Store) (err error) {
-		turn, err = s.PostChatMessage(context.Background(), text, nil)
+		turn, err = s.PostChatMessageWithEngine(context.Background(), text, nil, nil, "claude")
 		return err
 	})
 	return turn
@@ -107,7 +107,7 @@ func (e chatE2E) post(text string) (turn *core.ChatTurn) {
 func (e chatE2E) finish(turn *core.ChatTurn, totalUSD float64) {
 	e.t.Helper()
 	e.store(func(s *core.Store) error {
-		return s.FinishChatReplyWithTotal(context.Background(), turn.ReplyMessageID, core.ChatStateDone, &totalUSD)
+		return s.FinishChatReplyWithUsage(context.Background(), turn.ReplyMessageID, core.ChatStateDone, &totalUSD, nil)
 	})
 }
 

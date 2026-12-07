@@ -80,7 +80,7 @@ func (f *svFixture) exec(t *testing.T, q string, args ...any) {
 
 func (f *svFixture) actions(t *testing.T, id string) []SupervisorAction {
 	t.Helper()
-	as, err := f.s.ListSupervisorActionsByChallenge(context.Background(), id)
+	as, err := listSupervisorActions(context.Background(), f.s, id)
 	if err != nil {
 		t.Fatal(err)
 	}

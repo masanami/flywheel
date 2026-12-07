@@ -224,7 +224,7 @@ func TestBudget_ExhaustedRunStopsUntilRaisedThenResumesTheSameSession(t *testing
 	}
 
 	// 本人確認つきの増額（実装枠だけ。レビュー対応枠は変わらない）。
-	preview, err := f.s.PrepareBudget(context.Background(), id, f.agent, 80, nil)
+	preview, err := f.s.PrepareBudgetForTask(context.Background(), id, "", f.agent, 80, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +318,7 @@ func TestExecuteBudget_RejectsAnAmountThatWouldOverflow(t *testing.T) {
 	t.Parallel()
 	f := newDelegateFixture(t)
 	id := f.newInProgress(t, "t", "P1", budgetSpec(50, 30))
-	if _, err := f.s.PrepareBudget(context.Background(), id, f.agent, 1e20, nil); !errors.Is(err, ErrValidation) {
+	if _, err := f.s.PrepareBudgetForTask(context.Background(), id, "", f.agent, 1e20, nil); !errors.Is(err, ErrValidation) {
 		t.Errorf("err = %v, want ErrValidation", err)
 	}
 }
@@ -334,7 +334,7 @@ func TestExecuteBudget_ReviewUnchangedWithoutReviewUSDAndReplacedWithIt(t *testi
 	v := f.version(t, id)
 	exec := func(impl float64, review *float64) {
 		t.Helper()
-		p, err := f.s.PrepareBudget(context.Background(), id, f.agent, impl, review)
+		p, err := f.s.PrepareBudgetForTask(context.Background(), id, "", f.agent, impl, review)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -405,15 +405,15 @@ func TestExecuteBudget_RejectsInvalidAmountsWrongAttestationAndStaleVersion(t *t
 	f := newDelegateFixture(t)
 	id := f.newInProgress(t, "t", "P1", budgetSpec(50, 30))
 	for _, impl := range []float64{0, -1} {
-		if _, err := f.s.PrepareBudget(context.Background(), id, f.agent, impl, nil); !errors.Is(err, ErrValidation) {
+		if _, err := f.s.PrepareBudgetForTask(context.Background(), id, "", f.agent, impl, nil); !errors.Is(err, ErrValidation) {
 			t.Errorf("PrepareBudget(%v) err = %v, want ErrValidation", impl, err)
 		}
 	}
 	zero := 0.0
-	if _, err := f.s.PrepareBudget(context.Background(), id, f.agent, 10, &zero); !errors.Is(err, ErrValidation) {
+	if _, err := f.s.PrepareBudgetForTask(context.Background(), id, "", f.agent, 10, &zero); !errors.Is(err, ErrValidation) {
 		t.Errorf("review 0: err = %v, want ErrValidation", err)
 	}
-	p, err := f.s.PrepareBudget(context.Background(), id, f.agent, 80, nil)
+	p, err := f.s.PrepareBudgetForTask(context.Background(), id, "", f.agent, 80, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -430,14 +430,14 @@ func TestExecuteBudget_RejectsInvalidAmountsWrongAttestationAndStaleVersion(t *t
 	if _, err := f.s.ExecuteBudget(context.Background(), stale, f.budgetAttestation(t, id)); !errors.Is(err, ErrConflict) {
 		t.Errorf("stale version: err = %v, want ErrConflict", err)
 	}
-	if _, err := f.s.PrepareBudget(context.Background(), "C-999", f.agent, 80, nil); !errors.Is(err, ErrNotFound) {
+	if _, err := f.s.PrepareBudgetForTask(context.Background(), "C-999", "", f.agent, 80, nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown challenge: err = %v, want ErrNotFound", err)
 	}
 	unplanned, err := f.s.CreateChallenge(context.Background(), ChannelCLI, CreateInput{Title: "u", Description: "d", DoneCriteria: "d"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.s.PrepareBudget(context.Background(), unplanned.ID, f.agent, 80, nil); !errors.Is(err, ErrInvalidTransition) {
+	if _, err := f.s.PrepareBudgetForTask(context.Background(), unplanned.ID, "", f.agent, 80, nil); !errors.Is(err, ErrInvalidTransition) {
 		t.Errorf("no approved plan: err = %v, want ErrInvalidTransition", err)
 	}
 	// どれも枠を変えていない。

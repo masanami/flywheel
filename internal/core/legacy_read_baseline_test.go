@@ -39,7 +39,7 @@ func loadBindingForTest(t *testing.T, s *Store, id string) *sourceBinding {
 
 func discrepancyOf(t *testing.T, s *Store, id string) *Discrepancy {
 	t.Helper()
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

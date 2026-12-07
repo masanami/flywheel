@@ -234,7 +234,7 @@ func TestFinish3_SweepDoesNotHoldAStopWhoseTaskLandedAndIsDone(t *testing.T) {
 	if f.taskStatus(t) != "done" {
 		t.Fatalf("task = %s", f.taskStatus(t))
 	}
-	n, err := f.s.HoldUnrecordedContractStops(context.Background())
+	n, err := f.s.holdUnrecordedContractStops(context.Background(), nil)
 	if err != nil || n != 0 || f.count(t, `SELECT COUNT(*) FROM hold`) != 0 {
 		t.Fatalf("sweep held %d (%v), holds = %d, want none", n, err, f.count(t, `SELECT COUNT(*) FROM hold`))
 	}

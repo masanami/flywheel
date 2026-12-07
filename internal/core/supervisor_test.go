@@ -249,29 +249,38 @@ func TestSupervisorAction_RecordListAndCount(t *testing.T) {
 		t.Errorf("conditions = %+v", a2.Conditions)
 	}
 
-	byTask, err := s.ListSupervisorActionsByTask(ctx, "T-1")
-	if err != nil || len(byTask) != 7 {
-		t.Fatalf("ListSupervisorActionsByTask(T-1) = %d actions, %v; want 7 (6 recorded here and 1 of the fixture)", len(byTask), err)
+	byTask := 0
+	allOfC1, err := listSupervisorActions(ctx, s, "C-1")
+	if err != nil {
+		t.Fatal(err)
 	}
-	byChallenge, err := s.ListSupervisorActionsByChallenge(ctx, "C-1")
+	for _, a := range allOfC1 {
+		if a.TaskID != nil && *a.TaskID == "T-1" {
+			byTask++
+		}
+	}
+	if byTask != 7 {
+		t.Fatalf("actions of T-1 = %d; want 7 (6 recorded here and 1 of the fixture)", byTask)
+	}
+	byChallenge, err := listSupervisorActions(ctx, s, "C-1")
 	if err != nil || len(byChallenge) != 10 {
-		t.Fatalf("ListSupervisorActionsByChallenge(C-1) = %d actions, %v; want 10", len(byChallenge), err)
+		t.Fatalf("actions of C-1 = %d actions, %v; want 10", len(byChallenge), err)
 	}
 	for i := 1; i < len(byChallenge); i++ {
 		if byChallenge[i-1].ID >= byChallenge[i].ID {
 			t.Errorf("not oldest first: %d then %d", byChallenge[i-1].ID, byChallenge[i].ID)
 		}
 	}
-	if only, err := s.ListSupervisorActionsByChallenge(ctx, "C-2"); err != nil || len(only) != 1 || only[0].Result != ActionRejected || only[0].Hand != nil || only[0].RejectReason == nil || *only[0].RejectReason != RejectStateChanged {
+	if only, err := listSupervisorActions(ctx, s, "C-2"); err != nil || len(only) != 1 || only[0].Result != ActionRejected || only[0].Hand != nil || only[0].RejectReason == nil || *only[0].RejectReason != RejectStateChanged {
 		t.Errorf("C-2 = %+v, %v; want the fixture's one rejected record without a hand", only, err)
 	}
-	if _, err := s.ListSupervisorActionsByChallenge(ctx, "C-99"); !errors.Is(err, ErrNotFound) {
+	if _, err := listSupervisorActions(ctx, s, "C-99"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown challenge: %v, want ErrNotFound", err)
 	}
 
 	count := func(q SupervisorActionCountQuery) int {
 		t.Helper()
-		n, err := s.CountSupervisorActions(ctx, q)
+		n, err := countSupervisorActionsForTest(ctx, s, q)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -336,7 +345,7 @@ func TestSupervisorAction_SameTimeAsTheOwnerAnswerIsCounted(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	n, err := s.CountSupervisorActions(ctx, SupervisorHandledCountQuery("C-1", "T-1", StopKindVerifyUncertain))
+	n, err := countSupervisorActionsForTest(ctx, s, SupervisorHandledCountQuery("C-1", "T-1", StopKindVerifyUncertain))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -369,11 +378,11 @@ func TestSupervisorAction_RejectsMalformedInput(t *testing.T) {
 			t.Errorf("%s: err = %v, want ErrValidation", name, err)
 		}
 	}
-	before, _ := s.ListSupervisorActionsByChallenge(context.Background(), "C-1")
+	before, _ := listSupervisorActions(context.Background(), s, "C-1")
 	if _, err := s.recordSupervisorAction(context.Background(), ok); err != nil {
 		t.Fatal(err)
 	}
-	after, _ := s.ListSupervisorActionsByChallenge(context.Background(), "C-1")
+	after, _ := listSupervisorActions(context.Background(), s, "C-1")
 	if len(after) != len(before)+1 {
 		t.Errorf("valid record: %d -> %d actions, want +1 (the invalid ones wrote nothing)", len(before), len(after))
 	}
@@ -518,4 +527,25 @@ func TestExecuteSupervisorHand_NotYetImplementedHandsAreScaffolds(t *testing.T) 
 	if _, err := s.executeSupervisorHand(context.Background(), supervisorHandInput{Output: SVOutput{Hand: "nope"}}); !errors.Is(err, ErrValidation) {
 		t.Errorf("an unknown hand: err = %v, want ErrValidation", err)
 	}
+}
+
+// listSupervisorActions は課題の対処の記録を古い順に返す（本番の読み口は課題の詳細の SupervisorActions）。
+// 課題が無ければ ErrNotFound。
+func listSupervisorActions(ctx context.Context, s *Store, challengeID string) ([]SupervisorAction, error) {
+	d, err := s.GetChallenge(ctx, challengeID)
+	if err != nil {
+		return nil, err
+	}
+	return d.SupervisorActions, nil
+}
+
+// countSupervisorActionsForTest は本番が使う数え（countSupervisorActions）を読み取りのトランザクションで呼ぶ。
+func countSupervisorActionsForTest(ctx context.Context, s *Store, q SupervisorActionCountQuery) (int, error) {
+	var n int
+	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		var err error
+		n, err = countSupervisorActions(ctx, tx, q)
+		return err
+	})
+	return n, err
 }

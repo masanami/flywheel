@@ -111,7 +111,7 @@ func TestIngest_Transferred_ShowsAsUpstreamMissingDiscrepancy(t *testing.T) {
 	}
 	runIngestForTest(t, s, []SourceEntry{src}, up)
 
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}

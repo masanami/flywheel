@@ -75,7 +75,7 @@ func TestChat_DeniedBetweenRepliesStaysOnTheFinishedReply(t *testing.T) {
 			return
 		}
 		defer func() { _ = st.Close() }()
-		if _, err := st.PostChatMessage(context.Background(), "次", nil); err != nil {
+		if _, err := st.PostChatMessageWithEngine(context.Background(), "次", nil, nil, "claude"); err != nil {
 			t.Error(err)
 		}
 	}
@@ -292,6 +292,25 @@ func TestChat_ShutdownRecordsStoppedEvenIfTheProcessIsSlowToEnd(t *testing.T) {
 	chat, err := st.ReadChat(context.Background())
 	if err != nil || chat.Messages[1].State != core.ChatStateStopped {
 		t.Errorf("chat = %+v (%v)", chat, err)
+	}
+}
+
+// 終了の待ちを過ぎてから書きに来た者（止まらなかったプロセスの後始末）は、閉じたストアを開き直さない
+// （開き直すと、サーバが終わった後もワークスペースの .flywheel にファイルが書かれる。flywheel#1693）。
+func TestChat_WriteAfterShutdownDoesNotReopenTheStore(t *testing.T) {
+	ws := initWorkspace(t)
+	s, _ := startChatServer(t, newFakeChat(), eventsConfig{}, core.FleetWorkspace{Name: "w", Path: ws})
+	s.chat.withStore("w", func(*core.Store) {})
+	if err := s.Shutdown(); err != nil {
+		t.Fatal(err)
+	}
+	wrote := false
+	s.chat.withStore("w", func(*core.Store) { wrote = true })
+	if wrote {
+		t.Error("a write after shutdown borrowed the store")
+	}
+	if e := s.fleet.byName["w"]; e.store != nil {
+		t.Error("the store was reopened after shutdown")
 	}
 }
 

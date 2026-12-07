@@ -13,11 +13,11 @@ import (
 )
 
 // このファイルは `flywheel status`（Issue #14）の実コマンドを持つ。区分の判定
-// （どの状態の課題・どの状態の不可逆操作がどの区分に属するか）は core.GetOverview
+// （どの状態の課題・どの状態の不可逆操作がどの区分に属するか）は core.GetOverviewFor
 // が行い、ここでは core.Overview を JSON／テキストへ整形するだけ（親要件チケット
 // #4「CLI は core の公開 API だけを呼ぶ。区分の判定を internal/cli に書かない」）。
 
-// runStatus は `flywheel status` の実装。読み取り専用（core.GetOverview は状態・
+// runStatus は `flywheel status` の実装。読み取り専用（core.GetOverviewFor は状態・
 // 作業ログを変えない）。
 func runStatus(a Args) (any, error) {
 	// 宣言は cycle と同じ読み込み・検査（core.CheckDeclarations）で確かめる。不備なら

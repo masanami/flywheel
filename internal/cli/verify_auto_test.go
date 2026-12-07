@@ -185,7 +185,7 @@ func TestVerifyAuto_PendingChecks_WaitingExternalInPhaseAndStatusAndJ5NotStarted
 		t.Fatalf("waiting_external.challenges = %v", got)
 	}
 	e := got[0].(map[string]any)
-	if e["challenge_id"] != id || e["pr_url"] != "https://github.com/o/r/pull/1" || e["checks"] != "pending" {
+	if e["challenge_id"] != id || e["pr_url"] != "https://github.com/o/r/pull/1" {
 		t.Errorf("entry = %v", e)
 	}
 	// 呼んだ gh はすべて GET（api の呼び出しで、書き込みのフラグを持たない）。

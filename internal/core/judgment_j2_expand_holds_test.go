@@ -198,7 +198,7 @@ func TestTaskAddition_UnjudgedValuesAreNilAndJudgedValuesAreAmounts(t *testing.T
 func (f *paFixture) answerAsk(t *testing.T, option, text string) {
 	t.Helper()
 	ctx := context.Background()
-	prev, err := f.s.PrepareAnswerOption(ctx, f.id, text, option, false)
+	prev, err := f.s.PrepareAnswerHold(ctx, f.id, "", text, option, false)
 	if err != nil {
 		t.Fatal(err)
 	}

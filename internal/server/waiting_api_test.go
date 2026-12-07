@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/masanami/flywheel/internal/core"
+	"github.com/masanami/flywheel/internal/core/coretest"
 )
 
 // このファイルのサブテスト名の AC-<n>（Issue813 を添えたものは S2c の #813 の番号）は、core の見直しの区切り S1（docs/features/core-redesign.md。番号は masanami/flywheel#732 の
@@ -27,13 +28,9 @@ func relationsWorkspace(t *testing.T, now time.Time) string {
 	if _, err := st.AddDependencies(ctx, core.ChannelCLI, "C-4", []string{"C-5"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetParent(ctx, core.ChannelCLI, "C-5", "C-1"); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SetParent(ctx, core.ChannelCLI, "C-6", "C-1"); err != nil {
-		t.Fatal(err)
-	}
 	_ = st.Close()
+	coretest.SetChallengeParent(t, ws, 5, 1)
+	coretest.SetChallengeParent(t, ws, 6, 1)
 	return ws
 }
 

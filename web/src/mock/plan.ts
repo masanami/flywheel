@@ -1,6 +1,6 @@
 import type { ApprovalPlan } from "../api/types.gen.ts";
 
-// 計画の承認の画面の偽のデータ。タスクを持つ形の計画（キーは「エージェント/課題」）。
+// 計画の承認（課題の詳細とあなた待ちの行の承認の欄）の偽のデータ。タスクを持つ形の計画（キーは「エージェント/課題」）。
 // ここに無い課題は、過去の形（本文だけ）の計画を返す。
 export const RICH_PLANS: Record<string, Omit<ApprovalPlan, "version">> = {
   "alpha/C-3": {

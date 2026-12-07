@@ -34,7 +34,7 @@ func TestNewWaitTime_StalledBoundary(t *testing.T) {
 func overviewAt(t *testing.T, s *Store, now time.Time) *Overview {
 	t.Helper()
 	s.now = func() time.Time { return now }
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

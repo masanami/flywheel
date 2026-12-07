@@ -29,7 +29,7 @@ export interface Flags {
   // 課題の仕事の状態の偽の材料（本物の区分・ステップは core が返す）。区分は mockProgress が決める。
   progress?: Partial<Progress>;
   unresponsive?: boolean;
-  waitingCi?: { checks: string; pr_url: string };
+  waitingCi?: { pr_url: string };
   budget?: BudgetExhausted;
   discrepancy?: DiscrepancyKind[];
   triage?: { reason: string; run_id: string };

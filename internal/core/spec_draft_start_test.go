@@ -591,7 +591,7 @@ func TestStartSpecDraft_InterruptedStartIsHeld(t *testing.T) {
 		_, err := updateRunEnd(ctx, tx, sc.runID, updateRunEndInput{EndedAt: time.Now(), Result: RunResultInterrupted})
 		return err
 	})
-	if n, err := f.s.HoldUnrecordedContractStops(context.Background()); err != nil || n != 0 {
+	if n, err := f.s.holdUnrecordedContractStops(context.Background(), nil); err != nil || n != 0 {
 		t.Fatalf("HoldUnrecordedContractStops = %d %v", n, err)
 	}
 	f.delegateIn(t, c)

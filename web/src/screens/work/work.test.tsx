@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "../../App.tsx";
 import type { Progress, TaskActivity } from "../../api/types.gen.ts";
-import { isKnownStep, stepLabel } from "../../labels.ts";
+import { stepLabel } from "../../labels.ts";
 import {
   FakeEventSource,
   fixtures,
@@ -173,7 +173,7 @@ it("最近の完了が読み取れない場合、偽の完了件数を出さな�
   expect(await within(root).findByText("課題 C-1")).toBeVisible();
 });
 
-it("共有ステップ表は実フローの識別を訳し、未知識別は表示対象の判別とは別に原文を返す", () => {
+it("共有ステップ表は実フローの識別を訳し、未知識別は原文を返す", () => {
   const ids = [
     "implement",
     "quality",
@@ -194,10 +194,7 @@ it("共有ステップ表は実フローの識別を訳し、未知識別は表�
     "指摘対応",
     "main マージ待ち",
   ]);
-  expect(ids.every(isKnownStep)).toBe(true);
-  expect(isKnownStep("constructor")).toBe(false);
   expect(stepLabel("constructor")).toBe("constructor");
-  expect(isKnownStep("custom-stage")).toBe(false);
   expect(stepLabel("custom-stage")).toBe("custom-stage");
 });
 

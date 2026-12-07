@@ -41,9 +41,9 @@ func newSliceAnswerFixture(t *testing.T) *sliceAnswerFixture {
 
 func (f *sliceAnswerFixture) answer(t *testing.T, option, note string) (*Challenge, *Hold, error) {
 	t.Helper()
-	p, err := f.s.PrepareAnswerOption(context.Background(), f.id, note, option, false)
+	p, err := f.s.PrepareAnswerHold(context.Background(), f.id, "", note, option, false)
 	if err != nil {
-		t.Fatalf("PrepareAnswerOption: %v", err)
+		t.Fatalf("PrepareAnswerHold: %v", err)
 	}
 	return f.s.ExecuteAnswer(context.Background(), AnswerRequest{ChallengeID: f.id, ExpectedVersion: p.Version, Option: option, Answer: note},
 		relayedAttestation(t, f.id, "sess", "分けて"))

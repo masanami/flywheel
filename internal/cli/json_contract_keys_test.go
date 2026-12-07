@@ -116,7 +116,7 @@ func loadJSONContract(_ *testing.T) jsonContract {
 			"source":                     contractKeys("id repos self_assignees_resolved"),
 			"source_binding":             contractKeys("comments_count created_at external_key fingerprint policy_state read_comments_count read_upstream_updated_at source_id updated_at upstream_state upstream_updated_at url"),
 			"source_children":            contractKeys("external_key parent_external_key title upstream_state url"),
-			"waiting_external_challenge": contractKeys("challenge_id checks pr_url"),
+			"waiting_external_challenge": contractKeys("challenge_id pr_url"),
 		},
 	}
 }

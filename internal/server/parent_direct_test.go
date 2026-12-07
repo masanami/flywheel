@@ -60,9 +60,7 @@ func parentDirectWorkspace(t *testing.T) string {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetParent(ctx, core.ChannelCLI, "C-2", "C-1"); err != nil {
-		t.Fatal(err)
-	}
+	coretest.SetChallengeParent(t, ws, 2, 1)
 	return ws
 }
 

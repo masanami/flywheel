@@ -88,7 +88,7 @@ func TestOperationApproval_AwaitingHumanFollowsTheStatusBeforeTheHold(t *testing
 	raiseHoldFrom(t, f.s, cid, StatusVerifying)
 	_, err := f.s.PrepareOperationApproval(ctx, f.relA.ID)
 	assertApprovalNotYet(t, err)
-	ov, err := f.s.GetOverview(ctx)
+	ov, err := f.s.GetOverviewFor(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestOperationApproval_AwaitingHumanFollowsTheStatusBeforeTheHold(t *testing
 	if _, err := g.s.PrepareOperationApproval(ctx, g.relA.ID); err != nil {
 		t.Errorf("完了確認待ちから保留に入った release: PrepareOperationApproval() error = %v, want nil", err)
 	}
-	ov, err = g.s.GetOverview(ctx)
+	ov, err = g.s.GetOverviewFor(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

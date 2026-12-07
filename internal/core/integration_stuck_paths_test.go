@@ -167,7 +167,7 @@ func TestStuckPaths_OpenSucceededRunWhileHeldDoesNotBlockReplan(t *testing.T) {
 	f := newIgLandFixture(t)
 	f.heldWithTaskRun(t, "in_progress")
 	f.succeed(t)
-	p, err := f.s.PrepareAnswer(context.Background(), f.cid, "NEW-SCOPE")
+	p, err := f.s.PrepareAnswerHold(context.Background(), f.cid, "", "NEW-SCOPE", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

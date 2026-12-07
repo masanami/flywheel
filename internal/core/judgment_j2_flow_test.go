@@ -340,9 +340,9 @@ func answerHold(t *testing.T, s *Store, id, answer string) {
 	if err != nil {
 		t.Fatalf("Verify: %v", err)
 	}
-	preview, err := s.PrepareAnswer(context.Background(), id, answer)
+	preview, err := s.PrepareAnswerHold(context.Background(), id, "", answer, "", false)
 	if err != nil {
-		t.Fatalf("PrepareAnswer: %v", err)
+		t.Fatalf("PrepareAnswerHold: %v", err)
 	}
 	if _, _, err := s.ExecuteAnswer(context.Background(), AnswerRequest{ChallengeID: id, Answer: answer, ExpectedVersion: preview.Version}, att); err != nil {
 		t.Fatalf("ExecuteAnswer: %v", err)
@@ -621,7 +621,7 @@ func TestPlanAutoJ2_ReadRecord_IsNotAdvancedByAnIngestDuringJ2(t *testing.T) {
 	if sb.CommentsCount != 2 || sb.UpstreamUpdatedAt != "2026-09-27T00:00:00Z" {
 		t.Errorf("observation = (%d, %q), want the advanced values", sb.CommentsCount, sb.UpstreamUpdatedAt)
 	}
-	ov, err := f.s.GetOverview(context.Background())
+	ov, err := f.s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview: %v", err)
 	}

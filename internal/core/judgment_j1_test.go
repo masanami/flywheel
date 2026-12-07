@@ -162,9 +162,9 @@ func TestBuildJ1Sections_IncludesHoldQuestionsAndAnswers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Verify: %v", err)
 	}
-	preview, err := s.PrepareAnswer(context.Background(), ch.ID, "UNIQUE-ANSWER-1")
+	preview, err := s.PrepareAnswerHold(context.Background(), ch.ID, "", "UNIQUE-ANSWER-1", "", false)
 	if err != nil {
-		t.Fatalf("PrepareAnswer: %v", err)
+		t.Fatalf("PrepareAnswerHold: %v", err)
 	}
 	if _, _, err := s.ExecuteAnswer(context.Background(), AnswerRequest{ChallengeID: ch.ID, Answer: "UNIQUE-ANSWER-1", ExpectedVersion: preview.Version}, att); err != nil {
 		t.Fatalf("ExecuteAnswer: %v", err)
@@ -704,7 +704,7 @@ func TestJ1NotMine_AppearsInTriageWithRunIDAndReason(t *testing.T) {
 		t.Fatalf("ClassifyAutoJ1: %v", err)
 	}
 
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview: %v", err)
 	}
@@ -737,7 +737,7 @@ func TestJ1NotMine_ClassifiedManuallyRemovesFromTriage(t *testing.T) {
 		t.Fatalf("ClassifyChallenge: %v", err)
 	}
 
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview: %v", err)
 	}
@@ -749,7 +749,7 @@ func TestJ1NotMine_ClassifiedManuallyRemovesFromTriage(t *testing.T) {
 func TestGetOverview_NeedsHumanTriage_EmptyIsNotNil(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview: %v", err)
 	}

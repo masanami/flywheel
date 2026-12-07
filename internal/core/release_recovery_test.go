@@ -46,7 +46,7 @@ func (f *relFixture) runAll(t *testing.T, compare UpstreamCompareSource) *Releas
 
 func (f *relFixture) wantNoDiscrepancyFor(t *testing.T, opID int64) {
 	t.Helper()
-	ov, err := f.s.GetOverview(context.Background())
+	ov, err := f.s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

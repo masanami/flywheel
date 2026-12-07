@@ -53,7 +53,7 @@ func TestMarkRead_SetsReadValuesToCurrentObservation(t *testing.T) {
 	}
 
 	// 未読の更新が消える（§食い違いの表示）。
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}
@@ -193,7 +193,7 @@ func TestMarkRead_CommentCountDecreasedOnly_AlignsReadValuesToObservation(t *tes
 		t.Fatalf("createSourceBindingForTest() error = %v", err)
 	}
 	// 前提: 未読の更新は無い（削除では upstream_commented を出さない）。
-	ov, err := s.GetOverview(context.Background())
+	ov, err := s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}
@@ -261,7 +261,7 @@ func TestMarkRead_CommentCountDecreasedOnly_AlignsReadValuesToObservation(t *tes
 	if _, _, err := updateSourceBindingForTest(s, ch.ID, time.Now(), updateSourceBindingInput{CommentsCount: &newComments}); err != nil {
 		t.Fatalf("updateSourceBindingForTest() error = %v", err)
 	}
-	ov, err = s.GetOverview(context.Background())
+	ov, err = s.GetOverviewFor(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("GetOverview() error = %v", err)
 	}
