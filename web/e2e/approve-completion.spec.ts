@@ -56,6 +56,33 @@ test("#1558: 行の「承認」の 1 回で完了と main マージが承認さ�
   );
 });
 
+test("#1654: 行に「承認」と「完了だけ承認」の 2 つが出て、「完了だけ承認」を押すと main マージが保留のままの旨が出る", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/waiting");
+  const row = rowOf(page, "料金表の計算を直す");
+  await row.getByTestId("completion-toggle").click();
+  await expect(
+    row.getByRole("button", { name: "承認", exact: true }),
+  ).toBeVisible();
+  await row.getByRole("button", { name: "完了だけ承認", exact: true }).click();
+  await expect(
+    page.getByTestId("waiting-screen").getByRole("status"),
+  ).toContainText("main マージは承認していないので、保留のまま残っています。");
+});
+
+test("#1654: 課題の詳細の頭でも「完了だけ承認」で完了を承認できる", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/challenges/C-7");
+  const w = page.getByTestId("detail-waiting");
+  await expect(
+    w.getByRole("button", { name: "承認", exact: true }),
+  ).toBeVisible();
+  await w.getByRole("button", { name: "完了だけ承認", exact: true }).click();
+  await expect(w.getByRole("status")).toContainText("保留のまま残っています");
+});
+
 test("#1558: 課題の詳細の頭にも同じ承認の部品が出て、そこで承認できる", async ({
   page,
 }) => {

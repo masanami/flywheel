@@ -63,5 +63,7 @@ test("#1582: 古い完了の承認の URL から開いた課題の詳細に、�
   await expect(part.getByTestId("conflict-fixes")).toContainText(
     "billing/total.go",
   );
-  await expect(part.getByRole("button", { name: "承認" })).toBeVisible();
+  await expect(
+    part.getByRole("button", { name: "承認", exact: true }),
+  ).toBeVisible();
 });

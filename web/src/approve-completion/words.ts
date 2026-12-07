@@ -3,6 +3,11 @@ import { BUTTON_LABELS } from "../labels.ts";
 
 export const NOT_AWAITING_COMPLETION_TEXT =
   "この課題は、完了確認待ちではありません。";
+// 「完了だけ承認」の横の説明と、押した後の知らせ（main マージは承認せず、保留のまま残る）。
+export const HOLD_BUTTON_NOTE =
+  "「完了だけ承認」は、main マージを承認せずに完了だけを承認します。main マージは保留のまま残ります。";
+export const COMPLETION_HELD_NOTE =
+  "完了を承認しました。main マージは承認していないので、保留のまま残っています。";
 export const NO_MERGE_TEXT = "main マージはありません";
 export const HEAD_UNREADABLE_TEXT = "先頭を読めません";
 export const RECOMMEND_APPROVE = BUTTON_LABELS.completion.approve;

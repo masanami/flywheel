@@ -28,6 +28,7 @@ import { CompletionApproveControl } from "./CompletionApproveControl.tsx";
 import {
   BRIEF_DETAILS_LABEL,
   BRIEF_RECOMMEND_CHECK,
+  COMPLETION_HELD_NOTE,
   HEAD_MOVED_TEXT,
   HEAD_UNREADABLE_TEXT,
   NOT_AWAITING_COMPLETION_TEXT,
@@ -53,6 +54,8 @@ export interface ApprovedResult {
   rejected?: { runningReleases: string[] };
   cycle: string;
   releaseOnly?: ReleaseOnlyStart | null;
+  // 「完了だけ承認」で通した（main マージは承認せず、保留のまま）。
+  held?: boolean;
 }
 
 export const COMPLETION_REJECTED_NOTE = "完了を差し戻しました。";
@@ -78,7 +81,9 @@ export function ApprovedNote({ result }: { result: ApprovedResult }) {
   }
   return (
     <div data-testid="completion-approved">
-      <output className="plan-approved-note">{COMPLETION_APPROVED_NOTE}</output>
+      <output className="plan-approved-note">
+        {result.held ? COMPLETION_HELD_NOTE : COMPLETION_APPROVED_NOTE}
+      </output>
       <CycleStartLine reason={result.cycle} />
       <ReleaseOnlyLine release={result.releaseOnly} />
     </div>
@@ -330,7 +335,9 @@ export function CompletionApproval({
           reload();
           onReload?.();
         }}
-        onApproved={(cycle, releaseOnly) => onResult({ cycle, releaseOnly })}
+        onApproved={(cycle, releaseOnly, held) =>
+          onResult({ cycle, releaseOnly, held })
+        }
         onRejected={(cycle, runningReleases) =>
           onResult({ cycle, rejected: { runningReleases } })
         }
