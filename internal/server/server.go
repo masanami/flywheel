@@ -153,7 +153,7 @@ func newHandler(port int, fleet *Fleet, checks *checkCache, hub *eventHub, done 
 		}
 		writeJSON(w, http.StatusOK, workspaceList(fleet.Statuses(r.Context())))
 	})
-	mux.HandleFunc("/api/v1/workspaces/{name}/status", statusHandler(fleet, checks))
+	mux.HandleFunc("/api/v1/workspaces/{name}/status", statusHandler(fleet, checks, newIssueCache(defaultIssueListTTL)))
 	mux.HandleFunc("/api/v1/workspaces/{name}/challenges", challengesHandler(fleet, checks, cfg.now))
 	mux.HandleFunc("/api/v1/workspaces/{name}/tree", treeHandler(fleet, cfg.now))
 	mux.HandleFunc("/api/v1/workspaces/{name}/challenges/{id}", challengeHandler(fleet, checks, cfg))

@@ -47,7 +47,11 @@ export function MoreScreen({
     agentName,
     () => api.cycle(agentName),
   );
-  const { result: ing, reload: reloadIngest } = useIngestable(agentName);
+  const {
+    result: ing,
+    reload: reloadIngest,
+    refresh: refreshIngest,
+  } = useIngestable(agentName);
   const cycle = result.state === "ready" ? result.data : data?.cycle;
   const running = cycle?.state === "running" ? (cycle.running ?? null) : null;
   const spent = running
@@ -126,6 +130,7 @@ export function MoreScreen({
         agentName={agentName}
         ing={ing}
         reload={reloadIngest}
+        refresh={refreshIngest}
         titleOf={titleOf}
       />
 

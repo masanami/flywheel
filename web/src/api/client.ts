@@ -112,7 +112,11 @@ export interface ReadApi {
   workspaces(): Promise<WorkspaceList>;
   status(name: string): Promise<StatusResponse>;
   // 取り込めるもの（上流の読み取り）を含む状況。手動の取り込みの節を出す画面だけが呼ぶ。
-  statusIngestable(name: string): Promise<StatusResponse>;
+  // サーバは上流の Issue の一覧を短時間保持する。refresh なら保持を使わずに読み直させる（「読み直す」）。
+  statusIngestable(
+    name: string,
+    opts?: { refresh?: boolean },
+  ): Promise<StatusResponse>;
   // 課題のツリー（表示の区分・タスクの進み・費用・未のフォローアップの件数は core の値）。
   tree(name: string): Promise<TreeResponse>;
   // フォローアップ。status の既定は open。
@@ -257,8 +261,10 @@ export type ApiClient = ReadApi &
 const readApi: ReadApi = {
   workspaces: () => get<WorkspaceList>("/api/v1/workspaces"),
   status: (name) => get<StatusResponse>(`${ws(name)}/status`),
-  statusIngestable: (name) =>
-    get<StatusResponse>(`${ws(name)}/status?ingestable=true`),
+  statusIngestable: (name, opts) =>
+    get<StatusResponse>(
+      `${ws(name)}/status?ingestable=true${opts?.refresh ? "&refresh=true" : ""}`,
+    ),
   tree: (name) => get<TreeResponse>(`${ws(name)}/tree`),
   followups: (name, status) =>
     get<FollowupListResponse>(
@@ -407,7 +413,7 @@ export function resetApi(): void {
 export const api: ApiClient = {
   workspaces: () => impl.workspaces(),
   status: (n) => impl.status(n),
-  statusIngestable: (n) => impl.statusIngestable(n),
+  statusIngestable: (n, o) => impl.statusIngestable(n, o),
   tree: (n) => impl.tree(n),
   followups: (n, s) => impl.followups(n, s),
   challenges: (n) => impl.challenges(n),

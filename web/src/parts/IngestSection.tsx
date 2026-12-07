@@ -26,15 +26,18 @@ export function withIdIfUntitled(label: string, id: string): string {
 
 // 手動の取り込みの節（「その他」の画面が使う）。
 // 取り込めるものの読み取り（useIngestable）は呼び出し側が持ち、結果と読み直しを受け取る。
+// reload は取り込んだ直後の読み直し（サーバの保持を使ってよい）、refresh は「読み直す」（上流を読み直させる）。
 export function IngestSection({
   agentName,
   ing,
   reload,
+  refresh,
   titleOf,
 }: {
   agentName: string;
   ing: IngestableResult;
   reload: () => void;
+  refresh: () => void;
   titleOf: (id: string) => string;
 }) {
   const ingestItems = ing.state === "ready" ? ing.ingestable.items : [];
@@ -50,7 +53,7 @@ export function IngestSection({
           type="button"
           className="now-reload"
           disabled={ing.state === "loading"}
-          onClick={reload}
+          onClick={refresh}
         >
           読み直す
         </button>
