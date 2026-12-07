@@ -431,6 +431,18 @@ var worklogCases = []worklogCase{
 		},
 	},
 	{
+		name: "T23 pass", command: "pass", transition: tableRow("T23", core.StatusAwaitingPlanApproval),
+		setup: func(t *testing.T, ws string) []string {
+			return []string{"pass", createProposalForCase(t, ws)}
+		},
+		want: func(string) []wantActivity {
+			return []wantActivity{{"challenge", "C-1", "pass",
+				map[string]any{"status": "awaiting_plan_approval", "priority": "P0"},
+				map[string]any{"approval_kind": "plan", "decision": "passed", "reason": nil, "upstream_updated_at": nil,
+					"priority": "P4", "status": "classified", "target_version": 3.0, "version": 4.0}}}
+		},
+	},
+	{
 		name: "T7 submit", command: "submit", transition: tableRow("T7", core.StatusInProgress),
 		setup: func(t *testing.T, ws string) []string {
 			return []string{"submit", createWithStatusForCase(t, ws, "in_progress")}

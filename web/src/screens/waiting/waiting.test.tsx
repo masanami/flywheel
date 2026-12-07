@@ -737,6 +737,49 @@ it("#1574: 却下の版が変わっていたら記録せずに知らせ、理由
   );
 });
 
+it("#1575: 提案の行の「見送り」は理由なしで押せ、版と理由を送る。版が変わっていたら知らせて読み直した版で押し直せる。計画の承認の行には出ない", async () => {
+  const PASS = "POST /api/v1/workspaces/alpha/challenges/C-2/pass";
+  const nh = fleet([
+    { ...plan, id: "C-2", title: "取り込んだ提案", source: "issue" },
+    { ...plan, id: "C-3", source: "chat" },
+  ]);
+  window.location.hash = "#/a/alpha/waiting";
+  let version = 5;
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    [APPROVAL]: () => new Response(JSON.stringify(approvalSummary(version))),
+    "/api/v1/workspaces/alpha/challenges/C-3/approval": approvalSummary(2),
+    [PASS]: () => {
+      if (version === 6) return new Response(JSON.stringify({}));
+      version = 6;
+      return new Response(
+        JSON.stringify({ error: { code: "conflict", message: "版が違う" } }),
+        { status: 409 },
+      );
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const other = await openRow("計画の課題");
+  await within(other).findByTestId("plan-panel");
+  expect(within(other).queryByRole("button", { name: "見送り" })).toBeNull();
+
+  const row = await openRow("取り込んだ提案");
+  const button = await within(row).findByRole("button", { name: "見送り" });
+  expect(button).toBeEnabled();
+  fireEvent.click(button);
+  await within(row).findByText(/もう一度見送ってください/);
+  expect(screen.queryByTestId("waiting-done")).toBeNull();
+  fireEvent.click(within(row).getByRole("button", { name: "見送り" }));
+  await screen.findByText("「計画の課題」を見送りました。");
+  const posts = requests.filter((r) => r.method === "POST");
+  expect(posts.map((r) => JSON.parse(r.body ?? ""))).toEqual([
+    { version: 5, reason: "" },
+    { version: 6, reason: "" },
+  ]);
+});
+
 // flywheel#1577: 計画の承認の本文があれば、本文 → 費用の上限 → 決めてほしいこと → ボタンの順に出し、方針は出さない。
 const briefSummary = (version: number) => {
   const base = approvalSummary(version).approval;

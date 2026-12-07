@@ -383,6 +383,15 @@ func defaultCommands() []Command {
 			Run: runReject,
 		},
 		{
+			// 提案の見送り（docs/features/proposal-pass.md。T23）。本人確認つき。進める仕事が増えないので、サイクルは始めない。
+			Path:          []string{"pass"},
+			RequiresStore: true,
+			MinPositional: 1,
+			MaxPositional: 1,
+			Flags:         append([]flagDef{{Name: "reason", HasValue: true}}, relayedFlags()...),
+			Run:           runPass,
+		},
+		{
 			Path:          []string{"op", "add"},
 			RequiresStore: true,
 			MinPositional: 1,
