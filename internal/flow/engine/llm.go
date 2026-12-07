@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -391,11 +392,26 @@ func envelopeSummary(env *envelope) string {
 	return fmt.Sprintf(" (subtype=%q is_error=%t result=%q)", env.subtype, env.isError, r)
 }
 
-// claudeSchemaArg は --json-schema に渡す文字列を作る: 出力スキーマを 1 行に詰め、最上位の $schema を落とす。
-// claude CLI（2.1.283 で実測）は draft 2020-12 の $schema を持つスキーマを
+// claudeTopLevelRejected は、claude の API が --json-schema の最上位に受け付けないキーワード
+// （"input_schema does not support oneOf, allOf, or anyOf at the top level" の 400）。
+// 最上位の if/then/else は API が受け付け、claude の CLI が出力の確かめに使うので残す。
+var claudeTopLevelRejected = []string{"allOf", "anyOf", "oneOf"}
+
+// claudeSchemaArg は --json-schema に渡す文字列を作る: 出力スキーマを 1 行に詰め、最上位の $schema と
+// claudeTopLevelRejected を落とす。claude CLI（2.1.283 で実測）は draft 2020-12 の $schema を持つスキーマを
 // 「no schema with key or ref "https://json-schema.org/draft/2020-12/schema"」で拒否して起動しない（#279）。
-// 定義のファイルは変えない（runtime 側の検証は $schema のあるまま 2020-12 で行う）。キーの順は保つ。
+// 定義のファイルは変えない（落とした制約を含めて、runtime 側の検証が元のスキーマで行う）。キーの順は保つ。
 func claudeSchemaArg(path string) (string, error) {
+	return schemaArg(path, append([]string{"$schema"}, claudeTopLevelRejected...)...)
+}
+
+// codexSchemaArg は Codex の接続へ渡すスキーマを作る。合成の制約は接続の側が写し、元の制約で出力を確かめるので残す。
+func codexSchemaArg(path string) (string, error) {
+	return schemaArg(path, "$schema")
+}
+
+// schemaArg は出力スキーマを 1 行に詰め、最上位の drop のキーを落とす。
+func schemaArg(path string, drop ...string) (string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
@@ -417,7 +433,7 @@ func claudeSchemaArg(path string) (string, error) {
 		if err := dec.Decode(&val); err != nil {
 			return "", err
 		}
-		if key == "$schema" {
+		if slices.Contains(drop, key) {
 			continue
 		}
 		if !first {

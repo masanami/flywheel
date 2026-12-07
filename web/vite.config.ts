@@ -25,5 +25,7 @@ export default defineConfig({
     environment: "jsdom",
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
     setupFiles: ["src/test-setup.ts"],
+    // 作業を並べて負荷が高いと、画面全体を描く試験が既定の 5 秒に収まらない。
+    testTimeout: 30_000,
   },
 });

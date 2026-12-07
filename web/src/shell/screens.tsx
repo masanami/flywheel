@@ -5,12 +5,13 @@ import { MoreScreen } from "../screens/more/MoreScreen.tsx";
 import { SettingsScreen } from "../screens/settings/SettingsScreen.tsx";
 import { WaitingScreen } from "../screens/waiting/WaitingScreen.tsx";
 import { WorkScreen } from "../screens/work/WorkScreen.tsx";
-import type { Route } from "./route.ts";
+import type { Query, Route } from "./route.ts";
 
 export type ScreenProps = {
   live: LiveState;
   agentName: string;
   go: (r: Route, opts?: { replace?: boolean }) => void;
+  query?: Query;
 };
 
 // 新しい行き先ごとの画面。後の課題は、自分の行を差し替えるだけで画面を差し込める。
@@ -31,7 +32,13 @@ export const NEW_SCREENS: Record<
   settings: ({ live, agentName }) => (
     <SettingsScreen key={agentName} live={live} agentName={agentName} />
   ),
-  other: ({ live, agentName }) => (
-    <MoreScreen key={agentName} live={live} agentName={agentName} />
+  other: ({ live, agentName, query, go }) => (
+    <MoreScreen
+      key={agentName}
+      live={live}
+      agentName={agentName}
+      query={query}
+      go={go}
+    />
   ),
 };

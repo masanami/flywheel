@@ -9,7 +9,7 @@ BINARY := $(BUILD_DIR)/flywheel
 NPM := npm
 WEB_DIR := web
 
-.PHONY: check gate gate-pr e2e e2e-real ui-install ui-check ui-lint ui-test ui-build fmt-check vet lint test build print-golangci-lint-version clean
+.PHONY: check gate gate-pr e2e e2e-real schema-real ui-install ui-check ui-lint ui-test ui-build fmt-check vet lint test build print-golangci-lint-version clean
 
 ## check はすべての品質ゲートを順に実行する。1 つでも失敗すれば非 0 で終わる。
 ## UI の lint・テスト・ビルドを先に実行し、その成果物を埋め込んだ状態で go test・go build を行う。
@@ -57,6 +57,12 @@ gate:
 e2e-real: ui-build build
 	@echo "==> npm run e2e:real (web)"
 	cd $(WEB_DIR) && $(NPM) run e2e:real
+
+## schema-real: claude・Codex へ渡す出力の型のすべてを実物の API に 1 回ずつ通し、型が断られないことを確かめる。
+## 認証と費用が要るので make check と make gate には入れない。claude と codex を引ける PATH で回す。
+## claude のモデルの既定は haiku（FLYWHEEL_SCHEMA_REAL_CLAUDE_MODEL で変える）。回す条件は CLAUDE.md の品質方針。
+schema-real:
+	FLYWHEEL_SCHEMA_REAL_TEST=1 FLYWHEEL_SCHEMA_REAL_PATH="$$PATH" go test -count=1 -v -timeout 40m -parallel 4 -run '^TestRealOutputSchemas$$' ./internal/invoker ./internal/flow/engine
 
 ## ui-lint: UI の lint（Biome）。
 ui-lint: ui-install

@@ -479,7 +479,7 @@ test("#1460: 長い会話を最新位置で開き、過去を読んだ後に最�
 test("#1462: モデルと effort を選んで送ると、同じ会話に選択が残る", async ({
   page,
 }) => {
-  await page.goto("/#/a/alpha/now");
+  await page.goto("/#/a/alpha/old/now");
   const panel = page.getByTestId("chat-panel");
   await panel.getByRole("button", { name: "使用量" }).click();
   const model = panel.getByLabel("対話モデル");
@@ -499,7 +499,7 @@ test("#1462: モデルと effort を選んで送ると、同じ会話に選択�
 test("#1561: 会話の一覧・新しい会話・枠は常には出ず、☰ と「使用量」で開く。モデルは常に見える", async ({
   page,
 }) => {
-  await page.goto("/#/a/alpha/now");
+  await page.goto("/#/a/alpha/old/now");
   const panel = page.getByTestId("chat-panel");
   await expect(
     panel.getByRole("heading", { name: "alpha との対話" }),

@@ -15,12 +15,12 @@ import { TranscriptScreen } from "../chat/TranscriptScreen.tsx";
 import { ChatContext } from "../chat/context.ts";
 import { CycleScreen } from "../cycle/CycleScreen.tsx";
 import { ChallengeDetail } from "../detail/ChallengeDetail.tsx";
-import { FollowupsScreen } from "../followups/FollowupsScreen.tsx";
 import { LOADING_TEXT } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { NowScreen } from "../now/NowScreen.tsx";
 import { PlanApprovalScreen } from "../plan-approval/PlanApprovalScreen.tsx";
 import { TaskDetail } from "../task/TaskDetail.tsx";
+import { NoticesContext, useNoticesSource } from "../useNotices.ts";
 import { AgentRail } from "./AgentRail.tsx";
 import { NotFound } from "./NotFound.tsx";
 import { Toasts } from "./Toasts.tsx";
@@ -90,6 +90,8 @@ export function Shell({ live }: { live: LiveState }) {
         ? agent
         : undefined;
   const chatAgentName = chatAgent?.name;
+  // 知らせを使う部品の相手は、いつも対話の欄の相手と同じなので、ここで 1 回だけ読む。
+  const notices = useNoticesSource(live, chatAgentName ?? null);
   const openAndFocus = useCallback(
     (draft?: string) => {
       if (draft && chatAgentName) {
@@ -171,52 +173,54 @@ export function Shell({ live }: { live: LiveState }) {
   }
 
   return (
-    <ChatContext.Provider value={chatContext}>
-      <div className="shell">
-        <AgentRail live={live} current={current} />
-        <div className="shell-column">
-          <TopBar live={live} current={current} agent={agent} />
-          <div className="shell-main">
-            {live.listLoaded && live.loadError ? (
-              <p role="alert">読み込みに失敗: {live.loadError}</p>
-            ) : null}
-            {live.fleetError ? (
-              <p role="alert">集約の読み込みに失敗: {live.fleetError}</p>
-            ) : null}
-            <div className="shell-body">{body}</div>
+    <NoticesContext.Provider value={notices}>
+      <ChatContext.Provider value={chatContext}>
+        <div className="shell">
+          <AgentRail live={live} current={current} />
+          <div className="shell-column">
+            <TopBar live={live} current={current} agent={agent} />
+            <div className="shell-main">
+              {live.listLoaded && live.loadError ? (
+                <p role="alert">読み込みに失敗: {live.loadError}</p>
+              ) : null}
+              {live.fleetError ? (
+                <p role="alert">集約の読み込みに失敗: {live.fleetError}</p>
+              ) : null}
+              <div className="shell-body">{body}</div>
+            </div>
           </div>
+          {/* 作り直さない（自動で消さないトーストを、切り替えの間も持ち続ける）。 */}
+          <Toasts agentName={agent?.state === "ok" ? agent.name : null} />
+          {chatAgent ? (
+            <>
+              {chatOpen ? (
+                <ChatResizeHandle width={chatWidth} onWidth={setChatWidth} />
+              ) : null}
+              <ChatPanel
+                key={chatAgent.name}
+                width={chatWidth}
+                text={drafts.get(chatAgent.name) ?? ""}
+                updateText={(update) => updateDraft(chatAgent.name, update)}
+                busy={chatBusy.has(chatAgent.name)}
+                lock={() => lockChat(chatAgent.name)}
+                unlock={() => unlockChat(chatAgent.name)}
+                live={live}
+                agentName={chatAgent.name}
+                open={chatOpen}
+                onToggle={() => setChatOpen((o) => !o)}
+                viewing={viewing}
+                focusRequest={focusRequest}
+              />
+            </>
+          ) : null}
         </div>
-        {agent && agent.state === "ok" ? (
-          <Toasts key={agent.name} live={live} agentName={agent.name} />
-        ) : null}
-        {chatAgent ? (
-          <>
-            {chatOpen ? (
-              <ChatResizeHandle width={chatWidth} onWidth={setChatWidth} />
-            ) : null}
-            <ChatPanel
-              key={chatAgent.name}
-              width={chatWidth}
-              text={drafts.get(chatAgent.name) ?? ""}
-              updateText={(update) => updateDraft(chatAgent.name, update)}
-              busy={chatBusy.has(chatAgent.name)}
-              lock={() => lockChat(chatAgent.name)}
-              unlock={() => unlockChat(chatAgent.name)}
-              live={live}
-              agentName={chatAgent.name}
-              open={chatOpen}
-              onToggle={() => setChatOpen((o) => !o)}
-              viewing={viewing}
-              focusRequest={focusRequest}
-            />
-          </>
-        ) : null}
-      </div>
-    </ChatContext.Provider>
+      </ChatContext.Provider>
+    </NoticesContext.Provider>
   );
 }
 
-const homeOf = (name: string) => hrefOf({ kind: "agent", name, screen: "now" });
+const homeOf = (name: string) =>
+  hrefOf({ kind: "agent", name, screen: "waiting" });
 
 function AgentBody({
   live,
@@ -243,6 +247,7 @@ function AgentBody({
             live,
             agentName,
             go,
+            query: route.query,
           });
         case "now":
           return (
@@ -254,15 +259,6 @@ function AgentBody({
               key={agentName}
               live={live}
               agentName={agentName}
-            />
-          );
-        case "followups":
-          return (
-            <FollowupsScreen
-              live={live}
-              agentName={agentName}
-              query={route.query}
-              onNavigate={go}
             />
           );
         case "cycle":

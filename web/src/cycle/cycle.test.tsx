@@ -44,27 +44,27 @@ afterEach(() => vi.unstubAllGlobals());
 const body = () => document.querySelector(".shell-body") as HTMLElement;
 
 it("AC-376 #806: サイクルの画面に、見出し「サイクル」が出る", async () => {
-  await openAgents([agent], "#/a/alpha/cycle");
+  await openAgents([agent], "#/a/alpha/old/cycle");
   expect(
     await screen.findByRole("heading", { name: "サイクル" }),
   ).toBeInTheDocument();
 });
 
 it("AC-377 #806: 最後のサイクルの始まった時刻が出る", async () => {
-  await openAgents([agent], "#/a/alpha/cycle");
+  await openAgents([agent], "#/a/alpha/old/cycle");
   const el = await screen.findByTestId("cycle-last-started");
   expect(el).toHaveTextContent(new Date(STARTED).toLocaleString());
   expect(el.querySelector("time")?.getAttribute("datetime")).toBe(STARTED);
 });
 
 it("AC-378 #806: 最後のサイクルの終わった時刻が出る", async () => {
-  await openAgents([agent], "#/a/alpha/cycle");
+  await openAgents([agent], "#/a/alpha/old/cycle");
   const el = await screen.findByTestId("cycle-last-ended");
   expect(el).toHaveTextContent(new Date(ENDED).toLocaleString());
 });
 
 it("AC-379 #806: 最後のサイクルの結果が出る", async () => {
-  await openAgents([agent], "#/a/alpha/cycle");
+  await openAgents([agent], "#/a/alpha/old/cycle");
   expect(await screen.findByTestId("cycle-last-result")).toHaveTextContent(
     "異常なく終わった",
   );
@@ -73,7 +73,7 @@ it("AC-379 #806: 最後のサイクルの結果が出る", async () => {
 it("AC-144: 一度も回していないときは、状態と「サイクルを回す」だけを出す（記録・費用の内訳の枠は出さない）", async () => {
   await openAgents(
     [{ name: "alpha", cycle: { state: "idle" }, cycleWork: { total: 1 } }],
-    "#/a/alpha/cycle",
+    "#/a/alpha/old/cycle",
   );
   expect(await screen.findByTestId("cycle-screen-state")).toHaveTextContent(
     "走っていない",
@@ -96,7 +96,7 @@ it("AC-144: 一度も回していないときは、状態と「サイクルを�
 it("#806: 状態（実行中・走っていない・止まっているかもしれない）が出る", async () => {
   await openAgents(
     [{ name: "alpha", cycle: { state: "stale" } }],
-    "#/a/alpha/cycle",
+    "#/a/alpha/old/cycle",
   );
   expect(await screen.findByTestId("cycle-screen-state")).toHaveTextContent(
     "止まっているかもしれない",
@@ -104,7 +104,7 @@ it("#806: 状態（実行中・走っていない・止まっているかもし�
 });
 
 it("AC-380 #806・AC-136: 走っていないときは、サイクルを止めるボタンは無い（ボタンは「サイクルを回す」だけ）", async () => {
-  await openAgents([agent], "#/a/alpha/cycle");
+  await openAgents([agent], "#/a/alpha/old/cycle");
   await screen.findByTestId("cycle-work");
   const names = within(body())
     .queryAllByRole("button")
@@ -113,7 +113,7 @@ it("AC-380 #806・AC-136: 走っていないときは、サイクルを止める
 });
 
 it("AC-181 #995・AC-381 #806: サイクルを回すと進むものの合計と「サイクルを回す」のボタンが出る", async () => {
-  await openAgents([agent], "#/a/alpha/cycle");
+  await openAgents([agent], "#/a/alpha/old/cycle");
   const part = await screen.findByTestId("cycle-work");
   await waitFor(() =>
     expect(within(part).getByTestId("cycle-work-total")).toHaveTextContent("3"),
@@ -139,7 +139,7 @@ it("AC-181 #995・AC-381 #806: サイクルを回すと進むものの合計と�
 it("#806: 走っているときは「サイクルを回す」を押せない", async () => {
   await openAgents(
     [{ ...agent, cycle: { ...agent.cycle, state: "running" } }],
-    "#/a/alpha/cycle",
+    "#/a/alpha/old/cycle",
   );
   const part = await screen.findByTestId("cycle-work");
   await waitFor(() =>
@@ -172,7 +172,10 @@ it("#806: サイクルの状態・結果・段の全部の値に文言がある"
 });
 
 it("#806: 進められるものが 0 件のとき、始めない旨が出て、「サイクルを回す」は押せない", async () => {
-  await openAgents([{ ...agent, cycleWork: { total: 0 } }], "#/a/alpha/cycle");
+  await openAgents(
+    [{ ...agent, cycleWork: { total: 0 } }],
+    "#/a/alpha/old/cycle",
+  );
   const part = await screen.findByTestId("cycle-work");
   await within(part).findByText(NO_CYCLE_WORK_TEXT);
   expect(
@@ -183,7 +186,7 @@ it("#806: 進められるものが 0 件のとき、始めない旨が出て、�
 it("#806: 止まっているかもしれないときは、ターミナルのコマンドの案内が出て、「サイクルを回す」は押せない", async () => {
   await openAgents(
     [{ ...agent, cycle: { ...agent.cycle, state: "stale" } }],
-    "#/a/alpha/cycle",
+    "#/a/alpha/old/cycle",
   );
   const part = await screen.findByTestId("cycle-work");
   await within(part).findByText("flywheel cycle --workspace '/w/alpha'");
@@ -193,7 +196,7 @@ it("#806: 止まっているかもしれないときは、ターミナルのコ�
 });
 
 it("#798: エージェントを切り替えても、前のエージェントの「サイクルを始めました。」は残らない", async () => {
-  await openAgents([agent, { ...agent, name: "beta" }], "#/a/alpha/cycle", {
+  await openAgents([agent, { ...agent, name: "beta" }], "#/a/alpha/old/cycle", {
     "POST /api/v1/workspaces/alpha/cycle": { started: true },
     "POST /api/v1/workspaces/beta/cycle": { started: true },
   });
@@ -206,7 +209,7 @@ it("#798: エージェントを切り替えても、前のエージェントの�
   fireEvent.click(within(part).getByRole("button", { name: "サイクルを回す" }));
   expect(await screen.findByText("サイクルを始めました。")).toBeInTheDocument();
   act(() => {
-    window.location.hash = "#/a/beta/cycle";
+    window.location.hash = "#/a/beta/old/cycle";
   });
   await waitFor(() =>
     expect(screen.getByTestId("cycle-work")).toBeInTheDocument(),
@@ -217,7 +220,7 @@ it("#798: エージェントを切り替えても、前のエージェントの�
 it("#798: 止まっているかもしれないときの案内は、ターミナルで flywheel cycle を実行すると、止まったサイクルを片付けてから始める旨を伝える", async () => {
   await openAgents(
     [{ ...agent, cycle: { ...agent.cycle, state: "stale" } }],
-    "#/a/alpha/cycle",
+    "#/a/alpha/old/cycle",
   );
   const part = await screen.findByTestId("cycle-work");
   const code = await within(part).findByText(
@@ -271,7 +274,7 @@ const screenBody = (extra: Record<string, unknown>) => ({
 });
 
 it("AC-125〜128: 走っているとき、始まり・きっかけ・回り・実行の件数と上限・費用と上限を出す", async () => {
-  await openAgents([runningAgent], "#/a/alpha/cycle", {
+  await openAgents([runningAgent], "#/a/alpha/old/cycle", {
     [URL_CYCLE]: screenBody({}),
   });
   expect(await screen.findByTestId("cycle-running-started")).toHaveTextContent(
@@ -290,7 +293,7 @@ it("AC-125〜128: 走っているとき、始まり・きっかけ・回り・�
 });
 
 it("AC-129・AC-131・AC-132: 見ているタスクを、題名・様子（言葉）・実行の始まり・費用つきで並べ、タスクの詳細（無ければ課題の詳細）へリンクする", async () => {
-  await openAgents([runningAgent], "#/a/alpha/cycle", {
+  await openAgents([runningAgent], "#/a/alpha/old/cycle", {
     [URL_CYCLE]: screenBody({}),
   });
   const rows = await screen.findAllByTestId("cycle-watching-row");
@@ -313,7 +316,7 @@ it("AC-129・AC-131・AC-132: 見ているタスクを、題名・様子（言�
 });
 
 it("AC-130: 見ているタスクの様子は、検証中も言葉で出す", async () => {
-  await openAgents([runningAgent], "#/a/alpha/cycle", {
+  await openAgents([runningAgent], "#/a/alpha/old/cycle", {
     [URL_CYCLE]: screenBody({
       running: {
         ...RUNNING,
@@ -330,7 +333,7 @@ it("AC-130: 見ているタスクの様子は、検証中も言葉で出す", as
 
 it("AC-140: 構造の図に承認待ち・回答待ちの件数が出る（承認は計画・完了・不可逆操作の合計）", async () => {
   const ch = (id: string, status: string) => ({ id, status });
-  await openAgents([runningAgent], "#/a/alpha/cycle", {
+  await openAgents([runningAgent], "#/a/alpha/old/cycle", {
     [URL_CYCLE]: screenBody({}),
     "/api/v1/workspaces/alpha/status": {
       ...emptyStatus,
@@ -355,7 +358,7 @@ it("AC-140: 構造の図に承認待ち・回答待ちの件数が出る（承�
 
 it("AC-133・AC-134: 走っていて止める指示が無いときだけ「サイクルを止める」が出て、押すと止める口へ送り、読み直す", async () => {
   let stopped = false;
-  await openAgents([runningAgent], "#/a/alpha/cycle", {
+  await openAgents([runningAgent], "#/a/alpha/old/cycle", {
     [URL_CYCLE]: () =>
       new Response(
         JSON.stringify(
@@ -381,7 +384,7 @@ it("AC-133・AC-134: 走っていて止める指示が無いときだけ「サ�
 });
 
 it("AC-135: 止める指示が出ているときは、ボタンを出さず、案内だけを出す", async () => {
-  await openAgents([runningAgent], "#/a/alpha/cycle", {
+  await openAgents([runningAgent], "#/a/alpha/old/cycle", {
     [URL_CYCLE]: screenBody({ running: { ...RUNNING, stop_requested: true } }),
   });
   expect(await screen.findByTestId("cycle-stop-requested")).toBeInTheDocument();
@@ -389,7 +392,7 @@ it("AC-135: 止める指示が出ているときは、ボタンを出さず、�
 });
 
 it("AC-134: 止める口が誤りを返すと、理由を出す", async () => {
-  await openAgents([runningAgent], "#/a/alpha/cycle", {
+  await openAgents([runningAgent], "#/a/alpha/old/cycle", {
     [URL_CYCLE]: screenBody({}),
     [`POST ${URL_CYCLE}/stop`]: () =>
       new Response(
@@ -408,7 +411,7 @@ it("AC-134: 止める口が誤りを返すと、理由を出す", async () => {
 it("AC-146: stale のときは止めるボタンを出さず、走っていない扱い（最後のサイクルの始まりと終わり）で出す", async () => {
   await openAgents(
     [{ ...agent, cycle: { ...agent.cycle, state: "stale" } }],
-    "#/a/alpha/cycle",
+    "#/a/alpha/old/cycle",
     {
       [URL_CYCLE]: screenBody({
         state: "stale",
@@ -435,7 +438,7 @@ it("AC-137: 走っていないとき、終わった理由を 7 つの値それ�
   expect(CYCLE_END_REASON_CODES.map((c) => cycleEndReasonText(c))).toEqual(
     CYCLE_END_REASON_CODES.map((c) => expected[c]),
   );
-  await openAgents([agent], "#/a/alpha/cycle", {
+  await openAgents([agent], "#/a/alpha/old/cycle", {
     [URL_CYCLE]: screenBody({
       state: "idle",
       running: null,
@@ -451,7 +454,7 @@ it("AC-137: 走っていないとき、終わった理由を 7 つの値それ�
 });
 
 it("AC-138: 終わった理由が費用の上限のとき、続け方の案内が出る", async () => {
-  await openAgents([agent], "#/a/alpha/cycle", {
+  await openAgents([agent], "#/a/alpha/old/cycle", {
     [URL_CYCLE]: screenBody({
       state: "idle",
       running: null,
@@ -493,7 +496,7 @@ const ACTIONS = [
 ];
 
 it("AC-141: スーパーバイザーの記録を、種類・題名・調べたこと・結果つきで出し、行からタスク（無ければ課題）へ移れる", async () => {
-  await openAgents([runningAgent], "#/a/alpha/cycle", {
+  await openAgents([runningAgent], "#/a/alpha/old/cycle", {
     [URL_CYCLE]: screenBody({ supervisor_actions: ACTIONS }),
   });
   const rows = await screen.findAllByTestId("cycle-supervisor-row");
@@ -514,7 +517,7 @@ it("AC-141: スーパーバイザーの記録を、種類・題名・調べた�
 });
 
 it("AC-142: 手が 0 件のとき「このサイクルでは、スーパーバイザーの手はありません」を出す", async () => {
-  await openAgents([runningAgent], "#/a/alpha/cycle", {
+  await openAgents([runningAgent], "#/a/alpha/old/cycle", {
     [URL_CYCLE]: screenBody({}),
   });
   expect(await screen.findByTestId("cycle-supervisor-empty")).toHaveTextContent(
@@ -523,7 +526,7 @@ it("AC-142: 手が 0 件のとき「このサイクルでは、スーパーバ�
 });
 
 it("AC-143: 費用の内訳は、種類ごとの額を写して出す", async () => {
-  await openAgents([runningAgent], "#/a/alpha/cycle", {
+  await openAgents([runningAgent], "#/a/alpha/old/cycle", {
     [URL_CYCLE]: screenBody({
       costs: [
         { cost_usd: 1.5, kind: "judgment", role: "J2" },
@@ -539,7 +542,7 @@ it("AC-143: 費用の内訳は、種類ごとの額を写して出す", async ()
 });
 
 it("AC-145: 時間の内訳・段ごとの結果・振り返り・「いまその段にいる件数」は出さない", async () => {
-  await openAgents([runningAgent], "#/a/alpha/cycle", {
+  await openAgents([runningAgent], "#/a/alpha/old/cycle", {
     [URL_CYCLE]: screenBody({}),
   });
   await screen.findByTestId("cycle-structure");

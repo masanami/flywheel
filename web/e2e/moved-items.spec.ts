@@ -1,0 +1,67 @@
+import { expect, test } from "@playwright/test";
+
+// 古い画面にしか無かった項目が、新しい画面にあることを偽のデータ（`?mock=moved`）で確かめる（#1582）。
+
+test.beforeEach(async ({ page }) => {
+  // 待ち始めた時刻と停滞中の判定を固定する。
+  await page.clock.setFixedTime(new Date("2026-10-12T09:00:00Z"));
+});
+
+test("#1582: あなた待ちに、停滞中の印・まだ承認できない操作・CI の完了待ち・クローズに失敗した Issue が出る", async ({
+  page,
+}) => {
+  await page.goto("/?mock=moved#/a/alpha/waiting");
+  await expect(page.getByTestId("stalled-mark").first()).toHaveText("停滞中");
+  const blocked = page.getByTestId("blocked-operations");
+  await expect(blocked).toContainText("承認できない操作");
+  await expect(blocked).toContainText("完了確認の後に承認できます。");
+  await expect(page.getByRole("region", { name: /AI が対応中/ })).toContainText(
+    "CI の完了待ち",
+  );
+  await expect(
+    page.getByRole("button", { name: "クローズを再試行" }),
+  ).toBeVisible();
+});
+
+test("#1582: あなた待ちの行で計画を開くと、見込み・上限の理由・作成先・タスクとフロー・下書きづくりの答えが出る", async ({
+  page,
+}) => {
+  await page.goto("/?mock=moved#/a/alpha/waiting");
+  const row = page
+    .getByTestId("waiting-rows")
+    .locator('[data-kind="plan_approval"]')
+    .first();
+  await row.getByRole("button", { name: "開く" }).click();
+  const panel = row.getByTestId("plan-panel");
+  await expect(panel).toContainText("費用の見込み 12");
+  await expect(panel).toContainText("上限の理由: 調査が要る");
+  await expect(panel).toContainText("Issue 作成先: example/repo");
+  await expect(panel.getByTestId("plan-panel-tasks")).toContainText(
+    "誤りの種類を洗う",
+  );
+  await expect(panel.getByTestId("plan-task-flows")).toContainText(
+    "通常の変更",
+  );
+  await expect(panel.getByTestId("plan-panel-spec-answers")).toContainText(
+    "今月分だけ",
+  );
+});
+
+test("#1582: 古い完了の承認の URL から開いた課題の詳細に、取り込みの可否・後から入ったコミット・コンフリクトの解消が出る", async ({
+  page,
+}) => {
+  await page.goto("/?mock=moved#/a/alpha/challenges/C-7/approve-completion");
+  const part = page
+    .getByTestId("detail-judgment")
+    .getByTestId("completion-approval");
+  await expect(part.getByTestId("approval-mergeability")).toContainText(
+    "競合はありません",
+  );
+  await expect(part.getByTestId("release-merge-in").first()).toContainText(
+    "後から入ったコミット 1 件",
+  );
+  await expect(part.getByTestId("conflict-fixes")).toContainText(
+    "billing/total.go",
+  );
+  await expect(part.getByRole("button", { name: "承認" })).toBeVisible();
+});

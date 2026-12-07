@@ -25,7 +25,7 @@ async function noHorizontalScroll(page: Page) {
 test("AC-437 #806: 幅 360px で、サイクルの画面は、ページ全体が横にスクロールしない", async ({
   page,
 }) => {
-  await page.goto("/#/a/alpha/cycle");
+  await page.goto("/#/a/alpha/old/cycle");
   await expect(
     page.getByRole("heading", { name: "サイクル", exact: true }),
   ).toBeVisible();
@@ -37,7 +37,7 @@ test("AC-437 #806: 幅 360px で、サイクルの画面は、ページ全体が
 test("#1183: 走っているサイクルで「サイクルを止める」を押すと、止める指示を出した旨に変わる（偽のデータ）", async ({
   page,
 }) => {
-  await page.goto("/#/a/alpha/cycle");
+  await page.goto("/#/a/alpha/old/cycle");
   await expect(page.getByTestId("cycle-watching-row").first()).toBeVisible();
   await page.getByRole("button", { name: "サイクルを止める" }).click();
   await expect(page.getByTestId("cycle-stop-requested")).toBeVisible();
@@ -68,7 +68,7 @@ test.describe("中身（既定の幅）", () => {
   test("AC-376〜381 #806: サイクルの画面に見出し・時刻・結果・合計・ボタンが出て、止めるボタンは無い", async ({
     page,
   }) => {
-    await page.goto("/#/a/beta/cycle");
+    await page.goto("/#/a/beta/old/cycle");
     await expect(
       page.getByRole("heading", { name: "サイクル", exact: true }),
     ).toBeVisible();
@@ -94,7 +94,7 @@ test.describe("中身（既定の幅）", () => {
     ).toHaveCount(1);
   });
 
-  test("AC-382〜387 #806: 「すべて」に見出し・名前つきの待っているもの・エージェントの区分・読めない理由が出て、名前から「いま進められること」へ移れる", async ({
+  test("AC-382〜387 #806: 「すべて」に見出し・名前つきの待っているもの・エージェントの区分・読めない理由が出て、名前から「あなた待ち」へ移れる", async ({
     page,
   }) => {
     await page.goto("/#/all");
@@ -120,9 +120,9 @@ test.describe("中身（既定の幅）", () => {
       "読めません: ストアが見つかりません",
     );
     await rows.nth(1).getByRole("link", { name: "beta" }).click();
-    await expect(page).toHaveURL(/#\/a\/beta\/now$/);
+    await expect(page).toHaveURL(/#\/a\/beta\/waiting$/);
     await expect(
-      page.getByRole("heading", { name: "いま進められること" }),
+      page.getByRole("heading", { name: /^あなた待ち/ }),
     ).toBeVisible();
   });
 });
@@ -130,7 +130,7 @@ test.describe("中身（既定の幅）", () => {
 test("#1183: 走っているサイクルに、見ているタスク・構造の図・スーパーバイザーの記録・費用の内訳が出る（偽のデータ）", async ({
   page,
 }) => {
-  await page.goto("/#/a/alpha/cycle");
+  await page.goto("/#/a/alpha/old/cycle");
   await expect(page.getByTestId("cycle-running-cost")).toContainText("上限");
   await expect(page.getByTestId("cycle-watching-row")).toHaveCount(2);
   await expect(page.getByTestId("cycle-structure")).toBeVisible();
@@ -142,7 +142,7 @@ test("#1183: 走っているサイクルに、見ているタスク・構造の�
 test("#1183: 走っていないエージェントでは、止めるボタンが出ず、最後のサイクルの終わりが出る（偽のデータ）", async ({
   page,
 }) => {
-  await page.goto("/#/a/beta/cycle");
+  await page.goto("/#/a/beta/old/cycle");
   await expect(page.getByTestId("cycle-last-ended")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "サイクルを止める" }),
@@ -152,7 +152,7 @@ test("#1183: 走っていないエージェントでは、止めるボタンが�
 test("#1472: 対象の保存・開始・終了後の維持・解除（狭い画面）", async ({
   page,
 }) => {
-  await page.goto("/#/a/beta/cycle");
+  await page.goto("/#/a/beta/old/cycle");
   await expect(page.getByTestId("cycle-scope-state")).toHaveText(
     "すべての課題",
   );
@@ -188,7 +188,7 @@ test("#1472: 対象の保存・開始・終了後の維持・解除（狭い画�
 });
 
 test("#1472: 実行中の対象変更と範囲外依存の表示", async ({ page }) => {
-  await page.goto("/#/a/alpha/cycle");
+  await page.goto("/#/a/alpha/old/cycle");
   await expect(page.getByTestId("cycle-screen-state")).toHaveText("実行中");
   await page.getByText("対象を選択・変更・解除", { exact: true }).click();
   await page.getByRole("checkbox", { name: /C-18 旧テーブル/ }).check();

@@ -44,6 +44,51 @@ type SettingsResponse struct {
 	ProposalLimit SettingsProposalLimit `json:"proposal_limit"`
 	Repos         []SettingsRepo        `json:"repos"`
 	SizeBudgets   []SettingsSizeBudget  `json:"size_budgets"`
+	Version       string                `json:"version"`
+}
+
+// SettingsUpdateRequest は `POST …/settings` の本文。null（省略）の欄は変えない。expected_version は読んだ
+// SettingsResponse の version（必須）。
+type SettingsUpdateRequest struct {
+	AutoCycle       *bool    `json:"auto_cycle,omitempty"`
+	CycleBudgetUSD  *float64 `json:"cycle_budget_usd,omitempty"`
+	ExpectedVersion string   `json:"expected_version"`
+	MaxRunBudgetUSD *float64 `json:"max_run_budget_usd,omitempty"`
+}
+
+// SettingsCommit は書き換えた宣言のコミットの結果。outcome は committed・unchanged・not_git・ignored・failed。
+// failed でも書き換えは残る。
+type SettingsCommit struct {
+	Commit  *string `json:"commit"`
+	Detail  *string `json:"detail"`
+	Outcome string  `json:"outcome"`
+}
+
+// SettingsUpdateResponse は `POST …/settings` と `flywheel settings set` の成功の形。changed は書き換えた
+// agent.json のキー（無ければ `[]`）。
+type SettingsUpdateResponse struct {
+	Changed []string       `json:"changed"`
+	Commit  SettingsCommit `json:"commit"`
+	Version string         `json:"version"`
+}
+
+// FromSettingsUpdate は core の書き換えの結果を API の形へ写す。
+func FromSettingsUpdate(r core.SettingsUpdateResult) SettingsUpdateResponse {
+	optional := func(s string) *string {
+		if s == "" {
+			return nil
+		}
+		return &s
+	}
+	return SettingsUpdateResponse{
+		Changed: append([]string{}, r.Changed...),
+		Commit: SettingsCommit{
+			Commit:  optional(r.Commit.Commit),
+			Detail:  optional(r.Commit.Detail),
+			Outcome: string(r.Commit.Outcome),
+		},
+		Version: r.Version,
+	}
 }
 
 // FromSettings は core の設定を API の形へ写す（欄ごとに列挙して写す。空でも repos・size_budgets は `[]`）。
@@ -55,6 +100,7 @@ func FromSettings(s core.WorkspaceSettings) SettingsResponse {
 		MaxRunBudget:  SettingsAmount{Default: s.MaxRunBudgetDefault, USD: s.MaxRunBudgetUSD},
 		Repos:         make([]SettingsRepo, 0, len(s.Repos)),
 		SizeBudgets:   make([]SettingsSizeBudget, 0, len(s.SizeBudgets)),
+		Version:       s.Version,
 	}
 	for _, r := range s.Repos {
 		out.Repos = append(out.Repos, SettingsRepo{Name: r.Name, Role: string(r.Role)})

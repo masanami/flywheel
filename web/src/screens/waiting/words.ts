@@ -29,17 +29,12 @@ type WaitingCategory =
   | "other";
 
 // 計画の承認待ちのうち、状況の応答が「提案」（proposal）とするものは「提案」の種類にする。判定は core が持つ。
-export const isProposal = (kind: WaitingKind, proposal?: boolean): boolean =>
-  kind === "plan_approval" && proposal === true;
-export const PROPOSAL_ACTION = "採用";
-export const OPEN_ACTION = "開く";
-export const CLOSE_ACTION = "閉じる";
 
 export function categoryOf(row: {
   kind: WaitingKind;
   proposal?: boolean;
 }): WaitingCategory {
-  if (isProposal(row.kind, row.proposal)) return "proposal";
+  if (row.kind === "plan_approval" && row.proposal === true) return "proposal";
   return CATEGORY_OF[row.kind];
 }
 
@@ -69,3 +64,7 @@ export const OTHER_LABELS: Partial<Record<WaitingKind, string>> = {
   triage: "分類",
   slot: "スロットの片付け",
 };
+
+export const STALLED_LABEL = "停滞中";
+export const BLOCKED_TITLE = "まだ承認できない操作";
+export const CI_REASON = "CI の完了待ち";

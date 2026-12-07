@@ -316,7 +316,7 @@ export const OPERATION_STATE_LABELS: Record<OperationState, string> = {
 };
 
 // サイクルの状態（サイクルの API の state）。値は core が決める。複数の画面が使うのでここに置く
-// （上の帯に出す語 CYCLE_STATE_LABELS だけは screens/shell/words.ts）。
+// （点つきの表示の語 CYCLE_STATE_LABELS だけは screens/more/words.ts）。
 export const CYCLE_STATES = ["running", "idle", "stale"] as const;
 export type CycleState = (typeof CYCLE_STATES)[number];
 
@@ -520,6 +520,7 @@ export const HISTORY_ACTION_LABELS: Record<string, string> = {
   "operation:reject": "不可逆操作を差し戻した",
   approve_hold_release: "完了を承認した（main マージは保留のまま）",
   reject: "差し戻した",
+  pass: "見送った",
   hold: "保留にして、問いを上げた",
   answer: "問いに答えた",
   answer_plan: "計画の問いに答えた",
@@ -782,3 +783,10 @@ export const STEP_STATE_LABELS: Record<string, string> = {
   interrupted: "中断",
   cancelled: "取り消し",
 };
+
+// 開閉・閉じるのボタンと、値が決まっていないときの語（複数の画面が使う）。
+export const OPEN_LABEL = "開く";
+export const CLOSE_LABEL = "閉じる";
+export const BUDGET_UNSET_TEXT = "未設定";
+// 提案の行で、計画の承認を呼ぶ語。
+export const PROPOSAL_ACTION = "採用";

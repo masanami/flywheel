@@ -3,13 +3,7 @@ import { type AgentScreen, type Route, hrefOf } from "./route.ts";
 import { fleetWaiting, waitingCounts, waitingTotal } from "./waiting.ts";
 
 // 「その他」の下に置く古い画面。
-const OTHER_SCREENS: AgentScreen[] = [
-  "other",
-  "now",
-  "challenges",
-  "followups",
-  "cycle",
-];
+const OTHER_SCREENS: AgentScreen[] = ["other", "now", "challenges", "cycle"];
 
 // 頭文字は名前の先頭の 1 字（英字は大文字）。
 export function initialOf(name: string): string {

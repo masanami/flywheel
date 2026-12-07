@@ -47,7 +47,7 @@ func TestSettingsAPI_DeclaredValuesAndRoles(t *testing.T) {
 		t.Fatalf("GET = %d %s", code, body)
 	}
 	m := decodeMap(t, body)
-	assertKeys(t, "settings", m, "auto_cycle", "cycle_budget", "max_run_budget", "proposal_limit", "repos", "size_budgets")
+	assertKeys(t, "settings", m, "auto_cycle", "cycle_budget", "max_run_budget", "proposal_limit", "repos", "size_budgets", "version")
 	repos := m["repos"].([]any)
 	if len(repos) != 2 {
 		t.Fatalf("repos = %v, want improve app + ingest_only example-org/docs", repos)
@@ -128,8 +128,8 @@ func TestSettingsAPI_NoCredentialsInResponse(t *testing.T) {
 	}
 }
 
-// 書く口は無い（GET 以外は 404）。宣言のファイルも変わらない。未知のエージェントは 404。
-func TestSettingsAPI_ReadOnly(t *testing.T) {
+// 書く口は POST だけで、CSRF の値の無い要求は断る。ほかのメソッドは成功しない。宣言のファイルも変わらない。未知のエージェントは 404。
+func TestSettingsAPI_NoWriteWithoutCSRFPost(t *testing.T) {
 	ws := initWorkspace(t)
 	writeDecl(t, ws, "agent.json", `{"cycle_budget_usd": 100}`)
 	before, _ := os.ReadFile(filepath.Join(ws, ".flywheel", "agent.json"))
@@ -142,7 +142,7 @@ func TestSettingsAPI_ReadOnly(t *testing.T) {
 		}
 		_ = resp.Body.Close()
 		if resp.StatusCode == http.StatusOK {
-			t.Errorf("%s succeeded; settings must be read-only", m)
+			t.Errorf("%s succeeded without a CSRF token", m)
 		}
 	}
 	after, _ := os.ReadFile(filepath.Join(ws, ".flywheel", "agent.json"))

@@ -199,16 +199,12 @@ async function open() {
   return await screen.findByTestId("challenge-detail");
 }
 
-it("AC-207: approve_plan を持つ課題の詳細には、承認のボタンではなく計画の承認の画面へのリンクが出る（#811）", async () => {
+it("AC-207: approve_plan を持つ課題の詳細は、計画を開くまで承認のボタンを出さず、承認の要約を読まない（#811 #1582）", async () => {
   const { requests } = setup("awaiting_plan_approval", ["approve_plan"]);
   const m = await open();
-  const link = await within(m).findByRole("link", {
-    name: "計画の承認の画面を開く",
-    hidden: true,
-  });
-  expect(link).toHaveAttribute("href", "#/a/alpha/challenges/C-1/approve-plan");
+  await within(m).findByTestId("detail-plan-panel-toggle");
   expect(
-    within(m).queryByRole("button", { name: /承認/, hidden: true }),
+    within(m).queryByRole("button", { name: /^承認/, hidden: true }),
   ).toBeNull();
   // 詳細を開いただけでは承認の要約を読まない（読むのは、部品を開いたとき）
   expect(requests.some((r) => r.url === APPROVAL)).toBe(false);
@@ -224,6 +220,7 @@ it("課題の詳細の頭でも、計画の部品を開くと同じ承認がで�
         summary: "方針",
         budget_usd: 1,
         budget_limit_usd: 2,
+        brief: null,
         budget_limit_reason: null,
         uses_integration: null,
         issue_repo: null,
@@ -252,6 +249,58 @@ it("課題の詳細の頭でも、計画の部品を開くと同じ承認がで�
   expect(requests.find((r) => r.method === "POST")?.body).toBe('{"version":9}');
 });
 
+it("#1582: 計画の部品に、費用の見込み・上限の理由・Issue の作成先・計画のタスクとフロー・下書きづくりの答えが出る", async () => {
+  setup("awaiting_plan_approval", ["approve_plan"], {
+    [APPROVAL]: summary({
+      kind: "plan",
+      plan: {
+        body: "本文",
+        summary: "方針",
+        budget_usd: 1,
+        budget_limit_usd: 5,
+        budget_limit_reason: "調査が要る",
+        uses_integration: null,
+        issue_repo: "o/r",
+        tasks: [
+          {
+            key: "a",
+            title: "集計を直す",
+            depends_on: [],
+            planned_flow: "ticket",
+            flow_reason: "通常の変更",
+          },
+        ],
+        topics: [],
+        version: 3,
+      },
+      spec_draft_answers: [
+        {
+          kind: "answer",
+          question: "対象はどこまで",
+          answer: "今月分",
+          by: "owner",
+          basis: [],
+        },
+      ],
+    } as unknown as Partial<ApprovalSummary>),
+  });
+  const m = await open();
+  fireEvent.click(await within(m).findByTestId("detail-plan-panel-toggle"));
+  const panel = await within(m).findByTestId("plan-panel");
+  expect(panel).toHaveTextContent("費用の見込み 1");
+  expect(panel).toHaveTextContent("上限の理由: 調査が要る");
+  expect(panel).toHaveTextContent("Issue 作成先: o/r");
+  expect(within(panel).getByTestId("plan-panel-tasks")).toHaveTextContent(
+    "集計を直す",
+  );
+  expect(within(panel).getByTestId("plan-task-flows")).toHaveTextContent(
+    "通常の変更",
+  );
+  expect(
+    within(panel).getByTestId("plan-panel-spec-answers"),
+  ).toHaveTextContent("今月分");
+});
+
 const guideText = async (m: HTMLElement) =>
   (
     await within(m).findByRole("region", {
@@ -260,7 +309,7 @@ const guideText = async (m: HTMLElement) =>
     })
   ).textContent ?? "";
 
-it("AC-214: approve_plan には reject のターミナルのコマンドと対話の案内", async () => {
+it("AC-214: 却下のボタンを出せない approve_plan（出どころが分からない間）には reject のターミナルのコマンドと対話の案内", async () => {
   setup("awaiting_plan_approval", ["approve_plan"]);
   const t = await guideText(await open());
   expect(t).toContain(
@@ -314,13 +363,7 @@ it("AC-217: 案内の文言の定数は空でなく、5 つの操作それぞれ
           : {},
     );
     const m = await open();
-    const note = await within(m).findByTestId(
-      "conversation-note",
-      {},
-      {
-        timeout: 3000,
-      },
-    );
+    const note = await within(m).findByTestId("conversation-note");
     expect(note.textContent, code).toBe(CONVERSATION_NOTE);
   }
 });

@@ -17,6 +17,8 @@ const (
 	// j1BaseLimit と chatBaseLimit は、節を足す前の上限（バイト）。
 	j1BaseLimit   = 4096
 	chatBaseLimit = 5519
+	// chatCommandLinesAdded は、その後に「コマンドの形」へ見送り（flywheel#1575）と設定の変更（flywheel#1581）の行を足して上げた分。
+	chatCommandLinesAdded = 89
 )
 
 // addedSectionBytes は、body に足した節 heading のバイト数（見出しの行から次の「## 」の見出しの直前まで。
@@ -211,7 +213,7 @@ func TestChatInstructions_SplittingKeepsTheEvidenceAndTheRequirementID(t *testin
 // AC-212
 func TestChatPrompt_LimitIsRaisedByTheAddedSection(t *testing.T) {
 	added := addedSectionBytes(t, chatInstructions(t), chatSliceHeading)
-	if got, want := judgmentPromptLimit[chatPromptFile], chatBaseLimit+added; got != want {
-		t.Errorf("chat.md limit %d bytes, want %d (%d + %d)", got, want, chatBaseLimit, added)
+	if got, want := judgmentPromptLimit[chatPromptFile], chatBaseLimit+added+chatCommandLinesAdded; got != want {
+		t.Errorf("chat.md limit %d bytes, want %d (%d + %d + %d)", got, want, chatBaseLimit, added, chatCommandLinesAdded)
 	}
 }

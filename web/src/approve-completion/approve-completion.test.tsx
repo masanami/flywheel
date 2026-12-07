@@ -294,7 +294,7 @@ function setup(o: Over = {}, extra: Record<string, unknown> = {}) {
 }
 
 async function open(): Promise<HTMLElement> {
-  window.location.hash = "#/a/alpha/challenges/C-1/approve-completion";
+  window.location.hash = "#/a/alpha/old/challenges/C-1/approve-completion";
   render(<App />);
   act(() => FakeEventSource.latest.open());
   return await screen.findByTestId("approve-completion");
@@ -604,11 +604,7 @@ it("AC-180 #995: 承認の応答の cycle.reason が no_work → 「いま進め
   );
   const m = await open();
   fireEvent.click(await button(m));
-  const line = await screen.findByTestId(
-    "cycle-start-line",
-    {},
-    { timeout: 2000 },
-  );
+  const line = await screen.findByTestId("cycle-start-line");
   expect(line.textContent).toBe(
     "いま進められるものが無いので、サイクルは始めていません。",
   );
@@ -625,7 +621,7 @@ it("AC-20・AC-21・AC-24・AC-25・AC-33: ボタンは読んだ版を CSRF つ�
   );
   const m = await open();
   fireEvent.click(await button(m));
-  const out = await screen.findByRole("status", {}, { timeout: 2000 });
+  const out = await screen.findByRole("status");
   expect(out.textContent).toBe(COMPLETION_APPROVED_NOTE);
   expect(out.textContent).toContain("完了確認を記録しました");
   expect(out.textContent).toContain("同時に承認しました");
@@ -685,11 +681,7 @@ it("AC-26: 版の食い違いのとき、要約を読み直し、承認の要求
   );
   const m = await open();
   fireEvent.click(await button(m));
-  await within(m).findByText(
-    /最新の要約を読み直しました/,
-    {},
-    { timeout: 2000 },
-  );
+  await within(m).findByText(/最新の要約を読み直しました/);
   await within(m).findByText("新しい条件");
   expect(requests.filter((r) => r.method === "POST")).toHaveLength(1);
   fireEvent.click(await button(m));
@@ -782,7 +774,7 @@ it.each([
     );
     const m = await open();
     fireEvent.click(await button(m));
-    await within(m).findByText(/再読み込み/, {}, { timeout: 2000 });
+    await within(m).findByText(/再読み込み/);
     await new Promise((r) => setTimeout(r, 50));
     expect(requests.filter((r) => r.method === "POST")).toHaveLength(1);
   },
@@ -808,7 +800,7 @@ it.each([
 );
 
 async function openNot(): Promise<HTMLElement> {
-  window.location.hash = "#/a/alpha/challenges/C-1/approve-completion";
+  window.location.hash = "#/a/alpha/old/challenges/C-1/approve-completion";
   render(<App />);
   act(() => FakeEventSource.latest.open());
   return await screen.findByTestId("completion-not-awaiting");
@@ -890,7 +882,7 @@ it("承認の口が invalid_transition を返したとき、完了確認待ち�
   expect(document.body.textContent).not.toContain("invalid transition");
 });
 
-it("AC-2: 「いま進められること」の完了確認待ちの行は、完了承認画面へのリンク", async () => {
+it("AC-2: 「いま進められること」の完了確認待ちの行は、課題の詳細へのリンク", async () => {
   const { buildWaitingRows } = await import("../shell/waitingRows.ts");
   const rows = buildWaitingRows(
     { name: "alpha" },
@@ -911,25 +903,70 @@ it("AC-2: 「いま進められること」の完了確認待ちの行は、完�
     [],
     () => "",
   );
-  expect(rows[0]?.href).toBe("#/a/alpha/challenges/C-1/approve-completion");
+  expect(rows[0]?.href).toBe("#/a/alpha/challenges/C-1");
 });
 
-it("#1558: 課題の詳細の「あなたを待っているもの」には完了承認画面へのリンクと、同じ部品の承認のボタンが出る", async () => {
+it("#1558: 課題の詳細の「あなたを待っているもの」には同じ部品の承認のボタンが出る（古い承認の画面へのリンクは出さない）", async () => {
   const { requests } = setup();
   window.location.hash = "#/a/alpha/challenges/C-1";
   render(<App />);
   act(() => FakeEventSource.latest.open());
   const d = await screen.findByTestId("challenge-detail");
-  const link = await within(d).findByRole("link", {
-    name: "完了確認の画面を開く",
-    hidden: true,
-  });
-  expect(link).toHaveAttribute(
-    "href",
-    "#/a/alpha/challenges/C-1/approve-completion",
-  );
   expect(await within(d).findByRole("button", { name: "承認" })).toBeTruthy();
+  expect(
+    within(d).queryByRole("link", {
+      name: "完了確認の画面を開く",
+      hidden: true,
+    }),
+  ).toBeNull();
   expect(requests.some((r) => r.url === APPROVAL)).toBe(true);
+});
+
+it("#1582: 課題の詳細の完了確認の部品に、取り込みの可否・検証の後に入ったコミット・通したコンフリクトの解消が出る", async () => {
+  setup(
+    {},
+    {
+      [APPROVAL]: summary({
+        mergeability_note: "競合はありません",
+        conflict_fixes: [
+          {
+            at: "2026-11-01T00:00:00Z",
+            files: ["a.go"],
+            run_id: "R-1",
+            target: "default_branch",
+            task_id: null,
+          },
+        ],
+        releases: [
+          {
+            approved_with_completion: true,
+            excluded_note: null,
+            excluded_reason: null,
+            head_sha: "def456",
+            id: "O-1",
+            merge_in: {
+              verified_head: "abc123",
+              head: "def456",
+              commits: ["def456"],
+            },
+            ref: null,
+            summary: "出す",
+          },
+        ],
+      } as unknown as Partial<ApprovalSummary>),
+    },
+  );
+  window.location.hash = "#/a/alpha/challenges/C-1";
+  render(<App />);
+  act(() => FakeEventSource.latest.open());
+  const part = await screen.findByTestId("completion-approval");
+  expect(within(part).getByTestId("approval-mergeability")).toHaveTextContent(
+    "競合はありません",
+  );
+  expect(within(part).getByTestId("release-merge-in")).toHaveTextContent(
+    "後から入ったコミット 1 件",
+  );
+  expect(within(part).getByTestId("conflict-fixes")).toHaveTextContent("a.go");
 });
 
 it("完了承認画面は、承認の要約 1 つだけを読む（課題の詳細は読まない）", async () => {
@@ -1081,7 +1118,7 @@ it("完了確認待ちでない要約は、読み直さず、承認待ちでな�
       },
     },
   );
-  window.location.hash = "#/a/alpha/challenges/C-1/approve-completion";
+  window.location.hash = "#/a/alpha/old/challenges/C-1/approve-completion";
   render(<App />);
   act(() => FakeEventSource.latest.open());
   await screen.findByText(NOT_AWAITING_COMPLETION_TEXT);
@@ -1147,11 +1184,7 @@ it("#1546: 承認の応答に cycle.release_only があれば、main マージ�
   );
   const m = await open();
   fireEvent.click(await button(m));
-  const line = await screen.findByTestId(
-    "release-only-line",
-    {},
-    { timeout: 2000 },
-  );
+  const line = await screen.findByTestId("release-only-line");
   expect(line.textContent).toBe(
     "承認した課題（C-1）の main マージを始めました。",
   );
@@ -1179,11 +1212,7 @@ it("#1546: cycle.release_only.error があれば、main マージを始められ
   );
   const m = await open();
   fireEvent.click(await button(m));
-  const line = await screen.findByTestId(
-    "release-only-line",
-    {},
-    { timeout: 2000 },
-  );
+  const line = await screen.findByTestId("release-only-line");
   expect(line.textContent).toBe(
     "承認した課題（C-1）の main マージを始められませんでした: config_invalid",
   );
@@ -1366,7 +1395,7 @@ it("#1558: 「承認」の 1 回で、読んだ版と release の先頭を添え
   );
   expect(requests.filter((r) => r.method === "POST")).toHaveLength(0);
   fireEvent.click(within(body).getByRole("button", { name: "承認" }));
-  const out = await screen.findByRole("status", {}, { timeout: 2000 });
+  const out = await screen.findByRole("status");
   expect(out.textContent).toBe(COMPLETION_APPROVED_NOTE);
   const posts = requests.filter((r) => r.method === "POST");
   expect(posts).toHaveLength(1);
@@ -1384,11 +1413,7 @@ it("#1558: 行を開いた後に版が変わっていて承認が conflict で�
     },
   );
   fireEvent.click(within(body).getByRole("button", { name: "承認" }));
-  const alert = await screen.findByText(
-    COMPLETION_CONFLICT_TEXT,
-    {},
-    { timeout: 2000 },
-  );
+  const alert = await screen.findByText(COMPLETION_CONFLICT_TEXT);
   expect(alert).toBeTruthy();
   expect(screen.queryByRole("status")).toBeNull();
   expect(requests.filter((r) => r.url === APPROVAL).length).toBeGreaterThan(1);
@@ -1459,4 +1484,57 @@ it("#1574: 課題の詳細の頭の「差し戻す」は理由が空の間は押
     version: 7,
     reason: "検証が足りない",
   });
+});
+
+it("#1635: 取り消したタスクには「満たした」を求めず、残りがすべて満たしていれば推奨は「承認」", async () => {
+  const { body } = await openBody(
+    {
+      tasks: [
+        verified("T-1", "met", "ok"),
+        task("T-2", { status: "cancelled" }),
+      ],
+    },
+    {},
+  );
+  expect(
+    within(body).getByTestId("completion-recommendation").textContent,
+  ).toBe("推奨承認");
+});
+
+it("#1635: タスクがすべて取り消しなら、推奨は「詳細を確かめる」", async () => {
+  const { body } = await openBody(
+    { tasks: [task("T-1", { status: "cancelled" })] },
+    {},
+  );
+  expect(
+    within(body).getByTestId("completion-recommendation").textContent,
+  ).toContain("詳細を確かめる");
+});
+
+it("#1635: 「先頭が動いた」はいちばん新しい置き換えの理由だけで決める（古い置き換えは見ない）", async () => {
+  const superseded = (id: string, at: string, reason: string) => ({
+    id,
+    kind: "completion",
+    superseded_at: at,
+    superseded_reason: reason,
+  });
+  const { body } = await openBody(
+    {},
+    {},
+    {
+      approvals: [
+        superseded("A-2", "2026-11-03T00:00:00Z", "not_mergeable"),
+        superseded("A-1", "2026-11-02T00:00:00Z", "content_changed"),
+      ],
+    },
+  );
+  expect(within(body).queryByTestId("completion-head-moved")).toBeNull();
+});
+
+it("#1635: 課題の詳細の頭の完了確認は、課題の詳細をもう一度読まない", async () => {
+  const { requests } = await openBody({}, {});
+  const reads = (url: string) => requests.filter((r) => r.url === url).length;
+  // 変化の合図で読み直す回数は同じ。完了確認の部品が課題の詳細を読めば、SHOW が APPROVAL より多くなる。
+  expect(reads(APPROVAL)).toBeGreaterThan(0);
+  expect(reads(SHOW)).toBe(reads(APPROVAL));
 });

@@ -9,7 +9,13 @@ import {
   type ApprovedResult,
   CompletionApproval,
 } from "../approve-completion/CompletionApproval.tsx";
-import { HOLD_KIND_PARENT_DIRECT, PARENT_DIRECT_HOLD_NOTE } from "../labels.ts";
+import {
+  BUTTON_LABELS,
+  CLOSE_LABEL,
+  HOLD_KIND_PARENT_DIRECT,
+  PARENT_DIRECT_HOLD_NOTE,
+  PROPOSAL_ACTION,
+} from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
 import { ApprovalGuide } from "../parts/ApprovalGuide.tsx";
@@ -24,7 +30,7 @@ import {
 import { PlanApprovalPanel } from "../parts/PlanApprovalPanel.tsx";
 import { SpecDocument } from "../parts/SpecDocument.tsx";
 import { WAITING_HEADING } from "../screens/challenge/words.ts";
-import { PROPOSAL_ACTION, isProposal } from "../screens/waiting/words.ts";
+import { categoryOf } from "../screens/waiting/words.ts";
 import { CycleStartLine } from "../shell/CycleStartLine.tsx";
 import { ReleaseOnlyLine } from "../shell/ReleaseOnlyLine.tsx";
 import { hrefOf } from "../shell/route.ts";
@@ -46,6 +52,7 @@ function OpenPlanPanel({
   rejectable,
   onApproved,
   onRejected,
+  onPassed,
 }: {
   live: LiveState;
   agentName: string;
@@ -53,6 +60,7 @@ function OpenPlanPanel({
   proposal: boolean;
   rejectable: boolean;
   onRejected: (title: string, cycle: string) => void;
+  onPassed: (title: string) => void;
   onApproved: (
     title: string,
     cycle: string,
@@ -68,7 +76,7 @@ function OpenPlanPanel({
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
-        {open ? "閉じる" : "計画を開いて確かめる"}
+        {open ? CLOSE_LABEL : "計画を開いて確かめる"}
       </button>
       {open ? (
         <PlanApprovalPanel
@@ -79,6 +87,7 @@ function OpenPlanPanel({
           rejectable={rejectable}
           onApproved={onApproved}
           onRejected={onRejected}
+          onPassed={onPassed}
         />
       ) : null}
     </div>
@@ -111,7 +120,7 @@ export function showsSpecDraftHold(show: ShowCardResponse): boolean {
 }
 
 // あなたを待っているもの。next_human_actions ごとに出す。
-// 計画の承認は、この場で開いて承認・採用できる。完了確認は、承認の画面へのリンクに加えて、同じ承認の部品をここに置く。問いには選択肢のボタンか「対話の欄で答える」を出す。予算の増額などはターミナルのコマンドの案内を出す。
+// 計画の承認は、この場で開いて承認・採用できる。完了確認は、「あなた待ち」の行と同じ承認の部品をここに置く。問いには選択肢のボタンか「対話の欄で答える」を出す。予算の増額などはターミナルのコマンドの案内を出す（この画面で却下・差し戻しできるときは、差し戻しのコマンドを出さない）。
 export function Waiting({
   live,
   show,
@@ -130,7 +139,9 @@ export function Waiting({
   const entry = live.needsHuman?.workspaces
     .find((w) => w.name === agentName)
     ?.needs_human.challenges.find((c) => c.id === id);
-  const proposal = isProposal("plan_approval", entry?.proposal);
+  const proposal =
+    categoryOf({ kind: "plan_approval", proposal: entry?.proposal }) ===
+    "proposal";
   // 提案かどうかが分からない間は、却下を出さない。
   const rejectable = entry !== undefined && !proposal;
   // 却下した結果は、却下の後に計画の承認の項目が外れても残す。
@@ -138,8 +149,12 @@ export function Waiting({
     title: string;
     cycle: string;
   } | null>(null);
+  // 見送った結果も、計画の承認の項目が外れた後に残す。
+  const [passedPlan, setPassedPlan] = useState<string | null>(null);
   const [approved, setApproved] = useState<ApprovedResult | null>(null);
+  // 承認した結果も、承認の後に項目が外れても残す（語は承認した時点のもの）。
   const [approvedPlan, setApprovedPlan] = useState<{
+    action: string;
     title: string;
     cycle: string;
     releaseOnly?: ReleaseOnlyStart | null;
@@ -172,10 +187,22 @@ export function Waiting({
     >
       <h3>{WAITING_HEADING}</h3>
       {approved ? <ApprovedNote result={approved} /> : null}
+      {approvedPlan ? (
+        <output data-testid="detail-plan-approved">
+          「{approvedPlan.title}」を{approvedPlan.action}しました。
+          <CycleStartLine reason={approvedPlan.cycle} />
+          <ReleaseOnlyLine release={approvedPlan.releaseOnly} />
+        </output>
+      ) : null}
       {rejectedPlan ? (
         <output data-testid="detail-plan-rejected">
           「{rejectedPlan.title}」の計画を却下しました。
           <CycleStartLine reason={rejectedPlan.cycle} />
+        </output>
+      ) : null}
+      {passedPlan !== null ? (
+        <output data-testid="detail-plan-passed">
+          「{passedPlan}」を見送りました。
         </output>
       ) : null}
       {actions.length === 0 ? <p>{NO_WAITING_TEXT}</p> : null}
@@ -188,13 +215,6 @@ export function Waiting({
             <b>{waitingLabel(a)}</b>
             {a === "approve_plan" ? (
               <>
-                {" "}
-                <a
-                  href={hrefOf({ kind: "approve_plan", name: agentName, id })}
-                  data-testid="plan-approval-link"
-                >
-                  計画の承認の画面を開く
-                </a>
                 <OpenPlanPanel
                   live={live}
                   agentName={agentName}
@@ -205,39 +225,31 @@ export function Waiting({
                     setRejectedPlan({ title, cycle });
                     reload();
                   }}
+                  onPassed={(title) => {
+                    setPassedPlan(title);
+                    reload();
+                  }}
                   onApproved={(title, cycle, releaseOnly) => {
-                    setApprovedPlan({ title, cycle, releaseOnly });
+                    setApprovedPlan({
+                      action: proposal ? PROPOSAL_ACTION : "承認",
+                      title,
+                      cycle,
+                      releaseOnly,
+                    });
                     reload();
                   }}
                 />
-                {approvedPlan ? (
-                  <output data-testid="detail-plan-approved">
-                    「{approvedPlan.title}」を
-                    {proposal ? PROPOSAL_ACTION : "承認"}しました。
-                    <CycleStartLine reason={approvedPlan.cycle} />
-                    <ReleaseOnlyLine release={approvedPlan.releaseOnly} />
-                  </output>
-                ) : null}
               </>
             ) : null}
             {a === "approve_completion" ? (
               <>
-                {" "}
-                <a
-                  href={hrefOf({
-                    kind: "approve_completion",
-                    name: agentName,
-                    id,
-                  })}
-                  data-testid="completion-approval-link"
-                >
-                  完了確認の画面を開く
-                </a>
                 <CompletionApproval
                   live={live}
                   agentName={agentName}
                   id={id}
-                  onApproved={setApproved}
+                  show={show}
+                  onReload={reload}
+                  onResult={setApproved}
                 />
               </>
             ) : null}
@@ -306,6 +318,10 @@ export function Waiting({
           .filter((h) => !hasOptions(h))
           .map((h) => h.hold_id)}
         needsHold={openHolds.length >= 2}
+        rejectOnScreen={
+          actions.includes("approve_completion") ||
+          (actions.includes("approve_plan") && rejectable)
+        }
       />
     </section>
   );

@@ -31,6 +31,8 @@
 - 状況を読む: `flywheel status`・`flywheel show <ID>`・`flywheel list`。
 - 課題を作る: `flywheel create --title <題名> [--description <説明>]`。ほかのフラグは使い方で確かめる。
 - 承認と差し戻し: `flywheel approve <ID>`・`flywheel reject <ID> --reason <理由>`。
+- 費用の上限と自動開始は `flywheel settings set` で変える（直書きしない）。
+- 提案の見送り: `flywheel pass <C-ID> [--reason <理由>]`（`--no-cycle` は付けない）。
 - `flywheel` のコマンドに、リダイレクトやパイプ（`2>&1`・`| head` など）を付けない。付けると、許可の確認が余計に出る。
 
 ## サイクルの操作

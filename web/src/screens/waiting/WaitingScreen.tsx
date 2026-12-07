@@ -1,36 +1,46 @@
-import { useCallback, useEffect, useState } from "react";
-import { api } from "../../api/client.ts";
+import { useState } from "react";
 import type { Question, ReleaseOnlyStart } from "../../api/types.gen.ts";
 import {
   ApprovedNote,
   type ApprovedResult,
   CompletionApproval,
 } from "../../approve-completion/CompletionApproval.tsx";
-import { CLOSE_LABEL, OPEN_LABEL } from "../../approve-completion/words.ts";
 import { useChat } from "../../chat/context.ts";
-import { LOADING_TEXT } from "../../labels.ts";
+import {
+  BUTTON_LABELS,
+  CLOSE_LABEL,
+  LOADING_TEXT,
+  OPEN_LABEL,
+  PROPOSAL_ACTION,
+} from "../../labels.ts";
+import { useFreshQuestions } from "../../live/useFreshQuestions.ts";
 import type { LiveState } from "../../live/useLive.ts";
 import { AnswerHolds } from "../../parts/HoldAnswer.tsx";
+import { IssueLifecycleView } from "../../parts/IssueLifecycleView.tsx";
 import { PlanApprovalPanel } from "../../parts/PlanApprovalPanel.tsx";
 import { CycleStartLine } from "../../shell/CycleStartLine.tsx";
 import { ReleaseOnlyLine } from "../../shell/ReleaseOnlyLine.tsx";
 import { hrefOf } from "../../shell/route.ts";
 import { formatWaited } from "../../shell/waited.ts";
 import { NO_WAITING_TEXT, fleetWaiting } from "../../shell/waiting.ts";
-import { type WaitingRow, buildWaitingRows } from "../../shell/waitingRows.ts";
+import {
+  type WaitingRow,
+  buildBlockedOperationRows,
+  buildWaitingRows,
+} from "../../shell/waitingRows.ts";
 import { WaitingGreeting } from "./Greeting.tsx";
 import {
   AI_EMPTY,
   AI_READ_ERROR,
   AI_TITLE,
+  BLOCKED_TITLE,
   CATEGORY_LABELS,
-  CLOSE_ACTION,
+  CI_REASON,
   DISPLAY_KINDS,
-  OPEN_ACTION,
   OTHER_LABELS,
   PARENT_REASON,
-  PROPOSAL_ACTION,
   SLOT_ACTION,
+  STALLED_LABEL,
   SUPERVISOR_REASON,
   WAITING_READ_ERROR,
   WAITING_TITLE,
@@ -52,7 +62,7 @@ function WaitingItem({
   questions,
   onQuestionsChanged,
   onDone,
-  onApproved,
+  onResult,
 }: {
   row: WaitingRow;
   live: LiveState;
@@ -60,7 +70,7 @@ function WaitingItem({
   questions: readonly Question[];
   onQuestionsChanged: () => void;
   onDone: (d: Done | null) => void;
-  onApproved: (title: string, result: ApprovedResult) => void;
+  onResult: (title: string, result: ApprovedResult) => void;
 }) {
   const chat = useChat();
   // 完了確認の行は、開いたときだけ本文と承認の操作を出す（承認の要約は GitHub を読むので、一覧を出すときには読まない）。
@@ -76,6 +86,11 @@ function WaitingItem({
     <li className="waiting-row" data-kind={row.kind} data-category={category}>
       <span className="waiting-kind">{CATEGORY_LABELS[category]}</span>
       <div className="waiting-content">
+        {row.stalled ? (
+          <strong className="waiting-stalled" data-testid="stalled-mark">
+            {STALLED_LABEL}
+          </strong>
+        ) : null}
         {other ? <p className="waiting-hint">{other}</p> : null}
         {row.questions?.length ? (
           <>
@@ -104,7 +119,7 @@ function WaitingItem({
               aria-expanded={open}
               onClick={() => setOpen((o) => !o)}
             >
-              {open ? CLOSE_ACTION : OPEN_ACTION}
+              {open ? CLOSE_LABEL : OPEN_LABEL}
             </button>
           </>
         ) : (
@@ -122,7 +137,7 @@ function WaitingItem({
                 aria-expanded={open}
                 onClick={() => setOpen((o) => !o)}
               >
-                {open ? CLOSE_ACTION : OPEN_ACTION}
+                {open ? CLOSE_LABEL : OPEN_LABEL}
               </button>
             ) : null}
             {row.kind === "slot" ? (
@@ -145,7 +160,7 @@ function WaitingItem({
                     live={live}
                     agentName={agentName}
                     id={row.challengeId}
-                    onApproved={(r) => onApproved(row.title, r)}
+                    onResult={(r) => onResult(row.title, r)}
                   />
                 ) : null}
               </>
@@ -180,9 +195,12 @@ function WaitingItem({
             onRejected={(title, cycle) =>
               onDone({ text: `「${title}」の計画を却下しました。`, cycle })
             }
+            onPassed={(title) =>
+              onDone({ text: `「${title}」を見送りました。` })
+            }
             onApproved={(title, cycle, releaseOnly) =>
               onDone({
-                text: `「${title}」を${category === "proposal" ? PROPOSAL_ACTION : "承認"}しました。`,
+                text: `「${title}」を${category === "proposal" ? PROPOSAL_ACTION : BUTTON_LABELS.plan.approve}しました。`,
                 cycle,
                 releaseOnly,
               })
@@ -205,21 +223,10 @@ export function WaitingScreen({
     { title: string; result: ApprovedResult }[]
   >([]);
   const waiting = fleetWaiting(live, agentName);
-  // 問いは全体の値を使う。答えた後だけ 1 回読み直し、全体の値が次に変わるまで使う（残りの問いは行に出し続ける）。
-  const [fresh, setFresh] = useState<readonly Question[] | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 全体の値が変わったら、読み直した値は捨てる
-  useEffect(() => setFresh(null), [live.questions]);
-  const reloadQuestions = useCallback(() => {
-    api.questions().then(
-      (r) => setFresh(r.questions),
-      () => {},
-    );
-  }, []);
+  const { questions, reload: reloadQuestions } = useFreshQuestions(live);
   // 通った承認・回答は、行が消えた後も画面に残す。次の操作を始めたら消す。
   const [done, setDone] = useState<Done | null>(null);
-  const allQuestions = (fresh ?? live.questions?.questions ?? []).filter(
-    (q) => q.workspace === agentName,
-  );
+  const allQuestions = questions.filter((q) => q.workspace === agentName);
   const data = live.data[agentName];
   const titles = new Map(
     data?.challenges?.challenges.map((c) => [c.id, c.title]),
@@ -239,13 +246,6 @@ export function WaitingScreen({
   const sorted = DISPLAY_KINDS.flatMap((kind) =>
     rows.filter((row) => row.kind === kind),
   );
-  // 行の鍵は種類ごとの鍵と、同じ鍵の何番目か（行が消えても下の行の開閉を作り直さない）。
-  const occurrences = new Map<string, number>();
-  const keyOf = (row: WaitingRow) => {
-    const n = occurrences.get(row.key) ?? 0;
-    occurrences.set(row.key, n + 1);
-    return `${row.key}#${n}`;
-  };
   const seen = new Set(rows.map((row) => row.challengeId));
   // スロット行の課題 ID は横断 API に無い。カードが返した直近の run との結びを使う。
   const slots = new Set(
@@ -254,6 +254,14 @@ export function WaitingScreen({
   for (const c of data?.challenges?.challenges ?? []) {
     if (c.card?.slot_ids?.some((id) => slots.has(id))) seen.add(c.id);
   }
+  const blocked =
+    waiting.state === "ready"
+      ? buildBlockedOperationRows(
+          { name: agentName },
+          waiting.needsHuman,
+          (id) => titles.get(id) ?? id,
+        )
+      : [];
   const ai = [
     ...(data?.status?.parent_agent?.challenges ?? []).map((c) => ({
       ...c,
@@ -262,6 +270,11 @@ export function WaitingScreen({
     ...(data?.status?.supervisor_checking?.challenges ?? []).map((c) => ({
       ...c,
       reason: SUPERVISOR_REASON,
+    })),
+    ...(data?.status?.waiting_external.challenges ?? []).map((c) => ({
+      id: c.challenge_id,
+      title: titles.get(c.challenge_id) ?? c.challenge_id,
+      reason: CI_REASON,
     })),
   ].filter((c) => {
     if (seen.has(c.id)) return false;
@@ -294,6 +307,13 @@ export function WaitingScreen({
           <ApprovedNote result={a.result} />
         </div>
       ))}
+      {data?.status?.failed_issue_closures?.map((failure) => (
+        <IssueLifecycleView
+          key={failure.target}
+          agentName={agentName}
+          status={failure}
+        />
+      ))}
       {waiting.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
       {waiting.state === "error" ? (
         <p role="alert">{WAITING_READ_ERROR}</p>
@@ -315,14 +335,14 @@ export function WaitingScreen({
             <ul className="waiting-list" data-testid="waiting-rows">
               {sorted.map((row) => (
                 <WaitingItem
-                  key={keyOf(row)}
+                  key={row.key}
                   row={row}
                   live={live}
                   agentName={agentName}
                   questions={allQuestions}
                   onQuestionsChanged={reloadQuestions}
                   onDone={setDone}
-                  onApproved={(t, r) =>
+                  onResult={(t, r) =>
                     setApprovedList((l) => [...l, { title: t, result: r }])
                   }
                 />
@@ -331,6 +351,28 @@ export function WaitingScreen({
           ) : (
             <p>{NO_WAITING_TEXT}</p>
           )}
+          {blocked.length > 0 ? (
+            <section
+              className="waiting-ai"
+              aria-labelledby="waiting-blocked-title"
+              data-testid="blocked-operations"
+            >
+              <h3 id="waiting-blocked-title">
+                {BLOCKED_TITLE} {blocked.length} 件
+              </h3>
+              <ul className="waiting-list">
+                {blocked.map((o) => (
+                  <li key={o.key} className="waiting-row">
+                    <span className="waiting-hint">{o.title}</span>
+                    <div className="waiting-content">
+                      <a href={o.href}>{o.summary}</a>
+                      <p className="waiting-hint">{o.reason}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
           <section className="waiting-ai" aria-labelledby="waiting-ai-title">
             <h3 id="waiting-ai-title">
               {AI_TITLE}

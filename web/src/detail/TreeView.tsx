@@ -127,7 +127,7 @@ function Followups({
         href={hrefOf({
           kind: "agent",
           name: agentName,
-          screen: "followups",
+          screen: "other",
           query: { challenge: show.challenge.id },
         })}
       >

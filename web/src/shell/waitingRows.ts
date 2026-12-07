@@ -86,7 +86,7 @@ export function buildWaitingRows(
       challengeId: c.id,
       source: c.source,
       proposal: c.proposal,
-      href: hrefOf({ kind: "approve_plan", name, id: c.id }),
+      href: challengeHref(name, c.id),
       ...waitOf(c),
     })),
     completion_approval: entries.completion_approval.map((c) => ({
@@ -94,7 +94,7 @@ export function buildWaitingRows(
       key: `completion:${c.id}`,
       title: c.title,
       challengeId: c.id,
-      href: hrefOf({ kind: "approve_completion", name, id: c.id }),
+      href: challengeHref(name, c.id),
       ...waitOf(c),
     })),
     operation: entries.operation.map((o) => ({
@@ -172,7 +172,8 @@ export function buildWaitingRows(
     })),
     budget: entries.budget.map((b) => ({
       kind: "budget",
-      key: `budget:${b.challenge_id}`,
+      // core は枠の尽きたタスクごとに 1 件返すので、鍵にタスクも入れる（並びの番号は使わない）。
+      key: `budget:${b.challenge_id}:${b.task_id ?? ""}`,
       title: titleOf(b.challenge_id),
       challengeId: b.challenge_id,
       href: challengeHref(name, b.challenge_id),

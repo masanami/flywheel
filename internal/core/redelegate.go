@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -170,13 +171,57 @@ func failureHold(ctx context.Context, tc *transitionCtx, runID, question string,
 	if left := prev.leftDescription(); left != "" {
 		question += fmt.Sprintf("\n前の実行の作業が残っている（消していない。未コミットの直しを含みうる）: %s。", left)
 	}
-	opts.Options = []HoldOption{
-		{ID: failureOptionRedelegate, Label: "委譲し直す", Description: "同じタスクを委譲し直す。組み込みのフローは前の実行のブランチと作業ツリーを引き継ぎ、回答の文は次の実行のタスクの文面に入る"},
+	opts.Options = delegationStopOptions(task.ID, "同じタスクを委譲し直す。組み込みのフローは前の実行のブランチと作業ツリーを引き継ぎ、回答の文は次の実行のタスクの文面に入る")
+	return question, opts, nil
+}
+
+// delegationStopOptions は、委譲の止まりの保留（失敗の保留と、連続失敗の上限の保留）の決まった選択肢。
+// redelegate は「委譲し直す」の説明（委譲の形で、引き継ぐものが違う）。
+func delegationStopOptions(taskID, redelegate string) []HoldOption {
+	return []HoldOption{
+		{ID: failureOptionRedelegate, Label: "委譲し直す", Description: redelegate + "。選択肢を選ばず文だけで答えても委譲し直す"},
 		{ID: failureOptionReplan, Label: "計画を作り直す", Description: "回答を入れて計画を作り直し、計画の承認待ちへ戻る"},
-		{ID: failureOptionTakeover, Label: "引き取る", Description: fmt.Sprintf("このタスクを委譲の対象から外す。終わったら `flywheel task mark-done %s --pr <PR の URL>` で済みにする", task.ID)},
+		{ID: failureOptionTakeover, Label: "引き取る（委譲し直さない）", Description: fmt.Sprintf("手で仕上げた・仕上げる。このタスクを委譲の対象から外す。PR ができたら `flywheel task mark-done %s --pr <PR の URL>` で済みにする（完了の検証へ進む）", taskID)},
 		{ID: failureOptionStop, Label: "やめる", Description: "このタスクを取りやめる（残った作業ツリーとブランチは消さない）"},
 	}
-	return question, opts, nil
+}
+
+// isDelegationStopHold は、保留 holdID が委譲の止まりの保留か（理由 contract_stopped、または止まり方 delegate_stopped。
+// 連続失敗の上限の保留は理由を持たないので、止まり方で見る）。
+func isDelegationStopHold(ctx context.Context, tx *sql.Tx, holdID int64) (bool, error) {
+	var reason, kind sql.NullString
+	if err := tx.QueryRowContext(ctx, `SELECT reason, stop_kind FROM hold WHERE id = ?`, holdID).Scan(&reason, &kind); err != nil {
+		return false, err
+	}
+	return holdReason(reason.String) == holdReasonContractStopped || StopKind(kind.String) == StopKindDelegateStopped, nil
+}
+
+// keepDelegationStopOptions は、スーパーバイザーが上げる保留 holdID が「引き取る」を持つ委譲の止まりの保留なら、選択肢を
+// 置き換えず、スーパーバイザーの案を推奨の文へ移す。案の見出しを選択肢にすると、core は意味を読めないので、「引き取る」という
+// 案を選んでも委譲が再開する。
+func keepDelegationStopOptions(ctx context.Context, tx *sql.Tx, holdID int64, e supervisorEscalation) (supervisorEscalation, error) {
+	if !e.ReplaceOptions {
+		return e, nil
+	}
+	stop, err := isDelegationStopHold(ctx, tx, holdID)
+	if err != nil || !stop {
+		return e, err
+	}
+	current, _, err := loadHoldOptionsOf(ctx, tx, holdID)
+	if err != nil || !slices.ContainsFunc(current, func(o HoldOption) bool { return o.ID == failureOptionTakeover }) {
+		return e, err
+	}
+	var b strings.Builder
+	b.WriteString(e.Recommendation)
+	b.WriteString("\nスーパーバイザーの案（選択肢にはしていない。採るときは、近い選択肢を選んで添え書きに書く）:")
+	for _, o := range e.Options {
+		b.WriteString("\n- " + o.Label)
+		if o.Description != "" {
+			b.WriteString(": " + o.Description)
+		}
+	}
+	e.Recommendation, e.ReplaceOptions, e.Options = b.String(), false, nil
+	return e, nil
 }
 
 // applyFailureAnswer は、失敗の保留で選んだ識別のうち、タスクを変えるもの（引き取る・やめる）を回答と同じ書き込みの中で行う。
@@ -364,7 +409,6 @@ func isFailureReplanChoice(ctx context.Context, tx *sql.Tx, holdID int64, chosen
 	if chosen == nil || *chosen != failureOptionReplan {
 		return false
 	}
-	var reason sql.NullString
-	err := tx.QueryRowContext(ctx, `SELECT reason FROM hold WHERE id = ?`, holdID).Scan(&reason)
-	return err == nil && holdReason(reason.String) == holdReasonContractStopped
+	stop, err := isDelegationStopHold(ctx, tx, holdID)
+	return err == nil && stop
 }

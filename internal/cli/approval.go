@@ -301,6 +301,46 @@ func runRejectChallenge(a Args, verifier core.Verifier, id string, reason string
 	}, nil
 }
 
+// runPass は `flywheel pass <C-ID> [--reason <r>]` の実装（提案の見送り。T23）。① 要約 → core.Verify → ② 実行。
+// 対象・記録・優先度の規則は core が持つ。
+func runPass(a Args) (any, error) {
+	id := a.Positional[0]
+	reason := a.Values["reason"]
+	verifier, err := verifierFor(a)
+	if err != nil {
+		return nil, err
+	}
+	preview, err := a.Store.PreparePass(context.Background(), id)
+	if err != nil {
+		return nil, mapCoreErr(err)
+	}
+	att, err := core.Verify(channelFor(a), verifier, passSummaryText(preview, reason), id)
+	if err != nil {
+		return nil, mapCoreErr(err)
+	}
+	c, approval, err := a.Store.ExecutePass(context.Background(), core.PassRequest{ChallengeID: id, ExpectedVersion: preview.Version, Reason: reason}, att)
+	if err != nil {
+		return nil, mapCoreErr(err)
+	}
+	return textOutput{
+		json: view.ChallengeApprovalResponse{Approval: view.FromApproval(*approval), Challenge: view.FromChallenge(*c)},
+		text: challengeText(*c),
+	}, nil
+}
+
+// passSummaryText は pass が確認前に /dev/tty へ表示する要約。
+func passSummaryText(p *core.PassPreview, reason string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "課題 ID:  %s\n", p.ChallengeID)
+	fmt.Fprintf(&b, "タイトル: %s\n", escapeControl(p.Title))
+	b.WriteString("操作:     見送り（分類済へ戻して優先度を P4 にする。AI からは進めない。取り込み元の Issue は変えない）\n")
+	if strings.TrimSpace(reason) == "" {
+		reason = "（なし）"
+	}
+	fmt.Fprintf(&b, "理由:     %s\n", escapeControlKeepLines(reason))
+	return b.String()
+}
+
 // runAnswer は `flywheel answer <ID> --answer <a> [--replan]` の実装（T12）。--replan は回答に
 // 「範囲が変わる」印を付け、委譲を再開せず計画の作り直しへ戻す（遷移・成立条件は core が持つ）。
 func runAnswer(a Args) (any, error) {

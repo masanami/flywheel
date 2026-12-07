@@ -104,3 +104,9 @@
   margin: 8px 0 0;
   padding-left: 20px;
 }
+
+.waiting-stalled {
+  display: inline-block;
+  margin-right: 0.5em;
+  color: var(--danger, #b42318);
+}

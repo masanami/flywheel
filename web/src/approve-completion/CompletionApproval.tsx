@@ -10,10 +10,12 @@ import { COMPLETION_APPROVED_NOTE } from "../guidance.ts";
 import {
   LOADING_TEXT,
   OPERATION_KIND_LABELS,
+  RELEASE_MERGE_IN_TEXT,
   VERDICT_LABELS,
   label,
 } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
+import { ConflictFixesView } from "../parts/ConflictFixesView.tsx";
 import { DirectCompletionView } from "../parts/DirectCompletionView.tsx";
 import { PairsView } from "../parts/StagesDetail.tsx";
 import { safeHref } from "../safeHref.ts";
@@ -34,7 +36,8 @@ import {
 
 interface Loaded {
   approval: ApprovalSummary;
-  show: ShowCardResponse;
+  // 親が課題の詳細を渡すときは読まないので null。
+  show: ShowCardResponse | null;
 }
 
 // 完了確認の本文と承認・差し戻しの操作。あなた待ちの行と課題の詳細の頭が同じ部品を使う。
@@ -81,13 +84,18 @@ export function CompletionApproval({
   live,
   agentName,
   id,
-  onApproved,
+  show: given,
+  onReload,
+  onResult,
 }: {
   live: LiveState;
   agentName: string;
   id: string;
+  // 親が課題の詳細を読んでいるときは渡す（この部品は二重に読まない）。onReload は親の読み直し。
+  show?: ShowCardResponse;
+  onReload?: () => void;
   // 承認か差し戻しが通ったとき。結果は、部品が外れても残る親が持つ。
-  onApproved: (result: ApprovedResult) => void;
+  onResult: (result: ApprovedResult) => void;
 }) {
   const { result, reload } = useScreenData<Loaded>(
     live,
@@ -95,7 +103,7 @@ export function CompletionApproval({
     async () => {
       const [a, show] = await Promise.all([
         api.approvalSummary(agentName, id),
-        api.challenge(agentName, id),
+        given === undefined ? api.challenge(agentName, id) : null,
       ]);
       return { approval: a.approval, show };
     },
@@ -116,7 +124,9 @@ export function CompletionApproval({
       </p>
     );
   }
-  const { approval, show } = result.data;
+  const { approval } = result.data;
+  const show = given ?? result.data.show;
+  if (show === null) return <p>{LOADING_TEXT}</p>;
   if (approval.kind !== "completion")
     return <p>{NOT_AWAITING_COMPLETION_TEXT}</p>;
 
@@ -156,6 +166,16 @@ export function CompletionApproval({
           showNote
         />
       )}
+      {approval.mergeability_note !== "" && (
+        <p data-testid="approval-mergeability">
+          取り込みの可否: {approval.mergeability_note}
+        </p>
+      )}
+      <ConflictFixesView
+        fixes={approval.conflict_fixes}
+        titleOfTask={(tid) => approval.tasks.find((t) => t.id === tid)?.title}
+        showAt={false}
+      />
       <section aria-label="推奨" data-testid="completion-recommendation">
         <h4>推奨</h4>
         <p>{recommendationOf(show.tasks)}</p>
@@ -195,6 +215,16 @@ export function CompletionApproval({
                         name
                       )}{" "}
                       を main マージする（{head}）
+                      {r.merge_in !== null && (
+                        <span data-testid="release-merge-in">
+                          {" "}
+                          {RELEASE_MERGE_IN_TEXT}
+                          <code>{r.merge_in.verified_head}</code>
+                          {" → "}
+                          <code>{r.merge_in.head}</code>
+                          {`（後から入ったコミット ${r.merge_in.commits.length} 件）`}
+                        </span>
+                      )}
                     </>
                   ) : (
                     <>
@@ -240,12 +270,15 @@ export function CompletionApproval({
         approval={approval}
         agentName={agentName}
         id={id}
-        reload={reload}
+        reload={() => {
+          reload();
+          onReload?.();
+        }}
         onApproved={(_title, cycle, releaseOnly) =>
-          onApproved({ cycle, releaseOnly })
+          onResult({ cycle, releaseOnly })
         }
         onRejected={(cycle, runningReleases) =>
-          onApproved({ cycle, rejected: { runningReleases } })
+          onResult({ cycle, rejected: { runningReleases } })
         }
         onGone={() => setGone(true)}
       />

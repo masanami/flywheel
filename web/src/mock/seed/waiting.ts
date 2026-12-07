@@ -42,6 +42,16 @@ export function waitingSeed(
       source: "issue",
       proposal: true,
       headline: "Issue から取り込んだ計画",
+      // 承認の本文を持たない計画（代わりの表示を確かめる）
+      plans: [
+        {
+          version: 1,
+          body: "取り込んだ Issue の手順を一つにまとめる。",
+          created_at: iso(120),
+          spec: null,
+          topics: [],
+        },
+      ],
     },
   );
   alpha.items = [

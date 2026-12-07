@@ -2,16 +2,10 @@ import { expect, test } from "@playwright/test";
 
 // 完了承認画面を、偽のデータ（mock モード。alpha の C-7 は完了確認待ち）で確かめる。
 
-test("AC-34 #930: 「いま進められること」の完了確認の行から完了承認画面を開き、「承認」を押すと、承認を記録した旨が出る", async ({
+test("AC-34 #930: 古い完了承認画面を開き、「承認」を押すと、承認を記録した旨が出る", async ({
   page,
 }) => {
-  await page.goto("/#/a/alpha/now");
-  const row = page.locator('[data-kind="completion_approval"]').first();
-  await expect(row).toBeVisible();
-  await row.getByRole("link").click();
-  await expect(page).toHaveURL(
-    /#\/a\/alpha\/challenges\/[^/]+\/approve-completion$/,
-  );
+  await page.goto("/#/a/alpha/old/challenges/C-7/approve-completion");
   await expect(
     page.getByRole("heading", { level: 2, name: /^完了確認: / }),
   ).toBeVisible();
@@ -34,7 +28,7 @@ test("AC-34 #930: 「いま進められること」の完了確認の行から�
 test("AC-27・AC-29・AC-30 #930: 計画の承認待ちの課題の完了承認画面には、ボタンが出ず、完了確認待ちでない旨と課題の詳細へのリンクが出る", async ({
   page,
 }) => {
-  await page.goto("/#/a/alpha/challenges/C-3/approve-completion");
+  await page.goto("/#/a/alpha/old/challenges/C-3/approve-completion");
   await expect(page.getByTestId("completion-not-awaiting")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "承認", exact: true }),
@@ -50,7 +44,7 @@ test("AC-27・AC-29・AC-30 #930: 計画の承認待ちの課題の完了承認�
 test("AC-18・AC-22・AC-23・AC-31・AC-32 #930: 完了承認画面に、差し戻しのボタンとコマンドの例は無く、対話での案内が出る", async ({
   page,
 }) => {
-  await page.goto("/#/a/alpha/challenges/C-7/approve-completion");
+  await page.goto("/#/a/alpha/old/challenges/C-7/approve-completion");
   await expect(page.getByTestId("approve-completion")).toBeVisible();
   await expect(
     page.getByTestId("approve-completion").getByRole("button"),
@@ -66,7 +60,7 @@ test("#930: 幅 360px で、完了承認画面は、ページ全体が横にス�
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 800 });
-  await page.goto("/#/a/alpha/challenges/C-7/approve-completion");
+  await page.goto("/#/a/alpha/old/challenges/C-7/approve-completion");
   await expect(page.getByTestId("approve-completion")).toBeVisible();
   const overflows = await page.evaluate(
     () =>
@@ -81,7 +75,7 @@ test("#970: 完了承認画面は承認の要約 1 つだけを読み、課題�
 }) => {
   const requests: string[] = [];
   page.on("request", (r) => requests.push(new URL(r.url()).pathname));
-  await page.goto("/#/a/alpha/challenges/C-7/approve-completion");
+  await page.goto("/#/a/alpha/old/challenges/C-7/approve-completion");
   await expect(page.getByTestId("approve-completion")).toBeVisible();
   await expect(page.getByTestId("completion-tasks")).toBeVisible();
   await expect(page.getByTestId("completion-followups")).toBeVisible();

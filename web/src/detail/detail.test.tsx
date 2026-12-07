@@ -19,6 +19,7 @@ import type {
   TaskAddition,
   TreeTask,
 } from "../api/types.gen.ts";
+import { OUTSIDE_NOTE } from "../guidance.ts";
 import { type MermaidLike, setMermaidLoader } from "../parts/loadMermaid.ts";
 import { bodies, show } from "../testing/detailFixture.ts";
 import {
@@ -142,7 +143,7 @@ it("AC-91 #808: 課題の詳細の画面では、上の帯の「仕事の状態�
   ).toBeNull();
 });
 
-it("AC-107 #808: 課題の詳細の API が not_found なら、「見つかりません」と「いま進められること」へのリンクが出る", async () => {
+it("AC-107 #808: 課題の詳細の API が not_found なら、「見つかりません」と「あなた待ち」へのリンクが出る", async () => {
   window.location.hash = "#/a/alpha/challenges/C-9";
   installFakes({
     ...fixtures(),
@@ -158,8 +159,8 @@ it("AC-107 #808: 課題の詳細の API が not_found なら、「見つかり�
   act(() => FakeEventSource.latest.open());
   expect(await screen.findByText("見つかりません。")).toBeInTheDocument();
   expect(
-    screen.getByRole("link", { name: "「いま進められること」へ" }),
-  ).toHaveAttribute("href", "#/a/alpha/now");
+    screen.getByRole("link", { name: "「あなた待ち」へ" }),
+  ).toHaveAttribute("href", "#/a/alpha/waiting");
 });
 
 it("AC-110 #808: 課題の詳細の API の応答が返るまで、「見つかりません」は出ない", async () => {
@@ -326,12 +327,13 @@ it("AC-232 #808: 課題の詳細に、タスクのツリーが出て切り替え
   ).toBeNull();
 });
 
-it("AC-233 #808: approve_plan がある課題の詳細の、あなたを待っているものの区画に、計画の承認の画面へのリンクが出る", async () => {
+it("AC-233 #808 #1582: approve_plan がある課題の詳細の頭に、計画を開く口が出る（古い承認の画面へのリンクは出さない）", async () => {
   const { root } = await open(show({ actions: ["approve_plan"] }));
   const w = q(root).getByTestId("detail-waiting");
+  expect(within(w).getByTestId("detail-plan-panel-toggle")).toBeTruthy();
   expect(
-    within(w).getByRole("link", { name: "計画の承認の画面を開く" }),
-  ).toHaveAttribute("href", "#/a/alpha/challenges/C-1/approve-plan");
+    within(w).queryByRole("link", { name: "計画の承認の画面を開く" }),
+  ).toBeNull();
 });
 
 const summary = {
@@ -339,6 +341,7 @@ const summary = {
     challenge_id: "C-1",
     conditions_after_release: [],
     conditions_after_release_heading: "",
+    conflict_fixes: [],
     direct_completion: null,
     done_criteria: "要約の完了条件",
     kind: "completion",
@@ -373,8 +376,8 @@ it("#1558: approve_completion がある課題の詳細の頭に、完了確認�
   );
   const w = q(root).getByTestId("detail-waiting");
   expect(
-    within(w).getByRole("link", { name: "完了確認の画面を開く" }),
-  ).toHaveAttribute("href", "#/a/alpha/challenges/C-1/approve-completion");
+    within(w).queryByRole("link", { name: "完了確認の画面を開く" }),
+  ).toBeNull();
   expect(await within(w).findByTestId("completion-approval")).toBeTruthy();
   expect(within(w).getByRole("button", { name: "承認" })).toBeTruthy();
   expect(within(w).getByTestId("completion-no-merge")).toHaveTextContent(
@@ -561,7 +564,7 @@ it("AC-244 #808: フォローアップの区画に、その課題で絞ったフ
   const f = q(root).getByTestId("detail-followups");
   expect(
     within(f).getByRole("link", { name: /フォローアップの一覧/ }),
-  ).toHaveAttribute("href", "#/a/alpha/followups?challenge=C-1");
+  ).toHaveAttribute("href", "#/a/alpha/other?challenge=C-1");
 });
 
 it("AC-245 #808: フォローアップが 1 件も無い課題の詳細に、フォローアップの区画は出ない", async () => {
@@ -1382,9 +1385,9 @@ const progress = (p: Partial<Progress> = {}): Progress => ({
 });
 
 it.each([
-  ["approve_plan", "awaiting_human", "plan-approval-link"],
+  ["approve_plan", "awaiting_human", "detail-plan-panel"],
   ["", "in_progress", ""],
-  ["approve_completion", "awaiting_human", "completion-approval-link"],
+  ["approve_completion", "awaiting_human", "detail-waiting"],
 ])(
   "試作の状態 %s で判断・背景・タスク・期待・非目標・論点・回答・計画を順に読める",
   async (action, category, link) => {
@@ -1998,4 +2001,110 @@ it("#1574: 課題の詳細の頭の計画の承認にも「却下」があり、
   fireEvent.click(q(again.root).getByTestId("detail-plan-panel-toggle"));
   await q(again.root).findByRole("button", { name: "採用" });
   expect(q(again.root).queryByRole("button", { name: "却下" })).toBeNull();
+});
+
+it("#1575: 課題の詳細の頭の提案には「採用」と「見送り」があり、理由と版を送って見送った旨が残る。提案でなければ「見送り」は出ない", async () => {
+  const needs = (source: string) => ({
+    unreadable_workspaces: [],
+    workspaces: [
+      {
+        name: "alpha",
+        needs_human: {
+          ...emptyStatus.needs_human,
+          challenges: [
+            {
+              id: "C-1",
+              title: "請求の集計を直す",
+              status: "awaiting_plan_approval",
+              source,
+            },
+          ],
+        },
+      },
+    ],
+  });
+  const detail = show({ actions: ["approve_plan"] });
+  const extra = (source: string) => ({
+    "/api/v1/needs-human": needs(source),
+    [`${BASE}/challenges/C-1/approval`]: {
+      approval: { ...summary.approval, kind: "plan", version: 4 },
+    },
+    [`POST ${BASE}/challenges/C-1/pass`]: {},
+  });
+  const { root, requests } = await open(detail, { extra: extra("issue") });
+  fireEvent.click(q(root).getByTestId("detail-plan-panel-toggle"));
+  fireEvent.change(
+    await q(root).findByRole("textbox", { name: "見送りの理由（任意）" }),
+    { target: { value: "いまはやらない" } },
+  );
+  expect(q(root).getByRole("button", { name: "採用" })).toBeEnabled();
+  fireEvent.click(q(root).getByRole("button", { name: "見送り" }));
+  expect(await screen.findByTestId("detail-plan-passed")).toHaveTextContent(
+    "を見送りました。",
+  );
+  expect(
+    JSON.parse(requests.find((r) => r.method === "POST")?.body ?? ""),
+  ).toEqual({ version: 4, reason: "いまはやらない" });
+
+  cleanup();
+  const again = await open(detail, { extra: extra("chat") });
+  fireEvent.click(q(again.root).getByTestId("detail-plan-panel-toggle"));
+  await q(again.root).findByRole("button", { name: "承認" });
+  expect(q(again.root).queryByRole("button", { name: "見送り" })).toBeNull();
+});
+
+it("#1634: 画面で却下・差し戻しできる課題の詳細の案内には、flywheel reject を出さない。提案には出す", async () => {
+  const needs = (source: string) => ({
+    "/api/v1/needs-human": {
+      unreadable_workspaces: [],
+      workspaces: [
+        {
+          name: "alpha",
+          needs_human: {
+            ...emptyStatus.needs_human,
+            challenges: [
+              {
+                id: "C-1",
+                title: "請求の集計を直す",
+                status: "awaiting_plan_approval",
+                source,
+              },
+            ],
+          },
+        },
+      ],
+    },
+  });
+  const guideOf = (root: HTMLElement) =>
+    q(root).getByLabelText("承認方法の案内");
+
+  const plan = await open(show({ actions: ["approve_plan"] }), {
+    extra: needs("chat"),
+  });
+  await waitFor(() =>
+    expect(guideOf(plan.root).textContent).not.toContain("flywheel reject"),
+  );
+  expect(guideOf(plan.root).textContent).not.toContain(OUTSIDE_NOTE);
+  expect(q(plan.root).getByTestId("conversation-note")).toBeTruthy();
+
+  cleanup();
+  const proposal = await open(show({ actions: ["approve_plan"] }), {
+    extra: {
+      ...needs("issue"),
+      [`${BASE}/challenges/C-1/approval`]: {
+        approval: { ...summary.approval, kind: "plan", version: 4 },
+      },
+    },
+  });
+  fireEvent.click(q(proposal.root).getByTestId("detail-plan-panel-toggle"));
+  // 提案と分かった後（出どころが分からない間もコマンドは出るため）
+  await q(proposal.root).findByRole("button", { name: "採用" });
+  expect(guideOf(proposal.root).textContent).toContain("flywheel reject C-1");
+
+  cleanup();
+  const done = await open(show({ actions: ["approve_completion"] }));
+  const guide = guideOf(done.root).textContent ?? "";
+  expect(guide).not.toContain("flywheel reject");
+  expect(guide).toContain("flywheel approve C-1");
+  expect(guide).not.toContain("この画面からは行えません");
 });

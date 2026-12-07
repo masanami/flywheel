@@ -1,20 +1,21 @@
 import { api } from "../../api/client.ts";
 import type { CycleScreen as CycleScreenData } from "../../api/types.gen.ts";
 import { CycleScopePanel } from "../../cycle/CycleScopePanel.tsx";
-import { CycleStateBadge } from "../../cycle/CycleStateBadge.tsx";
 import {
   CycleStopButton,
   STOP_REQUESTED_TEXT,
 } from "../../cycle/CycleStopButton.tsx";
 import { cycleEndReasonText } from "../../cycle/cycleText.ts";
+import { FollowupsSection } from "../../followups/FollowupsScreen.tsx";
 import { LOADING_TEXT } from "../../labels.ts";
 import type { LiveState } from "../../live/useLive.ts";
 import { IngestSection } from "../../parts/IngestSection.tsx";
 import { useIngestable } from "../../parts/useIngestable.ts";
 import { CycleWorkPart } from "../../shell/CycleWorkPart.tsx";
-import { hrefOf } from "../../shell/route.ts";
+import { type Query, type Route, hrefOf } from "../../shell/route.ts";
 import { useScreenData } from "../../shell/useScreenData.ts";
 import { usd } from "../../usd.ts";
+import { CycleStateBadge } from "./CycleStateBadge.tsx";
 import {
   ALL_LINK_LABEL,
   CYCLE_END_REASON_LABEL,
@@ -28,14 +29,18 @@ import {
   OLD_SCREEN_LINKS,
 } from "./words.ts";
 
-// 「その他」: 日常では使わない操作（サイクルの状態と手動の取り込み）と、いまの画面への行き先。
+// 「その他」: 日常では使わない操作（サイクルの状態と手動の取り込み）・フォローアップ・古い画面への行き先。
 // 値の判定は core が持ち、ここは API の値を写す。操作の部品は、いまのサイクルの画面・「いま進められること」と共通。
 export function MoreScreen({
   live,
   agentName,
+  query,
+  go,
 }: {
   live: LiveState;
   agentName: string;
+  query?: Query;
+  go: (r: Route, opts?: { replace?: boolean }) => void;
 }) {
   const data = live.data[agentName];
   const { result, reload } = useScreenData<CycleScreenData>(
@@ -124,6 +129,13 @@ export function MoreScreen({
         ing={ing}
         reload={reloadIngest}
         titleOf={titleOf}
+      />
+
+      <FollowupsSection
+        live={live}
+        agentName={agentName}
+        query={query}
+        onNavigate={go}
       />
 
       <nav aria-labelledby="more-links-title" className="more-sec">

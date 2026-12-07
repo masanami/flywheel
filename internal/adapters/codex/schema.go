@@ -61,7 +61,7 @@ func schemaSubset(src map[string]any) (map[string]any, error) {
 	out := map[string]any{}
 	for k, v := range src {
 		switch k {
-		case "$schema", "if", "then", "else", "allOf", "not", "dependentRequired", "dependentSchemas", "default":
+		case "$schema", "if", "then", "else", "allOf", "not", "dependentRequired", "dependentSchemas", "default", "uniqueItems":
 			// Unsupported constraints are still checked against the original.
 		case "properties", "$defs", "definitions":
 			nodes, ok := v.(map[string]any)

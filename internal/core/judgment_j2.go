@@ -68,6 +68,8 @@ type j2RawOutput struct {
 	AcceptanceCriteria json.RawMessage `json:"acceptance_criteria,omitempty"`
 	// SpecDraft は下書きづくりへ回すときの欄（判定が needs_spec のとき必須。ほかの判定では省略か null）。
 	SpecDraft *j2SpecDraft `json:"spec_draft"`
+	// ApprovalBrief は計画の承認の本文（plan のときだけ読む）。形が違っても出力の全体を不正にしないよう、生のまま受けて parsePlanBrief が読む。
+	ApprovalBrief json.RawMessage `json:"approval_brief,omitempty"`
 }
 
 // j2SpecDraft は出力の spec_draft。検査を通った値では、BasePath の空は nil、Reason は空白でない。
@@ -405,6 +407,7 @@ func j2OutputSchema() []byte {
 			"related_repos":       stringArray,
 			"question":            nullableString,
 			"spec_draft":          specDraftSchema,
+			"approval_brief":      planBriefSchema(),
 		},
 		"required":             []string{"verdict"},
 		"additionalProperties": false,
@@ -763,6 +766,10 @@ func validateJ2OutputReason(data []byte, vc j2ValidationContext) (*j2ValidatedOu
 		DependsOn:         raw.DependsOn,
 		Question:          raw.Question,
 		Spec:              spec.Bytes(),
+	}
+	// 使えない承認の本文は、本文だけを捨てる（計画は不正にしない）。
+	if raw.ApprovalBrief != nil && parsePlanBrief(raw.ApprovalBrief) == nil {
+		v.Spec = dropPlanBrief(v.Spec)
 	}
 	if !vc.SkipFlowReason {
 		v.Spec = addPlannedFlow(v.Spec, tasks)
@@ -2330,7 +2337,9 @@ func (s *Store) runJ2Once(ctx context.Context, in J2AutoInput, jc *JudgmentCycle
 		TimeoutSec:   in.AgentDecl.TimeoutSec.Judgment,
 		Sections:     prepared.Sections,
 		OutputSchema: j2OutputSchema(),
-		Invoker:      in.Invoker,
+
+		LenientOutputSchema: j2LenientOutputSchema(),
+		Invoker:             in.Invoker,
 	}
 	var res *RunJudgmentResult
 	var notStarted *NotStarted
