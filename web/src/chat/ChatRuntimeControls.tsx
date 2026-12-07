@@ -6,6 +6,7 @@ import type {
   ChatSettings,
   ChatUsage,
 } from "../api/types.gen.ts";
+import { shortTime } from "../when.ts";
 
 export function useChatRuntime(
   agent: string,
@@ -51,13 +52,7 @@ function percent(value: number) {
 
 // 戻る時刻は時刻・日付だけを出す（年・秒は出さない）。今日なら時刻だけ。
 function resetText(reset: number, now: number) {
-  const at = new Date(reset);
-  const time = at.toLocaleTimeString(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  if (at.toDateString() === new Date(now).toDateString()) return time;
-  return `${at.toLocaleDateString(undefined, { month: "numeric", day: "numeric" })} ${time}`;
+  return shortTime(new Date(reset), { today: new Date(now) });
 }
 
 function limitText(limit: ChatRateLimit | undefined, now: number) {
@@ -211,7 +206,7 @@ export function ChatRuntimeControls({
             ))}
           <small>
             {failed ? "取得できませんでした。" : ""}
-            {info ? `取得: ${new Date(info.measured_at).toLocaleString()}` : ""}
+            {info ? `取得: ${shortTime(info.measured_at)}` : ""}
           </small>
         </div>
       ) : null}

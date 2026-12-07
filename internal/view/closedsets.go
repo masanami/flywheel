@@ -196,8 +196,8 @@ func ClosedSets() []ClosedSet {
 	}
 }
 
-// executionResultLabels は反映の試行の結果の語の正本（端末の文の語）。生成物の EXECUTION_RESULT_WORDS へ書き出し、
-// 画面の表（web/src/labels.ts の EXECUTION_RESULT_LABELS）はそれを読む。
+// executionResultLabels は反映の試行の結果の語の正本（端末の文の語）。生成物の EXECUTION_RESULT_WORDS へも書き出す
+// （画面は、いまこの語を出していない）。
 var executionResultLabels = map[core.ExecutionResult]string{
 	core.ExecutionResultMerged:           "マージ先へ入れた",
 	core.ExecutionResultAlreadyMerged:    "すでにマージ先へ入っていた",

@@ -28,8 +28,6 @@ import type {
 } from "../api/types.gen.ts";
 import { type DiscrepancyKind, HOLD_KIND_PARENT_DIRECT } from "../labels.ts";
 import { type DepSeed, seedDeps } from "./deps.ts";
-import { type LargeSpec, largeWorkspace } from "./large.ts";
-
 import { alphaCompletionApproval } from "./seed/completion-approval.ts";
 import { alphaEnded, requirementChallenge } from "./seed/ended.ts";
 import {
@@ -591,33 +589,6 @@ export function seedWorkSlots(): Record<string, MockWorkspace> {
     },
   ];
   return ws;
-}
-
-// 大きなまとまりの偽のデータ（flywheel#470。`?mock=large` のときだけ）。large は課題 100 件がほぼ 1 つにつながる形、
-// large-flat は同じ 100 件から線をすべて抜いた形（描画の速さの比べ先）。
-export function seedLarge(): Record<string, MockWorkspace> {
-  const build = (s: LargeSpec): MockChallenge =>
-    mk(s.id, s.title, s.status, {
-      priority: s.priority,
-      flags: { running: s.running, unresponsive: s.unresponsive },
-      operations: s.operation
-        ? [op(`O-${s.id.slice(2)}`, s.id, "release", "pending", "main マージ")]
-        : [],
-    });
-  const base = {
-    cycle: {
-      state: "running",
-      last_started_at: iso(12),
-      last_ended_at: iso(90),
-      last_result: "completed",
-      last_end_reason: null,
-      running: null,
-    },
-  };
-  return {
-    large: largeWorkspace("large", true, build, base),
-    "large-flat": largeWorkspace("large-flat", false, build, base),
-  };
 }
 
 // --- ストア本体 ---

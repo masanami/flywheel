@@ -10,6 +10,7 @@ import {
   fixtures,
   installFakes,
 } from "./testing/fakes.ts";
+import { shortTime } from "./when.ts";
 
 beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -90,7 +91,7 @@ it("keep-alive 等の workspace_changed でない通知では何も要求しな�
 });
 
 it("AC-88/89: 切断すると切れていることと最終更新時刻を表示する", async () => {
-  // 取得の時刻を固定し、その時刻の表示（toLocaleString）が切断後も残ることを確かめる。
+  // 取得の時刻を固定し、その時刻の表示（月/日 時:分）が切断後も残ることを確かめる。
   const fetchedAt = new Date("2026-03-04T05:06:07Z");
   vi.setSystemTime(fetchedAt);
   await mounted();
@@ -103,13 +104,13 @@ it("AC-88/89: 切断すると切れていることと最終更新時刻を表示
   expect(status).toHaveTextContent("切断中");
   expect(status).toHaveTextContent("最終更新:");
   expect(status).not.toHaveTextContent("未取得");
-  // 時計は実時間で少し進むので、取得の時刻から数秒以内の表示のどれかを含めばよい。
+  // 時計は実時間で少し進むが、分の単位で出すので、取得の時刻から数秒以内の表示のどれかを含めばよい。
   const shown = [0, 1, 2, 3].map((sec) =>
-    new Date(fetchedAt.getTime() + sec * 1000).toLocaleString(),
+    shortTime(new Date(fetchedAt.getTime() + sec * 1000)),
   );
   expect(shown.some((t) => status.textContent?.includes(t))).toBe(true);
   expect(status.textContent).not.toContain(
-    new Date(fetchedAt.getTime() + 3_600_000).toLocaleString(),
+    shortTime(new Date(fetchedAt.getTime() + 3_600_000)),
   );
 });
 

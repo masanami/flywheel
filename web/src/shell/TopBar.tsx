@@ -1,5 +1,6 @@
 import type { Workspace } from "../api/types.gen.ts";
 import type { LiveState } from "../live/useLive.ts";
+import { shortTime } from "../when.ts";
 import { type AgentScreen, type Route, hrefOf } from "./route.ts";
 
 export const TOP_ITEMS: { screen: AgentScreen; label: string }[] = [
@@ -62,7 +63,7 @@ export function TopBar({
             {/* 最後に読めた時刻（切れた時刻ではない）。見直し前と同じ。 */}
             <span className="top-bar-updated">
               最終更新:{" "}
-              {live.lastUpdated ? live.lastUpdated.toLocaleString() : "未取得"}
+              {live.lastUpdated ? shortTime(live.lastUpdated) : "未取得"}
             </span>
           </>
         )}

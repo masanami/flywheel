@@ -222,7 +222,7 @@ function showBody(o: Over = {}) {
   };
 }
 
-// Over の値を、要約の応答に入る形（完了承認画面の値は要約 1 つで返る）へ写す。
+// Over の値を、要約の応答に入る形（完了確認の値は要約 1 つで返る）へ写す。
 // 木（最新の版）にあるタスクは木の状態、木に無い前の版の済みのタスクだけを並べる（core.CompletionTask と同じ規則）。
 function approvalFromOver(o: Over): Partial<ApprovalSummary> {
   const inTree = (id: string) =>
