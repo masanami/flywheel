@@ -54,6 +54,8 @@ export function ingestMock(ctx: MockContext): Pick<ApiClient, "ingest"> {
           started: !running,
         },
         ingested,
+        list_failed_repos: [],
+        unresolved_sources: [],
       };
     },
   };

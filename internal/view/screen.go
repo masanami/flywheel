@@ -54,10 +54,12 @@ type IngestRequest struct {
 }
 
 // IngestAcceptedResponse は取り込みが成立したときの本文（作った課題は指定の順。ターミナルの `ingest <指定>...` の ingested と同じ要素）。
-// cycle は取り込みの後にサイクルを始めたか。
+// cycle は取り込みの後にサイクルを始めたか。list_failed_repos・unresolved_sources は、子を探せなかった場所（ターミナルと同じ）。
 type IngestAcceptedResponse struct {
-	Cycle    CycleStart     `json:"cycle"`
-	Ingested []IngestedItem `json:"ingested"`
+	Cycle             CycleStart     `json:"cycle"`
+	Ingested          []IngestedItem `json:"ingested"`
+	ListFailedRepos   []string       `json:"list_failed_repos"`
+	UnresolvedSources []string       `json:"unresolved_sources"`
 }
 
 // CycleStopResponse は `POST …/cycle/stop` の本文。running は走っているサイクルがあったか、requested は止める指示を出したか

@@ -66,6 +66,12 @@ func ingestHandler(fleet *Fleet, issues func() (core.UpstreamIssueSource, error)
 		if cyc == core.CycleStartStarted {
 			cyc = startDecidedCycle(path, core.CycleTriggerIngest, launch)
 		}
-		writeJSON(w, http.StatusOK, view.IngestAcceptedResponse{Cycle: view.FromCycleStartReason(cyc), Ingested: view.FromIngestSelectedResult(res).Ingested})
+		got := view.FromIngestSelectedResult(res)
+		writeJSON(w, http.StatusOK, view.IngestAcceptedResponse{
+			Cycle:             view.FromCycleStartReason(cyc),
+			Ingested:          got.Ingested,
+			ListFailedRepos:   got.ListFailedRepos,
+			UnresolvedSources: got.UnresolvedSources,
+		})
 	}
 }

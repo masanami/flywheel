@@ -105,6 +105,13 @@ func runIngestSelected(a Args, decl *core.SourcesDeclaration, sourceID *string) 
 	for _, c := range res.Ingested {
 		fmt.Fprintf(&b, "%s を課題 %s にしました\n", c.ExternalKey, c.ChallengeID)
 	}
+	// 子を探せなかった場所（#799）。取り込みは止めずに知らせる。
+	if len(res.ListFailedRepos) > 0 {
+		fmt.Fprintf(&b, "Issue の一覧を読めなかったリポジトリ: %s（そこにある子は記録していません）\n", strings.Join(res.ListFailedRepos, ", "))
+	}
+	if len(res.UnresolvedSources) > 0 {
+		fmt.Fprintf(&b, "self_assignees を解決できなかった取り込み元: %s（そこにある子は記録していません）\n", strings.Join(res.UnresolvedSources, ", "))
+	}
 	return textOutput{json: view.FromIngestSelectedResult(res), text: b.String()}, nil
 }
 

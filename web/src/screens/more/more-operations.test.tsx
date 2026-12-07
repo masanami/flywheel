@@ -522,6 +522,8 @@ describe("画面: 取り込み（#1184）", () => {
       ingestPost: {
         cycle: { reason: "started", started: true },
         ingested: [],
+        list_failed_repos: [],
+        unresolved_sources: [],
       },
     });
     await screen.findByTestId("ingestable-list");
@@ -541,6 +543,8 @@ describe("画面: 取り込み（#1184）", () => {
         ingested: [
           { challenge_id: "C-77", children: 0, external_key: "o/r#2" },
         ],
+        list_failed_repos: [],
+        unresolved_sources: [],
       },
     });
     await screen.findByTestId("ingestable-list");
@@ -556,6 +560,44 @@ describe("画面: 取り込み（#1184）", () => {
     // 取り込んだ直後の読み直しは保持を使ってよい（取り込み済みかはサーバが毎回判定し直す。#1471）。
     expect(ingestCalls(requests)[1]?.url).not.toContain("refresh=true");
   });
+  it("#799: 子を探せなかったリポジトリ・取り込み元があると、成立した後に、そこにある子が欠けうることを出す", async () => {
+    await openOther({
+      ingestable: rows,
+      ingestPost: {
+        cycle: { reason: "started", started: true },
+        ingested: [
+          { challenge_id: "C-77", children: 0, external_key: "o/r#2" },
+        ],
+        list_failed_repos: ["o/x"],
+        unresolved_sources: ["s2"],
+      },
+    });
+    await screen.findByTestId("ingestable-list");
+    fireEvent.click(checkOf("取り込み元 2"));
+    fireEvent.click(ingestBtn());
+    const done = await screen.findByTestId("ingest-done");
+    const note = within(done).getByTestId("ingest-children-unchecked");
+    expect(note.textContent).toContain("o/x");
+    expect(note.textContent).toContain("s2");
+  });
+  it("#799: 全部を読めたときは、子が欠けうることを出さない", async () => {
+    await openOther({
+      ingestable: rows,
+      ingestPost: {
+        cycle: { reason: "started", started: true },
+        ingested: [
+          { challenge_id: "C-77", children: 0, external_key: "o/r#2" },
+        ],
+        list_failed_repos: [],
+        unresolved_sources: [],
+      },
+    });
+    await screen.findByTestId("ingestable-list");
+    fireEvent.click(checkOf("取り込み元 2"));
+    fireEvent.click(ingestBtn());
+    const done = await screen.findByTestId("ingest-done");
+    expect(within(done).queryByTestId("ingest-children-unchecked")).toBeNull();
+  });
   it("#1184: 成立後のリンクの題名が引けないとき、課題の ID を単独で出さない", async () => {
     await openOther({
       ingestable: rows,
@@ -564,6 +606,8 @@ describe("画面: 取り込み（#1184）", () => {
         ingested: [
           { challenge_id: "C-77", children: 0, external_key: "o/r#unknown" },
         ],
+        list_failed_repos: [],
+        unresolved_sources: [],
       },
     });
     await screen.findByTestId("ingestable-list");
@@ -615,6 +659,8 @@ describe("画面: 取り込み（#1184）", () => {
         JSON.stringify({
           cycle: { reason: "started", started: true },
           ingested: [],
+          list_failed_repos: [],
+          unresolved_sources: [],
         }),
       );
     }) as unknown as FakeResponder;
