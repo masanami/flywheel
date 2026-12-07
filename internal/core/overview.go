@@ -571,7 +571,7 @@ type OpenHold struct {
 // listOpenHolds は対応待ちの課題の、いま開いている保留（種類を問わない）を、課題の ID ごとに保留の番号の昇順で返す。
 func listOpenHolds(ctx context.Context, tx *sql.Tx) (map[string][]OpenHold, error) {
 	rows, err := tx.QueryContext(ctx,
-		`SELECT h.challenge_id, h.id, h.options, COALESCE(t.title, ''), h.question, h.option_required, h.reason
+		`SELECT h.challenge_id, h.id, h.options, COALESCE(t.title, ''), h.question, h.option_required, h.reason, h.stop_kind
 		 FROM hold h JOIN challenge c ON c.id = h.challenge_id LEFT JOIN task t ON t.id = h.task_id
 		 WHERE c.status = ? AND h.answer IS NULL AND h.closed_at IS NULL 
 		 ORDER BY h.id ASC`, string(StatusAwaitingHuman))
@@ -587,9 +587,10 @@ func listOpenHolds(ctx context.Context, tx *sql.Tx) (map[string][]OpenHold, erro
 			question string
 			optReq   int
 			reason   sql.NullString
+			stopKind sql.NullString
 			h        OpenHold
 		)
-		if err := rows.Scan(&cid, &hid, &raw, &h.TaskTitle, &question, &optReq, &reason); err != nil {
+		if err := rows.Scan(&cid, &hid, &raw, &h.TaskTitle, &question, &optReq, &reason, &stopKind); err != nil {
 			return nil, err
 		}
 		h.HoldID = formatHoldID(hid)
@@ -604,7 +605,7 @@ func listOpenHolds(ctx context.Context, tx *sql.Tx) (map[string][]OpenHold, erro
 			}
 		}
 		h.Check = holdCheckValue(question, h.Options, optReq == 1)
-		h.OptionButtons = holdOptionButtons(holdReason(reason.String), h.Options)
+		h.OptionButtons = holdOptionButtons(holdButtonReason(reason.String, stopKind.String), h.Options)
 		key := formatChallengeID(cid)
 		out[key] = append(out[key], h)
 	}
