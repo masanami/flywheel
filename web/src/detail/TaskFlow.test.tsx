@@ -254,3 +254,50 @@ test("図の箱・線・文字・凡例の色は、直書きでなく --flow-* �
   }
   expect(svg.outerHTML + legend.outerHTML).not.toMatch(/#[0-9a-fA-F]{3,6}\b/);
 });
+
+// #1760: 試作（docs/features/screen-cleanup/prototype/v8.css の .v5-flow）に色を寄せる。
+// 今いるステップは人の番の橙の 3px の枠、通った道は濃い灰の実線、まだの道は点線。
+test("今いるステップは橙の 3px の枠と橙の太字、通った線は濃い灰の実線、まだの線は点線", () => {
+  renderTree([
+    task(
+      delegate([
+        "resolve:ok",
+        "integration-route:none",
+        "analyze:ok",
+        "workspace:created",
+        "implement",
+      ]),
+    ),
+  ]);
+  fireEvent.click(screen.getByTestId("task-flow-toggle"));
+  const svg = screen.getByTestId("task-flow-diagram");
+  const now = svg.querySelector('[data-step="implement"]');
+  const rect = now?.querySelector<SVGElement>("rect");
+  const text = now?.querySelector<SVGElement>("text");
+  expect(rect?.style.stroke).toBe("var(--flow-current-stroke)");
+  expect(rect?.getAttribute("stroke-width")).toBe("3");
+  expect(text?.style.fill).toBe("var(--flow-current-text)");
+  expect(text?.getAttribute("font-weight")).toBe("700");
+
+  const visited = svg.querySelector<SVGElement>('[data-step="analyze"] rect');
+  expect(visited?.style.stroke).toBe("var(--flow-visited-stroke)");
+  expect(visited?.getAttribute("stroke-width")).toBe("1.5");
+
+  const taken = [...svg.querySelectorAll('polyline[data-taken="true"]')];
+  const rest = [...svg.querySelectorAll('polyline[data-taken="false"]')];
+  expect(taken.length).toBeGreaterThan(0);
+  expect(rest.length).toBeGreaterThan(0);
+  for (const e of taken) {
+    expect((e as SVGElement).style.stroke).toBe("var(--flow-visited-stroke)");
+    expect(e.getAttribute("stroke-width")).toBe("2.2");
+    expect(e.getAttribute("stroke-dasharray")).toBeNull();
+  }
+  for (const e of rest) {
+    expect((e as SVGElement).style.stroke).toBe("var(--flow-idle-stroke)");
+    expect(e.getAttribute("stroke-width")).toBe("1.5");
+    expect(e.getAttribute("stroke-dasharray")).toBe("4 3");
+  }
+  expect(screen.getByTestId("task-flow-legend")).toHaveTextContent(
+    "点線の線はまだ通っていない道",
+  );
+});

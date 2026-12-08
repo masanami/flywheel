@@ -150,3 +150,12 @@ it("#1752: 不明の札は塗りと破線の枠で、無色（順番待ち）と
   expect(rule).toContain("var(--st-unknown-bg)");
   expect(rule).toMatch(/border-style:\s*dashed/);
 });
+
+// #1760: フローの図の今いるステップは人の番の橙（試作 v8.css の .v5-flow .n.now）。明るい配色と暗い配色の両方で状態色を指す。
+it("#1760: フローの図の今いるステップの枠・地・文字は、人の番の状態色（--st-human・--st-human-bg）を指す", () => {
+  for (const scope of [css.slice(0, DARK_AT), css.slice(DARK_AT)]) {
+    expect(scope).toMatch(/--flow-current-stroke:\s*var\(--st-human\);/);
+    expect(scope).toMatch(/--flow-current-fill:\s*var\(--st-human-bg\);/);
+    expect(scope).toMatch(/--flow-current-text:\s*var\(--st-human\);/);
+  }
+});

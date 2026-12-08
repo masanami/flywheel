@@ -50,17 +50,19 @@
   --st-confirm: #2563a0;
   --st-confirm-bg: #e5eef8;
 
-  /* タスクのフローの図（detail/TaskFlow.tsx）: いま・失敗・通った・まだのステップの箱（-fill）と枠・線（-stroke）、文字。 */
-  --flow-current-fill: #dbeafe;
-  --flow-current-stroke: #1d4ed8;
+  /* タスクのフローの図（detail/TaskFlow.tsx）: いま・失敗・通った・まだのステップの箱（-fill）と枠・線（-stroke）、文字。
+   * 試作（docs/features/screen-cleanup/prototype/v8.css の .v5-flow）に合わせ、いまは人の番の橙、通った道は濃い灰、まだは淡い灰（線は点線）。 */
+  --flow-current-fill: var(--st-human-bg);
+  --flow-current-stroke: var(--st-human);
+  --flow-current-text: var(--st-human);
   --flow-failed-fill: #fee2e2;
   --flow-failed-stroke: #b91c1c;
-  --flow-visited-fill: #f1f5f9;
-  --flow-visited-stroke: #475569;
+  --flow-visited-fill: #e9e9ef;
+  --flow-visited-stroke: #3f3f4a;
   --flow-idle-fill: #ffffff;
-  --flow-idle-stroke: #cbd5e1;
-  --flow-text: #0f172a;
-  --flow-idle-text: #64748b;
+  --flow-idle-stroke: #c4c4cc;
+  --flow-text: #3f3f4a;
+  --flow-idle-text: var(--board-muted-fg);
 
   /* 左の列（screens/shell/shell.css）。試作でも配色によらず常に暗いので、暗い配色の側には値を置かない。 */
   --rail-bg: #1c1c1f;
@@ -151,16 +153,17 @@
     --st-confirm: #4f8fc0;
     --st-confirm-bg: #1c2b3a;
 
-    --flow-current-fill: #1e2b4d;
-    --flow-current-stroke: #8ab4f8;
+    --flow-current-fill: var(--st-human-bg);
+    --flow-current-stroke: var(--st-human);
+    --flow-current-text: var(--st-human);
     --flow-failed-fill: #4a2323;
     --flow-failed-stroke: #f2b8b5;
-    --flow-visited-fill: #2c2d33;
-    --flow-visited-stroke: #9a9aa2;
+    --flow-visited-fill: #3a3b42;
+    --flow-visited-stroke: #c8c8d0;
     --flow-idle-fill: #1e1f24;
-    --flow-idle-stroke: #4a4b53;
+    --flow-idle-stroke: #5c5d66;
     --flow-text: #e7e7ea;
-    --flow-idle-text: #9a9aa2;
+    --flow-idle-text: var(--board-muted-fg);
   }
 }
 
