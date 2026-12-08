@@ -1,23 +1,7 @@
 /* 設定の画面の見た目。表と見出しと注記、費用の上限と自動サイクルの編集欄。 */
-.settings-screen .settings-lead {
-  color: var(--board-muted-fg);
-}
-.settings-screen .settings-guide {
-  margin: 8px 0 16px;
-  padding: 8px 12px;
-  background: var(--board-column-bg);
-  border-left: 3px solid var(--board-link);
-}
-.settings-screen .settings-guide small {
-  display: block;
-  color: var(--board-muted-fg);
-}
+/* 画面の頭（.screen-lead・.screen-guide）と補足の文（.hint）は styles.css。 */
 .settings-screen .settings-sec {
   margin: 16px 0;
-}
-.settings-screen .settings-hint {
-  color: var(--board-muted-fg);
-  font-size: var(--text-sm);
 }
 .settings-screen .settings-kv {
   border-collapse: collapse;

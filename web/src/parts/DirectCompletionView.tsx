@@ -33,13 +33,15 @@ export function ArtifactList({ artifacts }: { artifacts: string[] }) {
 export function DirectCompletionView({
   completion,
   showNote = false,
+  heading: Heading = "h4",
 }: {
   completion: DirectCompletion;
   showNote?: boolean;
+  heading?: "h3" | "h4";
 }) {
   return (
     <div data-testid="direct-completion">
-      <h4>{DIRECT_COMPLETION_HEADING}</h4>
+      <Heading>{DIRECT_COMPLETION_HEADING}</Heading>
       {showNote ? <p>{DIRECT_COMPLETION_NOTE}</p> : null}
       <ArtifactList artifacts={completion.artifacts} />
       {completion.note ? (

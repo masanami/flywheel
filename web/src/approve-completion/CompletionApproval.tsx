@@ -88,16 +88,19 @@ export function ApprovedNote({ result }: { result: ApprovedResult }) {
 }
 
 // 完了の検証が書いた本文。外から来た文を元に書くので、文字のまま出す（リンクや見出しとして描かない）。
-function BriefView({ brief }: { brief: CompletionBrief }) {
+function BriefView({
+  brief,
+  heading: Heading,
+}: { brief: CompletionBrief; heading: "h3" | "h4" }) {
   return (
     <section aria-label="完了確認の本文" data-testid="completion-brief">
-      <h4>何を変えたか</h4>
+      <Heading>何を変えたか</Heading>
       <p className="card-detail-multiline">{brief.changes}</p>
-      <h4>何をどう確かめたか</h4>
+      <Heading>何をどう確かめたか</Heading>
       <p className="card-detail-multiline">{brief.verification}</p>
       {brief.remaining !== null && (
         <>
-          <h4>残した点・確かめられなかった点</h4>
+          <Heading>残した点・確かめられなかった点</Heading>
           <p className="card-detail-multiline">{brief.remaining}</p>
         </>
       )}
@@ -112,6 +115,7 @@ export function CompletionApproval({
   show: given,
   onReload,
   onResult,
+  heading: Heading = "h4",
 }: {
   live: LiveState;
   agentName: string;
@@ -121,6 +125,8 @@ export function CompletionApproval({
   onReload?: () => void;
   // 承認か差し戻しが通ったとき。結果は、部品が外れても残る親が持つ。
   onResult: (result: ApprovedResult) => void;
+  // 見出しの段。あなた待ちの行は画面の見出し（h2）の直下に並ぶので h3、課題の詳細の節の中では h4。
+  heading?: "h3" | "h4";
 }) {
   const { result, reload } = useScreenData<Loaded>(
     live,
@@ -135,6 +141,7 @@ export function CompletionApproval({
     [id],
   );
   const [gone, setGone] = useState(false);
+  const SubHeading = Heading === "h3" ? "h4" : "h5";
 
   if (gone) return <p>{NOT_AWAITING_COMPLETION_TEXT}</p>;
   if (result.state === "loading") return <Loading />;
@@ -159,13 +166,13 @@ export function CompletionApproval({
       {headline !== "" && <p data-testid="completion-headline">{headline}</p>}
       {approval.pairs.length > 0 && (
         <section aria-label="期待する結果" data-testid="completion-expected">
-          <h4>期待する結果</h4>
+          <Heading>期待する結果</Heading>
           <PairsView pairs={approval.pairs} />
         </section>
       )}
       {verified.length > 0 && (
         <section aria-label="完了の検証" data-testid="completion-verification">
-          <h4>完了の検証</h4>
+          <Heading>完了の検証</Heading>
           <ul>
             {verified.map((t) => (
               <li key={t.id} data-task={t.id}>
@@ -180,6 +187,7 @@ export function CompletionApproval({
       {approval.direct_completion && (
         <DirectCompletionView
           completion={approval.direct_completion}
+          heading={Heading}
           showNote
         />
       )}
@@ -199,12 +207,13 @@ export function CompletionApproval({
         fixes={approval.conflict_fixes}
         titleOfTask={(tid) => approval.tasks.find((t) => t.id === tid)?.title}
         showAt={false}
+        heading={Heading}
       />
       {brief ? (
         <>
-          <BriefView brief={brief} />
+          <BriefView brief={brief} heading={Heading} />
           <section aria-label="推奨" data-testid="completion-recommendation">
-            <h4>推奨</h4>
+            <Heading>推奨</Heading>
             <p>
               <b>
                 {brief.recommendation === "approve"
@@ -221,13 +230,13 @@ export function CompletionApproval({
         <>
           {ruleBody}
           <section aria-label="推奨" data-testid="completion-recommendation">
-            <h4>推奨</h4>
+            <Heading>推奨</Heading>
             <p>{recommendationOf(show.tasks)}</p>
           </section>
         </>
       )}
       <section aria-label="承認の対象" data-testid="completion-targets">
-        <h4>承認の対象</h4>
+        <Heading>承認の対象</Heading>
         {approval.releases.length === 0 ? (
           <p data-testid="completion-no-merge">{NO_MERGE_TEXT}</p>
         ) : (
@@ -277,7 +286,7 @@ export function CompletionApproval({
         )}
         {approval.other_pending_operations.length > 0 && (
           <>
-            <h5>同時には承認されない不可逆操作</h5>
+            <SubHeading>同時には承認されない不可逆操作</SubHeading>
             <ul data-testid="completion-other-operations">
               {approval.other_pending_operations.map((o) => (
                 <li key={o.id}>
@@ -290,7 +299,7 @@ export function CompletionApproval({
       </section>
       {approval.conditions_after_release.length > 0 && (
         <div data-testid="approval-conditions-after-release">
-          <h4>{approval.conditions_after_release_heading}</h4>
+          <Heading>{approval.conditions_after_release_heading}</Heading>
           <ul>
             {approval.conditions_after_release.map((c) => (
               <li key={c}>{c}</li>

@@ -75,7 +75,7 @@ function Entry({ entry: e }: { entry: ChatTranscriptEntry }) {
   const kind = CHAT_TRANSCRIPT_KIND_TEXTS[e.kind] ?? e.kind;
   return (
     <li data-testid="transcript-entry" data-kind={e.kind}>
-      <div className="now-hint">
+      <div className="hint">
         <b>{e.tool !== null ? `${kind}: ${e.tool}` : kind}</b>{" "}
         {e.at !== null ? <When at={e.at} /> : null}
       </div>
@@ -85,7 +85,7 @@ function Entry({ entry: e }: { entry: ChatTranscriptEntry }) {
         <pre className="transcript-text">{e.text}</pre>
       )}
       {e.truncated ? (
-        <p className="now-hint">{CHAT_TRANSCRIPT_TRUNCATED_TEXT}</p>
+        <p className="hint">{CHAT_TRANSCRIPT_TRUNCATED_TEXT}</p>
       ) : null}
     </li>
   );

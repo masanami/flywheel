@@ -187,7 +187,7 @@ function TaskView({
       data-testid="task-detail"
       aria-labelledby="task-title"
     >
-      <p className="task-crumb" data-testid="task-crumb">
+      <p className="hint task-crumb" data-testid="task-crumb">
         <a
           href={hrefOf({
             kind: "agent",

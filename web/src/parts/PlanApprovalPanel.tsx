@@ -48,6 +48,7 @@ export function PlanApprovalPanel({
   onApproved,
   onRejected,
   onPassed,
+  heading = "h4",
 }: {
   live: LiveState;
   agentName: string;
@@ -63,6 +64,8 @@ export function PlanApprovalPanel({
   ) => void;
   onRejected?: (title: string, cycle: string) => void;
   onPassed?: (title: string) => void;
+  // 見出しの段。あなた待ちの行は画面の見出し（h2）の直下に並ぶので h3、課題の詳細の節の中では h4。
+  heading?: "h3" | "h4";
 }) {
   const { result, reload } = useScreenData(
     live,
@@ -90,6 +93,7 @@ export function PlanApprovalPanel({
   return (
     <PanelBody
       summary={summary}
+      heading={heading}
       agentName={agentName}
       id={id}
       proposal={proposal}
@@ -109,6 +113,7 @@ export function PlanApprovalPanel({
 
 function PanelBody({
   summary,
+  heading: Heading,
   agentName,
   id,
   proposal,
@@ -121,6 +126,7 @@ function PanelBody({
   onApproved,
 }: {
   summary: ApprovalSummary;
+  heading: "h3" | "h4";
   agentName: string;
   id: string;
   proposal: boolean;
@@ -161,9 +167,9 @@ function PanelBody({
     <div className="plan-panel" data-testid="plan-panel">
       {brief !== null ? (
         <section aria-label="承認の本文" data-testid="plan-panel-brief">
-          <h4>何を・どこまで</h4>
+          <Heading>何を・どこまで</Heading>
           <p className="plan-brief-text">{brief.what}</p>
-          <h4>なぜいま</h4>
+          <Heading>なぜいま</Heading>
           <p className="plan-brief-text">{brief.why}</p>
         </section>
       ) : body !== null ? (
@@ -199,24 +205,24 @@ function PanelBody({
       ) : null}
       {plan && plan.tasks.length > 0 ? (
         <section aria-label="計画のタスク" data-testid="plan-panel-tasks">
-          <h4>計画のタスク（{plan.tasks.length}）</h4>
+          <Heading>計画のタスク（{plan.tasks.length}）</Heading>
           {/* 承認の前はタスクの ID が無いので、箱は押せない */}
           <TaskTree tasks={plan.tasks} />
         </section>
       ) : null}
-      {plan ? <PlanTaskFlows tasks={plan.tasks} heading="h4" /> : null}
+      {plan ? <PlanTaskFlows tasks={plan.tasks} heading={Heading} /> : null}
       {summary.spec_draft_answers.length > 0 ? (
         <section
           aria-label="下書きづくりで答えた問い"
           data-testid="plan-panel-spec-answers"
         >
-          <h4>下書きづくりで答えた問い</h4>
+          <Heading>下書きづくりで答えた問い</Heading>
           <SpecAnswerList answers={summary.spec_draft_answers} showBy />
         </section>
       ) : null}
       {plan && plan.topics.length > 0 ? (
         <section aria-label="決めてほしいこと" data-testid="plan-panel-topics">
-          <h4>決めてほしいこと</h4>
+          <Heading>決めてほしいこと</Heading>
           {plan.topics.map((t, i) => (
             <PlanTopicView key={`${i}:${t.title}`} topic={t} />
           ))}

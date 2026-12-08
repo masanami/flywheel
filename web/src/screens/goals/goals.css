@@ -1,34 +1,16 @@
 /* 目標と優先度の画面の見た目。表示だけの画面なので、見出しと注記と本文だけを持つ。 */
-.goals-screen .goals-lead {
-  color: var(--board-muted-fg);
-}
-.goals-screen .goals-guide {
-  margin: 8px 0 16px;
-  padding: 8px 12px;
-  background: var(--board-column-bg);
-  border-left: 3px solid var(--board-link);
-}
-.goals-screen .goals-guide small {
-  display: block;
-  color: var(--board-muted-fg);
-}
+/* 画面の頭（.screen-lead・.screen-guide）と補足の文（.hint）は styles.css。 */
 .goals-screen .goals-sec {
   margin: 16px 0;
 }
 .goals-screen .goals-edit {
   margin-left: 8px;
 }
-.goals-screen .goals-hint {
-  color: var(--board-muted-fg);
-  font-size: var(--text-sm);
-}
 .goals-screen .goals-list {
   padding-left: 20px;
 }
 .goals-screen .goals-due {
-  margin-left: 12px;
-  color: var(--board-muted-fg);
-  font-size: var(--text-sm);
+  margin-left: var(--space-3);
 }
 .goals-screen .goals-sec-head {
   display: flex;

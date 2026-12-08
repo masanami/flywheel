@@ -26,10 +26,8 @@
   flex: 1 1 200px;
   min-width: 0;
 }
-.waiting-screen .waiting-hint,
+/* 補足の文・待った時間の色と大きさは .hint（styles.css）。 */
 .waiting-screen .waiting-time {
-  color: var(--board-muted-fg);
-  font-size: var(--text-sm);
   margin: 0 0 4px;
 }
 .waiting-screen .waiting-questions li {
