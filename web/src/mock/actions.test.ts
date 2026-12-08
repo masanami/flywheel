@@ -37,6 +37,24 @@ describe("サイクルを止める（偽）", () => {
     expect(await stopOf("plan")).toBe(true);
     expect(await stopOf("exec")).toBe(false);
   });
+
+  it("振り返りの側を指定して止めると、対象を絞り込んでいても、ほかの側は止まらない", async () => {
+    await api.setCycleScope("alpha", ["C-18"], false);
+    expect(await api.cycleStop("alpha", "retro")).toMatchObject({
+      requested: true,
+    });
+    expect(
+      (await api.cycle("alpha")).sides.map((s) => [
+        s.side,
+        s.state,
+        s.running?.stop_requested,
+      ]),
+    ).toEqual([
+      ["plan", "running", false],
+      ["exec", "running", false],
+      ["retro", "running", true],
+    ]);
+  });
 });
 
 describe("目標を足す・直す・取り下げる（偽）", () => {

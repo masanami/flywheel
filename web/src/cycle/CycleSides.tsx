@@ -8,7 +8,7 @@ import { CYCLE_SIDE_LABELS, cycleEndReasonText } from "./cycleText.ts";
 const isSideCode = (s: string): s is CycleSideCode =>
   Object.hasOwn(CYCLE_SIDE_LABELS, s);
 
-// サイクルの側ごとの行（計画の側・実行の側）。状態・使った額・最後に終わった理由と、走っている側だけに止めるボタン。
+// サイクルの側ごとの行（計画の側・実行の側・振り返りの側。並びと有無は API の sides のまま）。状態・使った額・最後に終わった理由と、走っている側だけに止めるボタン。
 // 使った額は、走っていればいまのサイクルの額、走っていなければ最後に終わったサイクルの額。値は API のものを写す。
 export function CycleSides({
   workspace,
@@ -80,8 +80,8 @@ export function CycleSides({
   );
 }
 
-// 両側で共有する費用の上限。走っている側があれば、開いている両側の使った額の合計（予約があれば予約も）と上限、
-// 無ければ上限だけを出す。上限か利用上限に当たった印があれば、両側とも新しく始めない旨を出す。
+// すべての側で共有する費用の上限。走っている側があれば、開いている側の使った額の合計（予約があれば予約も）と上限、
+// 無ければ上限だけを出す。合計は API の値。上限か利用上限に当たった印があれば、どの側も新しく始めない旨を出す。
 export function CycleSharedBudgetLine({
   budget,
   anyRunning,
@@ -97,13 +97,13 @@ export function CycleSharedBudgetLine({
     <>
       <dl className="cycle-facts">
         <div>
-          <dt>費用の上限（両側で共有）</dt>
+          <dt>費用の上限（すべての側で共有）</dt>
           <dd data-testid="cycle-shared-budget">{value}</dd>
         </div>
       </dl>
       {budget.halted_by ? (
         <p className="cycle-notice" data-testid="cycle-halted">
-          {`${label(CYCLE_END_REASON_LABELS, budget.halted_by)}ため、計画の側も実行の側も新しい実行を始めません。`}
+          {`${label(CYCLE_END_REASON_LABELS, budget.halted_by)}ため、どの側も新しい実行を始めません。`}
         </p>
       ) : null}
     </>

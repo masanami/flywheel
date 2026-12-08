@@ -254,6 +254,7 @@ function withSides(
     sides: [
       { ...idle, last_spent_usd: 0, side: "plan" },
       { ...c, last_spent_usd: 0, side: "exec" },
+      { ...idle, last_spent_usd: 0, side: "retro" },
     ],
   };
 }
