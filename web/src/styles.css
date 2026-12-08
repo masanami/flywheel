@@ -911,11 +911,6 @@ a.task-box:hover {
   margin-bottom: 0.5rem;
 }
 
-/* 知らせ（最近起きたこと・対話の欄）。幅の狭い画面でも語が枠からはみ出さない。 */
-.notice-item {
-  overflow-wrap: anywhere;
-  list-style: none;
-}
 .now-ingest-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1128,10 +1123,6 @@ p.now-hint {
 .now-list > :last-child {
   border-bottom: none;
 }
-.now-list > .notice-item {
-  padding: 5px 0;
-  border-bottom: 1px solid var(--board-border);
-}
 .hold-options {
   list-style: none;
   padding: 0;
@@ -1167,15 +1158,11 @@ p.now-hint {
   display: block;
   margin-bottom: 6px;
 }
-.chat-log .notice-item,
 .chat-session {
   background: var(--board-bg);
   border: 1px solid var(--board-card-border);
   border-radius: var(--radius-xl);
   padding: var(--space-2) var(--space-2-5);
-}
-.chat-log .notice-item .notice-badge {
-  color: var(--board-muted-fg);
 }
 .chat-actions,
 .chat-prompt-actions,

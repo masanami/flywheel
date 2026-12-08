@@ -207,6 +207,43 @@
   flex: 0 0 auto;
   white-space: nowrap;
 }
+/* effort はモデルと同じ行に小さく（オーナーの決定 2026-12-08）。語も選択も一段小さい文字。 */
+.chat-runtime-line .chat-runtime-effort {
+  gap: var(--space-0-5);
+  font-size: var(--text-xs);
+}
+.chat-runtime-line .chat-runtime-effort select {
+  font-size: var(--text-xs);
+}
+/* 使用量の詳しい表は、押したときだけ欄の上に重ねて出す（試作 v8 の .v4-ctx details > div）。欄の高さを押し広げない。 */
+.chat-runtime {
+  position: relative;
+}
+.chat-runtime-usage {
+  position: absolute;
+  right: var(--space-2-5);
+  bottom: calc(100% - var(--space-1));
+  z-index: 5;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-2-5));
+  padding: var(--space-1-5) var(--space-2-5);
+  border: 1px solid var(--board-border);
+  border-radius: var(--radius-md);
+  background: var(--board-card-bg);
+  color: var(--board-fg);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 12%);
+}
+/* 送るボタンは試作 v8 の淡い枠（主のボタンの橙の塗りから外す）。押せないときは共通の形どおり薄くなるだけ。 */
+.chat-actions button[type="submit"].chat-send {
+  background: var(--board-card-bg);
+  border-color: var(--board-border);
+  color: var(--board-fg);
+  font-weight: 400;
+}
+.chat-actions button[type="submit"].chat-send:not(:disabled):hover {
+  border-color: var(--board-muted-fg);
+  filter: none;
+}
 .chat-runtime-line .chat-runtime-usage-toggle {
   flex: 0 0 auto;
   margin-left: auto;
@@ -276,42 +313,66 @@
     padding: 12px;
   }
 }
-/* 画面の隅に出す知らせ（トースト）。 */
+/* 画面の右下に出す知らせ（トースト）。試作 v8 の .st-toast: 本文の列の右下（対話の欄の手前）・角 8px・淡い枠と影・13px。
+ * 本文の列（.shell-column）の中に置くので、対話の欄の幅が変わっても欄に重ならない。 */
+.shell-column {
+  position: relative;
+}
 .toasts {
-  position: fixed;
-  right: 1rem;
-  bottom: 1rem;
-  z-index: 50;
+  position: absolute;
+  right: var(--space-5);
+  bottom: var(--space-5);
+  z-index: 40;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
-  max-width: min(24rem, calc(100vw - 2rem));
+  max-width: min(340px, calc(100% - 2 * var(--space-5)));
 }
 .toast {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.5rem;
-  padding: 0.6rem 0.8rem;
-  border: 1px solid currentColor;
-  border-radius: 0.4rem;
+  position: relative;
+  padding: var(--space-2-5) 30px var(--space-2-5) var(--space-3);
+  border: 1px solid var(--board-border);
+  border-radius: var(--radius-lg);
   background: var(--board-card-bg);
   color: var(--board-fg);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
+  font-size: var(--text-md);
   overflow-wrap: anywhere;
 }
+/* 閉じるまで残す知らせ（異常で終わったサイクル）は、誤りの色の枠で見分ける。 */
 .toast[data-sticky="true"] {
-  border-width: 2px;
+  border-color: var(--board-error-fg);
 }
-.toast-text {
-  flex: 1;
+.toast-text .hint {
+  margin-top: var(--space-1);
+}
+.toast .notice-badge {
+  vertical-align: baseline;
 }
 .toast-close {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1-5);
+  padding: 0 var(--space-1);
   border: 0;
   background: none;
-  color: inherit;
-  font: inherit;
+  color: var(--board-muted-fg);
+  font-size: var(--text-base);
+  line-height: 1.4;
   cursor: pointer;
+}
+.toast-close:not(:disabled):hover {
+  color: var(--board-fg);
+}
+/* 狭い画面では本文の列が縦に伸びるので、画面の右下に固定する。 */
+@media (max-width: 60rem) {
+  .toasts {
+    position: fixed;
+    right: var(--space-4);
+    bottom: var(--space-4);
+    max-width: min(340px, calc(100vw - 2 * var(--space-4)));
+  }
 }

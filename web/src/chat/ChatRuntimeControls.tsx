@@ -84,6 +84,37 @@ export function ChatRuntimeControls({
   const [now, setNow] = useState(Date.now);
   const [usageOpen, setUsageOpen] = useState(false);
   const usageId = useId();
+  const usageBox = useRef<HTMLDivElement>(null);
+  const usageButton = useRef<HTMLButtonElement>(null);
+  // 欄の上に重ねて出すので、Escape・外側のクリックでも閉じる（☰ のメニューと同じ）。
+  useEffect(() => {
+    if (!usageOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing) return;
+      const active = document.activeElement;
+      const inside =
+        active !== null &&
+        (usageBox.current?.contains(active) || usageButton.current === active);
+      setUsageOpen(false);
+      if (inside) usageButton.current?.focus();
+    };
+    const onPointer = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (
+        target &&
+        (usageBox.current?.contains(target) ||
+          usageButton.current?.contains(target))
+      )
+        return;
+      setUsageOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onPointer);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onPointer);
+    };
+  }, [usageOpen]);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(timer);
@@ -136,7 +167,7 @@ export function ChatRuntimeControls({
               ))}
           </select>
         </label>
-        <label>
+        <label className="chat-runtime-effort">
           effort
           <select
             aria-label="対話 effort"
@@ -161,6 +192,7 @@ export function ChatRuntimeControls({
           残量 {context}
         </small>
         <button
+          ref={usageButton}
           type="button"
           className="chat-runtime-usage-toggle"
           aria-expanded={usageOpen}
@@ -171,7 +203,7 @@ export function ChatRuntimeControls({
         </button>
       </div>
       {usageOpen ? (
-        <div id={usageId} className="chat-runtime-usage">
+        <div ref={usageBox} id={usageId} className="chat-runtime-usage">
           <small>選択は次の発言に適用。</small>
           <small>直近の実行モデル: {usage?.model ?? "不明"}</small>
           <small>実効 effort: {usage?.effort || "不明"}</small>
@@ -181,6 +213,7 @@ export function ChatRuntimeControls({
             </small>
             <button
               type="button"
+              className="small-button"
               disabled={loading}
               onClick={() => void refresh()}
             >
