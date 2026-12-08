@@ -304,7 +304,7 @@ func (s *Store) cancelReflectRunOnLimit(ctx context.Context, opts ReleaseExecOpt
 // 取り消せなければ（コマンドの失敗・終わらない状態・契約のコマンドを呼べない）errReopenBlockedByRun。
 func (s *Store) cancelOpenReflectRunBeforeReopen(ctx context.Context, run *releaseRun, cs ReopenContractSources) error {
 	if cs.Contract == nil || cs.Connectors == nil {
-		return errReopenBlockedByRun
+		return cs.missing()
 	}
 	opts := ReleaseExecOptions{Contract: cs.Contract, Agent: cs.Agent, Connectors: cs.Connectors}
 	out, why, err := s.releaseContractCommand(ctx, opts, run, "cancel", contractFill{}, false)

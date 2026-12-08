@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // ReopenForReleaseInput は ReopenChallengeForRelease の入力。
@@ -40,6 +41,17 @@ type ReopenContractSources struct {
 	Contract   ContractClient
 	Agent      *AgentDeclaration
 	Connectors *ConnectorsDeclaration
+	// LoadErr は、呼び出し元が宣言を読めなかったため口を渡せなかったときの誤り（ErrConfigNotFound・ErrConfigInvalid）。口が要るのに
+	// 無いとき、競合（errReopenBlockedByRun）ではなくこれを返す。口が要らなければ（終わっていない実行が無い）使わない。
+	LoadErr error
+}
+
+// missing は、口が要るのに無いときに返す誤り（宣言を読めなかったならその誤り、そうでなければ errReopenBlockedByRun）。
+func (cs ReopenContractSources) missing() error {
+	if cs.LoadErr != nil {
+		return cs.LoadErr
+	}
+	return errReopenBlockedByRun
 }
 
 // errReopenBlockedByRun は、課題の終わっていないタスクの契約の実行が running か読めない、または終わっていない反映の依頼を
@@ -52,7 +64,9 @@ var errReopenBlockedByRun = fmt.Errorf("%w: the challenge has an unfinished cont
 // 終わっていれば、status の読みが契約の実行を終わった記録にする。終わっていないタスクの実行が無ければ何も呼ばない。
 // 返す印は、読む前に記録にあったタスクの実行の「入れてよい」の状態（無ければ nil）。戻す書き込みが、読みから書き込みまでの間に
 // 別のプロセスの反映の段が「入れてよい」を返していないことを確かめるのに使う（taskRunUnchangedInTx）。
-func (s *Store) readTaskRunBeforeReopen(ctx context.Context, opID int64, cs ReopenContractSources) (*taskRunMark, error) {
+// stale は、読みの時点で止まっていた（releaseAttemptStale）終わっていない試行の ID。戻す書き込みが interrupted として閉じる
+// （closeStaleAttemptsInTx）。置き換え等で閉じて二度と実行されない反映の操作の試行が、課題を戻せないまま残り続けないようにする。
+func (s *Store) readTaskRunBeforeReopen(ctx context.Context, opID int64, cs ReopenContractSources) (mark *taskRunMark, stale []int64, err error) {
 	var run *releaseRun
 	var lastAttempt int64
 	if err := s.db.Read(ctx, func(tx *sql.Tx) error {
@@ -60,15 +74,10 @@ func (s *Store) readTaskRunBeforeReopen(ctx context.Context, opID int64, cs Reop
 		if err != nil {
 			return err
 		}
-		// 終わっていない試行（反映の段が「入れてよい」を返す途中かもしれない）があれば、読まずに戻さない。戻す書き込みも同じ条件で
-		// 止めるが、ここで止めないと、その試行が読みの後に閉じたとき、控えた最後の試行の ID が変わらず、見分けられない。
-		var open int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM operation_execution WHERE ended_at IS NULL AND operation_id IN (SELECT id FROM operation WHERE challenge_id = ? AND kind = ?)`,
-			row.ChallengeID, string(OperationKindRelease)).Scan(&open); err != nil {
+		// 止まっていない終わっていない試行（反映の段が「入れてよい」を返す途中かもしれない）があれば、読まずに戻さない。戻す書き込みも
+		// 同じ条件で止めるが、ここで止めないと、その試行が読みの後に閉じたとき、控えた最後の試行の ID が変わらず、見分けられない。
+		if stale, err = staleReleaseAttemptsOrBlock(ctx, tx, row.ChallengeID, s.currentTime()); err != nil {
 			return err
-		}
-		if open > 0 {
-			return errReopenBlockedByRun
 		}
 		if lastAttempt, err = lastReleaseAttemptID(ctx, tx, row.ChallengeID); err != nil {
 			return err
@@ -79,31 +88,64 @@ func (s *Store) readTaskRunBeforeReopen(ctx context.Context, opID int64, cs Reop
 		}
 		return err
 	}); err != nil {
-		return nil, classifyReadWriteErr(err)
+		return nil, nil, classifyReadWriteErr(err)
 	}
 	if run == nil {
-		return nil, nil
+		return nil, stale, nil
 	}
 	if run.row.Kind == contractRunKindReflect {
 		// 終わっていない反映の依頼は commands.cancel で取り消す（取り消せなければ戻さない）。
-		return nil, s.cancelOpenReflectRunBeforeReopen(ctx, run, cs)
+		return nil, stale, s.cancelOpenReflectRunBeforeReopen(ctx, run, cs)
 	}
 	if cs.Contract == nil || cs.Connectors == nil {
-		return nil, errReopenBlockedByRun
+		return nil, nil, cs.missing()
 	}
-	mark := &taskRunMark{id: run.row.ID, landRef: run.row.LandRef, landDelivered: run.row.LandDelivered, lastAttempt: lastAttempt}
+	mark = &taskRunMark{id: run.row.ID, landRef: run.row.LandRef, landDelivered: run.row.LandDelivered, lastAttempt: lastAttempt}
 	opts := ReleaseExecOptions{Contract: cs.Contract, Agent: cs.Agent, Connectors: cs.Connectors}
 	rep, why, err := s.releaseContractCommand(ctx, opts, run, "status", contractFill{}, false)
 	if errors.Is(err, errReleaseContractBusy) {
-		return nil, errReopenBlockedByRun
+		return nil, nil, errReopenBlockedByRun
 	}
+	if err != nil {
+		return nil, nil, err
+	}
+	if why != "" || rep.Result != RunResultSucceeded || rep.State == ContractStateRunning {
+		return nil, nil, errReopenBlockedByRun
+	}
+	return mark, stale, nil
+}
+
+// staleReleaseAttemptsOrBlock は、課題 cid の反映の操作（閉じた操作を含む）の終わっていない試行を at の時点で分ける。止まっていない
+// 試行が 1 件でもあれば errReopenBlockedByRun。無ければ、止まった（releaseAttemptStale）試行の ID を昇順に返す。
+func staleReleaseAttemptsOrBlock(ctx context.Context, tx *sql.Tx, cid int64, at time.Time) ([]int64, error) {
+	attempts, err := openReleaseAttempts(ctx, tx, cid)
 	if err != nil {
 		return nil, err
 	}
-	if why != "" || rep.Result != RunResultSucceeded || rep.State == ContractStateRunning {
-		return nil, errReopenBlockedByRun
+	var stale []int64
+	for _, a := range attempts {
+		if !releaseAttemptStale(a, at) {
+			return nil, errReopenBlockedByRun
+		}
+		stale = append(stale, a.ID)
 	}
-	return mark, nil
+	return stale, nil
+}
+
+// closeStaleAttemptsInTx は、戻す書き込みの中で、読みの時点で止まっていた試行（ids）を interrupted として閉じる。読みの後に別の経路が
+// 閉じていたら（その試行が「入れてよい」を返し終えたかもしれない）errReopenBlockedByRun（呼び出し元のトランザクションごと何も書かない）。
+func closeStaleAttemptsInTx(ctx context.Context, tx *sql.Tx, ids []int64, at time.Time) error {
+	for _, id := range ids {
+		err := closeOperationExecution(ctx, tx, id, closeOperationExecutionInput{EndedAt: at, Result: ExecutionResultInterrupted,
+			Detail: "closed as stopped before reopening the challenge"})
+		if errors.Is(err, errExecutionNotOpen) {
+			return errReopenBlockedByRun
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // taskRunMark は、完了から戻す前の読み（readTaskRunBeforeReopen）が commands.status を呼ぶ前に記録にあった、課題の終わっていない
@@ -214,8 +256,9 @@ func (s *Store) reopenChallengeForRelease(ctx context.Context, ch Channel, opIDT
 	}
 	// 戻す前に、終わっていないタスクの契約の実行を読む（running か読めなければ戻さない）。
 	var mark *taskRunMark
+	var stale []int64
 	if as.Eligible {
-		if mark, err = s.readTaskRunBeforeReopen(ctx, opID, cs); err != nil {
+		if mark, stale, err = s.readTaskRunBeforeReopen(ctx, opID, cs); err != nil {
 			return nil, err
 		}
 	}
@@ -244,6 +287,10 @@ func (s *Store) reopenChallengeForRelease(ctx context.Context, ch Channel, opIDT
 			if err := taskRunUnchangedInTx(ctx, tx, row.ChallengeID, mark); err != nil {
 				return err
 			}
+			// 読みの時点で止まっていた試行を閉じる（下の書き込みが終わっていない試行を数えて止めるので、その前に）。
+			if err := closeStaleAttemptsInTx(ctx, tx, stale, rec.at); err != nil {
+				return err
+			}
 		}
 		if !as.Eligible {
 			// 判定の時点で戻す対象でなかった。判定から書き込みまでの間に対象になっていても、core が確かめていない理由では戻さない。
@@ -254,8 +301,12 @@ func (s *Store) reopenChallengeForRelease(ctx context.Context, ch Channel, opIDT
 			res = &ReopenForReleaseResult{ChallengeID: formatChallengeID(row.ChallengeID), ClosedOperationID: formatOperationID(opID)}
 			return nil
 		}
+		var extra map[string]any
+		if len(stale) > 0 {
+			extra = map[string]any{"interrupted_attempt_ids": stale}
+		}
 		var err error
-		res, err = reopenForReleaseInTx(ctx, tx, rec, opID, reason, nil)
+		res, err = reopenForReleaseInTx(ctx, tx, rec, opID, reason, extra)
 		return err
 	})
 	if err != nil {
