@@ -218,7 +218,7 @@ func TestS3aFix_C_AResumeResponseThatWasAlreadyEndedIsReadByTheNextStage(t *test
 	}
 }
 
-// D: 完了から戻す書き込みは、課題に終わっていない実行の記録があるとき・反映の操作に終わっていない試行があるとき、何も書かず競合で終わる。
+// D: 完了から戻す書き込みは、課題に終わっていない実行の記録があるとき・反映の操作に止まっていない終わっていない試行があるとき、何も書かず競合で終わる。
 func TestS3aFix_D_ReopenWritesNothingWhileARunOrAnAttemptIsUnfinished(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -232,7 +232,8 @@ func TestS3aFix_D_ReopenWritesNothingWhileARunOrAnAttemptIsUnfinished(t *testing
 			})
 		}},
 		{"unfinished_attempt", func(f *relFixture, t *testing.T) {
-			coretest.InsertOperationExecution(t, f.s.workspace, f.opID, coretest.ExecutionAttempt{StartedAt: execTS(0), ApprovedHead: relHead})
+			// 止まっていない試行（止まった試行は戻す書き込みが閉じる。TestReopen_AStaleAttemptOfAClosedReleaseDoesNotBlockTheReopen）。
+			insertLiveAttemptForTest(t, f.s, f.opID, relHead)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
