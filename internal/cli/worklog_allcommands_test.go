@@ -256,6 +256,15 @@ var worklogCases = []worklogCase{
 		},
 	},
 	{
+		name: "priority", command: "priority",
+		setup: func(t *testing.T, ws string) []string {
+			return []string{"priority", createPlannedForCase(t, ws), "P3"}
+		},
+		want: func(string) []wantActivity {
+			return []wantActivity{{"challenge", "C-1", "priority", map[string]any{"priority": "P0"}, map[string]any{"priority": "P3", "version": 4.0}}}
+		},
+	},
+	{
 		name: "goal link", command: "goal link",
 		setup: func(t *testing.T, ws string) []string {
 			runJSON(t, ws, "goal", "add", "--statement", "目標", "--relayed", "--session", "s", "--quote", "q")

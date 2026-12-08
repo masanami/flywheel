@@ -21,6 +21,7 @@ const (
 	chatLinkAnswer   chatLinkAction = "answer"
 	chatLinkWithdraw chatLinkAction = "withdraw"
 	chatLinkBudget   chatLinkAction = "budget"
+	chatLinkPriority chatLinkAction = "priority"
 )
 
 // chatLinkActionOfTransition は本人確認つきの遷移の操作の種類から、紐づけの操作の種類を返す。
