@@ -73,6 +73,10 @@ func checkPlanCoverage(tasks []j2Task, deferred []j2RawDeferred, criteria *planA
 		if covered[d.ID] {
 			return fmt.Sprintf("deferred_criteria[%d].id is a duplicate criterion: a task already covers it", i)
 		}
+		// 一覧の中の重なりも、タスクの受け持ち（covers）の重なりと同じく断る。
+		if skipped[d.ID] {
+			return fmt.Sprintf("deferred_criteria[%d].id is a duplicate criterion", i)
+		}
 		if err := checkText(fmt.Sprintf("deferred_criteria[%d].reason", i), d.Reason, MaxDeferredReasonRunes); err != nil {
 			return validationReason(err)
 		}

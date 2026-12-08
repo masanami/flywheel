@@ -14,8 +14,12 @@ type Discrepancy struct {
 	NotificationOnly bool `json:"notification_only,omitempty"`
 	// OperationID は merged_unapproved の release の ID。上流の食い違いだけの要素では省く。
 	OperationID string `json:"operation_id,omitempty"`
+	// SourceKey は source_child_closed・source_child_missing の、タスクが対応する取り込み元の子の識別（external_key）。それ以外の要素では省く。
+	SourceKey string `json:"source_key,omitempty"`
 	// Stalled は待ち始めて 24 時間以上か（WaitStartedAt が null なら false）。
 	Stalled bool `json:"stalled"`
+	// TaskID は source_child_closed・source_child_missing の、起動しないタスクの ID。それ以外の要素では省く。
+	TaskID string `json:"task_id,omitempty"`
 	// WaitStartedAt は待ち始めた時刻。上流の食い違い（見つけた時刻の記録が無い）は null。merged_unapproved は対応する release の作成時刻。
 	WaitStartedAt *string `json:"wait_started_at"`
 }
@@ -77,7 +81,7 @@ func FromDiscrepancies(ds []core.Discrepancy, waiting map[string]core.WaitTime) 
 	out := make([]Discrepancy, 0, len(ds))
 	for _, d := range ds {
 		w := waiting[d.OperationID] // 上流の食い違いだけの要素（OperationID が空）は載っておらず、時刻なし
-		out = append(out, Discrepancy{ChallengeID: d.ChallengeID, Kinds: DiscrepancyKinds(d.Kinds), OperationID: d.OperationID, ChallengeIDs: d.ChallengeIDs, CycleOnly: d.CycleOnly(), NotificationOnly: d.NotificationOnly(), Stalled: w.Stalled, WaitStartedAt: ts(w.Since)})
+		out = append(out, Discrepancy{ChallengeID: d.ChallengeID, Kinds: DiscrepancyKinds(d.Kinds), OperationID: d.OperationID, ChallengeIDs: d.ChallengeIDs, CycleOnly: d.CycleOnly(), NotificationOnly: d.NotificationOnly(), SourceKey: d.SourceKey, Stalled: w.Stalled, TaskID: d.TaskID, WaitStartedAt: ts(w.Since)})
 	}
 	return out
 }

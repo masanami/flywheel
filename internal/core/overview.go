@@ -120,6 +120,11 @@ const (
 	DiscrepancyKindMergedUnapproved DiscrepancyKind = "merged_unapproved"
 	// DiscrepancyKindDependencyCycle は、ストアの依存の循環に含まれる課題（S2）。
 	DiscrepancyKindDependencyCycle DiscrepancyKind = "dependency_cycle"
+	// DiscrepancyKindSourceChildClosed は、未着手のタスクが対応する取り込み元の子が上流で閉じたこと（そのタスクは起動しない。#800）。
+	// 要素は TaskID・SourceKey を持つ。自動で取りやめにせず、取りやめるか続けるかはオーナーが決める。
+	DiscrepancyKindSourceChildClosed DiscrepancyKind = "source_child_closed"
+	// DiscrepancyKindSourceChildMissing は、タスクが対応する取り込み元の子が上流で無くなった（または子の記録が無い）こと（#800）。
+	DiscrepancyKindSourceChildMissing DiscrepancyKind = "source_child_missing"
 )
 
 // discrepancyKindValues は DiscrepancyKind の閉集合（仕様の列挙の順）。
@@ -132,6 +137,8 @@ var discrepancyKindValues = []DiscrepancyKind{
 	DiscrepancyKindUpstreamContentChanged,
 	DiscrepancyKindMergedUnapproved,
 	DiscrepancyKindDependencyCycle,
+	DiscrepancyKindSourceChildClosed,
+	DiscrepancyKindSourceChildMissing,
 }
 
 // DiscrepancyKindValues は DiscrepancyKind の閉集合の写しを返す（CLI のテストが
@@ -149,6 +156,10 @@ type Discrepancy struct {
 	OperationID string
 	// ChallengeIDs は dependency_cycle の輪の課題の ID（昇順）。それ以外の要素では空。
 	ChallengeIDs []string
+	// TaskID は source_child_closed・source_child_missing の、起動しないタスクの ID（"T-<n>"）。それ以外の要素では空。
+	TaskID string
+	// SourceKey は TaskID のタスクが対応する取り込み元の子の識別（external_key）。それ以外の要素では空。
+	SourceKey string
 	// readBaselineUnknown は、更新日時だけの変化（upstream_updated）を出した要素のうち、既読の題名・本文の指紋が
 	// 無く（移行前からの対応）、題名・本文が変わったかを判別できないもの。NotificationOnly を偽にする（判断待ちに残す）。
 	readBaselineUnknown bool
@@ -302,7 +313,75 @@ func listDiscrepancies(ctx context.Context, tx *sql.Tx) ([]Discrepancy, error) {
 	if err != nil {
 		return nil, err
 	}
-	return addDependencyCycles(ctx, tx, result)
+	if result, err = addDependencyCycles(ctx, tx, result); err != nil {
+		return nil, err
+	}
+	return addSourceChildDiscrepancies(ctx, tx, result)
+}
+
+// addSourceChildDiscrepancies は、完了していない課題の起動できる状態（未着手・作業中）のタスクのうち、対応する取り込み元の子のために
+// 起動しないもの（委譲の段と同じ判定 taskUpstreamExclusion）を、タスクごとに 1 要素ずつ足す（#800）。種類は
+// source_child_closed・source_child_missing。同じ課題のほかの要素とは合わせない（要素ごとにタスクを持つ）。結果は課題 ID の昇順、
+// 同じ課題の中では既存の要素の後にタスク ID の昇順。
+func addSourceChildDiscrepancies(ctx context.Context, tx *sql.Tx, result []Discrepancy) ([]Discrepancy, error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT DISTINCT c.id, c.status FROM task t JOIN challenge c ON c.id = t.challenge_id
+		WHERE COALESCE(t.source_key, '') <> '' AND t.status IN (?, ?) AND t.taken_over_at IS NULL
+		ORDER BY c.id ASC`, string(TaskStatusPending), string(TaskStatusInProgress))
+	if err != nil {
+		return nil, err
+	}
+	var cids []int64
+	for rows.Next() {
+		var cid int64
+		var status string
+		if err := rows.Scan(&cid, &status); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		if !IsTerminal(Table, StatusVocabulary, Status(status)) {
+			cids = append(cids, cid)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
+	_ = rows.Close()
+	if len(cids) == 0 {
+		return result, nil
+	}
+	for _, cid := range cids {
+		tasks, err := listTasks(ctx, tx, cid)
+		if err != nil {
+			return nil, err
+		}
+		challengeID := formatChallengeID(cid)
+		for i := range tasks {
+			t := &tasks[i]
+			if t.SourceKey == "" || t.TakenOver || !isLaunchableTaskStatus(t.Status) {
+				continue
+			}
+			ns, err := taskUpstreamExclusion(ctx, tx, challengeID, cid, t)
+			if err != nil {
+				return nil, err
+			}
+			if ns == nil {
+				continue
+			}
+			kind := DiscrepancyKindSourceChildMissing
+			if ns.Reason == NotStartedUpstreamClosed {
+				kind = DiscrepancyKindSourceChildClosed
+			}
+			result = append(result, Discrepancy{ChallengeID: challengeID, Kinds: []DiscrepancyKind{kind}, TaskID: t.ID, SourceKey: t.SourceKey})
+		}
+	}
+	sort.SliceStable(result, func(i, j int) bool {
+		a, _ := parseChallengeID(result[i].ChallengeID)
+		b, _ := parseChallengeID(result[j].ChallengeID)
+		return a < b
+	})
+	return result, nil
 }
 
 // addDependencyCycles は循環に含まれる課題を食い違いに足す。課題に既に要素があれば、その先頭の要素の

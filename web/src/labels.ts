@@ -47,6 +47,8 @@ export const DISCREPANCY_KINDS = [
   "upstream_content_changed",
   "merged_unapproved",
   "dependency_cycle",
+  "source_child_closed",
+  "source_child_missing",
 ] as const;
 export type DiscrepancyKind = (typeof DISCREPANCY_KINDS)[number];
 
@@ -71,6 +73,10 @@ export const DISCREPANCY_LABELS: Record<DiscrepancyKind, string> = {
   upstream_content_changed: "取り込み元の題名・本文が変わりました",
   merged_unapproved: "承認される前に main へマージされました",
   dependency_cycle: "依存が循環しています",
+  source_child_closed:
+    "タスクに対応する取り込み元の子が上流で閉じられました（タスクは待たせています）",
+  source_child_missing:
+    "タスクに対応する取り込み元の子が上流で見つかりません（タスクは待たせています）",
 };
 
 type TaskProgress = (typeof TASK_PROGRESS_CODES)[number];

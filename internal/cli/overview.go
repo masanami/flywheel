@@ -176,6 +176,10 @@ func overviewText(ov *core.Overview) string {
 				be.ChallengeID, be.PlanVersion, strconv.FormatFloat(be.ImplRemainingUSD, 'f', -1, 64), strconv.FormatFloat(be.ReviewRemainingUSD, 'f', -1, 64))
 		}
 		for _, d := range discrepancies {
+			if d.TaskID != "" {
+				writeSourceChildDiscrepancy(&b, d)
+				continue
+			}
 			kinds := make([]string, 0, len(d.Kinds))
 			for _, k := range d.Kinds {
 				kinds = append(kinds, string(k))
@@ -258,6 +262,23 @@ func overviewText(ov *core.Overview) string {
 		fmt.Fprintf(&b, "  %s\t%s\t%s\t%s%s\n", op.ID, op.ChallengeID, op.Kind, op.Summary, lastAttemptWord(op))
 	}
 	return b.String()
+}
+
+// writeSourceChildDiscrepancy は、タスクが対応する取り込み元の子が上流で閉じた・無くなった行（#800）と、オーナーが対処に使う
+// 既存の操作の案内を書く。タスクは自動で取りやめにせず待たせているので、取りやめるか続けるかはオーナーが決める。
+func writeSourceChildDiscrepancy(b *strings.Builder, d core.Discrepancy) {
+	word := "上流で子が無くなった"
+	if len(d.Kinds) > 0 && d.Kinds[0] == core.DiscrepancyKindSourceChildClosed {
+		word = "上流で子が閉じた"
+	}
+	kinds := make([]string, 0, len(d.Kinds))
+	for _, k := range d.Kinds {
+		kinds = append(kinds, string(k))
+	}
+	fmt.Fprintf(b, "  %s\t食い違い\t%s\tタスク %s\t%s: %s\n", d.ChallengeID, strings.Join(kinds, ","), d.TaskID, word, escapeControl(d.SourceKey))
+	fmt.Fprintf(b, "    続けるなら: 上流で子を開き直してから flywheel ingest\n")
+	fmt.Fprintf(b, "    タスクを外すなら: 保留への回答で計画を作り直す（flywheel answer %s --answer <回答> --replan。保留が無ければ先に flywheel hold %s --question <問い>）\n", d.ChallengeID, d.ChallengeID)
+	fmt.Fprintf(b, "    課題ごとやめるなら: flywheel withdraw %s --reason <理由>\n", d.ChallengeID)
 }
 
 // approvalBlockedReasonText は、いま承認できない操作の理由の文（UI の文言と揃える）。

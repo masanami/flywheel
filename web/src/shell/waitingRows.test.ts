@@ -116,3 +116,30 @@ it("#1484: 更新日時だけが変わった取り込み元と、いま承認で
     }),
   ).toEqual([]);
 });
+
+it("#800: タスクに対応する取り込み元の子が上流で閉じた・無くなった課題は、取り込み元の確認の行に、その語で出る", () => {
+  const r = rows({
+    discrepancies: [
+      {
+        challenge_id: "C-8",
+        kinds: ["source_child_closed"],
+        task_id: "T-3",
+        source_key: "o/r#12",
+        wait_started_at: null,
+      },
+      {
+        challenge_id: "C-8",
+        kinds: ["source_child_missing"],
+        task_id: "T-4",
+        source_key: "o/r#13",
+        wait_started_at: null,
+      },
+    ],
+  });
+  expect(r.map((x) => [x.kind, x.href])).toEqual([
+    ["discrepancy", "#/a/alpha/challenges/C-8"],
+  ]);
+  expect(r[0]?.hint).toBe(
+    "タスクに対応する取り込み元の子が上流で閉じられました（タスクは待たせています）・タスクに対応する取り込み元の子が上流で見つかりません（タスクは待たせています）",
+  );
+});
