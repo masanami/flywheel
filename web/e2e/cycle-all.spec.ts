@@ -88,16 +88,19 @@ test("#1472: 対象の保存・開始・終了後の維持・解除（狭い画�
   await expect(page.getByTestId("cycle-scope-state")).toHaveText(
     "絞り込み中：2件",
   );
-  await expect(page.getByTestId("cycle-state")).toContainText("走っていない");
+  const execState = page
+    .getByTestId("cycle-side-exec")
+    .getByTestId("cycle-side-state");
+  await expect(execState).toContainText("走っていない");
   await page.getByRole("button", { name: "サイクルを回す" }).click();
-  await expect(page.getByTestId("cycle-state")).toContainText("実行中");
+  await expect(execState).toContainText("実行中");
   await expect(
     page.getByText(
-      "変更は次の回りから適用されます。既存の実行は取り消しません。",
+      "変更は次のラウンドから適用されます。既存の実行は取り消しません。",
     ),
   ).toBeVisible();
-  await page.getByRole("button", { name: "サイクルを止める" }).click();
-  await expect(page.getByTestId("cycle-state")).toContainText("走っていない");
+  await page.getByRole("button", { name: "実行の側を止める" }).click();
+  await expect(execState).toContainText("走っていない");
   await expect(page.getByTestId("cycle-scope-state")).toHaveText(
     "絞り込み中：2件",
   );
@@ -110,7 +113,10 @@ test("#1472: 対象の保存・開始・終了後の維持・解除（狭い画�
 
 test("#1472: 実行中の対象変更と範囲外依存の表示", async ({ page }) => {
   await page.goto("/#/a/alpha/other");
-  await expect(page.getByTestId("cycle-state")).toContainText("実行中");
+  const execState = page
+    .getByTestId("cycle-side-exec")
+    .getByTestId("cycle-side-state");
+  await expect(execState).toContainText("実行中");
   await page.getByText("対象を選択・変更・解除", { exact: true }).click();
   await page.getByRole("checkbox", { name: /C-18 旧テーブル/ }).check();
   await page.getByRole("checkbox", { name: /C-23 エラーページ/ }).check();
@@ -121,13 +127,15 @@ test("#1472: 実行中の対象変更と範囲外依存の表示", async ({ page
   await expect(
     page.getByText(/C-18 は範囲外の依存先 C-6 .*の完了・main マージ待ち/),
   ).toBeVisible();
-  await expect(page.getByText(/変更は次の回りから適用されます/)).toBeVisible();
+  await expect(
+    page.getByText(/変更は次のラウンドから適用されます/),
+  ).toBeVisible();
   await page.getByRole("checkbox", { name: /C-18 旧テーブル/ }).uncheck();
   await page.getByRole("button", { name: "絞り込みを保存" }).click();
   await expect(page.getByTestId("cycle-scope-state")).toHaveText(
     "絞り込み中：1件",
   );
   await expect(page.getByText(/C-18 は範囲外の依存先/)).toHaveCount(0);
-  await expect(page.getByTestId("cycle-state")).toContainText("実行中");
+  await expect(execState).toContainText("実行中");
   await noHorizontalScroll(page);
 });

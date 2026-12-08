@@ -687,12 +687,8 @@ describe("画面: 取り込み（#1184）", () => {
 });
 
 describe("サイクルを止める・終わった理由（#806）", () => {
-  const running = (stopRequested: boolean) => ({
-    costs: [],
-    last_ended_at: null,
-    last_result: null,
-    last_started_at: "2026-10-17T02:00:00Z",
-    running: {
+  const running = (stopRequested: boolean) => {
+    const run = {
       active_runs: 1,
       budget_usd: 20,
       max_parallel_runs: 3,
@@ -702,9 +698,34 @@ describe("サイクルを止める・終わった理由（#806）", () => {
       stop_requested: stopRequested,
       trigger: "ui",
       watching: [],
-    },
-    state: "running",
-  });
+    };
+    return {
+      costs: [],
+      last_ended_at: null,
+      last_result: null,
+      last_started_at: "2026-10-17T02:00:00Z",
+      running: run,
+      shared_budget: {
+        halted_by: null,
+        limit_usd: 300,
+        reserved_usd: 0,
+        spent_usd: 1,
+      },
+      sides: [
+        {
+          last_end_reason: null,
+          last_ended_at: null,
+          last_result: null,
+          last_spent_usd: 0,
+          last_started_at: "2026-10-17T02:00:00Z",
+          running: run,
+          side: "exec",
+          state: "running",
+        },
+      ],
+      state: "running",
+    };
+  };
 
   async function openRunning(extra: Record<string, unknown>) {
     window.location.hash = "#/a/alpha/other";
@@ -722,7 +743,7 @@ describe("サイクルを止める・終わった理由（#806）", () => {
       "止める指示を出しました。いまの段が終わると止まります",
     );
     expect(
-      screen.queryByRole("button", { name: "サイクルを止める" }),
+      screen.queryByRole("button", { name: "実行の側を止める" }),
     ).toBeNull();
   });
 
@@ -732,9 +753,11 @@ describe("サイクルを止める・終わった理由（#806）", () => {
       [`POST ${P}/cycle/stop`]: apiError(500, "internal_error", "失敗した"),
     });
     fireEvent.click(
-      await screen.findByRole("button", { name: "サイクルを止める" }),
+      await screen.findByRole("button", { name: "実行の側を止める" }),
     );
-    expect(await screen.findByRole("alert")).toHaveTextContent("失敗した");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "実行の側を止められませんでした: 失敗した",
+    );
   });
 
   it("AC-137: 終わった理由は、7 つの値それぞれに言葉がある", () => {

@@ -25,6 +25,18 @@ describe("サイクルを止める（偽）", () => {
     expect(await api.cycleStop("alpha")).toMatchObject({ requested: true });
     expect((await api.cycle("alpha")).running?.stop_requested).toBe(true);
   });
+
+  it("側を指定すると、その側だけに止める指示が出る（S4e-2）", async () => {
+    const stopOf = async (side: string) =>
+      (await api.cycle("alpha")).sides.find((s) => s.side === side)?.running
+        ?.stop_requested;
+    expect(await stopOf("plan")).toBe(false);
+    expect(await api.cycleStop("alpha", "plan")).toMatchObject({
+      requested: true,
+    });
+    expect(await stopOf("plan")).toBe(true);
+    expect(await stopOf("exec")).toBe(false);
+  });
 });
 
 describe("目標を足す・直す・取り下げる（偽）", () => {

@@ -1130,6 +1130,7 @@ export interface CycleSideState {
   last_end_reason: string | null;
   last_ended_at: string | null;
   last_result: string | null;
+  last_spent_usd: number;
   last_started_at: string | null;
   running: CycleRunning | null;
   side: string;

@@ -101,6 +101,12 @@ describe("画面のボタンの口", () => {
     ],
     ["サイクルを止める", () => api.cycleStop("w"), "/cycle/stop", undefined],
     [
+      "側を指定してサイクルを止める",
+      () => api.cycleStop("w", "plan"),
+      "/cycle/stop",
+      { side: "plan" },
+    ],
+    [
       "Issue クローズ再試行",
       () => api.closeIssue("w", "RQ-1"),
       "/close-issue/RQ-1",

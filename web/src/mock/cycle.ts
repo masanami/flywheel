@@ -1,18 +1,31 @@
-// サイクルの口の偽の応答。サイクルを止める指示（POST …/cycle/stop）と、サイクルの様子に足す値（running・costs）。
+// サイクルの口の偽の応答。サイクルを止める指示（POST …/cycle/stop）と、サイクルの様子に足す値（running・costs・sides・shared_budget）。
 // 開発時の mock モードとブラウザの試験だけが使う。
 
-import type { ApiClient } from "../api/client.ts";
-import type { CycleScreen } from "../api/types.gen.ts";
+import type { ApiClient, CycleSideCode } from "../api/client.ts";
+import type {
+  CycleRunning,
+  CycleScreen,
+  CycleSideState,
+} from "../api/types.gen.ts";
 import type { MockContext } from "./context.ts";
 
-// 止める指示を出したエージェント（ブラウザ内だけの偽の状態）。
-const stopRequested = new Set<string>();
+// 止める指示を出した「エージェント:側」（ブラウザ内だけの偽の状態。偽のストアごとに持つ）。
+const stops = new WeakMap<object, Set<string>>();
+const stopsOf = (ctx: MockContext): Set<string> => {
+  let s = stops.get(ctx.store);
+  if (!s) {
+    s = new Set();
+    stops.set(ctx.store, s);
+  }
+  return s;
+};
+const SIDES: CycleSideCode[] = ["plan", "exec"];
 
 const at = (minutesAgo: number) =>
   new Date(Date.now() - minutesAgo * 60_000).toISOString();
 
-/** サイクルの様子（CycleStatus の欄）に足す、走っているサイクルの中身と、対象のサイクルの費用の内訳。 */
-export function cycleScreenExtras(
+/** 実行の側の、走っているサイクルの中身と、対象のサイクルの費用の内訳（分ける前の形のまま）。 */
+function execExtras(
   ctx: MockContext,
   name: string,
 ): Pick<CycleScreen, "costs" | "running"> {
@@ -47,7 +60,7 @@ export function cycleScreenExtras(
             rounds: 4,
             spent_usd: 6.5,
             started_at: at(12),
-            stop_requested: stopRequested.has(name),
+            stop_requested: stopsOf(ctx).has(`${name}:exec`),
             trigger: "ui",
             watching: [
               {
@@ -76,11 +89,75 @@ export function cycleScreenExtras(
   };
 }
 
+/** alpha が走っている間だけ、計画の側も走っている形にする（両側の行と、両側の止めるボタンを見せるため）。 */
+function planRunning(ctx: MockContext, name: string): CycleRunning {
+  return {
+    active_runs: 0,
+    budget_usd: 20,
+    max_parallel_runs: 3,
+    rounds: 2,
+    spent_usd: 1.25,
+    started_at: at(3),
+    stop_requested: stopsOf(ctx).has(`${name}:plan`),
+    trigger: "ui",
+    watching: [],
+  };
+}
+
+function runningSides(ctx: MockContext, name: string): CycleSideCode[] {
+  if (ctx.wsOf(name).cycle.state !== "running") return [];
+  return name === "alpha" ? ["plan", "exec"] : ["exec"];
+}
+
+/** サイクルの様子（CycleStatus の欄）に足す値。トップの running は実行の側の値（本物と同じ）。 */
+export function cycleScreenExtras(
+  ctx: MockContext,
+  name: string,
+): Pick<CycleScreen, "costs" | "running" | "sides" | "shared_budget"> {
+  const { costs, running } = execExtras(ctx, name);
+  const live = runningSides(ctx, name);
+  const c = ctx.wsOf(name).cycle;
+  const sides: CycleSideState[] = SIDES.map((side) => {
+    const r =
+      side === "exec"
+        ? running
+        : live.includes(side)
+          ? planRunning(ctx, name)
+          : null;
+    const ended = side === "exec" && c.last_ended_at !== null;
+    return {
+      last_end_reason: ended ? (c.last_end_reason ?? "settled") : null,
+      last_ended_at: ended ? c.last_ended_at : null,
+      last_result: ended ? c.last_result : null,
+      last_spent_usd: ended ? 3.2 : 0,
+      last_started_at: side === "exec" ? c.last_started_at : null,
+      running: r,
+      side,
+      state: r ? "running" : "idle",
+    };
+  });
+  const spent = sides.reduce((a, s) => a + (s.running?.spent_usd ?? 0), 0);
+  return {
+    costs,
+    running,
+    sides,
+    shared_budget: {
+      halted_by: null,
+      limit_usd: 300,
+      reserved_usd: live.length > 0 ? 0.5 : 0,
+      spent_usd: spent,
+    },
+  };
+}
+
 export function cycleMock(ctx: MockContext): Pick<ApiClient, "cycleStop"> {
   return {
-    async cycleStop(name) {
+    async cycleStop(name, side) {
       await ctx.wait();
-      const running = ctx.wsOf(name).cycle.state === "running";
+      const targets = runningSides(ctx, name).filter(
+        (s) => side === undefined || s === side,
+      );
+      const running = targets.length > 0;
       if (running) {
         const w = ctx.wsOf(name);
         if (w.cycle.scope?.selected.length) {
@@ -88,7 +165,7 @@ export function cycleMock(ctx: MockContext): Pick<ApiClient, "cycleStop"> {
           w.cycle.last_end_reason = "stopped";
           w.cycle.last_ended_at = at(0);
           ctx.store.emit(name);
-        } else stopRequested.add(name);
+        } else for (const s of targets) stopsOf(ctx).add(`${name}:${s}`);
       }
       return { cycle_id: running ? "Y-1" : null, requested: running, running };
     },
