@@ -82,14 +82,15 @@ type OverviewCycle struct {
 	Running bool
 	// ActiveRuns・MaxParallelRuns は Running のときの、同時に走らせる数に数える実行の数と上限。
 	ActiveRuns, MaxParallelRuns int
-	// LastEndReason は個別の操作の周を除いた、終わった最後の周の終わった理由（無ければ nil）。
+	// LastEndReason は個別の操作の周と振り返りの側の周を除いた、終わった最後の周の終わった理由（無ければ nil）。
 	LastEndReason *CycleEndReason
 }
 
 // readOverviewCycle は読み取りのトランザクションの中でサイクルの状況を読む（書かない）。
 func (s *Store) readOverviewCycle(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration) (*OverviewCycle, error) {
 	out := &OverviewCycle{}
-	locks, err := loadCycleLocks(ctx, tx, allCycleLockNames)
+	// 区分の導出は実装の作業の動きを見るので、振り返りの側の周は数えない。
+	locks, err := loadCycleLocks(ctx, tx, []string{cycleLockName, cycleExecLockName, cyclePlanLockName})
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +104,7 @@ func (s *Store) readOverviewCycle(ctx context.Context, tx *sql.Tx, agent *AgentD
 			return nil, err
 		}
 	}
-	ended, err := scanOptionalCycle(tx.QueryRowContext(ctx, cycleSelectColumns+` WHERE ended_at IS NOT NULL AND `+notIndividualOpFilter+` ORDER BY id DESC LIMIT 1`))
+	ended, err := scanOptionalCycle(tx.QueryRowContext(ctx, cycleSelectColumns+` WHERE ended_at IS NOT NULL AND COALESCE(side, '') <> ? AND `+notIndividualOpFilter+` ORDER BY id DESC LIMIT 1`, string(CycleSideRetro)))
 	if err != nil {
 		return nil, err
 	}

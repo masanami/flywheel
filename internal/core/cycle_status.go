@@ -180,7 +180,7 @@ func (s *Store) ReadCycleStatus(ctx context.Context) (*CycleStatus, error) {
 		}
 
 		out.Sides = nil
-		for _, side := range []CycleSide{CycleSidePlan, CycleSideExec} {
+		for _, side := range []CycleSide{CycleSidePlan, CycleSideExec, CycleSideRetro} {
 			st := CycleSideStatus{Side: side}
 			if st.State, st.Running, err = running([]string{cycleLockNameFor(side)}); err != nil {
 				return err

@@ -20,8 +20,8 @@ func readStatusForTest(t *testing.T, s *Store) *CycleStatus {
 	if err != nil {
 		t.Fatalf("ReadCycleStatus: %v", err)
 	}
-	if len(cs.Sides) != 2 || cs.Sides[0].Side != CycleSidePlan || cs.Sides[1].Side != CycleSideExec {
-		t.Fatalf("sides = %+v, want plan and exec", cs.Sides)
+	if len(cs.Sides) != 3 || cs.Sides[0].Side != CycleSidePlan || cs.Sides[1].Side != CycleSideExec || cs.Sides[2].Side != CycleSideRetro {
+		t.Fatalf("sides = %+v, want plan, exec and retro", cs.Sides)
 	}
 	return cs
 }
@@ -72,7 +72,7 @@ func TestCycleStatusSides_BothRunning(t *testing.T) {
 	sideCycle(t, s, CycleSidePlan, "ui")
 	sideCycle(t, s, CycleSideExec, "continue")
 	cs := readStatusForTest(t, s)
-	for _, side := range cs.Sides {
+	for _, side := range cs.Sides[:2] {
 		if side.State != CycleStateRunning || side.Running == nil {
 			t.Fatalf("%s = %+v, want running", side.Side, side)
 		}

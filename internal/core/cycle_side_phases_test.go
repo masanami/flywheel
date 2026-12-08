@@ -17,8 +17,7 @@ import (
 
 var (
 	planPhases = []CyclePhase{CyclePhaseIngest, CyclePhaseClassify, CyclePhasePlan, CyclePhaseSupervise, CyclePhaseBackup}
-	execPhases = []CyclePhase{CyclePhaseRelease, CyclePhaseSettle, CyclePhaseRun, CyclePhaseVerify, CyclePhaseSupervise,
-		CyclePhaseLearn, CyclePhaseImprove, CyclePhaseBackup}
+	execPhases = []CyclePhase{CyclePhaseRelease, CyclePhaseSettle, CyclePhaseRun, CyclePhaseVerify, CyclePhaseSupervise, CyclePhaseBackup}
 )
 
 func assertPhases(t *testing.T, res *CycleRunResult, side CycleSide, want []CyclePhase) {
@@ -344,8 +343,8 @@ func TestCycleSides_IngestRunsOnlyOnThePlanSide(t *testing.T) {
 	}
 }
 
-// AC-873d2141・AC-9a60f589・AC-d4e2c711・AC-4736e797: 学びと改修の提案は実行の側だけ。書き出しは両側。
-func TestCycleSides_LearnAndImproveRunOnlyOnTheExecSide(t *testing.T) {
+// AC-873d2141・AC-9a60f589・AC-d4e2c711・AC-4736e797: 学びと改修の提案は振り返りの側だけ。書き出しはどの側も。
+func TestCycleSides_LearnAndImproveRunOnlyOnTheRetroSide(t *testing.T) {
 	t.Parallel()
 	f := newRoundsFixture(t)
 	f.startOut(contractOut(ContractStateRunning, nil, nil))
@@ -372,8 +371,14 @@ func TestCycleSides_LearnAndImproveRunOnlyOnTheExecSide(t *testing.T) {
 	if exec.Cycle.EndReason != CycleEndSettled {
 		t.Fatalf("exec end reason = %q, want settled", exec.Cycle.EndReason)
 	}
-	if f.judgedCount(JudgmentJ6) != 1 || f.judgedCount(JudgmentJ8) != 1 {
-		t.Errorf("J6 = %d J8 = %d, want 1 each", f.judgedCount(JudgmentJ6), f.judgedCount(JudgmentJ8))
+	if f.judgedCount(JudgmentJ6) != 0 || f.judgedCount(JudgmentJ8) != 0 {
+		t.Errorf("the exec side learned or improved: %v", f.judged)
+	}
+
+	retro := f.runCycle(t, f.sideInput(CycleSideRetro, inv))
+	assertPhases(t, retro, CycleSideRetro, []CyclePhase{CyclePhaseLearn, CyclePhaseImprove, CyclePhaseBackup})
+	if f.judgedCount(JudgmentJ6) == 0 || f.judgedCount(JudgmentJ8) == 0 {
+		t.Errorf("J6 = %d J8 = %d, want the retro side to call both", f.judgedCount(JudgmentJ6), f.judgedCount(JudgmentJ8))
 	}
 }
 

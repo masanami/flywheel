@@ -279,8 +279,8 @@ func TestCycleScopeWithoutConnectorsSettles(t *testing.T) {
 func TestCycleScopeLearnTargets(t *testing.T) {
 	ctx := context.Background()
 	f := newJ6Fixture(t)
-	a := f.challenge(t, StatusAwaitingHuman)
-	b := f.challenge(t, StatusAwaitingHuman)
+	a := f.challenge(t, StatusDone)
+	b := f.challenge(t, StatusDone)
 	f.occ(t, a, "plan_rejected", "bad", nil)
 	f.occ(t, b, "plan_rejected", "bad", nil)
 	if _, err := f.s.SetCycleScope(ctx, []string{a}, false); err != nil {

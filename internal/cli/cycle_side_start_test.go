@@ -174,7 +174,7 @@ func cycleSideRows(t *testing.T, ws string) []string {
 	return out
 }
 
-// seedLearnWork は、実行の側の仕事（done の課題の、原因が未分類の発生＝学びの対象）を置く。
+// seedLearnWork は、振り返りの側の仕事（done の課題の、原因が未分類の発生＝学びの対象）を置く。
 func seedLearnWork(t *testing.T, ws string) {
 	t.Helper()
 	id := createTitled(t, ws, "learn-work")
@@ -215,9 +215,10 @@ func (d sidesDoc) names() []string {
 // AC-c53c3b44・eb134d06: --side はその側の周を 1 つだけ記録する。
 func TestCycleSide_RecordsOneCycleOfThatSide(t *testing.T) {
 	parallelTools(t, false)
-	for _, side := range []string{"plan", "exec"} {
+	for _, side := range []string{"plan", "exec", "retro"} {
 		ws := setupWorkspaceWithPosition(t)
 		createTitled(t, ws, "work")
+		seedExecWork(t, ws)
 		seedLearnWork(t, ws)
 		putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{j1RouteMine("P1")}, "")
 
@@ -257,7 +258,7 @@ func TestCycle_RunsBothSidesSideBySide(t *testing.T) {
 	parallelTools(t, false)
 	ws := setupWorkspaceWithPosition(t)
 	createTitled(t, ws, "work")
-	seedLearnWork(t, ws)
+	seedExecWork(t, ws)
 	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{j1RouteMine("P1")}, "")
 
 	code, doc, stderr := runSidesCycle(t, ws)
@@ -285,7 +286,7 @@ func TestCycle_OneSideFailingWaitsForTheOtherAndExitsNonZero(t *testing.T) {
 	parallelTools(t, false)
 	ws := setupWorkspaceWithPosition(t)
 	createTitled(t, ws, "work")
-	seedLearnWork(t, ws)
+	seedExecWork(t, ws)
 	coretest.Exec(t, ws, `CREATE TRIGGER fail_plan BEFORE INSERT ON run
 		WHEN (SELECT side FROM cycle WHERE id = NEW.cycle_id) = 'plan' BEGIN SELECT RAISE(ABORT, 'boom'); END`)
 	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{{Match: "", Tag: "slow", Stdout: "{}", SleepFirstSeconds: 2}}, "")
@@ -322,7 +323,7 @@ func TestCycle_SingleRunnableSide(t *testing.T) {
 			ws := setupWorkspaceWithPosition(t)
 			createTitled(t, ws, "work")
 			if tc.execWork {
-				seedLearnWork(t, ws)
+				seedExecWork(t, ws)
 			}
 			if tc.execRunning {
 				holdSideRun(t, ws, core.CycleSideExec)
@@ -438,7 +439,7 @@ func TestIndividualOperations_RecordTheSide(t *testing.T) {
 	for _, args := range [][]string{{"classify", "--auto"}, {"plan", "--auto"}, {"verify", "--auto"}, {"improve"}, {"learn"}, {"op", "exec"}} {
 		runJSON(t, ws, args...)
 	}
-	want := []string{"verify --auto:exec", "improve:exec", "learn:exec", "op exec:exec", "classify --auto:plan", "plan --auto:plan"}
+	want := []string{"verify --auto:exec", "op exec:exec", "classify --auto:plan", "plan --auto:plan", "improve:retro", "learn:retro"}
 	if got := cycleSideRows(t, ws); !slices.Equal(got, want) {
 		t.Errorf("rows = %v, want %v", got, want)
 	}

@@ -243,19 +243,14 @@ func runCycle(a Args) (any, error) {
 }
 
 // withRunningSides は、走っていて始めなかった側を、排他で断られた結果（res が nil・err が core.ErrLocked）として足し、
-// 計画の側・実行の側の順に並べる。
+// 計画の側・実行の側・振り返りの側の順に並べる。
 func withRunningSides(outcomes []sideOutcome, running []core.CycleSide) []sideOutcome {
 	for _, s := range running {
 		outcomes = append(outcomes, sideOutcome{side: s, err: core.ErrLocked})
 	}
 	slices.SortStableFunc(outcomes, func(a, b sideOutcome) int {
-		if a.side == b.side {
-			return 0
-		}
-		if a.side == core.CycleSidePlan {
-			return -1
-		}
-		return 1
+		rank := map[core.CycleSide]int{core.CycleSidePlan: 0, core.CycleSideExec: 1, core.CycleSideRetro: 2}
+		return rank[a.side] - rank[b.side]
 	})
 	return outcomes
 }
@@ -295,6 +290,10 @@ func runCycleSides(ctx context.Context, a Args, in core.CycleRunInput, sides []c
 			if a.CycleStart != nil {
 				one.Continue = func(context.Context) error {
 					_, err := a.CycleStart(ws, core.CycleTriggerContinue, side)
+					return err
+				}
+				one.StartSide = func(_ context.Context, other core.CycleSide) error {
+					_, err := a.CycleStart(ws, core.CycleTriggerContinue, other)
 					return err
 				}
 			}
@@ -366,12 +365,24 @@ func cycleSidesOutput(outcomes []sideOutcome) (any, error) {
 		r := view.FromCycleRunResult(o.res)
 		phases := r.Phases
 		sides = append(sides, view.CycleSideRun{Cycle: r.Cycle, Phases: &phases, Side: string(o.side)})
-		top, haveTop = r, true
+		// 振り返りの側の値はトップに入れない。
+		if o.side != core.CycleSideRetro {
+			top, haveTop = r, true
+		}
 		rateLimited = rateLimited || r.RateLimited
 		text.WriteString(cycleResultText(o.res))
 	}
 	if !haveTop {
-		return nil, failed
+		if len(sides) == 0 || !slices.ContainsFunc(ran, func(o sideOutcome) bool { return o.res != nil }) {
+			return nil, failed
+		}
+		// 回せたのが振り返りの側だけなら、トップの cycle・phases は空にする。
+		for _, o := range ran {
+			if o.res != nil {
+				r := view.FromCycleRunResult(o.res)
+				top = view.CycleResponse{AddedTasks: []view.AddedTask{}, ConfigDefaultsUsed: r.ConfigDefaultsUsed, Phases: []any{}, Started: r.Started}
+			}
+		}
 	}
 	top.RateLimited, top.Sides = rateLimited, &sides
 	out := textOutput{json: top, text: text.String()}
@@ -466,6 +477,8 @@ func cycleSideLabel(side core.CycleSide) string {
 		return "計画の側・"
 	case core.CycleSideExec:
 		return "実行の側・"
+	case core.CycleSideRetro:
+		return "振り返りの側・"
 	}
 	return ""
 }
@@ -569,15 +582,15 @@ func runCycleDetach(ctx context.Context, a Args, trigger string, side core.Cycle
 	return textOutput{json: view.WithCycle{Body: struct{}{}, Cycle: c}, text: cycleStartText(c)}, nil
 }
 
-// sideFlag は --side の値を読む（省略は core.CycleSideNone。plan と exec 以外は usage_error）。
+// sideFlag は --side の値を読む（省略は core.CycleSideNone。plan・exec・retro 以外は usage_error）。
 func sideFlag(a Args) (core.CycleSide, error) {
 	v, ok := a.Values["side"]
 	if !ok {
 		return core.CycleSideNone, nil
 	}
 	side := core.CycleSide(v)
-	if side != core.CycleSidePlan && side != core.CycleSideExec {
-		return core.CycleSideNone, NewError(CodeUsageError, "--side は plan か exec")
+	if side != core.CycleSidePlan && side != core.CycleSideExec && side != core.CycleSideRetro {
+		return core.CycleSideNone, NewError(CodeUsageError, "--side は plan か exec か retro")
 	}
 	return side, nil
 }

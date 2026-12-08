@@ -121,7 +121,7 @@ func TestLearn_WithoutID_ProcessesTargetsInAscendingIDOrder(t *testing.T) {
 	parallelTools(t, false)
 
 	ws := setupWorkspaceWithPosition(t)
-	first, o1 := newLearnableForCase(t, ws, "awaiting_human", 1)
+	first, o1 := newLearnableForCase(t, ws, "withdrawn", 1)
 	_, _ = newLearnableForCase(t, ws, "in_progress", 2) // 対象外（状態）
 	third, o3 := newLearnableForCase(t, ws, "done", 3)
 	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{j6RouteClassify(o1, o3)}, "")
@@ -211,7 +211,7 @@ func TestCycle_LearnPhaseIsBeforeImproveAndClassifiesWithoutConnectors(t *testin
 	id, occ := newLearnableForCase(t, ws, "done", 1)
 	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{j1RouteMine("P1"), j6RouteClassify(occ)}, "")
 
-	doc := cycleDoc(t, ws)
+	doc := cycleDoc(t, ws, "--side", "retro")
 	phases := doc["phases"].([]any)
 	if tail := phases[len(phases)-1].(map[string]any); tail["phase"] != "backup" {
 		t.Fatalf("last phase = %v, want backup (M5 S1 puts backup after improve)", tail)
@@ -222,10 +222,6 @@ func TestCycle_LearnPhaseIsBeforeImproveAndClassifiesWithoutConnectors(t *testin
 	last := phases[len(phases)-3].(map[string]any)
 	if last["phase"] != "learn" || last["skipped"] != false {
 		t.Fatalf("phase before improve = %v, want learn (not skipped)", last)
-	}
-	prev := phases[len(phases)-4].(map[string]any)
-	if prev["phase"] != "supervise" {
-		t.Errorf("the phase before learn = %v, want supervise", prev["phase"])
 	}
 	items := phaseItems(t, last)
 	if len(items) != 1 || items[0]["challenge_id"] != id {

@@ -78,6 +78,31 @@ func (s *Store) CountCycleWork(ctx context.Context, agent *AgentDeclaration, con
 	var contractRuns, blockedRuns, specDrafts, flowHolds, expand int
 	var ingestCheck bool
 	side := cycleSideOf(ctx)
+	if side == CycleSideRetro {
+		// 人が始める数えなので、見送る課題も数える（周が理由を結果に出す）。
+		err := s.db.Read(ctx, func(tx *sql.Tx) error {
+			ids, err := selectJ6AutoTargets(ctx, tx)
+			if err != nil {
+				return err
+			}
+			st.Learn = len(ids)
+			if !cycleScopeRestricted(ctx) {
+				st.Improve, err = s.countImprove(ctx, tx, agent)
+				if err == nil && st.Improve > 0 {
+					// 周が呼ばない改修の提案（成功した呼び出しより後に対象が増えていない）は数えない。
+					var has bool
+					if has, err = j8HasNew(ctx, tx, true); !has {
+						st.Improve = 0
+					}
+				}
+			}
+			return err
+		})
+		if err = classifyReadWriteErr(err); err != nil {
+			return nil, err
+		}
+		return &CycleWork{Total: st.sum(), Stages: st}, nil
+	}
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
 		ids, _, err := selectJ1AutoTargets(ctx, tx)
 		if err != nil {
@@ -202,7 +227,7 @@ func (s *Store) CountCycleWork(ctx context.Context, agent *AgentDeclaration, con
 	case CycleSidePlan:
 		st = CycleWorkStages{Classify: st.Classify, Plan: st.Plan + specDrafts + contractRuns, Supervise: st.Supervise}
 	case CycleSideExec:
-		st.Classify, st.Plan, ingestCheck = 0, 0, false
+		st.Classify, st.Plan, st.Learn, st.Improve, ingestCheck = 0, 0, 0, 0, false
 		st.Run += expand
 	default:
 		st.Plan += expand
@@ -325,7 +350,7 @@ func (dc *delegationContext) advancesWhenTheStageRuns() bool {
 // CountCycleWork（サイクルを始めるかの数え。多めに数える）とは別物で、サイクルを続けるか・待つか・終えるかを決める。
 type RoundWork struct {
 	// Startable は、いま始められるもの（次の回りで進めうるもの）の件数。Stages はその段ごとの内訳
-	// （Settle・Learn・Improve・Cleanup は常に 0）。
+	// （Cleanup は常に 0。Learn・Improve は振り返りの側の数えだけが持ち、ほかは 0）。
 	Startable int
 	Stages    CycleWorkStages
 	// Active は作業中の実行の件数（委譲先が作業している実行。同時に走らせる数に数える実行と同じ決まり〔activeDelegationCount〕）。
@@ -338,7 +363,8 @@ type RoundWork struct {
 // いま始められるものに数えるもの: 実行できる反映・分類・計画・完了の検証（課題の単位・タスクの単位・コンフリクトの解消の確かめを含む）の対象・
 // 起動できるタスク・上げる依頼を始められる課題・flywheel が返事か再開を返す番の実行（回答が記録された保留・差し戻しを返せる実行）。
 // 数えないもの: オーナーの承認・回答を待っているだけのもの・前提が終わっていないタスク・同時に走らせる数の上限で待つタスク・
-// 課題の枠（run_budget）で起動できないタスク・学び・改修の提案・書き出し・片付けの対象・委譲先が作業している実行。
+// 課題の枠（run_budget）で起動できないタスク・書き出し・片付けの対象・委譲先が作業している実行。学びと改修の提案は、
+// 振り返りの側の数え（retroDueTx）だけが数える。
 //
 // agent が nil なら全て 0。conn が nil（connectors.json が無い）なら、反映・計画・委譲・完了の検証は飛ぶので 0。
 // 排他を放した後の「いま始められるもの」の数えも、この関数を使う。
@@ -367,6 +393,19 @@ func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, con
 		return nil, err
 	}
 	side := cycleSideOf(ctx)
+	if side == CycleSideRetro {
+		// cycleDBID がある数えは、振り返りの側の周の終わりの始め直し（呼んだばかりのものは数えない）。
+		due, err := s.readRetroDue(ctx, agent, cycleDBID != 0)
+		if err != nil {
+			return nil, err
+		}
+		w.Stages.Learn = due.learn
+		if due.improve {
+			w.Stages.Improve = 1
+		}
+		w.Startable = w.Stages.sum()
+		return w, nil
+	}
 	var st CycleWorkStages
 	var runTargets []int64
 	var answered, heldSuccess, unheldStops, landable, parked int
