@@ -96,7 +96,11 @@ function WaitingItem({
   const waited =
     row.kind === "answer" ? null : formatWaited(row.waitStartedAt, Date.now());
   return (
-    <li className="waiting-row" data-kind={row.kind} data-category={category}>
+    <li
+      className="waiting-row card"
+      data-kind={row.kind}
+      data-category={category}
+    >
       <Tag tone={CATEGORY_TONES[category]} className="waiting-kind">
         {CATEGORY_LABELS[category]}
       </Tag>
@@ -377,7 +381,7 @@ export function WaitingScreen({
               </h3>
               <ul className="waiting-list">
                 {blocked.map((o) => (
-                  <li key={o.key} className="waiting-row">
+                  <li key={o.key} className="waiting-row card">
                     <span className="waiting-hint">{o.title}</span>
                     <div className="waiting-content">
                       <a href={o.href}>{o.summary}</a>
@@ -402,7 +406,7 @@ export function WaitingScreen({
             ) : (
               <ul className="waiting-list">
                 {ai.map((c) => (
-                  <li key={c.id} className="waiting-row">
+                  <li key={c.id} className="waiting-row card">
                     <span className="waiting-hint">{c.reason}</span>
                     <a
                       href={hrefOf({

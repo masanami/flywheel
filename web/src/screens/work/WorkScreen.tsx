@@ -169,7 +169,11 @@ export function WorkScreen({
       ) : null}
       {work &&
         PROGRESS_CATEGORIES.map((key) => (
-          <section className="work-group" key={key} data-work-category={key}>
+          <section
+            className="work-group card"
+            key={key}
+            data-work-category={key}
+          >
             <h3 className="work-heading" data-tone={CATEGORY_TONES[key]}>
               <span>
                 {PROGRESS_CATEGORY_LABELS[key]}
@@ -226,7 +230,7 @@ export function WorkScreen({
         />
       ) : null}
       {result.state === "ready" ? (
-        <details className="work-recent" data-testid="work-recent">
+        <details className="work-recent card" data-testid="work-recent">
           <summary>最近の完了 {result.data.recent_done.length} 件</summary>
           <ul className="work-rows">
             {result.data.recent_done.map((c) => (

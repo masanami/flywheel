@@ -3,10 +3,7 @@
   container-type: inline-size;
 }
 .work-group {
-  margin-block: 1rem;
-  border: 1px solid var(--board-border);
-  border-radius: var(--radius-md);
-  padding: 0.6rem;
+  margin-block: var(--space-4);
   min-width: 0;
 }
 .work-heading {
@@ -107,9 +104,6 @@
 }
 .work-recent {
   overflow-wrap: anywhere;
-  padding: 0.6rem;
-  border: 1px solid var(--board-border);
-  border-radius: var(--radius-md);
 }
 .work-recent summary {
   cursor: pointer;

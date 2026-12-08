@@ -90,7 +90,7 @@ export function HoldOptions({
     <div data-testid="hold-options" data-hold={hold.hold_id}>
       <ul className="hold-options">
         {hold.options.map((o) => (
-          <li key={o.id} data-option={o.id}>
+          <li key={o.id} className="card" data-option={o.id}>
             <b>{o.label}</b>
             {/* 説明が見出しと同じ文のときは、同じ語を 2 回並べない。 */}
             {o.description !== "" && o.description.trim() !== o.label.trim() ? (

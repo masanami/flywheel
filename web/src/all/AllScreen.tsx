@@ -49,7 +49,7 @@ export function AllScreen({ live }: { live: LiveState }) {
         ) : rows.length === 0 ? (
           <p>{NO_WAITING_TEXT}</p>
         ) : (
-          <ul className="all-waiting" data-testid="all-waiting">
+          <ul className="all-waiting card rows" data-testid="all-waiting">
             {rows.map(({ agent, item }) => (
               <li key={`${agent}:${item.key}`} data-testid="all-waiting-row">
                 <b className="all-agent-name">{agent}</b>{" "}
@@ -74,7 +74,7 @@ export function AllScreen({ live }: { live: LiveState }) {
 
       <section aria-labelledby="all-agents-title" className="all-block">
         <h3 id="all-agents-title">エージェント</h3>
-        <ul className="all-agents" data-testid="all-agents">
+        <ul className="all-agents card rows" data-testid="all-agents">
           {live.workspaces.map((w) => {
             const readable = w.state === "ok";
             const state = live.data[w.name]?.cycle?.state;

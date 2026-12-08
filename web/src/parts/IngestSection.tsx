@@ -168,9 +168,9 @@ function IngestList({
   return (
     <>
       {items.length > 0 ? (
-        <ul className="now-list" data-testid="ingestable-list">
+        <ul className="card rows" data-testid="ingestable-list">
           {items.map((it) => (
-            <li key={it.external_key} className="now-row">
+            <li key={it.external_key}>
               <input
                 type="checkbox"
                 aria-label={`取り込む: ${it.title}`}

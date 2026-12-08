@@ -15,7 +15,7 @@ import { usd } from "../usd.ts";
 export function StatusBand({ show }: { show: ShowCardResponse }) {
   const { card, tree, challenge } = show;
   return (
-    <div className="detail-status-band">
+    <div className="detail-status-band card">
       <div className="detail-status" data-testid="detail-status">
         <ProgressCategory progress={card.progress} state={card.state} />
         {card.progress && <ProgressDetails progress={card.progress} />}
