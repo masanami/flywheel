@@ -88,14 +88,15 @@
   color: var(--rail-error-fg);
   text-align: center;
 }
-.agent-count {
+/* 待ちの件数の札（parts/Tag の人の番）。暗い帯の上なので、塗りつぶして置く。 */
+.agent-count[data-tone] {
   position: absolute;
   top: -4px;
   right: 4px;
   min-width: 17px;
-  padding: 0 4px;
-  border-radius: var(--radius-pill);
+  padding: 0 var(--space-1);
   background: var(--rail-count-bg);
+  border: 0;
   color: var(--rail-count-fg);
   font-size: var(--text-2xs);
   line-height: 17px;

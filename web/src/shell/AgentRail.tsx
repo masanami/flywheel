@@ -1,4 +1,5 @@
 import type { LiveState } from "../live/useLive.ts";
+import { Tag } from "../parts/Tag.tsx";
 import { type Route, hrefOf } from "./route.ts";
 import { fleetWaiting, waitingCounts, waitingTotal } from "./waiting.ts";
 
@@ -80,9 +81,13 @@ export function AgentRail({
                     …
                   </span>
                 ) : count !== null && count > 0 && !unreadable ? (
-                  <span className="agent-count" data-testid="waiting-count">
+                  <Tag
+                    tone="human"
+                    className="agent-count"
+                    data-testid="waiting-count"
+                  >
                     {count}
-                  </span>
+                  </Tag>
                 ) : null}
               </a>
             </li>

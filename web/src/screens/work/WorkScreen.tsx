@@ -19,6 +19,7 @@ import { WORK_HELP, WORK_UNKNOWN } from "./words.ts";
 import "./work.css";
 import { ErrorText } from "../../parts/ErrorText.tsx";
 import { Loading } from "../../parts/Loading.tsx";
+import { Tag } from "../../parts/Tag.tsx";
 
 type WorkCategory = ProgressCategoryKey;
 
@@ -113,12 +114,12 @@ function WorkRow({
             ? `タスク ${p.tasks_done} / ${p.tasks_total}`
             : "—"}
         </small>
-        <span className="work-step">
+        <Tag className="work-step">
           {step ? stepText(step) : "—"}
           {step && step.other_running_tasks > 0 ? (
             <small>{otherRunningTasksText(step.other_running_tasks)}</small>
           ) : null}
-        </span>
+        </Tag>
         {reason || resumeAt ? (
           <span className="work-reason">
             {reason}
@@ -162,7 +163,7 @@ export function WorkScreen({
             <h3 className="work-heading">
               <span>
                 {PROGRESS_CATEGORY_LABELS[key]}
-                <span className="work-count">{work.groups[key].length}</span>
+                <Tag className="work-count">{work.groups[key].length}</Tag>
               </span>
               {WORK_HELP[key] ? (
                 <details className="work-help">

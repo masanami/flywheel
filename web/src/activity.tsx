@@ -1,5 +1,6 @@
 import type { TASK_ACTIVITY_CODES, TaskActivity } from "./api/types.gen.ts";
 import { label } from "./labels.ts";
+import { Tag } from "./parts/Tag.tsx";
 import { shortTime } from "./when.ts";
 
 // 「いま実際に動いているか」の表示。進捗（着手済み・検証待ちなど）とは別の軸で、区分は core が導いた値をそのまま出す。
@@ -51,7 +52,8 @@ export function ActivityBadge({
   const showConfirmed =
     confirmed !== null && (activity.kind === "unconfirmed" || isLive(activity));
   return (
-    <span
+    <Tag
+      tone={isLive(activity) ? "live" : "plain"}
       className="activity-badge"
       data-activity={activity.kind}
       data-testid={testid}
@@ -68,6 +70,6 @@ export function ActivityBadge({
           {confirmed}
         </small>
       ) : null}
-    </span>
+    </Tag>
   );
 }

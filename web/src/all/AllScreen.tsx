@@ -1,6 +1,7 @@
 import { LOADING_TEXT, cycleStateText } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { Loading } from "../parts/Loading.tsx";
+import { Tag } from "../parts/Tag.tsx";
 import { hrefOf } from "../shell/route.ts";
 import {
   NO_WAITING_TEXT,
@@ -52,12 +53,13 @@ export function AllScreen({ live }: { live: LiveState }) {
             {rows.map(({ agent, item }) => (
               <li key={`${agent}:${item.key}`} data-testid="all-waiting-row">
                 <b className="all-agent-name">{agent}</b>{" "}
-                <span
+                <Tag
+                  tone="human"
                   className="action-pill"
                   data-kind-group={waitingKindGroup(item.kind)}
                 >
                   {WAITING_LABELS[item.kind]}
-                </span>{" "}
+                </Tag>{" "}
                 {item.href !== null ? (
                   <a href={item.href}>{item.title}</a>
                 ) : (

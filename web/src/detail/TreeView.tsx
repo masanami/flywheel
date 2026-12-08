@@ -7,6 +7,7 @@ import {
   label,
 } from "../labels.ts";
 import { ClampedText } from "../parts/ClampedText.tsx";
+import { Tag } from "../parts/Tag.tsx";
 import { safeHref } from "../safeHref.ts";
 import { TREE_HEADING } from "../screens/challenge/words.ts";
 import { hrefOf } from "../shell/route.ts";
@@ -38,12 +39,9 @@ export function TreeView({
             {show.tree.progress != null ? (
               <>
                 {" "}
-                <span
-                  className="progress-pill"
-                  data-testid="challenge-progress"
-                >
+                <Tag className="progress-pill" data-testid="challenge-progress">
                   {label(CHALLENGE_PROGRESS_LABELS, show.tree.progress)}
-                </span>
+                </Tag>
               </>
             ) : null}
           </h3>
@@ -100,9 +98,9 @@ export function SourceChildren({ show }: { show: ShowCardResponse }) {
               >
                 {c.title}
               </a>{" "}
-              <span className="status-pill">
+              <Tag className="status-pill">
                 {label(UPSTREAM_STATE_LABELS, c.upstream_state)}
-              </span>
+              </Tag>
               {task ? (
                 <span data-testid="source-child-task">
                   {" "}

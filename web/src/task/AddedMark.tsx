@@ -1,5 +1,6 @@
 import type { ShowCardResponse, Task } from "../api/types.gen.ts";
 import { TASK_ADDED_MARK } from "../labels.ts";
+import { Tag } from "../parts/Tag.tsx";
 import { When } from "../parts/When.tsx";
 import { hrefOf } from "../shell/route.ts";
 import { addedOriginWord } from "./DecisionRecords.tsx";
@@ -25,9 +26,9 @@ export function AddedMark({
       : (show.tasks.find((t) => t.id === origin)?.title ?? origin);
   return (
     <p className="task-added" data-testid="task-added">
-      <span className="status-pill" data-testid="task-added-mark">
+      <Tag className="status-pill" data-testid="task-added-mark">
         {TASK_ADDED_MARK}
-      </span>{" "}
+      </Tag>{" "}
       <When data-testid="task-added-at" at={added.added_at} />
       {" ・ "}
       <span data-testid="task-added-origin">{addedOriginWord(added)}</span>

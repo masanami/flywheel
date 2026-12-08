@@ -493,6 +493,12 @@ it("提案の行の種類の語は「提案」、それ以外の計画の承認�
   expect(
     rows.map((r) => r.querySelector(".waiting-kind")?.textContent),
   ).toEqual(["提案", "計画の承認"]);
+  // 種類の語は札の部品で出し、計画の承認は AI の色の種類
+  expect(
+    rows.map((r) =>
+      r.querySelector(".waiting-kind.tag")?.getAttribute("data-tone"),
+    ),
+  ).toEqual(["plain", "ai"]);
 });
 
 it("承認の版が変わっていたら承認せずに知らせ、読み直した計画を出す", async () => {
