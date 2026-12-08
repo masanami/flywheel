@@ -1,32 +1,105 @@
-/* 目標と優先度の画面の見た目。表示だけの画面なので、見出しと注記と本文だけを持つ。 */
-/* 画面の頭（.screen-lead・.screen-guide）と補足の文（.hint）は styles.css。 */
+/* 目標と優先度の画面の見た目（試作 v8 の goals.html: v8.css の .v3-prio・.v3-sec-head、structure.css の .st-goals・.st-note。#1768）。 */
+/* 画面の頭（.screen-lead）と補足の文（.hint）、箱（.card）、札（.tag）の形は styles.css。 */
 .goals-screen .goals-sec {
-  margin: 16px 0;
-}
-.goals-screen .goals-edit {
-  margin-left: 8px;
-}
-.goals-screen .goals-list {
-  padding-left: 20px;
-}
-.goals-screen .goals-due {
-  margin-left: var(--space-3);
+  margin: 0 0 calc(var(--space-4) + var(--space-0-5));
 }
 .goals-screen .goals-sec-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-1) var(--space-2);
 }
+.goals-screen .goals-sec-head h3 {
+  margin: 0;
+}
+.goals-screen .goals-edit {
+  margin-left: var(--space-2);
+}
+
+/* 優先度: 1 行 1 箱。左に塗りの札、本文と小さな補足、右端に「編集」。 */
+.goals-screen .goals-prio,
+.goals-screen .goals-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.goals-screen .goals-prio-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-2-5);
+  align-items: start;
+  font-size: var(--text-base);
+}
+.goals-screen .goals-prio-row > .tag {
+  display: block;
+  padding: 1px 0;
+  text-align: center;
+  font-size: var(--text-md);
+}
+.goals-screen .goals-prio-body .md p,
+.goals-screen .goals-sec > .hint .md p {
+  margin: 0;
+}
+.goals-screen .goals-prio-note {
+  color: var(--board-muted-fg);
+  font-size: var(--text-sm);
+}
+
+/* 目標: 1 行 1 箱。左に人の番の橙の丸の番号、太字の本文、右に期限と「編集」。 */
+.goals-screen .goals-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-2-5);
+  align-items: center;
+}
+.goals-screen .goals-num {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-round);
+  background: var(--st-human);
+  color: var(--st-human-on);
+  font-size: var(--text-md);
+  font-weight: 700;
+}
+.goals-screen .goals-statement {
+  font-size: var(--text-lg);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.goals-screen .goals-due {
+  color: var(--board-muted-fg);
+  font-size: var(--text-sm);
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* 画面の末尾の注記（対話の欄で変える案内と例）。 */
+.goals-screen .goals-note {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--st-ai);
+  background: var(--st-ai-bg);
+  font-size: var(--text-md);
+}
+
+/* 目標を足す・直すフォーム（試作の .v3-form: 破線の枠）。 */
 .goals-screen .goals-form {
   display: grid;
-  gap: 8px;
-  margin: 8px 0;
-  padding: 8px 12px;
-  background: var(--board-column-bg);
+  gap: var(--space-2);
+  margin: var(--space-1-5) 0 0;
+  padding: var(--space-2-5) var(--space-3);
+  border: 1px dashed var(--board-border);
+  border-radius: var(--radius-lg);
+  font-size: var(--text-md);
 }
 .goals-screen .goals-form label {
   display: grid;
-  gap: 2px;
+  gap: var(--space-0-5);
 }
 .goals-screen .goals-form-error {
   margin: 0;
@@ -34,5 +107,25 @@
 }
 .goals-screen .goals-form-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
+}
+
+/* 狭い画面（360px）: 「編集」は本文の下へ、期限は本文の下で左に寄せる。 */
+@media (max-width: 60rem) {
+  .goals-screen .goals-prio-row {
+    grid-template-columns: 40px minmax(0, 1fr);
+  }
+  .goals-screen .goals-prio-row > .goals-edit {
+    grid-column: 2;
+    justify-self: start;
+    margin-left: 0;
+  }
+  .goals-screen .goals-row {
+    grid-template-columns: 28px minmax(0, 1fr);
+  }
+  .goals-screen .goals-due {
+    grid-column: 2;
+    text-align: left;
+    white-space: normal;
+  }
 }

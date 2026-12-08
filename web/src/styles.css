@@ -56,6 +56,13 @@
   --st-human-fill: #b4530b;
   --st-ai-fill: #4a3f75;
   --st-confirm-fill: #2563a0;
+  /* 優先度の札（目標と優先度の画面。試作 v8 の .p0〜.p4）。P0 は赤み・P1 は人の番の橙・P2〜P4 は段々に淡い灰。
+   * 試作の P3・P4 の灰は白い文字との対比が 4.5 に届かないので、届く範囲で濃くした（screens/goals/priorities.test.ts）。 */
+  --prio-p0-fill: #a3361c;
+  --prio-p1-fill: #b4530b;
+  --prio-p2-fill: #5c5c66;
+  --prio-p3-fill: #6b6b75;
+  --prio-p4-fill: #74747d;
 
   /* タスクのフローの図（detail/TaskFlow.tsx）: いま・失敗・通った・まだのステップの箱（-fill）と枠・線（-stroke）、文字。
    * 試作（docs/features/screen-cleanup/prototype/v8.css の .v5-flow）に合わせ、いまは人の番の橙、通った道は濃い灰、まだは淡い灰（線は点線）。 */
@@ -169,6 +176,11 @@
     --st-human-fill: #a5490a;
     --st-ai-fill: #6b4fa0;
     --st-confirm-fill: #2d6ea8;
+    --prio-p0-fill: #a3361c;
+    --prio-p1-fill: #a5490a;
+    --prio-p2-fill: #5c5c66;
+    --prio-p3-fill: #6b6b75;
+    --prio-p4-fill: #74747d;
 
     --flow-current-fill: var(--st-human-bg);
     --flow-current-stroke: var(--st-human);
@@ -710,6 +722,27 @@ body {
 .tag[data-fill][data-tone="confirm"] {
   background: var(--st-confirm-fill);
   border-color: var(--st-confirm-fill);
+}
+/* 優先度の札（screens/goals の P0〜P4）。塗りの形の上に、番号ごとの地を載せる。ほかの番号は無色寄り（plain）の塗りのまま。 */
+.tag[data-fill][data-priority="P0"] {
+  background: var(--prio-p0-fill);
+  border-color: var(--prio-p0-fill);
+}
+.tag[data-fill][data-priority="P1"] {
+  background: var(--prio-p1-fill);
+  border-color: var(--prio-p1-fill);
+}
+.tag[data-fill][data-priority="P2"] {
+  background: var(--prio-p2-fill);
+  border-color: var(--prio-p2-fill);
+}
+.tag[data-fill][data-priority="P3"] {
+  background: var(--prio-p3-fill);
+  border-color: var(--prio-p3-fill);
+}
+.tag[data-fill][data-priority="P4"] {
+  background: var(--prio-p4-fill);
+  border-color: var(--prio-p4-fill);
 }
 .dep-unmet {
   color: var(--board-error-fg);
