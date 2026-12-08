@@ -20,7 +20,7 @@ async function noHorizontalScroll(page: Page) {
   expect(m.body).toBeLessThanOrEqual(0);
 }
 
-test("その他: 冒頭の注記と、サイクルの状態・使った額・最後に終わった理由が出て、幅 360px で横にはみ出さない", async ({
+test("その他: 冒頭の注記と、計画の側・実行の側の行（状態・使った額・最後に終わった理由）と共有の費用の上限が出て、幅 360px で横にはみ出さない", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/other");
@@ -30,22 +30,40 @@ test("その他: 冒頭の注記と、サイクルの状態・使った額・最
   await expect(page.getByTestId("more-lead")).toContainText(
     "日常では使わない画面です。",
   );
-  await expect(page.getByTestId("cycle-state")).toBeVisible();
-  await expect(page.getByTestId("more-cycle-spent")).toContainText("USD");
-  await expect(page.getByTestId("more-cycle-end-reason")).toBeVisible();
+  for (const [side, name] of [
+    ["plan", "計画の側"],
+    ["exec", "実行の側"],
+  ]) {
+    const row = page.getByTestId(`cycle-side-${side}`);
+    await expect(row.getByRole("heading", { name })).toBeVisible();
+    await expect(row.getByTestId("cycle-side-state")).toHaveText("実行中");
+    await expect(row.getByTestId("cycle-side-spent")).toContainText("USD");
+    await expect(row.getByTestId("cycle-side-end-reason")).toBeVisible();
+  }
+  await expect(page.getByTestId("cycle-shared-budget")).toContainText(
+    "/ 300 USD",
+  );
   await expect(page.getByTestId("ingestable-list")).toBeVisible();
   await noHorizontalScroll(page);
 });
 
-test("その他: 走っているサイクルで「サイクルを止める」を押すと、止める指示を出した旨に変わる", async ({
+test("その他: 「計画の側を止める」を押すと、計画の側だけが止める指示を出した旨に変わり、実行の側の止めるボタンは残る", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/other");
-  await page.getByRole("button", { name: "サイクルを止める" }).click();
-  await expect(page.getByTestId("cycle-stop-requested")).toBeVisible();
+  const plan = page.getByTestId("cycle-side-plan");
+  const exec = page.getByTestId("cycle-side-exec");
+  await plan.getByRole("button", { name: "計画の側を止める" }).click();
+  await expect(plan.getByTestId("cycle-stop-requested")).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "サイクルを止める" }),
+    plan.getByRole("button", { name: "計画の側を止める" }),
   ).toHaveCount(0);
+  await expect(
+    exec.getByRole("button", { name: "実行の側を止める" }),
+  ).toBeVisible();
+  await exec.getByRole("button", { name: "実行の側を止める" }).click();
+  await expect(exec.getByTestId("cycle-stop-requested")).toBeVisible();
+  await noHorizontalScroll(page);
 });
 
 test("その他: 取り込める Issue を選んで取り込むと、課題へのリンクが出る。「読み直す」で一覧を読み直せる", async ({

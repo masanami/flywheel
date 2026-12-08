@@ -231,6 +231,7 @@ export function seed(): Record<string, MockWorkspace> {
 }
 
 // サイクルの状態に、側ごとの値（sides）と共有の費用の上限（shared_budget）を足す。分ける前の値は実行の側のものとして置く。
+// GET …/cycle の応答では、cycle.ts の cycleScreenExtras がいまの状態から sides・shared_budget を作り直す。
 function withSides(
   c: Omit<CycleStatus, "shared_budget" | "sides">,
 ): CycleStatus {
@@ -251,8 +252,8 @@ function withSides(
       spent_usd: 0,
     },
     sides: [
-      { ...idle, side: "plan" },
-      { ...c, side: "exec" },
+      { ...idle, last_spent_usd: 0, side: "plan" },
+      { ...c, last_spent_usd: 0, side: "exec" },
     ],
   };
 }

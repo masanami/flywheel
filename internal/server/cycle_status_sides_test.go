@@ -91,3 +91,23 @@ func TestCycleStop_Body(t *testing.T) {
 		})
 	}
 }
+
+// S4e-2: 側ごとの最後に終わった周の使った額（last_spent_usd）を返す。終わった周が無い側は 0。
+func TestCycleGet_SideLastSpent(t *testing.T) {
+	ws := initWorkspace(t)
+	now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+	ended := coretest.InsertCycle(t, ws, "manual", 300_000_000, now)
+	coretest.Exec(t, ws, `UPDATE cycle SET side = 'plan', ended_at = ?, result = 'completed', end_reason = 'settled', spent_usd = 1250000 WHERE id = ?`, now, ended)
+	port, _ := countingServer(t, ws)
+	code, body := apiGet(t, port, "/api/v1/workspaces/w/cycle")
+	if code != http.StatusOK {
+		t.Fatalf("GET = %d %s", code, body)
+	}
+	var got view.CycleScreen
+	if err := json.Unmarshal([]byte(body), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Sides) != 2 || got.Sides[0].LastSpentUSD != 1.25 || got.Sides[1].LastSpentUSD != 0 {
+		t.Errorf("sides = %s", body)
+	}
+}

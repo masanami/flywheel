@@ -696,6 +696,7 @@ export interface TaskArtifact {
 export interface TaskDelegate {
   definition: TaskDelegateDefinition | null;
   flow: string | null;
+  graph: TaskDelegateGraph | null;
   requested_kind: string | null;
   run_id: string;
   state: string;
@@ -707,6 +708,22 @@ export interface TaskDelegateDefinition {
   sha256: string;
   sha256_prefix: string;
   source: string;
+}
+
+export interface TaskDelegateGraph {
+  steps: TaskDelegateGraphStep[];
+  transitions: TaskDelegateGraphTransition[];
+}
+
+export interface TaskDelegateGraphStep {
+  id: string;
+  kind: string;
+}
+
+export interface TaskDelegateGraphTransition {
+  from: string;
+  outcome: string;
+  to: string;
 }
 
 export interface TaskDelegateStep {
@@ -1113,6 +1130,7 @@ export interface CycleSideState {
   last_end_reason: string | null;
   last_ended_at: string | null;
   last_result: string | null;
+  last_spent_usd: number;
   last_started_at: string | null;
   running: CycleRunning | null;
   side: string;

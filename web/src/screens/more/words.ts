@@ -7,9 +7,6 @@ export const MORE_LEAD =
   "日常では使わない画面です。AI が自分で回しているので、ふだんはここを開かなくても仕事は進みます。";
 
 export const CYCLE_HEADING = "サイクル";
-export const CYCLE_STATE_LABEL = "状態";
-export const CYCLE_SPENT_LABEL = "使った額";
-export const CYCLE_END_REASON_LABEL = "最後に終わった理由";
 export const CYCLE_UNREADABLE_TEXT = "サイクルの状態を読めませんでした。";
 
 export const LINKS_HEADING = "ほかの画面";
