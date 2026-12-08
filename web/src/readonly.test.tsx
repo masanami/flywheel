@@ -49,7 +49,11 @@ function destinations(agents: string[], challengeId?: string): Destination[] {
           screen.findByRole("heading", { level: 2, name: /^あなた待ち/ }),
       },
       { id: `${a}/work`, hash: `#/a/${a}/work`, wait: title("仕事の状態") },
-      { id: `${a}/other`, hash: `#/a/${a}/other`, wait: title("その他") },
+      {
+        id: `${a}/other`,
+        hash: `#/a/${a}/other`,
+        wait: title("その他・手動の操作"),
+      },
     );
   }
   const first = agents[0];

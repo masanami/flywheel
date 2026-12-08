@@ -342,7 +342,7 @@
   font-size: var(--text-md);
   overflow-wrap: anywhere;
 }
-/* 閉じるまで残す知らせ（異常で終わったサイクル）は、誤りの色の枠で見分ける。 */
+/* 閉じるまで残す知らせ（止まったサイクル: 費用の上限・利用の上限・進まなくなった・エラー・中断）は、誤りの色の枠で見分ける。 */
 .toast[data-sticky="true"] {
   border-color: var(--board-error-fg);
 }

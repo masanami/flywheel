@@ -67,10 +67,6 @@ export function SettingsScreen({
     >
       <h2 id="screen-title">{SETTINGS_TITLE}</h2>
       <p className="screen-lead">{SETTINGS_LEAD}</p>
-      <p className="screen-guide" data-testid="settings-guide">
-        {SETTINGS_CHANGE_GUIDE}
-        <small>{SETTINGS_CHANGE_EXAMPLE}</small>
-      </p>
       {result.state === "loading" ? <Loading /> : null}
       {result.state === "error" ? <ErrorText error={result.error} /> : null}
       {result.state === "ready" ? (
@@ -96,11 +92,11 @@ export function SettingsScreen({
             )}
           </section>
           <section className="settings-sec" aria-labelledby="settings-cost">
-            <h3 id="settings-cost">{COST_HEADING}</h3>
             <BudgetEditor
               agentName={agentName}
               data={result.data}
               reload={reload}
+              heading={<h3 id="settings-cost">{COST_HEADING}</h3>}
               view={
                 <div className="table-scroll">
                   <table className="settings-kv" data-testid="settings-cost">
@@ -142,11 +138,11 @@ export function SettingsScreen({
             <p className="hint">{COST_NOTE}</p>
           </section>
           <section className="settings-sec" aria-labelledby="settings-auto">
-            <h3 id="settings-auto">{AUTO_CYCLE_HEADING}</h3>
             <AutoCycleEditor
               agentName={agentName}
               data={result.data}
               reload={reload}
+              heading={<h3 id="settings-auto">{AUTO_CYCLE_HEADING}</h3>}
               view={
                 <p data-testid="settings-auto-cycle">
                   {result.data.auto_cycle.enabled
@@ -166,6 +162,11 @@ export function SettingsScreen({
           </section>
         </>
       ) : null}
+      {/* 変え方の案内は画面の最後に置く（試作 v8 の .st-note）。 */}
+      <p className="screen-note" data-testid="settings-guide">
+        {SETTINGS_CHANGE_GUIDE}
+        <small>{SETTINGS_CHANGE_EXAMPLE}</small>
+      </p>
     </section>
   );
 }

@@ -10,8 +10,9 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../App.tsx";
+import { CYCLE_END_REASON_CODES, type Notice } from "../api/types.gen.ts";
 import { FakeEventSource, fixtures, installFakes } from "../testing/fakes.ts";
-import { TOAST_MS } from "./Toasts.tsx";
+import { TOAST_MS, isSticky } from "./Toasts.tsx";
 
 // 画面の隅の知らせ（トースト）。#1563
 
@@ -190,4 +191,52 @@ it("#1771: トーストは「知らせ」の札・閉じるボタン・読み上
   expect(rule(".toast")).toMatch(/border-radius:\s*var\(--radius-lg\)/);
   expect(rule(".toast")).toMatch(/border:\s*1px solid var\(--board-border\)/);
   expect(rule(".toast")).toMatch(/font-size:\s*var\(--text-md\)/);
+});
+
+// #1776（オーナーの決定 2026-12-08）: サイクルが止まった知らせ（費用の上限・利用の上限・進まなくなった・エラー・中断）は
+// 閉じるまで残す。ふつうに終わった知らせ（進められるものが無くなった・止めた）は数秒で消える。
+it("#1776: どの終わった理由で閉じるまで残すかは、止まった理由だけ", () => {
+  const sticky = Object.fromEntries(
+    CYCLE_END_REASON_CODES.map((r) => [
+      r,
+      isSticky(cycleEnded(r, "2026-12-02T00:00:00Z") as Notice),
+    ]),
+  );
+  expect(sticky).toEqual({
+    settled: false,
+    budget: true,
+    stopped: false,
+    rate_limited: true,
+    stalled: true,
+    error: true,
+    interrupted: true,
+  });
+});
+
+it("#1776: 費用の上限で止まった知らせは時間が経っても消えず、× で閉じられる", async () => {
+  const old = cycleEnded("settled", "2026-12-01T00:00:00Z");
+  const { change } = await openWith([old]);
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  await change([cycleEnded("budget", "2026-12-02T00:00:00Z"), old]);
+  const toast = await screen.findByTestId("toast");
+  expect(toast.dataset.sticky).toBe("true");
+  await act(async () => {
+    vi.advanceTimersByTime(TOAST_MS * 5);
+  });
+  expect(screen.getByTestId("toast")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+  expect(screen.queryByTestId("toast")).toBeNull();
+});
+
+it("#1776: 止めたサイクルの知らせは数秒で消える", async () => {
+  const old = cycleEnded("settled", "2026-12-01T00:00:00Z");
+  const { change } = await openWith([old]);
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  await change([cycleEnded("stopped", "2026-12-02T00:00:00Z"), old]);
+  const toast = await screen.findByTestId("toast");
+  expect(toast.dataset.sticky).toBe("false");
+  await act(async () => {
+    vi.advanceTimersByTime(TOAST_MS + 10);
+  });
+  await waitFor(() => expect(screen.queryByTestId("toast")).toBeNull());
 });

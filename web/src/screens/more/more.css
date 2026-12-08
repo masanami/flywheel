@@ -1,7 +1,10 @@
-/* 「その他」の画面の見た目。日常では使わない画面なので、控えめな見出しと注記だけを持つ。 */
-/* 画面の頭（.screen-lead）は styles.css。 */
+/* 「その他・手動の操作」の画面の見た目（試作 v8 の more.html: structure.css の .st-cycle・.st-sec。#1776）。 */
+/* 画面の頭（.screen-lead）・補足の文（.hint）・箱（.card）・札（.tag）は styles.css。 */
 .more-screen .more-sec {
-  margin: 16px 0;
+  margin: 0 0 calc(var(--space-4) + var(--space-0-5));
+}
+.more-screen .more-sec > h3 {
+  margin: 0 0 var(--space-1-5);
 }
 .more-screen .more-links {
   list-style: none;
@@ -9,40 +12,47 @@
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
+  gap: var(--space-2) var(--space-4);
 }
-.cycle-state-badge {
+/* サイクルの側の表（cycle/CycleSides.tsx）。1 側 1 行。枠線つき、列の見出しは灰の小さな字。 */
+.cycle-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--board-card-bg);
+  font-size: var(--text-md);
+}
+.cycle-table th,
+.cycle-table td {
+  padding: var(--space-1-5) var(--space-2-5);
+  border: 1px solid var(--board-border);
+  text-align: left;
+}
+.cycle-table thead th {
   color: var(--board-muted-fg);
+  font-weight: normal;
+  font-size: var(--text-sm);
 }
-.cycle-state-badge[data-cycle-state]::before {
-  content: "";
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  margin-right: 6px;
-  background: var(--board-muted-fg);
+.cycle-table tbody th {
+  font-weight: 700;
 }
-.cycle-state-badge[data-cycle-state="running"]::before {
-  background: var(--phase-running-border);
+.cycle-table .error-text {
+  margin: var(--space-1) 0 0;
 }
-.cycle-state-badge[data-cycle-state="stale"]::before {
-  background: var(--board-error-fg);
+/* 共有の費用の上限に当たって、どの側も新しく始めない旨。 */
+.cycle-halted {
+  margin: var(--space-1) 0;
+  color: var(--board-error-fg);
+  font-size: var(--text-md);
 }
-/* サイクルの側ごとの行。狭い幅では縦に、広い幅では計画の側・実行の側を横に並べ、振り返りの側をその下に置く。 */
-.more-screen .cycle-sides {
-  display: grid;
-  gap: 12px;
-  margin: 8px 0;
+/* サイクルの対象: 選んだ課題の一覧（箱は .card）と、選ぶ欄。 */
+.cycle-scope-list {
+  list-style: none;
+  margin: var(--space-1) 0;
 }
-@media (min-width: 720px) {
-  .more-screen .cycle-sides {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.cycle-scope-pick {
+  min-width: 0;
 }
-.more-screen .cycle-side h4 {
-  margin: 0 0 4px;
-}
-.more-screen .cycle-side .cycle-facts {
-  margin: 0 0 8px;
+.cycle-scope-pick label {
+  display: block;
+  overflow-wrap: anywhere;
 }
