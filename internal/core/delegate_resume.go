@@ -869,31 +869,33 @@ const maxIdleRetries = 3
 //   - clone で回答を渡す再開、かつブランチが push 済み: 元のスロットが idle ならそれを、そうでなければ他の空きを使う
 //   - 中断の後の再開（仕様に定めが無い）: 作業ツリーの状態を引き継ぐため、clone でも元のスロットだけ
 //   - clone でブランチが未 push: 元のスロットだけ。idle でなければ待たずに ErrSlotUnavailable
-func (s *Store) acquireDelegationSlot(ctx context.Context, in DelegateInput, dc *delegationContext, bind SlotBinder) (*SlotAssignment, error) {
+//
+// recording は run の記録と許可の数の解放の区間（許可が無ければ nil）。スロットの空き待ちは区間の外で行う。
+func (s *Store) acquireDelegationSlot(ctx context.Context, in DelegateInput, dc *delegationContext, bind SlotBinder, recording runRecordingSection) (*SlotAssignment, error) {
 	if dc.Resume == nil {
 		// 再開でない新しい委譲: 前の委譲がブランチを報告していれば、そのブランチのまま起動する
 		// （worktree のスロットのとき。前の run のスロットを先に試す。#526）。
 		if dc.Follow != nil && dc.Repo.Slots.Provider == string(slotProviderWorktree) {
 			choice := slotChoice{Prefer: dc.Follow.SlotID, Branch: dc.Follow.Branch}
 			return waitForBranchHolder(ctx, delegationDeadline(in),
-				func() (*SlotAssignment, error) { return s.acquireSlot(ctx, in.Git, dc.Repo, bind, choice) })
+				func() (*SlotAssignment, error) { return s.acquireSlot(ctx, in.Git, dc.Repo, bind, choice, recording) })
 		}
-		return s.acquireSlot(ctx, in.Git, dc.Repo, bind, slotChoice{})
+		return s.acquireSlot(ctx, in.Git, dc.Repo, bind, slotChoice{}, recording)
 	}
 	if dc.Resume.Target.SlotID == nil {
-		return s.acquireSlot(ctx, in.Git, dc.Repo, bind, slotChoice{})
+		return s.acquireSlot(ctx, in.Git, dc.Repo, bind, slotChoice{}, recording)
 	}
 	original := *dc.Resume.Target.SlotID
 	worktree := dc.Repo.Slots.Provider == string(slotProviderWorktree)
 	if !worktree && dc.ResumeBranchPushed && (dc.Resume.Kind == ResumeKindAnswer || dc.Resume.Kind == ResumeKindRework) {
-		return s.acquireSlot(ctx, in.Git, dc.Repo, bind, slotChoice{Prefer: original})
+		return s.acquireSlot(ctx, in.Git, dc.Repo, bind, slotChoice{Prefer: original}, recording)
 	}
 	choice := slotChoice{Only: original, Branch: dc.Resume.Branch, KeepTree: dc.Resume.Branch == ""}
 	if !worktree {
-		return s.acquireSlot(ctx, in.Git, dc.Repo, bind, choice)
+		return s.acquireSlot(ctx, in.Git, dc.Repo, bind, choice, recording)
 	}
 	return waitForOriginalSlot(ctx, delegationDeadline(in),
-		func() (*SlotAssignment, error) { return s.acquireSlot(ctx, in.Git, dc.Repo, bind, choice) },
+		func() (*SlotAssignment, error) { return s.acquireSlot(ctx, in.Git, dc.Repo, bind, choice, recording) },
 		func() (slotState, error) { return s.slotStateOf(ctx, original) })
 }
 

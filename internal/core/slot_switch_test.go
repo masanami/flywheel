@@ -29,7 +29,7 @@ func TestSlotAcquire_WorktreeLeftOnAnotherIssueBranchIsDetachedToBase(t *testing
 	p1 := filepath.Join(s.Workspace(), worktreeSlotsDir, "r", "SL-1")
 	switchStateAt(g, p1, "test/issue-1-other", false)
 
-	a, err := s.acquireSlot(ctx, g, worktreeRepoForTest(1), bindRunForTest(ctx), slotChoice{})
+	a, err := s.acquireSlot(ctx, g, worktreeRepoForTest(1), bindRunForTest(ctx), slotChoice{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,12 +48,12 @@ func TestSlotAcquire_DetachedWorktreeAndCloneAreNotSwitched(t *testing.T) {
 	ctx := context.Background()
 	g := newFakeSlotGit()
 	switchStateAt(g, filepath.Join(s.Workspace(), worktreeSlotsDir, "r", "SL-1"), "", false)
-	if _, err := s.acquireSlot(ctx, g, worktreeRepoForTest(1), bindRunForTest(ctx), slotChoice{}); err != nil {
+	if _, err := s.acquireSlot(ctx, g, worktreeRepoForTest(1), bindRunForTest(ctx), slotChoice{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	cl := filepath.Join(s.Workspace(), "c")
 	switchStateAt(g, cl, "feat/x", false)
-	a, err := s.acquireSlot(ctx, g, cloneRepoForTest("c"), bindRunForTest(ctx), slotChoice{})
+	a, err := s.acquireSlot(ctx, g, cloneRepoForTest("c"), bindRunForTest(ctx), slotChoice{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestSlotAcquire_FollowUpBranchHeldByIdleSlotIsReleasedThenCheckedOut(t *tes
 	switchStateAt(g, p1, "test/issue-9-other", false)
 	switchStateAt(g, p2, "fix/issue-457-pr", false)
 
-	a, err := s.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{Only: "SL-1", Branch: "fix/issue-457-pr"})
+	a, err := s.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{Only: "SL-1", Branch: "fix/issue-457-pr"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestSlotAcquire_FollowUpOnAlreadyCheckedOutBranchDoesNotSwitch(t *testing.T
 	ctx := context.Background()
 	g := newFakeSlotGit()
 	switchStateAt(g, filepath.Join(s.Workspace(), worktreeSlotsDir, "r", "SL-1"), "fix/issue-457-pr", false)
-	a, err := s.acquireSlot(ctx, g, worktreeRepoForTest(1), bindRunForTest(ctx), slotChoice{Branch: "fix/issue-457-pr"})
+	a, err := s.acquireSlot(ctx, g, worktreeRepoForTest(1), bindRunForTest(ctx), slotChoice{Branch: "fix/issue-457-pr"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,12 +127,12 @@ func TestSlotAcquire_FollowUpBranchHeldByBusyOrDirtySlotIsUnavailable(t *testing
 			switchStateAt(g, p1, "", false)
 			switchStateAt(g, p2, "fix/issue-457-pr", tc.dirty)
 			if tc.busy {
-				if _, err := s.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{Only: "SL-2", Branch: "fix/issue-457-pr"}); err != nil {
+				if _, err := s.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{Only: "SL-2", Branch: "fix/issue-457-pr"}, nil); err != nil {
 					t.Fatal(err)
 				}
 				g.switched = nil
 			}
-			_, err := s.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{Only: "SL-1", Branch: "fix/issue-457-pr"})
+			_, err := s.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{Only: "SL-1", Branch: "fix/issue-457-pr"}, nil)
 			if !errors.Is(err, ErrSlotUnavailable) {
 				t.Fatalf("error = %v, want ErrSlotUnavailable", err)
 			}
@@ -155,7 +155,7 @@ func TestSlotAcquire_SwitchFailureMarksNeedsAttention(t *testing.T) {
 	p1 := filepath.Join(s.Workspace(), worktreeSlotsDir, "r", "SL-1")
 	switchStateAt(g, p1, "test/issue-1-other", false)
 	g.switchErr = map[string]error{p1: errors.New("boom")}
-	if _, err := s.acquireSlot(ctx, g, worktreeRepoForTest(1), bindRunForTest(ctx), slotChoice{}); !errors.Is(err, ErrSlotUnavailable) {
+	if _, err := s.acquireSlot(ctx, g, worktreeRepoForTest(1), bindRunForTest(ctx), slotChoice{}, nil); !errors.Is(err, ErrSlotUnavailable) {
 		t.Fatalf("error = %v, want ErrSlotUnavailable", err)
 	}
 	if sl := slotByID(t, s, "SL-1"); sl.State != "needs_attention" {
@@ -169,7 +169,7 @@ func TestSlotAcquire_KeepTreeDoesNotSwitch(t *testing.T) {
 	s := newStoreForTest(t)
 	g := newFakeSlotGit()
 	switchStateAt(g, filepath.Join(s.Workspace(), worktreeSlotsDir, "r", "SL-1"), "fix/own", false)
-	a, err := s.acquireSlot(context.Background(), g, worktreeRepoForTest(1), bindRunForTest(context.Background()), slotChoice{KeepTree: true})
+	a, err := s.acquireSlot(context.Background(), g, worktreeRepoForTest(1), bindRunForTest(context.Background()), slotChoice{KeepTree: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestAcquireDelegationSlot_NewDelegationFollowsPreviousRunBranch(t *testing.
 		t.Fatalf("follow = %+v", follow)
 	}
 	dc := &delegationContext{Repo: repo, Follow: follow}
-	a, err := s.acquireDelegationSlot(ctx, DelegateInput{Git: g}, dc, bindRunForTest(ctx))
+	a, err := s.acquireDelegationSlot(ctx, DelegateInput{Git: g}, dc, bindRunForTest(ctx), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestAcquireDelegationSlot_NewDelegationReleasesBranchFromOtherIdleSlot(t *t
 
 	// 前の run のスロットの記録が無い（SlotID が空）: 候補の先頭の SL-1 で B を checkout する。
 	dc := &delegationContext{Repo: repo, Follow: &followBranch{Branch: "fix/issue-457-pr"}}
-	a, err := s.acquireDelegationSlot(ctx, DelegateInput{Git: g}, dc, bindRunForTest(ctx))
+	a, err := s.acquireDelegationSlot(ctx, DelegateInput{Git: g}, dc, bindRunForTest(ctx), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +272,7 @@ func TestLoadFollowBranch_NoneWhenNoUsableBranch(t *testing.T) {
 	g := newFakeSlotGit()
 	p1 := filepath.Join(s.Workspace(), worktreeSlotsDir, "r", "SL-1")
 	switchStateAt(g, p1, "test/issue-1-other", false)
-	if _, err := s.acquireDelegationSlot(ctx, DelegateInput{Git: g}, &delegationContext{Repo: worktreeRepoForTest(1)}, bindRunForTest(ctx)); err != nil {
+	if _, err := s.acquireDelegationSlot(ctx, DelegateInput{Git: g}, &delegationContext{Repo: worktreeRepoForTest(1)}, bindRunForTest(ctx), nil); err != nil {
 		t.Fatal(err)
 	}
 	if len(g.switched) != 1 || g.switched[0] != (SlotSwitchCall{Path: p1, Req: SlotSwitch{Ref: "refs/heads/main"}}) {
@@ -313,7 +313,7 @@ func TestAcquireDelegationSlot_WaitsForBusySlotHoldingTheBranch(t *testing.T) {
 	p2 := filepath.Join(s.Workspace(), worktreeSlotsDir, "r", "SL-2")
 	switchStateAt(g, p1, "", false)
 	switchStateAt(g, p2, "fix/issue-457-pr", false)
-	busy, err := s.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{Only: "SL-2", Branch: "fix/issue-457-pr"})
+	busy, err := s.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{Only: "SL-2", Branch: "fix/issue-457-pr"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +329,7 @@ func TestAcquireDelegationSlot_WaitsForBusySlotHoldingTheBranch(t *testing.T) {
 	}()
 	dc := &delegationContext{Repo: repo, Follow: &followBranch{Branch: "fix/issue-457-pr", SlotID: "SL-2"}}
 	in := DelegateInput{Git: g, AgentDecl: &AgentDeclaration{TimeoutSec: AgentTimeoutSec{Delegate: 30}}}
-	a, err := s.acquireDelegationSlot(ctx, in, dc, bindRunForTest(ctx))
+	a, err := s.acquireDelegationSlot(ctx, in, dc, bindRunForTest(ctx), nil)
 	if rerr := <-released; rerr != nil {
 		t.Fatal(rerr)
 	}
@@ -356,7 +356,7 @@ func TestAcquireDelegationSlot_BusyBranchHolderPastDeadlineIsUnavailable(t *test
 		p2 := filepath.Join(s.Workspace(), worktreeSlotsDir, "r", "SL-2")
 		switchStateAt(g, p1, "", false)
 		switchStateAt(g, p2, "fix/issue-457-pr", false)
-		if _, err := s.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{Only: "SL-2", Branch: "fix/issue-457-pr"}); err != nil {
+		if _, err := s.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{Only: "SL-2", Branch: "fix/issue-457-pr"}, nil); err != nil {
 			t.Fatal(err)
 		}
 		g.switched = nil
@@ -367,7 +367,7 @@ func TestAcquireDelegationSlot_BusyBranchHolderPastDeadlineIsUnavailable(t *test
 		}
 		in := DelegateInput{Git: g, AgentDecl: &AgentDeclaration{TimeoutSec: AgentTimeoutSec{Delegate: 1}}}
 		start := time.Now()
-		_, err := s.acquireDelegationSlot(ctx, in, dc, bindRunForTest(ctx))
+		_, err := s.acquireDelegationSlot(ctx, in, dc, bindRunForTest(ctx), nil)
 		if !errors.Is(err, ErrSlotUnavailable) {
 			t.Fatalf("resume=%v: error = %v, want ErrSlotUnavailable", resume, err)
 		}
@@ -397,7 +397,7 @@ func TestAcquireDelegationSlot_DirtyBranchHolderDoesNotWait(t *testing.T) {
 	dc := &delegationContext{Repo: repo, Follow: &followBranch{Branch: "fix/issue-457-pr"}}
 	in := DelegateInput{Git: g, AgentDecl: &AgentDeclaration{TimeoutSec: AgentTimeoutSec{Delegate: 30}}}
 	start := time.Now()
-	if _, err := s.acquireDelegationSlot(ctx, in, dc, bindRunForTest(ctx)); !errors.Is(err, ErrSlotUnavailable) {
+	if _, err := s.acquireDelegationSlot(ctx, in, dc, bindRunForTest(ctx), nil); !errors.Is(err, ErrSlotUnavailable) {
 		t.Fatalf("error = %v, want ErrSlotUnavailable", err)
 	}
 	if el := time.Since(start); el > 5*time.Second {
@@ -496,7 +496,7 @@ func TestSlotAcquire_BranchHeldOutsideTheSlotsDoesNotMarkNeedsAttention(t *testi
 		switchStateAt(g, p, "", false)
 		g.switchErr[p] = held
 	}
-	if _, err := s.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{Branch: "fix/b"}); !errors.Is(err, ErrSlotUnavailable) {
+	if _, err := s.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{Branch: "fix/b"}, nil); !errors.Is(err, ErrSlotUnavailable) {
 		t.Fatalf("error = %v, want ErrSlotUnavailable", err)
 	}
 	for _, id := range []string{"SL-1", "SL-2"} {
@@ -527,7 +527,7 @@ func TestSlotAcquire_ConcurrentAssignmentsDoNotSwitchEachOthersSlot(t *testing.T
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				got[j], errs[j] = s.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{Branch: w})
+				got[j], errs[j] = s.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{Branch: w}, nil)
 			}()
 		}
 		wg.Wait()
@@ -565,7 +565,7 @@ func TestSlotAcquire_ConcurrentSameBranchDoesNotMoveTheAssignedSlot(t *testing.T
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				got[j], errs[j] = s.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{Branch: "fix/a"})
+				got[j], errs[j] = s.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{Branch: "fix/a"}, nil)
 			}()
 		}
 		wg.Wait()
