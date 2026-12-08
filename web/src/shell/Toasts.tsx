@@ -98,7 +98,7 @@ export function Toasts({ agentName }: { agentName: string | null }) {
             ) : (
               <span>{line.text}</span>
             )}
-            {line.guide ? <div className="now-hint">{line.guide}</div> : null}
+            {line.guide ? <div className="hint">{line.guide}</div> : null}
           </div>
           <button
             type="button"

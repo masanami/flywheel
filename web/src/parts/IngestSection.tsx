@@ -178,15 +178,15 @@ function IngestList({
                 disabled={busy}
                 onChange={() => toggle(it.external_key)}
               />{" "}
-              <span className="now-hint">#{it.number}</span>{" "}
+              <span className="hint">#{it.number}</span>{" "}
               <SourceLink url={it.url}>
                 <b>{it.title}</b>
               </SourceLink>
               {it.children.length > 0 ? (
-                <span className="now-hint">子 {it.children.length} 件</span>
+                <span className="hint">子 {it.children.length} 件</span>
               ) : null}
               {it.parent_challenge_id ? (
-                <div className="now-hint">
+                <div className="hint">
                   課題:{" "}
                   <a
                     href={hrefOf({
@@ -227,12 +227,12 @@ function IngestList({
             {INGEST_BUTTON_TEXT(chosen.length)}
           </button>
           {chosen.length > 0 ? (
-            <span className="now-hint" data-testid="ingest-counts">
+            <span className="hint" data-testid="ingest-counts">
               {ingestCountText(chosen.length, childCount)}
             </span>
           ) : null}
           {busy ? <output>{INGEST_BUSY_TEXT}</output> : null}
-          <span className="now-hint" data-testid="ingest-plan-guide">
+          <span className="hint" data-testid="ingest-plan-guide">
             {INGEST_PLAN_GUIDE_TEXT}
           </span>
         </div>
@@ -262,13 +262,13 @@ function IngestList({
             ))}
           </ul>
           {done.cycle === "started" ? (
-            <p className="now-hint">{INGEST_CYCLE_STARTED_TEXT}</p>
+            <p className="hint">{INGEST_CYCLE_STARTED_TEXT}</p>
           ) : done.cycle === "already_running" ? (
-            <p className="now-hint">{INGEST_CYCLE_RUNNING_TEXT}</p>
+            <p className="hint">{INGEST_CYCLE_RUNNING_TEXT}</p>
           ) : null}
           <ReleaseOnlyLine release={done.releaseOnly} />
           {done.unchecked.length > 0 ? (
-            <p className="now-hint" data-testid="ingest-children-unchecked">
+            <p className="hint" data-testid="ingest-children-unchecked">
               {INGEST_CHILDREN_UNCHECKED_TEXT(done.unchecked)}
             </p>
           ) : null}
