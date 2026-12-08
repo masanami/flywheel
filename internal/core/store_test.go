@@ -392,11 +392,9 @@ func setFutureVersion(t *testing.T, dbPath string) {
 
 func runGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	out, err := combinedOutputRetrySignal(func() *exec.Cmd {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		return cmd
-	})
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
