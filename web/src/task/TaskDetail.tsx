@@ -19,7 +19,6 @@ import {
   HOLD_KIND_PARENT_DIRECT,
   LANDING_LABELS,
   LINUX_CI_OUTCOME_LABELS,
-  LOADING_TEXT,
   NO_COST_LABEL,
   PHASE_LABELS,
   REQUESTED_KIND_LABELS,
@@ -40,6 +39,7 @@ import {
 import type { LiveState } from "../live/useLive.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
 import { ApprovalGuide } from "../parts/ApprovalGuide.tsx";
+import { ErrorText } from "../parts/ErrorText.tsx";
 import {
   HoldAnswerNotices,
   HoldOptions,
@@ -47,6 +47,7 @@ import {
   hasOptions,
   useHoldAnswer,
 } from "../parts/HoldOptions.tsx";
+import { Loading } from "../parts/Loading.tsx";
 import { safeHref } from "../safeHref.ts";
 import { NotFound } from "../shell/NotFound.tsx";
 import { hrefOf } from "../shell/route.ts";
@@ -94,13 +95,13 @@ export function TaskDetail({
     return () => reportTask(null, null);
   }, [reportTask, taskId, taskTitle]);
   const home = hrefOf({ kind: "agent", name: agentName, screen: "waiting" });
-  if (result.state === "loading") return <p>{LOADING_TEXT}</p>;
+  if (result.state === "loading") return <Loading />;
   if (result.state === "error") {
     const e = result.error;
     if (e instanceof ApiError && e.code === "not_found") {
       return <NotFound homeHref={home} />;
     }
-    return <p role="alert">{e instanceof Error ? e.message : String(e)}</p>;
+    return <ErrorText error={e} />;
   }
   const show = result.data;
   const task = show.tasks.find((t) => t.id === taskId);

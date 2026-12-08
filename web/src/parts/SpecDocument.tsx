@@ -1,9 +1,11 @@
 import { useRef, useState } from "react";
 import { api } from "../api/client.ts";
 import type { ChallengeSpecResponse } from "../api/types.gen.ts";
-import { LOADING_TEXT, SPEC_UNREADABLE_TEXTS, label } from "../labels.ts";
+import { SPEC_UNREADABLE_TEXTS, label } from "../labels.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
 import type { ScreenData } from "../shell/useScreenData.ts";
+import { ErrorText } from "./ErrorText.tsx";
+import { Loading } from "./Loading.tsx";
 
 export const SPEC_OPEN_LABEL = "仕様の文書を開く";
 
@@ -59,10 +61,10 @@ function SpecContent({
 }: {
   result: ScreenData<ChallengeSpecResponse>;
 }) {
-  if (result.state === "loading") return <p>{LOADING_TEXT}</p>;
+  if (result.state === "loading") return <Loading />;
   if (result.state === "error") {
     const e = result.error;
-    return <p role="alert">{e instanceof Error ? e.message : String(e)}</p>;
+    return <ErrorText error={e} />;
   }
   const { body, unreadable_reason: reason } = result.data;
   if (body === null) {

@@ -6,6 +6,9 @@ import { RELOAD_TEXT } from "../labels.ts";
 import { safeHref } from "../safeHref.ts";
 import { ReleaseOnlyLine } from "../shell/ReleaseOnlyLine.tsx";
 import { hrefOf } from "../shell/route.ts";
+import { ErrorText } from "./ErrorText.tsx";
+import { Loading } from "./Loading.tsx";
+import { errorMessage } from "./errorMessage.ts";
 import type { IngestableResult } from "./useIngestable.ts";
 
 export const INGEST_LOADING_TEXT = "読んでいます";
@@ -43,8 +46,8 @@ export function IngestSection({
   refresh: () => void;
   titleOf: (id: string) => string;
 }) {
-  const ingestItems = ing.state === "ready" ? ing.ingestable.items : [];
-  const ingestError = ing.state === "ready" ? ing.ingestable.error : null;
+  const ingestItems = ing.state === "ready" ? ing.data.items : [];
+  const ingestError = ing.state === "ready" ? ing.data.error : null;
   const ingestCount = ing.state === "ready" ? ingestItems.length : null;
   return (
     <section aria-labelledby="now-ingest-title" className="now-block">
@@ -61,16 +64,12 @@ export function IngestSection({
           読み直す
         </button>
       </div>
-      {ing.state === "loading" ? <output>{INGEST_LOADING_TEXT}</output> : null}
-      {ing.state === "failed" ? (
-        <p role="alert" data-testid="ingestable-error">
-          {ing.message}
-        </p>
+      {ing.state === "loading" ? <Loading text={INGEST_LOADING_TEXT} /> : null}
+      {ing.state === "error" ? (
+        <ErrorText error={ing.error} testId="ingestable-error" />
       ) : null}
       {ingestError ? (
-        <p role="alert" data-testid="ingestable-error">
-          {ingestError}
-        </p>
+        <ErrorText error={ingestError} testId="ingestable-error" />
       ) : null}
       <IngestList
         agentName={agentName}
@@ -159,7 +158,7 @@ function IngestList({
       ) {
         setError(RELOAD_TEXT);
       } else {
-        setError(e instanceof Error ? e.message : String(e));
+        setError(errorMessage(e));
       }
     } finally {
       setBusy(false);
@@ -239,9 +238,7 @@ function IngestList({
         </div>
       ) : null}
       {error !== null ? (
-        <p role="alert" data-testid="ingest-error">
-          {error}
-        </p>
+        <ErrorText error={error} testId="ingest-error" />
       ) : null}
       {done !== null ? (
         <div data-testid="ingest-done">

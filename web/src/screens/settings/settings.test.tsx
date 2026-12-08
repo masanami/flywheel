@@ -222,3 +222,20 @@ it("リポジトリが無いときは、無い旨の文を出す", async () => {
     await within(root).findByText("リポジトリは宣言されていません。"),
   ).toBeInTheDocument();
 });
+
+it("#1731: 設定を読めなかったときは、型の名前（ApiError）を付けずに誤りの色で知らせる", async () => {
+  window.location.hash = "#/a/alpha/settings";
+  fakes = installFakes({
+    ...fixtures(),
+    "/api/v1/workspaces/alpha/settings": failed("internal", 500),
+  });
+  render(<App />);
+  await act(async () => {
+    FakeEventSource.latest.open();
+  });
+  const root = await screen.findByTestId("settings-screen");
+  const alert = await within(root).findByRole("alert");
+  expect(alert).toHaveTextContent("誤り");
+  expect(alert).not.toHaveTextContent("ApiError");
+  expect(alert).toHaveClass("error-text");
+});

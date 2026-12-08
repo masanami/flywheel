@@ -3,6 +3,7 @@ import { api } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
 import type { CycleStarted } from "../api/types.gen.ts";
 import { RELOAD_TEXT } from "../labels.ts";
+import { errorMessage } from "../parts/errorMessage.ts";
 
 // 「サイクルを回す」のボタン。
 // 押せるのは、サイクルを回すと進むものが 1 件以上あり、サイクルの状態が走っていない（idle）ときだけ。
@@ -62,7 +63,7 @@ export function CycleStartButton({
       ) {
         setNote({ failed: true, text: RELOAD_TEXT });
       } else {
-        const m = e instanceof Error ? e.message : String(e);
+        const m = errorMessage(e);
         setNote({ failed: true, text: `サイクルを始められませんでした: ${m}` });
       }
     } finally {

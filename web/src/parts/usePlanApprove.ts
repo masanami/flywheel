@@ -3,6 +3,7 @@ import { api } from "../api/client.ts";
 import { ApiError, isNotAwaitingError } from "../api/error.ts";
 import type { ReleaseOnlyStart } from "../api/types.gen.ts";
 import { RELOAD_TEXT } from "../labels.ts";
+import { errorMessage } from "./errorMessage.ts";
 
 export const CONFLICT_TEXT =
   "計画が変わりました。最新の計画を読み直しました。内容を確かめて、もう一度承認してください。";
@@ -88,7 +89,7 @@ export function usePlanApprove({
       ) {
         setNotice(RELOAD_TEXT);
       } else {
-        setNotice(e instanceof Error ? e.message : String(e));
+        setNotice(errorMessage(e));
       }
     } finally {
       if (alive.current) setBusy(false);

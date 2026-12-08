@@ -5,7 +5,6 @@ import { useChat } from "../chat/context.ts";
 import {
   BUDGET_UNSET_TEXT,
   BUTTON_LABELS,
-  LOADING_TEXT,
   PROPOSAL_ACTION,
 } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
@@ -14,7 +13,9 @@ import { hrefOf } from "../shell/route.ts";
 import { useScreenData } from "../shell/useScreenData.ts";
 import { TaskTree } from "../tree/TaskTree.tsx";
 import { usd } from "../usd.ts";
+import { ErrorText } from "./ErrorText.tsx";
 import { ANSWER_IN_CHAT_TEXT } from "./HoldAnswer.tsx";
+import { Loading } from "./Loading.tsx";
 import { PlanTaskFlows } from "./PlanTaskFlows.tsx";
 import { PlanTopicView } from "./PlanTopicView.tsx";
 import { RejectControl } from "./RejectControl.tsx";
@@ -74,16 +75,12 @@ export function PlanApprovalPanel({
       ? result.data.approval.version
       : null;
   const { updated, clear } = usePlanUpdated(shownVersion);
-  if (result.state === "loading") return <p>{LOADING_TEXT}</p>;
+  if (result.state === "loading") return <Loading />;
   if (result.state === "error") {
     return isNotAwaitingError(result.error) ? (
       <p data-testid="panel-not-awaiting">{PANEL_NOT_AWAITING_TEXT}</p>
     ) : (
-      <p role="alert">
-        {result.error instanceof Error
-          ? result.error.message
-          : String(result.error)}
-      </p>
+      <ErrorText error={result.error} />
     );
   }
   const summary = result.data.approval;
@@ -280,7 +277,7 @@ function PanelBody({
           onReject={(reason) => void pass(reason)}
         />
       ) : null}
-      {notice ? <p role="alert">{notice}</p> : null}
+      {notice ? <ErrorText error={notice} /> : null}
     </div>
   );
 }

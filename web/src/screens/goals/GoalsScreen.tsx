@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import { api } from "../../api/client.ts";
 import type { Goal } from "../../api/types.gen.ts";
 import { useChat } from "../../chat/context.ts";
-import { LOADING_TEXT } from "../../labels.ts";
 import type { LiveState } from "../../live/useLive.ts";
 import { Markdown } from "../../markdown/Markdown.tsx";
+import { ErrorText } from "../../parts/ErrorText.tsx";
+import { Loading } from "../../parts/Loading.tsx";
 import { useScreenData } from "../../shell/useScreenData.ts";
 import { GoalForm } from "./GoalForm.tsx";
 import {
@@ -96,11 +97,9 @@ export function GoalsScreen({
             onCancel={close}
           />
         ) : null}
-        {goals.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
+        {goals.state === "loading" ? <Loading /> : null}
         {goals.state === "error" ? (
-          <p role="alert" data-testid="goals-list-error">
-            {String(goals.error)}
-          </p>
+          <ErrorText error={goals.error} testId="goals-list-error" />
         ) : null}
         {goals.state === "ready" && goals.data.goals.length === 0 ? (
           <p data-testid="goals-empty">{GOALS_EMPTY_TEXT}</p>
@@ -152,11 +151,9 @@ export function GoalsScreen({
       </section>
       <section className="goals-sec" aria-labelledby="goals-priorities">
         <h3 id="goals-priorities">{PRIORITIES_HEADING}</h3>
-        {result.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
+        {result.state === "loading" ? <Loading /> : null}
         {result.state === "error" ? (
-          <p role="alert" data-testid="goals-priorities-error">
-            {String(result.error)}
-          </p>
+          <ErrorText error={result.error} testId="goals-priorities-error" />
         ) : null}
         {result.state === "ready" && result.data.state === "ok" ? (
           <div data-testid="goals-priorities">

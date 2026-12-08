@@ -4,6 +4,7 @@ import { ApiError } from "../../api/error.ts";
 import type { Goal } from "../../api/types.gen.ts";
 import { RELOAD_TEXT } from "../../labels.ts";
 import { RejectControl } from "../../parts/RejectControl.tsx";
+import { errorMessage } from "../../parts/errorMessage.ts";
 import {
   GOALS_CANCEL_LABEL,
   GOALS_CONFLICT_TEXT,
@@ -57,7 +58,7 @@ export function GoalForm({
         setError(RELOAD_TEXT);
       else if (e instanceof ApiError && e.status === 400)
         setError(GOALS_SAVE_FAILED);
-      else setError(e instanceof Error ? e.message : String(e));
+      else setError(errorMessage(e));
     } finally {
       setBusy(false);
     }

@@ -9,14 +9,15 @@ import { useChat } from "../../chat/context.ts";
 import {
   BUTTON_LABELS,
   CLOSE_LABEL,
-  LOADING_TEXT,
   OPEN_LABEL,
   PROPOSAL_ACTION,
 } from "../../labels.ts";
 import { useFreshQuestions } from "../../live/useFreshQuestions.ts";
 import type { LiveState } from "../../live/useLive.ts";
+import { ErrorText } from "../../parts/ErrorText.tsx";
 import { AnswerHolds } from "../../parts/HoldAnswer.tsx";
 import { IssueLifecycleView } from "../../parts/IssueLifecycleView.tsx";
+import { Loading } from "../../parts/Loading.tsx";
 import { PlanApprovalPanel } from "../../parts/PlanApprovalPanel.tsx";
 import { CycleStartLine } from "../../shell/CycleStartLine.tsx";
 import { ReleaseOnlyLine } from "../../shell/ReleaseOnlyLine.tsx";
@@ -315,9 +316,9 @@ export function WaitingScreen({
           status={failure}
         />
       ))}
-      {waiting.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
+      {waiting.state === "loading" ? <Loading /> : null}
       {waiting.state === "error" ? (
-        <p role="alert">{WAITING_READ_ERROR}</p>
+        <ErrorText error={WAITING_READ_ERROR} />
       ) : null}
       {waiting.state === "ready" ? (
         <>
@@ -380,9 +381,9 @@ export function WaitingScreen({
               {data?.status ? ` ${ai.length} 件` : ""}
             </h3>
             {data?.error ? (
-              <p role="alert">{AI_READ_ERROR}</p>
+              <ErrorText error={AI_READ_ERROR} />
             ) : !data?.status ? (
-              <p>{LOADING_TEXT}</p>
+              <Loading />
             ) : ai.length === 0 ? (
               <p>{AI_EMPTY}</p>
             ) : (

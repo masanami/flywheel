@@ -1,9 +1,10 @@
 import { api } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
-import { LOADING_TEXT } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
+import { ErrorText } from "../parts/ErrorText.tsx";
 import { FigureView } from "../parts/FigureView.tsx";
 import { IssueLifecycleView } from "../parts/IssueLifecycleView.tsx";
+import { Loading } from "../parts/Loading.tsx";
 import { SpecDocument } from "../parts/SpecDocument.tsx";
 import { BACKGROUND_HEADING } from "../screens/challenge/words.ts";
 import { NotFound } from "../shell/NotFound.tsx";
@@ -41,13 +42,13 @@ export function ChallengeDetail({
     [id],
   );
   const home = hrefOf({ kind: "agent", name: agentName, screen: "waiting" });
-  if (result.state === "loading") return <p>{LOADING_TEXT}</p>;
+  if (result.state === "loading") return <Loading />;
   if (result.state === "error") {
     const e = result.error;
     if (e instanceof ApiError && e.code === "not_found") {
       return <NotFound homeHref={home} />;
     }
-    return <p role="alert">{e instanceof Error ? e.message : String(e)}</p>;
+    return <ErrorText error={e} />;
   }
   const show = result.data;
   const titleOf = (cid: string) =>
