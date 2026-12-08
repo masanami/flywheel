@@ -139,8 +139,11 @@
   padding-top: var(--space-2);
   border-top: 1px solid var(--rail-divider);
 }
-.rail-more .agent-name {
+/* エージェントの名前（.agent-name）とは別の札にする（名前の並びに混ぜない）。 */
+.agent-other-name {
   font-size: var(--text-2xs);
+  line-height: 1.25;
+  text-align: center;
 }
 /* 上の帯の「あなた待ち」の件数の丸（人の番の橙）。 */
 .top-count {

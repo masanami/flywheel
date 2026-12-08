@@ -106,7 +106,7 @@ export function AgentRail({
             <span className="agent-initial" aria-hidden="true">
               …
             </span>
-            <span className="agent-name">その他</span>
+            <span className="agent-other-name">その他</span>
           </a>
         </div>
       ) : null}
