@@ -5,7 +5,7 @@
 .work-group {
   margin-block: 1rem;
   border: 1px solid var(--board-border);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   padding: 0.6rem;
   min-width: 0;
 }
@@ -22,7 +22,7 @@
   min-width: 1.5em;
   height: 1.5em;
   padding-inline: 0.15em;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--board-chip-active-bg);
   color: var(--board-chip-active-fg);
   font-size: 0.8em;
@@ -80,7 +80,7 @@
 }
 .work-step {
   background: var(--phase-blocked-bg);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   padding-inline: 0.3rem;
   font-size: 0.85em;
 }
@@ -100,7 +100,7 @@
   overflow-wrap: anywhere;
   padding: 0.6rem;
   border: 1px solid var(--board-border);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
 }
 .work-recent summary {
   cursor: pointer;

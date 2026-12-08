@@ -2,6 +2,9 @@ import { useState } from "react";
 import { api } from "../api/client.ts";
 import type { Run, RunObservationGroup } from "../api/types.gen.ts";
 import { NO_COST_LABEL } from "../labels.ts";
+import { ErrorText } from "../parts/ErrorText.tsx";
+import { Loading } from "../parts/Loading.tsx";
+import { errorMessage } from "../parts/errorMessage.ts";
 import { usd } from "../usd.ts";
 import { shortTime } from "../when.ts";
 
@@ -36,7 +39,7 @@ export function ObservationGroupDetails({
       (err) =>
         setLoad({
           state: "error",
-          message: err instanceof Error ? err.message : String(err),
+          message: errorMessage(err),
         }),
     );
   };
@@ -47,8 +50,8 @@ export function ObservationGroupDetails({
       onToggle={onToggle}
     >
       <summary>中身を見る</summary>
-      {load.state === "loading" ? <p>読み込み中…</p> : null}
-      {load.state === "error" ? <p role="alert">{load.message}</p> : null}
+      {load.state === "loading" ? <Loading /> : null}
+      {load.state === "error" ? <ErrorText error={load.message} /> : null}
       {load.state === "ok" ? (
         <ol data-testid="observation-group-items">
           {[...load.runs]

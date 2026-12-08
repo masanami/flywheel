@@ -2,8 +2,9 @@ import { useState } from "react";
 import { api } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
 import type { ChatSessionSummary } from "../api/types.gen.ts";
-import { LOADING_TEXT } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
+import { ErrorText } from "../parts/ErrorText.tsx";
+import { Loading } from "../parts/Loading.tsx";
 import { hrefOf } from "../shell/route.ts";
 import { useScreenData } from "../shell/useScreenData.ts";
 import { shortTime } from "../when.ts";
@@ -53,8 +54,8 @@ export function SessionList({
 
   return (
     <div className="chat-log" data-testid="chat-sessions">
-      {error !== null ? <p role="alert">{error}</p> : null}
-      {result.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
+      {error !== null ? <ErrorText error={error} /> : null}
+      {result.state === "loading" ? <Loading /> : null}
       {result.state === "error" ? <p>{errorText(result.error)}</p> : null}
       {result.state === "ready" && result.data.sessions.length === 0 ? (
         <p>{CHAT_SESSIONS_EMPTY_TEXT}</p>

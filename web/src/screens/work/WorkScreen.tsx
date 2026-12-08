@@ -2,7 +2,6 @@ import { confirmedText } from "../../activity.tsx";
 import { api } from "../../api/client.ts";
 import type { ChallengeCard } from "../../api/types.gen.ts";
 import {
-  LOADING_TEXT,
   PROGRESS_CATEGORIES,
   PROGRESS_CATEGORY_LABELS,
   PROGRESS_REASON_LABELS,
@@ -18,6 +17,8 @@ import { useScreenData } from "../../shell/useScreenData.ts";
 import { shortTime } from "../../when.ts";
 import { WORK_HELP, WORK_UNKNOWN } from "./words.ts";
 import "./work.css";
+import { ErrorText } from "../../parts/ErrorText.tsx";
+import { Loading } from "../../parts/Loading.tsx";
 
 type WorkCategory = ProgressCategoryKey;
 
@@ -152,9 +153,9 @@ export function WorkScreen({
     >
       <h2 id="screen-title">仕事の状態</h2>
       {data?.error ? (
-        <p role="alert">{data.error}</p>
+        <ErrorText error={data.error} />
       ) : !work ? (
-        <p>{LOADING_TEXT}</p>
+        <Loading />
       ) : null}
       {work &&
         PROGRESS_CATEGORIES.map((key) => (
@@ -205,11 +206,12 @@ export function WorkScreen({
           件は、一覧の区分には出しません。
         </p>
       ) : null}
-      {result.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
+      {result.state === "loading" ? <Loading /> : null}
       {result.state === "error" ? (
-        <p role="alert">
-          最近の完了を読み込めませんでした: {String(result.error)}
-        </p>
+        <ErrorText
+          label="最近の完了を読み込めませんでした"
+          error={result.error}
+        />
       ) : null}
       {result.state === "ready" ? (
         <details className="work-recent" data-testid="work-recent">

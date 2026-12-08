@@ -23,7 +23,7 @@
   padding: 12px 14px;
   background: var(--board-card-bg);
   border: 1px solid var(--board-card-border);
-  border-radius: 10px;
+  border-radius: var(--radius-xl);
   overflow-wrap: anywhere;
 }
 .detail-status {
@@ -44,7 +44,7 @@
   margin: 10px 0;
   background: var(--board-card-bg);
   border: 1px solid var(--board-card-border);
-  border-radius: 10px;
+  border-radius: var(--radius-xl);
   overflow-wrap: anywhere;
 }
 .detail-section > h3 {
@@ -58,7 +58,7 @@
   margin: 0.5rem 0;
   padding: 0.5rem;
   border: 1px solid var(--board-card-border);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
 }
 .detail-section [data-field="actual"] {
   margin-top: 0.5rem;
