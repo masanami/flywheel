@@ -228,7 +228,6 @@ export const OPERATION_STATE_LABELS: Record<OperationState, string> = {
 };
 
 // サイクルの状態（サイクルの API の state）。値は core が決める。複数の画面が使うのでここに置く
-// （点つきの表示の語 CYCLE_STATE_LABELS だけは screens/more/words.ts）。
 export const CYCLE_STATES = ["running", "idle", "stale"] as const;
 export type CycleState = (typeof CYCLE_STATES)[number];
 

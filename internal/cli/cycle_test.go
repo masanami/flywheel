@@ -828,6 +828,9 @@ func TestCycle_Text_StartLineIsWrittenFirst(t *testing.T) {
 	if first != "周 Y-1 を開始した" {
 		t.Errorf("first line = %q", first)
 	}
+	if !strings.Contains(out, "  ラウンド ") || !strings.Contains(out, " 回・終わった理由: ") {
+		t.Errorf("output lacks the round count line:\n%s", out)
+	}
 }
 
 // AC-177b: --json の出力は開始の行を含まない単一の文書のまま。

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -623,6 +624,9 @@ func TestCycleScopeOutsideObservationUnreadableGoesToOwner(t *testing.T) {
 	}
 	if got := f.text(t, "SELECT stop_kind || '/' || COALESCE(supervisor_state, 'NULL') FROM hold"); got != "upstream_unreadable/NULL" {
 		t.Fatalf("hold=%q", got)
+	}
+	if got := f.text(t, "SELECT question FROM hold"); !strings.Contains(got, "上流を読めないラウンドが 3 回続いた") {
+		t.Fatalf("question=%q", got)
 	}
 }
 
