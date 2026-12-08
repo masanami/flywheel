@@ -508,7 +508,8 @@ type slotChoice struct {
 // needs_attention にして理由を記録し、次の idle のスロットを試す。needs_attention・
 // busy のスロットは選ばない。使えるスロットが無ければ ErrSlotUnavailable。
 // choice は候補の絞り込みと作業ツリーの扱いの指定（指定が無ければ slotChoice{}）。
-func (s *Store) acquireSlot(ctx context.Context, git SlotGit, repo ConnectorRepo, bind SlotBinder, choice slotChoice) (*SlotAssignment, error) {
+// recording は run の記録と許可の数の解放の区間（許可を持たない割り当ては nil）。区間に入れるのは assignSlot の記録だけ。
+func (s *Store) acquireSlot(ctx context.Context, git SlotGit, repo ConnectorRepo, bind SlotBinder, choice slotChoice, recording runRecordingSection) (*SlotAssignment, error) {
 	if git == nil || bind == nil {
 		return nil, ErrValidation
 	}
@@ -530,7 +531,7 @@ func (s *Store) acquireSlot(ctx context.Context, git SlotGit, repo ConnectorRepo
 		}
 		tried[next.ID] = true
 
-		a, retry, err := s.tryAcquireSlot(ctx, git, repo, *next, bind, choice)
+		a, retry, err := s.tryAcquireSlot(ctx, git, repo, *next, bind, choice, recording)
 		var he *slotBranchHeldError
 		if errors.As(err, &he) {
 			held = he
@@ -548,7 +549,7 @@ func (s *Store) acquireSlot(ctx context.Context, git SlotGit, repo ConnectorRepo
 // tryAcquireSlot は slot の 1 回の試行（検査・作業ツリーの切り替え → busy にする）を、同じ
 // プロセスの他の割り当てと直列に行う（slotMu）。retry=true は次の候補を試す。
 // 待ち（waitForBranchHolder・waitForOriginalSlot の sleep）はこの外で行うので、ロックを持ったまま待たない。
-func (s *Store) tryAcquireSlot(ctx context.Context, git SlotGit, repo ConnectorRepo, slot slotRow, bind SlotBinder, choice slotChoice) (*SlotAssignment, bool, error) {
+func (s *Store) tryAcquireSlot(ctx context.Context, git SlotGit, repo ConnectorRepo, slot slotRow, bind SlotBinder, choice slotChoice, recording runRecordingSection) (*SlotAssignment, bool, error) {
 	s.slotMu.Lock()
 	defer s.slotMu.Unlock()
 	// 一覧を読んだ後に同じプロセスの他の割り当てが取っていれば、作業ツリーに触れずに次へ。
@@ -580,7 +581,7 @@ func (s *Store) tryAcquireSlot(ctx context.Context, git SlotGit, repo ConnectorR
 		}
 		return nil, true, nil
 	}
-	a, err := s.assignSlot(ctx, slot, bind)
+	a, err := s.assignSlot(ctx, slot, bind, recording)
 	if err != nil {
 		return nil, false, err
 	}
@@ -649,8 +650,16 @@ func (s *Store) markSlotNeedsAttention(ctx context.Context, slot slotRow, reason
 
 // assignSlot はトランザクションの中で slot がまだ idle であることを確かめ、bind が
 // 作る run に割り当てて busy にする。他のプロセスが先に取っていれば (nil, nil)。
-func (s *Store) assignSlot(ctx context.Context, slot slotRow, bind SlotBinder) (*SlotAssignment, error) {
+//
+// recording が非 nil なら、記録の書き込みと許可の数の解放を 1 つの区間で行う。解放するのは割り当てが確定したときだけで、
+// 割り当てなかったとき（呼び出し元が次の候補や取り直しへ進みうる）は、許可の数を持ったまま返す。
+// 錠を取る順は slotMu → 区間（delegationScheduler.mu）。区間を持ったまま slotMu を取らないこと。
+func (s *Store) assignSlot(ctx context.Context, slot slotRow, bind SlotBinder, recording runRecordingSection) (*SlotAssignment, error) {
 	var out *SlotAssignment
+	if recording != nil {
+		recording.Lock()
+		defer recording.Unlock()
+	}
 	// bind はサイクルの費用の上限で断ることがある（writeLaunch。断った場合は何も割り当てない）。
 	err := s.writeLaunch(ctx, func(tx *sql.Tx) error {
 		id, _ := parseSlotID(slot.ID)
@@ -676,6 +685,14 @@ func (s *Store) assignSlot(ctx context.Context, slot slotRow, bind SlotBinder) (
 			return nil, nil
 		}
 		return nil, err
+	}
+	if out != nil {
+		if s.slotAssigned != nil {
+			s.slotAssigned()
+		}
+		if recording != nil {
+			recording.MarkInsertedLocked()
+		}
 	}
 	return out, nil
 }

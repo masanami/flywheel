@@ -266,7 +266,7 @@ func (f *delegateFixture) occupy(t *testing.T, repo, slotRel string) *SlotAssign
 				row, _ = loadSlotByID(ctx, tx, id)
 				return nil
 			})
-			a, err := f.s.assignSlot(ctx, *row, bindRunForTest(ctx))
+			a, err := f.s.assignSlot(ctx, *row, bindRunForTest(ctx), nil)
 			if err != nil || a == nil {
 				t.Fatalf("assignSlot(%s) = %v, %v", sl.ID, a, err)
 			}
