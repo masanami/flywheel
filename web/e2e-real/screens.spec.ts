@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type Locator, expect, test } from "@playwright/test";
-import { waitingRowsWithIds } from "../e2e/waitingIds";
+import { openWaitingRow, waitingRowsWithIds } from "../e2e/waitingIds";
 import type { ListCardResponse } from "../src/api/types.gen.ts";
 import { BASE_URL_ENV, WORKSPACE_ENV } from "./global-setup";
 
@@ -253,10 +253,18 @@ test("#1551: 本物の serve のあなた待ちに計画・問いが出て、件
   );
   await expect(rows.locator('[data-kind="plan_approval"]')).toHaveCount(2);
   await expect(rows.locator('[data-kind="slot"]')).toHaveCount(2);
+  // 題名はリンクにしない（#1770）。行を開いて、中の問いのリンク・「詳細」で行く。
+  await openWaitingRow(
+    rows.locator(":scope > li").filter({ hasText: "どちらの案で進めますか" }),
+  );
   await rows.getByRole("link", { name: "どちらの案で進めますか" }).click();
   await expect(page).toHaveURL(/#\/a\/seed\/challenges\/C-3\/tasks\/T-\d+$/);
   await page.goBack();
-  await rows.getByRole("link", { name: "計画の承認待ちの課題" }).click();
+  const planLinkRow = rows
+    .locator(":scope > li")
+    .filter({ hasText: "計画の承認待ちの課題" });
+  await openWaitingRow(planLinkRow);
+  await planLinkRow.getByRole("link", { name: "詳細" }).click();
   await expect(page).toHaveURL(/#\/a\/seed\/challenges\/C-1$/);
   await expect(page.getByTestId("detail-plan-panel-toggle")).toBeVisible();
   // #1557: 行を開くと、本物の承認の要約から中身が出て、そこでだけ「承認」が押せる（押さない。種は最後の試験が使う）
@@ -264,13 +272,15 @@ test("#1551: 本物の serve のあなた待ちに計画・問いが出て、件
   const planRow = rows
     .locator('[data-kind="plan_approval"]')
     .filter({ hasText: "計画の承認待ちの課題" });
+  // 開いたままの行は閉じてから、開くまで「承認」が無いことを見る
+  await page.reload();
   await expect(planRow.getByRole("button", { name: "承認" })).toHaveCount(0);
-  await planRow.getByRole("button", { name: "開く" }).click();
+  await openWaitingRow(planRow);
   await expect(planRow.getByTestId("plan-panel")).toContainText("費用の上限");
   await expect(planRow.getByRole("button", { name: "承認" })).toBeVisible();
   // 問いの行を開くと、ボタンで選べる選択肢のボタンか「対話の欄で答える」が出る
   const answerRow = rows.locator('[data-kind="answer"]').first();
-  await answerRow.getByRole("button", { name: "開く" }).click();
+  await openWaitingRow(answerRow);
   await expect(answerRow.getByTestId("now-answer")).toBeVisible();
 });
 
@@ -588,7 +598,7 @@ test("#1575: 本物の serve で、あなた待ちの提案の「見送り」を
     .getByTestId("waiting-rows")
     .locator(":scope > li")
     .filter({ hasText: "AI が提案した課題" });
-  await row.getByRole("button", { name: "開く" }).click();
+  await openWaitingRow(row);
   await expect(row.getByRole("button", { name: "採用" })).toBeVisible();
   await expect(row.getByRole("button", { name: "却下" })).toHaveCount(0);
   // 画面が読んだ版が古い要求は、本物の serve が断り、何も記録しない（送る版だけを 1 回ずらす）

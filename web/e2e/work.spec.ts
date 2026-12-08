@@ -171,7 +171,7 @@ test("#1553: 両画面の実際の行の課題集合が一致し、不明と判�
   const list = page.getByTestId("waiting-rows");
   await expect(list).toBeVisible();
   await expect(
-    list.locator('[data-kind="slot"] > .waiting-content > b'),
+    list.locator('[data-kind="slot"] > .waiting-head .waiting-title'),
   ).toHaveText(["SL-1", "SL-2"]);
   // mock モードの API はブラウザ内にある。同じクライアントの読み口でカードを取得する。
   const { challenges } = await page.evaluate(async () => {

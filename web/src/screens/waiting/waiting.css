@@ -1,9 +1,11 @@
 .waiting-screen {
   overflow-wrap: anywhere;
 }
+/* 見出しの件数は人の番の橙・13px・細字（試作 v8 の .v3-h-count）。 */
 .waiting-screen .waiting-count {
-  font-size: 0.8em;
-  color: var(--board-muted-fg);
+  font-size: var(--text-md);
+  font-weight: 400;
+  color: var(--st-human);
 }
 .waiting-screen .waiting-list,
 .waiting-screen .waiting-questions {
@@ -12,23 +14,82 @@
   padding: 0;
 }
 .waiting-screen .waiting-row {
+  margin: var(--space-1) 0;
+}
+/* あなた待ちの行（#1770。試作 v8 の .v3-q）: 箱（.card の枠・角・余白）は残し、地は開いた行だけ白くする。
+ * 閉じた行は地を透かし、見出し（.waiting-head）にかざすと淡い橙。 */
+.waiting-screen .waiting-list > .waiting-row[data-kind] {
+  background: transparent;
+}
+.waiting-screen .waiting-list > .waiting-row[data-open] {
+  background: var(--board-card-bg);
+}
+/* 見出しは行そのもの: 箱の余白いっぱいに広げたボタン。左端に開閉の印（閉じて ▸・開いて ▾）。
+ * 共通の button の形（丸・枠）は打ち消す。 */
+.waiting-screen .waiting-head {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 12px;
-  align-items: baseline;
-  margin: var(--space-2) 0;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  box-sizing: border-box;
+  width: calc(100% + 2 * var(--space-3-5));
+  max-width: none;
+  margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-3-5));
+  padding: var(--space-3) var(--space-3-5);
+  border: 0;
+  border-radius: calc(var(--radius-xl) - 1px);
+  background: transparent;
+  color: var(--board-fg);
+  font: inherit;
+  font-size: var(--text-base);
+  text-align: left;
+  cursor: pointer;
+}
+.waiting-screen .waiting-head::before {
+  content: "▸";
+  color: var(--board-muted-fg);
+}
+.waiting-screen .waiting-head[aria-expanded="true"]::before {
+  content: "▾";
+}
+.waiting-screen .waiting-head:hover {
+  background: var(--st-human-bg);
+}
+.waiting-screen .waiting-row[data-open] > .waiting-head {
+  margin-bottom: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
 }
 /* 種類の札の形と色は塗りの形（styles.css の .tag[data-fill]）。 */
 .waiting-screen .waiting-kind {
   flex: 0 0 auto;
 }
-.waiting-screen .waiting-content {
-  flex: 1 1 200px;
+/* 題名は黒の太字（リンクにしない）。 */
+.waiting-screen .waiting-title {
+  font-weight: 700;
   min-width: 0;
+  white-space: pre-wrap;
 }
-/* 補足の文・待った時間の色と大きさは .hint（styles.css）。 */
-.waiting-screen .waiting-time {
-  margin: 0 0 4px;
+.waiting-screen .waiting-sub {
+  color: var(--board-muted-fg);
+  font-size: var(--text-sm);
+}
+/* 待った時間は右に寄せる（試作 v8 の .v3-since）。 */
+.waiting-screen .waiting-head > .waiting-time {
+  margin-left: auto;
+  color: var(--board-muted-fg);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+/* 開いた中身は印の後ろの位置から始め、13px で読む（試作 v8 の .v3-card）。 */
+.waiting-screen .waiting-body {
+  padding: var(--space-1) var(--space-0-5) 0 var(--space-4);
+  font-size: var(--text-md);
+}
+.waiting-screen .waiting-more {
+  margin: var(--space-2) 0 0;
+  text-align: right;
+  font-size: var(--text-sm);
 }
 .waiting-screen .waiting-questions li {
   display: flex;
@@ -42,18 +103,20 @@
 .waiting-screen .waiting-ai {
   margin-top: 24px;
 }
+/* まだ承認できない操作・AI が対応中の行は開閉しない。札と題名を 1 行に並べる。 */
+.waiting-screen .waiting-ai .waiting-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: baseline;
+}
+.waiting-screen .waiting-ai .waiting-content {
+  flex: 1 1 200px;
+  min-width: 0;
+}
 
 .waiting-screen .waiting-questions a {
   white-space: pre-wrap;
-}
-
-/* 開くボタンは課題名の横に少し離して置く。問いの行では、問いの一覧の下の行に置く（左端に揃える）。 */
-.waiting-screen .waiting-content > .open-toggle {
-  margin-inline-start: var(--space-2);
-}
-.waiting-screen .waiting-content > .waiting-open {
-  margin-top: var(--space-1);
-  margin-inline-start: 0;
 }
 
 .waiting-done {
@@ -83,8 +146,9 @@
   padding-left: 20px;
 }
 
+/* 停滞中は人の番の橙の小さな文字で、題名の後ろに置く（試作 v8 の .v3-stop）。 */
 .waiting-stalled {
-  display: inline-block;
-  margin-right: 0.5em;
-  color: var(--board-error-fg);
+  color: var(--st-human);
+  font-size: var(--text-sm);
+  white-space: nowrap;
 }
