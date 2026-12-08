@@ -1,9 +1,12 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   act,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../App.tsx";
@@ -146,4 +149,45 @@ it("#1635: 知らせは、1 回の変化で 1 回だけ読む（トースト・�
   await change([cycleEnded("settled", "2026-12-02T00:00:00Z"), old]);
   await screen.findByTestId("toast");
   expect(reads() - before).toBe(1);
+});
+
+// #1771: 知らせは対話の欄に積まず、試作 v8 の .st-toast の形で、画面の右下（対話の欄の手前）に出す。
+it("#1771: トーストは「知らせ」の札・閉じるボタン・読み上げ（aria-live）を持ち、本文の列の右下（対話の欄の手前）に出る", async () => {
+  const { change } = await openWith([old]);
+  await change([
+    {
+      ...cycleEnded("", "2026-12-02T00:00:00Z"),
+      kind: "released",
+      cycle_id: null,
+      end_reason: null,
+      challenge_id: "C-1",
+      challenge_title: "マージした課題",
+    },
+    old,
+  ]);
+  const toast = await screen.findByTestId("toast");
+  const list = screen.getByTestId("toasts");
+  expect(list).toHaveAttribute("aria-live", "polite");
+  expect(toast).toHaveTextContent(/^知らせ/);
+  expect(toast).toHaveTextContent(
+    "「マージした課題」が main へマージされました。",
+  );
+  expect(within(toast).getByRole("button", { name: "閉じる" })).toBeVisible();
+  // 本文の列の中に置き、対話の欄に重ならない
+  expect(list.closest(".shell-column")).not.toBeNull();
+  expect(screen.getByTestId("chat-panel")).not.toContainElement(list);
+  const css = readFileSync(
+    join(import.meta.dirname, "../screens/shell/shell.css"),
+    "utf8",
+  );
+  const rule = (selector: string) => {
+    const at = css.indexOf(`\n${selector} {`);
+    return at < 0 ? "" : css.slice(at, css.indexOf("}", at));
+  };
+  expect(rule(".toasts")).toMatch(/position:\s*absolute/);
+  expect(rule(".toasts")).toMatch(/right:\s*var\(--space-5\)/);
+  expect(rule(".toasts")).toMatch(/bottom:\s*var\(--space-5\)/);
+  expect(rule(".toast")).toMatch(/border-radius:\s*var\(--radius-lg\)/);
+  expect(rule(".toast")).toMatch(/border:\s*1px solid var\(--board-border\)/);
+  expect(rule(".toast")).toMatch(/font-size:\s*var\(--text-md\)/);
 });

@@ -6,7 +6,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { NoticeItem } from "../NoticeItem.tsx";
 import { api } from "../api/client.ts";
 import type {
   ChatMessage,
@@ -16,12 +15,10 @@ import type {
 import { SEND_HINT } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
-import { type NoticeLine, noticeLine } from "../notices.ts";
 import { ErrorText } from "../parts/ErrorText.tsx";
 import { Loading } from "../parts/Loading.tsx";
 import { useScreenData } from "../shell/useScreenData.ts";
 import { formatUsd } from "../usd.ts";
-import { useNotices } from "../useNotices.ts";
 import { ActivityList } from "./ActivityList.tsx";
 import { ChatRuntimeControls, useChatRuntime } from "./ChatRuntimeControls.tsx";
 import { PromptView } from "./PromptView.tsx";
@@ -32,52 +29,9 @@ import {
   CHAT_ADDITION_HINT,
   CHAT_ADDITION_STATE_TEXTS,
   CHAT_DELIVERY_TEXTS,
-  CHAT_EMPTY_TEXT,
-  CHAT_NOTICE_LIMIT,
   CHAT_REPLYING_TEXT,
   CHAT_STATE_TEXTS,
 } from "./texts.ts";
-
-type Entry =
-  | { kind: "message"; message: ChatMessage }
-  | { kind: "notice"; line: NoticeLine };
-
-// 欄に出す知らせ。会話が開いている（started_at がある）ときは、会話の始まりより後のものだけ。
-// 会話が無いときは、直近の CHAT_NOTICE_LIMIT 件まで。どちらも時刻の古い順に返す。
-export function noticesForPanel(
-  lines: readonly NoticeLine[],
-  startedAt: string | null,
-): NoticeLine[] {
-  const t = (l: NoticeLine) => Date.parse(l.at);
-  const byTime = [...lines].sort((a, b) => t(a) - t(b));
-  if (startedAt !== null) {
-    const start = Date.parse(startedAt);
-    return byTime.filter((l) => t(l) > start);
-  }
-  return byTime.slice(-CHAT_NOTICE_LIMIT);
-}
-
-// 発言（id の順）の間へ、知らせを時刻の順に差し込む。知らせは発言の表に書かず、画面の側で並べるだけ。
-function interleave(
-  messages: readonly ChatMessage[],
-  notices: readonly NoticeLine[],
-): Entry[] {
-  const out: Entry[] = [];
-  let i = 0;
-  for (const m of messages) {
-    while (
-      i < notices.length &&
-      Date.parse((notices[i] as NoticeLine).at) < Date.parse(m.created_at)
-    ) {
-      out.push({ kind: "notice", line: notices[i++] as NoticeLine });
-    }
-    out.push({ kind: "message", message: m });
-  }
-  while (i < notices.length) {
-    out.push({ kind: "notice", line: notices[i++] as NoticeLine });
-  }
-  return out;
-}
 
 // いま見ているもの（開いている課題かタスク）。どちらも開いていなければ呼び出し側が null にする。
 export interface Viewing {
@@ -244,7 +198,6 @@ export function ChatPanel({
   const { result, reload } = useScreenData(live, agentName, () =>
     api.chat(agentName),
   );
-  const notices = useNotices(agentName);
   const [error, setError] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -432,13 +385,6 @@ export function ChatPanel({
   const settings = requestedSettings ??
     chat?.settings ?? { model: "", effort: "" };
   const messages = chat ? [...chat.messages].sort((a, b) => a.id - b.id) : [];
-  const entries = interleave(
-    messages,
-    noticesForPanel(
-      notices.map((n) => noticeLine(n, agentName)),
-      chat?.started_at ?? null,
-    ),
-  );
   const replying =
     chat !== null &&
     (chat.state === "replying" || messages.some((m) => m.state === "replying"));
@@ -596,6 +542,7 @@ export function ChatPanel({
       <div
         className="chat-log"
         data-testid="chat-log"
+        aria-busy={result.state === "loading"}
         ref={log}
         hidden={listOpen}
         onScroll={() => {
@@ -612,21 +559,17 @@ export function ChatPanel({
           {result.state === "error" ? (
             <p data-testid="chat-load-error">{errorText(result.error)}</p>
           ) : null}
-          {chat && messages.length === 0 ? <p>{CHAT_EMPTY_TEXT}</p> : null}
-          {entries.length > 0 ? (
+          {/* 会話が空のときは何も出さない（試作 v8。冒頭の案内の文はオーナーの決定 2026-12-08 で消した）。 */}
+          {messages.length > 0 ? (
             <ol className="chat-messages">
-              {entries.map((e) =>
-                e.kind === "message" ? (
-                  <MessageView
-                    key={e.message.id}
-                    m={e.message}
-                    agentName={agentName}
-                    onAnswered={reload}
-                  />
-                ) : (
-                  <NoticeItem key={e.line.key} line={e.line} badge />
-                ),
-              )}
+              {messages.map((m) => (
+                <MessageView
+                  key={m.id}
+                  m={m}
+                  agentName={agentName}
+                  onAnswered={reload}
+                />
+              ))}
             </ol>
           ) : null}
           {replying && !messages.some((m) => m.state === "replying") ? (
@@ -760,8 +703,10 @@ export function ChatPanel({
               止める
             </button>
           ) : null}
+          {/* 送るボタンは試作 v8 の淡い枠（主のボタンの橙の塗りから外す。オーナーの決定 2026-12-08）。 */}
           <button
             type="submit"
+            className="chat-send"
             disabled={
               busy ||
               text.trim() === "" ||

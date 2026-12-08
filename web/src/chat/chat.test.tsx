@@ -126,6 +126,14 @@ async function open(hash = "#/a/alpha/waiting") {
 }
 const panel = () => within(screen.getByTestId("chat-panel"));
 const input = () => screen.getByLabelText("オーケストレーターへの文");
+// 欄が会話を読み終えるまで待つ（会話が空のときは何も出さないので、文では待てない）。
+const loaded = () =>
+  waitFor(() =>
+    expect(screen.getByTestId("chat-log")).toHaveAttribute(
+      "aria-busy",
+      "false",
+    ),
+  );
 // 会話の一覧・新しい会話・費用は見出しの ☰ のメニューの中。契約の利用枠は「使用量」の中。
 const openMenu = () => {
   if (!panel().queryByRole("toolbar", { name: "対話のメニュー" }))
@@ -217,18 +225,19 @@ it("課題詳細でも対話の欄を独立して開閉できる", async () => {
   await waitFor(() => expect(input()).toBeInTheDocument());
 });
 
-it("AC-9: やりとりが 0 件の会話では、「オーケストレーターに、相談や指示を書けます。」が出る", async () => {
+// #1771: 冒頭の案内の文は消した（オーナーの決定 2026-12-08。試作は空のとき何も出さない）。
+it("#1771: やりとりが 0 件の会話では、案内の文を出さず、欄は空のまま", async () => {
   await open();
-  expect(
-    await panel().findByText("オーケストレーターに、相談や指示を書けます。"),
-  ).toBeInTheDocument();
+  await loaded();
+  expect(panel().queryByText(/相談や指示/)).toBeNull();
+  expect(screen.getByTestId("chat-log")).toHaveTextContent(/^$/);
 });
 
 // 対話の欄の作り替え（docs/features/chat-session.md「許可の正本と宣言」）: 道具の範囲の宣言をやめたので、
 // 欄に道具の範囲の表示（やめた文言「すべての道具を許可しています」を含む）は出ない。
 it("欄に、道具の範囲の表示が出ない（会話が空のとき）", async () => {
   await open();
-  await panel().findByText("オーケストレーターに、相談や指示を書けます。");
+  await loaded();
   expect(panel().queryByText(/道具の範囲|すべての道具を許可/)).toBeNull();
 });
 
@@ -384,7 +393,7 @@ it("AC-36: 返事の進行中に「止める」を押すと、stop が呼ばれ�
 
 it("返事が進行中でないとき、「止める」は出ない", async () => {
   await open();
-  await panel().findByText(/相談や指示/);
+  await loaded();
   expect(panel().queryByRole("button", { name: "止める" })).toBeNull();
 });
 
@@ -447,8 +456,7 @@ it("AC-59: 「新しい会話」を押すと、chat/new が呼ばれ、欄のや
   openMenu();
   fireEvent.click(panel().getByRole("button", { name: "新しい会話" }));
   await waitFor(() => expect(calls).toEqual(["new"]));
-  expect(await panel().findByText(/相談や指示/)).toBeInTheDocument();
-  expect(panel().queryByText("前")).toBeNull();
+  await waitFor(() => expect(panel().queryByText("前")).toBeNull());
 });
 
 it("入力欄の先頭の「/」でコマンドの候補（/clear だけ）が出て、選ぶと入力欄に入る", async () => {
@@ -553,7 +561,7 @@ it("空白だけの文では、送るボタンは押せない", async () => {
 
 it("変化の知らせ（workspace_changed）を受けると、GET …/chat を読み直す（新しい口は作らない）", async () => {
   await open();
-  await panel().findByText(/相談や指示/);
+  await loaded();
   chatBody = chatOf({ messages: [msg({ id: 2, body: "新しい返事" })] });
   act(() =>
     FakeEventSource.latest.send({
@@ -592,7 +600,9 @@ it("送っている間に打ち足した文は、送信の成功で消えない"
   expect(input()).toHaveValue("最初の続き");
 });
 
-// ---- Issue #1184: 対話の欄の知らせ（AC-182〜AC-186・AC-191）----
+// ---- Issue #1184 の対話の欄の知らせ（AC-182〜AC-186）は、#1771 で画面の端のトーストへ移した ----
+// オーナーの決定 2026-12-08: 知らせは画面の端に数秒だけ出して消す。会話の欄には積まない。
+// トーストの振る舞いは shell/toasts.test.tsx が確かめる。
 
 const notice = (at: string, over: Partial<Notice> = {}): Notice => ({
   added_count: null,
@@ -607,9 +617,8 @@ const notice = (at: string, over: Partial<Notice> = {}): Notice => ({
   task_title: null,
   ...over,
 });
-const inPanel = () => panel().getAllByRole("listitem");
 
-it("AC-182: 会話が開いているとき、会話の始まりより後の知らせを、発言と合わせて時刻の順に出す", async () => {
+it("#1771: 会話が開いているときも、知らせを欄の発言の間に出さない", async () => {
   chatBody = chatOf({
     started_at: "2026-11-22T00:00:00.000Z",
     session_id: "s",
@@ -624,62 +633,29 @@ it("AC-182: 会話が開いているとき、会話の始まりより後の知�
     ],
   });
   noticesBody = [
-    notice("2026-11-22T04:00:00.000Z", { challenge_title: "あとの課題" }),
     notice("2026-11-22T02:00:00.000Z", { challenge_title: "間の課題" }),
   ];
   await open();
-  await panel().findByText(/間の課題/);
-  const texts = inPanel().map((li) => li.textContent ?? "");
-  expect(texts[0]).toContain("最初の発言");
-  expect(texts[1]).toContain("間の課題");
-  expect(texts[2]).toContain("返事");
-  expect(texts[3]).toContain("あとの課題");
+  await panel().findByText("返事");
+  expect(panel().queryByText(/間の課題/)).toBeNull();
+  expect(panel().queryByText("知らせ")).toBeNull();
 });
 
-it("AC-183: 会話が開いているとき、会話の始まりより前の知らせは出さない", async () => {
-  chatBody = chatOf({
-    started_at: "2026-11-22T00:00:00.000Z",
-    session_id: "s",
-    messages: [msg({ id: 1, role: "owner", body: "発言" })],
-  });
-  noticesBody = [
-    notice("2026-11-21T23:00:00.000Z", { challenge_title: "前の課題" }),
-    notice("2026-11-22T02:00:00.000Z", { challenge_title: "後の課題" }),
-  ];
-  await open();
-  await panel().findByText(/後の課題/);
-  expect(panel().queryByText(/前の課題/)).toBeNull();
-});
-
-it("AC-184: 会話が無いとき、直近の知らせを 3 件まで出す（古いものから 1 件落ちる）", async () => {
-  noticesBody = [1, 2, 3, 4].map((n) =>
+it("#1771: 会話が無いときも、直近の知らせを欄に出さない", async () => {
+  noticesBody = [1, 2, 3].map((n) =>
     notice(`2026-11-22T0${n}:00:00.000Z`, { challenge_title: `課題 ${n}` }),
   );
   await open();
-  await panel().findByText(/課題 4/);
-  expect(panel().queryByText(/課題 1/)).toBeNull();
-  expect(panel().getAllByTestId("notice-item")).toHaveLength(3);
+  await loaded();
+  expect(panel().queryByText(/課題 \d/)).toBeNull();
 });
 
-it("AC-185: 欄の知らせに、「知らせ」の札が付く（発言には付かない）", async () => {
-  chatBody = chatOf({
-    started_at: "2026-11-22T00:00:00.000Z",
-    session_id: "s",
-    messages: [msg({ id: 1, role: "owner", body: "発言" })],
-  });
-  noticesBody = [notice("2026-11-22T02:00:00.000Z")];
-  await open();
-  const item = await panel().findByTestId("notice-item");
-  expect(within(item).getByTestId("notice-badge")).toHaveTextContent("知らせ");
-  expect(panel().getAllByTestId("notice-badge")).toHaveLength(1);
-});
-
-it("AC-186: 知らせが欄に出ているときも、送る要求の本文は、送った文だけになる（承認の印の検査そのもの〔AC-191〕はサーバの試験の範囲で、ここでは知らせが送る側に混ざらないことだけを確かめる）", async () => {
+it("AC-186: 知らせがあるときも、送る要求の本文は、送った文だけになる", async () => {
   noticesBody = [
     notice("2026-11-22T02:00:00.000Z", { challenge_title: "知らせの課題" }),
   ];
   await open();
-  await panel().findByText(/知らせの課題/);
+  await loaded();
   fireEvent.change(input(), { target: { value: "送る文" } });
   fireEvent.click(panel().getByRole("button", { name: "送る" }));
   await waitFor(() => expect(sendBodies).toHaveLength(1));
@@ -717,7 +693,7 @@ for (const [platform, mac] of [
       ...(mac ? { ctrlKey: true } : { metaKey: true }),
     };
     await open();
-    await panel().findByText(/相談や指示/);
+    await loaded();
     fireEvent.change(input(), { target: { value: "日本語" } });
     expect(fireEvent.keyDown(input(), { key: "Enter" })).toBe(true);
     expect(fireEvent.keyDown(input(), { key: "Enter", shiftKey: true })).toBe(
@@ -878,7 +854,7 @@ it("#1460: 送信中に別エージェントへ移っても二重送信せず、
   };
   try {
     await open();
-    await panel().findByText(/相談や指示/);
+    await loaded();
     fireEvent.change(input(), { target: { value: "alpha の送信" } });
     fireEvent.keyDown(input(), {
       key: "Enter",
@@ -1094,4 +1070,74 @@ it("☰ のメニューは Escape・外側のクリック・たたむで閉じ�
   fireEvent.click(panel().getByRole("button", { name: "対話の欄をたたむ" }));
   fireEvent.click(screen.getByRole("button", { name: "対話の欄を開く" }));
   expect(panel().queryByRole("toolbar", { name: "対話のメニュー" })).toBeNull();
+});
+
+// #1771: 対話の欄の残りを試作 v8 に寄せる（オーナーの決定 2026-12-08）。
+const shellCss = () =>
+  readFileSync(join(import.meta.dirname, "../screens/shell/shell.css"), "utf8");
+const shellRule = (selector: string) => {
+  const css = shellCss();
+  const at = css.indexOf(`\n${selector} {`);
+  return at < 0 ? "" : css.slice(at, css.indexOf("}", at));
+};
+
+it("#1771: effort の選択はモデルと同じ行に小さく出る（語も選択も一段小さい文字）", async () => {
+  await open();
+  await loaded();
+  const effort = panel().getByLabelText("対話 effort");
+  const line = effort.closest(".chat-runtime-line");
+  expect(line).not.toBeNull();
+  expect(
+    within(line as HTMLElement).getByLabelText("対話モデル"),
+  ).toBeVisible();
+  expect(effort.closest("label")).toHaveClass("chat-runtime-effort");
+  expect(shellRule(".chat-runtime-line .chat-runtime-effort")).toMatch(
+    /font-size:\s*var\(--text-xs\)/,
+  );
+});
+
+it("#1771: 使用量の詳しい表は既定で閉じ、押すと欄の上に重ねて開く（欄の高さを押し広げない）", async () => {
+  await open();
+  await loaded();
+  const toggle = panel().getByRole("button", { name: "使用量" });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(panel().queryByText(/契約利用枠/)).toBeNull();
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  const table = panel()
+    .getByText(/契約利用枠/)
+    .closest(".chat-runtime-usage");
+  expect(table).not.toBeNull();
+  expect(toggle.getAttribute("aria-controls")).toBe(table?.id);
+  expect(shellRule(".chat-runtime-usage")).toMatch(/position:\s*absolute/);
+  fireEvent.click(toggle);
+  expect(panel().queryByText(/契約利用枠/)).toBeNull();
+});
+
+it("#1771: 送るボタンは塗らない淡い枠（主のボタンの橙の塗りから外す）", async () => {
+  await open();
+  await loaded();
+  const send = panel().getByRole("button", { name: "送る" });
+  expect(send).toHaveClass("chat-send");
+  const rule = shellRule('.chat-actions button[type="submit"].chat-send');
+  expect(rule).toMatch(/background:\s*var\(--board-card-bg\)/);
+  expect(rule).toMatch(/border-color:\s*var\(--board-border\)/);
+  expect(rule).toMatch(/color:\s*var\(--board-fg\)/);
+  expect(rule).toMatch(/font-weight:\s*400/);
+});
+
+it("#1771: 重ねて開いた使用量の表は、Escape と外側のクリックでも閉じる", async () => {
+  await open();
+  await loaded();
+  const toggle = panel().getByRole("button", { name: "使用量" });
+  fireEvent.click(toggle);
+  fireEvent.pointerDown(panel().getByText(/契約利用枠/));
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  toggle.focus();
+  fireEvent.keyDown(document, { key: "Escape" });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(toggle).toHaveFocus();
+  fireEvent.click(toggle);
+  fireEvent.pointerDown(screen.getByTestId("chat-log"));
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
 });

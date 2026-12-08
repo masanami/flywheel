@@ -182,9 +182,9 @@ export function Shell({ live }: { live: LiveState }) {
               ) : null}
               <div className="shell-body">{body}</div>
             </div>
+            {/* 本文の列の右下（対話の欄の手前）に出す。作り直さない（自動で消さないトーストを、切り替えの間も持ち続ける）。 */}
+            <Toasts agentName={agent?.state === "ok" ? agent.name : null} />
           </div>
-          {/* 作り直さない（自動で消さないトーストを、切り替えの間も持ち続ける）。 */}
-          <Toasts agentName={agent?.state === "ok" ? agent.name : null} />
           {chatAgent ? (
             <>
               {chatOpen ? (
