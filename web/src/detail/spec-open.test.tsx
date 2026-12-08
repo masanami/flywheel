@@ -255,6 +255,8 @@ it("AC-308・AC-314 #1383: 下書きづくりの保留を持つ課題では、�
 it("AC-309・AC-314 #1383: 仕様の文書の場所を持つ課題では、spec-open が 1 つ出る", async () => {
   const { root } = await open(noHold(null, "docs/features/x.md"));
   expect(within(root).getAllByTestId("spec-open")).toHaveLength(1);
+  // #1752: 開く口は共通の部品（.open-toggle）
+  expect(within(root).getByTestId("spec-open")).toHaveClass("open-toggle");
 });
 
 it.each([

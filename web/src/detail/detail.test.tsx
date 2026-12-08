@@ -315,6 +315,10 @@ it("AC-233 #808 #1582: approve_plan がある課題の詳細の頭に、計画�
   const { root } = await open(show({ actions: ["approve_plan"] }));
   const w = q(root).getByTestId("detail-waiting");
   expect(within(w).getByTestId("detail-plan-panel-toggle")).toBeTruthy();
+  // #1752: 開く口は共通の部品（.open-toggle）
+  expect(within(w).getByTestId("detail-plan-panel-toggle")).toHaveClass(
+    "open-toggle",
+  );
   expect(
     within(w).queryByRole("link", { name: "計画の承認の画面を開く" }),
   ).toBeNull();
@@ -1398,6 +1402,14 @@ it.each([
     if (category === "in_progress") {
       expect(nodes[0]).toHaveTextContent("品質検査（3 回目）");
       expect(nodes[0]).toHaveTextContent("ほかに 2 タスクが進行中");
+      // #1752: ステップの札と「ほかに n タスクが進行中」は別の要素。後者は札にせず補足の文。
+      expect(q(root).getByTestId("progress-step")).toHaveTextContent(
+        /^品質検査（3 回目）$/,
+      );
+      expect(q(root).getByTestId("progress-step")).toHaveClass("tag");
+      const others = q(root).getByTestId("progress-others");
+      expect(others).toHaveTextContent("ほかに 2 タスクが進行中");
+      expect(others.closest(".tag")).toBeNull();
       expect(q(root).getByTestId("tasks-done")).toHaveTextContent("1");
       expect(q(root).getByTestId("tasks-total")).toHaveTextContent("3");
     }

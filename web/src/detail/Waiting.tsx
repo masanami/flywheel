@@ -11,7 +11,6 @@ import {
 } from "../approve-completion/CompletionApproval.tsx";
 import {
   BUTTON_LABELS,
-  CLOSE_LABEL,
   HOLD_KIND_PARENT_DIRECT,
   PARENT_DIRECT_HOLD_NOTE,
   PROPOSAL_ACTION,
@@ -27,6 +26,7 @@ import {
   hasOptions,
   useHoldAnswer,
 } from "../parts/HoldOptions.tsx";
+import { OpenToggle } from "../parts/OpenToggle.tsx";
 import { PlanApprovalPanel } from "../parts/PlanApprovalPanel.tsx";
 import { SpecDocument } from "../parts/SpecDocument.tsx";
 import { WAITING_HEADING } from "../screens/challenge/words.ts";
@@ -70,14 +70,12 @@ function OpenPlanPanel({
   const [open, setOpen] = useState(false);
   return (
     <div data-testid="detail-plan-panel">
-      <button
-        type="button"
+      <OpenToggle
         data-testid="detail-plan-panel-toggle"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-      >
-        {open ? CLOSE_LABEL : "計画を開いて確かめる"}
-      </button>
+        open={open}
+        openLabel="計画を開いて確かめる"
+        onToggle={() => setOpen((o) => !o)}
+      />
       {open ? (
         <PlanApprovalPanel
           live={live}

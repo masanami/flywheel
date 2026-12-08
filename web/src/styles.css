@@ -40,6 +40,15 @@
   --st-human-bg: #fff4e5;
   --st-ai: #4a3f75;
   --st-ai-bg: #f1eefb;
+  /* 停止（人の番でも AI の番でもなく止まっている。使用量の上限など）は落ち着いた赤み。誤りの赤・人の番の橙と分ける。
+   * 不明（状態を読めない）は灰。札は塗りと破線の枠で、無色（順番待ち）と分ける。
+   * 完了確認（あなたが確かめる番）は青み。問いの橙・リンクの青・動いている緑と分ける。 */
+  --st-stopped: #9c2c5a;
+  --st-stopped-bg: #fbe9f0;
+  --st-unknown: #7c7c84;
+  --st-unknown-bg: #ececef;
+  --st-confirm: #2563a0;
+  --st-confirm-bg: #e5eef8;
 
   /* タスクのフローの図（detail/TaskFlow.tsx）: いま・失敗・通った・まだのステップの箱（-fill）と枠・線（-stroke）、文字。 */
   --flow-current-fill: #dbeafe;
@@ -135,6 +144,12 @@
     --st-human-bg: #3a2a18;
     --st-ai: #c9bdf5;
     --st-ai-bg: #2b2440;
+    --st-stopped: #e0709a;
+    --st-stopped-bg: #3d1f2b;
+    --st-unknown: #8a8a92;
+    --st-unknown-bg: #2c2c31;
+    --st-confirm: #4f8fc0;
+    --st-confirm-bg: #1c2b3a;
 
     --flow-current-fill: #1e2b4d;
     --flow-current-stroke: #8ab4f8;
@@ -631,7 +646,7 @@ body {
   background: var(--phase-cancelled-bg);
   border-color: var(--board-error-fg);
 }
-/* 札（parts/Tag.tsx）。形はここの 1 つ、色は data-tone の 5 つの種類（無色・人の番・AI・動いている・誤り）だけ。
+/* 札（parts/Tag.tsx）。形はここの 1 つ、色は data-tone の種類（parts/Tag.tsx の TAG_TONES）だけ。
  * 置き場所に固有の調整（位置・塗り）は、画面ごとのクラス（.work-count など）の側に置く。
  * .status-pill を並べるのは、まだ Tag にしていないサイクルの画面と「関係」の節の札のため（後で Tag に置き換えて外す）。 */
 .tag,
@@ -660,6 +675,19 @@ body {
 .tag[data-tone="error"] {
   color: var(--board-error-fg);
   border-color: var(--board-error-fg);
+}
+.tag[data-tone="stopped"] {
+  background: var(--st-stopped-bg);
+  border-color: var(--st-stopped);
+}
+.tag[data-tone="unknown"] {
+  background: var(--st-unknown-bg);
+  border-color: var(--st-unknown);
+  border-style: dashed;
+}
+.tag[data-tone="confirm"] {
+  background: var(--st-confirm-bg);
+  border-color: var(--st-confirm);
 }
 .dep-unmet {
   color: var(--board-error-fg);
@@ -925,6 +953,30 @@ textarea:focus-visible {
 }
 button:not(:disabled):hover {
   border-color: var(--board-muted-fg);
+}
+/* 行の中の開く／閉じるのボタン（parts/OpenToggle.tsx）。札（.tag）と同じ高さの控えめな形。
+ * 開閉の印は試作 v8 の ▸／▾。語の横に並べるときの間は、置き場所の側（waiting.css など）で足す。 */
+.open-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+  background: transparent;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+.open-toggle::before {
+  content: "▸";
+  color: var(--board-muted-fg);
+}
+.open-toggle[aria-expanded="true"]::before {
+  content: "▾";
+}
+.open-toggle:not(:disabled):hover {
+  background: var(--st-human-bg);
 }
 button[type="submit"],
 .approval-control button.approval-control-confirm,
