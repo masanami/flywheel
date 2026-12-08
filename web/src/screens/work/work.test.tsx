@@ -140,8 +140,8 @@ it("ステップ・試行・他の実行数・タスク数と停止理由は取�
   ]);
   const first = await within(root).findByRole("link", { name: /課題 C-1/ });
   expect(first).toHaveAttribute("href", "#/a/alpha/challenges/C-1");
-  expect(first).toHaveTextContent("品質検査の3回目");
-  expect(first).toHaveTextContent("他 2 タスク実行中");
+  expect(first).toHaveTextContent("品質検査（3 回目）");
+  expect(first).toHaveTextContent("ほかに 2 タスクが進行中");
   expect(first).toHaveTextContent("タスク 2 / 3");
   expect(first).toHaveTextContent("ひとこと C-1");
   const second = within(root).getByRole("link", { name: /課題 C-2/ });
@@ -158,6 +158,7 @@ it("ステップ・試行・他の実行数・タスク数と停止理由は取�
   const fourth = within(root).getByRole("link", { name: /課題 C-4/ });
   expect(fourth).toHaveTextContent("future-reason");
   expect(fourth).toHaveTextContent("constructor");
+  expect(fourth).not.toHaveTextContent("回目");
   expect(
     root.querySelector("button, input, select, textarea, a details"),
   ).toBeNull();

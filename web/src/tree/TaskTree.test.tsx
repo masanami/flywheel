@@ -43,7 +43,7 @@ it("タスクの箱に progress の語を出し、無ければ出さない（AC-
   const words = screen
     .getAllByTestId("task-box")
     .map((b) => within(b).queryByTestId("task-progress")?.textContent ?? null);
-  expect(words).toEqual(["作業中", "検証待ち", "統合中", "検証済み", null]);
+  expect(words).toEqual(["進行中", "検証待ち", "統合中", "検証済み", null]);
 });
 
 it("AC-205 #807: 前提の無いタスクの箱は、1 列目に出る", () => {

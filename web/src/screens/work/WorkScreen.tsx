@@ -1,28 +1,29 @@
 import { confirmedText } from "../../activity.tsx";
 import { api } from "../../api/client.ts";
 import type { ChallengeCard } from "../../api/types.gen.ts";
-import { label, stepLabel } from "../../labels.ts";
+import {
+  PROGRESS_CATEGORIES,
+  PROGRESS_CATEGORY_LABELS,
+  PROGRESS_REASON_LABELS,
+  type ProgressCategoryKey,
+  label,
+  otherRunningTasksText,
+  progressCategoryOf,
+  stepText,
+} from "../../labels.ts";
 import type { LiveState } from "../../live/useLive.ts";
 import { hrefOf } from "../../shell/route.ts";
 import { useScreenData } from "../../shell/useScreenData.ts";
 import { shortTime } from "../../when.ts";
-import {
-  QUEUED_REASONS,
-  STOP_REASONS,
-  WORK_CATEGORIES,
-  WORK_HELP,
-  WORK_UNKNOWN,
-  type WorkCategory,
-} from "./words.ts";
+import { WORK_HELP, WORK_UNKNOWN } from "./words.ts";
 import "./work.css";
 import { ErrorText } from "../../parts/ErrorText.tsx";
 import { Loading } from "../../parts/Loading.tsx";
 
+type WorkCategory = ProgressCategoryKey;
+
 function categoryOf(c: ChallengeCard): WorkCategory {
-  return (
-    WORK_CATEGORIES.find(([key]) => key === c.card.progress?.category)?.[0] ??
-    "unknown"
-  );
+  return progressCategoryOf(c.card.progress?.category);
 }
 
 // 区分の導出は core の責務。ここでは対象外を数え、受け取った区分に並べるだけ。
@@ -58,10 +59,12 @@ function reasonOf(c: ChallengeCard, category: WorkCategory) {
   const p = c.card.progress;
   if (category === "stopped")
     return p?.stop_reason
-      ? label(STOP_REASONS, p.stop_reason)
+      ? label(PROGRESS_REASON_LABELS, p.stop_reason)
       : "停止理由は不明";
   if (category === "queued")
-    return p?.queued_reason ? label(QUEUED_REASONS, p.queued_reason) : null;
+    return p?.queued_reason
+      ? label(PROGRESS_REASON_LABELS, p.queued_reason)
+      : null;
   if (category === "unknown") {
     if (
       c.card.modifiers.includes("unresponsive") ||
@@ -85,7 +88,6 @@ function WorkRow({
 }: { c: ChallengeCard; category: WorkCategory; agentName: string }) {
   const p = c.card.progress;
   const step = p?.step;
-  const stepName = step ? stepLabel(step.id) : null;
   const reason = reasonOf(c, category);
   const headline = c.card.headline;
   const resumeAt =
@@ -112,10 +114,9 @@ function WorkRow({
             : "—"}
         </small>
         <span className="work-step">
-          {stepName ?? "—"}
-          {step && step.attempt > 1 ? `の${step.attempt}回目` : ""}
+          {step ? stepText(step) : "—"}
           {step && step.other_running_tasks > 0 ? (
-            <small>他 {step.other_running_tasks} タスク実行中</small>
+            <small>{otherRunningTasksText(step.other_running_tasks)}</small>
           ) : null}
         </span>
         {reason || resumeAt ? (
@@ -157,16 +158,20 @@ export function WorkScreen({
         <Loading />
       ) : null}
       {work &&
-        WORK_CATEGORIES.map(([key, title]) => (
+        PROGRESS_CATEGORIES.map((key) => (
           <section className="work-group" key={key} data-work-category={key}>
             <h3 className="work-heading">
               <span>
-                {title}
+                {PROGRESS_CATEGORY_LABELS[key]}
                 <span className="work-count">{work.groups[key].length}</span>
               </span>
               {WORK_HELP[key] ? (
                 <details className="work-help">
-                  <summary aria-label={`${title}の説明`}>?</summary>
+                  <summary
+                    aria-label={`${PROGRESS_CATEGORY_LABELS[key]}の説明`}
+                  >
+                    ?
+                  </summary>
                   <span>{WORK_HELP[key]}</span>
                 </details>
               ) : null}

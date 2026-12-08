@@ -1397,7 +1397,7 @@ it.each([
     if (link) expect(q(root).getByTestId(link)).toBeInTheDocument();
     if (category === "in_progress") {
       expect(nodes[0]).toHaveTextContent("品質検査（3 回目）");
-      expect(nodes[0]).toHaveTextContent("ほかに 2 タスクが実行中");
+      expect(nodes[0]).toHaveTextContent("ほかに 2 タスクが進行中");
       expect(q(root).getByTestId("tasks-done")).toHaveTextContent("1");
       expect(q(root).getByTestId("tasks-total")).toHaveTextContent("3");
     }
@@ -1523,11 +1523,11 @@ it.each([
   [progress({ ai_blocked: true }), "AI からは進めません"],
   [
     progress({ category: "stopped", stop_reason: "budget", ai_handling: true }),
-    "費用の上限に達した",
+    "予算の上限",
   ],
   [
     progress({ category: "queued", queued_reason: "slots_full" }),
-    "同時に走らせる枠が満杯",
+    "同時に走らせる枠の空き待ち",
   ],
 ])("core のフラグと理由だけを表示する", async (p, expected) => {
   const { root } = await open(show({ progress: p }));

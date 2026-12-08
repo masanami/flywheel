@@ -2,21 +2,18 @@ import { useState } from "react";
 import { api } from "../../api/client.ts";
 import { ApiError } from "../../api/error.ts";
 import type { Goal } from "../../api/types.gen.ts";
-import { RELOAD_TEXT } from "../../labels.ts";
+import { BUTTON_LABELS, RELOAD_TEXT } from "../../labels.ts";
 import { RejectControl } from "../../parts/RejectControl.tsx";
 import { errorMessage } from "../../parts/errorMessage.ts";
 import {
-  GOALS_CANCEL_LABEL,
   GOALS_CONFLICT_TEXT,
   GOALS_DUE_FORMAT_TEXT,
   GOALS_DUE_LABEL,
   GOALS_DUE_PLACEHOLDER,
   GOALS_SAVE_FAILED,
-  GOALS_SAVE_LABEL,
   GOALS_STATEMENT_EMPTY_TEXT,
   GOALS_STATEMENT_LABEL,
   GOALS_WITHDRAW_CONFIRM_LABEL,
-  GOALS_WITHDRAW_LABEL,
   GOALS_WITHDRAW_REASON,
   GOALS_WITHDRAW_REASON_LABEL,
 } from "./words.ts";
@@ -119,10 +116,10 @@ export function GoalForm({
       )}
       <div className="goals-form-actions">
         <button type="submit" className="primary" disabled={busy}>
-          {GOALS_SAVE_LABEL}
+          {BUTTON_LABELS.edit.save}
         </button>
         <button type="button" disabled={busy} onClick={onCancel}>
-          {GOALS_CANCEL_LABEL}
+          {BUTTON_LABELS.edit.cancel}
         </button>
         {goal === null || withdrawing ? null : (
           <button
@@ -130,7 +127,7 @@ export function GoalForm({
             disabled={busy}
             onClick={() => setWithdrawing(true)}
           >
-            {GOALS_WITHDRAW_LABEL}
+            {BUTTON_LABELS.edit.withdraw}
           </button>
         )}
       </div>

@@ -1,9 +1,10 @@
 import type { Progress } from "../api/types.gen.ts";
 import {
-  PROGRESS_CATEGORY_LABELS,
   PROGRESS_REASON_LABELS,
-  STEP_LABELS,
   label,
+  otherRunningTasksText,
+  progressCategoryLabel,
+  stepText,
 } from "../labels.ts";
 import { shortTime } from "../when.ts";
 
@@ -16,9 +17,7 @@ export function ProgressCategory({
   if (category != null) {
     return (
       <span className="status-pill" data-testid="progress-category">
-        {Object.hasOwn(PROGRESS_CATEGORY_LABELS, category)
-          ? PROGRESS_CATEGORY_LABELS[category]
-          : PROGRESS_CATEGORY_LABELS.unknown}
+        {progressCategoryLabel(category)}
       </span>
     );
   }
@@ -54,10 +53,9 @@ export function ProgressDetails({ progress }: { progress: Progress }) {
     <>
       {step?.id && (
         <span>
-          {label(STEP_LABELS, step.id)}
-          {step.attempt != null && `（${step.attempt} 回目）`}
+          {stepText(step)}
           {step.other_running_tasks > 0 &&
-            `・ほかに ${step.other_running_tasks} タスクが実行中`}
+            `・${otherRunningTasksText(step.other_running_tasks)}`}
         </span>
       )}
       {(tasks_done != null || tasks_total != null) && (
