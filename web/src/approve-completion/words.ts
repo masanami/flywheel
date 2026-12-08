@@ -1,5 +1,6 @@
 import type { Approval, ApprovalSummary, Task } from "../api/types.gen.ts";
 import { BUTTON_LABELS } from "../labels.ts";
+import { formatUsd } from "../usd.ts";
 
 export const NOT_AWAITING_COMPLETION_TEXT =
   "この課題は、完了確認待ちではありません。";
@@ -57,3 +58,11 @@ export function headMoved(
     latest?.superseded_reason === "undeterminable"
   );
 }
+
+// 完了確認の本文の、残した点の段落の頭に添える語（本文は見出しを立てない。試作 v8 の .v4-body）。
+export const BRIEF_REMAINING_LABEL = "残した点・確かめられなかった点: ";
+
+// 使った額と上限の 1 行（試作 v8 の「使った額 15.3 USD／上限 140 USD」）。上限が無ければ使った額だけ。
+// あなた待ちの行の完了確認と、課題の詳細の判断の箱が同じ書き方を使う。
+export const usedText = (spent: number, limit: number | null): string =>
+  `使った額 ${formatUsd(spent)}${limit !== null ? `／上限 ${formatUsd(limit)}` : ""}`;

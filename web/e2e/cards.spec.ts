@@ -72,15 +72,15 @@ test("#1729: 進行中の区分の箱は、ほかの箱と同じ角・枠の色�
   await expectCards(page, ".work-group, .work-recent", 2);
 });
 
-test("#1729: 課題の詳細の節・状態の帯・保留の選択肢は、同じ角・枠の色・余白を持つ", async ({
+test("#1729: 課題の詳細の節・保留の選択肢は、同じ角・枠の色・余白を持つ（頭の判断の箱は試作 v8 の 2px の枠で別。#1777）", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/challenges/C-8");
   await expect(page.getByTestId("hold-options")).toBeVisible();
   await expectCards(
     page,
-    ".detail-status-band, .detail-section:not(.detail-relation), .hold-options > li",
-    3,
+    ".detail-section:not(.detail-relation), .hold-options > li",
+    2,
   );
 });
 

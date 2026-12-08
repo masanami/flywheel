@@ -9,7 +9,14 @@ export const PLAN_VERSIONS_LABEL = "計画の版";
 export const TREE_HEADING = "タスクのツリー";
 export const WAITING_HEADING = "あなたを待っているもの";
 export const SOURCE_HEADING = "取り込み元";
-export const COST_LABEL = "費用";
-export const BUDGET_LABEL = "予算の上限";
+export const COST_LABEL = "使った額";
+export const BUDGET_LABEL = "上限";
 export const SPEC_COST_NOTE = "（実装の予算には数えません）";
 export const BEFORE_LABEL = "現状";
+// 課題の詳細の頭のパンくずの、課題の語（「あなた待ち ／ 課題 #1491」）。
+export const CRUMB_CHALLENGE = "課題";
+// 判断の箱の名前（読み上げ）。人の番は判断、AI が進めているときはいまの状態。
+export const JUDGE_HUMAN_LABEL = "あなたの判断";
+export const JUDGE_AI_LABEL = "いまの状態";
+// 判断の箱で、あなたを待っているものが無いとき（試作 v8 の進行中の箱）。
+export const NO_JUDGE_TEXT = "あなたの判断はいまは要りません。";

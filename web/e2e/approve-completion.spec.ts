@@ -36,7 +36,8 @@ test("#1558: 完了確認の行は、開くまで本文を出さず、開くと�
     "承認すると PR #412 を main マージする",
   );
   // #1730: 行は画面の見出し（h2）の直下に並ぶので、開いた中身の見出しは h3
-  for (const name of ["期待する結果", "完了の検証", "推奨", "承認の対象"]) {
+  // 推奨は帯、承認の対象は枠の行で、見出しを立てない（試作 v8。#1777）。
+  for (const name of ["期待する結果", "完了の検証"]) {
     await expect(body.getByRole("heading", { level: 3, name })).toBeVisible();
   }
   await expect(

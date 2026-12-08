@@ -112,19 +112,82 @@ const holdPlaces = (root: HTMLElement) =>
     .getAllByTestId("hold-question")
     .map((e) => e.closest(".detail-question") as HTMLElement);
 
-it("AC-91 #808: 課題の詳細の画面では、上の帯の「仕事の状態」に選んでいる印が付く", async () => {
+it("#1777: 課題の詳細の画面では、上の帯のどの画面にも選んでいる印が付かない（戻り先は頭のパンくず）", async () => {
   await open(show());
   const nav = screen.getByRole("navigation", { name: "画面" });
+  for (const name of ["あなた待ち", "仕事の状態", "目標と優先度", "設定"]) {
+    expect(
+      within(nav).getByRole("link", { name }).getAttribute("aria-current"),
+    ).toBeNull();
+  }
+});
+
+it("#1777: 頭はパンくず・題名・判断の箱の順。人の番は橙の箱で、パンくずは「あなた待ち ／ 課題 #<Issue の番号>」、箱に区分・影響・使った額が入る", async () => {
+  const { root } = await open(
+    show({
+      actions: ["approve_plan"],
+      tree: { issue_number: 1491, cost_usd: 62, budget_usd: 180 },
+    }),
+    {
+      extra: {
+        "/api/v1/needs-human": {
+          unreadable_workspaces: [],
+          workspaces: [
+            {
+              name: "alpha",
+              needs_human: {
+                ...emptyStatus.needs_human,
+                challenges: [
+                  {
+                    id: "C-1",
+                    title: "t",
+                    status: "awaiting_plan_approval",
+                    impact: { budget_limit_usd: 180 },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    },
+  );
+  const crumb = q(root).getByTestId("detail-crumb");
+  expect(crumb).toHaveTextContent("あなた待ち ／ 課題 #1491");
   expect(
-    within(nav)
-      .getByRole("link", { name: "仕事の状態" })
-      .getAttribute("aria-current"),
-  ).toBe("page");
+    within(crumb).getByRole("link", { name: "あなた待ち" }),
+  ).toHaveAttribute("href", "#/a/alpha/waiting");
+  const judge = q(root).getByTestId("detail-judgment");
+  expect(judge).toHaveAttribute("data-turn", "human");
+  expect(judge).toHaveAccessibleName("あなたの判断");
+  const order = [crumb, q(root).getByTestId("detail-title"), judge];
+  for (let i = 1; i < order.length; i++)
+    expect(
+      (order[i - 1] as Node).compareDocumentPosition(order[i] as Node),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  // 状態の帯・あなたを待っているもの・使った額は、判断の箱の中にある。
+  for (const id of ["detail-status", "detail-waiting", "detail-used"])
+    expect(judge).toContainElement(q(root).getByTestId(id));
+  expect(await within(judge).findByTestId("impact")).toHaveTextContent(
+    "費用 180 USD まで",
+  );
   expect(
-    within(nav)
-      .getByRole("link", { name: "あなた待ち" })
-      .getAttribute("aria-current"),
-  ).toBeNull();
+    within(q(root).getByTestId("detail-waiting")).getByText("計画の承認"),
+  ).toHaveAttribute("data-fill", "true");
+  expect(q(root).getByTestId("detail-used")).toHaveTextContent(
+    /^使った額 62 USD／上限 180 USD/,
+  );
+});
+
+it("#1777: AI が進めている課題は紫の箱で、パンくずは「仕事の状態 ／ 課題 <課題の番号>」（Issue の番号が無い）", async () => {
+  const { root } = await open(show({ actions: [] }));
+  const judge = q(root).getByTestId("detail-judgment");
+  expect(judge).toHaveAttribute("data-turn", "ai");
+  expect(judge).toHaveAccessibleName("いまの状態");
+  const crumb = q(root).getByTestId("detail-crumb");
+  expect(crumb).toHaveTextContent("仕事の状態 ／ 課題 C-1");
+  expect(within(crumb).queryByTestId("issue-number")).toBeNull();
+  expect(within(judge).queryByTestId("impact")).toBeNull();
 });
 
 it("AC-107 #808: 課題の詳細の API が not_found なら、「見つかりません」と「あなた待ち」へのリンクが出る", async () => {
@@ -283,13 +346,13 @@ it("AC-228 #808: 課題の詳細に、tree の cost_usd が出る", async () => 
 
 it("AC-229 #808: tree の budget_usd が 30 の課題の詳細に、予算の上限の 30 が出る", async () => {
   const { root } = await open(show({ tree: { budget_usd: 30 } }));
-  expect(q(root).getByText("予算の上限")).toBeInTheDocument();
+  expect(q(root).getByTestId("detail-used")).toHaveTextContent("／上限 30 USD");
   expect(q(root).getByTestId("budget")).toHaveTextContent("30");
 });
 
 it("AC-230 #808: tree の budget_usd が null の課題の詳細に、予算の上限は出ない", async () => {
   const { root } = await open(show({ tree: { budget_usd: null } }));
-  expect(q(root).queryByText("予算の上限")).toBeNull();
+  expect(q(root).getByTestId("detail-used")).not.toHaveTextContent("上限");
   expect(q(root).queryByTestId("budget")).toBeNull();
 });
 
@@ -492,10 +555,12 @@ it("AC-239 #808: increase_budget がある課題の詳細に、ターミナル�
   );
 });
 
-it("AC-240 #808: next_human_actions が空の課題の詳細に、「あなたを待っているものはありません。」が出る", async () => {
+it("AC-240 #808・#1777: next_human_actions が空の課題の詳細の判断の箱に、「あなたの判断はいまは要りません。」が出る", async () => {
   const { root } = await open(show({ actions: [] }));
   expect(
-    q(root).getByText("あなたを待っているものはありません。"),
+    within(q(root).getByTestId("detail-judgment")).getByText(
+      "あなたの判断はいまは要りません。",
+    ),
   ).toBeInTheDocument();
 });
 
@@ -1383,7 +1448,6 @@ it.each([
       }),
     );
     const ids = [
-      "detail-status",
       "detail-judgment",
       "detail-background",
       "detail-tree-view",

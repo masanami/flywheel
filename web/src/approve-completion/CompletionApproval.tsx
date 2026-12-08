@@ -15,15 +15,16 @@ import { DirectCompletionView } from "../parts/DirectCompletionView.tsx";
 import { ErrorText } from "../parts/ErrorText.tsx";
 import { Loading } from "../parts/Loading.tsx";
 import { PairsView } from "../parts/StagesDetail.tsx";
+import { Tag } from "../parts/Tag.tsx";
 import { safeHref } from "../safeHref.ts";
 import { CycleStartLine } from "../shell/CycleStartLine.tsx";
 import { ReleaseOnlyLine } from "../shell/ReleaseOnlyLine.tsx";
 import { useScreenData } from "../shell/useScreenData.ts";
-import { formatUsd } from "../usd.ts";
 import { CompletionApproveControl } from "./CompletionApproveControl.tsx";
 import {
   BRIEF_DETAILS_LABEL,
   BRIEF_RECOMMEND_CHECK,
+  BRIEF_REMAINING_LABEL,
   COMPLETION_HELD_NOTE,
   HEAD_MOVED_TEXT,
   HEAD_UNREADABLE_TEXT,
@@ -34,6 +35,7 @@ import {
   prNumberOf,
   recommendationOf,
   releaseMergeInText,
+  usedText,
 } from "./words.ts";
 
 interface Loaded {
@@ -88,22 +90,42 @@ export function ApprovedNote({ result }: { result: ApprovedResult }) {
 }
 
 // 完了の検証が書いた本文。外から来た文を元に書くので、文字のまま出す（リンクや見出しとして描かない）。
-function BriefView({
-  brief,
-  heading: Heading,
-}: { brief: CompletionBrief; heading: "h3" | "h4" }) {
+// 試作 v8 の .v4-body: 見出しを立てず、何を変えたか・何をどう確かめたかの段落を続け、残した点だけ語を添える。
+function BriefView({ brief }: { brief: CompletionBrief }) {
   return (
-    <section aria-label="完了確認の本文" data-testid="completion-brief">
-      <Heading>何を変えたか</Heading>
+    <section
+      className="approval-body"
+      aria-label="完了確認の本文"
+      data-testid="completion-brief"
+    >
       <p className="card-detail-multiline">{brief.changes}</p>
-      <Heading>何をどう確かめたか</Heading>
       <p className="card-detail-multiline">{brief.verification}</p>
       {brief.remaining !== null && (
-        <>
-          <Heading>残した点・確かめられなかった点</Heading>
-          <p className="card-detail-multiline">{brief.remaining}</p>
-        </>
+        <p className="card-detail-multiline">
+          <b>{BRIEF_REMAINING_LABEL}</b>
+          {brief.remaining}
+        </p>
       )}
+    </section>
+  );
+}
+
+// 推奨の帯（試作 v8 の .v4-rec）。「推奨」の札・太字の結論・理由を 1 つの帯に並べる。
+function Recommendation({
+  verdict,
+  reason,
+}: { verdict: string; reason?: string }) {
+  return (
+    <section
+      className="approval-rec"
+      aria-label="推奨"
+      data-testid="completion-recommendation"
+    >
+      <Tag fill tone="ai" className="approval-rec-badge">
+        推奨
+      </Tag>
+      <b>{verdict}</b>
+      {reason ? <span className="card-detail-multiline">{reason}</span> : null}
     </section>
   );
 }
@@ -116,6 +138,7 @@ export function CompletionApproval({
   onReload,
   onResult,
   heading: Heading = "h4",
+  showBudget = true,
 }: {
   live: LiveState;
   agentName: string;
@@ -127,6 +150,8 @@ export function CompletionApproval({
   onResult: (result: ApprovedResult) => void;
   // 見出しの段。あなた待ちの行は画面の見出し（h2）の直下に並ぶので h3、課題の詳細の節の中では h4。
   heading?: "h3" | "h4";
+  // 使った額と上限の行を出すか。課題の詳細の頭は判断の箱の下端に課題全体の使った額を出すので、ここでは出さない。
+  showBudget?: boolean;
 }) {
   const { result, reload } = useScreenData<Loaded>(
     live,
@@ -211,32 +236,32 @@ export function CompletionApproval({
       />
       {brief ? (
         <>
-          <BriefView brief={brief} heading={Heading} />
-          <section aria-label="推奨" data-testid="completion-recommendation">
-            <Heading>推奨</Heading>
-            <p>
-              <b>
-                {brief.recommendation === "approve"
-                  ? RECOMMEND_APPROVE
-                  : BRIEF_RECOMMEND_CHECK}
-              </b>
-            </p>
-            <p className="card-detail-multiline">
-              {brief.recommendation_reason}
-            </p>
-          </section>
+          <BriefView brief={brief} />
+          <Recommendation
+            verdict={
+              brief.recommendation === "approve"
+                ? RECOMMEND_APPROVE
+                : BRIEF_RECOMMEND_CHECK
+            }
+            reason={brief.recommendation_reason}
+          />
+          <details data-testid="completion-details">
+            <summary>{BRIEF_DETAILS_LABEL}</summary>
+            {ruleBody}
+          </details>
         </>
       ) : (
         <>
           {ruleBody}
-          <section aria-label="推奨" data-testid="completion-recommendation">
-            <Heading>推奨</Heading>
-            <p>{recommendationOf(show.tasks)}</p>
-          </section>
+          <Recommendation verdict={recommendationOf(show.tasks)} />
         </>
       )}
-      <section aria-label="承認の対象" data-testid="completion-targets">
-        <Heading>承認の対象</Heading>
+      {/* 承認の対象（試作 v8 の .v3-pr）: 見出しを立てず、承認すると何をマージするかを枠の中に 1 行ずつ出す。 */}
+      <section
+        className="approval-targets"
+        aria-label="承認の対象"
+        data-testid="completion-targets"
+      >
         {approval.releases.length === 0 ? (
           <p data-testid="completion-no-merge">{NO_MERGE_TEXT}</p>
         ) : (
@@ -307,18 +332,6 @@ export function CompletionApproval({
           </ul>
         </div>
       )}
-      {(limit !== null || spent > 0) && (
-        <p data-testid="completion-budget">
-          使った額 {formatUsd(spent)}
-          {limit !== null ? ` / 上限 ${formatUsd(limit)}` : ""}
-        </p>
-      )}
-      {brief && (
-        <details data-testid="completion-details">
-          <summary>{BRIEF_DETAILS_LABEL}</summary>
-          {ruleBody}
-        </details>
-      )}
       <CompletionApproveControl
         approval={approval}
         agentName={agentName}
@@ -335,6 +348,12 @@ export function CompletionApproval({
         }
         onGone={() => setGone(true)}
       />
+      {/* 使った額（試作 v8 の .v3-used）: ボタンの下に小さな灰で出す。 */}
+      {showBudget && (limit !== null || spent > 0) && (
+        <p className="approval-used" data-testid="completion-budget">
+          {usedText(spent, limit)}
+        </p>
+      )}
     </div>
   );
 }

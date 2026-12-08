@@ -16,16 +16,73 @@
 .detail-plan-meta {
   margin: 0.25rem 0;
 }
-.detail-status-band {
+/* 課題の詳細の頭（試作 v8 の structure.css .st-crumb・.st-headline・.st-judge）。
+ * パンくず 12px の灰 → 題名 → 要旨 16px → 判断の箱（枠 2px。人の番は橙、AI が進めているときは紫）。 */
+.detail-crumb {
+  margin: 0 0 var(--space-1-5);
+  font-size: var(--text-sm);
+  color: var(--board-muted-fg);
+}
+.detail > h2 {
+  margin: 0 0 var(--space-1);
+}
+.detail > .detail-headline {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-xl);
+}
+.detail-judge {
+  min-width: 0;
+  margin: 0 0 calc(var(--space-4) + var(--space-0-5));
+  padding: var(--space-3) var(--space-3-5);
+  border: 2px solid var(--st-human);
+  border-radius: var(--radius-xl);
+  background: var(--st-human-bg);
   overflow-wrap: anywhere;
+}
+.detail-judge[data-turn="ai"] {
+  border-color: var(--st-ai);
+  background: var(--st-ai-bg);
+}
+.detail-judge p {
+  margin: var(--space-1) 0;
+  font-size: var(--text-md);
+}
+.detail-judge h4,
+.detail-judge h5 {
+  margin: var(--space-2) 0 var(--space-1);
+  font-size: var(--text-md);
+}
+/* あなたを待っているもの（detail/Waiting.tsx）は箱を持たず、種類ごとに札から始める。 */
+.detail-judge-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.detail-judge-items > li + li {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--board-border);
+}
+.detail-judge-kind {
+  margin-right: var(--space-1-5);
 }
 .detail-status {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.35rem 0.75rem;
-  font-weight: 600;
-  margin-bottom: 0.5rem;
+  align-items: center;
+  gap: var(--space-1-5) var(--space-3);
+  margin-bottom: var(--space-1-5);
+  font-size: var(--text-lg);
+  font-weight: 700;
+}
+/* 使った額（試作 v8 の .v3-used）: 箱の下端に 12px の灰。 */
+.detail-judge > .detail-used {
+  margin: var(--space-2) 0 0;
+  color: var(--board-muted-fg);
+  font-size: var(--text-sm);
+}
+.detail-used-spec {
+  margin-left: var(--space-3);
 }
 /* ステップの札と、その横の「ほかに n タスクが進行中」（札にしない補足の文）。 */
 .progress-step-cell {
@@ -38,9 +95,6 @@
   font-size: var(--text-sm);
   font-weight: normal;
   color: var(--board-muted-fg);
-}
-.detail-status-band .detail-items {
-  margin-bottom: 0;
 }
 .detail-section,
 .detail-tree > section {

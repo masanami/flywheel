@@ -131,9 +131,12 @@ test("計画承認待ちでは背景より前に承認の入口があり、期�
     if (r.url().endsWith("/approval")) approvalRequests.push(r.url());
   });
   await page.goto("/#/a/alpha/challenges/C-3");
-  const status = page.getByTestId("detail-status");
-  await expect(status).toContainText("あなた待ち");
+  // 人の番の判断の箱（#1777）: 頭は種類の札（区分の「あなた待ち」は重ねて出さない）。
   const judgment = page.getByTestId("detail-judgment");
+  await expect(judgment).toHaveAttribute("data-turn", "human");
+  await expect(judgment.getByTestId("detail-waiting")).toContainText(
+    "計画の承認",
+  );
   await expect(judgment.getByTestId("detail-plan-panel-toggle")).toBeVisible();
   const background = page.getByTestId("detail-background");
   await expect(background).toContainText("同じ通知が 2 通届く");

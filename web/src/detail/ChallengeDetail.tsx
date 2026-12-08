@@ -4,14 +4,21 @@ import type { LiveState } from "../live/useLive.ts";
 import { ErrorText } from "../parts/ErrorText.tsx";
 import { FigureView } from "../parts/FigureView.tsx";
 import { IssueLifecycleView } from "../parts/IssueLifecycleView.tsx";
+import { IssueNumberTag } from "../parts/ListMarks.tsx";
 import { Loading } from "../parts/Loading.tsx";
 import { SpecDocument } from "../parts/SpecDocument.tsx";
-import { BACKGROUND_HEADING } from "../screens/challenge/words.ts";
+import {
+  BACKGROUND_HEADING,
+  CRUMB_CHALLENGE,
+  JUDGE_AI_LABEL,
+  JUDGE_HUMAN_LABEL,
+} from "../screens/challenge/words.ts";
 import { NotFound } from "../shell/NotFound.tsx";
+import { TOP_ITEMS } from "../shell/TopBar.tsx";
 import { type ChallengeView, hrefOf } from "../shell/route.ts";
 import { useScreenData } from "../shell/useScreenData.ts";
 import { DetailStages } from "./DetailStages.tsx";
-import { SourceInfo, StatusBand } from "./Items.tsx";
+import { JudgeStatus, JudgeUsed, SourceInfo } from "./Items.tsx";
 import { Body, PlanView } from "./PlanView.tsx";
 import { Relation } from "./Relation.tsx";
 import { RequirementSection } from "./RequirementSection.tsx";
@@ -57,29 +64,59 @@ export function ChallengeDetail({
   const stateLabelOf = (cid: string) =>
     live.data[agentName]?.challenges?.challenges.find((c) => c.id === cid)
       ?.status_label;
+  // 人の番（あなたを待っているものがある）なら橙、AI が進めているときは紫の箱（試作 v8 の .st-judge・.st-judge.running）。
+  const humanTurn = show.card.next_human_actions.length > 0;
+  // パンくずの戻り先: 人の番なら「あなた待ち」、ほかは「仕事の状態」。
+  const crumbScreen = humanTurn ? "waiting" : "work";
+  const crumbLabel =
+    TOP_ITEMS.find((it) => it.screen === crumbScreen)?.label ?? "";
+  // 承認したときの影響は、あなた待ちの一覧と同じ core の値（状況の API の行）を使う。
+  const impact = live.needsHuman?.workspaces
+    .find((w) => w.name === agentName)
+    ?.needs_human.challenges.find((c) => c.id === id)?.impact;
   return (
     <article
       className="detail"
       data-testid="challenge-detail"
       aria-labelledby="detail-title"
     >
+      <p className="detail-crumb" data-testid="detail-crumb">
+        <a
+          href={hrefOf({ kind: "agent", name: agentName, screen: crumbScreen })}
+        >
+          {crumbLabel}
+        </a>{" "}
+        ／ {CRUMB_CHALLENGE}{" "}
+        {show.tree.issue_number != null ? (
+          <IssueNumberTag number={show.tree.issue_number} />
+        ) : (
+          <span className="issue-tag">{show.challenge.id}</span>
+        )}
+      </p>
       <h2 id="detail-title" data-testid="detail-title">
         {show.challenge.title}
       </h2>
       {show.card.headline?.trim() && (
         <p className="detail-headline">{show.card.headline}</p>
       )}
-      <StatusBand show={show} />
-      <div data-testid="detail-judgment" className="detail-judgment">
+      {/* 判断の箱（試作 v8 の .st-judge）: 区分の札・あなたを待っているもの（要約・推奨・ボタン）・使った額を 1 つにまとめる。 */}
+      <section
+        data-testid="detail-judgment"
+        className="detail-judge"
+        data-turn={humanTurn ? "human" : "ai"}
+        aria-label={humanTurn ? JUDGE_HUMAN_LABEL : JUDGE_AI_LABEL}
+      >
+        <JudgeStatus show={show} humanTurn={humanTurn} />
         <Waiting
+          impact={impact}
           live={live}
           show={show}
           agentName={agentName}
           workspacePath={workspacePath}
           reload={reload}
         />
-        {/* 後続の判断操作はこの判断領域に配置する。 */}
-      </div>
+        <JudgeUsed show={show} />
+      </section>
       {show.challenge.description.trim() ||
       show.stages.figure?.trim() ||
       show.requirement ||
