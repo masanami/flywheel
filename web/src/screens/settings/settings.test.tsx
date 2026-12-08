@@ -239,3 +239,12 @@ it("#1731: 設定を読めなかったときは、型の名前（ApiError）を�
   expect(alert).not.toHaveTextContent("ApiError");
   expect(alert).toHaveClass("error-text");
 });
+
+// #1761: 設定の「編集」は小さな「編集」の形。
+it("設定の「編集」は小さな「編集」の形の印を持つ", async () => {
+  const root = await open(settings());
+  await within(root).findByTestId("settings-repos");
+  for (const b of within(root).getAllByRole("button", { name: "編集" })) {
+    expect(b).toHaveClass("small-button");
+  }
+});

@@ -1468,3 +1468,13 @@ it("#1654: 課題の詳細の頭にも 2 つのボタンが出て、「承認」
   expect(posts).toHaveLength(1);
   expect(posts[0]?.body).toBe('{"version":7,"release_heads":{}}');
 });
+
+// #1761: 完了確認の「承認」は主のボタン。「完了だけ承認」は主にしない。
+it("完了確認の「承認」は主のボタンの印を持ち、「完了だけ承認」は持たない", async () => {
+  setup();
+  const m = await open();
+  expect(await button(m)).toHaveClass("primary");
+  expect(within(m).getByTestId("completion-approve-hold")).not.toHaveClass(
+    "primary",
+  );
+});

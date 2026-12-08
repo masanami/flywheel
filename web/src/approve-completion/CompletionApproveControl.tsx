@@ -132,7 +132,7 @@ export function CompletionApproveControl({
       <div className="approval-control">
         <button
           type="button"
-          className="approval-control-confirm"
+          className="approval-control-confirm primary"
           disabled={busy}
           onClick={() => void approve()}
         >
