@@ -12,25 +12,25 @@ import {
   stepText,
 } from "../../labels.ts";
 import type { LiveState } from "../../live/useLive.ts";
+import { ErrorText } from "../../parts/ErrorText.tsx";
+import { Loading } from "../../parts/Loading.tsx";
+import { Tag, type TagTone } from "../../parts/Tag.tsx";
 import { When } from "../../parts/When.tsx";
 import { hrefOf } from "../../shell/route.ts";
 import { useScreenData } from "../../shell/useScreenData.ts";
 import { WORK_HELP, WORK_UNKNOWN } from "./words.ts";
-import "./work.css";
-import { ErrorText } from "../../parts/ErrorText.tsx";
-import { Loading } from "../../parts/Loading.tsx";
-import { Tag, type TagTone } from "../../parts/Tag.tsx";
 
 type WorkCategory = ProgressCategoryKey;
 
-// 区分の見出しと件数の札の色の種類（試作 docs/features/screen-cleanup/prototype/v8.css の区分の見出しの色）。
-// 進行中は AI の紫、あなた待ちは人の番の橙、不明は誤りの色、順番待ちは無色。停止は試作が人の番と同じ橙で塗っている。
+// 区分の見出しと件数の札の色の種類（試作 docs/features/screen-cleanup/prototype/v8.css の区分の見出しの色から）。
+// 進行中は AI の紫、あなた待ちは人の番の橙、順番待ちは無色。停止は人の番でも AI の番でもないので
+// 停止の赤み（試作は人の番と同じ橙だったが、見分けにくかった）。不明は誤りではないので灰。
 const CATEGORY_TONES: Record<WorkCategory, TagTone> = {
   in_progress: "ai",
-  stopped: "human",
+  stopped: "stopped",
   awaiting_human: "human",
   queued: "plain",
-  unknown: "error",
+  unknown: "unknown",
 };
 
 function categoryOf(c: ChallengeCard): WorkCategory {
@@ -124,14 +124,16 @@ function WorkRow({
             ? `タスク ${p.tasks_done} / ${p.tasks_total}`
             : "—"}
         </small>
-        <Tag className="work-step">
-          {step ? stepText(step) : "—"}
+        <span className="work-step-cell">
+          <Tag className="work-step">{step ? stepText(step) : "—"}</Tag>
           {step && step.other_running_tasks > 0 ? (
-            <small>{otherRunningTasksText(step.other_running_tasks)}</small>
+            <small className="work-others">
+              {otherRunningTasksText(step.other_running_tasks)}
+            </small>
           ) : null}
-        </Tag>
+        </span>
         {reason || resumeAt ? (
-          <span className="work-reason">
+          <span className="hint work-reason">
             {reason}
             {resumeAt ? (
               <>
@@ -203,13 +205,13 @@ export function WorkScreen({
               ))}
             </ul>
             {key === "in_progress" ? (
-              <p className="work-hint">
+              <p className="hint">
                 AI が計画を作っているもの {work.planning}{" "}
                 件。できたら「あなた待ち」に出ます。
               </p>
             ) : null}
             {key === "awaiting_human" ? (
-              <p className="work-hint">
+              <p className="hint">
                 完了確認を待っているもの {work.completion}{" "}
                 件は、あなた待ちの画面にだけ出します。
               </p>
@@ -217,7 +219,7 @@ export function WorkScreen({
           </section>
         ))}
       {work ? (
-        <p className="work-hint">
+        <p className="hint">
           AI からは進めないもの {work.aiBlocked}{" "}
           件は、一覧の区分には出しません。
         </p>

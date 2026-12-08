@@ -17,14 +17,14 @@ export function NoticeItem({
           {NOTICE_BADGE}
         </Tag>
       ) : null}{" "}
-      <When className="now-hint" at={line.at} />{" "}
+      <When className="hint" at={line.at} />{" "}
       {line.href ? (
         <a href={line.href}>{line.text}</a>
       ) : (
         <span>{line.text}</span>
       )}
       {line.guide ? (
-        <div className="now-hint" data-testid="notice-guide">
+        <div className="hint" data-testid="notice-guide">
           {line.guide}
         </div>
       ) : null}

@@ -53,10 +53,13 @@ export function ProgressDetails({ progress }: { progress: Progress }) {
   return (
     <>
       {step?.id && (
-        <span>
-          {stepText(step)}
-          {step.other_running_tasks > 0 &&
-            `・${otherRunningTasksText(step.other_running_tasks)}`}
+        <span className="progress-step-cell">
+          <Tag data-testid="progress-step">{stepText(step)}</Tag>
+          {step.other_running_tasks > 0 && (
+            <small className="progress-others" data-testid="progress-others">
+              {otherRunningTasksText(step.other_running_tasks)}
+            </small>
+          )}
         </span>
       )}
       {(tasks_done != null || tasks_total != null) && (

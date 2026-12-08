@@ -19,8 +19,11 @@
 .work-heading[data-tone="human"] {
   color: var(--st-human);
 }
-.work-heading[data-tone="error"] {
-  color: var(--board-error-fg);
+.work-heading[data-tone="stopped"] {
+  color: var(--st-stopped);
+}
+.work-heading[data-tone="unknown"] {
+  color: var(--st-unknown);
 }
 .work-heading[data-tone="plain"] {
   color: var(--board-muted-fg);
@@ -73,8 +76,7 @@
 }
 .work-id,
 .work-tasks,
-.work-latest,
-.work-hint {
+.work-latest {
   color: var(--board-muted-fg);
 }
 .work-title {
@@ -86,21 +88,21 @@
   text-overflow: ellipsis;
   min-width: 0;
 }
-/* ステップの札（parts/Tag の無色）。2 行になりうるので角を小さくする。 */
-.work-step {
-  border-radius: var(--radius-sm);
+/* ステップの札（parts/Tag の無色）と、その横の「ほかに n タスクが進行中」（札にしない補足の文）。 */
+.work-step-cell {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-1-5);
+  min-width: 0;
 }
-.work-step small {
-  display: block;
-}
-.work-reason {
-  grid-column: 2 / -1;
-  font-size: 0.85em;
+.work-others {
+  font-size: var(--text-sm);
   color: var(--board-muted-fg);
 }
-.work-hint {
-  font-size: 0.85em;
-  overflow-wrap: anywhere;
+/* 止まっている理由。色と大きさは .hint（styles.css）。 */
+.work-reason {
+  grid-column: 2 / -1;
 }
 .work-recent {
   overflow-wrap: anywhere;

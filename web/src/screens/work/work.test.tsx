@@ -117,8 +117,8 @@ it("区分は API の順と値を保ち、欠落・未知の区分は不明、�
   ]);
 });
 
-// #1734: 区分の見出しと件数の札は試作（v8.css）の色。進行中＝AI の紫、あなた待ち・停止＝人の番の橙、
-// 不明＝誤りの色、順番待ち＝無色。ステップの札は前提待ちの青を流用せず無色。
+// #1734・#1752: 区分の見出しと件数の札の色。進行中＝AI の紫、停止＝停止の赤み、あなた待ち＝人の番の橙、
+// 順番待ち＝無色、不明＝灰。5 つが互いに見分けられる。ステップの札は前提待ちの青を流用せず無色。
 it("区分の見出しと件数の札は区分ごとの色の種類、ステップの札は無色", async () => {
   const root = await open([
     row("C-1", { step: { id: "quality", attempt: 1, other_running_tasks: 0 } }),
@@ -140,10 +140,10 @@ it("区分の見出しと件数の札は区分ごとの色の種類、ステッ�
   );
   expect(tones).toEqual({
     in_progress: ["ai", "ai"],
-    stopped: ["human", "human"],
+    stopped: ["stopped", "stopped"],
     awaiting_human: ["human", "human"],
     queued: ["plain", "plain"],
-    unknown: ["error", "error"],
+    unknown: ["unknown", "unknown"],
   });
   for (const step of root.querySelectorAll(".work-step.tag")) {
     expect(step).toHaveAttribute("data-tone", "plain");
@@ -159,8 +159,11 @@ it("区分の見出しの色は状態色の変数で塗り、ステップの札�
   };
   expect(rule('.work-heading[data-tone="ai"]')).toContain("var(--st-ai)");
   expect(rule('.work-heading[data-tone="human"]')).toContain("var(--st-human)");
-  expect(rule('.work-heading[data-tone="error"]')).toContain(
-    "var(--board-error-fg)",
+  expect(rule('.work-heading[data-tone="stopped"]')).toContain(
+    "var(--st-stopped)",
+  );
+  expect(rule('.work-heading[data-tone="unknown"]')).toContain(
+    "var(--st-unknown)",
   );
   expect(rule('.work-heading[data-tone="plain"]')).toContain(
     "var(--board-muted-fg)",
@@ -197,6 +200,13 @@ it("ステップ・試行・他の実行数・タスク数と停止理由は取�
   expect(first).toHaveAttribute("href", "#/a/alpha/challenges/C-1");
   expect(first).toHaveTextContent("品質検査（3 回目）");
   expect(first).toHaveTextContent("ほかに 2 タスクが進行中");
+  // #1752: ステップの札と「ほかに n タスクが進行中」は別の要素。後者は札にせず補足の文。
+  expect(first.querySelector(".work-step.tag")).toHaveTextContent(
+    /^品質検査（3 回目）$/,
+  );
+  const others = first.querySelector(".work-others");
+  expect(others).toHaveTextContent("ほかに 2 タスクが進行中");
+  expect(others?.closest(".tag")).toBeNull();
   expect(first).toHaveTextContent("タスク 2 / 3");
   expect(first).toHaveTextContent("ひとこと C-1");
   const second = within(root).getByRole("link", { name: /課題 C-2/ });

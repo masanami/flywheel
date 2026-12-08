@@ -14,8 +14,8 @@ export function SliceSplitHold({ split }: { split: SliceSplit }) {
               {i + 1}. {s.title}
             </b>
           </p>
-          <p style={{ whiteSpace: "pre-wrap" }}>要旨: {s.summary}</p>
-          <p style={{ whiteSpace: "pre-wrap" }}>範囲: {s.scope}</p>
+          <p className="card-detail-multiline">要旨: {s.summary}</p>
+          <p className="card-detail-multiline">範囲: {s.scope}</p>
           <p>リポジトリ: {s.repo}</p>
           <p>
             前に済ませる区切り:{" "}
@@ -24,7 +24,7 @@ export function SliceSplitHold({ split }: { split: SliceSplit }) {
         </div>
       ))}
       {split.reason !== null && (
-        <p style={{ whiteSpace: "pre-wrap" }}>分ける理由: {split.reason}</p>
+        <p className="card-detail-multiline">分ける理由: {split.reason}</p>
       )}
       {split.evidence_path !== null && <p>証跡の場所: {split.evidence_path}</p>}
     </div>

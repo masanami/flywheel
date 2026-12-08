@@ -187,7 +187,7 @@ function TaskView({
       data-testid="task-detail"
       aria-labelledby="task-title"
     >
-      <p className="task-crumb" data-testid="task-crumb">
+      <p className="hint task-crumb" data-testid="task-crumb">
         <a
           href={hrefOf({
             kind: "agent",
@@ -362,7 +362,7 @@ function TaskView({
         >
           <h3>{TASK_FLOW_REASON_HEADING}</h3>
           {/* 計画を作った判断点の文。Markdown として整えず、そのまま文字で出す。 */}
-          <p style={{ whiteSpace: "pre-wrap" }}>{task.flow_reason}</p>
+          <p className="card-detail-multiline">{task.flow_reason}</p>
         </section>
       ) : null}
       <section aria-label="やること" data-testid="task-body">
@@ -455,7 +455,7 @@ function DelegateSection({
           </span>
         </p>
       ) : null}
-      <p data-testid="delegate-summary" style={{ whiteSpace: "pre-wrap" }}>
+      <p data-testid="delegate-summary" className="card-detail-multiline">
         {d.summary}
       </p>
       {d.requested_kind !== null ? (
@@ -608,19 +608,21 @@ function StepsTable({
   return (
     <div data-testid="delegate-steps">
       <h4>ステップの進み</h4>
-      <table>
-        <thead>
-          <tr>
-            <th>ステップ</th>
-            <th>結果</th>
-            <th>時間</th>
-            <th>費用</th>
-            <th>モデル</th>
-            <th>種類・区分</th>
-          </tr>
-        </thead>
-        <tbody>{rows}</tbody>
-      </table>
+      <div className="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>ステップ</th>
+              <th>結果</th>
+              <th>時間</th>
+              <th>費用</th>
+              <th>モデル</th>
+              <th>種類・区分</th>
+            </tr>
+          </thead>
+          <tbody>{rows}</tbody>
+        </table>
+      </div>
       <p data-testid="delegate-steps-total">合計 {formatUsd(total)}</p>
     </div>
   );

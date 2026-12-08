@@ -40,6 +40,15 @@
   --st-human-bg: #fff4e5;
   --st-ai: #4a3f75;
   --st-ai-bg: #f1eefb;
+  /* 停止（人の番でも AI の番でもなく止まっている。使用量の上限など）は落ち着いた赤み。誤りの赤・人の番の橙と分ける。
+   * 不明（状態を読めない）は灰。札は塗りと破線の枠で、無色（順番待ち）と分ける。
+   * 完了確認（あなたが確かめる番）は青み。問いの橙・リンクの青・動いている緑と分ける。 */
+  --st-stopped: #9c2c5a;
+  --st-stopped-bg: #fbe9f0;
+  --st-unknown: #7c7c84;
+  --st-unknown-bg: #ececef;
+  --st-confirm: #2563a0;
+  --st-confirm-bg: #e5eef8;
 
   /* タスクのフローの図（detail/TaskFlow.tsx）: いま・失敗・通った・まだのステップの箱（-fill）と枠・線（-stroke）、文字。 */
   --flow-current-fill: #dbeafe;
@@ -135,6 +144,12 @@
     --st-human-bg: #3a2a18;
     --st-ai: #c9bdf5;
     --st-ai-bg: #2b2440;
+    --st-stopped: #e0709a;
+    --st-stopped-bg: #3d1f2b;
+    --st-unknown: #8a8a92;
+    --st-unknown-bg: #2c2c31;
+    --st-confirm: #4f8fc0;
+    --st-confirm-bg: #1c2b3a;
 
     --flow-current-fill: #1e2b4d;
     --flow-current-stroke: #8ab4f8;
@@ -196,10 +211,6 @@ body {
   color: #1c1c1f;
 }
 
-.approval-control-question {
-  color: var(--board-muted-fg);
-}
-
 /* 誤りの表示（共通の部品 ErrorText）。役割が alert の誤りは、この印で誤りの色にする。 */
 .error-text {
   color: var(--board-error-fg);
@@ -216,6 +227,16 @@ body {
 .card-detail-multiline {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* 表の横スクロールの枠（設定の表・タスクの詳細のステップの表）。画面の中身（.shell-body）は語の途中でも折り返すので、
+ * 列の多い表は狭い幅で語が 1 字ずつ折れて読めなくなる。枠の中では空白でだけ折り（日本語の続きも途中で折らない）、
+ * 表が枠より広ければ枠の中で横にスクロールさせる（幅 360px）。 */
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-wrap: normal;
+  word-break: keep-all;
 }
 
 /* 通したコンフリクトの解消の行（共有の部品 ConflictFixesView）。直したファイルの名前は、ディレクトリを含む空白の無い長い語になりうる
@@ -477,10 +498,8 @@ body {
   color: var(--board-muted-fg);
   margin: 4px 0;
 }
-/* 返事の途中に送った発言の読まれ方と、まだ読まれていない指示の一覧（#1475）。 */
+/* 返事の途中に送った発言の読まれ方（色と大きさは .hint）と、まだ読まれていない指示の一覧（#1475）。 */
 .chat-delivery {
-  color: var(--board-muted-fg);
-  font-size: var(--text-sm);
   margin: 2px 0 0;
 }
 .chat-additions {
@@ -627,7 +646,7 @@ body {
   background: var(--phase-cancelled-bg);
   border-color: var(--board-error-fg);
 }
-/* 札（parts/Tag.tsx）。形はここの 1 つ、色は data-tone の 5 つの種類（無色・人の番・AI・動いている・誤り）だけ。
+/* 札（parts/Tag.tsx）。形はここの 1 つ、色は data-tone の種類（parts/Tag.tsx の TAG_TONES）だけ。
  * 置き場所に固有の調整（位置・塗り）は、画面ごとのクラス（.work-count など）の側に置く。
  * .status-pill を並べるのは、まだ Tag にしていないサイクルの画面と「関係」の節の札のため（後で Tag に置き換えて外す）。 */
 .tag,
@@ -656,6 +675,19 @@ body {
 .tag[data-tone="error"] {
   color: var(--board-error-fg);
   border-color: var(--board-error-fg);
+}
+.tag[data-tone="stopped"] {
+  background: var(--st-stopped-bg);
+  border-color: var(--st-stopped);
+}
+.tag[data-tone="unknown"] {
+  background: var(--st-unknown-bg);
+  border-color: var(--st-unknown);
+  border-style: dashed;
+}
+.tag[data-tone="confirm"] {
+  background: var(--st-confirm-bg);
+  border-color: var(--st-confirm);
 }
 .dep-unmet {
   color: var(--board-error-fg);
@@ -728,7 +760,6 @@ a.task-box:hover {
 }
 .detail h4 {
   margin: 0.6rem 0 0.2rem;
-  font-size: 0.9rem;
 }
 .detail-items {
   display: flex;
@@ -768,7 +799,7 @@ a.task-box:hover {
   margin: 0.3rem 0;
   overflow-wrap: anywhere;
 }
-/* ---- 区分・一覧の行・補足の文（now-*） ---- */
+/* ---- 区分・一覧の行（now-*）。補足の文は .hint ---- */
 .now-block {
   margin: 1rem 0;
   min-width: 0;
@@ -789,11 +820,6 @@ a.task-box:hover {
   padding-left: 1rem;
   list-style: disc;
 }
-.now-hint {
-  margin: 0.1rem 0;
-  color: var(--board-muted-fg);
-  overflow-wrap: anywhere;
-}
 .now-command {
   display: block;
   margin: 0.2rem 0;
@@ -801,7 +827,7 @@ a.task-box:hover {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.now-hint .now-command {
+.hint .now-command {
   display: inline;
 }
 
@@ -853,8 +879,6 @@ a.task-box:hover {
 }
 .task-crumb {
   margin: 0;
-  color: var(--board-muted-fg);
-  font-size: 0.85rem;
 }
 .task-links,
 .task-holds {
@@ -930,6 +954,30 @@ textarea:focus-visible {
 button:not(:disabled):hover {
   border-color: var(--board-muted-fg);
 }
+/* 行の中の開く／閉じるのボタン（parts/OpenToggle.tsx）。札（.tag）と同じ高さの控えめな形。
+ * 開閉の印は試作 v8 の ▸／▾。語の横に並べるときの間は、置き場所の側（waiting.css など）で足す。 */
+.open-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+  background: transparent;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+.open-toggle::before {
+  content: "▸";
+  color: var(--board-muted-fg);
+}
+.open-toggle[aria-expanded="true"]::before {
+  content: "▾";
+}
+.open-toggle:not(:disabled):hover {
+  background: var(--st-human-bg);
+}
 button[type="submit"],
 .approval-control button.approval-control-confirm,
 .now-ingest-actions button {
@@ -950,13 +998,48 @@ input[type="text"] {
 textarea {
   resize: vertical;
 }
+/* 見出しの大きさ（#1730）。画面の中の h2〜h4 の大きさはここの 1 か所で決める（置き場ごとに上書きしない）。
+ * h2＝画面の見出し、h3＝節・あなた待ちの行の中身、h4＝節の中の小見出し。Markdown の本文（.md）と対話の欄の頭は別に決める。 */
 .shell-body h2 {
-  margin: 4px 0 8px;
+  margin: var(--space-1) 0 var(--space-2);
   font-size: var(--text-2xl);
   line-height: 1.4;
 }
 .shell-body h3 {
   font-size: var(--text-lg);
+}
+.shell-body h4 {
+  font-size: var(--text-base);
+}
+/* 画面の頭: 見出しの下の 1 行の説明（.screen-lead）と、変え方の案内の枠（.screen-guide。中の small は例）。 */
+.screen-lead {
+  margin: 0 0 var(--space-3-5);
+  color: var(--board-muted-fg);
+  font-size: var(--text-md);
+}
+.screen-guide {
+  margin: var(--space-2) 0 var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  background: var(--board-column-bg);
+  border-left: 3px solid var(--board-link);
+}
+.screen-guide small {
+  display: block;
+  color: var(--board-muted-fg);
+}
+/* 補足の灰色の文（#1730）。大きさはこの 1 つ。段落のときだけ上下の余白をそろえる。
+ * .now-hint はサイクルの画面（cycle/）の分。後でそちらを .hint にまとめるまで同じ見た目にしておく。 */
+.hint,
+.now-hint {
+  color: var(--board-muted-fg);
+  font-size: var(--text-sm);
+  font-weight: normal;
+  overflow-wrap: anywhere;
+}
+p.hint,
+div.hint,
+p.now-hint {
+  margin: var(--space-1) 0;
 }
 .now-block h3 {
   margin: 0 0 8px;
@@ -1005,9 +1088,6 @@ textarea {
 }
 .now-list > :last-child {
   border-bottom: none;
-}
-.now-hint {
-  font-size: var(--text-sm);
 }
 .now-list > .notice-item {
   padding: 5px 0;
@@ -1086,7 +1166,6 @@ textarea {
   padding: 6px 14px;
   border-radius: var(--radius-lg);
 }
-.approval-control-question,
 .approval-control-error {
   font-size: var(--text-sm);
 }

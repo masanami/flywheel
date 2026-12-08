@@ -26,10 +26,8 @@
   flex: 1 1 200px;
   min-width: 0;
 }
-.waiting-screen .waiting-hint,
+/* 補足の文・待った時間の色と大きさは .hint（styles.css）。 */
 .waiting-screen .waiting-time {
-  color: var(--board-muted-fg);
-  font-size: var(--text-sm);
   margin: 0 0 4px;
 }
 .waiting-screen .waiting-questions li {
@@ -49,8 +47,13 @@
   white-space: pre-wrap;
 }
 
-.waiting-open {
-  margin-top: 0.25rem;
+/* 開くボタンは課題名の横に少し離して置く。問いの行では、問いの一覧の下の行に置く（左端に揃える）。 */
+.waiting-screen .waiting-content > .open-toggle {
+  margin-inline-start: var(--space-2);
+}
+.waiting-screen .waiting-content > .waiting-open {
+  margin-top: var(--space-1);
+  margin-inline-start: 0;
 }
 
 .waiting-done {

@@ -1,7 +1,5 @@
 /* 「その他」の画面の見た目。日常では使わない画面なので、控えめな見出しと注記だけを持つ。 */
-.more-screen .more-lead {
-  color: var(--board-muted-fg);
-}
+/* 画面の頭（.screen-lead）は styles.css。 */
 .more-screen .more-sec {
   margin: 16px 0;
 }

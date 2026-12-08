@@ -6,18 +6,14 @@ import {
   CompletionApproval,
 } from "../../approve-completion/CompletionApproval.tsx";
 import { useChat } from "../../chat/context.ts";
-import {
-  BUTTON_LABELS,
-  CLOSE_LABEL,
-  OPEN_LABEL,
-  PROPOSAL_ACTION,
-} from "../../labels.ts";
+import { BUTTON_LABELS, PROPOSAL_ACTION } from "../../labels.ts";
 import { useFreshQuestions } from "../../live/useFreshQuestions.ts";
 import type { LiveState } from "../../live/useLive.ts";
 import { ErrorText } from "../../parts/ErrorText.tsx";
 import { AnswerHolds } from "../../parts/HoldAnswer.tsx";
 import { IssueLifecycleView } from "../../parts/IssueLifecycleView.tsx";
 import { Loading } from "../../parts/Loading.tsx";
+import { OpenToggle } from "../../parts/OpenToggle.tsx";
 import { PlanApprovalPanel } from "../../parts/PlanApprovalPanel.tsx";
 import { Tag, type TagTone } from "../../parts/Tag.tsx";
 import { CycleStartLine } from "../../shell/CycleStartLine.tsx";
@@ -50,10 +46,10 @@ import {
   rejectableOf,
 } from "./words.ts";
 
-// 区分の札の色の種類。完了確認は「あなたが確かめる番」なので問いと同じ人の番（試作の完了確認の札は人の番の橙）。
+// 区分の札の色の種類。完了確認は問いと見分けるため専用の青み（confirm）。
 // 緑（動いている）は実際に動いているときだけに使うので、ここでは使わない。
 const CATEGORY_TONES: Record<ReturnType<typeof categoryOf>, TagTone> = {
-  completion: "human",
+  completion: "confirm",
   question: "human",
   proposal: "plain",
   plan: "ai",
@@ -110,10 +106,10 @@ function WaitingItem({
             {STALLED_LABEL}
           </strong>
         ) : null}
-        {other ? <p className="waiting-hint">{other}</p> : null}
+        {other ? <p className="hint">{other}</p> : null}
         {row.questions?.length ? (
           <>
-            <p className="waiting-hint">{row.challengeTitle}</p>
+            <p className="hint">{row.challengeTitle}</p>
             <ul className="waiting-questions">
               {row.questions.map((q) => {
                 const time = formatWaited(q.raisedAt ?? null, Date.now());
@@ -122,7 +118,7 @@ function WaitingItem({
                     <a href={q.href}>{q.title}</a>
                     {time ? (
                       <span
-                        className="waiting-time"
+                        className="hint waiting-time"
                         data-testid="question-waited"
                       >
                         {time}
@@ -132,14 +128,11 @@ function WaitingItem({
                 );
               })}
             </ul>
-            <button
-              type="button"
+            <OpenToggle
               className="waiting-open"
-              aria-expanded={open}
-              onClick={() => setOpen((o) => !o)}
-            >
-              {open ? CLOSE_LABEL : OPEN_LABEL}
-            </button>
+              open={open}
+              onToggle={() => setOpen((o) => !o)}
+            />
           </>
         ) : (
           <>
@@ -148,16 +141,9 @@ function WaitingItem({
             ) : (
               <b>{row.title}</b>
             )}
-            {row.hint ? <p className="waiting-hint">{row.hint}</p> : null}
+            {row.hint ? <p className="hint">{row.hint}</p> : null}
             {openable ? (
-              <button
-                type="button"
-                className="waiting-open"
-                aria-expanded={open}
-                onClick={() => setOpen((o) => !o)}
-              >
-                {open ? CLOSE_LABEL : OPEN_LABEL}
-              </button>
+              <OpenToggle open={open} onToggle={() => setOpen((o) => !o)} />
             ) : null}
             {row.kind === "slot" ? (
               <button type="button" onClick={() => chat.openAndFocus()}>
@@ -166,19 +152,17 @@ function WaitingItem({
             ) : null}
             {row.kind === "completion_approval" && row.challengeId ? (
               <>
-                <button
-                  type="button"
-                  aria-expanded={open}
+                <OpenToggle
                   data-testid="completion-toggle"
-                  onClick={() => setOpen((v) => !v)}
-                >
-                  {open ? CLOSE_LABEL : OPEN_LABEL}
-                </button>
+                  open={open}
+                  onToggle={() => setOpen((v) => !v)}
+                />
                 {open ? (
                   <CompletionApproval
                     live={live}
                     agentName={agentName}
                     id={row.challengeId}
+                    heading="h3"
                     onResult={(r) => onResult(row.title, r)}
                   />
                 ) : null}
@@ -209,6 +193,7 @@ function WaitingItem({
             agentName={agentName}
             id={row.challengeId}
             proposal={category === "proposal"}
+            heading="h3"
             rejectable={rejectableOf(row)}
             onStart={() => onDone(null)}
             onRejected={(title, cycle) =>
@@ -227,7 +212,7 @@ function WaitingItem({
           />
         ) : null}
       </div>
-      {waited ? <span className="waiting-time">{waited}</span> : null}
+      {waited ? <span className="hint waiting-time">{waited}</span> : null}
     </li>
   );
 }
@@ -322,7 +307,7 @@ export function WaitingScreen({
       {approvedList.map((a, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: 追記だけの一覧
         <div key={i}>
-          <p className="waiting-hint">{a.title}</p>
+          <p className="hint">{a.title}</p>
           <ApprovedNote result={a.result} />
         </div>
       ))}
@@ -382,10 +367,10 @@ export function WaitingScreen({
               <ul className="waiting-list">
                 {blocked.map((o) => (
                   <li key={o.key} className="waiting-row card">
-                    <span className="waiting-hint">{o.title}</span>
+                    <span className="hint">{o.title}</span>
                     <div className="waiting-content">
                       <a href={o.href}>{o.summary}</a>
-                      <p className="waiting-hint">{o.reason}</p>
+                      <p className="hint">{o.reason}</p>
                     </div>
                   </li>
                 ))}
@@ -407,7 +392,7 @@ export function WaitingScreen({
               <ul className="waiting-list">
                 {ai.map((c) => (
                   <li key={c.id} className="waiting-row card">
-                    <span className="waiting-hint">{c.reason}</span>
+                    <span className="hint">{c.reason}</span>
                     <a
                       href={hrefOf({
                         kind: "challenge",

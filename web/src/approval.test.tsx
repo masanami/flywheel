@@ -288,6 +288,9 @@ it("#1582: 計画の部品に、費用の見込み・上限の理由・Issue の
   expect(within(panel).getByTestId("plan-task-flows")).toHaveTextContent(
     "通常の変更",
   );
+  expect(within(panel).getByTestId("plan-task-flow-reason")).toHaveClass(
+    "card-detail-multiline",
+  );
   expect(
     within(panel).getByTestId("plan-panel-spec-answers"),
   ).toHaveTextContent("今月分");
