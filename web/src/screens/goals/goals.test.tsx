@@ -455,3 +455,17 @@ it("直している目標が一覧から消えたら（別の経路で取り下�
   );
   expect(within(root).getByTestId("goals-add")).toBeEnabled();
 });
+
+// #1761: 優先度の行の「編集」と「目標を足す」は小さな「編集」の形。
+it("優先度の行の「編集」と「目標を足す」は小さな「編集」の形の印を持つ", async () => {
+  const root = await open({
+    body: "- **P0**: 壊れているもの",
+    heading: "優先度",
+    state: "ok",
+  });
+  await within(root).findByTestId("goals-priorities");
+  expect(within(root).getByRole("button", { name: "P0 を編集" })).toHaveClass(
+    "small-button",
+  );
+  expect(within(root).getByTestId("goals-add")).toHaveClass("small-button");
+});

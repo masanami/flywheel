@@ -237,3 +237,11 @@ it.each(["terminal_state", "invalid_transition"])(
     expect(document.body.textContent).not.toContain("internal words");
   },
 );
+
+// #1761: 計画の「承認」は主のボタン（丸く、人の番の橙の塗り）。
+it("計画の「承認」は主のボタンの印を持つ", async () => {
+  open(summary());
+  expect(await screen.findByTestId("plan-panel-approve")).toHaveClass(
+    "primary",
+  );
+});

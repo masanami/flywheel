@@ -82,6 +82,7 @@ export function GoalsScreen({
           <h3 id="goals-list-heading">{GOALS_HEADING}</h3>
           <button
             type="button"
+            className="small-button"
             data-testid="goals-add"
             disabled={form !== null}
             onClick={() => setForm({ goal: null })}
@@ -125,7 +126,7 @@ export function GoalsScreen({
                     </span>
                     <button
                       type="button"
-                      className="goals-edit"
+                      className="goals-edit small-button"
                       aria-label={`${g.statement} を編集`}
                       disabled={form !== null}
                       onClick={() => setForm({ goal: g })}
@@ -168,7 +169,7 @@ export function GoalsScreen({
                 return id === null ? null : (
                   <button
                     type="button"
-                    className="goals-edit"
+                    className="goals-edit small-button"
                     aria-label={`${id} を編集`}
                     onClick={() => chat.openAndFocus(priorityEditDraft(id))}
                   >

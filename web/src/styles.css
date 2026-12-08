@@ -106,6 +106,8 @@
   --radius-2xl: 12px;
   --radius-pill: 999px;
   --radius-round: 50%;
+  /* 主のボタンの文字の色。人の番の橙（--st-human）の地に載せる（ライトは白・ダークは暗色。どちらもコントラスト比 4.5 以上）。 */
+  --st-human-on: #ffffff;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -139,6 +141,7 @@
     --phase-done-bg: #2a2b30;
     --phase-cancelled-bg: #4a2323;
     --phase-border: #6b6b72;
+    --st-human-on: #1c1c1f;
 
     --st-human: #f5a25d;
     --st-human-bg: #3a2a18;
@@ -187,29 +190,7 @@ body {
   gap: 0.35rem;
 }
 
-.approval-control button {
-  font: inherit;
-  border: 1px solid var(--board-needs-human-border);
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-
-.approval-control button:disabled {
-  cursor: default;
-  opacity: 0.6;
-}
-
-/* 確定ボタンの強調。セレクタを `.approval-control button.approval-control-confirm` にしているのは詳細度のため
-   （単独のクラスでは、直前の `.approval-control button` の background・color に負ける）。 */
-.approval-control button.approval-control-confirm {
-  background: var(--board-needs-human-border);
-  /* 背景は両テーマとも暖色系（light #e8b93f / dark #caa03a）。color: inherit の
-     ままだとダークテーマで前景が #e7e7ea になりコントラスト比が約 2.1:1 に落ち、
-     ラベルが読みにくくなる（WCAG AA の 4.5:1 未満）。承認は
-     誤操作の影響が大きい操作なので、文字色を暗色に固定して両テーマで読めるようにする。 */
-  color: #1c1c1f;
-}
+/* 承認の操作の中のボタンは共通の button の形（丸い）をそのまま使う。確定の「承認」は主のボタン（.primary）。 */
 
 /* 誤りの表示（共通の部品 ErrorText）。役割が alert の誤りは、この印で誤りの色にする。 */
 .error-text {
@@ -928,11 +909,13 @@ a.task-box:hover {
 a {
   color: var(--board-link);
 }
+/* ボタンは試作 v8 の丸い形（.st-actions button: 角 999px・余白 4px 14px・文字 13px）。 */
 button {
   font: inherit;
-  padding: 6px 14px;
+  font-size: var(--text-md);
+  padding: var(--space-1) var(--space-3-5);
   border: 1px solid var(--board-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-pill);
   background: var(--board-card-bg);
   color: var(--board-fg);
   cursor: pointer;
@@ -978,12 +961,27 @@ button:not(:disabled):hover {
 .open-toggle:not(:disabled):hover {
   background: var(--st-human-bg);
 }
+/* 主のボタン（承認・保存・送る・取り込む）。試作 v8 の .primary: 人の番の橙の塗りに太字。 */
+button.primary,
 button[type="submit"],
-.approval-control button.approval-control-confirm,
 .now-ingest-actions button {
-  background: var(--board-chip-active-bg);
-  color: var(--board-chip-active-fg);
-  border-color: var(--board-chip-active-bg);
+  background: var(--st-human);
+  color: var(--st-human-on);
+  border-color: var(--st-human);
+  font-weight: 700;
+}
+button.primary:not(:disabled):hover,
+button[type="submit"]:not(:disabled):hover,
+.now-ingest-actions button:not(:disabled):hover {
+  border-color: var(--st-human);
+  filter: brightness(1.08);
+}
+/* 小さな「編集」の形（試作 v8 の .v3-edit: 余白 1px 10px・文字 12px・丸）。目標と優先度・設定の「編集」。 */
+.small-button {
+  padding: var(--space-0-5) var(--space-2-5);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-sm);
+  line-height: 1.4;
 }
 textarea,
 input[type="text"] {
@@ -1160,11 +1158,6 @@ p.now-hint {
 }
 .plan-question [data-recommended="true"] {
   font-weight: 600;
-}
-.approval-control button {
-  font-size: var(--text-base);
-  padding: 6px 14px;
-  border-radius: var(--radius-lg);
 }
 .approval-control-error {
   font-size: var(--text-sm);

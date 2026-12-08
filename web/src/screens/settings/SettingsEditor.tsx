@@ -110,7 +110,7 @@ function EditBlock<T>({
         {view}
         <button
           type="button"
-          className="settings-button"
+          className="settings-button small-button"
           onClick={() => {
             const base = initial(data);
             setNotice(null);

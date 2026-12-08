@@ -239,6 +239,7 @@ function PanelBody({
       <div className="plan-panel-actions">
         <button
           type="button"
+          className="primary"
           data-testid="plan-panel-approve"
           disabled={busy}
           onClick={() => void approve()}
