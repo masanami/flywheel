@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -748,5 +749,277 @@ func TestRetro_IndividualOperationOverBudgetDoesNotHaltTheOtherSides(t *testing.
 	}
 	if err := f.s.checkCycleBudget(context.Background(), execCycle.ID, call); err != nil {
 		t.Errorf("the exec side cannot launch: %v", err)
+	}
+}
+
+// 受入基準 2（実行の側）: 実行の側のサイクルが止める指示・利用上限・誤りで終わっても、振り返りの側が始まり、
+// 完了した課題の学びを 1 回呼ぶ。利用上限のときは、止まりの印の後に始まった振り返りの側のサイクルで学ぶ。
+func TestRetro_LearnsAfterTheExecSideEndsAbnormally(t *testing.T) {
+	t.Parallel()
+	for _, how := range []CycleEndReason{CycleEndStopped, CycleEndRateLimited, CycleEndError} {
+		t.Run(string(how), func(t *testing.T) {
+			f := newRoundsFixture(t)
+			j6 := newJ6FixtureOn(t, f.s)
+			// 課題は、実行の側が異常で終わる直前に完了する（それより前のラウンドの終わりの振り返りでは学べない）。
+			done := j6.challenge(t, StatusAwaitingHuman)
+			j6.occ(t, done, "plan_rejected", "bad", nil)
+			var finishOnce sync.Once
+			finish := func() { finishOnce.Do(func() { j6.setStatus(t, done, StatusDone) }) }
+
+			var mu sync.Mutex
+			j6Calls := 0
+			base := f.invoker(t)
+			inv := &cycleFakeInvoker{handle: func(c cycleCall) JudgmentLaunchOutput {
+				switch c.Judgment {
+				case JudgmentJ6:
+					mu.Lock()
+					j6Calls++
+					mu.Unlock()
+					occ := j6.firstUnclassified(t)
+					return j6Out([]any{j6Cls(occ, "none", "prompt")}, nil, nil, nil)
+				case JudgmentJ5:
+					// 利用上限: 実行の側が呼ぶ完了の検証が利用上限に当たり、実行の側が止まりの印を書く。
+					if how == CycleEndRateLimited {
+						finish()
+						return JudgmentLaunchOutput{Result: RunResultErrored, RateLimited: true}
+					}
+				}
+				return base.handle(c)
+			}}
+			if how == CycleEndRateLimited {
+				f.toVerifying(t)
+				f.client.queue, f.client.last = nil, reviewWaitOut()
+			} else {
+				f.startOut(contractOut(ContractStateRunning, nil, nil))
+				f.reads(contractOut(ContractStateRunning, nil, nil))
+			}
+			boom := errors.New("boom")
+			f.onWait = func(_ context.Context, n int) error {
+				if n > 20 {
+					t.Error("the exec side did not end")
+					return errors.New("the exec side did not end")
+				}
+				finish()
+				switch how {
+				case CycleEndStopped:
+					f.requestStop(t)
+				case CycleEndError:
+					return boom
+				}
+				return nil
+			}
+
+			type retroRun struct {
+				res      *CycleRunResult
+				learned  int
+				execOpen bool
+			}
+			var retros []retroRun
+			exec := f.sideInput(CycleSideExec, inv)
+			exec.Wait = f.wait
+			exec.StartSide = func(_ context.Context, side CycleSide) error {
+				if side != CycleSideRetro {
+					t.Errorf("unexpected start of %s", side)
+					return nil
+				}
+				mu.Lock()
+				before := j6Calls
+				mu.Unlock()
+				open := countRows(t, f.s, `SELECT COUNT(*) FROM cycle WHERE side = 'exec' AND ended_at IS NULL`) == 1
+				res, err := f.s.RunCycle(context.Background(), CycleRunInput{
+					Side: CycleSideRetro, Trigger: "manual", AgentDecl: f.agent, Invoker: inv, WorkspaceGit: &fakeWorkspaceGit{},
+					Wait: func(ctx context.Context, _ time.Duration) error { return ctx.Err() },
+				})
+				if err != nil {
+					t.Errorf("retro: %v", err)
+					return nil
+				}
+				mu.Lock()
+				retros = append(retros, retroRun{res: res, learned: j6Calls - before, execOpen: open})
+				mu.Unlock()
+				return nil
+			}
+			res, err := f.s.RunCycle(context.Background(), exec)
+			if how == CycleEndError {
+				if !errors.Is(err, boom) {
+					t.Fatalf("exec err = %v, want boom", err)
+				}
+			} else if err != nil {
+				t.Fatalf("exec: %v", err)
+			}
+			execCycle := f.lastExecCycle(t)
+			if execCycle.EndReason != how {
+				t.Fatalf("exec end reason = %s, want %s (result %+v)", execCycle.EndReason, how, res)
+			}
+			if j6Calls != 1 || j6.unclassified(t) != 0 {
+				t.Fatalf("J6 = %d, unclassified = %d, want 1 and 0 (retros %d)", j6Calls, j6.unclassified(t), len(retros))
+			}
+			learnedBy := slices.IndexFunc(retros, func(r retroRun) bool { return r.learned == 1 })
+			if learnedBy < 0 || retros[learnedBy].res.Cycle.Side != CycleSideRetro {
+				t.Fatalf("no retro cycle learned: %+v", retros)
+			}
+			if how == CycleEndRateLimited {
+				if got := haltReasonOf(t, f.s, execCycle.ID); got != "rate_limited" {
+					t.Fatalf("exec halt_reason = %q, want rate_limited", got)
+				}
+				var haltedAt string
+				cyid, _ := parseCycleID(execCycle.ID)
+				if err := f.s.db.Read(context.Background(), func(tx *sql.Tx) error {
+					return tx.QueryRow(`SELECT halted_at FROM cycle WHERE id = ?`, cyid).Scan(&haltedAt)
+				}); err != nil {
+					t.Fatal(err)
+				}
+				halted, err := parseTimestamp(haltedAt)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if r := retros[learnedBy]; r.res.Cycle.StartedAt.Before(halted) {
+					t.Errorf("the retro cycle that learned started at %v, before the halt mark at %v", r.res.Cycle.StartedAt, halted)
+				}
+			}
+		})
+	}
+}
+
+func (f *roundsFixture) lastExecCycle(t *testing.T) *Cycle {
+	t.Helper()
+	var c *Cycle
+	if err := f.s.db.Read(context.Background(), func(tx *sql.Tx) error {
+		var id int64
+		if err := tx.QueryRow(`SELECT MAX(id) FROM cycle WHERE side = 'exec'`).Scan(&id); err != nil {
+			return err
+		}
+		row, err := loadCycleByID(context.Background(), tx, id)
+		if err != nil {
+			return err
+		}
+		c = toPublicCycle(row)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// 受入基準 15 の前半: 上げる前からある周（側を持たない周と実行の側の周。学び・改修の提案の判断を含む）は、
+// いまの読み取りの口と書き出し・読み込みを通しても、行の側と値が変わらず読める。
+func TestRetro_LegacyCyclesWithLearnAndImproveAreReadUnchanged(t *testing.T) {
+	t.Parallel()
+	f := newRetroFixture(t)
+	f.agent.ImproveThreshold = 1
+	ctx := context.Background()
+	legacy := func(side CycleSide) *Cycle {
+		c, err := f.s.BeginCycle(ctx, BeginCycleInput{Trigger: "manual", BudgetUSD: 300, Exclusive: true, Side: side})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ch := f.learnable(t, StatusDone)
+		if _, err := f.s.LearnJ6(ctx, J6AutoInput{ChallengeID: &ch, AgentDecl: f.agent, Invoker: f.invoker, CycleID: c.ID}); err != nil {
+			t.Fatalf("learn in the %q cycle: %v", side, err)
+		}
+		f.occ(t, ch, "plan_rejected", "bad", "context")
+		if _, err := f.s.ImproveJ8(ctx, ImproveJ8Input{AgentDecl: f.agent, Invoker: f.invoker, CycleID: c.ID}); err != nil {
+			t.Fatalf("improve in the %q cycle: %v", side, err)
+		}
+		ended, err := f.s.EndCycleWithReason(ctx, c.ID, CycleResultCompleted, CycleEndSettled)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ended
+	}
+	none, exec := legacy(CycleSideNone), legacy(CycleSideExec)
+	if f.called(JudgmentJ6) != 2 || f.called(JudgmentJ8) != 2 {
+		t.Fatalf("J6 = %d, J8 = %d, want 2 each", f.called(JudgmentJ6), f.called(JudgmentJ8))
+	}
+	snapshot := func(s *Store) string {
+		t.Helper()
+		var b strings.Builder
+		for _, q := range []string{
+			`SELECT id, trigger, started_at, ended_at, result, budget_usd, spent_usd, end_reason, rounds, side, halt_reason, halted_at FROM cycle ORDER BY id`,
+			`SELECT id, cycle_id, kind, judgment, challenge_id, result, cost_usd FROM run WHERE cycle_id IS NOT NULL ORDER BY id`,
+		} {
+			if err := s.db.Read(ctx, func(tx *sql.Tx) error {
+				rs, err := tx.Query(q)
+				if err != nil {
+					return err
+				}
+				defer func() { _ = rs.Close() }()
+				cols, err := rs.Columns()
+				if err != nil {
+					return err
+				}
+				for rs.Next() {
+					vals := make([]any, len(cols))
+					ptrs := make([]any, len(cols))
+					for i := range vals {
+						ptrs[i] = &vals[i]
+					}
+					if err := rs.Scan(ptrs...); err != nil {
+						return err
+					}
+					for i, v := range vals {
+						if bs, ok := v.([]byte); ok {
+							v = string(bs)
+						}
+						fmt.Fprintf(&b, "%s=%v ", cols[i], v)
+					}
+					b.WriteString("\n")
+				}
+				return rs.Err()
+			}); err != nil {
+				t.Fatalf("%s: %v", q, err)
+			}
+		}
+		return b.String()
+	}
+	before := snapshot(f.s)
+	if !strings.Contains(before, "judgment=J6") || !strings.Contains(before, "judgment=J8") {
+		t.Fatalf("the legacy cycles have no learn/improve runs:\n%s", before)
+	}
+
+	st, err := f.s.ReadCycleStatus(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.LastResult == nil || *st.LastResult != CycleResultCompleted || st.LastEndReason == nil || *st.LastEndReason != CycleEndSettled {
+		t.Errorf("top = %+v", st.CycleLastValues)
+	}
+	sides := map[CycleSide]CycleSideStatus{}
+	for _, sd := range st.Sides {
+		sides[sd.Side] = sd
+	}
+	if e := sides[CycleSideExec]; e.LastStartedAt == nil || !e.LastStartedAt.Equal(exec.StartedAt) || e.LastSpentUSD != exec.SpentUSD ||
+		e.LastEndReason == nil || *e.LastEndReason != CycleEndSettled {
+		t.Errorf("exec side = %+v, want the legacy exec cycle %+v", e.CycleLastValues, exec)
+	}
+	if r := sides[CycleSideRetro]; r.LastStartedAt != nil || r.LastSpentUSD != 0 {
+		t.Errorf("retro side = %+v, want no cycle (the legacy cycles must not be read as retro)", r.CycleLastValues)
+	}
+	if _, err := f.s.ReadCycleInsights(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.CountCycleWorkForSide(ctx, f.agent, nil, CycleSideRetro); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{none.ID, exec.ID} {
+		want := map[string]CycleSide{none.ID: CycleSideNone, exec.ID: CycleSideExec}[id]
+		if side, err := f.s.sideOfCycle(ctx, id); err != nil || side != want {
+			t.Errorf("%s side = %q, %v, want %q", id, side, err, want)
+		}
+	}
+	if after := snapshot(f.s); after != before {
+		t.Errorf("the reads changed the rows:\nbefore\n%s\nafter\n%s", before, after)
+	}
+
+	data, _, err := f.s.Export(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := newStoreForTest(t)
+	if _, err := dst.Import(ctx, data); err != nil {
+		t.Fatal(err)
+	}
+	if got := snapshot(dst); got != before {
+		t.Errorf("export and import changed the rows:\nbefore\n%s\nimported\n%s", before, got)
 	}
 }
