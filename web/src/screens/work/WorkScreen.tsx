@@ -12,9 +12,9 @@ import {
   stepText,
 } from "../../labels.ts";
 import type { LiveState } from "../../live/useLive.ts";
+import { When } from "../../parts/When.tsx";
 import { hrefOf } from "../../shell/route.ts";
 import { useScreenData } from "../../shell/useScreenData.ts";
-import { shortTime } from "../../when.ts";
 import { WORK_HELP, WORK_UNKNOWN } from "./words.ts";
 import "./work.css";
 import { ErrorText } from "../../parts/ErrorText.tsx";
@@ -124,8 +124,7 @@ function WorkRow({
             {reason}
             {resumeAt ? (
               <>
-                ・<time dateTime={resumeAt}>{shortTime(resumeAt)}</time>{" "}
-                に上限回復（自動再開なし）
+                ・<When at={resumeAt} /> に上限回復（自動再開なし）
               </>
             ) : null}
           </span>

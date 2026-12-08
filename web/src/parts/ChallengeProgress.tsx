@@ -6,7 +6,7 @@ import {
   progressCategoryLabel,
   stepText,
 } from "../labels.ts";
-import { shortTime } from "../when.ts";
+import { When } from "./When.tsx";
 
 // 課題の区分は一覧・詳細とも card.progress のみから表示する。
 export function ProgressCategory({
@@ -74,7 +74,7 @@ export function ProgressDetails({ progress }: { progress: Progress }) {
       )}
       {resume_at && (
         <span>
-          再開: <time dateTime={resume_at}>{shortTime(resume_at)}</time>
+          再開: <When at={resume_at} />
         </span>
       )}
       {ai_handling && <span>AI が対応中</span>}

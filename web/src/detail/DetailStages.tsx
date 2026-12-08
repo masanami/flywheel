@@ -1,6 +1,7 @@
 import type { Hold, PlanQuestion, ShowCardResponse } from "../api/types.gen.ts";
 import { ClampedText } from "../parts/ClampedText.tsx";
 import { NonGoalsView, PairsView } from "../parts/StagesDetail.tsx";
+import { When } from "../parts/When.tsx";
 import {
   ANSWERS_HEADING,
   BEFORE_LABEL,
@@ -8,7 +9,6 @@ import {
   EXPECTED_HEADING,
 } from "../screens/challenge/words.ts";
 import { answeredBy } from "../task/DecisionRecords.tsx";
-import { shortTime } from "../when.ts";
 import { PlanIssues } from "./PlanIssues.tsx";
 import { Body } from "./PlanView.tsx";
 
@@ -26,10 +26,7 @@ function Answer({ hold }: { hold: Hold }) {
         </div>
       )}
       <small>
-        {answeredBy(hold)}{" "}
-        {hold.answered_at && (
-          <time dateTime={hold.answered_at}>{shortTime(hold.answered_at)}</time>
-        )}
+        {answeredBy(hold)} {hold.answered_at && <When at={hold.answered_at} />}
       </small>
     </li>
   );

@@ -683,7 +683,7 @@ it(
     detail = { spec_cost_usd: 0.4 };
     await open("#/a/alpha/challenges/C-3");
     const spec = await screen.findByTestId("spec-cost", {}, DETAIL_WAIT);
-    expect(spec).toHaveTextContent("仕様づくり $0.40");
+    expect(spec).toHaveTextContent("仕様づくり 0.4 USD");
     expect(spec).toHaveTextContent("実装の予算には数えません");
     expect(spec.closest("dd")).toContainElement(screen.getByTestId("cost"));
   },

@@ -19,7 +19,7 @@ import { safeHref } from "../safeHref.ts";
 import { CycleStartLine } from "../shell/CycleStartLine.tsx";
 import { ReleaseOnlyLine } from "../shell/ReleaseOnlyLine.tsx";
 import { useScreenData } from "../shell/useScreenData.ts";
-import { usd } from "../usd.ts";
+import { formatUsd } from "../usd.ts";
 import { CompletionApproveControl } from "./CompletionApproveControl.tsx";
 import {
   BRIEF_DETAILS_LABEL,
@@ -300,8 +300,8 @@ export function CompletionApproval({
       )}
       {(limit !== null || spent > 0) && (
         <p data-testid="completion-budget">
-          使った額 {usd(spent)} USD
-          {limit !== null ? ` / 上限 ${usd(limit)} USD` : ""}
+          使った額 {formatUsd(spent)}
+          {limit !== null ? ` / 上限 ${formatUsd(limit)}` : ""}
         </p>
       )}
       {brief && (
