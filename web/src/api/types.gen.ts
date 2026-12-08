@@ -146,7 +146,9 @@ export interface Discrepancy {
   kinds: string[];
   notification_only?: boolean;
   operation_id?: string;
+  source_key?: string;
   stalled: boolean;
+  task_id?: string;
   wait_started_at: string | null;
 }
 
@@ -1535,6 +1537,8 @@ export const DISCREPANCY_KIND_CODES = [
   "upstream_content_changed",
   "merged_unapproved",
   "dependency_cycle",
+  "source_child_closed",
+  "source_child_missing",
 ] as const;
 
 export const HOLD_KIND_CODES = [

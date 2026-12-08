@@ -192,6 +192,10 @@ func TestRunStatus_Discrepancies_KindsMatchCoreClosedSetBothWays(t *testing.T) {
 	coretest.InsertDependency(t, ws, challengeIDToInternalID(t, cycleA), challengeIDToInternalID(t, cycleB))
 	coretest.InsertDependency(t, ws, challengeIDToInternalID(t, cycleB), challengeIDToInternalID(t, cycleA))
 
+	// source_child_closed・source_child_missing（#800）: タスクが対応する取り込み元の子が閉じた・無くなった課題。
+	sourceChildCase(t, ws, "o/r#12", "closed")
+	sourceChildCase(t, ws, "o/r#13", "missing")
+
 	seen := map[string]bool{}
 	for _, e := range discrepancyEntries(t, runJSON(t, ws, "status")) {
 		_, hasOp := e["operation_id"]
