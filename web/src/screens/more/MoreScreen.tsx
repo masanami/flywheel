@@ -1,25 +1,16 @@
 import { api } from "../../api/client.ts";
 import type { CycleScreen as CycleScreenData } from "../../api/types.gen.ts";
 import { CycleScopePanel } from "../../cycle/CycleScopePanel.tsx";
-import {
-  CycleStopButton,
-  STOP_REQUESTED_TEXT,
-} from "../../cycle/CycleStopButton.tsx";
-import { cycleEndReasonText } from "../../cycle/cycleText.ts";
+import { CycleSharedBudgetLine, CycleSides } from "../../cycle/CycleSides.tsx";
 import { LOADING_TEXT } from "../../labels.ts";
 import type { LiveState } from "../../live/useLive.ts";
 import { IngestSection } from "../../parts/IngestSection.tsx";
 import { useIngestable } from "../../parts/useIngestable.ts";
 import { CycleWorkPart } from "../../shell/CycleWorkPart.tsx";
 import { useScreenData } from "../../shell/useScreenData.ts";
-import { usd } from "../../usd.ts";
-import { CycleStateBadge } from "./CycleStateBadge.tsx";
 import {
   ALL_LINK_LABEL,
-  CYCLE_END_REASON_LABEL,
   CYCLE_HEADING,
-  CYCLE_SPENT_LABEL,
-  CYCLE_STATE_LABEL,
   CYCLE_UNREADABLE_TEXT,
   LINKS_HEADING,
   MORE_LEAD,
@@ -47,12 +38,7 @@ export function MoreScreen({
     refresh: refreshIngest,
   } = useIngestable(agentName);
   const cycle = result.state === "ready" ? result.data : data?.cycle;
-  const running = cycle?.state === "running" ? (cycle.running ?? null) : null;
-  const spent = running
-    ? running.spent_usd
-    : result.state === "ready"
-      ? (result.data.costs ?? []).reduce((a, c) => a + c.cost_usd, 0)
-      : null;
+  const sides = cycle?.sides ?? [];
   const workspacePath = live.workspaces.find((w) => w.name === agentName)?.path;
 
   const titles = new Map<string, string>();
@@ -73,43 +59,27 @@ export function MoreScreen({
       <section aria-labelledby="more-cycle-title" className="more-sec">
         <h3 id="more-cycle-title">{CYCLE_HEADING}</h3>
         {cycle ? (
-          <dl className="cycle-facts">
-            <div>
-              <dt>{CYCLE_STATE_LABEL}</dt>
-              <dd>
-                <CycleStateBadge state={cycle.state} />
-              </dd>
-            </div>
-            <div>
-              <dt>{CYCLE_SPENT_LABEL}</dt>
-              <dd data-testid="more-cycle-spent">
-                {spent === null ? "—" : `${usd(spent)} USD`}
-              </dd>
-            </div>
-            <div>
-              <dt>{CYCLE_END_REASON_LABEL}</dt>
-              <dd data-testid="more-cycle-end-reason">
-                {cycleEndReasonText(cycle.last_end_reason ?? null)}
-              </dd>
-            </div>
-          </dl>
+          <>
+            <CycleSides
+              workspace={agentName}
+              sides={sides}
+              onStopped={reload}
+            />
+            {cycle.shared_budget ? (
+              <CycleSharedBudgetLine
+                budget={cycle.shared_budget}
+                anyRunning={sides.some((s) => s.state === "running")}
+              />
+            ) : null}
+          </>
         ) : (
           <p>{data ? CYCLE_UNREADABLE_TEXT : LOADING_TEXT}</p>
         )}
-        {running ? (
-          running.stop_requested ? (
-            <output data-testid="cycle-stop-requested">
-              {STOP_REQUESTED_TEXT}
-            </output>
-          ) : (
-            <CycleStopButton workspace={agentName} onDone={reload} />
-          )
-        ) : null}
         <CycleScopePanel
           workspace={agentName}
           scope={cycle?.scope}
           challenges={data?.challenges?.challenges}
-          running={running !== null}
+          running={cycle?.state === "running"}
           onSaved={reload}
         />
         <CycleWorkPart

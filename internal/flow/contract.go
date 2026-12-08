@@ -63,6 +63,8 @@ type contractDoc struct {
 	// LinuxCI は Linux の CI のステップ（id linux-ci）の、最後に出力を返した実行の機械の記録（任意の欄。#1536）。
 	// そのステップがまだ出力を返していない（回さない作りのフロー・そこへ進んでいない）ときは出さない。
 	LinuxCI *contractLinuxCI `json:"linux_ci,omitempty"`
+	// Graph は run が動いた定義のステップと遷移（任意の欄。#1694）。定義を読めない・開始時と違うときは出さない。
+	Graph *contractGraph `json:"graph,omitempty"`
 }
 
 // qualityStepID は、品質ゲートを回すステップの id（組み込みのフローと、それと同じ形のワークスペースの定義が使う名前）。
@@ -265,10 +267,13 @@ type runView struct {
 	Waiting     []waitingView
 	// Kinds は定義のステップ id → 種類（定義を読めなければ空。steps の kind は空になる）。
 	Kinds map[string]string
+	// WF は run が動いた定義（構文だけ読み、開始時のハッシュと照合したもの。読めなければ nil）。
+	WF *workflow.Workflow
 }
 
 func newView(st *runstate.State) *runView {
-	v := &runView{State: st, Kinds: stepKinds(st.Workflow.Path, st.Workflow.Hash)}
+	wf := startedWorkflow(st.Workflow.Path, st.Workflow.Hash)
+	v := &runView{State: st, Kinds: stepKinds(wf), WF: wf}
 	if st.Status == runstate.StatusRunning {
 		alive := runstate.RunnerAlive(st)
 		v.RunnerAlive = &alive
@@ -346,17 +351,26 @@ func contractFromView(v *runView, note string) contractDoc {
 	d.Definition = definitionOf(st)
 	d.QualityGate = qualityGateOf(st)
 	d.LinuxCI = linuxCIOf(st)
+	d.Graph = graphOf(v.WF)
 	return d
 }
 
-// stepKinds は定義（記録したパスの YAML。構文だけ読み、開始時のハッシュと照合する）のステップ id → 種類。読めなければ nil。
-func stepKinds(path, hash string) map[string]string {
+// startedWorkflow は記録したパスの定義を構文だけ読み、開始時のハッシュと照合して返す。読めない・違う定義なら nil。
+func startedWorkflow(path, hash string) *workflow.Workflow {
 	if path == "" {
 		return nil
 	}
 	wf, err := workflow.Load(path)
 	if err != nil || wf.Hash != hash {
-		// 読めない・開始時と違う定義（ハッシュが合わない）からは種類を引かない。
+		// 読めない・開始時と違う定義（ハッシュが合わない）からは何も引かない。
+		return nil
+	}
+	return wf
+}
+
+// stepKinds は定義のステップ id → 種類。定義が無ければ nil。
+func stepKinds(wf *workflow.Workflow) map[string]string {
+	if wf == nil {
 		return nil
 	}
 	kinds := make(map[string]string, len(wf.Steps))

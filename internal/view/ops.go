@@ -672,10 +672,12 @@ type CycleStatus struct {
 }
 
 // CycleSideState は CycleStatus の側 1 つの状況（side は plan・exec）。state はその側の排他だけで決まる。
+// last_spent_usd はその側の最後に終わった周の使った額（終わった周が無ければ 0）。
 type CycleSideState struct {
 	LastEndReason *string       `json:"last_end_reason"`
 	LastEndedAt   *string       `json:"last_ended_at"`
 	LastResult    *string       `json:"last_result"`
+	LastSpentUSD  float64       `json:"last_spent_usd"`
 	LastStartedAt *string       `json:"last_started_at"`
 	Running       *CycleRunning `json:"running"`
 	Side          string        `json:"side"`
@@ -700,7 +702,7 @@ func FromCycleStatus(s *core.CycleStatus) CycleStatus {
 	}
 	out.LastStartedAt, out.LastEndedAt, out.LastResult, out.LastEndReason = fromCycleLastValues(s.CycleLastValues)
 	for _, side := range s.Sides {
-		v := CycleSideState{Side: string(side.Side), State: string(side.State), Running: fromRunningCycle(side.Running)}
+		v := CycleSideState{Side: string(side.Side), State: string(side.State), Running: fromRunningCycle(side.Running), LastSpentUSD: side.LastSpentUSD}
 		v.LastStartedAt, v.LastEndedAt, v.LastResult, v.LastEndReason = fromCycleLastValues(side.CycleLastValues)
 		out.Sides = append(out.Sides, v)
 	}

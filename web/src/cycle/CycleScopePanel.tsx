@@ -104,7 +104,7 @@ export function CycleScopePanel({
           )}
           <p className="now-hint">
             {running
-              ? "変更は次の回りから適用されます。既存の実行は取り消しません。"
+              ? "変更は次のラウンドから適用されます。既存の実行は取り消しません。"
               : "保存した対象は次のサイクルにも適用されます。"}
           </p>
           <details>

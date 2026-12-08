@@ -64,6 +64,17 @@ function bodiesOf(agents: Agent[]): Record<string, unknown> {
       last_result: null,
       last_started_at: null,
       state: a.cycle ?? "idle",
+      // 側ごとの値: 計画の側は走っていない形、実行の側はトップと同じ状態。
+      sides: ["plan", "exec"].map((side) => ({
+        last_end_reason: null,
+        last_ended_at: null,
+        last_result: null,
+        last_spent_usd: 0,
+        last_started_at: null,
+        running: null,
+        side,
+        state: side === "exec" ? (a.cycle ?? "idle") : "idle",
+      })),
     };
   }
   return b;
@@ -238,15 +249,20 @@ it("AC-90 #803 #1547: 上の帯にエージェントの名前は出ない（名�
 });
 
 it.each([
-  ["AC-94", "running", "サイクル: 実行中"],
-  ["AC-95", "idle", "サイクル: 走っていない"],
-  ["AC-96", "stale", "サイクル: 止まっているかもしれない"],
+  ["AC-94", "running", "実行中"],
+  ["AC-95", "idle", "走っていない"],
+  ["AC-96", "stale", "止まっているかもしれない"],
 ])(
-  "%s #803: サイクルの state が %s のとき「%s」が出る",
+  "%s #803 S4e-2: 実行の側の state が %s のとき、「その他」の実行の側の行に「%s」が出る（上の帯には出ない）",
   async (_ac, state, text) => {
     await open([{ name: "alpha", cycle: state }], "#/a/alpha/other");
-    expect(await screen.findByText(text)).toBeInTheDocument();
-    expect(within(topBar()).queryByText(text)).toBeNull();
+    const exec = await screen.findByTestId("cycle-side-exec");
+    await waitFor(() =>
+      expect(within(exec).getByTestId("cycle-side-state")).toHaveTextContent(
+        text,
+      ),
+    );
+    expect(within(topBar()).queryByTestId("cycle-side-state")).toBeNull();
   },
 );
 
@@ -266,13 +282,13 @@ it("AC-98 #803: 「すべて」を選んでいるとき、上の帯に 4 つの�
 it("#1547: 上の帯にサイクルの状態は出ない", async () => {
   await open([{ name: "alpha", cycle: "running" }]);
   await within(topNav()).findByText("あなた待ち");
-  expect(within(topBar()).queryByTestId("cycle-state")).toBeNull();
+  expect(within(topBar()).queryByTestId("cycle-side-state")).toBeNull();
 });
 
 it("AC-99 #803: 「すべて」を選んでいるとき、上の帯にサイクルの状態は出ない", async () => {
   await open([{ name: "alpha" }, { name: "beta" }], "#/all");
   await screen.findByRole("heading", { name: "すべてのエージェント" });
-  expect(screen.queryByTestId("cycle-state")).toBeNull();
+  expect(screen.queryByTestId("cycle-side-state")).toBeNull();
 });
 
 it("AC-100 #803 #1547: ハッシュが無いとき、先頭のエージェントの「あなた待ち」が出る", async () => {

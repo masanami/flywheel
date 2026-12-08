@@ -537,3 +537,28 @@ func TestContractCommand_LinuxCIIsNormalized(t *testing.T) {
 		}
 	}
 }
+
+// graph は任意（フローの定義のステップと遷移。#1694）。形が合えば写し、無い・null・形が合わないときは
+// 無いものとして扱い、出力の全体は読む（中身の確かめは core）。
+func TestContractCommand_GraphIsNormalized(t *testing.T) {
+	got := statusWithSteps(t, `"graph": {"steps": [{"id": "a", "kind": "llm"}, {"id": "b", "kind": "gate"}], `+
+		`"transitions": [{"from": "a", "outcome": "pass", "to": "b"}]}`)
+	if got.Result != core.RunResultSucceeded || got.Status == nil || got.Status.Graph == nil {
+		t.Fatalf("got = %+v", got.Status)
+	}
+	g := got.Status.Graph
+	if len(g.Steps) != 2 || g.Steps[1] != (core.ContractGraphStep{ID: "b", Kind: "gate"}) ||
+		len(g.Transitions) != 1 || g.Transitions[0] != (core.ContractGraphTransition{From: "a", Outcome: "pass", To: "b"}) {
+		t.Fatalf("graph = %+v", g)
+	}
+	for name, extra := range map[string]string{
+		"absent": `"x": 1`, "null": `"graph": null`, "not an object": `"graph": "a"`,
+		"steps not an array": `"graph": {"steps": 1, "transitions": []}`,
+		"id not a string":    `"graph": {"steps": [{"id": 1, "kind": "llm"}], "transitions": []}`,
+	} {
+		got := statusWithSteps(t, extra)
+		if got.Result != core.RunResultSucceeded || got.Status == nil || got.Status.Graph != nil {
+			t.Errorf("%s: result %s status %+v, want succeeded without graph", name, got.Result, got.Status)
+		}
+	}
+}

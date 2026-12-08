@@ -18,6 +18,8 @@ type TaskDelegate struct {
 	Flow *string
 	// Definition は委譲の実行が動いたフローの定義の出どころとハッシュ（contract_run.definition_source・definition_sha256。どちらかが NULL なら nil）。
 	Definition *ContractDefinition
+	// Graph は委譲の実行が動いたフローの定義のステップと遷移（contract_run.definition_graph。記録が無い・読めなければ nil）。
+	Graph *ContractGraph
 	// Steps は委譲の実行のステップの行（contract_run_step）を、始まった順（seq の昇順）に、すべての種類で持つ。行が無ければ空（nil にしない）。
 	Steps []TaskDelegateStep
 }
@@ -88,13 +90,13 @@ func loadTaskDetail(ctx context.Context, tx *sql.Tx, cid int64, t *Task, integra
 	tid := taskIntID(t)
 
 	var state, summary, reqKind, facts, landRef, verifiedRef string
-	var flow, defSource, defSHA sql.NullString
+	var flow, defSource, defSHA, defGraph sql.NullString
 	var startRun, contractRunID int64
 	var ended bool
 	err := tx.QueryRowContext(ctx, `SELECT state, summary, COALESCE(requested_kind, ''), COALESCE(facts, ''), COALESCE(land_ref, ''), COALESCE(verified_ref, ''),
-		start_run_id, ended_at IS NOT NULL, flow, definition_source, definition_sha256, id FROM contract_run
+		start_run_id, ended_at IS NOT NULL, flow, definition_source, definition_sha256, definition_graph, id FROM contract_run
 		WHERE challenge_id = ? AND task_id = ? AND kind = ? ORDER BY id DESC LIMIT 1`, cid, tid, contractRunKindTask).
-		Scan(&state, &summary, &reqKind, &facts, &landRef, &verifiedRef, &startRun, &ended, &flow, &defSource, &defSHA, &contractRunID)
+		Scan(&state, &summary, &reqKind, &facts, &landRef, &verifiedRef, &startRun, &ended, &flow, &defSource, &defSHA, &defGraph, &contractRunID)
 	switch {
 	case err == nil:
 		dg := &TaskDelegate{RunID: formatRunID(startRun), State: ContractState(state), Summary: summary, Steps: []TaskDelegateStep{}}
@@ -103,6 +105,13 @@ func loadTaskDetail(ctx context.Context, tx *sql.Tx, cid int64, t *Task, integra
 		}
 		if defSource.Valid && defSHA.Valid {
 			dg.Definition = &ContractDefinition{Source: defSource.String, SHA256: defSHA.String}
+		}
+		if defGraph.Valid {
+			var g ContractGraph
+			// 読めない記録は、課題の詳細全体を失敗させず、図が無いものとして扱う。
+			if json.Unmarshal([]byte(defGraph.String), &g) == nil && validContractGraph(&g) {
+				dg.Graph = &g
+			}
 		}
 		steps, serr := loadTaskDelegateSteps(ctx, tx, contractRunID)
 		if serr != nil {
