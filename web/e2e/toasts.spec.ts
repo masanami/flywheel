@@ -87,9 +87,10 @@ test("#1563 条件①: スーパーバイザーが上げた知らせはトース
   const rows = page.getByTestId("waiting-rows");
   await expect(rows).toBeVisible();
   // 「あなた待ち」の先頭の行が指す課題を、上げられた知らせの課題にする。
-  const rowLink = rows.getByRole("link").first();
-  const href = await rowLink.getAttribute("href");
-  const id = /challenges\/([^/]+)/.exec(href ?? "")?.[1];
+  const id = await rows
+    .locator(":scope > li[data-challenge-id]")
+    .first()
+    .getAttribute("data-challenge-id");
   expect(id).toBeTruthy();
   await page.waitForTimeout(1000);
   await push(page, {
@@ -104,7 +105,7 @@ test("#1563 条件①: スーパーバイザーが上げた知らせはトース
     new RegExp(`challenges/${id}`),
   );
   await expect(
-    rows.locator(`a[href*="challenges/${id}"]`).first(),
+    rows.locator(`:scope > li[data-challenge-id="${id}"]`).first(),
   ).toBeVisible();
 });
 

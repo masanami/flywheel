@@ -42,6 +42,8 @@ const question = {
   question: "alpha の問い",
   raised_at: "2026-10-12T07:00:00Z",
   task_id: "T-1",
+  // 行を開くと答えの欄（選択肢）を描くので、API と同じく選択肢の配列を持たせる。
+  options: [],
 };
 const fleet = (challenges: unknown[]) => ({
   unreadable_workspaces: [],
@@ -59,6 +61,22 @@ const count = () =>
     { name: /alpha/ },
   );
 const heading = () => screen.getByRole("heading", { name: /^あなた待ち/ });
+// 行の見出し（行そのもの）。押すと開閉するボタンで、題名はリンクではない（#1770）。
+const headOf = (row: HTMLElement) =>
+  row.querySelector(":scope > .waiting-head") as HTMLElement;
+// 見出しに name を含む行を探して、閉じていれば開く。
+const openRow = async (name: string) => {
+  const row = await waitFor(() => {
+    const found = within(screen.getByTestId("waiting-rows"))
+      .getAllByRole("listitem")
+      .find((r) => headOf(r)?.textContent?.includes(name));
+    expect(found).toBeDefined();
+    return found as HTMLElement;
+  });
+  const head = headOf(row);
+  if (head.getAttribute("aria-expanded") !== "true") fireEvent.click(head);
+  return row;
+};
 
 it("横断の待ちを正本に、問いと AI の区分を合成し、再取得と相手の切り替えでも件数が一致する", async () => {
   let nh = fleet([answer, plan]);
@@ -88,6 +106,9 @@ it("横断の待ちを正本に、問いと AI の区分を合成し、再取得
   await act(async () => FakeEventSource.latest.open());
   expect(heading()).toHaveTextContent("2 件");
   expect(count()).toHaveTextContent("2");
+  // 題名はリンクにしない。問いへは開いた中のリンクで行く（#1770）
+  expect(screen.queryByRole("link", { name: "alpha の問い" })).toBeNull();
+  await openRow("alpha の問い");
   expect(screen.getByRole("link", { name: "alpha の問い" })).toHaveAttribute(
     "href",
     "#/a/alpha/challenges/C-1/tasks/T-1",
@@ -115,6 +136,7 @@ it("横断の待ちを正本に、問いと AI の区分を合成し、再取得
       { name: /beta/ },
     ),
   );
+  await openRow("beta の問い");
   expect(
     await screen.findByRole("link", { name: "beta の問い" }),
   ).toHaveAttribute("href", "#/a/beta/challenges/C-1/tasks/T-1");
@@ -133,7 +155,8 @@ it("問いが取得できなくても課題を残し、架空の待ち時間を�
   render(<App />);
   await act(async () => FakeEventSource.latest.open());
   expect(heading()).toHaveTextContent("1 件");
-  expect(screen.getByRole("link", { name: answer.title })).toHaveAttribute(
+  const row = await openRow(answer.title);
+  expect(within(row).getByRole("link", { name: "詳細" })).toHaveAttribute(
     "href",
     "#/a/alpha/challenges/C-1",
   );
@@ -159,6 +182,7 @@ it("問いの再取得に失敗したら古い問いを捨て、課題へのリ�
   });
   render(<App />);
   await act(async () => FakeEventSource.latest.open());
+  await openRow(question.question);
   expect(screen.getByRole("link", { name: question.question })).toHaveAttribute(
     "href",
     "#/a/alpha/challenges/C-1/tasks/T-1",
@@ -179,7 +203,8 @@ it("問いの再取得に失敗したら古い問いを捨て、課題へのリ�
   expect(within(count()).getByTestId("waiting-count")).toHaveTextContent("1");
   expect(screen.queryByText(question.question)).toBeNull();
   expect(screen.queryByTestId("question-waited")).toBeNull();
-  expect(screen.getByRole("link", { name: answer.title })).toHaveAttribute(
+  const row = await openRow(answer.title);
+  expect(within(row).getByRole("link", { name: "詳細" })).toHaveAttribute(
     "href",
     "#/a/alpha/challenges/C-1",
   );
@@ -302,10 +327,12 @@ it("同じ種類の API 順を維持し、食い違いは課題単位、予算�
   const rows = screen.getByTestId("waiting-rows");
   expect(heading()).toHaveTextContent("12 件");
   expect(within(count()).getByTestId("waiting-count")).toHaveTextContent("12");
+  // 閉じた行の題名は太字の文字で、リンクを持たない（#1770）
+  expect(within(rows).queryAllByRole("link")).toHaveLength(0);
   expect(
-    within(rows)
-      .getAllByRole("link")
-      .map((l) => l.textContent),
+    [
+      ...rows.querySelectorAll(":scope > li > .waiting-head .waiting-title"),
+    ].map((t) => t.textContent),
   ).toEqual([
     "先の計画",
     "後の計画",
@@ -317,19 +344,32 @@ it("同じ種類の API 順を維持し、食い違いは課題単位、予算�
     "C-4",
     "C-4",
     "C-4",
+    "S-2",
+    "S-1",
   ]);
+  // 開いた中に、課題の詳細へのリンク（「詳細」）が出る
+  for (const [name, id] of [
+    ["先の操作", "C-9"],
+    ["C-6", "C-6"],
+  ] as const) {
+    const r = await openRow(name);
+    expect(within(r).getByRole("link", { name: "詳細" })).toHaveAttribute(
+      "href",
+      `#/a/alpha/challenges/${id}`,
+    );
+  }
   expect(rows).toHaveTextContent("S-2");
   expect(rows).toHaveTextContent("S-1");
   expect(rows).not.toHaveTextContent("承認できない操作");
   expect(screen.getByRole("region", { name: /AI が対応中/ })).toHaveTextContent(
     "0 件",
   );
-  // 行を開く「開く」のボタンは計画の承認の行にだけ付く（ここでは 2 行）。片付けの行のボタンは 2 つ。
-  const buttons = within(rows)
-    .getAllByRole("button")
-    .filter((b) => b.textContent !== "開く");
-  expect(buttons).toHaveLength(2);
-  fireEvent.click(buttons[0] as HTMLButtonElement);
+  // スロットの片付けの行は行き先が無いので、開いた中は相談のボタンだけ（リンクは無い）。
+  const slot = await openRow("S-2");
+  expect(within(slot).queryByRole("link")).toBeNull();
+  fireEvent.click(
+    within(slot).getByRole("button", { name: "対話の欄で相談する" }),
+  );
   // 片付けの行のボタンは対話の欄を開くだけで、クリックのイベントを書き出し文として渡さない。
   expect(
     screen.getByRole("textbox", { name: "オーケストレーターへの文" }),
@@ -387,15 +427,6 @@ const approvalSummary = (version: number) => ({
 });
 const APPROVAL = "/api/v1/workspaces/alpha/challenges/C-2/approval";
 const APPROVE = "POST /api/v1/workspaces/alpha/challenges/C-2/approve";
-
-const openRow = async (name: string) => {
-  const rows = within(screen.getByTestId("waiting-rows")).getAllByRole(
-    "listitem",
-  );
-  const row = rows.find((r) => r.textContent?.includes(name)) as HTMLElement;
-  fireEvent.click(within(row).getByRole("button", { name: "開く" }));
-  return row;
-};
 
 it("計画の承認の行を開くと要旨・費用の上限・決めてほしいこと（推奨つき）が出て、「承認」で版つきの承認が記録される。提案の行は「採用」の語で出る", async () => {
   const nh = fleet([
@@ -549,8 +580,8 @@ it("区分の札は 完了確認＝専用の色、問い＝人の番、計画の
     );
 });
 
-// #1752: 行の開く／閉じるのボタンは共通の部品（.open-toggle）で、大きさ・余白を揃える。
-it("あなた待ちの行の開くボタンは、どの種類でも共通の部品で出る", async () => {
+// #1770: 行そのもの（見出し）を押すと開閉する。見出しはボタンの役割で aria-expanded を持ち、題名はリンクにしない。
+it("あなた待ちの行は、見出しを押すと開閉し、題名はリンクでなく、開いた中に「詳細」のリンクが出る", async () => {
   const nh = fleet([
     {
       id: "C-4",
@@ -569,11 +600,39 @@ it("あなた待ちの行の開くボタンは、どの種類でも共通の部�
   const rows = within(screen.getByTestId("waiting-rows")).getAllByRole(
     "listitem",
   );
+  expect(rows).toHaveLength(2);
+  // 見出しの下の 1 行の説明（試作 v8 の .st-lead）
+  expect(screen.getByText(/行を押すと中身と推奨が出て/)).toHaveClass(
+    "screen-lead",
+  );
+  // 「開く」のボタンはもう無い。見出しそのものが開閉のボタン。
+  expect(screen.queryByRole("button", { name: "開く" })).toBeNull();
   for (const r of rows) {
-    const toggle = within(r).getByRole("button", { name: "開く" });
-    expect(toggle).toHaveClass("open-toggle");
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    const head = headOf(r);
+    expect(head.tagName).toBe("BUTTON");
+    expect(head).toHaveAttribute("aria-expanded", "false");
+    expect(within(head).queryByRole("link")).toBeNull();
+    expect(head.querySelector(".waiting-title")?.tagName).toBe("SPAN");
+    expect(within(r).queryByRole("link", { name: "詳細" })).toBeNull();
   }
+  const row = rows[0] as HTMLElement;
+  const head = headOf(row);
+  expect(head).toHaveAccessibleName(/完了確認の課題/);
+  fireEvent.click(head);
+  expect(head).toHaveAttribute("aria-expanded", "true");
+  const body = document.getElementById(
+    head.getAttribute("aria-controls") ?? "",
+  );
+  expect(row).toContainElement(body);
+  expect(within(row).getByRole("link", { name: "詳細" })).toHaveAttribute(
+    "href",
+    "#/a/alpha/challenges/C-4",
+  );
+  expect(row).toHaveAttribute("data-open", "true");
+  fireEvent.click(head);
+  expect(head).toHaveAttribute("aria-expanded", "false");
+  expect(within(row).queryByRole("link", { name: "詳細" })).toBeNull();
+  expect(row).not.toHaveAttribute("data-open");
 });
 
 it("承認の版が変わっていたら承認せずに知らせ、読み直した計画を出す", async () => {

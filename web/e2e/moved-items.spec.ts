@@ -32,7 +32,7 @@ test("#1582: あなた待ちの行で計画を開くと、見込み・上限の�
     .getByTestId("waiting-rows")
     .locator('[data-kind="plan_approval"]')
     .first();
-  await row.getByRole("button", { name: "開く" }).click();
+  await row.locator(".waiting-head").click();
   const panel = row.getByTestId("plan-panel");
   await expect(panel).toContainText("費用の見込み 12");
   await expect(panel).toContainText("上限の理由: 調査が要る");

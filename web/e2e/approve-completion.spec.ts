@@ -8,7 +8,7 @@ import { expectNoPageOverflow } from "./overflow.ts";
 const rowOf = (page: import("@playwright/test").Page, title: string) =>
   page
     .locator('[data-kind="completion_approval"]')
-    .filter({ has: page.getByRole("link", { name: title }) });
+    .filter({ has: page.locator(".waiting-title", { hasText: title }) });
 
 test("#1558: 完了確認の行は、開くまで本文を出さず、開くと要旨・期待する結果・検証の判定と理由・推奨・承認の対象・使った額が出る", async ({
   page,
