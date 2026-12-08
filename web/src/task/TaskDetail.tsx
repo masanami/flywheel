@@ -49,12 +49,12 @@ import {
 } from "../parts/HoldOptions.tsx";
 import { Loading } from "../parts/Loading.tsx";
 import { Tag } from "../parts/Tag.tsx";
+import { When } from "../parts/When.tsx";
 import { safeHref } from "../safeHref.ts";
 import { NotFound } from "../shell/NotFound.tsx";
 import { hrefOf } from "../shell/route.ts";
 import { useScreenData } from "../shell/useScreenData.ts";
-import { usd } from "../usd.ts";
-import { shortTime } from "../when.ts";
+import { costNote, formatUsd, usd } from "../usd.ts";
 import { whoOf } from "../who.ts";
 import { AddedMark } from "./AddedMark.tsx";
 import { DecisionRecords } from "./DecisionRecords.tsx";
@@ -563,7 +563,9 @@ export function stepDuration(
 
 export function stepCost(s: Step): string {
   if (s.cost_usd === null) return NO_VALUE;
-  return `${s.cost_usd.toFixed(2)} USD${s.cost_unknown ? "（実費未確定）" : s.cost_estimated ? "（概算）" : ""}`;
+  return formatUsd(s.cost_usd, {
+    note: s.cost_unknown ? "unknown" : s.cost_estimated ? "estimated" : null,
+  });
 }
 
 export function stepModels(s: Step): string {
@@ -619,7 +621,7 @@ function StepsTable({
         </thead>
         <tbody>{rows}</tbody>
       </table>
-      <p data-testid="delegate-steps-total">合計 {total.toFixed(2)} USD</p>
+      <p data-testid="delegate-steps-total">合計 {formatUsd(total)}</p>
     </div>
   );
 }
@@ -709,9 +711,7 @@ function VerificationSection({
           <p data-testid="verification-reason">{verification.reason}</p>
           <p>
             判定した時刻:{" "}
-            <time data-testid="verification-at" dateTime={verification.at}>
-              {shortTime(verification.at)}
-            </time>
+            <When data-testid="verification-at" at={verification.at} />
           </p>
         </>
       ) : null}
@@ -840,13 +840,9 @@ function RunsView({
               data-testid="task-run-observations"
             >
               {`状態確認 ${e.group.count} 回・変化なし ・ `}
-              <time dateTime={e.group.first_at}>
-                {shortTime(e.group.first_at)}
-              </time>
+              <When at={e.group.first_at} />
               {"〜"}
-              <time dateTime={e.group.last_at}>
-                {shortTime(e.group.last_at)}
-              </time>
+              <When at={e.group.last_at} />
               <ObservationGroupDetails
                 agentName={agentName}
                 challengeId={challengeId}
@@ -901,18 +897,14 @@ function RunItem({ r }: { r: ShowCardResponse["runs"][number] }) {
       <span data-testid="run-cost">
         {r.cost_usd === null
           ? NO_COST_LABEL
-          : `${usd(r.cost_usd)} USD${r.cost_source === "estimated" ? "（概算）" : r.cost_source === "unknown" ? "（実費未確定）" : ""}`}
+          : formatUsd(r.cost_usd, { note: costNote(r.cost_source) })}
       </span>
       {" ・ 始まり "}
-      <time data-testid="run-started" dateTime={r.started_at}>
-        {shortTime(r.started_at)}
-      </time>
+      <When data-testid="run-started" at={r.started_at} />
       {r.ended_at !== null ? (
         <>
           {" ・ 終わり "}
-          <time data-testid="run-ended" dateTime={r.ended_at}>
-            {shortTime(r.ended_at)}
-          </time>
+          <When data-testid="run-ended" at={r.ended_at} />
         </>
       ) : null}
     </li>

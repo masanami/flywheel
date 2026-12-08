@@ -41,6 +41,31 @@
   --st-ai: #4a3f75;
   --st-ai-bg: #f1eefb;
 
+  /* タスクのフローの図（detail/TaskFlow.tsx）: いま・失敗・通った・まだのステップの箱（-fill）と枠・線（-stroke）、文字。 */
+  --flow-current-fill: #dbeafe;
+  --flow-current-stroke: #1d4ed8;
+  --flow-failed-fill: #fee2e2;
+  --flow-failed-stroke: #b91c1c;
+  --flow-visited-fill: #f1f5f9;
+  --flow-visited-stroke: #475569;
+  --flow-idle-fill: #ffffff;
+  --flow-idle-stroke: #cbd5e1;
+  --flow-text: #0f172a;
+  --flow-idle-text: #64748b;
+
+  /* 左の列（screens/shell/shell.css）。試作でも配色によらず常に暗いので、暗い配色の側には値を置かない。 */
+  --rail-bg: #1c1c1f;
+  --rail-fg: #d0d0d6;
+  --rail-muted-fg: #b5b5bd;
+  --rail-item-bg: #3a3b42;
+  --rail-item-fg: #ffffff;
+  --rail-active-bg: #ffffff;
+  --rail-active-fg: #1c1c1f;
+  --rail-active-ring: #7cc4b4;
+  --rail-error-fg: #ffc4bc;
+  --rail-count-bg: #e8b93f;
+  --rail-count-fg: #1c1c1f;
+
   /* 余白の刻み（4px を 1 とする。半分の刻みは 0-5・1-5 のように書く）。 */
   --space-0-5: 2px;
   --space-1: 4px;
@@ -109,6 +134,17 @@
     --st-human-bg: #3a2a18;
     --st-ai: #c9bdf5;
     --st-ai-bg: #2b2440;
+
+    --flow-current-fill: #1e2b4d;
+    --flow-current-stroke: #8ab4f8;
+    --flow-failed-fill: #4a2323;
+    --flow-failed-stroke: #f2b8b5;
+    --flow-visited-fill: #2c2d33;
+    --flow-visited-stroke: #9a9aa2;
+    --flow-idle-fill: #1e1f24;
+    --flow-idle-stroke: #4a4b53;
+    --flow-text: #e7e7ea;
+    --flow-idle-text: #9a9aa2;
   }
 }
 

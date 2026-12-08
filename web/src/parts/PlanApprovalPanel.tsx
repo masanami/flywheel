@@ -12,7 +12,7 @@ import { Markdown } from "../markdown/Markdown.tsx";
 import { hrefOf } from "../shell/route.ts";
 import { useScreenData } from "../shell/useScreenData.ts";
 import { TaskTree } from "../tree/TaskTree.tsx";
-import { usd } from "../usd.ts";
+import { formatUsd } from "../usd.ts";
 import { ErrorText } from "./ErrorText.tsx";
 import { ANSWER_IN_CHAT_TEXT } from "./HoldAnswer.tsx";
 import { Loading } from "./Loading.tsx";
@@ -175,7 +175,7 @@ function PanelBody({
         <p data-testid="plan-panel-budget">
           費用の上限{" "}
           {plan.budget_limit_usd !== null
-            ? `${usd(plan.budget_limit_usd)} USD`
+            ? formatUsd(plan.budget_limit_usd)
             : BUDGET_UNSET_TEXT}
         </p>
       ) : null}
@@ -183,7 +183,7 @@ function PanelBody({
         <p data-testid="plan-panel-estimate">
           費用の見込み{" "}
           {plan.budget_usd !== null
-            ? `${usd(plan.budget_usd)} USD`
+            ? formatUsd(plan.budget_usd)
             : BUDGET_UNSET_TEXT}
         </p>
       ) : null}

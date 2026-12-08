@@ -365,6 +365,11 @@ export const CONFLICT_FIX_PENDING_TEXT =
   "コンフリクトの解消の確かめを待っています。";
 // 実行の記録に費用の値が無い（null）とき。0 とは違う。
 export const NO_COST_LABEL = "費用の記録なし";
+// 額の後ろに添える、額の出どころ（#1732。金額の書き方は usd.ts の formatUsd）。
+export const COST_NOTE_LABELS = {
+  estimated: "（概算）",
+  unknown: "（実費未確定）",
+} as const;
 
 // 記録の「誰が」
 export const WHO_ME_RELAYED = "あなた（対話）";

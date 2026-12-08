@@ -47,3 +47,29 @@ it("AC-458 #814: どの表示の区分も、箱の色の規則を持つ", () => 
     expect(css, p).toContain(`.task-box[data-phase="${p}"]`);
   }
 });
+
+// #1735: ダークの配色で浮く所を直す。フローの図の変数はライトとダークの両方に値を持ち、
+// 外枠（左の列・画面の隅の知らせ）は色を直書きせず変数を通す。
+const shellCss = readFileSync(
+  join(import.meta.dirname, "screens/shell/shell.css"),
+  "utf8",
+);
+const defined = (scope: string, prefix: string) =>
+  [...scope.matchAll(new RegExp(`(--${prefix}-[a-z0-9-]+):`, "g"))]
+    .map((m) => m[1])
+    .sort();
+
+it("#1735: フローの図の色の変数（--flow-*）は、明るい配色と暗い配色の両方に同じ組で値を持つ", () => {
+  const light = defined(css.slice(0, DARK_AT), "flow");
+  expect(light.length).toBeGreaterThan(0);
+  expect(defined(css.slice(DARK_AT), "flow")).toEqual(light);
+});
+
+it("#1735: 外枠の見た目（shell.css）は色を直書きせず、システムの色（Canvas）にも頼らない", () => {
+  const body = shellCss.replace(/\/\*[\s\S]*?\*\//g, "");
+  expect(body).not.toMatch(/#[0-9a-fA-F]{3,6}\b/);
+  expect(body).not.toMatch(/\bCanvas(Text)?\b/);
+  for (const v of body.matchAll(/var\((--[a-z0-9-]+)\)/g)) {
+    expect(css, v[1]).toContain(`${v[1]}:`);
+  }
+});

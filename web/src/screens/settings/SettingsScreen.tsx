@@ -5,7 +5,7 @@ import { ErrorText } from "../../parts/ErrorText.tsx";
 import { Loading } from "../../parts/Loading.tsx";
 import { Tag } from "../../parts/Tag.tsx";
 import { useScreenData } from "../../shell/useScreenData.ts";
-import { usd } from "../../usd.ts";
+import { formatUsd } from "../../usd.ts";
 import { AutoCycleEditor, BudgetEditor } from "./SettingsEditor.tsx";
 import {
   AUTO_CYCLE_HEADING,
@@ -42,7 +42,7 @@ function Default({ on }: { on: boolean }) {
 function Amount({ a }: { a: SettingsAmount }) {
   return (
     <>
-      {usd(a.usd)} USD <Default on={a.default} />
+      {formatUsd(a.usd)} <Default on={a.default} />
     </>
   );
 }

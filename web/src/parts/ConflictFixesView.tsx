@@ -5,7 +5,7 @@ import {
   CONFLICT_FIX_TARGET_LABELS,
   label,
 } from "../labels.ts";
-import { shortTime } from "../when.ts";
+import { When } from "./When.tsx";
 
 // 通したコンフリクトの解消の一覧。0 件なら区画ごと出さない。直したファイルの名前は解釈せず、文字のまま出す。
 // 統合先宛てはタスクの題名を添える（titleOfTask が題名を返せなければ、タスクの ID を出す）。
@@ -37,9 +37,7 @@ export function ConflictFixesView({
           >
             {showAt ? (
               <>
-                <time data-testid="conflict-fix-at" dateTime={f.at}>
-                  {shortTime(f.at)}
-                </time>
+                <When data-testid="conflict-fix-at" at={f.at} />
                 {" ・ "}
               </>
             ) : null}

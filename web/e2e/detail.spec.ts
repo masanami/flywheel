@@ -108,7 +108,7 @@ test("仕様づくりの費用を保ち、独立した会話の一覧を出さ�
 }) => {
   await page.goto("/#/a/alpha/challenges/C-3");
   await expect(page.getByTestId("spec-cost")).toContainText(
-    "仕様づくり $0.42（実装の予算には数えません）",
+    "仕様づくり 0.42 USD（実装の予算には数えません）",
   );
   await expect(page.getByTestId("detail-chat-sessions")).toHaveCount(0);
 });

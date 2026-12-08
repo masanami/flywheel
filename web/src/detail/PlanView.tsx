@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import type { ShowCardResponse } from "../api/types.gen.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
 import { ClampedText } from "../parts/ClampedText.tsx";
+import { When } from "../parts/When.tsx";
 import {
   PLAN_HEADING,
   PLAN_VERSIONS_LABEL,
 } from "../screens/challenge/words.ts";
-import { shortTime } from "../when.ts";
 
 // 計画の本文は長いので、畳むときの行数を多めにする。
 const PLAN_LINES = 12;
@@ -60,7 +60,7 @@ export function PlanView({
         ) : null}
         <p className="detail-plan-meta">
           v{plan.version}（
-          <time dateTime={plan.created_at}>{shortTime(plan.created_at)}</time>）
+          <When at={plan.created_at} />）
         </p>
         {plan.body.trim() && <Body text={plan.body} lines={PLAN_LINES} />}
       </details>
