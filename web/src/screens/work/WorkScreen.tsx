@@ -131,7 +131,7 @@ function WorkRow({
           ) : null}
         </Tag>
         {reason || resumeAt ? (
-          <span className="work-reason">
+          <span className="hint work-reason">
             {reason}
             {resumeAt ? (
               <>
@@ -203,13 +203,13 @@ export function WorkScreen({
               ))}
             </ul>
             {key === "in_progress" ? (
-              <p className="work-hint">
+              <p className="hint">
                 AI が計画を作っているもの {work.planning}{" "}
                 件。できたら「あなた待ち」に出ます。
               </p>
             ) : null}
             {key === "awaiting_human" ? (
-              <p className="work-hint">
+              <p className="hint">
                 完了確認を待っているもの {work.completion}{" "}
                 件は、あなた待ちの画面にだけ出します。
               </p>
@@ -217,7 +217,7 @@ export function WorkScreen({
           </section>
         ))}
       {work ? (
-        <p className="work-hint">
+        <p className="hint">
           AI からは進めないもの {work.aiBlocked}{" "}
           件は、一覧の区分には出しません。
         </p>

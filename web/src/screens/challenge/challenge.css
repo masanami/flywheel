@@ -14,10 +14,7 @@
   color: var(--board-chip-active-fg);
 }
 .detail-plan-meta {
-  overflow-wrap: anywhere;
   margin: 0.25rem 0;
-  color: var(--board-muted-fg);
-  font-size: 0.8rem;
 }
 .detail-status-band {
   overflow-wrap: anywhere;

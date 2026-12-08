@@ -45,22 +45,17 @@ export function ApprovalGuide({
         className ? `approval-control ${className}` : "approval-control"
       }
     >
-      {guides.length > 0 && (
-        <p className="approval-control-question">{OUTSIDE_NOTE}</p>
-      )}
+      {guides.length > 0 && <p className="hint">{OUTSIDE_NOTE}</p>}
       {guides.map((g) => (
         <div key={g.id} className="approval-guide-item">
-          {g.note && <p className="approval-control-question">{g.note}</p>}
+          {g.note && <p className="hint">{g.note}</p>}
           <pre data-guide={g.id}>
             <code>{g.command}</code>
           </pre>
         </div>
       ))}
       {conversation && (
-        <p
-          className="approval-control-question"
-          data-testid="conversation-note"
-        >
+        <p className="hint" data-testid="conversation-note">
           {CONVERSATION_NOTE}
         </p>
       )}

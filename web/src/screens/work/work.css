@@ -73,8 +73,7 @@
 }
 .work-id,
 .work-tasks,
-.work-latest,
-.work-hint {
+.work-latest {
   color: var(--board-muted-fg);
 }
 .work-title {
@@ -93,14 +92,9 @@
 .work-step small {
   display: block;
 }
+/* 止まっている理由。色と大きさは .hint（styles.css）。 */
 .work-reason {
   grid-column: 2 / -1;
-  font-size: 0.85em;
-  color: var(--board-muted-fg);
-}
-.work-hint {
-  font-size: 0.85em;
-  overflow-wrap: anywhere;
 }
 .work-recent {
   overflow-wrap: anywhere;

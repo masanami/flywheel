@@ -66,8 +66,8 @@ export function SettingsScreen({
       data-testid="settings-screen"
     >
       <h2 id="screen-title">{SETTINGS_TITLE}</h2>
-      <p className="settings-lead">{SETTINGS_LEAD}</p>
-      <p className="settings-guide" data-testid="settings-guide">
+      <p className="screen-lead">{SETTINGS_LEAD}</p>
+      <p className="screen-guide" data-testid="settings-guide">
         {SETTINGS_CHANGE_GUIDE}
         <small>{SETTINGS_CHANGE_EXAMPLE}</small>
       </p>
@@ -77,7 +77,7 @@ export function SettingsScreen({
         <>
           <section className="settings-sec" aria-labelledby="settings-repos">
             <h3 id="settings-repos">{REPOS_HEADING}</h3>
-            <p className="settings-hint">{REPOS_HELP}</p>
+            <p className="hint">{REPOS_HELP}</p>
             {result.data.repos.length === 0 ? (
               <p>{NO_REPOS_TEXT}</p>
             ) : (
@@ -133,7 +133,7 @@ export function SettingsScreen({
                 ))}
               </tbody>
             </table>
-            <p className="settings-hint">{COST_NOTE}</p>
+            <p className="hint">{COST_NOTE}</p>
           </section>
           <section className="settings-sec" aria-labelledby="settings-auto">
             <h3 id="settings-auto">{AUTO_CYCLE_HEADING}</h3>

@@ -90,7 +90,7 @@ function SessionRow({
 }) {
   return (
     <li className="chat-session" data-testid="chat-session">
-      <div className="now-hint">
+      <div className="hint">
         <When at={s.started_at} />{" "}
         <span>
           {formatUsd(s.cost_usd, {

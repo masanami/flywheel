@@ -52,7 +52,7 @@ export function MoreScreen({
       data-testid="more-screen"
     >
       <h2 id="screen-title">{MORE_TITLE}</h2>
-      <p className="more-lead" data-testid="more-lead">
+      <p className="screen-lead" data-testid="more-lead">
         {MORE_LEAD}
       </p>
 
