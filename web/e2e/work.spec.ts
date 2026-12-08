@@ -47,7 +47,10 @@ test("#1553: 仕事の状態は5区分の1課題1行と件数、短文、対象�
       (c) => c.card.progress?.category === category,
     );
     await expect(group.locator("[data-work-id] .work-id")).toHaveText(
-      expected.map((c) => c.id),
+      // 番号は Issue の番号、結び付きの無い課題は課題の番号（#1777）。
+      expected.map((c) =>
+        c.issue_number != null ? `#${c.issue_number}` : c.id,
+      ),
     );
     await expect(group.locator("[data-work-id] .work-title")).toHaveText(
       expected.map((c) => c.title),
