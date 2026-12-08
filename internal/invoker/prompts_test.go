@@ -211,7 +211,7 @@ func TestCheckPromptSizes_ExactLimitPasses_OneByteOverFails(t *testing.T) {
 		"j6.md":   6144,
 		"j8.md":   8192,
 		"sv.md":   7168,
-		"chat.md": 6321,
+		"chat.md": 6415,
 	}
 
 	mkFS := func(sizes map[string]int) fstest.MapFS {

@@ -114,7 +114,7 @@ func TestCycleStatus_Text_NotRunningShowsEndAndGuidance(t *testing.T) {
 func TestCycleStatus_Text_RunningShowsCountsCostAndStopNotice(t *testing.T) {
 	ws, id := runningCycleWorkspace(t, time.Second)
 	_, out, _ := runCLIRaw(t, "cycle", "status", "--workspace", ws)
-	for _, w := range []string{"サイクルが走っています", "回り 2 回", "作業中 0 件 / 上限 2 件", "費用 1.7000 / 上限 300.00 USD"} {
+	for _, w := range []string{"サイクルが走っています", "ラウンド 2 回", "作業中 0 件 / 上限 2 件", "費用 1.7000 / 上限 300.00 USD"} {
 		if !strings.Contains(out, w) {
 			t.Errorf("output lacks %q:\n%s", w, out)
 		}

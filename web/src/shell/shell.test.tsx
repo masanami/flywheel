@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   act,
   fireEvent,
@@ -143,6 +145,20 @@ it("AC-80 #803: あなたを待っているものが 2 件のエージェント�
   const link = await within(rail()).findByRole("link", { name: /alpha/ });
   await waitFor(() =>
     expect(within(link).getByTestId("waiting-count")).toHaveTextContent("2"),
+  );
+});
+
+// #1734: 左の列の待ちの件数は人の番の橙で塗る（黄の塗りつぶしをやめる）。左の列は配色によらず暗いので、
+// 暗い配色の人の番の色を使う。
+it("左の列の待ちの件数の塗りは、暗い配色の人の番の色", () => {
+  const css = readFileSync(join(import.meta.dirname, "../styles.css"), "utf8");
+  const value = (name: string, from = 0) =>
+    css.slice(from).match(new RegExp(`${name}:\\s*([^;]+);`))?.[1];
+  const dark = css.indexOf("@media (prefers-color-scheme: dark)");
+  expect(dark).toBeGreaterThan(0);
+  expect(value("--rail-count-bg")).toBe(value("--st-human", dark));
+  expect(value("--rail-count-bg")).not.toBe(
+    value("--board-needs-human-border"),
   );
 });
 

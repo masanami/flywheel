@@ -1,5 +1,7 @@
 import { LOADING_TEXT, cycleStateText } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
+import { Loading } from "../parts/Loading.tsx";
+import { Tag } from "../parts/Tag.tsx";
 import { hrefOf } from "../shell/route.ts";
 import {
   NO_WAITING_TEXT,
@@ -43,20 +45,21 @@ export function AllScreen({ live }: { live: LiveState }) {
           あなたを待っている（{live.needsHuman === null ? "—" : total} 件）
         </h3>
         {live.needsHuman === null ? (
-          <p>{LOADING_TEXT}</p>
+          <Loading />
         ) : rows.length === 0 ? (
           <p>{NO_WAITING_TEXT}</p>
         ) : (
-          <ul className="all-waiting" data-testid="all-waiting">
+          <ul className="all-waiting card rows" data-testid="all-waiting">
             {rows.map(({ agent, item }) => (
               <li key={`${agent}:${item.key}`} data-testid="all-waiting-row">
                 <b className="all-agent-name">{agent}</b>{" "}
-                <span
+                <Tag
+                  tone="human"
                   className="action-pill"
                   data-kind-group={waitingKindGroup(item.kind)}
                 >
                   {WAITING_LABELS[item.kind]}
-                </span>{" "}
+                </Tag>{" "}
                 {item.href !== null ? (
                   <a href={item.href}>{item.title}</a>
                 ) : (
@@ -71,7 +74,7 @@ export function AllScreen({ live }: { live: LiveState }) {
 
       <section aria-labelledby="all-agents-title" className="all-block">
         <h3 id="all-agents-title">エージェント</h3>
-        <ul className="all-agents" data-testid="all-agents">
+        <ul className="all-agents card rows" data-testid="all-agents">
           {live.workspaces.map((w) => {
             const readable = w.state === "ok";
             const state = live.data[w.name]?.cycle?.state;
@@ -103,7 +106,11 @@ export function AllScreen({ live }: { live: LiveState }) {
                     </span>
                   </>
                 ) : (
-                  <span role="alert" data-testid="all-agent-unreadable">
+                  <span
+                    role="alert"
+                    className="error-text"
+                    data-testid="all-agent-unreadable"
+                  >
                     読めません: {w.error ?? w.state}
                   </span>
                 )}

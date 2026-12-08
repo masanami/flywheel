@@ -13,11 +13,13 @@ import type {
   ChatPostRequest,
   ChatSettings,
 } from "../api/types.gen.ts";
-import { LOADING_TEXT } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
 import { type NoticeLine, noticeLine } from "../notices.ts";
+import { ErrorText } from "../parts/ErrorText.tsx";
+import { Loading } from "../parts/Loading.tsx";
 import { useScreenData } from "../shell/useScreenData.ts";
+import { formatUsd } from "../usd.ts";
 import { useNotices } from "../useNotices.ts";
 import { ActivityList } from "./ActivityList.tsx";
 import { ChatRuntimeControls, useChatRuntime } from "./ChatRuntimeControls.tsx";
@@ -33,7 +35,6 @@ import {
   CHAT_NOTICE_LIMIT,
   CHAT_REPLYING_TEXT,
   CHAT_STATE_TEXTS,
-  chatCost,
 } from "./texts.ts";
 
 type Entry =
@@ -535,7 +536,7 @@ export function ChatPanel({
         >
           {chat ? (
             <span data-testid="chat-cost">
-              {chatCost(chat.cost_usd)}
+              {formatUsd(chat.cost_usd, { dollar: true })}
               {chat.engine === "codex" ? "（API料金相当の概算）" : ""}
               {chat.cost_unknown ? "・一部不明" : ""}
             </span>
@@ -605,7 +606,7 @@ export function ChatPanel({
         }}
       >
         <div ref={content}>
-          {result.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
+          {result.state === "loading" ? <Loading /> : null}
           {result.state === "error" ? (
             <p data-testid="chat-load-error">{errorText(result.error)}</p>
           ) : null}
@@ -645,11 +646,7 @@ export function ChatPanel({
           最新のメッセージへ ↓
         </button>
       ) : null}
-      {error !== null ? (
-        <p role="alert" data-testid="chat-error">
-          {error}
-        </p>
-      ) : null}
+      {error !== null ? <ErrorText error={error} testId="chat-error" /> : null}
       {chat && chat.additions.length > 0 ? (
         <section
           className="chat-additions"

@@ -4,7 +4,7 @@ import { CLOSE_LABEL } from "../../labels.ts";
 import type { LiveState } from "../../live/useLive.ts";
 import { useScreenData } from "../../shell/useScreenData.ts";
 import type { WaitingRow } from "../../shell/waitingRows.ts";
-import { usd } from "../../usd.ts";
+import { formatUsd } from "../../usd.ts";
 import { useNoticesResult } from "../../useNotices.ts";
 import {
   type OpenedStamp,
@@ -68,7 +68,7 @@ function Summary({
   if (stopped > 0) items.push(`停止中 ${stopped} 件。`);
   if (runs.state === "ready") {
     const cost = runs.data.runs.reduce((a, r) => a + (r.cost_usd ?? 0), 0);
-    if (cost > 0) items.push(`この間に使った額 ${usd(cost)} USD。`);
+    if (cost > 0) items.push(`この間に使った額 ${formatUsd(cost)}。`);
   }
   if (items.length === 0) return null;
   return (
@@ -132,7 +132,7 @@ export function WaitingGreeting({
   };
   return (
     <section
-      className="waiting-greeting"
+      className="waiting-greeting card"
       aria-label="席を外していた間の要約"
       data-testid="waiting-greeting"
     >

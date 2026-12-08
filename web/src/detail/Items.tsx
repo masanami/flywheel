@@ -1,5 +1,4 @@
 import type { ShowCardResponse } from "../api/types.gen.ts";
-import { chatCost } from "../chat/texts.ts";
 import {
   ProgressCategory,
   ProgressDetails,
@@ -16,7 +15,7 @@ import { usd } from "../usd.ts";
 export function StatusBand({ show }: { show: ShowCardResponse }) {
   const { card, tree, challenge } = show;
   return (
-    <div className="detail-status-band">
+    <div className="detail-status-band card">
       <div className="detail-status" data-testid="detail-status">
         <ProgressCategory progress={card.progress} state={card.state} />
         {card.progress && <ProgressDetails progress={card.progress} />}
@@ -27,7 +26,7 @@ export function StatusBand({ show }: { show: ShowCardResponse }) {
           <dd>
             <b data-testid="cost">{usd(tree.cost_usd)}</b> USD
             <div data-testid="spec-cost">
-              仕様づくり <b>{chatCost(challenge.spec_cost_usd)}</b>
+              仕様づくり <b>{usd(challenge.spec_cost_usd)}</b> USD
               {SPEC_COST_NOTE}
             </div>
           </dd>

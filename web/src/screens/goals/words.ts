@@ -7,7 +7,6 @@ export const GOALS_CHANGE_GUIDE = "当面は右の対話の欄で伝えてくだ
 export const GOALS_CHANGE_EXAMPLE =
   "例:「優先度 P3 は、手が空いたときに進めるものにして」";
 
-export const EDIT_LABEL = "編集";
 // 行の先頭の優先度の識別子（P0 など）。ポジションのファイルに書かれている行だけが対象
 export const priorityIdOf = (itemText: string): string | null =>
   /^[\s*_`]*(P\d+)(?![0-9A-Za-z])/.exec(itemText)?.[1] ?? null;
@@ -36,9 +35,6 @@ export const GOALS_LIST_GUIDE =
   "目標の足し方・変え方・取り下げは、右の対話の欄で伝えてください。";
 
 export const GOALS_ADD_LABEL = "目標を足す";
-export const GOALS_SAVE_LABEL = "保存";
-export const GOALS_CANCEL_LABEL = "キャンセル";
-export const GOALS_WITHDRAW_LABEL = "取り下げ";
 export const GOALS_WITHDRAW_CONFIRM_LABEL = "取り下げる";
 export const GOALS_STATEMENT_LABEL = "目標";
 export const GOALS_DUE_LABEL = "期限";

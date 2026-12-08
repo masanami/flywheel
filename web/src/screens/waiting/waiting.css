@@ -16,19 +16,10 @@
   flex-wrap: wrap;
   gap: 8px 12px;
   align-items: baseline;
-  border: 1px solid var(--board-border);
-  border-radius: 6px;
-  background: var(--board-card-bg);
-  padding: 12px;
-  margin: 8px 0;
+  margin: var(--space-2) 0;
 }
 .waiting-screen .waiting-kind {
   flex: 0 0 auto;
-  font-size: 12px;
-  border-radius: 4px;
-  padding: 2px 6px;
-  background: var(--board-chip-bg);
-  border: 1px solid var(--board-border);
   font-weight: 600;
 }
 .waiting-screen .waiting-content {
@@ -38,7 +29,7 @@
 .waiting-screen .waiting-hint,
 .waiting-screen .waiting-time {
   color: var(--board-muted-fg);
-  font-size: 12px;
+  font-size: var(--text-sm);
   margin: 0 0 4px;
 }
 .waiting-screen .waiting-questions li {
@@ -54,18 +45,6 @@
   margin-top: 24px;
 }
 
-.waiting-screen [data-category="completion"] .waiting-kind {
-  background: var(--activity-live-bg);
-  color: var(--activity-live-fg);
-}
-.waiting-screen [data-category="question"] .waiting-kind {
-  background: var(--board-needs-human-bg);
-  border-color: var(--board-needs-human-border);
-}
-.waiting-screen [data-category="plan"] .waiting-kind {
-  background: var(--phase-running-bg);
-  border-color: var(--phase-running-border);
-}
 .waiting-screen .waiting-questions a {
   white-space: pre-wrap;
 }
@@ -83,11 +62,7 @@
   margin-top: 0.5rem;
 }
 .waiting-screen .waiting-greeting {
-  border: 1px solid var(--board-border);
-  border-radius: 6px;
-  background: var(--board-card-bg);
-  padding: 12px;
-  margin: 8px 0;
+  margin: var(--space-2) 0;
 }
 .waiting-screen .waiting-greeting header {
   display: flex;
@@ -108,5 +83,5 @@
 .waiting-stalled {
   display: inline-block;
   margin-right: 0.5em;
-  color: var(--danger, #b42318);
+  color: var(--board-error-fg);
 }

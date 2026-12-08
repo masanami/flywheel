@@ -17,7 +17,7 @@
 }
 .settings-screen .settings-hint {
   color: var(--board-muted-fg);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .settings-screen .settings-kv {
   border-collapse: collapse;
@@ -34,14 +34,9 @@
   font-weight: 600;
 }
 .settings-screen .settings-default {
-  display: inline-block;
-  margin-left: 4px;
-  padding: 0 6px;
-  font-size: 11px;
+  margin-left: var(--space-1);
   color: var(--board-muted-fg);
   background: var(--board-chip-bg);
-  border-radius: 8px;
-  border: 1px solid var(--board-border);
 }
 .settings-screen .settings-field {
   display: block;

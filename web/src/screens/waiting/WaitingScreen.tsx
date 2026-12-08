@@ -9,15 +9,17 @@ import { useChat } from "../../chat/context.ts";
 import {
   BUTTON_LABELS,
   CLOSE_LABEL,
-  LOADING_TEXT,
   OPEN_LABEL,
   PROPOSAL_ACTION,
 } from "../../labels.ts";
 import { useFreshQuestions } from "../../live/useFreshQuestions.ts";
 import type { LiveState } from "../../live/useLive.ts";
+import { ErrorText } from "../../parts/ErrorText.tsx";
 import { AnswerHolds } from "../../parts/HoldAnswer.tsx";
 import { IssueLifecycleView } from "../../parts/IssueLifecycleView.tsx";
+import { Loading } from "../../parts/Loading.tsx";
 import { PlanApprovalPanel } from "../../parts/PlanApprovalPanel.tsx";
+import { Tag, type TagTone } from "../../parts/Tag.tsx";
 import { CycleStartLine } from "../../shell/CycleStartLine.tsx";
 import { ReleaseOnlyLine } from "../../shell/ReleaseOnlyLine.tsx";
 import { hrefOf } from "../../shell/route.ts";
@@ -47,6 +49,16 @@ import {
   categoryOf,
   rejectableOf,
 } from "./words.ts";
+
+// 区分の札の色の種類。完了確認は「あなたが確かめる番」なので問いと同じ人の番（試作の完了確認の札は人の番の橙）。
+// 緑（動いている）は実際に動いているときだけに使うので、ここでは使わない。
+const CATEGORY_TONES: Record<ReturnType<typeof categoryOf>, TagTone> = {
+  completion: "human",
+  question: "human",
+  proposal: "plain",
+  plan: "ai",
+  other: "plain",
+};
 
 // 通った承認・却下・回答の知らせ。承認では、承認の口が返したサイクルと main マージの結果も出す。
 interface Done {
@@ -84,8 +96,14 @@ function WaitingItem({
   const waited =
     row.kind === "answer" ? null : formatWaited(row.waitStartedAt, Date.now());
   return (
-    <li className="waiting-row" data-kind={row.kind} data-category={category}>
-      <span className="waiting-kind">{CATEGORY_LABELS[category]}</span>
+    <li
+      className="waiting-row card"
+      data-kind={row.kind}
+      data-category={category}
+    >
+      <Tag tone={CATEGORY_TONES[category]} className="waiting-kind">
+        {CATEGORY_LABELS[category]}
+      </Tag>
       <div className="waiting-content">
         {row.stalled ? (
           <strong className="waiting-stalled" data-testid="stalled-mark">
@@ -315,9 +333,9 @@ export function WaitingScreen({
           status={failure}
         />
       ))}
-      {waiting.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
+      {waiting.state === "loading" ? <Loading /> : null}
       {waiting.state === "error" ? (
-        <p role="alert">{WAITING_READ_ERROR}</p>
+        <ErrorText error={WAITING_READ_ERROR} />
       ) : null}
       {waiting.state === "ready" ? (
         <>
@@ -363,7 +381,7 @@ export function WaitingScreen({
               </h3>
               <ul className="waiting-list">
                 {blocked.map((o) => (
-                  <li key={o.key} className="waiting-row">
+                  <li key={o.key} className="waiting-row card">
                     <span className="waiting-hint">{o.title}</span>
                     <div className="waiting-content">
                       <a href={o.href}>{o.summary}</a>
@@ -380,15 +398,15 @@ export function WaitingScreen({
               {data?.status ? ` ${ai.length} 件` : ""}
             </h3>
             {data?.error ? (
-              <p role="alert">{AI_READ_ERROR}</p>
+              <ErrorText error={AI_READ_ERROR} />
             ) : !data?.status ? (
-              <p>{LOADING_TEXT}</p>
+              <Loading />
             ) : ai.length === 0 ? (
               <p>{AI_EMPTY}</p>
             ) : (
               <ul className="waiting-list">
                 {ai.map((c) => (
-                  <li key={c.id} className="waiting-row">
+                  <li key={c.id} className="waiting-row card">
                     <span className="waiting-hint">{c.reason}</span>
                     <a
                       href={hrefOf({

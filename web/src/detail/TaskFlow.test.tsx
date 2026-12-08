@@ -233,3 +233,24 @@ test("委譲の記録が無い・steps が 0 件のタスクには ▶ が出な
   renderTree([task(null, "T-1"), task(delegate([]), "T-2")]);
   expect(screen.queryByTestId("task-flow-toggle")).toBeNull();
 });
+
+// #1735: 図の色は styles.css の変数（--flow-*）から取る。ダークの配色では変数が暗い背景に合う値へ替わる。
+test("図の箱・線・文字・凡例の色は、直書きでなく --flow-* の変数を指す", () => {
+  renderTree([task(delegate(["prepare:ok", "analyze:fail", "implement"]))]);
+  fireEvent.click(screen.getByTestId("task-flow-toggle"));
+  const svg = screen.getByTestId("task-flow-diagram");
+  const legend = screen.getByTestId("task-flow-legend");
+  const painted = [
+    ...svg.querySelectorAll<SVGElement>("rect, polyline, text"),
+    ...legend.querySelectorAll<HTMLElement>("[style]"),
+  ];
+  expect(painted.length).toBeGreaterThan(0);
+  for (const el of painted) {
+    const s = el.style;
+    for (const v of [s.fill, s.stroke, s.color].filter((x) => x !== "")) {
+      expect(v, el.outerHTML).toMatch(/^var\(--flow-[a-z-]+\)$/);
+    }
+    expect(s.fill || s.stroke || s.color, el.outerHTML).not.toBe("");
+  }
+  expect(svg.outerHTML + legend.outerHTML).not.toMatch(/#[0-9a-fA-F]{3,6}\b/);
+});

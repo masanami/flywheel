@@ -3,10 +3,7 @@
   container-type: inline-size;
 }
 .work-group {
-  margin-block: 1rem;
-  border: 1px solid var(--board-border);
-  border-radius: 6px;
-  padding: 0.6rem;
+  margin-block: var(--space-4);
   min-width: 0;
 }
 .work-heading {
@@ -15,17 +12,28 @@
   justify-content: space-between;
   gap: 0.5rem;
 }
+/* 区分の見出しの色（試作 v8.css の区分の見出し）。色の種類は件数の札と同じ。 */
+.work-heading[data-tone="ai"] {
+  color: var(--st-ai);
+}
+.work-heading[data-tone="human"] {
+  color: var(--st-human);
+}
+.work-heading[data-tone="error"] {
+  color: var(--board-error-fg);
+}
+.work-heading[data-tone="plain"] {
+  color: var(--board-muted-fg);
+}
+/* 件数の札（parts/Tag）。見出しの中の丸。色は札の色の種類（.tag[data-tone]）のまま、文字は見出しの色。 */
 .work-count {
   display: inline-grid;
   place-items: center;
-  margin-inline-start: 0.35rem;
+  margin-inline-start: var(--space-1-5);
   min-width: 1.5em;
   height: 1.5em;
-  padding-inline: 0.15em;
-  border-radius: 999px;
-  background: var(--board-chip-active-bg);
-  color: var(--board-chip-active-fg);
-  font-size: 0.8em;
+  padding-inline: var(--space-0-5);
+  line-height: 1;
 }
 .work-help {
   text-align: end;
@@ -78,11 +86,9 @@
   text-overflow: ellipsis;
   min-width: 0;
 }
+/* ステップの札（parts/Tag の無色）。2 行になりうるので角を小さくする。 */
 .work-step {
-  background: var(--phase-blocked-bg);
-  border-radius: 4px;
-  padding-inline: 0.3rem;
-  font-size: 0.85em;
+  border-radius: var(--radius-sm);
 }
 .work-step small {
   display: block;
@@ -98,9 +104,6 @@
 }
 .work-recent {
   overflow-wrap: anywhere;
-  padding: 0.6rem;
-  border: 1px solid var(--board-border);
-  border-radius: 6px;
 }
 .work-recent summary {
   cursor: pointer;

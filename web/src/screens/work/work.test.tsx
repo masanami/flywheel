@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "../../App.tsx";
@@ -115,6 +117,59 @@ it("区分は API の順と値を保ち、欠落・未知の区分は不明、�
   ]);
 });
 
+// #1734: 区分の見出しと件数の札は試作（v8.css）の色。進行中＝AI の紫、あなた待ち・停止＝人の番の橙、
+// 不明＝誤りの色、順番待ち＝無色。ステップの札は前提待ちの青を流用せず無色。
+it("区分の見出しと件数の札は区分ごとの色の種類、ステップの札は無色", async () => {
+  const root = await open([
+    row("C-1", { step: { id: "quality", attempt: 1, other_running_tasks: 0 } }),
+    row("C-2", { category: "stopped" }),
+    row("C-3", { category: "awaiting_human" }),
+    row("C-4", { category: "queued" }),
+    row("C-5", null),
+  ]);
+  await within(root).findByText("課題 C-1");
+  const groups = Array.from(root.querySelectorAll("[data-work-category]"));
+  const tones = Object.fromEntries(
+    groups.map((g) => [
+      g.getAttribute("data-work-category"),
+      [
+        g.querySelector(".work-heading")?.getAttribute("data-tone"),
+        g.querySelector(".work-count.tag")?.getAttribute("data-tone"),
+      ],
+    ]),
+  );
+  expect(tones).toEqual({
+    in_progress: ["ai", "ai"],
+    stopped: ["human", "human"],
+    awaiting_human: ["human", "human"],
+    queued: ["plain", "plain"],
+    unknown: ["error", "error"],
+  });
+  for (const step of root.querySelectorAll(".work-step.tag")) {
+    expect(step).toHaveAttribute("data-tone", "plain");
+  }
+});
+
+it("区分の見出しの色は状態色の変数で塗り、ステップの札は前提待ちの青を使わない", () => {
+  const css = readFileSync(join(import.meta.dirname, "work.css"), "utf8");
+  const rule = (selector: string) => {
+    const at = css.indexOf(`${selector} {`);
+    expect(at, selector).toBeGreaterThanOrEqual(0);
+    return css.slice(at, css.indexOf("}", at));
+  };
+  expect(rule('.work-heading[data-tone="ai"]')).toContain("var(--st-ai)");
+  expect(rule('.work-heading[data-tone="human"]')).toContain("var(--st-human)");
+  expect(rule('.work-heading[data-tone="error"]')).toContain(
+    "var(--board-error-fg)",
+  );
+  expect(rule('.work-heading[data-tone="plain"]')).toContain(
+    "var(--board-muted-fg)",
+  );
+  expect(css).not.toContain("--phase-blocked");
+  // 件数の札は黒く塗らず、色の種類（.tag[data-tone]）の色を見せる
+  expect(rule(".work-count")).not.toContain("--board-chip-active");
+});
+
 it("ステップ・試行・他の実行数・タスク数と停止理由は取得した値だけ出す", async () => {
   const root = await open([
     row("C-1", {
@@ -140,8 +195,8 @@ it("ステップ・試行・他の実行数・タスク数と停止理由は取�
   ]);
   const first = await within(root).findByRole("link", { name: /課題 C-1/ });
   expect(first).toHaveAttribute("href", "#/a/alpha/challenges/C-1");
-  expect(first).toHaveTextContent("品質検査の3回目");
-  expect(first).toHaveTextContent("他 2 タスク実行中");
+  expect(first).toHaveTextContent("品質検査（3 回目）");
+  expect(first).toHaveTextContent("ほかに 2 タスクが進行中");
   expect(first).toHaveTextContent("タスク 2 / 3");
   expect(first).toHaveTextContent("ひとこと C-1");
   const second = within(root).getByRole("link", { name: /課題 C-2/ });
@@ -158,6 +213,7 @@ it("ステップ・試行・他の実行数・タスク数と停止理由は取�
   const fourth = within(root).getByRole("link", { name: /課題 C-4/ });
   expect(fourth).toHaveTextContent("future-reason");
   expect(fourth).toHaveTextContent("constructor");
+  expect(fourth).not.toHaveTextContent("回目");
   expect(
     root.querySelector("button, input, select, textarea, a details"),
   ).toBeNull();

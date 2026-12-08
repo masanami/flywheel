@@ -66,9 +66,9 @@ test("#1553: 仕事の状態は5区分の1課題1行と件数、短文、対象�
   await expect(root).toContainText("完了確認を待っているもの 2 件");
   await expect(root).toContainText("AI からは進めないもの 1 件");
   const row = (id: string) => root.locator(`[data-work-id="${id}"]`);
-  await expect(row("C-5")).toContainText("品質検査の3回目");
+  await expect(row("C-5")).toContainText("品質検査（3 回目）");
   await expect(row("C-5")).toContainText("タスク 2 / 3");
-  await expect(row("C-5")).toContainText("他 1 タスク実行中");
+  await expect(row("C-5")).toContainText("ほかに 1 タスクが進行中");
   await expect(row("C-17")).toContainText("custom-check");
   await expect(row("C-14")).toContainText("予算の上限");
   await expect(row("C-14").locator("time")).toHaveCount(0);

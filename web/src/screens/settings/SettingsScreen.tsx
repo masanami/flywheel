@@ -1,9 +1,11 @@
 import { api } from "../../api/client.ts";
 import type { SettingsAmount } from "../../api/types.gen.ts";
-import { LOADING_TEXT } from "../../labels.ts";
 import type { LiveState } from "../../live/useLive.ts";
+import { ErrorText } from "../../parts/ErrorText.tsx";
+import { Loading } from "../../parts/Loading.tsx";
+import { Tag } from "../../parts/Tag.tsx";
 import { useScreenData } from "../../shell/useScreenData.ts";
-import { usd } from "../../usd.ts";
+import { formatUsd } from "../../usd.ts";
 import { AutoCycleEditor, BudgetEditor } from "./SettingsEditor.tsx";
 import {
   AUTO_CYCLE_HEADING,
@@ -31,16 +33,16 @@ import {
 
 function Default({ on }: { on: boolean }) {
   return on ? (
-    <span className="settings-default" data-testid="settings-default">
+    <Tag className="settings-default" data-testid="settings-default">
       {DEFAULT_MARK}
-    </span>
+    </Tag>
   ) : null;
 }
 
 function Amount({ a }: { a: SettingsAmount }) {
   return (
     <>
-      {usd(a.usd)} USD <Default on={a.default} />
+      {formatUsd(a.usd)} <Default on={a.default} />
     </>
   );
 }
@@ -69,10 +71,8 @@ export function SettingsScreen({
         {SETTINGS_CHANGE_GUIDE}
         <small>{SETTINGS_CHANGE_EXAMPLE}</small>
       </p>
-      {result.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
-      {result.state === "error" ? (
-        <p role="alert">{String(result.error)}</p>
-      ) : null}
+      {result.state === "loading" ? <Loading /> : null}
+      {result.state === "error" ? <ErrorText error={result.error} /> : null}
       {result.state === "ready" ? (
         <>
           <section className="settings-sec" aria-labelledby="settings-repos">

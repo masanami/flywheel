@@ -392,6 +392,16 @@ func defaultCommands() []Command {
 			Run:           runPass,
 		},
 		{
+			// 分類した後の課題の優先度を変える（flywheel#1726。docs/features/proposal-pass.md 区切り 2）。本人確認つき。
+			// 未分類の課題は classify（T2）で付ける。サイクルは始めない（走っているサイクルは次の回りで読み直す）。
+			Path:          []string{"priority"},
+			RequiresStore: true,
+			MinPositional: 2,
+			MaxPositional: 2,
+			Flags:         relayedFlags(),
+			Run:           runPriority,
+		},
+		{
 			Path:          []string{"op", "add"},
 			RequiresStore: true,
 			MinPositional: 1,

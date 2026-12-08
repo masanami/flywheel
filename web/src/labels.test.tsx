@@ -34,6 +34,9 @@ import {
   OPERATION_KIND_LABELS,
   OPERATION_STATE_LABELS,
   PHASE_LABELS,
+  PROGRESS_CATEGORIES,
+  PROGRESS_CATEGORY_LABELS,
+  PROGRESS_REASON_LABELS,
   REQUESTED_KIND_LABELS,
   STATE_LABELS,
   STEP_LABELS,
@@ -43,8 +46,10 @@ import {
   WHO_ME_TTY,
   artifactKindLabel,
   label,
+  otherRunningTasksText,
+  progressCategoryLabel,
+  stepText,
 } from "./labels.ts";
-import { CYCLE_STATE_LABELS } from "./screens/more/words.ts";
 import { emptyStatus } from "./testing/fakes.ts";
 
 it("AC-102: 閉集合のすべてのコードに文言があり、core の定義と一致する", () => {
@@ -75,12 +80,8 @@ it("表示の区分（phase）の全部の値に文言があり、core の定義
 
 it("#803: サイクルの状態（state）の全部の値に文言がある（値は core の idle・running・stale）", () => {
   expect([...CYCLE_STATES].sort()).toEqual(["idle", "running", "stale"]);
-  for (const c of CYCLE_STATES) expect(CYCLE_STATE_LABELS[c], c).toBeTruthy();
-  expect(CYCLE_STATE_LABELS).toEqual({
-    idle: "サイクル: 走っていない",
-    running: "サイクル: 実行中",
-    stale: "サイクル: 止まっているかもしれない",
-  });
+  for (const c of CYCLE_STATES)
+    expect(CYCLE_STATE_SHORT_LABELS[c], c).toBeTruthy();
 });
 
 // #814 掃除 5: label() は表の自前のキーだけを引く。継承されたキーの名前の値は、そのまま文字で返る。
@@ -117,19 +118,18 @@ it("AC-81 #927: verdict の 3 値・landing の 3 値・委譲先の実行の状
   });
 });
 
-it("AC-101〜104 #927: phase の札は 着手済み・あなた待ち・次に実行・前提待ち（済み・取りやめは変えない）", () => {
+it("AC-101〜104 #927・#1733: phase の札は 着手済み・あなた待ち・次に実行・前提待ち・完了（用語集の語）・取りやめ", () => {
   expect(PHASE_LABELS.running).toBe("着手済み");
   expect(PHASE_LABELS.waiting).toBe("あなた待ち");
   expect(PHASE_LABELS.next).toBe("次に実行");
   expect(PHASE_LABELS.blocked).toBe("前提待ち");
-  expect(PHASE_LABELS.done).toBe("済み");
+  expect(PHASE_LABELS.done).toBe("完了");
   expect(PHASE_LABELS.cancelled).toBe("取りやめ");
 });
 
 it("AC-105 #927: 語の表のどこにも「走っている」の語は無い", () => {
   const tables: Record<string, string>[] = [
     PHASE_LABELS,
-    CYCLE_STATE_LABELS,
     CYCLE_STATE_SHORT_LABELS,
     TASK_PROGRESS_LABELS,
     CHALLENGE_PROGRESS_LABELS,
@@ -144,7 +144,7 @@ it("AC-108 #927: progress の全部の値（タスクの 4 つ・課題の 2 つ
   coversAll(TASK_PROGRESS_LABELS, TASK_PROGRESS_CODES);
   coversAll(CHALLENGE_PROGRESS_LABELS, CHALLENGE_PROGRESS_CODES);
   expect(TASK_PROGRESS_LABELS).toEqual({
-    working: "作業中",
+    working: "進行中",
     verifying: "検証待ち",
     verified: "検証済み",
     landing: "統合中",
@@ -190,7 +190,11 @@ it("#927: 委譲先が求めていること（requested_kind）の語は、括�
 });
 
 it("AC-106 #927: 語の表の語に「端末」は無い", () => {
-  const all = JSON.stringify([WHO_ME_TTY, CYCLE_STATE_LABELS, PHASE_LABELS]);
+  const all = JSON.stringify([
+    WHO_ME_TTY,
+    CYCLE_STATE_SHORT_LABELS,
+    PHASE_LABELS,
+  ]);
   expect(all).not.toContain("端末");
 });
 
@@ -240,4 +244,49 @@ it("#1549: 状態の名前・ステップの名前・ボタンの語は、用語
     reject: "差し戻す",
   });
   expect(BUTTON_LABELS.plan).toEqual({ approve: "承認", reject: "却下" });
+});
+
+it("#1733: 課題の区分の表は 1 つで、仕事の状態の画面の並び順を持ち、知らない区分は不明にする", () => {
+  expect(PROGRESS_CATEGORIES).toEqual([
+    "in_progress",
+    "stopped",
+    "awaiting_human",
+    "queued",
+    "unknown",
+  ]);
+  expect(PROGRESS_CATEGORY_LABELS).toEqual({
+    in_progress: "進行中",
+    stopped: "停止",
+    awaiting_human: "あなた待ち",
+    queued: "順番待ち",
+    unknown: "不明",
+  });
+  expect(progressCategoryLabel("stopped")).toBe("停止");
+  for (const code of ["future", "constructor", "__proto__"])
+    expect(progressCategoryLabel(code), code).toBe("不明");
+});
+
+it("#1733: 停止・順番待ちの理由の表は 1 つで、語は「使用量の上限」の側にそろえる（オーナーの決定 2026-12-08）", () => {
+  expect(PROGRESS_REASON_LABELS).toEqual({
+    rate_limited: "使用量の上限",
+    budget: "予算の上限",
+    unmet_dependencies: "前提の課題の完了待ち",
+    slots_full: "同時に走らせる枠の空き待ち",
+  });
+});
+
+it("#1733: ステップの書き方は 1 通り（試行は 2 回目から添える・ほかのタスクは「進行中」）", () => {
+  expect(stepText({ id: "quality", attempt: 3 })).toBe("品質検査（3 回目）");
+  expect(stepText({ id: "implement", attempt: 1 })).toBe("実装");
+  expect(stepText({ id: "new-step", attempt: 2 })).toBe("new-step（2 回目）");
+  expect(otherRunningTasksText(2)).toBe("ほかに 2 タスクが進行中");
+});
+
+it("#1733: 編集の場面のボタンの語は 1 か所（用語集の「編集」の行）", () => {
+  expect(BUTTON_LABELS.edit).toEqual({
+    edit: "編集",
+    save: "保存",
+    cancel: "キャンセル",
+    withdraw: "取り下げ",
+  });
 });

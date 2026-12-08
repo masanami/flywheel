@@ -708,7 +708,7 @@ func (s *Store) noteLandUnreadable(ctx context.Context, rep *ContractRunReport, 
 	if rounds+1 < upstreamUnreadableLimit {
 		return classifyReadWriteErr(s.db.Write(ctx, func(tx *sql.Tx) error { _, err := bump(tx); return err }))
 	}
-	question := fmt.Sprintf("統合先へ入れてよいと返した実行 %s について、上流を読めない回りが %d 回続いた。統合先へ入ったかを確かめられていない（実行は取り消していない）。",
+	question := fmt.Sprintf("統合先へ入れてよいと返した実行 %s について、上流を読めないラウンドが %d 回続いた。統合先へ入ったかを確かめられていない（実行は取り消していない）。",
 		rep.ExternalRunID, upstreamUnreadableLimit)
 	held, err := s.holdContractReviewWithOptions(ctx, rep, question, HoldOptionsInput{StopKind: StopKindUpstreamUnreadable, SupervisorEnabled: rs != nil && rs.Supervisor},
 		func(ctx context.Context, tx *sql.Tx) error {

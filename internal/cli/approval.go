@@ -1023,16 +1023,17 @@ func withoutOperations(ops []core.IrreversibleOperation, ids []string) []core.Ir
 }
 
 // reopenContractSources は、課題を完了から戻す前にタスクの契約の実行を読む口（宣言と契約のコマンドの起動）。
-// 宣言を読めなければ口を渡さない（core は、終わっていないタスクの実行があるのに口が無ければ戻さない）。
+// 宣言を読めなければ口を渡さず、読めなかった誤りを渡す（core は、終わっていない実行があって口が要るときだけ、その誤りで終える。
+// config_not_found・config_invalid になる。口が要らなければ戻す）。
 func reopenContractSources(a Args) core.ReopenContractSources {
 	ws := a.Store.Workspace()
 	decl, err := core.LoadAgentDeclaration(ws)
 	if err != nil {
-		return core.ReopenContractSources{}
+		return core.ReopenContractSources{LoadErr: err}
 	}
 	conn, err := core.LoadConnectorsDeclaration(ws)
 	if err != nil {
-		return core.ReopenContractSources{}
+		return core.ReopenContractSources{LoadErr: err}
 	}
 	return core.ReopenContractSources{Contract: invoker.NewLauncherWithLookPath(a.LookPath), Agent: decl, Connectors: conn}
 }

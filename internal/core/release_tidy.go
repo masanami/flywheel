@@ -168,7 +168,7 @@ func (s *Store) closePendingRelease(ctx context.Context, actor string, p pending
 	if item != nil {
 		// 完了した課題の下書きは、まだ実行していない最後の 1 件が閉じたら消す。
 		s.cleanupSpecDraft(ctx, p.challengeID, actor)
-		// 閉じたので、対応する契約の実行が終わっていなければ status で読んで取り消す（開いたまま残さない。失敗は結果に残す）。
+		// 閉じたので、課題が完了なら、対応する契約の実行が終わっていなければ status で読んで取り消す（開いたまま残さない。失敗は結果に残す）。
 		item.CancelNote = s.cancelTidiedReleaseRun(ctx, p, opts)
 	}
 	return item, nil
@@ -211,14 +211,27 @@ func (s *Store) reopenIfVerifiedContentChanged(ctx context.Context, p pendingRel
 	return nil, nil
 }
 
-// cancelTidiedReleaseRun は、片付けで閉じた反映の操作 p に対応するタスクの実行を、終わっていなければ取り消す。失敗は文で返す。
+// cancelTidiedReleaseRun は、片付けで閉じた反映の操作 p に対応するタスクの実行を、課題が完了で、実行が終わっていなければ取り消す。
+// 課題が完了でなければ（進行中・検証中など）取り消さない: 委譲先が PR を作り直す途中や直しの作業中を止めず、実行の終わりの扱いに任せる
+// （決定 2026-12-08 オーナー。#1719）。失敗は文で返す。
 func (s *Store) cancelTidiedReleaseRun(ctx context.Context, p pendingReleaseRef, opts ReleaseExecOptions) string {
 	var row *operationRow
+	var done bool
 	if err := s.db.Read(ctx, func(tx *sql.Tx) (err error) {
-		row, err = loadOperationRow(ctx, tx, p.opID)
-		return err
+		if row, err = loadOperationRow(ctx, tx, p.opID); err != nil {
+			return err
+		}
+		chal, err := loadChallenge(ctx, tx, row.ChallengeID)
+		if err != nil {
+			return err
+		}
+		done = chal.Status == StatusDone
+		return nil
 	}); err != nil {
 		return "could not read the operation to cancel its contract run: " + err.Error()
+	}
+	if !done {
+		return ""
 	}
 	run, err := s.loadReleaseRun(ctx, row)
 	if err != nil {

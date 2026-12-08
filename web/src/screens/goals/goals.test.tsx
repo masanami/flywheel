@@ -165,12 +165,12 @@ it("読み込みに失敗したときは誤りを出す", async () => {
     FakeEventSource.latest.open();
   });
   const root = await screen.findByTestId("goals-screen");
-  expect(
-    await within(root).findByTestId("goals-priorities-error"),
-  ).toBeInTheDocument();
-  expect(
-    await within(root).findByTestId("goals-list-error"),
-  ).toBeInTheDocument();
+  // #1731: 型の名前（ApiError）を付けず、誤りの色の印を付ける。
+  for (const id of ["goals-priorities-error", "goals-list-error"]) {
+    const el = await within(root).findByTestId(id);
+    expect(el).not.toHaveTextContent("ApiError");
+    expect(el).toHaveClass("error-text");
+  }
 });
 
 const goal = (id: string, statement: string, due: string | null): Goal => ({

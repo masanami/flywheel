@@ -661,6 +661,8 @@ func TestDefaultCommands_MatchCLIContract(t *testing.T) {
 	wantSet["task mark-done"] = true
 	// 提案の見送り（#1575）: 同じ理由で、`pass` を個別に足す（仕様は docs/features/proposal-pass.md）。
 	wantSet["pass"] = true
+	// 分類した後の優先度の変更（flywheel#1726）: 同じ理由で、`priority` を個別に足す。
+	wantSet["priority"] = true
 	gotSet := map[string]bool{}
 	for _, c := range defaultCommands() {
 		key := strings.Join(c.Path, " ")

@@ -274,7 +274,9 @@ M3 の完了の目安は **1 件の課題が、取り込みから完了確認待
 
 ### J4 子の問いへの応答 [S3]
 
-J4 に回す範囲は 2 つで、同じ指示文（`internal/invoker/prompts/j4.md`）・出力の型・再開の上限を使う【決定 2026-11-16 #630 の Issue 本文。M3H6 の「J4 は S3」の範囲】。下の受入基準は両方の経路で満たす。
+> **外した（core の見直しの区切り S4b-3）**: 子の問いに答える判断点（J4）の新しい呼び出しと指示文は外した。子の問いはスーパーバイザーが受ける。過去の J4 の実行の記録は読める。本文と下の受入基準は当時の記録として残してあり、現行の振る舞いではない。参照: [core の見直し](core-redesign.md)。
+
+J4 に回す範囲は 2 つで、同じ指示文・出力の型・再開の上限を使う【決定 2026-11-16 #630 の Issue 本文。M3H6 の「J4 は S3」の範囲】。下の受入基準は両方の経路で満たす。
 
 - 旧来の委譲の問い: 結末が `questions` の委譲の問い
 - 契約の判断待ち: `form: cli` の接続ツールの `waiting` で、`requested_action` の `decider` が `parent` かつ `kind` が `answer` のもの。`kind` が `approve`（PR のレビュー待ちを含む）の `parent` はオーナーの保留のまま、`kind` が `review` は従来どおり J5、`human`・`any` もオーナーの保留のまま（写しの分岐は core の 1 か所 `contractWaitDestination`）
@@ -288,7 +290,7 @@ J4 に回す範囲は 2 つで、同じ指示文（`internal/invoker/prompts/j4.
 - [ ] J4 の呼び出しが成功しなかった（枠超過・周の上限・`errored` など）・出力が検査に落ちた場合も、課題を対応待ちにする（問いに失敗の種類を書く）
 - [ ] J4 の回答は保留に入れない（M1 H8「J4 が親として答える問いは保留に入れない」）。回答は J4 の run の出力として残る。旧来の委譲で同じ周に再開を起動できなかったときは、次の起動が同じ回答を渡して再開する（回答の run が最後の委譲の run より後にあるかで決める。新しいセッションで始めない）
 - [ ] 1 つの課題の委譲の連なり（最後に人間が回答した保留より後）で、J4 の答えによる再開は 3 回まで（契約の委譲にも同じ上限と数え方）。数えるのは、全問 `answer` の J4 の run。3 回に達した後の問いは J4 を呼ばず対応待ちにする
-- [ ] J4 の 1 回の呼び出しの上限額は `.flywheel/agent.json` の `judgment_budget_usd.J4`（既定 2 USD）。指示文は 4 KiB 以下
+- [ ] J4 の 1 回の呼び出しの上限額は `.flywheel/agent.json` の `judgment_budget_usd.J4`（既定 2 USD）
 
 ### 実行スロット [S2〜S4]
 
@@ -456,9 +458,9 @@ J4 に回す範囲は 2 つで、同じ指示文（`internal/invoker/prompts/j4.
 
 ### 指示文の歯止め（設計書 §8.3・P7）【決定 2026-09-28 親 M3P4】[S1]
 
-- [ ] 判断点ごとの指示文と、ブリーフの固定の節の雛形は、`internal/invoker/prompts/` の下にファイルとして置き、`embed` でバイナリに埋め込む（実行時にワークスペースやプラグインから読まない）
+- [ ] 判断点ごとの指示文（`j1.md`・`j2.md`・`j3.md`・`j5.md`・`j6.md`・`j8.md`・`j10.md`・`sv.md`）・対話の欄の指示文（`chat.md`）・ブリーフの固定の節の雛形は、`internal/invoker/prompts/` の下にファイルとして置き、`embed` でバイナリに埋め込む（実行時にワークスペースやプラグインから読まない）
 - [ ] 指示文の分量の上限をテストで固定する（判断点ごとの指示文・判断点ではない対話の欄の指示文〔`chat.md`〕・ブリーフの固定の節の雛形の合計。UTF-8 のバイト数）。上限の値と引き上げの経緯の正本は `internal/invoker/prompts.go`（`judgmentPromptLimit`・`briefFixedSectionsTotalLimit`）で、この文書には値を書き写さない（書き写した値は指示文を直すたびに実物とずれた。flywheel#1327）。指示文に文を足して上限を上げるときは、足した後の本文のバイト数に歯止めの余白 300 バイトを足した値にする
-- [ ] 指示文とブリーフの固定の節の雛形に次のいずれかが現れたら、テストが失敗する: 状態のコードと表示名（M1 の 8 値）・`flywheel` のサブコマンド名・`.flywheel/agent.json` のキー名・判断点の出力スキーマの閉集合の値・金額の数字（`$` か `USD` を伴う数）
+- [ ] 判断点の指示文・ブリーフの固定の節の雛形・再開の固定の文面（`resume/` の `answer.md`・`interrupted.md`・`rework.md`）に次のいずれかが現れたら、テストが失敗する（対話の欄の指示文 `chat.md` はコマンドを名指しする役目なので、そのための一部の語を禁止の一覧から外して検査する）: 状態のコードと表示名（M1 の 8 値）・`flywheel` のサブコマンド名・`.flywheel/agent.json` のキー名・判断点の出力スキーマの閉集合の値・金額の数字（`$` か `USD` を伴う数）
 - [ ] 上の禁止の一覧は、コードの定義（状態の語彙・コマンドの一覧・設定のキー・出力スキーマ）から生成する（一覧を手で写さない。語彙を足せば検査も追従する）
 - [ ] 判断点の出力の閉集合の値は、出力スキーマ（`--json-schema`）だけで子に伝える
 - [ ] 現行 `run-cycle` の散文の「落とし穴」の知見は、コードの分岐になるもの・指示文に残すもの・記憶（Markdown）へ移すものに仕分けた一覧を、S1 の実装チケットの成果物として `docs/` に残す（設計書 §8.3 の 3 つ目）
@@ -724,7 +726,7 @@ J4 に回す範囲は 2 つで、同じ指示文（`internal/invoker/prompts/j4.
 }
 ```
 
-- `cycle_poll_interval_sec`（サイクルの回りの間隔。秒。既定 30）と `auto_cycle`（承認・回答などの成立後にサイクルを自動で始めるか。既定は真）は core の見直しの区切り S4a で足す。`cycle_poll_interval_sec` は 1 以上の整数だけを受け、それ以外は `config_invalid`。`auto_cycle` が偽なら、操作はサイクルを始めず（コマンドの `--no-cycle` は、付けたコマンドだけが始めない）、`settled` で終えた後の次のサイクルも始めない（こちらは `--no-cycle` に関わらず宣言の `auto_cycle` だけで決まる）。
+- `cycle_poll_interval_sec`（サイクルのラウンドの間隔。秒。既定 30）と `auto_cycle`（承認・回答などの成立後にサイクルを自動で始めるか。既定は真）は core の見直しの区切り S4a で足す。`cycle_poll_interval_sec` は 1 以上の整数だけを受け、それ以外は `config_invalid`。`auto_cycle` が偽なら、操作はサイクルを始めず（コマンドの `--no-cycle` は、付けたコマンドだけが始めない）、`settled` で終えた後の次のサイクルも始めない（こちらは `--no-cycle` に関わらず宣言の `auto_cycle` だけで決まる）。
 - `supervisor`（スーパーバイザーの判断点を使うか。真偽値で、既定は真。真偽値でない値は `config_invalid`）と `judgment_budget_usd.SV`（スーパーバイザーの判断点の 1 回の呼び出しの上限額。既定 5 USD。金額なので 0 以下は `config_invalid`）は、core の見直しの区切り S4b-2 で足す。`supervisor` が偽のとき、保留をスーパーバイザー待ちにせず、サイクルの段 `supervise` は `skipped` になる。宣言が偽の間、スーパーバイザー待ち（`supervisor_state` が `pending`）のまま残っている保留は、ふつうのオーナーの回答待ちとして扱い（確認中に出さず、サイクルを回すと進むものに数えない）、宣言を真に戻せば、まだ答えていないものはまたスーパーバイザー待ちとして扱う（保留の行は書き換えない）。`judgment_budget_usd.J4` は、子の問いに答える判断点（J4）の呼び出しを外す区切り S4b-3 までは、いまのとおり J4 の呼び出しに使う（S4b-3 で外した後も、宣言に書いてあれば読み込める）。
 - `conflict_prediction_budget_usd` は S2 で足す（【決定 2026-10-01 親 M3P29】。金額なので 0 以下は `config_invalid`）。
 - `judgment_budget_usd.J9`（1 組の判断の上限額。既定 0.5）と `serial_judgment_cycle_budget_usd`（1 周の J9 の費用の上限。既定 3）は §同時に進めてよいかの判断（J9）で足す（【決定 2026-11-14 オーナー Q1】。金額なので 0 以下は `config_invalid`）。
@@ -860,7 +862,7 @@ J5 の `completion_brief`（#1576。完了確認の本文と推奨。正本は `
 
 - **core の見直し（区切り S4b-2）で足した値**: 進める段に `supervise`（スーパーバイザーの段。`verify` の後。スーパーバイザー待ちの保留を古い順に 1 件ずつ判断点 SV へ渡す。宣言の `supervisor` が偽なら `skipped`）を足す。`supervise` の要素は `items` を持たず、`processed`（そのサイクルでスーパーバイザーの判断点を 1 回呼んだ保留・子の問いの数。結果が `failed`・`rejected` のものを含み、判断点を呼ばずに上げたものは含まない）・`hands`（そのサイクルの結果が `executed` の対処の記録を手ごとに数えた値。`reverify`・`send_back`・`retry`・`split_followup`・`replan`・`defer`・`escalate` の 7 つを常に出す）・`not_started`・`phase`・`skipped` を持つ。手 `defer` の保留は、見送ったサイクルの間は処理せず、`defer` が 3 サイクル続いたら次のサイクルで判断点を呼ばずにオーナーへ上げる。`phase` の閉集合は `release | ingest | classify | plan | run | verify | supervise | learn | improve | backup`。
 - **要求と Issue の前半（S3a）で足した値**: 進める段に `settle`（片付けの段。`release` の後・`ingest` の前。解決した要求の記録の証跡を消し、解決の日時を書く。宣言を使わないので `skipped` にならない）を足す。`settle` の要素は、判断の段と同じ形（`items`・`not_started` はいつも `[]`）。`phase` の閉集合は `release | settle | ingest | classify | plan | run | verify | supervise | learn | improve | backup`。`status --json` の `cycle_work.stages` に `settle`（解決したが、まだ解決の日時を持たない要求の記録の数）を足す。定義は [request-to-plan-s3.md](request-to-plan-s3.md) を正とする。
-- **core の見直し（区切り S4a）で足した値**: `cycle` に `end_reason`（終わった理由。周が終わるまでは出ない。`settled | budget | stopped | rate_limited | stalled | error | interrupted` のいずれか。理由を持たない周は `null`）と `rounds`（通した回りの数）を足す。サイクルは回り（進める段 `release`・`ingest`・`classify`・`plan`・`run`・`verify` を 1 回ずつ通すこと）を繰り返すので、`phases` の `items`・`not_started`・`release_items` などは回りをまたいで連結し、`phases` の要素は段ごとに 1 つのまま変えない。定義は [core の見直し](core-redesign.md) を正とする。
+- **core の見直し（区切り S4a）で足した値**: `cycle` に `end_reason`（終わった理由。周が終わるまでは出ない。`settled | budget | stopped | rate_limited | stalled | error | interrupted` のいずれか。理由を持たない周は `null`）と `rounds`（通したラウンドの数）を足す。サイクルはラウンド（進める段 `release`・`ingest`・`classify`・`plan`・`run`・`verify` を 1 回ずつ通すこと）を繰り返すので、`phases` の `items`・`not_started`・`release_items` などはラウンドをまたいで連結し、`phases` の要素は段ごとに 1 つのまま変えない。定義は [core の見直し](core-redesign.md) を正とする。
 
 - `phase` は `ingest | classify | plan | run | verify` の閉集合（S1 は前の 3 つ）。`ingest` の `result` は M2 の `ingest --json` と同じ形（`.flywheel/sources.json` が無ければ `skipped: true`・`result: null`）。`plan`・`run`・`verify` の段は `.flywheel/connectors.json` が無ければ `skipped: true`・`items: []`・`not_started: []`。どの段も `skipped` を持つ。
 - `items[].outcome` は判断点の判定（J1・J2・J5）か委譲の結末。`items[].status` は写した後の課題の状態（写さなかったら `null`）。
@@ -1099,7 +1101,9 @@ J5 の `completion_brief`（#1576。完了確認の本文と推奨。正本は `
 
 ### 指示文の歯止め
 
-- [ ] J1・J2・J3・J4・J5 の指示文とブリーフの固定の節の雛形は、それぞれ定めた分量の上限以下である（テストで固定する。上限を 1 バイト超えるフィクスチャで失敗することも検証する）
+下の禁止語の基準の「指示文」は、判断点の指示文を指す。禁止語のテストは、ブリーフの固定の節の雛形と再開の固定の文面（`resume/` の `answer.md`・`interrupted.md`・`rework.md`）も対象にする。対話の欄の指示文（`chat.md`）はコマンドを名指しする役目なので、そのための一部の語を禁止の一覧から外して検査する。
+
+- [ ] 判断点の指示文（`j1.md`・`j2.md`・`j3.md`・`j5.md`・`j6.md`・`j8.md`・`j10.md`・`sv.md`）・対話の欄の指示文（`chat.md`）・ブリーフの固定の節の雛形は、それぞれ定めた分量の上限以下である（テストで固定する。上限を 1 バイト超えるフィクスチャで失敗することも検証する）
 - [ ] 指示文に状態のコードか表示名が現れると、禁止語のテストが失敗する（語彙の 8 値のそれぞれを差し込んだフィクスチャで検証する）
 - [ ] 指示文に `flywheel` のサブコマンド名が現れると、禁止語のテストが失敗する
 - [ ] 指示文に `.flywheel/agent.json` のキー名が現れると、禁止語のテストが失敗する

@@ -1,5 +1,6 @@
 import type { Requirement } from "../api/types.gen.ts";
 import { REQUIREMENT_ORIGIN_LABELS, STATE_LABELS, label } from "../labels.ts";
+import { Tag } from "../parts/Tag.tsx";
 import { safeHref } from "../safeHref.ts";
 import { hrefOf } from "../shell/route.ts";
 
@@ -30,7 +31,7 @@ export function RequirementSection({
             >
               {c.title}
             </a>{" "}
-            <span className="status-pill">{label(STATE_LABELS, c.status)}</span>
+            <Tag className="status-pill">{label(STATE_LABELS, c.status)}</Tag>
           </li>
         ))}
       </ul>

@@ -1,26 +1,40 @@
 import { confirmedText } from "../../activity.tsx";
 import { api } from "../../api/client.ts";
 import type { ChallengeCard } from "../../api/types.gen.ts";
-import { LOADING_TEXT, label, stepLabel } from "../../labels.ts";
+import {
+  PROGRESS_CATEGORIES,
+  PROGRESS_CATEGORY_LABELS,
+  PROGRESS_REASON_LABELS,
+  type ProgressCategoryKey,
+  label,
+  otherRunningTasksText,
+  progressCategoryOf,
+  stepText,
+} from "../../labels.ts";
 import type { LiveState } from "../../live/useLive.ts";
+import { When } from "../../parts/When.tsx";
 import { hrefOf } from "../../shell/route.ts";
 import { useScreenData } from "../../shell/useScreenData.ts";
-import { shortTime } from "../../when.ts";
-import {
-  QUEUED_REASONS,
-  STOP_REASONS,
-  WORK_CATEGORIES,
-  WORK_HELP,
-  WORK_UNKNOWN,
-  type WorkCategory,
-} from "./words.ts";
+import { WORK_HELP, WORK_UNKNOWN } from "./words.ts";
 import "./work.css";
+import { ErrorText } from "../../parts/ErrorText.tsx";
+import { Loading } from "../../parts/Loading.tsx";
+import { Tag, type TagTone } from "../../parts/Tag.tsx";
+
+type WorkCategory = ProgressCategoryKey;
+
+// 区分の見出しと件数の札の色の種類（試作 docs/features/screen-cleanup/prototype/v8.css の区分の見出しの色）。
+// 進行中は AI の紫、あなた待ちは人の番の橙、不明は誤りの色、順番待ちは無色。停止は試作が人の番と同じ橙で塗っている。
+const CATEGORY_TONES: Record<WorkCategory, TagTone> = {
+  in_progress: "ai",
+  stopped: "human",
+  awaiting_human: "human",
+  queued: "plain",
+  unknown: "error",
+};
 
 function categoryOf(c: ChallengeCard): WorkCategory {
-  return (
-    WORK_CATEGORIES.find(([key]) => key === c.card.progress?.category)?.[0] ??
-    "unknown"
-  );
+  return progressCategoryOf(c.card.progress?.category);
 }
 
 // 区分の導出は core の責務。ここでは対象外を数え、受け取った区分に並べるだけ。
@@ -56,10 +70,12 @@ function reasonOf(c: ChallengeCard, category: WorkCategory) {
   const p = c.card.progress;
   if (category === "stopped")
     return p?.stop_reason
-      ? label(STOP_REASONS, p.stop_reason)
+      ? label(PROGRESS_REASON_LABELS, p.stop_reason)
       : "停止理由は不明";
   if (category === "queued")
-    return p?.queued_reason ? label(QUEUED_REASONS, p.queued_reason) : null;
+    return p?.queued_reason
+      ? label(PROGRESS_REASON_LABELS, p.queued_reason)
+      : null;
   if (category === "unknown") {
     if (
       c.card.modifiers.includes("unresponsive") ||
@@ -83,7 +99,6 @@ function WorkRow({
 }: { c: ChallengeCard; category: WorkCategory; agentName: string }) {
   const p = c.card.progress;
   const step = p?.step;
-  const stepName = step ? stepLabel(step.id) : null;
   const reason = reasonOf(c, category);
   const headline = c.card.headline;
   const resumeAt =
@@ -109,20 +124,18 @@ function WorkRow({
             ? `タスク ${p.tasks_done} / ${p.tasks_total}`
             : "—"}
         </small>
-        <span className="work-step">
-          {stepName ?? "—"}
-          {step && step.attempt > 1 ? `の${step.attempt}回目` : ""}
+        <Tag className="work-step">
+          {step ? stepText(step) : "—"}
           {step && step.other_running_tasks > 0 ? (
-            <small>他 {step.other_running_tasks} タスク実行中</small>
+            <small>{otherRunningTasksText(step.other_running_tasks)}</small>
           ) : null}
-        </span>
+        </Tag>
         {reason || resumeAt ? (
           <span className="work-reason">
             {reason}
             {resumeAt ? (
               <>
-                ・<time dateTime={resumeAt}>{shortTime(resumeAt)}</time>{" "}
-                に上限回復（自動再開なし）
+                ・<When at={resumeAt} /> に上限回復（自動再開なし）
               </>
             ) : null}
           </span>
@@ -150,21 +163,31 @@ export function WorkScreen({
     >
       <h2 id="screen-title">仕事の状態</h2>
       {data?.error ? (
-        <p role="alert">{data.error}</p>
+        <ErrorText error={data.error} />
       ) : !work ? (
-        <p>{LOADING_TEXT}</p>
+        <Loading />
       ) : null}
       {work &&
-        WORK_CATEGORIES.map(([key, title]) => (
-          <section className="work-group" key={key} data-work-category={key}>
-            <h3 className="work-heading">
+        PROGRESS_CATEGORIES.map((key) => (
+          <section
+            className="work-group card"
+            key={key}
+            data-work-category={key}
+          >
+            <h3 className="work-heading" data-tone={CATEGORY_TONES[key]}>
               <span>
-                {title}
-                <span className="work-count">{work.groups[key].length}</span>
+                {PROGRESS_CATEGORY_LABELS[key]}
+                <Tag tone={CATEGORY_TONES[key]} className="work-count">
+                  {work.groups[key].length}
+                </Tag>
               </span>
               {WORK_HELP[key] ? (
                 <details className="work-help">
-                  <summary aria-label={`${title}の説明`}>?</summary>
+                  <summary
+                    aria-label={`${PROGRESS_CATEGORY_LABELS[key]}の説明`}
+                  >
+                    ?
+                  </summary>
                   <span>{WORK_HELP[key]}</span>
                 </details>
               ) : null}
@@ -199,14 +222,15 @@ export function WorkScreen({
           件は、一覧の区分には出しません。
         </p>
       ) : null}
-      {result.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
+      {result.state === "loading" ? <Loading /> : null}
       {result.state === "error" ? (
-        <p role="alert">
-          最近の完了を読み込めませんでした: {String(result.error)}
-        </p>
+        <ErrorText
+          label="最近の完了を読み込めませんでした"
+          error={result.error}
+        />
       ) : null}
       {result.state === "ready" ? (
-        <details className="work-recent" data-testid="work-recent">
+        <details className="work-recent card" data-testid="work-recent">
           <summary>最近の完了 {result.data.recent_done.length} 件</summary>
           <ul className="work-rows">
             {result.data.recent_done.map((c) => (
