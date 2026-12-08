@@ -484,7 +484,6 @@ test("#1462: モデルと effort を選んで送ると、同じ会話に選択�
 }) => {
   await page.goto("/#/a/alpha/waiting");
   const panel = page.getByTestId("chat-panel");
-  await panel.getByRole("button", { name: "使用量" }).click();
   const model = panel.getByLabel("対話モデル");
   const effort = panel.getByLabel("対話 effort");
   await expect(model).toBeEnabled();
@@ -496,6 +495,8 @@ test("#1462: モデルと effort を選んで送ると、同じ会話に選択�
   );
   await expect(model).toHaveValue("sonnet");
   await expect(effort).toHaveValue("medium");
+  // 使用量の表は欄の上に重ねて開き、外側のクリック（選択の操作を含む）で閉じる（#1771）ので、確かめる直前に開く。
+  await panel.getByRole("button", { name: "使用量" }).click();
   await expect(panel.getByText("5時間: 不明")).toBeVisible();
 });
 
