@@ -1,4 +1,4 @@
-import type { ShowCardResponse } from "../api/types.gen.ts";
+import type { ShowCardResponse, TreeRelative } from "../api/types.gen.ts";
 import { DEPENDENCY_UNMET_LABEL } from "../labels.ts";
 import { hrefOf } from "../shell/route.ts";
 
@@ -11,12 +11,15 @@ type Neighbor = {
   unmet?: boolean;
 };
 
-// 課題の詳細の「関係」の節の中身（この課題が向いている目標・前提の課題・この課題を待つ課題）があるか。
+// 課題の詳細の「関係」の節の中身（この課題が向いている目標・前提の課題・この課題を待つ課題・
+// 親の課題・子の課題）があるか。
 export function hasRelation(show: ShowCardResponse): boolean {
   return (
     activeGoals(show).length > 0 ||
     show.tree.dependencies.length > 0 ||
-    show.challenge.dependents.length > 0
+    show.challenge.dependents.length > 0 ||
+    show.tree.parent != null ||
+    show.tree.children.length > 0
   );
 }
 
@@ -25,8 +28,9 @@ const activeGoals = (show: ShowCardResponse) =>
 
 // この課題を中心にした近所だけの小さな図（前提の課題 → この課題 → この課題を待つ課題）。
 // 目標は見出しの横に文だけを出し、図の線では結ばない。前提は challenge.dependencies、待つ課題は
-// challenge.dependents から取る（課題の親子の parent・children は別のものなので使わない）。
+// challenge.dependents から取る（課題の親子の parent・children は別のものなので図には入れない）。
 // 待つ課題の題名と状態の語は課題の一覧から補い、補えなければ ID で出す。
+// 課題の親子（tree.parent・tree.children）は、図の下に「親の課題」「子の課題」の行で出す（#1662）。
 export function Relation({
   show,
   agentName,
@@ -52,6 +56,10 @@ export function Relation({
     state: stateLabelOf(id) ?? "",
   }));
   const hasNeighbors = before.length > 0 || after.length > 0;
+  const parent: Neighbor[] = show.tree.parent
+    ? [fromRelative(show.tree.parent)]
+    : [];
+  const children: Neighbor[] = show.tree.children.map(fromRelative);
   return (
     <section
       className="detail-section detail-relation"
@@ -98,7 +106,55 @@ export function Relation({
           />
         </div>
       )}
+      {parent.length > 0 && (
+        <FamilyRow
+          testid="relation-parent"
+          name="親の課題"
+          items={parent}
+          agentName={agentName}
+        />
+      )}
+      {children.length > 0 && (
+        <FamilyRow
+          testid="relation-children"
+          name="子の課題"
+          items={children}
+          agentName={agentName}
+        />
+      )}
     </section>
+  );
+}
+
+const fromRelative = (r: TreeRelative): Neighbor => ({
+  id: r.challenge_id,
+  title: r.title,
+  state: r.status_label,
+});
+
+// 図の下の 1 行（「親の課題」または「子の課題」の語と、課題の詳細へのリンクの並び）。
+// 横並び・折り返しは図と同じ relation-figure の書式を使う。
+function FamilyRow({
+  testid,
+  name,
+  items,
+  agentName,
+}: {
+  testid: string;
+  name: string;
+  items: Neighbor[];
+  agentName: string;
+}) {
+  return (
+    <div className="relation-figure" data-testid={testid}>
+      <small>{name}</small>
+      <Column
+        testid={`${testid}-list`}
+        name={name}
+        items={items}
+        agentName={agentName}
+      />
+    </div>
   );
 }
 
