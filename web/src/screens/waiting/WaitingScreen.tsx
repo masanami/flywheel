@@ -46,7 +46,7 @@ import {
   rejectableOf,
 } from "./words.ts";
 
-// 区分の札の色の種類。完了確認は問いと見分けるため専用の青み（confirm）。
+// 区分の札の色の種類（塗りの形。試作 v8）。完了確認は問いと見分けるため専用の青み（confirm）。
 // 緑（動いている）は実際に動いているときだけに使うので、ここでは使わない。
 const CATEGORY_TONES: Record<ReturnType<typeof categoryOf>, TagTone> = {
   completion: "confirm",
@@ -97,7 +97,7 @@ function WaitingItem({
       data-kind={row.kind}
       data-category={category}
     >
-      <Tag tone={CATEGORY_TONES[category]} className="waiting-kind">
+      <Tag tone={CATEGORY_TONES[category]} fill className="waiting-kind">
         {CATEGORY_LABELS[category]}
       </Tag>
       <div className="waiting-content">

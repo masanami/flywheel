@@ -541,6 +541,12 @@ it("区分の札は 完了確認＝専用の色、問い＝人の番、計画の
     計画の承認: "ai",
     提案: "plain",
   });
+  // #1762: 種類の札は塗りの形（試作 v8）
+  for (const r of rows)
+    expect(r.querySelector(".waiting-kind.tag")).toHaveAttribute(
+      "data-fill",
+      "true",
+    );
 });
 
 // #1752: 行の開く／閉じるのボタンは共通の部品（.open-toggle）で、大きさ・余白を揃える。
