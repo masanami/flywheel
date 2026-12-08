@@ -50,9 +50,10 @@ import {
   rejectableOf,
 } from "./words.ts";
 
-// 区分の札の色の種類。いまの色を保つ（完了確認の緑・計画の紫の寄せ直しは #1734）。
+// 区分の札の色の種類。完了確認は「あなたが確かめる番」なので問いと同じ人の番（試作の完了確認の札は人の番の橙）。
+// 緑（動いている）は実際に動いているときだけに使うので、ここでは使わない。
 const CATEGORY_TONES: Record<ReturnType<typeof categoryOf>, TagTone> = {
-  completion: "live",
+  completion: "human",
   question: "human",
   proposal: "plain",
   plan: "ai",
