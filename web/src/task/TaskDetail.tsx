@@ -832,7 +832,7 @@ function RunsView({
       {runs.length === 0 && observationGroups.length === 0 ? (
         <p>実行の記録はまだありません。</p>
       ) : null}
-      <ul className="task-runs">
+      <ul className="task-runs rows">
         {entries.map((e) =>
           e.group !== undefined ? (
             <li

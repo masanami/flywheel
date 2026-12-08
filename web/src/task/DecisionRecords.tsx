@@ -134,7 +134,7 @@ export function DecisionRecords({
   return (
     <section aria-label="意思決定の記録" data-testid="task-decisions">
       <h3>意思決定の記録</h3>
-      <ol className="decision-list">
+      <ol className="decision-list rows">
         {rows.map((r) => (
           <li key={r.key} data-testid="decision-row">
             <When at={r.at} />

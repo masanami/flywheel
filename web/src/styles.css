@@ -788,11 +788,6 @@ a.task-box:hover {
   padding-left: 1rem;
   list-style: disc;
 }
-.now-row {
-  padding: 0.4rem 0;
-  border-bottom: 1px solid var(--board-border);
-  overflow-wrap: anywhere;
-}
 .now-hint {
   margin: 0.1rem 0;
   color: var(--board-muted-fg);
@@ -851,18 +846,6 @@ a.task-box:hover {
 .all-block {
   margin: 1rem 0;
 }
-.all-waiting,
-.all-agents {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.all-waiting > li,
-.all-agents > li {
-  padding: 0.4rem 0;
-  border-bottom: 1px solid var(--board-border);
-  overflow-wrap: anywhere;
-}
 /* ---- タスクの詳細（#810） ---- */
 .task-detail {
   overflow-wrap: anywhere;
@@ -873,18 +856,9 @@ a.task-box:hover {
   font-size: 0.85rem;
 }
 .task-links,
-.task-runs,
 .task-holds {
   margin: 0;
   padding-left: 1.2rem;
-}
-.task-runs {
-  list-style: none;
-  padding-left: 0;
-}
-.task-runs li {
-  padding: 0.25rem 0;
-  border-bottom: 1px solid var(--board-border);
 }
 .task-holds > li {
   margin-bottom: 0.5rem;
@@ -907,17 +881,7 @@ a.task-box:hover {
   white-space: normal;
 }
 
-/* 意思決定の記録の行。狭い幅で語が枠からはみ出さないよう、長い語は折り返す。 */
-.decision-list {
-  margin: 0;
-  padding-left: 0;
-  list-style: none;
-}
-.decision-list li {
-  padding: 0.35rem 0;
-  border-bottom: 1px solid var(--board-border);
-  overflow-wrap: anywhere;
-}
+/* 意思決定の記録の行（一覧の見た目は .rows）。 */
 .decision-who,
 .decision-what,
 .decision-reason {
@@ -996,22 +960,49 @@ textarea {
 .now-block h3 {
   margin: 0 0 8px;
 }
+/* 箱（.card）: 中身をまとめる枠。角・枠の色・内側の余白はどの画面でもこの 1 つにそろえる（#1729）。
+ * 外側の余白は置く場所ごとに決める。課題・タスクの詳細の節は、部品の外から並ぶ節なので選択子で同じ見た目を当てる。 */
+.card,
+.detail-section,
+.detail-tree > section,
+.task-detail > section:not(.detail-waiting) {
+  background: var(--board-card-bg);
+  border: 1px solid var(--board-card-border);
+  border-radius: var(--radius-xl);
+  padding: var(--space-3) var(--space-3-5);
+}
+.card > h3:first-child {
+  margin-top: 0;
+}
+/* 行の一覧（.rows）: 行を下線で区切る。線の色は箱の枠と同じ。最後の行は線を引かない（#1729）。 */
+.rows {
+  list-style: none;
+  margin: 0;
+}
+.rows:not(.card) {
+  padding: 0;
+}
+.rows > li {
+  padding: var(--space-1-5) 0;
+  border-bottom: 1px solid var(--board-card-border);
+  overflow-wrap: anywhere;
+}
+.rows > li:last-child {
+  border-bottom: none;
+}
+.all-waiting {
+  background: var(--board-needs-human-bg);
+  border-color: var(--board-needs-human-border);
+}
+/* サイクルの画面の箱（cycle/。後で .card へまとめる）。 */
 .now-list,
-.all-waiting,
-.all-agents,
 .cycle-facts {
   background: var(--board-card-bg);
   border: 1px solid var(--board-card-border);
   border-radius: 10px;
   padding: 10px 14px;
 }
-.all-waiting {
-  background: var(--board-needs-human-bg);
-  border-color: var(--board-needs-human-border);
-}
-.now-list > :last-child,
-.all-waiting > :last-child,
-.all-agents > :last-child {
+.now-list > :last-child {
   border-bottom: none;
 }
 .now-hint {
@@ -1032,19 +1023,15 @@ textarea {
 .hold-options > li {
   flex: 1 1 160px;
   min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--board-card-border);
-  border-radius: var(--radius-lg);
-  background: var(--board-card-bg);
 }
 .hold-options > li > button {
-  margin-top: 6px;
+  margin-top: var(--space-1-5);
 }
 .hold-options + [role="alertdialog"] {
   border: 1px solid var(--board-needs-human-border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-xl);
   background: var(--board-needs-human-bg);
-  padding: 10px;
+  padding: var(--space-3) var(--space-3-5);
 }
 .chat-header button,
 .chat-meta button,
@@ -1064,8 +1051,8 @@ textarea {
 .chat-session {
   background: var(--board-bg);
   border: 1px solid var(--board-card-border);
-  border-radius: 9px;
-  padding: 8px 10px;
+  border-radius: var(--radius-xl);
+  padding: var(--space-2) var(--space-2-5);
 }
 .chat-log .notice-item .notice-badge {
   color: var(--board-muted-fg);
@@ -1077,11 +1064,7 @@ textarea {
 }
 .task-detail > section:not(.detail-waiting) {
   min-width: 0;
-  padding: 12px 14px;
-  margin: 10px 0;
-  background: var(--board-card-bg);
-  border: 1px solid var(--board-card-border);
-  border-radius: var(--radius-xl);
+  margin: var(--space-2-5) 0;
 }
 .task-detail > section > h3:first-child {
   margin-top: 0;

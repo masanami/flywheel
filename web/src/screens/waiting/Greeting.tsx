@@ -132,7 +132,7 @@ export function WaitingGreeting({
   };
   return (
     <section
-      className="waiting-greeting"
+      className="waiting-greeting card"
       aria-label="席を外していた間の要約"
       data-testid="waiting-greeting"
     >
