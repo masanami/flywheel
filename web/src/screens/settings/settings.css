@@ -1,19 +1,46 @@
-/* 設定の画面の見た目。表と見出しと注記、費用の上限と自動サイクルの編集欄。 */
-/* 画面の頭（.screen-lead・.screen-guide）と補足の文（.hint）は styles.css。 */
+/* 設定の画面の見た目（試作 v8 の settings.html: structure.css の .st-kv・.st-sec、v8.css の .v3-sec-head と枠なしの表。#1776）。 */
+/* 画面の頭（.screen-lead）・末尾の注記（.screen-note）・補足の文（.hint）・小さな「編集」（.small-button）は styles.css。 */
 .settings-screen .settings-sec {
-  margin: 16px 0;
+  margin: 0 0 calc(var(--space-4) + var(--space-0-5));
 }
+.settings-screen .settings-sec > h3 {
+  margin: 0 0 var(--space-1-5);
+}
+/* 節の見出しと、その横の丸い「編集」。 */
+.settings-screen .settings-sec-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+.settings-screen .settings-sec-head h3 {
+  margin: 0;
+}
+.settings-screen .settings-sec-head .small-button {
+  margin-left: var(--space-2);
+}
+.settings-screen .settings-sec h4 {
+  margin: var(--space-3) 0 var(--space-1);
+}
+/* 見出しの列（34%）と値の 2 列の表。枠なし。 */
 .settings-screen .settings-kv {
+  width: 100%;
   border-collapse: collapse;
+  font-size: var(--text-md);
 }
 .settings-screen .settings-kv th,
 .settings-screen .settings-kv td {
+  padding: var(--space-1-5) var(--space-2-5);
   text-align: left;
-  padding: 4px 16px 4px 0;
-  font-weight: normal;
   vertical-align: top;
+  font-weight: normal;
+}
+.settings-screen .settings-kv tr + tr th,
+.settings-screen .settings-kv tr + tr td {
+  padding-top: var(--space-2-5);
 }
 .settings-screen .settings-kv th {
+  width: 34%;
   color: var(--board-fg);
   font-weight: 600;
 }
@@ -24,17 +51,17 @@
 }
 .settings-screen .settings-field {
   display: block;
-  margin: 8px 0;
+  margin: var(--space-2) 0;
 }
 .settings-screen .settings-field input,
 .settings-screen .settings-field select {
   display: block;
-  margin-top: 2px;
+  margin-top: var(--space-0-5);
 }
 .settings-screen .settings-button {
-  margin: 4px 8px 0 0;
+  margin: var(--space-1) var(--space-2) 0 0;
 }
 .settings-screen .settings-notice {
   display: block;
-  margin-top: 8px;
+  margin-top: var(--space-2);
 }

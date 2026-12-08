@@ -89,6 +89,6 @@ test("#1547: 左の列の「その他」から、「その他」の画面が開�
     .click();
   await expect(page).toHaveURL(/#\/a\/alpha\/other$/);
   await expect(
-    page.getByRole("heading", { name: "その他", exact: true }),
+    page.getByRole("heading", { name: "その他・手動の操作", exact: true }),
   ).toBeVisible();
 });

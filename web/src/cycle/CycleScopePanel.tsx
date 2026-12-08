@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { api } from "../api/client.ts";
 import type { ChallengeCard, CycleScope } from "../api/types.gen.ts";
+import { ErrorText } from "../parts/ErrorText.tsx";
+import { Tag } from "../parts/Tag.tsx";
+import { errorMessage } from "../parts/errorMessage.ts";
 
 export function CycleScopePanel({
   workspace,
@@ -62,7 +65,7 @@ export function CycleScopePanel({
       onSaved();
     } catch (e) {
       setError(
-        `保存できませんでした: ${String(e)}。保存済みの対象は変更していません。`,
+        `保存できませんでした: ${errorMessage(e)}。保存済みの対象は変更していません。`,
       );
     } finally {
       setBusy(false);
@@ -79,7 +82,7 @@ export function CycleScopePanel({
               : "すべての課題"}
           </p>
           {current.selected.length > 0 && (
-            <ul className="now-list">
+            <ul className="card cycle-scope-list">
               {current.selected.map((id) => (
                 <li key={id}>
                   {id} {title(id)}（選択
@@ -102,7 +105,7 @@ export function CycleScopePanel({
               ))}
             </ul>
           )}
-          <p className="now-hint">
+          <p className="hint">
             {running
               ? "変更は次のラウンドから適用されます。既存の実行は取り消しません。"
               : "保存した対象は次のサイクルにも適用されます。"}
@@ -110,13 +113,10 @@ export function CycleScopePanel({
           <details>
             <summary>対象を選択・変更・解除</summary>
             {challenges ? (
-              <fieldset disabled={busy} style={{ minWidth: 0 }}>
+              <fieldset className="cycle-scope-pick" disabled={busy}>
                 <legend>進める課題を選択（複数可）</legend>
                 {eligible.map((c) => (
-                  <label
-                    key={c.id}
-                    style={{ display: "block", overflowWrap: "anywhere" }}
-                  >
+                  <label key={c.id}>
                     <input
                       type="checkbox"
                       checked={selection.includes(c.id)}
@@ -128,15 +128,14 @@ export function CycleScopePanel({
                         )
                       }
                     />
-                    {c.id} {c.title}{" "}
-                    <span className="status-pill">{c.status_label}</span>
+                    {c.id} {c.title} <Tag>{c.status_label}</Tag>
                   </label>
                 ))}
                 {excluded.length > 0 && (
                   <p>消失した課題は保存時に除かれます。</p>
                 )}
                 {unavailable.map((id) => (
-                  <label key={id} style={{ display: "block" }}>
+                  <label key={id}>
                     <input
                       type="checkbox"
                       checked
@@ -165,7 +164,7 @@ export function CycleScopePanel({
             ) : (
               <p>課題一覧を読めません。</p>
             )}
-            {error && <p role="alert">{error}</p>}
+            {error && <ErrorText error={error} />}
             {notice && <output>{notice}</output>}
           </details>
         </>

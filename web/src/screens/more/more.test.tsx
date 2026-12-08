@@ -125,8 +125,8 @@ it("S4e-2: 走っていないとき、計画の側・実行の側の行に、状
   );
   const plan = sideRow(root, "plan");
   const exec = sideRow(root, "exec");
-  expect(within(plan).getByRole("heading")).toHaveTextContent("計画の側");
-  expect(within(exec).getByRole("heading")).toHaveTextContent("実行の側");
+  expect(within(plan).getByRole("rowheader")).toHaveTextContent("計画の側");
+  expect(within(exec).getByRole("rowheader")).toHaveTextContent("実行の側");
   expect(within(plan).getByTestId("cycle-side-state")).toHaveTextContent(
     "走っていない",
   );
@@ -257,7 +257,9 @@ it("振り返り: 計画の側・実行の側の下に 3 行目を出し、状�
     "cycle-side-retro",
   ]);
   const retro = sideRow(root, "retro");
-  expect(within(retro).getByRole("heading")).toHaveTextContent("振り返りの側");
+  expect(within(retro).getByRole("rowheader")).toHaveTextContent(
+    "振り返りの側",
+  );
   expect(within(retro).getByTestId("cycle-side-state")).toHaveTextContent(
     "走っていない",
   );
@@ -408,4 +410,71 @@ it("「すべて」への行き先がある（消した古い画面への行き�
       .getAllByRole("link")
       .map((a) => [a.textContent, a.getAttribute("href")]),
   ).toEqual([["すべて", "#/all"]]);
+});
+
+// #1776: 試作 v8（more.html）に寄せる。題名は「その他・手動の操作」、サイクルの側は 1 つの表
+// （列: 側・状態・受け持つもの・使った額・最後に終わった理由・止める）。
+it("#1776: 題名は「その他・手動の操作」で、サイクルの側を 1 つの表に並べる", async () => {
+  const { root } = await open({
+    [`${P}/cycle`]: cycleBody({
+      state: "running",
+      running: RUNNING,
+      shared_budget: budget(),
+      sides: [
+        idleSide("plan", { state: "running", running: RUNNING }),
+        idleSide("exec", {
+          last_end_reason: "budget",
+          last_ended_at: "2026-10-17T01:00:00Z",
+        }),
+        idleSide("retro", { state: "stale" }),
+      ],
+    }),
+  });
+  expect(
+    within(root).getByRole("heading", { level: 2, name: "その他・手動の操作" }),
+  ).toBeInTheDocument();
+  const table = await within(root).findByRole("table", {
+    name: "サイクルの状態",
+  });
+  expect(
+    within(table)
+      .getAllByRole("columnheader")
+      .map((h) => h.textContent),
+  ).toEqual([
+    "側",
+    "状態",
+    "受け持つもの",
+    "使った額",
+    "最後に終わった理由",
+    "止める",
+  ]);
+  expect(
+    within(table)
+      .getAllByRole("rowheader")
+      .map((h) => h.textContent),
+  ).toEqual(["計画の側", "実行の側", "振り返りの側"]);
+  expect(sideRow(root, "plan").tagName).toBe("TR");
+  expect(sideRow(root, "plan")).toHaveTextContent("取り込み・分類・計画");
+  expect(sideRow(root, "exec")).toHaveTextContent(
+    "委譲・完了の検証・main へのマージ",
+  );
+  expect(sideRow(root, "retro")).toHaveTextContent("学び・改修の提案");
+  // 状態は札（Tag）。走っている側は動いている色、止まっているかもしれない側は誤りの色。
+  const state = (side: string) =>
+    within(sideRow(root, side)).getByTestId("cycle-side-state");
+  expect(state("plan")).toHaveClass("tag");
+  expect(state("plan").dataset.tone).toBe("live");
+  expect(state("exec").dataset.tone).toBe("plain");
+  expect(state("retro").dataset.tone).toBe("error");
+  // 最後に終わった時刻は When（time 要素）で添える。
+  const ended = within(sideRow(root, "exec"))
+    .getByTestId("cycle-side-end-reason")
+    .querySelector("time");
+  expect(ended?.getAttribute("datetime")).toBe("2026-10-17T01:00:00Z");
+  // 止めるボタンの見える字は「止める」、読み上げの名前は「<側>を止める」。
+  const stop = within(sideRow(root, "plan")).getByRole("button", {
+    name: "計画の側を止める",
+  });
+  expect(stop).toHaveTextContent(/^止める$/);
+  expect(table.closest(".table-scroll")).not.toBeNull();
 });

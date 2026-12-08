@@ -268,19 +268,17 @@ body {
   font-size: 0.75rem;
 }
 
-/* 「サイクルを回す」「サイクルを止める」の結果の知らせ（外枠と「その他」の画面で共有）。 */
+/* 「サイクルを回す」の結果の知らせ（外枠と「その他」の画面で共有）。止めるときの誤りは ErrorText（.error-text）。 */
 .cycle-notice {
   flex-basis: 100%;
-  margin-top: 4px;
-  font-size: 12px;
+  margin-top: var(--space-1);
+  margin-left: var(--space-2);
+  font-size: var(--text-sm);
   white-space: normal;
   overflow-wrap: anywhere;
 }
 .cycle-notice[data-kind="failed"] {
   color: var(--board-error-fg);
-}
-.cycle-notice {
-  margin-left: 0.5rem;
 }
 
 /* 長い文字列の「全文を開く／折りたたむ」: ボタンの見た目ではなく、下線を引いた文字のリンクにする。
@@ -658,7 +656,7 @@ body {
 }
 /* 札（parts/Tag.tsx）。形はここの 1 つ、色は data-tone の種類（parts/Tag.tsx の TAG_TONES）だけ。
  * 置き場所に固有の調整（位置・塗り）は、画面ごとのクラス（.work-count など）の側に置く。
- * .status-pill を並べるのは、まだ Tag にしていないサイクルの画面と「関係」の節の札のため（後で Tag に置き換えて外す）。 */
+ * .status-pill を並べるのは、まだ Tag にしていない「関係」の節の札（detail/Relation.tsx）のため（後で Tag に置き換えて外す）。 */
 .tag,
 .status-pill {
   display: inline-block;
@@ -865,7 +863,6 @@ a.task-box:hover {
   align-items: center;
   gap: 0.5rem;
 }
-.now-list,
 .now-children {
   margin: 0.25rem 0;
   padding-left: 0;
@@ -906,25 +903,7 @@ a.task-box:hover {
   overflow-wrap: anywhere;
 }
 
-/* 「その他」のサイクルの値・すべてのエージェント */
-.cycle-facts {
-  display: grid;
-  gap: 0.4rem;
-  margin: 0.5rem 0 1rem;
-}
-.cycle-facts > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 0.75rem;
-}
-.cycle-facts dt {
-  min-width: 8rem;
-  color: var(--board-muted-fg);
-}
-.cycle-facts dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
+/* すべてのエージェント */
 .all-block {
   margin: 1rem 0;
 }
@@ -1078,34 +1057,33 @@ textarea {
 .shell-body h4 {
   font-size: var(--text-base);
 }
-/* 画面の頭: 見出しの下の 1 行の説明（.screen-lead）と、変え方の案内の枠（.screen-guide。中の small は例）。 */
+/* 画面の頭: 見出しの下の 1 行の説明（.screen-lead）。 */
 .screen-lead {
   margin: 0 0 var(--space-3-5);
   color: var(--board-muted-fg);
   font-size: var(--text-md);
 }
-.screen-guide {
-  margin: var(--space-2) 0 var(--space-4);
+/* 画面の末尾の注記（対話の欄で変える案内と例。中の small は例）。試作 v8 の .st-note。 */
+.screen-note {
+  margin: var(--space-2) 0 0;
   padding: var(--space-2) var(--space-3);
-  background: var(--board-column-bg);
-  border-left: 3px solid var(--board-link);
+  border-left: 3px solid var(--st-ai);
+  background: var(--st-ai-bg);
+  font-size: var(--text-md);
 }
-.screen-guide small {
+.screen-note small {
   display: block;
   color: var(--board-muted-fg);
 }
-/* 補足の灰色の文（#1730）。大きさはこの 1 つ。段落のときだけ上下の余白をそろえる。
- * .now-hint はサイクルの画面（cycle/）の分。後でそちらを .hint にまとめるまで同じ見た目にしておく。 */
-.hint,
-.now-hint {
+/* 補足の灰色の文（#1730）。大きさはこの 1 つ。段落のときだけ上下の余白をそろえる。 */
+.hint {
   color: var(--board-muted-fg);
   font-size: var(--text-sm);
   font-weight: normal;
   overflow-wrap: anywhere;
 }
 p.hint,
-div.hint,
-p.now-hint {
+div.hint {
   margin: var(--space-1) 0;
 }
 .now-block h3 {
@@ -1144,17 +1122,6 @@ p.now-hint {
 .all-waiting {
   background: var(--board-needs-human-bg);
   border-color: var(--board-needs-human-border);
-}
-/* サイクルの画面の箱（cycle/。後で .card へまとめる）。 */
-.now-list,
-.cycle-facts {
-  background: var(--board-card-bg);
-  border: 1px solid var(--board-card-border);
-  border-radius: 10px;
-  padding: 10px 14px;
-}
-.now-list > :last-child {
-  border-bottom: none;
 }
 .hold-options {
   list-style: none;

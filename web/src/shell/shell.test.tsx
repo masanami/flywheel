@@ -376,8 +376,8 @@ it("AC-101 #803 #1547: ハッシュが #/a/<名前>/work のとき「仕事の�
 it.each([
   ["now", "waiting", /^あなた待ち/],
   ["challenges", "work", /^仕事の状態$/],
-  ["cycle", "other", /^その他$/],
-  ["followups", "other", /^その他$/],
+  ["cycle", "other", /^その他・手動の操作$/],
+  ["followups", "other", /^その他・手動の操作$/],
 ])("#1582: 古い URL（%s）は %s へ移る", async (path, to, title) => {
   await open([{ name: "alpha" }], `#/a/alpha/${path}`);
   expect(

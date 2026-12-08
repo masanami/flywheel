@@ -32,7 +32,7 @@ function savedText(r: SettingsUpdateResponse): string {
   return SAVED_TEXT;
 }
 
-// 表示と編集を切り替える枠。版は「編集」を押した時点の値を持ち、その後に画面が読み直されても差し替えない
+// 表示と編集を切り替える枠。節の見出し（heading）を持ち、「編集」は見出しの横に置く（試作 v8 の .v3-sec-head）。版は「編集」を押した時点の値を持ち、その後に画面が読み直されても差し替えない
 // （別の経路の変更を、古い入力で上書きしないため）。
 function EditBlock<T>({
   agentName,
@@ -41,11 +41,13 @@ function EditBlock<T>({
   reload,
   initial,
   changes,
+  heading,
   view,
   fields,
 }: {
   agentName: string;
   name: string;
+  heading: ReactNode;
   data: SettingsResponse;
   reload: () => void;
   initial: (data: SettingsResponse) => T;
@@ -107,18 +109,21 @@ function EditBlock<T>({
   if (!edit) {
     return (
       <div data-testid={`settings-block-${name}`}>
+        <div className="settings-sec-head">
+          {heading}
+          <button
+            type="button"
+            className="small-button"
+            onClick={() => {
+              const base = initial(data);
+              setNotice(null);
+              setEdit({ base, draft: base, version: data.version });
+            }}
+          >
+            {BUTTON_LABELS.edit.edit}
+          </button>
+        </div>
         {view}
-        <button
-          type="button"
-          className="settings-button small-button"
-          onClick={() => {
-            const base = initial(data);
-            setNotice(null);
-            setEdit({ base, draft: base, version: data.version });
-          }}
-        >
-          {BUTTON_LABELS.edit.edit}
-        </button>
         {notice ? (
           <output className="settings-notice" data-testid="settings-notice">
             {notice}
@@ -129,6 +134,7 @@ function EditBlock<T>({
   }
   return (
     <form data-testid={`settings-block-${name}`} onSubmit={save} noValidate>
+      <div className="settings-sec-head">{heading}</div>
       {fields(edit.draft, (draft) => setEdit({ ...edit, draft }))}
       <p className="hint">{EDIT_EFFECT_NOTE}</p>
       {error ? <ErrorText error={error.text} testId="settings-error" /> : null}
@@ -180,6 +186,7 @@ export function BudgetEditor(props: {
   agentName: string;
   data: SettingsResponse;
   reload: () => void;
+  heading: ReactNode;
   view: ReactNode;
 }) {
   return (
@@ -219,6 +226,7 @@ export function AutoCycleEditor(props: {
   agentName: string;
   data: SettingsResponse;
   reload: () => void;
+  heading: ReactNode;
   view: ReactNode;
 }) {
   return (
