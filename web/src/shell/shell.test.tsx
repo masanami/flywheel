@@ -392,7 +392,8 @@ it("#1547: 目標と優先度・設定は、右の対話の欄で伝える旨の
     await screen.findByRole("heading", { name: "目標と優先度" }),
   ).toBeInTheDocument();
   expect(
-    screen.getByText("当面は右の対話の欄で伝えてください。"),
+    // #1768: 案内は画面の末尾の注記にまとめた
+    screen.getByText(/当面は、右の対話の欄で伝えて変えてもかまいません。/),
   ).toBeInTheDocument();
   window.location.hash = "#/a/alpha/settings";
   expect(

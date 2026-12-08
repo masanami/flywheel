@@ -6,7 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../App.tsx";
 import type { Goal, PrioritiesResponse } from "../../api/types.gen.ts";
 import {
@@ -53,9 +53,10 @@ it("ポジションのファイルの節の中身が、書かれているとお�
   });
   const sec = await within(root).findByTestId("goals-priorities");
   const items = within(sec).getAllByRole("listitem");
+  // #1768: 行の頭の「**P0**:」は札に出し、本文からは外す
   expect(items.map((i) => i.textContent)).toEqual([
-    "P0: 壊れているもの編集",
-    "P3: 放置しても壊れない改善編集",
+    "P0壊れているもの編集",
+    "P3放置しても壊れない改善編集",
   ]);
   expect(sec.textContent).not.toContain("P4");
   expect(within(root).getByTestId("goals-source").textContent).toBe(
@@ -79,7 +80,7 @@ it("ファイルを読めないときはその旨が出て、画面は壊れな�
   expect(await within(root).findByTestId("goals-unreadable")).toHaveTextContent(
     "読めません",
   );
-  expect(within(root).getByTestId("goals-guide")).toBeInTheDocument();
+  expect(within(root).getByTestId("goals-note")).toBeInTheDocument();
 });
 
 it("案内と例があり、優先度の行の編集のボタンがあり、目標のフォームは閉じている（入力の部品は無い）", async () => {
@@ -89,8 +90,11 @@ it("案内と例があり、優先度の行の編集のボタンがあり、目�
     state: "ok",
   });
   await within(root).findByTestId("goals-priorities");
-  expect(within(root).getByTestId("goals-guide").textContent).toContain(
-    "当面は右の対話の欄で伝えてください。",
+  // #1768: 案内の枠（.screen-guide）は外し、画面の末尾の 1 つの注記にまとめる
+  expect(within(root).queryByTestId("goals-guide")).toBeNull();
+  expect(root.querySelector(".screen-guide")).toBeNull();
+  expect(within(root).getByTestId("goals-note").textContent).toContain(
+    "右の対話の欄で伝えて",
   );
   // 優先度の行の「編集」と、目標の節の「目標を足す」
   expect(within(root).getAllByRole("button")).toHaveLength(2);
@@ -192,9 +196,10 @@ it("目標が返る順のまま全件出て、期限の無いものは「期限�
     goal("G-1", "架空の目標A", "2027-03-31"),
   ]);
   const items = await within(root).findAllByTestId("goals-item");
+  // #1768: 頭に番号の丸、期限は試作どおり「期限 2027-03-31」
   expect(items.map((i) => i.textContent)).toEqual([
-    "架空の目標B期限なし編集",
-    "架空の目標A期限: 2027-03-31編集",
+    "1架空の目標B期限なし編集",
+    "2架空の目標A期限 2027-03-31編集",
   ]);
 });
 
@@ -206,19 +211,21 @@ it("目標が 0 件のときは、対話の欄で足せる旨が出る", async (
   expect(within(root).queryByTestId("goals-list")).toBeNull();
 });
 
-it("目標の節に、対話の欄で変える案内と例、効く 2 点と「後の版」の説明、同じ記録に残る旨がある", async () => {
+it("目標の節に効く 2 点と「後の版」の説明があり、画面の末尾の注記に対話の欄で変える案内と例、同じ記録に残る旨がある", async () => {
   const root = await open(OK, [goal("G-1", "架空の目標A", null)]);
   await within(root).findByTestId("goals-list");
-  const guide = within(root).getByTestId("goals-list-guide").textContent;
-  expect(guide).toContain("対話の欄で伝えてください");
-  expect(guide).toContain("例:");
   const eff = within(root).getByTestId("goals-effect").textContent;
   expect(eff).toContain("提案するときの向き");
   expect(eff).toContain("並べ順");
   expect(eff).toContain("後の版");
-  expect(within(root).getByTestId("goals-write-note").textContent).toContain(
-    "同じ記録に残ります",
-  );
+  // #1768: 対話の欄の案内・例・同じ記録に残る旨は、末尾の 1 つの注記にまとめた
+  const note = within(root).getByTestId("goals-note").textContent;
+  expect(note).toContain("対話の欄で伝えて");
+  expect(note).toContain("例:");
+  expect(note).toContain("同じ記録に残ります");
+  expect(note).toContain("取り下げた目標も記録には残ります");
+  expect(within(root).queryByTestId("goals-list-guide")).toBeNull();
+  expect(within(root).queryByTestId("goals-write-note")).toBeNull();
 });
 
 const G1 = goal("G-1", "架空の目標A", "2027-03-31");
@@ -471,4 +478,80 @@ it("優先度の行の「編集」と「目標を足す」は小さな「編集�
     "small-button",
   );
   expect(within(root).getByTestId("goals-add")).toHaveClass("small-button");
+});
+
+// #1768: 試作 v8 の目標と優先度（goals.html）に寄せる。
+describe("試作 v8 の形", () => {
+  it("優先度の節が目標の節より前にあり、節の元は優先度の見出しの右に出る", async () => {
+    const root = await open(OK, [goal("G-1", "架空の目標A", null)]);
+    await within(root).findByTestId("goals-list");
+    const prio = within(root).getByRole("heading", { name: "優先度" });
+    const goalsHead = within(root).getByRole("heading", { name: "目標" });
+    expect(
+      prio.compareDocumentPosition(goalsHead) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      within(root).getByTestId("goals-source").closest(".goals-sec-head"),
+    ).not.toBeNull();
+  });
+
+  it("優先度は 1 行 1 箱で、頭に塗りの札（P の番号）、本文、続きの行は小さな補足、右に「編集」", async () => {
+    const root = await open({
+      body: "- **P0**: 壊れているもの\n  ほかより先に着手する\n- **P4**: アイデア",
+      heading: "優先度",
+      state: "ok",
+    });
+    const sec = await within(root).findByTestId("goals-priorities");
+    const rows = within(sec).getAllByTestId("goals-priority");
+    expect(rows).toHaveLength(2);
+    for (const r of rows) expect(r).toHaveClass("card");
+    const tag = within(rows[0] as HTMLElement).getByText("P0");
+    expect(tag).toHaveClass("tag");
+    expect(tag).toHaveAttribute("data-fill", "true");
+    expect(tag).toHaveAttribute("data-priority", "P0");
+    expect(
+      within(rows[0] as HTMLElement).getByTestId("goals-priority-note"),
+    ).toHaveTextContent("ほかより先に着手する");
+    expect(
+      within(rows[1] as HTMLElement).queryByTestId("goals-priority-note"),
+    ).toBeNull();
+    expect(
+      within(rows[1] as HTMLElement).getByRole("button", { name: "P4 を編集" }),
+    ).toHaveClass("small-button");
+  });
+
+  it("P で始まらない行も箱で出すが、札と「編集」は付けない。リストの外の文はそのまま出る", async () => {
+    const root = await open({
+      body: "判定の前置き\n\n- **P0**: 壊れているもの\n- 補足の行",
+      heading: "優先度",
+      state: "ok",
+    });
+    const sec = await within(root).findByTestId("goals-priorities");
+    expect(sec).toHaveTextContent("判定の前置き");
+    const rows = within(sec).getAllByTestId("goals-priority");
+    expect(rows.map((r) => r.textContent)).toEqual([
+      "P0壊れているもの編集",
+      "補足の行",
+    ]);
+    expect(within(rows[1] as HTMLElement).queryByRole("button")).toBeNull();
+    expect((rows[1] as HTMLElement).querySelector(".tag")).toBeNull();
+  });
+
+  it("目標は 1 行 1 箱で、頭に番号の丸、本文は太字の印、右に期限と「編集」", async () => {
+    const root = await open(OK, [goal("G-1", "架空の目標A", "2027-03-31")]);
+    const [item] = await within(root).findAllByTestId("goals-item");
+    expect(item).toHaveClass("card");
+    expect(item?.querySelector(".goals-num")).toHaveTextContent("1");
+    expect(item?.querySelector(".goals-statement")).toHaveTextContent(
+      "架空の目標A",
+    );
+    const due = item?.querySelector(".goals-due");
+    expect(due).toHaveTextContent("期限 2027-03-31");
+    expect(
+      within(due as HTMLElement).getByRole("button", {
+        name: "架空の目標A を編集",
+      }),
+    ).toBeInTheDocument();
+  });
 });

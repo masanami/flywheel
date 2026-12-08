@@ -21,8 +21,8 @@ test("目標と優先度: 優先度の節の中身が P0〜P4 とも出て、各
   await expect(prio.getByRole("listitem").nth(4)).toContainText(
     "AI からは進めない",
   );
-  await expect(page.getByTestId("goals-guide")).toContainText(
-    "当面は右の対話の欄で伝えてください。",
+  await expect(page.getByTestId("goals-note")).toContainText(
+    "右の対話の欄で伝えて",
   );
   const screen = page.getByTestId("goals-screen");
   // 優先度の 5 行の「編集」・目標の 2 行の「編集」・「目標を足す」
@@ -37,7 +37,7 @@ test("目標と優先度: 優先度の節が無いエージェントは、その
   await expect(page.getByTestId("goals-no-section")).toContainText(
     "優先度の節",
   );
-  await expect(page.getByTestId("goals-guide")).toBeVisible();
+  await expect(page.getByTestId("goals-note")).toBeVisible();
 });
 
 test("目標と優先度: 目標の一覧（期限あり・期限なし）と、案内・例・効く範囲の説明が出る", async ({
@@ -51,10 +51,10 @@ test("目標と優先度: 目標の一覧（期限あり・期限なし）と、
   await expect(items.nth(1)).toContainText("週次の振り返りを定着させる");
   await expect(items.nth(1)).toContainText("期限なし");
   await expect(page.getByText("古い方針の移行")).toHaveCount(0);
-  await expect(page.getByTestId("goals-list-guide")).toContainText(
-    "対話の欄で伝えてください",
+  await expect(page.getByTestId("goals-note")).toContainText(
+    "対話の欄で伝えて",
   );
-  await expect(page.getByTestId("goals-list-guide")).toContainText("例:");
+  await expect(page.getByTestId("goals-note")).toContainText("例:");
   await expect(page.getByTestId("goals-effect")).toContainText("並べ順");
   await expect(page.getByTestId("goals-effect")).toContainText("後の版");
   await expect(page.getByTestId("goals-list").getByRole("button")).toHaveCount(
