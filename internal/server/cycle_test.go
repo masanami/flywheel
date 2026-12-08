@@ -487,7 +487,8 @@ func TestCyclePostOnlyLearnWorkStillLaunches(t *testing.T) {
 	port, calls := countingServer(t, ws)
 	code, body := apiPost(t, port, cyclePath, "")
 	// 学びだけなら始めるのは振り返りの側で、トップの値には入れない。
-	if code != 200 || !strings.Contains(body, `"side":"retro","started":true`) {
+	want := `{"cycle":{"reason":"no_work","started":false},"sides":[{"cycle":{"reason":"started","side":"retro","started":true},"side":"retro"}]}` + "\n"
+	if code != 200 || body != want {
 		t.Fatalf("POST = %d %s", code, body)
 	}
 	if n := atomic.LoadInt32(calls); n != 1 {

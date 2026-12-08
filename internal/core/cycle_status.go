@@ -25,9 +25,9 @@ type CycleStatus struct {
 	LockHeld bool
 	// CycleLastValues は側を問わない値（側を持たない周を含む）。
 	CycleLastValues
-	// Running は走っているサイクル（State が running のとき）の様子。両側が走っていれば実行の側。走っていなければ nil。
+	// Running は走っているサイクル（State が running のとき）の様子。複数の側が走っていれば allCycleLockNames の順で最初の側。走っていなければ nil。
 	Running *RunningCycle
-	// Sides は計画の側・実行の側の順の 2 要素。
+	// Sides は計画の側・実行の側・振り返りの側の順の 3 要素。
 	Sides        []CycleSideStatus
 	SharedBudget CycleSharedBudget
 }
@@ -46,7 +46,7 @@ type CycleLastValues struct {
 }
 
 // CycleSideStatus は側 1 つの状況。State はその側の排他だけで決め、CycleLastValues はその側の周だけから読む
-// （側を持たない周はどちらの側にも入れない）。
+// （側を持たない周はどの側にも入れない）。
 type CycleSideStatus struct {
 	Side  CycleSide
 	State CycleState
@@ -55,11 +55,11 @@ type CycleSideStatus struct {
 	CycleLastValues
 }
 
-// CycleSharedBudget は両側で共有する費用の上限の様子。
+// CycleSharedBudget は 3 つの側で共有する費用の上限の様子。
 type CycleSharedBudget struct {
 	// LimitUSD は宣言の cycle_budget_usd（宣言が不備で読めなければ nil）。
 	LimitUSD *float64
-	// SpentUSD・ReservedUSD は開いている両側の周の、使った額・予約額の合計。
+	// SpentUSD・ReservedUSD は開いているすべての側の周の、使った額・予約額の合計。
 	SpentUSD    float64
 	ReservedUSD float64
 	// HaltedBy はいま効いている止まりの印の理由（無ければ空）。

@@ -399,7 +399,7 @@ type Cycle struct {
 	Result    string  `json:"result"`
 	// Rounds は通した回りの数。
 	Rounds int `json:"rounds"`
-	// Side は周が受け持った側（plan・exec）。
+	// Side は周が受け持った側（plan・exec・retro）。
 	Side      string  `json:"side,omitempty"`
 	SpentUSD  float64 `json:"spent_usd"`
 	StartedAt string  `json:"started_at"`
@@ -552,7 +552,7 @@ type CycleStart struct {
 	Reason string `json:"reason"`
 	// ReleaseOnly は、サイクルは始めずに承認した課題の承認済みの release だけを流そうとしたときだけ出す（承認の後・auto_cycle が偽のとき）。
 	ReleaseOnly *ReleaseOnlyStart `json:"release_only,omitempty"`
-	// Side は始めようとした側（plan・exec）。操作した課題がどちらの側にも居ないときは出さない。
+	// Side は始めようとした側（plan・exec・retro）。操作した課題がどちらの側にも居ないときは出さない。
 	Side    string `json:"side,omitempty"`
 	Started bool   `json:"started"`
 }
@@ -657,8 +657,8 @@ func FromCycleScope(s *core.CycleScope) *CycleScope {
 
 // CycleStatus は `GET /api/v1/workspaces/{name}/cycle` と `flywheel cycle status --json` の形。
 // state は idle・running・stale。running は走っているサイクルの様子（走っていなければ null）、
-// last_end_reason は最後に終わったサイクルの終わった理由（無ければ null）。running は両側が走っていれば実行の側の値。
-// sides は計画の側・実行の側の順の 2 要素。
+// last_end_reason は最後に終わったサイクルの終わった理由（無ければ null）。running は複数の側が走っていれば、実行の側・計画の側・振り返りの側の順で最初の値。
+// sides は計画の側・実行の側・振り返りの側の順の 3 要素。
 type CycleStatus struct {
 	LastEndReason *string           `json:"last_end_reason"`
 	LastEndedAt   *string           `json:"last_ended_at"`
@@ -671,7 +671,7 @@ type CycleStatus struct {
 	State         string            `json:"state"`
 }
 
-// CycleSideState は CycleStatus の側 1 つの状況（side は plan・exec）。state はその側の排他だけで決まる。
+// CycleSideState は CycleStatus の側 1 つの状況（side は plan・exec・retro）。state はその側の排他だけで決まる。
 // last_spent_usd はその側の最後に終わった周の使った額（終わった周が無ければ 0）。
 type CycleSideState struct {
 	LastEndReason *string       `json:"last_end_reason"`
@@ -684,7 +684,7 @@ type CycleSideState struct {
 	State         string        `json:"state"`
 }
 
-// CycleSharedBudget は両側で共有する費用の上限の様子。limit_usd は宣言が読めなければ null、halted_by は
+// CycleSharedBudget は 3 つの側で共有する費用の上限の様子。limit_usd は宣言が読めなければ null、halted_by は
 // いま効いている止まりの印の理由（無ければ null）。
 type CycleSharedBudget struct {
 	HaltedBy    *string  `json:"halted_by"`

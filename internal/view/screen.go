@@ -70,7 +70,7 @@ type CycleStopResponse struct {
 	Running   bool    `json:"running"`
 }
 
-// CycleStopRequest は `POST …/cycle/stop` の任意の本文。side（plan・exec）が無ければ両側を止める。
+// CycleStopRequest は `POST …/cycle/stop` の任意の本文。side（plan・exec・retro）が無ければ走っているすべての側を止める。
 type CycleStopRequest struct {
 	Side *string `json:"side,omitempty"`
 }
