@@ -44,6 +44,8 @@ type rawContractStatus struct {
 	QualityGate json.RawMessage `json:"quality_gate"`
 	// linux_ci は任意（フローの Linux の CI の記録。#1536）。形が合わなければ無いものとして扱い、出力の全体は malformed にしない。
 	LinuxCI json.RawMessage `json:"linux_ci"`
+	// graph は任意（フローの定義のステップと遷移。#1694）。形が合わなければ無いものとして扱い、出力の全体は malformed にしない。
+	Graph json.RawMessage `json:"graph"`
 }
 
 // decodeContractStatus は標準出力を core.ContractStatus へ正規化する。単一の JSON オブジェクトとして
@@ -102,6 +104,7 @@ func decodeContractStatus(stdout []byte) (*core.ContractStatus, bool) {
 	st.Definition = decodeDefinition(raw.Definition)
 	st.QualityGate = decodeQualityGate(raw.QualityGate)
 	st.LinuxCI = decodeLinuxCI(raw.LinuxCI)
+	st.Graph = decodeGraph(raw.Graph)
 	if !isJSONNull(raw.CostUSD) {
 		v, ok := decodeNumber(raw.CostUSD)
 		if !ok {
@@ -155,6 +158,18 @@ func decodeLinuxCI(raw json.RawMessage) *core.ContractLinuxCI {
 	}
 	var g core.ContractLinuxCI
 	if err := json.Unmarshal(raw, &g); err != nil || g.Outcome == "" || g.CommitSHA == "" {
+		return nil
+	}
+	return &g
+}
+
+// decodeGraph は graph を読む。無い・null・型が合わないときは nil（中身の確かめ〔id の重なり・遷移の行き先〕は core）。
+func decodeGraph(raw json.RawMessage) *core.ContractGraph {
+	if isJSONNull(raw) {
+		return nil
+	}
+	var g core.ContractGraph
+	if err := json.Unmarshal(raw, &g); err != nil {
 		return nil
 	}
 	return &g

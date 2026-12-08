@@ -452,6 +452,11 @@ export const STEP_LABELS: Record<string, string> = {
   "review-human": "人の判断待ち",
   "ci-pending": "CI",
   "human-merge": "main マージ待ち",
+  // フローの図（#1694）に出る、振り分けと待つステップ
+  "integration-route": "統合先の振り分け",
+  "e2e-route": "E2E の振り分け",
+  "merge-route": "マージ先の振り分け",
+  "design-deviation": "設計の判断待ち",
 };
 
 export function stepLabel(id: string): string {

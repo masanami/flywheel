@@ -121,6 +121,7 @@ func FromTaskAdditions(as []core.TaskAddition) []TaskAddition {
 type TaskDelegate struct {
 	Definition    *TaskDelegateDefinition `json:"definition"`
 	Flow          *string                 `json:"flow"`
+	Graph         *TaskDelegateGraph      `json:"graph"`
 	RequestedKind *string                 `json:"requested_kind"`
 	RunID         string                  `json:"run_id"`
 	State         string                  `json:"state"`
@@ -134,6 +135,42 @@ type TaskDelegateDefinition struct {
 	SHA256       string `json:"sha256"`
 	SHA256Prefix string `json:"sha256_prefix"`
 	Source       string `json:"source"`
+}
+
+// TaskDelegateGraph は委譲の実行が動いたフローの定義のステップと遷移（#1694。画面のタスクのフローの図の材料。見るだけ）。
+// steps は定義の宣言順（先頭が開始ステップ）、kind はステップの種類（llm・command・gate・select・workspace・pull-request など）。
+// transitions は from のステップが outcome を返したら to のステップへ行くこと（行き先がステップでない終わり方は含まない）。
+// 記録の無い実行は delegate.graph が null。
+type TaskDelegateGraph struct {
+	Steps       []TaskDelegateGraphStep       `json:"steps"`
+	Transitions []TaskDelegateGraphTransition `json:"transitions"`
+}
+
+// TaskDelegateGraphStep は graph.steps の要素。
+type TaskDelegateGraphStep struct {
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+}
+
+// TaskDelegateGraphTransition は graph.transitions の要素。
+type TaskDelegateGraphTransition struct {
+	From    string `json:"from"`
+	Outcome string `json:"outcome"`
+	To      string `json:"to"`
+}
+
+func fromTaskDelegateGraph(g *core.ContractGraph) *TaskDelegateGraph {
+	if g == nil {
+		return nil
+	}
+	out := &TaskDelegateGraph{Steps: make([]TaskDelegateGraphStep, 0, len(g.Steps)), Transitions: make([]TaskDelegateGraphTransition, 0, len(g.Transitions))}
+	for _, s := range g.Steps {
+		out.Steps = append(out.Steps, TaskDelegateGraphStep{ID: s.ID, Kind: s.Kind})
+	}
+	for _, tr := range g.Transitions {
+		out.Transitions = append(out.Transitions, TaskDelegateGraphTransition{From: tr.From, Outcome: tr.Outcome, To: tr.To})
+	}
+	return out
 }
 
 // DefinitionHashPrefixLen は表示に出す定義のハッシュの先頭の文字数。
@@ -232,7 +269,7 @@ func fromTaskDelegate(d *core.TaskDelegate) *TaskDelegate {
 			Engine: sp.Engine, ProviderUsage: sp.ProviderUsage, CostEstimated: sp.CostEstimated, Effort: sp.Effort, ModelsUsed: append([]string{}, sp.ModelsUsed...), Outcome: sp.Outcome, StartedAt: FormatTimestamp(sp.StartedAt), State: sp.State, Step: sp.Step,
 		})
 	}
-	return &TaskDelegate{Definition: fromTaskDelegateDefinition(d.Definition), Flow: d.Flow, RequestedKind: d.RequestedKind, RunID: d.RunID, State: string(d.State), Steps: steps, Summary: d.Summary}
+	return &TaskDelegate{Definition: fromTaskDelegateDefinition(d.Definition), Flow: d.Flow, Graph: fromTaskDelegateGraph(d.Graph), RequestedKind: d.RequestedKind, RunID: d.RunID, State: string(d.State), Steps: steps, Summary: d.Summary}
 }
 
 func fromTaskFacts(f map[string]string) map[string]string {
