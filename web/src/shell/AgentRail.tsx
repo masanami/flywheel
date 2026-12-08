@@ -1,7 +1,7 @@
 import type { LiveState } from "../live/useLive.ts";
 import { Tag } from "../parts/Tag.tsx";
 import { type Route, hrefOf } from "./route.ts";
-import { fleetWaiting, waitingCounts, waitingTotal } from "./waiting.ts";
+import { fleetWaiting, fleetWaitingCount } from "./waiting.ts";
 
 // 頭文字は名前の先頭の 1 字（英字は大文字）。
 export function initialOf(name: string): string {
@@ -47,10 +47,7 @@ export function AgentRail({
         ) : null}
         {agents.map((w) => {
           const waiting = fleetWaiting(live, w.name);
-          const count =
-            waiting.state === "ready"
-              ? waitingTotal(waitingCounts(waiting.needsHuman))
-              : null;
+          const count = fleetWaitingCount(live, w.name);
           const unreadable = w.state !== "ok";
           return (
             <li key={w.name}>
@@ -94,18 +91,24 @@ export function AgentRail({
           );
         })}
       </ul>
+      {/* 「その他」は列の最下部に置く（試作 v8。#1759）。 */}
       {otherTarget ? (
-        <a
-          href={hrefOf({
-            kind: "agent",
-            name: otherTarget,
-            screen: "other",
-          })}
-          className="agent-other"
-          aria-current={selectedOther ? "page" : undefined}
-        >
-          その他
-        </a>
+        <div className="rail-more">
+          <a
+            href={hrefOf({
+              kind: "agent",
+              name: otherTarget,
+              screen: "other",
+            })}
+            className="agent-other"
+            aria-current={selectedOther ? "page" : undefined}
+          >
+            <span className="agent-initial" aria-hidden="true">
+              …
+            </span>
+            <span className="agent-name">その他</span>
+          </a>
+        </div>
       ) : null}
     </nav>
   );

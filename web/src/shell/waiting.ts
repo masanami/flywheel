@@ -121,3 +121,14 @@ export function fleetWaiting(live: LiveState, name: string) {
     ? ({ state: "ready", needsHuman: nh.needs_human } as const)
     : ({ state: "error" } as const);
 }
+
+// 左の列と上の帯が出す待ちの件数（#1759）。読めない・読み込み中は null（0 件とは扱わない）。
+export function fleetWaitingCount(
+  live: LiveState,
+  name: string,
+): number | null {
+  const waiting = fleetWaiting(live, name);
+  return waiting.state === "ready"
+    ? waitingTotal(waitingCounts(waiting.needsHuman))
+    : null;
+}

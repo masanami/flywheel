@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   act,
   fireEvent,
@@ -16,6 +18,7 @@ import type {
   ChatRuntimeInfo,
   Notice,
 } from "../api/types.gen.ts";
+import { SEND_HINT } from "../labels.ts";
 import { createMockApi } from "../mock/api.ts";
 import { MockStore } from "../mock/store.ts";
 import { setMermaidLoader } from "../parts/loadMermaid.ts";
@@ -734,9 +737,8 @@ for (const [platform, mac] of [
     expect(sendBodies).toEqual([{ text: "日本語" }]);
     fireEvent.keyDown(input(), send);
     expect(sendBodies).toHaveLength(1);
-    expect(
-      panel().getByText(mac ? "⌘+Enter で送信" : "Ctrl+Enter で送信"),
-    ).toBeTruthy();
+    // #1759: 案内は OS によらず同じ文（キーの判定は OS ごと）。
+    expect(panel().getByText(SEND_HINT)).toBeTruthy();
   });
 }
 
@@ -929,7 +931,9 @@ it("同じ会話の次の発言に選んだモデルと effort を添え、実�
     panel().getByText("直近の実行モデル: claude-opus-example"),
   ).toBeVisible();
   expect(panel().getByText("実効 effort: low")).toBeVisible();
-  expect(panel().getByText("会話のコンテキスト残量: 75%")).toBeVisible();
+  expect(panel().getByTitle(/^会話のコンテキスト残量/)).toHaveTextContent(
+    "残量 75%",
+  );
   expect(panel().getByText(/5時間: 70%/)).toBeVisible();
   expect(panel().getByText("週間: 不明")).toBeVisible();
   fireEvent.change(model, { target: { value: "sonnet" } });
@@ -1019,7 +1023,9 @@ it("会話の一覧・新しい会話・費用・枠は常には出ず、☰ と
   expect(panel().queryByText(/5時間/)).toBeNull();
   expect(panel().getByLabelText("対話モデル")).toBeVisible();
   expect(panel().getByLabelText("対話 effort")).toBeVisible();
-  expect(panel().getByText("会話のコンテキスト残量: 75%")).toBeVisible();
+  expect(panel().getByTitle(/^会話のコンテキスト残量/)).toHaveTextContent(
+    "残量 75%",
+  );
   openMenu();
   expect(panel().getByTestId("chat-cost")).toHaveTextContent("$0.42");
   expect(panel().getByRole("button", { name: "会話の一覧" })).toBeVisible();
@@ -1031,6 +1037,32 @@ it("会話の一覧・新しい会話・費用・枠は常には出ず、☰ と
   expect(session.textContent).not.toMatch(/\d{1,2}:\d{2}:\d{2}/);
   expect(session.textContent).not.toMatch(/\d{4}/);
   expect(panel().getByText("週間: 不明")).toBeVisible();
+});
+
+// #1759: 試作 v8 に寄せる。☰ は枠なし、モデル・effort・残量・使用量は 1 行。
+it("#1759: ☰ は枠なしのボタン、モデル・effort・残量・使用量は 1 行に並ぶ", async () => {
+  await open();
+  await panel().findByTestId("chat-log");
+  const css = readFileSync(
+    join(import.meta.dirname, "../screens/shell/shell.css"),
+    "utf8",
+  );
+  const ruleOf = (selector: string) => {
+    const at = css.indexOf(`${selector} {`);
+    return at < 0 ? "" : css.slice(at, css.indexOf("}", at));
+  };
+  const toggle = panel().getByRole("button", { name: "メニュー" });
+  expect(toggle).toHaveClass("chat-menu");
+  expect(ruleOf(".chat-header .chat-menu")).toMatch(/border: 0/);
+  const line = panel()
+    .getByLabelText("対話モデル")
+    .closest(".chat-runtime-line");
+  expect(line).not.toBeNull();
+  const row = within(line as HTMLElement);
+  expect(row.getByLabelText("対話 effort")).toBeVisible();
+  expect(row.getByTitle(/^会話のコンテキスト残量/)).toHaveTextContent(/^残量 /);
+  expect(row.getByRole("button", { name: "使用量" })).toBeVisible();
+  expect(ruleOf(".chat-runtime-line")).toMatch(/flex-wrap: nowrap/);
 });
 
 it("☰ のメニューは Escape・外側のクリック・たたむで閉じる", async () => {

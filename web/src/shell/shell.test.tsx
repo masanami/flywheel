@@ -162,6 +162,48 @@ it("左の列の待ちの件数の塗りは、暗い配色の人の番の色", (
   );
 });
 
+// #1759: 試作 v8 に寄せる。「その他」は左の列の最下部、上の帯の「あなた待ち」に橙の件数の丸。
+const shellCss = () =>
+  readFileSync(join(import.meta.dirname, "../screens/shell/shell.css"), "utf8");
+const ruleOf = (css: string, selector: string) => {
+  const at = css.indexOf(`${selector} {`);
+  return at < 0 ? "" : css.slice(at, css.indexOf("}", at));
+};
+
+it("#1759: 「その他」は左の列のエージェントの並びの後ろ、最下部の区切りの中に出る", async () => {
+  await open([{ name: "alpha" }, { name: "beta" }]);
+  const other = await within(rail()).findByRole("link", { name: "その他" });
+  const more = other.closest(".rail-more");
+  expect(more).not.toBeNull();
+  expect(more?.parentElement).toBe(rail());
+  expect(rail().lastElementChild).toBe(more);
+  expect(other.querySelector(".agent-initial")).not.toBeNull();
+  expect(ruleOf(shellCss(), ".agent-rail")).toMatch(/flex-direction: column/);
+  expect(ruleOf(shellCss(), ".rail-more")).toMatch(/margin-top: auto/);
+});
+
+it("#1759: 上の帯の「あなた待ち」に、左の列と同じ件数が橙の丸で出る。0 件なら出ない", async () => {
+  await open(
+    [{ name: "alpha", needsHuman: planAndAnswer }, { name: "beta" }],
+    "#/a/alpha/work",
+  );
+  const link = within(topNav()).getByRole("link", { name: "あなた待ち" });
+  await waitFor(() =>
+    expect(within(link).getByTestId("top-waiting-count")).toHaveTextContent(
+      "2",
+    ),
+  );
+  const railLink = within(rail()).getByRole("link", { name: /alpha/ });
+  expect(within(railLink).getByTestId("waiting-count")).toHaveTextContent("2");
+  expect(ruleOf(shellCss(), ".top-count")).toMatch(
+    /background: var\(--st-human\)/,
+  );
+  window.location.hash = "#/a/beta/work";
+  await waitFor(() =>
+    expect(within(topNav()).queryByTestId("top-waiting-count")).toBeNull(),
+  );
+});
+
 it("AC-81 #803: 0 件のエージェントには数字が出ない", async () => {
   await open([{ name: "alpha" }, { name: "beta", needsHuman: planAndAnswer }]);
   await waitFor(() =>
