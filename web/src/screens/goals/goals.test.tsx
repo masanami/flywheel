@@ -453,5 +453,8 @@ it("直している目標が一覧から消えたら（別の経路で取り下�
   await waitFor(() =>
     expect(within(root).queryByTestId("goals-form")).toBeNull(),
   );
-  expect(within(root).getByTestId("goals-add")).toBeEnabled();
+  // フォームは一覧の行と一緒に先に消え、状態を閉じる効果はその後に走るので、押せるようになるまで待つ。
+  await waitFor(() =>
+    expect(within(root).getByTestId("goals-add")).toBeEnabled(),
+  );
 });

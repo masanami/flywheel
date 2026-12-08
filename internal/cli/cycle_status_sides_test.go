@@ -30,7 +30,7 @@ func TestCycleStatusSides_JSON(t *testing.T) {
 	ws, _, _ := sideRunningWorkspace(t)
 	doc := runJSON(t, ws, "cycle", "status")
 	sides, ok := doc["sides"].([]any)
-	if !ok || len(sides) != 2 {
+	if !ok || len(sides) != 3 {
 		t.Fatalf("sides = %v", doc["sides"])
 	}
 	for i, want := range []string{"plan", "exec"} {
@@ -52,6 +52,10 @@ func TestCycleStatusSides_JSON(t *testing.T) {
 		if _, ok := budget[key]; !ok {
 			t.Errorf("shared_budget has no %s", key)
 		}
+	}
+	// 振り返りの側の要素は 3 つ目（走っていない）。
+	if third := sides[2].(map[string]any); third["side"] != "retro" || third["state"] != "idle" {
+		t.Errorf("sides[2] = %v", third)
 	}
 }
 

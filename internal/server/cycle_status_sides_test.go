@@ -53,7 +53,7 @@ func TestCycleGet_Sides(t *testing.T) {
 			t.Errorf("no key %s: %s", key, body)
 		}
 	}
-	if got.State != "running" || len(got.Sides) != 2 || got.Sides[0].Side != "plan" || got.Sides[1].Side != "exec" ||
+	if got.State != "running" || len(got.Sides) != 3 || got.Sides[0].Side != "plan" || got.Sides[1].Side != "exec" || got.Sides[2].Side != "retro" ||
 		got.Sides[0].Running == nil || got.Sides[1].Running == nil {
 		t.Errorf("body = %s", body)
 	}
@@ -107,7 +107,7 @@ func TestCycleGet_SideLastSpent(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Sides) != 2 || got.Sides[0].LastSpentUSD != 1.25 || got.Sides[1].LastSpentUSD != 0 {
+	if len(got.Sides) != 3 || got.Sides[0].LastSpentUSD != 1.25 || got.Sides[1].LastSpentUSD != 0 {
 		t.Errorf("sides = %s", body)
 	}
 }

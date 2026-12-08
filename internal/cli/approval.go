@@ -9,6 +9,7 @@ import (
 
 	"github.com/masanami/flywheel/internal/core"
 	"github.com/masanami/flywheel/internal/invoker"
+	"github.com/masanami/flywheel/internal/server"
 	"github.com/masanami/flywheel/internal/view"
 )
 
@@ -598,6 +599,8 @@ func runWithdraw(a Args) (any, error) {
 	if err != nil {
 		return nil, mapCoreErr(err)
 	}
+	// 取り下げた課題の学びを待たせない（起動できなくても取り下げは成立している）。
+	server.StartRetroAfterOperation(context.Background(), a.Store, core.CycleTriggerWithdraw, a.CycleStart)
 	return textOutput{json: view.ChallengeResponse{Challenge: view.FromChallenge(*c)}, text: challengeText(*c)}, nil
 }
 

@@ -38,7 +38,7 @@ func runLearn(a Args) (any, error) {
 		Trigger:   "learn",
 		BudgetUSD: decl.CycleBudgetUSD,
 		Exclusive: false,
-		Side:      core.CycleSideExec,
+		Side:      core.CycleSideRetro,
 	})
 	if err != nil {
 		return nil, mapCoreErr(err)

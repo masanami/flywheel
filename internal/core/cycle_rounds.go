@@ -7,7 +7,7 @@ package core
 // 回りごとに作り直すもの: 同じ実行・同じ課題に 1 回だけ触れるための見送り。段の中のそれは、段が呼ばれるたびにストアの状態と
 // 段の関数のローカルの値から作り直される（メモリ上に回りをまたいで持つ印は無い）。
 // サイクルを通して持つもの: 費用の集計（周の ID で束ねた run の費用。サイクルの費用の上限の評価に入る）と、利用上限の印
-// （JudgmentCycle）。もう片方の側へ伝える止まりの印は、周の行に持つ（cycle_halt.go）。
+// （JudgmentCycle）。ほかの側へ伝える止まりの印は、周の行に持つ（cycle_halt.go）。
 
 import (
 	"context"
@@ -79,6 +79,8 @@ func (s *Store) runRounds(ctx context.Context, in CycleRunInput, cycleID string,
 		if err := s.SetCycleRounds(ctx, cycleID, round); err != nil {
 			return "", err
 		}
+		// ラウンドの間にできた学べる課題を、このサイクルの終わりまで待たせない（起動の失敗は周を止めない）。
+		_ = s.startRetroIfDue(ctx, in, true)
 		after, err := s.progressFingerprint(ctx)
 		if err != nil {
 			return "", err
@@ -92,7 +94,7 @@ func (s *Store) runRounds(ctx context.Context, in CycleRunInput, cycleID string,
 		if err != nil {
 			return "", err
 		}
-		// 止まりの印（自分の周と、開始以後のもう片方の側の周）があれば、この回りで終える。
+		// 止まりの印（自分の周と、開始以後のほかの側の周）があれば、この回りで終える。
 		haltRate, haltBudget, err := s.cycleHalt(ctx, cycleID)
 		if err != nil {
 			return "", err
@@ -305,6 +307,8 @@ func advancePhaseOrderFor(side CycleSide) []CyclePhase {
 		return []CyclePhase{CyclePhaseIngest, CyclePhaseClassify, CyclePhasePlan, CyclePhaseSupervise}
 	case CycleSideExec:
 		return []CyclePhase{CyclePhaseRelease, CyclePhaseSettle, CyclePhaseRun, CyclePhaseVerify, CyclePhaseSupervise}
+	case CycleSideRetro:
+		return []CyclePhase{CyclePhaseLearn, CyclePhaseImprove}
 	}
 	return []CyclePhase{CyclePhaseRelease, CyclePhaseSettle, CyclePhaseIngest, CyclePhaseClassify, CyclePhasePlan, CyclePhaseRun, CyclePhaseVerify, CyclePhaseSupervise}
 }
@@ -376,7 +380,7 @@ func mergeRoundPhases(acc, round []CyclePhaseResult) []CyclePhaseResult {
 func (s *Store) progressFingerprint(ctx context.Context) (string, error) {
 	h := sha256.New()
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
-		// 周の側があれば、その側の分だけを見る（もう片方の側の進みを、この側の進みに数えない）。owner は行の持ち主の課題の ID
+		// 周の側があれば、その側の分だけを見る（ほかの側の進みを、この側の進みに数えない）。owner は行の持ち主の課題の ID
 		// （0 は課題で絞らない）、only はその表を受け持つ側（空は両側）。
 		queries := []struct {
 			only CycleSide
