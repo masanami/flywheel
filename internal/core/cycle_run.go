@@ -9,7 +9,7 @@ package core
 // 排他ロックの取得と解放・heartbeat・枠超過の段をまたぐ伝播だけを持つ。
 // 段は 実行（release）→ 片付け（settle）→ 取り込み → 分類（J1）→ 計画（J2）→ 委譲（run）→ 検証（verify・J5）→ 学習（learn・J6）→ 改修提案（improve・J8）→ backup の順で、
 // 委譲と検証の段は接続ツールの宣言（connectors.json）があるときだけ実行する。
-// 周が側（CycleRunInput.Side）を持つときは、その側の段だけを通す（advancePhaseOrderFor）。計画の側は、仕様の下書きの開始と
+// 周が側（CycleRunInput.Side）を持つときは、その側の段だけを通す（advancePhaseOrderFor）。学習と改修提案は振り返りの側が通す。計画の側は、仕様の下書きの開始と
 // 状態の確認を計画の段で行う。実行の側は、計画の後にタスクを足すことを委譲の段で行う。
 
 import (
@@ -62,8 +62,8 @@ type CycleIngestInput struct {
 
 // CycleRunInput は Store.RunCycle の入力。
 type CycleRunInput struct {
-	// Side は周が受け持つ側。plan は取り込み・分類・計画（仕様の下書きを含む）、exec は反映・片付け・委譲・完了の検証と
-	// 終わりの段（学び・改修の提案）を通し、側ごとの排他を取る。空なら側を分けず、全部の段を通す。
+	// Side は周が受け持つ側。plan は取り込み・分類・計画（仕様の下書きを含む）、exec は反映・片付け・委譲・完了の検証、
+	// retro は学びと改修の提案を通し、側ごとの排他を取る。空なら側を分けず、全部の段を通す。
 	Side CycleSide
 	// Trigger は周の記録に残す起動の契機（自己申告。`cron`・`manual` 等。空は
 	// ErrValidation。既定の `manual` への読み替えは呼び出し元〈CLI〉が行う）。
@@ -117,6 +117,10 @@ type CycleRunInput struct {
 	// （CountRoundWork。回りの終わりの数えと同じ）が 1 件以上あるとき、1 回だけ呼ぶ（次のサイクルを切り離して始める処理。trigger は continue）。
 	// settled 以外の終わり方では呼ばない。数えは必ず排他を放した後に行う（放す前に数えると、数えた後・放す前に記録された操作をどちらも拾わない）。
 	Continue func(ctx context.Context) error
+	// StartSide が非 nil（かつ宣言の auto_cycle が真）なら、別の側のサイクルを切り離して始めるときに呼ぶ。計画の側・実行の側は、
+	// ラウンドの終わりとサイクルの終わりに、学べる課題があるか改修の提案の番なら振り返りの側を始める。振り返りの側は、起票した
+	// 課題があり計画の側に進めるものがあれば、終わりに計画の側を始める。起動の失敗は周の成否を変えない。
+	StartSide func(ctx context.Context, side CycleSide) error
 }
 
 // CyclePhaseResult は 1 つの段の結果（§IF / API「cycle の JSON 出力」の phases の
@@ -242,7 +246,7 @@ func (s *Store) RunCycle(ctx context.Context, in CycleRunInput) (*CycleRunResult
 	}
 
 	// 判断点が古い手元を読まないよう、段を始める前に手元を進める。失敗は周を止めず、作業ログにも残せなければ捨てる。
-	if in.BaseSync != nil && in.ConnDecl != nil {
+	if in.BaseSync != nil && in.ConnDecl != nil && in.Side != CycleSideRetro {
 		items := s.syncBaseClonesInTurn(ctx, in, cyc.ID)
 		_ = s.recordBaseSync(context.WithoutCancel(ctx), cyc.ID, items)
 	}
@@ -282,7 +286,7 @@ func (s *Store) RunCycle(ctx context.Context, in CycleRunInput) (*CycleRunResult
 	// この周で足したタスク（周の開始以後に足したもの）は、周を閉じる前に読む。読めなくても周の結果は失わず、空の一覧にする。
 	// タスクを足すのは実行の側なので、計画の側の周は、並んで走った実行の側が足した分を自分の分にしない。
 	added := []AddedTask{}
-	if in.Side != CycleSidePlan {
+	if in.Side == CycleSideNone || in.Side == CycleSideExec {
 		if rerr := s.db.Read(endCtx, func(tx *sql.Tx) error {
 			var aerr error
 			added, aerr = listAddedTasks(endCtx, tx, 0, formatTimestamp(cyc.StartedAt))
@@ -311,6 +315,14 @@ func (s *Store) RunCycle(ctx context.Context, in CycleRunInput) (*CycleRunResult
 		RateLimited:        jc.RateLimited(),
 	}
 	res.AddedTasks = added
+	// 排他を放した後に、ほかの側を始める（起動の失敗は周の成否を変えない）。
+	if in.Side == CycleSideRetro {
+		if endReason != CycleEndRateLimited {
+			_ = s.startPlanAfterRetro(endCtx, in, cyc.ID)
+		}
+	} else {
+		_ = s.startRetroIfDue(endCtx, in, false)
+	}
 	if runErr != nil {
 		// 段の途中で失敗した周も、閉じた周の記録と通した段は返す（両側を回す呼び出し元が、失敗した側も出力に載せる）。
 		return res, runErr
@@ -322,7 +334,8 @@ func (s *Store) RunCycle(ctx context.Context, in CycleRunInput) (*CycleRunResult
 		switch {
 		case werr != nil:
 			res.ContinueErr = werr
-		case work.Startable > 0:
+		// 振り返りの側の始め直しは、学べる課題が残っているときだけ。
+		case work.Startable > 0 && (in.Side != CycleSideRetro || work.Stages.Learn > 0):
 			res.Continued = true
 			res.ContinueErr = in.Continue(endCtx)
 		}
@@ -383,6 +396,9 @@ func (s *Store) runCyclePhases(ctx context.Context, in CycleRunInput, cycleID st
 		}
 	}()
 
+	if in.Side == CycleSideRetro {
+		return s.runRetroRounds(ctx, in, cycleID, jc)
+	}
 	var phases []CyclePhaseResult
 	var lastScope *cycleScopeSnapshot
 	reason, err := s.runRounds(ctx, in, cycleID, jc, &phases, &executed, &lastScope)
@@ -394,10 +410,9 @@ func (s *Store) runCyclePhases(ctx context.Context, in CycleRunInput, cycleID st
 		return nil, "", err
 	}
 
-	// 終わりの段は、settled・budget・stalled だけが通す。rate_limited（同じ利用上限に当たるため判断点を呼ばない）と
-	// stopped は書き出しだけを通す。
-	// 学びと改修の提案は、実行の側（と側を分けない周）だけが通す。
-	if reason == CycleEndRateLimited || reason == CycleEndStopped || in.Side == CycleSidePlan {
+	// 計画の側・実行の側の終わりは書き出しだけ（学びと改修の提案は振り返りの側が持つ）。側を分けない周の終わりの段は、
+	// settled・budget・stalled だけが通す（rate_limited は同じ利用上限に当たり、stopped は止める指示）。
+	if reason == CycleEndRateLimited || reason == CycleEndStopped || in.Side != CycleSideNone {
 		return phases, reason, nil
 	}
 
@@ -651,7 +666,7 @@ func advancePhaseSkipped(in CycleRunInput, p CyclePhase) bool {
 	switch p {
 	case CyclePhaseIngest:
 		return in.Ingest == nil
-	case CyclePhaseSettle, CyclePhaseClassify:
+	case CyclePhaseSettle, CyclePhaseClassify, CyclePhaseLearn, CyclePhaseImprove:
 		return false
 	case CyclePhaseSupervise:
 		// 宣言の supervisor が偽（または agent.json が無い）なら、保留をスーパーバイザー待ちにしないので飛ぶ。

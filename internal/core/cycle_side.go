@@ -1,6 +1,6 @@
 package core
 
-// このファイルは、サイクルの側（計画の側・実行の側）と、課題をどちらの側が受け持つかの決め方を持つ
+// このファイルは、サイクルの側（計画の側・実行の側・振り返りの側）と、課題をどちらの側が受け持つかの決め方を持つ
 // （docs/features/core-redesign.md §側と、課題の受け持ち）。側は課題に記録せず、承認・保留の記録から毎回決める。
 
 import (
@@ -13,14 +13,16 @@ import (
 type CycleSide string
 
 // CycleSide の値。CycleSideNone は「どちらでもない」（課題の受け持ち）と「側を分けない」（周）を表す。
+// CycleSideRetro は課題を受け持たず、学びと改修の提案だけを受け持つ。
 const (
-	CycleSideNone CycleSide = ""
-	CycleSidePlan CycleSide = "plan"
-	CycleSideExec CycleSide = "exec"
+	CycleSideNone  CycleSide = ""
+	CycleSidePlan  CycleSide = "plan"
+	CycleSideExec  CycleSide = "exec"
+	CycleSideRetro CycleSide = "retro"
 )
 
 func (s CycleSide) validOrNone() bool {
-	return s == CycleSideNone || s == CycleSidePlan || s == CycleSideExec
+	return s == CycleSideNone || s == CycleSidePlan || s == CycleSideExec || s == CycleSideRetro
 }
 
 // ChallengeSide は課題 challengeID（"C-<n>"）を受け持つ側を返す（読むだけ）。課題が無ければ ErrNotFound。
@@ -172,6 +174,8 @@ func runSideCond(ctx context.Context, spec string) string {
 		return ` AND ` + spec
 	case CycleSideExec:
 		return ` AND NOT ` + spec
+	case CycleSideRetro:
+		return ` AND 0`
 	}
 	return ""
 }

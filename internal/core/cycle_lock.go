@@ -14,10 +14,11 @@ import (
 
 const (
 	// cycleLockName は側を分けない排他の名前。分ける前の版のプロセスと、段を分けずに通す周（側の指定なし）が持つ。
-	// 生きていれば、どちらの側も始めない。
-	cycleLockName     = "cycle"
-	cyclePlanLockName = "cycle_plan"
-	cycleExecLockName = "cycle_exec"
+	// 生きていれば、どの側も始めない。
+	cycleLockName      = "cycle"
+	cyclePlanLockName  = "cycle_plan"
+	cycleExecLockName  = "cycle_exec"
+	cycleRetroLockName = "cycle_retro"
 
 	// backupLockName・baseSyncLockName は、両側が同じ時に通らないようにする処理（書き出し・手元のクローンの同期）の排他。
 	backupLockName   = "backup"
@@ -30,8 +31,8 @@ const namedLockReleaseAttempts = 5
 // defaultNamedLockPoll は、順番を決める排他が空くのを待つときに読み直す間隔。
 const defaultNamedLockPoll = 200 * time.Millisecond
 
-// allCycleLockNames は周の排他の名前の全部。走っているサイクルを 1 つ選ぶときは、この順（分けない・実行の側・計画の側）に見る。
-var allCycleLockNames = []string{cycleLockName, cycleExecLockName, cyclePlanLockName}
+// allCycleLockNames は周の排他の名前の全部。走っているサイクルを 1 つ選ぶときは、この順（分けない・実行の側・計画の側・振り返りの側）に見る。
+var allCycleLockNames = []string{cycleLockName, cycleExecLockName, cyclePlanLockName, cycleRetroLockName}
 
 // cycleLockNamesBlocking は、側 side の周の開始を断る排他の名前を返す。側を分けない周は、どの排他があっても始めない。
 func cycleLockNamesBlocking(side CycleSide) []string {
@@ -40,6 +41,8 @@ func cycleLockNamesBlocking(side CycleSide) []string {
 		return []string{cycleLockName, cyclePlanLockName}
 	case CycleSideExec:
 		return []string{cycleLockName, cycleExecLockName}
+	case CycleSideRetro:
+		return []string{cycleLockName, cycleRetroLockName}
 	}
 	return allCycleLockNames
 }
@@ -51,6 +54,8 @@ func cycleLockNameFor(side CycleSide) string {
 		return cyclePlanLockName
 	case CycleSideExec:
 		return cycleExecLockName
+	case CycleSideRetro:
+		return cycleRetroLockName
 	}
 	return cycleLockName
 }

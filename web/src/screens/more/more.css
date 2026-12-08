@@ -29,7 +29,7 @@
 .cycle-state-badge[data-cycle-state="stale"]::before {
   background: var(--board-error-fg);
 }
-/* サイクルの側ごとの行（計画の側・実行の側）。狭い幅では縦に、広い幅では横に並べる。 */
+/* サイクルの側ごとの行。狭い幅では縦に、広い幅では計画の側・実行の側を横に並べ、振り返りの側をその下に置く。 */
 .more-screen .cycle-sides {
   display: grid;
   gap: 12px;

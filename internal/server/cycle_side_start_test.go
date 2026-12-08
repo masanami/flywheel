@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/masanami/flywheel/internal/core"
+	"github.com/masanami/flywheel/internal/core/coretest"
 )
 
 // AC-2208bdf8・9a0128c3: 画面の「サイクルを回す」は、進むものがある側ごとに 1 回始め、`cycle --detach` と同じ形を返す。
@@ -49,6 +50,53 @@ func TestCyclePost_StartsEachSideWithWork(t *testing.T) {
 			t.Errorf("execRunning=%v: started sides = %v trigger = %q, want %v", tc.execRunning, r.sides, r.trigger, tc.started)
 		}
 	}
+}
+
+// 振り返りの側は sides の 3 つ目に入り、トップの cycle には入れない（走っていれば already_running の要素）。
+func TestCyclePost_IncludesRetroSideAfterPlanAndExec(t *testing.T) {
+	const planAndExec = `{"cycle":{"reason":"started","side":"exec","started":true},"sides":[` +
+		`{"cycle":{"reason":"started","side":"plan","started":true},"side":"plan"},` +
+		`{"cycle":{"reason":"started","side":"exec","started":true},"side":"exec"},`
+	for _, tc := range []struct {
+		retroRunning bool
+		started      []core.CycleSide
+		body         string
+	}{
+		{false, []core.CycleSide{core.CycleSidePlan, core.CycleSideExec, core.CycleSideRetro},
+			planAndExec + `{"cycle":{"reason":"started","side":"retro","started":true},"side":"retro"}]}` + "\n"},
+		{true, []core.CycleSide{core.CycleSidePlan, core.CycleSideExec},
+			planAndExec + `{"cycle":{"reason":"already_running","side":"retro","started":false},"side":"retro"}]}` + "\n"},
+	} {
+		ws := initWorkspaceWithWork(t)
+		addExecWork(t, ws)
+		addLearnWork(t, ws)
+		if tc.retroRunning {
+			if _, err := openStore(t, ws).BeginCycle(context.Background(), core.BeginCycleInput{Trigger: "cron", BudgetUSD: 10, Exclusive: true, Side: core.CycleSideRetro}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		port, r := recordingServer(t, ws, CycleLaunch{Started: true})
+
+		code, body := apiPost(t, port, cyclePath, "")
+
+		if code != 200 || body != tc.body {
+			t.Errorf("retroRunning=%v: POST = %d %s, want %s", tc.retroRunning, code, body, tc.body)
+		}
+		if !slices.Equal(r.sides, tc.started) {
+			t.Errorf("retroRunning=%v: started sides = %v, want %v", tc.retroRunning, r.sides, tc.started)
+		}
+	}
+}
+
+// addLearnWork は、振り返りの側の仕事（done の課題の、原因が未分類の発生＝学びの対象）を置く。
+func addLearnWork(t *testing.T, ws string) {
+	t.Helper()
+	coretest.InsertChallenge(t, ws, "learn-work")
+	id := int(coretest.QueryRows(t, ws, `SELECT MAX(id) FROM challenge`)[0][0].(int64))
+	coretest.SetChallengeStatus(t, ws, id, "done")
+	coretest.Exec(t, ws, `INSERT INTO activity (at, actor, channel, verification, entity, entity_id, action) VALUES ('2026-01-01T00:00:00Z', 'a', 'cli', 'none', 'challenge', ?, 'x')`, id)
+	coretest.Exec(t, ws, `INSERT INTO occurrence (challenge_id, kind, activity_id, outcome, source, created_at)
+		VALUES (?, 'completion_rejected', (SELECT MAX(id) FROM activity), 'bad', 'core', '2026-01-01T00:00:00Z')`, id)
 }
 
 // 片側の起動に失敗したときのエラーは、先に始めた側を示す。

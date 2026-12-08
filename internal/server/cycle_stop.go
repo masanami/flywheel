@@ -11,8 +11,8 @@ import (
 )
 
 // cycleStopHandler は POST …/cycle/stop（サイクルを止める指示）。成功の本文は view.CycleStopResponse。
-// ターミナルの `cycle stop` と同じ core の口を呼ぶ（走っていなければ何も変えない）。本文の任意の side（plan・exec）でその側だけを止め、
-// 本文が無ければ両側を止める。本人確認は要らず、登録簿・誰が出したかの記録は足さない。
+// ターミナルの `cycle stop` と同じ core の口を呼ぶ（走っていなければ何も変えない）。本文の任意の side（plan・exec・retro）でその側だけを止め、
+// 本文が無ければ走っているすべての側を止める。本人確認は要らず、登録簿・誰が出したかの記録は足さない。
 func cycleStopHandler(fleet *Fleet) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -40,8 +40,8 @@ func cycleStopHandler(fleet *Fleet) http.HandlerFunc {
 	}
 }
 
-// decodeCycleStopSide は要求本文から止める側を読む。本文が空か side が無ければ両側（core.CycleSideNone）。
-// 本文の形が違う・side が plan と exec 以外なら、400 validation_failed を書いて false を返す（両側を止めることに化けさせない）。
+// decodeCycleStopSide は要求本文から止める側を読む。本文が空か side が無ければすべての側（core.CycleSideNone）。
+// 本文の形が違う・side が plan・exec・retro 以外なら、400 validation_failed を書いて false を返す（すべての側を止めることに化けさせない）。
 func decodeCycleStopSide(w http.ResponseWriter, r *http.Request) (core.CycleSide, bool) {
 	body := bufio.NewReader(r.Body)
 	if _, err := body.Peek(1); errors.Is(err, io.EOF) {
@@ -56,8 +56,8 @@ func decodeCycleStopSide(w http.ResponseWriter, r *http.Request) (core.CycleSide
 		return core.CycleSideNone, true
 	}
 	side := core.CycleSide(*req.Side)
-	if side != core.CycleSidePlan && side != core.CycleSideExec {
-		writeError(w, http.StatusBadRequest, CodeValidationFailed, "side は plan か exec")
+	if side != core.CycleSidePlan && side != core.CycleSideExec && side != core.CycleSideRetro {
+		writeError(w, http.StatusBadRequest, CodeValidationFailed, "side は plan か exec か retro")
 		return core.CycleSideNone, false
 	}
 	return side, true

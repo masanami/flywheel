@@ -360,7 +360,7 @@ func TestHoldUnrecordedContractStops_FailedWithoutHold(t *testing.T) {
 func TestContractRun_ExcludesTheChallengeFromJ6AutoTargets(t *testing.T) {
 	t.Parallel()
 	f := newJ6Fixture(t)
-	c := f.challenge(t, StatusAwaitingHuman)
+	c := f.challenge(t, StatusDone)
 	f.occ(t, c, "plan_rejected", "bad", nil)
 	cid, _ := parseChallengeID(c)
 	selected := func() bool {

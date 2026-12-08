@@ -34,7 +34,7 @@ func TestCountCycleWorkForSide_CoversEveryKindOfWork(t *testing.T) {
 				t.Fatal(err)
 			}
 			idle := true
-			for _, side := range []CycleSide{CycleSidePlan, CycleSideExec} {
+			for _, side := range []CycleSide{CycleSidePlan, CycleSideExec, CycleSideRetro} {
 				w, err := s.CountCycleWorkForSide(ctx, agent, conn, side)
 				if err != nil {
 					t.Fatal(err)

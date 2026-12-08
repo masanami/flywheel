@@ -62,7 +62,8 @@ func TestCommandHelp_ShowsEveryEntryAndContinuationLine(t *testing.T) {
 			"\n  flywheel budget <C-ID> --limit <額> ",
 		}},
 		{[]string{"approve", "--help"}, []string{"\n            （--reopen＝OP-ID だけ。"}},
-		{[]string{"cycle", "--help"}, []string{"\n  flywheel cycle [--trigger <t>] [--side plan|exec] [--detach]"}},
+		{[]string{"cycle", "--help"}, []string{"\n  flywheel cycle [--trigger <t>] [--side plan|exec|retro] [--detach]"}},
+		{[]string{"cycle", "stop", "--help"}, []string{"\n  flywheel cycle stop [--side plan|exec|retro]"}},
 		{[]string{"cycle", "status", "--help"}, []string{"\n  flywheel cycle status "}},
 		{[]string{"dep", "rm", "-h"}, []string{"\n  flywheel dep rm <C-ID> "}},
 	} {

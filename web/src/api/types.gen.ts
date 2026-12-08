@@ -1729,6 +1729,7 @@ export const CYCLE_TRIGGER_CODES = [
   "budget",
   "ingest",
   "continue",
+  "withdraw",
 ] as const;
 
 export const CYCLE_START_REASON_CODES = [

@@ -392,6 +392,25 @@ func startApproveDecision(workspace string, d approveDecision, start CycleStarte
 type cycleDecision struct {
 	side   core.CycleSide
 	reason core.CycleStartReason
+	// retro は、操作した課題の側とは別に、振り返りの側も始めるか（操作の出力には出さない）。
+	retro bool
+}
+
+// retroDueAfterOperation は、操作 trigger の後に振り返りの側を始める番かを core に尋ねる（判定できなければ偽）。
+func retroDueAfterOperation(ctx context.Context, st *core.Store, trigger string) bool {
+	agent, err := core.CheckDeclarations(st.Workspace())
+	if err != nil {
+		return false
+	}
+	due, err := st.RetroDueAfterOperation(ctx, agent, trigger)
+	return err == nil && due
+}
+
+// StartRetroAfterOperation は、操作 trigger が成立した後に、番なら振り返りの側を始める。起動の失敗は操作の成否に影響しない。
+func StartRetroAfterOperation(ctx context.Context, st *core.Store, trigger string, start CycleStarter) {
+	if start != nil && retroDueAfterOperation(ctx, st, trigger) {
+		_, _ = start(st.Workspace(), trigger, core.CycleSideRetro)
+	}
 }
 
 func (d cycleDecision) view() view.CycleStart {
@@ -402,9 +421,12 @@ func (d cycleDecision) view() view.CycleStart {
 
 // decideCycleStart は、始める側と、始めるかどうかの判定だけを行う（子は起動しない）。始めてよいときは started を返す。
 // 判定はストアの状態を読んで決め、書くのは core の ReadCycleStatus が止まった周を中断で閉じることだけ（対象が無ければ書かない）。
-func decideCycleStart(ctx context.Context, st *core.Store, trigger, target string, noCycle bool) cycleDecision {
+func decideCycleStart(ctx context.Context, st *core.Store, trigger, target string, noCycle bool) (d cycleDecision) {
+	if !noCycle {
+		defer func() { d.retro = retroDueAfterOperation(ctx, st, trigger) }()
+	}
 	side, sideErr := st.CycleSideAfterOperation(ctx, trigger, target)
-	d := cycleDecision{side: side, reason: core.CycleStartDisabled}
+	d = cycleDecision{side: side, reason: core.CycleStartDisabled}
 	if noCycle {
 		return d
 	}
@@ -429,6 +451,9 @@ func decideCycleStart(ctx context.Context, st *core.Store, trigger, target strin
 
 // startDecidedCycle は、判定が済んだ後に切り離して始める（ストアを使わない。画面の口はワークスペースの借りを返してから呼ぶ）。
 func startDecidedCycle(workspace, trigger string, d cycleDecision, start CycleStarter) view.CycleStart {
+	if d.retro && start != nil {
+		defer func() { _, _ = start(workspace, trigger, core.CycleSideRetro) }()
+	}
 	if d.reason != core.CycleStartStarted {
 		return d.view()
 	}
@@ -500,9 +525,11 @@ func StartSideCycles(workspace, trigger string, sides []core.CycleSideReadiness,
 		}
 		out.Sides = append(out.Sides, view.CycleSideStart{Cycle: d.view(), Side: string(s.Side)})
 	}
-	// sides は計画の側・実行の側の順なので、最後の要素がトップの値（実行の側。無ければ計画の側）。
-	if n := len(out.Sides); n > 0 {
-		out.Cycle = out.Sides[n-1].Cycle
+	// sides は計画の側・実行の側・振り返りの側の順。トップの値は実行の側（無ければ計画の側）で、振り返りの側は入れない。
+	for _, s := range out.Sides {
+		if s.Side != string(core.CycleSideRetro) {
+			out.Cycle = s.Cycle
+		}
 	}
 	return out, nil
 }
