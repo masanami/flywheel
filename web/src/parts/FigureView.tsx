@@ -37,7 +37,7 @@ export function FigureView({ figure }: { figure: string | null }) {
         />
       )}
       {state.status === "text" && (
-        <pre data-testid="figure-text" style={{ whiteSpace: "pre-wrap" }}>
+        <pre data-testid="figure-text" className="card-detail-multiline">
           {figure}
         </pre>
       )}

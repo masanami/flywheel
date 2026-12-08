@@ -1,4 +1,5 @@
 import { type Page, expect, test } from "@playwright/test";
+import { expectNoPageOverflow } from "./overflow.ts";
 
 // 画面の隅の知らせ（トースト）を、偽のデータ（mock モード。エージェント alpha）で確かめる。#1563
 
@@ -105,4 +106,26 @@ test("#1563 条件①: スーパーバイザーが上げた知らせはトース
   await expect(
     rows.locator(`a[href*="challenges/${id}"]`).first(),
   ).toBeVisible();
+});
+
+test("#1736: 幅 360px で、長い題名の知らせも画面の幅に収まり、ページ全体を横にスクロールさせない", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/#/a/alpha/waiting");
+  await expect(
+    page.getByRole("heading", { name: /^あなた待ち/ }),
+  ).toBeVisible();
+  await page.waitForTimeout(1000);
+  await push(page, {
+    kind: "supervisor_escalated",
+    challenge_id: "C-28",
+    challenge_title: "区切りの無い長い題名".repeat(8) + "x".repeat(80),
+  });
+  const toast = page.getByTestId("toast");
+  await expect(toast).toHaveCount(1);
+  const box = await toast.boundingBox();
+  expect(box).not.toBeNull();
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(360);
+  await expectNoPageOverflow(page);
 });

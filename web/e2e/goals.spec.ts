@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectNoPageOverflow } from "./overflow.ts";
 
 // 目標と優先度の画面（表示だけ）を、偽のデータ（mock モード）で確かめる。値は架空のもの。
 
@@ -172,4 +173,13 @@ test("目標と優先度: 「編集」で対話の欄が開いて書き出しが
   await page.goto("/#/a/alpha/goals");
   await expect(input).toHaveValue(`${draftOf("P3")}続き\n${draftOf("P0")}`);
   expect(posts).toEqual([]);
+});
+
+test("#1736: 幅 360px で、目標と優先度の画面はページ全体が横にスクロールしない", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/#/a/alpha/goals");
+  await expect(page.getByTestId("goals-priorities")).toBeVisible();
+  await expectNoPageOverflow(page);
 });
