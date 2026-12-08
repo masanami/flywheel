@@ -149,7 +149,15 @@ it("「サイクルを回す」は、進められるものがあり走ってい�
   };
   const { root, requests } = await open({
     [`${P}/status`]: withWork,
-    [`POST ${P}/cycle`]: { started: true },
+    [`POST ${P}/cycle`]: {
+      cycle: { reason: "started", side: "plan", started: true },
+      sides: [
+        {
+          cycle: { reason: "started", side: "plan", started: true },
+          side: "plan",
+        },
+      ],
+    },
   });
   const btn = await within(root).findByRole("button", {
     name: "サイクルを回す",
@@ -174,6 +182,8 @@ it("取り込める Issue の一覧が出て、選んで「取り込む」と取
     [`POST ${P}/ingest`]: {
       cycle: { reason: "started", started: true },
       ingested: [{ challenge_id: "C-77", children: 0, external_key: "o/r#7" }],
+      list_failed_repos: [],
+      unresolved_sources: [],
     },
   });
   await within(root).findByTestId("ingestable-list");

@@ -56,6 +56,9 @@ func (s *Store) invokeSupervisorJudgment(ctx context.Context, decl *AgentDeclara
 	}
 	runIn.CycleID = &cycleID
 	res, err := s.RunJudgment(ctx, runIn)
+	if errors.Is(err, errHaltedByOtherSideRateLimit) {
+		return svCall{NotStarted: &NotStarted{ChallengeID: runIn.ChallengeID, Reason: NotStartedRateLimited}, Offered: offered}, nil
+	}
 	return svCall{Run: res, Offered: offered}, err
 }
 

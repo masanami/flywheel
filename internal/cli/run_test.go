@@ -630,8 +630,8 @@ func TestRun_HoldsTheLockWhileRunningAndReleasesAfterwards(t *testing.T) {
 		run([]string{"run", "--workspace", ws, "--json"}, strings.NewReader(""), &stdout, &stderr, defaultCommands())
 	}()
 	waitForFileWithTimeout(t, started, 30*time.Second)
-	if _, found := coretest.CycleLockHolder(t, ws); !found {
-		t.Error("the lock is not held while run is delegating")
+	if _, found := coretest.LockHolder(t, ws, "cycle_exec"); !found {
+		t.Error("the exec side lock is not held while run is delegating")
 	}
 	// run がロックを持っている間は、周（排他を取る BeginCycle）が locked で断られる。
 	st, err := core.OpenWorkspace(ws)
@@ -643,8 +643,43 @@ func TestRun_HoldsTheLockWhileRunningAndReleasesAfterwards(t *testing.T) {
 	}
 	_ = st.Close()
 	<-done
-	if _, found := coretest.CycleLockHolder(t, ws); found {
+	if _, found := coretest.LockHolder(t, ws, "cycle_exec"); found {
 		t.Error("the lock is still held after run finished")
+	}
+}
+
+// run は実行の側の排他だけを取る: 実行の側が走っていれば断られる。
+func TestRun_ExecSideRunning_Locked(t *testing.T) {
+	ws := setupRunWorkspace(t)
+	id := newInProgressForRun(t, ws, nil)
+	holder := coretest.InsertCycle(t, ws, "other-cycle", 300_000_000, nowStamp())
+	coretest.InsertNamedLock(t, ws, "cycle_exec", holder, int64(os.Getpid()), currentHost(t), nowStamp(), nowStamp())
+	orderLog := filepath.Join(t.TempDir(), "order.log")
+	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{delegateRoute("completed"), j3Route("b")}, orderLog)
+
+	requireJSONErrorEnvelope(t, []string{"run", id, "--workspace", ws}, 1, CodeLocked)
+	if got := readOrderLog(t, orderLog); len(got) != 0 {
+		t.Errorf("claude was started: %v", got)
+	}
+}
+
+// 計画の側だけが走っていれば断られず、周の side は exec になる。
+func TestRun_OnlyPlanSideRunning_NotLockedAndRecordsExecSide(t *testing.T) {
+	ws := setupRunWorkspace(t)
+	id := newInProgressForRun(t, ws, nil)
+	holder := coretest.InsertCycle(t, ws, "other-cycle", 300_000_000, nowStamp())
+	coretest.InsertNamedLock(t, ws, "cycle_plan", holder, int64(os.Getpid()), currentHost(t), nowStamp(), nowStamp())
+	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{delegateRoute("completed"), j3Route("b")}, "")
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"run", id, "--workspace", ws, "--json"}, strings.NewReader(""), &stdout, &stderr, defaultCommands()); code != 0 {
+		t.Fatalf("exit=%d stderr=%s", code, stderr.String())
+	}
+	if got := coretest.CycleSidesByTrigger(t, ws, "run"); !reflect.DeepEqual(got, []string{"exec"}) {
+		t.Errorf("sides of run cycles = %v, want [exec]", got)
+	}
+	if h, found := coretest.LockHolder(t, ws, "cycle_plan"); !found || h != holder {
+		t.Errorf("cycle_plan holder = %d (found=%v), want %d", h, found, holder)
 	}
 }
 

@@ -55,6 +55,7 @@ func runImprove(a Args) (any, error) {
 		Trigger:   "improve",
 		BudgetUSD: decl.CycleBudgetUSD,
 		Exclusive: false,
+		Side:      core.CycleSideExec,
 	})
 	if err != nil {
 		return nil, mapCoreErr(err)

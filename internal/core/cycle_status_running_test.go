@@ -192,7 +192,7 @@ func TestRequestCycleStop_Running_WritesStopRequestedAt(t *testing.T) {
 	now := statusBase.Add(30 * time.Second)
 	s.now = func() time.Time { return now }
 
-	res, err := s.RequestCycleStop(context.Background())
+	res, err := s.RequestCycleStop(context.Background(), CycleSideNone)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +208,7 @@ func TestRequestCycleStop_Running_WritesStopRequestedAt(t *testing.T) {
 	}
 	// 2 回目は時刻を書き換えない。
 	s.now = func() time.Time { return now.Add(time.Second) }
-	if _, err := s.RequestCycleStop(context.Background()); err != nil {
+	if _, err := s.RequestCycleStop(context.Background(), CycleSideNone); err != nil {
 		t.Fatal(err)
 	}
 	if v := stopRequestedAt(t, s, id); v.String != formatTimestamp(now) {
@@ -223,7 +223,7 @@ func TestRequestCycleStop_StaleLock_WritesNothing(t *testing.T) {
 	id := seedCycle(t, s, statusBase, nil, "")
 	seedLock(t, s, id, statusBase)
 	s.now = func() time.Time { return statusBase.Add(301 * time.Second) }
-	res, err := s.RequestCycleStop(context.Background())
+	res, err := s.RequestCycleStop(context.Background(), CycleSideNone)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestRequestCycleStop_NoCycle_NoErrorAndRecordsUnchanged(t *testing.T) {
 	s := newStoreForTest(t)
 	end := statusBase.Add(time.Hour)
 	id := seedCycle(t, s, statusBase, &end, CycleResultCompleted)
-	res, err := s.RequestCycleStop(context.Background())
+	res, err := s.RequestCycleStop(context.Background(), CycleSideNone)
 	if err != nil || res.Requested {
 		t.Fatalf("res = %+v err = %v", res, err)
 	}

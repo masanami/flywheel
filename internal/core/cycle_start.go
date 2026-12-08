@@ -65,23 +65,26 @@ func (s *Store) CountRoundWorkInWorkspace(ctx context.Context, agent *AgentDecla
 // 止まった周があれば中断で閉じる）。
 // 始めてよいときは CycleStartStarted（これから始める、の意味）、そうでなければその理由を返す。
 //   - 宣言の auto_cycle が偽 → disabled
-//   - サイクルの排他を、生きている保持者が持っている → already_running（heartbeat が回収の時間を過ぎた排他は、走っていない扱い。
-//     始めたサイクルが古い排他を回収する）
+//   - 側 side の開始を断る排他（cycleLockNamesBlocking）を、生きている保持者が持っている → already_running（heartbeat が回収の
+//     時間を過ぎた排他は、走っていない扱い。始めたサイクルが古い排他を回収する）。side が空（側を分けないサイクル）なら、どの排他も見る
 //   - いま始められるもの（CountRoundWork。回りの終わりの数えと同じ。学び・改修の提案・書き出し・片付けは数えない）が 0 → no_work
 //
 // agent が nil（agent.json が無い）ときは、始められるものが無いので no_work。
-func (s *Store) CheckCycleStart(ctx context.Context, agent *AgentDeclaration) (CycleStartReason, error) {
+func (s *Store) CheckCycleStart(ctx context.Context, agent *AgentDeclaration, side CycleSide) (CycleStartReason, error) {
+	if !side.validOrNone() {
+		return "", ErrValidation
+	}
 	if agent != nil && !agent.AutoCycle {
 		return CycleStartDisabled, nil
 	}
-	st, err := s.ReadCycleStatus(ctx)
+	running, err := s.cycleSideRunning(ctx, side)
 	if err != nil {
 		return "", err
 	}
-	if st.State == CycleStateRunning {
+	if running {
 		return CycleStartAlreadyRunning, nil
 	}
-	work, err := s.CountRoundWorkInWorkspace(ctx, agent)
+	work, err := s.CountRoundWorkInWorkspace(withCycleSide(ctx, side), agent)
 	if err != nil {
 		return "", err
 	}
@@ -89,6 +92,78 @@ func (s *Store) CheckCycleStart(ctx context.Context, agent *AgentDeclaration) (C
 		return CycleStartNoWork, nil
 	}
 	return CycleStartStarted, nil
+}
+
+// cycleSideRunning は、側 side の開始を断る排他を、生きている保持者が持っているかを返す。
+func (s *Store) cycleSideRunning(ctx context.Context, side CycleSide) (bool, error) {
+	// 状態を読むのは、止まった周を中断で閉じるため（走っているかは、側の排他だけで決める）。
+	if _, err := s.ReadCycleStatus(ctx); err != nil {
+		return false, err
+	}
+	running := false
+	if err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		locks, err := loadCycleLocks(ctx, tx, cycleLockNamesBlocking(side))
+		if err != nil {
+			return err
+		}
+		running = len(liveLocks(locks, s.currentTime(), s.lockStaleThreshold())) > 0
+		return nil
+	}); err != nil {
+		return false, classifyReadWriteErr(err)
+	}
+	return running, nil
+}
+
+// CycleSideAfterOperation は、きっかけ trigger の操作（対象 target は "C-<n>" か "OP-<n>"）が成立した後に始める側を返す。
+//   - 取り込み → plan。承認（計画・完了と反映・不可逆操作）→ exec
+//   - 不可逆操作の差し戻し → exec
+//   - 差し戻し・回答・予算の増額 → 操作を記録した後に課題がいる側（done・withdrawn はどちらでもない）
+//
+// 完了確認の差し戻しは通常 exec。統合先を使う課題は分類済へ戻って計画を作り直すので plan になる（exec に固定すると、
+// 実行の側には始めるものが無く、計画の作り直しが自動で始まらない）。
+func (s *Store) CycleSideAfterOperation(ctx context.Context, trigger, target string) (CycleSide, error) {
+	switch trigger {
+	case CycleTriggerIngest:
+		return CycleSidePlan, nil
+	case CycleTriggerApprove:
+		return CycleSideExec, nil
+	case CycleTriggerReject, CycleTriggerAnswer, CycleTriggerBudget:
+		if _, ok := parseOperationID(target); ok {
+			return CycleSideExec, nil
+		}
+		return s.ChallengeSide(ctx, target)
+	}
+	return CycleSideNone, ErrValidation
+}
+
+// CycleSideReadiness は、側ごとの「走っているか」と「サイクルを回すと進むものがあるか」。
+type CycleSideReadiness struct {
+	Side    CycleSide
+	Running bool
+	HasWork bool
+}
+
+// ReadCycleSideReadiness は、側を指定しないサイクルの開始（`flywheel cycle`・画面の「サイクルを回す」）のために、
+// 計画の側・実行の側の順で返す。auto_cycle は見ない（人が明示して始める）。agent が nil（宣言を読めない）なら、
+// 数えを当てにせず、どちらも進むものがあるとする（始めた周が宣言の不備を報告する）。
+func (s *Store) ReadCycleSideReadiness(ctx context.Context, agent *AgentDeclaration, conn *ConnectorsDeclaration) ([]CycleSideReadiness, error) {
+	var out []CycleSideReadiness
+	for _, side := range []CycleSide{CycleSidePlan, CycleSideExec} {
+		running, err := s.cycleSideRunning(ctx, side)
+		if err != nil {
+			return nil, err
+		}
+		r := CycleSideReadiness{Side: side, Running: running, HasWork: true}
+		if agent != nil {
+			work, err := s.CountCycleWorkForSide(ctx, agent, conn, side)
+			if err != nil {
+				return nil, err
+			}
+			r.HasWork = !work.Idle()
+		}
+		out = append(out, r)
+	}
+	return out, nil
 }
 
 // CheckReleaseOnlyStart は、宣言の auto_cycle が偽のワークスペースで、承認（target は承認した課題の "C-<n>" か不可逆操作の "OP-<n>"）の

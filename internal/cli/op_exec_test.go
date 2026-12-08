@@ -420,8 +420,8 @@ func TestCycle_ReleasePhaseIsFirstAndExecutesInsideTheCycle(t *testing.T) {
 	doc := cycleDoc(t, ws)
 
 	phases := doc["phases"].([]any)
-	if phases[0].(map[string]any)["phase"] != "release" || phases[1].(map[string]any)["phase"] != "settle" || phases[2].(map[string]any)["phase"] != "ingest" {
-		t.Fatalf("phases = %v, want release, settle, ingest first", phaseNames(phases))
+	if phases[0].(map[string]any)["phase"] != "release" || phases[1].(map[string]any)["phase"] != "settle" || phases[2].(map[string]any)["phase"] != "run" {
+		t.Fatalf("phases = %v, want release, settle, run first", phaseNames(phases))
 	}
 	rel := phases[0].(map[string]any)
 	items := rel["items"].([]any)
@@ -464,6 +464,7 @@ func TestCycle_ReleasePhaseIsSkippedWithoutConnectors(t *testing.T) {
 	ws := setupWorkspaceWithPosition(t)
 	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{j1RouteMine("P1")}, "")
 	createTitled(t, ws, "t") // 進められるものが無いと周は始まらない
+	seedExecWork(t, ws)
 
 	doc := cycleDoc(t, ws)
 
@@ -507,11 +508,11 @@ func TestCycle_NotStartedOperationIDOnlyInTheReleasePhase(t *testing.T) {
 	doc := cycleDoc(t, ws)
 
 	sawRelease, sawOther := false, false
-	for _, p := range doc["phases"].([]any) {
+	for _, p := range allPhases(t, doc) {
 		pm := p.(map[string]any)
 		nsList, _ := pm["not_started"].([]any)
 		if pm["phase"] == "release" {
-			sawRelease = len(nsList) == 1
+			sawRelease = len(nsList) >= 1 // 回りごとに積まれる
 		}
 		if pm["phase"] != "release" && len(nsList) > 0 {
 			sawOther = true

@@ -673,7 +673,8 @@ func (s *Store) markSlotNeedsAttention(ctx context.Context, slot slotRow, reason
 // 作る run に割り当てて busy にする。他のプロセスが先に取っていれば (nil, nil)。
 func (s *Store) assignSlot(ctx context.Context, slot slotRow, bind SlotBinder) (*SlotAssignment, error) {
 	var out *SlotAssignment
-	err := s.mutateSlots(ctx, func(tx *sql.Tx) error {
+	// bind はサイクルの費用の上限で断ることがある（writeLaunch。断った場合は何も割り当てない）。
+	err := s.writeLaunch(ctx, func(tx *sql.Tx) error {
 		id, _ := parseSlotID(slot.ID)
 		cur, err := loadSlotByID(ctx, tx, id)
 		if err != nil {

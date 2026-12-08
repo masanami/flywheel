@@ -17,7 +17,7 @@ import (
 func TestApprove_AC89_StarterErrorKeepsTheApprovalRecord(t *testing.T) {
 	ws := initWorkspace(t)
 	approvalFixture(t, ws, "awaiting_plan_approval")
-	addUnclassifiedChallenge(t, ws)
+	addExecWork(t, ws)
 	port, r := recordingServer(t, ws, CycleLaunch{})
 	r.err = errors.New("claude: executable file not found")
 
@@ -39,7 +39,7 @@ func TestApprove_AC89_StarterErrorKeepsTheApprovalRecord(t *testing.T) {
 func TestApprove_AC94_StaleLockStillCallsTheStarterOnce(t *testing.T) {
 	ws := initWorkspace(t)
 	approvalFixture(t, ws, "awaiting_plan_approval")
-	addUnclassifiedChallenge(t, ws)
+	addExecWork(t, ws)
 	id := coretest.InsertCycle(t, ws, "cron", 10_000_000, "2026-01-01T00:00:00.000Z")
 	coretest.InsertLock(t, ws, id, 1, "h", "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z")
 	port, r := recordingServer(t, ws, CycleLaunch{Started: true})
@@ -58,7 +58,7 @@ func TestApprove_AC94_StaleLockStillCallsTheStarterOnce(t *testing.T) {
 func TestApprove_AC95_VersionMismatchCallsNoStarterAndReturnsNoCycle(t *testing.T) {
 	ws := initWorkspace(t)
 	approvalFixture(t, ws, "awaiting_plan_approval")
-	addUnclassifiedChallenge(t, ws)
+	addExecWork(t, ws)
 	port, r := recordingServer(t, ws, CycleLaunch{Started: true})
 	v := currentVersion(t, port)
 

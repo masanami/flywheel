@@ -16,6 +16,9 @@ export const INGEST_BUSY_TEXT = "取り込んでいます";
 export const INGEST_DONE_TEXT = "取り込みました。作った課題:";
 export const INGEST_CYCLE_STARTED_TEXT = "計画まで進めるサイクルを始めました。";
 export const INGEST_CYCLE_RUNNING_TEXT = "サイクルはすでに走っています。";
+// 子を探せなかった場所（Issue の一覧を読めなかったリポジトリ・self_assignees を解決できなかった取り込み元）。#799
+export const INGEST_CHILDREN_UNCHECKED_TEXT = (places: readonly string[]) =>
+  `次の場所を読めなかったので、そこにある子は記録していません: ${places.join(", ")}`;
 export const ingestCountText = (challenges: number, children: number) =>
   `課題 ${challenges} 件・取り込み元の子として記録 ${children} 件`;
 
@@ -111,6 +114,7 @@ function IngestList({
     created: { id: string; title: string }[];
     cycle: string;
     releaseOnly?: ReleaseOnlyStart | null;
+    unchecked: string[];
   } | null>(null);
 
   // 一覧が読み直されて無くなった行の選択は外す。
@@ -143,6 +147,7 @@ function IngestList({
         })),
         cycle: res.cycle.started ? "started" : res.cycle.reason,
         releaseOnly: res.cycle.release_only,
+        unchecked: [...res.list_failed_repos, ...res.unresolved_sources],
       });
       setSelected(new Set());
       onIngested();
@@ -265,6 +270,11 @@ function IngestList({
             <p className="now-hint">{INGEST_CYCLE_RUNNING_TEXT}</p>
           ) : null}
           <ReleaseOnlyLine release={done.releaseOnly} />
+          {done.unchecked.length > 0 ? (
+            <p className="now-hint" data-testid="ingest-children-unchecked">
+              {INGEST_CHILDREN_UNCHECKED_TEXT(done.unchecked)}
+            </p>
+          ) : null}
         </div>
       ) : null}
     </>

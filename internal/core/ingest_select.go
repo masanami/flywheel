@@ -167,6 +167,12 @@ type IngestedChallenge struct {
 // IngestSelectedResult は IngestSelected の出力（指定の順）。
 type IngestSelectedResult struct {
 	Ingested []IngestedChallenge
+	// ListFailedRepos は開いている Issue の一覧を読めなかったリポジトリ（宣言の表記・宣言の順）。そこにある子孫は
+	// 子として記録されていない（欠けているかもしれない）。全部を読めたときは空。#799
+	ListFailedRepos []string
+	// UnresolvedSources は self_assignees を解決できなかった取り込み元の ID（宣言の順）。そこにある子孫も
+	// 子として記録されていない。全部を解決できたときは空。#799
+	UnresolvedSources []string
 }
 
 var (
@@ -318,6 +324,7 @@ specLoop:
 	// 子孫は、取り込めるものの中だけで親をたどって決める。同じコマンドの別の指定の子孫にあたる指定は拒む。
 	// 一覧を読めなかったリポジトリ・方針を判定できなかった取り込み元にある子孫は、取り込めるものに入らないので、
 	// 子として記録されない（<owner>/<repo>#<番号> の指定は、その Issue のリポジトリを読めれば受ける）。
+	// 取り込みは止めず、その場所を結果に載せて知らせる（#799）。
 	planned := make([][]plannedChild, len(chosen))
 	for i, c := range chosen {
 		planned[i] = planSourceChildren(c, scan.Candidates)
@@ -332,7 +339,11 @@ specLoop:
 		}
 	}
 
-	out := &IngestSelectedResult{Ingested: make([]IngestedChallenge, 0, len(chosen))}
+	out := &IngestSelectedResult{
+		Ingested:          make([]IngestedChallenge, 0, len(chosen)),
+		ListFailedRepos:   append([]string{}, scan.ListFailed...),
+		UnresolvedSources: append([]string{}, scan.Unresolved...),
+	}
 	err = s.mutateAs(ctx, actor, ch, VerificationNone, func(tx *sql.Tx, rec *activityRecorder) error {
 		var chat resolvedChatMark
 		if in.Chat != nil {

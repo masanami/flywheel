@@ -80,6 +80,32 @@ func TestIngestAPI_CreatesChallengeAndStartsTheCycleOnce(t *testing.T) {
 	}
 }
 
+// #799: 子孫の一覧を読めなかったリポジトリがあっても取り込みは成立し、応答の list_failed_repos にそのリポジトリが載る。
+func TestIngestAPI_UnreadRepoIsReportedInTheResponse(t *testing.T) {
+	ws := initWorkspaceWithWork(t)
+	sources := `{"version":1,"sources":[{"id":"s","type":"github-issue","repos":["o/r"],"self_assignees":["me"]},{"id":"s2","type":"github-issue","repos":["o/x"],"self_assignees":["me"]}]}`
+	if err := os.WriteFile(filepath.Join(ws, ".flywheel", "sources.json"), []byte(sources), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	withUpstream(t, ingestIssue7) // o/x の一覧の応答は置かない（偽の gh は失敗する）
+	port, _ := recordingServer(t, ws, CycleLaunch{Started: true})
+	code, body := apiPost(t, port, "/api/v1/workspaces/w/ingest", `{"items":["o/r#7"]}`)
+	if code != http.StatusOK {
+		t.Fatalf("ingest = %d %s", code, body)
+	}
+	var doc struct {
+		Ingested          []json.RawMessage `json:"ingested"`
+		ListFailedRepos   []string          `json:"list_failed_repos"`
+		UnresolvedSources *[]string         `json:"unresolved_sources"`
+	}
+	if err := json.Unmarshal([]byte(body), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Ingested) != 1 || len(doc.ListFailedRepos) != 1 || doc.ListFailedRepos[0] != "o/x" || doc.UnresolvedSources == nil || len(*doc.UnresolvedSources) != 0 {
+		t.Fatalf("body = %s, want 1 ingested, list_failed_repos [o/x], unresolved_sources []", body)
+	}
+}
+
 // AC-55: 取り込みの口へ、子を持つ親の指定を送ると、課題は親の 1 つだけで、子は親の課題の取り込み元の子として記録される（ターミナルの取り込みと同じ結果）。
 func TestIngestAPI_ParentWithChildrenCreatesOneChallenge(t *testing.T) {
 	ws := ingestWorkspace(t)

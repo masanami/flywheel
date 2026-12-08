@@ -6,13 +6,16 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
+	"sync"
 	"syscall"
 
 	"github.com/masanami/flywheel/internal/adapters/git"
 	"github.com/masanami/flywheel/internal/adapters/github"
 	"github.com/masanami/flywheel/internal/core"
 	"github.com/masanami/flywheel/internal/invoker"
+	"github.com/masanami/flywheel/internal/server"
 	"github.com/masanami/flywheel/internal/view"
 )
 
@@ -20,7 +23,7 @@ import (
 // （docs/features/m3-invoker-delegation.md §一括の操作（サイクル）「省略時は manual」）。
 const defaultCycleTrigger = core.CycleTriggerManual
 
-// runCycle は `flywheel cycle [--trigger <t>]` の実装（#86。同 §一括の操作（サイクル））。
+// runCycle は `flywheel cycle [--trigger <t>] [--side plan|exec] [--detach]` の実装（#86。同 §一括の操作（サイクル））。
 // 宣言の読み込み・invoker と上流の取得の組み立てだけを行い、段の順・排他・周の開始と終了・
 // 枠超過の伝播は core.Store.RunCycle に委ねる（P2「CLI は core の公開 API だけを呼ぶ」。
 // 独自の遷移の規則を持たない）。
@@ -32,7 +35,8 @@ const defaultCycleTrigger = core.CycleTriggerManual
 // 終わる。道具は探さない）→ 取り込みの段があれば gh の有無（無ければ
 // upstream_unavailable）→ claude の有無（無ければ invoker_unavailable）→ RunCycle。
 // 宣言の不備は環境の不備（gh・claude の不在）より先に報告する。
-// 生きている別の cycle があれば core が locked を返す。周の中の run の失敗は結果に示すだけで、
+// --side を付けたらその側だけを、付けなければ進むものがある側を 1 つのプロセスで並べて走らせ、両側が終わってから終わる。
+// 生きている別の cycle があれば core が locked を返す（--side が無いときは、走っている側を除いて走らせ、走らせる側が無ければ locked）。周の中の run の失敗は結果に示すだけで、
 // 終了コードは 0 のまま。ただし利用上限で途中終了したサイクルは、結果を出したうえで終了コード 3 で終わる。
 func runCycle(a Args) (any, error) {
 	ctx, stop := interruptContext()
@@ -46,8 +50,13 @@ func runCycle(a Args) (any, error) {
 		trigger = v
 	}
 
+	side, err := sideFlag(a)
+	if err != nil {
+		return nil, err
+	}
+
 	if a.Bools["detach"] {
-		return runCycleDetach(a, trigger)
+		return runCycleDetach(ctx, a, trigger, side)
 	}
 
 	agent, err := core.LoadAgentDeclaration(ws)
@@ -92,17 +101,45 @@ func runCycle(a Args) (any, error) {
 	// どの段も実行せず、バックアップも行わない。終了コードは 0）。数えからサイクルの記録までの間に対象が無くなることは許す。
 	// 数えは道具を使わないので、gh・claude の有無を確かめる前に行う（進められるものが無いワークスペースでは、
 	// 道具が無くても「始めなかった」で終わる。道具が要るのは、始めるときだけ）。
-	work, err := a.Store.CountCycleWork(ctx, agent, conn)
-	if err != nil {
-		return nil, mapCoreErr(err)
+	var run, running []core.CycleSide
+	if side != core.CycleSideNone {
+		work, err := a.Store.CountCycleWorkForSide(ctx, agent, conn, side)
+		if err != nil {
+			return nil, mapCoreErr(err)
+		}
+		if !work.Idle() {
+			run = []core.CycleSide{side}
+		}
+	} else {
+		readiness, err := a.Store.ReadCycleSideReadiness(ctx, agent, conn)
+		if err != nil {
+			return nil, mapCoreErr(err)
+		}
+		// 走っている側は、進むものの数えが 0 でも（排他が生きている）sides の already_running の要素にし、走らせない。
+		for _, r := range readiness {
+			switch {
+			case r.Running:
+				running = append(running, r.Side)
+			case r.HasWork:
+				run = append(run, r.Side)
+			}
+		}
+		// 走らせる側が無く走っている側があるときは locked（sides を持つのは成功の出力だけなので、sides の形と矛盾しない）。
+		if len(run) == 0 && len(running) > 0 {
+			return nil, mapCoreErr(core.ErrLocked)
+		}
 	}
-	if work.Idle() {
+	if len(run) == 0 {
 		defaults := []string{}
 		if agent.DefaultsUsed {
 			defaults = append(defaults, "agent.json")
 		}
+		res := view.FromCycleNotStarted(defaults, core.CycleNotStartedNothingToAdvance)
+		if side == core.CycleSideNone {
+			res.Sides = &[]view.CycleSideRun{}
+		}
 		return textOutput{
-			json: view.FromCycleNotStarted(defaults, core.CycleNotStartedNothingToAdvance),
+			json: res,
 			text: "進められるものが無いので、サイクルを始めなかった（理由: " + core.CycleNotStartedNothingToAdvance + "）\n",
 		}, nil
 	}
@@ -161,19 +198,15 @@ func runCycle(a Args) (any, error) {
 		// Ignore ではなく Notify にする（Ignore は exec した子にも引き継がれ、子のパイプ処理を変えてしまう）。
 		// Notify 中は標準出力への書き込みが EPIPE を返すだけで、プロセスは落ちない。
 		signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
-		onBegin = func(id string) { _, _ = fmt.Fprintf(a.Stdout, "周 %s を開始した\n", id) }
-	}
-
-	// 終わった理由が settled のサイクルは、排他を放した後に数え直して、いま始められるものがあれば次のサイクルを切り離して始める。
-	var cont func(context.Context) error
-	if a.CycleStart != nil {
-		cont = func(context.Context) error {
-			_, err := a.CycleStart(ws, core.CycleTriggerContinue)
-			return err
+		var mu sync.Mutex
+		onBegin = func(id string) {
+			mu.Lock()
+			defer mu.Unlock()
+			_, _ = fmt.Fprintf(a.Stdout, "周 %s を開始した\n", id)
 		}
 	}
 
-	res, err := a.Store.RunCycle(ctx, core.CycleRunInput{
+	input := core.CycleRunInput{
 		Trigger:      trigger,
 		AgentDecl:    agent,
 		Ingest:       ingest,
@@ -193,18 +226,166 @@ func runCycle(a Args) (any, error) {
 		WorkspaceGit: git.NewWorkspace(),
 		BaseSync:     git.New(),
 		OnBegin:      onBegin,
-		Continue:     cont,
-	})
-	if err != nil {
-		var partial *core.PartialReleaseError
-		if errors.As(err, &partial) {
-			return nil, withExecutedReleases(mapCoreErr(err), partial.Items)
-		}
-		return nil, mapCoreErr(err)
 	}
-	out := textOutput{json: view.FromCycleRunResult(res), text: cycleResultText(res)}
-	if res.Cycle.EndReason == core.CycleEndRateLimited {
-		out.exit = exitCycleRateLimited
+	outcomes := runCycleSides(ctx, a, input, run)
+	if side != core.CycleSideNone {
+		o := outcomes[0]
+		if o.err != nil {
+			return nil, cycleRunError(o.err)
+		}
+		out := textOutput{json: view.FromCycleRunResult(o.res), text: cycleResultText(o.res)}
+		if o.res.Cycle.EndReason == core.CycleEndRateLimited {
+			out.exit = exitCycleRateLimited
+		}
+		return out, nil
+	}
+	return cycleSidesOutput(withRunningSides(outcomes, running))
+}
+
+// withRunningSides は、走っていて始めなかった側を、排他で断られた結果（res が nil・err が core.ErrLocked）として足し、
+// 計画の側・実行の側の順に並べる。
+func withRunningSides(outcomes []sideOutcome, running []core.CycleSide) []sideOutcome {
+	for _, s := range running {
+		outcomes = append(outcomes, sideOutcome{side: s, err: core.ErrLocked})
+	}
+	slices.SortStableFunc(outcomes, func(a, b sideOutcome) int {
+		if a.side == b.side {
+			return 0
+		}
+		if a.side == core.CycleSidePlan {
+			return -1
+		}
+		return 1
+	})
+	return outcomes
+}
+
+// sideOutcome は 1 つの側の周の結果。段の途中で失敗した周は res と err の両方を持つ。
+type sideOutcome struct {
+	side core.CycleSide
+	res  *core.CycleRunResult
+	err  error
+}
+
+// runCycleSides は sides の周を 1 つのプロセスで並べて走らせ、全部が終わってから、sides の順の結果を返す。
+// どの側も、ほかの側の周が始まる（か、始められずに終わる）のを待ってから段を進めるので、周の走っている時間は重なる。
+// 片方の側の失敗は、もう片方の側を止めない。終わり際の続きは、その側だけを切り離して始める。
+func runCycleSides(ctx context.Context, a Args, in core.CycleRunInput, sides []core.CycleSide) []sideOutcome {
+	ws := a.Store.Workspace()
+	out := make([]sideOutcome, len(sides))
+	var begun, done sync.WaitGroup
+	begun.Add(len(sides))
+	done.Add(len(sides))
+	for i, side := range sides {
+		go func() {
+			defer done.Done()
+			var once sync.Once
+			arrive := func() { once.Do(begun.Done) }
+			defer arrive()
+			one := in
+			one.Side = side
+			one.OnBegin = func(id string) {
+				if in.OnBegin != nil {
+					in.OnBegin(id)
+				}
+				arrive()
+				begun.Wait()
+			}
+			// 終わった理由が settled のサイクルは、排他を放した後に数え直して、いま始められるものがあれば次のサイクルを切り離して始める。
+			if a.CycleStart != nil {
+				one.Continue = func(context.Context) error {
+					_, err := a.CycleStart(ws, core.CycleTriggerContinue, side)
+					return err
+				}
+			}
+			res, err := a.Store.RunCycle(ctx, one)
+			out[i] = sideOutcome{side: side, res: res, err: err}
+		}()
+	}
+	done.Wait()
+	return out
+}
+
+// cycleRunError は周の失敗を CLI のエラーにする。
+func cycleRunError(err error) *Error {
+	var partial *core.PartialReleaseError
+	if errors.As(err, &partial) {
+		return withExecutedReleases(mapCoreErr(err), partial.Items)
+	}
+	return mapCoreErr(err)
+}
+
+// cycleSidesOutput は、--side を付けない cycle の出力。sides に、この起動で回した側の周と段と、すでに走っていて始めなかった側
+// （数えの後にほかが先に始めて排他で断られた側を含む。cycle は reason が already_running の CycleStart・phases は出さない）を
+// 計画の側・実行の側の順に並べる。トップの cycle・phases は、この起動で回した側の値（実行の側を回したなら実行の側、
+// 回していなければ計画の側）にし、走っていて始めなかった側の値にはしない。どの側も回せなかったら locked のエラー。
+// 失敗した側があれば、両側の結果を出したうえで、そのエラーを標準エラーへ書いて 0 でない終了コードで終わる
+// （走らせたのが 1 つの側だけなら、エラーだけを返す）。
+func cycleSidesOutput(outcomes []sideOutcome) (any, error) {
+	var ran []sideOutcome
+	var locked error
+	for _, o := range outcomes {
+		if o.res == nil && errors.Is(o.err, core.ErrLocked) {
+			locked = o.err
+			continue
+		}
+		ran = append(ran, o)
+	}
+	if len(ran) == 0 {
+		return nil, mapCoreErr(locked)
+	}
+	if len(ran) == 1 && ran[0].err != nil {
+		return nil, cycleRunError(ran[0].err)
+	}
+
+	var (
+		top         view.CycleResponse
+		sides       []view.CycleSideRun
+		text        strings.Builder
+		failed      *Error
+		rateLimited bool
+	)
+	// outcomes は計画の側・実行の側の順なので、最後に結果を持つ側がトップになる。
+	haveTop := false
+	for _, o := range outcomes {
+		if o.res == nil && errors.Is(o.err, core.ErrLocked) {
+			c := view.FromCycleStartReason(core.CycleStartAlreadyRunning)
+			c.Side = string(o.side)
+			sides = append(sides, view.CycleSideRun{Cycle: c, Side: string(o.side)})
+			fmt.Fprintf(&text, "%s: %s", strings.TrimSuffix(cycleSideLabel(o.side), "・"), cycleStartText(c))
+			continue
+		}
+		// 両側が失敗したときは、実行済みの release を持つ失敗を残す（エラーの文言にしか残らない）。
+		var partial *core.PartialReleaseError
+		if o.err != nil && (failed == nil || errors.As(o.err, &partial)) {
+			failed = cycleRunError(o.err)
+		}
+		if o.res == nil {
+			continue
+		}
+		r := view.FromCycleRunResult(o.res)
+		phases := r.Phases
+		sides = append(sides, view.CycleSideRun{Cycle: r.Cycle, Phases: &phases, Side: string(o.side)})
+		top, haveTop = r, true
+		rateLimited = rateLimited || r.RateLimited
+		text.WriteString(cycleResultText(o.res))
+	}
+	if !haveTop {
+		return nil, failed
+	}
+	top.RateLimited, top.Sides = rateLimited, &sides
+	out := textOutput{json: top, text: text.String()}
+	for _, o := range ran {
+		if o.res != nil && o.res.Cycle.EndReason == core.CycleEndRateLimited {
+			out.exit = exitCycleRateLimited
+		}
+	}
+	if failed != nil {
+		out.errOut = failed
+		out.exit = failed.ExitCode
+		if out.exit == 0 {
+			out.exit = ExitCodeFor(failed.Code)
+		}
 	}
 	return out, nil
 }
@@ -224,7 +405,7 @@ func cycleResultText(res *core.CycleRunResult) string {
 	if c.EndReason == core.CycleEndRateLimited {
 		result = cycleRateLimitedWords
 	}
-	fmt.Fprintf(&b, "サイクル %s（契機: %s）: %s（消費 %.4f / 上限 %.2f USD）\n", c.ID, c.Trigger, result, c.SpentUSD, c.BudgetUSD)
+	fmt.Fprintf(&b, "サイクル %s（%s契機: %s）: %s（消費 %.4f / 上限 %.2f USD）\n", c.ID, cycleSideLabel(c.Side), c.Trigger, result, c.SpentUSD, c.BudgetUSD)
 	if c.EndReason != "" {
 		fmt.Fprintf(&b, "  回り %d 回・終わった理由: %s\n", c.Rounds, c.EndReason)
 	}
@@ -276,6 +457,17 @@ func cycleResultText(res *core.CycleRunResult) string {
 		b.WriteString("  枠超過を記録したため、以降の判断の呼び出しは起動しませんでした\n")
 	}
 	return b.String()
+}
+
+// cycleSideLabel は周の側の表示（側を分けない周は空）。
+func cycleSideLabel(side core.CycleSide) string {
+	switch side {
+	case core.CycleSidePlan:
+		return "計画の側・"
+	case core.CycleSideExec:
+		return "実行の側・"
+	}
+	return ""
 }
 
 // cycleStartText は、操作の後にサイクルを始めたかの表示（1 行）。画面の承認の後の表示と同じ文。
@@ -335,13 +527,33 @@ func ingestStartsCycle(a Args) string {
 	return core.CycleTriggerIngest
 }
 
-// runCycleDetach は `flywheel cycle --detach` の実装。サイクルを始める処理を 1 回呼び、周の開始の合図が見えたらすぐ戻る
-// （サイクルの終わりは待たない）。始められなかったときはエラーにする（操作の後の自動の開始と違い、始めることが依頼そのもの）。
-func runCycleDetach(a Args, trigger string) (any, error) {
+// runCycleDetach は `flywheel cycle --detach` の実装。サイクルを始める処理を呼び、周の開始の合図が見えたらすぐ戻る
+// （サイクルの終わりは待たない）。--side を付けたらその側を 1 回、付けなければ進むものがある側ごとに 1 回呼ぶ。
+// 始められなかったときはエラーにする（操作の後の自動の開始と違い、始めることが依頼そのもの）。
+func runCycleDetach(ctx context.Context, a Args, trigger string, side core.CycleSide) (any, error) {
 	if a.CycleStart == nil {
 		return nil, NewError(CodeInternalError, "サイクルを切り離して始める処理が無い")
 	}
-	l, err := a.CycleStart(a.Store.Workspace(), trigger)
+	if side == core.CycleSideNone {
+		sides, err := server.ReadSideReadiness(ctx, a.Store)
+		if err != nil {
+			return nil, mapCoreErr(err)
+		}
+		started, err := server.StartSideCycles(a.Store.Workspace(), trigger, sides, a.CycleStart)
+		if err != nil {
+			return nil, NewError(CodeInternalError, err.Error())
+		}
+		text := cycleStartText(started.Cycle)
+		if len(started.Sides) > 0 {
+			var b strings.Builder
+			for _, s := range started.Sides {
+				fmt.Fprintf(&b, "%s: %s", strings.TrimSuffix(cycleSideLabel(core.CycleSide(s.Side)), "・"), cycleStartText(s.Cycle))
+			}
+			text = b.String()
+		}
+		return textOutput{json: started, text: text}, nil
+	}
+	l, err := a.CycleStart(a.Store.Workspace(), trigger, side)
 	if err != nil {
 		return nil, NewError(CodeInternalError, err.Error())
 	}
@@ -353,5 +565,19 @@ func runCycleDetach(a Args, trigger string) (any, error) {
 		reason = core.CycleStartNoWork
 	}
 	c := view.FromCycleStartReason(reason)
+	c.Side = string(side)
 	return textOutput{json: view.WithCycle{Body: struct{}{}, Cycle: c}, text: cycleStartText(c)}, nil
+}
+
+// sideFlag は --side の値を読む（省略は core.CycleSideNone。plan と exec 以外は usage_error）。
+func sideFlag(a Args) (core.CycleSide, error) {
+	v, ok := a.Values["side"]
+	if !ok {
+		return core.CycleSideNone, nil
+	}
+	side := core.CycleSide(v)
+	if side != core.CycleSidePlan && side != core.CycleSideExec {
+		return core.CycleSideNone, NewError(CodeUsageError, "--side は plan か exec")
+	}
+	return side, nil
 }

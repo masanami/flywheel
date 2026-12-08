@@ -156,14 +156,14 @@ export function seed(): Record<string, MockWorkspace> {
     alpha: {
       meta: ok("alpha"),
       items: alpha,
-      cycle: {
+      cycle: withSides({
         state: "running",
         last_started_at: iso(12),
         last_ended_at: iso(90),
         last_result: "completed",
         last_end_reason: null,
         running: null,
-      },
+      }),
       cycleWork: {
         stages: {
           classify: 1,
@@ -184,14 +184,14 @@ export function seed(): Record<string, MockWorkspace> {
     beta: {
       meta: ok("beta"),
       items: beta,
-      cycle: {
+      cycle: withSides({
         state: "idle",
         last_started_at: iso(2010),
         last_ended_at: iso(2000),
         last_result: "completed",
         last_end_reason: null,
         running: null,
-      },
+      }),
       cycleWork: {
         stages: {
           classify: 0,
@@ -217,16 +217,43 @@ export function seed(): Record<string, MockWorkspace> {
         state: "store_not_found",
       },
       items: [],
-      cycle: {
+      cycle: withSides({
         state: "idle",
         last_started_at: null,
         last_ended_at: null,
         last_result: null,
         last_end_reason: null,
         running: null,
-      },
+      }),
       deps: { deps: [] },
     },
+  };
+}
+
+// サイクルの状態に、側ごとの値（sides）と共有の費用の上限（shared_budget）を足す。分ける前の値は実行の側のものとして置く。
+function withSides(
+  c: Omit<CycleStatus, "shared_budget" | "sides">,
+): CycleStatus {
+  const idle = {
+    state: "idle",
+    last_started_at: null,
+    last_ended_at: null,
+    last_result: null,
+    last_end_reason: null,
+    running: null,
+  };
+  return {
+    ...c,
+    shared_budget: {
+      halted_by: null,
+      limit_usd: 300,
+      reserved_usd: 0,
+      spent_usd: 0,
+    },
+    sides: [
+      { ...idle, side: "plan" },
+      { ...c, side: "exec" },
+    ],
   };
 }
 

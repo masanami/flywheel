@@ -54,10 +54,12 @@ type IngestRequest struct {
 }
 
 // IngestAcceptedResponse は取り込みが成立したときの本文（作った課題は指定の順。ターミナルの `ingest <指定>...` の ingested と同じ要素）。
-// cycle は取り込みの後にサイクルを始めたか。
+// cycle は取り込みの後にサイクルを始めたか。list_failed_repos・unresolved_sources は、子を探せなかった場所（ターミナルと同じ）。
 type IngestAcceptedResponse struct {
-	Cycle    CycleStart     `json:"cycle"`
-	Ingested []IngestedItem `json:"ingested"`
+	Cycle             CycleStart     `json:"cycle"`
+	Ingested          []IngestedItem `json:"ingested"`
+	ListFailedRepos   []string       `json:"list_failed_repos"`
+	UnresolvedSources []string       `json:"unresolved_sources"`
 }
 
 // CycleStopResponse は `POST …/cycle/stop` の本文。running は走っているサイクルがあったか、requested は止める指示を出したか
@@ -66,6 +68,11 @@ type CycleStopResponse struct {
 	CycleID   *string `json:"cycle_id"`
 	Requested bool    `json:"requested"`
 	Running   bool    `json:"running"`
+}
+
+// CycleStopRequest は `POST …/cycle/stop` の任意の本文。side（plan・exec）が無ければ両側を止める。
+type CycleStopRequest struct {
+	Side *string `json:"side,omitempty"`
 }
 
 // CycleCost は、サイクルの画面の費用の内訳の 1 行（対象のサイクルの、終わった実行を種類で分けた額）。
@@ -80,14 +87,16 @@ type CycleCost struct {
 // CycleScreen は `GET …/cycle` の本文。CycleStatus の欄に、対象のサイクル（走っていればそのサイクル、走っていなければ最後のサイクル。
 // 個別の操作のために作られた周は除く）の costs を足した形。サイクルを一度も回していなければ `[]`。
 type CycleScreen struct {
-	Costs         []CycleCost   `json:"costs"`
-	LastEndReason *string       `json:"last_end_reason"`
-	LastEndedAt   *string       `json:"last_ended_at"`
-	LastResult    *string       `json:"last_result"`
-	LastStartedAt *string       `json:"last_started_at"`
-	Running       *CycleRunning `json:"running"`
-	Scope         *CycleScope   `json:"scope,omitempty"`
-	State         string        `json:"state"`
+	Costs         []CycleCost       `json:"costs"`
+	LastEndReason *string           `json:"last_end_reason"`
+	LastEndedAt   *string           `json:"last_ended_at"`
+	LastResult    *string           `json:"last_result"`
+	LastStartedAt *string           `json:"last_started_at"`
+	Running       *CycleRunning     `json:"running"`
+	Scope         *CycleScope       `json:"scope,omitempty"`
+	SharedBudget  CycleSharedBudget `json:"shared_budget"`
+	Sides         []CycleSideState  `json:"sides"`
+	State         string            `json:"state"`
 }
 
 // NewCycleScreen は CycleStatus に、サイクルの画面の費用の内訳を足して CycleScreen にする（nil は空の配列）。
@@ -97,7 +106,7 @@ func NewCycleScreen(s CycleStatus, costs []CycleCost) CycleScreen {
 	}
 	return CycleScreen{
 		Costs: costs, LastEndReason: s.LastEndReason, LastEndedAt: s.LastEndedAt, LastResult: s.LastResult, LastStartedAt: s.LastStartedAt,
-		Running: s.Running, Scope: s.Scope, State: s.State,
+		Running: s.Running, Scope: s.Scope, SharedBudget: s.SharedBudget, Sides: s.Sides, State: s.State,
 	}
 }
 

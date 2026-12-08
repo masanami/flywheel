@@ -48,9 +48,13 @@ type IngestedItem struct {
 	ExternalKey string `json:"external_key"`
 }
 
-// IngestedResponse は `ingest <指定>...` の成功の形。
+// IngestedResponse は `ingest <指定>...` の成功の形。list_failed_repos は開いている Issue の一覧を読めなかった
+// リポジトリ、unresolved_sources は self_assignees を解決できなかった取り込み元の ID で、どちらもそこにある子孫は
+// 子として記録していない（欠けているかもしれない）。全部を読めたときは空の配列。
 type IngestedResponse struct {
-	Ingested []IngestedItem `json:"ingested"`
+	Ingested          []IngestedItem `json:"ingested"`
+	ListFailedRepos   []string       `json:"list_failed_repos"`
+	UnresolvedSources []string       `json:"unresolved_sources"`
 }
 
 // FromIngestSelectedResult は core.IngestSelectedResult を IngestedResponse へ変換する。
@@ -59,7 +63,11 @@ func FromIngestSelectedResult(res *core.IngestSelectedResult) IngestedResponse {
 	for _, c := range res.Ingested {
 		items = append(items, IngestedItem{ChallengeID: c.ChallengeID, Children: c.Children, ExternalKey: c.ExternalKey})
 	}
-	return IngestedResponse{Ingested: items}
+	return IngestedResponse{
+		Ingested:          items,
+		ListFailedRepos:   append([]string{}, res.ListFailedRepos...),
+		UnresolvedSources: append([]string{}, res.UnresolvedSources...),
+	}
 }
 
 // FromIngestResult は core.IngestResult を IngestResponse へ変換する。
@@ -390,7 +398,9 @@ type Cycle struct {
 	ID        string  `json:"id"`
 	Result    string  `json:"result"`
 	// Rounds は通した回りの数。
-	Rounds    int     `json:"rounds"`
+	Rounds int `json:"rounds"`
+	// Side は周が受け持った側（plan・exec）。
+	Side      string  `json:"side,omitempty"`
 	SpentUSD  float64 `json:"spent_usd"`
 	StartedAt string  `json:"started_at"`
 	Trigger   string  `json:"trigger"`
@@ -406,7 +416,18 @@ type CycleResponse struct {
 	NotStartedReason   *string     `json:"not_started_reason"`
 	Phases             []any       `json:"phases"`
 	RateLimited        bool        `json:"rate_limited"`
-	Started            bool        `json:"started"`
+	// Sides は、側を指定せず切り離さない `cycle` だけが出す、側ごとの要素（この起動で回した側の周と段と、すでに走っていて始めなかった側）。
+	Sides   *[]CycleSideRun `json:"sides,omitempty"`
+	Started bool            `json:"started"`
+}
+
+// CycleSideRun は CycleResponse の側ごとの要素。
+type CycleSideRun struct {
+	// Cycle は、この起動で回した側では周（*Cycle）、すでに走っていて始めなかった側では CycleStart（reason が already_running・started が偽）。
+	Cycle any `json:"cycle"`
+	// Phases は、この起動で回した側だけが持つ段の並び。すでに走っていて始めなかった側では出さない。
+	Phases *[]any `json:"phases,omitempty"`
+	Side   string `json:"side"`
 }
 
 // FromCycleNotStarted は、周を始めなかった（サイクルを回すと進むものが無い）ときの CycleResponse。
@@ -440,6 +461,7 @@ func FromCycleRunResult(res *core.CycleRunResult) CycleResponse {
 			ID:        c.ID,
 			Result:    string(c.Result),
 			Rounds:    c.Rounds,
+			Side:      string(c.Side),
 			SpentUSD:  c.SpentUSD,
 			StartedAt: FormatTimestamp(c.StartedAt),
 			Trigger:   c.Trigger,
@@ -511,10 +533,17 @@ type BudgetResponse struct {
 	ReviewUSD   *float64 `json:"review_usd"`
 }
 
-// CycleStarted は `POST /api/v1/workspaces/{name}/cycle` の成功の形。
-// started が false のときは、サイクルを回すと進むものが無く、周を始めなかった。
+// CycleStarted は、側を指定しないサイクルの切り離した開始（`POST /api/v1/workspaces/{name}/cycle` と `cycle --detach`）の成功の形。
+// sides は進むものがある側と走っている側の要素。cycle は sides の実行の側の値（無ければ計画の側の値。どちらも無ければ no_work）。
 type CycleStarted struct {
-	Started bool `json:"started"`
+	Cycle CycleStart       `json:"cycle"`
+	Sides []CycleSideStart `json:"sides"`
+}
+
+// CycleSideStart は CycleStarted の側ごとの要素。
+type CycleSideStart struct {
+	Cycle CycleStart `json:"cycle"`
+	Side  string     `json:"side"`
 }
 
 // CycleStart は、操作（承認・回答など）が成立した後にサイクルを始めたかの結果（操作の出力のキー `cycle`）。
@@ -523,7 +552,9 @@ type CycleStart struct {
 	Reason string `json:"reason"`
 	// ReleaseOnly は、サイクルは始めずに承認した課題の承認済みの release だけを流そうとしたときだけ出す（承認の後・auto_cycle が偽のとき）。
 	ReleaseOnly *ReleaseOnlyStart `json:"release_only,omitempty"`
-	Started     bool              `json:"started"`
+	// Side は始めようとした側（plan・exec）。操作した課題がどちらの側にも居ないときは出さない。
+	Side    string `json:"side,omitempty"`
+	Started bool   `json:"started"`
 }
 
 // ReleaseOnlyStart は、承認の後に release だけを流す処理（`op exec --challenge`）を起動したかの結果。
@@ -626,43 +657,84 @@ func FromCycleScope(s *core.CycleScope) *CycleScope {
 
 // CycleStatus は `GET /api/v1/workspaces/{name}/cycle` と `flywheel cycle status --json` の形。
 // state は idle・running・stale。running は走っているサイクルの様子（走っていなければ null）、
-// last_end_reason は最後に終わったサイクルの終わった理由（無ければ null）。
+// last_end_reason は最後に終わったサイクルの終わった理由（無ければ null）。running は両側が走っていれば実行の側の値。
+// sides は計画の側・実行の側の順の 2 要素。
 type CycleStatus struct {
+	LastEndReason *string           `json:"last_end_reason"`
+	LastEndedAt   *string           `json:"last_ended_at"`
+	LastResult    *string           `json:"last_result"`
+	LastStartedAt *string           `json:"last_started_at"`
+	Running       *CycleRunning     `json:"running"`
+	Scope         *CycleScope       `json:"scope,omitempty"`
+	SharedBudget  CycleSharedBudget `json:"shared_budget"`
+	Sides         []CycleSideState  `json:"sides"`
+	State         string            `json:"state"`
+}
+
+// CycleSideState は CycleStatus の側 1 つの状況（side は plan・exec）。state はその側の排他だけで決まる。
+type CycleSideState struct {
 	LastEndReason *string       `json:"last_end_reason"`
 	LastEndedAt   *string       `json:"last_ended_at"`
 	LastResult    *string       `json:"last_result"`
 	LastStartedAt *string       `json:"last_started_at"`
 	Running       *CycleRunning `json:"running"`
-	Scope         *CycleScope   `json:"scope,omitempty"`
+	Side          string        `json:"side"`
 	State         string        `json:"state"`
+}
+
+// CycleSharedBudget は両側で共有する費用の上限の様子。limit_usd は宣言が読めなければ null、halted_by は
+// いま効いている止まりの印の理由（無ければ null）。
+type CycleSharedBudget struct {
+	HaltedBy    *string  `json:"halted_by"`
+	LimitUSD    *float64 `json:"limit_usd"`
+	ReservedUSD float64  `json:"reserved_usd"`
+	SpentUSD    float64  `json:"spent_usd"`
 }
 
 // FromCycleStatus は core.CycleStatus を CycleStatus へ変換する。
 func FromCycleStatus(s *core.CycleStatus) CycleStatus {
-	out := CycleStatus{Scope: FromCycleScope(s.Scope), State: string(s.State), LastStartedAt: ts(s.LastStartedAt), LastEndedAt: ts(s.LastEndedAt)}
-	if s.LastResult != nil {
-		r := string(*s.LastResult)
-		out.LastResult = &r
+	b := s.SharedBudget
+	out := CycleStatus{
+		Scope: FromCycleScope(s.Scope), State: string(s.State), Running: fromRunningCycle(s.Running), Sides: []CycleSideState{},
+		SharedBudget: CycleSharedBudget{HaltedBy: strOrNil(string(b.HaltedBy)), LimitUSD: b.LimitUSD, ReservedUSD: b.ReservedUSD, SpentUSD: b.SpentUSD},
 	}
-	if s.LastEndReason != nil {
-		r := string(*s.LastEndReason)
-		out.LastEndReason = &r
-	}
-	if r := s.Running; r != nil {
-		run := &CycleRunning{
-			ActiveRuns: r.ActiveRuns, BudgetUSD: r.BudgetUSD, MaxParallelRuns: r.MaxParallelRuns, Rounds: r.Rounds,
-			SpentUSD: r.SpentUSD, StartedAt: FormatTimestamp(r.StartedAt), StopRequested: r.StopRequested, Trigger: r.Trigger,
-			Watching: []CycleWatching{},
-		}
-		for _, w := range r.Watching {
-			run.Watching = append(run.Watching, CycleWatching{
-				ChallengeID: w.ChallengeID, RunStartedAt: FormatTimestamp(w.RunStartedAt), SpentUSD: w.SpentUSD,
-				State: string(w.State), TaskID: strOrNil(w.TaskID), Title: w.Title,
-			})
-		}
-		out.Running = run
+	out.LastStartedAt, out.LastEndedAt, out.LastResult, out.LastEndReason = fromCycleLastValues(s.CycleLastValues)
+	for _, side := range s.Sides {
+		v := CycleSideState{Side: string(side.Side), State: string(side.State), Running: fromRunningCycle(side.Running)}
+		v.LastStartedAt, v.LastEndedAt, v.LastResult, v.LastEndReason = fromCycleLastValues(side.CycleLastValues)
+		out.Sides = append(out.Sides, v)
 	}
 	return out
+}
+
+func fromCycleLastValues(v core.CycleLastValues) (startedAt, endedAt, result, endReason *string) {
+	if v.LastResult != nil {
+		r := string(*v.LastResult)
+		result = &r
+	}
+	if v.LastEndReason != nil {
+		r := string(*v.LastEndReason)
+		endReason = &r
+	}
+	return ts(v.LastStartedAt), ts(v.LastEndedAt), result, endReason
+}
+
+func fromRunningCycle(r *core.RunningCycle) *CycleRunning {
+	if r == nil {
+		return nil
+	}
+	run := &CycleRunning{
+		ActiveRuns: r.ActiveRuns, BudgetUSD: r.BudgetUSD, MaxParallelRuns: r.MaxParallelRuns, Rounds: r.Rounds,
+		SpentUSD: r.SpentUSD, StartedAt: FormatTimestamp(r.StartedAt), StopRequested: r.StopRequested, Trigger: r.Trigger,
+		Watching: []CycleWatching{},
+	}
+	for _, w := range r.Watching {
+		run.Watching = append(run.Watching, CycleWatching{
+			ChallengeID: w.ChallengeID, RunStartedAt: FormatTimestamp(w.RunStartedAt), SpentUSD: w.SpentUSD,
+			State: string(w.State), TaskID: strOrNil(w.TaskID), Title: w.Title,
+		})
+	}
+	return run
 }
 
 // CycleStop は `flywheel cycle stop --json` の形。requested は止める指示を書いたか（走っているサイクルが無ければ false）。

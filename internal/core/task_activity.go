@@ -204,13 +204,15 @@ func (s *Store) loadTaskActivitySources(ctx context.Context, tx *sql.Tx, cid int
 		return append([]any{string(TaskStatusInProgress), string(TaskStatusVerifying), cid, version}, extra...)
 	}
 	var lockHB *time.Time
-	lock, err := loadLockByName(ctx, tx, cycleLockName)
+	// タスクを進めるのは、側を分けない周と実行の側の周。新しい方の heartbeat を使う。
+	locks, err := loadCycleLocks(ctx, tx, cycleLockNamesBlocking(CycleSideExec))
 	if err != nil {
 		return nil, err
 	}
-	if lock != nil {
-		hb := lock.HeartbeatAt
-		lockHB = &hb
+	for _, lock := range locks {
+		if hb := lock.HeartbeatAt; lockHB == nil || hb.After(*lockHB) {
+			lockHB = &hb
+		}
 	}
 	owner := map[int64]int64{} // タスク → 課題
 	inputs := map[int64]*taskActivityInput{}

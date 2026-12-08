@@ -109,6 +109,10 @@ type Store struct {
 	// 概念（サイクルの排他ロックの heartbeat・stale の回収）のため、値は同じ
 	// 既定でも独立したフィールドとして持つ。
 	lockHeartbeatInterval time.Duration
+	// namedLockPoll は順番を決める排他（backup・base_sync）の空きを待つ間隔（0 なら defaultNamedLockPoll。テストが差し替える）。
+	namedLockPoll time.Duration
+	// backupInterruptedWait は中断された周が書き出しの順番を待つ長さ（0 なら backupTimeout。テストが差し替える）。
+	backupInterruptedWait time.Duration
 	lockStaleAfter        time.Duration
 
 	// roundWait はサイクルの回りの間の待ち（CycleRunInput.Wait が nil のときの既定）。nil なら実時間の待ち。

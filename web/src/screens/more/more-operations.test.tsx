@@ -30,6 +30,14 @@ import {
 const P = "/api/v1/workspaces/alpha";
 const AGENT_PATH = "/w/alpha";
 
+// POST …/cycle の応答。reason が無ければ、どちらの側にも進むものが無い形。
+function cycleStarted(reason?: string) {
+  if (!reason)
+    return { cycle: { reason: "no_work", started: false }, sides: [] };
+  const cycle = { reason, side: "plan", started: reason === "started" };
+  return { cycle, sides: [{ cycle, side: "plan" }] };
+}
+
 const ch = (id: string, status: string, title = `題名 ${id}`) => ({
   context: null,
   created_at: "2026-11-01T00:00:00Z",
@@ -118,7 +126,7 @@ function setup(s: Setup = {}) {
       last_started_at: null,
       state: s.cycle ?? "idle",
     },
-    [`POST ${P}/cycle`]: s.post ?? { started: true },
+    [`POST ${P}/cycle`]: s.post ?? cycleStarted("started"),
   };
   if (s.ingestPost !== undefined) bodies[`POST ${P}/ingest`] = s.ingestPost;
   const ing = s.ingestable ?? { error: null, items: [] };
@@ -380,14 +388,14 @@ describe("サイクルを回すと進むもの", () => {
     ).toBeInTheDocument();
   });
   it("AC-173 #805: 応答の started が真のとき、「サイクルを始めました。」が出る", async () => {
-    await openOther({ stages: { plan: 1 }, post: { started: true } });
+    await openOther({ stages: { plan: 1 }, post: cycleStarted("started") });
     await clickStart();
     expect(
       await screen.findByText("サイクルを始めました。"),
     ).toBeInTheDocument();
   });
   it("AC-174 #805: 応答の started が偽のとき、「進められるものが無かったので、始めませんでした。」が出る", async () => {
-    await openOther({ stages: { plan: 1 }, post: { started: false } });
+    await openOther({ stages: { plan: 1 }, post: cycleStarted() });
     await clickStart();
     expect(
       await screen.findByText(
@@ -395,13 +403,11 @@ describe("サイクルを回すと進むもの", () => {
       ),
     ).toBeInTheDocument();
   });
-  it("AC-175 #805: コード locked で失敗したとき、ほかのサイクルが走っていて始められなかった旨が出る", async () => {
-    const locked: FakeResponder = () =>
-      new Response(
-        JSON.stringify({ error: { code: "locked", message: "locked" } }),
-        { status: 409 },
-      );
-    await openOther({ stages: { plan: 1 }, post: locked });
+  it("AC-175 #805: 走っている側だけのとき（already_running）、ほかのサイクルが走っていて始められなかった旨が出る", async () => {
+    await openOther({
+      stages: { plan: 1 },
+      post: cycleStarted("already_running"),
+    });
     await clickStart();
     expect(
       await screen.findByText(/ほかのサイクルが走っている/),
@@ -522,6 +528,8 @@ describe("画面: 取り込み（#1184）", () => {
       ingestPost: {
         cycle: { reason: "started", started: true },
         ingested: [],
+        list_failed_repos: [],
+        unresolved_sources: [],
       },
     });
     await screen.findByTestId("ingestable-list");
@@ -541,6 +549,8 @@ describe("画面: 取り込み（#1184）", () => {
         ingested: [
           { challenge_id: "C-77", children: 0, external_key: "o/r#2" },
         ],
+        list_failed_repos: [],
+        unresolved_sources: [],
       },
     });
     await screen.findByTestId("ingestable-list");
@@ -556,6 +566,44 @@ describe("画面: 取り込み（#1184）", () => {
     // 取り込んだ直後の読み直しは保持を使ってよい（取り込み済みかはサーバが毎回判定し直す。#1471）。
     expect(ingestCalls(requests)[1]?.url).not.toContain("refresh=true");
   });
+  it("#799: 子を探せなかったリポジトリ・取り込み元があると、成立した後に、そこにある子が欠けうることを出す", async () => {
+    await openOther({
+      ingestable: rows,
+      ingestPost: {
+        cycle: { reason: "started", started: true },
+        ingested: [
+          { challenge_id: "C-77", children: 0, external_key: "o/r#2" },
+        ],
+        list_failed_repos: ["o/x"],
+        unresolved_sources: ["s2"],
+      },
+    });
+    await screen.findByTestId("ingestable-list");
+    fireEvent.click(checkOf("取り込み元 2"));
+    fireEvent.click(ingestBtn());
+    const done = await screen.findByTestId("ingest-done");
+    const note = within(done).getByTestId("ingest-children-unchecked");
+    expect(note.textContent).toContain("o/x");
+    expect(note.textContent).toContain("s2");
+  });
+  it("#799: 全部を読めたときは、子が欠けうることを出さない", async () => {
+    await openOther({
+      ingestable: rows,
+      ingestPost: {
+        cycle: { reason: "started", started: true },
+        ingested: [
+          { challenge_id: "C-77", children: 0, external_key: "o/r#2" },
+        ],
+        list_failed_repos: [],
+        unresolved_sources: [],
+      },
+    });
+    await screen.findByTestId("ingestable-list");
+    fireEvent.click(checkOf("取り込み元 2"));
+    fireEvent.click(ingestBtn());
+    const done = await screen.findByTestId("ingest-done");
+    expect(within(done).queryByTestId("ingest-children-unchecked")).toBeNull();
+  });
   it("#1184: 成立後のリンクの題名が引けないとき、課題の ID を単独で出さない", async () => {
     await openOther({
       ingestable: rows,
@@ -564,6 +612,8 @@ describe("画面: 取り込み（#1184）", () => {
         ingested: [
           { challenge_id: "C-77", children: 0, external_key: "o/r#unknown" },
         ],
+        list_failed_repos: [],
+        unresolved_sources: [],
       },
     });
     await screen.findByTestId("ingestable-list");
@@ -615,6 +665,8 @@ describe("画面: 取り込み（#1184）", () => {
         JSON.stringify({
           cycle: { reason: "started", started: true },
           ingested: [],
+          list_failed_repos: [],
+          unresolved_sources: [],
         }),
       );
     }) as unknown as FakeResponder;

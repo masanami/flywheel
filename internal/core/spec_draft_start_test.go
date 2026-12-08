@@ -234,7 +234,7 @@ func TestRunCycle_StartsTheSpecDraftInTheCycleThatDecidedIt(t *testing.T) {
 	in := f.input(&cycleFakeInvoker{handle: func(cycleCall) JudgmentLaunchOutput { return succeeded(needsSpecOutput("flow-wt", nil)) }})
 	// 下書きづくりの実行が開いている間、サイクルは回りを続けるので、開始のコマンドの中で停止を指示して、この回りで終える。
 	in.Contract = &sdsClient{fakeContractClient: client, onStart: func(ContractLaunchInput) {
-		if _, err := f.s.RequestCycleStop(context.Background()); err != nil {
+		if _, err := f.s.RequestCycleStop(context.Background(), CycleSideNone); err != nil {
 			t.Error(err)
 		}
 	}}

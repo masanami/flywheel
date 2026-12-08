@@ -23,16 +23,47 @@ type CycleStatus struct {
 	Scope *CycleScope
 	// LockHeld はサイクルの排他ロックの行があること（heartbeat の新旧によらない）。
 	LockHeld bool
-	// LastStartedAt は個別の操作の周を除いた周のうち ID が最大のものの開始時刻。
-	// LastEndedAt・LastResult は個別の操作の周を除いた終了した周のうち ID が最大のものの値。
+	// CycleLastValues は側を問わない値（側を持たない周を含む）。
+	CycleLastValues
+	// Running は走っているサイクル（State が running のとき）の様子。両側が走っていれば実行の側。走っていなければ nil。
+	Running *RunningCycle
+	// Sides は計画の側・実行の側の順の 2 要素。
+	Sides        []CycleSideStatus
+	SharedBudget CycleSharedBudget
+}
+
+// CycleLastValues は最後の周の値。個別の操作の周は数えない。
+type CycleLastValues struct {
+	// LastStartedAt は周のうち ID が最大のものの開始時刻。LastEndedAt・LastResult は終了した周のうち ID が最大のものの値。
 	// 該当が無ければ nil。
 	LastStartedAt *time.Time
 	LastEndedAt   *time.Time
 	LastResult    *CycleResult
 	// LastEndReason は LastEndedAt の周の終わった理由（過去の行・理由の無い周は nil）。
 	LastEndReason *CycleEndReason
-	// Running は走っているサイクル（State が running のとき、排他を持つ周）の様子。走っていなければ nil。
+	// LastSpentUSD は LastEndedAt の周の使った額（終わった周が無ければ 0）。
+	LastSpentUSD float64
+}
+
+// CycleSideStatus は側 1 つの状況。State はその側の排他だけで決め、CycleLastValues はその側の周だけから読む
+// （側を持たない周はどちらの側にも入れない）。
+type CycleSideStatus struct {
+	Side  CycleSide
+	State CycleState
+	// Running はその側の排他を持つ周の様子。走っていなければ nil。
 	Running *RunningCycle
+	CycleLastValues
+}
+
+// CycleSharedBudget は両側で共有する費用の上限の様子。
+type CycleSharedBudget struct {
+	// LimitUSD は宣言の cycle_budget_usd（宣言が不備で読めなければ nil）。
+	LimitUSD *float64
+	// SpentUSD・ReservedUSD は開いている両側の周の、使った額・予約額の合計。
+	SpentUSD    float64
+	ReservedUSD float64
+	// HaltedBy はいま効いている止まりの印の理由（無ければ空）。
+	HaltedBy CycleEndReason
 }
 
 // WatchState はサイクルが見ている実行の様子（表示の区分。core が決める）。
@@ -84,9 +115,8 @@ const notIndividualOpFilter = `trigger NOT IN ('run', 'classify --auto', 'plan -
 // 無いまま止まった周（保持者でなく、終わっていない run が無く、動いているプロセスが無いもの。findOrphanCycleIDs）を
 // 中断で閉じることだけで、閉じる対象が無ければ書き込みを取らない。
 //
-// state はロックだけで決める。heartbeat_at が閾値（300 秒。BeginCycle の回収と同じ値）以内なら
-// running、より古ければ stale（保持者のプロセスの生死は見ない）、ロックが無ければ idle
-// （終了していない周の有無は数えない）。
+// state は周の排他だけで決める（cycleStateOf。トップは allCycleLockNames の全部、側はその側の排他だけ）。
+// トップの Running は、生きている排他のうち allCycleLockNames の順で最初のものの周。
 func (s *Store) ReadCycleStatus(ctx context.Context) (*CycleStatus, error) {
 	now := s.currentTime()
 	threshold := s.lockStaleThreshold()
@@ -109,66 +139,111 @@ func (s *Store) ReadCycleStatus(ctx context.Context) (*CycleStatus, error) {
 			return nil, classifyReadWriteErr(err)
 		}
 	}
+	// 宣言は、走っているとき（同時に走らせる数の上限）にだけ必須にする（宣言が不備でも、state・last_* は読める）。
+	decl, declErr := LoadAgentDeclaration(s.workspace)
+	if declErr == nil {
+		limit := decl.CycleBudgetUSD
+		out.SharedBudget.LimitUSD = &limit
+	}
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		scope, err := readCycleScopeTx(ctx, tx)
 		if err != nil {
 			return err
 		}
 		out.Scope = &scope.CycleScope
-		lock, err := loadLockByName(ctx, tx, cycleLockName)
+
+		running := func(names []string) (CycleState, *RunningCycle, error) {
+			locks, err := loadCycleLocks(ctx, tx, names)
+			if err != nil {
+				return "", nil, err
+			}
+			state, live := cycleStateOf(locks, now, threshold)
+			if state != CycleStateRunning {
+				return state, nil, nil
+			}
+			if declErr != nil {
+				return "", nil, declErr
+			}
+			r, err := readRunningCycle(ctx, tx, live[0].Holder, decl.MaxParallelRuns)
+			return state, r, err
+		}
+		locks, err := loadCycleLocks(ctx, tx, allCycleLockNames)
 		if err != nil {
 			return err
 		}
-		switch {
-		case lock != nil:
-			out.LockHeld = true
-			if now.Sub(lock.HeartbeatAt) <= threshold {
-				out.State = CycleStateRunning
-			} else {
-				out.State = CycleStateStale
-			}
-		default:
-			out.State = CycleStateIdle
+		out.LockHeld = len(locks) > 0
+		if out.State, out.Running, err = running(allCycleLockNames); err != nil {
+			return err
+		}
+		if out.CycleLastValues, err = readLastCycleValues(ctx, tx, CycleSideNone); err != nil {
+			return err
 		}
 
-		// ID は整数の主キー（表示は "Y-<n>"）なので、最大は整数で比べる。
-		latest, err := scanOptionalCycle(tx.QueryRowContext(ctx, cycleSelectColumns+` WHERE `+notIndividualOpFilter+` ORDER BY id DESC LIMIT 1`))
-		if err != nil {
-			return err
-		}
-		if latest != nil {
-			t := latest.StartedAt
-			out.LastStartedAt = &t
-		}
-		ended, err := scanOptionalCycle(tx.QueryRowContext(ctx, cycleSelectColumns+` WHERE ended_at IS NOT NULL AND `+notIndividualOpFilter+` ORDER BY id DESC LIMIT 1`))
-		if err != nil {
-			return err
-		}
-		if ended != nil {
-			e := *ended.EndedAt
-			r := ended.Result
-			out.LastEndedAt, out.LastResult = &e, &r
-			if ended.EndReason != "" {
-				er := CycleEndReason(ended.EndReason)
-				out.LastEndReason = &er
-			}
-		}
-		if out.State == CycleStateRunning {
-			// 同時に走らせる数の上限は宣言の値（宣言が無ければ既定）。走っているときだけ読む
-			// （宣言が不備でも、state・last_* は読める）。
-			decl, derr := LoadAgentDeclaration(s.workspace)
-			if derr != nil {
-				return derr
-			}
-			out.Running, err = readRunningCycle(ctx, tx, lock.Holder, decl.MaxParallelRuns)
-			if err != nil {
+		out.Sides = nil
+		for _, side := range []CycleSide{CycleSidePlan, CycleSideExec} {
+			st := CycleSideStatus{Side: side}
+			if st.State, st.Running, err = running([]string{cycleLockNameFor(side)}); err != nil {
 				return err
 			}
+			if st.CycleLastValues, err = readLastCycleValues(ctx, tx, side); err != nil {
+				return err
+			}
+			out.Sides = append(out.Sides, st)
 		}
-		return nil
+
+		spent, reserved, err := sharedUsageTx(ctx, tx)
+		if err != nil {
+			return err
+		}
+		out.SharedBudget.SpentUSD, out.SharedBudget.ReservedUSD = microsToUSD(spent), microsToUSD(reserved)
+		out.SharedBudget.HaltedBy, err = sharedHaltTx(ctx, tx)
+		return err
 	})
 	if err != nil {
 		return nil, classifyReadWriteErr(err)
+	}
+	return out, nil
+}
+
+// cycleStateOf は排他の行から状態と生きている排他を返す。どれかの heartbeat_at が閾値（300 秒。BeginCycle の回収と同じ値）以内なら
+// running、どれもそれより古ければ stale（保持者のプロセスの生死は見ない）、行が無ければ idle（終了していない周の有無は数えない）。
+func cycleStateOf(locks []*lockRow, now time.Time, threshold time.Duration) (CycleState, []*lockRow) {
+	live := liveLocks(locks, now, threshold)
+	switch {
+	case len(live) > 0:
+		return CycleStateRunning, live
+	case len(locks) > 0:
+		return CycleStateStale, nil
+	}
+	return CycleStateIdle, nil
+}
+
+// readLastCycleValues は側 side の最後の周の値を読む（CycleSideNone は側を問わない）。
+func readLastCycleValues(ctx context.Context, tx *sql.Tx, side CycleSide) (CycleLastValues, error) {
+	var out CycleLastValues
+	cond, args := notIndividualOpFilter, []any{}
+	if side != CycleSideNone {
+		cond, args = cond+` AND side = ?`, append(args, string(side))
+	}
+	// ID は整数の主キー（表示は "Y-<n>"）なので、最大は整数で比べる。
+	latest, err := scanOptionalCycle(tx.QueryRowContext(ctx, cycleSelectColumns+` WHERE `+cond+` ORDER BY id DESC LIMIT 1`, args...))
+	if err != nil {
+		return out, err
+	}
+	if latest != nil {
+		t := latest.StartedAt
+		out.LastStartedAt = &t
+	}
+	ended, err := scanOptionalCycle(tx.QueryRowContext(ctx, cycleSelectColumns+` WHERE ended_at IS NOT NULL AND `+cond+` ORDER BY id DESC LIMIT 1`, args...))
+	if err != nil || ended == nil {
+		return out, err
+	}
+	e := *ended.EndedAt
+	r := ended.Result
+	out.LastEndedAt, out.LastResult, out.LastSpentUSD = &e, &r, microsToUSD(ended.SpentUSD)
+	if ended.EndReason != "" {
+		er := CycleEndReason(ended.EndReason)
+		out.LastEndReason = &er
 	}
 	return out, nil
 }
@@ -289,32 +364,48 @@ type CycleStopResult struct {
 	// Requested は走っているサイクルの記録へ止める指示（stop_requested_at）を書いたこと。
 	// 走っているサイクルが無い（排他が無い・heartbeat が回収の時間を過ぎている）ときは false で、何も書かない。
 	Requested bool
-	// CycleID は止める指示を書いたサイクル（Requested が true のとき）。
+	// CycleID は止める指示を書いたサイクル（Requested が true のとき）。複数なら CycleIDs の先頭。
 	CycleID string
+	// CycleIDs は止める指示を書いたサイクルの全部。
+	CycleIDs []string
 }
 
-// RequestCycleStop は、排他を持っているサイクル（heartbeat が回収の時間以内）の記録の stop_requested_at に時刻を書く。
-// 走っているサイクルが無ければ何も書かずに Requested=false を返す（エラーにしない）。すでに止める指示があれば時刻を
-// 書き換えない。委譲先の実行は取り消さない。
-func (s *Store) RequestCycleStop(ctx context.Context) (*CycleStopResult, error) {
+// RequestCycleStop は、周の排他を持っているサイクル（heartbeat が回収の時間以内）の記録の stop_requested_at に時刻を書く。
+// side を指定すればその側の排他の持ち主の周（flywheel run の周を含む）だけに、CycleSideNone なら走っている全部（allCycleLockNames の順）に
+// 書く。知らない側は ErrValidation。走っているサイクルが無ければ何も書かずに Requested=false を返す（エラーにしない）。
+// すでに止める指示があれば時刻を書き換えない。委譲先の実行は取り消さない。
+func (s *Store) RequestCycleStop(ctx context.Context, side CycleSide) (*CycleStopResult, error) {
+	if !side.validOrNone() {
+		return nil, ErrValidation
+	}
+	names := allCycleLockNames
+	if side != CycleSideNone {
+		names = []string{cycleLockNameFor(side)}
+	}
 	now := s.currentTime()
 	threshold := s.lockStaleThreshold()
 	out := &CycleStopResult{}
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		lock, err := loadLockByName(ctx, tx, cycleLockName)
-		if err != nil || lock == nil || now.Sub(lock.HeartbeatAt) > threshold {
-			return err
-		}
-		id, ok := parseCycleID(lock.Holder)
-		if !ok {
-			return nil
-		}
-		res, err := tx.ExecContext(ctx, `UPDATE cycle SET stop_requested_at = COALESCE(stop_requested_at, ?) WHERE id = ? AND ended_at IS NULL`, formatTimestamp(now), id)
+		*out = CycleStopResult{}
+		locks, err := loadCycleLocks(ctx, tx, names)
 		if err != nil {
 			return err
 		}
-		if n, _ := res.RowsAffected(); n > 0 {
-			out.Requested, out.CycleID = true, formatCycleID(id)
+		for _, lock := range liveLocks(locks, now, threshold) {
+			id, ok := parseCycleID(lock.Holder)
+			if !ok {
+				continue
+			}
+			res, err := tx.ExecContext(ctx, `UPDATE cycle SET stop_requested_at = COALESCE(stop_requested_at, ?) WHERE id = ? AND ended_at IS NULL`, formatTimestamp(now), id)
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n > 0 {
+				out.CycleIDs = append(out.CycleIDs, formatCycleID(id))
+			}
+		}
+		if len(out.CycleIDs) > 0 {
+			out.Requested, out.CycleID = true, out.CycleIDs[0]
 		}
 		return nil
 	})

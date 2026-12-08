@@ -637,7 +637,7 @@ func TestIngestSelected_AC131_AClosedIssueCannotBeSelected(t *testing.T) {
 
 // 宣言にあるほかのリポジトリの一覧を読めなかったとき、<owner>/<repo>#<番号> の指定は、その Issue のリポジトリを
 // 読めれば受ける（読めたリポジトリの取り込みは続ける）。読めなかったリポジトリにある子は、取り込めるものに入らないので、
-// 子として記録されない（いまの決まり。読めなかったときに止めるかは、仕様が決めていない）。
+// 子として記録されないが、取り込みは止めず、読めなかったリポジトリを取り込みの結果に出す（#799）。
 func TestIngestSelected_UnreadableOtherRepoDoesNotBlockAnExplicitSelection(t *testing.T) { // #770 の仕上げ
 	t.Parallel()
 	f := newChildFix(t)
@@ -648,6 +648,13 @@ func TestIngestSelected_UnreadableOtherRepoDoesNotBlockAnExplicitSelection(t *te
 	if len(res.Ingested) != 1 || res.Ingested[0].Children != 0 {
 		t.Fatalf("Ingested = %+v, want 1 challenge with 0 children (the child's repo could not be read)", res.Ingested)
 	}
+	// 子が欠けうることは、取り込みの結果から分かる（#799）。
+	if got := strings.Join(res.ListFailedRepos, ","); got != "o/x" {
+		t.Fatalf("ListFailedRepos = %v, want [o/x]", res.ListFailedRepos)
+	}
+	if len(res.UnresolvedSources) != 0 {
+		t.Fatalf("UnresolvedSources = %v, want none", res.UnresolvedSources)
+	}
 	// 読めなかったリポジトリの子は、読めるようになると、取り込めるものに（親の課題つきで）現れる。
 	f.up.errs = nil
 	scan, err := f.s.ScanIngestable(context.Background(), f.sources, f.up)
@@ -656,6 +663,36 @@ func TestIngestSelected_UnreadableOtherRepoDoesNotBlockAnExplicitSelection(t *te
 	}
 	if len(scan.Candidates) != 1 || scan.Candidates[0].Issue.ExternalKey != "o/x#5" {
 		t.Fatalf("ingestable = %+v, want o/x#5 only", scan.Candidates)
+	}
+}
+
+// #799: 方針（self_assignees）を判定できなかった取り込み元にある子も記録されないので、そのことも取り込みの結果から分かる。
+func TestIngestSelected_UnresolvedOtherSourceIsReportedInTheResult(t *testing.T) {
+	t.Parallel()
+	f := newChildFix(t)
+	f.sources[1].SelfAssignees = nil // s2 は gh のログインで解決する
+	f.up.loginErr = errors.New("login failed")
+	f.put("o/r#1", "")
+	f.put("o/x#5", "o/r#1")
+	res := f.mustSel("o/r#1")
+	if len(res.Ingested) != 1 || res.Ingested[0].Children != 0 {
+		t.Fatalf("Ingested = %+v, want 1 challenge with 0 children", res.Ingested)
+	}
+	if got := strings.Join(res.UnresolvedSources, ","); got != "s2" {
+		t.Fatalf("UnresolvedSources = %v, want [s2]", res.UnresolvedSources)
+	}
+	if len(res.ListFailedRepos) != 0 {
+		t.Fatalf("ListFailedRepos = %v, want none", res.ListFailedRepos)
+	}
+}
+
+// #799: 全部を読めたときは、欠けうる場所を出さない（空の一覧）。
+func TestIngestSelected_NothingUnreadReportsEmptyLists(t *testing.T) {
+	t.Parallel()
+	f := newChildFix(t)
+	res := f.twoChildren()
+	if res.ListFailedRepos == nil || len(res.ListFailedRepos) != 0 || res.UnresolvedSources == nil || len(res.UnresolvedSources) != 0 {
+		t.Fatalf("ListFailedRepos = %#v, UnresolvedSources = %#v, want empty non-nil lists", res.ListFailedRepos, res.UnresolvedSources)
 	}
 }
 

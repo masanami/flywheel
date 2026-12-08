@@ -466,7 +466,7 @@ func (s *Store) prepareJ2Expand(ctx context.Context, ch Challenge, in J2AutoInpu
 	sections = append(sections, JudgmentDataSection{Label: labelExpandBudget, Content: fmt.Sprintf(
 		"上限: %s USD\n上限までの残り（上限 − 見込み）: %s USD\n見込み: %s USD",
 		formatUSDAmount(microsToUSD(limit)), formatUSDAmount(microsToUSD(limit-estimate)), formatUSDAmount(microsToUSD(estimate)))})
-	sections = append(sections, JudgmentDataSection{Label: "対象リポジトリと操作の宣言", Content: formatJ2DeclarationSection(in.ConnDecl, hasSrc, in.AgentDecl, s.j2FlowHints(ctx, in))})
+	sections = append(sections, JudgmentDataSection{Label: "対象リポジトリと操作の宣言", Content: formatJ2DeclarationSection(s.workspace, in.ConnDecl, hasSrc, in.AgentDecl, s.j2FlowHints(ctx, in))})
 	return sections, true, nil
 }
 
@@ -638,7 +638,7 @@ func (s *Store) expandAutoJ2(ctx context.Context, in J2AutoInput) (*J2AutoResult
 		}
 		item, ns, err := s.runJ2ExpandOnce(ctx, in, jc, *ch, tg)
 		if err != nil {
-			if errors.Is(err, ErrRunInProgress) {
+			if errors.Is(err, ErrRunInProgress) || errors.Is(err, ErrConflict) {
 				continue
 			}
 			return nil, err
@@ -661,8 +661,8 @@ func (s *Store) runJ2ExpandOnce(ctx context.Context, in J2AutoInput, jc *Judgmen
 	}
 	maxBudget := in.AgentDecl.JudgmentBudgetFor(JudgmentJ2)
 	if err := s.checkCycleBudget(ctx, in.CycleID, maxBudget); err != nil {
-		if errors.Is(err, ErrBudgetExceeded) {
-			return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedCycleBudget}, nil
+		if reason, ok := cycleRefusal(err); ok {
+			return nil, &NotStarted{ChallengeID: ch.ID, Reason: reason}, nil
 		}
 		return nil, nil, err
 	}

@@ -9,6 +9,8 @@ package core
 // 排他ロックの取得と解放・heartbeat・枠超過の段をまたぐ伝播だけを持つ。
 // 段は 実行（release）→ 片付け（settle）→ 取り込み → 分類（J1）→ 計画（J2）→ 委譲（run）→ 検証（verify・J5）→ 学習（learn・J6）→ 改修提案（improve・J8）→ backup の順で、
 // 委譲と検証の段は接続ツールの宣言（connectors.json）があるときだけ実行する。
+// 周が側（CycleRunInput.Side）を持つときは、その側の段だけを通す（advancePhaseOrderFor）。計画の側は、仕様の下書きの開始と
+// 状態の確認を計画の段で行う。実行の側は、計画の後にタスクを足すことを委譲の段で行う。
 
 import (
 	"context"
@@ -60,6 +62,9 @@ type CycleIngestInput struct {
 
 // CycleRunInput は Store.RunCycle の入力。
 type CycleRunInput struct {
+	// Side は周が受け持つ側。plan は取り込み・分類・計画（仕様の下書きを含む）、exec は反映・片付け・委譲・完了の検証と
+	// 終わりの段（学び・改修の提案）を通し、側ごとの排他を取る。空なら側を分けず、全部の段を通す。
+	Side CycleSide
 	// Trigger は周の記録に残す起動の契機（自己申告。`cron`・`manual` 等。空は
 	// ErrValidation。既定の `manual` への読み替えは呼び出し元〈CLI〉が行う）。
 	Trigger string
@@ -200,8 +205,9 @@ const cycleStalledRounds = 3
 // 周の中の run の失敗（errored 等）は結果の items に示し、エラーにしない（§一括の操作
 // 「周の中の run が失敗しても、cycle は終了コード 0 で終わり」）。返すエラーは、排他が
 // 取れない（ErrLocked）・宣言や入力の不備・ストアの失敗など、周を続けられないものだけ。
+// 段の途中の失敗では、周を閉じられていれば、結果とエラーの両方を返す。
 func (s *Store) RunCycle(ctx context.Context, in CycleRunInput) (*CycleRunResult, error) {
-	if in.Trigger == "" || in.AgentDecl == nil || in.Invoker == nil || in.WorkspaceGit == nil {
+	if in.Trigger == "" || in.AgentDecl == nil || in.Invoker == nil || in.WorkspaceGit == nil || !in.Side.validOrNone() {
 		return nil, ErrValidation
 	}
 	if in.ConnDecl != nil && (in.Upstream == nil || in.Delegate == nil || in.Git == nil || in.Reconcile == nil || in.Checks == nil || in.Diffs == nil || in.HeadGit == nil) {
@@ -223,10 +229,13 @@ func (s *Store) RunCycle(ctx context.Context, in CycleRunInput) (*CycleRunResult
 		Trigger:   in.Trigger,
 		BudgetUSD: in.AgentDecl.CycleBudgetUSD,
 		Exclusive: true,
+		Side:      in.Side,
 	})
 	if err != nil {
 		return nil, err
 	}
+	// 以後の段・数え・状態の確認は、context の側を読む。
+	ctx = withCycleSide(ctx, in.Side)
 	stopHeartbeat := s.KeepCycleLock(ctx, cyc.ID)
 	if in.OnBegin != nil {
 		in.OnBegin(cyc.ID)
@@ -234,7 +243,7 @@ func (s *Store) RunCycle(ctx context.Context, in CycleRunInput) (*CycleRunResult
 
 	// 判断点が古い手元を読まないよう、段を始める前に手元を進める。失敗は周を止めず、作業ログにも残せなければ捨てる。
 	if in.BaseSync != nil && in.ConnDecl != nil {
-		items := s.SyncBaseClones(ctx, in.ConnDecl, in.Git, in.BaseSync)
+		items := s.syncBaseClonesInTurn(ctx, in, cyc.ID)
 		_ = s.recordBaseSync(context.WithoutCancel(ctx), cyc.ID, items)
 	}
 
@@ -252,7 +261,7 @@ func (s *Store) RunCycle(ctx context.Context, in CycleRunInput) (*CycleRunResult
 	// （開始した周と排他を残さない）。backup も同じで、ほかの段の成否にかかわらず周を閉じる前に実行する。
 	// ctx が取り消されていても実行する【仮定】。backup の failed は周の成否・終了コードを変えない。
 	endCtx := context.WithoutCancel(ctx)
-	backup := s.BackupWorkspace(endCtx, in.WorkspaceGit, in.AgentDecl, cyc.ID)
+	backup := s.backupWorkspaceInTurn(ctx, in.WorkspaceGit, in.AgentDecl, cyc.ID)
 	// 作業ログの記録だけが失敗しても周は止めない（phases を失わない）。detail に残して警告にする。
 	if recordErr := s.recordBackup(endCtx, cyc.ID, backup); recordErr != nil {
 		note := "backup was not recorded in the activity log: " + recordErr.Error()
@@ -271,21 +280,24 @@ func (s *Store) RunCycle(ctx context.Context, in CycleRunInput) (*CycleRunResult
 		}
 	}
 	// この周で足したタスク（周の開始以後に足したもの）は、周を閉じる前に読む。読めなくても周の結果は失わず、空の一覧にする。
+	// タスクを足すのは実行の側なので、計画の側の周は、並んで走った実行の側が足した分を自分の分にしない。
 	added := []AddedTask{}
-	if rerr := s.db.Read(endCtx, func(tx *sql.Tx) error {
-		var aerr error
-		added, aerr = listAddedTasks(endCtx, tx, 0, formatTimestamp(cyc.StartedAt))
-		return aerr
-	}); rerr != nil {
-		added = []AddedTask{}
+	if in.Side != CycleSidePlan {
+		if rerr := s.db.Read(endCtx, func(tx *sql.Tx) error {
+			var aerr error
+			added, aerr = listAddedTasks(endCtx, tx, 0, formatTimestamp(cyc.StartedAt))
+			return aerr
+		}); rerr != nil {
+			added = []AddedTask{}
+		}
 	}
 	ended, endErr := s.EndCycleWithReason(endCtx, cyc.ID, endResult, endReason)
-	if err := errors.Join(runErr, endErr); err != nil {
+	if endErr != nil {
 		if runErr != nil {
 			// PartialReleaseError など runErr の型を保つ。
 			return nil, runErr
 		}
-		return nil, err
+		return nil, endErr
 	}
 
 	defaults := []string{}
@@ -299,6 +311,10 @@ func (s *Store) RunCycle(ctx context.Context, in CycleRunInput) (*CycleRunResult
 		RateLimited:        jc.RateLimited(),
 	}
 	res.AddedTasks = added
+	if runErr != nil {
+		// 段の途中で失敗した周も、閉じた周の記録と通した段は返す（両側を回す呼び出し元が、失敗した側も出力に載せる）。
+		return res, runErr
+	}
 	// 終わりの段を通し、排他を放した後に、いま始められるものを数え直す（settled のときだけ）。
 	if in.Continue != nil && endReason == CycleEndSettled && in.AgentDecl.AutoCycle {
 		// そのサイクルで見送った保留は数えない（見送りだけで次のサイクルを始めない）。
@@ -312,6 +328,45 @@ func (s *Store) RunCycle(ctx context.Context, in CycleRunInput) (*CycleRunResult
 		}
 	}
 	return res, nil
+}
+
+// syncBaseClonesInTurn は、排他 base_sync を持つ間だけ手元のクローンを同期する（両側の同期を重ねない。飛ばさず待つ）。
+// 排他を取れなかったときは、同期せず failed の 1 件にする（周は止めない）。
+func (s *Store) syncBaseClonesInTurn(ctx context.Context, in CycleRunInput, cycleID string) []BaseSyncItem {
+	release, err := s.acquireNamedLock(ctx, baseSyncLockName, cycleID)
+	if err != nil {
+		return []BaseSyncItem{{Outcome: BaseSyncFailed, Detail: "lock " + baseSyncLockName + ": " + err.Error()}}
+	}
+	defer release()
+	return s.SyncBaseClones(ctx, in.ConnDecl, in.Git, in.BaseSync)
+}
+
+// backupWorkspaceInTurn は、排他 backup を持つ間だけ書き出しを通す（両側の書き出しとコミットを重ねない。飛ばさず待つ）。
+// ctx はサイクルの ctx。書き出しは ctx が取り消されていても通すが、順番の待ちは、取り消されてから backupInterruptedWait
+// （既定は書き出しの期限 backupTimeout。保持者の書き出しが終わるのに足りる長さ）で打ち切って failed にする
+// （回収できない保持者がいても、中断で周を閉じられるようにする）。取り消されていなければ上限なく待つ。
+func (s *Store) backupWorkspaceInTurn(ctx context.Context, git WorkspaceGit, agent *AgentDeclaration, cycleID string) BackupResult {
+	grace := s.backupInterruptedWait
+	if grace <= 0 {
+		grace = backupTimeout
+	}
+	run := context.WithoutCancel(ctx)
+	waitCtx, cancel := context.WithCancel(run)
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() {
+		select {
+		case <-time.After(grace):
+			cancel()
+		case <-waitCtx.Done():
+		}
+	})
+	defer stop()
+	release, err := s.acquireNamedLock(waitCtx, backupLockName, cycleID)
+	if err != nil {
+		return backupFailed("lock " + backupLockName + ": " + err.Error())
+	}
+	defer release()
+	return s.BackupWorkspace(run, git, agent, cycleID)
 }
 
 // runCyclePhases は回りを、進められるものが無くなるまで繰り返し（進める段 = 反映・片付け・取り込み・分類・計画・委譲・完了の検証）、
@@ -341,7 +396,8 @@ func (s *Store) runCyclePhases(ctx context.Context, in CycleRunInput, cycleID st
 
 	// 終わりの段は、settled・budget・stalled だけが通す。rate_limited（同じ利用上限に当たるため判断点を呼ばない）と
 	// stopped は書き出しだけを通す。
-	if reason == CycleEndRateLimited || reason == CycleEndStopped {
+	// 学びと改修の提案は、実行の側（と側を分けない周）だけが通す。
+	if reason == CycleEndRateLimited || reason == CycleEndStopped || in.Side == CycleSidePlan {
 		return phases, reason, nil
 	}
 
@@ -362,7 +418,8 @@ func (s *Store) runCyclePhases(ctx context.Context, in CycleRunInput, cycleID st
 	// 達したときだけ呼び、J8 の連続失敗が上限に達していれば呼ばない）。
 	if cycleScopeRestricted(ctx) {
 		phases = append(phases, CyclePhaseResult{Phase: CyclePhaseImprove, Skipped: true})
-		return phases, reason, nil
+		reason, err = s.haltedEndReason(ctx, cycleID, reason)
+		return phases, reason, err
 	}
 	j8, err := s.ImproveJ8(ctx, ImproveJ8Input{
 		AgentDecl: in.AgentDecl,
@@ -377,185 +434,190 @@ func (s *Store) runCyclePhases(ctx context.Context, in CycleRunInput, cycleID st
 	}
 	phases = append(phases, CyclePhaseResult{Phase: CyclePhaseImprove, ImproveItems: j8.ImproveItems(), NotStarted: j8.NotStarted})
 
-	return phases, reason, nil
+	reason, err = s.haltedEndReason(ctx, cycleID, reason)
+	return phases, reason, err
 }
 
-// runAdvancePhases は進める段（反映・片付け・取り込み・分類・計画・委譲・完了の検証）を、この順に 1 回ずつ通す（1 つの回り）。
-// 段の中身は、S3d までの 1 回のサイクルと同じ。executed には、release の段で実行済みの項目を足していく。
+// runAdvancePhases は周の側の進める段（advancePhaseOrderFor）を、順に 1 回ずつ通す（1 つの回り）。executed には、
+// release の段で実行済みの項目を足していく。版の食い違い（ErrConflict）は、各段が課題ごとに見送る（周を止めず、次の回りで読み直す）。
 func (s *Store) runAdvancePhases(ctx context.Context, in CycleRunInput, cycleID string, jc *JudgmentCycle, executed *[]ReleaseExecItem) ([]CyclePhaseResult, error) {
 	var phases []CyclePhaseResult
-	// boundary は段の切れ目で止める指示を読み、読んだら errCycleStopRequested を返す。
-	boundary := func() error {
+	for _, p := range advancePhaseOrderFor(in.Side) {
+		// 段の切れ目で止める指示を読む（段の途中では読まない）。読んだら、通した段までの結果を返して新しい段へ進まない。
 		if stop, err := s.cycleStopRequested(ctx, cycleID); err != nil {
-			return err
+			return nil, err
 		} else if stop {
-			return errCycleStopRequested
+			return phases, errCycleStopRequested
 		}
-		return nil
-	}
-
-	// 段の切れ目で止める指示を読む（段の途中では読まない）。読んだら、通した段までの結果を返して新しい段へ進まない。
-	if err := boundary(); err != nil {
-		return phases, err
-	}
-
-	// 承認済みの release の実行（op exec と同じ core の処理。最初の段。接続ツールの宣言が無ければ skipped）。
-	release := CyclePhaseResult{Phase: CyclePhaseRelease, Skipped: advancePhaseSkipped(in, CyclePhaseRelease), ReleaseItems: []ReleaseExecItem{}}
-	if in.ConnDecl != nil {
-		res, err := s.ExecuteReleases(ctx, nil, ReleaseExecOptions{
-			Checks:     in.Checks,
-			Compare:    in.Compare,
-			Connectors: in.ConnDecl,
-			Agent:      in.AgentDecl,
-			Contract:   in.Contract,
-			Trigger:    ReleaseExecTriggerCycle,
-			CycleID:    cycleID,
-		})
-		if err != nil {
-			if res != nil && len(res.Items) > 0 {
-				return nil, &PartialReleaseError{Err: err, Items: append(append([]ReleaseExecItem{}, *executed...), res.Items...)}
-			}
-			return nil, err
-		}
-		release.ReleaseItems = res.Items
-		release.ReleaseTidied = res.Tidied
-		release.NotStarted = res.NotStarted
-	}
-	*executed = append(*executed, release.ReleaseItems...)
-	phases = append(phases, release)
-
-	if err := boundary(); err != nil {
-		return phases, err
-	}
-
-	// 片付け（解決した要求の記録の証跡を消し、解決の日時を書く。宣言を使わないので常に実行する）。
-	resolved, err := s.settleRequirements(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var writer IssueWriter
-	if in.Ingest != nil {
-		writer, _ = in.Ingest.Upstream.(IssueWriter)
-	}
-	if writer == nil {
-		writer, _ = in.Upstream.(IssueWriter)
-	}
-	if err := s.processIssueClosures(ctx, writer); err != nil {
-		return nil, err
-	}
-	phases = append(phases, CyclePhaseResult{Phase: CyclePhaseSettle, ResolvedRequirements: resolved})
-
-	if err := boundary(); err != nil {
-		return phases, err
-	}
-
-	// 取り込み（M2 の ingest と同じ core の処理。経路は呼び出し元が渡す）。
-	ingest := CyclePhaseResult{Phase: CyclePhaseIngest, Skipped: advancePhaseSkipped(in, CyclePhaseIngest)}
-	if in.Ingest != nil {
-		res, err := s.Ingest(ctx, in.Ingest.Channel, IngestInput{Sources: in.Ingest.Sources, Upstream: in.Ingest.Upstream})
+		res, err := s.runAdvancePhase(ctx, p, in, cycleID, jc, executed)
 		if err != nil {
 			return nil, err
 		}
-		// AI が自分で選んで取り込む道（宣言で有効にした取り込み元だけ）。
-		if err := s.ingestAutoSelected(ctx, in.Ingest.Channel, in.Ingest.Sources, in.Ingest.Upstream, res); err != nil {
-			return nil, err
-		}
-		ingest.Ingest = res
+		phases = append(phases, res)
 	}
-	phases = append(phases, ingest)
+	return phases, nil
+}
 
-	if err := boundary(); err != nil {
-		return phases, err
-	}
-
-	// 分類（J1。classify --auto と同じ処理）。
-	j1, err := s.ClassifyAutoJ1(ctx, J1AutoInput{
+// runAdvancePhase は進める段 p を 1 回通す。
+func (s *Store) runAdvancePhase(ctx context.Context, p CyclePhase, in CycleRunInput, cycleID string, jc *JudgmentCycle, executed *[]ReleaseExecItem) (CyclePhaseResult, error) {
+	res := CyclePhaseResult{Phase: p, Skipped: advancePhaseSkipped(in, p)}
+	none := CyclePhaseResult{}
+	judgment := J2AutoInput{
 		AgentDecl: in.AgentDecl,
 		ConnDecl:  in.ConnDecl,
 		Invoker:   in.Invoker,
+		Upstream:  in.Upstream,
+		Contract:  in.Contract,
 		CycleID:   cycleID,
 		Cycle:     jc,
-	})
-	if err != nil {
-		return nil, err
 	}
-	phases = append(phases, CyclePhaseResult{Phase: CyclePhaseClassify, Items: j1.Items, NotStarted: j1.NotStarted})
-
-	if err := boundary(); err != nil {
-		return phases, err
+	delegation := DelegateInput{
+		AgentDecl: in.AgentDecl,
+		ConnDecl:  in.ConnDecl,
+		Judgment:  in.Invoker,
+		Delegate:  in.Delegate,
+		Contract:  in.Contract,
+		Upstream:  in.Upstream,
+		Git:       in.Git,
+		Reconcile: in.Reconcile,
+		Checks:    in.Checks,
+		Compare:   in.Compare,
+		CycleID:   cycleID,
+		Cycle:     jc,
 	}
 
-	// 計画（J2。plan --auto と同じ処理。接続ツールの宣言が無ければ skipped）。
-	plan := CyclePhaseResult{Phase: CyclePhasePlan, Skipped: advancePhaseSkipped(in, CyclePhasePlan)}
-	if in.ConnDecl != nil {
-		j2, err := s.PlanAutoJ2(ctx, J2AutoInput{
+	switch p {
+	case CyclePhaseRelease:
+		// 承認済みの release の実行（op exec と同じ core の処理。接続ツールの宣言が無ければ skipped）。
+		res.ReleaseItems = []ReleaseExecItem{}
+		if in.ConnDecl != nil {
+			r, err := s.ExecuteReleases(ctx, nil, ReleaseExecOptions{
+				Checks:     in.Checks,
+				Compare:    in.Compare,
+				Connectors: in.ConnDecl,
+				Agent:      in.AgentDecl,
+				Contract:   in.Contract,
+				Trigger:    ReleaseExecTriggerCycle,
+				CycleID:    cycleID,
+			})
+			if err != nil {
+				if r != nil && len(r.Items) > 0 {
+					return none, &PartialReleaseError{Err: err, Items: append(append([]ReleaseExecItem{}, *executed...), r.Items...)}
+				}
+				return none, err
+			}
+			res.ReleaseItems = r.Items
+			res.ReleaseTidied = r.Tidied
+			res.NotStarted = r.NotStarted
+		}
+		*executed = append(*executed, res.ReleaseItems...)
+
+	case CyclePhaseSettle:
+		// 片付け（解決した要求の記録の証跡を消し、解決の日時を書く。宣言を使わないので常に実行する）。
+		resolved, err := s.settleRequirements(ctx)
+		if err != nil {
+			return none, err
+		}
+		var writer IssueWriter
+		if in.Ingest != nil {
+			writer, _ = in.Ingest.Upstream.(IssueWriter)
+		}
+		if writer == nil {
+			writer, _ = in.Upstream.(IssueWriter)
+		}
+		if err := s.processIssueClosures(ctx, writer); err != nil {
+			return none, err
+		}
+		res.ResolvedRequirements = resolved
+
+	case CyclePhaseIngest:
+		// 取り込み（M2 の ingest と同じ core の処理。経路は呼び出し元が渡す）。
+		if in.Ingest != nil {
+			r, err := s.Ingest(ctx, in.Ingest.Channel, IngestInput{Sources: in.Ingest.Sources, Upstream: in.Ingest.Upstream})
+			if err != nil {
+				return none, err
+			}
+			// AI が自分で選んで取り込む道（宣言で有効にした取り込み元だけ）。
+			if err := s.ingestAutoSelected(ctx, in.Ingest.Channel, in.Ingest.Sources, in.Ingest.Upstream, r); err != nil {
+				return none, err
+			}
+			res.Ingest = r
+		}
+
+	case CyclePhaseClassify:
+		// 分類（J1。classify --auto と同じ処理）。
+		j1, err := s.ClassifyAutoJ1(ctx, J1AutoInput{
 			AgentDecl: in.AgentDecl,
 			ConnDecl:  in.ConnDecl,
 			Invoker:   in.Invoker,
-			Upstream:  in.Upstream,
-			Contract:  in.Contract,
 			CycleID:   cycleID,
 			Cycle:     jc,
 		})
 		if err != nil {
-			return nil, err
+			return none, err
 		}
-		plan.Items = j2.Items
-		plan.NotStarted = j2.NotStarted
+		res.Items, res.NotStarted = j1.Items, j1.NotStarted
+
+	case CyclePhasePlan:
+		// 計画（J2。plan --auto と同じ処理。接続ツールの宣言が無ければ skipped）。
+		if in.ConnDecl == nil {
+			break
+		}
+		j2, err := s.PlanAutoJ2(ctx, judgment)
+		if err != nil {
+			return none, err
+		}
+		res.Items, res.NotStarted = j2.Items, j2.NotStarted
+		if in.Side == CycleSidePlan {
+			// 仕様の下書きの状態の確認（下書きの実行だけを読む）と開始。
+			polled, err := s.pollDelegationRuns(ctx, &delegation)
+			if err != nil {
+				return none, err
+			}
+			drafts, _, err := s.startSpecDrafts(ctx, delegation)
+			if err != nil {
+				return none, err
+			}
+			res.Items = append(res.Items, drafts.Items...)
+			res.NotStarted = append(append(res.NotStarted, polled...), drafts.NotStarted...)
+			break
+		}
 		// 足す依頼を作り、判断点を「足す」の形で呼ぶ（計画の後にタスクを足す）。
-		exp, err := s.expandAutoJ2(ctx, J2AutoInput{
-			AgentDecl: in.AgentDecl,
-			ConnDecl:  in.ConnDecl,
-			Invoker:   in.Invoker,
-			Upstream:  in.Upstream,
-			Contract:  in.Contract,
-			CycleID:   cycleID,
-			Cycle:     jc,
-		})
+		exp, err := s.expandAutoJ2(ctx, judgment)
 		if err != nil {
-			return nil, err
+			return none, err
 		}
-		plan.Items = append(plan.Items, exp.Items...)
-		plan.NotStarted = append(plan.NotStarted, exp.NotStarted...)
-	}
-	phases = append(phases, plan)
+		res.Items = append(res.Items, exp.Items...)
+		res.NotStarted = append(res.NotStarted, exp.NotStarted...)
 
-	if err := boundary(); err != nil {
-		return phases, err
-	}
-
-	// 委譲（flywheel run と同じ処理。進行中で承認済みの計画を持つ課題が対象）。
-	run := CyclePhaseResult{Phase: CyclePhaseRun, Skipped: advancePhaseSkipped(in, CyclePhaseRun)}
-	if in.ConnDecl != nil {
-		res, err := s.RunDelegation(ctx, DelegateInput{
-			AgentDecl: in.AgentDecl,
-			ConnDecl:  in.ConnDecl,
-			Judgment:  in.Invoker,
-			Delegate:  in.Delegate,
-			Contract:  in.Contract,
-			Upstream:  in.Upstream,
-			Git:       in.Git,
-			Reconcile: in.Reconcile,
-			Checks:    in.Checks,
-			Compare:   in.Compare,
-			CycleID:   cycleID,
-			Cycle:     jc,
-		})
+	case CyclePhaseRun:
+		// 委譲（flywheel run と同じ処理。進行中で承認済みの計画を持つ課題が対象）。
+		if in.ConnDecl == nil {
+			break
+		}
+		// 実行の側の周は計画の段を通らないので、タスクを足すことは、起動の前にここで行う。
+		var added J2AutoResult
+		if in.Side == CycleSideExec {
+			exp, err := s.expandAutoJ2(ctx, judgment)
+			if err != nil {
+				return none, err
+			}
+			added = *exp
+		}
+		r, err := s.RunDelegation(ctx, delegation)
 		if err != nil {
-			return nil, err
+			return none, err
 		}
-		run.fillFromDelegation(res)
-	}
-	phases = append(phases, run)
+		res.fillFromDelegation(r)
+		res.Items = append(added.Items, res.Items...)
+		res.NotStarted = append(added.NotStarted, res.NotStarted...)
 
-	if err := boundary(); err != nil {
-		return phases, err
-	}
-
-	// 検証（verify --auto と同じ処理。委譲の段で検証中になった課題も対象になる）。
-	verify := CyclePhaseResult{Phase: CyclePhaseVerify, Skipped: advancePhaseSkipped(in, CyclePhaseVerify)}
-	if in.ConnDecl != nil {
-		res, err := s.VerifyAutoJ5(ctx, J5AutoInput{
+	case CyclePhaseVerify:
+		// 検証（verify --auto と同じ処理。委譲の段で検証中になった課題も対象になる）。
+		if in.ConnDecl == nil {
+			break
+		}
+		r, err := s.VerifyAutoJ5(ctx, J5AutoInput{
 			AgentDecl:    in.AgentDecl,
 			Invoker:      in.Invoker,
 			Upstream:     in.Upstream,
@@ -572,25 +634,15 @@ func (s *Store) runAdvancePhases(ctx context.Context, in CycleRunInput, cycleID 
 			MergeableInterval: J5MergeableInterval,
 		})
 		if err != nil {
-			return nil, err
+			return none, err
 		}
-		verify.Items = res.Items
-		verify.NotStarted = res.NotStarted
-	}
-	phases = append(phases, verify)
+		res.Items, res.NotStarted = r.Items, r.NotStarted
 
-	if err := boundary(); err != nil {
-		return phases, err
+	case CyclePhaseSupervise:
+		// スーパーバイザー（スーパーバイザー待ちの保留を、古い順に 1 件ずつ判断点 SV へ渡す。待ちが無ければ判断点を呼ばない）。
+		return s.superviseStage(ctx, in, cycleID, jc)
 	}
-
-	// スーパーバイザー（スーパーバイザー待ちの保留を、古い順に 1 件ずつ判断点 SV へ渡す。待ちが無ければ判断点を呼ばない）。
-	supervise, err := s.superviseStage(ctx, in, cycleID, jc)
-	if err != nil {
-		return nil, err
-	}
-	phases = append(phases, supervise)
-
-	return phases, nil
+	return res, nil
 }
 
 // advancePhaseSkipped は、進める段 p が宣言が無いために skipped になるか（取り込みは sources.json、release・計画・委譲・検証は

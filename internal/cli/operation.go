@@ -79,6 +79,7 @@ func runOpExec(a Args) (any, error) {
 		Trigger:   core.ReleaseExecTriggerOpExec,
 		BudgetUSD: decl.CycleBudgetUSD,
 		Exclusive: false,
+		Side:      core.CycleSideExec,
 	})
 	if err != nil {
 		return nil, mapCoreErr(err)

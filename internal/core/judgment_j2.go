@@ -1599,7 +1599,7 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 		}
 	}
 	sections = append(sections,
-		JudgmentDataSection{Label: "対象リポジトリと操作の宣言", Content: formatJ2DeclarationSection(in.ConnDecl, prepared.HasSource, in.AgentDecl, s.j2FlowHints(ctx, in))},
+		JudgmentDataSection{Label: "対象リポジトリと操作の宣言", Content: formatJ2DeclarationSection(s.workspace, in.ConnDecl, prepared.HasSource, in.AgentDecl, s.j2FlowHints(ctx, in))},
 		JudgmentDataSection{Label: "サイズごとの予算の既定", Content: formatJ2BudgetDefaultsSection(in.AgentDecl)},
 	)
 	sections = append(sections, memoryIndexSections(s.workspace, in.AgentDecl)...)
@@ -1672,7 +1672,7 @@ func (s *Store) j2FlowHints(ctx context.Context, in J2AutoInput) map[string]stri
 // J2 が選んでも不正になる操作には注記を付ける（取り込み元の対応の無い課題では、
 // 取り込み元の差し込みを持つ操作、および commands.start がそれを要する cli 形態の操作は選べない）。
 // flowHints（フローの名前 → 目安。j2FlowHints）にあるフローの操作の行は「｜目安: <説明>」で終わる。
-func formatJ2DeclarationSection(conn *ConnectorsDeclaration, hasSource bool, agent *AgentDeclaration, flowHints map[string]string) string {
+func formatJ2DeclarationSection(workspace string, conn *ConnectorsDeclaration, hasSource bool, agent *AgentDeclaration, flowHints map[string]string) string {
 	var b strings.Builder
 	if hasSource {
 		b.WriteString("この課題は取り込み元の GitHub Issue と対応している。\n")
@@ -1682,6 +1682,7 @@ func formatJ2DeclarationSection(conn *ConnectorsDeclaration, hasSource bool, age
 	fmt.Fprintf(&b, "1 回の実装の枠として選べる額の上限: %s USD\n", formatUSDAmount(agent.MaxRunBudgetUSD))
 	for _, r := range conn.Repos {
 		b.WriteString("\nリポジトリ: " + r.Name + "（" + r.Remote + "・既定ブランチ: " + r.DefaultBranch + "）\n")
+		b.WriteString("  読めるクローン: " + j2ReadableCloneText(workspace, r) + "\n")
 		_, connector := conn.findConnectorRepo(r.Name)
 		if connector == nil {
 			continue
@@ -1708,6 +1709,21 @@ func formatJ2DeclarationSection(conn *ConnectorsDeclaration, hasSource bool, age
 		}
 	}
 	return b.String()
+}
+
+// j2ReadableCloneText は、計画を作る判断点がコードを読めるクローンの場所の表示（#1212）。場所は repoReadClone の
+// クローンの絶対パス。スロットは委譲が先頭を切り替えるので、中身が既定ブランチの最新とは限らないと添える。
+// 宣言に無い・まだ作られていないときは「なし」にして、場所を推測させない。
+func j2ReadableCloneText(workspace string, r ConnectorRepo) string {
+	rel := repoReadClone(r)
+	if rel == "" {
+		return "なし（宣言にクローンの場所が無い）"
+	}
+	path := filepath.Join(workspace, rel)
+	if fi, err := os.Stat(path); err != nil || !fi.IsDir() {
+		return "なし（クローンがまだ無い）"
+	}
+	return path + "（読むだけ。中身は既定ブランチの最新とは限らない）"
 }
 
 // formatJ2BudgetDefaultsSection はサイズごとの予算の既定（§J2 の入力）。
@@ -2236,7 +2252,7 @@ func (s *Store) PlanAutoJ2(ctx context.Context, in J2AutoInput) (*J2AutoResult, 
 		}
 		items, notStarted, err := s.planOneJ2(ctx, in, jc, *ch)
 		if err != nil {
-			if errors.Is(err, ErrRunInProgress) {
+			if errors.Is(err, ErrRunInProgress) || errors.Is(err, ErrConflict) {
 				continue
 			}
 			return nil, err
@@ -2303,8 +2319,8 @@ func (s *Store) planOneJ2(ctx context.Context, in J2AutoInput, jc *JudgmentCycle
 	// （最終の判定は RunJudgment の①のトランザクションが行う）。
 	maxBudget := in.AgentDecl.JudgmentBudgetFor(JudgmentJ2)
 	if err := s.checkCycleBudget(ctx, in.CycleID, maxBudget); err != nil {
-		if jc != nil && errors.Is(err, ErrBudgetExceeded) {
-			return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedCycleBudget}, nil
+		if reason, ok := cycleRefusal(err); ok && jc != nil {
+			return nil, &NotStarted{ChallengeID: ch.ID, Reason: reason}, nil
 		}
 		return nil, nil, err
 	}

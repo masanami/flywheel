@@ -49,6 +49,7 @@ func runVerifyAuto(a Args) (any, error) {
 		Trigger:   "verify --auto",
 		BudgetUSD: decl.CycleBudgetUSD,
 		Exclusive: false,
+		Side:      core.CycleSideExec,
 	})
 	if err != nil {
 		return nil, mapCoreErr(err)
