@@ -24,14 +24,14 @@
 .agent-rail {
   flex: 0 0 64px;
   min-width: 0;
-  background: #1c1c1f;
+  background: var(--rail-bg);
   padding: 10px 0;
   overflow-y: auto;
 }
 .agent-rail-brand {
   display: block;
   margin: 0 0 12px;
-  color: #b5b5bd;
+  color: var(--rail-muted-fg);
   font-size: var(--text-2xs);
   font-weight: 600;
   text-align: center;
@@ -51,7 +51,7 @@
   flex-direction: column;
   align-items: center;
   gap: 3px;
-  color: #d0d0d6;
+  color: var(--rail-fg);
   text-decoration: none;
   padding: 0 4px;
 }
@@ -62,8 +62,8 @@
   width: 42px;
   height: 42px;
   border-radius: var(--radius-2xl);
-  background: #3a3b42;
-  color: #fff;
+  background: var(--rail-item-bg);
+  color: var(--rail-item-fg);
   font-size: var(--text-xl);
   font-weight: 700;
 }
@@ -71,9 +71,9 @@
   border-radius: var(--radius-round);
 }
 .agent-item[aria-current="page"] .agent-initial {
-  background: #fff;
-  color: #1c1c1f;
-  outline: 3px solid #7cc4b4;
+  background: var(--rail-active-bg);
+  color: var(--rail-active-fg);
+  outline: 3px solid var(--rail-active-ring);
 }
 .agent-name {
   max-width: 100%;
@@ -85,7 +85,7 @@
 .agent-unreadable {
   font-size: var(--text-2xs);
   line-height: 1.2;
-  color: #ffc4bc;
+  color: var(--rail-error-fg);
   text-align: center;
 }
 .agent-count {
@@ -95,8 +95,8 @@
   min-width: 17px;
   padding: 0 4px;
   border-radius: var(--radius-pill);
-  background: #e8b93f;
-  color: #1c1c1f;
+  background: var(--rail-count-bg);
+  color: var(--rail-count-fg);
   font-size: var(--text-2xs);
   line-height: 17px;
   font-weight: 600;
@@ -129,13 +129,13 @@
   display: block;
   margin-top: 6px;
   padding: 6px 0;
-  color: #b5b5bd;
+  color: var(--rail-muted-fg);
   font-size: var(--text-xs);
   text-align: center;
   text-decoration: none;
 }
 .agent-other[aria-current="page"] {
-  color: #fff;
+  color: var(--rail-item-fg);
 }
 .top-bar-items {
   display: flex;
@@ -208,8 +208,8 @@
   padding: 0.6rem 0.8rem;
   border: 1px solid currentColor;
   border-radius: 0.4rem;
-  background: Canvas;
-  color: CanvasText;
+  background: var(--board-card-bg);
+  color: var(--board-fg);
   box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
   overflow-wrap: anywhere;
 }
