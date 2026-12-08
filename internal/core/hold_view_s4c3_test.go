@@ -62,7 +62,7 @@ func TestHoldView_OverviewListsOpenHoldsPerHoldAndCountsTheChallengeOnce(t *test
 	}
 }
 
-func TestHoldView_TaskHoldOnlyChallengeIsAJ6AutoTargetLikeAnyAwaitingHumanChallenge(t *testing.T) { // AC-100
+func TestHoldView_TaskHoldOnlyChallengeIsNotAJ6AutoTargetLikeAnyAwaitingHumanChallenge(t *testing.T) { // AC-100
 	t.Parallel()
 	f := twoTaskHoldsFixture(t)
 	// 動いている実行は課題の単位の判断点の対象から外す（いまの規則）ので、実行を終えた状態にして、保留の重なりだけを見る。
@@ -88,7 +88,7 @@ func TestHoldView_TaskHoldOnlyChallengeIsAJ6AutoTargetLikeAnyAwaitingHumanChalle
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if len(targets) != 1 || targets[0] != f.cid {
-		t.Errorf("selectJ6AutoTargets = %v, want [%d]", targets, f.cid)
+	if len(targets) != 0 {
+		t.Errorf("selectJ6AutoTargets = %v, want none (challenge %d is held)", targets, f.cid)
 	}
 }

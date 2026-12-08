@@ -1,5 +1,4 @@
-// 対話の欄の文言（受入基準のとおり逐語）。
-export const CHAT_EMPTY_TEXT = "オーケストレーターに、相談や指示を書けます。";
+// 対話の欄の文言（受入基準のとおり逐語）。会話が空のときの案内の文は出さない（オーナーの決定 2026-12-08）。
 export const CHAT_REPLYING_TEXT = "返事を待っています…";
 export const CHAT_ENGINE_MISSING_TEXT = "実行エンジンが見つかりません。";
 
@@ -33,12 +32,6 @@ export const CHAT_DELIVERY_TEXTS: Record<string, string> = {
 export const CHAT_ADDITION_HINT =
   "返事の途中でも送れます。AI が作業の区切りで読むか、返事が終わってから送ります。";
 export const CHAT_ADDITIONS_LABEL = "まだ読まれていない指示";
-
-// 費用は小数 2 桁（$0.42）。
-export const chatCost = (n: number): string => `$${n.toFixed(2)}`;
-
-// 会話が無いときに、欄へ出す知らせの上限。
-export const CHAT_NOTICE_LIMIT = 3;
 
 // 道具の一覧の行の状態。「実行中」は running の行だけに出る。
 export const CHAT_ACTIVITY_STATE_TEXTS: Record<string, string> = {

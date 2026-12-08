@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../../App.tsx";
@@ -221,4 +223,84 @@ it("リポジトリが無いときは、無い旨の文を出す", async () => {
   expect(
     await within(root).findByText("リポジトリは宣言されていません。"),
   ).toBeInTheDocument();
+});
+
+it("#1731: 設定を読めなかったときは、型の名前（ApiError）を付けずに誤りの色で知らせる", async () => {
+  window.location.hash = "#/a/alpha/settings";
+  fakes = installFakes({
+    ...fixtures(),
+    "/api/v1/workspaces/alpha/settings": failed("internal", 500),
+  });
+  render(<App />);
+  await act(async () => {
+    FakeEventSource.latest.open();
+  });
+  const root = await screen.findByTestId("settings-screen");
+  const alert = await within(root).findByRole("alert");
+  expect(alert).toHaveTextContent("誤り");
+  expect(alert).not.toHaveTextContent("ApiError");
+  expect(alert).toHaveClass("error-text");
+});
+
+// #1761: 設定の「編集」は小さな「編集」の形。
+it("設定の「編集」は小さな「編集」の形の印を持つ", async () => {
+  const root = await open(settings());
+  await within(root).findByTestId("settings-repos");
+  for (const b of within(root).getAllByRole("button", { name: "編集" })) {
+    expect(b).toHaveClass("small-button");
+  }
+});
+
+// #1776: 試作 v8（settings.html）に寄せる。節の見出しの横に丸い「編集」、見出しの列と値の 2 列の枠なしの表、
+// 変え方の案内は画面の最後（試作の .st-note）。
+it("#1776: 「編集」は節の見出しと同じ行に並び、編集を始めても見出しは残る", async () => {
+  const root = await open(settings());
+  await within(root).findByTestId("settings-repos");
+  for (const [name, block] of [
+    ["費用の上限", "settings-block-budgets"],
+    ["自動でサイクルを始めるか", "settings-block-auto"],
+  ] as const) {
+    const heading = within(root).getByRole("heading", { level: 3, name });
+    const head = heading.parentElement as HTMLElement;
+    expect(head).toHaveClass("settings-sec-head");
+    expect(
+      within(head).getByRole("button", { name: "編集" }),
+    ).toBeInTheDocument();
+    expect(within(root).getByTestId(block)).toContainElement(head);
+  }
+  fireEvent.click(
+    within(screen.getByTestId("settings-block-budgets")).getByRole("button", {
+      name: "編集",
+    }),
+  );
+  expect(
+    within(root).getByRole("heading", { level: 3, name: "費用の上限" }),
+  ).toBeInTheDocument();
+});
+
+it("#1776: 表は見出しの列と値の 2 列で、横にはみ出す分は表の枠の中でスクロールする", async () => {
+  const root = await open(settings());
+  for (const id of ["settings-repos", "settings-cost", "settings-sizes"]) {
+    const table = await within(root).findByTestId(id);
+    expect(table).toHaveClass("settings-kv");
+    expect(table.parentElement).toHaveClass("table-scroll");
+    for (const row of within(table).getAllByRole("row")) {
+      expect(within(row).getAllByRole("rowheader")).toHaveLength(1);
+      expect(within(row).getAllByRole("cell")).toHaveLength(1);
+    }
+  }
+  const css = readFileSync(join(__dirname, "settings.css"), "utf8");
+  expect(css).toMatch(/\.settings-kv th\s*\{[^}]*width:\s*34%/);
+  expect(css).not.toMatch(/\.settings-kv[^{]*\{[^}]*border:\s*1px/);
+});
+
+it("#1776: 変え方の案内は、節の後ろ（画面の最後）に出る", async () => {
+  const root = await open(settings());
+  await within(root).findByTestId("settings-repos");
+  const guide = screen.getByTestId("settings-guide");
+  const sections = root.querySelectorAll(".settings-sec");
+  const last = sections[sections.length - 1] as Element;
+  expect(
+    last.compareDocumentPosition(guide) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
 });

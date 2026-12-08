@@ -23,14 +23,38 @@ export const FLOW_LEGEND = {
   current: "いま",
   visited: "通った",
   failed: "失敗",
-  gate: "破線は待つステップ",
+  idle: "点線の線はまだ通っていない道",
+  gate: "破線の箱は待つステップ",
 } as const;
 
+// 色は styles.css の --flow-* の変数（ライトとダークで値が替わる）。SVG の属性は var() を解さない所があるので style で渡す。
+// 試作（docs/features/screen-cleanup/prototype/v8.css の .v5-flow）に合わせ、いまは橙の 3px の枠と橙の太字、
+// 通ったステップと道は濃い灰の実線、まだの道は淡い灰の点線にする（#1760）。
 const STYLE = {
-  current: { fill: "#dbeafe", stroke: "#1d4ed8", width: 3, text: "#0f172a" },
-  failed: { fill: "#fee2e2", stroke: "#b91c1c", width: 3, text: "#0f172a" },
-  visited: { fill: "#f1f5f9", stroke: "#475569", width: 1.5, text: "#0f172a" },
-  idle: { fill: "#fff", stroke: "#cbd5e1", width: 1, text: "#64748b" },
+  current: {
+    fill: "var(--flow-current-fill)",
+    stroke: "var(--flow-current-stroke)",
+    width: 3,
+    text: "var(--flow-current-text)",
+  },
+  failed: {
+    fill: "var(--flow-failed-fill)",
+    stroke: "var(--flow-failed-stroke)",
+    width: 3,
+    text: "var(--flow-text)",
+  },
+  visited: {
+    fill: "var(--flow-visited-fill)",
+    stroke: "var(--flow-visited-stroke)",
+    width: 1.5,
+    text: "var(--flow-text)",
+  },
+  idle: {
+    fill: "var(--flow-idle-fill)",
+    stroke: "var(--flow-idle-stroke)",
+    width: 1.5,
+    text: "var(--flow-idle-text)",
+  },
 } as const;
 
 function Diagram({ d, g }: { d: TaskDelegate; g: TaskDelegateGraph }) {
@@ -84,8 +108,11 @@ function Diagram({ d, g }: { d: TaskDelegate; g: TaskDelegateGraph }) {
                 data-back={e.back ? "true" : "false"}
                 points={e.points.map((pt) => pt.join(",")).join(" ")}
                 fill="none"
-                stroke={on ? "#1d4ed8" : "#cbd5e1"}
-                strokeWidth={on ? 2.5 : 1}
+                style={{
+                  stroke: on ? STYLE.visited.stroke : STYLE.idle.stroke,
+                }}
+                strokeWidth={on ? 2.2 : 1.5}
+                strokeDasharray={on ? undefined : "4 3"}
                 markerEnd="url(#flow-arrow)"
               />
             );
@@ -115,8 +142,7 @@ function Diagram({ d, g }: { d: TaskDelegate; g: TaskDelegateGraph }) {
                 width={n.w}
                 height={n.h}
                 rx={6}
-                fill={s.fill}
-                stroke={s.stroke}
+                style={{ fill: s.fill, stroke: s.stroke }}
                 strokeWidth={s.width}
                 strokeDasharray={n.kind === "gate" ? "4 3" : undefined}
               />
@@ -125,7 +151,7 @@ function Diagram({ d, g }: { d: TaskDelegate; g: TaskDelegateGraph }) {
                 y={n.y + n.h / 2 + 4}
                 textAnchor="middle"
                 fontSize="12"
-                fill={s.text}
+                style={{ fill: s.text }}
                 fontWeight={state === "current" ? 700 : 400}
               >
                 {n.label}
@@ -147,6 +173,7 @@ function Diagram({ d, g }: { d: TaskDelegate; g: TaskDelegateGraph }) {
           <span style={{ color: STYLE.failed.stroke }}>■</span>{" "}
           {FLOW_LEGEND.failed}
         </span>
+        <span data-legend="idle">{FLOW_LEGEND.idle}</span>
         <span data-legend="gate">{FLOW_LEGEND.gate}</span>
       </figcaption>
     </figure>

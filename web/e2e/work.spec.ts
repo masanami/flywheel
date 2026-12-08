@@ -47,13 +47,23 @@ test("#1553: 仕事の状態は5区分の1課題1行と件数、短文、対象�
       (c) => c.card.progress?.category === category,
     );
     await expect(group.locator("[data-work-id] .work-id")).toHaveText(
-      expected.map((c) => c.id),
+      // 番号は Issue の番号、結び付きの無い課題は課題の番号（#1777）。
+      expected.map((c) =>
+        c.issue_number != null ? `#${c.issue_number}` : c.id,
+      ),
     );
     await expect(group.locator("[data-work-id] .work-title")).toHaveText(
       expected.map((c) => c.title),
     );
+    // #1458 V4: 止まっている理由などはひとことの先頭に置くので、ひとことは末尾にある。
     await expect(group.locator("[data-work-id] .work-latest")).toHaveText(
-      expected.map((c) => c.card.headline ?? "—"),
+      expected.map((c) =>
+        c.card.headline
+          ? new RegExp(
+              `${c.card.headline.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+            )
+          : /\S/,
+      ),
     );
   }
   const ids = await root
@@ -66,14 +76,19 @@ test("#1553: 仕事の状態は5区分の1課題1行と件数、短文、対象�
   await expect(root).toContainText("完了確認を待っているもの 2 件");
   await expect(root).toContainText("AI からは進めないもの 1 件");
   const row = (id: string) => root.locator(`[data-work-id="${id}"]`);
-  await expect(row("C-5")).toContainText("品質検査の3回目");
+  await expect(row("C-5")).toContainText("品質検査（3 回目）");
   await expect(row("C-5")).toContainText("タスク 2 / 3");
-  await expect(row("C-5")).toContainText("他 1 タスク実行中");
+  await expect(row("C-5")).toContainText("ほかに 1 タスクが進行中");
   await expect(row("C-17")).toContainText("custom-check");
   await expect(row("C-14")).toContainText("予算の上限");
   await expect(row("C-14").locator("time")).toHaveCount(0);
   await expect(row("C-34")).toContainText("使用量の上限");
-  await expect(row("C-34")).toContainText("上限回復（自動再開なし）");
+  await expect(row("C-34").locator(".work-latest")).toHaveText(
+    /^使用量の上限・/,
+  );
+  await expect(row("C-34").locator(".work-resume")).toContainText(
+    "上限回復（自動再開なし）",
+  );
   await expect(row("C-34").locator("time")).toHaveAttribute(
     "datetime",
     "2026-12-06T04:00:00Z",
@@ -99,8 +114,8 @@ test("#1553: 仕事の状態は5区分の1課題1行と件数、短文、対象�
   const recent = root.getByTestId("work-recent");
   await recent.locator("summary").click();
   await expect(recent.getByRole("link")).toHaveText([
-    "C-12 古い設定の削除",
-    "C-22 ログ出力の整理",
+    "古い設定の削除",
+    "ログ出力の整理",
   ]);
   await expect(
     root.locator("button, input, select, textarea, .work-row details"),
@@ -171,7 +186,7 @@ test("#1553: 両画面の実際の行の課題集合が一致し、不明と判�
   const list = page.getByTestId("waiting-rows");
   await expect(list).toBeVisible();
   await expect(
-    list.locator('[data-kind="slot"] > .waiting-content > b'),
+    list.locator('[data-kind="slot"] > .waiting-head .waiting-title'),
   ).toHaveText(["SL-1", "SL-2"]);
   // mock モードの API はブラウザ内にある。同じクライアントの読み口でカードを取得する。
   const { challenges } = await page.evaluate(async () => {
@@ -232,9 +247,7 @@ test("#1553: エージェントを切り替えると行と最近の完了も切�
   const recent = root.getByTestId("work-recent");
   await expect(recent.locator("summary")).toHaveText("最近の完了 1 件");
   await recent.locator("summary").click();
-  await expect(recent.getByRole("link")).toHaveText(
-    "C-8 書き出しの期間を指定する",
-  );
+  await expect(recent.getByRole("link")).toHaveText("書き出しの期間を指定する");
 
   // ブラウザ内の偽 API の tree だけを取得失敗にし、他は元の応答を維持する。
   await page.evaluate(async () => {

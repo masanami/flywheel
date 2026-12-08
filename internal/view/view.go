@@ -41,7 +41,11 @@ type Challenge struct {
 	DoneCriteria string  `json:"done_criteria"`
 	Headline     *string `json:"headline"`
 	ID           string  `json:"id"`
-	Priority     *string `json:"priority"`
+	// Impact は横断の待ち（status.needs_human.challenges）の行だけが持つ、承認したときの影響（導けない課題・ほかの口では省く）。
+	Impact *ChallengeImpact `json:"impact,omitempty"`
+	// IssueNumber は横断の待ち（status.needs_human.challenges）の行だけが持つ、取り込み元の Issue の番号（結び付きの無い課題・ほかの口では省く）。
+	IssueNumber *int    `json:"issue_number,omitempty"`
+	Priority    *string `json:"priority"`
 	// Proposal は横断の待ちの行だけが持つ「提案か」（core の判定。ほかの口では省く）。
 	Proposal bool   `json:"proposal,omitempty"`
 	Reporter string `json:"reporter"`
@@ -57,6 +61,13 @@ type Challenge struct {
 	Urgency       *string `json:"urgency"`
 	Version       int     `json:"version"`
 	WaitStartedAt *string `json:"wait_started_at,omitempty"`
+}
+
+// ChallengeImpact は、オーナー待ちの課題を承認したときの影響。main_merge は完了確認で、承認すると同時に main マージも承認されるとき true。
+// budget_limit_usd は計画の承認で、承認すると決まる費用の上限（無ければ省く）。
+type ChallengeImpact struct {
+	BudgetLimitUSD *float64 `json:"budget_limit_usd,omitempty"`
+	MainMerge      bool     `json:"main_merge,omitempty"`
 }
 
 // FromChallenge は core.Challenge を Challenge へ変換する。

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { ApiClient } from "../src/api/client.ts";
+import { openWaitingRow as openRow } from "./waitingIds";
 
 const url = "/?mock=waiting#/a/alpha/waiting";
 const kinds = [
@@ -50,11 +51,15 @@ test("#1551: 8種類の順、件数、複数の問いの経過時間と全行の
     rail.getByRole("link", { name: /alpha/ }).getByTestId("waiting-count"),
   ).toHaveText("9");
   const answer = rows.nth(1);
+  // 題名はリンクにしない（#1770）。行き先は開いた中のリンク（問いのリンクと「詳細」）。
+  await expect(rows.getByRole("link")).toHaveCount(0);
+  await answer.locator(".waiting-head").click();
   await expect(answer.getByTestId("question-waited")).toHaveText([
     "2 時間待ち",
     "30 分待ち",
   ]);
   await expect(answer).not.toContainText("beta の問い");
+  await answer.locator(".waiting-head").click();
   const destinations = [
     "/challenges/C-7",
     "/challenges/C-28/tasks/T-44",
@@ -66,20 +71,23 @@ test("#1551: 8種類の順、件数、複数の問いの経過時間と全行の
     "/challenges/C-104",
   ];
   for (const [i, dest] of destinations.entries()) {
+    await openRow(rows.nth(i));
     await rows.nth(i).getByRole("link").first().click();
     await expect(page).toHaveURL(new RegExp(`#/a/alpha${dest}$`));
     await page.goBack();
     await expect(rows).toHaveCount(9);
   }
+  await openRow(answer);
   await answer.getByRole("link").nth(1).click();
   await expect(page).toHaveURL(/#\/a\/alpha\/challenges\/C-28$/);
   await page.goBack();
   await expect(rows).toHaveCount(9);
+  await openRow(rows.nth(8));
   await expect(rows.nth(8)).toContainText("S-1");
   await expect(rows.nth(8)).toContainText("example/repo");
   const panel = page.getByTestId("chat-panel");
   await panel.getByRole("button", { name: "たたむ" }).click();
-  await rows.nth(8).getByRole("button").click();
+  await rows.nth(8).getByRole("button", { name: "対話の欄で相談する" }).click();
   const input = panel.getByRole("textbox", {
     name: "オーケストレーターへの文",
   });
@@ -87,11 +95,16 @@ test("#1551: 8種類の順、件数、複数の問いの経過時間と全行の
   await expect(input).toHaveValue("");
   await expect(panel.getByRole("heading", { name: /alpha/ })).toBeVisible();
   await expect(rows).toHaveCount(9);
+  // 読み直して、全部の行が閉じた形で数える
+  await page.reload();
+  await expect(rows).toHaveCount(9);
   const screen = page.getByTestId("waiting-screen");
   await expect(screen.locator("form, input, textarea, select")).toHaveCount(0);
-  // 行の中のボタンは、問い・計画・提案・完了確認の行を開く「開く」の 4 つと、スロットの行の 1 つ（開くまで承認・採用のボタンは無い）。
-  await expect(screen.getByRole("button", { name: "開く" })).toHaveCount(4);
-  await expect(screen.getByRole("button")).toHaveCount(5);
+  // 閉じた行のボタンは、行そのもの（見出し）の 9 つだけ（開くまで承認・採用・相談のボタンは無い）。
+  await expect(
+    screen.locator(".waiting-head[aria-expanded=false]"),
+  ).toHaveCount(9);
+  await expect(screen.getByRole("button")).toHaveCount(9);
   await expect(
     screen.getByRole("button", { name: /^(承認|採用)$/ }),
   ).toHaveCount(0);
@@ -129,12 +142,13 @@ test("#1551: AI が対応中の区分は判断待ちに含めず、特別な問�
     "問い",
     "問い",
   ]);
-  const links = rows.getByRole("link");
   expect(
-    await links.evaluateAll((els) => els.map((el) => el.getAttribute("href"))),
-  ).toEqual(
-    ["C-7", "C-4", "C-111", "C-28"].map((id) => `#/a/beta/challenges/${id}`),
-  );
+    await rows
+      .locator(":scope > li")
+      .evaluateAll((els) =>
+        els.map((el) => el.getAttribute("data-challenge-id")),
+      ),
+  ).toEqual(["C-7", "C-4", "C-111", "C-28"]);
 });
 
 test("#1551: 幅360pxで横にはみ出さない", async ({ page }) => {
@@ -161,8 +175,13 @@ test("#1551: 計画承認後の定期再取得で左の件数と一覧が同時�
     .getByTestId("waiting-rows")
     .locator('[data-kind="plan_approval"]')
     .first()
-    .getByRole("link")
+    .locator(".waiting-head")
+    .click();
+  await page
+    .getByTestId("waiting-rows")
+    .locator('[data-kind="plan_approval"]')
     .first()
+    .getByRole("link", { name: "詳細" })
     .click();
   await page.getByTestId("detail-plan-panel-toggle").click();
   await page.getByTestId("plan-panel-approve").click();
@@ -192,6 +211,7 @@ test("#1551: 再取得で問いが読めなくても課題は残り、判断待�
     .getByTestId("waiting-rows")
     .locator('[data-kind="answer"]');
   await expect(heading).toHaveText("あなた待ち 9 件");
+  await openRow(answer);
   await expect(answer.getByTestId("question-waited")).toHaveText([
     "2 時間待ち",
     "30 分待ち",
@@ -208,8 +228,9 @@ test("#1551: 再取得で問いが読めなくても課題は残り、判断待�
     return { questions, needsHuman };
   });
   await page.clock.fastForward(60_000);
+  // 問いが読めない間は、開いた中に課題の詳細へのリンクだけが残る
   await expect(answer.getByRole("link")).toHaveCount(1);
-  await expect(answer.getByRole("link")).toHaveAttribute(
+  await expect(answer.getByRole("link", { name: "詳細" })).toHaveAttribute(
     "href",
     "#/a/alpha/challenges/C-28",
   );
@@ -234,7 +255,7 @@ test("#1551: 再取得で問いが読めなくても課題は残り、判断待�
     },
   );
   await page.clock.fastForward(60_000);
-  await expect(answer.getByRole("link")).toHaveText("新しい問い");
+  await expect(answer.getByRole("link")).toHaveText(["新しい問い", "詳細"]);
   await expect(answer.getByTestId("question-waited")).toHaveCount(1);
   await expect(rail.getByTestId("waiting-count")).toHaveText("9");
 
@@ -347,28 +368,34 @@ test("#1551: 同種のAPI順と集計単位を保ち、判断待ちとAIが対�
       .getByTestId("waiting-count"),
   ).toHaveText("15");
   await expect(
-    rows.locator('[data-kind="plan_approval"]').getByRole("link"),
+    rows.locator('[data-kind="plan_approval"] .waiting-title'),
   ).toHaveText([
     "先に返った計画",
     "通知メールの再送制御",
     "取り込んだ Issue の計画",
   ]);
   await expect(
-    rows.locator('[data-kind="operation"]').getByRole("link"),
+    rows.locator('[data-kind="operation"] .waiting-title'),
   ).toHaveText(["先に返った操作", "変更を通知する"]);
   await expect(rows.locator('[data-kind="discrepancy"]')).toHaveCount(1);
   await expect(rows.locator('[data-kind="budget"]')).toHaveCount(2);
   const triage = rows.locator('[data-kind="triage"]');
   await expect(triage).toHaveCount(2);
+  await openRow(triage.first());
   await expect(triage.first()).toContainText("先に返った分類");
   const slots = rows.locator('[data-kind="slot"]');
   await expect(slots).toHaveCount(2);
   await expect(slots.first()).toContainText("S-99");
   await expect(slots.last()).toContainText("S-1");
   await expect(rows.locator('[data-kind="answer"]')).toHaveCount(2);
-  await expect(
-    rows.getByRole("link", { name: "親が調べている課題" }),
-  ).toHaveAttribute("href", "#/a/alpha/challenges/C-106");
+  const parentRow = rows
+    .locator(":scope > li")
+    .filter({ hasText: "親が調べている課題" });
+  await openRow(parentRow);
+  await expect(parentRow.getByRole("link", { name: "詳細" })).toHaveAttribute(
+    "href",
+    "#/a/alpha/challenges/C-106",
+  );
   const ai = page.getByRole("region", { name: /AI が対応中/ });
   await expect(ai.getByRole("link")).toHaveCount(1);
   await expect(ai.getByRole("link")).toHaveText("スーパーバイザー確認中の課題");
@@ -381,7 +408,7 @@ test("#1557: 提案の行を開くと「採用」が出て、押すと承認と�
   const rows = page.getByTestId("waiting-rows").locator(":scope > li");
   await expect(rows).toHaveCount(9);
   // 計画の承認の行: 要旨・費用の上限・決めてほしいことが出て、「承認」だけが押せる
-  await rows.nth(2).getByRole("button", { name: "開く" }).click();
+  await rows.nth(2).locator(".waiting-head").click();
   const plan = rows.nth(2).getByTestId("plan-panel");
   await expect(plan.getByRole("button", { name: "承認" })).toBeVisible();
   await expect(plan.getByRole("button", { name: "採用" })).toHaveCount(0);
@@ -395,7 +422,7 @@ test("#1557: 提案の行を開くと「採用」が出て、押すと承認と�
     "同じ通知が重ならない",
   );
   // 提案の行: 同じ操作を「採用」で出す
-  await rows.nth(3).getByRole("button", { name: "開く" }).click();
+  await rows.nth(3).locator(".waiting-head").click();
   const proposal = rows.nth(3).getByTestId("plan-panel");
   await expect(proposal.getByRole("button", { name: "承認" })).toHaveCount(0);
   // 承認の本文が無い計画は、これまでの表示（要旨。無ければ計画の本文）が先頭に出る
@@ -426,7 +453,7 @@ test("#1557: 問いの行を開くと、ボタンで選べる選択肢で答え�
 }) => {
   await page.goto(url);
   const rows = page.getByTestId("waiting-rows").locator(":scope > li");
-  await rows.nth(1).getByRole("button", { name: "開く" }).click();
+  await rows.nth(1).locator(".waiting-head").click();
   const answer = rows.nth(1).getByTestId("now-answer");
   await expect(answer).toBeVisible();
   const buttons = answer.getByTestId("hold-option-button");
@@ -499,12 +526,12 @@ test("#1574: 計画の承認の行の「却下」と完了確認の行の「差�
   await page.goto(url);
   const rows = page.getByTestId("waiting-rows").locator(":scope > li");
   await expect(rows).toHaveCount(9);
-  await rows.nth(3).getByRole("button", { name: "開く" }).click();
+  await rows.nth(3).locator(".waiting-head").click();
   const proposal = rows.nth(3).getByTestId("plan-panel");
   await expect(proposal.getByRole("button", { name: "採用" })).toBeVisible();
   await expect(proposal.getByRole("button", { name: "却下" })).toHaveCount(0);
 
-  await rows.nth(2).getByRole("button", { name: "開く" }).click();
+  await rows.nth(2).locator(".waiting-head").click();
   const plan = rows.nth(2).getByTestId("plan-panel");
   const reject = plan.getByRole("button", { name: "却下" });
   await expect(reject).toBeDisabled();
@@ -559,12 +586,12 @@ test("#1575: 提案の行の「見送り」は理由なしで押せ、押すと�
   await page.goto(url);
   const rows = page.getByTestId("waiting-rows").locator(":scope > li");
   await expect(rows).toHaveCount(9);
-  await rows.nth(2).getByRole("button", { name: "開く" }).click();
+  await rows.nth(2).locator(".waiting-head").click();
   const plan = rows.nth(2).getByTestId("plan-panel");
   await expect(plan.getByRole("button", { name: "却下" })).toBeVisible();
   await expect(plan.getByRole("button", { name: "見送り" })).toHaveCount(0);
 
-  await rows.nth(3).getByRole("button", { name: "開く" }).click();
+  await rows.nth(3).locator(".waiting-head").click();
   const proposal = rows.nth(3).getByTestId("plan-panel");
   await expect(proposal.getByRole("button", { name: "採用" })).toBeVisible();
   await proposal.getByRole("button", { name: "見送り" }).click();
@@ -632,3 +659,69 @@ test("#1578: 「提案」の区分は出どころではなく応答の proposal 
     row("対話で頼んで取り込んだ計画").locator(".waiting-kind"),
   ).toHaveText("計画の承認");
 });
+
+// #1770: 行そのもの（見出し）を押すと開閉する（試作 v8 の turn.html）。キーボードでも開閉でき、左端に ▸／▾ が出る。
+// 題名は黒の太字、開いた行だけ白地、見出しにかざすと淡い橙、見出しの件数は橙の 13px。ライトとダークで見る。
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`#1770: あなた待ちの行は見出しを押して開閉し、試作の色と形で出る（${colorScheme}）`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme });
+    await page.goto(url);
+    const rows = page.getByTestId("waiting-rows").locator(":scope > li");
+    await expect(rows).toHaveCount(9);
+    const vars = await page.evaluate(() => {
+      const probe = document.createElement("div");
+      document.body.append(probe);
+      const color = (v: string) => {
+        probe.style.color = `var(${v})`;
+        return getComputedStyle(probe).color;
+      };
+      const out = {
+        fg: color("--board-fg"),
+        human: color("--st-human"),
+        humanBg: color("--st-human-bg"),
+        cardBg: color("--board-card-bg"),
+      };
+      probe.remove();
+      return out;
+    });
+    const count = page.locator(".waiting-count");
+    await expect(count).toHaveCSS("color", vars.human);
+    await expect(count).toHaveCSS("font-size", "13px");
+    const row = rows.nth(4);
+    const head = row.locator(".waiting-head");
+    const title = head.locator(".waiting-title");
+    await expect(title).toHaveCSS("font-weight", "700");
+    await expect(title).toHaveCSS("color", vars.fg);
+    await expect(row.getByRole("link")).toHaveCount(0);
+    // 閉じた行は地を透かし、開閉の印は ▸
+    await expect(row).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    const mark = () =>
+      head.evaluate((el) => getComputedStyle(el, "::before").content);
+    expect(await mark()).toBe('"▸"');
+    await head.hover();
+    await expect(head).toHaveCSS("background-color", vars.humanBg);
+    // キーボード（Enter と Space）で開閉できる
+    await head.focus();
+    await page.keyboard.press("Enter");
+    await expect(head).toHaveAttribute("aria-expanded", "true");
+    expect(await mark()).toBe('"▾"');
+    await expect(row).toHaveCSS("background-color", vars.cardBg);
+    await expect(row.getByRole("link", { name: "詳細" })).toHaveAttribute(
+      "href",
+      "#/a/alpha/challenges/C-101",
+    );
+    await page.keyboard.press("Space");
+    await expect(head).toHaveAttribute("aria-expanded", "false");
+    await expect(row.getByRole("link")).toHaveCount(0);
+    // 見出しは箱の幅いっぱい（左右の端までかざした色が届く）
+    const [rowBox, headBox] = await Promise.all([
+      row.boundingBox(),
+      head.boundingBox(),
+    ]);
+    expect(Math.round((headBox?.width ?? 0) + 2)).toBe(
+      Math.round(rowBox?.width ?? 0),
+    );
+  });
+}

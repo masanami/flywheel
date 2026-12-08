@@ -1,14 +1,18 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   act,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../App.tsx";
+import { CYCLE_END_REASON_CODES, type Notice } from "../api/types.gen.ts";
 import { FakeEventSource, fixtures, installFakes } from "../testing/fakes.ts";
-import { TOAST_MS } from "./Toasts.tsx";
+import { TOAST_MS, isSticky } from "./Toasts.tsx";
 
 // 画面の隅の知らせ（トースト）。#1563
 
@@ -146,4 +150,93 @@ it("#1635: 知らせは、1 回の変化で 1 回だけ読む（トースト・�
   await change([cycleEnded("settled", "2026-12-02T00:00:00Z"), old]);
   await screen.findByTestId("toast");
   expect(reads() - before).toBe(1);
+});
+
+// #1771: 知らせは対話の欄に積まず、試作 v8 の .st-toast の形で、画面の右下（対話の欄の手前）に出す。
+it("#1771: トーストは「知らせ」の札・閉じるボタン・読み上げ（aria-live）を持ち、本文の列の右下（対話の欄の手前）に出る", async () => {
+  const { change } = await openWith([old]);
+  await change([
+    {
+      ...cycleEnded("", "2026-12-02T00:00:00Z"),
+      kind: "released",
+      cycle_id: null,
+      end_reason: null,
+      challenge_id: "C-1",
+      challenge_title: "マージした課題",
+    },
+    old,
+  ]);
+  const toast = await screen.findByTestId("toast");
+  const list = screen.getByTestId("toasts");
+  expect(list).toHaveAttribute("aria-live", "polite");
+  expect(toast).toHaveTextContent(/^知らせ/);
+  expect(toast).toHaveTextContent(
+    "「マージした課題」が main へマージされました。",
+  );
+  expect(within(toast).getByRole("button", { name: "閉じる" })).toBeVisible();
+  // 本文の列の中に置き、対話の欄に重ならない
+  expect(list.closest(".shell-column")).not.toBeNull();
+  expect(screen.getByTestId("chat-panel")).not.toContainElement(list);
+  const css = readFileSync(
+    join(import.meta.dirname, "../screens/shell/shell.css"),
+    "utf8",
+  );
+  const rule = (selector: string) => {
+    const at = css.indexOf(`\n${selector} {`);
+    return at < 0 ? "" : css.slice(at, css.indexOf("}", at));
+  };
+  expect(rule(".toasts")).toMatch(/position:\s*absolute/);
+  expect(rule(".toasts")).toMatch(/right:\s*var\(--space-5\)/);
+  expect(rule(".toasts")).toMatch(/bottom:\s*var\(--space-5\)/);
+  expect(rule(".toast")).toMatch(/border-radius:\s*var\(--radius-lg\)/);
+  expect(rule(".toast")).toMatch(/border:\s*1px solid var\(--board-border\)/);
+  expect(rule(".toast")).toMatch(/font-size:\s*var\(--text-md\)/);
+});
+
+// #1776（オーナーの決定 2026-12-08）: サイクルが止まった知らせ（費用の上限・利用の上限・進まなくなった・エラー・中断）は
+// 閉じるまで残す。ふつうに終わった知らせ（進められるものが無くなった・止めた）は数秒で消える。
+it("#1776: どの終わった理由で閉じるまで残すかは、止まった理由だけ", () => {
+  const sticky = Object.fromEntries(
+    CYCLE_END_REASON_CODES.map((r) => [
+      r,
+      isSticky(cycleEnded(r, "2026-12-02T00:00:00Z") as Notice),
+    ]),
+  );
+  expect(sticky).toEqual({
+    settled: false,
+    budget: true,
+    stopped: false,
+    rate_limited: true,
+    stalled: true,
+    error: true,
+    interrupted: true,
+  });
+});
+
+it("#1776: 費用の上限で止まった知らせは時間が経っても消えず、× で閉じられる", async () => {
+  const old = cycleEnded("settled", "2026-12-01T00:00:00Z");
+  const { change } = await openWith([old]);
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  await change([cycleEnded("budget", "2026-12-02T00:00:00Z"), old]);
+  const toast = await screen.findByTestId("toast");
+  expect(toast.dataset.sticky).toBe("true");
+  await act(async () => {
+    vi.advanceTimersByTime(TOAST_MS * 5);
+  });
+  expect(screen.getByTestId("toast")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+  expect(screen.queryByTestId("toast")).toBeNull();
+});
+
+it("#1776: 止めたサイクルの知らせは数秒で消える", async () => {
+  const old = cycleEnded("settled", "2026-12-01T00:00:00Z");
+  const { change } = await openWith([old]);
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  await change([cycleEnded("stopped", "2026-12-02T00:00:00Z"), old]);
+  const toast = await screen.findByTestId("toast");
+  expect(toast.dataset.sticky).toBe("false");
+  await act(async () => {
+    vi.advanceTimersByTime(TOAST_MS + 10);
+  });
+  await waitFor(() => expect(screen.queryByTestId("toast")).toBeNull());
 });

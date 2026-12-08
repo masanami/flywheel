@@ -1,3 +1,4 @@
+import type { TagTone } from "../../parts/Tag.tsx";
 import type { WaitingKind } from "../../shell/waiting.ts";
 
 export const WAITING_TITLE = "あなた待ち";
@@ -8,6 +9,12 @@ export const AI_READ_ERROR = "AI が対応中の課題を読めませんでし�
 export const PARENT_REASON = "親のエージェントの番";
 export const SUPERVISOR_REASON = "スーパーバイザーが確認中";
 export const SLOT_ACTION = "対話の欄で相談する";
+// 見出しの下の 1 行の説明（試作 v8 の turn.html）。並びは種類の順なので「大きい順」とは書かない。
+export const WAITING_LEAD = "行を押すと中身と推奨が出て、そこでだけ押せます。";
+// 開いた行の中の、課題の詳細へのリンク。
+export const DETAIL_LINK = "詳細";
+// 問いが複数ある行の見出しに添える、残りの問いの数。
+export const moreQuestionsText = (n: number) => `ほか ${n} 件の問い`;
 
 export const DISPLAY_KINDS: readonly WaitingKind[] = [
   "completion_approval",
@@ -62,6 +69,16 @@ export const CATEGORY_OF: Record<WaitingKind, WaitingCategory> = {
   budget: "other",
   triage: "other",
   slot: "other",
+};
+
+// 種類の札の塗りの色（12-08 の決定: 完了確認＝青み・問い＝人の番の橙・計画＝AI の紫・提案とその他＝無色寄り）。
+// あなた待ちの行と課題の詳細の判断の箱が同じ色を使う。
+export const CATEGORY_TONES: Record<WaitingCategory, TagTone> = {
+  completion: "confirm",
+  question: "human",
+  proposal: "plain",
+  plan: "ai",
+  other: "plain",
 };
 
 export const CATEGORY_LABELS: Record<WaitingCategory, string> = {

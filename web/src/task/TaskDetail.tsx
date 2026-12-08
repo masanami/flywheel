@@ -19,7 +19,6 @@ import {
   HOLD_KIND_PARENT_DIRECT,
   LANDING_LABELS,
   LINUX_CI_OUTCOME_LABELS,
-  LOADING_TEXT,
   NO_COST_LABEL,
   PHASE_LABELS,
   REQUESTED_KIND_LABELS,
@@ -40,6 +39,7 @@ import {
 import type { LiveState } from "../live/useLive.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
 import { ApprovalGuide } from "../parts/ApprovalGuide.tsx";
+import { ErrorText } from "../parts/ErrorText.tsx";
 import {
   HoldAnswerNotices,
   HoldOptions,
@@ -47,12 +47,14 @@ import {
   hasOptions,
   useHoldAnswer,
 } from "../parts/HoldOptions.tsx";
+import { Loading } from "../parts/Loading.tsx";
+import { Tag } from "../parts/Tag.tsx";
+import { When } from "../parts/When.tsx";
 import { safeHref } from "../safeHref.ts";
 import { NotFound } from "../shell/NotFound.tsx";
 import { hrefOf } from "../shell/route.ts";
 import { useScreenData } from "../shell/useScreenData.ts";
-import { usd } from "../usd.ts";
-import { shortTime } from "../when.ts";
+import { costNote, formatUsd, usd } from "../usd.ts";
 import { whoOf } from "../who.ts";
 import { AddedMark } from "./AddedMark.tsx";
 import { DecisionRecords } from "./DecisionRecords.tsx";
@@ -94,13 +96,13 @@ export function TaskDetail({
     return () => reportTask(null, null);
   }, [reportTask, taskId, taskTitle]);
   const home = hrefOf({ kind: "agent", name: agentName, screen: "waiting" });
-  if (result.state === "loading") return <p>{LOADING_TEXT}</p>;
+  if (result.state === "loading") return <Loading />;
   if (result.state === "error") {
     const e = result.error;
     if (e instanceof ApiError && e.code === "not_found") {
       return <NotFound homeHref={home} />;
     }
-    return <p role="alert">{e instanceof Error ? e.message : String(e)}</p>;
+    return <ErrorText error={e} />;
   }
   const show = result.data;
   const task = show.tasks.find((t) => t.id === taskId);
@@ -185,7 +187,7 @@ function TaskView({
       data-testid="task-detail"
       aria-labelledby="task-title"
     >
-      <p className="task-crumb" data-testid="task-crumb">
+      <p className="hint task-crumb" data-testid="task-crumb">
         <a
           href={hrefOf({
             kind: "agent",
@@ -214,7 +216,7 @@ function TaskView({
       <AddedMark show={show} task={task} agentName={agentName} />
       {task.taken_over ? (
         <p data-testid="task-taken-over">
-          <span className="status-pill">引き取り中</span>
+          <Tag className="status-pill">引き取り中</Tag>
         </p>
       ) : null}
       <dl className="detail-items" data-testid="task-items">
@@ -294,9 +296,9 @@ function TaskView({
                   >
                     {child.title}
                   </a>{" "}
-                  <span className="status-pill" data-testid="task-upstream">
+                  <Tag className="status-pill" data-testid="task-upstream">
                     {label(UPSTREAM_STATE_LABELS, child.upstream_state)}
-                  </span>
+                  </Tag>
                 </>
               ) : (
                 task.source_key
@@ -360,7 +362,7 @@ function TaskView({
         >
           <h3>{TASK_FLOW_REASON_HEADING}</h3>
           {/* 計画を作った判断点の文。Markdown として整えず、そのまま文字で出す。 */}
-          <p style={{ whiteSpace: "pre-wrap" }}>{task.flow_reason}</p>
+          <p className="card-detail-multiline">{task.flow_reason}</p>
         </section>
       ) : null}
       <section aria-label="やること" data-testid="task-body">
@@ -453,7 +455,7 @@ function DelegateSection({
           </span>
         </p>
       ) : null}
-      <p data-testid="delegate-summary" style={{ whiteSpace: "pre-wrap" }}>
+      <p data-testid="delegate-summary" className="card-detail-multiline">
         {d.summary}
       </p>
       {d.requested_kind !== null ? (
@@ -561,7 +563,9 @@ export function stepDuration(
 
 export function stepCost(s: Step): string {
   if (s.cost_usd === null) return NO_VALUE;
-  return `${s.cost_usd.toFixed(2)} USD${s.cost_unknown ? "（実費未確定）" : s.cost_estimated ? "（概算）" : ""}`;
+  return formatUsd(s.cost_usd, {
+    note: s.cost_unknown ? "unknown" : s.cost_estimated ? "estimated" : null,
+  });
 }
 
 export function stepModels(s: Step): string {
@@ -604,20 +608,22 @@ function StepsTable({
   return (
     <div data-testid="delegate-steps">
       <h4>ステップの進み</h4>
-      <table>
-        <thead>
-          <tr>
-            <th>ステップ</th>
-            <th>結果</th>
-            <th>時間</th>
-            <th>費用</th>
-            <th>モデル</th>
-            <th>種類・区分</th>
-          </tr>
-        </thead>
-        <tbody>{rows}</tbody>
-      </table>
-      <p data-testid="delegate-steps-total">合計 {total.toFixed(2)} USD</p>
+      <div className="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>ステップ</th>
+              <th>結果</th>
+              <th>時間</th>
+              <th>費用</th>
+              <th>モデル</th>
+              <th>種類・区分</th>
+            </tr>
+          </thead>
+          <tbody>{rows}</tbody>
+        </table>
+      </div>
+      <p data-testid="delegate-steps-total">合計 {formatUsd(total)}</p>
     </div>
   );
 }
@@ -657,9 +663,9 @@ function ArtifactsSection({ artifacts }: { artifacts: Task["artifacts"] }) {
               {a.role === "integration" ? (
                 <>
                   {" ・ "}
-                  <span className="status-pill" data-testid="artifact-role">
+                  <Tag className="status-pill" data-testid="artifact-role">
                     統合先
-                  </span>
+                  </Tag>
                 </>
               ) : null}
             </li>
@@ -707,9 +713,7 @@ function VerificationSection({
           <p data-testid="verification-reason">{verification.reason}</p>
           <p>
             判定した時刻:{" "}
-            <time data-testid="verification-at" dateTime={verification.at}>
-              {shortTime(verification.at)}
-            </time>
+            <When data-testid="verification-at" at={verification.at} />
           </p>
         </>
       ) : null}
@@ -830,7 +834,7 @@ function RunsView({
       {runs.length === 0 && observationGroups.length === 0 ? (
         <p>実行の記録はまだありません。</p>
       ) : null}
-      <ul className="task-runs">
+      <ul className="task-runs rows">
         {entries.map((e) =>
           e.group !== undefined ? (
             <li
@@ -838,13 +842,9 @@ function RunsView({
               data-testid="task-run-observations"
             >
               {`状態確認 ${e.group.count} 回・変化なし ・ `}
-              <time dateTime={e.group.first_at}>
-                {shortTime(e.group.first_at)}
-              </time>
+              <When at={e.group.first_at} />
               {"〜"}
-              <time dateTime={e.group.last_at}>
-                {shortTime(e.group.last_at)}
-              </time>
+              <When at={e.group.last_at} />
               <ObservationGroupDetails
                 agentName={agentName}
                 challengeId={challengeId}
@@ -899,18 +899,14 @@ function RunItem({ r }: { r: ShowCardResponse["runs"][number] }) {
       <span data-testid="run-cost">
         {r.cost_usd === null
           ? NO_COST_LABEL
-          : `${usd(r.cost_usd)} USD${r.cost_source === "estimated" ? "（概算）" : r.cost_source === "unknown" ? "（実費未確定）" : ""}`}
+          : formatUsd(r.cost_usd, { note: costNote(r.cost_source) })}
       </span>
       {" ・ 始まり "}
-      <time data-testid="run-started" dateTime={r.started_at}>
-        {shortTime(r.started_at)}
-      </time>
+      <When data-testid="run-started" at={r.started_at} />
       {r.ended_at !== null ? (
         <>
           {" ・ 終わり "}
-          <time data-testid="run-ended" dateTime={r.ended_at}>
-            {shortTime(r.ended_at)}
-          </time>
+          <When data-testid="run-ended" at={r.ended_at} />
         </>
       ) : null}
     </li>

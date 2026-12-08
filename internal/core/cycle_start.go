@@ -38,13 +38,14 @@ const (
 	CycleTriggerBudget   = "budget"
 	CycleTriggerIngest   = "ingest"
 	CycleTriggerContinue = "continue"
+	CycleTriggerWithdraw = "withdraw"
 )
 
 // CycleTriggerValues は決まった trigger の全値を返す。
 func CycleTriggerValues() []string {
 	return []string{
 		CycleTriggerManual, CycleTriggerUI, CycleTriggerApprove, CycleTriggerReject, CycleTriggerAnswer,
-		CycleTriggerBudget, CycleTriggerIngest, CycleTriggerContinue,
+		CycleTriggerBudget, CycleTriggerIngest, CycleTriggerContinue, CycleTriggerWithdraw,
 	}
 }
 
@@ -67,7 +68,8 @@ func (s *Store) CountRoundWorkInWorkspace(ctx context.Context, agent *AgentDecla
 //   - 宣言の auto_cycle が偽 → disabled
 //   - 側 side の開始を断る排他（cycleLockNamesBlocking）を、生きている保持者が持っている → already_running（heartbeat が回収の
 //     時間を過ぎた排他は、走っていない扱い。始めたサイクルが古い排他を回収する）。side が空（側を分けないサイクル）なら、どの排他も見る
-//   - いま始められるもの（CountRoundWork。回りの終わりの数えと同じ。学び・改修の提案・書き出し・片付けは数えない）が 0 → no_work
+//   - いま始められるもの（CountRoundWork。回りの終わりの数えと同じ。書き出し・片付けは数えず、学びと改修の提案は
+//     側 retro のときだけ数える）が 0 → no_work
 //
 // agent が nil（agent.json が無い）ときは、始められるものが無いので no_work。
 func (s *Store) CheckCycleStart(ctx context.Context, agent *AgentDeclaration, side CycleSide) (CycleStartReason, error) {
@@ -144,11 +146,11 @@ type CycleSideReadiness struct {
 }
 
 // ReadCycleSideReadiness は、側を指定しないサイクルの開始（`flywheel cycle`・画面の「サイクルを回す」）のために、
-// 計画の側・実行の側の順で返す。auto_cycle は見ない（人が明示して始める）。agent が nil（宣言を読めない）なら、
-// 数えを当てにせず、どちらも進むものがあるとする（始めた周が宣言の不備を報告する）。
+// 計画の側・実行の側・振り返りの側の順で返す。auto_cycle は見ない（人が明示して始める）。agent が nil（宣言を読めない）なら、
+// 数えを当てにせず、どの側も進むものがあるとする（始めた周が宣言の不備を報告する）。
 func (s *Store) ReadCycleSideReadiness(ctx context.Context, agent *AgentDeclaration, conn *ConnectorsDeclaration) ([]CycleSideReadiness, error) {
 	var out []CycleSideReadiness
-	for _, side := range []CycleSide{CycleSidePlan, CycleSideExec} {
+	for _, side := range []CycleSide{CycleSidePlan, CycleSideExec, CycleSideRetro} {
 		running, err := s.cycleSideRunning(ctx, side)
 		if err != nil {
 			return nil, err

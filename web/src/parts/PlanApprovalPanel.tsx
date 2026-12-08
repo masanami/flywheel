@@ -5,7 +5,6 @@ import { useChat } from "../chat/context.ts";
 import {
   BUDGET_UNSET_TEXT,
   BUTTON_LABELS,
-  LOADING_TEXT,
   PROPOSAL_ACTION,
 } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
@@ -13,8 +12,10 @@ import { Markdown } from "../markdown/Markdown.tsx";
 import { hrefOf } from "../shell/route.ts";
 import { useScreenData } from "../shell/useScreenData.ts";
 import { TaskTree } from "../tree/TaskTree.tsx";
-import { usd } from "../usd.ts";
+import { formatUsd } from "../usd.ts";
+import { ErrorText } from "./ErrorText.tsx";
 import { ANSWER_IN_CHAT_TEXT } from "./HoldAnswer.tsx";
+import { Loading } from "./Loading.tsx";
 import { PlanTaskFlows } from "./PlanTaskFlows.tsx";
 import { PlanTopicView } from "./PlanTopicView.tsx";
 import { RejectControl } from "./RejectControl.tsx";
@@ -47,6 +48,7 @@ export function PlanApprovalPanel({
   onApproved,
   onRejected,
   onPassed,
+  heading = "h4",
 }: {
   live: LiveState;
   agentName: string;
@@ -62,6 +64,8 @@ export function PlanApprovalPanel({
   ) => void;
   onRejected?: (title: string, cycle: string) => void;
   onPassed?: (title: string) => void;
+  // 見出しの段。あなた待ちの行は画面の見出し（h2）の直下に並ぶので h3、課題の詳細の節の中では h4。
+  heading?: "h3" | "h4";
 }) {
   const { result, reload } = useScreenData(
     live,
@@ -74,16 +78,12 @@ export function PlanApprovalPanel({
       ? result.data.approval.version
       : null;
   const { updated, clear } = usePlanUpdated(shownVersion);
-  if (result.state === "loading") return <p>{LOADING_TEXT}</p>;
+  if (result.state === "loading") return <Loading />;
   if (result.state === "error") {
     return isNotAwaitingError(result.error) ? (
       <p data-testid="panel-not-awaiting">{PANEL_NOT_AWAITING_TEXT}</p>
     ) : (
-      <p role="alert">
-        {result.error instanceof Error
-          ? result.error.message
-          : String(result.error)}
-      </p>
+      <ErrorText error={result.error} />
     );
   }
   const summary = result.data.approval;
@@ -93,6 +93,7 @@ export function PlanApprovalPanel({
   return (
     <PanelBody
       summary={summary}
+      heading={heading}
       agentName={agentName}
       id={id}
       proposal={proposal}
@@ -112,6 +113,7 @@ export function PlanApprovalPanel({
 
 function PanelBody({
   summary,
+  heading: Heading,
   agentName,
   id,
   proposal,
@@ -124,6 +126,7 @@ function PanelBody({
   onApproved,
 }: {
   summary: ApprovalSummary;
+  heading: "h3" | "h4";
   agentName: string;
   id: string;
   proposal: boolean;
@@ -164,9 +167,9 @@ function PanelBody({
     <div className="plan-panel" data-testid="plan-panel">
       {brief !== null ? (
         <section aria-label="承認の本文" data-testid="plan-panel-brief">
-          <h4>何を・どこまで</h4>
+          <Heading>何を・どこまで</Heading>
           <p className="plan-brief-text">{brief.what}</p>
-          <h4>なぜいま</h4>
+          <Heading>なぜいま</Heading>
           <p className="plan-brief-text">{brief.why}</p>
         </section>
       ) : body !== null ? (
@@ -178,7 +181,7 @@ function PanelBody({
         <p data-testid="plan-panel-budget">
           費用の上限{" "}
           {plan.budget_limit_usd !== null
-            ? `${usd(plan.budget_limit_usd)} USD`
+            ? formatUsd(plan.budget_limit_usd)
             : BUDGET_UNSET_TEXT}
         </p>
       ) : null}
@@ -186,7 +189,7 @@ function PanelBody({
         <p data-testid="plan-panel-estimate">
           費用の見込み{" "}
           {plan.budget_usd !== null
-            ? `${usd(plan.budget_usd)} USD`
+            ? formatUsd(plan.budget_usd)
             : BUDGET_UNSET_TEXT}
         </p>
       ) : null}
@@ -202,24 +205,24 @@ function PanelBody({
       ) : null}
       {plan && plan.tasks.length > 0 ? (
         <section aria-label="計画のタスク" data-testid="plan-panel-tasks">
-          <h4>計画のタスク（{plan.tasks.length}）</h4>
+          <Heading>計画のタスク（{plan.tasks.length}）</Heading>
           {/* 承認の前はタスクの ID が無いので、箱は押せない */}
           <TaskTree tasks={plan.tasks} />
         </section>
       ) : null}
-      {plan ? <PlanTaskFlows tasks={plan.tasks} heading="h4" /> : null}
+      {plan ? <PlanTaskFlows tasks={plan.tasks} heading={Heading} /> : null}
       {summary.spec_draft_answers.length > 0 ? (
         <section
           aria-label="下書きづくりで答えた問い"
           data-testid="plan-panel-spec-answers"
         >
-          <h4>下書きづくりで答えた問い</h4>
+          <Heading>下書きづくりで答えた問い</Heading>
           <SpecAnswerList answers={summary.spec_draft_answers} showBy />
         </section>
       ) : null}
       {plan && plan.topics.length > 0 ? (
         <section aria-label="決めてほしいこと" data-testid="plan-panel-topics">
-          <h4>決めてほしいこと</h4>
+          <Heading>決めてほしいこと</Heading>
           {plan.topics.map((t, i) => (
             <PlanTopicView key={`${i}:${t.title}`} topic={t} />
           ))}
@@ -236,6 +239,7 @@ function PanelBody({
       <div className="plan-panel-actions">
         <button
           type="button"
+          className="primary"
           data-testid="plan-panel-approve"
           disabled={busy}
           onClick={() => void approve()}
@@ -280,7 +284,7 @@ function PanelBody({
           onReject={(reason) => void pass(reason)}
         />
       ) : null}
-      {notice ? <p role="alert">{notice}</p> : null}
+      {notice ? <ErrorText error={notice} /> : null}
     </div>
   );
 }

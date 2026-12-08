@@ -121,6 +121,7 @@ func challengesHandler(fleet *Fleet, checks *checkCache, now func() time.Time) h
 		var runs []*core.CardRuns
 		var read *cardRead
 		var goals map[string][]core.Goal
+		var issues map[string]int
 		// ストアを読むのは 1 回の借りの中だけ（1 つの一貫した読み取り）。gh の取得は借りを返してから行う。
 		err := readForCards(ctx, fleet, r.PathValue("name"), func(st *core.Store) (err error) {
 			if cs, err = st.ListChallenges(ctx, opt); err != nil {
@@ -136,6 +137,9 @@ func challengesHandler(fleet *Fleet, checks *checkCache, now func() time.Time) h
 			if goals, err = st.ListChallengeGoals(ctx); err != nil {
 				return err
 			}
+			if issues, err = st.ListIssueNumbers(ctx); err != nil {
+				return err
+			}
 			read, err = loadCardOverview(ctx, st)
 			return err
 		})
@@ -147,7 +151,11 @@ func challengesHandler(fleet *Fleet, checks *checkCache, now func() time.Time) h
 		t := now()
 		out := view.ListCardResponse{Challenges: make([]view.ChallengeCard, 0, len(cs))}
 		for i, c := range cs {
-			out.Challenges = append(out.Challenges, view.FromChallengeCard(c, runs[i].Derive(c, ov, t), goals[c.ID]))
+			var issue *int
+			if n, ok := issues[c.ID]; ok {
+				issue = &n
+			}
+			out.Challenges = append(out.Challenges, view.FromChallengeCard(c, runs[i].Derive(c, ov, t), goals[c.ID], issue))
 		}
 		writeJSON(w, http.StatusOK, out)
 	}

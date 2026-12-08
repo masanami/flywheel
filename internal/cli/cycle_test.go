@@ -121,7 +121,7 @@ func assertSidePhases(t *testing.T, doc map[string]any) {
 	t.Helper()
 	for side, want := range map[string][]string{
 		"plan": {"ingest", "classify", "plan", "supervise", "backup"},
-		"exec": {"release", "settle", "run", "verify", "supervise", "learn", "improve", "backup"},
+		"exec": {"release", "settle", "run", "verify", "supervise", "backup"},
 	} {
 		if got := sidePhaseNames(t, doc, side); !slices.Equal(got, want) {
 			t.Errorf("%s phases = %v, want %v", side, got, want)

@@ -49,7 +49,7 @@ func autoIngestDue(ctx context.Context, tx *sql.Tx, sources []SourceEntry, now t
 	}
 	// 個別の操作（plan --auto など）が作る周と、実行の側の周は、取り込みの段を持たないので数えない。
 	var recent int
-	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM cycle WHERE started_at >= ? AND COALESCE(side, '') <> '`+string(CycleSideExec)+`' AND `+notIndividualOpFilter,
+	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM cycle WHERE started_at >= ? AND COALESCE(side, '') NOT IN ('`+string(CycleSideExec)+`', '`+string(CycleSideRetro)+`') AND `+notIndividualOpFilter,
 		formatTimestamp(now.Add(-autoIngestCheckInterval))).Scan(&recent)
 	return recent == 0, err
 }

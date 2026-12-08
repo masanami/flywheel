@@ -216,7 +216,9 @@ function show(o: Over = {}): ShowCardResponse {
       children: [],
       cost_usd: 0,
       dependencies: [],
+      done_at: null,
       id: "C-1",
+      issue_number: null,
       next_human_actions: [],
       parent: null,
       progress: null,
@@ -732,7 +734,7 @@ it("#810: 前提・この後のリンクの横に、そのタスクの表示の�
     }),
   );
   expect(
-    within(within(root).getByTestId("task-prerequisites")).getByText("済み"),
+    within(within(root).getByTestId("task-prerequisites")).getByText("完了"),
   ).toBeTruthy();
 });
 
@@ -808,6 +810,8 @@ it("AC-84 #931: 要約の Markdown の記法は整えず文字のまま出る", 
   const el = within(root).getByTestId("delegate-summary");
   expect(el.textContent).toBe(text);
   expect(el.querySelector("a, h1, strong")).toBeNull();
+  // 改行は保ち、長い語は途中でも折り返す（#1736）
+  expect(el).toHaveClass("card-detail-multiline");
 });
 
 it("AC-67 AC-68 AC-69 AC-70 AC-80 #931: 成果物の種類（語に直す）・状態（記録のまま）・http(s) だけのリンク・統合先の語", async () => {
@@ -1717,7 +1721,7 @@ it("AC-167 AC-168 AC-169 #1229: 費用は小数 2 桁の USD、null は「—」
   expect(rowsOf(sec).map((r) => r[3])).toEqual([
     "1.94 USD",
     "—",
-    "2.00 USD（実費未確定）",
+    "2 USD（実費未確定）",
   ]);
 });
 
@@ -1811,7 +1815,9 @@ it("AC-148 #1263: flow_reason があるタスクに「フローを選んだ理�
   });
   const sec = within(v.getByTestId("task-flow-reason"));
   expect(sec.getByRole("heading", { name: "フローを選んだ理由" })).toBeTruthy();
-  expect(sec.getByText("小さな修正のため")).toBeTruthy();
+  expect(sec.getByText("小さな修正のため")).toHaveClass(
+    "card-detail-multiline",
+  );
   expect(v.getByTestId("task-planned-flow").textContent).toContain(
     "簡略な実装（ticket-light）",
   );

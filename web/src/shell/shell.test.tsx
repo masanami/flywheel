@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   act,
   fireEvent,
@@ -143,6 +145,62 @@ it("AC-80 #803: あなたを待っているものが 2 件のエージェント�
   const link = await within(rail()).findByRole("link", { name: /alpha/ });
   await waitFor(() =>
     expect(within(link).getByTestId("waiting-count")).toHaveTextContent("2"),
+  );
+});
+
+// #1734: 左の列の待ちの件数は人の番の橙で塗る（黄の塗りつぶしをやめる）。左の列は配色によらず暗いので、
+// 暗い配色の人の番の色を使う。
+it("左の列の待ちの件数の塗りは、暗い配色の人の番の色", () => {
+  const css = readFileSync(join(import.meta.dirname, "../styles.css"), "utf8");
+  const value = (name: string, from = 0) =>
+    css.slice(from).match(new RegExp(`${name}:\\s*([^;]+);`))?.[1];
+  const dark = css.indexOf("@media (prefers-color-scheme: dark)");
+  expect(dark).toBeGreaterThan(0);
+  expect(value("--rail-count-bg")).toBe(value("--st-human", dark));
+  expect(value("--rail-count-bg")).not.toBe(
+    value("--board-needs-human-border"),
+  );
+});
+
+// #1759: 試作 v8 に寄せる。「その他」は左の列の最下部、上の帯の「あなた待ち」に橙の件数の丸。
+const shellCss = () =>
+  readFileSync(join(import.meta.dirname, "../screens/shell/shell.css"), "utf8");
+const ruleOf = (css: string, selector: string) => {
+  const at = css.indexOf(`${selector} {`);
+  return at < 0 ? "" : css.slice(at, css.indexOf("}", at));
+};
+
+it("#1759: 「その他」は左の列のエージェントの並びの後ろ、最下部の区切りの中に出る", async () => {
+  await open([{ name: "alpha" }, { name: "beta" }]);
+  const other = await within(rail()).findByRole("link", { name: "その他" });
+  const more = other.closest(".rail-more");
+  expect(more).not.toBeNull();
+  expect(more?.parentElement).toBe(rail());
+  expect(rail().lastElementChild).toBe(more);
+  expect(other.querySelector(".agent-initial")).not.toBeNull();
+  expect(ruleOf(shellCss(), ".agent-rail")).toMatch(/flex-direction: column/);
+  expect(ruleOf(shellCss(), ".rail-more")).toMatch(/margin-top: auto/);
+});
+
+it("#1759: 上の帯の「あなた待ち」に、左の列と同じ件数が橙の丸で出る。0 件なら出ない", async () => {
+  await open(
+    [{ name: "alpha", needsHuman: planAndAnswer }, { name: "beta" }],
+    "#/a/alpha/work",
+  );
+  const link = within(topNav()).getByRole("link", { name: "あなた待ち" });
+  await waitFor(() =>
+    expect(within(link).getByTestId("top-waiting-count")).toHaveTextContent(
+      "2",
+    ),
+  );
+  const railLink = within(rail()).getByRole("link", { name: /alpha/ });
+  expect(within(railLink).getByTestId("waiting-count")).toHaveTextContent("2");
+  expect(ruleOf(shellCss(), ".top-count")).toMatch(
+    /background: var\(--st-human\)/,
+  );
+  window.location.hash = "#/a/beta/work";
+  await waitFor(() =>
+    expect(within(topNav()).queryByTestId("top-waiting-count")).toBeNull(),
   );
 });
 
@@ -318,8 +376,8 @@ it("AC-101 #803 #1547: ハッシュが #/a/<名前>/work のとき「仕事の�
 it.each([
   ["now", "waiting", /^あなた待ち/],
   ["challenges", "work", /^仕事の状態$/],
-  ["cycle", "other", /^その他$/],
-  ["followups", "other", /^その他$/],
+  ["cycle", "other", /^その他・手動の操作$/],
+  ["followups", "other", /^その他・手動の操作$/],
 ])("#1582: 古い URL（%s）は %s へ移る", async (path, to, title) => {
   await open([{ name: "alpha" }], `#/a/alpha/${path}`);
   expect(
@@ -334,7 +392,8 @@ it("#1547: 目標と優先度・設定は、右の対話の欄で伝える旨の
     await screen.findByRole("heading", { name: "目標と優先度" }),
   ).toBeInTheDocument();
   expect(
-    screen.getByText("当面は右の対話の欄で伝えてください。"),
+    // #1768: 案内は画面の末尾の注記にまとめた
+    screen.getByText(/当面は、右の対話の欄で伝えて変えてもかまいません。/),
   ).toBeInTheDocument();
   window.location.hash = "#/a/alpha/settings";
   expect(

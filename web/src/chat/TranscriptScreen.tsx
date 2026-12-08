@@ -1,13 +1,14 @@
 import { api } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
 import type { ChatTranscriptEntry } from "../api/types.gen.ts";
-import { LOADING_TEXT } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
+import { ErrorText } from "../parts/ErrorText.tsx";
+import { Loading } from "../parts/Loading.tsx";
+import { When } from "../parts/When.tsx";
 import { NotFound } from "../shell/NotFound.tsx";
 import { hrefOf } from "../shell/route.ts";
 import { useScreenData } from "../shell/useScreenData.ts";
-import { shortTime } from "../when.ts";
 import { errorText } from "./errorText.ts";
 import {
   CHAT_TRANSCRIPT_KIND_TEXTS,
@@ -46,14 +47,15 @@ export function TranscriptScreen({
   return (
     <article className="transcript" data-testid="chat-transcript">
       <h2>会話の全文</h2>
-      {result.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
+      {result.state === "loading" ? <Loading /> : null}
       {result.state === "error" ? (
         code === "transcript_unavailable" ? (
-          <p role="alert" data-testid="chat-transcript-unavailable">
-            {CHAT_TRANSCRIPT_UNAVAILABLE_TEXT}
-          </p>
+          <ErrorText
+            error={CHAT_TRANSCRIPT_UNAVAILABLE_TEXT}
+            testId="chat-transcript-unavailable"
+          />
         ) : (
-          <p role="alert">{errorText(result.error)}</p>
+          <ErrorText error={errorText(result.error)} />
         )
       ) : null}
       {result.state === "ready" ? (
@@ -73,9 +75,9 @@ function Entry({ entry: e }: { entry: ChatTranscriptEntry }) {
   const kind = CHAT_TRANSCRIPT_KIND_TEXTS[e.kind] ?? e.kind;
   return (
     <li data-testid="transcript-entry" data-kind={e.kind}>
-      <div className="now-hint">
+      <div className="hint">
         <b>{e.tool !== null ? `${kind}: ${e.tool}` : kind}</b>{" "}
-        {e.at !== null ? <time dateTime={e.at}>{shortTime(e.at)}</time> : null}
+        {e.at !== null ? <When at={e.at} /> : null}
       </div>
       {e.kind === "assistant" ? (
         <Markdown text={e.text} />
@@ -83,7 +85,7 @@ function Entry({ entry: e }: { entry: ChatTranscriptEntry }) {
         <pre className="transcript-text">{e.text}</pre>
       )}
       {e.truncated ? (
-        <p className="now-hint">{CHAT_TRANSCRIPT_TRUNCATED_TEXT}</p>
+        <p className="hint">{CHAT_TRANSCRIPT_TRUNCATED_TEXT}</p>
       ) : null}
     </li>
   );

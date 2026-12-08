@@ -8,6 +8,7 @@ import type {
   StatusResponse,
   Workspace,
 } from "../api/types.gen.ts";
+import { errorMessage } from "../parts/errorMessage.ts";
 import { parseHash } from "../shell/route.ts";
 
 export interface WorkspaceData {
@@ -62,7 +63,7 @@ async function loadWorkspace(name: string): Promise<WorkspaceData> {
     ]);
     return { status, challenges, cycle };
   } catch (e) {
-    return { error: String(e) };
+    return { error: errorMessage(e) };
   }
 }
 
@@ -125,7 +126,7 @@ export function useLive(): LiveState {
       return list.workspaces;
     } catch (e) {
       if (token === gen.current.list) {
-        setState((s) => ({ ...s, loadError: String(e) }));
+        setState((s) => ({ ...s, loadError: errorMessage(e) }));
       }
       return null;
     }

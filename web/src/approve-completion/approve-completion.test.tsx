@@ -30,6 +30,7 @@ import {
   HEAD_UNREADABLE_TEXT,
   HOLD_BUTTON_NOTE,
   NOT_AWAITING_COMPLETION_TEXT,
+  usedText,
 } from "./words.ts";
 
 beforeEach(() => {
@@ -1120,9 +1121,10 @@ it("#1558: 要旨・期待する結果・タスクごとの完了の検証の判
   expect(
     within(body).getByTestId("completion-recommendation").textContent,
   ).toContain("承認");
-  expect(within(body).getByTestId("completion-budget").textContent).toBe(
-    "使った額 5 USD / 上限 30 USD",
-  );
+  // 課題の詳細の頭では、判断の箱の下端に課題全体の使った額を出すので、部品の中の使った額は出さない（#1777）。
+  expect(within(body).queryByTestId("completion-budget")).toBeNull();
+  expect(usedText(5, 30)).toBe("使った額 5 USD／上限 30 USD");
+  expect(usedText(5, null)).toBe("使った額 5 USD");
 });
 
 it("#1558: 満たしていない検証が 1 つでもあれば推奨は「詳細を確かめる」。値の無い項目（検証・額・要旨）は出さない", async () => {
@@ -1467,4 +1469,14 @@ it("#1654: 課題の詳細の頭にも 2 つのボタンが出て、「承認」
   const posts = requests.filter((r) => r.method === "POST");
   expect(posts).toHaveLength(1);
   expect(posts[0]?.body).toBe('{"version":7,"release_heads":{}}');
+});
+
+// #1761: 完了確認の「承認」は主のボタン。「完了だけ承認」は主にしない。
+it("完了確認の「承認」は主のボタンの印を持ち、「完了だけ承認」は持たない", async () => {
+  setup();
+  const m = await open();
+  expect(await button(m)).toHaveClass("primary");
+  expect(within(m).getByTestId("completion-approve-hold")).not.toHaveClass(
+    "primary",
+  );
 });

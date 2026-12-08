@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Loading } from "./Loading.tsx";
 import { renderFigure } from "./loadMermaid.ts";
 
 type State =
@@ -26,7 +27,7 @@ export function FigureView({ figure }: { figure: string | null }) {
   return (
     <section aria-label="図" data-stage="figure" className="card-detail-figure">
       <h3>図</h3>
-      {state.status === "loading" && <p>図を読み込み中...</p>}
+      {state.status === "loading" && <Loading text="図を読み込み中..." />}
       {state.status === "svg" && (
         // svg は securityLevel: "strict" で描いた Mermaid の出力
         <div
@@ -36,7 +37,7 @@ export function FigureView({ figure }: { figure: string | null }) {
         />
       )}
       {state.status === "text" && (
-        <pre data-testid="figure-text" style={{ whiteSpace: "pre-wrap" }}>
+        <pre data-testid="figure-text" className="card-detail-multiline">
           {figure}
         </pre>
       )}

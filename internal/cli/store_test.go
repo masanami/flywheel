@@ -123,6 +123,7 @@ func TestRun_AllRequiresStoreCommandsRejectTooNewStoreForEveryRegisteredCommand(
 		{"reject", "C-1", "--reason", "r"},
 		{"withdraw", "C-1", "--reason", "r"},
 		{"pass", "C-1"},
+		{"priority", "C-1", "P3"},
 		{"op", "add", "C-1", "--kind", "release", "--summary", "s"},
 		{"op", "exec"},
 		{"dep", "add", "C-1", "C-2"},

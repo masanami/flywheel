@@ -1,11 +1,13 @@
 import type { Progress } from "../api/types.gen.ts";
 import {
-  PROGRESS_CATEGORY_LABELS,
   PROGRESS_REASON_LABELS,
-  STEP_LABELS,
   label,
+  otherRunningTasksText,
+  progressCategoryLabel,
+  stepText,
 } from "../labels.ts";
-import { shortTime } from "../when.ts";
+import { Tag } from "./Tag.tsx";
+import { When } from "./When.tsx";
 
 // 課題の区分は一覧・詳細とも card.progress のみから表示する。
 export function ProgressCategory({
@@ -15,11 +17,9 @@ export function ProgressCategory({
   const category = progress?.category;
   if (category != null) {
     return (
-      <span className="status-pill" data-testid="progress-category">
-        {Object.hasOwn(PROGRESS_CATEGORY_LABELS, category)
-          ? PROGRESS_CATEGORY_LABELS[category]
-          : PROGRESS_CATEGORY_LABELS.unknown}
-      </span>
+      <Tag className="status-pill" data-testid="progress-category">
+        {progressCategoryLabel(category)}
+      </Tag>
     );
   }
   if (progress?.planning)
@@ -29,14 +29,14 @@ export function ProgressCategory({
   // 完了・取り下げは活動中の区分を持たない。その他の区分欠落は推測しない。
   if (state === "done" || state === "withdrawn")
     return (
-      <span className="status-pill">
+      <Tag className="status-pill">
         {state === "done" ? "完了" : "取り下げ"}
-      </span>
+      </Tag>
     );
   return (
-    <span className="status-pill" data-testid="progress-category">
+    <Tag className="status-pill" data-testid="progress-category">
       区分を確認できません
-    </span>
+    </Tag>
   );
 }
 
@@ -53,11 +53,13 @@ export function ProgressDetails({ progress }: { progress: Progress }) {
   return (
     <>
       {step?.id && (
-        <span>
-          {label(STEP_LABELS, step.id)}
-          {step.attempt != null && `（${step.attempt} 回目）`}
-          {step.other_running_tasks > 0 &&
-            `・ほかに ${step.other_running_tasks} タスクが実行中`}
+        <span className="progress-step-cell">
+          <Tag data-testid="progress-step">{stepText(step)}</Tag>
+          {step.other_running_tasks > 0 && (
+            <small className="progress-others" data-testid="progress-others">
+              {otherRunningTasksText(step.other_running_tasks)}
+            </small>
+          )}
         </span>
       )}
       {(tasks_done != null || tasks_total != null) && (
@@ -76,7 +78,7 @@ export function ProgressDetails({ progress }: { progress: Progress }) {
       )}
       {resume_at && (
         <span>
-          再開: <time dateTime={resume_at}>{shortTime(resume_at)}</time>
+          再開: <When at={resume_at} />
         </span>
       )}
       {ai_handling && <span>AI が対応中</span>}

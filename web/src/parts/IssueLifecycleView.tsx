@@ -2,6 +2,8 @@ import { useState } from "react";
 import { api } from "../api/client.ts";
 import type { IssueLifecycle } from "../api/types.gen.ts";
 import { safeHref } from "../safeHref.ts";
+import { ErrorText } from "./ErrorText.tsx";
+import { errorMessage } from "./errorMessage.ts";
 
 const stateLabels: Record<string, string> = {
   pending: "待機中",
@@ -38,7 +40,7 @@ export function IssueLifecycleView({
       setUpdated({ from: status, result });
       onChanged?.();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -74,7 +76,7 @@ export function IssueLifecycleView({
           クローズを再試行
         </button>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <ErrorText error={error} />}
     </section>
   );
 }

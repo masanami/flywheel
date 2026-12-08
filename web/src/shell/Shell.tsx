@@ -14,6 +14,8 @@ import { ChatContext } from "../chat/context.ts";
 import { ChallengeDetail } from "../detail/ChallengeDetail.tsx";
 import { LOADING_TEXT } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
+import { ErrorText } from "../parts/ErrorText.tsx";
+import { Loading } from "../parts/Loading.tsx";
 import { TaskDetail } from "../task/TaskDetail.tsx";
 import { NoticesContext, useNoticesSource } from "../useNotices.ts";
 import { AgentRail } from "./AgentRail.tsx";
@@ -139,9 +141,9 @@ export function Shell({ live }: { live: LiveState }) {
   let body: ReactNode;
   if (!live.listLoaded) {
     body = live.loadError ? (
-      <p role="alert">読み込みに失敗: {live.loadError}</p>
+      <ErrorText label="読み込みに失敗" error={live.loadError} />
     ) : (
-      <p>{LOADING_TEXT}</p>
+      <Loading />
     );
   } else if (first === undefined) {
     body = <p>{NO_AGENTS_TEXT}</p>;
@@ -153,9 +155,7 @@ export function Shell({ live }: { live: LiveState }) {
     body = <NotFound homeHref={homeOf(first.name)} />;
   } else if (agent.state !== "ok") {
     body = (
-      <p role="alert" data-testid="agent-error">
-        {agent.error ?? agent.state}
-      </p>
+      <ErrorText error={agent.error ?? agent.state} testId="agent-error" />
     );
   } else {
     body = (
@@ -172,16 +172,19 @@ export function Shell({ live }: { live: LiveState }) {
             <TopBar live={live} current={current} agent={agent} />
             <div className="shell-main">
               {live.listLoaded && live.loadError ? (
-                <p role="alert">読み込みに失敗: {live.loadError}</p>
+                <ErrorText label="読み込みに失敗" error={live.loadError} />
               ) : null}
               {live.fleetError ? (
-                <p role="alert">集約の読み込みに失敗: {live.fleetError}</p>
+                <ErrorText
+                  label="集約の読み込みに失敗"
+                  error={live.fleetError}
+                />
               ) : null}
               <div className="shell-body">{body}</div>
             </div>
+            {/* 本文の列の右下（対話の欄の手前）に出す。作り直さない（自動で消さないトーストを、切り替えの間も持ち続ける）。 */}
+            <Toasts agentName={agent?.state === "ok" ? agent.name : null} />
           </div>
-          {/* 作り直さない（自動で消さないトーストを、切り替えの間も持ち続ける）。 */}
-          <Toasts agentName={agent?.state === "ok" ? agent.name : null} />
           {chatAgent ? (
             <>
               {chatOpen ? (

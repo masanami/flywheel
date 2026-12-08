@@ -33,6 +33,98 @@
   --phase-done-bg: #ededea;
   --phase-cancelled-bg: #f7dede;
   --phase-border: #9a9aa2;
+
+  /* 状態の色: 人の番（承認・回答を待つ）は橙、AI が動いている所は紫（試作 docs/features/screen-cleanup/prototype/structure.css）。
+   * 文字・枠の色（--st-human・--st-ai）と、淡い背景（-bg）の組。 */
+  --st-human: #b4530b;
+  --st-human-bg: #fff4e5;
+  --st-ai: #4a3f75;
+  --st-ai-bg: #f1eefb;
+  /* 停止（人の番でも AI の番でもなく止まっている。使用量の上限など）は落ち着いた赤み。誤りの赤・人の番の橙と分ける。
+   * 不明（状態を読めない）は灰。札は塗りと破線の枠で、無色（順番待ち）と分ける。
+   * 完了確認（あなたが確かめる番）は青み。問いの橙・リンクの青・動いている緑と分ける。 */
+  --st-stopped: #9c2c5a;
+  --st-stopped-bg: #fbe9f0;
+  --st-unknown: #7c7c84;
+  --st-unknown-bg: #ececef;
+  --st-confirm: #2563a0;
+  --st-confirm-bg: #e5eef8;
+  /* 塗りの札（.tag[data-fill]）の地と文字。白い文字との対比を 4.5 以上に保つ濃さ（parts/Tag.test.tsx で確かめる）。
+   * 明るい配色は状態色と同じ値、提案・その他は無色寄りの灰。 */
+  --st-fill-fg: #ffffff;
+  --st-plain-fill: #64646c;
+  --st-human-fill: #b4530b;
+  --st-ai-fill: #4a3f75;
+  --st-confirm-fill: #2563a0;
+  /* 優先度の札（目標と優先度の画面。試作 v8 の .p0〜.p4）。P0 は赤み・P1 は人の番の橙・P2〜P4 は段々に淡い灰。
+   * 試作の P3・P4 の灰は白い文字との対比が 4.5 に届かないので、届く範囲で濃くした（screens/goals/priorities.test.ts）。 */
+  --prio-p0-fill: #a3361c;
+  --prio-p1-fill: #b4530b;
+  --prio-p2-fill: #5c5c66;
+  --prio-p3-fill: #6b6b75;
+  --prio-p4-fill: #74747d;
+
+  /* タスクのフローの図（detail/TaskFlow.tsx）: いま・失敗・通った・まだのステップの箱（-fill）と枠・線（-stroke）、文字。
+   * 試作（docs/features/screen-cleanup/prototype/v8.css の .v5-flow）に合わせ、いまは人の番の橙、通った道は濃い灰、まだは淡い灰（線は点線）。 */
+  --flow-current-fill: var(--st-human-bg);
+  --flow-current-stroke: var(--st-human);
+  --flow-current-text: var(--st-human);
+  --flow-failed-fill: #fee2e2;
+  --flow-failed-stroke: #b91c1c;
+  --flow-visited-fill: #e9e9ef;
+  --flow-visited-stroke: #3f3f4a;
+  --flow-idle-fill: #ffffff;
+  --flow-idle-stroke: #c4c4cc;
+  --flow-text: #3f3f4a;
+  --flow-idle-text: var(--board-muted-fg);
+
+  /* 左の列（screens/shell/shell.css）。試作でも配色によらず常に暗いので、暗い配色の側には値を置かない。 */
+  --rail-bg: #1c1c1f;
+  --rail-fg: #d0d0d6;
+  --rail-muted-fg: #b5b5bd;
+  --rail-item-bg: #3a3b42;
+  --rail-item-fg: #ffffff;
+  --rail-active-bg: #ffffff;
+  --rail-active-fg: #1c1c1f;
+  --rail-active-ring: #7cc4b4;
+  --rail-error-fg: #ffc4bc;
+  /* 待ちの件数は人の番の橙。左の列は常に暗いので、暗い配色の --st-human と同じ値。 */
+  --rail-count-bg: #f5a25d;
+  --rail-count-fg: #1c1c1f;
+  --rail-divider: #333338;
+
+  /* 余白の刻み（4px を 1 とする。半分の刻みは 0-5・1-5 のように書く）。 */
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-2-5: 10px;
+  --space-3: 12px;
+  --space-3-5: 14px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  /* 文字の大きさの刻み（本文は --text-base）。 */
+  --text-2xs: 10px;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-base: 14px;
+  --text-lg: 15px;
+  --text-xl: 16px;
+  --text-2xl: 20px;
+
+  /* 角の丸めの刻み。 */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+  --radius-2xl: 12px;
+  --radius-pill: 999px;
+  --radius-round: 50%;
+  /* 主のボタンの文字の色。人の番の橙（--st-human）の地に載せる（ライトは白・ダークは暗色。どちらもコントラスト比 4.5 以上）。 */
+  --st-human-on: #ffffff;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -66,6 +158,41 @@
     --phase-done-bg: #2a2b30;
     --phase-cancelled-bg: #4a2323;
     --phase-border: #6b6b72;
+    --st-human-on: #1c1c1f;
+
+    --st-human: #f5a25d;
+    --st-human-bg: #3a2a18;
+    --st-ai: #c9bdf5;
+    --st-ai-bg: #2b2440;
+    --st-stopped: #e0709a;
+    --st-stopped-bg: #3d1f2b;
+    --st-unknown: #8a8a92;
+    --st-unknown-bg: #2c2c31;
+    --st-confirm: #4f8fc0;
+    --st-confirm-bg: #1c2b3a;
+    /* 暗い配色の状態色は明るく、白い文字が読めないので、塗りの地は濃い色を別に持つ。 */
+    --st-fill-fg: #ffffff;
+    --st-plain-fill: #5a5a62;
+    --st-human-fill: #a5490a;
+    --st-ai-fill: #6b4fa0;
+    --st-confirm-fill: #2d6ea8;
+    --prio-p0-fill: #a3361c;
+    --prio-p1-fill: #a5490a;
+    --prio-p2-fill: #5c5c66;
+    --prio-p3-fill: #6b6b75;
+    --prio-p4-fill: #74747d;
+
+    --flow-current-fill: var(--st-human-bg);
+    --flow-current-stroke: var(--st-human);
+    --flow-current-text: var(--st-human);
+    --flow-failed-fill: #4a2323;
+    --flow-failed-stroke: #f2b8b5;
+    --flow-visited-fill: #3a3b42;
+    --flow-visited-stroke: #c8c8d0;
+    --flow-idle-fill: #1e1f24;
+    --flow-idle-stroke: #5c5d66;
+    --flow-text: #e7e7ea;
+    --flow-idle-text: var(--board-muted-fg);
   }
 }
 
@@ -75,7 +202,7 @@
 
 body {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 1.6;
   color-scheme: light dark;
   background: var(--board-bg);
@@ -92,42 +219,54 @@ body {
   gap: 0.35rem;
 }
 
-.approval-control button {
-  font: inherit;
-  font-size: 0.72rem;
-  padding: 0.15rem 0.5rem;
-  border-radius: 4px;
-  border: 1px solid var(--board-needs-human-border);
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
+/* 承認の操作の中のボタンは共通の button の形（丸い）をそのまま使う。確定の「承認」は主のボタン（.primary）。 */
 
-.approval-control button:disabled {
-  cursor: default;
-  opacity: 0.6;
+/* 完了確認の部品（approve-completion/CompletionApproval.tsx。あなた待ちの行と課題の詳細の判断の箱）の本文・推奨・承認の対象・使った額。
+ * 試作 v8 の .v4-body・.v4-rec・.v3-pr・.v3-used。 */
+.approval-body p {
+  margin: var(--space-1-5) 0;
 }
-
-/* 確定ボタンの強調。セレクタを `.approval-control button.approval-control-confirm` にしているのは詳細度のため
-   （単独のクラスでは、直前の `.approval-control button` の background・color に負ける）。 */
-.approval-control button.approval-control-confirm {
-  background: var(--board-needs-human-border);
-  /* 背景は両テーマとも暖色系（light #e8b93f / dark #caa03a）。color: inherit の
-     ままだとダークテーマで前景が #e7e7ea になりコントラスト比が約 2.1:1 に落ち、
-     0.72rem の小さいラベルが読めなくなる（WCAG AA の 4.5:1 未満）。承認は
-     誤操作の影響が大きい操作なので、文字色を暗色に固定して両テーマで読めるようにする。 */
-  color: #1c1c1f;
+.approval-rec {
+  margin: var(--space-2) 0;
+  padding: var(--space-1-5) var(--space-2-5);
+  border-radius: var(--radius-md);
+  background: var(--st-ai-bg);
 }
-
-.approval-control-question {
-  font-size: 0.72rem;
+.approval-rec > .approval-rec-badge,
+.approval-rec > b {
+  margin-right: var(--space-1-5);
+}
+.approval-targets {
+  margin: var(--space-1-5) 0;
+}
+.approval-targets > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.approval-targets > ul > li,
+.approval-targets > p {
+  margin: var(--space-1-5) 0;
+  padding: var(--space-1-5) var(--space-2-5);
+  border: 1px solid var(--board-border);
+  border-radius: var(--radius-md);
+  background: var(--board-card-bg);
+  font-size: var(--text-md);
+}
+.approval-used {
+  margin: var(--space-2) 0 0;
   color: var(--board-muted-fg);
+  font-size: var(--text-sm);
+}
+
+/* 誤りの表示（共通の部品 ErrorText）。役割が alert の誤りは、この印で誤りの色にする。 */
+.error-text {
+  color: var(--board-error-fg);
 }
 
 .approval-control-error {
   flex-basis: 100%;
   margin: 0;
-  font-size: 0.7rem;
   color: var(--board-error-fg);
 }
 
@@ -138,6 +277,16 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* 表の横スクロールの枠（設定の表・タスクの詳細のステップの表）。画面の中身（.shell-body）は語の途中でも折り返すので、
+ * 列の多い表は狭い幅で語が 1 字ずつ折れて読めなくなる。枠の中では空白でだけ折り（日本語の続きも途中で折らない）、
+ * 表が枠より広ければ枠の中で横にスクロールさせる（幅 360px）。 */
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+
 /* 通したコンフリクトの解消の行（共有の部品 ConflictFixesView）。直したファイルの名前は、ディレクトリを含む空白の無い長い語になりうる
  * （幅 360px の試験では 19 字の名前でも枠に収まらなかった。極端に長い名前は web/src/mock/tree.ts・moved.ts の偽のデータ）。語の途中でも折り返す。 */
 .conflict-fix {
@@ -145,7 +294,6 @@ body {
 }
 
 /* 承認方法の案内。ターミナルのコマンドは長い。flex の子の最小幅（内容幅）で親を押し広げず、列の幅の中で横スクロールさせる（幅 360px）。 */
-/* ターミナルのコマンドは長い。flex の子の最小幅（内容幅）で親を押し広げず、列の幅の中で横スクロールさせる（幅 360px）。 */
 .approval-guide-item {
   flex: 1 1 100%;
   min-width: 0;
@@ -158,19 +306,17 @@ body {
   font-size: 0.75rem;
 }
 
-/* 「サイクルを回す」「サイクルを止める」の結果の知らせ（外枠と「その他」の画面で共有）。 */
+/* 「サイクルを回す」の結果の知らせ（外枠と「その他」の画面で共有）。止めるときの誤りは ErrorText（.error-text）。 */
 .cycle-notice {
   flex-basis: 100%;
-  margin-top: 4px;
-  font-size: 12px;
+  margin-top: var(--space-1);
+  margin-left: var(--space-2);
+  font-size: var(--text-sm);
   white-space: normal;
   overflow-wrap: anywhere;
 }
 .cycle-notice[data-kind="failed"] {
   color: var(--board-error-fg);
-}
-.cycle-notice {
-  margin-left: 0.5rem;
 }
 
 /* 長い文字列の「全文を開く／折りたたむ」: ボタンの見た目ではなく、下線を引いた文字のリンクにする。
@@ -242,7 +388,7 @@ body {
   overflow-x: auto;
   background: var(--board-source-ledger-bg);
   border: 1px solid var(--board-border);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 .md pre code {
   background: none;
@@ -284,7 +430,7 @@ body {
   min-height: 0;
   border-left: 1px solid var(--board-border);
   background: var(--board-card-bg);
-  font-size: 13px;
+  font-size: var(--text-md);
   overflow-wrap: anywhere;
 }
 /* 左の列（64px）を除いて、本文の幅を最低 360px 残す。狭い画面では従来通り縦に並べる。 */
@@ -315,7 +461,7 @@ body {
 }
 .chat-header h2 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 1.5;
 }
 .chat-header button {
@@ -353,7 +499,7 @@ body {
 }
 .chat-message {
   padding: 8px 10px;
-  border-radius: 10px;
+  border-radius: var(--radius-xl);
   max-width: 95%;
   background: var(--phase-done-bg);
   align-self: flex-start;
@@ -374,7 +520,7 @@ body {
   justify-content: flex-end;
   gap: 4px;
   color: var(--board-muted-fg);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .chat-copy {
   display: inline-flex;
@@ -382,7 +528,7 @@ body {
   color: var(--board-muted-fg);
   background: transparent;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 .chat-copy:hover,
 .chat-copy:focus-visible {
@@ -392,16 +538,14 @@ body {
 .chat-latest {
   align-self: center;
   margin: 4px 0;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .chat-state {
   color: var(--board-muted-fg);
   margin: 4px 0;
 }
-/* 返事の途中に送った発言の読まれ方と、まだ読まれていない指示の一覧（#1475）。 */
+/* 返事の途中に送った発言の読まれ方（色と大きさは .hint）と、まだ読まれていない指示の一覧（#1475）。 */
 .chat-delivery {
-  color: var(--board-muted-fg);
-  font-size: 12px;
   margin: 2px 0 0;
 }
 .chat-additions {
@@ -418,7 +562,7 @@ body {
 }
 .chat-additions li {
   border: 1px dashed var(--board-card-border);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   padding: 4px 8px;
 }
 .chat-additions button {
@@ -427,7 +571,7 @@ body {
 .chat-viewing {
   margin: 0;
   padding: 6px 12px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--board-muted-fg);
   background: var(--board-bg);
   border-bottom: 1px solid var(--board-border);
@@ -436,7 +580,7 @@ body {
   margin: 0.5rem 0;
   padding: 0.25rem 0.5rem;
   border: 1px solid var(--board-needs-human-border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   overflow-wrap: anywhere;
 }
 .chat-prompt fieldset {
@@ -505,7 +649,7 @@ body {
 .chat-actions small {
   margin-right: auto;
   color: var(--board-muted-fg);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 /* 狭い画面では本文の下に対話を並べる（外枠の分は screens/shell/shell.css）。 */
 @media (max-width: 60rem) {
@@ -548,17 +692,117 @@ body {
   background: var(--phase-cancelled-bg);
   border-color: var(--board-error-fg);
 }
-.status-pill,
-.action-pill {
-  padding: 0.05rem 0.45rem;
+/* 札（parts/Tag.tsx）。形はここの 1 つ、色は data-tone の種類（parts/Tag.tsx の TAG_TONES）だけ。
+ * 置き場所に固有の調整（位置・塗り）は、画面ごとのクラス（.work-count など）の側に置く。
+ * .status-pill を並べるのは、まだ Tag にしていない「関係」の節の札（detail/Relation.tsx）のため（後で Tag に置き換えて外す）。 */
+.tag,
+.status-pill {
+  display: inline-block;
+  padding: 0 var(--space-1-5);
   border: 1px solid var(--board-border);
-  border-radius: 999px;
-  font-size: 0.8rem;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-sm);
   font-weight: normal;
+  line-height: 1.5;
 }
-.action-pill {
-  background: var(--board-needs-human-bg);
-  border-color: var(--board-needs-human-border);
+.tag[data-tone="human"] {
+  background: var(--st-human-bg);
+  border-color: var(--st-human);
+}
+.tag[data-tone="ai"] {
+  background: var(--st-ai-bg);
+  border-color: var(--st-ai);
+}
+.tag[data-tone="live"] {
+  background: var(--activity-live-bg);
+  color: var(--activity-live-fg);
+  border-color: var(--activity-live-dot);
+}
+.tag[data-tone="error"] {
+  color: var(--board-error-fg);
+  border-color: var(--board-error-fg);
+}
+.tag[data-tone="stopped"] {
+  background: var(--st-stopped-bg);
+  border-color: var(--st-stopped);
+}
+.tag[data-tone="unknown"] {
+  background: var(--st-unknown-bg);
+  border-color: var(--st-unknown);
+  border-style: dashed;
+}
+.tag[data-tone="confirm"] {
+  background: var(--st-confirm-bg);
+  border-color: var(--st-confirm);
+}
+/* 一覧の行に添える札（parts/ListMarks.tsx。試作 v8 の .tag-issue・.v3-impact）。角 4px・11px の小さな枠の札。
+ * Issue の番号は灰、影響のうち main マージは人の番の橙の太字、費用の上限は無色。 */
+.issue-tag,
+.impact-tag {
+  display: inline-block;
+  padding: 0 var(--space-1-5);
+  border: 1px solid var(--board-border);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.issue-tag {
+  color: var(--board-muted-fg);
+}
+.impact-tag {
+  color: var(--board-fg);
+}
+.impact-tag[data-impact="main_merge"] {
+  border-color: var(--st-human);
+  color: var(--st-human);
+  font-weight: 700;
+}
+/* 塗りの形（parts/Tag.tsx の fill。試作 v8 の種類の札）。色の地に白の太字・角 4px。
+ * 塗りの色は種類の札が使う 4 つだけ。枠は地と同じ色にして、枠の形の札と高さをそろえる。 */
+.tag[data-fill] {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--st-fill-fg);
+  font-weight: 700;
+}
+.tag[data-fill][data-tone="plain"] {
+  background: var(--st-plain-fill);
+  border-color: var(--st-plain-fill);
+}
+.tag[data-fill][data-tone="human"] {
+  background: var(--st-human-fill);
+  border-color: var(--st-human-fill);
+}
+.tag[data-fill][data-tone="ai"] {
+  background: var(--st-ai-fill);
+  border-color: var(--st-ai-fill);
+}
+.tag[data-fill][data-tone="confirm"] {
+  background: var(--st-confirm-fill);
+  border-color: var(--st-confirm-fill);
+}
+/* 優先度の札（screens/goals の P0〜P4）。塗りの形の上に、番号ごとの地を載せる。ほかの番号は無色寄り（plain）の塗りのまま。 */
+.tag[data-fill][data-priority="P0"] {
+  background: var(--prio-p0-fill);
+  border-color: var(--prio-p0-fill);
+}
+.tag[data-fill][data-priority="P1"] {
+  background: var(--prio-p1-fill);
+  border-color: var(--prio-p1-fill);
+}
+.tag[data-fill][data-priority="P2"] {
+  background: var(--prio-p2-fill);
+  border-color: var(--prio-p2-fill);
+}
+.tag[data-fill][data-priority="P3"] {
+  background: var(--prio-p3-fill);
+  border-color: var(--prio-p3-fill);
+}
+.tag[data-fill][data-priority="P4"] {
+  background: var(--prio-p4-fill);
+  border-color: var(--prio-p4-fill);
 }
 .dep-unmet {
   color: var(--board-error-fg);
@@ -568,7 +812,7 @@ body {
   overflow-x: auto;
   margin-top: 0.5rem;
   border: 1px solid var(--board-card-border);
-  border-radius: 10px;
+  border-radius: var(--radius-xl);
   background: var(--board-card-bg);
 }
 .tree-canvas {
@@ -605,6 +849,7 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--board-muted-fg);
 }
 a.task-box:hover {
   border-color: var(--board-link);
@@ -615,9 +860,6 @@ a.task-box:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.task-phase {
-  color: var(--board-muted-fg);
-}
 
 /* 課題・タスクの詳細の共通スタイル */
 .detail {
@@ -626,17 +868,13 @@ a.task-box:hover {
   padding: 0.5rem 0 1.5rem;
 }
 .detail h2 {
-  margin: 0.5rem 0;
-  font-size: 20px;
   overflow-wrap: anywhere;
 }
 .detail h3 {
   margin: 1rem 0 0.4rem;
-  font-size: 1rem;
 }
 .detail h4 {
   margin: 0.6rem 0 0.2rem;
-  font-size: 0.9rem;
 }
 .detail-items {
   display: flex;
@@ -658,7 +896,7 @@ a.task-box:hover {
   margin: 0.75rem 0;
   padding: 0.25rem 0.75rem 0.5rem;
   border: 1px solid var(--board-needs-human-border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: var(--board-needs-human-bg);
 }
 .detail-waiting h3 {
@@ -676,7 +914,7 @@ a.task-box:hover {
   margin: 0.3rem 0;
   overflow-wrap: anywhere;
 }
-/* ---- 区分・一覧の行・補足の文（now-*） ---- */
+/* ---- 区分・一覧の行（now-*）。補足の文は .hint ---- */
 .now-block {
   margin: 1rem 0;
   min-width: 0;
@@ -687,11 +925,6 @@ a.task-box:hover {
   align-items: center;
   gap: 0.5rem;
 }
-.now-block h3 {
-  margin: 0.25rem 0;
-  font-size: 1rem;
-}
-.now-list,
 .now-children {
   margin: 0.25rem 0;
   padding-left: 0;
@@ -701,17 +934,6 @@ a.task-box:hover {
   padding-left: 1rem;
   list-style: disc;
 }
-.now-row {
-  padding: 0.4rem 0;
-  border-bottom: 1px solid var(--board-border);
-  overflow-wrap: anywhere;
-}
-.now-hint {
-  margin: 0.1rem 0;
-  color: var(--board-muted-fg);
-  font-size: 0.85rem;
-  overflow-wrap: anywhere;
-}
 .now-command {
   display: block;
   margin: 0.2rem 0;
@@ -719,7 +941,7 @@ a.task-box:hover {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.now-hint .now-command {
+.hint .now-command {
   display: inline;
 }
 
@@ -728,9 +950,6 @@ a.task-box:hover {
   max-width: 100%;
 }
 .plan-topic {
-  border-left: 3px solid currentColor;
-  padding-left: 0.75rem;
-  margin: 0.75rem 0;
   overflow-wrap: anywhere;
 }
 .plan-recommended-mark {
@@ -746,39 +965,9 @@ a.task-box:hover {
   overflow-wrap: anywhere;
 }
 
-/* 「その他」のサイクルの値・すべてのエージェント */
-.cycle-facts {
-  display: grid;
-  gap: 0.4rem;
-  margin: 0.5rem 0 1rem;
-}
-.cycle-facts > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 0.75rem;
-}
-.cycle-facts dt {
-  min-width: 8rem;
-  color: var(--board-muted-fg);
-}
-.cycle-facts dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
+/* すべてのエージェント */
 .all-block {
   margin: 1rem 0;
-}
-.all-waiting,
-.all-agents {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.all-waiting > li,
-.all-agents > li {
-  padding: 0.4rem 0;
-  border-bottom: 1px solid var(--board-border);
-  overflow-wrap: anywhere;
 }
 /* ---- タスクの詳細（#810） ---- */
 .task-detail {
@@ -786,39 +975,16 @@ a.task-box:hover {
 }
 .task-crumb {
   margin: 0;
-  color: var(--board-muted-fg);
-  font-size: 0.85rem;
 }
 .task-links,
-.task-runs,
 .task-holds {
   margin: 0;
   padding-left: 1.2rem;
-}
-.task-runs {
-  list-style: none;
-  padding-left: 0;
-}
-.task-runs li {
-  padding: 0.25rem 0;
-  border-bottom: 1px solid var(--board-border);
 }
 .task-holds > li {
   margin-bottom: 0.5rem;
 }
 
-/* 知らせ（最近起きたこと・対話の欄）。幅の狭い画面でも語が枠からはみ出さない。 */
-.notice-item {
-  overflow-wrap: anywhere;
-  list-style: none;
-}
-.notice-badge {
-  display: inline-block;
-  padding: 0 0.4em;
-  border: 1px solid currentColor;
-  border-radius: 0.6em;
-  font-size: 0.8em;
-}
 .now-ingest-actions {
   display: flex;
   flex-wrap: wrap;
@@ -831,17 +997,7 @@ a.task-box:hover {
   white-space: normal;
 }
 
-/* 意思決定の記録の行。狭い幅で語が枠からはみ出さないよう、長い語は折り返す。 */
-.decision-list {
-  margin: 0;
-  padding-left: 0;
-  list-style: none;
-}
-.decision-list li {
-  padding: 0.35rem 0;
-  border-bottom: 1px solid var(--board-border);
-  overflow-wrap: anywhere;
-}
+/* 意思決定の記録の行（一覧の見た目は .rows）。 */
 .decision-who,
 .decision-what,
 .decision-reason {
@@ -863,11 +1019,13 @@ a.task-box:hover {
 a {
   color: var(--board-link);
 }
+/* ボタンは試作 v8 の丸い形（.st-actions button: 角 999px・余白 4px 14px・文字 13px）。 */
 button {
   font: inherit;
-  padding: 6px 14px;
+  font-size: var(--text-md);
+  padding: var(--space-1) var(--space-3-5);
   border: 1px solid var(--board-border);
-  border-radius: 8px;
+  border-radius: var(--radius-pill);
   background: var(--board-card-bg);
   color: var(--board-fg);
   cursor: pointer;
@@ -889,19 +1047,58 @@ textarea:focus-visible {
 button:not(:disabled):hover {
   border-color: var(--board-muted-fg);
 }
+/* 行の中の開く／閉じるのボタン（parts/OpenToggle.tsx）。札（.tag）と同じ高さの控えめな形。
+ * 開閉の印は試作 v8 の ▸／▾。語の横に並べるときの間は、置き場所の側（waiting.css など）で足す。 */
+.open-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+  background: transparent;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+.open-toggle::before {
+  content: "▸";
+  color: var(--board-muted-fg);
+}
+.open-toggle[aria-expanded="true"]::before {
+  content: "▾";
+}
+.open-toggle:not(:disabled):hover {
+  background: var(--st-human-bg);
+}
+/* 主のボタン（承認・保存・送る・取り込む）。試作 v8 の .primary: 人の番の橙の塗りに太字。 */
+button.primary,
 button[type="submit"],
-.approval-control button.approval-control-confirm,
 .now-ingest-actions button {
-  background: var(--board-chip-active-bg);
-  color: var(--board-chip-active-fg);
-  border-color: var(--board-chip-active-bg);
+  background: var(--st-human);
+  color: var(--st-human-on);
+  border-color: var(--st-human);
+  font-weight: 700;
+}
+button.primary:not(:disabled):hover,
+button[type="submit"]:not(:disabled):hover,
+.now-ingest-actions button:not(:disabled):hover {
+  border-color: var(--st-human);
+  filter: brightness(1.08);
+}
+/* 小さな「編集」の形（試作 v8 の .v3-edit: 余白 1px 10px・文字 12px・丸）。目標と優先度・設定の「編集」。 */
+.small-button {
+  padding: var(--space-0-5) var(--space-2-5);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-sm);
+  line-height: 1.4;
 }
 textarea,
 input[type="text"] {
   font: inherit;
   padding: 6px 8px;
   border: 1px solid var(--board-border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: var(--board-card-bg);
   color: var(--board-fg);
   max-width: 100%;
@@ -909,41 +1106,84 @@ input[type="text"] {
 textarea {
   resize: vertical;
 }
+/* 見出しの大きさ（#1730）。画面の中の h2〜h4 の大きさはここの 1 か所で決める（置き場ごとに上書きしない）。
+ * h2＝画面の見出し、h3＝節・あなた待ちの行の中身、h4＝節の中の小見出し。Markdown の本文（.md）と対話の欄の頭は別に決める。 */
 .shell-body h2 {
-  margin: 4px 0 8px;
-  font-size: 20px;
+  margin: var(--space-1) 0 var(--space-2);
+  font-size: var(--text-2xl);
   line-height: 1.4;
 }
 .shell-body h3 {
-  font-size: 15px;
+  font-size: var(--text-lg);
+}
+.shell-body h4 {
+  font-size: var(--text-base);
+}
+/* 画面の頭: 見出しの下の 1 行の説明（.screen-lead）。 */
+.screen-lead {
+  margin: 0 0 var(--space-3-5);
+  color: var(--board-muted-fg);
+  font-size: var(--text-md);
+}
+/* 画面の末尾の注記（対話の欄で変える案内と例。中の small は例）。試作 v8 の .st-note。 */
+.screen-note {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--st-ai);
+  background: var(--st-ai-bg);
+  font-size: var(--text-md);
+}
+.screen-note small {
+  display: block;
+  color: var(--board-muted-fg);
+}
+/* 補足の灰色の文（#1730）。大きさはこの 1 つ。段落のときだけ上下の余白をそろえる。 */
+.hint {
+  color: var(--board-muted-fg);
+  font-size: var(--text-sm);
+  font-weight: normal;
+  overflow-wrap: anywhere;
+}
+p.hint,
+div.hint {
+  margin: var(--space-1) 0;
 }
 .now-block h3 {
   margin: 0 0 8px;
 }
-.now-list,
-.all-waiting,
-.all-agents,
-.cycle-facts {
+/* 箱（.card）: 中身をまとめる枠。角・枠の色・内側の余白はどの画面でもこの 1 つにそろえる（#1729）。
+ * 外側の余白は置く場所ごとに決める。課題・タスクの詳細の節は、部品の外から並ぶ節なので選択子で同じ見た目を当てる。 */
+.card,
+.detail-section,
+.detail-tree > section,
+.task-detail > section:not(.detail-waiting) {
   background: var(--board-card-bg);
   border: 1px solid var(--board-card-border);
-  border-radius: 10px;
-  padding: 10px 14px;
+  border-radius: var(--radius-xl);
+  padding: var(--space-3) var(--space-3-5);
+}
+.card > h3:first-child {
+  margin-top: 0;
+}
+/* 行の一覧（.rows）: 行を下線で区切る。線の色は箱の枠と同じ。最後の行は線を引かない（#1729）。 */
+.rows {
+  list-style: none;
+  margin: 0;
+}
+.rows:not(.card) {
+  padding: 0;
+}
+.rows > li {
+  padding: var(--space-1-5) 0;
+  border-bottom: 1px solid var(--board-card-border);
+  overflow-wrap: anywhere;
+}
+.rows > li:last-child {
+  border-bottom: none;
 }
 .all-waiting {
   background: var(--board-needs-human-bg);
   border-color: var(--board-needs-human-border);
-}
-.now-list > :last-child,
-.all-waiting > :last-child,
-.all-agents > :last-child {
-  border-bottom: none;
-}
-.now-hint {
-  font-size: 12px;
-}
-.now-list > .notice-item {
-  padding: 5px 0;
-  border-bottom: 1px solid var(--board-border);
 }
 .hold-options {
   list-style: none;
@@ -956,24 +1196,20 @@ textarea {
 .hold-options > li {
   flex: 1 1 160px;
   min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--board-card-border);
-  border-radius: 8px;
-  background: var(--board-card-bg);
 }
 .hold-options > li > button {
-  margin-top: 6px;
+  margin-top: var(--space-1-5);
 }
 .hold-options + [role="alertdialog"] {
   border: 1px solid var(--board-needs-human-border);
-  border-radius: 8px;
+  border-radius: var(--radius-xl);
   background: var(--board-needs-human-bg);
-  padding: 10px;
+  padding: var(--space-3) var(--space-3-5);
 }
 .chat-header button,
 .chat-meta button,
 .now-reload {
-  font-size: 12px;
+  font-size: var(--text-sm);
   padding: 3px 8px;
 }
 .chat-form {
@@ -984,15 +1220,11 @@ textarea {
   display: block;
   margin-bottom: 6px;
 }
-.chat-log .notice-item,
 .chat-session {
   background: var(--board-bg);
   border: 1px solid var(--board-card-border);
-  border-radius: 9px;
-  padding: 8px 10px;
-}
-.chat-log .notice-item .notice-badge {
-  color: var(--board-muted-fg);
+  border-radius: var(--radius-xl);
+  padding: var(--space-2) var(--space-2-5);
 }
 .chat-actions,
 .chat-prompt-actions,
@@ -1001,11 +1233,7 @@ textarea {
 }
 .task-detail > section:not(.detail-waiting) {
   min-width: 0;
-  padding: 12px 14px;
-  margin: 10px 0;
-  background: var(--board-card-bg);
-  border: 1px solid var(--board-card-border);
-  border-radius: 10px;
+  margin: var(--space-2-5) 0;
 }
 .task-detail > section > h3:first-child {
   margin-top: 0;
@@ -1014,21 +1242,15 @@ textarea {
 .plan-question {
   padding: 10px 12px;
   border: 1px solid var(--board-card-border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: var(--board-bg);
   margin: 8px 0;
 }
 .plan-question [data-recommended="true"] {
   font-weight: 600;
 }
-.approval-control button {
-  font-size: 14px;
-  padding: 6px 14px;
-  border-radius: 8px;
-}
-.approval-control-question,
 .approval-control-error {
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .chat-runtime {
@@ -1036,7 +1258,7 @@ textarea {
   gap: 2px;
   padding: 6px 10px;
   border-top: 1px solid var(--board-border);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .chat-runtime-settings {
   display: flex;
@@ -1061,24 +1283,14 @@ textarea {
 .activity-badge {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
-  padding: 0.05rem 0.45rem;
-  border: 1px solid var(--phase-border);
-  border-radius: 999px;
-  font-size: 0.85em;
+  gap: var(--space-1);
 }
 .activity-dot {
   width: 0.55rem;
   height: 0.55rem;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   border: 1px solid currentcolor;
   box-sizing: border-box;
-}
-.activity-badge[data-activity="ai_working"],
-.activity-badge[data-activity="machine_processing"] {
-  background: var(--activity-live-bg);
-  color: var(--activity-live-fg);
-  border-color: var(--activity-live-dot);
 }
 .activity-badge[data-activity="ai_working"] .activity-dot,
 .activity-badge[data-activity="machine_processing"] .activity-dot {
@@ -1107,7 +1319,7 @@ textarea {
   border: 0;
   background: none;
   padding: 0 6px 0 0;
-  font-size: 16px;
+  font-size: var(--text-xl);
   line-height: 1;
   color: var(--board-muted-fg);
   cursor: pointer;
@@ -1124,7 +1336,7 @@ textarea {
   padding: 4px 12px;
 }
 .chat-list-bar button {
-  font-size: 12px;
+  font-size: var(--text-sm);
   padding: 2px 8px;
 }
 .chat-runtime-usage {
@@ -1137,7 +1349,7 @@ textarea {
   padding: 4px;
   background: var(--board-bg);
   border: 1px solid var(--board-card-border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
 }
 .chat-commands button {
   display: block;
@@ -1148,7 +1360,7 @@ textarea {
 }
 .chat-commands li {
   padding: 4px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   cursor: pointer;
 }
 .chat-commands li:hover,

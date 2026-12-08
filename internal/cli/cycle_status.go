@@ -23,8 +23,9 @@ var watchStateWords = map[core.WatchState]string{
 
 // cycleSideWords は側の語。
 var cycleSideWords = map[core.CycleSide]string{
-	core.CycleSidePlan: "計画の側",
-	core.CycleSideExec: "実行の側",
+	core.CycleSidePlan:  "計画の側",
+	core.CycleSideExec:  "実行の側",
+	core.CycleSideRetro: "振り返りの側",
 }
 
 // cycleSideLine は側 1 つの行（走っているか・使った額・終わった理由）。使った額は、走っていればその周の、

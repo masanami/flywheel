@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { type CycleSideCode, api } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
 import { RELOAD_TEXT } from "../labels.ts";
+import { ErrorText } from "../parts/ErrorText.tsx";
+import { errorMessage } from "../parts/errorMessage.ts";
 import { CYCLE_SIDE_LABELS } from "./cycleText.ts";
 
 export const STOP_REQUESTED_TEXT =
   "止める指示を出しました。いまの段が終わると止まります";
 
-// 「<側>を止める」のボタン（側を指定して止める口へ送る）。その側が走っていて、止める指示がまだ出ていないときだけ、呼ぶ側が置く。
+// 「<側>を止める」のボタン（側を指定して止める口へ送る）。見える字は「止める」（表の行が側を示す）、読み上げの名前は「<側>を止める」。その側が走っていて、止める指示がまだ出ていないときだけ、呼ぶ側が置く。
 // 止めるのはサイクルだけで、委譲先の実行は取り消さない。成立したら onDone で画面を読み直す。自動の再送はしない。
 export function CycleStopButton({
   workspace,
@@ -43,8 +45,7 @@ export function CycleStopButton({
       ) {
         setError(RELOAD_TEXT);
       } else {
-        const m = e instanceof Error ? e.message : String(e);
-        setError(`${name}を止められませんでした: ${m}`);
+        setError(`${name}を止められませんでした: ${errorMessage(e)}`);
       }
     } finally {
       if (alive.current) setBusy(false);
@@ -52,20 +53,17 @@ export function CycleStopButton({
   };
 
   return (
-    <span className="cycle-stop-part">
+    <div className="cycle-stop-part">
       <button
         type="button"
         className="cycle-stop"
+        aria-label={`${name}を止める`}
         disabled={busy}
         onClick={stop}
       >
-        {name}を止める
+        止める
       </button>
-      {error ? (
-        <output className="cycle-notice" role="alert">
-          {error}
-        </output>
-      ) : null}
-    </span>
+      {error ? <ErrorText error={error} /> : null}
+    </div>
   );
 }

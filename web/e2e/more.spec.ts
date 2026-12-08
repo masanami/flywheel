@@ -20,12 +20,12 @@ async function noHorizontalScroll(page: Page) {
   expect(m.body).toBeLessThanOrEqual(0);
 }
 
-test("その他: 冒頭の注記と、計画の側・実行の側の行（状態・使った額・最後に終わった理由）と共有の費用の上限が出て、幅 360px で横にはみ出さない", async ({
+test("その他: 冒頭の注記と、サイクルの状態の表の計画の側・実行の側・振り返りの側の行（状態・使った額・最後に終わった理由）と共有の費用の上限が出て、幅 360px で横にはみ出さない", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/other");
   await expect(
-    page.getByRole("heading", { name: "その他", exact: true }),
+    page.getByRole("heading", { name: "その他・手動の操作", exact: true }),
   ).toBeVisible();
   await expect(page.getByTestId("more-lead")).toContainText(
     "日常では使わない画面です。",
@@ -33,9 +33,10 @@ test("その他: 冒頭の注記と、計画の側・実行の側の行（状態
   for (const [side, name] of [
     ["plan", "計画の側"],
     ["exec", "実行の側"],
+    ["retro", "振り返りの側"],
   ]) {
     const row = page.getByTestId(`cycle-side-${side}`);
-    await expect(row.getByRole("heading", { name })).toBeVisible();
+    await expect(row.getByRole("rowheader", { name })).toBeVisible();
     await expect(row.getByTestId("cycle-side-state")).toHaveText("実行中");
     await expect(row.getByTestId("cycle-side-spent")).toContainText("USD");
     await expect(row.getByTestId("cycle-side-end-reason")).toBeVisible();
@@ -66,6 +67,24 @@ test("その他: 「計画の側を止める」を押すと、計画の側だけ
   await noHorizontalScroll(page);
 });
 
+test("その他: 「振り返りの側を止める」を押すと、振り返りの側だけが止める指示を出した旨に変わり、ほかの側の止めるボタンは残る", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/other");
+  const retro = page.getByTestId("cycle-side-retro");
+  await retro.getByRole("button", { name: "振り返りの側を止める" }).click();
+  await expect(retro.getByTestId("cycle-stop-requested")).toBeVisible();
+  for (const [side, name] of [
+    ["plan", "計画の側を止める"],
+    ["exec", "実行の側を止める"],
+  ]) {
+    await expect(
+      page.getByTestId(`cycle-side-${side}`).getByRole("button", { name }),
+    ).toBeVisible();
+  }
+  await noHorizontalScroll(page);
+});
+
 test("その他: 取り込める Issue を選んで取り込むと、課題へのリンクが出る。「読み直す」で一覧を読み直せる", async ({
   page,
 }) => {
@@ -90,7 +109,7 @@ test("その他: 取り込める Issue を選んで取り込むと、課題へ�
 test("その他: ほかの画面の行き先から「すべて」が開く", async ({ page }) => {
   await page.goto("/#/a/alpha/other");
   await expect(
-    page.getByRole("heading", { level: 2, name: "その他" }),
+    page.getByRole("heading", { level: 2, name: "その他・手動の操作" }),
   ).toBeVisible();
   const nav = page.getByRole("navigation", { name: "ほかの画面" });
   await nav.getByRole("link", { name: "すべて", exact: true }).click();

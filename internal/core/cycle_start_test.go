@@ -102,7 +102,7 @@ func TestCheckCycleStart_OnlyLearnWorkIsNoWork(t *testing.T) {
 // trigger と理由の閉じた一覧（internal/view/closedsets.go が写す）。
 func TestCycleStartClosedSets(t *testing.T) {
 	t.Parallel()
-	if got, want := CycleTriggerValues(), []string{"manual", "ui", "approve", "reject", "answer", "budget", "ingest", "continue"}; !reflect.DeepEqual(got, want) {
+	if got, want := CycleTriggerValues(), []string{"manual", "ui", "approve", "reject", "answer", "budget", "ingest", "continue", "withdraw"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("triggers = %v", got)
 	}
 	var reasons []string

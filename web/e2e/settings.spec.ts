@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectNoPageOverflow } from "./overflow.ts";
 
 // 設定の画面（表示と、3 欄の編集）を、偽のデータ（mock モード）で確かめる。値は架空のもの。
 
@@ -86,4 +87,32 @@ test("設定: 宣言の無いエージェントは、既定の値に「既定」
     page.getByTestId("settings-cost").getByTestId("settings-default").first(),
   ).toHaveText("既定");
   await expect(page.getByTestId("settings-auto-cycle")).toContainText("始める");
+});
+
+test("#1736: 幅 360px で、設定の画面はページ全体が横にスクロールせず、表は語の途中で折らずに枠の中で横にスクロールする", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/#/a/alpha/settings");
+  await expect(page.getByTestId("settings-sizes")).toBeVisible();
+  await expectNoPageOverflow(page);
+  // 偽のデータの値は短く 360px に収まるので、折り返せない長い値を足して、表が画面の幅を超える場合を作る
+  for (const id of ["settings-repos", "settings-cost", "settings-sizes"]) {
+    const table = page.getByTestId(id);
+    await table
+      .locator("td")
+      .first()
+      .evaluate((td) => td.append(` ${"x".repeat(120)}`));
+    const frame = await table.evaluate((el) => {
+      const p = el.parentElement as Element;
+      return {
+        overflowX: getComputedStyle(p).overflowX,
+        scroll: p.scrollWidth,
+        client: p.clientWidth,
+      };
+    });
+    expect(frame.overflowX, id).toBe("auto");
+    expect(frame.scroll, id).toBeGreaterThan(frame.client);
+  }
+  await expectNoPageOverflow(page);
 });

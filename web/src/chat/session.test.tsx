@@ -493,7 +493,12 @@ it("問いが複数ある確認は、全部に答えるまで「送る」を押�
 
 async function openList() {
   await open();
-  await panel().findByText(/相談や指示/);
+  await waitFor(() =>
+    expect(screen.getByTestId("chat-log")).toHaveAttribute(
+      "aria-busy",
+      "false",
+    ),
+  );
   fireEvent.click(button("会話の一覧"));
   await panel().findByTestId("chat-sessions");
 }
@@ -581,7 +586,7 @@ it("一覧は、もう一度ボタンを押すと閉じて、欄の記録に戻�
   expect(await panel().findByText("会話はまだありません。")).toBeVisible();
   fireEvent.click(button("会話の一覧を閉じる"));
   expect(screen.queryByTestId("chat-sessions")).toBeNull();
-  expect(panel().getByText(/相談や指示/)).toBeInTheDocument();
+  expect(screen.getByTestId("chat-log")).toBeVisible();
 });
 
 it("一覧を開いたまま文を送ると、欄の記録に戻る", async () => {
@@ -683,9 +688,11 @@ it(
     detail = { spec_cost_usd: 0.4 };
     await open("#/a/alpha/challenges/C-3");
     const spec = await screen.findByTestId("spec-cost", {}, DETAIL_WAIT);
-    expect(spec).toHaveTextContent("仕様づくり $0.40");
+    expect(spec).toHaveTextContent("仕様づくり 0.4 USD");
     expect(spec).toHaveTextContent("実装の予算には数えません");
-    expect(spec.closest("dd")).toContainElement(screen.getByTestId("cost"));
+    expect(spec.closest('[data-testid="detail-used"]')).toContainElement(
+      screen.getByTestId("cost"),
+    );
   },
   DETAIL_TEST_TIMEOUT,
 );

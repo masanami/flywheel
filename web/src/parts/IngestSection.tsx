@@ -6,6 +6,9 @@ import { RELOAD_TEXT } from "../labels.ts";
 import { safeHref } from "../safeHref.ts";
 import { ReleaseOnlyLine } from "../shell/ReleaseOnlyLine.tsx";
 import { hrefOf } from "../shell/route.ts";
+import { ErrorText } from "./ErrorText.tsx";
+import { Loading } from "./Loading.tsx";
+import { errorMessage } from "./errorMessage.ts";
 import type { IngestableResult } from "./useIngestable.ts";
 
 export const INGEST_LOADING_TEXT = "読んでいます";
@@ -43,8 +46,8 @@ export function IngestSection({
   refresh: () => void;
   titleOf: (id: string) => string;
 }) {
-  const ingestItems = ing.state === "ready" ? ing.ingestable.items : [];
-  const ingestError = ing.state === "ready" ? ing.ingestable.error : null;
+  const ingestItems = ing.state === "ready" ? ing.data.items : [];
+  const ingestError = ing.state === "ready" ? ing.data.error : null;
   const ingestCount = ing.state === "ready" ? ingestItems.length : null;
   return (
     <section aria-labelledby="now-ingest-title" className="now-block">
@@ -61,16 +64,12 @@ export function IngestSection({
           読み直す
         </button>
       </div>
-      {ing.state === "loading" ? <output>{INGEST_LOADING_TEXT}</output> : null}
-      {ing.state === "failed" ? (
-        <p role="alert" data-testid="ingestable-error">
-          {ing.message}
-        </p>
+      {ing.state === "loading" ? <Loading text={INGEST_LOADING_TEXT} /> : null}
+      {ing.state === "error" ? (
+        <ErrorText error={ing.error} testId="ingestable-error" />
       ) : null}
       {ingestError ? (
-        <p role="alert" data-testid="ingestable-error">
-          {ingestError}
-        </p>
+        <ErrorText error={ingestError} testId="ingestable-error" />
       ) : null}
       <IngestList
         agentName={agentName}
@@ -159,7 +158,7 @@ function IngestList({
       ) {
         setError(RELOAD_TEXT);
       } else {
-        setError(e instanceof Error ? e.message : String(e));
+        setError(errorMessage(e));
       }
     } finally {
       setBusy(false);
@@ -169,9 +168,9 @@ function IngestList({
   return (
     <>
       {items.length > 0 ? (
-        <ul className="now-list" data-testid="ingestable-list">
+        <ul className="card rows" data-testid="ingestable-list">
           {items.map((it) => (
-            <li key={it.external_key} className="now-row">
+            <li key={it.external_key}>
               <input
                 type="checkbox"
                 aria-label={`取り込む: ${it.title}`}
@@ -179,15 +178,15 @@ function IngestList({
                 disabled={busy}
                 onChange={() => toggle(it.external_key)}
               />{" "}
-              <span className="now-hint">#{it.number}</span>{" "}
+              <span className="hint">#{it.number}</span>{" "}
               <SourceLink url={it.url}>
                 <b>{it.title}</b>
               </SourceLink>
               {it.children.length > 0 ? (
-                <span className="now-hint">子 {it.children.length} 件</span>
+                <span className="hint">子 {it.children.length} 件</span>
               ) : null}
               {it.parent_challenge_id ? (
-                <div className="now-hint">
+                <div className="hint">
                   課題:{" "}
                   <a
                     href={hrefOf({
@@ -228,20 +227,18 @@ function IngestList({
             {INGEST_BUTTON_TEXT(chosen.length)}
           </button>
           {chosen.length > 0 ? (
-            <span className="now-hint" data-testid="ingest-counts">
+            <span className="hint" data-testid="ingest-counts">
               {ingestCountText(chosen.length, childCount)}
             </span>
           ) : null}
           {busy ? <output>{INGEST_BUSY_TEXT}</output> : null}
-          <span className="now-hint" data-testid="ingest-plan-guide">
+          <span className="hint" data-testid="ingest-plan-guide">
             {INGEST_PLAN_GUIDE_TEXT}
           </span>
         </div>
       ) : null}
       {error !== null ? (
-        <p role="alert" data-testid="ingest-error">
-          {error}
-        </p>
+        <ErrorText error={error} testId="ingest-error" />
       ) : null}
       {done !== null ? (
         <div data-testid="ingest-done">
@@ -265,13 +262,13 @@ function IngestList({
             ))}
           </ul>
           {done.cycle === "started" ? (
-            <p className="now-hint">{INGEST_CYCLE_STARTED_TEXT}</p>
+            <p className="hint">{INGEST_CYCLE_STARTED_TEXT}</p>
           ) : done.cycle === "already_running" ? (
-            <p className="now-hint">{INGEST_CYCLE_RUNNING_TEXT}</p>
+            <p className="hint">{INGEST_CYCLE_RUNNING_TEXT}</p>
           ) : null}
           <ReleaseOnlyLine release={done.releaseOnly} />
           {done.unchecked.length > 0 ? (
-            <p className="now-hint" data-testid="ingest-children-unchecked">
+            <p className="hint" data-testid="ingest-children-unchecked">
               {INGEST_CHILDREN_UNCHECKED_TEXT(done.unchecked)}
             </p>
           ) : null}

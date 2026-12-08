@@ -8,7 +8,7 @@ import { expectNoPageOverflow } from "./overflow.ts";
 const rowOf = (page: import("@playwright/test").Page, title: string) =>
   page
     .locator('[data-kind="completion_approval"]')
-    .filter({ has: page.getByRole("link", { name: title }) });
+    .filter({ has: page.locator(".waiting-title", { hasText: title }) });
 
 test("#1558: 完了確認の行は、開くまで本文を出さず、開くと要旨・期待する結果・検証の判定と理由・推奨・承認の対象・使った額が出る", async ({
   page,
@@ -35,6 +35,11 @@ test("#1558: 完了確認の行は、開くまで本文を出さず、開くと�
   await expect(body.getByTestId("completion-targets")).toContainText(
     "承認すると PR #412 を main マージする",
   );
+  // #1730: 行は画面の見出し（h2）の直下に並ぶので、開いた中身の見出しは h3
+  // 推奨は帯、承認の対象は枠の行で、見出しを立てない（試作 v8。#1777）。
+  for (const name of ["期待する結果", "完了の検証"]) {
+    await expect(body.getByRole("heading", { level: 3, name })).toBeVisible();
+  }
   await expect(
     body.getByTestId("approval-conditions-after-release"),
   ).toContainText("本番の料金表の画面で、請求書と同じ金額が出る");

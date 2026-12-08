@@ -50,6 +50,7 @@ const usageText = `flywheel - flywheel の core を操作する CLI
               承認せず課題を完了から検証中へ戻して検証し直す）
   reject <ID> --reason <r> [--field <issues|expected|non_goals|figure>]... [--relayed --session <s> --quote <q>]
   pass <C-ID> [--reason <r>] [--relayed --session <s> --quote <q>]   （提案を見送る。分類済へ戻して P4 にする。サイクルは始めない）
+  priority <C-ID> <P0|P1|P2|P3|P4> [--relayed --session <s> --quote <q>]   （分類した後の課題の優先度を変える。状態は変えない。未分類は classify。サイクルは始めない）
   withdraw <C-ID> --reason <r> [--relayed --session <s> --quote <q>]
   budget <C-ID> --impl-usd <額> [--review-usd <額>] [--relayed --session <s> --quote <q>]
   budget <C-ID> --limit <額> [--relayed --session <s> --quote <q>]
@@ -77,9 +78,9 @@ const usageText = `flywheel - flywheel の core を操作する CLI
   mark-read <C-ID>
   runs [<C-ID>] [--open]
   metrics [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>] [--compare <C-ID>]
-  cycle [--trigger <t>] [--side plan|exec] [--detach]   （--side＝その側だけ。無ければ進むものがある側を並べて回す。--detach＝サイクルを切り離して始め、始まったらすぐ戻る）
-  cycle status   （計画の側・実行の側の様子と、走っているサイクルの様子。走っていなければ最後のサイクルの終わり方）
-  cycle stop [--side plan|exec]   （走っているサイクルに止める指示を残す。--side が無ければ両側。本人確認は要らない。委譲先の実行は取り消さない）
+  cycle [--trigger <t>] [--side plan|exec|retro] [--detach]   （--side＝その側だけ。無ければ進むものがある側を並べて回す。--detach＝サイクルを切り離して始め、始まったらすぐ戻る）
+  cycle status   （計画の側・実行の側・振り返りの側の様子と、走っているサイクルの様子。走っていなければ最後のサイクルの終わり方）
+  cycle stop [--side plan|exec|retro]   （走っているサイクルに止める指示を残す。--side が無ければ走っているすべての側。本人確認は要らない。委譲先の実行は取り消さない）
   run [<C-ID>]
   slot clear <SL-ID>
   export --out <path>

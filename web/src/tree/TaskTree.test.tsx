@@ -43,7 +43,7 @@ it("タスクの箱に progress の語を出し、無ければ出さない（AC-
   const words = screen
     .getAllByTestId("task-box")
     .map((b) => within(b).queryByTestId("task-progress")?.textContent ?? null);
-  expect(words).toEqual(["作業中", "検証待ち", "統合中", "検証済み", null]);
+  expect(words).toEqual(["進行中", "検証待ち", "統合中", "検証済み", null]);
 });
 
 it("AC-205 #807: 前提の無いタスクの箱は、1 列目に出る", () => {
@@ -184,12 +184,15 @@ it("#1481: 着手済みで再開待ちの箱と、AI が動いている箱を、
   const live = within(boxOf("動いている")).getByTestId("task-box-activity");
   expect(live).toHaveTextContent("AI 稼働中");
   expect(live).toHaveAttribute("data-activity", "ai_working");
+  // 緑（動いている）の札は、実際に動いているときだけ
+  expect(live).toHaveAttribute("data-tone", "live");
   expect(
     within(boxOf("動いている")).getByText(/最終確認 \d\d:\d\d/),
   ).toBeInTheDocument();
   const waiting = within(boxOf("再開待ち")).getByTestId("task-box-activity");
   expect(waiting).toHaveTextContent("再開待ち（サイクル停止中）");
   expect(waiting.textContent).not.toContain("稼働中");
+  expect(waiting).toHaveAttribute("data-tone", "plain");
   const lost = within(boxOf("途絶えた")).getByTestId("task-box-activity");
   expect(lost).toHaveTextContent("確認が途絶えた");
   // 進捗の区分は「着手済み」のまま、動いているかとは別に出る

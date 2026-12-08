@@ -8,8 +8,8 @@ const title = (page: Page, name: RegExp) =>
 const SCREENS: [string, string, RegExp][] = [
   ["now", "waiting", /^あなた待ち/],
   ["challenges", "work", /^仕事の状態$/],
-  ["cycle", "other", /^その他$/],
-  ["followups", "other", /^その他$/],
+  ["cycle", "other", /^その他・手動の操作$/],
+  ["followups", "other", /^その他・手動の操作$/],
 ];
 for (const [from, to, name] of SCREENS) {
   test(`#1582: #/a/alpha/${from} は ${to} へ移る`, async ({ page }) => {
@@ -36,7 +36,7 @@ test("#1669: フォローアップの一覧の古い URL は、問い合わせ�
   page,
 }) => {
   await page.goto("/#/a/alpha/followups?status=done&challenge=C-28");
-  await title(page, /^その他$/);
+  await title(page, /^その他・手動の操作$/);
   await expect(page).toHaveURL(/#\/a\/alpha\/other$/);
 });
 

@@ -188,8 +188,8 @@ func TestCycle_ImprovePhaseIsLast_CallsJ8OnlyAtThreshold(t *testing.T) {
 	j8.ArgvLogPath = argvLog
 	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{j1RouteMine("P1"), j8}, "")
 
-	seedExecWork(t, ws)
-	doc := cycleDoc(t, ws)
+	seedLearnWork(t, ws)
+	doc := cycleDoc(t, ws, "--side", "retro")
 	phases := doc["phases"].([]any)
 	// M5 S1 で最後の段は backup になり、improve はその直前になる。
 	last := phases[len(phases)-2].(map[string]any)
@@ -208,7 +208,7 @@ func TestCycle_ImprovePhaseIsLast_CallsJ8OnlyAtThreshold(t *testing.T) {
 	addJ8OccurrencesFor(t, ws, challengeIDToInternalID(t, "C-1"), 2, 1)
 	occ = append(occ, "O-3") // O-2 は seedExecWork の止まった実行を閉じたときの失敗の発生
 	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{j1RouteMine("P1"), j8Route("T", occ...)}, "")
-	doc = cycleDoc(t, ws)
+	doc = cycleDoc(t, ws, "--side", "retro")
 	phases = doc["phases"].([]any)
 	last = phases[len(phases)-2].(map[string]any)
 	items := phaseItems(t, last)
@@ -228,7 +228,7 @@ func TestCycle_FiledImprovementChallengeIsClassifiedNextCycle_AndUsesPlanAndComp
 	occ := addJ8Occurrences(t, ws, 1)
 	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{j1RouteMine("P1"), j8Route("T", occ...)}, "")
 
-	doc1 := cycleDoc(t, ws, "--side", "exec") // 起票するのは実行の側
+	doc1 := cycleDoc(t, ws, "--side", "retro") // 起票するのは振り返りの側
 	imp := cyclePhase(t, doc1, "improve")
 	items := phaseItems(t, imp)
 	if len(items) != 1 {
@@ -278,18 +278,19 @@ func TestImprove_FailureLimit_StopsOnlyTheCyclePhase(t *testing.T) {
 	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{j1RouteMine("P1"), j8InvalidRoute()}, "")
 
 	for i := 0; i < 2; i++ { // 既定の failure_limit は 2
-		items := phaseItems(t, cyclePhase(t, cycleDoc(t, ws), "improve"))
+		items := phaseItems(t, cyclePhase(t, cycleDoc(t, ws, "--side", "retro"), "improve"))
 		if len(items) != 1 || items[0]["result"] != "invalid_output" {
 			t.Fatalf("cycle %d improve items = %v, want one invalid_output run", i+1, items)
 		}
 	}
+	cycleDoc(t, ws, "--side", "plan") // 発生を持たせた課題の分類を済ませる。
 	// 失敗の上限に達した後は、改修提案の段は進むものに数えない（ほかに進むものが無ければ周は始まらない）。
 	if doc := cycleDocAllowNotStarted(t, ws); doc["started"] != false || doc["not_started_reason"] != "nothing_to_advance" {
 		t.Fatalf("cycle at the failure limit with nothing else to advance = %v, want not started", doc)
 	}
 	createTitled(t, ws, "t") // 周を始めさせる（J1 の対象）。
-	seedExecWork(t, ws)      // 実行の側も始め、improve の段が上限を理由つきで示す。
-	doc := cycleDoc(t, ws)
+	seedLearnWork(t, ws)     // 振り返りの側を始め、improve の段が上限を理由つきで示す。
+	doc := cycleDoc(t, ws, "--side", "retro")
 	imp := cyclePhase(t, doc, "improve")
 	ns := phaseNotStarted(t, imp)
 	if len(phaseItems(t, imp)) != 0 || len(ns) != 1 || ns[0]["reason"] != "failure_limit" {

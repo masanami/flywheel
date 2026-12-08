@@ -19,11 +19,13 @@ package core
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // NotStartedNotLearnable は、ID を指定した `learn` の課題が対象の条件（状態が完了か対応待ちで、
@@ -312,44 +314,68 @@ func learnableStatus(st Status) bool {
 func (s *Store) loadJ6Context(ctx context.Context, cid int64) (*j6Context, error) {
 	jc := &j6Context{}
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
-		ch, err := loadChallenge(ctx, tx, cid)
-		if err != nil {
-			return err
-		}
-		jc.Challenge = *ch
-		if p, gap, _, err := lookupApprovedPlan(ctx, tx, cid); err != nil {
-			return err
-		} else if gap == planGapNone {
-			jc.Plan = &p
-		}
-		if jc.Occurrences, err = loadJ6UnclassifiedOccurrences(ctx, tx, cid); err != nil {
-			return err
-		}
-		if jc.Approvals, err = loadJ6Approvals(ctx, tx, cid); err != nil {
-			return err
-		}
-		if jc.Holds, err = loadJ6Holds(ctx, tx, cid); err != nil {
-			return err
-		}
-		if jc.DirectCompletions, err = loadDirectCompletions(ctx, tx, cid); err != nil {
-			return err
-		}
-		if jc.Activities, jc.ActivityCut, err = loadJ6Activities(ctx, tx, cid); err != nil {
-			return err
-		}
-		if jc.ConflictFixes, err = loadConflictFixes(ctx, tx, cid); err != nil {
-			return err
-		}
-		if jc.Runs, err = loadJ6Runs(ctx, tx, cid); err != nil {
-			return err
-		}
-		jc.Followups, err = loadJ6Followups(ctx, tx, cid)
-		return err
+		return loadJ6ContextTx(ctx, tx, cid, jc)
 	})
 	if err = classifyReadWriteErr(err); err != nil {
 		return nil, err
 	}
 	return jc, nil
+}
+
+// errJ6InputUnreadable は、課題の学びの入力の記録が壊れていて読めないこと。ストアの失敗は含めない。
+var errJ6InputUnreadable = errors.New("core: the learning input of the challenge is unreadable")
+
+// NotStartedInputUnreadable は、入力の記録が読めないため学びを呼ばず、その課題を見送ったことを表す。
+// `cycle` の not_started の閉集合（NotStartedReasonValues）に含まれる。
+const NotStartedInputUnreadable NotStartedReason = "input_unreadable"
+
+// loadJ6ContextTx は課題の J6 の入力を jc へ読む。記録の中身が壊れている失敗は errJ6InputUnreadable で包む。
+func loadJ6ContextTx(ctx context.Context, tx *sql.Tx, cid int64, jc *j6Context) error {
+	err := readJ6ContextTx(ctx, tx, cid, jc)
+	var syntax *json.SyntaxError
+	var mismatch *json.UnmarshalTypeError
+	var badTime *time.ParseError
+	if err != nil && (errors.As(err, &syntax) || errors.As(err, &mismatch) || errors.As(err, &badTime) ||
+		strings.Contains(err.Error(), "malformed JSON")) {
+		return fmt.Errorf("%w: %w", errJ6InputUnreadable, err)
+	}
+	return err
+}
+
+func readJ6ContextTx(ctx context.Context, tx *sql.Tx, cid int64, jc *j6Context) error {
+	ch, err := loadChallenge(ctx, tx, cid)
+	if err != nil {
+		return err
+	}
+	jc.Challenge = *ch
+	if p, gap, _, err := lookupApprovedPlan(ctx, tx, cid); err != nil {
+		return err
+	} else if gap == planGapNone {
+		jc.Plan = &p
+	}
+	if jc.Occurrences, err = loadJ6UnclassifiedOccurrences(ctx, tx, cid); err != nil {
+		return err
+	}
+	if jc.Approvals, err = loadJ6Approvals(ctx, tx, cid); err != nil {
+		return err
+	}
+	if jc.Holds, err = loadJ6Holds(ctx, tx, cid); err != nil {
+		return err
+	}
+	if jc.DirectCompletions, err = loadDirectCompletions(ctx, tx, cid); err != nil {
+		return err
+	}
+	if jc.Activities, jc.ActivityCut, err = loadJ6Activities(ctx, tx, cid); err != nil {
+		return err
+	}
+	if jc.ConflictFixes, err = loadConflictFixes(ctx, tx, cid); err != nil {
+		return err
+	}
+	if jc.Runs, err = loadJ6Runs(ctx, tx, cid); err != nil {
+		return err
+	}
+	jc.Followups, err = loadJ6Followups(ctx, tx, cid)
+	return err
 }
 
 // --- 入力の組み立て ---
@@ -837,14 +863,17 @@ func (s *Store) finalizeJ6Output(ctx context.Context, in J6AutoInput, runIDDispl
 // --- 対象の選び方と本体 ---
 
 // selectJ6AutoTargets は ID を省略した `learn` が対象にする課題の内部整数 ID を ID の昇順で返す。
-// 対象は、未分類の発生を持ち、状態が完了・取り下げ・対応待ちの課題。上流の状態による除外はしない
+// 対象は、未分類の発生を持ち、状態が完了・取り下げで、未実行の反映の操作（承認待ち・承認済みの release）を持たない課題
+// （反映先へ入った後に学ぶ。対応待ちの課題は、終わったときにまとめて学ぶ。ID を指定した操作は対象にできる）。上流の状態による除外はしない
 // （完了した課題は上流が closed のことが多い）。終了していない run（周をまたいで続く契約の run を含む。
 // challengeHasActiveRun）を持つ課題は、J1・J2・J5 の自動の対象選びと同じく選ばない。
 func selectJ6AutoTargets(ctx context.Context, tx *sql.Tx) ([]int64, error) {
 	rows, err := tx.QueryContext(ctx,
 		`SELECT c.id FROM challenge c
-		 WHERE c.status IN (?, ?, ?) AND EXISTS (SELECT 1 FROM occurrence o WHERE o.challenge_id = c.id AND o.cause IS NULL)
-		 `+cycleScopeWhere(ctx, "c.id")+` ORDER BY c.id ASC`, string(StatusDone), string(StatusWithdrawn), string(StatusAwaitingHuman))
+		 WHERE c.status IN (?, ?) AND EXISTS (SELECT 1 FROM occurrence o WHERE o.challenge_id = c.id AND o.cause IS NULL)
+		   AND NOT EXISTS (SELECT 1 FROM operation p WHERE p.challenge_id = c.id AND p.kind = 'release' AND p.state IN (?, ?))
+		 `+cycleScopeWhere(ctx, "c.id")+` ORDER BY c.id ASC`,
+		string(StatusDone), string(StatusWithdrawn), string(OperationStatePending), string(OperationStateApproved))
 	if err != nil {
 		return nil, err
 	}
@@ -886,6 +915,8 @@ type J6AutoInput struct {
 	CycleID string
 	// Cycle が非 nil なら枠超過の状態をこの JudgmentCycle と共有する。
 	Cycle *JudgmentCycle
+	// skipAttempted が真なら、呼んだ後に出来事が増えていない課題を呼び直さない（振り返りの側の 2 回目以降のラウンド）。
+	skipAttempted bool
 }
 
 // LearnJ6 は `learn` の本体（J6）。対象の選び方・入力・出力の検査と写像は core が持つ。呼び出し元は
@@ -924,7 +955,20 @@ func (s *Store) LearnJ6(ctx context.Context, in J6AutoInput) (*JudgmentAutoResul
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		ids, err := selectJ6AutoTargets(ctx, tx)
 		targetIDs = ids
-		return err
+		if err != nil || !in.skipAttempted {
+			return err
+		}
+		targetIDs = nil
+		for _, cid := range ids {
+			attempted, err := j6Attempted(ctx, tx, cid)
+			if err != nil {
+				return err
+			}
+			if !attempted {
+				targetIDs = append(targetIDs, cid)
+			}
+		}
+		return nil
 	})
 	if err = classifyReadWriteErr(err); err != nil {
 		return nil, err
@@ -938,6 +982,10 @@ func (s *Store) LearnJ6(ctx context.Context, in J6AutoInput) (*JudgmentAutoResul
 		if err != nil {
 			// 1 件の課題の問題で、他の課題の学習を止めない。
 			if errors.Is(err, ErrRunInProgress) || errors.Is(err, ErrConflict) || errors.Is(err, ErrNotFound) {
+				continue
+			}
+			if errors.Is(err, errJ6InputUnreadable) {
+				appendDelegateOutcome(result, nil, &NotStarted{ChallengeID: formatChallengeID(cid), Reason: NotStartedInputUnreadable, Detail: err.Error()})
 				continue
 			}
 			return nil, err

@@ -163,16 +163,13 @@ func TestTaskRunUnchangedInTx_Cases(t *testing.T) {
 	}
 }
 
-// 戻す前の読みの時点で、その課題の反映の操作に終わっていない試行（反映の段が「入れてよい」を返す途中かもしれない）があれば、
+// 戻す前の読みの時点で、その課題の反映の操作に止まっていない終わっていない試行（反映の段が「入れてよい」を返す途中かもしれない）があれば、
 // 委譲先を読まずに、何も書かず競合で終わる（その試行が読みの後に閉じても、最後の試行の ID は変わらないので、読みの側で止める）。
 func TestReopen_AnOpenAttemptAtTheReadBlocksTheReopenWithoutReadingTheDelegate(t *testing.T) {
 	t.Parallel()
 	f := newLandFixture(t)
 	cmp := f.contentChangedCompare()
-	writeForTest(t, f.s, func(tx *sql.Tx) error {
-		_, err := tx.Exec(`INSERT INTO operation_execution (operation_id, started_at, approved_head, pid, host) VALUES (1, ?, ?, 1, 'testhost')`, execTS(1), f.head)
-		return err
-	})
+	insertLiveAttemptForTest(t, f.s, 1, f.head)
 	statuses := len(f.client.statuses)
 	called := false
 	f.s.reopenReadDone = func() { called = true }

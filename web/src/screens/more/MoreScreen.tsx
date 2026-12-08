@@ -17,7 +17,7 @@ import {
   MORE_TITLE,
 } from "./words.ts";
 
-// 「その他」: 日常では使わない操作（サイクルの状態と手動の取り込み）・「すべて」への行き先。
+// 「その他・手動の操作」: 日常では使わない操作（サイクルの状態と手動の取り込み）・「すべて」への行き先。
 // 値の判定は core が持ち、ここは API の値を写す。
 export function MoreScreen({
   live,
@@ -52,7 +52,7 @@ export function MoreScreen({
       data-testid="more-screen"
     >
       <h2 id="screen-title">{MORE_TITLE}</h2>
-      <p className="more-lead" data-testid="more-lead">
+      <p className="screen-lead" data-testid="more-lead">
         {MORE_LEAD}
       </p>
 
@@ -64,6 +64,7 @@ export function MoreScreen({
               workspace={agentName}
               sides={sides}
               onStopped={reload}
+              labelledBy="more-cycle-title"
             />
             {cycle.shared_budget ? (
               <CycleSharedBudgetLine

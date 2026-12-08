@@ -338,6 +338,8 @@ func TestShowChallengeCarriesEveryChallengeKey(t *testing.T) {
 	delete(base, "source")
 	delete(base, "proposal")
 	delete(base, "wait_started_at")
+	delete(base, "impact")
+	delete(base, "issue_number")
 	for name, extra := range map[string]struct {
 		got   map[string]bool
 		added []string

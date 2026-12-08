@@ -2,17 +2,18 @@ import { useState } from "react";
 import { api } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
 import type { ChatSessionSummary } from "../api/types.gen.ts";
-import { LOADING_TEXT } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
+import { ErrorText } from "../parts/ErrorText.tsx";
+import { Loading } from "../parts/Loading.tsx";
+import { When } from "../parts/When.tsx";
 import { hrefOf } from "../shell/route.ts";
 import { useScreenData } from "../shell/useScreenData.ts";
-import { shortTime } from "../when.ts";
+import { formatUsd } from "../usd.ts";
 import { errorText } from "./errorText.ts";
 import {
   CHAT_RESUME_UNAVAILABLE_TEXT,
   CHAT_SESSIONS_EMPTY_TEXT,
   CHAT_TRANSCRIPT_GONE_TEXT,
-  chatCost,
 } from "./texts.ts";
 
 // 欄の会話の一覧（閉じた会話を含む。並びはサーバが返す新しい順のまま）。開いている間だけ読む。
@@ -53,8 +54,8 @@ export function SessionList({
 
   return (
     <div className="chat-log" data-testid="chat-sessions">
-      {error !== null ? <p role="alert">{error}</p> : null}
-      {result.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
+      {error !== null ? <ErrorText error={error} /> : null}
+      {result.state === "loading" ? <Loading /> : null}
       {result.state === "error" ? <p>{errorText(result.error)}</p> : null}
       {result.state === "ready" && result.data.sessions.length === 0 ? (
         <p>{CHAT_SESSIONS_EMPTY_TEXT}</p>
@@ -89,11 +90,13 @@ function SessionRow({
 }) {
   return (
     <li className="chat-session" data-testid="chat-session">
-      <div className="now-hint">
-        <time dateTime={s.started_at}>{shortTime(s.started_at)}</time>{" "}
+      <div className="hint">
+        <When at={s.started_at} />{" "}
         <span>
-          {chatCost(s.cost_usd)}
-          {s.engine === "codex" ? "（概算）" : ""}
+          {formatUsd(s.cost_usd, {
+            dollar: true,
+            note: s.engine === "codex" ? "estimated" : null,
+          })}
           {s.cost_unknown ? "・一部不明" : ""}
         </span>
         {s.open ? <span> いまの会話</span> : null}

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "./App.tsx";
 import { cycleStateText } from "./labels.ts";
@@ -338,10 +338,11 @@ it("AC-206a #838: 合図なしで 60 秒進めて読んだ中身が変われば�
   await act(async () => {
     await vi.advanceTimersByTimeAsync(POLL_MS);
   });
+  // 行の題名は太字の文字（リンクにしない。#1770）
   await waitFor(() =>
     expect(
-      screen.getByRole("link", { name: "増えた課題" }),
-    ).toBeInTheDocument(),
+      within(screen.getByTestId("waiting-rows")).getByText("増えた課題"),
+    ).toHaveClass("waiting-title"),
   );
 });
 

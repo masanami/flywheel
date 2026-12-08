@@ -78,3 +78,24 @@ test("AC-310 #810: 偽のデータで、取り込み元の子の題名リンク�
   await expect(src.getByRole("link")).toBeVisible();
   await expect(page.getByTestId("task-upstream")).toBeVisible();
 });
+
+test("#1736: 幅 360px で、タスクの詳細のステップの表は語の途中で折らずに枠の中で横にスクロールし、ページ全体を横にスクロールさせない", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/#/a/alpha/challenges/C-28/tasks/T-44");
+  const table = page.getByTestId("delegate-steps").locator("table");
+  await expect(table).toBeVisible();
+  // 6 列の表は 360px に収まらない。語の途中で折って詰め込まず、表は枠の中で横にスクロールする
+  const frame = await table.evaluate((el) => {
+    const p = el.parentElement as Element;
+    return {
+      overflowX: getComputedStyle(p).overflowX,
+      scroll: p.scrollWidth,
+      client: p.clientWidth,
+    };
+  });
+  expect(frame.overflowX).toBe("auto");
+  expect(frame.scroll).toBeGreaterThan(frame.client);
+  await expectNoPageOverflow(page);
+});

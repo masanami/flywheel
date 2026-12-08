@@ -255,11 +255,11 @@ func idp(s string) *string { return &s }
 
 // --- 対象の選び方（AC: 完了か対応待ち・未分類の発生がある課題ごとに 1 回） ---
 
-func TestLearnJ6_AutoTargets_DoneAndAwaitingHumanWithUnclassified_OneCallEach(t *testing.T) {
+func TestLearnJ6_AutoTargets_DoneAndWithdrawnWithUnclassified_OneCallEach(t *testing.T) {
 	t.Parallel()
 	f := newJ6Fixture(t)
 	c1 := f.challenge(t, StatusDone)
-	c2 := f.challenge(t, StatusAwaitingHuman)
+	c2 := f.challenge(t, StatusWithdrawn)
 	c3 := f.challenge(t, StatusInProgress) // 状態が対象外
 	f.challenge(t, StatusDone)             // 未分類の発生が無い
 	o1 := f.occ(t, c1, "plan_rejected", "bad", nil)
@@ -1037,7 +1037,7 @@ func TestLearnJ6_Added_OccurrenceAndWorkLogAreAtomic(t *testing.T) {
 
 func TestLearnJ6_FailureCreatesNoOccurrence_AndFailureLimitExcludesTheChallenge(t *testing.T) {
 	t.Parallel()
-	for _, st := range []Status{StatusDone, StatusAwaitingHuman} {
+	for _, st := range []Status{StatusDone, StatusWithdrawn} {
 		t.Run(string(st), func(t *testing.T) {
 			f := newJ6Fixture(t)
 			c := f.challenge(t, st)
@@ -1080,26 +1080,6 @@ func TestLearnJ6_FailureCreatesNoOccurrence_AndFailureLimitExcludesTheChallenge(
 				t.Error("a hold row was created")
 			}
 		})
-	}
-}
-
-func TestLearnJ6_AwaitingHuman_AnsweredHoldRestartsTheCount(t *testing.T) {
-	t.Parallel()
-	f := newJ6Fixture(t)
-	c := f.challenge(t, StatusAwaitingHuman)
-	f.occ(t, c, "delegation_stopped", "bad", nil)
-	f.inv.result = JudgmentLaunchOutput{Result: RunResultErrored}
-	f.mustLearn(t, nil)
-	f.mustLearn(t, nil)
-	if res := f.mustLearn(t, nil); len(res.NotStarted) != 1 || res.NotStarted[0].Reason != NotStartedFailureLimit {
-		t.Fatalf("not excluded: %+v", res)
-	}
-	// 失敗より後に作られて回答済みの保留があれば、数え直しになる。
-	later := formatTimestamp(time.Now().Add(time.Minute))
-	f.exec(t, `INSERT INTO hold (challenge_id, question, from_status, raised_at, answer, answered_at, answered_by) VALUES (?, 'q', 'in_progress', ?, 'a', ?, 'alice')`,
-		mustCID(t, c), later, later)
-	if res := f.mustLearn(t, nil); len(res.Items) != 1 {
-		t.Errorf("count not restarted: %+v", res)
 	}
 }
 

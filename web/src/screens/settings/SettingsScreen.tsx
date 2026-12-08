@@ -1,9 +1,11 @@
 import { api } from "../../api/client.ts";
 import type { SettingsAmount } from "../../api/types.gen.ts";
-import { LOADING_TEXT } from "../../labels.ts";
 import type { LiveState } from "../../live/useLive.ts";
+import { ErrorText } from "../../parts/ErrorText.tsx";
+import { Loading } from "../../parts/Loading.tsx";
+import { Tag } from "../../parts/Tag.tsx";
 import { useScreenData } from "../../shell/useScreenData.ts";
-import { usd } from "../../usd.ts";
+import { formatUsd } from "../../usd.ts";
 import { AutoCycleEditor, BudgetEditor } from "./SettingsEditor.tsx";
 import {
   AUTO_CYCLE_HEADING,
@@ -31,16 +33,16 @@ import {
 
 function Default({ on }: { on: boolean }) {
   return on ? (
-    <span className="settings-default" data-testid="settings-default">
+    <Tag className="settings-default" data-testid="settings-default">
       {DEFAULT_MARK}
-    </span>
+    </Tag>
   ) : null;
 }
 
 function Amount({ a }: { a: SettingsAmount }) {
   return (
     <>
-      {usd(a.usd)} USD <Default on={a.default} />
+      {formatUsd(a.usd)} <Default on={a.default} />
     </>
   );
 }
@@ -64,83 +66,83 @@ export function SettingsScreen({
       data-testid="settings-screen"
     >
       <h2 id="screen-title">{SETTINGS_TITLE}</h2>
-      <p className="settings-lead">{SETTINGS_LEAD}</p>
-      <p className="settings-guide" data-testid="settings-guide">
-        {SETTINGS_CHANGE_GUIDE}
-        <small>{SETTINGS_CHANGE_EXAMPLE}</small>
-      </p>
-      {result.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
-      {result.state === "error" ? (
-        <p role="alert">{String(result.error)}</p>
-      ) : null}
+      <p className="screen-lead">{SETTINGS_LEAD}</p>
+      {result.state === "loading" ? <Loading /> : null}
+      {result.state === "error" ? <ErrorText error={result.error} /> : null}
       {result.state === "ready" ? (
         <>
           <section className="settings-sec" aria-labelledby="settings-repos">
             <h3 id="settings-repos">{REPOS_HEADING}</h3>
-            <p className="settings-hint">{REPOS_HELP}</p>
+            <p className="hint">{REPOS_HELP}</p>
             {result.data.repos.length === 0 ? (
               <p>{NO_REPOS_TEXT}</p>
             ) : (
-              <table className="settings-kv" data-testid="settings-repos">
-                <tbody>
-                  {result.data.repos.map((r) => (
-                    <tr key={`${r.role}:${r.name}`} data-role={r.role}>
-                      <th scope="row">{r.name}</th>
-                      <td>{REPO_ROLE_LABELS[r.role] ?? r.role}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="table-scroll">
+                <table className="settings-kv" data-testid="settings-repos">
+                  <tbody>
+                    {result.data.repos.map((r) => (
+                      <tr key={`${r.role}:${r.name}`} data-role={r.role}>
+                        <th scope="row">{r.name}</th>
+                        <td>{REPO_ROLE_LABELS[r.role] ?? r.role}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </section>
           <section className="settings-sec" aria-labelledby="settings-cost">
-            <h3 id="settings-cost">{COST_HEADING}</h3>
             <BudgetEditor
               agentName={agentName}
               data={result.data}
               reload={reload}
+              heading={<h3 id="settings-cost">{COST_HEADING}</h3>}
               view={
-                <table className="settings-kv" data-testid="settings-cost">
-                  <tbody>
-                    <tr>
-                      <th scope="row">{CYCLE_BUDGET_LABEL}</th>
-                      <td>
-                        <Amount a={result.data.cycle_budget} />
-                      </td>
-                    </tr>
-                    <tr>
-                      <th scope="row">{MAX_RUN_BUDGET_LABEL}</th>
-                      <td>
-                        <Amount a={result.data.max_run_budget} />
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
+                <div className="table-scroll">
+                  <table className="settings-kv" data-testid="settings-cost">
+                    <tbody>
+                      <tr>
+                        <th scope="row">{CYCLE_BUDGET_LABEL}</th>
+                        <td>
+                          <Amount a={result.data.cycle_budget} />
+                        </td>
+                      </tr>
+                      <tr>
+                        <th scope="row">{MAX_RUN_BUDGET_LABEL}</th>
+                        <td>
+                          <Amount a={result.data.max_run_budget} />
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
               }
             />
             <h4>{SIZE_BUDGET_HEADING}</h4>
-            <table className="settings-kv" data-testid="settings-sizes">
-              <tbody>
-                {result.data.size_budgets.map((b) => (
-                  <tr key={b.size}>
-                    <th scope="row">{SIZE_LABELS[b.size] ?? b.size}</th>
-                    <td>
-                      {IMPL_LABEL} <Amount a={b.impl} />
-                      {" ・ "}
-                      {REVIEW_LABEL} <Amount a={b.review} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p className="settings-hint">{COST_NOTE}</p>
+            <div className="table-scroll">
+              <table className="settings-kv" data-testid="settings-sizes">
+                <tbody>
+                  {result.data.size_budgets.map((b) => (
+                    <tr key={b.size}>
+                      <th scope="row">{SIZE_LABELS[b.size] ?? b.size}</th>
+                      <td>
+                        {IMPL_LABEL} <Amount a={b.impl} />
+                        {" ・ "}
+                        {REVIEW_LABEL} <Amount a={b.review} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="hint">{COST_NOTE}</p>
           </section>
           <section className="settings-sec" aria-labelledby="settings-auto">
-            <h3 id="settings-auto">{AUTO_CYCLE_HEADING}</h3>
             <AutoCycleEditor
               agentName={agentName}
               data={result.data}
               reload={reload}
+              heading={<h3 id="settings-auto">{AUTO_CYCLE_HEADING}</h3>}
               view={
                 <p data-testid="settings-auto-cycle">
                   {result.data.auto_cycle.enabled
@@ -160,6 +162,11 @@ export function SettingsScreen({
           </section>
         </>
       ) : null}
+      {/* 変え方の案内は画面の最後に置く（試作 v8 の .st-note）。 */}
+      <p className="screen-note" data-testid="settings-guide">
+        {SETTINGS_CHANGE_GUIDE}
+        <small>{SETTINGS_CHANGE_EXAMPLE}</small>
+      </p>
     </section>
   );
 }

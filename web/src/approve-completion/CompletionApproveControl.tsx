@@ -5,6 +5,7 @@ import type { ApprovalSummary, ReleaseOnlyStart } from "../api/types.gen.ts";
 import { COMPLETION_BUTTON_NOTE } from "../guidance.ts";
 import { BUTTON_LABELS, RELOAD_TEXT } from "../labels.ts";
 import { RejectControl } from "../parts/RejectControl.tsx";
+import { errorMessage } from "../parts/errorMessage.ts";
 import { HOLD_BUTTON_NOTE } from "./words.ts";
 
 export const COMPLETION_CONFLICT_TEXT =
@@ -87,7 +88,7 @@ export function CompletionApproveControl({
       ) {
         setNotice(RELOAD_TEXT);
       } else {
-        setNotice(e instanceof Error ? e.message : String(e));
+        setNotice(errorMessage(e));
       }
     } finally {
       if (alive.current && !reloading) setBusy(false);
@@ -131,7 +132,7 @@ export function CompletionApproveControl({
       <div className="approval-control">
         <button
           type="button"
-          className="approval-control-confirm"
+          className="approval-control-confirm primary"
           disabled={busy}
           onClick={() => void approve()}
         >

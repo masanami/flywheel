@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { Question, ReleaseOnlyStart } from "../../api/types.gen.ts";
 import {
   ApprovedNote,
@@ -6,18 +6,16 @@ import {
   CompletionApproval,
 } from "../../approve-completion/CompletionApproval.tsx";
 import { useChat } from "../../chat/context.ts";
-import {
-  BUTTON_LABELS,
-  CLOSE_LABEL,
-  LOADING_TEXT,
-  OPEN_LABEL,
-  PROPOSAL_ACTION,
-} from "../../labels.ts";
+import { BUTTON_LABELS, PROPOSAL_ACTION } from "../../labels.ts";
 import { useFreshQuestions } from "../../live/useFreshQuestions.ts";
 import type { LiveState } from "../../live/useLive.ts";
+import { ErrorText } from "../../parts/ErrorText.tsx";
 import { AnswerHolds } from "../../parts/HoldAnswer.tsx";
 import { IssueLifecycleView } from "../../parts/IssueLifecycleView.tsx";
+import { ImpactTag, IssueNumberTag } from "../../parts/ListMarks.tsx";
+import { Loading } from "../../parts/Loading.tsx";
 import { PlanApprovalPanel } from "../../parts/PlanApprovalPanel.tsx";
+import { Tag } from "../../parts/Tag.tsx";
 import { CycleStartLine } from "../../shell/CycleStartLine.tsx";
 import { ReleaseOnlyLine } from "../../shell/ReleaseOnlyLine.tsx";
 import { hrefOf } from "../../shell/route.ts";
@@ -35,19 +33,25 @@ import {
   AI_TITLE,
   BLOCKED_TITLE,
   CATEGORY_LABELS,
+  CATEGORY_TONES,
   CI_REASON,
+  DETAIL_LINK,
   DISPLAY_KINDS,
   OTHER_LABELS,
   PARENT_REASON,
   SLOT_ACTION,
   STALLED_LABEL,
   SUPERVISOR_REASON,
+  WAITING_LEAD,
   WAITING_READ_ERROR,
   WAITING_TITLE,
   categoryOf,
+  moreQuestionsText,
   rejectableOf,
 } from "./words.ts";
 
+// 区分の札の色の種類（塗りの形。試作 v8）。完了確認は問いと見分けるため専用の青み（confirm）。
+// 緑（動いている）は実際に動いているときだけに使うので、ここでは使わない。
 // 通った承認・却下・回答の知らせ。承認では、承認の口が返したサイクルと main マージの結果も出す。
 interface Done {
   text: string;
@@ -55,7 +59,9 @@ interface Done {
   releaseOnly?: ReleaseOnlyStart | null;
 }
 
-// 行を開くと中身と推奨が出て、そこでだけ押せる。開いている間だけ中身を読む。
+// 行そのもの（見出し）を押すと開閉する（#1770。試作 v8 の turn.html）。見出しはボタンの役割で aria-expanded を持ち、
+// 題名はリンクにしない。開くと中身と推奨が出て、そこでだけ押せる。課題の詳細へは開いた中の「詳細」のリンクで行く。
+// 開いている間だけ中身を読む（完了確認の要約は GitHub を読むので、一覧を出すときには読まない）。
 function WaitingItem({
   row,
   live,
@@ -74,37 +80,83 @@ function WaitingItem({
   onResult: (title: string, result: ApprovedResult) => void;
 }) {
   const chat = useChat();
-  // 完了確認の行は、開いたときだけ本文と承認の操作を出す（承認の要約は GitHub を読むので、一覧を出すときには読まない）。
   const [open, setOpen] = useState(false);
+  const bodyId = useId();
   const category = categoryOf(row);
   const other = OTHER_LABELS[row.kind];
-  const opensPlan =
-    row.kind === "plan_approval" && row.challengeId !== undefined;
-  const openable = opensPlan;
+  const now = Date.now();
+  // 問いの行は、問いごとの時刻のうち最も古いものを行の待った時間にする（問いが読めない間は出さない）。
   const waited =
-    row.kind === "answer" ? null : formatWaited(row.waitStartedAt, Date.now());
+    row.kind === "answer"
+      ? formatWaited(
+          row.questions?.map((q) => q.raisedAt).sort()[0] ?? null,
+          now,
+        )
+      : formatWaited(row.waitStartedAt, now);
+  const detailHref =
+    row.challengeId !== undefined
+      ? hrefOf({
+          kind: "challenge",
+          name: agentName,
+          id: row.challengeId,
+          view: "tree",
+        })
+      : row.href;
   return (
-    <li className="waiting-row" data-kind={row.kind} data-category={category}>
-      <span className="waiting-kind">{CATEGORY_LABELS[category]}</span>
-      <div className="waiting-content">
-        {row.stalled ? (
-          <strong className="waiting-stalled" data-testid="stalled-mark">
-            {STALLED_LABEL}
-          </strong>
+    <li
+      className="waiting-row card"
+      data-kind={row.kind}
+      data-category={category}
+      data-challenge-id={row.challengeId}
+      data-open={open ? "true" : undefined}
+    >
+      <button
+        type="button"
+        className="waiting-head"
+        aria-expanded={open}
+        aria-controls={bodyId}
+        data-testid={
+          row.kind === "completion_approval" ? "completion-toggle" : undefined
+        }
+        onClick={() => setOpen((o) => !o)}
+      >
+        <Tag tone={CATEGORY_TONES[category]} fill className="waiting-kind">
+          {CATEGORY_LABELS[category]}
+        </Tag>
+        {other ? <span className="waiting-sub">{other}</span> : null}
+        {row.challengeTitle ? (
+          <span className="waiting-sub">{row.challengeTitle}</span>
         ) : null}
-        {other ? <p className="waiting-hint">{other}</p> : null}
-        {row.questions?.length ? (
-          <>
-            <p className="waiting-hint">{row.challengeTitle}</p>
+        <span className="waiting-title">{row.title}</span>
+        {row.questions && row.questions.length > 1 ? (
+          <span className="waiting-sub">
+            {moreQuestionsText(row.questions.length - 1)}
+          </span>
+        ) : null}
+        <IssueNumberTag number={row.issueNumber} />
+        <ImpactTag impact={row.impact} />
+        {row.stalled ? (
+          <span className="waiting-stalled" data-testid="stalled-mark">
+            {STALLED_LABEL}
+          </span>
+        ) : null}
+        {waited ? <span className="waiting-time">{waited}</span> : null}
+      </button>
+      {open ? (
+        <div className="waiting-body" id={bodyId}>
+          {row.hint && !row.questions?.length ? (
+            <p className="hint">{row.hint}</p>
+          ) : null}
+          {row.questions?.length ? (
             <ul className="waiting-questions">
               {row.questions.map((q) => {
-                const time = formatWaited(q.raisedAt ?? null, Date.now());
+                const time = formatWaited(q.raisedAt ?? null, now);
                 return (
                   <li key={q.key}>
                     <a href={q.href}>{q.title}</a>
                     {time ? (
                       <span
-                        className="waiting-time"
+                        className="hint waiting-time"
                         data-testid="question-waited"
                       >
                         {time}
@@ -114,102 +166,71 @@ function WaitingItem({
                 );
               })}
             </ul>
-            <button
-              type="button"
-              className="waiting-open"
-              aria-expanded={open}
-              onClick={() => setOpen((o) => !o)}
-            >
-              {open ? CLOSE_LABEL : OPEN_LABEL}
+          ) : null}
+          {row.kind === "slot" ? (
+            <button type="button" onClick={() => chat.openAndFocus()}>
+              {SLOT_ACTION}
             </button>
-          </>
-        ) : (
-          <>
-            {row.href !== null ? (
-              <a href={row.href}>{row.title}</a>
-            ) : (
-              <b>{row.title}</b>
-            )}
-            {row.hint ? <p className="waiting-hint">{row.hint}</p> : null}
-            {openable ? (
-              <button
-                type="button"
-                className="waiting-open"
-                aria-expanded={open}
-                onClick={() => setOpen((o) => !o)}
-              >
-                {open ? CLOSE_LABEL : OPEN_LABEL}
-              </button>
-            ) : null}
-            {row.kind === "slot" ? (
-              <button type="button" onClick={() => chat.openAndFocus()}>
-                {SLOT_ACTION}
-              </button>
-            ) : null}
-            {row.kind === "completion_approval" && row.challengeId ? (
-              <>
-                <button
-                  type="button"
-                  aria-expanded={open}
-                  data-testid="completion-toggle"
-                  onClick={() => setOpen((v) => !v)}
-                >
-                  {open ? CLOSE_LABEL : OPEN_LABEL}
-                </button>
-                {open ? (
-                  <CompletionApproval
-                    live={live}
-                    agentName={agentName}
-                    id={row.challengeId}
-                    onResult={(r) => onResult(row.title, r)}
-                  />
-                ) : null}
-              </>
-            ) : null}
-          </>
-        )}
-        {open && row.kind === "answer" && row.challengeId !== undefined ? (
-          <AnswerHolds
-            agentName={agentName}
-            challengeId={row.challengeId}
-            holds={questions.filter((q) => q.challenge_id === row.challengeId)}
-            onChanged={onQuestionsChanged}
-            onAnswered={(a) =>
-              onDone(
-                a === null
-                  ? null
-                  : {
-                      text: `「${row.challengeTitle ?? row.title}」の問いに「${a.label}」で答えました。`,
-                    },
-              )
-            }
-          />
-        ) : null}
-        {open && opensPlan && row.challengeId !== undefined ? (
-          <PlanApprovalPanel
-            live={live}
-            agentName={agentName}
-            id={row.challengeId}
-            proposal={category === "proposal"}
-            rejectable={rejectableOf(row)}
-            onStart={() => onDone(null)}
-            onRejected={(title, cycle) =>
-              onDone({ text: `「${title}」の計画を却下しました。`, cycle })
-            }
-            onPassed={(title) =>
-              onDone({ text: `「${title}」を見送りました。` })
-            }
-            onApproved={(title, cycle, releaseOnly) =>
-              onDone({
-                text: `「${title}」を${category === "proposal" ? PROPOSAL_ACTION : BUTTON_LABELS.plan.approve}しました。`,
-                cycle,
-                releaseOnly,
-              })
-            }
-          />
-        ) : null}
-      </div>
-      {waited ? <span className="waiting-time">{waited}</span> : null}
+          ) : null}
+          {row.kind === "completion_approval" && row.challengeId ? (
+            <CompletionApproval
+              live={live}
+              agentName={agentName}
+              id={row.challengeId}
+              heading="h3"
+              onResult={(r) => onResult(row.title, r)}
+            />
+          ) : null}
+          {row.kind === "answer" && row.challengeId !== undefined ? (
+            <AnswerHolds
+              agentName={agentName}
+              challengeId={row.challengeId}
+              holds={questions.filter(
+                (q) => q.challenge_id === row.challengeId,
+              )}
+              onChanged={onQuestionsChanged}
+              onAnswered={(a) =>
+                onDone(
+                  a === null
+                    ? null
+                    : {
+                        text: `「${row.challengeTitle ?? row.title}」の問いに「${a.label}」で答えました。`,
+                      },
+                )
+              }
+            />
+          ) : null}
+          {row.kind === "plan_approval" && row.challengeId !== undefined ? (
+            <PlanApprovalPanel
+              live={live}
+              agentName={agentName}
+              id={row.challengeId}
+              proposal={category === "proposal"}
+              heading="h3"
+              rejectable={rejectableOf(row)}
+              onStart={() => onDone(null)}
+              onRejected={(title, cycle) =>
+                onDone({ text: `「${title}」の計画を却下しました。`, cycle })
+              }
+              onPassed={(title) =>
+                onDone({ text: `「${title}」を見送りました。` })
+              }
+              onApproved={(title, cycle, releaseOnly) =>
+                onDone({
+                  text: `「${title}」を${category === "proposal" ? PROPOSAL_ACTION : BUTTON_LABELS.plan.approve}しました。`,
+                  cycle,
+                  releaseOnly,
+                })
+              }
+            />
+          ) : null}
+          {detailHref !== null ? (
+            <p className="waiting-more">
+              <a href={detailHref}>{DETAIL_LINK}</a>
+            </p>
+          ) : null}
+        </div>
+      ) : null}
     </li>
   );
 }
@@ -304,7 +325,7 @@ export function WaitingScreen({
       {approvedList.map((a, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: 追記だけの一覧
         <div key={i}>
-          <p className="waiting-hint">{a.title}</p>
+          <p className="hint">{a.title}</p>
           <ApprovedNote result={a.result} />
         </div>
       ))}
@@ -315,12 +336,13 @@ export function WaitingScreen({
           status={failure}
         />
       ))}
-      {waiting.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
+      {waiting.state === "loading" ? <Loading /> : null}
       {waiting.state === "error" ? (
-        <p role="alert">{WAITING_READ_ERROR}</p>
+        <ErrorText error={WAITING_READ_ERROR} />
       ) : null}
       {waiting.state === "ready" ? (
         <>
+          {rows.length ? <p className="screen-lead">{WAITING_LEAD}</p> : null}
           {done !== null ? (
             <output className="waiting-done" data-testid="waiting-done">
               {done.text}
@@ -363,11 +385,11 @@ export function WaitingScreen({
               </h3>
               <ul className="waiting-list">
                 {blocked.map((o) => (
-                  <li key={o.key} className="waiting-row">
-                    <span className="waiting-hint">{o.title}</span>
+                  <li key={o.key} className="waiting-row card">
+                    <span className="hint">{o.title}</span>
                     <div className="waiting-content">
                       <a href={o.href}>{o.summary}</a>
-                      <p className="waiting-hint">{o.reason}</p>
+                      <p className="hint">{o.reason}</p>
                     </div>
                   </li>
                 ))}
@@ -380,16 +402,16 @@ export function WaitingScreen({
               {data?.status ? ` ${ai.length} 件` : ""}
             </h3>
             {data?.error ? (
-              <p role="alert">{AI_READ_ERROR}</p>
+              <ErrorText error={AI_READ_ERROR} />
             ) : !data?.status ? (
-              <p>{LOADING_TEXT}</p>
+              <Loading />
             ) : ai.length === 0 ? (
               <p>{AI_EMPTY}</p>
             ) : (
               <ul className="waiting-list">
                 {ai.map((c) => (
-                  <li key={c.id} className="waiting-row">
-                    <span className="waiting-hint">{c.reason}</span>
+                  <li key={c.id} className="waiting-row card">
+                    <span className="hint">{c.reason}</span>
                     <a
                       href={hrefOf({
                         kind: "challenge",

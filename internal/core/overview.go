@@ -94,6 +94,10 @@ type Overview struct {
 	Sources map[string]ChallengeSource
 	// Proposals は NeedsHumanChallenges のうち、計画の承認待ちの提案の課題の ID。
 	Proposals map[string]bool
+	// Impacts は NeedsHumanChallenges のうち、承認したときの影響を導ける課題の影響（導けない課題は載らない）。
+	Impacts map[string]ChallengeImpact
+	// IssueNumbers は NeedsHumanChallenges の課題の、取り込み元の Issue の番号（結び付きの無い課題は載らない）。
+	IssueNumbers map[string]int
 	// Cycle は課題の区分（Progress）の導出に要るサイクルの状況（GetOverviewFor が読む。nil は読んでいない）。CLI の --json には出さない。
 	Cycle *OverviewCycle
 }
@@ -563,6 +567,19 @@ func overviewTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration, now ti
 	}
 	if result.Proposals, err = loadProposalMarks(ctx, tx, result.NeedsHumanChallenges); err != nil {
 		return nil, err
+	}
+	if result.Impacts, err = loadChallengeImpacts(ctx, tx, result.NeedsHumanChallenges, agent); err != nil {
+		return nil, err
+	}
+	issues, err := loadIssueNumbers(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	result.IssueNumbers = map[string]int{}
+	for _, c := range result.NeedsHumanChallenges {
+		if n, ok := issues[c.ID]; ok {
+			result.IssueNumbers[c.ID] = n
+		}
 	}
 
 	result.SpecDrafts, err = listOverviewSpecDrafts(ctx, tx)

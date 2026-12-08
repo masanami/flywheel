@@ -367,30 +367,6 @@ func TestHaltMarker_WriteFailureIsReported(t *testing.T) {
 	}
 }
 
-// 回りの後の終わりの段の間に書かれたもう片方の側の印でも、終わった理由は印の理由になる。
-func TestRunCycle_HaltDuringTheEndPhasesSetsTheEndReason(t *testing.T) {
-	t.Parallel()
-	f := newRoundsFixture(t)
-	f.startOut(contractOut(ContractStateRunning, nil, nil))
-	f.reads(reviewWaitOut())
-	f.seedLearnAndImprove(t)
-	var once sync.Once
-	inv := sidesInvoker(t, f, func(j JudgmentPoint) {
-		if j == JudgmentJ6 {
-			once.Do(func() { callJudgment(t, f.s, sideCycleWith(t, f.s, CycleSidePlan, "manual", 1000), 1, 0, true) })
-		}
-	})
-
-	res := f.runCycle(t, f.sideInput(CycleSideExec, inv))
-
-	if res.Cycle.EndReason != CycleEndRateLimited {
-		t.Errorf("end reason = %q, want rate_limited", res.Cycle.EndReason)
-	}
-	if n := f.judgedCount(JudgmentJ8); n != 0 {
-		t.Errorf("J8 calls = %d, want 0", n)
-	}
-}
-
 // 計画の側の判断点が利用上限に当たった後は、同じ回りでも仕様の下書きの実行を起動しない。
 func TestRunCycle_UsageLimitStopsSpecDraftStarts(t *testing.T) {
 	t.Parallel()

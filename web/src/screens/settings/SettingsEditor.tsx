@@ -6,21 +6,21 @@ import type {
   SettingsUpdateRequest,
   SettingsUpdateResponse,
 } from "../../api/types.gen.ts";
+import { BUTTON_LABELS } from "../../labels.ts";
+import { ErrorText } from "../../parts/ErrorText.tsx";
+import { errorMessage } from "../../parts/errorMessage.ts";
 import {
   AMOUNT_INVALID_TEXT,
   AUTO_CYCLE_HEADING,
   AUTO_CYCLE_LABELS,
-  CANCEL_LABEL,
   COMMIT_FAILED_TEXT,
   COMMIT_IGNORED_TEXT,
   CONFLICT_TEXT,
   CYCLE_BUDGET_LABEL,
   EDIT_EFFECT_NOTE,
-  EDIT_LABEL,
   MAX_RUN_BUDGET_LABEL,
   RELOAD_LABEL,
   SAVED_TEXT,
-  SAVE_LABEL,
 } from "./words.ts";
 
 type Changes = Omit<SettingsUpdateRequest, "expected_version">;
@@ -32,7 +32,7 @@ function savedText(r: SettingsUpdateResponse): string {
   return SAVED_TEXT;
 }
 
-// 表示と編集を切り替える枠。版は「編集」を押した時点の値を持ち、その後に画面が読み直されても差し替えない
+// 表示と編集を切り替える枠。節の見出し（heading）を持ち、「編集」は見出しの横に置く（試作 v8 の .v3-sec-head）。版は「編集」を押した時点の値を持ち、その後に画面が読み直されても差し替えない
 // （別の経路の変更を、古い入力で上書きしないため）。
 function EditBlock<T>({
   agentName,
@@ -41,11 +41,13 @@ function EditBlock<T>({
   reload,
   initial,
   changes,
+  heading,
   view,
   fields,
 }: {
   agentName: string;
   name: string;
+  heading: ReactNode;
   data: SettingsResponse;
   reload: () => void;
   initial: (data: SettingsResponse) => T;
@@ -96,11 +98,7 @@ function EditBlock<T>({
     } catch (err) {
       const conflict = err instanceof ApiError && err.code === "conflict";
       setError({
-        text: conflict
-          ? CONFLICT_TEXT
-          : err instanceof ApiError
-            ? err.message
-            : String(err),
+        text: conflict ? CONFLICT_TEXT : errorMessage(err),
         conflict,
       });
     } finally {
@@ -111,18 +109,21 @@ function EditBlock<T>({
   if (!edit) {
     return (
       <div data-testid={`settings-block-${name}`}>
+        <div className="settings-sec-head">
+          {heading}
+          <button
+            type="button"
+            className="small-button"
+            onClick={() => {
+              const base = initial(data);
+              setNotice(null);
+              setEdit({ base, draft: base, version: data.version });
+            }}
+          >
+            {BUTTON_LABELS.edit.edit}
+          </button>
+        </div>
         {view}
-        <button
-          type="button"
-          className="settings-button"
-          onClick={() => {
-            const base = initial(data);
-            setNotice(null);
-            setEdit({ base, draft: base, version: data.version });
-          }}
-        >
-          {EDIT_LABEL}
-        </button>
         {notice ? (
           <output className="settings-notice" data-testid="settings-notice">
             {notice}
@@ -133,13 +134,10 @@ function EditBlock<T>({
   }
   return (
     <form data-testid={`settings-block-${name}`} onSubmit={save} noValidate>
+      <div className="settings-sec-head">{heading}</div>
       {fields(edit.draft, (draft) => setEdit({ ...edit, draft }))}
-      <p className="settings-hint">{EDIT_EFFECT_NOTE}</p>
-      {error ? (
-        <p role="alert" data-testid="settings-error">
-          {error.text}
-        </p>
-      ) : null}
+      <p className="hint">{EDIT_EFFECT_NOTE}</p>
+      {error ? <ErrorText error={error.text} testId="settings-error" /> : null}
       {error?.conflict ? (
         <button
           type="button"
@@ -153,7 +151,7 @@ function EditBlock<T>({
         </button>
       ) : (
         <button type="submit" className="settings-button" disabled={busy}>
-          {SAVE_LABEL}
+          {BUTTON_LABELS.edit.save}
         </button>
       )}
       <button
@@ -162,7 +160,7 @@ function EditBlock<T>({
         disabled={busy}
         onClick={close}
       >
-        {CANCEL_LABEL}
+        {BUTTON_LABELS.edit.cancel}
       </button>
     </form>
   );
@@ -188,6 +186,7 @@ export function BudgetEditor(props: {
   agentName: string;
   data: SettingsResponse;
   reload: () => void;
+  heading: ReactNode;
   view: ReactNode;
 }) {
   return (
@@ -227,6 +226,7 @@ export function AutoCycleEditor(props: {
   agentName: string;
   data: SettingsResponse;
   reload: () => void;
+  heading: ReactNode;
   view: ReactNode;
 }) {
   return (
