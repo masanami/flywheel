@@ -49,6 +49,13 @@
   --st-unknown-bg: #ececef;
   --st-confirm: #2563a0;
   --st-confirm-bg: #e5eef8;
+  /* 塗りの札（.tag[data-fill]）の地と文字。白い文字との対比を 4.5 以上に保つ濃さ（parts/Tag.test.tsx で確かめる）。
+   * 明るい配色は状態色と同じ値、提案・その他は無色寄りの灰。 */
+  --st-fill-fg: #ffffff;
+  --st-plain-fill: #64646c;
+  --st-human-fill: #b4530b;
+  --st-ai-fill: #4a3f75;
+  --st-confirm-fill: #2563a0;
 
   /* タスクのフローの図（detail/TaskFlow.tsx）: いま・失敗・通った・まだのステップの箱（-fill）と枠・線（-stroke）、文字。 */
   --flow-current-fill: #dbeafe;
@@ -150,6 +157,12 @@
     --st-unknown-bg: #2c2c31;
     --st-confirm: #4f8fc0;
     --st-confirm-bg: #1c2b3a;
+    /* 暗い配色の状態色は明るく、白い文字が読めないので、塗りの地は濃い色を別に持つ。 */
+    --st-fill-fg: #ffffff;
+    --st-plain-fill: #5a5a62;
+    --st-human-fill: #a5490a;
+    --st-ai-fill: #6b4fa0;
+    --st-confirm-fill: #2d6ea8;
 
     --flow-current-fill: #1e2b4d;
     --flow-current-stroke: #8ab4f8;
@@ -688,6 +701,30 @@ body {
 .tag[data-tone="confirm"] {
   background: var(--st-confirm-bg);
   border-color: var(--st-confirm);
+}
+/* 塗りの形（parts/Tag.tsx の fill。試作 v8 の種類の札）。色の地に白の太字・角 4px。
+ * 塗りの色は種類の札が使う 4 つだけ。枠は地と同じ色にして、枠の形の札と高さをそろえる。 */
+.tag[data-fill] {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--st-fill-fg);
+  font-weight: 700;
+}
+.tag[data-fill][data-tone="plain"] {
+  background: var(--st-plain-fill);
+  border-color: var(--st-plain-fill);
+}
+.tag[data-fill][data-tone="human"] {
+  background: var(--st-human-fill);
+  border-color: var(--st-human-fill);
+}
+.tag[data-fill][data-tone="ai"] {
+  background: var(--st-ai-fill);
+  border-color: var(--st-ai-fill);
+}
+.tag[data-fill][data-tone="confirm"] {
+  background: var(--st-confirm-fill);
+  border-color: var(--st-confirm-fill);
 }
 .dep-unmet {
   color: var(--board-error-fg);

@@ -18,9 +18,9 @@
   align-items: baseline;
   margin: var(--space-2) 0;
 }
+/* 種類の札の形と色は塗りの形（styles.css の .tag[data-fill]）。 */
 .waiting-screen .waiting-kind {
   flex: 0 0 auto;
-  font-weight: 600;
 }
 .waiting-screen .waiting-content {
   flex: 1 1 200px;
