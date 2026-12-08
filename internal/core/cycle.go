@@ -442,20 +442,6 @@ func releaseCycleLockIfHolder(ctx context.Context, tx *sql.Tx, holderCycleIDDisp
 	return nil
 }
 
-// ReleaseCycleLock は cycleID がサイクルの排他ロックの保持者であれば解放する
-// （保持者が違えば何もしない。EndCycle が呼ぶのと同じ規則を、周を終えずに
-// 単独で呼びたい場合のために公開する）。
-func (s *Store) ReleaseCycleLock(ctx context.Context, cycleID string) error {
-	id, ok := parseCycleID(cycleID)
-	if !ok {
-		return ErrNotFound
-	}
-	err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		return releaseCycleLockIfHolder(ctx, tx, formatCycleID(id))
-	})
-	return classifyReadWriteErr(err)
-}
-
 // HeartbeatCycleLock は cycleID がサイクルの排他ロックの保持者であれば
 // heartbeat_at を更新する（§サイクルの排他「ロックを保持している cycle は
 // 60秒ごとに heartbeat を更新する」）。保持者が違う・ロックが無ければ

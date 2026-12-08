@@ -212,7 +212,7 @@ func (f *planFixture) mustRunPlan(t *testing.T) *DelegateResult {
 
 func (f *planFixture) setSlotState(t *testing.T, base string, st slotState) {
 	t.Helper()
-	slots, err := f.s.ListSlots(context.Background())
+	slots, err := readSlots(f.s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -448,7 +448,7 @@ func TestPlan_ExplicitID_SingleSlot_SlotUnavailable(t *testing.T) {
 	t.Parallel() // 共有の状態（パッケージ変数の書き換え・t.Setenv）が無い。Store ごとの actor・待ちの間隔を使う（flywheel#578）
 	f := newPlanFixture(t)
 	f.ensure(t, "wt")
-	slots, _ := f.s.ListSlots(context.Background())
+	slots, _ := readSlots(f.s)
 	f.setSlotState(t, filepath.Base(slots[len(slots)-1].Path), slotStateNeedsAttention) // 使えるスロットは 1 本
 	running := f.candidate(t, "wt", "P1", 5)
 	other := f.candidate(t, "wt", "P1", 6)

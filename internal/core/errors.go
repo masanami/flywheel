@@ -120,7 +120,7 @@ var (
 
 // ErrGitUnavailable は、スロットの検査・払い出しのために git を起動できない
 // （PATH に無い）ことを表す。作業ツリー側の原因ではないため、スロットを
-// needs_attention にせず AcquireSlot のエラーとして返す。
+// needs_attention にせず acquireSlot のエラーとして返す。
 var ErrGitUnavailable = errors.New("core: git is not available")
 
 // ErrSlotUnavailable は、リポジトリに使えるスロットが 1 本も無い（すべて使用中・

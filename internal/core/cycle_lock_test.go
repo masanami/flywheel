@@ -423,42 +423,6 @@ func TestEndCycle_DoesNotReleaseLockHeldByAnotherCycle(t *testing.T) {
 	}
 }
 
-func TestReleaseCycleLock_DoesNotReleaseWhenNotHolder(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := newStoreForTest(t)
-	holder, err := s.BeginCycle(ctx, BeginCycleInput{Trigger: "cron", BudgetUSD: 10, Exclusive: true})
-	if err != nil {
-		t.Fatalf("BeginCycle(holder): %v", err)
-	}
-	other, err := s.BeginCycle(ctx, BeginCycleInput{Trigger: "classify --auto", BudgetUSD: 1, Exclusive: false})
-	if err != nil {
-		t.Fatalf("BeginCycle(other): %v", err)
-	}
-
-	if err := s.ReleaseCycleLock(ctx, other.ID); err != nil {
-		t.Fatalf("ReleaseCycleLock(other): %v", err)
-	}
-	lock, err := loadLockForTest(t, s, cycleLockName)
-	if err != nil {
-		t.Fatalf("loadLockForTest: %v", err)
-	}
-	if lock == nil || lock.Holder != holder.ID {
-		t.Fatalf("lock = %+v, want it to remain held by %s after releasing a non-holder", lock, holder.ID)
-	}
-
-	if err := s.ReleaseCycleLock(ctx, holder.ID); err != nil {
-		t.Fatalf("ReleaseCycleLock(holder): %v", err)
-	}
-	lock, err = loadLockForTest(t, s, cycleLockName)
-	if err != nil {
-		t.Fatalf("loadLockForTest: %v", err)
-	}
-	if lock != nil {
-		t.Errorf("lock = %+v, want nil after releasing the actual holder", lock)
-	}
-}
-
 // --- AC: cycle の実行中も、ID を指定した個別の操作は排他を待たずに実行できる ---
 
 func TestBeginCycle_NonExclusive_DoesNotWaitForExclusiveLock(t *testing.T) {
