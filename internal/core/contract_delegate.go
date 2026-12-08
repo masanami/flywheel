@@ -2085,7 +2085,8 @@ func firstErrOr(cur, next error) error {
 }
 
 // runRecordingSection は run の記録と許可の数の解放を、許可の数えと同時に起きない 1 つの区間にする（実装は admission）。
-// 区間の中で行う記録は StartContractDelegation 自身がちょうど 1 回だけ行う。
+// 区間に入れるのは記録の書き込みだけで、子の起動やスロットの空き待ちは入れない。契約の run は recordContractStartRun が、
+// スロットを使う委譲の run は assignSlot がこの区間で記録する。
 type runRecordingSection interface {
 	Lock()
 	Unlock()

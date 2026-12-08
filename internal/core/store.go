@@ -62,6 +62,10 @@ type Store struct {
 	// 「別の候補が枠待ちに入ったこと」で待ち合わせるために使う。
 	delegationWaited func()
 
+	// slotAssigned は、スロットの割り当てと run の記録が確定した直後（記録の区間があれば、その中で許可の数を解放する前）に
+	// 呼ぶテスト用の欄。nil なら何もしない。
+	slotAssigned func()
+
 	// reopenReadDone は、完了から戻す操作（T18）の、戻す前の読みが終わり、戻す書き込みを始める直前に呼ぶテスト用の欄
 	// （読みと書き込みの間に別のプロセスの反映の段が動く並びを作る）。nil なら何もしない。
 	reopenReadDone func()

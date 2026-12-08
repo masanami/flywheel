@@ -39,7 +39,7 @@ func TestAcquireSlot_BranchHeldInsidePlacementStartsAlignedToDefaultBranch(t *te
 	holder := filepath.Join(s.Workspace(), worktreeSlotsDir, "r", "SL-1-tmp-493")
 	heldBranchSetup(t, s, g, holder)
 
-	a, err := s.acquireSlot(ctx, g, worktreeRepoForTest(2), bindRunForTest(ctx), slotChoice{Branch: "feat/b"})
+	a, err := s.acquireSlot(ctx, g, worktreeRepoForTest(2), bindRunForTest(ctx), slotChoice{Branch: "feat/b"}, nil)
 	if err != nil {
 		t.Fatalf("acquireSlot: %v", err)
 	}
@@ -66,7 +66,7 @@ func TestAcquireSlot_BranchHeldOutsidePlacementIsUnavailableWithDetail(t *testin
 	holder := filepath.Join(s.Workspace(), "base")
 	heldBranchSetup(t, s, g, holder)
 
-	_, err := s.acquireSlot(ctx, g, worktreeRepoForTest(2), bindRunForTest(ctx), slotChoice{Branch: "feat/b"})
+	_, err := s.acquireSlot(ctx, g, worktreeRepoForTest(2), bindRunForTest(ctx), slotChoice{Branch: "feat/b"}, nil)
 	if !errors.Is(err, ErrSlotUnavailable) {
 		t.Fatalf("err = %v, want ErrSlotUnavailable", err)
 	}
@@ -87,7 +87,7 @@ func TestAcquireSlot_NoHeldBranchHasNoDetail(t *testing.T) {
 	s := newStoreForTest(t)
 	ctx := context.Background()
 	g := newFakeSlotGit()
-	_, err := s.acquireSlot(ctx, g, worktreeRepoForTest(0), bindRunForTest(ctx), slotChoice{})
+	_, err := s.acquireSlot(ctx, g, worktreeRepoForTest(0), bindRunForTest(ctx), slotChoice{}, nil)
 	if !errors.Is(err, ErrSlotUnavailable) || slotUnavailableDetail(err) != "" {
 		t.Errorf("err = %v, detail %q", err, slotUnavailableDetail(err))
 	}
@@ -182,7 +182,7 @@ func TestAcquireSlot_BranchHeldBySlotItselfIsNotAlignedToDefaultBranch(t *testin
 	holder := filepath.Join(s.Workspace(), worktreeSlotsDir, "r", "SL-2")
 	heldBranchSetup(t, s, g, holder)
 
-	_, err := s.acquireSlot(ctx, g, worktreeRepoForTest(2), bindRunForTest(ctx), slotChoice{Branch: "feat/b"})
+	_, err := s.acquireSlot(ctx, g, worktreeRepoForTest(2), bindRunForTest(ctx), slotChoice{Branch: "feat/b"}, nil)
 	if !errors.Is(err, ErrSlotUnavailable) {
 		t.Fatalf("err = %v, want ErrSlotUnavailable", err)
 	}
