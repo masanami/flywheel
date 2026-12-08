@@ -19,7 +19,7 @@ const stopsOf = (ctx: MockContext): Set<string> => {
   }
   return s;
 };
-const SIDES: CycleSideCode[] = ["plan", "exec"];
+const SIDES: CycleSideCode[] = ["plan", "exec", "retro"];
 
 const at = (minutesAgo: number) =>
   new Date(Date.now() - minutesAgo * 60_000).toISOString();
@@ -89,16 +89,20 @@ function execExtras(
   };
 }
 
-/** alpha が走っている間だけ、計画の側も走っている形にする（両側の行と、両側の止めるボタンを見せるため）。 */
-function planRunning(ctx: MockContext, name: string): CycleRunning {
+/** alpha が走っている間だけ、計画の側と振り返りの側も走っている形にする（どの側の行にも止めるボタンを見せるため）。 */
+function otherRunning(
+  ctx: MockContext,
+  name: string,
+  side: "plan" | "retro",
+): CycleRunning {
   return {
     active_runs: 0,
     budget_usd: 20,
     max_parallel_runs: 3,
     rounds: 2,
-    spent_usd: 1.25,
+    spent_usd: side === "plan" ? 1.25 : 0.75,
     started_at: at(3),
-    stop_requested: stopsOf(ctx).has(`${name}:plan`),
+    stop_requested: stopsOf(ctx).has(`${name}:${side}`),
     trigger: "ui",
     watching: [],
   };
@@ -106,7 +110,7 @@ function planRunning(ctx: MockContext, name: string): CycleRunning {
 
 function runningSides(ctx: MockContext, name: string): CycleSideCode[] {
   if (ctx.wsOf(name).cycle.state !== "running") return [];
-  return name === "alpha" ? ["plan", "exec"] : ["exec"];
+  return name === "alpha" ? SIDES : ["exec"];
 }
 
 /** サイクルの様子（CycleStatus の欄）に足す値。トップの running は実行の側の値（本物と同じ）。 */
@@ -122,7 +126,7 @@ export function cycleScreenExtras(
       side === "exec"
         ? running
         : live.includes(side)
-          ? planRunning(ctx, name)
+          ? otherRunning(ctx, name, side)
           : null;
     const ended = side === "exec" && c.last_ended_at !== null;
     return {
@@ -160,7 +164,8 @@ export function cycleMock(ctx: MockContext): Pick<ApiClient, "cycleStop"> {
       const running = targets.length > 0;
       if (running) {
         const w = ctx.wsOf(name);
-        if (w.cycle.scope?.selected.length) {
+        // 振り返りの側だけを止めるときは、実行の側の状態（w.cycle）を変えない。
+        if (side !== "retro" && w.cycle.scope?.selected.length) {
           w.cycle.state = "idle";
           w.cycle.last_end_reason = "stopped";
           w.cycle.last_ended_at = at(0);

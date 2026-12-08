@@ -104,8 +104,8 @@ export async function post<T>(path: string, body?: unknown): Promise<T> {
   return (await res.json()) as T;
 }
 
-// サイクルの側（計画の側・実行の側）。API の sides[].side と、止める口の本文の side の値。
-export type CycleSideCode = "plan" | "exec";
+// サイクルの側（計画の側・実行の側・振り返りの側）。API の sides[].side と、止める口の本文の side の値。
+export type CycleSideCode = "plan" | "exec" | "retro";
 
 const ws = (name: string) => `/api/v1/workspaces/${encodeURIComponent(name)}`;
 
@@ -227,7 +227,7 @@ export interface ScreenWriteApi {
     req: HoldAnswerRequest,
   ): Promise<HoldAnswerResponse>;
   ingest(name: string, req: IngestRequest): Promise<IngestAcceptedResponse>;
-  // side を渡せばその側だけ、渡さなければ走っている両側を止める。
+  // side を渡せばその側だけ、渡さなければ走っているすべての側を止める。
   cycleStop(name: string, side?: CycleSideCode): Promise<CycleStopResponse>;
   settingsUpdate(
     name: string,

@@ -193,10 +193,11 @@ it("S4e-2: 走っている側の行だけに止めるボタンが出て、押す
   expect(
     within(sideRow(root, "plan")).getByTestId("cycle-side-state"),
   ).toHaveTextContent("実行中");
-  // 共有の上限: 開いている両側の合計と上限、予約があれば予約も出す。
+  // 共有の上限: 開いている側の合計と上限、予約があれば予約も出す。
   const shared = within(root).getByTestId("cycle-shared-budget");
   expect(shared).toHaveTextContent("7.75 / 300 USD");
   expect(shared).toHaveTextContent("予約 0.5 USD");
+  expect(root).toHaveTextContent("費用の上限（すべての側で共有）");
   fireEvent.click(
     within(sideRow(root, "exec")).getByRole("button", {
       name: "実行の側を止める",
@@ -215,16 +216,128 @@ it("S4e-2: 走っている側の行だけに止めるボタンが出て、押す
   ).toBeEnabled();
 });
 
-it("S4e-2: 共有の上限に当たった印があれば、その理由と、両側とも新しく始めない旨を出す", async () => {
+it("S4e-2: 共有の上限に当たった印があれば、その理由と、どの側も新しく始めない旨を出す", async () => {
   const { root } = await open({
     [`${P}/cycle`]: cycleBody({
       shared_budget: budget({ halted_by: "rate_limited" }),
-      sides: [idleSide("plan"), idleSide("exec")],
+      sides: [idleSide("plan"), idleSide("exec"), idleSide("retro")],
     }),
   });
   expect(await within(root).findByTestId("cycle-halted")).toHaveTextContent(
-    "利用上限に達したため、計画の側も実行の側も新しい実行を始めません",
+    "利用上限に達したため、どの側も新しい実行を始めません",
   );
+});
+
+const sideRowIds = (root: HTMLElement) =>
+  within(root)
+    .getAllByTestId(/^cycle-side-(plan|exec|retro)$/)
+    .map((el) => el.getAttribute("data-testid"));
+
+it("振り返り: 計画の側・実行の側の下に 3 行目を出し、状態・最後に終わったサイクルの額と理由を出して、走っていなければ止めるボタンは出さない", async () => {
+  const { root } = await open({
+    [`${P}/cycle`]: cycleBody({
+      shared_budget: budget(),
+      sides: [
+        idleSide("plan"),
+        idleSide("exec"),
+        idleSide("retro", {
+          last_end_reason: "settled",
+          last_ended_at: "2026-10-17T01:00:00Z",
+          last_spent_usd: 2.5,
+        }),
+      ],
+    }),
+  });
+  await waitFor(() =>
+    expect(sideRow(root, "retro")).toHaveTextContent("2.5 USD"),
+  );
+  expect(sideRowIds(root)).toEqual([
+    "cycle-side-plan",
+    "cycle-side-exec",
+    "cycle-side-retro",
+  ]);
+  const retro = sideRow(root, "retro");
+  expect(within(retro).getByRole("heading")).toHaveTextContent("振り返りの側");
+  expect(within(retro).getByTestId("cycle-side-state")).toHaveTextContent(
+    "走っていない",
+  );
+  expect(within(retro).getByTestId("cycle-side-end-reason")).toHaveTextContent(
+    "進められるものが無くなった",
+  );
+  expect(within(retro).queryByRole("button")).toBeNull();
+});
+
+it("振り返り: 走っている間は止めるボタンが出て、押すと振り返りの側だけを指定して止める口へ送る。共有の上限は API の合計をそのまま出す", async () => {
+  let stopped = false;
+  const running = (spent: number, over: Record<string, unknown> = {}) => ({
+    state: "running",
+    running: { ...RUNNING, spent_usd: spent, ...over },
+  });
+  const { root, requests } = await open({
+    [`${P}/cycle`]: () =>
+      new Response(
+        JSON.stringify(
+          cycleBody({
+            state: "running",
+            running: RUNNING,
+            // 画面が側の額を足し直していないことを見るため、側の合計（8.5）と違う値にする。
+            shared_budget: budget({ spent_usd: 9.1 }),
+            sides: [
+              idleSide("plan", running(1.25)),
+              idleSide("exec", running(6.5)),
+              idleSide("retro", {
+                ...running(0.75, { stop_requested: stopped }),
+                last_spent_usd: 9,
+              }),
+            ],
+          }),
+        ),
+      ),
+    [`POST ${P}/cycle/stop`]: () => {
+      stopped = true;
+      return new Response(
+        JSON.stringify({ cycle_id: "Y-3", requested: true, running: true }),
+      );
+    },
+  });
+  await waitFor(() =>
+    expect(
+      within(sideRow(root, "retro")).getByTestId("cycle-side-spent"),
+    ).toHaveTextContent("0.75 USD"),
+  );
+  expect(within(root).getByTestId("cycle-shared-budget")).toHaveTextContent(
+    "9.1 / 300 USD",
+  );
+  fireEvent.click(
+    within(sideRow(root, "retro")).getByRole("button", {
+      name: "振り返りの側を止める",
+    }),
+  );
+  expect(
+    await within(sideRow(root, "retro")).findByTestId("cycle-stop-requested"),
+  ).toBeInTheDocument();
+  expect(
+    requests.filter((r) => r.url === `${P}/cycle/stop`).map((r) => r.body),
+  ).toEqual([JSON.stringify({ side: "retro" })]);
+  for (const [side, name] of [
+    ["plan", "計画の側を止める"],
+    ["exec", "実行の側を止める"],
+  ] as const) {
+    expect(
+      within(sideRow(root, side)).getByRole("button", { name }),
+    ).toBeEnabled();
+  }
+});
+
+it("振り返り: API に振り返りの側の要素が無い（古いサーバ）ときは、3 行目を出さない", async () => {
+  const { root } = await open({
+    [`${P}/cycle`]: cycleBody({
+      shared_budget: budget(),
+      sides: [idleSide("plan"), idleSide("exec")],
+    }),
+  });
+  await within(root).findByTestId("cycle-shared-budget");
+  expect(sideRowIds(root)).toEqual(["cycle-side-plan", "cycle-side-exec"]);
 });
 
 it("「サイクルを回す」は、進められるものがあり走っていないときだけ押せて、押すとサイクルを始める口へ送る", async () => {
