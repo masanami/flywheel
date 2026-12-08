@@ -78,6 +78,7 @@ func TestValidateJ2Output_Coverage(t *testing.T) {
 		{"AC-46 deferred_criteria に無い識別", covCriteria(), covPlan([]any{covDeferred(covUnknownID, "理由")}, all), "unknown criterion"},
 		{"AC-47 1 つのタスクで重なる", covCriteria(), covPlan(nil, []string{covIDA, covIDA, covID80, covID81}), "duplicate criterion"},
 		{"AC-48 deferred と covers が重なる", covCriteria(), covPlan([]any{covDeferred(covIDA, "理由")}, all), "duplicate criterion"},
+		{"deferred_criteria の中で重なる", covCriteria(), covPlan([]any{covDeferred(covIDA, "後で"), covDeferred(covIDA, "別の理由")}, rest), "deferred_criteria[1].id is a duplicate criterion"},
 		{"AC-49 理由が無い", covCriteria(), covPlan([]any{map[string]any{"id": covIDA}}, rest), "deferred_criteria[0].reason"},
 		{"AC-49 理由が null", covCriteria(), covPlan([]any{covDeferred(covIDA, nil)}, rest), "deferred_criteria[0].reason"},
 		{"AC-50 理由が空白だけ", covCriteria(), covPlan([]any{covDeferred(covIDA, " \n\t　")}, rest), "deferred_criteria[0].reason"},
