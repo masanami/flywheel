@@ -17,6 +17,7 @@ import (
 
 	"github.com/masanami/flywheel/internal/core"
 	"github.com/masanami/flywheel/internal/core/coretest"
+	"github.com/masanami/flywheel/internal/view"
 )
 
 // initWorkspaceWithWork は、サイクルを回すと進むもの（未分類の課題 1 件）を持つワークスペースを返す。
@@ -110,7 +111,7 @@ func countingServer(t *testing.T, ws string) (port int, calls *int32) {
 	}
 	calls = new(int32)
 	s := newServerWithLauncher(ln, []core.FleetWorkspace{{Name: "w", Path: ws}}, eventsConfig{},
-		func(string, string) (CycleLaunch, error) {
+		func(string, string, core.CycleSide) (CycleLaunch, error) {
 			atomic.AddInt32(calls, 1)
 			return CycleLaunch{Started: true}, nil
 		})
@@ -137,12 +138,22 @@ func waitFile(t *testing.T, p string) string {
 
 const cyclePath = "/api/v1/workspaces/w/cycle"
 
+// postStarted は POST …/cycle の応答のトップの cycle.started。
+func postStarted(t *testing.T, body string) bool {
+	t.Helper()
+	var doc view.CycleStarted
+	if err := json.Unmarshal([]byte(body), &doc); err != nil || doc.Cycle.Reason == "" {
+		t.Fatalf("body = %q err=%v", body, err)
+	}
+	return doc.Cycle.Started
+}
+
 func TestCyclePostStartsProcessWithArgsAndCwd(t *testing.T) {
 	ws := initWorkspaceWithWork(t)
 	exe, rec := fakeExecutable(t)
 	port := startCycleServer(t, exe, ws)
 	code, body := apiPost(t, port, cyclePath, "")
-	if code != 200 || strings.TrimSpace(body) != `{"started":true}` {
+	if code != 200 || !postStarted(t, body) {
 		t.Fatalf("POST = %d %s", code, body)
 	}
 	lines := strings.Split(strings.TrimSpace(waitFile(t, rec)), "\n")
@@ -150,8 +161,8 @@ func TestCyclePostStartsProcessWithArgsAndCwd(t *testing.T) {
 		t.Fatalf("rec = %q", lines)
 	}
 	wsReal, _ := filepath.EvalSymlinks(ws)
-	gotWs, _ := filepath.EvalSymlinks(strings.Fields(lines[0])[len(strings.Fields(lines[0]))-1])
-	if !strings.HasPrefix(lines[0], "cycle --trigger ui --workspace ") || gotWs != wsReal {
+	gotWs, _ := filepath.EvalSymlinks(strings.TrimSuffix(strings.TrimPrefix(lines[0], "cycle --trigger ui --workspace "), " --side plan"))
+	if !strings.HasPrefix(lines[0], "cycle --trigger ui --workspace ") || !strings.HasSuffix(lines[0], " --side plan") || gotWs != wsReal {
 		t.Errorf("args = %q", lines[0])
 	}
 	if lines[1] != wsReal {
@@ -199,7 +210,7 @@ func TestCyclePostWithCookieButNoHeaderIsForbiddenAndStartsNothing(t *testing.T)
 	}
 }
 
-func TestCyclePostWithLockIsConflictAndStartsNothing(t *testing.T) {
+func TestCyclePostWithLockIsAlreadyRunningAndStartsNothing(t *testing.T) {
 	ws := initWorkspace(t)
 	st, err := core.OpenWorkspace(ws)
 	if err != nil {
@@ -211,7 +222,7 @@ func TestCyclePostWithLockIsConflictAndStartsNothing(t *testing.T) {
 	}
 	port, calls := countingServer(t, ws)
 	code, body := apiPost(t, port, cyclePath, "")
-	if code != 409 || errCode(t, body) != "locked" {
+	if code != 200 || postStarted(t, body) || !strings.Contains(body, "already_running") {
 		t.Fatalf("POST = %d %s", code, body)
 	}
 	if n := atomic.LoadInt32(calls); n != 0 {
@@ -390,7 +401,7 @@ func TestCyclePostNoSignalNorExitReturnsStartedAfterThreeSeconds(t *testing.T) {
 	port := startCycleServerWith(t, ws, NewCycleStarter(func() (string, error) { return exe, nil }))
 	start := time.Now()
 	code, body := apiPost(t, port, cyclePath, "")
-	if code != 200 || strings.TrimSpace(body) != `{"started":true}` {
+	if code != 200 || !postStarted(t, body) {
 		t.Fatalf("POST = %d %s", code, body)
 	}
 	// 下限: 本番の待ち時間（3 秒）より前には返らない。上限: 子（60 秒眠る）の終了は待たない。
@@ -406,7 +417,7 @@ func TestCyclePostNoSignalNorExitHonorsThePassedWait(t *testing.T) {
 	port, _ := scriptLauncherServerWait(t, "exec sleep 60\n", wait)
 	start := time.Now()
 	code, body := apiPost(t, port, cyclePath, "")
-	if code != 200 || strings.TrimSpace(body) != `{"started":true}` {
+	if code != 200 || !postStarted(t, body) {
 		t.Fatalf("POST = %d %s", code, body)
 	}
 	if d := time.Since(start); d < wait {
@@ -416,7 +427,7 @@ func TestCyclePostNoSignalNorExitHonorsThePassedWait(t *testing.T) {
 
 func TestCyclePostSignalThenExitStillStarted(t *testing.T) {
 	port, _ := scriptLauncherServer(t, "echo '周 Y-1 を開始した'\nexit 2\n")
-	if code, body := apiPost(t, port, cyclePath, ""); code != 200 || strings.TrimSpace(body) != `{"started":true}` {
+	if code, body := apiPost(t, port, cyclePath, ""); code != 200 || !postStarted(t, body) {
 		t.Fatalf("POST = %d %s", code, body)
 	}
 }
@@ -432,7 +443,7 @@ func TestCyclePostNothingToAdvanceReturnsNotStartedWithoutLaunching(t *testing.T
 	}
 	port, calls := countingServer(t, ws)
 	code, body := apiPost(t, port, cyclePath, "")
-	if code != 200 || strings.TrimSpace(body) != `{"started":false}` {
+	if code != 200 || postStarted(t, body) {
 		t.Fatalf("POST = %d %s", code, body)
 	}
 	if n := atomic.LoadInt32(calls); n != 0 {
@@ -475,7 +486,7 @@ func TestCyclePostOnlyLearnWorkStillLaunches(t *testing.T) {
 	}
 	port, calls := countingServer(t, ws)
 	code, body := apiPost(t, port, cyclePath, "")
-	if code != 200 || strings.TrimSpace(body) != `{"started":true}` {
+	if code != 200 || !postStarted(t, body) {
 		t.Fatalf("POST = %d %s", code, body)
 	}
 	if n := atomic.LoadInt32(calls); n != 1 {
@@ -486,7 +497,7 @@ func TestCyclePostOnlyLearnWorkStillLaunches(t *testing.T) {
 // 合図の前に終了コード 0 で終わった子は、周を始めなかった（started: false。エラーにしない）。
 func TestCyclePostChildExitsZeroBeforeSignalIsNotStarted(t *testing.T) {
 	port, _ := scriptLauncherServer(t, "echo '進められるものが無いので、サイクルを始めなかった（理由: nothing_to_advance）'\nexit 0\n")
-	if code, body := apiPost(t, port, cyclePath, ""); code != 200 || strings.TrimSpace(body) != `{"started":false}` {
+	if code, body := apiPost(t, port, cyclePath, ""); code != 200 || postStarted(t, body) {
 		t.Fatalf("POST = %d %s", code, body)
 	}
 }
@@ -494,7 +505,7 @@ func TestCyclePostChildExitsZeroBeforeSignalIsNotStarted(t *testing.T) {
 // 最初の行が合図の形でなければ合図にしない。「を開始した」で終わる行だけが開始の合図。
 func TestCyclePostOnlyTheSignalLineShapeCountsAsStarted(t *testing.T) {
 	port, _ := scriptLauncherServer(t, "echo 'warning: something'\necho '周 Y-1 を開始した'\nexec sleep 60\n")
-	if code, body := apiPost(t, port, cyclePath, ""); code != 200 || strings.TrimSpace(body) != `{"started":true}` {
+	if code, body := apiPost(t, port, cyclePath, ""); code != 200 || !postStarted(t, body) {
 		t.Fatalf("POST = %d %s", code, body)
 	}
 }
@@ -539,7 +550,7 @@ func TestCycleGetRunningAndLastEndReason(t *testing.T) {
 	if !ok || r["trigger"] != "cron" || r["budget_usd"] != 10.0 || r["stop_requested"] != false || r["max_parallel_runs"] != float64(2) {
 		t.Fatalf("running = %v", r)
 	}
-	if res, err := st.RequestCycleStop(context.Background()); err != nil || !res.Requested {
+	if res, err := st.RequestCycleStop(context.Background(), core.CycleSideNone); err != nil || !res.Requested {
 		t.Fatalf("RequestCycleStop = %+v, %v", res, err)
 	}
 	if r, _ := get()["running"].(map[string]any); r == nil || r["stop_requested"] != true {

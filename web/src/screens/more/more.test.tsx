@@ -149,7 +149,15 @@ it("「サイクルを回す」は、進められるものがあり走ってい�
   };
   const { root, requests } = await open({
     [`${P}/status`]: withWork,
-    [`POST ${P}/cycle`]: { started: true },
+    [`POST ${P}/cycle`]: {
+      cycle: { reason: "started", side: "plan", started: true },
+      sides: [
+        {
+          cycle: { reason: "started", side: "plan", started: true },
+          side: "plan",
+        },
+      ],
+    },
   });
   const btn = await within(root).findByRole("button", {
     name: "サイクルを回す",

@@ -1278,7 +1278,7 @@ func (s *Store) VerifyAutoJ5(ctx context.Context, in J5AutoInput) (*JudgmentAuto
 				appendDelegateOutcome(result, nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedPlanUnavailable, Detail: pu.Detail})
 				continue
 			}
-			if errors.Is(err, ErrRunInProgress) || errors.Is(err, ErrInvalidTransition) || errors.Is(err, ErrValidation) {
+			if errors.Is(err, ErrRunInProgress) || errors.Is(err, ErrConflict) || errors.Is(err, ErrInvalidTransition) || errors.Is(err, ErrValidation) {
 				continue
 			}
 			return nil, err
@@ -1303,7 +1303,7 @@ func (s *Store) VerifyAutoJ5(ctx context.Context, in J5AutoInput) (*JudgmentAuto
 		taskID := tg.TaskID
 		item, notStarted, err := s.verifyTarget(ctx, in, jc, *ch, &taskID)
 		if err != nil {
-			if errors.Is(err, ErrRunInProgress) || errors.Is(err, ErrInvalidTransition) || errors.Is(err, ErrValidation) {
+			if errors.Is(err, ErrRunInProgress) || errors.Is(err, ErrConflict) || errors.Is(err, ErrInvalidTransition) || errors.Is(err, ErrValidation) {
 				continue
 			}
 			var pu *planUnavailableError
@@ -1350,7 +1350,7 @@ func (s *Store) verifyFixTargets(ctx context.Context, in J5AutoInput, jc *Judgme
 				appendDelegateOutcome(result, nil, &NotStarted{ChallengeID: formatChallengeID(tg.ChallengeID), Reason: NotStartedPlanUnavailable, Detail: pu.Detail})
 				continue
 			}
-			if errors.Is(err, ErrRunInProgress) || errors.Is(err, ErrInvalidTransition) || errors.Is(err, ErrValidation) {
+			if errors.Is(err, ErrRunInProgress) || errors.Is(err, ErrConflict) || errors.Is(err, ErrInvalidTransition) || errors.Is(err, ErrValidation) {
 				// ID を指定した操作（jc が nil）は、何も処理できていなければ、始められなかった理由をエラーで返す（先の結果を失わない）。
 				if jc == nil && len(result.Items) == 0 && len(result.NotStarted) == 0 {
 					return err
@@ -1455,8 +1455,8 @@ func (s *Store) verifyTarget(ctx context.Context, in J5AutoInput, jc *JudgmentCy
 
 		j5Budget = in.AgentDecl.JudgmentBudgetFor(JudgmentJ5)
 		if err := s.checkCycleBudget(ctx, in.CycleID, j5Budget); err != nil {
-			if jc != nil && errors.Is(err, ErrBudgetExceeded) {
-				return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedCycleBudget}, nil
+			if reason, ok := cycleRefusal(err); ok && jc != nil {
+				return nil, &NotStarted{ChallengeID: ch.ID, Reason: reason}, nil
 			}
 			return nil, nil, err
 		}

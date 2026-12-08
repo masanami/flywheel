@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -84,20 +85,60 @@ func cycleDocAllowNotStarted(t *testing.T, ws string, args ...string) map[string
 	return doc
 }
 
-// cyclePhase は phases から phase 名が name の要素を返す。
+// allPhases は周の出力の段を、出力の順のまま返す。両側を回した出力は sides の順（計画の側・実行の側）につなぐ。
+func allPhases(t *testing.T, doc map[string]any) []any {
+	t.Helper()
+	sides, ok := doc["sides"].([]any)
+	if !ok {
+		phases, ok := doc["phases"].([]any)
+		if !ok {
+			t.Fatalf("doc has no phases array: %#v", doc)
+		}
+		return phases
+	}
+	out := []any{}
+	for _, s := range sides {
+		out = append(out, s.(map[string]any)["phases"].([]any)...)
+	}
+	return out
+}
+
+// sidePhaseNames は両側を回した出力の、側 side の段の名前を出力の順に返す。
+func sidePhaseNames(t *testing.T, doc map[string]any, side string) []string {
+	t.Helper()
+	sides, _ := doc["sides"].([]any)
+	for _, s := range sides {
+		if m := s.(map[string]any); m["side"] == side {
+			return phaseNames(m["phases"].([]any))
+		}
+	}
+	t.Fatalf("no side %q in %v", side, doc["sides"])
+	return nil
+}
+
+// assertSidePhases は両側を回した出力の、側ごとの段の並びを出力のまま確かめる。
+func assertSidePhases(t *testing.T, doc map[string]any) {
+	t.Helper()
+	for side, want := range map[string][]string{
+		"plan": {"ingest", "classify", "plan", "supervise", "backup"},
+		"exec": {"release", "settle", "run", "verify", "supervise", "learn", "improve", "backup"},
+	} {
+		if got := sidePhaseNames(t, doc, side); !slices.Equal(got, want) {
+			t.Errorf("%s phases = %v, want %v", side, got, want)
+		}
+	}
+}
+
+// cyclePhase は phase 名が name の段を返す。両側が持つ段（supervise・backup）は実行の側のものを返す。
 func cyclePhase(t *testing.T, doc map[string]any, name string) map[string]any {
 	t.Helper()
-	phases, ok := doc["phases"].([]any)
-	if !ok {
-		t.Fatalf("doc has no phases array: %#v", doc)
-	}
-	for _, p := range phases {
-		pm := p.(map[string]any)
-		if pm["phase"] == name {
+	all := allPhases(t, doc)
+	for i := len(all) - 1; i >= 0; i-- {
+		if pm := all[i].(map[string]any); pm["phase"] == name {
 			return pm
 		}
 	}
-	t.Fatalf("no phase %q in %v", name, doc["phases"])
+	t.Fatalf("no phase %q in %v", name, all)
 	return nil
 }
 
@@ -221,15 +262,11 @@ func TestCycle_WithSources_RunsIngestClassifyPlanInOrder(t *testing.T) {
 	// 周の取り込みの段は追従だけを行い、新しい課題を作らない。課題にするのは選んだ Issue だけなので、先に選ぶ（C-2）。
 	runJSON(t, ws, "ingest", "o/r#1")
 
+	seedExecWork(t, ws)
+
 	doc := cycleDoc(t, ws)
 
-	var names []string
-	for _, p := range doc["phases"].([]any) {
-		names = append(names, p.(map[string]any)["phase"].(string))
-	}
-	if !reflect.DeepEqual(names, []string{"release", "settle", "ingest", "classify", "plan", "run", "verify", "supervise", "learn", "improve", "backup"}) {
-		t.Errorf("phases = %v, want [release ingest classify plan run verify supervise learn improve backup]", names)
-	}
+	assertSidePhases(t, doc)
 	got := collapseConsecutive(orderLogTags(readOrderLog(t, order)))
 	want := []string{"gh", "claude J1", "claude J2", "gh", "claude J2"}
 	if !reflect.DeepEqual(got, want) {
@@ -754,7 +791,7 @@ func TestCycle_RunningCycleDoesNotBlockClassifyAutoByID(t *testing.T) {
 	waitForFileWithTimeout(t, started, 10*time.Second)
 
 	// この時点で cycle は排他を保持したまま、first の J1 の応答を待っている。
-	if _, found := coretest.CycleLockHolder(t, ws); !found {
+	if _, found := coretest.LockHolder(t, ws, "cycle_plan"); !found {
 		t.Fatal("the running cycle does not hold the exclusive lock")
 	}
 	var stdout, stderr bytes.Buffer

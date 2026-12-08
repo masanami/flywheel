@@ -34,7 +34,7 @@ func autoIngestRemaining(ctx context.Context, tx *sql.Tx, src SourceEntry, now t
 }
 
 // autoIngestDue は、取り込みの確認のためだけに周を始めてよいか（件数が残る取り込み元があり、直近の
-// autoIngestCheckInterval の間にサイクルが始まっていない）を返す。上流は読まない。
+// autoIngestCheckInterval の間に取り込みの段を持つサイクルが始まっていない）を返す。上流は読まない。
 func autoIngestDue(ctx context.Context, tx *sql.Tx, sources []SourceEntry, now time.Time) (bool, error) {
 	remaining := 0
 	for _, src := range sources {
@@ -47,9 +47,9 @@ func autoIngestDue(ctx context.Context, tx *sql.Tx, sources []SourceEntry, now t
 	if remaining == 0 {
 		return false, nil
 	}
-	// 個別の操作（plan --auto など）が作る周は取り込みの段を持たないので数えない。
+	// 個別の操作（plan --auto など）が作る周と、実行の側の周は、取り込みの段を持たないので数えない。
 	var recent int
-	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM cycle WHERE started_at >= ? AND `+notIndividualOpFilter,
+	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM cycle WHERE started_at >= ? AND COALESCE(side, '') <> '`+string(CycleSideExec)+`' AND `+notIndividualOpFilter,
 		formatTimestamp(now.Add(-autoIngestCheckInterval))).Scan(&recent)
 	return recent == 0, err
 }

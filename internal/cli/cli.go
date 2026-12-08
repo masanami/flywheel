@@ -219,7 +219,11 @@ func runWithDeps(rawArgs []string, stdin io.Reader, stdout, stderr io.Writer, co
 				// 承認は、auto_cycle が偽でも、承認した課題の承認済みの release だけを流しうる（対象は承認した ID から core が引く）。
 				cyc = server.StartAfterApprove(context.Background(), parsed.Store, parsed.Positional[0], parsed.Bools["no-cycle"], parsed.CycleStart, parsed.ReleaseStart)
 			} else {
-				cyc = server.StartCycleAfterOperation(context.Background(), parsed.Store, trigger, parsed.Bools["no-cycle"], parsed.CycleStart)
+				var target string
+				if len(parsed.Positional) > 0 && trigger != core.CycleTriggerIngest {
+					target = parsed.Positional[0]
+				}
+				cyc = server.StartCycleAfterOperation(context.Background(), parsed.Store, trigger, target, parsed.Bools["no-cycle"], parsed.CycleStart)
 			}
 			data = withCycleOutput(data, cyc)
 		}
@@ -394,6 +398,9 @@ func failUsage(stderr io.Writer, jsonMode bool, message string) int {
 }
 
 func succeed(stdout, stderr io.Writer, jsonMode bool, data any) int {
+	if to, ok := data.(textOutput); ok && to.errOut != nil {
+		defer failErr(stderr, jsonMode, to.errOut)
+	}
 	exit := 0
 	if to, ok := data.(textOutput); ok {
 		if !jsonMode {

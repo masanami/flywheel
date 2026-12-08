@@ -487,7 +487,8 @@ export function createMockApi(
         w.cycle.state = "running";
         store.emit(name);
       }
-      return { started: true };
+      const cycle = { reason: "started", side: "exec", started: true };
+      return { cycle, sides: [{ cycle, side: "exec" }] };
     },
     // ② 版が違えば conflict。通れば状態を進める（ブラウザ内だけの偽の書き込み）。
     async approve(

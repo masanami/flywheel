@@ -719,20 +719,22 @@ type cycleRow struct {
 	Result    cycleResult
 	BudgetUSD int64
 	SpentUSD  int64
+	// Side は周が受け持つ側（NULL は空）。
+	Side string
 }
 
-const cycleSelectColumns = `SELECT id, trigger, started_at, ended_at, result, budget_usd, spent_usd, end_reason, rounds FROM cycle`
+const cycleSelectColumns = `SELECT id, trigger, started_at, ended_at, result, budget_usd, spent_usd, end_reason, rounds, side FROM cycle`
 
 func scanCycleRow(row interface{ Scan(dest ...any) error }) (*cycleRow, error) {
 	var (
 		id                    int64
 		trigger, startedAtStr string
 		endedAtStr, result    sql.NullString
-		endReason             sql.NullString
+		endReason, side       sql.NullString
 		budgetUSD, spentUSD   int64
 		rounds                int64
 	)
-	if err := row.Scan(&id, &trigger, &startedAtStr, &endedAtStr, &result, &budgetUSD, &spentUSD, &endReason, &rounds); err != nil {
+	if err := row.Scan(&id, &trigger, &startedAtStr, &endedAtStr, &result, &budgetUSD, &spentUSD, &endReason, &rounds, &side); err != nil {
 		return nil, err
 	}
 	startedAt, err := parseTimestamp(startedAtStr)
@@ -748,6 +750,7 @@ func scanCycleRow(row interface{ Scan(dest ...any) error }) (*cycleRow, error) {
 		SpentUSD:  spentUSD,
 		EndReason: endReason.String,
 		Rounds:    int(rounds),
+		Side:      side.String,
 	}
 	if endedAtStr.Valid {
 		t, err := parseTimestamp(endedAtStr.String)
@@ -768,6 +771,8 @@ type insertCycleInput struct {
 	// PID が 0 以下なら記録しない（NULL）。
 	PID  int64
 	Host string
+	// Side は周が受け持つ側（空なら NULL）。
+	Side CycleSide
 }
 
 func (in insertCycleInput) valid() bool {
@@ -781,8 +786,9 @@ func insertCycle(ctx context.Context, tx *sql.Tx, in insertCycleInput) (*cycleRo
 		return nil, ErrValidation
 	}
 	res, err := tx.ExecContext(ctx,
-		`INSERT INTO cycle (trigger, started_at, ended_at, result, budget_usd, spent_usd, pid, host) VALUES (?, ?, NULL, NULL, ?, 0, ?, ?)`,
+		`INSERT INTO cycle (trigger, started_at, ended_at, result, budget_usd, spent_usd, pid, host, side) VALUES (?, ?, NULL, NULL, ?, 0, ?, ?, ?)`,
 		in.Trigger, formatTimestamp(in.StartedAt), in.BudgetUSD, nullablePID(in.PID), nullableHost(in.PID, in.Host),
+		sql.NullString{String: string(in.Side), Valid: in.Side != CycleSideNone},
 	)
 	if err != nil {
 		return nil, err

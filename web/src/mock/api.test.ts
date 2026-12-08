@@ -54,6 +54,8 @@ describe("読み取り（types.gen.ts の形）", () => {
       "last_started_at",
       "running",
       "scope",
+      "shared_budget",
+      "sides",
       "state",
     ]);
     expect("supervisor_actions" in c).toBe(false);

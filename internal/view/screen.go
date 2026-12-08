@@ -70,6 +70,11 @@ type CycleStopResponse struct {
 	Running   bool    `json:"running"`
 }
 
+// CycleStopRequest は `POST …/cycle/stop` の任意の本文。side（plan・exec）が無ければ両側を止める。
+type CycleStopRequest struct {
+	Side *string `json:"side,omitempty"`
+}
+
 // CycleCost は、サイクルの画面の費用の内訳の 1 行（対象のサイクルの、終わった実行を種類で分けた額）。
 // kind は実行の種類（judgment・delegate・contract）、role は判断点の役割（判断点の実行だけ。それ以外は null）。
 // 額は丸める前の値（合計はサイクルの費用と等しい）。
@@ -82,14 +87,16 @@ type CycleCost struct {
 // CycleScreen は `GET …/cycle` の本文。CycleStatus の欄に、対象のサイクル（走っていればそのサイクル、走っていなければ最後のサイクル。
 // 個別の操作のために作られた周は除く）の costs を足した形。サイクルを一度も回していなければ `[]`。
 type CycleScreen struct {
-	Costs         []CycleCost   `json:"costs"`
-	LastEndReason *string       `json:"last_end_reason"`
-	LastEndedAt   *string       `json:"last_ended_at"`
-	LastResult    *string       `json:"last_result"`
-	LastStartedAt *string       `json:"last_started_at"`
-	Running       *CycleRunning `json:"running"`
-	Scope         *CycleScope   `json:"scope,omitempty"`
-	State         string        `json:"state"`
+	Costs         []CycleCost       `json:"costs"`
+	LastEndReason *string           `json:"last_end_reason"`
+	LastEndedAt   *string           `json:"last_ended_at"`
+	LastResult    *string           `json:"last_result"`
+	LastStartedAt *string           `json:"last_started_at"`
+	Running       *CycleRunning     `json:"running"`
+	Scope         *CycleScope       `json:"scope,omitempty"`
+	SharedBudget  CycleSharedBudget `json:"shared_budget"`
+	Sides         []CycleSideState  `json:"sides"`
+	State         string            `json:"state"`
 }
 
 // NewCycleScreen は CycleStatus に、サイクルの画面の費用の内訳を足して CycleScreen にする（nil は空の配列）。
@@ -99,7 +106,7 @@ func NewCycleScreen(s CycleStatus, costs []CycleCost) CycleScreen {
 	}
 	return CycleScreen{
 		Costs: costs, LastEndReason: s.LastEndReason, LastEndedAt: s.LastEndedAt, LastResult: s.LastResult, LastStartedAt: s.LastStartedAt,
-		Running: s.Running, Scope: s.Scope, State: s.State,
+		Running: s.Running, Scope: s.Scope, SharedBudget: s.SharedBudget, Sides: s.Sides, State: s.State,
 	}
 }
 

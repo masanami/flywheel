@@ -32,7 +32,7 @@ func ingestHandler(fleet *Fleet, issues func() (core.UpstreamIssueSource, error)
 		}
 		var (
 			res  *core.IngestSelectedResult
-			cyc  core.CycleStartReason
+			cyc  cycleDecision
 			path = st.Workspace()
 		)
 		err := func() error {
@@ -52,7 +52,7 @@ func ingestHandler(fleet *Fleet, issues func() (core.UpstreamIssueSource, error)
 			if err != nil {
 				return err
 			}
-			cyc = decideCycleStart(r.Context(), st, false)
+			cyc = decideCycleStart(r.Context(), st, core.CycleTriggerIngest, "", false)
 			return nil
 		}()
 		if err != nil {
@@ -63,12 +63,10 @@ func ingestHandler(fleet *Fleet, issues func() (core.UpstreamIssueSource, error)
 			return
 		}
 		// 子の起動と合図の待ちは、ワークスペースの借りを返した後に行う。
-		if cyc == core.CycleStartStarted {
-			cyc = startDecidedCycle(path, core.CycleTriggerIngest, launch)
-		}
+		started := startDecidedCycle(path, core.CycleTriggerIngest, cyc, launch)
 		got := view.FromIngestSelectedResult(res)
 		writeJSON(w, http.StatusOK, view.IngestAcceptedResponse{
-			Cycle:             view.FromCycleStartReason(cyc),
+			Cycle:             started,
 			Ingested:          got.Ingested,
 			ListFailedRepos:   got.ListFailedRepos,
 			UnresolvedSources: got.UnresolvedSources,

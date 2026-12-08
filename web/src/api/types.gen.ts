@@ -1062,6 +1062,8 @@ export interface CycleStatus {
   last_started_at: string | null;
   running: CycleRunning | null;
   scope?: CycleScope | null;
+  shared_budget: CycleSharedBudget;
+  sides: CycleSideState[];
   state: string;
 }
 
@@ -1098,18 +1100,37 @@ export interface CycleScopeWait {
   dependency_id: string;
 }
 
+export interface CycleSharedBudget {
+  halted_by: string | null;
+  limit_usd: number | null;
+  reserved_usd: number;
+  spent_usd: number;
+}
+
+export interface CycleSideState {
+  last_end_reason: string | null;
+  last_ended_at: string | null;
+  last_result: string | null;
+  last_started_at: string | null;
+  running: CycleRunning | null;
+  side: string;
+  state: string;
+}
+
 export interface CycleScopeRequest {
   clear: boolean;
   selected: string[];
 }
 
 export interface CycleStarted {
-  started: boolean;
+  cycle: CycleStart;
+  sides: CycleSideStart[];
 }
 
 export interface CycleStart {
   reason: string;
   release_only?: ReleaseOnlyStart | null;
+  side?: string;
   started: boolean;
 }
 
@@ -1117,6 +1138,11 @@ export interface ReleaseOnlyStart {
   challenge_id: string;
   error?: string;
   started: boolean;
+}
+
+export interface CycleSideStart {
+  cycle: CycleStart;
+  side: string;
 }
 
 export interface TreeResponse {
@@ -1431,6 +1457,10 @@ export interface IngestedItem {
   external_key: string;
 }
 
+export interface CycleStopRequest {
+  side?: string | null;
+}
+
 export interface CycleStopResponse {
   cycle_id: string | null;
   requested: boolean;
@@ -1465,6 +1495,8 @@ export interface CycleScreen {
   last_started_at: string | null;
   running: CycleRunning | null;
   scope?: CycleScope | null;
+  shared_budget: CycleSharedBudget;
+  sides: CycleSideState[];
   state: string;
 }
 

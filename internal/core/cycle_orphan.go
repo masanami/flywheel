@@ -14,7 +14,7 @@ const orphanCycleMinAge = 24 * time.Hour
 // 読むだけで、ストアを書かない（閲覧の口が、閉じる対象があるときだけ書き込みを取るための事前の確かめにも使う）。
 //
 // どの周も、次のどれかに当たれば閉じない。
-//   - 排他ロックの保持者の周（保持者の回収は reclaimStaleLockOrErrLocked が行う）
+//   - 周の排他（allCycleLockNames）の保持者の周（保持者の回収は reclaimStaleLockOrErrLocked が行う）
 //   - 終わっていない run が残る周（run のプロセスの生死は run の回収〔ReapInterruptedRuns〕が見る）
 //
 // そのうえで、周を始めたプロセスの記録（pid・host。スキーマ版 54 から BeginCycle が書く）の有無で分ける。
@@ -24,9 +24,13 @@ const orphanCycleMinAge = 24 * time.Hour
 //     長く経ち、かつ終わっていない不可逆操作の実行の試行（operation_execution）のプロセスが 1 つも生きていないときだけ閉じる
 //     （試行はどの周のものか分からないため、保守側に倒す）。
 func (s *Store) findOrphanCycleIDs(ctx context.Context, tx *sql.Tx, now time.Time) ([]int64, error) {
-	lock, err := loadLockByName(ctx, tx, cycleLockName)
+	locks, err := loadCycleLocks(ctx, tx, allCycleLockNames)
 	if err != nil {
 		return nil, err
+	}
+	holders := map[string]bool{}
+	for _, l := range locks {
+		holders[l.Holder] = true
 	}
 	rows, err := tx.QueryContext(ctx,
 		`SELECT id, started_at, pid, host FROM cycle c
@@ -50,7 +54,7 @@ func (s *Store) findOrphanCycleIDs(ctx context.Context, tx *sql.Tx, now time.Tim
 			_ = rows.Close()
 			return nil, err
 		}
-		if lock != nil && lock.Holder == formatCycleID(c.id) {
+		if holders[formatCycleID(c.id)] {
 			continue
 		}
 		if c.started, err = parseTimestamp(startedStr); err != nil {

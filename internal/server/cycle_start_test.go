@@ -25,10 +25,12 @@ type startRecorder struct {
 	launch   CycleLaunch
 	err      error
 	workPath string
+	sides    []core.CycleSide
 }
 
-func (r *startRecorder) start(ws, trigger string) (CycleLaunch, error) {
+func (r *startRecorder) start(ws, trigger string, side core.CycleSide) (CycleLaunch, error) {
 	atomic.AddInt32(&r.calls, 1)
+	r.sides = append(r.sides, side)
 	r.trigger, r.workPath = trigger, ws
 	return r.launch, r.err
 }
@@ -45,7 +47,7 @@ func openStore(t *testing.T, ws string) *core.Store {
 
 func afterOp(t *testing.T, ws string, noCycle bool, r *startRecorder) view.CycleStart {
 	t.Helper()
-	return StartCycleAfterOperation(context.Background(), openStore(t, ws), "approve", noCycle, r.start)
+	return StartCycleAfterOperation(context.Background(), openStore(t, ws), "ingest", "", noCycle, r.start)
 }
 
 // AC-74〜78: 始められるものがあれば、始める処理が 1 回呼ばれ、渡すきっかけは操作の名前。結果は started。
@@ -53,10 +55,10 @@ func TestStartCycleAfterOperation_StartsOnceWithTheTrigger(t *testing.T) {
 	ws := initWorkspaceWithWork(t)
 	r := &startRecorder{launch: CycleLaunch{Started: true}}
 	got := afterOp(t, ws, false, r)
-	if got != (view.CycleStart{Started: true, Reason: "started"}) {
+	if got != (view.CycleStart{Started: true, Reason: "started", Side: "plan"}) {
 		t.Fatalf("got %+v", got)
 	}
-	if r.calls != 1 || r.trigger != "approve" {
+	if r.calls != 1 || r.trigger != "ingest" {
 		t.Fatalf("calls=%d trigger=%q", r.calls, r.trigger)
 	}
 }
@@ -97,7 +99,7 @@ func TestStartCycleAfterOperation_LiveLockIsAlreadyRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := &startRecorder{launch: CycleLaunch{Started: true}}
-	got := StartCycleAfterOperation(context.Background(), st, "approve", false, r.start)
+	got := StartCycleAfterOperation(context.Background(), st, "ingest", "", false, r.start)
 	if got.Reason != "already_running" || got.Started || r.calls != 0 {
 		t.Fatalf("got %+v calls=%d", got, r.calls)
 	}
@@ -111,7 +113,7 @@ func TestStartCycleAfterOperation_StarterErrorIsUnavailable(t *testing.T) {
 		t.Fatalf("got %+v calls=%d", got, r.calls)
 	}
 	// 始める処理そのものが無い（nil）ときも unavailable。
-	if got := StartCycleAfterOperation(context.Background(), openStore(t, ws), "approve", false, nil); got.Reason != "unavailable" {
+	if got := StartCycleAfterOperation(context.Background(), openStore(t, ws), "ingest", "", false, nil); got.Reason != "unavailable" {
 		t.Fatalf("nil starter: got %+v", got)
 	}
 }
@@ -150,13 +152,13 @@ func TestNewCycleStarter_MapsTheChildsOutcome(t *testing.T) {
 	}
 	for _, c := range cases {
 		exe := scriptExecutable(t, c.script)
-		got, err := NewCycleStarterWait(func() (string, error) { return exe, nil }, testSignalWait)(ws, "approve")
+		got, err := NewCycleStarterWait(func() (string, error) { return exe, nil }, testSignalWait)(ws, "approve", core.CycleSideExec)
 		if (err != nil) != c.wantErr || got != c.want {
 			t.Errorf("%s: got %+v err=%v", c.name, got, err)
 		}
 	}
 	// 実行ファイルを解決できない → エラー。
-	if _, err := NewCycleStarter(func() (string, error) { return "", errors.New("no exe") })(ws, "approve"); err == nil {
+	if _, err := NewCycleStarter(func() (string, error) { return "", errors.New("no exe") })(ws, "approve", core.CycleSideExec); err == nil {
 		t.Error("unresolvable executable must be an error")
 	}
 }
@@ -165,7 +167,7 @@ func TestNewCycleStarter_MapsTheChildsOutcome(t *testing.T) {
 func TestNewCycleStarter_PassesTheTriggerAndWorkspace(t *testing.T) {
 	ws := initWorkspaceWithWork(t)
 	exe, rec := fakeExecutable(t)
-	if got, err := NewCycleStarterWait(func() (string, error) { return exe, nil }, testSignalWait)(ws, "ingest"); err != nil || !got.Started {
+	if got, err := NewCycleStarterWait(func() (string, error) { return exe, nil }, testSignalWait)(ws, "ingest", core.CycleSidePlan); err != nil || !got.Started {
 		t.Fatalf("got %+v err=%v", got, err)
 	}
 	args := waitFile(t, rec)
@@ -274,7 +276,7 @@ func TestStartAfterApprove_ReleaseOnlyIsNotStartedOtherwise(t *testing.T) {
 	if got := afterApprove(t, ws, "C-1", true, c, r); got.ReleaseOnly != nil {
 		t.Fatalf("--no-cycle: got %+v", got.ReleaseOnly)
 	}
-	if got := StartCycleAfterOperation(context.Background(), openStore(t, ws), "answer", false, c.start); got.ReleaseOnly != nil {
+	if got := StartCycleAfterOperation(context.Background(), openStore(t, ws), "answer", "C-1", false, c.start); got.ReleaseOnly != nil {
 		t.Fatalf("answer: got %+v", got.ReleaseOnly)
 	}
 	if got := afterApprove(t, ws, "C-999", false, c, r); got.ReleaseOnly != nil {

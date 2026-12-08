@@ -19,6 +19,9 @@ type textOutput struct {
 	text string
 	// exit が 0 以外なら、出力を書いた後にこの終了コードで終わる（成功の出力を持つ非 0 の終わり方。例: 利用上限で終わった周）。
 	exit int
+	// errOut が nil でなければ、出力を書いた後に、このエラーも標準エラーへ書く（成功の出力と失敗を両方持つ終わり方。
+	// 例: 両側を回すサイクルで片方の側だけが失敗した）。終了コードは exit。
+	errOut *Error
 }
 
 // errorEnvelope は --json 失敗時に標準エラーへ出す固定の形。

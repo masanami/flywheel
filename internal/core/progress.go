@@ -89,11 +89,11 @@ type OverviewCycle struct {
 // readOverviewCycle は読み取りのトランザクションの中でサイクルの状況を読む（書かない）。
 func (s *Store) readOverviewCycle(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration) (*OverviewCycle, error) {
 	out := &OverviewCycle{}
-	lock, err := loadLockByName(ctx, tx, cycleLockName)
+	locks, err := loadCycleLocks(ctx, tx, allCycleLockNames)
 	if err != nil {
 		return nil, err
 	}
-	if lock != nil && s.currentTime().Sub(lock.HeartbeatAt) <= s.lockStaleThreshold() {
+	if len(liveLocks(locks, s.currentTime(), s.lockStaleThreshold())) > 0 {
 		out.Running = true
 		out.MaxParallelRuns = defaultMaxParallelRuns
 		if agent != nil && agent.MaxParallelRuns > 0 {

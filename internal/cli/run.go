@@ -20,8 +20,9 @@ const runLockedMessage = "周（flywheel cycle）または別の flywheel run �
 // 終了だけを行い、対象の選び方・意思決定者の判定・J3・スロットの割り当て・委譲の run の記録は
 // core.Store.RunDelegation に委ねる（P2「CLI は core の公開 API だけを呼ぶ」）。
 //
-// run は周（`flywheel cycle`）と同じサイクルの排他を取る（周が動いていれば待たず locked で断り、
-// スロットの作業ツリーには触れない。run の間は周も断られる）。個別の操作で排他を取るのは run だけ。
+// run は実行の側の排他を取る（周〔`flywheel cycle`〕か別の run が実行の側を持っていれば待たず locked で断り、
+// スロットの作業ツリーには触れない。run の間は周も断られる。計画の側だけが走っていれば断らない）。周の side は exec。
+// 個別の操作で排他を取るのは run だけ。
 //
 // 読み込み順（plan --auto と同じ形）: agent.json の読み込み・検証 → connectors.json の読み込み・
 // 検証（無ければ config_not_found）→ claude の有無 → 周の開始（trigger "run"）→
@@ -53,6 +54,7 @@ func runRun(a Args) (any, error) {
 		Trigger:   "run",
 		BudgetUSD: decl.CycleBudgetUSD,
 		Exclusive: true,
+		Side:      core.CycleSideExec,
 	})
 	if errors.Is(err, core.ErrLocked) {
 		// 断った理由と次にすることを示す（コードは locked のまま）。

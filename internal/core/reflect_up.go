@@ -490,10 +490,13 @@ func (s *Store) startIntegrationReflect(ctx context.Context, in DelegateInput, c
 		cycleIDInt = &n
 	}
 	maxMicros := usdToMicros(agent.MaxRunBudgetUSD)
-	runIDInt, err := s.beginContractRunMarked(ctx, cid, cycleIDInt, planVersion, sessionID, maxMicros, true, nil, nil, true, budgetBucketImpl)
+	runIDInt, err := s.beginContractRunMarked(ctx, cid, cycleIDInt, planVersion, sessionID, maxMicros, true, nil, nil, true, budgetBucketImpl, agent.MaxParallelRuns)
+	if reason, ok := cycleRefusal(err); ok {
+		return nil, notStarted(reason, ""), nil
+	}
 	switch {
-	case errors.Is(err, ErrBudgetExceeded):
-		return nil, notStarted(NotStartedCycleBudget, ""), nil
+	case errors.Is(err, ErrSlotUnavailable):
+		return nil, notStarted(NotStartedSlotUnavailable, ""), nil
 	case errors.Is(err, ErrRunInProgress):
 		return nil, notStarted(NotStartedInProgress, "課題に終わっていない実行がある"), nil
 	case errors.Is(err, errDelegationNotEligible):

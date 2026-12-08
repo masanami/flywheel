@@ -55,6 +55,7 @@ func runClassifyAuto(a Args) (any, error) {
 		Trigger:   "classify --auto",
 		BudgetUSD: decl.CycleBudgetUSD,
 		Exclusive: false,
+		Side:      core.CycleSidePlan,
 	})
 	if err != nil {
 		return nil, mapCoreErr(err)

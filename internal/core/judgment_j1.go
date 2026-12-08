@@ -864,7 +864,7 @@ func (s *Store) ClassifyAutoJ1(ctx context.Context, in J1AutoInput) (*J1AutoResu
 			Invoker:      in.Invoker,
 		})
 		if err != nil {
-			if errors.Is(err, ErrRunInProgress) {
+			if errors.Is(err, ErrRunInProgress) || errors.Is(err, ErrConflict) {
 				continue
 			}
 			return nil, err

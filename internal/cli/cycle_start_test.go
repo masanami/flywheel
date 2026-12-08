@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -19,15 +20,17 @@ import (
 type fakeStarter struct {
 	mu       sync.Mutex
 	calls    []string
+	sides    []core.CycleSide
 	launch   server.CycleLaunch
 	err      error
 	atCallFn func()
 }
 
-func (f *fakeStarter) start(_ string, trigger string) (server.CycleLaunch, error) {
+func (f *fakeStarter) start(_ string, trigger string, side core.CycleSide) (server.CycleLaunch, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, trigger)
+	f.sides = append(f.sides, side)
 	if f.atCallFn != nil {
 		f.atCallFn()
 	}
@@ -49,6 +52,7 @@ func startWorkspace(t *testing.T) string {
 	createTitled(t, ws, "承認するもの")
 	runJSON(t, ws, "classify", "C-2", "--priority", "P0")
 	runJSON(t, ws, "plan", "C-2", "--file", writePlanFileForTest(t, "x"))
+	seedExecRelease(t, ws) // C-3: 承認の後に始まる実行の側の仕事
 	return ws
 }
 
@@ -269,20 +273,20 @@ func TestCycleStartText(t *testing.T) {
 	}
 }
 
-// AC-117: --detach は始める処理を 1 回呼んですぐ戻る（既定の trigger は manual。--trigger を渡せる）。
+// AC-117: --detach は始める処理を進むものがある側ごとに 1 回呼んですぐ戻る（既定の trigger は manual。--trigger を渡せる）。
 func TestCycleDetach_CallsTheStarterAndReturns(t *testing.T) {
 	parallelTools(t, false)
 	ws := startWorkspace(t)
 	st := &fakeStarter{launch: server.CycleLaunch{Started: true}}
 	code, stdout, stderr := runWithStarter(t, st, "cycle", "--detach", "--workspace", ws, "--json")
-	if code != 0 || len(st.calls) != 1 || st.calls[0] != "manual" {
+	if code != 0 || !slices.Equal(st.calls, []string{"manual", "manual"}) {
 		t.Fatalf("exit=%d calls=%v stderr=%s", code, st.calls, stderr)
 	}
 	if c := decodeCycle(t, stdout); c["started"] != true || c["reason"] != "started" {
 		t.Errorf("cycle = %v", c)
 	}
 	st2 := &fakeStarter{launch: server.CycleLaunch{Started: true}}
-	if code, _, _ := runWithStarter(t, st2, "cycle", "--detach", "--trigger", "ui", "--workspace", ws, "--json"); code != 0 || len(st2.calls) != 1 || st2.calls[0] != "ui" {
+	if code, _, _ := runWithStarter(t, st2, "cycle", "--detach", "--trigger", "ui", "--workspace", ws, "--json"); code != 0 || !slices.Equal(st2.calls, []string{"ui", "ui"}) {
 		t.Fatalf("--trigger ui: exit=%d calls=%v", code, st2.calls)
 	}
 	// 始められなかったときはエラー（始めることが依頼そのもの）。

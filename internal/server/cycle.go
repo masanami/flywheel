@@ -104,8 +104,8 @@ type CycleLaunch struct {
 	AlreadyRunning bool
 }
 
-// CycleStarter は workspace で trigger のサイクルを切り離して始める処理（StartCycle と同じ形。試験が差し替える）。
-type CycleStarter func(workspace, trigger string) (CycleLaunch, error)
+// CycleStarter は workspace で trigger の、側 side のサイクルを切り離して始める処理（StartCycle と同じ形。試験が差し替える）。
+type CycleStarter func(workspace, trigger string, side core.CycleSide) (CycleLaunch, error)
 
 // cycleChildExit は、周を始める前に起動した子が 0 以外の終了コードで終わったことを表すエラー。
 type cycleChildExit struct {
@@ -121,11 +121,11 @@ func (e *cycleChildExit) Error() string {
 // （internal/cli の CodeLocked。server は cli を import しないので、値をここに写す）。
 const cycleLockedMarker = "(locked)"
 
-// StartCycle は workspace のワークスペースで、自分と同じ実行ファイルの `cycle --trigger <trigger>` を別プロセスとして起動し、
+// StartCycle は workspace のワークスペースで、自分と同じ実行ファイルの `cycle --trigger <trigger> --side <side>` を別プロセスとして起動し、
 // 周の開始の合図か子の終了か待ち時間の経過まで待って戻る（サイクルの終わりは待たない）。CLI の操作と server の「サイクルを回す」が共有する。
 // 子が排他で断られたときは AlreadyRunning（エラーにしない）。起動できない・ほかの理由で子が 0 以外で終わったときはエラー。
-func StartCycle(workspace, trigger string) (CycleLaunch, error) {
-	return NewCycleStarter(defaultExecutable)(workspace, trigger)
+func StartCycle(workspace, trigger string, side core.CycleSide) (CycleLaunch, error) {
+	return NewCycleStarter(defaultExecutable)(workspace, trigger, side)
 }
 
 // NewCycleStarter は、実行ファイルの解決を差し替えられる StartCycle の形（試験が偽の実行ファイルを渡す）。
@@ -135,8 +135,8 @@ func NewCycleStarter(executable func() (string, error)) CycleStarter {
 
 // NewCycleStarterWait は、合図を待つ時間も渡せる版。
 func NewCycleStarterWait(executable func() (string, error), signalWait time.Duration) CycleStarter {
-	return func(workspace, trigger string) (CycleLaunch, error) {
-		l, err := launchCycle(executable, signalWait, workspace, trigger)
+	return func(workspace, trigger string, side core.CycleSide) (CycleLaunch, error) {
+		l, err := launchCycle(executable, signalWait, workspace, trigger, side)
 		var ce *cycleChildExit
 		if errors.As(err, &ce) && strings.Contains(ce.stderr, cycleLockedMarker) {
 			return CycleLaunch{AlreadyRunning: true}, nil
@@ -174,12 +174,16 @@ func envWithoutChatMark(env []string) []string {
 	return out
 }
 
-func launchCycle(executable func() (string, error), signalWait time.Duration, workspacePath, trigger string) (CycleLaunch, error) {
+func launchCycle(executable func() (string, error), signalWait time.Duration, workspacePath, trigger string, side core.CycleSide) (CycleLaunch, error) {
 	exe, err := executable()
 	if err != nil {
 		return CycleLaunch{}, fmt.Errorf("サイクルを起動できない: %w", err)
 	}
-	cmd := exec.Command(exe, "cycle", "--trigger", trigger, "--workspace", workspacePath)
+	args := []string{"cycle", "--trigger", trigger, "--workspace", workspacePath}
+	if side != core.CycleSideNone {
+		args = append(args, "--side", string(side))
+	}
+	cmd := exec.Command(exe, args...)
 	cmd.Dir = workspacePath
 	cmd.Env = envWithoutChatMark(os.Environ())
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -312,22 +316,15 @@ func fileTail(f *os.File, limit int64) string {
 	return strings.TrimSpace(string(b))
 }
 
-// StartCycleAfterOperation は、操作（approve・reject・answer など）が成立した後に、サイクルを始めるかを決めて、始める。
+// StartCycleAfterOperation は、操作（reject・answer など。target は操作した課題の "C-<n>" か "OP-<n>"。取り込みは空）が成立した後に、
+// 操作した課題がいる側のサイクルを始めるかを決めて、始める。
 // 操作が成立していないときは呼ばない（本人確認の失敗・版の食い違いのときは、呼び出し側が呼ばない）。
-// 理由の決め方: noCycle（--no-cycle）か宣言の auto_cycle が偽なら disabled、生きている排他があれば already_running
-// （古い排他は走っていない扱い）、いま始められるものが無ければ no_work。始めるときは start を 1 回呼び、
-// エラー・start が nil のときは unavailable、子が排他で断られたら already_running。
+// 理由の決め方: noCycle（--no-cycle）か宣言の auto_cycle が偽なら disabled、その側の排他が生きていれば already_running
+// （古い排他は走っていない扱い）、その側にいま始められるものが無い（課題がどちらの側にも居ないときを含む）なら no_work。
+// 始めるときは start をその側で 1 回呼び、エラー・start が nil のときは unavailable、子が排他で断られたら already_running。
 // 操作そのものの成否には影響しない（呼び出し側は、返り値で終了コードを変えない）。
-func StartCycleAfterOperation(ctx context.Context, st *core.Store, trigger string, noCycle bool, start CycleStarter) view.CycleStart {
-	return view.FromCycleStartReason(decideAndStartCycle(ctx, st, trigger, noCycle, start))
-}
-
-func decideAndStartCycle(ctx context.Context, st *core.Store, trigger string, noCycle bool, start CycleStarter) core.CycleStartReason {
-	reason := decideCycleStart(ctx, st, noCycle)
-	if reason != core.CycleStartStarted {
-		return reason
-	}
-	return startDecidedCycle(st.Workspace(), trigger, start)
+func StartCycleAfterOperation(ctx context.Context, st *core.Store, trigger, target string, noCycle bool, start CycleStarter) view.CycleStart {
+	return startDecidedCycle(st.Workspace(), trigger, decideCycleStart(ctx, st, trigger, target, noCycle), start)
 }
 
 // StartAfterApprove は、承認（target は承認した "C-<n>" か "OP-<n>"）が成立した後の StartCycleAfterOperation（きっかけは approve）。
@@ -341,22 +338,23 @@ func StartAfterApprove(ctx context.Context, st *core.Store, target string, noCyc
 // approveDecision は承認の後の判定。release が nil でなければ、サイクルは始めず（reason は disabled のまま）、
 // release の課題の release だけを流す（判定で読めなかったときは、release.Error に理由を入れて流さない）。
 type approveDecision struct {
-	reason  core.CycleStartReason
+	cycle   cycleDecision
 	release *view.ReleaseOnlyStart
 }
 
 // decideApproveStart は承認の後の判定（子は起動しない）。サイクルを自動で始めない宣言（auto_cycle が偽）のときは、
 // 承認した課題に承認済みで未実行の release があれば、その課題の release だけを流す。--no-cycle のときは何も始めない。
 func decideApproveStart(ctx context.Context, st *core.Store, target string, noCycle bool) approveDecision {
+	disabled := cycleDecision{side: core.CycleSideExec, reason: core.CycleStartDisabled}
 	if noCycle {
-		return approveDecision{reason: core.CycleStartDisabled}
+		return approveDecision{cycle: disabled}
 	}
 	// auto_cycle が偽かは agent.json だけで決める（sources.json など、release に使わない宣言の誤りで release を止めない）。
 	agent, err := core.LoadAgentDeclaration(st.Workspace())
 	if err != nil || agent.AutoCycle {
-		return approveDecision{reason: decideCycleStart(ctx, st, noCycle)}
+		return approveDecision{cycle: decideCycleStart(ctx, st, core.CycleTriggerApprove, target, noCycle)}
 	}
-	d := approveDecision{reason: core.CycleStartDisabled}
+	d := approveDecision{cycle: disabled}
 	cid, err := st.CheckReleaseOnlyStart(ctx, agent, target)
 	switch {
 	case err != nil:
@@ -371,7 +369,7 @@ func decideApproveStart(ctx context.Context, st *core.Store, target string, noCy
 // release だけを流す場合も、返す reason は disabled のまま（サイクルは始めていない）。起動できたかは release_only に出す。
 func startApproveDecision(workspace string, d approveDecision, start CycleStarter, release ReleaseStarter) view.CycleStart {
 	if d.release != nil {
-		out := view.FromCycleStartReason(d.reason)
+		out := d.cycle.view()
 		r := *d.release
 		switch {
 		case r.Error != "":
@@ -387,44 +385,126 @@ func startApproveDecision(workspace string, d approveDecision, start CycleStarte
 		out.ReleaseOnly = &r
 		return out
 	}
-	if d.reason != core.CycleStartStarted {
-		return view.FromCycleStartReason(d.reason)
-	}
-	return view.FromCycleStartReason(startDecidedCycle(workspace, core.CycleTriggerApprove, start))
+	return startDecidedCycle(workspace, core.CycleTriggerApprove, d.cycle, start)
 }
 
-// decideCycleStart は、始めるかどうかの判定だけを行う（子は起動しない）。始めてよいときは started を返す。
+// cycleDecision は、操作の後に始める側と、始めるかどうかの判定。
+type cycleDecision struct {
+	side   core.CycleSide
+	reason core.CycleStartReason
+}
+
+func (d cycleDecision) view() view.CycleStart {
+	out := view.FromCycleStartReason(d.reason)
+	out.Side = string(d.side)
+	return out
+}
+
+// decideCycleStart は、始める側と、始めるかどうかの判定だけを行う（子は起動しない）。始めてよいときは started を返す。
 // 判定はストアの状態を読んで決め、書くのは core の ReadCycleStatus が止まった周を中断で閉じることだけ（対象が無ければ書かない）。
-func decideCycleStart(ctx context.Context, st *core.Store, noCycle bool) core.CycleStartReason {
+func decideCycleStart(ctx context.Context, st *core.Store, trigger, target string, noCycle bool) cycleDecision {
+	side, sideErr := st.CycleSideAfterOperation(ctx, trigger, target)
+	d := cycleDecision{side: side, reason: core.CycleStartDisabled}
 	if noCycle {
-		return core.CycleStartDisabled
+		return d
 	}
+	d.reason = core.CycleStartUnavailable
 	agent, err := core.CheckDeclarations(st.Workspace())
-	if err != nil {
-		return core.CycleStartUnavailable
+	if err != nil || sideErr != nil {
+		return d
 	}
-	reason, err := st.CheckCycleStart(ctx, agent)
-	if err != nil {
-		return core.CycleStartUnavailable
+	if side == core.CycleSideNone {
+		// どちらの側も受け持たない課題（done・withdrawn）の後は、始めない。
+		d.reason = core.CycleStartNoWork
+		if agent != nil && !agent.AutoCycle {
+			d.reason = core.CycleStartDisabled
+		}
+		return d
 	}
-	return reason
+	if reason, err := st.CheckCycleStart(ctx, agent, side); err == nil {
+		d.reason = reason
+	}
+	return d
 }
 
 // startDecidedCycle は、判定が済んだ後に切り離して始める（ストアを使わない。画面の口はワークスペースの借りを返してから呼ぶ）。
-func startDecidedCycle(workspace, trigger string, start CycleStarter) core.CycleStartReason {
-	if start == nil {
-		return core.CycleStartUnavailable
+func startDecidedCycle(workspace, trigger string, d cycleDecision, start CycleStarter) view.CycleStart {
+	if d.reason != core.CycleStartStarted {
+		return d.view()
 	}
-	l, err := start(workspace, trigger)
+	d.reason = core.CycleStartUnavailable
+	if start != nil {
+		if l, err := start(workspace, trigger, d.side); err == nil {
+			d.reason = launchReason(l)
+		}
+	}
+	return d.view()
+}
+
+// launchReason は、切り離して始めた結果を理由にする。
+func launchReason(l CycleLaunch) core.CycleStartReason {
 	switch {
-	case err != nil:
-		return core.CycleStartUnavailable
 	case l.AlreadyRunning:
 		return core.CycleStartAlreadyRunning
 	case !l.Started:
 		return core.CycleStartNoWork
 	}
 	return core.CycleStartStarted
+}
+
+// ReadSideReadiness は、側を指定しないサイクルの開始のために、側ごとの「走っているか」と「進むものがあるか」を読む。
+// 宣言を読めない・数えに失敗したときは数えを当てにせず、走っていない側を始める（子が不備を報告する）。
+func ReadSideReadiness(ctx context.Context, st *core.Store) ([]core.CycleSideReadiness, error) {
+	agent, err := core.CheckDeclarations(st.Workspace())
+	if err != nil {
+		agent = nil
+	}
+	conn, err := core.LoadConnectorsDeclaration(st.Workspace())
+	if err != nil {
+		conn = nil
+	}
+	if agent != nil {
+		if out, err := st.ReadCycleSideReadiness(ctx, agent, conn); err == nil {
+			return out, nil
+		}
+	}
+	return st.ReadCycleSideReadiness(ctx, nil, nil)
+}
+
+// StartSideCycles は、走っていなくて進むものがある側ごとに start を 1 回呼ぶ（ストアを使わない）。走っている側は呼ばずに
+// already_running の要素にし、進むものが無い側は要素にしない。起動に失敗したらエラーを返す（先に始めた側があれば、
+// エラーの文言に示す。呼び出し元はエラーのとき sides を出力しないため）。
+func StartSideCycles(workspace, trigger string, sides []core.CycleSideReadiness, start CycleStarter) (view.CycleStarted, error) {
+	out := view.CycleStarted{Cycle: view.FromCycleStartReason(core.CycleStartNoWork), Sides: []view.CycleSideStart{}}
+	for _, s := range sides {
+		d := cycleDecision{side: s.Side, reason: core.CycleStartAlreadyRunning}
+		if !s.Running {
+			if !s.HasWork {
+				continue
+			}
+			if start == nil {
+				return out, errors.New("サイクルを切り離して始める処理が無い")
+			}
+			l, err := start(workspace, trigger, s.Side)
+			if err != nil {
+				for _, started := range out.Sides {
+					if started.Cycle.Started {
+						err = fmt.Errorf("%w（%s の側のサイクルは始めた）", err, started.Side)
+					}
+				}
+				return out, fmt.Errorf("%s の側を始められない: %w", s.Side, err)
+			}
+			if d.reason = launchReason(l); d.reason == core.CycleStartNoWork {
+				continue
+			}
+		}
+		out.Sides = append(out.Sides, view.CycleSideStart{Cycle: d.view(), Side: string(s.Side)})
+	}
+	// sides は計画の側・実行の側の順なので、最後の要素がトップの値（実行の側。無ければ計画の側）。
+	if n := len(out.Sides); n > 0 {
+		out.Cycle = out.Sides[n-1].Cycle
+	}
+	return out, nil
 }
 
 // cycleHandler は {name} のワークスペースの GET（状態）と POST（1 周の起動）。
@@ -470,48 +550,28 @@ func cycleStatusHandler(fleet *Fleet, w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, view.NewCycleScreen(view.FromCycleStatus(cs), costs))
 }
 
-// cycleStartHandler は、生きているロックがあれば起動せず 409 locked。heartbeat が回収の時間を過ぎた古いロックは走っていない扱いで、
-// 起動した CLI の cycle が回収する（承認などの操作の後にサイクルを始める判定と同じ）。「進むものが無い」の数えは、人が明示して
-// 始める操作なので、CLI の cycle と同じ CountCycleWorkInWorkspace の Idle（学び・改修の提案などだけが残るときと、自動の取り込みの確認だけのときも始める）。読み取りと子の BeginCycle の間の競合で子が排他で断られたときも 409 locked にする。きっかけは ui のまま。
+// cycleStartHandler は「サイクルを回す」。進むものがある側ごとに切り離して始める（`cycle --detach` と同じ決まりと形）。
+// 走っている側は already_running の要素にして、もう片方の側だけを始める。きっかけは ui。
+// 人が明示して始める操作なので、auto_cycle は見ず、数えは CLI の cycle と同じ（学び・改修の提案などだけが残るときと、
+// 自動の取り込みの確認だけのときも始める）。
 func cycleStartHandler(fleet *Fleet, launch CycleStarter, w http.ResponseWriter, r *http.Request) {
 	st, release, le := fleet.Acquire(r.Context(), r.PathValue("name"))
 	if le != nil {
 		writeError(w, le.Status, le.Code, le.Message)
 		return
 	}
-	cs, err := st.ReadCycleStatus(r.Context())
+	sides, err := ReadSideReadiness(r.Context(), st)
 	path := st.Workspace()
-	// 子を起動する前に、CLI の cycle と同じ口で、サイクルを回すと進むものを数える。宣言を読めない・数えに失敗したときは
-	// 数えを当てにせず子を起動する（子が宣言の不備を報告する）。
-	nothing := false
-	if err == nil && cs.State != core.CycleStateRunning {
-		if agent, derr := core.CheckDeclarations(path); derr == nil && agent != nil {
-			if work, werr := st.CountCycleWorkInWorkspace(r.Context(), agent); werr == nil && work.Idle() {
-				nothing = true
-			}
-		}
-	}
 	release()
 	if err != nil {
 		writeCoreError(w, err)
 		return
 	}
-	if cs.State == core.CycleStateRunning {
-		writeCoreError(w, core.ErrLocked)
-		return
-	}
-	if nothing {
-		writeJSON(w, http.StatusOK, view.CycleStarted{Started: false})
-		return
-	}
-	l, err := launch(path, core.CycleTriggerUI)
+	// 子の起動と合図の待ちは、ワークスペースの借りを返した後に行う。
+	out, err := StartSideCycles(path, core.CycleTriggerUI, sides, launch)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, CodeInternalError, err.Error())
 		return
 	}
-	if l.AlreadyRunning {
-		writeCoreError(w, core.ErrLocked)
-		return
-	}
-	writeJSON(w, http.StatusOK, view.CycleStarted{Started: l.Started})
+	writeJSON(w, http.StatusOK, out)
 }
