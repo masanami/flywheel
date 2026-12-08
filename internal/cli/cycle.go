@@ -407,7 +407,7 @@ func cycleResultText(res *core.CycleRunResult) string {
 	}
 	fmt.Fprintf(&b, "サイクル %s（%s契機: %s）: %s（消費 %.4f / 上限 %.2f USD）\n", c.ID, cycleSideLabel(c.Side), c.Trigger, result, c.SpentUSD, c.BudgetUSD)
 	if c.EndReason != "" {
-		fmt.Fprintf(&b, "  回り %d 回・終わった理由: %s\n", c.Rounds, c.EndReason)
+		fmt.Fprintf(&b, "  ラウンド %d 回・終わった理由: %s\n", c.Rounds, c.EndReason)
 	}
 	for _, p := range res.Phases {
 		switch {

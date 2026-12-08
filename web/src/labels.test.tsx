@@ -44,7 +44,6 @@ import {
   artifactKindLabel,
   label,
 } from "./labels.ts";
-import { CYCLE_STATE_LABELS } from "./screens/more/words.ts";
 import { emptyStatus } from "./testing/fakes.ts";
 
 it("AC-102: 閉集合のすべてのコードに文言があり、core の定義と一致する", () => {
@@ -75,12 +74,8 @@ it("表示の区分（phase）の全部の値に文言があり、core の定義
 
 it("#803: サイクルの状態（state）の全部の値に文言がある（値は core の idle・running・stale）", () => {
   expect([...CYCLE_STATES].sort()).toEqual(["idle", "running", "stale"]);
-  for (const c of CYCLE_STATES) expect(CYCLE_STATE_LABELS[c], c).toBeTruthy();
-  expect(CYCLE_STATE_LABELS).toEqual({
-    idle: "サイクル: 走っていない",
-    running: "サイクル: 実行中",
-    stale: "サイクル: 止まっているかもしれない",
-  });
+  for (const c of CYCLE_STATES)
+    expect(CYCLE_STATE_SHORT_LABELS[c], c).toBeTruthy();
 });
 
 // #814 掃除 5: label() は表の自前のキーだけを引く。継承されたキーの名前の値は、そのまま文字で返る。
@@ -129,7 +124,6 @@ it("AC-101〜104 #927: phase の札は 着手済み・あなた待ち・次に�
 it("AC-105 #927: 語の表のどこにも「走っている」の語は無い", () => {
   const tables: Record<string, string>[] = [
     PHASE_LABELS,
-    CYCLE_STATE_LABELS,
     CYCLE_STATE_SHORT_LABELS,
     TASK_PROGRESS_LABELS,
     CHALLENGE_PROGRESS_LABELS,
@@ -190,7 +184,11 @@ it("#927: 委譲先が求めていること（requested_kind）の語は、括�
 });
 
 it("AC-106 #927: 語の表の語に「端末」は無い", () => {
-  const all = JSON.stringify([WHO_ME_TTY, CYCLE_STATE_LABELS, PHASE_LABELS]);
+  const all = JSON.stringify([
+    WHO_ME_TTY,
+    CYCLE_STATE_SHORT_LABELS,
+    PHASE_LABELS,
+  ]);
   expect(all).not.toContain("端末");
 });
 

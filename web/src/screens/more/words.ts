@@ -1,7 +1,5 @@
 // 「その他」の画面の語。複数の画面が使う語（状態の語・終わった理由の語など）は labels.ts にある。
 
-import type { CycleState } from "../../labels.ts";
-
 export const MORE_TITLE = "その他";
 export const MORE_LEAD =
   "日常では使わない画面です。AI が自分で回しているので、ふだんはここを開かなくても仕事は進みます。";
@@ -11,10 +9,3 @@ export const CYCLE_UNREADABLE_TEXT = "サイクルの状態を読めませんで
 
 export const LINKS_HEADING = "ほかの画面";
 export const ALL_LINK_LABEL = "すべて";
-
-// サイクルの状態の表示の語。状態の型と並びは複数の画面が使うので labels.ts にある。
-export const CYCLE_STATE_LABELS: Record<CycleState, string> = {
-  running: "サイクル: 実行中",
-  idle: "サイクル: 走っていない",
-  stale: "サイクル: 止まっているかもしれない",
-};
