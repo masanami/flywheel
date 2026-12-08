@@ -258,9 +258,9 @@ func (f *delegateFixture) delegateRuns(t *testing.T) []runRow {
 
 func (f *delegateFixture) slotStates(t *testing.T) map[string]string {
 	t.Helper()
-	slots, err := f.s.ListSlots(context.Background())
+	slots, err := readSlots(f.s)
 	if err != nil {
-		t.Fatalf("ListSlots: %v", err)
+		t.Fatalf("readSlots: %v", err)
 	}
 	out := map[string]string{}
 	for _, sl := range slots {
@@ -777,7 +777,7 @@ func TestRunDelegation_RecordsResultCostAndReleasesSlot(t *testing.T) {
 	}
 }
 
-func TestRunDelegation_NonSucceededResultsStillReleaseSlot(t *testing.T) {
+func TestRunDelegation_NonSucceededResultsStillFreeTheSlot(t *testing.T) {
 	t.Parallel()
 	for _, r := range []RunResult{RunResultErrored, RunResultTimedOut, RunResultMalformed, RunResultBudgetExhausted, RunResultInvalidOutput, RunResultLaunchFailed} {
 		t.Run(string(r), func(t *testing.T) {
@@ -871,7 +871,7 @@ func TestRunDelegation_ExplicitID_NoUsableSlot_SlotUnavailableAndNoRun(t *testin
 	if err := f.s.EnsureSlots(context.Background(), f.conn.Repos[0]); err != nil {
 		t.Fatal(err)
 	}
-	slots, _ := f.s.ListSlots(context.Background())
+	slots, _ := readSlots(f.s)
 	sid, _ := parseSlotID(slots[0].ID)
 	if err := f.s.mutateSlots(context.Background(), func(tx *sql.Tx) error {
 		_, err := updateSlotState(context.Background(), tx, sid, slotStateNeedsAttention, nil, "x")

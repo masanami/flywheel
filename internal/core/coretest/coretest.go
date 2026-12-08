@@ -440,25 +440,6 @@ func InsertSlot(t *testing.T, workspace, repo, provider, path, state, reason str
 	return id
 }
 
-// EndRun はテスト専用のフィクスチャとして run（表示形 "R-<n>"）を終了させる
-// （result = succeeded。#101。スロットの解放は run の終了の後に行う〈idx_run_active_slot〉
-// 手順を、internal/cli のテストが core の公開 API だけで再現するために使う）。
-func EndRun(t *testing.T, workspace, runID string) {
-	t.Helper()
-	var n int64
-	if _, err := fmt.Sscanf(runID, "R-%d", &n); err != nil {
-		t.Fatalf("coretest: EndRun: bad run ID %q", runID)
-	}
-	db := openExisting(t, workspace)
-	defer func() { _ = db.Close() }()
-	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
-		_, err := tx.Exec(`UPDATE run SET result = 'succeeded', ended_at = '2026-10-02T00:00:00.000Z' WHERE id = ?`, n)
-		return err
-	}); err != nil {
-		t.Fatalf("coretest: EndRun: %v", err)
-	}
-}
-
 // InsertApprovedPlan はテスト専用のフィクスチャとして、challengeID（内部整数 ID）の課題に
 // 計画の版 1（body・spec。spec が空なら構造化した出力の無い計画）と、その版の計画の承認を
 // 挿入し、課題を進行中にする（internal/cli の `run` のテストが、本人確認つきの承認を

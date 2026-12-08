@@ -45,7 +45,7 @@ func slotFromRow(r *slotRow) Slot {
 	}
 }
 
-// SlotAssignment は AcquireSlot が割り当てたスロット。RunID は bind が返した run
+// SlotAssignment は acquireSlot が割り当てたスロット。RunID は bind が返した run
 // の表示形。
 type SlotAssignment struct {
 	SlotID string
@@ -63,7 +63,7 @@ type SlotAssignment struct {
 	HeldBranch string
 }
 
-// SlotBinder は AcquireSlot が、スロットを busy にするのと同じトランザクションの
+// SlotBinder は acquireSlot が、スロットを busy にするのと同じトランザクションの
 // 中で呼ぶ。スロットの内部整数 ID を受け取り、そのスロットを使う run を作って
 // （insertRun の SlotID に渡す）その run の内部整数 ID を返す。
 type SlotBinder func(tx *sql.Tx, slotID int64) (runID int64, err error)
@@ -205,25 +205,6 @@ func ensureGitignoreDir(workspace, name string) error {
 // mutateSlots は slot の書き込みトランザクション（作業ログに載せない）。
 func (s *Store) mutateSlots(ctx context.Context, fn func(tx *sql.Tx) error) error {
 	return s.db.Write(ctx, fn)
-}
-
-// ListSlots は全スロットを id 昇順で返す。
-func (s *Store) ListSlots(ctx context.Context) ([]Slot, error) {
-	var out []Slot
-	err := s.db.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := loadSlotRows(ctx, tx)
-		if err != nil {
-			return err
-		}
-		for i := range rows {
-			out = append(out, slotFromRow(&rows[i]))
-		}
-		return nil
-	})
-	if err = classifyReadWriteErr(err); err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 // prepareSlot は割り当て前の検査（払い出しを含む）を行い、満たさない理由を返す
@@ -507,17 +488,7 @@ func oneLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-// AcquireSlot は repo の使えるスロットを 1 本選び、割り当て前の検査（worktree は
-// 初回の払い出しを含む）を通ったものを、bind が返す run に割り当てて busy にする
-// （M3P45・M3P47・M3H8）。割り当ては 1 つのストアのトランザクションの中で行い、
-// 2 つのプロセスが同じスロットを取らない。検査に失敗したスロットは割り当てずに
-// needs_attention にして理由を記録し、次の idle のスロットを試す。needs_attention・
-// busy のスロットは選ばない。使えるスロットが無ければ ErrSlotUnavailable。
-func (s *Store) AcquireSlot(ctx context.Context, git SlotGit, repo ConnectorRepo, bind SlotBinder) (*SlotAssignment, error) {
-	return s.acquireSlot(ctx, git, repo, bind, slotChoice{})
-}
-
-// slotChoice は AcquireSlot の候補の絞り込み（再開が元のスロットを使うための指定）。
+// slotChoice は acquireSlot の候補の絞り込み（再開が元のスロットを使うための指定）。
 // Only が空でなければ、そのスロット（表示形）だけを候補にする。Prefer が空でなければ、
 // そのスロットが idle のとき先に試す（他のスロットも候補に残す）。
 type slotChoice struct {
@@ -530,6 +501,13 @@ type slotChoice struct {
 	KeepTree bool
 }
 
+// acquireSlot は repo の使えるスロットを 1 本選び、割り当て前の検査（worktree は
+// 初回の払い出しを含む）を通ったものを、bind が返す run に割り当てて busy にする
+// （M3P45・M3P47・M3H8）。割り当ては 1 つのストアのトランザクションの中で行い、
+// 2 つのプロセスが同じスロットを取らない。検査に失敗したスロットは割り当てずに
+// needs_attention にして理由を記録し、次の idle のスロットを試す。needs_attention・
+// busy のスロットは選ばない。使えるスロットが無ければ ErrSlotUnavailable。
+// choice は候補の絞り込みと作業ツリーの扱いの指定（指定が無ければ slotChoice{}）。
 func (s *Store) acquireSlot(ctx context.Context, git SlotGit, repo ConnectorRepo, bind SlotBinder, choice slotChoice) (*SlotAssignment, error) {
 	if git == nil || bind == nil {
 		return nil, ErrValidation
@@ -702,23 +680,11 @@ func (s *Store) assignSlot(ctx context.Context, slot slotRow, bind SlotBinder) (
 	return out, nil
 }
 
-// ReleaseSlot は busy のスロットを idle に戻す（委譲の run が終わった時点で呼ぶ。
-// run の終了（result の確定）が先で、終了していない run が残ったままでは同じ
-// スロットを次の run に割り当てられない〈idx_run_active_slot〉。
-// 子が問いを出して終わった後、回答を待つ間は保持しない）。busy でなければ
-// 何もしない。スロットが無い・形式不正は ErrNotFound。
-func (s *Store) ReleaseSlot(ctx context.Context, slotID string) error {
-	id, ok := parseSlotID(slotID)
-	if !ok {
-		return ErrNotFound
-	}
-	err := s.mutateSlots(ctx, func(tx *sql.Tx) error {
-		return releaseSlot(ctx, tx, id)
-	})
-	return classifyReadWriteErr(err)
-}
-
-// releaseSlot は run を終わらせるトランザクションの中から呼べる形。
+// releaseSlot は busy のスロットを idle に戻す。run を終わらせるトランザクションの中から
+// 呼ぶ（run の終了〈result の確定〉が先で、終了していない run が残ったままでは同じ
+// スロットを次の run に割り当てられない〈idx_run_active_slot〉。子が問いを出して
+// 終わった後、回答を待つ間は保持しない）。busy でなければ何もしない。スロットが
+// 無ければ ErrNotFound。
 func releaseSlot(ctx context.Context, tx *sql.Tx, id int64) error {
 	cur, err := loadSlotByID(ctx, tx, id)
 	if err != nil {

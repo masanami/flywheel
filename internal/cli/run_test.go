@@ -458,6 +458,13 @@ func TestRun_DirtySlot_NeedsAttentionAndSlotUnavailable(t *testing.T) {
 	if len(slots) != 1 {
 		t.Errorf("needs_human.slots = %v, want the dirty slot", slots)
 	}
+	if got := needsAttentionSlots(t, ws); len(got) != 1 || !strings.Contains(got[0].Reason, "uncommitted") {
+		t.Errorf("needs_attention slots = %+v, want the uncommitted changes as the reason", got)
+	}
+	// flywheel はスロットの作業ツリーの変更を消さない。
+	if data, err := os.ReadFile(filepath.Join(ws, "slot-d", "dirty.txt")); err != nil || string(data) != "x" {
+		t.Errorf("flywheel altered the slot's working tree: (%q, %v)", data, err)
+	}
 }
 
 func TestRun_J3InvalidOutput_NoDelegation(t *testing.T) {
@@ -562,6 +569,27 @@ func TestRun_DelegationFailureOccurrenceCarriesTheCycleID(t *testing.T) {
 	}
 }
 
+// exportedSlotRows はストアの slot 表の全行（全列）を、公開の書き出し（Export）から読む。
+func exportedSlotRows(t *testing.T, ws string) []map[string]any {
+	t.Helper()
+	st, err := core.OpenWorkspace(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	data, _, err := st.Export(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Tables map[string][]map[string]any `json:"tables"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	return doc.Tables["slot"]
+}
+
 // run は周と同じ排他を取る: 周が動いている（生きた保持者がいる）間の run は、待たず locked（終了コード 1）で
 // 断られ、claude を起動せず、スロットの作業ツリー（HEAD・状態）にも触れない。保持者のロックは残る。
 func TestRun_CycleHoldsTheLock_LockedAndSlotUntouched(t *testing.T) {
@@ -573,10 +601,13 @@ func TestRun_CycleHoldsTheLock_LockedAndSlotUntouched(t *testing.T) {
 	coretest.InsertLock(t, ws, holder, int64(os.Getpid()), currentHost(t), nowStamp(), nowStamp())
 	orderLog := filepath.Join(t.TempDir(), "order.log")
 	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{delegateRoute("completed"), j3Route("b")}, orderLog)
-	// ストア上のスロット（空き・割り当て中・要確認）を用意し、呼ぶ前の状態と割り当て先を控える。
+	// ストア上のスロット（空き・要確認）を用意し、呼ぶ前の slot 表の全行を控える。
 	coretest.InsertSlot(t, ws, "direct-repo", "clone", filepath.Join(ws, "slot-d"), "idle", "")
 	coretest.InsertSlot(t, ws, "flywheel-repo", "clone", filepath.Join(ws, "slot-f"), "needs_attention", "dirty")
-	slotsBefore := listSlotsForTest(t, ws)
+	slotsBefore := exportedSlotRows(t, ws)
+	if len(slotsBefore) != 2 {
+		t.Fatalf("slot rows = %v, want the two inserted slots", slotsBefore)
+	}
 
 	requireJSONErrorEnvelope(t, []string{"run", id, "--workspace", ws}, 1, CodeLocked)
 	// 断ったときの表示に、理由（周が実行中）と次にすること（周の後に打ち直す・周に任せる）が出る。
@@ -591,8 +622,8 @@ func TestRun_CycleHoldsTheLock_LockedAndSlotUntouched(t *testing.T) {
 			}
 		}
 	}
-	if got := listSlotsForTest(t, ws); !reflect.DeepEqual(got, slotsBefore) {
-		t.Errorf("slots in the store changed: %+v -> %+v", slotsBefore, got)
+	if got := exportedSlotRows(t, ws); !reflect.DeepEqual(got, slotsBefore) {
+		t.Errorf("slots in the store changed: %v -> %v", slotsBefore, got)
 	}
 
 	if got := readOrderLog(t, orderLog); len(got) != 0 {
@@ -681,19 +712,4 @@ func TestRun_OnlyPlanSideRunning_NotLockedAndRecordsExecSide(t *testing.T) {
 	if h, found := coretest.LockHolder(t, ws, "cycle_plan"); !found || h != holder {
 		t.Errorf("cycle_plan holder = %d (found=%v), want %d", h, found, holder)
 	}
-}
-
-// listSlotsForTest はストア上のスロットの一覧（状態・割り当て先の run を含む）を返す。
-func listSlotsForTest(t *testing.T, ws string) []core.Slot {
-	t.Helper()
-	st, err := core.OpenWorkspace(ws)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = st.Close() }()
-	slots, err := st.ListSlots(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return slots
 }
