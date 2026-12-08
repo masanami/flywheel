@@ -5,10 +5,10 @@ import type { LiveState } from "../live/useLive.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
 import { ErrorText } from "../parts/ErrorText.tsx";
 import { Loading } from "../parts/Loading.tsx";
+import { When } from "../parts/When.tsx";
 import { NotFound } from "../shell/NotFound.tsx";
 import { hrefOf } from "../shell/route.ts";
 import { useScreenData } from "../shell/useScreenData.ts";
-import { shortTime } from "../when.ts";
 import { errorText } from "./errorText.ts";
 import {
   CHAT_TRANSCRIPT_KIND_TEXTS,
@@ -77,7 +77,7 @@ function Entry({ entry: e }: { entry: ChatTranscriptEntry }) {
     <li data-testid="transcript-entry" data-kind={e.kind}>
       <div className="now-hint">
         <b>{e.tool !== null ? `${kind}: ${e.tool}` : kind}</b>{" "}
-        {e.at !== null ? <time dateTime={e.at}>{shortTime(e.at)}</time> : null}
+        {e.at !== null ? <When at={e.at} /> : null}
       </div>
       {e.kind === "assistant" ? (
         <Markdown text={e.text} />

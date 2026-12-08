@@ -13,7 +13,7 @@ import {
   handWord,
   resultWord,
 } from "../parts/SupervisorHand.tsx";
-import { shortTime } from "../when.ts";
+import { When } from "../parts/When.tsx";
 import { whoOf } from "../who.ts";
 
 // 意思決定の記録の 1 行。いつ・誰が・何を決めたか・理由（あれば）。
@@ -137,7 +137,7 @@ export function DecisionRecords({
       <ol className="decision-list">
         {rows.map((r) => (
           <li key={r.key} data-testid="decision-row">
-            <time dateTime={r.at}>{shortTime(r.at)}</time>
+            <When at={r.at} />
             <span className="decision-who" data-testid="decision-who">
               {r.who}
             </span>

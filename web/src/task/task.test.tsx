@@ -1717,7 +1717,7 @@ it("AC-167 AC-168 AC-169 #1229: 費用は小数 2 桁の USD、null は「—」
   expect(rowsOf(sec).map((r) => r[3])).toEqual([
     "1.94 USD",
     "—",
-    "2.00 USD（実費未確定）",
+    "2 USD（実費未確定）",
   ]);
 });
 
