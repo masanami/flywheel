@@ -257,7 +257,7 @@ func (f *delegateFixture) occupy(t *testing.T, repo, slotRel string) *SlotAssign
 	if err := f.s.EnsureSlots(ctx, r); err != nil {
 		t.Fatal(err)
 	}
-	slots, _ := f.s.ListSlots(ctx)
+	slots, _ := readSlots(f.s)
 	for _, sl := range slots {
 		if strings.HasSuffix(sl.Path, "/"+slotRel) {
 			var row *slotRow

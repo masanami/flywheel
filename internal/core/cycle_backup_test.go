@@ -395,7 +395,7 @@ func TestRunCycle_BackupIsNotRunWhenTheLockIsHeld(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = f.s.ReleaseCycleLock(context.Background(), hold.ID) }()
+	defer func() { _, _ = f.s.EndCycle(context.Background(), hold.ID, CycleResultCompleted) }()
 	if _, err := f.s.RunCycle(context.Background(), in); !errors.Is(err, ErrLocked) {
 		t.Fatalf("err = %v, want ErrLocked", err)
 	}

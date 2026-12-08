@@ -21,7 +21,7 @@ func switchStateAt(g *fakeSlotGit, path, branch string, dirty bool) {
 }
 
 // 前の課題のブランチに残っているスロットは、起動の前に base へ detach される。
-func TestAcquireSlot_WorktreeLeftOnAnotherIssueBranchIsDetachedToBase(t *testing.T) {
+func TestSlotAcquire_WorktreeLeftOnAnotherIssueBranchIsDetachedToBase(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	ctx := context.Background()
@@ -29,7 +29,7 @@ func TestAcquireSlot_WorktreeLeftOnAnotherIssueBranchIsDetachedToBase(t *testing
 	p1 := filepath.Join(s.Workspace(), worktreeSlotsDir, "r", "SL-1")
 	switchStateAt(g, p1, "test/issue-1-other", false)
 
-	a, err := s.AcquireSlot(ctx, g, worktreeRepoForTest(1), bindRunForTest(ctx))
+	a, err := s.acquireSlot(ctx, g, worktreeRepoForTest(1), bindRunForTest(ctx), slotChoice{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,18 +42,18 @@ func TestAcquireSlot_WorktreeLeftOnAnotherIssueBranchIsDetachedToBase(t *testing
 }
 
 // detached のスロット・clone のスロットは切り替えない。
-func TestAcquireSlot_DetachedWorktreeAndCloneAreNotSwitched(t *testing.T) {
+func TestSlotAcquire_DetachedWorktreeAndCloneAreNotSwitched(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	ctx := context.Background()
 	g := newFakeSlotGit()
 	switchStateAt(g, filepath.Join(s.Workspace(), worktreeSlotsDir, "r", "SL-1"), "", false)
-	if _, err := s.AcquireSlot(ctx, g, worktreeRepoForTest(1), bindRunForTest(ctx)); err != nil {
+	if _, err := s.acquireSlot(ctx, g, worktreeRepoForTest(1), bindRunForTest(ctx), slotChoice{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	cl := filepath.Join(s.Workspace(), "c")
 	switchStateAt(g, cl, "feat/x", false)
-	a, err := s.AcquireSlot(ctx, g, cloneRepoForTest("c"), bindRunForTest(ctx))
+	a, err := s.acquireSlot(ctx, g, cloneRepoForTest("c"), bindRunForTest(ctx), slotChoice{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestAcquireSlot_DetachedWorktreeAndCloneAreNotSwitched(t *testing.T) {
 
 // 追従するブランチを他の idle のスロットが checkout していれば、そちらを base へ外してから
 // このスロットへ checkout する。
-func TestAcquireSlot_FollowUpBranchHeldByIdleSlotIsReleasedThenCheckedOut(t *testing.T) {
+func TestSlotAcquire_FollowUpBranchHeldByIdleSlotIsReleasedThenCheckedOut(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	ctx := context.Background()
@@ -92,7 +92,7 @@ func TestAcquireSlot_FollowUpBranchHeldByIdleSlotIsReleasedThenCheckedOut(t *tes
 }
 
 // すでにそのブランチにいるスロットは何も切り替えない。
-func TestAcquireSlot_FollowUpOnAlreadyCheckedOutBranchDoesNotSwitch(t *testing.T) {
+func TestSlotAcquire_FollowUpOnAlreadyCheckedOutBranchDoesNotSwitch(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	ctx := context.Background()
@@ -110,7 +110,7 @@ func TestAcquireSlot_FollowUpOnAlreadyCheckedOutBranchDoesNotSwitch(t *testing.T
 // 他のスロットが使用中（または変更あり）でそのブランチを外せなければ、割り当てない
 // （無関係なブランチで起動しない）。スロットは needs_attention にもしない。使用中のときに
 // 待つのは委譲の割り当て（waitForBranchHolder）で、acquireSlot 自体は待たない。
-func TestAcquireSlot_FollowUpBranchHeldByBusyOrDirtySlotIsUnavailable(t *testing.T) {
+func TestSlotAcquire_FollowUpBranchHeldByBusyOrDirtySlotIsUnavailable(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name  string
@@ -147,7 +147,7 @@ func TestAcquireSlot_FollowUpBranchHeldByBusyOrDirtySlotIsUnavailable(t *testing
 }
 
 // 切り替えに失敗したスロットは割り当てずに needs_attention にする。
-func TestAcquireSlot_SwitchFailureMarksNeedsAttention(t *testing.T) {
+func TestSlotAcquire_SwitchFailureMarksNeedsAttention(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	ctx := context.Background()
@@ -155,7 +155,7 @@ func TestAcquireSlot_SwitchFailureMarksNeedsAttention(t *testing.T) {
 	p1 := filepath.Join(s.Workspace(), worktreeSlotsDir, "r", "SL-1")
 	switchStateAt(g, p1, "test/issue-1-other", false)
 	g.switchErr = map[string]error{p1: errors.New("boom")}
-	if _, err := s.AcquireSlot(ctx, g, worktreeRepoForTest(1), bindRunForTest(ctx)); !errors.Is(err, ErrSlotUnavailable) {
+	if _, err := s.acquireSlot(ctx, g, worktreeRepoForTest(1), bindRunForTest(ctx), slotChoice{}, nil); !errors.Is(err, ErrSlotUnavailable) {
 		t.Fatalf("error = %v, want ErrSlotUnavailable", err)
 	}
 	if sl := slotByID(t, s, "SL-1"); sl.State != "needs_attention" {
@@ -164,7 +164,7 @@ func TestAcquireSlot_SwitchFailureMarksNeedsAttention(t *testing.T) {
 }
 
 // ブランチが分からない再開（KeepTree）は、作業ツリーの先頭を動かさない。
-func TestAcquireSlot_KeepTreeDoesNotSwitch(t *testing.T) {
+func TestSlotAcquire_KeepTreeDoesNotSwitch(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	g := newFakeSlotGit()
@@ -280,18 +280,18 @@ func TestLoadFollowBranch_NoneWhenNoUsableBranch(t *testing.T) {
 	}
 }
 
-// endAndRelease は a の run を終了させてスロットを解放する（別の goroutine から呼べるよう、
-// t を使わずにエラーを返す）。
+// endAndRelease は a の run を終了させ、委譲の run の終了と同じく、同じトランザクションの中で
+// スロットを解放する（別の goroutine から呼べるよう、t を使わずにエラーを返す）。
 func endAndRelease(s *Store, a *SlotAssignment) error {
 	ctx := context.Background()
 	runID, _ := parseRunID(a.RunID)
-	if err := s.mutateSlots(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE run SET result = 'succeeded', ended_at = ? WHERE id = ?`, formatTimestamp(time.Now()), runID)
-		return err
-	}); err != nil {
-		return err
-	}
-	return s.ReleaseSlot(ctx, a.SlotID)
+	slotID, _ := parseSlotID(a.SlotID)
+	return s.mutateSlots(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE run SET result = 'succeeded', ended_at = ? WHERE id = ?`, formatTimestamp(time.Now()), runID); err != nil {
+			return err
+		}
+		return releaseSlot(ctx, tx, slotID)
+	})
 }
 
 func shortSlotWait(t *testing.T) {
@@ -406,7 +406,7 @@ func TestAcquireDelegationSlot_DirtyBranchHolderDoesNotWait(t *testing.T) {
 }
 
 func slotByIDNoT(s *Store, id string) string {
-	all, err := s.ListSlots(context.Background())
+	all, err := readSlots(s)
 	if err != nil {
 		return "error: " + err.Error()
 	}
@@ -483,7 +483,7 @@ func TestLoadFollowBranch_NoneWhenPreviousPRIsMergedOrClosed(t *testing.T) {
 // 走査の外（ベースのクローン・宣言の数を超えたスロット）の作業ツリーが追従するブランチを持ち、
 // checkout が「他の作業ツリーが持つ」で失敗するときは、そのスロットを使わず needs_attention にも
 // しない（idle のスロットが次々と needs_attention にならない。#526 F3）。
-func TestAcquireSlot_BranchHeldOutsideTheSlotsDoesNotMarkNeedsAttention(t *testing.T) {
+func TestSlotAcquire_BranchHeldOutsideTheSlotsDoesNotMarkNeedsAttention(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	ctx := context.Background()
@@ -509,7 +509,7 @@ func TestAcquireSlot_BranchHeldOutsideTheSlotsDoesNotMarkNeedsAttention(t *testi
 // 同じプロセスの並行の割り当て（候補ごとの goroutine）が、同じスロットを切り替え合わない:
 // (a) 各委譲は望むブランチのスロットで起動され、(b) 割り当て済みのスロットの先頭は他の割り当てで
 // 動かない（#526 F1）。
-func TestAcquireSlot_ConcurrentAssignmentsDoNotSwitchEachOthersSlot(t *testing.T) {
+func TestSlotAcquire_ConcurrentAssignmentsDoNotSwitchEachOthersSlot(t *testing.T) {
 	t.Parallel()
 	for i := 0; i < 20; i++ {
 		s := newStoreForTest(t)
@@ -548,7 +548,7 @@ func TestAcquireSlot_ConcurrentAssignmentsDoNotSwitchEachOthersSlot(t *testing.T
 
 // 同じブランチを追従する並行の割り当てでは、片方だけがそのブランチで起動し、もう片方は
 // 割り当て済みのスロットからブランチを外さない（使用中なので ErrSlotUnavailable）。
-func TestAcquireSlot_ConcurrentSameBranchDoesNotMoveTheAssignedSlot(t *testing.T) {
+func TestSlotAcquire_ConcurrentSameBranchDoesNotMoveTheAssignedSlot(t *testing.T) {
 	t.Parallel()
 	for i := 0; i < 20; i++ {
 		s := newStoreForTest(t)

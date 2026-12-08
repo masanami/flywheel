@@ -161,7 +161,7 @@ func TestDelegationRecordingSection_SlotWaitIsOutsideTheSection(t *testing.T) {
 	original := f.slotOfLastRun(t)
 
 	// 元のスロットでない方を使用中にして、再開するブランチを持たせる。
-	slots, err := f.s.ListSlots(context.Background())
+	slots, err := readSlots(f.s)
 	if err != nil {
 		t.Fatal(err)
 	}

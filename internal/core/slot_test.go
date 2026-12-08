@@ -126,28 +126,36 @@ func bindRunForTest(ctx context.Context) SlotBinder {
 	}
 }
 
-// releaseForTest は a の run を終了させてから（run の終了が先。idx_run_active_slot は
-// 終了していない run だけを数える）スロットを解放する。
+// releaseForTest は a の run を終了させてスロットを解放する（endAndRelease）。
 func releaseForTest(t *testing.T, s *Store, a *SlotAssignment) {
 	t.Helper()
+	if err := endAndRelease(s, a); err != nil {
+		t.Fatalf("end run and release: %v", err)
+	}
+}
+
+// readSlots は全スロットを id 昇順で読む。
+func readSlots(s *Store) ([]Slot, error) {
 	ctx := context.Background()
-	runID, _ := parseRunID(a.RunID)
-	if err := s.mutateSlots(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE run SET result = 'succeeded', ended_at = ? WHERE id = ?`, formatTimestamp(time.Now()), runID)
-		return err
-	}); err != nil {
-		t.Fatalf("end run: %v", err)
-	}
-	if err := s.ReleaseSlot(ctx, a.SlotID); err != nil {
-		t.Fatalf("ReleaseSlot: %v", err)
-	}
+	var out []Slot
+	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		rows, err := loadSlotRows(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for i := range rows {
+			out = append(out, slotFromRow(&rows[i]))
+		}
+		return nil
+	})
+	return out, err
 }
 
 func slotByID(t *testing.T, s *Store, id string) Slot {
 	t.Helper()
-	all, err := s.ListSlots(context.Background())
+	all, err := readSlots(s)
 	if err != nil {
-		t.Fatalf("ListSlots: %v", err)
+		t.Fatalf("readSlots: %v", err)
 	}
 	for _, sl := range all {
 		if sl.ID == id {
@@ -193,16 +201,16 @@ func TestNormalizeRemoteURL(t *testing.T) {
 
 // AC-278・M3P45: clone のパスが無いと needs_attention（理由はパスが無いこと）になり、
 // ディレクトリを作らない。使えるスロットが 0 本なら ErrSlotUnavailable。
-func TestAcquireSlot_ClonePathMissingMarksNeedsAttentionAndUnavailable(t *testing.T) {
+func TestSlotAcquire_ClonePathMissingMarksNeedsAttentionAndUnavailable(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	ctx := context.Background()
 	g := newFakeSlotGit() // 状態を持たないパス = Exists:false
 	repo := cloneRepoForTest("clones/a")
 
-	_, err := s.AcquireSlot(ctx, g, repo, bindRunForTest(ctx))
+	_, err := s.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{}, nil)
 	if !errors.Is(err, ErrSlotUnavailable) {
-		t.Fatalf("AcquireSlot error = %v, want ErrSlotUnavailable", err)
+		t.Fatalf("acquireSlot error = %v, want ErrSlotUnavailable", err)
 	}
 	sl := slotByID(t, s, "SL-1")
 	if sl.State != "needs_attention" || sl.AttentionReason == "" {
@@ -224,7 +232,7 @@ func TestAcquireSlot_ClonePathMissingMarksNeedsAttentionAndUnavailable(t *testin
 	}
 }
 
-func TestAcquireSlot_ChecksBeforeAssignment(t *testing.T) {
+func TestSlotAcquire_ChecksBeforeAssignment(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name  string
@@ -242,7 +250,7 @@ func TestAcquireSlot_ChecksBeforeAssignment(t *testing.T) {
 			repo := cloneRepoForTest("c")
 			g := newFakeSlotGit()
 			g.states[filepath.Join(s.Workspace(), "c")] = tc.state
-			if _, err := s.AcquireSlot(ctx, g, repo, bindRunForTest(ctx)); !errors.Is(err, ErrSlotUnavailable) {
+			if _, err := s.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{}, nil); !errors.Is(err, ErrSlotUnavailable) {
 				t.Fatalf("error = %v, want ErrSlotUnavailable", err)
 			}
 			sl := slotByID(t, s, "SL-1")
@@ -264,7 +272,7 @@ func pathExists(p string) (bool, error) {
 }
 
 // 全 URL 形（https・scp・ssh、`.git` の有無）× 大文字小文字違いで割り当てられる（AC-284・285）。
-func TestAcquireSlot_AcceptsEveryOriginURLForm(t *testing.T) {
+func TestSlotAcquire_AcceptsEveryOriginURLForm(t *testing.T) {
 	t.Parallel()
 	forms := []string{
 		"https://github.com/O/R", "https://github.com/O/R.git",
@@ -277,9 +285,9 @@ func TestAcquireSlot_AcceptsEveryOriginURLForm(t *testing.T) {
 			ctx := context.Background()
 			g := newFakeSlotGit()
 			g.states[filepath.Join(s.Workspace(), "c")] = SlotTreeState{Exists: true, PointerOK: true, OriginURL: url}
-			a, err := s.AcquireSlot(ctx, g, cloneRepoForTest("c"), bindRunForTest(ctx))
+			a, err := s.acquireSlot(ctx, g, cloneRepoForTest("c"), bindRunForTest(ctx), slotChoice{}, nil)
 			if err != nil {
-				t.Fatalf("AcquireSlot: %v", err)
+				t.Fatalf("acquireSlot: %v", err)
 			}
 			if a.SlotID != "SL-1" || slotByID(t, s, "SL-1").State != "busy" {
 				t.Errorf("assignment = %+v, slot = %+v", a, slotByID(t, s, "SL-1"))
@@ -289,7 +297,7 @@ func TestAcquireSlot_AcceptsEveryOriginURLForm(t *testing.T) {
 }
 
 // 失敗したスロットは needs_attention にして次の idle のスロットを試す。needs_attention は選ばない。
-func TestAcquireSlot_SkipsFailedSlotAndNeverReassignsNeedsAttentionUntilCleared(t *testing.T) {
+func TestSlotAcquire_SkipsFailedSlotAndNeverReassignsNeedsAttentionUntilCleared(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	ctx := context.Background()
@@ -299,9 +307,9 @@ func TestAcquireSlot_SkipsFailedSlotAndNeverReassignsNeedsAttentionUntilCleared(
 	g.states[pa] = SlotTreeState{Exists: true, PointerOK: true, Dirty: true, OriginURL: "git@github.com:o/r.git"}
 	g.states[pb] = okState()
 
-	a, err := s.AcquireSlot(ctx, g, repo, bindRunForTest(ctx))
+	a, err := s.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{}, nil)
 	if err != nil {
-		t.Fatalf("AcquireSlot: %v", err)
+		t.Fatalf("acquireSlot: %v", err)
 	}
 	if a.SlotID != "SL-2" || a.Path != pb {
 		t.Fatalf("assignment = %+v, want SL-2", a)
@@ -311,16 +319,16 @@ func TestAcquireSlot_SkipsFailedSlotAndNeverReassignsNeedsAttentionUntilCleared(
 	}
 
 	// 1 スロット 1 セッション: SL-2 は busy、SL-1 は needs_attention → 使えるスロット無し。
-	if _, err := s.AcquireSlot(ctx, g, repo, bindRunForTest(ctx)); !errors.Is(err, ErrSlotUnavailable) {
-		t.Fatalf("second AcquireSlot error = %v, want ErrSlotUnavailable", err)
+	if _, err := s.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{}, nil); !errors.Is(err, ErrSlotUnavailable) {
+		t.Fatalf("second acquireSlot error = %v, want ErrSlotUnavailable", err)
 	}
 
 	// 作業ツリーを直しても、slot clear までは割り当てない。
 	g.states[pa] = okState()
 	releaseForTest(t, s, a)
-	a2, err := s.AcquireSlot(ctx, g, repo, bindRunForTest(ctx))
+	a2, err := s.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{}, nil)
 	if err != nil || a2.SlotID != "SL-2" {
-		t.Fatalf("AcquireSlot after release = (%+v, %v), want SL-2", a2, err)
+		t.Fatalf("acquireSlot after release = (%+v, %v), want SL-2", a2, err)
 	}
 	releaseForTest(t, s, a2)
 	if _, err := s.ClearSlot(ctx, "SL-1"); err != nil {
@@ -329,9 +337,9 @@ func TestAcquireSlot_SkipsFailedSlotAndNeverReassignsNeedsAttentionUntilCleared(
 	if st := slotByID(t, s, "SL-1"); st.State != "idle" || st.AttentionReason != "" {
 		t.Fatalf("SL-1 after clear = %+v", st)
 	}
-	a3, err := s.AcquireSlot(ctx, g, repo, bindRunForTest(ctx))
+	a3, err := s.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{}, nil)
 	if err != nil || a3.SlotID != "SL-1" {
-		t.Fatalf("AcquireSlot after clear = (%+v, %v), want SL-1", a3, err)
+		t.Fatalf("acquireSlot after clear = (%+v, %v), want SL-1", a3, err)
 	}
 }
 
@@ -361,7 +369,7 @@ func TestSlotWritesDoNotAppearInActivityLog(t *testing.T) {
 	g := newFakeSlotGit()
 	g.states[filepath.Join(s.Workspace(), "a")] = okState()
 	// SL-1（missing）は needs_attention になり、SL-2（a）が割り当てられる。
-	a, err := s.AcquireSlot(ctx, g, cloneRepoForTest("missing", "a"), bindRunForTest(ctx))
+	a, err := s.acquireSlot(ctx, g, cloneRepoForTest("missing", "a"), bindRunForTest(ctx), slotChoice{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,18 +387,18 @@ func TestSlotWritesDoNotAppearInActivityLog(t *testing.T) {
 }
 
 // AC-288〜293 の core 側: worktree は count 本・初回の割り当てで払い出し・使い回し・失敗は needs_attention。
-func TestAcquireSlot_WorktreeProvisionsOnceAndReuses(t *testing.T) {
+func TestSlotAcquire_WorktreeProvisionsOnceAndReuses(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	ctx := context.Background()
 	g := newFakeSlotGit()
 	repo := worktreeRepoForTest(3)
 
-	a, err := s.AcquireSlot(ctx, g, repo, bindRunForTest(ctx))
+	a, err := s.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{}, nil)
 	if err != nil {
-		t.Fatalf("AcquireSlot: %v", err)
+		t.Fatalf("acquireSlot: %v", err)
 	}
-	all, _ := s.ListSlots(ctx)
+	all, _ := readSlots(s)
 	if len(all) != 3 {
 		t.Fatalf("slots = %d, want 3 (count)", len(all))
 	}
@@ -403,7 +411,7 @@ func TestAcquireSlot_WorktreeProvisionsOnceAndReuses(t *testing.T) {
 	}
 	// 同じスロットを 2 つ目の課題へ: 払い出しは再び作られず、パスは変わらない。
 	releaseForTest(t, s, a)
-	a2, err := s.AcquireSlot(ctx, g, repo, bindRunForTest(ctx))
+	a2, err := s.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -417,18 +425,18 @@ func TestAcquireSlot_WorktreeProvisionsOnceAndReuses(t *testing.T) {
 	if err := s.EnsureSlots(ctx, worktreeRepoForTest(1)); err != nil {
 		t.Fatal(err)
 	}
-	if all, _ := s.ListSlots(ctx); len(all) != 3 {
+	if all, _ := readSlots(s); len(all) != 3 {
 		t.Errorf("slots after reducing count = %d, want 3", len(all))
 	}
 	if err := s.EnsureSlots(ctx, worktreeRepoForTest(4)); err != nil {
 		t.Fatal(err)
 	}
-	if all, _ := s.ListSlots(ctx); len(all) != 4 {
+	if all, _ := readSlots(s); len(all) != 4 {
 		t.Errorf("slots after raising count = %d, want 4", len(all))
 	}
 }
 
-func TestAcquireSlot_WorktreeProvisioningFailureAndPointerMismatch(t *testing.T) {
+func TestSlotAcquire_WorktreeProvisioningFailureAndPointerMismatch(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	ctx := context.Background()
@@ -439,7 +447,7 @@ func TestAcquireSlot_WorktreeProvisioningFailureAndPointerMismatch(t *testing.T)
 	g.addErr[p1] = fmt.Errorf("git worktree: invalid reference: refs/heads/main")
 	g.states[p2] = SlotTreeState{Exists: true, PointerOK: false, PointerProblem: "points elsewhere"}
 
-	if _, err := s.AcquireSlot(ctx, g, repo, bindRunForTest(ctx)); !errors.Is(err, ErrSlotUnavailable) {
+	if _, err := s.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{}, nil); !errors.Is(err, ErrSlotUnavailable) {
 		t.Fatalf("error = %v, want ErrSlotUnavailable", err)
 	}
 	sl1, sl2 := slotByID(t, s, "SL-1"), slotByID(t, s, "SL-2")
@@ -452,7 +460,7 @@ func TestAcquireSlot_WorktreeProvisioningFailureAndPointerMismatch(t *testing.T)
 }
 
 // 2 つのプロセス（ここでは 2 つのハンドル）が同じスロットを取らない。
-func TestAcquireSlot_ConcurrentAcquirersNeverShareASlot(t *testing.T) {
+func TestSlotAcquire_ConcurrentAcquirersNeverShareASlot(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	s2, err := OpenWorkspace(s.Workspace())
@@ -471,7 +479,7 @@ func TestAcquireSlot_ConcurrentAcquirersNeverShareASlot(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, results[i] = st.AcquireSlot(ctx, g, repo, bindRunForTest(ctx))
+			_, results[i] = st.acquireSlot(ctx, g, repo, bindRunForTest(ctx), slotChoice{}, nil)
 		}()
 	}
 	wg.Wait()
@@ -491,40 +499,43 @@ func TestAcquireSlot_ConcurrentAcquirersNeverShareASlot(t *testing.T) {
 	}
 }
 
-// ReleaseSlot は busy だけを idle にし、無いスロットは ErrNotFound。
-func TestAcquireSlot_ReleaseOnlyAffectsBusySlot(t *testing.T) {
+// releaseSlot は busy でないスロットを変えず、無いスロットは ErrNotFound。
+func TestSlotRelease_OnlyAffectsBusySlot(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	ctx := context.Background()
 	if err := s.EnsureSlots(ctx, cloneRepoForTest("a")); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ReleaseSlot(ctx, "SL-1"); err != nil { // idle: no-op
-		t.Errorf("ReleaseSlot(idle) = %v", err)
+	release := func(id int64) error {
+		return s.mutateSlots(ctx, func(tx *sql.Tx) error { return releaseSlot(ctx, tx, id) })
 	}
-	if err := s.ReleaseSlot(ctx, "SL-7"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("ReleaseSlot(missing) = %v, want ErrNotFound", err)
+	if err := release(1); err != nil { // idle: no-op
+		t.Errorf("releaseSlot(idle) = %v", err)
+	}
+	if err := release(7); !errors.Is(err, ErrNotFound) {
+		t.Errorf("releaseSlot(missing) = %v, want ErrNotFound", err)
 	}
 }
 
-func TestAcquireSlot_NoDeclaredSlotsIsUnavailable(t *testing.T) {
+func TestSlotAcquire_NoDeclaredSlotsIsUnavailable(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	ctx := context.Background()
 	repo := ConnectorRepo{Name: "r", Remote: "o/r", DefaultBranch: "main"}
-	if _, err := s.AcquireSlot(ctx, newFakeSlotGit(), repo, bindRunForTest(ctx)); !errors.Is(err, ErrSlotUnavailable) {
+	if _, err := s.acquireSlot(ctx, newFakeSlotGit(), repo, bindRunForTest(ctx), slotChoice{}, nil); !errors.Is(err, ErrSlotUnavailable) {
 		t.Errorf("error = %v, want ErrSlotUnavailable", err)
 	}
 }
 
-// git を起動できない失敗は、スロットを needs_attention にせず AcquireSlot のエラーで返す。
-func TestAcquireSlot_GitUnavailableIsNotASlotProblem(t *testing.T) {
+// git を起動できない失敗は、スロットを needs_attention にせず acquireSlot のエラーで返す。
+func TestSlotAcquire_GitUnavailableIsNotASlotProblem(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	ctx := context.Background()
 	g := newFakeSlotGit()
 	g.errs[filepath.Join(s.Workspace(), "c")] = fmt.Errorf("wrapped: %w", ErrGitUnavailable)
-	_, err := s.AcquireSlot(ctx, g, cloneRepoForTest("c"), bindRunForTest(ctx))
+	_, err := s.acquireSlot(ctx, g, cloneRepoForTest("c"), bindRunForTest(ctx), slotChoice{}, nil)
 	if !errors.Is(err, ErrGitUnavailable) {
 		t.Fatalf("error = %v, want ErrGitUnavailable", err)
 	}

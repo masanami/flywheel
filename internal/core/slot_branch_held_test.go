@@ -31,7 +31,7 @@ func (e *heldTestError) Unwrap() error {
 	return &BranchCheckedOutElsewhereError{Path: e.path}
 }
 
-func TestAcquireSlot_BranchHeldInsidePlacementStartsAlignedToDefaultBranch(t *testing.T) {
+func TestSlotAcquire_BranchHeldInsidePlacementStartsAlignedToDefaultBranch(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	ctx := context.Background()
@@ -58,7 +58,7 @@ func TestAcquireSlot_BranchHeldInsidePlacementStartsAlignedToDefaultBranch(t *te
 	}
 }
 
-func TestAcquireSlot_BranchHeldOutsidePlacementIsUnavailableWithDetail(t *testing.T) {
+func TestSlotAcquire_BranchHeldOutsidePlacementIsUnavailableWithDetail(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	ctx := context.Background()
@@ -82,7 +82,7 @@ func TestAcquireSlot_BranchHeldOutsidePlacementIsUnavailableWithDetail(t *testin
 }
 
 // 他のスロットが理由なく使えないとき（全スロット使用中）は詳細を付けない。
-func TestAcquireSlot_NoHeldBranchHasNoDetail(t *testing.T) {
+func TestSlotAcquire_NoHeldBranchHasNoDetail(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	ctx := context.Background()
@@ -174,7 +174,7 @@ func TestRunDelegation_RedelegationNotStartedWithDetailWhenPreviousBranchIsHeldO
 
 // ブランチを持つのがスロット自身の作業ツリー（走査で外せなかったもの）なら、置き場の中でも
 // 既定のブランチへそろえず、従来どおりそのスロットは使わない（#526 の扱いを変えない）。
-func TestAcquireSlot_BranchHeldBySlotItselfIsNotAlignedToDefaultBranch(t *testing.T) {
+func TestSlotAcquire_BranchHeldBySlotItselfIsNotAlignedToDefaultBranch(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
 	ctx := context.Background()
