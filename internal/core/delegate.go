@@ -529,7 +529,9 @@ func (s *Store) loadDelegationContextForTask(ctx context.Context, in DelegateInp
 		if err != nil {
 			return err
 		}
-		doneCovers = doneTaskCovers(all)
+		if doneCovers, err = planDoneTaskCovers(ctx, tx, cid, all); err != nil {
+			return err
+		}
 		if len(tasks) == 1 {
 			// 壊れた一覧は、下の計画の検査が断る。
 			if list, perr := loadPlanAcceptanceCriteria(p.Spec); perr == nil {

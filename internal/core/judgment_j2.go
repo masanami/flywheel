@@ -1419,15 +1419,9 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 				keptBudgets = append(keptBudgets, b)
 			}
 		}
-		// 済みのタスクは、統合先を使う課題のものだけを扱う（統合先を使わない課題の動きは変えない）。
-		if integ, err := challengeUsesIntegration(ctx, tx, cid); err != nil {
+		// 済みのタスクは、統合先を使う課題のものだけを扱う（検査し直しと同じ規則）。
+		if doneTasks, err = planDoneTasks(ctx, tx, cid, all); err != nil {
 			return err
-		} else if integ != nil && *integ {
-			for _, t := range all {
-				if t.Status == TaskStatusDone {
-					doneTasks = append(doneTasks, t)
-				}
-			}
 		}
 		pa, err := loadPlanAnswersSection(ctx, tx, cid)
 		if err != nil {

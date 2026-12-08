@@ -210,27 +210,81 @@ func TestRecheckOfApprovedPlan_UsesThePlanList(t *testing.T) {
 	}
 }
 
-// 計画の登録で済みのタスクの受け持ちとして数えた基準は、検査し直しでも数える。
+// 計画の登録で済みのタスクの受け持ちとして数えた基準は、検査し直しでも数える。登録が数えない基準（統合先を使わない
+// 課題の済みのタスクの受け持ち）は、検査し直しでも数えない（済みのタスクの集合は登録と同じ規則〔planDoneTasks〕で取る）。
 func TestRecheckOfApprovedPlan_CountsCriteriaCoveredByDoneTasks(t *testing.T) {
 	t.Parallel()
-	f := newDelegateFixture(t)
-	id := f.newInProgress(t, "t", "P1", handoffSpec("main-repo", "impl", handoffPlan([]string{handoffID1, handoffID2}, nil)))
-	cid, _ := parseChallengeID(id)
-	writeForTest(t, f.s, func(tx *sql.Tx) error {
-		_, err := tx.Exec(`INSERT INTO task (challenge_id, plan_version, key, title, body, done_criteria, repo, operation, status, covers, created_at, updated_at)
+	for _, tc := range []struct {
+		name  string
+		integ any
+		ok    bool
+	}{
+		{"統合先を使う課題は数える", 1, true},
+		{"統合先を使わない課題は数えない", 0, false},
+		{"統合先が未決の課題は数えない", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newDelegateFixture(t)
+			id := f.newInProgress(t, "t", "P1", handoffSpec("main-repo", "impl", handoffPlan([]string{handoffID1, handoffID2}, nil)))
+			cid, _ := parseChallengeID(id)
+			writeForTest(t, f.s, func(tx *sql.Tx) error {
+				if _, err := tx.Exec(`UPDATE challenge SET uses_integration = ? WHERE id = ?`, tc.integ, cid); err != nil {
+					return err
+				}
+				_, err := tx.Exec(`INSERT INTO task (challenge_id, plan_version, key, title, body, done_criteria, repo, operation, status, covers, created_at, updated_at)
 			SELECT challenge_id, plan_version + 100, 'old', title, body, done_criteria, repo, operation, 'done', ?, created_at, updated_at FROM task WHERE challenge_id = ?`,
-			`["`+handoffID3+`"]`, cid)
-		return err
-	})
-	in := f.input(f.cycle(t, 300), &id)
-	if _, err := f.s.loadDelegationContext(ctx0, in, f.detail(t, id).Challenge); err != nil {
-		t.Errorf("loadDelegationContext: %v", err)
+					`["`+handoffID3+`"]`, cid)
+				return err
+			})
+			in := f.input(f.cycle(t, 300), &id)
+			if _, err := f.s.loadDelegationContext(ctx0, in, f.detail(t, id).Challenge); tc.ok != (err == nil) || (err != nil && !errors.Is(err, ErrValidation)) {
+				t.Errorf("loadDelegationContext: err = %v, want ok=%v", err, tc.ok)
+			}
+			// 統合先を使う課題は起動できるタスクの選び方が違うので、検査し直しで落ちたか（理由の文）だけを見る。
+			const mismatch = "承認済みの計画の構造化した出力が今の宣言と合わない"
+			if _, _, reason, err := f.s.loadPlanCandidates(ctx0, in, cid); err != nil || (reason == mismatch) == tc.ok {
+				t.Errorf("loadPlanCandidates: reason=%q err=%v, want recheck ok=%v", reason, err, tc.ok)
+			}
+			if _, ok, err := f.s.contractRepoWorkDir(ctx0, f.agent, f.conn, cid, "", ""); err != nil || ok != tc.ok {
+				t.Errorf("contractRepoWorkDir: ok=%v err=%v, want ok=%v", ok, err, tc.ok)
+			}
+		})
 	}
-	if _, ok, reason, err := f.s.loadPlanCandidates(ctx0, in, cid); err != nil || !ok {
-		t.Errorf("loadPlanCandidates: ok=%v reason=%q err=%v", ok, reason, err)
-	}
-	if _, ok, err := f.s.contractRepoWorkDir(ctx0, f.agent, f.conn, cid, "", ""); err != nil || !ok {
-		t.Errorf("contractRepoWorkDir: ok=%v err=%v", ok, err)
+}
+
+// 契約の形（form: cli）の委譲も、周の委譲の段（RunDelegation）から起動するときは、承認済みの計画の受入基準の検査し直しを
+// 通る。通らない計画は契約の start を呼ばない（flywheel#1327 の確かめ）。
+func TestRunDelegation_ContractFormRechecksThePlanCriteria(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		mut  func(m map[string]any)
+		ok   bool
+	}{
+		{"一覧どおり", nil, true},
+		{"漏れ", handoffPlan([]string{handoffID1}, nil), false},
+		{"一覧に無い識別", handoffPlan([]string{handoffID1, covUnknownID}, []string{handoffID2, handoffID3}), false},
+		{"受け持たない基準の重なり", handoffPlan([]string{handoffID1}, []string{handoffID2, handoffID2, handoffID3}), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newContractFixture(t)
+			id := f.newInProgress(t, "t", "P1", handoffSpec("main-repo", "impl", tc.mut))
+			in := f.input(f.cycle(t, 300), &id)
+			in.Contract = f.client
+			_, err := f.s.RunDelegation(context.Background(), in)
+			if tc.ok != (err == nil) || (err != nil && !errors.Is(err, ErrValidation)) {
+				t.Fatalf("RunDelegation: err = %v, want ok=%v", err, tc.ok)
+			}
+			want := 0
+			if tc.ok {
+				want = 1
+			}
+			if len(f.client.starts) != want {
+				t.Errorf("contract starts = %d, want %d", len(f.client.starts), want)
+			}
+		})
 	}
 }
 

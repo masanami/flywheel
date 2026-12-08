@@ -71,13 +71,42 @@ func doneTaskCovers(tasks []Task) map[string]bool {
 	return done
 }
 
-// loadDoneTaskCovers は課題 cid の済みのタスク（計画の版を問わない）が受け持つ識別の集合を読む。
+// planDoneTasks は課題 cid のタスク all（計画の版を問わない）のうち、計画で済みのタスクとして扱うものを返す。
+// 統合先を使う課題の済みのタスクだけを扱う（統合先を使わない・未決の課題は空。統合先を使わない課題の動きは変えない）。
+// 計画の登録（計画を作る判断点の入力と出力の検査）と、承認の後の検査し直し（委譲の前）は、どちらもこの規則で取る。
+func planDoneTasks(ctx context.Context, tx *sql.Tx, cid int64, all []Task) ([]Task, error) {
+	integ, err := challengeUsesIntegration(ctx, tx, cid)
+	if err != nil {
+		return nil, err
+	}
+	if integ == nil || !*integ {
+		return nil, nil
+	}
+	var done []Task
+	for _, t := range all {
+		if t.Status == TaskStatusDone {
+			done = append(done, t)
+		}
+	}
+	return done, nil
+}
+
+// loadDoneTaskCovers は課題 cid の、計画で済みのタスクとして扱うタスク（planDoneTasks）が受け持つ識別の集合を読む。
 func loadDoneTaskCovers(ctx context.Context, tx *sql.Tx, cid int64) (map[string]bool, error) {
 	all, err := listTasks(ctx, tx, cid)
 	if err != nil {
 		return nil, err
 	}
-	return doneTaskCovers(all), nil
+	return planDoneTaskCovers(ctx, tx, cid, all)
+}
+
+// planDoneTaskCovers は、課題 cid のタスク all のうち計画で済みのタスクとして扱うもの（planDoneTasks）が受け持つ識別の集合を返す。
+func planDoneTaskCovers(ctx context.Context, tx *sql.Tx, cid int64, all []Task) (map[string]bool, error) {
+	done, err := planDoneTasks(ctx, tx, cid, all)
+	if err != nil {
+		return nil, err
+	}
+	return doneTaskCovers(done), nil
 }
 
 // formatPlanAcceptanceCriteriaSection は計画の形の呼び出しの区画「受入基準」の本文。下書きの一覧では、見出しの行に続けて、
