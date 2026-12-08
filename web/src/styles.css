@@ -221,6 +221,44 @@ body {
 
 /* 承認の操作の中のボタンは共通の button の形（丸い）をそのまま使う。確定の「承認」は主のボタン（.primary）。 */
 
+/* 完了確認の部品（approve-completion/CompletionApproval.tsx。あなた待ちの行と課題の詳細の判断の箱）の本文・推奨・承認の対象・使った額。
+ * 試作 v8 の .v4-body・.v4-rec・.v3-pr・.v3-used。 */
+.approval-body p {
+  margin: var(--space-1-5) 0;
+}
+.approval-rec {
+  margin: var(--space-2) 0;
+  padding: var(--space-1-5) var(--space-2-5);
+  border-radius: var(--radius-md);
+  background: var(--st-ai-bg);
+}
+.approval-rec > .approval-rec-badge,
+.approval-rec > b {
+  margin-right: var(--space-1-5);
+}
+.approval-targets {
+  margin: var(--space-1-5) 0;
+}
+.approval-targets > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.approval-targets > ul > li,
+.approval-targets > p {
+  margin: var(--space-1-5) 0;
+  padding: var(--space-1-5) var(--space-2-5);
+  border: 1px solid var(--board-border);
+  border-radius: var(--radius-md);
+  background: var(--board-card-bg);
+  font-size: var(--text-md);
+}
+.approval-used {
+  margin: var(--space-2) 0 0;
+  color: var(--board-muted-fg);
+  font-size: var(--text-sm);
+}
+
 /* 誤りの表示（共通の部品 ErrorText）。役割が alert の誤りは、この印で誤りの色にする。 */
 .error-text {
   color: var(--board-error-fg);

@@ -1,3 +1,4 @@
+import type { TagTone } from "../../parts/Tag.tsx";
 import type { WaitingKind } from "../../shell/waiting.ts";
 
 export const WAITING_TITLE = "あなた待ち";
@@ -68,6 +69,16 @@ export const CATEGORY_OF: Record<WaitingKind, WaitingCategory> = {
   budget: "other",
   triage: "other",
   slot: "other",
+};
+
+// 種類の札の塗りの色（12-08 の決定: 完了確認＝青み・問い＝人の番の橙・計画＝AI の紫・提案とその他＝無色寄り）。
+// あなた待ちの行と課題の詳細の判断の箱が同じ色を使う。
+export const CATEGORY_TONES: Record<WaitingCategory, TagTone> = {
+  completion: "confirm",
+  question: "human",
+  proposal: "plain",
+  plan: "ai",
+  other: "plain",
 };
 
 export const CATEGORY_LABELS: Record<WaitingCategory, string> = {

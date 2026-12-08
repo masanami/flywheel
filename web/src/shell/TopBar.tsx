@@ -12,12 +12,11 @@ export const TOP_ITEMS: { screen: AgentScreen; label: string }[] = [
   { screen: "settings", label: "設定" },
 ];
 
-// 課題の詳細・タスクの詳細では「仕事の状態」を選んでいることにする。
+// タスクの詳細では「仕事の状態」を選んでいることにする。課題の詳細はどれも選ばない（試作 v8。戻り先は詳細の頭のパンくず）。
 function selectedScreen(r: Route): AgentScreen | null {
   switch (r.kind) {
     case "agent":
       return r.screen;
-    case "challenge":
     case "task":
       return "work";
     default:

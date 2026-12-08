@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type {
+  ChallengeImpact,
   Hold,
   ReleaseOnlyStart,
   ShowCardResponse,
@@ -26,19 +27,22 @@ import {
   hasOptions,
   useHoldAnswer,
 } from "../parts/HoldOptions.tsx";
+import { ImpactTag } from "../parts/ListMarks.tsx";
 import { OpenToggle } from "../parts/OpenToggle.tsx";
 import { PlanApprovalPanel } from "../parts/PlanApprovalPanel.tsx";
 import { SpecDocument } from "../parts/SpecDocument.tsx";
-import { WAITING_HEADING } from "../screens/challenge/words.ts";
-import { categoryOf, rejectableOf } from "../screens/waiting/words.ts";
+import { Tag } from "../parts/Tag.tsx";
+import { NO_JUDGE_TEXT, WAITING_HEADING } from "../screens/challenge/words.ts";
+import {
+  CATEGORY_LABELS,
+  CATEGORY_TONES,
+  categoryOf,
+  rejectableOf,
+} from "../screens/waiting/words.ts";
 import { CycleStartLine } from "../shell/CycleStartLine.tsx";
 import { ReleaseOnlyLine } from "../shell/ReleaseOnlyLine.tsx";
 import { hrefOf } from "../shell/route.ts";
-import {
-  NO_WAITING_TEXT,
-  WAITING_LABELS,
-  waitingKindsOfActions,
-} from "../shell/waiting.ts";
+import { WAITING_LABELS, waitingKindsOfActions } from "../shell/waiting.ts";
 import { SliceSplitHold } from "./SliceSplitHold.tsx";
 import { SpecDraftHold } from "./SpecDraftHold.tsx";
 import { canOpenSpec, specDocumentKey } from "./specLocation.ts";
@@ -92,11 +96,23 @@ function OpenPlanPanel({
   );
 }
 
-// 種類の語は shell/waiting.ts。知らないコードは生のコードを出す。
-const waitingLabel = (a: string): string => {
-  const k = waitingKindsOfActions([a])[0];
-  return k ? WAITING_LABELS[k] : a;
-};
+// 種類の札（あなた待ちの行と同じ塗りの札）。完了確認・問い・計画の承認・提案は 4 区分の語、ほかは種類の語（shell/waiting.ts）。
+// 知らないコードは生のコードを無色の札で出す。
+function KindTag({ action, proposal }: { action: string; proposal: boolean }) {
+  const k = waitingKindsOfActions([action])[0];
+  if (!k)
+    return (
+      <Tag fill className="detail-judge-kind">
+        {action}
+      </Tag>
+    );
+  const category = categoryOf({ kind: k, proposal });
+  return (
+    <Tag fill tone={CATEGORY_TONES[category]} className="detail-judge-kind">
+      {category === "other" ? WAITING_LABELS[k] : CATEGORY_LABELS[category]}
+    </Tag>
+  );
+}
 
 // 答えを待っている問いの保留（種類が親が直接行うの保留は、問いに数えない）。
 const openQuestionHolds = (show: ShowCardResponse): Hold[] =>
@@ -117,7 +133,7 @@ export function showsSpecDraftHold(show: ShowCardResponse): boolean {
   );
 }
 
-// あなたを待っているもの。next_human_actions ごとに出す。
+// あなたを待っているもの。next_human_actions ごとに出す。課題の詳細の頭の判断の箱（ChallengeDetail）の中に置き、自分では箱を持たない。
 // 計画の承認は、この場で開いて承認・採用できる。完了確認は、「あなた待ち」の行と同じ承認の部品をここに置く。問いには選択肢のボタンか「対話の欄で答える」を出す。予算の増額などはターミナルのコマンドの案内を出す（この画面で却下・差し戻しできるときは、差し戻しのコマンドを出さない）。
 export function Waiting({
   live,
@@ -125,8 +141,11 @@ export function Waiting({
   agentName,
   workspacePath,
   reload,
+  impact,
 }: {
   live: LiveState;
+  // 承認したときの影響（あなた待ちの一覧と同じ core の値）。計画の承認・完了確認の札の横に出す。
+  impact?: ChallengeImpact | null;
   show: ShowCardResponse;
   agentName: string;
   workspacePath: string;
@@ -185,11 +204,10 @@ export function Waiting({
 
   return (
     <section
-      className="detail-waiting"
+      className="detail-judge-waiting"
       aria-label={WAITING_HEADING}
       data-testid="detail-waiting"
     >
-      <h3>{WAITING_HEADING}</h3>
       {approved ? <ApprovedNote result={approved} /> : null}
       {approvedPlan ? (
         <output data-testid="detail-plan-approved">
@@ -209,14 +227,17 @@ export function Waiting({
           「{passedPlan}」を見送りました。
         </output>
       ) : null}
-      {actions.length === 0 ? <p>{NO_WAITING_TEXT}</p> : null}
+      {actions.length === 0 ? <p>{NO_JUDGE_TEXT}</p> : null}
       {parentDirect ? (
         <p data-testid="parent-direct">{PARENT_DIRECT_HOLD_NOTE}</p>
       ) : null}
-      <ul>
+      <ul className="detail-judge-items">
         {actions.map((a) => (
           <li key={a} data-action={a}>
-            <b>{waitingLabel(a)}</b>
+            <KindTag action={a} proposal={proposal} />
+            {a === "approve_plan" || a === "approve_completion" ? (
+              <ImpactTag impact={impact} />
+            ) : null}
             {a === "approve_plan" ? (
               <>
                 <OpenPlanPanel
@@ -254,6 +275,7 @@ export function Waiting({
                   show={show}
                   onReload={reload}
                   onResult={setApproved}
+                  showBudget={false}
                 />
               </>
             ) : null}

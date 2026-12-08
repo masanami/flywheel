@@ -188,7 +188,11 @@ export function createMockApi(
       supervisor_hands_taken: {},
       stages: m.stages,
       tasks: extra.tasks ?? [],
-      tree: t ?? emptyTree(m.c.id, m.c.title, m.c.status, m.c.status_label),
+      // Issue の番号は、本物と同じく取り込み元の結び付きの値（偽のデータでは課題の値）を tree にも載せる。
+      tree: {
+        ...(t ?? emptyTree(m.c.id, m.c.title, m.c.status, m.c.status_label)),
+        issue_number: m.c.issue_number ?? null,
+      },
       waiting: waitingOf(wsOf(name), id),
     };
   };

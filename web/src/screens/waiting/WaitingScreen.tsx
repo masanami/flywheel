@@ -15,7 +15,7 @@ import { IssueLifecycleView } from "../../parts/IssueLifecycleView.tsx";
 import { ImpactTag, IssueNumberTag } from "../../parts/ListMarks.tsx";
 import { Loading } from "../../parts/Loading.tsx";
 import { PlanApprovalPanel } from "../../parts/PlanApprovalPanel.tsx";
-import { Tag, type TagTone } from "../../parts/Tag.tsx";
+import { Tag } from "../../parts/Tag.tsx";
 import { CycleStartLine } from "../../shell/CycleStartLine.tsx";
 import { ReleaseOnlyLine } from "../../shell/ReleaseOnlyLine.tsx";
 import { hrefOf } from "../../shell/route.ts";
@@ -33,6 +33,7 @@ import {
   AI_TITLE,
   BLOCKED_TITLE,
   CATEGORY_LABELS,
+  CATEGORY_TONES,
   CI_REASON,
   DETAIL_LINK,
   DISPLAY_KINDS,
@@ -51,14 +52,6 @@ import {
 
 // 区分の札の色の種類（塗りの形。試作 v8）。完了確認は問いと見分けるため専用の青み（confirm）。
 // 緑（動いている）は実際に動いているときだけに使うので、ここでは使わない。
-const CATEGORY_TONES: Record<ReturnType<typeof categoryOf>, TagTone> = {
-  completion: "confirm",
-  question: "human",
-  proposal: "plain",
-  plan: "ai",
-  other: "plain",
-};
-
 // 通った承認・却下・回答の知らせ。承認では、承認の口が返したサイクルと main マージの結果も出す。
 interface Done {
   text: string;

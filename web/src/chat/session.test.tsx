@@ -690,7 +690,9 @@ it(
     const spec = await screen.findByTestId("spec-cost", {}, DETAIL_WAIT);
     expect(spec).toHaveTextContent("仕様づくり 0.4 USD");
     expect(spec).toHaveTextContent("実装の予算には数えません");
-    expect(spec.closest("dd")).toContainElement(screen.getByTestId("cost"));
+    expect(spec.closest('[data-testid="detail-used"]')).toContainElement(
+      screen.getByTestId("cost"),
+    );
   },
   DETAIL_TEST_TIMEOUT,
 );
