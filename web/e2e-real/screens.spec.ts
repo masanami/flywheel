@@ -272,12 +272,13 @@ test("#1551: 本物の serve のあなた待ちに計画・問いが出て、件
   const planRow = rows
     .locator('[data-kind="plan_approval"]')
     .filter({ hasText: "計画の承認待ちの課題" });
-  // 開いたままの行は閉じてから、開くまで「承認」が無いことを見る
+  // 開いたままの行は閉じてから、開くまで「承認」が無いことを見る。
+  // 行の見出し（ボタン）の名前は種類の札「計画の承認」を含むので、語の一致は exact で見る（#1770 の後）
   await page.reload();
-  await expect(planRow.getByRole("button", { name: "承認" })).toHaveCount(0);
+  await expect(planRow.getByRole("button", { name: "承認", exact: true })).toHaveCount(0);
   await openWaitingRow(planRow);
   await expect(planRow.getByTestId("plan-panel")).toContainText("費用の上限");
-  await expect(planRow.getByRole("button", { name: "承認" })).toBeVisible();
+  await expect(planRow.getByRole("button", { name: "承認", exact: true })).toBeVisible();
   // 問いの行を開くと、ボタンで選べる選択肢のボタンか「対話の欄で答える」が出る
   const answerRow = rows.locator('[data-kind="answer"]').first();
   await openWaitingRow(answerRow);
@@ -383,8 +384,9 @@ test("目標と優先度: 本物の serve で、優先度の API が状態つき
     unreadable: "goals-unreadable",
   }[json.state as "ok" | "no_section" | "unreadable"];
   await expect(page.getByTestId(shown)).toBeVisible();
-  await expect(page.getByTestId("goals-guide")).toContainText(
-    "当面は右の対話の欄で伝えてください。",
+  // 案内の枠は末尾の注記 1 つにまとめた（#1768）。mock の E2E（e2e/goals.spec.ts）と同じ語で見る
+  await expect(page.getByTestId("goals-note")).toContainText(
+    "右の対話の欄で伝えて",
   );
   const screen = page.getByTestId("goals-screen");
   await expect(page.getByTestId("goals-add")).toBeVisible();
