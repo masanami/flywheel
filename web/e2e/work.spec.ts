@@ -52,8 +52,15 @@ test("#1553: 仕事の状態は5区分の1課題1行と件数、短文、対象�
     await expect(group.locator("[data-work-id] .work-title")).toHaveText(
       expected.map((c) => c.title),
     );
+    // #1458 V4: 止まっている理由などはひとことの先頭に置くので、ひとことは末尾にある。
     await expect(group.locator("[data-work-id] .work-latest")).toHaveText(
-      expected.map((c) => c.card.headline ?? "—"),
+      expected.map((c) =>
+        c.card.headline
+          ? new RegExp(
+              `${c.card.headline.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+            )
+          : /\S/,
+      ),
     );
   }
   const ids = await root
@@ -73,7 +80,12 @@ test("#1553: 仕事の状態は5区分の1課題1行と件数、短文、対象�
   await expect(row("C-14")).toContainText("予算の上限");
   await expect(row("C-14").locator("time")).toHaveCount(0);
   await expect(row("C-34")).toContainText("使用量の上限");
-  await expect(row("C-34")).toContainText("上限回復（自動再開なし）");
+  await expect(row("C-34").locator(".work-latest")).toHaveText(
+    /^使用量の上限・/,
+  );
+  await expect(row("C-34").locator(".work-resume")).toContainText(
+    "上限回復（自動再開なし）",
+  );
   await expect(row("C-34").locator("time")).toHaveAttribute(
     "datetime",
     "2026-12-06T04:00:00Z",

@@ -6,127 +6,202 @@
   margin-block: var(--space-4);
   min-width: 0;
 }
+/* 区分の見出し（試作 v8.css の .v8-h）。語の直後に件数の丸、説明の「?」は行の右端。箱（.card）は残す。 */
 .work-heading {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.5rem;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-1-5);
+  font-size: var(--text-base);
 }
-/* 区分の見出しの色（試作 v8.css の区分の見出し）。色の種類は件数の札と同じ。 */
+.work-heading-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+/* 区分の見出しの色（試作 v8.css の区分の見出し）。色の種類は件数の札と同じ。--work-tone は件数の丸の地に使う。 */
 .work-heading[data-tone="ai"] {
+  --work-tone: var(--st-ai);
   color: var(--st-ai);
 }
 .work-heading[data-tone="human"] {
+  --work-tone: var(--st-human);
   color: var(--st-human);
 }
 .work-heading[data-tone="stopped"] {
+  --work-tone: var(--st-stopped);
   color: var(--st-stopped);
 }
 .work-heading[data-tone="unknown"] {
+  --work-tone: var(--st-unknown);
   color: var(--st-unknown);
 }
 .work-heading[data-tone="plain"] {
+  --work-tone: var(--board-muted-fg);
   color: var(--board-muted-fg);
 }
-/* 件数の札（parts/Tag）。見出しの中の丸。色は札の色の種類（.tag[data-tone]）のまま、文字は見出しの色。 */
-.work-count {
-  display: inline-grid;
-  place-items: center;
-  margin-inline-start: var(--space-1-5);
-  min-width: 1.5em;
-  height: 1.5em;
-  padding-inline: var(--space-0-5);
+/* 件数の丸（parts/Tag。試作 v8.css の .v8-count）。地は区分の色、文字は箱の地の色で、ダークでも読める。
+ * .tag[data-tone] の地と枠より強く効かせるため、見出しの中の札として指定する。 */
+.work-heading .tag.work-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--work-tone);
+  color: var(--board-card-bg);
+  font-size: var(--text-xs);
+  font-weight: 700;
   line-height: 1;
+  white-space: nowrap;
 }
+/* 区分の説明の「?」（試作 v8.css の .v4-help）。見出しの右端の丸。押すと右寄せの吹き出しで出す。 */
 .work-help {
-  text-align: end;
-  font-size: 0.8em;
+  position: relative;
+  margin-inline-start: auto;
   font-weight: normal;
-  min-width: 0;
-  max-width: 65%;
 }
 .work-help summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--board-muted-fg);
+  border-radius: var(--radius-round);
+  color: var(--board-muted-fg);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 1;
   cursor: pointer;
-  color: var(--board-link);
+  list-style: none;
+}
+.work-help summary::-webkit-details-marker {
+  display: none;
+}
+.work-help > span {
+  position: absolute;
+  z-index: 5;
+  top: 20px;
+  right: 0;
+  width: max-content;
+  max-width: min(260px, 80cqi);
+  padding: var(--space-1-5) var(--space-2-5);
+  border: 1px solid var(--board-border);
+  border-radius: var(--radius-md);
+  background: var(--board-card-bg);
+  color: var(--board-fg);
+  font-size: var(--text-sm);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 12%);
+  white-space: normal;
 }
 .work-rows {
   list-style: none;
   padding: 0;
   margin: 0;
 }
+/* 行（試作 v8.css の .v8-row）。flex の 1 行で、押すと課題の詳細へ。行の間は線でなく隙間で分ける。 */
 .work-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 2fr) minmax(0, 2fr) minmax(0, auto) minmax(
-      0,
-      auto
-    );
-  gap: 0.35rem 0.65rem;
-  align-items: baseline;
-  padding: 0.5rem 0.25rem;
-  border-top: 1px solid var(--board-card-border);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-1);
+  padding: var(--space-2-5) var(--space-3-5);
+  border-radius: var(--radius-lg);
   color: var(--board-fg);
+  font-size: var(--text-md);
   text-decoration: none;
-  overflow-wrap: anywhere;
 }
-.work-row:hover,
+.work-row:hover {
+  background: var(--st-human-bg);
+}
 .work-row:focus-visible {
-  background: var(--board-card-bg);
-  outline: 2px solid var(--board-link);
+  background: var(--st-human-bg);
   outline-offset: -2px;
 }
-.work-id,
-.work-tasks,
-.work-latest {
-  color: var(--board-muted-fg);
-}
-.work-title {
-  font-weight: 600;
-}
-.work-latest {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-/* ステップの札（parts/Tag の無色）と、その横の「ほかに n タスクが進行中」（札にしない補足の文）。 */
-.work-step-cell {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 var(--space-1-5);
-  min-width: 0;
-}
-.work-others {
+.work-id {
+  flex: 0 0 auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: var(--text-sm);
   color: var(--board-muted-fg);
 }
-/* 止まっている理由。色と大きさは .hint（styles.css）。 */
-.work-reason {
-  grid-column: 2 / -1;
+.work-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 700;
+  font-size: var(--text-base);
+}
+.work-latest {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--text-sm);
+  color: var(--board-muted-fg);
+}
+/* 右寄せの部分: タスク数・ステップの札（parts/Tag の無色）・補足の文。 */
+.work-side {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+.work-tasks {
+  flex: 0 0 auto;
+  font-size: var(--text-sm);
+  color: var(--board-muted-fg);
+  white-space: nowrap;
+}
+.work-row .work-step {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+/* 札の横の補足の文（同じ課題でほかに動いているタスクの数・停止の行の上限回復の時刻）。札にしない。 */
+.work-others,
+.work-resume {
+  flex: 0 0 auto;
+  font-size: var(--text-sm);
+  color: var(--board-muted-fg);
+  white-space: nowrap;
 }
 .work-recent {
   overflow-wrap: anywhere;
 }
 .work-recent summary {
   cursor: pointer;
+  font-weight: 600;
+  font-size: var(--text-base);
 }
 .work-recent li {
-  padding: 0.4rem 0;
+  padding: var(--space-1) 0;
+  font-size: var(--text-md);
 }
-@container (max-width: 680px) {
+/* 狭い幅（試作 v8.css の 720px 以下）: 番号と題名・タスク数と札・最新のひとことの 3 行。 */
+@container (max-width: 720px) {
   .work-row {
-    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+    flex-wrap: wrap;
   }
+  /* 番号と題名で 1 行目、タスク数と札は 2 行目に右寄せでまとめる（題名が短くても札だけが割れない）。 */
   .work-title {
-    grid-column: 2 / -1;
+    flex: 1 1 0;
+    white-space: normal;
+  }
+  .work-side {
+    flex-basis: 100%;
+    justify-content: flex-end;
+    flex-wrap: wrap;
   }
   .work-latest {
-    grid-column: 1 / -1;
-  }
-  .work-tasks {
-    grid-column: 2;
-  }
-  .work-reason {
-    grid-column: 1 / -1;
+    flex-basis: 100%;
+    order: 5;
   }
 }
