@@ -6,6 +6,8 @@ import type {
   SettingsUpdateRequest,
   SettingsUpdateResponse,
 } from "../../api/types.gen.ts";
+import { ErrorText } from "../../parts/ErrorText.tsx";
+import { errorMessage } from "../../parts/errorMessage.ts";
 import {
   AMOUNT_INVALID_TEXT,
   AUTO_CYCLE_HEADING,
@@ -96,11 +98,7 @@ function EditBlock<T>({
     } catch (err) {
       const conflict = err instanceof ApiError && err.code === "conflict";
       setError({
-        text: conflict
-          ? CONFLICT_TEXT
-          : err instanceof ApiError
-            ? err.message
-            : String(err),
+        text: conflict ? CONFLICT_TEXT : errorMessage(err),
         conflict,
       });
     } finally {
@@ -135,11 +133,7 @@ function EditBlock<T>({
     <form data-testid={`settings-block-${name}`} onSubmit={save} noValidate>
       {fields(edit.draft, (draft) => setEdit({ ...edit, draft }))}
       <p className="settings-hint">{EDIT_EFFECT_NOTE}</p>
-      {error ? (
-        <p role="alert" data-testid="settings-error">
-          {error.text}
-        </p>
-      ) : null}
+      {error ? <ErrorText error={error.text} testId="settings-error" /> : null}
       {error?.conflict ? (
         <button
           type="button"

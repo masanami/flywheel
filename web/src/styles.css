@@ -163,6 +163,11 @@ body {
   color: var(--board-muted-fg);
 }
 
+/* 誤りの表示（共通の部品 ErrorText）。役割が alert の誤りは、この印で誤りの色にする。 */
+.error-text {
+  color: var(--board-error-fg);
+}
+
 .approval-control-error {
   flex-basis: 100%;
   margin: 0;

@@ -1,7 +1,8 @@
 import { api } from "../../api/client.ts";
 import type { SettingsAmount } from "../../api/types.gen.ts";
-import { LOADING_TEXT } from "../../labels.ts";
 import type { LiveState } from "../../live/useLive.ts";
+import { ErrorText } from "../../parts/ErrorText.tsx";
+import { Loading } from "../../parts/Loading.tsx";
 import { useScreenData } from "../../shell/useScreenData.ts";
 import { usd } from "../../usd.ts";
 import { AutoCycleEditor, BudgetEditor } from "./SettingsEditor.tsx";
@@ -69,10 +70,8 @@ export function SettingsScreen({
         {SETTINGS_CHANGE_GUIDE}
         <small>{SETTINGS_CHANGE_EXAMPLE}</small>
       </p>
-      {result.state === "loading" ? <p>{LOADING_TEXT}</p> : null}
-      {result.state === "error" ? (
-        <p role="alert">{String(result.error)}</p>
-      ) : null}
+      {result.state === "loading" ? <Loading /> : null}
+      {result.state === "error" ? <ErrorText error={result.error} /> : null}
       {result.state === "ready" ? (
         <>
           <section className="settings-sec" aria-labelledby="settings-repos">

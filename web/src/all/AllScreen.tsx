@@ -1,5 +1,6 @@
 import { LOADING_TEXT, cycleStateText } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
+import { Loading } from "../parts/Loading.tsx";
 import { hrefOf } from "../shell/route.ts";
 import {
   NO_WAITING_TEXT,
@@ -43,7 +44,7 @@ export function AllScreen({ live }: { live: LiveState }) {
           あなたを待っている（{live.needsHuman === null ? "—" : total} 件）
         </h3>
         {live.needsHuman === null ? (
-          <p>{LOADING_TEXT}</p>
+          <Loading />
         ) : rows.length === 0 ? (
           <p>{NO_WAITING_TEXT}</p>
         ) : (
@@ -103,7 +104,11 @@ export function AllScreen({ live }: { live: LiveState }) {
                     </span>
                   </>
                 ) : (
-                  <span role="alert" data-testid="all-agent-unreadable">
+                  <span
+                    role="alert"
+                    className="error-text"
+                    data-testid="all-agent-unreadable"
+                  >
                     読めません: {w.error ?? w.state}
                   </span>
                 )}

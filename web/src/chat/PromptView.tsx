@@ -6,6 +6,7 @@ import type {
   ChatPromptAnswerRequest,
   ChatQuestion,
 } from "../api/types.gen.ts";
+import { ErrorText } from "../parts/ErrorText.tsx";
 import { errorText } from "./errorText.ts";
 import {
   CHAT_PROMPT_NOT_PENDING_TEXT,
@@ -65,7 +66,7 @@ export function PromptView({
       ) : (
         <PermissionForm prompt={prompt} busy={busy} send={send} />
       )}
-      {error !== null ? <p role="alert">{error}</p> : null}
+      {error !== null ? <ErrorText error={error} /> : null}
     </div>
   );
 }

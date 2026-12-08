@@ -3,6 +3,8 @@ import { api } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
 import type { Hold, HoldOption } from "../api/types.gen.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
+import { ErrorText } from "./ErrorText.tsx";
+import { errorMessage } from "./errorMessage.ts";
 
 export const CONVERSATION_ONLY_NOTE = "対話で伝えてください";
 export const HOLD_CHANGED_NOTE =
@@ -45,7 +47,7 @@ export function useHoldAnswer(
         if (e instanceof ApiError && e.status === 409) {
           setNotice(HOLD_CHANGED_NOTE);
         } else {
-          setError(e instanceof Error ? e.message : String(e));
+          setError(errorMessage(e));
         }
       } finally {
         setBusy(false);
@@ -66,9 +68,7 @@ export function HoldAnswerNotices({ state }: { state: HoldAnswerState }) {
         </p>
       ) : null}
       {state.error !== null ? (
-        <p role="alert" data-testid="hold-answer-error">
-          {state.error}
-        </p>
+        <ErrorText error={state.error} testId="hold-answer-error" />
       ) : null}
     </>
   );

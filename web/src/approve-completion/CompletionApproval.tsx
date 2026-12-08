@@ -8,15 +8,12 @@ import type {
   ShowCardResponse,
 } from "../api/types.gen.ts";
 import { COMPLETION_APPROVED_NOTE } from "../guidance.ts";
-import {
-  LOADING_TEXT,
-  OPERATION_KIND_LABELS,
-  VERDICT_LABELS,
-  label,
-} from "../labels.ts";
+import { OPERATION_KIND_LABELS, VERDICT_LABELS, label } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { ConflictFixesView } from "../parts/ConflictFixesView.tsx";
 import { DirectCompletionView } from "../parts/DirectCompletionView.tsx";
+import { ErrorText } from "../parts/ErrorText.tsx";
+import { Loading } from "../parts/Loading.tsx";
 import { PairsView } from "../parts/StagesDetail.tsx";
 import { safeHref } from "../safeHref.ts";
 import { CycleStartLine } from "../shell/CycleStartLine.tsx";
@@ -140,21 +137,15 @@ export function CompletionApproval({
   const [gone, setGone] = useState(false);
 
   if (gone) return <p>{NOT_AWAITING_COMPLETION_TEXT}</p>;
-  if (result.state === "loading") return <p>{LOADING_TEXT}</p>;
+  if (result.state === "loading") return <Loading />;
   if (result.state === "error") {
     if (isNotAwaitingError(result.error))
       return <p>{NOT_AWAITING_COMPLETION_TEXT}</p>;
-    return (
-      <p role="alert">
-        {result.error instanceof Error
-          ? result.error.message
-          : String(result.error)}
-      </p>
-    );
+    return <ErrorText error={result.error} />;
   }
   const { approval } = result.data;
   const show = given ?? result.data.show;
-  if (show === null) return <p>{LOADING_TEXT}</p>;
+  if (show === null) return <Loading />;
   if (approval.kind !== "completion")
     return <p>{NOT_AWAITING_COMPLETION_TEXT}</p>;
 
