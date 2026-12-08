@@ -1,8 +1,8 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "./App.tsx";
+import { cycleStateText } from "./labels.ts";
 import { POLL_MS, RECONNECT_MS } from "./live/useLive.ts";
-import { CYCLE_STATE_LABELS } from "./screens/more/words.ts";
 import {
   FakeEventSource,
   type Recorded,
@@ -180,7 +180,7 @@ it("GET …/cycle だけが失敗しても、そのエージェントの画面�
       screen.getByRole("navigation", { name: "画面" }),
     ).toBeInTheDocument(),
   );
-  expect(screen.queryByTestId("cycle-state")).toBeNull();
+  expect(screen.queryByTestId("cycle-side-state")).toBeNull();
   expect(document.body).not.toHaveTextContent("500");
   expect(screen.queryByTestId("agent-error")).toBeNull();
 });
@@ -368,7 +368,7 @@ it("AC-206b: hidden の間は 60 秒の何倍進めても発行しない", async
   setVisibility("visible");
 });
 
-it("AC-206c: 取り直した cycle が running→stale なら、「その他」の見出しの横のサイクルの状態が「止まっているかもしれない」に変わる", async () => {
+it("AC-206c: 取り直した cycle が running→stale なら、「その他」の実行の側の状態が「止まっているかもしれない」に変わる", async () => {
   setVisibility("visible");
   const b = fixtures();
   let n = 0;
@@ -380,6 +380,18 @@ it("AC-206c: 取り直した cycle が running→stale なら、「その他」�
         last_result: null,
         last_started_at: "2026-10-17T00:50:00Z",
         state: n === 1 ? "running" : "stale",
+        sides: [
+          {
+            last_end_reason: null,
+            last_ended_at: null,
+            last_result: null,
+            last_spent_usd: 0,
+            last_started_at: "2026-10-17T00:50:00Z",
+            running: null,
+            side: "exec",
+            state: n === 1 ? "running" : "stale",
+          },
+        ],
       }),
       { status: 200 },
     );
@@ -389,16 +401,16 @@ it("AC-206c: 取り直した cycle が running→stale なら、「その他」�
   render(<App />);
   act(() => FakeEventSource.latest.open());
   await waitFor(() =>
-    expect(screen.getByTestId("cycle-state")).toHaveTextContent(
-      CYCLE_STATE_LABELS.running,
+    expect(screen.getByTestId("cycle-side-state")).toHaveTextContent(
+      cycleStateText("running"),
     ),
   );
   act(() => {
     vi.advanceTimersByTime(POLL_MS);
   });
   await waitFor(() =>
-    expect(screen.getByTestId("cycle-state")).toHaveTextContent(
-      CYCLE_STATE_LABELS.stale,
+    expect(screen.getByTestId("cycle-side-state")).toHaveTextContent(
+      cycleStateText("stale"),
     ),
   );
 });

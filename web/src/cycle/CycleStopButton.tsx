@@ -1,20 +1,24 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "../api/client.ts";
+import { type CycleSideCode, api } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
 import { RELOAD_TEXT } from "../labels.ts";
+import { CYCLE_SIDE_LABELS } from "./cycleText.ts";
 
 export const STOP_REQUESTED_TEXT =
   "止める指示を出しました。いまの段が終わると止まります";
 
-// 「サイクルを止める」のボタン。走っていて、止める指示がまだ出ていないときだけ、呼ぶ側が置く。
+// 「<側>を止める」のボタン（側を指定して止める口へ送る）。その側が走っていて、止める指示がまだ出ていないときだけ、呼ぶ側が置く。
 // 止めるのはサイクルだけで、委譲先の実行は取り消さない。成立したら onDone で画面を読み直す。自動の再送はしない。
 export function CycleStopButton({
   workspace,
+  side,
   onDone,
 }: {
   workspace: string;
+  side: CycleSideCode;
   onDone: () => void;
 }) {
+  const name = CYCLE_SIDE_LABELS[side];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const alive = useRef(true);
@@ -29,7 +33,7 @@ export function CycleStopButton({
     setBusy(true);
     setError(null);
     try {
-      await api.cycleStop(workspace);
+      await api.cycleStop(workspace, side);
       if (alive.current) onDone();
     } catch (e) {
       if (!alive.current) return;
@@ -40,7 +44,7 @@ export function CycleStopButton({
         setError(RELOAD_TEXT);
       } else {
         const m = e instanceof Error ? e.message : String(e);
-        setError(`サイクルを止められませんでした: ${m}`);
+        setError(`${name}を止められませんでした: ${m}`);
       }
     } finally {
       if (alive.current) setBusy(false);
@@ -55,7 +59,7 @@ export function CycleStopButton({
         disabled={busy}
         onClick={stop}
       >
-        サイクルを止める
+        {name}を止める
       </button>
       {error ? (
         <output className="cycle-notice" role="alert">

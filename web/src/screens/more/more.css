@@ -31,3 +31,20 @@
 .cycle-state-badge[data-cycle-state="stale"]::before {
   background: var(--board-error-fg);
 }
+/* サイクルの側ごとの行（計画の側・実行の側）。狭い幅では縦に、広い幅では横に並べる。 */
+.more-screen .cycle-sides {
+  display: grid;
+  gap: 12px;
+  margin: 8px 0;
+}
+@media (min-width: 720px) {
+  .more-screen .cycle-sides {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.more-screen .cycle-side h4 {
+  margin: 0 0 4px;
+}
+.more-screen .cycle-side .cycle-facts {
+  margin: 0 0 8px;
+}
