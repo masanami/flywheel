@@ -732,7 +732,7 @@ it("#810: 前提・この後のリンクの横に、そのタスクの表示の�
     }),
   );
   expect(
-    within(within(root).getByTestId("task-prerequisites")).getByText("済み"),
+    within(within(root).getByTestId("task-prerequisites")).getByText("完了"),
   ).toBeTruthy();
 });
 

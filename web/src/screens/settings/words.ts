@@ -8,9 +8,6 @@ export const SETTINGS_CHANGE_GUIDE =
 export const SETTINGS_CHANGE_EXAMPLE =
   "例:「大きさ S の実装の枠を 20 USD にして」";
 
-export const EDIT_LABEL = "編集";
-export const SAVE_LABEL = "保存";
-export const CANCEL_LABEL = "キャンセル";
 export const RELOAD_LABEL = "読み直す";
 export const EDIT_EFFECT_NOTE =
   "保存した値は、次に設定を読んだ時点（承認の後の判定・次のサイクル）から効きます。走っているサイクルは、前の値のまま終わります。";

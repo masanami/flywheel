@@ -6,21 +6,19 @@ import type {
   SettingsUpdateRequest,
   SettingsUpdateResponse,
 } from "../../api/types.gen.ts";
+import { BUTTON_LABELS } from "../../labels.ts";
 import {
   AMOUNT_INVALID_TEXT,
   AUTO_CYCLE_HEADING,
   AUTO_CYCLE_LABELS,
-  CANCEL_LABEL,
   COMMIT_FAILED_TEXT,
   COMMIT_IGNORED_TEXT,
   CONFLICT_TEXT,
   CYCLE_BUDGET_LABEL,
   EDIT_EFFECT_NOTE,
-  EDIT_LABEL,
   MAX_RUN_BUDGET_LABEL,
   RELOAD_LABEL,
   SAVED_TEXT,
-  SAVE_LABEL,
 } from "./words.ts";
 
 type Changes = Omit<SettingsUpdateRequest, "expected_version">;
@@ -121,7 +119,7 @@ function EditBlock<T>({
             setEdit({ base, draft: base, version: data.version });
           }}
         >
-          {EDIT_LABEL}
+          {BUTTON_LABELS.edit.edit}
         </button>
         {notice ? (
           <output className="settings-notice" data-testid="settings-notice">
@@ -153,7 +151,7 @@ function EditBlock<T>({
         </button>
       ) : (
         <button type="submit" className="settings-button" disabled={busy}>
-          {SAVE_LABEL}
+          {BUTTON_LABELS.edit.save}
         </button>
       )}
       <button
@@ -162,7 +160,7 @@ function EditBlock<T>({
         disabled={busy}
         onClick={close}
       >
-        {CANCEL_LABEL}
+        {BUTTON_LABELS.edit.cancel}
       </button>
     </form>
   );

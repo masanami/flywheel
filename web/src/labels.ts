@@ -148,13 +148,13 @@ export const PHASE_LABELS: Record<TaskPhase, string> = {
   waiting: "あなた待ち",
   next: "次に実行",
   blocked: "前提待ち",
-  done: "済み",
+  done: "完了",
   cancelled: "取りやめ",
 };
 
 // タスクの細かい進み（ツリーのタスクの progress。phase が running のタスクだけ。値は core が決め、ここは語だけを持つ）。
 export const TASK_PROGRESS_LABELS: Record<TaskProgress, string> = {
-  working: "作業中",
+  working: "進行中",
   verifying: "検証待ち",
   verified: "検証済み",
   landing: "統合中",
@@ -395,22 +395,46 @@ export const BUTTON_LABELS = {
     reject: "差し戻す",
   },
   plan: { approve: "承認", reject: "却下" },
+  edit: {
+    edit: "編集",
+    save: "保存",
+    cancel: "キャンセル",
+    withdraw: "取り下げ",
+  },
 } as const;
 
-// card.progress の区分と停止・順番待ちの理由の語（一覧と詳細で共用）。
-export const PROGRESS_CATEGORY_LABELS: Record<string, string> = {
+// card.progress の区分の語（仕事の状態の画面・課題の詳細で共用）。並びは仕事の状態の画面の区分の順。
+export const PROGRESS_CATEGORY_LABELS = {
   in_progress: "進行中",
   stopped: "停止",
   awaiting_human: "あなた待ち",
   queued: "順番待ち",
   unknown: "不明",
-};
+} as const;
+export type ProgressCategoryKey = keyof typeof PROGRESS_CATEGORY_LABELS;
+export const PROGRESS_CATEGORIES = Object.keys(
+  PROGRESS_CATEGORY_LABELS,
+) as ProgressCategoryKey[];
 
+// 区分の値を表の区分にする。表に無い値（欠落・知らない区分）は不明。
+export function progressCategoryOf(
+  category: string | null | undefined,
+): ProgressCategoryKey {
+  return category != null && Object.hasOwn(PROGRESS_CATEGORY_LABELS, category)
+    ? (category as ProgressCategoryKey)
+    : "unknown";
+}
+
+export function progressCategoryLabel(category: string): string {
+  return PROGRESS_CATEGORY_LABELS[progressCategoryOf(category)];
+}
+
+// 停止の理由（stop_reason）と順番待ちの理由（queued_reason）の語。語は「使用量の上限」の側にそろえる（オーナーの決定 2026-12-08・#1733）。
 export const PROGRESS_REASON_LABELS: Record<string, string> = {
-  rate_limited: "利用上限に達した",
-  budget: "費用の上限に達した",
-  unmet_dependencies: "前提の課題が未完了",
-  slots_full: "同時に走らせる枠が満杯",
+  rate_limited: "使用量の上限",
+  budget: "予算の上限",
+  unmet_dependencies: "前提の課題の完了待ち",
+  slots_full: "同時に走らせる枠の空き待ち",
 };
 
 // 委譲先（flow の形）のステップの名前。識別子 → 日本語名。表に無い識別子は、画面が識別子だけを出す。
@@ -460,6 +484,17 @@ export const STEP_LABELS: Record<string, string> = {
 
 export function stepLabel(id: string): string {
   return label(STEP_LABELS, id);
+}
+
+// いまのステップの書き方（仕事の状態の画面・課題の詳細で共用）。試行は 2 回目から添える。
+export function stepText(step: { id: string; attempt: number }): string {
+  const name = stepLabel(step.id);
+  return step.attempt > 1 ? `${name}（${step.attempt} 回目）` : name;
+}
+
+// 同じ課題でほかに動いているタスクの数の書き方（用語集の「進行中」）。
+export function otherRunningTasksText(count: number): string {
+  return `ほかに ${count} タスクが進行中`;
 }
 
 // 委譲先の実行が動いたフローの定義の出どころ（tasks[].delegate.definition.source）。表に無い値は、値だけを出す。

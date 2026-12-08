@@ -2,13 +2,12 @@ import { useEffect, useState } from "react";
 import { api } from "../../api/client.ts";
 import type { Goal } from "../../api/types.gen.ts";
 import { useChat } from "../../chat/context.ts";
-import { LOADING_TEXT } from "../../labels.ts";
+import { BUTTON_LABELS, LOADING_TEXT } from "../../labels.ts";
 import type { LiveState } from "../../live/useLive.ts";
 import { Markdown } from "../../markdown/Markdown.tsx";
 import { useScreenData } from "../../shell/useScreenData.ts";
 import { GoalForm } from "./GoalForm.tsx";
 import {
-  EDIT_LABEL,
   GOALS_ADD_LABEL,
   GOALS_CHANGE_EXAMPLE,
   GOALS_CHANGE_GUIDE,
@@ -131,7 +130,7 @@ export function GoalsScreen({
                       disabled={form !== null}
                       onClick={() => setForm({ goal: g })}
                     >
-                      {EDIT_LABEL}
+                      {BUTTON_LABELS.edit.edit}
                     </button>
                   </>
                 )}
@@ -175,7 +174,7 @@ export function GoalsScreen({
                     aria-label={`${id} を編集`}
                     onClick={() => chat.openAndFocus(priorityEditDraft(id))}
                   >
-                    {EDIT_LABEL}
+                    {BUTTON_LABELS.edit.edit}
                   </button>
                 );
               }}
