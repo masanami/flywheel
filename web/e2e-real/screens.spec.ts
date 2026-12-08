@@ -275,10 +275,14 @@ test("#1551: 本物の serve のあなた待ちに計画・問いが出て、件
   // 開いたままの行は閉じてから、開くまで「承認」が無いことを見る。
   // 行の見出し（ボタン）の名前は種類の札「計画の承認」を含むので、語の一致は exact で見る（#1770 の後）
   await page.reload();
-  await expect(planRow.getByRole("button", { name: "承認", exact: true })).toHaveCount(0);
+  await expect(
+    planRow.getByRole("button", { name: "承認", exact: true }),
+  ).toHaveCount(0);
   await openWaitingRow(planRow);
   await expect(planRow.getByTestId("plan-panel")).toContainText("費用の上限");
-  await expect(planRow.getByRole("button", { name: "承認", exact: true })).toBeVisible();
+  await expect(
+    planRow.getByRole("button", { name: "承認", exact: true }),
+  ).toBeVisible();
   // 問いの行を開くと、ボタンで選べる選択肢のボタンか「対話の欄で答える」が出る
   const answerRow = rows.locator('[data-kind="answer"]').first();
   await openWaitingRow(answerRow);
