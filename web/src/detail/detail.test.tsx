@@ -1874,6 +1874,61 @@ it("#1571: 目標が無く、前提だけがあるとき、見出しの横は空
   expect(within(r).getByTestId("relation-figure")).toBeInTheDocument();
 });
 
+it("#1662: 親の課題がある課題の詳細の関係の節に、親の課題の題名と状態が出て、押すと親の課題の詳細へ移る", async () => {
+  const { root } = await open(
+    show({ tree: { parent: rel("C-8", "配信の作り直し", "計画の承認待ち") } }),
+  );
+  const r = q(root).getByTestId("detail-relation");
+  const parent = within(within(r).getByTestId("relation-parent"));
+  expect(parent.getByText("親の課題")).toBeInTheDocument();
+  expect(parent.getByRole("link", { name: "配信の作り直し" })).toHaveAttribute(
+    "href",
+    "#/a/alpha/challenges/C-8",
+  );
+  expect(parent.getByText("計画の承認待ち")).toBeInTheDocument();
+  // 前提も待つ課題も無ければ、前提 → この課題 → 待つ課題 の図は出さない
+  expect(within(r).queryByTestId("relation-figure")).toBeNull();
+  expect(within(r).queryByTestId("relation-children")).toBeNull();
+});
+
+it("#1662: 子の課題がある課題の詳細の関係の節に、子の課題がすべて出て、押すとその子の課題の詳細へ移る", async () => {
+  const { root } = await open(
+    show({
+      tree: {
+        children: [
+          rel("C-9", "画面の直し", "進行中"),
+          rel("C-10", "API の直し", "完了"),
+        ],
+      },
+    }),
+  );
+  const r = q(root).getByTestId("detail-relation");
+  const children = within(within(r).getByTestId("relation-children"));
+  expect(children.getByText("子の課題")).toBeInTheDocument();
+  expect(children.getByRole("link", { name: "画面の直し" })).toHaveAttribute(
+    "href",
+    "#/a/alpha/challenges/C-9",
+  );
+  expect(children.getByRole("link", { name: "API の直し" })).toHaveAttribute(
+    "href",
+    "#/a/alpha/challenges/C-10",
+  );
+  expect(children.getByText("進行中")).toBeInTheDocument();
+  expect(children.getByText("完了")).toBeInTheDocument();
+  expect(within(r).queryByTestId("relation-parent")).toBeNull();
+});
+
+it("#1662: 親子が無い課題の関係の節には、親の課題・子の課題の行を出さない", async () => {
+  const { root } = await open(
+    show({ tree: { dependencies: [treeDep("C-5", "ビルドの高速化")] } }),
+  );
+  const r = q(root).getByTestId("detail-relation");
+  expect(within(r).queryByTestId("relation-parent")).toBeNull();
+  expect(within(r).queryByTestId("relation-children")).toBeNull();
+  expect(within(r).queryByText("親の課題")).toBeNull();
+  expect(within(r).queryByText("子の課題")).toBeNull();
+});
+
 it("#1571: 取り下げた目標は出さず、目標・前提・待つ課題のどれも無ければ節を出さない", async () => {
   const { root } = await open(
     show({ goals: [goal("G-9", "古い方針", "withdrawn")] }),
