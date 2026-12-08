@@ -12,7 +12,20 @@
   justify-content: space-between;
   gap: 0.5rem;
 }
-/* 件数の札（parts/Tag）。見出しの中で黒く塗った丸にする。 */
+/* 区分の見出しの色（試作 v8.css の区分の見出し）。色の種類は件数の札と同じ。 */
+.work-heading[data-tone="ai"] {
+  color: var(--st-ai);
+}
+.work-heading[data-tone="human"] {
+  color: var(--st-human);
+}
+.work-heading[data-tone="error"] {
+  color: var(--board-error-fg);
+}
+.work-heading[data-tone="plain"] {
+  color: var(--board-muted-fg);
+}
+/* 件数の札（parts/Tag）。見出しの中の丸。色は札の色の種類（.tag[data-tone]）のまま、文字は見出しの色。 */
 .work-count {
   display: inline-grid;
   place-items: center;
@@ -20,9 +33,6 @@
   min-width: 1.5em;
   height: 1.5em;
   padding-inline: var(--space-0-5);
-  background: var(--board-chip-active-bg);
-  border: 0;
-  color: var(--board-chip-active-fg);
   line-height: 1;
 }
 .work-help {
@@ -76,9 +86,8 @@
   text-overflow: ellipsis;
   min-width: 0;
 }
-/* ステップの札（parts/Tag）。2 行になりうるので角を小さくする。青の流用は #1734 で直す。 */
+/* ステップの札（parts/Tag の無色）。2 行になりうるので角を小さくする。 */
 .work-step {
-  background: var(--phase-blocked-bg);
   border-radius: var(--radius-sm);
 }
 .work-step small {

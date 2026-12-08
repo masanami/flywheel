@@ -19,9 +19,19 @@ import { WORK_HELP, WORK_UNKNOWN } from "./words.ts";
 import "./work.css";
 import { ErrorText } from "../../parts/ErrorText.tsx";
 import { Loading } from "../../parts/Loading.tsx";
-import { Tag } from "../../parts/Tag.tsx";
+import { Tag, type TagTone } from "../../parts/Tag.tsx";
 
 type WorkCategory = ProgressCategoryKey;
+
+// 区分の見出しと件数の札の色の種類（試作 docs/features/screen-cleanup/prototype/v8.css の区分の見出しの色）。
+// 進行中は AI の紫、あなた待ちは人の番の橙、不明は誤りの色、順番待ちは無色。停止は試作が人の番と同じ橙で塗っている。
+const CATEGORY_TONES: Record<WorkCategory, TagTone> = {
+  in_progress: "ai",
+  stopped: "human",
+  awaiting_human: "human",
+  queued: "plain",
+  unknown: "error",
+};
 
 function categoryOf(c: ChallengeCard): WorkCategory {
   return progressCategoryOf(c.card.progress?.category);
@@ -164,10 +174,12 @@ export function WorkScreen({
             key={key}
             data-work-category={key}
           >
-            <h3 className="work-heading">
+            <h3 className="work-heading" data-tone={CATEGORY_TONES[key]}>
               <span>
                 {PROGRESS_CATEGORY_LABELS[key]}
-                <Tag className="work-count">{work.groups[key].length}</Tag>
+                <Tag tone={CATEGORY_TONES[key]} className="work-count">
+                  {work.groups[key].length}
+                </Tag>
               </span>
               {WORK_HELP[key] ? (
                 <details className="work-help">

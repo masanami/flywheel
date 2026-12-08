@@ -501,6 +501,48 @@ it("提案の行の種類の語は「提案」、それ以外の計画の承認�
   ).toEqual(["plain", "ai"]);
 });
 
+// #1734: 完了確認は「あなたが確かめる番」なので人の番の色。緑（動いている）は実際に動いているときだけ。
+it("区分の札は 完了確認・問い＝人の番、計画の承認＝AI、提案＝無色 で、動いている（緑）は使わない", async () => {
+  const nh = fleet([
+    {
+      id: "C-4",
+      title: "完了確認の課題",
+      status: "awaiting_completion_approval",
+    },
+    answer,
+    { ...plan, id: "C-2", source: "chat" },
+    {
+      ...plan,
+      id: "C-3",
+      title: "取り込んだ提案",
+      source: "issue",
+      proposal: true,
+    },
+  ]);
+  window.location.hash = "#/a/alpha/waiting";
+  installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const rows = within(screen.getByTestId("waiting-rows")).getAllByRole(
+    "listitem",
+  );
+  const tones = Object.fromEntries(
+    rows.map((r) => {
+      const tag = r.querySelector(".waiting-kind.tag");
+      return [tag?.textContent, tag?.getAttribute("data-tone")];
+    }),
+  );
+  expect(tones).toEqual({
+    完了確認: "human",
+    問い: "human",
+    計画の承認: "ai",
+    提案: "plain",
+  });
+});
+
 it("承認の版が変わっていたら承認せずに知らせ、読み直した計画を出す", async () => {
   const nh = fleet([{ ...plan, id: "C-2", source: "chat" }]);
   window.location.hash = "#/a/alpha/waiting";

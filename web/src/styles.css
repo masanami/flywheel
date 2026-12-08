@@ -63,7 +63,8 @@
   --rail-active-fg: #1c1c1f;
   --rail-active-ring: #7cc4b4;
   --rail-error-fg: #ffc4bc;
-  --rail-count-bg: #e8b93f;
+  /* 待ちの件数は人の番の橙。左の列は常に暗いので、暗い配色の --st-human と同じ値。 */
+  --rail-count-bg: #f5a25d;
   --rail-count-fg: #1c1c1f;
 
   /* 余白の刻み（4px を 1 とする。半分の刻みは 0-5・1-5 のように書く）。 */
