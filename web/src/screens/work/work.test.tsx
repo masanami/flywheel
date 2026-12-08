@@ -209,16 +209,38 @@ it("ステップ・試行・他の実行数・タスク数と停止理由は取�
   expect(others?.closest(".tag")).toBeNull();
   expect(first).toHaveTextContent("タスク 2 / 3");
   expect(first).toHaveTextContent("ひとこと C-1");
+  // #1458 V4: 行は 1 行の並び（番号・題名・最新のひとこと・タスク数・ステップの札・補足）。理由は別の行にせず
+  // 最新のひとことの先頭に置き、上限回復の時刻はステップの札の横に置く。
+  const classes = (e: Element) =>
+    Array.from(e.children, (c) => c.className.replace(/^tag /, ""));
+  expect(classes(first)).toEqual([
+    "work-id",
+    "work-title",
+    "work-latest",
+    "work-side",
+  ]);
+  const side = first.querySelector(".work-side");
+  expect(side && classes(side)).toEqual([
+    "work-tasks",
+    "work-step",
+    "work-others",
+  ]);
   const second = within(root).getByRole("link", { name: /課題 C-2/ });
-  expect(second).toHaveTextContent("使用量の上限");
-  expect(second).toHaveTextContent("上限回復（自動再開なし）");
-  expect(second.querySelector("time")).toHaveAttribute(
+  expect(second.querySelector(".work-reason")).toBeNull();
+  expect(second.querySelector(".work-latest")).toHaveTextContent(
+    /^使用量の上限・ひとこと C-2$/,
+  );
+  const resume = second.querySelector(".work-resume");
+  expect(resume?.previousElementSibling).toHaveClass("work-step");
+  expect(resume).toHaveTextContent("上限回復（自動再開なし）");
+  expect(resume?.querySelector("time")).toHaveAttribute(
     "datetime",
     "2026-12-06T04:00:00Z",
   );
   const third = within(root).getByRole("link", { name: /課題 C-3/ });
   expect(third).toHaveTextContent("予算");
   expect(third.querySelector("time")).toBeNull();
+  expect(third.querySelector(".work-resume")).toBeNull();
   expect(third).not.toHaveTextContent("タスク 0");
   const fourth = within(root).getByRole("link", { name: /課題 C-4/ });
   expect(fourth).toHaveTextContent("future-reason");
@@ -349,4 +371,55 @@ it("最近の完了は選択中のエージェントの変化で読み直し、�
   );
   await waitFor(() => expect(recent).toHaveTextContent("最近の完了 1 件"));
   expect(requests.every((r) => r.method === "GET")).toBe(true);
+});
+
+// #1458 V4: 試作 v8 の仕事の状態の行（v8.css の .v8-row・.v8-h）。区分の箱（.card）は残す。
+it("区分の見出しは語の直後に件数の丸、説明の「?」は見出しの右端に置く", async () => {
+  const root = await open([
+    row("C-1", {}),
+    row("C-2", { category: "stopped" }),
+  ]);
+  await within(root).findByText("課題 C-1");
+  const stopped = root.querySelector('[data-work-category="stopped"]');
+  expect(stopped).toHaveClass("card");
+  const heading = stopped?.querySelector(".work-heading");
+  const label = heading?.firstElementChild;
+  expect(label).toHaveClass("work-heading-label");
+  expect(label).toHaveTextContent(/^停止1$/);
+  expect(label?.lastElementChild).toHaveClass("work-count");
+  expect(heading?.lastElementChild).toHaveClass("work-help");
+  expect(heading?.querySelector(".work-help summary")).toHaveTextContent(
+    /^\?$/,
+  );
+});
+
+it("行は flex の 1 行で、番号は等幅の小さな灰、題名は太字、最新のひとことは 1 行で省略、ホバーは淡い橙", () => {
+  const css = readFileSync(join(import.meta.dirname, "work.css"), "utf8");
+  const rule = (selector: string) => {
+    const at = css.indexOf(`${selector} {`);
+    expect(at, selector).toBeGreaterThanOrEqual(0);
+    return css.slice(at, css.indexOf("}", at));
+  };
+  const rowRule = rule(".work-row");
+  expect(rowRule).toContain("display: flex");
+  expect(rowRule).toContain("var(--radius-lg)");
+  expect(rowRule).not.toContain("border-top");
+  expect(rule(".work-row:hover")).toContain("var(--st-human-bg)");
+  const id = rule(".work-id");
+  expect(id).toContain("monospace");
+  expect(id).toContain("var(--text-sm)");
+  const title = rule(".work-title");
+  expect(title).toContain("font-weight: 700");
+  expect(title).toContain("var(--text-base)");
+  const latest = rule(".work-latest");
+  expect(latest).toContain("var(--text-sm)");
+  expect(latest).toContain("text-overflow: ellipsis");
+  expect(latest).toContain("white-space: nowrap");
+  expect(rule(".work-side")).toContain("margin-inline-start: auto");
+  // 件数は丸い塗り。地は区分の色、文字は箱の地の色（ライトでもダークでも読める）
+  const count = rule(".work-count");
+  expect(count).toContain("var(--radius-pill)");
+  expect(count).toContain("var(--work-tone)");
+  expect(count).toContain("var(--board-card-bg)");
+  expect(rule(".work-help summary")).toContain("var(--radius-round)");
 });

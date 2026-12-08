@@ -100,7 +100,8 @@ function WorkRow({
   const p = c.card.progress;
   const step = p?.step;
   const reason = reasonOf(c, category);
-  const headline = c.card.headline;
+  // 試作 v8 の 1 行の並び。止まっている理由などは別の行にせず、最新のひとことの先頭に置く（狭くても理由が先に見える）。
+  const latest = [reason, c.card.headline].filter(Boolean).join("・") || "—";
   const resumeAt =
     category === "stopped" &&
     p?.resume_at &&
@@ -115,33 +116,32 @@ function WorkRow({
         href={detailHref(agentName, c.id)}
       >
         <span className="work-id">{c.id}</span>
-        <span className="work-title">{c.title}</span>
-        <span className="work-latest" title={headline ?? undefined}>
-          {headline ?? "—"}
+        <span className="work-title" title={c.title}>
+          {c.title}
         </span>
-        <small className="work-tasks">
-          {p?.tasks_done != null && p.tasks_total != null
-            ? `タスク ${p.tasks_done} / ${p.tasks_total}`
-            : "—"}
-        </small>
-        <span className="work-step-cell">
+        <span className="work-latest" title={latest}>
+          {latest}
+        </span>
+        {/* 右寄せの部分: タスク数・ステップの札・札の横の補足。狭い幅では 2 行目に右寄せでまとめて送る。 */}
+        <span className="work-side">
+          <small className="work-tasks">
+            {p?.tasks_done != null && p.tasks_total != null
+              ? `タスク ${p.tasks_done} / ${p.tasks_total}`
+              : "—"}
+          </small>
           <Tag className="work-step">{step ? stepText(step) : "—"}</Tag>
+          {/* 札は 1 つのタスクのステップしか示さないので、同じ課題でほかに動いているタスクの数を札の横に添える（#1752）。 */}
           {step && step.other_running_tasks > 0 ? (
             <small className="work-others">
               {otherRunningTasksText(step.other_running_tasks)}
             </small>
           ) : null}
+          {resumeAt ? (
+            <small className="work-resume">
+              <When at={resumeAt} /> に上限回復（自動再開なし）
+            </small>
+          ) : null}
         </span>
-        {reason || resumeAt ? (
-          <span className="hint work-reason">
-            {reason}
-            {resumeAt ? (
-              <>
-                ・<When at={resumeAt} /> に上限回復（自動再開なし）
-              </>
-            ) : null}
-          </span>
-        ) : null}
       </a>
     </li>
   );
@@ -177,7 +177,7 @@ export function WorkScreen({
             data-work-category={key}
           >
             <h3 className="work-heading" data-tone={CATEGORY_TONES[key]}>
-              <span>
+              <span className="work-heading-label">
                 {PROGRESS_CATEGORY_LABELS[key]}
                 <Tag tone={CATEGORY_TONES[key]} className="work-count">
                   {work.groups[key].length}
