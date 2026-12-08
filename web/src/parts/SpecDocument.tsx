@@ -6,6 +6,7 @@ import { Markdown } from "../markdown/Markdown.tsx";
 import type { ScreenData } from "../shell/useScreenData.ts";
 import { ErrorText } from "./ErrorText.tsx";
 import { Loading } from "./Loading.tsx";
+import { OpenToggle } from "./OpenToggle.tsx";
 
 export const SPEC_OPEN_LABEL = "仕様の文書を開く";
 
@@ -43,14 +44,13 @@ export function SpecDocument({
 
   return (
     <div className="spec-document">
-      <button
-        type="button"
+      <OpenToggle
         data-testid="spec-open"
-        aria-expanded={open}
-        onClick={toggle}
-      >
-        {SPEC_OPEN_LABEL}
-      </button>
+        open={open}
+        openLabel={SPEC_OPEN_LABEL}
+        closeLabel={SPEC_OPEN_LABEL}
+        onToggle={toggle}
+      />
       {open && <SpecContent result={result} />}
     </div>
   );

@@ -36,8 +36,18 @@ describe("札の CSS", () => {
     return css.slice(at, css.indexOf("}", at));
   };
 
-  it("色の種類は 無色・人の番・AI・動いている・誤り の 5 つ", () => {
-    expect(TAG_TONES).toEqual(["plain", "human", "ai", "live", "error"]);
+  // #1752: 停止・不明（仕事の状態の区分）と完了確認（あなた待ちの区分）を足した。
+  it("色の種類は 無色・人の番・AI・動いている・誤り・停止・不明・完了確認 の 8 つ", () => {
+    expect(TAG_TONES).toEqual([
+      "plain",
+      "human",
+      "ai",
+      "live",
+      "error",
+      "stopped",
+      "unknown",
+      "confirm",
+    ]);
   });
 
   it("どの色の種類も、状態色の変数で色を付ける", () => {
@@ -46,6 +56,9 @@ describe("札の CSS", () => {
       ai: "--st-ai",
       live: "--activity-live-",
       error: "--board-error-fg",
+      stopped: "--st-stopped",
+      unknown: "--st-unknown",
+      confirm: "--st-confirm",
     };
     for (const [tone, v] of Object.entries(vars)) {
       expect(rule(`.tag[data-tone="${tone}"]`), tone).toContain(`var(${v}`);

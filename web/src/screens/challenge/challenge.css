@@ -30,6 +30,18 @@
   font-weight: 600;
   margin-bottom: 0.5rem;
 }
+/* ステップの札と、その横の「ほかに n タスクが進行中」（札にしない補足の文）。 */
+.progress-step-cell {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-1-5);
+}
+.progress-others {
+  font-size: var(--text-sm);
+  font-weight: normal;
+  color: var(--board-muted-fg);
+}
 .detail-status-band .detail-items {
   margin-bottom: 0;
 }

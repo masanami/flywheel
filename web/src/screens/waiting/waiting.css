@@ -49,8 +49,13 @@
   white-space: pre-wrap;
 }
 
-.waiting-open {
-  margin-top: 0.25rem;
+/* 開くボタンは課題名の横に少し離して置く。問いの行では、問いの一覧の下の行に置く（左端に揃える）。 */
+.waiting-screen .waiting-content > .open-toggle {
+  margin-inline-start: var(--space-2);
+}
+.waiting-screen .waiting-content > .waiting-open {
+  margin-top: var(--space-1);
+  margin-inline-start: 0;
 }
 
 .waiting-done {
