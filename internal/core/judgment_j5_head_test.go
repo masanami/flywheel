@@ -97,9 +97,7 @@ func (g *execHeadGit) RemoveHeadWorktree(_ context.Context, clone, path string) 
 
 func gitOut(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	out, err := combinedOutputRetrySignal(func() *exec.Cmd {
-		return exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
-	})
+	out, err := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...).CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
