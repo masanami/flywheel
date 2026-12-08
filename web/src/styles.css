@@ -218,6 +218,16 @@ body {
   overflow-wrap: anywhere;
 }
 
+/* 表の横スクロールの枠（設定の表・タスクの詳細のステップの表）。画面の中身（.shell-body）は語の途中でも折り返すので、
+ * 列の多い表は狭い幅で語が 1 字ずつ折れて読めなくなる。枠の中では空白でだけ折り（日本語の続きも途中で折らない）、
+ * 表が枠より広ければ枠の中で横にスクロールさせる（幅 360px）。 */
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-wrap: normal;
+  word-break: keep-all;
+}
+
 /* 通したコンフリクトの解消の行（共有の部品 ConflictFixesView）。直したファイルの名前は、ディレクトリを含む空白の無い長い語になりうる
  * （幅 360px の試験では 19 字の名前でも枠に収まらなかった。極端に長い名前は web/src/mock/tree.ts・moved.ts の偽のデータ）。語の途中でも折り返す。 */
 .conflict-fix {

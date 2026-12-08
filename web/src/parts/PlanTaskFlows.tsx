@@ -32,7 +32,7 @@ export function PlanTaskFlows({
             {t.flow_reason !== null ? (
               <div
                 data-testid="plan-task-flow-reason"
-                style={{ whiteSpace: "pre-wrap" }}
+                className="card-detail-multiline"
               >
                 {PLAN_TASK_FLOW_REASON_LABEL}: {t.flow_reason}
               </div>

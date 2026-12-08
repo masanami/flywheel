@@ -81,16 +81,18 @@ export function SettingsScreen({
             {result.data.repos.length === 0 ? (
               <p>{NO_REPOS_TEXT}</p>
             ) : (
-              <table className="settings-kv" data-testid="settings-repos">
-                <tbody>
-                  {result.data.repos.map((r) => (
-                    <tr key={`${r.role}:${r.name}`} data-role={r.role}>
-                      <th scope="row">{r.name}</th>
-                      <td>{REPO_ROLE_LABELS[r.role] ?? r.role}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="table-scroll">
+                <table className="settings-kv" data-testid="settings-repos">
+                  <tbody>
+                    {result.data.repos.map((r) => (
+                      <tr key={`${r.role}:${r.name}`} data-role={r.role}>
+                        <th scope="row">{r.name}</th>
+                        <td>{REPO_ROLE_LABELS[r.role] ?? r.role}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </section>
           <section className="settings-sec" aria-labelledby="settings-cost">
@@ -100,39 +102,43 @@ export function SettingsScreen({
               data={result.data}
               reload={reload}
               view={
-                <table className="settings-kv" data-testid="settings-cost">
-                  <tbody>
-                    <tr>
-                      <th scope="row">{CYCLE_BUDGET_LABEL}</th>
-                      <td>
-                        <Amount a={result.data.cycle_budget} />
-                      </td>
-                    </tr>
-                    <tr>
-                      <th scope="row">{MAX_RUN_BUDGET_LABEL}</th>
-                      <td>
-                        <Amount a={result.data.max_run_budget} />
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
+                <div className="table-scroll">
+                  <table className="settings-kv" data-testid="settings-cost">
+                    <tbody>
+                      <tr>
+                        <th scope="row">{CYCLE_BUDGET_LABEL}</th>
+                        <td>
+                          <Amount a={result.data.cycle_budget} />
+                        </td>
+                      </tr>
+                      <tr>
+                        <th scope="row">{MAX_RUN_BUDGET_LABEL}</th>
+                        <td>
+                          <Amount a={result.data.max_run_budget} />
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
               }
             />
             <h4>{SIZE_BUDGET_HEADING}</h4>
-            <table className="settings-kv" data-testid="settings-sizes">
-              <tbody>
-                {result.data.size_budgets.map((b) => (
-                  <tr key={b.size}>
-                    <th scope="row">{SIZE_LABELS[b.size] ?? b.size}</th>
-                    <td>
-                      {IMPL_LABEL} <Amount a={b.impl} />
-                      {" ・ "}
-                      {REVIEW_LABEL} <Amount a={b.review} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="table-scroll">
+              <table className="settings-kv" data-testid="settings-sizes">
+                <tbody>
+                  {result.data.size_budgets.map((b) => (
+                    <tr key={b.size}>
+                      <th scope="row">{SIZE_LABELS[b.size] ?? b.size}</th>
+                      <td>
+                        {IMPL_LABEL} <Amount a={b.impl} />
+                        {" ・ "}
+                        {REVIEW_LABEL} <Amount a={b.review} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
             <p className="settings-hint">{COST_NOTE}</p>
           </section>
           <section className="settings-sec" aria-labelledby="settings-auto">

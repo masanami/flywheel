@@ -12,14 +12,13 @@ import {
   stepText,
 } from "../../labels.ts";
 import type { LiveState } from "../../live/useLive.ts";
+import { ErrorText } from "../../parts/ErrorText.tsx";
+import { Loading } from "../../parts/Loading.tsx";
+import { Tag, type TagTone } from "../../parts/Tag.tsx";
 import { When } from "../../parts/When.tsx";
 import { hrefOf } from "../../shell/route.ts";
 import { useScreenData } from "../../shell/useScreenData.ts";
 import { WORK_HELP, WORK_UNKNOWN } from "./words.ts";
-import "./work.css";
-import { ErrorText } from "../../parts/ErrorText.tsx";
-import { Loading } from "../../parts/Loading.tsx";
-import { Tag, type TagTone } from "../../parts/Tag.tsx";
 
 type WorkCategory = ProgressCategoryKey;
 
