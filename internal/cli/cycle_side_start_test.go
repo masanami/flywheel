@@ -393,6 +393,13 @@ func TestCycleDetach_PerSide(t *testing.T) {
 			return ws
 		}, "", []core.CycleSide{"plan"}, []string{"plan:started"}, "plan:started"},
 		{"どちらも無い", setupWorkspaceWithPosition, "", nil, []string{}, "<nil>:no_work"},
+		{"3 つの側", startAndLearnWorkspace, "", []core.CycleSide{"plan", "exec", "retro"}, []string{"plan:started", "exec:started", "retro:started"}, "exec:started"},
+		{"振り返りの側が走っている", startAndLearnWorkspace, "retro", []core.CycleSide{"plan", "exec"}, []string{"plan:started", "exec:started", "retro:already_running"}, "exec:started"},
+		{"振り返りの側だけ", func(t *testing.T) string {
+			ws := setupWorkspaceWithPosition(t)
+			seedLearnWork(t, ws)
+			return ws
+		}, "", []core.CycleSide{"retro"}, []string{"retro:started"}, "<nil>:no_work"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ws := tc.ws(t)
@@ -415,6 +422,69 @@ func TestCycleDetach_PerSide(t *testing.T) {
 			}
 			if top := fmt.Sprint(doc.Cycle["side"], ":", doc.Cycle["reason"]); top != tc.top {
 				t.Errorf("top = %s, want %s", top, tc.top)
+			}
+		})
+	}
+}
+
+// startAndLearnWorkspace は、3 つの側のどれにも始められるものがあるワークスペース。
+func startAndLearnWorkspace(t *testing.T) string {
+	t.Helper()
+	ws := startWorkspace(t)
+	seedLearnWork(t, ws)
+	return ws
+}
+
+// --detach --side retro は、ほかの側に始められるものがあっても、振り返りの側だけを 1 回始める。
+func TestCycleDetach_RetroSideOnly(t *testing.T) {
+	parallelTools(t, false)
+	ws := startAndLearnWorkspace(t)
+	st := &fakeStarter{launch: server.CycleLaunch{Started: true}}
+
+	code, stdout, stderr := runWithStarter(t, st, "cycle", "--side", "retro", "--detach", "--workspace", ws, "--json")
+
+	if code != 0 || !slices.Equal(st.sides, []core.CycleSide{core.CycleSideRetro}) {
+		t.Fatalf("exit=%d starter=%v stderr=%s", code, st.sides, stderr)
+	}
+	if c := decodeCycle(t, stdout); c["side"] != "retro" || c["reason"] != "started" {
+		t.Errorf("cycle = %v", c)
+	}
+}
+
+// 側を付けない cycle は振り返りの側も回し、sides の 3 つ目に入れる。トップの cycle・phases には振り返りの側の値を入れない。
+func TestCycle_RetroSideIsListedLastAndKeptOutOfTheTop(t *testing.T) {
+	parallelTools(t, false)
+	for _, tc := range []struct {
+		name  string
+		other bool // 計画の側と実行の側にも仕事を置く
+		sides []string
+	}{
+		{"3 つの側", true, []string{"plan", "exec", "retro"}},
+		{"振り返りの側だけ", false, []string{"retro"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ws := setupWorkspaceWithPosition(t)
+			if tc.other {
+				createTitled(t, ws, "work")
+				seedExecWork(t, ws)
+			}
+			seedLearnWork(t, ws)
+			putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{j1RouteMine("P1")}, "")
+
+			code, doc, stderr := runSidesCycle(t, ws)
+
+			if code != 0 || !slices.Equal(doc.names(), tc.sides) {
+				t.Fatalf("exit=%d sides=%v stderr=%s", code, doc.names(), stderr)
+			}
+			if last := doc.Sides[len(doc.Sides)-1]; last.Cycle["side"] != "retro" || len(last.Phases) == 0 {
+				t.Errorf("retro element = %+v", last)
+			}
+			if tc.other {
+				if doc.Cycle["side"] != "exec" || fmt.Sprint(doc.Phases) != fmt.Sprint(doc.Sides[1].Phases) {
+					t.Errorf("top = %v %v, want the exec side", doc.Cycle, doc.Phases)
+				}
+			} else if doc.Cycle != nil || len(doc.Phases) != 0 {
+				t.Errorf("top = %v %v, want no retro values", doc.Cycle, doc.Phases)
 			}
 		})
 	}
