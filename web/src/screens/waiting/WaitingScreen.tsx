@@ -19,6 +19,7 @@ import { AnswerHolds } from "../../parts/HoldAnswer.tsx";
 import { IssueLifecycleView } from "../../parts/IssueLifecycleView.tsx";
 import { Loading } from "../../parts/Loading.tsx";
 import { PlanApprovalPanel } from "../../parts/PlanApprovalPanel.tsx";
+import { Tag, type TagTone } from "../../parts/Tag.tsx";
 import { CycleStartLine } from "../../shell/CycleStartLine.tsx";
 import { ReleaseOnlyLine } from "../../shell/ReleaseOnlyLine.tsx";
 import { hrefOf } from "../../shell/route.ts";
@@ -48,6 +49,15 @@ import {
   categoryOf,
   rejectableOf,
 } from "./words.ts";
+
+// 区分の札の色の種類。いまの色を保つ（完了確認の緑・計画の紫の寄せ直しは #1734）。
+const CATEGORY_TONES: Record<ReturnType<typeof categoryOf>, TagTone> = {
+  completion: "live",
+  question: "human",
+  proposal: "plain",
+  plan: "ai",
+  other: "plain",
+};
 
 // 通った承認・却下・回答の知らせ。承認では、承認の口が返したサイクルと main マージの結果も出す。
 interface Done {
@@ -86,7 +96,9 @@ function WaitingItem({
     row.kind === "answer" ? null : formatWaited(row.waitStartedAt, Date.now());
   return (
     <li className="waiting-row" data-kind={row.kind} data-category={category}>
-      <span className="waiting-kind">{CATEGORY_LABELS[category]}</span>
+      <Tag tone={CATEGORY_TONES[category]} className="waiting-kind">
+        {CATEGORY_LABELS[category]}
+      </Tag>
       <div className="waiting-content">
         {row.stalled ? (
           <strong className="waiting-stalled" data-testid="stalled-mark">

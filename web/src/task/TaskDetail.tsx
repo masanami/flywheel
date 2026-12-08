@@ -48,6 +48,7 @@ import {
   useHoldAnswer,
 } from "../parts/HoldOptions.tsx";
 import { Loading } from "../parts/Loading.tsx";
+import { Tag } from "../parts/Tag.tsx";
 import { safeHref } from "../safeHref.ts";
 import { NotFound } from "../shell/NotFound.tsx";
 import { hrefOf } from "../shell/route.ts";
@@ -215,7 +216,7 @@ function TaskView({
       <AddedMark show={show} task={task} agentName={agentName} />
       {task.taken_over ? (
         <p data-testid="task-taken-over">
-          <span className="status-pill">引き取り中</span>
+          <Tag className="status-pill">引き取り中</Tag>
         </p>
       ) : null}
       <dl className="detail-items" data-testid="task-items">
@@ -295,9 +296,9 @@ function TaskView({
                   >
                     {child.title}
                   </a>{" "}
-                  <span className="status-pill" data-testid="task-upstream">
+                  <Tag className="status-pill" data-testid="task-upstream">
                     {label(UPSTREAM_STATE_LABELS, child.upstream_state)}
-                  </span>
+                  </Tag>
                 </>
               ) : (
                 task.source_key
@@ -658,9 +659,9 @@ function ArtifactsSection({ artifacts }: { artifacts: Task["artifacts"] }) {
               {a.role === "integration" ? (
                 <>
                   {" ・ "}
-                  <span className="status-pill" data-testid="artifact-role">
+                  <Tag className="status-pill" data-testid="artifact-role">
                     統合先
-                  </span>
+                  </Tag>
                 </>
               ) : null}
             </li>

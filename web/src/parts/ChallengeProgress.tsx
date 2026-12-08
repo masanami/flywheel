@@ -7,6 +7,7 @@ import {
   stepText,
 } from "../labels.ts";
 import { shortTime } from "../when.ts";
+import { Tag } from "./Tag.tsx";
 
 // 課題の区分は一覧・詳細とも card.progress のみから表示する。
 export function ProgressCategory({
@@ -16,9 +17,9 @@ export function ProgressCategory({
   const category = progress?.category;
   if (category != null) {
     return (
-      <span className="status-pill" data-testid="progress-category">
+      <Tag className="status-pill" data-testid="progress-category">
         {progressCategoryLabel(category)}
-      </span>
+      </Tag>
     );
   }
   if (progress?.planning)
@@ -28,14 +29,14 @@ export function ProgressCategory({
   // 完了・取り下げは活動中の区分を持たない。その他の区分欠落は推測しない。
   if (state === "done" || state === "withdrawn")
     return (
-      <span className="status-pill">
+      <Tag className="status-pill">
         {state === "done" ? "完了" : "取り下げ"}
-      </span>
+      </Tag>
     );
   return (
-    <span className="status-pill" data-testid="progress-category">
+    <Tag className="status-pill" data-testid="progress-category">
       区分を確認できません
-    </span>
+    </Tag>
   );
 }
 

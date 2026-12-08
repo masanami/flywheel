@@ -590,17 +590,35 @@ body {
   background: var(--phase-cancelled-bg);
   border-color: var(--board-error-fg);
 }
-.status-pill,
-.action-pill {
-  padding: 0.05rem 0.45rem;
+/* 札（parts/Tag.tsx）。形はここの 1 つ、色は data-tone の 5 つの種類（無色・人の番・AI・動いている・誤り）だけ。
+ * 置き場所に固有の調整（位置・塗り）は、画面ごとのクラス（.work-count など）の側に置く。
+ * .status-pill を並べるのは、まだ Tag にしていないサイクルの画面と「関係」の節の札のため（後で Tag に置き換えて外す）。 */
+.tag,
+.status-pill {
+  display: inline-block;
+  padding: 0 var(--space-1-5);
   border: 1px solid var(--board-border);
   border-radius: var(--radius-pill);
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   font-weight: normal;
+  line-height: 1.5;
 }
-.action-pill {
-  background: var(--board-needs-human-bg);
-  border-color: var(--board-needs-human-border);
+.tag[data-tone="human"] {
+  background: var(--st-human-bg);
+  border-color: var(--st-human);
+}
+.tag[data-tone="ai"] {
+  background: var(--st-ai-bg);
+  border-color: var(--st-ai);
+}
+.tag[data-tone="live"] {
+  background: var(--activity-live-bg);
+  color: var(--activity-live-fg);
+  border-color: var(--activity-live-dot);
+}
+.tag[data-tone="error"] {
+  color: var(--board-error-fg);
+  border-color: var(--board-error-fg);
 }
 .dep-unmet {
   color: var(--board-error-fg);
@@ -840,13 +858,6 @@ a.task-box:hover {
 .notice-item {
   overflow-wrap: anywhere;
   list-style: none;
-}
-.notice-badge {
-  display: inline-block;
-  padding: 0 0.4em;
-  border: 1px solid currentColor;
-  border-radius: 0.6em;
-  font-size: 0.8em;
 }
 .now-ingest-actions {
   display: flex;
@@ -1090,11 +1101,7 @@ textarea {
 .activity-badge {
   display: inline-flex;
   align-items: center;
-  gap: 0.3rem;
-  padding: 0.05rem 0.45rem;
-  border: 1px solid var(--phase-border);
-  border-radius: var(--radius-pill);
-  font-size: 0.85em;
+  gap: var(--space-1);
 }
 .activity-dot {
   width: 0.55rem;
@@ -1102,12 +1109,6 @@ textarea {
   border-radius: var(--radius-round);
   border: 1px solid currentcolor;
   box-sizing: border-box;
-}
-.activity-badge[data-activity="ai_working"],
-.activity-badge[data-activity="machine_processing"] {
-  background: var(--activity-live-bg);
-  color: var(--activity-live-fg);
-  border-color: var(--activity-live-dot);
 }
 .activity-badge[data-activity="ai_working"] .activity-dot,
 .activity-badge[data-activity="machine_processing"] .activity-dot {

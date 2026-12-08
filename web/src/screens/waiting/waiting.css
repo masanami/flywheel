@@ -24,11 +24,6 @@
 }
 .waiting-screen .waiting-kind {
   flex: 0 0 auto;
-  font-size: var(--text-sm);
-  border-radius: var(--radius-sm);
-  padding: 2px 6px;
-  background: var(--board-chip-bg);
-  border: 1px solid var(--board-border);
   font-weight: 600;
 }
 .waiting-screen .waiting-content {
@@ -54,18 +49,6 @@
   margin-top: 24px;
 }
 
-.waiting-screen [data-category="completion"] .waiting-kind {
-  background: var(--activity-live-bg);
-  color: var(--activity-live-fg);
-}
-.waiting-screen [data-category="question"] .waiting-kind {
-  background: var(--board-needs-human-bg);
-  border-color: var(--board-needs-human-border);
-}
-.waiting-screen [data-category="plan"] .waiting-kind {
-  background: var(--phase-running-bg);
-  border-color: var(--phase-running-border);
-}
 .waiting-screen .waiting-questions a {
   white-space: pre-wrap;
 }

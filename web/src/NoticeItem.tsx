@@ -1,4 +1,5 @@
 import { NOTICE_BADGE, type NoticeLine } from "./notices.ts";
+import { Tag } from "./parts/Tag.tsx";
 import { shortTime } from "./when.ts";
 
 // 知らせの 1 行。「最近起きたこと」の枠と対話の欄で同じ形を使う（札は欄でだけ付ける）。
@@ -12,9 +13,9 @@ export function NoticeItem({
   return (
     <li className="notice-item" data-testid="notice-item">
       {badge ? (
-        <span className="notice-badge" data-testid="notice-badge">
+        <Tag className="notice-badge" data-testid="notice-badge">
           {NOTICE_BADGE}
-        </span>
+        </Tag>
       ) : null}{" "}
       <span className="now-hint">{shortTime(line.at)}</span>{" "}
       {line.href ? (

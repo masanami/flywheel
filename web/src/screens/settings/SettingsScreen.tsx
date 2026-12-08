@@ -3,6 +3,7 @@ import type { SettingsAmount } from "../../api/types.gen.ts";
 import type { LiveState } from "../../live/useLive.ts";
 import { ErrorText } from "../../parts/ErrorText.tsx";
 import { Loading } from "../../parts/Loading.tsx";
+import { Tag } from "../../parts/Tag.tsx";
 import { useScreenData } from "../../shell/useScreenData.ts";
 import { usd } from "../../usd.ts";
 import { AutoCycleEditor, BudgetEditor } from "./SettingsEditor.tsx";
@@ -32,9 +33,9 @@ import {
 
 function Default({ on }: { on: boolean }) {
   return on ? (
-    <span className="settings-default" data-testid="settings-default">
+    <Tag className="settings-default" data-testid="settings-default">
       {DEFAULT_MARK}
-    </span>
+    </Tag>
   ) : null;
 }
 
