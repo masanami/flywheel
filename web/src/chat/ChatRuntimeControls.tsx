@@ -6,6 +6,7 @@ import type {
   ChatSettings,
   ChatUsage,
 } from "../api/types.gen.ts";
+import { CONTEXT_REMAINING_TITLE } from "../labels.ts";
 import { shortTime } from "../when.ts";
 
 export function useChatRuntime(
@@ -101,9 +102,9 @@ export function ChatRuntimeControls({
   const old = measured !== null && (now - measured > 5 * 60_000 || failed);
   return (
     <section className="chat-runtime" aria-label="モデルと使用量">
-      <div className="chat-runtime-settings">
+      <div className="chat-runtime-settings chat-runtime-line">
+        {/* 1 行に収めるため、モデルは選択の中の名前で示す（読み上げは aria-label。#1759）。 */}
         <label>
-          モデル
           <select
             aria-label="対話モデル"
             disabled={disabled || models.length === 0}
@@ -154,11 +155,14 @@ export function ChatRuntimeControls({
             ))}
           </select>
         </label>
-        <small title={usage?.measured_at}>
-          会話のコンテキスト残量: {context}
+        <small
+          title={`${CONTEXT_REMAINING_TITLE}${usage?.measured_at ? `（${usage.measured_at}）` : ""}`}
+        >
+          残量 {context}
         </small>
         <button
           type="button"
+          className="chat-runtime-usage-toggle"
           aria-expanded={usageOpen}
           aria-controls={usageOpen ? usageId : undefined}
           onClick={() => setUsageOpen((o) => !o)}

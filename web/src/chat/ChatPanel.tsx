@@ -13,6 +13,7 @@ import type {
   ChatPostRequest,
   ChatSettings,
 } from "../api/types.gen.ts";
+import { SEND_HINT } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
 import { type NoticeLine, noticeLine } from "../notices.ts";
@@ -518,6 +519,7 @@ export function ChatPanel({
         <button
           ref={menuButton}
           type="button"
+          className="chat-menu"
           aria-label="メニュー"
           aria-expanded={menuOpen}
           aria-controls={menuOpen ? menuId : undefined}
@@ -746,7 +748,7 @@ export function ChatPanel({
         />
         <div className="chat-actions">
           <small id="chat-send-hint">
-            {isMacLike() ? "⌘+Enter で送信" : "Ctrl+Enter で送信"}
+            {SEND_HINT}
             {engaged ? ` ${CHAT_ADDITION_HINT}` : ""}
           </small>
           {engaged ? (

@@ -1,7 +1,9 @@
 import type { Workspace } from "../api/types.gen.ts";
+import { WAITING_COUNT_TITLE } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { When } from "../parts/When.tsx";
 import { type AgentScreen, type Route, hrefOf } from "./route.ts";
+import { fleetWaitingCount } from "./waiting.ts";
 
 export const TOP_ITEMS: { screen: AgentScreen; label: string }[] = [
   { screen: "waiting", label: "あなた待ち" },
@@ -34,6 +36,9 @@ export function TopBar({
 }) {
   const readable = agent !== undefined && agent.state === "ok";
   const sel = current ? selectedScreen(current) : null;
+  // 「あなた待ち」の件数は左の列と同じ出どころ。0 件・読めないときは出さない（#1759）。
+  const waitingCount =
+    readable && agent ? fleetWaitingCount(live, agent.name) : null;
   return (
     <header className="top-bar">
       {readable && agent ? (
@@ -50,6 +55,19 @@ export function TopBar({
                   aria-current={sel === it.screen ? "page" : undefined}
                 >
                   {it.label}
+                  {it.screen === "waiting" &&
+                  waitingCount !== null &&
+                  waitingCount > 0 ? (
+                    // 件数は左の列の札でも読み上げるので、ここは目で見る印にとどめ、リンクの名前を変えない。
+                    <span
+                      className="top-count"
+                      aria-hidden="true"
+                      title={WAITING_COUNT_TITLE}
+                      data-testid="top-waiting-count"
+                    >
+                      {waitingCount}
+                    </span>
+                  ) : null}
                 </a>
               </li>
             ))}

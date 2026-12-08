@@ -531,6 +531,13 @@ export const STEP_STATE_LABELS: Record<string, string> = {
   cancelled: "取り消し",
 };
 
+// 対話の欄の送信の案内。OS によらず同じ文を出す（キーの判定は OS ごと。#1759）。
+export const SEND_HINT = "⌘+Enter で送信・Windows と Linux は Ctrl+Enter";
+// 対話の欄の 1 行に出す「残量 N%」の説明（#1759）。
+export const CONTEXT_REMAINING_TITLE = "会話のコンテキスト残量";
+// 上の帯の「あなた待ち」の件数の丸に添える説明（#1759）。
+export const WAITING_COUNT_TITLE = "あなたの判断を待っているもの";
+
 // 開閉・閉じるのボタンと、値が決まっていないときの語（複数の画面が使う）。
 export const OPEN_LABEL = "開く";
 export const CLOSE_LABEL = "閉じる";

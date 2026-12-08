@@ -24,6 +24,8 @@
 .agent-rail {
   flex: 0 0 64px;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
   background: var(--rail-bg);
   padding: 10px 0;
   overflow-y: auto;
@@ -45,7 +47,8 @@
 .agent-rail li {
   margin-bottom: 10px;
 }
-.agent-item {
+.agent-item,
+.agent-other {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -70,7 +73,8 @@
 .agent-all .agent-initial {
   border-radius: var(--radius-round);
 }
-.agent-item[aria-current="page"] .agent-initial {
+.agent-item[aria-current="page"] .agent-initial,
+.agent-other[aria-current="page"] .agent-initial {
   background: var(--rail-active-bg);
   color: var(--rail-active-fg);
   outline: 3px solid var(--rail-active-ring);
@@ -126,17 +130,94 @@
   background: var(--board-card-bg);
   font-size: var(--text-base);
 }
-.agent-other {
-  display: block;
-  margin-top: 6px;
-  padding: 6px 0;
-  color: var(--rail-muted-fg);
-  font-size: var(--text-xs);
-  text-align: center;
-  text-decoration: none;
+/* 「その他」は列の最下部に、区切りの線の下に置く（試作 v8。#1759）。 */
+.agent-rail > ul {
+  flex: 1 0 auto;
 }
-.agent-other[aria-current="page"] {
-  color: var(--rail-item-fg);
+.rail-more {
+  margin-top: auto;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--rail-divider);
+}
+/* エージェントの名前（.agent-name）とは別の札にする（名前の並びに混ぜない）。 */
+.agent-other-name {
+  font-size: var(--text-2xs);
+  line-height: 1.25;
+  text-align: center;
+}
+/* 上の帯の「あなた待ち」の件数の丸（人の番の橙）。 */
+.top-count {
+  display: inline-block;
+  min-width: 16px;
+  margin-left: var(--space-1);
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--st-human);
+  color: var(--board-card-bg);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  vertical-align: 1px;
+}
+/* 対話の欄の ☰ は枠なし。押せることはホバーの淡い橙で示す。 */
+.chat-header .chat-menu {
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  padding: 0 var(--space-2);
+  color: var(--board-muted-fg);
+  font-size: var(--text-xl);
+  line-height: 24px;
+  cursor: pointer;
+}
+.chat-header .chat-menu:hover,
+.chat-header .chat-menu[aria-expanded="true"] {
+  background: var(--st-human-bg);
+  color: var(--board-fg);
+}
+/* モデル・effort・残量・使用量を 1 行に並べる。狭いときは選択の幅を縮める。 */
+.chat-runtime {
+  grid-template-columns: minmax(0, 1fr);
+}
+.chat-runtime-line {
+  min-width: 0;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: var(--space-1-5);
+  color: var(--board-muted-fg);
+}
+.chat-runtime-line label {
+  flex: 0 0 auto;
+  min-width: 0;
+  white-space: nowrap;
+}
+.chat-runtime-line label:first-child {
+  flex: 1 1 auto;
+}
+.chat-runtime-line label:first-child select {
+  width: 100%;
+}
+.chat-runtime-line select {
+  min-width: 0;
+  max-width: 100%;
+  font-size: var(--text-sm);
+}
+.chat-runtime-line small {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.chat-runtime-line .chat-runtime-usage-toggle {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--board-border);
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--board-muted-fg);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  cursor: pointer;
 }
 .top-bar-items {
   display: flex;
@@ -183,6 +264,13 @@
   }
   .shell-column {
     flex: 1 1 calc(100% - 64px);
+  }
+  /* 狭い画面では左の列が本文と一緒に縦へ伸びるので、「その他」は最下部へ送らずエージェントの後に置く（#1759）。 */
+  .agent-rail > ul {
+    flex: 0 0 auto;
+  }
+  .rail-more {
+    margin-top: var(--space-2);
   }
   .shell-body {
     padding: 12px;
