@@ -40,7 +40,7 @@ export function CycleWorkPart({
         cycleState={cycleState}
       />
       {cycleState === "stale" && cycleGuide ? (
-        <p className="now-hint">
+        <p className="hint">
           サイクルが止まっているかもしれないので、この画面からは始められません。ターミナルで次のコマンドを実行すると、止まったサイクルを片付けてから始めます:{" "}
           <code className="now-command">{cycleGuide.command}</code>
         </p>

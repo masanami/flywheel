@@ -35,6 +35,10 @@ test("#1558: 完了確認の行は、開くまで本文を出さず、開くと�
   await expect(body.getByTestId("completion-targets")).toContainText(
     "承認すると PR #412 を main マージする",
   );
+  // #1730: 行は画面の見出し（h2）の直下に並ぶので、開いた中身の見出しは h3
+  for (const name of ["期待する結果", "完了の検証", "推奨", "承認の対象"]) {
+    await expect(body.getByRole("heading", { level: 3, name })).toBeVisible();
+  }
   await expect(
     body.getByTestId("approval-conditions-after-release"),
   ).toContainText("本番の料金表の画面で、請求書と同じ金額が出る");

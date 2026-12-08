@@ -72,8 +72,8 @@ export function GoalsScreen({
       data-testid="goals-screen"
     >
       <h2 id="screen-title">{GOALS_TITLE}</h2>
-      <p className="goals-lead">{GOALS_LEAD}</p>
-      <p className="goals-guide" data-testid="goals-guide">
+      <p className="screen-lead">{GOALS_LEAD}</p>
+      <p className="screen-guide" data-testid="goals-guide">
         {GOALS_CHANGE_GUIDE}
         <small>{GOALS_CHANGE_EXAMPLE}</small>
       </p>
@@ -118,7 +118,7 @@ export function GoalsScreen({
                 ) : (
                   <>
                     <span className="goals-statement">{g.statement}</span>
-                    <span className="goals-due">
+                    <span className="hint goals-due">
                       {g.due_date === null
                         ? GOALS_NO_DUE
                         : `期限: ${g.due_date}`}
@@ -138,14 +138,14 @@ export function GoalsScreen({
             ))}
           </ul>
         ) : null}
-        <p className="goals-hint" data-testid="goals-list-guide">
+        <p className="hint" data-testid="goals-list-guide">
           {GOALS_LIST_GUIDE}
           <small>{GOALS_LIST_EXAMPLE}</small>
         </p>
-        <p className="goals-hint" data-testid="goals-write-note">
+        <p className="hint" data-testid="goals-write-note">
           {GOALS_WRITE_NOTE}
         </p>
-        <p className="goals-hint" data-testid="goals-effect">
+        <p className="hint" data-testid="goals-effect">
           {GOALS_EFFECT_NOTE}
         </p>
       </section>
@@ -157,7 +157,7 @@ export function GoalsScreen({
         ) : null}
         {result.state === "ready" && result.data.state === "ok" ? (
           <div data-testid="goals-priorities">
-            <p className="goals-hint">
+            <p className="hint">
               {PRIORITIES_SOURCE}
               <span data-testid="goals-source">{result.data.heading}</span>
             </p>
@@ -177,7 +177,7 @@ export function GoalsScreen({
                 );
               }}
             />
-            <p className="goals-hint">{PRIORITIES_NOTE}</p>
+            <p className="hint">{PRIORITIES_NOTE}</p>
           </div>
         ) : null}
         {result.state === "ready" && result.data.state === "no_section" ? (

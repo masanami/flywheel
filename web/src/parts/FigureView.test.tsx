@@ -51,6 +51,9 @@ it("描画に失敗したら図のテキストをプレーンテキストで出�
   const { container } = render(<FigureView figure={text} />);
   await waitFor(() => expect(screen.getByTestId("figure-text")).toBeVisible());
   expect(screen.getByTestId("figure-text").textContent).toBe(text);
+  expect(screen.getByTestId("figure-text")).toHaveClass(
+    "card-detail-multiline",
+  );
   expect(container.querySelector("img")).toBeNull();
 });
 

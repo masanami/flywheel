@@ -130,7 +130,7 @@ function EditBlock<T>({
   return (
     <form data-testid={`settings-block-${name}`} onSubmit={save} noValidate>
       {fields(edit.draft, (draft) => setEdit({ ...edit, draft }))}
-      <p className="settings-hint">{EDIT_EFFECT_NOTE}</p>
+      <p className="hint">{EDIT_EFFECT_NOTE}</p>
       {error ? <ErrorText error={error.text} testId="settings-error" /> : null}
       {error?.conflict ? (
         <button

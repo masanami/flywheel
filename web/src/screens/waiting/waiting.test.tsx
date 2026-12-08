@@ -1027,6 +1027,30 @@ const briefSummary = (version: number) => {
   };
 };
 
+// flywheel#1730: あなた待ちの行は画面の見出し（h2）の直下に並ぶので、開いた中身の見出しは h3 にする（課題の詳細では h4 のまま）。
+it("#1730: 開いた計画の承認の見出しは h2 の直下の h3 になる", async () => {
+  window.location.hash = "#/a/alpha/waiting";
+  installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () =>
+      new Response(JSON.stringify(fleet([{ ...plan, source: "chat" }]))),
+    [APPROVAL]: briefSummary(5),
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("計画の課題");
+  const panel = await within(row).findByTestId("plan-panel");
+  for (const name of ["何を・どこまで", "なぜいま", "決めてほしいこと"]) {
+    expect(within(panel).getByRole("heading", { level: 3, name })).toBeTruthy();
+  }
+  expect(
+    within(panel).queryByRole("heading", {
+      level: 4,
+      name: "決めてほしいこと",
+    }),
+  ).toBeNull();
+});
+
 it.each([
   ["chat", "承認"],
   ["issue", "採用"],

@@ -305,14 +305,14 @@ it("区切りの案の各区切りに複数行の要旨と範囲が対応し、�
         normalizer: (text) => text,
       });
       expect(field.textContent).toBe(value);
-      expect(getComputedStyle(field).whiteSpace).toBe("pre-wrap");
+      expect(field).toHaveClass("card-detail-multiline");
     }
   }
   const field = within(proposal(root)).getByText(`分ける理由: ${reason}`, {
     normalizer: (text) => text,
   });
   expect(field.textContent).toBe(`分ける理由: ${reason}`);
-  expect(getComputedStyle(field).whiteSpace).toBe("pre-wrap");
+  expect(field).toHaveClass("card-detail-multiline");
 });
 
 it("区切りの案に単一行の要旨と範囲が表示され、理由が null なら表示しない", async () => {

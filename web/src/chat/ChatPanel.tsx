@@ -147,7 +147,7 @@ function MessageView({
           <p className="chat-owner-body">{m.body}</p>
           {delivery !== undefined ? (
             <p
-              className="chat-delivery"
+              className="hint chat-delivery"
               data-delivery={m.delivery}
               data-testid="chat-delivery"
             >
@@ -657,7 +657,7 @@ export function ChatPanel({
             {chat.additions.map((a) => (
               <li key={a.id} data-state={a.state}>
                 <p className="chat-owner-body">{a.body}</p>
-                <p className="chat-delivery">
+                <p className="hint chat-delivery">
                   {CHAT_ADDITION_STATE_TEXTS[a.state] ?? a.state}
                 </p>
                 {a.state === "queued" ? (

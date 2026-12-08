@@ -58,7 +58,7 @@ export function PlanView({
             ))}
           </div>
         ) : null}
-        <p className="detail-plan-meta">
+        <p className="hint detail-plan-meta">
           v{plan.version}（
           <When at={plan.created_at} />）
         </p>

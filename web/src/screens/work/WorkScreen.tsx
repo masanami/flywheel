@@ -12,14 +12,13 @@ import {
   stepText,
 } from "../../labels.ts";
 import type { LiveState } from "../../live/useLive.ts";
+import { ErrorText } from "../../parts/ErrorText.tsx";
+import { Loading } from "../../parts/Loading.tsx";
+import { Tag, type TagTone } from "../../parts/Tag.tsx";
 import { When } from "../../parts/When.tsx";
 import { hrefOf } from "../../shell/route.ts";
 import { useScreenData } from "../../shell/useScreenData.ts";
 import { WORK_HELP, WORK_UNKNOWN } from "./words.ts";
-import "./work.css";
-import { ErrorText } from "../../parts/ErrorText.tsx";
-import { Loading } from "../../parts/Loading.tsx";
-import { Tag, type TagTone } from "../../parts/Tag.tsx";
 
 type WorkCategory = ProgressCategoryKey;
 
@@ -134,7 +133,7 @@ function WorkRow({
           ) : null}
         </span>
         {reason || resumeAt ? (
-          <span className="work-reason">
+          <span className="hint work-reason">
             {reason}
             {resumeAt ? (
               <>
@@ -206,13 +205,13 @@ export function WorkScreen({
               ))}
             </ul>
             {key === "in_progress" ? (
-              <p className="work-hint">
+              <p className="hint">
                 AI が計画を作っているもの {work.planning}{" "}
                 件。できたら「あなた待ち」に出ます。
               </p>
             ) : null}
             {key === "awaiting_human" ? (
-              <p className="work-hint">
+              <p className="hint">
                 完了確認を待っているもの {work.completion}{" "}
                 件は、あなた待ちの画面にだけ出します。
               </p>
@@ -220,7 +219,7 @@ export function WorkScreen({
           </section>
         ))}
       {work ? (
-        <p className="work-hint">
+        <p className="hint">
           AI からは進めないもの {work.aiBlocked}{" "}
           件は、一覧の区分には出しません。
         </p>
