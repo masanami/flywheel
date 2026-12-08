@@ -111,8 +111,8 @@ test("#1553: 仕事の状態は5区分の1課題1行と件数、短文、対象�
   const recent = root.getByTestId("work-recent");
   await recent.locator("summary").click();
   await expect(recent.getByRole("link")).toHaveText([
-    "C-12 古い設定の削除",
-    "C-22 ログ出力の整理",
+    "古い設定の削除",
+    "ログ出力の整理",
   ]);
   await expect(
     root.locator("button, input, select, textarea, .work-row details"),
@@ -244,9 +244,7 @@ test("#1553: エージェントを切り替えると行と最近の完了も切�
   const recent = root.getByTestId("work-recent");
   await expect(recent.locator("summary")).toHaveText("最近の完了 1 件");
   await recent.locator("summary").click();
-  await expect(recent.getByRole("link")).toHaveText(
-    "C-8 書き出しの期間を指定する",
-  );
+  await expect(recent.getByRole("link")).toHaveText("書き出しの期間を指定する");
 
   // ブラウザ内の偽 API の tree だけを取得失敗にし、他は元の応答を維持する。
   await page.evaluate(async () => {

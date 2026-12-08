@@ -41,23 +41,27 @@ type TreeRelative struct {
 // budget_usd は予算の見込み（決められないとき・計画が無いとき null）。計画の承認待ちのときは承認を待つ最新の版の（`show --plan --json` の
 // plan.budget_usd と同じ値）、ほかはツリーに出す版（tasks と同じ版）の見込み。
 type TreeChallenge struct {
-	Activity         *TaskActivity    `json:"activity"`
-	BudgetUSD        *float64         `json:"budget_usd"`
-	Children         []TreeRelative   `json:"children"`
-	CostUSD          float64          `json:"cost_usd"`
-	Dependencies     []TreeDependency `json:"dependencies"`
-	ID               string           `json:"id"`
-	NextHumanActions []string         `json:"next_human_actions"`
-	Parent           *TreeRelative    `json:"parent"`
-	Progress         *string          `json:"progress"`
-	Status           string           `json:"status"`
-	StatusLabel      string           `json:"status_label"`
-	Tasks            []TreeTask       `json:"tasks"`
-	TasksDone        int              `json:"tasks_done"`
-	TasksTotal       int              `json:"tasks_total"`
-	Title            string           `json:"title"`
-	UpdatedAt        string           `json:"updated_at"`
-	UsesIntegration  *bool            `json:"uses_integration"`
+	Activity     *TaskActivity    `json:"activity"`
+	BudgetUSD    *float64         `json:"budget_usd"`
+	Children     []TreeRelative   `json:"children"`
+	CostUSD      float64          `json:"cost_usd"`
+	Dependencies []TreeDependency `json:"dependencies"`
+	// DoneAt は完了の課題が完了になった時刻（作業ログの記録が無い課題・完了でない課題は null）。
+	DoneAt *string `json:"done_at"`
+	ID     string  `json:"id"`
+	// IssueNumber は取り込み元の Issue の番号（結び付きの無い課題は null）。
+	IssueNumber      *int          `json:"issue_number"`
+	NextHumanActions []string      `json:"next_human_actions"`
+	Parent           *TreeRelative `json:"parent"`
+	Progress         *string       `json:"progress"`
+	Status           string        `json:"status"`
+	StatusLabel      string        `json:"status_label"`
+	Tasks            []TreeTask    `json:"tasks"`
+	TasksDone        int           `json:"tasks_done"`
+	TasksTotal       int           `json:"tasks_total"`
+	Title            string        `json:"title"`
+	UpdatedAt        string        `json:"updated_at"`
+	UsesIntegration  *bool         `json:"uses_integration"`
 }
 
 // TreeResponse は `GET …/tree` の本文。
@@ -112,7 +116,7 @@ func FromTreeChallenge(c core.TreeChallenge) TreeChallenge {
 		kids = append(kids, rel(k))
 	}
 	return TreeChallenge{
-		Activity: FromTaskActivity(c.Activity), BudgetUSD: c.BudgetUSD, Children: kids, CostUSD: c.CostUSD, Dependencies: deps, ID: c.ID,
+		Activity: FromTaskActivity(c.Activity), BudgetUSD: c.BudgetUSD, Children: kids, CostUSD: c.CostUSD, Dependencies: deps, DoneAt: ts(c.DoneAt), ID: c.ID, IssueNumber: c.IssueNumber,
 		NextHumanActions: acts, Parent: parent, Progress: progress, Status: string(c.Status), StatusLabel: statusLabel(c.Status), Tasks: tasks,
 		TasksDone: c.TasksDone, TasksTotal: c.TasksTotal, Title: c.Title, UpdatedAt: FormatTimestamp(c.UpdatedAt), UsesIntegration: c.UsesIntegration,
 	}

@@ -6,6 +6,7 @@ import {
   PROGRESS_CATEGORY_LABELS,
   PROGRESS_REASON_LABELS,
   type ProgressCategoryKey,
+  TASK_SPENT_LABEL,
   label,
   otherRunningTasksText,
   progressCategoryOf,
@@ -18,6 +19,7 @@ import { Tag, type TagTone } from "../../parts/Tag.tsx";
 import { When } from "../../parts/When.tsx";
 import { hrefOf } from "../../shell/route.ts";
 import { useScreenData } from "../../shell/useScreenData.ts";
+import { formatUsd } from "../../usd.ts";
 import { WORK_HELP, WORK_UNKNOWN } from "./words.ts";
 
 type WorkCategory = ProgressCategoryKey;
@@ -115,7 +117,10 @@ function WorkRow({
         data-work-id={c.id}
         href={detailHref(agentName, c.id)}
       >
-        <span className="work-id">{c.id}</span>
+        {/* 番号は取り込み元の Issue の番号（試作 v8 の #1491）。結び付きの無い課題は課題の番号。 */}
+        <span className="work-id">
+          {c.issue_number != null ? `#${c.issue_number}` : c.id}
+        </span>
         <span className="work-title" title={c.title}>
           {c.title}
         </span>
@@ -237,9 +242,16 @@ export function WorkScreen({
           <ul className="work-rows">
             {result.data.recent_done.map((c) => (
               <li key={c.id}>
-                <a href={detailHref(agentName, c.id)}>
-                  {c.id} {c.title}
-                </a>
+                <a href={detailHref(agentName, c.id)}>{c.title}</a>
+                {/* 完了した日時と使った額（試作 v8 の「12/04・使った額 15.3 USD」）。完了の時刻が記録に無い課題は日時を出さない。 */}
+                <small className="work-recent-meta" data-testid="recent-meta">
+                  {c.done_at ? (
+                    <>
+                      <When at={c.done_at} />・
+                    </>
+                  ) : null}
+                  {TASK_SPENT_LABEL} {formatUsd(c.cost_usd)}
+                </small>
               </li>
             ))}
           </ul>

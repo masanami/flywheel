@@ -12,6 +12,7 @@ import type { LiveState } from "../../live/useLive.ts";
 import { ErrorText } from "../../parts/ErrorText.tsx";
 import { AnswerHolds } from "../../parts/HoldAnswer.tsx";
 import { IssueLifecycleView } from "../../parts/IssueLifecycleView.tsx";
+import { ImpactTag, IssueNumberTag } from "../../parts/ListMarks.tsx";
 import { Loading } from "../../parts/Loading.tsx";
 import { PlanApprovalPanel } from "../../parts/PlanApprovalPanel.tsx";
 import { Tag, type TagTone } from "../../parts/Tag.tsx";
@@ -139,6 +140,8 @@ function WaitingItem({
             {moreQuestionsText(row.questions.length - 1)}
           </span>
         ) : null}
+        <IssueNumberTag number={row.issueNumber} />
+        <ImpactTag impact={row.impact} />
         {row.stalled ? (
           <span className="waiting-stalled" data-testid="stalled-mark">
             {STALLED_LABEL}

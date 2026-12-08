@@ -699,6 +699,30 @@ body {
   background: var(--st-confirm-bg);
   border-color: var(--st-confirm);
 }
+/* 一覧の行に添える札（parts/ListMarks.tsx。試作 v8 の .tag-issue・.v3-impact）。角 4px・11px の小さな枠の札。
+ * Issue の番号は灰、影響のうち main マージは人の番の橙の太字、費用の上限は無色。 */
+.issue-tag,
+.impact-tag {
+  display: inline-block;
+  padding: 0 var(--space-1-5);
+  border: 1px solid var(--board-border);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.issue-tag {
+  color: var(--board-muted-fg);
+}
+.impact-tag {
+  color: var(--board-fg);
+}
+.impact-tag[data-impact="main_merge"] {
+  border-color: var(--st-human);
+  color: var(--st-human);
+  font-weight: 700;
+}
 /* 塗りの形（parts/Tag.tsx の fill。試作 v8 の種類の札）。色の地に白の太字・角 4px。
  * 塗りの色は種類の札が使う 4 つだけ。枠は地と同じ色にして、枠の形の札と高さをそろえる。 */
 .tag[data-fill] {

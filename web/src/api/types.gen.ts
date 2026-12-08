@@ -125,6 +125,8 @@ export interface Challenge {
   done_criteria: string;
   headline: string | null;
   id: string;
+  impact?: ChallengeImpact | null;
+  issue_number?: number | null;
   priority: string | null;
   proposal?: boolean;
   reporter: string;
@@ -137,6 +139,11 @@ export interface Challenge {
   urgency: string | null;
   version: number;
   wait_started_at?: string | null;
+}
+
+export interface ChallengeImpact {
+  budget_limit_usd?: number | null;
+  main_merge?: boolean;
 }
 
 export interface Discrepancy {
@@ -809,6 +816,7 @@ export interface ChallengeCard {
   goals: Goal[];
   headline: string | null;
   id: string;
+  issue_number: number | null;
   priority: string | null;
   reporter: string;
   status: string;
@@ -883,7 +891,9 @@ export interface TreeChallenge {
   children: TreeRelative[];
   cost_usd: number;
   dependencies: TreeDependency[];
+  done_at: string | null;
   id: string;
+  issue_number: number | null;
   next_human_actions: string[];
   parent: TreeRelative | null;
   progress: string | null;

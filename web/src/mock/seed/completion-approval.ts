@@ -26,6 +26,8 @@ import type { MockChallenge } from "./helpers.ts";
 export function alphaCompletionApproval(): MockChallenge[] {
   return [
     mk("C-7", "料金表の計算を直す", "awaiting_completion_approval", {
+      issue_number: 1472,
+      impact: { main_merge: true },
       priority: "P0",
       version: 4,
       description: "端数の丸めが請求書とずれる。",

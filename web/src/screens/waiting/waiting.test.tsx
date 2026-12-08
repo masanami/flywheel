@@ -1168,3 +1168,48 @@ it.each([
     );
   },
 );
+
+it("#1777: 閉じた行に取り込み元の Issue の番号と承認したときの影響の札が出る。値の無い行には出さない", async () => {
+  const nh = fleet([
+    {
+      id: "C-4",
+      title: "完了確認の課題",
+      status: "awaiting_completion_approval",
+      issue_number: 1472,
+      impact: { main_merge: true },
+    },
+    {
+      ...plan,
+      id: "C-2",
+      issue_number: 1491,
+      impact: { budget_limit_usd: 180 },
+    },
+    { ...plan, id: "C-5", title: "値の無い計画" },
+  ]);
+  window.location.hash = "#/a/alpha/waiting";
+  installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const heads = within(screen.getByTestId("waiting-rows"))
+    .getAllByRole("listitem")
+    .map(headOf);
+  const byTitle = (t: string) =>
+    heads.find((h) => h.textContent?.includes(t)) as HTMLElement;
+  const done = byTitle("完了確認の課題");
+  expect(within(done).getByTestId("issue-number")).toHaveTextContent("#1472");
+  const merge = within(done).getByTestId("impact");
+  expect(merge).toHaveTextContent("main マージ");
+  expect(merge).toHaveAttribute("data-impact", "main_merge");
+  expect(merge).toHaveAttribute("title", "承認すると main へマージする");
+  const p = byTitle("計画の課題");
+  expect(within(p).getByTestId("issue-number")).toHaveTextContent("#1491");
+  expect(within(p).getByTestId("impact")).toHaveTextContent(
+    "費用 180 USD まで",
+  );
+  const none = byTitle("値の無い計画");
+  expect(within(none).queryByTestId("issue-number")).toBeNull();
+  expect(within(none).queryByTestId("impact")).toBeNull();
+});

@@ -24,7 +24,9 @@ const base = (
   children: [],
   cost_usd: 0,
   dependencies: [],
+  done_at: null,
   id,
+  issue_number: null,
   next_human_actions: [],
   parent: null,
   progress: null,
@@ -194,6 +196,7 @@ export function alphaTree(): TreeResponse {
   ];
   const recent_done: TreeChallenge[] = [
     base("C-12", "古い設定の削除", "done", "完了", {
+      done_at: "2026-12-04T03:00:00.000Z",
       budget_usd: 8,
       cost_usd: 6.3,
       tasks_done: 2,

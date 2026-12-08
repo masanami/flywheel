@@ -1,4 +1,6 @@
 import type {
+  Challenge,
+  ChallengeImpact,
   Question,
   StatusNeedsHuman,
   Workspace,
@@ -30,6 +32,9 @@ export interface WaitingRow {
   // 待ち始めた時刻（core が返した値。出せない種類は null）と、停滞中か（core の判定。ここでは境を持たない）。
   waitStartedAt: string | null;
   stalled: boolean;
+  // 取り込み元の Issue の番号と、承認したときの影響（core が導いた値。導けない課題は持たない）。
+  issueNumber?: number;
+  impact?: ChallengeImpact;
 }
 
 interface WaitingQuestion {
@@ -65,6 +70,12 @@ const waitOf = (x: {
   stalled: x.stalled === true,
 });
 
+// 課題の行の札の値（core が返した値だけ。無い値は持たせない）。
+const marksOf = (c: Challenge): Pick<WaitingRow, "issueNumber" | "impact"> => ({
+  ...(c.issue_number != null ? { issueNumber: c.issue_number } : {}),
+  ...(c.impact ? { impact: c.impact } : {}),
+});
+
 const challengeHref = (name: string, id: string) =>
   hrefOf({ kind: "challenge", name, id, view: "tree" });
 
@@ -88,6 +99,7 @@ export function buildWaitingRows(
       proposal: c.proposal,
       href: challengeHref(name, c.id),
       ...waitOf(c),
+      ...marksOf(c),
     })),
     completion_approval: entries.completion_approval.map((c) => ({
       kind: "completion_approval",
@@ -96,6 +108,7 @@ export function buildWaitingRows(
       challengeId: c.id,
       href: challengeHref(name, c.id),
       ...waitOf(c),
+      ...marksOf(c),
     })),
     operation: entries.operation.map((o) => ({
       kind: "operation",
@@ -119,6 +132,7 @@ export function buildWaitingRows(
             href: challengeHref(name, c.id),
             challengeId: c.id,
             ...waitOf(c),
+            ...marksOf(c),
           },
         ];
       }
@@ -135,6 +149,7 @@ export function buildWaitingRows(
           challengeTitle: c.title,
           hint: [c.title, ...qs.slice(1).map((q) => q.title)].join(" / "),
           ...waitOf(c),
+          ...marksOf(c),
         },
       ];
     }),
