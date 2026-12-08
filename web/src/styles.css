@@ -33,6 +33,44 @@
   --phase-done-bg: #ededea;
   --phase-cancelled-bg: #f7dede;
   --phase-border: #9a9aa2;
+
+  /* 状態の色: 人の番（承認・回答を待つ）は橙、AI が動いている所は紫（試作 docs/features/screen-cleanup/prototype/structure.css）。
+   * 文字・枠の色（--st-human・--st-ai）と、淡い背景（-bg）の組。 */
+  --st-human: #b4530b;
+  --st-human-bg: #fff4e5;
+  --st-ai: #4a3f75;
+  --st-ai-bg: #f1eefb;
+
+  /* 余白の刻み（4px を 1 とする。半分の刻みは 0-5・1-5 のように書く）。 */
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-2-5: 10px;
+  --space-3: 12px;
+  --space-3-5: 14px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+
+  /* 文字の大きさの刻み（本文は --text-base）。 */
+  --text-2xs: 10px;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-base: 14px;
+  --text-lg: 15px;
+  --text-xl: 16px;
+  --text-2xl: 20px;
+
+  /* 角の丸めの刻み。 */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+  --radius-2xl: 12px;
+  --radius-pill: 999px;
+  --radius-round: 50%;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -66,6 +104,11 @@
     --phase-done-bg: #2a2b30;
     --phase-cancelled-bg: #4a2323;
     --phase-border: #6b6b72;
+
+    --st-human: #f5a25d;
+    --st-human-bg: #3a2a18;
+    --st-ai: #c9bdf5;
+    --st-ai-bg: #2b2440;
   }
 }
 
@@ -75,7 +118,7 @@
 
 body {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 1.6;
   color-scheme: light dark;
   background: var(--board-bg);
@@ -94,9 +137,6 @@ body {
 
 .approval-control button {
   font: inherit;
-  font-size: 0.72rem;
-  padding: 0.15rem 0.5rem;
-  border-radius: 4px;
   border: 1px solid var(--board-needs-human-border);
   background: transparent;
   color: inherit;
@@ -114,20 +154,18 @@ body {
   background: var(--board-needs-human-border);
   /* 背景は両テーマとも暖色系（light #e8b93f / dark #caa03a）。color: inherit の
      ままだとダークテーマで前景が #e7e7ea になりコントラスト比が約 2.1:1 に落ち、
-     0.72rem の小さいラベルが読めなくなる（WCAG AA の 4.5:1 未満）。承認は
+     ラベルが読みにくくなる（WCAG AA の 4.5:1 未満）。承認は
      誤操作の影響が大きい操作なので、文字色を暗色に固定して両テーマで読めるようにする。 */
   color: #1c1c1f;
 }
 
 .approval-control-question {
-  font-size: 0.72rem;
   color: var(--board-muted-fg);
 }
 
 .approval-control-error {
   flex-basis: 100%;
   margin: 0;
-  font-size: 0.7rem;
   color: var(--board-error-fg);
 }
 
@@ -145,7 +183,6 @@ body {
 }
 
 /* 承認方法の案内。ターミナルのコマンドは長い。flex の子の最小幅（内容幅）で親を押し広げず、列の幅の中で横スクロールさせる（幅 360px）。 */
-/* ターミナルのコマンドは長い。flex の子の最小幅（内容幅）で親を押し広げず、列の幅の中で横スクロールさせる（幅 360px）。 */
 .approval-guide-item {
   flex: 1 1 100%;
   min-width: 0;
@@ -242,7 +279,7 @@ body {
   overflow-x: auto;
   background: var(--board-source-ledger-bg);
   border: 1px solid var(--board-border);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 .md pre code {
   background: none;
@@ -284,7 +321,7 @@ body {
   min-height: 0;
   border-left: 1px solid var(--board-border);
   background: var(--board-card-bg);
-  font-size: 13px;
+  font-size: var(--text-md);
   overflow-wrap: anywhere;
 }
 /* 左の列（64px）を除いて、本文の幅を最低 360px 残す。狭い画面では従来通り縦に並べる。 */
@@ -315,7 +352,7 @@ body {
 }
 .chat-header h2 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 1.5;
 }
 .chat-header button {
@@ -353,7 +390,7 @@ body {
 }
 .chat-message {
   padding: 8px 10px;
-  border-radius: 10px;
+  border-radius: var(--radius-xl);
   max-width: 95%;
   background: var(--phase-done-bg);
   align-self: flex-start;
@@ -374,7 +411,7 @@ body {
   justify-content: flex-end;
   gap: 4px;
   color: var(--board-muted-fg);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 .chat-copy {
   display: inline-flex;
@@ -382,7 +419,7 @@ body {
   color: var(--board-muted-fg);
   background: transparent;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 .chat-copy:hover,
 .chat-copy:focus-visible {
@@ -392,7 +429,7 @@ body {
 .chat-latest {
   align-self: center;
   margin: 4px 0;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .chat-state {
   color: var(--board-muted-fg);
@@ -401,7 +438,7 @@ body {
 /* 返事の途中に送った発言の読まれ方と、まだ読まれていない指示の一覧（#1475）。 */
 .chat-delivery {
   color: var(--board-muted-fg);
-  font-size: 12px;
+  font-size: var(--text-sm);
   margin: 2px 0 0;
 }
 .chat-additions {
@@ -418,7 +455,7 @@ body {
 }
 .chat-additions li {
   border: 1px dashed var(--board-card-border);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   padding: 4px 8px;
 }
 .chat-additions button {
@@ -427,7 +464,7 @@ body {
 .chat-viewing {
   margin: 0;
   padding: 6px 12px;
-  font-size: 12px;
+  font-size: var(--text-sm);
   color: var(--board-muted-fg);
   background: var(--board-bg);
   border-bottom: 1px solid var(--board-border);
@@ -436,7 +473,7 @@ body {
   margin: 0.5rem 0;
   padding: 0.25rem 0.5rem;
   border: 1px solid var(--board-needs-human-border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   overflow-wrap: anywhere;
 }
 .chat-prompt fieldset {
@@ -505,7 +542,7 @@ body {
 .chat-actions small {
   margin-right: auto;
   color: var(--board-muted-fg);
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 /* 狭い画面では本文の下に対話を並べる（外枠の分は screens/shell/shell.css）。 */
 @media (max-width: 60rem) {
@@ -552,7 +589,7 @@ body {
 .action-pill {
   padding: 0.05rem 0.45rem;
   border: 1px solid var(--board-border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 0.8rem;
   font-weight: normal;
 }
@@ -568,7 +605,7 @@ body {
   overflow-x: auto;
   margin-top: 0.5rem;
   border: 1px solid var(--board-card-border);
-  border-radius: 10px;
+  border-radius: var(--radius-xl);
   background: var(--board-card-bg);
 }
 .tree-canvas {
@@ -605,6 +642,7 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--board-muted-fg);
 }
 a.task-box:hover {
   border-color: var(--board-link);
@@ -615,9 +653,6 @@ a.task-box:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.task-phase {
-  color: var(--board-muted-fg);
-}
 
 /* 課題・タスクの詳細の共通スタイル */
 .detail {
@@ -626,13 +661,10 @@ a.task-box:hover {
   padding: 0.5rem 0 1.5rem;
 }
 .detail h2 {
-  margin: 0.5rem 0;
-  font-size: 20px;
   overflow-wrap: anywhere;
 }
 .detail h3 {
   margin: 1rem 0 0.4rem;
-  font-size: 1rem;
 }
 .detail h4 {
   margin: 0.6rem 0 0.2rem;
@@ -658,7 +690,7 @@ a.task-box:hover {
   margin: 0.75rem 0;
   padding: 0.25rem 0.75rem 0.5rem;
   border: 1px solid var(--board-needs-human-border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: var(--board-needs-human-bg);
 }
 .detail-waiting h3 {
@@ -687,10 +719,6 @@ a.task-box:hover {
   align-items: center;
   gap: 0.5rem;
 }
-.now-block h3 {
-  margin: 0.25rem 0;
-  font-size: 1rem;
-}
 .now-list,
 .now-children {
   margin: 0.25rem 0;
@@ -709,7 +737,6 @@ a.task-box:hover {
 .now-hint {
   margin: 0.1rem 0;
   color: var(--board-muted-fg);
-  font-size: 0.85rem;
   overflow-wrap: anywhere;
 }
 .now-command {
@@ -728,9 +755,6 @@ a.task-box:hover {
   max-width: 100%;
 }
 .plan-topic {
-  border-left: 3px solid currentColor;
-  padding-left: 0.75rem;
-  margin: 0.75rem 0;
   overflow-wrap: anywhere;
 }
 .plan-recommended-mark {
@@ -867,7 +891,7 @@ button {
   font: inherit;
   padding: 6px 14px;
   border: 1px solid var(--board-border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: var(--board-card-bg);
   color: var(--board-fg);
   cursor: pointer;
@@ -901,7 +925,7 @@ input[type="text"] {
   font: inherit;
   padding: 6px 8px;
   border: 1px solid var(--board-border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: var(--board-card-bg);
   color: var(--board-fg);
   max-width: 100%;
@@ -911,11 +935,11 @@ textarea {
 }
 .shell-body h2 {
   margin: 4px 0 8px;
-  font-size: 20px;
+  font-size: var(--text-2xl);
   line-height: 1.4;
 }
 .shell-body h3 {
-  font-size: 15px;
+  font-size: var(--text-lg);
 }
 .now-block h3 {
   margin: 0 0 8px;
@@ -939,7 +963,7 @@ textarea {
   border-bottom: none;
 }
 .now-hint {
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .now-list > .notice-item {
   padding: 5px 0;
@@ -958,7 +982,7 @@ textarea {
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--board-card-border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: var(--board-card-bg);
 }
 .hold-options > li > button {
@@ -966,14 +990,14 @@ textarea {
 }
 .hold-options + [role="alertdialog"] {
   border: 1px solid var(--board-needs-human-border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: var(--board-needs-human-bg);
   padding: 10px;
 }
 .chat-header button,
 .chat-meta button,
 .now-reload {
-  font-size: 12px;
+  font-size: var(--text-sm);
   padding: 3px 8px;
 }
 .chat-form {
@@ -1005,7 +1029,7 @@ textarea {
   margin: 10px 0;
   background: var(--board-card-bg);
   border: 1px solid var(--board-card-border);
-  border-radius: 10px;
+  border-radius: var(--radius-xl);
 }
 .task-detail > section > h3:first-child {
   margin-top: 0;
@@ -1014,7 +1038,7 @@ textarea {
 .plan-question {
   padding: 10px 12px;
   border: 1px solid var(--board-card-border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: var(--board-bg);
   margin: 8px 0;
 }
@@ -1022,13 +1046,13 @@ textarea {
   font-weight: 600;
 }
 .approval-control button {
-  font-size: 14px;
+  font-size: var(--text-base);
   padding: 6px 14px;
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
 }
 .approval-control-question,
 .approval-control-error {
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .chat-runtime {
@@ -1036,7 +1060,7 @@ textarea {
   gap: 2px;
   padding: 6px 10px;
   border-top: 1px solid var(--board-border);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 .chat-runtime-settings {
   display: flex;
@@ -1064,13 +1088,13 @@ textarea {
   gap: 0.3rem;
   padding: 0.05rem 0.45rem;
   border: 1px solid var(--phase-border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 0.85em;
 }
 .activity-dot {
   width: 0.55rem;
   height: 0.55rem;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   border: 1px solid currentcolor;
   box-sizing: border-box;
 }
@@ -1107,7 +1131,7 @@ textarea {
   border: 0;
   background: none;
   padding: 0 6px 0 0;
-  font-size: 16px;
+  font-size: var(--text-xl);
   line-height: 1;
   color: var(--board-muted-fg);
   cursor: pointer;
@@ -1124,7 +1148,7 @@ textarea {
   padding: 4px 12px;
 }
 .chat-list-bar button {
-  font-size: 12px;
+  font-size: var(--text-sm);
   padding: 2px 8px;
 }
 .chat-runtime-usage {
@@ -1137,7 +1161,7 @@ textarea {
   padding: 4px;
   background: var(--board-bg);
   border: 1px solid var(--board-card-border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
 }
 .chat-commands button {
   display: block;
@@ -1148,7 +1172,7 @@ textarea {
 }
 .chat-commands li {
   padding: 4px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   cursor: pointer;
 }
 .chat-commands li:hover,
