@@ -33,12 +33,10 @@ func slotGit(t *testing.T, dir string, args ...string) string {
 		}
 	}
 	env = append(env, "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
-	out, err := combinedOutputRetrySignal(func() *exec.Cmd {
-		cmd := exec.Command(exe, args...)
-		cmd.Dir = dir
-		cmd.Env = env
-		return cmd
-	})
+	cmd := exec.Command(exe, args...)
+	cmd.Dir = dir
+	cmd.Env = env
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %v in %s: %v\n%s", args, dir, err, out)
 	}

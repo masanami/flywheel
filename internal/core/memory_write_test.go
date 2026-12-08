@@ -505,12 +505,10 @@ func TestWriteMemory_DoesNotTouchGit(t *testing.T) {
 	}
 	ws, _, decl := memWS(t)
 	run := func(args ...string) string {
-		out, err := combinedOutputRetrySignal(func() *exec.Cmd {
-			cmd := exec.Command("git", args...)
-			cmd.Dir = ws
-			cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
-			return cmd
-		})
+		cmd := exec.Command("git", args...)
+		cmd.Dir = ws
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
