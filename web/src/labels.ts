@@ -544,3 +544,7 @@ export const CLOSE_LABEL = "閉じる";
 export const BUDGET_UNSET_TEXT = "未設定";
 // 提案の行で、計画の承認を呼ぶ語。
 export const PROPOSAL_ACTION = "採用";
+
+// 一覧の行に添える札（#1777）。承認したときの影響と、取り込み元の Issue の番号。
+export const IMPACT_MAIN_MERGE_LABEL = "main マージ";
+export const IMPACT_MAIN_MERGE_TITLE = "承認すると main へマージする";

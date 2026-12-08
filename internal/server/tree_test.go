@@ -16,7 +16,7 @@ import (
 
 const (
 	treePath     = "/api/v1/workspaces/w/tree"
-	treeElemKeys = "activity budget_usd children cost_usd dependencies id next_human_actions parent progress status status_label tasks tasks_done tasks_total title updated_at uses_integration"
+	treeElemKeys = "activity budget_usd children cost_usd dependencies done_at id issue_number next_human_actions parent progress status status_label tasks tasks_done tasks_total title updated_at uses_integration"
 )
 
 type treeDoc struct {

@@ -29,6 +29,7 @@ const row = (
   status = "in_progress",
 ) => ({
   id,
+  issue_number: null as number | null,
   title: `課題 ${id}`,
   status,
   card: {
@@ -85,8 +86,8 @@ it("区分は API の順と値を保ち、欠落・未知の区分は不明、�
     {
       challenges: [],
       recent_done: [
-        { id: "C-20", title: "最近の完了 20" },
-        { id: "C-11", title: "最近の完了 11" },
+        { id: "C-20", title: "最近の完了 20", cost_usd: 1, done_at: null },
+        { id: "C-11", title: "最近の完了 11", cost_usd: 1, done_at: null },
       ],
     },
   );
@@ -112,8 +113,8 @@ it("区分は API の順と値を保ち、欠落・未知の区分は不明、�
   const done = await within(root).findByTestId("work-recent");
   expect(done).toHaveTextContent("完了 2 件");
   expect(Array.from(done.querySelectorAll("a"), (a) => a.textContent)).toEqual([
-    "C-20 最近の完了 20",
-    "C-11 最近の完了 11",
+    "最近の完了 20",
+    "最近の完了 11",
   ]);
 });
 
@@ -289,7 +290,12 @@ it("共有ステップ表は実フローの識別を訳し、未知識別は原�
 it("エージェント切り替え時に以前の行・最近の完了を見せず、読めない一覧を0件にしない", async () => {
   const root = await open(
     [row("C-1", {})],
-    { challenges: [], recent_done: [{ id: "C-9", title: "alpha 完了" }] },
+    {
+      challenges: [],
+      recent_done: [
+        { id: "C-9", title: "alpha 完了", cost_usd: 1, done_at: null },
+      ],
+    },
     {
       "/api/v1/workspaces/beta/challenges": () =>
         new Response("{}", { status: 500 }),
@@ -345,7 +351,9 @@ it("最近の完了は選択中のエージェントの変化で読み直し、�
       new Response(
         JSON.stringify({
           challenges: [],
-          recent_done: completed ? [{ id: "C-2", title: "完了の課題" }] : [],
+          recent_done: completed
+            ? [{ id: "C-2", title: "完了の課題", cost_usd: 1, done_at: null }]
+            : [],
         }),
       ),
   });
@@ -422,4 +430,46 @@ it("行は flex の 1 行で、番号は等幅の小さな灰、題名は太字�
   expect(count).toContain("var(--work-tone)");
   expect(count).toContain("var(--board-card-bg)");
   expect(rule(".work-help summary")).toContain("var(--radius-round)");
+});
+
+it("#1777: 行の番号は取り込み元の Issue の番号（無ければ課題の番号）、最近の完了は完了の日時と使った額を出す", async () => {
+  const root = await open(
+    [
+      { ...row("C-1", {}), issue_number: 1491 },
+      { ...row("C-2", {}), issue_number: null },
+    ],
+    {
+      challenges: [],
+      recent_done: [
+        {
+          id: "C-3",
+          title: "済んだ課題",
+          status: "done",
+          cost_usd: 15.3,
+          done_at: "2026-12-04T03:00:00.000Z",
+        },
+        {
+          id: "C-4",
+          title: "古い課題",
+          status: "done",
+          cost_usd: 0,
+          done_at: null,
+        },
+      ],
+    },
+  );
+  const ids = [...root.querySelectorAll(".work-row .work-id")].map(
+    (e) => e.textContent,
+  );
+  expect(ids).toEqual(["#1491", "C-2"]);
+  const metas = await within(root).findAllByTestId("recent-meta");
+  expect(metas[0]?.textContent).toMatch(
+    /^12\/04 \d\d:\d\d・使った額 15\.3 USD$/,
+  );
+  expect(metas[0]?.querySelector("time")?.getAttribute("datetime")).toBe(
+    "2026-12-04T03:00:00.000Z",
+  );
+  // 完了の時刻が記録に無い課題は日時を出さない（更新の時刻などで埋めない）。
+  expect(metas[1]?.textContent).toBe("使った額 0 USD");
+  expect(within(root).getByRole("link", { name: "済んだ課題" })).toBeTruthy();
 });

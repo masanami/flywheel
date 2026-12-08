@@ -166,7 +166,8 @@ func TestBrowseAPI_EqualsCLI(t *testing.T) {
 	m := decodeMap(t, body)
 	for _, e := range m["challenges"].([]any) {
 		delete(e.(map[string]any), "card")
-		delete(e.(map[string]any), "goals") // API 専用（CLI の list には無い。課題の目標は CLI では show で読む）
+		delete(e.(map[string]any), "goals")        // API 専用（CLI の list には無い。課題の目標は CLI では show で読む）
+		delete(e.(map[string]any), "issue_number") // API 専用（仕事の状態の行の番号。CLI では show の source_binding で読む）
 	}
 	b, _ := json.Marshal(m)
 	sameJSON(t, string(b), cliJSON(t, ws, "list"))

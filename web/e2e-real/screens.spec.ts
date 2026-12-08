@@ -321,7 +321,7 @@ test("#1553: 本物の serve の課題の区分・件数・詳細・最近の完
   const recent = root.getByTestId("work-recent");
   await expect(recent.locator("summary")).toHaveText("最近の完了 1 件");
   await recent.locator("summary").click();
-  await expect(recent.getByRole("link")).toHaveText("C-4 完了した課題");
+  await expect(recent.getByRole("link")).toHaveText("完了した課題");
 
   const waiting = await groupIds("awaiting_human");
   const unknown = await groupIds("unknown");

@@ -27,6 +27,8 @@ import type { MockChallenge } from "./helpers.ts";
 export function alphaPlanApproval(): MockChallenge[] {
   return [
     mk("C-3", "通知メールの再送制御", "awaiting_plan_approval", {
+      issue_number: 1491,
+      impact: { budget_limit_usd: 180 },
       priority: "P0",
       urgency: "高",
       version: 3,
@@ -89,6 +91,7 @@ export function alphaPlanApproval(): MockChallenge[] {
       flags: { waitHours: 30 },
     }),
     mk("C-4", "管理画面の権限チェックを直す", "awaiting_plan_approval", {
+      impact: { budget_limit_usd: 45 },
       priority: "P1",
       headline: "閲覧者が編集ボタンを押せてしまう穴をふさぐ",
       version: 2,

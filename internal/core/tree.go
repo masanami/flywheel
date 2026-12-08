@@ -181,7 +181,11 @@ type TreeChallenge struct {
 	CostUSD float64
 	// BudgetUSD は予算の見込み（決められないとき・計画が無いとき nil）。計画の承認待ちのときは承認を待つ最新の版の
 	// （GetPlanView の BudgetUSD と同じ値）、ほかはツリーに出す版（Tasks と同じ版）の見込み。
-	BudgetUSD    *float64
+	BudgetUSD *float64
+	// DoneAt は完了の課題が完了になった最後の時刻（作業ログの記録が無い課題・完了でない課題は nil）。
+	DoneAt *time.Time
+	// IssueNumber は取り込み元の Issue の番号（結び付きの無い課題は nil）。
+	IssueNumber  *int
 	Dependencies []TreeDependency
 	Parent       *TreeRelative
 	Children     []TreeRelative
@@ -333,6 +337,10 @@ func (s *Store) buildTreeNodes(ctx context.Context, tx *sql.Tx, all, picked []Ch
 	if err != nil {
 		return nil, err
 	}
+	issues, err := loadIssueNumbers(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
 	for i, c := range picked {
 		cid, _ := parseChallengeID(c.ID)
 		n := TreeChallenge{
@@ -344,6 +352,14 @@ func (s *Store) buildTreeNodes(ctx context.Context, tx *sql.Tx, all, picked []Ch
 			return nil, err
 		}
 		fillTreeActivities(&n, activity[i], taskActs[i])
+		if num, ok := issues[c.ID]; ok {
+			n.IssueNumber = &num
+		}
+		if c.Status == StatusDone {
+			if n.DoneAt, err = challengeDoneAt(ctx, tx, cid); err != nil {
+				return nil, err
+			}
+		}
 		// 一覧（all）と親子・前提（sh）は同じトランザクションの同じ時点で読むので食い違わないはずだが、念のため、
 		// 一覧に無い課題は ID と題名が空の要素にせず飛ばす（親は nil のまま）。
 		for _, d := range sh.eval.Dependencies[cid] {

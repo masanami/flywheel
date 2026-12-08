@@ -38,9 +38,11 @@ type ChallengeCard struct {
 	Description  string  `json:"description"`
 	DoneCriteria string  `json:"done_criteria"`
 	// Goals は課題に付いた目標（目標の番号の昇順。取り下げた目標も含む。無ければ []）。
-	Goals       []Goal  `json:"goals"`
-	Headline    *string `json:"headline"`
-	ID          string  `json:"id"`
+	Goals    []Goal  `json:"goals"`
+	Headline *string `json:"headline"`
+	ID       string  `json:"id"`
+	// IssueNumber は取り込み元の Issue の番号（結び付きの無い課題は null）。
+	IssueNumber *int    `json:"issue_number"`
 	Priority    *string `json:"priority"`
 	Reporter    string  `json:"reporter"`
 	Status      string  `json:"status"`
@@ -52,11 +54,12 @@ type ChallengeCard struct {
 }
 
 // FromChallengeCard は課題とそのカードを ChallengeCard へ変換する。
-func FromChallengeCard(c core.Challenge, card *core.Card, goals []core.Goal) ChallengeCard {
+// issue は取り込み元の Issue の番号（結び付きが無ければ nil）。
+func FromChallengeCard(c core.Challenge, card *core.Card, goals []core.Goal, issue *int) ChallengeCard {
 	v := FromChallenge(c)
 	return ChallengeCard{
 		Card: FromCard(card), Context: v.Context, CreatedAt: v.CreatedAt, Description: v.Description, DoneCriteria: v.DoneCriteria,
-		Goals: FromGoals(goals), Headline: v.Headline, ID: v.ID, Priority: v.Priority, Reporter: v.Reporter, Status: v.Status, StatusLabel: v.StatusLabel,
+		Goals: FromGoals(goals), Headline: v.Headline, ID: v.ID, IssueNumber: issue, Priority: v.Priority, Reporter: v.Reporter, Status: v.Status, StatusLabel: v.StatusLabel,
 		Title: v.Title, UpdatedAt: v.UpdatedAt, Urgency: v.Urgency, Version: v.Version,
 	}
 }

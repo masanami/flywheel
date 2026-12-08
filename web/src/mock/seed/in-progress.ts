@@ -26,6 +26,7 @@ import type { MockChallenge } from "./helpers.ts";
 export function alphaInProgress(): MockChallenge[] {
   return [
     mk("C-5", "ビルドの高速化", "in_progress", {
+      issue_number: 1534,
       priority: "P2",
       flags: {
         running: true,

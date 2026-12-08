@@ -181,6 +181,11 @@
   font-weight: 600;
   font-size: var(--text-base);
 }
+.work-recent-meta {
+  margin-left: var(--space-1-5);
+  color: var(--board-muted-fg);
+  font-size: var(--text-sm);
+}
 .work-recent li {
   padding: var(--space-1) 0;
   font-size: var(--text-md);

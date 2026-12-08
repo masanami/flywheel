@@ -284,7 +284,7 @@ func FromOverview(ov *core.Overview) StatusResponse {
 		Ingestable:          FromIngestable(ov.Ingestable),
 		NeedsHuman: StatusNeedsHuman{
 			BudgetExhausted: budget,
-			Challenges:      withChallengeSource(withChallengeWaiting(FromChallenges(ov.NeedsHumanChallenges), ov.Waiting.Challenges), ov.Sources, ov.Proposals),
+			Challenges:      withChallengeMarks(withChallengeSource(withChallengeWaiting(FromChallenges(ov.NeedsHumanChallenges), ov.Waiting.Challenges), ov.Sources, ov.Proposals), ov.Impacts, ov.IssueNumbers),
 			Discrepancies:   FromDiscrepancies(ov.Discrepancies, ov.Waiting.Discrepancies),
 			Operations:      withOperationWaiting(FromOperations(ov.NeedsHumanOperations), ov.Waiting.Operations),
 			Slots:           slots,
@@ -336,4 +336,17 @@ func withOperationWaiting(ops []Operation, waiting map[string]core.WaitTime) []O
 		ops[i].WaitStartedAt, ops[i].Stalled = ts(w.Since), w.Stalled
 	}
 	return ops
+}
+
+// withChallengeMarks は横断の待ちの課題の行に、承認したときの影響と取り込み元の Issue の番号を足す（導けない課題には足さない）。
+func withChallengeMarks(cs []Challenge, impacts map[string]core.ChallengeImpact, issues map[string]int) []Challenge {
+	for i := range cs {
+		if im, ok := impacts[cs[i].ID]; ok {
+			cs[i].Impact = &ChallengeImpact{BudgetLimitUSD: im.BudgetLimitUSD, MainMerge: im.MainMerge}
+		}
+		if n, ok := issues[cs[i].ID]; ok {
+			cs[i].IssueNumber = &n
+		}
+	}
+	return cs
 }
