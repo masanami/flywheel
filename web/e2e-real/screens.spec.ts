@@ -21,13 +21,14 @@ test.use({ baseURL: process.env[BASE_URL_ENV] });
 
 const AGENT = "seed";
 
-test("AC-440 #813: 本物の serve で、課題の詳細に、種にした課題のタスクのツリーが出る", async ({
+test("AC-440 #813: 本物の serve で、課題の詳細に、種にした課題のタスクの一覧が出る", async ({
   page,
 }) => {
   await page.goto(`/#/a/${AGENT}/work`);
   await page.getByRole("link", { name: "進行中の課題" }).first().click();
   await expect(page).toHaveURL(new RegExp(`#/a/${AGENT}/challenges/C-2$`));
-  const tree = page.getByTestId("task-tree");
+  // #1782: タスクはツリーをやめて 1 タスク 1 行の一覧にした
+  const tree = page.getByTestId("task-rows");
   await expect(tree).toBeVisible();
   // 進行中の課題のタスク 3 件
   for (const key of ["タスク a", "タスク b", "タスク c"]) {
