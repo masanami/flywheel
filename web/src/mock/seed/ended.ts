@@ -39,6 +39,7 @@ export function requirementChallenge(): MockChallenge {
       created_at: iso(500),
       evidence_path: ".flywheel/requirements/split-C-10.md",
       external_key: "example/app#41",
+      has_request_document: false,
       id: "RQ-1",
       origin: "issue",
       origin_challenge_id: "C-10",

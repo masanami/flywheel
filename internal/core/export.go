@@ -380,7 +380,9 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&storeVersion); err != nil {
 		return err
 	}
-	if p.version != storeVersion {
+	// 版 65 の書き出しには表 request_document が無い。要求の文書を持たない状態として読む（版 66 のストアへだけ）。
+	legacyWithoutRequestDocument := p.version == requestDocumentSchemaVersion-1 && storeVersion == requestDocumentSchemaVersion
+	if p.version != storeVersion && !legacyWithoutRequestDocument {
 		return importInvalid("schema version %d differs from the store's %d", p.version, storeVersion)
 	}
 	names, err := userTables(tx)
@@ -404,9 +406,10 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 		}
 	}
 	for _, n := range names {
-		if _, ok := p.tables[n]; !ok {
-			return importInvalid("tables lacks the table %q", n)
+		if _, ok := p.tables[n]; ok || (legacyWithoutRequestDocument && n == "request_document") {
+			continue
 		}
+		return importInvalid("tables lacks the table %q", n)
 	}
 	seqNames := make([]string, 0, len(p.sequences))
 	seqValues := make(map[string]int64, len(p.sequences))

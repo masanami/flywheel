@@ -173,13 +173,14 @@ func defaultCommands() []Command {
 				{Name: "spec", HasValue: true},
 				{Name: "spec-base", HasValue: true},
 				{Name: "requirement", HasValue: true},
+				{Name: "request-file", HasValue: true},
 			},
 			Run: runCreate,
 		},
 		{
 			Path:          []string{"requirement", "create"},
 			RequiresStore: true,
-			Flags:         []flagDef{{Name: "title", HasValue: true, Required: true}},
+			Flags:         []flagDef{{Name: "title", HasValue: true, Required: true}, {Name: "request-file", HasValue: true}},
 			Run:           runRequirementCreate,
 		},
 		{

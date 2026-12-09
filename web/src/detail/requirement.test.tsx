@@ -29,6 +29,7 @@ const requirement = (p: Partial<Requirement> = {}): Requirement => ({
   created_at: "2026-11-27T10:00:00Z",
   evidence_path: EVIDENCE,
   external_key: "o/app#41",
+  has_request_document: false,
   id: "RQ-3",
   origin: "issue",
   origin_challenge_id: "C-9",

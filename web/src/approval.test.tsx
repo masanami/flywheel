@@ -148,6 +148,7 @@ function setup(
     runs: [],
     pairs: [],
     source_binding: null,
+    request_document: null,
     requirement: null,
     slice_split: null,
     source_children: [],
