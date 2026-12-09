@@ -45,7 +45,7 @@ func TestHoldScopeStages_AC33_TaskHoldKeepsTheExpandJudgmentFromRunning(t *testi
 	for _, tk := range taskRows(t, f.s, f.cid()) {
 		ids[tk.Key] = tk.ID
 	}
-	if _, err := f.s.CreateTaskAddition(context.Background(), ChannelInvoker, f.id, TaskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: ids["a"]}); err != nil {
+	if _, err := f.s.CreateTaskAddition(context.Background(), ChannelInvoker, f.id, taskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: ids["a"]}); err != nil {
 		t.Fatal(err)
 	}
 	rawTaskHold(t, f.s, f.cid(), mustTaskID(t, ids["b"]), "2026-11-23T00:00:00.000Z")

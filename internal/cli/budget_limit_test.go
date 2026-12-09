@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -46,6 +47,50 @@ func TestBudgetLimit_RelayedSetsTheLimitAndStartsTheCycle(t *testing.T) {
 	}
 	if len(st.calls) != 1 || st.calls[0] != "budget" {
 		t.Errorf("starter calls = %v, want [budget]", st.calls)
+	}
+}
+
+// --json の出力に、変えた後の上限の額（limit_usd）と、上限に理由の記録があればその理由（limit_reason）が入る。
+// 理由の記録が無ければ limit_reason は null。既存の欄（枠を改めない形の impl_usd・review_usd）は変わらない。
+func TestBudgetLimit_JSONCarriesTheLimitAndItsReason(t *testing.T) {
+	parallelTools(t, false)
+	for _, reason := range []string{"", "続きを足す分"} {
+		ws := initializedWorkspace(t)
+		id := createTwoTaskTargetForCase(t, ws)
+		seedExecRelease(t, ws)
+		if reason != "" {
+			coretest.Exec(t, ws, `UPDATE challenge SET budget_limit_micros = 20000000, budget_limit_reason = ? WHERE id = ?`, reason, challengeIDToInternalID(t, id))
+		}
+		st := &fakeStarter{launch: server.CycleLaunch{Started: true}}
+
+		code, stdout, stderr := runWithStarter(t, st, "budget", id, "--limit", "25", "--relayed", "--session", "S", "--quote", "上げて", "--workspace", ws, "--json")
+		if code != 0 {
+			t.Fatalf("reason=%q: exit=%d stdout=%q stderr=%q", reason, code, stdout, stderr)
+		}
+		var out struct {
+			ChallengeID string          `json:"challenge_id"`
+			ImplUSD     float64         `json:"impl_usd"`
+			LimitReason *string         `json:"limit_reason"`
+			LimitUSD    *float64        `json:"limit_usd"`
+			PlanVersion int             `json:"plan_version"`
+			ReviewUSD   *float64        `json:"review_usd"`
+			Approval    json.RawMessage `json:"approval"`
+		}
+		if err := json.Unmarshal([]byte(stdout), &out); err != nil {
+			t.Fatalf("reason=%q: stdout is not JSON: %v\n%s", reason, err, stdout)
+		}
+		if out.LimitUSD == nil || *out.LimitUSD != 25 {
+			t.Errorf("reason=%q: limit_usd = %v, want 25 in %s", reason, out.LimitUSD, stdout)
+		}
+		switch {
+		case reason == "" && out.LimitReason != nil:
+			t.Errorf("limit_reason = %q, want null when no reason is recorded", *out.LimitReason)
+		case reason != "" && (out.LimitReason == nil || *out.LimitReason != reason):
+			t.Errorf("limit_reason = %v, want %q", out.LimitReason, reason)
+		}
+		if out.ChallengeID != id || out.ImplUSD != 0 || out.ReviewUSD != nil || len(out.Approval) == 0 {
+			t.Errorf("existing fields changed: %s", stdout)
+		}
 	}
 }
 

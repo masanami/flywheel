@@ -66,7 +66,6 @@ var roots = []reflect.Type{
 	reflect.TypeOf(view.GoalResponse{}),
 	reflect.TypeOf(view.GoalEditRequest{}),
 	reflect.TypeOf(view.GoalWithdrawRequest{}),
-	reflect.TypeOf(view.CycleScreen{}),
 	reflect.TypeOf(view.NoticesResponse{}),
 	reflect.TypeOf(view.GoalListResponse{}),
 }

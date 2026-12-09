@@ -1,8 +1,7 @@
 package view
 
-// このファイルは、画面のボタンで受ける操作（回答・取り込み・サイクルを止める）と、サイクルの画面の値・起きたことの知らせの
-// JSON の形を持つ。API（internal/server）が返す・受ける形で、`flywheel` のコマンドの --json とは共有しない
-// （サイクルの画面の値は、CLI の `cycle status --json` の型 CycleStatus に足さず、別の型 CycleScreen に分ける）。
+// このファイルは、画面のボタンで受ける操作（回答・取り込み・サイクルを止める）と、起きたことの知らせの
+// JSON の形を持つ。API（internal/server）が返す・受ける形で、`flywheel` のコマンドの --json とは共有しない。
 
 // HoldAnswerRequest は `POST …/challenges/{id}/holds/{hold}/answer` の本文。option は選んだ選択肢の識別、check は画面が保留を読んだときの照合の値
 // （Hold.check をそのまま返す）。
@@ -73,41 +72,6 @@ type CycleStopResponse struct {
 // CycleStopRequest は `POST …/cycle/stop` の任意の本文。side（plan・exec・retro）が無ければ走っているすべての側を止める。
 type CycleStopRequest struct {
 	Side *string `json:"side,omitempty"`
-}
-
-// CycleCost は、サイクルの画面の費用の内訳の 1 行（対象のサイクルの、終わった実行を種類で分けた額）。
-// kind は実行の種類（judgment・delegate・contract）、role は判断点の役割（判断点の実行だけ。それ以外は null）。
-// 額は丸める前の値（合計はサイクルの費用と等しい）。
-type CycleCost struct {
-	CostUSD float64 `json:"cost_usd"`
-	Kind    string  `json:"kind"`
-	Role    *string `json:"role"`
-}
-
-// CycleScreen は `GET …/cycle` の本文。CycleStatus の欄に、対象のサイクル（走っていればそのサイクル、走っていなければ最後のサイクル。
-// 個別の操作のために作られた周は除く）の costs を足した形。サイクルを一度も回していなければ `[]`。
-type CycleScreen struct {
-	Costs         []CycleCost       `json:"costs"`
-	LastEndReason *string           `json:"last_end_reason"`
-	LastEndedAt   *string           `json:"last_ended_at"`
-	LastResult    *string           `json:"last_result"`
-	LastStartedAt *string           `json:"last_started_at"`
-	Running       *CycleRunning     `json:"running"`
-	Scope         *CycleScope       `json:"scope,omitempty"`
-	SharedBudget  CycleSharedBudget `json:"shared_budget"`
-	Sides         []CycleSideState  `json:"sides"`
-	State         string            `json:"state"`
-}
-
-// NewCycleScreen は CycleStatus に、サイクルの画面の費用の内訳を足して CycleScreen にする（nil は空の配列）。
-func NewCycleScreen(s CycleStatus, costs []CycleCost) CycleScreen {
-	if costs == nil {
-		costs = []CycleCost{}
-	}
-	return CycleScreen{
-		Costs: costs, LastEndReason: s.LastEndReason, LastEndedAt: s.LastEndedAt, LastResult: s.LastResult, LastStartedAt: s.LastStartedAt,
-		Running: s.Running, Scope: s.Scope, SharedBudget: s.SharedBudget, Sides: s.Sides, State: s.State,
-	}
 }
 
 // Notice は起きたことの知らせ 1 件（記録から導く。保存しない）。画面が、kind と値から決まった文を組み立てる（core は文を持たない）。

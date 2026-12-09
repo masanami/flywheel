@@ -1,7 +1,6 @@
 package core
 
-// 区切り S4d-2 の core の読み取り: サイクルの口（対象のサイクルと費用の内訳。AC-74〜AC-81）と
-// 知らせの口（AC-82〜AC-94）を、実ストアで検証する。
+// 区切り S4d-2 の core の読み取り: 知らせの口（AC-82〜AC-94）を、実ストアで検証する。
 
 import (
 	"context"
@@ -43,110 +42,6 @@ func (f *insightsFixture) exec(t *testing.T, q string, args ...any) int64 {
 	}
 	return id
 }
-
-func (f *insightsFixture) run(t *testing.T, cycle int64, kind, judgment string, ended bool, cost int64) {
-	t.Helper()
-	var endedAt, result any
-	if ended {
-		endedAt, result = formatTimestamp(statusBase), "succeeded"
-	}
-	f.exec(t, `INSERT INTO run (cycle_id, challenge_id, kind, judgment, pid, host, heartbeat_at, started_at, ended_at, result, max_budget_usd, budget_bucket, cost_usd)
-		VALUES (?, ?, ?, ?, 1, 'h', ?, ?, ?, ?, 2000000, 'impl', ?)`,
-		cycle, f.cid, kind, nullableTextColumn(judgment), formatTimestamp(statusBase), formatTimestamp(statusBase), endedAt, result, cost)
-}
-
-func (f *insightsFixture) insights(t *testing.T) *CycleInsights {
-	t.Helper()
-	got, err := f.s.ReadCycleInsights(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return got
-}
-
-// AC-81: サイクルを一度も回していないとき、内訳は空。
-func TestReadCycleInsights_NoCycleIsEmpty(t *testing.T) {
-	t.Parallel()
-	f := newInsightsFixture(t)
-	got := f.insights(t)
-	if got.CycleID != "" || got.Costs == nil || len(got.Costs) != 0 || got.CostTotalMicros != 0 {
-		t.Errorf("insights = %+v, want an empty (non-nil) list", got)
-	}
-}
-
-// AC-74: 走っているとき、対象は走っているサイクル（個別の操作の周ではない）。
-func TestReadCycleInsights_RunningCycleIsTheTarget(t *testing.T) {
-	t.Parallel()
-	f := newInsightsFixture(t)
-	seedCycle(t, f.s, statusBase.Add(-time.Hour), ptrTime(statusBase.Add(-30*time.Minute)), CycleResultCompleted)
-	cur := seedCycleTrigger(t, f.s, "manual", statusBase, nil, "")
-	seedLock(t, f.s, cur, statusBase)
-	f.s.now = func() time.Time { return statusBase.Add(10 * time.Second) }
-	// 排他の持ち主より新しい、個別の操作の周（対象にならない）と、持ち主でないふつうの周。
-	seedCycleTrigger(t, f.s, "run", statusBase.Add(time.Minute), nil, "")
-	if got := f.insights(t); got.CycleID != formatCycleID(cur) {
-		t.Fatalf("insights = %+v, want the running cycle %s", got, formatCycleID(cur))
-	}
-}
-
-// AC-75・AC-79・stale: 走っていないとき（stale を含む）は、個別の操作の周を除いた最後のサイクルが対象。
-func TestReadCycleInsights_NotRunningUsesLastOrdinaryCycle(t *testing.T) {
-	t.Parallel()
-	f := newInsightsFixture(t)
-	last := seedCycle(t, f.s, statusBase, ptrTime(statusBase.Add(time.Minute)), CycleResultCompleted)
-	seedCycleTrigger(t, f.s, "run", statusBase.Add(time.Hour), ptrTime(statusBase.Add(2*time.Hour)), CycleResultCompleted)
-	if got := f.insights(t); got.CycleID != formatCycleID(last) {
-		t.Errorf("idle insights = %+v, want the last ordinary cycle (%d)", got, last)
-	}
-	// 走っていない扱い（stale）でも、対象は最後のサイクル。
-	staleHolder := seedCycleTrigger(t, f.s, "manual", statusBase.Add(3*time.Hour), nil, "")
-	newest := seedCycleTrigger(t, f.s, "manual", statusBase.Add(4*time.Hour), nil, "")
-	seedLock(t, f.s, staleHolder, statusBase)
-	f.s.now = func() time.Time { return statusBase.Add(24 * time.Hour) }
-	if got := f.insights(t); got.CycleID != formatCycleID(newest) {
-		t.Errorf("stale insights cycle = %s, want the last ordinary cycle %s", got.CycleID, formatCycleID(newest))
-	}
-}
-
-// AC-76・AC-77・AC-78: 終わった実行だけを種類（判断点は役割）で足し、合計はサイクルの費用と等しい。
-func TestReadCycleInsights_CostsByKindEndedOnly(t *testing.T) {
-	t.Parallel()
-	f := newInsightsFixture(t)
-	other := seedCycle(t, f.s, statusBase.Add(-time.Hour), ptrTime(statusBase.Add(-30*time.Minute)), CycleResultCompleted)
-	cyc := seedCycle(t, f.s, statusBase, ptrTime(statusBase.Add(time.Minute)), CycleResultCompleted)
-	f.run(t, cyc, "judgment", "J2", true, 333333)
-	f.run(t, cyc, "judgment", "J2", true, 111111)
-	f.run(t, cyc, "judgment", "J5", true, 20000)
-	f.run(t, cyc, "delegate", "", true, 1000001)
-	f.run(t, cyc, "contract", "", false, 9000000)  // 終わっていない
-	f.run(t, other, "delegate", "", true, 5000000) // 別のサイクル
-	got := f.insights(t)
-	type key struct{ kind, judgment string }
-	want := map[key]int64{{"contract", ""}: 0, {"delegate", ""}: 1000001, {"judgment", "J2"}: 444444, {"judgment", "J5"}: 20000}
-	delete(want, key{"contract", ""})
-	if len(got.Costs) != len(want) {
-		t.Fatalf("costs = %+v, want %d lines (unfinished runs excluded)", got.Costs, len(want))
-	}
-	var sum int64
-	for _, c := range got.Costs {
-		if w, ok := want[key{string(c.Kind), string(c.Judgment)}]; !ok || w != c.SpentMicros || c.SpentUSD != microsToUSD(w) {
-			t.Errorf("line = %+v, want %v", c, want)
-		}
-		sum += c.SpentMicros
-	}
-	var spent int64
-	if err := f.s.db.Read(context.Background(), func(tx *sql.Tx) (err error) {
-		spent, err = cycleSpentMicros(context.Background(), tx, cyc)
-		return err
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if sum != spent || got.CostTotalMicros != spent || spent != 1464445 {
-		t.Errorf("sum = %d, total = %d, cycle cost = %d, want all 1464445", sum, got.CostTotalMicros, spent)
-	}
-}
-
-func ptrTime(t time.Time) *time.Time { return &t }
 
 func (f *insightsFixture) notices(t *testing.T) []Notice {
 	t.Helper()
@@ -296,7 +191,6 @@ func TestListNotices_ReadOnlyAndNotInChat(t *testing.T) {
 	}
 	before := counts()
 	f.notices(t)
-	f.insights(t)
 	if after := counts(); after != before {
 		t.Errorf("tables changed by reading: %s -> %s", before, after)
 	}
@@ -310,18 +204,5 @@ func TestListNotices_ReadOnlyAndNotInChat(t *testing.T) {
 	}
 	if n := len(f.notices(t)); n != 1 {
 		t.Errorf("notices after chat = %d, want 1", n)
-	}
-}
-
-// 排他の持ち主が個別の操作の周のときは、その前のふつうのサイクルが対象になる（AC-79）。
-func TestReadCycleInsights_RunningIndividualOpHolderIsSkipped(t *testing.T) {
-	t.Parallel()
-	f := newInsightsFixture(t)
-	ordinary := seedCycle(t, f.s, statusBase.Add(-time.Hour), ptrTime(statusBase.Add(-30*time.Minute)), CycleResultCompleted)
-	op := seedCycleTrigger(t, f.s, "run", statusBase, nil, "")
-	seedLock(t, f.s, op, statusBase)
-	f.s.now = func() time.Time { return statusBase.Add(10 * time.Second) }
-	if got := f.insights(t); got.CycleID != formatCycleID(ordinary) {
-		t.Errorf("insights = %+v, want the ordinary cycle", got)
 	}
 }

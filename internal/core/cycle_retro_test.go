@@ -995,9 +995,6 @@ func TestRetro_LegacyCyclesWithLearnAndImproveAreReadUnchanged(t *testing.T) {
 	if r := sides[CycleSideRetro]; r.LastStartedAt != nil || r.LastSpentUSD != 0 {
 		t.Errorf("retro side = %+v, want no cycle (the legacy cycles must not be read as retro)", r.CycleLastValues)
 	}
-	if _, err := f.s.ReadCycleInsights(ctx); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := f.s.CountCycleWorkForSide(ctx, f.agent, nil, CycleSideRetro); err != nil {
 		t.Fatal(err)
 	}

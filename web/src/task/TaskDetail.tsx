@@ -32,7 +32,6 @@ import {
   TASK_SPENT_LABEL,
   UPSTREAM_STATE_LABELS,
   VERDICT_LABELS,
-  WHO_ME_UI_BUTTON,
   artifactKindLabel,
   label,
 } from "../labels.ts";
@@ -55,9 +54,8 @@ import { NotFound } from "../shell/NotFound.tsx";
 import { hrefOf } from "../shell/route.ts";
 import { useScreenData } from "../shell/useScreenData.ts";
 import { costNote, formatUsd, usd } from "../usd.ts";
-import { whoOf } from "../who.ts";
 import { AddedMark } from "./AddedMark.tsx";
-import { DecisionRecords } from "./DecisionRecords.tsx";
+import { DecisionRecords, answeredBy } from "./DecisionRecords.tsx";
 
 const REPORT_LOAD_FAILED_TEXT = "報告を読み込めませんでした。";
 // 委譲の実行（報告の API を呼ぶ対象）の種類。
@@ -728,15 +726,6 @@ function VerificationSection({
     </section>
   );
 }
-
-// 誰が答えたか。経路と本人確認の方式で決める（経路 ui だけは、保留への回答なのでボタンと出す）。
-// 画面のボタンで答えた回答（経路 ui）は「あなた（画面のボタン）」と出す。
-const answeredBy = (h: Hold): string | null =>
-  h.answered_channel === null
-    ? null
-    : h.answered_channel === "ui"
-      ? WHO_ME_UI_BUTTON
-      : whoOf(h.answered_channel, h.answered_verification);
 
 function Holds({ holds }: { holds: Hold[] }) {
   return (

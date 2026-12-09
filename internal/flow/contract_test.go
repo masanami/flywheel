@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -523,5 +524,28 @@ func TestContractQualityGateIgnoresOtherSteps(t *testing.T) { // #1520
 	l.finish(runstate.StepFinished{Step: "analyze", Attempt: 1, Outcome: "ok", Output: qualityOutput("pass", "aaa111", "pass", 0)})
 	if g := l.doc().QualityGate; g != nil {
 		t.Fatalf("quality_gate = %+v, want nil for a non-quality step", g)
+	}
+}
+
+// 委譲先が答える待ち（answer・review）の問いの文は、本文と [gate …; choices: …] だけを持ち、
+// 再開のコマンドの案内（Answer with: flywheel flow resume …）も land の添え書きも含まない。
+func TestGateActionAnswerTextHasNoCommandGuidance(t *testing.T) {
+	for _, kind := range []string{"", workflow.ContractKindReview} {
+		a := gateAction("run-1", waitingView{
+			Unit: "main", Gate: "g1", Decider: workflow.DeciderParent,
+			RequestedAction: "どちらにしますか", Inputs: []string{"land", "abort"}, ContractKind: kind,
+		})
+		want := "どちらにしますか [gate g1, unit main; choices: land|abort]"
+		if a.Text != want {
+			t.Errorf("kind %q: text = %q, want %q", kind, a.Text, want)
+		}
+		for _, bad := range []string{"Answer with", "flywheel flow resume", "--approved-ref", "--input"} {
+			if strings.Contains(a.Text, bad) {
+				t.Errorf("kind %q: text contains %q: %s", kind, bad, a.Text)
+			}
+		}
+		if !slices.Equal(a.Options, []string{"land", "abort"}) {
+			t.Errorf("kind %q: options = %v", kind, a.Options)
+		}
 	}
 }

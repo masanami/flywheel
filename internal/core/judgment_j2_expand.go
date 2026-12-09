@@ -269,7 +269,7 @@ func (s *Store) createExpandAdditionsFrom(ctx context.Context, agent *AgentDecla
 			if ok, err := expandAdditionStillCandidate(ctx, tx, cid, tid, agent); err != nil || !ok {
 				return err
 			}
-			if _, err := createTaskAdditionTx(ctx, tx, rec, cid, TaskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: c.TaskID}); err != nil {
+			if _, err := createTaskAdditionTx(ctx, tx, rec, cid, taskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: c.TaskID}); err != nil {
 				return err
 			}
 			created = true

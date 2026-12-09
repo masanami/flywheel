@@ -377,6 +377,8 @@ export const WHO_ME_RELAYED = "あなた（対話）";
 export const WHO_ME_UI = "あなた（画面）";
 // 保留への回答を画面のボタンで受けた（経路 ui）ときの「誰が」。
 export const WHO_ME_UI_BUTTON = "あなた（画面のボタン）";
+// 保留に答えた人の記録（答えた経路）が無いときの代わりの文言（記録が無いことを知らせる側が出す）。
+export const WHO_ANSWER_UNRECORDED = "答えた人は記録なし";
 export const WHO_ME_TTY = "あなた（ターミナル）";
 
 // Linux の CI のステップ（linux-ci）の結果の札。表に無い値は、結果の値をそのまま出す。

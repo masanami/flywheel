@@ -457,8 +457,18 @@ func onPlanApproved(ctx context.Context, tc *transitionCtx, att Attestation, pla
 			limit = &v
 		}
 	}
+	// 前の額は、書き換える前に読む。上限を記録しない分岐（見込みが不明で limit が nil のまま）では、作業ログも残さない。
+	previous, _, err := challengeBudgetLimit(ctx, tc.tx, tc.id)
+	if err != nil {
+		return err
+	}
 	if err := setChallengeBudgetLimit(ctx, tc.tx, tc.id, limit, view.BudgetLimitReason); err != nil {
 		return err
+	}
+	if limit != nil {
+		if err := recordBudgetLimitSet(tc.rec, tc.id, previous, microsToUSD(*limit), view.BudgetLimitReason); err != nil {
+			return err
+		}
 	}
 	// 作り直しの承認では、前の版の見込みに対する足す依頼は意味を失う。閉じていないものを取り替えで閉じる。
 	return supersedeOpenTaskAdditions(ctx, tc.tx, tc.rec, tc.id)
