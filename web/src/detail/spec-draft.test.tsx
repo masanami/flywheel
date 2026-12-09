@@ -285,6 +285,41 @@ it("AC-384 #1357: 問いの保留の answer のボタンの見出しが「推奨
   expect(button?.textContent).toBe("推奨のまま進める");
 });
 
+it("#1791: 問いが 4 問残った下書きの保留では、問いごとに番号・本文・選択肢・推奨・理由が出て、保留の選択肢の名前はボタンに 1 回だけ出る", async () => {
+  const four: SpecDraft["questions"] = [
+    ...QUESTIONS,
+    {
+      question: "知らせは誰に送るか",
+      options: [{ label: "本人だけ" }, { label: "店舗にも" }],
+      recommended: 2,
+      reason: "店舗が空きの変わりに気付けるため",
+    },
+    {
+      question: "期限はいつまでか",
+      options: [{ label: "前日まで" }, { label: "期限なし" }],
+      recommended: 1,
+      reason: "課題の説明に期限の指定が無いため",
+    },
+  ];
+  const { root } = await open(questionDetail({ questions: four }));
+  const items = questionsOf(root);
+  expect(items).toHaveLength(4);
+  items.forEach((item, i) => {
+    expect(item.textContent).toContain(`問い ${i + 1}:`);
+    expect(item.textContent).toContain(`推奨の理由: ${four[i]?.reason}`);
+    expect(within(item).getAllByRole("listitem")).toHaveLength(
+      four[i]?.options.length ?? -1,
+    );
+  });
+  expect(items[3]?.textContent).toContain("期限はいつまでか");
+  // 回答の操作は、保留の選択肢のボタン（名前はボタンに 1 回だけ）。
+  expect(buttonIds(root)).toEqual(["answer", "proceed", "skip"]);
+  expect(within(root).getAllByText("推奨のまま進める")).toHaveLength(1);
+  expect(
+    within(root).getByTestId("hold-options").querySelector("b"),
+  ).toBeNull();
+});
+
 it("AC-385 #1357: answer のボタンを押して確かめると、保留の回答の口へ option が answer の本文が送られる", async () => {
   const { root, requests } = await open(questionDetail(), {
     [`POST ${BASE}/challenges/C-1/holds/H-1/answer`]: {

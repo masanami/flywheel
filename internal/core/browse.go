@@ -95,6 +95,9 @@ type UnansweredHold struct {
 	// SupervisorFindings・SupervisorRecommendation は、スーパーバイザーがオーナーへ上げたときに残した調べたことと推奨（無ければ空）。
 	SupervisorFindings       string
 	SupervisorRecommendation string
+	// SpecDraftQuestions は、この保留が仕様の下書きに残った問いへの回答を待つ保留（課題の下書きづくりの記録が指している保留で、理由が問い〔spec_question〕か回数の上限〔spec_attempt_limit〕のもの）のとき、
+	// 記録に残っている問いの数。ほかの保留は nil。nil でないことが「下書きの保留」の印で、問いが記録に無い保留は 0。
+	SpecDraftQuestions *int
 }
 
 // ListUnansweredHolds は未回答の保留を raised_at の古い順（同時刻は課題の ID の
@@ -104,8 +107,10 @@ func (s *Store) ListUnansweredHolds(ctx context.Context) ([]UnansweredHold, erro
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx,
 			`SELECT h.id, h.scope, h.challenge_id, c.title, h.question, h.raised_at, h.from_status, h.run_id, h.task_id,
-			        h.options, h.option_required, h.reason, h.supervisor_findings, h.supervisor_recommendation, h.stop_kind
+			        h.options, h.option_required, h.reason, h.supervisor_findings, h.supervisor_recommendation, h.stop_kind,
+			        s.challenge_id, s.questions, s.hold_reason
 			 FROM hold h JOIN challenge c ON c.id = h.challenge_id
+			 LEFT JOIN spec_draft s ON s.hold_id = h.id
 			 WHERE h.answer IS NULL AND h.closed_at IS NULL AND h.kind = ?
 			 ORDER BY h.raised_at, h.challenge_id, h.id`, string(HoldKindHuman))
 		if err != nil {
@@ -127,10 +132,25 @@ func (s *Store) ListUnansweredHolds(ctx context.Context) ([]UnansweredHold, erro
 				supFind    sql.NullString
 				supRec     sql.NullString
 				stopKind   sql.NullString
+				draftCID   sql.NullInt64
+				draftQs    sql.NullString
+				draftWhy   sql.NullString
 				h          UnansweredHold
 			)
-			if err := rows.Scan(&hid, &scope, &cid, &h.Title, &h.Question, &raisedAt, &fromStatus, &runID, &taskID, &optsJSON, &optReq, &reason, &supFind, &supRec, &stopKind); err != nil {
+			if err := rows.Scan(&hid, &scope, &cid, &h.Title, &h.Question, &raisedAt, &fromStatus, &runID, &taskID, &optsJSON, &optReq, &reason, &supFind, &supRec, &stopKind, &draftCID, &draftQs, &draftWhy); err != nil {
 				return err
+			}
+			// 下書きの保留の印は、理由が問い（spec_question）と回数の上限（spec_attempt_limit。問いが残ったまま止まりうる）のときに付け、課題の詳細で問いを見て答えさせる。
+			// 失敗（spec_failed）の保留は問いが無く問いへの回答待ちではないので、今までどおり行の中の選択肢で答える。
+			if draftCID.Valid && specDraftHoldPointsToDetail(SpecDraftHoldReason(draftWhy.String)) {
+				var qs []SpecDraftQuestion
+				if draftQs.Valid {
+					if err := json.Unmarshal([]byte(draftQs.String), &qs); err != nil {
+						return fmt.Errorf("spec_draft questions: %w", err)
+					}
+				}
+				n := len(qs)
+				h.SpecDraftQuestions = &n
 			}
 			if optsJSON.Valid {
 				opts, err := parseHoldOptions(&optsJSON.String)

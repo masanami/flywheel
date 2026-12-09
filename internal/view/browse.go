@@ -204,6 +204,7 @@ func FromNeedsHuman(ov *core.Overview) StatusNeedsHuman {
 //
 // check・options は、画面のボタンで答えるための値（Hold の同名の欄と同じ。選択肢が無い問いの options は空の配列）。
 // supervisor_findings・supervisor_recommendation は、スーパーバイザーがオーナーへ上げた問いの、調べたことと推奨（無ければ null）。
+// spec_draft_questions は、仕様の下書きの保留のうち理由が問い・回数の上限のもの（課題の詳細で答える保留）のときだけ入る、下書きの記録に残っている問いの数（ほかの保留は null）。null でないことが下書きの保留の印。
 type Question struct {
 	ChallengeID string       `json:"challenge_id"`
 	Check       string       `json:"check"`
@@ -214,6 +215,8 @@ type Question struct {
 	RaisedAt    string       `json:"raised_at"`
 	RunID       *string      `json:"run_id"`
 	Scope       string       `json:"scope"`
+	// SpecDraftQuestions は、仕様の下書きの保留のうち理由が問い・回数の上限のもの（課題の詳細で答える保留）のときだけ入る、記録に残っている問いの数。ほかの保留は null。
+	SpecDraftQuestions *int `json:"spec_draft_questions"`
 	// SupervisorFindings・SupervisorRecommendation は、スーパーバイザーがオーナーへ上げたときに残した、調べたことと推奨。
 	SupervisorFindings       *string `json:"supervisor_findings"`
 	SupervisorRecommendation *string `json:"supervisor_recommendation"`
@@ -235,7 +238,8 @@ func FromUnansweredHold(workspace string, h core.UnansweredHold) Question {
 		ChallengeID: h.ChallengeID, Check: h.Check, FromStatus: string(h.FromStatus), HoldID: h.HoldID, Options: FromHoldOptionsForScreen(h.Options, h.OptionButtons), Question: h.Question,
 		RaisedAt: FormatTimestamp(h.RaisedAt), RunID: h.RunID, Scope: h.Scope,
 		SupervisorFindings: strOrNil(h.SupervisorFindings), SupervisorRecommendation: strOrNil(h.SupervisorRecommendation),
-		TaskID: h.TaskID, Title: h.Title, Workspace: workspace,
+		SpecDraftQuestions: h.SpecDraftQuestions,
+		TaskID:             h.TaskID, Title: h.Title, Workspace: workspace,
 	}
 }
 

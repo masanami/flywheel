@@ -1198,6 +1198,9 @@ div.hint {
 .hold-options > li > button {
   margin-top: var(--space-1-5);
 }
+.hold-options .hold-option-note {
+  margin-top: var(--space-1-5);
+}
 .hold-options + [role="alertdialog"] {
   border: 1px solid var(--board-needs-human-border);
   border-radius: var(--radius-xl);

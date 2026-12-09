@@ -14,10 +14,10 @@ test("AC-374〜AC-380・AC-384・AC-386・AC-389 #1357: 課題の詳細の保留
   await expect(questions).toContainText(
     "取り消しは、実行中の処理にも効かせますか",
   );
-  await expect(questions.getByRole("listitem")).toHaveText([
-    "実行中にも効かせる（推奨）",
-    "待ちの処理だけ",
-  ]);
+  await expect(questions.getByTestId("plan-question")).toHaveCount(4);
+  await expect(
+    questions.getByTestId("plan-question").first().getByRole("listitem"),
+  ).toHaveText(["実行中にも効かせる（推奨）", "待ちの処理だけ"]);
   await expect(questions).toContainText(
     "推奨の理由: 課題の説明が、すぐ止めたいと書いているため",
   );

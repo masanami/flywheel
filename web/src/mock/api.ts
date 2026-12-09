@@ -346,6 +346,13 @@ export function createMockApi(
                 raised_at: h.raised_at,
                 run_id: null,
                 scope: h.scope,
+                // 下書きづくりの記録が指している保留のうち、理由が問い・回数の上限のものだけ、記録に残っている問いの数を持つ（失敗の保留は持たない）
+                spec_draft_questions:
+                  m.specDraft?.hold_id === h.hold_id &&
+                  (m.specDraft.hold_reason === "spec_question" ||
+                    m.specDraft.hold_reason === "spec_attempt_limit")
+                    ? m.specDraft.questions.length
+                    : null,
                 supervisor_findings: h.supervisor_findings,
                 supervisor_recommendation: h.supervisor_recommendation,
                 task_id: h.task_id,

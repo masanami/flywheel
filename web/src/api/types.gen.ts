@@ -969,6 +969,7 @@ export interface Question {
   raised_at: string;
   run_id: string | null;
   scope: string;
+  spec_draft_questions: number | null;
   supervisor_findings: string | null;
   supervisor_recommendation: string | null;
   task_id: string | null;

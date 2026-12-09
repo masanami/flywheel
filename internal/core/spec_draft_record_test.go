@@ -517,6 +517,83 @@ func TestSpecDraft_DetailCarriesTheRecordAndTheOpenHold(t *testing.T) { // AC-35
 	}
 }
 
+// 問いの一覧（ListUnansweredHolds）は、下書きの記録が指している保留にだけ問いの数を付ける。
+func TestListUnansweredHolds_MarksTheSpecDraftHoldWithItsQuestionCount(t *testing.T) {
+	t.Parallel()
+	f, id := newDraftFixture(t)
+	cid, _ := parseChallengeID(id)
+	var holdID int64
+	if err := f.s.db.Write(context.Background(), func(tx *sql.Tx) error {
+		res, err := tx.Exec(`INSERT INTO hold (challenge_id, question, from_status, raised_at) VALUES (?, 'q', 'classified', '2026-11-26T00:00:00.000Z')`, cid)
+		if err != nil {
+			return err
+		}
+		holdID, err = res.LastInsertId()
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	questions := []SpecDraftQuestion{
+		{Question: "Q1?", Options: []SpecDraftOption{{Label: "a"}, {Label: "b"}}, Recommended: 1, Reason: "r1"},
+		{Question: "Q2?", Options: []SpecDraftOption{{Label: "c"}, {Label: "d"}}, Recommended: 2, Reason: "r2"},
+	}
+	why := SpecDraftHoldQuestion
+	putSpecDraft(t, f.s, id, specDraftUpdate{State: SpecDraftStateAwaitingOwner, Attempts: 1, Questions: questions, HoldRowID: &holdID, HoldReason: &why})
+
+	holds, err := f.s.ListUnansweredHolds(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(holds) != 1 || holds[0].SpecDraftQuestions == nil || *holds[0].SpecDraftQuestions != 2 {
+		t.Fatalf("draft hold = %+v, want SpecDraftQuestions 2", holds)
+	}
+
+	// 回数の上限で止まった保留も、問いが残っていれば詳細へ誘導するので、問いの数が付く。
+	if err := f.s.db.Write(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE spec_draft SET hold_reason = ? WHERE challenge_id = ?`, string(SpecDraftHoldAttemptLimit), cid)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	holds, err = f.s.ListUnansweredHolds(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(holds) != 1 || holds[0].SpecDraftQuestions == nil || *holds[0].SpecDraftQuestions != 2 {
+		t.Fatalf("attempt-limit draft hold = %+v, want SpecDraftQuestions 2", holds)
+	}
+
+	// 下書きづくりが失敗した保留（問いが無い）には、問いへの回答待ちの印は付かない。
+	if err := f.s.db.Write(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE spec_draft SET hold_reason = ? WHERE challenge_id = ?`, string(SpecDraftHoldFailed), cid)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	holds, err = f.s.ListUnansweredHolds(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(holds) != 1 || holds[0].SpecDraftQuestions != nil {
+		t.Fatalf("failed draft hold = %+v, want SpecDraftQuestions nil", holds)
+	}
+
+	// 下書きの記録がこの保留を指していなければ、同じ課題の保留でも印は付かない。
+	if err := f.s.db.Write(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE spec_draft SET hold_id = NULL, hold_reason = NULL WHERE challenge_id = ?`, cid)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	holds, err = f.s.ListUnansweredHolds(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(holds) != 1 || holds[0].SpecDraftQuestions != nil {
+		t.Errorf("other hold = %+v, want SpecDraftQuestions nil", holds)
+	}
+}
+
 func TestUpdateSpecDraft_RejectsValuesOutsideTheClosedSets(t *testing.T) {
 	t.Parallel()
 	f, id := newDraftFixture(t)

@@ -725,3 +725,57 @@ for (const colorScheme of ["light", "dark"] as const) {
     );
   });
 }
+
+const betaUrl = "/?mock=waiting#/a/beta/waiting";
+
+test("#1791: 仕様の下書きの問いの行には回答ボタンが出ず、「問いの詳細を見る」で課題の詳細へ移り、詳細で問いごとの中身を読んで答えられる", async ({
+  page,
+}) => {
+  await page.goto(betaUrl);
+  const row = page.locator('li.waiting-row[data-challenge-id="C-4"]');
+  await openRow(row);
+  await expect(row.getByTestId("spec-draft-pointer")).toContainText(
+    "問いが 4 件残っています",
+  );
+  await expect(row.getByTestId("hold-option-button")).toHaveCount(0);
+  await expect(
+    row.getByRole("button", { name: "対話の欄で答える" }),
+  ).toHaveCount(0);
+  // 「詳細」のリンクと二重にならない
+  await expect(
+    row.getByRole("link", { name: "詳細", exact: true }),
+  ).toHaveCount(0);
+  await row.getByRole("link", { name: "問いの詳細を見る" }).click();
+  await expect(page).toHaveURL(/#\/a\/beta\/challenges\/C-4/);
+  const frame = page.locator(".detail-question");
+  const questions = frame.getByTestId("spec-questions");
+  await expect(questions.getByTestId("plan-question")).toHaveCount(4);
+  await expect(questions).toContainText(
+    "取り消した予約の枠は、すぐ空きに戻しますか",
+  );
+  await expect(questions).toContainText(
+    "推奨の理由: 取り消しの取り違えを後から直せるようにするため",
+  );
+  // 選択肢の名前は見出しとボタンに重ならない
+  await expect(
+    frame.getByRole("button", { name: "推奨のまま進める" }),
+  ).toHaveCount(1);
+  await expect(frame.getByText("推奨のまま進める")).toHaveCount(1);
+  await frame.getByRole("button", { name: "推奨のまま進める" }).click();
+  await page.getByTestId("hold-confirm-send").click();
+  await expect(page.locator(".detail-question")).toHaveCount(0);
+});
+
+test("#1791: 通常の選択肢つきの問いの行では、選択肢の名前がボタンに 1 回だけ出て、行の中で答えられる", async ({
+  page,
+}) => {
+  await page.goto(betaUrl);
+  const row = page.locator('li.waiting-row[data-challenge-id="C-7"]');
+  await openRow(row);
+  await expect(row.getByTestId("spec-draft-pointer")).toHaveCount(0);
+  const buttons = row.getByTestId("hold-option-button");
+  await expect(buttons).toHaveCount(2);
+  await expect(row.getByText("この案で分ける")).toHaveCount(1);
+  await buttons.first().click();
+  await expect(row.getByTestId("hold-confirm")).toBeVisible();
+});

@@ -78,10 +78,13 @@ export function AnswerHolds({
   holds,
   onChanged,
   onAnswered,
+  showQuestions,
 }: {
   agentName: string;
   challengeId: string;
   holds: readonly AnswerableHold[];
+  // 問いの文を各問いの上に出すか。既定は問いが 2 件以上のとき。一覧に出ない問いがほかにあるときは呼び出し元が true にする。
+  showQuestions?: boolean;
   onChanged: () => void;
   onAnswered?: (a: { challengeId: string; label: string } | null) => void;
 }) {
@@ -110,7 +113,7 @@ export function AnswerHolds({
           key={`${q.hold_id}:${q.check ?? ""}`}
           hold={q}
           state={state}
-          showQuestion={holds.length > 1}
+          showQuestion={showQuestions ?? holds.length > 1}
         />
       ))}
       <HoldAnswerNotices state={state} />
