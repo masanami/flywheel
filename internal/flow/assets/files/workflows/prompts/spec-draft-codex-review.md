@@ -7,6 +7,7 @@
 - downstream-implementability: 現行の文書・実コード・権限・設計を読み、着手できるか。実装対象の境界や必須の前提が欠けていないか。根拠のない仮定で採択しない。
 
 文面の「これまでの問いと答え」と「オーナーの添え書き」を仕様上の決定として確認し、その反映漏れ・矛盾を blocker とする。同じ決定を未決に戻さない。「未決:」は needs_user_input で報告する。
+文面の「## 要求の文書」も仕様上の決定として確認し、下書きが要求の文書と食い違う所を blocker とする。要求の文書で決まっていることを needs_user_input にしない。
 書き方で解消でき、挙動や範囲や設計を変えない不備は blocker。製品方針の決定が必要なら needs_user_input。任意の改善は minor。
 各指摘に section、quote（実際の該当箇所）、problem、severity、suggested_fix（具体的な修正または決める論点）を返す。
 outcome = ok、findings = 指摘の一覧（無ければ []）、summary = 結果の要点。確認できないときは failure、findings = []、summary に理由を書く。
