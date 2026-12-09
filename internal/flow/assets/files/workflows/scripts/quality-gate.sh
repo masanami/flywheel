@@ -13,11 +13,16 @@
 #
 # 宣言の形: {"lint": "<コマンド>", "typecheck": "<コマンド>", "test": "<コマンド>"}（どれも省略可。値は runner と同じ約束:
 # シェルを介さず、plugin/scripts/config/command-allowlist.txt に載った実行系だけ）。このリポジトリでは {"test": "make check"}。
+# ゲートの値は {"cmd": "<コマンド>", "dir": "<ディレクトリ>"} でもよく、最上位の "dir" は全ゲートの既定（ゲートの dir が優先。
+# claude-harness 5.6.0 の #436 と同じ規則）。dir はリポジトリのルートからの相対パスで、実行の前に検査する（'..'・絶対パス・'~'・
+# 実在しない・ディレクトリでない・リンクで外へ出るものは、どのゲートも走らせずに undeclared）。dir を含む宣言は runner に
+# --<ゲート>-dir で渡し、claude-harness プラグイン 5.6.0 以上を求める（足りなければ undeclared。dir の無い宣言は版を問わない）。
+# dir のある宣言では、どちらにも dir が無いゲートはルート（"."）で実行し、記録（gates.gates.<名前>.dir）に実行したディレクトリが残る。
 #
 # stdout に JSON を 1 つ出す（schemas/quality-gate.json）。result は pass | fail | undeclared。ゲートが落ちても exit 0。
 #   fail: ゲートが落ちた。failure_excerpt に、落ちたゲートの出力の末尾（4000 バイトまで）を載せる（fix へ渡す）
-#   undeclared: 宣言が宛先にも home にも無い・JSON として読めない・知らないキーや文字列でない値がある・ゲートが 1 つも走らない（runner の exit 3）・
-#               コマンドの形が拒否された（runner の exit 4）。message に直し方を載せる
+#   undeclared: 宣言が宛先にも home にも無い・JSON として読めない・知らないキーや形の違う値がある・dir が拒否された・dir に対してプラグインが
+#               古い・ゲートが 1 つも走らない（runner の exit 3）・コマンドの形か dir が runner に拒否された（runner の exit 4）。message に直し方を載せる
 # 実行のエラー（未コミットの変更・base を取得できない・runner が JSON を返さない・実行中に HEAD や作業ツリーが変わった・
 # home の宣言が読めない／run の始めから変わった）は
 # stderr に理由を出して非 0 で終わる（runtime は step_error にする。fail-closed）。
@@ -80,6 +85,86 @@ failed_output() {
   fi
 }
 
+# DIR_MIN_PLUGIN は gate の dir を runner へ渡せる claude-harness プラグインの最小の版（claude-harness#436）。
+# flywheel が受けるプラグインの下限（internal/flow/plugin.go の PluginMin）とは別で、dir のある宣言のときだけ求める。
+DIR_MIN_PLUGIN="5.6.0"
+
+# semver_ge <版> <下限> は、版 X.Y.Z[-pre][+build] が下限以上なら 0。build は比較に使わず、pre の付く版は同じ X.Y.Z の無印より小さい。
+# 版として読めなければ 2（呼び出し側で fail-closed にする）。
+semver_ge() {
+  local v="${1%%+*}" min="$2" pre="" i
+  local -a vn mn
+  case "$v" in *-*) pre="${v#*-}"; v="${v%%-*}" ;; esac
+  [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 2
+  IFS=. read -r -a vn <<<"$v"
+  IFS=. read -r -a mn <<<"$min"
+  for i in 0 1 2; do
+    if [ "$((10#${vn[$i]}))" -gt "$((10#${mn[$i]}))" ]; then return 0; fi
+    if [ "$((10#${vn[$i]}))" -lt "$((10#${mn[$i]}))" ]; then return 1; fi
+  done
+  [ -z "$pre" ]
+}
+
+# plugin_version は解決したプラグインの版を出す。runtime が HARNESS_PLUGIN_VERSION で渡す値を使い、無ければ HARNESS_SCRIPTS_DIR（<プラグイン>/scripts）
+# の隣の .claude-plugin/plugin.json の version を読む（internal/flow/plugin.go の ResolvePlugin と同じ置き場）。読めなければ何も出さず 1。
+plugin_version() {
+  local v="${HARNESS_PLUGIN_VERSION:-}" manifest
+  if [ -z "$v" ]; then
+    manifest="${HARNESS_SCRIPTS_DIR}/../.claude-plugin/plugin.json"
+    [ -f "$manifest" ] && v="$(jq -r '.version // empty' "$manifest" 2>/dev/null)"
+  fi
+  [ -n "$v" ] || return 1
+  printf '%s' "$v"
+}
+
+# check_gate_dir は dir（リポジトリのルートからの相対パス）を検査する（claude-harness の plugin/scripts/quality-check-runner.sh の
+# resolve_gate_dir と同じ規則。fail-closed）。違反なら 1 を返し GATE_DIR_ERROR に理由を入れる。
+# リンクの解決は `cd -P` と `pwd -P` で行う（macOS にも Linux にもある。realpath・readlink -f には頼らない）。
+check_gate_dir() {
+  local dir="$1" top real_top real
+  GATE_DIR_ERROR=""
+  case "$dir" in
+    "")
+      GATE_DIR_ERROR="the directory is empty"; return 1 ;;
+    /*)
+      GATE_DIR_ERROR="the directory must be relative to the repository root, not an absolute path"; return 1 ;;
+    "~"*)
+      GATE_DIR_ERROR="the directory must be relative to the repository root ('~' is not expanded)"; return 1 ;;
+    ..|../*|*/..|*/../*)
+      GATE_DIR_ERROR="the directory must not contain a '..' component"; return 1 ;;
+  esac
+  if [[ "$dir" == *[[:cntrl:]]* ]]; then
+    GATE_DIR_ERROR="the directory must not contain control characters"
+    return 1
+  fi
+  top="$(git rev-parse --show-toplevel 2>/dev/null)" || top=""
+  if [ -z "$top" ]; then
+    GATE_DIR_ERROR="not inside a git work tree; the directory is relative to the repository root"
+    return 1
+  fi
+  real_top="$(cd -P -- "$top" 2>/dev/null && pwd -P)" || real_top=""
+  if [ -z "$real_top" ]; then
+    GATE_DIR_ERROR="cannot resolve the repository root '${top}'"
+    return 1
+  fi
+  if [ ! -d "${real_top}/${dir}" ]; then
+    GATE_DIR_ERROR="'${dir}' does not exist or is not a directory under the repository root '${real_top}'"
+    return 1
+  fi
+  real="$(cd -P -- "${real_top}/${dir}" 2>/dev/null && pwd -P)" || real=""
+  if [ -z "$real" ]; then
+    GATE_DIR_ERROR="cannot enter '${dir}' under the repository root '${real_top}'"
+    return 1
+  fi
+  case "$real" in
+    "$real_top" | "$real_top"/*) ;;
+    *)
+      GATE_DIR_ERROR="'${dir}' resolves to '${real}', which is outside the repository root '${real_top}'"
+      return 1 ;;
+  esac
+  return 0
+}
+
 # tree_state は HEAD と、未コミットの変更（追跡外のファイルを含む。.gitignore のものは除く）の一覧。
 tree_state() {
   git rev-parse HEAD && git status --porcelain --untracked-files=all
@@ -130,23 +215,76 @@ if [ -n "$DECL_HOME_PATH" ]; then
 else
   home_hint='利用者の home（~/.claude-harness/repos/<owner>/<repo>/quality-gate.json。origin の URL から <owner>/<repo> を求められないリポジトリでは読まない）'
 fi
-how_to="宣言を置く（例: {\"test\": \"make check\"}。値はシェルを介さずに実行され、plugin/scripts/config/command-allowlist.txt に載った実行系だけが通る）か、pre-commit 等で同じゲートが既に回るなら、ワークフローの上書き（.claude-harness/overrides/ticket.yaml）で quality を省く（docs/harness-runtime-overrides.md §5.2）。宣言は PR の宛先から読むので、宣言を足すコミットを先に ${base} へ入れてから再実行する。リポジトリにコミットしたくなければ、${home_hint}に置いて新しい run を始める（宛先に宣言が無いときだけ読む）"
+how_to="宣言を置く（例: {\"test\": \"make check\"}。値はシェルを介さずに実行され、plugin/scripts/config/command-allowlist.txt に載った実行系だけが通る。下のディレクトリで実行するなら {\"test\": {\"cmd\": \"npm test\", \"dir\": \"web\"}}。dir はリポジトリのルートからの相対パスで、'..'・絶対パス・'~' は使えず、claude-harness プラグイン ${DIR_MIN_PLUGIN} 以上が要る）か、pre-commit 等で同じゲートが既に回るなら、ワークフローの上書き（.claude-harness/overrides/ticket.yaml）で quality を省く（docs/harness-runtime-overrides.md §5.2）。宣言は PR の宛先から読むので、宣言を足すコミットを先に ${base} へ入れてから再実行する。リポジトリにコミットしたくなければ、${home_hint}に置いて新しい run を始める（宛先に宣言が無いときだけ読む）"
 
 if [ "$decl_source" = "none" ]; then
   emit undeclared "" null "" "品質ゲートのコマンドの宣言 ${decl_path} が PR の宛先 origin/${base}（${base_commit}）にも、${home_hint}にも無い。${how_to}"
   exit 0
 fi
 # JSON の値がちょうど 1 つで、それがオブジェクトであること（複数の値を並べた宣言は、どれを読んだかが曖昧になるので拒否する）。
-if ! jq -s -e 'length == 1 and (.[0] | type == "object" and ((keys - ["lint", "typecheck", "test"]) | length == 0) and all(.[]; type == "string"))' <<<"$decl" >/dev/null 2>&1; then
-  emit undeclared "$decl_sha" null "" "${where} が宣言の形になっていない（JSON のオブジェクト 1 つで、キーは lint・typecheck・test、値は文字列だけ）。${how_to}"
+# ゲートの値は文字列か {"cmd": 文字列, "dir": 文字列（省略可）}。最上位の dir は文字列。
+if ! jq -s -e 'length == 1 and (.[0] | type == "object"
+      and ((keys - ["lint", "typecheck", "test", "dir"]) | length == 0)
+      and ((has("dir") | not) or (.dir | type == "string"))
+      and all(to_entries[] | select(.key != "dir") | .value;
+              type == "string"
+              or (type == "object" and ((keys - ["cmd", "dir"]) | length == 0)
+                  and (.cmd | type == "string") and ((has("dir") | not) or (.dir | type == "string")))))' <<<"$decl" >/dev/null 2>&1; then
+  emit undeclared "$decl_sha" null "" "${where} が宣言の形になっていない（JSON のオブジェクト 1 つで、キーは lint・typecheck・test と既定の dir、ゲートの値は文字列か {\"cmd\": 文字列, \"dir\": 文字列}、dir は文字列）。${how_to}"
   exit 0
 fi
 
+# dir は最上位とゲートごとの全部を、どのゲートも走らせる前に検査する（1 つでも外れたら undeclared）。末尾の改行も値のうち
+# （$(...) に削らせない。制御文字を含む dir は check_gate_dir が拒否する）。
+has_dir="false"
+dir_labels=()
+dir_values=()
+if jq -e 'has("dir")' <<<"$decl" >/dev/null; then
+  has_dir="true"
+  dir_labels+=("最上位")
+  dir_values+=("$(jq -j '.dir' <<<"$decl"; printf x)")
+fi
+for gate in lint typecheck test; do
+  if jq -e --arg g "$gate" '(.[$g] | type) == "object" and (.[$g] | has("dir"))' <<<"$decl" >/dev/null; then
+    has_dir="true"
+    dir_labels+=("$gate")
+    dir_values+=("$(jq -j --arg g "$gate" '.[$g].dir' <<<"$decl"; printf x)")
+  fi
+done
+for i in ${dir_values[@]+"${!dir_values[@]}"}; do
+  d="${dir_values[$i]%x}"
+  if ! check_gate_dir "$d"; then
+    emit undeclared "$decl_sha" null "" "${where} の ${dir_labels[$i]} の dir（${d}）が拒否された: ${GATE_DIR_ERROR}。dir はリポジトリのルートからの相対パスで、'..'・絶対パス・'~'・実在しないディレクトリ・リンクでリポジトリの外へ出るものは使えない。ゲートは 1 つも実行していない。${how_to}"
+    exit 0
+  fi
+done
+
+# dir を渡せるのは claude-harness プラグイン 5.6.0 以上。dir のある宣言のときだけ求める（dir の無い宣言は、プラグインの対応範囲のままの版で今までどおり）。
+if [ "$has_dir" = "true" ]; then
+  plugin_ver="$(plugin_version)" || plugin_ver=""
+  semver_ge "$plugin_ver" "$DIR_MIN_PLUGIN"
+  case $? in
+    0) ;;
+    1)
+      emit undeclared "$decl_sha" null "" "${where} に dir がある。dir には claude-harness プラグイン ${DIR_MIN_PLUGIN} 以上が要るが、入っているのは ${plugin_ver}。プラグインを更新するか、dir を外して宣言を直す。ゲートは 1 つも実行していない。${how_to}"
+      exit 0 ;;
+    *)
+      emit undeclared "$decl_sha" null "" "${where} に dir がある。dir には claude-harness プラグイン ${DIR_MIN_PLUGIN} 以上が要るが、プラグインの版を読めなかった（読んだ値: '${plugin_ver}'）。ゲートは 1 つも実行していない。${how_to}"
+      exit 0 ;;
+  esac
+fi
+
+# 実行するディレクトリは ゲートの dir → 最上位の dir → ルート（"."）の順。dir のある宣言では、実行するゲートすべてに
+# --<ゲート>-dir を渡す（runner も同じ規則で実行の前に検査し、違反は exit 4）。dir の無い宣言には渡さない（5.6.0 より前の runner が知らない引数のため）。
 args=()
 for gate in lint typecheck test; do
-  cmd="$(jq -r --arg g "$gate" '.[$g] // ""' <<<"$decl")"
+  cmd="$(jq -r --arg g "$gate" '.[$g] | if type == "object" then .cmd else (. // "") end' <<<"$decl")"
   if [ -n "$cmd" ]; then
     args+=("--${gate}" "$cmd")
+    if [ "$has_dir" = "true" ]; then
+      dir="$(jq -j --arg g "$gate" '(if (.[$g] | type) == "object" then .[$g].dir else null end) // .dir // "."' <<<"$decl"; printf x)"
+      args+=("--${gate}-dir" "${dir%x}")
+    fi
   fi
 done
 
@@ -186,7 +324,7 @@ case "$rc" in
     emit undeclared "$decl_sha" "$gates" "" "${where} に、実行するゲート（lint・typecheck・test）が 1 つも無い。何も検査していない状態を通過とは扱わない。${how_to}"
     ;;
   4)
-    emit undeclared "$decl_sha" null "" "${where} のコマンドが拒否された: $(tail -c "$excerpt_bytes" "$errf" | tr '\n' ' ')。${how_to}"
+    emit undeclared "$decl_sha" null "" "${where} のコマンドか実行するディレクトリが拒否された: $(tail -c "$excerpt_bytes" "$errf" | tr '\n' ' ')。${how_to}"
     ;;
   *)
     echo "Error: quality-check-runner.sh failed (exit ${rc})" >&2
