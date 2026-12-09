@@ -218,8 +218,8 @@ func (s *Store) addChildQuestionSuperviseCounts(ctx context.Context, cycleID str
 		return nil
 	}
 	return classifyReadWriteErr(s.db.Read(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT hand, result FROM supervisor_action WHERE cycle_id = ? AND stop_kind IN (?, ?)`,
-			cycleDBIDOf(cycleID), string(StopKindChildQuestion), string(StopKindSpecQuestion))
+		rows, err := tx.QueryContext(ctx, `SELECT hand, result FROM supervisor_action WHERE cycle_id = ? AND stop_kind IN (?, ?, ?)`,
+			cycleDBIDOf(cycleID), string(StopKindChildQuestion), string(StopKindSpecQuestion), string(StopKindSpecAttemptLimit))
 		if err != nil {
 			return err
 		}

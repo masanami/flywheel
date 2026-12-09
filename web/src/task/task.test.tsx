@@ -195,6 +195,7 @@ function show(o: Over = {}): ShowCardResponse {
     plans: [],
     runs: o.runs ?? [],
     source_binding: null,
+    request_document: null,
     requirement: null,
     slice_split: null,
     source_children: o.source_children ?? [],

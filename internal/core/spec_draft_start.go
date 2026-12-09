@@ -50,8 +50,9 @@ func specDraftBudgetMicros(agent *AgentDeclaration, c *Connector) int64 {
 }
 
 // formatSpecBrief は下書きづくりの文面のファイル（Markdown）を組み立てる。中身の無い節は見出しごと書かない。
-// binding は課題の取り込み元（無ければ nil）。
-func formatSpecBrief(title, description string, binding *sourceBinding, d SpecDraft) string {
+// binding は課題の取り込み元（無ければ nil）。request は課題が読む要求の文書（無ければ nil）。あれば節「要求の文書」を
+// 「説明」の前に書き、課題自身の取り込み元の Issue の本文が要求の文書のときは、同じ文の「説明」を書かない。
+func formatSpecBrief(title, description string, binding *sourceBinding, d SpecDraft, request *RequestDocument) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n", oneLine(title))
 	section := func(heading, body string) {
@@ -59,7 +60,13 @@ func formatSpecBrief(title, description string, binding *sourceBinding, d SpecDr
 			fmt.Fprintf(&b, "\n## %s\n%s\n", heading, body)
 		}
 	}
-	section("説明", description)
+	if request != nil {
+		// 本文は全文のまま書く（前後の改行も削らない）。
+		fmt.Fprintf(&b, "\n## 要求の文書\n%s\n", specBriefRequestSection(request))
+	}
+	if !specBriefOmitsDescription(request) {
+		section("説明", description)
+	}
 	if binding != nil {
 		section("取り込み元", fmt.Sprintf("- 指定: %s\n- URL: %s", binding.ExternalKey, binding.URL))
 	}
@@ -287,10 +294,12 @@ type specDraftStartContext struct {
 	title       string
 	description string
 	binding     *sourceBinding
-	draft       SpecDraft
-	repo        *ConnectorRepo
-	connector   *Connector
-	maxMicros   int64
+	// request は始める時点で読んだ課題の要求の文書（無ければ nil）。文面のファイルと、始める前の指紋の記録の元になる。
+	request   *RequestDocument
+	draft     SpecDraft
+	repo      *ConnectorRepo
+	connector *Connector
+	maxMicros int64
 }
 
 var errSpecDraftNotStartable = errors.New("core: the spec draft cannot be started now")
@@ -332,6 +341,10 @@ func (s *Store) beginSpecDraftRun(ctx context.Context, in DelegateInput, cid int
 		if err != nil {
 			return err
 		}
+		request, err := loadRequestDocument(ctx, tx, cid)
+		if err != nil {
+			return err
+		}
 		active, err := activeDelegationCount(ctx, tx)
 		if err != nil {
 			return err
@@ -358,7 +371,7 @@ func (s *Store) beginSpecDraftRun(ctx context.Context, in DelegateInput, cid int
 		if !ok {
 			return fmt.Errorf("core: malformed run id %q", row.ID)
 		}
-		out = &specDraftStartContext{runID: runID, title: ch.Title, description: ch.Description, binding: binding, draft: *d,
+		out = &specDraftStartContext{runID: runID, title: ch.Title, description: ch.Description, binding: binding, request: request, draft: *d,
 			repo: repo, connector: connector, maxMicros: maxMicros}
 		return nil
 	})
@@ -392,8 +405,11 @@ func (s *Store) prepareSpecDraftStart(ctx context.Context, git SlotGit, sc *spec
 		return nil, fmt.Errorf("write the spec brief: %w", err)
 	}
 	briefFile := filepath.Join(runDir, specBriefFileName)
-	if err := os.WriteFile(briefFile, []byte(formatSpecBrief(sc.title, sc.description, sc.binding, sc.draft)), 0o644); err != nil {
+	if err := os.WriteFile(briefFile, []byte(formatSpecBrief(sc.title, sc.description, sc.binding, sc.draft, sc.request)), 0o644); err != nil {
 		return nil, fmt.Errorf("write the spec brief: %w", err)
+	}
+	if err := writeRequestDocumentBefore(runDir, sc.request); err != nil {
+		return nil, err
 	}
 	if err := os.MkdirAll(workDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create the spec draft directory: %w", err)
