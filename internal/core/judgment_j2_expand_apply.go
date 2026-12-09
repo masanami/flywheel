@@ -210,7 +210,7 @@ func (s *Store) finalizeJ2ExpandOutput(ctx context.Context, in J2AutoInput, runI
 		}
 		switch v.Verdict {
 		case j2ExpandNone:
-			_, err := setTaskAdditionStateTx(ctx, tx, rec, additionID, TaskAdditionNone, TaskAdditionUpdate{})
+			_, err := setTaskAdditionStateTx(ctx, tx, rec, additionID, TaskAdditionNone, taskAdditionUpdate{})
 			return err
 		case j2ExpandAdd:
 			note, err := applyJ2ExpandAdd(ctx, tx, rec, cid, additionID, vc, v, hold)
@@ -222,7 +222,7 @@ func (s *Store) finalizeJ2ExpandOutput(ctx context.Context, in J2AutoInput, runI
 				return err
 			}
 			// 足す依頼は仕様待ちのまま、保留だけを結ぶ。
-			if _, err := setTaskAdditionStateTx(ctx, tx, rec, additionID, TaskAdditionPending, TaskAdditionUpdate{HoldID: &holdID}); err != nil {
+			if _, err := setTaskAdditionStateTx(ctx, tx, rec, additionID, TaskAdditionPending, taskAdditionUpdate{HoldID: &holdID}); err != nil {
 				return err
 			}
 			res.Note = fmt.Sprintf("判断点の問いで保留にした: H-%d", holdID)
@@ -329,7 +329,7 @@ func applyJ2ExpandAdd(ctx context.Context, tx *sql.Tx, rec *activityRecorder, ci
 			return "", err
 		}
 		if _, err := setTaskAdditionStateTx(ctx, tx, rec, additionID, TaskAdditionAwaitingOwner,
-			TaskAdditionUpdate{Spec: &v.Spec, TotalAfterUSD: &totalUSD, LimitUSD: &limitUSD, HoldID: &holdID}); err != nil {
+			taskAdditionUpdate{Spec: &v.Spec, TotalAfterUSD: &totalUSD, LimitUSD: &limitUSD, HoldID: &holdID}); err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("足した後の見込みが上限を超えるため保留にした: H-%d", holdID), nil
@@ -359,7 +359,7 @@ func createExpandedTasks(ctx context.Context, tx *sql.Tx, rec *activityRecorder,
 	if err != nil {
 		return "", err
 	}
-	if _, err := setTaskAdditionStateTx(ctx, tx, rec, additionID, TaskAdditionApplied, TaskAdditionUpdate{Spec: &v.Spec, TotalAfterUSD: &totalUSD, LimitUSD: &limitUSD}); err != nil {
+	if _, err := setTaskAdditionStateTx(ctx, tx, rec, additionID, TaskAdditionApplied, taskAdditionUpdate{Spec: &v.Spec, TotalAfterUSD: &totalUSD, LimitUSD: &limitUSD}); err != nil {
 		return "", err
 	}
 	ids := make([]string, 0, len(created))
