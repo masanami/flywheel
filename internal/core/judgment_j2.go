@@ -1394,12 +1394,16 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 	var allTasks []Task
 	var specDraft *SpecDraft
 	var specBaseSHA256 string
+	var requestDoc *RequestDocument
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		all, err := listTasks(ctx, tx, cid)
 		if err != nil {
 			return err
 		}
 		allTasks = all
+		if requestDoc, err = loadRequestDocument(ctx, tx, cid); err != nil {
+			return err
+		}
 		if specDraft, err = loadSpecDraft(ctx, tx, cid); err != nil {
 			return err
 		}
@@ -1542,6 +1546,8 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 		{Label: labelChallenge, Content: issueBody},
 		{Label: "ポジション定義", Content: string(posContent)},
 	}
+	// 要求の文書がある課題は、区画「課題」の次に区画「要求の文書」を足す。無い課題は区画を作らない。
+	sections = withRequestDocumentSection(sections, requestDoc, requestDocumentBodyAtJ2)
 	if holdsText := formatHoldsSection(holds); holdsText != "" {
 		sections = append(sections, JudgmentDataSection{Label: labelHoldRecord, Content: holdsText})
 	}

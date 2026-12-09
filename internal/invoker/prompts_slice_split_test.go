@@ -81,8 +81,15 @@ func TestJ1Prompt_LimitIsRaisedByTheAddedSection(t *testing.T) {
 		t.Fatal(err)
 	}
 	added := addedSectionBytes(t, body, j1SliceHeading)
-	if got, want := judgmentPromptLimit["j1.md"], j1BaseLimit+added; got != want {
-		t.Errorf("j1.md limit %d bytes, want %d (%d + %d)", got, want, j1BaseLimit, added)
+	// 区画「要求の文書」の読み方の 1 行（docs/features/request-document.md）も足した分に数える。
+	requestDoc := 0
+	for _, line := range strings.SplitAfter(body, "\n") {
+		if strings.Contains(line, "区画「要求の文書」") {
+			requestDoc += len(line)
+		}
+	}
+	if got, want := judgmentPromptLimit["j1.md"], j1BaseLimit+added+requestDoc; got != want {
+		t.Errorf("j1.md limit %d bytes, want %d (%d + %d + %d)", got, want, j1BaseLimit, added, requestDoc)
 	}
 }
 
