@@ -22,7 +22,7 @@ func TestTaskAddition_CreateReadAndList(t *testing.T) {
 	s, id, tasks := additionFixture(t)
 	ctx := context.Background()
 	spec := `{"tasks":[]}`
-	ta, err := s.CreateTaskAddition(ctx, ChannelCLI, id, TaskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: tasks[0].ID, Spec: &spec})
+	ta, err := s.CreateTaskAddition(ctx, ChannelCLI, id, taskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: tasks[0].ID, Spec: &spec})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestTaskAddition_SecondExpandOfTheSameOriginIsRejected(t *testing.T) {
 	t.Parallel()
 	s, id, tasks := additionFixture(t)
 	ctx := context.Background()
-	in := TaskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: tasks[0].ID}
+	in := taskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: tasks[0].ID}
 	if _, err := s.CreateTaskAddition(ctx, ChannelCLI, id, in); err != nil {
 		t.Fatal(err)
 	}
@@ -85,15 +85,15 @@ func TestTaskAddition_CreateValidation(t *testing.T) {
 	}
 	for name, tc := range map[string]struct {
 		challenge string
-		in        TaskAdditionInput
+		in        taskAdditionInput
 		want      error
 	}{
-		"unknown origin":      {id, TaskAdditionInput{Origin: "followup", OriginTaskID: tasks[0].ID}, ErrValidation},
-		"malformed task id":   {id, TaskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: "x"}, ErrValidation},
-		"missing task":        {id, TaskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: "T-999"}, ErrValidation},
-		"task of another one": {other.ID, TaskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: tasks[0].ID}, ErrValidation},
-		"missing challenge":   {"C-9999", TaskAdditionInput{Origin: TaskAdditionOriginExpand}, ErrNotFound},
-		"no origin task":      {id, TaskAdditionInput{Origin: TaskAdditionOriginExpand}, ErrValidation},
+		"unknown origin":      {id, taskAdditionInput{Origin: "followup", OriginTaskID: tasks[0].ID}, ErrValidation},
+		"malformed task id":   {id, taskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: "x"}, ErrValidation},
+		"missing task":        {id, taskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: "T-999"}, ErrValidation},
+		"task of another one": {other.ID, taskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: tasks[0].ID}, ErrValidation},
+		"missing challenge":   {"C-9999", taskAdditionInput{Origin: TaskAdditionOriginExpand}, ErrNotFound},
+		"no origin task":      {id, taskAdditionInput{Origin: TaskAdditionOriginExpand}, ErrValidation},
 	} {
 		if _, err := s.CreateTaskAddition(ctx, ChannelCLI, tc.challenge, tc.in); !errors.Is(err, tc.want) {
 			t.Errorf("%s: err = %v, want %v", name, err, tc.want)
@@ -105,7 +105,7 @@ func TestTaskAddition_StateTransitions(t *testing.T) {
 	t.Parallel()
 	s, id, tasks := additionFixture(t)
 	ctx := context.Background()
-	ta, err := s.CreateTaskAddition(ctx, ChannelCLI, id, TaskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: tasks[0].ID})
+	ta, err := s.CreateTaskAddition(ctx, ChannelCLI, id, taskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: tasks[0].ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestTaskAddition_StateTransitions(t *testing.T) {
 		return err
 	})
 	total, limit, hold := 30.0, 20.0, int64(1)
-	got, err := s.SetTaskAdditionState(ctx, ChannelCLI, ta.ID, TaskAdditionAwaitingOwner, TaskAdditionUpdate{TotalAfterUSD: &total, LimitUSD: &limit, HoldID: &hold})
+	got, err := s.SetTaskAdditionState(ctx, ChannelCLI, ta.ID, TaskAdditionAwaitingOwner, taskAdditionUpdate{TotalAfterUSD: &total, LimitUSD: &limit, HoldID: &hold})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,21 +124,21 @@ func TestTaskAddition_StateTransitions(t *testing.T) {
 	}
 	// 開いている間は、値の更新だけの書き込みもできる（仕様待ちへ戻すことも）。
 	spec := `{"tasks":[1]}`
-	if got, err = s.SetTaskAdditionState(ctx, ChannelCLI, ta.ID, TaskAdditionPending, TaskAdditionUpdate{Spec: &spec}); err != nil || got.Spec == nil || *got.Spec != spec {
+	if got, err = s.SetTaskAdditionState(ctx, ChannelCLI, ta.ID, TaskAdditionPending, taskAdditionUpdate{Spec: &spec}); err != nil || got.Spec == nil || *got.Spec != spec {
 		t.Errorf("back to pending: %+v, err %v", got, err)
 	}
-	got, err = s.SetTaskAdditionState(ctx, ChannelCLI, ta.ID, TaskAdditionApplied, TaskAdditionUpdate{})
+	got, err = s.SetTaskAdditionState(ctx, ChannelCLI, ta.ID, TaskAdditionApplied, taskAdditionUpdate{})
 	if err != nil || got.State != TaskAdditionApplied || got.DecidedAt == nil {
 		t.Fatalf("applied = %+v, err %v; want decided_at recorded", got, err)
 	}
 	// 閉じた足す依頼は動かせない。
-	if _, err := s.SetTaskAdditionState(ctx, ChannelCLI, ta.ID, TaskAdditionPending, TaskAdditionUpdate{}); !errors.Is(err, ErrInvalidTransition) {
+	if _, err := s.SetTaskAdditionState(ctx, ChannelCLI, ta.ID, TaskAdditionPending, taskAdditionUpdate{}); !errors.Is(err, ErrInvalidTransition) {
 		t.Errorf("reopen: err = %v, want ErrInvalidTransition", err)
 	}
-	if _, err := s.SetTaskAdditionState(ctx, ChannelCLI, ta.ID, "bogus", TaskAdditionUpdate{}); !errors.Is(err, ErrValidation) {
+	if _, err := s.SetTaskAdditionState(ctx, ChannelCLI, ta.ID, "bogus", taskAdditionUpdate{}); !errors.Is(err, ErrValidation) {
 		t.Errorf("bogus state: err = %v, want ErrValidation", err)
 	}
-	if _, err := s.SetTaskAdditionState(ctx, ChannelCLI, "TA-99", TaskAdditionNone, TaskAdditionUpdate{}); !errors.Is(err, ErrNotFound) {
+	if _, err := s.SetTaskAdditionState(ctx, ChannelCLI, "TA-99", TaskAdditionNone, taskAdditionUpdate{}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("missing: err = %v, want ErrNotFound", err)
 	}
 }
@@ -148,7 +148,7 @@ func TestTaskAddition_TaskIDsComeFromTheTaskMark(t *testing.T) {
 	t.Parallel()
 	s, id, tasks := additionFixture(t)
 	ctx := context.Background()
-	ta, err := s.CreateTaskAddition(ctx, ChannelCLI, id, TaskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: tasks[0].ID})
+	ta, err := s.CreateTaskAddition(ctx, ChannelCLI, id, taskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: tasks[0].ID})
 	if err != nil {
 		t.Fatal(err)
 	}
