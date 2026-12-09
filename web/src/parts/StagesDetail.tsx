@@ -1,6 +1,7 @@
 import type { StageExpected, StageIssue, StagePair } from "../api/types.gen.ts";
 import { EXPECTED_KIND_LABELS, label } from "../labels.ts";
 import { ClampedText } from "./ClampedText.tsx";
+import { Tag } from "./Tag.tsx";
 import { ACTUAL_MISSING_MARK, EXPECTED_MISSING_MARK } from "./stage-marks.ts";
 
 // 論点（問い・選択肢・推奨の印）。読み取り専用。
@@ -63,24 +64,56 @@ export function IssuesView({
 // 予想の例 1 つ。種類・場面・変更前・変更後を出す（仕様の表の各例と同じ。ターミナルの要約も変更前を出す）。
 function ExpectedBody({
   e,
-  detail = false,
   beforeLabel = "変更前",
-}: { e: StageExpected; detail?: boolean; beforeLabel?: string }) {
+}: { e: StageExpected; beforeLabel?: string }) {
   const kind = label(EXPECTED_KIND_LABELS, e.kind);
-  const scene = detail
-    ? [kind, e.scene].filter((s) => s.trim()).join("・")
-    : `${kind}・${e.scene}`;
   return (
     <>
-      予想{scene && `（${scene}）`}:
-      {(!detail || e.before.trim()) && (
-        <div data-field="before">
-          {beforeLabel}: <ClampedText text={e.before} />
+      予想（{kind}・{e.scene}）:
+      <div data-field="before">
+        {beforeLabel}: <ClampedText text={e.before} />
+      </div>
+      <div data-field="after">
+        変更後: <ClampedText text={e.after} />
+      </div>
+    </>
+  );
+}
+
+// 課題の詳細の期待する結果の 1 場面（試作 v8 の .st-scene）: 場面の題（種類の札と場面）、
+// 「現状 → 変更後」の 2 つの枠、その下に実物。空の欄は出さない。
+function DetailScene({
+  e,
+  beforeLabel,
+}: { e: StageExpected; beforeLabel: string }) {
+  const kind = e.kind.trim() ? label(EXPECTED_KIND_LABELS, e.kind) : "";
+  return (
+    <>
+      {(kind || e.scene.trim()) && (
+        <div className="detail-scene-title">
+          {kind && <Tag className="detail-scene-kind">{kind}</Tag>}
+          {e.scene.trim() && <ClampedText text={e.scene} />}
         </div>
       )}
-      {(!detail || e.after.trim()) && (
-        <div data-field="after">
-          変更後: <ClampedText text={e.after} />
+      {(e.before.trim() || e.after.trim()) && (
+        <div className="detail-scene-ba">
+          {e.before.trim() && (
+            <div data-field="before">
+              <small>{beforeLabel}</small>
+              <ClampedText text={e.before} />
+            </div>
+          )}
+          {e.before.trim() && e.after.trim() && (
+            <span className="detail-scene-arrow" aria-hidden="true">
+              →
+            </span>
+          )}
+          {e.after.trim() && (
+            <div data-field="after" className="after">
+              <small>変更後</small>
+              <ClampedText text={e.after} />
+            </div>
+          )}
         </div>
       )}
     </>
@@ -107,27 +140,38 @@ export function PairsView({
   return (
     <section aria-label="予想と実物" data-stage="pairs">
       {!detail && <h3>予想と実物</h3>}
-      <ol>
+      <ol className={detail ? "detail-scenes" : undefined}>
         {pairs.map((p, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: 固定の一覧
-          <li key={i} data-pair={i}>
-            {p.expected ? (
+          <li
+            // biome-ignore lint/suspicious/noArrayIndexKey: 固定の一覧
+            key={i}
+            data-pair={i}
+            className={detail ? "detail-scene" : undefined}
+          >
+            {p.expected && detail ? (
               <div data-field="expected">
-                <ExpectedBody
-                  e={p.expected}
-                  detail={detail}
-                  beforeLabel={beforeLabel}
-                />
+                <DetailScene e={p.expected} beforeLabel={beforeLabel} />
+              </div>
+            ) : p.expected ? (
+              <div data-field="expected">
+                <ExpectedBody e={p.expected} beforeLabel={beforeLabel} />
               </div>
             ) : (
               <div data-field="expected" data-mark="expected-missing">
                 {EXPECTED_MISSING_MARK}
               </div>
             )}
-            {p.actual ? (
+            {p.actual && detail ? (
+              <div data-field="actual" className="detail-scene-actual">
+                <small>
+                  実物{p.actual.scene.trim() && `（${p.actual.scene}）`}
+                </small>
+                {p.actual.after.trim() && <ClampedText text={p.actual.after} />}
+              </div>
+            ) : p.actual ? (
               <div data-field="actual">
                 実物
-                {(!detail || p.actual.scene.trim()) && `（${p.actual.scene}）`}:{" "}
+                {`（${p.actual.scene}）`}:{" "}
                 {p.actual.after.trim() && <ClampedText text={p.actual.after} />}
               </div>
             ) : showActualMark ? (

@@ -79,9 +79,9 @@ describe("札の CSS", () => {
     }
   });
 
-  // 形の規則は「.tag,\n.status-pill {」（まだ Tag にしていない札と共有）
+  // 形の規則は「.tag {」の 1 つ（関係の節の札も Tag になった。#1458 V6）
   it("形（余白・文字・角）は変数を通す", () => {
-    const base = rule(".status-pill");
+    const base = rule(".tag");
     expect(base).toMatch(/padding:[^;]*var\(--space-/);
     expect(base).toMatch(/font-size:\s*var\(--text-/);
     expect(base).toMatch(/border-radius:\s*var\(--radius-/);

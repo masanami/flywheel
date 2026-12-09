@@ -7,8 +7,7 @@ import type {
 } from "../api/types.gen.ts";
 import { graphProgress, layoutGraph } from "../flow/graphLayout.ts";
 import { TICKET_GRAPH, TICKET_LIGHT_GRAPH } from "../mock/flowGraphs.ts";
-import { TaskTree } from "../tree/TaskTree.tsx";
-import { taskFlowExpand } from "./TaskFlow.tsx";
+import { TaskRows } from "./TaskRows.tsx";
 
 afterEach(cleanup);
 
@@ -54,17 +53,27 @@ function task(d: TaskDelegate | null, id = "T-1"): Task {
 
 function renderTree(tasks: Task[]) {
   return render(
-    <TaskTree
-      tasks={tasks.map((t) => ({
+    <TaskRows
+      nodes={tasks.map((t) => ({
         key: t.id,
         id: t.id,
         title: t.title,
         depends_on: [],
         phase: "running",
       }))}
-      expand={taskFlowExpand(tasks)}
+      tasks={tasks}
+      taskHref={(id) => `#/t/${id}`}
     />,
   );
+}
+
+// 段の図の段を押して、その段の細かいステップの図を開く。
+function openStage(stage: string) {
+  const g = screen
+    .getByTestId("task-flow-stages")
+    .querySelector(`[data-stage="${stage}"]`);
+  if (g === null) throw new Error(`段 ${stage} が無い`);
+  fireEvent.click(g);
 }
 
 const label = (id: string) => id;
@@ -238,9 +247,12 @@ test("委譲の記録が無い・steps が 0 件のタスクには ▶ が出な
 test("図の箱・線・文字・凡例の色は、直書きでなく --flow-* の変数を指す", () => {
   renderTree([task(delegate(["prepare:ok", "analyze:fail", "implement"]))]);
   fireEvent.click(screen.getByTestId("task-flow-toggle"));
+  openStage("implement");
+  const stages = screen.getByTestId("task-flow-stages");
   const svg = screen.getByTestId("task-flow-diagram");
   const legend = screen.getByTestId("task-flow-legend");
   const painted = [
+    ...stages.querySelectorAll<SVGElement>("rect, polyline, text"),
     ...svg.querySelectorAll<SVGElement>("rect, polyline, text"),
     ...legend.querySelectorAll<HTMLElement>("[style]"),
   ];
@@ -252,7 +264,9 @@ test("図の箱・線・文字・凡例の色は、直書きでなく --flow-* �
     }
     expect(s.fill || s.stroke || s.color, el.outerHTML).not.toBe("");
   }
-  expect(svg.outerHTML + legend.outerHTML).not.toMatch(/#[0-9a-fA-F]{3,6}\b/);
+  expect(stages.outerHTML + svg.outerHTML + legend.outerHTML).not.toMatch(
+    /#[0-9a-fA-F]{3,6}\b/,
+  );
 });
 
 // #1760: 試作（docs/features/screen-cleanup/prototype/v8.css の .v5-flow）に色を寄せる。
@@ -270,6 +284,25 @@ test("今いるステップは橙の 3px の枠と橙の太字、通った線は
     ),
   ]);
   fireEvent.click(screen.getByTestId("task-flow-toggle"));
+  // 段の図: 今いる段（実装）は橙の 3px、通った段（準備）は濃い灰
+  const stages = screen.getByTestId("task-flow-stages");
+  const nowStage = stages.querySelector<SVGElement>(
+    '[data-stage="implement"] rect',
+  );
+  expect(nowStage?.style.stroke).toBe("var(--flow-current-stroke)");
+  expect(nowStage?.getAttribute("stroke-width")).toBe("3");
+  expect(
+    stages.querySelector<SVGElement>('[data-stage="prepare"] rect')?.style
+      .stroke,
+  ).toBe("var(--flow-visited-stroke)");
+  openStage("prepare");
+  const prep = screen.getByTestId("task-flow-diagram");
+  const visited = prep.querySelector<SVGElement>('[data-step="analyze"] rect');
+  expect(visited?.style.stroke).toBe("var(--flow-visited-stroke)");
+  expect(visited?.getAttribute("stroke-width")).toBe("1.5");
+  const taken = [...prep.querySelectorAll('polyline[data-taken="true"]')];
+  const rest = [...prep.querySelectorAll('polyline[data-taken="false"]')];
+  openStage("implement");
   const svg = screen.getByTestId("task-flow-diagram");
   const now = svg.querySelector('[data-step="implement"]');
   const rect = now?.querySelector<SVGElement>("rect");
@@ -279,12 +312,6 @@ test("今いるステップは橙の 3px の枠と橙の太字、通った線は
   expect(text?.style.fill).toBe("var(--flow-current-text)");
   expect(text?.getAttribute("font-weight")).toBe("700");
 
-  const visited = svg.querySelector<SVGElement>('[data-step="analyze"] rect');
-  expect(visited?.style.stroke).toBe("var(--flow-visited-stroke)");
-  expect(visited?.getAttribute("stroke-width")).toBe("1.5");
-
-  const taken = [...svg.querySelectorAll('polyline[data-taken="true"]')];
-  const rest = [...svg.querySelectorAll('polyline[data-taken="false"]')];
   expect(taken.length).toBeGreaterThan(0);
   expect(rest.length).toBeGreaterThan(0);
   for (const e of taken) {
@@ -300,4 +327,96 @@ test("今いるステップは橙の 3px の枠と橙の太字、通った線は
   expect(screen.getByTestId("task-flow-legend")).toHaveTextContent(
     "点線の線はまだ通っていない道",
   );
+});
+
+// #1458 の決定 9: 図は段にまとめ、ふだんは段の図だけ。細かいステップは段を押したときだけ出す。
+test("段にまとめられる定義は、開くと段の図が出て、細かいステップの図は段を押すまで出ない", () => {
+  renderTree([
+    task(
+      delegate([
+        "resolve:ok",
+        "integration-route:none",
+        "analyze:ok",
+        "workspace:created",
+        "implement:pass",
+        "self-review:clean",
+        "commit:committed",
+        "sync:current",
+        "e2e-route:no",
+        "quality",
+      ]),
+    ),
+  ]);
+  fireEvent.click(screen.getByTestId("task-flow-toggle"));
+  const stages = screen.getByTestId("task-flow-stages");
+  expect(
+    [...stages.querySelectorAll("[data-stage]")].map((n) =>
+      n.getAttribute("data-node"),
+    ),
+  ).toEqual(["準備", "実装", "検査", "PR", "レビュー", "マージ"]);
+  expect(
+    stages.querySelector('[data-stage="check"]')?.getAttribute("data-current"),
+  ).toBe("true");
+  expect(stages.getAttribute("aria-label")).toBe(
+    "タスクのフローの段の図。今いる段: 検査",
+  );
+  expect(screen.queryByTestId("task-flow-diagram")).toBeNull();
+  openStage("check");
+  const d = screen.getByTestId("task-flow-diagram");
+  expect(d.getAttribute("data-stage")).toBe("check");
+  expect(
+    [...d.querySelectorAll("[data-step]")].map((n) =>
+      n.getAttribute("data-step"),
+    ),
+  ).toEqual(["sync", "sync-resolve", "e2e-route", "e2e", "quality"]);
+  expect(
+    d.querySelector('[data-step="quality"]')?.getAttribute("data-current"),
+  ).toBe("true");
+  expect(
+    stages.querySelector('[data-stage="check"]')?.getAttribute("aria-expanded"),
+  ).toBe("true");
+  // もう一度押すと閉じる
+  openStage("check");
+  expect(screen.queryByTestId("task-flow-diagram")).toBeNull();
+});
+
+test("タスクの行: 番号・題名・区分の札・依存先が 1 行に並び、「詳細」でタスクの詳細へ移れる", () => {
+  render(
+    <TaskRows
+      nodes={[
+        { key: "a", id: "T-1", title: "土台", depends_on: [], phase: "done" },
+        {
+          key: "b",
+          id: "T-2",
+          title: "枠の共有",
+          depends_on: ["a"],
+          phase: "running",
+          progress: "working",
+        },
+        {
+          key: "c",
+          id: null,
+          title: "まだ id の無いタスク",
+          depends_on: [],
+          phase: "next",
+        },
+      ]}
+      tasks={[]}
+      taskHref={(id) => `#/t/${id}`}
+    />,
+  );
+  const rows = screen.getAllByTestId("task-row");
+  expect(rows).toHaveLength(3);
+  expect(rows[0]).toHaveAttribute("data-phase", "done");
+  expect(rows[1]).toHaveTextContent("T-2");
+  expect(rows[1]).toHaveTextContent("枠の共有");
+  expect(rows[1]?.querySelector(".tag")).toHaveTextContent("着手済み");
+  expect(rows[1]).toHaveTextContent("進行中");
+  expect(rows[1]).toHaveTextContent("依存: T-1");
+  const links = screen.getAllByTestId("task-row-link");
+  expect(links).toHaveLength(2);
+  expect(links[1]).toHaveAttribute("href", "#/t/T-2");
+  expect(links[1]).toHaveTextContent("詳細");
+  // 委譲の記録が無いタスクには ▸ を出さない
+  expect(screen.queryByTestId("task-flow-toggle")).toBeNull();
 });

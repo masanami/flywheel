@@ -12,20 +12,21 @@ import { answeredBy } from "../task/DecisionRecords.tsx";
 import { PlanIssues } from "./PlanIssues.tsx";
 import { Body } from "./PlanView.tsx";
 
+// 決めた問いと回答は引用の形（試作 v8 の .st-qa: 左 3px の線・問いは太字・答えた人と日時は補足の灰）。
 function Answer({ hold }: { hold: Hold }) {
   return (
     <li>
       {hold.question.trim() && (
-        <div>
+        <div className="detail-qa-q">
           <ClampedText text={hold.question} />
         </div>
       )}
       {hold.answer && (
-        <div>
+        <div className="detail-qa-a">
           <ClampedText text={hold.answer} />
         </div>
       )}
-      <small>
+      <small className="hint">
         {answeredBy(hold)} {hold.answered_at && <When at={hold.answered_at} />}
       </small>
     </li>
@@ -37,15 +38,15 @@ function PlanAnswer({ q }: { q: PlanQuestion }) {
   const text = a?.text?.trim() || a?.label?.trim() || "";
   return (
     <li data-testid="detail-plan-answer">
-      <div>
+      <div className="detail-qa-q">
         <ClampedText text={q.question} />
       </div>
       {text && (
-        <div>
+        <div className="detail-qa-a">
           <ClampedText text={text} />
         </div>
       )}
-      {a?.recommended && <small>推奨どおり</small>}
+      {a?.recommended && <small className="hint">推奨どおり</small>}
     </li>
   );
 }
@@ -126,27 +127,31 @@ export function DetailStages({ show }: { show: ShowCardResponse }) {
         >
           <h3>{ANSWERS_HEADING}</h3>
           {planAnswered.length > 0 && (
-            <ol className="detail-answers">
+            <ol className="detail-qa">
               {planAnswered.map((q) => (
                 <PlanAnswer key={q.number} q={q} />
               ))}
             </ol>
           )}
           {latest && (
-            <ol className="detail-answers">
+            <ol className="detail-qa">
               <Answer hold={latest} />
             </ol>
           )}
           {standaloneDecision && (
-            <div>
-              <h4>論点の決定</h4>
-              <ClampedText text={decision} />
-            </div>
+            <ol className="detail-qa">
+              <li>
+                <div className="detail-qa-q">論点の決定</div>
+                <div className="detail-qa-a">
+                  <ClampedText text={decision} />
+                </div>
+              </li>
+            </ol>
           )}
           {older.length > 0 && (
-            <details>
+            <details className="detail-fold">
               <summary>過去の問いと回答 {older.length} 件</summary>
-              <ol className="detail-answers">
+              <ol className="detail-qa">
                 {older.map((h) => (
                   <Answer key={h.hold_id} hold={h} />
                 ))}

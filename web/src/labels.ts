@@ -487,6 +487,20 @@ export const STEP_LABELS: Record<string, string> = {
   "design-deviation": "設計の判断待ち",
 };
 
+// タスクのフローの図の段（flow/stages.ts の FLOW_STAGES。#1458 の決定 9）。
+export const FLOW_STAGE_LABELS: Record<string, string> = {
+  prepare: "準備",
+  implement: "実装",
+  check: "検査",
+  pr: "PR",
+  review: "レビュー",
+  merge: "マージ",
+};
+
+export function stageLabel(id: string): string {
+  return label(FLOW_STAGE_LABELS, id);
+}
+
 export function stepLabel(id: string): string {
   return label(STEP_LABELS, id);
 }
