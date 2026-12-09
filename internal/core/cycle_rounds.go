@@ -70,6 +70,12 @@ func (s *Store) runRounds(ctx context.Context, in CycleRunInput, cycleID string,
 		if errors.Is(err, errCycleStopRequested) {
 			// 段の切れ目で止める指示を読んだ。新しい段へ進まず、通していない段は空の結果で埋めて終える（委譲先の実行は取り消さない）。
 			*phases = padAdvancePhases(in, mergeRoundPhases(*phases, res))
+			// 段を 1 つでも通したラウンドは、その結果が phases に入るので rounds に数える。
+			if len(res) > 0 {
+				if err := s.SetCycleRounds(ctx, cycleID, round); err != nil {
+					return "", err
+				}
+			}
 			return CycleEndStopped, nil
 		}
 		if err != nil {

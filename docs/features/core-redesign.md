@@ -957,7 +957,7 @@ S4a で足す値。
   - `last_end_reason`: 最後に終わったサイクルの終わった理由。無ければ `null`。
   - `running.spent_usd`・`running.budget_usd` は、そのサイクルの使った額と上限。`watching[].spent_usd` は、その実行が使った額。`running.stop_requested` は、止める指示を受けているか（真偽）。
   - 走っていないときの最後のサイクルは、いまある `last_ended_at`・`last_result` と、`last_end_reason` で出す。
-- 操作の後の 1 行（コマンドのテキストの出力と、画面の承認の後の表示で、同じ文を使う）: `started`「サイクルを始めました。」／`already_running`「走っているサイクルが、続きを進めます。」／`no_work`「いま進められるものが無いので、サイクルは始めていません。」／`disabled`「サイクルを自動で始めない設定です。」／`unavailable`「サイクルを始められませんでした。`flywheel cycle` で始められます。」
+- 操作の後の 1 行（コマンドのテキストの出力と、画面の承認の後の表示で、同じ文を使う）: `started`「サイクルを始めました。」／`already_running`「走っているサイクルが、続きを進めます。」／`no_work`「いま進められるものが無いので、サイクルは始めていません。」／`disabled`「サイクルを自動で始めない設定です。」／`unavailable`「サイクルを始められませんでした。`flywheel cycle` で始められます。」。この `unavailable` の文はコマンドのテキストの出力の文で、画面では画面の操作（「その他」の画面の「サイクルを回す」）を案内する。
 - 承認の口の応答と、サイクルを始める操作のコマンドの `--json`: `cycle`（`started`・`reason`）。
 - `ux.md` のシナリオのうち、S4a の受入基準に対応するもの:
 

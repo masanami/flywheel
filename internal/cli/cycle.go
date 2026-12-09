@@ -364,7 +364,7 @@ func cycleSidesOutput(outcomes []sideOutcome) (any, error) {
 		}
 		r := view.FromCycleRunResult(o.res)
 		phases := r.Phases
-		sides = append(sides, view.CycleSideRun{Cycle: r.Cycle, Phases: &phases, Side: string(o.side)})
+		sides = append(sides, view.CycleSideRun{ContinueError: r.ContinueError, Cycle: r.Cycle, Phases: &phases, Side: string(o.side)})
 		// 振り返りの側の値はトップに入れない。
 		if o.side != core.CycleSideRetro {
 			top, haveTop = r, true
@@ -466,6 +466,9 @@ func cycleResultText(res *core.CycleRunResult) string {
 	}
 	if res.RateLimited {
 		b.WriteString("  枠超過を記録したため、以降の判断の呼び出しは起動しませんでした\n")
+	}
+	if res.ContinueErr != nil {
+		fmt.Fprintf(&b, "  続きのサイクルを始められませんでした: %s\n", escapeControl(res.ContinueErr.Error()))
 	}
 	return b.String()
 }
