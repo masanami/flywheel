@@ -7,10 +7,11 @@ claude-harness の「フロー（YAML）と、それを進める仕組み」を 
 - リポジトリ: [masanami/claude-harness](https://github.com/masanami/claude-harness)
 - コミット: `b4d6154`（main）
 - 範囲: そのコミットの `runtime/`
+- 別の写し: `assets/files/workflows/scripts/lib/declarations.sh` は、同じリポジトリの `plugin/scripts/lib/declarations.sh`（`runtime/` の外）の写し。写したコミットは `32e5d6f02ff59dc201ac3c67478c8c526171964f`（#433・#434。取得した main は `63b1033e240d815162148d7c8d13acdd30e5f435`）。先頭に写した元を書いた 3 行を足した以外は同一。
 
 ## assets/
 
-`runtime/workflows/` の `ticket.yaml`・`reflect.yaml` と、その 2 つが使う `prompts/`・`schemas/`・`scripts/` のファイルを `assets/files/workflows/` へ写して `go:embed` したもの。`conflict-predict-issue.yaml`・`list-tests.yaml` とその 2 つだけが使うファイルは写していない。プラグインのスクリプト・エージェント定義も埋め込まない。文書の `prompts/README.md` も写していない。写した後に変えた点は、下の「写した後に振る舞いを変えた点」にある。なお `spec-draft.yaml`・`prompts/spec-draft-write.md`・`prompts/spec-draft-critique.md`・`schemas/spec-draft-write.json`・`schemas/spec-draft-critique.json` は写した元の無い flywheel 独自の資材（`docs/features/flow-port.md` の「下書きづくりのフロー `spec-draft` と、そのための直し」）。また `ticket-light.yaml`・`prompts/ticket-light-*.md`・`scripts/ticket-light-branch.sh`・`schemas/ticket-light-branch.json` は写した元の無い flywheel 独自の資材で、`ticket.yaml` との差分は `docs/features/flow-port.md` の「簡略なフローの定義」の表のとおり。
+`runtime/workflows/` の `ticket.yaml`・`reflect.yaml` と、その 2 つが使う `prompts/`・`schemas/`・`scripts/` のファイルを `assets/files/workflows/` へ写して `go:embed` したもの。`conflict-predict-issue.yaml`・`list-tests.yaml` とその 2 つだけが使うファイルは写していない。プラグインのスクリプト・エージェント定義は埋め込まない（宣言を読む `lib/declarations.sh` だけは、`quality-gate.sh` が自分の置き場からの相対で読むために写した。上の「別の写し」）。文書の `prompts/README.md` も写していない。写した後に変えた点は、下の「写した後に振る舞いを変えた点」にある。なお `spec-draft.yaml`・`prompts/spec-draft-write.md`・`prompts/spec-draft-critique.md`・`schemas/spec-draft-write.json`・`schemas/spec-draft-critique.json` は写した元の無い flywheel 独自の資材（`docs/features/flow-port.md` の「下書きづくりのフロー `spec-draft` と、そのための直し」）。また `ticket-light.yaml`・`prompts/ticket-light-*.md`・`scripts/ticket-light-branch.sh`・`schemas/ticket-light-branch.json` は写した元の無い flywheel 独自の資材で、`ticket.yaml` との差分は `docs/features/flow-port.md` の「簡略なフローの定義」の表のとおり。
 
 - `assets/SHA256SUMS`: 写した元のファイルごとの SHA-256（`assets/files/` からのパス）。試験が埋め込んだ資材と過不足なく突き合わせる。資材のファイルを足す・消す・直すときは、この一覧も更新する。
 - 展開先は `<ワークスペース>/.flywheel/flow/runtime/<版>/`（版は flywheel のバイナリのコミット。版を得られない・未コミットの変更つきのビルドでは、中身のハッシュの 12 文字を版に足す）。置き場は `--workspace` の値だけから決め、環境変数は読まない。中身の印（`.bundle-sha256`）で確かめ、違えば上書きしない。
@@ -36,6 +37,13 @@ claude の API は `--json-schema` の最上位の `allOf`・`anyOf`・`oneOf` �
 ### ワークスペースの品質ゲート（#1452）
 
 ワークスペースの `.flywheel/quality-gates.yaml` で対象リポジトリ（origin の owner/name）の検査コマンドリストを指定できる。対応する定義がある場合は、組み込みの quality / promotion-gate ステップがそのリストを使用する。開始時の宣言ハッシュ・解決済みのリストを run_started に残し、再開でも使う。検査結果・コード・所要時間はステップの出力に残す。対象の設定がない場合は従来のリポジトリ内宣言とプラグインの品質検査を維持する。使い方はルート README の「利用先リポジトリの品質検査」を参照。
+
+### 品質検査の宣言を宛先 → home の順に読む（`docs/features/home-declarations.md` の S1 のうちスクリプトの層）
+
+- `scripts/quality-gate.sh` は、ワークスペースの品質検査が無いとき、宣言を PR の宛先（`origin/<base>`）のコミット → 利用者の home（`HARNESS_HOME_DECLARATIONS_DIR`、無ければ `$HOME/.claude-harness/repos` の `<owner>/<repo>/quality-gate.json`）の順に読む。読み方は組み込みの `scripts/lib/declarations.sh`（写し。`HARNESS_SCRIPTS_DIR` のプラグイン側の lib は使わない）。宛先に在れば home は読まない。`decl_read` が非 0（読めない・home の宣言が run の始めの控えと違う）なら非 0 で終わる。どちらにも無ければ `undeclared`（`message` に home の置き場と「home に置いて新しい run を始める」旨）。写した元の `{cmd,dir}`・最上位の `dir`（claude-harness#436）は受けない。
+- 記録の `declaration` に `source`（`base`・`home`・`none`・`workspace`）を足した（`schemas/quality-gate.json` で必須）。`workspace-quality-gate.sh` は `source: "workspace"` を足しただけ。
+- run の始めの控え（engine）: `engine.Start` が、最初のステップの子が動く前に、組み込みの `scripts/lib/declarations.sh snapshot` を、`StartParams.Cwd` で `HARNESS_RUN_DIR`（run ディレクトリの絶対パス）つきで呼び、`declarations/home.json` を作る（`internal/flow/engine/home_declarations.go`。読み方は Go で書き直さない）。対象は、定義に `run` が `quality-gate`・`promotion-gate` の command のステップがあり、`StartParams.QualityGates` が無い run だけ。snapshot が非 0 なら run ディレクトリを消して `*engine.HomeDeclarationsError`（理由は lib の標準エラー）を返し、`flow.Start` は `notStarted` で契約の failed に理由を載せる。照合はステップ側（`quality-gate.sh` と lib）が行う。切り離した runner へ `HARNESS_HOME_DECLARATIONS_DIR` を渡す（`detach.go` の `runnerPass`）。
+- ci.json・promotion-gate.json の読み方と、`ci.json` を読むステップによる控えの対象の追加は、この時点では変えていない（後の段）。
 
 ### 置き場
 

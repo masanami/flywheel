@@ -41,7 +41,7 @@ steps:
 `
 
 const enterGateScript = `#!/bin/bash
-printf '%s\n' '{"result":"pass","commit_sha":"","base":"","declaration":{"path":"","ref":"","commit":"","sha256":""},"gates":null,"failure_excerpt":"","message":""}'
+printf '%s\n' '{"result":"pass","commit_sha":"","base":"","declaration":{"source":"none","path":"","ref":"","commit":"","sha256":""},"gates":null,"failure_excerpt":"","message":""}'
 `
 
 // startHumanGateRun は、人の関門で待つ実行を作り、ワークスペース・子の環境・実行の識別を返す。

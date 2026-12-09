@@ -43,7 +43,8 @@ const (
 
 // runnerPass は runner が読む環境変数のうち、env.Getenv の値で上書きして渡すもの（空なら足さない）。
 // HARNESS_CLAUDE_BIN・HARNESS_GIT_BIN・HARNESS_GH_BIN は試験の偽の実行ファイル専用。
-var runnerPass = []string{"HOME", "USER", "PATH", "HARNESS_CLAUDE_BIN", "HARNESS_GIT_BIN", "HARNESS_GH_BIN", PermissionModeEnv, DelegatedRunPassEnv}
+// HARNESS_HOME_DECLARATIONS_DIR は home の宣言の根（run の始めの控えと、品質検査のステップが同じ根を読むように runner へ渡す）。
+var runnerPass = []string{"HOME", "USER", "PATH", "HARNESS_CLAUDE_BIN", "HARNESS_GIT_BIN", "HARNESS_GH_BIN", engine.HomeDeclarationsEnv, PermissionModeEnv, DelegatedRunPassEnv}
 
 // runnerEnv は runner の環境: このプロセスの環境に、runnerPass を env.Getenv の値で、extra を重ねたもの。
 func runnerEnv(env Env, extra map[string]string) []string {
