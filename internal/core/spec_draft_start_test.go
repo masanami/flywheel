@@ -64,6 +64,13 @@ func (f *sdsFixture) classified(t *testing.T, title string) string {
 func (f *sdsFixture) record(t *testing.T, title string, d SpecDraft) string {
 	t.Helper()
 	id := f.classified(t, title)
+	f.recordFor(t, id, d)
+	return id
+}
+
+// recordFor は分類済の課題 id に、実行待ちの記録を作る。
+func (f *sdsFixture) recordFor(t *testing.T, id string, d SpecDraft) {
+	t.Helper()
 	cid, _ := parseChallengeID(id)
 	d.Path, d.Repo, d.Reason = specDraftPathFor(cid), "flow-wt", needsSpecReason
 	f.write(t, func(ctx context.Context, tx *sql.Tx) error {
@@ -76,7 +83,6 @@ func (f *sdsFixture) record(t *testing.T, title string, d SpecDraft) string {
 		}
 		return updateSpecDraft(ctx, tx, cid, specDraftUpdate{State: state, Attempts: d.Attempts, Questions: d.Questions, Answers: d.Answers}, time.Now())
 	})
-	return id
 }
 
 func (f *sdsFixture) write(t *testing.T, fn func(context.Context, *sql.Tx) error) {
@@ -316,7 +322,8 @@ func TestStartSpecDraft_FilesExistWhenTheCommandIsCalled(t *testing.T) {
 		t.Fatalf("repo-status-before.txt = %q", status)
 	}
 	d := f.detail(t, id)
-	want := "# 全部を持つ課題\n\n## 説明\nDESC-全部を持つ課題\n\n## 取り込み元\n- 指定: o/r#7\n- URL: " + d.SourceBinding.URL +
+	// 取り込み元を持つ課題の説明は、要求の文書（種類 issue）として読む。本文が同じなので「## 説明」は書かない。
+	want := "# 全部を持つ課題\n\n## 要求の文書\n種類: issue（取り込んだ Issue の本文 o/r#7 " + d.SourceBinding.URL + "）\n\nDESC-全部を持つ課題\n\n## 取り込み元\n- 指定: o/r#7\n- URL: " + d.SourceBinding.URL +
 		"\n\n## 回す理由\n" + needsSpecReason + "\n\n## 置き換える元\n" + base +
 		"\n\n## これまでの問いと答え\n### 1-1\n- 問い: 問い A\n- 答え: 答え A\n- 答えた者: owner\n### 1-2\n- 問い: 問い B\n- 答え: 答え B\n  2 行目\n- 答えた者: someone-new\n"
 	if brief != want {

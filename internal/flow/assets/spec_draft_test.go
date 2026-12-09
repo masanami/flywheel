@@ -595,3 +595,40 @@ func TestSpecDraftCodexTriageAndFixPrompts(t *testing.T) {
 		t.Error("spec-draft-codex-fix.md still contains the old sentence")
 	}
 }
+
+// 要求の文書（docs/features/request-document.md「下書きづくりの入力」）を下書きづくりの指示文が扱う文。
+// 文は 1 行の中に、語がそろって在ることで確かめる（試験の名前の AC-xxxx は仕様の受入基準の識別子）。
+func TestSpecDraftPromptsHandleTheRequestDocument(t *testing.T) {
+	for _, file := range []string{"spec-draft-write.md", "spec-draft-codex-write.md"} {
+		t.Run(file, func(t *testing.T) {
+			checkPhrases(t, file, []phraseCase{
+				{"AC-54facb4f 見出しの一覧", []string{"「## 要求の文書」「## 説明」「## 取り込み元」", "「## オーナーの添え書き」"}},
+				{"AC-d11aad10 決定として反映し、問いに戻さない", []string{"「## 要求の文書」で決まっていること", "仕様の内容の決定として", "下書きの本文と受入基準へ反映", "未決・問い", "戻さない"}},
+				{"AC-a4f90c27 書き換えない", []string{"要求の文書を書き換えない", "写して直さない"}},
+				{"決まらない点だけを未決にする", []string{"「## 要求の文書」を含む", "決まらず", "未決にします"}},
+			})
+		})
+	}
+	for file, cases := range map[string][]phraseCase{
+		"spec-draft-critique.md": {
+			{"AC-94d6f295 食い違いは blocker", []string{"下書きが「## 要求の文書」と食い違う所", "`blocker`"}},
+			{"AC-44e70e6d 決まっていることを needs_user_input にしない", []string{"「## 要求の文書」で決まっていること", "`needs_user_input` にしません"}},
+			{"批評役へ渡す", []string{"文面のファイルに「## 要求の文書」があれば", "`blocker` として報告し", "`needs_user_input` にしないこと"}},
+			{"問いにしない", []string{"「## 要求の文書」で決まった点も、問いにしません"}},
+			{"書き換えない", []string{"要求の文書は書き換えません"}},
+			{"食い違いが残ったら問いにせず failure", []string{"下書きが「## 要求の文書」と食い違う `blocker` が直らずに残ったとき", "問いにせず", "`failure`"}},
+		},
+		"spec-draft-codex-review.md": {
+			{"AC-94d6f295 食い違いは blocker", []string{"## 要求の文書", "下書きが要求の文書と食い違う所", "blocker"}},
+			{"AC-44e70e6d 決まっていることを needs_user_input にしない", []string{"## 要求の文書", "要求の文書で決まっていること", "needs_user_input にしない"}},
+		},
+		"spec-draft-codex-triage.md": {
+			{"AC-0c0b57cd 決定として扱い、questions にしない", []string{"「## 要求の文書」で決まっていること", "決定として扱い", "`questions` に入れない"}},
+			{"過去の答えは今までどおり再度問わない", []string{"過去の答えと添え書きを決定として扱い", "再度問わない"}},
+			{"食い違いが残ったら questions にせず failure", []string{"「## 要求の文書」と食い違う blocker", "inputs.final", "questions` にせず", "failure"}},
+			{"決まらない点だけを questions にする", []string{"要求の文書・過去の答え・添え書き・実物のどれからも決まらない点は questions"}},
+		},
+	} {
+		t.Run(file, func(t *testing.T) { checkPhrases(t, file, cases) })
+	}
+}

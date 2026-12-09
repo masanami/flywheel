@@ -27,6 +27,9 @@ func runCreate(a Args) (any, error) {
 	if v, ok := a.Values["requirement"]; ok {
 		in.Requirement = &v
 	}
+	if v, ok := a.Values["request-file"]; ok {
+		in.RequestFile = &v
+	}
 	in.Chat = a.Chat.coreMark()
 	c, err := a.Store.CreateChallenge(context.Background(), core.ChannelCLI, in)
 	if err != nil {
@@ -283,6 +286,38 @@ func writeRequirement(b *strings.Builder, r *core.RequirementDetail) {
 	}
 }
 
+// writeRequestDocument は課題が読む要求の文書の節（種類・出どころ・指紋と本文の全文）を書く。要求の文書が無ければ何も書かない。
+// 本文は複数行の文書として読ませるので、改行とタブは残し、端末の画面を書き換える制御文字だけを見える形にする。
+func writeRequestDocument(b *strings.Builder, doc *core.RequestDocument) {
+	if doc == nil {
+		return
+	}
+	b.WriteString("要求の文書:\n")
+	switch doc.Kind {
+	case core.RequestDocumentKindChallenge:
+		b.WriteString("  種類:     課題自身の要求の文書 (challenge)\n")
+	case core.RequestDocumentKindRequirement:
+		b.WriteString("  種類:     要求の記録の要求の文書 (requirement)\n")
+	default:
+		b.WriteString("  種類:     取り込んだ Issue の本文 (issue)\n")
+	}
+	if doc.RequirementID != nil {
+		fmt.Fprintf(b, "  出どころ: 要求の記録 %s\n", escapeControl(*doc.RequirementID))
+	}
+	if doc.URL != nil {
+		fmt.Fprintf(b, "  出どころ: %s\n", escapeControl(*doc.URL))
+	} else if doc.ExternalKey != nil {
+		fmt.Fprintf(b, "  出どころ: %s\n", escapeControl(*doc.ExternalKey))
+	}
+	fmt.Fprintf(b, "  指紋:     %s\n", doc.SHA256)
+	b.WriteString("  本文:\n")
+	body := escapeControlKeepLines(doc.Body)
+	b.WriteString(body)
+	if !strings.HasSuffix(body, "\n") {
+		b.WriteString("\n")
+	}
+}
+
 // writeSliceSplit は区切りを分ける記録の状態と、案の区切りの番号と題名を書く（記録が無ければ何も書かない）。
 func writeSliceSplit(b *strings.Builder, s *core.SliceSplit) {
 	if s == nil {
@@ -375,6 +410,7 @@ func challengeDetailText(d *core.ChallengeDetail) string {
 		writeIssueLifecycle(&b, d.Requirement.IssueLifecycle)
 	}
 	writeSliceSplit(&b, d.SliceSplit)
+	writeRequestDocument(&b, d.RequestDocument)
 	fmt.Fprintf(&b, "統合先:        %s\n", usesIntegrationText(d.UsesIntegration))
 	if d.IntegrationRef != nil {
 		fmt.Fprintf(&b, "統合先の識別:  %s\n", escapeControl(*d.IntegrationRef))

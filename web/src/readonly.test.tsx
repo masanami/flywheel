@@ -254,6 +254,7 @@ function awaitingApproval(): Record<string, unknown> {
       },
       pairs: S4_PAIRS,
       source_binding: null,
+      request_document: null,
       requirement: null,
       slice_split: null,
       source_children: [],

@@ -73,6 +73,9 @@ type specDraftHold struct {
 	// SupervisorNotCalled は、スーパーバイザーを呼べなかった理由の文（spec_question・spec_attempt_limit の問いの文に書く。空なら書かない）。
 	// 上限が戻った後に自動では呼び直さないので、オーナーが問いを見て答える（必要ならスーパーバイザーを手で頼む）。
 	SupervisorNotCalled string
+	// RequestDocumentChange は、下書きづくりの前後で要求の文書が変わった（確かめられなかった）ときの内容（spec_failed だけが使う）。
+	// あれば、保留と同じ書き込みで作業ログ request_document_changed を残す。
+	RequestDocumentChange *requestDocumentChange
 }
 
 // specDraftFailedStep は実行の最後のステップ。どの値も接続ツールの出力で、Summary は LLM が書いた信頼できない文。
@@ -253,6 +256,12 @@ func raiseSpecDraftHold(ctx context.Context, tc *transitionCtx, h specDraftHold)
 	if err != nil {
 		return err
 	}
-	return updateSpecDraft(ctx, tc.tx, tc.id, specDraftUpdate{State: SpecDraftStateAwaitingOwner, Attempts: attempts,
-		Questions: h.Questions, Answers: append(slices.Clone(d.Answers), h.AddAnswers...), HoldRowID: &holdID, HoldReason: &h.Reason}, tc.now)
+	if err := updateSpecDraft(ctx, tc.tx, tc.id, specDraftUpdate{State: SpecDraftStateAwaitingOwner, Attempts: attempts,
+		Questions: h.Questions, Answers: append(slices.Clone(d.Answers), h.AddAnswers...), HoldRowID: &holdID, HoldReason: &h.Reason}, tc.now); err != nil {
+		return err
+	}
+	if c := h.RequestDocumentChange; c != nil && tc.rec != nil {
+		return tc.rec.record("challenge", tc.id, ActivityActionRequestDocumentChanged, c.Before, c.After)
+	}
+	return nil
 }

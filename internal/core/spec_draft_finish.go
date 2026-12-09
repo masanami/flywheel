@@ -313,8 +313,9 @@ func (s *Store) completeSpecDraftWith(ctx context.Context, causeRunID string, ru
 // 何も書かない。誤りは、ctx の取り消しで確かめられなかったときだけ。
 func (s *Store) judgeSpecDraftEnd(ctx context.Context, in ContractPollInput, end *specDraftEnd, waitFailure string) (*specDraftHold, error) {
 	var failures []string
-	// 元のクローンの確かめは、実行の結果によらず行う。
+	// 元のクローンと要求の文書の確かめは、実行の結果によらず行う。
 	added, checkErr := s.rewrittenRepoPaths(ctx, in, end)
+	docChange := s.changedRequestDocument(ctx, end)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -323,6 +324,9 @@ func (s *Store) judgeSpecDraftEnd(ctx context.Context, in ContractPollInput, end
 		failures = append(failures, "対象のリポジトリの元のクローンが変わっていないかを確かめられませんでした: "+checkErr.Error())
 	case len(added) > 0:
 		failures = append(failures, rewrittenRepoDetail(added))
+	}
+	if docChange != nil {
+		failures = append(failures, docChange.Detail)
 	}
 
 	var questions []SpecDraftQuestion
@@ -358,7 +362,7 @@ func (s *Store) judgeSpecDraftEnd(ctx context.Context, in ContractPollInput, end
 
 	switch {
 	case len(failures) > 0:
-		return &specDraftHold{Reason: SpecDraftHoldFailed, Detail: strings.Join(failures, "\n\n"), FailedStep: failedStep}, nil
+		return &specDraftHold{Reason: SpecDraftHoldFailed, Detail: strings.Join(failures, "\n\n"), FailedStep: failedStep, RequestDocumentChange: docChange}, nil
 	case len(questions) == 0:
 		return nil, nil
 	case end.draft.Attempts >= SpecDraftMaxAttempts:

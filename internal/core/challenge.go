@@ -302,6 +302,8 @@ type ChallengeDetail struct {
 	SpecDraft *SpecDraft
 	// Requirement は課題が指す要求の記録、指していなければ課題を元の課題とする記録（どちらも無ければ nil）。
 	Requirement *RequirementDetail
+	// RequestDocument は課題が読む要求の文書（解決の順は loadRequestDocument。無ければ nil）。
+	RequestDocument *RequestDocument
 	// SliceSplit は区切りを分ける記録（無ければ nil）。
 	SliceSplit *SliceSplit
 }
@@ -344,6 +346,10 @@ type CreateInput struct {
 	// Requirement は作る課題が指す要求の記録の ID（"RQ-<n>"）。nil なら指さない。無い記録・解決済みの記録は
 	// ErrValidation で、課題を作らない。
 	Requirement *string
+	// RequestFile は要求の文書にするファイルのパス（ワークスペースからの相対か絶対）。nil なら要求の文書を持たせない。
+	// core がファイルを 1 回読んで検査し（外れれば ErrValidation で何も書かない）、本文を課題の要求の文書にする。
+	// Requirement と同時には指定できない（ErrValidation）。
+	RequestFile *string
 	// Chat は対話の欄の印。nil でなければ、書き込みの中で印を検査し（通らなければ ErrChatMarkInvalid で何も書かない）、
 	// 作った課題を印の会話に紐づける。
 	Chat *ChatSessionMark
@@ -897,6 +903,15 @@ func (s *Store) CreateChallenge(ctx context.Context, ch Channel, in CreateInput)
 	if err != nil {
 		return nil, err
 	}
+	var requestDoc *requestDocumentBody
+	if in.RequestFile != nil {
+		if in.Requirement != nil {
+			return nil, fmt.Errorf("%w: --request-file and --requirement cannot be given together", ErrValidation)
+		}
+		if requestDoc, err = readRequestFile(s.Workspace(), *in.RequestFile); err != nil {
+			return nil, err
+		}
+	}
 
 	var result *Challenge
 	err = s.mutate(ctx, ch, func(tx *sql.Tx, rec *activityRecorder) error {
@@ -938,6 +953,12 @@ func (s *Store) CreateChallenge(ctx context.Context, ch Channel, in CreateInput)
 				return err
 			}
 			after["requirement_id"] = formatRequirementID(*requirementID)
+		}
+		if requestDoc != nil {
+			if err := insertRequestDocument(ctx, tx, rec.at, id, 0, requestDoc); err != nil {
+				return err
+			}
+			after["request_document_sha256"] = requestDoc.fingerprint
 		}
 		if err := rec.record("challenge", id, "create", nil, after); err != nil {
 			return err
@@ -1135,6 +1156,9 @@ func (s *Store) getChallenge(ctx context.Context, id string, reap bool) (*Challe
 			return err
 		}
 		if detail.Requirement, err = loadChallengeRequirement(ctx, tx, cid); err != nil {
+			return err
+		}
+		if detail.RequestDocument, err = loadRequestDocument(ctx, tx, cid); err != nil {
 			return err
 		}
 		if detail.SliceSplit, err = loadSliceSplit(ctx, tx, cid); err != nil {

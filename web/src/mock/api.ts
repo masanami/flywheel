@@ -181,6 +181,7 @@ export function createMockApi(
         })),
       pairs: pairsOf(m.stages),
       source_binding: extra.source_binding ?? null,
+      request_document: null,
       requirement: m.requirement ?? null,
       slice_split: m.sliceSplit ?? null,
       source_children: extra.source_children ?? [],

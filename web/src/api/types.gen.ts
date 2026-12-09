@@ -228,6 +228,7 @@ export interface ShowResponse {
   pairs: StagePair[];
   plans: PlanDetail[];
   release_head_changes?: ReleaseHeadChange[];
+  request_document: RequestDocument | null;
   requirement: Requirement | null;
   runs: ShowRun[];
   slice_split: SliceSplit | null;
@@ -515,12 +516,23 @@ export interface ConflictFixFile {
   patch_unavailable: boolean;
 }
 
+export interface RequestDocument {
+  body: string;
+  created_at: string | null;
+  external_key: string | null;
+  kind: string;
+  requirement_id: string | null;
+  sha256: string;
+  url: string | null;
+}
+
 export interface Requirement {
   challenges: RequirementChallenge[];
   chat_session: string | null;
   created_at: string;
   evidence_path: string;
   external_key: string | null;
+  has_request_document: boolean;
   id: string;
   issue_lifecycle?: IssueLifecycle | null;
   origin: string;
@@ -872,6 +884,7 @@ export interface ShowCardResponse {
   operations: Operation[];
   pairs: StagePair[];
   plans: PlanDetail[];
+  request_document: RequestDocument | null;
   requirement: Requirement | null;
   runs: ShowRun[];
   slice_split: SliceSplit | null;

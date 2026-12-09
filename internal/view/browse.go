@@ -85,13 +85,14 @@ type ShowCardResponse struct {
 	Operations        []Operation           `json:"operations"`
 	Pairs             []StagePair           `json:"pairs"`
 	Plans             []PlanDetail          `json:"plans"`
-	// Requirement・SliceSplit は ShowResponse と同じ値。
-	Requirement    *Requirement   `json:"requirement"`
-	Runs           []ShowRun      `json:"runs"`
-	SliceSplit     *SliceSplit    `json:"slice_split"`
-	SourceBinding  *SourceBinding `json:"source_binding"`
-	SourceChildren []SourceChild  `json:"source_children"`
-	Stages         Stages         `json:"stages"`
+	// RequestDocument・Requirement・SliceSplit は ShowResponse と同じ値。
+	RequestDocument *RequestDocument `json:"request_document"`
+	Requirement     *Requirement     `json:"requirement"`
+	Runs            []ShowRun        `json:"runs"`
+	SliceSplit      *SliceSplit      `json:"slice_split"`
+	SourceBinding   *SourceBinding   `json:"source_binding"`
+	SourceChildren  []SourceChild    `json:"source_children"`
+	Stages          Stages           `json:"stages"`
 	// SupervisorActions・SupervisorHandsTaken は ShowResponse と同じ値。
 	SupervisorActions    []SupervisorAction `json:"supervisor_actions"`
 	SupervisorHandsTaken map[string]int     `json:"supervisor_hands_taken"`
@@ -116,13 +117,14 @@ type ApprovedCardResponse struct {
 	Operations        []Operation           `json:"operations"`
 	Pairs             []StagePair           `json:"pairs"`
 	Plans             []PlanDetail          `json:"plans"`
-	// Requirement・SliceSplit は ShowResponse と同じ値。
-	Requirement    *Requirement   `json:"requirement"`
-	Runs           []ShowRun      `json:"runs"`
-	SliceSplit     *SliceSplit    `json:"slice_split"`
-	SourceBinding  *SourceBinding `json:"source_binding"`
-	SourceChildren []SourceChild  `json:"source_children"`
-	Stages         Stages         `json:"stages"`
+	// RequestDocument・Requirement・SliceSplit は ShowResponse と同じ値。
+	RequestDocument *RequestDocument `json:"request_document"`
+	Requirement     *Requirement     `json:"requirement"`
+	Runs            []ShowRun        `json:"runs"`
+	SliceSplit      *SliceSplit      `json:"slice_split"`
+	SourceBinding   *SourceBinding   `json:"source_binding"`
+	SourceChildren  []SourceChild    `json:"source_children"`
+	Stages          Stages           `json:"stages"`
 	// SupervisorActions・SupervisorHandsTaken は ShowCardResponse と同じ値。
 	SupervisorActions    []SupervisorAction `json:"supervisor_actions"`
 	SupervisorHandsTaken map[string]int     `json:"supervisor_hands_taken"`
@@ -137,7 +139,7 @@ func FromApprovedChallengeDetailCard(d *core.ChallengeDetail, card *core.Card, t
 	out := ApprovedCardResponse{
 		Additions: s.Additions, Approvals: s.Approvals, Budget: s.Budget, Card: s.Card, Challenge: s.Challenge, ConflictFixes: s.ConflictFixes,
 		DirectCompletions: s.DirectCompletions, Goals: s.Goals, Holds: s.Holds, ObservationGroups: s.ObservationGroups, Operations: s.Operations, Pairs: s.Pairs, Plans: s.Plans,
-		Requirement: s.Requirement, Runs: s.Runs, SliceSplit: s.SliceSplit, SourceBinding: s.SourceBinding, SourceChildren: s.SourceChildren, Stages: s.Stages,
+		RequestDocument: s.RequestDocument, Requirement: s.Requirement, Runs: s.Runs, SliceSplit: s.SliceSplit, SourceBinding: s.SourceBinding, SourceChildren: s.SourceChildren, Stages: s.Stages,
 		SupervisorActions: s.SupervisorActions, SupervisorHandsTaken: s.SupervisorHandsTaken, Tasks: s.Tasks, Waiting: s.Waiting,
 	}
 	if tree != nil {
@@ -174,7 +176,7 @@ func FromChallengeDetailCard(d *core.ChallengeDetail, card *core.Card, tree core
 	return ShowCardResponse{
 		IssueLifecycle: s.IssueLifecycle,
 		Additions:      FromTaskAdditionsForScreen(d.Additions), Approvals: s.Approvals, Budget: s.Budget, Card: FromCard(card), Challenge: s.Challenge, ConflictFixes: s.ConflictFixes, DirectCompletions: s.DirectCompletions, Goals: s.Goals, Holds: FromHoldsForScreen(d.Holds), ObservationGroups: s.ObservationGroups,
-		Operations: s.Operations, Pairs: s.Pairs, Plans: s.Plans, Requirement: s.Requirement, Runs: s.Runs, SliceSplit: s.SliceSplit, SourceBinding: s.SourceBinding, SourceChildren: s.SourceChildren, Stages: s.Stages,
+		Operations: s.Operations, Pairs: s.Pairs, Plans: s.Plans, RequestDocument: s.RequestDocument, Requirement: s.Requirement, Runs: s.Runs, SliceSplit: s.SliceSplit, SourceBinding: s.SourceBinding, SourceChildren: s.SourceChildren, Stages: s.Stages,
 		SupervisorActions: s.SupervisorActions, SupervisorHandsTaken: s.SupervisorHandsTaken,
 		Tasks:   s.Tasks,
 		Tree:    FromTreeChallenge(tree),

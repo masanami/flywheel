@@ -14,11 +14,13 @@ const usageText = `flywheel - flywheel の core を操作する CLI
 
 コマンド:
   init
-  create --title <t> [--description <d>] [--done-criteria <c>] [--urgency <高|中|低>] [--spec <パス>] [--spec-base <パス>] [--requirement <RQ-ID>]
+  create --title <t> [--description <d>] [--done-criteria <c>] [--urgency <高|中|低>] [--spec <パス>] [--spec-base <パス>] [--requirement <RQ-ID>] [--request-file <パス>]
             （--spec＝仕様の文書の場所。ワークスペースから見た相対のパス。ファイルはまだ無くてもよい）
             （--spec-base＝仕様の下書き〔.flywheel/specs/ の下〕が置き換える元の文書の場所。リポジトリの中の相対のパス）
             （--requirement＝作る課題が指す要求の記録。無い記録と解決済みの記録は指せない）
-  requirement create --title <t>   （要求の記録を作り、ID と証跡の場所を返す。題名は 200 文字以内。証跡のファイルは作らない。
+            （--request-file＝要求の文書にするファイル。ワークスペースから見た相対か絶対のパス。読めない・通常のファイルでない・
+            空か空白だけ・UTF-8 でない・NUL を含む・60,000 文字超は validation_failed。--requirement とは同時に指定できない）
+  requirement create --title <t>   （要求の記録を作り、ID と証跡の場所を返す。--request-file <パス> を付けると、そのファイルの本文を要求の文書として持たせる（検査は create と同じ）。題名は 200 文字以内。証跡のファイルは作らない。
             対話の欄から実行すると会話を持つ記録になる）
   close-issue <C-ID|RQ-ID>   （条件を満たした Issue のクローズを再試行する）
   show <ID> [--plan]   （<ID>＝課題の ID〔C-<n>〕と操作の ID〔OP-<n>〕の両方を受ける。--plan は課題の ID だけで使える）
