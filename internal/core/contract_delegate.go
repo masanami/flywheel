@@ -2067,9 +2067,47 @@ func (s *Store) sameTaskRunOpen(ctx context.Context, row *contractRunRow) (bool,
 // 課題を止める保留・そのタスクの保留が開いている・取り下げ・完了は選ばない）。
 var reclaimedContractStartWhere = `r.kind = 'contract' AND r.budget_bucket <> 'spec' AND r.operation_id IS NULL AND r.result IS NOT NULL AND r.result <> 'succeeded' AND ` + taskMayProceedSQL("c", "r.task_id") + `
 	AND NOT EXISTS (SELECT 1 FROM contract_run k WHERE k.start_run_id = r.id)
-	AND NOT EXISTS (SELECT 1 FROM contract_run k WHERE k.challenge_id = r.challenge_id AND COALESCE(k.task_id, 0) = COALESCE(r.task_id, 0) AND k.start_run_id < r.id
-		AND (k.ended_at IS NULL OR k.ended_at > r.started_at))
+	AND NOT EXISTS (` + priorOpenContractRunSQL + `)
 	AND NOT EXISTS (SELECT 1 FROM hold h WHERE h.run_id = r.id)`
+
+// priorOpenContractRunSQL は、契約の run（run を r と別名にしたもの）の開始の時点で、同じ課題・同じタスクの先に始まった
+// 契約の run（contract_run）が終わっていなかった、という副問い合わせの本体（#557 の status 側の規則。終わりと同じ時刻の
+// run は終わっていなかったものに数えない）。reclaimedContractStartWhere（start の run を選ぶ）と
+// isContractNonStartRun（start 以外を見分ける）が共有する。
+const priorOpenContractRunSQL = `SELECT 1 FROM contract_run k WHERE k.challenge_id = r.challenge_id AND COALESCE(k.task_id, 0) = COALESCE(r.task_id, 0) AND k.start_run_id < r.id
+		AND (k.ended_at IS NULL OR k.ended_at > r.started_at)`
+
+// isContractNonStartRun は run が、契約のコマンドのうち start 以外（status・resume・approve・cancel）の run かを返す
+// （回収して閉じるときの費用の決め方に使う。closeDeadHolderRuns・ReapInterruptedRuns が共有する）。
+//
+// 見分けは #557 の規則による: 契約の run（kind=contract）で、自身を start とする contract_run を持たず、開始の時点で先に始まった
+// 契約の run が終わっていなかったもの。run.contract_run_id では見分けない: この列は、既存の契約の run へのコマンドの run でも
+// コマンドが終わった記録（finishContractCall の updateRunEnd の後）で入れるので、記録の前に回収された run は NULL のままで、
+// 開始の途中の run と区別できない。開始の途中で回収された run（契約の run が無い）は、先に始まった開いた契約の run が無いので
+// 必ず start 側になり、holdUnrecordedContractStops が保留にする対象と一致する。
+func isContractNonStartRun(ctx context.Context, tx *sql.Tx, runID int64) (bool, error) {
+	var ok bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM run r WHERE r.id = ? AND r.kind = 'contract'
+		AND NOT EXISTS (SELECT 1 FROM contract_run k WHERE k.start_run_id = r.id)
+		AND EXISTS (`+priorOpenContractRunSQL+`))`, runID).Scan(&ok)
+	return ok, err
+}
+
+// interruptedRunCost は、回収して interrupted で閉じる run の費用と出所を返す。契約の start 以外のコマンドの run は、
+// 費用の差が 0 で、実際の費用は次の状態の確認の差分（累計 − 記録済みの累計）で取り込まれるので 0・delta で閉じる。
+// 出所に delta を選ぶのは、契約の run の費用が差分の記録（§費用の記録の Q3）で、その差が 0 だったという意味に合うから
+// （unknown は「費用が取れず上限額を数えた」を意味し、0 とは両立しない）。それ以外（start・契約以外の run）は、
+// 従来どおり上限額・unknown（fail-closed）。
+func interruptedRunCost(ctx context.Context, tx *sql.Tx, runID, maxBudgetUSD int64) (int64, costSource, error) {
+	nonStart, err := isContractNonStartRun(ctx, tx, runID)
+	if err != nil {
+		return 0, "", err
+	}
+	if nonStart {
+		return 0, costSourceDelta, nil
+	}
+	return maxBudgetUSD, costSourceUnknown, nil
+}
 
 // unheldContractStopWhere は、契約の run（k）が failed・cancelled で終わったのに、その後に保留を作れていない
 // （記録と保留が別のトランザクションなので、間でプロセスが止まると起こる）課題を選ぶ条件。
