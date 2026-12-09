@@ -54,9 +54,16 @@ func (c *Client) FindIssueByMarker(ctx context.Context, repo, marker string) (*c
 
 // A transport failure or ambiguous HTTP response is not a definite rejection.
 // The caller must reconcile before issuing another non-idempotent request.
-func (c *Client) writeIssue(ctx context.Context, method, endpoint string, fields ...string) ([]byte, error) {
-	args := append([]string{"api", "-i", "--method", method, endpoint}, fields...)
-	res := c.run(ctx, args...)
+//
+// The request body goes to gh on standard input (`--input -`), not as `-f key=value`
+// arguments: Linux caps one command-line argument at 128 KiB, and an Issue body
+// built from a long Japanese request document is larger than that.
+func (c *Client) writeIssue(ctx context.Context, method, endpoint string, payload map[string]any) ([]byte, error) {
+	input, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("GitHub Issue write: encode request: %w", err)
+	}
+	res := c.runWithInput(ctx, input, "api", "-i", "--method", method, "-H", "Content-Type: application/json", "--input", "-", endpoint)
 	status, body, err := splitHTTPResponse(res.stdout)
 	if err != nil || res.timedOut || res.ctxErr != nil || status >= 500 || status == 408 || status == 429 || status < 200 || (status >= 200 && status < 300 && res.err != nil) {
 		return nil, fmt.Errorf("GitHub Issue write: %w (HTTP %d)", core.ErrIssueWriteUncertain, status)
@@ -69,7 +76,7 @@ func (c *Client) writeIssue(ctx context.Context, method, endpoint string, fields
 
 // CreateIssue creates an Issue with a single assignee and no labels.
 func (c *Client) CreateIssue(ctx context.Context, repo, title, body, assignee string) (core.UpstreamIssue, error) {
-	raw, err := c.writeIssue(ctx, "POST", "repos/"+repo+"/issues", "-f", "title="+title, "-f", "body="+body, "-f", "assignees[]="+assignee)
+	raw, err := c.writeIssue(ctx, "POST", "repos/"+repo+"/issues", map[string]any{"title": title, "body": body, "assignees": []string{assignee}})
 	if err != nil {
 		return core.UpstreamIssue{}, err
 	}
@@ -82,12 +89,12 @@ func (c *Client) CreateIssue(ctx context.Context, repo, title, body, assignee st
 
 // CommentIssue adds the completion comment selected by core.
 func (c *Client) CommentIssue(ctx context.Context, repo string, number int, body string) error {
-	_, err := c.writeIssue(ctx, "POST", getIssueURL(repo, number)+"/comments", "-f", "body="+body)
+	_, err := c.writeIssue(ctx, "POST", getIssueURL(repo, number)+"/comments", map[string]any{"body": body})
 	return err
 }
 
 // CloseIssue sets the Issue state to closed; repeating the PATCH is safe.
 func (c *Client) CloseIssue(ctx context.Context, repo string, number int) error {
-	_, err := c.writeIssue(ctx, "PATCH", getIssueURL(repo, number), "-f", "state=closed")
+	_, err := c.writeIssue(ctx, "PATCH", getIssueURL(repo, number), map[string]any{"state": "closed"})
 	return err
 }
