@@ -24,28 +24,61 @@ import (
 const qgWorkspaceProfile = `{"repository":"o/r","path":".flywheel/quality-gates.yaml","sha256":"` +
 	"0000000000000000000000000000000000000000000000000000000000000001" + `","quality":[["true"]],"promotion":[["true"]]}`
 
-// 偽の quality-check-runner.sh。--test のコマンドを sh で実行し、runner と同じ形（stderr の区間・stdout の JSON・終了コード）で返す。
+// 偽の quality-check-runner.sh。--lint/--typecheck/--test のコマンドを sh で実行し、runner（claude-harness 5.6.0）と同じ形
+// （stderr の区間・stdout の JSON・終了コード）で返す。--<ゲート>-dir があればリポジトリのルートからの相対パスとしてそこへ移って実行し、
+// 記録の gates.<名前>.dir に宣言どおりの値を残す（指定の無いゲートは null）。呼ばれたことは、スクリプトの隣の ran に追記する。
+// dir の検査は quality-gate.sh 自身が行うので、ここでは行わない（検査の試験は ran が無いことで「ゲートを走らせていない」を確かめる）。
 const qgFakeRunner = `#!/bin/bash
-cmd=""
+# bash 3.2（macOS）でも動くよう、連想配列は使わない。
+lint_cmd=""; typecheck_cmd=""; test_cmd=""
+lint_dir=""; typecheck_dir=""; test_dir=""
+lint_has_dir=0; typecheck_has_dir=0; test_has_dir=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --test) cmd="$2"; shift 2 ;;
+    --lint) lint_cmd="$2"; shift 2 ;;
+    --typecheck) typecheck_cmd="$2"; shift 2 ;;
+    --test) test_cmd="$2"; shift 2 ;;
+    --lint-dir) lint_dir="$2"; lint_has_dir=1; shift 2 ;;
+    --typecheck-dir) typecheck_dir="$2"; typecheck_has_dir=1; shift 2 ;;
+    --test-dir) test_dir="$2"; test_has_dir=1; shift 2 ;;
     *) shift ;;
   esac
 done
-if [ -z "$cmd" ]; then
+echo ran >> "$(dirname "$0")/ran"
+if [ -z "$lint_cmd$typecheck_cmd$test_cmd" ]; then
   echo '{"result":"error","gates":{}}'
   exit 3
 fi
-echo "--- test: $cmd ---" >&2
-rc=0
-sh -c "$cmd" >&2 || rc=$?
-echo "--- test exit: $rc ---" >&2
-if [ "$rc" -eq 0 ]; then
-  echo '{"result":"pass","auto_fix":{},"gates":{"test":{"status":"pass"}}}'
-  exit 0
-fi
-echo '{"result":"fail","auto_fix":{},"gates":{"test":{"status":"fail"}}}'
+top="$(git rev-parse --show-toplevel)"
+overall=pass
+gates="{"
+sep=""
+for g in lint typecheck test; do
+  eval "cmd=\$${g}_cmd; dir=\$${g}_dir; has_dir=\$${g}_has_dir"
+  d="null"
+  [ "$has_dir" -eq 0 ] || d="\"$dir\""
+  if [ -z "$cmd" ]; then
+    gates="$gates$sep\"$g\":{\"status\":\"skip\",\"dir\":null}"
+    sep=","
+    continue
+  fi
+  echo "--- $g: $cmd ---" >&2
+  rc=0
+  if [ "$has_dir" -eq 1 ]; then
+    echo "--- $g dir: $dir ---" >&2
+    (cd -P -- "$top/$dir" && sh -c "$cmd" >&2) || rc=$?
+  else
+    sh -c "$cmd" >&2 || rc=$?
+  fi
+  echo "--- $g exit: $rc ---" >&2
+  st=pass
+  if [ "$rc" -ne 0 ]; then st=fail; overall=fail; fi
+  gates="$gates$sep\"$g\":{\"status\":\"$st\",\"dir\":$d}"
+  sep=","
+done
+gates="$gates}"
+echo "{\"result\":\"$overall\",\"auto_fix\":{},\"gates\":$gates}"
+[ "$overall" = pass ] && exit 0
 exit 1
 `
 
@@ -84,7 +117,40 @@ func newQGRepo(t *testing.T) *qgRepo {
 	git(t, r.wt, "push", "-q", "origin", "HEAD:main")
 	r.setOrigin("https://github.com/o/r.git")
 	writeFile(t, filepath.Join(r.plugin, "scripts", "quality-check-runner.sh"), qgFakeRunner, 0o755)
+	r.setPluginVersion("5.6.0")
 	return r
+}
+
+// setPluginVersion はプラグインの plugin.json（<プラグイン>/.claude-plugin/plugin.json。internal/flow/plugin.go の ResolvePlugin と同じ置き場）の版を書く。
+func (r *qgRepo) setPluginVersion(v string) {
+	r.t.Helper()
+	writeFile(r.t, filepath.Join(r.plugin, ".claude-plugin", "plugin.json"), `{"version":"`+v+`"}`, 0o644)
+}
+
+// commitFile は作業ツリーにファイルを足して宛先 main へ push する（作業ツリーを clean に保つ）。
+func (r *qgRepo) commitFile(rel, content string) {
+	r.t.Helper()
+	writeFile(r.t, filepath.Join(r.wt, rel), content, 0o644)
+	git(r.t, r.wt, "add", ".")
+	git(r.t, r.wt, "commit", "-q", "-m", "add "+rel)
+	git(r.t, r.wt, "push", "-q", "origin", "HEAD:main")
+}
+
+// commitSymlink は作業ツリーにシンボリックリンク rel -> target を足して宛先 main へ push する。
+func (r *qgRepo) commitSymlink(rel, target string) {
+	r.t.Helper()
+	if err := os.Symlink(target, filepath.Join(r.wt, rel)); err != nil {
+		r.t.Fatal(err)
+	}
+	git(r.t, r.wt, "add", ".")
+	git(r.t, r.wt, "commit", "-q", "-m", "link "+rel)
+	git(r.t, r.wt, "push", "-q", "origin", "HEAD:main")
+}
+
+// ranRunner は偽の runner が 1 回でも呼ばれたか。
+func (r *qgRepo) ranRunner() bool {
+	_, err := os.Stat(filepath.Join(r.plugin, "scripts", "ran"))
+	return err == nil
 }
 
 // setOrigin は origin の URL を url にする。ローカルのパス以外は insteadOf で実体の bare へ向ける（fetch が通るように）。
@@ -127,7 +193,7 @@ func (r *qgRepo) env(extra ...string) []string {
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		switch k {
-		case "HARNESS_HOME_DECLARATIONS_DIR", "HARNESS_RUN_DIR", "HARNESS_WORKSPACE_QUALITY_GATE", "HARNESS_SCRIPTS_DIR", "HOME", "TMPDIR":
+		case "HARNESS_HOME_DECLARATIONS_DIR", "HARNESS_RUN_DIR", "HARNESS_WORKSPACE_QUALITY_GATE", "HARNESS_SCRIPTS_DIR", "HARNESS_PLUGIN_VERSION", "HOME", "TMPDIR":
 			continue
 		}
 		env = append(env, kv)
@@ -151,6 +217,13 @@ type qgDoc struct {
 		Commit string `json:"commit"`
 		SHA256 string `json:"sha256"`
 	} `json:"declaration"`
+	Gates *struct {
+		Result string `json:"result"`
+		Gates  map[string]struct {
+			Status string  `json:"status"`
+			Dir    *string `json:"dir"`
+		} `json:"gates"`
+	} `json:"gates"`
 	FailureExcerpt string `json:"failure_excerpt"`
 	Message        string `json:"message"`
 }
@@ -648,5 +721,278 @@ func TestQualityGateStopsWhenTheHomeRootIsNotAbsolute(t *testing.T) {
 	res := r.runQG("HARNESS_HOME_DECLARATIONS_DIR=relative/dir")
 	if res.code == 0 || res.out != "" || !strings.Contains(res.errOut, "HARNESS_HOME_DECLARATIONS_DIR must be an absolute path") {
 		t.Fatalf("code %d stdout %q stderr %s", res.code, res.out, res.errOut)
+	}
+}
+
+// ---- ゲートごとの dir と最上位の dir（claude-harness 5.6.0 の #436 と同じ規則） ----
+
+// dirRepo は宛先 main に web/・api/ とその中のファイルがある qgRepo を返す（作業ツリーは clean のまま）。
+func newQGDirRepo(t *testing.T) *qgRepo {
+	t.Helper()
+	r := newQGRepo(t)
+	r.commitFile("web/keep.txt", "x\n")
+	r.commitFile("api/keep.txt", "x\n")
+	return r
+}
+
+func (r *qgRepo) gateDir(doc qgDoc, gate string) (string, bool) {
+	r.t.Helper()
+	if doc.Gates == nil {
+		r.t.Fatalf("gates is null: %+v", doc)
+	}
+	g, ok := doc.Gates.Gates[gate]
+	if !ok {
+		r.t.Fatalf("no gate %q in the record: %+v", gate, doc.Gates)
+	}
+	if g.Dir == nil {
+		return "", false
+	}
+	return *g.Dir, true
+}
+
+// ゲートの値が {"cmd","dir"} なら、そのディレクトリ（リポジトリのルートからの相対パス）で実行される。
+func TestQualityGateRunsAGateInItsDir(t *testing.T) {
+	r := newQGDirRepo(t)
+	r.writeBase("quality-gate.json", `{"test": {"cmd": "echo ran-in@$(pwd -P)", "dir": "web"}}`+"\n")
+	res := r.runQG()
+	if res.code != 0 || res.doc.Result != "pass" {
+		t.Fatalf("code %d doc %+v\nstderr %s", res.code, res.doc, res.errOut)
+	}
+	if want := "ran-in@" + filepath.Join(r.wt, "web"); !strings.Contains(res.errOut, want) {
+		t.Fatalf("the test gate did not run in web/ (want %q):\n%s", want, res.errOut)
+	}
+}
+
+// 最上位の dir は全ゲートの既定で、ゲートの dir が優先される。文字列のゲートも最上位の dir で実行される。
+func TestQualityGateTopLevelDirIsTheDefaultAndTheGateDirWins(t *testing.T) {
+	r := newQGDirRepo(t)
+	r.writeBase("quality-gate.json", `{"dir": "web",
+  "lint": "echo lint@$(pwd -P)",
+  "typecheck": {"cmd": "echo typecheck@$(pwd -P)"},
+  "test": {"cmd": "echo test@$(pwd -P)", "dir": "api"}}`+"\n")
+	res := r.runQG()
+	if res.code != 0 || res.doc.Result != "pass" {
+		t.Fatalf("code %d doc %+v\nstderr %s", res.code, res.doc, res.errOut)
+	}
+	for gate, dir := range map[string]string{"lint": "web", "typecheck": "web", "test": "api"} {
+		if want := gate + "@" + filepath.Join(r.wt, dir); !strings.Contains(res.errOut, want) {
+			t.Errorf("%s did not run in %s (want %q):\n%s", gate, dir, want, res.errOut)
+		}
+	}
+}
+
+// 退行: 文字列だけの宣言は今までどおりルートで実行され、runner へ dir を渡さない（5.6.0 より前の runner が知らない引数のため）。
+func TestQualityGateStringDeclarationRunsAtTheRoot(t *testing.T) {
+	r := newQGDirRepo(t)
+	r.setPluginVersion("5.4.0")
+	r.writeBase("quality-gate.json", `{"test": "echo at@$(pwd -P)"}`+"\n")
+	res := r.runQG()
+	if res.code != 0 || res.doc.Result != "pass" {
+		t.Fatalf("code %d doc %+v\nstderr %s", res.code, res.doc, res.errOut)
+	}
+	if want := "at@" + r.wt; !strings.Contains(res.errOut, want+"\n") {
+		t.Fatalf("the gate did not run at the root (want %q):\n%s", want, res.errOut)
+	}
+	if strings.Contains(res.errOut, " dir: ") {
+		t.Fatalf("a dir was passed to the runner:\n%s", res.errOut)
+	}
+	if _, has := r.gateDir(res.doc, "test"); has {
+		t.Fatalf("the record has a dir for a string-only declaration: %+v", res.doc.Gates)
+	}
+}
+
+// dir を知らない形（知らないキー・文字列でない dir・cmd の無いオブジェクト）は形の誤りとして undeclared。
+func TestQualityGateRejectsMalformedGateObjects(t *testing.T) {
+	for name, decl := range map[string]string{
+		"unknown key in a gate":    `{"test": {"cmd": "true", "cwd": "web"}}`,
+		"gate without cmd":         `{"test": {"dir": "web"}}`,
+		"non-string dir in a gate": `{"test": {"cmd": "true", "dir": 1}}`,
+		"non-string top-level dir": `{"dir": ["web"], "test": "true"}`,
+		"non-string cmd":           `{"test": {"cmd": ["true"]}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newQGDirRepo(t)
+			r.writeBase("quality-gate.json", decl+"\n")
+			res := r.runQG()
+			if res.code != 0 || res.doc.Result != "undeclared" || !strings.Contains(res.doc.Message, "宣言の形になっていない") || r.ranRunner() {
+				t.Fatalf("code %d doc %+v ran=%v\nstderr %s", res.code, res.doc, r.ranRunner(), res.errOut)
+			}
+		})
+	}
+}
+
+// 相対パスでないもの・.. を含むもの・実在しないもの・ディレクトリでないもの・リンクで外へ出るものは、理由つきの undeclared。
+// 最上位の dir でもゲートの dir でも同じで、ゲートは 1 つも走らない。
+func TestQualityGateRejectsUnsafeDirs(t *testing.T) {
+	cases := []struct{ name, dir, reason string }{
+		{"parent", "../other", "'..' component"},
+		{"parent in the middle", "web/../api", "'..' component"},
+		{"only parent", "..", "'..' component"},
+		{"absolute", "/etc", "not an absolute path"},
+		{"tilde", "~/web", "'~'"},
+		{"bare tilde", "~", "'~'"},
+		{"empty", "", "empty"},
+		{"missing", "nowhere", "does not exist or is not a directory"},
+		{"a file", "web/keep.txt", "does not exist or is not a directory"},
+		{"link outside", "out-link", "outside the repository root"},
+		{"link outside through a subpath", "out-link/sub", "outside the repository root"},
+	}
+	for _, c := range cases {
+		for _, where := range []string{"top-level", "gate"} {
+			t.Run(c.name+"/"+where, func(t *testing.T) {
+				r := newQGDirRepo(t)
+				outside := filepath.Join(r.root, "outside")
+				writeFile(t, filepath.Join(outside, "sub", "f"), "x", 0o644)
+				r.commitSymlink("out-link", outside)
+				dirJSON, err := json.Marshal(c.dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				decl := `{"dir": ` + string(dirJSON) + `, "test": "true"}`
+				if where == "gate" {
+					decl = `{"lint": "true", "test": {"cmd": "true", "dir": ` + string(dirJSON) + `}}`
+				}
+				r.writeBase("quality-gate.json", decl+"\n")
+				res := r.runQG()
+				if res.code != 0 || res.doc.Result != "undeclared" || r.ranRunner() {
+					t.Fatalf("code %d doc %+v ran=%v\nstderr %s", res.code, res.doc, r.ranRunner(), res.errOut)
+				}
+				if !strings.Contains(res.doc.Message, c.reason) {
+					t.Errorf("message does not name the reason %q:\n%s", c.reason, res.doc.Message)
+				}
+				if res.doc.Gates != nil {
+					t.Errorf("gates should be null when no gate ran: %+v", res.doc.Gates)
+				}
+			})
+		}
+	}
+}
+
+// 複数のゲートに dir があるとき全部を検査し、1 つでも外れたらほかのゲートも走らせずに undeclared。
+func TestQualityGateChecksEveryDirBeforeRunningAnyGate(t *testing.T) {
+	r := newQGDirRepo(t)
+	r.writeBase("quality-gate.json", `{"dir": "web", "lint": {"cmd": "true", "dir": "api"}, "typecheck": "true", "test": {"cmd": "true", "dir": "../x"}}`+"\n")
+	res := r.runQG()
+	if res.code != 0 || res.doc.Result != "undeclared" || r.ranRunner() || !strings.Contains(res.doc.Message, "test の dir") {
+		t.Fatalf("code %d doc %+v ran=%v\nstderr %s", res.code, res.doc, r.ranRunner(), res.errOut)
+	}
+}
+
+// リポジトリの中を指すシンボリックリンクは、解決した先が中なら使える（macOS の /var → /private/var のような場所でも動く）。
+func TestQualityGateAcceptsALinkThatStaysInsideTheRepository(t *testing.T) {
+	r := newQGDirRepo(t)
+	r.commitSymlink("web-link", "web")
+	r.writeBase("quality-gate.json", `{"test": {"cmd": "echo in@$(pwd -P)", "dir": "web-link"}}`+"\n")
+	res := r.runQG()
+	if res.code != 0 || res.doc.Result != "pass" || !strings.Contains(res.errOut, "in@"+filepath.Join(r.wt, "web")) {
+		t.Fatalf("code %d doc %+v\nstderr %s", res.code, res.doc, res.errOut)
+	}
+}
+
+// dir のある宣言は claude-harness プラグイン 5.6.0 以上を求める。足りなければ、要る版と今の版を message に書いた undeclared で、ゲートは走らない。
+// dir の無い宣言は、5.6.0 より前でも今までどおり。プラグインの版は HARNESS_PLUGIN_VERSION（runtime が渡す）を先に、無ければ plugin.json から読む。
+func TestQualityGateNeedsPlugin560OnlyWhenADirIsDeclared(t *testing.T) {
+	topDir := `{"dir": "web", "test": "true"}`
+	gateDir := `{"test": {"cmd": "true", "dir": "web"}}`
+	plain := `{"test": "true"}`
+	cases := []struct {
+		name, decl, manifest, env string
+		want                      string // pass | undeclared
+	}{
+		{"gate dir, older plugin", gateDir, "5.5.0", "", "undeclared"},
+		{"top-level dir, older plugin", topDir, "5.5.9", "", "undeclared"},
+		{"4.9.0 (the lowest supported)", gateDir, "4.9.0", "", "undeclared"},
+		{"pre-release of 5.6.0", gateDir, "5.6.0-rc.1", "", "undeclared"},
+		{"unreadable version", gateDir, "not-a-version", "", "undeclared"},
+		{"gate dir, exactly 5.6.0", gateDir, "5.6.0", "", "pass"},
+		{"gate dir, newer plugin", topDir, "5.10.1", "", "pass"},
+		{"build metadata is ignored", gateDir, "5.6.0+build.7", "", "pass"},
+		{"no dir, older plugin", plain, "5.4.0", "", "pass"},
+		{"no dir, lowest supported plugin", plain, "4.9.0", "", "pass"},
+		{"env wins over plugin.json (older)", gateDir, "5.6.0", "5.5.0", "undeclared"},
+		{"env wins over plugin.json (newer)", gateDir, "5.4.0", "5.6.0", "pass"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := newQGDirRepo(t)
+			r.setPluginVersion(c.manifest)
+			r.writeBase("quality-gate.json", c.decl+"\n")
+			var extra []string
+			if c.env != "" {
+				extra = append(extra, "HARNESS_PLUGIN_VERSION="+c.env)
+			}
+			res := r.runQG(extra...)
+			if res.code != 0 || res.doc.Result != c.want {
+				t.Fatalf("code %d doc %+v\nstderr %s", res.code, res.doc, res.errOut)
+			}
+			if c.want == "undeclared" {
+				if r.ranRunner() {
+					t.Error("a gate ran")
+				}
+				used := c.manifest
+				if c.env != "" {
+					used = c.env
+				}
+				for _, w := range []string{"claude-harness プラグイン 5.6.0 以上", used} {
+					if !strings.Contains(res.doc.Message, w) {
+						t.Errorf("message does not contain %q:\n%s", w, res.doc.Message)
+					}
+				}
+			}
+		})
+	}
+}
+
+// 版を読めない（plugin.json も HARNESS_PLUGIN_VERSION も無い）とき、dir のある宣言は undeclared（fail-closed）。dir の無い宣言は影響を受けない。
+func TestQualityGateWithoutAPluginVersionStopsOnlyDirDeclarations(t *testing.T) {
+	for decl, want := range map[string]string{`{"test": {"cmd": "true", "dir": "web"}}`: "undeclared", `{"test": "true"}`: "pass"} {
+		r := newQGDirRepo(t)
+		if err := os.Remove(filepath.Join(r.plugin, ".claude-plugin", "plugin.json")); err != nil {
+			t.Fatal(err)
+		}
+		r.writeBase("quality-gate.json", decl+"\n")
+		res := r.runQG()
+		if res.code != 0 || res.doc.Result != want {
+			t.Fatalf("%s: code %d doc %+v\nstderr %s", decl, res.code, res.doc, res.errOut)
+		}
+	}
+}
+
+// 記録の gates にゲートごとの dir が残る（宣言のゲートの dir → 最上位の dir → ルートの "."、走らせないゲートは null）。
+// 出力は schemas/quality-gate.json の検査を通る（runQG が検証する）。
+func TestQualityGateRecordsTheDirOfEachGate(t *testing.T) {
+	r := newQGDirRepo(t)
+	r.writeBase("quality-gate.json", `{"lint": "true", "test": {"cmd": "true", "dir": "web"}}`+"\n")
+	res := r.runQG()
+	if res.code != 0 || res.doc.Result != "pass" {
+		t.Fatalf("code %d doc %+v\nstderr %s", res.code, res.doc, res.errOut)
+	}
+	for gate, want := range map[string]string{"lint": ".", "test": "web"} {
+		if got, ok := r.gateDir(res.doc, gate); !ok || got != want {
+			t.Errorf("gates.%s.dir = %q (set %v), want %q", gate, got, ok, want)
+		}
+	}
+	if _, ok := r.gateDir(res.doc, "typecheck"); ok {
+		t.Errorf("a gate that did not run should have a null dir: %+v", res.doc.Gates)
+	}
+
+	r = newQGDirRepo(t)
+	r.writeBase("quality-gate.json", `{"dir": "api", "test": "true"}`+"\n")
+	res = r.runQG()
+	if got, ok := r.gateDir(res.doc, "test"); res.doc.Result != "pass" || !ok || got != "api" {
+		t.Fatalf("top-level dir is not recorded: %q (set %v) doc %+v", got, ok, res.doc)
+	}
+}
+
+// fail のとき、記録の dir と落ちたゲートの出力（failure_excerpt）がそのまま残る。
+func TestQualityGateFailInADirKeepsTheExcerptAndTheRecord(t *testing.T) {
+	r := newQGDirRepo(t)
+	r.writeBase("quality-gate.json", `{"test": {"cmd": "sh -c 'echo broke-in@$(pwd -P); exit 1'", "dir": "web"}}`+"\n")
+	res := r.runQG()
+	if res.code != 0 || res.doc.Result != "fail" || !strings.Contains(res.doc.FailureExcerpt, "broke-in@"+filepath.Join(r.wt, "web")) {
+		t.Fatalf("code %d doc %+v\nstderr %s", res.code, res.doc, res.errOut)
+	}
+	if got, ok := r.gateDir(res.doc, "test"); !ok || got != "web" {
+		t.Fatalf("gates.test.dir = %q (set %v)", got, ok)
 	}
 }
