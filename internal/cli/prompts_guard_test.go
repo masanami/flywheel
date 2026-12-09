@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"testing"
 
@@ -240,8 +241,10 @@ func TestForbiddenTerms_DetectsJ8ClosedValues(t *testing.T) {
 
 // TestChatPrompt_PassesForbiddenTermsCheck は、対話の欄の指示文（chat.md）が語の検査を通ることを確かめる。
 // 欄の指示文は flywheel のコマンド（answer・create・cycle status・cycle stop・show・list・approve・reject・pass）を名指しする役目を持つので、
-// コマンドの名前の語（answer・create・status・cycle・stop・show・list・approve・reject・pass）と、answer のフラグ（--replan・--hold）の語 replan（スーパーバイザーの手の名前と同じ文字）と hold（保留の表の名前と同じ文字）だけは
+// コマンドの名前の語（answer・create・status・cycle・stop・show・list・approve・reject・pass）と、answer のフラグ（--replan）の語 replan（スーパーバイザーの手の名前と同じ文字）だけは
 // 禁止語から外し、残りの禁止語と金額の表記を検査する。
+// answer のフラグ --hold の語 hold（保留の表の名前と同じ文字）は、禁止語から外さない。検査の前に、本文の中のフラグの表記 `--hold` だけを取り除く
+// （stripHoldFlag）ので、`--hold` 以外の裸の hold は検出される。
 // 要求を区切りに分ける節が名指しするコマンド（requirement create・dep add）の語（requirement・dep・add）と、
 // 区切りの課題を取り下げる操作の語「取り下げ」（状態の表示名と同じ文字）も外す。
 // 設定の変更のコマンド（settings set）の語（settings・set）と、大きさごとの枠のフラグ（--size-budget）の語 budget も外す。
@@ -250,7 +253,7 @@ func TestChatPrompt_PassesForbiddenTermsCheck(t *testing.T) {
 	t.Parallel()
 	src := realForbiddenSources()
 	terms := slices.DeleteFunc(invoker.ForbiddenTerms(src), func(s string) bool {
-		return s == "answer" || s == "create" || s == "status" || s == "cycle" || s == "stop" || s == "replan" || s == "hold" ||
+		return s == "answer" || s == "create" || s == "status" || s == "cycle" || s == "stop" || s == "replan" ||
 			s == "show" || s == "list" || s == "approve" || s == "reject" || s == "pass" ||
 			s == "requirement" || s == "dep" || s == "add" || s == "取り下げ" || s == "settings" || s == "set" || s == "budget" || s == "priority"
 	})
@@ -261,12 +264,33 @@ func TestChatPrompt_PassesForbiddenTermsCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hits := invoker.FindForbiddenTerms(body, terms); len(hits) != 0 {
+	if hits := invoker.FindForbiddenTerms(stripHoldFlag(body), terms); len(hits) != 0 {
 		t.Errorf("chat.md contains forbidden term(s): %v", hits)
 	}
 	// 検査が空回りしていない: 状態の語を足すと検出される。
-	if hits := invoker.FindForbiddenTerms(body+"\n"+string(core.StatusVocabulary[0].Code), terms); len(hits) == 0 {
+	if hits := invoker.FindForbiddenTerms(stripHoldFlag(body)+"\n"+string(core.StatusVocabulary[0].Code), terms); len(hits) == 0 {
 		t.Error("the check did not detect an inserted state code")
+	}
+}
+
+// holdFlagPattern は answer のフラグ `--hold` の表記（後ろが単語構成文字でないもの）。
+var holdFlagPattern = regexp.MustCompile(`--hold\b`)
+
+// stripHoldFlag は本文の中のフラグの表記 `--hold` だけを取り除く（hold の語を禁止語から外さないための前処理）。
+func stripHoldFlag(s string) string { return holdFlagPattern.ReplaceAllString(s, "") }
+
+// 対話の欄の語の検査は hold を禁止語のままにし、フラグ `--hold` の表記だけを許す。
+func TestChatPrompt_HoldIsForbiddenExceptTheFlag(t *testing.T) {
+	t.Parallel()
+	terms := invoker.ForbiddenTerms(realForbiddenSources())
+	if !slices.Contains(terms, "hold") {
+		t.Fatal("hold must stay in the forbidden terms")
+	}
+	if hits := invoker.FindForbiddenTerms(stripHoldFlag("`answer --hold <H-ID>` を付ける。`--hold` は要らない。"), terms); slices.Contains(hits, "hold") {
+		t.Errorf("the --hold flag alone must not be detected: %v", hits)
+	}
+	if hits := invoker.FindForbiddenTerms(stripHoldFlag("`answer --hold <H-ID>` を付ける。hold を選ぶ。"), terms); !slices.Contains(hits, "hold") {
+		t.Errorf("a bare hold must be detected: %v", hits)
 	}
 }
 

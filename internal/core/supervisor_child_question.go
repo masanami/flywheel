@@ -56,7 +56,7 @@ const supervisorAnswerNotReturnedHead = "スーパーバイザーの答えを、
 func (s *Store) routeQuestionsToSupervisor(ctx context.Context, dc *delegationContext, report *DelegationReport, env *childQuestionEnv) (childRoute, error) {
 	decl := env.In.AgentDecl
 	if decl == nil || !decl.Supervisor || env.In.Judgment == nil || env.In.ConnDecl == nil ||
-		j4RuleEscalates(report.Questions, env.In.ConnDecl.HumanQuestionKinds) {
+		childQuestionRuleEscalates(report.Questions, env.In.ConnDecl.HumanQuestionKinds) {
 		return childRoute{}, nil
 	}
 	jctx := env.Ctx
@@ -175,4 +175,20 @@ func formatChildQuestionHoldReason(reason, question string) string {
 		return question
 	}
 	return reason + "\n\n" + question
+}
+
+// childQuestionRuleEscalates は、スーパーバイザーを呼ばずに対応待ちにする問いの種類を含むか（親も代わりに決めない問い）。
+func childQuestionRuleEscalates(qs []DelegationQuestion, declared []HumanQuestionKind) bool {
+	for _, q := range qs {
+		switch QuestionKind(q.Kind) {
+		case QuestionKindProductPolicy, QuestionKindScope, QuestionKindSafetyTradeoff:
+			return true
+		}
+		for _, k := range declared {
+			if k.ID == q.Kind {
+				return true
+			}
+		}
+	}
+	return false
 }

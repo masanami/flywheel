@@ -113,8 +113,8 @@ type launchHistory struct {
 	Holds []holdRef
 	// Verifications は課題の J5 の run（id 昇順。全部の計画の版）。
 	Verifications []runRow
-	// J4Runs は課題の、子の問いへの答えの元になる run（J4 と、子の問いに答えたスーパーバイザーの run。id 昇順。全部の計画の版）。
-	J4Runs []runRow
+	// AnswerRuns は課題の、子の問いへの答えの元になる run（J4 と、子の問いに答えたスーパーバイザーの run。id 昇順。全部の計画の版）。
+	AnswerRuns []runRow
 	// SendBacks は、スーパーバイザーの send_back の、結果が executed の対処の記録（古い順）。
 	SendBacks []sendBackRef
 }
@@ -127,7 +127,7 @@ func (h *launchHistory) forTask(taskID string) *launchHistory {
 	mine := func(r runRow) bool { return r.TaskID == nil || *r.TaskID == taskID }
 	out := &launchHistory{}
 	other := map[int64]bool{} // 別のタスクの run の ID（保留の原因の判定用）
-	for _, rs := range [][]runRow{h.Runs, h.Verifications, h.J4Runs} {
+	for _, rs := range [][]runRow{h.Runs, h.Verifications, h.AnswerRuns} {
 		for _, r := range rs {
 			if !mine(r) {
 				other[runIntID(r)] = true
@@ -143,7 +143,7 @@ func (h *launchHistory) forTask(taskID string) *launchHistory {
 		}
 		return o
 	}
-	out.Runs, out.Verifications, out.J4Runs = filter(h.Runs), filter(h.Verifications), filter(h.J4Runs)
+	out.Runs, out.Verifications, out.AnswerRuns = filter(h.Runs), filter(h.Verifications), filter(h.AnswerRuns)
 	for _, sb := range h.SendBacks {
 		if sb.TaskID == nil || *sb.TaskID == taskID {
 			out.SendBacks = append(out.SendBacks, sb)
@@ -237,7 +237,7 @@ func loadLaunchHistory(ctx context.Context, tx *sql.Tx, challengeID int64) (*lau
 			return nil, err
 		}
 		if r != nil {
-			h.J4Runs = append(h.J4Runs, *r)
+			h.AnswerRuns = append(h.AnswerRuns, *r)
 		}
 	}
 
@@ -343,14 +343,14 @@ func judgmentRunIDs(ctx context.Context, tx *sql.Tx, challengeID int64, judgment
 // のうち最後のものを、回答を渡す再開にして返す。無ければ nil。
 func (h *launchHistory) j4AnswerPlan(target runRow, before int64) *resumePlan {
 	var found *runRow
-	for i := range h.J4Runs {
-		r := h.J4Runs[i]
+	for i := range h.AnswerRuns {
+		r := h.AnswerRuns[i]
 		id := runIntID(r)
 		if id <= runIntID(target) || (before > 0 && id >= before) || r.Result != RunResultSucceeded {
 			continue
 		}
 		if _, ok := j4StoredAllAnswered(r.Output); ok {
-			found = &h.J4Runs[i]
+			found = &h.AnswerRuns[i]
 		}
 	}
 	if found == nil {
