@@ -34,6 +34,12 @@ const waitDelayAfterCancel = 5 * time.Second
 // 呼び出しには時間の上限を置き、超えたらその呼び出しを失敗として扱う
 // （プロセスを残さない）」）。
 func (c *Client) run(ctx context.Context, args ...string) runResult {
+	return c.runWithInput(ctx, nil, args...)
+}
+
+// runWithInput は run と同じだが、gh の標準入力へ input を渡す（nil なら標準入力は空）。
+// 1 つの引数に載せられない大きさの本文を渡す口（Linux は 1 引数 128 KiB まで）。
+func (c *Client) runWithInput(ctx context.Context, input []byte, args ...string) runResult {
 	cctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 
@@ -54,6 +60,9 @@ func (c *Client) run(ctx context.Context, args ...string) runResult {
 	}
 	cmd.WaitDelay = waitDelayAfterCancel
 	cmd.Env = ghEnv(os.Environ())
+	if input != nil {
+		cmd.Stdin = bytes.NewReader(input)
+	}
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
