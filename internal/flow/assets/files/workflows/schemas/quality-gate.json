@@ -22,7 +22,16 @@
     },
     "gates": {
       "type": ["object", "null"],
-      "description": "plugin/scripts/quality-check-runner.sh の出力（{result, auto_fix, gates}）。runner を実行しなかった・JSON を返さなかったときは null"
+      "description": "plugin/scripts/quality-check-runner.sh の出力（{result, auto_fix, gates}）。gates.<名前>.dir は実行したディレクトリ（リポジトリのルートからの相対パス。宣言に dir がある実行では、どちらにも dir が無いゲートは \".\"、実行しないゲートは null。宣言に dir が無い実行では null か無い。claude-harness#436）。runner を実行しなかった・JSON を返さなかったときは null",
+      "properties": {
+        "gates": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": { "dir": { "type": ["string", "null"] } }
+          }
+        }
+      }
     },
     "failure_excerpt": { "type": "string", "description": "fail のとき、ゲートの出力の末尾（4000 バイトまで）。それ以外は空文字" },
     "message": { "type": "string", "description": "undeclared のとき、何が足りないかと直し方。それ以外は空文字" }
