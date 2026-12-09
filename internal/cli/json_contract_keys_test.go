@@ -26,7 +26,7 @@ func loadJSONContract(_ *testing.T) jsonContract {
 			"classify":           {contractKeys("challenge")},
 			"complete-direct":    {contractKeys("challenge direct_completion")},
 			"create":             {contractKeys("challenge")},
-			"cycle":              {contractKeys("added_tasks config_defaults_used cycle not_started_reason phases rate_limited sides started"), contractKeys("added_tasks config_defaults_used cycle not_started_reason phases rate_limited started")},
+			"cycle":              {contractKeys("added_tasks config_defaults_used continue_error cycle not_started_reason phases rate_limited sides started"), contractKeys("added_tasks config_defaults_used continue_error cycle not_started_reason phases rate_limited started")},
 			"cycle status":       {contractKeys("last_end_reason last_ended_at last_result last_started_at running scope shared_budget sides state")},
 			"cycle stop":         {contractKeys("cycle_id requested")},
 			"dep add":            {contractKeys("challenge")},

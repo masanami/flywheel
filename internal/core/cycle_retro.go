@@ -53,6 +53,9 @@ func (s *Store) runRetroRounds(ctx context.Context, in CycleRunInput, cycleID st
 			return nil, "", err
 		} else if stop {
 			phases = mergeRoundPhases(phases, padAdvancePhases(in, res))
+			if err := s.SetCycleRounds(ctx, cycleID, round); err != nil {
+				return nil, "", err
+			}
 			return finish(CycleEndStopped)
 		}
 

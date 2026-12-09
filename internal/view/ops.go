@@ -412,10 +412,12 @@ type CycleResponse struct {
 	// AddedTasks はこの周で足したタスク（課題・題名・出どころ。無ければ []）。周を始めなかったときも []。
 	AddedTasks         []AddedTask `json:"added_tasks"`
 	ConfigDefaultsUsed []string    `json:"config_defaults_used"`
-	Cycle              *Cycle      `json:"cycle"`
-	NotStartedReason   *string     `json:"not_started_reason"`
-	Phases             []any       `json:"phases"`
-	RateLimited        bool        `json:"rate_limited"`
+	// ContinueError は続きのサイクルを始められなかった理由（周の成否は変えない）。エラーが無ければ null。
+	ContinueError    *string `json:"continue_error"`
+	Cycle            *Cycle  `json:"cycle"`
+	NotStartedReason *string `json:"not_started_reason"`
+	Phases           []any   `json:"phases"`
+	RateLimited      bool    `json:"rate_limited"`
 	// Sides は、側を指定せず切り離さない `cycle` だけが出す、側ごとの要素（この起動で回した側の周と段と、すでに走っていて始めなかった側）。
 	Sides   *[]CycleSideRun `json:"sides,omitempty"`
 	Started bool            `json:"started"`
@@ -423,6 +425,8 @@ type CycleResponse struct {
 
 // CycleSideRun は CycleResponse の側ごとの要素。
 type CycleSideRun struct {
+	// ContinueError は、その側の続きのサイクルを始められなかった理由。エラーが無ければ null（始めなかった側も null）。
+	ContinueError *string `json:"continue_error"`
 	// Cycle は、この起動で回した側では周（*Cycle）、すでに走っていて始めなかった側では CycleStart（reason が already_running・started が偽）。
 	Cycle any `json:"cycle"`
 	// Phases は、この起動で回した側だけが持つ段の並び。すでに走っていて始めなかった側では出さない。
@@ -450,9 +454,15 @@ func FromCycleRunResult(res *core.CycleRunResult) CycleResponse {
 	for _, p := range res.Phases {
 		phases = append(phases, FromCyclePhase(p))
 	}
+	var continueError *string
+	if res.ContinueErr != nil {
+		msg := res.ContinueErr.Error()
+		continueError = &msg
+	}
 	return CycleResponse{
 		AddedTasks:         FromAddedTasks(res.AddedTasks),
 		ConfigDefaultsUsed: res.ConfigDefaultsUsed,
+		ContinueError:      continueError,
 		Started:            true,
 		Cycle: &Cycle{
 			BudgetUSD: c.BudgetUSD,

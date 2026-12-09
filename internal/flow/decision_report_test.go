@@ -2,10 +2,14 @@ package flow
 
 import (
 	"encoding/json"
+	"io/fs"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/masanami/flywheel/internal/flow/assets"
+	"github.com/masanami/flywheel/internal/flow/workflow"
 )
 
 const decisionReport = "対象外の画面に同種の競合があります。\n案A: 同じ修正に含める。\n案B: 別タスクにする。\n推奨: 案A。再発を防げるため。"
@@ -120,8 +124,127 @@ func TestDesignDeviationMissingReportStillWaitsSafely(t *testing.T) {
 	if a == nil || a.Kind != "approve" || a.Decider != "human" || a.ResolvableBy != "terminal" || !slices.Equal(a.Options, []string{"follow-decision", "abort"}) {
 		t.Fatalf("missing context must not change the gate: %+v", a)
 	}
-	if !strings.Contains(a.Text, "報告が表示されない場合") {
-		t.Errorf("no fallback when report is missing: %q", a.Text)
+	assertMissingReportFallback(t, a.Text)
+}
+
+func assertMissingReportFallback(t *testing.T, text string) {
+	t.Helper()
+	if !hasLineWith(text, "報告を取れ", ".flywheel/flow/runs/<実行の識別>/", "flywheel flow status <実行の識別>", "続行しないで") {
+		t.Errorf("no fallback when report is missing: %q", text)
+	}
+}
+
+// 1 つの行が、すべての語をこの順に含むか。
+func hasLineWith(text string, terms ...string) bool {
+	return slices.ContainsFunc(strings.Split(text, "\n"), func(line string) bool {
+		for _, term := range terms {
+			_, rest, ok := strings.Cut(line, term)
+			if !ok {
+				return false
+			}
+			line = rest
+		}
+		return true
+	})
+}
+
+var decisionFlows = []string{"ticket", "ticket-light", "ticket-codex", "ticket-light-codex",
+	"ticket-codex-claude-review", "ticket-light-codex-claude-review"}
+
+var reportHeadings = []string{"「対象の課題」", "「見つかった問題」", "「承認した計画との違い」", "「選べる操作ごとの結果」"}
+
+func builtinWorkflow(t *testing.T, name string) *workflow.Workflow {
+	t.Helper()
+	data, err := fs.ReadFile(assets.FS, "workflows/"+name+".yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wf, err := workflow.Parse(name+".yaml", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return wf
+}
+
+// 6 本の関門の文は、選択肢ごとの実際の遷移と、報告が空のときの確かめ先を示す。
+func TestDecisionGatesExplainTheirChoices(t *testing.T) {
+	for _, name := range decisionFlows {
+		t.Run(name, func(t *testing.T) {
+			wf := builtinWorkflow(t, name)
+			deviation, review := wf.Step("design-deviation"), wf.Step("review-human")
+			if deviation == nil || review == nil {
+				t.Fatal("decision gates are missing")
+			}
+			if got := deviation.OnFor("follow-decision"); got == nil || got.Target != "fix" {
+				t.Errorf("follow-decision no longer goes to fix: %+v", got)
+			}
+			if got := review.OnFor("respond"); got == nil || got.Target != "respond" {
+				t.Errorf("respond no longer goes to respond: %+v", got)
+			}
+			for _, g := range []*workflow.Step{deviation, review} {
+				if got := g.OnFor("abort"); got == nil || got.Kind != workflow.TFail {
+					t.Errorf("%s: abort no longer fails the run: %+v", g.ID, got)
+				}
+				if !hasLineWith(g.RequestedAction, "- abort:", "中止", "失敗で終わ") {
+					t.Errorf("%s does not explain abort: %q", g.ID, g.RequestedAction)
+				}
+				assertMissingReportFallback(t, g.RequestedAction)
+			}
+			if !hasLineWith(deviation.RequestedAction, "設計・要件・作業範囲", "人の判断が必要") {
+				t.Errorf("design-deviation does not say why it stopped: %q", deviation.RequestedAction)
+			}
+			if !hasLineWith(deviation.RequestedAction, reportHeadings...) {
+				t.Errorf("design-deviation does not point to the report headings: %q", deviation.RequestedAction)
+			}
+			if !hasLineWith(deviation.RequestedAction, "- follow-decision:", "添え書きを指示として", "修正（fix）のステップへ戻") ||
+				!hasLineWith(deviation.RequestedAction, "どの案", "具体的な指示", "添え書き") {
+				t.Errorf("design-deviation does not explain follow-decision: %q", deviation.RequestedAction)
+			}
+			if !hasLineWith(review.RequestedAction, "レビュー対応・統合", "人の判断が必要", "統合ブランチへマージできなかった") {
+				t.Errorf("review-human does not say why it stopped: %q", review.RequestedAction)
+			}
+			if !hasLineWith(review.RequestedAction, "- respond:", "添え書きを渡して", "レビュー対応を続け") {
+				t.Errorf("review-human does not explain respond: %q", review.RequestedAction)
+			}
+		})
+	}
+}
+
+// 関門の報告を書くステップの指示文は、4 つの見出しをこの順で求め、選択肢ごとの結果と推奨を書かせる。
+func TestDecisionReportPromptsRequireTheHeadings(t *testing.T) {
+	routes := []struct{ outcome, gate, field, input string }{
+		{"deviation", "design-deviation", "deviation_report", "`follow-decision`"},
+		{"needs_human", "review-human", "human_question", "`respond`"},
+	}
+	seen := map[string]bool{}
+	for _, name := range decisionFlows {
+		for _, s := range builtinWorkflow(t, name).Steps {
+			for _, r := range routes {
+				to := s.OnFor(r.outcome)
+				if s.Prompt == "" || to == nil || to.Target != r.gate || seen[s.Prompt] {
+					continue
+				}
+				seen[s.Prompt] = true
+				data, err := fs.ReadFile(assets.FS, "workflows/"+s.Prompt)
+				if err != nil {
+					t.Fatal(err)
+				}
+				p := string(data)
+				if !hasLineWith(p, append([]string{"`" + r.field + "`", "日本語"}, reportHeadings...)...) {
+					t.Errorf("%s does not require the Japanese headings of %s in order", s.Prompt, r.field)
+				}
+				if !hasLineWith(p, "「選べる操作ごとの結果」には", r.input, "`abort`", "選んだ後に起きること", "推奨") {
+					t.Errorf("%s does not require the result of each choice", s.Prompt)
+				}
+				if strings.Contains(p, "選択肢・推奨") || strings.Contains(p, "選択肢と推奨") {
+					t.Errorf("%s still asks for the old report form", s.Prompt)
+				}
+			}
+		}
+	}
+	// implement・fix・self-review-fix（Claude・Codex × 標準・簡略）、respond 2 本、標準の Codex のレビュー 2 本。
+	if len(seen) != 16 {
+		t.Errorf("report prompts = %d, want 16: %v", len(seen), seen)
 	}
 }
 
