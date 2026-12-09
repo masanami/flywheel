@@ -251,12 +251,7 @@ func TestForbiddenTerms_DetectsJ8ClosedValues(t *testing.T) {
 // 分類した後の優先度を変えるコマンド（priority。flywheel#1726）の語 priority も外す。
 func TestChatPrompt_PassesForbiddenTermsCheck(t *testing.T) {
 	t.Parallel()
-	src := realForbiddenSources()
-	terms := slices.DeleteFunc(invoker.ForbiddenTerms(src), func(s string) bool {
-		return s == "answer" || s == "create" || s == "status" || s == "cycle" || s == "stop" || s == "replan" ||
-			s == "show" || s == "list" || s == "approve" || s == "reject" || s == "pass" ||
-			s == "requirement" || s == "dep" || s == "add" || s == "取り下げ" || s == "settings" || s == "set" || s == "budget" || s == "priority"
-	})
+	terms := chatForbiddenTerms()
 	if len(terms) == 0 {
 		t.Fatal("no forbidden terms")
 	}
@@ -273,6 +268,16 @@ func TestChatPrompt_PassesForbiddenTermsCheck(t *testing.T) {
 	}
 }
 
+// chatForbiddenTerms は、対話の欄の指示文の検査が使う禁止語の一覧（全部の禁止語から、欄が名指しするコマンドとフラグの語だけを外したもの）。
+// hold は外さない（TestChatPrompt_HoldIsForbiddenExceptTheFlag がこの一覧で確かめる）。
+func chatForbiddenTerms() []string {
+	return slices.DeleteFunc(invoker.ForbiddenTerms(realForbiddenSources()), func(s string) bool {
+		return s == "answer" || s == "create" || s == "status" || s == "cycle" || s == "stop" || s == "replan" ||
+			s == "show" || s == "list" || s == "approve" || s == "reject" || s == "pass" ||
+			s == "requirement" || s == "dep" || s == "add" || s == "取り下げ" || s == "settings" || s == "set" || s == "budget" || s == "priority"
+	})
+}
+
 // holdFlagPattern は answer のフラグ `--hold` の表記（後ろが単語構成文字でないもの）。
 var holdFlagPattern = regexp.MustCompile(`--hold\b`)
 
@@ -282,7 +287,7 @@ func stripHoldFlag(s string) string { return holdFlagPattern.ReplaceAllString(s,
 // 対話の欄の語の検査は hold を禁止語のままにし、フラグ `--hold` の表記だけを許す。
 func TestChatPrompt_HoldIsForbiddenExceptTheFlag(t *testing.T) {
 	t.Parallel()
-	terms := invoker.ForbiddenTerms(realForbiddenSources())
+	terms := chatForbiddenTerms()
 	if !slices.Contains(terms, "hold") {
 		t.Fatal("hold must stay in the forbidden terms")
 	}
