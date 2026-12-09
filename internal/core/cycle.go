@@ -292,7 +292,8 @@ func (s *Store) reclaimStaleLockOrErrLocked(ctx context.Context, tx *sql.Tx, nam
 // pid・host が一致するもの（＝ちょうど回収したロックの保持者と同じ、
 // 死亡が確認済みのプロセス）を interrupted で閉じる（費用は渡した上限額、
 // 出所 unknown。§費用の記録「結果のJSONを得られなかった…ときは…
-// max-budget-usdの額を費用とし、出所をunknownにする」と同じ規則）。
+// max-budget-usdの額を費用とし、出所をunknownにする」と同じ規則。ただし契約の
+// start 以外のコマンドの run は費用 0・出所 delta。interruptedRunCost）。
 func (s *Store) closeDeadHolderRuns(ctx context.Context, tx *sql.Tx, cycleID, pid int64, host string, now time.Time) error {
 	rows, err := tx.QueryContext(ctx,
 		`SELECT id, max_budget_usd FROM run WHERE cycle_id = ? AND ended_at IS NULL AND pid = ? AND host = ?`,
@@ -323,9 +324,12 @@ func (s *Store) closeDeadHolderRuns(ctx context.Context, tx *sql.Tx, cycleID, pi
 	}
 
 	for _, o := range orphans {
-		cost := o.maxBudgetUSD
+		cost, source, err := interruptedRunCost(ctx, tx, o.id, o.maxBudgetUSD)
+		if err != nil {
+			return err
+		}
 		if _, err := updateRunEnd(ctx, tx, o.id, updateRunEndInput{
-			EndedAt: now, Result: runResultInterrupted, CostUSD: &cost, CostSource: costSourceUnknown,
+			EndedAt: now, Result: runResultInterrupted, CostUSD: &cost, CostSource: source,
 		}); err != nil {
 			return err
 		}
