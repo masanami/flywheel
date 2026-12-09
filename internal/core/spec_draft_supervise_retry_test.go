@@ -529,6 +529,32 @@ func TestSpecAttemptLimit_ProceedWritesTheCodexBaseVersion(t *testing.T) {
 	}
 }
 
+// AC-61a2193c: 置き換える元の無い記録が proceed で done になると、codex のフローが空の元の版を返しても、spec_draft_done の after に spec_base_sha256 を書かない。
+func TestSpecAttemptLimit_ProceedWithoutBaseWritesNoBaseVersion(t *testing.T) {
+	t.Parallel()
+	f := spqBase(t, spqRepoBase, spqOtherBase)
+	f.spqCreate(t, SpecDraft{Attempts: 2})
+	f.agent.PrimaryEngine = "codex"
+	f.delegate(t, 100)
+	writeWorkspaceFile(t, f.s.workspace, f.draft, spqDraftDoc)
+	d, err := specContentSHA256(f.s.workspace, f.draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.client.last = sfOut(ContractStateSucceeded, spqQuestions(), versionFacts("", d))
+	f.sv.out = spqHand(t, "proceed", "振る舞いも範囲も変えない", []any{})
+	f.poll(t)
+	f.requireCalls(t, 1)
+	f.requireRecord(t, f.id, SpecDraftStateDone, 3)
+	logs := saLogs(t, f.s, f.id, ActivityActionSpecDraftDone)
+	if len(logs) != 1 || logs[0]["detail"] != "supervisor" {
+		t.Fatalf("spec_draft_done logs = %+v", logs)
+	}
+	if v, ok := logs[0][specBaseSHA256Fact]; ok {
+		t.Errorf("spec_draft_done has %s = %v for a record without a base document", specBaseSHA256Fact, v)
+	}
+}
+
 // AC-02d1238c〜AC-4035c5da: 手 escalate は、理由 spec_attempt_limit の保留（選択肢 proceed・skip）にする。
 func TestSpecAttemptLimit_Escalate(t *testing.T) {
 	t.Parallel()
