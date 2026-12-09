@@ -700,7 +700,6 @@ describe("サイクルを止める・終わった理由（#806）", () => {
       watching: [],
     };
     return {
-      costs: [],
       last_ended_at: null,
       last_result: null,
       last_started_at: "2026-10-17T02:00:00Z",

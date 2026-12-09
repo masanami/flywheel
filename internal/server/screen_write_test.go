@@ -12,10 +12,9 @@ import (
 	"testing"
 
 	"github.com/masanami/flywheel/internal/core"
-	"github.com/masanami/flywheel/internal/core/coretest"
 )
 
-// 区切り S4d-2 の T4: 取り込み・サイクルを止める・フォローアップを済みにする／捨てる・知らせ・サイクルの口の足し値を、実ストアと実際の HTTP の要求で確かめる。
+// 区切り S4d-2 の T4: 取り込み・サイクルを止める・フォローアップを済みにする／捨てる・知らせ・サイクルの口の形を、実ストアと実際の HTTP の要求で確かめる。
 
 const ingestIssue7 = `[{"number":7,"title":"取り込める","body":"","user":{"login":"me"},"assignees":[],"labels":[],"state":"open","html_url":"https://github.com/o/r/issues/7","repository_url":"https://api.github.com/repos/o/r","comments":0,"updated_at":"2026-01-01T00:00:00Z"}]`
 
@@ -286,8 +285,8 @@ func TestNoticesAPI_PostIs404(t *testing.T) {
 	}
 }
 
-// AC-80: サイクルの口には costs が足され（supervisor_actions は無い）、ターミナルの `cycle status --json` には足されない。
-func TestCycleAPI_AddsCostsAndNoSupervisorActionsButCLIIsUnchanged(t *testing.T) {
+// AC-80: サイクルの口は supervisor_actions も costs も返さず、ターミナルの `cycle status --json` と同じ欄だけを返す。
+func TestCycleAPI_HasNoCostsOrSupervisorActionsAndMatchesCLIKeys(t *testing.T) {
 	ws := initWorkspaceWithWork(t)
 	port, _ := recordingServer(t, ws, CycleLaunch{})
 	code, body := apiGet(t, port, "/api/v1/workspaces/w/cycle")
@@ -295,14 +294,11 @@ func TestCycleAPI_AddsCostsAndNoSupervisorActionsButCLIIsUnchanged(t *testing.T)
 		t.Fatalf("%d %s", code, body)
 	}
 	m := decodeMap(t, body)
-	if a, ok := m["costs"].([]any); !ok || len(a) != 0 {
-		t.Errorf("costs = %v, want []", m["costs"])
-	}
-	if _, ok := m["supervisor_actions"]; ok {
-		t.Errorf("API has supervisor_actions: %s", body)
-	}
 	cli := decodeMap(t, cliJSON(t, ws, "cycle", "status"))
 	for _, k := range []string{"supervisor_actions", "costs"} {
+		if _, ok := m[k]; ok {
+			t.Errorf("API has %s: %s", k, body)
+		}
 		if _, ok := cli[k]; ok {
 			t.Errorf("cycle status --json has %s", k)
 		}
@@ -312,35 +308,9 @@ func TestCycleAPI_AddsCostsAndNoSupervisorActionsButCLIIsUnchanged(t *testing.T)
 			t.Errorf("API lacks CLI key %s", k)
 		}
 	}
-}
-
-// サイクルの口の costs は、対象のサイクルの終わった実行を種類で足した額を返す（supervisor_actions は返さない）。
-func TestCycleAPI_CostsOfTheTargetCycleWithoutSupervisorActions(t *testing.T) {
-	ws := browseWorkspace(t)
-	cycle := coretest.InsertCycle(t, ws, "manual", 0, "2026-11-22T00:00:00.000Z")
-	coretest.InsertSupervisorAction(t, ws, cycle, 2, "verify_uncertain", "reverify", "executed", "調べたこと", "2026-11-22T00:01:00.000Z")
-	cost := int64(1_500_000)
-	coretest.InsertRun(t, ws, coretest.InsertRunInput{
-		CycleID: &cycle, ChallengeID: 2, Kind: "delegate", ChallengeVersion: 1, SessionID: "33333333-3333-4333-8333-333333333333",
-		PID: 1, Host: "h", HeartbeatAt: "2026-11-22T00:00:00.000Z", StartedAt: "2026-11-22T00:00:00.000Z",
-		EndedAt: "2026-11-22T00:10:00.000Z", Result: "succeeded", MaxBudgetUSD: 5_000_000, BudgetBucket: "impl", CostUSD: &cost,
-	})
-	_, port := startFleetServer(t, core.FleetWorkspace{Name: "w", Path: ws})
-	code, body := apiGet(t, port, "/api/v1/workspaces/w/cycle")
-	if code != http.StatusOK {
-		t.Fatalf("%d %s", code, body)
-	}
-	m := decodeMap(t, body)
-	if _, ok := m["supervisor_actions"]; ok {
-		t.Errorf("supervisor_actions is still in the response: %s", body)
-	}
-	costs, _ := m["costs"].([]any)
-	if len(costs) != 1 {
-		t.Fatalf("costs = %s", body)
-	}
-	c := costs[0].(map[string]any)
-	assertKeys(t, "cost", c, "cost_usd", "kind", "role")
-	if c["kind"] != "delegate" || c["cost_usd"] != 1.5 || c["role"] != nil {
-		t.Errorf("cost = %v", c)
+	for k := range m {
+		if _, ok := cli[k]; !ok {
+			t.Errorf("CLI lacks API key %s", k)
+		}
 	}
 }

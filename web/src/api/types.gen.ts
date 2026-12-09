@@ -1518,25 +1518,6 @@ export interface GoalWithdrawRequest {
   reason: string;
 }
 
-export interface CycleScreen {
-  costs: CycleCost[];
-  last_end_reason: string | null;
-  last_ended_at: string | null;
-  last_result: string | null;
-  last_started_at: string | null;
-  running: CycleRunning | null;
-  scope?: CycleScope | null;
-  shared_budget: CycleSharedBudget;
-  sides: CycleSideState[];
-  state: string;
-}
-
-export interface CycleCost {
-  cost_usd: number;
-  kind: string;
-  role: string | null;
-}
-
 export interface NoticesResponse {
   notices: Notice[];
 }

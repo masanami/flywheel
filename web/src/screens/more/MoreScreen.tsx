@@ -1,5 +1,5 @@
 import { api } from "../../api/client.ts";
-import type { CycleScreen as CycleScreenData } from "../../api/types.gen.ts";
+import type { CycleStatus } from "../../api/types.gen.ts";
 import { CycleScopePanel } from "../../cycle/CycleScopePanel.tsx";
 import { CycleSharedBudgetLine, CycleSides } from "../../cycle/CycleSides.tsx";
 import { LOADING_TEXT } from "../../labels.ts";
@@ -27,10 +27,8 @@ export function MoreScreen({
   agentName: string;
 }) {
   const data = live.data[agentName];
-  const { result, reload } = useScreenData<CycleScreenData>(
-    live,
-    agentName,
-    () => api.cycle(agentName),
+  const { result, reload } = useScreenData<CycleStatus>(live, agentName, () =>
+    api.cycle(agentName),
   );
   const {
     result: ing,
