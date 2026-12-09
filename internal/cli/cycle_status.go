@@ -46,11 +46,22 @@ func cycleSideLine(s core.CycleSideStatus) string {
 }
 
 func runCycleStatus(a Args) (any, error) {
-	cs, err := a.Store.ReadCycleStatus(context.Background())
+	ctx := context.Background()
+	cs, err := a.Store.ReadCycleStatus(ctx)
 	if err != nil {
 		return nil, mapCoreErr(err)
 	}
-	return textOutput{json: view.FromCycleStatus(cs), text: cycleStatusText(cs, time.Now())}, nil
+	// チェックの結果を待っているもの（status の「外を待っているもの」と同じ読み取り）は、テキストで使う場面でだけ読む
+	// （--json は件数を持たないので、gh を呼ばない）。
+	waitingChecks := 0
+	if !a.Bools["json"] && cs.Running != nil && len(cs.Running.Watching) == 0 {
+		waiting, err := a.Store.ListWaitingExternal(ctx, newCheckSource(a.lookPath()))
+		if err != nil {
+			return nil, mapCoreErr(err)
+		}
+		waitingChecks = len(waiting)
+	}
+	return textOutput{json: view.FromCycleStatus(cs), text: cycleStatusText(cs, time.Now(), waitingChecks)}, nil
 }
 
 func runCycleStop(a Args) (any, error) {
@@ -73,7 +84,8 @@ func runCycleStop(a Args) (any, error) {
 }
 
 // cycleStatusText は --json 無しの `cycle status` の表示（形式の安定は保証しない）。now は経過時間の基準。
-func cycleStatusText(cs *core.CycleStatus, now time.Time) string {
+// waitingChecks はチェックの結果を待っているものの件数（見ているタスクが無いときの表示に使う）。
+func cycleStatusText(cs *core.CycleStatus, now time.Time, waitingChecks int) string {
 	var b strings.Builder
 	if scope := cs.Scope; scope != nil {
 		if len(scope.Selected) == 0 {
@@ -101,7 +113,11 @@ func cycleStatusText(cs *core.CycleStatus, now time.Time) string {
 		if r.StopRequested {
 			b.WriteString("  止める指示を受けています（段の途中では読まないので、次の段の切れ目まで続きます）\n")
 		}
-		if len(r.Watching) == 0 {
+		switch {
+		case len(r.Watching) > 0:
+		case waitingChecks > 0:
+			fmt.Fprintf(&b, "  チェックの結果を待っているもの: %d 件（flywheel status の「外を待っているもの」に出ます）\n", waitingChecks)
+		default:
 			b.WriteString("  見ているタスクはありません\n")
 		}
 		for _, w := range r.Watching {
