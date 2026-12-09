@@ -115,6 +115,8 @@ func runBudgetLimit(a Args, id string, verifier core.Verifier, limitText string)
 	return textOutput{json: view.BudgetResponse{
 		Approval:    view.FromApproval(*approval),
 		ChallengeID: id,
+		LimitReason: preview.LimitReason,
+		LimitUSD:    &limit,
 		PlanVersion: preview.PlanVersion,
 	}, text: id + "\n"}, nil
 }

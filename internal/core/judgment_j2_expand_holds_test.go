@@ -155,11 +155,11 @@ func TestTaskAddition_AwaitingOwnerNeedsAHoldOfItsOwnChallenge(t *testing.T) {
 	t.Parallel()
 	s, id, tasks := additionFixture(t)
 	ctx := context.Background()
-	ta, err := s.CreateTaskAddition(ctx, ChannelCLI, id, TaskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: tasks[0].ID})
+	ta, err := s.CreateTaskAddition(ctx, ChannelCLI, id, taskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: tasks[0].ID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SetTaskAdditionState(ctx, ChannelCLI, ta.ID, TaskAdditionAwaitingOwner, TaskAdditionUpdate{}); !errors.Is(err, ErrValidation) {
+	if _, err := s.SetTaskAdditionState(ctx, ChannelCLI, ta.ID, TaskAdditionAwaitingOwner, taskAdditionUpdate{}); !errors.Is(err, ErrValidation) {
 		t.Errorf("no hold: err = %v, want ErrValidation", err)
 	}
 	other, err := s.CreateChallenge(ctx, ChannelCLI, CreateInput{Title: "別", Description: "d", DoneCriteria: "c"})
@@ -172,7 +172,7 @@ func TestTaskAddition_AwaitingOwnerNeedsAHoldOfItsOwnChallenge(t *testing.T) {
 		return err
 	})
 	hold := int64(1)
-	if _, err := s.SetTaskAdditionState(ctx, ChannelCLI, ta.ID, TaskAdditionAwaitingOwner, TaskAdditionUpdate{HoldID: &hold}); !errors.Is(err, ErrValidation) {
+	if _, err := s.SetTaskAdditionState(ctx, ChannelCLI, ta.ID, TaskAdditionAwaitingOwner, taskAdditionUpdate{HoldID: &hold}); !errors.Is(err, ErrValidation) {
 		t.Errorf("another challenge's hold: err = %v, want ErrValidation", err)
 	}
 }

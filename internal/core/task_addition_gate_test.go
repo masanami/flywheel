@@ -24,7 +24,7 @@ func (f *contractFixture) markExpandAfter(t *testing.T, cid int64, key string) i
 func (f *contractFixture) addExpandAddition(t *testing.T, challengeID string, tid int64, to TaskAdditionState) {
 	t.Helper()
 	ta, err := f.s.CreateTaskAddition(context.Background(), ChannelInvoker, challengeID,
-		TaskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: formatTaskID(tid)})
+		taskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: formatTaskID(tid)})
 	if err != nil {
 		t.Fatalf("CreateTaskAddition: %v", err)
 	}
@@ -35,7 +35,7 @@ func (f *contractFixture) addExpandAddition(t *testing.T, challengeID string, ti
 		f.setAdditionAwaitingOwner(t, ta.ID)
 		return
 	}
-	if _, err := f.s.SetTaskAdditionState(context.Background(), ChannelInvoker, ta.ID, to, TaskAdditionUpdate{}); err != nil {
+	if _, err := f.s.SetTaskAdditionState(context.Background(), ChannelInvoker, ta.ID, to, taskAdditionUpdate{}); err != nil {
 		t.Fatalf("SetTaskAdditionState(%s): %v", to, err)
 	}
 }
