@@ -798,6 +798,8 @@ type ShowResponse struct {
 	// ReleaseHeadChanges は承認待ちの release のうち、PR の head が J5 の検証の head から動いたものの評価
 	// （CLI の show だけが足す。GitHub を読めなかった release・head が動いていない release は載せない。無ければ出さない）。
 	ReleaseHeadChanges []ReleaseHeadChange `json:"release_head_changes,omitempty"`
+	// RequestDocument は課題が読む要求の文書（無ければ null）。
+	RequestDocument *RequestDocument `json:"request_document"`
 	// Requirement は課題が指す要求の記録（指していなければ、課題を元の課題とする記録。どちらも無ければ null）。
 	Requirement *Requirement `json:"requirement"`
 	Runs        []ShowRun    `json:"runs"`
@@ -830,6 +832,7 @@ func FromChallengeDetail(d *core.ChallengeDetail) ShowResponse {
 		Operations:           FromOperations(d.Operations),
 		Pairs:                FromPairs(core.Pairs(d.Expected, d.Actual)),
 		Plans:                FromPlans(d.Plans, d.PlanTopics),
+		RequestDocument:      FromRequestDocument(d.RequestDocument),
 		Requirement:          FromRequirement(d.Requirement),
 		Runs:                 FromShowRuns(d.Runs),
 		SliceSplit:           FromSliceSplit(d.SliceSplit),

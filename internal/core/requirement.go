@@ -85,6 +85,8 @@ type Requirement struct {
 type RequirementDetail struct {
 	IssueLifecycle *IssueLifecycle
 	Requirement
+	// HasRequestDocument は要求の記録が要求の文書を持つか。
+	HasRequestDocument bool
 	// Challenges は要求の記録を指す課題（ID の昇順。取り下げた元の課題を含まない。無ければ空のスライス）。
 	Challenges []RequirementChallenge
 }
@@ -145,6 +147,9 @@ func requirementEvidencePath(id int64) string {
 // CreateRequirementInput は CreateRequirement の入力。
 type CreateRequirementInput struct {
 	Title string
+	// RequestFile は要求の文書にするファイルのパス（ワークスペースからの相対か絶対）。nil なら要求の文書を持たせない。
+	// core がファイルを 1 回読んで検査し（外れれば ErrValidation で何も書かない）、本文を要求の記録の要求の文書にする。
+	RequestFile *string
 	// Chat は対話の欄の印。nil でなければ、書き込みの中で印を検査し（通らなければ ErrChatMarkInvalid で何も書かない）、
 	// 出どころを chat にして記録に会話を持たせる。nil なら出どころは manual。
 	Chat *ChatSessionMark
@@ -158,6 +163,13 @@ func (s *Store) CreateRequirement(ctx context.Context, ch Channel, in CreateRequ
 	}
 	if utf8.RuneCountInString(in.Title) > SliceTitleMaxRunes {
 		return nil, fmt.Errorf("%w: requirement title is longer than %d characters", ErrValidation, SliceTitleMaxRunes)
+	}
+	var requestDoc *requestDocumentBody
+	if in.RequestFile != nil {
+		var err error
+		if requestDoc, err = readRequestFile(s.Workspace(), *in.RequestFile); err != nil {
+			return nil, err
+		}
 	}
 	var result *Requirement
 	err := s.mutate(ctx, ch, func(tx *sql.Tx, rec *activityRecorder) error {
@@ -189,8 +201,14 @@ func (s *Store) CreateRequirement(ctx context.Context, ch Channel, in CreateRequ
 		if _, err := tx.ExecContext(ctx, `UPDATE requirement SET evidence_path = ? WHERE id = ?`, evidence, id); err != nil {
 			return err
 		}
-		if err := rec.record("requirement", id, "create", nil,
-			map[string]any{"title": in.Title, "origin": string(origin), "evidence_path": evidence}); err != nil {
+		after := map[string]any{"title": in.Title, "origin": string(origin), "evidence_path": evidence}
+		if requestDoc != nil {
+			if err := insertRequestDocument(ctx, tx, rec.at, 0, id, requestDoc); err != nil {
+				return err
+			}
+			after["request_document_sha256"] = requestDoc.fingerprint
+		}
+		if err := rec.record("requirement", id, "create", nil, after); err != nil {
 			return err
 		}
 		result = &Requirement{
@@ -287,6 +305,9 @@ func loadChallengeRequirement(ctx context.Context, tx *sql.Tx, cid int64) (*Requ
 			return nil
 		})
 	if err != nil {
+		return nil, err
+	}
+	if d.HasRequestDocument, err = requirementHasRequestDocument(ctx, tx, id); err != nil {
 		return nil, err
 	}
 	d.IssueLifecycle, err = loadIssueLifecycle(ctx, tx, id, true)

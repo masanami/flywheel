@@ -18,18 +18,20 @@ func FromCreatedRequirement(r core.Requirement) RequirementCreated {
 // Requirement は課題の詳細の requirement。chat_session は会話の識別（出どころが chat のとき。それ以外は null）。
 type Requirement struct {
 	// Challenges は要求の記録を指す課題（ID の昇順。取り下げた元の課題を含まない。無ければ []）。
-	Challenges        []RequirementChallenge `json:"challenges"`
-	ChatSession       *string                `json:"chat_session"`
-	CreatedAt         string                 `json:"created_at"`
-	EvidencePath      string                 `json:"evidence_path"`
-	ExternalKey       *string                `json:"external_key"`
-	ID                string                 `json:"id"`
-	IssueLifecycle    *core.IssueLifecycle   `json:"issue_lifecycle,omitempty"`
-	Origin            string                 `json:"origin"`
-	OriginChallengeID *string                `json:"origin_challenge_id"`
-	ResolvedAt        *string                `json:"resolved_at"`
-	Title             string                 `json:"title"`
-	URL               *string                `json:"url"`
+	Challenges   []RequirementChallenge `json:"challenges"`
+	ChatSession  *string                `json:"chat_session"`
+	CreatedAt    string                 `json:"created_at"`
+	EvidencePath string                 `json:"evidence_path"`
+	ExternalKey  *string                `json:"external_key"`
+	// HasRequestDocument は要求の記録が要求の文書を持つか。
+	HasRequestDocument bool                 `json:"has_request_document"`
+	ID                 string               `json:"id"`
+	IssueLifecycle     *core.IssueLifecycle `json:"issue_lifecycle,omitempty"`
+	Origin             string               `json:"origin"`
+	OriginChallengeID  *string              `json:"origin_challenge_id"`
+	ResolvedAt         *string              `json:"resolved_at"`
+	Title              string               `json:"title"`
+	URL                *string              `json:"url"`
 }
 
 // RequirementChallenge は requirement.challenges の要素。
@@ -56,7 +58,7 @@ func FromRequirement(r *core.RequirementDetail) *Requirement {
 	return &Requirement{
 		IssueLifecycle: r.IssueLifecycle,
 		Challenges:     challenges, ChatSession: r.ChatSession, CreatedAt: FormatTimestamp(r.CreatedAt), EvidencePath: r.EvidencePath,
-		ExternalKey: r.ExternalKey, ID: r.ID, Origin: string(r.Origin), OriginChallengeID: r.OriginChallengeID,
+		ExternalKey: r.ExternalKey, HasRequestDocument: r.HasRequestDocument, ID: r.ID, Origin: string(r.Origin), OriginChallengeID: r.OriginChallengeID,
 		ResolvedAt: resolvedAt, Title: r.Title, URL: r.URL,
 	}
 }
@@ -96,4 +98,33 @@ func FromSliceSplit(s *core.SliceSplit) *SliceSplit {
 		})
 	}
 	return &SliceSplit{EvidencePath: s.EvidencePath, HoldID: s.HoldID, Reason: s.Reason, Slices: slices, State: string(s.State)}
+}
+
+// RequestDocument は課題の詳細の request_document（課題が読む要求の文書。無ければ null）。
+// kind は challenge・requirement・issue。created_at は種類 issue では null（写しを持たない）。
+// requirement_id は種類 requirement と、要求の記録を経た種類 issue のときだけ、external_key と url は種類 issue のときだけ（ほかは null）。
+type RequestDocument struct {
+	Body          string  `json:"body"`
+	CreatedAt     *string `json:"created_at"`
+	ExternalKey   *string `json:"external_key"`
+	Kind          string  `json:"kind"`
+	RequirementID *string `json:"requirement_id"`
+	SHA256        string  `json:"sha256"`
+	URL           *string `json:"url"`
+}
+
+// FromRequestDocument は課題が読む要求の文書を変換する。nil なら nil。
+func FromRequestDocument(d *core.RequestDocument) *RequestDocument {
+	if d == nil {
+		return nil
+	}
+	var createdAt *string
+	if d.CreatedAt != nil {
+		v := FormatTimestamp(*d.CreatedAt)
+		createdAt = &v
+	}
+	return &RequestDocument{
+		Body: d.Body, CreatedAt: createdAt, ExternalKey: d.ExternalKey, Kind: string(d.Kind),
+		RequirementID: d.RequirementID, SHA256: d.SHA256, URL: d.URL,
+	}
 }
