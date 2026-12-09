@@ -210,7 +210,7 @@ func TestCheckPromptSizes_ExactLimitPasses_OneByteOverFails(t *testing.T) {
 		"j5.md":   17539,
 		"j6.md":   6144,
 		"j8.md":   8192,
-		"sv.md":   7168,
+		"sv.md":   9018,
 		"chat.md": 6845,
 	}
 
@@ -1181,28 +1181,45 @@ func TestSVPrompt_AC359_HasNoStopKindValue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	terms := append(core.AllJudgmentOutputClosedValues(), "spec_question")
+	terms := append(core.AllJudgmentOutputClosedValues(), "spec_question", "spec_attempt_limit", "proceed") // AC-348b0f50
 	if hits := FindForbiddenTerms(body, terms); len(hits) != 0 {
 		t.Errorf("sv.md contains forbidden term(s): %v", hits)
 	}
 }
 
-// AC-360: 上限の値は 7,168 バイト。
-func TestSVPrompt_AC360_LimitIsSevenKiB(t *testing.T) {
-	if got := judgmentPromptLimit["sv.md"]; got != 7168 {
-		t.Errorf("sv.md limit = %d bytes, want 7168", got)
+// AC-360（S2b-3 で改めた）: 上限の値は 9,018 バイト（本文 8,718 バイトに余白 300 バイトを足した値）。
+func TestSVPrompt_AC360_Limit(t *testing.T) {
+	if got := judgmentPromptLimit["sv.md"]; got != 9018 {
+		t.Errorf("sv.md limit = %d bytes, want 9018", got)
 	}
 }
 
-// AC-361: 本文は 7,168 バイト以下。
-func TestSVPrompt_AC361_BodyFitsInSevenKiB(t *testing.T) {
+// AC-361（S2b-3 で改めた）: 本文は上限（AC-c6bd9b25）以下。
+func TestSVPrompt_AC361_BodyFitsInTheLimit(t *testing.T) {
 	body, err := Instructions(core.JudgmentSV)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(body) > 7168 {
-		t.Errorf("sv.md is %d bytes, want at most 7168", len(body))
+	if len(body) > judgmentPromptLimit["sv.md"] {
+		t.Errorf("sv.md is %d bytes, want at most %d", len(body), judgmentPromptLimit["sv.md"])
 	}
+}
+
+// S2b-3（保留の回答 Q1 案 1）: スーパーバイザーの指示文に、回数の上限に達した下書きの問いの扱いと、出力の不備の区画の読み方の語がそのまま現れる。
+// 実行時に使う指示文の試験で、文書の文面の検査ではない。
+func TestSVPrompt_S2b3_HasTheAttemptLimitPhrases(t *testing.T) {
+	body, err := Instructions(core.JudgmentSV)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requirePhrases(t, "sv.md", body, "回数の上限に達した下書きの問い", "いまの下書きで計画へ進む", "前の出力の不備",
+		"振る舞いも範囲も変えない", "Issue に書かれていない振る舞い", "設計の選択", "迷ったら上げる")
+	section := promptSection(t, body, "## 回数の上限に達した下書きの問い")
+	requirePhrases(t, "the section of the attempt limit", section, "いまの下書きで計画へ進む", "振る舞いも範囲も変えない", "Issue に書かれていない振る舞い",
+		"設計の選択", "迷ったら上げる", "問いごとに")
+	requirePhrases(t, "the earlier-section bullet", promptLine(t, promptSection(t, body, "## 読むもの"), "- 前の出力の不備"), "呼び直しのときだけ")
+	requirePhrases(t, "the rules", promptSection(t, body, "## 守ること"), "前の出力の不備")
+	requirePhrases(t, "the section of the spec draft questions", svSpecQuestionSection(t), "答えの並びを空にする")
 }
 
 // AC-362: 委譲先の問いの節は、下書きの問いの節を足す前と同じ文。

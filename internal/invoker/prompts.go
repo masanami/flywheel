@@ -103,6 +103,7 @@ var judgmentPromptFile = map[core.JudgmentPoint]string{
 // J2 は区画「要求の文書」の読み方と、課題の説明・達成条件と食い違うときの優先（j2.md へ 1 行・215 バイト）を足した本文（21417 バイト）に、余白 300 バイトを足した 21717 にした（足した文の分だけ上げる。docs/features/request-document.md の AC-324520e6）。
 // 天井は 21504 では足した文が入らず、入れるには振る舞いを変える指示を削るしかないので、21504 から 22528（22 KiB）へ上げた（TestJ2Prompt_LimitIsWithinTheCap も合わせた）。
 // SV は下書きの問いに答える節を足すので、6144 から 7168（7KiB）へ引き上げた。
+// SV は flywheel#1797 で、節「回数の上限に達した下書きの問い」と、出力の不備の区画の読み方を足した本文（8718 バイト）に、余白 300 バイトを足した 9018 にした。
 // 仕様は docs/features/m3-invoker-delegation.md §指示文の歯止め）。
 var judgmentPromptLimit = map[string]int{
 	"j1.md":  5095,
@@ -112,7 +113,7 @@ var judgmentPromptLimit = map[string]int{
 	"j5.md":  17539,
 	"j6.md":  6144,
 	"j8.md":  8192,
-	"sv.md":  7168,
+	"sv.md":  9018,
 	// chat.md は対話の欄の実行エンジンの追加の指示（判断点ではない）。
 	// flywheel#1303 で、chat.md へ足した節「コマンドの形」（586 バイト）を足した 4682 へ引き上げた（足した節の分だけ）。
 	// chat.md へ足した、仕様づくりのスキルの後の案内の節「仕様づくりの後」（378 バイト）の分だけ上げた 5060 にした。

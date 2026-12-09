@@ -1438,6 +1438,7 @@ export interface SuperviseHands {
   answer: number;
   defer: number;
   escalate: number;
+  proceed: number;
   replan: number;
   retry: number;
   reverify: number;
@@ -1909,6 +1910,7 @@ export const STOP_KIND_CODES = [
   "upstream_unreadable",
   "child_question",
   "spec_question",
+  "spec_attempt_limit",
 ] as const;
 
 export const SUPERVISOR_HAND_CODES = [
@@ -1920,6 +1922,7 @@ export const SUPERVISOR_HAND_CODES = [
   "defer",
   "escalate",
   "answer",
+  "proceed",
 ] as const;
 
 export const SUPERVISOR_RESULT_CODES = [
