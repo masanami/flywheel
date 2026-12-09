@@ -161,12 +161,6 @@ export function ChallengeDetail({
           )}
         </section>
       ) : null}
-      <Relation
-        show={show}
-        agentName={agentName}
-        titleOf={titleOf}
-        stateLabelOf={stateLabelOf}
-      />
       {canOpenSpec(show.challenge) && !showsSpecDraftHold(show) ? (
         <SpecDocument
           key={specDocumentKey(agentName, show.challenge)}
@@ -174,7 +168,14 @@ export function ChallengeDetail({
           challengeId={id}
         />
       ) : null}
+      {/* 試作 v8 の並び: 背景 → タスク → 関係 → 期待する結果 → やらないこと → 決めてほしいこと → 決めた問い */}
       <TreeView show={show} agentName={agentName} />
+      <Relation
+        show={show}
+        agentName={agentName}
+        titleOf={titleOf}
+        stateLabelOf={stateLabelOf}
+      />
       <DetailStages show={show} />
       <PlanView
         key={`${agentName}/${id}`}

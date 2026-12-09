@@ -1,5 +1,6 @@
 import type { ShowCardResponse, TreeRelative } from "../api/types.gen.ts";
 import { DEPENDENCY_UNMET_LABEL } from "../labels.ts";
+import { Tag } from "../parts/Tag.tsx";
 import { hrefOf } from "../shell/route.ts";
 
 export const RELATION_HEADING = "関係";
@@ -69,7 +70,7 @@ export function Relation({
       <h3>
         {RELATION_HEADING}
         {goals.length > 0 && (
-          <span className="relation-goal" data-testid="relation-goal">
+          <span className="relation-goal hint" data-testid="relation-goal">
             {" "}
             {goals.map((g, i) => (
               <span key={g.id}>
@@ -92,8 +93,8 @@ export function Relation({
             →
           </span>
           <div className="relation-center" data-testid="relation-self">
-            <b>{show.challenge.title}</b>{" "}
-            <small>{show.challenge.id}（この課題）</small>
+            <b>{show.challenge.title}</b>
+            <span className="hint">{show.challenge.id}（この課題）</span>
           </div>
           <span className="relation-arrow" aria-hidden="true">
             →
@@ -133,7 +134,7 @@ const fromRelative = (r: TreeRelative): Neighbor => ({
 });
 
 // 図の下の 1 行（「親の課題」または「子の課題」の語と、課題の詳細へのリンクの並び）。
-// 横並び・折り返しは図と同じ relation-figure の書式を使う。
+// 語は補足の灰、課題は図の箱と同じ形で横に並べる。
 function FamilyRow({
   testid,
   name,
@@ -146,8 +147,8 @@ function FamilyRow({
   agentName: string;
 }) {
   return (
-    <div className="relation-figure" data-testid={testid}>
-      <small>{name}</small>
+    <div className="relation-family" data-testid={testid}>
+      <span className="hint">{name}</span>
       <Column
         testid={`${testid}-list`}
         name={name}
@@ -182,13 +183,12 @@ function Column({
             })}
           >
             {n.title ?? n.id}
-          </a>{" "}
-          {n.state && <span className="status-pill">{n.state}</span>}
-          {n.unmet && (
-            <>
-              {" "}
-              <span className="dep-unmet">{DEPENDENCY_UNMET_LABEL}</span>
-            </>
+          </a>
+          {(n.state || n.unmet) && (
+            <span className="relation-tags">
+              {n.state && <Tag>{n.state}</Tag>}
+              {n.unmet && <Tag tone="error">{DEPENDENCY_UNMET_LABEL}</Tag>}
+            </span>
           )}
         </li>
       ))}

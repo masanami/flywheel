@@ -11,10 +11,9 @@ import { Tag } from "../parts/Tag.tsx";
 import { safeHref } from "../safeHref.ts";
 import { TREE_HEADING } from "../screens/challenge/words.ts";
 import { hrefOf } from "../shell/route.ts";
-import { TaskTree } from "../tree/TaskTree.tsx";
-import { taskFlowExpand } from "./TaskFlow.tsx";
+import { TaskRows } from "./TaskRows.tsx";
 
-// タスクのツリー・不可逆操作。該当が無い区画は出さない。
+// タスクの行の一覧・不可逆操作。該当が無い区画は出さない。
 export function TreeView({
   show,
   agentName,
@@ -61,8 +60,8 @@ export function TreeView({
                 <b data-testid="tasks-total">{tree.tasks_total}</b>
               </p>
             )}
-          <TaskTree
-            tasks={show.tree.tasks.map((n) => ({
+          <TaskRows
+            nodes={show.tree.tasks.map((n) => ({
               ...n,
               // 後から足したタスクの印は、タスクの added（core が返した値）から引く
               added:
@@ -72,7 +71,7 @@ export function TreeView({
             taskHref={(taskId) =>
               hrefOf({ kind: "task", name: agentName, id, taskId })
             }
-            expand={taskFlowExpand(show.tasks ?? [])}
+            tasks={show.tasks ?? []}
           />
         </section>
       )}

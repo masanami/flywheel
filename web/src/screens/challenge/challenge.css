@@ -123,3 +123,181 @@
 .detail-answers li {
   margin: 0.5rem 0;
 }
+/* 課題の詳細の節（#1458 V6。試作 v8 の structure.css .st-sec・.st-qa・.st-scene、v8.css .v4-tasks・.v5-task）。
+ * 箱（.card と同じ見た目の .detail-section）は残し、見出しは 15px。 */
+.detail-section > h3,
+.detail-tree > section > h3 {
+  margin: 0 0 var(--space-1-5);
+  font-size: var(--text-lg);
+}
+.detail-section > p,
+.detail-section li {
+  font-size: var(--text-base);
+}
+/* 決めた問いと回答: 引用の形（左 3px の線・問いは太字・答えた人と日時は補足の灰）。 */
+.detail-qa {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.detail-qa > li {
+  margin: 0 0 var(--space-2);
+  padding: var(--space-1-5) var(--space-2-5);
+  border-left: 3px solid var(--board-border);
+}
+.detail-qa-q {
+  font-weight: 600;
+}
+.detail-qa-a {
+  margin-top: var(--space-0-5);
+}
+.detail-qa .hint {
+  display: block;
+}
+/* 過去の問いと回答の折りたたみ（試作の details.st-fold）。 */
+.detail-fold {
+  border: 1px solid var(--board-border);
+  border-radius: var(--radius-lg);
+  background: var(--board-card-bg);
+}
+.detail-fold > summary {
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-base);
+}
+.detail-fold > .detail-qa {
+  padding: 0 var(--space-3) var(--space-2-5);
+}
+/* 期待する結果: 場面ごとの小さな箱に「現状 → 変更後」（変更後は淡い緑）。実物は下に添える。 */
+.detail-scenes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.detail-section .detail-scene {
+  margin: 0;
+  padding: var(--space-2) var(--space-2-5);
+  border: 1px solid var(--board-border);
+  border-radius: var(--radius-lg);
+  background: var(--board-card-bg);
+  font-size: var(--text-md);
+}
+.detail-scene-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin-bottom: var(--space-1);
+  font-weight: 700;
+}
+.detail-scene-kind {
+  font-weight: normal;
+}
+.detail-scene-ba {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: start;
+}
+.detail-scene-ba > div {
+  padding: var(--space-1-5) var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--board-bg);
+}
+.detail-scene-ba > .after {
+  background: var(--scene-after-bg);
+}
+.detail-scene-ba small {
+  display: block;
+  color: var(--board-muted-fg);
+}
+.detail-scene-arrow {
+  align-self: center;
+  color: var(--board-muted-fg);
+}
+.detail-section .detail-scene [data-field="actual"] {
+  margin-top: var(--space-1-5);
+  padding-top: 0;
+  border-top: 0;
+}
+@media (max-width: 720px) {
+  .detail-scene-ba {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .detail-scene-arrow {
+    justify-self: center;
+    transform: rotate(90deg);
+  }
+}
+/* タスク: 1 タスク 1 行（決定 4）。完了は淡い灰、着手済みは淡い紫の地。▸ を押すとその行の下にフローの図。 */
+.task-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.task-row {
+  min-width: 0;
+  border-radius: var(--radius-lg);
+  font-size: var(--text-md);
+}
+.task-row[data-phase="done"],
+.task-row[data-phase="cancelled"] {
+  background: var(--phase-done-bg);
+  color: var(--board-muted-fg);
+}
+.task-row[data-phase="running"] {
+  background: var(--phase-running-bg);
+}
+.task-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-1-5) var(--space-2-5);
+  border-radius: var(--radius-lg);
+}
+.task-row-head[data-expandable="true"] {
+  cursor: pointer;
+}
+.task-row-head[data-expandable="true"]:hover {
+  background: var(--st-human-bg);
+}
+.task-row .task-row-toggle {
+  flex: 0 0 auto;
+  width: 1em;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--board-muted-fg);
+  font-size: var(--text-md);
+  line-height: inherit;
+}
+.task-row-id {
+  font-weight: 700;
+}
+.task-row-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.task-row-now {
+  font-size: var(--text-sm);
+}
+.task-row-link {
+  margin-left: auto;
+  font-size: var(--text-sm);
+}
+.task-row > .task-flow-body {
+  margin: 0;
+  padding: var(--space-1) var(--space-2-5) var(--space-2-5);
+  overflow-x: auto;
+}
+.detail-scene-actual small {
+  display: block;
+  color: var(--board-muted-fg);
+}

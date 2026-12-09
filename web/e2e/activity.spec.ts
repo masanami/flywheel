@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 // alpha の請求データの夜間集計は、4 番目のタスクだけ AI が動いている。C-11 の「入力を受ける」は着手済みだが再開待ち。
 
 const box = (page: import("@playwright/test").Page, title: string) =>
-  page.getByTestId("task-box").filter({ hasText: title });
+  page.getByTestId("task-row").filter({ hasText: title });
 
 test("#1481: 着手済みで再開待ちのタスクと、AI が動いているタスクを、文言で区別できる", async ({
   page,
