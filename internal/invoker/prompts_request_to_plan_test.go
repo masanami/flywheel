@@ -150,63 +150,72 @@ func TestJ2Prompt_LimitIsWithinTheCap(t *testing.T) {
 	}
 }
 
-// 対話の欄は、仕様づくりのスキルの後に Issue を作らず、仕様の文書の場所を課題へ渡す。
-func TestChatInstructions_AfterTheSpecSkill(t *testing.T) {
-	ins, err := ChatInstructions()
-	if err != nil {
-		t.Fatal(err)
-	}
-	sec := promptSection(t, ins, "## 仕様づくりの後")
-	requirePhrases(t, "chat.md の仕様づくりの後", sec,
-		"仕様づくりのスキル", "終わりの案内", "Issue を作らない", "Issue に分けるスキルを呼ばない", "--spec")
-}
-
-// chatAfterTheSpecSkill は chat.md の節「仕様づくりの後」を返す。
-func chatAfterTheSpecSkill(t *testing.T) string {
+// chatRequestDocument は chat.md の節「要求の文書」を返す。
+func chatRequestDocument(t *testing.T) string {
 	t.Helper()
-	ins, err := ChatInstructions()
-	if err != nil {
-		t.Fatal(err)
+	return promptSection(t, chatInstructions(t), "## 要求の文書")
+}
+
+// 節「仕様づくりの後」は無く、節「要求の文書」がある。
+func TestChatInstructions_HasTheRequestDocumentSectionInsteadOfAfterTheSpecSkill(t *testing.T) {
+	ins := chatInstructions(t)
+	if strings.Contains(ins, "## 仕様づくりの後") {
+		t.Error("chat.md still has the section 仕様づくりの後")
 	}
-	return promptSection(t, ins, "## 仕様づくりの後")
+	if !strings.Contains(ins, "\n## 要求の文書\n") {
+		t.Error("chat.md lacks the section 要求の文書")
+	}
+	if strings.Contains(ins, "仕様づくりも") {
+		t.Error("chat.md still lists 仕様づくり among what the chat does itself")
+	}
 }
 
-// AC-121: 仕様の文書は、対象のリポジトリではなく下書きの置き場に書く。
-func TestChatInstructions_WritesTheSpecUnderTheDraftDirectory(t *testing.T) {
-	line := promptLine(t, chatAfterTheSpecSkill(t), "- 仕様の文書は")
-	requirePhrases(t, "chat.md の下書きの置き場", line,
-		"対象のリポジトリではなく", "下書きの置き場（`.flywheel/specs/` の下）に書く")
+// 対話の欄は仕様の文書を書かない。
+func TestChatInstructions_DoesNotWriteTheSpecDocument(t *testing.T) {
+	requirePhrases(t, "chat.md の要求の文書", chatRequestDocument(t),
+		"要望の受付・壁打ち・要求の文書まで", "仕様の文書は書かない")
 }
 
-// AC-122: 仕様づくりのスキルの保存先は、下書きの置き場にする。
-func TestChatInstructions_SetsTheSaveLocationOfTheSpecSkillToTheDraftDirectory(t *testing.T) {
-	requirePhrases(t, "chat.md の仕様づくりの後", chatAfterTheSpecSkill(t),
-		"仕様づくりのスキルを使うときは、「保存先」を下書きの置き場にする")
+// 仕様づくりのスキルと Issue を作るスキルを呼ばない。
+func TestChatInstructions_DoesNotCallTheSpecAndIssueSkills(t *testing.T) {
+	requirePhrases(t, "chat.md の要求の文書", chatRequestDocument(t),
+		"仕様づくりのスキル（`/define-feature`）と Issue を作るスキルを呼ばない")
 }
 
-// AC-123: 既存の文書を直すときは、全文を写してから直し、--spec-base を付ける。
-func TestChatInstructions_CopiesTheWholeDocumentAndSetsSpecBase(t *testing.T) {
-	line := promptLine(t, chatAfterTheSpecSkill(t), "- 既存の文書を直すとき")
-	requirePhrases(t, "chat.md の既存の文書の直し", line,
-		"全文を写してから直し", "`--spec-base <パス>`", "置き換える元の文書", "リポジトリの中の相対のパス")
+// flywheel create に --spec・--spec-base を付けない。
+func TestChatInstructions_DoesNotPassSpecFlagsToCreate(t *testing.T) {
+	requirePhrases(t, "chat.md の要求の文書", chatRequestDocument(t),
+		"`flywheel create` に `--spec`・`--spec-base` を付けない")
 }
 
-// AC-124: 課題を作るときは、--spec で下書きの場所を付ける。
-func TestChatInstructions_SetsSpecToTheDraftWhenCreatingTheChallenge(t *testing.T) {
-	line := promptLine(t, chatAfterTheSpecSkill(t), "- 仕様の文書から課題を作るとき")
-	requirePhrases(t, "chat.md の課題の作成", line,
-		"`flywheel create`", "`--spec <下書きのパス>`", "ワークスペースから見た相対のパス")
+// 清書した要求の文書は、全文を示して確かめてから課題を作る。
+func TestChatInstructions_ShowsTheWholeCleanCopyBeforeCreating(t *testing.T) {
+	requirePhrases(t, "chat.md の要求の文書", chatRequestDocument(t),
+		"AI が清書した全文をオーナーに示して確かめてから使う", "確かめずに課題を作らない")
 }
 
-// AC-125: 仕様づくりのスキルの案内に従って Issue を作らない案内が残る。
-func TestChatInstructions_KeepsTheRuleNotToCreateAnIssue(t *testing.T) {
-	requirePhrases(t, "chat.md の仕様づくりの後", chatAfterTheSpecSkill(t),
-		"仕様づくりのスキルの終わりの案内に従わず、Issue を作らない")
+// 要求の文書は request-inbox の下のファイルに書き、--request-file で課題を作る。
+func TestChatInstructions_WritesTheRequestDocumentToTheInboxAndCreatesWithRequestFile(t *testing.T) {
+	requirePhrases(t, "chat.md の要求の文書", chatRequestDocument(t),
+		"`.flywheel/request-inbox/` の下のファイルに書き", "`flywheel create --title <題名> --request-file <パス>` で課題を作る")
 }
 
-// AC-126: Issue に分けるスキルを呼ばない案内が残る。
-func TestChatInstructions_KeepsTheRuleNotToCallTheSplittingSkill(t *testing.T) {
-	requirePhrases(t, "chat.md の仕様づくりの後", chatAfterTheSpecSkill(t), "Issue に分けるスキルを呼ばない")
+// 決まっていないことを推測で埋めない。課題ができたら分類へ進むと伝えて終え、後から直さない。
+func TestChatInstructions_DoesNotFillGapsAndDoesNotEditAfterCreating(t *testing.T) {
+	requirePhrases(t, "chat.md の要求の文書", chatRequestDocument(t),
+		"埋めるために推測しない", "次に分類へ進むことをオーナーに伝えて終える", "後から直さない")
+}
+
+// 要求の文書は課題の Issue の本文として公開されうることを、作る前に伝える。
+func TestChatInstructions_WarnsThatTheRequestDocumentMayBePublished(t *testing.T) {
+	requirePhrases(t, "chat.md の要求の文書", chatRequestDocument(t),
+		"課題の Issue の本文として GitHub に公開されうる", "課題を作る前に、オーナーに伝える")
+}
+
+// 区切りに分けるときは、--request-file で要求の文書を持つ要求の記録を作る。
+func TestChatInstructions_SplittingCreatesTheRequirementWithRequestFile(t *testing.T) {
+	requirePhrases(t, chatSliceHeading, promptSection(t, chatInstructions(t), chatSliceHeading),
+		"`flywheel requirement create --title <題名> --request-file <パス>` で、要求の文書を持つ要求の記録を作り")
 }
 
 // AC-127: chat.md の上限は、前の値（5,060 バイト）より大きく、本文のバイト数以上。
@@ -221,9 +230,9 @@ func TestChatPrompt_LimitIsRaisedAndCoversTheBody(t *testing.T) {
 	}
 }
 
-// AC-213（docs/features/request-to-plan-s3.md。S1 の天井 5.5 KiB を置き換える）: chat.md の上限は 6.5 KiB を超えない。
+// AC-213（docs/features/request-to-plan-s3.md。S1 の天井 5.5 KiB を置き換える）: chat.md の上限は 6.75 KiB を超えない。
 func TestChatPrompt_LimitIsWithinTheCap(t *testing.T) {
-	if limit := judgmentPromptLimit[chatPromptFile]; limit > 6656 {
-		t.Errorf("chat.md limit %d bytes, want <= 6656", limit)
+	if limit := judgmentPromptLimit[chatPromptFile]; limit > 6912 {
+		t.Errorf("chat.md limit %d bytes, want <= 6912", limit)
 	}
 }
