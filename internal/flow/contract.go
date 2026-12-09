@@ -582,19 +582,7 @@ func gateAction(runID string, w waitingView) *requestedAction {
 		decider = contractParent
 	}
 	return &requestedAction{Kind: kind, Decider: decider, Options: options(w.Inputs), Budget: budget, Text: fmt.Sprintf(
-		"%s [%s; choices: %s]. Answer with: flywheel flow resume --workspace <workspace> --unit %s --input <%s> [--note <text>] %s%s",
-		lead, where, strings.Join(w.Inputs, "|"), w.Unit, strings.Join(w.Inputs, "|"), runID, landNote(w.Inputs))}
-}
-
-// landNote は、選択肢に land があるときの添え書き。land は人のマージを通らずに宛先へ入れる道で、承認を持つ呼び出し元だけが、承認した
-// 先頭のコミットを --approved-ref に付けて使う（付けなければ engine が断る）。承認を持たない呼び出し元は渡さない。
-func landNote(inputs []string) string {
-	for _, in := range inputs {
-		if in == "land" {
-			return ". land enters the destination without a person's merge: only a caller that holds the approval passes it, with --approved-ref <the approved leading commit of the PR>"
-		}
-	}
-	return ""
+		"%s [%s; choices: %s]", lead, where, strings.Join(w.Inputs, "|"))}
 }
 
 // options は requested_action.options の値: ゲートの inputs の写し。空なら nil にして項目を省く。
