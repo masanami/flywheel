@@ -304,6 +304,9 @@ repositories:
 - コマンドは空白区切りの文字列、または引数の配列。空白を含む引数は配列で書く。シェル展開やパイプを暗黙に行わない。複雑な処理は既存の Makefile やワークスペースで管理するスクリプト等へまとめ、明示的に呼び出す。引数の先頭の `${workspace}/` はワークスペースの絶対パスに置き換える。
 - フローの開始時に選択したリストと宣言のハッシュを記録し、再開・再試行でもそのリストを使う。個々の終了コード、実行時間、結果は品質ステップの記録と実行ログに残る。途中で中断した場合も完了済みコマンドの結果をログで確認できる。検査はコミット済みの作業ツリーで行い、検査が失敗したり検査対象を変更したりした場合は通過扱いにしない。
 - 対象の設定がある場合はワークスペース側を優先する。ファイルがない、または対象リポジトリの設定がない場合は従来の `.claude-harness/quality-gate.json` / `.claude-harness/promotion-gate.json` に従う。不正な YAML や空の品質リストはフローを開始しない。
+- 品質検査の宣言（`quality-gate.json`）は、次の順で最初に見つかったものを使う。①ワークスペースの `.flywheel/quality-gates.yaml`（上の設定。在れば宛先も home も読まない）②PR の宛先（`origin/<base>`）のコミットの `.claude-harness/quality-gate.json`（在れば home は読まない）③利用者の home の `<根>/<owner>/<repo>/quality-gate.json`。`<根>` は環境変数 `HARNESS_HOME_DECLARATIONS_DIR`（絶対パス。相対パスなら run を始めない）で、無ければ `$HOME/.claude-harness/repos`。`<owner>/<repo>` は origin の URL から求め、ローカルのパスの origin では home を見ない。リポジトリに設定ファイルを置かずに、宣言を home だけに置ける。
+- home の宣言は Git の外にあるので、run を始めるとき（最初のステップが動く前）に、その run のフォルダ（`<ワークスペース>/.flywheel/flow/runs/<実行の識別>/declarations/home.json`）へ、home の宣言（`quality-gate.json`・`ci.json`・`promotion-gate.json`）の在る・無いと sha256 を控える。以後、品質検査のステップが home の宣言を読むたびに控えと照らし、**run の途中で home の宣言を変える・置く・消すと、そのステップは宣言を使わずに失敗する**（理由に「home の宣言が run の途中で変わった」旨が残る。変えた宣言を使うには新しい run を始める）。控えを作るのは、品質検査か上げる前の検査のステップを持つ run のうち、ワークスペースの品質検査の対象でないリポジトリの run だけ。控えを作れない（home の宣言が在るのに読めない・`HARNESS_HOME_DECLARATIONS_DIR` が絶対パスでない）ときは、宛先に宣言が在っても run を始めず、理由（読めない宣言の絶対パスなど）を返す。切り離して進める runner へは `HARNESS_HOME_DECLARATIONS_DIR` を渡すので、控えとステップは同じ根を読む。
+- `ci.json`・`promotion-gate.json` を home から読むのと、それらの控えは、後の段（`docs/features/home-declarations.md` の S2・S3）で入る。この版で home から読むのは `quality-gate.json` だけ。
 - ワークスペース自身の Git リポジトリで YAML を管理できる。既存の除外規則が `.flywheel/*` なら `!.flywheel/quality-gates.yaml` を追加する。対象リポジトリの CI 設定は変更しない。
 
 ## 開発

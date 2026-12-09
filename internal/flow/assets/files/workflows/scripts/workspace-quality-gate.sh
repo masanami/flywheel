@@ -69,5 +69,5 @@ if [ -f "$log.fail" ]; then excerpt="$(tail -c 4000 "$log.fail")"; fi
 jq -n --arg result "$overall" --arg head "$head" --arg base "$base" --argjson profile "$profile" \
   --argjson commands "$results" --arg excerpt "$excerpt" '
   {result: $result, commit_sha: $head, base: $base,
-   declaration: {path: $profile.path, ref: ("workspace:" + $profile.repository), commit: "", sha256: $profile.sha256},
+   declaration: {source: "workspace", path: $profile.path, ref: ("workspace:" + $profile.repository), commit: "", sha256: $profile.sha256},
    gates: {result: $result, commands: $commands}, failure_excerpt: $excerpt, message: ""}'

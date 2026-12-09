@@ -421,7 +421,7 @@ func TestContractStepsCarryModelAndModelsUsed(t *testing.T) {
 }
 
 func qualityOutput(result, sha string, status string, exit int) json.RawMessage {
-	return json.RawMessage(fmt.Sprintf(`{"result":%q,"commit_sha":%q,"base":"main","declaration":{"path":"p","ref":"r","commit":"","sha256":"x"},`+
+	return json.RawMessage(fmt.Sprintf(`{"result":%q,"commit_sha":%q,"base":"main","declaration":{"source":"base","path":"p","ref":"r","commit":"","sha256":"x"},`+
 		`"gates":{"result":%q,"commands":[{"argv":["make","gate-pr"],"status":%q,"exit_code":%d,"duration_seconds":3}]},"failure_excerpt":"","message":""}`, result, sha, result, status, exit))
 }
 
@@ -501,7 +501,7 @@ func TestContractQualityGateIgnoresARunThatHasNotFinished(t *testing.T) { // #15
 func TestContractQualityGateCarriesTheRunnersPerGateResults(t *testing.T) { // #1520
 	l := newEvlog(t, "quality")
 	l.start("quality", 1)
-	out := json.RawMessage(`{"result":"fail","commit_sha":"aaa111","base":"main","declaration":{"path":"p","ref":"r","commit":"","sha256":"x"},` +
+	out := json.RawMessage(`{"result":"fail","commit_sha":"aaa111","base":"main","declaration":{"source":"base","path":"p","ref":"r","commit":"","sha256":"x"},` +
 		`"gates":{"result":"fail","auto_fix":false,"gates":{"test":{"status":"fail","passed":1,"failed":2,"skipped":0},"lint":{"status":"pass","errors":0,"warnings":0},"typecheck":{"status":"skip"}}},` +
 		`"failure_excerpt":"x","message":""}`)
 	l.finish(runstate.StepFinished{Step: "quality", Attempt: 1, Outcome: "fail", Output: out})
