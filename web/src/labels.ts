@@ -284,6 +284,7 @@ export const SUPERVISOR_HAND_LABELS: Record<
   defer: "見送る",
   escalate: "あなたへ上げる",
   answer: "子の問いに答える",
+  proceed: "いまの下書きで計画へ進む",
 };
 export const SUPERVISOR_NO_HAND_TEXT = "手を決められなかった";
 export const SUPERVISOR_RESULT_LABELS: Record<
