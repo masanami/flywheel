@@ -116,6 +116,8 @@ type NotStarted struct {
 	// Detail は人が読む補足（例: 取得の失敗の原因）。テキスト出力に出し、JSON では空でないときだけ
 	// detail に出す。空なら無し。
 	Detail string
+	// WaitNotResolving は、waiting_external のうち、サイクルの中で待っても解けないもの（チェック待ちに数えない。出力には出さない）。
+	WaitNotResolving bool
 }
 
 // JudgmentAutoItem は `--auto` の個別の操作（`classify --auto`・`plan --auto`）が

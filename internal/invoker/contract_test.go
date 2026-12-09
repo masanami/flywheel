@@ -562,3 +562,23 @@ func TestContractCommand_GraphIsNormalized(t *testing.T) {
 		}
 	}
 }
+
+// promotion_gate は任意。版が空の pass（検査をせずに通した記録）は読み、結果が無い・形が合わないものは無いものとして扱う。
+func TestContractCommand_PromotionGateIsNormalized(t *testing.T) {
+	for name, want := range map[string]core.ContractPromotionGate{
+		`"promotion_gate": {"attempt": 2, "commit_sha": "abc123", "detail": "d", "result": "pass"}`: {Attempt: 2, CommitSHA: "abc123", Detail: "d", Result: "pass"},
+		`"promotion_gate": {"attempt": 1, "commit_sha": "", "result": "pass"}`:                      {Attempt: 1, Result: "pass"},
+	} {
+		got := statusWithSteps(t, name)
+		if got.Status == nil || got.Status.PromotionGate == nil || *got.Status.PromotionGate != want {
+			t.Errorf("%s: status %+v, want %+v", name, got.Status, want)
+		}
+	}
+	for _, extra := range []string{`"x": 1`, `"promotion_gate": null`, `"promotion_gate": "pass"`, `"promotion_gate": {"commit_sha": "abc123"}`, `"promotion_gate": {"result": 1}`,
+		`"promotion_gate": {"result": "pass"}`, `"promotion_gate": {"result": "pass", "commit_sha": null}`} {
+		got := statusWithSteps(t, extra)
+		if got.Result != core.RunResultSucceeded || got.Status == nil || got.Status.PromotionGate != nil {
+			t.Errorf("%s: result %s status %+v, want succeeded without promotion_gate", extra, got.Result, got.Status)
+		}
+	}
+}

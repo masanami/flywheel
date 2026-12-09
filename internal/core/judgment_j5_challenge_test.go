@@ -29,15 +29,23 @@ func newChkFixture(t *testing.T) *chkFixture {
 // newChkFixtureFacts は、偽の委譲先が、上げる依頼の状態の読みで facts を返す版（facts が nil なら返さない）。
 func newChkFixtureFacts(t *testing.T, facts map[string]string) *chkFixture {
 	t.Helper()
+	return newChkFixtureStatus(t, func(st *ContractStatus) {
+		if facts != nil {
+			st.Facts = facts
+		}
+	})
+}
+
+// newChkFixtureStatus は、課題を検証中にする読み（レビュー待ち）の出力を edit で変える版。
+func newChkFixtureStatus(t *testing.T, edit func(*ContractStatus)) *chkFixture {
+	t.Helper()
 	f, id := newUpFixture(t, upConnectorsJSON(), multiTask{key: "a"}, multiTask{key: "b", deps: []string{"a"}})
 	cid, _ := parseChallengeID(id)
 	setTaskStatusRaw(t, f.s, cid, "b", TaskStatusCancelled)
 	f.setUpPR("main")
 	f.startUp(t)
 	out := upReviewOut([]string{"respond", "land"}, upArtsOK...)
-	if facts != nil {
-		out.Status.Facts = facts
-	}
+	edit(out.Status)
 	f.readWith(t, out)
 	if got := f.statusOf(t, id); got != StatusVerifying {
 		t.Fatalf("status = %s, want verifying", got)

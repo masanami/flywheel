@@ -130,6 +130,9 @@ type ContractStatus struct {
 	// LinuxCI は出力の linux_ci（フローの Linux の CI のステップの、最後に出力を返した実行の機械の記録。無い・形が合わないときは nil）。
 	// contract_run.linux_ci に残す。nil のときは記録を変えない（完了の確かめが、検証する版の結果を読む）。
 	LinuxCI *ContractLinuxCI
+	// PromotionGate は出力の promotion_gate（フローの昇格前の検査のステップの、最後に出力を返した実行の機械の記録。無い・形が合わないときは nil）。
+	// contract_run.promotion_gate に残す。nil のときは記録を変えない（課題の単位の確かめが読む）。
+	PromotionGate *ContractPromotionGate
 	// Graph は出力の graph（委譲の実行が動いたフローの定義のステップと遷移。#1694。無い・形が合わないときは nil）。
 	// 中身が正しい（validContractGraph）ときだけ contract_run.definition_graph に残す。nil・壊れた値のときは記録を変えない。
 	Graph *ContractGraph
@@ -165,6 +168,15 @@ type ContractLinuxCI struct {
 	WorkflowChanged bool `json:"workflow_changed"`
 	// DeclarationChanged は PR が宣言 .claude-harness/linux-ci.json を変えているか（判定は宛先の版の宣言で行う。PR が入ると以後の規則が変わる）。
 	DeclarationChanged bool `json:"declaration_changed"`
+}
+
+// ContractPromotionGate は契約の出力の promotion_gate。json の名前は契約の出力と contract_run.promotion_gate の形。
+// Result は pass | fail、CommitSHA は検査したコミット（検査をせずに通したときは空）。
+type ContractPromotionGate struct {
+	Attempt   int    `json:"attempt"`
+	CommitSHA string `json:"commit_sha"`
+	Detail    string `json:"detail"`
+	Result    string `json:"result"`
 }
 
 // ContractGraph は契約の出力の graph（#1694）。json の名前は契約の出力と contract_run.definition_graph の形。
@@ -1751,6 +1763,16 @@ func writeContractFlowAndSteps(ctx context.Context, tx *sql.Tx, rowID int64, st 
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE contract_run SET linux_ci = ? WHERE id = ?`, string(b), rowID); err != nil {
+			return err
+		}
+	}
+	// 昇格前の検査の記録も、出力にあるときだけ写す（無い出力で、前の記録を消さない）。
+	if g := st.PromotionGate; g != nil {
+		b, err := json.Marshal(g)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE contract_run SET promotion_gate = ? WHERE id = ?`, string(b), rowID); err != nil {
 			return err
 		}
 	}
