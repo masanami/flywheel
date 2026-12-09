@@ -42,7 +42,8 @@ claude の API は `--json-schema` の最上位の `allOf`・`anyOf`・`oneOf` �
 
 - `scripts/quality-gate.sh` は、ワークスペースの品質検査が無いとき、宣言を PR の宛先（`origin/<base>`）のコミット → 利用者の home（`HARNESS_HOME_DECLARATIONS_DIR`、無ければ `$HOME/.claude-harness/repos` の `<owner>/<repo>/quality-gate.json`）の順に読む。読み方は組み込みの `scripts/lib/declarations.sh`（写し。`HARNESS_SCRIPTS_DIR` のプラグイン側の lib は使わない）。宛先に在れば home は読まない。`decl_read` が非 0（読めない・home の宣言が run の始めの控えと違う）なら非 0 で終わる。どちらにも無ければ `undeclared`（`message` に home の置き場と「home に置いて新しい run を始める」旨）。写した元の `{cmd,dir}`・最上位の `dir`（claude-harness#436）は受けない。
 - 記録の `declaration` に `source`（`base`・`home`・`none`・`workspace`）を足した（`schemas/quality-gate.json` で必須）。`workspace-quality-gate.sh` は `source: "workspace"` を足しただけ。
-- ci.json・promotion-gate.json の読み方と、run の始めの控え（engine）は、この時点では変えていない（後の段）。
+- run の始めの控え（engine）: `engine.Start` が、最初のステップの子が動く前に、組み込みの `scripts/lib/declarations.sh snapshot` を、`StartParams.Cwd` で `HARNESS_RUN_DIR`（run ディレクトリの絶対パス）つきで呼び、`declarations/home.json` を作る（`internal/flow/engine/home_declarations.go`。読み方は Go で書き直さない）。対象は、定義に `run` が `quality-gate`・`promotion-gate` の command のステップがあり、`StartParams.QualityGates` が無い run だけ。snapshot が非 0 なら run ディレクトリを消して `*engine.HomeDeclarationsError`（理由は lib の標準エラー）を返し、`flow.Start` は `notStarted` で契約の failed に理由を載せる。照合はステップ側（`quality-gate.sh` と lib）が行う。切り離した runner へ `HARNESS_HOME_DECLARATIONS_DIR` を渡す（`detach.go` の `runnerPass`）。
+- ci.json・promotion-gate.json の読み方と、`ci.json` を読むステップによる控えの対象の追加は、この時点では変えていない（後の段）。
 
 ### 置き場
 
