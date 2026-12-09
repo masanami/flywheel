@@ -532,3 +532,66 @@ func TestSpecDraftWriteSchema(t *testing.T) {
 		}
 	}
 }
+
+// S2b-3: 決定の項目の 2 つの種類（書いただけの項目は直し、答えで決まった項目は問いにする）の指示文。
+func TestSpecDraftWritePromptsKeepDecidedByLines(t *testing.T) {
+	for _, file := range []string{"spec-draft-write.md", "spec-draft-codex-write.md"} {
+		checkPhrases(t, file, []phraseCase{
+			{"decided-by-line", []string{"答えで決まった決定の項目", "`- **決めた元**:`"}},
+			{"decided-by-source", []string{"これまでの問いと答え <回>-<番号>", "オーナーの添え書き <回>"}},
+			{"keep-decided-by", []string{"決めた元", "消さない"}},
+			{"keep-decided-content", []string{"答えで決まった決定の項目", "書き換えない"}},
+		})
+	}
+}
+
+func TestSpecDraftCritiquePromptFixesWrittenOnlyDecisions(t *testing.T) {
+	checkPhrases(t, "spec-draft-critique.md", []phraseCase{
+		{"no-question", []string{"書いただけの決定の項目", "問いにしない"}},
+		{"self-fix", []string{"書いただけの決定の項目", "自分で直す"}},
+		{"not-to-fixer", []string{"書いただけの決定の項目", "`claude-harness:spec-fixer`", "渡さない"}},
+		{"only-the-item", []string{"その項目の中だけ"}},
+		{"keep-decided", []string{"`## クリティカル設計決定`", "答えで決まった決定の項目", "自分で直さない"}},
+		{"only-the-item-unchanged-else", []string{"書いただけの決定の項目", "その項目の中だけ", "変えない"}},
+		{"decided-question", []string{"答えで決まった決定の項目", "問いにして返す"}},
+		{"decided-by-line", []string{"`- **決めた元**:`", "答えで決まった決定の項目"}},
+		{"decided-by-answers", []string{"## これまでの問いと答え", "## オーナーの添え書き", "答えで決まった決定の項目"}},
+		{"doubt", []string{"迷ったら", "答えで決まった決定の項目"}},
+		{"copied-from-base", []string{"置き換える元の文書から写した決定の項目", "書いただけの決定の項目"}},
+		{"recheck-limit", []string{"確かめ直しは 2 回まで", "自分で直した"}},
+		{"second-recheck", []string{"2 回目の確かめ直し", "整合の指摘", "問いにする"}},
+		{"recheck-condition", []string{"または自分で直した項目があり", "`escalatedToUserInput` が空のときは"}},
+		{"summary", []string{"自分で直した点", "`summary`"}},
+		{"keep-repo-dir", []string{"`repo_dir` の中は、修正役にも変えさせません"}},
+	})
+	for _, gone := range []string{
+		"下書きを直すのは修正役だけです。",
+		"あなたはファイルを作らない・変えない・消さない。とくに",
+		"とくに、下書きの `## クリティカル設計決定` の節は自分で直さないでください。",
+		"`## クリティカル設計決定` の節への指摘も、同じように修正役へ渡し、戻ってきたものを問いにします。",
+		"修正役が 1 件以上直し（`appliedFixes`）、`escalatedToUserInput` が空のときは",
+	} {
+		if strings.Contains(string(readEmbedded(t, "prompts/spec-draft-critique.md")), gone) {
+			t.Errorf("spec-draft-critique.md still contains %q", gone)
+		}
+	}
+}
+
+func TestSpecDraftCodexTriageAndFixPrompts(t *testing.T) {
+	checkPhrases(t, "spec-draft-codex-triage.md", []phraseCase{
+		{"written-only-fixes", []string{"書いただけの決定の項目", "fixes"}},
+		{"decided-questions", []string{"答えで決まった決定の項目", "questions"}},
+		{"doubt", []string{"迷ったら", "答えで決まった決定の項目"}},
+		{"decided-by-line", []string{"決めた元", "答えで決まった決定の項目"}},
+		{"copied-from-base", []string{"置き換える元の文書から写した決定の項目", "書いただけの決定の項目"}},
+	})
+	checkPhrases(t, "spec-draft-codex-fix.md", []phraseCase{
+		{"keep-decided", []string{"答えで決まった決定の項目", "変えない"}},
+		{"written-only-fixes", []string{"書いただけの決定の項目", "fixes"}},
+		{"keep-decided-by", []string{"決めた元", "消さない"}},
+		{"replaced-sentence", []string{"範囲・やらないこと・答えで決まった決定の項目を勝手に変更しない。書いただけの決定の項目は、`fixes` が指す分だけ、合わせる先に合わせて直す。決定が必要な点は未決のまま残す。"}},
+	})
+	if strings.Contains(string(readEmbedded(t, "prompts/spec-draft-codex-fix.md")), "範囲・既存の決定・やらないこと・クリティカル設計決定を勝手に変更しない。") {
+		t.Error("spec-draft-codex-fix.md still contains the old sentence")
+	}
+}
