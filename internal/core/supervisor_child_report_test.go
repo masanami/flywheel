@@ -197,14 +197,14 @@ func TestChildReport_PendingSupervisorAnswerIsResumedByTheNextLaunchDecision(t *
 	deleg := runRow{ID: "R-1", Kind: runKindDelegate, SessionID: "sess", Result: RunResultSucceeded, PlanVersion: &pv,
 		Output: string(minorQuestionsOut().StructuredOutput)}
 	sv := runRow{ID: "R-2", Kind: runKindJudgment, Judgment: JudgmentSV, Result: RunResultSucceeded, Output: answerJSON("B|docs/a.md", "ANSWER-TWO|docs/a.md")}
-	h := &launchHistory{Runs: []runRow{deleg}, J4Runs: []runRow{sv}}
+	h := &launchHistory{Runs: []runRow{deleg}, AnswerRuns: []runRow{sv}}
 	resume, limit := h.decideLaunch(1, 2)
 	if limit != nil || resume == nil || resume.Kind != ResumeKindAnswer || resume.Target.ID != "R-1" ||
 		!strings.Contains(resume.Answer, "ANSWER-TWO") || !strings.Contains(resume.Question, "QUESTION-ONE") {
 		t.Fatalf("resume = %+v limit = %+v", resume, limit)
 	}
 	// 上げた（escalate）スーパーバイザーの出力は、再開に使わない。
-	h = &launchHistory{Runs: []runRow{deleg}, J4Runs: []runRow{{ID: "R-2", Kind: runKindJudgment, Judgment: JudgmentSV, Result: RunResultSucceeded, Output: svEscalateJSON()}}}
+	h = &launchHistory{Runs: []runRow{deleg}, AnswerRuns: []runRow{{ID: "R-2", Kind: runKindJudgment, Judgment: JudgmentSV, Result: RunResultSucceeded, Output: svEscalateJSON()}}}
 	if resume, _ := h.decideLaunch(1, 2); resume != nil {
 		t.Errorf("resume = %+v, want none for an escalating supervisor", resume)
 	}

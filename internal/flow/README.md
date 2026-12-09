@@ -40,10 +40,19 @@ claude の API は `--json-schema` の最上位の `allOf`・`anyOf`・`oneOf` �
 
 ### 品質検査の宣言を宛先 → home の順に読む（`docs/features/home-declarations.md` の S1 のうちスクリプトの層）
 
-- `scripts/quality-gate.sh` は、ワークスペースの品質検査が無いとき、宣言を PR の宛先（`origin/<base>`）のコミット → 利用者の home（`HARNESS_HOME_DECLARATIONS_DIR`、無ければ `$HOME/.claude-harness/repos` の `<owner>/<repo>/quality-gate.json`）の順に読む。読み方は組み込みの `scripts/lib/declarations.sh`（写し。`HARNESS_SCRIPTS_DIR` のプラグイン側の lib は使わない）。宛先に在れば home は読まない。`decl_read` が非 0（読めない・home の宣言が run の始めの控えと違う）なら非 0 で終わる。どちらにも無ければ `undeclared`（`message` に home の置き場と「home に置いて新しい run を始める」旨）。写した元の `{cmd,dir}`・最上位の `dir`（claude-harness#436）は受けない。
+- `scripts/quality-gate.sh` は、ワークスペースの品質検査が無いとき、宣言を PR の宛先（`origin/<base>`）のコミット → 利用者の home（`HARNESS_HOME_DECLARATIONS_DIR`、無ければ `$HOME/.claude-harness/repos` の `<owner>/<repo>/quality-gate.json`）の順に読む。読み方は組み込みの `scripts/lib/declarations.sh`（写し。`HARNESS_SCRIPTS_DIR` のプラグイン側の lib は使わない）。宛先に在れば home は読まない。`decl_read` が非 0（読めない・home の宣言が run の始めの控えと違う）なら非 0 で終わる。どちらにも無ければ `undeclared`（`message` に home の置き場と「home に置いて新しい run を始める」旨）。ゲートの `{cmd,dir}`・最上位の `dir`（claude-harness#436）を受けることは、下の「品質検査の宣言のゲートごとの `dir`・最上位の `dir`」の節。
 - 記録の `declaration` に `source`（`base`・`home`・`none`・`workspace`）を足した（`schemas/quality-gate.json` で必須）。`workspace-quality-gate.sh` は `source: "workspace"` を足しただけ。
 - run の始めの控え（engine）: `engine.Start` が、最初のステップの子が動く前に、組み込みの `scripts/lib/declarations.sh snapshot` を、`StartParams.Cwd` で `HARNESS_RUN_DIR`（run ディレクトリの絶対パス）つきで呼び、`declarations/home.json` を作る（`internal/flow/engine/home_declarations.go`。読み方は Go で書き直さない）。対象は、定義に `run` が `quality-gate`・`promotion-gate` の command のステップがあり、`StartParams.QualityGates` が無い run だけ。snapshot が非 0 なら run ディレクトリを消して `*engine.HomeDeclarationsError`（理由は lib の標準エラー）を返し、`flow.Start` は `notStarted` で契約の failed に理由を載せる。照合はステップ側（`quality-gate.sh` と lib）が行う。切り離した runner へ `HARNESS_HOME_DECLARATIONS_DIR` を渡す（`detach.go` の `runnerPass`）。
 - ci.json・promotion-gate.json の読み方と、`ci.json` を読むステップによる控えの対象の追加は、この時点では変えていない（後の段）。
+
+### 品質検査の宣言のゲートごとの `dir`・最上位の `dir`（claude-harness 5.6.0 の #436・#437 を写した）
+
+- `scripts/quality-gate.sh` は、ゲート（`lint`・`typecheck`・`test`）の値として文字列と `{"cmd": <文字列>, "dir": <文字列>}` の両方を、最上位に `"dir"` を受ける（キーの集合は claude-harness と同じで、知らないキーは `undeclared`）。ゲートの `dir` が最上位の `dir` に優先し、どちらも無ければルート。文字列だけの宣言は今までどおり（形は残し、オブジェクトの形を足した）。
+- `dir` は fail-closed に検査する（`quality-check-runner.sh` の `resolve_gate_dir` と同じ規則）: 相対パスだけで、絶対パス・`~` で始まるもの・`..` の成分・実在しないもの・ディレクトリでないもの・リンクを解決した先がリポジトリのルートの外のもの、は理由を `message` に書いた `undeclared`。最上位とゲートごとの全部を、どのゲートも走らせる前に検査し、1 つでも外れたら 1 つも走らせない。リンクの解決は `cd -P` と `pwd -P`（macOS と Linux のどちらにもある）。
+- 実行は、`dir` のある宣言のとき、実行するゲートすべてに `--<ゲート>-dir <相対パス>`（`dir` の無いゲートは `.`）を runner へ渡す。runner も実行の前に同じ検査をし、違反は exit 4（`undeclared`）。シェルを通さない・許された実行系に照らす守り（#223）と、実行の前後の作業ツリーの比較（`tree_state`）は変えていない。記録の `gates.gates.<名前>.dir` は runner が出す（実行したディレクトリ。`dir` のある宣言で、どちらにも無いゲートは `.`、走らせないゲートは `null`）。`schemas/quality-gate.json` の `gates` はその形を受ける。
+- プラグインの版: `dir` を含む宣言（ゲートか最上位のどちらか 1 つにでもあるもの）のときだけ、claude-harness プラグイン 5.6.0 以上を求める。足りなければ「`dir` には 5.6.0 以上が要る」旨と今の版を `message` に書いた `undeclared`（ゲートは走らない）。版は、runtime が渡す `HARNESS_PLUGIN_VERSION`、無ければ `HARNESS_SCRIPTS_DIR` の隣の `.claude-plugin/plugin.json`（`plugin.go` の `ResolvePlugin` と同じ置き場）から読み、読めなければ `undeclared`。`PluginMin`（4.9.0）は上げない: 上げると、`dir` を使わない利用者も、5.6.0 より前のプラグインでは全フローが起動しなくなるため。`dir` の無い宣言には `--<ゲート>-dir` も渡さない（5.6.0 より前の runner が知らない引数のため）。
+- 写した元との違い: 元は `dir` の検査を runner だけが行い、版を問わず常に `--<ゲート>-dir .` を渡す。こちらはスクリプトでも検査して（runner が古くて検査しない版でも、`dir` を含む宣言は上の版の規則で止まる）、`dir` が無いときは渡さない。
+- ci.json・promotion-gate.json・`workspace-quality-gate.sh` の `dir` は、この時点では変えていない。
 
 ### 置き場
 
