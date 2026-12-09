@@ -61,6 +61,12 @@ const (
 )
 
 // SpecDraftHoldReasonValues は SpecDraftHoldReason の全値。
+// specDraftHoldPointsToDetail は、この理由の下書きの保留を、問いの一覧の行で答えさせず課題の詳細へ誘導するか。
+// 問い（spec_question）と回数の上限（spec_attempt_limit。問いが残ったまま止まりうる）は誘導し、失敗（spec_failed）は問いが無いので誘導しない。
+func specDraftHoldPointsToDetail(r SpecDraftHoldReason) bool {
+	return r == SpecDraftHoldQuestion || r == SpecDraftHoldAttemptLimit
+}
+
 var SpecDraftHoldReasonValues = []SpecDraftHoldReason{SpecDraftHoldQuestion, SpecDraftHoldFailed, SpecDraftHoldAttemptLimit}
 
 const (

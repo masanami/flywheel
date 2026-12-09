@@ -95,7 +95,7 @@ type UnansweredHold struct {
 	// SupervisorFindings・SupervisorRecommendation は、スーパーバイザーがオーナーへ上げたときに残した調べたことと推奨（無ければ空）。
 	SupervisorFindings       string
 	SupervisorRecommendation string
-	// SpecDraftQuestions は、この保留が仕様の下書きに残った問いへの回答を待つ保留（課題の下書きづくりの記録が指している保留で、理由が問い〔spec_question〕のもの）のとき、
+	// SpecDraftQuestions は、この保留が仕様の下書きに残った問いへの回答を待つ保留（課題の下書きづくりの記録が指している保留で、理由が問い〔spec_question〕か回数の上限〔spec_attempt_limit〕のもの）のとき、
 	// 記録に残っている問いの数。ほかの保留は nil。nil でないことが「下書きの保留」の印で、問いが記録に無い保留は 0。
 	SpecDraftQuestions *int
 }
@@ -140,8 +140,9 @@ func (s *Store) ListUnansweredHolds(ctx context.Context) ([]UnansweredHold, erro
 			if err := rows.Scan(&hid, &scope, &cid, &h.Title, &h.Question, &raisedAt, &fromStatus, &runID, &taskID, &optsJSON, &optReq, &reason, &supFind, &supRec, &stopKind, &draftCID, &draftQs, &draftWhy); err != nil {
 				return err
 			}
-			// 下書きの保留の印は、理由が問い（spec_question）のときだけ付ける。失敗・回数の上限の保留は問いへの回答待ちではないので、今までどおり行の中の選択肢で答える。
-			if draftCID.Valid && draftWhy.String == string(SpecDraftHoldQuestion) {
+			// 下書きの保留の印は、理由が問い（spec_question）と回数の上限（spec_attempt_limit。問いが残ったまま止まりうる）のときに付け、課題の詳細で問いを見て答えさせる。
+			// 失敗（spec_failed）の保留は問いが無く問いへの回答待ちではないので、今までどおり行の中の選択肢で答える。
+			if draftCID.Valid && specDraftHoldPointsToDetail(SpecDraftHoldReason(draftWhy.String)) {
 				var qs []SpecDraftQuestion
 				if draftQs.Valid {
 					if err := json.Unmarshal([]byte(draftQs.String), &qs); err != nil {

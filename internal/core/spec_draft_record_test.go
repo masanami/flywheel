@@ -548,7 +548,22 @@ func TestListUnansweredHolds_MarksTheSpecDraftHoldWithItsQuestionCount(t *testin
 		t.Fatalf("draft hold = %+v, want SpecDraftQuestions 2", holds)
 	}
 
-	// 下書きづくりが失敗した保留（理由が問いでない）には、問いへの回答待ちの印は付かない。
+	// 回数の上限で止まった保留も、問いが残っていれば詳細へ誘導するので、問いの数が付く。
+	if err := f.s.db.Write(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE spec_draft SET hold_reason = ? WHERE challenge_id = ?`, string(SpecDraftHoldAttemptLimit), cid)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	holds, err = f.s.ListUnansweredHolds(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(holds) != 1 || holds[0].SpecDraftQuestions == nil || *holds[0].SpecDraftQuestions != 2 {
+		t.Fatalf("attempt-limit draft hold = %+v, want SpecDraftQuestions 2", holds)
+	}
+
+	// 下書きづくりが失敗した保留（問いが無い）には、問いへの回答待ちの印は付かない。
 	if err := f.s.db.Write(context.Background(), func(tx *sql.Tx) error {
 		_, err := tx.Exec(`UPDATE spec_draft SET hold_reason = ? WHERE challenge_id = ?`, string(SpecDraftHoldFailed), cid)
 		return err

@@ -851,6 +851,56 @@ it("仕様の下書きの保留（問いが複数）の行には回答のボタ�
   expect(requests.filter((r) => r.method === "POST")).toEqual([]);
 });
 
+it("回数の上限で止まった仕様の下書きの保留（問いが 1 件）の行でも、「いまの下書きで計画へ進む」などのボタンは出ず、「問いの詳細を見る」へ誘導する", async () => {
+  const nh = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    "/api/v1/questions": {
+      questions: [
+        q("H-1", {
+          question:
+            "仕様の下書きづくりが回数の上限に達しました。問いが 1 件残っています。",
+          options: [
+            {
+              id: "proceed",
+              label: "いまの下書きで計画へ進む",
+              description: "",
+              button: true,
+            },
+            {
+              id: "skip",
+              label: "仕様の文書なしで計画する",
+              description: "",
+              button: true,
+            },
+          ],
+          spec_draft_questions: 1,
+        }),
+      ],
+      unreadable_workspaces: [],
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  expect(within(row).queryByTestId("hold-option-button")).toBeNull();
+  expect(within(row).queryByTestId("hold-options")).toBeNull();
+  expect(
+    within(row).queryByRole("button", { name: "いまの下書きで計画へ進む" }),
+  ).toBeNull();
+  expect(
+    within(row).queryByRole("button", { name: "仕様の文書なしで計画する" }),
+  ).toBeNull();
+  expect(within(row).getByTestId("spec-draft-pointer")).toHaveTextContent(
+    "問いが 1 件残っています",
+  );
+  const link = within(row).getByRole("link", { name: "問いの詳細を見る" });
+  expect(link).toHaveAttribute("href", "#/a/alpha/challenges/C-1");
+  expect(requests.filter((r) => r.method === "POST")).toEqual([]);
+});
+
 it("仕様の下書きの保留と通常の選択肢つきの問いが並ぶ行では、下書きの保留だけが誘導に替わり、通常の問いは行の中のボタンで答えられる", async () => {
   let qs = [
     q("H-1", { spec_draft_questions: 2, question: "仕様の下書きの問い" }),
