@@ -314,7 +314,7 @@ func TestSpecDraftAnswers_WithoutKindAreAnswers(t *testing.T) { // AC-279・AC-2
 	if len(d.SpecDraft.Answers) != 1 || d.SpecDraft.Answers[0].Kind != SpecDraftAnswerKindAnswer {
 		t.Fatalf("answers = %+v", d.SpecDraft.Answers)
 	}
-	brief := formatSpecBrief("題名", "", nil, *d.SpecDraft)
+	brief := formatSpecBrief("題名", "", nil, *d.SpecDraft, nil)
 	if !strings.Contains(brief, "## これまでの問いと答え\n### 1-1\n- 問い: 前の問い\n- 答え: 前の答え\n- 答えた者: owner\n") ||
 		strings.Contains(brief, "## オーナーの添え書き") {
 		t.Errorf("brief =\n%s", brief)
@@ -330,7 +330,7 @@ func snNoteElement(attempt int, text string) SpecDraftAnswer {
 }
 
 func snBrief(answers ...SpecDraftAnswer) string {
-	return formatSpecBrief("題名", "", nil, SpecDraft{Reason: "理由", Answers: answers})
+	return formatSpecBrief("題名", "", nil, SpecDraft{Reason: "理由", Answers: answers}, nil)
 }
 
 func TestSpecBrief_Basis(t *testing.T) {
