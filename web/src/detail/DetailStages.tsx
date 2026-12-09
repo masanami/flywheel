@@ -1,4 +1,5 @@
 import type { Hold, PlanQuestion, ShowCardResponse } from "../api/types.gen.ts";
+import { WHO_ANSWER_UNRECORDED } from "../labels.ts";
 import { ClampedText } from "../parts/ClampedText.tsx";
 import { NonGoalsView, PairsView } from "../parts/StagesDetail.tsx";
 import { When } from "../parts/When.tsx";
@@ -27,7 +28,8 @@ function Answer({ hold }: { hold: Hold }) {
         </div>
       )}
       <small className="hint">
-        {answeredBy(hold)} {hold.answered_at && <When at={hold.answered_at} />}
+        {answeredBy(hold) ?? WHO_ANSWER_UNRECORDED}{" "}
+        {hold.answered_at && <When at={hold.answered_at} />}
       </small>
     </li>
   );

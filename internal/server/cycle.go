@@ -560,21 +560,7 @@ func cycleStatusHandler(fleet *Fleet, w http.ResponseWriter, r *http.Request) {
 		writeCoreError(w, err)
 		return
 	}
-	ins, err := st.ReadCycleInsights(r.Context())
-	if err != nil {
-		writeCoreError(w, err)
-		return
-	}
-	costs := make([]view.CycleCost, 0, len(ins.Costs))
-	for _, c := range ins.Costs {
-		var role *string
-		if c.Judgment != "" {
-			j := string(c.Judgment)
-			role = &j
-		}
-		costs = append(costs, view.CycleCost{CostUSD: float64(c.SpentMicros) / 1e6, Kind: string(c.Kind), Role: role})
-	}
-	writeJSON(w, http.StatusOK, view.NewCycleScreen(view.FromCycleStatus(cs), costs))
+	writeJSON(w, http.StatusOK, view.FromCycleStatus(cs))
 }
 
 // cycleStartHandler は「サイクルを回す」。進むものがある側ごとに切り離して始める（`cycle --detach` と同じ決まりと形）。

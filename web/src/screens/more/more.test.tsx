@@ -33,7 +33,6 @@ const RUNNING = {
 };
 
 const cycleBody = (over: Record<string, unknown> = {}) => ({
-  costs: [],
   last_end_reason: null,
   last_ended_at: null,
   last_result: null,

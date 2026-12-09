@@ -1,11 +1,11 @@
-// サイクルの口の偽の応答。サイクルを止める指示（POST …/cycle/stop）と、サイクルの様子に足す値（running・costs・sides・shared_budget）。
+// サイクルの口の偽の応答。サイクルを止める指示（POST …/cycle/stop）と、サイクルの様子に足す値（running・sides・shared_budget）。
 // 開発時の mock モードとブラウザの試験だけが使う。
 
 import type { ApiClient, CycleSideCode } from "../api/client.ts";
 import type {
   CycleRunning,
-  CycleScreen,
   CycleSideState,
+  CycleStatus,
 } from "../api/types.gen.ts";
 import type { MockContext } from "./context.ts";
 
@@ -24,69 +24,53 @@ const SIDES: CycleSideCode[] = ["plan", "exec", "retro"];
 const at = (minutesAgo: number) =>
   new Date(Date.now() - minutesAgo * 60_000).toISOString();
 
-/** 実行の側の、走っているサイクルの中身と、対象のサイクルの費用の内訳（分ける前の形のまま）。 */
-function execExtras(
-  ctx: MockContext,
-  name: string,
-): Pick<CycleScreen, "costs" | "running"> {
+/** 実行の側の、走っているサイクルの中身（走っていなければ null）。 */
+function execRunning(ctx: MockContext, name: string): CycleRunning | null {
   if (name !== "alpha") {
-    const w = ctx.wsOf(name);
-    return {
-      running:
-        w.cycle.state === "running"
-          ? {
-              active_runs: 0,
-              budget_usd: 20,
-              max_parallel_runs: 3,
-              rounds: 1,
-              spent_usd: 0,
-              started_at: at(0),
-              stop_requested: false,
-              trigger: "ui",
-              watching: [],
-            }
-          : null,
-      costs: [],
-    };
+    return ctx.wsOf(name).cycle.state === "running"
+      ? {
+          active_runs: 0,
+          budget_usd: 20,
+          max_parallel_runs: 3,
+          rounds: 1,
+          spent_usd: 0,
+          started_at: at(0),
+          stop_requested: false,
+          trigger: "ui",
+          watching: [],
+        }
+      : null;
   }
-  const state = ctx.wsOf(name).cycle.state;
-  return {
-    running:
-      state === "running"
-        ? {
-            active_runs: 2,
-            budget_usd: 20,
-            max_parallel_runs: 3,
-            rounds: 4,
-            spent_usd: 6.5,
-            started_at: at(12),
-            stop_requested: stopsOf(ctx).has(`${name}:exec`),
-            trigger: "ui",
-            watching: [
-              {
-                challenge_id: "C-11",
-                run_started_at: at(8),
-                spent_usd: 2.25,
-                state: "working",
-                task_id: "T-1",
-                title: "入力の名前をそろえる",
-              },
-              {
-                challenge_id: "C-12",
-                run_started_at: at(5),
-                spent_usd: 1.1,
-                state: "verifying",
-                task_id: null,
-                title: "長い説明の切り詰め方を決める",
-              },
-            ],
-          }
-        : null,
-    costs: [
-      { cost_usd: 1.5, kind: "judgment", role: "J2" },
-      { cost_usd: 5, kind: "delegate", role: null },
-    ],
-  };
+  return ctx.wsOf(name).cycle.state === "running"
+    ? {
+        active_runs: 2,
+        budget_usd: 20,
+        max_parallel_runs: 3,
+        rounds: 4,
+        spent_usd: 6.5,
+        started_at: at(12),
+        stop_requested: stopsOf(ctx).has(`${name}:exec`),
+        trigger: "ui",
+        watching: [
+          {
+            challenge_id: "C-11",
+            run_started_at: at(8),
+            spent_usd: 2.25,
+            state: "working",
+            task_id: "T-1",
+            title: "入力の名前をそろえる",
+          },
+          {
+            challenge_id: "C-12",
+            run_started_at: at(5),
+            spent_usd: 1.1,
+            state: "verifying",
+            task_id: null,
+            title: "長い説明の切り詰め方を決める",
+          },
+        ],
+      }
+    : null;
 }
 
 /** alpha が走っている間だけ、計画の側と振り返りの側も走っている形にする（どの側の行にも止めるボタンを見せるため）。 */
@@ -117,8 +101,8 @@ function runningSides(ctx: MockContext, name: string): CycleSideCode[] {
 export function cycleScreenExtras(
   ctx: MockContext,
   name: string,
-): Pick<CycleScreen, "costs" | "running" | "sides" | "shared_budget"> {
-  const { costs, running } = execExtras(ctx, name);
+): Pick<CycleStatus, "running" | "sides" | "shared_budget"> {
+  const running = execRunning(ctx, name);
   const live = runningSides(ctx, name);
   const c = ctx.wsOf(name).cycle;
   const sides: CycleSideState[] = SIDES.map((side) => {
@@ -142,7 +126,6 @@ export function cycleScreenExtras(
   });
   const spent = sides.reduce((a, s) => a + (s.running?.spent_usd ?? 0), 0);
   return {
-    costs,
     running,
     sides,
     shared_budget: {

@@ -47,7 +47,6 @@ describe("読み取り（types.gen.ts の形）", () => {
     const c = await api.cycle("alpha");
     expect(c.state).toBe("running");
     expect(Object.keys(c).sort()).toEqual([
-      "costs",
       "last_end_reason",
       "last_ended_at",
       "last_result",
@@ -59,7 +58,7 @@ describe("読み取り（types.gen.ts の形）", () => {
       "state",
     ]);
     expect("supervisor_actions" in c).toBe(false);
-    expect(Array.isArray(c.costs)).toBe(true);
+    expect("costs" in c).toBe(false);
     expect((await api.cycle("beta")).state).toBe("idle");
   });
   it("読めないワークスペースは state のコードで失敗する", async () => {
