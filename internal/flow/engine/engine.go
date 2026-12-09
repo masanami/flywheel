@@ -134,6 +134,14 @@ func Start(p StartParams) (*Engine, error) {
 		}
 		p.WF, p.WorkflowDir = wf, wf.Dir
 	}
+	// home の宣言を読みうる run は、最初のステップの子が動く前に、home の宣言を run ディレクトリへ控える（途中で変えられたら、
+	// 読むステップが止まる）。控えを作れなければ run は始めない（宛先に宣言が在っても。run の途中で宛先が進むと変わりうるため）。
+	if pinsHomeDeclarations(p) {
+		if err := snapshotHomeDeclarations(p.WF.Dir, run.Dir, p.Cwd); err != nil {
+			_ = os.RemoveAll(run.Dir) // run_started を書く前なので、まだ誰も読まない
+			return nil, err
+		}
+	}
 	limits := map[string]float64{}
 	for _, l := range p.WF.Limits {
 		limits[l.Name] = l.Value
