@@ -626,7 +626,7 @@ func insertHoldWithOptions(ctx context.Context, tc *transitionCtx, question stri
 		if _, ok := ParseStopKind(string(opts.StopKind)); !ok {
 			return 0, fmt.Errorf("%w: unknown stop kind %q", ErrValidation, opts.StopKind)
 		}
-		if opts.StopKind == StopKindSpecQuestion {
+		if opts.StopKind == StopKindSpecQuestion || opts.StopKind == StopKindSpecAttemptLimit {
 			// 下書きの問いは保留の前に扱う。保留に渡すと、答える手を実行できないスーパーバイザー待ちの保留ができる。
 			return 0, fmt.Errorf("%w: stop kind %q is not for a hold", ErrValidation, opts.StopKind)
 		}

@@ -377,6 +377,11 @@ const (
 	ActivityActionSpecDraftSkipped = "spec_draft_skipped"
 )
 
+// ActivityActionRequestDocumentChanged は、下書きづくりの前後で課題の要求の文書（種類 challenge・requirement）の指紋が違った、
+// または確かめられなかったことの作業ログの action（entity=challenge。before・after は kind と sha256。確かめられなかったときの
+// after は error を持つ）。下書きづくりの実行を失敗の保留にした書き込みと同じ書き込みで残す。flywheel は要求の文書を戻さない。
+const ActivityActionRequestDocumentChanged = "request_document_changed"
+
 // 作業ログ（entity=challenge）の action。依存を足した・外したときに残し、after に
 // 足した・外した依存先の ID を持つ。
 const (

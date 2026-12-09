@@ -7,9 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
 const issueRetryLimit = 3
+
+// issueBodyMaxRunes は GitHub の Issue の本文の上限（文字数）。
+const issueBodyMaxRunes = 65536
 
 type issueCreation struct {
 	repo, marker, state string
@@ -184,9 +188,13 @@ func (s *Store) ensureChallengeIssueLocked(ctx context.Context, in DelegateInput
 		}
 		var ch *Challenge
 		var origin sql.NullString
+		var requestDoc *RequestDocument
 		err = s.db.Read(ctx, func(tx *sql.Tx) error {
 			ch, err = loadChallenge(ctx, tx, cid)
 			if err != nil {
+				return err
+			}
+			if requestDoc, err = loadRequestDocument(ctx, tx, cid); err != nil {
 				return err
 			}
 			return tx.QueryRowContext(ctx, `SELECT r.url FROM challenge c LEFT JOIN requirement r ON r.id=c.requirement_id WHERE c.id=?`, cid).Scan(&origin)
@@ -194,11 +202,21 @@ func (s *Store) ensureChallengeIssueLocked(ctx context.Context, in DelegateInput
 		if err != nil {
 			return "", err
 		}
-		body := s.publicIssueText(ch.Description) + "\n\n## 達成条件\n\n" + s.publicIssueText(ch.DoneCriteria)
+		// 課題自身の要求の文書（解決の 1）があれば、課題の説明の代わりに本文の先頭へ置く。
+		// 要求の記録の文書（requirement）・取り込んだ Issue（issue）は課題の説明のまま（区切りの範囲を書くため）。
+		lead := ch.Description
+		if requestDoc != nil && requestDoc.Kind == RequestDocumentKindChallenge {
+			lead = requestDoc.Body
+		}
+		body := s.publicIssueText(lead) + "\n\n## 達成条件\n\n" + s.publicIssueText(ch.DoneCriteria)
 		if origin.Valid {
 			body += "\n\n元の Issue: " + origin.String
 		}
 		body += "\n\n" + j.marker
+		// 組み立てた本文が上限を超えると GitHub は毎回拒否し、再試行しても直らない。送る前に確定の失敗として止める。
+		if n := utf8.RuneCountInString(body); n > issueBodyMaxRunes {
+			return fail(fmt.Sprintf("Issue の本文が GitHub の上限（%d 文字）を超えています（%d 文字）。要求の文書か達成条件を短くするか、Issue を作らずに進めてください", issueBodyMaxRunes, n), true)
+		}
 		won := false
 		err = s.db.Write(ctx, func(tx *sql.Tx) error {
 			// Recheck the approval after loading the assignee and text; a new

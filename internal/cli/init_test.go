@@ -172,3 +172,21 @@ func countTestChallenges(t *testing.T, workspace string) int {
 	t.Helper()
 	return coretest.CountChallenges(t, workspace)
 }
+
+// AC-9ed495d7: flywheel init が書く .flywheel/.gitignore に、行 request-inbox/ がある。
+func TestInit_GitignoreHasTheRequestInbox(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	var stdout, stderr bytes.Buffer
+	code := runWithLookPath([]string{"init", "--workspace", dir, "--json"}, strings.NewReader(""), &stdout, &stderr, defaultCommands(), lookPathFor(t))
+	if code != 0 {
+		t.Fatalf("exit=%d, want 0 (stderr=%s)", code, stderr.String())
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ".flywheel", ".gitignore"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains("\n"+string(data), "\nrequest-inbox/\n") {
+		t.Errorf(".gitignore lacks the line request-inbox/:\n%s", data)
+	}
+}
