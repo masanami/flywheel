@@ -211,7 +211,9 @@ func TestCheckPromptSizes_ExactLimitPasses_OneByteOverFails(t *testing.T) {
 		"j6.md":   6144,
 		"j8.md":   8192,
 		"sv.md":   9018,
-		"chat.md": 6845,
+		"chat.md": 6912,
+
+		"chat_requirements.md": 4007,
 	}
 
 	mkFS := func(sizes map[string]int) fstest.MapFS {
@@ -265,6 +267,7 @@ func TestCheckPromptSizes_BriefTotal_ExactLimitPasses_OneByteOverFails(t *testin
 			"j10.md":                           &fstest.MapFile{Data: repeatBytes(1)},
 			"sv.md":                            &fstest.MapFile{Data: repeatBytes(1)},
 			"chat.md":                          &fstest.MapFile{Data: repeatBytes(1)},
+			"chat_requirements.md":             &fstest.MapFile{Data: repeatBytes(1)},
 			"brief/decider.md":                 &fstest.MapFile{Data: repeatBytes(1)},
 			"brief/decider_discipline.md":      &fstest.MapFile{Data: repeatBytes(1)},
 			"brief/completion_report_style.md": &fstest.MapFile{Data: repeatBytes(1)},
@@ -299,6 +302,7 @@ func TestCheckPromptSizes_MissingJudgmentFileFails(t *testing.T) {
 		"j10.md":                           &fstest.MapFile{Data: repeatBytes(1)},
 		"sv.md":                            &fstest.MapFile{Data: repeatBytes(1)},
 		"chat.md":                          &fstest.MapFile{Data: repeatBytes(1)},
+		"chat_requirements.md":             &fstest.MapFile{Data: repeatBytes(1)},
 		"brief/decider.md":                 &fstest.MapFile{Data: repeatBytes(1)},
 		"brief/decider_discipline.md":      &fstest.MapFile{Data: repeatBytes(1)},
 		"brief/completion_report_style.md": &fstest.MapFile{Data: repeatBytes(1)},
@@ -327,6 +331,7 @@ func TestCheckPromptSizes_MissingBriefFileFails(t *testing.T) {
 		"j10.md":                           &fstest.MapFile{Data: repeatBytes(1)},
 		"sv.md":                            &fstest.MapFile{Data: repeatBytes(1)},
 		"chat.md":                          &fstest.MapFile{Data: repeatBytes(1)},
+		"chat_requirements.md":             &fstest.MapFile{Data: repeatBytes(1)},
 		"brief/decider.md":                 &fstest.MapFile{Data: repeatBytes(1)},
 		"brief/decider_discipline.md":      &fstest.MapFile{Data: repeatBytes(1)},
 		"brief/completion_report_style.md": &fstest.MapFile{Data: repeatBytes(1)},
@@ -353,6 +358,7 @@ func TestCheckPromptSizes_UnexpectedFileFails(t *testing.T) {
 		"j10.md":                           &fstest.MapFile{Data: repeatBytes(1)},
 		"sv.md":                            &fstest.MapFile{Data: repeatBytes(1)},
 		"chat.md":                          &fstest.MapFile{Data: repeatBytes(1)},
+		"chat_requirements.md":             &fstest.MapFile{Data: repeatBytes(1)},
 		"j7.md":                            &fstest.MapFile{Data: repeatBytes(1)}, // 上限表に無い
 		"brief/decider.md":                 &fstest.MapFile{Data: repeatBytes(1)},
 		"brief/decider_discipline.md":      &fstest.MapFile{Data: repeatBytes(1)},
@@ -382,6 +388,7 @@ func TestCheckPromptSizes_UnexpectedFileInBriefDirFails(t *testing.T) {
 		"j10.md":                           &fstest.MapFile{Data: repeatBytes(1)},
 		"sv.md":                            &fstest.MapFile{Data: repeatBytes(1)},
 		"chat.md":                          &fstest.MapFile{Data: repeatBytes(1)},
+		"chat_requirements.md":             &fstest.MapFile{Data: repeatBytes(1)},
 		"brief/decider.md":                 &fstest.MapFile{Data: repeatBytes(1)},
 		"brief/decider_discipline.md":      &fstest.MapFile{Data: repeatBytes(1)},
 		"brief/completion_report_style.md": &fstest.MapFile{Data: repeatBytes(1)},

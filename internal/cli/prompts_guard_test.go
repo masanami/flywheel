@@ -270,6 +270,31 @@ func TestChatPrompt_PassesForbiddenTermsCheck(t *testing.T) {
 	}
 }
 
+// AC-b334a5bf: 要求づくりの手順は語の検査を通る。外すのは、手順が名指しする flywheel のコマンド（create）と、
+// そのフラグ（--request-file）の語だけ。
+func TestChatRequirementsPrompt_PassesForbiddenTermsCheck(t *testing.T) {
+	t.Parallel()
+	terms := slices.DeleteFunc(invoker.ForbiddenTerms(realForbiddenSources()), func(s string) bool {
+		return s == "create"
+	})
+	if len(terms) == 0 {
+		t.Fatal("no forbidden terms")
+	}
+	body, err := invoker.ChatRequirementsInstructions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hits := invoker.FindForbiddenTerms(body, terms); len(hits) != 0 {
+		t.Errorf("chat_requirements.md contains forbidden term(s): %v", hits)
+	}
+	// 検査が空回りしていない: 状態の語や金額の表記を足すと検出される。
+	for _, bad := range []string{string(core.StatusVocabulary[0].Code), "$5"} {
+		if hits := invoker.FindForbiddenTerms(body+"\n"+bad, terms); len(hits) == 0 {
+			t.Errorf("the check did not detect the inserted %q", bad)
+		}
+	}
+}
+
 // 区切りを分ける判断点の指示文は、出力の判定の値と判断点の ID が禁止の一覧に入っても検査を通る
 // （判定の値は出力の型だけで子に伝える）。
 func TestJ10Prompt_PassesForbiddenTermsWithItsOwnVerdictValues(t *testing.T) {

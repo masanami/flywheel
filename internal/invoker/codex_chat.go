@@ -120,7 +120,7 @@ func (l *Launcher) startCodexConversation(ctx context.Context, in core.ChatStart
 	if err != nil {
 		return nil, err
 	}
-	instructions, err := ChatInstructions()
+	instructions, err := chatSystemPrompt()
 	if err != nil {
 		return nil, err
 	}

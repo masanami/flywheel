@@ -123,7 +123,10 @@ var judgmentPromptLimit = map[string]int{
 	// 設定の変更の行へ大きさごとの枠（flywheel#1657）を書き足した分（78 バイト）だけ上げた 6321 にした（天井は 6656）。
 	// 「コマンドの形」へ、分類した後の優先度の変更（flywheel#1726）の行を足した分（94 バイト）だけ上げた 6415 にした（天井は 6656）。
 	// 節「仕様づくりの後」を節「要求の文書」に置き換え、節「要求を区切りに分けるとき」の 1 つ目へ --request-file を足し、冒頭から仕様づくりを外した差（430 バイト。docs/features/request-document.md）だけ上げた 6845 にした（天井は 6912）。
-	"chat.md": 6845,
+	// 節「要求の文書」へ要求づくりの手順に従う行を足し、重複の言い回しを削った本文（6901 バイト）に余白 300 バイトを足すと天井を超えるので、天井の 6912 にした。
+	"chat.md": 6912,
+	// chat_requirements.md は、対話の欄の指示に chat.md の本文に続けて渡す要求づくりの手順。本文（3707 バイト）に余白 300 バイトを足した値。
+	"chat_requirements.md": 4007,
 }
 
 // briefFixedSectionsTotalLimit は J3 ブリーフの固定の節の雛形の合計の上限
@@ -194,18 +197,45 @@ func Instructions(j core.JudgmentPoint) (string, error) {
 	return string(b), nil
 }
 
-// chatPromptFile は対話の欄の実行エンジンへ渡す指示文のファイル名。
-const chatPromptFile = "chat.md"
+// 対話の欄の実行エンジンへ渡す指示文のファイル名。要求づくりの手順（要求づくりと試作の進め方）は、
+// chat.md の分量の天井に入らないので、別のファイルにする。
+const (
+	chatPromptFile             = "chat.md"
+	chatRequirementsPromptFile = "chat_requirements.md"
+)
 
-// ChatInstructions は対話の欄の指示文を、embed から読んで返す。
+// ChatInstructions は対話の欄の指示文（chat.md）を、embed から読んで返す。
 func ChatInstructions() (string, error) {
+	return readEmbeddedPrompt(chatPromptFile)
+}
+
+// ChatRequirementsInstructions は要求づくりの手順の本文を、embed から読んで返す。
+func ChatRequirementsInstructions() (string, error) {
+	return readEmbeddedPrompt(chatRequirementsPromptFile)
+}
+
+// chatSystemPrompt は対話の欄の実行エンジンへ渡す指示の全体（chat.md の本文に続けて要求づくりの手順の本文）。
+// どの実行エンジンも、新しい会話でも続きでも、これを渡す。
+func chatSystemPrompt() (string, error) {
+	chat, err := ChatInstructions()
+	if err != nil {
+		return "", err
+	}
+	requirements, err := ChatRequirementsInstructions()
+	if err != nil {
+		return "", err
+	}
+	return chat + "\n" + requirements, nil
+}
+
+func readEmbeddedPrompt(file string) (string, error) {
 	fsys, err := promptsSubFS()
 	if err != nil {
 		return "", fmt.Errorf("invoker: prompts fs: %w", err)
 	}
-	b, err := fs.ReadFile(fsys, chatPromptFile)
+	b, err := fs.ReadFile(fsys, file)
 	if err != nil {
-		return "", fmt.Errorf("invoker: read chat instructions: %w", err)
+		return "", fmt.Errorf("invoker: read %s: %w", file, err)
 	}
 	return string(b), nil
 }

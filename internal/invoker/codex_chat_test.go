@@ -147,6 +147,70 @@ read -r finish
 	}
 }
 
+// AC-5f5cacce: スレッドを開く引数（新しい会話と続きの両方）の developerInstructions に、chat.md に続けて要求づくりの手順が入る。
+func TestCodexChatDeveloperInstructionsCarryTheRequirementsProcedure(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, ".flywheel"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".flywheel", ".gitignore"), []byte("runs/\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	threadLog := filepath.Join(dir, "thread.log")
+	t.Setenv("THREAD_LOG", threadLog)
+	bin := filepath.Join(dir, "codex")
+	script := `#!/bin/sh
+set -eu
+read -r init
+printf '%s\n' '{"id":1,"result":{}}'
+read -r initialized
+read -r thread
+printf '%s\n' "$thread" >> "$THREAD_LOG"
+printf '%s\n' '{"id":2,"result":{"thread":{"id":"thread-test"},"model":"gpt-6.2-sol","reasoningEffort":"medium"}}'
+read -r finish
+`
+	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	l := NewLauncherWithLookPath(func(string) (string, error) { return bin, nil })
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	in := core.ChatStartInput{Engine: "codex", SessionID: "instructions", WorkDir: dir, Settings: core.ChatSettings{Model: "gpt-6.2-sol", Effort: "medium"}}
+	for _, resume := range []bool{false, true} {
+		in.Resume = resume
+		conv, err := l.StartConversation(ctx, in, core.ChatConversationEvents{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := conv.Stop(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := os.ReadFile(threadLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("opened %d threads, want 2: %q", len(lines), lines)
+	}
+	for i, method := range []string{"thread/start", "thread/resume"} {
+		var req struct {
+			Method string `json:"method"`
+			Params struct {
+				DeveloperInstructions string `json:"developerInstructions"`
+			} `json:"params"`
+		}
+		if err := json.Unmarshal([]byte(lines[i]), &req); err != nil {
+			t.Fatal(err)
+		}
+		if req.Method != method {
+			t.Errorf("request %d is %q, want %q", i, req.Method, method)
+		}
+		requireChatThenRequirements(t, method+": developerInstructions", req.Params.DeveloperInstructions)
+	}
+}
+
 func TestCodexChatKnownCostAfterUnknown(t *testing.T) {
 	dir := t.TempDir()
 	var ends []core.ChatReplyEnd

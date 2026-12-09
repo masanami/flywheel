@@ -19,6 +19,9 @@ const (
 	// chatRequestDocumentDelta は、節「仕様づくりの後」を節「要求の文書」に置き換えたこと等による上限の増分
 	// （docs/features/request-document.md。差のバイト数）。
 	chatRequestDocumentDelta = 430
+	// chatRequirementsDelta は、要求づくりの手順に従う行を足したことによる上限の増分
+	// （docs/features/chat-requirements.md。天井の 6912 まで）。
+	chatRequirementsDelta = 67
 )
 
 // addedSectionBytes は、body に足した節 heading のバイト数（見出しの行から次の「## 」の見出しの直前まで。
@@ -219,7 +222,7 @@ func TestChatInstructions_SplittingKeepsTheEvidenceAndTheRequirementID(t *testin
 
 // AC-212
 func TestChatPrompt_LimitIsRaisedByTheAddedSection(t *testing.T) {
-	if got, want := judgmentPromptLimit[chatPromptFile], 6415+chatRequestDocumentDelta; got != want {
+	if got, want := judgmentPromptLimit[chatPromptFile], 6415+chatRequestDocumentDelta+chatRequirementsDelta; got != want {
 		t.Errorf("chat.md limit %d bytes, want %d", got, want)
 	}
 	if got, want := len(chatInstructions(t)), judgmentPromptLimit[chatPromptFile]; got > want {

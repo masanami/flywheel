@@ -257,12 +257,11 @@ func TestConversation_Args(t *testing.T) {
 		if got := argsAfter(argv, flag); !slices.Equal(got, []string{chatSession}) || slices.Contains(argv, other) {
 			t.Errorf("resume=%t: argv = %q", resume, argv)
 		}
-		ins, err := ChatInstructions()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if i := slices.Index(argv, "--append-system-prompt"); i < 0 || i+1 >= len(argv) || argv[i+1] != ins {
-			t.Error("--append-system-prompt does not carry chat.md")
+		// AC-d3217165: 新しい会話でも続きでも、chat.md に続けて要求づくりの手順が入る。
+		if i := slices.Index(argv, "--append-system-prompt"); i < 0 || i+1 >= len(argv) {
+			t.Errorf("resume=%t: argv lacks --append-system-prompt", resume)
+		} else {
+			requireChatThenRequirements(t, fmt.Sprintf("resume=%t: --append-system-prompt", resume), argv[i+1])
 		}
 	}
 }

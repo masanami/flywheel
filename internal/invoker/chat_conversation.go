@@ -75,7 +75,7 @@ func (l *Launcher) StartConversation(ctx context.Context, in core.ChatStartInput
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w: %s", core.ErrChatEngineNotFound, ErrClaudeNotFound, err.Error())
 	}
-	instructions, err := ChatInstructions()
+	instructions, err := chatSystemPrompt()
 	if err != nil {
 		return nil, err
 	}
