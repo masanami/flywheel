@@ -14,11 +14,11 @@ const (
 	j1SliceHeading   = "## 区切り 1 つに収まるか"
 	chatSliceHeading = "## 要求を区切りに分けるとき"
 
-	// j1BaseLimit と chatBaseLimit は、節を足す前の上限（バイト）。
-	j1BaseLimit   = 4096
-	chatBaseLimit = 5519
-	// chatCommandLinesAdded は、その後に「コマンドの形」へ見送り（flywheel#1575）と設定の変更（flywheel#1581）の行を足し、その行へ大きさごとの枠（flywheel#1657）を書き足し、優先度の変更（flywheel#1726）の行を足して上げた分。
-	chatCommandLinesAdded = 261
+	// j1BaseLimit は、節を足す前の上限（バイト）。
+	j1BaseLimit = 4096
+	// chatRequestDocumentDelta は、節「仕様づくりの後」を節「要求の文書」に置き換えたこと等による上限の増分
+	// （docs/features/request-document.md。差のバイト数）。
+	chatRequestDocumentDelta = 430
 )
 
 // addedSectionBytes は、body に足した節 heading のバイト数（見出しの行から次の「## 」の見出しの直前まで。
@@ -212,8 +212,10 @@ func TestChatInstructions_SplittingKeepsTheEvidenceAndTheRequirementID(t *testin
 
 // AC-212
 func TestChatPrompt_LimitIsRaisedByTheAddedSection(t *testing.T) {
-	added := addedSectionBytes(t, chatInstructions(t), chatSliceHeading)
-	if got, want := judgmentPromptLimit[chatPromptFile], chatBaseLimit+added+chatCommandLinesAdded; got != want {
-		t.Errorf("chat.md limit %d bytes, want %d (%d + %d + %d)", got, want, chatBaseLimit, added, chatCommandLinesAdded)
+	if got, want := judgmentPromptLimit[chatPromptFile], 6415+chatRequestDocumentDelta; got != want {
+		t.Errorf("chat.md limit %d bytes, want %d", got, want)
+	}
+	if got, want := len(chatInstructions(t)), judgmentPromptLimit[chatPromptFile]; got > want {
+		t.Errorf("chat.md is %d bytes, want <= %d", got, want)
 	}
 }
