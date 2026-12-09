@@ -74,7 +74,7 @@ export function HoldAnswerNotices({ state }: { state: HoldAnswerState }) {
   );
 }
 
-// 保留の選択肢。ボタンで選べるものはボタン、選べないものは見出しと説明に案内を添える。
+// 保留の選択肢。ボタンで選べるものはボタン（名前はボタンのラベルだけ。説明は補足としてボタンの下）、選べないものは見出しと説明に案内を添える。
 // 押すと確かめを 1 回はさみ、確かめた後にだけ回答の口へ送る（保留の ID・選択肢の識別・読んだときの照合の値）。
 // 親は key に保留の ID と照合の値を含める（問いが変わったら確かめの途中を捨てる）。
 export function HoldOptions({
@@ -89,18 +89,13 @@ export function HoldOptions({
   return (
     <div data-testid="hold-options" data-hold={hold.hold_id}>
       <ul className="hold-options">
-        {hold.options.map((o) => (
-          <li key={o.id} className="card" data-option={o.id}>
-            <b>{o.label}</b>
-            {/* 説明が見出しと同じ文のときは、同じ語を 2 回並べない。 */}
-            {o.description !== "" && o.description.trim() !== o.label.trim() ? (
-              <Markdown text={o.description} />
-            ) : null}
-            {o.button !== true ? (
-              <p data-testid="hold-option-conversation">
-                {CONVERSATION_ONLY_NOTE}
-              </p>
-            ) : (
+        {hold.options.map((o) => {
+          // 説明が名前と同じ文のときは、同じ語を 2 回並べない。
+          const showDescription =
+            o.description !== "" && o.description.trim() !== o.label.trim();
+          // ボタンで選べる選択肢は、名前をボタンのラベルにだけ出し（見出しを重ねない）、説明は補足としてボタンの下に出す。
+          return o.button === true ? (
+            <li key={o.id} className="card" data-option={o.id}>
               <button
                 type="button"
                 data-testid="hold-option-button"
@@ -109,9 +104,25 @@ export function HoldOptions({
               >
                 {o.label}
               </button>
-            )}
-          </li>
-        ))}
+              {showDescription ? (
+                <div
+                  className="hold-option-note"
+                  data-testid="hold-option-note"
+                >
+                  <Markdown text={o.description} />
+                </div>
+              ) : null}
+            </li>
+          ) : (
+            <li key={o.id} className="card" data-option={o.id}>
+              <b>{o.label}</b>
+              {showDescription ? <Markdown text={o.description} /> : null}
+              <p data-testid="hold-option-conversation">
+                {CONVERSATION_ONLY_NOTE}
+              </p>
+            </li>
+          );
+        })}
       </ul>
       {chosen !== null ? (
         <div

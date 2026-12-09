@@ -13,6 +13,12 @@ export const SLOT_ACTION = "対話の欄で相談する";
 export const WAITING_LEAD = "行を押すと中身と推奨が出て、そこでだけ押せます。";
 // 開いた行の中の、課題の詳細へのリンク。
 export const DETAIL_LINK = "詳細";
+// 仕様の下書きに残った問いの保留の行で、回答のボタンの代わりに出す案内。問いの数が分かるときは数も添える。
+export const SPEC_DRAFT_LINK = "問いの詳細を見る";
+export const specDraftPointerText = (n: number | null) =>
+  n !== null && n > 0
+    ? `仕様の下書きに、決めないと進まない問いが ${n} 件残っています。課題の詳細で、問いごとの中身と推奨を読んでから答えます。`
+    : "仕様の下書きに、決めないと進まない問いが残っています。課題の詳細で、問いごとの中身と推奨を読んでから答えます。";
 // 問いが複数ある行の見出しに添える、残りの問いの数。
 export const moreQuestionsText = (n: number) => `ほか ${n} 件の問い`;
 

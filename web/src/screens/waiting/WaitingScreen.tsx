@@ -40,6 +40,7 @@ import {
   OTHER_LABELS,
   PARENT_REASON,
   SLOT_ACTION,
+  SPEC_DRAFT_LINK,
   STALLED_LABEL,
   SUPERVISOR_REASON,
   WAITING_LEAD,
@@ -48,6 +49,7 @@ import {
   categoryOf,
   moreQuestionsText,
   rejectableOf,
+  specDraftPointerText,
 } from "./words.ts";
 
 // 区分の札の色の種類（塗りの形。試作 v8）。完了確認は問いと見分けるため専用の青み（confirm）。
@@ -93,6 +95,22 @@ function WaitingItem({
           now,
         )
       : formatWaited(row.waitStartedAt, now);
+  // 仕様の下書きに残った問いの保留（問いの一覧が spec_draft_questions を持つ保留）は、行の中で答えさせず課題の詳細へ移す。
+  // ほかの保留は今までどおり行の中で答える。
+  const rowHolds =
+    row.kind === "answer" && row.challengeId !== undefined
+      ? questions.filter((q) => q.challenge_id === row.challengeId)
+      : [];
+  const draftHolds = rowHolds.filter(
+    (q) => typeof q.spec_draft_questions === "number",
+  );
+  const answerableHolds = rowHolds.filter(
+    (q) => typeof q.spec_draft_questions !== "number",
+  );
+  const draftCount = draftHolds.reduce(
+    (n, q) => n + (q.spec_draft_questions ?? 0),
+    0,
+  );
   const detailHref =
     row.challengeId !== undefined
       ? hrefOf({
@@ -181,13 +199,27 @@ function WaitingItem({
               onResult={(r) => onResult(row.title, r)}
             />
           ) : null}
-          {row.kind === "answer" && row.challengeId !== undefined ? (
+          {draftHolds.length > 0 ? (
+            <div
+              className="waiting-spec-draft"
+              data-testid="spec-draft-pointer"
+            >
+              <p>{specDraftPointerText(draftCount > 0 ? draftCount : null)}</p>
+              {detailHref !== null ? (
+                <p className="waiting-more">
+                  <a href={detailHref} data-testid="spec-draft-link">
+                    {SPEC_DRAFT_LINK}
+                  </a>
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          {answerableHolds.length > 0 && row.challengeId !== undefined ? (
             <AnswerHolds
               agentName={agentName}
               challengeId={row.challengeId}
-              holds={questions.filter(
-                (q) => q.challenge_id === row.challengeId,
-              )}
+              holds={answerableHolds}
+              showQuestions={rowHolds.length > 1}
               onChanged={onQuestionsChanged}
               onAnswered={(a) =>
                 onDone(
@@ -224,7 +256,7 @@ function WaitingItem({
               }
             />
           ) : null}
-          {detailHref !== null ? (
+          {detailHref !== null && draftHolds.length === 0 ? (
             <p className="waiting-more">
               <a href={detailHref}>{DETAIL_LINK}</a>
             </p>

@@ -804,6 +804,108 @@ it("ボタンで選べる選択肢が無い問いには、ボタンの代わり�
   expect(requests.filter((r) => r.method === "POST")).toEqual([]);
 });
 
+it("仕様の下書きの保留（問いが複数）の行には回答のボタンも「対話の欄で答える」も出ず、「問いの詳細を見る」が課題の詳細へ移す。「詳細」のリンクは二重に出ない", async () => {
+  const nh = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    "/api/v1/questions": {
+      questions: [
+        q("H-1", {
+          question: "仕様の下書きに、決めないと進まない問いが 4 件残りました。",
+          options: [
+            {
+              id: "answer",
+              label: "推奨のまま進める",
+              description: "",
+              button: true,
+            },
+            {
+              id: "skip",
+              label: "仕様の文書なしで計画する",
+              description: "",
+              button: true,
+            },
+          ],
+          spec_draft_questions: 4,
+        }),
+      ],
+      unreadable_workspaces: [],
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  expect(within(row).queryByTestId("hold-option-button")).toBeNull();
+  expect(within(row).queryByTestId("hold-options")).toBeNull();
+  expect(
+    within(row).queryByRole("button", { name: "対話の欄で答える" }),
+  ).toBeNull();
+  expect(within(row).getByTestId("spec-draft-pointer")).toHaveTextContent(
+    "問いが 4 件残っています",
+  );
+  const link = within(row).getByRole("link", { name: "問いの詳細を見る" });
+  expect(link).toHaveAttribute("href", "#/a/alpha/challenges/C-1");
+  expect(within(row).queryByRole("link", { name: "詳細" })).toBeNull();
+  expect(requests.filter((r) => r.method === "POST")).toEqual([]);
+});
+
+it("仕様の下書きの保留と通常の選択肢つきの問いが並ぶ行では、下書きの保留だけが誘導に替わり、通常の問いは行の中のボタンで答えられる", async () => {
+  let qs = [
+    q("H-1", { spec_draft_questions: 2, question: "仕様の下書きの問い" }),
+    q("H-2", { spec_draft_questions: null, question: "通常の問い" }),
+  ];
+  const nh = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    "/api/v1/questions": () =>
+      new Response(
+        JSON.stringify({ questions: qs, unreadable_workspaces: [] }),
+      ),
+    "POST /api/v1/workspaces/alpha/challenges/C-1/holds/H-2/answer": () => {
+      qs = qs.filter((x) => x.hold_id !== "H-2");
+      return new Response(
+        JSON.stringify({ cycle: { started: false }, hold: {} }),
+      );
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  expect(within(row).getByTestId("spec-draft-pointer")).toBeInTheDocument();
+  // 通常の問いのボタンだけが出る（下書きの保留の「案A」は出ない）
+  const holds = within(row).getAllByTestId("now-answer-hold");
+  expect(holds).toHaveLength(1);
+  expect(holds[0]).toHaveAttribute("data-hold", "H-2");
+  expect(holds[0]).toHaveTextContent("通常の問い");
+  fireEvent.click(within(row).getByRole("button", { name: "案A" }));
+  fireEvent.click(await within(row).findByTestId("hold-confirm-send"));
+  await waitFor(() =>
+    expect(requests.some((r) => r.url.endsWith("H-2/answer"))).toBe(true),
+  );
+  expect(requests.some((r) => r.url.endsWith("H-1/answer"))).toBe(false);
+});
+
+it("通常の選択肢つきの問いの行では、選択肢の名前がボタンに 1 回だけ出て、その場で答えられる", async () => {
+  const nh = fleet([answer]);
+  window.location.hash = "#/a/alpha/waiting";
+  installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () => new Response(JSON.stringify(nh)),
+    "/api/v1/questions": { questions: [q("H-1")], unreadable_workspaces: [] },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow("回答待ちの課題");
+  expect(within(row).queryByTestId("spec-draft-pointer")).toBeNull();
+  const button = within(row).getByTestId("hold-option-button");
+  expect(button).toHaveTextContent("案A");
+  expect(within(row).getAllByText("案A")).toHaveLength(1);
+});
+
 const REJECT = "POST /api/v1/workspaces/alpha/challenges/C-2/reject";
 const rejected = {
   cycle: { reason: "started", started: true },
