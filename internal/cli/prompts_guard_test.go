@@ -268,6 +268,31 @@ func TestChatPrompt_PassesForbiddenTermsCheck(t *testing.T) {
 	}
 }
 
+// AC-b334a5bf: 要求づくりの手順は語の検査を通る。外すのは、手順が名指しする flywheel のコマンド（create）と、
+// そのフラグ（--request-file）の語だけ。
+func TestChatRequirementsPrompt_PassesForbiddenTermsCheck(t *testing.T) {
+	t.Parallel()
+	terms := slices.DeleteFunc(invoker.ForbiddenTerms(realForbiddenSources()), func(s string) bool {
+		return s == "create"
+	})
+	if len(terms) == 0 {
+		t.Fatal("no forbidden terms")
+	}
+	body, err := invoker.ChatRequirementsInstructions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hits := invoker.FindForbiddenTerms(body, terms); len(hits) != 0 {
+		t.Errorf("chat_requirements.md contains forbidden term(s): %v", hits)
+	}
+	// 検査が空回りしていない: 状態の語や金額の表記を足すと検出される。
+	for _, bad := range []string{string(core.StatusVocabulary[0].Code), "$5"} {
+		if hits := invoker.FindForbiddenTerms(body+"\n"+bad, terms); len(hits) == 0 {
+			t.Errorf("the check did not detect the inserted %q", bad)
+		}
+	}
+}
+
 // chatForbiddenTerms は、対話の欄の指示文の検査が使う禁止語の一覧（全部の禁止語から、欄が名指しするコマンドとフラグの語だけを外したもの）。
 // hold は外さない（TestChatPrompt_HoldIsForbiddenExceptTheFlag がこの一覧で確かめる）。
 func chatForbiddenTerms() []string {
