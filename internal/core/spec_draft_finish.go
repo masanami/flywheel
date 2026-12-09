@@ -96,6 +96,31 @@ type specDraftEnd struct {
 	lastStep, lastOutcome string
 }
 
+// baseSHA256 は、記録を済みにするとき作業ログ spec_draft_done へ写す、置き換える元の版（codex のフローが返した版。無ければ空）。
+func (e *specDraftEnd) baseSHA256() string {
+	if e.flow == specDraftCodexFlowName {
+		return e.facts[specBaseSHA256Fact]
+	}
+	return ""
+}
+
+// specSupervisorStopKind は、保留 hold を作る前にスーパーバイザーを呼ぶときの止まり方を返す（呼ばないときは空）。
+// 理由が spec_question なら spec_question、spec_attempt_limit なら、下書きを仕様の文書として読めて受入基準が 1 件以上あるときだけ spec_attempt_limit。
+func (s *Store) specSupervisorStopKind(hold *specDraftHold, end *specDraftEnd) StopKind {
+	if hold == nil {
+		return ""
+	}
+	switch hold.Reason {
+	case SpecDraftHoldQuestion:
+		return StopKindSpecQuestion
+	case SpecDraftHoldAttemptLimit:
+		if _, err := readSpecCriteria(s.workspace, end.draft.Path); err == nil {
+			return StopKindSpecAttemptLimit
+		}
+	}
+	return ""
+}
+
 // loadSpecDraftEnd は終わっていない記録の実行 rowID の値を読む（終わった記録になっていれば nil）。
 func loadSpecDraftEnd(ctx context.Context, tx *sql.Tx, rowID int64) (*specDraftEnd, error) {
 	run, err := scanContractRun(tx.QueryRowContext(ctx, contractRunSelect+` WHERE id = ? AND ended_at IS NULL`, rowID))
@@ -186,9 +211,10 @@ func (s *Store) finishSpecDraftRun(ctx context.Context, in ContractPollInput, ca
 	if err != nil {
 		return false, false, err
 	}
-	// 回数の上限の後と失敗には呼ばない（理由が spec_question の保留になる所だけ）。
-	if hold != nil && hold.Reason == SpecDraftHoldQuestion && cycleScopeAllows(ctx, end.run.ChallengeID) && specSupervisorMayRun(in) {
-		sv, notCalled, err := s.superviseSpecQuestions(ctx, in, end, hold.Questions)
+	// 失敗には呼ばない。回数の上限の保留は、下書きが受入基準を 1 件以上持つときだけ、保留を作る前に呼ぶ（持たなければ、
+	// 「いまの下書きで計画へ進む」が成り立たない）。受入基準は書き込みの前に読む。
+	if kind := s.specSupervisorStopKind(hold, end); kind != "" && cycleScopeAllows(ctx, end.run.ChallengeID) && specSupervisorMayRun(in) {
+		sv, notCalled, err := s.superviseSpecQuestions(ctx, in, end, hold.Questions, kind)
 		if errors.Is(err, errSpecSupervisionInterrupted) || errors.Is(err, ErrRunInProgress) {
 			return false, false, nil // 何も書かず、次の状態の確認が同じ終わりを扱い直す
 		}
@@ -196,7 +222,7 @@ func (s *Store) finishSpecDraftRun(ctx context.Context, in ContractPollInput, ca
 			return false, false, err
 		}
 		if sv != nil {
-			return s.recordSpecSupervision(context.WithoutCancel(ctx), causeRunID, end.run, sv)
+			return s.recordSpecSupervision(context.WithoutCancel(ctx), causeRunID, end.run, sv, end.baseSHA256())
 		}
 		hold.SupervisorNotCalled = notCalled
 	}
@@ -204,11 +230,7 @@ func (s *Store) finishSpecDraftRun(ctx context.Context, in ContractPollInput, ca
 	ctx = context.WithoutCancel(ctx)
 	cid := end.run.ChallengeID
 	if hold == nil {
-		baseSHA256 := ""
-		if end.flow == specDraftCodexFlowName {
-			baseSHA256 = end.facts[specBaseSHA256Fact]
-		}
-		return false, false, s.completeSpecDraft(ctx, causeRunID, end.run, baseSHA256)
+		return false, false, s.completeSpecDraft(ctx, causeRunID, end.run, end.baseSHA256())
 	}
 	if hold.Reason == SpecDraftHoldFailed {
 		hold.DraftExists = s.specDraftFileExists(end.draft.Path)
@@ -233,6 +255,19 @@ func (s *Store) finishSpecDraftRun(ctx context.Context, in ContractPollInput, ca
 // completeSpecDraft は、確かめを通った下書きづくりの記録を済みにする。書き込みの中で読み直し、課題が分類済でないか記録が
 // 実行中でなければ、何も書かない。
 func (s *Store) completeSpecDraft(ctx context.Context, causeRunID string, run *contractRunRow, baseSHA256 string) error {
+	err := s.completeSpecDraftWith(ctx, causeRunID, run, baseSHA256, specDraftDoneByFlow, nil, nil)
+	if errors.Is(err, errSpecDraftHoldNotEligible) || errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	return err
+}
+
+// completeSpecDraftWith は completeSpecDraft の本体。作業ログ spec_draft_done の細目は detail。記録の問いの一覧は questions にする
+// （フローで済んだときは、問いが無いので nil。スーパーバイザーが進めたときは、残った問いのまま）。extra があれば、同じ書き込みの中で最後に呼ぶ
+// （スーパーバイザーが進めたときの対処の記録）。書き込みの中で読み直した課題か記録が対象でなければ、何も書かず errSpecDraftHoldNotEligible か
+// sql.ErrNoRows を返す。
+func (s *Store) completeSpecDraftWith(ctx context.Context, causeRunID string, run *contractRunRow, baseSHA256, detail string,
+	questions []SpecDraftQuestion, extra func(ctx context.Context, tx *sql.Tx) error) error {
 	runID, ok := parseRunID(causeRunID)
 	if !ok {
 		return ErrValidation
@@ -241,7 +276,7 @@ func (s *Store) completeSpecDraft(ctx context.Context, causeRunID string, run *c
 	if err != nil {
 		return err
 	}
-	err = s.mutateAsRun(ctx, actor, ChannelInvoker, VerificationNone, &runID, func(tx *sql.Tx, rec *activityRecorder) error {
+	return s.mutateAsRun(ctx, actor, ChannelInvoker, VerificationNone, &runID, func(tx *sql.Tx, rec *activityRecorder) error {
 		ch, err := loadChallenge(ctx, tx, run.ChallengeID)
 		if err != nil {
 			return err
@@ -256,7 +291,7 @@ func (s *Store) completeSpecDraft(ctx context.Context, causeRunID string, run *c
 		if err := s.endSpecContractRun(ctx, tx, run); err != nil {
 			return err
 		}
-		if err := updateSpecDraft(ctx, tx, run.ChallengeID, specDraftUpdate{State: SpecDraftStateDone, Attempts: d.Attempts, Answers: d.Answers}, rec.at); err != nil {
+		if err := updateSpecDraft(ctx, tx, run.ChallengeID, specDraftUpdate{State: SpecDraftStateDone, Attempts: d.Attempts, Questions: questions, Answers: d.Answers}, rec.at); err != nil {
 			return err
 		}
 		// 課題の中身が変わるので、版を進める（前の版を読んだ判断の出力を写さない）。
@@ -264,12 +299,14 @@ func (s *Store) completeSpecDraft(ctx context.Context, causeRunID string, run *c
 			formatTimestamp(rec.at), run.ChallengeID, ch.Version)); err != nil {
 			return err
 		}
-		return writeSpecDraftDone(ctx, tx, rec, run.ChallengeID, d, specDraftDoneByFlow, baseSHA256)
-	})
-	if errors.Is(err, errSpecDraftHoldNotEligible) || errors.Is(err, sql.ErrNoRows) {
+		if err := writeSpecDraftDone(ctx, tx, rec, run.ChallengeID, d, detail, baseSHA256); err != nil {
+			return err
+		}
+		if extra != nil {
+			return extra(ctx, tx)
+		}
 		return nil
-	}
-	return err
+	})
 }
 
 // judgeSpecDraftEnd は、実行中の記録の実行の終わりを確かめ、作る保留を返す（nil は、記録を済みにしてよい）。
