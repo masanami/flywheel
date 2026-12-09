@@ -536,10 +536,13 @@ func FromMarkReadResult(r *core.MarkReadResult) MarkReadResponse {
 }
 
 // BudgetResponse は `budget` の成功の形。review_usd は変えていなければ null。
+// limit_usd・limit_reason は `--limit` のときだけ入る上限の額と理由（枠を改める形・理由の記録が無いときは null）。
 type BudgetResponse struct {
 	Approval    Approval `json:"approval"`
 	ChallengeID string   `json:"challenge_id"`
 	ImplUSD     float64  `json:"impl_usd"`
+	LimitReason *string  `json:"limit_reason"`
+	LimitUSD    *float64 `json:"limit_usd"`
 	PlanVersion int      `json:"plan_version"`
 	ReviewUSD   *float64 `json:"review_usd"`
 }

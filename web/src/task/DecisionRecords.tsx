@@ -1,9 +1,10 @@
-import type { ShowCardResponse, Task } from "../api/types.gen.ts";
+import type { Hold, ShowCardResponse, Task } from "../api/types.gen.ts";
 import {
   HOLD_KIND_PARENT_DIRECT,
   JUDGMENT_LABELS,
   TASK_ADDED_ORIGIN_LABELS,
   VERDICT_LABELS,
+  WHO_ANSWER_UNRECORDED,
   WHO_ME_UI_BUTTON,
   WHO_SUPERVISOR,
   label,
@@ -33,10 +34,12 @@ const time = (s: string): number => {
   return Number.isNaN(t) ? 0 : t;
 };
 
-// 保留に答えた人（経路 ui だけは、画面のボタンと出す）。
-export const answeredBy = (h: ShowCardResponse["holds"][number]): string =>
+// 保留に答えた人（経路 ui だけは、画面のボタンと出す）。答えた経路の記録が無ければ null（代わりの文言は呼び出し側が決める）。
+export const answeredBy = (
+  h: Pick<Hold, "answered_channel" | "answered_verification">,
+): string | null =>
   h.answered_channel === null
-    ? "答えた人は記録なし"
+    ? null
     : h.answered_channel === "ui"
       ? WHO_ME_UI_BUTTON
       : whoOf(h.answered_channel, h.answered_verification);
@@ -76,7 +79,7 @@ export function decisionRows(
     rows.push({
       key: `hold-${h.hold_id}`,
       at: h.answered_at ?? h.raised_at,
-      who: answeredBy(h),
+      who: answeredBy(h) ?? WHO_ANSWER_UNRECORDED,
       what: `問いに答えた: ${opt !== undefined ? opt.label : h.answer}`,
       reason: null,
       hand: null,

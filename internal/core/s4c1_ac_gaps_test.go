@@ -82,7 +82,8 @@ func TestAC71_AC73_AddExactlyAtTheLimitMakesTheTaskRowAndDoesNotHold(t *testing.
 	}
 }
 
-// budgetLimitActivity は課題の作業ログのうち、上限を書いたもの（action=budget_limit）の最後の 1 件。
+// lastBudgetLimitActivity は課題の作業ログのうち、上限を書いたもの（action=budget_limit）の最後の 1 件。
+// 計画の承認が 1 件（承認で上限を書いたもの）と、足す依頼への回答が 1 件ある前提で、後の方を返す。
 func (f *paFixture) lastBudgetLimitActivity(t *testing.T) Activity {
 	t.Helper()
 	acts, err := f.s.ListActivities(context.Background(), &f.id)
@@ -95,10 +96,10 @@ func (f *paFixture) lastBudgetLimitActivity(t *testing.T) Activity {
 			out = append(out, a)
 		}
 	}
-	if len(out) != 1 {
-		t.Fatalf("budget_limit activities = %d, want 1", len(out))
+	if len(out) != 2 {
+		t.Fatalf("budget_limit activities = %d, want 2 (the plan approval's and the raise)", len(out))
 	}
-	return out[0]
+	return out[1]
 }
 
 // AC-102・AC-104: 足す依頼の保留に add で答えて上限が上がると、作業ログに上限の前の額と本人確認の方式が残る。

@@ -728,19 +728,6 @@ func TestFromHoldForScreenAddsCheckAndButtonsButFromHoldDoesNot(t *testing.T) {
 	}
 }
 
-func TestNewCycleScreenKeepsTheStatusAndNeverNullsCosts(t *testing.T) {
-	reason := "settled"
-	got := marshal(t, view.NewCycleScreen(view.CycleStatus{State: "idle", LastEndReason: &reason}, nil))
-	for _, want := range []string{`"state":"idle"`, `"last_end_reason":"settled"`, `"costs":[]`} {
-		if !strings.Contains(got, want) {
-			t.Errorf("NewCycleScreen = %s, want %s", got, want)
-		}
-	}
-	if strings.Contains(got, "supervisor_actions") {
-		t.Errorf("NewCycleScreen = %s, want no supervisor_actions", got)
-	}
-}
-
 // #1576: 完了確認の本文は、欄を取り違えずに承認の要約の JSON へ写る。
 func TestFromApprovalPreview_CompletionBrief(t *testing.T) {
 	remaining := "REMAINING"

@@ -125,8 +125,8 @@ func (a TaskAddition) TaskTitles() []string {
 	return out
 }
 
-// TaskAdditionInput は createTaskAdditionTx の入力。状態は仕様待ち（pending）で作る。
-type TaskAdditionInput struct {
+// taskAdditionInput は createTaskAdditionTx の入力。状態は仕様待ち（pending）で作る。
+type taskAdditionInput struct {
 	Origin TaskAdditionOrigin
 	// OriginTaskID は出どころのタスク（"T-<n>"。同じ課題のタスク）。
 	OriginTaskID string
@@ -134,8 +134,8 @@ type TaskAdditionInput struct {
 	Spec *string
 }
 
-// TaskAdditionUpdate は setTaskAdditionStateTx が、状態と同じ書き込みで更新する値。nil の欄は変えない。
-type TaskAdditionUpdate struct {
+// taskAdditionUpdate は setTaskAdditionStateTx が、状態と同じ書き込みで更新する値。nil の欄は変えない。
+type taskAdditionUpdate struct {
 	Spec          *string
 	TotalAfterUSD *float64
 	LimitUSD      *float64
@@ -265,7 +265,7 @@ func listTaskAdditions(ctx context.Context, tx *sql.Tx, cid int64) ([]TaskAdditi
 }
 
 // createTaskAdditionTx は足す依頼を 1 件作る書き込み本体（呼び出し側の書き込みトランザクションの中で使う）。
-func createTaskAdditionTx(ctx context.Context, tx *sql.Tx, rec *activityRecorder, cid int64, in TaskAdditionInput) (*TaskAddition, error) {
+func createTaskAdditionTx(ctx context.Context, tx *sql.Tx, rec *activityRecorder, cid int64, in taskAdditionInput) (*TaskAddition, error) {
 	challengeID := formatChallengeID(cid)
 	if _, err := loadChallenge(ctx, tx, cid); err != nil {
 		return nil, err
@@ -312,7 +312,7 @@ func createTaskAdditionTx(ctx context.Context, tx *sql.Tx, rec *activityRecorder
 }
 
 // setTaskAdditionStateTx は足す依頼の状態を動かす書き込み本体（呼び出し側の書き込みトランザクションの中で使う）。
-func setTaskAdditionStateTx(ctx context.Context, tx *sql.Tx, rec *activityRecorder, aid int64, to TaskAdditionState, upd TaskAdditionUpdate) (*TaskAddition, error) {
+func setTaskAdditionStateTx(ctx context.Context, tx *sql.Tx, rec *activityRecorder, aid int64, to TaskAdditionState, upd taskAdditionUpdate) (*TaskAddition, error) {
 	cur, err := loadTaskAddition(ctx, tx, aid)
 	if err != nil {
 		return nil, err

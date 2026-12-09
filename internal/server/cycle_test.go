@@ -126,7 +126,8 @@ func countingServer(t *testing.T, ws string) (port int, calls *int32) {
 
 func waitFile(t *testing.T, p string) string {
 	t.Helper()
-	for i := 0; i < 200; i++ {
+	// 書かれれば待たずに返る。上限は、負荷（-race・並列）で子の起動が遅れても取りこぼさない長さにする。
+	for i := 0; i < 2400; i++ {
 		if b, err := os.ReadFile(p); err == nil {
 			return string(b)
 		}

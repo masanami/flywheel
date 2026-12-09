@@ -45,7 +45,7 @@ func TestCycleGet_Sides(t *testing.T) {
 		t.Fatalf("GET = %d %s", code, body)
 	}
 	var keys map[string]json.RawMessage
-	var got view.CycleScreen
+	var got view.CycleStatus
 	if err := json.Unmarshal([]byte(body), &keys); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestCycleGet_SideLastSpent(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET = %d %s", code, body)
 	}
-	var got view.CycleScreen
+	var got view.CycleStatus
 	if err := json.Unmarshal([]byte(body), &got); err != nil {
 		t.Fatal(err)
 	}

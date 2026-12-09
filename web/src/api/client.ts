@@ -10,9 +10,9 @@ import type {
   ChatSessionsResponse,
   ChatTranscriptResponse,
   CycleScope,
-  CycleScreen,
   CycleStart,
   CycleStarted,
+  CycleStatus,
   CycleStopRequest,
   CycleStopResponse,
   GoalAddRequest,
@@ -121,8 +121,8 @@ export interface ReadApi {
   // 課題のツリー（表示の区分・タスクの進み・費用は core の値）。
   tree(name: string): Promise<TreeResponse>;
   challenges(name: string): Promise<ListCardResponse>;
-  // サイクルの様子。対象のサイクルの費用の内訳（costs）を含む。
-  cycle(name: string): Promise<CycleScreen>;
+  // サイクルの様子（`flywheel cycle status --json` と同じ形）。
+  cycle(name: string): Promise<CycleStatus>;
   challenge(name: string, id: string): Promise<ShowCardResponse>;
   // 課題の仕様の文書の本文。読む場所は core が決める（送るのは課題の ID だけ）。
   challengeSpec(name: string, id: string): Promise<ChallengeSpecResponse>;
@@ -261,7 +261,7 @@ const readApi: ReadApi = {
     ),
   tree: (name) => get<TreeResponse>(`${ws(name)}/tree`),
   challenges: (name) => get<ListCardResponse>(`${ws(name)}/challenges`),
-  cycle: (name) => get<CycleScreen>(`${ws(name)}/cycle`),
+  cycle: (name) => get<CycleStatus>(`${ws(name)}/cycle`),
   challenge: (name, id) =>
     get<ShowCardResponse>(`${ws(name)}/challenges/${encodeURIComponent(id)}`),
   challengeSpec: (name, id) =>

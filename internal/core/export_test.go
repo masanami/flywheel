@@ -782,7 +782,7 @@ func TestImport_HoldOptionsColumnsSurviveTheRoundTrip(t *testing.T) {
 // CreateTaskAddition は試験用に、課題 challengeID に、仕様待ち（pending）の足す依頼を 1 件作り、作業ログに残す。
 // 課題が無ければ ErrNotFound。出どころが閉集合の外・出どころのタスクが同じ課題のタスクでない・同じ出どころの expand が既にあるときは
 // ErrValidation。
-func (s *Store) CreateTaskAddition(ctx context.Context, ch Channel, challengeID string, in TaskAdditionInput) (*TaskAddition, error) {
+func (s *Store) CreateTaskAddition(ctx context.Context, ch Channel, challengeID string, in taskAdditionInput) (*TaskAddition, error) {
 	cid, ok := parseChallengeID(challengeID)
 	if !ok {
 		return nil, ErrNotFound
@@ -805,7 +805,7 @@ func (s *Store) CreateTaskAddition(ctx context.Context, ch Channel, challengeID 
 // SetTaskAdditionState は足す依頼 id の状態を to にし、upd の値を同じ書き込みで更新して、作業ログに残す。
 // 閉じる状態（applied・none・declined・superseded）へ動かしたときに decided_at を記録する。
 // 足す依頼が無ければ ErrNotFound、to が閉集合の外なら ErrValidation、閉じた足す依頼の状態を変えようとすれば ErrInvalidTransition。
-func (s *Store) SetTaskAdditionState(ctx context.Context, ch Channel, id string, to TaskAdditionState, upd TaskAdditionUpdate) (*TaskAddition, error) {
+func (s *Store) SetTaskAdditionState(ctx context.Context, ch Channel, id string, to TaskAdditionState, upd taskAdditionUpdate) (*TaskAddition, error) {
 	aid, ok := parseTaskAdditionID(id)
 	if !ok {
 		return nil, ErrNotFound
