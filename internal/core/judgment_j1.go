@@ -365,12 +365,16 @@ func (s *Store) buildJ1Sections(ctx context.Context, ch Challenge, decl *AgentDe
 	var holds []Hold
 	var sb *sourceBinding
 	var goals []Goal
+	var requestDoc *RequestDocument
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		gs, err := loadActiveGoals(ctx, tx)
 		if err != nil {
 			return err
 		}
 		goals = gs
+		if requestDoc, err = loadRequestDocument(ctx, tx, cid); err != nil {
+			return err
+		}
 		hs, err := loadHolds(ctx, tx, cid)
 		if err != nil {
 			return err
@@ -394,6 +398,8 @@ func (s *Store) buildJ1Sections(ctx context.Context, ch Challenge, decl *AgentDe
 		{Label: "課題", Content: judgmentChallengeSection(ch)},
 		{Label: "ポジション定義", Content: string(posContent)},
 	}
+	// 要求の文書がある課題は、区画「課題」の次に区画「要求の文書」を足す。無い課題は区画を作らない。
+	sections = withRequestDocumentSection(sections, requestDoc, requestDocumentBodyAtJ1)
 	// design-reviewer 指摘（round1 CONFIRMED）: §J1「J1 の入力は…取り込み元の
 	// 対応の記録（あれば）…である」を満たすため、対応（source_binding）が
 	// あれば区画を足す。無い課題（`create` で作った課題）は区画を作らない。
