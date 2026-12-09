@@ -897,14 +897,17 @@ func (s *Store) ReapInterruptedRuns(ctx context.Context) error {
 			if row == nil || row.EndedAt != nil {
 				continue // 冪等: 別の呼び出しが既に閉じていた
 			}
-			cost := c.maxBudgetUSD
+			cost, source, err := interruptedRunCost(ctx, tx, c.id, c.maxBudgetUSD)
+			if err != nil {
+				return err
+			}
 			endedAt := s.currentTime()
 			if _, err := updateRunEnd(ctx, tx, c.id, updateRunEndInput{
 				EndedAt:     endedAt,
 				Result:      RunResultInterrupted,
 				RateLimited: false,
 				CostUSD:     &cost,
-				CostSource:  CostSourceUnknown,
+				CostSource:  source,
 			}); err != nil {
 				return err
 			}
