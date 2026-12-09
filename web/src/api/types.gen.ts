@@ -228,6 +228,7 @@ export interface ShowResponse {
   pairs: StagePair[];
   plans: PlanDetail[];
   release_head_changes?: ReleaseHeadChange[];
+  request_document: RequestDocument | null;
   requirement: Requirement | null;
   runs: ShowRun[];
   slice_split: SliceSplit | null;
@@ -515,12 +516,23 @@ export interface ConflictFixFile {
   patch_unavailable: boolean;
 }
 
+export interface RequestDocument {
+  body: string;
+  created_at: string | null;
+  external_key: string | null;
+  kind: string;
+  requirement_id: string | null;
+  sha256: string;
+  url: string | null;
+}
+
 export interface Requirement {
   challenges: RequirementChallenge[];
   chat_session: string | null;
   created_at: string;
   evidence_path: string;
   external_key: string | null;
+  has_request_document: boolean;
   id: string;
   issue_lifecycle?: IssueLifecycle | null;
   origin: string;
@@ -872,6 +884,7 @@ export interface ShowCardResponse {
   operations: Operation[];
   pairs: StagePair[];
   plans: PlanDetail[];
+  request_document: RequestDocument | null;
   requirement: Requirement | null;
   runs: ShowRun[];
   slice_split: SliceSplit | null;
@@ -1425,6 +1438,7 @@ export interface SuperviseHands {
   answer: number;
   defer: number;
   escalate: number;
+  proceed: number;
   replan: number;
   retry: number;
   reverify: number;
@@ -1877,6 +1891,7 @@ export const STOP_KIND_CODES = [
   "upstream_unreadable",
   "child_question",
   "spec_question",
+  "spec_attempt_limit",
 ] as const;
 
 export const SUPERVISOR_HAND_CODES = [
@@ -1888,6 +1903,7 @@ export const SUPERVISOR_HAND_CODES = [
   "defer",
   "escalate",
   "answer",
+  "proceed",
 ] as const;
 
 export const SUPERVISOR_RESULT_CODES = [

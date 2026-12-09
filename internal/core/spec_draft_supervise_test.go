@@ -28,8 +28,11 @@ type spqSV struct {
 	mu          sync.Mutex
 	unavailable error
 	out         JudgmentLaunchOutput
-	during      func()
-	calls       []JudgmentLaunchInput
+	// outs は、呼ばれた順に返す出力（先頭から使い、尽きたら out を返す）。onCall は、n 回目（1 から）の呼び出しの最中に行う操作。
+	outs   []JudgmentLaunchOutput
+	onCall func(n int)
+	during func()
+	calls  []JudgmentLaunchInput
 }
 
 func (v *spqSV) Available(context.Context) error { return v.unavailable }
@@ -40,10 +43,16 @@ func (v *spqSV) InvokeJudgment(_ context.Context, in JudgmentLaunchInput) (Judgm
 	}
 	v.mu.Lock()
 	v.calls = append(v.calls, in)
-	out, during := v.out, v.during
+	out, during, n, onCall := v.out, v.during, len(v.calls), v.onCall
+	if len(v.outs) > 0 {
+		out, v.outs = v.outs[0], v.outs[1:]
+	}
 	v.mu.Unlock()
 	if during != nil {
 		during()
+	}
+	if onCall != nil {
+		onCall(n)
 	}
 	return out, nil
 }
@@ -211,6 +220,17 @@ func (f *spqFixture) requireSuperviseLog(t *testing.T, answered, escalated float
 	}
 }
 
+// requireRetrySuperviseLogs は作業ログ supervise が 2 件（呼び直しの前の記録と、呼び直しの記録）で、after の件数が、1 件目は 0 と 0、
+// 2 件目は answered・escalated になることを確かめる。
+func (f *spqFixture) requireRetrySuperviseLogs(t *testing.T, answered, escalated float64) {
+	t.Helper()
+	logs := saLogs(t, f.s, f.id, ActivityActionSupervise)
+	if len(logs) != 2 || logs[0]["answered"] != 0.0 || logs[0]["escalated"] != 0.0 ||
+		logs[1]["answered"] != answered || logs[1]["escalated"] != escalated {
+		t.Fatalf("supervise logs = %+v, want 0/0 then %v/%v", logs, answered, escalated)
+	}
+}
+
 func (f *spqFixture) requireNoSuperviseTrace(t *testing.T) {
 	t.Helper()
 	if a, l := f.actions(t), saLogs(t, f.s, f.id, ActivityActionSupervise); len(a) != 0 || len(l) != 0 {
@@ -277,9 +297,10 @@ func TestSpecSupervise_NotCalled(t *testing.T) {
 		noCall(t, f)
 		f.requireQuestionHold(t, 2)
 	})
-	t.Run("AC-21 attempts が 3", func(t *testing.T) {
+	t.Run("AC-21 attempts が 3 で、下書きに受入基準が無い（止まり方 spec_attempt_limit で呼ばない）", func(t *testing.T) {
 		t.Parallel()
 		f := newSPQFixture(t, SpecDraft{Attempts: 2})
+		writeWorkspaceFile(t, f.s.workspace, f.draft, "# 下書き\n\n受入基準の無い本文\n")
 		noCall(t, f)
 		if sd := f.record(t); sd.Attempts != 3 || sd.HoldReason == nil || *sd.HoldReason != SpecDraftHoldAttemptLimit {
 			t.Fatalf("record = %+v", sd)
@@ -666,7 +687,7 @@ func TestSpecSupervise_AllAnswered(t *testing.T) { // AC-104〜AC-116・AC-128�
 	}
 }
 
-func TestSpecSupervise_ThirdRunIsNotAsked(t *testing.T) { // AC-117
+func TestSpecSupervise_ThirdRunIsAskedAsTheAttemptLimit(t *testing.T) { // 回数の上限でも呼ぶ（S2b-3）。手 answer は選べない
 	t.Parallel()
 	f := newSPQFixture(t, SpecDraft{Attempts: 1})
 	f.poll(t)
@@ -676,7 +697,7 @@ func TestSpecSupervise_ThirdRunIsNotAsked(t *testing.T) { // AC-117
 	f.requireRecord(t, f.id, SpecDraftStateRunning, 3)
 	f.client.last = sfOut(ContractStateSucceeded, spqQuestions(), func(st *ContractStatus) { st.RunID = "ext-2" })
 	f.poll(t)
-	f.requireCalls(t, 1)
+	f.requireCalls(t, 3) // 2 回目の終わり 1 回と、3 回目の終わり 2 回（手 answer は、止まり方 spec_attempt_limit で選べない不備）
 	if sd := f.record(t); sd.HoldReason == nil || *sd.HoldReason != SpecDraftHoldAttemptLimit {
 		t.Fatalf("record = %+v", sd)
 	}
@@ -792,13 +813,15 @@ func TestSpecSupervise_BadOutputsDiscardEveryAnswer(t *testing.T) {
 			if sd := f.record(t); len(sd.Answers) != 0 {
 				t.Errorf("answers = %+v", sd.Answers)
 			}
-			if n := f.count(t, `SELECT COUNT(*) FROM run WHERE judgment = 'SV' AND result = 'invalid_output'`); n != 1 { // AC-99
+			// 不備の出力は 1 回だけ呼び直す。同じ出力が返るので、呼び出し 2 回とも不備になる（呼び直しは 1 回まで）。
+			f.requireCalls(t, 2)
+			if n := f.count(t, `SELECT COUNT(*) FROM run WHERE judgment = 'SV' AND result = 'invalid_output'`); n != 2 { // AC-99
 				t.Errorf("invalid_output SV runs = %d", n)
 			}
-			if a := f.actions(t); len(a) != 1 || a[0].Result != ActionFailed || a[0].Questions != nil { // AC-100・AC-101
+			if a := f.actions(t); len(a) != 2 || a[0].Result != ActionFailed || a[1].Result != ActionFailed || a[0].Questions != nil || a[1].Questions != nil { // AC-100・AC-101
 				t.Errorf("actions = %+v", a)
 			}
-			f.requireSuperviseLog(t, 0, 2) // AC-102
+			f.requireRetrySuperviseLogs(t, 0, 2) // AC-102
 		})
 	}
 }
@@ -832,11 +855,12 @@ func TestSpecSupervise_CountableBasis(t *testing.T) {
 			f.start(t)
 			f.sv.out = spqAnswers(spqAnswer("a", c.paths...), nil)
 			f.poll(t)
-			f.requireCalls(t, 1)
 			if !c.ok {
+				f.requireCalls(t, 2) // 検査に落ちた出力は、1 回だけ呼び直す（同じ出力が返るので、2 回とも落ちる）
 				f.requireQuestionHold(t, 2)
 				return
 			}
+			f.requireCalls(t, 1)
 			f.requireQuestionHold(t, 1)
 			if sd := f.record(t); len(sd.Answers) != 1 || sd.Answers[0].Answer != "a" || len(sd.Answers[0].Basis) != len(c.paths) {
 				t.Errorf("answers = %+v", sd.Answers)

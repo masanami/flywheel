@@ -132,7 +132,7 @@ func svOutputSchema() []byte {
 func SVOutputSchema() []byte { return svOutputSchema() }
 
 // ParseSVOutput はスーパーバイザーの出力の JSON を読んで検査する。allowed は入力に渡した選べる手の一覧で、hand がその外なら誤り。
-// 検査: 未知のキー・手の閉集合の外・空の findings・手ごとの必須（reverify・send_back・replan・defer は note、escalate は recommendation、
+// 検査: 未知のキー・手の閉集合の外・空の findings・手ごとの必須（reverify・send_back・replan・defer・proceed は note〔proceed は conditions が空〕、escalate は recommendation、
 // split_followup は conditions が 1 件以上で重ならない正の整数）・options は escalate のときだけ（選択肢の形は保留の選択肢と同じ決まり）・
 // answers は answer のときだけで、null でない要素が 1 件以上あり、その答えが空でないこと（null の要素は形の誤りにしない）。
 // 誤りは ErrSVOutputInvalid（%w）。
@@ -165,6 +165,14 @@ func ParseSVOutput(data []byte, allowed []SupervisorHand) (*SVOutput, error) {
 	case HandReverify, HandSendBack, HandReplan, HandDefer:
 		if strings.TrimSpace(out.Note) == "" {
 			return nil, fmt.Errorf("%w: note is required for %s", ErrSVOutputInvalid, out.Hand)
+		}
+	case HandProceed:
+		// 進める訳（残った問いごとに、振る舞いも範囲も変えない訳）が必須。根拠の場所（basis）は求めず、数えも検査もしない。
+		if strings.TrimSpace(out.Note) == "" {
+			return nil, fmt.Errorf("%w: note is required for %s", ErrSVOutputInvalid, out.Hand)
+		}
+		if len(out.Conditions) > 0 {
+			return nil, fmt.Errorf("%w: conditions are not for %s", ErrSVOutputInvalid, out.Hand)
 		}
 	case HandEscalate:
 		if strings.TrimSpace(out.Recommendation) == "" {

@@ -10,8 +10,11 @@ import (
 
 // runRequirementCreate は `flywheel requirement create` の実装。
 func runRequirementCreate(a Args) (any, error) {
-	r, err := a.Store.CreateRequirement(context.Background(), core.ChannelCLI,
-		core.CreateRequirementInput{Title: a.Values["title"], Chat: a.Chat.coreMark()})
+	in := core.CreateRequirementInput{Title: a.Values["title"], Chat: a.Chat.coreMark()}
+	if v, ok := a.Values["request-file"]; ok {
+		in.RequestFile = &v
+	}
+	r, err := a.Store.CreateRequirement(context.Background(), core.ChannelCLI, in)
 	if err != nil {
 		return nil, mapCoreErr(err)
 	}

@@ -1,0 +1,216 @@
+package core
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// このファイルは、要求の文書（docs/features/request-document.md）の記録・作る口の検査・解決の順を持つ。
+// 要求の文書は課題か要求の記録が指す、オーナーの文章の文書。作った後に書き換えず、消さない。
+
+// RequestDocumentMaxRunes は要求の文書の本文の長さの上限（Unicode のコードポイントの数）。
+// GitHub の Issue の本文の上限（65,536 文字）から、達成条件・元の Issue へのリンク・照合の印の分を残した値。
+const RequestDocumentMaxRunes = 60000
+
+// requestDocumentSchemaVersion は表 request_document を足したストアのスキーマ版（0066）。
+const requestDocumentSchemaVersion = 66
+
+// RequestDocumentKind は課題の要求の文書の種類（どこから読んだ文書か）。
+type RequestDocumentKind string
+
+// RequestDocumentKind の 3 値。
+const (
+	// RequestDocumentKindChallenge は課題自身の要求の文書。
+	RequestDocumentKindChallenge RequestDocumentKind = "challenge"
+	// RequestDocumentKindRequirement は課題が指す要求の記録の要求の文書。
+	RequestDocumentKindRequirement RequestDocumentKind = "requirement"
+	// RequestDocumentKindIssue は取り込んだ Issue の本文（写しを持たず、課題の説明を読む）。
+	RequestDocumentKindIssue RequestDocumentKind = "issue"
+)
+
+// RequestDocument は課題が読む要求の文書。
+type RequestDocument struct {
+	// Body は本文（Markdown）。
+	Body string
+	// CreatedAt は作った日時。種類 issue では nil（写しを持たないため）。
+	CreatedAt *time.Time
+	// ExternalKey・URL は Issue の外部キーと URL（種類 issue のときだけ）。
+	ExternalKey *string
+	URL         *string
+	Kind        RequestDocumentKind
+	// RequirementID は要求の記録の ID（種類 requirement と、要求の記録を経た種類 issue のときだけ）。
+	RequirementID *string
+	// SHA256 は本文の UTF-8 のバイト列の SHA-256 の 16 進（64 桁）。
+	SHA256 string
+}
+
+// requestDocumentFingerprint は本文の UTF-8 のバイト列の SHA-256 の 16 進（64 桁）。
+func requestDocumentFingerprint(body string) string {
+	sum := sha256.Sum256([]byte(body))
+	return hex.EncodeToString(sum[:])
+}
+
+// requestDocumentBody は --request-file で渡された要求の文書の、検査を済ませた本文と指紋。
+type requestDocumentBody struct {
+	body        string
+	fingerprint string
+}
+
+// requestFileMaxBytes は読む量の上限。コードポイント 1 つは UTF-8 で最大 4 バイトなので、これを超えれば文字数の上限も超える。
+const requestFileMaxBytes = RequestDocumentMaxRunes * utf8.UTFMax
+
+// readRequestFile は --request-file のファイルを 1 回読み、検査して本文を返す。パスはワークスペースからの相対か絶対。
+// 検査に外れれば ErrValidation（読めない・通常のファイルでない・空か空白だけ・UTF-8 として不正・NUL を含む・
+// RequestDocumentMaxRunes 文字を超える）。ファイルは持ち続けず、消さず、書き換えない。
+func readRequestFile(workspace, path string) (*requestDocumentBody, error) {
+	invalid := func(format string, args ...any) error {
+		return fmt.Errorf("%w: request file: %s", ErrValidation, fmt.Sprintf(format, args...))
+	}
+	if strings.TrimSpace(path) == "" {
+		return nil, invalid("path is empty")
+	}
+	abs := path
+	if !filepath.IsAbs(abs) {
+		abs = filepath.Join(workspace, abs)
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		return nil, invalid("cannot read %s: %v", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, invalid("%s is not a regular file", path)
+	}
+	f, err := os.Open(abs)
+	if err != nil {
+		return nil, invalid("cannot read %s: %v", path, err)
+	}
+	defer func() { _ = f.Close() }()
+	data, err := io.ReadAll(io.LimitReader(f, requestFileMaxBytes+1))
+	if err != nil {
+		return nil, invalid("cannot read %s: %v", path, err)
+	}
+	if len(data) > requestFileMaxBytes {
+		return nil, invalid("%s is longer than %d characters", path, RequestDocumentMaxRunes)
+	}
+	if !utf8.Valid(data) {
+		return nil, invalid("%s is not valid UTF-8", path)
+	}
+	body := string(data)
+	if strings.ContainsRune(body, 0) {
+		return nil, invalid("%s contains NUL", path)
+	}
+	if strings.TrimSpace(body) == "" {
+		return nil, invalid("%s is empty or whitespace only", path)
+	}
+	if utf8.RuneCountInString(body) > RequestDocumentMaxRunes {
+		return nil, invalid("%s is longer than %d characters", path, RequestDocumentMaxRunes)
+	}
+	return &requestDocumentBody{body: body, fingerprint: requestDocumentFingerprint(body)}, nil
+}
+
+// insertRequestDocument は要求の文書を 1 件書く。指す先は課題か要求の記録のどちらか 1 つ（もう一方は 0）。
+func insertRequestDocument(ctx context.Context, tx *sql.Tx, at time.Time, challengeID, requirementID int64, doc *requestDocumentBody) error {
+	var cid, rid any
+	if challengeID != 0 {
+		cid = challengeID
+	}
+	if requirementID != 0 {
+		rid = requirementID
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO request_document (challenge_id, requirement_id, body, fingerprint, created_at) VALUES (?, ?, ?, ?, ?)`,
+		cid, rid, doc.body, doc.fingerprint, formatTimestamp(at))
+	return err
+}
+
+// requirementHasRequestDocument は要求の記録 rid が要求の文書を持つか。
+func requirementHasRequestDocument(ctx context.Context, tx *sql.Tx, rid int64) (bool, error) {
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM request_document WHERE requirement_id = ?`, rid).Scan(&n); err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+// loadRequestDocument は課題 cid が読む要求の文書を、次の順に最初に当たったものとして読む。どれにも当たらなければ nil。
+//  1. 課題自身の要求の文書（challenge）。
+//  2. 課題が指す要求の記録の要求の文書（requirement）。
+//  3. 課題が指す要求の記録が元の Issue を出どころにするとき、その記録の元の課題の説明（issue）。
+//  4. 課題が取り込み元の対応を持ち、その Issue が flywheel が作った課題の Issue でなければ、課題の説明（issue）。
+//
+// 3・4 は写しを持たず、取り込みが上流に合わせて変える課題の説明をそのまま読む。
+func loadRequestDocument(ctx context.Context, tx *sql.Tx, cid int64) (*RequestDocument, error) {
+	var body, fingerprint, createdAt string
+	err := tx.QueryRowContext(ctx, `SELECT body, fingerprint, created_at FROM request_document WHERE challenge_id = ?`, cid).Scan(&body, &fingerprint, &createdAt)
+	switch {
+	case err == nil:
+		return newStoredRequestDocument(RequestDocumentKindChallenge, body, fingerprint, createdAt, nil)
+	case !errors.Is(err, sql.ErrNoRows):
+		return nil, err
+	}
+
+	var requirementID sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `SELECT requirement_id FROM challenge WHERE id = ?`, cid).Scan(&requirementID); err != nil {
+		return nil, err
+	}
+	if requirementID.Valid {
+		rid := formatRequirementID(requirementID.Int64)
+		err := tx.QueryRowContext(ctx, `SELECT body, fingerprint, created_at FROM request_document WHERE requirement_id = ?`, requirementID.Int64).Scan(&body, &fingerprint, &createdAt)
+		switch {
+		case err == nil:
+			return newStoredRequestDocument(RequestDocumentKindRequirement, body, fingerprint, createdAt, &rid)
+		case !errors.Is(err, sql.ErrNoRows):
+			return nil, err
+		}
+		var (
+			origin            string
+			externalKey, url  sql.NullString
+			originChallenge   sql.NullInt64
+			originDescription sql.NullString
+		)
+		err = tx.QueryRowContext(ctx, `SELECT r.origin, r.external_key, r.url, r.origin_challenge_id, c.description
+			FROM requirement r LEFT JOIN challenge c ON c.id = r.origin_challenge_id WHERE r.id = ?`, requirementID.Int64).
+			Scan(&origin, &externalKey, &url, &originChallenge, &originDescription)
+		if err != nil {
+			return nil, err
+		}
+		if RequirementOrigin(origin) == RequirementOriginIssue && originChallenge.Valid && originDescription.Valid {
+			return &RequestDocument{
+				Body: originDescription.String, Kind: RequestDocumentKindIssue, SHA256: requestDocumentFingerprint(originDescription.String),
+				ExternalKey: nullStr(externalKey), URL: nullStr(url), RequirementID: &rid,
+			}, nil
+		}
+	}
+
+	var description, externalKey, url string
+	err = tx.QueryRowContext(ctx, `SELECT c.description, sb.external_key, sb.url FROM source_binding sb JOIN challenge c ON c.id = sb.challenge_id
+		WHERE sb.challenge_id = ? AND NOT EXISTS (SELECT 1 FROM challenge_issue ci WHERE ci.external_key = sb.external_key AND ci.create_state = 'done')`, cid).
+		Scan(&description, &externalKey, &url)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &RequestDocument{
+		Body: description, Kind: RequestDocumentKindIssue, SHA256: requestDocumentFingerprint(description),
+		ExternalKey: &externalKey, URL: &url,
+	}, nil
+}
+
+func newStoredRequestDocument(kind RequestDocumentKind, body, fingerprint, createdAt string, requirementID *string) (*RequestDocument, error) {
+	t, err := parseTimestamp(createdAt)
+	if err != nil {
+		return nil, err
+	}
+	return &RequestDocument{Body: body, CreatedAt: &t, Kind: kind, RequirementID: requirementID, SHA256: fingerprint}, nil
+}
