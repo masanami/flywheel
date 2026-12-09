@@ -44,6 +44,8 @@ type rawContractStatus struct {
 	QualityGate json.RawMessage `json:"quality_gate"`
 	// linux_ci は任意（フローの Linux の CI の記録。#1536）。形が合わなければ無いものとして扱い、出力の全体は malformed にしない。
 	LinuxCI json.RawMessage `json:"linux_ci"`
+	// promotion_gate は任意（フローの昇格前の検査の記録）。形が合わなければ無いものとして扱い、出力の全体は malformed にしない。
+	PromotionGate json.RawMessage `json:"promotion_gate"`
 	// graph は任意（フローの定義のステップと遷移。#1694）。形が合わなければ無いものとして扱い、出力の全体は malformed にしない。
 	Graph json.RawMessage `json:"graph"`
 }
@@ -104,6 +106,7 @@ func decodeContractStatus(stdout []byte) (*core.ContractStatus, bool) {
 	st.Definition = decodeDefinition(raw.Definition)
 	st.QualityGate = decodeQualityGate(raw.QualityGate)
 	st.LinuxCI = decodeLinuxCI(raw.LinuxCI)
+	st.PromotionGate = decodePromotionGate(raw.PromotionGate)
 	st.Graph = decodeGraph(raw.Graph)
 	if !isJSONNull(raw.CostUSD) {
 		v, ok := decodeNumber(raw.CostUSD)
@@ -158,6 +161,22 @@ func decodeLinuxCI(raw json.RawMessage) *core.ContractLinuxCI {
 	}
 	var g core.ContractLinuxCI
 	if err := json.Unmarshal(raw, &g); err != nil || g.Outcome == "" || g.CommitSHA == "" {
+		return nil
+	}
+	return &g
+}
+
+// decodePromotionGate は promotion_gate を読む。無い・null・オブジェクトでない・result が空でない文字列でない・commit_sha が文字列でないときは nil。
+// commit_sha は空文字列でもよい（検査をせずに通した記録）が、欄の欠けと null はそれと見分けて読まない。
+func decodePromotionGate(raw json.RawMessage) *core.ContractPromotionGate {
+	if isJSONNull(raw) {
+		return nil
+	}
+	var g core.ContractPromotionGate
+	var ref struct {
+		CommitSHA *string `json:"commit_sha"`
+	}
+	if json.Unmarshal(raw, &g) != nil || json.Unmarshal(raw, &ref) != nil || g.Result == "" || ref.CommitSHA == nil {
 		return nil
 	}
 	return &g

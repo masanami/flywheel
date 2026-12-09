@@ -166,6 +166,10 @@ Linux だけで壊れうる変更（画面の見た目・疑似端末・子の�
 - **記録**: 契約の出力の任意の欄 `linux_ci`（`outcome`・`commit_sha`・`run_url`・`conclusion`・`workflow`・`workflow_changed`・`declaration_changed`・`needed`・`detail`・`attempt`）に、このステップが最後に出力を返した実行の記録を写す（`quality_gate` と同じ作り。`contract.go`・`contract_linux_ci.go`）。core は `contract_run.linux_ci`（ストアの版 57）へ残し、完了の検証（J5）の入力の「照合の結果」に、検証する PR の head と照らして載せる。J5 は、`failed` を「満たしていない」、確かめていないもの（`unverified`・`skipped_no_ci`・PR が変えたワークフローで走った成功・別の版）を「判断できない」（問いは「Linux 未確認のまま入れるか」）、`failed_no_log` と宣言の変更を含むもの（どの結果でも）も「判断できない」（問いはそれぞれ上のとおり）として読む。
 - **上書き**: 経路の付け替え（`overridable`）は足さない。外すには、宛先の宣言を `enabled: false` にする。
 
+### 昇格前の検査の記録を、課題の単位の確かめへ渡す（flywheel#1766）
+
+契約の出力の任意の欄 `promotion_gate`（`result`・`commit_sha`〔検査のステップの `verified_ref`〕・`detail`・`attempt`）に、`promotion-gate` が最後に出力を返した実行の記録を写す（`contract.go`・`contract_promotion_gate.go`。フローの定義は変えていない）。core は `contract_run.promotion_gate`（ストアの版 65）へ残し、完了の検証（J5）の課題の単位の確かめで、PR の head と照らして区画「昇格前の検査の記録」に載せる。head で通った記録が無い間は、J5 を起動せず保留も立てない。その間だけ、検証中の課題のレビュー待ちの上げる依頼を読み直す（新しい記録と、依頼の終わりを受け取るため）。`reflect` はレビュー待ちの間に外から動いた head を検査し直さないので、その場合は上げる依頼の実行を取り消すと、これまでどおりの終わりの扱い（保留 → 回答 → 始め直し）になる。
+
 ### 予算の上限の関門（flywheel#1429）
 
 llm のステップがステップの上限（claude の結果の subtype `error_max_budget_usd`）か実行全体の上限（残りが起動の最小額に満たない）に当たったら、実行を失敗にせず、組み込みのゲート `budget` で待たせる（`engine/budget.go`）。定義が `on.budget_exhausted` を書いているステップは、関門で待たせない（起動しなかったときはその遷移に従い、claude が上限に当たったときは足す前と同じ `step_error`）。`spec-draft` と `reflect` は、呼び出し元が失敗の結果を受けて扱うので、足す前のまま失敗で終える（直下の `flow` が `Engine.FailOnBudget` を立てる）。ステップの id と組み込みのゲートの名前が重ならないよう、`budget` はステップの id に使えない。

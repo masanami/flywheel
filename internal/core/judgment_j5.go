@@ -428,6 +428,8 @@ type j5Context struct {
 	Quality *j5QualityRecord
 	// LinuxCI は検証するタスクの契約の実行の、フローの Linux の CI の記録（Quality と同じ条件で、無ければ nil）。
 	LinuxCI *j5LinuxCIRecord
+	// Promotion は課題の単位の確かめの、上げる依頼の昇格前の検査の記録（それ以外・上げる依頼の実行が無いときは nil）。
+	Promotion *j5PromotionRecord
 	// ArtifactDescriptionRead は、成果物の説明文（PR の本文）を 1 件でも取得できたか（form: cli の委譲の報告の出どころを決める）。
 	ArtifactDescriptionRead bool
 }
@@ -524,6 +526,11 @@ func (s *Store) loadJ5ContextFor(ctx context.Context, ch Challenge, taskID *int6
 		}
 		if qerr != nil {
 			return qerr
+		}
+		if vc.ChallengeScope != nil {
+			if vc.Promotion, err = loadJ5PromotionRecord(ctx, tx, lastID); err != nil {
+				return err
+			}
 		}
 		if vc.LastDelegate, err = loadRunByID(ctx, tx, lastID); err != nil {
 			return err
@@ -706,6 +713,9 @@ func prepareJ5(ctx context.Context, upstream UpstreamThreadSource, vc *j5Context
 	)
 	if t := formatMergeabilitySection(prs); t != "" {
 		sections = append(sections, JudgmentDataSection{Label: labelPullRequestMergeability, Content: t})
+	}
+	if t := formatPromotionGateSection(vc.Promotion, prs); t != "" {
+		sections = append(sections, JudgmentDataSection{Label: labelPromotionGateSection, Content: t})
 	}
 	sections = append(sections, headSections...)
 	if t := formatHoldsSection(vc.Holds); t != "" {
@@ -1451,6 +1461,14 @@ func (s *Store) verifyTarget(ctx context.Context, in J5AutoInput, jc *JudgmentCy
 		// 取り直しは PR を丸ごと差し替える（その間に push があればチェックも変わりうる）ので、CI の完了を確かめ直す。
 		if waitURL := pendingPullRequestURL(prs); waitURL != "" {
 			return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedWaitingExternal, Detail: waitURL}, nil
+		}
+		// 課題の単位の確かめは、PR の head の昇格前の検査が通った記録が届くまで、保留を立てずに次へ回す。
+		ns := promotionGateWait(ch.ID, vc.Promotion, prs)
+		if err := s.markPromotionGateAwaited(ctx, vc.Promotion, ns != nil); err != nil {
+			return nil, nil, err
+		}
+		if ns != nil {
+			return nil, ns, nil
 		}
 
 		j5Budget = in.AgentDecl.JudgmentBudgetFor(JudgmentJ5)

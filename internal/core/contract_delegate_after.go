@@ -473,11 +473,17 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 	var resume bool
 	inScope := cycleScopeAllows(ctx, row.ChallengeID)
 	// 上げる依頼（kind が reflect）のレビュー待ちには、差し戻しの返しをしない。課題が検証中の間は、レビュー待ちを読み直さない
-	// （読むたびに作る run が、課題の単位の確かめが読む最後の委譲の実行になり、取り込んだ成果物を隠すため）。
+	// （読むたびに作る run が、課題の単位の確かめが読む最後の委譲の実行になり、取り込んだ成果物を隠すため）。ただし、課題の単位の
+	// 確かめが昇格前の検査の記録を待っている間は読み直す（確かめが読むのは PR の成果物を取り込んだ実行なので、隠れない）。
 	if row.Kind == contractRunKindReflect && row.State == ContractStateWaiting && row.RequestedKind == contractRequestedKindReview {
 		verifying, err := s.challengeStatusIs(ctx, row.ChallengeID, StatusVerifying)
-		if err != nil || verifying {
+		if err != nil {
 			return nil, err
+		}
+		if verifying {
+			if awaited, err := s.promotionGateAwaited(ctx, row.ID); err != nil || !awaited {
+				return nil, err
+			}
 		}
 	}
 	if inScope && row.Kind != contractRunKindReflect && row.State == ContractStateWaiting && row.RequestedKind == contractRequestedKindReview {

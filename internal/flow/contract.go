@@ -63,6 +63,9 @@ type contractDoc struct {
 	// LinuxCI は Linux の CI のステップ（id linux-ci）の、最後に出力を返した実行の機械の記録（任意の欄。#1536）。
 	// そのステップがまだ出力を返していない（回さない作りのフロー・そこへ進んでいない）ときは出さない。
 	LinuxCI *contractLinuxCI `json:"linux_ci,omitempty"`
+	// PromotionGate は昇格前の検査のステップ（id promotion-gate）の、最後に出力を返した実行の機械の記録（任意の欄）。
+	// そのステップがまだ出力を返していないときは出さない。
+	PromotionGate *contractPromotionGate `json:"promotion_gate,omitempty"`
 	// Graph は run が動いた定義のステップと遷移（任意の欄。#1694）。定義を読めない・開始時と違うときは出さない。
 	Graph *contractGraph `json:"graph,omitempty"`
 }
@@ -351,6 +354,7 @@ func contractFromView(v *runView, note string) contractDoc {
 	d.Definition = definitionOf(st)
 	d.QualityGate = qualityGateOf(st)
 	d.LinuxCI = linuxCIOf(st)
+	d.PromotionGate = promotionGateOf(st)
 	d.Graph = graphOf(v.WF)
 	return d
 }
