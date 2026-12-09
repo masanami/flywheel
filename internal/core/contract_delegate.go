@@ -1323,6 +1323,13 @@ func (s *Store) finishContractCall(ctx context.Context, c contractCall) (*Contra
 		}
 		unchanged = artifactsSame && c.observationUnchanged(result, status, delta)
 		output := string(out.RawOutput)
+		if c.Observation && result == RunResultSucceeded && status != nil {
+			// 状態の確認の出力は、全ステップの履歴と図を含めず、状態・要約・要求・成果物と今のステップだけを残す
+			// （全ステップは contract_run_step、図は contract_run.definition_graph に保存する）。読めなければ生のまま。
+			if slim, ok := slimObservationOutput(out.RawOutput); ok {
+				output = slim
+			}
+		}
 		if unchanged {
 			output = ""
 		}
