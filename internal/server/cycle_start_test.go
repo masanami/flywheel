@@ -381,7 +381,8 @@ func TestStartAfterApprove_RunsTheReleaseWhileTheExclusiveLockIsHeld(t *testing.
 func TestNewReleaseStarterWait_TailKeepsValidUTF8(t *testing.T) {
 	ws := initWorkspaceWithWork(t)
 	exe := scriptExecutable(t, "i=0\nwhile [ $i -lt 1500 ]; do printf 'あ' >&2; i=$((i+1)); done\nprintf 'x' >&2\nexit 1\n")
-	err := NewReleaseStarterWait(func() (string, error) { return exe, nil }, 5*time.Second, nil)(ws, "C-1")
+	// 子が終われば待ちはすぐ返る。上限は、負荷（-race・並列）で子の終わりが遅れても取りこぼさない長さにする。
+	err := NewReleaseStarterWait(func() (string, error) { return exe, nil }, 60*time.Second, nil)(ws, "C-1")
 	if err == nil || !utf8.ValidString(err.Error()) || !strings.HasSuffix(err.Error(), "あx") {
 		t.Fatalf("err = %q, want a valid UTF-8 tail", err)
 	}
