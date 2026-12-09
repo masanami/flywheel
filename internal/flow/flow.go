@@ -192,6 +192,11 @@ func Start(env Env, o StartOptions) int {
 		params.WorkflowDir, params.Embedded, params.Relocate = wf.Dir, false, def.relocate(plugin.ScriptsDir)
 	}
 	eng, err := engine.Start(params)
+	var pinErr *engine.HomeDeclarationsError
+	if errors.As(err, &pinErr) {
+		// home の宣言を控えられない（読めない・根が絶対パスでない等）。run は始めず、理由（lib の標準エラー）を契約に載せる。
+		return notStarted(env, pinErr.Error())
+	}
 	if err != nil {
 		logf(env.Stderr, "flywheel flow: cannot start the run: %v\n", err)
 		return ExitFailed
