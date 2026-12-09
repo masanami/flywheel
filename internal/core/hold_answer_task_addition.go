@@ -94,10 +94,10 @@ func applyTaskAdditionAnswer(ctx context.Context, tc *transitionCtx, att Attesta
 	}
 	switch option {
 	case taskAddOptionSkip:
-		_, err = setTaskAdditionStateTx(ctx, tc.tx, tc.rec, additionID, TaskAdditionDeclined, TaskAdditionUpdate{})
+		_, err = setTaskAdditionStateTx(ctx, tc.tx, tc.rec, additionID, TaskAdditionDeclined, taskAdditionUpdate{})
 		return err
 	case taskAddOptionReplan:
-		_, err = setTaskAdditionStateTx(ctx, tc.tx, tc.rec, additionID, TaskAdditionSuperseded, TaskAdditionUpdate{})
+		_, err = setTaskAdditionStateTx(ctx, tc.tx, tc.rec, additionID, TaskAdditionSuperseded, taskAdditionUpdate{})
 		return err
 	case taskAddOptionAdd:
 		return applyTaskAdditionAdd(ctx, tc, att, decls, additionID)

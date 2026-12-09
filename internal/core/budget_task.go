@@ -514,12 +514,23 @@ func (s *Store) setChallengeBudgetLimitChecked(ctx context.Context, ch Channel, 
 		if err := setChallengeBudgetLimit(ctx, tx, cid, &limit, reasonPtr); err != nil {
 			return err
 		}
-		after := map[string]any{"limit_usd": limitUSD}
-		if reasonPtr != nil {
-			after["reason"] = reason
-		}
-		return rec.record("challenge", cid, ActivityActionBudgetLimit, map[string]any{"limit_usd": microsToUSD(before)}, after)
+		return recordBudgetLimitSet(rec, cid, &before, limitUSD, reasonPtr)
 	})
+}
+
+// recordBudgetLimitSet は、課題の上限を書いたことを作業ログ budget_limit（entity=challenge）に残す。
+// 前は {"limit_usd": 前の額}（前の額が無ければ null）、後は {"limit_usd": 額} に、理由があれば "reason"。
+// 上限を書く書き込みと同じトランザクションの recorder で呼ぶ。before は USD の 100 万分の 1。
+func recordBudgetLimitSet(rec *activityRecorder, cid int64, before *int64, afterUSD float64, reason *string) error {
+	var beforeUSD any
+	if before != nil {
+		beforeUSD = microsToUSD(*before)
+	}
+	after := map[string]any{"limit_usd": afterUSD}
+	if reason != nil {
+		after["reason"] = *reason
+	}
+	return rec.record("challenge", cid, ActivityActionBudgetLimit, map[string]any{"limit_usd": beforeUSD}, after)
 }
 
 // resolveBudgetTask は `flywheel budget` が枠を改めるタスクを決める。taskID が空でないときは、その課題の未完のタスクで

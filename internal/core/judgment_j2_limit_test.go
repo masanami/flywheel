@@ -248,6 +248,92 @@ func TestPlanApproval_ReplacesThePreviousLimitAndSupersedesOpenAdditions(t *test
 	}
 }
 
+// budgetLimitLogs は課題の作業ログのうち、上限を書いたもの（budget_limit）を返す。
+func (f *paFixture) budgetLimitLogs(t *testing.T) []Activity {
+	t.Helper()
+	id := f.id
+	acts, err := f.s.ListActivities(context.Background(), &id)
+	if err != nil {
+		t.Fatalf("ListActivities: %v", err)
+	}
+	var out []Activity
+	for _, a := range acts {
+		if a.Action == ActivityActionBudgetLimit {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// 計画が上限と理由を書いたとき、承認で作業ログ budget_limit が額と理由つきで 1 件残る（前の記録が無ければ前の額は null）。
+func TestPlanApproval_LogsTheLimitItWrote(t *testing.T) {
+	t.Parallel()
+	f := newLimitFixture(t, func(m map[string]any) { m["budget_limit_usd"] = 14.0; m["budget_limit_reason"] = "続きを足す分" })
+	if logs := f.budgetLimitLogs(t); len(logs) != 0 {
+		t.Fatalf("budget_limit logs before approval = %+v, want none", logs)
+	}
+	if err := f.approve(t, ttyAtt(t, f.id)); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	logs := f.budgetLimitLogs(t)
+	if len(logs) != 1 {
+		t.Fatalf("budget_limit logs = %+v, want exactly one", logs)
+	}
+	if string(logs[0].Before) != `{"limit_usd":null}` || string(logs[0].After) != `{"limit_usd":14,"reason":"続きを足す分"}` {
+		t.Errorf("budget_limit log before=%s after=%s, want before null and after 14 with the reason", logs[0].Before, logs[0].After)
+	}
+}
+
+// 計画が上限を省いたとき、承認の時点の見込みを上限として記録し、前の版の上限を前の額として作業ログに残す（理由は付かない）。
+func TestPlanApproval_LogsTheEstimateAsTheLimitAndThePreviousOne(t *testing.T) {
+	t.Parallel()
+	f := newLimitFixture(t, nil)
+	cid, _ := parseChallengeID(f.id)
+	writeForTest(t, f.s, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE challenge SET budget_limit_micros = 99000000, budget_limit_reason = '前の版の理由' WHERE id = ?`, cid)
+		return err
+	})
+	estimate := f.detail(t, f.id).Budget.EstimateUSD
+	if estimate == nil || *estimate != 10 {
+		t.Fatalf("estimate before approval = %v, want 10", estimate)
+	}
+	if err := f.approve(t, ttyAtt(t, f.id)); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	logs := f.budgetLimitLogs(t)
+	if len(logs) != 1 || string(logs[0].Before) != `{"limit_usd":99}` || string(logs[0].After) != `{"limit_usd":10}` {
+		t.Errorf("budget_limit logs = %+v, want one with before 99 and after 10 without a reason", logs)
+	}
+}
+
+// 見込みが不明のとき（枠を決められないタスクがある）は、上限を記録せず、作業ログ budget_limit も残さない。
+func TestPlanApproval_UnknownEstimateRecordsNeitherTheLimitNorALog(t *testing.T) {
+	t.Parallel()
+	f := newLimitFixture(t, func(m map[string]any) {
+		// 枠を持たないタスク 1 個の計画。承認で枠を引く宣言を渡さないので、見込みは決められない。
+		tasks := m["tasks"].([]any)[:1]
+		delete(tasks[0].(map[string]any), "expand_after")
+		delete(tasks[0].(map[string]any), "budget_impl_usd")
+		delete(tasks[0].(map[string]any), "budget_review_usd")
+		m["tasks"] = tasks
+		m["uses_integration"] = false
+	})
+	cid, _ := parseChallengeID(f.id)
+	writeForTest(t, f.s, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE challenge SET budget_limit_micros = 99000000 WHERE id = ?`, cid)
+		return err
+	})
+	if err := f.approve(t, ttyAtt(t, f.id)); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	if l, r := f.limitColumns(t); l.Valid || r.Valid {
+		t.Errorf("limit=%+v reason=%+v, want NULL (the estimate is unknown, so no limit is recorded)", l, r)
+	}
+	if logs := f.budgetLimitLogs(t); len(logs) != 0 {
+		t.Errorf("budget_limit logs = %+v, want none", logs)
+	}
+}
+
 func limitCtx(t *testing.T) j2ValidationContext {
 	vc := j2TestContext(t, true)
 	vc.CheckLimit = true

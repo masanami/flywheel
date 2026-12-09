@@ -360,7 +360,7 @@ func TestExpand_OnlyTheOldestPendingAdditionIsCalledPerRound(t *testing.T) {
 				tid = tk.ID
 			}
 		}
-		if _, err := f.s.CreateTaskAddition(context.Background(), ChannelInvoker, f.id, TaskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: tid}); err != nil {
+		if _, err := f.s.CreateTaskAddition(context.Background(), ChannelInvoker, f.id, taskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: tid}); err != nil {
 			t.Fatalf("CreateTaskAddition: %v", err)
 		}
 	}
@@ -489,7 +489,7 @@ func TestExpand_OldestAdditionsOriginTaskIsInTheInput(t *testing.T) {
 		ids[tk.Key] = tk.ID
 	}
 	for _, key := range []string{"b", "a"} { // 古いほうは b
-		if _, err := f.s.CreateTaskAddition(context.Background(), ChannelInvoker, f.id, TaskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: ids[key]}); err != nil {
+		if _, err := f.s.CreateTaskAddition(context.Background(), ChannelInvoker, f.id, taskAdditionInput{Origin: TaskAdditionOriginExpand, OriginTaskID: ids[key]}); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -133,7 +133,7 @@ func TestExpandQuestionAnswerText_IsolatesAdditionsOfTheSameChallenge(t *testing
 	})
 	// 足す依頼の保留を結ぶ本番の書き込み（保留の側へ足す依頼を記録する）。
 	err := f.s.mutateAs(context.Background(), "t", ChannelCLI, VerificationNone, func(tx *sql.Tx, rec *activityRecorder) error {
-		_, err := setTaskAdditionStateTx(context.Background(), tx, rec, secondID, TaskAdditionPending, TaskAdditionUpdate{HoldID: &hid})
+		_, err := setTaskAdditionStateTx(context.Background(), tx, rec, secondID, TaskAdditionPending, taskAdditionUpdate{HoldID: &hid})
 		return err
 	})
 	if err != nil {

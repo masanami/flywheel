@@ -58,6 +58,7 @@ func TestHoldAnswerTaskAddition_AddRaisesTheLimitAddsTheTasksAndReturnsToInProgr
 	t.Parallel()
 	f := overLimitHeld(t)
 	approvals := f.budgetApprovals(t)
+	limitLogs := f.count(t, `SELECT COUNT(*) FROM activity WHERE entity = 'challenge' AND entity_id = ? AND action = ?`, f.cid(), ActivityActionBudgetLimit) // 計画の承認が書いた分
 	c, err := f.answerHold(t, taskAddOptionAdd)
 	if err != nil {
 		t.Fatal(err)
@@ -85,8 +86,8 @@ func TestHoldAnswerTaskAddition_AddRaisesTheLimitAddsTheTasksAndReturnsToInProgr
 	if n := f.count(t, `SELECT COUNT(*) FROM approval WHERE challenge_id = ? AND kind = 'budget' AND task_id IS NULL AND target_version = (SELECT plan_version FROM task WHERE key = 'c' AND challenge_id = ?)`, f.cid(), f.cid()); n < 1 {
 		t.Errorf("no budget approval without a task pointing at the approved plan version")
 	}
-	if n := f.count(t, `SELECT COUNT(*) FROM activity WHERE entity = 'challenge' AND entity_id = ? AND action = ?`, f.cid(), ActivityActionBudgetLimit); n != 1 {
-		t.Errorf("budget_limit activities = %d, want 1", n)
+	if n := f.count(t, `SELECT COUNT(*) FROM activity WHERE entity = 'challenge' AND entity_id = ? AND action = ?`, f.cid(), ActivityActionBudgetLimit); n != limitLogs+1 {
+		t.Errorf("budget_limit activities = %d, want %d (one more than before the answer)", n, limitLogs+1)
 	}
 }
 
@@ -95,6 +96,7 @@ func TestHoldAnswerTaskAddition_AddKeepsALimitThatWasAlreadyRaisedAndWritesNoApp
 	f := overLimitHeld(t)
 	coretest.Exec(t, f.s.Workspace(), `UPDATE challenge SET budget_limit_micros = 20000000 WHERE id = ?`, f.cid())
 	approvals := f.budgetApprovals(t)
+	limitLogs := f.count(t, `SELECT COUNT(*) FROM activity WHERE entity = 'challenge' AND entity_id = ? AND action = ?`, f.cid(), ActivityActionBudgetLimit) // 計画の承認が書いた分
 	if _, err := f.answerHold(t, taskAddOptionAdd); err != nil {
 		t.Fatal(err)
 	}
@@ -104,8 +106,8 @@ func TestHoldAnswerTaskAddition_AddKeepsALimitThatWasAlreadyRaisedAndWritesNoApp
 	if got := f.budgetApprovals(t); got != approvals {
 		t.Errorf("budget approvals = %d, want %d (unchanged)", got, approvals)
 	}
-	if n := f.count(t, `SELECT COUNT(*) FROM activity WHERE entity = 'challenge' AND entity_id = ? AND action = ?`, f.cid(), ActivityActionBudgetLimit); n != 0 {
-		t.Errorf("budget_limit activities = %d, want 0", n)
+	if n := f.count(t, `SELECT COUNT(*) FROM activity WHERE entity = 'challenge' AND entity_id = ? AND action = ?`, f.cid(), ActivityActionBudgetLimit); n != limitLogs {
+		t.Errorf("budget_limit activities = %d, want %d (the answer writes none)", n, limitLogs)
 	}
 	if f.taskByKey(t, "c") == nil || f.additions(t)[0].State != TaskAdditionApplied {
 		t.Errorf("tasks not added or addition not applied")

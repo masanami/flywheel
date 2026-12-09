@@ -337,10 +337,12 @@ type BudgetPreview struct {
 	ReviewUnchanged bool
 	// LimitOnly が true のとき、上限だけを変える確認（PrepareBudgetLimit）。EstimateUSD は課題の見込み、
 	// CurrentLimitUSD は変える前の上限、NewLimitUSD は変えた後の上限。枠の項目は使わない。
+	// LimitReason は上限の理由（記録が無ければ nil。`--limit` は理由を変えないので、変えた後も同じ）。
 	LimitOnly       bool
 	EstimateUSD     float64
 	CurrentLimitUSD float64
 	NewLimitUSD     float64
+	LimitReason     *string
 }
 
 // maxBudgetAmountUSD は flywheel budget が受け付ける額の上限（USD の 100 万分の 1 の整数への
@@ -696,8 +698,12 @@ func (s *Store) PrepareBudgetLimit(ctx context.Context, id string, agent *AgentD
 		if usdToMicros(limitUSD) < est {
 			return fmt.Errorf("%w: budget limit %v is smaller than the estimate %v", ErrValidation, limitUSD, microsToUSD(est))
 		}
+		_, reason, err := challengeBudgetLimit(ctx, tx, cid)
+		if err != nil {
+			return err
+		}
 		p = BudgetPreview{ChallengeID: current.ID, Title: current.Title, Version: current.Version, PlanVersion: plan.Version,
-			LimitOnly: true, EstimateUSD: microsToUSD(est), CurrentLimitUSD: microsToUSD(cur), NewLimitUSD: limitUSD}
+			LimitOnly: true, EstimateUSD: microsToUSD(est), CurrentLimitUSD: microsToUSD(cur), NewLimitUSD: limitUSD, LimitReason: reason}
 		return nil
 	})
 	if err = classifyReadWriteErr(err); err != nil {
