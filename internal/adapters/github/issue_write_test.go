@@ -24,17 +24,20 @@ func issueWriteClient(t *testing.T, script string) *Client {
 const writeIssueJSON = `{"number":7,"title":"title","body":"body <!-- marker -->","user":{"login":"me"},"assignees":[{"login":"me"}],"labels":[],"state":"open","html_url":"https://github.com/o/r/issues/7","repository_url":"https://api.github.com/repos/o/r","comments":0,"updated_at":"2026-11-30T00:00:00Z"}`
 
 func TestIssueWrite_ExplicitMethodsAndFields(t *testing.T) {
-	c := issueWriteClient(t, `case "$4:$5" in
+	// 本文は引数ではなく標準入力の JSON で渡す（Linux は 1 引数 128 KiB まで）。
+	c := issueWriteClient(t, `[ "$1" = api ]; [ "$2" = -i ]; [ "$3" = --method ]; [ "$5" = -H ]; [ "$6" = 'Content-Type: application/json' ]; [ "$7" = --input ]; [ "$8" = - ]
+read -r input || true
+case "$4:$9" in
  POST:repos/o/r/issues)
- [ "$6" = '-f' ]; [ "$7" = 'title=title' ]; [ "$8" = '-f' ]; [ "$9" = 'body=body <!-- marker -->' ]; [ "${10}" = '-f' ]; [ "${11}" = 'assignees[]=me' ]
+ [ "$input" = '{"assignees":["me"],"body":"body marker","title":"title"}' ]
  printf 'HTTP/2 201 Created\n\n%s\n' '`+writeIssueJSON+`';;
- POST:repos/o/r/issues/7/comments) [ "$6" = '-f' ]; [ "$7" = 'body=done' ]; printf 'HTTP/2 201 Created\n\n{}\n';;
- PATCH:repos/o/r/issues/7) [ "$6" = '-f' ]; [ "$7" = 'state=closed' ]; printf 'HTTP/2 200 OK\n\n{}\n';;
+ POST:repos/o/r/issues/7/comments) [ "$input" = '{"body":"done"}' ]; printf 'HTTP/2 201 Created\n\n{}\n';;
+ PATCH:repos/o/r/issues/7) [ "$input" = '{"state":"closed"}' ]; printf 'HTTP/2 200 OK\n\n{}\n';;
  *) exit 1;;
  esac
  `)
 	ctx := context.Background()
-	issue, err := c.CreateIssue(ctx, "o/r", "title", "body <!-- marker -->", "me")
+	issue, err := c.CreateIssue(ctx, "o/r", "title", "body marker", "me")
 	if err != nil || issue.ExternalKey != "o/r#7" {
 		t.Fatalf("issue=%+v err=%v", issue, err)
 	}
@@ -42,6 +45,18 @@ func TestIssueWrite_ExplicitMethodsAndFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err = c.CloseIssue(ctx, "o/r", 7); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// 1 引数に載らない大きさの本文（日本語 60,000 文字 ≒ 180,000 バイト）でも、gh へ全文が届く。
+func TestIssueWrite_LargeBodyReachesGhOnStandardInput(t *testing.T) {
+	body := strings.Repeat("あ", 60000)
+	c := issueWriteClient(t, `for a in "$@"; do [ ${#a} -lt 1000 ]; done
+read -r input || true
+[ ${#input} -gt 60000 ]
+printf 'HTTP/2 201 Created\n\n%s\n' '`+writeIssueJSON+`'`)
+	if _, err := c.CreateIssue(context.Background(), "o/r", "title", body, "me"); err != nil {
 		t.Fatal(err)
 	}
 }
