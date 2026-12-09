@@ -378,10 +378,10 @@ func TestStartAfterApprove_RunsTheReleaseWhileTheExclusiveLockIsHeld(t *testing.
 }
 
 // 標準エラーの末尾を切り出すときに、途中で切った文字を残さない（エラーの文は正しい UTF-8 のまま）。
+// 子の終わりを待つ上限は、負荷の高い間の遅れで切れないよう広く取る（子が終わればすぐ返るので、通常の所要時間は変わらない）。
 func TestNewReleaseStarterWait_TailKeepsValidUTF8(t *testing.T) {
 	ws := initWorkspaceWithWork(t)
 	exe := scriptExecutable(t, "i=0\nwhile [ $i -lt 1500 ]; do printf 'あ' >&2; i=$((i+1)); done\nprintf 'x' >&2\nexit 1\n")
-	// 子が終われば待ちはすぐ返る。上限は、負荷（-race・並列）で子の終わりが遅れても取りこぼさない長さにする。
 	err := NewReleaseStarterWait(func() (string, error) { return exe, nil }, 60*time.Second, nil)(ws, "C-1")
 	if err == nil || !utf8.ValidString(err.Error()) || !strings.HasSuffix(err.Error(), "あx") {
 		t.Fatalf("err = %q, want a valid UTF-8 tail", err)
