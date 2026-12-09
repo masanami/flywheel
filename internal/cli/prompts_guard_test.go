@@ -278,11 +278,12 @@ func chatForbiddenTerms() []string {
 	})
 }
 
-// holdFlagPattern は answer のフラグ `--hold` の表記（後ろが単語構成文字でないもの）。
-var holdFlagPattern = regexp.MustCompile(`--hold\b`)
+// holdFlagPattern は answer のフラグ `--hold` の表記。後ろが語の構成文字（英数字・_）か `-` のもの（`--hold-release` など別のフラグ）は含めない。
+// RE2 に先読みが無いので後ろの 1 文字（または行末）を捕まえ、置換で戻す。
+var holdFlagPattern = regexp.MustCompile(`--hold($|[^A-Za-z0-9_-])`)
 
 // stripHoldFlag は本文の中のフラグの表記 `--hold` だけを取り除く（hold の語を禁止語から外さないための前処理）。
-func stripHoldFlag(s string) string { return holdFlagPattern.ReplaceAllString(s, "") }
+func stripHoldFlag(s string) string { return holdFlagPattern.ReplaceAllString(s, "$1") }
 
 // 対話の欄の語の検査は hold を禁止語のままにし、フラグ `--hold` の表記だけを許す。
 func TestChatPrompt_HoldIsForbiddenExceptTheFlag(t *testing.T) {
@@ -296,6 +297,14 @@ func TestChatPrompt_HoldIsForbiddenExceptTheFlag(t *testing.T) {
 	}
 	if hits := invoker.FindForbiddenTerms(stripHoldFlag("`answer --hold <H-ID>` を付ける。hold を選ぶ。"), terms); !slices.Contains(hits, "hold") {
 		t.Errorf("a bare hold must be detected: %v", hits)
+	}
+	// 別のフラグ `--hold-release` の hold は、`--hold` の表記ではないので検出される。
+	if hits := invoker.FindForbiddenTerms(stripHoldFlag("`approve <ID> --hold-release` を付ける。"), terms); !slices.Contains(hits, "hold") {
+		t.Errorf("hold in --hold-release must be detected: %v", hits)
+	}
+	// 行末・連続・バッククォートの直前の `--hold` は取り除かれる。
+	if hits := invoker.FindForbiddenTerms(stripHoldFlag("`--hold` と --hold --hold\n--hold"), terms); slices.Contains(hits, "hold") {
+		t.Errorf("the --hold flag at the end of a line / repeated must not be detected: %v", hits)
 	}
 }
 
