@@ -420,7 +420,7 @@ func challengeDetailText(d *core.ChallengeDetail) string {
 	// 出力にも適用する【決定 2026-09-23（オーナー）】）。
 	for _, p := range d.Plans {
 		fmt.Fprintf(&b, "  v%d (%s)\n", p.Version, FormatTimestamp(p.CreatedAt))
-		b.WriteString(indentLines(p.Body, "    "))
+		b.WriteString(indentLines(escapeControlKeepLines(p.Body), "    "))
 	}
 	fmt.Fprintf(&b, "承認・差し戻し: %d 件\n", len(d.Approvals))
 	for _, a := range d.Approvals {
@@ -439,7 +439,7 @@ func challengeDetailText(d *core.ChallengeDetail) string {
 		}
 		b.WriteString("\n")
 		if a.Reason != nil {
-			b.WriteString(indentLines("理由: "+*a.Reason, "    "))
+			b.WriteString(indentLines(escapeControlKeepLines("理由: "+*a.Reason), "    "))
 		}
 	}
 	// 保留は問いと回答（未回答ならその旨）を出す（決定は計画の本文と同じ）。
@@ -472,13 +472,13 @@ func challengeDetailText(d *core.ChallengeDetail) string {
 		if h.SupervisorState != "" {
 			fmt.Fprintf(&b, "    スーパーバイザーの状態: %s\n", h.SupervisorState)
 		}
-		b.WriteString(indentLines("問い: "+h.Question, "    "))
+		b.WriteString(indentLines(escapeControlKeepLines("問い: "+h.Question), "    "))
 		if h.SupervisorState == core.SupervisorStateEscalated {
 			if h.SupervisorFindings != "" {
-				b.WriteString(indentLines("調べたこと: "+h.SupervisorFindings, "    "))
+				b.WriteString(indentLines(escapeControlKeepLines("調べたこと: "+h.SupervisorFindings), "    "))
 			}
 			if h.SupervisorRecommendation != "" {
-				b.WriteString(indentLines("推奨: "+h.SupervisorRecommendation, "    "))
+				b.WriteString(indentLines(escapeControlKeepLines("推奨: "+h.SupervisorRecommendation), "    "))
 			}
 		}
 		if h.ClosedAt == nil { // 閉じた保留には、取るべき操作（選択肢）を出さない
@@ -488,7 +488,7 @@ func challengeDetailText(d *core.ChallengeDetail) string {
 			if !h.Open() {
 				fmt.Fprintf(&b, "    回答: (回答なしで閉じた %s)\n", FormatTimestamp(*h.ClosedAt))
 				if h.ClosedReason != "" {
-					b.WriteString(indentLines("閉じた理由: "+h.ClosedReason, "    "))
+					b.WriteString(indentLines(escapeControlKeepLines("閉じた理由: "+h.ClosedReason), "    "))
 				}
 			} else {
 				b.WriteString("    回答: (未回答)\n")
@@ -502,14 +502,14 @@ func challengeDetailText(d *core.ChallengeDetail) string {
 		if h.AnsweredAt != nil {
 			answeredAt = FormatTimestamp(*h.AnsweredAt)
 		}
-		b.WriteString(indentLines("回答: "+*h.Answer, "    "))
+		b.WriteString(indentLines(escapeControlKeepLines("回答: "+*h.Answer), "    "))
 		if h.AnswerOption != nil {
 			fmt.Fprintf(&b, "    選んだ選択肢: %s\n", escapeControl(*h.AnswerOption))
 		}
 		fmt.Fprintf(&b, "    回答者: %s (%s)\n", answeredBy, answeredAt)
 		if h.ClosedAt != nil && h.ClosedReason != "" {
 			fmt.Fprintf(&b, "    閉じた: %s\n", FormatTimestamp(*h.ClosedAt))
-			b.WriteString(indentLines("閉じた理由: "+h.ClosedReason, "    "))
+			b.WriteString(indentLines(escapeControlKeepLines("閉じた理由: "+h.ClosedReason), "    "))
 		}
 	}
 	if openAnswerable >= 2 {
@@ -524,7 +524,7 @@ func challengeDetailText(d *core.ChallengeDetail) string {
 			}
 			fmt.Fprintf(&b, "  %s %s 止まり方: %s 手: %s 結果: %s\n", FormatTimestamp(a.CreatedAt), a.CycleID, a.StopKind, hand, a.Result)
 			if a.Findings != "" {
-				b.WriteString(indentLines("調べたこと: "+a.Findings, "    "))
+				b.WriteString(indentLines(escapeControlKeepLines("調べたこと: "+a.Findings), "    "))
 			}
 		}
 	}
