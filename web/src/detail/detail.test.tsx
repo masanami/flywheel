@@ -356,7 +356,7 @@ it("AC-230 #808: tree の budget_usd が null の課題の詳細に、予算の�
   expect(q(root).queryByTestId("budget")).toBeNull();
 });
 
-it("AC-232 #808: 課題の詳細に、タスクのツリーが出て切り替えは無い", async () => {
+it("AC-232 #808: 課題の詳細に、タスクの一覧（1 タスク 1 行。#1458 の決定 4）が出て切り替えは無い", async () => {
   const { root } = await open(
     show({
       tree: {
@@ -367,8 +367,17 @@ it("AC-232 #808: 課題の詳細に、タスクのツリーが出て切り替え
       },
     }),
   );
-  expect(q(root).getByTestId("task-tree")).toBeInTheDocument();
-  expect(q(root).getAllByTestId("task-box")).toHaveLength(2);
+  const view = q(root).getByTestId("detail-tree-view");
+  expect(within(view).getByRole("heading", { level: 3 })).toHaveTextContent(
+    /^タスク/,
+  );
+  expect(q(root).queryByTestId("task-tree")).toBeNull();
+  const rows = q(root).getAllByTestId("task-row");
+  expect(rows).toHaveLength(2);
+  expect(rows[1]).toHaveTextContent("依存: T-1");
+  expect(
+    within(rows[1] as HTMLElement).getByRole("link", { name: "詳細" }),
+  ).toHaveAttribute("href", "#/a/alpha/challenges/C-1/tasks/T-2");
   expect(
     q(root).queryByRole("navigation", { name: "課題の詳細の切り替え" }),
   ).toBeNull();
@@ -824,7 +833,7 @@ it("通常 URL でも計画の本文とツリーを同時に読める", async ()
     show({ plans: [plan(1, "本文")], tree: { tasks: [task({ key: "a" })] } }),
   );
   expect(q(root).getByTestId("plan-body")).toHaveTextContent("本文");
-  expect(q(root).getByTestId("task-tree")).toBeInTheDocument();
+  expect(q(root).getByTestId("task-rows")).toBeInTheDocument();
 });
 
 const plan = (version: number, body: string) => ({
@@ -932,9 +941,11 @@ it("AC-279 #808: 予想（stages.expected）がある課題の期待する結果
     .querySelector('[data-field="expected"]');
   expect(expected).toHaveTextContent("決済の画面");
   expect(expected).toHaveTextContent("予想の見え方");
-  // #964: 種類は英語のコードのまま出さず、語で出す
-  expect(expected).toHaveTextContent("予想（画面・決済の画面）");
-  expect(expected).not.toHaveTextContent("予想（ui");
+  // #964: 種類は英語のコードのまま出さず、語で出す（#1458 V6: 場面の題の札）
+  expect(expected?.querySelector(".detail-scene-kind")).toHaveTextContent(
+    /^画面$/,
+  );
+  expect(expected).not.toHaveTextContent("ui");
 });
 
 it("AC-280 #808: 実物（stages.actual）がある課題の期待する結果に、実物の場面が出る", async () => {
@@ -1039,7 +1050,7 @@ it("#808: 課題の詳細を開いても fetch は GET だけで、form 要素�
   expect(root.querySelector("form, input, textarea")).toBeNull();
 });
 
-it("AC-107 #932: 課題の詳細のツリーの箱に、タスクの progress の語が出る", async () => {
+it("AC-107 #932: 課題の詳細のタスクの行に、タスクの progress の語が出る", async () => {
   const { root } = await open(
     show({
       tree: {
@@ -1055,7 +1066,7 @@ it("AC-107 #932: 課題の詳細のツリーの箱に、タスクの progress �
       },
     }),
   );
-  const boxes = q(root).getAllByTestId("task-box");
+  const boxes = q(root).getAllByTestId("task-row");
   expect(
     q(boxes[0] as HTMLElement).getByTestId("task-progress"),
   ).toHaveTextContent("検証待ち");
@@ -1066,7 +1077,7 @@ it.each([
   ["reflecting", "main マージ中"],
   ["checking", "全体の確認中"],
 ])(
-  "課題の詳細のタスクのツリーの見出しに、課題の progress（%s）の語「%s」が出る",
+  "課題の詳細のタスクの見出しに、課題の progress（%s）の語「%s」が出る",
   async (progress, word) => {
     const { root } = await open(show({ tree: { progress } }));
     expect(q(root).getByTestId("challenge-progress")).toHaveTextContent(word);
@@ -1345,7 +1356,7 @@ const addition = (p: Partial<TaskAddition> = {}): TaskAddition => ({
   ...p,
 });
 
-it("AC-163 #1185: ツリーの、足されたタスクに「後から足した」の印が出る。足されていないタスクには出ない", async () => {
+it("AC-163 #1185: タスクの一覧の、足されたタスクに「後から足した」の印が出る。足されていないタスクには出ない", async () => {
   const added = {
     added_at: "2026-11-01T05:00:00Z",
     origin: "expand",
@@ -1362,7 +1373,7 @@ it("AC-163 #1185: ツリーの、足されたタスクに「後から足した�
     }),
     tasks: [fullTask("T-1"), fullTask("T-2", { added })],
   });
-  const boxes = q(root).getAllByTestId("task-box");
+  const boxes = q(root).getAllByTestId("task-row");
   const byTitle = (t: string) =>
     boxes.find((b) => b.textContent?.includes(t)) as HTMLElement;
   expect(byTitle("足したタスク").getAttribute("data-added")).toBe("true");
@@ -2239,4 +2250,64 @@ it("#1634: 画面で却下・差し戻しできる課題の詳細の案内には
   expect(guide).not.toContain("flywheel reject");
   expect(guide).toContain("flywheel approve C-1");
   expect(guide).not.toContain("この画面からは行えません");
+});
+
+// #1458 V6: 課題の詳細の節を試作 v8（challenge.html の .st-qa・.st-scene・.v4-tasks・.v4-map）の形に寄せる。
+it("V6: 決めた問いと回答は引用の形（問いは太字、回答、答えた人と日時は補足の灰）で出る", async () => {
+  const { root } = await open(
+    show({
+      holds: [
+        hold({
+          question: "列の名前はそろえますか",
+          answer: "そろえる",
+          answered_at: "2026-11-02T00:00:00Z",
+        }),
+      ],
+    }),
+  );
+  const answers = q(root).getByTestId("detail-answers");
+  const item = answers.querySelector("ol.detail-qa > li");
+  expect(item?.querySelector(".detail-qa-q")).toHaveTextContent(
+    "列の名前はそろえますか",
+  );
+  expect(item?.querySelector(".detail-qa-a")).toHaveTextContent("そろえる");
+  expect(item?.querySelector("small.hint")).not.toBeNull();
+});
+
+it("V6: 期待する結果は場面ごとに「現状 → 変更後」の形で、実物は下に添える", async () => {
+  const { root } = await open(show({ stages: stagesOf(), pairs: [stagePair] }));
+  const pair = q(root)
+    .getByTestId("stages-detail")
+    .querySelector("[data-pair]");
+  expect(pair?.querySelector(".detail-scene-title")).toHaveTextContent(
+    "決済の画面",
+  );
+  const ba = pair?.querySelector(".detail-scene-ba");
+  const cells = [...(ba?.children ?? [])].map((c) => c.textContent);
+  expect(cells).toEqual(["現状前の見え方", "→", "変更後予想の見え方"]);
+  expect(ba?.querySelector('[data-field="after"]')).toHaveClass("after");
+  expect(pair?.querySelector('[data-field="actual"]')).toHaveTextContent(
+    "実物の見え方",
+  );
+});
+
+it("V6: 関係の節の状態は札（Tag）で、目標の文は補足の灰で出る。タスクの節の後に置く", async () => {
+  const { root } = await open(
+    show({
+      goals: [goal("G-1", "外部の依存を減らす")],
+      tree: {
+        tasks: [task({ key: "a", id: "T-1" })],
+        dependencies: [treeDep("C-5", "ビルドの高速化")],
+      },
+    }),
+  );
+  const r = q(root).getByTestId("detail-relation");
+  expect(within(r).getByText("進行中")).toHaveClass("tag");
+  expect(within(r).getByText("未解消")).toHaveClass("tag");
+  expect(within(r).getByText("未解消")).toHaveAttribute("data-tone", "error");
+  expect(r.querySelector(".status-pill")).toBeNull();
+  expect(within(r).getByTestId("relation-goal")).toHaveClass("hint");
+  expect(
+    q(root).getByTestId("detail-tree-view").compareDocumentPosition(r),
+  ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 });

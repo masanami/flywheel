@@ -12,8 +12,9 @@ test("AC-426 #810: 仕事の状態から課題の詳細、タスクの詳細の�
   await page.getByRole("link", { name: "C-28" }).click();
   await expect(page.getByTestId("challenge-detail")).toBeVisible();
   await page
-    .getByTestId("task-box")
+    .getByTestId("task-row")
     .filter({ hasText: "手順 4 を進める" })
+    .getByRole("link", { name: "詳細" })
     .click();
   await expect(page.getByTestId("task-detail")).toBeVisible();
   expect(page.url()).toContain("#/a/alpha/challenges/C-28/tasks/T-43");

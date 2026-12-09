@@ -66,6 +66,8 @@
 
   /* タスクのフローの図（detail/TaskFlow.tsx）: いま・失敗・通った・まだのステップの箱（-fill）と枠・線（-stroke）、文字。
    * 試作（docs/features/screen-cleanup/prototype/v8.css の .v5-flow）に合わせ、いまは人の番の橙、通った道は濃い灰、まだは淡い灰（線は点線）。 */
+  /* 期待する結果の「変更後」の淡い緑（試作 v8 の .st-ba .after）。半透明なのでダークでも同じ値。 */
+  --scene-after-bg: rgb(46 160 67 / 10%);
   --flow-current-fill: var(--st-human-bg);
   --flow-current-stroke: var(--st-human);
   --flow-current-text: var(--st-human);
@@ -694,9 +696,8 @@ body {
 }
 /* 札（parts/Tag.tsx）。形はここの 1 つ、色は data-tone の種類（parts/Tag.tsx の TAG_TONES）だけ。
  * 置き場所に固有の調整（位置・塗り）は、画面ごとのクラス（.work-count など）の側に置く。
- * .status-pill を並べるのは、まだ Tag にしていない「関係」の節の札（detail/Relation.tsx）のため（後で Tag に置き換えて外す）。 */
-.tag,
-.status-pill {
+ */
+.tag {
   display: inline-block;
   padding: 0 var(--space-1-5);
   border: 1px solid var(--board-border);
@@ -803,9 +804,6 @@ body {
 .tag[data-fill][data-priority="P4"] {
   background: var(--prio-p4-fill);
   border-color: var(--prio-p4-fill);
-}
-.dep-unmet {
-  color: var(--board-error-fg);
 }
 .tree-scroll {
   max-width: 100%;
@@ -1368,46 +1366,74 @@ div.hint {
   background: var(--board-card-border);
 }
 
-.task-flow-toggle {
-  position: absolute;
-  border: 0;
-  background: none;
-  cursor: pointer;
-  width: 1.5em;
-  padding: 0;
-  color: var(--board-fg);
-}
-.task-box[data-expandable="true"] {
-  padding-left: 1.7rem;
-}
-.task-flow-body {
-  margin: 0.5em 0;
-  overflow-x: auto;
-}
-
-/* 課題の詳細の「関係」: 前提の課題 → この課題 → この課題を待つ課題（近所だけの小さな図） */
+/* 課題の詳細の「関係」: 前提の課題 → この課題 → この課題を待つ課題（近所だけの小さな図。試作 v8 の .v4-map）。
+ * 課題は枠 2px の箱、この課題は人の番の橙の枠と太字。状態は札（Tag）、目標の文・親子の語は補足の灰（.hint）。 */
 .relation-figure {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: var(--space-2-5) var(--space-2);
+  align-items: center;
+  font-size: var(--text-sm);
+}
+.relation-column {
+  display: grid;
+  gap: var(--space-1-5);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.relation-column > li,
+.relation-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-0-5);
+  min-width: 0;
+  padding: var(--space-1-5) var(--space-2);
+  border: 2px solid var(--board-border);
+  border-radius: var(--radius-lg);
+  background: var(--board-card-bg);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.relation-center {
+  border-color: var(--st-human);
+  font-weight: 700;
+}
+.relation-arrow {
+  color: var(--board-muted-fg);
+}
+.relation-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-1);
+}
+.relation-goal {
+  margin-left: var(--space-2-5);
+  font-size: var(--text-md);
+}
+.relation-family {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-2);
+  margin-top: var(--space-2-5);
+  font-size: var(--text-sm);
 }
-.relation-column {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
+.relation-family > .relation-column {
+  display: flex;
+  flex-wrap: wrap;
 }
-.relation-center {
-  border: 1px solid currentColor;
-  border-radius: 6px;
-  padding: 0.25rem 0.5rem;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.relation-goal {
-  font-weight: normal;
-  font-size: 0.9em;
+@media (max-width: 720px) {
+  .relation-figure {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .relation-arrow {
+    justify-self: center;
+    transform: rotate(90deg);
+  }
 }
 
 /* 理由を書いて押す、却下・差し戻しの口 */
@@ -1437,6 +1463,19 @@ div.hint {
   overflow-wrap: anywhere;
 }
 
+/* タスクのフローの段の図（#1458 の決定 9）: 段は押すと、その段の細かいステップの図が下に開く。 */
+.task-flow-stage {
+  cursor: pointer;
+}
+.task-flow-stage:focus-visible {
+  outline: 2px solid var(--board-link);
+}
+.task-flow-stage-body {
+  margin-top: var(--space-1-5);
+  padding-top: var(--space-1-5);
+  border-top: 1px dashed var(--board-border);
+  overflow-x: auto;
+}
 /* タスクのフローの図の凡例（#1694） */
 .task-flow-figure {
   margin: 0;
