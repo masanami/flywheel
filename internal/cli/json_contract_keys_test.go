@@ -50,6 +50,7 @@ func loadJSONContract(_ *testing.T) jsonContract {
 			"log":                {contractKeys("activities")},
 			"mark-read":          {contractKeys("challenge_id changed source_binding")},
 			"metrics":            {contractKeys("definitions metrics occurrences period target_challenges")},
+			"metrics flows":      {contractKeys("definitions filters period versions")},
 			"op add":             {contractKeys("operation")},
 			"op exec":            {contractKeys("phase")},
 			"plan":               {contractKeys("challenge plan")},

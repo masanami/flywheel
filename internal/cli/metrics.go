@@ -28,26 +28,35 @@ func runMetrics(a Args) (any, error) {
 		}
 		return textOutput{json: view.FromMetricsCompare(r), text: metricsCompareText(r)}, nil
 	}
-	var opt core.MetricsOptions
-	for _, f := range []struct {
-		name string
-		dst  **time.Time
-	}{{"since", &opt.Since}, {"until", &opt.Until}} {
-		v, ok := a.Values[f.name]
-		if !ok {
-			continue
-		}
-		d, err := time.ParseInLocation(core.MetricsDateLayout, v, time.Local)
-		if err != nil {
-			return nil, NewError(CodeUsageError, fmt.Sprintf("--%s は YYYY-MM-DD の日付で指定してください: %q", f.name, v))
-		}
-		*f.dst = &d
+	since, until, err := metricsPeriodArgs(a)
+	if err != nil {
+		return nil, err
 	}
-	m, err := a.Store.Metrics(context.Background(), opt)
+	m, err := a.Store.Metrics(context.Background(), core.MetricsOptions{Since: since, Until: until})
 	if err != nil {
 		return nil, mapCoreErr(err)
 	}
 	return textOutput{json: view.FromMetrics(m), text: metricsText(m)}, nil
+}
+
+// metricsPeriodArgs は --since・--until をローカルの時刻の日付として読む。指定の無い端は nil。
+// `metrics` と `metrics flows` が同じ受け方をする。
+func metricsPeriodArgs(a Args) (since, until *time.Time, err error) {
+	for _, f := range []struct {
+		name string
+		dst  **time.Time
+	}{{"since", &since}, {"until", &until}} {
+		v, ok := a.Values[f.name]
+		if !ok {
+			continue
+		}
+		d, perr := time.ParseInLocation(core.MetricsDateLayout, v, time.Local)
+		if perr != nil {
+			return nil, nil, NewError(CodeUsageError, fmt.Sprintf("--%s は YYYY-MM-DD の日付で指定してください: %q", f.name, v))
+		}
+		*f.dst = &d
+	}
+	return since, until, nil
 }
 
 func metricsFloat(v *float64, format string) string {
