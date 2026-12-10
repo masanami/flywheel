@@ -119,19 +119,25 @@ func decodeContractStatus(stdout []byte) (*core.ContractStatus, bool) {
 }
 
 // decodeDefinition は definition を読む。無い・null・オブジェクトでない・source か sha256 が文字列でないときは nil
-// （値の閉集合は core が確かめる）。
+// （値の閉集合は core が確かめる）。content_sha256 は任意で、無い・文字列でないときは空にする。
 func decodeDefinition(raw json.RawMessage) *core.ContractDefinition {
 	if isJSONNull(raw) {
 		return nil
 	}
 	var d struct {
-		Source *string `json:"source"`
-		SHA256 *string `json:"sha256"`
+		Source        *string         `json:"source"`
+		SHA256        *string         `json:"sha256"`
+		ContentSHA256 json.RawMessage `json:"content_sha256"`
 	}
 	if json.Unmarshal(raw, &d) != nil || d.Source == nil || d.SHA256 == nil {
 		return nil
 	}
-	return &core.ContractDefinition{Source: *d.Source, SHA256: *d.SHA256}
+	out := &core.ContractDefinition{Source: *d.Source, SHA256: *d.SHA256}
+	var content string
+	if json.Unmarshal(d.ContentSHA256, &content) == nil {
+		out.ContentSHA256 = content
+	}
+	return out
 }
 
 // decodeQualityGate は quality_gate を読む。無い・null・オブジェクトでない・result か commit_sha が空でない文字列でない・

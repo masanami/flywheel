@@ -168,17 +168,19 @@ func decodeQualityGate(x *runstate.StepExecution) *contractQualityGate {
 	return g
 }
 
-// contractDefinition は契約の definition: 定義の出どころ（workspace・builtin）と定義のハッシュ。
+// contractDefinition は契約の definition: 定義の出どころ（workspace・builtin）と定義のハッシュと版の印。
+// content_sha256 は任意の欄で、始まりの記録に印の無い run では出さない（始めたときの中身を確かめられないので、後から作らない）。
 type contractDefinition struct {
-	Source string `json:"source"`
-	SHA256 string `json:"sha256"`
+	Source        string `json:"source"`
+	SHA256        string `json:"sha256"`
+	ContentSHA256 string `json:"content_sha256,omitempty"`
 }
 
 // definitionOf は run の定義の出どころとハッシュ。記録の無い（この版より前に始めた）run は、埋め込んだ定義で始めたものとして
 // YAML の sha256 を出す。
 func definitionOf(st *runstate.State) *contractDefinition {
 	if r := st.Definition; r != nil {
-		return &contractDefinition{Source: r.Source, SHA256: r.SHA256}
+		return &contractDefinition{Source: r.Source, SHA256: r.SHA256, ContentSHA256: r.ContentSHA256}
 	}
 	return &contractDefinition{Source: runstate.DefinitionBuiltin, SHA256: st.Workflow.Hash}
 }

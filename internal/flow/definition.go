@@ -50,6 +50,8 @@ type definition struct {
 	Path string
 	// SHA256 は定義のハッシュ（検査を通らなければ空）。
 	SHA256 string
+	// ContentSHA256 は版の印（contentHash。検査を通らなければ空）。
+	ContentSHA256 string
 	// WorkspacePrompts はワークスペースから写した指示文（定義のディレクトリからの相対。昇順）。
 	WorkspacePrompts []string
 	Problems         workflow.Problems
@@ -68,9 +70,9 @@ func (d *definition) cleanup() {
 	}
 }
 
-// record は run_started に残す定義の出どころとハッシュ。
+// record は run_started に残す定義の出どころとハッシュと版の印。
 func (d *definition) record() *runstate.DefinitionRecord {
-	r := &runstate.DefinitionRecord{Source: d.Source, SHA256: d.SHA256}
+	r := &runstate.DefinitionRecord{Source: d.Source, SHA256: d.SHA256, ContentSHA256: d.ContentSHA256}
 	if d.Source == runstate.DefinitionWorkspace {
 		r.Path, r.WorkspacePrompts = d.Path, d.WorkspacePrompts
 	}
@@ -171,7 +173,12 @@ func loadBuiltinDefinition(name, builtinDir, scriptsDir string) *definition {
 		d.Problems = asProblems(filepath.Join(builtinDir, name+".yaml"), err)
 		return d
 	}
-	d.WF, d.SHA256 = wf, wf.Hash
+	content, err := definitionContentHash(wf, scriptsDir)
+	if err != nil {
+		d.Problems = asProblems(wf.Path, err)
+		return d
+	}
+	d.WF, d.SHA256, d.ContentSHA256 = wf, wf.Hash, content
 	return d
 }
 
@@ -264,6 +271,11 @@ func loadWorkspaceDefinition(workspace, name, builtinDir, scriptsDir, stageParen
 		d.Problems = remapProblems(asProblems(stageYAML, err), stage, src, FlowsDir(workspace), builtinDir, prompts)
 		d.cleanup()
 		return d, nil
+	}
+	// 版の印は、実行が読む写しから作る（組み込みから落ちた指示文も、写しの中の同じ相対パスで入る）。
+	if d.ContentSHA256, err = definitionContentHash(wf, scriptsDir); err != nil {
+		d.cleanup()
+		return nil, err
 	}
 	d.WF = wf
 	d.WorkspacePrompts = sortedKeys(prompts)

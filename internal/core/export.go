@@ -380,9 +380,12 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&storeVersion); err != nil {
 		return err
 	}
-	// 版 65 の書き出しには表 request_document が無い。要求の文書を持たない状態として読む（版 66 のストアへだけ）。
-	legacyWithoutRequestDocument := p.version == requestDocumentSchemaVersion-1 && storeVersion == requestDocumentSchemaVersion
-	if p.version != storeVersion && !legacyWithoutRequestDocument {
+	// 版 65・66 の書き出しには contract_run.definition_content_sha256 が無い。NULL として読む（版 67 のストアへだけ）。
+	// 版 65 の書き出しには表 request_document も無い。要求の文書を持たない状態として読む。
+	legacyWithoutContentHash := storeVersion == contentHashSchemaVersion &&
+		(p.version == requestDocumentSchemaVersion-1 || p.version == requestDocumentSchemaVersion)
+	legacyWithoutRequestDocument := legacyWithoutContentHash && p.version == requestDocumentSchemaVersion-1
+	if p.version != storeVersion && !legacyWithoutContentHash {
 		return importInvalid("schema version %d differs from the store's %d", p.version, storeVersion)
 	}
 	names, err := userTables(tx)
@@ -432,6 +435,14 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 
 	if _, err := tx.ExecContext(ctx, "PRAGMA defer_foreign_keys = ON"); err != nil {
 		return err
+	}
+	if legacyWithoutContentHash {
+		for _, row := range p.tables["contract_run"] {
+			// null の行（nil の map）へは代入できない。補わずに、insertRows の行の形の検査で誤りにする。
+			if _, ok := row["definition_content_sha256"]; !ok && row != nil {
+				row["definition_content_sha256"] = nil
+			}
+		}
 	}
 	for _, n := range names {
 		if err := insertRows(ctx, tx, n, p.tables[n]); err != nil {

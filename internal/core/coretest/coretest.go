@@ -1286,7 +1286,7 @@ func FillAllTables(t *testing.T, workspace string) {
 			{`UPDATE contract_run SET linux_ci = '{"attempt":1,"commit_sha":"abc123","conclusion":"success","detail":"d","needed":true,"outcome":"passed","run_url":"https://github.com/o/r/actions/runs/1","workflow":"CI"}' WHERE id = 1`, nil},
 			{`UPDATE contract_run SET promotion_gate = '{"attempt":1,"commit_sha":"abc123","detail":"d \"q\"","result":"pass"}', promotion_awaited = 1 WHERE id = 1`, nil},
 			{`UPDATE contract_run SET definition_graph = '{"steps":[{"id":"implement","kind":"llm"},{"id":"review","kind":"gate"}],"transitions":[{"from":"implement","outcome":"pass","to":"review"}]}' WHERE id = 1`, nil},
-			{`UPDATE contract_run SET definition_source = 'workspace', definition_sha256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' WHERE id = 1`, nil},
+			{`UPDATE contract_run SET definition_source = 'workspace', definition_sha256 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', definition_content_sha256 = 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210' WHERE id = 1`, nil},
 			{`UPDATE task SET planned_flow = 'ticket-light', flow_reason = '小さな変更なので "quoted"' WHERE id = 1`, nil},
 			{`INSERT INTO contract_run_step (contract_run_id, seq, step, kind, attempt, state, outcome, started_at, ended_at, cost_usd, cost_unknown, model, models_used, effort, findings_count)
 			  VALUES (1, 1, 'analyze', 'agent', 1, 'finished', 'ok', ?, ?, 1234567, 1, 'm1', '["m1","m2"]', 'medium', 2)`, []any{at, at}},
