@@ -395,12 +395,13 @@ func TestAcquireDelegationSlot_DirtyBranchHolderDoesNotWait(t *testing.T) {
 	switchStateAt(g, p1, "", false)
 	switchStateAt(g, p2, "fix/issue-457-pr", true)
 	dc := &delegationContext{Repo: repo, Follow: &followBranch{Branch: "fix/issue-457-pr"}}
-	in := DelegateInput{Git: g, AgentDecl: &AgentDeclaration{TimeoutSec: AgentTimeoutSec{Delegate: 30}}}
+	// 待つ実装なら、委譲の時間の上限（120 秒）まで返らない。下の 60 秒は、待ったかどうかを分けるためだけの値。
+	in := DelegateInput{Git: g, AgentDecl: &AgentDeclaration{TimeoutSec: AgentTimeoutSec{Delegate: 120}}}
 	start := time.Now()
 	if _, err := s.acquireDelegationSlot(ctx, in, dc, bindRunForTest(ctx), nil); !errors.Is(err, ErrSlotUnavailable) {
 		t.Fatalf("error = %v, want ErrSlotUnavailable", err)
 	}
-	if el := time.Since(start); el > 5*time.Second {
+	if el := time.Since(start); el > 60*time.Second {
 		t.Errorf("waited %v, want no wait", el)
 	}
 }

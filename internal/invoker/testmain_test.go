@@ -95,6 +95,9 @@ type fakeStep struct {
 	ControlResult string          `json:"control_result"`
 	ControlData   json.RawMessage `json:"control_data"`
 	Stderr        string          `json:"stderr"`
+	// StderrDrained が真なら、Stderr の後に管の容量を超える改行を書く。書き終えた時点で、読む側は Stderr の文を
+	// 読み終えている（次の手順の出力より先に読ませる待ち合わせ）。
+	StderrDrained bool `json:"stderr_drained"`
 	// HoldPipes が非空なら、標準出力と標準エラーを引き継いだ孫のプロセス（sleep）を起動し、その pid をこのファイルへ書く。
 	HoldPipes string `json:"hold_pipes"`
 	// Exit が真なら、すぐに ExitCode で終わる。
@@ -164,6 +167,9 @@ func runFakeScript(fx fakeClaudeFixture) int {
 		}
 		fmt.Print(st.Out)
 		fmt.Fprint(os.Stderr, st.Stderr)
+		if st.StderrDrained {
+			fmt.Fprint(os.Stderr, strings.Repeat("\n", 1<<20))
+		}
 		if st.HoldPipes != "" {
 			child := exec.Command("/bin/sleep", "60")
 			child.Stdout, child.Stderr = os.Stdout, os.Stderr

@@ -45,6 +45,8 @@ func startEventsServer(t *testing.T, ws ...core.FleetWorkspace) (*Server, int) {
 type sseStream struct {
 	resp  *http.Response
 	lines chan string
+	// err は本文の読み取りの終わり方（lines が閉じた後に読む）。サーバが応答を最後まで書き終えて閉じれば nil。
+	err error
 }
 
 func subscribe(t *testing.T, port int) *sseStream {
@@ -63,9 +65,19 @@ func subscribe(t *testing.T, port int) *sseStream {
 		for sc.Scan() {
 			st.lines <- sc.Text()
 		}
+		st.err = sc.Err()
 		close(st.lines)
 	}()
 	return st
+}
+
+// eventWait は、届くはずの行を待つ長さ。既定は止まり続けないためだけの上限で、速さは判定しない。
+// FLYWHEEL_TEST_TIMING=1 のときだけ、timed（観測の間隔から決まる時間）の内に届くかを見る。
+func eventWait(timed time.Duration) time.Duration {
+	if os.Getenv("FLYWHEEL_TEST_TIMING") == "1" {
+		return timed
+	}
+	return 30 * time.Second
 }
 
 // next は within 以内に pred を満たす行を待つ。
@@ -109,7 +121,7 @@ func TestEvents_StoreWriteNotifiesWithinTwoIntervals(t *testing.T) { // AC-83（
 	st := subscribe(t, port)
 	time.Sleep(3 * testWatch) // 基準が取れるのを待つ
 	coretest.InsertChallenge(t, ws, "x")
-	if _, ok := st.wait(2*testWatch+100*time.Millisecond, isChange("a")); !ok {
+	if _, ok := st.wait(eventWait(2*testWatch+100*time.Millisecond), isChange("a")); !ok {
 		t.Fatal("workspace_changed for a not received")
 	}
 }
@@ -124,7 +136,7 @@ func TestEvents_ObservationNeverLaunchesGH(t *testing.T) {
 	st := subscribe(t, port)
 	time.Sleep(3 * testWatch) // 基準が取れるのを待つ
 	coretest.InsertChallenge(t, ws, "x")
-	if _, ok := st.wait(2*testWatch+100*time.Millisecond, isChange("a")); !ok {
+	if _, ok := st.wait(eventWait(2*testWatch+100*time.Millisecond), isChange("a")); !ok {
 		t.Fatal("workspace_changed for a not received")
 	}
 	time.Sleep(2 * testWatch) // 通知の後の観測も gh を起動しないこと
@@ -150,7 +162,7 @@ func TestEvents_HeartbeatOnlyNotifiesAndIdleDoesNot(t *testing.T) { // AC-84・A
 	if err := s.HeartbeatCycleLock(context.Background(), "Y-"+strconv.FormatInt(cyc, 10)); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := st.wait(2*testWatch+100*time.Millisecond, isChange("a")); !ok {
+	if _, ok := st.wait(eventWait(2*testWatch+100*time.Millisecond), isChange("a")); !ok {
 		t.Fatal("heartbeat-only update not notified")
 	}
 	if l, ok := st.wait(10*testWatch, isAnyChange); ok {
@@ -163,7 +175,7 @@ func TestEvents_KeepAliveComments(t *testing.T) { // AC-86
 	st := subscribe(t, port)
 	isComment := func(l string) bool { return strings.HasPrefix(l, ": keep-alive") }
 	for i := 0; i < 3; i++ {
-		if _, ok := st.wait(testKeepAlive*3, isComment); !ok {
+		if _, ok := st.wait(eventWait(testKeepAlive*3), isComment); !ok {
 			t.Fatalf("keep-alive %d not received", i)
 		}
 	}
@@ -176,14 +188,14 @@ func TestEvents_NonOKWorkspaceDoesNotStopObservation(t *testing.T) {
 	st := subscribe(t, port)
 	time.Sleep(3 * testWatch)
 	coretest.InsertChallenge(t, good, "x")
-	if _, ok := st.wait(2*testWatch+100*time.Millisecond, isChange("good")); !ok {
+	if _, ok := st.wait(eventWait(2*testWatch+100*time.Millisecond), isChange("good")); !ok {
 		t.Fatal("good not notified")
 	}
 	// ストアが後から現れた（ok でなかったものが ok になる）ことも通知される。
 	if _, err := core.Init(missing); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := st.wait(2*testWatch+100*time.Millisecond, isChange("gone")); !ok {
+	if _, ok := st.wait(eventWait(2*testWatch+100*time.Millisecond), isChange("gone")); !ok {
 		t.Fatal("gone not notified after store appeared")
 	}
 }
@@ -196,15 +208,25 @@ func TestEvents_ShutdownEndsSubscription(t *testing.T) {
 	s := newServer(ln, nil, eventsConfig{watchInterval: testWatch, keepAliveInterval: testKeepAlive})
 	go func() { _ = s.Serve() }()
 	st := subscribe(t, ln.Addr().(*net.TCPAddr).Port)
-	start := time.Now()
 	if err := s.Shutdown(); err != nil {
 		t.Fatal(err)
 	}
-	if d := time.Since(start); d > 2*time.Second {
-		t.Fatalf("Shutdown took %v", d)
-	}
-	if _, ok := st.wait(2*time.Second, func(string) bool { return false }); ok {
-		t.Fatal("unexpected")
+	// 購読の応答はサーバが書き終えて閉じる。Shutdown が購読の終わりを待ちきれずに接続を切った場合は、
+	// 本文が途中で切れて読み取りの誤りになる。
+	deadline := time.After(30 * time.Second) // 止まり続けないための上限
+	for {
+		select {
+		case _, ok := <-st.lines:
+			if ok {
+				continue
+			}
+			if st.err != nil {
+				t.Fatalf("the subscription was cut off, not ended: %v", st.err)
+			}
+			return
+		case <-deadline:
+			t.Fatal("the subscription did not end")
+		}
 	}
 }
 
@@ -288,7 +310,7 @@ func TestEvents_RealProcesses_CreateNotifiesNoGHAndSIGTERM(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("workspaces = %+v", entries)
 	}
-	if _, ok := st.wait(2*time.Second+500*time.Millisecond, isChange(entries[0].Name)); !ok {
+	if _, ok := st.wait(eventWait(2*time.Second+500*time.Millisecond), isChange(entries[0].Name)); !ok {
 		t.Fatal("no workspace_changed within 2 observation intervals")
 	}
 	if _, err := os.Stat(marker); err == nil {

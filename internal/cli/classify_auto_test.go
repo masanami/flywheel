@@ -167,7 +167,8 @@ func TestClassifyAuto_ConcurrentSameChallengeID_SecondGetsRunInProgress(t *testi
 	id := createForCase(t, ws)
 
 	started := filepath.Join(t.TempDir(), "started")
-	putFakeClaudeOnPATH(t, fakeClaudeOpts{Stdout: j1NotMineFixture, SleepSeconds: 3, StartedFile: started})
+	gate := newReleaseGate(t) // 2 つ目の呼び出しが終わるまで、1 つ目の claude を終わらせない
+	putFakeClaudeOnPATH(t, fakeClaudeOpts{Stdout: j1NotMineFixture, Wait: gate, StartedFile: started})
 
 	var wg sync.WaitGroup
 	var code1 int
@@ -184,6 +185,7 @@ func TestClassifyAuto_ConcurrentSameChallengeID_SecondGetsRunInProgress(t *testi
 	var stdout2, stderr2 bytes.Buffer
 	code2 := runWithLookPath([]string{"classify", "--auto", id, "--workspace", ws, "--json"}, strings.NewReader(""), &stdout2, &stderr2, defaultCommands(), lookPathFor(t))
 
+	gate.open(t)
 	wg.Wait()
 
 	if code1 != 0 {

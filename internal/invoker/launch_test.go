@@ -87,7 +87,8 @@ func TestLauncher_InvokeJudgment_TimedOut(t *testing.T) {
 	ws := newWorkspace(t)
 	in := baseLaunchInput(t, ws)
 	in.TimeoutSec = 1
-	fixturePath := writeFixture(t, fakeClaudeFixture{SleepSeconds: 5, ExitCode: 0, Stdout: `{"is_error":false,"structured_output":{}}`})
+	// 偽の claude は 60 秒眠る。下の 30 秒は、止めたのか自然に終わるのを待ったのかを分けるためだけの値。
+	fixturePath := writeFixture(t, fakeClaudeFixture{SleepSeconds: 60, ExitCode: 0, Stdout: `{"is_error":false,"structured_output":{}}`})
 	t.Setenv(envFixture, fixturePath)
 
 	l := NewLauncher()
@@ -99,8 +100,8 @@ func TestLauncher_InvokeJudgment_TimedOut(t *testing.T) {
 	if out.Result != core.RunResultTimedOut {
 		t.Errorf("Result = %v, want timed_out", out.Result)
 	}
-	if elapsed := time.Since(start); elapsed > 4*time.Second {
-		t.Errorf("took %s, want to be killed close to the 1s timeout", elapsed)
+	if elapsed := time.Since(start); elapsed > 30*time.Second {
+		t.Errorf("took %s, want to be killed at the 1s timeout", elapsed)
 	}
 }
 

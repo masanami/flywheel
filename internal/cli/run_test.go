@@ -249,7 +249,8 @@ func TestRun_SingleCloneSlot_SecondRunWhileFirstRuns_IsLocked(t *testing.T) {
 	b := newInProgressForRun(t, ws, nil)
 	started := filepath.Join(t.TempDir(), "started")
 	route := delegateRoute("completed")
-	route.SleepFirstSeconds = 2
+	gate := newReleaseGate(t)
+	route.WaitFirst = gate // 2 つ目の run が終わるまで、先行の委譲を終わらせない
 	route.StartedFile = started
 	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{route, j3Route("b")}, "")
 
@@ -268,6 +269,7 @@ func TestRun_SingleCloneSlot_SecondRunWhileFirstRuns_IsLocked(t *testing.T) {
 	go func() { defer wg.Done(); results[0] = runOne(a) }()
 	waitForFileWithTimeout(t, started, 30*time.Second)
 	results[1] = runOne(b) // 最初の委譲がスロットを持っている間に起動する
+	gate.open(t)
 	wg.Wait()
 
 	if results[0].code != 0 {
@@ -302,7 +304,8 @@ func TestRun_SingleWorktreeSlot_SameRepoSecondRun_IsLocked(t *testing.T) {
 	withFakeGHRoutesOnPATH(t, append(j2GHRoutes(t), fakeGHRoute{match: "repos/o/r/issues/9/comments?per_page=100&page=1", stdout: "[]"}))
 	started := filepath.Join(t.TempDir(), "started")
 	route := delegateRoute("completed")
-	route.SleepFirstSeconds = 6 // 後続が gh を通る間も、先行がスロットを持ち続ける余裕
+	gate := newReleaseGate(t)
+	route.WaitFirst = gate // 後続が終わるまで、先行がスロットを持ち続ける
 	route.StartedFile = started
 	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{route, j3Route("b")}, "")
 
@@ -321,6 +324,7 @@ func TestRun_SingleWorktreeSlot_SameRepoSecondRun_IsLocked(t *testing.T) {
 	go func() { defer wg.Done(); results[0] = runOne(a) }()
 	waitForFileWithTimeout(t, started, 30*time.Second)
 	results[1] = runOne(b) // 最初の委譲がスロットを持っている間に起動する
+	gate.open(t)
 	wg.Wait()
 
 	if results[0].code != 0 {
@@ -650,7 +654,8 @@ func TestRun_HoldsTheLockWhileRunningAndReleasesAfterwards(t *testing.T) {
 	newInProgressForRun(t, ws, nil)
 	started := filepath.Join(t.TempDir(), "started")
 	route := delegateRoute("completed")
-	route.SleepFirstSeconds = 3
+	gate := newReleaseGate(t)
+	route.WaitFirst = gate // ロックの確かめが済むまで、委譲を終わらせない
 	route.StartedFile = started
 	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{route, j3Route("b")}, "")
 
@@ -673,6 +678,7 @@ func TestRun_HoldsTheLockWhileRunningAndReleasesAfterwards(t *testing.T) {
 		t.Errorf("BeginCycle while run holds the lock: err = %v, want core.ErrLocked", err)
 	}
 	_ = st.Close()
+	gate.open(t)
 	<-done
 	if _, found := coretest.LockHolder(t, ws, "cycle_exec"); found {
 		t.Error("the lock is still held after run finished")

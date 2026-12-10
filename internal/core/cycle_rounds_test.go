@@ -496,8 +496,12 @@ func TestRunCycle_Rounds_AC36_LockHeartbeatAdvancesDuringTheWait(t *testing.T) {
 		}
 		first = lockHeartbeatNoFatal(t, f.s)
 		offset.Add(int64(10 * time.Minute)) // 周期（既定 60 秒）も、回収の時間（300 秒）も超えて進める
-		time.Sleep(100 * time.Millisecond)
-		during = lockHeartbeatNoFatal(t, f.s)
+		// 周期のゴルーチンが、進めた時計で heartbeat を打つまで待つ（上限は止まり続けないためだけ）。
+		during = first
+		for deadline := time.Now().Add(30 * time.Second); !during.After(first.Add(5*time.Minute)) && time.Now().Before(deadline); {
+			time.Sleep(5 * time.Millisecond)
+			during = lockHeartbeatNoFatal(t, f.s)
+		}
 		return ctx.Err()
 	}
 

@@ -27,8 +27,11 @@ type fakeClaudeRoute struct {
 	// （実行中の `cycle` を作るために使う。2 回目以降は眠らない。「最初」の判定は
 	// mkdir の成否で行い、並行する呼び出しの間でも 1 回だけ眠る）。
 	SleepFirstSeconds int
-	// StartedFile が非空なら、そのファイルへ touch する。SleepFirstSeconds が正の規則では、
-	// 眠る最初の呼び出しの開始時（眠る直前）だけ。そうでない規則では呼び出しのたびに。
+	// WaitFirst が非 nil なら、この規則の最初の呼び出しだけ、応答の前に印のファイルができるまで待つ
+	// （試験が open を呼ぶまで、実行中の run・cycle を作る。「最初」の判定は SleepFirstSeconds と同じ）。
+	WaitFirst *releaseGate
+	// StartedFile が非空なら、そのファイルへ touch する。SleepFirstSeconds が正か WaitFirst がある規則では、
+	// 最初の呼び出しの開始時（眠る・待つ直前）だけ。そうでない規則では呼び出しのたびに。
 	StartedFile string
 	// ArgvLogPath が非空なら、この規則に一致した呼び出しの引数列（"$*"）を 1 行ずつ追記する。
 	ArgvLogPath string
@@ -76,13 +79,17 @@ func putRoutedFakeClaudeOnPATH(t *testing.T, routes []fakeClaudeRoute, orderLogP
 			fmt.Fprintf(&b, "printf '%%s' \"$INPUT\" > %s\n", shellSingleQuote(r.StdinLogPath))
 		}
 		switch {
-		case r.SleepFirstSeconds > 0:
+		case r.SleepFirstSeconds > 0 || r.WaitFirst != nil:
 			marker := filepath.Join(markerDir, fmt.Sprintf("slept-%d", i))
 			touch := ""
 			if r.StartedFile != "" {
 				touch = fmt.Sprintf("touch %s; ", shellSingleQuote(r.StartedFile))
 			}
-			fmt.Fprintf(&b, "if mkdir %s 2>/dev/null; then %ssleep %d; fi\n", shellSingleQuote(marker), touch, r.SleepFirstSeconds)
+			hold := fmt.Sprintf("sleep %d", r.SleepFirstSeconds)
+			if r.WaitFirst != nil {
+				hold = r.WaitFirst.shell()
+			}
+			fmt.Fprintf(&b, "if mkdir %s 2>/dev/null; then %s%s\nfi\n", shellSingleQuote(marker), touch, hold)
 		case r.StartedFile != "":
 			fmt.Fprintf(&b, "touch %s\n", shellSingleQuote(r.StartedFile))
 		}

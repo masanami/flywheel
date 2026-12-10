@@ -763,15 +763,16 @@ func TestCycle_ReleasesTheLock_SecondCycleIsNotLocked(t *testing.T) {
 }
 
 // AC-150: cycle の実行中も、ID を指定した classify --auto <C-ID> は排他を待たずに実行できる
-// （cycle の最初の J1 が眠っている間に、別の課題への classify --auto が完了する）。
+// （cycle の最初の J1 が応答を返さずに待っている間に、別の課題への classify --auto が完了する）。
 func TestCycle_RunningCycleDoesNotBlockClassifyAutoByID(t *testing.T) {
 	parallelTools(t, false)
 	ws := setupWorkspaceWithPosition(t)
-	first := createTitled(t, ws, "first")   // cycle の J1 が最初に処理して眠る
+	first := createTitled(t, ws, "first")   // cycle の J1 が最初に処理して待つ
 	second := createTitled(t, ws, "second") // 実行中の cycle と並行して classify --auto <C-ID> する
 	started := filepath.Join(t.TempDir(), "started")
+	gate := newReleaseGate(t)
 	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{
-		{Match: fakeClaudeJ1Match, Tag: "J1", Stdout: j1MineFixture("P1"), SleepFirstSeconds: 4, StartedFile: started},
+		{Match: fakeClaudeJ1Match, Tag: "J1", Stdout: j1MineFixture("P1"), WaitFirst: gate, StartedFile: started},
 	}, "")
 
 	cycleDone := make(chan struct{})
@@ -780,7 +781,10 @@ func TestCycle_RunningCycleDoesNotBlockClassifyAutoByID(t *testing.T) {
 	var wg sync.WaitGroup
 	// 途中の t.Fatal でも、cycle の goroutine がテストの後始末（一時ディレクトリ・PATH の
 	// 復元）より後まで生き残らないようにする（後始末は登録の逆順に走る）。
-	t.Cleanup(wg.Wait)
+	t.Cleanup(func() {
+		gate.open(t)
+		wg.Wait()
+	})
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -804,6 +808,7 @@ func TestCycle_RunningCycleDoesNotBlockClassifyAutoByID(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("classify --auto %s exit = %d, want 0 while a cycle holds the lock (stderr=%s)", second, code, stderr.String())
 	}
+	gate.open(t)
 	wg.Wait()
 	if cycleExit != 0 {
 		t.Fatalf("cycle exit = %d (stderr=%s), want 0", cycleExit, cycleStderr.String())
