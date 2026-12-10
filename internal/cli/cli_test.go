@@ -638,6 +638,8 @@ func TestDefaultCommands_MatchCLIContract(t *testing.T) {
 	wantSet["unbind"] = true
 	// M4.5 S3: 同じ理由で、実装済みの `metrics` を個別に足す（`--compare` は S4 で足した）。
 	wantSet["metrics"] = true
+	// フローごとの実績評価の S1: 同じ理由で、`metrics flows` を個別に足す（仕様は docs/features/flow-metrics.md）。
+	wantSet["metrics flows"] = true
 	// M4.5 S3: 同じ理由で、実装済みの `learn` を個別に足す（書式は TestLearnCommand_MatchesM45CLIContract が m4.5 の表と照合する）。
 	wantSet["learn"] = true
 	// M4.5 S4: 同じ理由で、実装済みの `improve` を個別に足す（書式は TestImproveCommand_MatchesM45CLIContract が m4.5 の表と照合する）。

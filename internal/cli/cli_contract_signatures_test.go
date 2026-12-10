@@ -56,13 +56,14 @@ func expectedCLISignatures(group string) map[string][]ifAPISignature {
 		}
 	case "learning":
 		return map[string][]ifAPISignature{
-			"dep add":  {{minPositional: 2, required: contractKeys(""), oneOf: nil}},
-			"dep rm":   {{minPositional: 2, required: contractKeys(""), oneOf: nil}},
-			"improve":  {{minPositional: 0, required: contractKeys(""), oneOf: nil}},
-			"learn":    {{minPositional: 0, required: contractKeys(""), oneOf: nil}},
-			"metrics":  {{minPositional: 0, required: contractKeys(""), oneOf: nil}},
-			"op exec":  {{minPositional: 0, required: contractKeys(""), oneOf: nil}},
-			"withdraw": {{minPositional: 1, required: contractKeys("reason"), oneOf: nil}},
+			"dep add":       {{minPositional: 2, required: contractKeys(""), oneOf: nil}},
+			"dep rm":        {{minPositional: 2, required: contractKeys(""), oneOf: nil}},
+			"improve":       {{minPositional: 0, required: contractKeys(""), oneOf: nil}},
+			"learn":         {{minPositional: 0, required: contractKeys(""), oneOf: nil}},
+			"metrics":       {{minPositional: 0, required: contractKeys(""), oneOf: nil}},
+			"metrics flows": {{minPositional: 0, required: contractKeys(""), oneOf: nil}},
+			"op exec":       {{minPositional: 0, required: contractKeys(""), oneOf: nil}},
+			"withdraw":      {{minPositional: 1, required: contractKeys("reason"), oneOf: nil}},
 		}
 	default:
 		panic("unknown CLI contract group")

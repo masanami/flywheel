@@ -57,6 +57,8 @@ var worklogReadOnlyCommands = map[string]bool{
 	"runs": true,
 	// metrics（M4.5 S3）はストアを読むだけで何も書かない。
 	"metrics": true,
+	// metrics flows もストアを読むだけで何も書かない。
+	"metrics flows": true,
 	// export（M5 S1）はストアを読んでファイルへ書くだけで、ストアを書かない。
 	"export": true,
 	// cycle status（S4a）は状態を読む（止まった周を中断で閉じる cycle の書き込みは activity に現れない）。
