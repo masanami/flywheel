@@ -11,6 +11,13 @@ export const SUPERVISOR_REASON = "スーパーバイザーが確認中";
 export const SLOT_ACTION = "対話の欄で相談する";
 // 見出しの下の 1 行の説明（試作 v8 の turn.html）。並びは種類の順なので「大きい順」とは書かない。
 export const WAITING_LEAD = "行を押すと中身と推奨が出て、そこでだけ押せます。";
+// ブラウザの通知の許可の案内（見出しの下）。
+export const NOTIFICATION_GUIDE =
+  "計画の承認・完了確認・回答・main マージの承認の待ちが増えたら、OS の通知で知らせます。";
+export const NOTIFICATION_ALLOW = "通知を許可する";
+export const NOTIFICATION_DENIED =
+  "通知が止められています。ブラウザのサイトの設定から許可に戻せます。";
+export const NOTIFICATION_UNSUPPORTED = "このブラウザでは通知を出せません。";
 // 開いた行の中の、課題の詳細へのリンク。
 export const DETAIL_LINK = "詳細";
 // 仕様の下書きに残った問いの保留の行で、回答のボタンの代わりに出す案内。問いの数が分かるときは数も添える。

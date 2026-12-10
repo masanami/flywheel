@@ -24,6 +24,7 @@ import { Toasts } from "./Toasts.tsx";
 import { TopBar } from "./TopBar.tsx";
 import { type Route, hrefOf, useHashRoute } from "./route.ts";
 import { NEW_SCREENS } from "./screens.tsx";
+import { useWaitingNotification } from "./useWaitingNotification.ts";
 
 export const NO_AGENTS_TEXT = "エージェントがありません。";
 export { LOADING_TEXT };
@@ -31,6 +32,7 @@ export { LOADING_TEXT };
 // 画面の枠組み: 左の列（エージェント）・上の帯と本文（1 つの列）・右の対話の欄（上端から下端まで）。
 export function Shell({ live }: { live: LiveState }) {
   const [route, go] = useHashRoute();
+  useWaitingNotification(live);
   const agents = live.workspaces;
   const first = agents[0];
 
