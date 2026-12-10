@@ -270,6 +270,9 @@ func (s *Store) applyJ5Task(ctx context.Context, runIDDisplay, challengeIDDispla
 	if v.Requality != nil {
 		after[activityKeyRequality] = requalityActivity(*v.Requality)
 	}
+	if v.ConflictOverriddenFrom != "" {
+		after[activityKeyConflictOverriddenFrom] = v.ConflictOverriddenFrom
+	}
 
 	if v.Verdict == J5VerdictUncertain {
 		_, err := s.transitionAsInvoker(ctx, runIDDisplay, challengeIDDisplay, OpHold, func(ctx context.Context, tc *transitionCtx) error {
