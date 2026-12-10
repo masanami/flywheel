@@ -112,7 +112,10 @@ export function waitingTotal(c: WaitingCounts): number {
 }
 
 // 横断の取得結果を正本にする。取得失敗や欠落を 0 件とは扱わない。
-export function fleetWaiting(live: LiveState, name: string) {
+export function fleetWaiting(
+  live: Pick<LiveState, "needsHuman" | "fleetError">,
+  name: string,
+) {
   if (live.fleetError || live.needsHuman?.unreadable_workspaces.includes(name))
     return { state: "error" } as const;
   if (!live.needsHuman) return { state: "loading" } as const;

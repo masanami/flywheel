@@ -27,6 +27,7 @@ import {
   buildWaitingRows,
 } from "../../shell/waitingRows.ts";
 import { WaitingGreeting } from "./Greeting.tsx";
+import { NotificationGuide } from "./NotificationGuide.tsx";
 import {
   AI_EMPTY,
   AI_READ_ERROR,
@@ -348,6 +349,7 @@ export function WaitingScreen({
           <span className="waiting-count"> {rows.length} 件</span>
         ) : null}
       </h2>
+      <NotificationGuide />
       <WaitingGreeting
         key={agentName}
         live={live}
