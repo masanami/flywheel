@@ -135,6 +135,17 @@ func TestInstructions_J2DoesNotReadTheLandingFromThePreviousPlanBody(t *testing.
 	}
 }
 
+// 計画の点検は、終わっていない前提の課題がこの計画の触れる対象を決めるときは、計画を出さず人に問い、
+// 進める回答があれば問い直さずに、食い違いうる受入基準を挙げる。待つ回答でも問い直さず、依存にして計画を出す（Issue #1829）。
+func TestJ2Prompt_AsksBeforePlanningWhenAnUnfinishedPrerequisiteDecidesTheSameTarget(t *testing.T) {
+	line := promptLine(t, promptSection(t, j2Instructions(t), "## 計画の点検"), "- 上流の課題やコメントから、この課題の前提になる")
+	requirePhrases(t, "the unfinished prerequisite rule", line,
+		"前提になる別の課題がまだ終わっておらず", "この計画の触れる対象（同じファイル・同じ決まり・同じ上限の値など）を決めると読める",
+		"計画を出さず 2 を選び", "前提が既定ブランチへ入るのを待つか、いまの決まりのまま進めるかを人に問う",
+		"進める回答が「保留の記録」か「問いと回答」にあれば問い直さず", "食い違いうる受入基準を計画の本文に挙げる",
+		"待つ回答でも問い直さず、前提の課題を依存に書いて計画を出す")
+}
+
 // AC-118・AC-407: j2.md の上限は、本文のバイト数に 300 を足した値。
 func TestJ2Prompt_LimitIsTheBodySizePlusTheHeadroom(t *testing.T) {
 	size := len(j2Instructions(t))
