@@ -442,12 +442,19 @@ func TestWorkspace_UnbornBranch(t *testing.T) {
 
 // git commit が成功した後に ctx が切れても、後始末（HEAD の取得・index の同期）は別の期限で
 // 続き、失敗（期限切れ）にならずに SHA を返す。post-commit フックの子が出力の管を握っている間
-// （git 自身は 0 で終了済み）に、フックが作った印のファイルを見て ctx を取り消す。
+// （git 自身は 0 で終了済み）に、フックが作った印のファイルを見て ctx を取り消す。順番は時間で作らない:
+// フックの子は git の終了を確かめてから印を作り、取り消しの印ができるまで出力の管を握り続ける。
 func TestWorkspace_CommitPathsKeepsTheCommitWhenCtxEndsAfterIt(t *testing.T) {
 	gitIdentity(t)
 	dir := newRepo(t)
 	marker := filepath.Join(t.TempDir(), "committed")
-	installHook(t, dir, "post-commit", "#!/bin/sh\n(sleep 0.5; touch '"+marker+"'; sleep 2) &\n")
+	canceled := filepath.Join(t.TempDir(), "canceled")
+	// 取り消しの前に管が閉じられないように、waitDelay を長くする。繰り返しの上限は止まり続けないためだけ。
+	old := waitDelay
+	waitDelay = 60 * time.Second
+	t.Cleanup(func() { waitDelay = old })
+	installHook(t, dir, "post-commit", "#!/bin/sh\ngit_pid=$PPID\n(n=0; while kill -0 $git_pid 2>/dev/null && [ $n -lt 600 ]; do sleep 0.05; n=$((n+1)); done\n"+
+		"touch '"+marker+"'\nn=0; while [ ! -e '"+canceled+"' ] && [ $n -lt 600 ]; do sleep 0.05; n=$((n+1)); done) &\n")
 	p := filepath.Join(dir, "export.json")
 	write(t, p, "{}")
 	w := NewWorkspace()
@@ -460,6 +467,7 @@ func TestWorkspace_CommitPathsKeepsTheCommitWhenCtxEndsAfterIt(t *testing.T) {
 		for {
 			if _, err := os.Stat(marker); err == nil {
 				cancel()
+				_ = os.WriteFile(canceled, nil, 0o644)
 				return
 			}
 			select {

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/masanami/flywheel/internal/core"
 	"github.com/masanami/flywheel/internal/core/coretest"
@@ -289,9 +290,43 @@ func TestCycle_OneSideFailingWaitsForTheOtherAndExitsNonZero(t *testing.T) {
 	seedExecWork(t, ws)
 	coretest.Exec(t, ws, `CREATE TRIGGER fail_plan BEFORE INSERT ON run
 		WHEN (SELECT side FROM cycle WHERE id = NEW.cycle_id) = 'plan' BEGIN SELECT RAISE(ABORT, 'boom'); END`)
-	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{{Match: "", Tag: "slow", Stdout: "{}", SleepFirstSeconds: 2}}, "")
+	// 順番は待ち合わせで作る: 計画の側は claude を起動する前に失敗するので、claude を呼ぶのは実行の側だけ。
+	// その偽の claude は、計画の側の周の終わりを確かめて印のファイルを作るまで終わらない。
+	gate := newReleaseGate(t)
+	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{{Match: "", Tag: "held", Stdout: "{}", WaitFirst: gate}}, "")
 
-	code, doc, stderr := runSidesCycle(t, ws)
+	type result struct {
+		code           int
+		stdout, stderr string
+	}
+	done := make(chan result, 1)
+	go func() {
+		code, stdout, stderr := runWithStarter(t, &fakeStarter{}, "cycle", "--workspace", ws, "--json")
+		done <- result{code, stdout, stderr}
+	}()
+	// 途中の t.Fatal でも、cycle の goroutine を残さない。
+	finished := false
+	t.Cleanup(func() {
+		if !finished {
+			gate.open(t)
+			<-done
+		}
+	})
+	deadline := time.Now().Add(60 * time.Second)
+	for len(coretest.QueryRows(t, ws, `SELECT 1 FROM cycle WHERE side = 'plan' AND ended_at IS NOT NULL`)) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the plan side did not end")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	gate.open(t)
+	res := <-done
+	finished = true
+	code, stderr := res.code, res.stderr
+	var doc sidesDoc
+	if err := json.Unmarshal([]byte(res.stdout), &doc); err != nil {
+		t.Fatalf("exit=%d stdout=%q stderr=%q: %v", code, res.stdout, stderr, err)
+	}
 
 	if code == 0 || !strings.Contains(stderr, `"error"`) {
 		t.Fatalf("exit=%d stderr=%s, want a failure", code, stderr)

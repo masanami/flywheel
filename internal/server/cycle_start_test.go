@@ -328,18 +328,23 @@ func TestNewReleaseStarterWait_ReportsAnImmediateFailure(t *testing.T) {
 // 待ちきれなかった後に子が失敗したら、ログの口に理由を残す（起動は成功として返す）。
 func TestNewReleaseStarterWait_LogsALateFailure(t *testing.T) {
 	ws := initWorkspaceWithWork(t)
-	exe := scriptExecutable(t, "sleep 0.3\necho 'merge に失敗' >&2\nexit 1\n")
+	// 子は、起動の口が返って印のファイルができるまで失敗しない（上限の約 60 秒は止まり続けないためだけ）。
+	release := filepath.Join(t.TempDir(), "release")
+	exe := scriptExecutable(t, "n=0\nwhile [ ! -e '"+release+"' ]; do n=$((n+1)); [ $n -gt 1200 ] && exit 2; sleep 0.05; done\necho 'merge に失敗' >&2\nexit 1\n")
 	logged := make(chan string, 1)
 	logf := func(format string, args ...any) { logged <- fmt.Sprintf(format, args...) }
 	if err := NewReleaseStarterWait(func() (string, error) { return exe, nil }, 10*time.Millisecond, logf)(ws, "C-1"); err != nil {
 		t.Fatalf("err = %v, want a started release", err)
+	}
+	if err := os.WriteFile(release, nil, 0o644); err != nil {
+		t.Fatal(err)
 	}
 	select {
 	case msg := <-logged:
 		if !strings.Contains(msg, "C-1") || !strings.Contains(msg, "merge に失敗") {
 			t.Fatalf("log = %q", msg)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("the late failure was not logged")
 	}
 }

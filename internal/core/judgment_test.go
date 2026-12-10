@@ -172,8 +172,8 @@ func TestRunJudgment_DoesNotHoldWriteLockWhileWaiting(t *testing.T) {
 		if err != nil {
 			t.Fatalf("concurrent CreateChallenge failed: %v", err)
 		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("concurrent write did not complete quickly; RunJudgment may be holding the write lock while waiting for the invoker")
+	case <-time.After(30 * time.Second): // 止まり続けないための上限（ロックを握っていれば、書き込みは busy で失敗する）
+		t.Fatal("concurrent write did not complete; RunJudgment may be holding the write lock while waiting for the invoker")
 	}
 
 	close(block)
@@ -213,19 +213,23 @@ func TestRunJudgment_UpdatesHeartbeatWhileWaiting(t *testing.T) {
 		t.Fatalf("could not parse run id from RunDir %q", runDir)
 	}
 
-	time.Sleep(120 * time.Millisecond)
-	row1, err := loadRunForTest(t, s, runID)
+	row, err := loadRunForTest(t, s, runID)
 	if err != nil {
-		t.Fatalf("load run (1): %v", err)
+		t.Fatalf("load run: %v", err)
 	}
-
-	time.Sleep(120 * time.Millisecond)
-	row2, err := loadRunForTest(t, s, runID)
-	if err != nil {
-		t.Fatalf("load run (2): %v", err)
-	}
-	if !row2.HeartbeatAt.After(row1.HeartbeatAt) {
-		t.Errorf("heartbeat did not advance: row1=%v row2=%v", row1.HeartbeatAt, row2.HeartbeatAt)
+	// heartbeat が 2 回進むまで待つ（1 回だけで止まる更新を通さない。上限は止まり続けないためだけ）。
+	for i := 1; i <= 2; i++ {
+		prev := row.HeartbeatAt
+		for deadline := time.Now().Add(30 * time.Second); !row.HeartbeatAt.After(prev) && time.Now().Before(deadline); {
+			time.Sleep(10 * time.Millisecond)
+			if row, err = loadRunForTest(t, s, runID); err != nil {
+				t.Fatalf("load run: %v", err)
+			}
+		}
+		if !row.HeartbeatAt.After(prev) {
+			t.Errorf("heartbeat did not advance (%d): stayed at %v", i, prev)
+			break
+		}
 	}
 
 	close(block)

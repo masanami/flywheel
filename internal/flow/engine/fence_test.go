@@ -455,11 +455,15 @@ func assertParsedWithinBudget(t *testing.T, name, command string, parsed int64) 
 	}
 }
 
-// assertLinearTime は、gen(n) の判定の時間が入力の大きさに比例するか（2 乗・指数で伸びないか）を、壁時計の絶対値ではなく、
-// 大きさ n と 2n の時間の比で見る。線形なら比は 2 前後、2 乗なら 4 前後。絶対時間も比も負荷（-race・並列）で揺れるので、
+// assertLinearTime は、環境変数 FLYWHEEL_TEST_TIMING=1 のときだけ、gen(n) の判定の時間が入力の大きさに比例するか
+// （2 乗・指数で伸びないか）を測る。未設定なら測らずに戻る（時間は負荷で揺れるので、既定では判定の手数で見る。
+// assertParsedWithinBudget）。壁時計の絶対値ではなく、大きさ n と 2n の時間の比で見る。線形なら比は 2 前後、2 乗なら 4 前後。絶対時間も比も負荷（-race・並列）で揺れるので、
 // 各大きさで数回測った最短を取り、比が上限を超えたときは測り直す（どの回も超えたときだけ落とす）。
 func assertLinearTime(t *testing.T, name string, n int, gen func(n int) string) {
 	t.Helper()
+	if os.Getenv("FLYWHEEL_TEST_TIMING") != "1" {
+		return
+	}
 	measure := func(n int) time.Duration {
 		in := []byte(`{"tool_input":{"command":` + quoteJSON(gen(n)) + `}}`)
 		best := time.Duration(1 << 62)
@@ -485,7 +489,8 @@ func assertLinearTime(t *testing.T, name string, n int, gen func(n int) string) 
 }
 
 // 入り組んだ入力でも、柵の判定にかかる時間は入力の長さにほぼ比例する（フックが時間切れになると Codex はコマンドを止めずに通す）。
-// 上限を超えた入力は、通さずに止める。時間は壁時計の絶対値でなく、入力を 2 倍にしたときの比と、判定の手数の数えで見る（#1700）。
+// 上限を超えた入力は、通さずに止める。既定では判定の手数の数えで見る（#1700）。入力を 2 倍にしたときの時間の比は、
+// FLYWHEEL_TEST_TIMING=1 のときだけ測る。
 func TestFenceHookIsFastOnPathologicalInputs(t *testing.T) {
 	for name, c := range map[string]struct {
 		n   int
@@ -530,8 +535,17 @@ func TestFenceHookNestedWrappingIsFast(t *testing.T) {
 
 // パイプでつないだコマンドが長く続いても、シェルへ渡るかの判定は 2 乗で伸びない。
 func TestFenceHookLongPipelineIsFast(t *testing.T) {
-	// 絶対時間は負荷（-race・並列）で揺れるので、入力を 2 倍にしたときの時間の比で伸びを見る（assertLinearTime）。
-	assertLinearTime(t, "long-pipeline", 50000, func(n int) string { return strings.Repeat("a|", n) + "cat" })
+	// 時間は負荷（-race・並列）で揺れるので、既定では判定の手数で見る。時間の比は FLYWHEEL_TEST_TIMING=1 のときだけ測る。
+	// パイプの辿りは構文解析器を呼ばないので、解析の長さの累計には出ない。段を辿り直して 2 乗で伸びると、判定の手数の
+	// 上限（meter）を使い切って止められるので、長い素のパイプが通ることで見る。
+	gen := func(n int) string { return strings.Repeat("a|", n) + "cat" }
+	long := gen(100000)
+	parsed, blocked := fenceHookParsed(long)
+	assertParsedWithinBudget(t, "long-pipeline", long, parsed)
+	if blocked {
+		t.Error("blocked: 長いだけのパイプは、判定の手数の上限の内で読みきって通す")
+	}
+	assertLinearTime(t, "long-pipeline", 50000, gen)
 	// パイプの先のシェルは、長く続いていても見つける。
 	cmd := "cat <<'EOF'" + strings.Repeat(" | a", 1000) + " | bash\ngit push origin main\nEOF"
 	if blocked, _ := FenceHook([]byte(`{"tool_input":{"command":`+quoteJSON(cmd)+`}}`), false, ""); !blocked {

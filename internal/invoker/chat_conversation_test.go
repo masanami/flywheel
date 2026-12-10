@@ -868,7 +868,8 @@ func TestConversation_StopKillsTheProcessGroupAndWaitsForExited(t *testing.T) {
 	if err := conv.Stop(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if d := time.Since(start); d > 4*time.Second {
+	// 止めるまでの時間は負荷で揺れるので、FLYWHEEL_TEST_TIMING=1 のときだけ見る（グループごと止めたことは assertGone で見る）。
+	if d := time.Since(start); os.Getenv("FLYWHEEL_TEST_TIMING") == "1" && d > 4*time.Second {
 		t.Errorf("Stop took %s", d)
 	}
 	// Stop が返った時点で、プロセスの終わりまで渡し終えている。
@@ -903,7 +904,11 @@ func TestConversation_ExitedEvenIfAGrandchildHoldsThePipes(t *testing.T) {
 func TestConversation_SendIsBoundedByItsContext(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "claude")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nexec /bin/sleep 60\n"), 0o755); err != nil {
+	// 偽の claude は、最初の行（設定の問い合わせ）を読み、次の行（発言）の 1 バイト目が届いたら印のファイルを作って、
+	// それ以上は読まない。
+	writing := filepath.Join(dir, "writing")
+	body := "#!/bin/sh\nIFS= read -r query\n/bin/dd bs=1 count=1 >/dev/null 2>&1\n: > '" + writing + "'\nexec /bin/sleep 60\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	setFakeClaudePath(t, dir)
@@ -913,13 +918,38 @@ func TestConversation_SendIsBoundedByItsContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = conv.Stop(context.Background()) }()
-	// 送る文は、管の容量（macOS・Linux とも 64KiB）を超えれば足りる。大きすぎると、遅い環境では、行を組み立てている
-	// 間に ctx が切れ、書き始める前に戻る（そのときは何も書いていないので、プロセスは止めない。main の CI で、
-	// 4MiB・300ms のときにそうなって落ちた）。書き込みが詰まってから ctx が切れるように、文を小さく、時間を長くする。
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	// 送る文は管の容量（macOS・Linux とも 64KiB）を超えるので、書き始めた後は読まれずに詰まる。書き込みが始まった
+	// ことを印のファイルで確かめてから ctx を取り消す（時間で順番を作らない）。
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if err := conv.Send(ctx, core.ChatUtterance{Text: strings.Repeat("x", 256<<10)}); !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("Send = %v, want deadline exceeded", err)
+	sent := make(chan error, 1)
+	go func() { sent <- conv.Send(ctx, core.ChatUtterance{Text: strings.Repeat("x", 256<<10)}) }()
+	for deadline := time.Now().Add(waitLimit); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(writing); err == nil {
+			break
+		}
+		select {
+		case err := <-sent:
+			t.Fatalf("Send returned before the write was blocked: %v", err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the utterance was never written")
+		}
+	}
+	select {
+	case err := <-sent:
+		t.Fatalf("Send returned although the engine does not read: %v", err)
+	default:
+	}
+	cancel()
+	select {
+	case err := <-sent:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("Send = %v, want context canceled", err)
+		}
+	case <-time.After(waitLimit):
+		t.Fatal("Send did not return after its context was canceled")
 	}
 	rec.waitExit(t)
 }
@@ -987,12 +1017,11 @@ func TestConversation_RateLimitOnStderrInALaterReply(t *testing.T) {
 func TestConversation_RateLimitOnStderrWithAFailedResultLine(t *testing.T) {
 	conv, rec := startFake(t, fakeClaudeFixture{Script: []fakeStep{
 		// 標準エラーを読み終えてから終わりの行が届くよう、2 行に分けて読ませる。
-		{Read: true, Stderr: "You've hit your session limit · resets 3am", Out: initLine + controlLine(t, "r1", "Bash", `{"command":"ls"}`, false)},
+		{Read: true, Stderr: "You've hit your session limit · resets 3am", StderrDrained: true, Out: initLine + controlLine(t, "r1", "Bash", `{"command":"ls"}`, false)},
 		{Read: true, Out: resultLine("error_during_execution", true, "", "0.1", "completed")},
 	}}, startInput(t))
 	send(t, conv, "a")
 	rec.waitPrompts(t, 1)
-	time.Sleep(200 * time.Millisecond)
 	if err := conv.Answer(context.Background(), "r1", core.ChatPromptAnswer{Decision: core.ChatDecisionDeny}); err != nil {
 		t.Fatal(err)
 	}
@@ -1005,14 +1034,13 @@ func TestConversation_RateLimitOnStderrWithAFailedResultLine(t *testing.T) {
 // 前の返事の間に標準エラーへ出た文は、後の返事の終わり方の判定に使わない。
 func TestConversation_StderrOfAnEarlierReplyIsNotUsed(t *testing.T) {
 	conv, rec := startFake(t, fakeClaudeFixture{ExitCode: 1, Script: []fakeStep{
-		{Read: true, Stderr: "You've hit your session limit · resets 3am", Out: initLine + controlLine(t, "r1", "Bash", `{"command":"ls"}`, false)},
+		{Read: true, Stderr: "You've hit your session limit · resets 3am", StderrDrained: true, Out: initLine + controlLine(t, "r1", "Bash", `{"command":"ls"}`, false)},
 		{Read: true, Out: resultLine("error_during_execution", true, "", "0.1", "completed")},
 		{Read: true, Out: resultLine("error_during_execution", true, "boom", "0.2", "completed")},
 		{Read: true, Exit: true},
 	}}, startInput(t))
 	send(t, conv, "a")
 	rec.waitPrompts(t, 1)
-	time.Sleep(200 * time.Millisecond)
 	if err := conv.Answer(context.Background(), "r1", core.ChatPromptAnswer{Decision: core.ChatDecisionDeny}); err != nil {
 		t.Fatal(err)
 	}

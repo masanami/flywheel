@@ -690,7 +690,7 @@ func TestIngest_DoesNotHoldWriteLockWhileFetching(t *testing.T) {
 
 	// 取得がストアの書き込みロックを保持していれば、この CreateChallenge は
 	// busy_timeout（テスト用の短縮値ではなく本番の 5000ms）を待つことになる。
-	// 保持していなければ即座に成功するはずなので、余裕を持った上限で検証する。
+	// その場合は ErrBusy で失敗する。保持していなければ成功する。
 	createDone := make(chan error, 1)
 	go func() {
 		_, err := storeB.CreateChallenge(context.Background(), ChannelCLI, CreateInput{Title: "concurrent"})
@@ -702,7 +702,7 @@ func TestIngest_DoesNotHoldWriteLockWhileFetching(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CreateChallenge() during fetch error = %v, want nil (fetch はストアの書き込みロックを保持しない)", err)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second): // 止まり続けないための上限
 		t.Fatal("CreateChallenge() blocked while ListOpenIssues was in flight; fetch must not hold the write lock")
 	}
 

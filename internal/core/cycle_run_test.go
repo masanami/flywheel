@@ -652,8 +652,12 @@ func TestRunCycle_HeartbeatsTheLockWhileRunning(t *testing.T) {
 	var first, last time.Time
 	inv := &cycleFakeInvoker{handle: func(cycleCall) JudgmentLaunchOutput {
 		first = lockHeartbeatNoFatal(t, f.s)
-		time.Sleep(150 * time.Millisecond)
-		last = lockHeartbeatNoFatal(t, f.s)
+		// heartbeat が進むまで待つ（上限は止まり続けないためだけ）。
+		last = first
+		for deadline := time.Now().Add(30 * time.Second); !last.After(first) && time.Now().Before(deadline); {
+			time.Sleep(10 * time.Millisecond)
+			last = lockHeartbeatNoFatal(t, f.s)
+		}
 		return succeeded(j1Output(t, j1RawOutput{Verdict: "not_mine", Reason: "r"}))
 	}}
 	in := f.input(inv)

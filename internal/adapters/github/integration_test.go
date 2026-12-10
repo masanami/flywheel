@@ -240,7 +240,9 @@ func TestClientMethods_TimeOutAndLeaveNoProcessBehind(t *testing.T) {
 	t.Setenv(envSleepSeconds, "30")
 	t.Setenv("PATH", dir)
 
-	c, err := New(Options{Timeout: 200 * time.Millisecond})
+	// 上限は、負荷の高いときでも偽 gh が pid ファイルを書き終える長さにする。下の 20 秒は、止めたのか
+	// 偽 gh（30 秒眠る）の自然な終わりを待ったのかを分けるためだけの値。
+	c, err := New(Options{Timeout: 3 * time.Second})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -254,7 +256,7 @@ func TestClientMethods_TimeOutAndLeaveNoProcessBehind(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("want errors.Is(err, context.DeadlineExceeded), got %v", err)
 	}
-	if elapsed > 5*time.Second {
+	if elapsed > 20*time.Second {
 		t.Fatalf("took too long to time out: %s", elapsed)
 	}
 

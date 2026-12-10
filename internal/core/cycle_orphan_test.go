@@ -109,7 +109,7 @@ func TestReadCycleStatus_JudgesCyclesWithAPIDByProcessLiveness(t *testing.T) {
 }
 
 // 閉じる対象が無ければ、ReadCycleStatus は書き込み（BEGIN IMMEDIATE）を取らない。別の書き込みが開いている間も、
-// 書き込みを待たずに返ることで確かめる（書き込みを取るなら、開いている書き込みが終わるまで待つ）。
+// 返ることで確かめる（書き込みを取るなら、開いている書き込みが終わらないので、busy_timeout の後に失敗する）。
 func TestReadCycleStatus_DoesNotWriteWhenNothingToClose(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
@@ -122,23 +122,21 @@ func TestReadCycleStatus_DoesNotWriteWhenNothingToClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = other.Close() })
-	const hold = 3 * time.Second
 	locked := make(chan struct{})
+	release := make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
 		done <- other.db.Write(context.Background(), func(_ *sql.Tx) error {
 			close(locked)
-			time.Sleep(hold)
+			<-release // ReadCycleStatus が返るまで、書き込みを開いたままにする
 			return nil
 		})
 	}()
 	<-locked
-	start := time.Now()
-	if _, err := s.ReadCycleStatus(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if elapsed := time.Since(start); elapsed >= hold/2 {
-		t.Errorf("ReadCycleStatus waited %v for the open write; it should not take the write lock when nothing is to be closed", elapsed)
+	_, readErr := s.ReadCycleStatus(context.Background())
+	close(release)
+	if readErr != nil {
+		t.Errorf("ReadCycleStatus while a write is open: %v; it should not take the write lock when nothing is to be closed", readErr)
 	}
 	if err := <-done; err != nil {
 		t.Fatal(err)

@@ -508,7 +508,7 @@ func TestKeepCycleLock_TicksHeartbeatUntilStopped(t *testing.T) {
 	// 止める（stop は複数回呼んでも安全なので、下の明示的な stop() と共存できる）。
 	t.Cleanup(stop)
 
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second) // 止まり続けないための上限
 	for {
 		after, err := loadLockForTest(t, s, cycleLockName)
 		if err != nil {
@@ -585,7 +585,7 @@ func TestKeepCycleLock_ExitsWhenContextIsCanceled(t *testing.T) {
 	// stopped が close されることを直接確かめる。
 	select {
 	case <-stopped:
-	case <-time.After(2 * time.Second):
+	case <-time.After(30 * time.Second): // 止まり続けないための上限
 		t.Fatal("KeepCycleLock's goroutine did not exit within the deadline after ctx was canceled (without calling stop())")
 	}
 }

@@ -69,7 +69,11 @@ func TestIngest_DoesNotHoldStoreWriteLockWhileGHIsInFlight(t *testing.T) {
 	writeSourcesDeclaration(t, ws, singleSourceForTimingDeclaration)
 
 	startedFile := filepath.Join(t.TempDir(), "gh-started")
-	dir, _ := writeSleepyFakeGH(t, "3", startedFile)
+	gate := newReleaseGate(t) // create が終わるまで、偽の gh を終わらせない
+	dir := t.TempDir()
+	if err := writeExecutable(filepath.Join(dir, "gh"), []byte("#!/bin/sh\ntouch "+shellSingleQuote(startedFile)+"\n"+gate.shell()+"\necho '[]'\n")); err != nil {
+		t.Fatal(err)
+	}
 	addToolDir(t, dir)
 
 	ingestDone := make(chan int, 1)
@@ -82,6 +86,7 @@ func TestIngest_DoesNotHoldStoreWriteLockWhileGHIsInFlight(t *testing.T) {
 	// 以前は失敗経路で t.Fatal すると goroutine を回収せずに抜け、t.TempDir
 	// の後始末やプロセス終了と競合しうる状態のまま残っていた）。
 	t.Cleanup(func() {
+		gate.open(t)
 		select {
 		case <-ingestDone:
 		case <-time.After(15 * time.Second):
@@ -108,8 +113,9 @@ func TestIngest_DoesNotHoldStoreWriteLockWhileGHIsInFlight(t *testing.T) {
 	}
 	// waitChild は上限に達すると自身でプロセスを kill してから t.Fatal する
 	// （confirm_test.go）。ここでは「別プロセスの create が待たされずに
-	// 成功する」ことを確かめたいので、上限は余裕を持たせつつ短めにする。
-	code := waitChild(t, createCmd, 2*time.Second)
+	// 成功する」ことを確かめたい。gh は印のファイルを作るまで終わらないので、ingest が書き込みのロックを握っていれば
+	// create は store_busy で失敗する。上限は止まり続けないためだけのもの。
+	code := waitChild(t, createCmd, 30*time.Second)
 	if code != 0 {
 		t.Fatalf("create（別プロセス）while gh is in flight: exit=%d (stdout=%q stderr=%q), want 0 (store_busy であってはならない)",
 			code, createStdout.String(), createStderr.String())

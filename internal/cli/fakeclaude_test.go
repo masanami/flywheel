@@ -27,6 +27,8 @@ type fakeClaudeOpts struct {
 	// SleepSeconds が正なら、標準出力を書く前にその秒数だけ眠る
 	// （時間の上限・並行実行のテストに使う）。
 	SleepSeconds int
+	// Wait が非 nil なら、標準出力を書く前に印のファイルができるまで待つ（実行中の呼び出しを作る）。
+	Wait *releaseGate
 	// StartedFile が非空なら、標準入力を受け取った直後にこのファイルへ
 	// touch する（「起動された」ことをポーリングなしで合図するため）。
 	StartedFile string
@@ -58,6 +60,9 @@ func writeFakeClaude(t *testing.T, opts fakeClaudeOpts, argvLogPath, stdinLogPat
 	}
 	if opts.SleepSeconds > 0 {
 		add(fmt.Sprintf("sleep %d\n", opts.SleepSeconds))
+	}
+	if opts.Wait != nil {
+		add(opts.Wait.shell() + "\n")
 	}
 	delim := "FAKECLAUDE_EOF"
 	add("cat <<'" + delim + "'\n")
@@ -104,6 +109,35 @@ func waitForFileWithTimeout(t *testing.T, path string, timeout time.Duration) {
 			t.Fatalf("timed out waiting for %s to appear", path)
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// releaseGate は、偽のコマンドを試験が open を呼ぶまで待たせる印のファイル。待ちの上限（約 60 秒）は止まり続けない
+// ためだけのもので、順番は作らない。上限に達したら、偽のコマンドは失敗し、試験も失敗する。
+type releaseGate struct{ release, expired string }
+
+func newReleaseGate(t *testing.T) *releaseGate {
+	t.Helper()
+	dir := t.TempDir()
+	g := &releaseGate{release: filepath.Join(dir, "release"), expired: filepath.Join(dir, "expired")}
+	t.Cleanup(func() {
+		if _, err := os.Stat(g.expired); err == nil {
+			t.Errorf("the fake command gave up waiting for %s", g.release)
+		}
+	})
+	return g
+}
+
+// shell は印のファイルを待つシェルの断片。
+func (g *releaseGate) shell() string {
+	return "n=0; while [ ! -e " + shellSingleQuote(g.release) + " ]; do n=$((n+1)); if [ $n -gt 1200 ]; then touch " +
+		shellSingleQuote(g.expired) + "; echo 'fake command: release file never appeared' >&2; exit 1; fi; sleep 0.05; done"
+}
+
+func (g *releaseGate) open(t *testing.T) {
+	t.Helper()
+	if err := os.WriteFile(g.release, nil, 0o644); err != nil {
+		t.Error(err)
 	}
 }
 

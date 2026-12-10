@@ -57,7 +57,9 @@ func TestRun_TimesOutAndKillsProcessGroup(t *testing.T) {
 	t.Setenv(envPidFile, pidFile)
 	t.Setenv(envSleepSeconds, "30")
 
-	c := &Client{ghPath: filepath.Join(dir, "gh"), timeout: 200 * time.Millisecond}
+	// 上限は、負荷の高いときでも偽 gh が起動して pid ファイルを書き終える長さにする。下の 20 秒は、止めたのか
+	// 偽 gh（30 秒眠る）の自然な終わりを待ったのかを分けるためだけの値。
+	c := &Client{ghPath: filepath.Join(dir, "gh"), timeout: 3 * time.Second}
 
 	start := time.Now()
 	res := c.run(context.Background())
@@ -66,7 +68,7 @@ func TestRun_TimesOutAndKillsProcessGroup(t *testing.T) {
 	if !res.timedOut {
 		t.Fatal("want timedOut = true")
 	}
-	if elapsed > 5*time.Second {
+	if elapsed > 20*time.Second {
 		t.Fatalf("run took too long to return after timeout: %s", elapsed)
 	}
 
@@ -85,10 +87,12 @@ func TestRun_TimesOutAndKillsProcessGroup(t *testing.T) {
 }
 
 // TestRun_TimeoutKillsGrandchildrenToo は、gh が孫プロセスを作っていても
-// （gh は拡張などで子プロセスを起動しうる）、時間の上限でプロセスグループ
-// ごと終わらせ、孫を残さず速やかに返ることを確かめる（完了条件「プロセスを
-// 残さない」）。gh 本体の pid だけに SIGKILL を送る実装では、孫が生き残り、
-// 孫が出力のパイプを握ったままなので WaitDelay（5 秒）まで返らない。
+// （gh は拡張などで子プロセスを起動しうる）、打ち切りでプロセスグループ
+// ごと終わらせ、孫を残さないことを確かめる（完了条件「プロセスを
+// 残さない」）。gh 本体の pid だけに SIGKILL を送る実装では、孫が生き残る。
+// 打ち切りは、孫が起動した（pid ファイルを書いた）ことを確かめてから、呼び出し元の
+// ctx の取り消しで起こす（時間の上限と同じ cmd.Cancel を通る。時間の上限で timedOut に
+// なることは TestRun_TimesOutAndKillsProcessGroup が見る）。
 func TestRun_TimeoutKillsGrandchildrenToo(t *testing.T) {
 	dir := newFakeGHDir(t)
 	pidFile := filepath.Join(t.TempDir(), "pid")
@@ -98,11 +102,19 @@ func TestRun_TimeoutKillsGrandchildrenToo(t *testing.T) {
 	t.Setenv(envGrandchildPid, grandchildPidFile)
 	t.Setenv(envSleepSeconds, "30")
 
-	c := &Client{ghPath: filepath.Join(dir, "gh"), timeout: 500 * time.Millisecond}
+	c := &Client{ghPath: filepath.Join(dir, "gh"), timeout: defaultTimeout}
 
-	start := time.Now()
-	res := c.run(context.Background())
-	elapsed := time.Since(start)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	canceledAt := make(chan time.Time, 1)
+	go func() {
+		// 孫の pid が書かれたら取り消す。20 秒は止まり続けないためだけの上限（書かれなければ下の読み取りで失敗する）。
+		_, _ = waitForFile(t, grandchildPidFile, 20*time.Second)
+		canceledAt <- time.Now()
+		cancel()
+	}()
+	res := c.run(ctx)
+	returned := time.Now()
 
 	pidBytes, err := waitForFile(t, grandchildPidFile, 3*time.Second)
 	if err != nil {
@@ -115,11 +127,13 @@ func TestRun_TimeoutKillsGrandchildrenToo(t *testing.T) {
 	// 検査が落ちても孫を残さない。
 	t.Cleanup(func() { _ = syscall.Kill(grandchild, syscall.SIGKILL) })
 
-	if !res.timedOut {
-		t.Fatal("want timedOut = true")
+	if res.err == nil {
+		t.Fatal("want the canceled run to fail")
 	}
-	if elapsed > 3*time.Second {
-		t.Fatalf("run took %s to return after timeout; a grandchild may still hold the output pipes", elapsed)
+	// 打ち切りから返るまでの時間は負荷で揺れるので、FLYWHEEL_TEST_TIMING=1 のときだけ見る
+	// （孫が残らないことは下で見る）。
+	if d := returned.Sub(<-canceledAt); os.Getenv("FLYWHEEL_TEST_TIMING") == "1" && d > 3*time.Second {
+		t.Fatalf("run took %s to return after the cancel; a grandchild may still hold the output pipes", d)
 	}
 	// プロセスグループではなく孫の pid そのものを確かめる（Setpgid を外した
 	// 実装では、負の pid での存在確認はグループが無いため空振りで通る）。
