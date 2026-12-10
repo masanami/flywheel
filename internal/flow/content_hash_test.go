@@ -316,8 +316,23 @@ func TestStartStatusAndResumeOutputTheContentHash(t *testing.T) { // AC-413186fc
 	if got, ok := rawContentSHA(t, out.String()); !ok || got != want {
 		t.Errorf("status: content_sha256 = %q (present %v), want %s", got, ok, want) // AC-9bbd11af
 	}
-	// 始めた後にワークスペースの指示文を変えても、resume は始めたときの値を出す。
-	writeFile(t, filepath.Join(FlowsDir(f.ws), "prompts", "hello.md"), "CHANGED-PROMPT\n", 0o644)
+	// 始めた後に、実行が読む定義の写し（実行のフォルダの definition/）のうち、開き直しの照合が見ない、組み込みから写した
+	// 指示文を変える。resume が印を写しから作り直すなら値が変わるが、始めたときの値のままであることを確かめる。
+	st := f.load(id)
+	if st.Workflow.Path == "" || !strings.Contains(filepath.ToSlash(st.Workflow.Path), "/"+runstate.DefinitionDir+"/") {
+		t.Fatalf("the run does not read its copy of the definition: %q", st.Workflow.Path)
+	}
+	copied := filepath.Join(filepath.Dir(st.Workflow.Path), "prompts", "sync-resolve.md")
+	changed := readText(t, copied) + "\nCHANGED-AFTER-START\n"
+	if err := os.Remove(copied); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, copied, changed, 0o644)
+	yaml := readText(t, st.Workflow.Path)
+	own := readText(t, filepath.Join(filepath.Dir(st.Workflow.Path), "prompts", "hello.md"))
+	if recomputed := contentHash(helloFiles(t, yaml, own, changed)); recomputed == want {
+		t.Fatalf("changing the copied prompt does not change the content hash: %s", recomputed)
+	}
 	env, out, errb := f.env()
 	if code := Resume(env, ResumeOptions{ID: id, Input: "go", HasInput: true, PermissionMode: "auto", DelegatedRun: "R-ws"}); code != ExitOK {
 		t.Fatalf("resume exit %d\n%s", code, errb.String())
