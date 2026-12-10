@@ -581,6 +581,16 @@ func defaultCommands() []Command {
 			Run:           runMetrics,
 		},
 		{
+			// docs/features/flow-metrics.md の S1。metrics と同じく読み取りだけで、判断点も claude も起動しない。
+			Path:          []string{"metrics", "flows"},
+			RequiresStore: true,
+			Flags: []flagDef{
+				{Name: "since", HasValue: true}, {Name: "until", HasValue: true},
+				{Name: "repo", HasValue: true, Repeatable: true}, {Name: "flow", HasValue: true, Repeatable: true},
+			},
+			Run: runMetricsFlows,
+		},
+		{
 			// docs/features/m3-invoker-delegation.md §IF / API「CLI」（#86）。位置引数は
 			// 取らない。`--trigger` の省略は manual（runCycle）。
 			Path:          []string{"cycle"},

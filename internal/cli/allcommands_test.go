@@ -255,6 +255,10 @@ var allCommandSuccessCases = map[string]commandSuccessCase{
 			VALUES (?, 'completion_rejected', (SELECT MAX(id) FROM activity), 'bad', 'core', '2026-03-01T00:00:00.000Z')`, cid)
 		return []string{"metrics"}
 	}},
+	"metrics flows": {setup: func(_ *testing.T, _ string) []string {
+		// 版の中の要素の形は metrics_flows_test.go と view の flow_metrics_test.go が照合する。
+		return []string{"metrics", "flows"}
+	}},
 	"learn": {setup: func(t *testing.T, ws string) []string {
 		// 対象の条件を満たさない課題を指す learn（not_started に not_learnable。J6 は起動されず作業ログも増えない）。
 		// 要素の形を照合する経路は learn_test.go の TestLearn_JSONIsOnePhaseObject。
@@ -621,6 +625,7 @@ var runLevelUsageErrorCases = [][]string{
 	{"reject", "OP-1", "--reason", "r", "--field", "issues"},                  // 不可逆操作の ID への --field（M4P36）
 	{"metrics", "--since", "2026-3-1"},                                        // --since・--until が YYYY-MM-DD の日付でない（M4.5 S3）
 	{"metrics", "--compare", "C-1", "--since", "2026-03-01"},                  // --compare と --since・--until の同時指定（M4.5 S4）
+	{"metrics", "flows", "--since", "2026-03-02", "--until", "2026-03-01"},    // --since が --until より後
 	{"dep", "add", "C-1", "C-1"},                                              // 自分自身を依存先にした（core が ErrSelfDependency を返し usage_error に写る。M4.5 S2）
 	{"withdraw", "C-1", "--reason", " "},                                      // --reason が空白だけ（M4.5 S4。無いときは必須フラグの欠落）
 	{"answer", "C-1", "--choice", "Q1=1", "--answer", "a"},                    // --option の無い --choice と --answer

@@ -475,6 +475,20 @@ func TestContractCommand_DefinitionIsNormalized(t *testing.T) {
 	}
 }
 
+// definition.content_sha256 は任意。文字列なら同じ値を写し、無い・null・文字列でないときは空にして、definition の他の欄は読む。
+func TestContractCommand_DefinitionContentHashIsOptional(t *testing.T) {
+	got := statusWithSteps(t, `"definition": {"source": "builtin", "sha256": "abc", "content_sha256": "def"}`)
+	if got.Status == nil || got.Status.Definition == nil || got.Status.Definition.ContentSHA256 != "def" {
+		t.Fatalf("got = %+v", got.Status)
+	}
+	for name, field := range map[string]string{"absent": ``, "null": `, "content_sha256": null`, "not a string": `, "content_sha256": 1`} {
+		got := statusWithSteps(t, `"definition": {"source": "builtin", "sha256": "abc"`+field+`}`)
+		if got.Status == nil || got.Status.Definition == nil || got.Status.Definition.SHA256 != "abc" || got.Status.Definition.ContentSHA256 != "" {
+			t.Errorf("%s: status %+v, want definition without content_sha256", name, got.Status)
+		}
+	}
+}
+
 // quality_gate は任意（フローの品質ゲートの記録）。result と commit_sha が空でない文字列なら写し、無い・null・形が合わないときは
 // 無いものとして扱い、出力の全体は読む（#1520）。
 func TestContractCommand_QualityGateIsNormalized(t *testing.T) {

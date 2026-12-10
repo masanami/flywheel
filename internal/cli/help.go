@@ -80,6 +80,7 @@ const usageText = `flywheel - flywheel の core を操作する CLI
   mark-read <C-ID>
   runs [<C-ID>] [--open]
   metrics [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>] [--compare <C-ID>]
+  metrics flows [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>] [--repo <owner/name>]... [--flow <名前>]...   （タスクのフローの実績を、版ごと・ステップごとに並べる。--repo・--flow は複数回指定でき、どれかに一致するもの）
   cycle [--trigger <t>] [--side plan|exec|retro] [--detach]   （--side＝その側だけ。無ければ進むものがある側を並べて回す。--detach＝サイクルを切り離して始め、始まったらすぐ戻る）
   cycle status   （計画の側・実行の側・振り返りの側の様子と、走っているサイクルの様子。走っていなければ最後のサイクルの終わり方）
   cycle stop [--side plan|exec|retro]   （走っているサイクルに止める指示を残す。--side が無ければ走っているすべての側。本人確認は要らない。委譲先の実行は取り消さない）

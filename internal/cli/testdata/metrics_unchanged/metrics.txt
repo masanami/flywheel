@@ -1,0 +1,12 @@
+期間: (制限なし) 〜 (制限なし)
+対象の課題: 3 件
+差し戻し率: 0.333 (1/3) 欄ごと: expected=0 figure=0 issues=1 non_goals=0
+resume の回数: 0 課題あたり 0.000
+1 課題あたりの費用: 平均 0.0000 USD 中央値 0.0000 USD 費用不明の run 0 件
+人の承認の件数: 4 件
+  completion approved channel=cli verification=tty_confirm: 3
+  completion rejected channel=cli verification=tty_confirm: 1
+発生の件数: 種類 なし
+  原因 なし
+  層 なし
+  未分類 0 未処理 0

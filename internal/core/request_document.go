@@ -25,6 +25,9 @@ const RequestDocumentMaxRunes = 60000
 // requestDocumentSchemaVersion は表 request_document を足したストアのスキーマ版（0066）。
 const requestDocumentSchemaVersion = 66
 
+// contentHashSchemaVersion は列 contract_run.definition_content_sha256 を足したストアのスキーマ版（0067）。
+const contentHashSchemaVersion = 67
+
 // RequestDocumentKind は課題の要求の文書の種類（どこから読んだ文書か）。
 type RequestDocumentKind string
 

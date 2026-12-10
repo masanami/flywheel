@@ -122,7 +122,7 @@ type ContractStatus struct {
 	// Flow は出力の flow（フローの名前。無い・文字列でないときは nil）。contract_run.flow に残す。
 	Flow *string
 	// Definition は出力の definition（その実行が動いたフローの定義の出どころとハッシュ。無い・形が合わないときは nil）。
-	// contract_run.definition_source・definition_sha256 に残す。nil のときは記録を変えない。
+	// contract_run.definition_source・definition_sha256 に残し、版の印があれば definition_content_sha256 にも残す。nil のときは記録を変えない。
 	Definition *ContractDefinition
 	// QualityGate は出力の quality_gate（フローの品質ゲートのステップの、最後に出力を返した実行の機械の記録。無い・形が合わないときは nil）。
 	// contract_run.quality_gate に残す。nil のときは記録を変えない（完了の確かめが、検証する版の結果を読む）。
@@ -245,14 +245,24 @@ const (
 type ContractDefinition struct {
 	Source string
 	SHA256 string
+	// ContentSHA256 は版の印（definition.content_sha256。任意の欄で、無い・文字列でないときは空）。
+	ContentSHA256 string
 }
 
 // validContractDefinition は d の source が閉集合の中で、sha256 が 64 桁の小文字の 16 進か。
 func validContractDefinition(d *ContractDefinition) bool {
-	if d == nil || (d.Source != FlowDefinitionSourceWorkspace && d.Source != FlowDefinitionSourceBuiltin) || len(d.SHA256) != 64 {
+	if d == nil || (d.Source != FlowDefinitionSourceWorkspace && d.Source != FlowDefinitionSourceBuiltin) {
 		return false
 	}
-	for _, r := range d.SHA256 {
+	return isSHA256Hex(d.SHA256)
+}
+
+// isSHA256Hex は s が 64 桁の小文字の 16 進か。
+func isSHA256Hex(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for _, r := range s {
 		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
 			return false
 		}
@@ -1751,6 +1761,12 @@ func writeContractFlowAndSteps(ctx context.Context, tx *sql.Tx, rowID int64, st 
 	if d := st.Definition; validContractDefinition(d) {
 		if _, err := tx.ExecContext(ctx, `UPDATE contract_run SET definition_source = ?, definition_sha256 = ? WHERE id = ?`, d.Source, d.SHA256, rowID); err != nil {
 			return err
+		}
+		// 版の印は任意の欄。この欄より前に始めた実行の出力には無く、列は NULL のまま。
+		if isSHA256Hex(d.ContentSHA256) {
+			if _, err := tx.ExecContext(ctx, `UPDATE contract_run SET definition_content_sha256 = ? WHERE id = ?`, d.ContentSHA256, rowID); err != nil {
+				return err
+			}
 		}
 	}
 	// 品質ゲートの記録は、出力にあるときだけ写す（無い出力で、前の記録を消さない）。

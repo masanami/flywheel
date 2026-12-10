@@ -59,6 +59,10 @@ func mergeabilityLabels(pr UpstreamPullRequestChecks) (mergeable, state string) 
 // isOpenPR は pr が open か（マージ可否を気にするのは open の PR だけ）。
 func isOpenPR(pr UpstreamPullRequestChecks) bool { return pr.State == string(artifactStateOpen) }
 
+// activityKeyConflictOverriddenFrom は、コンフリクトの PR のために core が not_met へ置き換えた判定の、タスクの検証の作業ログの
+// after のキー。値は置き換える前の判定。これがある not_met は、達成条件の未達ではない。
+const activityKeyConflictOverriddenFrom = "conflict_overridden_from"
+
 // conflictingPullRequests は prs のうち、base とコンフリクトしている（mergeable=false）open な PR。
 func conflictingPullRequests(prs []UpstreamPullRequestChecks) []UpstreamPullRequestChecks {
 	var out []UpstreamPullRequestChecks
