@@ -3,9 +3,9 @@ package core
 // このファイルは、コンフリクトの解消の確かめ（J5 の 3 つ目の動き方）の、対象選び・入力・実行の記録・結果の振り分けの口を持つ
 // （docs/features/core-redesign.md §コンフリクトの解消の確かめ（J5 の動き方））。
 //
-//   - 対象: 確かめ待ちの中身（contract_run.fix_pending_ref）を持ち、終わっていない契約の実行。統合先宛ては進行中の課題の、検証中のタスクの実行。
-//     反映先宛ては完了の課題の、終わっていない反映の操作に対応する実行。保留中の課題の実行は選ばない。見直し前の対象（検証中の課題・検証中のタスク・
-//     課題の単位の確かめ）の後に処理する。
+//   - 対象: 確かめ待ちの中身（contract_run.fix_pending_ref）を持ち、終わっていない契約の実行。統合先宛ては、進めてよい（述語 taskMayProceed）
+//     検証中のタスクの実行。反映先宛ては完了の課題の、終わっていない反映の操作に対応する実行。課題を止める保留・そのタスクを止める保留が開いて
+//     いる実行は選ばない。見直し前の対象（検証中の課題・検証中のタスク・課題の単位の確かめ）の後に処理する。
 //   - 入力: 通した中身から確かめ待ちの中身への変わり方を、上流の比較の口で読み直し、コンフリクトの解消ありのときだけ組み立てる（そうでなければ run を作らない）。
 //     作業ディレクトリは確かめ待ちの中身を取り出した一時の作業ツリー。
 //   - 実行の記録: 統合先宛てはそのタスクの実行（task_id あり）、反映先宛ては課題の実行（task_id なし）。同じ単位に終わっていない実行があれば始めない。
@@ -39,7 +39,7 @@ const j5FixModeNote = "この確認はコンフリクトの解消の確かめで
 type j5FixDest string
 
 const (
-	// j5FixDestIntegration は統合先宛て（進行中の課題の、検証中のタスクの実行）。
+	// j5FixDestIntegration は統合先宛て（進めてよい検証中のタスクの実行）。
 	j5FixDestIntegration j5FixDest = "integration"
 	// j5FixDestReflect は反映先宛て（完了の課題の、終わっていない反映の操作に対応する実行）。
 	j5FixDestReflect j5FixDest = "reflect"
@@ -175,41 +175,42 @@ func scanJ5FixCandidates(ctx context.Context, tx *sql.Tx, where string, args ...
 	return out, rows.Err()
 }
 
-// resolveJ5FixTarget は c が確かめの対象か（宛先の条件を満たすか）を返す。保留中・進行中でも完了でもない課題の実行は対象にしない。
+// resolveJ5FixTarget は c が確かめの対象か（宛先の条件を満たすか）を返す。完了の課題の実行は反映先宛て。それ以外は統合先宛てで、
+// タスクを進めてよい（述語 taskMayProceed。別のタスクを止める保留だけが開いた対応待ちの課題を含む）ときだけ対象にする。
 func resolveJ5FixTarget(ctx context.Context, tx *sql.Tx, c j5FixCandidate) (*j5FixTarget, error) {
-	switch Status(c.ChallengeStatus) {
-	case StatusInProgress:
-		if c.Kind != contractRunKindTask || !c.TaskID.Valid {
-			return nil, nil
-		}
-		integ, err := challengeUsesIntegration(ctx, tx, c.ChallengeID)
-		if err != nil {
-			return nil, err
-		}
-		if integ == nil || !*integ {
-			return nil, nil
-		}
-		var status string
-		err = tx.QueryRowContext(ctx, `SELECT status FROM task WHERE id = ? AND challenge_id = ?`, c.TaskID.Int64, c.ChallengeID).Scan(&status)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		if TaskStatus(status) != TaskStatusVerifying {
-			return nil, nil
-		}
-		tid := c.TaskID.Int64
-		return &j5FixTarget{ChallengeID: c.ChallengeID, RunRowID: c.ID, Dest: j5FixDestIntegration, TaskID: &tid}, nil
-	case StatusDone:
+	if Status(c.ChallengeStatus) == StatusDone {
 		opID, err := j5FixReflectOperation(ctx, tx, c)
 		if err != nil || opID == 0 {
 			return nil, err
 		}
 		return &j5FixTarget{ChallengeID: c.ChallengeID, RunRowID: c.ID, Dest: j5FixDestReflect, OperationID: &opID}, nil
 	}
-	return nil, nil
+	if c.Kind != contractRunKindTask || !c.TaskID.Valid {
+		return nil, nil
+	}
+	tid := c.TaskID.Int64
+	if may, err := taskMayProceed(ctx, tx, c.ChallengeID, tid); err != nil || !may {
+		return nil, err
+	}
+	integ, err := challengeUsesIntegration(ctx, tx, c.ChallengeID)
+	if err != nil {
+		return nil, err
+	}
+	if integ == nil || !*integ {
+		return nil, nil
+	}
+	var status string
+	err = tx.QueryRowContext(ctx, `SELECT status FROM task WHERE id = ? AND challenge_id = ?`, tid, c.ChallengeID).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if TaskStatus(status) != TaskStatusVerifying {
+		return nil, nil
+	}
+	return &j5FixTarget{ChallengeID: c.ChallengeID, RunRowID: c.ID, Dest: j5FixDestIntegration, TaskID: &tid}, nil
 }
 
 // j5FixReflectOperation は、完了の課題の契約の実行 c に対応する、終わっていない（承認待ち・承認済みの）反映の操作の内部整数 ID を返す
@@ -332,7 +333,7 @@ func remoteOfRepoName(decl *ConnectorsDeclaration, name string) string {
 }
 
 // loadJ5FixScope は tg の確かめの入力のうち、ストアから読めるものを読む。tg が対象でなくなっている（行が終わった・確かめ待ちの中身が消えた・
-// 課題が対象の状態でなくなった）ときは nil。承認済みの計画が無ければ ErrValidation（引けない理由があれば *planUnavailableError）。
+// 課題かタスクが対象の状態でなくなった）ときは nil。承認済みの計画が無ければ ErrValidation（引けない理由があれば *planUnavailableError）。
 // 通した中身・リポジトリ・宛先のブランチが引けないときも nil（比較できないので確かめを始めない）。
 func loadJ5FixScope(ctx context.Context, tx *sql.Tx, in J5AutoInput, tg j5FixTarget) (*j5FixScope, error) {
 	cands, err := scanJ5FixCandidates(ctx, tx, ` AND k.id = ?`, tg.RunRowID)
@@ -414,7 +415,7 @@ func loadJ5FixScope(ctx context.Context, tx *sql.Tx, in J5AutoInput, tg j5FixTar
 }
 
 // j5FixStillCurrent は、確かめの結果を書く直前の読み直し（書き込みのトランザクションの中）。契約の実行がまだ終わっておらず、確かめ待ちの
-// 中身が確かめを始めたときと同じで、課題がまだ対象の状態（統合先宛ては進行中・反映先宛ては完了。保留中ではない）で、反映先宛てなら対応する
+// 中身が確かめを始めたときと同じで、まだ対象の状態（統合先宛てはタスクを進めてよい〔述語 taskMayProceed〕・反映先宛ては課題が完了）で、反映先宛てなら対応する
 // 反映の操作も同じなら真。違えば結果を捨てる。統合先宛ては、中身の識別（content_ref）も確かめ待ちの中身と同じことを確かめる。反映先宛ての
 // 確かめ待ちの中身は、反映の段が上流から読んだ中身で、委譲先が言う中身の識別（content_ref）とは別に動くので、content_ref は条件にしない。
 func j5FixStillCurrent(ctx context.Context, tx *sql.Tx, sc *j5FixScope) (bool, error) {
