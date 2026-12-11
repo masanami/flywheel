@@ -20,7 +20,7 @@ func TestTicketDeclaredRoutes(t *testing.T) {
 	for _, d := range wf.Routes {
 		got = append(got, d.Key()+": "+strings.Join(d.Candidates, ","))
 	}
-	want := "merge-route.integration: merge,human-merge | e2e-route.no: quality,e2e,publish | e2e.pass: quality,publish | respond.pushed: quality,ci | head-check.moved: quality,publish"
+	want := "merge-route.integration: merge-review,human-merge | e2e-route.no: quality,e2e,publish | e2e.pass: quality,publish | respond.pushed: quality,ci | head-check.moved: quality,publish"
 	if strings.Join(got, " | ") != want {
 		t.Fatalf("routes = %q, want %q", strings.Join(got, " | "), want)
 	}
@@ -67,6 +67,9 @@ func TestOverrideRouteSkipsQuality(t *testing.T) {
 }
 
 // 統合ブランチ宛も人のマージにすると、merge（/pr-merge）は到達できなくなり、誤りにせず skipped_steps に出る。
+// mergeOnlySteps は、ticket の統合ブランチ宛ても人のマージにすると到達できなくなるステップ。
+const mergeOnlySteps = "merge-review,merge,merge-sync,merge-sync-resolve,merge-push"
+
 func TestOverrideRouteToHumanMerge(t *testing.T) {
 	orig, err := loadTicket(t)
 	if err != nil {
@@ -79,14 +82,14 @@ func TestOverrideRouteToHumanMerge(t *testing.T) {
 	if tr := wf.Step("merge-route").OnFor("integration"); tr.Kind != TStep || tr.Target != "human-merge" {
 		t.Fatalf("merge-route.integration = %+v", tr)
 	}
-	if tr := orig.Step("merge-route").OnFor("integration"); tr.Target != "merge" {
+	if tr := orig.Step("merge-route").OnFor("integration"); tr.Target != "merge-review" {
 		t.Fatalf("the original definition must not change: %+v", tr)
 	}
-	if got, want := changesJSON(t, wf.Changes), `[{"key":"steps.merge-route.on.integration","from":"merge","to":"human-merge","layer":"repo"}]`; got != want {
+	if got, want := changesJSON(t, wf.Changes), `[{"key":"steps.merge-route.on.integration","from":"merge-review","to":"human-merge","layer":"repo"}]`; got != want {
 		t.Fatalf("changes = %s, want %s", got, want)
 	}
-	if strings.Join(wf.SkippedSteps, ",") != "merge" {
-		t.Fatalf("skipped_steps = %v, want [merge]", wf.SkippedSteps)
+	if strings.Join(wf.SkippedSteps, ",") != mergeOnlySteps {
+		t.Fatalf("skipped_steps = %v, want %s", wf.SkippedSteps, mergeOnlySteps)
 	}
 	if wf.Hash != orig.Hash || wf.EffectiveHash == "" {
 		t.Fatalf("hash %s (orig %s) effective %q", wf.Hash, orig.Hash, wf.EffectiveHash)
@@ -111,14 +114,14 @@ func TestOverrideRouteToE2E(t *testing.T) {
 func TestOverrideRouteLayers(t *testing.T) {
 	wf, err := loadTicket(t,
 		ov(LayerRepo, "steps: { merge-route: { on: { integration: human-merge } } }\n"),
-		ov(LayerArg, "steps: { merge-route: { on: { integration: merge } } }\n"))
+		ov(LayerArg, "steps: { merge-route: { on: { integration: merge-review } } }\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if wf.Step("merge-route").OnFor("integration").Target != "merge" || wf.SkippedSteps != nil {
+	if wf.Step("merge-route").OnFor("integration").Target != "merge-review" || wf.SkippedSteps != nil {
 		t.Fatalf("integration = %+v skipped %v", wf.Step("merge-route").OnFor("integration"), wf.SkippedSteps)
 	}
-	if got, want := changesJSON(t, wf.Changes), `[{"key":"steps.merge-route.on.integration","from":"merge","to":"merge","layer":"arg"}]`; got != want {
+	if got, want := changesJSON(t, wf.Changes), `[{"key":"steps.merge-route.on.integration","from":"merge-review","to":"merge-review","layer":"arg"}]`; got != want {
 		t.Fatalf("changes = %s, want %s", got, want)
 	}
 }
@@ -130,7 +133,7 @@ func TestOverrideRouteRejects(t *testing.T) {
 		{"undeclared", "steps: { ci: { on: { green: merge-route } } }\n",
 			"steps.ci.on.green cannot be overridden: workflow ticket does not declare ci.green in overridable.routes (declared: merge-route.integration, e2e-route.no, e2e.pass, respond.pushed, head-check.moved)"},
 		{"not a candidate", "steps: { merge-route: { on: { integration: cleanup } } }\n",
-			`steps.merge-route.on.integration: "cleanup" is not one of the declared candidates (merge, human-merge)`},
+			`steps.merge-route.on.integration: "cleanup" is not one of the declared candidates (merge-review, human-merge)`},
 		{"undeclared outcome of a declared step", "steps: { e2e-route: { on: { yes: publish } } }\n",
 			"steps.e2e-route.on.yes cannot be overridden: workflow ticket does not declare e2e-route.yes"},
 		{"fail form", "steps: { merge-route: { on: { integration: { fail: x } } } }\n",
@@ -528,8 +531,8 @@ func TestTicketRoutesPassRule6(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(wf.SkippedSteps, ",") != "merge" {
-		t.Fatalf("skipped_steps %v, want [merge]", wf.SkippedSteps)
+	if strings.Join(wf.SkippedSteps, ",") != mergeOnlySteps {
+		t.Fatalf("skipped_steps %v, want %s", wf.SkippedSteps, mergeOnlySteps)
 	}
 }
 
