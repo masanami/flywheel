@@ -19,7 +19,7 @@ import (
 // The Codex spec-draft steps are read-only. Only the runtime may write the
 // document, at the caller's fixed draft_file, after validating the response.
 // Other drafts, the brief and the target repository are never write targets.
-const specDraftCodexWorkflow = "spec-draft-codex"
+func isSpecDraftCodex(name string) bool { return name == "spec-draft-codex" }
 
 type draftSnapshot struct {
 	root        *os.Root

@@ -95,9 +95,9 @@ func (d *definition) cleanup() {
 	}
 }
 
-// record は run_started に残す定義の出どころとハッシュと版の印。
+// record は run_started に残す定義の出どころとハッシュと版の印と系統の名前。
 func (d *definition) record() *runstate.DefinitionRecord {
-	r := &runstate.DefinitionRecord{Source: d.Source, SHA256: d.SHA256, ContentSHA256: d.ContentSHA256}
+	r := &runstate.DefinitionRecord{Source: d.Source, SHA256: d.SHA256, ContentSHA256: d.ContentSHA256, Lineage: d.Lineage}
 	if d.Source == runstate.DefinitionWorkspace {
 		r.Path, r.WorkspacePrompts = d.Path, d.WorkspacePrompts
 	}
