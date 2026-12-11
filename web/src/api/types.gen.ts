@@ -294,6 +294,7 @@ export interface ShowChallenge {
   integration_ref: string | null;
   priority: string | null;
   reporter: string;
+  source_issue_scope: string | null;
   spec_base_path: string | null;
   spec_cost_usd: number;
   spec_draft: SpecDraft | null;

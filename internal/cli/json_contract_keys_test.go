@@ -111,7 +111,7 @@ func loadJSONContract(_ *testing.T) jsonContract {
 			"release_phase":              contractKeys("items not_started phase skipped tidied"),
 			"repo":                       contractKeys("error excluded items repo"),
 			"run":                        contractKeys("challenge_id cost_source cost_usd cycle_budget_usd cycle_id ended_at error flywheel_version id judgment kind max_budget_usd rate_limited result session_id started_at task_id"),
-			"show_challenge":             contractKeys("chat_sessions context created_at dependencies dependents description done_criteria followup_of headline id improvement integration_ref priority reporter spec_base_path spec_cost_usd spec_draft spec_is_draft spec_path status status_label title updated_at urgency uses_integration version"),
+			"show_challenge":             contractKeys("chat_sessions context created_at dependencies dependents description done_criteria followup_of headline id improvement integration_ref priority reporter source_issue_scope spec_base_path spec_cost_usd spec_draft spec_is_draft spec_path status status_label title updated_at urgency uses_integration version"),
 			"show_plan":                  contractKeys("body created_at spec topics version"),
 			"show_run":                   contractKeys("challenge_id cost_source cost_usd cycle_budget_usd cycle_id ended_at error fix_pending_ref flywheel_version id judgment kind max_budget_usd rate_limited result session_id started_at task_id"),
 			"slot":                       contractKeys("path repo slot_id state"),

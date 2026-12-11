@@ -276,6 +276,8 @@ type ChallengeDetail struct {
 	Tasks []Task
 	// UsesIntegration は課題が統合先を使うか（challenge.uses_integration）。未決か過去の課題は nil。
 	UsesIntegration *bool
+	// SourceIssueScope は計画の欄「取り込み元の範囲」を承認のときに記録した値（"whole"・"partial"）。記録が無い課題は nil。
+	SourceIssueScope *string
 	// Additions は課題の足す依頼（ID の昇順。閉じたものも含む。無ければ空のスライス。nil でない）。
 	Additions []TaskAddition
 	// AddedTasks は計画の後に足されたタスク（ID の昇順。無ければ空のスライス。nil でない）。
@@ -1111,6 +1113,9 @@ func (s *Store) getChallenge(ctx context.Context, id string, reap bool) (*Challe
 			return err
 		}
 		if detail.UsesIntegration, err = challengeUsesIntegration(ctx, tx, cid); err != nil {
+			return err
+		}
+		if detail.SourceIssueScope, err = challengeSourceIssueScope(ctx, tx, cid); err != nil {
 			return err
 		}
 		if detail.Budget, err = loadChallengeDetailBudget(ctx, tx, cid, c.Status, agent); err != nil {
