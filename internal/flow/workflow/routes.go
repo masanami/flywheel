@@ -127,7 +127,7 @@ func (v *validator) routeDecls() {
 			v.errf(d.Line, "%s: step %q has no transition for outcome %q", what, d.Step, d.Outcome)
 			continue
 		}
-		if reason := landLocked(s, t); reason != "" {
+		if reason := landLocked(v.wf, s, t); reason != "" {
 			v.errf(d.Line, "%s: the transition %s; it cannot be declared overridable (§6.2 rule 7)", what, reason)
 			continue
 		}
@@ -185,7 +185,7 @@ func (p *parser) overrideRoutes(ov *Override, s *Step, n *yaml.Node, what string
 		d := base.Route(s.ID, pr.key)
 		if d == nil {
 			if t := s.OnFor(pr.key); t != nil {
-				if reason := landLocked(s, t); reason != "" {
+				if reason := landLocked(base, s, t); reason != "" {
 					p.errf(pr.knode, "%s cannot be overridden: the transition %s (§6.2 rule 7)", fw, reason)
 					continue
 				}

@@ -45,6 +45,10 @@ var schemas = map[string]string{
 		"blob":{"type":"object"},
 		"count":{"type":"number"},
 		"anything":{"type":"array","items":{}}}}`,
+	"reviewed.json": `{"type":"object","required":["outcome","reviewed_head","flag"],"properties":{
+		"outcome":{"type":"string","enum":["approve","reject"]},
+		"reviewed_head":{"type":"string"},
+		"flag":{"type":"boolean"}}}`,
 	"collide.json":  `{"type":"object","required":["outcome"],"properties":{"outcome":{"type":"string","enum":["ok","bad","step_error"]}}}`,
 	"optional.json": `{"type":"object","properties":{"outcome":{"type":"string","enum":["ok","bad"]}}}`,
 	"noenum.json":   `{"type":"object","required":["outcome"],"properties":{"outcome":{"type":"string"}}}`,

@@ -532,3 +532,53 @@ func TestTicketRoutesPassRule6(t *testing.T) {
 		t.Fatalf("skipped_steps %v, want [merge]", wf.SkippedSteps)
 	}
 }
+
+// 規則 7 の例外の段（forbid_default_base: true の land）にも、付け替えの禁止が同じく効く: 段へ入る遷移と段から出る遷移は
+// overridable.routes に宣言できず、段は候補にも overridable.skips にも挙げられない。
+func TestRule7ExceptionStepCannotBeReroutedOrSkipped(t *testing.T) {
+	declare := func(overridable string) string {
+		return strings.NewReplacer("id: w\n", "id: r\noverridable:\n"+overridable,
+			"      reject: { done: rejected }\n", `      reject: other
+  other:
+    kind: command
+    run: tool
+    output: schemas/out.json
+    on: { ok: { done: ok }, bad: { done: ok } }
+`).Replace(reviewedLandBase)
+	}
+	if _, err := loadRoutes(t, declare("  routes: {}\n")); err != nil {
+		t.Fatalf("without declarations: %v", err)
+	}
+	for _, c := range []struct{ name, overridable, want string }{
+		{"the transition into it", "  routes:\n    review.approve: [land, other]\n",
+			`overridable.routes.review.approve: the transition leads to step "land"`},
+		{"the transition into it, without listing it", "  routes:\n    review.approve: [other]\n",
+			`overridable.routes.review.approve: the transition leads to step "land"`},
+		{"a transition leaving it", "  routes:\n    land.landed: [other]\n",
+			`overridable.routes.land.landed: the transition leaves step "land"`},
+		{"as a candidate", "  routes:\n    review.reject: [other, land]\n",
+			`overridable.routes.review.reject: candidate step "land" lands the pull request`},
+		{"in skips", "  skips: [land]\n",
+			`overridable.skips: step "land" lands the pull request`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := loadRoutes(t, declare(c.overridable))
+			if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "rule 7") {
+				t.Fatalf("err = %v, want a rule 7 problem containing %q", err, c.want)
+			}
+		})
+	}
+	// 宣言の無い上書きは、規則 7 を理由に拒否する。with（forbid_default_base）は上書きで書き換えられない。
+	t.Run("override of the transition into it", func(t *testing.T) {
+		_, err := loadRoutes(t, declare("  routes: {}\n"), "steps: { review: { on: { approve: other } } }\n")
+		if err == nil || !strings.Contains(err.Error(), `steps.review.on.approve cannot be overridden: the transition leads to step "land"`) || !strings.Contains(err.Error(), "rule 7") {
+			t.Fatalf("err = %v", err)
+		}
+	})
+	t.Run("override of forbid_default_base", func(t *testing.T) {
+		_, err := loadRoutes(t, declare("  routes: {}\n"), "steps: { land: { with: { forbid_default_base: false } } }\n")
+		if err == nil || !strings.Contains(err.Error(), "steps.land.with") {
+			t.Fatalf("err = %v", err)
+		}
+	})
+}
