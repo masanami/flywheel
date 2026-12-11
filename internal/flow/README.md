@@ -144,8 +144,8 @@ claude の API は `--json-schema` の最上位の `allOf`・`anyOf`・`oneOf` �
 - **定義のハッシュ**: ワークスペースの定義は、YAML の中身と、ワークスペースから写した指示文（パスと中身。パスの昇順）をまとめた sha256（`definitionHash`）。組み込みは YAML の sha256（`workflow.hash` と同じ）。
 - **版の印**（`content_sha256`。`content_hash.go`）: 実行が使う定義の中身の全部（定義の YAML と、定義が指す指示文・出力の型・`scripts/` のスクリプト）の sha256。各ファイルを「定義のルートからのスラッシュ区切りの相対パス NUL 中身のバイト長（10 進）NUL 中身」にして、パスの昇順に区切りなしで連結する。出どころに依らず同じ作り方で、ワークスペースの定義が組み込みから落ちて使ったファイルも同じ相対パスで入る。プラグインのスクリプトとエージェント、flywheel のバイナリの版は入れない。定義のハッシュとは別の値で、開き直しの照合には使わない。スクリプトが呼ぶ・読み込むスクリプトは `"$(dirname "$0")/<相対パス>.sh"` と書く（この書き方で指したものだけが印に入る）。
 - **記録と契約**: 実行の始まりの記録（`run_started`）に `definition`（`source`＝`workspace`・`builtin`、`sha256`、ワークスペースの定義では元のパスと写した指示文の一覧）を残す。契約（版 1 のまま）の JSON に任意の欄 `definition`（`source`・`sha256`・`content_sha256`）を足し、実行を読めた `start`・`status`・`resume`・`cancel` の出力に必ず載せる。記録の無い（この版より前に始めた）実行は `builtin` と YAML の sha256 を出す。`content_sha256`（版の印）は始まりの記録にも残し、記録に無い実行では出さない（後から作り直さない）。core は `contract_run.definition_content_sha256` へ写す。
-- **写す口**: `flywheel flow export <名前>` は、組み込みの定義の YAML だけを `.flywheel/flows/<名前>.yaml` へ書き出し、その絶対パスを標準出力へ出す（指示文は書き出さない）。書き出す先に既にあれば上書きせず、組み込みに無い名前と合わせて 0 でない終了コード。`.flywheel/flows/` が無ければ作る。
-- **確かめる口**: `flywheel flow check [--json] [<名前>...]` は、名前が無ければ `.flywheel/flows/*.yaml` をすべて、あればその名前だけを検査する（置いていない名前は組み込みを検査し、組み込みにも無ければ通らない）。すべて通れば 0、1 つでも通らなければ 1。テキストは定義ごとに 1 行（名前・種別・通ったか・ハッシュの先頭 12 文字）と「ファイル:行: 理由」。`--json` は `{"definitions":[{"name","source","kind"（replace・new・builtin）,"path","sha256","ok","problems":[{"file","line","message"}],"description"}]}`（`description` は通った定義の説明。通らなければ空）。定義の `description` は 500 文字以内で、超えると検査を通らない（組み込みにも同じ検査）。core は、組み込みのほかの名前のワークスペースの定義では、この説明を計画を作る判断点の入力の操作の行に目安として添える。検査はプラグインのスクリプトとエージェントの実在も確かめるので、`start` と同じくプラグインの場所を解決できないと検査できない（0 でない終了コード）。
+- **写す口**: `flywheel flow export <名前>` は、組み込みの定義の YAML だけを `.flywheel/flows/<名前>.yaml` へ書き出し、その絶対パスを標準出力へ出す（指示文は書き出さない）。書き出す先か同じ名前のフォルダーの形の定義が既にあれば上書きせず、組み込みに無い名前と合わせて 0 でない終了コード。指示文ごと別の名前で写すのは `flow copy`（下の「複製の手順」）。`.flywheel/flows/` が無ければ作る。
+- **確かめる口**: `flywheel flow check [--json] [<名前>...]` は、名前が無ければ `.flywheel/flows/*.yaml` と `*/flow.yaml`（下の「フォルダーの形」）をすべて、あればその名前だけを検査する（置いていない名前は組み込みを検査し、組み込みにも無ければ通らない）。すべて通れば 0、1 つでも通らなければ 1。テキストは定義ごとに 1 行（名前・種別・通ったか・ハッシュの先頭 12 文字）と「ファイル:行: 理由」。`--json` は `{"definitions":[{"name","source","kind"（replace・new・builtin）,"path","sha256","ok","problems":[{"file","line","message"}],"description"}]}`（`description` は通った定義の説明。通らなければ空）。定義の `description` は 500 文字以内で、超えると検査を通らない（組み込みにも同じ検査）。core は、組み込みのほかの名前のワークスペースの定義では、この説明を計画を作る判断点の入力の操作の行に目安として添える。検査はプラグインのスクリプトとエージェントの実在も確かめるので、`start` と同じくプラグインの場所を解決できないと検査できない（0 でない終了コード）。
 
 ### 取り込み元の Issue を、反映先へ入るときに閉じる（flywheel#1424）
 
@@ -222,3 +222,164 @@ llm のステップがステップの上限（claude の結果の subtype `error
 - **許さない形**（どれも規則 7 の誤り）: `approved_ref` にリテラル・`$inputs.…`・`llm` でないステップ（`command`・`pull-request` など）の出力を渡す形。`<id>` 以外（ゲート・別のステップ・`land` 自身）から入る遷移が 1 つでもある形。`$gate.approved_ref` を入れるステップ以外へ渡す形。
 - **付け替え**: 例外の `land` から出る遷移と、そこへ入る遷移は `overridable.routes` に宣言できない。例外の `land` は `overridable.routes` の候補にも `overridable.skips` にも挙げられない。`with`（`forbid_default_base` を含む）は上書きで書き換えられない。
 - **理由**: 例外の `land` は既定ブランチ宛ての PR を入れないので、既定ブランチへ入れる道は、人の承認から先頭を受ける `land` だけのまま。統合ブランチへは、確かめのステップと、`land` の先頭の一致（確かめた中身だけが入る）の後に入る。
+
+## フローの土台の手引き
+
+ワークスペースに自分のフローを置く・複製する・読むための手引き（flywheel#1828）。仕様は `docs/features/flow-customization.md`。ファイルの形の定義（`.flywheel/flows/<名前>.yaml`）の指示文の探し方・検査・実行の写しは、上の「ワークスペースの定義（フローのカスタマイズ S1）」にある。この節の「ハッシュ」は、`content_sha256`（定義・指示文・出力の型・スクリプトのすべてを含む。上の節の「版の印」。#1254）と `sha256`（上の節の「定義のハッシュ」）の 2 つ。
+
+### フォルダーの形
+
+1 つのフローを 1 つのフォルダーにまとめて置ける。内部の名前はフォルダーの名前。
+
+```
+.flywheel/flows/
+  quick-build.yaml          # ファイルの形（内部の名前 = quick-build）
+  prompts/                  # ファイルの形の定義が共有する指示文（フローのフォルダーではない）
+  my-standard/              # フォルダーの形（内部の名前 = my-standard）
+    flow.yaml               # 定義（必須）。最上位の id はフォルダーの名前と同じにする
+    flow.json               # 表示名と派生元（無くてもよい）
+    prompts/                # このフローだけの指示文
+    agents/                 # サブエージェントの定義の控え（実行・検査・ハッシュに使わない）
+    origin/                 # 複製した時点の元の控え（実行・検査・ハッシュに使わない）
+```
+
+- **置ける物**: `flow.yaml`・`flow.json`・`prompts/`・`agents/`・`origin/`。
+- **置けない物**: `schemas/`・`scripts/`（置き場の直下にも、フォルダーの中にも置けない。出力の型とつなぎのスクリプトは組み込みのものを名前で指す）。フォルダー・`flow.yaml`・`flow.json`・`prompts/` と指示文のシンボリックリンク。どちらも検査の誤り。
+- **名前**: `^[a-z][a-z0-9-]*$`。`prompts` は共有の指示文の置き場なので、中に `flow.yaml` があってもフローとして扱わない。組み込みと同じ名前なら組み込みの置き換え（`kind` は `replace`）、無い名前なら新しいフロー（`new`）。新しいフローは、委譲先の宣言の操作の `flow` に並べたときだけタスクで選べる。
+- **ファイルの形との併存**: ファイルの形の定義は、直さずにそのまま使える。
+- **同じ名前が両方にあるとき**: `<名前>.yaml` と `<名前>/flow.yaml` の両方があると、その名前は検査を通らず、両方のパスを示す。どちらか片方を選んで動くことも、組み込みへ落ちることもしない。
+- **指示文はフォルダーの中だけを読む**: `flow.yaml` の `prompt` は `prompts/` の下を指す。フォルダーの `prompts/` に無い指示文は、共有の置き場（`.flywheel/flows/prompts/`）や組み込みに同じ名前があっても使わず、検査の誤りになる。
+
+### 表示名
+
+内部の名前とは別に、人が読む表示名を持つ。フォルダーの形では `flow.json` の `display_name` に書く。
+
+```json
+{ "display_name": "自分用の標準" }
+```
+
+- `display_name` の規則: 文字列で、空（空白だけを含む）でない・改行と制御文字を含まない・100 文字以下。
+- `flow.json` のキーは `display_name` と `derived_from`（派生元。複製の口が書く。`null` は派生元なし）の 2 つだけ。`derived_from` のキーは `name`・`display_name`・`source`（`builtin`・`workspace`）・`layout`（`builtin`・`file`・`folder`）・`content_sha256`・`lineage`・`flywheel_version`・`copied_at` で、値はすべて文字列。知らないキー・JSON のオブジェクトとして読めない・規則に合わない値は、その定義の検査の誤り。
+- **表示名が無いとき**（ファイルの形・`flow.json` の無いフォルダーの形・`display_name` を省いた `flow.json`）: 内部の名前が表示名になる。
+- **組み込みの表示名**: `ticket` は「標準」、`ticket-light` は「簡略」。ほかの組み込みは内部の名前。
+- **系統の名前**（`lineage`）: `derived_from.lineage` があればその値、無ければ内部の名前。名前で切り替わる振る舞い（`ticket-codex` 系のレビューの指摘のまとめ方など）は、フローの名前か系統の名前のどちらかが当たれば掛かる。`gh pr merge` を許すかの判断には使わない。
+
+### 複製の手順
+
+```bash
+flywheel flow copy [--name <内部の名前>] [--display-name <表示名>] <元のフローの名前>
+```
+
+1. `flywheel flow copy ticket` のように、元の名前を渡す。元は委譲と同じ探し方で決まる（ワークスペースが先、無ければ組み込み。主の AI が Codex のワークスペースでは、組み込みの `ticket` などは Codex の版を複製する）。成功すると、新しいフォルダーの絶対パスが標準出力に 1 行出る。
+2. できたフォルダーの `prompts/` や `flow.yaml` を直し、`flywheel flow check <新しい名前>` で確かめる。複製の指示文を直しても、元とほかのフローは変わらない。直した複製は `content_sha256` が変わる。
+3. タスクで使うには、委譲先の宣言の操作の `flow` に新しい名前を並べる。**複製しただけではタスクで選ばれない。**
+
+作られる物（`.flywheel/flows/<新しい名前>/`）:
+
+| 物 | 中身 |
+|---|---|
+| `flow.yaml` | 元の定義の、最上位の `id` だけを新しい名前にしたもの |
+| `prompts/` | 定義が指すすべての指示文（元が実際に読むもの。同じ相対パス） |
+| `agents/` | `agent` が指すサブエージェントの定義（プラグインのもの）の控え。`agent` を持つステップがあるときだけ |
+| `flow.json` | 表示名と派生元 |
+| `origin/` | 複製した時点の元の定義・指示文・サブエージェントの定義の控え |
+
+名前の付き方:
+
+- **内部の名前**: `--name` が無ければ `<元の名前>-copy`、使われていれば `<元の名前>-copy-2`・`-copy-3`… の、組み込みともワークスペースとも重ならない最初のもの。
+- **表示名**: `--display-name` が無ければ「<元の表示名> のコピー」、重なれば「<元の表示名> のコピー 2」「… のコピー 3」…（例: `ticket` の複製は「標準 のコピー」）。
+- **複製しないとき**（何も作らずに 1 で終わる）: 元が検査を通らない。`--name` が使われている・名前の規則に合わない・`prompts`・`schemas`・`scripts`。`--display-name` が表示名の規則に合わない・ほかのフローの表示名と同じ。プラグインを解決できず検査できない。
+- 途中で失敗しても、置き場に作りかけは残らない。置いたファイルは Git へコミットしない。
+
+知っておくこと:
+
+- **写したサブエージェントの定義（`agents/`）は実行に使わず、書き換えても振る舞いは変わらない。** 実行はプラグインの定義を使う（`agents/` を実行に使うのは #1826 の②）。
+- **サブエージェントの定義はハッシュ（#1254 の `content_sha256`）に入らず、プラグインを上げてサブエージェントの中身が変わってもハッシュは変わらない**（#1826 の②で入れる）。
+
+### 読み取りの口
+
+```bash
+flywheel flow list --json            # フローの一覧
+flywheel flow show --json <名前>     # 1 つのフローの中身
+```
+
+どちらも**読むだけ**で、ストアを開かず、ワークスペース（`.flywheel/flow/` を含む）にファイルを作らない・変えない。出力は JSON だけ。名前は字面のまま扱い、主の AI による読み替えをしない（Codex のワークスペースでも `ticket` は `ticket`）。
+
+`flow list` は、組み込みとワークスペースのフローを内部の名前の昇順に、1 つの名前につき 1 件返す（ワークスペースが組み込みを置き換えていれば、ワークスペースの 1 件）。
+
+```json
+{
+  "flows": [
+    {
+      "name": "ticket", "display_name": "標準", "source": "builtin", "kind": "builtin", "layout": "builtin",
+      "path": "", "description": "…", "derived_from": null, "lineage": "ticket",
+      "ok": true, "problems": [], "content_sha256": "…", "sha256": "…"
+    }
+  ]
+}
+```
+
+- `source` は `builtin`・`workspace`、`kind` は `builtin`・`replace`・`new`、`layout` は `builtin`・`file`・`folder`。`path` はワークスペースの定義のファイル（フォルダーの形は `flow.yaml`）の絶対パスで、組み込みは空。
+- `problems` は `{"file", "line", "message"}` の並び。組み込みのファイルを指す `file` は、組み込みの中の相対パス。
+- 検査を通らない定義も出し、`ok` が `false`、`description`・`content_sha256`・`sha256` が空。
+
+`flow show` は、一覧の欄のうち `ok`・`problems` の代わりに `check`（`{"ok", "problems"}`）を持ち、`limits` と `steps` を足す。
+
+```json
+{
+  "name": "my-standard", "display_name": "自分用の標準", "source": "workspace", "kind": "new", "layout": "folder",
+  "path": "/…/.flywheel/flows/my-standard/flow.yaml", "description": "…", "derived_from": null, "lineage": "my-standard",
+  "content_sha256": "…", "sha256": "…",
+  "check": { "ok": true, "problems": [] },
+  "limits": [ { "name": "self_review", "value": 1 } ],
+  "steps": [
+    {
+      "id": "self-review", "kind": "llm", "description": "…", "engine": "claude",
+      "prompt": { "path": "prompts/ticket-self-review.md", "file": "/…/prompts/ticket-self-review.md", "origin": "folder" },
+      "agent": null, "select_value": "",
+      "transitions": [
+        {
+          "outcome": "findings", "to_kind": "goto", "to": "self-review-fix", "reason": "",
+          "limit": { "name": "self_review", "value": 1 }, "retry": 0,
+          "exhausted": { "to_kind": "step", "to": "commit", "reason": "", "limit": null, "retry": 0, "exhausted": null }
+        }
+      ]
+    }
+  ]
+}
+```
+
+- `steps` は定義の宣言順（先頭が開始ステップ）、`transitions` はステップの `on` の宣言順。`to_kind` は `step`・`goto`・`gate`・`fail`・`done`・`retry`。
+- `engine`・`prompt`・`agent` は `llm` のステップの欄（ほかは `engine` が空、`prompt`・`agent` が `null`）。`select_value` は `select` のステップだけ。
+- `prompt.origin` は `folder`・`workspace_shared`・`builtin`。指示文が見つからなければ `file` は空。組み込みの指示文は、利用者のキャッシュの置き場（macOS は `~/Library/Caches/flywheel/flow-builtin/`、Linux は `$XDG_CACHE_HOME` か `~/.cache` の下の `flywheel/flow-builtin/`）へ書き出してそのパスを返す。置き場がワークスペースの内側なら書き出さず、`file` は空。
+- `agent` は `{"name", "file"}`。`file` は実行に使うプラグインの定義の絶対パス（フォルダーの `agents/` ではない。解決できなければ空）。
+- 予算の上限（`budget_usd`）・モデル・effort・時間の上限・`allow_pr_merge` は出さない。
+- 検査を通らない定義でも、構文が読めればステップを返す。読めなければ `steps`・`limits` は空の並び。
+
+終了コード:
+
+| 場合 | 終了コード |
+|---|---|
+| JSON を出せた（検査を通らない定義がある場合・プラグインを解決できず `ok` が `false` の場合を含む） | 0 |
+| `flow show` の名前がワークスペースにも組み込みにも無い・名前の規則に合わない | 0 以外（標準出力に何も出さない） |
+| ワークスペースの定義の置き場を読めない | 0 以外（標準出力に JSON を出さない） |
+
+### 安全の線
+
+次の 2 つは別の道で、守り方が違う。
+
+- **既定ブランチへ入れる道は人の承認の後だけ。**
+- **統合ブランチへは flywheel の確かめ（LLM の確かめと、PR の先頭の一致）の後に入る。** 人の承認は挟まない。
+
+**flywheel が守る範囲**:
+
+1. 既定ブランチへ入れる道（既定ブランチ宛ての PR を入れる `land` と反映）は、完了と反映の承認の後にしか通らない（core が持ち、定義からは外せない）。定義の検査では、ゲートの解決（`$gate.approved_ref`）を経ず、ステップの出力から先頭を受けられる `land` は、`forbid_default_base: true` で既定ブランチ宛ての PR を入れないステップだけ。
+2. 統合ブランチへ入れる道は 2 つあり、どちらも人の承認は挟まず、`land` が PR の先頭の一致を確かめて入れる。
+   - **ふだんの道（統合先を使う課題のタスク）**: LLM の確かめは core の完了の検証。core がチェックを確かめてから、レビュー待ちへ `land` と検証した先頭（`approved_ref`。検証の後に宛先の取り込みだけで先頭が動いたときは、その先頭）を返し、レビュー待ちからの `land` ステップが入れる。`merge-review`・`merge` は通らないので、複製の `merge-review` の指示文を直してもこの道には効かない。
+   - **レビュー待ちから `ready` で進む道**: LLM の確かめは確かめのステップ（`merge-review`。`llm`）。`approve` を返した後、機械のステップ（`merge`。`land`）が、PR の先頭が確かめた先頭（`reviewed_head`）と一致し、宛先が既定ブランチでないことなどを確かめて入れる（上の「統合ブランチへ入れるステップ」）。
+3. ワークスペースの定義（ファイルの形・フォルダーの形）に `allow_pr_merge` を書くと、値が true でも false でも定義の検査の誤り。
+4. 組み込みの定義も `allow_pr_merge` を書かず、PR を入れるのは機械のステップ（`pull-request` の `land`）だけ。どのフローの `llm` のステップにも `gh pr merge` の拒否が渡る（`merge` が `llm` だった定義の写しで始めた実行を除く。上の「引数の受け方」）。
+
+**GitHub のブランチ保護に任せる範囲**: `llm` のステップに渡す拒否は、コマンドの形で当てる柵で壁ではない（`gh api`・別の形の `git push` などは抜けられる。上の「引数の受け方」）。柵の外で、スクリプトやエージェントが勝手に PR を入れる・既定ブランチへ push する抜け道は、flywheel では塞がない。塞ぎたいときは、GitHub のブランチ保護を設定する。
+
+定義の検査の規則 7（入れるステップが受け取る先頭の出どころ）に足した例外の対象・許す形・許さない形・理由は、上の「写した後に振る舞いを変えた点」の中の「規則 7 の例外: 既定ブランチ宛てを拒む `land` は、直前の確かめのステップの出力から先頭を受けてよい」にある。
