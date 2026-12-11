@@ -123,7 +123,7 @@ func runFlowStart(a Args) (any, error) {
 		return nil, mapCoreErr(err)
 	}
 	env.PrimaryEngine = decl.Engine()
-	return rawExit{flowStart(env, flow.StartOptions{Name: a.Positional[0], Inputs: a.Multi["input"], PermissionMode: mode, DelegatedRun: delegated, BudgetUSD: budget})}, nil
+	return rawExit{flowStart(env, flow.StartOptions{Name: a.Positional[0], Inputs: a.Multi["input"], PermissionMode: mode, DelegatedRun: delegated, BudgetUSD: budget, StopBeforePullRequest: a.Bools["stop-before-pull-request"]})}, nil
 }
 
 func runFlowStatus(a Args) (any, error) {
@@ -269,6 +269,8 @@ func flowCommands() []Command {
 				{Name: "permission-mode", HasValue: true},
 				{Name: "delegated-run", HasValue: true},
 				{Name: "budget-usd", HasValue: true},
+				// 最初に入ろうとする pull-request のステップの前で実行を終える（ベンチマークの試行が付ける）。
+				{Name: "stop-before-pull-request", HasValue: false},
 			},
 			Run: runFlowStart,
 		},
