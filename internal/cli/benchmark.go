@@ -28,18 +28,20 @@ const benchmarkRunnerCmd = "__run-detached"
 
 const benchmarkRunnerLogFile = "runner.log"
 
-// 題材の組・判定の口・フローの状態を読む間隔（0 は core の既定）。試験が差し替える。
-// 組み込みの題材の組とコンテナでの判定はまだ無いので、製品のバイナリでは start は実行を作らずに断る。
+// 題材の組・判定の口（nil ならコンテナで判定する）・フローの状態を読む間隔（0 は core の既定）。試験が差し替える。
 var (
-	benchmarkSets         core.BenchmarkSetSource = noBenchmarkSets{}
+	benchmarkSets         = core.BuiltinBenchmarkSets()
 	benchmarkJudge        core.BenchmarkJudge
 	benchmarkPollInterval time.Duration
 )
 
-type noBenchmarkSets struct{}
-
-func (noBenchmarkSets) BenchmarkSet(string) (core.BenchmarkSet, bool) {
-	return core.BenchmarkSet{}, false
+// checkBenchmarkContainers は、判定のコンテナの実行環境が使えるかを確かめる（初めてなら題材の像の取得に時間がかかる）。
+func checkBenchmarkContainers(ctx context.Context, a Args, setName string) error {
+	_, _ = fmt.Fprintln(a.Stderr, "コンテナの実行環境を確かめます（題材の像が手元に無ければ取得します）")
+	if err := core.CheckBenchmarkContainers(ctx, invoker.NewLauncherWithLookPath(a.LookPath), benchmarkSets, setName); err != nil {
+		return mapCoreErr(err)
+	}
+	return nil
 }
 
 var benchmarkSetNames = []string{"default", "full"}
@@ -93,9 +95,6 @@ func runBenchmarkStart(a Args) (any, error) {
 	if err != nil {
 		return nil, mapCoreErr(err)
 	}
-	if benchmarkJudge == nil {
-		return nil, NewError(CodeValidationFailed, "判定の口がまだ組み込まれていないので、ベンチマークを始められません")
-	}
 	summary := fmt.Sprintf("ベンチマークを始めます。回す試行の数: %d（%d フロー × %d 題材 × %d 回）、費用の上限: %s USD",
 		total, len(in.Flows), cases, repeats, formatUSDValue(in.BudgetUSD))
 	_, _ = fmt.Fprintln(a.Stderr, summary)
@@ -104,6 +103,9 @@ func runBenchmarkStart(a Args) (any, error) {
 		return nil, mapCoreErr(err)
 	}
 	ctx := context.Background()
+	if err := checkBenchmarkContainers(ctx, a, in.SetName); err != nil {
+		return nil, err
+	}
 	run, err := a.Store.CreateBenchmarkRun(ctx, benchmarkSets, invoker.NewLauncherWithLookPath(a.LookPath), in)
 	if err != nil {
 		return nil, mapCoreErr(err)
@@ -156,9 +158,6 @@ func runBenchmarkResume(a Args) (any, error) {
 	if _, _, _, err := core.BenchmarkTrialCount(benchmarkSets, run.Flows, run.SetName); err != nil {
 		return nil, mapCoreErr(err)
 	}
-	if benchmarkJudge == nil {
-		return nil, NewError(CodeValidationFailed, "判定の口がまだ組み込まれていないので、ベンチマークを再開できません")
-	}
 	remaining, total := 0, 0
 	for _, f := range run.FlowProgress() {
 		remaining, total = remaining+f.Total-f.Finished, total+f.Total
@@ -173,6 +172,9 @@ func runBenchmarkResume(a Args) (any, error) {
 	confirmation, err := core.ConfirmBenchmarkStart(verifier, summary, "resume")
 	if err != nil {
 		return nil, mapCoreErr(err)
+	}
+	if err := checkBenchmarkContainers(ctx, a, run.SetName); err != nil {
+		return nil, err
 	}
 	if run, err = a.Store.ResumeBenchmarkRun(ctx, id, in); err != nil {
 		return nil, benchmarkResumeErr(id, err)
@@ -292,9 +294,13 @@ const benchmarkTakeoverTimeout = 30 * time.Second
 func runBenchmarkDetached(a Args) (any, error) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
+	launcher, repos := invoker.NewLauncherWithLookPath(a.LookPath), git.New()
+	judge := benchmarkJudge
+	if judge == nil {
+		judge = core.NewBenchmarkContainerJudge(launcher, repos)
+	}
 	err := a.Store.RunBenchmark(ctx, core.BenchmarkRunDeps{
-		Sets: benchmarkSets, Flows: invoker.NewLauncherWithLookPath(a.LookPath), Repos: git.New(),
-		Judge: benchmarkJudge, PollInterval: benchmarkPollInterval,
+		Sets: benchmarkSets, Flows: launcher, Repos: repos, Judge: judge, Host: launcher, PollInterval: benchmarkPollInterval,
 	}, a.Positional[0])
 	if err != nil {
 		return nil, mapCoreErr(err)

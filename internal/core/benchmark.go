@@ -54,30 +54,57 @@ const (
 	BenchmarkTrialCancelled BenchmarkTrialResult = "cancelled" // 取り消した試行
 )
 
-// BenchmarkSet は題材の組。Version は題材の並びが変われば変わる。Repeats は 1 つの題材を 1 つのフローで回す回数。
+// BenchmarkSet は題材の組。Version は組の中身が変われば変わる。Repeats は 1 つの題材を 1 つのフローで回す回数。
 type BenchmarkSet struct {
 	Name    string
 	Version string
-	Repeats int
-	Cases   []BenchmarkCase
+	// SourceURL・SourceCommit は題材の配布元のリポジトリと、取ったコミット。
+	SourceURL    string
+	SourceCommit string
+	Repeats      int
+	Cases        []BenchmarkCase
 }
 
 // BenchmarkCase は題材 1 つ。
 type BenchmarkCase struct {
-	ID string
+	ID       string
+	Language string
 	// Repo は題材のリポジトリの取得元（git が fetch できる URL かパス）、BaseCommit は起点のコミット。
 	Repo       string
 	BaseCommit string
 	// Prompt は課題の文。タスクの文面のファイルにしてフローへ渡す。
 	Prompt string
-	// Tests は判定の試験。判定の口へ渡すだけで、評価の場所・作業ツリー・タスクの文面には書かない。
+	// Image・ImageDigest・Platform は判定の試験を走らせるコンテナの像。
+	Image       string
+	ImageDigest string
+	Platform    string
+	// Tests は判定の試験のファイル。判定の口へ渡すだけで、評価の場所・作業ツリー・タスクの文面には書かない。
 	Tests []BenchmarkFile
+	// JudgeCommand は判定の試験の走らせ方（空白で区切ったコマンド）、PassRule は通過の決め方。
+	JudgeCommand string
+	PassRule     string
+	// TimeoutSec は判定のコマンドの時間の上限（像の取得は数えない）。
+	TimeoutSec int
+	// Network・CPUs・MemoryMB は判定のコンテナの条件。
+	Network  string
+	CPUs     int
+	MemoryMB int
+	// UpstreamLicense は元のプロジェクトのライセンスの名前と表示の文。
+	UpstreamLicense string
 }
 
-// BenchmarkFile は判定の試験のファイル 1 つ（Path は題材のリポジトリの中の相対パス）。
+// BenchmarkFile は判定の試験のファイル 1 つ（Path は判定のコンテナの /tests/ の下の相対パス）。
 type BenchmarkFile struct {
 	Path    string
 	Content []byte
+}
+
+// imageRef は digest で固定した像の指し方。
+func (c BenchmarkCase) imageRef() string {
+	if c.ImageDigest == "" {
+		return c.Image
+	}
+	return c.Image + "@" + c.ImageDigest
 }
 
 // BenchmarkSetSource は題材の組を名前で引く口。
@@ -97,6 +124,9 @@ type CreateBenchmarkRunInput struct {
 
 // benchmarkSchemaVersion はベンチマークの 3 つの表を足したスキーマの版。
 const benchmarkSchemaVersion = 68
+
+// benchmarkHostSchemaVersion は列 benchmark_trial.docker_architecture・docker_mem_total を足したスキーマの版。
+const benchmarkHostSchemaVersion = 69
 
 // ErrBenchmarkSlotTaken は、同じワークスペースの別のベンチマークの実行が「実行中」か「サイクル待ち」であること。
 var ErrBenchmarkSlotTaken = fmt.Errorf("%w: another benchmark run is running or waiting for a cycle", ErrValidation)
