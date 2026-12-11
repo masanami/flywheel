@@ -65,6 +65,19 @@ type BenchmarkSet struct {
 // BenchmarkCase は題材 1 つ。
 type BenchmarkCase struct {
 	ID string
+	// Repo は題材のリポジトリの取得元（git が fetch できる URL かパス）、BaseCommit は起点のコミット。
+	Repo       string
+	BaseCommit string
+	// Prompt は課題の文。タスクの文面のファイルにしてフローへ渡す。
+	Prompt string
+	// Tests は判定の試験。判定の口へ渡すだけで、評価の場所・作業ツリー・タスクの文面には書かない。
+	Tests []BenchmarkFile
+}
+
+// BenchmarkFile は判定の試験のファイル 1 つ（Path は題材のリポジトリの中の相対パス）。
+type BenchmarkFile struct {
+	Path    string
+	Content []byte
 }
 
 // BenchmarkSetSource は題材の組を名前で引く口。

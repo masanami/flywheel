@@ -197,6 +197,9 @@ func Start(env Env, o StartOptions) int {
 		Definition:   def.record(),
 		QualityGates: qualityGates,
 	}
+	if o.StopBeforePullRequest {
+		params.PluginVersion = plugin.Version
+	}
 	if def.Source == runstate.DefinitionWorkspace {
 		// ワークスペースの定義は、検査した写しを実行のフォルダへ移し、その写しを定義の場所として始める（resume も写しで動く）。
 		params.WorkflowDir, params.Embedded, params.Relocate = wf.Dir, false, def.relocate(plugin.ScriptsDir)
