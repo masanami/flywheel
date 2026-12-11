@@ -68,6 +68,7 @@ func TestMayMergePRFollowsStepDeclaration(t *testing.T) {
 		{"legacy builtin ticket respond", "ticket", "respond", builtin, false, false, false},
 		{"legacy builtin reflect merge", "reflect", "merge", builtin, false, false, false},
 		{"legacy unrecorded other flow", "my-flow", "merge", nil, false, false, false},
+		{"lineage ticket does not allow", "my-flow", "merge", &runstate.DefinitionRecord{Source: runstate.DefinitionBuiltin, Lineage: "ticket"}, false, false, false},
 	}
 	for _, c := range cases {
 		st := &runstate.State{Definition: c.def}

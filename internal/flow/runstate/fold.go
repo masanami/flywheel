@@ -307,6 +307,22 @@ func Fold(events []Event) (*State, error) {
 	return s, nil
 }
 
+// Lineage は run の系統の名前。run_started に系統の名前の記録が無い古い run は、フローの名前。
+// 名前で切り替わる振る舞いの判断には NameOrLineage を使う。gh pr merge を許すかの判断にはどちらも使わない
+// （flow.json を書き換えて許しを得られてしまう）。
+func (s *State) Lineage() string {
+	if s.Definition != nil && s.Definition.Lineage != "" {
+		return s.Definition.Lineage
+	}
+	return s.Workflow.ID
+}
+
+// NameOrLineage は、フローの名前か系統の名前のどちらかが match に当たるか。名前で切り替わる制限と特別な扱いはこれで判断する
+// （系統の名前だけで判断すると、同じ名前の定義の flow.json に別の系統の名前を書くだけで制限が外れる）。
+func (s *State) NameOrLineage(match func(name string) bool) bool {
+	return match(s.Workflow.ID) || match(s.Lineage())
+}
+
 // Apply は 1 イベントを状態へ適用する。s が nil のときは run_started だけを受け付ける。
 func Apply(s *State, ev *Event) (*State, error) {
 	if err := checkPayload(ev); err != nil {
