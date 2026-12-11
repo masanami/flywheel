@@ -205,3 +205,14 @@ llm のステップがステップの上限（claude の結果の subtype `error
 - **ターミナル**: `flywheel flow approve [--unit <u>] --input <選んだもの> [--note <文>] <実行の識別>`。本人確認は CLI の端末の確認（標準入力が端末・制御端末を開ける・`CLAUDECODE` が無い・実行の識別の入力）で、通らなければ何も記録しない。経路は `tty`。この口は `--permission-mode` を求めないので、`start`・`resume` が受けた権限モードと委譲の子の目印を実行のフォルダの `launch.json` に残し、続きを同じ値で進める。記録の無い実行は `--permission-mode` を指定する（指定が無ければ断る）。目印の記録が無ければ実行の識別を目印にする。
 - **保留へのオーナーの回答**: core が `flow approve --owner-hold <H-n> --permission-mode <値> --delegated-run <id> <実行の識別>` を契約のコマンドとして呼ぶ。入力と添え書きは引数で受けず、`internal/cli` がストアの回答を読んで渡す（回答がオーナーの経路で、関門の選択肢を選んだものに限る）。経路は `owner-hold`。解くのは人が決める関門だけで、保留を立てた時刻より後に開いた関門は解かない。次の段が添え書きを要り、回答に添え書きが無いときは、保留の ID と選んだものを書いた添え書きを入れる。解けないときは状態を変えず、理由を `summary` に入れた契約の JSON を出して 0 で終わる。
 - `resume` は、どちらの関門も解かない。
+
+### 規則 7 の例外: 既定ブランチ宛てを拒む `land` は、直前の確かめのステップの出力から先頭を受けてよい
+
+写した元の規則 7（`workflow/landrules.go`）は、入れるステップ（`pull-request` の `action: land`）の `with.approved_ref` を `$edge.<名前>` に限り、そのステップへ入るすべての遷移が `$gate.approved_ref`（人の待ちの解決）で渡す形だけを通す。flywheel は、これに次の例外を足す（claude-harness の runtime の規則 7 には無い）。
+
+- **`land` の任意の入力 `forbid_default_base`（真偽値）**: 真なら、PR の宛先がリポジトリの既定ブランチのとき、入れずに `blocked` を返す（`detail` に「既定ブランチ宛て」と書く。すでに入っている PR も `landed` にしない）。既定ブランチは `resolve` の出力の `default_branch`、無ければ origin の HEAD から決め、分からなければ `blocked` にする。渡さない `land` の振る舞いは変わらない。定義の `with` に真偽値のリテラルを書けるのは、この入力だけ。
+- **例外の対象**: `with.forbid_default_base` がリテラルの `true` の `land` だけ。参照（`$inputs.…`・`$steps.…`）で渡す・`false`・書かない `land` は対象外で、元の規則のまま。
+- **許す形**: `with.approved_ref` を `$steps.<id>.<欄>` で受けてよい。ただし `<id>` の種類が `llm` で、その `land` へ入るすべての遷移が `<id>` から出るときだけ（直前のステップがいつもその確かめのステップ）。
+- **許さない形**（どれも規則 7 の誤り）: `approved_ref` にリテラル・`$inputs.…`・`llm` でないステップ（`command`・`pull-request` など）の出力を渡す形。`<id>` 以外（ゲート・別のステップ・`land` 自身）から入る遷移が 1 つでもある形。`$gate.approved_ref` を入れるステップ以外へ渡す形。
+- **付け替え**: 例外の `land` から出る遷移と、そこへ入る遷移は `overridable.routes` に宣言できない。例外の `land` は `overridable.routes` の候補にも `overridable.skips` にも挙げられない。`with`（`forbid_default_base` を含む）は上書きで書き換えられない。
+- **理由**: 例外の `land` は既定ブランチ宛ての PR を入れないので、既定ブランチへ入れる道は、人の承認から先頭を受ける `land` だけのまま。統合ブランチへは、確かめのステップと、`land` の先頭の一致（確かめた中身だけが入る）の後に入る。

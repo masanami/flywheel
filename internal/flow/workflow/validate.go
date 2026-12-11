@@ -106,6 +106,11 @@ func validate(wf *Workflow, opts Options, overridden bool, skipped []string) Pro
 }
 
 func (v *validator) stepKind(s *Step) {
+	for _, b := range s.With {
+		if _, isBool := b.Value.Literal.(bool); isBool && !IsLandStep(s) {
+			v.errf(b.Line, "steps.%s.with.%s: literal must be a string or an integer (got bool)", s.ID, b.Name)
+		}
+	}
 	switch s.Kind {
 	case "command":
 		v.command(s)
@@ -599,6 +604,8 @@ func (v *validator) valueType(g *graph, b *Binding, what, stepID, outcome string
 		switch b.Value.Literal.(type) {
 		case int64:
 			return &Type{Name: "integer"}
+		case bool:
+			return &Type{Name: "boolean"}
 		default:
 			return &Type{Name: "string"}
 		}

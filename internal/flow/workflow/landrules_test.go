@@ -1,6 +1,8 @@
 package workflow
 
 import (
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -137,4 +139,60 @@ func TestApprovedRefCanOnlyGoToTheLandStep(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "$gate.approved_ref can be passed only to the with.approved_ref of a step that lands the pull request") {
 		t.Fatalf("err = %v", err)
 	}
+}
+
+// 例外（forbid_default_base）を足す前に固定した、いまの形（$edge で受け、入る遷移がすべて $gate.approved_ref で渡す land）の
+// 検査の結果。崩した形の問題の一覧も、行と文面をそのまま固定する。
+func TestRule7ResultsForTheGateFormAreUnchanged(t *testing.T) {
+	const pass = "land: { goto: land, with: { approved_ref: $gate.approved_ref }, interrupted: { fail: interrupted_after_land } }"
+	for _, c := range []struct {
+		name, old, new string
+		want           []string
+	}{
+		{"the gate form", "", "", nil},
+		{"a literal", "approved_ref: $edge.approved_ref }", `approved_ref: "abc" }`, []string{
+			`18: steps.review.on.land.with.approved_ref: step "land" does not read $edge.approved_ref`,
+			"23: steps.land.with.approved_ref: a step that lands the pull request must read it as $edge.<name>, passed by a transition leaving an input gate as $gate.approved_ref (§6.2 rule 7)",
+			"18: steps.review.on.land.with.approved_ref: $gate.approved_ref can be passed only to the with.approved_ref of a step that lands the pull request (pull-request action: land), read there as $edge.approved_ref (§6.2 rule 7)",
+		}},
+		{"an edge value not passed by a gate", pass, `land: { goto: land, with: { approved_ref: "abc" }, interrupted: { fail: interrupted_after_land } }`, []string{
+			`18: steps.review.on.land: the transition into "land" (a step that lands the pull request) must pass approved_ref as $gate.approved_ref in its with; the identity of the approved content reaches it only from the resolution of a gate (§6.2 rule 7)`,
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			y := landBase
+			if c.old != "" {
+				y = replaceOnce(t, y, c.old, c.new)
+			}
+			got := problemLines(t, check(t, y))
+			if strings.Join(got, "\n") != strings.Join(c.want, "\n") {
+				t.Fatalf("problems:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(c.want, "\n"))
+			}
+		})
+	}
+}
+
+func replaceOnce(t *testing.T, s, old, repl string) string {
+	t.Helper()
+	if n := strings.Count(s, old); n != 1 {
+		t.Fatalf("fragment %q occurs %d times", old, n)
+	}
+	return strings.Replace(s, old, repl, 1)
+}
+
+// problemLines は検査の問題を「行: 文面」の並びにする（一時ディレクトリのパスを除く）。問題が無ければ nil。
+func problemLines(t *testing.T, err error) []string {
+	t.Helper()
+	if err == nil {
+		return nil
+	}
+	var ps Problems
+	if !errors.As(err, &ps) {
+		t.Fatalf("not Problems: %v", err)
+	}
+	var out []string
+	for _, p := range ps {
+		out = append(out, fmt.Sprintf("%d: %s", p.Line, p.Msg))
+	}
+	return out
 }

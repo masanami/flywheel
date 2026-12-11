@@ -76,10 +76,29 @@ func IsBranchGuardStep(s *Step) bool {
 	return false
 }
 
+// WithForbidDefaultBase は land の任意の入力の名前。真なら、宛先がリポジトリの既定ブランチの PR を入れない。with に真偽値の
+// リテラルを書けるのはこの入力だけ。
+const WithForbidDefaultBase = "forbid_default_base"
+
+// refusesDefaultBase は、s が with.forbid_default_base をリテラルの true で渡す入れる段か。参照・false・書かない段は偽
+// （規則 7 の例外の対象。internal/flow/README.md「規則 7 の例外」）。
+func refusesDefaultBase(s *Step) bool {
+	if !IsLandStep(s) {
+		return false
+	}
+	for _, b := range s.With {
+		if b.Name == WithForbidDefaultBase {
+			lit, ok := b.Value.Literal.(bool)
+			return b.Value.Ref == nil && ok && lit
+		}
+	}
+	return false
+}
+
 // withSpec は種類が受け取る with の 1 項目（名前・型・必須か）。
 type withSpec struct {
 	name     string
-	typ      string // integer | string | array
+	typ      string // integer | string | array | boolean
 	required bool
 }
 
@@ -106,8 +125,9 @@ var builtinWith = map[string][]withSpec{
 	"pull-request:" + PRActionLand: {
 		{name: "pr", typ: "integer", required: true},
 		{name: "base", typ: "string", required: true},
-		{name: "approved_ref", typ: "string", required: true}, // $edge で受ける（ゲートの解決からだけ届く。§6.2 の規則 7）
+		{name: "approved_ref", typ: "string", required: true}, // $edge で受ける（ゲートの解決からだけ届く。規則 7。例外は internal/flow/README.md「規則 7 の例外」）
 		{name: "verified_ref", typ: "string"},                 // 任意。検査を行った head と承認が一致する場合だけ入れる
+		{name: WithForbidDefaultBase, typ: "boolean"},         // 任意。真なら、既定ブランチ宛ての PR を入れない
 	},
 	"pull-request:" + PRActionAdopt: {
 		{name: "ref", typ: "string", required: true}, // PR の URL（https://<host>/<owner>/<repo>/pull/<番号>）か、統合ブランチの名前（§5.6.3）
