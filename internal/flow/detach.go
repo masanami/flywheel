@@ -164,7 +164,7 @@ func RunDetached(env Env, id string) int {
 		logf(env.Stderr, "flywheel flow: %v\n", err)
 		return ExitFailed
 	}
-	tools(eng, env)
+	tools(eng, env, st)
 	// 引き継ぐのは、run を始めたプロセス（親）か、runner の居ない run だけ。ほかに生きている runner が居れば進めない。
 	parent := os.Getppid()
 	_, err = run.AppendIf(func(cur *runstate.State) ([]runstate.Event, error) {

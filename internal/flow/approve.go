@@ -121,7 +121,7 @@ func prepareApproval(env Env, o ApproveOptions) (*approval, error) {
 	if err != nil {
 		return nil, err
 	}
-	tools(eng, env)
+	tools(eng, env, st)
 	launch := loadLaunch(run)
 	if o.PermissionMode != "" {
 		launch.PermissionMode = o.PermissionMode

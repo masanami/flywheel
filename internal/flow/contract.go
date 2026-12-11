@@ -334,7 +334,7 @@ func contractFromView(v *runView, note string) contractDoc {
 		}
 	}
 	// These facts are from the runtime's version record, never model output.
-	if st.Workflow.ID == SpecDraftCodexFlow {
+	if st.NameOrLineage(func(name string) bool { return name == SpecDraftCodexFlow }) {
 		delete(d.Facts, "spec_base_sha256")
 		delete(d.Facts, "spec_draft_sha256")
 		if u := st.Unit(mainUnit); u != nil && u.SpecDraftVersion != nil {

@@ -77,7 +77,7 @@ func openRun(env Env, id string) (*runstate.Run, error) {
 
 // tools は run を進めるプロセスが起動する外部コマンドを環境変数から決める（空なら PATH のもの）。
 // HARNESS_CLAUDE_BIN・HARNESS_GIT_BIN・HARNESS_GH_BIN は試験の偽の実行ファイル専用。
-func tools(eng *engine.Engine, env Env) {
+func tools(eng *engine.Engine, env Env, st *runstate.State) {
 	eng.ClaudeBin = env.Getenv("HARNESS_CLAUDE_BIN")
 	eng.CodexBin = env.Getenv("FLYWHEEL_CODEX_BIN")
 	// Codex のステップの子に載せる柵のフックが呼ぶ flywheel 自身（分からなければ空。Codex のステップは柵なしでは起動しない）。
@@ -87,11 +87,11 @@ func tools(eng *engine.Engine, env Env) {
 	eng.DelegatedRun = env.Getenv(DelegatedRunPassEnv)
 	eng.GitBin = env.Getenv("HARNESS_GIT_BIN")
 	eng.GhBin = env.Getenv("HARNESS_GH_BIN")
-	eng.FailOnBudget = failsOnBudget(eng.WF.ID)
+	eng.FailOnBudget = st.NameOrLineage(failsOnBudget)
 }
 
-// failsOnBudget は、予算の上限で止まったら失敗で終えるフローか。下書きづくりと上げる依頼は、呼び出し元が失敗の結果を
-// 受けて扱う（上げて続ける道を持たない）。
+// failsOnBudget は、フローの名前か系統の名前が name の run を、予算の上限で止まったら失敗で終えるか。下書きづくりと上げる依頼は、呼び出し元が
+// 失敗の結果を受けて扱う（上げて続ける道を持たない）。
 func failsOnBudget(name string) bool {
 	return IsSpecDraftFlow(name) || name == reflectFlowName || name == "reflect-codex"
 }
@@ -119,7 +119,7 @@ func IsSpecDraftFlow(name string) bool { return name == SpecDraftFlow || name ==
 
 // StartOptions は Start に渡すもの。
 type StartOptions struct {
-	// Name はフローの名前（ワークスペースの .flywheel/flows/<名前>.yaml か、埋め込んだ定義。例: ticket）。
+	// Name はフローの名前（ワークスペースの .flywheel/flows/<名前>.yaml か <名前>/flow.yaml、または埋め込んだ定義。例: ticket）。
 	Name string
 	// Inputs は --input NAME=VALUE。
 	Inputs []string
@@ -154,7 +154,7 @@ func Start(env Env, o StartOptions) int {
 		logf(env.Stderr, "flywheel flow: %v\n", err)
 		return ExitFailed
 	}
-	// ワークスペースの .flywheel/flows/<名前>.yaml があればそれを、無ければ埋め込んだ定義を使う（上書き〔.claude-harness/overrides/〕は読まない）。
+	// ワークスペースの定義（.flywheel/flows/<名前>.yaml か <名前>/flow.yaml）があればそれを、無ければ埋め込んだ定義を使う（上書き〔.claude-harness/overrides/〕は読まない）。
 	def, err := resolveDefinitionForEngine(env.Workspace, o.Name, layout.WorkflowDir, plugin.ScriptsDir, filepath.Join(env.Workspace, ".flywheel", "flow"), env.PrimaryEngine)
 	if errors.Is(err, errNoDefinition) {
 		return notStarted(env, fmt.Sprintf("flow %q is neither in the workspace (%s) nor embedded", o.Name, FlowsDir(env.Workspace)))
@@ -346,11 +346,19 @@ func previousBranchInputs(env Env, wf *workflow.Workflow, name string, raw []str
 
 // reflectDeclaresChallengeIssue は、reflect の定義が入力 challenge_issue を宣言しているか。ワークスペースに置いていなければ組み込みで、宣言している。
 func reflectDeclaresChallengeIssue(workspace string) bool {
-	path := workspaceDefinitionPath(workspace, reflectFlowName)
-	if path == "" {
+	file, folder := workspaceDefinitionPaths(workspace, reflectFlowName)
+	if file == "" && folder == "" {
 		return true
 	}
-	data, found, problem := readWorkspaceFile(FlowsDir(workspace), reflectFlowName+".yaml")
+	if file != "" && folder != "" {
+		return false // 両方ある定義は検査を通らず、どちらでも始まらない
+	}
+	path := file + folder // どちらか片方だけが空でない
+	rel, err := filepath.Rel(FlowsDir(workspace), path)
+	if err != nil {
+		return false
+	}
+	data, found, problem := readWorkspaceFile(FlowsDir(workspace), rel)
 	if !found || problem != nil {
 		return false
 	}
@@ -563,7 +571,7 @@ func Resume(env Env, o ResumeOptions) int {
 		logf(env.Stderr, "flywheel flow: %v\n", err)
 		return out(err.Error(), ExitOK)
 	}
-	tools(eng, env)
+	tools(eng, env, st)
 	if o.PermissionMode != "" {
 		eng.PermissionMode = o.PermissionMode
 	}
