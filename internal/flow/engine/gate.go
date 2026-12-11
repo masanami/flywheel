@@ -522,6 +522,10 @@ func (e *Engine) afterGate(st *runstate.State, u *runstate.Unit, outcome string,
 			if err != nil {
 				return nil, err
 			}
+			// 予算の関門は、止まったステップを続けるだけで、道を抜けていない。直前のラウンドの interrupted の印を引き継ぐ。
+			if r := u.CurrentRound(); r != nil {
+				round.RoundStarted.Trigger.Interrupted = r.Trigger.Interrupted
+			}
 			return []runstate.Event{raiseEvent(u, b.Step, amount), round}, nil
 		case BudgetAbort:
 			return []runstate.Event{

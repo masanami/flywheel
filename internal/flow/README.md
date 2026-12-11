@@ -66,7 +66,7 @@ claude の API は `--json-schema` の最上位の `allOf`・`anyOf`・`oneOf` �
 - 呼び出しは `flywheel flow start|status|resume|cancel`（内部向け）。切り離して進める入口は `flywheel flow __run-detached <実行の識別>` で、コマンドの一覧に出さない。人向けの引数の解釈と使い方は写していない。
 - すべてのコマンドが `--workspace <ワークスペース>` を受ける（写した元は作業ディレクトリと環境変数から決めていた）。
 - `start`・`resume` は `--permission-mode <default|acceptEdits|auto>` と `--delegated-run <run の ID>` が必須。どちらかが無い・権限モードが 3 つの値の外なら、使い方の誤り。`status`・`cancel` は受けない。
-- `llm` のステップの `claude` には `--disallowedTools` で `gh pr merge` と既定ブランチへの `git push` の拒否を渡す（#1282）。守る既定ブランチは `main` と、`resolve` の出力の `default_branch`（取れる run では）か、無ければ `origin/HEAD` の指すブランチ。どちらも分からなければ `main` と `master`（plugin 形態の委譲〔`internal/invoker`〕と同じ規則。両側の一致は `internal/cli/deny_rules_test.go` が確かめる）。名前は `main`・`+main`・`refs/heads/main`・`<src>:main` の形と、それぞれを引用符（`'…'`・`"…"`）で囲んだ形を当て、`--all`・`--branches`・`--mirror` も拒否する。`gh pr merge` の拒否を外すのは、ステップの宣言 `allow_pr_merge: true` を書いたステップだけ（組み込みでは `ticket`・`ticket-light` と Codex の版 4 本の `merge`）。ワークスペースの定義も、宣言を書けば許す。移行の間だけ、宣言の無い定義で始めた run と出どころの記録が無い古い run は、出どころが組み込みか記録無しで、フローが `ticket`・`ticket-light`、ステップが `merge` なら許す。コマンドの形で当てる柵で、`gh api`・`git -C`・`git -c`・`command git`・`env git`・引数の無い `git push`・名前の一部だけを引用符で囲む形（`"ma"in`）などは抜けられる。
+- `llm` のステップの `claude` には `--disallowedTools` で `gh pr merge` と既定ブランチへの `git push` の拒否を渡す（#1282）。守る既定ブランチは `main` と、`resolve` の出力の `default_branch`（取れる run では）か、無ければ `origin/HEAD` の指すブランチ。どちらも分からなければ `main` と `master`（plugin 形態の委譲〔`internal/invoker`〕と同じ規則。両側の一致は `internal/cli/deny_rules_test.go` が確かめる）。名前は `main`・`+main`・`refs/heads/main`・`<src>:main` の形と、それぞれを引用符（`'…'`・`"…"`）で囲んだ形を当て、`--all`・`--branches`・`--mirror` も拒否する。`gh pr merge` の拒否を外すのは、ステップの宣言 `allow_pr_merge: true` を書いたステップだけ（組み込みの定義には無い。下の「統合ブランチへ入れるステップ」）。ワークスペースの定義に書くと、値が true でも false でも定義の検査の誤り（ファイルと行を出す。#1828。実行の写しの読み込みには掛けない）。移行の間だけ、宣言を書いた定義の写しで始めた run はその宣言のまま動き、宣言の無い定義で始めた run と出どころの記録が無い古い run は、出どころが組み込みか記録無しで、フローが `ticket`・`ticket-light`、ステップが `merge` なら許す。コマンドの形で当てる柵で、`gh api`・`git -C`・`git -c`・`command git`・`env git`・引数の無い `git push`・名前の一部だけを引用符で囲む形（`"ma"in`）などは抜けられる。
 - Codex のステップ（`engine: codex` の `llm`）には、同じ拒否を「道具を使う前のフック」で掛ける（#1512）。Codex には起動ごとにコマンドを拒む規則を渡す口が無いので（`-c` の rules 系の鍵は未知として拒否され、規則は `$CODEX_HOME/rules/` か信頼済みのプロジェクトの `.codex/rules/` から読むだけ）、`-c hooks.PreToolUse=[…]` でフックを載せる。載せただけのフックは信頼されず実行されないので、起動のたびに、先に同じフックだけを載せた確認用の app-server（stderr はステップの stderr のログへ流す）で `hooks/list` を読んで key と hash を取り、本番の app-server に `-c hooks.state={…trusted_hash=…}` を付けて起動し（この指定は起動の引数の層にだけ載り、ユーザーの `config.toml` で信頼済みにしたフックとユーザーのフックはそのまま残る。点で区切った 1 つの鍵の形 `hooks.state."<key>".trusted_hash=…` は Codex が「認識できない設定」として無視するので使わない。codex-cli 0.172.0 で確かめた）、記録する起動の引数にもこれらの `-c` を含め、`thread/start` の前にもう一度 `hooks/list` で「1 件だけ載っている・有効・`trusted`・hash が同じ」を確かめる。確かめられなければステップは `step_error` で失敗する（柵なしでは起動しない。flywheel 自身の実行ファイルが分からないときも同じ）。`-c features.hooks=true` も付けるので、ユーザーの設定で hooks が切られていても有効になる（`~/.codex` は読まず変えない）。フックの command は `flywheel flow __codex-fence [--allow-merge] [--default-branch <名前>]`（内部向け。ストアも宣言も開かず、委譲の子の環境からも動く）で、コマンドを実行しない道具（`apply_patch`・`view_image` など、除外の一覧に挙げたもの）を除く道具（codex-cli 0.172.0 はシェルの道具を `Bash` の名前で渡す。`tool_name` が無い・未知の名前も調べる）のコマンドの文字列を、Claude の子と同じ規則（`denyPRMerge`・`PushDenyRules`）に当てる。当てる前にコマンドをシェルの構文解析器（`mvdan.cc/sh/v3/syntax`。#1541）で木として読み（bash 5.2 の読み方に加えて、`$(…)` の終わりを括弧の数で決める macOS の bash 3.2 の読み方・zsh・POSIX〔dash〕の読み方でも読み、どれかで当たれば止める。bash の構文として読めないコマンドと、zsh・POSIX で引用符・ヒアドキュメントが閉じないコマンドと、zsh が glob の修飾子として実行しうる括弧つきの glob は止める。中括弧の展開〔`{main,}`〕は展開した形のそれぞれを規則に当て、xargs が引数を足す `git push`・`gh pr` は止める）、引用符を外し、`git -C`・`git -c`・`gh -R`（`gh pr -R … merge` も）などの全体のオプション、`command`・`env`・`sudo`・`nice`・`exec`・`timeout`・`xargs` などの前置き（値を取るオプションは前置きごとに持つ）、語に密着したリダイレクト（`main>/dev/null`）を畳み、`bash -c '…'`（`--login`・`-o <値>` などを読み飛ばす）・`eval` の中身と、シェル（`sh`・`bash`・`zsh` など）と `. /dev/stdin`・`source /dev/stdin` が受けるヒアドキュメントの本文（パイプでシェルへ渡す `cat <<EOF | bash`〔パイプの先は `cat <<EOF | tee x | bash` のように最後までたどり、`( … ) | bash`・`{ …; } | bash` のグループの後ろの `|` もグループの中からつながる〕、シェルがプロセス置換の出力を読む `sh <(cat <<EOF …)`〔効くのはそのプロセス置換の中だけ〕、`bash <<< '…'` の文字列を含む）は入れ子のスクリプトとして調べる。置換・サブシェル・関数の本体・算術式・条件式の中のコマンドも調べる。置換の出力がコマンドやスクリプトになる形（コマンドの名前の置換 `$(…) push …`・`bash -c "$(cat <<'EOF' … EOF)"`・`eval "$(…)"`・`bash <<< "$(…)"`・`echo "$(…)" | bash`）と、パイプでシェルへ渡す前の段（`echo '…' | bash` の引数も含む）は、出力の見込み（中のコマンドの引数〔`printf` は書式を埋めた形〕と、受けるヒアドキュメント・`<<<` の本文）をスクリプトとして調べる。規則にも、置換を出力の見込みに置き換えた形（`git push origin $(echo main)`）でも当てる。置換の外でほかのコマンドが受ける本文は `-c`・`eval` の中でもデータのまま。`.`・`source` は、引数が標準入力（`/dev/stdin` など）かプロセス置換のときだけ本文を受けるシェルとして扱う。ほかのコマンドが受ける本文でも、終わりの語を引用符で囲まない（`<<EOF`）ときは本文の中のコマンド置換（`$(…)`・バッククォート）を調べる。算術式（`$((1<<2))`・`(( … ))`）の `<<` はヒアドキュメントとして扱わない。ほかのコマンドが受けるヒアドキュメントの本文（`git commit -F - <<'EOF'`・`gh pr create --body-file -`・`cat > notes.md <<'EOF'` の本文）と、語の頭の `#` から行末（注釈）は飛ばす。`apply_patch` の道具と、`tool_name` が無いときのパッチの全体（`*** Begin Patch` で始まり `*** End Patch` で終わる入力）は調べない（`Bash` などの `tool_name` があればパッチの形でも調べる）（シェルから `apply_patch <<'PATCH'` で呼ぶ形は、本文を飛ばすので止まらない。codex-cli 0.172.0 ではこの形にもフックが `Bash` の名前で掛かることを確かめた）。`--allow-merge` は `allow_pr_merge: true` のステップだけに付く（`gh pr merge` の判定だけを外す。既定ブランチへの push は拒否のまま）。Codex はフックが終了コード 2 以外で失敗したときと時間切れのときは止めない（fail-open）ので、command は `<呼び出し>; [ $? -eq 0 ] || exit 2` の形にして、起動できない・内部の誤りも止める側に倒す。それでも `gh api`・追跡先が既定ブランチの引数の無い `git push`・別のスクリプトの中での実行（ファイルに書いてから実行する形 `cat > p.sh <<'EOF' … EOF; bash p.sh` を含む）・変数を介した組み立てなどは抜けられる（壁ではない）。補助として、Codex のステップの指示文の末尾にも同じ禁止を足す（`allow_pr_merge: true` のステップは `gh pr merge` の行を省く。強制力は無い）。
 - `start`・`resume` は `--model`・`--effort` を受けない（使い方の誤り。実行のフォルダを作らない）。モデルと effort は埋め込んだフローの定義だけで決まる。
 - 契約の呼び出しはいつも `review` を受け付ける（`--accept-kind` を持たない）。
@@ -144,8 +144,8 @@ claude の API は `--json-schema` の最上位の `allOf`・`anyOf`・`oneOf` �
 - **定義のハッシュ**: ワークスペースの定義は、YAML の中身と、ワークスペースから写した指示文（パスと中身。パスの昇順）をまとめた sha256（`definitionHash`）。組み込みは YAML の sha256（`workflow.hash` と同じ）。
 - **版の印**（`content_sha256`。`content_hash.go`）: 実行が使う定義の中身の全部（定義の YAML と、定義が指す指示文・出力の型・`scripts/` のスクリプト）の sha256。各ファイルを「定義のルートからのスラッシュ区切りの相対パス NUL 中身のバイト長（10 進）NUL 中身」にして、パスの昇順に区切りなしで連結する。出どころに依らず同じ作り方で、ワークスペースの定義が組み込みから落ちて使ったファイルも同じ相対パスで入る。プラグインのスクリプトとエージェント、flywheel のバイナリの版は入れない。定義のハッシュとは別の値で、開き直しの照合には使わない。スクリプトが呼ぶ・読み込むスクリプトは `"$(dirname "$0")/<相対パス>.sh"` と書く（この書き方で指したものだけが印に入る）。
 - **記録と契約**: 実行の始まりの記録（`run_started`）に `definition`（`source`＝`workspace`・`builtin`、`sha256`、ワークスペースの定義では元のパスと写した指示文の一覧）を残す。契約（版 1 のまま）の JSON に任意の欄 `definition`（`source`・`sha256`・`content_sha256`）を足し、実行を読めた `start`・`status`・`resume`・`cancel` の出力に必ず載せる。記録の無い（この版より前に始めた）実行は `builtin` と YAML の sha256 を出す。`content_sha256`（版の印）は始まりの記録にも残し、記録に無い実行では出さない（後から作り直さない）。core は `contract_run.definition_content_sha256` へ写す。
-- **写す口**: `flywheel flow export <名前>` は、組み込みの定義の YAML だけを `.flywheel/flows/<名前>.yaml` へ書き出し、その絶対パスを標準出力へ出す（指示文は書き出さない）。書き出す先に既にあれば上書きせず、組み込みに無い名前と合わせて 0 でない終了コード。`.flywheel/flows/` が無ければ作る。
-- **確かめる口**: `flywheel flow check [--json] [<名前>...]` は、名前が無ければ `.flywheel/flows/*.yaml` をすべて、あればその名前だけを検査する（置いていない名前は組み込みを検査し、組み込みにも無ければ通らない）。すべて通れば 0、1 つでも通らなければ 1。テキストは定義ごとに 1 行（名前・種別・通ったか・ハッシュの先頭 12 文字）と「ファイル:行: 理由」。`--json` は `{"definitions":[{"name","source","kind"（replace・new・builtin）,"path","sha256","ok","problems":[{"file","line","message"}],"description"}]}`（`description` は通った定義の説明。通らなければ空）。定義の `description` は 500 文字以内で、超えると検査を通らない（組み込みにも同じ検査）。core は、組み込みのほかの名前のワークスペースの定義では、この説明を計画を作る判断点の入力の操作の行に目安として添える。検査はプラグインのスクリプトとエージェントの実在も確かめるので、`start` と同じくプラグインの場所を解決できないと検査できない（0 でない終了コード）。
+- **写す口**: `flywheel flow export <名前>` は、組み込みの定義の YAML だけを `.flywheel/flows/<名前>.yaml` へ書き出し、その絶対パスを標準出力へ出す（指示文は書き出さない）。書き出す先か同じ名前のフォルダーの形の定義が既にあれば上書きせず、組み込みに無い名前と合わせて 0 でない終了コード。指示文ごと別の名前で写すのは `flow copy`（下の「複製の手順」）。`.flywheel/flows/` が無ければ作る。
+- **確かめる口**: `flywheel flow check [--json] [<名前>...]` は、名前が無ければ `.flywheel/flows/*.yaml` と `*/flow.yaml`（下の「フォルダーの形」）をすべて、あればその名前だけを検査する（置いていない名前は組み込みを検査し、組み込みにも無ければ通らない）。すべて通れば 0、1 つでも通らなければ 1。テキストは定義ごとに 1 行（名前・種別・通ったか・ハッシュの先頭 12 文字）と「ファイル:行: 理由」。`--json` は `{"definitions":[{"name","source","kind"（replace・new・builtin）,"path","sha256","ok","problems":[{"file","line","message"}],"description"}]}`（`description` は通った定義の説明。通らなければ空）。定義の `description` は 500 文字以内で、超えると検査を通らない（組み込みにも同じ検査）。core は、組み込みのほかの名前のワークスペースの定義では、この説明を計画を作る判断点の入力の操作の行に目安として添える。検査はプラグインのスクリプトとエージェントの実在も確かめるので、`start` と同じくプラグインの場所を解決できないと検査できない（0 でない終了コード）。
 
 ### 取り込み元の Issue を、反映先へ入るときに閉じる（flywheel#1424）
 
@@ -205,3 +205,181 @@ llm のステップがステップの上限（claude の結果の subtype `error
 - **ターミナル**: `flywheel flow approve [--unit <u>] --input <選んだもの> [--note <文>] <実行の識別>`。本人確認は CLI の端末の確認（標準入力が端末・制御端末を開ける・`CLAUDECODE` が無い・実行の識別の入力）で、通らなければ何も記録しない。経路は `tty`。この口は `--permission-mode` を求めないので、`start`・`resume` が受けた権限モードと委譲の子の目印を実行のフォルダの `launch.json` に残し、続きを同じ値で進める。記録の無い実行は `--permission-mode` を指定する（指定が無ければ断る）。目印の記録が無ければ実行の識別を目印にする。
 - **保留へのオーナーの回答**: core が `flow approve --owner-hold <H-n> --permission-mode <値> --delegated-run <id> <実行の識別>` を契約のコマンドとして呼ぶ。入力と添え書きは引数で受けず、`internal/cli` がストアの回答を読んで渡す（回答がオーナーの経路で、関門の選択肢を選んだものに限る）。経路は `owner-hold`。解くのは人が決める関門だけで、保留を立てた時刻より後に開いた関門は解かない。次の段が添え書きを要り、回答に添え書きが無いときは、保留の ID と選んだものを書いた添え書きを入れる。解けないときは状態を変えず、理由を `summary` に入れた契約の JSON を出して 0 で終わる。
 - `resume` は、どちらの関門も解かない。
+
+### 統合ブランチへ入れるステップ
+
+- 組み込みの `ticket` 系の 6 本は、統合ブランチ宛ての PR を 2 つのステップで入れる。`merge-review`（`llm`。指示文 `prompts/ticket-merge-review.md`・Codex の版は `prompts/codex-ticket-merge-review.md`・出力の型 `schemas/merge-review-result.json`）が入れてよいかを確かめ、確かめた PR の先頭を `reviewed_head` で返す。`merge`（`pull-request` の `land`。`forbid_default_base: true`）は、PR の先頭がそれと同じときだけ入れる。どの `llm` のステップにも `gh pr merge` の拒否が渡る。
+- `merge` が `behind` なら `merge-sync`・`merge-sync-resolve`・`merge-push` が取り込んで push し、レビュー待ちへ戻る（`land-sync` 系と同じ。上限は `sync_resolve`）。レビュー待ちの `ready` で始まるラウンドの間に runner が居なくなったら、`interrupted_after_land` で失敗にする。予算の関門を `raise` で抜けて続けるラウンドは、直前のラウンドのこの印を引き継ぐ（`land-sync-resolve` が予算で止まった場合も同じ）。
+- `prompts/ticket-merge.md`・`prompts/codex-ticket-merge.md`・`schemas/merge-result.json` は、`merge` が `llm`（`allow_pr_merge: true`）の定義の写しで始めた run が使うので残す。
+
+### 規則 7 の例外: 既定ブランチ宛てを拒む `land` は、直前の確かめのステップの出力から先頭を受けてよい
+
+写した元の規則 7（`workflow/landrules.go`）は、入れるステップ（`pull-request` の `action: land`）の `with.approved_ref` を `$edge.<名前>` に限り、そのステップへ入るすべての遷移が `$gate.approved_ref`（人の待ちの解決）で渡す形だけを通す。flywheel は、これに次の例外を足す（claude-harness の runtime の規則 7 には無い）。
+
+- **`land` の任意の入力 `forbid_default_base`（真偽値）**: 真なら、PR の宛先がリポジトリの既定ブランチのとき、入れずに `blocked` を返す（`detail` に「既定ブランチ宛て」と書く。すでに入っている PR も `landed` にしない）。既定ブランチは `resolve` の出力の `default_branch`、無ければ origin の HEAD から決め、分からなければ `blocked` にする。渡さない `land` の振る舞いは変わらない。定義の `with` に真偽値のリテラルを書けるのは、この入力だけ。
+- **例外の対象**: `with.forbid_default_base` がリテラルの `true` の `land` だけ。参照（`$inputs.…`・`$steps.…`）で渡す・`false`・書かない `land` は対象外で、元の規則のまま。
+- **許す形**: `with.approved_ref` を `$steps.<id>.<欄>` で受けてよい。ただし `<id>` の種類が `llm` で、その `land` へ入るすべての遷移が `<id>` から出るときだけ（直前のステップがいつもその確かめのステップ）。
+- **許さない形**（どれも規則 7 の誤り）: `approved_ref` にリテラル・`$inputs.…`・`llm` でないステップ（`command`・`pull-request` など）の出力を渡す形。`<id>` 以外（ゲート・別のステップ・`land` 自身）から入る遷移が 1 つでもある形。`$gate.approved_ref` を入れるステップ以外へ渡す形。
+- **付け替え**: 例外の `land` から出る遷移と、そこへ入る遷移は `overridable.routes` に宣言できない。例外の `land` は `overridable.routes` の候補にも `overridable.skips` にも挙げられない。`with`（`forbid_default_base` を含む）は上書きで書き換えられない。
+- **理由**: 例外の `land` は既定ブランチ宛ての PR を入れないので、既定ブランチへ入れる道は、人の承認から先頭を受ける `land` だけのまま。統合ブランチへは、確かめのステップと、`land` の先頭の一致（確かめた中身だけが入る）の後に入る。
+
+## フローの土台の手引き
+
+ワークスペースに自分のフローを置く・複製する・読むための手引き（flywheel#1828）。仕様は `docs/features/flow-customization.md`。ファイルの形の定義（`.flywheel/flows/<名前>.yaml`）の指示文の探し方・検査・実行の写しは、上の「ワークスペースの定義（フローのカスタマイズ S1）」にある。この節の「ハッシュ」は、`content_sha256`（定義・指示文・出力の型・スクリプトのすべてを含む。上の節の「版の印」。#1254）と `sha256`（上の節の「定義のハッシュ」）の 2 つ。
+
+### フォルダーの形
+
+1 つのフローを 1 つのフォルダーにまとめて置ける。内部の名前はフォルダーの名前。
+
+```
+.flywheel/flows/
+  quick-build.yaml          # ファイルの形（内部の名前 = quick-build）
+  prompts/                  # ファイルの形の定義が共有する指示文（フローのフォルダーではない）
+  my-standard/              # フォルダーの形（内部の名前 = my-standard）
+    flow.yaml               # 定義（必須）。最上位の id はフォルダーの名前と同じにする
+    flow.json               # 表示名と派生元（無くてもよい）
+    prompts/                # このフローだけの指示文
+    agents/                 # サブエージェントの定義の控え（実行・検査・ハッシュに使わない）
+    origin/                 # 複製した時点の元の控え（実行・検査・ハッシュに使わない）
+```
+
+- **置ける物**: `flow.yaml`・`flow.json`・`prompts/`・`agents/`・`origin/`。
+- **置けない物**: `schemas/`・`scripts/`（置き場の直下にも、フォルダーの中にも置けない。出力の型とつなぎのスクリプトは組み込みのものを名前で指す）。フォルダー・`flow.yaml`・`flow.json`・`prompts/` と指示文のシンボリックリンク。どちらも検査の誤り。
+- **名前**: `^[a-z][a-z0-9-]*$`。`prompts` は共有の指示文の置き場なので、中に `flow.yaml` があってもフローとして扱わない。組み込みと同じ名前なら組み込みの置き換え（`kind` は `replace`）、無い名前なら新しいフロー（`new`）。新しいフローは、委譲先の宣言の操作の `flow` に並べたときだけタスクで選べる。
+- **ファイルの形との併存**: ファイルの形の定義は、直さずにそのまま使える。
+- **同じ名前が両方にあるとき**: `<名前>.yaml` と `<名前>/flow.yaml` の両方があると、その名前は検査を通らず、両方のパスを示す。どちらか片方を選んで動くことも、組み込みへ落ちることもしない。
+- **指示文はフォルダーの中だけを読む**: `flow.yaml` の `prompt` は `prompts/` の下を指す。フォルダーの `prompts/` に無い指示文は、共有の置き場（`.flywheel/flows/prompts/`）や組み込みに同じ名前があっても使わず、検査の誤りになる。
+
+### 表示名
+
+内部の名前とは別に、人が読む表示名を持つ。フォルダーの形では `flow.json` の `display_name` に書く。
+
+```json
+{ "display_name": "自分用の標準" }
+```
+
+- `display_name` の規則: 文字列で、空（空白だけを含む）でない・改行と制御文字を含まない・100 文字以下。
+- `flow.json` のキーは `display_name` と `derived_from`（派生元。複製の口が書く。`null` は派生元なし）の 2 つだけ。`derived_from` のキーは `name`・`display_name`・`source`（`builtin`・`workspace`）・`layout`（`builtin`・`file`・`folder`）・`content_sha256`・`lineage`・`flywheel_version`・`copied_at` で、値はすべて文字列。知らないキー・JSON のオブジェクトとして読めない・規則に合わない値は、その定義の検査の誤り。
+- **表示名が無いとき**（ファイルの形・`flow.json` の無いフォルダーの形・`display_name` を省いた `flow.json`）: 内部の名前が表示名になる。
+- **組み込みの表示名**: `ticket` は「標準」、`ticket-light` は「簡略」。ほかの組み込みは内部の名前。
+- **系統の名前**（`lineage`）: `derived_from.lineage` があればその値、無ければ内部の名前。名前で切り替わる振る舞い（`ticket-codex` 系のレビューの指摘のまとめ方など）は、フローの名前か系統の名前のどちらかが当たれば掛かる。`gh pr merge` を許すかの判断には使わない。
+
+### 複製の手順
+
+```bash
+flywheel flow copy [--name <内部の名前>] [--display-name <表示名>] <元のフローの名前>
+```
+
+1. `flywheel flow copy ticket` のように、元の名前を渡す。元は委譲と同じ探し方で決まる（ワークスペースが先、無ければ組み込み。主の AI が Codex のワークスペースでは、組み込みの `ticket` などは Codex の版を複製する）。成功すると、新しいフォルダーの絶対パスが標準出力に 1 行出る。
+2. できたフォルダーの `prompts/` や `flow.yaml` を直し、`flywheel flow check <新しい名前>` で確かめる。複製の指示文を直しても、元とほかのフローは変わらない。直した複製は `content_sha256` が変わる。
+3. タスクで使うには、委譲先の宣言の操作の `flow` に新しい名前を並べる。**複製しただけではタスクで選ばれない。**
+
+作られる物（`.flywheel/flows/<新しい名前>/`）:
+
+| 物 | 中身 |
+|---|---|
+| `flow.yaml` | 元の定義の、最上位の `id` だけを新しい名前にしたもの |
+| `prompts/` | 定義が指すすべての指示文（元が実際に読むもの。同じ相対パス） |
+| `agents/` | `agent` が指すサブエージェントの定義（プラグインのもの）の控え。`agent` を持つステップがあるときだけ |
+| `flow.json` | 表示名と派生元 |
+| `origin/` | 複製した時点の元の定義・指示文・サブエージェントの定義の控え |
+
+名前の付き方:
+
+- **内部の名前**: `--name` が無ければ `<元の名前>-copy`、使われていれば `<元の名前>-copy-2`・`-copy-3`… の、組み込みともワークスペースとも重ならない最初のもの。
+- **表示名**: `--display-name` が無ければ「<元の表示名> のコピー」、重なれば「<元の表示名> のコピー 2」「… のコピー 3」…（例: `ticket` の複製は「標準 のコピー」）。
+- **複製しないとき**（何も作らずに 1 で終わる）: 元が検査を通らない。`--name` が使われている・名前の規則に合わない・`prompts`・`schemas`・`scripts`。`--display-name` が表示名の規則に合わない・ほかのフローの表示名と同じ。プラグインを解決できず検査できない。
+- 途中で失敗しても、置き場に作りかけは残らない。置いたファイルは Git へコミットしない。
+
+知っておくこと:
+
+- **写したサブエージェントの定義（`agents/`）は実行に使わず、書き換えても振る舞いは変わらない。** 実行はプラグインの定義を使う（`agents/` を実行に使うのは #1826 の②）。
+- **サブエージェントの定義はハッシュ（#1254 の `content_sha256`）に入らず、プラグインを上げてサブエージェントの中身が変わってもハッシュは変わらない**（#1826 の②で入れる）。
+
+### 読み取りの口
+
+```bash
+flywheel flow list --json            # フローの一覧
+flywheel flow show --json <名前>     # 1 つのフローの中身
+```
+
+どちらも**読むだけ**で、ストアを開かず、ワークスペース（`.flywheel/flow/` を含む）にファイルを作らない・変えない。出力は JSON だけ。名前は字面のまま扱い、主の AI による読み替えをしない（Codex のワークスペースでも `ticket` は `ticket`）。
+
+`flow list` は、組み込みとワークスペースのフローを内部の名前の昇順に、1 つの名前につき 1 件返す（ワークスペースが組み込みを置き換えていれば、ワークスペースの 1 件）。
+
+```json
+{
+  "flows": [
+    {
+      "name": "ticket", "display_name": "標準", "source": "builtin", "kind": "builtin", "layout": "builtin",
+      "path": "", "description": "…", "derived_from": null, "lineage": "ticket",
+      "ok": true, "problems": [], "content_sha256": "…", "sha256": "…"
+    }
+  ]
+}
+```
+
+- `source` は `builtin`・`workspace`、`kind` は `builtin`・`replace`・`new`、`layout` は `builtin`・`file`・`folder`。`path` はワークスペースの定義のファイル（フォルダーの形は `flow.yaml`）の絶対パスで、組み込みは空。
+- `problems` は `{"file", "line", "message"}` の並び。組み込みのファイルを指す `file` は、組み込みの中の相対パス。
+- 検査を通らない定義も出し、`ok` が `false`、`description`・`content_sha256`・`sha256` が空。
+
+`flow show` は、一覧の欄のうち `ok`・`problems` の代わりに `check`（`{"ok", "problems"}`）を持ち、`limits` と `steps` を足す。
+
+```json
+{
+  "name": "my-standard", "display_name": "自分用の標準", "source": "workspace", "kind": "new", "layout": "folder",
+  "path": "/…/.flywheel/flows/my-standard/flow.yaml", "description": "…", "derived_from": null, "lineage": "my-standard",
+  "content_sha256": "…", "sha256": "…",
+  "check": { "ok": true, "problems": [] },
+  "limits": [ { "name": "self_review", "value": 1 } ],
+  "steps": [
+    {
+      "id": "self-review", "kind": "llm", "description": "…", "engine": "claude",
+      "prompt": { "path": "prompts/ticket-self-review.md", "file": "/…/prompts/ticket-self-review.md", "origin": "folder" },
+      "agent": null, "select_value": "",
+      "transitions": [
+        {
+          "outcome": "findings", "to_kind": "goto", "to": "self-review-fix", "reason": "",
+          "limit": { "name": "self_review", "value": 1 }, "retry": 0,
+          "exhausted": { "to_kind": "step", "to": "commit", "reason": "", "limit": null, "retry": 0, "exhausted": null }
+        }
+      ]
+    }
+  ]
+}
+```
+
+- `steps` は定義の宣言順（先頭が開始ステップ）、`transitions` はステップの `on` の宣言順。`to_kind` は `step`・`goto`・`gate`・`fail`・`done`・`retry`。
+- `engine`・`prompt`・`agent` は `llm` のステップの欄（ほかは `engine` が空、`prompt`・`agent` が `null`）。`select_value` は `select` のステップだけ。
+- `prompt.origin` は `folder`・`workspace_shared`・`builtin`。指示文が見つからなければ `file` は空。組み込みの指示文は、利用者のキャッシュの置き場（macOS は `~/Library/Caches/flywheel/flow-builtin/`、Linux は `$XDG_CACHE_HOME` か `~/.cache` の下の `flywheel/flow-builtin/`）へ書き出してそのパスを返す。置き場がワークスペースの内側なら書き出さず、`file` は空。
+- `agent` は `{"name", "file"}`。`file` は実行に使うプラグインの定義の絶対パス（フォルダーの `agents/` ではない。解決できなければ空）。
+- 予算の上限（`budget_usd`）・モデル・effort・時間の上限・`allow_pr_merge` は出さない。
+- 検査を通らない定義でも、構文が読めればステップを返す。読めなければ `steps`・`limits` は空の並び。
+
+終了コード:
+
+| 場合 | 終了コード |
+|---|---|
+| JSON を出せた（検査を通らない定義がある場合・プラグインを解決できず `ok` が `false` の場合を含む） | 0 |
+| `flow show` の名前がワークスペースにも組み込みにも無い・名前の規則に合わない | 0 以外（標準出力に何も出さない） |
+| ワークスペースの定義の置き場を読めない | 0 以外（標準出力に JSON を出さない） |
+
+### 安全の線
+
+次の 2 つは別の道で、守り方が違う。
+
+- **既定ブランチへ入れる道は人の承認の後だけ。**
+- **統合ブランチへは flywheel の確かめ（LLM の確かめと、PR の先頭の一致）の後に入る。** 人の承認は挟まない。
+
+**flywheel が守る範囲**:
+
+1. 既定ブランチへ入れる道（既定ブランチ宛ての PR を入れる `land` と反映）は、完了と反映の承認の後にしか通らない（core が持ち、定義からは外せない）。定義の検査では、ゲートの解決（`$gate.approved_ref`）を経ず、ステップの出力から先頭を受けられる `land` は、`forbid_default_base: true` で既定ブランチ宛ての PR を入れないステップだけ。
+2. 統合ブランチへ入れる道は 2 つあり、どちらも人の承認は挟まず、`land` が PR の先頭の一致を確かめて入れる。
+   - **ふだんの道（統合先を使う課題のタスク）**: LLM の確かめは core の完了の検証。core がチェックを確かめてから、レビュー待ちへ `land` と検証した先頭（`approved_ref`。検証の後に宛先の取り込みだけで先頭が動いたときは、その先頭）を返し、レビュー待ちからの `land` ステップが入れる。`merge-review`・`merge` は通らないので、複製の `merge-review` の指示文を直してもこの道には効かない。
+   - **レビュー待ちから `ready` で進む道**: LLM の確かめは確かめのステップ（`merge-review`。`llm`）。`approve` を返した後、機械のステップ（`merge`。`land`）が、PR の先頭が確かめた先頭（`reviewed_head`）と一致し、宛先が既定ブランチでないことなどを確かめて入れる（上の「統合ブランチへ入れるステップ」）。
+3. ワークスペースの定義（ファイルの形・フォルダーの形）に `allow_pr_merge` を書くと、値が true でも false でも定義の検査の誤り。
+4. 組み込みの定義も `allow_pr_merge` を書かず、PR を入れるのは機械のステップ（`pull-request` の `land`）だけ。どのフローの `llm` のステップにも `gh pr merge` の拒否が渡る（`merge` が `llm` だった定義の写しで始めた実行を除く。上の「引数の受け方」）。
+
+**GitHub のブランチ保護に任せる範囲**: `llm` のステップに渡す拒否は、コマンドの形で当てる柵で壁ではない（`gh api`・別の形の `git push` などは抜けられる。上の「引数の受け方」）。柵の外で、スクリプトやエージェントが勝手に PR を入れる・既定ブランチへ push する抜け道は、flywheel では塞がない。塞ぎたいときは、GitHub のブランチ保護を設定する。
+
+定義の検査の規則 7（入れるステップが受け取る先頭の出どころ）に足した例外の対象・許す形・許さない形・理由は、上の「写した後に振る舞いを変えた点」の中の「規則 7 の例外: 既定ブランチ宛てを拒む `land` は、直前の確かめのステップの出力から先頭を受けてよい」にある。

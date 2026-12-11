@@ -307,12 +307,15 @@ type Step struct {
 	// 書かなければ入れない（レビュアーなどを起動するステップは、エージェントやスキルの定義の effort に任せる）。
 	PinEffort bool
 	// AllowPRMerge は allow_pr_merge: true（#1282）。llm のステップにだけ書ける。true なら claude に gh pr merge の拒否を渡さない
-	// （既定ブランチへの git push の拒否は渡す）。AllowPRMergeSet はキーを書いたか（移行の間の扱いを決めるのに使う）。
-	AllowPRMerge    bool
-	AllowPRMergeSet bool
-	Session         string  // new | continue
-	SessionFrom     string  // continue:<step> の <step>
-	BudgetUSD       float64 // --max-budget-usd の上限（残予算と小さいほうを付与する）
+	// （既定ブランチへの git push の拒否は渡す）。AllowPRMergeSet はキーを書いたか（移行の間の扱いを決めるのに使う）、
+	// AllowPRMergeLine はキーの行。文法はキーを受けるが、ワークスペースの定義に書くと internal/flow の検査が誤りにする
+	// （このキーで動くのは、書いた定義の写しで始めた実行だけ）。
+	AllowPRMerge     bool
+	AllowPRMergeSet  bool
+	AllowPRMergeLine int
+	Session          string  // new | continue
+	SessionFrom      string  // continue:<step> の <step>
+	BudgetUSD        float64 // --max-budget-usd の上限（残予算と小さいほうを付与する）
 
 	// gate 種類（§3.2・§5.2・§5.3）
 	GateType        string // input | observe

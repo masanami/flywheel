@@ -272,6 +272,66 @@ func TestFlowCheck_IntegrationChallengeHoldsPerTask(t *testing.T) {
 	}
 }
 
+// フォルダーの形の定義の中の変更（<名前>/flow.yaml・<名前>/prompts/ の指示文。深い階層のものを含む）も、定義の置き場の
+// 変更として数える。
+func TestFlowCheck_CycleWorkCountsAChangeInsideAFlowFolder(t *testing.T) {
+	t.Parallel()
+	f := newFlowContractFixture(t, "")
+	f.client.checkOut = failingFlowCheck("ticket")
+	f.runDelegationStage(t, nil)
+	if f.openFlowHolds(t, f.cid) != 1 {
+		t.Fatal("no flow hold")
+	}
+	dir := filepath.Join(f.s.Workspace(), ".flywheel", "flows")
+	folder := filepath.Join(dir, "ticket")
+	definition := filepath.Join(folder, "flow.yaml")
+	prompt := filepath.Join(folder, "prompts", "hello.md")
+	nested := filepath.Join(folder, "prompts", "a", "b", "c", "deep.md")
+	if err := os.MkdirAll(filepath.Dir(nested), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{definition, prompt, nested} {
+		if err := os.WriteFile(p, []byte("broken"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 保留を立てた時刻との前後は、更新の日時を明示して作る。
+	setModTime := func(at time.Time, paths ...string) {
+		t.Helper()
+		for _, p := range paths {
+			if err := os.Chtimes(p, at, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	old, later := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
+	all := []string{definition, prompt, filepath.Dir(prompt), folder, dir}
+	for p := nested; p != filepath.Dir(prompt); p = filepath.Dir(p) {
+		all = append(all, p)
+	}
+	count := func() int {
+		t.Helper()
+		var n int
+		if err := f.s.db.Read(context.Background(), func(tx *sql.Tx) (err error) {
+			n, err = countRecheckableFlowDefinitionHolds(context.Background(), tx, f.s.Workspace())
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for _, changed := range []string{definition, prompt, nested} {
+		setModTime(old, all...)
+		if n := count(); n != 0 {
+			t.Fatalf("count before %s changed = %d, want 0", changed, n)
+		}
+		setModTime(later, changed)
+		if n := count(); n != 1 {
+			t.Errorf("count after %s changed = %d, want 1", changed, n)
+		}
+	}
+}
+
 // サイクルを回すと進むものの数え: 開いている flow_definition_invalid の保留は、保留を立てた後に定義の置き場が変わったとき
 // （置き場が無くなったときを含む）だけ委譲の段の仕事に数える（直した定義でサイクルが始まり、壊れたままなら空回りしない）。
 func TestFlowCheck_CycleWorkCountsAHoldOnlyAfterTheDefinitionChanged(t *testing.T) {

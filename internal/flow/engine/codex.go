@@ -73,7 +73,7 @@ func (e *Engine) executeCodex(ctx context.Context, st *runstate.State, u *runsta
 	}
 	// Spec drafting differs from development: the model must not write to the
 	// shared drafts directory. The runtime applies only validated draft text.
-	isSpecDraft := st.Workflow.ID == specDraftCodexWorkflow
+	isSpecDraft := st.NameOrLineage(isSpecDraftCodex)
 	var draft *draftSnapshot
 	if isSpecDraft {
 		draft, err = snapshotDraft(e.dirFor(u), st.Inputs["draft_file"])

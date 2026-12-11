@@ -114,10 +114,12 @@ func mergeReviewItems(a, b []reviewItem) []reviewItem {
 	return out
 }
 
-// Only the two new standard workflows with the new schema opt in. Frozen
-// older definitions and other workflows keep their original behavior.
+// Only the two new standard workflows (by name or by lineage) with the new
+// schema opt in. Frozen older definitions and other workflows keep their
+// original behavior.
 func usesStandardReview(st *runstate.State, step *workflow.Step) bool {
-	if st.Workflow.ID != "ticket-codex" && st.Workflow.ID != "ticket-codex-claude-review" {
+	standard := func(name string) bool { return name == "ticket-codex" || name == "ticket-codex-claude-review" }
+	if !st.NameOrLineage(standard) {
 		return false
 	}
 	if step.Kind != "llm" || (step.ID != "verify-review" && step.ID != "peer-review") || step.OutputSchema == nil {

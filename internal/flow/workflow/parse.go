@@ -649,7 +649,7 @@ func (p *parser) step(id string, knode, n *yaml.Node) *Step {
 		case "run":
 			s.Run, _ = p.matched(f.val, fw, reScript)
 		case "with":
-			s.With = p.bindings(f.val, fw, reArgName)
+			s.With = p.bindings(f.val, fw, reArgName, WithForbidDefaultBase)
 		case "output":
 			s.Output, _ = p.str(f.val, fw)
 		case "outcome_field":
@@ -686,7 +686,7 @@ func (p *parser) step(id string, knode, n *yaml.Node) *Step {
 			s.PinEffort, _ = p.boolean(f.val, fw)
 		case "allow_pr_merge":
 			s.AllowPRMerge, _ = p.boolean(f.val, fw)
-			s.AllowPRMergeSet = true
+			s.AllowPRMergeSet, s.AllowPRMergeLine = true, f.knode.Line
 		case "add_dirs":
 			s.AddDirs = p.valueList(f.val, fw)
 		case "tools":
@@ -1005,7 +1005,8 @@ func passesGateNote(with []*Binding) bool {
 	return false
 }
 
-func (p *parser) bindings(n *yaml.Node, what string, nameRe *regexp.Regexp) []*Binding {
+// bindings は with（名前 → 値）を読む。boolNames の名前は、真偽値のリテラルも受け付ける。
+func (p *parser) bindings(n *yaml.Node, what string, nameRe *regexp.Regexp, boolNames ...string) []*Binding {
 	pairs, ok := p.mapping(n, what)
 	if !ok {
 		return nil
@@ -1017,7 +1018,15 @@ func (p *parser) bindings(n *yaml.Node, what string, nameRe *regexp.Regexp) []*B
 			p.errf(pr.knode, "%s: name %q must match %s", what, pr.key, nameRe.String())
 			continue
 		}
-		v, ok := p.value(pr.val, fw)
+		var v Value
+		var ok bool
+		if contains(boolNames, pr.key) && pr.val.Kind == yaml.ScalarNode && pr.val.Tag == "!!bool" {
+			var b bool
+			b, ok = p.boolean(pr.val, fw)
+			v = Value{Literal: b}
+		} else {
+			v, ok = p.value(pr.val, fw)
+		}
 		if ok {
 			out = append(out, &Binding{Name: pr.key, Value: v, Line: pr.knode.Line})
 		}

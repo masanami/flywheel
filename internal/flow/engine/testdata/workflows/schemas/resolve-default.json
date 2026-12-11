@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "required": ["outcome", "detail", "default_branch", "forbid"],
+  "additionalProperties": false,
+  "properties": {
+    "outcome": { "type": "string", "enum": ["back", "end"] },
+    "detail": { "type": "string" },
+    "default_branch": { "type": "string" },
+    "forbid": { "type": "boolean" }
+  }
+}
