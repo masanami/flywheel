@@ -1,0 +1,340 @@
+package flow
+
+// 複製の口（flywheel flow copy）。組み込みかワークスペースのフローを、別の名前のフォルダーの形でワークスペースへ写す。
+//
+//	<ws>/.flywheel/flows/<新しい名前>/
+//	  flow.yaml   元の定義の最上位の id だけを新しい名前にしたもの
+//	  prompts/    定義が指すすべての指示文（元が実際に読むもの。同じ相対パス）
+//	  agents/     agent が指すサブエージェントの定義の控え（agent を持つステップがあるときだけ）
+//	  flow.json   表示名と派生元
+//	  origin/     複製した時点の元の定義・指示文・サブエージェントの定義の控え
+//
+// 作りかけは置き場の外（<ws>/.flywheel/flow/）に作り、検査を通ってから置き場へ移す。途中で失敗しても置き場には何も残らない。
+// 置いたファイルを Git へコミットしない。
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/masanami/flywheel/internal/flow/assets"
+	"github.com/masanami/flywheel/internal/flow/runstate"
+	"github.com/masanami/flywheel/internal/flow/workflow"
+)
+
+// フォルダーの形の定義の中の、控えのディレクトリ（検査・実行・版の印に使わない）。
+const (
+	agentCopiesDir = "agents"
+	originDir      = "origin"
+)
+
+// CopyOptions は Copy に渡すもの。
+type CopyOptions struct {
+	// Source は複製の元の名前。委譲と同じ探し方（ワークスペースが先、無ければ組み込み）で解決する。
+	Source string
+	// Name は新しい内部の名前（nil なら <Source>-copy・-copy-2… の、使われていない最初のもの）。
+	Name *string
+	// DisplayName は新しい表示名（nil なら「<元の表示名> のコピー」・「… のコピー 2」… の、重ならない最初のもの）。
+	DisplayName *string
+}
+
+// writeCopiedFile は複製の 1 ファイルを書く（試験が途中の失敗を起こすために差し替える）。
+var writeCopiedFile = writeCopy
+
+// Copy はフローを複製し、できたフォルダーの絶対パスを標準出力へ 1 行出す。複製できなければ、何も作らずに理由を
+// 標準エラーへ出して 0 でない終了コードで終わる。
+func Copy(env Env, o CopyOptions) int {
+	env = env.withDefaults()
+	dir, err := copyFlow(env, o)
+	if err != nil {
+		logf(env.Stderr, "flywheel flow: 複製しない: %v\n", err)
+		return ExitFailed
+	}
+	logf(env.Stdout, "%s\n", dir)
+	return ExitOK
+}
+
+func copyFlow(env Env, o CopyOptions) (string, error) {
+	if !flowName.MatchString(o.Source) {
+		return "", fmt.Errorf("フローの名前 %q は使えない（英小文字で始まり、英小文字・数字・- だけ）", o.Source)
+	}
+	if o.DisplayName != nil {
+		if msg := newDisplayNameMsg(*o.DisplayName); msg != "" {
+			return "", errors.New("--display-name: " + msg)
+		}
+	}
+	// 置き場に置けないものがあると、複製が検査を通らない。置き場がシンボリックリンクなら、その先へ書かない。
+	if ps := forbiddenDirProblems(env.Workspace); len(ps) > 0 {
+		return "", problemsError("置き場が検査を通らない", ps)
+	}
+	plugin, err := ResolvePlugin(env.Getenv, env.LookPath)
+	if err != nil {
+		return "", fmt.Errorf("定義を検査できない（検査はプラグインのスクリプトとエージェントの実在も確かめる）: %w", err)
+	}
+	tmp, err := os.MkdirTemp("", "flywheel-flow-copy-")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	layout, err := assets.Ensure(assets.FS, filepath.Join(tmp, "runtime"))
+	if err != nil {
+		return "", err
+	}
+
+	source, err := resolveDefinitionForEngine(env.Workspace, o.Source, layout.WorkflowDir, plugin.ScriptsDir, tmp, env.PrimaryEngine)
+	if errors.Is(err, errNoDefinition) {
+		return "", fmt.Errorf("フロー %q はワークスペース（%s）にも組み込みにも無い", o.Source, FlowsDir(env.Workspace))
+	}
+	if err != nil {
+		return "", err
+	}
+	defer source.cleanup()
+	if !source.ok() {
+		return "", problemsError(fmt.Sprintf("元のフロー %q が検査を通らない", o.Source), source.Problems)
+	}
+	if source.Source == runstate.DefinitionBuiltin {
+		source.DisplayName = builtinDisplayName(source.Name)
+	}
+
+	name, err := newFlowName(env.Workspace, layout.WorkflowDir, o)
+	if err != nil {
+		return "", err
+	}
+	displayName, err := newDisplayName(env.Workspace, source.DisplayName, o.DisplayName)
+	if err != nil {
+		return "", err
+	}
+	files, err := copiedFiles(source, plugin, name, flowMetaDoc{DisplayName: displayName, DerivedFrom: derivedFrom{
+		Name: source.Name, DisplayName: source.DisplayName, Source: source.Source, Layout: source.Layout,
+		ContentSHA256: source.ContentSHA256, Lineage: source.Lineage,
+		FlywheelVersion: env.Version, CopiedAt: time.Now().UTC().Format(time.RFC3339),
+	}})
+	if err != nil {
+		return "", err
+	}
+
+	// 作りかけは、置き場と同じファイルシステムの、置き場の外に作る（置き場へは rename で移す）。
+	parent := filepath.Join(env.Workspace, ".flywheel", "flow")
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return "", err
+	}
+	staging, err := os.MkdirTemp(parent, ".copy-"+name+"-")
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = os.RemoveAll(staging) }()
+	// staging を仮のワークスペースにして、置く前の中身をそのまま検査する。
+	built := filepath.Join(FlowsDir(staging), name)
+	if err := writeFlowFolder(built, files); err != nil {
+		return "", err
+	}
+	checked, err := resolveDefinitionForEngine(staging, name, layout.WorkflowDir, plugin.ScriptsDir, tmp, env.PrimaryEngine)
+	if err != nil {
+		return "", err
+	}
+	defer checked.cleanup()
+	if !checked.ok() {
+		return "", problemsError("複製が検査を通らない（元の指示文は prompts/ の下に置く）", checked.Problems)
+	}
+
+	if err := os.MkdirAll(FlowsDir(env.Workspace), 0o755); err != nil {
+		return "", err
+	}
+	switch used, err := flowNameInUse(env.Workspace, layout.WorkflowDir, name); {
+	case err != nil:
+		return "", err
+	case used:
+		return "", fmt.Errorf("名前 %q は使われている。上書きしない", name)
+	}
+	dst := filepath.Join(FlowsDir(env.Workspace), name)
+	if err := os.Rename(built, dst); err != nil {
+		return "", fmt.Errorf("%s へ置けない: %w", dst, err)
+	}
+	return dst, nil
+}
+
+func problemsError(head string, ps workflow.Problems) error {
+	lines := make([]string, len(ps))
+	for i, p := range ps {
+		lines[i] = "  " + p.String()
+	}
+	return fmt.Errorf("%s:\n%s", head, strings.Join(lines, "\n"))
+}
+
+// flowNameInUse は、内部の名前 name が組み込みかワークスペースで使われているか。定義でないもの（flow.yaml の無い
+// フォルダーなど）があるだけでも、上書きしないので使われている扱いにする。調べられなければ誤り。
+func flowNameInUse(workspace, builtinDir, name string) (bool, error) {
+	if hasBuiltin(builtinDir, name) {
+		return true, nil
+	}
+	for _, p := range []string{filepath.Join(FlowsDir(workspace), name), filepath.Join(FlowsDir(workspace), name+".yaml")} {
+		_, err := os.Lstat(p)
+		if err == nil {
+			return true, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return false, fmt.Errorf("名前 %q が使われているかを調べられない: %w", name, err)
+		}
+	}
+	return false, nil
+}
+
+// newFlowName は複製の内部の名前を決める。
+func newFlowName(workspace, builtinDir string, o CopyOptions) (string, error) {
+	if o.Name != nil {
+		name := *o.Name
+		switch {
+		case !flowName.MatchString(name):
+			return "", fmt.Errorf("--name: フローの名前 %q は使えない（英小文字で始まり、英小文字・数字・- だけ）", name)
+		case name == workspacePromptsDir || slices.Contains(forbiddenWorkspaceDirs, name):
+			return "", fmt.Errorf("--name: %q は置き場で別の意味を持つので、フローの名前にできない", name)
+		}
+		used, err := flowNameInUse(workspace, builtinDir, name)
+		if err != nil {
+			return "", err
+		}
+		if used {
+			return "", fmt.Errorf("--name: 名前 %q は使われている。上書きしない", name)
+		}
+		return name, nil
+	}
+	name := o.Source + "-copy"
+	for n := 2; ; n++ {
+		used, err := flowNameInUse(workspace, builtinDir, name)
+		if err != nil || !used {
+			return name, err
+		}
+		name = fmt.Sprintf("%s-copy-%d", o.Source, n)
+	}
+}
+
+// newDisplayNameMsg は表示名が規則に合わなければ、その理由を返す。UTF-8 でない値は、flow.json に書くと別の文字に変わる。
+func newDisplayNameMsg(s string) string {
+	if !utf8.ValidString(s) {
+		return "display_name が UTF-8 でない"
+	}
+	return displayNameMsg(s)
+}
+
+// takenDisplayNames はいまあるフロー（flow list と同じく 1 つの名前に 1 件）の表示名。
+func takenDisplayNames(workspace string) (map[string]bool, error) {
+	names, err := workspaceNames(workspace)
+	if err != nil {
+		return nil, err
+	}
+	taken := map[string]bool{}
+	for _, name := range names {
+		d := &definition{Name: name, DisplayName: name}
+		if file, folder := workspaceDefinitionPaths(workspace, name); file == "" && folder != "" {
+			_ = d.readFolder(FlowsDir(workspace)) // 検査を通らない定義も、読めた表示名は使われている
+		}
+		taken[d.DisplayName] = true
+	}
+	for _, name := range embeddedNames() {
+		if !slices.Contains(names, name) {
+			taken[builtinDisplayName(name)] = true
+		}
+	}
+	return taken, nil
+}
+
+// newDisplayName は複製の表示名を決める。given は --display-name（nil なら元の表示名から作る）。
+func newDisplayName(workspace, source string, given *string) (string, error) {
+	taken, err := takenDisplayNames(workspace)
+	if err != nil {
+		return "", err
+	}
+	if given != nil {
+		if taken[*given] {
+			return "", fmt.Errorf("--display-name: 表示名 %q はほかのフローが使っている", *given)
+		}
+		return *given, nil
+	}
+	base := source + " のコピー"
+	name := base
+	for n := 2; taken[name]; n++ {
+		name = fmt.Sprintf("%s %d", base, n)
+	}
+	if msg := newDisplayNameMsg(name); msg != "" {
+		return "", fmt.Errorf("元の表示名から作る表示名が使えない（%s）。--display-name で指定する", msg)
+	}
+	return name, nil
+}
+
+// flowMetaDoc は複製の口が書く flow.json。
+type flowMetaDoc struct {
+	DisplayName string      `json:"display_name"`
+	DerivedFrom derivedFrom `json:"derived_from"`
+}
+
+// copiedFiles は複製のフォルダーに置くファイル（フォルダーからのスラッシュ区切りの相対パス → 中身）。
+// 定義と指示文は、元を検査して版の印を作ったときに読んだもの（source.WF のディレクトリ）から読む。
+func copiedFiles(source *definition, plugin Plugin, name string, meta flowMetaDoc) (map[string][]byte, error) {
+	original, err := os.ReadFile(source.WF.Path)
+	if err != nil {
+		return nil, fmt.Errorf("元の定義を読めない: %w", err)
+	}
+	rewritten, err := workflow.ReplaceID(original, name)
+	if err != nil {
+		return nil, fmt.Errorf("元の定義の id を書き換えられない: %w", err)
+	}
+	var metaJSON bytes.Buffer
+	enc := json.NewEncoder(&metaJSON)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(meta); err != nil {
+		return nil, err
+	}
+	files := map[string][]byte{
+		folderDefinitionFile:                   rewritten,
+		flowMetaFile:                           metaJSON.Bytes(),
+		originDir + "/" + folderDefinitionFile: original,
+	}
+	// add は元から写すファイルを、フォルダーと origin/ の同じ相対パスに置く。
+	add := func(rel, from string) error {
+		data, err := os.ReadFile(from)
+		if err != nil {
+			return fmt.Errorf("%s を読めない: %w", rel, err)
+		}
+		files[rel], files[originDir+"/"+rel] = data, data
+		return nil
+	}
+	for _, s := range source.WF.Steps {
+		if s.Prompt != "" {
+			rel := filepath.Clean(s.Prompt)
+			if err := add(filepath.ToSlash(rel), filepath.Join(source.WF.Dir, rel)); err != nil {
+				return nil, err
+			}
+		}
+		if s.Agent != "" {
+			// 検査を通った定義の agent は、このプラグインの定義だけを指す。
+			_, agent, _ := strings.Cut(s.Agent, ":")
+			if err := add(agentCopiesDir+"/"+agent+".md", filepath.Join(plugin.AgentsDir, agent+".md")); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return files, nil
+}
+
+// writeFlowFolder は dir に files を書く。指示文が 1 つも無くても prompts/ は作る。
+func writeFlowFolder(dir string, files map[string][]byte) error {
+	for _, d := range []string{workspacePromptsDir, originDir} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
+			return err
+		}
+	}
+	for _, rel := range sortedKeys(files) {
+		if err := writeCopiedFile(filepath.Join(dir, filepath.FromSlash(rel)), files[rel], promptCopyMode); err != nil {
+			return err
+		}
+	}
+	return nil
+}

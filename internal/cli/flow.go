@@ -13,7 +13,7 @@ import (
 	"github.com/masanami/flywheel/internal/flow"
 )
 
-// このファイルは `flywheel flow`（start・status・resume・approve・cancel・export・check・list・show と、切り離して進める内部の入口 __run-detached）の
+// このファイルは `flywheel flow`（start・status・resume・approve・cancel・export・copy・check・list・show と、切り離して進める内部の入口 __run-detached）の
 // 配線を持つ。進め方・契約の JSON の組み立てはすべて internal/flow にあり、ここは引数を渡して終了コードを返すだけ。
 // 組み込みのフローは内部向けのコマンドで、flywheel help には「内部向け」の印つきで出す（__run-detached は出さない）。
 
@@ -236,6 +236,27 @@ func runFlowExport(a Args) (any, error) {
 	return rawExit{flow.Export(env, a.Positional[0])}, nil
 }
 
+// runFlowCopy は複製の口。--name・--display-name は、空の値でも指定されたものとして渡す（省いたときは任せる）。
+func runFlowCopy(a Args) (any, error) {
+	env, cerr := flowEnv(a)
+	if cerr != nil {
+		return nil, cerr
+	}
+	decl, err := core.LoadAgentDeclaration(env.Workspace)
+	if err != nil {
+		return nil, mapCoreErr(err)
+	}
+	env.PrimaryEngine = decl.Engine()
+	o := flow.CopyOptions{Source: a.Positional[0]}
+	if v, ok := a.Values["name"]; ok {
+		o.Name = &v
+	}
+	if v, ok := a.Values["display-name"]; ok {
+		o.DisplayName = &v
+	}
+	return rawExit{flow.Copy(env, o)}, nil
+}
+
 func runFlowCheck(a Args) (any, error) {
 	env, cerr := flowEnv(a)
 	if cerr != nil {
@@ -321,8 +342,13 @@ func flowCommands() []Command {
 			Run: runFlowApprove,
 		},
 		{Path: []string{"flow", "cancel"}, MinPositional: 1, MaxPositional: 1, Run: runFlowCancel},
-		// 写す口と確かめる口（ワークスペースの定義 .flywheel/flows/<名前>.yaml と <名前>/flow.yaml）。
+		// 写す口・複製の口・確かめる口（ワークスペースの定義 .flywheel/flows/<名前>.yaml と <名前>/flow.yaml）。
 		{Path: []string{"flow", "export"}, MinPositional: 1, MaxPositional: 1, Run: runFlowExport},
+		{
+			Path: []string{"flow", "copy"}, MinPositional: 1, MaxPositional: 1,
+			Flags: []flagDef{{Name: "name", HasValue: true}, {Name: "display-name", HasValue: true}},
+			Run:   runFlowCopy,
+		},
 		{Path: []string{"flow", "check"}, MinPositional: 0, MaxPositional: UnlimitedPositional, Run: runFlowCheck},
 		// 読み取りの口。ストアを開かず、ワークスペースに何も書かない。
 		{Path: []string{"flow", "list"}, MinPositional: 0, MaxPositional: 0, Run: runFlowList},
