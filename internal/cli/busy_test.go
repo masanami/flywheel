@@ -35,6 +35,11 @@ func TestMain(m *testing.M) {
 		// 親が自分の実行ファイルを `flow __run-detached ...` で起動し直すので、その起動もここで受ける。
 		os.Exit(Run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
+	if len(os.Args) >= 3 && os.Args[1] == "benchmark" && os.Args[2] == benchmarkRunnerCmd {
+		// ベンチマークを回す切り離したプロセスも、この試験のバイナリ。題材の組と判定を試験用のものに差し替える（benchmark_test.go）。
+		installBenchmarkTestDoubles()
+		os.Exit(Run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	// 委譲の子（flywheel 自身のリポジトリで make check を回す子）の環境に目印があっても、
 	// テストが落ちないよう、最初に外す（confirmChildEnv が CLAUDECODE を外すのと同じ前例）。
 	// 目印の拒否そのものを検査するテストは、t.Setenv で自分の範囲だけに設定する。

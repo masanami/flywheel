@@ -591,6 +591,14 @@ func defaultCommands() []Command {
 			Run: runMetricsFlows,
 		},
 		{
+			// docs/features/benchmark.md の「CLI（S1）」の results。読み取りだけ。
+			Path:          []string{"benchmark", "results"},
+			RequiresStore: true,
+			MaxPositional: 1,
+			Flags:         []flagDef{{Name: "set", HasValue: true}},
+			Run:           runBenchmarkResults,
+		},
+		{
 			// docs/features/m3-invoker-delegation.md §IF / API「CLI」（#86）。位置引数は
 			// 取らない。`--trigger` の省略は manual（runCycle）。
 			Path:          []string{"cycle"},

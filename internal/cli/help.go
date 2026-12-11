@@ -81,15 +81,20 @@ const usageText = `flywheel - flywheel の core を操作する CLI
   runs [<C-ID>] [--open]
   metrics [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>] [--compare <C-ID>]
   metrics flows [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>] [--repo <owner/name>]... [--flow <名前>]...   （タスクのフローの実績を、版ごと・ステップごとに並べる。--repo・--flow は複数回指定でき、どれかに一致するもの）
+  benchmark results [--set default|full] [<識別>]   （ベンチマークの成績を、題材の組と版ごとの表で、実行 × フロー ごとに並べる。<識別> を指定すると題材ごとの結果も出す。読み取りだけ）
   cycle [--trigger <t>] [--side plan|exec|retro] [--detach]   （--side＝その側だけ。無ければ進むものがある側を並べて回す。--detach＝サイクルを切り離して始め、始まったらすぐ戻る）
   cycle status   （計画の側・実行の側・振り返りの側の様子と、走っているサイクルの様子。走っていなければ最後のサイクルの終わり方）
   cycle stop [--side plan|exec|retro]   （走っているサイクルに止める指示を残す。--side が無ければ走っているすべての側。本人確認は要らない。委譲先の実行は取り消さない）
   run [<C-ID>]
   slot clear <SL-ID>
+  benchmark start --flows <名前,…> --set default|full --budget-usd <額> [--relayed --session <s> --quote <q>]   （選んだフローを同じ題材で回して比べる実行を始め、識別を返す。端末か --relayed が要る）
+  benchmark status [<識別>]   （フローごとの終わった試行の数・状態・止めた理由・いま回している題材・費用の累計と上限）
+  benchmark stop <識別>   （走っている試行を取り消して止める。終わった試行の結果は残る）
+  benchmark resume <識別> [--budget-usd <額>] [--relayed --session <s> --quote <q>]   （止めた・中断した実行を続きから回す。端末か --relayed が要る。費用の上限で止めた実行は --budget-usd が要る）
   export --out <path>
   import --in <path>
   serve [--port <n>] [--fleet <path>]
-  flow start --permission-mode <default|acceptEdits|auto> --delegated-run <id> [--input <名前>=<値>]... [--budget-usd <額>] <フローの名前>   （内部向け。フローを始める。ワークスペースの .flywheel/flows/<名前>.yaml か <名前>/flow.yaml があればそれ、無ければ組み込み。--budget-usd は仕様の下書きフローだけ。標準出力は接続契約（版 1）の JSON）
+  flow start --permission-mode <default|acceptEdits|auto> --delegated-run <id> [--input <名前>=<値>]... [--budget-usd <額>] [--stop-before-pull-request] <フローの名前>   （内部向け。フローを始める。ワークスペースの .flywheel/flows/<名前>.yaml か <名前>/flow.yaml があればそれ、無ければ組み込み。--budget-usd は仕様の下書きフローだけ。--stop-before-pull-request は最初の pull-request のステップに入る前で終える。標準出力は接続契約（版 1）の JSON）
   flow status <実行の識別>   （内部向け）
   flow resume [--unit <u>] [--input <選んだもの>] [--note <文>] [--approved-ref <コミット>] --permission-mode <default|acceptEdits|auto> --delegated-run <id> <実行の識別>   （内部向け）
   flow approve [--unit <u>] --input <選んだもの> [--note <文>] [--permission-mode <default|acceptEdits|auto>] <実行の識別>   （内部向け。フローの実行の、人がターミナルで答える関門を解く。自分のターミナルから実行し、確認に実行の識別を入力する。端末が無ければ断る。--permission-mode は、実行に記録が無いときに指定する。保留への回答で解くときは flywheel が --owner-hold <H-n> --permission-mode <値> --delegated-run <id> で呼び、値はその保留へのオーナーの回答から読む）

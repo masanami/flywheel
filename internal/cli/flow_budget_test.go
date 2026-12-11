@@ -77,6 +77,32 @@ func TestFlowStart_PassesTheBudgetToTheFlow(t *testing.T) {
 
 }
 
+// ベンチマークの試行が付ける --stop-before-pull-request が flow へ届き、付けなければ false。
+func TestFlowStart_PassesStopBeforePullRequestToTheFlow(t *testing.T) {
+	t.Setenv(core.DelegatedRunEnvVar, "") // 後片付けで元の値へ戻すために先に置いてから外す
+	if err := os.Unsetenv(core.DelegatedRunEnvVar); err != nil {
+		t.Fatal(err)
+	}
+	var got flow.StartOptions
+	old := flowStart
+	flowStart = func(_ flow.Env, o flow.StartOptions) int { got = o; return 0 }
+	t.Cleanup(func() { flowStart = old })
+	for _, want := range []bool{true, false} {
+		args := []string{"flow", "start", "--workspace", flowWorkspaceDir(t), "--permission-mode", "auto", "--delegated-run", "BM-1/1"}
+		if want {
+			args = append(args, "--stop-before-pull-request")
+		}
+		got = flow.StartOptions{}
+		var out, errb bytes.Buffer
+		if code := run(append(args, "ticket"), strings.NewReader(""), &out, &errb, defaultCommands()); code != 0 {
+			t.Fatalf("exit %d %s", code, errb.String())
+		}
+		if got.StopBeforePullRequest != want {
+			t.Errorf("StopBeforePullRequest = %v, want %v", got.StopBeforePullRequest, want)
+		}
+	}
+}
+
 // AC-144
 func TestHelp_FlowStartUsageShowsBudgetUSD(t *testing.T) {
 	t.Parallel()

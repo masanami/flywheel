@@ -21,6 +21,7 @@ func loadJSONContract(_ *testing.T) jsonContract {
 			"answer":             {contractKeys("challenge hold")},
 			"approve":            {contractKeys("approval challenge"), contractKeys("approval operation")},
 			"bind":               {contractKeys("challenge")},
+			"benchmark results":  {contractKeys("cases note tables")},
 			"budget":             {contractKeys("approval challenge_id impl_usd limit_reason limit_usd plan_version review_usd")},
 			"close-issue":        {contractKeys("issue")},
 			"classify":           {contractKeys("challenge")},

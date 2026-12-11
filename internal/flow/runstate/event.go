@@ -187,6 +187,10 @@ type RunStarted struct {
 	Definition *DefinitionRecord `json:"definition,omitempty"`
 	// QualityGates は開始時に選んだワークスペースの品質検査。再開しても同じリストを使う。
 	QualityGates *QualityGateProfile `json:"quality_gates,omitempty"`
+	// StopBeforePullRequest は、pull-request 種類のステップに入る前で run を succeeded で終える指定。指定の無い run には無い。
+	StopBeforePullRequest bool `json:"stop_before_pull_request,omitempty"`
+	// PluginVersion は始めたときの claude-harness のプラグインの版。StopBeforePullRequest の指定の run だけが持つ。
+	PluginVersion string `json:"plugin_version,omitempty"`
 }
 
 // QualityGateProfile は対象リポジトリと、検査の宣言の版・コマンドの写し。

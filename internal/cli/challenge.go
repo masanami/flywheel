@@ -341,6 +341,28 @@ func flowDefinitionSourceText(source string) string {
 	return escapeControl(source)
 }
 
+// landWaitText は統合先へ入れる手前の待ちの理由の語。
+func landWaitText(w *core.TaskLandWait) string {
+	holdID, ref := "", ""
+	if w.HoldID != nil {
+		holdID = *w.HoldID
+	}
+	if w.Ref != nil {
+		ref = escapeControl(shortHead(*w.Ref))
+	}
+	switch w.Reason {
+	case core.LandWaitChallengeHold:
+		return "課題を止める保留 " + holdID + " の回答待ち"
+	case core.LandWaitTaskHold:
+		return "このタスクの保留 " + holdID + " の回答待ち"
+	case core.LandWaitFixCheck:
+		return "コンフリクトの解消の確かめ待ち（中身 " + ref + "）"
+	case core.LandWaitLandPending:
+		return "「入れてよい」を返す番（中身 " + ref + "。チェックが終わっていなければ待つ）"
+	}
+	return string(w.Reason)
+}
+
 // writeReviewSteps は委譲先の実行のステップのうち、指摘の数を持つもの（レビューのステップ）を 1 回 1 行で書く:
 // ステップの名前・そのステップの何回目の実行か（始まった順）・指摘の数・費用・かかった時間（終わっていなければ「実行中」、費用が無ければ「-」）。
 func writeReviewSteps(b *strings.Builder, steps []core.TaskDelegateStep) {
@@ -421,6 +443,9 @@ func challengeDetailText(d *core.ChallengeDetail) string {
 	for _, t := range d.Tasks {
 		fmt.Fprintf(&b, "  %s %s [%s (%s)] 枠: 実装 %s USD・レビュー対応 %s USD / 使った額: %s USD\n", t.ID, escapeControl(t.Title), t.Status.Label(), t.Status,
 			formatUSD(t.BudgetImplUSD), formatUSD(t.BudgetReviewUSD), formatUSD(t.SpentUSD))
+		if w := t.Detail.LandWait; w != nil {
+			fmt.Fprintf(&b, "    統合先へ入れる手前: %s\n", landWaitText(w))
+		}
 		if t.TakenOver {
 			fmt.Fprintf(&b, "    引き取り中（委譲の対象外。済みにする: flywheel task mark-done %s --pr <PR の URL>）\n", t.ID)
 		}

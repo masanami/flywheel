@@ -249,6 +249,7 @@ function doneTask(
     artifacts: [],
     delegate: null,
     facts: {},
+    land_wait: null,
     landing: null,
     verification: { at: "2026-11-01T04:00:00.000Z", reason, verdict },
     body: "",
@@ -372,6 +373,7 @@ export function alphaDetailExtras(id: string): Extras {
         artifacts: [],
         delegate: mockDelegate(i),
         facts: {},
+        land_wait: null,
         landing: null,
         verification: null,
         body:

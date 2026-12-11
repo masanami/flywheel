@@ -136,9 +136,24 @@ type ContractStatus struct {
 	// Graph は出力の graph（委譲の実行が動いたフローの定義のステップと遷移。#1694。無い・形が合わないときは nil）。
 	// 中身が正しい（validContractGraph）ときだけ contract_run.definition_graph に残す。nil・壊れた値のときは記録を変えない。
 	Graph *ContractGraph
+	// RunConditions は出力の run_conditions（pull-request のステップの前で止める指定の実行だけが出す。無い・形が合わないときは nil）。
+	// ベンチマークの試行の記録に残す。
+	RunConditions *ContractRunConditions
 	// Steps は出力の steps。nil は「無い」（steps が無い・形が合わない）で、ステップの行に触らない。
 	// 空の非 nil は「在って 0 件」で、その委譲の実行のステップの行をすべて消す。
 	Steps []ContractStep
+}
+
+// ContractRunConditions は契約の出力の run_conditions: 実行がどの条件で回ったか。Models・Efforts は解決したモデルと effort の変数
+// （名前 → 値）、ReworkCount は定義の limits を消費した遷移を通った回数。ElapsedMS は実行を始めてから、最後のステップが終わるか
+// 待つ所に来るまでの時間（フローの記録の時刻から）。Interrupted は、いまの待ちが実行の中断で開いたものであること。
+type ContractRunConditions struct {
+	Efforts       map[string]string `json:"efforts"`
+	ElapsedMS     *int64            `json:"elapsed_ms"`
+	Interrupted   bool              `json:"interrupted"`
+	Models        map[string]string `json:"models"`
+	PluginVersion string            `json:"plugin_version"`
+	ReworkCount   int               `json:"rework_count"`
 }
 
 // ContractQualityGate は契約の出力の quality_gate。json の名前は契約の出力と contract_run.quality_gate の形。
