@@ -205,3 +205,10 @@ llm のステップがステップの上限（claude の結果の subtype `error
 - **ターミナル**: `flywheel flow approve [--unit <u>] --input <選んだもの> [--note <文>] <実行の識別>`。本人確認は CLI の端末の確認（標準入力が端末・制御端末を開ける・`CLAUDECODE` が無い・実行の識別の入力）で、通らなければ何も記録しない。経路は `tty`。この口は `--permission-mode` を求めないので、`start`・`resume` が受けた権限モードと委譲の子の目印を実行のフォルダの `launch.json` に残し、続きを同じ値で進める。記録の無い実行は `--permission-mode` を指定する（指定が無ければ断る）。目印の記録が無ければ実行の識別を目印にする。
 - **保留へのオーナーの回答**: core が `flow approve --owner-hold <H-n> --permission-mode <値> --delegated-run <id> <実行の識別>` を契約のコマンドとして呼ぶ。入力と添え書きは引数で受けず、`internal/cli` がストアの回答を読んで渡す（回答がオーナーの経路で、関門の選択肢を選んだものに限る）。経路は `owner-hold`。解くのは人が決める関門だけで、保留を立てた時刻より後に開いた関門は解かない。次の段が添え書きを要り、回答に添え書きが無いときは、保留の ID と選んだものを書いた添え書きを入れる。解けないときは状態を変えず、理由を `summary` に入れた契約の JSON を出して 0 で終わる。
 - `resume` は、どちらの関門も解かない。
+
+### PR のステップに入る前で止める指定と、費用の上限を絞る指定（flywheel のベンチマーク評価の S1）
+
+`flow.Start` の指定（`StartOptions`）で、写した元には無い。`flywheel flow start` の引数には出していない。どちらも指定しない実行は、足す前と同じ。
+
+- **`StopBeforePullRequest`**: 実行の順（遷移で実際に入ろうとした順。定義の並びの順ではない）で最初に種類が `pull-request` のステップに入ろうとした所で、そのステップを始めずに実行を終える。状態は `succeeded`（契約の `state` も同じ）、理由は `stopped_before_pull_request`。そこまでのステップの記録は残り、止めた `pull-request` のステップの行は無い。組み込みの `ticket` を `uses_integration=false` で始めると、`integration` は通らず、`commit` の後の `sync` に入ろうとした所で止まる。`pull-request` のステップに一度も入ろうとしない実行は、定義の終わりまで回る。指定は記録 `run_started` の `stop_before_pull_request` に残り、再開した実行にも効く（確かめるのは `engine.Loop` がステップを始める直前）。
+- **`BudgetCapUSD`**: その実行の `limits.budget_usd` を、定義の値以下の額に絞る（0 なら定義の値）。定義の値より大きい額・正でない額・`limits.budget_usd` の無いフロー・`BudgetUSD`（下書きづくりが使う、定義より大きい額も渡せる指定）との併用は、実行を作らずに契約の `failed` を返す。始めた後に予算の上限の関門へ `raise` と答えれば、上限は上げられる。
