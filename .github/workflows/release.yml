@@ -1,6 +1,8 @@
 name: Prepare release
 
 # A maintainer chooses a version and explicitly runs this on main.
+# The target is the head of main, or an older commit of main given as `commit`.
+# Either way a full CI run (ci.yml, job go-test) must have succeeded on it.
 # Builds only a draft: publishing it remains a separate decision.
 on:
   workflow_dispatch:
@@ -8,6 +10,10 @@ on:
       version:
         description: 'Stable version tag (vX.Y.Z)'
         required: true
+        type: string
+      commit:
+        description: 'Commit of main to release (full 40-character SHA; default: head of main)'
+        required: false
         type: string
 
 permissions:
@@ -23,19 +29,55 @@ jobs:
     permissions:
       contents: read
       actions: read
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
     steps:
       - name: Validate release source
+        id: source
         env:
           TAG: ${{ inputs.version }}
+          INPUT_COMMIT: ${{ inputs.commit }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           test "$GITHUB_REF" = refs/heads/main
           printf '%s\n' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'
-          # The same immutable commit must have passed the existing main CI.
-          runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --branch main --commit "$GITHUB_SHA" --status success --json databaseId --jq 'length')
-          test "$runs" -gt 0
+          commit=$GITHUB_SHA
+          if [ -n "$INPUT_COMMIT" ]; then
+            commit=$INPUT_COMMIT
+            case $commit in
+              *[!0-9a-f]*) echo 'commit must be a full 40-character SHA' >&2; exit 1 ;;
+            esac
+            if [ "${#commit}" -ne 40 ]; then
+              echo 'commit must be a full 40-character SHA' >&2
+              exit 1
+            fi
+            # "ahead" or "identical": the head of main contains the commit.
+            relation=$(gh api "repos/$GITHUB_REPOSITORY/compare/$commit...$GITHUB_SHA?per_page=1" --jq .status)
+            case $relation in
+              ahead|identical) ;;
+              *) echo "commit $commit is not in the history of main" >&2; exit 1 ;;
+            esac
+          fi
+          # The same immutable commit must have passed a full CI run. A light run
+          # also concludes success, but its go-test job is skipped.
+          ids=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$commit" --status success --limit 100 --json databaseId --jq '.[].databaseId')
+          full=''
+          for id in $ids; do
+            conclusion=$(gh run view "$id" --repo "$GITHUB_REPOSITORY" --json jobs --jq '.jobs[] | select(.name == "go-test") | .conclusion')
+            if [ "$conclusion" = success ]; then
+              full=$id
+              break
+            fi
+          done
+          if [ -z "$full" ]; then
+            echo "No successful full CI run for $commit (start one with: gh workflow run ci.yml --ref main)" >&2
+            exit 1
+          fi
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.source.outputs.commit }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -64,14 +106,16 @@ jobs:
       - name: Create draft for the checked commit
         env:
           TAG: ${{ inputs.version }}
+          COMMIT: ${{ needs.build.outputs.commit }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           printf '%s\n' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'
+          test -n "$COMMIT"
           # Do not reuse an existing tag/release or replace existing assets.
           refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[].ref')
           if printf '%s\n' "$refs" | grep -Fxq "refs/tags/$TAG"; then
             echo 'Tag already exists' >&2
             exit 1
           fi
-          gh release create "$TAG" release-assets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "$TAG" --notes "Source commit: $GITHUB_SHA"
+          gh release create "$TAG" release-assets/* --repo "$GITHUB_REPOSITORY" --target "$COMMIT" --draft --title "$TAG" --notes "Source commit: $COMMIT"
