@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -17,7 +18,8 @@ import (
 )
 
 // Export は組み込みのフローの定義の YAML だけを <ws>/.flywheel/flows/<名前>.yaml へ書き出す（指示文は書き出さない。
-// 置いていない指示文は組み込みの最新を使う）。書き出す先に既にあれば上書きせず、組み込みに無い名前と合わせて 0 でない終了コード。
+// 置いていない指示文は組み込みの最新を使う）。書き出す先か、同じ名前のフォルダーの形の定義が既にあれば上書きせず、
+// 組み込みに無い名前と合わせて 0 でない終了コード。
 // 置き場が無ければ作る。書き出したら、その絶対パスを標準出力へ 1 行出す。
 func Export(env Env, name string) int {
 	env = env.withDefaults()
@@ -34,6 +36,10 @@ func Export(env Env, name string) int {
 	data, err := fs.ReadFile(assets.FS, "workflows/"+name+".yaml")
 	if err != nil {
 		logf(env.Stderr, "flywheel flow: 組み込みのフローに %q は無い（組み込み: %s）\n", name, strings.Join(embeddedNames(), "・"))
+		return ExitFailed
+	}
+	if _, folder := workspaceDefinitionPaths(env.Workspace, name); folder != "" {
+		logf(env.Stderr, "flywheel flow: %s は既にある。上書きしない（同じ名前にファイルの形を足すと検査を通らない。書き出すなら、先にフォルダーを消すか名前を変える）\n", folder)
 		return ExitFailed
 	}
 	dir := FlowsDir(env.Workspace)
@@ -84,7 +90,7 @@ func embeddedNames() []string {
 
 // CheckOptions は Check に渡すもの。
 type CheckOptions struct {
-	// Names は検査する定義の名前（空ならワークスペースの .flywheel/flows/*.yaml をすべて）。
+	// Names は検査する定義の名前（空ならワークスペースの .flywheel/flows/*.yaml と */flow.yaml をすべて）。
 	Names []string
 	// JSON は標準出力を JSON にする。
 	JSON bool
@@ -113,8 +119,8 @@ type checkProblem struct {
 	Message string `json:"message"`
 }
 
-// Check は定義を組み込みと同じ検査にかけ、定義ごとの結果を出す。名前を渡さなければワークスペースの .flywheel/flows/*.yaml を
-// すべて、渡せばその名前だけを検査する（ワークスペースに置いていない名前は組み込みとして検査し、組み込みにも無ければ通らない）。
+// Check は定義を組み込みと同じ検査にかけ、定義ごとの結果を出す。名前を渡さなければワークスペースの .flywheel/flows/*.yaml と
+// */flow.yaml をすべて、渡せばその名前だけを検査する（ワークスペースに置いていない名前は組み込みとして検査し、組み込みにも無ければ通らない）。
 // すべて通れば 0、1 つでも通らなければ（検査を行えなかったときも）0 でない終了コード。
 func Check(env Env, o CheckOptions) int {
 	env = env.withDefaults()
@@ -184,6 +190,9 @@ func checkOne(workspace, name, builtinDir, scriptsDir, stageParent, provider str
 	if !flowName.MatchString(name) {
 		cd.Source, cd.Kind = runstate.DefinitionWorkspace, kindNew
 		cd.Path = filepath.Join(FlowsDir(workspace), name+".yaml")
+		if file, folder := workspaceDefinitionPaths(workspace, name); file == "" && folder != "" {
+			cd.Path = folder
+		}
 		cd.Problems = append(cd.Problems, checkProblem{File: cd.Path, Message: fmt.Sprintf("フローの名前 %q は使えない（英小文字で始まり、英小文字・数字・- だけ）", name)})
 		return cd
 	}
@@ -207,8 +216,8 @@ func checkOne(workspace, name, builtinDir, scriptsDir, stageParent, provider str
 	return cd
 }
 
-// workspaceNames はワークスペースの .flywheel/flows/*.yaml の名前（昇順）。置き場が無ければ空。
-// 置き場がシンボリックリンクのときも中を読み、定義ごとの検査（forbiddenDirProblems）で誤りにする。
+// workspaceNames はワークスペースの定義の名前（.flywheel/flows/*.yaml と、flow.yaml を持つ */ の名前。重複を除いて昇順）。
+// 置き場が無ければ空。置き場がシンボリックリンクのときも中を読み、定義ごとの検査（forbiddenDirProblems）で誤りにする。
 func workspaceNames(workspace string) ([]string, error) {
 	entries, err := os.ReadDir(FlowsDir(workspace))
 	if errors.Is(err, os.ErrNotExist) {
@@ -222,10 +231,12 @@ func workspaceNames(workspace string) ([]string, error) {
 		// 通常のファイルでないもの（シンボリックリンク・ディレクトリ）も名前に入れ、検査で誤りにする。
 		if n, ok := strings.CutSuffix(e.Name(), ".yaml"); ok {
 			names = append(names, n)
+		} else if _, folder := workspaceDefinitionPaths(workspace, e.Name()); folder != "" {
+			names = append(names, e.Name())
 		}
 	}
-	sort.Strings(names)
-	return names, nil
+	slices.Sort(names)
+	return slices.Compact(names), nil
 }
 
 var kindLabels = map[string]string{
@@ -238,7 +249,7 @@ var kindLabels = map[string]string{
 // 「ファイル:行: 理由」で並べる。
 func writeCheckText(env Env, doc checkDoc, none bool) {
 	if none {
-		logf(env.Stdout, "ワークスペースに定義は無い（%s/*.yaml）\n", FlowsDir(env.Workspace))
+		logf(env.Stdout, "ワークスペースに定義は無い（%s の *.yaml と */flow.yaml）\n", FlowsDir(env.Workspace))
 		return
 	}
 	for _, d := range doc.Definitions {

@@ -290,7 +290,7 @@ func flowCommands() []Command {
 			Run: runFlowApprove,
 		},
 		{Path: []string{"flow", "cancel"}, MinPositional: 1, MaxPositional: 1, Run: runFlowCancel},
-		// 写す口と確かめる口（ワークスペースの定義 .flywheel/flows/<名前>.yaml）。
+		// 写す口と確かめる口（ワークスペースの定義 .flywheel/flows/<名前>.yaml と <名前>/flow.yaml）。
 		{Path: []string{"flow", "export"}, MinPositional: 1, MaxPositional: 1, Run: runFlowExport},
 		{Path: []string{"flow", "check"}, MinPositional: 0, MaxPositional: UnlimitedPositional, Run: runFlowCheck},
 		{Path: []string{"flow", flow.DetachedRunnerCmd}, MinPositional: 1, MaxPositional: 1, Run: runFlowRunDetached},
