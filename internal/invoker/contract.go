@@ -21,6 +21,7 @@ import (
 // rawContractStatus は契約の標準出力のうち flywheel が読むフィールド。型が合わなければ JSON として
 // 読めなかったもの（malformed）として扱う。
 type rawContractStatus struct {
+	RunConditions   json.RawMessage `json:"run_conditions"`
 	ContractVersion int             `json:"contract_version"`
 	RunID           string          `json:"run_id"`
 	State           string          `json:"state"`
@@ -108,6 +109,7 @@ func decodeContractStatus(stdout []byte) (*core.ContractStatus, bool) {
 	st.LinuxCI = decodeLinuxCI(raw.LinuxCI)
 	st.PromotionGate = decodePromotionGate(raw.PromotionGate)
 	st.Graph = decodeGraph(raw.Graph)
+	st.RunConditions = decodeRunConditions(raw.RunConditions)
 	if !isJSONNull(raw.CostUSD) {
 		v, ok := decodeNumber(raw.CostUSD)
 		if !ok {
@@ -138,6 +140,18 @@ func decodeDefinition(raw json.RawMessage) *core.ContractDefinition {
 		out.ContentSHA256 = content
 	}
 	return out
+}
+
+// decodeRunConditions は run_conditions を写す。無い・null・形が合わなければ nil。
+func decodeRunConditions(raw json.RawMessage) *core.ContractRunConditions {
+	if len(raw) == 0 || isJSONNull(raw) {
+		return nil
+	}
+	var c core.ContractRunConditions
+	if err := json.Unmarshal(raw, &c); err != nil || c.ReworkCount < 0 || (c.ElapsedMS != nil && *c.ElapsedMS < 0) {
+		return nil
+	}
+	return &c
 }
 
 // decodeQualityGate は quality_gate を読む。無い・null・オブジェクトでない・result か commit_sha が空でない文字列でない・

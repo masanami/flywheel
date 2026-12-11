@@ -251,7 +251,11 @@ if [ "$issue_given" = true ]; then
   body="$(jq -r '.body // ""' <<<"$view")"
 fi
 
-if ! default_branch="$(gh repo view --json defaultBranchRef -q '.defaultBranchRef.name')" || [ -z "$default_branch" ]; then
+# remote が 1 つも無いリポジトリ（ベンチマークの試行の題材）は GitHub に既定ブランチを聞けないので、渡された base を既定ブランチにする
+# （Issue を読む実行は除く）。
+if [ "$issue_given" != true ] && [ "$base_given" = true ] && remotes="$(git remote 2>/dev/null)" && [ -z "$remotes" ]; then
+  default_branch="$base_in"
+elif ! default_branch="$(gh repo view --json defaultBranchRef -q '.defaultBranchRef.name')" || [ -z "$default_branch" ]; then
   echo "Error: cannot read the repository's default branch (gh repo view)" >&2
   exit 1
 fi

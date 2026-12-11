@@ -259,6 +259,11 @@ var allCommandSuccessCases = map[string]commandSuccessCase{
 		// 版の中の要素の形は metrics_flows_test.go と view の flow_metrics_test.go が照合する。
 		return []string{"metrics", "flows"}
 	}},
+	"benchmark results": {setup: func(t *testing.T, ws string) []string {
+		// 表と行の形は benchmark_results_test.go が照合する。
+		insertBenchmarkRunRow(t, ws, 1, `["ticket"]`, "default", "v1")
+		return []string{"benchmark", "results", "BM-1"}
+	}},
 	"learn": {setup: func(t *testing.T, ws string) []string {
 		// 対象の条件を満たさない課題を指す learn（not_started に not_learnable。J6 は起動されず作業ログも増えない）。
 		// 要素の形を照合する経路は learn_test.go の TestLearn_JSONIsOnePhaseObject。
@@ -600,52 +605,58 @@ var runLevelUsageErrorCases = [][]string{
 
 	{"serve", "--port", "abc"},                                     // --port が 0〜65535 の整数でない（bind する前に拒否する）
 	{"serve", "--port", "0", "--fleet", "/nonexistent/fleet.json"}, // --fleet と --workspace の同時指定（この列挙は --workspace を足して呼ぶ）
-	{"edit", "C-1"},                                                           // 変更する項目が 1 つも無い
-	{"op", "exec", "--challenge", ""},                                         // --challenge の値が空（空白だけも同じ）
-	{"op", "exec", "OP-1", "--challenge", "C-1"},                              // --challenge と <OP-ID> の同時指定
-	{"show", "OP-1", "--plan"},                                                // --plan は課題の ID だけで使える
-	{"settings", "set"},                                                       // 変える欄が 1 つも無い
-	{"goal", "list", "--status", "bogus"},                                     // --status が active・withdrawn・all のいずれでもない
-	{"goal", "edit", "G-1"},                                                   // 直す項目が 1 つも無い
-	{"goal", "edit", "G-1", "--due", "2027-01-01", "--clear-due"},             // --due と --clear-due の同時指定
-	{"plan", "C-1", "--file", "/nonexistent/flywheel-plan.txt"},               // --file が読めない
-	{"verify", "C-1", "--result", "met", "--question", "q"},                   // met と --question の同時指定
-	{"approve", "OP-1", "--hold-release"},                                     // 不可逆操作の ID への --hold-release
-	{"approve", "C-2", "--hold-release"},                                      // 計画の承認待ちの課題への --hold-release
-	{"approve", "C-2", "--reopen"},                                            // 課題の ID への --reopen（不可逆操作の ID にだけ指定できる）
-	{"classify", "--priority", "P0"},                                          // --priority に課題の ID が無い（#84。--auto は ID を省略できるため MinPositional では表せない）
-	{"plan", "--stdin"},                                                       // --file／--stdin に課題の ID が無い（#85。--auto は ID を省略できるため MinPositional では表せない）
-	{"budget", "C-1", "--impl-usd", "x"},                                      // --impl-usd が数でない（#105）
-	{"budget", "C-1"},                                                         // --impl-usd も --limit も無い（S4c-1）
-	{"verify", "--result", "met"},                                             // --result に課題の ID が無い（--auto は ID を省略できるため MinPositional では表せない）
-	{"verify", "--auto", "--question", "q"},                                   // --auto と --question の同時指定（J5 は問いを自分で作る）
-	{"approve", "C-2", "--session", "s"},                                      // --relayed なしの --session・--quote（M4P26）
-	{"approve", "C-2", "--relayed", "--quote", "q"},                           // --relayed に --session が無い（空白だけも同じ）
-	{"approve", "C-2", "--relayed", "--session", "s"},                         // --relayed に --quote が無い（空白だけも同じ）
-	{"reject", "OP-1", "--reason", "r", "--field", "issues"},                  // 不可逆操作の ID への --field（M4P36）
-	{"metrics", "--since", "2026-3-1"},                                        // --since・--until が YYYY-MM-DD の日付でない（M4.5 S3）
-	{"metrics", "--compare", "C-1", "--since", "2026-03-01"},                  // --compare と --since・--until の同時指定（M4.5 S4）
-	{"metrics", "flows", "--since", "2026-03-02", "--until", "2026-03-01"},    // --since が --until より後
-	{"dep", "add", "C-1", "C-1"},                                              // 自分自身を依存先にした（core が ErrSelfDependency を返し usage_error に写る。M4.5 S2）
-	{"withdraw", "C-1", "--reason", " "},                                      // --reason が空白だけ（M4.5 S4。無いときは必須フラグの欠落）
-	{"answer", "C-1", "--choice", "Q1=1", "--answer", "a"},                    // --option の無い --choice と --answer
-	{"answer", "C-1", "--choice", "Q1=1", "--replan"},                         // --choice・--text と --replan の同時指定
-	{"answer", "C-1"},                                                         // --answer・--choice・--text のどれも無い
-	{"answer", "C-1", "--choice", "Q1"},                                       // --choice・--text に = と値が無い
-	{"answer", "C-1", "--choice", "Qx=1"},                                     // 問いの番号が Q1 か 1 の形でない
-	{"answer", "C-1", "--choice", "Q1=1", "--choice", "1=2"},                  // 同じ問いの番号を 2 度指定した
-	{"answer", "C-1", "--choice", "Q1=x"},                                     // 選択肢の番号が 1 以上の整数でない
-	{"answer", "C-1", "--option", " "},                                        // --option の識別が空
-	{"answer", "C-1", "--choice", "1=1", "--hold", "H-1"},                     // --option の無い --choice に --hold
-	{"answer", "C-1", "--option", "answer", "--choice", "1=1", "--hold", " "}, // --choice に空の --hold
-	{"answer", "C-1", "--option", "answer", "--choice", "1=1"},                // --option と --choice の相手が下書きの問いの保留でない
-	{"answer", "C-3", "--choice", "1=1"},                                      // 下書きの問いの保留への --option の無い --choice
-	{"flow", "start", "--delegated-run", "R-1", "ticket"},                     // flow の --permission-mode が無い（flowLaunchFlags）
-	{"flow", "start", "--permission-mode", "bypassPermissions", "--delegated-run", "R-1", "ticket"},             // --permission-mode が 3 値の外
-	{"flow", "resume", "--permission-mode", "auto", "RUN-1"},                                                    // flow の --delegated-run が無い
+	{"edit", "C-1"},                                                                                 // 変更する項目が 1 つも無い
+	{"op", "exec", "--challenge", ""},                                                               // --challenge の値が空（空白だけも同じ）
+	{"op", "exec", "OP-1", "--challenge", "C-1"},                                                    // --challenge と <OP-ID> の同時指定
+	{"show", "OP-1", "--plan"},                                                                      // --plan は課題の ID だけで使える
+	{"settings", "set"},                                                                             // 変える欄が 1 つも無い
+	{"goal", "list", "--status", "bogus"},                                                           // --status が active・withdrawn・all のいずれでもない
+	{"goal", "edit", "G-1"},                                                                         // 直す項目が 1 つも無い
+	{"goal", "edit", "G-1", "--due", "2027-01-01", "--clear-due"},                                   // --due と --clear-due の同時指定
+	{"plan", "C-1", "--file", "/nonexistent/flywheel-plan.txt"},                                     // --file が読めない
+	{"verify", "C-1", "--result", "met", "--question", "q"},                                         // met と --question の同時指定
+	{"approve", "OP-1", "--hold-release"},                                                           // 不可逆操作の ID への --hold-release
+	{"approve", "C-2", "--hold-release"},                                                            // 計画の承認待ちの課題への --hold-release
+	{"approve", "C-2", "--reopen"},                                                                  // 課題の ID への --reopen（不可逆操作の ID にだけ指定できる）
+	{"classify", "--priority", "P0"},                                                                // --priority に課題の ID が無い（#84。--auto は ID を省略できるため MinPositional では表せない）
+	{"plan", "--stdin"},                                                                             // --file／--stdin に課題の ID が無い（#85。--auto は ID を省略できるため MinPositional では表せない）
+	{"budget", "C-1", "--impl-usd", "x"},                                                            // --impl-usd が数でない（#105）
+	{"budget", "C-1"},                                                                               // --impl-usd も --limit も無い（S4c-1）
+	{"verify", "--result", "met"},                                                                   // --result に課題の ID が無い（--auto は ID を省略できるため MinPositional では表せない）
+	{"verify", "--auto", "--question", "q"},                                                         // --auto と --question の同時指定（J5 は問いを自分で作る）
+	{"approve", "C-2", "--session", "s"},                                                            // --relayed なしの --session・--quote（M4P26）
+	{"approve", "C-2", "--relayed", "--quote", "q"},                                                 // --relayed に --session が無い（空白だけも同じ）
+	{"approve", "C-2", "--relayed", "--session", "s"},                                               // --relayed に --quote が無い（空白だけも同じ）
+	{"reject", "OP-1", "--reason", "r", "--field", "issues"},                                        // 不可逆操作の ID への --field（M4P36）
+	{"metrics", "--since", "2026-3-1"},                                                              // --since・--until が YYYY-MM-DD の日付でない（M4.5 S3）
+	{"metrics", "--compare", "C-1", "--since", "2026-03-01"},                                        // --compare と --since・--until の同時指定（M4.5 S4）
+	{"benchmark", "start", "--flows", "ticket", "--set", "default"},                                 // --budget-usd が無い
+	{"metrics", "flows", "--since", "2026-03-02", "--until", "2026-03-01"},                          // --since が --until より後
+	{"benchmark", "results", "--set", "small"},                                                      // --set が default でも full でもない
+	{"dep", "add", "C-1", "C-1"},                                                                    // 自分自身を依存先にした（core が ErrSelfDependency を返し usage_error に写る。M4.5 S2）
+	{"withdraw", "C-1", "--reason", " "},                                                            // --reason が空白だけ（M4.5 S4。無いときは必須フラグの欠落）
+	{"answer", "C-1", "--choice", "Q1=1", "--answer", "a"},                                          // --option の無い --choice と --answer
+	{"answer", "C-1", "--choice", "Q1=1", "--replan"},                                               // --choice・--text と --replan の同時指定
+	{"answer", "C-1"},                                                                               // --answer・--choice・--text のどれも無い
+	{"answer", "C-1", "--choice", "Q1"},                                                             // --choice・--text に = と値が無い
+	{"answer", "C-1", "--choice", "Qx=1"},                                                           // 問いの番号が Q1 か 1 の形でない
+	{"answer", "C-1", "--choice", "Q1=1", "--choice", "1=2"},                                        // 同じ問いの番号を 2 度指定した
+	{"answer", "C-1", "--choice", "Q1=x"},                                                           // 選択肢の番号が 1 以上の整数でない
+	{"answer", "C-1", "--option", " "},                                                              // --option の識別が空
+	{"answer", "C-1", "--choice", "1=1", "--hold", "H-1"},                                           // --option の無い --choice に --hold
+	{"answer", "C-1", "--option", "answer", "--choice", "1=1", "--hold", " "},                       // --choice に空の --hold
+	{"answer", "C-1", "--option", "answer", "--choice", "1=1"},                                      // --option と --choice の相手が下書きの問いの保留でない
+	{"answer", "C-3", "--choice", "1=1"},                                                            // 下書きの問いの保留への --option の無い --choice
+	{"flow", "start", "--delegated-run", "R-1", "ticket"},                                           // flow の --permission-mode が無い（flowLaunchFlags）
+	{"flow", "start", "--permission-mode", "bypassPermissions", "--delegated-run", "R-1", "ticket"}, // --permission-mode が 3 値の外
+	{"flow", "resume", "--permission-mode", "auto", "RUN-1"},                                        // flow の --delegated-run が無い
 	{"flow", "start", "--permission-mode", "auto", "--delegated-run", "R-1", "--budget-usd", "8", "ticket"},     // --budget-usd は spec-draft だけ
 	{"flow", "start", "--permission-mode", "auto", "--delegated-run", "R-1", "--budget-usd", "0", "spec-draft"}, // --budget-usd が正の数でない
 	{"flow", "approve", "--owner-hold", "H-1", "--input", "abort", "RUN-1"},                                     // --owner-hold と --input の同時指定
+	{"flow", "start", "--permission-mode", "auto", "--delegated-run", "R-1", "--budget-cap-usd", "0", "ticket"}, // --budget-cap-usd が正の数でない
+	{"benchmark", "resume", "BM-1", "--budget-usd", "0"},                                                        // 再開の --budget-usd が正の数でない
+	{"benchmark", "resume", "BM-1"},                       // 費用の上限で止めた実行の再開に額が無い
+	{"benchmark", "resume", "BM-1", "--budget-usd", "10"}, // 再開の額が費用の累計以下
 }
 
 // TestRunLevelUsageErrorCases_CoverEveryRunLevelUsageErrorSite は、cli.go（引数の
@@ -688,6 +699,9 @@ func TestAllCommands_UnknownFlagAndMissingRequiredArgumentAreUsageErrorAndLeaveS
 	c3 := challengeIDToInternalID(t, createForCase(t, ws)) // C-3（下書きの問いの保留）
 	coretest.InsertSpecDraftHold(t, ws, c3, "spec_question", saQuestionsJSON, saQuestionOptions)
 	coretest.SetChallengeStatus(t, ws, c3, "awaiting_human")
+	// BM-1（費用の上限で止めてある。累計 10 USD）
+	insertBenchmarkRunRow(t, ws, 1, `["ticket"]`, "default", "v1")
+	coretest.Exec(t, ws, `UPDATE benchmark_run SET state = 'stopped', stop_reason = 'budget', spent_usd = 10000000 WHERE id = 1`)
 	dbPath := filepath.Join(ws, ".flywheel", "flywheel.db")
 	before, err := os.ReadFile(dbPath)
 	if err != nil {

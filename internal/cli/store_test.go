@@ -144,6 +144,7 @@ func TestRun_AllRequiresStoreCommandsRejectTooNewStoreForEveryRegisteredCommand(
 		{"runs", "C-1"},
 		{"metrics"},
 		{"metrics", "flows"},
+		{"benchmark", "results"},
 		{"learn"},
 		{"improve"},
 		{"cycle"},
