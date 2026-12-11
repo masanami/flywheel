@@ -1,0 +1,25 @@
+# read_only: true の llm ステップを確かめる: design は作業ツリーを変えない宣言つき、next は design が成功したときだけ進む。
+schema: harness.workflow/v1
+id: llm-read-only
+limits:
+  budget_usd: 5
+steps:
+  design:
+    kind: llm
+    prompt: prompts/fix.md
+    read_only: true
+    with: { summary: design }
+    output: schemas/impl.json
+    budget_usd: 2
+    on:
+      pass: next
+      failure: { fail: design_failed }
+  next:
+    kind: llm
+    prompt: prompts/fix.md
+    with: { summary: next }
+    output: schemas/impl.json
+    budget_usd: 2
+    on:
+      pass: { done: ok }
+      failure: { fail: next_failed }
