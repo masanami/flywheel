@@ -120,9 +120,9 @@ func TestEmbeddedLLMStepsReferenceMainModelAndEffort(t *testing.T) {
 			}
 		}
 	}
-	// 取りこぼし（llm のステップの増減）に気付くための件数。ticket は analyze・implement・self-review・self-review-fix・fix・commit・sync-resolve・e2e・land-sync-resolve・respond・merge、reflect は describe・sync-resolve・land-sync-resolve。
-	if seen["ticket"] != 11 || seen["reflect"] != 3 {
-		t.Errorf("llm steps: ticket %d (want 11), reflect %d (want 3)", seen["ticket"], seen["reflect"])
+	// 取りこぼし（llm のステップの増減）に気付くための件数。ticket は analyze・implement・self-review・self-review-fix・fix・commit・sync-resolve・e2e・land-sync-resolve・respond・merge-review・merge-sync-resolve、reflect は describe・sync-resolve・land-sync-resolve。
+	if seen["ticket"] != 12 || seen["reflect"] != 3 {
+		t.Errorf("llm steps: ticket %d (want 12), reflect %d (want 3)", seen["ticket"], seen["reflect"])
 	}
 }
 

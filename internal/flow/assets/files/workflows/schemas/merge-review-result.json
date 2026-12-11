@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "ticket ワークフローの merge-review（統合ブランチへ入れる前の確かめ。入れない）の型付き出力",
+  "type": "object",
+  "required": ["outcome", "summary", "reviewed_head"],
+  "properties": {
+    "outcome": { "type": "string", "enum": ["approve", "blocked"] },
+    "summary": { "type": "string" },
+    "reviewed_head": { "type": "string", "description": "確かめを始める前に控えた PR の先頭のコミット（40 桁の SHA）。控えられなければ空文字" }
+  },
+  "additionalProperties": false
+}
