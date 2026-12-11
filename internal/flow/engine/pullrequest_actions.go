@@ -36,6 +36,8 @@ type prCtx struct {
 	attempt int
 	// fetchedBase は、land が fetch した宛先の先頭（fetch できていなければ空）。統合ブランチ宛ての記録に使う。
 	fetchedBase string
+	// forbidDefaultBase は land の with.forbid_default_base。真なら、既定ブランチ宛ての PR を入れない。
+	forbidDefaultBase bool
 }
 
 func (c *prCtx) git(args ...string) ([]string, toolResult) {
@@ -498,10 +500,21 @@ var (
 
 // land は、先頭の一致と宛先の最新を含むことを確かめ、満たすときだけ PR を宛先へ入れる。確かめと入れる操作は 1 つの段の中にある
 // （確かめずに入れる形を、遷移の付け替えで作れないようにする。§6.2 の規則 7）。設計 §5.6.2 の land の表の 1〜10。
+// with.forbid_default_base が真なら、既定ブランチ宛ての PR は入れない（internal/flow/README.md「規則 7 の例外」）。
 func (c *prCtx) land() result {
 	pr, base, approved := c.number("pr"), c.str("base"), c.str("approved_ref")
 	if pr <= 0 {
 		return stepError("with.pr must be a PR number")
+	}
+	if raw, ok := c.with[workflow.WithForbidDefaultBase]; ok {
+		// 真偽値でなければ、偽とは読まずにここで失敗にする（既定ブランチ宛てを拒む指定を黙って落とさない）。
+		switch string(raw) {
+		case "true":
+			c.forbidDefaultBase = true
+		case "false":
+		default:
+			return stepError("with.%s must be true or false, got %s", workflow.WithForbidDefaultBase, raw)
+		}
 	}
 	var head, merge string
 	finish := func(outcome, detail string) result {
@@ -646,6 +659,15 @@ func (c *prCtx) landChecks(pr int, base, approved string, view *prView) (*landOu
 		return &landOutput{Outcome: "blocked", Detail: fmt.Sprintf("PR #%d を読めない（%d 回試した）: %s", pr, retryTimes, firstLine(r.describe(argv)))}, nil
 	}
 	*view = v
+	// 既定ブランチ宛てを拒む指定。見るのは PR のいまの宛先で、すでに入った PR も landed にしない。
+	if c.forbidDefaultBase {
+		switch def := c.e.defaultBranch(c.u, c.dir); def {
+		case "":
+			return &landOutput{Outcome: "blocked", Detail: fmt.Sprintf("既定ブランチが分からない（resolve の出力にも origin の HEAD にも無い）ので、PR #%d の宛先 %s が既定ブランチでないことを確かめられない。入れていない。", pr, v.BaseRefName)}, nil
+		case v.BaseRefName:
+			return &landOutput{Outcome: "blocked", Detail: fmt.Sprintf("PR #%d は既定ブランチ宛て（%s）なので、このステップは入れない。", pr, def)}, nil
+		}
+	}
 	// 2: 宛先が違う。入った後の PR も含める（付け替えて別のブランチへ入った PR を landed にしない）。
 	if v.BaseRefName != base {
 		return &landOutput{Outcome: "base_changed", Detail: fmt.Sprintf("PR #%d の宛先が %s で、この run の宛先 %s と違う。", pr, v.BaseRefName, base)}, nil
