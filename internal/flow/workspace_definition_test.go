@@ -337,7 +337,7 @@ func TestCheck(t *testing.T) {
 	if len(doc.Definitions) != 3 {
 		t.Fatalf("definitions = %d\n%s", len(doc.Definitions), out)
 	}
-	keys := []string{"description", "inputs", "kind", "name", "ok", "path", "problems", "sha256", "source"}
+	keys := []string{"budget_usd", "description", "inputs", "kind", "name", "ok", "path", "problems", "sha256", "source"}
 	byName := map[string]checkDefinition{}
 	for _, raw := range doc.Definitions {
 		if len(raw) != len(keys) {

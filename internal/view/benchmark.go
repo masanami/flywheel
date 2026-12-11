@@ -6,7 +6,7 @@ import (
 	"github.com/masanami/flywheel/internal/core"
 )
 
-// このファイルは `flywheel benchmark start`・`status` の JSON の形を持つ。
+// このファイルは `flywheel benchmark start`・`status`・`stop`・`resume` の JSON の形を持つ。
 
 // BenchmarkStartResponse は `benchmark start` の応答。Trials は回す試行の数（フロー × 題材 × 回数）。
 type BenchmarkStartResponse struct {
@@ -35,7 +35,12 @@ type BenchmarkRunStatus struct {
 	SpentUSD   float64                 `json:"spent_usd"`
 	State      string                  `json:"state"`
 	StopReason *string                 `json:"stop_reason"`
+	// WaitReason は「サイクル待ち」で待っている理由（cycle_running＝開発のサイクルが動いている）。待っていなければ null。
+	WaitReason *string `json:"wait_reason"`
 }
+
+// BenchmarkWaitCycleRunning は、開発のサイクルが動いているので待っていることを表す wait_reason の値。
+const BenchmarkWaitCycleRunning = "cycle_running"
 
 // BenchmarkCurrentTrial はいま回している題材と、始めてからの経過。
 type BenchmarkCurrentTrial struct {
@@ -61,6 +66,10 @@ func FromBenchmarkRun(r *core.BenchmarkRun, now time.Time) BenchmarkRunStatus {
 	if r.StopReason != "" {
 		v := string(r.StopReason)
 		out.StopReason = &v
+	}
+	if r.State == core.BenchmarkStateWaitingCycle {
+		v := BenchmarkWaitCycleRunning
+		out.WaitReason = &v
 	}
 	for _, p := range r.FlowProgress() {
 		out.Flows = append(out.Flows, BenchmarkFlowProgress{Finished: p.Finished, Flow: p.Flow, Total: p.Total})

@@ -329,7 +329,7 @@ func TestBenchmark_StartRunsEveryTrialToItsRecord(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	assertNoStatisticsWords(t, status)
-	want := `{"runs":[{"budget_usd":200,"current":null,"flows":[{"finished":2,"flow":"ticket","total":2},{"finished":2,"flow":"no-pr","total":2}],"id":"BM-1","set":"default","set_version":"cli-test-1","spent_usd":4,"state":"finished","stop_reason":null}]}`
+	want := `{"runs":[{"budget_usd":200,"current":null,"flows":[{"finished":2,"flow":"ticket","total":2},{"finished":2,"flow":"no-pr","total":2}],"id":"BM-1","set":"default","set_version":"cli-test-1","spent_usd":4,"state":"finished","stop_reason":null,"wait_reason":null}]}`
 	if strings.TrimSpace(status) != want {
 		t.Errorf("status --json = %s\nwant %s", status, want)
 	}

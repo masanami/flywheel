@@ -1,10 +1,11 @@
 package cli
 
-// このファイルは `flywheel benchmark`（start・status と、切り離して回す内部の入口 __run-detached）の配線を持つ。
+// このファイルは `flywheel benchmark`（start・status・stop・resume と、切り離して回す内部の入口 __run-detached）の配線を持つ。
 // 回し方と規則は core にある（docs/features/benchmark.md）。
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -127,6 +128,105 @@ func runBenchmarkStart(a Args) (any, error) {
 	}, nil
 }
 
+// runBenchmarkResume は `flywheel benchmark resume <識別> [--budget-usd <額>]`。利用者の指示を確かめてから実行を
+// 「実行中」に戻し、切り離したプロセスに続きから回させる。
+func runBenchmarkResume(a Args) (any, error) {
+	id := a.Positional[0]
+	var in core.BenchmarkResumeInput
+	if raw, ok := a.Values["budget-usd"]; ok {
+		budget, err := strconv.ParseFloat(raw, 64)
+		if err != nil || !(budget > 0) || math.IsInf(budget, 0) {
+			return nil, NewError(CodeUsageError, fmt.Sprintf("--budget-usd は正の数を指定してください: %q", raw))
+		}
+		in.BudgetUSD = &budget
+	}
+	// start と同じく、対話の欄の印は確認の代わりにしない。
+	unmarked := a
+	unmarked.Chat = nil
+	verifier, err := verifierFor(unmarked)
+	if err != nil {
+		return nil, err
+	}
+	ctx := context.Background()
+	// 受けられない指示は、確認を求める前に断る。
+	run, err := a.Store.CheckBenchmarkResume(ctx, id, in)
+	if err != nil {
+		return nil, benchmarkResumeErr(id, err)
+	}
+	if _, _, _, err := core.BenchmarkTrialCount(benchmarkSets, run.Flows, run.SetName); err != nil {
+		return nil, mapCoreErr(err)
+	}
+	if benchmarkJudge == nil {
+		return nil, NewError(CodeValidationFailed, "判定の口がまだ組み込まれていないので、ベンチマークを再開できません")
+	}
+	remaining, total := 0, 0
+	for _, f := range run.FlowProgress() {
+		remaining, total = remaining+f.Total-f.Finished, total+f.Total
+	}
+	budget := run.BudgetUSD
+	if in.BudgetUSD != nil {
+		budget = *in.BudgetUSD
+	}
+	summary := fmt.Sprintf("%s を続きから回します。残りの試行の数: %d / %d、費用の累計: %s USD、費用の上限: %s USD",
+		run.ID, remaining, total, formatUSDValue(run.SpentUSD), formatUSDValue(budget))
+	_, _ = fmt.Fprintln(a.Stderr, summary)
+	confirmation, err := core.ConfirmBenchmarkStart(verifier, summary, "resume")
+	if err != nil {
+		return nil, mapCoreErr(err)
+	}
+	if run, err = a.Store.ResumeBenchmarkRun(ctx, id, in); err != nil {
+		return nil, benchmarkResumeErr(id, err)
+	}
+	// ここから先で失敗したら回すプロセスはいないので、実行をすぐに中断にして枠を空ける。
+	abandon := func() {
+		if err := a.Store.AbandonBenchmarkRun(ctx, run.ID); err != nil {
+			_, _ = fmt.Fprintf(a.Stderr, "%s を中断にできません: %v\n", run.ID, err)
+		}
+	}
+	if err := a.Store.RecordBenchmarkResume(run.ID, confirmation); err != nil {
+		abandon()
+		return nil, mapCoreErr(err)
+	}
+	if err := spawnBenchmarkRunner(a, run.ID); err != nil {
+		abandon()
+		return nil, NewError(CodeInternalError, fmt.Sprintf("%s を回すプロセスを起動できません: %v", run.ID, err))
+	}
+	return textOutput{
+		json: view.FromBenchmarkRun(run, time.Now()),
+		text: fmt.Sprintf("%s を続きから回し始めました。進み具合: flywheel benchmark status %s\n", run.ID, run.ID),
+	}, nil
+}
+
+// benchmarkResumeErr は再開を断る core のエラーを CLI のエラーにする。上限の額の誤りは使い方の誤り。
+func benchmarkResumeErr(id string, err error) error {
+	switch {
+	case errors.Is(err, core.ErrBenchmarkBudgetRequired):
+		return NewError(CodeUsageError, fmt.Sprintf(
+			"%s は費用の上限で止めてあるので、上限を上げる額が要ります: flywheel benchmark resume %s --budget-usd <額>（%v）", id, id, err))
+	case errors.Is(err, core.ErrBenchmarkBudgetNotAboveSpent):
+		return NewError(CodeUsageError, fmt.Sprintf("--budget-usd は費用の累計より大きい額を指定してください（上限は変えていません。%v）", err))
+	}
+	return mapCoreErr(err)
+}
+
+// runBenchmarkStop は `flywheel benchmark stop <識別>`。走っているフローの実行が取り消されるまで待つ。
+func runBenchmarkStop(a Args) (any, error) {
+	ctx := context.Background()
+	id := a.Positional[0]
+	err := a.Store.StopBenchmarkRun(ctx, core.BenchmarkStopDeps{Flows: invoker.NewLauncherWithLookPath(a.LookPath)}, id)
+	if err != nil {
+		return nil, mapCoreErr(err)
+	}
+	run, err := a.Store.GetBenchmarkRun(ctx, id)
+	if err != nil {
+		return nil, mapCoreErr(err)
+	}
+	return textOutput{
+		json: view.FromBenchmarkRun(run, time.Now()),
+		text: fmt.Sprintf("%s を止めました。続きから回す: flywheel benchmark resume %s\n", run.ID, run.ID),
+	}, nil
+}
+
 // spawnBenchmarkRunner は自分自身を新しいセッションの子プロセスとして起動して、実行 id を回させる。呼び出し元の寿命と
 // シグナルから切り離す。出力は評価の場所の runner.log へ流す。子が回し始めたと名乗るまで待ち、名乗る前に終わったか、
 // 時間内に名乗らなければ error。
@@ -199,7 +299,7 @@ func runBenchmarkDetached(a Args) (any, error) {
 	if err != nil {
 		return nil, mapCoreErr(err)
 	}
-	return textOutput{text: a.Positional[0] + " を回し終えました\n"}, nil
+	return textOutput{text: a.Positional[0] + " を回すのを終えました\n"}, nil
 }
 
 // runBenchmarkStatus は `flywheel benchmark status [<識別>] [--json]`。読み取りだけ。
@@ -241,6 +341,10 @@ var benchmarkStopLabels = map[string]string{
 	string(core.BenchmarkStopBudget): "費用の上限",
 }
 
+var benchmarkWaitLabels = map[string]string{
+	view.BenchmarkWaitCycleRunning: "開発のサイクルが動いている",
+}
+
 // benchmarkStatusText は --json と同じ値のテキスト。
 func benchmarkStatusText(res view.BenchmarkStatusResponse) string {
 	if len(res.Runs) == 0 {
@@ -258,6 +362,9 @@ func benchmarkStatusText(res view.BenchmarkStatusResponse) string {
 			reason = fmt.Sprintf("%s (%s)", benchmarkStopLabels[*r.StopReason], *r.StopReason)
 		}
 		fmt.Fprintf(&b, "止めた理由: %s\n", reason)
+		if r.WaitReason != nil {
+			fmt.Fprintf(&b, "待っている理由: %s (%s)\n", benchmarkWaitLabels[*r.WaitReason], *r.WaitReason)
+		}
 		fmt.Fprintf(&b, "費用の累計: %s USD / 上限: %s USD\n", formatUSDValue(r.SpentUSD), formatUSDValue(r.BudgetUSD))
 		if c := r.Current; c != nil {
 			fmt.Fprintf(&b, "いま回している題材: %s（フロー %s・%d 回目・経過 %d 秒）\n", escapeControl(c.Case), c.Flow, c.Repeat, c.ElapsedSeconds)
@@ -287,6 +394,12 @@ func benchmarkCommands() []Command {
 			Run: runBenchmarkStart,
 		},
 		{Path: []string{"benchmark", "status"}, MaxPositional: 1, RequiresStore: true, Run: runBenchmarkStatus},
+		{Path: []string{"benchmark", "stop"}, MinPositional: 1, MaxPositional: 1, RequiresStore: true, Run: runBenchmarkStop},
+		{
+			Path: []string{"benchmark", "resume"}, MinPositional: 1, MaxPositional: 1, RequiresStore: true,
+			Flags: append([]flagDef{{Name: "budget-usd", HasValue: true}}, relayedFlags()...),
+			Run:   runBenchmarkResume,
+		},
 	}
 }
 

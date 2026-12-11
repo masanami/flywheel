@@ -43,6 +43,8 @@ type FlowCheckDefinition struct {
 	Description string
 	// Inputs は定義が宣言している入力の名前（通らなければ空）。ベンチマークで回せるフローかを決めるのに使う。
 	Inputs []string
+	// BudgetUSD は定義の limits.budget_usd（置いていなければ 0）。ベンチマークの試行の費用の上限を絞るかを決めるのに使う。
+	BudgetUSD float64
 }
 
 // FlowCheckOutput は確かめのコマンド 1 回の結果。Result は launch_failed | timed_out | malformed | errored | succeeded のどれか
