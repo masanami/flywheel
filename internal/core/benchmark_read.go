@@ -142,7 +142,10 @@ func (s *Store) queryBenchmarkRuns(ctx context.Context, tx *sql.Tx, where string
 			return nil, fmt.Errorf("%w: the flows of %s: %w", ErrStoreError, r.ID, err)
 		}
 		r.BudgetUSD, r.SpentUSD = microsToUSD(budget), microsToUSD(spent)
-		r.StopReason = BenchmarkStopReason(stopReason.String)
+		// 回っている間の stop_reason は、まだ終わっていない止める指示なので、読む側には出さない。
+		if BenchmarkState(state) == BenchmarkStateStopped {
+			r.StopReason = BenchmarkStopReason(stopReason.String)
+		}
 		if r.HeartbeatAt, err = parseTimestamp(heartbeat); err != nil {
 			return nil, fmt.Errorf("%w: the heartbeat of %s: %w", ErrStoreError, r.ID, err)
 		}

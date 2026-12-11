@@ -31,6 +31,7 @@ type rawFlowCheck struct {
 		} `json:"problems"`
 		Description string   `json:"description"`
 		Inputs      []string `json:"inputs"`
+		BudgetUSD   float64  `json:"budget_usd"`
 	} `json:"definitions"`
 }
 
@@ -46,7 +47,7 @@ func decodeFlowCheck(stdout []byte) ([]core.FlowCheckDefinition, bool) {
 		if d.OK == nil || d.Name == "" {
 			return nil, false
 		}
-		def := core.FlowCheckDefinition{Name: d.Name, Source: d.Source, Kind: d.Kind, Path: d.Path, SHA256: d.SHA256, OK: *d.OK, Description: d.Description, Inputs: d.Inputs}
+		def := core.FlowCheckDefinition{Name: d.Name, Source: d.Source, Kind: d.Kind, Path: d.Path, SHA256: d.SHA256, OK: *d.OK, Description: d.Description, Inputs: d.Inputs, BudgetUSD: d.BudgetUSD}
 		for _, p := range d.Problems {
 			def.Problems = append(def.Problems, core.FlowCheckProblem{File: p.File, Line: p.Line, Message: p.Message})
 		}

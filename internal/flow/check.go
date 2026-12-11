@@ -14,6 +14,7 @@ import (
 
 	"github.com/masanami/flywheel/internal/flow/assets"
 	"github.com/masanami/flywheel/internal/flow/runstate"
+	"github.com/masanami/flywheel/internal/flow/workflow"
 )
 
 // Export は組み込みのフローの定義の YAML だけを <ws>/.flywheel/flows/<名前>.yaml へ書き出す（指示文は書き出さない。
@@ -107,6 +108,8 @@ type checkDefinition struct {
 	Description string `json:"description"`
 	// Inputs は定義が宣言している入力の名前（宣言の順。通らなければ空の配列）。
 	Inputs []string `json:"inputs"`
+	// BudgetUSD は定義の limits.budget_usd（通らないか、置いていなければ 0）。core が、ベンチマークの試行の費用の上限を決める。
+	BudgetUSD float64 `json:"budget_usd"`
 }
 
 type checkProblem struct {
@@ -207,6 +210,9 @@ func checkOne(workspace, name, builtinDir, scriptsDir, stageParent, provider str
 		cd.OK, cd.SHA256, cd.Description = true, def.SHA256, def.WF.Description
 		for _, in := range def.WF.Inputs {
 			cd.Inputs = append(cd.Inputs, in.Name)
+		}
+		if l := def.WF.Limit(workflow.BudgetLimit); l != nil {
+			cd.BudgetUSD = l.Value
 		}
 	}
 	return cd

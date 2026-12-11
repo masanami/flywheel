@@ -89,6 +89,8 @@ const usageText = `flywheel - flywheel の core を操作する CLI
   slot clear <SL-ID>
   benchmark start --flows <名前,…> --set default|full --budget-usd <額> [--relayed --session <s> --quote <q>]   （選んだフローを同じ題材で回して比べる実行を始め、識別を返す。端末か --relayed が要る）
   benchmark status [<識別>]   （フローごとの終わった試行の数・状態・止めた理由・いま回している題材・費用の累計と上限）
+  benchmark stop <識別>   （走っている試行を取り消して止める。終わった試行の結果は残る）
+  benchmark resume <識別> [--budget-usd <額>] [--relayed --session <s> --quote <q>]   （止めた・中断した実行を続きから回す。端末か --relayed が要る。費用の上限で止めた実行は --budget-usd が要る）
   export --out <path>
   import --in <path>
   serve [--port <n>] [--fleet <path>]

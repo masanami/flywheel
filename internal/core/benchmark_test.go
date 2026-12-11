@@ -40,7 +40,8 @@ func smallBenchmarkSets() testBenchmarkSets {
 // ワークスペースの定義は 1 行目が「inputs: a,b,c」で、BROKEN を含めば検査を通らない。ハッシュは定義と prompts/p.md の中身から作る。
 // 本物と同じく、primary_engine が codex の --workspace に ticket.yaml が無ければ、ticket は ticket-codex として探す。
 type fakeFlowCheck struct {
-	builtin map[string][]string
+	budgetUSD float64 // 定義の limits.budget_usd として返す額
+	builtin   map[string][]string
 	// after は 1 回の確かめの後に呼ぶ（確かめの間に定義やストアが変わる並びを作る）。
 	after func(workspace, name string)
 }
@@ -74,7 +75,7 @@ func (f *fakeFlowCheck) CheckFlow(_ context.Context, in ContractLaunchInput) (Fl
 	if f.after != nil {
 		defer f.after(workspace, name)
 	}
-	d := FlowCheckDefinition{Name: name, Source: FlowDefinitionSourceBuiltin, Kind: "builtin"}
+	d := FlowCheckDefinition{Name: name, Source: FlowDefinitionSourceBuiltin, Kind: "builtin", BudgetUSD: f.budgetUSD}
 	path := filepath.Join(workspace, ".flywheel", "flows", name+".yaml")
 	data, err := os.ReadFile(path)
 	if err != nil && name == "ticket" {
