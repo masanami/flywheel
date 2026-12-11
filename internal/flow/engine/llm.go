@@ -64,6 +64,49 @@ func (e *Engine) claudeBin() string {
 // --max-budget-usd には min(budget_usd, 残予算) を付ける。費用は結果の total_cost_usd から unit の累計へ加え、
 // 得られなければ付与した上限額を消費したものとして数える（fail-closed）。
 func (e *Engine) executeLLM(ctx context.Context, st *runstate.State, u *runstate.Unit, step *workflow.Step, attempt int) result {
+	if !step.ReadOnly {
+		return e.launchLLM(ctx, st, u, step, attempt)
+	}
+	return e.executeReadOnly(ctx, st, u, step, attempt)
+}
+
+// executeReadOnly は read_only: true の llm ステップを実行する: 起動の前に作業ツリーの状態を取り、出力を受けた後の状態と
+// 違えば、エージェントの出力（outcome）に関わらずステップを失敗（step_error）にして、変わったパスを理由に入れる。
+// 予約値で終わった実行（タイムアウト・出力の不正・非 0 終了・予算の上限での停止）でも出力を受けた後の状態を取って比べる
+// （変えたまま終わった実行の変更が、次の実行〔retry・上限を上げて続ける〕の始まりの状態に混ざって通るのを防ぐ）。
+// 記録そのものに失敗した実行と、中断された実行だけは、そのまま返す。費用と記録は元の結果のまま。
+func (e *Engine) executeReadOnly(ctx context.Context, st *runstate.State, u *runstate.Unit, step *workflow.Step, attempt int) result {
+	dir := e.dirFor(u)
+	before, err := e.readOnlyBaseline(dir, u, step)
+	if err != nil {
+		// 起動していない実行はセッションを作っていない（notLaunched と同じ記録）。
+		started := &runstate.StepStarted{Unit: u.Key, Step: step.ID, Attempt: attempt, Engine: step.Engine}
+		if _, aerr := e.Run.Append(runstate.Event{Type: runstate.EvStepStarted, StepStarted: started}); aerr != nil {
+			return result{err: aerr}
+		}
+		return result{outcome: "step_error", reserved: true, errText: "cannot read the working tree state before the read_only step: " + err.Error()}
+	}
+	r := e.launchLLM(ctx, st, u, step, attempt)
+	if r.err != nil || r.cancelled {
+		return r
+	}
+	// 失敗にするときは、予算の停止（budget ゲートで待たせて続ける道）も外す。続けると、変えた作業ツリーが次の実行の基準になる。
+	fail := func(msg string) {
+		r.outcome, r.reserved, r.output, r.budgetStop = "step_error", true, nil, nil
+		r.errText = msg
+	}
+	after, err := e.worktreeSnapshot(dir)
+	if err != nil {
+		fail("cannot read the working tree state after the read_only step: " + err.Error())
+		return r
+	}
+	if paths := changedPaths(before, after); len(paths) > 0 {
+		fail(readOnlyViolation(paths))
+	}
+	return r
+}
+
+func (e *Engine) launchLLM(ctx context.Context, st *runstate.State, u *runstate.Unit, step *workflow.Step, attempt int) result {
 	step = withRaisedLimit(u, step)
 	if step.Provider() == "codex" {
 		return e.executeCodex(ctx, st, u, step, attempt)
