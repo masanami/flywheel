@@ -259,6 +259,11 @@ var allCommandSuccessCases = map[string]commandSuccessCase{
 		// 版の中の要素の形は metrics_flows_test.go と view の flow_metrics_test.go が照合する。
 		return []string{"metrics", "flows"}
 	}},
+	"benchmark results": {setup: func(t *testing.T, ws string) []string {
+		// 表と行の形は benchmark_results_test.go が照合する。
+		insertBenchmarkRunRow(t, ws, 1, `["ticket"]`, "default", "v1")
+		return []string{"benchmark", "results", "BM-1"}
+	}},
 	"learn": {setup: func(t *testing.T, ws string) []string {
 		// 対象の条件を満たさない課題を指す learn（not_started に not_learnable。J6 は起動されず作業ログも増えない）。
 		// 要素の形を照合する経路は learn_test.go の TestLearn_JSONIsOnePhaseObject。
@@ -627,6 +632,7 @@ var runLevelUsageErrorCases = [][]string{
 	{"metrics", "--compare", "C-1", "--since", "2026-03-01"},                  // --compare と --since・--until の同時指定（M4.5 S4）
 	{"benchmark", "start", "--flows", "ticket", "--set", "default"},           // --budget-usd が無い
 	{"metrics", "flows", "--since", "2026-03-02", "--until", "2026-03-01"},    // --since が --until より後
+	{"benchmark", "results", "--set", "small"},                                // --set が default でも full でもない
 	{"dep", "add", "C-1", "C-1"},                                              // 自分自身を依存先にした（core が ErrSelfDependency を返し usage_error に写る。M4.5 S2）
 	{"withdraw", "C-1", "--reason", " "},                                      // --reason が空白だけ（M4.5 S4。無いときは必須フラグの欠落）
 	{"answer", "C-1", "--choice", "Q1=1", "--answer", "a"},                    // --option の無い --choice と --answer
