@@ -105,6 +105,8 @@ type checkDefinition struct {
 	Problems []checkProblem `json:"problems"`
 	// Description は定義の説明（通らなければ空）。core が、計画を作る判断点の入力の目安にする。
 	Description string `json:"description"`
+	// Inputs は定義が宣言している入力の名前（宣言の順。通らなければ空の配列）。
+	Inputs []string `json:"inputs"`
 }
 
 type checkProblem struct {
@@ -180,7 +182,7 @@ func Check(env Env, o CheckOptions) int {
 
 // checkOne は名前 1 つを検査する。
 func checkOne(workspace, name, builtinDir, scriptsDir, stageParent, provider string) checkDefinition {
-	cd := checkDefinition{Name: name, Source: runstate.DefinitionBuiltin, Kind: kindBuiltin, Problems: []checkProblem{}}
+	cd := checkDefinition{Name: name, Source: runstate.DefinitionBuiltin, Kind: kindBuiltin, Problems: []checkProblem{}, Inputs: []string{}}
 	if !flowName.MatchString(name) {
 		cd.Source, cd.Kind = runstate.DefinitionWorkspace, kindNew
 		cd.Path = filepath.Join(FlowsDir(workspace), name+".yaml")
@@ -203,6 +205,9 @@ func checkOne(workspace, name, builtinDir, scriptsDir, stageParent, provider str
 	}
 	if def.ok() {
 		cd.OK, cd.SHA256, cd.Description = true, def.SHA256, def.WF.Description
+		for _, in := range def.WF.Inputs {
+			cd.Inputs = append(cd.Inputs, in.Name)
+		}
 	}
 	return cd
 }
