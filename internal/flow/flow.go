@@ -119,7 +119,7 @@ func IsSpecDraftFlow(name string) bool { return name == SpecDraftFlow || name ==
 
 // StartOptions は Start に渡すもの。
 type StartOptions struct {
-	// Name はフローの名前（ワークスペースの .flywheel/flows/<名前>.yaml か、埋め込んだ定義。例: ticket）。
+	// Name はフローの名前（ワークスペースの .flywheel/flows/<名前>.yaml か <名前>/flow.yaml、または埋め込んだ定義。例: ticket）。
 	Name string
 	// Inputs は --input NAME=VALUE。
 	Inputs []string
@@ -154,7 +154,7 @@ func Start(env Env, o StartOptions) int {
 		logf(env.Stderr, "flywheel flow: %v\n", err)
 		return ExitFailed
 	}
-	// ワークスペースの .flywheel/flows/<名前>.yaml があればそれを、無ければ埋め込んだ定義を使う（上書き〔.claude-harness/overrides/〕は読まない）。
+	// ワークスペースの定義（.flywheel/flows/<名前>.yaml か <名前>/flow.yaml）があればそれを、無ければ埋め込んだ定義を使う（上書き〔.claude-harness/overrides/〕は読まない）。
 	def, err := resolveDefinitionForEngine(env.Workspace, o.Name, layout.WorkflowDir, plugin.ScriptsDir, filepath.Join(env.Workspace, ".flywheel", "flow"), env.PrimaryEngine)
 	if errors.Is(err, errNoDefinition) {
 		return notStarted(env, fmt.Sprintf("flow %q is neither in the workspace (%s) nor embedded", o.Name, FlowsDir(env.Workspace)))
@@ -346,11 +346,19 @@ func previousBranchInputs(env Env, wf *workflow.Workflow, name string, raw []str
 
 // reflectDeclaresChallengeIssue は、reflect の定義が入力 challenge_issue を宣言しているか。ワークスペースに置いていなければ組み込みで、宣言している。
 func reflectDeclaresChallengeIssue(workspace string) bool {
-	path := workspaceDefinitionPath(workspace, reflectFlowName)
-	if path == "" {
+	file, folder := workspaceDefinitionPaths(workspace, reflectFlowName)
+	if file == "" && folder == "" {
 		return true
 	}
-	data, found, problem := readWorkspaceFile(FlowsDir(workspace), reflectFlowName+".yaml")
+	if file != "" && folder != "" {
+		return false // 両方ある定義は検査を通らず、どちらでも始まらない
+	}
+	path := file + folder // どちらか片方だけが空でない
+	rel, err := filepath.Rel(FlowsDir(workspace), path)
+	if err != nil {
+		return false
+	}
+	data, found, problem := readWorkspaceFile(FlowsDir(workspace), rel)
 	if !found || problem != nil {
 		return false
 	}
