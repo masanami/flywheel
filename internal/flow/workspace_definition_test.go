@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -285,6 +286,31 @@ func TestExport(t *testing.T) {
 	}
 }
 
+// check の JSON の inputs は定義が宣言している入力の名前。組み込みのタスクを実装するフローは task_file・task_id・worktree を
+// すべて宣言し、reflect・spec-draft はどれも宣言しない（ベンチマークで回せるフローの見分けに使う）。
+func TestCheckReportsTheDeclaredInputs(t *testing.T) {
+	f := newFixture(t, "5.3.0")
+	env, out, _ := f.env()
+	if code := Check(env, CheckOptions{Names: []string{"ticket", "ticket-light", "reflect", "spec-draft"}, JSON: true}); code != ExitOK {
+		t.Fatalf("check exit %d\n%s", code, out.String())
+	}
+	var doc checkDoc
+	if err := json.Unmarshal(out.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Definitions) != 4 {
+		t.Fatalf("definitions = %+v", doc.Definitions)
+	}
+	for _, d := range doc.Definitions {
+		implementsATask := d.Name == "ticket" || d.Name == "ticket-light"
+		for _, in := range []string{"task_file", "task_id", "worktree"} {
+			if got := slices.Contains(d.Inputs, in); got != implementsATask {
+				t.Errorf("%s declares %s = %v, want %v (inputs %v)", d.Name, in, got, implementsATask, d.Inputs)
+			}
+		}
+	}
+}
+
 // check: 置いた定義をすべて検査し、1 つでも通らなければ 1。JSON は約束の形。名前を渡せば、置いていない名前は組み込みを検査する。
 func TestCheck(t *testing.T) {
 	f := newFixture(t, "5.3.0")
@@ -311,7 +337,7 @@ func TestCheck(t *testing.T) {
 	if len(doc.Definitions) != 3 {
 		t.Fatalf("definitions = %d\n%s", len(doc.Definitions), out)
 	}
-	keys := []string{"description", "kind", "name", "ok", "path", "problems", "sha256", "source"}
+	keys := []string{"description", "inputs", "kind", "name", "ok", "path", "problems", "sha256", "source"}
 	byName := map[string]checkDefinition{}
 	for _, raw := range doc.Definitions {
 		if len(raw) != len(keys) {
