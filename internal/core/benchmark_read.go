@@ -45,9 +45,14 @@ type BenchmarkTrial struct {
 	DefinitionSHA256 string
 	Result           BenchmarkTrialResult // まだ結果が無ければ空
 	Reason           string
-	CostUSD          *float64
-	DurationMS       *int64
-	ReworkCount      *int
+	// CostUSD・DurationMS・ReworkCount は、試行を回す側が結果と一緒に記録する。成績はこの値をそのまま平均するので、
+	// 通過・未通過の試行には 3 つとも記録する。
+	// CostUSD はステップの記録の費用の合計。
+	CostUSD *float64
+	// DurationMS はフローを始めてから終わりの所に来るまでの時間（判定とサイクル待ちの時間は入れない）。
+	DurationMS *int64
+	// ReworkCount は定義の limits を消費した遷移を通った回数（ステップの繰り返しの数ではない）。
+	ReworkCount *int
 	// BudgetNarrowed は、1 試行の費用の上限をベンチマークの実行の残りの額に絞ったか。
 	BudgetNarrowed bool
 	// Models・Efforts は解決したモデルと effort。ステップごとの使ったモデルは Steps の ModelsUsed。
