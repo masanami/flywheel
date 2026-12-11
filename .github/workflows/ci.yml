@@ -2,17 +2,29 @@ name: CI
 
 # CI は PR の push では走らせない。main への push（マージの後）と、手動の起動（workflow_dispatch）だけで走る。
 # main の保護の必須チェックは置かない。
+# 範囲は 2 つ。
+#   light: Go の全試験（make test）を除く。make check-light・make e2e・make e2e-real。main への push はこれ。
+#   full:  make check・make e2e・make e2e-real。手動の起動の既定（gh workflow run ci.yml --ref <ブランチ>）。
+#          Go の全試験はジョブ go-test が回す。リリースの準備（release.yml）と scripts/find-bad-merge.sh は、
+#          このジョブが success で終わった run だけをフルの成功と数える（ジョブの名前を変えるときは両方を直す）。
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      scope:
+        description: 'full: includes go test -race ./... / light: same checks as a push to main'
+        type: choice
+        options: [full, light]
+        default: full
 
 permissions:
   contents: read
 
-# main への push では前の run を取り消さない（マージごとの main の結果を残す）。手動の起動は後の起動が前を取り消す。
+# main への push では前の run を取り消さない（マージごとの main の結果を残す。push は run ごとに別の group にする）。
+# 手動の起動は、同じブランチ・同じ範囲の後の起動だけが前を取り消す（軽い起動はフルを取り消さない）。
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'push' && github.run_id || inputs.scope || 'full' }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
@@ -46,24 +58,12 @@ jobs:
             | sh -s -- -b "$(go env GOPATH)/bin" "$version"
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
-      # TEST_JSON を渡すと、make test が go test -json の出力をそのファイルへ書き、失敗の出力と、パッケージごとの時間・
-      # 遅い試験の上位 20 件を作る（scripts/test-report.sh）。表はジョブの要約（$GITHUB_STEP_SUMMARY）に出る（flywheel#1534）。
-      - name: make check
-        env:
-          TEST_JSON: ${{ runner.temp }}/go-test.json
-        run: make check
-
-      # go test -json の元の出力を残す（要約は上位だけで、失敗の出力の全文はここにある）。
-      - name: Upload go test JSON
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: go-test-json
-          path: ${{ runner.temp }}/go-test.json
-          if-no-files-found: ignore
+      # Go の全試験を除く make check。Go の全試験は、フルのときだけジョブ go-test が回す。
+      - name: make check-light
+        run: make check-light
 
       # ブラウザの E2E（web/e2e。偽の API の mock モードで画面を操作し、レイアウトを実測する）。
-      # make check には入れず、ここで別の手順として流す（flywheel#464 の完了条件が CI での通過を求めるため）。
+      # make check には入れず、ここで別の手順として流す（flywheel#464 の完了条件が CI での通過を求めるため）。light でも流す。
       - name: Install Playwright Chromium
         working-directory: web
         run: npx playwright install --with-deps chromium
@@ -77,6 +77,51 @@ jobs:
         with:
           name: e2e-test-results
           path: web/test-results
+          if-no-files-found: ignore
+
+  # Go の全試験（make test＝go test -race ./...）。手動の起動で範囲が full のときだけ走り、push と light では skipped になる。
+  go-test:
+    name: go-test
+    if: github.event_name == 'workflow_dispatch' && inputs.scope != 'light'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install golangci-lint (version pinned by Makefile)
+        run: |
+          version="$(make -s print-golangci-lint-version)"
+          curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh \
+            | sh -s -- -b "$(go env GOPATH)/bin" "$version"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      # 先に UI をビルドする（make check と同じ順。埋め込んだ UI を確かめる試験がスキップされないように）。
+      # TEST_JSON を渡すと、make test が go test -json の出力をそのファイルへ書き、失敗の出力と、パッケージごとの時間・
+      # 遅い試験の上位 20 件を作る（scripts/test-report.sh）。表はジョブの要約（$GITHUB_STEP_SUMMARY）に出る（flywheel#1534）。
+      - name: make test
+        env:
+          TEST_JSON: ${{ runner.temp }}/go-test.json
+        run: make ui-build test
+
+      # go test -json の元の出力を残す（要約は上位だけで、失敗の出力の全文はここにある）。
+      - name: Upload go test JSON
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-test-json
+          path: ${{ runner.temp }}/go-test.json
           if-no-files-found: ignore
 
   # 課題のツリー・フォローアップ・「いま進められること」・計画の承認のブラウザの E2E を、本物の flywheel serve と種のストアに向けて流す。
