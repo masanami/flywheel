@@ -53,6 +53,7 @@ const T = (id: string, p: Partial<Task> = {}): Task => ({
   artifacts: [],
   delegate: null,
   facts: {},
+  land_wait: null,
   landing: null,
   verification: null,
   depends_on: [],
