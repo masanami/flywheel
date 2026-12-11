@@ -1295,6 +1295,14 @@ func FillAllTables(t *testing.T, workspace string) {
 			{`INSERT INTO occurrence (challenge_id, activity_id, kind, outcome, source, created_at) VALUES (1, 1, 'completion_rejected', 'bad', 'core', ?)`, []any{at}},
 			{`INSERT INTO spec_draft (challenge_id, path, repo, reason, state, attempts, created_at, updated_at)
 			  VALUES (1, '.flywheel/specs/c-1.md', 'o/r', 'why', 'skipped', 1, ?, ?)`, []any{at, at}},
+			{`INSERT INTO benchmark_run (flows, set_name, set_version, repeats, budget_usd, spent_usd, state, stop_reason, heartbeat_at, created_at)
+			  VALUES ('["ticket"]', 'default', 'v1', 1, 200000000, 1500000, 'stopped', 'manual', ?, ?)`, []any{at, at}},
+			{`INSERT INTO benchmark_trial (benchmark_run_id, seq, case_id, repeat_no, flow, set_name, set_version, definition_source, definition_sha256,
+			  result, reason, cost_usd, duration_ms, rework_count, budget_narrowed, models, efforts, plugin_version, flywheel_version, started_at, ended_at)
+			  VALUES (1, 1, 'case-a', 1, 'ticket', 'default', 'v1', 'builtin', '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+			  'failed', '理由 "quoted"', 1500000, 90000, 1, 1, '{"implement":"m1"}', '{"implement":"high"}', '4.9.0', 'abc123', ?, ?)`, []any{at, at}},
+			{`INSERT INTO benchmark_trial_step (benchmark_trial_id, seq, step, kind, attempt, state, outcome, started_at, ended_at, cost_usd, cost_unknown, model, models_used, effort, findings_count)
+			  VALUES (1, 1, 'implement', 'llm', 1, 'finished', 'pass', ?, ?, 1500000, 0, 'm1', '["m1"]', 'high', 0)`, []any{at, at}},
 		}
 		for _, s := range stmts {
 			if _, err := tx.Exec(s.q, s.args...); err != nil {
