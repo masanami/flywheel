@@ -129,6 +129,12 @@ type StartOptions struct {
 	DelegatedRun string
 	// BudgetUSD は正なら、その実行の limits.budget_usd にする（0 なら定義の値）。受け付けるフローの検査は呼び出し元が行う。
 	BudgetUSD float64
+	// BudgetCapUSD は正なら、その実行の limits.budget_usd を定義の値より小さい額に絞る（0 なら絞らない）。定義の値より大きい額・
+	// 定義に limits.budget_usd が無いフロー・BudgetUSD との併用は、実行を始めない。
+	BudgetCapUSD float64
+	// StopBeforePullRequest が真なら、遷移で最初に pull-request 種類のステップに入ろうとした所で、そのステップを始めずに
+	// 実行を succeeded で終える。
+	StopBeforePullRequest bool
 }
 
 // Start は run を始め、切り離した runner に進めさせて、runner が引き継いだのを確かめてから戻る。
@@ -172,6 +178,10 @@ func Start(env Env, o StartOptions) int {
 	if err != nil {
 		return notStarted(env, err.Error())
 	}
+	budget, err := runBudget(wf, o)
+	if err != nil {
+		return notStarted(env, err.Error())
+	}
 	cwd, err := env.Getwd()
 	if err != nil {
 		logf(env.Stderr, "flywheel flow: %v\n", err)
@@ -183,7 +193,7 @@ func Start(env Env, o StartOptions) int {
 	}
 	params := engine.StartParams{
 		RunsDir: runsDir(env.Workspace), WF: wf, Inputs: inputs, ScriptsDir: plugin.ScriptsDir, WorkflowDir: layout.WorkflowDir,
-		Cwd: cwd, Origin: "flow", BudgetUSD: o.BudgetUSD, CLIVersion: env.Version, Embedded: true, Models: workflow.ResolveModels(wf), Efforts: workflow.ResolveEfforts(wf),
+		Cwd: cwd, Origin: "flow", BudgetUSD: budget, StopBeforePullRequest: o.StopBeforePullRequest, CLIVersion: env.Version, Embedded: true, Models: workflow.ResolveModels(wf), Efforts: workflow.ResolveEfforts(wf),
 		Definition:   def.record(),
 		QualityGates: qualityGates,
 	}
@@ -218,6 +228,30 @@ func Start(env Env, o StartOptions) int {
 		return writeContractExit(env, contractFromView(newView(st), derr.Error()), ExitFailed)
 	}
 	return writeContract(env.Stdout, env.Stderr, contractFromView(newView(st), ""))
+}
+
+// runBudget は実行の limits.budget_usd に代える額を返す（0 なら定義の値）。BudgetCapUSD は定義の値を絞る向きだけを受ける。
+func runBudget(wf *workflow.Workflow, o StartOptions) (float64, error) {
+	capUSD := o.BudgetCapUSD
+	if capUSD == 0 {
+		return o.BudgetUSD, nil
+	}
+	if !(capUSD > 0) {
+		return 0, fmt.Errorf("the budget cap must be a positive amount (got %v)", capUSD)
+	}
+	if o.BudgetUSD != 0 {
+		return 0, errors.New("a budget override and a budget cap cannot be given together")
+	}
+	for _, l := range wf.Limits {
+		if l.Name != workflow.BudgetLimit {
+			continue
+		}
+		if capUSD > l.Value {
+			return 0, fmt.Errorf("the budget cap %v is larger than the definition's limits.budget_usd %v", capUSD, l.Value)
+		}
+		return capUSD, nil
+	}
+	return 0, fmt.Errorf("workflow %s has no limits.budget_usd for the budget cap to narrow", wf.ID)
 }
 
 // notStarted は run を作らずに終わる start の返し方: 理由を標準エラーへ 1 行で出し（人が打ったときに読む）、
