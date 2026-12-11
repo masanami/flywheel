@@ -86,10 +86,12 @@ const usageText = `flywheel - flywheel の core を操作する CLI
   cycle stop [--side plan|exec|retro]   （走っているサイクルに止める指示を残す。--side が無ければ走っているすべての側。本人確認は要らない。委譲先の実行は取り消さない）
   run [<C-ID>]
   slot clear <SL-ID>
+  benchmark start --flows <名前,…> --set default|full --budget-usd <額> [--relayed --session <s> --quote <q>]   （選んだフローを同じ題材で回して比べる実行を始め、識別を返す。端末か --relayed が要る）
+  benchmark status [<識別>]   （フローごとの終わった試行の数・状態・止めた理由・いま回している題材・費用の累計と上限）
   export --out <path>
   import --in <path>
   serve [--port <n>] [--fleet <path>]
-  flow start --permission-mode <default|acceptEdits|auto> --delegated-run <id> [--input <名前>=<値>]... [--budget-usd <額>] <フローの名前>   （内部向け。フローを始める。ワークスペースの .flywheel/flows/<名前>.yaml があればそれ、無ければ組み込み。--budget-usd は仕様の下書きフローだけ。標準出力は接続契約（版 1）の JSON）
+  flow start --permission-mode <default|acceptEdits|auto> --delegated-run <id> [--input <名前>=<値>]... [--budget-usd <額>] [--stop-before-pull-request] <フローの名前>   （内部向け。フローを始める。ワークスペースの .flywheel/flows/<名前>.yaml があればそれ、無ければ組み込み。--budget-usd は仕様の下書きフローだけ。--stop-before-pull-request は最初の pull-request のステップに入る前で終える。標準出力は接続契約（版 1）の JSON）
   flow status <実行の識別>   （内部向け）
   flow resume [--unit <u>] [--input <選んだもの>] [--note <文>] [--approved-ref <コミット>] --permission-mode <default|acceptEdits|auto> --delegated-run <id> <実行の識別>   （内部向け）
   flow approve [--unit <u>] --input <選んだもの> [--note <文>] [--permission-mode <default|acceptEdits|auto>] <実行の識別>   （内部向け。フローの実行の、人がターミナルで答える関門を解く。自分のターミナルから実行し、確認に実行の識別を入力する。端末が無ければ断る。--permission-mode は、実行に記録が無いときに指定する。保留への回答で解くときは flywheel が --owner-hold <H-n> --permission-mode <値> --delegated-run <id> で呼び、値はその保留へのオーナーの回答から読む）

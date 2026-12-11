@@ -84,6 +84,8 @@ type StartParams struct {
 	// StopBeforePullRequest が真なら、遷移で最初に pull-request 種類のステップに入ろうとした所で、そのステップを始めずに
 	// run を succeeded で終える。run_started に記録するので、再開した runner にも効く。
 	StopBeforePullRequest bool
+	// PluginVersion は run_started に残すプラグインの版（空なら残さない）。
+	PluginVersion string
 	// Models は解決したモデルの変数（定義の models の値）。run_started に記録する。
 	Models map[string]string
 	// Efforts は effort の変数（定義の efforts）。run_started に記録する。
@@ -188,7 +190,7 @@ func Start(p StartParams) (*Engine, error) {
 			Units:        []string{MainUnit},
 			EntryStep:    p.WF.Steps[0].ID,
 
-			StopBeforePullRequest: p.StopBeforePullRequest,
+			StopBeforePullRequest: p.StopBeforePullRequest, PluginVersion: p.PluginVersion,
 		}},
 		runstate.Event{Type: runstate.EvRoundStarted, RoundStarted: &runstate.RoundStarted{
 			Unit: MainUnit, Round: 1, Trigger: runstate.Trigger{Kind: "start"},

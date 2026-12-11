@@ -265,6 +265,10 @@ flywheel update --download-to "$candidate"
 
 旧 claude-flywheel からの移行は [共通移行手順（#1444）](https://github.com/masanami/flywheel/issues/1444) を参照。
 
+## ベンチマーク評価（準備中）
+
+選んだフローを同じ題材で回して比べる仕組み（`docs/features/benchmark.md`）。`flywheel benchmark start --flows ticket,ticket-light --set default --budget-usd 200` で始め、`flywheel benchmark status` で進み具合を見る。始められるのは端末か `--relayed --session --quote` を付けた実行だけ。組み込みの題材の組と判定はまだ入っていないので、いまの `start` は実行を作らずに終わる。
+
 ## 画面でできること
 
 `flywheel serve` の画面（127.0.0.1 だけで待ち受ける）は、課題の状況を見るためのもので、次の操作はボタンでも行える（対話の欄からも頼める）。判定は core が行い、画面は写すだけである。範囲と受け入れた危険は [docs/architecture.md](docs/architecture.md) の §9 に書いた。

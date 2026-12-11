@@ -208,7 +208,9 @@ llm のステップがステップの上限（claude の結果の subtype `error
 
 ### PR のステップに入る前で止める指定と、費用の上限を絞る指定（flywheel のベンチマーク評価の S1）
 
-`flow.Start` の指定（`StartOptions`）で、写した元には無い。`flywheel flow start` の引数には出していない。どちらも指定しない実行は、足す前と同じ。
+`flow.Start` の指定（`StartOptions`）で、写した元には無い。`flywheel flow start` の引数に出すのは `StopBeforePullRequest` の `--stop-before-pull-request` だけ（ベンチマークの試行が付ける）。どちらも指定しない実行は、足す前と同じ。
 
 - **`StopBeforePullRequest`**: 実行の順（遷移で実際に入ろうとした順。定義の並びの順ではない）で最初に種類が `pull-request` のステップに入ろうとした所で、そのステップを始めずに実行を終える。状態は `succeeded`（契約の `state` も同じ）、理由は `stopped_before_pull_request`。そこまでのステップの記録は残り、止めた `pull-request` のステップの行は無い。組み込みの `ticket` を `uses_integration=false` で始めると、`integration` は通らず、`commit` の後の `sync` に入ろうとした所で止まる。`pull-request` のステップに一度も入ろうとしない実行は、定義の終わりまで回る。指定は記録 `run_started` の `stop_before_pull_request` に残り、再開した実行にも効く（確かめるのは `engine.Loop` がステップを始める直前）。
 - **`BudgetCapUSD`**: その実行の `limits.budget_usd` を、定義の値以下の額に絞る（0 なら定義の値）。定義の値より大きい額・正でない額・`limits.budget_usd` の無いフロー・`BudgetUSD`（下書きづくりが使う、定義より大きい額も渡せる指定）との併用は、実行を作らずに契約の `failed` を返す。始めた後に予算の上限の関門へ `raise` と答えれば、上限は上げられる。
+- **`run_conditions`**: `StopBeforePullRequest` の実行だけ、契約の JSON に `{"efforts": {…}, "elapsed_ms": <n|null>, "interrupted": <bool>, "models": {…}, "plugin_version": "…", "rework_count": <n>}` を足す。解決した effort とモデルの変数、始めたときのプラグインの版（記録 `run_started` の `plugin_version`）、定義の `limits` を数える遷移を通った回数の合計。`elapsed_ms` は実行を始めてから、最後のステップが終わるか開いている関門が開くまでの時間（記録の時刻から。読めなければ null）。`interrupted` は、開いている関門が実行の中断（`interrupted`）であること。
+- **remote の無いリポジトリ**: `resolve-ticket.sh` は、`--issue` が無く `--base` があり、リポジトリに remote が 1 つも無いとき、`gh` を呼ばずに `base` を既定ブランチとして扱う（ベンチマークの試行の題材のリポジトリには remote が無い）。

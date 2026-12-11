@@ -56,6 +56,8 @@ type State struct {
 	QualityGates *QualityGateProfile `json:"quality_gates,omitempty"`
 	// StopBeforePullRequest は run_started の同名の指定。
 	StopBeforePullRequest bool `json:"stop_before_pull_request,omitempty"`
+	// PluginVersion は run_started の同名の値。
+	PluginVersion string `json:"plugin_version,omitempty"`
 
 	// Overrides は run_started の上書きの記録（resume が同じ上書きで定義を組み立て直す材料。§7.2）。state.json には
 	// 出さない。status --json は cli の statusView が workflow の下に overrides・changes・skipped_steps を足して出す（#314）。
@@ -323,7 +325,7 @@ func Apply(s *State, ev *Event) (*State, error) {
 			RunID: p.RunID, Workflow: p.Workflow.WorkflowRef, Overrides: p.Workflow.OverrideRecord, Inputs: p.Inputs, Limits: p.Limits,
 			FactSources: p.Facts, ReleaseOn: p.ReleaseOn, Models: p.Models, Efforts: p.Efforts, Status: StatusRunning, CreatedAt: ev.TS, Origin: p.Origin, Cwd: p.Cwd, PID: p.PID, PIDStart: p.PIDStart,
 			ScriptsDir: p.ScriptsDir, WorkflowDir: p.WorkflowDir, CLIVersion: p.CLIVersion, Embedded: p.Embedded, Definition: p.Definition, QualityGates: p.QualityGates, Units: []*Unit{},
-			StopBeforePullRequest: p.StopBeforePullRequest,
+			StopBeforePullRequest: p.StopBeforePullRequest, PluginVersion: p.PluginVersion,
 		}
 		for _, k := range p.Units {
 			u := &Unit{Key: k, Status: StatusRunning, CurrentStep: p.EntryStep, Rounds: []*Round{}}
