@@ -329,3 +329,6 @@ PLAYWRIGHT_CHANNEL=chrome make e2e                 # 落とせない環境では
 
 CI（GitHub Actions）は PR の push では走らない。main へのマージの後と、手動の起動（`workflow_dispatch`）だけで走る。main の保護の必須チェックは置かない。
 claude-harness の ticket の流れが CI を待たないよう、`.claude-harness/ci.json` で `after-merge` を宣言している（`{"trigger": "after-merge"}`）。
+main への push の CI は軽い範囲（`make check-light`＝`make check` から Go の全試験を除いたもの・`make e2e`・`make e2e-real`）。Go の全試験を含むフル（`make check`・`make e2e`・`make e2e-real`）は手動の起動で回す（`gh workflow run ci.yml --ref main`。軽い範囲は `-f scope=light`）。
+リリースの準備（`.github/workflows/release.yml`）は、対象のコミット（入力 `commit`。省くと main の先頭）でフルが成功していることが条件。
+フルの起動と、落ちたときに原因のマージを絞る手順（`scripts/find-bad-merge.sh`）は [docs/ci-full-run.md](docs/ci-full-run.md)。

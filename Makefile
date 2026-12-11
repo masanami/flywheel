@@ -9,12 +9,15 @@ BINARY := $(BUILD_DIR)/flywheel
 NPM := npm
 WEB_DIR := web
 
-.PHONY: check gate gate-pr e2e e2e-real schema-real ui-install ui-check ui-lint ui-test ui-build fmt-check vet lint test build print-golangci-lint-version clean
+.PHONY: check check-light gate gate-pr e2e e2e-real schema-real ui-install ui-check ui-lint ui-test ui-build fmt-check vet lint test build print-golangci-lint-version clean
 
 ## check はすべての品質ゲートを順に実行する。1 つでも失敗すれば非 0 で終わる。
 ## UI の lint・テスト・ビルドを先に実行し、その成果物を埋め込んだ状態で go test・go build を行う。
 ## コミット済みのファイルは書き換えない（成果物は追跡外の internal/server/dist/ui へ出る）。
 check: ui-lint ui-test ui-build fmt-check vet lint test build
+
+## check-light: check から Go の全試験（test）だけを除いたもの。main への push の CI が使う（フルは CI の手動の起動）。
+check-light: ui-lint ui-test ui-build fmt-check vet lint build
 
 ## ui-check: UI のゲート（lint・テスト・ビルド）だけを実行する。
 ui-check: ui-lint ui-test ui-build
@@ -44,7 +47,7 @@ e2e: ui-install
 gate-pr:
 	@MAKE="$(MAKE)" sh scripts/gate-pr.sh
 
-## gate: フルのゲート。make check に続けて make e2e を流す（CI は同じ 2 つを別の手順で流す）。
+## gate: フルのゲート。make check に続けて make e2e を流す（CI のフルは同じ中身を別の手順・ジョブで流す）。
 ## 組み込み reflect の昇格前検査で回す（.claude-harness/promotion-gate.json が呼ぶ）。
 gate:
 	$(MAKE) check
