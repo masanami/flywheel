@@ -80,13 +80,14 @@ func (c *codexTicketFixture) call(n int, kind string) string {
 	return string(data)
 }
 
-func (c *codexTicketFixture) start(name string) string {
+func (c *codexTicketFixture) start(name string, extra ...string) string {
 	c.f.t.Helper()
 	env, out, errb := c.f.env()
 	env.PrimaryEngine = "codex"
 	taskFile := filepath.Join(c.f.root, "task.md")
 	writeFile(c.f.t, taskFile, "標準の要件\n"+ticketDesign, 0600)
-	code := Start(env, StartOptions{Name: name, Inputs: []string{"issue=42", "task_file=" + taskFile, "task_id=T-12"}, PermissionMode: "auto", DelegatedRun: "R-start"})
+	inputs := append([]string{"issue=42", "task_file=" + taskFile, "task_id=T-12"}, extra...)
+	code := Start(env, StartOptions{Name: name, Inputs: inputs, PermissionMode: "auto", DelegatedRun: "R-start"})
 	d := decodeDoc(c.f.t, out.String())
 	if code != ExitOK || d.RunID == nil {
 		c.f.t.Fatalf("start %d: %s (%s)", code, errb.String(), d.Summary)

@@ -131,7 +131,7 @@ func TestFlowCommandsAreResolvedOutsideTheIFAPITable(t *testing.T) {
 			t.Errorf("%v must not use RequiresStore (the paths are decided from --workspace; only approve --owner-hold reads the store itself)", c.Path)
 		}
 	}
-	if got, want := strings.Join(names, ","), "flow start,flow status,flow resume,flow approve,flow cancel,flow export,flow check,flow __run-detached"; got != want {
+	if got, want := strings.Join(names, ","), "flow start,flow status,flow resume,flow approve,flow cancel,flow export,flow copy,flow check,flow list,flow show,flow __run-detached"; got != want {
 		t.Errorf("flow commands = %s, want %s", got, want)
 	}
 }

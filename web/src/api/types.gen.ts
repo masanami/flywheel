@@ -678,6 +678,7 @@ export interface Task {
   facts: Record<string, string>;
   flow_reason: string | null;
   id: string;
+  land_wait: TaskLandWait | null;
   landing: string | null;
   lands_spec: boolean;
   non_goals: string[];
@@ -763,6 +764,12 @@ export interface TaskDelegateStep {
   started_at: string;
   state: string;
   step: string;
+}
+
+export interface TaskLandWait {
+  hold_id: string | null;
+  reason: string;
+  ref: string | null;
 }
 
 export interface TaskVerification {
@@ -1648,6 +1655,13 @@ export const TASK_LANDING_CODES = [
   "verified",
   "sent",
   "landed",
+] as const;
+
+export const LAND_WAIT_REASON_CODES = [
+  "challenge_hold",
+  "task_hold",
+  "fix_check",
+  "land_pending",
 ] as const;
 
 export const VERDICT_CODES = [

@@ -358,7 +358,8 @@ func countRecheckableFlowDefinitionHolds(ctx context.Context, tx *sql.Tx, worksp
 	return n, nil
 }
 
-// flowsDirLatestChange は、置き場のディレクトリと、その中・prompts の下の項目の更新の日時のうち最も新しいものを返す。
+// flowsDirLatestChange は、置き場のディレクトリと、その下のすべての階層の項目（共有の prompts/ と、フォルダーの形の定義の
+// <名前>/flow.yaml・<名前>/prompts/ の中を含む）の更新の日時のうち最も新しいものを返す。シンボリックリンクはたどらない。
 // 置き場が無ければ gone が真。
 func flowsDirLatestChange(dir string) (latest time.Time, gone bool) {
 	fi, err := os.Lstat(dir)
@@ -366,8 +367,8 @@ func flowsDirLatestChange(dir string) (latest time.Time, gone bool) {
 		return time.Time{}, true
 	}
 	latest = fi.ModTime()
-	var walk func(d string, depth int)
-	walk = func(d string, depth int) {
+	var walk func(d string)
+	walk = func(d string) {
 		entries, err := os.ReadDir(d)
 		if err != nil {
 			return
@@ -380,11 +381,11 @@ func flowsDirLatestChange(dir string) (latest time.Time, gone bool) {
 			if info.ModTime().After(latest) {
 				latest = info.ModTime()
 			}
-			if e.IsDir() && depth < 3 {
-				walk(filepath.Join(d, e.Name()), depth+1)
+			if e.IsDir() {
+				walk(filepath.Join(d, e.Name()))
 			}
 		}
 	}
-	walk(dir, 0)
+	walk(dir)
 	return latest, false
 }
