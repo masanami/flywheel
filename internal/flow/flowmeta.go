@@ -24,14 +24,14 @@ const maxDisplayNameRunes = 100
 
 // derivedFrom は flow.json の derived_from（どのフローのどの中身から複製したか）。書いていないキーは空。
 type derivedFrom struct {
-	Name            string
-	DisplayName     string
-	Source          string // builtin | workspace
-	Layout          string // builtin | file | folder
-	ContentHash     string
-	Lineage         string
-	FlywheelVersion string
-	CopiedAt        string
+	Name            string `json:"name"`
+	DisplayName     string `json:"display_name"`
+	Source          string `json:"source"` // builtin | workspace
+	Layout          string `json:"layout"` // builtin | file | folder
+	ContentSHA256   string `json:"content_sha256"`
+	Lineage         string `json:"lineage"`
+	FlywheelVersion string `json:"flywheel_version"`
+	CopiedAt        string `json:"copied_at"`
 }
 
 // flowMeta は flow.json の中身。書いていないものは空（DerivedFrom は nil）。
@@ -108,7 +108,7 @@ func parseDerivedFrom(raw json.RawMessage) (*derivedFrom, []string) {
 	from := &derivedFrom{}
 	fields := map[string]*string{
 		"name": &from.Name, "display_name": &from.DisplayName, "source": &from.Source, "layout": &from.Layout,
-		"content_hash": &from.ContentHash, "lineage": &from.Lineage, "flywheel_version": &from.FlywheelVersion, "copied_at": &from.CopiedAt,
+		"content_sha256": &from.ContentSHA256, "lineage": &from.Lineage, "flywheel_version": &from.FlywheelVersion, "copied_at": &from.CopiedAt,
 	}
 	allowed := map[string][]string{
 		"source": {runstate.DefinitionBuiltin, runstate.DefinitionWorkspace},

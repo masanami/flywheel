@@ -18,7 +18,7 @@ func TestFlowHelp_PrintsTheUsageAndExitsZero(t *testing.T) {
 		t.Fatalf("usageText has no line for flow %s", sub)
 		return ""
 	}
-	subs := []string{"start", "status", "resume", "cancel", "export", "check"}
+	subs := []string{"start", "status", "resume", "cancel", "export", "check", "list", "show"}
 	for _, sub := range subs {
 		for _, h := range []string{"--help", "-h"} {
 			for _, args := range [][]string{
