@@ -423,6 +423,7 @@ S5（フローの土台。masanami/flywheel#1828）では、フローの組み�
 | 11 | マージのリスクの区分を判定し、根拠を PR にコメントで残す（区分は入れるかどうかを変えない） | pr-merge の Phase 3.5 | `merge-review`（Claude の版） |
 | 12 | 人の判断が要る・ブロッカーが残るなら入れずに止める | ticket-merge.md・codex-ticket-merge.md | `merge-review` の `blocked` → `review-human` |
 | 13 | 入れた後に、PR が入ったことを確かめる | pr-merge の Phase 4 の手順 3 | `merge`（`land` の確かめ: 入れた後に状態・宛先・先頭を読み直し、違えば `not_confirmed` で失敗） |
+| 14 | PR の実際の先頭を確かめる（確かめた中身を入れる） | codex-ticket-merge.md | `merge-review`（確かめる前の先頭を `reviewed_head` で返す。Claude の版も同じ）と `merge`（PR の先頭が違えば `mismatch`） |
 
 - 置き換えで足す確かめ（いまは無い）: PR の先頭が `merge-review` の確かめた先頭（`reviewed_head`）と同じ（違えば `mismatch`）・下書きの PR を入れない（`land` の確かめ）。
 - 確かめではない振る舞いの違い: 入れ方は、いまと同じく squash。いまの `/pr-merge` は `--delete-branch` で GitHub の作業ブランチを消すが、`land` は消さない（「やらないこと」）。

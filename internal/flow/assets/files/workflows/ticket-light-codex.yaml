@@ -4,7 +4,7 @@
 #   - implement・fix・self-review-fix はエージェントを指定せず、簡略なフローの指示文を使う（implement の with に critical_design は無い）
 #   - レビューのステップ（self-review）は ticket と同じ指示文で、with だけが違う: 指摘を疑う役を置かない（verifier: none）・Codex のレビューを並べない（codex_review: "off"）。
 #     レビューから直すステップへ戻る回数の上限（limits.self_review）は 1
-#   - models は main・quick とも sonnet、efforts は main: medium・quick: low。commit・sync-resolve・land-sync-resolve は quick、そのほかの llm は main
+#   - models は main・quick とも sonnet、efforts は main: medium・quick: low。commit・sync-resolve・land-sync-resolve・merge-sync-resolve は quick、そのほかの llm は main
 #   - overridable（上書きの口）は持たない
 #
 schema: harness.workflow/v1
@@ -30,7 +30,7 @@ limits:
   budget_usd: 40                    # この unit 全ラウンドの累計上限（仮の値。shadow run で較正する。§12）
   rework: 3                         # Phase 4→8 の差し戻し上限（W2・Q8）
   self_review: 1                    # レビュー（self-review）から直すステップ（self-review-fix）へ戻る回数の上限（この unit の累計）
-  sync_resolve: 3                   # 取り込みの衝突を LLM に直させる回数（この unit の累計。sync と land-sync の両方で数える）
+  sync_resolve: 3                   # 取り込みの衝突を LLM に直させる回数（この unit の累計。sync・land-sync・merge-sync を合わせて数える）
 facts:                              # 接続契約の facts に出す値（名前 → $steps.<段>.<欄>）。最後に成功して終わり、その欄を返した段の値になる（#388 の S3-4）
   self_review: [$steps.self-review.self_review]   # レビューのステップが最後まで行えたか（complete になる道でしか PR へ進まない）
 steps:
@@ -272,7 +272,7 @@ steps:
     refresh: pr-head                                # 待っている間に外から push されても、status が PR の先頭を取り直す（契約の commit が新しい先頭になる。§5.6.2）
     on:
       respond: { goto: respond, with: { note: $gate.note, note_source: review }, note: optional }   # #377: 添え書き（差し戻しの理由）を respond へ。無ければ空文字。note_source は添え書きの出どころの印（review＝レビュー待ち）
-      ready: merge-route                            # 変えない（land とは別の道）
+      ready: { goto: merge-route, interrupted: { fail: interrupted_after_land } }   # 統合ブランチ宛なら merge-review → merge（land とは別の道）。入れ終えるかレビュー待ちへ戻るまで、runner が落ちたら失敗で終える
       land: { goto: land, with: { approved_ref: $gate.approved_ref }, interrupted: { fail: interrupted_after_land } }   # 入れ終えるかレビュー待ちへ戻るまで、runner が落ちても別の待ちへ移らない（失敗で終える）
 
   land:                                             # 先頭の一致と宛先の最新を含むことを確かめ、満たすときだけ入れる（squash。確かめと入れる操作は 1 つの段の中）
@@ -372,21 +372,72 @@ steps:
   merge-route:
     kind: select
     value: $steps.resolve.base_kind
-    on: { integration: merge, default: human-merge }
+    on: { integration: merge-review, default: human-merge }
 
-  merge:
+  merge-review:                                     # 統合ブランチへ入れてよいかを確かめ、確かめた PR の先頭を返す（入れない）
     kind: llm
-    allow_pr_merge: true                            # #1282: このステップだけ gh pr merge の拒否を渡さない
     engine: codex
-    prompt: prompts/codex-ticket-merge.md                 # /pr-merge（統合ブランチ宛のみ。本番非反映・可逆）
+    prompt: prompts/codex-ticket-merge-review.md
     model: $models.main
     effort: $efforts.main
     session: new
     with: { pr: $steps.publish.pr_number, base: $steps.resolve.base }
-    output: schemas/merge-result.json
+    output: schemas/merge-review-result.json
     budget_usd: 3
     timeout: 30m
-    on: { merged: cleanup, blocked: { gate: review-human, detail: $steps.merge.summary } }
+    on: { approve: merge, blocked: { gate: review-human, detail: $steps.merge-review.summary } }
+
+  merge:                                            # land と同じ確かめに「宛先が既定ブランチでない」を足して入れる。先頭が reviewed_head と違えば入れない
+    kind: pull-request
+    action: land
+    with: { pr: $steps.publish.pr_number, base: $steps.resolve.base,
+            approved_ref: $steps.merge-review.reviewed_head, forbid_default_base: true }   # 規則 7 の例外（internal/flow/README.md）
+    on:
+      landed:   cleanup
+      behind:   merge-sync
+      mismatch: { gate: review-human, detail: $steps.merge.detail }
+      blocked:  { gate: review-human, detail: $steps.merge.detail }
+      closed:       { fail: pr_closed }
+      merged_other: { fail: merged_unapproved }
+      base_changed: { fail: pr_base_changed }
+      not_confirmed: { fail: merge_not_confirmed }
+
+  merge-sync:                                       # land-sync と同じ action。merge が一致を確かめた PR の先頭（expect_head）から取り込む
+    kind: pull-request
+    action: sync
+    with: { base: $steps.resolve.base, expect_head: $steps.merge.head_sha }
+    on:
+      current: merge-push
+      synced:  merge-push
+      conflict: { goto: merge-sync-resolve, limit: sync_resolve, exhausted: { fail: sync_conflict } }
+      unresolved:     { fail: sync_conflict }
+      not_merge_only: { fail: sync_not_merge_only }
+      diverged:       { fail: branch_diverged }
+      head_moved:     { fail: local_head_mismatch }
+      unavailable:    { gate: review, detail: $steps.merge-sync.detail }   # 何も変えていないのでレビュー待ちへ戻す
+
+  merge-sync-resolve:                               # land-sync-resolve と同じ指示文・上限
+    kind: llm
+    engine: codex
+    prompt: prompts/sync-resolve.md
+    model: $models.quick
+    effort: $efforts.quick
+    session: new
+    with: { base: $steps.resolve.base }
+    output: schemas/sync-resolve-result.json
+    budget_usd: 4
+    timeout: 30m
+    on: { resolved: merge-sync, failure: { fail: sync_conflict } }
+
+  merge-push:                                       # 取り込んだコミットを push する（強制しない）。宛先へは入れず、レビュー待ちへ戻る
+    kind: pull-request
+    action: push
+    with: { pr: $steps.publish.pr_number, base: $steps.resolve.base }
+    on:
+      pushed:    { gate: review, detail: $steps.merge-push.detail }
+      unchanged: { gate: review, detail: $steps.merge-push.detail }
+      rejected:    { fail: push_rejected }
+      unavailable: { fail: push_failed }
 
   human-merge:                                      # R5: 既定ブランチへのマージは runtime が行わない
     kind: gate
