@@ -232,7 +232,7 @@ S5（フローの土台。masanami/flywheel#1828）では、フローの組み�
     "display_name": "Tom 用の標準",
     "source": "workspace",
     "layout": "folder",
-    "content_hash": "<#1254 のハッシュ>",
+    "content_sha256": "<#1254 のハッシュ>",
     "lineage": "ticket",
     "flywheel_version": "<複製した flywheel の版>",
     "copied_at": "2026-12-10T01:02:03Z"
@@ -241,7 +241,7 @@ S5（フローの土台。masanami/flywheel#1828）では、フローの組み�
 ```
 
 - `display_name`: 前後の空白を除いて空でない・改行と制御文字を含まない・100 文字以下。省けば内部の名前を表示名にする。
-- `derived_from`: 複製の口が書く。省けば派生元なし。`source` は `builtin` か `workspace`、`layout` は `builtin`・`file`・`folder` のどれか。`content_hash` は #1254 のハッシュの、複製した時点の元の値。`lineage` は下の「系統の名前」。
+- `derived_from`: 複製の口が書く。省けば派生元なし。`source` は `builtin` か `workspace`、`layout` は `builtin`・`file`・`folder` のどれか。`content_sha256` は #1254 のハッシュの、複製した時点の元の値。`lineage` は下の「系統の名前」。
 
 ### S5: 系統の名前（名前で切り替わる振る舞いを複製に引き継ぐ）
 
@@ -254,7 +254,7 @@ S5（フローの土台。masanami/flywheel#1828）では、フローの組み�
 ### S5: #1254 のハッシュ（作らずに確かめる）
 
 - 中身をすべて含むハッシュは、実績の評価（#1254）の最初の区切りが作り、実行の記録に残す。中身の範囲（定義・解決した指示文〔組み込みを使った分も〕・出力の型・スクリプト）・作り方・記録の場所・欄の名前は #1254 が決める。S5 は、ハッシュを作る処理・記録の欄・委譲の記録の列・タスクの詳細の表示を足さない。
-- この仕様の JSON の例と受入基準では、#1254 のハッシュの値の欄を `content_hash` と書く（欄の名前が #1254 で違えば、#1254 に合わせる）。
+- #1254 のハッシュの値の欄の名前は、#1254 の実装に合わせて `content_sha256`。
 - サブエージェントの定義は、S5 でも #1254 でもハッシュの材料に入れない（2026-12-10 オーナーの決定。#1828 の「追記 2」）。入れるのは、レビュー役を flywheel へ移す区切り（#1826 の②）。それまでは、プラグインを上げてサブエージェントの中身が変わっても、#1254 のハッシュは変わらない。このことを手引きに明記する。S5 では、#1254 のハッシュにサブエージェントの定義が入っているかを確かめない・足さない。
 - S5 が受け持つのは次の 2 つ。
   - フォルダーの形の定義のハッシュが、`<フォルダー>/prompts/` から読んだ指示文の中身から作られること（共有の置き場や組み込みの同じ名前の指示文から作らない）。これで、複製したフローの指示文を直すとハッシュが変わる。検査と実行のための写しをいまのファイルの形と同じ手順で作るので、#1254 が写しからハッシュを作る形なら、そのままでそうなる。そうでなければ S5 で合わせる。
@@ -286,7 +286,7 @@ S5（フローの土台。masanami/flywheel#1828）では、フローの組み�
       "lineage": "ticket",
       "ok": true,
       "problems": [],
-      "content_hash": "…",
+      "content_sha256": "…",
       "sha256": "…"
     }
   ]
@@ -295,8 +295,8 @@ S5（フローの土台。masanami/flywheel#1828）では、フローの組み�
 
 - 1 つの名前に 1 件。ワークスペースの定義が組み込みと同じ名前なら、ワークスペースの定義の 1 件だけ（`kind` は `replace`）を出す（委譲で使われるほう）。
 - 並びは内部の名前の昇順。`source` は `builtin`・`workspace`、`kind` は `builtin`・`replace`・`new`、`layout` は `builtin`・`file`・`folder`。`path` はワークスペースの定義のファイル（フォルダーの形は `flow.yaml`）の絶対パスで、組み込みは空。
-- `content_hash` は #1254 のハッシュの値。`problems` は `flow show` の `check.problems` と同じ形（ファイル・行・理由の並び。通れば空の並び）。
-- 検査を通らない定義も出し、`ok` を false、`content_hash`・`sha256`・`description` を空にする。`derived_from` は `flow.json` のもの（無ければ null）。
+- `content_sha256` は #1254 のハッシュの値。`problems` は `flow show` の `check.problems` と同じ形（ファイル・行・理由の並び。通れば空の並び）。
+- 検査を通らない定義も出し、`ok` を false、`content_sha256`・`sha256`・`description` を空にする。`derived_from` は `flow.json` のもの（無ければ null）。
 
 `flywheel flow show <名前> --json`:
 
@@ -311,7 +311,7 @@ S5（フローの土台。masanami/flywheel#1828）では、フローの組み�
   "description": "…",
   "derived_from": { "…": "…" },
   "lineage": "ticket",
-  "content_hash": "…",
+  "content_sha256": "…",
   "sha256": "…",
   "check": { "ok": true, "problems": [ { "file": "…", "line": 12, "message": "…" } ] },
   "limits": [ { "name": "self_review", "value": 3 } ],
@@ -474,10 +474,10 @@ S5（フローの土台。masanami/flywheel#1828）では、フローの組み�
 
 - [ ] `flywheel flow list --json` は、組み込みとワークスペースのフローを内部の名前の昇順に返す
 - [ ] `flow list` は 1 つの名前に 1 件だけを返す
-- [ ] `flow list` の各件は `name`・`display_name`・`source`・`kind`・`layout`・`path`・`description`・`derived_from`・`lineage`・`ok`・`problems`・`content_hash`・`sha256` を持つ
-- [ ] `flow list` と `flow show` の `content_hash` は、同じ定義の #1254 のハッシュの値と同じになる
+- [ ] `flow list` の各件は `name`・`display_name`・`source`・`kind`・`layout`・`path`・`description`・`derived_from`・`lineage`・`ok`・`problems`・`content_sha256`・`sha256` を持つ
+- [ ] `flow list` と `flow show` の `content_sha256` は、同じ定義の #1254 のハッシュの値と同じになる
 - [ ] ワークスペースの定義が組み込みと同じ名前なら、`flow list` にはワークスペースの定義の 1 件だけが `kind` `replace` で出る
-- [ ] 検査を通らない定義も `flow list` に出て、`ok` が false、`content_hash` が空になる
+- [ ] 検査を通らない定義も `flow list` に出て、`ok` が false、`content_sha256` が空になる
 - [ ] 検査を通らない定義があっても、`flow list` の終了コードは 0 になる
 - [ ] `flywheel flow show <名前> --json` は、ステップを定義の宣言順に、`id`・`kind`・`description`・`engine`・`prompt`・`agent`・`select_value`・`transitions` を持つ要素で返す
 - [ ] `flow show` の `transitions` は、ステップの `on` の宣言順に、`outcome`・`to_kind`・`to`・`reason`・`limit`（上限の名前と値）・`retry`・`exhausted` を持つ
@@ -521,7 +521,7 @@ S5（フローの土台。masanami/flywheel#1828）では、フローの組み�
 - [ ] 組み込みの `ticket` 系を複製したフローで、統合ブランチ宛ての実行がレビュー待ちから `ready` で進むと、元のフローと同じく `merge-review` と `merge`（`pull-request` の `land`）を通って統合ブランチへ入る
 - [ ] 組み込みの `ticket` 系を複製したフローの実行では、どの `llm` のステップにも `gh pr merge` の拒否が渡る
 - [ ] 複製したフローの `prompts/` の指示文を書き換えても、元のフロー（組み込み・ワークスペース）とほかのフローの `flow show` の指示文の中身と #1254 のハッシュは変わらない
-- [ ] 複製したフローの `flow.json` の `derived_from` に、元の `name`・`display_name`・`source`・`layout`・`content_hash`（#1254 のハッシュ）・`lineage` と、複製した flywheel の版・時刻が残る
+- [ ] 複製したフローの `flow.json` の `derived_from` に、元の `name`・`display_name`・`source`・`layout`・`content_sha256`（#1254 のハッシュ）・`lineage` と、複製した flywheel の版・時刻が残る
 - [ ] 複製したフローの `origin/` に、複製した時点の元の定義の YAML と写した指示文（とサブエージェントの定義）が残る
 - [ ] 複製したフローの `origin/` の中身を変えても、そのフローの検査の結果と #1254 のハッシュは変わらない
 - [ ] 複製が途中で失敗したとき、`.flywheel/flows/` の下に新しいフォルダーも作りかけのフォルダーも残らない
