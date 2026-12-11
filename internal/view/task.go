@@ -25,9 +25,9 @@ func FromTaskActivity(a *core.TaskActivity) *TaskActivity {
 // source_key は対応する取り込み元の子の external_key（対応しなければ null）。
 // budget_impl_usd・budget_review_usd はタスクの枠（増額を含む）、spent_usd はそのタスクの実行の費用の合計。
 //
-// artifacts・delegate・facts・landing・verification は委譲先の実行・成果物・作業ログから core が組み立てる値の口で、
+// artifacts・delegate・facts・land_wait・landing・verification は委譲先の実行・成果物・保留・作業ログから core が組み立てる値の口で、
 // planned_flow・flow_reason はタスクの記録の、計画が選んだフローとその理由（flow の形でない委譲先・記録の無いタスクは null）。
-// 値が無いときは artifacts が `[]`、delegate・landing・verification が null、facts が `{}`。
+// 値が無いときは artifacts が `[]`、delegate・land_wait・landing・verification が null、facts が `{}`。
 // activity は着手済みのタスクの稼働の導出（それ以外は null）。
 type Task struct {
 	Activity *TaskActivity `json:"activity"`
@@ -45,6 +45,7 @@ type Task struct {
 	Facts        map[string]string `json:"facts"`
 	FlowReason   *string           `json:"flow_reason"`
 	ID           string            `json:"id"`
+	LandWait     *TaskLandWait     `json:"land_wait"`
 	Landing      *string           `json:"landing"`
 	// LandsSpec は仕様の下書きをリポジトリへ入れるタスクか。
 	LandsSpec   bool     `json:"lands_spec"`
@@ -226,6 +227,14 @@ type TaskArtifact struct {
 	State string  `json:"state"`
 }
 
+// TaskLandWait は、検証を通ったタスクが統合先へ入る手前で待っている理由。reason は LandWaitReason の値、hold_id は理由が保留のときだけ
+// その保留の ID（ほかは null）、ref は理由が fix_check なら確かめ待ちの中身、land_pending なら検証した中身（保留が理由なら null）。
+type TaskLandWait struct {
+	HoldID *string `json:"hold_id"`
+	Reason string  `json:"reason"`
+	Ref    *string `json:"ref"`
+}
+
 // TaskVerification はタスクの検証の最後の記録。verdict は VerifyResult の値（記録のまま）、at は記録の時刻。
 type TaskVerification struct {
 	At      string `json:"at"`
@@ -239,7 +248,7 @@ func FromTasks(ts []core.Task) []Task {
 	for _, t := range ts {
 		out = append(out, Task{
 			Activity: FromTaskActivity(t.Activity), Added: fromTaskAdded(t.Added), Artifacts: fromTaskArtifacts(t.Detail.Artifacts), Delegate: fromTaskDelegate(t.Detail.Delegate),
-			Facts: fromTaskFacts(t.Detail.Facts), Landing: fromTaskLanding(t.Detail.Landing), Verification: fromTaskVerification(t.Detail.Verification),
+			Facts: fromTaskFacts(t.Detail.Facts), LandWait: fromTaskLandWait(t.Detail.LandWait), Landing: fromTaskLanding(t.Detail.Landing), Verification: fromTaskVerification(t.Detail.Verification),
 			SourceKey: strOrNil(t.SourceKey), PlannedFlow: strOrNil(t.PlannedFlow), FlowReason: strOrNil(t.FlowReason),
 			Body: t.Body, DependsOn: append([]string{}, t.DependsOn...), DoneCriteria: t.DoneCriteria, ID: t.ID,
 			Covers: append([]string{}, t.Covers...), LandsSpec: t.LandsSpec, NonGoals: append([]string{}, t.NonGoals...), Operation: t.Operation, PlanVersion: t.PlanVersion,
@@ -286,6 +295,13 @@ func fromTaskLanding(l *core.TaskLanding) *string {
 	}
 	s := string(*l)
 	return &s
+}
+
+func fromTaskLandWait(w *core.TaskLandWait) *TaskLandWait {
+	if w == nil {
+		return nil
+	}
+	return &TaskLandWait{HoldID: w.HoldID, Reason: string(w.Reason), Ref: w.Ref}
 }
 
 func fromTaskVerification(v *core.TaskVerificationView) *TaskVerification {
