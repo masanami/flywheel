@@ -60,8 +60,11 @@ type BenchmarkTrial struct {
 	Efforts         map[string]string
 	PluginVersion   string
 	FlywheelVersion string
-	StartedAt       *time.Time
-	EndedAt         *time.Time
+	// HostArchitecture・HostMemTotalBytes は、回した時の docker info の Architecture と MemTotal（読めなければ空と nil）。
+	HostArchitecture  string
+	HostMemTotalBytes *int64
+	StartedAt         *time.Time
+	EndedAt           *time.Time
 	// Steps はステップの記録（委譲の実行のステップの記録と同じ形）。
 	Steps []ContractStep
 }
@@ -164,7 +167,8 @@ func loadBenchmarkTrials(ctx context.Context, tx *sql.Tx, runID int64) ([]Benchm
 		return nil, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT id, seq, case_id, repeat_no, flow, set_name, set_version, definition_source, definition_sha256,
-		result, reason, cost_usd, duration_ms, rework_count, budget_narrowed, models, efforts, plugin_version, flywheel_version, started_at, ended_at
+		result, reason, cost_usd, duration_ms, rework_count, budget_narrowed, models, efforts, plugin_version, flywheel_version, started_at, ended_at,
+		docker_architecture, docker_mem_total
 		FROM benchmark_trial WHERE benchmark_run_id = ? ORDER BY seq`, runID)
 	if err != nil {
 		return nil, err
@@ -175,11 +179,12 @@ func loadBenchmarkTrials(ctx context.Context, tx *sql.Tx, runID int64) ([]Benchm
 		var tr BenchmarkTrial
 		var id int64
 		var result, reason, started, ended sql.NullString
-		var cost, duration, rework sql.NullInt64
+		var cost, duration, rework, memTotal sql.NullInt64
 		var narrowed int64
 		var models, efforts string
 		if err := rows.Scan(&id, &tr.Seq, &tr.CaseID, &tr.Repeat, &tr.Flow, &tr.SetName, &tr.SetVersion, &tr.DefinitionSource, &tr.DefinitionSHA256,
-			&result, &reason, &cost, &duration, &rework, &narrowed, &models, &efforts, &tr.PluginVersion, &tr.FlywheelVersion, &started, &ended); err != nil {
+			&result, &reason, &cost, &duration, &rework, &narrowed, &models, &efforts, &tr.PluginVersion, &tr.FlywheelVersion, &started, &ended,
+			&tr.HostArchitecture, &memTotal); err != nil {
 			return nil, err
 		}
 		tr.Result, tr.Reason = BenchmarkTrialResult(result.String), reason.String
@@ -193,6 +198,9 @@ func loadBenchmarkTrials(ctx context.Context, tx *sql.Tx, runID int64) ([]Benchm
 		if rework.Valid {
 			v := int(rework.Int64)
 			tr.ReworkCount = &v
+		}
+		if memTotal.Valid {
+			tr.HostMemTotalBytes = &memTotal.Int64
 		}
 		tr.BudgetNarrowed = narrowed != 0
 		if err := errors.Join(json.Unmarshal([]byte(models), &tr.Models), json.Unmarshal([]byte(efforts), &tr.Efforts)); err != nil {

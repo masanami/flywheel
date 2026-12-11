@@ -64,6 +64,8 @@ type BenchmarkRunDeps struct {
 	Flows ContractClient
 	Repos BenchmarkRepoGit
 	Judge BenchmarkJudge
+	// Host は試行の記録に残すコンテナの実行環境の手元を読む口（nil か読めなければ残さない）。
+	Host BenchmarkContainerHostSource
 	// PollInterval はフローの状態を読む間隔（0 なら defaultBenchmarkPollInterval）。
 	PollInterval time.Duration
 }
@@ -86,6 +88,12 @@ const (
 	BenchmarkReasonNotStarted  = "フローを始められなかった"
 	BenchmarkReasonNoRepo      = "題材のリポジトリを作れなかった"
 	BenchmarkReasonNotJudged   = "判定できなかった"
+
+	// 判定の未通過の理由。
+	BenchmarkReasonTestsFailed   = "試験が通らなかった"
+	BenchmarkReasonNotApplicable = "試験を当てられない"
+	BenchmarkReasonNotRunnable   = "試験を走らせられない"
+	BenchmarkReasonTimeout       = "時間切れ"
 
 	BenchmarkReasonRunBudget = "ベンチマークの実行の費用の上限"
 	BenchmarkReasonStopped   = "手で止めた"
@@ -118,6 +126,7 @@ type benchmarkTrialOutcome struct {
 	reason   string
 	status   *ContractStatus // 最後に読めたフローの状態（始められなかったら nil）
 	duration *time.Duration  // フローを始めてから終わりの所まで（始められなかったら nil）
+	host     BenchmarkContainerHost
 }
 
 // RunBenchmark は実行 id の終わっていない試行（通過でも未通過でもないもの）を回す順に 1 つずつ回し、すべて終われば実行を
@@ -219,6 +228,12 @@ func (s *Store) RunBenchmark(ctx context.Context, deps BenchmarkRunDeps, id stri
 		if err != nil || !proceed {
 			return err
 		}
+		var host BenchmarkContainerHost
+		if deps.Host != nil {
+			if h, err := deps.Host.ContainerHost(runCtx); err == nil {
+				host = h
+			}
+		}
 		outcome, err := s.runBenchmarkTrial(runCtx, deps, runID, trial, c, definition.Inputs, turn)
 		switch {
 		case err == nil:
@@ -227,6 +242,7 @@ func (s *Store) RunBenchmark(ctx context.Context, deps BenchmarkRunDeps, id stri
 		default:
 			return err
 		}
+		outcome.host = host
 		if err := s.finishBenchmarkTrial(context.WithoutCancel(ctx), runID, trial.Seq, outcome); err != nil {
 			return err
 		}
@@ -716,8 +732,10 @@ func (s *Store) finishBenchmarkTrial(ctx context.Context, runID int64, seq int, 
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE benchmark_trial SET result = ?, reason = NULLIF(?, ''), duration_ms = ?,
-			rework_count = ?, models = ?, efforts = ?, plugin_version = ?, ended_at = ? WHERE id = ?`,
-			string(o.result), o.reason, duration, rework, models, efforts, conditions.PluginVersion, formatTimestamp(s.currentTime()), trialID); err != nil {
+			rework_count = ?, models = ?, efforts = ?, plugin_version = ?, ended_at = ?,
+			docker_architecture = ?, docker_mem_total = NULLIF(?, 0) WHERE id = ?`,
+			string(o.result), o.reason, duration, rework, models, efforts, conditions.PluginVersion, formatTimestamp(s.currentTime()),
+			o.host.Architecture, o.host.MemTotalBytes, trialID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM benchmark_trial_step WHERE benchmark_trial_id = ?`, trialID); err != nil {

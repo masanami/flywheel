@@ -29,6 +29,8 @@ const (
 	benchCommitEnv   = "FLYWHEEL_CLI_TEST_BENCH_COMMIT"
 	benchJudgeLogEnv = "FLYWHEEL_CLI_TEST_BENCH_JUDGE_LOG"
 	benchHiddenTest  = "HIDDEN-JUDGE-TEST-c41d"
+	// 入っていると、判定を差し替えず、偽の docker を通るコンテナの判定を使う。
+	benchContainerJudgeEnv = "FLYWHEEL_CLI_TEST_BENCH_CONTAINER_JUDGE"
 	// 入っていると、回すプロセスにだけ違う版の題材の組を見せる（回し始められない状況を作る）。
 	benchChildVersionEnv = "FLYWHEEL_CLI_TEST_BENCH_CHILD_VERSION"
 )
@@ -47,6 +49,8 @@ func (benchTestSets) BenchmarkSet(name string) (core.BenchmarkSet, bool) {
 		set.Cases = append(set.Cases, core.BenchmarkCase{
 			ID: id, Repo: os.Getenv(benchSourceEnv), BaseCommit: os.Getenv(benchCommitEnv), Prompt: "# " + id + "\nfix the widget\n",
 			Tests: []core.BenchmarkFile{{Path: "judge_test.txt", Content: []byte(benchHiddenTest)}},
+			Image: "registry.invalid/" + id, ImageDigest: "sha256:" + id, Platform: "linux/amd64", JudgeCommand: "bash /tests/test.sh",
+			PassRule: "deepswe_reward", TimeoutSec: 60, Network: "none", CPUs: 2, MemoryMB: 8192,
 		})
 	}
 	return set, true
@@ -67,6 +71,9 @@ func (benchTestJudge) Judge(_ context.Context, in core.BenchmarkJudgeInput) (cor
 
 func installBenchmarkTestDoubles() {
 	benchmarkSets, benchmarkJudge, benchmarkPollInterval = benchTestSets{}, benchTestJudge{}, 50*time.Millisecond
+	if os.Getenv(benchContainerJudgeEnv) != "" {
+		benchmarkJudge = nil
+	}
 }
 
 // useBenchmarkTestDoubles はこのプロセスで start を呼ぶための差し替え。
@@ -146,9 +153,17 @@ func newBenchEnv(t *testing.T) benchEnv {
 	benchWrite(t, filepath.Join(plugin, "agents", "feature-implementer.md"), "---\nname: feature-implementer\ndescription: test double\n---\n", 0o644)
 	bin := filepath.Join(root, "bin")
 	benchWrite(t, filepath.Join(bin, "claude-harness-run"), fmt.Sprintf("#!/bin/sh\n[ \"$1\" = --plugin-root ] && echo %q\n", plugin), 0o755)
-	// 題材のリポジトリには remote が無いので、gh は呼ばれても失敗する。docker は呼ばれたら記録する。
+	// 題材のリポジトリには remote が無いので、gh は呼ばれても失敗する。docker は呼ばれた引数を記録し、docker-down の
+	// ファイルがあればデーモンに届かない。判定のコンテナの reward.json は通過。
 	benchWrite(t, filepath.Join(bin, "gh"), "#!/bin/sh\necho 'no git remotes found' >&2\nexit 1\n", 0o755)
-	benchWrite(t, filepath.Join(bin, "docker"), fmt.Sprintf("#!/bin/sh\necho \"$@\" >> %q\n", e.dockerLog), 0o755)
+	benchWrite(t, filepath.Join(bin, "docker"), fmt.Sprintf(`#!/bin/sh
+echo "$@" >> %q
+if [ -e %q ]; then echo 'Cannot connect to the Docker daemon' >&2; exit 1; fi
+case "$1" in
+info) echo '{"Architecture":"aarch64","MemTotal":8589934592}';;
+cp) case "$2" in *:/logs/verifier/reward.json) echo '{"reward":1}' > "$3";; esac;;
+esac
+`, e.dockerLog, filepath.Join(root, "docker-down")), 0o755)
 	fake, err := filepath.Abs("../flow/testdata/scripts/fake-claude.sh")
 	if err != nil {
 		t.Fatal(err)
@@ -396,8 +411,14 @@ func TestBenchmark_StartRunsEveryTrialToItsRecord(t *testing.T) {
 	if entries, _ := os.ReadDir(filepath.Join(e.ws, ".flywheel", "flow", "runs")); len(entries) != 0 {
 		t.Errorf("the operational flow runs have %d entries", len(entries))
 	}
-	if data, err := os.ReadFile(e.dockerLog); err == nil {
-		t.Errorf("docker was called: %s", data)
+	// 作ったコンテナは、始める前の確かめの 1 つだけ（判定は差し替えている）。
+	if created := e.dockerCalls(t, "create"); len(created) != 1 || !strings.HasSuffix(created[0], "--entrypoint true registry.invalid/case-a@sha256:case-a") {
+		t.Errorf("containers = %q", created)
+	}
+	for _, tr := range run.Trials {
+		if tr.HostArchitecture != "aarch64" || tr.HostMemTotalBytes == nil || *tr.HostMemTotalBytes != 8589934592 {
+			t.Errorf("trial %d: host %q %v", tr.Seq, tr.HostArchitecture, tr.HostMemTotalBytes)
+		}
 	}
 	if data, err := os.ReadFile(filepath.Join(place, "started-by.json")); err != nil || !strings.Contains(string(data), "ベンチマークを回して") {
 		t.Errorf("started-by.json = %q, %v", data, err)
@@ -522,11 +543,143 @@ func TestBenchmarkStart_ChecksTheChatMark(t *testing.T) {
 	e.assertNoRun(t)
 }
 
-// 組み込みの題材の組と判定がまだ無い製品の状態では、start は作らずに断る。
-func TestBenchmarkStart_WithoutBuiltInSetsCreatesNothing(t *testing.T) {
+// dockerCalls は偽の docker が受けた呼び出しのうち、サブコマンドが sub のもの。
+func (e benchEnv) dockerCalls(t *testing.T, sub string) []string {
+	t.Helper()
+	data, err := os.ReadFile(e.dockerLog)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(line, sub+" ") {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+func (e benchEnv) dockerDown(t *testing.T) {
+	t.Helper()
+	benchWrite(t, filepath.Join(e.root, "docker-down"), "", 0o644)
+}
+
+// AC-dc2d80ba: docker が応答しない・コマンドが無いとき、start は実行を作らずに理由と準備の手順を出して失敗する。
+func TestBenchmarkStart_CreatesNothingWhenDockerCannotBeUsed(t *testing.T) {
+	useBenchmarkTestDoubles(t)
 	e := newBenchEnv(t)
-	if code, _, errOut := e.run(benchStartArgs("ticket", benchRelayed...)...); code == 0 || !strings.Contains(errOut, "default") {
+	check := func(t *testing.T, code int, errOut string) {
+		t.Helper()
+		if code == 0 || !strings.Contains(errOut, "コンテナの実行環境が使えません") || !strings.Contains(errOut, "準備の手順") {
+			t.Errorf("exit %d %s", code, errOut)
+		}
+		e.assertNoRun(t)
+	}
+	t.Run("応答しない", func(t *testing.T) {
+		e.dockerDown(t)
+		code, _, errOut := e.run(benchStartArgs("ticket", benchRelayed...)...)
+		check(t, code, errOut)
+		if !strings.Contains(errOut, "Cannot connect to the Docker daemon") {
+			t.Errorf("the reason is not shown: %s", errOut)
+		}
+	})
+	t.Run("コマンドが無い", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		args := append(append([]string{"benchmark"}, benchStartArgs("ticket", benchRelayed...)...), "--workspace", e.ws)
+		code := runWithLookPath(args, strings.NewReader(""), &stdout, &stderr, defaultCommands(), func(file string) (string, error) {
+			if file == "docker" {
+				return "", exec.ErrNotFound
+			}
+			return exec.LookPath(file)
+		})
+		check(t, code, stderr.String())
+	})
+}
+
+// AC-a9ded91a: docker が使えないとき、resume は試行を始めずに失敗する。
+func TestBenchmarkResume_StartsNoTrialWhenDockerCannotBeUsed(t *testing.T) {
+	useBenchmarkTestDoubles(t)
+	e := newBenchEnv(t)
+	benchWrite(t, filepath.Join(e.ws, ".flywheel", "flows", "no-pr.yaml"), benchNoPRFlow, 0o644)
+	store, err := core.OpenWorkspace(e.ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = store.Close() }()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.SetFlowExecutable(exe)
+	run, err := store.CreateBenchmarkRun(context.Background(), benchTestSets{}, flowCheckerForTest(t),
+		core.CreateBenchmarkRunInput{Flows: []string{"no-pr"}, SetName: "default", BudgetUSD: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AbandonBenchmarkRun(context.Background(), run.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.dockerDown(t)
+	code, _, errOut := e.run(append([]string{"resume", run.ID}, benchRelayed...)...)
+	if code == 0 || !strings.Contains(errOut, "コンテナの実行環境が使えません") {
 		t.Errorf("exit %d %s", code, errOut)
+	}
+	got, err := store.GetBenchmarkRun(context.Background(), run.ID)
+	if err != nil || got.State != core.BenchmarkStateInterrupted {
+		t.Fatalf("state = %v, %v", got.State, err)
+	}
+	for _, tr := range got.Trials {
+		if tr.StartedAt != nil {
+			t.Errorf("trial %d was started", tr.Seq)
+		}
+	}
+}
+
+// 判定を差し替えなければ、回すプロセスは題材の像のコンテナで判定する。
+func TestBenchmark_JudgesEachTrialInTheContainerOfItsCase(t *testing.T) {
+	t.Setenv(benchContainerJudgeEnv, "1")
+	useBenchmarkTestDoubles(t)
+	e := newBenchEnv(t)
+	benchWrite(t, filepath.Join(e.ws, ".flywheel", "flows", "no-pr.yaml"), benchNoPRFlow, 0o644)
+	if code, out, errOut := e.run(benchStartArgs("no-pr", benchRelayed...)...); code != 0 {
+		t.Fatalf("start: exit %d %s %s", code, out, errOut)
+	}
+	deadline := time.Now().Add(time.Minute)
+	for {
+		if _, s, _ := e.run("status", "BM-1"); strings.Contains(s, "(finished)") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("BM-1 did not finish")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	var judged []string
+	for _, c := range e.dockerCalls(t, "create") {
+		if strings.Contains(c, "--name flywheel-bench-judge-") {
+			judged = append(judged, c[strings.Index(c, "--platform"):])
+		}
+	}
+	const args = "--platform linux/amd64 --network none --cpus 2 --memory 8192m --entrypoint bash registry.invalid/"
+	want := []string{args + "case-a@sha256:case-a /tests/test.sh", args + "case-b@sha256:case-b /tests/test.sh"}
+	if !slices.Equal(judged, want) {
+		t.Errorf("judge containers = %q, want %q", judged, want)
+	}
+	_, results, _ := e.run("results", "BM-1", "--json")
+	if strings.Count(results, `"result":"passed"`) != 2 {
+		t.Errorf("results = %s", results)
+	}
+}
+
+// 製品の start は組み込みの組を回す（docker に届かないので、回す数を示した後、実行は作らない）。
+func TestBenchmarkStart_UsesTheBuiltInSets(t *testing.T) {
+	e := newBenchEnv(t)
+	e.dockerDown(t)
+	for set, want := range map[string]string{"default": "回す試行の数: 10（1 フロー × 10 題材 × 1 回）", "full": "回す試行の数: 90（1 フロー × 30 題材 × 3 回）"} {
+		code, _, errOut := e.run(append([]string{"start", "--flows", "ticket", "--set", set, "--budget-usd", "200"}, benchRelayed...)...)
+		if code == 0 || !strings.Contains(errOut, want) {
+			t.Errorf("%s: exit %d %s", set, code, errOut)
+		}
 	}
 	e.assertNoRun(t)
 }

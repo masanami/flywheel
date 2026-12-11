@@ -12,7 +12,10 @@ import (
 	"github.com/masanami/flywheel/internal/core"
 )
 
-var _ core.BenchmarkRepoGit = (*Git)(nil)
+var (
+	_ core.BenchmarkRepoGit  = (*Git)(nil)
+	_ core.BenchmarkPatchGit = (*Git)(nil)
+)
 
 // CreateBenchmarkRepo は core.BenchmarkRepoGit の実装。spec.Dir（まだ無い場所）に新しいリポジトリを作り、spec.Source から
 // 起点のコミット 1 つだけを取って（浅い fetch。後のコミットは持ち込まない）、基点のブランチと作業ブランチを置く。
@@ -53,4 +56,18 @@ func (g *Git) HeadCommit(ctx context.Context, dir string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(out), nil
+}
+
+// DiffBinary は core.BenchmarkPatchGit の実装。2 つのコミットの間だけを比べるので、作業ツリーと index は含まない。
+// 試行の作業がリポジトリに書いた設定（外部の diff・textconv・接頭辞の変更）に、差分の形を変えさせない。
+func (g *Git) DiffBinary(ctx context.Context, dir, base, head string) ([]byte, error) {
+	if base == "" || head == "" || strings.HasPrefix(base, "-") || strings.HasPrefix(head, "-") {
+		return nil, fmt.Errorf("the base commit %q and the head commit %q are needed", base, head)
+	}
+	out, err := run(ctx, filepath.Join(dir, ".git"), dir, "diff", "--binary", "--no-ext-diff", "--no-textconv", "--no-color",
+		"--src-prefix=a/", "--dst-prefix=b/", base, head, "--")
+	if err != nil {
+		return nil, err
+	}
+	return []byte(out), nil
 }
