@@ -59,7 +59,8 @@ case "$1 ${2:-}" in
         *) shift ;;
       esac
     done
-    cp "$body" "$dir/body.$n.md"
+    # 試験は body.<n>.md が現れた時点で読むので、書き終えてから置く。
+    cp "$body" "$dir/body.$n.tmp" && mv "$dir/body.$n.tmp" "$dir/body.$n.md"
     num=$(cat "$dir/pr-number" 2>/dev/null || echo 7)
     [ -f "$dir/create.nolist" ] || printf '[{"number":%s,"url":"https://github.com/o/r/pull/%s","baseRefName":"%s","headRefName":"%s","headRefOid":"%s","isCrossRepository":false,"isDraft":false}]\n' "$num" "$num" "$base" "$head" "$(cat "$dir/create.oid" 2>/dev/null)" > "$dir/pr-list"
     echo "https://github.com/o/r/pull/$num" ;;
