@@ -1,0 +1,191 @@
+/* フローのカスタマイズの試作で足した分だけ */
+.fc-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--board-border); margin: 12px 0 16px; flex-wrap: wrap; }
+.fc-tabs button { border: 1px solid transparent; border-bottom: none; background: none; padding: 8px 14px; font: inherit; cursor: pointer; border-radius: 6px 6px 0 0; color: var(--board-muted-fg); }
+.fc-tabs button[aria-selected="true"] { background: var(--board-column-bg); border-color: var(--board-border); color: var(--board-fg); font-weight: 600; margin-bottom: -1px; }
+.fc-table { width: 100%; border-collapse: collapse; background: var(--board-card-bg); border: 1px solid var(--board-card-border); font-size: 13px; }
+.fc-table th, .fc-table td { padding: 7px 10px; border-bottom: 1px solid var(--board-card-border); text-align: left; vertical-align: top; }
+.fc-table th { background: var(--board-bg); font-weight: 600; white-space: nowrap; }
+.fc-table td.num, .fc-table th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fc-table tr.grp td { background: var(--board-bg); font-weight: 600; }
+.fc-table small { color: var(--board-muted-fg); }
+.fc-badge { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 11px; border: 1px solid var(--board-border); background: var(--board-chip-bg); white-space: nowrap; }
+.fc-badge.on { background: var(--activity-live-bg); color: var(--activity-live-fg); border-color: var(--activity-live-dot); }
+.fc-badge.warn { background: var(--board-needs-human-bg); border-color: var(--board-needs-human-border); }
+.fc-badge.err { color: var(--board-error-fg); border-color: var(--board-error-fg); }
+.fc-notice { background: var(--board-needs-human-bg); border: 1px solid var(--board-needs-human-border); border-radius: 6px; padding: 10px 12px; margin: 0 0 14px; font-size: 13px; }
+.fc-notice button { margin-left: 8px; }
+.fc-linkbtn { background: none; border: none; padding: 0; color: var(--board-link); cursor: pointer; font: inherit; text-decoration: underline; }
+.fc-edit { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 16px; align-items: start; }
+@media (max-width: 900px) { .fc-edit { grid-template-columns: 1fr; } }
+.fc-steps { list-style: none; margin: 0; padding: 0; }
+.fc-steps li { position: relative; margin: 0 0 14px; }
+.fc-steps li:not(:last-child)::after { content: "↓"; position: absolute; left: 16px; bottom: -15px; font-size: 11px; color: var(--board-muted-fg); }
+.fc-step { width: 100%; text-align: left; border: 1px solid var(--board-card-border); background: var(--board-card-bg); border-radius: 6px; padding: 7px 10px; font: inherit; cursor: pointer; display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.fc-step[aria-pressed="true"] { border-color: var(--board-link); box-shadow: 0 0 0 2px rgb(26 86 219 / 18%); }
+.fc-step small { color: var(--board-muted-fg); white-space: nowrap; }
+.fc-step.opt { border-style: dashed; }
+.fc-step.human { background: var(--phase-waiting-bg); }
+.fc-step.machine { background: var(--phase-done-bg); }
+.fc-loop { font-size: 11px; color: var(--board-muted-fg); margin: 2px 0 0 34px; }
+.fc-legend { font-size: 12px; color: var(--board-muted-fg); margin: 0 0 10px; display: flex; gap: 10px; flex-wrap: wrap; }
+.fc-legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border: 1px solid var(--board-card-border); margin-right: 4px; vertical-align: -1px; background: var(--board-card-bg); }
+.fc-legend .l-machine::before { background: var(--phase-done-bg); }
+.fc-legend .l-human::before { background: var(--phase-waiting-bg); }
+.fc-legend .l-opt::before { border-style: dashed; }
+.fc-detail { border: 1px solid var(--board-card-border); background: var(--board-card-bg); border-radius: 6px; padding: 14px 16px; }
+.fc-detail h4 { margin: 0 0 4px; font-size: 15px; }
+.fc-detail dl { display: grid; grid-template-columns: 9em 1fr; gap: 8px 12px; margin: 12px 0 0; font-size: 13px; }
+.fc-detail dt { color: var(--board-muted-fg); }
+.fc-detail dd { margin: 0; }
+.fc-detail pre { background: var(--board-bg); border: 1px solid var(--board-card-border); border-radius: 4px; padding: 8px; font-size: 12px; white-space: pre-wrap; margin: 4px 0; max-height: 150px; overflow: auto; }
+.fc-detail select, .fc-detail input[type="text"] { font: inherit; font-size: 12px; padding: 2px 4px; }
+.fc-detail input[type="text"] { width: 5.5em; }
+.fc-roles { list-style: none; padding: 0; margin: 0; }
+.fc-roles li { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+.fc-check { margin-top: 16px; }
+.fc-check ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+.fc-check code { background: var(--board-bg); padding: 0 4px; border-radius: 3px; }
+.fc-ok { color: var(--activity-live-fg); }
+.fc-ng { color: var(--board-error-fg); }
+.fc-guard { border-left: 3px solid var(--phase-border); padding: 6px 10px; background: var(--board-bg); font-size: 13px; margin: 14px 0; }
+.fc-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 0 0 12px; font-size: 13px; }
+.fc-progress { height: 8px; background: var(--board-border); border-radius: 4px; overflow: hidden; width: 220px; display: inline-block; vertical-align: middle; }
+.fc-progress > i { display: block; height: 100%; background: var(--activity-live-dot); }
+.fc-range { color: var(--board-muted-fg); font-size: 11px; display: block; }
+.fc-sets { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 0 0 14px; }
+.fc-sets label { border: 1px solid var(--board-card-border); background: var(--board-card-bg); border-radius: 6px; padding: 10px 12px; display: block; cursor: pointer; font-size: 13px; }
+.fc-sets label small { display: block; color: var(--board-muted-fg); margin-top: 2px; }
+.fc-h { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.fc-breakdown { display: flex; height: 14px; border-radius: 3px; overflow: hidden; min-width: 160px; border: 1px solid var(--board-card-border); }
+.fc-breakdown i { display: block; height: 100%; }
+.fc-breakdown .b1 { background: #9db4dd; } .fc-breakdown .b2 { background: #a58fd3; } .fc-breakdown .b3 { background: #e8b93f; } .fc-breakdown .b4 { background: #2f9b7e; } .fc-breakdown .b5 { background: #b8b8bf; }
+.fc-keys { font-size: 11px; color: var(--board-muted-fg); display: flex; gap: 10px; flex-wrap: wrap; margin: 6px 0 12px; }
+.fc-keys i { display: inline-block; width: 10px; height: 10px; margin-right: 3px; vertical-align: -1px; }
+
+/* ===== v2 で足した分 ===== */
+.proto-layout { margin-left: 16px; font-size: 12px; }
+.proto-layout a.cur { font-weight: 700; text-decoration: none; }
+.fc-sub { font-weight: 400; font-size: 12px; color: var(--board-muted-fg); margin-left: 6px; }
+.fc-badge.sys { background: #e7e3f7; border-color: #8a78c9; color: #4a3a8c; }
+.fc-badge.sys.old { background: #efeef3; border-color: #a9a6b8; color: #5d5a6b; }
+.fc-badge.def { background: #e3eefb; border-color: #7aa3d8; color: #27508a; }
+.fc-badge.custom { background: #e2f4ec; border-color: #5fae8c; color: #1f6a4a; }
+.fc-table tr.sysrow td { background: #faf9fe; }
+.fc-table tr.sysrow.old td { background: #f6f6f8; color: var(--board-muted-fg); }
+.fc-notice.ok { background: var(--activity-live-bg); border-color: var(--activity-live-dot); }
+.fc-warn { color: #9a6200; }
+.fc-seg { display: inline-flex; border: 1px solid var(--board-border); border-radius: 6px; overflow: hidden; }
+.fc-seg button { border: none; background: var(--board-card-bg); padding: 4px 12px; font: inherit; font-size: 13px; cursor: pointer; color: var(--board-muted-fg); }
+.fc-seg button + button { border-left: 1px solid var(--board-border); }
+.fc-seg button[aria-pressed="true"] { background: var(--board-link); color: #fff; }
+.fc-subtabs { display: flex; gap: 18px; border-bottom: 1px solid var(--board-border); margin: 4px 0 14px; }
+.fc-subtabs button { border: none; background: none; padding: 6px 2px; font: inherit; font-size: 13px; cursor: pointer; color: var(--board-muted-fg); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.fc-subtabs button[aria-selected="true"] { color: var(--board-fg); font-weight: 600; border-bottom-color: var(--board-link); }
+.fc-name { margin: 0; font-size: 16px; }
+.fc-edit { grid-template-columns: minmax(300px, 440px) minmax(0, 1fr); }
+@media (max-width: 900px) { .fc-edit { grid-template-columns: 1fr; } }
+
+/* ツリー（系統樹）: 左が元、右が派生 */
+.fc-tree { overflow-x: auto; padding: 4px 0 8px; }
+.fc-tree ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.fc-tree li { display: flex; align-items: flex-start; position: relative; }
+.fc-tree li > ul { margin-left: 36px; position: relative; }
+.fc-tree li > ul > li::before { content: ""; position: absolute; left: -22px; top: 22px; width: 22px; border-top: 1.5px solid var(--board-muted-fg); }
+.fc-tree li > ul > li::after { content: ""; position: absolute; left: -22px; top: -10px; bottom: 0; border-left: 1.5px solid var(--board-muted-fg); }
+.fc-tree li > ul > li:first-child::after { top: 22px; }
+.fc-tree li > ul > li:last-child::after { bottom: auto; height: 32px; }
+.fc-tree li > ul > li:only-child::after { display: none; }
+.fc-tree li > ul::before { content: ""; position: absolute; left: -36px; top: 22px; width: 14px; border-top: 1.5px solid var(--board-muted-fg); }
+.fc-tnode { width: 270px; flex: none; text-align: left; font: inherit; font-size: 13px; cursor: pointer; border: 1px solid var(--board-card-border); border-left-width: 4px; background: var(--board-card-bg); border-radius: 6px; padding: 7px 10px; display: flex; flex-direction: column; gap: 3px; }
+.fc-tnode:hover { border-color: var(--board-link); }
+.fc-tnode.sys { border-left-color: #8a78c9; background: #faf9fe; }
+.fc-tnode.sys.old { border-left-color: #a9a6b8; background: #f6f6f8; }
+.fc-tnode.def { border-left-color: #7aa3d8; }
+.fc-tnode.custom { border-left-color: #5fae8c; }
+.fc-tname { font-weight: 600; }
+.fc-tname small { font-weight: 400; color: var(--board-muted-fg); }
+.fc-tdiff { font-size: 12px; color: var(--board-muted-fg); }
+.fc-tbench { font-size: 12px; font-variant-numeric: tabular-nums; }
+.fc-legend .l-sys::before { background: #e7e3f7; border-color: #8a78c9; }
+.fc-legend .l-def::before { background: #e3eefb; border-color: #7aa3d8; }
+.fc-legend .l-custom::before { background: #e2f4ec; border-color: #5fae8c; }
+
+/* 案 A: グラフ */
+.fc-graph { overflow-x: auto; border: 1px solid var(--board-card-border); background: var(--board-bg); border-radius: 6px; padding: 6px; }
+.fc-graph svg { display: block; }
+.fc-e { fill: none; stroke: #7b7f8a; stroke-width: 1.3; }
+.fc-e.skip { stroke-dasharray: 4 3; }
+.fc-e.back { stroke: #b07a00; }
+.fc-e.err { stroke: var(--board-error-fg); stroke-dasharray: 4 3; }
+.fc-et { font-size: 10.5px; fill: var(--board-muted-fg); }
+.fc-et.back { fill: #9a6200; }
+.fc-et.err { fill: var(--board-error-fg); }
+.fc-dia { fill: #fff; stroke: #7b7f8a; stroke-width: 1.3; }
+.fc-node { cursor: pointer; }
+.fc-node rect { fill: var(--board-card-bg); stroke: var(--board-card-border); stroke-width: 1.2; }
+.fc-node.opt rect { stroke-dasharray: 5 3; stroke: #7b7f8a; }
+.fc-node.human rect { fill: var(--phase-waiting-bg); }
+.fc-node.machine rect { fill: var(--phase-done-bg); }
+.fc-node[aria-pressed="true"] rect { stroke: var(--board-link); stroke-width: 2.4; stroke-dasharray: none; }
+.fc-nt { font-size: 13px; fill: var(--board-fg); }
+.fc-nk { font-size: 9.5px; fill: var(--board-muted-fg); }
+
+/* 案 B: 並び（分岐は字下げ、ループは脇の戻り） */
+.fc-cond { font-size: 12px; color: var(--board-muted-fg); margin: 6px 0 4px 6px; }
+.fc-indent { margin: 0 0 4px 22px; padding-left: 10px; border-left: 2px solid var(--board-border); display: grid; grid-template-columns: 5.5em 1fr; gap: 6px; align-items: center; }
+.fc-lbl { font-size: 11px; color: var(--board-muted-fg); }
+.fc-skip { font-size: 11px; color: var(--board-muted-fg); margin: 0 0 0 22px; padding-left: 10px; border-left: 2px dashed var(--board-border); }
+.fc-jump { grid-column: 2; font-size: 11px; color: #9a6200; }
+.fc-loopgrp { padding-right: 96px; }
+.fc-back { position: absolute; right: 0; top: 16px; bottom: 26px; width: 84px; border: 2px solid #d9a521; border-left: none; border-radius: 0 8px 8px 0; font-size: 11px; color: #9a6200; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; gap: 2px; }
+.fc-back::before { content: "◀"; position: absolute; left: -7px; top: -8px; font-size: 10px; color: #d9a521; }
+.fc-back i { font-style: normal; background: #fbefc9; border: 1px solid #d9a521; border-radius: 9px; padding: 0 6px; }
+
+/* サブエージェント・指示文の中の呼ぶ箇所 */
+mark.fc-call { background: #e2f4ec; color: #1f6a4a; border: 1px solid #5fae8c; border-radius: 3px; padding: 0 3px; font-family: ui-monospace, monospace; }
+mark.fc-call.err { background: #fde8e6; color: var(--board-error-fg); border-color: var(--board-error-fg); }
+.fc-detail dl { grid-template-columns: 10.5em minmax(0, 1fr); }
+.fc-detail pre { max-height: 190px; }
+.fc-detail code { background: var(--board-bg); padding: 0 4px; border-radius: 3px; font-size: 12px; }
+.fc-roles li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: start; margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px dotted var(--board-border); }
+.fc-roles small { color: var(--board-muted-fg); }
+
+/* 複数選択（チップ） */
+.fc-multi { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; border: 1px solid var(--board-border); background: var(--board-card-bg); border-radius: 6px; padding: 5px 8px; min-width: 340px; flex: 1; max-width: 760px; }
+.fc-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--board-chip-bg); border: 1px solid var(--board-border); border-radius: 12px; padding: 1px 4px 1px 10px; font-size: 12px; }
+.fc-chip button { border: none; background: none; cursor: pointer; font-size: 13px; line-height: 1; padding: 2px 4px; color: var(--board-muted-fg); }
+.fc-add { position: relative; display: inline-block; font-size: 12px; }
+.fc-add summary { cursor: pointer; color: var(--board-link); list-style: none; padding: 2px 4px; }
+.fc-add summary::-webkit-details-marker { display: none; }
+.fc-add > div { position: absolute; z-index: 5; left: 0; top: 100%; background: var(--board-card-bg); border: 1px solid var(--board-border); border-radius: 6px; box-shadow: 0 4px 14px rgb(0 0 0 / 14%); padding: 4px; min-width: 260px; display: flex; flex-direction: column; }
+.fc-add > div button { text-align: left; border: none; background: none; font: inherit; font-size: 13px; padding: 5px 8px; cursor: pointer; border-radius: 4px; }
+.fc-add > div button:hover { background: var(--board-bg); }
+#fc-addstep { margin-top: 10px; }
+.fc-legend .now-hint::before { display: none; }
+
+/* v3 */
+.fc-badge.idea { background: transparent; border-style: dashed; color: var(--board-muted-fg); }
+.fc-idea { opacity: .75; }
+.fc-tscore { color: var(--board-muted-fg); font-size: 11px; }
+.fc-roles li { grid-template-columns: minmax(0, 1fr) auto; }
+.fc-at { margin-top: 8px; padding: 8px; border: 1px dashed var(--board-border); border-radius: 6px; max-width: 420px; }
+.fc-at-line { font-family: ui-monospace, monospace; font-size: 12px; margin-top: 4px; padding: 4px 6px; border: 1px solid var(--board-link); border-radius: 4px; background: var(--board-card-bg); }
+.fc-at-line i { display: inline-block; width: 1px; height: 13px; background: currentColor; vertical-align: -2px; margin-left: 1px; }
+.fc-at-pop { list-style: none; margin: 2px 0 0 150px; padding: 4px; border: 1px solid var(--board-border); border-radius: 6px; background: var(--board-card-bg); box-shadow: 0 4px 12px rgba(0,0,0,.15); font-size: 12px; }
+.fc-at-pop li { padding: 3px 6px; border-radius: 4px; }
+.fc-at-pop li.cur { background: #e2f4ec; }
+.fc-at-pop li b { font-family: ui-monospace, monospace; font-weight: 600; }
+.fc-at-pop li small { display: block; color: var(--board-muted-fg); }
+.fc-at-pop li.new { color: var(--board-link); border-top: 1px dotted var(--board-border); margin-top: 2px; }
+.fc-badge.opt { border-style: dashed; }
+.fc-table button { white-space: nowrap; }
+
+/* v5 */
+.fc-toast { margin: 0 0 8px; padding: 6px 10px; font-size: 13px; background: var(--board-bg); border: 1px solid var(--board-border); border-radius: 6px; }
+.fc-route { margin: 2px 0; }
+.fc-route.err select { border-color: var(--board-error-fg); color: var(--board-error-fg); }
+.fc-detail input.fc-max { width: 2.4em; }
+.fc-yaml { margin-top: 10px; font-size: 12px; color: var(--board-muted-fg); }
+.fc-yaml summary { cursor: pointer; }
+.fc-node.new rect { stroke-dasharray: 4 3; }
+.fc-et.err { fill: var(--board-error-fg); }

@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>フローのカスタマイズの試作 v6</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="structure.css">
+<link rel="stylesheet" href="v8.css">
+<link rel="stylesheet" href="flow.css">
+</head>
+<body>
+<div class="proto-bar"><span class="proto-bar-title">フローのカスタマイズの試作 v6（2026-12-10）</span><span class="proto-note">見た目の試作です。値はすべて見本で、保存や実行はしません。</span></div>
+<div id="root"><div class="shell">
+<nav class="agent-rail" aria-label="エージェント"><span class="agent-rail-brand">flywheel</span><ul><li><a class="agent-item agent-all" href="#"><span class="agent-initial">★</span><span class="agent-name">すべて</span></a></li><li><a class="agent-item" href="#"><span class="agent-initial">R</span><span class="agent-name">rupert</span><span class="agent-count">1</span></a></li><li><a class="agent-item" href="#" aria-current="page"><span class="agent-initial">T</span><span class="agent-name">tom</span><span class="agent-count">6</span></a></li></ul>
+<div class="rail-more"><a class="agent-item" href="#" title="手動の操作"><span class="agent-initial">…</span><span class="agent-name">その他</span></a></div></nav>
+<div class="shell-workspace">
+
+<div class="shell-content">
+<div class="shell-main"><header class="top-bar"><nav aria-label="画面"><ul class="top-bar-items"><li><a href="#">あなた待ち<span class="top-count" title="あなたの判断を待っているもの">6</span></a></li><li><a href="#">仕事の状態</a></li><li><a href="#">目標と優先度</a></li><li><a href="index.html" id="nav-flow" aria-current="page">フロー</a></li><li><a href="#">設定</a></li></ul></nav></header><div class="shell-body">
+<section class="st-screen" aria-labelledby="screen-title">
+<h2 id="screen-title">フロー</h2>
+<p class="st-lead" id="screen-lead">タスクを実装するフローを選び、直し、結果を見比べます。</p>
+
+<div class="fc-tabs" role="tablist">
+<button type="button" role="tab" data-tab="list" aria-selected="true">一覧</button>
+<button type="button" role="tab" data-tab="detail" aria-selected="false">詳細</button>
+<button type="button" role="tab" data-tab="compare" aria-selected="false">比較</button>
+<button type="button" role="tab" data-tab="bench" aria-selected="false">ベンチマーク</button>
+</div>
+
+<!-- ============ 一覧 ============ -->
+<div data-panel="list">
+<p class="fc-notice"><b>元のフローが新しくなりました。</b>「標準」の v0.2.0 が出ました（「Tom 用の標準」の派生元は v0.1.4）。自動では取り込みません。<button type="button">差を見る</button><button type="button">知らせを閉じる</button></p>
+<p class="fc-notice ok" id="fc-copied" hidden></p>
+<div class="fc-bar"><div class="fc-seg" role="group" aria-label="見え方"><button type="button" data-view="table" aria-pressed="true">一覧</button><button type="button" data-view="tree" aria-pressed="false">系統樹</button></div></div>
+
+<div data-viewpanel="table">
+<section class="st-sec"><div class="fc-h"><h3>カスタム <small class="fc-sub">このワークスペース（Tom）のフロー</small></h3><span class="now-hint">デフォルトより先に使われます。</span></div>
+<table class="fc-table" id="fc-custom">
+<tr><th>名前</th><th>派生元</th><th>使われ方</th><th>定義の検査</th><th>ベンチマーク<br><small>デフォルトの組</small></th><th class="num">実績の件数</th><th></th></tr>
+<tr><td><button type="button" class="fc-linkbtn" data-open="tom-standard">Tom 用の標準</button><br><small>CI 待ちと Linux の CI のステップを外した形</small></td><td><button type="button" class="fc-linkbtn" data-open="std014">標準 v0.1.4</button></td><td><span class="fc-badge on">使用中</span> 標準の実装</td><td><span class="fc-ok">通過</span></td><td>8 / 10・52 分</td><td class="num">38</td><td><button type="button" data-copy="tom-standard">複製</button></td></tr>
+<tr><td><button type="button" class="fc-linkbtn" data-open="tom-notdd">細かい試験なしの実装（試し）</button><br><small>実装のプロンプトだけを差し替えた形。受入基準の試験は書く</small></td><td><button type="button" class="fc-linkbtn" data-open="tom-standard">Tom 用の標準</button></td><td><span class="fc-badge">計画で選べる</span></td><td><span class="fc-ok">通過</span>・知らせ 1 件</td><td>7 / 10・36 分</td><td class="num">6</td><td><button type="button" data-copy="tom-notdd">複製</button></td></tr>
+<tr><td><button type="button" class="fc-linkbtn" data-open="broken">設計の後に人が見る形（下書き）</button></td><td><button type="button" class="fc-linkbtn" data-open="tom-standard">Tom 用の標準</button></td><td><span class="fc-badge warn">使えない</span></td><td><span class="fc-ng">誤り 2 件</span></td><td>—</td><td class="num">0</td><td></td></tr>
+</table></section>
+
+<section class="st-sec"><div class="fc-h"><h3>デフォルト <small class="fc-sub">すべてのワークスペースで共通のフロー</small></h3><span class="now-hint"><span class="fc-badge sys">システム</span> は書き換えられません。複製して編集します。</span></div>
+<table class="fc-table">
+<tr><th>名前</th><th>バージョン</th><th>使われ方</th><th>定義の検査</th><th>ベンチマーク<br><small>デフォルトの組</small></th><th class="num">実績の件数</th><th></th></tr>
+<tr class="sysrow"><td><button type="button" class="fc-linkbtn" data-open="std">標準</button> <span class="fc-badge sys">システム</span><br><small>分析・設計・実装・E2E・レビュー・品質ゲート・PR・CI 待ち・マージ</small></td><td>v0.2.0 <span class="fc-badge">最新</span></td><td>—</td><td><span class="fc-ok">通過</span></td><td>まだ回していない</td><td class="num">0</td><td><button type="button" data-copy="std">複製</button></td></tr>
+<tr class="sysrow"><td><button type="button" class="fc-linkbtn" data-open="light">簡略</button> <span class="fc-badge sys">システム</span><br><small>設計と E2E を省いた形。レビューのサブエージェントは 2 つ、戻りは 1 回まで</small></td><td>v0.2.0 <span class="fc-badge">最新</span></td><td>—</td><td><span class="fc-ok">通過</span></td><td>まだ回していない</td><td class="num">0</td><td><button type="button" data-copy="light">複製</button></td></tr>
+<tr class="sysrow"><td><button type="button" class="fc-linkbtn" data-open="min">丸ごと任せる形</button> <span class="fc-badge sys">システム</span><br><small>実装からレビューまでを 1 ステップで任せる最小のフロー。品質ゲート・PR・レビュー待ちは機械のステップで残る</small></td><td>v0.2.0 <span class="fc-badge">最新</span></td><td>—</td><td><span class="fc-ok">通過</span></td><td>4 / 6（実行中）</td><td class="num">0</td><td><button type="button" data-copy="min">複製</button></td></tr>
+<tr class="sysrow old"><td><button type="button" class="fc-linkbtn" data-open="std014">標準</button> <span class="fc-badge sys old">システム・過去のバージョン</span><br><small>実装が 1 ステップ（設計を含む）の形</small></td><td>v0.1.4</td><td>—</td><td><span class="fc-ok">通過</span></td><td>8 / 10・61 分</td><td class="num">112</td><td><button type="button" data-copy="std014">複製</button></td></tr>
+<tr class="sysrow old"><td><button type="button" class="fc-linkbtn" data-open="light014">簡略</button> <span class="fc-badge sys old">システム・過去のバージョン</span></td><td>v0.1.4</td><td>—</td><td><span class="fc-ok">通過</span></td><td>まだ回していない</td><td class="num">47</td><td><button type="button" data-copy="light014">複製</button></td></tr>
+<tr class="sysrow"><td>GitHub フローのマージ／git フローのマージ／直接 push <span class="fc-badge sys">システム</span><br><small>main へ入れる流儀の雛形</small></td><td>v0.2.0</td><td>—</td><td>—</td><td>—</td><td class="num">—</td><td><button type="button" data-copy="マージの雛形">複製</button></td></tr>
+</table></section>
+</div>
+
+<div data-viewpanel="tree" hidden>
+<p class="fc-legend"><span class="l-sys">システム</span><span class="l-custom">カスタム（Tom）</span><span class="now-hint">左が元、右が派生。数値はベンチマーク（デフォルトの組）の成績です。</span></p>
+<div class="fc-tree" id="fc-tree"></div>
+</div>
+<p class="st-note">タスクがどのフローで動くかは、計画が大きさで選びます（小さな直しは簡略、新しい機能は標準）。走っている実行は、始めたときの定義で最後まで動きます。</p>
+</div>
+
+<!-- ============ 詳細 ============ -->
+<div data-panel="detail" hidden>
+<div class="fc-bar"><button type="button" class="fc-linkbtn" data-tabgo="list">← 一覧へ戻る</button><h3 class="fc-name" id="fc-name"></h3><span id="fc-tags"></span><span id="fc-origin" class="now-hint"></span>
+<span style="margin-left:auto"></span>
+<button type="button" id="fc-copy">複製</button><button type="button" class="primary" id="fc-save">保存</button></div>
+<p class="fc-notice" id="fc-readonly" hidden>システムのフローは書き換えられません。複製して編集します。</p>
+<p class="fc-notice ok" id="fc-copied2" hidden></p>
+
+<div class="fc-subtabs" role="tablist"><button type="button" data-sub="def" aria-selected="true">定義</button><button type="button" data-sub="stats" aria-selected="false">実績</button><button type="button" data-sub="bench" aria-selected="false">ベンチマーク</button></div>
+
+<div data-subpanel="def">
+<div class="fc-edit">
+<div>
+<p class="fc-legend"><span>エージェントに頼む</span><span class="l-machine">機械が行う</span><span class="l-human">人を待つ</span><span class="l-opt">条件つき</span><span class="now-hint">並びを変えるときは、対話で頼みます。</span></p>
+<p class="fc-toast" id="fc-toast" hidden></p>
+<div id="fc-graph" class="fc-graph"></div>
+<div id="fc-addstep"></div>
+</div>
+<div>
+<div class="fc-detail" id="fc-detail"></div>
+<p class="fc-guard"><b>外せない線</b>（どのフローでも守られます）<br>・人の承認なしに、本番に届く宛先（main など）へ入れる道は書けません。<br>・PR・レビュー待ち・マージの中身は差し替えられません（並べ方と流儀は選べます）。<br>・上限（予算・時間・回数）は、課題と計画の上限を超えられません。<br>・入口（タスクの文面と宛先）と出口（PR・レビュー待ち・終わり方）の形は変えられません。</p>
+<div class="fc-check" id="fc-check"></div>
+</div>
+</div>
+</div>
+
+<div data-subpanel="stats" hidden><div id="fc-fstats"></div></div>
+<div data-subpanel="bench" hidden><div id="fc-fbench"></div></div>
+</div>
+
+<!-- ============ 比較 ============ -->
+<div data-panel="compare" hidden>
+<div class="fc-bar"><label>期間 <select><option>直近 30 日</option><option>直近 90 日</option><option>すべて</option></select></label><label>エージェント <select><option>tom</option><option>rupert</option><option>すべて</option></select></label><span class="now-hint">タスク 1 件あたりの中央の値です。</span></div>
+<table class="fc-table">
+<tr><th rowspan="2">フロー</th><th rowspan="2">大きさ</th><th rowspan="2" class="num">件数</th><th colspan="2">費用と速さ</th><th>自走</th><th colspan="5">品質（少ないほど良い）</th></tr>
+<tr><th class="num">費用</th><th class="num">時間<br><small>人の待ちを除く</small></th><th class="num">人が止め<br>られた回数</th><th class="num">完了の<br>差し戻し</th><th class="num">手戻りの<br>回数</th><th class="num">残った<br>指摘</th><th class="num">委譲の<br>やり直し</th><th class="num">後からの<br>直し</th></tr>
+<tbody id="fc-cmp"></tbody>
+</table>
+<p class="st-note">「後からの直し」は、main に入って 2 週間以内に、そのタスクが足した行が直された数です。件数が少ない行は目安です。</p>
+</div>
+
+<!-- ============ ベンチマーク ============ -->
+<div data-panel="bench" hidden>
+<p class="st-lead">同じ題材を、選んだフローで回して成績を出します。フローを選ぶ目安にします。</p>
+
+<section class="st-sec"><h3>実行する</h3>
+<div class="fc-sets">
+<label><input type="radio" name="set" value="10" checked> <b>デフォルト</b>（10 題材・1 回ずつ）<small>大きな違いが分かります。1 フローあたり 2〜4 時間</small></label>
+<label><input type="radio" name="set" value="90"> <b>フル</b>（30 題材・3 回ずつ）<small>細かい違いまで分かります。1 フローあたり 1〜2 日（止めて続きから回せます）</small></label>
+<label><input type="radio" name="set" value="0"> <b>自分の過去のタスクから作った組</b>（オプション）<small>まだ作っていません。<button type="button" class="fc-linkbtn">題材を作る</button></small></label>
+</div>
+<div class="fc-bar"><span>回すフロー:</span><div class="fc-multi" id="fc-multi"></div></div>
+<div class="fc-bar"><span class="now-hint">題材: 公開のベンチマーク（見本の名前）。実装とレビューの往復までを回し、PR は出しません。</span></div>
+<div class="st-actions"><button type="button" class="primary" id="fc-run"></button></div>
+</section>
+
+<section class="st-sec"><h3>進み具合</h3>
+<table class="fc-table">
+<tr><th>フロー</th><th>組</th><th>進み具合</th><th>状態</th><th></th></tr>
+<tr><td>丸ごと任せる形 <span class="fc-badge sys">システム</span> v0.2.0</td><td>デフォルト</td><td><span class="fc-progress"><i style="width:60%"></i></span> 6 / 10 題材</td><td><span class="fc-badge on">実行中</span> 題材 7 を実装中・経過 1 時間 42 分</td><td><button type="button">止める</button></td></tr>
+<tr><td><button type="button" class="fc-linkbtn" data-open="tom-standard">Tom 用の標準</button></td><td>フル</td><td><span class="fc-progress"><i style="width:37%"></i></span> 33 / 90 回</td><td><span class="fc-badge warn">止めてある</span> 12/09 に止めた（枠の上限）</td><td><button type="button">続きから再開</button></td></tr>
+</table></section>
+
+<section class="st-sec"><div class="fc-h"><h3>成績</h3><label class="now-hint">組 <select><option>デフォルト（10 題材・1 回ずつ）</option><option>フル（30 題材・3 回ずつ）</option></select></label></div>
+<table class="fc-table">
+<tr><th>フロー</th><th>回した日</th><th class="num">成功の数<br><small>隠した試験を通った題材</small></th><th class="num">費用<br><small>1 題材あたり</small></th><th class="num">時間<br><small>1 題材あたり</small></th><th class="num">手戻りの<br>回数</th><th class="num fc-idea">通過 1 題材あたり <span class="fc-badge idea">案</span><br><small>時間・費用（少ないほど良い）</small></th><th>条件</th><th></th></tr>
+<tr><td><button type="button" class="fc-linkbtn" data-open="tom-standard" data-sub-open="bench">Tom 用の標準</button> <span class="fc-badge on">使用中</span></td><td>12/08</td><td class="num">8 / 10<span class="fc-range">幅 5〜10</span></td><td class="num">11.4 USD<span class="fc-range">幅 8.9〜13.9</span></td><td class="num">52 分<span class="fc-range">幅 41〜63</span></td><td class="num">0.7</td><td class="num fc-idea">65 分<span class="fc-range">14.3 USD</span></td><td><small>opus・xhigh／実装は high</small></td><td><button type="button" class="fc-linkbtn">題材ごと</button></td></tr>
+<tr><td><button type="button" class="fc-linkbtn" data-open="tom-notdd" data-sub-open="bench">細かい試験なしの実装（試し）</button></td><td>12/09</td><td class="num">7 / 10<span class="fc-range">幅 4〜9</span></td><td class="num">7.9 USD<span class="fc-range">幅 6.0〜9.8</span></td><td class="num">36 分<span class="fc-range">幅 28〜44</span></td><td class="num">0.9</td><td class="num fc-idea">51 分<span class="fc-range">11.3 USD</span></td><td><small>opus・xhigh／実装は high</small></td><td><button type="button" class="fc-linkbtn">題材ごと</button></td></tr>
+<tr><td><button type="button" class="fc-linkbtn" data-open="std014" data-sub-open="bench">標準</button> <span class="fc-badge sys old">システム・過去のバージョン</span> v0.1.4</td><td>12/02</td><td class="num">8 / 10<span class="fc-range">幅 5〜10</span></td><td class="num">13.6 USD<span class="fc-range">幅 10.8〜16.4</span></td><td class="num">61 分<span class="fc-range">幅 49〜73</span></td><td class="num">0.8</td><td class="num fc-idea">76 分<span class="fc-range">17.0 USD</span></td><td><small>opus・xhigh／実装は high</small></td><td><button type="button" class="fc-linkbtn">題材ごと</button></td></tr>
+<tr><td><button type="button" class="fc-linkbtn" data-open="min" data-sub-open="bench">丸ごと任せる形</button> <span class="fc-badge sys">システム</span> v0.2.0</td><td>実行中</td><td class="num">4 / 6<small>（途中）</small></td><td class="num">5.2 USD</td><td class="num">19 分</td><td class="num">—</td><td class="num fc-idea">—</td><td><small>opus・xhigh</small></td><td></td></tr>
+</table>
+<p class="st-note">「幅」は、もう一度回したときに入りそうな範囲です。「通過 1 題材あたり」は、時間と費用の合計を、通過した題材の数で割った値です。</p>
+</section>
+</div>
+</section>
+</div></div>
+<div class="chat-resize" role="separator" aria-label="対話欄の横幅"></div><aside class="chat-panel" aria-label="対話の欄"><header class="chat-header"><button type="button" class="v8-fold" aria-label="対話の欄をたたむ">»</button><h2>Tom との対話</h2><details class="v7-menu"><summary aria-label="会話のメニュー">☰</summary><div><button type="button">会話の一覧</button><button type="button">新しい会話</button></div></details></header><div class="chat-log"><div><ol class="chat-messages">
+<li class="chat-message chat-owner"><p class="chat-owner-body">「Tom 用の標準」から E2E を外して。</p></li>
+<li class="chat-message chat-orchestrator"><div class="md"><p>外しました。実装の後は、そのままレビューへ進みます。定義の検査は通過です。</p></div></li>
+<li class="chat-message chat-owner"><p class="chat-owner-body">レビューと直すの往復は、最大 2 回にして。</p></li>
+<li class="chat-message chat-orchestrator"><div class="md"><p>最大 2 回にしました。3 回目に指摘が残ったら、止めてあなたに聞きます。</p></div></li>
+</ol></div></div>
+<section class="chat-runtime" aria-label="モデルと使用量"><div class="chat-runtime-settings"><label>モデル <select><option>既定</option></select></label></div>
+<div class="v4-ctx ex" data-notag><span>コンテキスト 42%</span><details><summary>使用量</summary><div>5 時間の枠 38%・14:00 にリセット<br>週の枠 61%・12/09 にリセット</div></details></div></section>
+<form class="chat-form" onsubmit="return false">
+<ul class="v4-slash" aria-label="「/」を打つと出る候補の見本"><li><code>/clear</code>会話を消して新しく始める</li><li><code>/compact</code>会話を要約して続ける</li></ul>
+<textarea aria-label="Tom への文" placeholder="例: コミットの後に文書の検査を足して">/</textarea><div class="chat-actions"><small>⌘+Enter で送信・Windows と Linux は Ctrl+Enter</small><button type="button" disabled>送る</button></div></form></aside>
+</div>
+</div>
+</div></div>
+<script src="flow.js"></script>
+</body>
+</html>
