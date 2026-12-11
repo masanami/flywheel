@@ -278,16 +278,15 @@ func TestMergeBlockedCarriesTheMergeReport(t *testing.T) {
 	if first.RequestedAction == nil || first.RequestedAction.Kind != "review" {
 		t.Fatalf("not at review: %+v", first)
 	}
-	f.respond(5, claudeStructured(map[string]any{"outcome": "blocked", "summary": decisionReport}, 1))
+	f.respond(5, claudeStructured(map[string]any{"outcome": "blocked", "summary": decisionReport, "reviewed_head": ""}, 1))
 	if _, errOut, code := f.resume(ResumeOptions{ID: id, Unit: mainUnit, Input: "ready", HasInput: true}); code != ExitOK {
 		t.Fatalf("resume exit %d: %s", code, errOut)
 	}
 	waiting := f.waitState(id, "waiting")
 	f.waitRunnerExit(id)
 	assertDecisionAction(t, waiting.RequestedAction, decisionReport, []string{"respond", "abort"})
-	// 組み込みの ticket の起動で、gh pr merge を拒否しないのは merge ステップ（allow_pr_merge: true）だけ。既定ブランチへの push はどれも拒否する。
-	assertDenied(t, "merge", f.claudeArgvForStep(id, "merge"), false)
-	for _, step := range []string{"analyze", "implement", "self-review", "commit"} {
+	// 組み込みの ticket のどの llm のステップの起動にも、gh pr merge と既定ブランチへの push の拒否を付ける。
+	for _, step := range []string{"analyze", "implement", "self-review", "commit", "merge-review"} {
 		assertDenied(t, step, f.claudeArgvForStep(id, step), true)
 	}
 }

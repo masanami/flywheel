@@ -209,9 +209,9 @@ func TestTicketLightModelsAndEfforts(t *testing.T) {
 	}
 }
 
-// AC-111〜AC-115: llm のステップの model・effort の変数。commit・sync-resolve・land-sync-resolve は quick、ほかは main。
+// AC-111〜AC-115: llm のステップの model・effort の変数。commit・sync-resolve・land-sync-resolve・merge-sync-resolve は quick、ほかは main。
 func TestTicketLightLLMStepsReferenceVariables(t *testing.T) {
-	quick := map[string]bool{"commit": true, "sync-resolve": true, "land-sync-resolve": true}
+	quick := map[string]bool{"commit": true, "sync-resolve": true, "land-sync-resolve": true, "merge-sync-resolve": true}
 	seen := 0
 	for _, st := range parseEmbedded(t, "ticket-light").Steps {
 		if st.Kind != "llm" {
@@ -229,9 +229,9 @@ func TestTicketLightLLMStepsReferenceVariables(t *testing.T) {
 			t.Errorf("%s model %q effort %q, want %q for both", st.ID, st.Model, st.Effort, want)
 		}
 	}
-	// implement・self-review・self-review-fix・fix・commit・sync-resolve・land-sync-resolve・respond・merge
-	if seen != 9 {
-		t.Errorf("llm steps = %d, want 9", seen)
+	// implement・self-review・self-review-fix・fix・commit・sync-resolve・land-sync-resolve・respond・merge-review・merge-sync-resolve
+	if seen != 10 {
+		t.Errorf("llm steps = %d, want 10", seen)
 	}
 }
 

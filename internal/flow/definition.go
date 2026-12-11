@@ -195,9 +195,14 @@ func resolveDefinitionForEngine(workspace, name, builtinDir, scriptsDir, stagePa
 	}
 	// A historical override omitted engine and meant Claude. When switching
 	// to Codex, do not silently invoke it; explicit mixed-provider YAML is OK.
+	// ワークスペースの定義の d.WF は写しから読むので、誤りは人が直す元のファイルを指す。
+	file := d.WF.Path
+	if d.Source == runstate.DefinitionWorkspace {
+		file = d.Path
+	}
 	for _, step := range d.WF.Steps {
 		if step.Kind == "llm" && step.Engine == "" {
-			d.Problems = append(d.Problems, workflow.Problem{File: d.WF.Path, Line: step.Line, Msg: fmt.Sprintf("steps.%s: explicit engine is required in a Codex workspace", step.ID)})
+			d.Problems = append(d.Problems, workflow.Problem{File: file, Line: step.Line, Msg: fmt.Sprintf("steps.%s: explicit engine is required in a Codex workspace", step.ID)})
 		}
 	}
 	return d, nil
@@ -305,6 +310,10 @@ func loadWorkspaceDefinition(workspace, name, builtinDir, scriptsDir, stageParen
 		d.Problems = asProblems(src, err)
 		return d, nil
 	}
+	if ps := allowPRMergeProblems(parsed); len(ps) > 0 {
+		d.Problems = ps
+		return d, nil
+	}
 	if err := os.MkdirAll(stageParent, 0o755); err != nil {
 		return nil, err
 	}
@@ -345,6 +354,20 @@ func loadWorkspaceDefinition(workspace, name, builtinDir, scriptsDir, stageParen
 	return d, nil
 }
 
+// allowPRMergeProblems は、allow_pr_merge を書いたステップごとに、値に依らず誤りを返す（false も誤りにする。書き換え 1 つで
+// gh pr merge を許す定義になるため）。掛けるのはワークスペースの定義を読むときだけ。定義の文法はキーを受けたままにし、
+// 実行の写しの読み込み（relocate・開き直し）には掛けない（このキーを書いた定義で始めた実行が止まらないようにする）。
+func allowPRMergeProblems(wf *workflow.Workflow) workflow.Problems {
+	var ps workflow.Problems
+	for _, s := range wf.Steps {
+		if s.AllowPRMergeSet {
+			ps = append(ps, workflow.Problem{File: wf.Path, Line: s.AllowPRMergeLine,
+				Msg: fmt.Sprintf("steps.%s: allow_pr_merge はワークスペースの定義に書けない（値が false でも）。この行を消す。PR を入れるのは pull-request の land のステップで行う", s.ID)})
+		}
+	}
+	return ps
+}
+
 // readFolder はフォルダーの形の定義のフォルダーを確かめ、flow.json の表示名・派生元・系統の名前を d に入れる。
 // フォルダーと prompts/ がシンボリックリンクかディレクトリでない・中に schemas/ か scripts/ がある・flow.json が
 // 規則に合わなければ、その誤りを返す。agents/ と origin/ は見ない。
@@ -383,46 +406,95 @@ func stageDefinition(stage, name string, data []byte, parsed *workflow.Workflow,
 	fromWorkspace := map[string][]byte{}
 	seen := map[string]bool{}
 	for _, s := range parsed.Steps {
-		if s.Prompt == "" || filepath.IsAbs(s.Prompt) {
+		if s.Prompt == "" {
 			continue
 		}
-		rel := filepath.Clean(s.Prompt)
-		if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || seen[rel] {
+		found := locatePrompt(layout, promptsBase, builtinDir, s.Prompt)
+		if found.outside || seen[found.rel] {
 			continue // 定義のディレクトリの外を指す指示文は、検査が誤りにする
 		}
-		seen[rel] = true
-		underPrompts := strings.HasPrefix(rel, workspacePromptsDir+string(filepath.Separator))
-		if layout == layoutFolder && !underPrompts {
+		seen[found.rel] = true
+		switch {
+		case found.notUnderPrompts:
 			problems = append(problems, workflow.Problem{File: parsed.Path, Line: s.Line,
 				Msg: fmt.Sprintf("steps.%s: prompt %q はフォルダーの prompts/ の下を指す", s.ID, s.Prompt)})
-			continue
-		}
-		if underPrompts {
-			b, found, p := readWorkspaceFile(promptsBase, rel)
-			if p != nil {
-				problems = append(problems, *p)
-				continue
+		case found.problem != nil:
+			problems = append(problems, *found.problem)
+		case found.file == "":
+			if layout == layoutFolder {
+				problems = append(problems, workflow.Problem{File: filepath.Join(promptsBase, found.rel),
+					Msg: fmt.Sprintf("steps.%s: 指示文が無い（フォルダーの形の定義は、フォルダーの prompts/ の指示文だけを使う。共有の置き場や組み込みは使わない）", s.ID)})
 			}
-			if found {
-				fromWorkspace[filepath.ToSlash(rel)] = b
-				if err := writeCopy(filepath.Join(stage, rel), b, promptCopyMode); err != nil {
-					return nil, nil, err
-				}
-				continue
+		default:
+			if found.origin != originBuiltin {
+				fromWorkspace[filepath.ToSlash(found.rel)] = found.data
 			}
-		}
-		if layout == layoutFolder {
-			problems = append(problems, workflow.Problem{File: filepath.Join(promptsBase, rel),
-				Msg: fmt.Sprintf("steps.%s: 指示文が無い（フォルダーの形の定義は、フォルダーの prompts/ の指示文だけを使う。共有の置き場や組み込みは使わない）", s.ID)})
-			continue
-		}
-		if b, ok := readRegular(filepath.Join(builtinDir, rel)); ok {
-			if err := writeCopy(filepath.Join(stage, rel), b, promptCopyMode); err != nil {
+			if err := writeCopy(filepath.Join(stage, found.rel), found.data, promptCopyMode); err != nil {
 				return nil, nil, err
 			}
 		}
 	}
 	return fromWorkspace, problems, nil
+}
+
+// 指示文の出どころ（flow show の prompt.origin）。
+const (
+	originFolder          = "folder"           // フォルダーの形の定義の prompts/
+	originWorkspaceShared = "workspace_shared" // 共有の .flywheel/flows/prompts/
+	originBuiltin         = "builtin"          // 組み込み
+)
+
+// locatedPrompt は定義の prompt の参照 1 つを探した結果。
+type locatedPrompt struct {
+	rel    string // 定義のディレクトリからの相対パス
+	origin string // origin*
+	// file は読んだファイルのパスで、data はその中身。読めなければ file は空。
+	file string
+	data []byte
+	// outside は定義のディレクトリの外を指すこと、notUnderPrompts はフォルダーの形で prompts/ の外を指すこと、
+	// problem は置き場に置けないもの（シンボリックリンクなど）があること。
+	outside, notUnderPrompts bool
+	problem                  *workflow.Problem
+}
+
+// locatePrompt は指示文を探す。実行の写し（stageDefinition）と flow show が同じ順で探すための、唯一の場所。
+// layout が組み込みなら builtinDir だけ、ファイルの形は promptsBase（置き場）の prompts/ を先に、無ければ builtinDir、
+// フォルダーの形は promptsBase（フォルダー）の prompts/ だけを見る。置けないものがあれば、組み込みへ落ちない。
+func locatePrompt(layout, promptsBase, builtinDir, ref string) locatedPrompt {
+	l := locatedPrompt{rel: filepath.Clean(ref), origin: originBuiltin}
+	if layout == layoutFolder {
+		l.origin = originFolder
+	}
+	if filepath.IsAbs(l.rel) || l.rel == ".." || strings.HasPrefix(l.rel, ".."+string(filepath.Separator)) {
+		l.outside = true
+		return l
+	}
+	underPrompts := strings.HasPrefix(l.rel, workspacePromptsDir+string(filepath.Separator))
+	if layout == layoutFolder && !underPrompts {
+		l.notUnderPrompts = true
+		return l
+	}
+	if layout != layoutBuiltin && underPrompts {
+		data, found, problem := readWorkspaceFile(promptsBase, l.rel)
+		if found || problem != nil {
+			if layout == layoutFile {
+				l.origin = originWorkspaceShared
+			}
+			if found {
+				l.file, l.data = filepath.Join(promptsBase, l.rel), data
+			}
+			l.problem = problem
+			return l
+		}
+	}
+	if layout == layoutFolder {
+		return l
+	}
+	p := filepath.Join(builtinDir, l.rel)
+	if data, ok := readRegular(p); ok {
+		l.file, l.data = p, data
+	}
+	return l
 }
 
 // readWorkspaceFile は置き場（base）の下の rel を、シンボリックリンクをたどらずに読む。道筋のどこかが無ければ found は false。

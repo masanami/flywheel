@@ -53,8 +53,8 @@ func assertDenied(t *testing.T, what string, argv []string, merge bool) {
 	}
 }
 
-// 組み込みの ticket-light の merge（allow_pr_merge: true）には gh pr merge の拒否を付けず、ほかのステップには付ける。
-func TestTicketLightMergeStepMayMergePR(t *testing.T) {
+// 組み込みの ticket-light の llm のステップには、統合ブランチへ入れる前の確かめ（merge-review）を含めて、gh pr merge の拒否を付ける。
+func TestTicketLightLLMStepsMayNotMergePR(t *testing.T) {
 	f, extra := newLightFixture(t)
 	id := f.startLight(append(extra, "uses_integration=true", "challenge_id=C-1")...)
 	first := f.waitState(id, "waiting")
@@ -62,14 +62,13 @@ func TestTicketLightMergeStepMayMergePR(t *testing.T) {
 	if first.RequestedAction == nil || first.RequestedAction.Kind != "review" {
 		t.Fatalf("not at review: %+v", first)
 	}
-	f.respond(f.claudeCalls()+1, claudeStructured(map[string]any{"outcome": "blocked", "summary": decisionReport}, 1))
+	f.respond(f.claudeCalls()+1, claudeStructured(map[string]any{"outcome": "blocked", "summary": decisionReport, "reviewed_head": ""}, 1))
 	if _, errOut, code := f.resume(ResumeOptions{ID: id, Unit: mainUnit, Input: "ready", HasInput: true}); code != ExitOK {
 		t.Fatalf("resume exit %d: %s", code, errOut)
 	}
 	f.waitState(id, "waiting")
 	f.waitRunnerExit(id)
-	assertDenied(t, "merge", f.claudeArgvForStep(id, "merge"), false)
-	for _, step := range []string{"implement", "self-review", "commit"} {
+	for _, step := range []string{"implement", "self-review", "commit", "merge-review"} {
 		assertDenied(t, step, f.claudeArgvForStep(id, step), true)
 	}
 }

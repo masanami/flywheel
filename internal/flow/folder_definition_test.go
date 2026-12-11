@@ -437,7 +437,7 @@ func TestFlowJSONUnknownKeyOrUnreadableFails(t *testing.T) {
 	for label, body := range map[string]string{
 		"empty object": `{}`, "derived_from null": `{"derived_from": null}`,
 		"all keys": `{"display_name": "a", "derived_from": {"name": "ticket", "display_name": "標準", "source": "builtin", "layout": "builtin",
-			"content_hash": "abc", "lineage": "ticket", "flywheel_version": "v1", "copied_at": "2026-12-10T01:02:03Z"}}`,
+			"content_sha256": "abc", "lineage": "ticket", "flywheel_version": "v1", "copied_at": "2026-12-10T01:02:03Z"}}`,
 	} {
 		writeFile(t, meta, body, 0o644)
 		if d := f.checkName("tom-standard"); !d.OK {
@@ -482,8 +482,8 @@ func TestResolveDefinitionReturnsDisplayNameDerivedFromAndLineage(t *testing.T) 
 	assert(resolve("tom-standard"), true, "folder", "tom-standard", "tom-standard", nil)
 
 	writeFile(t, filepath.Join(dir, "flow.json"), `{"display_name": "Tom 用の標準", "derived_from": {"name": "ticket", "display_name": "標準",
-		"source": "builtin", "layout": "builtin", "content_hash": "abc", "lineage": "ticket", "flywheel_version": "v1", "copied_at": "2026-12-10T01:02:03Z"}}`, 0o644)
-	from := &derivedFrom{Name: "ticket", DisplayName: "標準", Source: "builtin", Layout: "builtin", ContentHash: "abc",
+		"source": "builtin", "layout": "builtin", "content_sha256": "abc", "lineage": "ticket", "flywheel_version": "v1", "copied_at": "2026-12-10T01:02:03Z"}}`, 0o644)
+	from := &derivedFrom{Name: "ticket", DisplayName: "標準", Source: "builtin", Layout: "builtin", ContentSHA256: "abc",
 		Lineage: "ticket", FlywheelVersion: "v1", CopiedAt: "2026-12-10T01:02:03Z"}
 	assert(resolve("tom-standard"), true, "folder", "Tom 用の標準", "ticket", from)
 
