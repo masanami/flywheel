@@ -686,7 +686,7 @@ func (p *parser) step(id string, knode, n *yaml.Node) *Step {
 			s.PinEffort, _ = p.boolean(f.val, fw)
 		case "allow_pr_merge":
 			s.AllowPRMerge, _ = p.boolean(f.val, fw)
-			s.AllowPRMergeSet = true
+			s.AllowPRMergeSet, s.AllowPRMergeLine = true, f.knode.Line
 		case "add_dirs":
 			s.AddDirs = p.valueList(f.val, fw)
 		case "tools":

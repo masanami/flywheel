@@ -310,6 +310,10 @@ func loadWorkspaceDefinition(workspace, name, builtinDir, scriptsDir, stageParen
 		d.Problems = asProblems(src, err)
 		return d, nil
 	}
+	if ps := allowPRMergeProblems(parsed); len(ps) > 0 {
+		d.Problems = ps
+		return d, nil
+	}
 	if err := os.MkdirAll(stageParent, 0o755); err != nil {
 		return nil, err
 	}
@@ -348,6 +352,20 @@ func loadWorkspaceDefinition(workspace, name, builtinDir, scriptsDir, stageParen
 	d.WorkspacePrompts = sortedKeys(prompts)
 	d.SHA256 = definitionHash(data, prompts)
 	return d, nil
+}
+
+// allowPRMergeProblems は、allow_pr_merge を書いたステップごとに、値に依らず誤りを返す（false も誤りにする。書き換え 1 つで
+// gh pr merge を許す定義になるため）。掛けるのはワークスペースの定義を読むときだけ。定義の文法はキーを受けたままにし、
+// 実行の写しの読み込み（relocate・開き直し）には掛けない（このキーを書いた定義で始めた実行が止まらないようにする）。
+func allowPRMergeProblems(wf *workflow.Workflow) workflow.Problems {
+	var ps workflow.Problems
+	for _, s := range wf.Steps {
+		if s.AllowPRMergeSet {
+			ps = append(ps, workflow.Problem{File: wf.Path, Line: s.AllowPRMergeLine,
+				Msg: fmt.Sprintf("steps.%s: allow_pr_merge はワークスペースの定義に書けない（値が false でも）。この行を消す。PR を入れるのは pull-request の land のステップで行う", s.ID)})
+		}
+	}
+	return ps
 }
 
 // readFolder はフォルダーの形の定義のフォルダーを確かめ、flow.json の表示名・派生元・系統の名前を d に入れる。
