@@ -61,6 +61,137 @@
 - 題材の並び（題材の識別・リポジトリ・起点のコミット・課題の文・判定の試験とその走らせ方・コンテナの像の名前と digest）は、flywheel のバイナリに埋め込む。実行のたびに外から取り直さない（同じ組の版なら、いつ回しても同じ題材になるようにするため）。像は digest で固定し、同じ組の版なら同じ像で判定する。判定の細かい決まりのための欄（通過の決め方・時間の上限など）は、下の「判定」の 4 点を決めるときに合わせて決める。
 - 過去のタスクから作る題材の組は S4（オプション）。
 
+#### 調査の結果: DeepSWE v1.1 を使う
+
+題材は [DeepSWE](https://github.com/datacurve-ai/deep-swe) v1.1（113 題材。Go・Python・TypeScript・JavaScript・Rust）から取る。調査は 2026-12-11 に行い、中身はコミット `0b9fabbb63b9104d678fe965e1632f2dd9eaa2ea` のものを読んだ。題材の組はこのコミットから作る。
+
+理由:
+
+- ライセンスがいちばん明確。リポジトリは [Apache-2.0](https://github.com/datacurve-ai/deep-swe/blob/main/LICENSE) で、その範囲は配布元が書いた課題の文・判定の仕組み・題材の選定。元のプロジェクトのコードにはそれぞれのライセンスがかかり、配布元は「すべて許容型で、コピーレフトは無い」と題材ごとの一覧で示している（[PROVENANCE.md](https://github.com/datacurve-ai/deep-swe/blob/main/PROVENANCE.md)）。比べた中の GitHub の Issue から作る候補は、課題の文が第三者の書いた Issue の写しになる。
+- 題材が 1 チケットに近い。113 題材のうち 106 が機能の追加の依頼で、参照の解答の変更は中央値で約 640 行・6 ファイル。
+- 判定が題材ごとに閉じている。判定のスクリプトと試験が題材のディレクトリにあり、結果は 1 つの JSON（`reward.json`）で読める。リポジトリごとの試験の出力の読み取りを flywheel に持たなくてよい。
+- 題材ごとの像が配られていて、タグと一緒に digest で固定できる。
+
+引き受ける弱み:
+
+- 像は `linux/amd64` だけ（113 題材すべての manifest で確かめた）。Apple Silicon ではエミュレーションで動かすことになる（Docker Desktop には [Rosetta を使う設定](https://docs.docker.com/desktop/settings-and-maintenance/settings/)がある）。**調査では、Apple Silicon で像 1 つを取得できることまでを確かめた。コンテナを起動して判定が通ることは未確認**（調査の実行環境の権限で、コンテナの起動が拒まれた）。
+- 観点②は △ のまま選ぶ。理由: 比べた候補に②が ○ のものは無かった（見た範囲で arm64 の像があるのは SWE-bench だけで、その対応は実験的とされ、SWE-bench は観点④を満たさない）。DeepSWE の像は digest を指定して取得でき、Docker Desktop は amd64 の像を Apple Silicon で動かすエミュレーションを持つので、「満たさない」ではなく「起動の確かめが残っている」と読んだ。下の「実物のコンテナでの確かめ」で動かないと分かったときは、この選定をやり直す。
+- 像が大きい（圧縮した状態で、デフォルトの 10 題材の合計が約 11 GB、フルの 30 題材の合計が約 32 GB。層の共有があれば実際はこれより小さい）。判定のコンテナには 8 GB のメモリを割り当てる。
+- 題材が大きいので、1 試行の時間と費用は小さい修正の題材より大きくなる。
+- SWE-bench より新しく、広まりは小さい。
+- 配布元は、エージェントも題材の像の中（依存が入った環境・ネットワークなし）で動かす。flywheel の試行は手元で回すので、手元に無い処理系や依存の題材では、フローが試験を走らせられないことがある。成績を配布元の順位表の値と直接は比べない。
+- **答えが漏れうる。S1 では防がない**。配布元のリポジトリは公開で、判定の試験（`tasks/<題材の識別>/tests/`）と参照の解答（`tasks/<題材の識別>/solution/solution.patch`）が決まった場所にある。配布元はエージェントをネットワークなしで動かすが、flywheel の試行は手元のネットワークのある環境で回るので、フローの子はこれらを取得できる（元のプロジェクトの、起点より後のコミットも同じ）。クリティカル設計決定の「判定の試験を判定の時まで見せない」が防ぐのは、flywheel が手元に置くファイルから漏れることだけ。タスクの文面には配布元の名前・URL を書かないが、探すことは止められない。成績は同じ条件で回したフローどうしの目安として読み、配布元の値と比べられる能力の測定とは読まない。ウェブの検索や取得を使う定義は、有利に出うる。
+
+比べた候補（○ 満たす・△ 留保がある・× 満たさない）。観点は上の 4 つで、①試験で通過を決められる ②判定の像が手に入り手元の docker で動く ③大きさが 1 チケットに近い ④ライセンスが組み込みを許す。
+
+| 候補 | ① | ② | ③ | ④ | 出どころ |
+|---|---|---|---|---|---|
+| **DeepSWE v1.1** | ○ 通るべき試験と壊してはいけない試験を持つ | △ 配布元の像がある。amd64 だけ | ○ 機能の追加が中心 | ○ Apache-2.0。元のプロジェクトはすべて許容型。課題の文は配布元が書いたもの | <https://github.com/datacurve-ai/deep-swe> |
+| SWE-bench Verified | ○ | △ 配布元の像は amd64。arm64 の対応は実験的とされる | △ 500 題材のうち 194 が「15 分未満」、261 が「15 分〜1 時間」の見積もりで、小さい修正が多い | × データセットにライセンスの表示が無い（判定の道具は MIT） | <https://huggingface.co/datasets/SWE-bench/SWE-bench_Verified>・<https://github.com/SWE-bench/SWE-bench> |
+| SWE-bench Lite | ○ | △ Verified と同じ配布元の仕組み（像は個別に確かめていない） | △ Verified と同じ作り方 | × データセットにライセンスの表示が無い | <https://huggingface.co/datasets/SWE-bench/SWE-bench_Lite> |
+| Multi-SWE-bench | ○ | △ 配布元の像がある（1 つを見て amd64） | ○ Issue の解決（大きさは測っていない） | △ 「CC0。ただし ByteDance の持つ権利の範囲で、元のプロジェクトのライセンスに従うこと」 | <https://huggingface.co/datasets/ByteDance-Seed/Multi-SWE-bench> |
+| Aider polyglot（Exercism） | ○ | × 判定の像の配布が無く、配布元の Dockerfile から作る | × 1 ファイルの練習問題で、リポジトリと起点のコミットを持たない | ○ 元の Exercism の各言語のリポジトリは MIT | <https://github.com/Aider-AI/polyglot-benchmark>・<https://github.com/Aider-AI/aider/tree/main/benchmark> |
+| SWE-rebench | ○ | △ 配布元の像がある（1 つを見て amd64） | ○ Issue の解決（大きさは測っていない） | △ CC-BY-4.0。題材ごとに元のリポジトリのライセンスに従う。課題の文は第三者の Issue | <https://huggingface.co/datasets/nebius/SWE-rebench> |
+| SWE-PolyBench Verified | ○ | △ 作り済みの像は x86_64 で、配布元とは別の名前空間（GHCR）にある | ○ Issue の解決（大きさは測っていない） | △ MIT。課題の文は第三者の Issue | <https://huggingface.co/datasets/AmazonScience/SWE-PolyBench_Verified>・<https://github.com/amazon-science/SWE-PolyBench> |
+| SWE-bench-Live | ○ | △ 配布元の像がある（1 つを見て amd64） | ○ Issue の解決（大きさは測っていない） | △ MIT の表示。GPL のリポジトリ（pylint）の題材を含み、題材ごとの確かめが要る | <https://huggingface.co/datasets/SWE-bench-Live/SWE-bench-Live> |
+| SWE-bench Pro | ○ | △ 配布元の像がある（アーキテクチャは確かめていない） | ○ Issue の解決（大きさは測っていない） | △ データセットのライセンスの指定が無く、「題材の中身は元のリポジトリのライセンスに従う」 | <https://huggingface.co/datasets/ScaleAI/SWE-bench_Pro> |
+
+#### 題材の選び方
+
+次の規則で機械的に選んだ（成績を見て選び替えない）。
+
+1. 113 題材を、題材の識別の SHA-256 の昇順に並べる。
+2. 言語ごとの数を、全体の比に近くなるように決める。フルは Go 9・Python 9・TypeScript 9・JavaScript 1・Rust 2。デフォルトは Go 3・Python 3・TypeScript 3・Rust 1。
+3. 言語を Rust・JavaScript・Go・Python・TypeScript の順に見て、1 の並びの先頭から取る。元のリポジトリが同じ題材は 2 つ取らない。
+4. デフォルトは、フルに取った題材の、言語ごとの先頭から取る（そのためフルに含まれる）。
+
+題材の組の中の並びは下の番号の順にする（途中で止めても言語が偏りにくいように、言語を交ぜてある）。
+
+**デフォルト（10 題材）**
+
+| # | 題材の識別 | 言語 | 元のプロジェクトのライセンス |
+|---|---|---|---|
+| 1 | `etree-xml-diff-patch` | Go | BSD-2-Clause |
+| 2 | `numba-stencil-boundary-modes` | Python | BSD-2-Clause |
+| 3 | `clack-async-autocomplete-options` | TypeScript | MIT |
+| 4 | `oxvg-structural-selector-preservation` | Rust | MIT |
+| 5 | `task-task-graph-export` | Go | MIT |
+| 6 | `fastapi-deprecation-response-headers` | Python | MIT |
+| 7 | `obsidian-linter-auto-table-of-contents` | TypeScript | MIT |
+| 8 | `opa-template-string-reconstruction` | Go | Apache-2.0 |
+| 9 | `kombu-single-active-consumer-priority` | Python | BSD-3-Clause |
+| 10 | `claude-code-by-agents-recursive-delegation` | TypeScript | MIT |
+
+**フル（30 題材）**: 1〜10 はデフォルトと同じ題材。
+
+| # | 題材の識別 | 言語 | 元のプロジェクトのライセンス |
+|---|---|---|---|
+| 1 | `etree-xml-diff-patch` | Go | BSD-2-Clause |
+| 2 | `numba-stencil-boundary-modes` | Python | BSD-2-Clause |
+| 3 | `clack-async-autocomplete-options` | TypeScript | MIT |
+| 4 | `oxvg-structural-selector-preservation` | Rust | MIT |
+| 5 | `task-task-graph-export` | Go | MIT |
+| 6 | `fastapi-deprecation-response-headers` | Python | MIT |
+| 7 | `obsidian-linter-auto-table-of-contents` | TypeScript | MIT |
+| 8 | `opa-template-string-reconstruction` | Go | Apache-2.0 |
+| 9 | `kombu-single-active-consumer-priority` | Python | BSD-3-Clause |
+| 10 | `claude-code-by-agents-recursive-delegation` | TypeScript | MIT |
+| 11 | `pebble-durability-wait-apis` | Go | BSD-3-Clause |
+| 12 | `psd-tools-blend-range-api` | Python | MIT |
+| 13 | `vitest-duration-sharding` | TypeScript | MIT |
+| 14 | `testem-bail-on-test-failure` | JavaScript | MIT |
+| 15 | `goreleaser-retry-publish-auditing` | Go | MIT |
+| 16 | `aiomonitor-task-snapshots-diff` | Python | Apache-2.0 |
+| 17 | `eicrud-keyset-pagination-cursor` | TypeScript | MIT |
+| 18 | `wasmi-trap-coredumps` | Rust | Apache-2.0 OR MIT |
+| 19 | `ytt-jsonpath-query-api` | Go | Apache-2.0 |
+| 20 | `mashumaro-flattened-dataclass-fields` | Python | Apache-2.0 |
+| 21 | `happy-dom-abort-pending-body-reads` | TypeScript | MIT |
+| 22 | `anko-default-function-arguments` | Go | MIT |
+| 23 | `mobly-grouped-test-barriers` | Python | Apache-2.0 |
+| 24 | `drizzle-orm-window-function-builders` | TypeScript | Apache-2.0 |
+| 25 | `arcane-drift-detection-baselines` | Go | BSD-3-Clause |
+| 26 | `mnamer-daemon-watch-lifecycle` | Python | MIT |
+| 27 | `ink-grid-box-layout` | TypeScript | MIT |
+| 28 | `tengo-destructuring-bindings` | Go | MIT |
+| 29 | `cattrs-partial-structuring-recovery` | Python | MIT |
+| 30 | `cliffy-config-file-parsing` | TypeScript | MIT |
+
+**実物のコンテナでの確かめ**: 題材の組が main に入った後、最初の実物のベンチマークの実行の前に、人（オーナー）がコンテナの実行環境のある手元で行う。題材の組を埋め込むタスクの完了条件には入れない（そのタスクの試験は、コンテナを起動する口を差し替えて行う）。30 題材のそれぞれで、配布元の参照の解答（`solution/solution.patch`）を下の「判定」の決まりで判定して「通過」になることを確かめる。それまで上の一覧は暫定とする。通らない題材があれば、同じ言語の 1 の並びで次の題材（元のリポジトリが重ならないもの）に差し替える変更を出し、この一覧と埋め込むデータを直す（組の版が変わるので、差し替えの前後の成績は同じ表に混ざらない）。参照の解答は埋め込まない。
+
+#### 題材の組の版
+
+版は、組のデータを次の形で直列化したバイト列の SHA-256 の、16 進の先頭 12 桁にする。題材の入れ替え・並び替え・課題の文・判定の試験・像の digest・時間の上限のどれが変わっても版が変わり、番号の上げ忘れが起きない。
+
+- 含めるのは、下の欄の表のうち `version` を除く全部。表の外で一緒に埋め込むもの（DeepSWE のライセンスの本文・注記）は含めない。
+- 形は JSON で、Go の `encoding/json` で書き出す。オブジェクトはすべて map にして（キーがバイト順に並ぶ）、字下げと末尾の改行を付けず、HTML の文字の置き換えをしない（`SetEscapeHTML(false)` にし、`Encode` が付ける改行は除く）。
+- `tasks` は組の中の並びの順の配列。`judge_files` はファイル名をキー、ファイルのバイト列の base64（標準の形）を値にするオブジェクト。`timeout_sec`・`cpus`・`memory_mb` は整数、ほかは文字列。
+
+#### 題材の組に持たせる欄（案）
+
+| 単位 | 欄 | 中身 |
+|---|---|---|
+| 組 | `name` | `default` か `full` |
+| 組 | `version` | 上の「題材の組の版」 |
+| 組 | `source_url`・`source_commit` | 配布元のリポジトリと、取ったコミット |
+| 組 | `tasks` | 題材の並び |
+| 題材 | `id` | 題材の識別（配布元のディレクトリの名前） |
+| 題材 | `language` | 言語 |
+| 題材 | `repo_url`・`base_commit` | `task.toml` の `repository_url`・`base_commit_hash` |
+| 題材 | `instruction` | `instruction.md`。末尾の「IMPORTANT: Please work on this in a new branch from main and commit everything when you are done.」の行は除く（ブランチとコミットはフローが扱う。従うと作業ブランチが変わり、判定する先頭がずれる） |
+| 題材 | `image`・`image_digest`・`platform` | `task.toml` の `docker_image`、その manifest の digest、`linux/amd64` |
+| 題材 | `judge_files` | `tests/` の `test.sh`・`grader.py`・`test.patch`・`config.json`（配布元のまま） |
+| 題材 | `judge_command` | `bash /tests/test.sh` |
+| 題材 | `pass_rule` | `deepswe_reward`（下の「判定」の 1） |
+| 題材 | `timeout_sec` | `1800` |
+| 題材 | `network` | `none` |
+| 題材 | `cpus`・`memory_mb` | `2`・`8192`（`task.toml` の `[verifier.environment]`） |
+| 題材 | `upstream_license` | 元のプロジェクトのライセンスの名前と表示の文 |
+
+ライセンスの条件を守るため、題材の組と一緒に、DeepSWE の Apache-2.0 の本文、元のプロジェクトのライセンスの表示（著作権の表示と本文）、課題の文から上の 1 行を除いたことの注記を埋め込む。判定の試験の大きさは、30 題材の合計で圧縮前に約 5.3 MB。
+
+題材のリポジトリを作るときは、起点のコミットより後の履歴を持ち込まない（起点のコミットだけを取得する。配布元の像も、起点より後の履歴を消している）。
+
 ### 回すフロー
 
 - 回すフローは名前で 1 つ以上選ぶ。名前の探し方は `flywheel flow start` と同じ（ワークスペースの `.flywheel/flows/<名前>.yaml` があればそれ、無ければ組み込み）。
@@ -96,6 +227,27 @@
   3. 判定の試験のファイルを作業の中身にどう重ねるか、何を「試験を当てられない」とするか。
   4. 判定のコンテナの中でネットワークを使えるか。
 - フローが終わりの所まで来ずに止まった試行（失敗・答えを待つ所）は、判定をせず「未通過」とし、止まった理由を残す（取り消した試行に当たるものを除く）。
+
+#### 判定の決まり（DeepSWE v1.1 に合わせる）
+
+配布元の判定のやり方（題材ごとの [`task.toml`](https://github.com/datacurve-ai/deep-swe/tree/main/tasks)・`tests/test.sh`・`tests/grader.py`）に合わせる。配布元は、エージェントのコミットを差分にして取り出し、エージェントが触っていない別のコンテナに当てて採点する。`grader.py` は全題材で同じ内容。
+
+1. **何をもって通過とするか**: コンテナの終了コードではなく、`/logs/verifier/reward.json` を読み、`reward` が `1` なら「通過」、それ以外は「未通過」。`reward` が `1` になるのは、通るべき試験（`config.json` の `f2p_node_ids`。1 件以上）がすべて通り、壊してはいけない試験（`p2p_node_ids`）が 1 件も落ちないとき。結果に現れない試験と飛ばされた試験は、落ちたものに数える。`reward.json` が書かれなかったとき（配布元の `test.sh` は代わりに `reward.txt` に `-1` を書く）は「未通過」（理由: 試験を走らせられない。下の 3 に当たるものを除く）。
+2. **時間の上限**: 1800 秒（`task.toml` の `[verifier]` の `timeout_sec`）。判定のコマンドを起動してから数え、像の取得の時間は入れない。超えたらコンテナを止めて「未通過」（理由: 時間切れ）。
+3. **判定の試験の重ね方**: 作業ブランチの先頭のコミットの中身は、`git diff --binary <起点のコミット> <作業ブランチの先頭>` の差分にして、題材の像から新しく起動したコンテナの `/logs/artifacts/model.patch` に置く。判定の試験のファイル（`judge_files`）は `/tests/` に置いて、`bash /tests/test.sh` を起動する。像の `/app` には起点のコミットのリポジトリがあり、`grader.py` が次の順で重ねる。差分が触るファイルを起点の中身に戻して差分を当てる → `test.patch` が触るファイルを `HEAD` の中身に戻して `test.patch` を当てる（作業の側が同じ試験のファイルを直していても、判定の試験が勝つ）。「試験を当てられない」とするのは次の 2 つ。
+   - 作業の差分が当たらない（`reward.json` に `apply_failed` が付く）。
+   - `test.patch` が当たらない（`reward.json` が書かれず、出力に `[verifier] ERROR: test.patch failed to apply` が出る）。
+
+   差分が空（コミットが無い）のときは、起点のままの中身を判定する（通るべき試験が落ちるので「未通過」。理由は「試験を当てられない」ではない）。
+4. **ネットワーク**: 使えない（`task.toml` の `[verifier]` の `network_mode = "no-network"`）。コンテナは `--network none` で起動する。像の取得はコンテナを起動する前に手元で行う。
+
+コンテナは `--platform linux/amd64`・`--cpus 2`・`--memory 8g` で起動する。判定の試験のファイルと差分をコンテナへ渡すために手元へ書き出す場合は、評価の場所の外の一時の場所に置き、判定が終わったら消す（同じ題材を後で回すフローが読めないようにする）。
+
+手元が amd64 でない（Apple Silicon・arm64 の Linux）ときは、エミュレーションで判定する。扱いは次のとおり。
+
+- 時間の上限（1800 秒）とメモリ（8 GB）は、手元のアーキテクチャで変えない（同じ組の版は同じ条件で判定する）。エミュレーションは遅いので、時間切れが増えうる。
+- `start`・`resume` は、「判定の試験を走らせる環境」の「コンテナの実行環境が使える」に次の 2 つを含めて、フローの費用を使う前に確かめる。①`linux/amd64` のコンテナを起動できる（回す組の最初の題材の像を取得し、`--platform linux/amd64 --network none` で `true` を走らせる）。②`docker info` の `MemTotal` が 7.5 GiB 以上（8 GB を割り当てた VM は、表示がそれより少し小さくなる）。満たさなければ、作らず・回さずに、理由と準備の手順（エミュレーションの有効化・VM のメモリの増やし方）を示す。
+- 試行の記録に、`docker info` の `Architecture` と `MemTotal` を残す。手元のアーキテクチャが違う成績は、時間切れの起き方が違いうるものとして読む。
 
 ### 判定の試験を走らせる環境
 
