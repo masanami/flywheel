@@ -360,7 +360,7 @@ func TestFlowMetrics_DifferentContentHashesAreDifferentVersions(t *testing.T) {
 	}
 }
 
-// AC-2243dfc9・AC-e81ab5af: content の印が無ければ YAML のハッシュの版（content_sha256 の欄はそのハッシュ）、どちらも無ければ
+// AC-2243dfc9・AC-e81ab5af: content のハッシュが無ければ YAML のハッシュの版（content_sha256 の欄はそのハッシュ）、どちらも無ければ
 // フローの名前ごとに 1 つの unknown の版（content_sha256 は null）。
 func TestFlowMetrics_RunsWithoutAContentHashFallBackToYAMLOnlyOrUnknown(t *testing.T) {
 	t.Parallel()

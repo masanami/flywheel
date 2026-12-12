@@ -26,9 +26,9 @@ type FlowMetricsOptions struct {
 type FlowHashKind string
 
 const (
-	// FlowHashKindContent は定義が使うファイルの中身の全部から作った印（definition_content_sha256）。
+	// FlowHashKindContent は定義が使うファイルの中身の全部から作ったハッシュ（definition_content_sha256）。
 	FlowHashKindContent FlowHashKind = "content"
-	// FlowHashKindYAMLOnly は中身の印が無い実行の、定義のハッシュ（definition_sha256）で代える印。
+	// FlowHashKindYAMLOnly は中身のハッシュが無い実行の、定義のハッシュ（definition_sha256）で代えるもの。
 	FlowHashKindYAMLOnly FlowHashKind = "yaml_only"
 	// FlowHashKindUnknown はどちらの印も無い実行。フローの名前ごとに 1 つの版にまとめる。
 	FlowHashKindUnknown FlowHashKind = "unknown"
@@ -49,7 +49,7 @@ type FlowVersionMetrics struct {
 	Flow string
 	// Source は版に属する実行の定義の出どころを、重ねずに昇順に並べたもの。
 	Source []string
-	// ContentSHA256 は版の印の値（HashKind が yaml_only なら定義のハッシュ、unknown なら nil）。
+	// ContentSHA256 は版のハッシュの値（HashKind が yaml_only なら定義のハッシュ、unknown なら nil）。
 	ContentSHA256 *string
 	HashKind      FlowHashKind
 	// FirstSeenAt は版に属する実行の最も早い started_at の、ローカルの時刻の日付（YYYY-MM-DD）。

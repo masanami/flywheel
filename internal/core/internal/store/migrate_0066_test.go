@@ -62,7 +62,7 @@ func TestMigrations_0066_RequestDocument(t *testing.T) {
 		t.Errorf("request_document = %d rows, challenge = %d, requirement = %d, want 0/1/1", docs, challenges, requirements)
 	}
 
-	// 指す先は課題か要求の記録のどちらか 1 つだけで、指す先ごとに 1 件まで。指紋は 64 桁。
+	// 指す先は課題か要求の記録のどちらか 1 つだけで、指す先ごとに 1 件まで。ハッシュは 64 桁。
 	fp := strings.Repeat("0", 64)
 	for name, q := range map[string][]any{
 		"both":       {`INSERT INTO request_document (challenge_id, requirement_id, body, fingerprint, created_at) VALUES (1, 1, 'x', '` + fp + `', ` + ts + `)`},

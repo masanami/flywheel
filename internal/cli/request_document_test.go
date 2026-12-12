@@ -136,7 +136,10 @@ func TestShowText_RequestDocumentSection(t *testing.T) {
 	with := runText(t, ws, "show", "C-1")
 	assertContains(t, with, "要求の文書:\n")
 	assertContains(t, with, "(challenge)")
-	assertContains(t, with, cliSHA256(body))
+	assertContains(t, with, "ハッシュ: "+cliSHA256(body))
+	if strings.Contains(with, "指紋") {
+		t.Errorf("要求の文書の節に古い語「指紋」が残っている: %s", with)
+	}
 	assertContains(t, with, body+"\n")
 
 	if without := runText(t, ws, "show", "C-2"); strings.Contains(without, "要求の文書") {

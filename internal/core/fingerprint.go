@@ -61,7 +61,7 @@ func Fingerprint(body string) string {
 	return fmt.Sprintf("%d:%s", FingerprintVersion, hex.EncodeToString(sum[:])[:12])
 }
 
-// ContentFingerprint は Issue の題名と本文から、題名・本文が変わったかを見分ける指紋
+// ContentFingerprint は Issue の題名と本文から、題名・本文が変わったかを見分けるハッシュ
 // （"c1:<12桁小文字hex>"）を返す。Fingerprint（本文だけ・版つき）とは別の値で、取り込みの
 // 人間記入欄の更新の判定には使わない。題名は前後の空白を落とし、本文は Fingerprint と同じ正規化をする。
 func ContentFingerprint(title, body string) string {
