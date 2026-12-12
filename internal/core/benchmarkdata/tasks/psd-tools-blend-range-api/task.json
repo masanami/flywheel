@@ -1,0 +1,15 @@
+{
+  "id": "psd-tools-blend-range-api",
+  "language": "python",
+  "repo_url": "https://github.com/psd-tools/psd-tools",
+  "base_commit": "c5e03189188daa3c5589326a9d74506d7dc48bc9",
+  "image": "public.ecr.aws/d3j8x8q7/swe-bench-202605:kh72dq33t9djm894gqagmgpkhd82yvjv-v1.1",
+  "image_digest": "sha256:05d7f88b07f2420a6a5b0c2f0a3218047c2ffa07fe856358df2083958841f524",
+  "platform": "linux/amd64",
+  "judge_command": "bash /tests/test.sh",
+  "pass_rule": "deepswe_reward",
+  "timeout_sec": 1800,
+  "network": "none",
+  "cpus": 2,
+  "memory_mb": 8192
+}

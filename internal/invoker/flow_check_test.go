@@ -2,6 +2,7 @@ package invoker
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/masanami/flywheel/internal/core"
@@ -44,6 +45,10 @@ func TestCheckFlow_ResultsAndShape(t *testing.T) {
 	described, _ := contractInput(t, fakeClaudeFixture{Stdout: `{"definitions":[{"name":"ui-only","source":"workspace","kind":"new","path":"/ws/x.yaml","sha256":"abc","ok":true,"problems":[],"description":"画面だけの直し"}]}`})
 	if out, _ := NewLauncher().CheckFlow(context.Background(), described); len(out.Definitions) != 1 || out.Definitions[0].Description != "画面だけの直し" {
 		t.Errorf("description = %+v", out.Definitions)
+	}
+	declared, _ := contractInput(t, fakeClaudeFixture{Stdout: `{"definitions":[{"name":"mine","source":"workspace","kind":"new","path":"/ws/x.yaml","sha256":"abc","ok":true,"problems":[],"inputs":["task_file","task_id","worktree"]}]}`})
+	if out, _ := NewLauncher().CheckFlow(context.Background(), declared); len(out.Definitions) != 1 || !slices.Equal(out.Definitions[0].Inputs, []string{"task_file", "task_id", "worktree"}) {
+		t.Errorf("inputs = %+v", out.Definitions)
 	}
 	missing := core.ContractLaunchInput{Command: []string{"/no/such/flywheel", "flow", "check"}, TimeoutSec: 5}
 	if out, _ := NewLauncher().CheckFlow(context.Background(), missing); out.Result != core.RunResultLaunchFailed {

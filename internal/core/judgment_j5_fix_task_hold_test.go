@@ -527,13 +527,3 @@ func TestJ5FixTaskHold_ReleaseMergeInOnlyWithNoChecksIsStillWaitingChecks(t *tes
 		t.Fatalf("item = %+v resumes %v, want waiting_checks without a new resume", item, f.client.resumes)
 	}
 }
-
-// S3e はストアの版を上げない。後の区切りでマイグレーションを足すときは、この試験を消す。
-func TestJ5FixTaskHold_StoreSchemaVersionIsUnchanged(t *testing.T) {
-	t.Parallel()
-	const schemaVersionAtS3e = 67
-	s := newHeldSiblingFixture(t).s
-	if got := schemaVersionForTest(t, s); got != schemaVersionAtS3e {
-		t.Fatalf("schema version = %d, want %d", got, schemaVersionAtS3e)
-	}
-}

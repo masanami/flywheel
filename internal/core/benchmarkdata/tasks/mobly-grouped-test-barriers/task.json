@@ -1,0 +1,15 @@
+{
+  "id": "mobly-grouped-test-barriers",
+  "language": "python",
+  "repo_url": "https://github.com/google/mobly",
+  "base_commit": "ec052921917ef201e73cc8e275dc91c5706b345f",
+  "image": "public.ecr.aws/d3j8x8q7/swe-bench-202605:kh74b2m0tjfn59vq8btqrj774s821570-v1.1",
+  "image_digest": "sha256:e7f48723e4bf9244cbe5206fdcb204456383c31f43c5a16da98efadda057998f",
+  "platform": "linux/amd64",
+  "judge_command": "bash /tests/test.sh",
+  "pass_rule": "deepswe_reward",
+  "timeout_sec": 1800,
+  "network": "none",
+  "cpus": 2,
+  "memory_mb": 8192
+}
