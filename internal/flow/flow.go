@@ -276,7 +276,7 @@ func writeContractExit(env Env, d contractDoc, want int) int {
 }
 
 // versionDir は資材の展開先の版の名前。刻印の無いビルド（unknown）と未コミットの変更つきのビルド（+dirty）は、
-// 同じ名前で中身の違う写しを上書きしないよう、中身の印を足して分ける。
+// 同じ名前で中身の違う写しを上書きしないよう、中身のハッシュを足して分ける。
 func versionDir(version, digest string) string {
 	if version == "" || version == "unknown" || strings.Contains(version, "+dirty") || strings.Contains(version, "/") {
 		v := strings.NewReplacer("/", "_", "+", "-").Replace(version)
@@ -381,7 +381,7 @@ func previousBranchInputs(env Env, wf *workflow.Workflow, name string, raw []str
 	return rest
 }
 
-// reflectDeclaresChallengeIssue は、reflect の定義が入力 challenge_issue を宣言しているか。ワークスペースに置いていなければ組み込みで、宣言している。
+// reflectDeclaresChallengeIssue は、reflect の定義が入力 challenge_issue を宣言しているか。ワークスペースに置いていなければシステムで、宣言している。
 func reflectDeclaresChallengeIssue(workspace string) bool {
 	file, folder := workspaceDefinitionPaths(workspace, reflectFlowName)
 	if file == "" && folder == "" {

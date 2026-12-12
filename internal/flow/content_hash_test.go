@@ -14,7 +14,7 @@ import (
 	"github.com/masanami/flywheel/internal/flow/runstate"
 )
 
-// 固定の例の期待値。次の 40 バイトの sha256 を、印を作る関数を使わずに計算した値:
+// 固定の例の期待値。次の 40 バイトの sha256 を、ハッシュを作る関数を使わずに計算した値:
 // printf 'prompts/a.md\0003\000hi\nticket.yaml\0008\000name: x\n' | shasum -a 256
 const fixedExampleContentHash = "14547383dc7c99c1d685ad997b2047e1e2166003e94d822ea77528136278188e"
 
@@ -80,7 +80,7 @@ func embeddedFiles(t *testing.T, name string, helpers ...string) []contentFile {
 	return out
 }
 
-// ticketScriptHelpers は、組み込みの ticket のスクリプトが呼ぶ・読み込むスクリプト（YAML は直には指さない）。
+// ticketScriptHelpers は、システムの ticket のスクリプトが呼ぶ・読み込むスクリプト（YAML は直には指さない）。
 var ticketScriptHelpers = []string{"scripts/workspace-quality-gate.sh", "scripts/lib/declarations.sh"}
 
 func contentSHAOf(t *testing.T, d contractDoc) string {
@@ -91,8 +91,8 @@ func contentSHAOf(t *testing.T, d contractDoc) string {
 	return d.Definition.ContentSHA256
 }
 
-// rewriteBuiltin は、ワークスペースに展開した組み込みの資材のファイル rel を data に置き換える（無ければ作る）。
-// 組み込みの定義の中身だけを変えた版を作る（展開先の照合は印のファイルだけを見る）。
+// rewriteBuiltin は、ワークスペースに展開したシステムの資材のファイル rel を data に置き換える（無ければ作る）。
+// システムの定義の中身だけを変えた版を作る（展開先の照合はハッシュのファイルだけを見る）。
 func (f *fixture) rewriteBuiltin(rel, data string) {
 	f.t.Helper()
 	env, _, _ := f.env()
@@ -169,7 +169,7 @@ func TestChangingOnlyABuiltinPromptChangesTheContentHashButNotTheDefinitionHash(
 	}
 }
 
-// helloFiles は testdata の hello の定義が使うファイル。greet の指示文は組み込みから落ちる。
+// helloFiles は testdata の hello の定義が使うファイル。greet の指示文はシステムから落ちる。
 func helloFiles(t *testing.T, yaml, ownPrompt, fallbackPrompt string) []contentFile {
 	t.Helper()
 	return []contentFile{
@@ -281,7 +281,7 @@ func rawContentSHA(t *testing.T, out string) (string, bool) {
 	return v, ok
 }
 
-// helloRun は hello を始めて最初の待ちまで進め、start の標準出力と実行の識別、期待する印を返す。
+// helloRun は hello を始めて最初の待ちまで進め、start の標準出力と実行の識別、期待するハッシュを返す。
 func helloRun(t *testing.T, f *fixture) (startOut, id, want string) {
 	t.Helper()
 	src := f.placeFlow("hello", "hello")
@@ -316,8 +316,8 @@ func TestStartStatusAndResumeOutputTheContentHash(t *testing.T) { // AC-413186fc
 	if got, ok := rawContentSHA(t, out.String()); !ok || got != want {
 		t.Errorf("status: content_sha256 = %q (present %v), want %s", got, ok, want) // AC-9bbd11af
 	}
-	// 始めた後に、実行が読む定義の写し（実行のフォルダの definition/）のうち、開き直しの照合が見ない、組み込みから写した
-	// 指示文を変える。resume が印を写しから作り直すなら値が変わるが、始めたときの値のままであることを確かめる。
+	// 始めた後に、実行が読む定義の写し（実行のフォルダの definition/）のうち、開き直しの照合が見ない、システムから写した
+	// 指示文を変える。resume がハッシュを写しから作り直すなら値が変わるが、始めたときの値のままであることを確かめる。
 	st := f.load(id)
 	if st.Workflow.Path == "" || !strings.Contains(filepath.ToSlash(st.Workflow.Path), "/"+runstate.DefinitionDir+"/") {
 		t.Fatalf("the run does not read its copy of the definition: %q", st.Workflow.Path)
@@ -359,7 +359,7 @@ func TestCancelOutputsTheContentHash(t *testing.T) { // AC-85b305d6
 	}
 }
 
-// 始まりの記録に印が無い実行（この欄より前に始めた実行）は、欄を出さない（後から作り直さない）。
+// 始まりの記録にハッシュが無い実行（この欄より前に始めた実行）は、欄を出さない（後から作り直さない）。
 func TestContractOmitsTheContentHashWhenTheRunDidNotRecordIt(t *testing.T) {
 	for name, st := range map[string]*runstate.State{
 		"record without the hash": {Definition: &runstate.DefinitionRecord{Source: runstate.DefinitionBuiltin, SHA256: strings.Repeat("a", 64)}},

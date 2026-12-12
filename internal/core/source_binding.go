@@ -94,7 +94,7 @@ type sourceBinding struct {
 	UpstreamUpdatedAt     string // "" = 未設定（NULL）
 	ReadCommentsCount     int
 	ReadUpstreamUpdatedAt string // "" = 未設定（NULL）
-	// ContentFingerprint・ReadContentFingerprint は題名＋本文の指紋（ContentFingerprint 関数）の
+	// ContentFingerprint・ReadContentFingerprint は題名＋本文のハッシュ（ContentFingerprint 関数）の
 	// 観測値・既読の時点の値。"" = 未観測（NULL）。Fingerprint（本文だけ）とは別の値。
 	ContentFingerprint     string
 	ReadContentFingerprint string
@@ -182,7 +182,7 @@ type createSourceBindingInput struct {
 	UpstreamUpdatedAt     string
 	ReadCommentsCount     int
 	ReadUpstreamUpdatedAt string
-	// ContentFingerprint は題名＋本文の指紋。作成の時点で読んだ値として、既読の指紋にも同じ値を書く。
+	// ContentFingerprint は題名＋本文のハッシュ。作成の時点で読んだ値として、既読のハッシュにも同じ値を書く。
 	ContentFingerprint string
 }
 

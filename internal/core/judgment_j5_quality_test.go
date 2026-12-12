@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// #1520: 完了の検証（J5）の入力の「照合の結果」に、フローの品質ゲートの記録を、検証する版（PR の head）と照らして載せる。
+// #1520: 完了の検証（J5）の入力の「照合の結果」に、フローの品質ゲートの記録を、検証する版（PR の head）と突き合わせて載せる。
 // intakeFixture の PR の head は prChecks の "abc123"。
 
 // qualityOut は、フロー flow（空なら外部の委譲先）の契約の出力。steps に品質ゲートのステップ（quality）があるのは withStep のとき。

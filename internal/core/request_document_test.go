@@ -172,11 +172,11 @@ func TestRequestDocument_RequestFileWithRequirementIsRejected(t *testing.T) {
 	}
 }
 
-// AC-be5687ce: 課題を作る作業ログの細目に、要求の文書の指紋が入る（要求の記録を作る作業ログも同じ）。
+// AC-be5687ce: 課題を作る作業ログの細目に、要求の文書のハッシュが入る（要求の記録を作る作業ログも同じ）。
 func TestRequestDocument_CreateActivityCarriesTheFingerprint(t *testing.T) {
 	t.Parallel()
 	s, ws := newWorkspaceStore(t)
-	p := writeRequestFile(t, ws, "a.md", "指紋の本文")
+	p := writeRequestFile(t, ws, "a.md", "ハッシュの本文")
 	d := createWithRequestFile(t, s, "t", p)
 	rp := writeRequestFile(t, ws, "r.md", "要求の本文")
 	rr, err := s.CreateRequirement(context.Background(), ChannelCLI, CreateRequirementInput{Title: "r", RequestFile: &rp})
@@ -198,7 +198,7 @@ func TestRequestDocument_CreateActivityCarriesTheFingerprint(t *testing.T) {
 		}
 		switch a.EntityID {
 		case d.ID:
-			found["challenge"] = after["request_document_sha256"] == sha256Hex("指紋の本文")
+			found["challenge"] = after["request_document_sha256"] == sha256Hex("ハッシュの本文")
 		case rr.ID:
 			found["requirement"] = after["request_document_sha256"] == sha256Hex("要求の本文")
 		}

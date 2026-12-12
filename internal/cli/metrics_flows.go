@@ -33,10 +33,10 @@ func runMetricsFlows(a Args) (any, error) {
 	return textOutput{json: view.FromFlowMetrics(r), text: flowMetricsText(r)}, nil
 }
 
-// flowYAMLOnlyMark は YAML だけの印の版の hash の後ろに付ける印。
+// flowYAMLOnlyMark は YAML だけのハッシュの版の hash の後ろに付ける記号。
 const flowYAMLOnlyMark = "*"
 
-const flowYAMLOnlyNote = flowYAMLOnlyMark + " は「YAML だけの印」の版（定義の YAML だけのハッシュで、指示文・出力の型・スクリプトの違いは見分けない）"
+const flowYAMLOnlyNote = flowYAMLOnlyMark + " は「YAML だけのハッシュ」の版（定義の YAML だけから作ったハッシュで、指示文・出力の型・スクリプトの違いは見分けない）"
 
 var (
 	flowComparisonColumns = []string{
@@ -127,7 +127,7 @@ func flowStepCells(s core.FlowStepMetrics) []string {
 	}
 }
 
-// flowHashCell は版の印の先頭 12 文字。YAML だけの印には * を付け、印の無い版は - にする。
+// flowHashCell は版のハッシュの先頭 12 文字。YAML だけのハッシュには * を付け、ハッシュの無い版は - にする。
 func flowHashCell(v core.FlowVersionMetrics) string {
 	if v.HashKind == core.FlowHashKindUnknown || v.ContentSHA256 == nil {
 		return "-"

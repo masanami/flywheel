@@ -15,7 +15,7 @@ export const FLOW_STAGES = [
 ] as const;
 export type FlowStage = (typeof FLOW_STAGES)[number];
 
-// 組み込みの定義（ticket 系・reflect）のステップの識別 → 段。
+// システムの定義（ticket 系・reflect）のステップの識別 → 段。
 export const STEP_STAGES: Record<string, FlowStage> = {
   // 準備: 入力の確かめ・ブランチと作業ツリーの用意
   resolve: "prepare",

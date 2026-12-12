@@ -185,7 +185,7 @@ func (s *Store) RunBenchmark(ctx context.Context, deps BenchmarkRunDeps, id stri
 		}
 		definitions[name] = *v.Definition
 	}
-	// 組み込みの定義は写さないので、flywheel の更新で変わりうる。始めた時点と違う定義では回さない。
+	// システムの定義は写さないので、flywheel の更新で変わりうる。始めた時点と違う定義では回さない。
 	for _, trial := range run.Trials {
 		if !trial.Result.counted() && definitions[trial.Flow].SHA256 != trial.DefinitionSHA256 {
 			return fmt.Errorf("%w: the definition of the flow %q changed since %s was started (a built-in flow changes with flywheel); start a new benchmark run",

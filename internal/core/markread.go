@@ -40,7 +40,7 @@ type MarkReadResult struct {
 type readValues struct {
 	CommentsCount     int
 	UpstreamUpdatedAt string
-	// ContentFingerprint は取得した題名＋本文の指紋。"" なら既読の指紋を変えない。
+	// ContentFingerprint は取得した題名＋本文のハッシュ。"" なら既読のハッシュを変えない。
 	ContentFingerprint string
 }
 

@@ -286,7 +286,7 @@ func writeRequirement(b *strings.Builder, r *core.RequirementDetail) {
 	}
 }
 
-// writeRequestDocument は課題が読む要求の文書の節（種類・出どころ・指紋と本文の全文）を書く。要求の文書が無ければ何も書かない。
+// writeRequestDocument は課題が読む要求の文書の節（種類・出どころ・ハッシュと本文の全文）を書く。要求の文書が無ければ何も書かない。
 // 本文は複数行の文書として読ませるので、改行とタブは残し、端末の画面を書き換える制御文字だけを見える形にする。
 func writeRequestDocument(b *strings.Builder, doc *core.RequestDocument) {
 	if doc == nil {
@@ -309,7 +309,7 @@ func writeRequestDocument(b *strings.Builder, doc *core.RequestDocument) {
 	} else if doc.ExternalKey != nil {
 		fmt.Fprintf(b, "  出どころ: %s\n", escapeControl(*doc.ExternalKey))
 	}
-	fmt.Fprintf(b, "  指紋:     %s\n", doc.SHA256)
+	fmt.Fprintf(b, "  ハッシュ: %s\n", doc.SHA256)
 	b.WriteString("  本文:\n")
 	body := escapeControlKeepLines(doc.Body)
 	b.WriteString(body)
@@ -330,13 +330,13 @@ func writeSliceSplit(b *strings.Builder, s *core.SliceSplit) {
 }
 
 // challengeDetailText は --json 無しの show の表示。
-// flowDefinitionSourceText は委譲の実行が動いた定義の出どころの語（ワークスペースの定義・組み込み。閉集合の外は値のまま）。
+// flowDefinitionSourceText は委譲の実行が動いた定義の出どころの語（ワークスペースの定義・システム。閉集合の外は値のまま）。
 func flowDefinitionSourceText(source string) string {
 	switch source {
 	case core.FlowDefinitionSourceWorkspace:
 		return "ワークスペースの定義"
 	case core.FlowDefinitionSourceBuiltin:
-		return "組み込み"
+		return "システム"
 	}
 	return escapeControl(source)
 }
