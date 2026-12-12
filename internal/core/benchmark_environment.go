@@ -18,10 +18,10 @@ const benchmarkContainersHowTo = `準備の手順:
 - docker のコマンドを入れて起動し、docker info が応答することを確かめる（macOS は Docker Desktop など）
 - amd64 でない手元（Apple Silicon・arm64 の Linux）は、linux/amd64 のエミュレーションを有効にする（Docker Desktop は Settings の「Use Rosetta for x86_64/amd64 emulation on Apple Silicon」。arm64 の Linux は docker run --privileged --rm tonistiigi/binfmt --install amd64）
 - VM のメモリを 8 GB 以上にする（Docker Desktop は Settings > Resources > Memory。Colima は colima stop の後に colima start --memory 8）
-- 像を取得できるネットワークと、ディスクの空きを確かめる`
+- イメージを取得できるネットワークと、ディスクの空きを確かめる`
 
 // CheckBenchmarkContainers は題材の組 setName を判定できるコンテナの実行環境かを確かめる: docker が応答する・
-// メモリが 7.5 GiB 以上・組の最初の題材の像を取得して、ネットワークなしで true を走らせられる。
+// メモリが 7.5 GiB 以上・組の最初の題材のイメージを取得して、ネットワークなしで true を走らせられる。
 // 使えなければ、理由と準備の手順を持つ ErrBenchmarkContainersUnavailable。
 func CheckBenchmarkContainers(ctx context.Context, containers BenchmarkContainers, sets BenchmarkSetSource, setName string) error {
 	set, err := loadBenchmarkSet(sets, setName)
@@ -41,7 +41,7 @@ func CheckBenchmarkContainers(ctx context.Context, containers BenchmarkContainer
 	first := set.Cases[0]
 	image := first.imageRef()
 	if err := containers.EnsureImage(ctx, image, first.Platform); err != nil {
-		return unavailable(fmt.Sprintf("題材の像 %s を取得できません（%v）", image, err))
+		return unavailable(fmt.Sprintf("題材のイメージ %s を取得できません（%v）", image, err))
 	}
 	name, err := newBenchmarkContainerName("check")
 	if err != nil {

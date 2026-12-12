@@ -635,7 +635,7 @@ func TestBenchmarkResume_StartsNoTrialWhenDockerCannotBeUsed(t *testing.T) {
 	}
 }
 
-// 判定を差し替えなければ、回すプロセスは題材の像のコンテナで判定する。
+// 判定を差し替えなければ、回すプロセスは題材のイメージのコンテナで判定する。
 func TestBenchmark_JudgesEachTrialInTheContainerOfItsCase(t *testing.T) {
 	t.Setenv(benchContainerJudgeEnv, "1")
 	useBenchmarkTestDoubles(t)
