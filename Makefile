@@ -53,7 +53,7 @@ gate-pr-rerun:
 	@MAKE="$(MAKE)" GATE_PR_RERUN=1 sh scripts/gate-pr.sh
 
 ## gate: フルのゲート。make check に続けて make e2e を流す（CI のフルは同じ中身を別の手順・ジョブで流す）。
-## 組み込み reflect の昇格前検査で回す（.claude-harness/promotion-gate.json が呼ぶ）。
+## システム reflect の昇格前検査で回す（.claude-harness/promotion-gate.json が呼ぶ）。
 gate:
 	$(MAKE) check
 	$(MAKE) e2e

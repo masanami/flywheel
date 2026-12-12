@@ -1,5 +1,5 @@
-# ワークスペースの定義の試験に使う小さなフロー（組み込みに無い名前）。
-# greet は組み込みの指示文（prompts/sync-resolve.md。ワークスペースに置かない）、again はワークスペースの指示文（prompts/hello.md）を使う。
+# ワークスペースの定義の試験に使う小さなフロー（システムに無い名前）。
+# greet はシステムの指示文（prompts/sync-resolve.md。ワークスペースに置かない）、again はワークスペースの指示文（prompts/hello.md）を使う。
 schema: harness.workflow/v1
 id: hello
 description: ワークスペースの定義の試験

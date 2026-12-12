@@ -183,7 +183,7 @@ func ignoreBenchmarkDir(workspace string) error {
 }
 
 // copyBenchmarkDefinitions は dir/.flywheel/ へ、定義の解決に使うエージェントの宣言と、選んだワークスペースの定義の YAML と
-// 指示文（flows/prompts/）を写す。組み込みの定義は写さない（ワークスペースに無い名前は組み込みで動く）。
+// 指示文（flows/prompts/）を写す。システムの定義は写さない（ワークスペースに無い名前はシステムで動く）。
 // 写す YAML は確かめが解決したファイル（Path）。ファイル名は選んだ名前と違うことがある（Codex のワークスペースの ticket は
 // ticket-codex.yaml）。そのファイルが無ければ ErrValidation。
 func (s *Store) copyBenchmarkDefinitions(dir string, flows []string, checked map[string]FlowCheckDefinition) error {

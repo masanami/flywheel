@@ -51,15 +51,86 @@ func basisCounts(root, path string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// countableBasis は basis のうち、根拠として数えられるものの件数を返す。
-func countableBasis(root string, basis []SupervisorBasis) int {
+// countableBasisIn は basis のうち、根拠として数えられるものの件数を返す。
+// その待ちの実行の記録の場所 runRecordDir（runRecordLocation の値。契約の待ちで run_record_basis が真のときだけ渡す。空なら無し）の下の通常のファイルも数える。
+func countableBasisIn(root, runRecordDir string, basis []SupervisorBasis) int {
 	n := 0
 	for _, b := range basis {
-		if basisCounts(root, b.Path) {
+		if basisCounts(root, b.Path) || (runRecordDir != "" && runRecordBasisCounts(root, runRecordDir, b.Path)) {
 			n++
 		}
 	}
 	return n
+}
+
+// runRecordsDirParts は、フローの実行の記録の置き場（ワークスペースの根からの相対）の要素。internal/flow は import しないので、ここで名前を持つ。
+var runRecordsDirParts = []string{flywheelDirName, "flow", "runs"}
+
+// validRunRecordID は、契約の実行の外部の run の ID が 1 つのパスの要素として正しいかを返す（空・空白だけ・`.`・`..`・区切り・NUL を含むものは正しくない）。
+func validRunRecordID(id string) bool {
+	if strings.TrimSpace(id) == "" || id == "." || id == ".." {
+		return false
+	}
+	return !strings.ContainsAny(id, "/\\\x00") && filepath.Base(id) == id
+}
+
+// runRecordLocation は、契約の実行の外部の run の ID から、その待ちの実行の記録の場所（ワークスペースの根からの相対。末尾は `/`）を組み立てる。
+// 場所は flywheel が ID から作る（委譲先が書いた場所は使わない）。ID が 1 つのパスの要素として正しくなければ、場所は無い（空と false）。
+func runRecordLocation(externalRunID string) (string, bool) {
+	if !validRunRecordID(externalRunID) {
+		return "", false
+	}
+	return filepath.ToSlash(filepath.Join(append(slices.Clone(runRecordsDirParts), externalRunID)...)) + "/", true
+}
+
+// runRecordBasisCounts は、根拠の場所 path が、その待ちの実行の記録の場所 runRecordDir（runRecordLocation の値）の下の通常のファイルとして、
+// 数えられるかを返す。root はワークスペースの根。リンクを解決した後の場所が、実行の記録のディレクトリの下に無いもの・通常のファイルでないもの・存在しないものは数えない。
+// 実行の記録のディレクトリ自身とその祖先も、リンクを解決した後が、解決したワークスペースの根の下の .flywheel/flow/runs/<外部の run の ID> そのものでなければ数えない（ワークスペースの外・ほかの run へのリンクも数えない）。
+// 場所の内外は、親のディレクトリが同じファイルかで比べる（大文字と小文字を区別しないファイルシステムで、書き方を変えて抜けさせない）。
+func runRecordBasisCounts(root, runRecordDir, path string) bool {
+	if strings.TrimSpace(path) == "" || strings.TrimSpace(root) == "" || strings.TrimSpace(runRecordDir) == "" {
+		return false
+	}
+	runDir := filepath.Join(root, filepath.FromSlash(runRecordDir))
+	realRunDir, err := filepath.EvalSymlinks(runDir)
+	if err != nil {
+		return false
+	}
+	if realRunDir, err = filepath.Abs(realRunDir); err != nil {
+		return false
+	}
+	if info, err := os.Stat(realRunDir); err != nil || !info.IsDir() {
+		return false
+	}
+	// 実行の記録のディレクトリ自身と、その祖先（.flywheel・flow・runs）にリンクがあって、解決した後の場所が、解決したワークスペースの根の下の
+	// <置き場>/<外部の run の ID> そのものでなければ数えない（ワークスペースの外・置き場の外・ほかの run を指すリンクを断つ。名前は大文字と小文字を区別して比べる）。
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return false
+	}
+	if realRoot, err = filepath.Abs(realRoot); err != nil {
+		return false
+	}
+	wantRunDir := filepath.Join(append(append([]string{realRoot}, runRecordsDirParts...), filepath.Base(filepath.FromSlash(strings.TrimSuffix(runRecordDir, "/"))))...)
+	if realRunDir != wantRunDir {
+		return false
+	}
+	target := path
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(root, target)
+	}
+	resolved, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		return false
+	}
+	if resolved, err = filepath.Abs(resolved); err != nil {
+		return false
+	}
+	if info, err := os.Stat(resolved); err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	_, ok := partsBelow(resolved, realRunDir)
+	return ok
 }
 
 // isUnderStoreDir は、書かれた場所 target（リンクを解決する前）が、root 直下のストアの置き場の下かを返す。

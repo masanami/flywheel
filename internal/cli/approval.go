@@ -670,6 +670,9 @@ func buildApprovalSummary(p *core.ApprovalPreview, decision core.ApprovalDecisio
 		// 本文は複数行の文書として読ませるが、各行を字下げして要約の見出し行と見分けられるようにする。
 		fmt.Fprintf(&b, "計画 v%d:\n%s", p.PlanVersion, indentLines(escapeControlKeepLines(p.PlanBody), "    "))
 		writePlanStageSummary(&b, p)
+		if p.HasSourceBinding {
+			b.WriteString(view.SourceIssueScopeLine(p.PlanSourceIssueScope) + "\n")
+		}
 	} else {
 		fmt.Fprintf(&b, "完了条件:    %s\n", escapeControl(p.DoneCriteria))
 		writeDirectCompletionSummary(&b, p)

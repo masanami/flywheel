@@ -381,7 +381,7 @@ func mergeRoundPhases(acc, round []CyclePhaseResult) []CyclePhaseResult {
 	return acc
 }
 
-// progressFingerprint は「進み」の判定に使う、ストアの状態の指紋を返す。回りの前と後で指紋が変わったことを、進みとする。
+// progressFingerprint は「進み」の判定に使う、ストアの状態のハッシュを返す。回りの前と後でハッシュが変わったことを、進みとする。
 // 見るのは、課題の状態・タスクの進み・契約の実行の記録した状態（終わったかどうかを含む）と「入れてよい」を返した印・
 // 不可逆操作の状態・保留の開閉・区切りを分ける記録の状態。失敗や見送りの記録（実行の記録・作業ログ）は見ない（増えただけの回りは、進みに数えない）。
 func (s *Store) progressFingerprint(ctx context.Context) (string, error) {

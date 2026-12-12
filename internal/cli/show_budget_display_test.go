@@ -100,3 +100,24 @@ func TestShowText_IntegrationRefAppearsOnlyWhenRecorded(t *testing.T) {
 		t.Errorf("output lacks the integration ref:\n%s", out)
 	}
 }
+
+// AC-3f5bd50c: show --json の challenge.source_issue_scope は、列の値に応じて "partial"・"whole"・null を出す（記録が無ければ、鍵があって null）。
+func TestShowJSON_ChallengeCarriesSourceIssueScope(t *testing.T) {
+	t.Parallel()
+	ws, id := budgetShownWorkspace(t)
+	for _, tc := range []struct {
+		name   string
+		column string
+		want   any
+	}{
+		{"記録が無い", "NULL", nil},
+		{"partial", "'partial'", "partial"},
+		{"whole", "'whole'", "whole"},
+	} {
+		coretest.Exec(t, ws, `UPDATE challenge SET source_issue_scope = `+tc.column+` WHERE id = 1`)
+		ch := runJSON(t, ws, "show", id, "--json")["challenge"].(map[string]any)
+		if v, has := ch["source_issue_scope"]; !has || v != tc.want {
+			t.Errorf("%s: source_issue_scope = %v (present=%v), want %v", tc.name, v, has, tc.want)
+		}
+	}
+}

@@ -18,7 +18,7 @@ import (
 	"github.com/masanami/flywheel/internal/flow/engine"
 )
 
-// flywheel flow（組み込みのフローの入口）の配線の試験。進め方そのものは internal/flow の試験が持つ。ここは、引数の解釈・
+// flywheel flow（システムのフローの入口）の配線の試験。進め方そのものは internal/flow の試験が持つ。ここは、引数の解釈・
 // help の表示・終了コードと標準出力が cli を通って届くことを、この試験のバイナリを子プロセスとして起動して確かめる。
 // 子プロセスの環境は、委譲の子の目印（FLYWHEEL_DELEGATED_RUN）を外して明示する（目印の拒否を検査する試験だけが付ける）。
 

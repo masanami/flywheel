@@ -1,6 +1,6 @@
 #!/bin/bash
-# resolve-ticket.sh [--issue <番号>] [--base <ブランチ>] [--task_file <絶対パス>] [--task_id T-<番号>] [--uses_integration true|false] [--challenge_id <ID>] [--challenge_issue <番号>]
-# resolve-ticket.sh --links_only true [--challenge_issue <番号>]   （reflect の links の段）
+# resolve-ticket.sh [--issue <番号>] [--base <ブランチ>] [--task_file <絶対パス>] [--task_id T-<番号>] [--uses_integration true|false] [--challenge_id <ID>] [--challenge_issue <番号>] [--keep_open_issue <番号>]
+# resolve-ticket.sh --links_only true [--challenge_issue <番号>] [--keep_open_issue <番号>]   （reflect の links の段）
 #
 # ticket ワークフローの最初のステップ（docs/harness-runtime-design.md §3.3・§3.4・§5.6.2。/impl の「base の決定」I2・I3 を切り出したもの）。
 #   0. 入力どうしの条件を確かめる（YAML の文法は持たない。§3.1）。満たさなければ input_invalid（gh・git は呼ばない）。
@@ -13,6 +13,9 @@
 #      closes を 0（closing キーワードを書かない）にする。どちらの行も無ければ closes は Issue 自身、refs は空（従来どおり）
 #      uses_integration が true で --challenge_issue（課題の取り込み元の Issue）があれば、その番号は closes でなく refs に入れる
 #      （閉じるのは昇格の PR）。取り込み元の本文が Closes: なし なら何も変えない。uses_integration が true でなければ読まない
+#      --keep_open_issue（範囲が一部だけの課題の取り込み元の Issue）が決めた closes と同じ番号なら、closes を 0 にして refs に移す。
+#      統合先を使わない実行で issue と、統合先を使う実行で challenge_issue と同じ番号なら、本文の Closes: 行（Closes: なし を含む）に依らず refs に足す。
+#      --links_only true で challenge_issue と同じ番号なら、gh を呼ばずに closes を 0 にする（昇格の PR に Closes を書かない）
 #
 # stdout に JSON を 1 つ出す（schemas/resolve-ticket.json）。outcome は ok | base_missing | links_invalid | input_invalid |
 # 出力の integration は create（uses_integration が true で ok）| none。key は名前の鍵（task-<n> か issue-<n>。作業ツリーの場所とブランチの名前に使う）、scope は作業の範囲の正本
@@ -36,11 +39,13 @@ task_id=""
 uses_integration=""
 challenge_id=""
 challenge_issue=""
+keep_open_issue=""
+keep_open_given=false
 links_only=""
-usage="usage: resolve-ticket.sh [--issue <number>] [--base <branch>] [--task_file <absolute path>] [--task_id T-<number>] [--uses_integration true|false] [--challenge_id <id>] [--challenge_issue <number>] [--links_only true]"
+usage="usage: resolve-ticket.sh [--issue <number>] [--base <branch>] [--task_file <absolute path>] [--task_id T-<number>] [--uses_integration true|false] [--challenge_id <id>] [--challenge_issue <number>] [--keep_open_issue <number>] [--links_only true]"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --issue|--base|--task_file|--task_id|--uses_integration|--challenge_id|--challenge_issue|--links_only)
+    --issue|--base|--task_file|--task_id|--uses_integration|--challenge_id|--challenge_issue|--keep_open_issue|--links_only)
       if [ $# -lt 2 ]; then echo "Error: $1 needs a value ($usage)" >&2; exit 2; fi
       case "$1" in
         --issue) issue="$2"; issue_given=true ;;
@@ -50,6 +55,7 @@ while [ $# -gt 0 ]; do
         --uses_integration) uses_integration="$2" ;;
         --challenge_id) challenge_id="$2" ;;
         --challenge_issue) challenge_issue="$2" ;;
+        --keep_open_issue) keep_open_issue="$2"; keep_open_given=true ;;
         --links_only) links_only="$2" ;;
       esac
       shift 2 ;;
@@ -63,6 +69,10 @@ if [ "$issue_given" = true ] && ! [[ "$issue" =~ ^[1-9][0-9]*$ ]]; then
 fi
 if [ -n "$challenge_issue" ] && ! [[ "$challenge_issue" =~ ^[1-9][0-9]*$ ]]; then
   echo "Error: --challenge_issue must be a positive integer, got '${challenge_issue}'" >&2
+  exit 2
+fi
+if [ "$keep_open_given" = true ] && ! [[ "$keep_open_issue" =~ ^[1-9][0-9]*$ ]]; then
+  echo "Error: --keep_open_issue must be a positive integer, got '${keep_open_issue}'" >&2
   exit 2
 fi
 if ! command -v jq >/dev/null 2>&1; then
@@ -122,7 +132,10 @@ if [ "$links_only" = true ]; then
   closes=0
   outcome="ok"
   message=""
-  if [ -n "$challenge_issue" ]; then
+  if [ -n "$challenge_issue" ] && [ "$challenge_issue" = "$keep_open_issue" ]; then
+    # 範囲が一部だけの課題。取り込み元の本文は読まず、昇格の PR に Closes を書かない。
+    message="Issue #${challenge_issue} は範囲が一部だけの課題なので、昇格の PR に Closes を書かない（Refs で参照するだけ。閉じるかは人が決める）"
+  elif [ -n "$challenge_issue" ]; then
     if ! view="$(gh issue view "$challenge_issue" --json body)"; then
       echo "Error: gh issue view ${challenge_issue} failed" >&2
       exit 1
@@ -371,6 +384,25 @@ fi
 if [ -n "$links_msg" ] && [ "$outcome" = "ok" ]; then
   outcome="links_invalid"
   message="$links_msg"
+fi
+# 閉じない Issue（--keep_open_issue。範囲が一部だけの課題の取り込み元）。決めた closes がその番号なら Refs へ移す。入力の Issue（統合先を使わない実行）・
+# 課題の取り込み元（統合先を使う実行）がその番号なら、本文の Closes: 行（Closes: なし を含む）に依らず Refs に足す。ほかの番号なら何も変えない。
+# Refs: 行・Closes: 行が読めない（links_invalid）ときは、いまと同じに止める。
+if [ -n "$keep_open_issue" ] && [ -z "$links_msg" ]; then
+  keep_ref=false
+  if [ "$closes" = "$keep_open_issue" ]; then
+    closes=0
+    keep_ref=true
+  elif [ "$uses_integration" != true ] && [ "$issue_given" = true ] && [ "$issue" = "$keep_open_issue" ]; then
+    keep_ref=true
+  elif [ "$uses_integration" = true ] && [ -n "$challenge_issue" ] && [ "$challenge_issue" = "$keep_open_issue" ]; then
+    keep_ref=true
+  fi
+  if [ "$keep_ref" = true ]; then
+    dup=false
+    for r in ${refs[@]+"${refs[@]}"}; do [ "$r" = "$keep_open_issue" ] && dup=true; done
+    [ "$dup" = true ] || refs+=("$keep_open_issue")
+  fi
 fi
 # 統合ブランチを作る段（ensure-base）へ進むのは、入力が通って ok のときだけ
 [ "$outcome" = "ok" ] || integration="none"

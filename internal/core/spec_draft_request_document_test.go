@@ -10,14 +10,14 @@ import (
 )
 
 // このファイルは docs/features/request-document.md の「下書きづくりの入力」を実ストアで確かめる:
-// 文面のファイルの節「## 要求の文書」と、始める前の指紋・終わった後の照合（試験の名前の AC-xxxx は仕様の受入基準の識別子）。
+// 文面のファイルの節「## 要求の文書」と、始める前のハッシュ・終わった後の照合（試験の名前の AC-xxxx は仕様の受入基準の識別子）。
 
 const (
 	sdrBody       = "# 要求\n\nログを JSON で出す。\n決まっていないこと: 保存先。\n\n\n末尾の空行も本文の一部。\n\n"
 	sdrChangedDoc = "オーナーの知らない間に変わった本文"
 )
 
-// sdrRun は、要求の文書を持つ（かもしれない）課題で下書きづくりを始めた足場。始める時点の文面のファイルと指紋のファイルを持つ。
+// sdrRun は、要求の文書を持つ（かもしれない）課題で下書きづくりを始めた足場。始める時点の文面のファイルとハッシュのファイルを持つ。
 type sdrRun struct {
 	*sfFixture
 	brief, before string
@@ -154,7 +154,7 @@ func TestSpecBrief_IngestedIssueBodyIsTheRequestDocumentWithoutDescription(t *te
 	if !strings.Contains(r.brief, "\n## 取り込み元\n") {
 		t.Errorf("the other sections are kept:\n%s", r.brief)
 	}
-	// 種類 issue も、始める前の指紋は記録する（照合の対象にしないだけ）。
+	// 種類 issue も、始める前のハッシュは記録する（照合の対象にしないだけ）。
 	if r.before != "issue "+sha256Hex("DESC-ingested")+"\n" {
 		t.Errorf("%s = %q", requestDocumentBeforeFileName, r.before)
 	}
@@ -188,7 +188,7 @@ func TestSpecBrief_WithoutARequestDocumentIsUnchanged(t *testing.T) {
 	}
 }
 
-// 始める前の指紋は、文面のファイルに入れた本文の指紋（課題の詳細の sha256 と同じ値）。
+// 始める前のハッシュは、文面のファイルに入れた本文のハッシュ（課題の詳細の sha256 と同じ値）。
 func TestSpecDraftStart_RecordsTheFingerprintBeforeTheRun(t *testing.T) {
 	t.Parallel()
 	r := sdrStart(t, sdrOwnDocument)
@@ -198,7 +198,7 @@ func TestSpecDraftStart_RecordsTheFingerprintBeforeTheRun(t *testing.T) {
 	}
 }
 
-// AC-2ea6b9c5: 始める前と指紋が同じなら、いまと同じ扱い（成功・問い・失敗）になる。
+// AC-2ea6b9c5: 始める前とハッシュが同じなら、いまと同じ扱い（成功・問い・失敗）になる。
 func TestFinishSpecDraft_UnchangedRequestDocumentKeepsTheHandling(t *testing.T) {
 	t.Parallel()
 	t.Run("成功", func(t *testing.T) {
@@ -251,7 +251,7 @@ func TestFinishSpecDraft_ChangedRequestDocumentFailsTheRun(t *testing.T) {
 		"challenge で問いが残る終わり": {sdrOwnDocument, "challenge", func(t *testing.T, r *sdrRun) {
 			r.exec(t, `UPDATE request_document SET body = ?, fingerprint = ? WHERE challenge_id = ?`, sdrChangedDoc, sha256Hex(sdrChangedDoc), r.cid)
 		}, sfOut(ContractStateSucceeded, sfValid(1))},
-		"challenge で本文だけが変わる（保存した指紋の欄は同じ）": {sdrOwnDocument, "challenge", func(t *testing.T, r *sdrRun) {
+		"challenge で本文だけが変わる（保存したハッシュの欄は同じ）": {sdrOwnDocument, "challenge", func(t *testing.T, r *sdrRun) {
 			r.exec(t, `UPDATE request_document SET body = ? WHERE challenge_id = ?`, sdrChangedDoc, r.cid)
 		}, sfOut(ContractStateSucceeded, "[]")},
 		"requirement": {sdrRequirementDocument, "requirement", func(t *testing.T, r *sdrRun) {
@@ -283,7 +283,7 @@ func TestFinishSpecDraft_ChangedRequestDocumentFailsTheRun(t *testing.T) {
 	}
 }
 
-// 始める前の指紋を読めないときは、変わったかを確かめられないので失敗にし、作業ログを残す。
+// 始める前のハッシュを読めないときは、変わったかを確かめられないので失敗にし、作業ログを残す。
 func TestFinishSpecDraft_UnreadableRequestDocumentFingerprintFailsTheRun(t *testing.T) {
 	t.Parallel()
 	for name, breakIt := range map[string]func(t *testing.T, path string){
@@ -333,7 +333,7 @@ func TestFinishSpecDraft_IngestionChangingTheIssueDocumentIsNotAChange(t *testin
 	}
 }
 
-// 要求の文書が無い課題は、いまと同じ扱いのまま（指紋の照合で失敗にしない）。
+// 要求の文書が無い課題は、いまと同じ扱いのまま（ハッシュの照合で失敗にしない）。
 func TestFinishSpecDraft_WithoutARequestDocumentIsNotChecked(t *testing.T) {
 	t.Parallel()
 	r := sdrStart(t, sdrNone)

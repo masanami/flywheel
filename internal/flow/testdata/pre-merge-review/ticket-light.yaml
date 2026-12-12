@@ -1,4 +1,4 @@
-# ticket の簡略版（組み込みのフロー）。ticket.yaml を元に、次の差分だけを持つ。表に無いステップ・遷移・with・limits・facts は ticket と同じ。
+# ticket の簡略版（システムのフロー）。ticket.yaml を元に、次の差分だけを持つ。表に無いステップ・遷移・with・limits・facts は ticket と同じ。
 #   - analyze・e2e-route・e2e を外す。作業ブランチの名前は branch（command）が feature/<鍵>-light と決める
 #   - integration-route の none・integration の created・existing は branch へ、sync の current・synced は quality へ向ける
 #   - implement・fix・self-review-fix はエージェントを指定せず、簡略なフローの指示文を使う（implement の with に critical_design は無い）

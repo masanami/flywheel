@@ -114,7 +114,7 @@ func TestFromApprovalPreview(t *testing.T) {
 
 	plan := &core.ApprovalPreview{ChallengeID: "C-1", Title: "t", Kind: core.ApprovalKindPlan, Version: 2, PlanVersion: 3, PlanBody: "B"}
 	b, _ = json.Marshal(view.FromApprovalPreview(plan, nil))
-	want = `{"approval":{"challenge_id":"C-1","completion_brief":null,"conditions_after_release":[],"conditions_after_release_heading":"` + view.ConditionsAfterReleaseHeading(view.OutlookNotReleasing) + `","conflict_fixes":[],"direct_completion":null,"done_criteria":null,"kind":"plan","mergeability_note":"","other_pending_operations":[],"pairs":[],"plan":{"body":"B","brief":null,"budget_limit_reason":null,"budget_limit_usd":null,"budget_usd":null,"summary":null,"tasks":[],"topics":[],"uses_integration":null,"version":3},"releases":[],"spec_draft_answers":[],"spec_path":null,"stages":` + emptyStages + `,"tasks":[],"title":"t","uses_integration":null,"version":2}}`
+	want = `{"approval":{"challenge_id":"C-1","completion_brief":null,"conditions_after_release":[],"conditions_after_release_heading":"` + view.ConditionsAfterReleaseHeading(view.OutlookNotReleasing) + `","conflict_fixes":[],"direct_completion":null,"done_criteria":null,"kind":"plan","mergeability_note":"","other_pending_operations":[],"pairs":[],"plan":{"body":"B","brief":null,"budget_limit_reason":null,"budget_limit_usd":null,"budget_usd":null,"has_source_binding":false,"source_issue_scope":null,"summary":null,"tasks":[],"topics":[],"uses_integration":null,"version":3},"releases":[],"spec_draft_answers":[],"spec_path":null,"stages":` + emptyStages + `,"tasks":[],"title":"t","uses_integration":null,"version":2}}`
 	if string(b) != want {
 		t.Errorf("got  %s\nwant %s", b, want)
 	}
@@ -346,7 +346,7 @@ func TestShowChallengeCarriesEveryChallengeKey(t *testing.T) {
 		got   map[string]bool
 		added []string
 	}{
-		"ShowChallenge": {tags(view.ShowChallenge{}), []string{"chat_sessions", "spec_cost_usd", "spec_path", "spec_is_draft", "spec_base_path", "spec_draft", "dependencies", "dependents", "followup_of", "improvement", "integration_ref", "uses_integration"}},
+		"ShowChallenge": {tags(view.ShowChallenge{}), []string{"chat_sessions", "spec_cost_usd", "spec_path", "spec_is_draft", "spec_base_path", "spec_draft", "dependencies", "dependents", "followup_of", "improvement", "integration_ref", "uses_integration", "source_issue_scope"}},
 	} {
 		want := map[string]bool{}
 		for k := range base {

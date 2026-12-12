@@ -238,7 +238,7 @@ func TestHeadCheckStopsWhenTheWorkingTreeHasUnpushedCommits(t *testing.T) {
 }
 
 // 品質ゲートを省く 4 行の上書き（head-check.moved: publish を含む）と同じ遷移の定義では、head が動いても quality は回らず、
-// publish（既存の PR なので updated）→ ci → レビュー待ちへ進む。flow start は上書きを重ねないので、組み込みの定義を複製し、
+// publish（既存の PR なので updated）→ ci → レビュー待ちへ進む。flow start は上書きを重ねないので、システムの定義を複製し、
 // head-check の moved の行き先だけを publish にした、ワークスペースの定義で確かめる。
 func TestHeadCheckMovedGoesToPublishWhenTheDefinitionSkipsQuality(t *testing.T) {
 	f := newFixture(t, "5.3.0")
@@ -249,7 +249,7 @@ func TestHeadCheckMovedGoesToPublishWhenTheDefinitionSkipsQuality(t *testing.T) 
 		}
 		rel, _ := filepath.Rel(root, p)
 		if strings.HasPrefix(rel, "scripts"+string(filepath.Separator)) || strings.HasPrefix(rel, "schemas"+string(filepath.Separator)) {
-			return nil // 出力の型とつなぎのスクリプトは、ワークスペースに置かず、組み込みのものを名前で指す
+			return nil // 出力の型とつなぎのスクリプトは、ワークスペースに置かず、システムのものを名前で指す
 		}
 		b, err := os.ReadFile(p)
 		if err != nil {

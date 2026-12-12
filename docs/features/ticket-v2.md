@@ -2,7 +2,7 @@
 
 ## 概要
 
-標準の開発フロー（タスク 1 つを実装して PR にする内側のフロー）の新しい並びを、いまの標準 `ticket`（`internal/flow/assets/files/workflows/ticket.yaml`）とは別の名前の組み込みのフロー `ticket-v2` として出す。あわせて、いま claude-harness のプラグインにある実装役（`claude-harness:feature-implementer`）と TDD のスキル（`tdd-impl`）の中身を、flywheel の実装のステップのプロンプト（指示文）へ移す。
+標準の開発フロー（タスク 1 つを実装して PR にする内側のフロー）の新しい並びを、いまの標準 `ticket`（`internal/flow/assets/files/workflows/ticket.yaml`）とは別の名前のシステムのフロー `ticket-v2` として出す。あわせて、いま claude-harness のプラグインにある実装役（`claude-harness:feature-implementer`）と TDD のスキル（`tdd-impl`）の中身を、flywheel の実装のステップのプロンプト（指示文）へ移す。
 
 この区切りは、要求の文書（masanami/flywheel#1826）の「移す順」の ①（実装役と TDD）にあたる。計画のレビューを受けたオーナーの決定（2026-12-10）で、この区切りは次の 4 つに絞る。
 
@@ -15,7 +15,7 @@
 
 `ticket-v2` は、移す順の ①〜⑤ が終わるまで「開発中」の印を付け、同じ名前のまま中身を変えていく。いまの標準 `ticket` と簡略 `ticket-light`（とその派生）は「過去のバージョン」として、そのまま残す。
 
-この区切りは、土台（C-92・masanami/flywheel#1828）が作るフローごとの置き場・指紋・読み取りと複製の口の後に始める。この区切りはそれらを作らず、土台が用意したものを使う。
+この区切りは、ベース（C-92・masanami/flywheel#1828）が作るフローごとの置き場・ハッシュ・読み取りと複製の口の後に始める。この区切りはそれらを作らず、ベースが用意したものを使う。
 
 ## 背景・目的
 
@@ -45,7 +45,7 @@
 
 ### 新しいフロー `ticket-v2`
 
-- 組み込みのフローの定義に `ticket-v2`（`internal/flow/assets/files/workflows/ticket-v2.yaml`）を足す。
+- システムのフローの定義に `ticket-v2`（`internal/flow/assets/files/workflows/ticket-v2.yaml`）を足す。
 - 並びは次のとおり。外側の流れ（受付・試作・計画・完了の検証）は変えない。
 
   ```
@@ -66,7 +66,7 @@
 - ほかのステップ（resolve・integration・workspace・commit・sync・sync-resolve・quality・publish・ci・linux-ci・ci-pending・review・land・land-sync・land-sync-resolve・land-push・respond・head-check・review-human・merge-route・merge・human-merge・cleanup）の振る舞いは `ticket` と同じにする。`merge` には `allow_pr_merge: true` を明示する（`internal/flow/engine/deny.go` の移行の間だけの扱いは `ticket`・`ticket-light` の名前にしか効かないため）。
 - `ticket-v2` は Claude を主体に動くフローだけを出す。Codex を主体にする版・混合の版は作らず、いまの `ticket-codex`・`ticket-codex-claude-review`・`ticket-light-codex`・`ticket-light-codex-claude-review` はそのまま残す。
 - いまの `ticket`・`ticket-light` とその派生の定義・指示文・出力の型は変えない。`ticket-v2` は新しい指示文・出力の型を足して使う。`ticket` と共用している指示文（`ticket-commit.md`・`sync-resolve.md`・`ticket-respond.md`・`ticket-merge.md`）は書き換えずに参照する。
-- `ticket-v2` を使うには、委譲先の宣言の操作に並べる（宣言の切り替えはこの仕様の外の作業。オーナーのワークスペースの宣言は変えない）。土台（C-92）が用意する複製の口で写して直せる。
+- `ticket-v2` を使うには、委譲先の宣言の操作に並べる（宣言の切り替えはこの仕様の外の作業。オーナーのワークスペースの宣言は変えない）。ベース（C-92）が用意する複製の口で写して直せる。
 
 ### 開発中の印と過去のバージョン
 
@@ -93,15 +93,15 @@
 - 実装のステップ（`implement`）は、ステップのプロンプトを主体に `claude -p` で起動し、`--agent` を渡さない。モデルと effort はフローの定義の変数で明示する（いまの `feature-implementer` の前付けと同じ `sonnet`・`high`。`pin_effort: true` も今と同じ）。
 - 実装の手順（いまの `feature-implementer` の手順と `tdd-impl` スキルの中身のうち、flywheel の新しい並びに合うもの）は、ステップのプロンプトに書く。スキル（`tdd-impl`・`/quality-check`・`/self-review`・`/cross-repo-verify`）は呼ばない。
 - TDD の行き来（Kent Beck / t-wada の形。試験の一覧を作り、1 項目ずつ Red → Green → Refactor）は、実装のステップの中で行う。「試験を書く」を独立のステップにしない。
-- 進め方は、実装のステップのプロンプトの差し替えで選ぶ。組み込みに 2 つ置く。
+- 進め方は、実装のステップのプロンプトの差し替えで選ぶ。システムの側に 2 つ置く。
   - 既定（`prompts/ticket-v2-implement.md`）: 受入基準の結合の試験を先に書き（Red）、細かい振る舞いは TDD で 1 項目ずつ進め、受入基準の試験が Green になるまで回す。
   - 細かい試験を書かない形（`prompts/ticket-v2-implement-acceptance-only.md`）: 受入基準の試験を先に書いて Green にするまで実装し、受入基準の試験より細かい新しい試験は書かない（既存の試験を変更に合わせて直すことはする）。
-  - 組み込みの `ticket-v2` は既定を指す。別の形を使うには、`ticket-v2` を写したワークスペースの定義で、`implement` の `prompt:` を差し替える（ワークスペースの定義が組み込みの指示文を指すことは、いまの規則〔`internal/flow/definition.go`〕で既にできる。土台〔C-92〕が置き場を変えたときは、その規則に従う）。
+  - システムの `ticket-v2` は既定を指す。別の形を使うには、`ticket-v2` を写したワークスペースの定義で、`implement` の `prompt:` を差し替える（ワークスペースの定義がシステムの指示文を指すことは、いまの規則〔`internal/flow/definition.go`〕で既にできる。ベース〔C-92〕が置き場を変えたときは、その規則に従う）。
 - どの進め方でも、受入基準の試験は必須。ただし、試験にできない基準（文書の中身・実物の外部サービスでしか起きないこと等）は、理由を付けて「人が確かめる」へ回せる。文書の中身を述べる基準は、文字列があるかを読むだけの試験を書かずに「人が確かめる」へ回す（いまの `feature-implementer` と同じ扱い）。
 - 実装のステップの中で回す試験は、変更に関係する領域だけにする（どの領域かはエージェントが選ぶ。機械では決めない）。品質ゲートの全体（リポジトリの宣言の検査）は、後の `quality` のステップが回す（「full は品質ゲートで 1 回」の単位は下の「品質ゲートを回す単位」）。
 - クリティカル設計決定との食い違いの確かめは、実装のステップのプロンプトの中で行う。懐疑的な確かめは、いまと同じく、プラグインのサブエージェント `claude-harness:design-deviation-verifier` をセッションの中から（Task の道具で）呼んで行う。食い違うと判断したら `deviation` を返し、人の判断を待つ（止める）。
 - 他のリポジトリのコードの挙動に依存する仮定は、プロンプトの手順で確かめ、懐疑的な確かめにプラグインのサブエージェント `claude-harness:attestation-verifier` を呼ぶ。結果は今と同じく `cross_repo_attestation` に返す。
-- 懐疑的な確かめの役（`claude-harness:design-deviation-verifier`・`claude-harness:attestation-verifier`）を呼べなかったとき（プラグインが読み込まれていない等）は、確かめを黙って飛ばさない。指示文の決まりとして、呼べなかった役と、確かめられなかった事項を `unverified`（未検証）に書いて進む（通過条件の水準は「記録して進む」）。`unverified` は PR の本文の「未検証」の節に載る（いまの `publish` の転記のまま）。この決まりは、組み込みの実装の指示文 2 つ（`prompts/ticket-v2-implement.md`・`prompts/ticket-v2-implement-acceptance-only.md`）に書く。直すステップ（`fix`・`self-review-fix`）はこの 2 つの役を呼ばず、食い違いは自分で `deviation` を返す。
+- 懐疑的な確かめの役（`claude-harness:design-deviation-verifier`・`claude-harness:attestation-verifier`）を呼べなかったとき（プラグインが読み込まれていない等）は、確かめを黙って飛ばさない。指示文の決まりとして、呼べなかった役と、確かめられなかった事項を `unverified`（未検証）に書いて進む（通過条件の水準は「記録して進む」）。`unverified` は PR の本文の「未検証」の節に載る（いまの `publish` の転記のまま）。この決まりは、システムの実装の指示文 2 つ（`prompts/ticket-v2-implement.md`・`prompts/ticket-v2-implement-acceptance-only.md`）に書く。直すステップ（`fix`・`self-review-fix`）はこの 2 つの役を呼ばず、食い違いは自分で `deviation` を返す。
 - 偽の `claude` で行う受入基準の試験では、プラグインの役を実際に呼べることは確かめられない。受入基準は、指示文が上の決まりを求めていることと、`unverified` に書いた事項が PR の本文に載ることまでにする。
 - サブエージェントの定義を flywheel が持って起動のときに渡すこと（`claude --agents`）と、プロンプトの中で `@名前` で指定することは、この区切りでは行わない（C-83 で、プラグインの名前の呼び出しを置き換える）。
 - コミット・push・PR の作成・ブランチの切り替えはしない（今と同じ）。
@@ -249,9 +249,9 @@
 ## やること
 
 - `ticket-v2` の `implement`・`fix`・`self-review-fix` の指示文は、`/quality-check`・`/tdd-impl`・`/self-review`・`/cross-repo-verify` のスキルを呼ばせない書き方にする。
-- 組み込みの資材に、設計のステップの指示文 `prompts/ticket-v2-design.md` と出力の型 `schemas/ticket-v2-design-result.json` を置く。
+- システムの資材に、設計のステップの指示文 `prompts/ticket-v2-design.md` と出力の型 `schemas/ticket-v2-design-result.json` を置く。
 - `prompts/ticket-v2-e2e.md` は、追加したテストのコミットを求めない書き方にする。
-- 組み込みの資材に `prompts/ticket-v2-implement-acceptance-only.md` を置く（`implement` の `prompt:` をこれに替えると `flywheel flow check` を通ることは、受入基準で確かめる）。
+- システムの資材に `prompts/ticket-v2-implement-acceptance-only.md` を置く（`implement` の `prompt:` をこれに替えると `flywheel flow check` を通ることは、受入基準で確かめる）。
 - `docs/features/` にこの仕様を置き、設計書（`docs/architecture.md`）・用語集（`docs/glossary.md`）・`internal/flow/README.md` に、`ticket-v2` の並び・開発中の印と過去のバージョン・設計のステップが作業ツリーを変えないことの確かめ・受入基準と試験の対応表・通過条件の 3 つの水準・品質ゲートを回す単位を書く。
 - フローの書き方の手引き（`docs/features/flow-customization.md` が求めた手引き）に、実装のステップのプロンプトの差し替え方を足す。
 
@@ -272,13 +272,13 @@
 - **実装のステップの起動**: `implement`・`fix`・`self-review-fix` は `agent:` を書かず、`model: $models.implementer`・`effort: $efforts.implementer`・`pin_effort: true` を書く。`--disallowedTools`・`--permission-mode`・`--max-budget-usd` は、いまの llm のステップの組み立て（`internal/flow/engine/llm.go`・`deny.go`）がそのまま付ける。
 - **PR の本文**: `prSections` に「受入基準と試験の対応」（鍵 `criteria_tests`）を「振る舞いの一覧」の前に足し、`prInputFrom` で配列として読む。
 - **J2 の表示名**: `flowDisplayNames` に `ticket-v2`（「標準の実装（新しい並び・開発中）」）を足す。
-- **土台との関係**: フローごとの置き場・指紋・読み取りと複製の口は土台（C-92）のものを使う。`ticket-v2` の資材（定義・指示文・出力の型）は、土台が決めた置き場の規則に従って置く。
+- **ベースとの関係**: フローごとの置き場・ハッシュ・読み取りと複製の口はベース（C-92）のものを使う。`ticket-v2` の資材（定義・指示文・出力の型）は、ベースが決めた置き場の規則に従って置く。
 
 ## スライス（出荷の単位）
 
 | スライス | 内容 | 触るファイル数（概算） | 出荷条件 |
 |---|---|---|---|
-| S1 | 移す順の ①: 新しい並びの `ticket-v2`（開発中の印つき。分析・設計・実装・E2E・レビュー ⇄ 直す・コミット・品質ゲート・PR 以降）、設計のステップが作業ツリーを変えないことのエンジンの確かめ、実装と直すステップの指示文（既定と細かい試験を書かない形）、E2E のコミットの役目の直し、受入基準と試験の対応表の最小の形と PR の本文の節、文書 | 25 | この仕様の受入基準をすべて満たし、`make gate` が通る。土台（C-92）が入った後に始める |
+| S1 | 移す順の ①: 新しい並びの `ticket-v2`（開発中の印つき。分析・設計・実装・E2E・レビュー ⇄ 直す・コミット・品質ゲート・PR 以降）、設計のステップが作業ツリーを変えないことのエンジンの確かめ、実装と直すステップの指示文（既定と細かい試験を書かない形）、E2E のコミットの役目の直し、受入基準と試験の対応表の最小の形と PR の本文の節、文書 | 25 | この仕様の受入基準をすべて満たし、`make gate` が通る。ベース（C-92）が入った後に始める |
 | S2 | 移す順の ②（C-83）: サブエージェントの定義を flywheel が持って起動のときに渡す仕組み（`claude --agents`）、プロンプトの `@名前` の指定とその検査、レビュー役と指摘を疑う役の移設 | 30 | 別の仕様で決める |
 | S3 | 移す順の ③: E2E・品質チェック・CI 待ちのスクリプトを flywheel へ移す | 15 | 別の仕様で決める |
 | S4 | 移す順の ④: レビュー対応・マージを flywheel の指示文とサブエージェントへ移す | 10 | 別の仕様で決める |
@@ -290,7 +290,7 @@
 
 - サブエージェントの定義を起動のときに渡す仕組み（`claude --agents`）・プロンプトの `@名前` の指定・その検査・サブエージェントの定義のワークスペースでの差し替えと追加。計画のレビューを受けたオーナーの決定で、この区切りを絞り、②（C-83）へ回したため。この区切りの実装のステップは、いまと同じくプラグインのサブエージェントを名前で呼ぶ。
 - 移す順の ②〜⑤（レビュー役・指摘を疑う役・E2E・品質チェック・CI 待ちのスクリプト・レビュー対応・マージ・仕様の下書きの役の移設）。①の後に、別の区切りで行う。`ticket-v2` のレビュー・E2E・レビュー対応・マージのステップは、この区切りでは今と同じく claude-harness のプラグインのものを呼ぶ（E2E は指示文を `ticket-v2-e2e.md` にしてコミットの役目を外すが、プラグインの `/create-e2e` を呼ぶことは今と同じ。`ticket-v2-self-review.md` で足すのは対応表の確かめだけ）。
-- フローごとの置き場・指紋・読み取りと複製の口。土台（C-92・masanami/flywheel#1828）が作るため。
+- フローごとの置き場・ハッシュ・読み取りと複製の口。ベース（C-92・masanami/flywheel#1828）が作るため。
 - いまの `ticket`・`ticket-light` とその派生の変更（表示名を含む）。過去のバージョンとしてそのまま残す決定のため。
 - 汎用のバージョンの仕組み（版の番号・版の切り替え）。`ticket-v2` は同じ名前のまま中身を変え、開発中の印で示す決定のため。
 - `ticket-v2` の Codex を主体にする版・混合の版。新しい標準は Claude 主体だけにする決定のため。
@@ -322,11 +322,11 @@
 - **影響範囲**: `internal/flow/assets/files/workflows/ticket-v2.yaml`・`internal/core/judgment_j2.go` の `flowDisplayNames`。
 - **決めた元**: オーナーの添え書き 1
 
-### 土台（C-92）の後に始める
+### ベース（C-92）の後に始める
 
-- **採用案**: フローごとの置き場・指紋・読み取りと複製の口は土台（C-92・masanami/flywheel#1828）が作り、この区切りはその後に始める。この区切りは、土台が決めた置き場・複製の口に従って `ticket-v2` の資材を置く。
-- **理由**: 置き場と指紋の規則を 2 つの区切りで別々に決めると食い違うため。
-- **代替案**: この区切りで置き場の規則も決める。土台と二重に作ることになるので採らない。
+- **採用案**: フローごとの置き場・ハッシュ・読み取りと複製の口はベース（C-92・masanami/flywheel#1828）が作り、この区切りはその後に始める。この区切りは、ベースが決めた置き場・複製の口に従って `ticket-v2` の資材を置く。
+- **理由**: 置き場とハッシュの規則を 2 つの区切りで別々に決めると食い違うため。
+- **代替案**: この区切りで置き場の規則も決める。ベースと二重に作ることになるので採らない。
 - **影響範囲**: 着手の順（S1 の出荷条件）。`internal/flow/definition.go` などの置き場の規則は、この区切りでは変えない。
 - **決めた元**: オーナーの添え書き 1
 

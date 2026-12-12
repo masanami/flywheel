@@ -9,7 +9,7 @@ import (
 	"github.com/masanami/flywheel/internal/flow/workflow"
 )
 
-// 組み込みの ticket 系の、統合ブランチへ入れる道: 確かめるステップ（merge-review・llm）と、入れるステップ
+// システムの ticket 系の、統合ブランチへ入れる道: 確かめるステップ（merge-review・llm）と、入れるステップ
 // （merge・pull-request の land）に分かれる。
 
 func TestTicketFlowsLandIntoTheIntegrationBranchByAMachineStep(t *testing.T) {
@@ -153,7 +153,7 @@ func assertTransitions(t *testing.T, wf *workflow.Workflow, step string, want ma
 	}
 }
 
-// 前に始めた実行の写しが使う指示文と出力の型は残し、組み込みの定義からは指さない。
+// 前に始めた実行の写しが使う指示文と出力の型は残し、システムの定義からは指さない。
 func TestPreviousMergeMaterialsRemainButNoDefinitionPointsAtThem(t *testing.T) {
 	old := []string{"prompts/ticket-merge.md", "prompts/codex-ticket-merge.md", "schemas/merge-result.json"}
 	for _, p := range old {

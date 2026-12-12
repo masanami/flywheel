@@ -68,6 +68,10 @@ type ContractRequestedAction struct {
 	ResolvableBy string
 	// Budget は予算の上限の関門の止まった理由（ほかの待ちでは nil）。
 	Budget *ContractBudgetStop
+	// RunRecordBasis は、契約の requested_action.run_record_basis（任意の真偽。無ければ偽）。真の待ちに限り、スーパーバイザーが先に受けるとき、
+	// その待ちを出した契約の実行の記録の場所（.flywheel/flow/runs/<外部の run の ID>/）の下の通常のファイルを、答えの根拠として数える。
+	// 予算の関門（Budget）の待ちには付かない。
+	RunRecordBasis bool
 }
 
 // ContractBudgetStop は requested_action.budget: 予算の上限で止まったステップと、上げる額の案。json の名前は契約の出力と
@@ -122,7 +126,7 @@ type ContractStatus struct {
 	// Flow は出力の flow（フローの名前。無い・文字列でないときは nil）。contract_run.flow に残す。
 	Flow *string
 	// Definition は出力の definition（その実行が動いたフローの定義の出どころとハッシュ。無い・形が合わないときは nil）。
-	// contract_run.definition_source・definition_sha256 に残し、版の印があれば definition_content_sha256 にも残す。nil のときは記録を変えない。
+	// contract_run.definition_source・definition_sha256 に残し、版のハッシュがあれば definition_content_sha256 にも残す。nil のときは記録を変えない。
 	Definition *ContractDefinition
 	// QualityGate は出力の quality_gate（フローの品質ゲートのステップの、最後に出力を返した実行の機械の記録。無い・形が合わないときは nil）。
 	// contract_run.quality_gate に残す。nil のときは記録を変えない（完了の確かめが、検証する版の結果を読む）。
@@ -252,7 +256,7 @@ type ContractGateCommand struct {
 const (
 	// FlowDefinitionSourceWorkspace はワークスペースに置いた定義。
 	FlowDefinitionSourceWorkspace = "workspace"
-	// FlowDefinitionSourceBuiltin は組み込みの定義。
+	// FlowDefinitionSourceBuiltin はシステムの定義。
 	FlowDefinitionSourceBuiltin = "builtin"
 )
 
@@ -260,7 +264,7 @@ const (
 type ContractDefinition struct {
 	Source string
 	SHA256 string
-	// ContentSHA256 は版の印（definition.content_sha256。任意の欄で、無い・文字列でないときは空）。
+	// ContentSHA256 は版のハッシュ（definition.content_sha256。任意の欄で、無い・文字列でないときは空）。
 	ContentSHA256 string
 }
 
@@ -620,6 +624,9 @@ type contractFill struct {
 	// ChallengeIssue は form: flow の start・reflect の `--input challenge_issue=` の値（統合先を使う課題の取り込み元の Issue の番号）。
 	// 空なら引数を足さない。
 	ChallengeIssue string
+	// KeepOpenIssue は form: flow の start・reflect の `--input keep_open_issue=` の値（範囲が一部だけの課題の取り込み元の Issue の番号。
+	// PR の本文が Closes でなく Refs で参照する）。空なら引数を足さない。
+	KeepOpenIssue string
 	// OwnerHold は approve の、オーナーが回答した保留の ID（H-<番号>）。
 	OwnerHold string
 	// Spec は下書きづくりの開始（contractCmdSpec）の値。ほかのコマンドでは nil。
@@ -949,11 +956,20 @@ func (s *Store) StartContractDelegation(ctx context.Context, in ContractStartInp
 	}); classifyReadWriteErr(err) != nil {
 		return nil, classifyReadWriteErr(err)
 	}
+	taskRepo, _ := in.ConnDecl.findConnectorRepo(task.Repo)
 	if usesIntegration {
-		taskRepo, _ := in.ConnDecl.findConnectorRepo(task.Repo)
 		// タスクの PR が Refs になるのは番号を渡したときなので、昇格の PR が閉じる行を書ける（反映の依頼の口が番号を受ける）ときだけ渡す。
 		if taskRepo != nil && reflectTakesChallengeIssue(in.ConnDecl.ReflectConnectorFor(*taskRepo)) {
 			startFill.ChallengeIssue = challengeIssueNumber(binding, taskRepo)
+		}
+	}
+	// 範囲が一部だけの課題は、取り込み元の Issue を閉じない番号をフローへ渡す（統合先を使うか・タスクの数に依らない）。
+	if taskRepo != nil {
+		if err := s.db.Read(ctx, func(tx *sql.Tx) (err error) {
+			startFill.KeepOpenIssue, err = keepOpenIssueNumber(ctx, tx, cid, binding, taskRepo)
+			return err
+		}); classifyReadWriteErr(err) != nil {
+			return nil, classifyReadWriteErr(err)
 		}
 	}
 	if _, err := s.contractCommandArgs(connector, contractCmdStart, startFill); err != nil {
@@ -1336,7 +1352,7 @@ func (s *Store) finishContractCall(ctx context.Context, c contractCall) (*Contra
 			if err := tx.QueryRowContext(recordCtx, `SELECT artifact_fp FROM contract_run WHERE id = ?`, c.Existing.ID).Scan(&prev); err != nil {
 				return err
 			}
-			// 指紋が無い（移行前からの行）ときは成果物を比べられない。成果物が無ければ変化なしとして扱い
+			// ハッシュが無い（移行前からの行）ときは成果物を比べられない。成果物が無ければ変化なしとして扱い
 			// （最初の 1 回を出来事にしない）、成果物があれば増えた可能性があるので変化ありとして全文を残す。
 			artifactsSame = prev.String == fp
 			if !prev.Valid {
@@ -1777,7 +1793,7 @@ func writeContractFlowAndSteps(ctx context.Context, tx *sql.Tx, rowID int64, st 
 		if _, err := tx.ExecContext(ctx, `UPDATE contract_run SET definition_source = ?, definition_sha256 = ? WHERE id = ?`, d.Source, d.SHA256, rowID); err != nil {
 			return err
 		}
-		// 版の印は任意の欄。この欄より前に始めた実行の出力には無く、列は NULL のまま。
+		// 版のハッシュは任意の欄。この欄より前に始めた実行の出力には無く、列は NULL のまま。
 		if isSHA256Hex(d.ContentSHA256) {
 			if _, err := tx.ExecContext(ctx, `UPDATE contract_run SET definition_content_sha256 = ? WHERE id = ?`, d.ContentSHA256, rowID); err != nil {
 				return err
@@ -2327,7 +2343,7 @@ func (c contractCall) observationUnchanged(result RunResult, status *ContractSta
 		sameRequestedAction(c.Existing, status.RequestedAction)
 }
 
-// artifactFingerprint は読んだ成果物の一覧の指紋（順に依らない）。成果物は読むたびに全体が返るので、「追加なし」は前回の指紋との一致で決める。
+// artifactFingerprint は読んだ成果物の一覧のハッシュ（順に依らない）。成果物は読むたびに全体が返るので、「追加なし」は前回のハッシュとの一致で決める。
 func artifactFingerprint(st *ContractStatus) string {
 	if st == nil {
 		return ""

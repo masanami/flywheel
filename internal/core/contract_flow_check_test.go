@@ -59,7 +59,7 @@ func TestFlowCheck_NotForTheCLIForm(t *testing.T) {
 }
 
 // 定義が検査を通らないとき、委譲を始めず（実行も記録しない）、どのファイルのどこが悪いかと、直せば次のサイクルで始めることを書いた保留を立てる。
-// 組み込みの定義で代わりに動かさない。ほかの課題の委譲は続ける。同じタスクで同じ理由の保留が開いていれば立て直さない。
+// システムの定義で代わりに動かさない。ほかの課題の委譲は続ける。同じタスクで同じ理由の保留が開いていれば立て直さない。
 func TestFlowCheck_InvalidDefinitionHoldsWithoutStarting(t *testing.T) {
 	t.Parallel()
 	f := newContractFixtureWith(t, strings.Replace(flowOneRepoConnectorsJSON(""), `"artifacts": "pr"}]`,
@@ -125,7 +125,7 @@ func TestFlowCheck_NextCycleClosesTheHoldAndStarts(t *testing.T) {
 	if f.openFlowHolds(t, f.cid) != 1 || len(f.client.starts) != 0 {
 		t.Fatalf("hold closed or started while the definition is still broken (starts %q)", f.client.starts)
 	}
-	f.client.checkOut = nil // 直った（組み込みの定義が通る）
+	f.client.checkOut = nil // 直った（システムの定義が通る）
 	f.runDelegationStage(t, nil)
 	if n := f.openFlowHolds(t, f.cid); n != 0 {
 		t.Fatalf("open flow holds = %d, want 0", n)
@@ -180,7 +180,7 @@ func TestFlowCheck_UnavailableIsTreatedAsAStartFailure(t *testing.T) {
 	}
 }
 
-// 組み込みに無い名前の操作は、ワークスペースの定義の確かめが通れば、その名前で始め、契約の出力の definition を委譲の実行の記録に持つ。
+// システムに無い名前の操作は、ワークスペースの定義の確かめが通れば、その名前で始め、契約の出力の definition を委譲の実行の記録に持つ。
 func TestFlowCheck_WorkspaceFlowStartsAndRecordsTheDefinition(t *testing.T) {
 	t.Parallel()
 	f := newContractFixtureWith(t, strings.Replace(flowOneRepoConnectorsJSON(""), `"flow": "ticket"`, `"flow": "quick-fix"`, 1))

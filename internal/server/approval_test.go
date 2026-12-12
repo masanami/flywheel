@@ -114,7 +114,7 @@ func TestApprovalSummaryForPlan(t *testing.T) {
 	}
 	want := map[string]string{
 		"challenge_id": `"C-1"`, "title": `"title"`, "kind": `"plan"`, "done_criteria": `null`, "direct_completion": `null`,
-		"plan": `{"body":"PLAN","brief":null,"budget_limit_reason":null,"budget_limit_usd":null,"budget_usd":null,"summary":null,"tasks":[],"topics":[],"uses_integration":null,"version":1}`, "releases": `[]`, "other_pending_operations": `[]`, "mergeability_note": `""`,
+		"plan": `{"body":"PLAN","brief":null,"budget_limit_reason":null,"budget_limit_usd":null,"budget_usd":null,"has_source_binding":false,"source_issue_scope":null,"summary":null,"tasks":[],"topics":[],"uses_integration":null,"version":1}`, "releases": `[]`, "other_pending_operations": `[]`, "mergeability_note": `""`,
 		"conditions_after_release": `[]`, "conditions_after_release_heading": `"main マージで満たされる見込みの条件（この操作では main マージが承認されないため、満たされないまま残る）:"`,
 		"pairs": `[]`, "stages": `{"actual":null,"expected":null,"figure":null,"issues":null,"issues_answer":null,"non_goals":null}`,
 		"conflict_fixes": `[]`, "tasks": `[]`, "uses_integration": `null`, "completion_brief": `null`,

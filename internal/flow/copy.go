@@ -1,6 +1,6 @@
 package flow
 
-// 複製の口（flywheel flow copy）。組み込みかワークスペースのフローを、別の名前のフォルダーの形でワークスペースへ写す。
+// 複製の口（flywheel flow copy）。システムかワークスペースのフローを、別の名前のフォルダーの形でワークスペースへ写す。
 //
 //	<ws>/.flywheel/flows/<新しい名前>/
 //	  flow.yaml   元の定義の最上位の id だけを新しい名前にしたもの
@@ -29,7 +29,7 @@ import (
 	"github.com/masanami/flywheel/internal/flow/workflow"
 )
 
-// フォルダーの形の定義の中の、控えのディレクトリ（検査・実行・版の印に使わない）。
+// フォルダーの形の定義の中の、控えのディレクトリ（検査・実行・版のハッシュに使わない）。
 const (
 	agentCopiesDir = "agents"
 	originDir      = "origin"
@@ -37,7 +37,7 @@ const (
 
 // CopyOptions は Copy に渡すもの。
 type CopyOptions struct {
-	// Source は複製の元の名前。委譲と同じ探し方（ワークスペースが先、無ければ組み込み）で解決する。
+	// Source は複製の元の名前。委譲と同じ探し方（ワークスペースが先、無ければシステム）で解決する。
 	Source string
 	// Name は新しい内部の名前（nil なら <Source>-copy・-copy-2… の、使われていない最初のもの）。
 	Name *string
@@ -90,7 +90,7 @@ func copyFlow(env Env, o CopyOptions) (string, error) {
 
 	source, err := resolveDefinitionForEngine(env.Workspace, o.Source, layout.WorkflowDir, plugin.ScriptsDir, tmp, env.PrimaryEngine)
 	if errors.Is(err, errNoDefinition) {
-		return "", fmt.Errorf("フロー %q はワークスペース（%s）にも組み込みにも無い", o.Source, FlowsDir(env.Workspace))
+		return "", fmt.Errorf("フロー %q はワークスペース（%s）にもシステムにも無い", o.Source, FlowsDir(env.Workspace))
 	}
 	if err != nil {
 		return "", err
@@ -168,7 +168,7 @@ func problemsError(head string, ps workflow.Problems) error {
 	return fmt.Errorf("%s:\n%s", head, strings.Join(lines, "\n"))
 }
 
-// flowNameInUse は、内部の名前 name が組み込みかワークスペースで使われているか。定義でないもの（flow.yaml の無い
+// flowNameInUse は、内部の名前 name がシステムかワークスペースで使われているか。定義でないもの（flow.yaml の無い
 // フォルダーなど）があるだけでも、上書きしないので使われている扱いにする。調べられなければ誤り。
 func flowNameInUse(workspace, builtinDir, name string) (bool, error) {
 	if hasBuiltin(builtinDir, name) {
@@ -275,7 +275,7 @@ type flowMetaDoc struct {
 }
 
 // copiedFiles は複製のフォルダーに置くファイル（フォルダーからのスラッシュ区切りの相対パス → 中身）。
-// 定義と指示文は、元を検査して版の印を作ったときに読んだもの（source.WF のディレクトリ）から読む。
+// 定義と指示文は、元を検査して版のハッシュを作ったときに読んだもの（source.WF のディレクトリ）から読む。
 func copiedFiles(source *definition, plugin Plugin, name string, meta flowMetaDoc) (map[string][]byte, error) {
 	original, err := os.ReadFile(source.WF.Path)
 	if err != nil {

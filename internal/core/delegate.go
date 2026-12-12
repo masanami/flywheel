@@ -65,6 +65,10 @@ type DelegateLaunchInput struct {
 	// 固定の節が求める `Closes #<Issue 番号>` の番号の出所になる。
 	SourceIssueNumber int
 	SourceIssueURL    string
+	// KeepSourceIssueOpen は、課題の取り込み元の範囲（source_issue_scope）が一部だけ（partial）で、SourceIssueNumber が
+	// 課題の取り込み元の Issue の番号と同じとき true。invoker は、固定の節「取り込み元の Issue」に「閉じない」の行を足すかを
+	// この値だけで決める（規則は core が持つ）。
+	KeepSourceIssueOpen bool
 	// Invocation は形態 plugin の操作の invocation の差し込みを埋めた文字列
 	// （形態 brief、または invocation が無い操作は空）。
 	Invocation string
@@ -165,6 +169,8 @@ type delegationContext struct {
 	// Rejections は完了確認での差し戻しの理由（古い順。無ければ空）。
 	Rejections []CompletionRejection
 	Binding    *sourceBinding
+	// SourceIssueScope は課題の列 source_issue_scope（承認した計画の値。記録が無ければ nil）。
+	SourceIssueScope *string
 	// TaskSource は Task の実行へ渡す取り込み元（差し込みの値。決め方は resolveTaskSourceBinding）。渡さないとき nil。
 	TaskSource *sourceBinding
 	Validated  *j2ValidatedOutput
@@ -497,6 +503,9 @@ func (s *Store) loadDelegationContextForTask(ctx context.Context, in DelegateInp
 			return err
 		}
 		if dc.Binding, err = loadSourceBindingByChallengeID(ctx, tx, cid); err != nil {
+			return err
+		}
+		if dc.SourceIssueScope, err = challengeSourceIssueScope(ctx, tx, cid); err != nil {
 			return err
 		}
 		if len(tasks) == 1 {
@@ -1238,6 +1247,10 @@ func (s *Store) launchDelegation(ctx context.Context, in DelegateInput, jc *Judg
 	if dc.TaskSource != nil {
 		if _, n, ok := parseExternalKey(dc.TaskSource.ExternalKey); ok {
 			launch.SourceIssueNumber, launch.SourceIssueURL = n, dc.TaskSource.URL
+			// 閉じない行を足すのは、範囲が一部だけの課題で、節の番号が課題の取り込み元の Issue と同じときだけ
+			// （タスクが対応する取り込み元の子の番号のときは足さない）。
+			launch.KeepSourceIssueOpen = dc.SourceIssueScope != nil && *dc.SourceIssueScope == SourceIssueScopePartial &&
+				dc.Binding != nil && dc.Binding.ExternalKey == dc.TaskSource.ExternalKey
 		}
 	}
 	if dc.Resume != nil {

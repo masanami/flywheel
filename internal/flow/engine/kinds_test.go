@@ -648,7 +648,7 @@ func TestRenderPRBodyProvenance(t *testing.T) {
 		}
 		return workflow.Value{Ref: r}
 	}
-	// 組み込みの ticket・ticket-light の publish と同じ with の参照。
+	// システムの ticket・ticket-light の publish と同じ with の参照。
 	reviewed := &workflow.Step{ID: "publish", With: []*workflow.Binding{
 		{Name: "base", Value: ref("$inputs.base")},
 		{Name: "title", Value: workflow.Value{Literal: "t"}},
@@ -700,7 +700,7 @@ func TestRenderPRBodyProvenance(t *testing.T) {
 	}
 }
 
-// 組み込みの ticket・ticket-light の publish は、残指摘とレビューの未検証をレビューのステップから渡している
+// システムの ticket・ticket-light の publish は、残指摘とレビューの未検証をレビューのステップから渡している
 // （本文の末尾の注記がその出どころを書く）。
 func TestBuiltinPublishSources(t *testing.T) {
 	for _, name := range []string{"ticket", "ticket-light"} {

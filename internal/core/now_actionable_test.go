@@ -15,10 +15,10 @@ func TestContentFingerprint_TitleAndBodyChangesDifferWhitespaceDoesNot(t *testin
 		t.Errorf("末尾の空白・改行コードだけの違い: %q, want %q", got, base)
 	}
 	if ContentFingerprint("別の題名", "本文\n2行目") == base {
-		t.Errorf("題名の変化が指紋に出ない")
+		t.Errorf("題名の変化がハッシュに出ない")
 	}
 	if ContentFingerprint("題名", "本文を変えた") == base {
-		t.Errorf("本文の変化が指紋に出ない")
+		t.Errorf("本文の変化がハッシュに出ない")
 	}
 }
 
@@ -35,7 +35,7 @@ func TestUnreadKinds_UpdatedAtOnlyIsNotificationNotContentOrComment(t *testing.T
 		{"題名・本文が変わった", 1, 1, "b", "a", "c1:y", "c1:x", []DiscrepancyKind{DiscrepancyKindUpstreamContentChanged}},
 		{"新しいコメント", 2, 1, "b", "a", "c1:x", "c1:x", []DiscrepancyKind{DiscrepancyKindUpstreamCommented}},
 		{"コメントと本文の両方", 2, 1, "b", "a", "c1:y", "c1:x", []DiscrepancyKind{DiscrepancyKindUpstreamCommented, DiscrepancyKindUpstreamContentChanged}},
-		{"指紋が未観測なら更新日時だけとして扱う", 1, 1, "b", "a", "", "", []DiscrepancyKind{DiscrepancyKindUpstreamUpdated}},
+		{"ハッシュが未観測なら更新日時だけとして扱う", 1, 1, "b", "a", "", "", []DiscrepancyKind{DiscrepancyKindUpstreamUpdated}},
 		{"何も変わらない", 1, 1, "a", "a", "c1:x", "c1:x", nil},
 	}
 	for _, tc := range cases {
@@ -100,7 +100,7 @@ func TestIngest_ContentChange_TitleOnlyIsContentChangedAndUpdatedAtOnlyIsNotific
 	if d == nil || !kindsEqual(d.Kinds, []DiscrepancyKind{DiscrepancyKindUpstreamUpdated}) || !d.NotificationOnly() {
 		t.Fatalf("更新日時だけの変化 = %+v, want upstream_updated だけ（通知）", d)
 	}
-	// 題名だけが変わる（本文の指紋は同じ）: 題名・本文の変化。
+	// 題名だけが変わる（本文のハッシュは同じ）: 題名・本文の変化。
 	up.issues["o/r"][0] = observedIssue("o/r#1", url, "新しい題名", "本文", "carol", nil, nil, 0, "2026-09-27T08:00:00Z")
 	ingestObserved(t, s, up, src)
 	d = disc()
@@ -146,7 +146,7 @@ func TestIngest_LegacyBindingWithoutContentFingerprint_FirstObservationIsNotACha
 		t.Fatal(err)
 	}
 	if d := findDiscrepancy(ov.Discrepancies, ch.ID); d != nil {
-		t.Fatalf("初めて指紋を観測した対応 = %+v, want 食い違いなし", d)
+		t.Fatalf("初めてハッシュを観測した対応 = %+v, want 食い違いなし", d)
 	}
 	// 次に題名が変われば、題名・本文の変化として出る。
 	up.issues["o/r"][0] = observedIssue("o/r#1", url, "題名を変えた", "本文", "carol", nil, nil, 0, "2026-09-26T08:00:00Z")

@@ -13,7 +13,7 @@ import (
 func TestFlowListAndShowThroughTheCLI(t *testing.T) {
 	t.Parallel()
 	ws := flowWorkspaceDir(t)
-	home := t.TempDir() // 組み込みの指示文の書き出し先（利用者のキャッシュの置き場）
+	home := t.TempDir() // システムの指示文の書き出し先（利用者のキャッシュの置き場）
 	env := flowChildEnv(fakeFlowPlugin(t, "5.3.0"), "HOME="+home, "XDG_CACHE_HOME="+filepath.Join(home, "cache"))
 
 	out, errOut, code := runFlowChild(t, env, ws, "list", "--json", "--workspace", ws)

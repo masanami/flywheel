@@ -205,12 +205,12 @@ func TestCheckPromptSizes_ExactLimitPasses_OneByteOverFails(t *testing.T) {
 	limits := map[string]int{
 		"j1.md":   5095,
 		"j10.md":  6144,
-		"j2.md":   22401,
+		"j2.md":   23372,
 		"j3.md":   8192,
 		"j5.md":   17539,
 		"j6.md":   6144,
 		"j8.md":   8192,
-		"sv.md":   9018,
+		"sv.md":   9934,
 		"chat.md": 6912,
 
 		"chat_requirements.md": 4007,
@@ -971,7 +971,7 @@ func TestJ2Prompt_ListsReplanSection(t *testing.T) {
 	}
 }
 
-// #571: j8.md は、達成の条件を対象のいまの中身と課題のいまの状態に照らし、満たし済みの項目を外すこと・
+// #571: j8.md は、達成の条件を対象のいまの中身と課題のいまの状態と読み比べて確かめ、満たし済みの項目を外すこと・
 // 区画に無い課題は「状態は未確認」と書くこと・全項目が満たし済みなら提案を出さないことを求める。
 func TestInstructions_J8CriteriaChecksCurrentState(t *testing.T) {
 	got, err := Instructions(core.JudgmentJ8)
@@ -1090,6 +1090,30 @@ func TestJ2Prompt_SaysWhenToChooseTheLightFlow(t *testing.T) {
 	}
 }
 
+// j2.md は取り込み元の範囲（source_issue_scope）の基準を書く。partial にする基準・whole にする基準・取り込み元の対応が無い課題では書かないこと・
+// 足す形の呼び出しでは欄を変えないこと。
+func TestJ2Prompt_SaysWhenToSetTheSourceIssueScope(t *testing.T) {
+	ins, err := Instructions(core.JudgmentJ2)
+	if err != nil {
+		t.Fatalf("Instructions(J2): %v", err)
+	}
+	for _, c := range []struct{ ac, phrase string }{
+		{"AC-5e544e95", "partial にするのは、計画が取り込み元の Issue の要求の一部だけを範囲にするとき"},
+		{"AC-5e544e95", "最初の区切りまでを計画にし、残りを最後のタスクの本文に書いたとき"},
+		{"AC-5e544e95", "deferred_criteria があるとき"},
+		{"AC-5e544e95", "取り込み元の Issue が追跡用で、この計画の外に作業が残るとき"},
+		{"AC-5e544e95", "Issue を閉じるかを人が決めると計画に書くとき"},
+		{"AC-9b806845", "whole にするのは、この計画が終われば取り込み元の Issue の要求がすべて満たされるとき"},
+		{"取り込み元の対応が無い課題では書かない", "取り込み元の対応が無い課題では書かない（省略か null）"},
+		{"受け持たない基準の検査は取り込み元の対応がある課題だけ", "取り込み元の対応がある課題で deferred_criteria が 1 件以上あるのに whole・null・省略にすると不正"},
+		{"足す形では欄を変えない", "足す形の呼び出しは欄を変えない"},
+	} {
+		if !strings.Contains(ins, c.phrase) {
+			t.Errorf("%s: j2.md does not contain %q", c.ac, c.phrase)
+		}
+	}
+}
+
 // svSpecQuestionSection は sv.md の節「下書きの問いに答えるとき」を返す。
 func svSpecQuestionSection(t *testing.T) string {
 	t.Helper()
@@ -1194,10 +1218,10 @@ func TestSVPrompt_AC359_HasNoStopKindValue(t *testing.T) {
 	}
 }
 
-// AC-360（S2b-3 で改めた）: 上限の値は 9,018 バイト（本文 8,718 バイトに余白 300 バイトを足した値）。
+// AC-360（S2b-3 で改め、続ける待ちの節で上げた）: 上限の値は 9934 バイト（本文 9634 バイトに余白 300 バイトを足した値）。
 func TestSVPrompt_AC360_Limit(t *testing.T) {
-	if got := judgmentPromptLimit["sv.md"]; got != 9018 {
-		t.Errorf("sv.md limit = %d bytes, want 9018", got)
+	if got := judgmentPromptLimit["sv.md"]; got != 9934 {
+		t.Errorf("sv.md limit = %d bytes, want 9934", got)
 	}
 }
 

@@ -1,6 +1,6 @@
 package engine
 
-// 予算の上限の関門: ステップがステップの上限か実行全体の上限に当たったら、実行を失敗にせず組み込みの budget ゲートで
+// 予算の上限の関門: ステップがステップの上限か実行全体の上限に当たったら、実行を失敗にせずシステムの budget ゲートで
 // 待たせる。作業ツリー・ブランチ・会話は残し、raise で同じステップを同じ会話で新しい上限で続け、abort で失敗にする。
 
 import (
@@ -12,7 +12,7 @@ import (
 	"github.com/masanami/flywheel/internal/flow/workflow"
 )
 
-// 組み込みの budget ゲートが受け付ける値。raise の --note は、そのステップの新しい上限（USD。無ければ案の額）。
+// システムの budget ゲートが受け付ける値。raise の --note は、そのステップの新しい上限（USD。無ければ案の額）。
 const (
 	BudgetRaise = "raise"
 	BudgetAbort = "abort"

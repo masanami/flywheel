@@ -164,7 +164,7 @@ type Discrepancy struct {
 	TaskID string
 	// SourceKey は TaskID のタスクが対応する取り込み元の子の識別（external_key）。それ以外の要素では空。
 	SourceKey string
-	// readBaselineUnknown は、更新日時だけの変化（upstream_updated）を出した要素のうち、既読の題名・本文の指紋が
+	// readBaselineUnknown は、更新日時だけの変化（upstream_updated）を出した要素のうち、既読の題名・本文のハッシュが
 	// 無く（移行前からの対応）、題名・本文が変わったかを判別できないもの。NotificationOnly を偽にする（判断待ちに残す）。
 	readBaselineUnknown bool
 }
@@ -232,7 +232,7 @@ func listOperationsInState(ctx context.Context, tx *sql.Tx, state OperationState
 //
 //   - upstream_commented: 観測値のコメント数が読んだ時点のコメント数より大きい
 //     （`>`。コメントの削除による件数の減少では出さない）
-//   - upstream_content_changed: 題名＋本文の指紋が、読んだ時点の指紋と違う。どちらかが
+//   - upstream_content_changed: 題名＋本文のハッシュが、読んだ時点のハッシュと違う。どちらかが
 //     未観測（""）のときは出さない（観測が済むまで、変化として扱わない）
 //   - upstream_updated: 観測値の更新日時が読んだ時点の更新日時と違う（`!=`。前後は比べない）
 //     うえで、上の 2 つが無いとき（更新日時だけの変化）。どちらも "" なら「まだ観測していない」

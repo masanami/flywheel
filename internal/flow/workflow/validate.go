@@ -262,6 +262,14 @@ func (v *validator) gate(s *Step) {
 	case s.GateType != GateInput || RequiresTTY(s.GateType, s.Decider):
 		v.errf(s.Line, "steps.%s: contract_kind %s is only valid for type input with decider parent or any (a gate the caller answers with resume --input)", s.ID, s.ContractKind)
 	}
+	if s.RunRecordBasis {
+		switch {
+		case s.GateType == GateObserve:
+			v.errf(s.Line, "steps.%s: run_record_basis is only valid for type input (an observe gate is not answered by anyone, so there is no answer to base on the run record)", s.ID)
+		case s.Decider == DeciderHuman:
+			v.errf(s.Line, "steps.%s: run_record_basis is not valid for decider human (a human gate is never answered by the supervisor, so the mark has no meaning)", s.ID)
+		}
+	}
 	switch {
 	case s.Refresh == "":
 	case s.Refresh != RefreshPRHead:

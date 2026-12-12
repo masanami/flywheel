@@ -356,8 +356,8 @@ func (s *Store) reconcileBoundIssue(ctx context.Context, actor string, ch Channe
 		}
 
 		if outcome != IngestOutcomeSkippedDone && observation == nil && sb.ContentFingerprint == "" {
-			// 題名＋本文の指紋を初めて観測した対応は、変化ではないので版も作業ログも増やさずに埋める。
-			// 既読の指紋は、既読の更新日時が観測と一致する（読んだ後の更新が無い）ときだけ埋める。違うときは
+			// 題名＋本文のハッシュを初めて観測した対応は、変化ではないので版も作業ログも増やさずに埋める。
+			// 既読のハッシュは、既読の更新日時が観測と一致する（読んだ後の更新が無い）ときだけ埋める。違うときは
 			// 読んだ時点の題名・本文が分からないので空のままにし、判断待ちに残す（通知に格下げしない）。
 			fp := ContentFingerprint(issue.Title, issue.Body)
 			upd := updateSourceBindingInput{ContentFingerprint: &fp}
@@ -413,17 +413,17 @@ type observationChange struct {
 	// §クリティカル設計決定 1）。この場合の読んだ時点のコメント数は 0 のまま
 	// （既定値）にする（QH11 と同じ扱い）。
 	firstObservationReadUpdatedAt *string
-	// contentFingerprint は題名＋本文の指紋の観測値。firstObservationReadContent が非 nil なら
-	// （まだ指紋を観測していない対応が初めて得る場合）、既読の指紋も同じ値にする。
+	// contentFingerprint は題名＋本文のハッシュの観測値。firstObservationReadContent が非 nil なら
+	// （まだハッシュを観測していない対応が初めて得る場合）、既読のハッシュも同じ値にする。
 	contentFingerprint          string
 	firstObservationReadContent *string
 }
 
-// shouldFillReadContent は、題名＋本文の指紋を初めて観測する対応が、既読の指紋も同じ値で埋めてよいか返す。
-// 既読の指紋がすでにある（J2 などが付けた既読を上書きしない）、または既読の更新日時が観測と違う
+// shouldFillReadContent は、題名＋本文のハッシュを初めて観測する対応が、既読のハッシュも同じ値で埋めてよいか返す。
+// 既読のハッシュがすでにある（J2 などが付けた既読を上書きしない）、または既読の更新日時が観測と違う
 // （読んだ後に更新があり、読んだ時点の題名・本文が分からない）ときは埋めない。この取り込みで更新日時が動く
 // ときも、読んだ時点との比べようが無いので埋めない。既読の更新日時が未観測（""）の対応は、読んだ値も
-// 今の値で埋まる（0003 の前の対応）ので、指紋も同じにする。
+// 今の値で埋まる（0003 の前の対応）ので、ハッシュも同じにする。
 func shouldFillReadContent(sb *sourceBinding, newUpdatedAt string) bool {
 	if sb.ContentFingerprint != "" || sb.ReadContentFingerprint != "" {
 		return false
@@ -441,7 +441,7 @@ func shouldFillReadContent(sb *sourceBinding, newUpdatedAt string) bool {
 // 観測していない対応）なら、read_upstream_updated_at も同時に埋める
 // （§クリティカル設計決定 1）。変化が無ければ nil。
 func computeObservationChange(sb *sourceBinding, newComments int, newUpdatedAt string, newContentFP string) *observationChange {
-	// 題名＋本文の指紋は、すでに観測してあるもの（""でない）が変わったときだけ変化とする。初めて観測する値は
+	// 題名＋本文のハッシュは、すでに観測してあるもの（""でない）が変わったときだけ変化とする。初めて観測する値は
 	// 変化ではなく、呼び出し元が版も作業ログも増やさずに埋める（reconcileBoundIssue）。
 	contentChanged := sb.ContentFingerprint != "" && newContentFP != sb.ContentFingerprint
 	if newComments == sb.CommentsCount && newUpdatedAt == sb.UpstreamUpdatedAt && !contentChanged {
@@ -449,7 +449,7 @@ func computeObservationChange(sb *sourceBinding, newComments int, newUpdatedAt s
 	}
 	oc := &observationChange{commentsCount: newComments, upstreamUpdatedAt: newUpdatedAt, contentFingerprint: newContentFP}
 	if shouldFillReadContent(sb, newUpdatedAt) {
-		// 題名＋本文の指紋を初めて観測する対応は、読んだ値も同じにする（変化として扱わない）。
+		// 題名＋本文のハッシュを初めて観測する対応は、読んだ値も同じにする（変化として扱わない）。
 		v := newContentFP
 		oc.firstObservationReadContent = &v
 	}
@@ -561,8 +561,8 @@ func applyIngestReflection(ctx context.Context, tx *sql.Tx, rec *activityRecorde
 		return nil, err
 	}
 
-	// 題名＋本文の指紋は導出した観測値。人間記入欄の更新（ingest_update。本文の指紋の変化を記録する）と同時なら
-	// 別のエントリを足さず、ほかの観測値の変化があるか、指紋だけの変化なら upstream_observation_change に含める。
+	// 題名＋本文のハッシュは導出した観測値。人間記入欄の更新（ingest_update。本文のハッシュの変化を記録する）と同時なら
+	// 別のエントリを足さず、ほかの観測値の変化があるか、ハッシュだけの変化なら upstream_observation_change に含める。
 	contentLogged := sb.ContentFingerprint != "" && observationChanged && plan.observation.contentFingerprint != sb.ContentFingerprint
 	logObservation := observationChanged && observationLogNeeded(sb, plan)
 	if humanChanged {
@@ -932,7 +932,7 @@ func (s *Store) confirmOpenListAbsence(ctx context.Context, actor string, ch Cha
 }
 
 // observationLogNeeded は、観測値の変化に upstream_observation_change の作業ログを残すかを返す。
-// コメント数・更新日時・初めての更新日時の観測のいずれかがあれば残す。題名＋本文の指紋だけの変化は、
+// コメント数・更新日時・初めての更新日時の観測のいずれかがあれば残す。題名＋本文のハッシュだけの変化は、
 // 人間記入欄の更新（ingest_update）と同時なら残さず、単独なら残す。
 func observationLogNeeded(sb *sourceBinding, plan ingestReflection) bool {
 	o := plan.observation

@@ -57,14 +57,14 @@ type fakeContractClient struct {
 	uniqueRunIDs bool
 	// echoRunning なら、status は、読む実行 ID の running を返す（キューも last も使わない）。
 	echoRunning bool
-	// checks は委譲の前の確かめ（CheckFlow）が受け取ったコマンド。checkOut が nil なら、確かめる名前の組み込みの定義が通ったことを返す。
+	// checks は委譲の前の確かめ（CheckFlow）が受け取ったコマンド。checkOut が nil なら、確かめる名前のシステムの定義が通ったことを返す。
 	checks   [][]string
 	checkOut *FlowCheckOutput
 	// checkFor は、フローの名前ごとの確かめの結果（checkOut より先に見る）。
 	checkFor map[string]*FlowCheckOutput
 }
 
-// passingFlowCheck は、コマンドの最後の引数（フローの名前）の組み込みの定義が通った確かめの結果。
+// passingFlowCheck は、コマンドの最後の引数（フローの名前）のシステムの定義が通った確かめの結果。
 func passingFlowCheck(in ContractLaunchInput) FlowCheckOutput {
 	name := ""
 	if len(in.Command) > 0 {

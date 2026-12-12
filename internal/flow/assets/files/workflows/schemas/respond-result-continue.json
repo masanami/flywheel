@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "ticket ワークフローの respond（/pr-review-respond）の型付き出力（続ける待ち review-continue を持つ組み込みの 6 定義用。outcome に continue_only を足した版。ticket-v2 は respond-result.json を使い続ける）",
+  "type": "object",
+  "required": ["outcome", "summary", "human_question"],
+  "properties": {
+    "outcome": { "type": "string", "enum": ["pushed", "no_change", "needs_human", "continue_only"] },
+    "summary": { "type": "string" },
+    "human_question": { "type": "string" }
+  },
+  "additionalProperties": false
+}
