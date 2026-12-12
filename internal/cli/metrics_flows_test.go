@@ -95,8 +95,8 @@ func (f *flowStore) step(t *testing.T, run, seq int, name string) {
 		VALUES (?, ?, ?, 'llm', 1, 'finished', 'pass', '2026-03-02T01:00:00Z', '2026-03-02T01:01:00Z', 250000, 0, '["model-a"]', 'high')`, run, seq, name)
 }
 
-// threeVersionStore は版を 3 つ持つ: ticket の中身の印（タスク 2 件。出どころはシステムとワークスペース）・
-// ticket の YAML だけの印（出どころの記録なし）・ticket-light の版不明。
+// threeVersionStore は版を 3 つ持つ: ticket の中身のハッシュ（タスク 2 件。出どころはシステムとワークスペース）・
+// ticket の YAML だけのハッシュ（出どころの記録なし）・ticket-light の版不明。
 func threeVersionStore(t *testing.T) *flowStore {
 	t.Helper()
 	f := newFlowStore(t)
@@ -518,7 +518,7 @@ func TestMetricsFlows_TextMarksYAMLOnlyVersions(t *testing.T) {
 	if got := p.column(t, 1, "hash"); !strings.HasSuffix(got, "*") {
 		t.Errorf("hash of the yaml_only version = %q, want a trailing *", got)
 	}
-	if len(p.notes) != 1 || !strings.Contains(p.notes[0], "YAML だけの印") {
+	if len(p.notes) != 1 || !strings.Contains(p.notes[0], "YAML だけのハッシュ") {
 		t.Errorf("notes = %q, want one line about the YAML-only mark", p.notes)
 	}
 }
@@ -533,11 +533,11 @@ func TestMetricsFlows_TextShowsTheMarkAndTheNoteOnlyWithYAMLOnlyVersions(t *test
 	yamlOnly.HashKind = core.FlowHashKindYAMLOnly
 
 	without := flowMetricsText(&core.FlowMetricsResult{Versions: []core.FlowVersionMetrics{content, unknown}})
-	if strings.Contains(without, "*") || strings.Contains(without, "YAML だけの印") {
+	if strings.Contains(without, "*") || strings.Contains(without, "YAML だけのハッシュ") {
 		t.Errorf("output without a yaml_only version has the mark:\n%s", without)
 	}
 	with := flowMetricsText(&core.FlowMetricsResult{Versions: []core.FlowVersionMetrics{content, yamlOnly, yamlOnly}})
-	if n := strings.Count(with, "YAML だけの印"); n != 1 {
+	if n := strings.Count(with, "YAML だけのハッシュ"); n != 1 {
 		t.Errorf("note appears %d times, want 1:\n%s", n, with)
 	}
 	p := parseFlowText(t, with)

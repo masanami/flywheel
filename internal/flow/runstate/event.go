@@ -96,7 +96,7 @@ const DefinitionDir = "definition"
 // 定義が指すもの〔パスと中身〕から作る。システムは YAML の sha256）。Path はワークスペースの定義の元のファイル、
 // WorkspacePrompts はワークスペースから写した指示文（定義のディレクトリからの相対パス。昇順）。
 // この版より前に始めた run には無い。
-// ContentSHA256 は版の印（YAML・指示文・出力の型・つなぎのスクリプトの中身から作る sha256）。この欄より前に始めた run は空。
+// ContentSHA256 は版のハッシュ（YAML・指示文・出力の型・つなぎのスクリプトの中身から作る sha256）。この欄より前に始めた run は空。
 // Lineage は系統の名前（システムは自分の名前、flow.json に derived_from.lineage があるフォルダーの形はその値、ほかは内部の名前）。
 // この欄より前に始めた run は空。読むときは State.Lineage を使う。
 type DefinitionRecord struct {

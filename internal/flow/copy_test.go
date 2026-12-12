@@ -620,7 +620,7 @@ func TestEditingACopiedPromptChangesOnlyTheCopy(t *testing.T) {
 	}
 	f.copyFlow("hello", "hello-other")
 
-	// read はすべてのフローの、版の印と flow show が指す指示文の中身。
+	// read はすべてのフローの、版のハッシュと flow show が指す指示文の中身。
 	read := func() map[string]string {
 		t.Helper()
 		out := map[string]string{}

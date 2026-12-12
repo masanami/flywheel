@@ -52,7 +52,7 @@ func TestPollContractRuns_UnchangedStatusIsMarkedAndKeepsNoOutputNorActivity(t *
 	}
 	zero := 0.0
 	f.client.queue = []ContractLaunchOutput{contractOut(ContractStateRunning, &zero, nil), contractOut(ContractStateRunning, &zero, nil), contractOut(ContractStateRunning, &zero, nil)}
-	f.poll(t) // start の直後も running で、成果物の指紋も start が書いているので、最初の確認から変化なし
+	f.poll(t) // start の直後も running で、成果物のハッシュも start が書いているので、最初の確認から変化なし
 	f.poll(t)
 	f.poll(t)
 	rows := f.contractRunRows(t)
@@ -163,7 +163,7 @@ func TestPollContractRuns_RepeatedSameArtifactsStillCountAsUnchangedAndRunDirIsR
 	}
 }
 
-// 移行前からの委譲（成果物の指紋が NULL）の最初の確認は、成果物があれば増えた可能性があるので変化ありとして全文を残し、
+// 移行前からの委譲（成果物のハッシュが NULL）の最初の確認は、成果物があれば増えた可能性があるので変化ありとして全文を残し、
 // 成果物が無ければ変化なしとして印を付ける。
 func TestPollContractRuns_LegacyNullFingerprintFirstCheck(t *testing.T) {
 	t.Parallel()
