@@ -178,6 +178,7 @@ function show(o: Over = {}): ShowCardResponse {
       integration_ref: null,
       priority: null,
       reporter: "me",
+      source_issue_scope: null,
       status: "in_progress",
       status_label: "進行中",
       title: "請求の集計を直す",

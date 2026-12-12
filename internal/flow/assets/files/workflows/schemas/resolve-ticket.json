@@ -16,8 +16,8 @@
     "base_kind": { "type": "string", "enum": ["integration", "default"] },
     "base_source": { "type": "string", "enum": ["input", "issue", "default", "challenge"] },
     "default_branch": { "type": "string" },
-    "closes": { "type": "integer", "minimum": 0, "description": "PR 本文に Closes #N を書く Issue。0 は closing キーワードを書かない（Issue 本文の Closes: なし 行）" },
-    "refs": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "description": "PR 本文に Refs #N を書く Issue（Issue 本文の Refs: 行）" },
+    "closes": { "type": "integer", "minimum": 0, "description": "PR 本文に Closes #N を書く Issue。0 は closing キーワードを書かない（Issue 本文の Closes: なし 行、または入力 keep_open_issue と同じ番号〔範囲が一部だけの課題の取り込み元。Refs で参照するだけ〕）" },
+    "refs": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "description": "PR 本文に Refs #N を書く Issue（Issue 本文の Refs: 行、統合先を使う実行の取り込み元、入力 keep_open_issue の番号）" },
     "integration": { "type": "string", "enum": ["create", "none"], "description": "統合ブランチを確かめて作る段（ensure-base）を通るか。uses_integration が true で ok のときだけ create" },
     "message": { "type": "string" }
   },

@@ -32,6 +32,11 @@ import {
 export const PLAN_REJECT_REASON_LABEL = "却下の理由";
 export const PROPOSAL_PASS_TEXT = "見送り";
 export const PASS_REASON_LABEL = "見送りの理由（任意）";
+// 取り込み元の対応がある課題に出す、取り込み元の Issue を PR が閉じるかの文（CLI の承認の要約と同じ文。internal/view の SourceIssueScopeLine）。
+export const SOURCE_SCOPE_PARTIAL_TEXT =
+  "一部だけ（PR は Refs で参照するだけで、Issue を閉じない。閉じるかは人が決める）";
+export const SOURCE_SCOPE_WHOLE_TEXT =
+  "全部（PR が反映先へ入ると Issue が閉じる）";
 export const PANEL_NOT_AWAITING_TEXT =
   "この課題は、計画の承認待ちではありません。";
 
@@ -201,6 +206,14 @@ function PanelBody({
       {plan?.issue_repo ? (
         <p data-testid="plan-panel-issue-repo">
           Issue 作成先: {plan.issue_repo}
+        </p>
+      ) : null}
+      {plan?.has_source_binding ? (
+        <p data-testid="plan-panel-source-scope">
+          取り込み元の Issue:{" "}
+          {plan.source_issue_scope === "partial"
+            ? SOURCE_SCOPE_PARTIAL_TEXT
+            : SOURCE_SCOPE_WHOLE_TEXT}
         </p>
       ) : null}
       {plan && plan.tasks.length > 0 ? (

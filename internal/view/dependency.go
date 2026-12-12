@@ -36,6 +36,8 @@ type ShowChallenge struct {
 	IntegrationRef *string `json:"integration_ref"`
 	Priority       *string `json:"priority"`
 	Reporter       string  `json:"reporter"`
+	// SourceIssueScope は計画の承認のときに記録した取り込み元の範囲（"whole"・"partial"）。記録が無い課題は null。
+	SourceIssueScope *string `json:"source_issue_scope"`
 	// SpecBasePath は下書きが丸ごと置き換える元の文書の場所（リポジトリの中の相対のパス）。無ければ null。
 	SpecBasePath *string `json:"spec_base_path"`
 	// SpecCostUSD は仕様づくりの費用（課題の予算には数えない）。
@@ -84,7 +86,7 @@ func FromShowChallenge(d *core.ChallengeDetail) ShowChallenge {
 		SpecBasePath: d.SpecBasePath, SpecDraft: fromSpecDraft(d.SpecDraft), SpecIsDraft: d.SpecIsDraft(),
 		Context: c.Context, CreatedAt: c.CreatedAt, Dependencies: FromDependencies(d.Dependencies), Dependents: dependents,
 		Description: c.Description, DoneCriteria: c.DoneCriteria, FollowupOf: d.FollowupOf, Headline: c.Headline, ID: c.ID, Improvement: imp, IntegrationRef: d.IntegrationRef, Priority: c.Priority,
-		Reporter: c.Reporter, Status: c.Status, StatusLabel: c.StatusLabel, Title: c.Title, UpdatedAt: c.UpdatedAt,
+		Reporter: c.Reporter, SourceIssueScope: d.SourceIssueScope, Status: c.Status, StatusLabel: c.StatusLabel, Title: c.Title, UpdatedAt: c.UpdatedAt,
 		Urgency: c.Urgency, UsesIntegration: d.UsesIntegration, Version: c.Version,
 	}
 }

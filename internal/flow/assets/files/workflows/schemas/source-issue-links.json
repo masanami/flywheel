@@ -5,7 +5,7 @@
   "required": ["outcome", "closes", "message"],
   "properties": {
     "outcome": { "type": "string", "enum": ["ok"] },
-    "closes": { "type": "integer", "minimum": 0, "description": "昇格の PR の本文に Closes #N を書く Issue。0 は無し（取り込み元が無い・取り込み元の本文が Closes: なし・Closes: 行の値が読めない〔理由は message〕）" },
+    "closes": { "type": "integer", "minimum": 0, "description": "昇格の PR の本文に Closes #N を書く Issue。0 は無し（取り込み元が無い・取り込み元の本文が Closes: なし・Closes: 行の値が読めない〔理由は message〕・入力 keep_open_issue が取り込み元と同じ番号〔範囲が一部だけの課題。取り込み元の本文は読まない〕）" },
     "message": { "type": "string" }
   },
   "additionalProperties": false

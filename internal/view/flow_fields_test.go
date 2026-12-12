@@ -64,3 +64,41 @@ func TestTaskDelegateStep_Effort_AC141(t *testing.T) {
 		t.Errorf("effort = %s / %s", jsonKeys(t, steps[0])["effort"], jsonKeys(t, steps[1])["effort"])
 	}
 }
+
+// AC-70b64e77: 計画の承認の JSON に source_issue_scope があり、計画の値（"partial"・"whole"・null）をそのまま出す。
+func TestApprovalPlan_SourceIssueScope_AC70b64e77(t *testing.T) {
+	partial, whole := "partial", "whole"
+	for _, tc := range []struct {
+		name  string
+		scope *string
+		want  string
+	}{
+		{"partial", &partial, `"partial"`},
+		{"whole", &whole, `"whole"`},
+		{"null", nil, "null"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &core.ApprovalPreview{Kind: core.ApprovalKindPlan, PlanSourceIssueScope: tc.scope, HasSourceBinding: true}
+			s := view.FromApprovalPreview(p, nil)
+			if s.Approval.Plan == nil {
+				t.Fatal("plan is nil")
+			}
+			keys := jsonKeys(t, s.Approval.Plan)
+			got, ok := keys["source_issue_scope"]
+			if !ok {
+				t.Fatalf("plan JSON lacks source_issue_scope: %v", keys)
+			}
+			if string(got) != tc.want {
+				t.Errorf("source_issue_scope = %s, want %s", got, tc.want)
+			}
+			if string(keys["has_source_binding"]) != "true" {
+				t.Errorf("has_source_binding = %s, want true", keys["has_source_binding"])
+			}
+		})
+	}
+	// 取り込み元の対応が無い課題は has_source_binding が false（画面は文を出さない）。
+	keys := jsonKeys(t, view.FromApprovalPreview(&core.ApprovalPreview{Kind: core.ApprovalKindPlan}, nil).Approval.Plan)
+	if string(keys["has_source_binding"]) != "false" {
+		t.Errorf("has_source_binding = %s, want false", keys["has_source_binding"])
+	}
+}

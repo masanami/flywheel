@@ -174,7 +174,11 @@ func Start(env Env, o StartOptions) int {
 		return notStarted(env, fmt.Sprintf("workflow is not valid: %v", def.Problems))
 	}
 	wf := def.WF
-	inputs, err := parseInputs(wf, previousBranchInputs(env, wf, o.Name, challengeIssueInputs(env, wf, o.Name, o.Inputs)))
+	rawInputs, why := keepOpenIssueInputs(wf, o.Name, o.Inputs)
+	if why != "" {
+		return notStarted(env, why)
+	}
+	inputs, err := parseInputs(wf, previousBranchInputs(env, wf, o.Name, challengeIssueInputs(env, wf, o.Name, rawInputs)))
 	if err != nil {
 		return notStarted(env, err.Error())
 	}
@@ -333,6 +337,29 @@ func ensureGitignore(workspace string) error {
 const inputChallengeIssue = "challenge_issue"
 
 const inputPreviousBranch = "previous_branch"
+
+// inputKeepOpenIssue は、PR の本文で Closes を書かず Refs で参照するだけにする Issue（範囲が一部だけの課題の取り込み元）の番号を渡す入力の名前。
+const inputKeepOpenIssue = "keep_open_issue"
+
+// keepOpenIssueInputs は、名前 name の定義 wf を始める --input のうち、keep_open_issue の扱いを決める。値のある keep_open_issue を渡されたのに
+// 定義がその入力を宣言していないときは、始めない理由を返す（読み飛ばすと、取り込み元の Issue を閉じる PR ができる。challenge_issue とは違う）。
+// 値が空の keep_open_issue（NAME=）は「無い」入力なので、宣言が無くても読み飛ばして始める。
+func keepOpenIssueInputs(wf *workflow.Workflow, name string, raw []string) ([]string, string) {
+	if wf.Input(inputKeepOpenIssue) != nil {
+		return raw, ""
+	}
+	var rest []string
+	for _, kv := range raw {
+		if v, ok := strings.CutPrefix(kv, inputKeepOpenIssue+"="); ok {
+			if v != "" {
+				return nil, fmt.Sprintf("定義 %s は入力 %s を宣言していないので、始めない（宣言なしに始めると、取り込み元の Issue を閉じる PR ができる）。定義の inputs に `%s: { type: integer }` を足し、resolve（ticket 系）か links と open（reflect 系）へ渡す", name, inputKeepOpenIssue, inputKeepOpenIssue)
+			}
+			continue
+		}
+		rest = append(rest, kv)
+	}
+	return rest, ""
+}
 
 // reflectFlowName は、統合ブランチを反映先へ上げるフローの名前。
 const reflectFlowName = "reflect"
