@@ -969,6 +969,7 @@ const MaxFlowReasonRunes = 2000
 // flowDisplayNames は flow の識別子の表示名の表（判断点の入力と計画の本文で使う）。表に無い識別子は識別子だけで出す。
 var flowDisplayNames = map[string]string{
 	"ticket":                     "標準の実装",
+	"ticket-v2":                  "標準の実装（新しい並び・開発中）",
 	"ticket-codex":               "標準の実装（Codex 主体）",
 	"ticket-codex-claude-review": "標準の実装（Codex 主体・Claude 別系統レビュー）",
 	"ticket-light":               "簡略な実装",
@@ -1648,7 +1649,7 @@ func yesNo(b bool) string {
 }
 
 // j2FlowHints は、J2 の入力の操作の行に添える目安（フローの名前 → 定義の説明を 1 行にしたもの）を返す。
-// 目安があるのは、組み込みのほかの名前で、ワークスペースの定義が確かめを通り、説明が空でないフローだけ。
+// 目安があるのは、システムのフロー以外の名前で、ワークスペースの定義が確かめを通り、説明が空でないフローだけ。
 // 確かめられない・通らないフローは目安を持たないだけで、誤りも保留も出さない（壊れた定義は委譲の前の確かめが扱う）。
 // 確かめはプロセスを起動するので、ストアのトランザクションの外で呼ぶ。
 func (s *Store) j2FlowHints(ctx context.Context, in J2AutoInput) map[string]string {

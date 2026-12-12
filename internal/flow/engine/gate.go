@@ -37,7 +37,7 @@ func RegisterObserver(name string, outcomes []string, fn Observer) {
 	observers[name] = fn
 }
 
-// 組み込みの interrupted ゲート（§4.5）が受け付ける値。
+// システムの interrupted ゲート（§4.5）が受け付ける値。
 const (
 	InterruptedRerun = "rerun"
 	InterruptedAbort = "abort"
@@ -46,13 +46,13 @@ const (
 func gateOpenedEvent(unit string, g *workflow.Step, detail string) runstate.Event {
 	return runstate.Event{Type: runstate.EvGateOpened, GateOpened: &runstate.GateOpened{
 		Unit: unit, Gate: g.ID, Type: g.GateType, Decider: g.Decider, RequestedAction: g.RequestedAction,
-		Inputs: g.GateInputs, Observe: g.Observe, RequiresTTY: workflow.RequiresTTY(g.GateType, g.Decider), ContractKind: g.ContractKind, Refresh: g.Refresh,
+		Inputs: g.GateInputs, Observe: g.Observe, RequiresTTY: workflow.RequiresTTY(g.GateType, g.Decider), ContractKind: g.ContractKind, Refresh: g.Refresh, RunRecordBasis: g.RunRecordBasis,
 		Detail: detail,
 	}}
 }
 
 // InterruptEvents は、runner が生きていない run で running のまま残り、子プロセスも居ないステップ実行を
-// interrupted として打ち切り、その unit を組み込みの interrupted ゲートへ送るイベントを作る（§4.5）。実行中のステップの
+// interrupted として打ち切り、その unit をシステムの interrupted ゲートへ送るイベントを作る（§4.5）。実行中のステップの
 // 無い unit（ステップの間で runner が落ちた）も同じゲートへ送る（#347: running のまま残さない）。
 // 自動で再実行はしない（LLM ステップは部分的な変更を残しうるため冪等ではない）。
 // 子プロセスのグループがまだ生きている実行は対象にしない（呼び出し元が止めてから呼ぶ）。
@@ -180,7 +180,7 @@ func AbandonMarked(run *runstate.Run) (*runstate.State, error) {
 	})
 }
 
-// interruptedGate は組み込みの interrupted ゲートを開くイベント（§4.5）。
+// interruptedGate はシステムの interrupted ゲートを開くイベント（§4.5）。
 func interruptedGate(unit, action string) runstate.Event {
 	return runstate.Event{Type: runstate.EvGateOpened, GateOpened: &runstate.GateOpened{
 		Unit: unit, Gate: workflow.InterruptedGate, Type: workflow.GateInput, Decider: workflow.DeciderAny,
@@ -324,7 +324,7 @@ func refused(format string, args ...any) error {
 	return &RefusedError{Msg: fmt.Sprintf(format, args...)}
 }
 
-// WaitingGate は unit が待っているゲートの定義（組み込みの interrupted は nil）。
+// WaitingGate は unit が待っているゲートの定義（システムの interrupted は nil）。
 func (e *Engine) WaitingGate(u *runstate.Unit) *workflow.Step {
 	if u.Gate == nil || u.Gate.Builtin {
 		return nil

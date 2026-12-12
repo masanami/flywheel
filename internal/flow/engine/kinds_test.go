@@ -648,7 +648,7 @@ func TestRenderPRBodyProvenance(t *testing.T) {
 		}
 		return workflow.Value{Ref: r}
 	}
-	// 組み込みの ticket・ticket-light の publish と同じ with の参照。
+	// システムの ticket・ticket-light の publish と同じ with の参照。
 	reviewed := &workflow.Step{ID: "publish", With: []*workflow.Binding{
 		{Name: "base", Value: ref("$inputs.base")},
 		{Name: "title", Value: workflow.Value{Literal: "t"}},
@@ -700,7 +700,7 @@ func TestRenderPRBodyProvenance(t *testing.T) {
 	}
 }
 
-// 組み込みの ticket・ticket-light の publish は、残指摘とレビューの未検証をレビューのステップから渡している
+// システムの ticket・ticket-light の publish は、残指摘とレビューの未検証をレビューのステップから渡している
 // （本文の末尾の注記がその出どころを書く）。
 func TestBuiltinPublishSources(t *testing.T) {
 	for _, name := range []string{"ticket", "ticket-light"} {
@@ -730,5 +730,131 @@ func TestBuiltinPublishSources(t *testing.T) {
 		if !strings.Contains(body, "残指摘の節はレビューのステップ（self-review）の出力から作っている。") {
 			t.Errorf("%s: body lacks the review provenance:\n%s", name, body)
 		}
+	}
+}
+
+func criteriaWith(t *testing.T, criteria string) map[string]json.RawMessage {
+	t.Helper()
+	var with map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(`{"base":"main","title":"t","summary":"s","criteria_tests":`+criteria+`}`), &with); err != nil {
+		t.Fatal(err)
+	}
+	return with
+}
+
+// criteria_tests を渡すと、受入基準と試験の対応の節が「振る舞いの一覧」の前にできる。1 基準 1 行で、受入基準・確かめ方・試験の名前が載る。
+func TestRenderPRBodyCriteriaTests(t *testing.T) {
+	in, err := prInputFrom(criteriaWith(t, `[
+		{"criterion":"A が出る","method":"test","tests":["a_test.go:TestA","b_test.go:TestB"],"reason":""},
+		{"criterion":"E2E で確かめる","method":"e2e","tests":[],"reason":""},
+		{"criterion":"見た目 | 色\nが良い","method":"manual","tests":[],"reason":"画面の印象は人が見る\n必要がある | です"}
+	]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.RunID, in.BehaviorsGiven = "r1", true
+	body := RenderPRBody(in)
+	section := strings.Index(body, "## 受入基準と試験の対応（全 3 件）\n\n")
+	behaviors := strings.Index(body, "## 振る舞いの一覧")
+	if section < 0 || behaviors < 0 || section > behaviors {
+		t.Fatalf("the section must come before 振る舞いの一覧 (section %d, behaviors %d):\n%s", section, behaviors, body)
+	}
+	for _, want := range []string{
+		"| 受入基準 | 確かめ方 | 試験の名前・人が確かめる理由 |\n|---|---|---|\n",
+		"| A が出る | 試験 | `a_test.go:TestA`<br>`b_test.go:TestB` |\n",
+		"| E2E で確かめる | E2E |  |\n",
+		"| 見た目 \\| 色 が良い | 人が確かめる | 画面の印象は人が見る 必要がある \\| です |\n",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("body lacks %q:\n%s", want, body)
+		}
+	}
+	rows := 0
+	for _, line := range strings.Split(body[section:behaviors], "\n") {
+		if strings.HasPrefix(line, "| ") {
+			rows++
+		}
+	}
+	if rows != 1+3 { // 見出しの行 + 1 基準 1 行
+		t.Errorf("want a header row and 3 rows, got %d:\n%s", rows, body[section:behaviors])
+	}
+}
+
+// criteria_tests を渡さない定義（いまの ticket の publish と同じ with と出どころ）の本文は、この変更の前の出力と 1 文字も変わらない。
+// 鍵が無いとき・[] のとき・null のときを、prInputFrom から描いた本文の全体で、変更の前（002dd86b）の出力を固定した期待値と比べる。
+func TestRenderPRBodyWithoutCriteriaTestsIsUnchanged(t *testing.T) {
+	const withTmpl = `{"base":"main","closes":4,"refs":[7],"title":"t","summary":"要約です",` +
+		`"behaviors":[{"kind":"test","name":"TestA","guarantees":"A を保証する"}],"quality":"pass","residual_findings":[],` +
+		`"unverified":["未検証 1"],"review_unverified":[],"cross_repo":""%s}`
+	// 変更の前（002dd86b）の RenderPRBody の出力。
+	want := "## 概要\n\n要約です\n\nCloses #4\nRefs #7\n\n" +
+		"## 振る舞いの一覧（全 1 件）\n\n| 種別 | テスト名・ケース名・シグネチャ | 保証すること |\n|---|---|---|\n| テスト | `TestA` | A を保証する |\n\n" +
+		"## 品質ゲート\n\n- 結果: pass\n\n" +
+		"## 未検証\n\n- 未検証 1\n\n" +
+		"## 残指摘（全 0 件）\n\nなし（0 件）\n\n" +
+		"## クロスリポジトリ確証\n\nなし（クロスリポジトリ依存なし）\n\n" +
+		"---\n\n" +
+		"振る舞いの一覧・品質ゲート・未検証・クロスリポジトリ確証の節は実装ステップ（implement）の出力、未検証・残指摘の節はレビューのステップ（self-review）の出力から作っている。" +
+		"各節はそのステップの最後の出力から作っており、そのステップより後の修正での変化は反映されない。\n\n" +
+		"この PR は harness runtime（run `r1`）が作成した。これらの節は、各ステップの型付きの出力から runtime が転記した（LLM による要約・件数への丸めを経ていない）。\n"
+	// 組み込みの ticket の publish と同じ出どころ。publish が criteria_tests の参照を持つ定義では、空の配列でも節も注記も作らない。
+	sources := map[string]string{"behaviors": "implement", "quality": "implement", "residual_findings": "self-review",
+		"unverified": "implement", "review_unverified": "self-review", "cross_repo": "implement"}
+	for _, c := range []struct{ name, extra string }{
+		{"key absent", ""},
+		{"empty array", `,"criteria_tests":[]`},
+		{"null", `,"criteria_tests":null`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var with map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(fmt.Sprintf(withTmpl, c.extra)), &with); err != nil {
+				t.Fatal(err)
+			}
+			in, err := prInputFrom(with)
+			if err != nil {
+				t.Fatal(err)
+			}
+			in.RunID, in.Sources = "r1", sources
+			if c.extra != "" {
+				in.Sources = map[string]string{}
+				for k, v := range sources {
+					in.Sources[k] = v
+				}
+				in.Sources["criteria_tests"] = "implement"
+			}
+			if got := RenderPRBody(in); got != want {
+				t.Errorf("the body changed:\n%s\n--- want ---\n%s", got, want)
+			}
+		})
+	}
+
+	// 出どころの無い注記の固定の文言も変えない（Sources を渡さない呼び出し）。
+	if got := RenderPRBody(PRInput{RunID: "r1", Summary: "s"}); !strings.Contains(got,
+		"転記節（振る舞いの一覧・品質ゲート・未検証・残指摘・クロスリポジトリ確証）は、定義の with に渡された型付きの値から作っている。") {
+		t.Errorf("the fixed provenance note changed:\n%s", got)
+	}
+	// 配列でない値は誤り。
+	var with map[string]json.RawMessage
+	_ = json.Unmarshal([]byte(`{"base":"main","title":"t","summary":"s","criteria_tests":"x"}`), &with)
+	if _, err := prInputFrom(with); err == nil || !strings.Contains(err.Error(), "with.criteria_tests") {
+		t.Errorf("a non-array criteria_tests must be rejected: %v", err)
+	}
+}
+
+// 出どころの注記に、受入基準と試験の対応の節の出どころのステップが入る。
+func TestRenderPRBodyProvenanceIncludesCriteriaTests(t *testing.T) {
+	r, err := workflow.ParseRef("$steps.implement.criteria_tests")
+	if err != nil {
+		t.Fatal(err)
+	}
+	step := &workflow.Step{ID: "publish", With: []*workflow.Binding{
+		{Name: "criteria_tests", Value: workflow.Value{Ref: r}},
+		{Name: "behaviors", Value: workflow.Value{Ref: r}},
+	}}
+	src := prSources(step)
+	body := RenderPRBody(PRInput{RunID: "r1", Summary: "s", Sources: src,
+		CriteriaTests: []json.RawMessage{json.RawMessage(`{"criterion":"c","method":"manual","tests":[],"reason":"r"}`)}})
+	if want := "受入基準と試験の対応・振る舞いの一覧の節は実装ステップ（implement）の出力から作っている。"; !strings.Contains(body, want) {
+		t.Errorf("body lacks %q:\n%s", want, body)
 	}
 }

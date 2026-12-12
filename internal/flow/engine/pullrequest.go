@@ -179,6 +179,7 @@ type PRInput struct {
 	Refs             []int64 // 本文に Refs #N を書く（#305）
 	Title            string
 	Summary          string
+	CriteriaTests    []json.RawMessage // 受入基準と試験の対応（要素は criterion・method・tests・reason。空か渡されていなければ節を作らない）
 	Behaviors        []json.RawMessage // 振る舞いの一覧（#304。要素の形は問わない。kind / name / guarantees は表の列に、残りは JSON のまま載せる）
 	BehaviorsGiven   bool
 	Quality          string            // pass | skip | ""（渡されていない）
@@ -209,6 +210,7 @@ var prSections = []struct {
 	title string
 	keys  []string
 }{
+	{"受入基準と試験の対応", []string{"criteria_tests"}},
 	{"振る舞いの一覧", []string{"behaviors"}},
 	{"品質ゲート", []string{"quality"}},
 	{"未検証", []string{"unverified", "review_unverified"}},
@@ -216,7 +218,7 @@ var prSections = []struct {
 	{"クロスリポジトリ確証", []string{"cross_repo"}},
 }
 
-// stepLabel はステップの識別を本文に書く名前にする（組み込みの定義のステップは役割の言葉を添える）。
+// stepLabel はステップの識別を本文に書く名前にする（システムの定義のステップは役割の言葉を添える）。
 func stepLabel(id string) string {
 	switch id {
 	case "implement":
@@ -233,6 +235,9 @@ func renderProvenance(in PRInput) string {
 	var order []string              // 出どころのステップ（最初に現れた順）
 	groups := map[string][]string{} // ステップ → 節の名前
 	for _, sec := range prSections {
+		if sec.keys[0] == "criteria_tests" && len(in.CriteriaTests) == 0 {
+			continue // 節を作っていないので、出どころも書かない
+		}
 		seen := map[string]bool{}
 		for _, k := range sec.keys {
 			src := in.Sources[k]
@@ -288,6 +293,11 @@ func prInputFrom(with map[string]json.RawMessage) (PRInput, error) {
 	in.Title = strings.TrimSpace(in.Title)
 	if in.Summary, ok = jsonString(with["summary"]); !ok {
 		return in, fmt.Errorf("with.summary must be a string")
+	}
+	if raw, given := with["criteria_tests"]; given {
+		if err := json.Unmarshal(raw, &in.CriteriaTests); err != nil {
+			return in, fmt.Errorf("with.criteria_tests must be an array: %w", err)
+		}
 	}
 	if raw, given := with["behaviors"]; given {
 		if err := json.Unmarshal(raw, &in.Behaviors); err != nil {
@@ -349,6 +359,16 @@ func RenderPRBody(in PRInput) string {
 	}
 	if len(links) > 0 {
 		b.WriteString(strings.Join(links, "\n") + "\n\n")
+	}
+
+	// 受入基準と試験の対応: 渡されていない・空の配列なら節を作らない（渡さない定義の本文を変えない）。
+	if len(in.CriteriaTests) > 0 {
+		fmt.Fprintf(&b, "## 受入基準と試験の対応（全 %d 件）\n\n", len(in.CriteriaTests))
+		b.WriteString("| 受入基準 | 確かめ方 | 試験の名前・人が確かめる理由 |\n|---|---|---|\n")
+		for _, raw := range in.CriteriaTests {
+			b.WriteString(renderCriterion(raw))
+		}
+		b.WriteString("\n")
 	}
 
 	// 振る舞いの一覧（#304）: コードを全部読まずに、変更した振る舞いをテスト名・ケース名・シグネチャで把握できるようにする。
@@ -423,6 +443,48 @@ func RenderPRBody(in PRInput) string {
 	b.WriteString("---\n\n")
 	b.WriteString(renderProvenance(in))
 	return b.String()
+}
+
+// criterionMethods は受入基準の確かめ方（method）の表示名。
+var criterionMethods = map[string]string{"test": "試験", "e2e": "E2E", "manual": "人が確かめる"}
+
+// renderCriterion は受入基準と試験の対応 1 件を表の 1 行にする。manual の行は「試験の名前・人が確かめる理由」の列に理由を、
+// それ以外は試験の名前（`ファイルのパス:試験の名前`）を載せる。e2e で tests が空なら、その列は空のまま出す。
+func renderCriterion(raw json.RawMessage) string {
+	var c struct {
+		Criterion json.RawMessage `json:"criterion"`
+		Method    json.RawMessage `json:"method"`
+		Tests     []string        `json:"tests"`
+		Reason    json.RawMessage `json:"reason"`
+	}
+	if err := json.Unmarshal(raw, &c); err != nil {
+		return "| `" + tableCell(compactRaw(raw)) + "` | ? | |\n"
+	}
+	text := func(v json.RawMessage) string {
+		if len(v) == 0 {
+			return ""
+		}
+		if s, ok := jsonString(v); ok {
+			return s
+		}
+		return compactRaw(v)
+	}
+	method := text(c.Method)
+	label, known := criterionMethods[method]
+	if !known {
+		label = method
+	}
+	var last string
+	if method == "manual" {
+		last = tableCell(text(c.Reason))
+	} else {
+		names := make([]string, 0, len(c.Tests))
+		for _, t := range c.Tests {
+			names = append(names, "`"+tableCell(strings.ReplaceAll(t, "`", "'"))+"`")
+		}
+		last = strings.Join(names, "<br>")
+	}
+	return fmt.Sprintf("| %s | %s | %s |\n", tableCell(text(c.Criterion)), tableCell(label), last)
 }
 
 // behaviorKinds は振る舞いの種別（implement-result.json の behaviors[].kind）の表示名。

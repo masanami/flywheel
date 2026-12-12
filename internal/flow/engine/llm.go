@@ -64,6 +64,49 @@ func (e *Engine) claudeBin() string {
 // --max-budget-usd には min(budget_usd, 残予算) を付ける。費用は結果の total_cost_usd から unit の累計へ加え、
 // 得られなければ付与した上限額を消費したものとして数える（fail-closed）。
 func (e *Engine) executeLLM(ctx context.Context, st *runstate.State, u *runstate.Unit, step *workflow.Step, attempt int) result {
+	if !step.ReadOnly {
+		return e.launchLLM(ctx, st, u, step, attempt)
+	}
+	return e.executeReadOnly(ctx, st, u, step, attempt)
+}
+
+// executeReadOnly は read_only: true の llm ステップを実行する: 起動の前に作業ツリーの状態を取り、出力を受けた後の状態と
+// 違えば、エージェントの出力（outcome）に関わらずステップを失敗（step_error）にして、変わったパスを理由に入れる。
+// 予約値で終わった実行（タイムアウト・出力の不正・非 0 終了・予算の上限での停止）でも出力を受けた後の状態を取って比べる
+// （変えたまま終わった実行の変更が、次の実行〔retry・上限を上げて続ける〕の始まりの状態に混ざって通るのを防ぐ）。
+// 記録そのものに失敗した実行と、中断された実行だけは、そのまま返す。費用と記録は元の結果のまま。
+func (e *Engine) executeReadOnly(ctx context.Context, st *runstate.State, u *runstate.Unit, step *workflow.Step, attempt int) result {
+	dir := e.dirFor(u)
+	before, err := e.readOnlyBaseline(dir, u, step)
+	if err != nil {
+		// 起動していない実行はセッションを作っていない（notLaunched と同じ記録）。
+		started := &runstate.StepStarted{Unit: u.Key, Step: step.ID, Attempt: attempt, Engine: step.Engine}
+		if _, aerr := e.Run.Append(runstate.Event{Type: runstate.EvStepStarted, StepStarted: started}); aerr != nil {
+			return result{err: aerr}
+		}
+		return result{outcome: "step_error", reserved: true, errText: "cannot read the working tree state before the read_only step: " + err.Error()}
+	}
+	r := e.launchLLM(ctx, st, u, step, attempt)
+	if r.err != nil || r.cancelled {
+		return r
+	}
+	// 失敗にするときは、予算の停止（budget ゲートで待たせて続ける道）も外す。続けると、変えた作業ツリーが次の実行の基準になる。
+	fail := func(msg string) {
+		r.outcome, r.reserved, r.output, r.budgetStop = "step_error", true, nil, nil
+		r.errText = msg
+	}
+	after, err := e.worktreeSnapshot(dir)
+	if err != nil {
+		fail("cannot read the working tree state after the read_only step: " + err.Error())
+		return r
+	}
+	if paths := changedPaths(before, after); len(paths) > 0 {
+		fail(readOnlyViolation(paths))
+	}
+	return r
+}
+
+func (e *Engine) launchLLM(ctx context.Context, st *runstate.State, u *runstate.Unit, step *workflow.Step, attempt int) result {
 	step = withRaisedLimit(u, step)
 	if step.Provider() == "codex" {
 		return e.executeCodex(ctx, st, u, step, attempt)
@@ -113,11 +156,17 @@ func (e *Engine) executeLLM(ctx context.Context, st *runstate.State, u *runstate
 		return r
 	}
 
+	afterTimeout := false
 	args := []string{"-p", "--output-format", "json"}
 	if stopped := stoppedSession(u, step.ID); stopped != "" {
 		// 上限を上げて続ける実行は、止まった実行の会話を引き継ぐ。
 		started.SessionID, started.Resume = stopped, true
 		args = append(args, "--resume", stopped)
+	} else if timedOut := timedOutSession(u, step.ID); timedOut != "" {
+		// 時間切れの後の待ちから同じステップへ戻った実行は、時間切れになった実行の会話を引き継ぐ（済んだ作業をやり直さない。#1901）。
+		started.SessionID, started.Resume = timedOut, true
+		args = append(args, "--resume", timedOut)
+		afterTimeout = true
 	} else if step.Session == "continue" {
 		sid := u.LastSession(step.SessionFrom)
 		if sid == "" {
@@ -164,6 +213,9 @@ func (e *Engine) executeLLM(ctx context.Context, st *runstate.State, u *runstate
 	prompt, err := e.prompt(st, u, step, attempt, granted)
 	if err != nil {
 		return notLaunched("step_error", "cannot build the prompt: "+err.Error())
+	}
+	if afterTimeout {
+		prompt = append([]byte(afterTimeoutNote), prompt...)
 	}
 	base := fmt.Sprintf("%s.%d", step.ID, attempt)
 	started.PromptLog = filepath.Join(runstate.LogsDir, base+".prompt.md")
@@ -554,4 +606,30 @@ func (e *Engine) prompt(st *runstate.State, u *runstate.Unit, step *workflow.Ste
 	buf.Write(block)
 	buf.WriteString("\n```\n")
 	return buf.Bytes(), nil
+}
+
+// afterTimeoutNote は、時間切れになった実行の会話を引き継ぐ実行の指示文の先頭に足す文（#1901）。
+const afterTimeoutNote = "【続きの実行】この会話の前の実行は、時間の上限で途中で止められた。下の依頼は前と同じもの。済んだ作業はやり直さず、" +
+	"作業ツリーのいまの状態を確かめてから残りを進め、最後に求められた形で結果を返す。前の依頼に添え書きがあったなら、それも引き続き有効。\n\n"
+
+// timedOutSession は、このラウンドが待ちの解決で始まり、step がその最初の実行で、前のラウンドの最後の実行が同じ step の
+// 時間切れ（step_timeout）だったとき、その実行の会話を返す（無ければ空）。時間切れの後の待ちから同じステップへ戻る遷移で、
+// 会話を引き継ぐために使う。起動していない実行（会話が無い）は引き継がない。
+func timedOutSession(u *runstate.Unit, step string) string {
+	r := u.CurrentRound()
+	if r == nil || len(r.Steps) != 0 || r.Trigger.Kind != "gate" || len(u.Rounds) < 2 {
+		return ""
+	}
+	prev := u.Rounds[len(u.Rounds)-2]
+	if len(prev.Steps) == 0 {
+		return ""
+	}
+	x := prev.Steps[len(prev.Steps)-1]
+	if x.Step != step || !x.Reserved || x.Outcome != "step_timeout" || x.PID == 0 {
+		return ""
+	}
+	if x.ReportedSessionID != "" {
+		return x.ReportedSessionID
+	}
+	return x.SessionID
 }

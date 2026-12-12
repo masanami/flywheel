@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// #1484: 題名＋本文の指紋を持たない移行前からの対応は、既読の更新日時が観測と違う（読んだ後に更新があった）間、
+// #1484: 題名＋本文のハッシュを持たない移行前からの対応は、既読の更新日時が観測と違う（読んだ後に更新があった）間、
 // 題名・本文が変わったかを判別できないので、確認用の通知に格下げせず判断待ちに残す。
 
 const legacyURL = "https://github.com/o/r/issues/1"
@@ -60,21 +60,21 @@ func TestIngest_LegacyUnreadUpdate_FirstObservationStaysAwaitingJudgment(t *test
 
 	sb := loadBindingForTest(t, s, id)
 	if sb.ContentFingerprint == "" {
-		t.Errorf("観測の指紋は埋まる: %+v", sb)
+		t.Errorf("観測のハッシュは埋まる: %+v", sb)
 	}
 	if sb.ReadContentFingerprint != "" {
-		t.Errorf("既読の更新日時が観測と違うので、既読の指紋は埋めない: %q", sb.ReadContentFingerprint)
+		t.Errorf("既読の更新日時が観測と違うので、既読のハッシュは埋めない: %q", sb.ReadContentFingerprint)
 	}
 	d := discrepancyOf(t, s, id)
 	if d == nil || d.NotificationOnly() {
 		t.Fatalf("読んだ後の更新がある移行前の対応 = %+v, want 判断待ち（通知に格下げしない）", d)
 	}
-	// 既読にすれば、既読の指紋が埋まり、食い違いは消える。
+	// 既読にすれば、既読のハッシュが埋まり、食い違いは消える。
 	if _, err := s.MarkRead(context.Background(), ChannelCLI, id); err != nil {
 		t.Fatal(err)
 	}
 	if sb := loadBindingForTest(t, s, id); sb.ReadContentFingerprint != sb.ContentFingerprint || sb.ContentFingerprint == "" {
-		t.Errorf("既読にすると既読の指紋が観測と同じ: %+v", sb)
+		t.Errorf("既読にすると既読のハッシュが観測と同じ: %+v", sb)
 	}
 	if d := discrepancyOf(t, s, id); d != nil {
 		t.Errorf("既読の後の食い違い = %+v, want なし", d)
@@ -99,7 +99,7 @@ func TestIngest_LegacyFirstObservationWithContentChangeInSameIngestIsNotMissed(t
 	}}
 	ingestObserved(t, s, up, src)
 	if sb := loadBindingForTest(t, s, id); sb.ReadContentFingerprint != "" {
-		t.Errorf("同じ取り込みで更新日時が動いたので、既読の指紋は埋めない: %q", sb.ReadContentFingerprint)
+		t.Errorf("同じ取り込みで更新日時が動いたので、既読のハッシュは埋めない: %q", sb.ReadContentFingerprint)
 	}
 	if d := discrepancyOf(t, s, id); d == nil || d.NotificationOnly() {
 		t.Fatalf("同じ取り込みで題名が変わった移行前の対応 = %+v, want 判断待ち", d)
@@ -118,7 +118,7 @@ func TestIngest_LegacyFirstObservationFillsReadFingerprintOnlyWhenReadIsCurrent(
 	ingestObserved(t, s, up, src)
 	sb := loadBindingForTest(t, s, id)
 	if sb.ContentFingerprint == "" || sb.ReadContentFingerprint != sb.ContentFingerprint {
-		t.Errorf("読み終えている対応は、両方の指紋を埋める: %+v", sb)
+		t.Errorf("読み終えている対応は、両方のハッシュを埋める: %+v", sb)
 	}
 	if d := discrepancyOf(t, s, id); d != nil {
 		t.Errorf("食い違い = %+v, want なし", d)
@@ -131,7 +131,7 @@ func TestIngest_LegacyFirstObservationDoesNotOverwriteReadFingerprintSetByJ2(t *
 	fixedActor(t, "alice")
 	src := excludeOthersSource("s", []string{"o/r"}, []string{"masanami"})
 	id := legacyBinding(t, s, "2026-09-25T08:00:00Z", "2026-09-25T08:00:00Z")
-	// J2 の既読付け（取得した値の指紋を既読に書く）の後、観測の指紋はまだ無い。
+	// J2 の既読付け（取得した値のハッシュを既読に書く）の後、観測のハッシュはまだ無い。
 	oldFP := ContentFingerprint("古い題名", "本文")
 	if err := s.db.Write(context.Background(), func(tx *sql.Tx) error {
 		_, err := tx.Exec(`UPDATE source_binding SET read_content_fingerprint = ? WHERE challenge_id = ?`, oldFP, mustParseChallengeID(t, id))
@@ -146,7 +146,7 @@ func TestIngest_LegacyFirstObservationDoesNotOverwriteReadFingerprintSetByJ2(t *
 	ingestObserved(t, s, up, src)
 	sb := loadBindingForTest(t, s, id)
 	if sb.ReadContentFingerprint != oldFP {
-		t.Errorf("J2 が付けた既読の指紋を上書きしない: got %q, want %q", sb.ReadContentFingerprint, oldFP)
+		t.Errorf("J2 が付けた既読のハッシュを上書きしない: got %q, want %q", sb.ReadContentFingerprint, oldFP)
 	}
 	d := discrepancyOf(t, s, id)
 	if d == nil || !kindsEqual(d.Kinds, []DiscrepancyKind{DiscrepancyKindUpstreamContentChanged}) {

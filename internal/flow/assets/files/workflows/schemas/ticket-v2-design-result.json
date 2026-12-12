@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "ticket-v2 の design（設計のステップ）の型付き出力。design は実装のステップへ渡す設計（Markdown）。deviation のときは deviation_report を人の判断待ちへ出す",
+  "type": "object",
+  "required": ["outcome", "design", "deviation_report"],
+  "properties": {
+    "outcome": { "type": "string", "enum": ["ok", "deviation"], "description": "ok（設計できた。そのまま実装へ進む）/ deviation（クリティカル設計決定または要件と食い違う。人の判断を待つ）" },
+    "design": { "type": "string", "description": "設計方針・影響範囲・受入基準ごとの試験の置き方の案・試験の一覧の案（Markdown）。deviation のときは空文字でよい" },
+    "deviation_report": { "type": "string", "description": "deviation のときの報告。それ以外は空文字" }
+  },
+  "additionalProperties": false
+}

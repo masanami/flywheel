@@ -9,7 +9,7 @@ import (
 	"github.com/masanami/flywheel/internal/flow/workflow"
 )
 
-// 組み込みのすべての定義の、すべての llm のステップに、gh pr merge の拒否を渡す（Claude の --disallowedTools と、Codex の柵が見る
+// システムのすべての定義の、すべての llm のステップに、gh pr merge の拒否を渡す（Claude の --disallowedTools と、Codex の柵が見る
 // mayMergePR）。定義を書き出してワークスペースに置いた実行でも同じ。
 func TestEveryBuiltinLLMStepDeniesPRMerge(t *testing.T) {
 	paths, err := filepath.Glob(filepath.Join("..", "assets", "files", "workflows", "*.yaml"))

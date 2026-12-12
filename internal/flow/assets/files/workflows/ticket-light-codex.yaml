@@ -1,4 +1,4 @@
-# Codex 主体の簡略フロー（組み込み）。ticket.yaml を元に、次の差分だけを持つ。表に無いステップ・遷移・with・limits・facts は ticket と同じ。
+# Codex 主体の簡略フロー（システム）。ticket.yaml を元に、次の差分だけを持つ。表に無いステップ・遷移・with・limits・facts は ticket と同じ。
 #   - analyze・e2e-route・e2e を外す。作業ブランチの名前は branch（command）が feature/<鍵>-light と決める
 #   - integration-route の none・integration の created・existing は branch へ、sync の current・synced は quality へ向ける
 #   - implement・fix・self-review-fix はエージェントを指定せず、簡略なフローの指示文を使う（implement の with に critical_design は無い）
@@ -30,6 +30,9 @@ efforts:
 limits:
   budget_usd: 40                    # この unit 全ラウンドの累計上限（仮の値。shadow run で較正する。§12）
   rework: 3                         # Phase 4→8 の差し戻し上限（W2・Q8）
+  quality_rerun: 2                  # 品質ゲートの待ち（quality-failed・quality-stalled）から、品質ゲートだけを回し直す回数の上限（この unit の累計。#1901）
+  step_continue: 2                  # 時間切れの待ち（implement-stalled・self-review-fix-stalled・respond-stalled）から、同じステップを続ける回数の上限（この unit の累計。尽きたら実行を失敗で終える。#1901）
+  continue: 2                       # 続ける待ち（review-continue）から、レビュー対応（respond）へ戻る回数の上限（この unit の累計。step_continue とは別。尽きたら review-human で止まる）
   self_review: 1                    # レビュー（self-review）から直すステップ（self-review-fix）へ戻る回数の上限（この unit の累計）
   sync_resolve: 3                   # 取り込みの衝突を LLM に直させる回数（この unit の累計。sync・land-sync・merge-sync を合わせて数える）
 facts:                              # 接続契約の facts に出す値（名前 → $steps.<段>.<欄>）。最後に成功して終わり、その欄を返した段の値になる（#388 の S3-4）
@@ -95,12 +98,13 @@ steps:
     with: { issue: $steps.resolve.issue, task_file: $steps.resolve.task_file }
     output: schemas/implement-result.json
     budget_usd: 15
-    timeout: 90m
+    timeout: 150m
     on:
       pass:      self-review                        # セルフレビューは実装のステップの外のレビューのステップで行う（省けない）
       skip:      self-review                        # I7: 未検証は pull-request が本文に明記する。skip でもレビューは省けない
       failure:   { fail: quality_gate }             # W2: 初回 failure は再委譲しない
       deviation: { gate: design-deviation, detail: $steps.implement.deviation_report }         # I8
+      step_timeout: { gate: implement-stalled }   # #1901: 時間切れは、失敗で終わらせず待ちで止める（continue で同じ会話の続きから）
 
   self-review:                                      # レビューのステップ。レビュアーを並べて呼び、指摘を返す（直さない）
     kind: llm
@@ -133,11 +137,32 @@ steps:
     with: { findings: $steps.self-review.findings }
     output: schemas/fix-result.json
     budget_usd: 8
-    timeout: 60m
+    timeout: 90m
     on:
       pass:      self-review
       failure:   { fail: quality_gate }
       deviation: { gate: design-deviation, detail: $steps.self-review-fix.deviation_report }         # W3: 逸脱は再試行しない
+      step_timeout: { gate: self-review-fix-stalled }   # #1901
+
+  implement-stalled:                                 # #1901: 実装が時間切れになった。実行を失敗で終わらせず、ここで止める
+    kind: gate
+    type: input
+    decider: any
+    requested_action: 実装のステップが時間の上限で止められた（作業ツリーには、そこまでの作業が残っている）。continue で、同じ会話の続きから残りを進める（済んだ作業はやり直さない）。進んでいない・同じ所で繰り返していると読めるなら abort で止める
+    inputs: [continue, abort]
+    on:
+      continue: { goto: implement, limit: step_continue, exhausted: { fail: implement_timeout } }
+      abort: { fail: implement_timeout }
+
+  self-review-fix-stalled:                                 # #1901: セルフレビューの指摘を直すが時間切れになった。実行を失敗で終わらせず、ここで止める
+    kind: gate
+    type: input
+    decider: any
+    requested_action: セルフレビューの指摘を直すのステップが時間の上限で止められた（作業ツリーには、そこまでの作業が残っている）。continue で、同じ会話の続きから残りを進める（済んだ作業はやり直さない）。進んでいない・同じ所で繰り返していると読めるなら abort で止める
+    inputs: [continue, abort]
+    on:
+      continue: { goto: self-review-fix, limit: step_continue, exhausted: { fail: self_review_fix_timeout } }
+      abort: { fail: self_review_fix_timeout }
 
   fix:                                              # W1: スコープ付き修正（Step a〜e を開始しない）
     kind: llm
@@ -200,12 +225,35 @@ steps:
     with: { base: $steps.resolve.base }
     output: schemas/quality-gate.json
     outcome_field: result
-    timeout: 30m
+    timeout: 60m
     on:
       pass: publish
-      fail: { goto: fix, with: { failure: $steps.quality.failure_excerpt },
-              limit: rework, exhausted: { fail: quality_gate_red } }
+      fail: { gate: quality-failed, detail: $steps.quality.failure_excerpt }   # #1901: 失敗で終わらせず、待ちで止める（直しへ回すか、回し直すかを、答える者が選ぶ）
       undeclared: { fail: quality_gate_undeclared }  # 宣言が無い・読めない・ゲートが 1 つも走らない（直し方は output の message に載る）
+      step_timeout: { gate: quality-stalled }       # #1901: 時間切れ・結果を返さずに止まった。失敗で終わらせず、待ちで止める
+      step_error:   { gate: quality-stalled }
+
+  quality-failed:                                   # #1901: 品質ゲートが落ちた。実行を失敗で終わらせず、ここで止める（落ちた出力は待ちの詳細に載る）
+    kind: gate
+    type: input
+    decider: any
+    requested_action: 品質ゲートが落ちた（落ちた出力の末尾は、この待ちの詳細）。変更の中身が原因なら fix（落ちた出力を付けて、直すステップへ回す）。変更と関係しない原因（機械が混んでいた・入出力のエラー・不安定な試験）と読めるなら rerun（品質ゲートだけを回し直す。コミットが同じなら、宣言の回し直し用のコマンドで落ちた分だけを回す）。止めるなら abort
+    inputs: [fix, rerun, abort]
+    on:
+      fix: { goto: fix, with: { failure: $steps.quality.failure_excerpt },
+             limit: rework, exhausted: { fail: quality_gate_red } }
+      rerun: { goto: quality, limit: quality_rerun, exhausted: { fail: quality_gate_rerun_exhausted } }
+      abort: { fail: quality_gate_red }
+
+  quality-stalled:                                  # #1901: 品質ゲートが時間切れになった・結果を返さずに止まった（落ちた出力は無い）
+    kind: gate
+    type: input
+    decider: any
+    requested_action: 品質ゲートが時間切れになった、または結果を返さずに止まった（試験の不合格とは限らない。機械が混んでいると起きる）。rerun で品質ゲートだけを回し直す（コミットが同じなら、宣言の回し直し用のコマンドで、済んでいない分だけを回す）。止めるなら abort
+    inputs: [rerun, abort]
+    on:
+      rerun: { goto: quality, limit: quality_rerun, exhausted: { fail: quality_gate_rerun_exhausted } }
+      abort: { fail: quality_gate_stalled }
 
   publish:
     kind: pull-request
@@ -336,13 +384,25 @@ steps:
     effort: $efforts.main
     session: new
     with: { pr: $steps.publish.pr_number, note: $edge.note, note_source: $edge.note_source }   # note は review・review-human の resume の添え書き（#377。無ければ空文字）。note_source は出どころ（review / human）
-    output: schemas/respond-result.json
+    output: schemas/respond-result-continue.json
     budget_usd: 8
     timeout: 60m
     on:
       pushed:      quality                          # R4: respond が自分で push した後（強制しない）。quality → publish（既存の PR なので updated）→ ci（#339）。quality を省く上書き（pushed: ci）でも、コミットは返す時点で PR のブランチに在る
       no_change:   head-check                       # #1528: 変更なしで返しても、head が品質ゲートを通らずに動いていれば quality を回し直す（head-check）
       needs_human: { gate: review-human, detail: $steps.respond.human_question }           # R2 qcFailed・R3 design_change/critical
+      continue_only: { gate: review-continue, detail: $steps.respond.human_question }   # コミットを足さず、続けるかやり直せば進む見込み（答える者を問わない待ち）
+      step_timeout: { gate: respond-stalled }   # #1901
+
+  respond-stalled:                                 # #1901: レビュー対応が時間切れになった。実行を失敗で終わらせず、ここで止める
+    kind: gate
+    type: input
+    decider: any
+    requested_action: レビュー対応のステップが時間の上限で止められた（作業ツリーには、そこまでの作業が残っている）。continue で、同じ会話の続きから残りを進める（済んだ作業はやり直さない）。進んでいない・同じ所で繰り返していると読めるなら abort で止める
+    inputs: [continue, abort]
+    on:
+      continue: { goto: respond, with: { note: "", note_source: review }, limit: step_continue, exhausted: { fail: respond_timeout } }
+      abort: { fail: respond_timeout }
 
   head-check:                                       # #1528: respond が変更なしで返したとき、head が品質ゲート（quality）を通らずに動いていないかを、レビュー待ちへ戻る前に確かめる
     kind: command
@@ -370,6 +430,21 @@ steps:
     on:
       respond: { goto: respond, with: { note: $gate.note, note_source: human }, note: optional }   # #377: 人の判断・マージできなかった理由の添え書きも respond へ。note_source: human＝人の判断待ちの添え書き（全体が人の指示）
       abort: { fail: aborted_by_human }
+
+  review-continue:                                  # 続ける・やり直すだけで進む待ち。答える者を問わない（decider: any）。人あての review-human とは別のゲート
+    kind: gate
+    type: input
+    decider: any
+    run_record_basis: true                          # 答える者は、この待ちを出した実行の記録を根拠に示してよい
+    requested_action: |-
+      レビュー対応のステップが、コミットを足さずに途中で返しました。コードも計画も範囲も変えずに、検査をやり直すか作業の続きを行えば進む見込みです。
+      - respond: レビュー対応を続けます。前回の報告の残りの作業（検査のやり直し・途中の作業の続き）を行います。
+      - abort: この実行を中止し、失敗で終わります。
+      報告の推奨だけでは判断せず、実行の記録で続けてよいと確かめられるときだけ respond を選んでください。
+    inputs: [respond, abort]
+    on:
+      respond: { goto: respond, with: { note: $steps.respond.human_question, note_source: continue }, limit: continue, exhausted: { gate: review-human, detail: $steps.respond.human_question } }
+      abort: { fail: aborted_by_caller }
 
   merge-route:
     kind: select

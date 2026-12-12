@@ -18,7 +18,12 @@ func (s *Store) verifySupervisorResult(ctx context.Context, call svCall) (out *S
 // verifyChildQuestionResult は子の問いへの判断点の呼び出しの結果を確かめる（検査は inspectChildQuestionOutput）。
 // 不備（答えの件数・選択肢・根拠を含む）があれば、手を実行せず（委譲先へ答えを返さず）理由を返す。
 func (s *Store) verifyChildQuestionResult(ctx context.Context, call svCall, questions []ChildQuestion) (out *SVOutput, bad string) {
-	out, flaw := inspectChildQuestionOutput(call.Run, call.Offered, questions, s.workspace)
+	return s.verifyChildQuestionResultIn(ctx, call, questions, "")
+}
+
+// verifyChildQuestionResultIn は verifyChildQuestionResult に、その待ちの実行の記録の場所 runRecordDir（空なら無し）の下のファイルも根拠として数える版。
+func (s *Store) verifyChildQuestionResultIn(ctx context.Context, call svCall, questions []ChildQuestion, runRecordDir string) (out *SVOutput, bad string) {
+	out, flaw := inspectChildQuestionOutputIn(call.Run, call.Offered, questions, s.workspace, runRecordDir)
 	return s.finishSupervisorVerify(ctx, call, out, flaw)
 }
 

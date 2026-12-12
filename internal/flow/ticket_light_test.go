@@ -137,11 +137,11 @@ printf '%s\n' '{"result":"pass","auto_fix":{},"gates":{"test":{"status":"pass"}}
 	f.respond(5, claudeStructured(reviewResult("clean"), 0.5))
 	f.respond(6, claudeStructured(map[string]any{"outcome": "committed", "commit_sha": "abd", "summary": "committed"}, 0.5))
 	id := f.startLight(extra...)
-	f.waitState(id, "waiting")
-	f.waitRunnerExit(id)
+	f.sendQualityFailureToFix(id) // #1901: 落ちたら待ちで止まる。fix で直すステップへ回す
+	f.reviewWait(id)
 	l := f.lightEvents(id)
 	joined := strings.Join(l.all, " ")
-	for _, want := range []string{"quality:fail→fix", "fix:pass→self-review", "self-review:clean→commit"} {
+	for _, want := range []string{"quality:fail→quality-failed", "quality-failed:fix→fix", "fix:pass→self-review", "self-review:clean→commit"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("transitions lack %q: %s", want, joined)
 		}

@@ -93,11 +93,11 @@ const DefinitionDir = "definition"
 
 // DefinitionRecord は run がどの定義で始まったか。Source は workspace（ワークスペースの .flywheel/flows/ に置いた定義）か
 // builtin（埋め込んだ定義）。SHA256 は定義のハッシュ（ワークスペースの定義は YAML と、ワークスペースに置いた指示文のうち
-// 定義が指すもの〔パスと中身〕から作る。組み込みは YAML の sha256）。Path はワークスペースの定義の元のファイル、
+// 定義が指すもの〔パスと中身〕から作る。システムは YAML の sha256）。Path はワークスペースの定義の元のファイル、
 // WorkspacePrompts はワークスペースから写した指示文（定義のディレクトリからの相対パス。昇順）。
 // この版より前に始めた run には無い。
-// ContentSHA256 は版の印（YAML・指示文・出力の型・つなぎのスクリプトの中身から作る sha256）。この欄より前に始めた run は空。
-// Lineage は系統の名前（組み込みは自分の名前、flow.json に derived_from.lineage があるフォルダーの形はその値、ほかは内部の名前）。
+// ContentSHA256 は版のハッシュ（YAML・指示文・出力の型・つなぎのスクリプトの中身から作る sha256）。この欄より前に始めた run は空。
+// Lineage は系統の名前（システムは自分の名前、flow.json に derived_from.lineage があるフォルダーの形はその値、ほかは内部の名前）。
 // この欄より前に始めた run は空。読むときは State.Lineage を使う。
 type DefinitionRecord struct {
 	Source           string   `json:"source"`
@@ -288,7 +288,7 @@ type StepFinished struct {
 	SpecDraftVersion *SpecDraftVersion `json:"spec_draft_version,omitempty"`
 }
 
-// GateOpened は unit がゲートで止まったこと。Builtin は runtime の組み込みゲート（interrupted）。
+// GateOpened は unit がゲートで止まったこと。Builtin は runtime の組み込みのゲート（interrupted）。
 type GateOpened struct {
 	Unit            string   `json:"unit"`
 	Gate            string   `json:"gate"`
@@ -305,6 +305,9 @@ type GateOpened struct {
 	// Refresh はゲートの定義の refresh（pr-head。§5.6.2）。status が待っている間に PR の先頭を取り直してよいゲートの印。
 	// 開いたときに写すので、定義を読み直さずに（畳み込みの中で）許す場面を決められる。
 	Refresh string `json:"refresh,omitempty"`
+	// RunRecordBasis はゲートの定義の run_record_basis（真のときだけ true。偽は省く）。契約の出力が requested_action.run_record_basis を
+	// 定義を読み直さずに決められるよう、開いたときに写しておく。
+	RunRecordBasis bool `json:"run_record_basis,omitempty"`
 	// Detail はゲートへの遷移の detail（参照 1 つ）を解決した文（戻った理由など）。開き直すたびに置き換わる。
 	Detail string `json:"detail,omitempty"`
 	// Budget は予算の上限の関門だけが持つ、止まった理由。

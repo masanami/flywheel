@@ -48,7 +48,39 @@ func TestRespondPromptsHandleNoteWorkAndNoChange(t *testing.T) {
 		{"a review note counts as decided only in the owner's answer part", []string{"`review` の添え書きで決め済みとして扱うのは", "「オーナーの回答:」の部分", "項目だけ"}},
 		{"cannot tell whether to fix: needs_human", []string{"直す要否を自分で判断できないとき", "`needs_human`"}},
 	}
-	for _, name := range []string{"ticket-respond.md", "codex-ticket-respond.md"} {
+	for _, name := range []string{"ticket-respond.md", "ticket-respond-continue.md", "codex-ticket-respond.md"} {
+		p := readPrompt(t, name)
+		for _, c := range cases {
+			if !hasSentenceWith(p, c.terms...) {
+				t.Errorf("%s: no single sentence %s (terms %q)", name, c.what, c.terms)
+			}
+		}
+	}
+}
+
+// continue_only（続けるだけ・やり直すだけで進むとき）の返し方の決まりと、note_source の continue の扱い。続ける待ちを持つ 6 定義が使う 2 本
+// （Claude 版 ticket-respond-continue.md・Codex 版 codex-ticket-respond.md）に同じ形で入れる。ticket-v2 が使う ticket-respond.md は変えない。
+func TestRespondPromptsCoverContinueOnlyAndTheContinueNoteSource(t *testing.T) {
+	cases := []struct {
+		what  string
+		terms []string
+	}{
+		{"continue_only only when this step added no commit and nothing but a re-run or a continuation is left", []string{"この段でコミットを 1 つも足していない", "足したなら `pushed`"}},
+		{"redo only: a transient check failure unrelated to this step's change", []string{"やり直すだけ", "品質の検査", "この段の変更と関係しない一時的な原因"}},
+		{"continue only: the step's own work is unfinished and the rest is the same instruction", []string{"続けるだけ", "この段の作業", "途中", "同じ指示の続き"}},
+		{"design_change, critical, related check failures, push failures and undecidable fixes stay needs_human", []string{"`continue_only` を返さず", "`needs_human`", "`design_change` / `critical`", "この段の変更と関係しうる", "push が拒否された・できなかった", "直す要否を判断できない"}},
+		{"human_question is never empty for continue_only and keeps the needs_human form", []string{"`continue_only` のときも `human_question` を空にしない"}},
+		{"the human_question of continue_only keeps the needs_human form and carries the grounds", []string{"`needs_human` と同じ形", "何が途中か・何をやり直すか", "根拠"}},
+		{"the human_question form applies to continue_only too", []string{"`needs_human` を返すときも", "`continue_only` を返すときも", "次の形"}},
+		{"continue note: the previous report of this step, not a human decision", []string{"`continue` の添え書きは", "前回途中で返した報告", "人の決定ではない"}},
+		{"continue note: do the remaining work, and design_change / critical stay undecided", []string{"`design_change` / `critical` の判断が済んだものとして扱わない"}},
+		{"continue note: never allows returning without change", []string{"変更なしを許した添え書きとして扱わない"}},
+		{"the note source mark lists continue and keeps it apart from review", []string{"`continue` は", "続ける待ち（review-continue）から戻った添え書き", "このステップ自身が前回 `continue_only` で返した報告"}},
+		{"a continue note is not a human decision and is neither review nor human", []string{"人の決定ではなく", "`review` にも `human` にも当たらない"}},
+		{"a check failure unrelated to this step's change is not escalated by the qcFailed rule but follows the continue_only section", []string{"修正後", "この段の変更と関係しない一時的な原因と読める失敗", "コミットを足していないとき", "`continue_only`"}},
+		{"a missing mark is still treated as review, but continue is not", []string{"印が無いときは `review` として扱う", "印が `continue` のときは `review` として扱わない"}},
+	}
+	for _, name := range []string{"ticket-respond-continue.md", "codex-ticket-respond.md"} {
 		p := readPrompt(t, name)
 		for _, c := range cases {
 			if !hasSentenceWith(p, c.terms...) {
@@ -60,7 +92,7 @@ func TestRespondPromptsHandleNoteWorkAndNoChange(t *testing.T) {
 
 // 返す値の節も、変更なしで返せる条件を指す（添え書きがあれば必ず pushed か needs_human、という古い規則を残さない）。
 func TestRespondPromptsReturnRuleMentionsNoChangeCondition(t *testing.T) {
-	for _, name := range []string{"ticket-respond.md", "codex-ticket-respond.md"} {
+	for _, name := range []string{"ticket-respond.md", "ticket-respond-continue.md", "codex-ticket-respond.md"} {
 		p := readPrompt(t, name)
 		if !hasSentenceWith(p, "`inputs.note` が空でなければ", "「変更なしで返せるとき」の条件を満たすときだけ `no_change`") {
 			t.Errorf("%s: the return rule does not point to the no-change condition", name)
@@ -73,7 +105,7 @@ func TestRespondPromptsReturnRuleMentionsNoChangeCondition(t *testing.T) {
 
 // 返す値の節の design_change / critical → needs_human は、本文の、人が決め済みの項目を除く。
 func TestRespondPromptsReturnRuleExcludesDecidedItems(t *testing.T) {
-	for _, name := range []string{"ticket-respond.md", "codex-ticket-respond.md"} {
+	for _, name := range []string{"ticket-respond.md", "ticket-respond-continue.md", "codex-ticket-respond.md"} {
 		p := readPrompt(t, name)
 		if !hasSentenceWith(p, "`design_change` / `critical` に分類された指摘", "本文の、人が決め済みの直しの指示がある項目を除く", "`needs_human`") {
 			t.Errorf("%s: the return rule does not exclude the items a human has decided", name)
@@ -83,7 +115,7 @@ func TestRespondPromptsReturnRuleExcludesDecidedItems(t *testing.T) {
 
 // レビュー対応（respond）へ入る遷移は、添え書きの出どころの印（note_source）を渡す。
 // レビュー待ちから渡る添え書きは review、人の判断待ち（review-human）から渡る添え書きは human。
-// respond のステップは、それを `$edge.note_source` で受けて指示文へ渡す。respond を持つ組み込みのフローはすべて同じ。
+// respond のステップは、それを `$edge.note_source` で受けて指示文へ渡す。respond を持つシステムのフローはすべて同じ。
 func TestRespondFlowsPassTheNoteSource(t *testing.T) {
 	flows := []string{"ticket", "ticket-light", "ticket-codex", "ticket-light-codex", "ticket-codex-claude-review", "ticket-light-codex-claude-review"}
 	for _, id := range flows {

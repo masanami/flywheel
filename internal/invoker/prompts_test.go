@@ -205,12 +205,12 @@ func TestCheckPromptSizes_ExactLimitPasses_OneByteOverFails(t *testing.T) {
 	limits := map[string]int{
 		"j1.md":   5095,
 		"j10.md":  6144,
-		"j2.md":   23363,
+		"j2.md":   23372,
 		"j3.md":   8192,
 		"j5.md":   17539,
 		"j6.md":   6144,
 		"j8.md":   8192,
-		"sv.md":   9018,
+		"sv.md":   9934,
 		"chat.md": 6912,
 
 		"chat_requirements.md": 4007,
@@ -971,7 +971,7 @@ func TestJ2Prompt_ListsReplanSection(t *testing.T) {
 	}
 }
 
-// #571: j8.md は、達成の条件を対象のいまの中身と課題のいまの状態に照らし、満たし済みの項目を外すこと・
+// #571: j8.md は、達成の条件を対象のいまの中身と課題のいまの状態と読み比べて確かめ、満たし済みの項目を外すこと・
 // 区画に無い課題は「状態は未確認」と書くこと・全項目が満たし済みなら提案を出さないことを求める。
 func TestInstructions_J8CriteriaChecksCurrentState(t *testing.T) {
 	got, err := Instructions(core.JudgmentJ8)
@@ -1218,10 +1218,10 @@ func TestSVPrompt_AC359_HasNoStopKindValue(t *testing.T) {
 	}
 }
 
-// AC-360（S2b-3 で改めた）: 上限の値は 9,018 バイト（本文 8,718 バイトに余白 300 バイトを足した値）。
+// AC-360（S2b-3 で改め、続ける待ちの節で上げた）: 上限の値は 9934 バイト（本文 9634 バイトに余白 300 バイトを足した値）。
 func TestSVPrompt_AC360_Limit(t *testing.T) {
-	if got := judgmentPromptLimit["sv.md"]; got != 9018 {
-		t.Errorf("sv.md limit = %d bytes, want 9018", got)
+	if got := judgmentPromptLimit["sv.md"]; got != 9934 {
+		t.Errorf("sv.md limit = %d bytes, want 9934", got)
 	}
 }
 

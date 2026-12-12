@@ -12,12 +12,12 @@ import (
 	"github.com/masanami/flywheel/internal/flow/workflow"
 )
 
-// 組み込みの定義で、統合ブランチ宛ての PR をレビュー待ちの ready から入れる道（merge-review → merge）。
+// システムの定義で、統合ブランチ宛ての PR をレビュー待ちの ready から入れる道（merge-review → merge）。
 // gh は偽物、origin は手元の Git リポジトリ。
 
 const integrationBase = "integration/c-1"
 
-// mergeReviewRun は組み込みの ticket-light を統合ブランチ宛てでレビュー待ちまで進め、PR が開いている状態を偽の gh に置く。
+// mergeReviewRun はシステムの ticket-light を統合ブランチ宛てでレビュー待ちまで進め、PR が開いている状態を偽の gh に置く。
 // 返す head は PR の先頭。claude の 1〜3 回目は実装・レビュー・コミットで、4 回目が merge-review になる。
 func mergeReviewRun(t *testing.T) (f *fixture, id, head string) {
 	t.Helper()
@@ -350,7 +350,7 @@ func TestCodexFenceAllowsMergeOnlyInRunsStartedWithTheLLMMergeStep(t *testing.T)
 }
 
 // rewriteRecordedDefinition は、実行が記録した定義を old の中身に差し替える（その定義で始めた実行を作る）。指示文と出力の型は
-// いまの組み込みの写し（前の指示文と型も残っている）。
+// いまのシステムの写し（前の指示文と型も残っている）。
 func (f *fixture) rewriteRecordedDefinition(id, name, old string) {
 	f.t.Helper()
 	st := f.load(id)
@@ -391,7 +391,7 @@ func (f *fixture) rewriteRecordedDefinition(id, name, old string) {
 	}
 }
 
-// ワークスペースに定義を置かずに、組み込みの ticket 系の名前を渡した検査は通る。
+// ワークスペースに定義を置かずに、システムの ticket 系の名前を渡した検査は通る。
 func TestCheckPassesForEveryBuiltinTicketFlow(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	if _, err := os.Stat(FlowsDir(f.ws)); !os.IsNotExist(err) {

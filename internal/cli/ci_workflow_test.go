@@ -76,7 +76,7 @@ func TestCIRunsTheGoTestsOnlyInTheConditionalGoTestJob(t *testing.T) {
 	}
 }
 
-// 入力なしの手動の起動はフル（組み込みフローの linux-ci は入力なしで起動する）。push の run は run ごとに別の
+// 入力なしの手動の起動はフル（システムのフローの linux-ci は入力なしで起動する）。push の run は run ごとに別の
 // group で取り消されず、手動の run は同じブランチ・同じ範囲の後の起動だけが取り消す。
 func TestCIManualRunDefaultsToFullAndOnlyTheSameScopeCancelsIt(t *testing.T) {
 	t.Parallel()
