@@ -4,6 +4,8 @@
 #
 # PR の宛先が統合ブランチ（integration/…）なら軽い検査、それ以外と宛先を判定できないときはフルの make gate を回す。
 # 宛先の判定:
+#   0. 環境変数 HARNESS_PR_BASE があれば、その宛先（フローの品質ゲートのステップ〔quality-gate.sh --base〕が渡す。フローは PR を
+#      作る前に品質ゲートを回すので、1 と 2 では宛先を読めない。ブランチ名の形でない値は無いものとして扱う）
 #   1. いまのブランチ名を head にする開いた PR があれば、その宛先（gh pr list --head。複数あれば、すべてが integration/… のときだけ軽い検査）
 #   2. 無い・gh が使えなければ、いまのブランチの上流（remote が origin の branch.<名前>.merge。作業ツリーは origin の宛先から切るので、
 #      上流が宛先を指す。自分のブランチ名を上流にしていれば、判定できない扱いになる）
@@ -33,7 +35,11 @@ cd "$root"
 
 branch=$(git symbolic-ref -q --short HEAD) || full "cannot tell the destination of the pull request (detached HEAD)"
 bases=""
-if command -v gh >/dev/null 2>&1; then
+case "${HARNESS_PR_BASE:-}" in
+"" | -* | *[!A-Za-z0-9._/-]*) ;;
+*) bases=$HARNESS_PR_BASE ;;
+esac
+if [ -z "$bases" ] && command -v gh >/dev/null 2>&1; then
 	bases=$(gh pr list --head "$branch" --state open --json baseRefName --jq '.[].baseRefName' 2>/dev/null) || bases=""
 fi
 if [ -z "$bases" ]; then
