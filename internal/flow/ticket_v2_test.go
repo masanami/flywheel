@@ -49,7 +49,7 @@ func e2ePassV2() string {
 func newV2Fixture(t *testing.T, responses ...string) *fixture {
 	t.Helper()
 	f := newFixture(t, "5.3.0")
-	for n := 1; n <= 10; n++ {
+	for n := 1; n <= 10 || n <= len(responses); n++ {
 		if n <= len(responses) {
 			f.respond(n, responses[n-1])
 		} else {
@@ -59,10 +59,13 @@ func newV2Fixture(t *testing.T, responses ...string) *fixture {
 	return f
 }
 
-func (f *fixture) startV2() string {
+func (f *fixture) startV2(extra ...string) string { return f.startV2Named("ticket-v2", extra...) }
+
+// startV2Named は name（ticket-v2 の写しの名前でもよい）で始める。
+func (f *fixture) startV2Named(name string, extra ...string) string {
 	f.t.Helper()
 	env, out, errb := f.env()
-	code := Start(env, StartOptions{Name: "ticket-v2", Inputs: []string{"issue=42"}, PermissionMode: "auto", DelegatedRun: "R-start"})
+	code := Start(env, StartOptions{Name: name, Inputs: append([]string{"issue=42"}, extra...), PermissionMode: "auto", DelegatedRun: "R-start"})
 	d := decodeDoc(f.t, out.String())
 	if code != ExitOK || d.RunID == nil || *d.RunID == "" {
 		f.t.Fatalf("start exit %d\n%s", code, errb.String())
