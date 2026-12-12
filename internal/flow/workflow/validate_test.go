@@ -438,6 +438,11 @@ func TestRejectsLLMAndGate(t *testing.T) {
 		{"refresh on an observe gate", "    observe: pr\n", "    observe: pr\n    refresh: pr-head\n", "refresh is only valid for type input"},
 		{"refresh on an llm step", "    budget_usd: 2\n", "    budget_usd: 2\n    refresh: pr-head\n", `unknown key "refresh"`},
 		{"contract_kind on an llm step", "    budget_usd: 2\n", "    budget_usd: 2\n    contract_kind: review\n", `unknown key "contract_kind"`},
+		// run_record_basis: 真を書けるのは、答える者が人に限らない input 型のゲート（decider が parent・any）だけ。
+		{"run_record_basis on a human gate", "    inputs: [follow, abort]\n", "    inputs: [follow, abort]\n    run_record_basis: true\n", "run_record_basis is not valid for decider human"},
+		{"run_record_basis on an observe gate", "    observe: pr\n", "    observe: pr\n    run_record_basis: true\n", "run_record_basis is only valid for type input"},
+		{"run_record_basis not a boolean", "    inputs: [respond, ready]\n", "    inputs: [respond, ready]\n    run_record_basis: yes please\n", "run_record_basis must be true or false"},
+		{"run_record_basis on an llm step", "    budget_usd: 2\n", "    budget_usd: 2\n    run_record_basis: true\n", `unknown key "run_record_basis"`},
 		// add_dirs（#391）: llm だけ。値は文字列（参照かリテラル）の列。
 		{"add_dirs is not a list", "    budget_usd: 2\n", "    budget_usd: 2\n    add_dirs: $inputs.n\n", "add_dirs must be a list"},
 		{"add_dirs of an integer input", "    budget_usd: 2\n", "    budget_usd: 2\n    add_dirs: [ $inputs.n ]\n", "must be a string (a folder path)"},
@@ -488,6 +493,34 @@ func TestGateContractKindReview(t *testing.T) {
 		}
 		if s.ContractKind != want {
 			t.Errorf("steps.%s: ContractKind = %q, want %q", s.ID, s.ContractKind, want)
+		}
+	}
+}
+
+// run_record_basis: true を書いた input × any のゲートは通り、読み込んだ定義に値が入る。書かなければ偽。
+// 偽を明示するのは、人あて・observe のゲートでも通る（真だけを断る）。
+func TestGateRunRecordBasis(t *testing.T) {
+	y := strings.Replace(llmBase, "    inputs: [respond, ready]\n", "    inputs: [respond, ready]\n    run_record_basis: true\n", 1)
+	path, scripts := setup(t, "w", llmWithA(y))
+	wf, err := LoadAndValidate(path, Options{ScriptsDir: scripts})
+	if err != nil {
+		t.Fatalf("run_record_basis: true on an any gate must be accepted: %v", err)
+	}
+	for _, s := range wf.Steps {
+		if want := s.ID == "review"; s.RunRecordBasis != want {
+			t.Errorf("steps.%s: RunRecordBasis = %v, want %v", s.ID, s.RunRecordBasis, want)
+		}
+	}
+	for _, c := range [][2]string{
+		{"    inputs: [follow, abort]\n", "    inputs: [follow, abort]\n    run_record_basis: false\n"},
+		{"    observe: pr\n", "    observe: pr\n    run_record_basis: false\n"},
+	} {
+		if n := strings.Count(llmBase, c[0]); n != 1 {
+			t.Fatalf("fragment %q occurs %d times in llmBase", c[0], n)
+		}
+		path, scripts := setup(t, "w", llmWithA(strings.Replace(llmBase, c[0], c[1], 1)))
+		if _, err := LoadAndValidate(path, Options{ScriptsDir: scripts}); err != nil {
+			t.Errorf("run_record_basis: false must be accepted on %q: %v", c[0], err)
 		}
 	}
 }
