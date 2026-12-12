@@ -527,7 +527,7 @@ func TestLandVerified_UnstartedChecksRecheckWaitsAgainThenLandsOrHolds(t *testin
 	}
 }
 
-// 「チェック無しで進める」は、その中身に限り、チェックが 0 件のまま「入れてよい」を返す。後からチェックが付けば、その結果に従う。
+// 「チェック無しで進める」は、その中身に限り、チェックが 0 件のまま「入れてよい」を返す。「入れてよい」を返す前にチェックが付けば、その結果に従う。
 func TestLandVerified_UnstartedChecksProceedLandsWithoutChecks(t *testing.T) {
 	t.Parallel()
 	f, _ := unstartedChecksHold(t)
@@ -544,6 +544,42 @@ func TestLandVerified_UnstartedChecksProceedLandsWithoutChecks(t *testing.T) {
 	}
 	if f.openHolds(t) != 0 {
 		t.Fatalf("open holds = %d", f.openHolds(t))
+	}
+}
+
+// 「チェック無しで進める」の回答は、その中身だけに効く。「入れてよい」が届く前に、取り込みだけで次の中身（3 つ目）へ動いたら、
+// 前の中身への回答は使わず、もう一度、上限の手前では待ち、上限で保留にする（「入れてよい」は返さない）。
+func TestLandVerified_UnstartedChecksProceedDoesNotCarryOverToTheNextContent(t *testing.T) {
+	t.Parallel()
+	const third = "cccccccc"
+	f, c := unstartedChecksHold(t)
+	f.answerOption(t, checksNotStartedOptionProceed)
+	// 宛先がもう一度動き、取り込みだけで 3 つ目の中身になる（最初の中身から見ても、取り込みだけ）。
+	merge2 := commit(third, "Merge branch 'feat/integration-1'", newContent, "m2")
+	merge1 := commit(newContent, "Merge branch 'feat/integration-1'", landContent, "m1")
+	f.compare.set(newContent, third, ahead(commit("m2", "main change 2", "m1"), merge2))
+	f.compare.set(landContent, third, ahead(commit("m1", "main change", "m0"), merge1, commit("m2", "main change 2", "m1"), merge2))
+	f.compare.set(integBranch, third, ahead(commit("p0", "feat", "m0"), commit(landContent, "fix", "p0"), merge1, merge2))
+	f.compare.set("m2", third, UpstreamComparison{Status: UpstreamCompareAhead, TotalCommits: 2, Commits: []UpstreamCommit{commit(landContent, "fix", "p0"), merge1}})
+	thirdArts := []ContractArtifact{{Kind: "commit", Ref: third}, integBranchArt, integCommitArt}
+	c.at = c.at.Add(time.Second)
+	f.read(t, intakeOut(integOptsWithLd, thirdArts, nil))
+	if got := f.ref(t, "verified_ref"); got != third {
+		t.Fatalf("verified_ref = %q, want the third content (a merge-in-only move)", got)
+	}
+	if len(f.client.resumes) != 0 || f.openHolds(t) != 0 {
+		t.Fatalf("before the limit of the third content: resumes = %d, open holds = %d, want a wait", len(f.client.resumes), f.openHolds(t))
+	}
+	c.at = c.at.Add(checksNotStartedLimit)
+	f.read(t, intakeOut(integOptsWithLd, thirdArts, nil))
+	if len(f.client.resumes) != 0 {
+		t.Fatalf("resumes = %d: the answer for the previous content was used for the third content", len(f.client.resumes))
+	}
+	if f.openHolds(t) != 1 || f.count(t, `SELECT COUNT(*) FROM hold WHERE reason = 'checks_not_started'`) != 2 {
+		t.Fatalf("at the limit of the third content: open holds = %d, want a second checks_not_started hold", f.openHolds(t))
+	}
+	if q := f.text(t, `SELECT question FROM hold ORDER BY id DESC LIMIT 1`); !strings.Contains(q, third) {
+		t.Fatalf("question = %q, want the third content", q)
 	}
 }
 

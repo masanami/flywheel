@@ -46,6 +46,16 @@ func TestTicketFlowsCheckTheHeadBeforeReturningToReview(t *testing.T) {
 		if got := target(t, wf, "respond", "pushed"); got != "quality" {
 			t.Errorf("%s: respond.pushed goes to %s, want quality", id, got)
 		}
+	}
+}
+
+// flywheel#1915: ticket 系の 7 本（ticket-v2 を含む）は、取り込みの push（land-push の pushed）の後に land-ci を通る。land-ci は、
+// 取り込む前の先頭（land の head_sha）と取り込みの後の先頭（land-push の head_sha）を受け取り、スクリプトの結果でも、予約の結果
+// （時間切れ・スクリプトの誤り・型に合わない出力）でも、取り込みの説明を添えてレビュー待ちへ戻る（push まで済んだ実行を失敗で終えない・
+// ほかの待ちへ移らない）。land-push の unchanged は、これまでどおりレビュー待ちへ戻る。
+func TestTicketFlowsDispatchCIAfterTheLandPushAndAlwaysReturnToReview(t *testing.T) {
+	for _, id := range append(append([]string{}, ticketFlows...), "ticket-v2") {
+		wf := parseEmbedded(t, id)
 		if got := target(t, wf, "land-push", "pushed"); got != "land-ci" {
 			t.Errorf("%s: land-push.pushed goes to %s, want land-ci", id, got)
 		}
@@ -60,18 +70,21 @@ func TestTicketFlowsCheckTheHeadBeforeReturningToReview(t *testing.T) {
 		if ci == nil {
 			t.Fatalf("%s has no land-ci step", id)
 		}
-		// land-ci は、取り込む前の先頭（land の head_sha）と、取り込みの後の先頭（land-push の head_sha）を受け取り、
-		// どの結果でもレビュー待ちへ戻る（実行を失敗にしない・ほかの待ちへ移らない）。
 		if ci.Kind != "command" || ci.Run != "land-ci" || ci.Output != "schemas/land-ci.json" || ci.OutcomeField != "outcome" {
 			t.Errorf("%s: land-ci = kind %s run %s output %s outcome_field %s", id, ci.Kind, ci.Run, ci.Output, ci.OutcomeField)
 		}
 		if got := bindingText(ci.With); got != "base=$steps.resolve.base,head=$steps.land-push.head_sha,prev=$steps.land.head_sha" {
 			t.Errorf("%s: land-ci with = %s", id, got)
 		}
-		if len(ci.On) != 4 {
-			t.Errorf("%s: land-ci has %d outcomes, want 4", id, len(ci.On))
+		// land から始まるラウンドの中で走るので、長く待たない。
+		if ci.Timeout <= 0 || ci.Timeout.Minutes() > 5 {
+			t.Errorf("%s: land-ci timeout = %v, want at most 5m", id, ci.Timeout)
 		}
-		for _, outcome := range []string{"started", "not_needed", "disabled", "unverified"} {
+		outcomes := []string{"started", "not_needed", "disabled", "unverified", "step_timeout", "step_error", "invalid_output"}
+		if len(ci.On) != len(outcomes) {
+			t.Errorf("%s: land-ci has %d outcomes, want %d", id, len(ci.On), len(outcomes))
+		}
+		for _, outcome := range outcomes {
 			backToReview("land-ci", outcome)
 		}
 	}
