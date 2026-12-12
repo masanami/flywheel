@@ -82,3 +82,40 @@ func TestQualityWaitHandsGoOnlyToTheQualityGateOrTheFixStep(t *testing.T) {
 		}
 	}
 }
+
+// AI のステップ（実装・セルフレビューの指摘を直す・レビュー対応）が時間切れになったとき、標準のフローは実行を失敗で終わらせず、
+// 答える者を問わない待ちで止まる。continue は同じステップへ戻り（エンジンが、時間切れになった実行の会話を引き継ぐ）、
+// 回数は上限 step_continue（2）で数え、尽きたら実行を失敗で終える（flywheel#1901）。
+func TestTicketFlowsStopAtAWaitWhenAnAIStepTimesOut(t *testing.T) {
+	for _, id := range ticketFlows {
+		wf := parseEmbedded(t, id)
+		if l := wf.Limit("step_continue"); l == nil || l.Value != 2 {
+			t.Errorf("%s: limits.step_continue = %+v, want 2", id, l)
+		}
+		for _, step := range []string{"implement", "self-review-fix", "respond"} {
+			s := wf.Step(step)
+			if s == nil {
+				t.Fatalf("%s has no %s step", id, step)
+			}
+			gate := step + "-stalled"
+			if tr := s.OnFor("step_timeout"); tr == nil || tr.Kind != workflow.TGate || tr.Target != gate {
+				t.Errorf("%s: %s.on.step_timeout = %+v, want the wait %s", id, step, tr, gate)
+			}
+			g := wf.Step(gate)
+			if g == nil || g.Kind != "gate" || g.GateType != workflow.GateInput || g.Decider != workflow.DeciderAny {
+				t.Errorf("%s: %s = %+v, want an input wait anyone can answer", id, gate, g)
+				continue
+			}
+			if len(g.GateInputs) != 2 || g.GateInputs[0] != "continue" || g.GateInputs[1] != "abort" {
+				t.Errorf("%s: %s inputs = %v, want [continue abort]", id, gate, g.GateInputs)
+			}
+			c := g.OnFor("continue")
+			if c == nil || c.Kind != workflow.TGoto || c.Target != step || c.Limit != "step_continue" || c.Exhausted == nil || c.Exhausted.Kind != workflow.TFail {
+				t.Errorf("%s: %s.on.continue = %+v, want goto %s counted by step_continue and failing when exhausted", id, gate, c, step)
+			}
+			if a := g.OnFor("abort"); a == nil || a.Kind != workflow.TFail {
+				t.Errorf("%s: %s.on.abort = %+v, want a fail", id, gate, a)
+			}
+		}
+	}
+}
