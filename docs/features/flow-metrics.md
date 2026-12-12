@@ -182,14 +182,14 @@
 
 ### S1: 版の識別と、版・ステップごとの実績のコマンド
 
-- [ ] ハッシュを作る関数に、定義のルートからの相対パスと中身の組 `ticket.yaml`（中身 `name: x\n`、8 バイト）と `prompts/a.md`（中身 `hi\n`、3 バイト）を渡すと、バイト列 `prompts/a.md` NUL `3` NUL `hi\n` `ticket.yaml` NUL `8` NUL `name: x\n`（この順で区切りなしに連結した 40 バイト）の sha256 を 16 進の小文字にした 64 文字を返す（テストの期待値は、このバイト列から標準の sha256 で独立に計算した値を固定で書く）
-- [ ] ハッシュを作る関数に同じ組を違う順で渡しても、同じ値を返す（パスの昇順に並べてから連結する）
-- [ ] 組み込みのフローで始めた実行の契約の出力の `definition.content_sha256` は、その定義が使う YAML・指示文・出力の型・スクリプトの各ファイルを、定義のルートからのスラッシュ区切りの相対パスと中身の組にして、ハッシュを作る関数に渡した値になる
+- [ ] 印を作る関数に、定義のルートからの相対パスと中身の組 `ticket.yaml`（中身 `name: x\n`、8 バイト）と `prompts/a.md`（中身 `hi\n`、3 バイト）を渡すと、バイト列 `prompts/a.md` NUL `3` NUL `hi\n` `ticket.yaml` NUL `8` NUL `name: x\n`（この順で区切りなしに連結した 40 バイト）の sha256 を 16 進の小文字にした 64 文字を返す（テストの期待値は、このバイト列から標準の sha256 で独立に計算した値を固定で書く）
+- [ ] 印を作る関数に同じ組を違う順で渡しても、同じ値を返す（パスの昇順に並べてから連結する）
+- [ ] 組み込みのフローで始めた実行の契約の出力の `definition.content_sha256` は、その定義が使う YAML・指示文・出力の型・スクリプトの各ファイルを、定義のルートからのスラッシュ区切りの相対パスと中身の組にして、印を作る関数に渡した値になる
 - [ ] 組み込みのフローの同じ中身の定義で何度始めても、`definition.content_sha256` は同じ値になる
 - [ ] 組み込みの定義の YAML を変えずに、その定義が使う指示文の中身だけを変えて始めた実行は、変える前の実行と `content_sha256` が違う
 - [ ] 組み込みの定義の YAML を変えずに、その定義が使う指示文の中身だけを変えて始めた実行は、変える前の実行と `definition_sha256` が同じになる
 - [ ] ワークスペースの定義で始めた実行の `content_sha256` は、組み込みから落ちて使った指示文の中身も含めて作られる
-- [ ] ワークスペースの定義が組み込みから落ちて使った指示文は、組み込みで使ったときと同じ定義のルートからの相対パス（例: `prompts/<x>.md`）でハッシュに入る
+- [ ] ワークスペースの定義が組み込みから落ちて使った指示文は、組み込みで使ったときと同じ定義のルートからの相対パス（例: `prompts/<x>.md`）で印に入る
 - [ ] 同じ YAML と同じ指示文の中身を、ワークスペースの定義（`.flywheel/flows/` に置く）と組み込みの定義として始めた 2 つの実行の `content_sha256` は同じになる
 - [ ] ワークスペースの定義が組み込みから落ちて使う指示文の中身だけを変えて始めた実行は、変える前の実行と `content_sha256` が違う
 - [ ] フローの `start` の出力に `definition.content_sha256` が載る
@@ -290,7 +290,7 @@
 - [ ] `flywheel metrics flows` は、端末なし・`CLAUDECODE` ありの環境でも実行できる
 - [ ] テキストの出力は、版ごとに 1 行の比較の表を出す
 - [ ] 比較の表の列の見出しは、左から `flow`・`source`・`hash`・`first_seen`・`tasks`・`cost`・`duration_total`・`human_wait`・`human_stops`・`completion_rejections`・`rework_count`・`residual_findings`・`redelegations`・`duration_by_step.work`・`duration_by_step.wait`・`outcomes.succeeded`・`outcomes.failed`・`outcomes.cancelled` の順に並ぶ
-- [ ] 比較の表の `hash` の欄は、ハッシュの先頭 12 文字になる
+- [ ] 比較の表の `hash` の欄は、印の先頭 12 文字になる
 - [ ] 比較の表の `cost` から `redelegations` までの 8 列は、各指標の `mean` の値になる
 - [ ] 比較の表の `cost` から `redelegations` までの列は、その指標の `mean` が `null` の版では `-` になる
 - [ ] 比較の表の `duration_by_step.work`・`duration_by_step.wait` の列は、版の `duration_by_step` の `work`・`wait` の合計を `task_count` で割った値になる
