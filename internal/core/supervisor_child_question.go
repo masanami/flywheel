@@ -45,6 +45,9 @@ type childRouteParams struct {
 	// Prepare が非 nil なら、検査を通った答えを記録する前に呼ぶ。エラーを返したら、答えを委譲先へ返せないので、
 	// 対処の記録を結果 failed で書き、固定の 1 行（supervisorAnswerNotReturnedHead）つきで上げる（答えは記録しない）。
 	Prepare func(answers []SVAnswer) error
+	// RunRecordDir は、契約の待ちで run_record_basis が真のとき、その待ちの実行の記録の場所（runRecordLocation の値。ワークスペースの根からの相対）。
+	// 空でなければ、判断点の入力に区画「その待ちの実行の記録の場所」として渡し、答えの根拠の検査でその場所の下の通常のファイルを数える。
+	RunRecordDir string
 }
 
 // supervisorAnswerNotReturnedHead は、スーパーバイザーが答えたが委譲先へ返せなかった保留の、問いの先頭に付ける固定の 1 行。
@@ -108,7 +111,7 @@ func (s *Store) routeChildQuestions(ctx context.Context, p childRouteParams) (ch
 		return childRoute{Reason: supervisorNotCalledText(NotStartedRateLimited)}, nil
 	}
 	req := supervisorHandRequest{CycleID: p.CycleID, Target: t, RunID: call.Run.RunID, Decl: p.Decl}
-	out, bad := s.verifyChildQuestionResult(jctx, call, p.Questions)
+	out, bad := s.verifyChildQuestionResultIn(jctx, call, p.Questions, p.RunRecordDir)
 	if bad != "" {
 		id, err := s.recordSupervisorChildFailure(ctx, req, nil, bad)
 		if err != nil {
@@ -166,8 +169,15 @@ func (s *Store) callChildQuestionJudgment(ctx context.Context, p childRouteParam
 	if err != nil {
 		return svCall{}, err
 	}
+	if p.RunRecordDir != "" {
+		// 実行の記録の中身の意味は、既存の区画「実行の記録」と混ぜない（別の区画にする）。
+		sections = append(sections, JudgmentDataSection{Label: runRecordLocationSectionLabel, Content: p.RunRecordDir})
+	}
 	return s.invokeSupervisorJudgment(ctx, p.Decl, p.Judgment, p.CycleID, p.Cycle, t.ChallengeID, t.TaskID, sections, offered)
 }
+
+// runRecordLocationSectionLabel は、run_record_basis が真の待ちで判断点へ渡す区画の見出し（指示文 sv.md が同じ語で呼ぶ）。
+const runRecordLocationSectionLabel = "その待ちの実行の記録の場所"
 
 // formatChildQuestionHoldReason は、判断点を呼べなかった理由を、保留の問いの先頭へ付けた文にする。
 func formatChildQuestionHoldReason(reason, question string) string {
