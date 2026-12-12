@@ -971,7 +971,7 @@ func TestJ2Prompt_ListsReplanSection(t *testing.T) {
 	}
 }
 
-// #571: j8.md は、達成の条件を対象のいまの中身と課題のいまの状態に照らし、満たし済みの項目を外すこと・
+// #571: j8.md は、達成の条件を対象のいまの中身と課題のいまの状態と読み比べて確かめ、満たし済みの項目を外すこと・
 // 区画に無い課題は「状態は未確認」と書くこと・全項目が満たし済みなら提案を出さないことを求める。
 func TestInstructions_J8CriteriaChecksCurrentState(t *testing.T) {
 	got, err := Instructions(core.JudgmentJ8)
