@@ -265,9 +265,22 @@ flywheel update --download-to "$candidate"
 
 旧 claude-flywheel からの移行は [共通移行手順（#1444）](https://github.com/masanami/flywheel/issues/1444) を参照。
 
-## ベンチマーク評価（準備中）
+## ベンチマーク評価
 
-選んだフローを同じ題材で回して比べる仕組み（`docs/features/benchmark.md`）。`flywheel benchmark start --flows ticket,ticket-light --set default --budget-usd 200` で始め、`flywheel benchmark status` で進み具合を見る。始められるのは端末か `--relayed --session --quote` を付けた実行だけ。組み込みの題材の組と判定はまだ入っていないので、いまの `start` は実行を作らずに終わる。
+選んだフローを同じ題材で回して成績を比べる仕組み（`docs/features/benchmark.md`）。題材の組は DeepSWE v1.1 の「デフォルト」（10 題材）と「フル」（30 題材。3 回ずつ）が flywheel のバイナリに入っていて、題材ごとの判定は、コンテナのイメージ（digest で固定）から起動したコンテナの中で試験を走らせて行う。そのため `docker`（または Docker 互換の CLI）が要る。ベンチマークを使わなければ要らない。イメージは `linux/amd64` だけで、初めて使うときに取得する（ネットワークとディスクの空きが要る）。
+
+```
+flywheel benchmark start --flows ticket,ticket-light --set default --budget-usd 200   # 始める（識別を返す）
+flywheel benchmark status [<識別>]                                                    # 進み具合・状態・費用の累計と上限
+flywheel benchmark stop <識別>                                                        # 止める
+flywheel benchmark resume <識別> [--budget-usd <額>]                                  # 続きから再開する
+flywheel benchmark results [--set default|full] [<識別>]                              # 成績の表（<識別> を付けると題材ごとの結果も出す）
+```
+
+- `start`・`resume` は、ターミナルで本人が確かめるか、`--relayed --session --quote` を付けた実行だけが行える。始める前に、回す試行の数（フロー × 題材 × 回数）と費用の上限を示し、コンテナを使える環境かをフローの費用を使う前に確かめる。
+- 別のベンチマークの実行が動いているときは、新しく始めることも再開することもできない。費用の上限で止まった実行は、`resume` に `--budget-usd` で上げた上限を付けて再開する。
+- ベンチマークの自動実行・自動採用はしない。始めるのも結果を使うのも、人の判断で行う。
+- 30 題材すべてを実物で回して確かめることは、まだ終わっていない（[#1453](https://github.com/masanami/flywheel/issues/1453)）。
 
 ## 画面でできること
 

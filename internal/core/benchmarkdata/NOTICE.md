@@ -8,7 +8,7 @@ Copyright Datacurve AI Inc.、Apache License 2.0。本文はこのディレク�
 - 各題材の instruction.md から、末尾の 1 行「IMPORTANT: Please work on this in a new branch from main and commit
   everything when you are done.」を除いた（ブランチとコミットはフローが扱う）。あわせて末尾の空行をそろえた。
 - 各題材の tests/ の test.sh・grader.py・test.patch・config.json は、配布元のまま。
-- 各題材の task.json は、配布元の task.toml の値と、像の manifest の digest を写して作った。ただし
+- 各題材の task.json は、配布元の task.toml の値と、イメージの manifest の digest を写して作った。ただし
   eicrud-keyset-pagination-cursor の起点のコミットは、配布元の短い形（68dafce）を 40 桁にした（短い形は git で
   取得できない）。
 
