@@ -68,6 +68,8 @@ var roots = []reflect.Type{
 	reflect.TypeOf(view.GoalWithdrawRequest{}),
 	reflect.TypeOf(view.NoticesResponse{}),
 	reflect.TypeOf(view.GoalListResponse{}),
+	reflect.TypeOf(view.FlowListResponse{}),
+	reflect.TypeOf(view.FlowDetailResponse{}),
 }
 
 const header = "// このファイルは生成物。編集しない。`go generate ./internal/view` で書き出す。\n" +

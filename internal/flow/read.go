@@ -72,6 +72,21 @@ type listEntry struct {
 	Readable      bool   `json:"readable"`
 	ContentSHA256 string `json:"content_sha256"`
 	SHA256        string `json:"sha256"`
+	// SystemDisplayName は、同じ名前のシステム（組み込み）のフローの表示名。システムのフローと、システムを置き換える
+	// ワークスペースの定義だけが持ち、ほかは null（置き換えている定義の行でも、置き換えられているシステムの名前を引ける）。
+	SystemDisplayName *string `json:"system_display_name"`
+	// DerivedState は派生元の記録（derived_from）が指すフローの、いまの状態。記録が無ければ null。found＝あって構文を読める、
+	// unreadable＝あるが構文を読めない、not_found＝いまは無い（消された・名前が変わった）。
+	DerivedState *string `json:"derived_state"`
+	// DerivedChanged は、派生元が複製の後に変わったか（記録のハッシュ derived_from.content_sha256 といまの派生元の content_sha256 の比較）。
+	// 記録にハッシュが無い・いまの派生元の content_sha256 を取れない（無い・検査を通らない）ときは null。
+	DerivedChanged *bool `json:"derived_changed"`
+	// Diff は派生元との差。派生元の記録が無い、またはこの定義自身の構文を読めないときは null。
+	Diff *listDiff `json:"diff"`
+	// RunsAs は、この名前で始めるときに実際に動く定義の内部の名前。ワークスペースに同じ名前の定義があればその名前、無ければ
+	// 主の AI に合わせて読み替えた組み込みの名前（主の AI が codex のときの組み込みなど。読み替え先が組み込みに無ければ自分の名前）。
+	// 一覧の名前は字面のままで、読み替えは flow start・flow check と同じ規則（builtinForEngine）。
+	RunsAs string `json:"runs_as"`
 }
 
 // showDoc は flow show --json の出力。
@@ -187,9 +202,12 @@ func List(env Env) int {
 		logf(env.Stderr, "flywheel flow: ワークスペースの定義を読めない: %v\n", err)
 		return ExitFailed
 	}
-	names = append(names, embeddedNames()...)
+	embedded := embeddedNames()
+	names = append(names, embedded...)
 	slices.Sort(names)
-	doc := listDoc{Flows: []listEntry{}}
+	// 派生元の記録を引くので、全部を読んでから派生元の欄を作る（読んだ定義の写しは、その場で消す）。
+	var items []*listedFlow
+	byName := map[string]*listedFlow{}
 	for _, name := range slices.Compact(names) {
 		d, err := r.load(name)
 		if err != nil {
@@ -198,6 +216,10 @@ func List(env Env) int {
 		}
 		wf, _ := r.parseSource(d)
 		e := listEntry{flowIdentity: identityOf(d, wf, env.Version), OK: d.ok(), Problems: r.problems(d.Problems), Readable: wf != nil}
+		e.RunsAs = r.runsAs(name)
+		if slices.Contains(embedded, name) {
+			e.SystemDisplayName = nonEmpty(builtinDisplayName(name))
+		}
 		if d.UncheckedReason != "" {
 			why := d.UncheckedReason
 			e.UncheckedReason = &why
@@ -209,7 +231,14 @@ func List(env Env) int {
 			e.Description, e.ContentSHA256, e.SHA256 = d.WF.Description, d.ContentSHA256, d.SHA256
 		}
 		d.cleanup()
-		doc.Flows = append(doc.Flows, e)
+		it := &listedFlow{entry: e, d: d, wf: wf}
+		items = append(items, it)
+		byName[name] = it
+	}
+	doc := listDoc{Flows: []listEntry{}}
+	for _, it := range items {
+		r.describeDerived(it, byName)
+		doc.Flows = append(doc.Flows, it.entry)
 	}
 	return writeReadDoc(env, doc)
 }
@@ -322,6 +351,17 @@ func newFlowReader(env Env) (*flowReader, error) {
 }
 
 func (r *flowReader) close() { _ = os.RemoveAll(r.tmp) }
+
+// runsAs は name で始めるときに実際に動く定義の名前（ListEntry.RunsAs）。
+func (r *flowReader) runsAs(name string) string {
+	if hasWorkspaceDefinition(r.env.Workspace, name) {
+		return name
+	}
+	if selected, err := builtinForEngine(name, r.env.PrimaryEngine); err == nil && hasBuiltin(r.builtinDir, selected) {
+		return selected
+	}
+	return name
+}
 
 // load は名前の定義を flow check と同じ検査にかける。検査できなかった理由は定義の Problems に入れる。
 // 返す誤りは errNoDefinition だけ。
