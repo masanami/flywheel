@@ -63,7 +63,7 @@
   - E2E（`e2e`）を、コミットの後ではなく、実装の後・レビューの前へ移す（E2E のコードもレビューを通す）。
   - 直すステップ（`fix`）の後は、E2E（要るとき）とレビューを通り直してからコミットへ進む。
   - 実装・直すステップは、claude-harness のエージェント（`--agent`）を使わず、flywheel のステップのプロンプトを主体にして起動する。
-- ほかのステップ（resolve・integration・workspace・commit・sync・sync-resolve・quality・publish・ci・linux-ci・ci-pending・review・land・land-sync・land-sync-resolve・land-push・respond・head-check・review-human・merge-route・merge・human-merge・cleanup）の振る舞いは `ticket` と同じにする。`merge` には `allow_pr_merge: true` を明示する（`internal/flow/engine/deny.go` の移行の間だけの扱いは `ticket`・`ticket-light` の名前にしか効かないため）。
+- ほかのステップ（resolve・integration・workspace・commit・sync・sync-resolve・quality・publish・ci・linux-ci・ci-pending・review・land・land-sync・land-sync-resolve・land-push・land-ci・respond・head-check・review-human・merge-route・merge・human-merge・cleanup）の振る舞いは `ticket` と同じにする。`merge` には `allow_pr_merge: true` を明示する（`internal/flow/engine/deny.go` の移行の間だけの扱いは `ticket`・`ticket-light` の名前にしか効かないため）。
 - `ticket-v2` は Claude を主体に動くフローだけを出す。Codex を主体にする版・混合の版は作らず、いまの `ticket-codex`・`ticket-codex-claude-review`・`ticket-light-codex`・`ticket-light-codex-claude-review` はそのまま残す。
 - いまの `ticket`・`ticket-light` とその派生の定義・指示文・出力の型は変えない。`ticket-v2` は新しい指示文・出力の型を足して使う。`ticket` と共用している指示文（`ticket-commit.md`・`sync-resolve.md`・`ticket-respond.md`・`ticket-merge.md`）は書き換えずに参照する。
 - `ticket-v2` を使うには、委譲先の宣言の操作に並べる（宣言の切り替えはこの仕様の外の作業。オーナーのワークスペースの宣言は変えない）。ベース（C-92）が用意する複製の口で写して直せる。

@@ -1,0 +1,170 @@
+#!/bin/bash
+# land-ci.sh --base <ブランチ> --head <コミット> --prev <コミット>
+#
+# ticket 系のフローの land-ci（flywheel#1915）。入れる操作（land）が「宛先より遅れている」を返すと、フローは宛先を取り込んで push し
+# （land-sync・land-push）、PR の先頭が動く。呼び出し元（flywheel の core）は、取り込みだけで動いた新しい先頭のチェックを読み、
+# 取り込む前の先頭にチェックがあったのに新しい先頭に 1 件も無い間は、入れずに待つ。CI が手動の起動（workflow_dispatch）でしか走らない
+# リポジトリでは、新しい先頭のチェックは誰かが起動するまで始まらない。このステップは、取り込む前の先頭（--prev）に、手動で起動した
+# CI の run（フローの linux-ci が起動したもの・人が起動したもの）があったときに、新しい先頭（--head）でも同じワークフローを起動する。
+# 結果は待たない（待つのは呼び出し元。run が終わるまで入れず、失敗なら止める）。
+#
+#   1. 作業ブランチの、手動で起動した run の一覧を読む（宛先の宣言 .claude-harness/linux-ci.json の workflow。既定は CI）
+#   2. 新しい先頭の run が、進行中か成功で既にあれば、起動しない（started。reused: true）
+#   3. 取り込む前の先頭の run が 1 件も無ければ、起動しない（not_needed。呼び出し元も、前の先頭にチェックが無ければ待たない）
+#   4. 宛先の宣言が enabled: false なら、起動しない（disabled）
+#   5. gh workflow run で起動し、新しい先頭の run が現れるのを確かめる（started）
+#
+# linux-ci.sh の「Linux で壊れうる変更か」の規則は使わない（呼び出し元が待つ条件〔前の先頭にチェックがあった〕にそろえる）。
+#
+# stdout に JSON を 1 つ出す（schemas/land-ci.json）。outcome は
+#   started（新しい先頭の run がある）| not_needed（前の先頭に手動の run が無い。起動していない）| disabled（宣言が enabled: false。起動していない）|
+#   unverified（起動できない・run の一覧が読めない・起動した run が見つからない・起動の間に先頭が動いた。止めずにレビュー待ちへ戻す）
+# 起動できないことは実行の失敗にしない（unverified で返す）。引数の誤りだけが非 0。
+# 環境変数（試験用。linux-ci.sh と同じ名前）: LINUX_CI_POLL_SLEEP（run を探す間隔の秒。既定 20）、LINUX_CI_DISCOVER_TIMEOUT（起動した run を探す秒。既定 180）。
+
+set -u -o pipefail
+
+decl_path=".claude-harness/linux-ci.json"
+usage="usage: land-ci.sh --base <branch> --head <commit> --prev <commit>"
+base=""
+head=""
+prev=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --base) if [ $# -lt 2 ]; then echo "Error: $1 needs a value ($usage)" >&2; exit 2; fi; base="$2"; shift 2 ;;
+    --head) if [ $# -lt 2 ]; then echo "Error: $1 needs a value ($usage)" >&2; exit 2; fi; head="$2"; shift 2 ;;
+    --prev) if [ $# -lt 2 ]; then echo "Error: $1 needs a value ($usage)" >&2; exit 2; fi; prev="$2"; shift 2 ;;
+    *) echo "Error: unknown argument '$1' ($usage)" >&2; exit 2 ;;
+  esac
+done
+if [ -z "$base" ] || [[ "$base" == -* ]] || ! [[ "$base" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+  echo "Error: --base must be a branch name, got '${base}'" >&2
+  exit 2
+fi
+head="$(printf '%s' "$head" | tr 'A-F' 'a-f')"
+prev="$(printf '%s' "$prev" | tr 'A-F' 'a-f')"
+if ! [[ "$head" =~ ^[0-9a-f]{7,64}$ ]]; then
+  echo "Error: --head must be a commit (7 to 64 hex digits), got '${head}'" >&2
+  exit 2
+fi
+if ! [[ "$prev" =~ ^[0-9a-f]{7,64}$ ]]; then
+  echo "Error: --prev must be a commit (7 to 64 hex digits), got '${prev}'" >&2
+  exit 2
+fi
+# run の一覧の先頭（headSha）は完全な識別なので、手元で引けるときは完全な識別にそろえる（引けなければ、受け取った値のまま比べる）。
+if full="$(git rev-parse --verify -q "${head}^{commit}" 2>/dev/null)"; then head="$full"; fi
+if full="$(git rev-parse --verify -q "${prev}^{commit}" 2>/dev/null)"; then prev="$full"; fi
+if ! command -v jq >/dev/null 2>&1; then
+  echo "Error: jq is required but was not found in PATH" >&2
+  exit 1
+fi
+
+poll="${LINUX_CI_POLL_SLEEP:-20}"
+if ! [[ "$poll" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then poll=20; fi
+discover_secs="${LINUX_CI_DISCOVER_TIMEOUT:-180}"
+if ! [[ "$discover_secs" =~ ^[0-9]+$ ]]; then discover_secs=180; fi
+
+workflow="CI"
+branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")"
+run_id=""
+run_url=""
+reused=false
+
+# emit <outcome> <detail>。workflow・run_id・run_url・reused は、その時点の値を使う。
+emit() {
+  jq -n --arg outcome "$1" --arg commit "$head" --arg prev "$prev" --arg base "$base" --arg branch "$branch" --arg workflow "$workflow" \
+    --arg run_id "$run_id" --arg run_url "$run_url" --argjson reused "$reused" --arg detail "$2" \
+    '{outcome: $outcome, commit_sha: $commit, previous_sha: $prev, base: $base, branch: $branch, workflow: $workflow,
+      run_id: $run_id, run_url: $run_url, reused: $reused, detail: $detail}'
+}
+
+unverified() {
+  # unverified <理由>。止めずに返す（新しい先頭のチェックは、起動できていない）。
+  echo "land-ci: $1" >&2
+  emit unverified "取り込みの後の先頭 ${head} の CI を起動できていない: $1"
+  exit 0
+}
+
+# 宛先の宣言（origin/<base>）。取り直せなければ手元にある版で続け、無ければ既定（workflow は CI・enabled は真）のまま。
+ref="refs/remotes/origin/${base}"
+GIT_TERMINAL_PROMPT=0 git fetch -q origin "+refs/heads/${base}:${ref}" >&2 || echo "land-ci: cannot fetch origin/${base}; using the local ref if any" >&2
+enabled=true
+if decl="$(git cat-file blob "${ref}:${decl_path}" 2>/dev/null)" &&
+  jq -s -e 'length == 1 and (.[0] | type == "object"
+      and (if has("enabled") then (.enabled | type == "boolean") else true end)
+      and ((.workflow // "x") | type == "string" and length > 0 and test("^[A-Za-z0-9 ._/-]+$")))' <<<"$decl" >/dev/null 2>&1; then
+  [ "$(jq -r '.enabled == false' <<<"$decl")" = "true" ] && enabled=false
+  workflow="$(jq -r --arg d "$workflow" '.workflow // $d' <<<"$decl")"
+fi
+
+if [ -z "$branch" ] || [ "$branch" = "HEAD" ]; then
+  unverified "作業ツリーがブランチの上に無く、起動する先（ref）を決められない。"
+fi
+
+# gh run list は、一時的な失敗に備えて 1 回だけ読み直す。
+list_runs() {
+  local out
+  out="$(gh run list --workflow "$workflow" --branch "$branch" --event workflow_dispatch --limit 30 --json databaseId,headSha,status,conclusion,url 2>/dev/null)" && jq -e 'type == "array"' <<<"$out" >/dev/null 2>&1 && { printf '%s' "$out"; return 0; }
+  sleep "$poll"
+  out="$(gh run list --workflow "$workflow" --branch "$branch" --event workflow_dispatch --limit 30 --json databaseId,headSha,status,conclusion,url 2>/dev/null)" && jq -e 'type == "array"' <<<"$out" >/dev/null 2>&1 && { printf '%s' "$out"; return 0; }
+  return 1
+}
+# newest_at <JSON> <コミット>: 先頭がそのコミットの run のうち、いちばん新しいものを 1 件返す。
+newest_at() {
+  jq -c --arg sha "$2" '[.[] | select(.headSha == $sha)] | sort_by(.databaseId) | last // empty' <<<"$1" 2>/dev/null
+}
+
+before="$(list_runs)" || unverified "gh で ${workflow} の run の一覧を読めなかった（gh が使えないか、ワークフロー ${workflow} が無い）。"
+
+# 2. 新しい先頭の run が、進行中か成功で既にある（人が先に起動した・同じ先頭でやり直した）。失敗・取り消し等は使い回さない。
+existing="$(newest_at "$before" "$head")"
+if [ -n "$existing" ] && [ "$(jq -r '.status != "completed" or .conclusion == "success"' <<<"$existing")" = "true" ]; then
+  run_id="$(jq -r '.databaseId' <<<"$existing")"
+  run_url="$(jq -r '.url' <<<"$existing")"
+  reused=true
+  emit started "取り込みの後の先頭 ${head} には、手動で起動した ${workflow} の run（${run_url}）が、進行中か成功で既にある。起動し直していない。"
+  exit 0
+fi
+
+# 3. 取り込む前の先頭に、手動で起動した run が無ければ、起動しない。
+if [ -z "$(newest_at "$before" "$prev")" ]; then
+  emit not_needed "取り込む前の先頭 ${prev} に、手動で起動した ${workflow} の run が無い。取り込みの後の先頭 ${head} でも起動しない。"
+  exit 0
+fi
+
+# 4. 宣言で外してある。
+if [ "$enabled" = false ]; then
+  emit disabled "取り込む前の先頭 ${prev} には手動で起動した ${workflow} の run があるが、宛先の宣言 ${decl_path} が enabled: false なので、取り込みの後の先頭 ${head} では起動しない（チェックが要るなら、人が起動する）。"
+  exit 0
+fi
+
+# 5. 起動して、新しい先頭の run が現れるのを確かめる。
+before_ids="$(jq -r '.[].databaseId' <<<"$before")"
+if ! dispatch_err="$(gh workflow run "$workflow" --ref "$branch" 2>&1)"; then
+  unverified "gh workflow run ${workflow} --ref ${branch} に失敗した（権限・ワークフローに workflow_dispatch が無い等）: $(printf '%s' "$dispatch_err" | head -n 1)"
+fi
+start="$(date +%s)"
+while :; do
+  cur="$(list_runs)" || cur=""
+  if [ -n "$cur" ]; then
+    fresh="$(jq -c --arg skip "$before_ids" '($skip | split("\n") | map(select(length > 0))) as $s
+      | [.[] | select((.databaseId | tostring) as $i | ($s | index($i)) == null)] | sort_by(.databaseId)' <<<"$cur" 2>/dev/null)"
+    same="$(newest_at "${fresh:-[]}" "$head")"
+    if [ -n "$same" ]; then
+      run_id="$(jq -r '.databaseId' <<<"$same")"
+      run_url="$(jq -r '.url' <<<"$same")"
+      emit started "取り込む前の先頭 ${prev} に手動で起動した ${workflow} の run があったので、取り込みの後の先頭 ${head} でも起動した（${run_url}）。結果は待っていない。"
+      exit 0
+    fi
+    other="$(jq -c 'last // empty' <<<"${fresh:-[]}" 2>/dev/null)"
+    if [ -n "$other" ]; then
+      run_id="$(jq -r '.databaseId' <<<"$other")"
+      run_url="$(jq -r '.url' <<<"$other")"
+      unverified "起動した run（${run_url}）の先頭が、取り込みの後の先頭 ${head} と違う（起動の間に PR の先頭が動いた）。"
+    fi
+  fi
+  if [ $(( $(date +%s) - start )) -ge "$discover_secs" ]; then
+    unverified "起動した ${workflow} の run が ${discover_secs} 秒たっても見つからなかった。"
+  fi
+  sleep "$poll"
+done

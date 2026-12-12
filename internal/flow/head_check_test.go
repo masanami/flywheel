@@ -1,6 +1,8 @@
 package flow
 
 import (
+	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -121,6 +123,60 @@ func TestRespondNoChangeAfterAHumanPushRerunsQualityOnTheNewHead(t *testing.T) {
 	}
 }
 
+// flywheel#1915: 取り込みの push で PR の先頭が動いた後、取り込む前の先頭に手動で起動した CI の run があれば、フローが新しい先頭でも
+// 同じ CI を作業ブランチで起動してから（結果は待たない）、取り込みの説明を添えてレビュー待ちへ戻る。品質ゲートは回し直さない。
+func TestLandPushDispatchesCIAtTheNewHeadWhenThePreviousHeadHadARun(t *testing.T) {
+	f := newFixture(t, "5.3.0")
+	id := f.runToReview()
+	head := f.originHead()
+	f.setPR("OPEN", head, "")
+	git(t, f.repo, "checkout", "-q", "main")
+	writeFile(t, filepath.Join(f.repo, "other.txt"), "main moved\n", 0o644)
+	git(t, f.repo, "add", ".")
+	git(t, f.repo, "commit", "-q", "-m", "main moves")
+	git(t, f.repo, "push", "-q", "origin", "main")
+	f.ghFile("pr-head-ref", f.origin+"\nrefs/heads/"+f.branch+"\n")
+	// 取り込む前の先頭には、人が手動で起動した run がある。起動の後の一覧には、取り込みの後の先頭（@HEAD@）の run が現れる。
+	t.Setenv("FAKE_GH_LINUX_CI", abs(t, "testdata/scripts/fake-gh-linux-ci.sh"))
+	t.Setenv("LINUX_CI_DISCOVER_TIMEOUT", "30")
+	old := fmt.Sprintf(`{"databaseId":21,"headSha":%q,"status":"completed","conclusion":"success","url":"https://github.com/o/r/actions/runs/21"}`, head)
+	f.ghFile("run-list.before", "["+old+"]")
+	f.ghFile("run-list.after", `[{"databaseId":22,"headSha":"@HEAD@","status":"queued","conclusion":"","url":"https://github.com/o/r/actions/runs/22"},`+old+"]")
+	f.ghFile("run-head-ref", f.origin+"\nrefs/heads/"+f.branch+"\n")
+
+	if _, errOut, code := f.resume(ResumeOptions{ID: id, Unit: "main", Input: "land", HasInput: true, ApprovedRef: head, PermissionMode: "auto", DelegatedRun: "R-land"}); code != ExitOK {
+		t.Fatalf("resume exit %d\n%s", code, errOut)
+	}
+	f.reviewWait(id)
+
+	joined := strings.Join(f.lightEvents(id).all, " ")
+	for _, want := range []string{"land-sync:synced→land-push", "land-push:pushed→land-ci", "land-ci:started→review"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("transitions lack %q: %s", want, joined)
+		}
+	}
+	calls, _ := os.ReadFile(filepath.Join(f.ghDir, "calls"))
+	if !strings.Contains(string(calls), "workflow\trun\tCI\t--ref\t"+f.branch+"\n") {
+		t.Errorf("CI was not dispatched at the work branch:\n%s", calls)
+	}
+	if n := f.qualityRuns(id); n != 1 {
+		t.Errorf("quality ran %d times, want 1 (the land round does not rerun it)", n)
+	}
+	merged := f.originHead()
+	var out struct {
+		Outcome     string `json:"outcome"`
+		CommitSHA   string `json:"commit_sha"`
+		PreviousSHA string `json:"previous_sha"`
+	}
+	u := f.load(id).Unit(mainUnit)
+	if err := json.Unmarshal(u.Outputs["land-ci"], &out); err != nil || out.Outcome != "started" || out.CommitSHA != merged || out.PreviousSHA != head || merged == head {
+		t.Fatalf("land-ci output = %s (%v), want started at the merged head %s after %s", u.Outputs["land-ci"], err, merged, head)
+	}
+	if u.Gate == nil || u.Gate.Gate != "review" || !strings.Contains(u.Gate.Detail, "宛先へは入れていない") {
+		t.Fatalf("the review wait after the land-ci = %+v, want the land-push detail", u.Gate)
+	}
+}
+
 // 統合の取り込み（land-sync → land-push）の後は、これまでどおり、取り込みの説明（detail）を添えてレビュー待ちへ戻る
 // （land の goto の interrupted の印が効く区間は変えない: head-check・quality はこの区間に入らない）。head は quality を通って
 // いないので、完了の検証の差し戻しの respond が変更なしで返したあとの head-check が、quality を回し直す。
@@ -143,7 +199,8 @@ func TestLandPushedMergeCommitReturnsToReviewThenHeadCheckGatesIt(t *testing.T) 
 	f.reviewWait(id)
 
 	joined := strings.Join(f.lightEvents(id).all, " ")
-	for _, want := range []string{"land:behind→land-sync", "land-sync:synced→land-push", "land-push:pushed→review"} {
+	// 共通の偽の gh は run の一覧（gh run list）を知らないので、land-ci は起動できず unverified で、止めずにレビュー待ちへ戻る。
+	for _, want := range []string{"land:behind→land-sync", "land-sync:synced→land-push", "land-push:pushed→land-ci", "land-ci:unverified→review"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("transitions lack %q: %s", want, joined)
 		}
@@ -159,7 +216,7 @@ func TestLandPushedMergeCommitReturnsToReviewThenHeadCheckGatesIt(t *testing.T) 
 	if u.Gate == nil || u.Gate.Gate != "review" || !strings.Contains(u.Gate.Detail, "宛先へは入れていない") {
 		t.Fatalf("the review wait after the land-push = %+v, want the land-push detail", u.Gate)
 	}
-	// 印（interrupted_after_land）が効くのは land から始まるラウンドだけ。land-push で終わる。
+	// 印（interrupted_after_land）が効くのは land から始まるラウンドだけ。land-push の後の land-ci で終わる。
 	merged := f.originHead()
 	if merged == head {
 		t.Fatal("the merge commit was not pushed")
@@ -181,7 +238,7 @@ func TestLandPushedMergeCommitReturnsToReviewThenHeadCheckGatesIt(t *testing.T) 
 	for _, r := range f.load(id).Unit(mainUnit).Rounds {
 		for _, x := range r.Steps {
 			switch x.Step {
-			case "land", "land-sync", "land-push":
+			case "land", "land-sync", "land-push", "land-ci":
 				if r.Trigger.Interrupted != "interrupted_after_land" {
 					t.Errorf("step %s ran in a round with the mark %q, want interrupted_after_land", x.Step, r.Trigger.Interrupted)
 				}

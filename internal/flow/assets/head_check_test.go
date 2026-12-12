@@ -33,23 +33,46 @@ func target(t *testing.T, wf *workflow.Workflow, step, outcome string) string {
 
 // respond が変更なしで返したときは、レビュー待ちへ直接戻らず head-check を通る。
 // land の goto の interrupted の印（入れ終えるかレビュー待ちへ戻るまで、runner が落ちたら失敗で終える）が効く区間は、
-// land → land-sync → land-push → レビュー待ちのまま変えない（land-push の後に quality などを足さない）。
+// land → land-sync → land-push（→ land-ci）→ レビュー待ちのまま変えない（land-push の後に quality などを足さない。
+// land-ci は CI を起動するだけで、どの結果でもレビュー待ちへ戻る。flywheel#1915）。
 func TestTicketFlowsCheckTheHeadBeforeReturningToReview(t *testing.T) {
 	for _, id := range ticketFlows {
 		wf := parseEmbedded(t, id)
 		if got := target(t, wf, "respond", "no_change"); got != "head-check" {
 			t.Errorf("%s: respond.no_change goes to %s, want head-check", id, got)
 		}
-		// 変えないもの: respond が push したときは quality へ。取り込みの push は、pushed も unchanged も、取り込みの説明
-		// （detail）を添えてレビュー待ちへ戻る。
+		// 変えないもの: respond が push したときは quality へ。取り込みの push は、pushed（land-ci を通る）も unchanged も、
+		// 取り込みの説明（detail）を添えてレビュー待ちへ戻る。
 		if got := target(t, wf, "respond", "pushed"); got != "quality" {
 			t.Errorf("%s: respond.pushed goes to %s, want quality", id, got)
 		}
-		for _, outcome := range []string{"pushed", "unchanged"} {
-			tr := wf.Step("land-push").OnFor(outcome)
+		if got := target(t, wf, "land-push", "pushed"); got != "land-ci" {
+			t.Errorf("%s: land-push.pushed goes to %s, want land-ci", id, got)
+		}
+		backToReview := func(step, outcome string) {
+			tr := wf.Step(step).OnFor(outcome)
 			if tr == nil || tr.Kind != workflow.TGate || tr.Target != "review" || tr.Detail == nil || tr.Detail.Raw != "$steps.land-push.detail" {
-				t.Errorf("%s: land-push.%s = %+v, want the review gate with the land-push detail", id, outcome, tr)
+				t.Errorf("%s: %s.%s = %+v, want the review gate with the land-push detail", id, step, outcome, tr)
 			}
+		}
+		backToReview("land-push", "unchanged")
+		ci := wf.Step("land-ci")
+		if ci == nil {
+			t.Fatalf("%s has no land-ci step", id)
+		}
+		// land-ci は、取り込む前の先頭（land の head_sha）と、取り込みの後の先頭（land-push の head_sha）を受け取り、
+		// どの結果でもレビュー待ちへ戻る（実行を失敗にしない・ほかの待ちへ移らない）。
+		if ci.Kind != "command" || ci.Run != "land-ci" || ci.Output != "schemas/land-ci.json" || ci.OutcomeField != "outcome" {
+			t.Errorf("%s: land-ci = kind %s run %s output %s outcome_field %s", id, ci.Kind, ci.Run, ci.Output, ci.OutcomeField)
+		}
+		if got := bindingText(ci.With); got != "base=$steps.resolve.base,head=$steps.land-push.head_sha,prev=$steps.land.head_sha" {
+			t.Errorf("%s: land-ci with = %s", id, got)
+		}
+		if len(ci.On) != 4 {
+			t.Errorf("%s: land-ci has %d outcomes, want 4", id, len(ci.On))
+		}
+		for _, outcome := range []string{"started", "not_needed", "disabled", "unverified"} {
+			backToReview("land-ci", outcome)
 		}
 	}
 }

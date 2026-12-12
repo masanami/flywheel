@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // このファイルは、統合先を使う課題のタスクの実行を「統合先へ入れる」まで進める状態の確認（区切り S3b）を、
@@ -416,6 +417,133 @@ func TestLandVerified_MergeInOnlyWithNoChecksWaitsAcrossReadsWithoutJ5(t *testin
 	f.read(t, intakeOut(integOptsWithLd, movedArts, nil))
 	if len(f.client.resumes) != 1 {
 		t.Fatalf("resumes = %d, want 1", len(f.client.resumes))
+	}
+}
+
+// landClock は、ストアの時計を試験から進められるようにする（眠らずに、待つ時間の上限を超えさせる）。
+type landClock struct{ at time.Time }
+
+func (f *igLandFixture) clock() *landClock {
+	c := &landClock{at: time.Now()}
+	f.s.now = func() time.Time { return c.at }
+	return c
+}
+
+func (f *igLandFixture) answerOption(t *testing.T, option string) {
+	t.Helper()
+	prev, err := f.s.PrepareAnswerHold(context.Background(), f.cid, "", "", option, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.s.ExecuteAnswer(context.Background(), AnswerRequest{ChallengeID: f.cid, ExpectedVersion: prev.Version, Option: option},
+		verifiedAttestationForTest(t, f.cid)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *igLandFixture) openHolds(t *testing.T) int64 {
+	t.Helper()
+	return f.count(t, `SELECT COUNT(*) FROM hold WHERE answered_at IS NULL AND closed_at IS NULL`)
+}
+
+// unstartedChecksHold は、取り込みだけで動いた中身のチェックが 0 件のまま（前の中身にはチェックがあった）、待つ時間の上限を超えて
+// 保留になった状態を作る。
+func unstartedChecksHold(t *testing.T) (*igLandFixture, *landClock) {
+	t.Helper()
+	f := newIgLandFixture(t)
+	c := f.clock()
+	f.setMergeInOnly()
+	f.checks.commits[landContent] = igPassingChecks
+	f.read(t, intakeOut(integOptsWithLd, movedArts, nil))
+	c.at = c.at.Add(checksNotStartedLimit - time.Second)
+	f.read(t, intakeOut(integOptsWithLd, movedArts, nil))
+	if f.openHolds(t) != 0 || len(f.client.resumes) != 0 {
+		t.Fatalf("before the limit: open holds = %d, resumes = %d, want a silent wait", f.openHolds(t), len(f.client.resumes))
+	}
+	if w, err := f.s.CountRoundWork(context.Background(), f.agent, f.conn); err != nil || w.Stages.Run != 1 {
+		t.Fatalf("before the limit: RoundWork.Stages.Run = %+v (%v), want 1 (the wait within the limit counts like a pending check)", w, err)
+	}
+	c.at = c.at.Add(time.Second)
+	f.read(t, intakeOut(integOptsWithLd, movedArts, nil))
+	if got := f.lastHoldReason(t); got != string(holdReasonChecksNotStarted) || f.openHolds(t) != 1 {
+		t.Fatalf("at the limit: reason = %q, open holds = %d", got, f.openHolds(t))
+	}
+	return f, c
+}
+
+// flywheel#1915: 取り込みだけで動いた中身のチェックが、待つ時間の上限を超えても 0 件のままなら、黙って待ち続けず、理由と選択肢つきの
+// 保留にする（スーパーバイザー待ちにはしない）。保留の間は「入れてよい」を返さず、サイクルで進むものにも数えない。
+func TestLandVerified_UnstartedChecksHoldAfterTheLimit(t *testing.T) {
+	t.Parallel()
+	f, _ := unstartedChecksHold(t)
+	wantLastHoldStop(t, f.s, stopNone)
+	q := f.text(t, `SELECT question FROM hold ORDER BY id DESC LIMIT 1`)
+	if !strings.Contains(q, newContent) || !strings.Contains(q, "始まらない") || strings.Contains(q, string(holdReasonChecksNotStarted)) {
+		t.Fatalf("question = %q", q)
+	}
+	opts := f.text(t, `SELECT options FROM hold ORDER BY id DESC LIMIT 1`)
+	if !strings.Contains(opts, `"id":"`+checksNotStartedOptionRecheck+`"`) || !strings.Contains(opts, `"id":"`+checksNotStartedOptionProceed+`"`) {
+		t.Fatalf("options = %s", opts)
+	}
+	if f.count(t, `SELECT COUNT(*) FROM hold WHERE task_id IS NOT NULL AND reason = 'checks_not_started'`) != 1 {
+		t.Fatal("the hold is not tied to the task")
+	}
+	if len(f.client.resumes) != 0 || f.ref(t, "verified_ref") != newContent {
+		t.Fatalf("resumes = %d, verified_ref = %q", len(f.client.resumes), f.ref(t, "verified_ref"))
+	}
+	w, err := f.s.CountRoundWork(context.Background(), f.agent, f.conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.Stages.Run != 0 {
+		t.Fatalf("RoundWork.Stages.Run = %d, want 0 while the task is held", w.Stages.Run)
+	}
+	f.read(t, intakeOut(integOptsWithLd, movedArts, nil)) // 保留の間の読みは、何も返さず、保留も増やさない
+	if len(f.client.resumes) != 0 || f.openHolds(t) != 1 {
+		t.Fatalf("while held: resumes = %d, open holds = %d", len(f.client.resumes), f.openHolds(t))
+	}
+}
+
+// 「チェックを確かめ直す」（文だけの回答も同じ）の後は、回答の時刻から数え直して待ち、チェックが付いて通れば「入れてよい」を返す。
+// 0 件のまま上限を超えたら、もう一度保留にする。
+func TestLandVerified_UnstartedChecksRecheckWaitsAgainThenLandsOrHolds(t *testing.T) {
+	t.Parallel()
+	f, c := unstartedChecksHold(t)
+	f.answer(t, "CI を起動した")
+	f.read(t, intakeOut(integOptsWithLd, movedArts, nil))
+	if f.openHolds(t) != 0 || len(f.client.resumes) != 0 {
+		t.Fatalf("right after the answer: open holds = %d, resumes = %d, want a wait", f.openHolds(t), len(f.client.resumes))
+	}
+	c.at = c.at.Add(checksNotStartedLimit)
+	f.read(t, intakeOut(integOptsWithLd, movedArts, nil))
+	if f.openHolds(t) != 1 || f.count(t, `SELECT COUNT(*) FROM hold WHERE reason = 'checks_not_started'`) != 2 {
+		t.Fatalf("after the second limit: open holds = %d", f.openHolds(t))
+	}
+	f.answerOption(t, checksNotStartedOptionRecheck)
+	f.checks.commits[newContent] = igPassingChecks
+	f.read(t, intakeOut(integOptsWithLd, movedArts, nil))
+	if len(f.client.resumes) != 1 || !strings.Contains(strings.Join(f.lastResume(t), " "), "--approved "+newContent) {
+		t.Fatalf("resumes = %v", f.client.resumes)
+	}
+}
+
+// 「チェック無しで進める」は、その中身に限り、チェックが 0 件のまま「入れてよい」を返す。後からチェックが付けば、その結果に従う。
+func TestLandVerified_UnstartedChecksProceedLandsWithoutChecks(t *testing.T) {
+	t.Parallel()
+	f, _ := unstartedChecksHold(t)
+	f.answerOption(t, checksNotStartedOptionProceed)
+	f.checks.commits[newContent] = []UpstreamCheck{checkRunning}
+	f.read(t, intakeOut(integOptsWithLd, movedArts, nil))
+	if len(f.client.resumes) != 0 {
+		t.Fatalf("resumes = %d, want 0 while a check that appeared later is pending", len(f.client.resumes))
+	}
+	delete(f.checks.commits, newContent)
+	f.read(t, intakeOut(integOptsWithLd, movedArts, nil))
+	if len(f.client.resumes) != 1 || !strings.Contains(strings.Join(f.lastResume(t), " "), "--approved "+newContent) {
+		t.Fatalf("resumes = %v", f.client.resumes)
+	}
+	if f.openHolds(t) != 0 {
+		t.Fatalf("open holds = %d", f.openHolds(t))
 	}
 }
 
