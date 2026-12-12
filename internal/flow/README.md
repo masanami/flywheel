@@ -359,6 +359,7 @@ flywheel flow show --json <名前>     # 1 つのフローの中身
 - `check.problems`（一覧の `problems` も）の `line` は、行が無い誤りでは `null`（ファイルだけ）。
 - 一覧と詳細の共通の欄 `version`（システムのフローだけ、動いている flywheel の版。カスタムは `null`）と `purpose`（`implement`＝タスクを実装する・`promote`＝既定ブランチへ入れる・`spec_draft`＝仕様の下書き。系統の名前が組み込みの表〔`internal/flow/purpose.go`〕に無ければ `null`）と `engine`（対象の AI。llm ステップの AI の多いほう、同数なら最初のもの。llm ステップが無い・定義を読めなければ `null`）。
 - 一覧は、検査の結果として `problem_count`（誤りの件数）・`unchecked_reason`（検査を行えなかった理由。行えたなら `null`。理由は誤りの件数に数えず、そのとき `problem_count` は `null`）・`readable`（定義の構文を読めたか。`false` なら中身は読めない）も持つ。
+- 一覧は、派生元の欄も持つ（`internal/flow/read_diff.go`）。`system_display_name`（同じ名前のシステムのフローの表示名。システムのフローと、システムを置き換える定義だけ。ほかは `null`）・`derived_state`（派生元の記録 `derived_from` が指すフローのいまの状態。`found`・`unreadable`〔あるが構文を読めない〕・`not_found`。記録が無ければ `null`）・`derived_changed`（複製の後に派生元が変わったか。記録の `derived_from.content_sha256` といまの派生元の `content_sha256` の比較。記録にハッシュが無い・いまの派生元の版の印を取れないときは `null`）・`diff`（派生元との差。記録が無い・この定義自身の構文を読めないときは `null`。`state` は `same`・`changed`・`unreadable`〔派生元が無い・読めない〕で、`changed` のとき `removed`・`added`・`changed` にステップの id を宣言の順に並べる）。差は、複製した時点の控え（フォルダーの `origin/` の定義と指示文）といまの定義を、ステップ 1 つの中身と、そのステップが指す指示文の中身で比べる。いまの派生元とは比べないので、flywheel を上げて派生元が変わっても、手を入れていない複製は `same` のまま（`origin/` が読めないときだけ、いまの派生元と比べる）。サブエージェントの控え（`agents/`）は比べない。`origin/` の定義が指す指示文の控えが 1 つでも無いときも、`origin/` を読めないものとして、いまの派生元と比べる。`runs_as` は、その名前で始めるときに実際に動く定義の内部の名前（ワークスペースに同じ名前の定義があればその名前、無ければ主の AI に合わせて読み替えた組み込みの名前〔`flow start`・`flow check` と同じ規則〕。一覧の `name` は字面のまま）。
 - 検査を通らない定義でも、構文が読めればステップを返す。読めなければ `steps`・`limits` は空の並び。
 
 終了コード:

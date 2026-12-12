@@ -99,6 +99,10 @@ func runServe(a Args) (any, error) {
 	// 対話の欄の実行エンジン。起動器が会話の単位の core.ChatConversationInvoker を満たすことは、SetChatInvoker の引数の型でコンパイル時に確かめる（実装側にも var _ がある）。
 	srv.SetChatInvoker(invoker.NewLauncherWithLookPath(a.LookPath))
 	srv.SetWorkspaceGit(git.NewWorkspace())
+	// フローの一覧と詳細の API が定義を読む口（同じ実行ファイルの flow list・flow show を起動する）。実行ファイルのパスが取れなければ渡さない（API は 503）。
+	if exe, exeErr := os.Executable(); exeErr == nil {
+		srv.SetFlowReader(invoker.NewLauncherWithLookPath(a.LookPath), exe)
+	}
 	if control != nil && restarting {
 		if err := srv.VerifyUpdateReady(); err != nil {
 			_ = ln.Close()

@@ -58,6 +58,8 @@ type Server struct {
 	updating   bool
 	// workspaceGit は設定の書き換えをコミットする口。SetWorkspaceGit が渡す。
 	workspaceGit core.WorkspaceGit
+	// flowReader はフローの一覧と詳細の API が定義を読む口。SetFlowReader が渡す。
+	flowReader core.FlowReadClient
 }
 
 // New は ln（Listen の戻り値）で、workspaces（宣言の順）を束ねて配信する Server を
@@ -86,6 +88,7 @@ func newServerWithLauncher(ln net.Listener, workspaces []core.FleetWorkspace, cf
 	removeStaleChatBins()
 	port := ln.Addr().(*net.TCPAddr).Port
 	cfg.workspaceGit = func() core.WorkspaceGit { return s.workspaceGit }
+	cfg.flowReader = func() core.FlowReadClient { return s.flowReader }
 	s.http = &http.Server{
 		Handler:           s.updateAdmission(newHandler(port, s.fleet, s.checks, s.hub, s.done, cfg, launch, s.chat)),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -105,6 +108,14 @@ func (s *Server) SetChatInvoker(inv core.ChatConversationInvoker) {
 // SetWorkspaceGit はワークスペースの Git の口（設定の書き換えのコミットに使う）を渡す。Serve の前に呼ぶ。
 // 渡さなければ、書き換えの結果は「コミットできなかった」になる。
 func (s *Server) SetWorkspaceGit(git core.WorkspaceGit) { s.workspaceGit = git }
+
+// SetFlowReader はフローの定義を読む口（core.FlowReadClient）と、その口が起動する自分の実行ファイルの絶対パスを渡す。
+// Serve の前に呼ぶ。実行ファイルのパスは、各ワークスペースのストアを開くときにストアへ渡す（core はパスを決めない）。
+// 渡さなければ、フローの一覧と詳細の API は 503 を返す。
+func (s *Server) SetFlowReader(reader core.FlowReadClient, executable string) {
+	s.flowReader = reader
+	s.fleet.setFlowExecutable(executable)
+}
 
 // Addr は待ち受けのアドレス。
 func (s *Server) Addr() net.Addr { return s.ln.Addr() }
@@ -182,6 +193,8 @@ func newHandler(port int, fleet *Fleet, checks *checkCache, hub *eventHub, done 
 	mux.HandleFunc("/api/v1/workspaces/{name}/goals/{id}/withdraw", goalsWriteHandler(fleet, goalWriteWithdraw))
 	mux.HandleFunc("/api/v1/workspaces/{name}/settings", settingsHandler(fleet, cfg.workspaceGit))
 	mux.HandleFunc("/api/v1/workspaces/{name}/priorities", prioritiesHandler(fleet))
+	mux.HandleFunc("/api/v1/workspaces/{name}/flows", flowsListHandler(fleet, cfg.flowReader))
+	mux.HandleFunc("/api/v1/workspaces/{name}/flows/{flow}", flowDetailHandler(fleet, cfg.flowReader))
 	mux.HandleFunc("/api/v1/workspaces/{name}/cycle", cycleHandler(fleet, launch))
 	mux.HandleFunc("/api/v1/workspaces/{name}/cycle/scope", cycleScopeHandler(fleet))
 	mux.HandleFunc("/api/v1/workspaces/{name}/cycle/stop", cycleStopHandler(fleet))

@@ -1553,6 +1553,133 @@ export interface GoalListResponse {
   goals: Goal[];
 }
 
+export interface FlowListResponse {
+  flows: FlowListItem[];
+  primary_engine: string;
+}
+
+export interface FlowListItem {
+  check: FlowCheck;
+  copyable: boolean;
+  custom: boolean;
+  derived: FlowDerived | null;
+  description: string;
+  diff_summary: string | null;
+  display_name: string;
+  engine: string | null;
+  name: string;
+  purpose: string | null;
+  usage: FlowUsage;
+  version: string | null;
+}
+
+export interface FlowCheck {
+  error_count: number | null;
+  problems: FlowProblem[];
+  status: string;
+  unchecked_reason: string | null;
+}
+
+export interface FlowProblem {
+  file: string;
+  line: number | null;
+  message: string;
+}
+
+export interface FlowDerived {
+  changed_since_copy: boolean | null;
+  display_name: string;
+  found: boolean;
+  hash_short: string | null;
+  name: string;
+  readable: boolean;
+  version: string | null;
+}
+
+export interface FlowUsage {
+  state: string;
+  system_display_name: string | null;
+}
+
+export interface FlowDetailResponse {
+  check: FlowCheck;
+  flow: FlowListItem;
+  limits: FlowLimit[];
+  readable: boolean;
+  steps: FlowDetailStep[];
+}
+
+export interface FlowLimit {
+  name: string;
+  value: number;
+}
+
+export interface FlowDetailStep {
+  agent: FlowAgent | null;
+  allow_pr_merge: boolean | null;
+  budget_usd: number | null;
+  condition: string | null;
+  contract_kind: string | null;
+  description: string;
+  engine: string;
+  id: string;
+  kind: string;
+  locked: boolean;
+  observe: string | null;
+  prompt: FlowPrompt | null;
+  quality_gate: boolean;
+  run: string | null;
+  select_value: string;
+  subagents: FlowSubagent[];
+  timeout: string | null;
+  timeout_seconds: number | null;
+  transitions: FlowTransition[];
+}
+
+export interface FlowAgent {
+  file: string;
+  name: string;
+}
+
+export interface FlowPrompt {
+  file: string;
+  origin: string;
+  path: string;
+  text: string | null;
+}
+
+export interface FlowSubagent {
+  copy_file: string | null;
+  file: string | null;
+  name: string;
+  via: string;
+  with_key: string | null;
+}
+
+export interface FlowTransition {
+  exhausted: FlowTarget | null;
+  limit: FlowLimitRef | null;
+  outcome: string;
+  reason: string;
+  retry: number;
+  to: string;
+  to_kind: string;
+}
+
+export interface FlowTarget {
+  exhausted: FlowTarget | null;
+  limit: FlowLimitRef | null;
+  reason: string;
+  retry: number;
+  to: string;
+  to_kind: string;
+}
+
+export interface FlowLimitRef {
+  name: string;
+  value: number | null;
+}
+
 export const CARD_ACTION_CODES = [
   "approve_plan",
   "approve_completion",
