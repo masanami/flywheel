@@ -438,6 +438,8 @@ export function createMockApi(
                   budget_limit_reason: null,
                   budget_limit_usd: null,
                   budget_usd: null,
+                  has_source_binding: false,
+                  source_issue_scope: null,
                   summary: null,
                   tasks: [],
                   topics: [],

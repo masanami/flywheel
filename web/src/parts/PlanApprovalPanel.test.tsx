@@ -46,6 +46,8 @@ const plan = (over: Partial<ApprovalPlan> = {}): ApprovalPlan => ({
   budget_limit_reason: null,
   budget_limit_usd: 30,
   budget_usd: 30,
+  has_source_binding: false,
+  source_issue_scope: null,
   summary: "方針の本文",
   tasks: [
     {
@@ -124,6 +126,49 @@ it("AC-314 #811: 上限と見込みが無いときは「未設定」を出し、
     BUDGET_UNSET_TEXT,
   );
   expect(screen.queryByTestId("plan-panel-limit-reason")).toBeNull();
+});
+
+// AC-742cd1bd: 偽のデータで source_issue_scope が "partial" の計画を表示すると、「一部だけ」の文を出す。
+it("AC-742cd1bd: 取り込み元の対応がある課題で source_issue_scope が partial の計画には、「一部だけ（PR は Refs で…）」の文を出す", async () => {
+  open(
+    summary({
+      plan: plan({ has_source_binding: true, source_issue_scope: "partial" }),
+    }),
+  );
+  const line = await screen.findByTestId("plan-panel-source-scope");
+  expect(line).toHaveTextContent(
+    "取り込み元の Issue: 一部だけ（PR は Refs で参照するだけで、Issue を閉じない。閉じるかは人が決める）",
+  );
+  expect(line).not.toHaveTextContent("全部");
+});
+
+it.each([
+  ["whole", "whole" as const],
+  ["null", null],
+])(
+  "取り込み元の対応がある課題で source_issue_scope が %s の計画には、「全部」の文を出す",
+  async (_n, scope) => {
+    open(
+      summary({
+        plan: plan({ has_source_binding: true, source_issue_scope: scope }),
+      }),
+    );
+    expect(
+      await screen.findByTestId("plan-panel-source-scope"),
+    ).toHaveTextContent(
+      "取り込み元の Issue: 全部（PR が反映先へ入ると Issue が閉じる）",
+    );
+  },
+);
+
+it("取り込み元の対応が無い課題では、partial の計画でも取り込み元の Issue の文を出さない", async () => {
+  open(
+    summary({
+      plan: plan({ has_source_binding: false, source_issue_scope: "partial" }),
+    }),
+  );
+  await screen.findByTestId("plan-panel-budget");
+  expect(screen.queryByTestId("plan-panel-source-scope")).toBeNull();
 });
 
 it("AC-324・AC-332 #811: 承認の前のタスクの箱はリンクでなく、問いに選べる入力の要素は無い。論点の太字は強調になる", async () => {
