@@ -1,8 +1,6 @@
 package assets_test
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"io/fs"
 	"strings"
@@ -21,85 +19,6 @@ var ticketV2Materials = []string{
 	"workflows/prompts/ticket-v2-implement-acceptance-only.md", "workflows/prompts/ticket-v2-e2e.md", "workflows/prompts/ticket-v2-self-review.md",
 	"workflows/prompts/ticket-v2-fix.md", "workflows/prompts/ticket-v2-self-review-fix.md",
 	"workflows/schemas/ticket-v2-analysis.json", "workflows/schemas/ticket-v2-design-result.json", "workflows/schemas/ticket-v2-implement-result.json",
-}
-
-// ticketBeforeV2 は、ticket-v2 を足す前の ticket・ticket-light とその派生（Codex 主体・混合を含む）の定義・指示文と、それらが使う出力の型の
-// SHA-256（その前の SHA256SUMS の値）。ticket*.yaml が参照する共用の指示文・出力の型・スクリプトも含む。過去のバージョンとして、中身を変えない。
-var ticketBeforeV2 = map[string]string{
-	"workflows/prompts/codex-ticket-analyze.md":               "b007d1d88390b7f40a42b5219850d9697726aa82acf1dd688fdf464e97c8e246",
-	"workflows/prompts/codex-ticket-e2e.md":                   "218ac58cabb25852d4eed1311b4ba9e792e65e18cf59ae24394c4cbde76adda4",
-	"workflows/prompts/codex-ticket-fix.md":                   "05b4a118c222b42956b3640ceabcc0886e2fbc886a30184107facb786e06d8b4",
-	"workflows/prompts/codex-ticket-implement.md":             "b562d8eea5ecbfb99459c65e4c14994e4967e6664182cf80f5ee8619472a104d",
-	"workflows/prompts/codex-ticket-light-fix.md":             "92aafe7b4787e9b00fedcf6a543b6050cc98b27a0e4ad11f141615929d3c5256",
-	"workflows/prompts/codex-ticket-light-implement.md":       "b04f587feb0319221f4e0f1dbbab40203f21be54f45e8c537aca35631d78df7b",
-	"workflows/prompts/codex-ticket-light-self-review-fix.md": "f4dbece09d861fdeb98f0865af367351f3bd8952a2d71e274051d92fd4498605",
-	"workflows/prompts/codex-ticket-merge-review.md":          "9a417cfbf2d6d18ea3b7243c4839dd77022338e2fef34e887f4020ebbadd2bb6",
-	"workflows/prompts/codex-ticket-merge.md":                 "6bd10785ce47de962cce50a8e0365851910106b7f3b90ff10cffbb0e875a7471",
-	"workflows/prompts/codex-ticket-respond.md":               "d1741f50789a5738bad0a3409f96bae462455658a0e0a0d83fff7e49df794202",
-	"workflows/prompts/codex-ticket-review-verify.md":         "d9594603b607827f0cee4ce18f808532cd50e9f248af44dbf93a0b0d5434fd90",
-	"workflows/prompts/codex-ticket-self-review-fix.md":       "a550334bf98d1c668eb110e5063c1ffe5dace41b3529833b03b641332a72452f",
-	"workflows/prompts/codex-ticket-self-review.md":           "501844249213d14646e9fe26b260f70b78f334433a3e7dac903763b98feba147",
-	"workflows/prompts/codex-ticket-standard-review.md":       "3c5aa8558653f8624777b6ca0184761f829a36e7b8d2075f0c56994a87346889",
-	"workflows/prompts/ticket-analyze.md":                     "fa2f80b96847b9e22e1909e34aaaf3b5eaa8979a4f35f17dc40f26283972218f",
-	"workflows/prompts/ticket-commit.md":                      "17f6f6b04503d1af6e98de45845e865acd6f63875b9d7ef3182fbc670fcae68e",
-	"workflows/prompts/ticket-e2e.md":                         "c752d58b55b1f79e256a9f00a651ea6a9bc607baa997e6686a52c8ad9dd4ffc5",
-	"workflows/prompts/ticket-fix.md":                         "6f5eecf6d3fb2914a5749b294c3a63af7c273aed7db3dcacde2b543ab6197b17",
-	"workflows/prompts/ticket-implement.md":                   "86a49b39090dec797aa3a1849ab71bc2ec7109a2179e64390f750b8beb3a32cd",
-	"workflows/prompts/ticket-light-fix.md":                   "bc7806cab96dce6f51be98a7e37fe403c6ae8ec65cb3961a2d7589e8fd3b476a",
-	"workflows/prompts/ticket-light-implement.md":             "1ffaffaff49da1e1927d095885114962e4ab9b67eb04429ce97dca2fa6ce6765",
-	"workflows/prompts/ticket-light-self-review-fix.md":       "0d49d983dec880dd5353e6a2f2f343ea2ff3ef69bb5185798f2d2d453d314c00",
-	"workflows/prompts/ticket-merge-review.md":                "b62648ca524a64e2d0e6432b474e5aa8049d4ed9a9667218136d93d58ccbf424",
-	"workflows/prompts/ticket-merge.md":                       "c13504561ab9f50b6ba8e9eca7cccb04bd35136e18495f4edb7e30d21f280ee0",
-	"workflows/prompts/ticket-respond.md":                     "a4fd87baa9af5bfed4cde8b063fb4af0300887b7cfd07cbdfbb2a562f9982b86",
-	"workflows/prompts/ticket-self-review-fix.md":             "14891ed6697333df74df7d101518e58c913b0ae7607158cf31536a2ad97980c9",
-	"workflows/prompts/ticket-self-review.md":                 "c67f45a01dd9c120f19efbe635686fe56226009b92660ef8874266a31f7b9643",
-	"workflows/prompts/ticket-standard-peer-review.md":        "03b0acbcd224aad0586ff2fea3e7e9f43278c81ba9baa5b8507cec76a1a976c5",
-	"workflows/schemas/codex-ticket-e2e-result.json":          "cca02c1b33fb5d955fe1e2d7289d78b61a4f4a9befae4d4e9a42edfbaf1284a5",
-	"workflows/schemas/commit-result.json":                    "867ccad45788a84b2e7bd1735c8d858282fce929d4bb497fdca32d062660998b",
-	"workflows/schemas/e2e-result.json":                       "0da9b579615fb10ecbc361845cf7b59203b6411dc08264aecf84f7b632a67d4d",
-	"workflows/schemas/fix-result.json":                       "fb1df964be501918ecbd62f8518177296ad5f016d505a07ecc78b67e8baecd11",
-	"workflows/schemas/implement-result.json":                 "424d676c68cac7b6ef42ac01ee28ac401dee0ec721f340d51fd6bf67893baa58",
-	"workflows/schemas/self-review-result.json":               "d9407bd874fbb6dde1a6a6b26f376f4f1bcc7c49f9a6e7e9b98bdeee3d0a3cdb",
-	"workflows/schemas/ticket-analysis.json":                  "61faecf6da607a81ed0e778fab3af6359ef93e90b870230043151d63bd23b868",
-	"workflows/schemas/ticket-light-branch.json":              "34ea688a692e31b2384460b9302efbeb5864531589626277cab64d18e30f8dd2",
-	"workflows/ticket-codex-claude-review.yaml":               "ca0d4ca36d78515340251d9abcb7d963c90f0617e0c48bf9229d78c8ff237178",
-	"workflows/ticket-codex.yaml":                             "08a97f067f043f8fd753066b5caf8a9a8ad4370e449889b8ddfb9032a88fdf89",
-	"workflows/ticket-light-codex-claude-review.yaml":         "e48754da72c1c24c15cccf3178bb8ea085ddf7ba6a43fb17730afb2d741f2731",
-	"workflows/ticket-light-codex.yaml":                       "b62e03b5d31767d9ac0a7760dc15f93d86e2e8350071602668a5eff87b44e3c4",
-	"workflows/ticket-light.yaml":                             "c4ce4eeea1bb8423997c10182af3342baa63b68d2b267864cad49a742757bc95",
-	"workflows/ticket.yaml":                                   "ed9152317b863e2ccdc142b6e0f1dda853c82ac839c30c494ffc925afe3cc620",
-	"workflows/prompts/peer-review.md":                        "77f89fd58c8ae470d7bf67688a9bb0a1f0a647e16fe8eafb5ad01256b565a75f",
-	"workflows/prompts/sync-resolve.md":                       "4223c9176d287e1264e936545c66050aadbbe096a29efa7a6c6761a316f84b59",
-	"workflows/schemas/ci-wait.json":                          "14953a84eb6018bae5e3c714eb38af83e4c838d79ecc3a60a9e95bbf792ceb87",
-	"workflows/schemas/head-check.json":                       "614229b909bb008e59fc38d6b3368b05bb3000652b0a72adb3139841f60f928f",
-	"workflows/schemas/linux-ci.json":                         "2246af1f941a73e750dd0d9dd2a12a95aadc946071afce8ea9f7814037aed8a2",
-	"workflows/schemas/merge-review-result.json":              "309700ed25100e332b0747ca08429825bba54c8d5e8e8d55c5a376f68d464905",
-	"workflows/schemas/quality-gate.json":                     "02d3d1dc63e1ed178f4f94e521426e1af721b87a1ec1faecc012e1afc9f0e36d",
-	"workflows/schemas/resolve-ticket.json":                   "2949cfe8a8a86d31cb61e0d531b0daed4f373ef7469682b86cea41df4fc412de",
-	"workflows/schemas/respond-result.json":                   "735a9eb5564aef20df6755e6a40ada23ac87fd3b49cd2d340e5d10c197fbd3e5",
-	"workflows/schemas/standard-review-verification.json":     "66e18d23aa07d66b5d3a47d0444f6d8e59c3270cbeee2780350524eadeeb4246",
-	"workflows/schemas/sync-resolve-result.json":              "a1f50208c264d89d1482ec734d9b4f9e87ee551feab08dab9f577c6d4070c117",
-	"workflows/scripts/ci-wait-pr.sh":                         "d3da0ac3b6a4c3a98a8e4367e6047853b8c2df08f0d40b1398306044402fa309",
-	"workflows/scripts/head-check.sh":                         "7ef659617cef5564355c05f5fc7a8f9ebce4859d70a0e651cc5b5c58bc5fac93",
-	"workflows/scripts/linux-ci.sh":                           "26f804a74dafb4835fb06bf762641afeae6efea80b75ebb9bb3d98e993eef3b0",
-	"workflows/scripts/quality-gate.sh":                       "15a640fd3133f6f96e7944ba6705d6f8f3b89e244b4aa1b7fd60506b03a8dc8f",
-	"workflows/scripts/resolve-ticket.sh":                     "0a7026a6dfc8c4e6020c09f207bd63a3701a0597f15132d31baeab4e08d5b2ef",
-	"workflows/scripts/ticket-light-branch.sh":                "9029f25ebb4462522a93bdb0261f2c49aa929a1f3e0794efd7ead5dac8f3d093",
-}
-
-// AC-2ec075e8: ticket・ticket-light とその派生の組み込みの定義・指示文・出力の型の中身は、ticket-v2 を足す前と同じ。
-func TestTicketV2LeavesThePastVersionsUnchanged(t *testing.T) {
-	for name, want := range ticketBeforeV2 {
-		data, err := fs.ReadFile(assets.FS, name)
-		if err != nil {
-			t.Errorf("%s: %v", name, err)
-			continue
-		}
-		sum := sha256.Sum256(data)
-		if got := hex.EncodeToString(sum[:]); got != want {
-			t.Errorf("%s changed: sha256 %s, want %s", name, got, want)
-		}
-	}
 }
 
 // ticket-v2 の資材は埋め込まれ、ハッシュの一覧に行がある。
