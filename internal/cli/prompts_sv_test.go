@@ -17,7 +17,7 @@ func TestSVPrompt_IsInTheEmbeddedInstructions(t *testing.T) {
 	}
 }
 
-// AC-249: 指示文 sv.md は、禁止語の照合を通る（開発に固有の語・状態の語彙・コマンド名・設定のキー・判断点の出力の閉集合の値〔手の名前を含む〕・金額が無い）。
+// AC-249・AC-c10150a8（S2b-5）: 指示文 sv.md は、禁止語の照合を通る（開発に固有の語・状態の語彙・コマンド名・設定のキー・判断点の出力の閉集合の値〔手の名前を含む〕・金額が無い）。
 func TestSVPrompt_ContainsNoForbiddenTerms(t *testing.T) {
 	t.Parallel()
 	body, err := invoker.Instructions(core.JudgmentSV)
