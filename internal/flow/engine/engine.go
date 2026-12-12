@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -29,6 +30,11 @@ const ReasonStoppedBeforePullRequest = "stopped_before_pull_request"
 
 // Engine は 1 つの run を進める。
 type Engine struct {
+	// readOnlyBase は read_only のステップの最初の実行の始まりの作業ツリーの状態（キーは unit・ステップ・ラウンド）。
+	// 同じラウンドの retry は、前の実行が変えた状態を基準にして通らないよう、この状態と比べる。記録には残さない。
+	readOnlyBase   map[string]worktreeEntries
+	readOnlyBaseMu sync.Mutex
+
 	Workspace  string
 	CodexBin   string
 	WF         *workflow.Workflow

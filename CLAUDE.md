@@ -34,7 +34,7 @@
 | `internal/flow` | claude-harness の runtime から写した、システムのフローの入口（`flywheel flow start\|status\|resume\|approve\|cancel` の本体・内部の入口 `__run-detached` と、Codex のステップの子のフックが呼ぶ `__codex-fence`〔`flywheel flow __codex-fence`。ストアを開かず、委譲の子の環境からも動く〕・契約〔版 1〕の JSON の出力・プラグインの場所と版〔4.9.0 以上 6.0.0 未満〕の確かめ）。直下は下の 4 つだけを import する。写した元と、写した後に変えた点は `internal/flow/README.md` |
 | `internal/flow/workflow` | フローの定義（YAML）の読み取りと検査（`models` の変数と `$models.<名前>` の検査、`efforts` の変数〔値は 5 つのうちのどれか〕と、`llm` のステップの `effort` が指す `$efforts.<名前>` の検査を含む）。標準ライブラリ・`gopkg.in/yaml.v3`・`github.com/santhosh-tekuri/jsonschema/v6` だけを import する |
 | `internal/flow/runstate` | 実行の記録の型・畳み込み・書き足しと排他（`.flywheel/flow/runs/<実行の識別>/` の追記ファイルが正本）。標準ライブラリだけを import する |
-| `internal/flow/engine` | ステップの実行・待ち・中断の回収・Codex のステップの子に掛ける柵の判定（シェルの構文解析器 `mvdan.cc/sh/v3/syntax` でコマンドを読む）（`claude`・`git`・`gh`・`bash`・`ps`・`pgrep`・`claude-harness-run` の起動）。`internal/flow/workflow`・`internal/flow/runstate`・標準ライブラリ・`github.com/santhosh-tekuri/jsonschema/v6`・`mvdan.cc/sh/v3/syntax` だけを import する |
+| `internal/flow/engine` | ステップの実行・待ち・中断の回収・`read_only` の `llm` ステップの前後の作業ツリーの状態の比較（`git`）・Codex のステップの子に掛ける柵の判定（シェルの構文解析器 `mvdan.cc/sh/v3/syntax` でコマンドを読む）（`claude`・`git`・`gh`・`bash`・`ps`・`pgrep`・`claude-harness-run` の起動）。`internal/flow/workflow`・`internal/flow/runstate`・標準ライブラリ・`github.com/santhosh-tekuri/jsonschema/v6`・`mvdan.cc/sh/v3/syntax` だけを import する |
 | `internal/flow/assets` | 埋め込む資材（定義・指示文・型・つなぎのスクリプト）と、`.flywheel/flow/runtime/<版>/` への展開・ハッシュ照合。標準ライブラリだけを import する |
 | `internal/server` | `flywheel serve` の HTTP サーバ（server・API・Host と Origin の検査・UI の配信）。`127.0.0.1` だけに bind する。core の公開 API だけを呼び（`internal/adapters/github` は下の import の向きの節の範囲だけ）、ストアのパッケージ・`internal/cli`・`internal/invoker` を import しない。自身の状態をストアの外に持たない（メモリ上の CSRF の値・challenge・セッションと、上流の取得の短時間の保持〔PR のチェック・取り込めるものの Issue の一覧〕を除く。もう 1 つの例外は、対話の欄の動いている Claude Code のプロセスと、その入出力の管と、休ませるための時計と、そのプロセスに `flywheel` のコマンドを見せるための一時のディレクトリ〔プロセスごとに作り、サーバの実行ファイルへのシンボリックリンクを置いて `PATH` の先頭に入れ、プロセスが終わったら消す〕だけ〔返事の進み・道具の一覧・確認はストアへ書く〕）。対話の実行は core の IF（`ChatConversationInvoker`）で受け取る |
 | `web` | UI のソース（Vite・React・TypeScript・Vitest・Biome）。npm の依存はここだけに置き、ロックファイルで固定する。ビルド成果物は `internal/server/dist/ui`（git の追跡外）へ出て `go:embed` でバイナリへ入る。Node が無くても `go build` は通る（最小の `index.html` を返す） |
@@ -95,6 +95,7 @@ make check                          # 下の 5 つのゲート（ブラウザの
 make schema-real                    # 出力の型を本物の claude・Codex の API に通す（認証と費用が要る。回す条件は品質方針）
 make e2e                            # ブラウザの試験（Playwright）。初回は cd web && npx playwright install chromium（落とせなければ PLAYWRIGHT_CHANNEL=chrome）。無いと手順を示して失敗する
 make gate-pr                        # タスクの PR の前に必ず通す（宛先が統合ブランチなら軽い検査、ほかは make gate）
+make gate-pr-rerun                  # gate-pr の回し直し。同じ中身に対して前に通った分を飛ばす（軽い検査だけ。無ければ全部）
 make gate                           # フルのゲート（make check の後に make e2e。main へ上げる前にシステム reflect が回す）
 make test                           # ゲートを個別に実行（fmt-check / vet / lint / test / build）
 make print-golangci-lint-version    # 固定している golangci-lint の版を表示

@@ -486,6 +486,11 @@ export const STEP_LABELS: Record<string, string> = {
   review: "レビュー",
   "review-human": "人の判断待ち",
   "ci-pending": "CI",
+  "quality-failed": "品質ゲートの失敗の判断待ち",
+  "quality-stalled": "品質ゲートの回し直しの判断待ち",
+  "implement-stalled": "実装の時間切れの判断待ち",
+  "self-review-fix-stalled": "セルフレビューの修正の時間切れの判断待ち",
+  "respond-stalled": "指摘対応の時間切れの判断待ち",
   "human-merge": "main マージ待ち",
   // フローの図（#1694）に出る、振り分けと待つステップ
   "integration-route": "統合先の振り分け",

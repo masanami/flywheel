@@ -957,6 +957,7 @@ const MaxFlowReasonRunes = 2000
 // flowDisplayNames は flow の識別子の表示名の表（判断点の入力と計画の本文で使う）。表に無い識別子は識別子だけで出す。
 var flowDisplayNames = map[string]string{
 	"ticket":                     "標準の実装",
+	"ticket-v2":                  "標準の実装（新しい並び・開発中）",
 	"ticket-codex":               "標準の実装（Codex 主体）",
 	"ticket-codex-claude-review": "標準の実装（Codex 主体・Claude 別系統レビュー）",
 	"ticket-light":               "簡略な実装",

@@ -21,9 +21,17 @@
 # 手元の切り替え（作業者を何本も並べて負荷が高い間だけ使う）: 環境変数 FLYWHEEL_GATE_PR_LIGHT=1 か、
 # ファイル ${XDG_CONFIG_HOME:-$HOME/.config}/flywheel-dev/gate-pr-light があるときは、宛先が統合ブランチでなくても
 # 軽い検査にする。拾えないものは main へ入った後の CI（make check・make e2e）で拾う。リポジトリには置かない。
+#
+# 回し直し（make gate-pr-rerun。環境変数 GATE_PR_RERUN=1。flywheel#1901）: 軽い検査で、同じ中身（HEAD・未コミットの変更・追跡外の
+# ファイルが前と同じ）に対して前に通った分（ステップと、go test が ok を出したパッケージ）を飛ばし、落ちた分・済んでいない分だけを回す。
+# 前に通った分は、git の置き場（git rev-parse --absolute-git-dir の下の gate-pr-state）に、中身のハッシュと一緒に、通るたびに控える
+# （途中で止められても、そこまでに通った分は残る）。中身が前と違う・控えが無いなら、全部を回す。回し直しでない実行は、控えを
+# 作り直してから回す。フルの make gate になる宛先では、回し直しでも全部を回す。
 set -eu
 
 MAKE=${MAKE:-make}
+rerun=false
+if [ "${GATE_PR_RERUN:-}" = 1 ]; then rerun=true; fi
 
 full() {
 	echo "==> gate-pr: full gate (make gate): $1"
@@ -91,9 +99,41 @@ fi
 
 echo "==> gate-pr: light gate (destination: $(echo $bases), merge base: $mb, web: $web, go test: $scope)"
 
+# 通った分の控え。中身のハッシュ（HEAD・未コミットの変更・追跡外のファイル）が前と同じで、回し直しのときだけ使う。
+state=$(git rev-parse --absolute-git-dir)/gate-pr-state
+key=$({
+	git rev-parse HEAD
+	git diff HEAD
+	git ls-files --others --exclude-standard | while IFS= read -r f; do
+		printf '%s ' "$f"
+		git hash-object -- "$f" 2>/dev/null || echo unreadable
+	done
+} | git hash-object --stdin)
+if [ "$rerun" = true ] && [ -f "$state/key" ] && [ "$(cat "$state/key")" = "$key" ]; then
+	echo "==> gate-pr: rerun: skipping what already passed on this tree"
+else
+	if [ "$rerun" = true ]; then echo "==> gate-pr: rerun: nothing recorded for this tree; running everything"; fi
+	rm -rf "$state"
+	mkdir -p "$state"
+	printf '%s\n' "$key" >"$state/key"
+fi
+: >>"$state/passed"
+passed() { grep -q -x -F -- "$1" "$state/passed"; }
+# stage <名前> <make のターゲット…>: 前に通っていれば飛ばす。通ったら控える。
+stage() {
+	name=$1
+	shift
+	if passed "stage:$name"; then
+		echo "==> gate-pr: rerun: skip $name (passed before)"
+		return 0
+	fi
+	$MAKE "$@"
+	echo "stage:$name" >>"$state/passed"
+}
+
 # UI の成果物は go:embed でバイナリへ入るので、make check と同じく Go の検査より先に作る。
-if [ "$web" = true ]; then $MAKE ui-check; fi
-$MAKE fmt-check vet lint
+if [ "$web" = true ]; then stage ui-check ui-check; fi
+stage static fmt-check vet lint
 
 pkgs=""
 case "$scope" in
@@ -136,13 +176,32 @@ changed)
 	;;
 esac
 
+if [ -n "$pkgs" ] && grep -q '^pkg:' "$state/passed"; then
+	# 回し直し: 前に ok を出したパッケージを外す（./... はパッケージの名前へ開いてから外す）。
+	if [ "$pkgs" = "./..." ]; then pkgs=$(go list ./...); fi
+	rest=""
+	for p in $pkgs; do
+		if passed "pkg:$p"; then continue; fi
+		rest="$rest $p"
+	done
+	pkgs=${rest# }
+	if [ -z "$pkgs" ]; then echo "==> gate-pr: rerun: every Go package passed before"; fi
+fi
 if [ -n "$pkgs" ]; then
 	echo "==> go test -race -count=1" $pkgs
-	go test -race -count=1 -timeout 40m $pkgs
+	# ok を出したパッケージを、出たそばから控える（途中で止められても残る）。終了コードは go test のものを返す。
+	set +e
+	{
+		go test -race -count=1 -timeout 40m $pkgs 2>&1
+		echo "$?" >"$tmp/gotest.rc"
+	} | awk -v f="$state/passed" '{ print } $1 == "ok" && $2 != "" { print "pkg:" $2 >>f; close(f) }'
+	set -e
+	rc=$(cat "$tmp/gotest.rc" 2>/dev/null || echo 1)
+	if [ "$rc" != 0 ]; then exit "$rc"; fi
 else
 	echo "==> gate-pr: no Go package to test"
 fi
 
-$MAKE build
-if [ "$web" = true ]; then $MAKE e2e; fi
+stage build build
+if [ "$web" = true ]; then stage e2e e2e; fi
 echo "==> gate-pr: light gate passed"
