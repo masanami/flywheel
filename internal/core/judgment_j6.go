@@ -929,6 +929,7 @@ type J6AutoInput struct {
 //
 // J6 の結果の失敗が同じ課題で failure_limit 回続いたら、ID を省略した選択ではその課題を対象から外して
 // 理由 failure_limit の NotStarted に入れる（ID を指定した個別の操作には当てない）。課題の状態は変えず、保留を作らない。
+// 同じ入力・同じ上限額のまま budget_exhausted が judgmentBudgetRepeatLimit 回続いた課題も、同じ形で対象から外す（flywheel#1925）。
 func (s *Store) LearnJ6(ctx context.Context, in J6AutoInput) (*JudgmentAutoResult, error) {
 	if in.AgentDecl == nil || in.Invoker == nil || in.CycleID == "" {
 		return nil, ErrValidation
@@ -995,26 +996,25 @@ func (s *Store) LearnJ6(ctx context.Context, in J6AutoInput) (*JudgmentAutoResul
 	return result, nil
 }
 
-// j6FailureLimitHit は課題の J6 の連続失敗が上限に達していれば NotStarted（failure_limit）を返す。
-// 数え方は loadJudgmentLimitHit（課題の現在の版と、最後の回答済みの保留で区切る）を使う。J6 は
+// j6FailureLimitHit は、自動の選択が課題の J6 を見送るなら NotStarted（failure_limit）を返す。見送るのは、
+// 連続失敗が上限に達したときと、同じ入力のまま上限額に当たり続けているとき（loadJ6AutoExclusion。flywheel#1925）。
+// 連続失敗の数え方は loadJudgmentLimitHit（課題の現在の版と、最後の回答済みの保留で区切る）を使う。J6 は
 // 課題の状態と版を変えないので、完了の課題では失敗が溜まれば外れたままになり、対応待ちの課題では
 // 保留への回答（版が変わる）で数え直しになる。
 func (s *Store) j6FailureLimitHit(ctx context.Context, ch Challenge, cid int64, decl *AgentDeclaration) (*NotStarted, error) {
-	limit := judgmentFailureLimit(decl)
-	var hit *judgmentLimitHit
+	var detail string
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
-		h, err := loadJudgmentLimitHit(ctx, tx, cid, ch.Version, JudgmentJ6, limit)
-		hit = h
+		d, err := loadJ6AutoExclusion(ctx, tx, cid, ch.Version, decl)
+		detail = d
 		return err
 	})
 	if err = classifyReadWriteErr(err); err != nil {
 		return nil, err
 	}
-	if hit == nil {
+	if detail == "" {
 		return nil, nil
 	}
-	return &NotStarted{ChallengeID: ch.ID, Reason: NotStartedFailureLimit,
-		Detail: fmt.Sprintf("%s: %d consecutive failures (limit %d)", hit.Judgment, hit.Count, hit.Limit)}, nil
+	return &NotStarted{ChallengeID: ch.ID, Reason: NotStartedFailureLimit, Detail: detail}, nil
 }
 
 // learnOne は課題 1 件の J6 を実行する。individual（ID を指定した個別の操作）では、枠超過・周の上限を

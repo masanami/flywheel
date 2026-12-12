@@ -172,7 +172,7 @@ func (s *Store) readRetroDue(ctx context.Context, agent *AgentDeclaration, fresh
 	return due, classifyReadWriteErr(err)
 }
 
-// retroDueTx は自動の数え。見送る課題（読めない入力・連続の失敗の上限）は数えない（同じ課題で始め直しを繰り返さない）。
+// retroDueTx は自動の数え。見送る課題（読めない入力・連続の失敗の上限・同じ入力のまま上限額に当たり続けている）は数えない（同じ課題で始め直しを繰り返さない）。
 // 改修の提案は、最後に成功した呼び出しより後に対象の出来事が増えていなければ数えない（提案 0 件の出来事が残るだけで呼び続けない）。
 //
 // freshOnly は、周の中の次のラウンド・振り返りの側の始め直し・ほかの側のラウンドの終わりの数え方で、呼んだ後に出来事が
@@ -198,11 +198,11 @@ func (s *Store) retroDueTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclarat
 		if err != nil {
 			return due, err
 		}
-		hit, err := loadJudgmentLimitHit(ctx, tx, cid, ch.Version, JudgmentJ6, judgmentFailureLimit(agent))
+		excluded, err := loadJ6AutoExclusion(ctx, tx, cid, ch.Version, agent)
 		if err != nil {
 			return due, err
 		}
-		if hit != nil {
+		if excluded != "" {
 			continue
 		}
 		if err := loadJ6ContextTx(ctx, tx, cid, &j6Context{}); errors.Is(err, errJ6InputUnreadable) {

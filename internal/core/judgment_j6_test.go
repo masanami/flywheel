@@ -1103,6 +1103,110 @@ func TestLearnJ6_SuccessResetsTheConsecutiveFailureCount(t *testing.T) {
 	}
 }
 
+// flywheel#1925: 同じ入力・同じ上限額のまま budget_exhausted が続いた課題は、自動の選択から外す（保留は作らない）。
+// 上限額を上げる・未分類の発生が増える・課題の版が変わると、また呼ぶ。ID を指定した操作には当てない。
+func TestLearnJ6_RepeatedBudgetExhaustionExcludesTheChallengeUntilInputOrBudgetChanges(t *testing.T) {
+	t.Parallel()
+	exhausted := JudgmentLaunchOutput{Result: RunResultBudgetExhausted, ReportedTotalCostUSD: float64Ptr(2.5)}
+	// setup は、予算切れが上限回数続いて自動の選択から外れた課題を作る。
+	setup := func(t *testing.T) (*j6Fixture, string, *int) {
+		f := newJ6Fixture(t)
+		c := f.challenge(t, StatusDone)
+		f.occ(t, c, "plan_rejected", "bad", nil)
+		calls := new(int)
+		f.inv.onInvoke = func(JudgmentLaunchInput) { *calls++ }
+		f.inv.result = exhausted
+		for i := 1; i <= judgmentBudgetRepeatLimit; i++ {
+			if res := f.mustLearn(t, nil); len(res.Items) != 1 || res.Items[0].Result != RunResultBudgetExhausted {
+				t.Fatalf("call %d: %+v", i, res)
+			}
+		}
+		for range 3 { // 何度始めても、もう呼ばない
+			res := f.mustLearn(t, nil)
+			if *calls != judgmentBudgetRepeatLimit || len(res.Items) != 0 || len(res.NotStarted) != 1 ||
+				res.NotStarted[0].Reason != NotStartedFailureLimit || res.NotStarted[0].ChallengeID != c ||
+				!strings.Contains(res.NotStarted[0].Detail, "budget_exhausted") {
+				t.Fatalf("after the limit: calls=%d result=%+v", *calls, res)
+			}
+		}
+		if f.count(t, `SELECT COUNT(*) FROM hold`) != 0 || f.get(t, c).Status != StatusDone {
+			t.Fatal("the challenge changed or a hold was created")
+		}
+		return f, c, calls
+	}
+	learned := func(f *j6Fixture) JudgmentLaunchOutput {
+		return j6Out([]any{j6Cls(f.firstUnclassified(t), "context", "prompt")}, nil, nil, nil)
+	}
+
+	t.Run("raising the judgment budget allows another call", func(t *testing.T) {
+		f, _, calls := setup(t)
+		f.agent.JudgmentBudgetUSD.J6++
+		f.inv.result = learned(f)
+		res := f.mustLearn(t, nil)
+		if *calls != judgmentBudgetRepeatLimit+1 || len(res.Items) != 1 || res.Items[0].Outcome != "learned" || f.unclassified(t) != 0 {
+			t.Fatalf("calls=%d result=%+v", *calls, res)
+		}
+	})
+	t.Run("the raised budget is also limited", func(t *testing.T) {
+		f, _, calls := setup(t)
+		f.agent.JudgmentBudgetUSD.J6++
+		for range judgmentBudgetRepeatLimit + 2 {
+			f.mustLearn(t, nil)
+		}
+		if *calls != 2*judgmentBudgetRepeatLimit {
+			t.Fatalf("calls = %d, want %d", *calls, 2*judgmentBudgetRepeatLimit)
+		}
+	})
+	t.Run("a new unclassified occurrence allows another call", func(t *testing.T) {
+		f, c, calls := setup(t)
+		cid := mustCID(t, c)
+		aid := f.exec(t, `INSERT INTO activity (at, actor, channel, verification, entity, entity_id, action) VALUES (?, 'a', 'cli', 'none', 'challenge', ?, 'x')`,
+			formatTimestamp(time.Now()), cid)
+		// 最後の run の開始より後の時刻を、眠らずに書く。
+		f.exec(t, `INSERT INTO occurrence (challenge_id, kind, activity_id, outcome, source, created_at) VALUES (?, 'completion_rejected', ?, 'bad', 'core', ?)`,
+			cid, aid, formatTimestamp(time.Now().Add(time.Hour)))
+		f.mustLearn(t, nil)
+		if *calls != judgmentBudgetRepeatLimit+1 {
+			t.Fatalf("calls = %d", *calls)
+		}
+	})
+	t.Run("a new challenge version allows another call", func(t *testing.T) {
+		f, c, calls := setup(t)
+		f.setStatus(t, c, StatusWithdrawn)
+		f.mustLearn(t, nil)
+		if *calls != judgmentBudgetRepeatLimit+1 {
+			t.Fatalf("calls = %d", *calls)
+		}
+	})
+	t.Run("an operation with the ID is not limited", func(t *testing.T) {
+		f, c, calls := setup(t)
+		f.inv.result = learned(f)
+		res := f.mustLearn(t, idp(c))
+		if *calls != judgmentBudgetRepeatLimit+1 || len(res.Items) != 1 || res.Items[0].Outcome != "learned" {
+			t.Fatalf("calls=%d result=%+v", *calls, res)
+		}
+	})
+}
+
+// 予算切れが 1 回だけなら次も呼び、成功すれば従来どおり学ぶ。ほかの結果をはさむと、予算切れの連続は切れる。
+func TestLearnJ6_BudgetExhaustionBelowTheLimitIsRetried(t *testing.T) {
+	t.Parallel()
+	f := newJ6Fixture(t)
+	c := f.challenge(t, StatusDone)
+	o := f.occ(t, c, "plan_rejected", "bad", nil)
+	exhausted := JudgmentLaunchOutput{Result: RunResultBudgetExhausted}
+	for _, out := range []JudgmentLaunchOutput{exhausted, {Result: RunResultErrored}, exhausted} {
+		f.inv.result = out
+		if res := f.mustLearn(t, nil); len(res.Items) != 1 || res.Items[0].Result != out.Result {
+			t.Fatalf("%s: %+v", out.Result, res)
+		}
+	}
+	f.inv.result = j6Out([]any{j6Cls(o, "context", "prompt")}, nil, nil, nil)
+	if res := f.mustLearn(t, nil); len(res.Items) != 1 || res.Items[0].Outcome != "learned" || f.unclassified(t) != 0 {
+		t.Fatalf("success: %+v", res)
+	}
+}
+
 func TestJ6Failure_IsNotAJudgmentFailedOccurrence(t *testing.T) {
 	t.Parallel()
 	// J1〜J5 の判断点の失敗は発生を作るが、J6 は作らない（許可リスト）。
