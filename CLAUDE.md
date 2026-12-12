@@ -95,6 +95,7 @@ make check                          # 下の 5 つのゲート（ブラウザの
 make schema-real                    # 出力の型を本物の claude・Codex の API に通す（認証と費用が要る。回す条件は品質方針）
 make e2e                            # ブラウザの試験（Playwright）。初回は cd web && npx playwright install chromium（落とせなければ PLAYWRIGHT_CHANNEL=chrome）。無いと手順を示して失敗する
 make gate-pr                        # タスクの PR の前に必ず通す（宛先が統合ブランチなら軽い検査、ほかは make gate）
+make gate-pr-rerun                  # gate-pr の回し直し。同じ中身に対して前に通った分を飛ばす（軽い検査だけ。無ければ全部）
 make gate                           # フルのゲート（make check の後に make e2e。main へ上げる前に組み込み reflect が回す）
 make test                           # ゲートを個別に実行（fmt-check / vet / lint / test / build）
 make print-golangci-lint-version    # 固定している golangci-lint の版を表示

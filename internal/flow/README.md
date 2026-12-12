@@ -188,6 +188,40 @@ Linux だけで壊れうる変更（画面の見た目・疑似端末・子の�
 
 契約の出力の任意の欄 `promotion_gate`（`result`・`commit_sha`〔検査のステップの `verified_ref`〕・`detail`・`attempt`）に、`promotion-gate` が最後に出力を返した実行の記録を写す（`contract.go`・`contract_promotion_gate.go`。フローの定義は変えていない）。core は `contract_run.promotion_gate`（ストアの版 65）へ残し、完了の検証（J5）の課題の単位の確かめで、PR の head と照らして区画「昇格前の検査の記録」に載せる。head で通った記録が無い間は、J5 を起動せず保留も立てない。その間だけ、検証中の課題のレビュー待ちの上げる依頼を読み直す（新しい記録と、依頼の終わりを受け取るため）。`reflect` はレビュー待ちの間に外から動いた head を検査し直さないので、その場合は上げる依頼の実行を取り消すと、これまでどおりの終わりの扱い（保留 → 回答 → 始め直し）になる。
 
+### 品質ゲートが落ちた・時間切れになったとき、実行を失敗で終わらせず、待ちで止める（flywheel#1901）
+
+対象は、標準のフロー 6 本（`ticket`・`ticket-codex`・`ticket-codex-claude-review`・`ticket-light`・`ticket-light-codex`・`ticket-light-codex-claude-review`）の品質ゲートのステップ（`quality`）。
+
+- **落ちた（`fail`）**: 直すステップ（`fix`）へすぐには送らず、待ち `quality-failed`（答える者は問わない）で止まる。落ちた出力の末尾は、待ちの詳細に載る。答えは 3 つ。
+  - `fix`: 落ちた出力を付けて、直すステップへ回す（いままでの動き。差し戻しの上限 `rework` で数える）。
+  - `rerun`: 品質ゲートだけを回し直す（前のステップは通り直さない）。
+  - `abort`: 実行を失敗（`quality_gate_red`）で終える。
+- **時間切れ（`step_timeout`）・結果を返さずに止まった（`step_error`）**: 実行を失敗で終わらせず、待ち `quality-stalled`（答える者は問わない）で止まる。答えは `rerun` と `abort`（失敗の理由は `quality_gate_stalled`）。
+- **回し直しの上限**: `rerun` は、上限 `quality_rerun`（2。この unit の累計）で数える。尽きたら、実行を失敗（`quality_gate_rerun_exhausted`）で終える。人あての待ちにはしていない（品質ゲートを省く上書きで人あての待ちに届かなくなる定義は、定義の検査が通さないため）。
+- **答える者**: 待ちは、ほかの「答える者は問わない」待ちと同じ道を通る。flywheel の課題から始めた実行では、スーパーバイザーが先に受けて、答えるか、オーナーへ上げる。
+- **品質ゲートを省く上書き**: `quality` を省くと、2 つの待ちにも届かなくなる（`skipped_steps` に 3 つ出る）。
+
+**回し直しで何を回すか**は、機械が決まりで決める（答える者は指定できない）。`scripts/quality-gate.sh` が次のように決める。
+
+- 宣言に `rerun`（`test` と同じ形。落ちた分・済んでいない分だけを回すコマンド）があり、この作業ツリーで前に回した品質ゲートが通らずに終わっていて（落ちた・時間切れ・途中で止まった）、そのときと `HEAD` が同じなら、`test` の代わりに `rerun` を回す。`lint`・`typecheck` は宣言のまま回す。
+- `HEAD` が違う（直しが入った）・前の実行が通っていた・宣言に `rerun` が無いなら、`test` を回す。
+- 前に回した `HEAD` は、git の置き場（`git rev-parse --absolute-git-dir` の下の `flywheel-quality-gate-last`）に控え、通ったら消す。作業ツリーの中には何も書かない。
+- 前の結果が古くないこと・前の結果が足りないときに全部を回すことは、`rerun` のコマンドの責任。
+- 記録の `mode` は、`test` を回したら `full`、`rerun` を回したら `rerun`。
+- ワークスペースの品質検査（`.flywheel/quality-gates.yaml`）で回す実行には、この決まりはまだ無い（いつも全部を回す）。
+
+厳密な 1 回は、既定ブランチへ上げる前の検査（`promotion-gate`）が担う。そこには `rerun` は効かない。
+
+### AI のステップが時間切れになったとき、実行を失敗で終わらせず、待ちで止めて同じ会話の続きから進める（flywheel#1901）
+
+対象は、標準のフロー 6 本の、実装（`implement`）・セルフレビューの指摘を直す（`self-review-fix`）・レビュー対応（`respond`）。
+
+- 時間切れ（`step_timeout`）は、待ち `implement-stalled`・`self-review-fix-stalled`・`respond-stalled`（答える者は問わない）で止まる。答えは `continue` と `abort`（失敗の理由は `implement_timeout`・`self_review_fix_timeout`・`respond_timeout`）。
+- `continue` は、同じステップへ戻る。回数は上限 `step_continue`（2。この unit の累計）で数え、尽きたら実行を失敗で終える。
+- **会話の引き継ぎ（エンジン）**: 待ちの解決で始まったラウンドの最初の実行が、前のラウンドの最後の実行と同じステップで、その実行が時間切れ（`step_timeout`）で終わっていたら、`session` の指定に依らず、その実行の会話を `--resume` で引き継ぐ。指示文の先頭に、続きの実行であること（済んだ作業をやり直さない）を 1 段落足す。起動していない実行（会話が無い）と、時間切れ以外の戻りには効かない。定義に依らない規則なので、ワークスペースの定義で `step_timeout` を待ちへ送って同じステップへ戻しても同じに動く。Codex のステップ（`kind: codex`）にはまだ無い。
+- レビュー対応の `continue` は、添え書き（`note`）を空で渡す（待ちからの遷移では、もとの添え書きを参照できないため）。もとの添え書きは、引き継いだ会話の中に残っている。
+- 直すステップ（`fix`）の時間切れは、対象にしていない（落ちた出力を、待ちからの遷移で渡し直せないため）。
+
 ### 予算の上限の関門（flywheel#1429）
 
 llm のステップがステップの上限（claude の結果の subtype `error_max_budget_usd`）か実行全体の上限（残りが起動の最小額に満たない）に当たったら、実行を失敗にせず、組み込みのゲート `budget` で待たせる（`engine/budget.go`）。定義が `on.budget_exhausted` を書いているステップは、関門で待たせない（起動しなかったときはその遷移に従い、claude が上限に当たったときは足す前と同じ `step_error`）。`spec-draft` と `reflect` は、呼び出し元が失敗の結果を受けて扱うので、足す前のまま失敗で終える（直下の `flow` が `Engine.FailOnBudget` を立てる）。ステップの id と組み込みのゲートの名前が重ならないよう、`budget` はステップの id に使えない。

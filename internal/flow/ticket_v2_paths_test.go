@@ -383,7 +383,7 @@ func stepArgv(t *testing.T, v2 bool) map[string][]string {
 	if v2 {
 		f.reviewWait(f.startV2())
 	} else {
-		f.runToReview()
+		f.runToReviewFixingQuality() // #1901: ticket は、品質ゲートが落ちたら待ちで止まる。fix で直すステップへ回す
 	}
 	return map[string][]string{"implement": f.claudeArgv(2), "self-review-fix": f.claudeArgv(4), "fix": f.claudeArgv(7)}
 }

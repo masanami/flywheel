@@ -38,8 +38,8 @@ func TestOverrideRouteSkipsQuality(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(wf.SkippedSteps, ",") != "quality" {
-		t.Fatalf("skipped_steps = %v, want [quality]", wf.SkippedSteps)
+	if strings.Join(wf.SkippedSteps, ",") != "quality,quality-failed,quality-stalled" { // quality を省くと、その先の待ち（#1901）にも届かなくなる
+		t.Fatalf("skipped_steps = %v, want [quality quality-failed quality-stalled]", wf.SkippedSteps)
 	}
 	if got, want := changesJSON(t, wf.Changes), `[{"key":"steps.e2e-route.on.no","from":"quality","to":"publish","layer":"repo"},{"key":"steps.e2e.on.pass","from":"quality","to":"publish","layer":"repo"},{"key":"steps.respond.on.pushed","from":"quality","to":"ci","layer":"repo"},{"key":"steps.head-check.on.moved","from":"quality","to":"publish","layer":"repo"}]`; got != want {
 		t.Fatalf("changes = %s, want %s", got, want)

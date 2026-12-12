@@ -156,11 +156,17 @@ func (e *Engine) launchLLM(ctx context.Context, st *runstate.State, u *runstate.
 		return r
 	}
 
+	afterTimeout := false
 	args := []string{"-p", "--output-format", "json"}
 	if stopped := stoppedSession(u, step.ID); stopped != "" {
 		// 上限を上げて続ける実行は、止まった実行の会話を引き継ぐ。
 		started.SessionID, started.Resume = stopped, true
 		args = append(args, "--resume", stopped)
+	} else if timedOut := timedOutSession(u, step.ID); timedOut != "" {
+		// 時間切れの後の待ちから同じステップへ戻った実行は、時間切れになった実行の会話を引き継ぐ（済んだ作業をやり直さない。#1901）。
+		started.SessionID, started.Resume = timedOut, true
+		args = append(args, "--resume", timedOut)
+		afterTimeout = true
 	} else if step.Session == "continue" {
 		sid := u.LastSession(step.SessionFrom)
 		if sid == "" {
@@ -207,6 +213,9 @@ func (e *Engine) launchLLM(ctx context.Context, st *runstate.State, u *runstate.
 	prompt, err := e.prompt(st, u, step, attempt, granted)
 	if err != nil {
 		return notLaunched("step_error", "cannot build the prompt: "+err.Error())
+	}
+	if afterTimeout {
+		prompt = append([]byte(afterTimeoutNote), prompt...)
 	}
 	base := fmt.Sprintf("%s.%d", step.ID, attempt)
 	started.PromptLog = filepath.Join(runstate.LogsDir, base+".prompt.md")
@@ -597,4 +606,30 @@ func (e *Engine) prompt(st *runstate.State, u *runstate.Unit, step *workflow.Ste
 	buf.Write(block)
 	buf.WriteString("\n```\n")
 	return buf.Bytes(), nil
+}
+
+// afterTimeoutNote は、時間切れになった実行の会話を引き継ぐ実行の指示文の先頭に足す文（#1901）。
+const afterTimeoutNote = "【続きの実行】この会話の前の実行は、時間の上限で途中で止められた。下の依頼は前と同じもの。済んだ作業はやり直さず、" +
+	"作業ツリーのいまの状態を確かめてから残りを進め、最後に求められた形で結果を返す。前の依頼に添え書きがあったなら、それも引き続き有効。\n\n"
+
+// timedOutSession は、このラウンドが待ちの解決で始まり、step がその最初の実行で、前のラウンドの最後の実行が同じ step の
+// 時間切れ（step_timeout）だったとき、その実行の会話を返す（無ければ空）。時間切れの後の待ちから同じステップへ戻る遷移で、
+// 会話を引き継ぐために使う。起動していない実行（会話が無い）は引き継がない。
+func timedOutSession(u *runstate.Unit, step string) string {
+	r := u.CurrentRound()
+	if r == nil || len(r.Steps) != 0 || r.Trigger.Kind != "gate" || len(u.Rounds) < 2 {
+		return ""
+	}
+	prev := u.Rounds[len(u.Rounds)-2]
+	if len(prev.Steps) == 0 {
+		return ""
+	}
+	x := prev.Steps[len(prev.Steps)-1]
+	if x.Step != step || !x.Reserved || x.Outcome != "step_timeout" || x.PID == 0 {
+		return ""
+	}
+	if x.ReportedSessionID != "" {
+		return x.ReportedSessionID
+	}
+	return x.SessionID
 }

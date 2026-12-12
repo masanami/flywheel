@@ -36,6 +36,8 @@ export const STEP_STAGES: Record<string, FlowStage> = {
   fix: "implement",
   commit: "implement",
   "design-deviation": "implement",
+  "implement-stalled": "implement",
+  "self-review-fix-stalled": "implement",
   // 検査: 取り込み・E2E・品質検査
   sync: "check",
   "sync-resolve": "check",
@@ -43,6 +45,8 @@ export const STEP_STAGES: Record<string, FlowStage> = {
   e2e: "check",
   "quality-route": "check",
   quality: "check",
+  "quality-failed": "check",
+  "quality-stalled": "check",
   push: "check",
   // PR: PR を出して CI を待つ
   open: "pr",
@@ -55,6 +59,7 @@ export const STEP_STAGES: Record<string, FlowStage> = {
   respond: "review",
   "head-check": "review",
   "review-human": "review",
+  "respond-stalled": "review",
   "promotion-gate": "review",
   // マージ: 入れる・片付け
   land: "merge",
