@@ -271,6 +271,9 @@ type requestedAction struct {
 	Text         string   `json:"text"`
 	ResolvableBy string   `json:"resolvable_by,omitempty"`
 	Options      []string `json:"options,omitempty"`
+	// RunRecordBasis は、定義が run_record_basis: true と書いたゲートの待ちにだけ出す（真のときだけ true。偽・ゲートでない待ちでは欄ごと出さない）。
+	// 答える者（スーパーバイザー）が、この待ちを出した実行の記録を根拠に示してよい印。
+	RunRecordBasis bool `json:"run_record_basis,omitempty"`
 	// Budget は予算の上限の関門の止まった理由（ほかの待ちでは出さない）。
 	Budget *contractBudget `json:"budget,omitempty"`
 }
@@ -311,6 +314,7 @@ type waitingView struct {
 	Inputs          []string
 	RequiresTTY     bool
 	ContractKind    string
+	RunRecordBasis  bool
 	Detail          string
 	Budget          *runstate.BudgetStop
 }
@@ -339,7 +343,7 @@ func newView(st *runstate.State) *runView {
 			if u.Gate != nil {
 				g := u.Gate
 				v.Waiting = append(v.Waiting, waitingView{Unit: u.Key, Gate: g.Gate, Type: g.Type, Decider: g.Decider,
-					RequestedAction: g.RequestedAction, Inputs: g.Inputs, RequiresTTY: g.RequiresTTY, ContractKind: g.ContractKind, Detail: g.Detail, Budget: g.Budget})
+					RequestedAction: g.RequestedAction, Inputs: g.Inputs, RequiresTTY: g.RequiresTTY, ContractKind: g.ContractKind, RunRecordBasis: g.RunRecordBasis, Detail: g.Detail, Budget: g.Budget})
 			}
 		}
 	}
@@ -599,6 +603,8 @@ func lastHead(heads map[string]string) string {
 //
 // answer になるゲートのうち、定義に contract_kind: review と書かれたもの（ゲート名では決めない）は kind を review にする。
 // decider・text・解決の仕方は answer と同じ。options は input 型のゲートにだけ、ゲートの inputs を入れる。
+// 定義が run_record_basis: true と書いたゲート（answer・review になるものだけ。人あて・observe には書けない）は、requested_action に
+// run_record_basis: true を出す。偽のゲートでは欄を出さない。
 func gateAction(runID string, w waitingView) *requestedAction {
 	decider := contractParent
 	if w.Decider == workflow.DeciderHuman {
@@ -630,12 +636,14 @@ func gateAction(runID string, w waitingView) *requestedAction {
 		kind = actionReview
 	}
 	var budget *contractBudget
+	runRecordBasis := w.RunRecordBasis
 	if b := w.Budget; b != nil {
 		budget = &contractBudget{Step: b.Step, SpentUSD: b.SpentUSD, LimitUSD: b.LimitUSD, SuggestedUSD: b.SuggestedUSD,
 			RunSpentUSD: b.RunSpentUSD, RunLimitUSD: b.RunLimitUSD, StepCapped: b.StepCapped}
 		decider = contractParent
+		runRecordBasis = false // 予算の関門は定義のゲートではない（印を持たない）
 	}
-	return &requestedAction{Kind: kind, Decider: decider, Options: options(w.Inputs), Budget: budget, Text: fmt.Sprintf(
+	return &requestedAction{Kind: kind, Decider: decider, Options: options(w.Inputs), RunRecordBasis: runRecordBasis, Budget: budget, Text: fmt.Sprintf(
 		"%s [%s; choices: %s]", lead, where, strings.Join(w.Inputs, "|"))}
 }
 

@@ -64,6 +64,9 @@ test("組み込みの ticket・ticket-light のステップは、どれも対応
   expect(s?.get("ci")).toBe("pr");
   expect(s?.get("respond")).toBe("review");
   expect(s?.get("land")).toBe("merge");
+  // 続ける待ち（review-continue）は、レビューの段（人の判断待ち review-human と同じ）に入る。
+  expect(s?.get("review-continue")).toBe("review");
+  expect(s?.get("review-human")).toBe("review");
 });
 
 test("対応表に無いステップは、定義の並びで直前のステップの段に入る（先頭なら直後のステップの段）", () => {

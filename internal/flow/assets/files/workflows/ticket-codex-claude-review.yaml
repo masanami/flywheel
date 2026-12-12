@@ -27,6 +27,7 @@ limits:
   rework: 3                         # Phase 4→8 の差し戻し上限（W2・Q8）
   quality_rerun: 2                  # 品質ゲートの待ち（quality-failed・quality-stalled）から、品質ゲートだけを回し直す回数の上限（この unit の累計。#1901）
   step_continue: 2                  # 時間切れの待ち（implement-stalled・self-review-fix-stalled・respond-stalled）から、同じステップを続ける回数の上限（この unit の累計。尽きたら実行を失敗で終える。#1901）
+  continue: 2                       # 続ける待ち（review-continue）から、レビュー対応（respond）へ戻る回数の上限（この unit の累計。step_continue とは別。尽きたら review-human で止まる）
   self_review: 1                    # レビュー（self-review）から直すステップ（self-review-fix）へ戻る回数の上限（この unit の累計）
   sync_resolve: 3                   # 取り込みの衝突を LLM に直させる回数（この unit の累計。sync・land-sync・merge-sync を合わせて数える）
 facts:                              # 接続契約の facts に出す値（名前 → $steps.<段>.<欄>）。最後に成功して終わり、その欄を返した段の値になる（#388 の S3-4）
@@ -452,13 +453,14 @@ steps:
     effort: $efforts.main
     session: new
     with: { pr: $steps.publish.pr_number, note: $edge.note, note_source: $edge.note_source }   # note は review・review-human の resume の添え書き（#377。無ければ空文字）。note_source は出どころ（review / human）
-    output: schemas/respond-result.json
+    output: schemas/respond-result-continue.json
     budget_usd: 8
     timeout: 60m
     on:
       pushed:      quality                          # R4: respond が自分で push した後（強制しない）。quality → publish（既存の PR なので updated）→ ci（#339）。quality を省く上書き（pushed: ci）でも、コミットは返す時点で PR のブランチに在る
       no_change:   head-check                       # #1528: 変更なしで返しても、head が品質ゲートを通らずに動いていれば quality を回し直す（head-check）
       needs_human: { gate: review-human, detail: $steps.respond.human_question }           # R2 qcFailed・R3 design_change/critical
+      continue_only: { gate: review-continue, detail: $steps.respond.human_question }   # コミットを足さず、続けるかやり直せば進む見込み（答える者を問わない待ち）
       step_timeout: { gate: respond-stalled }   # #1901
 
   respond-stalled:                                 # #1901: レビュー対応が時間切れになった。実行を失敗で終わらせず、ここで止める
@@ -497,6 +499,21 @@ steps:
     on:
       respond: { goto: respond, with: { note: $gate.note, note_source: human }, note: optional }   # #377: 人の判断・マージできなかった理由の添え書きも respond へ。note_source: human＝人の判断待ちの添え書き（全体が人の指示）
       abort: { fail: aborted_by_human }
+
+  review-continue:                                  # 続ける・やり直すだけで進む待ち。答える者を問わない（decider: any）。人あての review-human とは別のゲート
+    kind: gate
+    type: input
+    decider: any
+    run_record_basis: true                          # 答える者は、この待ちを出した実行の記録を根拠に示してよい
+    requested_action: |-
+      レビュー対応のステップが、コミットを足さずに途中で返しました。コードも計画も範囲も変えずに、検査をやり直すか作業の続きを行えば進む見込みです。
+      - respond: レビュー対応を続けます。前回の報告の残りの作業（検査のやり直し・途中の作業の続き）を行います。
+      - abort: この実行を中止し、失敗で終わります。
+      報告の推奨だけでは判断せず、実行の記録で続けてよいと確かめられるときだけ respond を選んでください。
+    inputs: [respond, abort]
+    on:
+      respond: { goto: respond, with: { note: $steps.respond.human_question, note_source: continue }, limit: continue, exhausted: { gate: review-human, detail: $steps.respond.human_question } }
+      abort: { fail: aborted_by_caller }
 
   merge-route:
     kind: select

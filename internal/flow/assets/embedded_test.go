@@ -391,7 +391,7 @@ func TestSelfReviewPromptInstructsReviewersAndCodex(t *testing.T) {
 // 実装・直し・レビュー対応・直すステップの指示文は、Codex を起動する語を一切持たない（Codex はレビューのステップだけが起動する）。
 // 直すステップの指示文は、渡された指摘だけを直して必須ゲートを通す。
 func TestOtherPromptsDoNotRunCodexReview(t *testing.T) {
-	for _, name := range []string{"ticket-implement.md", "ticket-light-implement.md", "ticket-fix.md", "ticket-light-fix.md", "ticket-respond.md", "ticket-self-review-fix.md", "ticket-light-self-review-fix.md"} {
+	for _, name := range []string{"ticket-implement.md", "ticket-light-implement.md", "ticket-fix.md", "ticket-light-fix.md", "ticket-respond.md", "ticket-respond-continue.md", "ticket-self-review-fix.md", "ticket-light-self-review-fix.md"} {
 		p := readPrompt(t, name)
 		for _, w := range []string{"codex-review-runner", "collect-review-diff"} {
 			if strings.Contains(p, w) {
