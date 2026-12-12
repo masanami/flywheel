@@ -320,7 +320,7 @@ func TestFlowListEntryHasEveryField(t *testing.T) {
 	flows := f.listFlows()
 	for _, fl := range flows {
 		assertKeys(t, fl["name"].(string), fl, "name", "display_name", "source", "kind", "layout", "path", "description",
-			"derived_from", "lineage", "ok", "problems", "content_sha256", "sha256")
+			"derived_from", "lineage", "purpose", "engine", "ok", "problems", "problem_count", "unchecked_reason", "readable", "content_sha256", "sha256", "version")
 	}
 	for name, want := range map[string][4]string{
 		"ticket":       {"builtin", "builtin", "builtin", ""},
@@ -386,7 +386,7 @@ func TestFlowShowReturnsTheStepsInDeclarationOrder(t *testing.T) {
 	path := f.placeFlow("hello", "hello")
 	d := f.showFlow("hello")
 	assertKeys(t, "show", d, "name", "display_name", "source", "kind", "layout", "path", "description", "derived_from", "lineage",
-		"content_sha256", "sha256", "check", "limits", "steps")
+		"purpose", "engine", "content_sha256", "sha256", "check", "limits", "steps", "version")
 	if d["name"] != "hello" || d["path"] != path || d["description"] != "ワークスペースの定義の試験" {
 		t.Errorf("show = %v", d)
 	}
@@ -397,7 +397,8 @@ func TestFlowShowReturnsTheStepsInDeclarationOrder(t *testing.T) {
 	var ids []string
 	for _, s := range objects(t, d["steps"]) {
 		ids = append(ids, s["id"].(string))
-		assertKeys(t, "step", s, "id", "kind", "description", "engine", "prompt", "agent", "select_value", "transitions")
+		assertKeys(t, "step", s, "id", "kind", "description", "engine", "prompt", "agent", "select_value", "transitions",
+			"budget_usd", "timeout", "timeout_seconds", "contract_kind", "observe", "run", "allow_pr_merge", "subagents")
 	}
 	if want := []string{"greet", "wait", "again"}; !slices.Equal(ids, want) {
 		t.Errorf("step ids = %v, want %v", ids, want)
@@ -491,7 +492,7 @@ func TestFlowShowPromptLocationAndOrigin(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s.%s has no prompt", flowName, step)
 		}
-		assertKeys(t, "prompt", p, "path", "file", "origin")
+		assertKeys(t, "prompt", p, "path", "file", "origin", "text")
 		got, _ := p["file"].(string)
 		if p["path"] != path || p["origin"] != origin || !filepath.IsAbs(got) || (file != "" && got != file) {
 			t.Errorf("%s.%s prompt = %v, want %s %s %s", flowName, step, p, path, origin, file)
