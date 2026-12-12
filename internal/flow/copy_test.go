@@ -199,7 +199,7 @@ func TestFlowCopyRewritesOnlyTheTopLevelID(t *testing.T) {
 }
 
 // AC-e7613128・AC-258903b5・AC-10ad953b・AC-69d91fb8: どの組み込みも、指すすべての指示文が同じ相対パス・同じ中身で写り、
-// 複製は flow check を通り、flow show の steps は指示文の絶対パスと出どころを除いて元と同じ。
+// 複製は flow check を通り、flow show の steps は指示文の絶対パス・出どころとサブエージェントの控えの場所を除いて元と同じ。
 func TestFlowCopyOfEveryBuiltinBehavesLikeTheSource(t *testing.T) {
 	f := newFixture(t, "5.4.0")
 	for _, name := range embeddedNames() {
@@ -228,6 +228,10 @@ func assertSameSteps(t *testing.T, source, copied obj) {
 			if p, ok := s["prompt"].(obj); ok {
 				delete(p, "file")
 				delete(p, "origin")
+			}
+			// 複製だけが持つ、サブエージェントの控えの場所。
+			for _, sub := range objects(t, s["subagents"]) {
+				delete(sub, "copy_file")
 			}
 		}
 		return steps

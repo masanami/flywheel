@@ -237,6 +237,7 @@ func runFlowExport(a Args) (any, error) {
 }
 
 // runFlowCopy は複製の口。--name・--display-name は、空の値でも指定されたものとして渡す（省いたときは任せる）。
+// --json なら標準出力を、できたフォルダーのパスの 1 行でなく複製の結果の JSON 1 つにする。
 func runFlowCopy(a Args) (any, error) {
 	env, cerr := flowEnv(a)
 	if cerr != nil {
@@ -247,7 +248,7 @@ func runFlowCopy(a Args) (any, error) {
 		return nil, mapCoreErr(err)
 	}
 	env.PrimaryEngine = decl.Engine()
-	o := flow.CopyOptions{Source: a.Positional[0]}
+	o := flow.CopyOptions{Source: a.Positional[0], JSON: a.Bools["json"]}
 	if v, ok := a.Values["name"]; ok {
 		o.Name = &v
 	}
