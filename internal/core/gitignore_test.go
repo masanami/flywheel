@@ -14,7 +14,7 @@ import (
 	"github.com/masanami/flywheel/internal/core/internal/store"
 )
 
-var allIgnoreLines = []string{"flywheel.db", "flywheel.db-wal", "flywheel.db-shm", "runs/", "worktrees/", "flow/", "specs/", "requirements/", "request-inbox/", "migration-backup/"}
+var allIgnoreLines = []string{"flywheel.db", "flywheel.db-wal", "flywheel.db-shm", "runs/", "worktrees/", "flow/", "specs/", "requirements/", "request-inbox/", "migration-backup/", "benchmark/"}
 
 func gitignorePath(ws string) string { return filepath.Join(ws, flywheelDirName, ".gitignore") }
 
@@ -46,7 +46,7 @@ func TestAddMissingGitignoreLines_AppendsOnlyMissingAndKeepsExistingLines(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"flywheel.db-wal", "flywheel.db-shm", "specs/", "requirements/", "request-inbox/", "migration-backup/"}
+	want := []string{"flywheel.db-wal", "flywheel.db-shm", "specs/", "requirements/", "request-inbox/", "migration-backup/", "benchmark/"}
 	if !slices.Equal(added, want) {
 		t.Fatalf("added = %v, want %v", added, want)
 	}
@@ -240,7 +240,7 @@ func TestAddMissingGitignoreLines_Matching(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"flywheel.db", "flywheel.db-wal", "flywheel.db-shm", "worktrees/", "flow/", "request-inbox/", "migration-backup/"}
+	want := []string{"flywheel.db", "flywheel.db-wal", "flywheel.db-shm", "worktrees/", "flow/", "request-inbox/", "migration-backup/", "benchmark/"}
 	if !slices.Equal(added, want) {
 		t.Fatalf("added = %v, want %v", added, want)
 	}

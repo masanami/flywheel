@@ -1,6 +1,6 @@
 package core
 
-// このファイルは、画面と共有する閉集合のうち、タスクと課題の細かい進み・統合先へ入れる進みの値と、
+// このファイルは、画面と共有する閉集合のうち、タスクと課題の細かい進み・統合先へ入れる進みと手前の待ちの理由の値と、
 // 既存の閉集合の値の一覧の写しを返す口を持つ。値の決め方（どのタスクがどの値になるか）は、ここでは持たない。
 
 // TaskProgress はツリーのタスクの細かい進み（表示の区分 phase が running のタスクだけ。ほかは null）。
@@ -46,6 +46,22 @@ const (
 // TaskLandingValues は TaskLanding の閉集合の写しを返す。
 func TaskLandingValues() []TaskLanding {
 	return []TaskLanding{TaskLandingVerified, TaskLandingSent, TaskLandingLanded}
+}
+
+// LandWaitReason は、検証を通ったタスクが統合先へ入る手前で待っている理由。
+type LandWaitReason string
+
+// LandWaitReason の 4 値。並びは当てはめる順（先に当たったものが理由になる）。
+const (
+	LandWaitChallengeHold LandWaitReason = "challenge_hold"
+	LandWaitTaskHold      LandWaitReason = "task_hold"
+	LandWaitFixCheck      LandWaitReason = "fix_check"
+	LandWaitLandPending   LandWaitReason = "land_pending"
+)
+
+// LandWaitReasonValues は LandWaitReason の閉集合の写しを返す。
+func LandWaitReasonValues() []LandWaitReason {
+	return []LandWaitReason{LandWaitChallengeHold, LandWaitTaskHold, LandWaitFixCheck, LandWaitLandPending}
 }
 
 // VerifyResultValues は VerifyResult（タスクの検証の判定 verdict）の閉集合の写しを返す。

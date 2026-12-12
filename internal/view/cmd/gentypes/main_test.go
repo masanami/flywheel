@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"github.com/masanami/flywheel/internal/view"
 	"os"
@@ -135,5 +136,83 @@ func TestGenerateNullableSliceTag(t *testing.T) {
 	}
 	if strings.Contains(s, "| null | null") {
 		t.Errorf("null が重なっている:\n%s", s)
+	}
+}
+
+func runIn(t *testing.T, args ...string) (code int, stdout, stderr string, dir string) {
+	t.Helper()
+	dir = t.TempDir()
+	t.Chdir(dir)
+	var so, se bytes.Buffer
+	code = run(args, &so, &se)
+	return code, so.String(), se.String(), dir
+}
+
+func countFiles(t *testing.T, dir string) int {
+	t.Helper()
+	n := 0
+	err := filepath.WalkDir(dir, func(_ string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() {
+			n++
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestRunHelpPrintsUsageToStdoutWithoutFiles(t *testing.T) {
+	for _, flagArg := range []string{"-h", "--help"} {
+		code, so, se, dir := runIn(t, flagArg)
+		if code != 0 || !strings.Contains(so, "使い方") || se != "" || countFiles(t, dir) != 0 {
+			t.Errorf("%s: code=%d stdout=%q stderr=%q files=%d", flagArg, code, so, se, countFiles(t, dir))
+		}
+	}
+	code, so, _, dir := runIn(t, "a.ts", "--help")
+	if code != 0 || !strings.Contains(so, "使い方") || countFiles(t, dir) != 0 {
+		t.Errorf("a.ts --help: code=%d stdout=%q", code, so)
+	}
+}
+
+func TestRunRejectsUnknownFlagsAndExtraArgsWithoutFiles(t *testing.T) {
+	for _, args := range [][]string{{"-x"}, {"-"}, {"a.ts", "b.ts"}, {"a.ts", "-x"}} {
+		code, so, se, dir := runIn(t, args...)
+		if code == 0 || so != "" || !strings.Contains(se, "使い方") || countFiles(t, dir) != 0 {
+			t.Errorf("%v: code=%d stdout=%q stderr=%q files=%d", args, code, so, se, countFiles(t, dir))
+		}
+	}
+}
+
+func TestRunWritesGeneratedOutputToGivenPathAndDefault(t *testing.T) {
+	want, err := generateAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, _, dir := runIn(t, "out.ts")
+	if code != 0 {
+		t.Fatalf("code=%d", code)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "out.ts"))
+	if err != nil || !bytes.Equal(got, want) {
+		t.Errorf("out.ts differs (err=%v)", err)
+	}
+
+	dir = t.TempDir()
+	t.Chdir(dir)
+	if err := os.MkdirAll(filepath.Join("web", "src", "api"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var so, se bytes.Buffer
+	if code := run(nil, &so, &se); code != 0 {
+		t.Fatalf("default: code=%d stderr=%q", code, se.String())
+	}
+	got, err = os.ReadFile(filepath.Join(dir, "web", "src", "api", "types.gen.ts"))
+	if err != nil || !bytes.Equal(got, want) {
+		t.Errorf("default output differs (err=%v)", err)
 	}
 }

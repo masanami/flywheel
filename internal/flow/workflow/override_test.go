@@ -69,7 +69,7 @@ func TestOverrideNumbers(t *testing.T) {
 	}
 	want := `[{"key":"limits.budget_usd","from":40,"to":100,"layer":"arg"},{"key":"limits.rework","from":3,"to":1,"layer":"arg"},` +
 		`{"key":"steps.resolve.timeout","from":"2m0s","to":"1m30s","layer":"arg"},` +
-		`{"key":"steps.implement.budget_usd","from":15,"to":60,"layer":"arg"},{"key":"steps.implement.timeout","from":"1h30m0s","to":"3h0m0s","layer":"arg"}]`
+		`{"key":"steps.implement.budget_usd","from":15,"to":60,"layer":"arg"},{"key":"steps.implement.timeout","from":"2h30m0s","to":"3h0m0s","layer":"arg"}]`
 	if got := changesJSON(t, wf.Changes); got != want {
 		t.Fatalf("changes = %s\nwant      %s", got, want)
 	}

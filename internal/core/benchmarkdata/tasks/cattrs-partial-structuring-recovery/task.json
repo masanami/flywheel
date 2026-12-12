@@ -1,0 +1,15 @@
+{
+  "id": "cattrs-partial-structuring-recovery",
+  "language": "python",
+  "repo_url": "https://github.com/python-attrs/cattrs",
+  "base_commit": "6bc4708fb9b2ac52d9a18997e923da6a58916102",
+  "image": "public.ecr.aws/d3j8x8q7/swe-bench-202605:kh7f7cahc5ddm1qzpxz13kpmrh8235pc-v1.1",
+  "image_digest": "sha256:443a3534dab64283e5a9dedf3b7ac8867ed7d5dabcde39bc39c77ab5a909176a",
+  "platform": "linux/amd64",
+  "judge_command": "bash /tests/test.sh",
+  "pass_rule": "deepswe_reward",
+  "timeout_sec": 1800,
+  "network": "none",
+  "cpus": 2,
+  "memory_mb": 8192
+}
