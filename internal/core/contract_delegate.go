@@ -620,6 +620,9 @@ type contractFill struct {
 	// ChallengeIssue は form: flow の start・reflect の `--input challenge_issue=` の値（統合先を使う課題の取り込み元の Issue の番号）。
 	// 空なら引数を足さない。
 	ChallengeIssue string
+	// KeepOpenIssue は form: flow の start・reflect の `--input keep_open_issue=` の値（範囲が一部だけの課題の取り込み元の Issue の番号。
+	// PR の本文が Closes でなく Refs で参照する）。空なら引数を足さない。
+	KeepOpenIssue string
 	// OwnerHold は approve の、オーナーが回答した保留の ID（H-<番号>）。
 	OwnerHold string
 	// Spec は下書きづくりの開始（contractCmdSpec）の値。ほかのコマンドでは nil。
@@ -949,11 +952,20 @@ func (s *Store) StartContractDelegation(ctx context.Context, in ContractStartInp
 	}); classifyReadWriteErr(err) != nil {
 		return nil, classifyReadWriteErr(err)
 	}
+	taskRepo, _ := in.ConnDecl.findConnectorRepo(task.Repo)
 	if usesIntegration {
-		taskRepo, _ := in.ConnDecl.findConnectorRepo(task.Repo)
 		// タスクの PR が Refs になるのは番号を渡したときなので、昇格の PR が閉じる行を書ける（反映の依頼の口が番号を受ける）ときだけ渡す。
 		if taskRepo != nil && reflectTakesChallengeIssue(in.ConnDecl.ReflectConnectorFor(*taskRepo)) {
 			startFill.ChallengeIssue = challengeIssueNumber(binding, taskRepo)
+		}
+	}
+	// 範囲が一部だけの課題は、取り込み元の Issue を閉じない番号をフローへ渡す（統合先を使うか・タスクの数に依らない）。
+	if taskRepo != nil {
+		if err := s.db.Read(ctx, func(tx *sql.Tx) (err error) {
+			startFill.KeepOpenIssue, err = keepOpenIssueNumber(ctx, tx, cid, binding, taskRepo)
+			return err
+		}); classifyReadWriteErr(err) != nil {
+			return nil, classifyReadWriteErr(err)
 		}
 	}
 	if _, err := s.contractCommandArgs(connector, contractCmdStart, startFill); err != nil {

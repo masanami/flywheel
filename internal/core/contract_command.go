@@ -105,13 +105,13 @@ func (s *Store) flowCommandArgs(c *Connector, cmd contractCmd, f contractFill) (
 		if f.PreviousBranch != "" {
 			args = append(args, "--input", "previous_branch="+f.PreviousBranch)
 		}
-		return append(appendChallengeIssue(args, f), f.Flow), nil
+		return append(appendKeepOpenIssue(appendChallengeIssue(args, f), f), f.Flow), nil
 	case contractCmdReflect:
 		args := append(append(append(base, "start"), ws...), perm...)
 		args = append(args,
 			"--input", "artifact_ref="+f.ArtifactRef,
 			"--input", "challenge_id="+challengeID)
-		return append(appendChallengeIssue(args, f), "reflect"), nil
+		return append(appendKeepOpenIssue(appendChallengeIssue(args, f), f), "reflect"), nil
 	case contractCmdSpec:
 		sp := f.Spec
 		if sp == nil {
@@ -160,6 +160,15 @@ func appendChallengeIssue(args []string, f contractFill) []string {
 		return args
 	}
 	return append(args, "--input", "challenge_issue="+f.ChallengeIssue)
+}
+
+// appendKeepOpenIssue は、範囲が一部だけの課題の取り込み元の Issue の番号があるときだけ、その入力を足す。
+// 定義がこの入力を宣言していなければ、flow start が契約の failed を返して始めない（Closes を書く PR を作らないため）。
+func appendKeepOpenIssue(args []string, f contractFill) []string {
+	if f.KeepOpenIssue == "" {
+		return args
+	}
+	return append(args, "--input", "keep_open_issue="+f.KeepOpenIssue)
 }
 
 // withDelegatedRun は command の `--delegated-run` の値の仮の印を runID へ差し替えた複製を返す（印が無ければ command のまま）。

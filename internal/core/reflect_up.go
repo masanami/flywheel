@@ -451,8 +451,15 @@ func (s *Store) startIntegrationReflect(ctx context.Context, in DelegateInput, c
 	})); err != nil {
 		return nil, nil, err
 	}
+	var keepOpen string
+	if err := classifyReadWriteErr(s.db.Read(ctx, func(tx *sql.Tx) (err error) {
+		keepOpen, err = keepOpenIssueNumber(ctx, tx, cid, binding, decl)
+		return err
+	})); err != nil {
+		return nil, nil, err
+	}
 	command, err := s.contractCommandArgs(connector, contractCmdReflect,
-		contractFill{ChallengeID: challengeID, EmptySource: true, ArtifactRef: ref, ChallengeIssue: challengeIssueNumber(binding, decl)})
+		contractFill{ChallengeID: challengeID, EmptySource: true, ArtifactRef: ref, ChallengeIssue: challengeIssueNumber(binding, decl), KeepOpenIssue: keepOpen})
 	if err != nil {
 		return nil, nil, holdFailed("宣言の commands.reflect の引数を埋められなかった（" + err.Error() + "）。")
 	}
