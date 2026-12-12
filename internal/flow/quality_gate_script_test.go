@@ -28,8 +28,10 @@ const qgWorkspaceProfile = `{"repository":"o/r","path":".flywheel/quality-gates.
 // （stderr の区間・stdout の JSON・終了コード）で返す。--<ゲート>-dir があればリポジトリのルートからの相対パスとしてそこへ移って実行し、
 // 記録の gates.<名前>.dir に宣言どおりの値を残す（指定の無いゲートは null）。呼ばれたことは、スクリプトの隣の ran に追記する。
 // dir の検査は quality-gate.sh 自身が行うので、ここでは行わない（検査の試験は ran が無いことで「ゲートを走らせていない」を確かめる）。
+// 自分の PID を環境変数 QG_FAKE_RUNNER_PID でゲートのコマンドへ渡す（runner ごと止める試験が、止める相手を名指しするため）。
 const qgFakeRunner = `#!/bin/bash
 # bash 3.2（macOS）でも動くよう、連想配列は使わない。
+export QG_FAKE_RUNNER_PID=$$
 lint_cmd=""; typecheck_cmd=""; test_cmd=""
 lint_dir=""; typecheck_dir=""; test_dir=""
 lint_has_dir=0; typecheck_has_dir=0; test_has_dir=0
@@ -1088,10 +1090,13 @@ func TestQualityGateWithoutARerunDeclarationAlwaysRunsTheTest(t *testing.T) {
 // 途中で止められた（時間切れで止められたのと同じ。結果を返していない）後も、同じコミットなら rerun を回す。
 func TestQualityGateRunsTheRerunCommandAfterAnInterruptedRun(t *testing.T) {
 	r := newQGDirRepo(t)
-	// test は自分の親（品質ゲートのスクリプト）ごと止める代わりに、runner を非 0（1 でも 3・4 でもない）で終わらせる: スクリプトは結果を返さずに非 0 で終わる。
-	r.writeBase("quality-gate.json", `{"test": "sh -c 'echo ran-test; kill -9 $PPID'", "rerun": "echo ran-rerun"}`+"\n")
+	// test は runner を途中で止める（runner は結果を返さず、1・3・4 のどれでもない終了コードで終わる）: スクリプトは結果を返さずに非 0 で終わる。
+	// 止める相手は、偽の runner が渡す PID で名指しする。$PPID は使わない: runner は test を sh -c で起動するので、その sh が
+	// 自分を test のコマンドに置き換えるか（macOS の sh＝bash）、子として起動するか（Linux の sh＝dash）で $PPID の指す相手が変わり、
+	// dash では間の sh だけが止まって runner は「test が落ちた」という結果を返す。
+	r.writeBase("quality-gate.json", `{"test": "sh -c 'echo ran-test; kill -9 \"$QG_FAKE_RUNNER_PID\"'", "rerun": "echo ran-rerun"}`+"\n")
 	first := r.runQG()
-	if first.code == 0 {
+	if first.code == 0 || !strings.Contains(first.errOut, "ran-test") {
 		t.Fatalf("first: the interrupted run returned a result: code %d doc %+v\nstderr %s", first.code, first.doc, first.errOut)
 	}
 	second := r.runQG()
