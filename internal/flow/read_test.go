@@ -320,7 +320,7 @@ func TestFlowListEntryHasEveryField(t *testing.T) {
 	flows := f.listFlows()
 	for _, fl := range flows {
 		assertKeys(t, fl["name"].(string), fl, "name", "display_name", "source", "kind", "layout", "path", "description",
-			"derived_from", "lineage", "purpose", "engine", "ok", "problems", "problem_count", "unchecked_reason", "readable", "content_sha256", "sha256")
+			"derived_from", "lineage", "purpose", "engine", "ok", "problems", "problem_count", "unchecked_reason", "readable", "content_sha256", "sha256", "version")
 	}
 	for name, want := range map[string][4]string{
 		"ticket":       {"builtin", "builtin", "builtin", ""},
@@ -386,7 +386,7 @@ func TestFlowShowReturnsTheStepsInDeclarationOrder(t *testing.T) {
 	path := f.placeFlow("hello", "hello")
 	d := f.showFlow("hello")
 	assertKeys(t, "show", d, "name", "display_name", "source", "kind", "layout", "path", "description", "derived_from", "lineage",
-		"purpose", "engine", "content_sha256", "sha256", "check", "limits", "steps")
+		"purpose", "engine", "content_sha256", "sha256", "check", "limits", "steps", "version")
 	if d["name"] != "hello" || d["path"] != path || d["description"] != "ワークスペースの定義の試験" {
 		t.Errorf("show = %v", d)
 	}

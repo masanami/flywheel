@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -49,6 +50,9 @@ type flowIdentity struct {
 	Purpose *string `json:"purpose"`
 	// Engine は対象の AI（claude・codex）。llm ステップが無い・定義を読めなければ null。
 	Engine *string `json:"engine"`
+	// Version は、システム（組み込み）のフローが、どの版の flywheel のものか（動いているバイナリの版）。カスタムのフロー・版を
+	// 取れないときは null（複製した時点の版は derived_from.flywheel_version にある）。
+	Version *string `json:"version"`
 }
 
 // listDoc は flow list --json の出力。
@@ -60,8 +64,8 @@ type listEntry struct {
 	flowIdentity
 	OK       bool          `json:"ok"`
 	Problems []readProblem `json:"problems"`
-	// ProblemCount は検査の誤りの件数。
-	ProblemCount int `json:"problem_count"`
+	// ProblemCount は検査の誤りの件数。検査を行えなかったとき（UncheckedReason がある）は null（理由は誤りの件数に数えない）。
+	ProblemCount *int `json:"problem_count"`
 	// UncheckedReason は検査を行えなかった理由（行えたなら null）。
 	UncheckedReason *string `json:"unchecked_reason"`
 	// Readable は定義の構文を読めたか。false なら、ステップも用途の判定に使う AI も読めない。
@@ -193,10 +197,13 @@ func List(env Env) int {
 			return ExitFailed
 		}
 		wf, _ := r.parseSource(d)
-		e := listEntry{flowIdentity: identityOf(d, wf), OK: d.ok(), Problems: r.problems(d.Problems), ProblemCount: len(d.Problems), Readable: wf != nil}
+		e := listEntry{flowIdentity: identityOf(d, wf, env.Version), OK: d.ok(), Problems: r.problems(d.Problems), Readable: wf != nil}
 		if d.UncheckedReason != "" {
 			why := d.UncheckedReason
 			e.UncheckedReason = &why
+		} else {
+			n := len(d.Problems)
+			e.ProblemCount = &n
 		}
 		if d.ok() {
 			e.Description, e.ContentSHA256, e.SHA256 = d.WF.Description, d.ContentSHA256, d.SHA256
@@ -239,7 +246,7 @@ func Show(env Env, name string) int {
 	defer d.cleanup()
 	// ステップは検査の結果に依らず、元の定義の構文だけを読んで返す。
 	wf, parseProblems := r.parseSource(d)
-	doc := showDoc{flowIdentity: identityOf(d, wf), Limits: []showLimit{}, Steps: []showStep{}}
+	doc := showDoc{flowIdentity: identityOf(d, wf, env.Version), Limits: []showLimit{}, Steps: []showStep{}}
 	if d.ok() {
 		doc.ContentSHA256, doc.SHA256 = d.ContentSHA256, d.SHA256
 	}
@@ -278,9 +285,14 @@ func writeReadDoc(env Env, doc any) int {
 	return ExitOK
 }
 
-// identityOf は定義の共通の欄。wf は元の定義の構文（読めなければ nil。対象の AI を決める）。
-func identityOf(d *definition, wf *workflow.Workflow) flowIdentity {
-	return flowIdentity{Name: d.Name, DisplayName: d.DisplayName, Source: d.Source, Kind: d.Kind, Layout: d.Layout, Path: d.Path,
+// identityOf は定義の共通の欄。wf は元の定義の構文（読めなければ nil。対象の AI を決める）。version は動いている flywheel の版
+// （システムのフローの version になる）。
+func identityOf(d *definition, wf *workflow.Workflow, version string) flowIdentity {
+	var v *string
+	if d.Source == runstate.DefinitionBuiltin {
+		v = nonEmpty(version)
+	}
+	return flowIdentity{Version: v, Name: d.Name, DisplayName: d.DisplayName, Source: d.Source, Kind: d.Kind, Layout: d.Layout, Path: d.Path,
 		DerivedFrom: d.DerivedFrom, Lineage: d.Lineage, Purpose: purposeOf(d.Lineage), Engine: engineOf(wf)}
 }
 
@@ -444,6 +456,10 @@ func (r *flowReader) step(d *definition, wf *workflow.Workflow, s *workflow.Step
 	return out
 }
 
+// agentNameRe はサブエージェントの名前（claude-harness:<名前> の <名前>）の規則（agent: の値と同じ）。入力（with）の文字列から
+// 取った名前にも当て、合わなければ定義のファイルを探さない（agents/ の外のパスを指させない）。
+var agentNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
 // nonEmpty は空文字なら nil（定義に書いていない）を返す。
 func nonEmpty(s string) *string {
 	if s == "" {
@@ -492,6 +508,9 @@ func (r *flowReader) agentCopyFile(d *definition, agent string) string {
 		return ""
 	}
 	_, name, _ := strings.Cut(agent, ":")
+	if !agentNameRe.MatchString(name) {
+		return ""
+	}
 	p, err := filepath.Abs(filepath.Join(filepath.Dir(d.Path), agentCopiesDir, name+".md"))
 	if err != nil {
 		return ""
@@ -546,7 +565,7 @@ func (r *flowReader) prompt(d *definition, ref string) *showPrompt {
 // 見ない。プラグインを解決できない・定義が無いときは空。
 func (r *flowReader) agentFile(agent string) string {
 	plugin, name, _ := strings.Cut(agent, ":")
-	if r.pluginErr != nil || plugin != workflow.AgentPlugin {
+	if r.pluginErr != nil || plugin != workflow.AgentPlugin || !agentNameRe.MatchString(name) {
 		return ""
 	}
 	p, err := filepath.Abs(filepath.Join(r.plugin.AgentsDir, name+".md"))

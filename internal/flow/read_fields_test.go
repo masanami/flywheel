@@ -283,10 +283,10 @@ func TestFlowListEmitsTheCheckResult(t *testing.T) {
 		t.Errorf("hello (broken) = %v", e)
 	}
 
-	// プラグインを解決できず検査を行えないときは、その理由が出る（読めるかは別）。
+	// プラグインを解決できず検査を行えないときは、その理由が出る（読めるかは別）。理由は誤りの件数に数えず、件数は null。
 	for _, name := range []string{"ticket", "hello"} {
 		e := listed(t, f.listFlowsWith(noPlugin), name)
-		if reason, _ := e["unchecked_reason"].(string); reason == "" || e["ok"] != false || e["problem_count"] != float64(1) {
+		if reason, _ := e["unchecked_reason"].(string); reason == "" || e["ok"] != false || e["problem_count"] != nil {
 			t.Errorf("%s without plugin = %v", name, e)
 		}
 		if e["readable"] != true {
@@ -342,5 +342,38 @@ func TestFlowCopyEmitsTheResultAsJSON(t *testing.T) {
 	out, _, code = f.copyWith(CopyOptions{Source: "ticket"})
 	if code != ExitOK || out != filepath.Join(FlowsDir(f.ws), "ticket-copy-2")+"\n" {
 		t.Errorf("copy without --json: exit %d out %q", code, out)
+	}
+}
+
+// システムのフローの version は動いている flywheel の版。カスタムのフローは null。
+func TestFlowListAndShowEmitTheVersionOfTheSystemFlows(t *testing.T) {
+	f := newFixture(t, "5.3.0")
+	f.copyFlow("ticket", "mine")
+	flows := f.listFlows()
+	for name, want := range map[string]any{"ticket": "test-version", "reflect": "test-version", "mine": nil} {
+		if got := listed(t, flows, name)["version"]; got != want {
+			t.Errorf("list %s: version = %v, want %v", name, got, want)
+		}
+		if got := f.showFlow(name)["version"]; got != want {
+			t.Errorf("show %s: version = %v, want %v", name, got, want)
+		}
+	}
+}
+
+// 入力（with）の文字列から取ったサブエージェントの名前が、名前の規則に合わないとき（agents/ の外へ出るパスなど）は、
+// 定義のファイルを探さず null にする。
+func TestAgentFileRefusesNamesOutsideTheAgentsDirectory(t *testing.T) {
+	dir := t.TempDir()
+	agents := filepath.Join(dir, "agents")
+	writeFile(t, filepath.Join(agents, "reviewer.md"), "x", 0o644)
+	writeFile(t, filepath.Join(dir, "outside.md"), "x", 0o644)
+	r := &flowReader{plugin: Plugin{AgentsDir: agents}}
+	if got := r.agentFile("claude-harness:reviewer"); got != filepath.Join(agents, "reviewer.md") {
+		t.Errorf("agentFile(reviewer) = %q", got)
+	}
+	for _, name := range []string{"claude-harness:../outside", "claude-harness:../../x", "claude-harness:a/b", "claude-harness:Reviewer", "claude-harness:-x"} {
+		if got := r.agentFile(name); got != "" {
+			t.Errorf("agentFile(%q) = %q, want empty", name, got)
+		}
 	}
 }
