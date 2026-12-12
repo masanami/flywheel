@@ -623,6 +623,49 @@ func setChallengeUsesIntegration(ctx context.Context, tx *sql.Tx, challengeID in
 	return nil
 }
 
+// 計画の欄「取り込み元の範囲」（source_issue_scope）の値。課題の列 challenge.source_issue_scope も同じ 2 値（NULL は列に記録が無い）。
+const (
+	// SourceIssueScopeWhole は、計画が終われば取り込み元の Issue の要求がすべて満たされる（NULL・省略と同じ振る舞い）。
+	SourceIssueScopeWhole = "whole"
+	// SourceIssueScopePartial は、計画が取り込み元の Issue の要求の一部だけを範囲にする（閉じるかは人が決める）。
+	SourceIssueScopePartial = "partial"
+)
+
+// challengeSourceIssueScope は課題の source_issue_scope を読む（NULL＝記録が無いは nil）。課題が無ければ ErrNotFound。
+func challengeSourceIssueScope(ctx context.Context, tx *sql.Tx, challengeID int64) (*string, error) {
+	var v sql.NullString
+	if err := tx.QueryRowContext(ctx, `SELECT source_issue_scope FROM challenge WHERE id = ?`, challengeID).Scan(&v); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	if !v.Valid {
+		return nil, nil
+	}
+	return &v.String, nil
+}
+
+// setChallengeSourceIssueScope は課題の source_issue_scope を書く（nil は NULL に戻す）。課題が無ければ ErrNotFound。
+func setChallengeSourceIssueScope(ctx context.Context, tx *sql.Tx, challengeID int64, v *string) error {
+	var col any
+	if v != nil {
+		col = *v
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE challenge SET source_issue_scope = ? WHERE id = ?`, col, challengeID)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // holdTaskID は保留の task_id を読む（NULL は nil）。保留が無ければ ErrNotFound。
 func holdTaskID(ctx context.Context, tx *sql.Tx, holdID int64) (*int64, error) {
 	var v sql.NullInt64

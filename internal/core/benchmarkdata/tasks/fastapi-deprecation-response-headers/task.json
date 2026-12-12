@@ -1,0 +1,15 @@
+{
+  "id": "fastapi-deprecation-response-headers",
+  "language": "python",
+  "repo_url": "https://github.com/fastapi/fastapi",
+  "base_commit": "11614be9021aa4ac078d4d0693a8b5250a1010d8",
+  "image": "public.ecr.aws/d3j8x8q7/swe-bench-202605:kh75azsnb5eqs3mf4xm0zkzha582rvcd-v1.1",
+  "image_digest": "sha256:b8c599ce29c14f9e729b3bab32ab7c1d3278b42f98308e74d299bb15e36758c6",
+  "platform": "linux/amd64",
+  "judge_command": "bash /tests/test.sh",
+  "pass_rule": "deepswe_reward",
+  "timeout_sec": 1800,
+  "network": "none",
+  "cpus": 2,
+  "memory_mb": 8192
+}

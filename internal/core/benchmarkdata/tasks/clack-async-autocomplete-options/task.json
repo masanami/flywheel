@@ -1,0 +1,15 @@
+{
+  "id": "clack-async-autocomplete-options",
+  "language": "typescript",
+  "repo_url": "https://github.com/bombshell-dev/clack",
+  "base_commit": "8a96e2dcd7f821d1250b58cf71c327679f94de25",
+  "image": "public.ecr.aws/d3j8x8q7/swe-bench-202605:kh78c5dwwna57y757p2y5ktw79836dnv-v1.1",
+  "image_digest": "sha256:32a72ef7d4a9d3ae8937aef9c42e18166284c817c8edf137d66772e4f34abf74",
+  "platform": "linux/amd64",
+  "judge_command": "bash /tests/test.sh",
+  "pass_rule": "deepswe_reward",
+  "timeout_sec": 1800,
+  "network": "none",
+  "cpus": 2,
+  "memory_mb": 8192
+}

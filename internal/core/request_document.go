@@ -28,6 +28,9 @@ const requestDocumentSchemaVersion = 66
 // contentHashSchemaVersion は列 contract_run.definition_content_sha256 を足したストアのスキーマ版（0067）。
 const contentHashSchemaVersion = 67
 
+// sourceIssueScopeSchemaVersion は列 challenge.source_issue_scope を足したストアのスキーマ版（0070）。
+const sourceIssueScopeSchemaVersion = 70
+
 // RequestDocumentKind は課題の要求の文書の種類（どこから読んだ文書か）。
 type RequestDocumentKind string
 

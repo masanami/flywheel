@@ -159,6 +159,7 @@ export function createMockApi(
         followup_of: null,
         improvement: null,
         integration_ref: null,
+        source_issue_scope: null,
         spec_base_path: null,
         spec_is_draft: isDraftPath(m.specPath ?? null),
         spec_path: m.specPath ?? null,

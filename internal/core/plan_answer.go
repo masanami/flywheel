@@ -31,6 +31,8 @@ type planSpecView struct {
 	Questions       []planQuestion
 	Tasks           []TaskInput
 	UsesIntegration *bool
+	// SourceIssueScope は計画が書いた取り込み元の範囲（無い・null は nil。検査を通った計画の値は whole か partial）。
+	SourceIssueScope *string
 	// BudgetLimitMicros・BudgetLimitReason は計画が書いた上限（USD の 100 万分の 1）と理由。省いたら nil（検査を通った計画の理由は空白を除いた値）。
 	BudgetLimitMicros *int64
 	BudgetLimitReason *string
@@ -89,6 +91,7 @@ func parsePlanSpec(spec *string) planSpecView {
 		})
 	}
 	v.UsesIntegration = raw.UsesIntegration
+	v.SourceIssueScope = raw.SourceIssueScope
 	if raw.BudgetLimitUSD != nil {
 		v.BudgetLimitMicros = taskBudgetMicros(raw.BudgetLimitUSD)
 		if raw.BudgetLimitReason != nil {
@@ -442,6 +445,23 @@ func onPlanApproved(ctx context.Context, tc *transitionCtx, att Attestation, pla
 		if err := setChallengeUsesIntegration(ctx, tc.tx, tc.id, view.UsesIntegration); err != nil {
 			return err
 		}
+	}
+	// 取り込み元の範囲は、承認した計画の値で置き換える（null・省略は whole）。取り込み元の対応が無い課題は NULL。
+	sb, err := loadSourceBindingByChallengeID(ctx, tc.tx, tc.id)
+	if err != nil {
+		return err
+	}
+	// 取り込み元の対応が無い課題は NULL にする（承認の後に対応を外した課題の、前の承認の値を残さない）。
+	var scope *string
+	if sb != nil {
+		v := SourceIssueScopeWhole
+		if view.SourceIssueScope != nil {
+			v = *view.SourceIssueScope
+		}
+		scope = &v
+	}
+	if err := setChallengeSourceIssueScope(ctx, tc.tx, tc.id, scope); err != nil {
+		return err
 	}
 	// 上限は承認した版の値で置き換える（省いたら承認の時点の見込み。前の版の上限を残さない）。計画の表には持たず、承認した値だけを課題が持つ。
 	// 計画が上限を省いたら、承認の時点の見込み（課題の詳細と同じ taskBudget の合計）を上限として記録する。理由は無し。

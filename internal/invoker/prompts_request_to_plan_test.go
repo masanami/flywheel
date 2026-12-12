@@ -155,10 +155,10 @@ func TestJ2Prompt_LimitIsTheBodySizePlusTheHeadroom(t *testing.T) {
 }
 
 // AC-408（docs/features/request-to-plan-s2b.md。S2a の天井 20 KiB を置き換える）: j2.md の上限は天井を超えない。
-// 天井は AC-408 の 21 KiB から、区画「要求の文書」の 1 行（docs/features/request-document.md の AC-324520e6）を入れるために 22 KiB へ上げた（理由は prompts.go の judgmentPromptLimit のコメント）。
+// 天井は AC-408 の 21 KiB から、区画「要求の文書」の 1 行（docs/features/request-document.md の AC-324520e6）を入れるために 22 KiB へ、取り込み元の範囲の基準（docs/features/partial-source-issue-scope.md）を入れるために 23 KiB（23552）へ上げた（理由は prompts.go の judgmentPromptLimit のコメント）。
 func TestJ2Prompt_LimitIsWithinTheCap(t *testing.T) {
-	if limit := judgmentPromptLimit["j2.md"]; limit > 22528 {
-		t.Errorf("j2.md limit %d bytes, want <= 22528", limit)
+	if limit := judgmentPromptLimit["j2.md"]; limit > 23552 {
+		t.Errorf("j2.md limit %d bytes, want <= 23552", limit)
 	}
 }
 

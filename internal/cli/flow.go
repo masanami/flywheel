@@ -85,6 +85,19 @@ func flowPermissionModeValue(mode string) *Error {
 	return nil
 }
 
+// flowBudgetCapFlag は start の --budget-cap-usd を検査して返す（無ければ 0＝絞らない）。定義の値との大小は flow が確かめる。
+func flowBudgetCapFlag(a Args) (float64, *Error) {
+	raw, ok := a.Values["budget-cap-usd"]
+	if !ok {
+		return 0, nil
+	}
+	v, err := strconv.ParseFloat(raw, 64)
+	if err != nil || !(v > 0) || math.IsInf(v, 0) {
+		return 0, NewError(CodeUsageError, fmt.Sprintf("--budget-cap-usd は正の数を指定してください: %q", raw))
+	}
+	return v, nil
+}
+
 // flowBudgetFlag は start の --budget-usd を検査して返す（無ければ 0＝定義の値）。受け付けるのは仕様の下書きフローだけで、
 // 正の有限の数でなければ使い方の誤り。
 func flowBudgetFlag(a Args) (float64, *Error) {
@@ -114,6 +127,10 @@ func runFlowStart(a Args) (any, error) {
 	if uerr != nil {
 		return nil, uerr
 	}
+	budgetCap, uerr := flowBudgetCapFlag(a)
+	if uerr != nil {
+		return nil, uerr
+	}
 	env, cerr := flowEnv(a)
 	if cerr != nil {
 		return nil, cerr
@@ -123,7 +140,7 @@ func runFlowStart(a Args) (any, error) {
 		return nil, mapCoreErr(err)
 	}
 	env.PrimaryEngine = decl.Engine()
-	return rawExit{flowStart(env, flow.StartOptions{Name: a.Positional[0], Inputs: a.Multi["input"], PermissionMode: mode, DelegatedRun: delegated, BudgetUSD: budget})}, nil
+	return rawExit{flowStart(env, flow.StartOptions{Name: a.Positional[0], Inputs: a.Multi["input"], PermissionMode: mode, DelegatedRun: delegated, BudgetUSD: budget, BudgetCapUSD: budgetCap, StopBeforePullRequest: a.Bools["stop-before-pull-request"]})}, nil
 }
 
 func runFlowStatus(a Args) (any, error) {
@@ -321,6 +338,10 @@ func flowCommands() []Command {
 				{Name: "permission-mode", HasValue: true},
 				{Name: "delegated-run", HasValue: true},
 				{Name: "budget-usd", HasValue: true},
+				// 定義の limits.budget_usd を、それ以下の額に絞る（ベンチマークの試行が、実行の残りの額で付ける）。
+				{Name: "budget-cap-usd", HasValue: true},
+				// 最初に入ろうとする pull-request のステップの前で実行を終える（ベンチマークの試行が付ける）。
+				{Name: "stop-before-pull-request", HasValue: false},
 			},
 			Run: runFlowStart,
 		},

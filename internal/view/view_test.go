@@ -346,7 +346,7 @@ func TestShowChallengeCarriesEveryChallengeKey(t *testing.T) {
 		got   map[string]bool
 		added []string
 	}{
-		"ShowChallenge": {tags(view.ShowChallenge{}), []string{"chat_sessions", "spec_cost_usd", "spec_path", "spec_is_draft", "spec_base_path", "spec_draft", "dependencies", "dependents", "followup_of", "improvement", "integration_ref", "uses_integration"}},
+		"ShowChallenge": {tags(view.ShowChallenge{}), []string{"chat_sessions", "spec_cost_usd", "spec_path", "spec_is_draft", "spec_base_path", "spec_draft", "dependencies", "dependents", "followup_of", "improvement", "integration_ref", "uses_integration", "source_issue_scope"}},
 	} {
 		want := map[string]bool{}
 		for k := range base {

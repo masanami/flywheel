@@ -47,9 +47,11 @@ type j2RawOutput struct {
 	DoneCriteria    *string      `json:"done_criteria"`
 	Tasks           []j2RawTask  `json:"tasks"`
 	UsesIntegration *bool        `json:"uses_integration"`
-	Size            *string      `json:"size"`
-	BudgetImplUSD   *float64     `json:"budget_impl_usd"`
-	BudgetReviewUSD *float64     `json:"budget_review_usd"`
+	// SourceIssueScope は取り込み元の範囲（whole・partial。null・省略は whole と同じ）。ほかの値は出力の全体が不正（validateJ2OutputReason）。
+	SourceIssueScope *string  `json:"source_issue_scope"`
+	Size             *string  `json:"size"`
+	BudgetImplUSD    *float64 `json:"budget_impl_usd"`
+	BudgetReviewUSD  *float64 `json:"budget_review_usd"`
 	// BudgetLimitUSD・BudgetLimitReason は課題の上限（実装の枠とレビュー対応の枠を足した 1 つの額）と、見込みより大きいときの理由（どちらも省ける）。
 	BudgetLimitUSD    *float64 `json:"budget_limit_usd"`
 	BudgetLimitReason *string  `json:"budget_limit_reason"`
@@ -398,6 +400,7 @@ func j2OutputSchema() []byte {
 			"tasks":               tasksSchema,
 			"deferred_criteria":   deferredSchema,
 			"uses_integration":    map[string]any{"type": []string{"boolean", "null"}},
+			"source_issue_scope":  map[string]any{"type": []string{"string", "null"}, "enum": []any{SourceIssueScopeWhole, SourceIssueScopePartial, nil}},
 			"size":                map[string]any{"type": []string{"string", "null"}, "enum": sizes},
 			"budget_impl_usd":     nullableNumber,
 			"budget_review_usd":   nullableNumber,
@@ -580,6 +583,10 @@ func validateJ2OutputReason(data []byte, vc j2ValidationContext) (*j2ValidatedOu
 		return nil, j2ReasonBadShape
 	}
 
+	if raw.SourceIssueScope != nil && *raw.SourceIssueScope != SourceIssueScopeWhole && *raw.SourceIssueScope != SourceIssueScopePartial {
+		return nil, "source_issue_scope must be whole, partial or null"
+	}
+
 	if J2Verdict(raw.Verdict) != J2VerdictNeedsSpec && raw.SpecDraft != nil {
 		return nil, "spec_draft must be omitted or null unless the verdict is needs_spec"
 	}
@@ -711,6 +718,11 @@ func validateJ2OutputReason(data []byte, vc j2ValidationContext) (*j2ValidatedOu
 		}
 	}
 
+	// 受け持たない受入基準がある計画は、取り込み元の Issue の要求の一部だけを範囲にする。取り込み元の対応が無い課題では検査しない。
+	// 承認済みの計画を読み直すとき（CheckCriteria が偽）は検査しない（この欄を足す前に承認した計画は欄を持たない）。
+	if vc.CheckCriteria && vc.HasSource && len(raw.DeferredCriteria) > 0 && (raw.SourceIssueScope == nil || *raw.SourceIssueScope != SourceIssueScopePartial) {
+		return nil, "the plan has deferred_criteria (acceptance criteria it does not cover), so source_issue_scope must be partial"
+	}
 	if vc.CheckCriteria {
 		if raw.AcceptanceCriteria != nil {
 			return nil, "acceptance_criteria must not be in the output"
