@@ -1059,22 +1059,28 @@ func TestImport_SourceIssueScopeSurvivesTheRoundTrip(t *testing.T) {
 	}
 }
 
-// 列を足す前の版（67）の書き出しは、列を持たない。読み込むと、すべての課題の列が NULL になる。
+// 列を足す前の版（67 から 69）の書き出しは、列 challenge.source_issue_scope を持たない。読み込むと、すべての課題の列が NULL になる。
+// 版 69 は、いまの main のバイナリが書き出す版で、ベンチマークの表と列はそろっていて source_issue_scope だけが無い。
 func TestImport_AnExportWithoutSourceIssueScopeIsReadAsNull(t *testing.T) {
 	t.Parallel()
-	src, _ := filledStore(t)
-	doc := replaceJSON(t, mustExport(t, src), func(d map[string]any) {
-		d["schema_version"] = json.Number("67")
-		for _, row := range d["tables"].(map[string]any)["challenge"].([]any) {
-			delete(row.(map[string]any), "source_issue_scope")
-		}
-	})
-	dst, _ := newWorkspaceStore(t)
-	if _, err := dst.Import(context.Background(), doc); err != nil {
-		t.Fatalf("Import: %v", err)
-	}
-	got := scopesByChallenge(t, dst)
-	if got == "" || strings.Contains(got, "=partial") || strings.Contains(got, "=whole") {
-		t.Errorf("source_issue_scope after reading a version 67 export = %q, want NULL for every challenge", got)
+	for _, version := range []string{"67", "69"} {
+		t.Run("version "+version, func(t *testing.T) {
+			t.Parallel()
+			src, _ := filledStore(t)
+			doc := replaceJSON(t, mustExport(t, src), func(d map[string]any) {
+				d["schema_version"] = json.Number(version)
+				for _, row := range d["tables"].(map[string]any)["challenge"].([]any) {
+					delete(row.(map[string]any), "source_issue_scope")
+				}
+			})
+			dst, _ := newWorkspaceStore(t)
+			if _, err := dst.Import(context.Background(), doc); err != nil {
+				t.Fatalf("Import: %v", err)
+			}
+			got := scopesByChallenge(t, dst)
+			if got == "" || strings.Contains(got, "=partial") || strings.Contains(got, "=whole") {
+				t.Errorf("source_issue_scope after reading a version %s export = %q, want NULL for every challenge", version, got)
+			}
+		})
 	}
 }

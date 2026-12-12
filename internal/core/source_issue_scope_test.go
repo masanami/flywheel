@@ -159,8 +159,8 @@ func TestValidateJ2Output_DeferredCriteriaNeedPartialWhenTheChallengeHasASource(
 			switch {
 			case tc.valid && reason != "":
 				t.Fatalf("reason = %q, want valid", reason)
-			case !tc.valid && !strings.Contains(reason, "deferred_criteria"):
-				t.Fatalf("reason = %q, want it to say that the plan has deferred_criteria (criteria it does not cover)", reason)
+			case !tc.valid && (!strings.Contains(reason, "deferred_criteria") || !strings.Contains(reason, "does not cover")):
+				t.Fatalf("reason = %q, want it to say that the plan has deferred_criteria (acceptance criteria it does not cover)", reason)
 			}
 		})
 	}
