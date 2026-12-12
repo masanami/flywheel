@@ -28,8 +28,12 @@ type SVOutput struct {
 }
 
 // SVAnswer は問い 1 件への答え。Answer は、選択肢がある問いでは選んだ選択肢の見出し、無い問いでは回答の文。
+// Choice は、下書きの問いで選んだ選択肢の番号（1 から。区画「残った問い」の番号と同じ）。欠け・null は nil で、「番号を持たない」を表す
+// （0 と見分けるためにポインタにする）。Choice を持つ答えは、記録へは番号で引いた記録の見出しを写し、Answer の文は使わない。
+// 委譲先の問いは Choice を読まない。
 // Basis は根拠の場所（core が、ワークスペースの根の下の通常のファイルであることを確かめる）。
 type SVAnswer struct {
+	Choice *int              `json:"choice,omitempty"`
 	Answer string            `json:"answer"`
 	Basis  []SupervisorBasis `json:"basis"`
 }
@@ -102,6 +106,8 @@ func svOutputSchema() []byte {
 				"items": map[string]any{
 					"type": []string{"object", "null"},
 					"properties": map[string]any{
+						// 任意。選んだ選択肢の番号（1 以上の整数）か null（持たない）。
+						"choice": map[string]any{"type": []string{"integer", "null"}, "minimum": 1},
 						"answer": map[string]any{"type": "string"},
 						"basis": map[string]any{
 							"type": "array",

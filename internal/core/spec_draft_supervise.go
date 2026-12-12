@@ -182,9 +182,14 @@ func (sv *specSupervision) apply(attempts int, questions []SpecDraftQuestion, tr
 		for k, b := range a.Basis {
 			places[k] = SpecDraftBasis(b)
 		}
+		text := a.Answer
+		if a.Choice != nil {
+			// 番号を持つ答えは、出力の答えの文でなく、記録の問いの選択肢の見出しをそのまま（整えずに）写す。範囲は検査で確かめ済み。
+			text = q.Options[*a.Choice-1].Label
+		}
 		sv.answers = append(sv.answers, SpecDraftAnswer{Kind: SpecDraftAnswerKindAnswer, Attempt: attempts,
-			Question: q.Question, Answer: a.Answer, By: supervisorActorName, Basis: places})
-		answered = append(answered, SupervisorQuestion{Question: q.Question, Answer: a.Answer, Basis: a.Basis})
+			Question: q.Question, Answer: text, By: supervisorActorName, Basis: places})
+		answered = append(answered, SupervisorQuestion{Question: q.Question, Answer: text, Basis: a.Basis})
 		basis = append(basis, a.Basis...)
 	}
 	action := sv.input(try.runID, HandAnswer, out.Findings, out.Note, basis, ActionExecuted)
@@ -347,7 +352,7 @@ func (s *Store) buildSpecSupervisorSections(ctx context.Context, in ContractPoll
 }
 
 // formatSpecSupervisorQuestions は区画「残った問い」の本文。問いは Q1 から記録の並びの順。選択肢の見出しに推奨の印は付けない
-// （印の付いた文字列を答えにすると、見出しとの完全一致の検査に落ちる）。どの値も 1 行にして、行の形を崩させない。
+// （印の付いた文字列を答えの文にすると、番号を持たない答えの完全一致の検査に落ちる）。どの値も 1 行にして、行の形を崩させない。
 func formatSpecSupervisorQuestions(questions []SpecDraftQuestion) string {
 	var b strings.Builder
 	for i, q := range questions {
@@ -377,8 +382,8 @@ func formatSpecSupervisorAnswers(list []SpecDraftAnswer) (answers, notes string)
 }
 
 // inspectSpecQuestionOutput は下書きの問い questions への判断点の実行の結果を検査する。inspectSupervisorOutput の検査
-// （null でない答えが 1 件以上を含む）に加え、手が answer のとき、答えの件数が問いの数と同じこと・null でない答えが、その問いの
-// 選択肢の見出しのどれかと完全に一致すること・その答えに、counts が根拠として数える場所が 1 件以上あることを確かめる。
+// （null でない答えが 1 件以上を含む）に加え、手が answer のとき、答えの件数が問いの数と同じこと・null でない答えが、番号（choice）を
+// 持つなら番号がその問いの選択肢の数以下であること、持たないなら選択肢の見出しのどれかと完全に一致すること・その答えに、counts が根拠として数える場所が 1 件以上あることを確かめる。
 // 不備は BadOutput の flaw。
 func inspectSpecQuestionOutput(run *RunJudgmentResult, offered []SupervisorHand, questions []SpecDraftQuestion,
 	counts func(path string) bool) (*SVOutput, *svOutputFlaw) {
@@ -400,7 +405,12 @@ func checkSpecAnswers(answers []*SVAnswer, questions []SpecDraftQuestion, counts
 		if a == nil {
 			continue
 		}
-		if !slices.ContainsFunc(questions[i].Options, func(o SpecDraftOption) bool { return o.Label == a.Answer }) {
+		if a.Choice != nil {
+			// 番号を持つ答えは、番号が選択肢の範囲の中かだけを確かめる（答えの文は見出しと照らさない）。
+			if n := len(questions[i].Options); *a.Choice < 1 || *a.Choice > n {
+				return fmt.Errorf("問い %d の選択肢の番号 %d が、選択肢の数 %d を超える", i+1, *a.Choice, n)
+			}
+		} else if !slices.ContainsFunc(questions[i].Options, func(o SpecDraftOption) bool { return o.Label == a.Answer }) {
 			return fmt.Errorf("問い %d の答え %q が選択肢にない", i+1, a.Answer)
 		}
 		if !slices.ContainsFunc(a.Basis, func(b SupervisorBasis) bool { return counts(b.Path) }) {
