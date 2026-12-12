@@ -1,0 +1,26 @@
+# read_only: true のステップで step_error を retry する: 最初の実行が作業ツリーを変えたまま終わっても、retry は最初の実行の始まりと比べる。
+schema: harness.workflow/v1
+id: llm-read-only-retry
+limits:
+  budget_usd: 5
+steps:
+  design:
+    kind: llm
+    prompt: prompts/fix.md
+    read_only: true
+    with: { summary: design }
+    output: schemas/impl.json
+    budget_usd: 2
+    on:
+      pass: next
+      failure: { fail: design_failed }
+      step_error: { retry: 1, exhausted: { fail: design_error } }
+  next:
+    kind: llm
+    prompt: prompts/fix.md
+    with: { summary: next }
+    output: schemas/impl.json
+    budget_usd: 2
+    on:
+      pass: { done: ok }
+      failure: { fail: next_failed }
