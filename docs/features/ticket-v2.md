@@ -101,7 +101,7 @@
 - 実装のステップの中で回す試験は、変更に関係する領域だけにする（どの領域かはエージェントが選ぶ。機械では決めない）。品質ゲートの全体（リポジトリの宣言の検査）は、後の `quality` のステップが回す（「full は品質ゲートで 1 回」の単位は下の「品質ゲートを回す単位」）。
 - クリティカル設計決定との食い違いの確かめは、実装のステップのプロンプトの中で行う。懐疑的な確かめは、いまと同じく、プラグインのサブエージェント `claude-harness:design-deviation-verifier` をセッションの中から（Task の道具で）呼んで行う。食い違うと判断したら `deviation` を返し、人の判断を待つ（止める）。
 - 他のリポジトリのコードの挙動に依存する仮定は、プロンプトの手順で確かめ、懐疑的な確かめにプラグインのサブエージェント `claude-harness:attestation-verifier` を呼ぶ。結果は今と同じく `cross_repo_attestation` に返す。
-- 懐疑的な確かめの役（`claude-harness:design-deviation-verifier`・`claude-harness:attestation-verifier`）を呼べなかったとき（プラグインが読み込まれていない等）は、確かめを黙って飛ばさない。指示文の決まりとして、呼べなかった役と、確かめられなかった事項を `unverified`（未検証）に書いて進む（通過条件の水準は「記録して進む」）。`unverified` は PR の本文の「未検証」の節に載る（いまの `publish` の転記のまま）。この決まりは、組み込みの実装の指示文 2 つ（`prompts/ticket-v2-implement.md`・`prompts/ticket-v2-implement-acceptance-only.md`）と、これらの役を呼ぶ直すステップの指示文に書く。
+- 懐疑的な確かめの役（`claude-harness:design-deviation-verifier`・`claude-harness:attestation-verifier`）を呼べなかったとき（プラグインが読み込まれていない等）は、確かめを黙って飛ばさない。指示文の決まりとして、呼べなかった役と、確かめられなかった事項を `unverified`（未検証）に書いて進む（通過条件の水準は「記録して進む」）。`unverified` は PR の本文の「未検証」の節に載る（いまの `publish` の転記のまま）。この決まりは、組み込みの実装の指示文 2 つ（`prompts/ticket-v2-implement.md`・`prompts/ticket-v2-implement-acceptance-only.md`）に書く。直すステップ（`fix`・`self-review-fix`）はこの 2 つの役を呼ばず、食い違いは自分で `deviation` を返す。
 - 偽の `claude` で行う受入基準の試験では、プラグインの役を実際に呼べることは確かめられない。受入基準は、指示文が上の決まりを求めていることと、`unverified` に書いた事項が PR の本文に載ることまでにする。
 - サブエージェントの定義を flywheel が持って起動のときに渡すこと（`claude --agents`）と、プロンプトの中で `@名前` で指定することは、この区切りでは行わない（C-83 で、プラグインの名前の呼び出しを置き換える）。
 - コミット・push・PR の作成・ブランチの切り替えはしない（今と同じ）。
@@ -131,12 +131,12 @@
 - レビューのステップ（`self-review`）の入力（`with`）に `criteria_tests` を渡す。`ticket-v2` 用の指示文（`prompts/ticket-v2-self-review.md`。`ticket-self-review.md` の中身に、対応表の確かめを足したもの）は、対応表の中身について、基準の取りこぼし・試験が基準を本当に確かめているか・`manual` の理由が妥当かを確かめ、食い違いを指摘として返すよう求める。レビューの判断の質（実際に正しく指摘するか）は、人が PR で確かめる。
 - PR の本文に「受入基準と試験の対応」の節を足し、`publish` の `with` の `criteria_tests` から作る（runtime が型付きの値から転記する。LLM の要約を経ない）。節は「振る舞いの一覧」の前に置き、1 基準 1 行の表（受入基準・確かめ方・試験の名前または人が確かめる理由）にする。`with` に `criteria_tests` を渡さない定義（いまの `ticket` など）の PR の本文は変わらない。
 - 本文の末尾の出どころの注記（`renderProvenance`）に、この節の出どころのステップを含める。
-- E2E・直すステップの後に対応表をどう更新するか（E2E のケースの名前の書き足し・直しで変わった試験の反映）は、計画で決める。取りうる形は、(a) `e2e`・`fix`・`self-review-fix` も対応表の全体を返し、`publish` は最後に返した段の表を使う、(b) `implement` の表のまま PR に載せ、E2E のケースは今と同じく `e2e` の出力（`scenarios`・`traceability`）に残し、末尾の注記で表の出どころを示す、など。どちらでも、この節の受入基準（表の形・PR の本文の節）は変わらない。
+- E2E・直すステップの後も、対応表は `implement` が返したものをそのまま PR に載せる。E2E のケースの名前は今と同じく `e2e` の出力（`scenarios`・`traceability`）に残し、本文の末尾の注記で表の出どころ（`implement`）を示す。`e2e`・`fix`・`self-review-fix` は対応表を返さない。
 
 ### 直すステップ
 
 - `ticket-v2` の直すステップ（`fix`・`self-review-fix`）も、`--agent` を使わず、`ticket-v2` 用の指示文（`prompts/ticket-v2-fix.md`・`prompts/ticket-v2-self-review-fix.md`）で起動する。渡された失敗・指摘だけを直し、関係する領域の試験を回す。品質ゲートの全体は回さない。
-- `fix`・`self-review-fix` の出力の型は、`ticket` と同じ `schemas/fix-result.json`（`deviation` を返せる）を使う。ただし、対応表の更新の形を計画で (a)（直すステップも対応表の全体を返す）に決めたときは、`criteria_tests` を足した `ticket-v2` 用の型を足す。
+- `fix`・`self-review-fix` の出力の型は、`ticket` と同じ `schemas/fix-result.json`（`deviation` を返せる）を使う。直すステップは、懐疑的な確かめの役（`design-deviation-verifier`・`attestation-verifier`）を呼ばず、食い違いは自分で `deviation` を返す。
 - `fix` の後は `e2e-route` へ戻り、E2E（要るとき）とレビューを通ってからコミットへ進む。`self-review-fix` の後はレビューへ戻る（今と同じ）。
 
 ### 品質ゲートを回す単位
@@ -367,7 +367,7 @@
 - **採用案**: 実装のステップの中から、プラグインのサブエージェント（`claude-harness:design-deviation-verifier`・`claude-harness:attestation-verifier`）を呼べなかったら、指示文の決まりで、そのことを `unverified`（未検証）に書いて進む。`unverified` は PR の本文の「未検証」の節に載る（記録して進む）。
 - **理由**: この区切りでは、サブエージェントの定義を flywheel から渡さない（C-83 へ回す）ので、プラグインが読み込まれていない環境では呼べないおそれがある。止めると、プラグインの無い環境で `ticket-v2` が進めない。黙って飛ばすと誰も気づかない。記録して PR に載せれば、人がレビュー待ちで気づける。
 - **代替案**: (1) 呼べなかったら `failure` で止める — プラグインの無い環境で使えなくなる。(2) 何もしない — 確かめを飛ばしたことが見えない。
-- **影響範囲**: `prompts/ticket-v2-implement.md`・`prompts/ticket-v2-implement-acceptance-only.md`（と、これらの役を呼ぶ直すステップの指示文）。`publish` の `unverified` の転記は今のまま。外部連携（claude-harness のプラグイン）は呼ぶだけで変えない。
+- **影響範囲**: `prompts/ticket-v2-implement.md`・`prompts/ticket-v2-implement-acceptance-only.md`。`publish` の `unverified` の転記は今のまま。外部連携（claude-harness のプラグイン）は呼ぶだけで変えない。
 - **決めた元**: これまでの問いと答え 2-3
 
 ### 実装のステップの柵とモデル

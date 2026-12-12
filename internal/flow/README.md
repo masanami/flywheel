@@ -223,6 +223,16 @@ llm のステップがステップの上限（claude の結果の subtype `error
 - **付け替え**: 例外の `land` から出る遷移と、そこへ入る遷移は `overridable.routes` に宣言できない。例外の `land` は `overridable.routes` の候補にも `overridable.skips` にも挙げられない。`with`（`forbid_default_base` を含む）は上書きで書き換えられない。
 - **理由**: 例外の `land` は既定ブランチ宛ての PR を入れないので、既定ブランチへ入れる道は、人の承認から先頭を受ける `land` だけのまま。統合ブランチへは、確かめのステップと、`land` の先頭の一致（確かめた中身だけが入る）の後に入る。
 
+### 新しい並びの標準 ticket-v2（開発中。`docs/features/ticket-v2.md`）
+
+- 組み込みのフロー `ticket-v2`（`assets/files/workflows/ticket-v2.yaml`）は、Claude 主体だけの新しい並び。移す順の ①〜⑤（#1826）が終わるまで「開発中」の印を付け（定義の `description` の先頭の「（開発中）」と、計画を作る判断点〔J2〕の表示名「標準の実装（新しい並び・開発中）」）、同じ名前のまま中身を変える。`ticket`・`ticket-light` とその派生は「過去のバージョン」としてそのまま残り、定義・指示文・出力の型・表示名を変えない。汎用のバージョンの仕組みは無い。写した定義は、`ticket-v2` が後で変わっても自動では変わらない。使うには、委譲先の宣言の操作の `flow` に並べる。
+- 並び: `resolve → (integration) → analyze → workspace → design-route → (design) → implement → e2e-route → (e2e) → self-review ⇄ self-review-fix → commit → sync → quality → publish → ci → linux-ci → review → …`（`publish` 以降は `ticket` と同じ）。`ticket` との違いは、`analyze` の後の設計のステップ（`analyze` が要ると判断したときだけ）・E2E をレビューの前へ移したこと（`fix` の後は `e2e-route` へ戻る）・`quality` を `commit`・`sync` の後に置いたこと。
+- `implement`・`fix`・`self-review-fix`・`design` は `agent:` を書かず（`--agent` を渡さず）、flywheel の指示文（`prompts/ticket-v2-*.md`）を主体に `claude -p` で起動する。実装役（`feature-implementer`）と TDD（`tdd-impl`）の中身は `implement` の指示文へ移した。サブエージェントの定義を起動時に渡す仕組みと `@名前` の指定は未実装（C-83）。懐疑的な確かめの役は、プラグインのサブエージェントを呼び、呼べなかったときは `unverified` に書いて進む。`fix`・`self-review-fix` はこの 2 つの役を呼ばず、食い違いは自分で `deviation` を返す（出力の型は `fix-result.json` のまま）。
+- **設計のステップが作業ツリーを変えないことの確かめ（`read_only`）**: `llm` のステップのキー `read_only: true`（`llm` だけに書ける）。エンジン（`engine/llm.go` の `executeReadOnly`）が、起動の前と出力を受けた後で作業ツリーの状態（追跡しているファイルの変更・追跡していないファイル・ステージした変更）を比べ、違いがあれば、エージェントの出力（`outcome`）に関わらずステップを `step_error` で失敗にし、変わったパスを理由に入れる。`design` が付けている。予約値で終わった実行（タイムアウト・出力の不正など）でも後の状態を比べ、予算の停止で続ける道は外す（変えたツリーが次の実行の基準にならない）。
+- **受入基準と試験の対応表**: `implement` が `criteria_tests`（受入基準 1 件ごとに `criterion`・`method`〔`test`・`e2e`・`manual`〕・`tests`・`reason`）を返し、`self-review` が内容を確かめ、`publish` の `with` の `criteria_tests` から PR の本文に「受入基準と試験の対応」の節（1 基準 1 行の表。`manual` は人が確かめる理由）を「振る舞いの一覧」の前へ載せる。表は **`implement` が返したものをそのまま** 載せる（`e2e`・`fix`・`self-review-fix` は表を返さない）。E2E のケースの名前は `e2e` の出力（`scenarios`・`traceability`）に残り、本文の末尾の出どころの注記（`renderProvenance`）が節の出どころ（`implement`）を示す。`criteria_tests` を渡さない定義の PR の本文は変わらない。
+- **通過条件の 3 つの水準**: 止める（`outcome` を `deviation`・`failure` にし、遷移を人の判断待ち〔gate〕か失敗〔fail〕へ）／記録して進む（`unverified`・`criteria_tests` の `manual`・レビューの残指摘の欄に書き、`outcome` は先へ進む値のまま。PR の本文に載る）／確かめない（出力にも遷移にも出さない）。新しい条件式の言語は作らない。
+- **品質ゲートを回す単位**: 全体（full）は `quality` だけが回し、実装・直す・E2E のステップの中では回さない。「1 回」は PR へ出す先頭のコミットごと（最初の `publish` の前・レビュー対応〔`respond`〕の push の後・レビュー待ちの間に先頭が動いたとき〔`head-check` の `moved`〕）。`e2e` の失敗と `quality` の失敗から `fix` へ戻る回数は、`ticket` と同じ `rework` の上限 1 つで数える。
+
 ## フローの土台の手引き
 
 ワークスペースに自分のフローを置く・複製する・読むための手引き（flywheel#1828）。仕様は `docs/features/flow-customization.md`。ファイルの形の定義（`.flywheel/flows/<名前>.yaml`）の指示文の探し方・検査・実行の写しは、上の「ワークスペースの定義（フローのカスタマイズ S1）」にある。この節の「ハッシュ」は、`content_sha256`（定義・指示文・出力の型・スクリプトのすべてを含む。上の節の「版の印」。#1254）と `sha256`（上の節の「定義のハッシュ」）の 2 つ。
@@ -261,7 +271,7 @@ llm のステップがステップの上限（claude の結果の subtype `error
 - `display_name` の規則: 文字列で、空（空白だけを含む）でない・改行と制御文字を含まない・100 文字以下。
 - `flow.json` のキーは `display_name` と `derived_from`（派生元。複製の口が書く。`null` は派生元なし）の 2 つだけ。`derived_from` のキーは `name`・`display_name`・`source`（`builtin`・`workspace`）・`layout`（`builtin`・`file`・`folder`）・`content_sha256`・`lineage`・`flywheel_version`・`copied_at` で、値はすべて文字列。知らないキー・JSON のオブジェクトとして読めない・規則に合わない値は、その定義の検査の誤り。
 - **表示名が無いとき**（ファイルの形・`flow.json` の無いフォルダーの形・`display_name` を省いた `flow.json`）: 内部の名前が表示名になる。
-- **組み込みの表示名**: `ticket` は「標準」、`ticket-light` は「簡略」。ほかの組み込みは内部の名前。
+- **組み込みの表示名**: `ticket` は「標準」、`ticket-light` は「簡略」。ほかの組み込み（`ticket-v2` を含む）は、読み取りの口では内部の名前のまま。
 - **系統の名前**（`lineage`）: `derived_from.lineage` があればその値、無ければ内部の名前。名前で切り替わる振る舞い（`ticket-codex` 系のレビューの指摘のまとめ方など）は、フローの名前か系統の名前のどちらかが当たれば掛かる。`gh pr merge` を許すかの判断には使わない。
 
 ### 複製の手順
@@ -295,6 +305,23 @@ flywheel flow copy [--name <内部の名前>] [--display-name <表示名>] <元�
 
 - **写したサブエージェントの定義（`agents/`）は実行に使わず、書き換えても振る舞いは変わらない。** 実行はプラグインの定義を使う（`agents/` を実行に使うのは #1826 の②）。
 - **サブエージェントの定義はハッシュ（#1254 の `content_sha256`）に入らず、プラグインを上げてサブエージェントの中身が変わってもハッシュは変わらない**（#1826 の②で入れる）。
+
+### 実装のステップの指示文の差し替え（ticket-v2）
+
+`ticket-v2` の実装の進め方は、`implement` の `prompt:` を差し替えて選ぶ。組み込みに 2 つある。
+
+| 指示文 | 進め方 |
+|---|---|
+| `prompts/ticket-v2-implement.md`（組み込みの `ticket-v2` が指す既定） | 受入基準の結合の試験を先に書き（Red）、細かい振る舞いは TDD で 1 項目ずつ進め、受入基準の試験が Green になるまで回す |
+| `prompts/ticket-v2-implement-acceptance-only.md` | 受入基準の試験を先に書いて Green にするまで実装し、受入基準の試験より細かい新しい試験は書かない（既存の試験を変更に合わせて直すことはする） |
+
+手順（写した定義で差し替える）:
+
+1. `flywheel flow copy ticket-v2` で複製する（上の「複製の手順」）。
+2. 複製の `prompts/` には、元の定義が指す指示文（既定の `ticket-v2-implement.md`）だけが入る。差し替え先の指示文は、リポジトリの `internal/flow/assets/files/workflows/prompts/ticket-v2-implement-acceptance-only.md` を、複製の `prompts/` へ同じ名前で置く（フォルダーの形は、指示文をフォルダーの `prompts/` の中だけから読み、組み込みへ落ちない）。そのうえで、できた `flow.yaml` の `implement` ステップの `prompt: prompts/ticket-v2-implement.md` を `prompt: prompts/ticket-v2-implement-acceptance-only.md` に書き換える。
+3. `flywheel flow check <新しい名前>` で確かめ、委譲先の宣言の操作の `flow` に新しい名前を並べる。
+
+どちらの指示文でも、受入基準の試験は必須（試験にできない基準は理由を付けて「人が確かめる」へ回せる）で、`criteria_tests`・`unverified` を返す決まりは同じ。写した定義は複製したときの中身で動き、組み込みの `ticket-v2` が後で変わっても自動では変わらない。
 
 ### 読み取りの口
 
