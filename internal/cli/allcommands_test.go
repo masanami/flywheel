@@ -207,6 +207,9 @@ var allCommandSuccessCases = map[string]commandSuccessCase{
 	"settings set": {needsTTY: true, setup: func(_ *testing.T, _ string) []string {
 		return []string{"settings", "set", "--auto-cycle", "off"}
 	}},
+	"connectors add-flow-operation": {needsTTY: true, setup: func(t *testing.T, ws string) []string {
+		return connectorsAddSetup(t, ws)
+	}},
 	"goal list": {setup: func(t *testing.T, ws string) []string {
 		runJSON(t, ws, "goal", "add", "--relayed", "--session", "s", "--quote", "q", "--statement", "目標")
 		return []string{"goal", "list", "--status", "all"}
@@ -458,6 +461,8 @@ func confirmTargetFor(name string, args []string) string {
 		return "goal"
 	case "settings set":
 		return "settings" // core.SettingsAttestationTarget
+	case "connectors add-flow-operation":
+		return "connectors" // core.ConnectorsAttestationTarget
 	}
 	return args[len(strings.Fields(name))]
 }

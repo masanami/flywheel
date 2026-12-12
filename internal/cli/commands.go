@@ -476,6 +476,13 @@ func defaultCommands() []Command {
 			Run:           runSettingsSet,
 		},
 		{
+			// 宣言（connectors.json）の form: flow の委譲先へ、フローを動かす操作を末尾に 1 つ足す。本人確認つき（端末か --relayed）。
+			Path:          []string{"connectors", "add-flow-operation"},
+			RequiresStore: true,
+			Flags:         append([]flagDef{{Name: "connector", HasValue: true, Required: true}, {Name: "flow", HasValue: true, Required: true}, {Name: "operation", HasValue: true}}, relayedFlags()...),
+			Run:           runConnectorsAddFlowOperation,
+		},
+		{
 			// 目標の一覧（読み取りだけ。既定は active）。
 			Path:          []string{"goal", "list"},
 			RequiresStore: true,

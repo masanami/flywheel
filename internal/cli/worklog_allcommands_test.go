@@ -228,6 +228,16 @@ var worklogCases = []worklogCase{
 		},
 	},
 	{
+		name: "connectors add-flow-operation", command: "connectors add-flow-operation",
+		setup: func(t *testing.T, ws string) []string {
+			return connectorsAddSetup(t, ws)
+		},
+		want: func(string) []wantActivity {
+			return []wantActivity{{"connectors", "connectors.json", "connector_operation_add", nil,
+				map[string]any{"connector": "flywheel-flow", "operation": "added-flow", "flow": "added-flow"}}}
+		},
+	},
+	{
 		name: "goal add", command: "goal add",
 		setup: func(*testing.T, string) []string {
 			return []string{"goal", "add", "--statement", "目標", "--due", "2027-03-31"}
