@@ -1656,6 +1656,7 @@ it("AC-157 #1229・フローのカスタマイズ S1: 既知の全ステップ�
     "セルフレビューの修正 self-review-fix",
     "レビュー review",
     "人の判断待ち review-human",
+    "続ける待ち review-continue",
     "CI ci-pending",
     "品質ゲートの失敗の判断待ち quality-failed",
     "品質ゲートの回し直しの判断待ち quality-stalled",

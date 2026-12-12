@@ -222,6 +222,15 @@ Linux だけで壊れうる変更（画面の見た目・疑似端末・子の�
 - レビュー対応の `continue` は、添え書き（`note`）を空で渡す（待ちからの遷移では、もとの添え書きを参照できないため）。もとの添え書きは、引き継いだ会話の中に残っている。
 - 直すステップ（`fix`）の時間切れは、対象にしていない（落ちた出力を、待ちからの遷移で渡し直せないため）。
 
+### レビュー対応の「続けるだけ」の待ち（`review-continue`。flywheel#1862）
+
+対象は、標準のフロー 6 本。`respond` が `continue_only`（コミットを足さず、コード・計画・範囲を変えずに、回し直すか続ければ進む）を返すと、人あての `review-human` ではなく、答える者を問わない `review-continue`（`decider: any`・`inputs: [respond, abort]`）で止まる。
+
+- 出力の型は `schemas/respond-result-continue.json`（`outcome` に `continue_only` を足した版）、Claude の版の指示文は `prompts/ticket-respond-continue.md`。`ticket-v2` が共用する `schemas/respond-result.json`・`prompts/ticket-respond.md` は変えない。
+- `respond` は `respond` へ戻り、添え書きは直前の `human_question`、`note_source` は `continue`。戻れるのは上限 `continue`（2。この unit の累計。`step_continue` とは別）まで。尽きたら `review-human`（detail は直前の `human_question`）で止まる。`abort` は `aborted_by_caller` で終わる。
+- `needs_human`・`merge-review` の `blocked`・`merge` の `mismatch`・`blocked` は `review-human`（人あて）のまま。`review-continue` から宛先へ入れる操作（`land`・`ready`）には届かない。
+- ゲートの欄 `run_record_basis: true` を持つ待ちは、契約の `requested_action` に `run_record_basis: true` を出す（偽・ゲートでない待ちでは欄を出さない）。`decider: human` のゲートと `type: observe` のゲートには書けない（定義の検査が断る）。組み込みでは `review-continue` だけが真。
+
 ### 予算の上限の関門（flywheel#1429）
 
 llm のステップがステップの上限（claude の結果の subtype `error_max_budget_usd`）か実行全体の上限（残りが起動の最小額に満たない）に当たったら、実行を失敗にせず、組み込みのゲート `budget` で待たせる（`engine/budget.go`）。定義が `on.budget_exhausted` を書いているステップは、関門で待たせない（起動しなかったときはその遷移に従い、claude が上限に当たったときは足す前と同じ `step_error`）。`spec-draft` と `reflect` は、呼び出し元が失敗の結果を受けて扱うので、足す前のまま失敗で終える（直下の `flow` が `Engine.FailOnBudget` を立てる）。ステップの id と組み込みのゲートの名前が重ならないよう、`budget` はステップの id に使えない。

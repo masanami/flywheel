@@ -485,6 +485,7 @@ export const STEP_LABELS: Record<string, string> = {
   "self-review-fix": "セルフレビューの修正",
   review: "レビュー",
   "review-human": "人の判断待ち",
+  "review-continue": "続ける待ち",
   "ci-pending": "CI",
   "quality-failed": "品質ゲートの失敗の判断待ち",
   "quality-stalled": "品質ゲートの回し直しの判断待ち",

@@ -55,11 +55,17 @@ type ChildQuestion struct {
 // 手が answer のとき、答えの件数が問いの数と合うこと・全部の問いに答えていること（null の要素が無い）・選択肢がある問いの答えが選択肢の見出しのどれかであること・
 // 問いごとに根拠として数えられる basis が 1 件以上あること（root はワークスペースの根）を確かめる。不備は BadOutput の flaw。
 func inspectChildQuestionOutput(run *RunJudgmentResult, offered []SupervisorHand, questions []ChildQuestion, root string) (*SVOutput, *svOutputFlaw) {
+	return inspectChildQuestionOutputIn(run, offered, questions, root, "")
+}
+
+// inspectChildQuestionOutputIn は inspectChildQuestionOutput に、その待ちの実行の記録の場所 runRecordDir（runRecordLocation の値。
+// 契約の待ちで run_record_basis が真のときだけ渡す。空なら無し）の下の通常のファイルも根拠として数える版。
+func inspectChildQuestionOutputIn(run *RunJudgmentResult, offered []SupervisorHand, questions []ChildQuestion, root, runRecordDir string) (*SVOutput, *svOutputFlaw) {
 	out, flaw := inspectSupervisorOutput(run, offered)
 	if flaw != nil || out.Hand != HandAnswer {
 		return out, flaw
 	}
-	if err := checkChildAnswers(out.Answers, questions, root); err != nil {
+	if err := checkChildAnswers(out.Answers, questions, root, runRecordDir); err != nil {
 		return nil, &svOutputFlaw{Reason: fmt.Sprintf("スーパーバイザーの答えに不備があった（%v）", err), BadOutput: true}
 	}
 	return out, nil
@@ -78,7 +84,7 @@ func allAnswered(answers []*SVAnswer) ([]SVAnswer, error) {
 }
 
 // checkChildAnswers は答え answers が問い questions に対して成り立つかを確かめる。
-func checkChildAnswers(answers []*SVAnswer, questions []ChildQuestion, root string) error {
+func checkChildAnswers(answers []*SVAnswer, questions []ChildQuestion, root, runRecordDir string) error {
 	if len(answers) != len(questions) {
 		return fmt.Errorf("答えの件数 %d が問いの数 %d と合わない", len(answers), len(questions))
 	}
@@ -99,7 +105,7 @@ func checkChildAnswers(answers []*SVAnswer, questions []ChildQuestion, root stri
 				return fmt.Errorf("問い %d の答え %q が選択肢にない", i+1, a.Answer)
 			}
 		}
-		if countableBasis(root, a.Basis) == 0 {
+		if countableBasisIn(root, runRecordDir, a.Basis) == 0 {
 			return fmt.Errorf("問い %d に、根拠として数えられる場所（ワークスペースの中の通常のファイル）がない", i+1)
 		}
 	}

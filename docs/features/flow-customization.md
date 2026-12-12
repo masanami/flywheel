@@ -161,6 +161,26 @@ S5（フローのベース。masanami/flywheel#1828）では、フローの組�
 - [ ] レビューの 1 回ごとに、ステップの記録（費用・時間・指摘の数）が残り、タスクの詳細で見える
 - [ ] レビューのステップを通らずに PR へ進む実行は、レビューのステップを外した定義を使ったときだけにする（組み込みの定義では、いまと同じくレビューを省けない）
 
+### レビュー対応の続ける待ち（`review-continue`。#1862）
+
+仕様の全文は [レビュー対応の「続けるだけ」の待ち](review-continue.md)。ここでは、フローの定義の側（組み込みの `ticket`・`ticket-light`・`ticket-codex`・`ticket-codex-claude-review`・`ticket-light-codex`・`ticket-light-codex-claude-review` の 6 つ）が持つ決まりを書く。`ticket-v2`・`reflect`・`spec-draft` の定義は変えない。
+
+- **`continue_only`**: レビュー対応のステップ（`respond`）の `outcome` は `pushed`・`no_change`・`needs_human`・`continue_only` の 4 値。`continue_only` は、この段でコミットを足しておらず、コード・計画・範囲を変えずに同じステップを回し直す（品質の検査のやり直し・途中の作業の続き）だけで進む見込みのときだけ返す。設計の変更・重大な指摘・この段の変更と関係しうる検査の失敗・push できない・人の決定が要るときは、今までどおり `needs_human`。`continue_only` のときも `human_question` は空にしない。
+- **出力の型と指示文の置き場**: 6 定義は、`outcome` に `continue_only` を足した出力の型 `schemas/respond-result-continue.json` を使う。指示文は、Codex の版が `prompts/codex-ticket-respond.md` を書き換え、Claude の版（`ticket`・`ticket-light`）は `prompts/ticket-respond-continue.md`（`ticket-respond.md` の写しに `continue_only` の決まりを足したもの）を使う。`ticket-v2` が共用している `schemas/respond-result.json` と `prompts/ticket-respond.md` は書き換えない（型に値を足すと、`ticket-v2` の `respond` が全部の `outcome` に遷移を持つ検査に落ちるうえ、`ticket-v2` の指示文が返せない値を勧めることになる）。
+- **ゲート `review-continue`**: `kind: gate`・`type: input`・`decider: any`・`inputs: [respond, abort]`。`respond` の `continue_only` はここへ進み、待ちの detail は `respond` が返した `human_question`。`contract_kind` は書かず、契約では `kind: answer`（`resolvable_by` なし）で見える。`land`・`ready` は入力に持たない（このゲートから宛先へ入れる道は無い）。
+- **戻り方**: `respond` を渡すと、`respond` へ戻る。添え書き（`note`）は直前の `human_question`、出どころの印（`note_source`）は定数 `continue`（ゲートの添え書き `$gate.note` は使わない。答える者が人とは限らない）。戻れる回数は `limits.continue: 2`（この unit の累計。時間切れの待ちの `step_continue` とは別）で、尽きたら `respond` へ戻らず `review-human` で止まる（detail は直前の `human_question`）。`abort` は失敗の値 `aborted_by_caller` で終わる（人が答えたとは限らないので `aborted_by_human` と分ける）。
+- **ゲートの欄 `run_record_basis`**: 真偽（既定は偽）。真のゲートの待ちは、契約の `requested_action` に `run_record_basis: true` を出す（偽・ゲートでない待ちでは欄を出さない）。答える側が、その待ちを出した実行の記録を根拠に示してよい印で、組み込みの 6 定義では `review-continue` だけが真。`decider: human` のゲートと `type: observe` のゲートに真を書いた定義は、定義の検査で断る（人あてのゲートの待ちは AI へ回らないので、印が意味を持たない）。
+- **人あてのゲートは AI が答えない**: `review-human`・`human-merge`・`design-deviation` などの `decider: human` のゲートは、`decider`・入力を変えない。統合ブランチへマージできなかった待ち（`merge-review` の `blocked`、`merge` の `mismatch`・`blocked`）と `respond` の `needs_human` は、今までどおり `review-human` へ進む。AI が先に受ける待ちは、定義で `decider: any`（か `parent`）のゲートとして分ける。`review-continue` から進める先は `respond`（その後は品質ゲート → PR の更新 → CI → レビュー待ち）だけで、既定ブランチ・統合ブランチへ入れる操作に届かない。
+- **変えないもの**: 時間切れの待ち（`respond-stalled` など。`decider: any`・`limits.step_continue`）の振る舞い、`review`・`review-human`・`respond-stalled` から `respond` へ進む既存の経路の `note_source`。
+
+- [ ] 6 定義の `respond` の出力の型で、`outcome` の許す値は `pushed`・`no_change`・`needs_human`・`continue_only` である
+- [ ] 6 定義に `review-continue`（`kind: gate`・`type: input`・`decider: any`・`inputs: [respond, abort]`）があり、入力に `land`・`ready` を持たない
+- [ ] `respond` が `continue_only` を返すと `review-continue` で止まり、待ちの detail に `human_question` が載る。`needs_human`・`merge-review` の `blocked`・`merge` の `mismatch`・`blocked` は今までどおり `review-human` で止まる
+- [ ] `review-continue` の待ちは、契約の `requested_action` で `kind: answer`・`resolvable_by` なし・`run_record_basis: true` で出る。`review-human`・`ci-pending` の待ちは `run_record_basis` を出さない
+- [ ] `review-continue` で `respond` を渡すと、`respond` は `note` に直前の `human_question`、`note_source` に `continue` を受けて走る。レビュー待ちから `respond` へ進む既存の経路の `note_source` は `review` のまま
+- [ ] `review-continue` から `respond` へ戻るのが unit で 3 回目になるときは、`respond` へ戻らず `review-human` で止まる。`abort` は `aborted_by_caller` で終わる
+- [ ] 6 定義で `run_record_basis: true` を持つゲートは `review-continue` だけ。`decider: human` のゲートと `type: observe` のゲートに真を書いた定義は、定義の検査で断られる
+
 ### フローのベース（S5）
 
 基準は「受入基準」の節。ここでは利用者から見える振る舞いをまとめる。

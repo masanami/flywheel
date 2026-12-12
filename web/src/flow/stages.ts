@@ -59,6 +59,7 @@ export const STEP_STAGES: Record<string, FlowStage> = {
   respond: "review",
   "head-check": "review",
   "review-human": "review",
+  "review-continue": "review",
   "respond-stalled": "review",
   "promotion-gate": "review",
   // マージ: 入れる・片付け

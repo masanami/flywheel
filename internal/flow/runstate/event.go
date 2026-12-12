@@ -305,6 +305,9 @@ type GateOpened struct {
 	// Refresh はゲートの定義の refresh（pr-head。§5.6.2）。status が待っている間に PR の先頭を取り直してよいゲートの印。
 	// 開いたときに写すので、定義を読み直さずに（畳み込みの中で）許す場面を決められる。
 	Refresh string `json:"refresh,omitempty"`
+	// RunRecordBasis はゲートの定義の run_record_basis（真のときだけ true。偽は省く）。契約の出力が requested_action.run_record_basis を
+	// 定義を読み直さずに決められるよう、開いたときに写しておく。
+	RunRecordBasis bool `json:"run_record_basis,omitempty"`
 	// Detail はゲートへの遷移の detail（参照 1 つ）を解決した文（戻った理由など）。開き直すたびに置き換わる。
 	Detail string `json:"detail,omitempty"`
 	// Budget は予算の上限の関門だけが持つ、止まった理由。
