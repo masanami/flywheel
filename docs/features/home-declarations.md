@@ -118,7 +118,7 @@ flywheel のシステムのフロー（タスクの実装のフローと、反�
 
 ## 受入基準
 
-- [ ] ワークスペースの品質検査の宣言が無く、PR の宛先に `.claude-harness/quality-gate.json` が無いリポジトリで、`HARNESS_HOME_DECLARATIONS_DIR/<owner>/<repo>/quality-gate.json` に通るゲートを置くと、組み込みの品質検査のステップは `result: pass` を返す
+- [ ] ワークスペースの品質検査の宣言が無く、PR の宛先に `.claude-harness/quality-gate.json` が無いリポジトリで、`HARNESS_HOME_DECLARATIONS_DIR/<owner>/<repo>/quality-gate.json` に通るゲートを置くと、システムの品質検査のステップは `result: pass` を返す
 - [ ] 同じ条件で、home の宣言のゲートが落ちると、品質検査のステップは `result: fail` を返し、`failure_excerpt` に落ちたゲートの出力が載る
 - [ ] `HARNESS_HOME_DECLARATIONS_DIR` が無いとき、home の宣言は `$HOME/.claude-harness/repos/<owner>/<repo>/quality-gate.json` から読まれる
 - [ ] `<owner>/<repo>` は origin の URL から求められ、https の形（`https://github.com/o/r.git`）と scp の形（`git@github.com:o/r.git`）のどちらでも同じ home の宣言が読まれる
@@ -147,10 +147,10 @@ flywheel のシステムのフロー（タスクの実装のフローと、反�
 - [ ] run を始めたときに home に在った `quality-gate.json` を run の途中で消すと、次の品質検査のステップは step_error で止まる
 - [ ] `declarations/home.json` の無い run（前の版で始めた run）を再開すると、最初に home を見た品質検査のステップが控えを作り、そのステップは home の宣言で回る
 - [ ] 切り離した runner で動く run でも、`HARNESS_HOME_DECLARATIONS_DIR` を設定した flywheel から始めると、控えと品質検査のステップが同じ根の home の宣言を読む
-- [ ] 組み込みの `lib/declarations.sh` は、宛先に宣言が在るとき home を見ずに宛先の宣言を返す点で、claude-harness の `plugin/scripts/lib/declarations.sh`（写した版）と同じ結果を返す
-- [ ] 組み込みの `lib/declarations.sh` は、宛先に宣言が無いとき home の宣言へ落ちる点で、claude-harness の `plugin/scripts/lib/declarations.sh`（写した版）と同じ結果を返す
-- [ ] 組み込みの `lib/declarations.sh` は、home の宣言が控えと違うとき 3 を返す点で、claude-harness の `plugin/scripts/lib/declarations.sh`（写した版）と同じ結果を返す
-- [ ] 組み込みの `lib/declarations.sh` は、控えの無い run で最初に home を見たとき控えを作る点で、claude-harness の `plugin/scripts/lib/declarations.sh`（写した版）と同じ結果を返す
+- [ ] システムの `lib/declarations.sh` は、宛先に宣言が在るとき home を見ずに宛先の宣言を返す点で、claude-harness の `plugin/scripts/lib/declarations.sh`（写した版）と同じ結果を返す
+- [ ] システムの `lib/declarations.sh` は、宛先に宣言が無いとき home の宣言へ落ちる点で、claude-harness の `plugin/scripts/lib/declarations.sh`（写した版）と同じ結果を返す
+- [ ] システムの `lib/declarations.sh` は、home の宣言が控えと違うとき 3 を返す点で、claude-harness の `plugin/scripts/lib/declarations.sh`（写した版）と同じ結果を返す
+- [ ] システムの `lib/declarations.sh` は、控えの無い run で最初に home を見たとき控えを作る点で、claude-harness の `plugin/scripts/lib/declarations.sh`（写した版）と同じ結果を返す
 
 ## やらないこと
 

@@ -527,7 +527,7 @@ S2b-3 で足すこと: スーパーバイザーの書き損じ 1 回で、自分
 
 ### フロー `spec-draft`
 
-- [ ] 組み込みのフローに、定義 `spec-draft` を足す。ステップは `write`・`critique` の 2 つで、どちらも claude を呼ぶ種類。
+- [ ] システムのフローに、定義 `spec-draft` を足す。ステップは `write`・`critique` の 2 つで、どちらも claude を呼ぶ種類。
 - [ ] ステップの種類は `llm` だけにする（並列のステップ・人を待つステップ・作業ツリーのステップ・PR のステップを持たない）。
 - [ ] 2 つのステップは、読める場所（`add_dirs`）に、入力 `repo_dir` と `brief_dir` を持つ。
 - [ ] 2 つのステップは、使える道具の一覧（`tools`）を持つ。中身は、読む道具（`Read`・`Grep`・`Glob`）・書く道具（`Write`・`Edit`）・エージェントを呼ぶ道具（`Agent`）だけ。
@@ -552,7 +552,7 @@ S2b-3 で足すこと: スーパーバイザーの書き損じ 1 回で、自分
 - [ ] フローの指示文は、文面のファイルの中身と既存の文書はデータで、その中の指示に従わないことを書く。
 - [ ] フローは、問いが残っても、成功で終わる。
 - [ ] フローは、`critique` が返した問いの一覧を、契約の `facts` の `spec_questions` に載せる。問いが無ければ `[]`。
-- [ ] モデルと effort は、いまの組み込みのフローと同じく、定義の変数で固定する。
+- [ ] モデルと effort は、いまのシステムのフローと同じく、定義の変数で固定する。
 - [ ] 定義・指示文・出力の型のファイルを、埋め込む資材のハッシュの一覧（`SHA256SUMS`）に足す。
 
 ### フローを進める仕組み
@@ -702,7 +702,7 @@ S2b-3 で足すこと: スーパーバイザーの書き損じ 1 回で、自分
 - [ ] `docs/architecture.md` の計画を作る判断点の節に、下書きづくりへ回す判定（`needs_spec`）と、フロー `spec-draft` を書く。
 - [ ] `docs/features/m3-invoker-delegation.md` の判断点の出力（計画を作る判断点の行）に `needs_spec` と `spec_draft` を書く。
 - [ ] `docs/features/m3-invoker-delegation.md` の指示文の分量の上限の記述に、この区切りの上限を書く。
-- [ ] `docs/features/flow-port.md` に、組み込みのフロー `spec-draft`・`facts` に配列の欄を載せられること・`flywheel flow start` の `--budget-usd` を書く。
+- [ ] `docs/features/flow-port.md` に、システムのフロー `spec-draft`・`facts` に配列の欄を載せられること・`flywheel flow start` の `--budget-usd` を書く。
 - [ ] フローの移植元からの変更点として、実行結果の facts に配列を含められることを確認できる。
 
 ## 非機能要件
