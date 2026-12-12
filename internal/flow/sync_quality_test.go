@@ -68,6 +68,7 @@ func TestLandSyncConflictThenQualityFailureDoesNotPushTheSyncCommit(t *testing.T
 	f.respond(6, claudeStructured(map[string]any{"outcome": "failure", "summary": "直せなかった", "deviation_report": ""}, 0.5))
 	f.ghFile("quality-fail", "")
 	f.landByResume(id, head)
+	f.sendQualityFailureToFix(id) // #1901: 落ちたら待ちで止まる。fix で直すステップへ回す
 	f.waitRunnerExit(id)
 	d := waitEnd(f, id)
 	if d.State != "failed" {
@@ -76,7 +77,7 @@ func TestLandSyncConflictThenQualityFailureDoesNotPushTheSyncCommit(t *testing.T
 	}
 
 	joined := strings.Join(f.lightEvents(id).all, " ")
-	for _, want := range []string{"land:behind→land-sync", "land-sync:conflict→land-sync-resolve", "land-sync-resolve:resolved→land-sync", "land-sync:synced→quality", "quality:fail→fix"} {
+	for _, want := range []string{"land:behind→land-sync", "land-sync:conflict→land-sync-resolve", "land-sync-resolve:resolved→land-sync", "land-sync:synced→quality", "quality:fail→quality-failed", "quality-failed:fix→fix"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("transitions lack %q: %s", want, joined)
 		}
@@ -110,10 +111,11 @@ func TestLandSyncConflictThenQualityFailureIsFixedAndOnlyThePassingHeadIsPushed(
 	f.ghFile("quality-fail", "")
 	f.ghFile("quality-fail-once", "")
 	f.landByResume(id, head)
+	f.sendQualityFailureToFix(id) // #1901: 落ちたら待ちで止まる。fix で直すステップへ回す
 	f.reviewWait(id)
 
 	joined := strings.Join(f.lightEvents(id).all, " ")
-	for _, want := range []string{"land-sync:synced→quality", "quality:fail→fix", "fix:pass→self-review", "quality:pass→publish", "publish:updated→ci", "linux-ci:not_needed→review"} {
+	for _, want := range []string{"land-sync:synced→quality", "quality:fail→quality-failed", "quality-failed:fix→fix", "fix:pass→self-review", "quality:pass→publish", "publish:updated→ci", "linux-ci:not_needed→review"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("transitions lack %q: %s", want, joined)
 		}
@@ -154,13 +156,14 @@ func TestLandSyncWithoutConflictAlsoGatesBeforeThePush(t *testing.T) {
 	f.respond(5, claudeStructured(map[string]any{"outcome": "failure", "summary": "直せなかった", "deviation_report": ""}, 0.5))
 	f.ghFile("quality-fail", "")
 	f.landByResume(id, head)
+	f.sendQualityFailureToFix(id) // #1901: 落ちたら待ちで止まる。fix で直すステップへ回す
 	f.waitRunnerExit(id)
 	if d := waitEnd(f, id); d.State != "failed" {
 		f.dumpRun(id)
 		t.Fatalf("state = %s (%s), want failed", d.State, d.Summary)
 	}
 	joined := strings.Join(f.lightEvents(id).all, " ")
-	if !strings.Contains(joined, "land-sync:synced→quality quality:fail→fix") {
+	if !strings.Contains(joined, "land-sync:synced→quality quality:fail→quality-failed quality-failed:fix→fix") {
 		t.Errorf("transitions: %s", joined)
 	}
 	if got := f.originHead(); got != head {
@@ -193,9 +196,15 @@ func TestMergeSyncConflictThenQualityFailureIsFixedAndOnlyThePassingHeadIsPushed
 	f.ghFile("quality-fail", "")
 	f.ghFile("quality-fail-once", "")
 	f.ready(id)
+	// 品質ゲートが落ちて待ちが開いた時点では、取り込みのコミットは PR のブランチへ push されていない。
+	f.waitGate(id, "quality-failed")
+	if got := f.originHead(); got != head {
+		t.Fatalf("the PR branch is at %s while quality-failed is open, want the unchanged head %s (the sync commit must not be pushed)", got, head)
+	}
+	f.sendQualityFailureToFix(id) // #1901: 落ちたら待ちで止まる。fix で直すステップへ回す
 	f.reviewWait(id)
 
-	f.assertPath(id, "merge-sync:conflict→merge-sync-resolve", "merge-sync:synced→quality", "quality:fail→fix", "quality:pass→publish", "publish:updated→ci", "linux-ci:not_needed→review")
+	f.assertPath(id, "merge-sync:conflict→merge-sync-resolve", "merge-sync:synced→quality", "quality:fail→quality-failed", "quality-failed:fix→fix", "quality:pass→publish", "publish:updated→ci", "linux-ci:not_needed→review")
 	if strings.Contains(strings.Join(f.lightEvents(id).all, " "), "merge-push") {
 		t.Error("merge-push ran after the sync")
 	}

@@ -8,7 +8,7 @@ import (
 )
 
 // 取り込みの後の品質ゲート（sync_quality_test.go）を、Codex を主にした 4 本（ticket-codex・ticket-codex-claude-review・
-// ticket-light-codex・ticket-light-codex-claude-review）でも実行して確かめる。ticket・ticket-light は sync_quality_test.go。
+// ticket-light-codex・ticket-light-codex-claude-review）でも実行して確かめる。ticket（land-sync）・ticket-light（merge-sync）は sync_quality_test.go。
 
 type codexSyncCase struct {
 	flow       string // 起動に渡す名前（Codex を主にすると、組み込みの ticket 系の名前が Codex の版へ読まれる）
@@ -86,13 +86,14 @@ func TestCodexTicketsLandSyncConflictThenQualityFailureDoesNotPushTheSyncCommit(
 			c.respond(n+2, map[string]any{"outcome": "failure", "summary": "直せなかった", "deviation_report": ""})
 			c.f.ghFile("quality-fail", "")
 			c.f.landByResume(id, head)
+			c.f.sendQualityFailureToFix(id) // #1901: 落ちたら待ちで止まる。fix で直すステップへ回す
 			c.f.waitRunnerExit(id)
 			if d := waitEnd(c.f, id); d.State != "failed" {
 				c.f.dumpRun(id)
 				t.Fatalf("state = %s (%s), want failed", d.State, d.Summary)
 			}
 			joined := strings.Join(c.f.lightEvents(id).all, " ")
-			for _, want := range []string{"land-sync:conflict→land-sync-resolve", "land-sync:synced→quality", "quality:fail→fix"} {
+			for _, want := range []string{"land-sync:conflict→land-sync-resolve", "land-sync:synced→quality", "quality:fail→quality-failed", "quality-failed:fix→fix"} {
 				if !strings.Contains(joined, want) {
 					t.Errorf("transitions lack %q: %s", want, joined)
 				}
@@ -139,10 +140,11 @@ func TestCodexTicketsLandSyncConflictThenQualityFailureIsFixedAndOnlyThePassingH
 			c.f.ghFile("quality-fail", "")
 			c.f.ghFile("quality-fail-once", "")
 			c.f.landByResume(id, head)
+			c.f.sendQualityFailureToFix(id) // #1901: 落ちたら待ちで止まる。fix で直すステップへ回す
 			c.waitReview(id)
 
 			joined := strings.Join(c.f.lightEvents(id).all, " ")
-			for _, want := range []string{"land-sync:synced→quality", "quality:fail→fix", "quality:pass→publish", "publish:updated→ci", "linux-ci:not_needed→review"} {
+			for _, want := range []string{"land-sync:synced→quality", "quality:fail→quality-failed", "quality-failed:fix→fix", "quality:pass→publish", "publish:updated→ci", "linux-ci:not_needed→review"} {
 				if !strings.Contains(joined, want) {
 					t.Errorf("transitions lack %q: %s", want, joined)
 				}

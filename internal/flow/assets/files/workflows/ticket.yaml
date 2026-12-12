@@ -30,7 +30,7 @@
 #     含むときだけ PR を宛先へ入れる。宛先が動いていれば取り込み・push して review へ戻る（land-sync・land-sync-resolve・land-push）。
 #     land の後は、入れ終えるか review へ戻るまで、ほかの待ちへ移らない（docs/harness-runtime-design.md §5.6.2・overrides §6.2 の規則 7）。
 #     ただし取り込みで中身が変わった（land-sync・merge-sync の synced）道は、push の前に quality を通し、publish・ci・linux-ci を経て review へ戻る（flywheel#1854）。
-#     この道には ci-pending・design-deviation・予算の関門があり、その待ちへ移りうる。印（interrupted_after_land）が効く区間もそこまで延びる
+#     この道には quality-failed・quality-stalled・ci-pending・design-deviation・予算の関門があり、その待ちへ移りうる。印（interrupted_after_land）が効く区間は、quality・publish・ci・linux-ci まで延びる（quality が落ちた・止まったときは、その待ちでラウンドが終わる）
 #   - 最上位に facts を書く（#388 の S3-4）。self_review は implement・fix・respond のうち、最後に成功して終わり self_review を返した段の値で、
 #     接続契約の facts.self_review に出る（fix・respond の self_review は必須の欄で、実行していなければ not_run を返す。欄を返さなかった段は値を変えない、は facts の一般の決まり。docs/harness-runtime-design.md §5.6.2）
 #   - review・review-human の respond を、resume の添え書き（$gate.note）を respond へ渡す goto にし、note: optional を付ける

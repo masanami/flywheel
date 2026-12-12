@@ -86,8 +86,8 @@ func TestSyncedPathsToReviewPassTheQualityGate(t *testing.T) {
 	}
 }
 
-// 品質ゲートの結果の行き先は、取り込みの後も同じ。落ちたら直し（fix。上限は既存の rework）、宣言が無ければ quality_gate_undeclared、
-// 通ったら publish（既存の PR なので、取り込みのコミットを push して ci・linux-ci を経てレビュー待ちへ戻る）。
+// 品質ゲートの結果の行き先は、取り込みの後も同じ。落ちたら待ち（quality-failed）で止まり、直しを選ぶと fix（上限は既存の rework）、
+// 宣言が無ければ quality_gate_undeclared、通ったら publish（既存の PR なので、取り込みのコミットを push して ci・linux-ci を経てレビュー待ちへ戻る）。
 func TestQualityGateOutcomesAreSharedWithTheSyncPath(t *testing.T) {
 	for _, id := range ticketFlows {
 		wf := parseEmbedded(t, id)
@@ -101,17 +101,24 @@ func TestQualityGateOutcomesAreSharedWithTheSyncPath(t *testing.T) {
 		if got := target(t, wf, "quality", "pass"); got != "publish" {
 			t.Errorf("%s: quality.pass goes to %s, want publish", id, got)
 		}
-		fix := q.OnFor("fail")
+		if f := q.OnFor("fail"); f == nil || f.Kind != workflow.TGate || f.Target != "quality-failed" {
+			t.Errorf("%s: quality.fail = %+v, want the quality-failed wait", id, f)
+		}
+		// 待ちから直しを選ぶと fix へ進み、上限は既存の rework を共有する。超えたら quality_gate_red で失敗する。
+		var fix *workflow.Transition
+		if w := wf.Step("quality-failed"); w != nil {
+			fix = w.OnFor("fix")
+		}
 		if fix == nil || fix.Kind != workflow.TGoto || fix.Target != "fix" || fix.Limit != "rework" || fix.Exhausted == nil || fix.Exhausted.Reason != "quality_gate_red" {
-			t.Errorf("%s: quality.fail = %+v, want fix limited by rework, then quality_gate_red", id, fix)
+			t.Errorf("%s: quality-failed.fix = %+v, want fix limited by rework, then quality_gate_red", id, fix)
 		}
 		if u := q.OnFor("undeclared"); u == nil || u.Kind != workflow.TFail || u.Reason != "quality_gate_undeclared" {
 			t.Errorf("%s: quality.undeclared = %+v, want fail quality_gate_undeclared", id, u)
 		}
-		// 新しい上限・数えは足さない。
+		// この変更で新しい上限・数えは足さない（待ちからの回し直し・続ける回数の quality_rerun・step_continue・continue は、別の変更が足したもの）。
 		for _, l := range wf.Limits {
 			switch l.Name {
-			case "budget_usd", "rework", "self_review", "sync_resolve":
+			case "budget_usd", "rework", "self_review", "sync_resolve", "quality_rerun", "step_continue", "continue":
 			default:
 				t.Errorf("%s: unexpected limit %s", id, l.Name)
 			}
