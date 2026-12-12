@@ -102,6 +102,8 @@ func runServe(a Args) (any, error) {
 	// フローの一覧と詳細の API が定義を読む口（同じ実行ファイルの flow list・flow show を起動する）。実行ファイルのパスが取れなければ渡さない（API は 503）。
 	if exe, exeErr := os.Executable(); exeErr == nil {
 		srv.SetFlowReader(invoker.NewLauncherWithLookPath(a.LookPath), exe)
+		// フローの複製の API が複製を行う口（同じ実行ファイルの flow copy --json を起動する。実行ファイルのパスは読み取りの口と同じ）。
+		srv.SetFlowCopier(invoker.NewLauncherWithLookPath(a.LookPath))
 	}
 	if control != nil && restarting {
 		if err := srv.VerifyUpdateReady(); err != nil {

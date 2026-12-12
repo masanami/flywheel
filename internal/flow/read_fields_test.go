@@ -307,7 +307,7 @@ func TestFlowCopyEmitsTheResultAsJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &doc); err != nil {
 		t.Fatalf("copy --json: %v\n%s", err, out)
 	}
-	assertKeys(t, "copy", doc, "name", "display_name", "path", "prompts_copied")
+	assertKeys(t, "copy", doc, "name", "display_name", "path", "prompts_copied", "source_name")
 	dir := filepath.Join(FlowsDir(f.ws), "ticket-copy")
 	if doc["name"] != "ticket-copy" || doc["display_name"] != "標準 のコピー" || doc["path"] != dir {
 		t.Errorf("copy = %v", doc)

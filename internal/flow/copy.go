@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -47,6 +48,30 @@ type CopyOptions struct {
 	JSON bool
 }
 
+// ErrCopySourceMissing は、複製の元がワークスペースにも組み込みにも無いこと。ErrCopyRefused は、元が複製できないこと
+// （名前が規則に合わない・検査に落ちる・中身を読めない）。どちらも何も書かずに終わる。errors.Is で見分ける（文面は変えない）。
+var (
+	ErrCopySourceMissing = errors.New("flow: the copy source does not exist")
+	ErrCopyRefused       = errors.New("flow: the copy source cannot be copied")
+)
+
+// kindError は文面を変えずに、種類（ErrCopy…）を errors.Is で見分けられるようにする。
+type kindError struct{ kind, err error }
+
+func (e kindError) Error() string   { return e.err.Error() }
+func (e kindError) Unwrap() []error { return []error{e.err, e.kind} }
+
+// copyLocks は、同じプロセスの中で、同じワークスペースの複製を 1 つずつにする鍵（ワークスペースの絶対パスごと）。内部の名前・表示名の番号を数えてから
+// 置き場へ移すまでの間に、ほかの複製が同じ番号を取らないようにする。
+var copyLocks sync.Map
+
+func lockCopy(workspace string) (unlock func()) {
+	v, _ := copyLocks.LoadOrStore(filepath.Clean(workspace), &sync.Mutex{})
+	mu := v.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
+}
+
 // copyDoc は copy --json の出力。
 type copyDoc struct {
 	// Name は新しい内部の名前、DisplayName は新しい表示名、Path はできたフォルダーの絶対パス。
@@ -55,6 +80,26 @@ type copyDoc struct {
 	Path        string `json:"path"`
 	// PromptsCopied は写した指示文の本数（サブエージェントの控えは数えない）。
 	PromptsCopied int `json:"prompts_copied"`
+	// SourceName は実際に複製した元の定義の内部の名前（派生元の記録 derived_from.name と同じ）。主の AI が codex のワークスペースでは、
+	// 組み込みの ticket を複製すると ticket-codex になるので、頼まれた名前と違うことがある。
+	SourceName string `json:"source_name"`
+}
+
+// 複製できなかったときの終了コード（標準出力には何も出さず、理由は標準エラーに出す）。元が無い・元が複製できないは、画面の複製の API が
+// 失敗の種類を見分けるために分ける。それ以外の失敗は ExitFailed。
+const (
+	ExitCopySourceMissing = 3
+	ExitCopyRefused       = 4
+)
+
+func copyExitCode(err error) int {
+	switch {
+	case errors.Is(err, ErrCopySourceMissing):
+		return ExitCopySourceMissing
+	case errors.Is(err, ErrCopyRefused):
+		return ExitCopyRefused
+	}
+	return ExitFailed
 }
 
 // writeCopiedFile は複製の 1 ファイルを書く（試験が途中の失敗を起こすために差し替える）。
@@ -67,7 +112,7 @@ func Copy(env Env, o CopyOptions) int {
 	res, err := copyFlow(env, o)
 	if err != nil {
 		logf(env.Stderr, "flywheel flow: 複製しない: %v\n", err)
-		return ExitFailed
+		return copyExitCode(err)
 	}
 	if o.JSON {
 		return writeReadDoc(env, res)
@@ -77,8 +122,9 @@ func Copy(env Env, o CopyOptions) int {
 }
 
 func copyFlow(env Env, o CopyOptions) (copyDoc, error) {
+	defer lockCopy(env.Workspace)()
 	if !flowName.MatchString(o.Source) {
-		return copyDoc{}, fmt.Errorf("フローの名前 %q は使えない（英小文字で始まり、英小文字・数字・- だけ）", o.Source)
+		return copyDoc{}, kindError{ErrCopyRefused, fmt.Errorf("フローの名前 %q は使えない（英小文字で始まり、英小文字・数字・- だけ）", o.Source)}
 	}
 	if o.DisplayName != nil {
 		if msg := newDisplayNameMsg(*o.DisplayName); msg != "" {
@@ -105,14 +151,14 @@ func copyFlow(env Env, o CopyOptions) (copyDoc, error) {
 
 	source, err := resolveDefinitionForEngine(env.Workspace, o.Source, layout.WorkflowDir, plugin.ScriptsDir, tmp, env.PrimaryEngine)
 	if errors.Is(err, errNoDefinition) {
-		return copyDoc{}, fmt.Errorf("フロー %q はワークスペース（%s）にも組み込みにも無い", o.Source, FlowsDir(env.Workspace))
+		return copyDoc{}, kindError{ErrCopySourceMissing, fmt.Errorf("フロー %q はワークスペース（%s）にも組み込みにも無い", o.Source, FlowsDir(env.Workspace))}
 	}
 	if err != nil {
 		return copyDoc{}, err
 	}
 	defer source.cleanup()
 	if !source.ok() {
-		return copyDoc{}, problemsError(fmt.Sprintf("元のフロー %q が検査を通らない", o.Source), source.Problems)
+		return copyDoc{}, kindError{ErrCopyRefused, problemsError(fmt.Sprintf("元のフロー %q が検査を通らない", o.Source), source.Problems)}
 	}
 	if source.Source == runstate.DefinitionBuiltin {
 		source.DisplayName = builtinDisplayName(source.Name)
@@ -172,7 +218,7 @@ func copyFlow(env Env, o CopyOptions) (copyDoc, error) {
 	if err := os.Rename(built, dst); err != nil {
 		return copyDoc{}, fmt.Errorf("%s へ置けない: %w", dst, err)
 	}
-	return copyDoc{Name: name, DisplayName: displayName, Path: dst, PromptsCopied: promptCount(files)}, nil
+	return copyDoc{Name: name, DisplayName: displayName, Path: dst, PromptsCopied: promptCount(files), SourceName: source.Name}, nil
 }
 
 // promptCount は複製のフォルダーに置く指示文（prompts/ の下のファイル）の本数。origin/ の控えは数えない。
