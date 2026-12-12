@@ -271,7 +271,7 @@ llm のステップがステップの上限（claude の結果の subtype `error
 - `display_name` の規則: 文字列で、空（空白だけを含む）でない・改行と制御文字を含まない・100 文字以下。
 - `flow.json` のキーは `display_name` と `derived_from`（派生元。複製の口が書く。`null` は派生元なし）の 2 つだけ。`derived_from` のキーは `name`・`display_name`・`source`（`builtin`・`workspace`）・`layout`（`builtin`・`file`・`folder`）・`content_sha256`・`lineage`・`flywheel_version`・`copied_at` で、値はすべて文字列。知らないキー・JSON のオブジェクトとして読めない・規則に合わない値は、その定義の検査の誤り。
 - **表示名が無いとき**（ファイルの形・`flow.json` の無いフォルダーの形・`display_name` を省いた `flow.json`）: 内部の名前が表示名になる。
-- **組み込みの表示名**: `ticket` は「標準」、`ticket-light` は「簡略」、`ticket-v2` は「標準の実装（新しい並び・開発中）」。ほかの組み込みは内部の名前。
+- **組み込みの表示名**: `ticket` は「標準」、`ticket-light` は「簡略」。ほかの組み込み（`ticket-v2` を含む）は、読み取りの口では内部の名前のまま。
 - **系統の名前**（`lineage`）: `derived_from.lineage` があればその値、無ければ内部の名前。名前で切り替わる振る舞い（`ticket-codex` 系のレビューの指摘のまとめ方など）は、フローの名前か系統の名前のどちらかが当たれば掛かる。`gh pr merge` を許すかの判断には使わない。
 
 ### 複製の手順
