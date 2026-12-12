@@ -10,7 +10,7 @@ import (
 	"github.com/masanami/flywheel/internal/flow/workflow"
 )
 
-// #1279（2026-12-03 の決定）: 埋め込んだ定義で pin_effort を書くのは、ticket・ticket-light の実装と直しの本体
+// #1279（2026-12-03 の決定）: 埋め込んだ定義で pin_effort を書くのは、ticket・ticket-light・ticket-v2 の実装と直しの本体
 // （implement・self-review-fix・fix）だけ。merge・respond・critique などレビュアーを起動しうるステップや、ほかの定義には書かない。
 func TestEmbeddedDefinitionsPinEffortOnlyOnImplementationAndFixes(t *testing.T) {
 	dir := filepath.Join("assets", "files", "workflows")
@@ -21,6 +21,7 @@ func TestEmbeddedDefinitionsPinEffortOnlyOnImplementationAndFixes(t *testing.T) 
 	want := map[string][]string{
 		"ticket":       {"fix", "implement", "self-review-fix"},
 		"ticket-light": {"fix", "implement", "self-review-fix"},
+		"ticket-v2":    {"fix", "implement", "self-review-fix"},
 	}
 	seen := 0
 	for _, e := range entries {

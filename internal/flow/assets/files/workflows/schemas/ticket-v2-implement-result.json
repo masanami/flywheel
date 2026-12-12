@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "ticket-v2 の implement の型付き出力。implement-result.json の欄から skip を外し、受入基準と試験の対応表（criteria_tests）と回した試験（tests_run）を足したもの。behaviors・unverified・cross_repo_attestation・criteria_tests は pull-request 種類が PR 本文へそのまま転記する",
+  "type": "object",
+  "required": ["outcome", "pr_title", "summary", "behaviors", "criteria_tests", "tests_run", "unverified", "cross_repo_attestation", "deviation_report"],
+  "properties": {
+    "outcome": { "type": "string", "enum": ["pass", "failure", "deviation"], "description": "pass（関係する領域の試験が通り、受入基準の試験がすべて Green。manual と後の E2E で確かめる基準を除く）/ failure（試験を通せない）/ deviation（上流の要件・クリティカル設計決定を変える判断が要る）" },
+    "pr_title": { "type": "string" },
+    "summary": { "type": "string" },
+    "behaviors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "name", "guarantees"],
+        "properties": {
+          "kind": { "type": "string", "enum": ["test", "e2e", "signature"] },
+          "name": { "type": "string" },
+          "guarantees": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    },
+    "criteria_tests": {
+      "type": "array",
+      "minItems": 1,
+      "description": "受入基準と試験の対応表。受入基準・完了条件 1 件ごとに 1 要素（method は test・e2e・manual のどれか）。要素の形は method ごとに決まる",
+      "items": {
+        "type": "object",
+        "anyOf": [
+          {
+            "type": "object",
+            "description": "test（自動の試験で確かめる）。tests は 1 件以上、reason は空文字",
+            "required": ["criterion", "method", "tests", "reason"],
+            "properties": {
+              "criterion": { "type": "string", "description": "受入基準の本文（文面のとおり）" },
+              "method": { "type": "string", "const": "test" },
+              "tests": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "試験の名前（ファイルのパス:試験の名前）" },
+              "reason": { "type": "string", "const": "" }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "description": "e2e（実物を動かす E2E のケースで確かめる。E2E のテストは後の E2E のステップで書くので tests は空でもよい）。reason は空文字",
+            "required": ["criterion", "method", "tests", "reason"],
+            "properties": {
+              "criterion": { "type": "string", "description": "受入基準の本文（文面のとおり）" },
+              "method": { "type": "string", "const": "e2e" },
+              "tests": { "type": "array", "items": { "type": "string" }, "description": "試験の名前（ファイルのパス:試験の名前）。無ければ空" },
+              "reason": { "type": "string", "const": "" }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "description": "manual（人が確かめる）。tests は空、reason は試験にできない理由（空でない）",
+            "required": ["criterion", "method", "tests", "reason"],
+            "properties": {
+              "criterion": { "type": "string", "description": "受入基準の本文（文面のとおり）" },
+              "method": { "type": "string", "const": "manual" },
+              "tests": { "type": "array", "items": { "type": "string" }, "maxItems": 0 },
+              "reason": { "type": "string", "minLength": 1, "description": "試験にできない理由" }
+            },
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "tests_run": {
+      "type": "array",
+      "description": "実装のステップの中で回した試験のコマンドと結果（1 件 1 要素）",
+      "items": {
+        "type": "object",
+        "required": ["command", "result"],
+        "properties": {
+          "command": { "type": "string" },
+          "result": { "type": "string", "enum": ["pass", "fail"] }
+        },
+        "additionalProperties": false
+      }
+    },
+    "unverified": { "type": "array", "items": { "type": "string" } },
+    "cross_repo_attestation": { "type": "string" },
+    "deviation_report": { "type": "string" }
+  },
+  "additionalProperties": false
+}
