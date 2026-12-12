@@ -33,7 +33,7 @@ flywheel のシステムのフロー（タスクの実装のフローと、反�
 
 - `plugin/scripts/lib/declarations.sh`: 宣言を「宛先のコミット → home」の順に読む `decl_read <名前> <宛先のコミット>`（`DECL_SOURCE`＝`base`・`home`・`none`、`DECL_CONTENT`、`DECL_SHA256`、`DECL_HOME_PATH`）。home の根は `HARNESS_HOME_DECLARATIONS_DIR`（絶対パスでなければ誤り）、無ければ `$HOME/.claude-harness/repos`。`<owner>/<repo>` は `git config --get remote.origin.url` から求め、求められない（ローカルのパス等）ときは home を見ない。
 - 同じ lib の `snapshot`（`bash lib/declarations.sh snapshot`）は、`$HARNESS_RUN_DIR/declarations/home.json` に、home の 3 つの宣言の絶対パスと sha256（無ければ null）を、schema `harness.home-declarations/v1` で控える。既にあれば書き換えない。宣言のファイルが在るのに通常のファイルでない・読めないときは非 0 で終わる（中身が JSON として壊れていても、読めれば sha256 を控える）。
-- home を見るたびに控えと照らし（パス・在る無い・sha256）、違えば宣言を使わずに 3 を返す。控えの無い run では、最初に home を見たときに控えを作る。`HARNESS_RUN_DIR` が無いときは照らさない。
+- home を見るたびに控えと突き合わせ（パス・在る無い・sha256）、違えば宣言を使わずに 3 を返す。控えの無い run では、最初に home を見たときに控えを作る。`HARNESS_RUN_DIR` が無いときは突き合わせない。
 - claude-harness の runtime の `quality-gate.sh` は `${HARNESS_SCRIPTS_DIR}/lib/declarations.sh` を `source` し、`decl_read` が非 0 なら非 0 で終わる（step_error）。記録の `declaration` は `{source, path, ref, commit, sha256}`（home のときは `path` が絶対パス）。宣言の形に、ゲートの値 `{"cmd", "dir"}` と最上位の `dir` を受ける（claude-harness#436）。
 - claude-harness の `ci-trigger.sh` は lib で `ci.json` を読み、home の宣言が変わっていたら stdout に何も出さずに exit 3。記録の `declaration` に `source`（home のときは `sha256` も）を出す。claude-harness の runtime の `ci-wait-pr.sh` は、読み手の exit 3 を per-push に倒さずに非 0 で終わる。
 
@@ -49,9 +49,9 @@ flywheel のシステムのフロー（タスクの実装のフローと、反�
 
 ### 共通: 読む順と読み方（S1）
 
-- 宣言の読み方は、claude-harness の `plugin/scripts/lib/declarations.sh` の写しを、flywheel のシステムのスクリプトの置き場（`internal/flow/assets/files/workflows/scripts/lib/declarations.sh`）に置いて使う。読み方（読む順・home の置き場・`<owner>/<repo>` の求め方・控えの形・照らし方）は写す元と同じにし、flywheel で独自に書き直さない。
+- 宣言の読み方は、claude-harness の `plugin/scripts/lib/declarations.sh` の写しを、flywheel のシステムのスクリプトの置き場（`internal/flow/assets/files/workflows/scripts/lib/declarations.sh`）に置いて使う。読み方（読む順・home の置き場・`<owner>/<repo>` の求め方・控えの形・突き合わせ方）は写す元と同じにし、flywheel で独自に書き直さない。
 - lib の場所は、控えを作るとき（エンジン）も、システムのスクリプト（`quality-gate.sh` ほか）が読むときも、システムの写し（ワークフローの置き場 `WF.Dir` の `scripts/lib/declarations.sh`。`workflow.ScriptPath` がシステムの側として探す `filepath.Join(workflowDir, "scripts")` の下）に揃える。`HARNESS_SCRIPTS_DIR`（プラグイン側）の lib は使わない（クリティカル設計決定 1 の採用案のとおり、プラグインの版に lib が在るかに左右されないため）。システムの `quality-gate.sh` は、自分のファイルの置き場からの相対（`lib/declarations.sh`）で lib を `source` する。
-- システムのファイルを足す・変えるときは、`internal/flow/assets/SHA256SUMS` の該当行（`<sha256>  <files/ からのパス>`）を足す・直す（`internal/flow/assets/assets.go` の埋め込みの検査が、この一覧と照らすため）。S1 では、新しい `lib/declarations.sh` の行を足し、変える `quality-gate.sh`・`workspace-quality-gate.sh`・`schemas/quality-gate.json` の行を直す。
+- システムのファイルを足す・変えるときは、`internal/flow/assets/SHA256SUMS` の該当行（`<sha256>  <files/ からのパス>`）を足す・直す（`internal/flow/assets/assets.go` の埋め込みの検査が、この一覧と突き合わせるため）。S1 では、新しい `lib/declarations.sh` の行を足し、変える `quality-gate.sh`・`workspace-quality-gate.sh`・`schemas/quality-gate.json` の行を直す。
 - 品質検査の宣言を読む順は、**ワークスペースの品質検査 → 宛先の宣言 → home の宣言** とする。ワークスペースの品質検査が対象のリポジトリにあれば、宛先と home は読まない（いまの `quality-gate.sh` の先頭の分かれ道をそのまま保つ）。
 - ステップが宣言を読むとき、宛先に宣言が在れば、宛先の宣言だけを使い、home の宣言は読まない（home の宣言の中身が宣言の形になっていない・壊れた JSON でも、それを理由に止まらない）。ただし、home の宣言のファイルがそもそも読めない（ディレクトリになっている等）ときは、run の始めの控えで止まる（下の「共通: run の始めの控えと照合」。オーナー決定 2026-12-09）。
 - home の宣言は、宛先に無いときだけ読む。`<owner>/<repo>` を求められないリポジトリでは home を見ず、宣言が無いのと同じに扱う。
@@ -63,7 +63,7 @@ flywheel のシステムのフロー（タスクの実装のフローと、反�
 - 控えを作るのは、定義に、宣言を読むステップがある run だけにする。S1 で宣言を読むステップは、`run` が `quality-gate` か `promotion-gate` の command のステップ（`promotion-gate.sh` は、`promotion-gate.json` が無いときに `quality-gate.sh` を呼び、S1 の時点で home の `quality-gate.json` を読みうるため、`promotion-gate` も S1 の対象に入れる）。それ以外の run（仕様の下書き等）では控えを作らない（home の宣言が壊れていても、宣言を使わない仕事を止めない）。
 - ワークスペースの品質検査が対象のリポジトリの run（`StartParams.QualityGates` が在る run）では、S1 の宣言を読むステップ（`quality-gate`・`promotion-gate`）があっても控えを作らない。その run の `quality-gate`・`promotion-gate` のステップはワークスペースの品質検査で回り、home を読む道が無いため（オーナー決定 2026-12-09）。この判定は run の開始時に固定されるので、run の始めに決まる。ただし、`ci.json` を読むステップ（S2 で足す）を持つ run は、ワークスペースの品質検査の対象のリポジトリでも控えを作る（`ci.json` はワークスペースの品質検査で置き換わらず、home を読む道があるため。下の S2 の節・クリティカル設計決定の 3）。S1 の実装範囲では、この例外は入らない。
 - 上の 2 つに当たらない run（宣言を読むステップがあり、ワークスペースの品質検査の対象でない run。S2 以降は、`ci.json` を読むステップを持つ run も含む）で控えを作れない（home の宣言が在るのに読めない・`HARNESS_HOME_DECLARATIONS_DIR` が絶対パスでない・書けない）ときは、run を始めずに誤りで終わり、理由（lib の stderr）を残す。宛先に宣言があるかどうかは run の途中で宛先が進むと変わりうるので、宛先に宣言があっても、この扱いは変えない（オーナー決定 2026-12-09）。
-- 控えの後、ステップが home の宣言を読むたびに控えと照らし、パス・在る無い・sha256 のどれかが違えば、その宣言を使わずにステップを止める（fail-closed）。止まったステップは step_error になり、理由に「run の途中で home の宣言が変わった。変えた宣言を使うには新しい run を始める」旨が残る。
+- 控えの後、ステップが home の宣言を読むたびに控えと突き合わせ、パス・在る無い・sha256 のどれかが違えば、その宣言を使わずにステップを止める（fail-closed）。止まったステップは step_error になり、理由に「run の途中で home の宣言が変わった。変えた宣言を使うには新しい run を始める」旨が残る。
 - 控えの無い run（この変更より前の版で始めて、この版で再開した run）では、lib の決まりどおり、最初に home を見たときに控えを作る。
 - 控えを作るときと、ステップが宣言を読むときとで、home の根を同じにする。切り離した runner へ渡す環境変数（`internal/flow/detach.go` の `runnerPass`）に `HARNESS_HOME_DECLARATIONS_DIR` を足す。
 
@@ -180,7 +180,7 @@ flywheel のシステムのフロー（タスクの実装のフローと、反�
 
 ### 3. home の宣言を run の始めに固定する（セキュリティ）
 
-- **採用案**: 宣言を読むステップを持つ run の開始時に、home の 3 つの宣言の sha256 を run ディレクトリへ控え、読むたびに照らして、違えば止める。宣言を読むステップは、`run` が `quality-gate`・`promotion-gate` の command のステップ（S1）と、`run` が `ci-wait-pr` の command のステップ・マージ前にチェックを確かめる pull-request の種類のステップ（`ci.json` を読む。S2）。ただし、ワークスペースの品質検査の対象の run で、読むのが `quality-gate`・`promotion-gate` だけの run は除く（`ci.json` を読むステップを持つ run は、ワークスペースの品質検査の対象のリポジトリでも控える）。控えを作れなければ（home の宣言が在るのに読めない・`HARNESS_HOME_DECLARATIONS_DIR` が絶対パスでない・書けない）、宛先に宣言があっても run を始めない（オーナー決定 2026-12-09）。
+- **採用案**: 宣言を読むステップを持つ run の開始時に、home の 3 つの宣言の sha256 を run ディレクトリへ控え、読むたびに突き合わせて、違えば止める。宣言を読むステップは、`run` が `quality-gate`・`promotion-gate` の command のステップ（S1）と、`run` が `ci-wait-pr` の command のステップ・マージ前にチェックを確かめる pull-request の種類のステップ（`ci.json` を読む。S2）。ただし、ワークスペースの品質検査の対象の run で、読むのが `quality-gate`・`promotion-gate` だけの run は除く（`ci.json` を読むステップを持つ run は、ワークスペースの品質検査の対象のリポジトリでも控える）。控えを作れなければ（home の宣言が在るのに読めない・`HARNESS_HOME_DECLARATIONS_DIR` が絶対パスでない・書けない）、宛先に宣言があっても run を始めない（オーナー決定 2026-12-09）。
 - **理由**: home の宣言は Git の外にあり、宛先の宣言のようにコミットで版が決まらない。run の途中で（子のプロセスを含めて）書き換えてゲートを弱められないようにする。claude-harness#433 と同じ守り方にして、同じ home の宣言の扱いを 2 つのハーネスでそろえる。宛先に宣言があるかどうかは run の途中で宛先が進むと変わりうるので、run の始めに控えを取れない run は始めない。例外の理由: ワークスペースの品質検査の対象の run では、`quality-gate`・`promotion-gate` のステップがワークスペースの品質検査で回り、home を読む道が無いので、それらのステップのためには控えを作らない（home を読まない run を home の読めなさで止めない。対象かどうかは run の開始時に固定されるので、run の始めに決まる）。一方、`ci.json` はワークスペースの品質検査では置き換わらず、対象のリポジトリでも home の `ci.json` を読む道があるので、`ci.json` を読むステップを持つ run は控える（オーナー決定 2026-12-09）。
 - **代替案**: 控えを取らず、読むたびの中身をそのまま使う（変えられても気づけない）。run の始めに中身ごと run ディレクトリへ写して以後は写しだけを読む（途中で変えても止まらずに始めの版で続くが、写す元の lib と形が変わる）。ワークスペースの品質検査の対象の run でも、読むのが `quality-gate`・`promotion-gate` だけの run を含めて常に控えを作る（home を読まない run が home の読めなさで止まる）。ワークスペースの品質検査の対象の run では、`ci.json` を読むステップがあっても控えを作らない（home の `ci.json` を読む run が控え無しで回り、run の途中で home の `ci.json` を書き換えて CI の待ちやマージ前のチェックの確認を飛ばせる）。
 - **影響範囲**: `internal/flow/engine` の開始（`engine.Start` か、それを呼ぶ `flow.go`）、`internal/flow/detach.go` の `runnerPass`、run ディレクトリの中身（`declarations/home.json` が増える）。控えを作れない run は始まらない。S1 で入るのは `quality-gate`・`promotion-gate` による判定と、ワークスペースの品質検査の対象の run を除く扱いまで。`ci.json` を読むステップによる控えの対象の追加（ワークスペースの品質検査の対象のリポジトリでも控える例外を含む）は S2 で入り、S2 以降は、ワークスペースの品質検査の対象のリポジトリでも、CI を待つステップかマージ前にチェックを確かめるステップを持つ run が、home の宣言の読めなさで始まらないことがある。
