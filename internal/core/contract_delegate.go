@@ -68,6 +68,10 @@ type ContractRequestedAction struct {
 	ResolvableBy string
 	// Budget は予算の上限の関門の止まった理由（ほかの待ちでは nil）。
 	Budget *ContractBudgetStop
+	// RunRecordBasis は、契約の requested_action.run_record_basis（任意の真偽。無ければ偽）。真の待ちに限り、スーパーバイザーが先に受けるとき、
+	// その待ちを出した契約の実行の記録の場所（.flywheel/flow/runs/<外部の run の ID>/）の下の通常のファイルを、答えの根拠として数える。
+	// 予算の関門（Budget）の待ちには付かない。
+	RunRecordBasis bool
 }
 
 // ContractBudgetStop は requested_action.budget: 予算の上限で止まったステップと、上げる額の案。json の名前は契約の出力と
