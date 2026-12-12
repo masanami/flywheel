@@ -216,7 +216,7 @@ var prSections = []struct {
 	{"クロスリポジトリ確証", []string{"cross_repo"}},
 }
 
-// stepLabel はステップの識別を本文に書く名前にする（組み込みの定義のステップは役割の言葉を添える）。
+// stepLabel はステップの識別を本文に書く名前にする（システムの定義のステップは役割の言葉を添える）。
 func stepLabel(id string) string {
 	switch id {
 	case "implement":

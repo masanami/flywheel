@@ -95,7 +95,7 @@ func (f *flowStore) step(t *testing.T, run, seq int, name string) {
 		VALUES (?, ?, ?, 'llm', 1, 'finished', 'pass', '2026-03-02T01:00:00Z', '2026-03-02T01:01:00Z', 250000, 0, '["model-a"]', 'high')`, run, seq, name)
 }
 
-// threeVersionStore は版を 3 つ持つ: ticket の中身の印（タスク 2 件。出どころは組み込みとワークスペース）・
+// threeVersionStore は版を 3 つ持つ: ticket の中身の印（タスク 2 件。出どころはシステムとワークスペース）・
 // ticket の YAML だけの印（出どころの記録なし）・ticket-light の版不明。
 func threeVersionStore(t *testing.T) *flowStore {
 	t.Helper()

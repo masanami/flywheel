@@ -330,13 +330,13 @@ func writeSliceSplit(b *strings.Builder, s *core.SliceSplit) {
 }
 
 // challengeDetailText は --json 無しの show の表示。
-// flowDefinitionSourceText は委譲の実行が動いた定義の出どころの語（ワークスペースの定義・組み込み。閉集合の外は値のまま）。
+// flowDefinitionSourceText は委譲の実行が動いた定義の出どころの語（ワークスペースの定義・システム。閉集合の外は値のまま）。
 func flowDefinitionSourceText(source string) string {
 	switch source {
 	case core.FlowDefinitionSourceWorkspace:
 		return "ワークスペースの定義"
 	case core.FlowDefinitionSourceBuiltin:
-		return "組み込み"
+		return "システム"
 	}
 	return escapeControl(source)
 }

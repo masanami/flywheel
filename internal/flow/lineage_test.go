@@ -1,6 +1,6 @@
 package flow
 
-// 系統の名前（flow.json の derived_from.lineage）の試験。複製の口を使わず、組み込みの定義と指示文を手でフォルダーの形に置き、
+// 系統の名前（flow.json の derived_from.lineage）の試験。複製の口を使わず、システムの定義と指示文を手でフォルダーの形に置き、
 // 同じステップの結果を入れた実行の公開の出力（実行の記録・契約の出力）を、元の名前の実行と比べる。
 
 import (
@@ -20,7 +20,7 @@ import (
 	"github.com/masanami/flywheel/internal/flow/workflow"
 )
 
-// derivedFlow は組み込みの builtin の定義と指示文を、内部の名前 name のフォルダーの形で置き、flow.json の系統の名前を builtin にする。
+// derivedFlow はシステムの builtin の定義と指示文を、内部の名前 name のフォルダーの形で置き、flow.json の系統の名前を builtin にする。
 func (f *fixture) derivedFlow(builtin, name string) {
 	f.t.Helper()
 	read := func(p string) []byte {
@@ -66,7 +66,7 @@ func (f *fixture) recordedLineage(id string) string {
 	return ev.RunStarted.Definition.Lineage
 }
 
-// 実行の始めに系統の名前を run_started の definition.lineage に残す。組み込みは自分の名前、ファイルの形と flow.json の無い
+// 実行の始めに系統の名前を run_started の definition.lineage に残す。システムは自分の名前、ファイルの形と flow.json の無い
 // フォルダーの形は内部の名前、flow.json に derived_from.lineage があるフォルダーの形はその値。
 func TestRunStartedRecordsTheLineage(t *testing.T) {
 	for _, tc := range []struct {
@@ -119,7 +119,7 @@ done
 
 // runCodexReview は、確かめた指摘を 1 件出して直した後のレビューが、その指摘に触れずに clean を返す結果の並びで name を
 // レビュー待ちまで進め、標準のレビューのステップ（verify-review・peer-review）の outcome と出力を順に返す。
-// derivedOf が空でなければ、先に name をその組み込みから派生したフォルダーの形で置く。old は系統の名前の記録を消して進める。
+// derivedOf が空でなければ、先に name をそのシステムから派生したフォルダーの形で置く。old は系統の名前の記録を消して進める。
 // setup は、置いた定義を始める前に直す。
 func runCodexReview(t *testing.T, name, derivedOf string, old bool, setup ...func(*fixture)) (lineage string, got []reviewStepResult) {
 	t.Helper()
@@ -240,7 +240,7 @@ type codexDraftRun struct {
 }
 
 // runCodexDraftFlow は偽の codex が決まった結果を返す下書きづくりのフロー name を終わりまで進める。
-// derivedOf が空でなければ、先に name をその組み込みから派生したフォルダーの形で置く。setup は、置いた定義を始める前に直す。
+// derivedOf が空でなければ、先に name をそのシステムから派生したフォルダーの形で置く。setup は、置いた定義を始める前に直す。
 func runCodexDraftFlow(t *testing.T, name, derivedOf string, budget float64, setup ...func(*fixture)) codexDraftRun {
 	t.Helper()
 	f := newFixture(t, "5.4.0")
@@ -437,7 +437,7 @@ func otherLineage(name string) func(*fixture) {
 	}
 }
 
-// 組み込みと同じ名前のフォルダーの flow.json に別の系統の名前を書いても、標準のレビューの指摘のまとめは外れない。
+// システムと同じ名前のフォルダーの flow.json に別の系統の名前を書いても、標準のレビューの指摘のまとめは外れない。
 func TestSameNameWithOtherLineageKeepsTheStandardReview(t *testing.T) {
 	for _, name := range []string{"ticket-codex", "ticket-codex-claude-review"} {
 		t.Run(name, func(t *testing.T) {
@@ -452,7 +452,7 @@ func TestSameNameWithOtherLineageKeepsTheStandardReview(t *testing.T) {
 	}
 }
 
-// 組み込みと同じ名前 spec-draft-codex のフォルダーの flow.json に別の系統の名前を書いても、下書きづくりの扱い（書き込みできない
+// システムと同じ名前 spec-draft-codex のフォルダーの flow.json に別の系統の名前を書いても、下書きづくりの扱い（書き込みできない
 // 起動・runtime による下書きの保存・runtime の記録からの版の facts・予算の上限での失敗）は外れない。
 // 偽の codex は、書き込みできないスレッドの起動でなければ失敗する。
 func TestSameNameWithOtherLineageKeepsTheSpecDraftHandling(t *testing.T) {

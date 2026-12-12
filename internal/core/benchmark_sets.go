@@ -1,6 +1,6 @@
 package core
 
-// このファイルは、バイナリに埋め込んだ組み込みの題材の組（docs/features/benchmark.md「題材の組」）を持つ。
+// このファイルは、バイナリに埋め込んだシステムの題材の組（docs/features/benchmark.md「題材の組」）を持つ。
 // データは benchmarkdata/ にある: sets.json（組と題材の並び）・tasks/<題材の識別>/（欄と課題の文と判定の試験と
 // 元のプロジェクトのライセンス）・LICENSE と NOTICE.md（配布元のライセンスと、課題の文を直したことの注記）。
 // 題材のリポジトリの中身と参照の解答は持たない。
@@ -21,7 +21,7 @@ import (
 //go:embed benchmarkdata
 var benchmarkData embed.FS
 
-// BuiltinBenchmarkSets は組み込みの題材の組（default・full）を引く口を返す。
+// BuiltinBenchmarkSets はシステムの題材の組（default・full）を引く口を返す。
 func BuiltinBenchmarkSets() BenchmarkSetSource { return builtinBenchmarkSets{} }
 
 type builtinBenchmarkSets struct{}

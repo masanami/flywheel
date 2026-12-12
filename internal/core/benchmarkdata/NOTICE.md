@@ -1,4 +1,4 @@
-# 組み込みの題材の組の出どころと変更点
+# システムの題材の組の出どころと変更点
 
 題材は DeepSWE v1.1（https://github.com/datacurve-ai/deep-swe、コミット 0b9fabbb63b9104d678fe965e1632f2dd9eaa2ea。
 Copyright Datacurve AI Inc.、Apache License 2.0。本文はこのディレクトリの LICENSE）から取った。

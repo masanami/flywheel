@@ -87,7 +87,7 @@ type walked struct {
 	path    []string // 遷移の順
 }
 
-// walkIntoIntegration は組み込みの ticket 系の source（copied なら、その複製）を統合ブランチ宛てでレビュー待ちまで進め、
+// walkIntoIntegration はシステムの ticket 系の source（copied なら、その複製）を統合ブランチ宛てでレビュー待ちまで進め、
 // ready で merge まで進める。どの llm のステップにも gh pr merge の拒否が渡ったことも確かめる。
 func walkIntoIntegration(t *testing.T, source string, copied bool) walked {
 	t.Helper()
@@ -215,7 +215,7 @@ func walkIntoIntegration(t *testing.T, source string, copied bool) walked {
 	return walked{lineage: f.recordedLineage(id), started: ev.started, path: ev.all}
 }
 
-// AC-1c4e38a6・AC-28407e98・AC-d082684e・AC-20d8a2b9: 組み込みの ticket 系の複製は、同じステップの結果の並びに対して元と同じ
+// AC-1c4e38a6・AC-28407e98・AC-d082684e・AC-20d8a2b9: システムの ticket 系の複製は、同じステップの結果の並びに対して元と同じ
 // ステップを同じ順にたどり、統合ブランチ宛ての実行は merge-review と merge（pull-request の land）を通って入る。
 func TestCopiedTicketFlowsWalkTheSameStepsAndLandThroughMergeReview(t *testing.T) {
 	for _, source := range builtinTicketFlows {
