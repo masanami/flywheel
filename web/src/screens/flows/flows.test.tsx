@@ -135,6 +135,20 @@ const SAMPLE: FlowListResponse = {
   ],
 };
 
+// 詳細の API の偽の応答（一覧の行の 1 つ分。ステップは持たず、頭と検査の結果だけ）。一覧に無い名前は not_found。
+const detailBodies = (body: FlowListResponse): Record<string, unknown> =>
+  Object.fromEntries(
+    body.flows.map((f) => [
+      `/api/v1/workspaces/alpha/flows/${f.name}`,
+      { check: f.check, flow: f, limits: [], readable: true, steps: [] },
+    ]),
+  );
+const notFound = () =>
+  new Response(
+    JSON.stringify({ error: { code: "not_found", message: "no flow" } }),
+    { status: 404 },
+  );
+
 async function open(
   hash = "#/a/alpha/flows",
   body: FlowListResponse | null = SAMPLE,
@@ -144,6 +158,8 @@ async function open(
   installFakes({
     ...fixtures(),
     ...(body ? { "/api/v1/workspaces/alpha/flows": body } : {}),
+    ...(body ? detailBodies(body) : {}),
+    "/api/v1/workspaces/alpha/flows/nothing": notFound,
     ...extra,
   });
   render(<App />);
@@ -520,7 +536,7 @@ it("派生元の表示名を押すと、派生元の詳細が開く", async () =
   );
 });
 
-it("詳細の URL を開き直すと、同じフローの詳細が開く。一覧が返さない名前のときは見つからない旨が出る", async () => {
+it("詳細の URL を開き直すと、同じフローの詳細が開く。API が返さない名前のときは見つからない旨が出る", async () => {
   await open("#/a/alpha/flows/base-2");
   expect(await screen.findByTestId("flow-detail")).toHaveAttribute(
     "data-flow",

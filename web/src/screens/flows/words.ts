@@ -93,3 +93,91 @@ export const errorsText = (c: FlowCheck): string =>
 export const CHECK_PASS_TEXT = "通過";
 export const uncheckedText = (c: FlowCheck): string =>
   `検査できません${c.unchecked_reason ? `（${c.unchecked_reason}）` : ""}`;
+
+// ---- 詳細（グラフ・ステップの中身・外せない線・検査の結果） ----
+
+export const BACK_TO_LIST_TEXT = "← 一覧へ戻る";
+export const SYSTEM_READONLY_TEXT =
+  "システムのフローは書き換えられません。複製して直します。";
+export const DERIVED_LABEL = "派生元";
+export const DETAIL_LOAD_FAILED_TEXT = "このフローの詳細を読めません。";
+
+export const DETAIL_TABS = ["def", "stats", "bench"] as const;
+export type DetailTab = (typeof DETAIL_TABS)[number];
+export const DETAIL_TAB_LABELS: Record<DetailTab, string> = {
+  def: "定義",
+  stats: "実績",
+  bench: "ベンチマーク",
+};
+export const STATS_NONE_TEXT = "「実績」は、まだありません。";
+export const DETAIL_BENCH_NONE_TEXT = "「ベンチマーク」は、まだありません。";
+
+// ノードの区分（YAML の種類 → 見分ける 3 つ）。
+export const CATEGORIES = ["llm", "machine", "human"] as const;
+export type Category = (typeof CATEGORIES)[number];
+export const CATEGORY_LABELS: Record<Category, string> = {
+  llm: "エージェントに頼む",
+  machine: "機械が行う",
+  human: "人を待つ",
+};
+export const CONDITIONAL_LABEL = "条件つき";
+export const LOCKED_LABEL = "外せない線";
+export const LOCK_MARK = "🔒";
+export const LEGEND_TITLE = "凡例";
+export const REARRANGE_NOTE = "並びを変えるときは、対話で頼みます。";
+export const GRAPH_LABEL = "フローのグラフ";
+export const loopLabel = (n: number | null, name: string): string =>
+  n === null ? `最大 ?回（${name}）` : `最大 ${n} 回`;
+export const EXHAUSTED_LABEL = "上限が尽きたとき";
+
+export const STEP_HINT = "ステップを押すと、中身が出ます。";
+export const STEP_LOCKED_TEXT = "中身はシステムのもので差し替えられません。";
+export const PROMPT_ORIGIN_LABELS: Record<string, string> = {
+  builtin: "システム",
+  folder: "複製",
+  workspace_shared: "このエージェントに置いたもの",
+};
+export const promptOriginText = (origin: string): string =>
+  PROMPT_ORIGIN_LABELS[origin] ?? origin;
+export const PROMPT_UNREADABLE_TEXT = "プロンプトを読めません。";
+export const SUBAGENT_SOURCE_TEXT = "システム（プラグイン）";
+export const SUBAGENT_COPY_TEXT = "控えは実行に使われません";
+export const SUBAGENT_NOTE =
+  "サブエージェントは claude-harness のプラグインの定義が使われます。名指したサブエージェントの中から呼ばれるサブエージェントやスキルも同じで、claude-harness のバージョンに従います（上げると変わりえます）。";
+export const NO_SUBAGENT_TEXT = "—";
+export const BUDGET_NOTE =
+  "予算は課題と委譲先の宣言の上限で止まります。定義の値はそれを超えられません。";
+export const NO_VALUE_TEXT = "—";
+export const budgetText = (usd: number | null): string =>
+  usd === null ? NO_VALUE_TEXT : `$${usd}`;
+export const GATE_NONE_TEXT = "—";
+export const GATE_SUFFIX_EXHAUSTED = "（上限が尽きたとき）";
+
+export const STEP_ROWS = {
+  kind: "種類",
+  prompt: "プロンプト",
+  subagents: "サブエージェント",
+  limits: "上限",
+  gate: "通過条件",
+  routes: "行き先",
+} as const;
+export const LIMIT_ROWS = {
+  budget: "予算",
+  timeout: "時間",
+  loops: "戻りの回数",
+} as const;
+
+export const LOCKED_EXPLAIN_TITLE = "外せない線";
+export const LOCKED_EXPLAIN_LINES = [
+  "PR・レビュー待ち・マージの中身はシステムのもので、差し替えられません。",
+  "既定ブランチへ入るのは、完了と反映の承認の後だけです。",
+  "予算は、課題と委譲先の宣言の上限で止まります。",
+] as const;
+
+export const CHECK_TITLE = "定義の検査の結果";
+export const CHECK_FAILED_TEXT = "直すまで使われません。";
+export const CHECK_ROUTE_TEXT = "用意した入れる道は、人の承認の後だけ。";
+export const CHECK_UNREADABLE_TEXT =
+  "構文として読めないので、グラフは出せません。";
+export const problemWhere = (file: string, line: number | null): string =>
+  line === null ? file : `${file}:${line}`;

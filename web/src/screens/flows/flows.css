@@ -269,3 +269,273 @@
 .flows-screen .flow-tline:empty {
   display: none;
 }
+
+/* 詳細: 頭・小さなタブ・グラフ・ステップの中身・検査の結果（試作 docs/features/flow-screen/prototype の flow.css の詳細の分） */
+.flows-screen .flow-back {
+  display: inline-block;
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-md);
+}
+.flows-screen .flow-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-2);
+}
+.flows-screen .flow-detail-head h3 {
+  margin: 0;
+}
+.flows-screen .flow-detail-label {
+  color: var(--board-muted-fg);
+  font-size: var(--text-sm);
+}
+.flows-screen .flow-detail-readonly {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--board-muted-fg);
+  font-size: var(--text-md);
+}
+.flows-screen .flow-subtabs {
+  display: flex;
+  gap: var(--space-4);
+  margin: var(--space-1) 0 var(--space-3-5);
+  border-bottom: 1px solid var(--board-border);
+}
+.flows-screen .flow-subtabs button {
+  margin-bottom: -1px;
+  padding: var(--space-1-5) var(--space-0-5);
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--board-muted-fg);
+  font: inherit;
+  font-size: var(--text-md);
+  cursor: pointer;
+}
+.flows-screen .flow-subtabs button[aria-selected="true"] {
+  border-bottom-color: var(--board-link);
+  color: var(--board-fg);
+  font-weight: 600;
+}
+
+/* 「定義」: 左はグラフ、右は中身・説明・検査の結果 */
+.flows-screen .flow-def {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+  gap: var(--space-4);
+  align-items: start;
+}
+@media (max-width: 900px) {
+  .flows-screen .flow-def {
+    grid-template-columns: 1fr;
+  }
+}
+.flows-screen .flow-def-left,
+.flows-screen .flow-def-right {
+  min-width: 0;
+}
+.flows-screen .flow-legend-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-2);
+  color: var(--board-muted-fg);
+  font-size: var(--text-sm);
+}
+.flows-screen .flow-graph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2-5);
+}
+.flows-screen .flow-lg::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: var(--space-1);
+  border: 1px solid var(--board-card-border);
+  vertical-align: -1px;
+  background: var(--board-card-bg);
+}
+.flows-screen .flow-lg.machine::before {
+  background: var(--phase-done-bg);
+}
+.flows-screen .flow-lg.human::before {
+  background: var(--phase-waiting-bg);
+}
+.flows-screen .flow-lg.cond::before {
+  border-style: dashed;
+  border-color: var(--board-muted-fg);
+}
+
+/* グラフの欄: 高さに上限を置き、収まらないときは欄の中で縦に送る */
+.flows-screen .flow-graph {
+  max-height: 70vh;
+  overflow: auto;
+  border: 1px solid var(--board-card-border);
+  border-radius: var(--radius-lg);
+  background: var(--board-bg);
+}
+.flows-screen .flow-graph svg {
+  display: block;
+}
+.flows-screen .flow-edge path {
+  fill: none;
+  stroke: var(--board-muted-fg);
+  stroke-width: 1.3;
+}
+.flows-screen .flow-edge.back path {
+  stroke: var(--phase-next-border);
+}
+.flows-screen .flow-edge.exhausted path {
+  stroke: var(--board-error-fg);
+  stroke-dasharray: 4 3;
+}
+.flows-screen .flow-arrow-head {
+  fill: var(--board-muted-fg);
+}
+.flows-screen .flow-edge-text {
+  fill: var(--board-muted-fg);
+  font-size: 10.5px;
+}
+.flows-screen .flow-edge.back .flow-edge-text {
+  fill: var(--phase-next-border);
+}
+.flows-screen .flow-edge.exhausted .flow-edge-text {
+  fill: var(--board-error-fg);
+}
+.flows-screen .flow-node {
+  cursor: pointer;
+}
+.flows-screen .flow-node rect,
+.flows-screen .flow-node polygon {
+  fill: var(--board-card-bg);
+  stroke: var(--board-card-border);
+  stroke-width: 1.2;
+}
+.flows-screen .flow-node.machine rect,
+.flows-screen .flow-node.machine polygon {
+  fill: var(--phase-done-bg);
+}
+.flows-screen .flow-node.human rect,
+.flows-screen .flow-node.human polygon {
+  fill: var(--phase-waiting-bg);
+}
+.flows-screen .flow-node.cond rect,
+.flows-screen .flow-node.cond polygon {
+  stroke: var(--board-muted-fg);
+  stroke-dasharray: 5 3;
+}
+.flows-screen .flow-node[aria-pressed="true"] rect,
+.flows-screen .flow-node[aria-pressed="true"] polygon,
+.flows-screen .flow-node:focus-visible rect,
+.flows-screen .flow-node:focus-visible polygon {
+  stroke: var(--board-link);
+  stroke-width: 2.4;
+  stroke-dasharray: none;
+}
+.flows-screen .flow-node:focus {
+  outline: none;
+}
+.flows-screen .flow-node-id {
+  fill: var(--board-fg);
+  font-size: 12.5px;
+}
+.flows-screen .flow-node-cap {
+  fill: var(--board-muted-fg);
+  font-size: 9.5px;
+}
+
+/* ステップの中身 */
+.flows-screen .flow-step,
+.flows-screen .flow-locked-explain,
+.flows-screen .flow-check {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-3) var(--space-3-5);
+  border: 1px solid var(--board-card-border);
+  border-radius: var(--radius-lg);
+  background: var(--board-card-bg);
+  font-size: var(--text-md);
+}
+.flows-screen .flow-step h4,
+.flows-screen .flow-locked-explain h4,
+.flows-screen .flow-check h4 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-lg);
+}
+.flows-screen .flow-badge.lock {
+  border-color: var(--st-human);
+  background: var(--st-human-bg);
+  color: var(--st-human);
+}
+.flows-screen .flow-badge.cond {
+  border-style: dashed;
+}
+.flows-screen .flow-step-hint {
+  margin: 0 0 var(--space-3);
+  color: var(--board-muted-fg);
+  font-size: var(--text-md);
+}
+.flows-screen .flow-step-desc,
+.flows-screen .flow-step-cond,
+.flows-screen .flow-step-locked {
+  margin: var(--space-1) 0;
+}
+.flows-screen .flow-step-locked {
+  color: var(--st-human);
+}
+.flows-screen .flow-step-rows {
+  display: grid;
+  grid-template-columns: 7.5em minmax(0, 1fr);
+  gap: var(--space-2) var(--space-3);
+  margin: var(--space-3) 0 0;
+}
+.flows-screen .flow-step-rows dt {
+  color: var(--board-muted-fg);
+}
+.flows-screen .flow-step-rows dd {
+  margin: 0;
+}
+.flows-screen .flow-step-rows ul,
+.flows-screen .flow-locked-explain ul,
+.flows-screen .flow-check ul {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+.flows-screen .flow-step-rows pre {
+  max-height: 190px;
+  margin: var(--space-1) 0;
+  padding: var(--space-2);
+  overflow: auto;
+  border: 1px solid var(--board-card-border);
+  border-radius: var(--radius-sm);
+  background: var(--board-bg);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+}
+.flows-screen .flow-subagent-note,
+.flows-screen .flow-budget-note,
+.flows-screen .flow-subagent-copy {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--board-muted-fg);
+  font-size: var(--text-sm);
+}
+.flows-screen .flow-subagent-copy {
+  display: inline;
+}
+.flows-screen .flow-check-unusable,
+.flows-screen .flow-check-unreadable {
+  color: var(--board-error-fg);
+}
+.flows-screen .flow-check-route {
+  margin: var(--space-2) 0 0;
+  color: var(--board-muted-fg);
+}

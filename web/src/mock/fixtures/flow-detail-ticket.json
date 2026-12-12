@@ -1,0 +1,2220 @@
+{
+  "check": {
+    "error_count": null,
+    "problems": [],
+    "status": "pass",
+    "unchecked_reason": null
+  },
+  "flow": {
+    "check": {
+      "error_count": null,
+      "problems": [],
+      "status": "pass",
+      "unchecked_reason": null
+    },
+    "copyable": true,
+    "custom": false,
+    "derived": null,
+    "description": "1チケット（=1 Issue）の実装フロー。PR 作成後のレビュー・マージのラウンドまでを含む",
+    "diff_summary": null,
+    "display_name": "標準",
+    "engine": "claude",
+    "name": "ticket",
+    "purpose": "implement",
+    "usage": {
+      "state": "declaration_unreadable",
+      "system_display_name": null
+    },
+    "version": "unknown"
+  },
+  "limits": [
+    {
+      "name": "rework",
+      "value": 3
+    },
+    {
+      "name": "self_review",
+      "value": 1
+    },
+    {
+      "name": "sync_resolve",
+      "value": 3
+    }
+  ],
+  "readable": true,
+  "steps": [
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "resolve",
+      "kind": "command",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": "resolve-ticket",
+      "select_value": "",
+      "subagents": [],
+      "timeout": "2m0s",
+      "timeout_seconds": 120,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "ok",
+          "reason": "",
+          "retry": 0,
+          "to": "integration-route",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "base_missing",
+          "reason": "base_missing",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "links_invalid",
+          "reason": "links_invalid",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "input_invalid",
+          "reason": "input_invalid",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "integration-route",
+      "kind": "select",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "$steps.resolve.integration",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "create",
+          "reason": "",
+          "retry": 0,
+          "to": "integration",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "none",
+          "reason": "",
+          "retry": 0,
+          "to": "analyze",
+          "to_kind": "step"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": "integration-route（$steps.resolve.integration）が create のとき",
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "integration",
+      "kind": "pull-request",
+      "locked": true,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "created",
+          "reason": "",
+          "retry": 0,
+          "to": "analyze",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "existing",
+          "reason": "",
+          "retry": 0,
+          "to": "analyze",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "refused",
+          "reason": "integration_create_failed",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "unavailable",
+          "reason": "remote_unavailable",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": 2,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "claude",
+      "id": "analyze",
+      "kind": "llm",
+      "locked": false,
+      "observe": null,
+      "prompt": {
+        "file": "<path>/ticket-analyze.md",
+        "origin": "builtin",
+        "path": "prompts/ticket-analyze.md",
+        "text": "# ticket: Issue の分析（analyze）\n\nあなたは claude-harness の headless workflow runtime（`harness`）から起動された、1 チケット実装フローの**分析ステップ**です。対話相手はいません。質問せず、分かる範囲で決めて型付きの出力を返してください。\n"
+      },
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": "20m0s",
+      "timeout_seconds": 1200,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "ok",
+          "reason": "",
+          "retry": 0,
+          "to": "workspace",
+          "to_kind": "step"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "workspace",
+      "kind": "workspace",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "provided",
+          "reason": "",
+          "retry": 0,
+          "to": "implement",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "created",
+          "reason": "",
+          "retry": 0,
+          "to": "implement",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "reused",
+          "reason": "",
+          "retry": 0,
+          "to": "implement",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "conflict",
+          "reason": "worktree_conflict",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        }
+      ]
+    },
+    {
+      "agent": {
+        "file": "<path>/feature-implementer.md",
+        "name": "claude-harness:feature-implementer"
+      },
+      "allow_pr_merge": null,
+      "budget_usd": 15,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "claude",
+      "id": "implement",
+      "kind": "llm",
+      "locked": false,
+      "observe": null,
+      "prompt": {
+        "file": "<path>/ticket-implement.md",
+        "origin": "builtin",
+        "path": "prompts/ticket-implement.md",
+        "text": "# ticket: 実装（implement）\n\nあなたは claude-harness の headless workflow runtime（`harness`）から、1 チケット実装フローの**実装ステップの主体**として起動されました。対話相手はいません。カレントディレクトリは、このチケット専用に払い出された作業ツリー（作業ブランチを checkout 済み）です。\n"
+      },
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [
+        {
+          "copy_file": null,
+          "file": "<path>/feature-implementer.md",
+          "name": "claude-harness:feature-implementer",
+          "via": "agent",
+          "with_key": null
+        }
+      ],
+      "timeout": "1h30m0s",
+      "timeout_seconds": 5400,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "pass",
+          "reason": "",
+          "retry": 0,
+          "to": "self-review",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "skip",
+          "reason": "",
+          "retry": 0,
+          "to": "self-review",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "failure",
+          "reason": "quality_gate",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "deviation",
+          "reason": "",
+          "retry": 0,
+          "to": "design-deviation",
+          "to_kind": "gate"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": 8,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "claude",
+      "id": "self-review",
+      "kind": "llm",
+      "locked": false,
+      "observe": null,
+      "prompt": {
+        "file": "<path>/ticket-self-review.md",
+        "origin": "builtin",
+        "path": "prompts/ticket-self-review.md",
+        "text": "# ticket: レビュー（self-review）\n\nあなたは claude-harness の headless workflow runtime（`harness`）から、1 チケット実装フローの**レビューのステップ**として起動されました。対話相手はいません。カレントディレクトリは、このチケット専用に払い出された作業ツリー（作業ブランチを checkout 済み）です。実装のステップが書いた変更（コミット済みのものと未コミットのもの）を、`inputs.base` との差分としてレビューし、指摘を返してください。\n"
+      },
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [
+        {
+          "copy_file": null,
+          "file": null,
+          "name": "claude-harness:code-reviewer",
+          "via": "with",
+          "with_key": "reviewers"
+        },
+        {
+          "copy_file": null,
+          "file": null,
+          "name": "claude-harness:design-reviewer",
+          "via": "with",
+          "with_key": "reviewers"
+        },
+        {
+          "copy_file": null,
+          "file": null,
+          "name": "claude-harness:finding-verifier",
+          "via": "with",
+          "with_key": "verifier"
+        }
+      ],
+      "timeout": "1h0m0s",
+      "timeout_seconds": 3600,
+      "transitions": [
+        {
+          "exhausted": {
+            "exhausted": null,
+            "limit": null,
+            "reason": "",
+            "retry": 0,
+            "to": "commit",
+            "to_kind": "step"
+          },
+          "limit": {
+            "name": "self_review",
+            "value": 1
+          },
+          "outcome": "findings",
+          "reason": "",
+          "retry": 0,
+          "to": "self-review-fix",
+          "to_kind": "goto"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "clean",
+          "reason": "",
+          "retry": 0,
+          "to": "commit",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "incomplete",
+          "reason": "self_review_incomplete",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        }
+      ]
+    },
+    {
+      "agent": {
+        "file": "<path>/feature-implementer.md",
+        "name": "claude-harness:feature-implementer"
+      },
+      "allow_pr_merge": null,
+      "budget_usd": 8,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "claude",
+      "id": "self-review-fix",
+      "kind": "llm",
+      "locked": false,
+      "observe": null,
+      "prompt": {
+        "file": "<path>/ticket-self-review-fix.md",
+        "origin": "builtin",
+        "path": "prompts/ticket-self-review-fix.md",
+        "text": "# ticket: レビューの指摘の修正（self-review-fix）\n\nあなたは claude-harness の headless workflow runtime（`harness`）から、実装ステップの**続きのセッション**として起動されました（`--resume` で実装時の文脈を引き継いでいる）。対話相手はいません。カレントディレクトリは同じ作業ツリーです。\n"
+      },
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [
+        {
+          "copy_file": null,
+          "file": "<path>/feature-implementer.md",
+          "name": "claude-harness:feature-implementer",
+          "via": "agent",
+          "with_key": null
+        }
+      ],
+      "timeout": "1h0m0s",
+      "timeout_seconds": 3600,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "pass",
+          "reason": "",
+          "retry": 0,
+          "to": "self-review",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "failure",
+          "reason": "quality_gate",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "deviation",
+          "reason": "",
+          "retry": 0,
+          "to": "design-deviation",
+          "to_kind": "gate"
+        }
+      ]
+    },
+    {
+      "agent": {
+        "file": "<path>/feature-implementer.md",
+        "name": "claude-harness:feature-implementer"
+      },
+      "allow_pr_merge": null,
+      "budget_usd": 8,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "claude",
+      "id": "fix",
+      "kind": "llm",
+      "locked": false,
+      "observe": null,
+      "prompt": {
+        "file": "<path>/ticket-fix.md",
+        "origin": "builtin",
+        "path": "prompts/ticket-fix.md",
+        "text": "# ticket: スコープ付き修正（fix）\n\nあなたは claude-harness の headless workflow runtime（`harness`）から、実装ステップの**続きのセッション**として起動されました（`--resume` で実装時の文脈を引き継いでいる）。対話相手はいません。カレントディレクトリは同じ作業ツリーです。\n"
+      },
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [
+        {
+          "copy_file": null,
+          "file": "<path>/feature-implementer.md",
+          "name": "claude-harness:feature-implementer",
+          "via": "agent",
+          "with_key": null
+        }
+      ],
+      "timeout": "1h0m0s",
+      "timeout_seconds": 3600,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "pass",
+          "reason": "",
+          "retry": 0,
+          "to": "self-review",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "failure",
+          "reason": "quality_gate",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "deviation",
+          "reason": "",
+          "retry": 0,
+          "to": "design-deviation",
+          "to_kind": "gate"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": 5,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "claude",
+      "id": "commit",
+      "kind": "llm",
+      "locked": false,
+      "observe": null,
+      "prompt": {
+        "file": "<path>/ticket-commit.md",
+        "origin": "builtin",
+        "path": "prompts/ticket-commit.md",
+        "text": "# ticket: コミット（commit）\n\nあなたは claude-harness の headless workflow runtime（`harness`）から、実装ステップの続きのセッションとして起動されました。対話相手はいません。カレントディレクトリは作業ツリーです。\n"
+      },
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": "30m0s",
+      "timeout_seconds": 1800,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "committed",
+          "reason": "",
+          "retry": 0,
+          "to": "sync",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "failure",
+          "reason": "commit",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "sync",
+      "kind": "pull-request",
+      "locked": true,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "current",
+          "reason": "",
+          "retry": 0,
+          "to": "e2e-route",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "synced",
+          "reason": "",
+          "retry": 0,
+          "to": "e2e-route",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": {
+            "exhausted": null,
+            "limit": null,
+            "reason": "sync_conflict",
+            "retry": 0,
+            "to": "",
+            "to_kind": "fail"
+          },
+          "limit": {
+            "name": "sync_resolve",
+            "value": 3
+          },
+          "outcome": "conflict",
+          "reason": "",
+          "retry": 0,
+          "to": "sync-resolve",
+          "to_kind": "goto"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "unresolved",
+          "reason": "sync_conflict",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "not_merge_only",
+          "reason": "sync_not_merge_only",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "diverged",
+          "reason": "branch_diverged",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "head_moved",
+          "reason": "local_head_mismatch",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "unavailable",
+          "reason": "remote_unavailable",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": 4,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "claude",
+      "id": "sync-resolve",
+      "kind": "llm",
+      "locked": false,
+      "observe": null,
+      "prompt": {
+        "file": "<path>/sync-resolve.md",
+        "origin": "builtin",
+        "path": "prompts/sync-resolve.md",
+        "text": "# 取り込みの衝突の解消（sync-resolve。ticket・reflect 共通）\n\nあなたは claude-harness の headless workflow runtime（`harness`）から起動されました。対話相手はいません。カレントディレクトリは作業ツリーです。\n"
+      },
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": "30m0s",
+      "timeout_seconds": 1800,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "resolved",
+          "reason": "",
+          "retry": 0,
+          "to": "sync",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "failure",
+          "reason": "sync_conflict",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "e2e-route",
+      "kind": "select",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "$steps.analyze.e2e_target",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "yes",
+          "reason": "",
+          "retry": 0,
+          "to": "e2e",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "no",
+          "reason": "",
+          "retry": 0,
+          "to": "quality",
+          "to_kind": "step"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": 8,
+      "condition": "e2e-route（$steps.analyze.e2e_target）が yes のとき",
+      "contract_kind": null,
+      "description": "",
+      "engine": "claude",
+      "id": "e2e",
+      "kind": "llm",
+      "locked": false,
+      "observe": null,
+      "prompt": {
+        "file": "<path>/ticket-e2e.md",
+        "origin": "builtin",
+        "path": "prompts/ticket-e2e.md",
+        "text": "# ticket: E2E テスト（e2e）\n\nあなたは claude-harness の headless workflow runtime（`harness`）から、実装ステップの続きのセッションとして起動されました。対話相手はいません。カレントディレクトリは作業ツリーです。\n"
+      },
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": "1h0m0s",
+      "timeout_seconds": 3600,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "pass",
+          "reason": "",
+          "retry": 0,
+          "to": "quality",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": {
+            "exhausted": null,
+            "limit": null,
+            "reason": "e2e",
+            "retry": 0,
+            "to": "",
+            "to_kind": "fail"
+          },
+          "limit": {
+            "name": "rework",
+            "value": 3
+          },
+          "outcome": "fail",
+          "reason": "",
+          "retry": 0,
+          "to": "fix",
+          "to_kind": "goto"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "quality",
+      "kind": "command",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": true,
+      "run": "quality-gate",
+      "select_value": "",
+      "subagents": [],
+      "timeout": "30m0s",
+      "timeout_seconds": 1800,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "pass",
+          "reason": "",
+          "retry": 0,
+          "to": "publish",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": {
+            "exhausted": null,
+            "limit": null,
+            "reason": "quality_gate_red",
+            "retry": 0,
+            "to": "",
+            "to_kind": "fail"
+          },
+          "limit": {
+            "name": "rework",
+            "value": 3
+          },
+          "outcome": "fail",
+          "reason": "",
+          "retry": 0,
+          "to": "fix",
+          "to_kind": "goto"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "undeclared",
+          "reason": "quality_gate_undeclared",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "publish",
+      "kind": "pull-request",
+      "locked": true,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "opened",
+          "reason": "",
+          "retry": 0,
+          "to": "ci",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "updated",
+          "reason": "",
+          "retry": 0,
+          "to": "ci",
+          "to_kind": "step"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "ci",
+      "kind": "command",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": "ci-wait-pr",
+      "select_value": "",
+      "subagents": [],
+      "timeout": "20m0s",
+      "timeout_seconds": 1200,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "green",
+          "reason": "",
+          "retry": 0,
+          "to": "linux-ci",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "none",
+          "reason": "",
+          "retry": 0,
+          "to": "linux-ci",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "skipped",
+          "reason": "",
+          "retry": 0,
+          "to": "linux-ci",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": {
+            "exhausted": null,
+            "limit": null,
+            "reason": "ci_red",
+            "retry": 0,
+            "to": "",
+            "to_kind": "fail"
+          },
+          "limit": {
+            "name": "rework",
+            "value": 3
+          },
+          "outcome": "red",
+          "reason": "",
+          "retry": 0,
+          "to": "fix",
+          "to_kind": "goto"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "red_no_log",
+          "reason": "",
+          "retry": 0,
+          "to": "ci-pending",
+          "to_kind": "gate"
+        },
+        {
+          "exhausted": {
+            "exhausted": null,
+            "limit": null,
+            "reason": "",
+            "retry": 0,
+            "to": "ci-pending",
+            "to_kind": "gate"
+          },
+          "limit": null,
+          "outcome": "timeout",
+          "reason": "",
+          "retry": 1,
+          "to": "",
+          "to_kind": "retry"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "linux-ci",
+      "kind": "command",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": "linux-ci",
+      "select_value": "",
+      "subagents": [],
+      "timeout": "1h15m0s",
+      "timeout_seconds": 4500,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "not_needed",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "disabled",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "skipped_no_ci",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "passed",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "unverified",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "failed_no_log",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": {
+            "exhausted": null,
+            "limit": null,
+            "reason": "linux_ci_red",
+            "retry": 0,
+            "to": "",
+            "to_kind": "fail"
+          },
+          "limit": {
+            "name": "rework",
+            "value": 3
+          },
+          "outcome": "failed",
+          "reason": "",
+          "retry": 0,
+          "to": "fix",
+          "to_kind": "goto"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "ci-pending",
+      "kind": "gate",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "recheck",
+          "reason": "",
+          "retry": 0,
+          "to": "ci",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "abort",
+          "reason": "ci_timeout",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": "review",
+      "description": "",
+      "engine": "",
+      "id": "review",
+      "kind": "gate",
+      "locked": true,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "respond",
+          "reason": "",
+          "retry": 0,
+          "to": "respond",
+          "to_kind": "goto"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "ready",
+          "reason": "",
+          "retry": 0,
+          "to": "merge-route",
+          "to_kind": "goto"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "land",
+          "reason": "",
+          "retry": 0,
+          "to": "land",
+          "to_kind": "goto"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "land",
+      "kind": "pull-request",
+      "locked": true,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "landed",
+          "reason": "",
+          "retry": 0,
+          "to": "cleanup",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "behind",
+          "reason": "",
+          "retry": 0,
+          "to": "land-sync",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "mismatch",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "gate"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "blocked",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "gate"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "closed",
+          "reason": "pr_closed",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "merged_other",
+          "reason": "merged_unapproved",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "base_changed",
+          "reason": "pr_base_changed",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "not_confirmed",
+          "reason": "merge_not_confirmed",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "land-sync",
+      "kind": "pull-request",
+      "locked": true,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "current",
+          "reason": "",
+          "retry": 0,
+          "to": "land-push",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "synced",
+          "reason": "",
+          "retry": 0,
+          "to": "land-push",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": {
+            "exhausted": null,
+            "limit": null,
+            "reason": "sync_conflict",
+            "retry": 0,
+            "to": "",
+            "to_kind": "fail"
+          },
+          "limit": {
+            "name": "sync_resolve",
+            "value": 3
+          },
+          "outcome": "conflict",
+          "reason": "",
+          "retry": 0,
+          "to": "land-sync-resolve",
+          "to_kind": "goto"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "unresolved",
+          "reason": "sync_conflict",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "not_merge_only",
+          "reason": "sync_not_merge_only",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "diverged",
+          "reason": "branch_diverged",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "head_moved",
+          "reason": "local_head_mismatch",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "unavailable",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "gate"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": 4,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "claude",
+      "id": "land-sync-resolve",
+      "kind": "llm",
+      "locked": false,
+      "observe": null,
+      "prompt": {
+        "file": "<path>/sync-resolve.md",
+        "origin": "builtin",
+        "path": "prompts/sync-resolve.md",
+        "text": "# 取り込みの衝突の解消（sync-resolve。ticket・reflect 共通）\n\nあなたは claude-harness の headless workflow runtime（`harness`）から起動されました。対話相手はいません。カレントディレクトリは作業ツリーです。\n"
+      },
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": "30m0s",
+      "timeout_seconds": 1800,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "resolved",
+          "reason": "",
+          "retry": 0,
+          "to": "land-sync",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "failure",
+          "reason": "sync_conflict",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "land-push",
+      "kind": "pull-request",
+      "locked": true,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "pushed",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "gate"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "unchanged",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "gate"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "rejected",
+          "reason": "push_rejected",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "unavailable",
+          "reason": "push_failed",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": 8,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "claude",
+      "id": "respond",
+      "kind": "llm",
+      "locked": false,
+      "observe": null,
+      "prompt": {
+        "file": "<path>/ticket-respond.md",
+        "origin": "builtin",
+        "path": "prompts/ticket-respond.md",
+        "text": "# ticket: レビュー対応（respond）\n\nあなたは claude-harness の headless workflow runtime（`harness`）から起動された、PR の**レビュー対応ステップ**です。対話相手はいません。カレントディレクトリは作業ツリー（PR の作業ブランチ）です。\n"
+      },
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": "1h0m0s",
+      "timeout_seconds": 3600,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "pushed",
+          "reason": "",
+          "retry": 0,
+          "to": "quality",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "no_change",
+          "reason": "",
+          "retry": 0,
+          "to": "head-check",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "needs_human",
+          "reason": "",
+          "retry": 0,
+          "to": "review-human",
+          "to_kind": "gate"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "head-check",
+      "kind": "command",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": "head-check",
+      "select_value": "",
+      "subagents": [],
+      "timeout": "5m0s",
+      "timeout_seconds": 300,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "current",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "moved",
+          "reason": "",
+          "retry": 0,
+          "to": "quality",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "unavailable",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "gate"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "review-human",
+      "kind": "gate",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "respond",
+          "reason": "",
+          "retry": 0,
+          "to": "respond",
+          "to_kind": "goto"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "abort",
+          "reason": "aborted_by_human",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "merge-route",
+      "kind": "select",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "$steps.resolve.base_kind",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "integration",
+          "reason": "",
+          "retry": 0,
+          "to": "merge-review",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "default",
+          "reason": "",
+          "retry": 0,
+          "to": "human-merge",
+          "to_kind": "step"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": 3,
+      "condition": "merge-route（$steps.resolve.base_kind）が integration のとき",
+      "contract_kind": null,
+      "description": "",
+      "engine": "claude",
+      "id": "merge-review",
+      "kind": "llm",
+      "locked": false,
+      "observe": null,
+      "prompt": {
+        "file": "<path>/ticket-merge-review.md",
+        "origin": "builtin",
+        "path": "prompts/ticket-merge-review.md",
+        "text": "# ticket: 統合ブランチへ入れる前の確かめ（merge-review）\n\nあなたは claude-harness の headless workflow runtime（`harness`）から起動された、PR の**マージ前の確かめのステップ**です。対話相手はいません。\n"
+      },
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": "30m0s",
+      "timeout_seconds": 1800,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "approve",
+          "reason": "",
+          "retry": 0,
+          "to": "merge",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "blocked",
+          "reason": "",
+          "retry": 0,
+          "to": "review-human",
+          "to_kind": "gate"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "merge",
+      "kind": "pull-request",
+      "locked": true,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "landed",
+          "reason": "",
+          "retry": 0,
+          "to": "cleanup",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "behind",
+          "reason": "",
+          "retry": 0,
+          "to": "merge-sync",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "mismatch",
+          "reason": "",
+          "retry": 0,
+          "to": "review-human",
+          "to_kind": "gate"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "blocked",
+          "reason": "",
+          "retry": 0,
+          "to": "review-human",
+          "to_kind": "gate"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "closed",
+          "reason": "pr_closed",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "merged_other",
+          "reason": "merged_unapproved",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "base_changed",
+          "reason": "pr_base_changed",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "not_confirmed",
+          "reason": "merge_not_confirmed",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "merge-sync",
+      "kind": "pull-request",
+      "locked": true,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "current",
+          "reason": "",
+          "retry": 0,
+          "to": "merge-push",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "synced",
+          "reason": "",
+          "retry": 0,
+          "to": "merge-push",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": {
+            "exhausted": null,
+            "limit": null,
+            "reason": "sync_conflict",
+            "retry": 0,
+            "to": "",
+            "to_kind": "fail"
+          },
+          "limit": {
+            "name": "sync_resolve",
+            "value": 3
+          },
+          "outcome": "conflict",
+          "reason": "",
+          "retry": 0,
+          "to": "merge-sync-resolve",
+          "to_kind": "goto"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "unresolved",
+          "reason": "sync_conflict",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "not_merge_only",
+          "reason": "sync_not_merge_only",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "diverged",
+          "reason": "branch_diverged",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "head_moved",
+          "reason": "local_head_mismatch",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "unavailable",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "gate"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": 4,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "claude",
+      "id": "merge-sync-resolve",
+      "kind": "llm",
+      "locked": false,
+      "observe": null,
+      "prompt": {
+        "file": "<path>/sync-resolve.md",
+        "origin": "builtin",
+        "path": "prompts/sync-resolve.md",
+        "text": "# 取り込みの衝突の解消（sync-resolve。ticket・reflect 共通）\n\nあなたは claude-harness の headless workflow runtime（`harness`）から起動されました。対話相手はいません。カレントディレクトリは作業ツリーです。\n"
+      },
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": "30m0s",
+      "timeout_seconds": 1800,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "resolved",
+          "reason": "",
+          "retry": 0,
+          "to": "merge-sync",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "failure",
+          "reason": "sync_conflict",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "merge-push",
+      "kind": "pull-request",
+      "locked": true,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "pushed",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "gate"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "unchanged",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "gate"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "rejected",
+          "reason": "push_rejected",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "unavailable",
+          "reason": "push_failed",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": "merge-route（$steps.resolve.base_kind）が default のとき",
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "human-merge",
+      "kind": "gate",
+      "locked": true,
+      "observe": "pr-state",
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "merged",
+          "reason": "",
+          "retry": 0,
+          "to": "cleanup",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "open",
+          "reason": "",
+          "retry": 0,
+          "to": "human-merge",
+          "to_kind": "gate"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "closed",
+          "reason": "pr_closed",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "design-deviation",
+      "kind": "gate",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "follow-decision",
+          "reason": "",
+          "retry": 0,
+          "to": "fix",
+          "to_kind": "goto"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "abort",
+          "reason": "aborted_by_human",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "cleanup",
+      "kind": "workspace",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "released",
+          "reason": "merged",
+          "retry": 0,
+          "to": "",
+          "to_kind": "done"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "kept",
+          "reason": "merged",
+          "retry": 0,
+          "to": "",
+          "to_kind": "done"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "dirty",
+          "reason": "merged_worktree_dirty",
+          "retry": 0,
+          "to": "",
+          "to_kind": "done"
+        }
+      ]
+    }
+  ]
+}
