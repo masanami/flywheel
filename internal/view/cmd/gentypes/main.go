@@ -1,13 +1,16 @@
 // gentypes は internal/view の型から TypeScript の型（web/src/api/types.gen.ts）を書き出す。
 // 生成専用・テスト専用で、本番のバイナリには含めない。標準ライブラリだけを使う。
 //
-// 使い方: go generate ./internal/view
+// 使い方: go run ./internal/view/cmd/gentypes [<書き出し先>]
+// 書き出し先を省くと web/src/api/types.gen.ts（実行時の作業ディレクトリからの相対）へ書く。
+// ふつうは go generate ./internal/view で呼ぶ。-h・--help は使い方を標準出力に出して終わる。
 package main
 
 import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"reflect"
 	"strings"
@@ -73,20 +76,53 @@ var roots = []reflect.Type{
 const header = "// このファイルは生成物。編集しない。`go generate ./internal/view` で書き出す。\n" +
 	"// 正本は internal/view の構造体（json タグ）と、view.ClosedSets（core の閉集合の値と、view の承認の見出し）。\n"
 
+const defaultOut = "web/src/api/types.gen.ts"
+
+const usage = `使い方: go run ./internal/view/cmd/gentypes [<書き出し先>]
+
+internal/view の型から TypeScript の型を書き出す。
+書き出し先を省くと ` + defaultOut + `（実行時の作業ディレクトリからの相対）へ書く。
+ふつうは go generate ./internal/view で呼ぶ。
+`
+
 func main() {
-	out := "web/src/api/types.gen.ts"
-	if len(os.Args) > 1 {
-		out = os.Args[1]
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// run は args（os.Args[1:]）を生成より前に検査し、終了コードを返す。
+// -h・--help は使い方を stdout へ出して 0。ほかの - で始まる引数と 2 つ以上の引数は使い方を stderr へ出して 2。
+// どれもファイルを書かない。
+func run(args []string, stdout, stderr io.Writer) int {
+	for _, a := range args {
+		if a == "-h" || a == "--help" {
+			_, _ = fmt.Fprint(stdout, usage)
+			return 0
+		}
+	}
+	for _, a := range args {
+		if strings.HasPrefix(a, "-") {
+			_, _ = fmt.Fprintf(stderr, "gentypes: unknown flag: %s\n%s", a, usage)
+			return 2
+		}
+	}
+	if len(args) > 1 {
+		_, _ = fmt.Fprintf(stderr, "gentypes: 引数が多すぎる（書き出し先は 1 つだけ）: %d 個\n%s", len(args), usage)
+		return 2
+	}
+	out := defaultOut
+	if len(args) == 1 {
+		out = args[0]
 	}
 	src, err := generateAll()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "gentypes:", err)
-		os.Exit(1)
+		_, _ = fmt.Fprintln(stderr, "gentypes:", err)
+		return 1
 	}
 	if err := os.WriteFile(out, src, 0o644); err != nil {
-		fmt.Fprintln(os.Stderr, "gentypes:", err)
-		os.Exit(1)
+		_, _ = fmt.Fprintln(stderr, "gentypes:", err)
+		return 1
 	}
+	return 0
 }
 
 // generateAll は roots の型と閉集合の一覧を合わせた生成物の全体を返す。
