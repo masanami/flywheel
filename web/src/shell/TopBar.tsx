@@ -9,6 +9,7 @@ export const TOP_ITEMS: { screen: AgentScreen; label: string }[] = [
   { screen: "waiting", label: "あなた待ち" },
   { screen: "work", label: "仕事の状態" },
   { screen: "goals", label: "目標と優先度" },
+  { screen: "flows", label: "フロー" },
   { screen: "settings", label: "設定" },
 ];
 

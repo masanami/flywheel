@@ -1,0 +1,271 @@
+/* フローの画面の見た目（試作 docs/features/flow-screen/prototype の flow.css の一覧・系統樹の分。色は styles.css の変数を通す）。 */
+.flows-screen .flow-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin: var(--space-3) 0 var(--space-4);
+  border-bottom: 1px solid var(--board-border);
+}
+.flows-screen .flow-tabs button {
+  margin-bottom: -1px;
+  padding: var(--space-2) var(--space-3-5);
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: none;
+  color: var(--board-muted-fg);
+  font: inherit;
+  cursor: pointer;
+}
+.flows-screen .flow-tabs button[aria-selected="true"] {
+  border-color: var(--board-border);
+  background: var(--board-column-bg);
+  color: var(--board-fg);
+  font-weight: 600;
+}
+
+/* 一覧 / 系統樹 の切り替え */
+.flows-screen .flow-seg {
+  display: inline-flex;
+  margin: 0 0 var(--space-3);
+  border: 1px solid var(--board-border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.flows-screen .flow-seg button {
+  padding: var(--space-1) var(--space-3);
+  border: none;
+  border-radius: 0;
+  background: var(--board-card-bg);
+  color: var(--board-muted-fg);
+  font-size: var(--text-md);
+  cursor: pointer;
+}
+.flows-screen .flow-seg button + button {
+  border-left: 1px solid var(--board-border);
+}
+.flows-screen .flow-seg button[aria-pressed="true"] {
+  background: var(--board-chip-active-bg);
+  color: var(--board-chip-active-fg);
+}
+
+/* 欄 */
+.flows-screen .flow-group {
+  margin: 0 0 calc(var(--space-4) + var(--space-0-5));
+}
+.flows-screen .flow-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  margin-bottom: var(--space-1-5);
+}
+.flows-screen .flow-group-head h3,
+.flows-screen .flow-others-heading {
+  margin: 0;
+}
+.flows-screen .flow-others summary {
+  cursor: pointer;
+  margin-bottom: var(--space-1-5);
+}
+.flows-screen .flow-others summary h3 {
+  display: inline;
+}
+.flows-screen .flow-sub {
+  color: var(--board-muted-fg);
+  font-size: var(--text-sm);
+}
+
+/* 表 */
+.flows-screen .flow-table {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid var(--board-card-border);
+  background: var(--board-card-bg);
+  font-size: var(--text-md);
+}
+.flows-screen .flow-table th,
+.flows-screen .flow-table td {
+  padding: var(--space-1-5) var(--space-2-5);
+  border-bottom: 1px solid var(--board-card-border);
+  text-align: left;
+  vertical-align: top;
+}
+.flows-screen .flow-table th {
+  background: var(--board-bg);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.flows-screen .flow-table .hint {
+  margin: var(--space-0-5) 0 0;
+}
+.flows-screen .flow-internal {
+  font-size: var(--text-sm);
+}
+
+/* 札・印 */
+.flows-screen .flow-badge {
+  display: inline-block;
+  padding: 1px var(--space-1-5);
+  border: 1px solid var(--board-border);
+  border-radius: var(--radius-pill);
+  background: var(--board-chip-bg);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.flows-screen .flow-badge.sys {
+  border-color: var(--st-ai);
+  background: var(--st-ai-bg);
+  color: var(--st-ai);
+}
+.flows-screen .flow-badge.on {
+  border-color: var(--activity-live-dot);
+  background: var(--activity-live-bg);
+  color: var(--activity-live-fg);
+}
+.flows-screen .flow-badge.sel {
+  border-color: var(--st-confirm);
+  background: var(--st-confirm-bg);
+  color: var(--st-confirm);
+}
+.flows-screen .flow-badge.warn {
+  border-color: var(--board-needs-human-border);
+  background: var(--board-needs-human-bg);
+}
+.flows-screen .flow-ok {
+  color: var(--activity-live-fg);
+}
+.flows-screen .flow-ng,
+.flows-screen .flow-missing {
+  color: var(--board-error-fg);
+}
+.flows-screen .flow-changed,
+.flows-screen .flow-hash-label,
+.flows-screen .flow-hash,
+.flows-screen .flow-unchecked {
+  color: var(--board-muted-fg);
+  font-size: var(--text-sm);
+}
+
+/* 系統樹: 左が元、右が派生。入れ子の ul を、線で結ぶ。 */
+.flows-screen .flow-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin: 0 0 var(--space-2-5);
+  color: var(--board-muted-fg);
+  font-size: var(--text-sm);
+}
+.flows-screen .flow-legend span[class^="flow-legend-"]::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: var(--space-1);
+  border: 1px solid var(--board-card-border);
+  vertical-align: -1px;
+  background: var(--board-card-bg);
+}
+.flows-screen .flow-legend .flow-legend-label::before {
+  display: none;
+}
+.flows-screen .flow-legend .flow-legend-sys::before {
+  border-color: var(--st-ai);
+  background: var(--st-ai);
+}
+.flows-screen .flow-legend .flow-legend-custom::before {
+  border-color: var(--activity-live-dot);
+  background: var(--activity-live-dot);
+}
+.flows-screen .flow-tree {
+  overflow-x: auto;
+  padding: var(--space-1) 0 var(--space-2);
+}
+.flows-screen .flow-tree ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.flows-screen .flow-tree li {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+}
+.flows-screen .flow-tree li > ul {
+  position: relative;
+  margin-left: 36px;
+}
+.flows-screen .flow-tree li > ul::before {
+  content: "";
+  position: absolute;
+  top: 22px;
+  left: -36px;
+  width: 14px;
+  border-top: 1.5px solid var(--board-muted-fg);
+}
+.flows-screen .flow-tree li > ul > li::before {
+  content: "";
+  position: absolute;
+  top: 22px;
+  left: -22px;
+  width: 22px;
+  border-top: 1.5px solid var(--board-muted-fg);
+}
+.flows-screen .flow-tree li > ul > li::after {
+  content: "";
+  position: absolute;
+  top: -10px;
+  bottom: 0;
+  left: -22px;
+  border-left: 1.5px solid var(--board-muted-fg);
+}
+.flows-screen .flow-tree li > ul > li:first-child::after {
+  top: 22px;
+}
+.flows-screen .flow-tree li > ul > li:last-child::after {
+  bottom: auto;
+  height: 32px;
+}
+.flows-screen .flow-tree li > ul > li:only-child::after {
+  display: none;
+}
+.flows-screen .flow-tnode {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: 270px;
+  padding: var(--space-2) var(--space-2-5);
+  border: 1px solid var(--board-card-border);
+  border-left-width: 4px;
+  border-radius: var(--radius-lg);
+  background: var(--board-card-bg);
+  color: var(--board-fg);
+  font-size: var(--text-md);
+  text-decoration: none;
+}
+.flows-screen .flow-tnode:hover {
+  border-color: var(--board-link);
+}
+.flows-screen .flow-tnode.sys {
+  border-left-color: var(--st-ai);
+  background: var(--st-ai-bg);
+}
+.flows-screen .flow-tnode.custom {
+  border-left-color: var(--activity-live-dot);
+}
+.flows-screen .flow-tname {
+  font-weight: 600;
+}
+.flows-screen .flow-tline,
+.flows-screen .flow-tdiff {
+  font-size: var(--text-sm);
+  color: var(--board-muted-fg);
+}
+.flows-screen .flow-tline:empty {
+  display: none;
+}

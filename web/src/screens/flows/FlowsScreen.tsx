@@ -1,0 +1,170 @@
+import { api } from "../../api/client.ts";
+import type { FlowListResponse } from "../../api/types.gen.ts";
+import type { LiveState } from "../../live/useLive.ts";
+import { ErrorText } from "../../parts/ErrorText.tsx";
+import { Loading } from "../../parts/Loading.tsx";
+import type { Query, Route } from "../../shell/route.ts";
+import { type ScreenData, useTargetLoad } from "../../shell/useScreenData.ts";
+import { FlowDetailTab } from "./FlowDetailTab.tsx";
+import { FlowList } from "./FlowList.tsx";
+import { FlowTree } from "./FlowTree.tsx";
+import { groupFlows } from "./model.ts";
+import {
+  BENCH_NONE_TEXT,
+  COMPARE_NONE_TEXT,
+  DETAIL_EMPTY_TEXT,
+  FLOWS_LEAD,
+  FLOWS_TITLE,
+  FLOW_TABS,
+  type FlowTab,
+  type FlowView,
+  LIST_NOTE,
+  PIN_NOTE,
+  TAB_LABELS,
+  VIEW_LABELS,
+} from "./words.ts";
+
+// 開いているタブ。フローを選んでいれば「詳細」。選んでいなければ問い合わせ（?tab=）で、無ければ「一覧」。
+function tabOf(flow: string | undefined, query: Query | undefined): FlowTab {
+  if (flow !== undefined) return "detail";
+  const t = query?.tab;
+  return t === "detail" || t === "compare" || t === "bench" ? t : "list";
+}
+
+// フローの画面。タブは「一覧 / 詳細 / 比較 / ベンチマーク」。フローを選ぶドロップダウンは置かない（一覧か系統樹の名前を押して詳細へ入る）。
+export function FlowsScreen({
+  live,
+  agentName,
+  go,
+  query,
+  flow,
+}: {
+  live: LiveState;
+  agentName: string;
+  go: (r: Route, opts?: { replace?: boolean }) => void;
+  query?: Query;
+  flow?: string;
+}) {
+  // 定義の一覧は、読むたびに全定義を読んで検査する重い読み取り。ストアの変化の通し番号（live.revision）では読み直さない
+  // （定義はストアの変化では変わらない。通し番号のたびに読み直すと、読み取りが更新の間隔より長いとき、結果が捨てられ続けて読み込み中のままになる）。
+  // 読むのは、エージェントごとに 1 回（画面が裏に回っている間は読まず、表に戻ったとき）。
+  const result = useTargetLoad(agentName, "", () => api.flows(agentName), true);
+  const tab = tabOf(flow, query);
+  const view: FlowView = query?.view === "tree" ? "tree" : "table";
+  const open = (next: FlowTab) => {
+    if (next === tab) return;
+    go({
+      kind: "agent",
+      name: agentName,
+      screen: "flows",
+      ...(next === "list" ? {} : { query: { tab: next } }),
+    });
+  };
+  const setView = (next: FlowView) =>
+    go(
+      {
+        kind: "agent",
+        name: agentName,
+        screen: "flows",
+        ...(next === "tree" ? { query: { view: "tree" } } : {}),
+      },
+      { replace: true },
+    );
+  return (
+    <section
+      className="flows-screen"
+      aria-labelledby="screen-title"
+      data-testid="flows-screen"
+    >
+      <h2 id="screen-title">{FLOWS_TITLE}</h2>
+      <p className="screen-lead" data-testid="flows-lead">
+        {FLOWS_LEAD}
+      </p>
+      <div className="flow-tabs" role="tablist" aria-label="フローの画面">
+        {FLOW_TABS.map((t) => (
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            id={`flow-tab-${t}`}
+            aria-selected={tab === t}
+            aria-controls="flow-panel"
+            onClick={() => open(t)}
+          >
+            {TAB_LABELS[t]}
+          </button>
+        ))}
+      </div>
+      <div
+        id="flow-panel"
+        role="tabpanel"
+        aria-labelledby={`flow-tab-${tab}`}
+        data-testid="flow-panel"
+        data-tab={tab}
+      >
+        <FlowsPanel
+          tab={tab}
+          flow={flow}
+          view={view}
+          setView={setView}
+          agentName={agentName}
+          result={result}
+        />
+      </div>
+    </section>
+  );
+}
+
+// タブの中身。「比較」「ベンチマーク」はまだ無いことを示す文。「詳細」はフローを選ぶまで促す文。
+function FlowsPanel({
+  tab,
+  flow,
+  view,
+  setView,
+  agentName,
+  result,
+}: {
+  tab: FlowTab;
+  flow: string | undefined;
+  view: FlowView;
+  setView: (v: FlowView) => void;
+  agentName: string;
+  result: ScreenData<FlowListResponse>;
+}) {
+  if (tab === "compare")
+    return <p data-testid="flow-compare-none">{COMPARE_NONE_TEXT}</p>;
+  if (tab === "bench")
+    return <p data-testid="flow-bench-none">{BENCH_NONE_TEXT}</p>;
+  if (tab === "detail" && flow === undefined)
+    return <p data-testid="flow-detail-empty">{DETAIL_EMPTY_TEXT}</p>;
+  if (result.state === "loading") return <Loading />;
+  if (result.state === "error")
+    return <ErrorText error={result.error} testId="flows-error" />;
+  if (tab === "detail" && flow !== undefined)
+    return <FlowDetailTab list={result.data} flow={flow} />;
+  return (
+    <>
+      <div className="flow-seg" data-testid="flow-view-switch">
+        {(Object.keys(VIEW_LABELS) as FlowView[]).map((v) => (
+          <button
+            key={v}
+            type="button"
+            aria-pressed={view === v}
+            onClick={() => setView(v)}
+          >
+            {VIEW_LABELS[v]}
+          </button>
+        ))}
+      </div>
+      {view === "tree" ? (
+        <FlowTree flows={result.data.flows} agentName={agentName} />
+      ) : (
+        <FlowList groups={groupFlows(result.data)} agentName={agentName} />
+      )}
+      <p className="screen-note" data-testid="flow-list-note">
+        {LIST_NOTE}
+        <small data-testid="flow-pin-note">{PIN_NOTE}</small>
+      </p>
+    </>
+  );
+}
