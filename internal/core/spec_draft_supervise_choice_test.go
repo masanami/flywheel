@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -100,17 +101,20 @@ func TestSpecSuperviseChoice_Flawed(t *testing.T) {
 	cases := []struct {
 		name    string
 		answers []any
+		reason  string // 呼び直しの入力の区画「前の出力の不備」に入る、どの検査が落としたかを示す語。
 	}{
 		// AC-598dff84: 番号を持つ答えでも、答えの文が空白だけなのは不備。
-		{"AC-598dff84 番号つきで答えの文が空白だけ", []any{chAnswer(2, " \n\t", chBasis), nil}},
+		{"AC-598dff84 番号つきで答えの文が空白だけ", []any{chAnswer(2, " \n\t", chBasis), nil}, "answer 1 is empty"},
 		// AC-fd92ff58: 番号 4 が、選択肢の数 3 を超える。
-		{"AC-fd92ff58 番号 4（選択肢は 3 個）", []any{chAnswer(4, chQ1Opt2, chBasis), nil}},
+		{"AC-fd92ff58 番号 4（選択肢は 3 個）", []any{chAnswer(4, chQ1Opt2, chBasis), nil}, "問い 1 の選択肢の番号 4 が、選択肢の数 3 を超える"},
 		// AC-0d5cc034: Q1 は通っても、Q2 の番号 3（選択肢は 2 個）が落ちる。
-		{"AC-0d5cc034 Q2 の番号 3（選択肢は 2 個）", []any{chAnswer(2, chQ1Opt2, chBasis), chAnswer(3, "d", chBasis)}},
+		{"AC-0d5cc034 Q2 の番号 3（選択肢は 2 個）", []any{chAnswer(2, chQ1Opt2, chBasis), chAnswer(3, "d", chBasis)}, "問い 2 の選択肢の番号 3 が、選択肢の数 2 を超える"},
 		// AC-9f972cf3: 番号を持たない答えの、見出しの頭だけは、いまのまま不備。
-		{"AC-9f972cf3 番号なしの見出しの頭だけ", []any{spqAnswer(chQ1Head, chBasis), nil}},
+		{"AC-9f972cf3 番号なしの見出しの頭だけ", []any{spqAnswer(chQ1Head, chBasis), nil}, "問い 1 の答え"},
+		// 1 より小さい番号は、出力の型の不備（選択肢の数を超えるという理由にならない）。
+		{"番号 0（出力の型の不備）", []any{chAnswer(0, chQ1Opt2, chBasis), nil}, "choice of answer 1 must be 1 or more, got 0"},
 		// AC-a02cb64d: 根拠が下書きのファイルだけなら、番号を持っていても不備（根拠の検査は変わらない）。
-		{"AC-a02cb64d 番号つきで根拠が下書きだけ", []any{chAnswer(2, chQ1Opt2, "DRAFT"), nil}},
+		{"AC-a02cb64d 番号つきで根拠が下書きだけ", []any{chAnswer(2, chQ1Opt2, "DRAFT"), nil}, "問い 1 に、根拠として数えられる場所がない"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -128,6 +132,10 @@ func TestSpecSuperviseChoice_Flawed(t *testing.T) {
 			f.sv.out = spqAnswers(tc.answers...)
 			f.poll(t)
 			f.requireInvalidHold(t)
+			// どの検査が落としたかを、呼び直しの入力の区画「前の出力の不備」で確かめる。
+			if flaw := spqSection(f.sv.calls[1].Sections, spqFlawLabel); !strings.Contains(flaw, tc.reason) {
+				t.Errorf("flaw section = %q, want it to contain %q", flaw, tc.reason)
+			}
 		})
 	}
 }
@@ -272,5 +280,34 @@ func TestChildQuestion_ChoiceIsNotRead(t *testing.T) {
 				t.Errorf("returned = %+v err = %v, want the answer text %q", returned, err, tc.answer)
 			}
 		})
+	}
+}
+
+// AC-10432b27: 委譲先へ返る答えは、番号でなく出力の answer の文。番号 1（選択肢 A）と答えの文 B を持つ出力で、委譲先の再開に渡る答えが B になる。
+func TestChildQuestion_ChoiceIsNotDeliveredToTheChild(t *testing.T) {
+	t.Parallel()
+	f := childReportFixture(t)
+	id := f.newInProgress(t, "t", "P1", planSpec(nil))
+	f.deleg.queue = []JudgmentLaunchOutput{minorQuestionsOut(), {Result: RunResultSucceeded, StructuredOutput: reportJSON(nil), ReportedTotalCostUSD: float64Ptr(1)}}
+	sv := answerJSON("B|docs/a.md", "ANSWER-TWO|docs/a.md")
+	var m map[string]any
+	if err := json.Unmarshal([]byte(sv), &m); err != nil {
+		t.Fatal(err)
+	}
+	m["answers"].([]any)[0].(map[string]any)["choice"] = 1 // 選択肢 1 の見出しは「A」。答えの文は「B」。
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &svRouter{svOut: []JudgmentLaunchOutput{svJSON(string(b))}}
+	f.runWithSV(t, r, id)
+
+	launches := f.deleg.launched()
+	if len(launches) != 2 {
+		t.Fatalf("launches = %d, want 2", len(launches))
+	}
+	got := launches[1].ResumeAnswer
+	if !strings.Contains(got, "問い 1 の回答:\nB") || strings.Contains(got, "問い 1 の回答:\nA") {
+		t.Errorf("ResumeAnswer = %q, want the answer text B, not the numbered heading A", got)
 	}
 }

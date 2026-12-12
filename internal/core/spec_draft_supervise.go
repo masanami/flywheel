@@ -407,7 +407,7 @@ func checkSpecAnswers(answers []*SVAnswer, questions []SpecDraftQuestion, counts
 		}
 		if a.Choice != nil {
 			// 番号を持つ答えは、番号が選択肢の範囲の中かだけを確かめる（答えの文は見出しと照らさない）。
-			if n := len(questions[i].Options); *a.Choice < 1 || *a.Choice > n {
+			if n := len(questions[i].Options); *a.Choice > n { // 1 未満は ParseSVOutput が出力の型の不備にする
 				return fmt.Errorf("問い %d の選択肢の番号 %d が、選択肢の数 %d を超える", i+1, *a.Choice, n)
 			}
 		} else if !slices.ContainsFunc(questions[i].Options, func(o SpecDraftOption) bool { return o.Label == a.Answer }) {

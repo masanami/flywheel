@@ -204,6 +204,9 @@ func ParseSVOutput(data []byte, allowed []SupervisorHand) (*SVOutput, error) {
 		if strings.TrimSpace(a.Answer) == "" {
 			return nil, fmt.Errorf("%w: answer %d is empty", ErrSVOutputInvalid, i+1)
 		}
+		if a.Choice != nil && *a.Choice < 1 { // 出力スキーマの minimum（1）を、スキーマを検証しない経路でも core で確かめる。
+			return nil, fmt.Errorf("%w: choice of answer %d must be 1 or more, got %d", ErrSVOutputInvalid, i+1, *a.Choice)
+		}
 		answered++
 	}
 	switch {
