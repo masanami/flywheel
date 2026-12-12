@@ -6,7 +6,7 @@
 #   rev-parse --abbrev-ref HEAD       → カレントの .fake-branch、無ければ feature/issue-7-x
 #   rev-parse --verify refs/heads/<b> → 0123abcd
 #   rev-parse --absolute-git-dir      → カレントの .fake-gitdir（作って返す）
-#   push                              → push.code があればその終了コード
+#   push                              → push.code があればその終了コード。push.fail-once があれば、それを消して 1 回だけ届かない失敗（終了コード 128）
 #   ls-remote --exit-code --heads origin refs/heads/<b> → remote-branches に <b> の行があれば 0、無ければ 2（ls-remote.code があればその値）
 set -u
 dir="$FAKE_GIT_DIR"
@@ -24,6 +24,7 @@ case "$*" in
   "rev-parse --absolute-git-dir")
     mkdir -p .fake-gitdir && echo "$PWD/.fake-gitdir" ;;
   push*)
+    [ -f "$dir/push.fail-once" ] && { rm -f "$dir/push.fail-once"; echo "fake git: unable to access origin" >&2; exit 128; }
     [ -f "$dir/push.code" ] && { echo "fake git: push rejected" >&2; exit "$(cat "$dir/push.code")"; }
     exit 0 ;;
   "ls-remote --exit-code --heads origin "*)

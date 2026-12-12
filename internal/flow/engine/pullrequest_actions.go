@@ -139,7 +139,8 @@ type syncOutput struct {
 }
 
 // sync は宛先の最新を、マージのコミットで作業ブランチへ取り込む（push はしない。rebase・強制 push をしない）。
-// 順序は設計 §5.6.2 の sync の 1〜7。
+// 順序は設計 §5.6.2 の sync の 1〜7。ただし 6 は、衝突を直した後の再入（reentry）では current ではなく synced を返す（写した後に変えた点。
+// 直したマージのコミットは PR の中身を変えているので、定義が push の前に品質ゲートを通せるようにする。internal/flow/README.md の「取り込みの後の品質ゲート」）。
 func (c *prCtx) sync() result {
 	base := c.str("base")
 	expect := c.str("expect_head")
@@ -247,6 +248,11 @@ func (c *prCtx) sync() result {
 	case cancelled(r):
 		return result{cancelled: true}
 	case r.ok():
+		if reentry {
+			// 衝突を直したマージのコミットで、PR の中身は取り込み前の先頭 head_before から変わっている。current（何も変えていない）
+			// ではなく synced で返す（定義は、synced のときだけ、push の前に品質ゲートを通す）。
+			return fin("synced", fmt.Sprintf("宛先 %s の先頭 %s を、衝突を直したマージのコミットで取り込んだ（先頭 %s → %s）。", base, baseSHA, out.HeadBefore, head))
+		}
 		return fin("current", fmt.Sprintf("HEAD %s は、宛先 %s の先頭 %s をすでに含んでいる。", head, base, baseSHA))
 	case r.startErr != nil || r.how != exited || r.code != 1:
 		return toolFailure(r, []string{"git", "merge-base", "--is-ancestor", baseRef, "HEAD"})

@@ -160,16 +160,36 @@ GitHub は、既定ブランチへ入ったときにだけ Issue を閉じる。
 
 ### レビュー待ちの間に head が品質ゲートを通らずに動いたとき、品質ゲートを回し直す（flywheel#1528）
 
-完了の検証は、PR の head と一致する `quality` ステップの記録だけを品質の根拠にする（#1527）。head が `quality` を通らずに動く経路が 2 つある。レビュー待ちの間に人が PR のブランチへ push した（`refresh: pr-head` が先頭を取り直す）ときと、統合の取り込み（`land-sync`・`land-sync-resolve`）の後の `land-push`。どちらも、検証が差し戻しても `respond` に直すものが無ければ `no_change` でレビュー待ちへ戻り、`quality` が回り直さない。
+完了の検証は、PR の head と一致する `quality` ステップの記録だけを品質の根拠にする（#1527）。head が `quality` を通らずに動く経路は、レビュー待ちの間に人が PR のブランチへ push した（`refresh: pr-head` が先頭を取り直す）ときである（統合の取り込み〔`land-sync`・`merge-sync`〕で中身が変わったときは、下の「取り込みの後の品質ゲート」の節のとおり、push の前に `quality` を通すので、この経路ではなくなった）。検証が差し戻しても `respond` に直すものが無ければ `no_change` でレビュー待ちへ戻り、`quality` が回り直さない。
 
 6 本のフロー（`ticket`・`ticket-codex`・`ticket-codex-claude-review`・`ticket-light`・`ticket-light-codex`・`ticket-light-codex-claude-review`）に、同じ形のステップ `head-check`（`scripts/head-check.sh`・出力の型は `schemas/head-check.json`）を足した。
 
-- **入口**: `respond` の `no_change` は、レビュー待ちへ直接戻らず `head-check` を通る。`respond` の `pushed`（すでに `quality` へ進む）は変えない。`land-push` は変えない（`pushed`・`unchanged` とも、取り込みの説明を添えてレビュー待ちへ戻る）。`land` の goto の `interrupted: { fail: interrupted_after_land }` の印が効く区間（`land` から始まるラウンド）は、`land-push` の後のレビュー待ちで終わるまま。取り込みの push で動いた head は、レビュー待ちへ戻ったあと、完了の検証の差し戻しの `respond` が変更なしで返したときに `head-check` が `quality` へ進める（人の push の場合と同じ経路）。完了の検証の側は、品質ゲートの記録が PR の head の版でないと分かれば J5 を呼ばずに、品質ゲートを回し直させる差し戻し（差し戻しの上限に数えない）を `respond` へ返す（#1535。`docs/features/m3-invoker-delegation.md`）ので、head が動いたときの `quality` の回し直しは、完了の検証の差し戻しの上限を減らさず、J5 が古い記録を見て 1 回むだに呼ばれることもない。この経路もエンジンは変えていない。
+- **入口**: `respond` の `no_change` は、レビュー待ちへ直接戻らず `head-check` を通る。`respond` の `pushed`（すでに `quality` へ進む）は変えない。`land-push` は、取り込みで何も変わらなかった（`land-sync` の `current`）ときの経路で、変えない（`pushed`・`unchanged` とも、取り込みの説明を添えてレビュー待ちへ戻る）。中身が変わった取り込み（`synced`）は `land-push` を通らず、`quality` → `publish` → `ci` → `linux-ci` → レビュー待ちへ進むので、`publish` の `head_sha`（`head-check` が比べる値）は取り込んだ先頭に更新され、取り込みの後の `respond` が変更なしで返しても `head-check` は `current` になる。`land` の goto の `interrupted: { fail: interrupted_after_land }` の印が効く区間（`land` から始まるラウンド）は、取り込みの後の `quality`・`publish`・`ci`・`linux-ci`（と、落ちたときの `fix` 以降）を含み、レビュー待ちで終わるまで続く。完了の検証の側は、品質ゲートの記録が PR の head の版でないと分かれば J5 を呼ばずに、品質ゲートを回し直させる差し戻し（差し戻しの上限に数えない）を `respond` へ返す（#1535。`docs/features/m3-invoker-delegation.md`）ので、head が動いたときの `quality` の回し直しは、完了の検証の差し戻しの上限を減らさず、J5 が古い記録を見て 1 回むだに呼ばれることもない。この経路もエンジンは変えていない。
 - **比べるもの**: PR のいまの head と、最後に PR へ出した head（`publish` の `head_sha`。`quality` を通したコミットを push したもの）。PR の head は、origin の作業ブランチの先頭を正本にする（`gh pr view` の `headRefOid` は、push の直後に古い先頭を返すことがあるので、origin の先頭と一致するまで 3 回まで読み直す。一致しなければ origin の先頭で続け、`detail` に書く）。同じなら `current` でレビュー待ちへ戻り（余計に `quality` を回さない）、違えば `moved` で `quality` へ進む（`quality` → `publish`（既存の PR なので `updated`）→ `ci` → `review`）。
 - **作業ツリー**: `quality` は作業ツリーの HEAD を検査して記録するので、HEAD が PR の head と違えば、origin の作業ブランチを取って早送りしてから比べる。未コミットの変更・detached HEAD・手元にだけあるコミット・枝分かれのときは、強制せず、ステップの誤りで止まる（品質の根拠を黙って省かない）。
 - **届かないとき**: origin の取得・`gh` の読み取りが 3 回試しても通らなければ、何も変えず `unavailable` で、理由を添えてレビュー待ちへ戻る（`land-sync` の `unavailable` と同じ。ステップの誤りにしない）。次にレビュー待ちを `respond` で再開したときに、もう一度確かめる。
-- **上書き**: 品質ゲートを省く上書きを許す 3 本（`ticket`・`ticket-codex`・`ticket-codex-claude-review`）は、`head-check.moved` の候補 `quality`・`publish` を足した。`quality` を省くには、`e2e-route.no`・`e2e.pass`・`respond.pushed` に加えて、`head-check.moved` も `publish` へ付け替える（4 行そろえる）。**4 行目が無い 3 行だけの上書きでは、`head-check` の経路が `quality` を残すので、レビュー待ちの間に head が動いたとき（`moved`）に `quality` が走る。品質ゲートの宣言（`.claude-harness/quality-gate.json`・ワークスペースの `quality-gates.yaml`）が無いリポジトリでは、`quality` が `undeclared` を返し、`quality_gate_undeclared` で実行が失敗で止まる。** 簡略な 3 本は `overridable` を持たない（今までどおり）。
+- **上書き**: 品質ゲートを省く上書きを許す 3 本（`ticket`・`ticket-codex`・`ticket-codex-claude-review`）は、`head-check.moved` の候補 `quality`・`publish` を足した。`quality` を省くには、`e2e-route.no`・`e2e.pass`・`respond.pushed` に加えて、`head-check.moved` を `publish` へ、`land-sync.synced` を `land-push` へ、`merge-sync.synced` を `merge-push` へ付け替える（6 行そろえる）。**`head-check.moved` の行が無い 3 行だけの上書きでは、`head-check` の経路が `quality` を残すので、レビュー待ちの間に head が動いたとき（`moved`）に `quality` が走る。取り込みの後の 2 行（`land-sync.synced`・`merge-sync.synced`）が無い上書きでも、取り込みで中身が変わったときに `quality` が走る。品質ゲートの宣言（`.claude-harness/quality-gate.json`・ワークスペースの `quality-gates.yaml`）が無いリポジトリでは、`quality` が `undeclared` を返し、`quality_gate_undeclared` で実行が失敗で止まる。** 簡略な 3 本は `overridable` を持たない（今までどおり）。
 - **ワークスペースの定義**: スクリプト・出力の型は組み込みのものを名前で指す（定義の置き場に `scripts/`・`schemas/` は置けない）ので、ワークスペースの `ticket` 系の定義には、`head-check` ステップ（`run: head-check`・`output: schemas/head-check.json`）と、`respond.no_change` の行き先の変更だけを足せばよい。
+
+### 取り込みの後の品質ゲート（flywheel#1854）
+
+レビュー待ちの後に宛先（統合ブランチ）の先頭を取り込む（`land`・`merge` の `behind` → `land-sync`・`merge-sync`）と、取り込んだマージのコミット（衝突を直したコミットを含む）が品質ゲートを通らないまま push され、統合ブランチへ入りえた。6 本のフローで、取り込みで PR の中身が変わったとき（`synced`）は、push の前に品質ゲート（`quality`）を通す。
+
+- **作り方**: 専用のステップは足さず、`land-sync`・`merge-sync` の `synced` の行き先を既存の `quality` へ向けた。`quality` の `pass` は `publish`（既存の PR なので `updated`。作業ブランチを強制せず push する）→ `ci` → `linux-ci` → レビュー待ちで、取り込みのコミットを push するのは `publish` だけになる。専用のステップにしなかったのは、契約が品質ゲートの記録を読むステップが `quality` という名前で決め打ちだから（`internal/flow/contract.go` の `qualityStepID`。別の名前のステップの記録は完了の検証が読まない）。`quality` の遷移（`fail` は `fix`・上限は既存の `rework`・超えたら `quality_gate_red`、宣言が無ければ `quality_gate_undeclared`）はそのまま共有し、新しい上限も数えも足していない（`sync_resolve`・`rework` ほか各ステップの予算と時間の値も変えていない）。
+- **`current`**: 何も変わらなかったときは、いまと同じ（品質ゲートを回さず、`land-push`・`merge-push` を通って、取り込みの説明を添えてレビュー待ちへ戻る）。
+- **衝突を直した後の再入は `synced`**: `pull-request` の `sync` は、衝突を直す段の後の再入で、HEAD が取り込む前の先頭と宛先の先頭をちょうど親に持つマージのコミットだと確かめたあと、いままで `current`（「すでに宛先の先頭を含んでいる」）を返していた。このマージのコミットは PR の中身を変えているので、`synced` を返すようにした（`internal/flow/engine/pullrequest_actions.go`）。`current` のままだと、衝突を直したコミットだけが品質ゲートを通らない（#1854 の実例）。`reflect`・`reflect-codex` と、ワークスペースの定義の多くは `current` と `synced` を同じ行き先にしているので、そこでは動きが変わらない。
+- **レビュー待ちの添え書き**: `synced` の後はレビュー待ちが `linux-ci` から開くので、`land-push` が付けていた添え書き（`detail`。「取り込んだ・宛先へは入れていない」）は付かない（`respond` の後と同じ）。`publish` の `head_sha`（`head-check` が比べる値）は取り込んだ先頭になる。
+- **`interrupted_after_land`**: `land`・`ready` で始まるラウンドは、取り込みの後の `quality`・`publish`・`ci`・`linux-ci`（落ちたときは `fix` 以降）まで含み、レビュー待ちで終わるまで続く。この間に runner が居なくなったら、`interrupted_after_land` で失敗にする（前は `land-push` の後で終わる短い区間だった）。
+- **上書き**: 品質ゲートを省く上書きを許す 3 本（`ticket`・`ticket-codex`・`ticket-codex-claude-review`）は、`land-sync.synced` の候補 `quality`・`land-push` と `merge-sync.synced` の候補 `quality`・`merge-push` を足した。省くには上の「レビュー待ちの間に head が…」の節のとおり、6 行そろえる。簡略な 3 本は `overridable` を持たない（今までどおり）。
+
+### 仕様への指摘（取り込みの後の品質ゲートで、決めた規則から外れる点）
+
+受入基準・決定は変えていない。ただし次の点は、これまでの決定から外れるので、人が確かめられるように書く。
+
+- **「land の後は、入れ終えるか review へ戻るまで、ほかの待ちへ移らない」（overrides §6.2 の規則 7・定義の冒頭の注記）**: 中身が変わった取り込みの道（`synced` → `quality` → `publish` → `ci` → `linux-ci`、落ちたときの `fix` 以降）には、`ci-pending`（CI が終わらない・ログが読めない）・`design-deviation`（`fix` が逸脱を返したとき）・予算の関門がある。この道では、それらの待ちへ移りうる。定義の検査（規則 7）は、定義の検査では弾かれていない。
+- **`interrupted_after_land` の区間が延びた（#1528 で決めた「この区間に `head-check`・`quality` を入れない」から外れる）**: 取り込みの後の `quality`（上限 30 分）・`ci`（20 分）・`linux-ci`（75 分）、落ちたときの `fix`（60 分）まで含む。この間に runner が居なくなると、やり直せる待ち（`interrupted`）を開かず、実行がまるごと失敗で終わる。`land` が `behind` を返した時点では何も入れていない（入れる前に取り込んで戻る）ので、区間を延ばしても入れる操作の二重実行を防ぐ得は無い。延びたのは、既存の `quality` へ遷移を向ける作り方の帰結。区間を取り込みの時点で閉じるには、エンジンの印の扱い（`engine/gate.go`）を変える必要があり、この課題の範囲の外（core・上限の値を変えない）にしている。
+- **`pull-request` の `sync` の返り値（設計 §5.6.2 の sync の 6）**: 衝突を直した後の再入（HEAD が、取り込む前の先頭と宛先の先頭を親に持つマージのコミット）は、設計では「すでに宛先の先頭を含んでいる → `current`」だが、`synced` を返すようにした。エンジンは全定義で共有するので、`current` と `synced` を別の行き先にしているワークスペースの定義は、衝突を直した後の道が変わる（`reflect`・`reflect-codex`・組み込みの `ticket` 系の最初の `sync` は、同じ行き先にしているので変わらない）。
+- **`publish` が push する（`land-push`・`merge-push` との違い）**: 取り込みの push が `pull-request` の `action: publish` になった。(1) PR は元の番号に縛られず、作業ブランチで開いている PR を探す。品質ゲートや直しの間に元の PR が閉じられると、新しい PR を開き、`opened` で `ci` へ進む（`head-check.moved` → `publish` も同じ）。(2) origin へ届かないときは、`retryTimes`（3）回まで試し直す。拒否された（外から push された）ときは試し直さない。どちらも、失敗は名前付きの `push_rejected`・`push_failed` ではなくステップの誤り（`step_error`）で返る。取り込みから push までに `quality`（と `fix`）が入るので、その間に人が push して拒否される確率は上がる。
 
 ### Linux だけで壊れうる変更は、レビュー待ちの前に Linux の CI を回して記録を残す（flywheel#1536）
 
@@ -218,7 +238,7 @@ llm のステップがステップの上限（claude の結果の subtype `error
 ### 統合ブランチへ入れるステップ
 
 - 組み込みの `ticket` 系の 6 本は、統合ブランチ宛ての PR を 2 つのステップで入れる。`merge-review`（`llm`。指示文 `prompts/ticket-merge-review.md`・Codex の版は `prompts/codex-ticket-merge-review.md`・出力の型 `schemas/merge-review-result.json`）が入れてよいかを確かめ、確かめた PR の先頭を `reviewed_head` で返す。`merge`（`pull-request` の `land`。`forbid_default_base: true`）は、PR の先頭がそれと同じときだけ入れる。どの `llm` のステップにも `gh pr merge` の拒否が渡る。
-- `merge` が `behind` なら `merge-sync`・`merge-sync-resolve`・`merge-push` が取り込んで push し、レビュー待ちへ戻る（`land-sync` 系と同じ。上限は `sync_resolve`）。レビュー待ちの `ready` で始まるラウンドの間に runner が居なくなったら、`interrupted_after_land` で失敗にする。予算の関門を `raise` で抜けて続けるラウンドは、直前のラウンドのこの印を引き継ぐ（`land-sync-resolve` が予算で止まった場合も同じ）。
+- `merge` が `behind` なら `merge-sync`・`merge-sync-resolve` が取り込み、中身が変わったとき（`synced`）は品質ゲート（`quality`）を通してから `publish` が push してレビュー待ちへ戻る。何も変わらなかったとき（`current`）は `merge-push` を通ってレビュー待ちへ戻る（`land-sync` 系と同じ。上限は `sync_resolve`）。レビュー待ちの `ready` で始まるラウンドの間に runner が居なくなったら、`interrupted_after_land` で失敗にする。予算の関門を `raise` で抜けて続けるラウンドは、直前のラウンドのこの印を引き継ぐ（`land-sync-resolve` が予算で止まった場合も同じ）。
 - `prompts/ticket-merge.md`・`prompts/codex-ticket-merge.md`・`schemas/merge-result.json` は、`merge` が `llm`（`allow_pr_merge: true`）の定義の写しで始めた run が使うので残す。
 
 ### 規則 7 の例外: 既定ブランチ宛てを拒む `land` は、直前の確かめのステップの出力から先頭を受けてよい

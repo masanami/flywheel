@@ -103,8 +103,25 @@ func (e *Engine) executePullRequest(ctx context.Context, st *runstate.State, u *
 		return stepError("the working branch %q is the repository's default branch (%q); refusing to push to it", branch, def)
 	}
 	ref := "refs/heads/" + branch
-	if argv, r := git("push", "-u", "origin", ref+":"+ref); !r.ok() {
-		return toolFailure(r, argv)
+	// origin へ届かなかったときは、retryTimes 回まで試し直す（取り込みの後の push もここを通る。action: push と同じ）。
+	// origin が拒否した（外から push された）ときは、試し直しても同じなので、すぐ失敗で返す。
+	pc := &prCtx{ctx: ctx}
+	var pushArgv []string
+	var pushRes toolResult
+	for i := 0; i < retryTimes; i++ {
+		if i > 0 && !pc.pause() {
+			return result{cancelled: true}
+		}
+		pushArgv, pushRes = git("push", "-u", "origin", ref+":"+ref)
+		if pushRes.ok() || cancelled(pushRes) || strings.Contains(pushRes.stderr, "rejected") {
+			break
+		}
+	}
+	if cancelled(pushRes) {
+		return result{cancelled: true}
+	}
+	if !pushRes.ok() {
+		return toolFailure(pushRes, pushArgv)
 	}
 	argv, r = git("rev-parse", "--verify", ref)
 	if !r.ok() {

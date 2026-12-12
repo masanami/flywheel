@@ -121,10 +121,12 @@ func TestRespondNoChangeAfterAHumanPushRerunsQualityOnTheNewHead(t *testing.T) {
 	}
 }
 
-// 統合の取り込み（land-sync → land-push）の後は、これまでどおり、取り込みの説明（detail）を添えてレビュー待ちへ戻る
-// （land の goto の interrupted の印が効く区間は変えない: head-check・quality はこの区間に入らない）。head は quality を通って
-// いないので、完了の検証の差し戻しの respond が変更なしで返したあとの head-check が、quality を回し直す。
-func TestLandPushedMergeCommitReturnsToReviewThenHeadCheckGatesIt(t *testing.T) {
+// 統合の取り込み（land-sync）で中身が変わった（synced）ときは、取り込んだ先頭に品質ゲート（quality）を通し、通ったときだけ
+// publish（既存の PR なので updated）が push して、ci・linux-ci を経てレビュー待ちへ戻る（land-push は通らない）。
+// 品質ゲートの記録の版と publish が出した先頭（head-check が比べる値）は、取り込んだ先頭になるので、完了の検証の差し戻しの
+// respond が変更なしで返しても、head-check は current でレビュー待ちへ戻り、quality を回し直さない。
+// land の goto の interrupted の印が効く区間（land から始まるラウンド）は、レビュー待ちへ戻って終わるまで、この全部を含む。
+func TestLandBehindSyncPassesTheQualityGateThenPushesAndHeadCheckStaysCurrent(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	id := f.runToReview()
 	head := f.originHead()
@@ -143,54 +145,55 @@ func TestLandPushedMergeCommitReturnsToReviewThenHeadCheckGatesIt(t *testing.T) 
 	f.reviewWait(id)
 
 	joined := strings.Join(f.lightEvents(id).all, " ")
-	for _, want := range []string{"land:behind→land-sync", "land-sync:synced→land-push", "land-push:pushed→review"} {
+	for _, want := range []string{"land:behind→land-sync", "land-sync:synced→quality", "quality:pass→publish", "publish:updated→ci", "ci:green→linux-ci", "linux-ci:not_needed→review"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("transitions lack %q: %s", want, joined)
 		}
 	}
-	if strings.Contains(joined, "head-check") {
-		t.Errorf("head-check ran inside the land round: %s", joined)
+	if strings.Contains(joined, "land-push") || strings.Contains(joined, "head-check") {
+		t.Errorf("land-push or head-check ran in the land round: %s", joined)
 	}
-	if n := f.qualityRuns(id); n != 1 {
-		t.Errorf("quality ran %d times before the review wait, want 1", n)
+	if n := f.qualityRuns(id); n != 2 {
+		t.Errorf("quality ran %d times, want 2 (the first one and the one after the sync)", n)
 	}
-	// 取り込んだ・宛先へは入れていない、の添え書きが、レビュー待ちに付く。
-	u := f.load(id).Unit(mainUnit)
-	if u.Gate == nil || u.Gate.Gate != "review" || !strings.Contains(u.Gate.Detail, "宛先へは入れていない") {
-		t.Fatalf("the review wait after the land-push = %+v, want the land-push detail", u.Gate)
-	}
-	// 印（interrupted_after_land）が効くのは land から始まるラウンドだけ。land-push で終わる。
 	merged := f.originHead()
 	if merged == head {
 		t.Fatal("the merge commit was not pushed")
 	}
+	if got := f.lastQualitySHA(id); got != merged {
+		t.Errorf("quality_gate.commit_sha = %s, want the pushed PR head %s", got, merged)
+	}
+	// 宛先へは入れていない（merge の呼び出しは無い）。
+	if n := f.merges(); n != 0 {
+		t.Errorf("gh pr merge was called %d times, want 0", n)
+	}
+	// 印（interrupted_after_land）が効くのは land から始まるラウンドで、レビュー待ちへ戻って終わる。取り込みの後の品質ゲートも、このラウンドの中。
+	inLandRound := map[string]bool{}
+	for _, r := range f.load(id).Unit(mainUnit).Rounds {
+		for _, x := range r.Steps {
+			if r.Trigger.Interrupted == "interrupted_after_land" {
+				inLandRound[x.Step] = true
+			}
+			if x.Step == "land" && r.Trigger.Interrupted != "interrupted_after_land" {
+				t.Errorf("step land ran in a round with the mark %q, want interrupted_after_land", r.Trigger.Interrupted)
+			}
+		}
+	}
+	for _, step := range []string{"land", "land-sync", "quality", "publish", "ci", "linux-ci"} {
+		if !inLandRound[step] {
+			t.Errorf("step %s did not run in the interrupted_after_land round", step)
+		}
+	}
 
-	// 完了の検証の差し戻し（respond）が変更なしで返す → head-check が quality を回し直す。そのラウンドに印は無い。
+	// 完了の検証の差し戻し（respond）が変更なしで返す → head-check は、head が品質ゲートを通した版のままなので current。
 	f.respond(5, claudeStructured(map[string]any{"outcome": "no_change", "summary": "根拠を示した", "human_question": ""}, 0.5))
 	f.respondByResume(id)
 	f.reviewWait(id)
-	joined = strings.Join(f.lightEvents(id).all, " ")
-	for _, want := range []string{"respond:no_change→head-check", "head-check:moved→quality", "quality:pass→publish", "ci:green→linux-ci", "linux-ci:not_needed→review"} {
-		if !strings.Contains(joined, want) {
-			t.Errorf("transitions lack %q: %s", want, joined)
-		}
+	if got := f.lightEvents(id).transitions["head-check"]; got != "current→review" {
+		t.Errorf("head-check = %q, want current→review (publish recorded the pushed head)", got)
 	}
-	if got := f.lastQualitySHA(id); got != merged {
-		t.Errorf("quality_gate.commit_sha = %s, want the PR head %s", got, merged)
-	}
-	for _, r := range f.load(id).Unit(mainUnit).Rounds {
-		for _, x := range r.Steps {
-			switch x.Step {
-			case "land", "land-sync", "land-push":
-				if r.Trigger.Interrupted != "interrupted_after_land" {
-					t.Errorf("step %s ran in a round with the mark %q, want interrupted_after_land", x.Step, r.Trigger.Interrupted)
-				}
-			case "head-check", "quality", "publish", "ci":
-				if r.Trigger.Interrupted != "" {
-					t.Errorf("step %s ran in a round with the interrupted mark %q (the round that land started must end at the review wait)", x.Step, r.Trigger.Interrupted)
-				}
-			}
-		}
+	if n := f.qualityRuns(id); n != 2 {
+		t.Errorf("quality ran %d times after the no_change, want 2", n)
 	}
 }
 
