@@ -1,6 +1,6 @@
 package flow
 
-// フローの版の印（content_sha256）。実行が使う定義の中身の全部（定義の YAML と、定義が指す指示文・出力の型・
+// フローの版のハッシュ（content_sha256）。実行が使う定義の中身の全部（定義の YAML と、定義が指す指示文・出力の型・
 // つなぎのスクリプト）から作る。出どころ（組み込み・ワークスペース）に依らず同じ作り方で、flywheel のバイナリの版は
 // 入れない。定義のハッシュ（definitionHash・組み込みの YAML の sha256）は実行の開き直しの照合に使う別の値。
 
@@ -19,13 +19,13 @@ import (
 	"github.com/masanami/flywheel/internal/flow/workflow"
 )
 
-// contentFile は印の材料の 1 ファイル。Path は定義のルートからのスラッシュ区切りの相対パス。
+// contentFile はハッシュの材料の 1 ファイル。Path は定義のルートからのスラッシュ区切りの相対パス。
 type contentFile struct {
 	Path string
 	Data []byte
 }
 
-// contentHash は版の印: 各ファイルを「パス NUL 中身のバイト長（10 進）NUL 中身」にし、パスの昇順（バイトの順）に
+// contentHash は版のハッシュ: 各ファイルを「パス NUL 中身のバイト長（10 進）NUL 中身」にし、パスの昇順（バイトの順）に
 // 区切りなしで連結したバイト列の sha256（16 進の小文字）。
 func contentHash(files []contentFile) string {
 	sorted := slices.Clone(files)
@@ -39,7 +39,7 @@ func contentHash(files []contentFile) string {
 }
 
 // reSiblingScript は、つなぎのスクリプトが隣のスクリプトを呼ぶ・読み込む書き方（"$(dirname "$0")/<相対パス>.sh"）。
-// 組み込みのスクリプトが別のスクリプトを使うときは、この書き方にする（ほかの書き方で指したファイルは印に入らない）。
+// 組み込みのスクリプトが別のスクリプトを使うときは、この書き方にする（ほかの書き方で指したファイルはハッシュに入らない）。
 var reSiblingScript = regexp.MustCompile(`\$\(dirname "\$0"\)/([A-Za-z0-9_./-]+\.sh)`)
 
 // definitionFiles は、読み込んで検査した定義 wf が使うファイルを、定義のルート（wf.Dir）から集める。
@@ -104,7 +104,7 @@ func definitionFiles(wf *workflow.Workflow, scriptsDir string) ([]contentFile, e
 	return files, nil
 }
 
-// definitionContentHash は定義 wf の版の印。
+// definitionContentHash は定義 wf の版のハッシュ。
 func definitionContentHash(wf *workflow.Workflow, scriptsDir string) (string, error) {
 	files, err := definitionFiles(wf, scriptsDir)
 	if err != nil {

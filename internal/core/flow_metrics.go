@@ -22,7 +22,7 @@ type FlowMetricsOptions struct {
 	Flows []string
 }
 
-// FlowHashKind は版の印の種類。
+// FlowHashKind は版のハッシュの種類。
 type FlowHashKind string
 
 const (
@@ -30,7 +30,7 @@ const (
 	FlowHashKindContent FlowHashKind = "content"
 	// FlowHashKindYAMLOnly は中身のハッシュが無い実行の、定義のハッシュ（definition_sha256）で代えるもの。
 	FlowHashKindYAMLOnly FlowHashKind = "yaml_only"
-	// FlowHashKindUnknown はどちらの印も無い実行。フローの名前ごとに 1 つの版にまとめる。
+	// FlowHashKindUnknown はどちらのハッシュも無い実行。フローの名前ごとに 1 つの版にまとめる。
 	FlowHashKindUnknown FlowHashKind = "unknown"
 )
 
@@ -433,7 +433,7 @@ func loadFlowCompletionRejections(ctx context.Context, tx *sql.Tx, tasks map[int
 	return rows.Err()
 }
 
-// flowVersions はタスクを最後の実行の版にまとめ、flow・最初に見た時刻・印の種類・印の値の昇順に並べる。
+// flowVersions はタスクを最後の実行の版にまとめ、flow・最初に見た時刻・ハッシュの種類・ハッシュの値の昇順に並べる。
 func flowVersions(tasks []*flowTask) []FlowVersionMetrics {
 	groups := map[flowVersionKey][]*flowTask{}
 	for _, t := range tasks {

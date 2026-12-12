@@ -1777,7 +1777,7 @@ func writeContractFlowAndSteps(ctx context.Context, tx *sql.Tx, rowID int64, st 
 		if _, err := tx.ExecContext(ctx, `UPDATE contract_run SET definition_source = ?, definition_sha256 = ? WHERE id = ?`, d.Source, d.SHA256, rowID); err != nil {
 			return err
 		}
-		// 版の印は任意の欄。この欄より前に始めた実行の出力には無く、列は NULL のまま。
+		// 版のハッシュは任意の欄。この欄より前に始めた実行の出力には無く、列は NULL のまま。
 		if isSHA256Hex(d.ContentSHA256) {
 			if _, err := tx.ExecContext(ctx, `UPDATE contract_run SET definition_content_sha256 = ? WHERE id = ?`, d.ContentSHA256, rowID); err != nil {
 				return err

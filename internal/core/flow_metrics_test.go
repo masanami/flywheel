@@ -369,7 +369,7 @@ func TestFlowMetrics_RunsWithoutAContentHashFallBackToYAMLOnlyOrUnknown(t *testi
 	for _, flow := range []string{"ticket", "ticket", "ticket-light"} {
 		f.run(t, fmRun{task: f.task(t, "o/r"), flow: flow, start: fmAt(3, 1, 0), end: fmAt(3, 2, 0)})
 	}
-	// 同じ値でも、content の印と YAML だけの印は別の版になる。
+	// 同じ値でも、content のハッシュと YAML だけのハッシュは別の版になる。
 	f.run(t, fmRun{task: f.task(t, "o/r"), content: fmYAML, start: fmAt(4, 1, 0), end: fmAt(4, 2, 0)})
 	res := f.metrics(t, FlowMetricsOptions{})
 	var got []string
@@ -414,7 +414,7 @@ func TestFlowMetrics_SourceIsAnEmptyListWhenNoRunHasASource(t *testing.T) {
 	}
 }
 
-// AC-5aa71d2e: 版は flow の昇順、同じ flow の中では最初に見た時刻の昇順（同じ時刻なら hash_kind・印の値の昇順）。
+// AC-5aa71d2e: 版は flow の昇順、同じ flow の中では最初に見た時刻の昇順（同じ時刻なら hash_kind・ハッシュの値の昇順）。
 func TestFlowMetrics_VersionsAreOrderedByFlowThenFirstSeen(t *testing.T) {
 	t.Parallel()
 	f := newFlowMetricsFixture(t)
@@ -539,7 +539,7 @@ func TestFlowMetrics_ATaskWithAnUnfinishedRunIsNotCounted(t *testing.T) {
 	}
 }
 
-// periodFixture は、最後の実行が 12/2・12/3・12/4 に終わる 3 タスク（版の印は日ごとに違う）。各日の境目の時刻を使う。
+// periodFixture は、最後の実行が 12/2・12/3・12/4 に終わる 3 タスク（版のハッシュは日ごとに違う）。各日の境目の時刻を使う。
 func periodFixture(t *testing.T) *flowMetricsFixture {
 	t.Helper()
 	f := newFlowMetricsFixture(t)

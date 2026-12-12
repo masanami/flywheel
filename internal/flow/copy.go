@@ -29,7 +29,7 @@ import (
 	"github.com/masanami/flywheel/internal/flow/workflow"
 )
 
-// フォルダーの形の定義の中の、控えのディレクトリ（検査・実行・版の印に使わない）。
+// フォルダーの形の定義の中の、控えのディレクトリ（検査・実行・版のハッシュに使わない）。
 const (
 	agentCopiesDir = "agents"
 	originDir      = "origin"
@@ -275,7 +275,7 @@ type flowMetaDoc struct {
 }
 
 // copiedFiles は複製のフォルダーに置くファイル（フォルダーからのスラッシュ区切りの相対パス → 中身）。
-// 定義と指示文は、元を検査して版の印を作ったときに読んだもの（source.WF のディレクトリ）から読む。
+// 定義と指示文は、元を検査して版のハッシュを作ったときに読んだもの（source.WF のディレクトリ）から読む。
 func copiedFiles(source *definition, plugin Plugin, name string, meta flowMetaDoc) (map[string][]byte, error) {
 	original, err := os.ReadFile(source.WF.Path)
 	if err != nil {

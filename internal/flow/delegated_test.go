@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// 偽の claude が n 回目に受けた argv（1 行 1 引数）・環境の目印の値を読む。
+// 偽の claude が n 回目に受けた argv（1 行 1 引数）・環境の目ハッシュの値を読む。
 func (f *fixture) claudeArgv(n int) []string {
 	f.t.Helper()
 	b, err := os.ReadFile(filepath.Join(f.fdir, "calls", itoa(n)+".argv"))

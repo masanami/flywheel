@@ -75,7 +75,7 @@ type definition struct {
 	Lineage string
 	// SHA256 は定義のハッシュ（検査を通らなければ空）。
 	SHA256 string
-	// ContentSHA256 は版の印（contentHash。検査を通らなければ空）。
+	// ContentSHA256 は版のハッシュ（contentHash。検査を通らなければ空）。
 	ContentSHA256 string
 	// WorkspacePrompts はワークスペースから写した指示文（定義のディレクトリからの相対。昇順）。
 	WorkspacePrompts []string
@@ -95,7 +95,7 @@ func (d *definition) cleanup() {
 	}
 }
 
-// record は run_started に残す定義の出どころとハッシュと版の印と系統の名前。
+// record は run_started に残す定義の出どころとハッシュと版のハッシュと系統の名前。
 func (d *definition) record() *runstate.DefinitionRecord {
 	r := &runstate.DefinitionRecord{Source: d.Source, SHA256: d.SHA256, ContentSHA256: d.ContentSHA256, Lineage: d.Lineage}
 	if d.Source == runstate.DefinitionWorkspace {
@@ -343,7 +343,7 @@ func loadWorkspaceDefinition(workspace, name, builtinDir, scriptsDir, stageParen
 		d.cleanup()
 		return d, nil
 	}
-	// 版の印は、実行が読む写しから作る（組み込みから落ちた指示文も、写しの中の同じ相対パスで入る）。
+	// 版のハッシュは、実行が読む写しから作る（組み込みから落ちた指示文も、写しの中の同じ相対パスで入る）。
 	if d.ContentSHA256, err = definitionContentHash(wf, scriptsDir); err != nil {
 		d.cleanup()
 		return nil, err
