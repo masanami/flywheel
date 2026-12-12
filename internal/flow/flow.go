@@ -381,7 +381,7 @@ func previousBranchInputs(env Env, wf *workflow.Workflow, name string, raw []str
 	return rest
 }
 
-// reflectDeclaresChallengeIssue は、reflect の定義が入力 challenge_issue を宣言しているか。ワークスペースに置いていなければ組み込みで、宣言している。
+// reflectDeclaresChallengeIssue は、reflect の定義が入力 challenge_issue を宣言しているか。ワークスペースに置いていなければシステムで、宣言している。
 func reflectDeclaresChallengeIssue(workspace string) bool {
 	file, folder := workspaceDefinitionPaths(workspace, reflectFlowName)
 	if file == "" && folder == "" {

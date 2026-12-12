@@ -4,16 +4,16 @@ package flow
 // （どちらで動くかを黙って選ばない）。
 //
 //   - ファイルの形: <ws>/.flywheel/flows/<名前>.yaml。指示文は共有の置き場（<ws>/.flywheel/flows/prompts/）に置いたものを
-//     先に、無ければ組み込みのものを使う。
+//     先に、無ければシステムのものを使う。
 //   - フォルダーの形: <ws>/.flywheel/flows/<名前>/flow.yaml。指示文は <名前>/prompts/ のものだけを使い、共有の置き場へも
-//     組み込みへも落ちない（複製と元が同じ指示文のファイルを指さないため）。表示名と派生元は <名前>/flow.json（flowmeta.go）。
+//     システムへも落ちない（複製と元が同じ指示文のファイルを指さないため）。表示名と派生元は <名前>/flow.json（flowmeta.go）。
 //     <名前>/agents/・<名前>/origin/ は控えで、読まない・写さない。
 //
-// ワークスペースの定義は、定義の YAML（写しの中では <名前>.yaml）と、定義が指す指示文と、組み込みの出力の型（schemas/）・
-// つなぎのスクリプト（scripts/）を 1 つのディレクトリ（写し）に並べ、組み込みと同じ読み込みと検査
+// ワークスペースの定義は、定義の YAML（写しの中では <名前>.yaml）と、定義が指す指示文と、システムの出力の型（schemas/）・
+// つなぎのスクリプト（scripts/）を 1 つのディレクトリ（写し）に並べ、システムと同じ読み込みと検査
 // （workflow.LoadWithOverrides。上書きは重ねない）にかける。
 // 検査を通った写しは、そのまま実行のフォルダの definition/ へ移し、実行はその写しを定義の場所として進む。
-// 組み込みの定義は、組み込みの指示文だけを使う（ワークスペースの prompts/ を見ない）。
+// システムの定義は、システムの指示文だけを使う（ワークスペースの prompts/ を見ない）。
 
 import (
 	"crypto/sha256"
@@ -33,9 +33,9 @@ import (
 
 // 定義の種別（check の kind）。
 const (
-	kindReplace = "replace" // 組み込みと同じ名前のワークスペースの定義（組み込みを置き換える）
-	kindNew     = "new"     // 組み込みに無い名前のワークスペースの定義
-	kindBuiltin = "builtin" // 組み込みの定義
+	kindReplace = "replace" // システムと同じ名前のワークスペースの定義（システムを置き換える）
+	kindNew     = "new"     // システムに無い名前のワークスペースの定義
+	kindBuiltin = "builtin" // システムの定義
 )
 
 // 定義の置き方（definition.Layout と flow.json の derived_from.layout）。
@@ -48,7 +48,7 @@ const (
 // folderDefinitionFile はフォルダーの形の定義のファイルの名前。
 const folderDefinitionFile = "flow.yaml"
 
-// ワークスペースの置き場の中の、置けないディレクトリ（出力の型とつなぎのスクリプトは組み込みだけ）。
+// ワークスペースの置き場の中の、置けないディレクトリ（出力の型とつなぎのスクリプトはシステムだけ）。
 var forbiddenWorkspaceDirs = []string{"schemas", "scripts"}
 
 // workspacePromptsDir は、ワークスペースの定義が指す指示文のうち、ワークスペースに置けるものの置き場（定義のディレクトリからの相対）。
@@ -65,7 +65,7 @@ type definition struct {
 	Source string // runstate.DefinitionWorkspace | runstate.DefinitionBuiltin
 	Kind   string // kindReplace | kindNew | kindBuiltin
 	Layout string // layoutBuiltin | layoutFile | layoutFolder
-	// Path はワークスペースの定義の元のファイル（フォルダーの形は flow.yaml。組み込みは空）。
+	// Path はワークスペースの定義の元のファイル（フォルダーの形は flow.yaml。システムは空）。
 	Path string
 	// DisplayName は表示名（フォルダーの形の flow.json の display_name。無ければ内部の名前）。
 	DisplayName string
@@ -82,7 +82,7 @@ type definition struct {
 	Problems         workflow.Problems
 	// WF は検査を通った定義（ワークスペースの定義では写しから読んだもの）。
 	WF *workflow.Workflow
-	// stage はワークスペースの定義の写しのディレクトリ（組み込みは空）。
+	// stage はワークスペースの定義の写しのディレクトリ（システムは空）。
 	stage string
 }
 
@@ -116,10 +116,10 @@ func (d *definition) relocate(scriptsDir string) func(runDir string) (*workflow.
 	}
 }
 
-// errNoDefinition は、ワークスペースにも組み込みにも、その名前の定義が無いこと。
+// errNoDefinition は、ワークスペースにもシステムにも、その名前の定義が無いこと。
 var errNoDefinition = errors.New("no such flow")
 
-// hasBuiltin は組み込みにその名前の定義があるか。
+// hasBuiltin はシステムにその名前の定義があるか。
 func hasBuiltin(builtinDir, name string) bool {
 	fi, err := os.Stat(filepath.Join(builtinDir, name+".yaml"))
 	return err == nil && fi.Mode().IsRegular()
@@ -147,7 +147,7 @@ func hasWorkspaceDefinition(workspace, name string) bool {
 	return file != "" || folder != ""
 }
 
-// resolveDefinition は名前の定義を探して検査する。ワークスペースに置いてあればそれを、無ければ組み込みを使う。
+// resolveDefinition は名前の定義を探して検査する。ワークスペースに置いてあればそれを、無ければシステムを使う。
 // どちらにも無ければ errNoDefinition。検査を通らなければ Problems を持つ definition を返す（誤りは返さない）。
 // stageParent はワークスペースの定義の写しを作る場所。
 func resolveDefinition(workspace, name, builtinDir, scriptsDir, stageParent string) (*definition, error) {
@@ -208,7 +208,7 @@ func resolveDefinitionForEngine(workspace, name, builtinDir, scriptsDir, stagePa
 	return d, nil
 }
 
-// loadBuiltinDefinition は組み込みの定義を読んで検査する（いまの start と同じ読み方。上書きは読まない）。
+// loadBuiltinDefinition はシステムの定義を読んで検査する（いまの start と同じ読み方。上書きは読まない）。
 func loadBuiltinDefinition(name, builtinDir, scriptsDir string) *definition {
 	d := &definition{Name: name, Source: runstate.DefinitionBuiltin, Kind: kindBuiltin, Layout: layoutBuiltin, DisplayName: name, Lineage: name}
 	wf, err := workflow.LoadWithOverrides(filepath.Join(builtinDir, name+".yaml"), workflow.Options{ScriptsDir: scriptsDir}, nil)
@@ -255,13 +255,13 @@ func forbiddenSubdirProblems(dir string) workflow.Problems {
 	for _, n := range forbiddenWorkspaceDirs {
 		p := filepath.Join(dir, n)
 		if _, err := os.Lstat(p); err == nil {
-			ps = append(ps, workflow.Problem{File: p, Msg: fmt.Sprintf("%s/ はワークスペースに置けない（出力の型とつなぎのスクリプトは組み込みのものを名前で指す）。このディレクトリを消す", n)})
+			ps = append(ps, workflow.Problem{File: p, Msg: fmt.Sprintf("%s/ はワークスペースに置けない（出力の型とつなぎのスクリプトはシステムのものを名前で指す）。このディレクトリを消す", n)})
 		}
 	}
 	return ps
 }
 
-// loadWorkspaceDefinition はワークスペースの定義を写しへ並べ、組み込みと同じ読み込みと検査にかける。
+// loadWorkspaceDefinition はワークスペースの定義を写しへ並べ、システムと同じ読み込みと検査にかける。
 func loadWorkspaceDefinition(workspace, name, builtinDir, scriptsDir, stageParent string) (*definition, error) {
 	file, folder := workspaceDefinitionPaths(workspace, name)
 	src, layout, promptsBase := file, layoutFile, FlowsDir(workspace)
@@ -343,7 +343,7 @@ func loadWorkspaceDefinition(workspace, name, builtinDir, scriptsDir, stageParen
 		d.cleanup()
 		return d, nil
 	}
-	// 版のハッシュは、実行が読む写しから作る（組み込みから落ちた指示文も、写しの中の同じ相対パスで入る）。
+	// 版のハッシュは、実行が読む写しから作る（システムから落ちた指示文も、写しの中の同じ相対パスで入る）。
 	if d.ContentSHA256, err = definitionContentHash(wf, scriptsDir); err != nil {
 		d.cleanup()
 		return nil, err
@@ -388,11 +388,11 @@ func (d *definition) readFolder(flowsDir string) workflow.Problems {
 	return append(ps, metaProblems...)
 }
 
-// stageDefinition は写しのディレクトリに、定義の YAML（<name>.yaml）・組み込みの schemas/ と scripts/・定義が指す指示文を並べる。
+// stageDefinition は写しのディレクトリに、定義の YAML（<name>.yaml）・システムの schemas/ と scripts/・定義が指す指示文を並べる。
 // 返すのはワークスペースから写した指示文（相対パス → 中身）。指示文は promptsBase の prompts/ の下を探す。
-// ファイルの形（promptsBase は置き場）は、無ければ組み込みを使い、どちらにも無い指示文は写さない（検査が「無い」と返す）。
-// フォルダーの形（promptsBase はフォルダー）は、組み込みへ落ちず、prompts/ の外を指す指示文と無い指示文を誤りにする。
-// 指示文の道筋にシンボリックリンクか通常のファイルでないものがあれば、写さずに誤り（Problems）として返す（組み込みへも落ちない）。
+// ファイルの形（promptsBase は置き場）は、無ければシステムを使い、どちらにも無い指示文は写さない（検査が「無い」と返す）。
+// フォルダーの形（promptsBase はフォルダー）は、システムへ落ちず、prompts/ の外を指す指示文と無い指示文を誤りにする。
+// 指示文の道筋にシンボリックリンクか通常のファイルでないものがあれば、写さずに誤り（Problems）として返す（システムへも落ちない）。
 func stageDefinition(stage, name string, data []byte, parsed *workflow.Workflow, layout, promptsBase, builtinDir string) (map[string][]byte, workflow.Problems, error) {
 	if err := writeCopy(filepath.Join(stage, name+".yaml"), data, 0o444); err != nil {
 		return nil, nil, err
@@ -423,7 +423,7 @@ func stageDefinition(stage, name string, data []byte, parsed *workflow.Workflow,
 		case found.file == "":
 			if layout == layoutFolder {
 				problems = append(problems, workflow.Problem{File: filepath.Join(promptsBase, found.rel),
-					Msg: fmt.Sprintf("steps.%s: 指示文が無い（フォルダーの形の定義は、フォルダーの prompts/ の指示文だけを使う。共有の置き場や組み込みは使わない）", s.ID)})
+					Msg: fmt.Sprintf("steps.%s: 指示文が無い（フォルダーの形の定義は、フォルダーの prompts/ の指示文だけを使う。共有の置き場やシステムは使わない）", s.ID)})
 			}
 		default:
 			if found.origin != originBuiltin {
@@ -441,7 +441,7 @@ func stageDefinition(stage, name string, data []byte, parsed *workflow.Workflow,
 const (
 	originFolder          = "folder"           // フォルダーの形の定義の prompts/
 	originWorkspaceShared = "workspace_shared" // 共有の .flywheel/flows/prompts/
-	originBuiltin         = "builtin"          // 組み込み
+	originBuiltin         = "builtin"          // システム
 )
 
 // locatedPrompt は定義の prompt の参照 1 つを探した結果。
@@ -458,8 +458,8 @@ type locatedPrompt struct {
 }
 
 // locatePrompt は指示文を探す。実行の写し（stageDefinition）と flow show が同じ順で探すための、唯一の場所。
-// layout が組み込みなら builtinDir だけ、ファイルの形は promptsBase（置き場）の prompts/ を先に、無ければ builtinDir、
-// フォルダーの形は promptsBase（フォルダー）の prompts/ だけを見る。置けないものがあれば、組み込みへ落ちない。
+// layout がシステムなら builtinDir だけ、ファイルの形は promptsBase（置き場）の prompts/ を先に、無ければ builtinDir、
+// フォルダーの形は promptsBase（フォルダー）の prompts/ だけを見る。置けないものがあれば、システムへ落ちない。
 func locatePrompt(layout, promptsBase, builtinDir, ref string) locatedPrompt {
 	l := locatedPrompt{rel: filepath.Clean(ref), origin: originBuiltin}
 	if layout == layoutFolder {
@@ -557,7 +557,7 @@ func definitionHash(yaml []byte, prompts map[string][]byte) string {
 }
 
 // verifyDefinitionCopy は、ワークスペースの定義で始めた run の写し（YAML と、ワークスペースから写した指示文）が、
-// 始めたときのハッシュのままかを確かめる（手で書き換えた写しで黙って続けない）。組み込みと、この版より前の run は確かめない。
+// 始めたときのハッシュのままかを確かめる（手で書き換えた写しで黙って続けない）。システムと、この版より前の run は確かめない。
 func verifyDefinitionCopy(st *runstate.State) error {
 	rec := st.Definition
 	if rec == nil || rec.Source != runstate.DefinitionWorkspace {
@@ -592,7 +592,7 @@ func asProblems(file string, err error) workflow.Problems {
 }
 
 // remapProblems は写しのパスで出た誤りを、人が直す元のファイルのパスへ置き換える（定義の YAML はワークスペースの元のファイル、
-// ワークスペースから写した指示文は promptsBase の下のもの、ほかは組み込みのもの）。
+// ワークスペースから写した指示文は promptsBase の下のもの、ほかはシステムのもの）。
 func remapProblems(ps workflow.Problems, stageYAML, src, promptsBase, builtinDir string, fromWorkspace map[string][]byte) workflow.Problems {
 	stage := filepath.Dir(stageYAML)
 	out := make(workflow.Problems, 0, len(ps))

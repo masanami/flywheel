@@ -252,7 +252,7 @@ type ContractGateCommand struct {
 const (
 	// FlowDefinitionSourceWorkspace はワークスペースに置いた定義。
 	FlowDefinitionSourceWorkspace = "workspace"
-	// FlowDefinitionSourceBuiltin は組み込みの定義。
+	// FlowDefinitionSourceBuiltin はシステムの定義。
 	FlowDefinitionSourceBuiltin = "builtin"
 )
 

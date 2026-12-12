@@ -15,10 +15,10 @@ import (
 )
 
 // HomeDeclarationsEnv は利用者の home の宣言（<根>/<owner>/<repo>/quality-gate.json など）の根を絶対パスで指す環境変数の名前。
-// 無ければ $HOME/.claude-harness/repos。読み方は組み込みの lib/declarations.sh が決める（Go では読まない）。
+// 無ければ $HOME/.claude-harness/repos。読み方はシステムの lib/declarations.sh が決める（Go では読まない）。
 const HomeDeclarationsEnv = "HARNESS_HOME_DECLARATIONS_DIR"
 
-// declarationsLib は組み込みの lib/declarations.sh の、ワークフローの置き場からの相対パス。
+// declarationsLib はシステムの lib/declarations.sh の、ワークフローの置き場からの相対パス。
 // プラグイン側（HARNESS_SCRIPTS_DIR）の同名の lib は使わない（プラグインの版に左右されず、控えとステップが同じ読み方をするため）。
 var declarationsLib = filepath.Join("scripts", "lib", "declarations.sh")
 
@@ -54,7 +54,7 @@ func pinsHomeDeclarations(p StartParams) bool {
 	return p.QualityGates == nil && readsHomeDeclarations(p.WF)
 }
 
-// snapshotHomeDeclarations は組み込みの lib/declarations.sh の snapshot を、run を始めたディレクトリ cwd で、
+// snapshotHomeDeclarations はシステムの lib/declarations.sh の snapshot を、run を始めたディレクトリ cwd で、
 // HARNESS_RUN_DIR を run ディレクトリにして呼び、<run ディレクトリ>/declarations/home.json を作る。
 // 既に在れば lib が書き換えない。lib が非 0 で終われば、その標準エラーを理由にした *HomeDeclarationsError を返す。
 func snapshotHomeDeclarations(workflowDir, runDir, cwd string) error {

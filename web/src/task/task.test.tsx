@@ -1914,7 +1914,7 @@ it("フローのカスタマイズ S1: 委譲先の実行に、動いた定義�
     within(within(builtin.root).getByTestId("task-delegate")).getByTestId(
       "delegate-definition",
     ).textContent,
-  ).toBe("組み込み（ハッシュ 0123456789ab）");
+  ).toBe("システム（ハッシュ 0123456789ab）");
   cleanup();
   const none = await open(show({ tasks: [T("T-2", { delegate: D() })] }));
   expect(
