@@ -27,6 +27,7 @@
 # home の宣言が読めない／run の始めから変わった）は
 # stderr に理由を出して非 0 で終わる（runtime は step_error にする。fail-closed）。
 # runner の置き場は runtime が HARNESS_SCRIPTS_DIR で渡す。git は PATH のものを使う。
+# ゲートのコマンドには、環境変数 HARNESS_PR_BASE で PR の宛先（--base の値）を渡す。
 
 set -u -o pipefail
 
@@ -46,6 +47,9 @@ if [ -z "$base" ] || [[ "$base" == -* ]] || ! [[ "$base" =~ ^[A-Za-z0-9._/-]+$ ]
   echo "Error: --base must be a branch name, got '${base}'" >&2
   exit 2
 fi
+# ゲートのコマンドへ PR の宛先を渡す（PR を作る前に回るので、コマンドは gh や上流の設定から宛先を読めない。
+# 宛先で検査の範囲を変えるコマンド〔このリポジトリの make gate-pr〕が読む）。
+export HARNESS_PR_BASE="$base"
 if ! command -v jq >/dev/null 2>&1; then
   echo "Error: jq is required but was not found in PATH" >&2
   exit 1

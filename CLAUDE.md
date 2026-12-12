@@ -68,7 +68,7 @@
 タスクの PR の入口は make gate-pr（claude-harness の宣言 .claude-harness/quality-gate.json が呼ぶ。本体は scripts/gate-pr.sh）。
 宛先が統合ブランチ（integration/…）なら軽い検査: gofmt・vet・golangci-lint・build は全体、go test -race -count=1 は PR の宛先との
 merge-base からの差分があるパッケージとその逆依存だけ（Go の差分が無ければ飛ばし、go.mod・go.sum・Makefile・.golangci.yml・scripts/gate-pr.sh・.claude-harness/ の宣言の差分があれば全部）、
-UI のゲートと make e2e は web/ の差分があるときだけ。宛先が main・判定できないときはフルの make gate（手元で FLYWHEEL_GATE_PR_LIGHT=1 か ~/.config/flywheel-dev/gate-pr-light があれば、作業者を並べて負荷が高い間だけ main 宛ても軽い検査にする。拾えないものは main で手動で回すフルの CI で拾う）。
+UI のゲートと make e2e は web/ の差分があるときだけ。宛先は、フローの品質ゲートのステップが渡す値（環境変数 HARNESS_PR_BASE。PR を作る前に回るため）→ 開いた PR → ブランチの上流の順に読む。宛先が main・判定できないときはフルの make gate（手元で FLYWHEEL_GATE_PR_LIGHT=1 か ~/.config/flywheel-dev/gate-pr-light があれば、作業者を並べて負荷が高い間だけ main 宛ても軽い検査にする。拾えないものは main で手動で回すフルの CI で拾う）。
 軽い検査で拾えないもの（差分の外のパッケージのテストが読むファイル・Go の差分が無い変更・web/ の差分が無いときの E2E）は、フルの検査で拾う。
 フルの検査は make gate（make check の後に make e2e）。統合ブランチを main へ上げる組み込み reflect フローで、レビュー待ちの前に統合ブランチの先頭で回し（宣言 .claude-harness/promotion-gate.json）、通らなければ上げない。承認した先頭が検査済みの先頭と異なれば入れない。ワークスペースの定義で検査のステップを省くことはできる。make check は UI の lint（Biome）・テスト（Vitest）・ビルドを先に実行し、続けて次の 5 つを順に実行し、1 つでも失敗すれば非 0 で終わる。
 CI（ubuntu-latest だけ。macOS はローカルの make check で確かめる）は PR の push では走らず、main への push（マージの後）と手動の起動（`workflow_dispatch`）だけで走る。main の保護の必須チェックは置かない。
