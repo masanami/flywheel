@@ -84,9 +84,15 @@ func (s *Store) startReflectRequest(ctx context.Context, row *operationRow, opts
 	}); classifyReadWriteErr(err) != nil {
 		return releaseJudgment{}, classifyReadWriteErr(err)
 	}
-	challengeIssue := ""
+	challengeIssue, keepOpenIssue := "", ""
 	if integ {
 		challengeIssue = challengeIssueNumber(binding, decl)
+		if err := s.db.Read(ctx, func(tx *sql.Tx) (err error) {
+			keepOpenIssue, err = keepOpenIssueNumber(ctx, tx, cid, binding, decl)
+			return err
+		}); classifyReadWriteErr(err) != nil {
+			return releaseJudgment{}, classifyReadWriteErr(err)
+		}
 		if integRef.String == "" {
 			j.result, j.detail = ExecutionResultUnsupported, "could not start the reflect request: the challenge has no integration ref"
 			return j, nil
@@ -94,7 +100,7 @@ func (s *Store) startReflectRequest(ctx context.Context, row *operationRow, opts
 		artifactRef = integRef.String
 	}
 	command, err := s.contractCommandArgs(connector, contractCmdReflect,
-		contractFill{ChallengeID: challengeID, EmptySource: true, ArtifactRef: artifactRef, ChallengeIssue: challengeIssue})
+		contractFill{ChallengeID: challengeID, EmptySource: true, ArtifactRef: artifactRef, ChallengeIssue: challengeIssue, KeepOpenIssue: keepOpenIssue})
 	if err != nil {
 		j.result, j.detail = ExecutionResultUnsupported, "could not fill the reflect command: "+err.Error()
 		return j, nil
