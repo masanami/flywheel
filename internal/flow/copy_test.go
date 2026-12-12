@@ -1,6 +1,6 @@
 package flow
 
-// 複製の口（flywheel flow copy）の試験。元の定義と指示文は組み込みの資材か手で置いたものを使い、できたフォルダーは
+// 複製の口（flywheel flow copy）の試験。元の定義と指示文はシステムの資材か手で置いたものを使い、できたフォルダーは
 // ファイルの中身と、公開の口（flow check・flow list・flow show・実行の記録）で確かめる。
 
 import (
@@ -21,7 +21,7 @@ import (
 	"github.com/masanami/flywheel/internal/flow/workflow"
 )
 
-// builtinTicketFlows は組み込みの ticket 系の 6 つ。
+// builtinTicketFlows はシステムの ticket 系の 6 つ。
 var builtinTicketFlows = []string{"ticket", "ticket-light", "ticket-codex", "ticket-codex-claude-review", "ticket-light-codex", "ticket-light-codex-claude-review"}
 
 func (f *fixture) copyWith(o CopyOptions, set ...func(*Env)) (stdout, stderr string, code int) {
@@ -99,7 +99,7 @@ func filesUnder(t *testing.T, dir string) map[string]string {
 	return out
 }
 
-// builtinPrompts は組み込みの定義 name の llm のステップが指す指示文（相対パス → 埋め込んだ中身）。
+// builtinPrompts はシステムの定義 name の llm のステップが指す指示文（相対パス → 埋め込んだ中身）。
 func builtinPrompts(t *testing.T, name string) map[string]string {
 	t.Helper()
 	wf, err := workflow.Parse(name+".yaml", []byte(embeddedText(t, name+".yaml")))
@@ -198,7 +198,7 @@ func TestFlowCopyRewritesOnlyTheTopLevelID(t *testing.T) {
 	}
 }
 
-// AC-e7613128・AC-258903b5・AC-10ad953b・AC-69d91fb8: どの組み込みも、指すすべての指示文が同じ相対パス・同じ中身で写り、
+// AC-e7613128・AC-258903b5・AC-10ad953b・AC-69d91fb8: どのシステムも、指すすべての指示文が同じ相対パス・同じ中身で写り、
 // 複製は flow check を通り、flow show の steps は指示文の絶対パスと出どころを除いて元と同じ。
 func TestFlowCopyOfEveryBuiltinBehavesLikeTheSource(t *testing.T) {
 	f := newFixture(t, "5.4.0")
@@ -237,11 +237,11 @@ func assertSameSteps(t *testing.T, source, copied obj) {
 	}
 }
 
-// AC-5e02ba2e・AC-258903b5: ファイルの形の定義の指示文は、共有の置き場から読んでいたものも、組み込みから読んでいたものも
+// AC-5e02ba2e・AC-258903b5: ファイルの形の定義の指示文は、共有の置き場から読んでいたものも、システムから読んでいたものも
 // 写る。フォルダーの形の定義の指示文は、そのフォルダーから写る。どちらの複製も flow check を通り、steps は元と同じ。
 func TestFlowCopyOfAWorkspaceFlowCopiesThePromptsItReads(t *testing.T) {
 	f := newFixture(t, "5.3.0")
-	f.placeFlow("hello", "hello") // greet は組み込みの sync-resolve.md、again は共有の置き場の hello.md を読む
+	f.placeFlow("hello", "hello") // greet はシステムの sync-resolve.md、again は共有の置き場の hello.md を読む
 	shared := readText(t, filepath.Join(FlowsDir(f.ws), "prompts", "hello.md"))
 	dir := f.copyFlow("hello", "")
 	want := map[string]string{"prompts/hello.md": shared, "prompts/sync-resolve.md": embeddedText(t, "prompts/sync-resolve.md")}
@@ -264,7 +264,7 @@ func TestFlowCopyOfAWorkspaceFlowCopiesThePromptsItReads(t *testing.T) {
 	assertSameSteps(t, f.showFlow("tom-standard"), f.showFlow("tom-standard-copy"))
 }
 
-// 組み込みを置き換えるワークスペースの定義がある名前は、その定義を複製する（委譲と同じ探し方）。
+// システムを置き換えるワークスペースの定義がある名前は、その定義を複製する（委譲と同じ探し方）。
 func TestFlowCopyTakesTheWorkspaceReplacementOfABuiltin(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "ticket")
@@ -278,7 +278,7 @@ func TestFlowCopyTakesTheWorkspaceReplacementOfABuiltin(t *testing.T) {
 	}
 }
 
-// Codex を主にしたワークスペースでは、委譲と同じく組み込みの ticket を ticket-codex と読んで複製する。
+// Codex を主にしたワークスペースでは、委譲と同じくシステムの ticket を ticket-codex と読んで複製する。
 func TestFlowCopyInACodexWorkspaceResolvesTheNameLikeDelegation(t *testing.T) {
 	f := newFixture(t, "5.4.0")
 	codex := func(e *Env) { e.PrimaryEngine = "codex" }
@@ -640,7 +640,7 @@ func TestEditingACopiedPromptChangesOnlyTheCopy(t *testing.T) {
 		return out
 	}
 	for _, tc := range []struct{ copied, prompt string }{
-		{"hello-copy", "prompts/sync-resolve.md"}, // 元は組み込みから読む
+		{"hello-copy", "prompts/sync-resolve.md"}, // 元はシステムから読む
 		{"hello-copy", "prompts/hello.md"},        // 元は共有の置き場から読む
 		{"tom-standard-copy", "prompts/hello.md"},
 		{"ticket-light-copy", "prompts/ticket-light-implement.md"},
@@ -712,7 +712,7 @@ func TestFlowCopyLeavesNothingWhenItFailsMidway(t *testing.T) {
 	})
 }
 
-// 組み込みの定義の資材は、複製の後も変わらない（複製は組み込みを読むだけ）。
+// システムの定義の資材は、複製の後も変わらない（複製はシステムを読むだけ）。
 func TestFlowCopyDoesNotTouchTheEmbeddedAssets(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	before, err := assets.Digest(assets.FS)

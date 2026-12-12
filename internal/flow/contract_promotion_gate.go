@@ -6,7 +6,7 @@ import (
 	"github.com/masanami/flywheel/internal/flow/runstate"
 )
 
-// promotionGateStepID は、昇格前の検査を回すステップの id（組み込みの reflect と、それと同じ形のワークスペースの定義が使う名前）。
+// promotionGateStepID は、昇格前の検査を回すステップの id（システムの reflect と、それと同じ形のワークスペースの定義が使う名前）。
 const promotionGateStepID = "promotion-gate"
 
 // contractPromotionGate は契約の promotion_gate: 昇格前の検査のステップの出力（scripts/promotion-gate.sh の出力。型は

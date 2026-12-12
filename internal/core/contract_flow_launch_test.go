@@ -470,7 +470,7 @@ func (c *flowShimClient) with(in ContractLaunchInput) ContractLaunchInput {
 	return in
 }
 
-// CheckFlow は委譲の前の確かめ。届いた確かめのコマンドを残し、組み込みの定義が通ったことを返す。
+// CheckFlow は委譲の前の確かめ。届いた確かめのコマンドを残し、システムの定義が通ったことを返す。
 func (c *flowShimClient) CheckFlow(_ context.Context, in ContractLaunchInput) (FlowCheckOutput, error) {
 	c.mu.Lock()
 	c.checks = append(c.checks, in.Command)

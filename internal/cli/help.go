@@ -94,22 +94,22 @@ const usageText = `flywheel - flywheel の core を操作する CLI
   export --out <path>
   import --in <path>
   serve [--port <n>] [--fleet <path>]
-  flow start --permission-mode <default|acceptEdits|auto> --delegated-run <id> [--input <名前>=<値>]... [--budget-usd <額>] [--stop-before-pull-request] <フローの名前>   （内部向け。フローを始める。ワークスペースの .flywheel/flows/<名前>.yaml か <名前>/flow.yaml があればそれ、無ければ組み込み。--budget-usd は仕様の下書きフローだけ。--stop-before-pull-request は最初の pull-request のステップに入る前で終える。標準出力は接続契約（版 1）の JSON）
+  flow start --permission-mode <default|acceptEdits|auto> --delegated-run <id> [--input <名前>=<値>]... [--budget-usd <額>] [--stop-before-pull-request] <フローの名前>   （内部向け。フローを始める。ワークスペースの .flywheel/flows/<名前>.yaml か <名前>/flow.yaml があればそれ、無ければシステム。--budget-usd は仕様の下書きフローだけ。--stop-before-pull-request は最初の pull-request のステップに入る前で終える。標準出力は接続契約（版 1）の JSON）
   flow status <実行の識別>   （内部向け）
   flow resume [--unit <u>] [--input <選んだもの>] [--note <文>] [--approved-ref <コミット>] --permission-mode <default|acceptEdits|auto> --delegated-run <id> <実行の識別>   （内部向け）
   flow approve [--unit <u>] --input <選んだもの> [--note <文>] [--permission-mode <default|acceptEdits|auto>] <実行の識別>   （内部向け。フローの実行の、人がターミナルで答える関門を解く。自分のターミナルから実行し、確認に実行の識別を入力する。端末が無ければ断る。--permission-mode は、実行に記録が無いときに指定する。保留への回答で解くときは flywheel が --owner-hold <H-n> --permission-mode <値> --delegated-run <id> で呼び、値はその保留へのオーナーの回答から読む）
   flow cancel <実行の識別>   （内部向け）
-  flow export <フローの名前>   （組み込みのフローの定義〔YAML だけ。指示文は書き出さない〕を .flywheel/flows/<名前>.yaml へ書き出す。そのファイルか <名前>/flow.yaml が既にあれば上書きせず誤り）
-  flow copy [--name <内部の名前>] [--display-name <表示名>] <元のフローの名前>   （組み込みかワークスペースのフローを、指示文とサブエージェントの定義の控えごと .flywheel/flows/<新しい名前>/ へ複製して、その絶対パスを出す。
-            元の名前は委譲と同じ探し方で、ワークスペースが先、無ければ組み込み。名前を省くと <元の名前>-copy・-copy-2…、表示名を省くと「<元の表示名> のコピー」・「<元の表示名> のコピー 2」…。
+  flow export <フローの名前>   （システムのフローの定義〔YAML だけ。指示文は書き出さない〕を .flywheel/flows/<名前>.yaml へ書き出す。そのファイルか <名前>/flow.yaml が既にあれば上書きせず誤り）
+  flow copy [--name <内部の名前>] [--display-name <表示名>] <元のフローの名前>   （システムかワークスペースのフローを、指示文とサブエージェントの定義の控えごと .flywheel/flows/<新しい名前>/ へ複製して、その絶対パスを出す。
+            元の名前は委譲と同じ探し方で、ワークスペースが先、無ければシステム。名前を省くと <元の名前>-copy・-copy-2…、表示名を省くと「<元の表示名> のコピー」・「<元の表示名> のコピー 2」…。
             元が検査を通らない・名前か表示名が使えないときは、何も作らずに 1。使っている名前は上書きしない。agents/ と origin/ は控えで、実行・検査・ハッシュに使わない。Git へはコミットしない）
-  flow check [<フローの名前>...]   （定義を組み込みと同じ検査にかける。名前が無ければ .flywheel/flows/*.yaml と */flow.yaml をすべて。
-            ワークスペースに置いていない名前は組み込みを検査する。すべて通れば 0、1 つでも通らなければ 1。--json で定義ごとの結果を JSON にする）
-  flow list --json   （組み込みとワークスペースのフローの一覧を JSON で出す。表示名・出どころ・置き場の形・派生元・検査の結果・ハッシュを返す。
+  flow check [<フローの名前>...]   （定義をシステムと同じ検査にかける。名前が無ければ .flywheel/flows/*.yaml と */flow.yaml をすべて。
+            ワークスペースに置いていない名前はシステムを検査する。すべて通れば 0、1 つでも通らなければ 1。--json で定義ごとの結果を JSON にする）
+  flow list --json   （システムとワークスペースのフローの一覧を JSON で出す。表示名・出どころ・置き場の形・派生元・検査の結果・ハッシュを返す。
             読むだけで、ワークスペースに何も書かない。検査を通らない定義があっても 0）
   flow show --json <フローの名前>   （フロー 1 つのステップ・行き先・戻りの上限・指示文の場所・検査の結果・ハッシュを JSON で出す。名前は読み替えない。
-            読むだけ。検査を通らなくても 0。名前がワークスペースにも組み込みにも無ければ、何も出さずに 1。
-            組み込みの指示文は、利用者のキャッシュの置き場へ書き出して、そのパスを返す。置き場がワークスペースの内側なら書き出さず、パスは空）
+            読むだけ。検査を通らなくても 0。名前がワークスペースにもシステムにも無ければ、何も出さずに 1。
+            システムの指示文は、利用者のキャッシュの置き場へ書き出して、そのパスを返す。置き場がワークスペースの内側なら書き出さず、パスは空）
 
 approve・reject・answer・budget・ingest <指定> は、成立した後に、いま始められるものがあればサイクルを 1 回始める
 （--no-cycle か宣言の auto_cycle が偽なら始めない。結果は --json のキー cycle の started と reason）。

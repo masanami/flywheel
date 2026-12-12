@@ -20,7 +20,7 @@ import (
 // SpecDraftDefaultBudgetUSD は下書きづくり 1 回の上限額の既定の値（USD）。埋め込んだフロー spec-draft の limits.budget_usd と同じ値にする。
 const SpecDraftDefaultBudgetUSD = 15.0
 
-// SpecDraftFlowName は下書きづくりで起動する組み込みのフローの名前。internal/flow の SpecDraftFlow と同じ値にする。
+// SpecDraftFlowName は下書きづくりで起動するシステムのフローの名前。internal/flow の SpecDraftFlow と同じ値にする。
 const SpecDraftFlowName = "spec-draft"
 
 const (

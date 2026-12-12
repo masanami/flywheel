@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// pinnedFlowYAML はファイルの形の定義の固定の中身（allow_pr_merge を書かない）。greet は組み込みの指示文、again は共有の置き場の指示文を使う。
+// pinnedFlowYAML はファイルの形の定義の固定の中身（allow_pr_merge を書かない）。greet はシステムの指示文、again は共有の置き場の指示文を使う。
 // この中身と pinnedFlowPrompt を変えると、下の固定値も変わる。
 const pinnedFlowYAML = `schema: harness.workflow/v1
 id: pinned

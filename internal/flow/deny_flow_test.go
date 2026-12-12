@@ -53,7 +53,7 @@ func assertDenied(t *testing.T, what string, argv []string, merge bool) {
 	}
 }
 
-// 組み込みの ticket-light の llm のステップには、統合ブランチへ入れる前の確かめ（merge-review）を含めて、gh pr merge の拒否を付ける。
+// システムの ticket-light の llm のステップには、統合ブランチへ入れる前の確かめ（merge-review）を含めて、gh pr merge の拒否を付ける。
 func TestTicketLightLLMStepsMayNotMergePR(t *testing.T) {
 	f, extra := newLightFixture(t)
 	id := f.startLight(append(extra, "uses_integration=true", "challenge_id=C-1")...)

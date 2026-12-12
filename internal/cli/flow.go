@@ -15,7 +15,7 @@ import (
 
 // このファイルは `flywheel flow`（start・status・resume・approve・cancel・export・copy・check・list・show と、切り離して進める内部の入口 __run-detached）の
 // 配線を持つ。進め方・契約の JSON の組み立てはすべて internal/flow にあり、ここは引数を渡して終了コードを返すだけ。
-// 組み込みのフローは内部向けのコマンドで、flywheel help には「内部向け」の印つきで出す（__run-detached は出さない）。
+// システムのフローは内部向けのコマンドで、flywheel help には「内部向け」の印つきで出す（__run-detached は出さない）。
 
 // rawExit は、コマンドが標準出力・標準エラーへ自分で書き終えたことと、終了コードを表す Run の戻り値。
 // 契約の JSON は 1 つの文書をそのまま標準出力へ出すので、共通の `{ok...}` の包みや `--json` の切り替えを通さない。

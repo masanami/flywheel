@@ -175,7 +175,7 @@ func TestBuiltinBenchmarkSets_VersionIsTheHashOfTheContents(t *testing.T) {
 	}
 }
 
-// AC-ba5975c3・AC-6dfa138e: 組み込みの組で作る実行は、デフォルトが 10 題材を 1 回ずつ、フルが 30 題材を 3 回ずつ回す。
+// AC-ba5975c3・AC-6dfa138e: システムの組で作る実行は、デフォルトが 10 題材を 1 回ずつ、フルが 30 題材を 3 回ずつ回す。
 func TestBenchmarkRun_WithTheBuiltInSets(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

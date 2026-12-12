@@ -173,13 +173,13 @@ func (c *Connector) UsesContractCommands() bool {
 	return c != nil && (c.Form == ConnectorFormCLI || c.Form == ConnectorFormFlow)
 }
 
-// flowOperationNamePattern は form: flow の操作の flow に書けるフロー名の形（flow start が受ける名前と同じ）。組み込みの ticket・
+// flowOperationNamePattern は form: flow の操作の flow に書けるフロー名の形（flow start が受ける名前と同じ）。システムの ticket・
 // ticket-light のほか、ワークスペースに置いた定義の名前を書ける（その名前の定義があるかは、委譲を始める前の確かめで見る）。
 // モデル・effort・Codex のレビューを使うかはフローの定義だけで決めるので、宣言には models・efforts の欄を持たない
 // （書くと未知のキーとして設定の誤りになる）。
 var flowOperationNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
-// flowOperationReservedNames は、形が合ってもタスクの操作に書けない名前（タスクを実装するフローではない組み込みのフロー。
+// flowOperationReservedNames は、形が合ってもタスクの操作に書けない名前（タスクを実装するフローではないシステムのフロー。
 // 統合ブランチを上げる依頼と、仕様の下書きづくりは、core が自分で始める）。
 var flowOperationReservedNames = map[string]bool{"reflect": true, specDraftFlowName: true, specDraftCodexFlowName: true}
 

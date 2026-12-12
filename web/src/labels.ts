@@ -527,7 +527,7 @@ export function otherRunningTasksText(count: number): string {
 // 画面には「ワークスペース」の語を出さない（用語集）ので、ワークスペースに置いた定義は「置いた定義」と書く。
 export const FLOW_DEFINITION_SOURCE_LABELS: Record<string, string> = {
   workspace: "置いた定義",
-  builtin: "組み込み",
+  builtin: "システム",
 };
 
 // フローの名前の表示。表に無い名前は、名前だけを出す。
