@@ -1,7 +1,7 @@
 # すでにある PR か、統合ブランチ（名前で受ける）を、既定ブランチの最新を取り込んで検証し、land を受けたら既定ブランチへ入れる依頼
 # （docs/harness-runtime-design.md §5.6.2 の「PR を受けて既定ブランチへ上げる依頼: reflect」・#388 の S3-6。統合ブランチの名前を受ける道は §5.6.3・#413 の S3b-3）。
 #
-#   harness run reflect --input artifact_ref=<PR の URL | 統合ブランチの名前> [--input challenge_id=<ID>] [--input challenge_issue=<番号>]
+#   harness run reflect --input artifact_ref=<PR の URL | 統合ブランチの名前> [--input challenge_id=<ID>] [--input challenge_issue=<番号>] [--input keep_open_issue=<番号>]
 #
 # 段は adopt（→ 統合ブランチに開いている PR が無ければ describe → links → open → adopt）→ workspace → sync（→ sync-resolve）→ quality-route（PR の場合 quality）→ push → promotion-gate → review（gate）
 # → land（→ land-sync → land-sync-resolve → land-push → promotion-gate → review）→ retire-route（統合ブランチの名前を受けた依頼だけ retire）→ cleanup。
@@ -20,6 +20,7 @@ inputs:
   artifact_ref: { type: string, required: true }   # PR の URL か、統合ブランチの名前（§5.6.3）
   challenge_id: { type: string }                   # 作る PR の本文に書くだけ（名前の鍵にしない）
   challenge_issue: { type: integer }               # 課題の取り込み元の Issue。作る PR の本文に Closes #N を必ず書く（本文が Closes: なし なら書かない）
+  keep_open_issue: { type: integer }               # 範囲が一部だけの課題の取り込み元の Issue。昇格の PR の本文に Closes を書かず Refs #N を書く
 models:
   main: gpt-6.2-sol
 efforts:
@@ -68,7 +69,7 @@ steps:
   links:                                            # 取り込み元の Issue の本文の Closes: 行を読み、作る PR が閉じる Issue を決める（challenge_issue が無ければ gh を呼ばず 0）
     kind: command
     run: resolve-ticket
-    with: { links_only: "true", challenge_issue: $inputs.challenge_issue }
+    with: { links_only: "true", challenge_issue: $inputs.challenge_issue, keep_open_issue: $inputs.keep_open_issue }
     output: schemas/source-issue-links.json
     timeout: 2m
     on:
@@ -78,7 +79,8 @@ steps:
     kind: pull-request
     action: open
     with: { head: $steps.adopt.branch, base: $steps.adopt.base, title: $steps.describe.pr_title,
-            summary: $steps.describe.summary, challenge_id: $inputs.challenge_id, closes: $steps.links.closes }
+            summary: $steps.describe.summary, challenge_id: $inputs.challenge_id, closes: $steps.links.closes,
+            keep_open: $inputs.keep_open_issue }
     on: { opened: adopt, existing: adopt }
 
   workspace:

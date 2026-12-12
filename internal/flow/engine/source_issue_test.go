@@ -61,7 +61,7 @@ func TestRenderIntegrationPRBodyWithoutASourceIssueIsUnchanged(t *testing.T) {
 	prs := []mergedPR{{Number: 11, Title: "t", URL: "u", Body: "Refs #7\n"}}
 	want := "## 概要\n\ns\n\n## 入っているタスクの PR（全 1 件）\n\n| 番号 | 題名 | URL |\n|---|---|---|\n| #11 | t | u |\n\n## Issue 参照\n\nRefs #7\n\n---\n\n" +
 		"この PR は harness runtime（run `R`）が作成した。課題: `C-1`。題名と概要は LLM が書き、タスクの PR の表と Issue 参照の行は、統合ブランチへ入ったタスクの PR から runtime が転記した。\n"
-	if got := renderIntegrationPRBody("s", prs, 0, "R", "C-1"); got != want {
+	if got := renderIntegrationPRBody("s", prs, 0, 0, "R", "C-1"); got != want {
 		t.Fatalf("body = %q\nwant   %q", got, want)
 	}
 }

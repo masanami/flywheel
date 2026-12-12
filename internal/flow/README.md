@@ -158,6 +158,17 @@ GitHub は、既定ブランチへ入ったときにだけ Issue を閉じる。
 - **開いている昇格の PR**: `open` が既存の PR を使うときは、本文を書き換えない。
 - **足す前に書き出したワークスペースの定義**: 入力 `challenge_issue` を宣言していない定義は、渡されても読み飛ばして始める（足す前と同じ動き）。ワークスペースの `reflect` が宣言していない（か読めない）ときは、タスクのフローにも渡さない（タスクの PR の参照は足す前と同じになり、`Closes` を持つタスクの PR の行は昇格の PR へ写る）。どちらの場合も `flow start` は理由を標準エラーに出す。昇格の PR に取り込み元の `Closes` を必ず書くには、`reflect` の定義にも、入力 `challenge_issue`・段 `links`・`open` の `closes` を足す。
 
+#### 範囲が一部だけの課題は、取り込み元の Issue を閉じない（入力 `keep_open_issue`）
+
+課題の範囲が取り込み元の Issue の一部だけのとき、PR は取り込み元の Issue を `Closes` でなく `Refs` で参照するだけにする。入力 `keep_open_issue`（1 以上の整数）が、その Issue の番号を運ぶ。
+
+- **渡る条件**: core が、課題の取り込み元の範囲が一部だけで、取り込み元の Issue が PR を作るリポジトリのものであるときに、`ticket` 系の開始と `reflect` の開始へ `--input keep_open_issue=<番号>` を渡す（統合先を使うか・タスクの数には依らない）。渡さない実行のコマンド・本文・出力は、足す前と同じ。
+- **`resolve`**（`resolve-ticket.sh --keep_open_issue <番号>`）: 1 以上の整数でなければ、標準エラーに理由を出して終了コード 2。参照の決め方の最後に、決めた `closes` がその番号なら `closes` を 0 にして `refs` に足す（重複は足さない）。統合先を使わない実行で `issue` が、統合先を使う実行で `challenge_issue` がその番号なら、本文の `Closes:` 行（`Closes: なし` を含む）に依らず `refs` に足す。`closes` とも `challenge_issue` とも違う番号（タスクが対応する取り込み元の子など）なら何も変えない。`links_invalid` の扱いは変えない。
+- **`links`**（`--links_only true`）: `challenge_issue` と `keep_open_issue` が同じ番号なら、取り込み元の本文を読まず（`gh` を呼ばず）`closes` を 0 にし、`message` にその理由を書く。
+- **`open`**（`pullrequest_open.go`）: 任意の整数 `with.keep_open`（0・省略は無し）が 1 以上のとき、その番号の `Closes` は書かず、`Refs #<番号>` の行を 1 行だけ書く。入ったタスクの PR の本文の `Closes #<番号>` の行は `Refs` にして写し、タスクの PR の本文に参照が無くても書く。`links` の出力の `closes` が同じ番号で渡っても `Closes` を残さない。開いている昇格の PR を使うときは、いまと同じく本文を書き換えない。
+- **宣言の無い定義では始めない**: `challenge_issue` は宣言が無ければ読み飛ばすが、`keep_open_issue` は読み飛ばすと取り込み元の Issue を閉じる PR ができるので、始めない。値のある `--input keep_open_issue=<番号>` を渡されたのに、使う定義（ワークスペースの定義を含む）がその入力を宣言していないとき、`flow start` は実行を作らず、契約の `failed` の JSON を終了コード 0 で返し、標準エラーに直し方（定義へ `keep_open_issue: { type: integer }` を足し、`ticket` 系は `resolve` へ、`reflect` 系は `links` と `open`〔`with.keep_open`〕へ渡す）を含む理由を 1 行で出す。値が空（`keep_open_issue=`）は「無い」入力として読み飛ばす。
+- **`Closes: なし` との関係**: どちらも「閉じない」側にだけ効く。片方でも立っていれば `Closes` は書かない。両方が立っているときは `keep_open_issue` の規則が加わり、`Refs #<番号>` を書く（`Closes: なし` だけのときは、いまと同じく参照を足さない）。`Closes:` 行の値が読めないときの扱いは変えない。`keep_open_issue` は `Closes` を足す向きには効かない。
+
 ### レビュー待ちの間に head が品質ゲートを通らずに動いたとき、品質ゲートを回し直す（flywheel#1528）
 
 完了の検証は、PR の head と一致する `quality` ステップの記録だけを品質の根拠にする（#1527）。head が `quality` を通らずに動く経路が 2 つある。レビュー待ちの間に人が PR のブランチへ push した（`refresh: pr-head` が先頭を取り直す）ときと、統合の取り込み（`land-sync`・`land-sync-resolve`）の後の `land-push`。どちらも、検証が差し戻しても `respond` に直すものが無ければ `no_change` でレビュー待ちへ戻り、`quality` が回り直さない。
