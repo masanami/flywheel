@@ -91,6 +91,8 @@ type PlanView struct {
 	Tasks           []PlanTaskView
 	BudgetUSD       *float64 // 実装の枠とレビュー対応の枠の合計（タスクが枠を持つ計画ではタスクの枠の合計）
 	UsesIntegration *bool
+	// SourceIssueScope は計画が書いた取り込み元の範囲（"whole"・"partial"。書かなかった・null の計画は nil）。
+	SourceIssueScope *string
 	// BudgetLimitUSD・BudgetLimitReason は、計画が書いた上限（実装の枠とレビュー対応の枠を足した 1 つの額）と理由。承認を待っている版の値で、
 	// 計画が上限を省いたとき nil（上限は見込みと同じ額）。
 	BudgetLimitUSD    *float64
@@ -209,6 +211,7 @@ func loadPlanViewVersion(ctx context.Context, tx *sql.Tx, cid, version int64, ag
 	pv.Expected = raw.Expected
 	pv.NonGoals = raw.NonGoals
 	pv.UsesIntegration = raw.UsesIntegration
+	pv.SourceIssueScope = raw.SourceIssueScope
 	// 見込みは、承認の後の課題の見込み（sumTaskBudgets）と同じ関数で数える。計画が書いた額・無い枠は計画の額（宣言のサイズごとの既定。
 	// その版に `flywheel budget` の増額があれば、置き換えた額）で埋め、前の版の済みのタスクの枠を足す（planVersionBudgets）。
 	allBudgets, err := loadTaskBudgets(ctx, tx, cid, agent)
