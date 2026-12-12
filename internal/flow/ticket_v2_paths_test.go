@@ -186,7 +186,7 @@ func TestTicketV2ResumeAfterDesignDeviationContinuesFromTheStoppedStep(t *testin
 }
 
 // 直しの道。AC-5713f833・AC-ec3cc1be: e2e が fail を返すと fix へ戻る。fix の pass は e2e_target に従って e2e（yes）か self-review（no）へ戻り、commit へ直接は進まない。
-// e2e_target が yes の経路は e2e の fail から、no の経路は quality の fail から fix へ入れる。fix は失敗の内容を受ける。
+// e2e_target が yes の経路は e2e の fail から、no の経路は quality の fail の待ち（quality-failed）で fix を渡して fix へ入れる。fix は失敗の内容を受ける。
 func TestTicketV2FixPassReturnsByE2ETargetAndNeverToCommit(t *testing.T) {
 	t.Run("yes", func(t *testing.T) {
 		f := newV2Fixture(t, analyzeV2("no", "yes"), implementOKV2(), e2eFailV2("ボタンが押せない"), fixPass(), e2ePassV2(), reviewCleanV2(), commitOK())
@@ -205,9 +205,10 @@ func TestTicketV2FixPassReturnsByE2ETargetAndNeverToCommit(t *testing.T) {
 		f := newV2Fixture(t, analyzeV2("no", "no"), implementOKV2(), reviewCleanV2(), commitOK(), fixPass(), reviewCleanV2(), commitOK())
 		f.qualityFails(false)
 		id := f.startV2()
+		f.sendQualityFailureToFix(id) // #1901: 落ちたら待ちで止まる。fix で直すステップへ回す
 		f.reviewWait(id)
 		joined := strings.Join(f.lightEvents(id).all, " ")
-		mustContainAll(t, joined, "quality:fail→fix", "fix:pass→e2e-route", "e2e-route:no→self-review", "quality:pass→publish")
+		mustContainAll(t, joined, "quality:fail→quality-failed", "quality-failed:fix→fix", "fix:pass→e2e-route", "e2e-route:no→self-review", "quality:pass→publish")
 		if strings.Contains(joined, "fix:pass→commit") || strings.Contains(joined, "e2e:") {
 			t.Errorf("unexpected path: %s", joined)
 		}
@@ -238,18 +239,23 @@ func TestTicketV2E2EFailWithReworkExhaustedFailsWithE2E(t *testing.T) {
 
 // 直しの道。AC-b6581d75: quality が失敗し、直す上限（rework）まで直しても通らないと、フローは失敗（quality_gate_red）で終わる。
 // 直しの回数は e2e の失敗と quality の失敗で 1 つの rework を数える: e2e の失敗で 2 回、quality の失敗で 1 回直した後の quality の失敗が、上限を使い切った失敗になる。
+// quality の失敗は待ち（quality-failed）で止まり、そのつど fix を渡す（#1901）。上限を使い切った後の fix は、直すステップへ進まずに失敗で終わる。
 func TestTicketV2QualityFailWithReworkExhaustedFailsWithQualityGateRedSharingTheE2ECount(t *testing.T) {
 	f := newV2Fixture(t, analyzeV2("no", "yes"), implementOKV2(),
 		e2eFailV2("1 回目"), fixPass(), e2eFailV2("2 回目"), fixPass(), e2ePassV2(), reviewCleanV2(), commitOK(), // 直した回数は 2（e2e の失敗）
 		fixPass(), e2ePassV2(), reviewCleanV2(), commitOK()) // quality の 1 回目の失敗で 3 回目の直し
 	f.qualityFails(true)
 	id := f.startV2()
+	f.sendQualityFailureToFix(id) // 3 回目の直しへ
+	f.waitGate(id, "quality-failed")
+	f.resumeAs(id, "fix") // 上限を使い切っている
+	f.waitState(id, "failed")
 	w := waitEnd(f, id)
 	if st := f.load(id); w.State != "failed" || st.Reason != "quality_gate_red" {
 		t.Fatalf("state %s reason %s (%s), want failed with quality_gate_red", w.State, st.Reason, w.Summary)
 	}
 	l := f.lightEvents(id)
-	mustContainAll(t, strings.Join(l.all, " "), "quality:fail→fix", "fix:pass→e2e-route")
+	mustContainAll(t, strings.Join(l.all, " "), "quality:fail→quality-failed", "quality-failed:fix→fix", "fix:pass→e2e-route")
 	if f.count("fix", l.started) != 3 || f.count("quality", l.started) != 2 {
 		t.Errorf("fix started %d times and quality %d times, want 3 and 2: %v", f.count("fix", l.started), f.count("quality", l.started), l.started)
 	}
@@ -380,10 +386,13 @@ func stepArgv(t *testing.T, v2 bool) map[string][]string {
 		}
 	}
 	f.qualityFails(false)
+	// #1901: どちらも、品質ゲートが落ちたら待ちで止まる。fix で直すステップへ回す。
 	if v2 {
-		f.reviewWait(f.startV2())
+		id := f.startV2()
+		f.sendQualityFailureToFix(id)
+		f.reviewWait(id)
 	} else {
-		f.runToReviewFixingQuality() // #1901: ticket は、品質ゲートが落ちたら待ちで止まる。fix で直すステップへ回す
+		f.runToReviewFixingQuality()
 	}
 	return map[string][]string{"implement": f.claudeArgv(2), "self-review-fix": f.claudeArgv(4), "fix": f.claudeArgv(7)}
 }
@@ -480,7 +489,7 @@ func TestTicketV2OnlyTheMachineMergeStepMergesAndEveryLLMStepDeniesIt(t *testing
 }
 
 // E2E のコミット。AC-4fbae958・AC-5c2ee82e: e2e が pass で終わった時点でコミットされていない E2E のテストは、後の commit のステップでコミットされ、
-// その後の quality は未コミットの変更を理由に止まらず、PR のブランチにそのテストが載る。commit がコミットしなければ、quality は未コミットの変更で止まる（対照）。
+// その後の quality は未コミットの変更を理由に止まらず、PR のブランチにそのテストが載る。commit がコミットしなければ、quality は未コミットの変更で止まり、待ち（quality-stalled）になる（対照）。
 func TestTicketV2UncommittedE2ETestIsCommittedByCommitStep(t *testing.T) {
 	const e2eFile = "e2e/widget.spec.txt"
 	arrange := func(commitScript string) *fixture {
@@ -514,12 +523,17 @@ func TestTicketV2UncommittedE2ETestIsCommittedByCommitStep(t *testing.T) {
 	t.Run("not committed", func(t *testing.T) {
 		f := arrange("")
 		id := f.startV2()
-		w := waitEnd(f, id)
-		if w.State != "failed" || !strings.Contains(w.Summary, "step_error") {
-			t.Fatalf("state %s (%s), want failed with step_error at quality", w.State, w.Summary)
-		}
+		// #1901: quality が結果を返さずに止まる（step_error）と、実行は失敗で終わらず、待ち（quality-stalled）で止まる。
+		f.waitGate(id, "quality-stalled")
+		f.assertPath(id, "quality:step_error→quality-stalled")
 		if l := f.lightEvents(id); !slices.Contains(l.started, "quality") || slices.Contains(l.started, "publish") {
 			t.Errorf("quality did not stop the run on the uncommitted test: %v", l.started)
+		}
+		f.resumeAs(id, "abort")
+		f.waitState(id, "failed")
+		f.waitRunnerExit(id)
+		if got := f.load(id).Reason; got != "quality_gate_stalled" {
+			t.Errorf("failure reason = %q, want quality_gate_stalled", got)
 		}
 	})
 }

@@ -63,9 +63,9 @@
   - E2E（`e2e`）を、コミットの後ではなく、実装の後・レビューの前へ移す（E2E のコードもレビューを通す）。
   - 直すステップ（`fix`）の後は、E2E（要るとき）とレビューを通り直してからコミットへ進む。
   - 実装・直すステップは、claude-harness のエージェント（`--agent`）を使わず、flywheel のステップのプロンプトを主体にして起動する。
-- ほかのステップ（resolve・integration・workspace・commit・sync・sync-resolve・quality・publish・ci・linux-ci・ci-pending・review・land・land-sync・land-sync-resolve・land-push・respond・head-check・review-human・merge-route・merge・human-merge・cleanup）の振る舞いは `ticket` と同じにする。`merge` には `allow_pr_merge: true` を明示する（`internal/flow/engine/deny.go` の移行の間だけの扱いは `ticket`・`ticket-light` の名前にしか効かないため）。
+- ほかのステップ（resolve・integration・workspace・commit・sync・sync-resolve・quality・publish・ci・linux-ci・ci-pending・review・land・land-sync・land-sync-resolve・land-push・respond・head-check・review-human・merge-route・merge・human-merge・cleanup）の振る舞いは `ticket` と同じにする。ステップが落ちた・時間切れになったときの待ちと、レビュー対応の続ける待ちも `ticket` と同じにする（下の「失敗の待ちと続ける待ち」）。`merge` には `allow_pr_merge: true` を明示する（`internal/flow/engine/deny.go` の移行の間だけの扱いは `ticket`・`ticket-light` の名前にしか効かないため）。
 - `ticket-v2` は Claude を主体に動くフローだけを出す。Codex を主体にする版・混合の版は作らず、いまの `ticket-codex`・`ticket-codex-claude-review`・`ticket-light-codex`・`ticket-light-codex-claude-review` はそのまま残す。
-- いまの `ticket`・`ticket-light` とその派生の定義・指示文・出力の型は変えない。`ticket-v2` は新しい指示文・出力の型を足して使う。`ticket` と共用している指示文（`ticket-commit.md`・`sync-resolve.md`・`ticket-respond.md`・`ticket-merge.md`）は書き換えずに参照する。
+- いまの `ticket`・`ticket-light` とその派生の定義・指示文・出力の型は変えない。`ticket-v2` は新しい指示文・出力の型を足して使う。`ticket` と共用している指示文（`ticket-commit.md`・`sync-resolve.md`・`ticket-respond-continue.md`〔続ける待ちを写す前は `ticket-respond.md`〕・`ticket-merge.md`）は書き換えずに参照する。
 - `ticket-v2` を使うには、委譲先の宣言の操作に並べる（宣言の切り替えはこの仕様の外の作業。オーナーのワークスペースの宣言は変えない）。ベース（C-92）が用意する複製の口で写して直せる。
 
 ### 開発中の印と過去のバージョン
@@ -142,7 +142,19 @@
 ### 品質ゲートを回す単位
 
 - 品質ゲートの全体（full）は、`quality` のステップだけが回す。実装・直す・E2E のステップの中では回さない。
-- 「1 回」は、PR へ出す先頭のコミットごとに 1 回とする。最初の `publish` の前に 1 回、レビュー対応（`respond`）の push の後と、レビュー待ちの間に先頭が動いたとき（`head-check` の `moved`）に、その先頭で 1 回ずつ回す（`ticket` と同じ道）。`quality` が失敗して `fix` へ戻ったときは、直した後の先頭で回し直す。
+- 「1 回」は、PR へ出す先頭のコミットごとに 1 回とする。最初の `publish` の前に 1 回、レビュー対応（`respond`）の push の後と、レビュー待ちの間に先頭が動いたとき（`head-check` の `moved`）に、その先頭で 1 回ずつ回す（`ticket` と同じ道）。`quality` が失敗して `fix` へ戻ったときは、直した後の先頭で回し直す（`fix` へ戻るのは、失敗の待ち `quality-failed` で `fix` を渡したとき。下の「失敗の待ちと続ける待ち」）。
+
+### 失敗の待ちと続ける待ち（`ticket` と同じ。flywheel#1901・flywheel#1862）
+
+`ticket` とその派生に入れた待ちを、同じ形で `ticket-v2` に写す（flywheel#1901 のオーナーの決定 2026-12-12）。決まりの全文は `internal/flow/README.md` の該当の節と、[レビュー対応の「続けるだけ」の待ち](review-continue.md)。
+
+- **品質ゲートが落ちた（`fail`）**: `fix` へすぐには送らず、答える者を問わない待ち `quality-failed` で止まる（落ちた出力の末尾は待ちの詳細）。答えは `fix`（落ちた出力を付けて直すステップへ。上限 `rework`）・`rerun`（品質ゲートだけを回し直す）・`abort`（失敗 `quality_gate_red`）。
+- **品質ゲートが時間切れになった・結果を返さずに止まった**: 答える者を問わない待ち `quality-stalled` で止まる。答えは `rerun`・`abort`（失敗 `quality_gate_stalled`）。
+- **回し直しの上限**: `rerun` は上限 `quality_rerun`（2）で数え、尽きたら実行を失敗（`quality_gate_rerun_exhausted`）で終える。
+- **実装・セルフレビューの指摘の直し・レビュー対応の時間切れ**: 答える者を問わない待ち `implement-stalled`・`self-review-fix-stalled`・`respond-stalled` で止まる。答えは `continue`（同じステップへ戻り、時間切れになった実行の会話を引き継ぐ。上限 `step_continue`〔2〕。尽きたら失敗）・`abort`。
+- **`ticket` と違う点**: `ticket-v2` の実装は設計を遷移で受けるので、`implement-stalled` の `continue` は設計を空で渡す（待ちからの遷移では、もとの設計を参照できない。レビュー対応の添え書きと同じ扱い）。もとの設計は引き継いだ会話の中に残っており、実装の指示文が、続きの実行では前の依頼の設計に引き続き従うよう求める。
+- **レビュー対応の続ける待ち**: `respond` が `continue_only` を返すと、答える者を問わない待ち `review-continue` で止まる。`respond` を渡すと直前の報告を添え書きにしてレビュー対応へ戻り（上限 `continue`〔2〕）、尽きたら人あての `review-human` で止まる。`respond` の出力の型と指示文は `ticket` と同じ（`schemas/respond-result-continue.json`・`prompts/ticket-respond-continue.md`）。
+- **対象にしていないもの**: 直すステップ（`fix`）の時間切れ（`ticket` と同じ）。`ticket-v2` にだけある設計（`design`）と、分析・E2E・レビュー・コミットの時間切れ（`ticket` でも対象にしていない。設計のステップの扱いは未決）。
 
 ### 通過条件の 3 つの水準
 
@@ -190,7 +202,13 @@
 - [ ] `ticket-v2` の `self-review` が「直すべき指摘あり」を返すと `self-review-fix` へ進む
 - [ ] `ticket-v2` の `self-review-fix` が `pass` を返すと `self-review` へ戻る
 - [ ] `ticket-v2` の `fix` が `pass` を返すと、`e2e_target` に従って `e2e` か `self-review` へ戻り、`commit` へ直接は進まない
-- [ ] `ticket-v2` の `quality` が失敗し、直す上限（`rework`）まで直しても通らないと、フローは失敗（`quality_gate_red`）で終わる
+- [ ] `ticket-v2` の `quality` が失敗し、直す上限（`rework`）まで直しても通らないと、フローは失敗（`quality_gate_red`）で終わる（`quality` の失敗のたびに待ち `quality-failed` で止まり、`fix` を渡して進めた場合）
+- [ ] `ticket-v2` の `quality` が失敗すると、待ち `quality-failed`（答える者を問わない）で止まり、`rerun` を渡すと、直すステップも前のステップも通らずに `quality` だけを回し直す
+- [ ] `ticket-v2` の `quality-failed` で `rerun` を 2 回使った後の `rerun` は、`quality` を回さずに実行を失敗（`quality_gate_rerun_exhausted`）で終える。`abort` は失敗（`quality_gate_red`）で終える
+- [ ] `ticket-v2` の `quality` が結果を返さずに止まると、待ち `quality-stalled` で止まり、`abort` は失敗（`quality_gate_stalled`）で終える
+- [ ] `ticket-v2` の `implement` が時間切れになると、待ち `implement-stalled` で止まり、`continue` を渡すと、分析・設計を通り直さずに、時間切れになった実行の会話を引き継いで `implement` を続ける
+- [ ] `ticket-v2` の `respond` が時間切れになると、待ち `respond-stalled` で止まり、`continue` を渡すと、同じ会話の続きから `respond` を続ける
+- [ ] `ticket-v2` の `respond` が `continue_only` を返すと、待ち `review-continue` で止まり、`respond` へ戻るのが 3 回目になるときは人あての `review-human` で止まる。`abort` は `aborted_by_caller` で終わる
 - [ ] `ticket-v2` の実行が、`publish` → `ci` → `linux-ci` → `review` の順に進み、レビュー待ちで止まる
 - [ ] `ticket-v2` のレビュー待ちで `land` を渡したとき、通した中身と PR の先頭が一致しないと、PR を宛先へ入れない（`ticket` と同じ確かめ）
 - [ ] `ticket-v2` のレビュー待ちで `land` を渡したとき、宛先の最新を含まないと、PR を宛先へ入れない（`ticket` と同じ確かめ）
