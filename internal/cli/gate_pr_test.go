@@ -4,6 +4,7 @@ package cli_test
 // 一時の git のリポジトリと小さな Go のモジュールで、本物のスクリプトを偽の make・gh・go（list だけ本物へ渡す）で流す。
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -338,4 +339,117 @@ func TestGateDeclarationsCallTheLightAndTheFullGate(t *testing.T) {
 			t.Errorf("%s = %s, want %s", path, got, want)
 		}
 	}
+}
+
+// ---- 回し直し（make gate-pr-rerun。flywheel#1901） ----
+
+// rerunCalls は、go test が failing に挙げたパッケージで落ちる（ほかは ok を出す）ようにしてスクリプトを流し、
+// 偽の make と go test の呼び出しと、スクリプトが成功で終わったかを返す。rerun が true なら回し直し（GATE_PR_RERUN=1）。
+func (r *gatePRRepo) rerunCalls(t *testing.T, rerun bool, failing ...string) ([]string, bool) {
+	t.Helper()
+	_ = os.Remove(r.log)
+	realGo, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 偽の go test: 引数のパッケージごとに、failing にあれば FAIL、無ければ ok の行を出す（本物の go test の出力の形）。
+	body := "#!/bin/sh\nif [ \"$1\" = test ]; then echo \"go $*\" >>'" + r.log + "'; rc=0\n" +
+		"for a in \"$@\"; do case \"$a\" in example.com/*) case \" " + strings.Join(failing, " ") + " \" in *\" $a \"*) echo \"FAIL\t$a\t0.1s\"; rc=1 ;; *) echo \"ok  \t$a\t0.1s\" ;; esac ;; esac; done\n" +
+		"exit $rc; fi\nexec '" + realGo + "' \"$@\"\n"
+	writeGatePRFile(t, filepath.Join(r.bin, "go"), body, 0o755)
+	cmd := exec.Command("/bin/sh", "scripts/gate-pr.sh")
+	cmd.Dir, cmd.Env = r.dir, r.env
+	if rerun {
+		cmd.Env = append(append([]string{}, r.env...), "GATE_PR_RERUN=1")
+	}
+	out, runErr := cmd.CombinedOutput()
+	if runErr != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(runErr, &exitErr) {
+			t.Fatalf("gate-pr.sh: %v\n%s", runErr, out)
+		}
+	}
+	b, err := os.ReadFile(r.log)
+	if err != nil {
+		return nil, runErr == nil
+	}
+	return strings.Split(strings.TrimSpace(string(b)), "\n"), runErr == nil
+}
+
+// 回し直しは、同じ中身に対して前に通った分（静的な検査と、ok を出したパッケージ）を飛ばし、落ちたパッケージだけを試す。
+func TestGatePR_TheRerunTestsOnlyThePackagesThatDidNotPass(t *testing.T) {
+	t.Parallel()
+	const m = "example.com/m/"
+	r := newGatePRRepo(t)
+	r.change(t, "a/a.go")
+	first, ok := r.rerunCalls(t, false, m+"c")
+	if ok {
+		t.Fatal("the first run must fail (package c fails)")
+	}
+	wantCalls(t, first, "make fmt-check vet lint", "go test -race -count=1 -timeout 40m "+m+"a "+m+"b "+m+"c "+m+"d")
+	second, ok := r.rerunCalls(t, true)
+	if !ok {
+		t.Fatal("the rerun must pass once package c passes")
+	}
+	wantCalls(t, second, "go test -race -count=1 -timeout 40m "+m+"c", "make build")
+	// 全部通った後の回し直しは、何も回さない。
+	third, ok := r.rerunCalls(t, true)
+	if !ok || len(third) != 0 {
+		t.Fatalf("a rerun after everything passed ran %v (ok %v)", third, ok)
+	}
+}
+
+// 中身が変わったら（直しが入ったら）、回し直しでも全部を回す。
+func TestGatePR_TheRerunRunsEverythingWhenTheTreeChanged(t *testing.T) {
+	t.Parallel()
+	const m = "example.com/m/"
+	r := newGatePRRepo(t)
+	r.change(t, "a/a.go")
+	if _, ok := r.rerunCalls(t, false, m+"c"); ok {
+		t.Fatal("the first run must fail")
+	}
+	r.change(t, "a/a.go")
+	got, ok := r.rerunCalls(t, true)
+	if !ok {
+		t.Fatal("the rerun must pass")
+	}
+	wantCalls(t, got, "make fmt-check vet lint", "go test -race -count=1 -timeout 40m "+m+"a "+m+"b "+m+"c "+m+"d", "make build")
+}
+
+// 回し直しでない実行は、前に通った分を使わない（いつも全部を回す）。前の結果が無い回し直しも、全部を回す。
+func TestGatePR_OnlyARerunSkipsAndOnlyWithARecord(t *testing.T) {
+	t.Parallel()
+	const m = "example.com/m/"
+	r := newGatePRRepo(t)
+	r.change(t, "c/c.go")
+	all := []string{"make fmt-check vet lint", "go test -race -count=1 -timeout 40m " + m + "c", "make build"}
+	got, ok := r.rerunCalls(t, true)
+	if !ok {
+		t.Fatal("a rerun without a record must run and pass")
+	}
+	wantCalls(t, got, all...)
+	got, ok = r.rerunCalls(t, false)
+	if !ok {
+		t.Fatal("the plain run must pass")
+	}
+	wantCalls(t, got, all...)
+}
+
+// 全パッケージを試す差分（go.mod など）の回し直しは、./... をパッケージの名前へ開いてから、通った分を外す。
+func TestGatePR_TheRerunOfAllPackagesExpandsThePattern(t *testing.T) {
+	t.Parallel()
+	const m = "example.com/m/"
+	r := newGatePRRepo(t)
+	r.change(t, "go.mod")
+	// 最初の実行は ./... のまま呼ぶので、偽の go test は ok の行を出さない。b だけを通った分として控えに足す。
+	if _, ok := r.rerunCalls(t, false); !ok {
+		t.Fatal("the first run must pass")
+	}
+	state := filepath.Join(r.dir, ".git", "gate-pr-state", "passed")
+	writeGatePRFile(t, state, "stage:static\npkg:"+m+"b\n", 0o644)
+	got, ok := r.rerunCalls(t, true)
+	if !ok {
+		t.Fatal("the rerun must pass")
+	}
+	wantCalls(t, got, "go test -race -count=1 -timeout 40m "+m+"a "+m+"c "+m+"d "+m+"e", "make build")
 }

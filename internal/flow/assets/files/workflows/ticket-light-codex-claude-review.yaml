@@ -31,6 +31,7 @@ efforts:
 limits:
   budget_usd: 40                    # この unit 全ラウンドの累計上限（仮の値。shadow run で較正する。§12）
   rework: 3                         # Phase 4→8 の差し戻し上限（W2・Q8）
+  quality_rerun: 2                  # 品質ゲートの待ち（quality-failed・quality-stalled）から、品質ゲートだけを回し直す回数の上限（この unit の累計。#1901）
   self_review: 1                    # レビュー（self-review）から直すステップ（self-review-fix）へ戻る回数の上限（この unit の累計）
   sync_resolve: 3                   # 取り込みの衝突を LLM に直させる回数（この unit の累計。sync・land-sync・merge-sync を合わせて数える）
 facts:                              # 接続契約の facts に出す値（名前 → $steps.<段>.<欄>）。最後に成功して終わり、その欄を返した段の値になる（#388 の S3-4）
@@ -223,9 +224,32 @@ steps:
     timeout: 60m
     on:
       pass: publish
-      fail: { goto: fix, with: { failure: $steps.quality.failure_excerpt },
-              limit: rework, exhausted: { fail: quality_gate_red } }
+      fail: { gate: quality-failed, detail: $steps.quality.failure_excerpt }   # #1901: 失敗で終わらせず、待ちで止める（直しへ回すか、回し直すかを、答える者が選ぶ）
       undeclared: { fail: quality_gate_undeclared }  # 宣言が無い・読めない・ゲートが 1 つも走らない（直し方は output の message に載る）
+      step_timeout: { gate: quality-stalled }       # #1901: 時間切れ・結果を返さずに止まった。失敗で終わらせず、待ちで止める
+      step_error:   { gate: quality-stalled }
+
+  quality-failed:                                   # #1901: 品質ゲートが落ちた。実行を失敗で終わらせず、ここで止める（落ちた出力は待ちの詳細に載る）
+    kind: gate
+    type: input
+    decider: any
+    requested_action: 品質ゲートが落ちた（落ちた出力の末尾は、この待ちの詳細）。変更の中身が原因なら fix（落ちた出力を付けて、直すステップへ回す）。変更と関係しない原因（機械が混んでいた・入出力のエラー・不安定な試験）と読めるなら rerun（品質ゲートだけを回し直す。コミットが同じなら、宣言の回し直し用のコマンドで落ちた分だけを回す）。止めるなら abort
+    inputs: [fix, rerun, abort]
+    on:
+      fix: { goto: fix, with: { failure: $steps.quality.failure_excerpt },
+             limit: rework, exhausted: { fail: quality_gate_red } }
+      rerun: { goto: quality, limit: quality_rerun, exhausted: { fail: quality_gate_rerun_exhausted } }
+      abort: { fail: quality_gate_red }
+
+  quality-stalled:                                  # #1901: 品質ゲートが時間切れになった・結果を返さずに止まった（落ちた出力は無い）
+    kind: gate
+    type: input
+    decider: any
+    requested_action: 品質ゲートが時間切れになった、または結果を返さずに止まった（試験の不合格とは限らない。機械が混んでいると起きる）。rerun で品質ゲートだけを回し直す（コミットが同じなら、宣言の回し直し用のコマンドで、済んでいない分だけを回す）。止めるなら abort
+    inputs: [rerun, abort]
+    on:
+      rerun: { goto: quality, limit: quality_rerun, exhausted: { fail: quality_gate_rerun_exhausted } }
+      abort: { fail: quality_gate_stalled }
 
   publish:
     kind: pull-request

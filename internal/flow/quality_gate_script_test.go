@@ -208,6 +208,7 @@ func (r *qgRepo) env(extra ...string) []string {
 
 type qgDoc struct {
 	Result      string `json:"result"`
+	Mode        string `json:"mode"`
 	CommitSHA   string `json:"commit_sha"`
 	Base        string `json:"base"`
 	Declaration struct {
@@ -1008,5 +1009,103 @@ func TestQualityGateFailInADirKeepsTheExcerptAndTheRecord(t *testing.T) {
 	}
 	if got, ok := r.gateDir(res.doc, "test"); !ok || got != "web" {
 		t.Fatalf("gates.test.dir = %q (set %v)", got, ok)
+	}
+}
+
+// ---- 回し直し（#1901）: 同じコミットで通らずに終わった後は、宣言の rerun を test の代わりに回す ----
+
+// 最初の実行は test を回す（mode は full）。落ちた後、同じコミットでもう 1 回回すと rerun を回す（mode は rerun）。
+// 何を回すかは、前に回したコミットと今のコミットが同じかどうかだけで決まる（呼び出し側は指定しない）。
+func TestQualityGateRunsTheRerunCommandAfterAFailureOnTheSameCommit(t *testing.T) {
+	r := newQGDirRepo(t)
+	r.writeBase("quality-gate.json", `{"test": "sh -c 'echo ran-test; exit 1'", "rerun": "sh -c 'echo ran-rerun; exit 1'"}`+"\n")
+	first := r.runQG()
+	if first.code != 0 || first.doc.Result != "fail" || first.doc.Mode != "full" || !strings.Contains(first.errOut, "ran-test") || strings.Contains(first.errOut, "ran-rerun") {
+		t.Fatalf("first: code %d doc %+v\nstderr %s", first.code, first.doc, first.errOut)
+	}
+	second := r.runQG()
+	if second.code != 0 || second.doc.Result != "fail" || second.doc.Mode != "rerun" || !strings.Contains(second.errOut, "ran-rerun") || strings.Contains(second.errOut, "ran-test") {
+		t.Fatalf("second: code %d doc %+v\nstderr %s", second.code, second.doc, second.errOut)
+	}
+	// 落ち続けるかぎり、同じコミットでは rerun のまま。
+	if third := r.runQG(); third.doc.Mode != "rerun" {
+		t.Fatalf("third: doc %+v", third.doc)
+	}
+}
+
+// コミットが変わったら（直しが入ったら）、前に落ちていても test を回す。
+func TestQualityGateRunsTheFullTestAfterTheCommitChanged(t *testing.T) {
+	r := newQGDirRepo(t)
+	r.writeBase("quality-gate.json", `{"test": "sh -c 'echo ran-test; exit 1'", "rerun": "sh -c 'echo ran-rerun; exit 1'"}`+"\n")
+	if first := r.runQG(); first.doc.Result != "fail" || first.doc.Mode != "full" {
+		t.Fatalf("first: doc %+v\nstderr %s", first.doc, first.errOut)
+	}
+	r.commitFile("web/fixed.txt", "y\n")
+	second := r.runQG()
+	if second.doc.Result != "fail" || second.doc.Mode != "full" || !strings.Contains(second.errOut, "ran-test") || strings.Contains(second.errOut, "ran-rerun") {
+		t.Fatalf("second: doc %+v\nstderr %s", second.doc, second.errOut)
+	}
+}
+
+// 通った後は控えを消すので、同じコミットでもう 1 回回しても test を回す（通った結果に対して「落ちた分だけ」を回さない）。
+func TestQualityGateRunsTheFullTestAgainAfterAPass(t *testing.T) {
+	r := newQGDirRepo(t)
+	r.writeBase("quality-gate.json", `{"test": "echo ran-test", "rerun": "echo ran-rerun"}`+"\n")
+	for i := 0; i < 2; i++ {
+		res := r.runQG()
+		if res.code != 0 || res.doc.Result != "pass" || res.doc.Mode != "full" || strings.Contains(res.errOut, "ran-rerun") {
+			t.Fatalf("run %d: code %d doc %+v\nstderr %s", i, res.code, res.doc, res.errOut)
+		}
+	}
+}
+
+// 落ちた後の回し直しが通ったら、控えを消す（次は test）。
+func TestQualityGateAPassingRerunClearsTheRecord(t *testing.T) {
+	r := newQGDirRepo(t)
+	r.writeBase("quality-gate.json", `{"test": "sh -c 'echo ran-test; exit 1'", "rerun": "echo ran-rerun"}`+"\n")
+	if first := r.runQG(); first.doc.Result != "fail" {
+		t.Fatalf("first: doc %+v", first.doc)
+	}
+	if second := r.runQG(); second.doc.Result != "pass" || second.doc.Mode != "rerun" {
+		t.Fatalf("second: doc %+v\nstderr %s", second.doc, second.errOut)
+	}
+	if third := r.runQG(); third.doc.Mode != "full" || third.doc.Result != "fail" {
+		t.Fatalf("third: doc %+v", third.doc)
+	}
+}
+
+// 宣言に rerun が無ければ、落ちた後も test を回す（いままでどおり）。
+func TestQualityGateWithoutARerunDeclarationAlwaysRunsTheTest(t *testing.T) {
+	r := newQGDirRepo(t)
+	r.writeBase("quality-gate.json", `{"test": "sh -c 'echo ran-test; exit 1'"}`+"\n")
+	for i := 0; i < 2; i++ {
+		if res := r.runQG(); res.doc.Result != "fail" || res.doc.Mode != "full" || !strings.Contains(res.errOut, "ran-test") {
+			t.Fatalf("run %d: doc %+v\nstderr %s", i, res.doc, res.errOut)
+		}
+	}
+}
+
+// 途中で止められた（時間切れで止められたのと同じ。結果を返していない）後も、同じコミットなら rerun を回す。
+func TestQualityGateRunsTheRerunCommandAfterAnInterruptedRun(t *testing.T) {
+	r := newQGDirRepo(t)
+	// test は自分の親（品質ゲートのスクリプト）ごと止める代わりに、runner を非 0（1 でも 3・4 でもない）で終わらせる: スクリプトは結果を返さずに非 0 で終わる。
+	r.writeBase("quality-gate.json", `{"test": "sh -c 'echo ran-test; kill -9 $PPID'", "rerun": "echo ran-rerun"}`+"\n")
+	first := r.runQG()
+	if first.code == 0 {
+		t.Fatalf("first: the interrupted run returned a result: code %d doc %+v\nstderr %s", first.code, first.doc, first.errOut)
+	}
+	second := r.runQG()
+	if second.code != 0 || second.doc.Result != "pass" || second.doc.Mode != "rerun" || !strings.Contains(second.errOut, "ran-rerun") {
+		t.Fatalf("second: code %d doc %+v\nstderr %s", second.code, second.doc, second.errOut)
+	}
+}
+
+// rerun の値の形は test と同じ（文字列か {"cmd","dir"}）。形が違えば、どのゲートも走らせずに undeclared。
+func TestQualityGateRejectsAMalformedRerun(t *testing.T) {
+	r := newQGDirRepo(t)
+	r.writeBase("quality-gate.json", `{"test": "echo ran-test", "rerun": 1}`+"\n")
+	res := r.runQG()
+	if res.code != 0 || res.doc.Result != "undeclared" || r.ranRunner() {
+		t.Fatalf("code %d doc %+v ran=%v\nstderr %s", res.code, res.doc, r.ranRunner(), res.errOut)
 	}
 }

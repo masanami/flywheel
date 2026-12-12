@@ -28,6 +28,13 @@
 # stderr に理由を出して非 0 で終わる（runtime は step_error にする。fail-closed）。
 # runner の置き場は runtime が HARNESS_SCRIPTS_DIR で渡す。git は PATH のものを使う。
 # ゲートのコマンドには、環境変数 HARNESS_PR_BASE で PR の宛先（--base の値）を渡す。
+#
+# 回し直し（#1901）: 宣言に "rerun"（test と同じ形。落ちた分・済んでいない分だけを回すコマンド）があり、この作業ツリーで前に回した
+# 品質ゲートが通らずに終わっていて（落ちた・時間切れ・途中で止まった）、そのときと HEAD が同じなら、test の代わりに rerun を回す
+# （lint・typecheck は宣言のまま回す）。何を回すかは、この決まりだけで決める（呼び出し側は指定できない）。前に回した HEAD は
+# git の置き場（git rev-parse --git-dir の下の flywheel-quality-gate-last）に控え、通ったら消す。HEAD が違う・控えが無い・
+# rerun が無いなら、test を回す。前の結果が古くないこと・足りないときに全部を回すことは、rerun のコマンドの責任。
+# 出力の mode は、test を回したら full、rerun を回したら rerun。
 
 set -u -o pipefail
 
@@ -204,12 +211,13 @@ else
   decl_record_path="$decl_path"
 fi
 
+mode="full"
 emit() {
   # emit <result> <decl_sha256> <gates JSON または null> <failure_excerpt> <message>
   jq -n --arg result "$1" --arg sha "$head" --arg base "$base" --arg source "$decl_source" \
     --arg path "$decl_record_path" --arg ref "origin/${base}" --arg commit "$base_commit" --arg dsha "$2" \
-    --argjson gates "$3" --arg excerpt "$4" --arg message "$5" \
-    '{result: $result, commit_sha: $sha, base: $base,
+    --argjson gates "$3" --arg excerpt "$4" --arg message "$5" --arg mode "$mode" \
+    '{result: $result, mode: $mode, commit_sha: $sha, base: $base,
       declaration: {source: $source, path: $path, ref: $ref, commit: $commit, sha256: $dsha},
       gates: $gates, failure_excerpt: $excerpt, message: $message}'
 }
@@ -228,18 +236,37 @@ fi
 # JSON の値がちょうど 1 つで、それがオブジェクトであること（複数の値を並べた宣言は、どれを読んだかが曖昧になるので拒否する）。
 # ゲートの値は文字列か {"cmd": 文字列, "dir": 文字列（省略可）}。最上位の dir は文字列。
 if ! jq -s -e 'length == 1 and (.[0] | type == "object"
-      and ((keys - ["lint", "typecheck", "test", "dir"]) | length == 0)
+      and ((keys - ["lint", "typecheck", "test", "rerun", "dir"]) | length == 0)
       and ((has("dir") | not) or (.dir | type == "string"))
       and all(to_entries[] | select(.key != "dir") | .value;
               type == "string"
               or (type == "object" and ((keys - ["cmd", "dir"]) | length == 0)
                   and (.cmd | type == "string") and ((has("dir") | not) or (.dir | type == "string")))))' <<<"$decl" >/dev/null 2>&1; then
-  emit undeclared "$decl_sha" null "" "${where} が宣言の形になっていない（JSON のオブジェクト 1 つで、キーは lint・typecheck・test と既定の dir、ゲートの値は文字列か {\"cmd\": 文字列, \"dir\": 文字列}、dir は文字列）。${how_to}"
+  emit undeclared "$decl_sha" null "" "${where} が宣言の形になっていない（JSON のオブジェクト 1 つで、キーは lint・typecheck・test・rerun と既定の dir、ゲートの値は文字列か {\"cmd\": 文字列, \"dir\": 文字列}、dir は文字列）。${how_to}"
   exit 0
 fi
 
 # dir は最上位とゲートごとの全部を、どのゲートも走らせる前に検査する（1 つでも外れたら undeclared）。末尾の改行も値のうち
 # （$(...) に削らせない。制御文字を含む dir は check_gate_dir が拒否する）。
+# 回し直し（#1901）: 前に回した品質ゲートが通らずに終わっていて、そのときと HEAD が同じなら、test を rerun に置き換える。
+marker=""
+if git_dir="$(git rev-parse --absolute-git-dir 2>/dev/null)" && [ -n "$git_dir" ]; then
+  marker="${git_dir}/flywheel-quality-gate-last"
+fi
+previous_head=""
+if [ -n "$marker" ] && [ -f "$marker" ]; then
+  previous_head="$(head -n 1 "$marker" 2>/dev/null)" || previous_head=""
+fi
+if jq -e 'has("rerun")' <<<"$decl" >/dev/null; then
+  if [ -n "$previous_head" ] && [ "$previous_head" = "$head" ]; then
+    mode="rerun"
+    decl="$(jq -c '.test = .rerun | del(.rerun)' <<<"$decl")"
+    echo "quality-gate: the previous run on ${head} did not pass; running the rerun command instead of test" >&2
+  else
+    decl="$(jq -c 'del(.rerun)' <<<"$decl")"
+  fi
+fi
+
 has_dir="false"
 dir_labels=()
 dir_values=()
@@ -292,6 +319,9 @@ for gate in lint typecheck test; do
   fi
 done
 
+if [ -n "$marker" ]; then
+  printf '%s\n' "$head" >"$marker" 2>/dev/null || true   # 通ったら消す。書けなければ、次も test を回すだけ
+fi
 errf="$(mktemp "${TMPDIR:-/tmp}/quality-gate.XXXXXX")" || { echo "Error: cannot create a temporary file" >&2; exit 1; }
 trap 'rm -f "$errf"' EXIT
 out="$(bash "$runner" ${args[@]+"${args[@]}"} 2>"$errf")"
@@ -315,6 +345,7 @@ case "$rc" in
       echo "Error: quality-check-runner.sh exited 0 without a pass result" >&2
       exit 1
     fi
+    if [ -n "$marker" ]; then rm -f "$marker"; fi
     emit pass "$decl_sha" "$gates" "" ""
     ;;
   1)

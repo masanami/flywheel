@@ -1657,6 +1657,8 @@ it("AC-157 #1229・フローのカスタマイズ S1: 既知の全ステップ�
     "レビュー review",
     "人の判断待ち review-human",
     "CI ci-pending",
+    "品質ゲートの失敗の判断待ち quality-failed",
+    "品質ゲートの回し直しの判断待ち quality-stalled",
     "main マージ待ち human-merge",
     "統合先の振り分け integration-route",
     "E2E の振り分け e2e-route",
