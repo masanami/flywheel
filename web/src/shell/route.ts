@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 
 // 画面の行き先は URL のハッシュに持つ（ルーティングのライブラリは使わない）。
 //   #/all                                  すべて
-//   #/a/<名前>/waiting|work|goals|settings|other  新しい画面（あなた待ち・仕事の状態・目標と優先度・設定・その他）
+//   #/a/<名前>/waiting|work|goals|flows|settings|other  新しい画面（あなた待ち・仕事の状態・目標と優先度・フロー・設定・その他）
+//   #/a/<名前>/flows/<フローの内部の名前>   フローの画面の「詳細」のタブ（選んだフローを URL に持つ）
 //   #/a/<名前>/challenges/<課題>           課題の詳細
 //   #/a/<名前>/challenges/<課題>/plan      課題の詳細（計画の本文の節を開く）
 //   #/a/<名前>/challenges/<課題>/tasks/<タスクの ID>  タスクの詳細
@@ -19,6 +20,7 @@ export const AGENT_SCREENS = [
   "waiting",
   "work",
   "goals",
+  "flows",
   "settings",
   "other",
 ] as const;
@@ -31,7 +33,14 @@ export type Query = Record<string, string>;
 
 export type Route =
   | { kind: "all" }
-  | { kind: "agent"; name: string; screen: AgentScreen; query?: Query }
+  | {
+      kind: "agent";
+      name: string;
+      screen: AgentScreen;
+      query?: Query;
+      // フローの画面で、詳細を開いているフローの内部の名前（screen が flows のときだけ）。
+      flow?: string;
+    }
   | { kind: "challenge"; name: string; id: string; view: ChallengeView }
   | { kind: "task"; name: string; id: string; taskId: string }
   | { kind: "transcript"; name: string; sessionId: string }
@@ -71,11 +80,13 @@ const agentRoute = (
   name: string,
   screen: AgentScreen,
   query: Query = {},
+  flow?: string,
 ): Route => ({
   kind: "agent",
   name,
   screen,
   ...(Object.keys(query).length > 0 ? { query } : {}),
+  ...(flow === undefined ? {} : { flow }),
 });
 
 // 移行表。表に無い URL は null。
@@ -110,6 +121,9 @@ function currentRoute(parts: string[], query: Query): Route {
   if (parts.length === 3 && AGENT_SCREENS.some((s) => s === screen)) {
     return agentRoute(name, screen as AgentScreen, query);
   }
+  if (screen === "flows" && parts.length === 4 && id) {
+    return agentRoute(name, "flows", query, id);
+  }
   if (screen === "chat" && parts.length === 4 && id) {
     return { kind: "transcript", name, sessionId: id };
   }
@@ -133,7 +147,8 @@ export function hrefOf(r: Route): string {
       return "#/all";
     case "agent": {
       const qs = new URLSearchParams(r.query ?? {}).toString();
-      return `#/a/${enc(r.name)}/${r.screen}${qs ? `?${qs}` : ""}`;
+      const flow = r.screen === "flows" && r.flow ? `/${enc(r.flow)}` : "";
+      return `#/a/${enc(r.name)}/${r.screen}${flow}${qs ? `?${qs}` : ""}`;
     }
     case "challenge":
       return `#/a/${enc(r.name)}/challenges/${enc(r.id)}${r.view === "tree" ? "" : `/${r.view}`}`;
