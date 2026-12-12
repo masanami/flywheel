@@ -328,7 +328,7 @@ func TestGatePR_TheUIGateAndE2ERunOnlyWhenWebChanges(t *testing.T) {
 func TestGateDeclarationsCallTheLightAndTheFullGate(t *testing.T) {
 	t.Parallel()
 	for path, want := range map[string]string{
-		"quality-gate.json":   `{"test": "make gate-pr"}`,
+		"quality-gate.json":   `{"test": "make gate-pr", "rerun": "make gate-pr-rerun"}`, // rerun: 通らずに終わった後、同じコミットで回し直すときのコマンド（flywheel#1901）
 		"promotion-gate.json": `{"command": ["make", "gate"]}`,
 	} {
 		b, err := os.ReadFile(filepath.Join("..", "..", ".claude-harness", path))

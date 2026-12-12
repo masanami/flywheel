@@ -130,7 +130,7 @@ type TaskDelegate struct {
 	Summary       string                  `json:"summary"`
 }
 
-// TaskDelegateDefinition は委譲の実行が動いたフローの定義。source は `workspace`（ワークスペースの定義）か `builtin`（組み込み）、
+// TaskDelegateDefinition は委譲の実行が動いたフローの定義。source は `workspace`（ワークスペースの定義）か `builtin`（システム）、
 // sha256 は定義の中身のハッシュ、sha256_prefix はその先頭 12 文字（表示に使う）。記録の無い実行は delegate.definition が null。
 type TaskDelegateDefinition struct {
 	SHA256       string `json:"sha256"`

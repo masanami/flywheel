@@ -9,7 +9,7 @@ import (
 )
 
 // このファイルは、進められるものが無ければサイクルを始めないこと（core の見直し S2b・masanami/flywheel#777）のうち、
-// ストアの行数・バックアップのコミット・開始の合図の行を、受入基準の 1 つずつに照らして確かめる。
+// ストアの行数・バックアップのコミット・開始の合図の行を、受入基準の 1 つずつについて確かめる。
 
 // tableRows は表 table の行数を返す。
 func tableRows(t *testing.T, ws, table string) string {

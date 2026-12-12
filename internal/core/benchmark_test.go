@@ -36,7 +36,7 @@ func smallBenchmarkSets() testBenchmarkSets {
 	}
 }
 
-// fakeFlowCheck は flow check の起動の差し替え。--workspace の下にその名前の定義があれば読み、無ければ組み込みの表を引く。
+// fakeFlowCheck は flow check の起動の差し替え。--workspace の下にその名前の定義があれば読み、無ければシステムの表を引く。
 // ワークスペースの定義は 1 行目が「inputs: a,b,c」で、BROKEN を含めば検査を通らない。ハッシュは定義と prompts/p.md の中身から作る。
 // 本物と同じく、primary_engine が codex の --workspace に ticket.yaml が無ければ、ticket は ticket-codex として探す。
 type fakeFlowCheck struct {
@@ -302,7 +302,7 @@ func TestBenchmarkRun_DefinitionHashAndCopyStayAfterTheWorkspaceDefinitionChange
 	}
 }
 
-// 評価の場所には、定義の解決に使うエージェントの宣言（primary_engine）も写す。組み込みだけを選べば定義は写さない。
+// 評価の場所には、定義の解決に使うエージェントの宣言（primary_engine）も写す。システムだけを選べば定義は写さない。
 func TestBenchmarkRun_CopiesTheAgentDeclarationAndOnlyWorkspaceDefinitions(t *testing.T) {
 	t.Parallel()
 	f := newBenchmarkFixture(t)

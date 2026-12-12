@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// このファイルは、回りの終わりの数え（CountRoundWork。Issue #991）を、受入基準の 1 つずつに照らして確かめる。
+// このファイルは、回りの終わりの数え（CountRoundWork。Issue #991）を、受入基準の 1 つずつについて確かめる。
 // 実ストア・偽の ContractClient で、状態を作ってから数える。
 
 func countRound(t *testing.T, f *delegateFixture) *RoundWork {

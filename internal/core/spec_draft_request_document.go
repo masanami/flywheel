@@ -10,17 +10,17 @@ import (
 )
 
 // このファイルは、下書きづくりが読む要求の文書（docs/features/request-document.md「下書きづくりの入力」）を持つ:
-// 文面のファイルの節「## 要求の文書」の組み立てと、始める前に指紋を記録して終わった後に照合する処理。
+// 文面のファイルの節「## 要求の文書」の組み立てと、始める前にハッシュを記録して終わった後に照合する処理。
 // 要求の文書は書き換えない記録なので、core は照合に外れた実行を失敗にするだけで、元に戻さない。
 
-// requestDocumentBeforeFileName は、始める前の要求の文書の指紋のファイルの名前（実行の記録の置き場の下）。
-// 中身は 1 行で、要求の文書が無ければ none、あれば「種類 指紋」。ストアの版を上げずに、始める前の値を実行ごとに持つ。
+// requestDocumentBeforeFileName は、始める前の要求の文書のハッシュのファイルの名前（実行の記録の置き場の下）。
+// 中身は 1 行で、要求の文書が無ければ none、あれば「種類 ハッシュ」。ストアの版を上げずに、始める前の値を実行ごとに持つ。
 const requestDocumentBeforeFileName = "request-document-before.txt"
 
-// requestDocumentNone は、要求の文書が無いことを表す、指紋のファイルの中身の値。
+// requestDocumentNone は、要求の文書が無いことを表す、ハッシュのファイルの中身の値。
 const requestDocumentNone = "none"
 
-// requestDocumentStamp は要求の文書 doc の、指紋のファイルに書く 1 行（改行なし）。doc は nil でよい。
+// requestDocumentStamp は要求の文書 doc の、ハッシュのファイルに書く 1 行（改行なし）。doc は nil でよい。
 func requestDocumentStamp(doc *RequestDocument) string {
 	if doc == nil {
 		return requestDocumentNone
@@ -34,7 +34,7 @@ func requestDocumentGuarded(kind RequestDocumentKind) bool {
 	return kind == RequestDocumentKindChallenge || kind == RequestDocumentKindRequirement
 }
 
-// parseRequestDocumentStamp は指紋の 1 行を、種類と指紋に分ける。要求の文書が無いときは kind が空。形が違えば ok が偽。
+// parseRequestDocumentStamp はハッシュの 1 行を、種類とハッシュに分ける。要求の文書が無いときは kind が空。形が違えば ok が偽。
 func parseRequestDocumentStamp(stamp string) (kind RequestDocumentKind, sha string, ok bool) {
 	stamp = strings.TrimSpace(stamp)
 	if stamp == requestDocumentNone {
@@ -84,7 +84,7 @@ func specBriefOmitsDescription(doc *RequestDocument) bool {
 	return doc != nil && doc.Kind == RequestDocumentKindIssue && doc.RequirementID == nil
 }
 
-// writeRequestDocumentBefore は、始める前の要求の文書（文面のファイルに入れたもの）の指紋を、実行の記録の置き場へ書く。
+// writeRequestDocumentBefore は、始める前の要求の文書（文面のファイルに入れたもの）のハッシュを、実行の記録の置き場へ書く。
 func writeRequestDocumentBefore(runDir string, doc *RequestDocument) error {
 	if err := os.WriteFile(filepath.Join(runDir, requestDocumentBeforeFileName), []byte(requestDocumentStamp(doc)+"\n"), 0o644); err != nil {
 		return fmt.Errorf("write %s: %w", requestDocumentBeforeFileName, err)
@@ -100,7 +100,7 @@ type requestDocumentChange struct {
 	Before, After map[string]any
 }
 
-// stampFields は指紋の 1 行を、作業ログの値（kind・sha256）に直す。
+// stampFields はハッシュの 1 行を、作業ログの値（kind・sha256）に直す。
 func stampFields(kind RequestDocumentKind, sha string) map[string]any {
 	if kind == "" {
 		return map[string]any{"kind": requestDocumentNone}
@@ -108,7 +108,7 @@ func stampFields(kind RequestDocumentKind, sha string) map[string]any {
 	return map[string]any{"kind": string(kind), "sha256": sha}
 }
 
-// changedRequestDocument は、終わった下書きづくりの実行 end について、課題の要求の文書（種類 challenge・requirement）の指紋が
+// changedRequestDocument は、終わった下書きづくりの実行 end について、課題の要求の文書（種類 challenge・requirement）のハッシュが
 // 始める前と同じかを確かめる。同じなら nil。違うか、読めない・確かめられないときは、その内容を返す。何も書かない。
 // 始める前も後も種類 issue か無いときは確かめない。
 func (s *Store) changedRequestDocument(ctx context.Context, end *specDraftEnd) *requestDocumentChange {
@@ -137,7 +137,7 @@ func (s *Store) changedRequestDocument(ctx context.Context, end *specDraftEnd) *
 	}
 	afterKind, afterSHA := RequestDocumentKind(""), ""
 	if doc != nil {
-		// 保存した指紋の欄ではなく本文から計算する（本文だけが変わっても見つけるため）。
+		// 保存したハッシュの欄ではなく本文から計算する（本文だけが変わっても見つけるため）。
 		afterKind, afterSHA = doc.Kind, requestDocumentFingerprint(doc.Body)
 	}
 	if !requestDocumentGuarded(beforeKind) && !requestDocumentGuarded(afterKind) {
@@ -147,7 +147,7 @@ func (s *Store) changedRequestDocument(ctx context.Context, end *specDraftEnd) *
 		return nil
 	}
 	return &requestDocumentChange{
-		Detail: "要求の文書が変わりました: 下書きづくりの前後で、課題の要求の文書の指紋（または種類）が違います。" +
+		Detail: "要求の文書が変わりました: 下書きづくりの前後で、課題の要求の文書のハッシュ（または種類）が違います。" +
 			"要求の文書は書き換えない記録です。flywheel は元に戻しません。確かめてください。\n" +
 			fmt.Sprintf("- 始める前: %s\n- 終わった後: %s", describeStamp(beforeKind, beforeSHA), describeStamp(afterKind, afterSHA)),
 		Before: before, After: stampFields(afterKind, afterSHA),

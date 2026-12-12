@@ -51,7 +51,7 @@ test("段は 準備 → 実装 → 検査 → PR → レビュー → マージ 
   ]);
 });
 
-test("組み込みの ticket・ticket-light のステップは、どれも対応表のどこかの段に入る", () => {
+test("システムの ticket・ticket-light のステップは、どれも対応表のどこかの段に入る", () => {
   for (const g of [TICKET_GRAPH, TICKET_LIGHT_GRAPH]) {
     const s = stagesOfSteps(g);
     expect(s).not.toBeNull();

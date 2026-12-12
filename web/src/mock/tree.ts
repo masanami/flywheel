@@ -402,7 +402,7 @@ export function alphaDetailExtras(id: string): Extras {
 
 // 手順 4〜8（T-43〜T-47）にだけ委譲の記録を持たせる（フローの図の試験用）。
 // 本物の記録の並びにそろえる: ステップは「id:結果」（実行中の最後のステップは結果なし）、待つステップ（gate）は steps に行を持たない
-// （待ちは delegate の state が waiting）。graph は組み込みの定義から写したもの（表に無いフローは graph なし）。
+// （待ちは delegate の state が waiting）。graph はシステムの定義から写したもの（表に無いフローは graph なし）。
 const STEP_KIND: Record<string, string> = Object.fromEntries(
   [...TICKET_GRAPH.steps, ...TICKET_LIGHT_GRAPH.steps].map((s) => [
     s.id,

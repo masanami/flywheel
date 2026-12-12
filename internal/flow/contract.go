@@ -121,7 +121,7 @@ func runConditionsOf(st *runstate.State) *contractRunConditions {
 	return c
 }
 
-// qualityStepID は、品質ゲートを回すステップの id（組み込みのフローと、それと同じ形のワークスペースの定義が使う名前）。
+// qualityStepID は、品質ゲートを回すステップの id（システムのフローと、それと同じ形のワークスペースの定義が使う名前）。
 const qualityStepID = "quality"
 
 // contractQualityGate は契約の quality_gate: 品質ゲートのステップの出力（scripts/quality-gate.sh の出力。型は
@@ -219,8 +219,8 @@ func decodeQualityGate(x *runstate.StepExecution) *contractQualityGate {
 	return g
 }
 
-// contractDefinition は契約の definition: 定義の出どころ（workspace・builtin）と定義のハッシュと版の印。
-// content_sha256 は任意の欄で、始まりの記録に印の無い run では出さない（始めたときの中身を確かめられないので、後から作らない）。
+// contractDefinition は契約の definition: 定義の出どころ（workspace・builtin）と定義のハッシュと版のハッシュ。
+// content_sha256 は任意の欄で、始まりの記録にハッシュの無い run では出さない（始めたときの中身を確かめられないので、後から作らない）。
 type contractDefinition struct {
 	Source        string `json:"source"`
 	SHA256        string `json:"sha256"`

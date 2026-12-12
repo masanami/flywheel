@@ -111,7 +111,7 @@
 | 4.6 | `TestScenario_CLIOnly_InitThroughApprove_ReachesDoneWithConsistentLogAndStatus` | しない | - | 通しのシナリオ |
 | 4.6 | `TestExportImport_RoundTripShowAndLogMatch` | する | - | - |
 | 4.5 | `TestClassifyAuto_AppliesTheSliceSplitOutput` | する | 2・4.5・3.1 | サブテストが直列 |
-| 4.5 | `TestDocumentedJSON_AutoOperationsReturnAPhaseObject` | する | 3・4.4・2.5 | コードと文書を照らすテスト（残すもの） |
+| 4.5 | `TestDocumentedJSON_AutoOperationsReturnAPhaseObject` | する | 3・4.4・2.5 | コードと文書を突き合わせるテスト（残すもの） |
 | 4.4 | `TestInit_OutputSaysWhetherTheClaudeSettingsWereCreated` | する | - | - |
 | 4.2 | `TestCycle_AllFivePhases_DelegatesAndVerifiesInTheSameCycleWithin` | する | - | - |
 | 4.2 | `TestShow_RunsAreNewestFirstAtMost100AndOnlyThisChallenges` | する | - | - |

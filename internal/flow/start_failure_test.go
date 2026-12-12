@@ -128,7 +128,7 @@ func TestRunFolderPromptCopiesAreOwnerWritable(t *testing.T) {
 	}
 
 	copied := modes(filepath.Join(runsDir(f.ws), *d.RunID, runstate.DefinitionDir))
-	// ワークスペースの指示文・組み込みから写した指示文と、指示文でない写し。
+	// ワークスペースの指示文・システムから写した指示文と、指示文でない写し。
 	for _, p := range []string{"prompts/hello.md", "prompts/sync-resolve.md", "hello.yaml", "schemas/sync-resolve-result.json", "scripts/quality-gate.sh"} {
 		if _, ok := copied[p]; !ok {
 			t.Errorf("the copy lacks %s", p)

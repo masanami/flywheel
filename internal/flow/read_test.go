@@ -158,7 +158,7 @@ func TestFlowDisplayNameDefaultsToTheInternalName(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello")
 	f.folderFlow("tom-standard")
-	f.folderFlow("ticket") // 組み込みの置き換えは、組み込みの表示名を引き継がない
+	f.folderFlow("ticket") // システムの置き換えは、システムの表示名を引き継がない
 	flows := f.listFlows()
 	for _, name := range []string{"hello", "tom-standard", "ticket"} {
 		for what, d := range map[string]obj{"list": listed(t, flows, name), "show": f.showFlow(name)} {
@@ -169,7 +169,7 @@ func TestFlowDisplayNameDefaultsToTheInternalName(t *testing.T) {
 	}
 }
 
-// 組み込みの表示名は、ticket が「標準」、ticket-light が「簡略」、ほかは内部の名前。
+// システムの表示名は、ticket が「標準」、ticket-light が「簡略」、ほかは内部の名前。
 func TestFlowBuiltinDisplayNames(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	flows := f.listFlows()
@@ -204,12 +204,12 @@ func TestFlowContentHashFollowsTheFolderPrompts(t *testing.T) {
 	}
 }
 
-// フォルダーの形の定義のハッシュは、共有の置き場や組み込みの同じ名前の指示文の中身を変えても変わらない。
+// フォルダーの形の定義のハッシュは、共有の置き場やシステムの同じ名前の指示文の中身を変えても変わらない。
 // agents/ と origin/ の中身も入らない。
 func TestFlowContentHashIgnoresSharedAndBuiltinPrompts(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	dir := f.folderFlow("tom-standard")
-	// sync-resolve.md は組み込みと同じ名前。hello.md は共有の置き場にも置く。
+	// sync-resolve.md はシステムと同じ名前。hello.md は共有の置き場にも置く。
 	shared := filepath.Join(FlowsDir(f.ws), "prompts")
 	writeFile(t, filepath.Join(shared, "hello.md"), "SHARED-1\n", 0o644)
 	writeFile(t, filepath.Join(shared, "sync-resolve.md"), "SHARED-1\n", 0o644)
@@ -222,7 +222,7 @@ func TestFlowContentHashIgnoresSharedAndBuiltinPrompts(t *testing.T) {
 		t.Errorf("content_sha256 changed from %v to %v by the shared prompts", before, after)
 	}
 
-	// 組み込みの指示文の中身だけが違う資材で解決しても、同じ値になる。
+	// システムの指示文の中身だけが違う資材で解決しても、同じ値になる。
 	env, _, _ := f.env()
 	env = env.withDefaults()
 	layout, err := ensureAssets(env)
@@ -290,13 +290,13 @@ func TestFlowContentHashEqualsTheOneTheRunRecords(t *testing.T) {
 
 // ---- flow list ----
 
-// flow list は組み込みとワークスペースのフローを内部の名前の昇順に、1 つの名前に 1 件返す。
+// flow list はシステムとワークスペースのフローを内部の名前の昇順に、1 つの名前に 1 件返す。
 func TestFlowListReturnsEveryNameOnceInOrder(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello")
 	f.placeFlow("hello", "zzz-last")
 	f.folderFlow("aaa-first")
-	f.folderFlow("ticket")                                                            // 組み込みと同じ名前
+	f.folderFlow("ticket")                                                            // システムと同じ名前
 	f.placeFlow("hello", "both")                                                      // ファイルの形と
 	f.folderFlow("both")                                                              // フォルダーの形の両方
 	writeFile(t, filepath.Join(FlowsDir(f.ws), "prompts", "flow.yaml"), "x\n", 0o644) // 共有の置き場はフローでない
@@ -342,7 +342,7 @@ func TestFlowListEntryHasEveryField(t *testing.T) {
 	}
 }
 
-// ワークスペースの定義が組み込みと同じ名前なら、ワークスペースの 1 件だけが replace で出る。
+// ワークスペースの定義がシステムと同じ名前なら、ワークスペースの 1 件だけが replace で出る。
 func TestFlowListShowsOnlyTheWorkspaceReplacement(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	dir := f.folderFlow("ticket")
@@ -482,7 +482,7 @@ func TestFlowShowTransitions(t *testing.T) {
 // llm のステップの prompt は、定義からの相対パス・読んだファイルの絶対パス・出どころを持つ。
 func TestFlowShowPromptLocationAndOrigin(t *testing.T) {
 	f := newFixture(t, "5.3.0")
-	f.placeFlow("hello", "hello") // greet は組み込み、again は共有の置き場
+	f.placeFlow("hello", "hello") // greet はシステム、again は共有の置き場
 	dir := f.folderFlow("tom-standard")
 
 	assert := func(flowName, step, path, origin, file, content string) {
@@ -522,7 +522,7 @@ func TestFlowShowPromptLocationAndOrigin(t *testing.T) {
 	assert("hello", "again", "prompts/hello.md", "workspace_shared", shared, read(shared))
 	assert("tom-standard", "greet", "prompts/sync-resolve.md", "folder", filepath.Join(dir, "prompts", "sync-resolve.md"), "FOLDER-SYNC-PROMPT\n")
 
-	// 見つからない指示文の file は空（フォルダーの形は、共有の置き場や組み込みへ落ちない）。
+	// 見つからない指示文の file は空（フォルダーの形は、共有の置き場やシステムへ落ちない）。
 	if err := os.Remove(filepath.Join(dir, "prompts", "sync-resolve.md")); err != nil {
 		t.Fatal(err)
 	}
@@ -601,7 +601,7 @@ func TestFlowShowDoesNotReadThroughSymlinks(t *testing.T) {
 	}
 }
 
-// ワークスペースにも組み込みにも無い名前・規則に合わない名前は、0 以外で、標準出力に何も出さない。
+// ワークスペースにもシステムにも無い名前・規則に合わない名前は、0 以外で、標準出力に何も出さない。
 func TestFlowShowUnknownNamePrintsNothing(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	writeFile(t, filepath.Join(FlowsDir(f.ws), "Bad_Name.yaml"), "x\n", 0o644)
@@ -774,7 +774,7 @@ func loadBuiltinSHA(t *testing.T, name string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// 指示文の指す先がファイルでない定義や、組み込みの指示文を書き出せない環境でも、JSON を出して 0 で終わる（file は空）。
+// 指示文の指す先がファイルでない定義や、システムの指示文を書き出せない環境でも、JSON を出して 0 で終わる（file は空）。
 func TestFlowShowLeavesTheFileEmptyWhenAPromptCannotBeProvided(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	writeFile(t, filepath.Join(FlowsDir(f.ws), "shapes.yaml"), strings.Replace(everyTransitionYAML, "prompts/none.md", "prompts", 1), 0o644)
@@ -793,7 +793,7 @@ func TestFlowShowLeavesTheFileEmptyWhenAPromptCannotBeProvided(t *testing.T) {
 	}
 }
 
-// ---- 組み込みの指示文の書き出し ----
+// ---- システムの指示文の書き出し ----
 
 // homeAt は、利用者のキャッシュの置き場が home の下になる環境にする。
 func homeAt(home string) func(*Env) {
@@ -816,7 +816,7 @@ func builtinPromptFile(t *testing.T, doc obj) string {
 	return file
 }
 
-// キャッシュの置き場は Env の環境から決める。flow list は何も書き出さない（組み込みのファイルを指す誤りがあっても）。
+// キャッシュの置き場は Env の環境から決める。flow list は何も書き出さない（システムのファイルを指す誤りがあっても）。
 func TestFlowBuiltinPromptCacheFollowsEnvAndListWritesNothing(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	home := filepath.Join(f.root, "other-home")

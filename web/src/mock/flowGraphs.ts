@@ -1,6 +1,6 @@
 import type { TaskDelegateGraph } from "../api/types.gen.ts";
 
-// 組み込みの ticket・ticket-light の定義から写した graph（偽の API と試験用。#1694）。
+// システムの ticket・ticket-light の定義から写した graph（偽の API と試験用。#1694）。
 // ステップは「id:種類」、遷移は「from>outcome>to」を空白で区切って並べる。
 
 function parse(steps: string, transitions: string): TaskDelegateGraph {
