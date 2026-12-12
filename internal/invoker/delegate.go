@@ -51,6 +51,26 @@ const (
 // invocationHeading は形態 plugin の操作の invocation を示す見出し。
 const invocationHeading = "# 実行するスキル\n\n次の呼び出しを実行する。\n\n"
 
+// keepSourceIssueOpenLine は、節「取り込み元の Issue」に足す「閉じない」の行。固定の節 completion_report_style.md の
+// 例外は、この行の先頭の語「閉じない」を条件にする。
+func keepSourceIssueOpenLine(number int) string {
+	return fmt.Sprintf("閉じない: PR の本文には `Refs #%d` だけを書き、`Closes`・`Fixes`・`Resolves` を書かない（範囲が取り込み元の Issue の一部だけの課題）", number)
+}
+
+// keepSourceIssueOpenResumeNote は、再開の標準入力で閉じない行の後に置く固定の文。再開のセッションが持つ最初の起動のときの
+// 最終報告の様式の Closes の規則より、閉じない行を優先させる。
+const keepSourceIssueOpenResumeNote = "上の「閉じない」の行は、最初の依頼の「最終報告の様式」の `Closes #<Issue 番号>` の規則より優先する。" +
+	"PR の本文に `Closes`・`Fixes`・`Resolves` を書かず、`Refs` だけを書く。すでに作った PR の本文にこれらがあれば、`Refs` に直す。"
+
+// sourceIssueSection は固定の節「# 取り込み元の Issue」。keepOpen のとき「閉じない」の行を足す。
+func sourceIssueSection(number int, url string, keepOpen bool) string {
+	section := fmt.Sprintf("# 取り込み元の Issue\n\n番号: %d\nURL: %s", number, url)
+	if keepOpen {
+		section += "\n" + keepSourceIssueOpenLine(number)
+	}
+	return section
+}
+
 // DelegationBrief は BuildDelegationStdin の入力。
 type DelegationBrief struct {
 	// Decider・DeciderRow は意思決定者と該当した行（最初の節に埋め込みの雛形の文面で示す）。
@@ -61,6 +81,8 @@ type DelegationBrief struct {
 	// SourceIssueNumber・SourceIssueURL は取り込み元の Issue（無ければ 0・空）。
 	SourceIssueNumber int
 	SourceIssueURL    string
+	// KeepSourceIssueOpen が true のとき、節「取り込み元の Issue」に「閉じない」の行を足す（core が決めた値を写すだけ）。
+	KeepSourceIssueOpen bool
 	// Invocation は差し込みを埋めた invocation（形態 brief・無しは空）。
 	Invocation string
 	// HumanRejections は完了確認で人間が差し戻した理由を整形した文（無ければ空）。J3 の出力に
@@ -136,7 +158,7 @@ func BuildDelegationStdin(in DelegationBrief) ([]byte, error) {
 		writeSection(invocationHeading + in.Invocation)
 	}
 	if in.SourceIssueNumber > 0 {
-		writeSection(fmt.Sprintf("# 取り込み元の Issue\n\n番号: %d\nURL: %s", in.SourceIssueNumber, in.SourceIssueURL))
+		writeSection(sourceIssueSection(in.SourceIssueNumber, in.SourceIssueURL, in.KeepSourceIssueOpen))
 	}
 	b.WriteString(briefRegionBegin + "\n")
 	b.WriteString(in.Brief)
@@ -255,10 +277,19 @@ func (l *Launcher) InvokeDelegation(ctx context.Context, in core.DelegateLaunchI
 			writeSpecDraft(&b, in.SpecDraft)
 			stdin = []byte(b.String())
 		}
+		if err == nil && in.KeepSourceIssueOpen && in.SourceIssueNumber > 0 {
+			// 再開のセッションは最初の起動のときの最終報告の様式（Closes の規則）を持っているので、閉じない行を再開にも渡す。
+			var b strings.Builder
+			b.Write(stdin)
+			b.WriteString("\n")
+			b.WriteString(sourceIssueSection(in.SourceIssueNumber, in.SourceIssueURL, true))
+			b.WriteString("\n\n" + keepSourceIssueOpenResumeNote + "\n")
+			stdin = []byte(b.String())
+		}
 	} else {
 		stdin, err = BuildDelegationStdin(DelegationBrief{
 			Decider: string(in.Decider), DeciderRow: in.DeciderRow, Brief: in.Brief, Invocation: in.Invocation,
-			SourceIssueNumber: in.SourceIssueNumber, SourceIssueURL: in.SourceIssueURL,
+			SourceIssueNumber: in.SourceIssueNumber, SourceIssueURL: in.SourceIssueURL, KeepSourceIssueOpen: in.KeepSourceIssueOpen,
 			HumanRejections: in.HumanRejections, SpecDraft: in.SpecDraft,
 		})
 	}
