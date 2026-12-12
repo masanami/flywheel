@@ -137,11 +137,12 @@ function FlowsPanel({
     return <p data-testid="flow-bench-none">{BENCH_NONE_TEXT}</p>;
   if (tab === "detail" && flow === undefined)
     return <p data-testid="flow-detail-empty">{DETAIL_EMPTY_TEXT}</p>;
+  // 詳細は、フロー 1 つの定義を API から読むので、一覧の読み取りを待たない。
+  if (tab === "detail" && flow !== undefined)
+    return <FlowDetailTab agentName={agentName} flow={flow} />;
   if (result.state === "loading") return <Loading />;
   if (result.state === "error")
     return <ErrorText error={result.error} testId="flows-error" />;
-  if (tab === "detail" && flow !== undefined)
-    return <FlowDetailTab list={result.data} flow={flow} />;
   return (
     <>
       <div className="flow-seg" data-testid="flow-view-switch">

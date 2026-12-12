@@ -62,7 +62,7 @@ test("フロー: 一覧は カスタム・デフォルト・畳んだ「その�
   await page.goto("/#/a/alpha/flows");
   const rows = (group: string) =>
     page.getByTestId(`flow-group-${group}`).getByTestId("flow-row");
-  await expect(rows("custom")).toHaveCount(5);
+  await expect(rows("custom")).toHaveCount(6);
   await expect(rows("default")).toHaveCount(2);
   const others = page.getByTestId("flow-group-others");
   await expect(others).not.toHaveAttribute("open", "");

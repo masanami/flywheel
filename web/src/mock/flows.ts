@@ -3,8 +3,14 @@
 // 欄の振り分け・札・派生元・使われ方・検査・系統樹の線が一通り出るように、システム 5 本とカスタム 5 本を置く。
 
 import type { ApiClient } from "../api/client.ts";
-import type { FlowListItem, FlowListResponse } from "../api/types.gen.ts";
+import { ApiError } from "../api/error.ts";
+import type {
+  FlowDetailResponse,
+  FlowListItem,
+  FlowListResponse,
+} from "../api/types.gen.ts";
 import type { MockContext } from "./context.ts";
+import { UNREADABLE_NAME, detailFor } from "./flowDetails.ts";
 
 const PASS = {
   error_count: null,
@@ -137,6 +143,28 @@ const CUSTOM: FlowListItem[] = [
     version: null,
   }),
   item({
+    name: UNREADABLE_NAME,
+    custom: true,
+    display_name: "壊れた定義",
+    version: null,
+    purpose: null,
+    engine: null,
+    copyable: false,
+    check: {
+      error_count: 1,
+      problems: [
+        {
+          file: "flows/broken-syntax.yaml",
+          line: null,
+          message: "構文として読めない",
+        },
+      ],
+      status: "errors",
+      unchecked_reason: null,
+    },
+    usage: { state: "unusable", system_display_name: null },
+  }),
+  item({
     name: "orphan",
     custom: true,
     display_name: "元が消えたフロー",
@@ -154,8 +182,18 @@ const CUSTOM: FlowListItem[] = [
   }),
 ];
 
-export function flowsMock(ctx: MockContext): Pick<ApiClient, "flows"> {
+export function flowsMock(
+  ctx: MockContext,
+): Pick<ApiClient, "flows" | "flowDetail"> {
   return {
+    async flowDetail(name, flow): Promise<FlowDetailResponse> {
+      await ctx.wait();
+      ctx.wsOf(name);
+      const found = [...CUSTOM, ...SYSTEM].find((f) => f.name === flow);
+      if (!found)
+        throw new ApiError("not_found", "そのフローはありません", 404);
+      return structuredClone(detailFor(found));
+    },
     async flows(name): Promise<FlowListResponse> {
       await ctx.wait();
       ctx.wsOf(name);
