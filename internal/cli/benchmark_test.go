@@ -1,6 +1,6 @@
 package cli
 
-// `flywheel benchmark start`・`status` を、試験用の小さな題材の組と差し替えた判定で通す。フローは実物（組み込みの ticket と
+// `flywheel benchmark start`・`status` を、試験用の小さな題材の組と差し替えた判定で通す。フローは実物（システムの ticket と
 // ワークスペースの定義）で、claude・プラグイン・gh・docker だけを偽物にする。切り離して回すプロセスとフローのコマンドは、
 // この試験のバイナリ自身（busy_test.go の TestMain）。
 
@@ -671,7 +671,7 @@ func TestBenchmark_JudgesEachTrialInTheContainerOfItsCase(t *testing.T) {
 	}
 }
 
-// 製品の start は組み込みの組を回す（docker に届かないので、回す数を示した後、実行は作らない）。
+// 製品の start はシステムの組を回す（docker に届かないので、回す数を示した後、実行は作らない）。
 func TestBenchmarkStart_UsesTheBuiltInSets(t *testing.T) {
 	e := newBenchEnv(t)
 	e.dockerDown(t)

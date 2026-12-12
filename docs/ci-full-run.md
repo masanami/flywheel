@@ -19,7 +19,7 @@ gh workflow run ci.yml --ref main -f scope=light   # 軽い範囲
 gh run list --workflow ci.yml --event workflow_dispatch --limit 5
 ```
 
-**PR の作業ブランチでは軽い run を起動しない。** 組み込みフローの `linux-ci` ステップは、そのブランチの PR の先頭にある手動の run のうちいちばん新しいものが進行中か成功なら、範囲を見ずに使う。軽い run が使われると、Go の試験が skipped のまま Linux の確認が成功と記録される。PR の先頭で軽い範囲を確かめるときは、同じコミットを指す別の名前の一時のブランチで起動する。
+**PR の作業ブランチでは軽い run を起動しない。** システムのフローの `linux-ci` ステップは、そのブランチの PR の先頭にある手動の run のうちいちばん新しいものが進行中か成功なら、範囲を見ずに使う。軽い run が使われると、Go の試験が skipped のまま Linux の確認が成功と記録される。PR の先頭で軽い範囲を確かめるときは、同じコミットを指す別の名前の一時のブランチで起動する。
 
 ```sh
 git push origin <PR の先頭のコミット>:refs/heads/tmp/light-ci

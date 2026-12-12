@@ -2,12 +2,12 @@ package flow
 
 // 読み取りの口（flywheel flow list・flow show）。出力は JSON だけ。
 //
-// 読むだけで、ワークスペースの下には何も作らず変えない。検査に使う組み込みの資材の展開と、ワークスペースの定義の写しは
+// 読むだけで、ワークスペースの下には何も作らず変えない。検査に使うシステムの資材の展開と、ワークスペースの定義の写しは
 // 一時の場所に作り、終わりに消す（flow start・flow check が使う .flywheel/flow/ は触らない）。
-// 例外は組み込みの指示文で、flow show が返すファイルは終わった後も読める必要があるので、利用者のキャッシュの置き場へ書き出す
+// 例外はシステムの指示文で、flow show が返すファイルは終わった後も読める必要があるので、利用者のキャッシュの置き場へ書き出す
 // （builtin_cache.go）。
 //
-// 検査は flow check と同じ。フローの名前は字面のまま扱い、主の AI による組み込みの読み替えをしない。
+// 検査は flow check と同じ。フローの名前は字面のまま扱い、主の AI によるシステムの読み替えをしない。
 
 import (
 	"encoding/json"
@@ -23,10 +23,10 @@ import (
 	"github.com/masanami/flywheel/internal/flow/workflow"
 )
 
-// builtinDisplayNames は内部の名前と違う表示名を持つ組み込み。
+// builtinDisplayNames は内部の名前と違う表示名を持つシステム。
 var builtinDisplayNames = map[string]string{"ticket": "標準", "ticket-light": "簡略"}
 
-// builtinDisplayName は組み込みの表示名。
+// builtinDisplayName はシステムの表示名。
 func builtinDisplayName(name string) string {
 	if n := builtinDisplayNames[name]; n != "" {
 		return n
@@ -117,7 +117,7 @@ type showTarget struct {
 	Exhausted *showTarget `json:"exhausted"`
 }
 
-// List は組み込みとワークスペースのフローの一覧を、内部の名前の昇順に 1 つの名前につき 1 件、JSON で標準出力へ出す。
+// List はシステムとワークスペースのフローの一覧を、内部の名前の昇順に 1 つの名前につき 1 件、JSON で標準出力へ出す。
 // 検査を通らない定義があっても、JSON を出せれば 0。ワークスペースを読めなければ、何も出さずに 0 でない終了コード。
 func List(env Env) int {
 	env = env.withDefaults()
@@ -152,7 +152,7 @@ func List(env Env) int {
 }
 
 // Show はフロー 1 つの中身（ステップ・行き先・上限・指示文の場所・検査の結果）を JSON で標準出力へ出す。
-// 検査を通らなくても、JSON を出せれば 0（構文が読めればステップも返す）。名前がワークスペースにも組み込みにも無い・
+// 検査を通らなくても、JSON を出せれば 0（構文が読めればステップも返す）。名前がワークスペースにもシステムにも無い・
 // 名前の規則に合わないときは、何も出さずに 0 でない終了コード。
 func Show(env Env, name string) int {
 	env = env.withDefaults()
@@ -173,7 +173,7 @@ func Show(env Env, name string) int {
 	defer r.close()
 	d, err := r.load(name)
 	if errors.Is(err, errNoDefinition) {
-		logf(env.Stderr, "flywheel flow: フロー %q はワークスペース（%s）にも組み込みにも無い\n", name, FlowsDir(env.Workspace))
+		logf(env.Stderr, "flywheel flow: フロー %q はワークスペース（%s）にもシステムにも無い\n", name, FlowsDir(env.Workspace))
 		return ExitFailed
 	}
 	if err != nil {
@@ -230,7 +230,7 @@ func identityOf(d *definition) flowIdentity {
 // flowReader は読み取りの 1 回分。
 type flowReader struct {
 	env Env
-	// tmp は検査のための一時の場所（組み込みの資材の展開と、定義の写し）。builtinDir はその中の組み込みの定義の置き場。
+	// tmp は検査のための一時の場所（システムの資材の展開と、定義の写し）。builtinDir はその中のシステムの定義の置き場。
 	tmp, builtinDir string
 	plugin          Plugin
 	// pluginErr はプラグインを解決できなかった理由（解決できれば nil）。解決できないと、どの定義も検査を通らない扱いにする。
@@ -265,7 +265,7 @@ func (r *flowReader) load(name string) (*definition, error) {
 		return r.unchecked(name, fmt.Sprintf("定義を検査できない（検査はプラグインのスクリプトとエージェントの実在も確かめる）: %v", r.pluginErr)), nil
 	}
 	provider := r.env.PrimaryEngine
-	// flow check が主の AI の版へ読み替える組み込みは、字面の定義を読み替えずに検査する。
+	// flow check が主の AI の版へ読み替えるシステムは、字面の定義を読み替えずに検査する。
 	if selected, err := builtinForEngine(name, provider); err == nil && selected != name && !hasWorkspaceDefinition(ws, name) {
 		provider = ""
 	}
@@ -304,7 +304,7 @@ func (r *flowReader) describe(d *definition) {
 	}
 }
 
-// problems は検査の誤りを出力の形にする。組み込みのファイルを指す誤りは、組み込みの中の相対パスにする
+// problems は検査の誤りを出力の形にする。システムのファイルを指す誤りは、システムの中の相対パスにする
 // （検査に使う一時の場所は、終わりに消える）。
 func (r *flowReader) problems(ps workflow.Problems) []checkProblem {
 	out := []checkProblem{}
@@ -384,7 +384,7 @@ func targetOf(wf *workflow.Workflow, t *workflow.Transition) showTarget {
 }
 
 // prompt は指示文を、実行の写しを作るときと同じ順（locatePrompt）で探す。見つからない・用意できないときは File は空。
-// 組み込みの指示文は、終わった後も読める写しのパスを返す。
+// システムの指示文は、終わった後も読める写しのパスを返す。
 func (r *flowReader) prompt(d *definition, ref string) *showPrompt {
 	promptsBase := FlowsDir(r.env.Workspace)
 	if d.Layout == layoutFolder {
@@ -397,7 +397,7 @@ func (r *flowReader) prompt(d *definition, ref string) *showPrompt {
 	}
 	file, err := cacheBuiltinPrompt(r.env, found.rel, found.data)
 	if err != nil {
-		logf(r.env.Stderr, "flywheel flow: 組み込みの指示文 %s を書き出せないので、file は空にする: %v\n", ref, err)
+		logf(r.env.Stderr, "flywheel flow: システムの指示文 %s を書き出せないので、file は空にする: %v\n", ref, err)
 	}
 	p.File = file
 	return p

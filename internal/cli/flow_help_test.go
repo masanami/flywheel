@@ -45,7 +45,7 @@ func TestFlowHelp_PrintsTheUsageAndExitsZero(t *testing.T) {
 	// flow check の続きの行（字下げした 2 行目）も載せる。
 	var out, errb strings.Builder
 	if code := run([]string{"flow", "check", "--help"}, strings.NewReader(""), &out, &errb, defaultCommands()); code != 0 ||
-		!strings.Contains(out.String(), "ワークスペースに置いていない名前は組み込みを検査する") {
+		!strings.Contains(out.String(), "ワークスペースに置いていない名前はシステムを検査する") {
 		t.Errorf("flow check --help: exit %d\n%s", code, out.String())
 	}
 

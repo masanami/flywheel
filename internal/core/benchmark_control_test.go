@@ -826,7 +826,7 @@ func TestRunBenchmark_ASuspendedRunnerDoesNotTakeTheSlotBack(t *testing.T) {
 	}
 }
 
-// 組み込みの定義は写さないので、始めた時点とハッシュが違えば回さない。終わった試行だけのフローは問わない。
+// システムの定義は写さないので、始めた時点とハッシュが違えば回さない。終わった試行だけのフローは問わない。
 func TestRunBenchmark_RefusesADefinitionThatChangedSinceTheStart(t *testing.T) {
 	t.Parallel()
 	f := newBenchmarkRunFixture(t)
