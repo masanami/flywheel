@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import type { LiveState } from "../live/useLive.ts";
+import { FlowsScreen } from "../screens/flows/FlowsScreen.tsx";
 import { GoalsScreen } from "../screens/goals/GoalsScreen.tsx";
 import { MoreScreen } from "../screens/more/MoreScreen.tsx";
 import { SettingsScreen } from "../screens/settings/SettingsScreen.tsx";
@@ -12,6 +13,8 @@ export type ScreenProps = {
   agentName: string;
   go: (r: Route, opts?: { replace?: boolean }) => void;
   query?: Query;
+  // フローの画面で詳細を開いているフローの内部の名前（URL の #/a/<名前>/flows/<フロー>）。
+  flow?: string;
 };
 
 // 新しい行き先ごとの画面。後の課題は、自分の行を差し替えるだけで画面を差し込める。
@@ -25,6 +28,16 @@ export const NEW_SCREENS: Record<AgentScreen, ComponentType<ScreenProps>> = {
   ),
   goals: ({ live, agentName }) => (
     <GoalsScreen key={agentName} live={live} agentName={agentName} />
+  ),
+  flows: ({ live, agentName, go, query, flow }) => (
+    <FlowsScreen
+      key={agentName}
+      live={live}
+      agentName={agentName}
+      go={go}
+      query={query}
+      flow={flow}
+    />
   ),
   settings: ({ live, agentName }) => (
     <SettingsScreen key={agentName} live={live} agentName={agentName} />

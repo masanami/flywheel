@@ -23,7 +23,7 @@ import {
   CycleStartButton,
   canStartCycle,
 } from "./CycleStartButton.tsx";
-import { hrefOf, parseHash } from "./route.ts";
+import { type Route, hrefOf, parseHash } from "./route.ts";
 import { useScreenData } from "./useScreenData.ts";
 import {
   WAITING_KINDS,
@@ -154,18 +154,27 @@ it("#803: ハッシュの読み書きが往復し、解釈できないハッシ�
   expect(parseHash("")).toBeNull();
   expect(parseHash("#/")).toBeNull();
   expect(parseHash("#/all")).toEqual({ kind: "all" });
-  for (const r of [
+  const routes: Route[] = [
     { kind: "agent", name: "a b", screen: "work" },
     { kind: "challenge", name: "alpha", id: "C-1", view: "tree" },
     { kind: "challenge", name: "alpha", id: "C-1", view: "plan" },
     { kind: "task", name: "alpha", id: "C-1", taskId: "T-1/x" },
+    { kind: "agent", name: "alpha", screen: "flows" },
+    { kind: "agent", name: "alpha", screen: "flows", flow: "a/b c" },
+    {
+      kind: "agent",
+      name: "alpha",
+      screen: "flows",
+      query: { tab: "compare" },
+    },
     {
       kind: "agent",
       name: "alpha",
       screen: "other",
       query: { status: "done", challenge: "C-1" },
     },
-  ] as const) {
+  ];
+  for (const r of routes) {
     expect(parseHash(hrefOf(r))).toEqual(r);
   }
   expect(parseHash("#/a/alpha/nope")).toEqual({ kind: "unknown" });

@@ -1,0 +1,237 @@
+import { expect, test } from "@playwright/test";
+import { expectNoPageOverflow } from "./overflow.ts";
+
+// フローの画面（一覧・系統樹）を、偽のデータ（mock モード。web/src/mock/flows.ts）で確かめる。値は架空のもの。
+
+const nav = (page: import("@playwright/test").Page) =>
+  page.getByRole("navigation", { name: "画面" });
+
+test("フロー: 上の帯の「目標と優先度」と「設定」の間に「フロー」があり、押すと #/a/alpha/flows が開く。タブは 一覧・詳細・比較・ベンチマーク の順で一覧を選んでいる", async ({
+  page,
+}) => {
+  await page.goto("/");
+  // 「あなた待ち」には件数の印が付く
+  await expect(nav(page).getByRole("link")).toHaveText([
+    /^あなた待ち\d*$/,
+    "仕事の状態",
+    "目標と優先度",
+    "フロー",
+    "設定",
+  ]);
+  await nav(page).getByRole("link", { name: "フロー" }).click();
+  await expect(page).toHaveURL(/#\/a\/alpha\/flows$/);
+  await expect(
+    page.getByRole("heading", { name: "フロー", level: 2 }),
+  ).toBeVisible();
+  await expect(page.getByTestId("flows-lead")).toHaveText(
+    "タスクを実装するフローを選び、直し、結果を見比べます。",
+  );
+  const tabs = page.getByRole("tab");
+  await expect(tabs).toHaveText(["一覧", "詳細", "比較", "ベンチマーク"]);
+  await expect(tabs.nth(0)).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("flow-group-custom")).toBeVisible();
+  await expectNoPageOverflow(page);
+});
+
+test("フロー: 「比較」「ベンチマーク」はまだ無いことを示す文、フローを選ばない「詳細」は選ぶよう促す文が出て、どのタブにもドロップダウンは無い", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/flows");
+  const screen = page.getByTestId("flows-screen");
+  await expect(screen.locator("select")).toHaveCount(0);
+  await page.getByRole("tab", { name: "比較" }).click();
+  await expect(page.getByTestId("flow-compare-none")).toContainText(
+    "まだありません",
+  );
+  await expect(screen.locator("select")).toHaveCount(0);
+  await page.getByRole("tab", { name: "ベンチマーク" }).click();
+  await expect(page.getByTestId("flow-bench-none")).toContainText(
+    "まだありません",
+  );
+  await page.getByRole("tab", { name: "詳細" }).click();
+  await expect(page.getByTestId("flow-detail-empty")).toContainText(
+    "一覧か系統樹から",
+  );
+  await expect(screen.locator("select")).toHaveCount(0);
+  await expect(screen.getByRole("combobox")).toHaveCount(0);
+});
+
+test("フロー: 一覧は カスタム・デフォルト・畳んだ「そのほかのフロー」に分かれ、デフォルトには主の AI に合う実装のシステムのフローだけが並ぶ", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/flows");
+  const rows = (group: string) =>
+    page.getByTestId(`flow-group-${group}`).getByTestId("flow-row");
+  await expect(rows("custom")).toHaveCount(5);
+  await expect(rows("default")).toHaveCount(2);
+  const others = page.getByTestId("flow-group-others");
+  await expect(others).not.toHaveAttribute("open", "");
+  await expect(others.getByTestId("flow-row").first()).toBeHidden();
+  await others.getByText("そのほかのフロー").click();
+  await expect(others.getByTestId("flow-row")).toHaveCount(3);
+  await expect(others.getByTestId("flow-row").first()).toBeVisible();
+  // 主の AI が codex の beta では、同じ材料でも並びが変わる
+  await page.goto("/#/a/beta/flows");
+  await expect(
+    page.getByTestId("flow-group-default").getByTestId("flow-row"),
+  ).toHaveCount(1);
+  await expect(page.getByTestId("flow-group-default")).toContainText(
+    "標準（Codex）",
+  );
+});
+
+test("フロー: 札・バージョン・派生元（内部の名前つき・記録なし・見つからない）・使われ方・定義の検査・注記が出て、「開く」ボタンは無い", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/flows");
+  const custom = page.getByTestId("flow-group-custom");
+  const row = (name: string) =>
+    page.locator(`[data-testid="flow-row"][data-flow="${name}"]`);
+  await expect(custom.getByText("システム")).toHaveCount(0);
+  const def = page.getByTestId("flow-group-default");
+  await expect(def.getByText("システム", { exact: true })).toHaveCount(3); // 札 2 つと見出しの横の文の札
+  await expect(def.getByTestId("flow-version").first()).toHaveText("v0.2.0");
+  await expect(page.getByTestId("flow-default-note")).toHaveText(
+    "システム は書き換えられません。複製して直します。",
+  );
+  // 派生元
+  await expect(row("tom-standard").getByTestId("flow-derived")).toContainText(
+    "標準",
+  );
+  await expect(row("tom-standard").getByTestId("flow-derived")).toContainText(
+    "ticket",
+  );
+  await expect(row("tom-standard").getByTestId("flow-derived-hash")).toHaveText(
+    "a1b2c3d4",
+  );
+  await expect(row("tom-draft").getByTestId("flow-derived")).toContainText(
+    "派生元は複製の後に変わっています",
+  );
+  await expect(row("hand-made").getByTestId("flow-derived")).toHaveText("—");
+  const orphan = row("orphan").getByTestId("flow-derived");
+  await expect(orphan).toContainText("gone-flow");
+  await expect(orphan).toContainText(
+    "見つかりません（消されたか、名前が変わりました）",
+  );
+  await expect(orphan.getByRole("link")).toHaveCount(0);
+  // 使われ方
+  await expect(row("ticket").getByTestId("flow-usage")).toHaveText(
+    "使用中 標準",
+  );
+  await expect(row("tom-standard").getByTestId("flow-usage")).toHaveText(
+    "計画で選べる",
+  );
+  await expect(row("tom-draft").getByTestId("flow-usage")).toHaveText(
+    "使えない",
+  );
+  await expect(row("hand-made").getByTestId("flow-usage")).toHaveText("—");
+  // 検査
+  await expect(row("tom-draft").getByTestId("flow-check")).toHaveText(
+    "誤り 2 件",
+  );
+  await expect(row("tom-standard").getByTestId("flow-check")).toHaveText(
+    "通過",
+  );
+  // 注記・「開く」ボタン無し・「操作」の欄は場所だけ
+  await expect(page.getByTestId("flow-list-note")).toContainText(
+    "タスクがどのフローで動くかは、計画が大きさで選びます。走っている実行は、始めたときの定義で最後まで動きます。",
+  );
+  await expect(page.getByTestId("flow-pin-note")).toContainText(
+    "プロンプトごと固定したいときは複製を使います。",
+  );
+  await expect(page.getByRole("button", { name: /開く/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /複製/ })).toHaveCount(0);
+  await expect(
+    page.getByRole("columnheader", { name: "操作" }).first(),
+  ).toBeVisible();
+  await expectNoPageOverflow(page);
+});
+
+test("フロー: 行の名前・派生元の表示名を押すと、そのフローの「詳細」のタブが開き、URL を開き直しても同じ", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/flows");
+  await page
+    .locator('[data-testid="flow-row"][data-flow="tom-standard-2"]')
+    .getByTestId("flow-name")
+    .click();
+  await expect(page).toHaveURL(/#\/a\/alpha\/flows\/tom-standard-2$/);
+  await expect(page.getByRole("tab", { name: "詳細" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(page.getByTestId("flow-detail-name")).toHaveText(
+    "Tom 用の標準 のコピー",
+  );
+  await page.reload();
+  await expect(page.getByTestId("flow-detail")).toHaveAttribute(
+    "data-flow",
+    "tom-standard-2",
+  );
+  // 一覧へ戻り、派生元の表示名を押す
+  await page.getByRole("tab", { name: "一覧" }).click();
+  await page
+    .locator('[data-testid="flow-row"][data-flow="tom-standard-2"]')
+    .getByTestId("flow-derived")
+    .getByRole("link")
+    .click();
+  await expect(page).toHaveURL(/#\/a\/alpha\/flows\/tom-standard$/);
+  await expect(page.getByTestId("flow-detail-name")).toHaveText("Tom 用の標準");
+});
+
+test("フロー: 「一覧 / 系統樹」の切り替えは既定が一覧で、系統樹には線・凡例・差の一言・誤りの件数が出て、ノードを押すと詳細が開く", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/flows");
+  const sw = page.getByTestId("flow-view-switch");
+  await expect(sw.getByRole("button", { name: "一覧" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await sw.getByRole("button", { name: "系統樹" }).click();
+  const tree = page.getByTestId("flow-tree");
+  await expect(tree).toBeVisible();
+  await expect(page.getByTestId("flow-legend")).toContainText("システム");
+  await expect(page.getByTestId("flow-legend")).toContainText(
+    "カスタム（alpha）",
+  );
+  const item = (name: string) =>
+    page.locator(`[data-testid="flow-tree-item"][data-flow="${name}"]`);
+  // 線: ticket → tom-standard → (tom-standard-2, tom-draft)。入れ子の中のノードが、線でつながった派生
+  await expect(item("ticket")).toHaveAttribute("data-line", "false");
+  await expect(
+    item("ticket").locator(
+      '[data-testid="flow-tree-item"][data-flow="tom-standard"]',
+    ),
+  ).toHaveAttribute("data-line", "true");
+  await expect(
+    item("tom-standard").locator('[data-testid="flow-tree-item"]'),
+  ).toHaveCount(2);
+  // 線の無いノード
+  await expect(item("hand-made")).toHaveAttribute("data-line", "false");
+  await expect(item("orphan")).toHaveAttribute("data-line", "false");
+  const node = (name: string) =>
+    item(name).getByTestId("flow-tree-node").first();
+  await expect(node("tom-standard").getByTestId("flow-tree-diff")).toHaveText(
+    "派生元との差: 外した: ci-wait",
+  );
+  await expect(node("tom-draft").getByTestId("flow-tree-errors")).toHaveText(
+    "誤り 2 件",
+  );
+  await expect(node("orphan").getByTestId("flow-tree-diff")).toHaveText(
+    "派生元を読めません",
+  );
+  await expect(tree).not.toContainText("ベンチマーク");
+  // 線が描かれている（ノードの左に横線の疑似要素の枠が入る）
+  const line = await item("tom-standard").evaluate(
+    (el) => getComputedStyle(el, "::before").borderTopWidth,
+  );
+  expect(line).not.toBe("0px");
+  await expectNoPageOverflow(page);
+  await node("tom-draft").click();
+  await expect(page).toHaveURL(/#\/a\/alpha\/flows\/tom-draft$/);
+  await expect(page.getByTestId("flow-detail")).toHaveAttribute(
+    "data-flow",
+    "tom-draft",
+  );
+});
