@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -45,6 +46,13 @@ type flowIdentity struct {
 	Description string       `json:"description"`
 	DerivedFrom *derivedFrom `json:"derived_from"`
 	Lineage     string       `json:"lineage"`
+	// Purpose は用途（PurposeImplement・PurposePromote・PurposeSpecDraft）。系統が組み込みの表に無ければ null。
+	Purpose *string `json:"purpose"`
+	// Engine は対象の AI（claude・codex）。llm ステップが無い・定義を読めなければ null。
+	Engine *string `json:"engine"`
+	// Version は、システム（組み込み）のフローが、どの版の flywheel のものか（動いているバイナリの版）。カスタムのフロー・版を
+	// 取れないときは null（複製した時点の版は derived_from.flywheel_version にある）。
+	Version *string `json:"version"`
 }
 
 // listDoc は flow list --json の出力。
@@ -54,10 +62,16 @@ type listDoc struct {
 
 type listEntry struct {
 	flowIdentity
-	OK            bool           `json:"ok"`
-	Problems      []checkProblem `json:"problems"`
-	ContentSHA256 string         `json:"content_sha256"`
-	SHA256        string         `json:"sha256"`
+	OK       bool          `json:"ok"`
+	Problems []readProblem `json:"problems"`
+	// ProblemCount は検査の誤りの件数。検査を行えなかったとき（UncheckedReason がある）は null（理由は誤りの件数に数えない）。
+	ProblemCount *int `json:"problem_count"`
+	// UncheckedReason は検査を行えなかった理由（行えたなら null）。
+	UncheckedReason *string `json:"unchecked_reason"`
+	// Readable は定義の構文を読めたか。false なら、ステップも用途の判定に使う AI も読めない。
+	Readable      bool   `json:"readable"`
+	ContentSHA256 string `json:"content_sha256"`
+	SHA256        string `json:"sha256"`
 }
 
 // showDoc は flow show --json の出力。
@@ -71,13 +85,26 @@ type showDoc struct {
 }
 
 type showCheck struct {
-	OK       bool           `json:"ok"`
-	Problems []checkProblem `json:"problems"`
+	OK       bool          `json:"ok"`
+	Problems []readProblem `json:"problems"`
+}
+
+// readProblem は検査の誤り。行が無い誤りは line が null（ファイルだけ）。
+type readProblem struct {
+	File    string `json:"file"`
+	Line    *int   `json:"line"`
+	Message string `json:"message"`
 }
 
 type showLimit struct {
 	Name  string  `json:"name"`
 	Value float64 `json:"value"`
+}
+
+// showLimitRef は遷移が指す上限。値は、定義が上限を宣言していなければ null（宣言が無いのは検査の誤り）。
+type showLimitRef struct {
+	Name  string   `json:"name"`
+	Value *float64 `json:"value"`
 }
 
 type showStep struct {
@@ -89,12 +116,40 @@ type showStep struct {
 	Agent       *showAgent       `json:"agent"`
 	SelectValue string           `json:"select_value"`
 	Transitions []showTransition `json:"transitions"`
+
+	// 以下は定義に書いてあるときだけ値を持ち、書いていなければ null。
+	// BudgetUSD はステップの予算の上限（USD）、Timeout は時間の上限（Go の時間の書き方。例: 30m0s）、TimeoutSeconds は同じ値の秒数。
+	BudgetUSD      *float64 `json:"budget_usd"`
+	Timeout        *string  `json:"timeout"`
+	TimeoutSeconds *float64 `json:"timeout_seconds"`
+	// ContractKind は gate の contract_kind（review）、Observe は gate の observe（例: pr-state）、Run は command の run
+	// （例: quality-gate）、AllowPRMerge は llm の allow_pr_merge。外せない線を見分ける材料で、ステップの種類（kind）と合わせて使う。
+	ContractKind *string `json:"contract_kind"`
+	Observe      *string `json:"observe"`
+	Run          *string `json:"run"`
+	AllowPRMerge *bool   `json:"allow_pr_merge"`
+	// Subagents はステップの agent: と、入力（with）の文字列に書いた claude-harness:<名前> のサブエージェント（重ねない。agent: が先）。
+	Subagents []showSubagent `json:"subagents"`
+}
+
+// showSubagent はステップが使うサブエージェント 1 つ。
+type showSubagent struct {
+	// Name は claude-harness:<名前>。Via は agent（agent: に書いた）か with（入力に書いた）、WithKey は後者の入力の名前（agent なら null）。
+	Name    string  `json:"name"`
+	Via     string  `json:"via"`
+	WithKey *string `json:"with_key"`
+	// File はプラグインの定義の絶対パス（見つからなければ null）。CopyFile はフォルダーの形の定義の agents/ にある控えの絶対パス
+	// （控えが無ければ null）。
+	File     *string `json:"file"`
+	CopyFile *string `json:"copy_file"`
 }
 
 type showPrompt struct {
 	Path   string `json:"path"`
 	File   string `json:"file"`
 	Origin string `json:"origin"`
+	// Text は指示文の全文（読めなければ null）。
+	Text *string `json:"text"`
 }
 
 type showAgent struct {
@@ -109,12 +164,12 @@ type showTransition struct {
 
 // showTarget は遷移の行き先。exhausted（上限が尽きたときの行き先）も同じ形。
 type showTarget struct {
-	ToKind    string      `json:"to_kind"`
-	To        string      `json:"to"`
-	Reason    string      `json:"reason"`
-	Limit     *showLimit  `json:"limit"`
-	Retry     int         `json:"retry"`
-	Exhausted *showTarget `json:"exhausted"`
+	ToKind    string        `json:"to_kind"`
+	To        string        `json:"to"`
+	Reason    string        `json:"reason"`
+	Limit     *showLimitRef `json:"limit"`
+	Retry     int           `json:"retry"`
+	Exhausted *showTarget   `json:"exhausted"`
 }
 
 // List は組み込みとワークスペースのフローの一覧を、内部の名前の昇順に 1 つの名前につき 1 件、JSON で標準出力へ出す。
@@ -141,7 +196,15 @@ func List(env Env) int {
 			logf(env.Stderr, "flywheel flow: %v\n", err)
 			return ExitFailed
 		}
-		e := listEntry{flowIdentity: identityOf(d), OK: d.ok(), Problems: r.problems(d.Problems)}
+		wf, _ := r.parseSource(d)
+		e := listEntry{flowIdentity: identityOf(d, wf, env.Version), OK: d.ok(), Problems: r.problems(d.Problems), Readable: wf != nil}
+		if d.UncheckedReason != "" {
+			why := d.UncheckedReason
+			e.UncheckedReason = &why
+		} else {
+			n := len(d.Problems)
+			e.ProblemCount = &n
+		}
 		if d.ok() {
 			e.Description, e.ContentSHA256, e.SHA256 = d.WF.Description, d.ContentSHA256, d.SHA256
 		}
@@ -181,13 +244,13 @@ func Show(env Env, name string) int {
 		return ExitFailed
 	}
 	defer d.cleanup()
-	doc := showDoc{flowIdentity: identityOf(d), Limits: []showLimit{}, Steps: []showStep{}}
+	// ステップは検査の結果に依らず、元の定義の構文だけを読んで返す。
+	wf, parseProblems := r.parseSource(d)
+	doc := showDoc{flowIdentity: identityOf(d, wf, env.Version), Limits: []showLimit{}, Steps: []showStep{}}
 	if d.ok() {
 		doc.ContentSHA256, doc.SHA256 = d.ContentSHA256, d.SHA256
 	}
 	problems := d.Problems
-	// ステップは検査の結果に依らず、元の定義の構文だけを読んで返す。
-	wf, parseProblems := r.parseSource(d)
 	for _, p := range parseProblems {
 		if !slices.Contains(problems, p) {
 			problems = append(problems, p)
@@ -222,9 +285,15 @@ func writeReadDoc(env Env, doc any) int {
 	return ExitOK
 }
 
-func identityOf(d *definition) flowIdentity {
-	return flowIdentity{Name: d.Name, DisplayName: d.DisplayName, Source: d.Source, Kind: d.Kind, Layout: d.Layout, Path: d.Path,
-		DerivedFrom: d.DerivedFrom, Lineage: d.Lineage}
+// identityOf は定義の共通の欄。wf は元の定義の構文（読めなければ nil。対象の AI を決める）。version は動いている flywheel の版
+// （システムのフローの version になる）。
+func identityOf(d *definition, wf *workflow.Workflow, version string) flowIdentity {
+	var v *string
+	if d.Source == runstate.DefinitionBuiltin {
+		v = nonEmpty(version)
+	}
+	return flowIdentity{Version: v, Name: d.Name, DisplayName: d.DisplayName, Source: d.Source, Kind: d.Kind, Layout: d.Layout, Path: d.Path,
+		DerivedFrom: d.DerivedFrom, Lineage: d.Lineage, Purpose: purposeOf(d.Lineage), Engine: engineOf(wf)}
 }
 
 // flowReader は読み取りの 1 回分。
@@ -290,6 +359,7 @@ func (r *flowReader) unchecked(name, why string) *definition {
 		}
 	}
 	d.Problems = workflow.Problems{{File: d.Path, Msg: why}}
+	d.UncheckedReason = why
 	r.describe(d)
 	return d
 }
@@ -306,11 +376,16 @@ func (r *flowReader) describe(d *definition) {
 
 // problems は検査の誤りを出力の形にする。組み込みのファイルを指す誤りは、組み込みの中の相対パスにする
 // （検査に使う一時の場所は、終わりに消える）。
-func (r *flowReader) problems(ps workflow.Problems) []checkProblem {
-	out := []checkProblem{}
+func (r *flowReader) problems(ps workflow.Problems) []readProblem {
+	out := []readProblem{}
 	prefix := r.builtinDir + string(filepath.Separator)
 	for _, p := range ps {
-		out = append(out, checkProblem{File: strings.TrimPrefix(p.File, prefix), Line: p.Line, Message: strings.ReplaceAll(p.Msg, prefix, "")})
+		rp := readProblem{File: strings.TrimPrefix(p.File, prefix), Message: strings.ReplaceAll(p.Msg, prefix, "")}
+		if p.Line > 0 {
+			line := p.Line
+			rp.Line = &line
+		}
+		out = append(out, rp)
 	}
 	return out
 }
@@ -349,7 +424,20 @@ func (r *flowReader) parseSource(d *definition) (*workflow.Workflow, workflow.Pr
 }
 
 func (r *flowReader) step(d *definition, wf *workflow.Workflow, s *workflow.Step) showStep {
-	out := showStep{ID: s.ID, Kind: s.Kind, Description: s.Description, Transitions: []showTransition{}}
+	out := showStep{ID: s.ID, Kind: s.Kind, Description: s.Description, Transitions: []showTransition{}, Subagents: r.subagents(d, s)}
+	if s.BudgetUSD > 0 {
+		v := s.BudgetUSD
+		out.BudgetUSD = &v
+	}
+	if s.Timeout > 0 {
+		t, secs := s.Timeout.String(), s.Timeout.Seconds()
+		out.Timeout, out.TimeoutSeconds = &t, &secs
+	}
+	out.ContractKind, out.Observe, out.Run = nonEmpty(s.ContractKind), nonEmpty(s.Observe), nonEmpty(s.Run)
+	if s.Kind == "llm" && s.AllowPRMergeSet {
+		v := s.AllowPRMerge
+		out.AllowPRMerge = &v
+	}
 	if s.Kind == "llm" {
 		out.Engine = s.Provider()
 		if s.Prompt != "" {
@@ -368,12 +456,78 @@ func (r *flowReader) step(d *definition, wf *workflow.Workflow, s *workflow.Step
 	return out
 }
 
+// agentNameRe はサブエージェントの名前（claude-harness:<名前> の <名前>）の規則（agent: の値と同じ）。入力（with）の文字列から
+// 取った名前にも当て、合わなければ定義のファイルを探さない（agents/ の外のパスを指させない）。
+var agentNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+// nonEmpty は空文字なら nil（定義に書いていない）を返す。
+func nonEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+// subagents はステップが使う claude-harness:<名前> のサブエージェント。agent: が先で、入力（with）の文字列に書いたものが続く
+// （カンマ区切りで複数書ける。同じ名前は重ねない）。
+func (r *flowReader) subagents(d *definition, s *workflow.Step) []showSubagent {
+	out := []showSubagent{}
+	seen := map[string]bool{}
+	add := func(name, via string, withKey *string) {
+		if seen[name] {
+			return
+		}
+		seen[name] = true
+		sub := showSubagent{Name: name, Via: via, WithKey: withKey, File: nonEmpty(r.agentFile(name))}
+		if via == "agent" {
+			sub.CopyFile = nonEmpty(r.agentCopyFile(d, name))
+		}
+		out = append(out, sub)
+	}
+	if s.Agent != "" {
+		add(s.Agent, "agent", nil)
+	}
+	for _, b := range s.With {
+		lit, ok := b.Value.Literal.(string)
+		if !ok {
+			continue
+		}
+		for _, part := range strings.Split(lit, ",") {
+			if part = strings.TrimSpace(part); strings.HasPrefix(part, workflow.AgentPlugin+":") && len(part) > len(workflow.AgentPlugin)+1 {
+				key := b.Name
+				add(part, "with", &key)
+			}
+		}
+	}
+	return out
+}
+
+// agentCopyFile はフォルダーの形の定義の agents/ にある、サブエージェントの定義の控えの絶対パス。控えが無ければ空。
+func (r *flowReader) agentCopyFile(d *definition, agent string) string {
+	if d.Layout != layoutFolder {
+		return ""
+	}
+	_, name, _ := strings.Cut(agent, ":")
+	if !agentNameRe.MatchString(name) {
+		return ""
+	}
+	p, err := filepath.Abs(filepath.Join(filepath.Dir(d.Path), agentCopiesDir, name+".md"))
+	if err != nil {
+		return ""
+	}
+	if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() {
+		return ""
+	}
+	return p
+}
+
 func targetOf(wf *workflow.Workflow, t *workflow.Transition) showTarget {
 	out := showTarget{ToKind: string(t.Kind), To: t.Target, Reason: t.Reason, Retry: t.Retry}
 	if t.Limit != "" && t.Limit != workflow.BudgetLimit { // 予算の上限は出さない
-		out.Limit = &showLimit{Name: t.Limit}
-		if l := wf.Limit(t.Limit); l != nil { // 宣言の無い上限は検査の誤りで、値は 0
-			out.Limit.Value = l.Value
+		out.Limit = &showLimitRef{Name: t.Limit}
+		if l := wf.Limit(t.Limit); l != nil { // 宣言の無い上限は検査の誤りで、値は null
+			v := l.Value
+			out.Limit.Value = &v
 		}
 	}
 	if t.Exhausted != nil {
@@ -392,6 +546,10 @@ func (r *flowReader) prompt(d *definition, ref string) *showPrompt {
 	}
 	found := locatePrompt(d.Layout, promptsBase, r.builtinDir, ref)
 	p := &showPrompt{Path: ref, Origin: found.origin, File: found.file}
+	if found.file != "" {
+		text := string(found.data)
+		p.Text = &text
+	}
 	if found.origin != originBuiltin || found.file == "" {
 		return p
 	}
@@ -407,7 +565,7 @@ func (r *flowReader) prompt(d *definition, ref string) *showPrompt {
 // 見ない。プラグインを解決できない・定義が無いときは空。
 func (r *flowReader) agentFile(agent string) string {
 	plugin, name, _ := strings.Cut(agent, ":")
-	if r.pluginErr != nil || plugin != workflow.AgentPlugin {
+	if r.pluginErr != nil || plugin != workflow.AgentPlugin || !agentNameRe.MatchString(name) {
 		return ""
 	}
 	p, err := filepath.Abs(filepath.Join(r.plugin.AgentsDir, name+".md"))
