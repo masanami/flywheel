@@ -337,7 +337,7 @@ func (r codexDraftRun) contract() map[string]any {
 	return d
 }
 
-// comparableContract は契約の出力から、実行ごとに違う欄（実行の識別・時刻・定義の名前と出どころ・sha256・版の印）を除く。
+// comparableContract は契約の出力から、実行ごとに違う欄（実行の識別・時刻・定義の名前と出どころ・sha256・版のハッシュ）を除く。
 func comparableContract(t *testing.T, d map[string]any, name string) map[string]any {
 	t.Helper()
 	delete(d, "run_id")

@@ -63,7 +63,7 @@ func requestDocumentFingerprint(body string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// requestDocumentBody は --request-file で渡された要求の文書の、検査を済ませた本文と指紋。
+// requestDocumentBody は --request-file で渡された要求の文書の、検査を済ませた本文とハッシュ。
 type requestDocumentBody struct {
 	body        string
 	fingerprint string

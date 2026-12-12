@@ -273,7 +273,7 @@ func (d Discrepancy) CycleOnly() bool {
 
 // NotificationOnly は、確認用の通知にとどまる食い違いか返す。種類が upstream_updated（更新日時だけの変化）か、
 // それと単独では数えない dependency_cycle の組み合わせだけで、更新日時だけの変化と言い切れるときに真になる。
-// 既読の題名・本文の指紋が無く（移行前からの対応）既読の更新日時が観測と違う間は、題名・本文が変わったかを
+// 既読の題名・本文のハッシュが無く（移行前からの対応）既読の更新日時が観測と違う間は、題名・本文が変わったかを
 // 判別できないので通知に格下げせず判断待ちに残す（readBaselineUnknown）。
 // オーナーの判断を待たないので、カードの review_discrepancy・印には数えない
 // （status の discrepancies には載せる。この判定の正本はここ 1 か所で、view が JSON の notification_only に出す）。

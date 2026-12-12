@@ -122,7 +122,7 @@ type ContractStatus struct {
 	// Flow は出力の flow（フローの名前。無い・文字列でないときは nil）。contract_run.flow に残す。
 	Flow *string
 	// Definition は出力の definition（その実行が動いたフローの定義の出どころとハッシュ。無い・形が合わないときは nil）。
-	// contract_run.definition_source・definition_sha256 に残し、版の印があれば definition_content_sha256 にも残す。nil のときは記録を変えない。
+	// contract_run.definition_source・definition_sha256 に残し、版のハッシュがあれば definition_content_sha256 にも残す。nil のときは記録を変えない。
 	Definition *ContractDefinition
 	// QualityGate は出力の quality_gate（フローの品質ゲートのステップの、最後に出力を返した実行の機械の記録。無い・形が合わないときは nil）。
 	// contract_run.quality_gate に残す。nil のときは記録を変えない（完了の確かめが、検証する版の結果を読む）。
@@ -260,7 +260,7 @@ const (
 type ContractDefinition struct {
 	Source string
 	SHA256 string
-	// ContentSHA256 は版の印（definition.content_sha256。任意の欄で、無い・文字列でないときは空）。
+	// ContentSHA256 は版のハッシュ（definition.content_sha256。任意の欄で、無い・文字列でないときは空）。
 	ContentSHA256 string
 }
 
@@ -1336,7 +1336,7 @@ func (s *Store) finishContractCall(ctx context.Context, c contractCall) (*Contra
 			if err := tx.QueryRowContext(recordCtx, `SELECT artifact_fp FROM contract_run WHERE id = ?`, c.Existing.ID).Scan(&prev); err != nil {
 				return err
 			}
-			// 指紋が無い（移行前からの行）ときは成果物を比べられない。成果物が無ければ変化なしとして扱い
+			// ハッシュが無い（移行前からの行）ときは成果物を比べられない。成果物が無ければ変化なしとして扱い
 			// （最初の 1 回を出来事にしない）、成果物があれば増えた可能性があるので変化ありとして全文を残す。
 			artifactsSame = prev.String == fp
 			if !prev.Valid {
@@ -1777,7 +1777,7 @@ func writeContractFlowAndSteps(ctx context.Context, tx *sql.Tx, rowID int64, st 
 		if _, err := tx.ExecContext(ctx, `UPDATE contract_run SET definition_source = ?, definition_sha256 = ? WHERE id = ?`, d.Source, d.SHA256, rowID); err != nil {
 			return err
 		}
-		// 版の印は任意の欄。この欄より前に始めた実行の出力には無く、列は NULL のまま。
+		// 版のハッシュは任意の欄。この欄より前に始めた実行の出力には無く、列は NULL のまま。
 		if isSHA256Hex(d.ContentSHA256) {
 			if _, err := tx.ExecContext(ctx, `UPDATE contract_run SET definition_content_sha256 = ? WHERE id = ?`, d.ContentSHA256, rowID); err != nil {
 				return err
@@ -2327,7 +2327,7 @@ func (c contractCall) observationUnchanged(result RunResult, status *ContractSta
 		sameRequestedAction(c.Existing, status.RequestedAction)
 }
 
-// artifactFingerprint は読んだ成果物の一覧の指紋（順に依らない）。成果物は読むたびに全体が返るので、「追加なし」は前回の指紋との一致で決める。
+// artifactFingerprint は読んだ成果物の一覧のハッシュ（順に依らない）。成果物は読むたびに全体が返るので、「追加なし」は前回のハッシュとの一致で決める。
 func artifactFingerprint(st *ContractStatus) string {
 	if st == nil {
 		return ""

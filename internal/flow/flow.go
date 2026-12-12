@@ -276,7 +276,7 @@ func writeContractExit(env Env, d contractDoc, want int) int {
 }
 
 // versionDir は資材の展開先の版の名前。刻印の無いビルド（unknown）と未コミットの変更つきのビルド（+dirty）は、
-// 同じ名前で中身の違う写しを上書きしないよう、中身の印を足して分ける。
+// 同じ名前で中身の違う写しを上書きしないよう、中身のハッシュを足して分ける。
 func versionDir(version, digest string) string {
 	if version == "" || version == "unknown" || strings.Contains(version, "+dirty") || strings.Contains(version, "/") {
 		v := strings.NewReplacer("/", "_", "+", "-").Replace(version)

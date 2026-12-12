@@ -165,7 +165,7 @@ func requireRequestDocumentSection(t *testing.T, rc rdCase, secs []JudgmentDataS
 	}
 }
 
-// requestDocumentSnapshot は課題の要求の文書の本文・指紋・種類。
+// requestDocumentSnapshot は課題の要求の文書の本文・ハッシュ・種類。
 func requestDocumentSnapshot(t *testing.T, s *Store, id string) (body, sha, kind string, present bool) {
 	t.Helper()
 	d, err := s.GetChallenge(context.Background(), id)
@@ -178,7 +178,7 @@ func requestDocumentSnapshot(t *testing.T, s *Store, id string) (body, sha, kind
 	return d.RequestDocument.Body, d.RequestDocument.SHA256, string(d.RequestDocument.Kind), true
 }
 
-// AC-ffe2df5a・AC-5b189bf2・AC-495e50e7・AC-6eba5087・AC-5b0c75b7: 分類の判断点の入力の区画「要求の文書」。実行の前後で本文と指紋は変わらない。
+// AC-ffe2df5a・AC-5b189bf2・AC-495e50e7・AC-6eba5087・AC-5b0c75b7: 分類の判断点の入力の区画「要求の文書」。実行の前後で本文とハッシュは変わらない。
 // 課題を書き換えない判定（not_mine）と、課題を分類済みへ書き換える判定（mine）の両方で確かめる。
 func TestClassifyAutoJ1_RequestDocumentSection(t *testing.T) {
 	t.Parallel()
@@ -228,7 +228,7 @@ func TestClassifyAutoJ1_RequestDocumentSection(t *testing.T) {
 	}
 }
 
-// AC-ce729e43・AC-3d771738・AC-e77b348f・AC-a70e46b6・AC-5b0c75b7: 計画を作る判断点の入力の区画「要求の文書」。実行の前後で本文と指紋は変わらない。
+// AC-ce729e43・AC-3d771738・AC-e77b348f・AC-a70e46b6・AC-5b0c75b7: 計画を作る判断点の入力の区画「要求の文書」。実行の前後で本文とハッシュは変わらない。
 func TestPlanAutoJ2_RequestDocumentSection(t *testing.T) {
 	t.Parallel()
 	for _, rc := range rdCases() {
