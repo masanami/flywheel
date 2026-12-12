@@ -659,6 +659,8 @@ func TestDefaultCommands_MatchCLIContract(t *testing.T) {
 	wantSet["close-issue"] = true
 	// 設定の 3 欄の書き換え（仕様は docs/features/m1-core.md の「settings set」）。
 	wantSet["settings set"] = true
+	// 宣言（connectors.json）へフローの操作を足す（仕様は docs/features/flow-screen/flow-screen.md）。
+	wantSet["connectors add-flow-operation"] = true
 	// 失敗の保留の「引き取る」: 同じ理由で、`task mark-done` を個別に足す。
 	wantSet["task mark-done"] = true
 	// 提案の見送り（#1575）: 同じ理由で、`pass` を個別に足す（仕様は docs/features/proposal-pass.md）。

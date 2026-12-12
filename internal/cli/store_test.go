@@ -135,6 +135,7 @@ func TestRun_AllRequiresStoreCommandsRejectTooNewStoreForEveryRegisteredCommand(
 		{"ingest"},
 		{"mark-read", "C-1"},
 		{"settings", "set", "--auto-cycle", "off"},
+		{"connectors", "add-flow-operation", "--connector", "c", "--flow", "f"},
 		{"goal", "list"},
 		{"goal", "add", "--statement", "s"},
 		{"goal", "edit", "G-1", "--statement", "s"},

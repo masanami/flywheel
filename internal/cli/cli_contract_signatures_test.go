@@ -35,6 +35,8 @@ func expectedCLISignatures(group string) map[string][]ifAPISignature {
 			"verify":          {{minPositional: 1, required: contractKeys("result"), oneOf: nil}},
 			"update":          {{minPositional: 0, required: contractKeys(""), oneOf: nil}},
 			"version":         {{minPositional: 0, required: contractKeys(""), oneOf: nil}},
+
+			"connectors add-flow-operation": {{minPositional: 0, required: contractKeys("connector flow"), oneOf: nil}},
 		}
 	case "ingest":
 		return map[string][]ifAPISignature{

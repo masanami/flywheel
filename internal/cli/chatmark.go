@@ -42,7 +42,7 @@ func needsChatMarkCheck(cmd Command, a Args) bool {
 	switch strings.Join(cmd.Path, " ") {
 	case "approve", "reject", "pass", "priority", "answer", "withdraw", "budget", "create", "requirement create",
 		"cycle stop",
-		"goal add", "goal edit", "goal withdraw", "goal link", "goal unlink", "settings set":
+		"goal add", "goal edit", "goal withdraw", "goal link", "goal unlink", "settings set", "connectors add-flow-operation":
 		return true
 	case "ingest":
 		return len(a.Positional) > 0
