@@ -48,7 +48,7 @@ func newGatePRRepo(t *testing.T) *gatePRRepo {
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
 		if strings.HasPrefix(name, "GIT_") || strings.HasPrefix(name, "MAKE") || name == "PATH" || name == "GOFLAGS" || name == "GOWORK" ||
-			name == "FLYWHEEL_GATE_PR_LIGHT" || name == "XDG_CONFIG_HOME" {
+			name == "FLYWHEEL_GATE_PR_LIGHT" || name == "XDG_CONFIG_HOME" || name == "HARNESS_PR_BASE" {
 			continue
 		}
 		r.env = append(r.env, kv)
@@ -196,6 +196,34 @@ func TestGatePR_TheLocalLightSwitchMakesAPullRequestToMainLight(t *testing.T) {
 			r.upstream(t, "origin", "main")
 			on(t, r)
 			wantCalls(t, r.calls(t), "make fmt-check vet lint", "make build")
+		})
+	}
+}
+
+// フローの品質ゲートのステップは PR を作る前に回る（開いた PR が無く、作業ツリーのブランチに上流の設定も無い）。
+// 渡された宛先（HARNESS_PR_BASE）が統合ブランチなら軽い検査にし、main ならフルにする。PR・上流より先に読む。
+func TestGatePR_TheDestinationGivenByTheFlowDecidesBeforeAPullRequestExists(t *testing.T) {
+	t.Parallel()
+	noUpstream := func(t *testing.T, r *gatePRRepo) { r.git(t, "config", "--unset", "branch.feature/x.merge") }
+	for name, c := range map[string]struct {
+		base  string
+		setup func(t *testing.T, r *gatePRRepo)
+		want  []string
+	}{
+		"an integration branch without a pull request or an upstream": {"integration/c-1", noUpstream, []string{"make fmt-check vet lint", "make build"}},
+		"main without a pull request or an upstream":                  {"main", noUpstream, []string{"make gate"}},
+		"it wins over an open pull request to main": {"integration/c-1", func(t *testing.T, r *gatePRRepo) { r.setGH(t, "echo main") },
+			[]string{"make fmt-check vet lint", "make build"}},
+		"main wins over an upstream on an integration branch": {"main", func(*testing.T, *gatePRRepo) {}, []string{"make gate"}},
+		"a value that is not a branch name is ignored":        {"--upload-pack=x", noUpstream, []string{"make gate"}},
+		"an empty value is ignored":                           {"", func(*testing.T, *gatePRRepo) {}, []string{"make fmt-check vet lint", "make build"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newGatePRRepo(t)
+			c.setup(t, r)
+			r.env = append(r.env, "HARNESS_PR_BASE="+c.base)
+			wantCalls(t, r.calls(t), c.want...)
 		})
 	}
 }

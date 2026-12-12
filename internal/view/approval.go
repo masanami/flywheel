@@ -44,6 +44,16 @@ func ConditionsAfterReleaseHeading(o ConditionsOutlook) string {
 	return "main マージで満たされる見込みの条件（この操作では main マージが承認されないため、満たされないまま残る）:"
 }
 
+// SourceIssueScopeLine は、計画の承認の画面（CLI の要約と web）が取り込み元の対応がある課題に出す 1 行。
+// scope は計画の source_issue_scope（"partial" なら一部だけ。"whole"・nil・ほかの値は全部と同じ扱い）。
+// 取り込み元の対応が無い課題では呼ばない（行を出さない）。
+func SourceIssueScopeLine(scope *string) string {
+	if scope != nil && *scope == core.SourceIssueScopePartial {
+		return "取り込み元の Issue: 一部だけ（PR は Refs で参照するだけで、Issue を閉じない。閉じるかは人が決める）"
+	}
+	return "取り込み元の Issue: 全部（PR が反映先へ入ると Issue が閉じる）"
+}
+
 // ApprovalPlan は計画の承認待ちの要約の計画（最新の版と本文、論点と問い、タスク、統合先を使うか）。
 // 構造化した出力を持たない計画では topics・tasks は []、uses_integration は null。
 type ApprovalPlan struct {
@@ -53,15 +63,19 @@ type ApprovalPlan struct {
 	// BudgetUSD・Summary は `show --plan --json` の plan.budget_usd・plan.summary と同じ値（API だけ。端末の approve の要約と --json には無い）。
 	// BudgetLimitUSD は計画の上限（計画が書かなければ見込みと同じ額。見込みが不明なら null）、BudgetLimitReason は上限が見込みより大きいときだけの
 	// 上限の理由（同じ額なら null）。budget_usd は見込み。
-	BudgetLimitReason *string            `json:"budget_limit_reason"`
-	BudgetLimitUSD    *float64           `json:"budget_limit_usd"`
-	BudgetUSD         *float64           `json:"budget_usd"`
-	IssueRepo         *string            `json:"issue_repo,omitempty"`
-	Summary           *string            `json:"summary"`
-	Tasks             []ApprovalPlanTask `json:"tasks"`
-	Topics            []PlanTopic        `json:"topics"`
-	UsesIntegration   *bool              `json:"uses_integration"`
-	Version           int                `json:"version"`
+	BudgetLimitReason *string  `json:"budget_limit_reason"`
+	BudgetLimitUSD    *float64 `json:"budget_limit_usd"`
+	BudgetUSD         *float64 `json:"budget_usd"`
+	// HasSourceBinding は課題に取り込み元の対応（source binding）があるか。画面は、あるときだけ取り込み元の Issue の範囲（source_issue_scope）を出す。
+	// SourceIssueScope は計画が書いた取り込み元の範囲（"partial"・"whole"。書かなかった計画は null で、全部と同じ扱い）。
+	HasSourceBinding bool               `json:"has_source_binding"`
+	IssueRepo        *string            `json:"issue_repo,omitempty"`
+	SourceIssueScope *string            `json:"source_issue_scope"`
+	Summary          *string            `json:"summary"`
+	Tasks            []ApprovalPlanTask `json:"tasks"`
+	Topics           []PlanTopic        `json:"topics"`
+	UsesIntegration  *bool              `json:"uses_integration"`
+	Version          int                `json:"version"`
 }
 
 // ApprovalPlanBrief は計画の承認の本文（what は何を・どこまでやるか、why はなぜいまやるか）。
@@ -226,7 +240,7 @@ func FromApprovalPreview(p *core.ApprovalPreview, decisions []core.ReleaseDecisi
 			}
 			tasks = append(tasks, ApprovalPlanTask{BudgetImplUSD: t.BudgetImplUSD, BudgetReviewUSD: t.BudgetReviewUSD, DependsOn: append([]string{}, t.DependsOn...), FlowReason: strOrNil(t.FlowReason), Key: t.Key, Phase: phase, PlannedFlow: strOrNil(t.PlannedFlow), Source: strOrNil(t.Source), Title: t.Title})
 		}
-		s.Plan = &ApprovalPlan{IssueRepo: p.PlanIssueRepo, Body: p.PlanBody, BudgetLimitReason: p.PlanBudgetLimitReason, BudgetLimitUSD: p.PlanBudgetLimitUSD, BudgetUSD: p.PlanBudgetUSD, Summary: p.PlanSummary, Tasks: tasks, Topics: FromPlanTopics(p.PlanTopics), UsesIntegration: p.PlanUsesIntegration, Version: p.PlanVersion}
+		s.Plan = &ApprovalPlan{IssueRepo: p.PlanIssueRepo, Body: p.PlanBody, BudgetLimitReason: p.PlanBudgetLimitReason, BudgetLimitUSD: p.PlanBudgetLimitUSD, BudgetUSD: p.PlanBudgetUSD, HasSourceBinding: p.HasSourceBinding, SourceIssueScope: p.PlanSourceIssueScope, Summary: p.PlanSummary, Tasks: tasks, Topics: FromPlanTopics(p.PlanTopics), UsesIntegration: p.PlanUsesIntegration, Version: p.PlanVersion}
 		if b := p.PlanBrief; b != nil {
 			s.Plan.Brief = &ApprovalPlanBrief{What: b.What, Why: b.Why}
 		}
