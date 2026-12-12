@@ -219,9 +219,35 @@ func TestLandCIScriptRejectsBadArguments(t *testing.T) {
 		{"--base", "main", "--head", "zzz", "--prev", r.prev},
 		{"--base", "-x", "--head", r.merged, "--prev", r.prev},
 		{"--base", "main", "--head", r.merged, "--prev", r.prev, "--extra", "1"},
+		{"--base", "main", "--head", r.merged, "--prev", r.prev, "--branch", "-x"},
+		{"--base", "main", "--head", r.merged, "--prev", r.prev, "--branch", ""},
 	} {
 		if d, code, _ := r.run(args...); code != 2 || d.Outcome != "" {
 			t.Errorf("args %v: code %d doc %+v, want exit 2 and no output", args, code, d)
 		}
+	}
+}
+
+// flywheel#1922: reflect 系のフローは作業ツリーをブランチの上に置かない（detached）。起動する先（PR のブランチ）を --branch で受け取れば、
+// そのブランチの run の一覧を読み、そのブランチで起動する。受け取らなければ、起動する先を決められず unverified（止めない）。
+func TestLandCIScriptDispatchesAtTheGivenBranchFromADetachedWorktree(t *testing.T) {
+	r := newLandCIRepo(t, ciMain)
+	git(t, r.wt, "checkout", "-q", "--detach", r.merged)
+	old := landCIRun(r.prev, 100, "completed", "success")
+	r.gh("run-list.before", "["+old+"]")
+	r.gh("run-list.after", "["+landCIRun(r.merged, 101, "queued", "")+","+old+"]")
+
+	if d, code, errOut := r.run(); code != 0 || d.Outcome != "unverified" || r.dispatched() {
+		t.Fatalf("without --branch: code %d doc %+v stderr %s, want unverified and no dispatch", code, d, errOut)
+	}
+	d, code, errOut := r.run("--base", "main", "--head", r.merged, "--prev", r.prev, "--branch", "feat")
+	if code != 0 || d.Outcome != "started" || d.RunID != "101" || d.Branch != "feat" || d.CommitSHA != r.merged {
+		t.Fatalf("code %d doc %+v stderr %s", code, d, errOut)
+	}
+	if !strings.Contains(r.calls(), "workflow\trun\tCI\t--ref\tfeat\n") {
+		t.Errorf("CI was not dispatched at the given branch:\n%s", r.calls())
+	}
+	if !strings.Contains(r.calls(), "--branch\tfeat") {
+		t.Errorf("the runs were not listed for the given branch:\n%s", r.calls())
 	}
 }

@@ -4,7 +4,7 @@
 #   harness run reflect --input artifact_ref=<PR の URL | 統合ブランチの名前> [--input challenge_id=<ID>] [--input challenge_issue=<番号>] [--input keep_open_issue=<番号>]
 #
 # 段は adopt（→ 統合ブランチに開いている PR が無ければ describe → links → open → adopt）→ workspace → sync（→ sync-resolve）→ quality-route（PR の場合 quality）→ push → promotion-gate → review（gate）
-# → land（→ land-sync → land-sync-resolve → land-push → promotion-gate → review）→ retire-route（統合ブランチの名前を受けた依頼だけ retire）→ cleanup。
+# → land（→ land-sync → land-sync-resolve → land-push → land-ci → promotion-gate → review）→ retire-route（統合ブランチの名前を受けた依頼だけ retire）→ cleanup。
 # sync 以降は ticket と同じ中身で、pr・base は adopt の出力を読む（PR を見つけた道と作った道で、後ろの段は同じ $steps.adopt.* を読む）。ticket との違い:
 #   - 最初の sync に expect_head（adopt が受けた PR の先頭）を渡す。使い回した作業ツリーの、push していない手元のコミットを一緒に出さない（local_head_mismatch）
 #   - 作業ツリーは detached で作る（上げる PR のブランチが、作った側の作業ツリーで checkout されたままでもよい）。push は HEAD:refs/heads/<ブランチ>
@@ -215,10 +215,23 @@ steps:
     action: push
     with: { pr: $steps.adopt.pr_number, base: $steps.adopt.base }
     on:
-      pushed:    { goto: promotion-gate, with: { detail: $steps.land-push.detail } }
+      pushed:    land-ci                            # flywheel#1922: 新しい先頭の CI を起動してから、昇格前の検査へ進む
       unchanged: { goto: promotion-gate, with: { detail: $steps.land-push.detail } }
       rejected:    { fail: push_rejected }
       unavailable: { fail: push_failed }
+
+  land-ci:                                          # flywheel#1922: 取り込みで動いた新しい先頭の CI を起動する（取り込む前の先頭に、手動で起動した run があったときだけ。ticket 系と同じスクリプト）
+    kind: command
+    run: land-ci                                    # scripts/land-ci.sh: 結果は待たない（呼び出し元が、新しい先頭のチェックが終わるのを待ってから入れる）。作業ツリーは detached なので、起動する先（PR のブランチ）を渡す
+    with: { base: $steps.adopt.base, head: $steps.land-push.head_sha, prev: $steps.land.head_sha, branch: $steps.adopt.branch }
+    output: schemas/land-ci.json
+    outcome_field: outcome
+    timeout: 10m
+    on:                                             # どの結果でも、取り込みの説明を添えて昇格前の検査へ進む（起動できなくても止めない）
+      started:    { goto: promotion-gate, with: { detail: $steps.land-push.detail } }
+      not_needed: { goto: promotion-gate, with: { detail: $steps.land-push.detail } }
+      disabled:   { goto: promotion-gate, with: { detail: $steps.land-push.detail } }
+      unverified: { goto: promotion-gate, with: { detail: $steps.land-push.detail } }
 
   retire-route:                                     # 統合ブランチの名前を受けた依頼だけ、入れた後に統合ブランチを消す。PR の URL を受けた依頼は PR のブランチを消さない
     kind: select

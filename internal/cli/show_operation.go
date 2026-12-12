@@ -78,7 +78,7 @@ func operationDetailText(d *core.OperationDetail) string {
 		fmt.Fprintf(&b, "置き換え先:   %s\n", *op.SupersededByOperationID)
 	}
 	if op.LastExecutionResult != nil {
-		fmt.Fprintf(&b, "最後の試行:   %s（%s）\n", *op.LastExecutionResult, view.ExecutionResultLabel(*op.LastExecutionResult))
+		fmt.Fprintf(&b, "最後の試行:   %s（%s）\n", *op.LastExecutionResult, lastAttemptLabel(op))
 		if op.LastExecutionDetail != nil {
 			fmt.Fprintf(&b, "  詳細:       %s\n", escapeControl(*op.LastExecutionDetail))
 		}

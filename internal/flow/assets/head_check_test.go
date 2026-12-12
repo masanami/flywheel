@@ -131,3 +131,39 @@ func TestHeadCheckMovedIsOverridableOnlyWhereQualityIsSkippable(t *testing.T) {
 		}
 	}
 }
+
+// flywheel#1922: reflect 系の 2 本のフローも、取り込みの push で先頭が動いたら（land-push の pushed）、新しい先頭の CI を起動する
+// ステップ land-ci を通ってから、昇格前の検査へ進む。land-ci は ticket 系と同じスクリプトで、作業ツリーが detached なので、起動する先
+// （受けた PR のブランチ）を渡す。どの結果でも、取り込みの説明を添えて昇格前の検査へ進む（実行を失敗にしない）。先頭が動かなかった
+// とき（unchanged）は、これまでどおり昇格前の検査へ直接進む。
+func TestReflectFlowsDispatchCIAfterTheLandPush(t *testing.T) {
+	for _, id := range []string{"reflect", "reflect-codex"} {
+		wf := parseEmbedded(t, id)
+		if got := target(t, wf, "land-push", "pushed"); got != "land-ci" {
+			t.Errorf("%s: land-push.pushed goes to %s, want land-ci", id, got)
+		}
+		toGate := func(step, outcome string) {
+			tr := wf.Step(step).OnFor(outcome)
+			if tr == nil || tr.Kind != workflow.TGoto || tr.Target != "promotion-gate" || bindingText(tr.With) != "detail=$steps.land-push.detail" {
+				t.Errorf("%s: %s.%s = %s, want promotion-gate with the land-push detail", id, step, outcome, transitionText(tr))
+			}
+		}
+		toGate("land-push", "unchanged")
+		ci := wf.Step("land-ci")
+		if ci == nil {
+			t.Fatalf("%s has no land-ci step", id)
+		}
+		if ci.Kind != "command" || ci.Run != "land-ci" || ci.Output != "schemas/land-ci.json" || ci.OutcomeField != "outcome" {
+			t.Errorf("%s: land-ci = kind %s run %s output %s outcome_field %s", id, ci.Kind, ci.Run, ci.Output, ci.OutcomeField)
+		}
+		if got := bindingText(ci.With); got != "base=$steps.adopt.base,head=$steps.land-push.head_sha,prev=$steps.land.head_sha,branch=$steps.adopt.branch" {
+			t.Errorf("%s: land-ci with = %s", id, got)
+		}
+		if len(ci.On) != 4 {
+			t.Errorf("%s: land-ci has %d outcomes, want 4", id, len(ci.On))
+		}
+		for _, outcome := range []string{"started", "not_needed", "disabled", "unverified"} {
+			toGate("land-ci", outcome)
+		}
+	}
+}
