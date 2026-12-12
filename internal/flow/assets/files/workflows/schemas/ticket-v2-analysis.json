@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "ticket-v2 の analyze（Issue 分析）の型付き出力。ticket-analysis.json の欄に、設計のステップを通るか（design_needed）とその理由（design_reason）を足したもの。branch は作業ツリーの用意が形式を検証する",
+  "type": "object",
+  "required": ["outcome", "e2e_target", "e2e_reason", "design_needed", "design_reason", "branch", "critical_design"],
+  "properties": {
+    "outcome": { "type": "string", "enum": ["ok"] },
+    "e2e_target": { "type": "string", "enum": ["yes", "no"] },
+    "e2e_reason": { "type": "string" },
+    "design_needed": { "type": "string", "enum": ["yes", "no"], "description": "設計のステップ（design）を通るか。yes なら設計してから実装へ、no なら実装へ（実装へは空の設計を渡す）" },
+    "design_reason": { "type": "string", "description": "design_needed の判断の根拠" },
+    "branch": { "type": "string", "pattern": "^(feature|fix|refactor|docs|hotfix)/(issue|task)-[0-9]+-[a-z0-9][a-z0-9-]*$" },
+    "critical_design": { "type": "string" }
+  },
+  "additionalProperties": false
+}

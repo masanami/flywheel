@@ -366,7 +366,7 @@ func TestRoundGovernor_Decide(t *testing.T) {
 	}
 }
 
-// AC-11: 判断点が同じ課題で失敗を返しても、状態は変わらず失敗の記録（run）だけが増えるので、指紋（進みの判定）は変わらない。
+// AC-11: 判断点が同じ課題で失敗を返しても、状態は変わらず失敗の記録（run）だけが増えるので、ハッシュ（進みの判定）は変わらない。
 // 回りとしては、始められるものが残っているのに進みが無いので、待ちが置かれる。
 func TestProgressFingerprint_AC11_FailedJudgmentRecordsAreNotProgress(t *testing.T) {
 	t.Parallel()

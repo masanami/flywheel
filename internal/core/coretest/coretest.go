@@ -120,7 +120,7 @@ func SetSourceBindingObservation(t *testing.T, workspace string, challengeID int
 	}
 }
 
-// SetSourceBindingContentFingerprint は課題（内部整数 ID）の対応の、題名＋本文の指紋の観測値と
+// SetSourceBindingContentFingerprint は課題（内部整数 ID）の対応の、題名＋本文のハッシュの観測値と
 // 既読の時点の値を直接書く（題名・本文が変わった状態を作るために使う）。空文字列は NULL（未観測）にする。
 func SetSourceBindingContentFingerprint(t *testing.T, workspace string, challengeID int, contentFingerprint, readContentFingerprint string) {
 	t.Helper()

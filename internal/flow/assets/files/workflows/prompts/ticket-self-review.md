@@ -18,7 +18,7 @@
    - Codex の指摘のうち `verdict` が `refuted`（反証された）のものは直すべき指摘にしない。ほかは手順 5 の重さの境目で分ける。`source` は `codex`、`residual_findings` の `claim` の先頭に `[Codex] ` を付ける。
    - Codex のレビューが完了しなかったとき（`partial`・`failed`）は、完了しなかったことと理由（`errors[].message` の内容や、利用上限なら再開できる時刻）を `unverified` に 1 件書く。使えないことだけでは止めず、`outcome` を `incomplete` にしない。
    - 一時ファイル（`diff_file` と context ファイル）は、結果の成否に関わらず、最後に `claude-harness-run cleanup-review-diff "<diff_file>" "<context_file>"` で消す（素の `rm` は使わない。まだ作っていないファイルは引数から外す）。消せなくても、レビューの結果をそれで上書きしない。
-4. **指摘を疑う**: `inputs.verifier` が `none` でなければ（例: `claude-harness:finding-verifier`）、レビュアーの指摘を Task ツールでその役へ渡し（`run_in_background: false`）、差分に照らして反証させる。反証された指摘は直すべき指摘にしない。`none` なら疑う役は呼ばず、自分で読んで明らかに誤りの指摘だけを外す。
+4. **指摘を疑う**: `inputs.verifier` が `none` でなければ（例: `claude-harness:finding-verifier`）、レビュアーの指摘を Task ツールでその役へ渡し（`run_in_background: false`）、差分を読んで確かめさせ、反証させる。反証された指摘は直すべき指摘にしない。`none` なら疑う役は呼ばず、自分で読んで明らかに誤りの指摘だけを外す。
 5. **分ける**: 重さが `inputs.fix_threshold`（`high`・`medium`・`low` のどれか、既定は `medium`）以上で、反証されていない指摘を「直すべき指摘」とする。同じ指摘が複数のレビュアーから出たら 1 件にまとめる。
 
 ## 返す値（型は runtime が強制する）

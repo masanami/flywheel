@@ -15,7 +15,7 @@ export const FLOW_STAGES = [
 ] as const;
 export type FlowStage = (typeof FLOW_STAGES)[number];
 
-// 組み込みの定義（ticket 系・reflect）のステップの識別 → 段。
+// システムの定義（ticket 系・reflect）のステップの識別 → 段。
 export const STEP_STAGES: Record<string, FlowStage> = {
   // 準備: 入力の確かめ・ブランチと作業ツリーの用意
   resolve: "prepare",
@@ -36,6 +36,8 @@ export const STEP_STAGES: Record<string, FlowStage> = {
   fix: "implement",
   commit: "implement",
   "design-deviation": "implement",
+  "implement-stalled": "implement",
+  "self-review-fix-stalled": "implement",
   // 検査: 取り込み・E2E・品質検査
   sync: "check",
   "sync-resolve": "check",
@@ -43,6 +45,8 @@ export const STEP_STAGES: Record<string, FlowStage> = {
   e2e: "check",
   "quality-route": "check",
   quality: "check",
+  "quality-failed": "check",
+  "quality-stalled": "check",
   push: "check",
   // PR: PR を出して CI を待つ
   open: "pr",
@@ -55,6 +59,8 @@ export const STEP_STAGES: Record<string, FlowStage> = {
   respond: "review",
   "head-check": "review",
   "review-human": "review",
+  "review-continue": "review",
+  "respond-stalled": "review",
   "promotion-gate": "review",
   // マージ: 入れる・片付け
   land: "merge",

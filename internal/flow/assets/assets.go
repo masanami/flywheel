@@ -3,7 +3,7 @@
 //
 // 展開先は <ワークスペース>/.flywheel/flow/runtime/<版>/ で、版ごとに不変にする（長く走る run の途中で
 // 定義・スクリプトだけ新しくなる事故を起こさない）。展開は一時ディレクトリへ書いてから rename で置き、
-// 最後に中身の sha256 を印として書く。このパッケージは標準ライブラリだけを import する。
+// 最後に中身の sha256 を書く。このパッケージは標準ライブラリだけを import する。
 package assets
 
 import (
@@ -27,7 +27,7 @@ var embedded embed.FS
 // Dirs は展開するディレクトリ（files/ の直下）。
 var Dirs = []string{"workflows"}
 
-// MarkerFile は展開したディレクトリに置く印（中身の sha256）。
+// MarkerFile は展開したディレクトリに置くハッシュのファイル（中身の sha256）。
 const MarkerFile = ".bundle-sha256"
 
 // ErrNotEmbedded は定義を埋め込んでいないこと。
@@ -111,7 +111,7 @@ func LayoutOf(root string) Layout {
 	return Layout{Root: root, WorkflowDir: filepath.Join(root, "workflows")}
 }
 
-// Ensure は fsys を root へ展開する（在れば印を確かめて使う）。root が在って印が中身と違えば上書きせずに止まる
+// Ensure は fsys を root へ展開する（在れば書かれたハッシュを確かめて使う）。root が在って書かれたハッシュが中身と違えば上書きせずに止まる
 // （その版の定義で動いている run がありうる。手で直されたものを黙って差し替えない）。
 func Ensure(fsys fs.FS, root string) (Layout, error) {
 	if !Available(fsys) {
@@ -150,7 +150,7 @@ func Ensure(fsys fs.FS, root string) (Layout, error) {
 	return LayoutOf(root), nil
 }
 
-// verify は root の印が digest と一致するかを確かめる。root が無ければ fs.ErrNotExist を包んで返す。
+// verify は root に書かれたハッシュが digest と一致するかを確かめる。root が無ければ fs.ErrNotExist を包んで返す。
 func verify(root, digest string) error {
 	if _, err := os.Stat(root); err != nil {
 		return err

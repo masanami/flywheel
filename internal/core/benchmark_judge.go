@@ -1,7 +1,7 @@
 package core
 
 // このファイルは、終わりの所まで来た試行をコンテナの中で判定する規則を持つ（docs/features/benchmark.md「判定の決まり」）。
-// DeepSWE の配布元と同じく、作業ブランチの先頭のコミットを起点との差分にして、題材の像から新しく起動したコンテナへ
+// DeepSWE の配布元と同じく、作業ブランチの先頭のコミットを起点との差分にして、題材のイメージから新しく起動したコンテナへ
 // 判定の試験と一緒に渡し、コンテナの終了コードではなく reward.json で通過を決める。コンテナの操作は BenchmarkContainers
 // （internal/invoker が docker のコマンドで実装する）に任せる。
 
@@ -34,7 +34,7 @@ type BenchmarkContainerSpec struct {
 	Network  string
 	CPUs     int
 	MemoryMB int
-	// Command はコンテナで起動するコマンド（像の entrypoint は使わない）。
+	// Command はコンテナで起動するコマンド（イメージの entrypoint は使わない）。
 	Command []string
 }
 
@@ -44,10 +44,10 @@ type BenchmarkContainerHostSource interface {
 	ContainerHost(ctx context.Context) (BenchmarkContainerHost, error)
 }
 
-// BenchmarkContainers はコンテナを扱う口。像を消す操作は持たない（取得した像は残す）。
+// BenchmarkContainers はコンテナを扱う口。イメージを消す操作は持たない（取得したイメージは残す）。
 type BenchmarkContainers interface {
 	BenchmarkContainerHostSource
-	// EnsureImage は像が手元に無ければ取得する。
+	// EnsureImage はイメージが手元に無ければ取得する。
 	EnsureImage(ctx context.Context, image, platform string) error
 	CreateContainer(ctx context.Context, spec BenchmarkContainerSpec) error
 	// CopyToContainer は手元の hostPath（ディレクトリ）を、コンテナの containerDir の下へ写す。
@@ -77,7 +77,7 @@ const (
 	benchmarkContainerCleanupTimeout = 2 * time.Minute
 )
 
-// NewBenchmarkContainerJudge は、題材の像のコンテナで判定する BenchmarkJudge を返す。
+// NewBenchmarkContainerJudge は、題材のイメージのコンテナで判定する BenchmarkJudge を返す。
 func NewBenchmarkContainerJudge(containers BenchmarkContainers, git BenchmarkPatchGit) BenchmarkJudge {
 	return &benchmarkContainerJudge{containers: containers, git: git}
 }
@@ -123,7 +123,7 @@ func (j *benchmarkContainerJudge) Judge(ctx context.Context, in BenchmarkJudgeIn
 	}
 	image := c.imageRef()
 	if err := j.containers.EnsureImage(ctx, image, c.Platform); err != nil {
-		return notRunnable("像を取得できない", err)
+		return notRunnable("イメージを取得できない", err)
 	}
 	name, err := newBenchmarkContainerName("judge")
 	if err != nil {

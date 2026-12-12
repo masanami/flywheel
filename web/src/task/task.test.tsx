@@ -178,6 +178,7 @@ function show(o: Over = {}): ShowCardResponse {
       integration_ref: null,
       priority: null,
       reporter: "me",
+      source_issue_scope: null,
       status: "in_progress",
       status_label: "進行中",
       title: "請求の集計を直す",
@@ -1656,7 +1657,13 @@ it("AC-157 #1229・フローのカスタマイズ S1: 既知の全ステップ�
     "セルフレビューの修正 self-review-fix",
     "レビュー review",
     "人の判断待ち review-human",
+    "続ける待ち review-continue",
     "CI ci-pending",
+    "品質ゲートの失敗の判断待ち quality-failed",
+    "品質ゲートの回し直しの判断待ち quality-stalled",
+    "実装の時間切れの判断待ち implement-stalled",
+    "セルフレビューの修正の時間切れの判断待ち self-review-fix-stalled",
+    "指摘対応の時間切れの判断待ち respond-stalled",
     "main マージ待ち human-merge",
     "統合先の振り分け integration-route",
     "E2E の振り分け e2e-route",
@@ -1914,7 +1921,7 @@ it("フローのカスタマイズ S1: 委譲先の実行に、動いた定義�
     within(within(builtin.root).getByTestId("task-delegate")).getByTestId(
       "delegate-definition",
     ).textContent,
-  ).toBe("組み込み（ハッシュ 0123456789ab）");
+  ).toBe("システム（ハッシュ 0123456789ab）");
   cleanup();
   const none = await open(show({ tasks: [T("T-2", { delegate: D() })] }));
   expect(

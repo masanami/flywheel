@@ -86,7 +86,7 @@ func TestTicketLightStepIDsAreTicketMinusAnalysisAndE2EPlusBranch(t *testing.T) 
 }
 
 // AC-3・AC-10: 簡略なフローの定義の表に無いステップは、種類・遷移・with（model・effort を除く）が ticket と一致する。
-// 表にあるのは次の 8 つだけで、ほかは 1 つも違わない（respond の指示文は ticket と同じ ticket-respond.md。self-review の指示文も ticket と同じで、with だけが違う）。
+// 表にあるのは次の 8 つだけで、ほかは 1 つも違わない（respond の指示文は ticket と同じ ticket-respond-continue.md。self-review の指示文も ticket と同じで、with だけが違う）。
 func TestTicketLightStepsOutsideTheTableMatchTicket(t *testing.T) {
 	ticket, light := parseEmbedded(t, "ticket"), parseEmbedded(t, "ticket-light")
 	inTable := map[string]bool{"integration-route": true, "integration": true, "workspace": true, "implement": true, "fix": true, "sync": true, "self-review": true, "self-review-fix": true}
@@ -103,7 +103,7 @@ func TestTicketLightStepsOutsideTheTableMatchTicket(t *testing.T) {
 			t.Errorf("step %s is not in the table of differences but differs from ticket:\n--- ticket\n%s\n--- ticket-light\n%s", ls.ID, stepText(ts), stepText(ls))
 		}
 	}
-	if got := light.Step("respond").Prompt; got != "prompts/ticket-respond.md" {
+	if got := light.Step("respond").Prompt; got != "prompts/ticket-respond-continue.md" {
 		t.Errorf("respond prompt = %q", got)
 	}
 	if got := light.Step("self-review").Prompt; got != ticket.Step("self-review").Prompt {

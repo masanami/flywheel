@@ -74,7 +74,7 @@ type BenchmarkCase struct {
 	BaseCommit string
 	// Prompt は課題の文。タスクの文面のファイルにしてフローへ渡す。
 	Prompt string
-	// Image・ImageDigest・Platform は判定の試験を走らせるコンテナの像。
+	// Image・ImageDigest・Platform は判定の試験を走らせるコンテナのイメージ。
 	Image       string
 	ImageDigest string
 	Platform    string
@@ -83,7 +83,7 @@ type BenchmarkCase struct {
 	// JudgeCommand は判定の試験の走らせ方（空白で区切ったコマンド）、PassRule は通過の決め方。
 	JudgeCommand string
 	PassRule     string
-	// TimeoutSec は判定のコマンドの時間の上限（像の取得は数えない）。
+	// TimeoutSec は判定のコマンドの時間の上限（イメージの取得は数えない）。
 	TimeoutSec int
 	// Network・CPUs・MemoryMB は判定のコンテナの条件。
 	Network  string
@@ -99,7 +99,7 @@ type BenchmarkFile struct {
 	Content []byte
 }
 
-// imageRef は digest で固定した像の指し方。
+// imageRef は digest で固定したイメージの指し方。
 func (c BenchmarkCase) imageRef() string {
 	if c.ImageDigest == "" {
 		return c.Image

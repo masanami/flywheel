@@ -13,7 +13,7 @@ import (
 	"github.com/masanami/flywheel/internal/flow/workflow"
 )
 
-// 組み込みの reflect を統合ブランチの名前で始めると、links の段が取り込み元の Issue の本文を読み、作る昇格の PR の本文は、
+// システムの reflect を統合ブランチの名前で始めると、links の段が取り込み元の Issue の本文を読み、作る昇格の PR の本文は、
 // タスクの PR の本文に参照が無くても Closes #N を持つ。取り込み元が無い・本文が Closes: なし なら、Issue の参照を持たない。
 func TestReflectOpensTheIntegrationPullRequestClosingTheSourceIssue(t *testing.T) {
 	for _, c := range []struct {
@@ -66,7 +66,7 @@ func TestReflectOpensTheIntegrationPullRequestClosingTheSourceIssue(t *testing.T
 }
 
 // 入力 challenge_issue を宣言していない定義（足す前に書き出したワークスペースの定義）は、渡されても読み飛ばして始める。
-// ほかの宣言していない入力は、いままでどおり誤り。組み込みの 3 つの定義は宣言している。
+// ほかの宣言していない入力は、いままでどおり誤り。システムの 3 つの定義は宣言している。
 func TestParseInputsAndTheChallengeIssueInput(t *testing.T) {
 	wf := &workflow.Workflow{ID: "old"}
 	got, err := parseInputs(wf, []string{"challenge_issue=42"})
@@ -139,7 +139,7 @@ func TestSkippingTheUndeclaredChallengeIssueIsReported(t *testing.T) {
 	}
 }
 
-// 組み込みの ticket・ticket-light・reflect は入力 challenge_issue を宣言し、取り込み元を読む段へ渡す。reflect は links の結果を open へ渡す。
+// システムの ticket・ticket-light・reflect は入力 challenge_issue を宣言し、取り込み元を読む段へ渡す。reflect は links の結果を open へ渡す。
 func TestEmbeddedDefinitionsPassTheChallengeIssue(t *testing.T) {
 	binding := func(t *testing.T, wf *workflow.Workflow, step, name string) string {
 		t.Helper()

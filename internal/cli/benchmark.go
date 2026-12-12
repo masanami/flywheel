@@ -35,9 +35,9 @@ var (
 	benchmarkPollInterval time.Duration
 )
 
-// checkBenchmarkContainers は、判定のコンテナの実行環境が使えるかを確かめる（初めてなら題材の像の取得に時間がかかる）。
+// checkBenchmarkContainers は、判定のコンテナの実行環境が使えるかを確かめる（初めてなら題材のイメージの取得に時間がかかる）。
 func checkBenchmarkContainers(ctx context.Context, a Args, setName string) error {
-	_, _ = fmt.Fprintln(a.Stderr, "コンテナの実行環境を確かめます（題材の像が手元に無ければ取得します）")
+	_, _ = fmt.Fprintln(a.Stderr, "コンテナの実行環境を確かめます（題材のイメージが手元に無ければ取得します）")
 	if err := core.CheckBenchmarkContainers(ctx, invoker.NewLauncherWithLookPath(a.LookPath), benchmarkSets, setName); err != nil {
 		return mapCoreErr(err)
 	}

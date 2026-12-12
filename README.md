@@ -31,7 +31,7 @@ AI が仕事を推し進めるほど、仕事の量と速さを決めるのは�
 
 ## 状態
 
-**M5〔移行と切り替え〕の途中**。M1〜M4.5 は出荷済み。既存ワークスペースを新しい Flywheel へ移行し、組み込みの開発フローで利用を再開する段階（M5 S3）にある。
+**M5〔移行と切り替え〕の途中**。M1〜M4.5 は出荷済み。既存ワークスペースを新しい Flywheel へ移行し、システムの開発フローで利用を再開する段階（M5 S3）にある。
 
 - 既定の開発主体は Claude Code。Codex 対応の簡略フローも利用できる。旧 2 repo は移行・アーカイブまで保守モードで残す。
 - 配布版が用意されるまではソースからのビルドと手動更新を基本とする。配布・導入・更新の簡便化は [#1465](https://github.com/masanami/flywheel/issues/1465) で進める。
@@ -46,7 +46,7 @@ AI が仕事を推し進めるほど、仕事の量と速さを決めるのは�
 
 - Git、Make、Go（[`go.mod`](go.mod) に指定された版）、Node.js 22.18.0 以上と npm。
 - [GitHub CLI](https://cli.github.com/)（`gh auth login` で利用対象のリポジトリにアクセスできるようにする）。
-- Claude 主体・Claude の別系統レビューには Claude Code（ログイン済み）。また、組み込みフローの機械処理には [claude-harness](https://github.com/masanami/claude-harness#インストール) プラグイン。組み込み開発フローは claude-harness 4.9.0 以上 6.0.0 未満に対応し、`claude-harness-run` が PATH に必要。プラグインとランチャーは claude-harness の README に従って導入する。
+- Claude 主体・Claude の別系統レビューには Claude Code（ログイン済み）。また、システムのフローの機械処理には [claude-harness](https://github.com/masanami/claude-harness#インストール) プラグイン。システムの開発フローは claude-harness 4.9.0 以上 6.0.0 未満に対応し、`claude-harness-run` が PATH に必要。プラグインとランチャーは claude-harness の README に従って導入する。
 - Codex CLI は Codex 主体または別系統のレビューを利用する場合に導入・ログインする。Codex 主体は App Server の stdio 接続（0.172.0 で確認）を使う。claude-harness の機械的な品質ゲート・CI スクリプトへの依存は現時点では残るが、Codex の簡略フローでは Claude の推論・スキルを呼ばない。
 
 ```sh
@@ -189,17 +189,17 @@ git clone https://github.com/example/app.git "$workspace/.flywheel/repos/app"
 既存の `.flywheel/agent.json` に `"primary_engine": "codex"` を追加する（既存の設定は残す）。未指定または `"claude"` は従来どおり。Codex CLI の認証と、ワークスペースの Codex 用規約（`AGENTS.md`）を確認する。
 
 - オーケストレーターの判断点と、新しく開始する対話は Codex を使う。進行中の対話は同じ実行主体を使い、切り替えるには新しい会話を開始する。
-- 通常の `ticket`（標準開発）・`ticket-light`（簡略開発）・`reflect`（反映）・`spec-draft`（仕様の下書き）は Codex 用の組み込み YAML を選ぶ。標準開発では、分析・差分レビューと懐疑確認・必要な E2E を行う。仕様の下書きは既存の課題から計画への流れで自動的に選ばれ、個別の委譲操作に設定しない。
+- 通常の `ticket`（標準開発）・`ticket-light`（簡略開発）・`reflect`（反映）・`spec-draft`（仕様の下書き）は Codex 用のシステム YAML を選ぶ。標準開発では、分析・差分レビューと懐疑確認・必要な E2E を行う。仕様の下書きは既存の課題から計画への流れで自動的に選ばれ、個別の委譲操作に設定しない。
 - Claude でも独立レビューする場合は、委譲操作の `flow` を `ticket-codex-claude-review`（標準）または `ticket-light-codex-claude-review`（簡略）に変更する。Claude の利用上限時は別系統レビューなしの `ticket` または `ticket-light` を使う。
 - 独自のフロー YAML では llm ステップの `engine: codex` または `engine: claude` を明示し、モデル・effort を既存の変数で指定する。Codex 主体のワークスペースでは曖昧な旧形式の YAML を暗黙に Claude で実行しない。別の主体へ既存セッションを引き継がない。
-- `flywheel flow export ticket` または `flywheel flow export ticket-light` は選択した組み込みの定義を出力する。Codex ではそれぞれ `ticket-codex.yaml`・`ticket-light-codex.yaml` になる。実行前に `flywheel flow check ticket` または `flywheel flow check ticket-light` を実行する。
+- `flywheel flow export ticket` または `flywheel flow export ticket-light` は選択したシステムの定義を出力する。Codex ではそれぞれ `ticket-codex.yaml`・`ticket-light-codex.yaml` になる。実行前に `flywheel flow check ticket` または `flywheel flow check ticket-light` を実行する。
 - Codex の費用はトークン内訳と API Standard 単価の概算で、実請求額ではない。モデル単価は `.flywheel/provider-prices.json` で更新できる（[既定の形式・単価](internal/adapters/codex/prices.json)）。計算根拠を記録し、不明な費用は不明と表示する。非標準速度・混在モデルなど単純な換算ができない場合は不明になる。予算超過時の停止は概算で、通知の遅れによる超過を許容する。
 - Codex の権限は利用者の設定を尊重する。判断点は read-only、無人のフローステップでは実行時の追加権限確認を自動許可しない。対話ではホストから受けた許可要求を表示する。Flywheel の反映承認・機械品質ゲートは従来どおり。
 
 関連仕様: [開発主体の選択](docs/features/provider-selection.md)。
 
 
-フローの権限モードは利用者の運用方針に合わせる。この例は `default`。自動実行に必要な許可が不足する場合は、Claude Code の設定を確認する。品質ゲートは「利用先リポジトリの品質検査」の例を参考に対象ごとに設定する。詳細は [GitHub Issue 取り込み](docs/features/m2-github-issue-ingest.md)、[委譲の宣言](docs/features/m3-invoker-delegation.md)、[組み込みフロー](docs/features/flow-port.md) を参照（旧形式の記述も含むため、上記の現行形式と照合する）。
+フローの権限モードは利用者の運用方針に合わせる。この例は `default`。自動実行に必要な許可が不足する場合は、Claude Code の設定を確認する。品質ゲートは「利用先リポジトリの品質検査」の例を参考に対象ごとに設定する。詳細は [GitHub Issue 取り込み](docs/features/m2-github-issue-ingest.md)、[委譲の宣言](docs/features/m3-invoker-delegation.md)、[システムのフロー](docs/features/flow-port.md) を参照（旧形式の記述も含むため、上記の現行形式と照合する）。
 
 ワークスペースの設定・ポジション・記憶は自身の Git リポジトリで管理できる。DB 本体（WAL/SHM を含む）、実行ログ・作業用 clone・worktree、認証情報は Git 管理の対象にしない。既存の除外規則により必要な設定が除外されていないことを確認する。
 
@@ -265,9 +265,22 @@ flywheel update --download-to "$candidate"
 
 旧 claude-flywheel からの移行は [共通移行手順（#1444）](https://github.com/masanami/flywheel/issues/1444) を参照。
 
-## ベンチマーク評価（準備中）
+## ベンチマーク評価
 
-選んだフローを同じ題材で回して比べる仕組み（`docs/features/benchmark.md`）。`flywheel benchmark start --flows ticket,ticket-light --set default --budget-usd 200` で始め、`flywheel benchmark status` で進み具合を見る。始められるのは端末か `--relayed --session --quote` を付けた実行だけ。組み込みの題材の組と判定はまだ入っていないので、いまの `start` は実行を作らずに終わる。
+選んだフローを同じ題材で回して成績を比べる仕組み（`docs/features/benchmark.md`）。題材の組は DeepSWE v1.1 の「デフォルト」（10 題材）と「フル」（30 題材。3 回ずつ）が flywheel のバイナリに入っていて、題材ごとの判定は、コンテナのイメージ（digest で固定）から起動したコンテナの中で試験を走らせて行う。そのため `docker`（または Docker 互換の CLI）が要る。ベンチマークを使わなければ要らない。イメージは `linux/amd64` だけで、初めて使うときに取得する（ネットワークとディスクの空きが要る）。
+
+```
+flywheel benchmark start --flows ticket,ticket-light --set default --budget-usd 200   # 始める（識別を返す）
+flywheel benchmark status [<識別>]                                                    # 進み具合・状態・費用の累計と上限
+flywheel benchmark stop <識別>                                                        # 止める
+flywheel benchmark resume <識別> [--budget-usd <額>]                                  # 続きから再開する
+flywheel benchmark results [--set default|full] [<識別>]                              # 成績の表（<識別> を付けると題材ごとの結果も出す）
+```
+
+- `start`・`resume` は、ターミナルで本人が確かめるか、`--relayed --session --quote` を付けた実行だけが行える。始める前に、回す試行の数（フロー × 題材 × 回数）と費用の上限を示し、コンテナを使える環境かをフローの費用を使う前に確かめる。
+- 別のベンチマークの実行が動いているときは、新しく始めることも再開することもできない。費用の上限で止まった実行は、`resume` に `--budget-usd` で上げた上限を付けて再開する。
+- ベンチマークの自動実行・自動採用はしない。始めるのも結果を使うのも、人の判断で行う。
+- 30 題材すべてを実物で回して確かめることは、まだ終わっていない（[#1453](https://github.com/masanami/flywheel/issues/1453)）。
 
 ## 画面でできること
 
@@ -309,7 +322,8 @@ repositories:
 - フローの開始時に選択したリストと宣言のハッシュを記録し、再開・再試行でもそのリストを使う。個々の終了コード、実行時間、結果は品質ステップの記録と実行ログに残る。途中で中断した場合も完了済みコマンドの結果をログで確認できる。検査はコミット済みの作業ツリーで行い、検査が失敗したり検査対象を変更したりした場合は通過扱いにしない。
 - 対象の設定がある場合はワークスペース側を優先する。ファイルがない、または対象リポジトリの設定がない場合は従来の `.claude-harness/quality-gate.json` / `.claude-harness/promotion-gate.json` に従う。不正な YAML や空の品質リストはフローを開始しない。
 - 品質検査の宣言（`quality-gate.json`）は、次の順で最初に見つかったものを使う。①ワークスペースの `.flywheel/quality-gates.yaml`（上の設定。在れば宛先も home も読まない）②PR の宛先（`origin/<base>`）のコミットの `.claude-harness/quality-gate.json`（在れば home は読まない）③利用者の home の `<根>/<owner>/<repo>/quality-gate.json`。`<根>` は環境変数 `HARNESS_HOME_DECLARATIONS_DIR`（絶対パス。相対パスなら run を始めない）で、無ければ `$HOME/.claude-harness/repos`。`<owner>/<repo>` は origin の URL から求め、ローカルのパスの origin では home を見ない。リポジトリに設定ファイルを置かずに、宣言を home だけに置ける。
-- home の宣言は Git の外にあるので、run を始めるとき（最初のステップが動く前）に、その run のフォルダ（`<ワークスペース>/.flywheel/flow/runs/<実行の識別>/declarations/home.json`）へ、home の宣言（`quality-gate.json`・`ci.json`・`promotion-gate.json`）の在る・無いと sha256 を控える。以後、品質検査のステップが home の宣言を読むたびに控えと照らし、**run の途中で home の宣言を変える・置く・消すと、そのステップは宣言を使わずに失敗する**（理由に「home の宣言が run の途中で変わった」旨が残る。変えた宣言を使うには新しい run を始める）。控えを作るのは、品質検査か上げる前の検査のステップを持つ run のうち、ワークスペースの品質検査の対象でないリポジトリの run だけ。控えを作れない（home の宣言が在るのに読めない・`HARNESS_HOME_DECLARATIONS_DIR` が絶対パスでない）ときは、宛先に宣言が在っても run を始めず、理由（読めない宣言の絶対パスなど）を返す。切り離して進める runner へは `HARNESS_HOME_DECLARATIONS_DIR` を渡すので、控えとステップは同じ根を読む。
+- home の宣言は Git の外にあるので、run を始めるとき（最初のステップが動く前）に、その run のフォルダ（`<ワークスペース>/.flywheel/flow/runs/<実行の識別>/declarations/home.json`）へ、home の宣言（`quality-gate.json`・`ci.json`・`promotion-gate.json`）の在る・無いと sha256 を控える。以後、品質検査のステップが home の宣言を読むたびに控えを読んで確かめ、**run の途中で home の宣言を変える・置く・消すと、そのステップは宣言を使わずに失敗する**（理由に「home の宣言が run の途中で変わった」旨が残る。変えた宣言を使うには新しい run を始める）。控えを作るのは、品質検査か上げる前の検査のステップを持つ run のうち、ワークスペースの品質検査の対象でないリポジトリの run だけ。控えを作れない（home の宣言が在るのに読めない・`HARNESS_HOME_DECLARATIONS_DIR` が絶対パスでない）ときは、宛先に宣言が在っても run を始めず、理由（読めない宣言の絶対パスなど）を返す。切り離して進める runner へは `HARNESS_HOME_DECLARATIONS_DIR` を渡すので、控えとステップは同じ根を読む。
+- 品質検査の宣言には、`rerun`（`test` と同じ形）を書ける。品質ゲートが通らずに終わった（落ちた・時間切れ）後、同じコミットで回し直すときに、`test` の代わりに回すコマンド（落ちた分・済んでいない分だけを回すもの）。コミットが変わったら `test` を回す。標準のフローでは、品質ゲートが落ちた・時間切れになったときに実行は失敗で終わらず、待ちで止まり、直すステップへ回すか、品質ゲートだけを回し直すかを選べる（`internal/flow/README.md` の「品質ゲートが落ちた・時間切れになったとき」）。
 - `ci.json`・`promotion-gate.json` を home から読むのと、それらの控えは、後の段（`docs/features/home-declarations.md` の S2・S3）で入る。この版で home から読むのは `quality-gate.json` だけ。
 - ワークスペース自身の Git リポジトリで YAML を管理できる。既存の除外規則が `.flywheel/*` なら `!.flywheel/quality-gates.yaml` を追加する。対象リポジトリの CI 設定は変更しない。
 
@@ -321,7 +335,7 @@ repositories:
 make check
 ```
 
-ブラウザの試験（Playwright。偽の API の上で画面を操作する）は `make e2e`。タスクの PR のゲート（claude-harness の品質ゲートの宣言 `.claude-harness/quality-gate.json`）は `make gate-pr`（宛先が統合ブランチなら変えた所だけの軽い検査、ほかは `make gate`）。フルのゲートは `make gate`（`make check` の後に `make e2e`）で、統合ブランチを main へ上げる組み込みの `reflect` フローで回す（宣言 `.claude-harness/promotion-gate.json`）。ワークスペースのフロー定義で検査を省くこともできる。
+ブラウザの試験（Playwright。偽の API の上で画面を操作する）は `make e2e`。タスクの PR のゲート（claude-harness の品質ゲートの宣言 `.claude-harness/quality-gate.json`）は `make gate-pr`（宛先が統合ブランチなら変えた所だけの軽い検査、ほかは `make gate`）。フルのゲートは `make gate`（`make check` の後に `make e2e`）で、統合ブランチを main へ上げるシステムの `reflect` フローで回す（宣言 `.claude-harness/promotion-gate.json`）。ワークスペースのフロー定義で検査を省くこともできる。
 初回は Playwright のブラウザを用意する。
 
 ```sh

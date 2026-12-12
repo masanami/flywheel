@@ -294,6 +294,7 @@ export interface ShowChallenge {
   integration_ref: string | null;
   priority: string | null;
   reporter: string;
+  source_issue_scope: string | null;
   spec_base_path: string | null;
   spec_cost_usd: number;
   spec_draft: SpecDraft | null;
@@ -1054,7 +1055,9 @@ export interface ApprovalPlan {
   budget_limit_reason: string | null;
   budget_limit_usd: number | null;
   budget_usd: number | null;
+  has_source_binding: boolean;
   issue_repo?: string | null;
+  source_issue_scope: string | null;
   summary: string | null;
   tasks: ApprovalPlanTask[];
   topics: PlanTopic[];

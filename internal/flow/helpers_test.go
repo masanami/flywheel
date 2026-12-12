@@ -316,3 +316,31 @@ func (f *fixture) dumpRun(id string) {
 		f.t.Logf("--- %s (tail)\n%s", n, b)
 	}
 }
+
+// sendQualityFailureToFix は、品質ゲートが落ちた待ち（quality-failed。#1901）で止まるのを待ち、fix（直すステップへ回す）で解く。
+// 解いた後は、続きの runner が動いている（呼び出し側が、次の待ちを待つ）。
+func (f *fixture) sendQualityFailureToFix(id string) {
+	f.t.Helper()
+	d := f.waitState(id, "waiting")
+	f.waitRunnerExit(id)
+	if d.RequestedAction == nil || d.RequestedAction.Kind != "answer" || !strings.Contains(d.RequestedAction.Text, "gate quality-failed") {
+		f.dumpRun(id)
+		f.t.Fatalf("waiting but not at quality-failed: %+v (%s)", d.RequestedAction, d.Summary)
+	}
+	if _, errOut, code := f.resume(ResumeOptions{ID: id, Unit: "main", Input: "fix", HasInput: true, PermissionMode: "auto", DelegatedRun: "R-resume"}); code != ExitOK {
+		f.t.Fatalf("resume exit %d\n%s", code, errOut)
+	}
+}
+
+// runToReviewFixingQuality は runToReview と同じだが、途中で品質ゲートが 1 回落ちる実行で、落ちた待ちを fix で解いてからレビュー待ちまで待つ。
+func (f *fixture) runToReviewFixingQuality() string {
+	f.t.Helper()
+	d, errOut, code := f.start()
+	if code != ExitOK || d.RunID == nil || *d.RunID == "" {
+		f.t.Fatalf("start exit %d\n%s", code, errOut)
+	}
+	id := *d.RunID
+	f.sendQualityFailureToFix(id)
+	f.reviewWait(id)
+	return id
+}

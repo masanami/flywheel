@@ -1,1 +1,1 @@
-{"test": "make gate-pr"}
+{"test": "make gate-pr", "rerun": "make gate-pr-rerun"}

@@ -19,7 +19,7 @@ import (
 // flywheel flow approve の配線の試験。実行は、人が決める関門だけを持つワークスペースの定義で作る（claude を起動せずに
 // 関門で待つ）。関門を解く規則そのものは internal/flow の試験が持つ。
 
-// 最初の段は関門にできないので、偽のプラグインのスクリプトを呼ぶ段から関門へ進む（出力の型は組み込みのものを借りる）。
+// 最初の段は関門にできないので、偽のプラグインのスクリプトを呼ぶ段から関門へ進む（出力の型はシステムのものを借りる）。
 const humanGateOnlyFlow = `schema: harness.workflow/v1
 id: gate-only
 steps:

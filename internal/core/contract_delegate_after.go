@@ -868,6 +868,22 @@ func canRouteToSupervisor(j JudgmentInvoker, decl *AgentDeclaration) bool {
 	return j != nil && decl != nil && decl.Supervisor
 }
 
+// contractWaitRunRecordDir は、スーパーバイザーが先に受ける契約の待ち ra で、その待ちの実行の記録の場所（ワークスペースの根からの相対）を返す。
+// requested_action.run_record_basis が真のときだけ組み立てる（偽・予算の関門・外部の run の ID が 1 つのパスの要素として正しくないときは空）。
+// 場所は契約の実行の外部の run の ID から flywheel が作る（委譲先が出力に書いた場所は使わない）。接続ツールの形が flow のときだけ作る。
+func contractWaitRunRecordDir(c *Connector, ra *ContractRequestedAction, externalRunID string) string {
+	// 実行の記録の置き場は、組み込みのフロー（form: flow）の run のものだけ。外部の run の ID は接続ツールごとにしか一意でないので、
+	// form: cli の接続ツールが同じ ID を返しても、組み込みのフローのほかの run の記録を指さない。
+	if c == nil || c.Form != ConnectorFormFlow || ra == nil || !ra.RunRecordBasis || ra.Budget != nil {
+		return ""
+	}
+	dir, ok := runRecordLocation(externalRunID)
+	if !ok {
+		return ""
+	}
+	return dir
+}
+
 // answerSupervisorWait は、契約の run が回答を待っていて、スーパーバイザーが先に受ける待ち（waitsForSupervisor）のとき、判断点 SV を呼ぶ。
 // 答えたら宣言の resume で答えを返し（選択肢があれば選んだ選択肢、無ければ文）、保留は作らない。
 // 上げる判定・判断点の失敗・答えを返せなかったとき・再開の上限は、オーナーの保留（止まり方 child_question）にする。そのタスクを進めてよくなければ（mayProceedOn）何もしない。
@@ -881,11 +897,12 @@ func (s *Store) answerSupervisorWait(ctx context.Context, in ContractPollInput, 
 		text = strings.TrimSpace(rep.Summary)
 	}
 	waitQuestion := contractWaitingQuestion(rep.ExternalRunID, rep.Summary, ra, resumeCarriesAnswer(connector))
+	runRecordDir := contractWaitRunRecordDir(connector, ra, rep.ExternalRunID)
 	var command []string
 	route, err := s.routeChildQuestions(ctx, childRouteParams{
 		Decl: in.AgentDecl, Judgment: in.Judgment, CycleID: in.CycleID, Cycle: in.Cycle,
 		ChallengeID: row.ChallengeID, TaskID: row.TaskID, Question: waitQuestion,
-		Questions: []ChildQuestion{{Question: text, Options: ra.Options}},
+		Questions: []ChildQuestion{{Question: text, Options: ra.Options}}, RunRecordDir: runRecordDir,
 		// 答えを返す resume の引数を、答えを記録する前に埋める（埋められなければ、答えは記録せず失敗の記録にして上げる）。
 		Prepare: func(answers []SVAnswer) error {
 			if !resumeCarriesAnswer(connector) {

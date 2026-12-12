@@ -153,7 +153,7 @@ func TestRelocateDoesNotRejectAllowPRMerge(t *testing.T) {
 	}
 }
 
-// ワークスペースの定義で始めた実行の llm のステップには、gh pr merge の拒否を渡す。組み込みの ticket-light を置き換える名前と、
+// ワークスペースの定義で始めた実行の llm のステップには、gh pr merge の拒否を渡す。システムの ticket-light を置き換える名前と、
 // ステップの名前 merge（宣言の無い前の実行を許す移行の扱いが見る名前）でも同じ。
 func TestWorkspaceFlowLLMStepsMayNotMergePR(t *testing.T) {
 	f := newFixture(t, "5.3.0")
@@ -180,7 +180,7 @@ func TestWorkspaceFlowLLMStepsMayNotMergePR(t *testing.T) {
 	}
 }
 
-// 組み込みのすべての定義は、flow export で書き出すと allow_pr_merge のキーを含まず、書き出した直後のまま flow check を通る。
+// システムのすべての定義は、flow export で書き出すと allow_pr_merge のキーを含まず、書き出した直後のまま flow check を通る。
 func TestEveryExportedBuiltinHasNoAllowPRMergeAndPassesTheCheck(t *testing.T) {
 	names := embeddedNames()
 	if len(names) == 0 {
@@ -206,7 +206,7 @@ func TestEveryExportedBuiltinHasNoAllowPRMergeAndPassesTheCheck(t *testing.T) {
 			if code := Check(env, CheckOptions{Names: []string{name}, JSON: true}); code != ExitOK {
 				t.Fatalf("check exit %d\n%s\n%s", code, out, errb)
 			}
-			// 組み込みではなく、書き出したファイルを検査している。
+			// システムではなく、書き出したファイルを検査している。
 			if !strings.Contains(out.String(), `"source": "workspace"`) {
 				t.Errorf("check did not read the exported file:\n%s", out)
 			}

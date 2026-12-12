@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// #1536: 完了の検証（J5）の入力の「照合の結果」に、フローの Linux の CI の記録を、検証する版（PR の head）と照らして載せる。
+// #1536: 完了の検証（J5）の入力の「照合の結果」に、フローの Linux の CI の記録を、検証する版（PR の head）と突き合わせて載せる。
 // intakeFixture の PR の head は prChecks の "abc123"。
 
 // linuxCIOut は、フロー flow の契約の出力。steps に Linux の CI のステップ（linux-ci）があるのは withStep のとき。

@@ -7,7 +7,7 @@ import (
 	"github.com/masanami/flywheel/internal/core/coretest"
 )
 
-// フローのカスタマイズ S1: タスクの詳細の委譲先の実行に、動いた定義の出どころ（ワークスペースの定義か組み込みか）とハッシュの先頭 12 文字を出す
+// フローのカスタマイズ S1: タスクの詳細の委譲先の実行に、動いた定義の出どころ（ワークスペースの定義かシステムか）とハッシュの先頭 12 文字を出す
 // （show のテキストと --json）。記録の無い実行は出さない（--json は null）。
 func TestShow_TaskDelegateShowsTheFlowDefinition(t *testing.T) {
 	t.Parallel()

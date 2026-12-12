@@ -28,7 +28,7 @@ func stepNames(d contractDoc) []string {
 	return out
 }
 
-// 組み込みの ticket を指定つきで始める（統合ブランチは使わない）と、定義で先にある integration は通らず、
+// システムの ticket を指定つきで始める（統合ブランチは使わない）と、定義で先にある integration は通らず、
 // commit の後の sync に入ろうとした所で、そのステップを始めずに succeeded で終わる。そこまでのステップの記録は残る。
 // 受入基準 AC-7f3803a3・AC-aecd12a7・AC-2b0655ea。
 func TestStopBeforePullRequestEndsTicketBeforeSync(t *testing.T) {

@@ -132,6 +132,7 @@ func TestRejectsKinds(t *testing.T) {
 		{"pull-request without title", "closes: $inputs.n, title: $steps.a.branch, summary", "closes: $inputs.n, summary", "title is required for kind pull-request"},
 		{"pull-request with an unknown input", "residual_findings: $steps.a.items }", "residual_findings: $steps.a.items, body: $steps.a.free }", `"body" is not an input of kind pull-request`},
 		{"pull-request findings of a wrong type", "residual_findings: $steps.a.items }", "residual_findings: $steps.a.free }", "takes residual_findings as array, not string"},
+		{"pull-request criteria_tests of a wrong type", "residual_findings: $steps.a.items }", "residual_findings: $steps.a.items, criteria_tests: $steps.a.free }", "takes criteria_tests as array, not string"},
 		{"pull-request misses updated", "    on: { opened: merged, updated: merged }\n", "    on: { opened: merged }\n", `outcome "updated" is not covered`},
 		{"reference to a missing pull-request field", "with: { pr: $steps.pr.pr_number }", "with: { pr: $steps.pr.number }", `no field "number"`},
 
@@ -219,5 +220,13 @@ func TestShippedTicketWorkflowIsValid(t *testing.T) {
 	}
 	if r := wf.Step("review"); r == nil || r.GateType != GateInput || r.Decider != DeciderAny {
 		t.Errorf("review gate = %+v (want an input gate with decider any)", r)
+	}
+}
+
+// publish（pull-request）の with に criteria_tests（配列）を渡せる。
+func TestPullRequestAcceptsCriteriaTests(t *testing.T) {
+	src := strings.Replace(kindsBase, "residual_findings: $steps.a.items }", "residual_findings: $steps.a.items, criteria_tests: $steps.a.items }", 1)
+	if err := check(t, src); err != nil {
+		t.Fatalf("criteria_tests as an array must be accepted: %v", err)
 	}
 }

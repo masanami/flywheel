@@ -1,7 +1,7 @@
 package invoker
 
 // このファイルは core.BenchmarkContainers（ベンチマークの判定のコンテナ）の実装。docker のコマンドを起動するだけで、
-// どの像をどう走らせて何を通過とするかは core が決める。
+// どのイメージをどう走らせて何を通過とするかは core が決める。
 
 import (
 	"bytes"

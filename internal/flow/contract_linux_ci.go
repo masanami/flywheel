@@ -6,7 +6,7 @@ import (
 	"github.com/masanami/flywheel/internal/flow/runstate"
 )
 
-// linuxCIStepID は、Linux の CI を回すステップの id（組み込みのフローと、それと同じ形のワークスペースの定義が使う名前。#1536）。
+// linuxCIStepID は、Linux の CI を回すステップの id（システムのフローと、それと同じ形のワークスペースの定義が使う名前。#1536）。
 const linuxCIStepID = "linux-ci"
 
 // contractLinuxCI は契約の linux_ci: Linux の CI のステップの出力（scripts/linux-ci.sh の出力。型は schemas/linux-ci.json）のうち、

@@ -51,7 +51,11 @@ func TestContractGraphListsTheDefinitionsStepsAndTransitions(t *testing.T) {
 		{"implement", "deviation", "design-deviation"}, // gate の遷移
 		{"ci", "timeout", "ci-pending"},                // retry が尽きたときの行き先
 		{"review", "respond", "respond"},               // ゲートから出る goto
-		{"land", "mismatch", "review"},                 // 戻りの遷移
+		{"quality", "fail", "quality-failed"},          // #1901: 落ちたら待ちで止まる
+		{"quality", "step_timeout", "quality-stalled"}, // #1901: 時間切れ（予約の結果）も待ちで止まる
+		{"quality-failed", "rerun", "quality"},         // #1901: 品質ゲートだけを回し直す
+		{"quality-failed", "fix", "fix"},
+		{"land", "mismatch", "review"}, // 戻りの遷移
 	} {
 		if !graphHas(g, tr[0], tr[1], tr[2]) {
 			t.Errorf("transition %s --%s--> %s is missing", tr[0], tr[1], tr[2])

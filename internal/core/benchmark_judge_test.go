@@ -177,7 +177,7 @@ func TestBenchmarkContainerJudge_Verdicts(t *testing.T) {
 		{"test.patch が当たらない", fakeContainers{output: "x\n[verifier] ERROR: test.patch failed to apply\n", startErr: boom}, false, BenchmarkReasonNotApplicable},
 		{"reward.json が無い", fakeContainers{output: "crash", startErr: boom}, false, BenchmarkReasonNotRunnable},
 		{"reward.json が読めない", fakeContainers{reward: `not json`}, false, BenchmarkReasonNotRunnable},
-		{"像を取得できない", fakeContainers{pullErr: boom}, false, BenchmarkReasonNotRunnable},
+		{"イメージを取得できない", fakeContainers{pullErr: boom}, false, BenchmarkReasonNotRunnable},
 		{"コンテナを作れない", fakeContainers{createErr: boom}, false, BenchmarkReasonNotRunnable},
 		{"コンテナへ渡せない", fakeContainers{copyErr: boom}, false, BenchmarkReasonNotRunnable},
 	} {
@@ -249,7 +249,7 @@ func TestCheckBenchmarkContainers_RefusesAnUnusableRuntimeWithTheReasonAndHowToP
 	small.host.MemTotalBytes = 15<<29 - 1
 	noImage, noCreate, noStart, noDocker := readyContainers(), readyContainers(), readyContainers(), readyContainers()
 	noImage.pullErr, noCreate.createErr, noStart.startErr, noDocker.hostErr = boom, boom, boom, boom
-	for name, c := range map[string]*fakeContainers{"docker が応答しない": noDocker, "メモリが足りない": small, "像を取得できない": noImage, "コンテナを作れない": noCreate, "amd64 を起動できない": noStart} {
+	for name, c := range map[string]*fakeContainers{"docker が応答しない": noDocker, "メモリが足りない": small, "イメージを取得できない": noImage, "コンテナを作れない": noCreate, "amd64 を起動できない": noStart} {
 		err := CheckBenchmarkContainers(context.Background(), c, smallBenchmarkSets(), "default")
 		if !errors.Is(err, ErrBenchmarkContainersUnavailable) || !errors.Is(err, ErrValidation) {
 			t.Errorf("%s: err = %v", name, err)

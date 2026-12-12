@@ -306,6 +306,9 @@ type Step struct {
 	// true なら claude の子の環境の CLAUDE_CODE_EFFORT_LEVEL に effort の値を入れ、スキルやサブエージェントの後もその値で走らせる。
 	// 書かなければ入れない（レビュアーなどを起動するステップは、エージェントやスキルの定義の effort に任せる）。
 	PinEffort bool
+	// ReadOnly は read_only: true。llm のステップにだけ書ける。true ならエンジンが起動の前と出力を受けた後の作業ツリーの状態
+	// （git status --porcelain に相当する一覧）を比べ、違えばエージェントの出力に関わらずステップを失敗にする。
+	ReadOnly bool
 	// AllowPRMerge は allow_pr_merge: true（#1282）。llm のステップにだけ書ける。true なら claude に gh pr merge の拒否を渡さない
 	// （既定ブランチへの git push の拒否は渡す）。AllowPRMergeSet はキーを書いたか（移行の間の扱いを決めるのに使う）、
 	// AllowPRMergeLine はキーの行。文法はキーを受けるが、ワークスペースの定義に書くと internal/flow の検査が誤りにする
@@ -329,6 +332,10 @@ type Step struct {
 	// Refresh はゲートで待っている間に取り直すもの（§5.6.2）。書けるのは RefreshPRHead だけで、input 型のゲートにだけ書ける。
 	// 書かなければ空。status は、この印のあるゲートで待っている unit の PR の先頭を gh で読み直す。
 	Refresh string
+	// RunRecordBasis はゲートの run_record_basis: true。この待ちでは、スーパーバイザーが「待ちを出した実行の記録」を根拠に示してよい、という印
+	// （既定は偽）。契約の requested_action に run_record_basis: true として出る。書けるのは、答える者が人に限らない input 型のゲート
+	// （decider が parent・any）だけ。人あて（human）のゲートと observe 型のゲートに書いた定義は、定義の検査が断る。
+	RunRecordBasis bool
 
 	// select 種類（§3.2・Q12）: 参照 1 つ。その enum 値がそのまま outcome になる（読み込み時に SelectOutcomes へ解決する）
 	Value          *Ref

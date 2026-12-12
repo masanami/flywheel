@@ -67,7 +67,7 @@ func (f *fixture) callStdin(n int) string {
 	return string(b)
 }
 
-// builtinPromptHead は組み込みの指示文の 1 行目。
+// builtinPromptHead はシステムの指示文の 1 行目。
 func builtinPromptHead(t *testing.T, name string) string {
 	t.Helper()
 	b, err := fs.ReadFile(assets.FS, "workflows/prompts/"+name)
@@ -78,7 +78,7 @@ func builtinPromptHead(t *testing.T, name string) string {
 	return head
 }
 
-// 組み込みに無い名前のワークスペースの定義で始められる。指示文はワークスペースのものを先に使い、無ければ組み込みへ落ちる。
+// システムに無い名前のワークスペースの定義で始められる。指示文はワークスペースのものを先に使い、無ければシステムへ落ちる。
 // 実行は実行のフォルダの写しで動き、途中でワークスペースの定義と指示文を書き換え（壊し）ても、再開は写しで最後まで進む。
 // 契約に definition（workspace と定義のハッシュ）が載る。
 func TestWorkspaceDefinitionNewNameRunsFromTheCopy(t *testing.T) {
@@ -103,7 +103,7 @@ func TestWorkspaceDefinitionNewNameRunsFromTheCopy(t *testing.T) {
 	if w.Definition == nil || w.Definition.Source != "workspace" || w.Definition.SHA256 != wantHash {
 		t.Errorf("status: definition = %+v", w.Definition)
 	}
-	// 1 つ目のステップは、ワークスペースに置いていない指示文 → 組み込みのもの。
+	// 1 つ目のステップは、ワークスペースに置いていない指示文 → システムのもの。
 	if got := f.callStdin(1); !strings.Contains(got, builtinPromptHead(t, "sync-resolve.md")) {
 		t.Errorf("step greet did not use the built-in prompt:\n%s", got)
 	}
@@ -140,7 +140,7 @@ func TestWorkspaceDefinitionNewNameRunsFromTheCopy(t *testing.T) {
 	}
 }
 
-// 組み込みと同じ名前の定義をワークスペースに置くと、その名前のフローはワークスペースの定義で始まる。
+// システムと同じ名前の定義をワークスペースに置くと、その名前のフローはワークスペースの定義で始まる。
 func TestWorkspaceDefinitionReplacesTheBuiltin(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "ticket")
@@ -159,7 +159,7 @@ func TestWorkspaceDefinitionReplacesTheBuiltin(t *testing.T) {
 	}
 }
 
-// 検査を通らないワークスペースの定義では始めない（組み込みへも落ちない）。契約の failed の理由にファイルと行が出る。
+// 検査を通らないワークスペースの定義では始めない（システムへも落ちない）。契約の failed の理由にファイルと行が出る。
 func TestBrokenWorkspaceDefinitionDoesNotStart(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	src := f.placeFlow("hello", "ticket")
@@ -206,7 +206,7 @@ func TestWorkspaceSchemasOrScriptsAreRejected(t *testing.T) {
 	}
 }
 
-// 組み込みの定義は組み込みの指示文だけを使い（ワークスペースの prompts/ を見ない）、契約の definition は builtin と YAML の sha256。
+// システムの定義はシステムの指示文だけを使い（ワークスペースの prompts/ を見ない）、契約の definition は builtin と YAML の sha256。
 func TestBuiltinDefinitionIgnoresWorkspacePrompts(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	writeFile(t, filepath.Join(FlowsDir(f.ws), "prompts", "ticket-analyze.md"), "WORKSPACE-ANALYZE\n", 0o644)
@@ -250,7 +250,7 @@ func TestReopenRefusesATamperedCopy(t *testing.T) {
 	}
 }
 
-// export は組み込みの定義の YAML だけを書き出す。既にあれば上書きせず、組み込みに無い名前と合わせて誤り。
+// export はシステムの定義の YAML だけを書き出す。既にあれば上書きせず、システムに無い名前と合わせて誤り。
 func TestExport(t *testing.T) {
 	ws := t.TempDir()
 	writeFile(t, filepath.Join(ws, ".flywheel", "keep"), "", 0o644)
@@ -286,7 +286,7 @@ func TestExport(t *testing.T) {
 	}
 }
 
-// check の JSON の inputs は定義が宣言している入力の名前。組み込みのタスクを実装するフローは task_file・task_id・worktree を
+// check の JSON の inputs は定義が宣言している入力の名前。システムのタスクを実装するフローは task_file・task_id・worktree を
 // すべて宣言し、reflect・spec-draft はどれも宣言しない（ベンチマークで回せるフローの見分けに使う）。
 func TestCheckReportsTheDeclaredInputs(t *testing.T) {
 	f := newFixture(t, "5.3.0")
@@ -311,7 +311,7 @@ func TestCheckReportsTheDeclaredInputs(t *testing.T) {
 	}
 }
 
-// check: 置いた定義をすべて検査し、1 つでも通らなければ 1。JSON は約束の形。名前を渡せば、置いていない名前は組み込みを検査する。
+// check: 置いた定義をすべて検査し、1 つでも通らなければ 1。JSON は約束の形。名前を渡せば、置いていない名前はシステムを検査する。
 func TestCheck(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello")
@@ -373,12 +373,12 @@ func TestCheck(t *testing.T) {
 	// テキスト: 定義ごとの 1 行と「ファイル:行: 理由」。
 	code, out = check(CheckOptions{})
 	if code != ExitFailed || !strings.Contains(out, "hello\tワークスペース（新しい名前）\t通った\t"+byName["hello"].SHA256[:12]) ||
-		!strings.Contains(out, "ticket\tワークスペース（組み込みの置き換え）\t通った") || !strings.Contains(out, "broken\tワークスペース（新しい名前）\t通らなかった\t-") ||
+		!strings.Contains(out, "ticket\tワークスペース（システムの置き換え）\t通った") || !strings.Contains(out, "broken\tワークスペース（新しい名前）\t通らなかった\t-") ||
 		!strings.Contains(out, bad+":") {
 		t.Errorf("text output:\n%s", out)
 	}
 
-	// 名前を渡す: 通るものだけなら 0。置いていない名前は組み込み。
+	// 名前を渡す: 通るものだけなら 0。置いていない名前はシステム。
 	if code, out := check(CheckOptions{Names: []string{"hello", "reflect"}, JSON: true}); code != ExitOK || !strings.Contains(out, `"kind": "builtin"`) {
 		t.Errorf("check hello reflect: exit %d\n%s", code, out)
 	}
@@ -388,7 +388,7 @@ func TestCheck(t *testing.T) {
 	if code, _ := check(CheckOptions{Names: []string{"no-such-flow"}}); code != ExitFailed {
 		t.Errorf("check of an unknown name exit %d", code)
 	}
-	// 書き出した組み込みの定義はそのまま通り、ハッシュは置き換えとして出る。
+	// 書き出したシステムの定義はそのまま通り、ハッシュは置き換えとして出る。
 	if err := os.Remove(filepath.Join(FlowsDir(f.ws), "ticket.yaml")); err != nil {
 		t.Fatal(err)
 	}
@@ -396,13 +396,13 @@ func TestCheck(t *testing.T) {
 	if code := Export(env, "ticket"); code != ExitOK {
 		t.Fatal("export failed")
 	}
-	if code, out := check(CheckOptions{Names: []string{"ticket"}}); code != ExitOK || !strings.Contains(out, "組み込みの置き換え）\t通った") {
+	if code, out := check(CheckOptions{Names: []string{"ticket"}}); code != ExitOK || !strings.Contains(out, "システムの置き換え）\t通った") {
 		t.Errorf("exported ticket: exit %d\n%s", code, out)
 	}
 }
 
 // 定義・指示文・置き場・指示文の置き場がシンボリックリンク（や通常のファイルでないもの）なら、置き場の外を読まずに
-// start も check も誤りにする（problems にファイルと理由）。指示文は組み込みへも落ちない。
+// start も check も誤りにする（problems にファイルと理由）。指示文はシステムへも落ちない。
 func TestWorkspaceSymlinksAreRejected(t *testing.T) {
 	outside := func(t *testing.T, name, body string) string {
 		p := filepath.Join(t.TempDir(), name)

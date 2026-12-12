@@ -430,9 +430,11 @@ fi
 printf '%s\n' '{"result":"pass","auto_fix":{},"gates":{"test":{"status":"pass"}}}'
 `, 0o755)
 	id := c.start("ticket")
+	c.f.sendQualityFailureToFix(id) // #1901: 落ちたら待ちで止まる。fix で直すステップへ回す
+	c.f.waitRunnerExit(id)
 	c.waitReview(id)
 	l := c.f.lightEvents(id)
-	if !slices.Contains(l.all, "quality:fail→fix") || !slices.Contains(l.all, "quality:pass→publish") {
+	if !slices.Contains(l.all, "quality:fail→quality-failed") || !slices.Contains(l.all, "quality-failed:fix→fix") || !slices.Contains(l.all, "quality:pass→publish") {
 		t.Errorf("mechanical quality failure was bypassed: %v", l.all)
 	}
 	assertBefore(t, l.started, "quality", "fix")
