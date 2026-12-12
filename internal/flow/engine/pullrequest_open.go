@@ -81,9 +81,13 @@ func (c *prCtx) open() result {
 	if closes < 0 {
 		return stepError("with.closes must be an issue number (0 to write no closing keyword)")
 	}
+	keepOpen := c.number("keep_open") // 閉じない Issue（範囲が一部だけの課題の取り込み元。0・省略は無し）。1 以上なら、その番号に Closes を書かず Refs を書く
+	if keepOpen < 0 {
+		return stepError("with.keep_open must be an issue number (0 for none)")
+	}
 	bodyRel := filepath.Join(runstate.LogsDir, fmt.Sprintf("%s.%d.body.md", c.step.ID, c.attempt))
 	bodyPath := filepath.Join(c.e.Run.Dir, bodyRel)
-	if err := os.WriteFile(bodyPath, []byte(renderIntegrationPRBody(summary, merged, closes, c.runID, c.str("challenge_id"))), 0o644); err != nil {
+	if err := os.WriteFile(bodyPath, []byte(renderIntegrationPRBody(summary, merged, closes, keepOpen, c.runID, c.str("challenge_id"))), 0o644); err != nil {
 		return result{err: err}
 	}
 	argv, r = c.gh("pr", "create", "--base", base, "--head", head, "--title", neutralizeClosing(title), "--body-file", bodyPath)
@@ -122,7 +126,9 @@ var (
 // issueLinks は、入ったタスクの PR の本文のうち、行の全体が `Closes #<番号>`・`Refs #<番号>` の形の行だけを集める（publish が書く形。RenderPRBody）。
 // sourceCloses（課題の取り込み元の Issue。0 は無し）は、タスクの PR の本文に無くても closes に入れる。
 // 重複は除き、両方に在る番号は Closes だけにする。
-func issueLinks(prs []mergedPR, sourceCloses int) (closes, refs []int) {
+// keepOpen（閉じない Issue。0 は無し）が 1 以上なら、その番号は Closes に入れず、タスクの PR の本文に無くても Refs に入れる
+// （sourceCloses が同じ番号でも Closes を残さない）。
+func issueLinks(prs []mergedPR, sourceCloses, keepOpen int) (closes, refs []int) {
 	cs, rs := map[int]bool{}, map[int]bool{}
 	if sourceCloses > 0 {
 		cs[sourceCloses] = true
@@ -138,6 +144,10 @@ func issueLinks(prs []mergedPR, sourceCloses int) (closes, refs []int) {
 			}
 		}
 	}
+	if keepOpen > 0 {
+		delete(cs, keepOpen)
+		rs[keepOpen] = true
+	}
 	for n := range cs {
 		closes = append(closes, n)
 	}
@@ -152,9 +162,9 @@ func issueLinks(prs []mergedPR, sourceCloses int) (closes, refs []int) {
 }
 
 // renderIntegrationPRBody は統合ブランチ → 既定ブランチの PR の本文を、決定的に作る。Closes・Refs の行は、gh で読んだタスクの PR の本文から写したものと、
-// 入力の sourceCloses（0 は無し）の Closes の行だけで、
+// 入力の sourceCloses（0 は無し）の Closes の行だけで（keepOpen が 1 以上なら、その番号は Refs の行にする）、
 // summary（LLM の出力）からは作らない（summary の中の Issue を閉じる記法は無効にする）。
-func renderIntegrationPRBody(summary string, prs []mergedPR, sourceCloses int, runID, challengeID string) string {
+func renderIntegrationPRBody(summary string, prs []mergedPR, sourceCloses, keepOpen int, runID, challengeID string) string {
 	var b strings.Builder
 	b.WriteString("## 概要\n\n")
 	if s := strings.TrimSpace(neutralizeClosing(summary)); s != "" {
@@ -173,7 +183,7 @@ func renderIntegrationPRBody(summary string, prs []mergedPR, sourceCloses int, r
 		}
 		b.WriteString("\n")
 	}
-	closes, refs := issueLinks(prs, sourceCloses)
+	closes, refs := issueLinks(prs, sourceCloses, keepOpen)
 	if len(closes)+len(refs) > 0 {
 		b.WriteString("## Issue 参照\n\n")
 		for _, n := range closes {
