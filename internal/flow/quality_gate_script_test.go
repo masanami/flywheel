@@ -193,7 +193,7 @@ func (r *qgRepo) env(extra ...string) []string {
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		switch k {
-		case "HARNESS_HOME_DECLARATIONS_DIR", "HARNESS_RUN_DIR", "HARNESS_WORKSPACE_QUALITY_GATE", "HARNESS_SCRIPTS_DIR", "HARNESS_PLUGIN_VERSION", "HOME", "TMPDIR":
+		case "HARNESS_HOME_DECLARATIONS_DIR", "HARNESS_RUN_DIR", "HARNESS_WORKSPACE_QUALITY_GATE", "HARNESS_SCRIPTS_DIR", "HARNESS_PLUGIN_VERSION", "HARNESS_PR_BASE", "HOME", "TMPDIR":
 			continue
 		}
 		env = append(env, kv)
@@ -748,6 +748,20 @@ func (r *qgRepo) gateDir(doc qgDoc, gate string) (string, bool) {
 		return "", false
 	}
 	return *g.Dir, true
+}
+
+// ゲートのコマンドは、PR の宛先（--base の値）を環境変数 HARNESS_PR_BASE で受け取る（PR を作る前に回るので、
+// 宛先で検査の範囲を変えるコマンドは、開いた PR や上流の設定から宛先を読めない）。
+func TestQualityGatePassesTheDestinationToTheGateCommands(t *testing.T) {
+	r := newQGDirRepo(t)
+	r.writeBase("quality-gate.json", `{"test": "echo pr-base=[$HARNESS_PR_BASE]"}`+"\n")
+	res := r.runQG("HARNESS_PR_BASE=stale-value-from-the-caller")
+	if res.code != 0 || res.doc.Result != "pass" {
+		t.Fatalf("code %d doc %+v\nstderr %s", res.code, res.doc, res.errOut)
+	}
+	if want := "pr-base=[main]"; !strings.Contains(res.errOut, want) {
+		t.Fatalf("the gate command did not receive the destination (want %q):\n%s", want, res.errOut)
+	}
 }
 
 // ゲートの値が {"cmd","dir"} なら、そのディレクトリ（リポジトリのルートからの相対パス）で実行される。
