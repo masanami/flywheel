@@ -93,7 +93,7 @@ steps:
     with: { issue: $steps.resolve.issue, task_file: $steps.resolve.task_file }
     output: schemas/implement-result.json
     budget_usd: 15
-    timeout: 90m
+    timeout: 150m
     on:
       pass:      self-review                        # セルフレビューは実装のステップの外のレビューのステップで行う（省けない）
       skip:      self-review                        # I7: 未検証は pull-request が本文に明記する。skip でもレビューは省けない
@@ -130,7 +130,7 @@ steps:
     with: { findings: $steps.self-review.findings }
     output: schemas/fix-result.json
     budget_usd: 8
-    timeout: 60m
+    timeout: 90m
     on:
       pass:      self-review
       failure:   { fail: quality_gate }
@@ -195,7 +195,7 @@ steps:
     with: { base: $steps.resolve.base }
     output: schemas/quality-gate.json
     outcome_field: result
-    timeout: 30m
+    timeout: 60m
     on:
       pass: publish
       fail: { goto: fix, with: { failure: $steps.quality.failure_excerpt },
