@@ -76,8 +76,9 @@ func assertTransitions(t *testing.T, step *workflow.Step, want map[string]string
 }
 
 // AC-d34df29d・AC-1bdc1a30・AC-c9bb6670・AC-a7e679c9・AC-9aa59272: ticket-v2 の品質ゲートのステップ（id quality）は run: repo-quality-gate で、
-// 出力は schemas/quality-gate.json の形（outcome_field は result）。遷移は S6 の前と同じ: pass は publish、fail は fix（rework の上限まで。尽きたら
-// quality_gate_red で失敗）、undeclared は quality_gate_undeclared で失敗。
+// 出力は schemas/quality-gate.json の形（outcome_field は result）。遷移は S6 の変更を含まない main の ticket-v2 と同じ: pass は publish、
+// fail は待ち quality-failed（そこで fix を選ぶと、rework の上限まで fix へ。尽きたら quality_gate_red で失敗）、undeclared は quality_gate_undeclared で失敗、
+// 時間切れ・結果を返さずに止まったとき（step_timeout・step_error）は待ち quality-stalled（#1901）。
 func TestTicketV2QualityStepRunsRepoQualityGateAndKeepsItsTransitions(t *testing.T) {
 	step := loadTicketV2(t).Step("quality")
 	if step == nil {
@@ -87,10 +88,19 @@ func TestTicketV2QualityStepRunsRepoQualityGateAndKeepsItsTransitions(t *testing
 		t.Fatalf("quality: kind %q run %q output %q outcome_field %q", step.Kind, step.Run, step.Output, step.OutcomeField)
 	}
 	assertTransitions(t, step, map[string]string{
-		"pass":       "step:publish",
-		"fail":       "goto:fix limit=rework exhausted=(fail:quality_gate_red)",
-		"undeclared": "fail:quality_gate_undeclared",
+		"pass":         "step:publish",
+		"fail":         "gate:quality-failed",
+		"undeclared":   "fail:quality_gate_undeclared",
+		"step_timeout": "gate:quality-stalled",
+		"step_error":   "gate:quality-stalled",
 	})
+	failed := loadTicketV2(t).Step("quality-failed")
+	if failed == nil {
+		t.Fatal("ticket-v2 has no quality-failed gate")
+	}
+	if got := transitionsOf(failed)["fix"]; got != "goto:fix limit=rework exhausted=(fail:quality_gate_red)" {
+		t.Errorf("quality-failed: on fix = %q", got)
+	}
 	if len(step.With) != 1 || step.With[0].Name != "base" {
 		t.Errorf("quality: with = %+v, want only base", step.With)
 	}

@@ -50,12 +50,12 @@ func TestTicketFlowsCheckTheHeadBeforeReturningToReview(t *testing.T) {
 	}
 }
 
-// flywheel#1915: ticket 系の 7 本（ticket-v2 を含む）は、取り込みの push（land-push の pushed）の後に land-ci を通る。land-ci は、
+// flywheel#1915: ticket 系の 8 本（ticket-v2 と、レビュー待ちから後が ticket-v2 の写しの ticket-minimal を含む）は、取り込みの push（land-push の pushed）の後に land-ci を通る。land-ci は、
 // 取り込む前の先頭（land の head_sha）と取り込みの後の先頭（land-push の head_sha）を受け取り、スクリプトの結果でも、予約の結果
 // （時間切れ・スクリプトの誤り・型に合わない出力）でも、取り込みの説明を添えてレビュー待ちへ戻る（push まで済んだ実行を失敗で終えない・
 // ほかの待ちへ移らない）。land-push の unchanged は、これまでどおりレビュー待ちへ戻る。
 func TestTicketFlowsDispatchCIAfterTheLandPushAndAlwaysReturnToReview(t *testing.T) {
-	for _, id := range append(append([]string{}, ticketFlows...), "ticket-v2") {
+	for _, id := range append(append([]string{}, ticketFlows...), "ticket-v2", "ticket-minimal") {
 		wf := parseEmbedded(t, id)
 		if got := target(t, wf, "land-push", "pushed"); got != "land-ci" {
 			t.Errorf("%s: land-push.pushed goes to %s, want land-ci", id, got)
