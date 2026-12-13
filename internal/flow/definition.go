@@ -10,8 +10,10 @@ package flow
 //     <名前>/agents/・<名前>/origin/ は控えで、読まない・写さない。
 //
 // ワークスペースの定義は、定義の YAML（写しの中では <名前>.yaml）と、定義が指す指示文と、システムの出力の型（schemas/）・
-// つなぎのスクリプト（scripts/）を 1 つのディレクトリ（写し）に並べ、システムと同じ読み込みと検査
-// （workflow.LoadWithOverrides。上書きは重ねない）にかける。
+// システムのスクリプト（scripts/）と、定義が指す利用者のスクリプト（scripts/ の下へ、置き場からの相対パスのまま）を
+// 1 つのディレクトリ（写し）に並べ、システムと同じ読み込みと検査（workflow.LoadWithOverrides。上書きは重ねない）にかける。
+// 利用者のスクリプトの置き場は、ファイルの形が共有の <ws>/.flywheel/flows/scripts/、フォルダーの形が <名前>/scripts/ だけ
+// （共有へは落ちない。user_scripts.go）。出力の型（schemas/）はワークスペースに置けない。
 // 検査を通った写しは、そのまま実行のフォルダの definition/ へ移し、実行はその写しを定義の場所として進む。
 // システムの定義は、システムの指示文だけを使う（ワークスペースの prompts/ を見ない）。
 
@@ -48,8 +50,17 @@ const (
 // folderDefinitionFile はフォルダーの形の定義のファイルの名前。
 const folderDefinitionFile = "flow.yaml"
 
-// ワークスペースの置き場の中の、置けないディレクトリ（出力の型とつなぎのスクリプトはシステムだけ）。
-var forbiddenWorkspaceDirs = []string{"schemas", "scripts"}
+// ワークスペースの置き場の中の、置けないディレクトリ（出力の型はシステムだけ。利用者のスクリプトの scripts/ は置ける）。
+var forbiddenWorkspaceDirs = []string{"schemas"}
+
+// systemAssetDirs は、実行の写しへシステムの資材から丸ごと写すディレクトリ（出力の型とシステムのスクリプト）。
+var systemAssetDirs = []string{"schemas", "scripts"}
+
+// isReservedFlowName は、置き場の中で別の意味を持つ名前（共有の指示文・出力の型・利用者のスクリプトの置き場）か。
+// フォルダーの形のフローの名前にできない。
+func isReservedFlowName(name string) bool {
+	return name == workspacePromptsDir || name == workspaceScriptsDir || slices.Contains(forbiddenWorkspaceDirs, name)
+}
 
 // workspacePromptsDir は、ワークスペースの定義が指す指示文のうち、ワークスペースに置けるものの置き場（定義のディレクトリからの相対）。
 const workspacePromptsDir = "prompts"
@@ -79,7 +90,11 @@ type definition struct {
 	ContentSHA256 string
 	// WorkspacePrompts はワークスペースから写した指示文（定義のディレクトリからの相対。昇順）。
 	WorkspacePrompts []string
-	Problems         workflow.Problems
+	// WorkspaceScripts は置き場から写した利用者のスクリプト（定義のディレクトリからの相対。昇順。scripts/ で始まる）。
+	WorkspaceScripts []string
+	// userScripts は WorkspaceScripts の中身（相対パス → 中身）。flow copy が写す。
+	userScripts map[string][]byte
+	Problems    workflow.Problems
 	// WF は検査を通った定義（ワークスペースの定義では写しから読んだもの）。
 	WF *workflow.Workflow
 	// stage はワークスペースの定義の写しのディレクトリ（システムは空）。
@@ -99,7 +114,7 @@ func (d *definition) cleanup() {
 func (d *definition) record() *runstate.DefinitionRecord {
 	r := &runstate.DefinitionRecord{Source: d.Source, SHA256: d.SHA256, ContentSHA256: d.ContentSHA256, Lineage: d.Lineage}
 	if d.Source == runstate.DefinitionWorkspace {
-		r.Path, r.WorkspacePrompts = d.Path, d.WorkspacePrompts
+		r.Path, r.WorkspacePrompts, r.WorkspaceScripts = d.Path, d.WorkspacePrompts, d.WorkspaceScripts
 	}
 	return r
 }
@@ -135,7 +150,7 @@ func workspaceDefinitionPaths(workspace, name string) (file, folder string) {
 		return p
 	}
 	file = exists(filepath.Join(FlowsDir(workspace), name+".yaml"))
-	if name != workspacePromptsDir && !slices.Contains(forbiddenWorkspaceDirs, name) {
+	if !isReservedFlowName(name) {
 		folder = exists(filepath.Join(FlowsDir(workspace), name, folderDefinitionFile))
 	}
 	return file, folder
@@ -228,11 +243,14 @@ func loadBuiltinDefinition(name, builtinDir, scriptsDir string) *definition {
 // msgSymlink は、置き場の中のシンボリックリンクの誤り（置き場の外のファイルを指せ、Git の履歴に残らない中身で動いてしまう）。
 const msgSymlink = "シンボリックリンクは置けない（置き場の外のファイルを指せる）。実体のファイル・ディレクトリに置き換える"
 
-// forbiddenDirProblems は、ワークスペースの置き場（.flywheel/flows）や指示文の置き場（prompts/）がシンボリックリンクか
-// ディレクトリでなければ、また置き場に schemas/・scripts/ があれば、その誤りを返す。
+// forbiddenDirProblems は、ワークスペースの置き場（.flywheel/flows）や指示文の置き場（prompts/）・共有の利用者のスクリプトの置き場
+// （scripts/）がシンボリックリンクかディレクトリでなければ、また置き場に schemas/ があれば、その誤りを返す。共有の scripts/ の
+// 中身（ファイル・サブディレクトリ）は、共有の置き場を読むファイルの形の定義を読むときだけ確かめる（loadWorkspaceDefinition）。
+// フォルダーの形の定義・システムのフローの複製は、共有の scripts/ の中を読まない。
 func forbiddenDirProblems(workspace string) workflow.Problems {
 	ps := dirProblems(FlowsDir(workspace))
 	ps = append(ps, dirProblems(filepath.Join(FlowsDir(workspace), workspacePromptsDir))...)
+	ps = append(ps, dirProblems(filepath.Join(FlowsDir(workspace), workspaceScriptsDir))...)
 	return append(ps, forbiddenSubdirProblems(FlowsDir(workspace))...)
 }
 
@@ -249,13 +267,13 @@ func dirProblems(p string) workflow.Problems {
 	return nil
 }
 
-// forbiddenSubdirProblems は、dir の直下に schemas/・scripts/ があれば、その誤りを返す。
+// forbiddenSubdirProblems は、dir の直下に schemas/ があれば、その誤りを返す。
 func forbiddenSubdirProblems(dir string) workflow.Problems {
 	var ps workflow.Problems
 	for _, n := range forbiddenWorkspaceDirs {
 		p := filepath.Join(dir, n)
 		if _, err := os.Lstat(p); err == nil {
-			ps = append(ps, workflow.Problem{File: p, Msg: fmt.Sprintf("%s/ はワークスペースに置けない（出力の型とつなぎのスクリプトはシステムのものを名前で指す）。このディレクトリを消す", n)})
+			ps = append(ps, workflow.Problem{File: p, Msg: fmt.Sprintf("%s/ はワークスペースに置けない（出力の型はシステムのものを名前で指す）。このディレクトリを消す", n)})
 		}
 	}
 	return ps
@@ -280,7 +298,12 @@ func loadWorkspaceDefinition(workspace, name, builtinDir, scriptsDir, stageParen
 		d.Problems = workflow.Problems{{File: file, Msg: fmt.Sprintf("同じ名前の定義が、ファイルの形（%s）とフォルダーの形（%s）の両方にある。どちらか片方だけにする", file, folder)}}
 		return d, nil
 	}
-	if ps := forbiddenDirProblems(workspace); len(ps) > 0 {
+	ps := forbiddenDirProblems(workspace)
+	if len(ps) == 0 && layout == layoutFile {
+		// ファイルの形は共有の scripts/ を読むので、その中のシンボリックリンクと通常でないものも誤りにする。
+		ps = userScriptsProblems(filepath.Join(FlowsDir(workspace), workspaceScriptsDir))
+	}
+	if len(ps) > 0 {
 		d.Problems = ps
 		return d, nil
 	}
@@ -331,6 +354,16 @@ func loadWorkspaceDefinition(workspace, name, builtinDir, scriptsDir, stageParen
 		d.cleanup()
 		return nil, err
 	}
+	scripts, scriptProblems := collectUserScripts(parsed, filepath.Join(promptsBase, workspaceScriptsDir), layout, builtinDir, scriptsDir)
+	ps = append(ps, scriptProblems...)
+	if len(ps) == 0 {
+		for _, rel := range sortedKeys(scripts) {
+			if err := writeCopy(filepath.Join(stage, filepath.FromSlash(rel)), scripts[rel], scriptCopyMode); err != nil {
+				d.cleanup()
+				return nil, err
+			}
+		}
+	}
 	if len(ps) > 0 {
 		d.Problems = ps
 		d.cleanup()
@@ -350,7 +383,8 @@ func loadWorkspaceDefinition(workspace, name, builtinDir, scriptsDir, stageParen
 	}
 	d.WF = wf
 	d.WorkspacePrompts = sortedKeys(prompts)
-	d.SHA256 = definitionHash(data, prompts)
+	d.WorkspaceScripts, d.userScripts = sortedKeys(scripts), scripts
+	d.SHA256 = definitionHashWithScripts(data, prompts, scripts)
 	return d, nil
 }
 
@@ -369,14 +403,15 @@ func allowPRMergeProblems(wf *workflow.Workflow) workflow.Problems {
 }
 
 // readFolder はフォルダーの形の定義のフォルダーを確かめ、flow.json の表示名・派生元・系統の名前を d に入れる。
-// フォルダーと prompts/ がシンボリックリンクかディレクトリでない・中に schemas/ か scripts/ がある・flow.json が
-// 規則に合わなければ、その誤りを返す。agents/ と origin/ は見ない。
+// フォルダーと prompts/ がシンボリックリンクかディレクトリでない・中に schemas/ がある・scripts/ の中にシンボリックリンクや
+// 通常のファイル・ディレクトリでないものがある・flow.json が規則に合わなければ、その誤りを返す。agents/ と origin/ は見ない。
 func (d *definition) readFolder(flowsDir string) workflow.Problems {
 	dir := filepath.Join(flowsDir, d.Name)
 	if ps := dirProblems(dir); len(ps) > 0 {
 		return ps // フォルダーがシンボリックリンクなら、中を読まない
 	}
 	ps := dirProblems(filepath.Join(dir, workspacePromptsDir))
+	ps = append(ps, userScriptsProblems(filepath.Join(dir, workspaceScriptsDir))...)
 	ps = append(ps, forbiddenSubdirProblems(dir)...)
 	meta, metaProblems := readFlowMeta(flowsDir, d.Name)
 	if meta.DisplayName != "" {
@@ -388,7 +423,8 @@ func (d *definition) readFolder(flowsDir string) workflow.Problems {
 	return append(ps, metaProblems...)
 }
 
-// stageDefinition は写しのディレクトリに、定義の YAML（<name>.yaml）・システムの schemas/ と scripts/・定義が指す指示文を並べる。
+// stageDefinition は写しのディレクトリに、定義の YAML（<name>.yaml）・システムの schemas/ と scripts/・定義が指す指示文を並べる
+// （利用者のスクリプトは、collectUserScripts が集めて呼び出し元が並べる）。
 // 返すのはワークスペースから写した指示文（相対パス → 中身）。指示文は promptsBase の prompts/ の下を探す。
 // ファイルの形（promptsBase は置き場）は、無ければシステムを使い、どちらにも無い指示文は写さない（検査が「無い」と返す）。
 // フォルダーの形（promptsBase はフォルダー）は、システムへ落ちず、prompts/ の外を指す指示文と無い指示文を誤りにする。
@@ -397,7 +433,7 @@ func stageDefinition(stage, name string, data []byte, parsed *workflow.Workflow,
 	if err := writeCopy(filepath.Join(stage, name+".yaml"), data, 0o444); err != nil {
 		return nil, nil, err
 	}
-	for _, dir := range forbiddenWorkspaceDirs {
+	for _, dir := range systemAssetDirs {
 		if err := copyTree(filepath.Join(builtinDir, dir), filepath.Join(stage, dir)); err != nil {
 			return nil, nil, err
 		}
@@ -543,8 +579,14 @@ func irregularMsg(fi os.FileInfo) string {
 }
 
 // definitionHash はワークスペースの定義のハッシュ: YAML の中身と、ワークスペースから写した指示文（パスと中身。パスの昇順）を
-// まとめた sha256。
+// まとめた sha256。利用者のスクリプトを指さない定義は、これと definitionHashWithScripts が同じ値になる。
 func definitionHash(yaml []byte, prompts map[string][]byte) string {
+	return definitionHashWithScripts(yaml, prompts, nil)
+}
+
+// definitionHashWithScripts は definitionHash に、置き場から写した利用者のスクリプト（パスと中身。パスの昇順）を、指示文の後に
+// 足したもの。スクリプトが無ければ definitionHash と同じバイト列から作る。
+func definitionHashWithScripts(yaml []byte, prompts, scripts map[string][]byte) string {
 	h := sha256.New()
 	_, _ = fmt.Fprintf(h, "workflow\x00%d\x00", len(yaml))
 	h.Write(yaml)
@@ -553,10 +595,15 @@ func definitionHash(yaml []byte, prompts map[string][]byte) string {
 		_, _ = fmt.Fprintf(h, "\x00prompt\x00%s\x00%d\x00", p, len(b))
 		h.Write(b)
 	}
+	for _, p := range sortedKeys(scripts) {
+		b := scripts[p]
+		_, _ = fmt.Fprintf(h, "\x00script\x00%s\x00%d\x00", p, len(b))
+		h.Write(b)
+	}
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// verifyDefinitionCopy は、ワークスペースの定義で始めた run の写し（YAML と、ワークスペースから写した指示文）が、
+// verifyDefinitionCopy は、ワークスペースの定義で始めた run の写し（YAML と、ワークスペースから写した指示文・利用者のスクリプト）が、
 // 始めたときのハッシュのままかを確かめる（手で書き換えた写しで黙って続けない）。システムと、この版より前の run は確かめない。
 func verifyDefinitionCopy(st *runstate.State) error {
 	rec := st.Definition
@@ -575,7 +622,15 @@ func verifyDefinitionCopy(st *runstate.State) error {
 		}
 		prompts[p] = b
 	}
-	if got := definitionHash(data, prompts); got != rec.SHA256 {
+	scripts := map[string][]byte{}
+	for _, p := range rec.WorkspaceScripts {
+		b, err := os.ReadFile(filepath.Join(filepath.Dir(st.Workflow.Path), filepath.FromSlash(p)))
+		if err != nil {
+			return fmt.Errorf("cannot read the copy of the workspace script %s the run started with: %w", p, err)
+		}
+		scripts[p] = b
+	}
+	if got := definitionHashWithScripts(data, prompts, scripts); got != rec.SHA256 {
 		return fmt.Errorf("the copy of the workspace workflow %s changed since the run started (sha256 %s, now %s); the run is not continued with a different definition",
 			filepath.Dir(st.Workflow.Path), rec.SHA256, got)
 	}
@@ -624,6 +679,9 @@ func readRegular(p string) ([]byte, bool) {
 
 // promptCopyMode は写した指示文の権限（所有者が書ける。定義の YAML・schemas/・scripts/ の写しと展開した元は読み取り専用）。
 const promptCopyMode os.FileMode = 0o644
+
+// scriptCopyMode は写した利用者のスクリプトの権限（システムのスクリプトの写しと同じ。読み取り専用で、実行できる）。
+const scriptCopyMode os.FileMode = 0o555
 
 // writeCopy は写しのファイルを mode で新しく作る。
 func writeCopy(p string, data []byte, mode os.FileMode) error {

@@ -261,9 +261,9 @@ func TestDirectoryWithoutFlowYAMLIsNotAFlow(t *testing.T) {
 	}
 }
 
-// フォルダーの中に schemas/ か scripts/ があると検査を通らない。
-func TestFolderDefinitionRejectsSchemasAndScripts(t *testing.T) {
-	for _, sub := range []string{"schemas", "scripts"} {
+// フォルダーの中に schemas/ があると検査を通らない（出力の型はワークスペースに置けない。scripts/ は利用者のスクリプトの置き場として置ける）。
+func TestFolderDefinitionRejectsSchemas(t *testing.T) { // AC-ea54f81f・AC-bc055c4d
+	for _, sub := range []string{"schemas"} {
 		t.Run(sub, func(t *testing.T) {
 			f := newFixture(t, "5.3.0")
 			dir := f.folderFlow("tom-standard")
@@ -277,8 +277,8 @@ func TestFolderDefinitionRejectsSchemasAndScripts(t *testing.T) {
 	}
 }
 
-// 置き場の上の schemas/・scripts/ の禁止は、フォルダーの形の定義にも効く。
-func TestSharedSchemasDirRejectsFolderDefinitions(t *testing.T) {
+// 置き場の上の schemas/ の禁止は、フォルダーの形の定義にも効く。
+func TestSharedSchemasDirRejectsFolderDefinitions(t *testing.T) { // AC-075c589a・AC-cac6395a
 	f := newFixture(t, "5.3.0")
 	f.folderFlow("tom-standard")
 	bad := filepath.Join(FlowsDir(f.ws), "schemas")
