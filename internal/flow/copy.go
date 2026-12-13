@@ -193,7 +193,7 @@ func newFlowName(workspace, builtinDir string, o CopyOptions) (string, error) {
 		switch {
 		case !flowName.MatchString(name):
 			return "", fmt.Errorf("--name: フローの名前 %q は使えない（英小文字で始まり、英小文字・数字・- だけ）", name)
-		case name == workspacePromptsDir || slices.Contains(forbiddenWorkspaceDirs, name):
+		case name == workspacePromptsDir || name == workspaceAgentsDir || slices.Contains(forbiddenWorkspaceDirs, name):
 			return "", fmt.Errorf("--name: %q は置き場で別の意味を持つので、フローの名前にできない", name)
 		}
 		used, err := flowNameInUse(workspace, builtinDir, name)
@@ -306,6 +306,7 @@ func copiedFiles(source *definition, plugin Plugin, name string, meta flowMetaDo
 		files[rel], files[originDir+"/"+rel] = data, data
 		return nil
 	}
+	mentioned := mentionedAgents(source.WF)
 	for _, s := range source.WF.Steps {
 		if s.Prompt != "" {
 			rel := filepath.Clean(s.Prompt)
@@ -316,9 +317,19 @@ func copiedFiles(source *definition, plugin Plugin, name string, meta flowMetaDo
 		if s.Agent != "" {
 			// 検査を通った定義の agent は、このプラグインの定義だけを指す。
 			_, agent, _ := strings.Cut(s.Agent, ":")
+			if slices.Contains(mentioned, agent) {
+				continue // @名前 でも指す名前は、下で元が @名前 に使う定義だけを置く（無ければ置かない）
+			}
 			if err := add(agentCopiesDir+"/"+agent+".md", filepath.Join(plugin.AgentsDir, agent+".md")); err != nil {
 				return nil, err
 			}
+		}
+	}
+	// @名前 が指す定義のうち、元が実行に使うものを写す（agent: の控えと同じ名前なら、こちらが勝つ）。定義の無い名前は写さない。
+	for _, name := range mentioned {
+		if data, ok := usedAgentDefinition(source.WF, name); ok {
+			rel := agentCopiesDir + "/" + name + ".md"
+			files[rel], files[originDir+"/"+rel] = data, data
 		}
 	}
 	return files, nil
