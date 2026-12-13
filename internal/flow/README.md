@@ -213,7 +213,7 @@ Linux だけで壊れうる変更（画面の見た目・疑似端末・子の�
 
 ### 品質ゲートが落ちた・時間切れになったとき、実行を失敗で終わらせず、待ちで止める（flywheel#1901）
 
-対象は、標準のフロー 6 本（`ticket`・`ticket-codex`・`ticket-codex-claude-review`・`ticket-light`・`ticket-light-codex`・`ticket-light-codex-claude-review`）の品質ゲートのステップ（`quality`）。
+対象は、標準のフロー 6 本（`ticket`・`ticket-codex`・`ticket-codex-claude-review`・`ticket-light`・`ticket-light-codex`・`ticket-light-codex-claude-review`）と、新しい並びの標準（`ticket-v2`）の品質ゲートのステップ（`quality`）。
 
 - **落ちた（`fail`）**: 直すステップ（`fix`）へすぐには送らず、待ち `quality-failed`（答える者は問わない）で止まる。落ちた出力の末尾は、待ちの詳細に載る。答えは 3 つ。
   - `fix`: 落ちた出力を付けて、直すステップへ回す（いままでの動き。差し戻しの上限 `rework` で数える）。
@@ -237,19 +237,21 @@ Linux だけで壊れうる変更（画面の見た目・疑似端末・子の�
 
 ### AI のステップが時間切れになったとき、実行を失敗で終わらせず、待ちで止めて同じ会話の続きから進める（flywheel#1901）
 
-対象は、標準のフロー 6 本の、実装（`implement`）・セルフレビューの指摘を直す（`self-review-fix`）・レビュー対応（`respond`）。
+対象は、標準のフロー 6 本と `ticket-v2` の、実装（`implement`）・セルフレビューの指摘を直す（`self-review-fix`）・レビュー対応（`respond`）。
 
 - 時間切れ（`step_timeout`）は、待ち `implement-stalled`・`self-review-fix-stalled`・`respond-stalled`（答える者は問わない）で止まる。答えは `continue` と `abort`（失敗の理由は `implement_timeout`・`self_review_fix_timeout`・`respond_timeout`）。
 - `continue` は、同じステップへ戻る。回数は上限 `step_continue`（2。この unit の累計）で数え、尽きたら実行を失敗で終える。
 - **会話の引き継ぎ（エンジン）**: 待ちの解決で始まったラウンドの最初の実行が、前のラウンドの最後の実行と同じステップで、その実行が時間切れ（`step_timeout`）で終わっていたら、`session` の指定に依らず、その実行の会話を `--resume` で引き継ぐ。指示文の先頭に、続きの実行であること（済んだ作業をやり直さない）を 1 段落足す。起動していない実行（会話が無い）と、時間切れ以外の戻りには効かない。定義に依らない規則なので、ワークスペースの定義で `step_timeout` を待ちへ送って同じステップへ戻しても同じに動く。Codex のステップ（`kind: codex`）にはまだ無い。
 - レビュー対応の `continue` は、添え書き（`note`）を空で渡す（待ちからの遷移では、もとの添え書きを参照できないため）。もとの添え書きは、引き継いだ会話の中に残っている。
+- `ticket-v2` の実装の `continue` は、設計（`design`）を空で渡す（待ちからの遷移では、もとの設計を参照できないため。レビュー対応の添え書きと同じ扱い）。もとの設計は、引き継いだ会話の中に残っている。実装の指示文（`prompts/ticket-v2-implement.md`・`prompts/ticket-v2-implement-acceptance-only.md`）は、続きの実行では前の依頼の設計に引き続き従うよう求める。
 - 直すステップ（`fix`）の時間切れは、対象にしていない（落ちた出力を、待ちからの遷移で渡し直せないため）。
+- `ticket-v2` にだけある設計（`design`）と、分析（`analyze`）・E2E（`e2e`）・レビュー（`self-review`）・コミット（`commit`）の時間切れは、標準のフロー 6 本と同じく対象にしていない（時間切れは実行の失敗で終わる）。
 
 ### レビュー対応の「続けるだけ」の待ち（`review-continue`。flywheel#1862）
 
-対象は、標準のフロー 6 本。`respond` が `continue_only`（コミットを足さず、コード・計画・範囲を変えずに、回し直すか続ければ進む）を返すと、人あての `review-human` ではなく、答える者を問わない `review-continue`（`decider: any`・`inputs: [respond, abort]`）で止まる。
+対象は、標準のフロー 6 本と `ticket-v2`。`respond` が `continue_only`（コミットを足さず、コード・計画・範囲を変えずに、回し直すか続ければ進む）を返すと、人あての `review-human` ではなく、答える者を問わない `review-continue`（`decider: any`・`inputs: [respond, abort]`）で止まる。
 
-- 出力の型は `schemas/respond-result-continue.json`（`outcome` に `continue_only` を足した版）、Claude の版の指示文は `prompts/ticket-respond-continue.md`。`ticket-v2` が共用する `schemas/respond-result.json`・`prompts/ticket-respond.md` は変えない。
+- 出力の型は `schemas/respond-result-continue.json`（`outcome` に `continue_only` を足した版）、Claude の版の指示文は `prompts/ticket-respond-continue.md`（`ticket-v2` も同じ 2 つを使う）。続ける待ちを足す前の `schemas/respond-result.json`・`prompts/ticket-respond.md` は、中身を変えずに残している（システムの定義からは指していない）。
 - `respond` は `respond` へ戻り、添え書きは直前の `human_question`、`note_source` は `continue`。戻れるのは上限 `continue`（2。この unit の累計。`step_continue` とは別）まで。尽きたら `review-human`（detail は直前の `human_question`）で止まる。`abort` は `aborted_by_caller` で終わる。
 - `needs_human`・`merge-review` の `blocked`・`merge` の `mismatch`・`blocked` は `review-human`（人あて）のまま。`review-continue` から宛先へ入れる操作（`land`・`ready`）には届かない。
 - ゲートの欄 `run_record_basis: true` を持つ待ちは、契約の `requested_action` に `run_record_basis: true` を出す（偽・ゲートでない待ちでは欄を出さない）。`decider: human` のゲートと `type: observe` のゲートには書けない（定義の検査が断る）。組み込みでは `review-continue` だけが真。
@@ -301,7 +303,7 @@ llm のステップがステップの上限（claude の結果の subtype `error
 ### 新しい並びの標準 ticket-v2（開発中。`docs/features/ticket-v2.md`）
 
 - システムのフロー `ticket-v2`（`assets/files/workflows/ticket-v2.yaml`）は、Claude 主体だけの新しい並び。移す順の ①〜⑤（#1826）が終わるまで「開発中」の印を付け（定義の `description` の先頭の「（開発中）」と、計画を作る判断点〔J2〕の表示名「標準の実装（新しい並び・開発中）」）、同じ名前のまま中身を変える。`ticket`・`ticket-light` とその派生は「過去のバージョン」としてそのまま残り、定義・指示文・出力の型・表示名を変えない。汎用のバージョンの仕組みは無い。写した定義は、`ticket-v2` が後で変わっても自動では変わらない。使うには、委譲先の宣言の操作の `flow` に並べる。
-- 並び: `resolve → (integration) → analyze → workspace → design-route → (design) → implement → e2e-route → (e2e) → self-review ⇄ self-review-fix → commit → sync → quality → publish → ci → linux-ci → review → …`（`publish` 以降は `ticket` と同じ）。`ticket` との違いは、`analyze` の後の設計のステップ（`analyze` が要ると判断したときだけ）・E2E をレビューの前へ移したこと（`fix` の後は `e2e-route` へ戻る）・`quality` を `commit`・`sync` の後に置いたこと。
+- 並び: `resolve → (integration) → analyze → workspace → design-route → (design) → implement → e2e-route → (e2e) → self-review ⇄ self-review-fix → commit → sync → quality → publish → ci → linux-ci → review → …`（`publish` 以降は `ticket` と同じ）。`ticket` との違いは、`analyze` の後の設計のステップ（`analyze` が要ると判断したときだけ）・E2E をレビューの前へ移したこと（`fix` の後は `e2e-route` へ戻る）・`quality` を `commit`・`sync` の後に置いたこと。ステップが落ちた・時間切れになったときの待ち（`quality-failed`・`quality-stalled`・`implement-stalled`・`self-review-fix-stalled`・`respond-stalled`）と、レビュー対応の続ける待ち（`review-continue`）は `ticket` と同じ（上の flywheel#1901・flywheel#1862 の節）。
 - `implement`・`fix`・`self-review-fix`・`design` は `agent:` を書かず（`--agent` を渡さず）、flywheel の指示文（`prompts/ticket-v2-*.md`）を主体に `claude -p` で起動する。実装役（`feature-implementer`）と TDD（`tdd-impl`）の中身は `implement` の指示文へ移した。サブエージェントの定義を起動時に渡す仕組みと `@名前` の指定は未実装（C-83）。懐疑的な確かめの役は、プラグインのサブエージェントを呼び、呼べなかったときは `unverified` に書いて進む。`fix`・`self-review-fix` はこの 2 つの役を呼ばず、食い違いは自分で `deviation` を返す（出力の型は `fix-result.json` のまま）。
 - **設計のステップが作業ツリーを変えないことの確かめ（`read_only`）**: `llm` のステップのキー `read_only: true`（`llm` だけに書ける）。エンジン（`engine/llm.go` の `executeReadOnly`）が、起動の前と出力を受けた後で作業ツリーの状態（追跡しているファイルの変更・追跡していないファイル・ステージした変更）を比べ、違いがあれば、エージェントの出力（`outcome`）に関わらずステップを `step_error` で失敗にし、変わったパスを理由に入れる。`design` が付けている。予約値で終わった実行（タイムアウト・出力の不正など）でも後の状態を比べ、予算の停止で続ける道は外す（変えたツリーが次の実行の基準にならない）。
 - **受入基準と試験の対応表**: `implement` が `criteria_tests`（受入基準 1 件ごとに `criterion`・`method`〔`test`・`e2e`・`manual`〕・`tests`・`reason`）を返し、`self-review` が内容を確かめ、`publish` の `with` の `criteria_tests` から PR の本文に「受入基準と試験の対応」の節（1 基準 1 行の表。`manual` は人が確かめる理由）を「振る舞いの一覧」の前へ載せる。表は **`implement` が返したものをそのまま** 載せる（`e2e`・`fix`・`self-review-fix` は表を返さない）。E2E のケースの名前は `e2e` の出力（`scenarios`・`traceability`）に残り、本文の末尾の出どころの注記（`renderProvenance`）が節の出どころ（`implement`）を示す。`criteria_tests` を渡さない定義の PR の本文は変わらない。
