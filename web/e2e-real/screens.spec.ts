@@ -503,12 +503,18 @@ test("フロー: 本物の serve で、デフォルトのフローの「複製�
 }) => {
   const ws = process.env[WORKSPACE_ENV] ?? "";
   await page.goto(`/#/a/${AGENT}/flows`);
-  const row = page
+  // 先頭の行が複製できない定義（検査を通らない・読めない）のこともあるので、「複製」ボタンのある行を選ぶ（名前は決め打ちにしない）。
+  const defaultRows = page
     .getByTestId("flow-group-default")
-    .getByTestId("flow-row")
+    .getByTestId("flow-row");
+  const copyableRow = defaultRows
+    .filter({ has: page.getByTestId("flow-copy") })
     .first();
-  const sourceName = await row.getAttribute("data-flow");
+  await expect(copyableRow).toBeVisible();
+  const sourceName = await copyableRow.getAttribute("data-flow");
   expect(sourceName).toBeTruthy();
+  // 複製の後の読み直しで行の並びが変わっても、同じ元の行を押す
+  const row = defaultRows.and(page.locator(`[data-flow="${sourceName}"]`));
   const made: string[] = [];
   for (let i = 0; i < 2; i++) {
     await row.getByTestId("flow-copy").click();
