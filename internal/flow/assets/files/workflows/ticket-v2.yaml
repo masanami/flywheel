@@ -255,7 +255,7 @@ steps:
 
   quality:                                          # push するコミットに対して品質ゲートを機械で回し、結果を SHA と一緒に残す（PR へ出す先頭のコミットごとに 1 回）
     kind: command
-    run: quality-gate                               # scripts/quality-gate.sh: base の .claude-harness/quality-gate.json → plugin/scripts/quality-check-runner.sh
+    run: repo-quality-gate                          # scripts/repo-quality-gate.sh: base の .claude-harness/quality-gate.json → scripts/lib/quality-check-runner.sh（プラグインに頼らない）
     with: { base: $steps.resolve.base }
     output: schemas/quality-gate.json
     outcome_field: result
@@ -285,14 +285,14 @@ steps:
 
   ci:
     kind: command
-    run: ci-wait-pr                                 # scripts/ci-wait-pr.sh → plugin/scripts/ci-wait.sh
+    run: pr-ci-wait                                 # scripts/pr-ci-wait.sh → scripts/lib/ci-wait.sh（プラグインに頼らない）
     with: { pr: $steps.publish.pr_number, base: $steps.resolve.base }   # base: CI の運用の宣言を読む宛先（#363）
     output: schemas/ci-wait.json
     outcome_field: ci
     timeout: 20m
     on:
       green: linux-ci                               # #1536: Linux で壊れうる変更なら、レビュー待ちの前に Linux の CI を回す（linux-ci）
-      none:  linux-ci                               # CI 未設定は green 相当
+      none:  linux-ci                               # PR にチェックが 1 つも現れない（CI 未設定）は止めず、green 相当で次へ進む
       skipped: linux-ci                               # #363: 宣言が after-merge。PR では CI が走らない（マージの後だけ。待たない）
       red:   { goto: fix, with: { failure: $steps.ci.failure_log_excerpt },
                limit: rework, exhausted: { fail: ci_red } }
