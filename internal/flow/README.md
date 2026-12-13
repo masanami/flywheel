@@ -489,6 +489,10 @@ flywheel flow copy [--name <内部の名前>] [--display-name <表示名>] [--js
 - **レビュアーの構成の変え方**: `ticket-v2` の `self-review` の構成は指示文 `prompts/ticket-v2-self-review.md` の `@名前` で決まる（`with` の `reviewers`・`verifier` は無い）。役を外す・足すときは、指示文の `@名前` と呼ぶ文と、`agents/` の定義を合わせて直す。
 - **定義に秘密を書かない**: 定義の本文は起動の引数として claude へ渡り、実行の記録にも残る。トークン・パスワードなどは書かない。
 
+### マージ前の確かめの指示文（ticket-v2）
+
+`ticket-v2` の `merge-review` は、指示文 `prompts/ticket-v2-merge-review.md`（出力の型は `schemas/merge-review-result.json`。`ticket` 系の `prompts/ticket-merge-review.md` は変えない）を指す。プラグインのスキルを呼ばず、先頭を控える・宛先を確かめる・`claude-harness-run pr-merge-preflight` を待ちの引数なしで回す・PR の本文と会話を読む・`@code-reviewer`（危うさの条件で 1 回か 3 つの観点）と `@finding-verifier`（止める理由の 1 件ごと）を呼ぶ・`claude-harness-run merge-risk --ai-review done` の本文を書き直さずに PR へ残す、までを自分の文で持つ。呼ぶサブエージェントは `agents/code-reviewer.md`・`agents/finding-verifier.md` の 2 つだけで、`@名前` は指示文の本文にバッククォートなしで書く（バッククォートの中は拾わない）。入れる段（`land`・`merge`）の確かめ（先頭の一致・宛先の最新を含むこと・`forbid_default_base`）と `human-merge` は変えず、指示文はそれらに代わらない。どの段にも `allow_pr_merge` を書かない。手順と境目は `docs/features/ticket-v2.md` の「マージ前の確かめのステップ」。
+
 ### 実装のステップの指示文の差し替え（ticket-v2）
 
 `ticket-v2` の実装の進め方は、`implement` の `prompt:` を差し替えて選ぶ。組み込みに 2 つある。

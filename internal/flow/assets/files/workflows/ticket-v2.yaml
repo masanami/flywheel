@@ -526,7 +526,7 @@ steps:
 
   merge-review:                                     # 統合ブランチへ入れてよいかを確かめ、確かめた PR の先頭を返す（入れない）
     kind: llm
-    prompt: prompts/ticket-merge-review.md
+    prompt: prompts/ticket-v2-merge-review.md
     model: $models.main
     effort: $efforts.main
     session: new
