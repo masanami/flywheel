@@ -23,10 +23,17 @@ type fakeCopier struct {
 	prompts    int
 	fail       *FlowCopyOutput
 	err        error
+	// onCopy があれば、複製の前に呼ぶ（呼び出し元の打ち切りを複製の途中に起こすため）。ctxErr は、その後の ctx の誤り。
+	onCopy func()
+	ctxErr error
 }
 
-func (f *fakeCopier) CopyFlow(_ context.Context, in ContractLaunchInput) (FlowCopyOutput, error) {
+func (f *fakeCopier) CopyFlow(ctx context.Context, in ContractLaunchInput) (FlowCopyOutput, error) {
 	f.calls = append(f.calls, in)
+	if f.onCopy != nil {
+		f.onCopy()
+	}
+	f.ctxErr = ctx.Err()
 	if f.err != nil {
 		return FlowCopyOutput{}, f.err
 	}
@@ -259,5 +266,32 @@ func TestCopyFlow_RecordsTheDefinitionActuallyCopied(t *testing.T) {
 	}
 	if !strings.Contains(g.commitMsg, "ticket-codex") {
 		t.Errorf("commit message = %q", g.commitMsg)
+	}
+}
+
+// 複製の途中で呼び出し元が打ち切っても（画面を閉じて要求が切れた等）、複製の口へ渡す ctx は打ち切られず、
+// 作業ログとコミットまで済ませる（複製したフォルダーが作業ログもコミットも無いまま残らない）。
+func TestCopyFlow_FinishesTheLogAndTheCommitWhenTheCallerGoesAway(t *testing.T) {
+	t.Parallel()
+	s := newFlowCopyStore(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := &fakeCopier{name: "base-copy", display: "基本 のコピー", onCopy: cancel}
+	g := &fakeWorkspaceGit{changed: true, sha: "deadbeef"}
+	res, err := s.CopyFlow(ctx, c, g, "base", flowCopyAtt(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.ctxErr != nil {
+		t.Errorf("the copier's ctx was cancelled: %v", c.ctxErr)
+	}
+	if res.Commit.Outcome != BackupCommitted {
+		t.Errorf("commit = %+v", res.Commit)
+	}
+	if acts := flowCopyActivities(t, s); len(acts) != 1 {
+		t.Errorf("flow activities = %+v, want 1", acts)
+	}
+	if _, err := os.Stat(filepath.Join(s.Workspace(), ".flywheel", "flows", "base-copy")); err != nil {
+		t.Errorf("the copied folder is gone: %v", err)
 	}
 }

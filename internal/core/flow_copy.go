@@ -34,7 +34,8 @@ const flowCopyCommitTimeout = 60 * time.Second
 var ErrFlowCopyFailed = errors.New("core: the flow could not be copied")
 
 // flowCopyLocks は、同じワークスペースの複製（複製・作業ログ・コミット）を 1 つずつにする鍵（ワークスペースの絶対パスごと）。
-// 複製の口の中の鍵は番号の重なりを防ぎ、ここの鍵は、同時に押された複製のコミットどうしが Git の index の鍵で失敗しないようにする。
+// 画面からの複製は 1 回ずつ別のプロセス（flow copy --json）で動くので、同時に押された複製の番号の重なりを防ぐのはこの鍵で、
+// あわせて、複製のコミットどうしが Git の index の鍵で失敗しないようにする。
 var flowCopyLocks sync.Map
 
 // flowCopyTimeoutSec は複製のコマンド 1 回の上限（秒）。
@@ -101,6 +102,9 @@ func (s *Store) CopyFlow(ctx context.Context, copier FlowCopier, git WorkspaceGi
 	mu.Lock()
 	defer mu.Unlock()
 
+	// 複製を始めたら、呼び出し元の打ち切り（画面を閉じて要求が切れた等）で止めない。止めると、複製したフォルダーが
+	// 作業ログもコミットも無いまま残りうる。複製のコマンドには TimeoutSec の上限がある。
+	ctx = context.WithoutCancel(ctx)
 	command := []string{s.flowExecutable, "flow", "copy", "--workspace", s.workspace, "--json", source}
 	out, err := copier.CopyFlow(ctx, ContractLaunchInput{Workspace: s.workspace, WorkDir: s.workspace, Command: command, TimeoutSec: flowCopyTimeoutSec})
 	if err != nil {
@@ -144,8 +148,8 @@ func (s *Store) CopyFlow(ctx context.Context, copier FlowCopier, git WorkspaceGi
 		return nil, errors.Join(err, os.RemoveAll(folder))
 	}
 
-	// 複製は済んでいるので、呼び出し元の打ち切り（画面を閉じた等）でコミットを止めない。
-	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), flowCopyCommitTimeout)
+	// ctx は上で呼び出し元の打ち切りから切り離してある。コミットには別に期限を付ける。
+	cctx, cancel := context.WithTimeout(ctx, flowCopyCommitTimeout)
 	defer cancel()
 	commit := commitSettingsFile(cctx, git, s.workspace, folder, "chore(flywheel): flow copy "+from+" "+out.Name)
 	return &FlowCopyResult{Source: from, Requested: requested, Name: out.Name, DisplayName: out.DisplayName, PromptsCopied: out.PromptsCopied, Commit: commit}, nil
