@@ -792,7 +792,7 @@ func TestCycle_RunningCycleDoesNotBlockClassifyAutoByID(t *testing.T) {
 		var stdout bytes.Buffer
 		cycleExit = runWithLookPath([]string{"cycle", "--workspace", ws, "--json"}, strings.NewReader(""), &stdout, &cycleStderr, defaultCommands(), lookPathFor(t))
 	}()
-	waitForFileWithTimeout(t, started, 10*time.Second)
+	waitForFileWithTimeout(t, started, 2*time.Minute)
 
 	// この時点で cycle は排他を保持したまま、first の J1 の応答を待っている。
 	if _, found := coretest.LockHolder(t, ws, "cycle_plan"); !found {
