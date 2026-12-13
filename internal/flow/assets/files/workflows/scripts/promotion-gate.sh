@@ -14,9 +14,10 @@ while [ "$#" -gt 0 ]; do
   esac
   shift 2
 done
+# emit <result> <message> [<failure_excerpt>]: 落ちた出力の末尾（4000 バイトまで）は failure_excerpt に載せる（昇格前の検査の待ちの詳細。直すステップへ渡す）。
 emit() {
-  jq -n --arg result "$1" --arg ref "$head" --arg message "$2" \
-    '{result: $result, verified_ref: $ref, message: $message}'
+  jq -n --arg result "$1" --arg ref "$head" --arg message "$2" --arg excerpt "${3:-}" \
+    '{result: $result, verified_ref: $ref, message: $message, failure_excerpt: $excerpt}'
 }
 if [ "$source_kind" = pr ]; then
   emit pass "$detail"
@@ -37,11 +38,14 @@ clean() {
   status="$(git status --porcelain --untracked-files=all)" || return 1
   [ -z "$status" ]
 }
-if ! clean; then
-  echo "promotion gate requires a clean worktree" >&2; exit 1
-fi
 
 head="$(git rev-parse --verify HEAD)"
+if ! clean; then
+  # 直すステップが未コミットの変更・追跡していないファイルを残したときも、待ちへ戻れるよう fail で返す（検査は回さない）。
+  emit fail "promotion gate requires a clean worktree" "作業ツリーがきれいでない（直した内容をコミットし、成果物を残さないこと）:
+$(git status --porcelain --untracked-files=all | head -c 3000)"
+  exit 0
+fi
 
 if [ -n "${HARNESS_WORKSPACE_QUALITY_GATE:-}" ]; then
   out="$(bash "$(dirname "$0")/workspace-quality-gate.sh" promotion "$base")"
@@ -50,6 +54,7 @@ if [ -n "${HARNESS_WORKSPACE_QUALITY_GATE:-}" ]; then
   jq --arg detail "$detail" --arg head "$head" '
     {result: (if .result == "pass" and .commit_sha == $head then "pass" else "fail" end),
      verified_ref: $head,
+     failure_excerpt: (if .result == "pass" and .commit_sha == $head then "" else (.failure_excerpt // "" | .[-4000:]) end),
      message: (if .result == "pass" and .commit_sha == $head then ($detail + "\n昇格前の品質検査が通過した（" + $head + "）。") else "ワークスペースの昇格前品質検査が失敗した、または検査した先頭が異なる" end),
      declaration: .declaration, gates: .gates}' <<<"$out"
   exit 0
@@ -64,7 +69,7 @@ if ! git cat-file -e "$head:$decl" 2>/dev/null; then
     emit pass "$detail
 昇格専用の宣言が無いため、従来の品質検査を実施し、通過した。"
   else
-    emit fail "no promotion declaration; existing quality gate did not pass"
+    emit fail "no promotion declaration; existing quality gate did not pass" "$(jq -r '.failure_excerpt // .message // ""' <<<"$out" | tail -c 4000)"
   fi
   exit 0
 fi
@@ -76,6 +81,8 @@ fi
 args=()
 while IFS= read -r -d '' arg; do args+=("$arg"); done < <(jq -j '.command[] | ., "\u0000"' <<<"$declaration")
 rc=0
+out_dir="$(mktemp -d "${TMPDIR:-/tmp}/flywheel-promotion-gate.XXXXXX")"   # 作業ツリーの外（検査が作業ツリーを汚さない確かめに掛からない）
+trap 'rm -rf "$out_dir"' EXIT
 if [[ "${args[0]}" == */* ]]; then
   command_path="${args[0]}"
 else
@@ -84,7 +91,9 @@ fi
 if [ ! -f "$command_path" ] || [ ! -x "$command_path" ]; then
   echo "promotion gate command is not executable: $command_path" >&2; exit 1
 fi
-"$command_path" "${args[@]:1}" >&2 || rc=$?
+# 出力はいったんファイルへ受け、終わってから run ログ（stderr）へ流す（検査が残した子プロセスが出力を開いたままでも、終了を待ち続けない）。
+"$command_path" "${args[@]:1}" >"$out_dir/out" 2>&1 || rc=$?
+cat "$out_dir/out" >&2
 if [ "$(git rev-parse HEAD)" != "$head" ] || ! clean; then
   echo "promotion gate changed the checked commit or worktree" >&2; exit 1
 fi
@@ -92,5 +101,5 @@ if [ "$rc" -eq 0 ]; then
   emit pass "$detail
 昇格前のフル検査が通過した（${head}）。"
 else
-  emit fail "promotion gate failed with exit code $rc"
+  emit fail "promotion gate failed with exit code $rc" "$(tail -c 4000 "$out_dir/out")"
 fi

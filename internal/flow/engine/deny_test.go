@@ -145,3 +145,19 @@ func TestLLMLaunchDeniesPushToResolvedDefaultBranch(t *testing.T) {
 		}
 	}
 }
+
+// 昇格前の検査が落ちたときの直し（promotion-fix）は、どの作業ブランチへも git push させない（検査が通った後にだけフローが push する）。ほかのステップは作業ブランチへの push を拒否しない。
+func TestDisallowedToolsDenyPushOnlyForPromotionFix(t *testing.T) {
+	st := &runstate.State{}
+	st.Workflow.ID = "reflect"
+	fix := disallowedTools(st, &workflow.Step{ID: "promotion-fix"}, "main")
+	for _, w := range []string{"Bash(git push)", "Bash(git push *)"} {
+		if !slices.Contains(fix, w) {
+			t.Errorf("promotion-fix: missing %q", w)
+		}
+	}
+	other := disallowedTools(st, &workflow.Step{ID: "sync-resolve"}, "main")
+	if slices.Contains(other, "Bash(git push *)") {
+		t.Errorf("sync-resolve: a work branch push must not be denied")
+	}
+}

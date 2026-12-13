@@ -39,8 +39,22 @@ func disallowedTools(st *runstate.State, step *workflow.Step, defaultBranch stri
 	if !mayMergePR(st, step) {
 		rules = append(rules, denyPRMerge)
 	}
+	if mustNotPush(step) {
+		rules = append(rules, denyAnyPush...)
+	}
 	return append(rules, PushDenyRules(defaultBranch)...)
 }
+
+// stepPromotionFix は reflect・reflect-codex の、昇格前の検査が落ちたときの直しのステップの名前。
+// 名前で決めるので、変えると拒否が外れる。同梱の定義にこの名前のステップがあることは internal/flow/assets の試験が確かめる。
+const stepPromotionFix = "promotion-fix"
+
+// denyAnyPush は、どのブランチへの git push も拒否する指定。
+var denyAnyPush = []string{"Bash(git push)", "Bash(git push *)"}
+
+// mustNotPush は、どのブランチへも git push させないステップか。昇格前の検査が落ちたときの直しは、直した先頭を検査が通った後に
+// フローが push する。検査していない先頭を、直すステップが push させない。Claude の子（disallowedTools）と Codex の柵（probeCodexFence）の両方がこれを使う。
+func mustNotPush(step *workflow.Step) bool { return step.ID == stepPromotionFix }
 
 // PushDenyRules は既定ブランチへの git push を拒否する指定。main は常に拒否し、既定ブランチが別ならそれも拒否する。
 // 既定ブランチが分からない（空・指定の区切りや引用符と紛れる文字を含む）ときは main と master を拒否する。

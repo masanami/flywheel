@@ -227,7 +227,7 @@ func TestWorkspacePromotionGates(t *testing.T) {
 	}{
 		{"explicit", "    promotion: [[bash, \"${workspace}/gate with spaces.sh\", full]]\n", "waiting", []string{"full"}},
 		{"fallback", "", "waiting", []string{"first argument", "second argument"}},
-		{"failure", "    promotion: ['false']\n", "failed", nil},
+		{"failure", "    promotion: ['false']\n", "waiting", nil}, // 落ちても失敗で終わらず、待ち（promotion-failed）で止まる（flywheel#1952）
 		{"dirty worktree", "    promotion: ['true', [touch, dirty.txt]]\n", "failed", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -255,6 +255,12 @@ func TestWorkspacePromotionGates(t *testing.T) {
 			f.waitRunnerExit(id)
 			if f.merges() != 0 {
 				t.Fatal("merged without approval")
+			}
+			if tc.name == "failure" {
+				if detail := f.waitGate(id, "promotion-failed"); !strings.Contains(detail, "exit 1") {
+					t.Fatalf("wait detail lacks the failing command output: %q", detail)
+				}
+				return
 			}
 			if tc.want != nil {
 				assertWorkspaceGateOutput(t, f, id, "promotion-gate", tc.want...)
