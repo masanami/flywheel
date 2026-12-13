@@ -51,6 +51,11 @@ var j6EvidenceRe = regexp.MustCompile(j6EvidencePattern)
 // maxJ6ActivityRows は J6 の入力に載せる作業ログの行数の上限（新しい方から）。
 const maxJ6ActivityRows = 200
 
+// maxJ6ActivityValueBytes は J6 の入力の作業ログ 1 行の before・after それぞれの大きさの上限（1 行へ畳んだ後）。
+// 課題の説明の全文が遷移のたびに before・after へ入り、同じ長文が何度も並んで J6 が入力を読むだけで枠を使い切った。
+// 状態名・優先度などの遷移の前後の短い値は数十バイトなので、512 バイトなら切れない。
+const maxJ6ActivityValueBytes = 512
+
 // maxJ6ReportBytes は J6 の入力に載せる委譲の報告 1 件の大きさの上限。
 const maxJ6ReportBytes = 16 * 1024
 
@@ -391,6 +396,47 @@ const j6ConflictFixesLabel = "通したコンフリクトの解消"
 // j6FollowupsLabel は、この課題を元の課題とする「<元の課題>のフォローアップ」の課題の区画のラベル。
 const j6FollowupsLabel = "起票済みのフォローアップ"
 
+// j6ActivityValue は作業ログの before・after を 1 行へ畳み、maxJ6ActivityValueBytes で（文字の途中を避けて）切る。
+// 切ったときは、省いたバイト数が分かる印を末尾に付ける。
+func j6ActivityValue(v string) string {
+	one := oneLine(v)
+	if len(one) <= maxJ6ActivityValueBytes {
+		return one
+	}
+	kept := truncateUTF8(one, maxJ6ActivityValueBytes)
+	return fmt.Sprintf("%s…（%d バイト省略）", kept, len(one)-len(kept))
+}
+
+// j6Collapsible は、実行の一覧で種別と結果ごとの行へまとめてよい run か。
+// 種別が委譲でも判断点でもなく、費用が 0 か記録なし（CostUSD が nil）で、結果が失敗の類でない（succeeded・interrupted。
+// 終了していない run の結果は空なので対象外）ものだけ。
+func j6Collapsible(r runRow) bool {
+	if r.Kind == runKindDelegate || r.Kind == runKindJudgment {
+		return false
+	}
+	if r.CostUSD != nil && *r.CostUSD != 0 {
+		return false
+	}
+	return r.Result == runResultSucceeded || r.Result == runResultInterrupted
+}
+
+type j6RunGroup struct {
+	kind     runKind
+	result   runResult
+	count    int
+	min, max string
+	minN     int64
+	maxN     int64
+}
+
+func j6RunNumber(id string) int64 {
+	n, err := strconv.ParseInt(strings.TrimPrefix(id, "R-"), 10, 64)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
 func j6Cost(r runRow) string {
 	if r.CostUSD == nil {
 		return "不明"
@@ -430,10 +476,10 @@ func prepareJ6(jc *j6Context, memoryIndex string) []JudgmentDataSection {
 	for _, a := range jc.Activities {
 		fmt.Fprintf(&b, "- ID: %s-%d / %s / %s / %s", j6EvidenceActivity, a.ID, a.At, a.Entity, a.Action)
 		if a.Before != "" {
-			fmt.Fprintf(&b, " / before: %s", oneLine(a.Before))
+			fmt.Fprintf(&b, " / before: %s", j6ActivityValue(a.Before))
 		}
 		if a.After != "" {
-			fmt.Fprintf(&b, " / after: %s", oneLine(a.After))
+			fmt.Fprintf(&b, " / after: %s", j6ActivityValue(a.After))
 		}
 		b.WriteString("\n")
 	}
@@ -443,7 +489,33 @@ func prepareJ6(jc *j6Context, memoryIndex string) []JudgmentDataSection {
 	sections = append(sections, JudgmentDataSection{Label: "作業ログ", Content: strings.TrimRight(b.String(), "\n")})
 
 	b.Reset()
+	// 費用 0 で失敗でない契約の実行などは、種別と結果の組ごとの 1 行へまとめて末尾に置く（1 件だけの組は 1 件 1 行のまま）。
+	var groups []*j6RunGroup
+	groupOf := map[[2]string]*j6RunGroup{}
 	for _, r := range jc.Runs {
+		if !j6Collapsible(r) {
+			continue
+		}
+		k := [2]string{string(r.Kind), string(r.Result)}
+		g := groupOf[k]
+		n := j6RunNumber(r.ID)
+		if g == nil {
+			g = &j6RunGroup{kind: r.Kind, result: r.Result, min: r.ID, max: r.ID, minN: n, maxN: n}
+			groupOf[k] = g
+			groups = append(groups, g)
+		}
+		g.count++
+		if n < g.minN {
+			g.min, g.minN = r.ID, n
+		}
+		if n > g.maxN {
+			g.max, g.maxN = r.ID, n
+		}
+	}
+	for _, r := range jc.Runs {
+		if j6Collapsible(r) && groupOf[[2]string{string(r.Kind), string(r.Result)}].count > 1 {
+			continue
+		}
 		fmt.Fprintf(&b, "- ID: %s / 種別: %s", r.ID, r.Kind)
 		if r.Judgment != "" {
 			fmt.Fprintf(&b, " / 判断点: %s", r.Judgment)
@@ -458,9 +530,17 @@ func prepareJ6(jc *j6Context, memoryIndex string) []JudgmentDataSection {
 		}
 		b.WriteString("\n")
 	}
+	for _, g := range groups {
+		if g.count < 2 {
+			continue
+		}
+		fmt.Fprintf(&b, "- まとめた行 / 種別: %s / 結果: %s / 件数: %d / ID の範囲: %s〜%s / 費用: 0 または記録なし\n",
+			g.kind, g.result, g.count, g.min, g.max)
+	}
 	if len(jc.Runs) == 0 {
 		b.WriteString("run は無い。")
 	}
+
 	sections = append(sections, JudgmentDataSection{Label: "実行の一覧と委譲の報告", Content: strings.TrimRight(b.String(), "\n")})
 
 	if len(jc.ConflictFixes) > 0 {
