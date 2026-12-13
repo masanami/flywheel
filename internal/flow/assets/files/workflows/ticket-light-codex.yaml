@@ -345,7 +345,7 @@ steps:
     with: { base: $steps.resolve.base, expect_head: $steps.land.head_sha }
     on:
       current: land-push
-      synced:  land-push
+      synced:  quality                              # 取り込みで中身が変わった: 取り込んだ先頭を品質ゲート（quality）に通し、通ったときだけ publish（既存の PR なので updated）が push して ci・linux-ci を経てレビュー待ちへ戻る
       conflict: { goto: land-sync-resolve, limit: sync_resolve, exhausted: { fail: sync_conflict } }
       unresolved:     { fail: sync_conflict }
       not_merge_only: { fail: sync_not_merge_only }
@@ -366,7 +366,7 @@ steps:
     timeout: 30m
     on: { resolved: land-sync, failure: { fail: sync_conflict } }
 
-  land-push:                                        # 取り込んだコミットを push する（強制しない）。宛先へは入れず、新しい先頭を出してレビュー待ちへ戻る
+  land-push:                                        # 取り込みで何も変わらなかった（land-sync の current）ときの push の段。中身が変わった（synced）ときは quality を通して publish が push する。取り込んだコミットを push する（強制しない）。宛先へは入れず、新しい先頭を出してレビュー待ちへ戻る
     kind: pull-request
     action: push
     with: { pr: $steps.publish.pr_number, base: $steps.resolve.base }
@@ -429,7 +429,7 @@ steps:
     timeout: 5m
     on:
       current: review                               # head は品質ゲートを通した版のまま。回し直さずにレビュー待ちへ戻る
-      moved:   quality                              # 人の push・統合の取り込みの push（land-push の後はレビュー待ちへ戻る）で動いた。この head で品質ゲートを回す
+      moved:   quality                              # 人の push で動いた（統合の取り込みの push は、quality を通した publish が出すので、動いたことにならない）。この head で品質ゲートを回す
                                                     # （quality → publish（既存の PR なので updated）→ ci → review）
       unavailable: { gate: review, detail: $steps.head-check.detail }   # origin・gh へ届かない。何も変えていないのでレビュー待ちへ戻す（land-sync の unavailable と同じ）
 
@@ -501,7 +501,7 @@ steps:
     with: { base: $steps.resolve.base, expect_head: $steps.merge.head_sha }
     on:
       current: merge-push
-      synced:  merge-push
+      synced:  quality                              # land-sync と同じ（取り込みの後の品質ゲート）
       conflict: { goto: merge-sync-resolve, limit: sync_resolve, exhausted: { fail: sync_conflict } }
       unresolved:     { fail: sync_conflict }
       not_merge_only: { fail: sync_not_merge_only }
