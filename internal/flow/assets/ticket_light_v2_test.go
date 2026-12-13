@@ -20,7 +20,12 @@ import (
 var ticketLightV2Materials = []string{
 	"workflows/ticket-light-v2.yaml",
 	"workflows/prompts/ticket-light-v2-review.md",
+	"workflows/prompts/ticket-light-v2-codex-review.md",
+	"workflows/prompts/ticket-light-v2-implement.md",
+	"workflows/prompts/ticket-light-v2-self-review-fix.md",
+	"workflows/prompts/ticket-light-v2-fix.md",
 	"workflows/schemas/ticket-light-v2-review-result.json",
+	"workflows/schemas/ticket-light-v2-codex-review-result.json",
 }
 
 // ticketLightV2RemovedSteps は、ticket-light にあって ticket-light-v2 に無いステップ（マージ前の確かめと、その後ろ）。
@@ -42,26 +47,32 @@ func TestTicketLightV2MaterialsAreEmbeddedAndListed(t *testing.T) {
 	}
 }
 
-// ステップの集合は、ticket-light から、マージ前の確かめとその後ろの 6 つを除いたもの。
-func TestTicketLightV2StepIDsAreTicketLightMinusTheMergeReviewPath(t *testing.T) {
-	var want []string
+// ステップの集合は、ticket-light から、マージ前の確かめとその後ろの 6 つを除き、Codex のレビューのステップ（codex-review）を足したもの。
+func TestTicketLightV2StepIDsAreTicketLightMinusTheMergeReviewPathPlusCodexReview(t *testing.T) {
+	want := []string{"codex-review"}
 	for _, id := range stepIDs(parseEmbedded(t, "ticket-light")) {
 		if !slices.Contains(ticketLightV2RemovedSteps, id) {
 			want = append(want, id)
 		}
 	}
+	slices.Sort(want)
 	if got := stepIDs(parseEmbedded(t, "ticket-light-v2")); !slices.Equal(got, want) {
 		t.Errorf("ticket-light-v2 step ids = %v, want %v", got, want)
 	}
 }
 
-// 差分の表に無いステップは、種類・遷移・with が ticket-light と一致する。違うのは、レビューのステップ（self-review）・
-// レビュー待ち（review。ready の行き先）・人の判断待ち（review-human。文面）・PR の実状態の待ち（human-merge。文面）の 4 つだけ。
-// limits・facts・models・efforts も ticket-light と同じ。
+// 差分の表に無いステップは、種類・遷移・with が ticket-light と一致する。違うのは、実装と直すステップ（implement・self-review-fix・fix。
+// 指示文と、レビューへの行き先）・レビューのステップ（self-review）・品質ゲートと CI 待ち（quality・ci。つなぎのスクリプト）・
+// レビュー待ち（review。ready の行き先）・人の判断待ち（review-human。文面）・PR の実状態の待ち（human-merge。文面）だけ。
+// codex-review は ticket-light に無い。limits・facts と、models・efforts の main・quick も ticket-light と同じ。
 func TestTicketLightV2StepsOutsideTheTableMatchTicketLight(t *testing.T) {
 	light, v2 := parseEmbedded(t, "ticket-light"), parseEmbedded(t, "ticket-light-v2")
-	inTable := map[string]bool{"self-review": true, "review": true, "review-human": true, "human-merge": true}
+	inTable := map[string]bool{"implement": true, "self-review": true, "self-review-fix": true, "fix": true, "quality": true, "ci": true,
+		"review": true, "review-human": true, "human-merge": true}
 	for _, s := range v2.Steps {
+		if s.ID == "codex-review" {
+			continue
+		}
 		ls := light.Step(s.ID)
 		if ls == nil {
 			t.Fatalf("step %s is not in ticket-light", s.ID)
@@ -95,7 +106,49 @@ func TestTicketLightV2StepsOutsideTheTableMatchTicketLight(t *testing.T) {
 	}
 }
 
-// レビューのステップは、新しいプロンプトと出力の型を使い、Claude のレビュー役は ticket-light と同じ 2 人を渡す。
+// Codex のレビューのステップ（codex-review）は、flywheel が Codex を直接起動する llm のステップ（engine: codex）で、実装の pass・skip の先に在る。
+// 完了（reviewed）・最後まで行えなかった（incomplete）・起動や実行の失敗（step_error）・時間切れ（step_timeout）・型に合わない出力（invalid_output）の
+// どれでも、実行を失敗にせずレビューのステップ（self-review）へ進み、結果（codex）と報告（codex_report）を遷移で渡す。予算切れは遷移を持たない（既定の失敗）。
+func TestTicketLightV2CodexReviewStepAlwaysGoesOnToTheReviewStep(t *testing.T) {
+	v2 := parseEmbedded(t, "ticket-light-v2")
+	s := v2.Step("codex-review")
+	if s == nil || s.Kind != "llm" || s.Engine != "codex" || s.Prompt != "prompts/ticket-light-v2-codex-review.md" || s.Output != "schemas/ticket-light-v2-codex-review-result.json" || s.Session != "new" {
+		t.Fatalf("codex-review = %+v", s)
+	}
+	for _, outcome := range []string{"pass", "skip"} {
+		if tr := v2.Step("implement").OnFor(outcome); tr == nil || tr.Target != "codex-review" {
+			t.Errorf("implement.%s = %s, want codex-review", outcome, transitionText(tr))
+		}
+	}
+	for outcome, with := range map[string]string{
+		"reviewed":       `codex="complete",codex_report=$steps.codex-review.report`,
+		"incomplete":     `codex="incomplete",codex_report=$steps.codex-review.report`,
+		"step_error":     `codex="step_error",codex_report=""`,
+		"step_timeout":   `codex="step_timeout",codex_report=""`,
+		"invalid_output": `codex="invalid_output",codex_report=""`,
+	} {
+		tr := s.OnFor(outcome)
+		if tr == nil || tr.Target != "self-review" || bindingText(tr.With) != with {
+			t.Errorf("codex-review.%s = %s, want self-review with %s", outcome, transitionText(tr), with)
+		}
+	}
+	if tr := s.OnFor("budget_exhausted"); tr != nil {
+		t.Errorf("codex-review routes budget_exhausted: %s", transitionText(tr))
+	}
+	// Codex のレビューへ入るのは実装からだけ（直しの後に Codex をもう 1 回走らせない）。
+	for _, o := range v2.Steps {
+		for _, e := range o.On {
+			for tr := e.T; tr != nil; tr = tr.Exhausted {
+				if tr.Target == "codex-review" && o.ID != "implement" {
+					t.Errorf("%s.%s enters codex-review", o.ID, e.Outcome)
+				}
+			}
+		}
+	}
+}
+
+// レビューのステップ（self-review）は Claude のステップで、Codex の結果と報告を遷移（$edge）から受ける。プラグインのレビュー役の名前（reviewers）は渡さない。
+// 直すステップ（self-review-fix・fix）からは、直しの後の確かめ（codex: skipped）として戻る。
 // 指摘があれば直すステップへ 1 回だけ戻り（limits.self_review は 1）、尽きたら commit へ進む。指摘が無ければ commit へ進む。
 func TestTicketLightV2ReviewStep(t *testing.T) {
 	light, v2 := parseEmbedded(t, "ticket-light"), parseEmbedded(t, "ticket-light-v2")
@@ -103,27 +156,17 @@ func TestTicketLightV2ReviewStep(t *testing.T) {
 	if s.Kind != "llm" || s.Engine == "codex" || s.Prompt != "prompts/ticket-light-v2-review.md" || s.Output != "schemas/ticket-light-v2-review-result.json" {
 		t.Fatalf("self-review = kind %s engine %q prompt %s output %s", s.Kind, s.Engine, s.Prompt, s.Output)
 	}
-	with := map[string]string{}
+	if got := bindingText(s.With); !strings.Contains(got, "codex=$edge.codex,codex_report=$edge.codex_report") || !strings.Contains(got, `fix_threshold="medium"`) {
+		t.Errorf("self-review with = %s", got)
+	}
 	for _, b := range s.With {
-		if b.Value.Ref == nil {
-			with[b.Name], _ = b.Value.Literal.(string)
+		if b.Name == "reviewers" || b.Name == "verifier" || b.Name == "codex_review" {
+			t.Errorf("self-review still passes %s", b.Name)
 		}
 	}
-	var lightReviewers string
-	for _, b := range light.Step("self-review").With {
-		if b.Name == "reviewers" {
-			lightReviewers, _ = b.Value.Literal.(string)
-		}
-	}
-	if lightReviewers == "" || with["reviewers"] != lightReviewers {
-		t.Errorf("reviewers = %q, want ticket-light's %q", with["reviewers"], lightReviewers)
-	}
-	if with["fix_threshold"] != "medium" {
-		t.Errorf("fix_threshold = %q", with["fix_threshold"])
-	}
-	for _, name := range []string{"verifier", "codex_review"} {
-		if _, ok := with[name]; ok {
-			t.Errorf("self-review still passes %s", name)
+	for _, from := range []string{"self-review-fix", "fix"} {
+		if tr := v2.Step(from).OnFor("pass"); tr == nil || tr.Target != "self-review" || bindingText(tr.With) != `codex="skipped",codex_report=""` {
+			t.Errorf("%s.pass = %s, want self-review as the recheck", from, transitionText(tr))
 		}
 	}
 	for _, l := range v2.Limits {
@@ -139,10 +182,46 @@ func TestTicketLightV2ReviewStep(t *testing.T) {
 	if tr := s.OnFor("findings"); tr.Target != "self-review-fix" || tr.Limit != "self_review" || tr.Exhausted == nil || tr.Exhausted.Target != "commit" {
 		t.Errorf("self-review findings = %s", transitionText(tr))
 	}
-	// Codex が使えないことを示す予約の結果への遷移（失敗の道）を足していない。使えないときの代え方はプロンプトが持つ。
-	for _, e := range s.On {
-		if slices.Contains(workflow.ReservedOutcomes, e.Outcome) {
-			t.Errorf("self-review routes the reserved outcome %s", e.Outcome)
+}
+
+// 品質ゲートと CI 待ちは、プラグインのスクリプトに頼らないつなぎのスクリプト（ticket-v2 と同じ）を呼び、結果ごとの行き先は ticket-light のまま。
+// レビュー対応（respond）を除き、定義とそれが指す指示文に、プラグインの名前・プラグインのスクリプトの場所・プラグインのスキルへの参照が無い。
+func TestTicketLightV2DoesNotDependOnThePluginExceptRespond(t *testing.T) {
+	light, v2, std := parseEmbedded(t, "ticket-light"), parseEmbedded(t, "ticket-light-v2"), parseEmbedded(t, "ticket-v2")
+	for _, id := range []string{"quality", "ci"} {
+		s := v2.Step(id)
+		if s.Run != std.Step(id).Run || s.Run == light.Step(id).Run {
+			t.Errorf("%s runs %s, want ticket-v2's %s", id, s.Run, std.Step(id).Run)
+		}
+		for _, e := range light.Step(id).On {
+			if got, want := transitionText(s.OnFor(e.Outcome)), transitionText(e.T); got != want {
+				t.Errorf("%s.%s = %s, want ticket-light's %s", id, e.Outcome, got, want)
+			}
+		}
+	}
+	for _, s := range v2.Steps {
+		if s.ID == "respond" {
+			continue
+		}
+		if s.Agent != "" {
+			t.Errorf("%s names the plugin agent %s", s.ID, s.Agent)
+		}
+		if s.Prompt == "" {
+			continue
+		}
+		p := readPrompt(t, strings.TrimPrefix(s.Prompt, "prompts/"))
+		for _, w := range []string{"claude-harness:", "claude-harness-run", "HARNESS_SCRIPTS_DIR", "/quality-check", "/codex-review", "/pr-review-respond", "/commit` スキルを使"} {
+			if s.ID == "commit" && w == "/commit` スキルを使" {
+				continue // commit の指示文は「/commit スキルは使いません」と書くだけ
+			}
+			if strings.Contains(p, w) {
+				t.Errorf("%s: %s contains %q", s.ID, s.Prompt, w)
+			}
+		}
+	}
+	for _, s := range v2.Steps {
+		if strings.HasPrefix(s.Prompt, "prompts/ticket-light-v2-") && strings.Contains(readPrompt(t, strings.TrimPrefix(s.Prompt, "prompts/")), "claude-harness") {
+			t.Errorf("%s: the ticket-light-v2 prompt %s mentions claude-harness", s.ID, s.Prompt)
 		}
 	}
 }
@@ -198,31 +277,66 @@ func TestTicketLightV2LandsOnlyTheHeadApprovedAtTheReviewGate(t *testing.T) {
 	}
 }
 
-// レビューのプロンプトは、Codex のレビューを先に 1 回行い、使えないときだけ Claude のレビュー役に代え、
-// 使えないことでは失敗にしないよう求める。どの目で見たかと代えた理由を返させる。
+// レビューのプロンプトは、前のステップの Codex の結果（inputs.codex）で手順を分ける。Codex が完了していれば指摘を分けるだけで、
+// Claude のレビュー役を呼ばない。使えなかったときだけ flywheel の定義のレビュー役（@名前）に代え、使えないことでは失敗にしない。
+// 直しの後は確かめだけ。どの目で見たかと代えた理由を返させる。このステップから Codex を起動しない。
 func TestTicketLightV2ReviewPromptFallsBackToClaudeReviewers(t *testing.T) {
 	p := readPrompt(t, "ticket-light-v2-review.md")
 	for _, terms := range [][]string{
-		{"`claude-harness-run codex-review-runner", "終わるまで待つ"},
-		{"終了コード 0", "`reviewed_by` は `codex`", "`fallback_reason` は空文字"},
-		{"Claude のレビュー役は呼ばず"},
-		{"終了コード 3", "4（`failed`）", "起動できなかった", "認証が切れている", "利用の上限", "途中で落ちた", "時間切れ"},
+		{"`inputs.codex`", "`inputs.codex_report`"},
+		{"このステップから Codex を起動しない"},
+		{"`complete`", "「Codex の指摘を分ける」だけ"},
+		{"自分でレビューし直さない", "Claude のレビュー役は呼ばず"},
+		{"`reviewed_by` は `codex`", "`fallback_reason` は空文字"},
+		{"そのほか", "`incomplete`", "`step_error`", "`step_timeout`", "`invalid_output`"},
 		{"失敗にしない", "`incomplete` にしない"},
-		{"`reviewed_by` は `claude`", "`fallback_reason`", "代えた理由"},
-		{"`inputs.reviewers`", "Task ツール", "同時に起動", "`run_in_background: false`"},
-		{"Codex と Claude のレビュー役を並べて起動しない"},
-		{"`harness.attempt` が 2 以上", "Codex も Claude のレビュー役も呼ばない"},
+		{"`reviewed_by` は `claude`", "`codex_review` は `partial`", "`failed`"},
+		{"`fallback_reason`", "代えた理由", "空にしない"},
+		{"@code-reviewer", "@design-reviewer", "`subagent_type`", "同時に起動", "`run_in_background: false`"},
+		{"`skipped`", "「直しの後の確かめ」だけ", "Claude のレビュー役は呼ばない"},
 		{"`reviewed_by` は `recheck`", "`codex_review` は `skipped`"},
 		{"ファイルを変更しない", "コミットしない", "push しない"},
-		{"`claude-harness-run cleanup-review-diff"},
 	} {
 		if !hasSentenceWith(p, terms...) {
 			t.Errorf("no single sentence of ticket-light-v2-review.md has all of %q", terms)
 		}
 	}
-	for _, w := range []string{"finding-verifier", "inputs.verifier", "inputs.codex_review", "gh pr merge"} {
+	for _, w := range []string{"finding-verifier", "inputs.verifier", "inputs.codex_review", "inputs.reviewers", "harness.attempt", "gh pr merge", "claude-harness"} {
 		if strings.Contains(p, w) {
 			t.Errorf("ticket-light-v2-review.md contains %q", w)
+		}
+	}
+}
+
+// Codex のレビューのプロンプトは、変更を書かず、指摘を重さで間引かずに、報告を JSON の文字列で返させる。
+// 出力の型は、outcome・summary・report の 3 つを必須にし、ほかの欄を許さない。
+func TestTicketLightV2CodexReviewPromptAndSchema(t *testing.T) {
+	p := readPrompt(t, "ticket-light-v2-codex-review.md")
+	for _, terms := range [][]string{
+		{"変更を書かず", "コミット・push・マージをしません"},
+		{"別のエージェントやレビュー用の CLI を呼びません"},
+		{"重さで間引かずに全件"},
+		{"`report`", "JSON の文字列"},
+		{`"findings"`, `"unverified"`},
+		{"`outcome`", "`reviewed`"},
+		{"`incomplete`", "最後まで行えなかった"},
+	} {
+		if !hasSentenceWith(p, terms...) {
+			t.Errorf("no single sentence of ticket-light-v2-codex-review.md has all of %q", terms)
+		}
+	}
+	sch := compileSchema(t, "ticket-light-v2-codex-review-result.json")
+	ok := map[string]any{"outcome": "reviewed", "summary": "s", "report": `{"findings":[],"unverified":[]}`}
+	if err := sch.Validate(jsonValue(t, ok)); err != nil {
+		t.Errorf("rejected: %v", err)
+	}
+	for name, doc := range map[string]map[string]any{
+		"no report":       {"outcome": "reviewed", "summary": "s"},
+		"unknown outcome": {"outcome": "clean", "summary": "s", "report": ""},
+		"extra field":     {"outcome": "reviewed", "summary": "s", "report": "", "findings": []any{}},
+	} {
+		if err := sch.Validate(jsonValue(t, doc)); err == nil {
+			t.Errorf("%s: accepted", name)
 		}
 	}
 }

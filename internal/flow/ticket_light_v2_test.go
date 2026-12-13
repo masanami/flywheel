@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -12,10 +13,72 @@ import (
 	"github.com/masanami/flywheel/internal/flow/runstate"
 )
 
-// システムの ticket-light-v2（簡易フローの新しい定義。flywheel#1932）を、偽の claude の応答で確かめる。
-// 呼び出しの順は、実装・レビュー・（直し・直しの後の確かめ）・コミット。応答は呼び出しの番号で並べる。
-// Codex のレビューと、使えないときの Claude のレビュー役への代え方は、レビューのステップのプロンプトの中で行う
-// （プロンプトの文面は assets の試験が確かめる）。ここでは、その結果（どの目で見たか・代えた理由）を返した実行の進み方を確かめる。
+// システムの ticket-light-v2（簡易フローの新しい定義。flywheel#1932）を、偽の claude と偽の codex の応答で確かめる。
+// claude の呼び出しの順は、実装・レビュー・（直し・直しの後の確かめ）・コミット。応答は呼び出しの番号で並べる。
+// Codex のレビューは、実装の後の codex-review のステップが偽の codex を 1 回起動して行い、その結果が遷移でレビューのステップへ渡る。
+// 使えないときに Claude のレビュー役へ代えるのは、レビューのステップのプロンプトの中（文面は assets の試験が確かめる）。
+// ここでは、Codex の結果がレビューのステップへ渡ることと、その結果（どの目で見たか・代えた理由）を返した実行の進み方を確かめる。
+
+// lightV2CodexReport は偽の codex が返すレビューの報告（JSON の文字列）。
+const lightV2CodexReport = `{"findings":[{"file":"README.md","line":1,"severity":"medium","claim":"typo","evidence":"widget"}],"unverified":[]}`
+
+// installLightV2Codex は偽の codex を置く。mode は ok（報告を返す）・incomplete（最後まで行えなかったと返す）・garbage（型に合わない出力を返す）・
+// error（起動してすぐ 0 以外で終わる）・hang（ターンを始めた後、何も返さずに居座る）。
+// レビューのために起動された回数（フックの信頼の確かめだけで終わる起動は数えない）は codexCalls で読む。
+func installLightV2Codex(t *testing.T, f *fixture, mode string) {
+	t.Helper()
+	dir := filepath.Join(f.root, "codex-light-v2")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]any{"outcome": "reviewed", "summary": "1 件", "report": lightV2CodexReport}
+	switch mode {
+	case "incomplete":
+		out = map[string]any{"outcome": "incomplete", "summary": "差分を読めなかった", "report": `{"findings":[],"unverified":["差分を読めなかった"]}`}
+	case "garbage":
+		out = map[string]any{"outcome": "clean"}
+	}
+	data, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame, err := json.Marshal(map[string]any{"method": "item/completed", "params": map[string]any{
+		"threadId": "thread-1", "turnId": "test-turn", "item": map[string]any{"type": "agentMessage", "phase": "final_answer", "text": string(data)},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "answer.json"), string(frame)+"\n", 0o600)
+	f.setToolEnv("FAKE_CODEX_LIGHT_V2_DIR", dir)
+	f.setToolEnv("FAKE_CODEX_LIGHT_V2_MODE", mode)
+	f.installCodex(`#!/bin/sh
+set -eu
+dir="$FAKE_CODEX_LIGHT_V2_DIR"
+count() { n=$(( $(cat "$dir/count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$dir/count"; }
+case "$FAKE_CODEX_LIGHT_V2_MODE" in
+  error) count; echo "codex: usage limit reached" >&2; exit 7 ;;
+esac
+` + fakeCodexHandshake + `
+count
+read -r thread
+printf '{"id":%s,"result":{"thread":{"id":"thread-1"},"model":"gpt-6.2-sol"}}\n' $((2+fence))
+read -r turn
+printf '{"id":%s,"result":{"turn":{"id":"test-turn","status":"inProgress"}}}\n' $((3+fence))
+if [ "$FAKE_CODEX_LIGHT_V2_MODE" = hang ]; then exec sleep 600; fi
+printf '{"method":"thread/tokenUsage/updated","params":{"threadId":"thread-1","turnId":"test-turn","tokenUsage":{"total":{"inputTokens":1000,"cachedInputTokens":0,"outputTokens":100,"reasoningOutputTokens":0,"totalTokens":1100}}}}\n'
+cat "$dir/answer.json"
+printf '{"method":"turn/completed","params":{"threadId":"thread-1","turn":{"id":"test-turn","status":"completed"}}}\n'
+read -r finish
+`)
+}
+
+// codexCalls は偽の codex がレビューのために起動された回数。
+func (f *fixture) codexCalls() int {
+	b, _ := os.ReadFile(filepath.Join(f.root, "codex-light-v2", "count"))
+	n := 0
+	_, _ = fmt.Sscan(strings.TrimSpace(string(b)), &n)
+	return n
+}
 
 // lightV2Review はレビューのステップの出力。reviewedBy は codex・claude・recheck。
 func lightV2Review(outcome, reviewedBy, codex, reason string) map[string]any {
@@ -28,9 +91,11 @@ func lightV2Review(outcome, reviewedBy, codex, reason string) map[string]any {
 }
 
 // newLightV2Fixture は応答を 1 番（実装）から並べ直す（残りの応答は消す。想定より多く呼ばれると、応答が無くて失敗する）。
+// 偽の codex は、指摘 1 件の報告を返す（ほかの返し方は installLightV2Codex で置き直す）。
 func newLightV2Fixture(t *testing.T, afterImplement ...string) (*fixture, []string) {
 	t.Helper()
 	f := newV2Fixture(t, append([]string{claudeStructured(implementPass, 2.0)}, afterImplement...)...)
+	installLightV2Codex(t, f, "ok")
 	f.branch = "feature/task-12-light"
 	taskFile := filepath.Join(f.root, "task.md")
 	writeFile(t, taskFile, "# task\nwidget を足す\n", 0o644)
@@ -126,8 +191,8 @@ func TestTicketLightV2BuiltinPassesCheck(t *testing.T) {
 	}
 }
 
-// Codex が使えるとき: Codex の指摘 → 直し 1 回 → 直しの後の確かめ → コミット → レビュー待ち。
-// レビューのステップの 1 回目は新しいプロンプトで起動し、Claude のレビュー役の名前（代えるとき用）を受け取る。
+// Codex が使えるとき: Codex のレビュー（1 回）→ その指摘をレビューのステップが返す → 直し 1 回 → 直しの後の確かめ → コミット → レビュー待ち。
+// レビューのステップの 1 回目は、Codex の結果（complete）と報告を受け取る。直しの後の 2 回目は skipped を受け取り、Codex はもう起動されない。
 // どの目で見たか（codex）は、実行の記録のステップの出力に残る。
 func TestTicketLightV2CodexFindingsAreFixedOnceAndTheRunGoesOn(t *testing.T) {
 	f, extra := newLightV2Fixture(t,
@@ -138,7 +203,7 @@ func TestTicketLightV2CodexFindingsAreFixedOnceAndTheRunGoesOn(t *testing.T) {
 	id := lightV2ToReview(t, f, extra)
 
 	l := f.lightEvents(id)
-	mustContainAll(t, strings.Join(l.all, " "), "implement:pass→self-review", "self-review:findings→self-review-fix", "self-review-fix:pass→self-review",
+	mustContainAll(t, strings.Join(l.all, " "), "implement:pass→codex-review", "codex-review:reviewed→self-review", "self-review:findings→self-review-fix", "self-review-fix:pass→self-review",
 		"self-review:clean→commit", "quality:pass→publish")
 	if n := f.count("self-review-fix", l.started); n != 1 {
 		t.Errorf("self-review-fix started %d times, want 1: %v", n, l.started)
@@ -150,15 +215,21 @@ func TestTicketLightV2CodexFindingsAreFixedOnceAndTheRunGoesOn(t *testing.T) {
 	if len(outs) != 2 || outs[0]["reviewed_by"] != "codex" || outs[0]["codex_review"] != "complete" || outs[0]["fallback_reason"] != "" || outs[1]["reviewed_by"] != "recheck" {
 		t.Errorf("review outputs in the run record = %v", outs)
 	}
-	prompt, attempt, inputs := f.promptData(2)
-	if !strings.Contains(prompt, "ticket-light-v2: レビュー") || attempt != 1 {
-		t.Errorf("call 2 is not the first run of the ticket-light-v2 review step (attempt %v)", attempt)
+	if n := f.codexCalls(); n != 1 {
+		t.Errorf("codex was started %d times, want 1 (not again after the fix)", n)
 	}
-	if inputs["reviewers"] != "claude-harness:code-reviewer,claude-harness:design-reviewer" || inputs["fix_threshold"] != "medium" {
+	if n := f.count("codex-review", l.started); n != 1 {
+		t.Errorf("codex-review started %d times, want 1: %v", n, l.started)
+	}
+	prompt, _, inputs := f.promptData(2)
+	if !strings.Contains(prompt, "ticket-light-v2: レビュー") {
+		t.Errorf("call 2 is not the ticket-light-v2 review step")
+	}
+	if inputs["codex"] != "complete" || inputs["codex_report"] != lightV2CodexReport || inputs["fix_threshold"] != "medium" || inputs["reviewers"] != nil {
 		t.Errorf("review inputs = %v", inputs)
 	}
-	if _, attempt, _ := f.promptData(4); attempt != 2 {
-		t.Errorf("call 4 (the recheck) has attempt %v, want 2", attempt)
+	if _, _, inputs := f.promptData(4); inputs["codex"] != "skipped" || inputs["codex_report"] != "" {
+		t.Errorf("call 4 (the recheck) inputs = %v, want codex skipped", inputs)
 	}
 	if _, _, inputs := f.promptData(3); inputs["findings"] == nil {
 		t.Errorf("the fix step did not receive the findings: %v", inputs)
@@ -186,13 +257,67 @@ func TestTicketLightV2ResidualFindingsGoToThePRAfterOneFix(t *testing.T) {
 	}
 }
 
+// Codex のレビューのステップが、0 以外で終わる（step_error）・型に合わない出力を返す（invalid_output）・最後まで行えなかったと返す（incomplete）・
+// 時間切れになる（step_timeout）のどれでも、実行は失敗せずにレビューのステップへ進み、レビューのステップは Codex が使えなかったこと（その結果の名前）を受け取る。
+// 時間切れは、システムの定義をワークスペースへ写して codex-review の時間の上限だけを短くした定義で確かめる（行き先はシステムの定義のまま）。
+func TestTicketLightV2CodexReviewThatDoesNotCompleteStillReachesTheReviewStep(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ mode, outcome, report string }{
+		{"error", "step_error", ""},
+		{"garbage", "invalid_output", ""},
+		{"incomplete", "incomplete", `{"findings":[],"unverified":["差分を読めなかった"]}`},
+		{"hang", "step_timeout", ""},
+	} {
+		t.Run(tc.outcome, func(t *testing.T) {
+			t.Parallel()
+			reason := "Codex のステップが完了しなかった（結果: " + tc.outcome + "）"
+			review := lightV2Review("clean", "claude", "failed", reason)
+			review["unverified"] = []string{"Codex のレビューは完了しなかった: " + reason + "。Claude のレビュー役で代えた"}
+			f, extra := newLightV2Fixture(t, claudeStructured(review, 0.5), commitOK())
+			installLightV2Codex(t, f, tc.mode)
+			if tc.mode == "hang" {
+				var out, errb bytes.Buffer
+				if code := Export(Env{Workspace: f.ws, Stdout: &out, Stderr: &errb}, "ticket-light-v2"); code != ExitOK {
+					t.Fatalf("export exit %d: %s", code, errb.String())
+				}
+				dst := filepath.Join(FlowsDir(f.ws), "ticket-light-v2.yaml")
+				b, err := os.ReadFile(dst)
+				if err != nil {
+					t.Fatal(err)
+				}
+				const before = "    output: schemas/ticket-light-v2-codex-review-result.json\n    budget_usd: 8\n    timeout: 30m\n"
+				if strings.Count(string(b), before) != 1 {
+					t.Fatal("the codex-review timeout line of ticket-light-v2.yaml was not found")
+				}
+				writeFile(t, dst, strings.Replace(string(b), before, strings.Replace(before, "timeout: 30m", "timeout: 1s", 1), 1), 0o644)
+			}
+			id := lightV2ToReview(t, f, extra)
+			if st := f.load(id); st.Status == runstate.StatusFailed {
+				t.Fatalf("the run failed: %s", st.Reason)
+			}
+			l := f.lightEvents(id)
+			mustContainAll(t, strings.Join(l.all, " "), "implement:pass→codex-review", "codex-review:"+tc.outcome+"→self-review", "self-review:clean→commit")
+			if n := f.codexCalls(); n != 1 {
+				t.Errorf("codex was started %d times, want 1", n)
+			}
+			if _, _, inputs := f.promptData(2); inputs["codex"] != tc.outcome || inputs["codex_report"] != tc.report {
+				t.Errorf("review inputs = %v, want codex %s", inputs, tc.outcome)
+			}
+			if outs := f.reviewOutputs(id); len(outs) != 1 || outs[0]["reviewed_by"] != "claude" || outs[0]["fallback_reason"] != reason {
+				t.Errorf("review outputs in the run record = %v", outs)
+			}
+		})
+	}
+}
+
 // Codex が使えないとき: レビューのステップは Claude のレビュー役に代えた結果を返し、実行は失敗せずにレビュー待ちまで進む。
 // どの目で見たか（claude）と代えた理由は実行の記録のステップの出力に残り、未検証の事項として PR の本文にも載る。
 func TestTicketLightV2CodexUnavailableFallsBackWithoutFailing(t *testing.T) {
-	const reason = "codex_usage_limit: codex exec failed: usage limit reached"
+	const reason = "Codex のステップが完了しなかった（結果: step_error）"
 	review := lightV2Review("clean", "claude", "failed", reason)
 	review["unverified"] = []string{"Codex のレビューは完了しなかった: " + reason + "。Claude のレビュー役で代えた"}
 	f, extra := newLightV2Fixture(t, claudeStructured(review, 0.5), commitOK())
+	installLightV2Codex(t, f, "error")
 	id := lightV2ToReview(t, f, extra)
 
 	st := f.load(id)
@@ -211,6 +336,11 @@ func TestTicketLightV2CodexUnavailableFallsBackWithoutFailing(t *testing.T) {
 	if len(outs) != 1 || outs[0]["reviewed_by"] != "claude" || outs[0]["fallback_reason"] != reason || outs[0]["codex_review"] != "failed" {
 		t.Errorf("review outputs in the run record = %v", outs)
 	}
+	// 代える先の Claude のレビュー役（@code-reviewer・@design-reviewer）の定義は、flywheel がレビューのステップの起動に渡す。
+	agents := agentsOf(t, f.claudeArgvForStep(id, "self-review"))
+	if agents["code-reviewer"].Prompt == "" || agents["design-reviewer"].Prompt == "" || len(agents) != 2 {
+		t.Errorf("the review step was not started with the two reviewer definitions: %v", agents)
+	}
 	if body := f.prBody(); !strings.Contains(body, "Codex のレビューは完了しなかった") {
 		t.Errorf("the PR body does not carry the fallback:\n%s", body)
 	}
@@ -222,12 +352,16 @@ func TestTicketLightV2CodexUnavailableFallsBackWithoutFailing(t *testing.T) {
 // Codex が使えないときの Claude のレビュー役の指摘も、直し 1 回の道を通る（代えた後も道は同じ）。
 func TestTicketLightV2FallbackFindingsAreFixedOnce(t *testing.T) {
 	f, extra := newLightV2Fixture(t,
-		claudeStructured(lightV2Review("findings", "claude", "failed", "codex: command not found"), 0.5),
+		claudeStructured(lightV2Review("findings", "claude", "failed", "Codex のステップが完了しなかった（結果: step_error）"), 0.5),
 		fixPass(),
 		claudeStructured(lightV2Review("clean", "recheck", "skipped", ""), 0.3),
 		commitOK())
+	installLightV2Codex(t, f, "error")
 	id := lightV2ToReview(t, f, extra)
-	mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "self-review:findings→self-review-fix", "self-review-fix:pass→self-review", "self-review:clean→commit")
+	mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "codex-review:step_error→self-review", "self-review:findings→self-review-fix", "self-review-fix:pass→self-review", "self-review:clean→commit")
+	if n := f.codexCalls(); n != 1 {
+		t.Errorf("codex was started %d times, want 1 (not again after the fix)", n)
+	}
 }
 
 // どの目で見たかを返さないレビューの出力（ticket-light の型の出力）は、型に合わない出力になり、先へ進まない。
