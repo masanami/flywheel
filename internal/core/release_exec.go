@@ -329,7 +329,8 @@ type releaseJudgment struct {
 	observedHead string
 	mergeCommit  string
 	detail       string
-	// waitNotResolving は、waiting_checks のうち、待ってもチェックが進んでも解けない待ち（承認した head のチェックが読めない・読む手段が無い）のとき真。
+	// waitNotResolving は、waiting_checks のうち、待ってもチェックが進んでも解けない待ち（承認した head のチェックが読めない・読む手段が無い・
+	// 取り込みで動いた中身のチェックが上限を超えても始まらない）のとき真。
 	waitNotResolving bool
 	// route は試行の route（空は null）。
 	route string
@@ -603,6 +604,39 @@ const (
 	waitDetailApprovedChecksUnreadable  = "cannot read the checks of the approved head: "
 )
 
+// waitDetailChecksNotStarted は、取り込みで動いた中身のチェックが 0 件のまま（承認した中身にはチェックがあった）、待つ時間の上限
+// （checksNotStartedLimit。統合先へ入れる側と同じ値）を超えた後の待ちの詳細（flywheel#1922）。承認は保ち、結果は waiting_checks のまま、
+// 待っても解けない待ち（waitNotResolving）として返す。チェックが付けば、その結果に従って進む（承認し直しは要らない）。
+// 完了の課題は保留にできないので、統合先へ入れる側の保留（理由 checks_not_started）の代わりに、試行の記録の詳細と状態の表示で知らせる。
+var waitDetailChecksNotStarted = fmt.Sprintf("the checks on the updated head have not started for %d minutes (the approved head had checks): "+
+	"start them by hand on the branch of the pull request; the approval is kept and the release proceeds once they pass", int(checksNotStartedLimit/time.Minute))
+
+// ReleaseChecksNotStarted は、反映の操作 op の最後の試行が「取り込みで動いた中身のチェックが、上限を超えても始まらない」待ちか
+// （状態の表示が、チェックの完了を待っているのではなく、人がチェックを起動するのを待っていると書くために使う）。
+func ReleaseChecksNotStarted(op IrreversibleOperation) bool {
+	return op.LastExecutionResult != nil && *op.LastExecutionResult == ExecutionResultWaitingChecks &&
+		op.LastExecutionDetail != nil && *op.LastExecutionDetail == waitDetailChecksNotStarted
+}
+
+// checksNotStartedSince は、反映の操作 opID が、承認した中身 approvedHead のまま、いまの中身 head のチェックが 0 件で待ち始めた時刻
+// （その中身を見て「チェックがまだ無い」で閉じた最初の試行の始まり）を返す。まだ無ければ ok=false。列は足さず、試行の記録から引く。
+func (s *Store) checksNotStartedSince(ctx context.Context, opID int64, approvedHead, head string) (since time.Time, ok bool, err error) {
+	var first sql.NullString
+	err = s.db.Read(ctx, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `SELECT MIN(started_at) FROM operation_execution
+			WHERE operation_id = ? AND approved_head = ? AND observed_head = ? AND result = ? AND detail IN (?, ?)`,
+			opID, approvedHead, head, string(ExecutionResultWaitingChecks), waitDetailNoChecksYet, waitDetailChecksNotStarted).Scan(&first)
+	})
+	if err = classifyReadWriteErr(err); err != nil || !first.Valid {
+		return time.Time{}, false, err
+	}
+	since, perr := parseTimestamp(first.String)
+	if perr != nil {
+		return time.Time{}, false, nil
+	}
+	return since, true, nil
+}
+
 // approvedHeadChecks は、承認した head のチェックの取得結果を 1 回の判定の中で使い回す入れ物。
 type approvedHeadChecks struct {
 	done        bool
@@ -792,6 +826,18 @@ func (s *Store) judgeReleaseUpstream(ctx context.Context, row *operationRow, app
 		case approved.unsupported:
 			return releaseJudgment{result: ExecutionResultWaitingChecks, observedHead: observed, detail: waitDetailApprovedChecksUnsupported, waitNotResolving: true}, nil
 		case !none:
+			// 始まりかけのチェックを待つ。ただし黙って待ち続けない（flywheel#1922）: 上限を超えたら、承認を保ったまま、待っても解けない待ちとして知らせる。
+			since, ok, err := s.checksNotStartedSince(ctx, row.ID, approvedHead, pr.HeadSHA)
+			if err != nil {
+				return releaseJudgment{}, err
+			}
+			now := opts.Now
+			if now == nil {
+				now = s.currentTime
+			}
+			if ok && now().Sub(since) >= checksNotStartedLimit {
+				return releaseJudgment{result: ExecutionResultWaitingChecks, observedHead: observed, detail: waitDetailChecksNotStarted, waitNotResolving: true}, nil
+			}
 			return releaseJudgment{result: ExecutionResultWaitingChecks, observedHead: observed, detail: waitDetailNoChecksYet}, nil
 		}
 	}

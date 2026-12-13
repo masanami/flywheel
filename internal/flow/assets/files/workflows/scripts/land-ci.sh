@@ -1,7 +1,7 @@
 #!/bin/bash
-# land-ci.sh --base <ブランチ> --head <コミット> --prev <コミット>
+# land-ci.sh --base <ブランチ> --head <コミット> --prev <コミット> [--branch <ブランチ>]
 #
-# ticket 系のフローの land-ci（flywheel#1915）。入れる操作（land）が「宛先より遅れている」を返すと、フローは宛先を取り込んで push し
+# ticket 系のフローと reflect 系のフローの land-ci（flywheel#1915・#1922）。入れる操作（land）が「宛先より遅れている」を返すと、フローは宛先を取り込んで push し
 # （land-sync・land-push）、PR の先頭が動く。呼び出し元（flywheel の core）は、取り込みだけで動いた新しい先頭のチェックを読み、
 # 取り込む前の先頭にチェックがあったのに新しい先頭に 1 件も無い間は、入れずに待つ。CI が手動の起動（workflow_dispatch）でしか走らない
 # リポジトリでは、新しい先頭のチェックは誰かが起動するまで始まらない。このステップは、取り込む前の先頭（--prev）に、手動で起動した
@@ -16,6 +16,9 @@
 #
 # linux-ci.sh の「Linux で壊れうる変更か」の規則は使わない（呼び出し元が待つ条件〔前の先頭にチェックがあった〕にそろえる）。
 #
+# --branch は、CI を起動する先（PR のブランチ）。省くと、作業ツリーのいまのブランチ（ticket 系のフロー）。reflect 系のフローは、
+# 作業ツリーをブランチの上に置かない（detached）ので、受けた PR のブランチの名前を渡す（flywheel#1922）。
+#
 # stdout に JSON を 1 つ出す（schemas/land-ci.json）。outcome は
 #   started（新しい先頭の run がある）| not_needed（前の先頭に手動の run が無い。起動していない）| disabled（宣言が enabled: false。起動していない）|
 #   unverified（起動できない・run の一覧が読めない・起動した run が見つからない・起動の間に先頭が動いた・作業ブランチが宛先と同じ。
@@ -26,20 +29,27 @@
 set -u -o pipefail
 
 decl_path=".claude-harness/linux-ci.json"
-usage="usage: land-ci.sh --base <branch> --head <commit> --prev <commit>"
+usage="usage: land-ci.sh --base <branch> --head <commit> --prev <commit> [--branch <branch>]"
 base=""
 head=""
 prev=""
+branch_arg=""
+branch_given=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --base) if [ $# -lt 2 ]; then echo "Error: $1 needs a value ($usage)" >&2; exit 2; fi; base="$2"; shift 2 ;;
     --head) if [ $# -lt 2 ]; then echo "Error: $1 needs a value ($usage)" >&2; exit 2; fi; head="$2"; shift 2 ;;
     --prev) if [ $# -lt 2 ]; then echo "Error: $1 needs a value ($usage)" >&2; exit 2; fi; prev="$2"; shift 2 ;;
+    --branch) if [ $# -lt 2 ]; then echo "Error: $1 needs a value ($usage)" >&2; exit 2; fi; branch_arg="$2"; branch_given=true; shift 2 ;;
     *) echo "Error: unknown argument '$1' ($usage)" >&2; exit 2 ;;
   esac
 done
 if [ -z "$base" ] || [[ "$base" == -* ]] || ! [[ "$base" =~ ^[A-Za-z0-9._/-]+$ ]]; then
   echo "Error: --base must be a branch name, got '${base}'" >&2
+  exit 2
+fi
+if [ "$branch_given" = true ] && { [ -z "$branch_arg" ] || [[ "$branch_arg" == -* ]] || ! [[ "$branch_arg" =~ ^[A-Za-z0-9._/-]+$ ]]; }; then
+  echo "Error: --branch must be a branch name, got '${branch_arg}'" >&2
   exit 2
 fi
 head="$(printf '%s' "$head" | tr 'A-F' 'a-f')"
@@ -66,7 +76,11 @@ discover_secs="${LINUX_CI_DISCOVER_TIMEOUT:-180}"
 if ! [[ "$discover_secs" =~ ^[0-9]+$ ]]; then discover_secs=180; fi
 
 workflow="CI"
-branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")"
+if [ "$branch_given" = true ]; then
+  branch="$branch_arg"
+else
+  branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")"
+fi
 run_id=""
 run_url=""
 reused=false

@@ -324,6 +324,15 @@ func defaultCommands() []Command {
 			Run:           runTaskComplete,
 		},
 		{
+			// 未着手のタスクの操作とフローを付け替える（計画の承認・タスクの枠は変えない）。本人確認つき。サイクルは始めない。
+			Path:          []string{"task", "set-flow"},
+			RequiresStore: true,
+			MinPositional: 1,
+			MaxPositional: 1,
+			Flags:         append([]flagDef{{Name: "operation", HasValue: true, Required: true}, {Name: "reason", HasValue: true, Required: true}}, relayedFlags()...),
+			Run:           runTaskSetFlow,
+		},
+		{
 			Path:          []string{"answer"},
 			StartsCycle:   startsCycle(core.CycleTriggerAnswer),
 			RequiresStore: true,

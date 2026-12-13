@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "scripts/land-ci.sh の出力（ticket 系のフローの land-ci。flywheel#1915）。outcome は outcome フィールド",
+  "description": "scripts/land-ci.sh の出力（ticket 系と reflect 系のフローの land-ci。flywheel#1915・#1922）。outcome は outcome フィールド",
   "type": "object",
   "required": ["outcome", "commit_sha", "previous_sha", "base", "branch", "workflow", "run_id", "run_url", "reused", "detail"],
   "properties": {
