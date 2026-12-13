@@ -45,6 +45,8 @@ type flowIdentity struct {
 	Description string       `json:"description"`
 	DerivedFrom *derivedFrom `json:"derived_from"`
 	Lineage     string       `json:"lineage"`
+	// UpstreamNewer は、派生元より新しい標準が出ているか（upstream_newer.go）。知らせないものは false。
+	UpstreamNewer bool `json:"upstream_newer"`
 }
 
 // listDoc は flow list --json の出力。
@@ -141,7 +143,7 @@ func List(env Env) int {
 			logf(env.Stderr, "flywheel flow: %v\n", err)
 			return ExitFailed
 		}
-		e := listEntry{flowIdentity: identityOf(d), OK: d.ok(), Problems: r.problems(d.Problems)}
+		e := listEntry{flowIdentity: r.identityOf(d), OK: d.ok(), Problems: r.problems(d.Problems)}
 		if d.ok() {
 			e.Description, e.ContentSHA256, e.SHA256 = d.WF.Description, d.ContentSHA256, d.SHA256
 		}
@@ -181,7 +183,7 @@ func Show(env Env, name string) int {
 		return ExitFailed
 	}
 	defer d.cleanup()
-	doc := showDoc{flowIdentity: identityOf(d), Limits: []showLimit{}, Steps: []showStep{}}
+	doc := showDoc{flowIdentity: r.identityOf(d), Limits: []showLimit{}, Steps: []showStep{}}
 	if d.ok() {
 		doc.ContentSHA256, doc.SHA256 = d.ContentSHA256, d.SHA256
 	}
@@ -222,9 +224,9 @@ func writeReadDoc(env Env, doc any) int {
 	return ExitOK
 }
 
-func identityOf(d *definition) flowIdentity {
+func (r *flowReader) identityOf(d *definition) flowIdentity {
 	return flowIdentity{Name: d.Name, DisplayName: d.DisplayName, Source: d.Source, Kind: d.Kind, Layout: d.Layout, Path: d.Path,
-		DerivedFrom: d.DerivedFrom, Lineage: d.Lineage}
+		DerivedFrom: d.DerivedFrom, Lineage: d.Lineage, UpstreamNewer: upstreamNewerSource(d, r.builtinDir, r.plugin.ScriptsDir, r.env.PrimaryEngine, r.pluginErr == nil) != ""}
 }
 
 // flowReader は読み取りの 1 回分。
@@ -296,12 +298,11 @@ func (r *flowReader) unchecked(name, why string) *definition {
 
 // describe は表示名・派生元・系統の名前を、検査の結果に依らず入れる。
 func (r *flowReader) describe(d *definition) {
-	switch {
-	case d.Source == runstate.DefinitionBuiltin:
+	if d.Source == runstate.DefinitionBuiltin {
 		d.DisplayName = builtinDisplayName(d.Name)
-	case d.Layout == layoutFolder && len(dirProblems(FlowsDir(r.env.Workspace))) == 0:
-		_ = d.readFolder(FlowsDir(r.env.Workspace)) // 誤りは検査が返す
+		return
 	}
+	describeWorkspaceFolder(d, r.env.Workspace) // 誤りは検査が返す
 }
 
 // problems は検査の誤りを出力の形にする。システムのファイルを指す誤りは、システムの中の相対パスにする

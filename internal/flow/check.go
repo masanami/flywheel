@@ -116,6 +116,8 @@ type checkDefinition struct {
 	Inputs []string `json:"inputs"`
 	// BudgetUSD は定義の limits.budget_usd（通らないか、置いていなければ 0）。core が、ベンチマークの試行の費用の上限を決める。
 	BudgetUSD float64 `json:"budget_usd"`
+	// upstreamNewer は、派生元より新しい標準が出ているときの派生元の名前（upstream_newer.go）。テキストの出力にだけ使い、JSON には出さない。
+	upstreamNewer string
 }
 
 type checkProblem struct {
@@ -212,6 +214,9 @@ func checkOne(workspace, name, builtinDir, scriptsDir, stageParent, provider str
 	}
 	defer def.cleanup()
 	cd.Source, cd.Kind, cd.Path = def.Source, def.Kind, def.Path
+	// 検査が途中で止まった定義も、flow list・flow show と同じ条件で flow.json を読んで比べる。
+	describeWorkspaceFolder(def, workspace)
+	cd.upstreamNewer = upstreamNewerSource(def, builtinDir, scriptsDir, provider, true)
 	for _, p := range def.Problems {
 		cd.Problems = append(cd.Problems, checkProblem{File: p.File, Line: p.Line, Message: p.Msg})
 	}
@@ -272,7 +277,11 @@ func writeCheckText(env Env, doc checkDoc, none bool) {
 				hash = hash[:12]
 			}
 		}
-		logf(env.Stdout, "%s\t%s\t%s\t%s\n", d.Name, kindLabels[d.Kind], result, hash)
+		line := fmt.Sprintf("%s\t%s\t%s\t%s", d.Name, kindLabels[d.Kind], result, hash)
+		if d.upstreamNewer != "" { // 知らせは検査の結果ではない。通る・通らないも終了コードも変えない
+			line += fmt.Sprintf("\t派生元より新しい標準が出た（%s）", d.upstreamNewer)
+		}
+		logf(env.Stdout, "%s\n", line)
 		for _, p := range d.Problems {
 			switch {
 			case p.File == "":
