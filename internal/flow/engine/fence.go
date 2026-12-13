@@ -42,9 +42,17 @@ func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''
 // 呼び出しが終了コード 0 以外で終わったとき（実行ファイルが無い・起動に失敗した・内部の誤り）はすべて 2 にして止める。
 // Codex は 2 以外の失敗ではコマンドを止めない（fail-open）ので、そのままにすると柵が黙って外れる。
 func FenceHookCommand(exe string, allowMerge bool, defaultBranch string) string {
+	return FenceHookCommandDenyPush(exe, allowMerge, false, defaultBranch)
+}
+
+// FenceHookCommandDenyPush は FenceHookCommand に加え、denyPush が真ならどのブランチへの git push も止める（`--deny-push`）。
+func FenceHookCommandDenyPush(exe string, allowMerge, denyPush bool, defaultBranch string) string {
 	parts := []string{shellQuote(exe), FenceHookGroup, FenceHookCmd}
 	if allowMerge {
 		parts = append(parts, "--allow-merge")
+	}
+	if denyPush {
+		parts = append(parts, "--deny-push")
 	}
 	if defaultBranch != "" {
 		parts = append(parts, "--default-branch", shellQuote(defaultBranch))
@@ -62,10 +70,13 @@ func fenceNotice(allowMerge bool) string {
 }
 
 // fenceRules は、フックが当てる規則（Claude の子の `--disallowedTools` の値と同じ）。
-func fenceRules(allowMerge bool, defaultBranch string) []string {
+func fenceRules(allowMerge, denyPush bool, defaultBranch string) []string {
 	var rules []string
 	if !allowMerge {
 		rules = append(rules, denyPRMerge)
+	}
+	if denyPush {
+		rules = append(rules, denyAnyPush...)
 	}
 	return append(rules, PushDenyRules(defaultBranch)...)
 }
@@ -89,6 +100,11 @@ const mcpToolPrefix = "mcp__"
 // tool_name が無い（空を含む）ときに限り、パッチの全体（`*** Begin Patch` で始まり `*** End Patch` で終わる文字列）も通す
 // （パッチの本文はコマンドではない）。tool_name がある（`Bash` などのシェルの道具を含む）ときは、パッチの形でも調べる。
 func FenceHook(input []byte, allowMerge bool, defaultBranch string) (blocked bool, reason string) {
+	return FenceHookDenyPush(input, allowMerge, false, defaultBranch)
+}
+
+// FenceHookDenyPush は FenceHook に加え、denyPush が真ならどのブランチへの git push も止める。
+func FenceHookDenyPush(input []byte, allowMerge, denyPush bool, defaultBranch string) (blocked bool, reason string) {
 	var in struct {
 		ToolName  *string         `json:"tool_name"`
 		ToolInput json.RawMessage `json:"tool_input"`
@@ -111,7 +127,7 @@ func FenceHook(input []byte, allowMerge bool, defaultBranch string) (blocked boo
 		}
 	}
 	noToolName := in.ToolName == nil || *in.ToolName == ""
-	rules := fenceRules(allowMerge, defaultBranch)
+	rules := fenceRules(allowMerge, denyPush, defaultBranch)
 	for _, key := range []string{"command", "cmd"} {
 		raw, ok := toolInput[key]
 		if !ok {

@@ -71,6 +71,19 @@ func (p *promotionRun) fixer(n int, commitOK bool) {
 	writeFile(p.t, filepath.Join(p.f.fdir, "responses", fmt.Sprint(n)+".run"), script, 0o644)
 }
 
+// fixPrompt は n 回目の直しの呼び出しが受けた指示（claude は標準入力、Codex はターン）。
+func (p *promotionRun) fixPrompt(n int) string {
+	p.t.Helper()
+	if p.codex {
+		return p.cx.call(n, "turn")
+	}
+	b, err := os.ReadFile(filepath.Join(p.f.fdir, "calls", fmt.Sprint(n)+".stdin"))
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return string(b)
+}
+
 func (p *promotionRun) start() {
 	p.t.Helper()
 	env, out, errb := p.f.env()
@@ -155,6 +168,9 @@ func TestReflectPromotionFailureWaitsAndFixPushesOnlyThePassingHead(t *testing.T
 
 			p.answer("fix")
 			f.waitGate(p.id, "review")
+			if got := p.fixPrompt(1); !strings.Contains(got, "promotion-red-output") {
+				t.Errorf("the fix step was not given the failing output:\n%s", got)
+			}
 			fixed := f.originHead()
 			if fixed == p.head {
 				t.Fatal("the fixed commit was not pushed after the gate passed")

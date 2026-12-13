@@ -659,3 +659,17 @@ func TestFenceHookParserReadings(t *testing.T) {
 		}
 	}
 }
+
+// push を拒むフック（--deny-push）は、作業ブランチへの git push も止める。付けなければ作業ブランチへの push は止めない。
+func TestFenceHookDenyPushBlocksAnyBranch(t *testing.T) {
+	in := []byte(`{"tool_name":"Bash","tool_input":{"command":"git push origin HEAD:integration/c-1"}}`)
+	if blocked, _ := FenceHookDenyPush(in, false, true, "main"); !blocked {
+		t.Error("deny-push: a work branch push must be blocked")
+	}
+	if blocked, _ := FenceHook(in, false, "main"); blocked {
+		t.Error("without deny-push: a work branch push must not be blocked")
+	}
+	if cmd := FenceHookCommandDenyPush("/x/flywheel", false, true, "main"); !strings.Contains(cmd, " --deny-push") {
+		t.Errorf("hook command lacks --deny-push: %s", cmd)
+	}
+}

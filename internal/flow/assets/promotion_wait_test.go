@@ -1,6 +1,7 @@
 package assets_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/masanami/flywheel/internal/flow/workflow"
@@ -60,6 +61,9 @@ func TestReflectFlowsStopAtAWaitWhenThePromotionGateFails(t *testing.T) {
 		pf := wf.Step("promotion-fix")
 		if pf == nil || pf.Kind != "llm" || pf.Output != "schemas/promotion-fix-result.json" || pf.Prompt != "prompts/promotion-fix.md" {
 			t.Fatalf("%s: promotion-fix = %+v", id, pf)
+		}
+		if got := bindingText(pf.With); !strings.Contains(got, "failure=$edge.failure") {
+			t.Errorf("%s: promotion-fix.with = %s, want it to pass the failing output as failure=$edge.failure", id, got)
 		}
 		if tr := pf.OnFor("fixed"); tr == nil || tr.Kind != workflow.TGoto || tr.Target != "promotion-gate" || bindingText(tr.With) != "detail=$steps.promotion-fix.summary" {
 			t.Errorf("%s: promotion-fix.on.fixed = %s, want goto promotion-gate", id, transitionText(tr))
