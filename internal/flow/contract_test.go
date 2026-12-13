@@ -76,6 +76,7 @@ func (l *evlog) doc() contractDoc {
 func fp(v float64) *float64 { return &v }
 
 func TestContractFlowIsTheStartedFlowName(t *testing.T) { // AC-88
+	t.Parallel()
 	d := newEvlog(t, "analyze").doc()
 	if d.Flow == nil || *d.Flow != "ticket" {
 		t.Fatalf("flow = %v", d.Flow)
@@ -86,6 +87,7 @@ func TestContractFlowIsTheStartedFlowName(t *testing.T) { // AC-88
 }
 
 func TestContractStepsListEachStartedExecutionInOrderWithSeqAndKind(t *testing.T) { // AC-89・AC-90・AC-91
+	t.Parallel()
 	l := newEvlog(t, "analyze")
 	s1 := l.start("analyze", 1)
 	l.finish(runstate.StepFinished{Step: "analyze", Attempt: 1, Outcome: "ok", CostUSD: fp(0.3)})
@@ -113,6 +115,7 @@ func TestContractStepsListEachStartedExecutionInOrderWithSeqAndKind(t *testing.T
 }
 
 func TestContractFinishedStepCarriesOutcomeAndEndedAt(t *testing.T) { // AC-92・AC-93・AC-94
+	t.Parallel()
 	l := newEvlog(t, "analyze")
 	l.start("analyze", 1)
 	l.finish(runstate.StepFinished{Step: "analyze", Attempt: 1, Outcome: "ok", CostUSD: fp(0.3)})
@@ -126,6 +129,7 @@ func TestContractFinishedStepCarriesOutcomeAndEndedAt(t *testing.T) { // AC-92�
 }
 
 func TestContractRunningStepHasNullOutcomeEndedAtAndCost(t *testing.T) { // AC-95
+	t.Parallel()
 	l := newEvlog(t, "analyze")
 	l.start("analyze", 1)
 	d := l.doc()
@@ -148,6 +152,7 @@ func TestContractRunningStepHasNullOutcomeEndedAtAndCost(t *testing.T) { // AC-9
 }
 
 func TestContractCancelledAndInterruptedStepStates(t *testing.T) { // AC-96
+	t.Parallel()
 	for _, c := range []struct {
 		name string
 		f    runstate.StepFinished
@@ -167,6 +172,7 @@ func TestContractCancelledAndInterruptedStepStates(t *testing.T) { // AC-96
 }
 
 func TestContractCostUSDIsTheAmountAddedAndNonLLMIsNull(t *testing.T) { // AC-97・AC-98
+	t.Parallel()
 	l := newEvlog(t, "analyze")
 	l.start("analyze", 1)
 	l.finish(runstate.StepFinished{Step: "analyze", Attempt: 1, Outcome: "ok", CostUSD: fp(0.3)})
@@ -183,6 +189,7 @@ func TestContractCostUSDIsTheAmountAddedAndNonLLMIsNull(t *testing.T) { // AC-97
 }
 
 func TestContractCostUnknownMarksConservativeCharges(t *testing.T) { // AC-99・AC-100
+	t.Parallel()
 	l := newEvlog(t, "analyze")
 	l.start("analyze", 1)
 	l.finish(runstate.StepFinished{Step: "analyze", Attempt: 1, Outcome: "ok", CostUSD: fp(0.3)})
@@ -201,6 +208,7 @@ func TestContractCostUnknownMarksConservativeCharges(t *testing.T) { // AC-99・
 }
 
 func TestContractSummaryDescribesConservativeChargesEvenWithReportedCost(t *testing.T) {
+	t.Parallel()
 	for _, reported := range []*float64{nil, fp(0.122616)} {
 		l := newEvlog(t, "implement")
 		l.start("implement", 1)
@@ -220,6 +228,7 @@ func TestContractSummaryDescribesConservativeChargesEvenWithReportedCost(t *test
 }
 
 func TestContractStepCostsSumToTheContractCost(t *testing.T) { // AC-101
+	t.Parallel()
 	l := newEvlog(t, "analyze")
 	l.start("analyze", 1)
 	l.finish(runstate.StepFinished{Step: "analyze", Attempt: 1, Outcome: "ok", CostUSD: fp(0.3)})
@@ -242,6 +251,7 @@ func TestContractStepCostsSumToTheContractCost(t *testing.T) { // AC-101
 }
 
 func TestContractRepeatedStepIsTwoElements(t *testing.T) { // AC-102
+	t.Parallel()
 	l := newEvlog(t, "analyze")
 	l.start("analyze", 1)
 	l.finish(runstate.StepFinished{Step: "analyze", Attempt: 1, Outcome: "ok", CostUSD: fp(0.3)})
@@ -254,6 +264,7 @@ func TestContractRepeatedStepIsTwoElements(t *testing.T) { // AC-102
 }
 
 func TestContractStepsAreEmptyArrayBeforeAnyStep(t *testing.T) {
+	t.Parallel()
 	l := newEvlog(t, "analyze")
 	b, err := json.Marshal(l.doc())
 	if err != nil {
@@ -280,6 +291,7 @@ func TestContractStepsAreEmptyArrayBeforeAnyStep(t *testing.T) {
 }
 
 func TestContractStepsCoverEveryRoundInSeqOrder(t *testing.T) {
+	t.Parallel()
 	l := newEvlog(t, "analyze")
 	s1 := l.start("analyze", 1)
 	l.finish(runstate.StepFinished{Step: "analyze", Attempt: 1, Outcome: "ok", CostUSD: fp(0.3)})
@@ -293,6 +305,7 @@ func TestContractStepsCoverEveryRoundInSeqOrder(t *testing.T) {
 }
 
 func TestContractStepKindIsEmptyWhenTheDefinitionHashDiffers(t *testing.T) {
+	t.Parallel()
 	l := newEvlog(t, "analyze")
 	l.ev[0].RunStarted.Workflow.Hash = "other"
 	l.start("analyze", 1)
@@ -302,6 +315,7 @@ func TestContractStepKindIsEmptyWhenTheDefinitionHashDiffers(t *testing.T) {
 }
 
 func TestContractStepKindIsEmptyWhenTheDefinitionCannotBeRead(t *testing.T) {
+	t.Parallel()
 	l := newEvlog(t, "analyze")
 	l.ev[0].RunStarted.Workflow.Path = filepath.Join(t.TempDir(), "missing.yaml")
 	l.start("analyze", 1)
@@ -313,6 +327,7 @@ func TestContractStepKindIsEmptyWhenTheDefinitionCannotBeRead(t *testing.T) {
 
 // 実物の流れ（偽の claude で ticket をレビュー待ちまで進めた run）の status に、flow と steps が出る。
 func TestStatusOfARealRunListsTheStepsWithTheirKinds(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	id := f.runToReview()
 	d := f.status(id)
@@ -342,6 +357,7 @@ func TestStatusOfARealRunListsTheStepsWithTheirKinds(t *testing.T) {
 
 // AC-97・AC-98: effort の変数を指したステップの steps の要素は解決した値を持ち、指さないステップは null（JSON の null）。
 func TestContractStepEffortIsTheResolvedValueOrNull(t *testing.T) {
+	t.Parallel()
 	l := newEvlog(t, "analyze")
 	l.add(runstate.Event{Type: runstate.EvStepStarted, StepStarted: &runstate.StepStarted{Unit: mainUnit, Step: "analyze", Attempt: 1, Effort: "high"}})
 	l.finish(runstate.StepFinished{Step: "analyze", Attempt: 1, Outcome: "ok", CostUSD: fp(0.3)})
@@ -373,6 +389,7 @@ func TestContractStepEffortIsTheResolvedValueOrNull(t *testing.T) {
 // AC-136・AC-137: 変数を指したステップの steps の要素は model に解決値を持ち、指さないステップは null。
 // AC-133〜AC-135: models_used は modelUsage の名前（1 つ・2 つ・無ければ空の配列）。
 func TestContractStepsCarryModelAndModelsUsed(t *testing.T) {
+	t.Parallel()
 	l := newEvlog(t, "analyze")
 	l.add(runstate.Event{Type: runstate.EvStepStarted, StepStarted: &runstate.StepStarted{Unit: mainUnit, Step: "analyze", Attempt: 1, Model: "model-light"}})
 	l.finish(runstate.StepFinished{Step: "analyze", Attempt: 1, Outcome: "ok", CostUSD: fp(0.1), ModelsUsed: []string{"claude-a"}})
@@ -427,6 +444,7 @@ func qualityOutput(result, sha string, status string, exit int) json.RawMessage 
 }
 
 func TestContractQualityGateIsAbsentUntilTheQualityStepReturnsOutput(t *testing.T) { // #1520
+	t.Parallel()
 	l := newEvlog(t, "analyze")
 	l.start("analyze", 1)
 	l.finish(runstate.StepFinished{Step: "analyze", Attempt: 1, Outcome: "ok"})
@@ -445,6 +463,7 @@ func TestContractQualityGateIsAbsentUntilTheQualityStepReturnsOutput(t *testing.
 }
 
 func TestContractQualityGateCarriesTheLastFinishedRunsSHACommandsAndResult(t *testing.T) { // #1520
+	t.Parallel()
 	l := newEvlog(t, "quality")
 	l.start("quality", 1)
 	l.finish(runstate.StepFinished{Step: "quality", Attempt: 1, Outcome: "fail", Output: qualityOutput("fail", "aaa111", "fail", 2)})
@@ -464,6 +483,7 @@ func TestContractQualityGateCarriesTheLastFinishedRunsSHACommandsAndResult(t *te
 }
 
 func TestContractQualityGateKeepsAFailedResult(t *testing.T) { // #1520
+	t.Parallel()
 	l := newEvlog(t, "quality")
 	l.start("quality", 1)
 	l.finish(runstate.StepFinished{Step: "quality", Attempt: 1, Outcome: "fail", Output: qualityOutput("fail", "aaa111", "fail", 2)})
@@ -475,6 +495,7 @@ func TestContractQualityGateKeepsAFailedResult(t *testing.T) { // #1520
 
 // 最後に終わった実行の出力が読めないときは、前の実行へ遡らない（古い版の結果を、最後の版の結果として出さない）。
 func TestContractQualityGateDoesNotFallBackToAnEarlierRunWhenTheLastIsUnreadable(t *testing.T) { // #1520
+	t.Parallel()
 	l := newEvlog(t, "quality")
 	l.start("quality", 1)
 	l.finish(runstate.StepFinished{Step: "quality", Attempt: 1, Outcome: "pass", Output: qualityOutput("pass", "aaa111", "pass", 0)})
@@ -488,6 +509,7 @@ func TestContractQualityGateDoesNotFallBackToAnEarlierRunWhenTheLastIsUnreadable
 
 // まだ終わっていない実行は数えず、前の終わった実行の記録を出す。
 func TestContractQualityGateIgnoresARunThatHasNotFinished(t *testing.T) { // #1520
+	t.Parallel()
 	l := newEvlog(t, "quality")
 	l.start("quality", 1)
 	l.finish(runstate.StepFinished{Step: "quality", Attempt: 1, Outcome: "pass", Output: qualityOutput("pass", "aaa111", "pass", 0)})
@@ -500,6 +522,7 @@ func TestContractQualityGateIgnoresARunThatHasNotFinished(t *testing.T) { // #15
 
 // 既定の検査の runner は、コマンドの一覧でなく、ゲートごとの結果（gates.gates）を返す。名前の辞書順に写す。
 func TestContractQualityGateCarriesTheRunnersPerGateResults(t *testing.T) { // #1520
+	t.Parallel()
 	l := newEvlog(t, "quality")
 	l.start("quality", 1)
 	out := json.RawMessage(`{"result":"fail","commit_sha":"aaa111","base":"main","declaration":{"source":"base","path":"p","ref":"r","commit":"","sha256":"x"},` +
@@ -519,6 +542,7 @@ func TestContractQualityGateCarriesTheRunnersPerGateResults(t *testing.T) { // #
 }
 
 func TestContractQualityGateIgnoresOtherSteps(t *testing.T) { // #1520
+	t.Parallel()
 	l := newEvlog(t, "analyze")
 	l.start("analyze", 1)
 	l.finish(runstate.StepFinished{Step: "analyze", Attempt: 1, Outcome: "ok", Output: qualityOutput("pass", "aaa111", "pass", 0)})
@@ -530,6 +554,7 @@ func TestContractQualityGateIgnoresOtherSteps(t *testing.T) { // #1520
 // 委譲先が答える待ち（answer・review）の問いの文は、本文と [gate …; choices: …] だけを持ち、
 // 再開のコマンドの案内（Answer with: flywheel flow resume …）も land の添え書きも含まない。
 func TestGateActionAnswerTextHasNoCommandGuidance(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"", workflow.ContractKindReview} {
 		a := gateAction("run-1", waitingView{
 			Unit: "main", Gate: "g1", Decider: workflow.DeciderParent,

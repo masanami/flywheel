@@ -27,6 +27,7 @@ func replaceWithCopy(source, name string) func(*fixture) {
 
 // AC-1b6460e0・AC-b402221d・AC-20d8a2b9
 func TestCopiedCodexTicketReviewMatchesTheSource(t *testing.T) {
+	t.Parallel()
 	for _, builtin := range []string{"ticket-codex", "ticket-codex-claude-review"} {
 		t.Run(builtin, func(t *testing.T) {
 			var originalLineage, copiedLineage string
@@ -54,6 +55,7 @@ func TestCopiedCodexTicketReviewMatchesTheSource(t *testing.T) {
 
 // AC-072a1afc・AC-20d8a2b9
 func TestCopiedSpecDraftCodexContractMatchesTheSource(t *testing.T) {
+	t.Parallel()
 	var original, copied map[string]any
 	run := func(name, derivedOf string, into *map[string]any, setup ...func(*fixture)) func(*testing.T) {
 		return func(t *testing.T) {
@@ -218,6 +220,7 @@ func walkIntoIntegration(t *testing.T, source string, copied bool) walked {
 // AC-1c4e38a6・AC-28407e98・AC-d082684e・AC-20d8a2b9: システムの ticket 系の複製は、同じステップの結果の並びに対して元と同じ
 // ステップを同じ順にたどり、統合ブランチ宛ての実行は merge-review と merge（pull-request の land）を通って入る。
 func TestCopiedTicketFlowsWalkTheSameStepsAndLandThroughMergeReview(t *testing.T) {
+	t.Parallel()
 	for _, source := range builtinTicketFlows {
 		t.Run(source, func(t *testing.T) {
 			var original, copied walked
@@ -241,6 +244,7 @@ func TestCopiedTicketFlowsWalkTheSameStepsAndLandThroughMergeReview(t *testing.T
 
 // AC-1c4e38a6: ワークスペースの定義（ファイルの形）の複製も、元と同じステップを同じ順にたどる。系統の名前は元の名前。
 func TestCopiedWorkspaceFlowWalksTheSameSteps(t *testing.T) {
+	t.Parallel()
 	run := func(name string, copied bool, into *walked) func(*testing.T) {
 		return func(t *testing.T) {
 			f := newFixture(t, "5.3.0")

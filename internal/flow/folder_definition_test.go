@@ -74,6 +74,7 @@ func (f *fixture) assertNotStarted(name string, wants ...string) {
 // .flywheel/flows/<名前>/flow.yaml に置いた定義は flow check で検査され、通れば ok になる。ハッシュはフォルダーの指示文から作る。
 // 名前を渡さない flow check にも出る。
 func TestFolderDefinitionPassesTheCheck(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.folderFlow("tom-standard")
 	src := filepath.Join(dir, "flow.yaml")
@@ -95,6 +96,7 @@ func TestFolderDefinitionPassesTheCheck(t *testing.T) {
 
 // システムと同じ名前のフォルダーは replace、システムに無い名前は new。
 func TestFolderDefinitionKind(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.folderFlow("ticket")
 	f.folderFlow("tom-standard")
@@ -107,6 +109,7 @@ func TestFolderDefinitionKind(t *testing.T) {
 
 // Codex のワークスペースでも、システムと同じ名前のフォルダーの定義があれば、システムの Codex の版ではなくそれを使う。
 func TestFolderDefinitionIsNotReplacedByTheCodexBuiltin(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.folderFlow("ticket")
 	env, out, _ := f.env()
@@ -123,6 +126,7 @@ func TestFolderDefinitionIsNotReplacedByTheCodexBuiltin(t *testing.T) {
 
 // 委譲の開始は、フォルダーの形の定義で始まり、実行の記録の definition.source が workspace になる（システムの置き換えと新しい名前）。
 func TestDelegationStartsTheFolderDefinition(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"ticket", "tom-standard"} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t, "5.3.0")
@@ -150,6 +154,7 @@ func TestDelegationStartsTheFolderDefinition(t *testing.T) {
 
 // フォルダーの形の指示文が <フォルダー>/prompts/ に無ければ、共有の置き場やシステムに同じ名前があっても、検査を通らずそのパスを示す。
 func TestFolderDefinitionPromptsDoNotFallBack(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ name, prompt string }{
 		{"shared", "hello.md"},         // 共有の置き場に同じ名前がある
 		{"builtin", "sync-resolve.md"}, // システムに同じ名前がある
@@ -172,6 +177,7 @@ func TestFolderDefinitionPromptsDoNotFallBack(t *testing.T) {
 
 // フォルダーの形の prompt は prompts/ の下だけを指せる（写しに並ぶシステムの schemas/ などを指示文として読ませない）。
 func TestFolderDefinitionPromptMustBeUnderPrompts(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.folderFlow("tom-standard")
 	src := filepath.Join(dir, "flow.yaml")
@@ -184,6 +190,7 @@ func TestFolderDefinitionPromptMustBeUnderPrompts(t *testing.T) {
 
 // 最上位の id がフォルダーの名前と違うと検査を通らない。誤りは flow.yaml を指す。
 func TestFolderDefinitionIDMustEqualTheFolderName(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.folderFlow("tom-standard")
 	src := filepath.Join(dir, "flow.yaml")
@@ -197,6 +204,7 @@ func TestFolderDefinitionIDMustEqualTheFolderName(t *testing.T) {
 
 // フォルダーの名前が内部の名前の規則に合わなければ、名前を渡さない flow check に出て、通らない。
 func TestFolderNameMustFollowTheFlowNameRule(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.folderFlow("Bad_Name")
 	code, doc := f.checkJSON()
@@ -211,6 +219,7 @@ func TestFolderNameMustFollowTheFlowNameRule(t *testing.T) {
 
 // 同じ名前のファイルの形とフォルダーの形が両方あると、その名前は検査を通らず、両方のパスを示す。どちらも選ばない。
 func TestFileAndFolderDefinitionOfTheSameNameFail(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"tom-standard", "ticket"} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t, "5.3.0")
@@ -231,6 +240,7 @@ func TestFileAndFolderDefinitionOfTheSameNameFail(t *testing.T) {
 
 // .flywheel/flows/prompts/ は、中に flow.yaml があってもフローとして扱わない。
 func TestSharedPromptsDirIsNotAFlow(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.folderFlow("prompts") // prompts/flow.yaml（id: prompts）と prompts/prompts/
 
@@ -253,6 +263,7 @@ func TestSharedPromptsDirIsNotAFlow(t *testing.T) {
 
 // flow.yaml の無いディレクトリはフローとして扱わない。
 func TestDirectoryWithoutFlowYAMLIsNotAFlow(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	writeFile(t, filepath.Join(FlowsDir(f.ws), "notes", "memo.md"), "x\n", 0o644)
 	writeFile(t, filepath.Join(FlowsDir(f.ws), "README.md"), "x\n", 0o644)
@@ -263,6 +274,7 @@ func TestDirectoryWithoutFlowYAMLIsNotAFlow(t *testing.T) {
 
 // フォルダーの中に schemas/ があると検査を通らない（出力の型はワークスペースに置けない。scripts/ は利用者のスクリプトの置き場として置ける）。
 func TestFolderDefinitionRejectsSchemas(t *testing.T) { // AC-ea54f81f・AC-bc055c4d
+	t.Parallel()
 	for _, sub := range []string{"schemas"} {
 		t.Run(sub, func(t *testing.T) {
 			f := newFixture(t, "5.3.0")
@@ -279,6 +291,7 @@ func TestFolderDefinitionRejectsSchemas(t *testing.T) { // AC-ea54f81f・AC-bc05
 
 // 置き場の上の schemas/ の禁止は、フォルダーの形の定義にも効く。
 func TestSharedSchemasDirRejectsFolderDefinitions(t *testing.T) { // AC-075c589a・AC-cac6395a
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.folderFlow("tom-standard")
 	bad := filepath.Join(FlowsDir(f.ws), "schemas")
@@ -290,6 +303,7 @@ func TestSharedSchemasDirRejectsFolderDefinitions(t *testing.T) { // AC-075c589a
 
 // フォルダーの形のフォルダー・定義・flow.json・prompts/・指示文がシンボリックリンクなら、置き場の外を読まずに誤り。
 func TestFolderDefinitionSymlinksAreRejected(t *testing.T) {
+	t.Parallel()
 	// moveOut は p を置き場の外へ移し、p をそこへのシンボリックリンクにする。
 	moveOut := func(t *testing.T, p string) {
 		t.Helper()
@@ -320,6 +334,7 @@ func TestFolderDefinitionSymlinksAreRejected(t *testing.T) {
 
 // agents/ と origin/ は検査にもハッシュにも使わない（中身が何でも、置いても置かなくても結果は同じ）。
 func TestFolderDefinitionIgnoresAgentsAndOrigin(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.folderFlow("tom-standard")
 	before := f.checkName("tom-standard")
@@ -337,6 +352,7 @@ func TestFolderDefinitionIgnoresAgentsAndOrigin(t *testing.T) {
 // フォルダーの形で始めた実行は、始めた後に flow.yaml や prompts/ を書き換えても、始めたときの写しで最後まで動く。
 // 写しの中の定義は <内部の名前>.yaml で、agents/・origin/・flow.json は入らない。
 func TestFolderDefinitionRunUsesTheCopyMadeAtStart(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.folderFlow("tom-standard")
 	writeFile(t, filepath.Join(dir, "flow.json"), `{"display_name": "Tom 用の標準"}`, 0o644)
@@ -377,6 +393,7 @@ func TestFolderDefinitionRunUsesTheCopyMadeAtStart(t *testing.T) {
 
 // flow.json の display_name が空（空白だけ）・改行か制御文字を含む・100 文字を超えると、定義は検査を通らない。100 文字は通る。
 func TestFlowJSONDisplayNameRules(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.folderFlow("tom-standard")
 	meta := filepath.Join(dir, "flow.json")
@@ -410,6 +427,7 @@ func TestFlowJSONDisplayNameRules(t *testing.T) {
 
 // flow.json に知らないキーがあるか、JSON として読めない（形が違う）と、定義は検査を通らない。
 func TestFlowJSONUnknownKeyOrUnreadableFails(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.folderFlow("tom-standard")
 	meta := filepath.Join(dir, "flow.json")
@@ -450,6 +468,7 @@ func TestFlowJSONUnknownKeyOrUnreadableFails(t *testing.T) {
 
 // 定義を読む口の戻りは、表示名・派生元・系統の名前を持つ。flow.json が無いか欄が無ければ、表示名と系統の名前は内部の名前。
 func TestResolveDefinitionReturnsDisplayNameDerivedFromAndLineage(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	env, _, _ := f.env()
 	env = env.withDefaults()
@@ -502,6 +521,7 @@ func TestResolveDefinitionReturnsDisplayNameDerivedFromAndLineage(t *testing.T) 
 
 // ワークスペースの reflect がフォルダーの形でも、入力 challenge_issue の宣言を読む。
 func TestReflectDeclaresChallengeIssueReadsTheFolderDefinition(t *testing.T) {
+	t.Parallel()
 	ws := t.TempDir()
 	if !reflectDeclaresChallengeIssue(ws) {
 		t.Error("without a workspace definition the built-in declares the input")
@@ -521,6 +541,7 @@ func TestReflectDeclaresChallengeIssueReadsTheFolderDefinition(t *testing.T) {
 
 // 同じ名前のフォルダーの形の定義があれば、export は書き出さずに誤りで終わる（両方の形がある状態を作らない）。
 func TestExportRefusesWhenAFolderDefinitionExists(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	folder := filepath.Join(f.folderFlow("ticket"), "flow.yaml")
 	env, out, errb := f.env()

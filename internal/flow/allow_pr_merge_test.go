@@ -34,6 +34,7 @@ func addAllowPRMerge(t *testing.T, path, step, value string) int {
 // ワークスペースの定義（ファイルの形・フォルダーの形）の llm のステップに allow_pr_merge を書くと、値が true でも false でも
 // 検査を通らず、書いた行のファイルと行番号を示す。その定義では実行を始めない。
 func TestWorkspaceDefinitionRejectsAllowPRMerge(t *testing.T) {
+	t.Parallel()
 	layouts := map[string]func(f *fixture) string{
 		"file":   func(f *fixture) string { return f.placeFlow("hello", "hello") },
 		"folder": func(f *fixture) string { return filepath.Join(f.folderFlow("hello"), "flow.yaml") },
@@ -69,6 +70,7 @@ func TestWorkspaceDefinitionRejectsAllowPRMerge(t *testing.T) {
 
 // 書いたステップが複数あれば、すべての行を示す。
 func TestWorkspaceDefinitionReportsEveryAllowPRMergeLine(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	src := f.placeFlow("hello", "hello")
 	// 後ろのステップから足す（前に足すと、後ろの行番号がずれる）。
@@ -83,6 +85,7 @@ func TestWorkspaceDefinitionReportsEveryAllowPRMergeLine(t *testing.T) {
 // 走っている実行の写し（allow_pr_merge を書いた定義で始めた実行）の読み込みには、この検査を掛けない。再開すると写しのまま
 // 最後まで進み、宣言したステップには gh pr merge の拒否を渡さない。
 func TestRunCopyWithAllowPRMergeStillResumes(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello")
 	f.respond(1, syncResolved(0.2))
@@ -130,6 +133,7 @@ func TestRunCopyWithAllowPRMergeStillResumes(t *testing.T) {
 
 // 検査した写しを実行のフォルダへ移して読み直すとき（relocate）にも、この検査を掛けない。
 func TestRelocateDoesNotRejectAllowPRMerge(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello")
 	env, _, _ := f.env()
@@ -156,6 +160,7 @@ func TestRelocateDoesNotRejectAllowPRMerge(t *testing.T) {
 // ワークスペースの定義で始めた実行の llm のステップには、gh pr merge の拒否を渡す。システムの ticket-light を置き換える名前と、
 // ステップの名前 merge（宣言の無い前の実行を許す移行の扱いが見る名前）でも同じ。
 func TestWorkspaceFlowLLMStepsMayNotMergePR(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	src := f.placeFlow("hello", "ticket-light")
 	data, err := os.ReadFile(src)
@@ -182,6 +187,7 @@ func TestWorkspaceFlowLLMStepsMayNotMergePR(t *testing.T) {
 
 // システムのすべての定義は、flow export で書き出すと allow_pr_merge のキーを含まず、書き出した直後のまま flow check を通る。
 func TestEveryExportedBuiltinHasNoAllowPRMergeAndPassesTheCheck(t *testing.T) {
+	t.Parallel()
 	names := embeddedNames()
 	if len(names) == 0 {
 		t.Fatal("no embedded flow")

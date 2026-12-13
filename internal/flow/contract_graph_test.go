@@ -27,6 +27,7 @@ func graphStepIDs(g *contractGraph) []string {
 
 // #1694: 契約の graph は、run が動いた定義のステップ（宣言順・種類つき）と、ステップへ行く遷移を持つ。
 func TestContractGraphListsTheDefinitionsStepsAndTransitions(t *testing.T) {
+	t.Parallel()
 	g := newEvlog(t, "analyze").doc().Graph
 	if g == nil {
 		t.Fatal("graph is missing")
@@ -80,6 +81,7 @@ func TestContractGraphListsTheDefinitionsStepsAndTransitions(t *testing.T) {
 
 // #1694: ticket と ticket-light は図の形が違う（ステップの並びが定義から来る）。
 func TestContractGraphDiffersBetweenTicketAndTicketLight(t *testing.T) {
+	t.Parallel()
 	l := newEvlog(t, "branch")
 	def, err := filepath.Abs("assets/files/workflows/ticket-light.yaml")
 	if err != nil {
@@ -109,6 +111,7 @@ func TestContractGraphDiffersBetweenTicketAndTicketLight(t *testing.T) {
 
 // #1694: 開始時と違う定義（ハッシュが合わない）・読めない定義からは graph を出さない。
 func TestContractGraphIsAbsentWhenTheDefinitionIsNotTheStartedOne(t *testing.T) {
+	t.Parallel()
 	l := newEvlog(t, "analyze")
 	l.ev[0].RunStarted.Workflow.Hash = "other"
 	if g := l.doc().Graph; g != nil {
@@ -123,6 +126,7 @@ func TestContractGraphIsAbsentWhenTheDefinitionIsNotTheStartedOne(t *testing.T) 
 
 // #1694: 実物の run（偽の claude でレビュー待ちまで進めた ticket）の status に graph が出る。
 func TestStatusOfARealRunCarriesTheGraph(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	id := f.runToReview()
 	d := f.status(id)
