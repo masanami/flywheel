@@ -39,8 +39,15 @@ func disallowedTools(st *runstate.State, step *workflow.Step, defaultBranch stri
 	if !mayMergePR(st, step) {
 		rules = append(rules, denyPRMerge)
 	}
+	if step.ID == stepPromotionFix {
+		// 昇格前の検査が落ちたときの直し: 直した先頭は、検査が通った後にだけフローが push する。検査していない先頭を、直すステップが push させない。
+		rules = append(rules, "Bash(git push)", "Bash(git push *)")
+	}
 	return append(rules, PushDenyRules(defaultBranch)...)
 }
+
+// stepPromotionFix は reflect・reflect-codex の、昇格前の検査が落ちたときの直しのステップの名前。
+const stepPromotionFix = "promotion-fix"
 
 // PushDenyRules は既定ブランチへの git push を拒否する指定。main は常に拒否し、既定ブランチが別ならそれも拒否する。
 // 既定ブランチが分からない（空・指定の区切りや引用符と紛れる文字を含む）ときは main と master を拒否する。

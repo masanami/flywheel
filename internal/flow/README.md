@@ -314,6 +314,10 @@ Linux だけで壊れうる変更（画面の見た目・疑似端末・子の�
 - `abort`・直すステップの失敗: これまでと同じ `promotion_gate_red` で失敗。
 - 上限はどちらも 1 回の実行の累計（レビュー待ちの前の検査と、`land` の後の取り込みの後の検査〔`land-push` → `promotion-gate`〕を合わせて数える）。`land` の後の道で落ちたときも同じ待ちへ入る。
 - **push の順序**: 最初の検査（`push` → `promotion-gate`）は変えない。検査が通ったら新しいステップ `promotion-push`（`pull-request` の `push`）を通ってレビュー待ちへ進む。最初の道では、すでに push 済みなので `unchanged` でそのままレビュー待ちへ進む。直した後の道では、検査が通った先頭だけをここで初めて push する（通らない先頭は push しない）。拒まれたとき・届かないときは、`push` と同じ失敗（`push_rejected`・`push_failed`）。`land` が読む `verified_ref` と契約の `promotion_gate` の記録は、最後に検査が通った先頭（直したコミットを含む）になる。
+- 直すステップの push の歯止め: 指示文の「push しない」に加え、engine が `promotion-fix` の `claude` に `git push` を拒否する指定（`Bash(git push)`・`Bash(git push *)`）を渡す（`engine/deny.go`）。検査していない先頭が origin に届くのを防ぐ。`reflect-codex`（Codex のステップ）は、この拒否の指定を受けず、指示文の歯止めだけに頼る（既知の未対応）。
+- 仕様への指摘（この PR で直していないこと）:
+  - `land` の後の道（`land-push` → `promotion-gate`）で落ちて入る待ち `promotion-failed` は、フローの中では fix・rerun・abort を受けるが、core の反映の依頼の読み取り（`internal/core/release_contract.go` の `ra.Kind != contractRequestedKindReview || !hasOption(ra.Options, contractChoiceLand)`）が、`land` の選択肢を持たない待ちを `unsupported` として実行を取り消す。この道の待ちを core が答える待ちとして扱うには core の変更が要る（課題の状態・実行の選び方に触れるので、この PR の範囲を超える）。レビュー待ちの前の検査（検査中の課題の実行を `pollOne` が読む道）の待ちには、この問題は無い。
+  - 直した後の道（`promotion-fix` → `promotion-gate` → `promotion-push` → `review`）は、`land-ci`（取り込みの先頭の CI の手動起動。`land-push` の先頭専用）を通らない。CI が手動の起動（`workflow_dispatch`）でしか走らないリポジトリで、`land` の後の道の直しを push したときは、新しい先頭の CI を人が起動するまで、core が入れずに待つ。
 - フロー全体の `budget_usd` は 10 から 20 へ上げた（直すステップを 2 回まで動かすため）。
 - 足さないもの: 検査の時間切れ・結果を返さずに止まったとき（`step_timeout`・`step_error`）の待ち。PR の URL を受けた道の `quality` への直す道。
 - ワークスペースの定義: システムの `reflect` を写した定義は自動では変わらない。`promotion-gate` の `fail`・`pass` の行き先の変更と、ステップ `promotion-failed`・`promotion-fix`・`promotion-push`・`limits` の `promotion_fix`・`promotion_rerun` を足す。
