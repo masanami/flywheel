@@ -70,6 +70,8 @@ type Engine struct {
 	// KillGrace は停止時に SIGTERM から SIGKILL までの猶予。PollInterval は cancel の印を見る間隔。
 	KillGrace    time.Duration
 	PollInterval time.Duration
+	// SlotPollInterval は枠（slot）の空きを見に行く間隔（0 なら既定の 2 秒）。
+	SlotPollInterval time.Duration
 }
 
 // NewRunID は時刻順に並ぶ run id を作る。
@@ -285,7 +287,16 @@ func (e *Engine) Loop(ctx context.Context) (*runstate.State, error) {
 			}
 			continue
 		}
+		// 枠（slot）のあるステップは、空くまで待ってから始める（待ちはステップの timeout に数えない。#1968）。
+		releaseSlot, slotCancelled, err := e.acquireSlot(ctx, u, step)
+		if err != nil {
+			return nil, err
+		}
+		if slotCancelled {
+			return e.cancel(ctx)
+		}
 		res := e.execute(ctx, st, u, step)
+		releaseSlot()
 		if res.err != nil {
 			return nil, res.err
 		}
