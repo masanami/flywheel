@@ -62,12 +62,22 @@ type TaskVerificationView struct {
 	Verdict string
 }
 
-// TaskDetail は課題の詳細（GetChallenge）だけが埋める、タスクごとの委譲先の実行・成果物・値・検証・統合先へ入れる進み。
-// 値が無いとき Artifacts は空、Delegate・Landing・Verification は nil、Facts は空の対応。
+// TaskLandWait は統合先へ入れる手前の待ち。HoldID（H-<番号>）は理由が保留のときだけ、Ref は理由が fix_check なら確かめ待ちの中身、
+// land_pending なら検証した中身で、ほかは nil。
+type TaskLandWait struct {
+	HoldID *string
+	Reason LandWaitReason
+	Ref    *string
+}
+
+// TaskDetail は課題の詳細（GetChallenge）だけが埋める、タスクごとの委譲先の実行・成果物・値・検証・統合先へ入れる進みと手前の待ち。
+// 値が無いとき Artifacts は空、Delegate・LandWait・Landing・Verification は nil、Facts は空の対応。
 type TaskDetail struct {
-	Artifacts    []TaskArtifactView
-	Delegate     *TaskDelegate
-	Facts        map[string]string
+	Artifacts []TaskArtifactView
+	Delegate  *TaskDelegate
+	Facts     map[string]string
+	// LandWait は、統合先を使う課題の検証中のタスクで、Landing が verified のときだけ値を持つ。
+	LandWait     *TaskLandWait
 	Landing      *TaskLanding
 	Verification *TaskVerificationView
 }
@@ -89,14 +99,14 @@ func loadTaskDetail(ctx context.Context, tx *sql.Tx, cid int64, t *Task, integra
 	d := TaskDetail{Artifacts: []TaskArtifactView{}, Facts: map[string]string{}}
 	tid := taskIntID(t)
 
-	var state, summary, reqKind, facts, landRef, verifiedRef string
+	var state, summary, reqKind, facts, landRef, verifiedRef, fixPendingRef string
 	var flow, defSource, defSHA, defGraph sql.NullString
 	var startRun, contractRunID int64
 	var ended bool
-	err := tx.QueryRowContext(ctx, `SELECT state, summary, COALESCE(requested_kind, ''), COALESCE(facts, ''), COALESCE(land_ref, ''), COALESCE(verified_ref, ''),
+	err := tx.QueryRowContext(ctx, `SELECT state, summary, COALESCE(requested_kind, ''), COALESCE(facts, ''), COALESCE(land_ref, ''), COALESCE(verified_ref, ''), COALESCE(fix_pending_ref, ''),
 		start_run_id, ended_at IS NOT NULL, flow, definition_source, definition_sha256, definition_graph, id FROM contract_run
 		WHERE challenge_id = ? AND task_id = ? AND kind = ? ORDER BY id DESC LIMIT 1`, cid, tid, contractRunKindTask).
-		Scan(&state, &summary, &reqKind, &facts, &landRef, &verifiedRef, &startRun, &ended, &flow, &defSource, &defSHA, &defGraph, &contractRunID)
+		Scan(&state, &summary, &reqKind, &facts, &landRef, &verifiedRef, &fixPendingRef, &startRun, &ended, &flow, &defSource, &defSHA, &defGraph, &contractRunID)
 	switch {
 	case err == nil:
 		dg := &TaskDelegate{RunID: formatRunID(startRun), State: ContractState(state), Summary: summary, Steps: []TaskDelegateStep{}}
@@ -138,6 +148,13 @@ func loadTaskDetail(ctx context.Context, tx *sql.Tx, cid int64, t *Task, integra
 			}
 			if l != "" {
 				d.Landing = &l
+			}
+			if l == TaskLandingVerified && t.Status == TaskStatusVerifying {
+				w, werr := loadTaskLandWait(ctx, tx, cid, tid, verifiedRef, fixPendingRef)
+				if werr != nil {
+					return d, werr
+				}
+				d.LandWait = w
 			}
 		}
 	case err != sql.ErrNoRows:
@@ -198,6 +215,34 @@ func loadTaskDetail(ctx context.Context, tx *sql.Tx, cid int64, t *Task, integra
 		return d, err
 	}
 	return d, nil
+}
+
+// loadTaskLandWait は、検証した中身があり「入れてよい」をまだ返していないタスクが、何を待っているかをストアの記録だけから決める
+// （上流は読まない）。保留が当たるときは、その理由の開いている保留のうち番号がいちばん小さい（いちばん古い）ものを指す。
+func loadTaskLandWait(ctx context.Context, tx *sql.Tx, cid, tid int64, verifiedRef, fixPendingRef string) (*TaskLandWait, error) {
+	for _, h := range []struct {
+		reason LandWaitReason
+		cond   string
+		args   []any
+	}{
+		{LandWaitChallengeHold, challengeScopedHoldSQL, nil},
+		{LandWaitTaskHold, `scope = 'task' AND task_id = ?`, []any{tid}},
+	} {
+		var id int64
+		err := tx.QueryRowContext(ctx, `SELECT id FROM hold WHERE challenge_id = ? AND answer IS NULL AND closed_at IS NULL AND `+h.cond+` ORDER BY id LIMIT 1`,
+			append([]any{cid}, h.args...)...).Scan(&id)
+		switch {
+		case err == nil:
+			holdID := formatHoldID(id)
+			return &TaskLandWait{Reason: h.reason, HoldID: &holdID}, nil
+		case err != sql.ErrNoRows:
+			return nil, err
+		}
+	}
+	if fixPendingRef != "" {
+		return &TaskLandWait{Reason: LandWaitFixCheck, Ref: &fixPendingRef}, nil
+	}
+	return &TaskLandWait{Reason: LandWaitLandPending, Ref: &verifiedRef}, nil
 }
 
 // loadTaskDelegateSteps は委譲の実行のステップの行を seq の昇順で読む（行が無ければ空）。

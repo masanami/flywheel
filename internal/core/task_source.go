@@ -26,6 +26,21 @@ func challengeIssueNumber(sb *sourceBinding, repo *ConnectorRepo) string {
 	return strconv.Itoa(number)
 }
 
+// keepOpenIssueNumber は、課題 cid の計画が取り込み元の Issue の一部だけを範囲にするとき（source_issue_scope が 'partial'）の、
+// フローの開始へ入力 keep_open_issue として渡す番号を返す（PR の本文が Closes でなく Refs で参照する Issue）。
+// 'whole'・NULL のとき、取り込み元が無いとき、取り込み元の Issue が repo の Issue でないときは ""。
+// 値は呼び出した時点の課題の列から読む（計画の作り直しの後は新しい計画の値）。統合先を使うか・タスクの数には依らない。
+func keepOpenIssueNumber(ctx context.Context, tx *sql.Tx, cid int64, sb *sourceBinding, repo *ConnectorRepo) (string, error) {
+	scope, err := challengeSourceIssueScope(ctx, tx, cid)
+	if err != nil {
+		return "", err
+	}
+	if scope == nil || *scope != SourceIssueScopePartial {
+		return "", nil
+	}
+	return challengeIssueNumber(sb, repo), nil
+}
+
 // reflectTakesChallengeIssue は、反映の依頼の口の委譲先 c（無ければ nil）が取り込み元の番号を受けるか。
 // 受けるのは form: flow だけ（form: cli の commands.reflect には番号の差し込みが無い）。
 func reflectTakesChallengeIssue(c *Connector) bool {

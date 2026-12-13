@@ -280,7 +280,7 @@ S4c-1 と S4c-2 では、保留は、いまと同じ（課題に 1 つ。保留�
 - **影響範囲**: 「課題が進行中か」で、進める・延ばすを決めている所を、「このタスクを進めてよい」（課題が進行中、または、課題が対応待ちで、開いている保留がどれもタスクを止める保留で、そのタスクに開いている保留が無い）に改める。この述語は、1 か所に置いて、全部の所が同じものを使う。当てる所は、次のとおり（最初の Issue で、`StatusInProgress`・`status = 'in_progress'`・`challengeInProgress` を引いて全件を一覧にし、所ごとに「述語に改める・課題の状態のまま」を PR の説明に書く）。
   - 起動: 委譲の候補（`selectDelegationTargetsFor`・`selectLaunchTasks`）と、契約の実行を起動する前の確かめ（`contract_delegate.go`・`delegate.go`・`delegate_plan.go`）。
   - 契約の実行の後処理（`contract_delegate_after.go`・`contract_delegate_review.go`・`contract_review_intake.go`・`contract_release.go`）: 終わりの記録・観測の待ちの再開・契約の待ちへの答えを返す所（`loadContractAnswer`）・予算超過の中止・レビュー待ちの受け取り・保留にし損ねた停止の判定・取り戻した起動の判定・保留の間の成功の扱い。
-  - タスクの検証の対象（`judgment_j5_task.go`）と、「入れてよい」（`integration_land.go`）。
+  - タスクの検証の対象（`judgment_j5_task.go`）と、「入れてよい」（`integration_land.go`）。コンフリクトの解消の確かめの対象（`judgment_j5_fix.go`。統合先宛て）は、ここで漏れていたので、S3e で足した。
   - 子の問い（`supervisor_child_question.go`）と、スーパーバイザーの手の実行の確かめ（`supervisor_hand_answer.go`・`supervisor_hand_escalate.go`・`supervisor_hands.go`）。
   - 保留を立てる入口の「進行中でなければ立てない」の確かめ（`holdContractWaitWith`・`delegate_reconcile.go`・`contract_review_intake.go`・`contract_delegate.go`・`delegate.go` ほか）: タスクを止める保留は、重ねられる対応待ちでも通す。
   - 数え: 「いま始められるもの」（`cycle_work.go`）・枠が尽きたタスク（`listBudgetExhausted`）。

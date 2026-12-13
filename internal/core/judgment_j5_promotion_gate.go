@@ -1,6 +1,6 @@
 package core
 
-// 課題の単位の確かめ（J5）の入力に、上げる依頼の昇格前の検査（ステップ promotion-gate）の記録を、PR の head と照らして載せる。
+// 課題の単位の確かめ（J5）の入力に、上げる依頼の昇格前の検査（ステップ promotion-gate）の記録を、PR の head と突き合わせて載せる。
 //
 // 上げるフローは、既定ブランチの取り込みと push の後に統合ブランチの先頭を検査し直し、検査したコミットと結果を契約の出力の
 // promotion_gate に返す（contract_run.promotion_gate）。人が PR の本文に書いた記録は、取り込みで先頭が進むと古くなるので、
@@ -97,7 +97,7 @@ func (r *j5PromotionRecord) passThrough() bool {
 	return r.Record != nil && r.Record.Result == "pass" && r.Record.CommitSHA == ""
 }
 
-// promotionPR は prs のうちの、open で head の取れている上げる PR（無ければ nil）。ほかの PR の head は記録と照らさない。
+// promotionPR は prs のうちの、open で head の取れている上げる PR（無ければ nil）。ほかの PR の head は記録と突き合わせない。
 func (r *j5PromotionRecord) promotionPR(prs []UpstreamPullRequestChecks) *UpstreamPullRequestChecks {
 	repo, number, ok := parsePullRequestURL(r.PRURL)
 	if !ok {

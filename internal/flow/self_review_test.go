@@ -109,7 +109,7 @@ printf '%s\n' '{"result":"pass","auto_fix":{},"gates":{"test":{"status":"pass"}}
 	f.respond(7, claudeStructured(map[string]any{"outcome": "pass", "summary": "fixed quality", "deviation_report": ""}, 6.0))
 	f.respond(8, claudeStructured(reviewResult("clean"), 1.0))
 	f.respond(9, commitOK())
-	id := f.runToReview()
+	id := f.runToReviewFixingQuality()
 
 	implementArgs := f.claudeArgv(2)
 	sessionIdx := slices.Index(implementArgs, "--session-id")

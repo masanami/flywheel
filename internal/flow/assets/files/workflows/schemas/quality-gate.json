@@ -5,6 +5,7 @@
   "required": ["result", "commit_sha", "base", "declaration", "gates", "failure_excerpt", "message"],
   "properties": {
     "result": { "type": "string", "enum": ["pass", "fail", "undeclared"] },
+    "mode": { "type": "string", "enum": ["full", "rerun"], "description": "full＝宣言の test を回した。rerun＝前に回した品質ゲートが同じコミットで通らずに終わっていたので、宣言の rerun（落ちた分・済んでいない分だけを回すコマンド）を test の代わりに回した（#1901）" },
     "commit_sha": { "type": "string", "description": "品質ゲートを回したコミット（実行の前後で HEAD と作業ツリーが変わっていないことを確かめた値）" },
     "base": { "type": "string" },
     "declaration": {

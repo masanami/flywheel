@@ -1,0 +1,15 @@
+{
+  "id": "wasmi-trap-coredumps",
+  "language": "rust",
+  "repo_url": "https://github.com/wasmi-labs/wasmi",
+  "base_commit": "e1f76e285b9ad68a952b7cf5297bbb7ab91e6028",
+  "image": "public.ecr.aws/d3j8x8q7/swe-bench-202605:kh70h37djmvc9ac48jeh25gwz582xgqv-v1.1",
+  "image_digest": "sha256:1bec57bc662b5c33289f88cb28cae2c4df07cb33cd96aff7840c77e2b0a96c10",
+  "platform": "linux/amd64",
+  "judge_command": "bash /tests/test.sh",
+  "pass_rule": "deepswe_reward",
+  "timeout_sec": 1800,
+  "network": "none",
+  "cpus": 2,
+  "memory_mb": 8192
+}

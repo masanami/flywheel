@@ -1,6 +1,6 @@
 package flow
 
-// flow show が返す組み込みの指示文の写し。指示文はバイナリに埋め込んであり、コマンドの後も読めるファイルが無いので、
+// flow show が返すシステムの指示文の写し。指示文はバイナリに埋め込んであり、コマンドの後も読めるファイルが無いので、
 // 利用者のキャッシュの置き場の、資材の中身（版）ごとのディレクトリへ書き出す。
 //   - ワークスペースの内側には書かない（読み取りの口はワークスペースを変えない）。
 //   - 版ごとのディレクトリは builtinCacheKeep 個まで残し、古いものは消す。
@@ -27,7 +27,7 @@ const builtinCacheDigestLen = 16
 
 var reBuiltinCacheDir = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
-// cacheBuiltinPrompt は組み込みの指示文（定義のディレクトリからの相対パス rel と中身）を書き出して、絶対パスを返す。
+// cacheBuiltinPrompt はシステムの指示文（定義のディレクトリからの相対パス rel と中身）を書き出して、絶対パスを返す。
 // 同じ中身が在れば書かない。
 func cacheBuiltinPrompt(env Env, rel string, data []byte) (string, error) {
 	digest, err := assets.Digest(assets.FS)

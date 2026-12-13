@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/masanami/flywheel/internal/flow/engine"
 	"github.com/masanami/flywheel/internal/flow/runstate"
@@ -68,9 +70,58 @@ type contractDoc struct {
 	PromotionGate *contractPromotionGate `json:"promotion_gate,omitempty"`
 	// Graph は run が動いた定義のステップと遷移（任意の欄。#1694）。定義を読めない・開始時と違うときは出さない。
 	Graph *contractGraph `json:"graph,omitempty"`
+	// RunConditions は run がどの条件で回ったか。pull-request のステップの前で止める指定の run だけが出す。
+	RunConditions *contractRunConditions `json:"run_conditions,omitempty"`
 }
 
-// qualityStepID は、品質ゲートを回すステップの id（組み込みのフローと、それと同じ形のワークスペースの定義が使う名前）。
+// contractRunConditions は契約の run_conditions（キーは辞書順）。Models・Efforts は解決した変数（名前 → 値）、
+// ReworkCount は定義の limits を消費した遷移を通った回数（単位の合計）。ElapsedMS は run を始めてから、最後のステップが
+// 終わるか関門が開くまでの時間（時刻を読めなければ null）。Interrupted は、開いている関門が中断（interrupted）であること。
+type contractRunConditions struct {
+	Efforts       map[string]string `json:"efforts"`
+	ElapsedMS     *int64            `json:"elapsed_ms"`
+	Interrupted   bool              `json:"interrupted"`
+	Models        map[string]string `json:"models"`
+	PluginVersion string            `json:"plugin_version"`
+	ReworkCount   int               `json:"rework_count"`
+}
+
+func runConditionsOf(st *runstate.State) *contractRunConditions {
+	if !st.StopBeforePullRequest {
+		return nil
+	}
+	c := &contractRunConditions{Efforts: map[string]string{}, Models: map[string]string{}, PluginVersion: st.PluginVersion}
+	maps.Copy(c.Efforts, st.Efforts)
+	maps.Copy(c.Models, st.Models)
+	last := ""
+	reached := time.Time{}
+	reach := func(ts string) {
+		if t, err := time.Parse(time.RFC3339Nano, ts); err == nil && t.After(reached) {
+			reached, last = t, ts
+		}
+	}
+	for _, u := range st.Units {
+		for _, n := range u.LimitsUsed {
+			c.ReworkCount += n
+		}
+		for _, r := range u.Rounds {
+			for _, x := range r.Steps {
+				reach(x.FinishedAt)
+			}
+		}
+		if g := u.Gate; g != nil && !runstate.Terminal(st.Status) {
+			reach(g.OpenedAt)
+			c.Interrupted = c.Interrupted || g.Gate == workflow.InterruptedGate
+		}
+	}
+	if created, err := time.Parse(time.RFC3339Nano, st.CreatedAt); err == nil && last != "" {
+		ms := max(reached.Sub(created).Milliseconds(), 0)
+		c.ElapsedMS = &ms
+	}
+	return c
+}
+
+// qualityStepID は、品質ゲートを回すステップの id（システムのフローと、それと同じ形のワークスペースの定義が使う名前）。
 const qualityStepID = "quality"
 
 // contractQualityGate は契約の quality_gate: 品質ゲートのステップの出力（scripts/quality-gate.sh の出力。型は
@@ -168,8 +219,8 @@ func decodeQualityGate(x *runstate.StepExecution) *contractQualityGate {
 	return g
 }
 
-// contractDefinition は契約の definition: 定義の出どころ（workspace・builtin）と定義のハッシュと版の印。
-// content_sha256 は任意の欄で、始まりの記録に印の無い run では出さない（始めたときの中身を確かめられないので、後から作らない）。
+// contractDefinition は契約の definition: 定義の出どころ（workspace・builtin）と定義のハッシュと版のハッシュ。
+// content_sha256 は任意の欄で、始まりの記録にハッシュの無い run では出さない（始めたときの中身を確かめられないので、後から作らない）。
 type contractDefinition struct {
 	Source        string `json:"source"`
 	SHA256        string `json:"sha256"`
@@ -220,6 +271,9 @@ type requestedAction struct {
 	Text         string   `json:"text"`
 	ResolvableBy string   `json:"resolvable_by,omitempty"`
 	Options      []string `json:"options,omitempty"`
+	// RunRecordBasis は、定義が run_record_basis: true と書いたゲートの待ちにだけ出す（真のときだけ true。偽・ゲートでない待ちでは欄ごと出さない）。
+	// 答える者（スーパーバイザー）が、この待ちを出した実行の記録を根拠に示してよい印。
+	RunRecordBasis bool `json:"run_record_basis,omitempty"`
 	// Budget は予算の上限の関門の止まった理由（ほかの待ちでは出さない）。
 	Budget *contractBudget `json:"budget,omitempty"`
 }
@@ -260,6 +314,7 @@ type waitingView struct {
 	Inputs          []string
 	RequiresTTY     bool
 	ContractKind    string
+	RunRecordBasis  bool
 	Detail          string
 	Budget          *runstate.BudgetStop
 }
@@ -288,7 +343,7 @@ func newView(st *runstate.State) *runView {
 			if u.Gate != nil {
 				g := u.Gate
 				v.Waiting = append(v.Waiting, waitingView{Unit: u.Key, Gate: g.Gate, Type: g.Type, Decider: g.Decider,
-					RequestedAction: g.RequestedAction, Inputs: g.Inputs, RequiresTTY: g.RequiresTTY, ContractKind: g.ContractKind, Detail: g.Detail, Budget: g.Budget})
+					RequestedAction: g.RequestedAction, Inputs: g.Inputs, RequiresTTY: g.RequiresTTY, ContractKind: g.ContractKind, RunRecordBasis: g.RunRecordBasis, Detail: g.Detail, Budget: g.Budget})
 			}
 		}
 	}
@@ -358,6 +413,7 @@ func contractFromView(v *runView, note string) contractDoc {
 	d.LinuxCI = linuxCIOf(st)
 	d.PromotionGate = promotionGateOf(st)
 	d.Graph = graphOf(v.WF)
+	d.RunConditions = runConditionsOf(st)
 	return d
 }
 
@@ -547,6 +603,8 @@ func lastHead(heads map[string]string) string {
 //
 // answer になるゲートのうち、定義に contract_kind: review と書かれたもの（ゲート名では決めない）は kind を review にする。
 // decider・text・解決の仕方は answer と同じ。options は input 型のゲートにだけ、ゲートの inputs を入れる。
+// 定義が run_record_basis: true と書いたゲート（answer・review になるものだけ。人あて・observe には書けない）は、requested_action に
+// run_record_basis: true を出す。偽のゲートでは欄を出さない。
 func gateAction(runID string, w waitingView) *requestedAction {
 	decider := contractParent
 	if w.Decider == workflow.DeciderHuman {
@@ -578,12 +636,14 @@ func gateAction(runID string, w waitingView) *requestedAction {
 		kind = actionReview
 	}
 	var budget *contractBudget
+	runRecordBasis := w.RunRecordBasis
 	if b := w.Budget; b != nil {
 		budget = &contractBudget{Step: b.Step, SpentUSD: b.SpentUSD, LimitUSD: b.LimitUSD, SuggestedUSD: b.SuggestedUSD,
 			RunSpentUSD: b.RunSpentUSD, RunLimitUSD: b.RunLimitUSD, StepCapped: b.StepCapped}
 		decider = contractParent
+		runRecordBasis = false // 予算の関門は定義のゲートではない（印を持たない）
 	}
-	return &requestedAction{Kind: kind, Decider: decider, Options: options(w.Inputs), Budget: budget, Text: fmt.Sprintf(
+	return &requestedAction{Kind: kind, Decider: decider, Options: options(w.Inputs), RunRecordBasis: runRecordBasis, Budget: budget, Text: fmt.Sprintf(
 		"%s [%s; choices: %s]", lead, where, strings.Join(w.Inputs, "|"))}
 }
 

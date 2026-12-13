@@ -1,0 +1,58 @@
+{
+  "source_url": "https://github.com/datacurve-ai/deep-swe",
+  "source_commit": "0b9fabbb63b9104d678fe965e1632f2dd9eaa2ea",
+  "sets": [
+    {
+      "name": "default",
+      "repeats": 1,
+      "tasks": [
+        "etree-xml-diff-patch",
+        "numba-stencil-boundary-modes",
+        "clack-async-autocomplete-options",
+        "oxvg-structural-selector-preservation",
+        "task-task-graph-export",
+        "fastapi-deprecation-response-headers",
+        "obsidian-linter-auto-table-of-contents",
+        "opa-template-string-reconstruction",
+        "kombu-single-active-consumer-priority",
+        "claude-code-by-agents-recursive-delegation"
+      ]
+    },
+    {
+      "name": "full",
+      "repeats": 3,
+      "tasks": [
+        "etree-xml-diff-patch",
+        "numba-stencil-boundary-modes",
+        "clack-async-autocomplete-options",
+        "oxvg-structural-selector-preservation",
+        "task-task-graph-export",
+        "fastapi-deprecation-response-headers",
+        "obsidian-linter-auto-table-of-contents",
+        "opa-template-string-reconstruction",
+        "kombu-single-active-consumer-priority",
+        "claude-code-by-agents-recursive-delegation",
+        "pebble-durability-wait-apis",
+        "psd-tools-blend-range-api",
+        "vitest-duration-sharding",
+        "testem-bail-on-test-failure",
+        "goreleaser-retry-publish-auditing",
+        "aiomonitor-task-snapshots-diff",
+        "eicrud-keyset-pagination-cursor",
+        "wasmi-trap-coredumps",
+        "ytt-jsonpath-query-api",
+        "mashumaro-flattened-dataclass-fields",
+        "happy-dom-abort-pending-body-reads",
+        "anko-default-function-arguments",
+        "mobly-grouped-test-barriers",
+        "drizzle-orm-window-function-builders",
+        "arcane-drift-detection-baselines",
+        "mnamer-daemon-watch-lifecycle",
+        "ink-grid-box-layout",
+        "tengo-destructuring-bindings",
+        "cattrs-partial-structuring-recovery",
+        "cliffy-config-file-parsing"
+      ]
+    }
+  ]
+}

@@ -13,7 +13,7 @@ import (
 )
 
 // folderFlow は testdata の hello の定義を、フォルダーの形（.flywheel/flows/<name>/flow.yaml と <name>/prompts/）で置き、
-// フォルダーを返す。hello の定義が指す指示文は 2 つ（組み込みと同じ名前の sync-resolve.md と hello.md）で、どちらもフォルダーに置く。
+// フォルダーを返す。hello の定義が指す指示文は 2 つ（システムと同じ名前の sync-resolve.md と hello.md）で、どちらもフォルダーに置く。
 func (f *fixture) folderFlow(name string) string {
 	f.t.Helper()
 	src, err := os.ReadFile(filepath.Join("testdata", "workspace-flows", "hello.yaml"))
@@ -93,7 +93,7 @@ func TestFolderDefinitionPassesTheCheck(t *testing.T) {
 	}
 }
 
-// 組み込みと同じ名前のフォルダーは replace、組み込みに無い名前は new。
+// システムと同じ名前のフォルダーは replace、システムに無い名前は new。
 func TestFolderDefinitionKind(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	f.folderFlow("ticket")
@@ -105,7 +105,7 @@ func TestFolderDefinitionKind(t *testing.T) {
 	}
 }
 
-// Codex のワークスペースでも、組み込みと同じ名前のフォルダーの定義があれば、組み込みの Codex の版ではなくそれを使う。
+// Codex のワークスペースでも、システムと同じ名前のフォルダーの定義があれば、システムの Codex の版ではなくそれを使う。
 func TestFolderDefinitionIsNotReplacedByTheCodexBuiltin(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	dir := f.folderFlow("ticket")
@@ -121,7 +121,7 @@ func TestFolderDefinitionIsNotReplacedByTheCodexBuiltin(t *testing.T) {
 	}
 }
 
-// 委譲の開始は、フォルダーの形の定義で始まり、実行の記録の definition.source が workspace になる（組み込みの置き換えと新しい名前）。
+// 委譲の開始は、フォルダーの形の定義で始まり、実行の記録の definition.source が workspace になる（システムの置き換えと新しい名前）。
 func TestDelegationStartsTheFolderDefinition(t *testing.T) {
 	for _, name := range []string{"ticket", "tom-standard"} {
 		t.Run(name, func(t *testing.T) {
@@ -148,11 +148,11 @@ func TestDelegationStartsTheFolderDefinition(t *testing.T) {
 	}
 }
 
-// フォルダーの形の指示文が <フォルダー>/prompts/ に無ければ、共有の置き場や組み込みに同じ名前があっても、検査を通らずそのパスを示す。
+// フォルダーの形の指示文が <フォルダー>/prompts/ に無ければ、共有の置き場やシステムに同じ名前があっても、検査を通らずそのパスを示す。
 func TestFolderDefinitionPromptsDoNotFallBack(t *testing.T) {
 	for _, c := range []struct{ name, prompt string }{
 		{"shared", "hello.md"},         // 共有の置き場に同じ名前がある
-		{"builtin", "sync-resolve.md"}, // 組み込みに同じ名前がある
+		{"builtin", "sync-resolve.md"}, // システムに同じ名前がある
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t, "5.3.0")
@@ -170,7 +170,7 @@ func TestFolderDefinitionPromptsDoNotFallBack(t *testing.T) {
 	}
 }
 
-// フォルダーの形の prompt は prompts/ の下だけを指せる（写しに並ぶ組み込みの schemas/ などを指示文として読ませない）。
+// フォルダーの形の prompt は prompts/ の下だけを指せる（写しに並ぶシステムの schemas/ などを指示文として読ませない）。
 func TestFolderDefinitionPromptMustBeUnderPrompts(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	dir := f.folderFlow("tom-standard")

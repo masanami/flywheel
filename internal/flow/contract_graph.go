@@ -2,7 +2,7 @@ package flow
 
 import "github.com/masanami/flywheel/internal/flow/workflow"
 
-// contractGraph は契約の graph（任意の欄。#1694）: run が動いた定義（実行のフォルダの写し、無ければ始めたときの組み込み）の
+// contractGraph は契約の graph（任意の欄。#1694）: run が動いた定義（実行のフォルダの写し、無ければ始めたときのシステム）の
 // ステップと、ステップへ行く遷移。画面がタスクのフローの図を描く材料で、見るだけに使う。
 // Steps は定義の宣言順（先頭が開始ステップ）、Transitions はステップの on の宣言順。行き先がステップでない遷移
 // （fail・done）と、同じステップをやり直す retry は持たない。goto の上限や retry が尽きたときの行き先（exhausted）は、

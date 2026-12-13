@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -24,8 +25,16 @@ import (
 // MainUnit は fan-out を持たない run の唯一の unit の key。
 const MainUnit = "main"
 
+// ReasonStoppedBeforePullRequest は、StartParams.StopBeforePullRequest の指定で止めた run の終わりの理由。
+const ReasonStoppedBeforePullRequest = "stopped_before_pull_request"
+
 // Engine は 1 つの run を進める。
 type Engine struct {
+	// readOnlyBase は read_only のステップの最初の実行の始まりの作業ツリーの状態（キーは unit・ステップ・ラウンド）。
+	// 同じラウンドの retry は、前の実行が変えた状態を基準にして通らないよう、この状態と比べる。記録には残さない。
+	readOnlyBase   map[string]worktreeEntries
+	readOnlyBaseMu sync.Mutex
+
 	Workspace  string
 	CodexBin   string
 	WF         *workflow.Workflow
@@ -78,6 +87,11 @@ type StartParams struct {
 	Origin      string
 	// BudgetUSD は正なら、定義の limits.budget_usd の代わりにその run の上限額にする。
 	BudgetUSD float64
+	// StopBeforePullRequest が真なら、遷移で最初に pull-request 種類のステップに入ろうとした所で、そのステップを始めずに
+	// run を succeeded で終える。run_started に記録するので、再開した runner にも効く。
+	StopBeforePullRequest bool
+	// PluginVersion は run_started に残すプラグインの版（空なら残さない）。
+	PluginVersion string
 	// Models は解決したモデルの変数（定義の models の値）。run_started に記録する。
 	Models map[string]string
 	// Efforts は effort の変数（定義の efforts）。run_started に記録する。
@@ -181,6 +195,8 @@ func Start(p StartParams) (*Engine, error) {
 			QualityGates: p.QualityGates,
 			Units:        []string{MainUnit},
 			EntryStep:    p.WF.Steps[0].ID,
+
+			StopBeforePullRequest: p.StopBeforePullRequest, PluginVersion: p.PluginVersion,
 		}},
 		runstate.Event{Type: runstate.EvRoundStarted, RoundStarted: &runstate.RoundStarted{
 			Unit: MainUnit, Round: 1, Trigger: runstate.Trigger{Kind: "start"},
@@ -259,6 +275,13 @@ func (e *Engine) Loop(ctx context.Context) (*runstate.State, error) {
 		if step == nil {
 			return nil, fmt.Errorf("current step %q is not in workflow %s", u.CurrentStep, e.WF.ID)
 		}
+		// どの道（最初のステップ・遷移・ゲートの解決の後）で入る場合もここを通るので、止める指定はステップを始める直前で見る。
+		if st.StopBeforePullRequest && step.Kind == "pull-request" {
+			if _, err := e.Run.Append(stopBeforePullRequestEvents(u)...); err != nil {
+				return nil, err
+			}
+			continue
+		}
 		res := e.execute(ctx, st, u, step)
 		if res.err != nil {
 			return nil, res.err
@@ -274,6 +297,15 @@ func (e *Engine) Loop(ctx context.Context) (*runstate.State, error) {
 		if _, err := AppendEnding(e.Run, func(*runstate.State) ([]runstate.Event, error) { return evs, nil }); err != nil {
 			return nil, err
 		}
+	}
+}
+
+// stopBeforePullRequestEvents は、unit がいま入ろうとしているステップを始めずに run を succeeded で終える記録。
+func stopBeforePullRequestEvents(u *runstate.Unit) []runstate.Event {
+	return []runstate.Event{
+		{Type: runstate.EvTransition, Transition: &runstate.Transition{
+			Unit: u.Key, From: u.CurrentStep, Outcome: ReasonStoppedBeforePullRequest, Action: "done", Reason: ReasonStoppedBeforePullRequest}},
+		{Type: runstate.EvRunFinished, RunFinished: &runstate.RunFinished{Status: runstate.StatusSucceeded, Reason: ReasonStoppedBeforePullRequest}},
 	}
 }
 
@@ -379,7 +411,7 @@ func (e *Engine) decide(st *runstate.State, u *runstate.Unit, step *workflow.Ste
 		CostUSD: res.costUSD, CostUnknown: res.costUnknown, CostEstimated: res.costEstimated, ProviderUsage: res.providerUsage, CostReportedUSD: res.costReportedUSD, SessionID: res.sessionID, ModelsUsed: res.modelsUsed,
 	}})
 	if res.budgetStop != nil {
-		// 遷移せず（現在のステップは変えない）、組み込みの budget ゲートで待たせる。
+		// 遷移せず（現在のステップは変えない）、システムの budget ゲートで待たせる。
 		return append(evs, budgetGateEvent(u.Key, res.budgetStop)), nil
 	}
 	// 遷移の with が $steps.<このステップ> を読むとき、いま得た出力を使う。

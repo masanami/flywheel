@@ -11,7 +11,7 @@ import (
 	"github.com/masanami/flywheel/internal/core/coretest"
 )
 
-// このファイルは、サイクルを回すと進むものの数え（CountCycleWork）を、Issue #777 の受入基準の 1 つずつに照らして確かめる。
+// このファイルは、サイクルを回すと進むものの数え（CountCycleWork）を、Issue #777 の受入基準の 1 つずつについて確かめる。
 // 「サイクルが始まる／始まらない」（AC-204〜221）は、数えの合計が 1 以上か 0 かで決まる（0 なら始めず、1 以上なら始めることは
 // internal/cli・internal/server のテストが確かめる）ので、ここでは「その状態だけがあるワークスペース」の段ごとの件数と合計を確かめる。
 

@@ -640,6 +640,8 @@ func TestDefaultCommands_MatchCLIContract(t *testing.T) {
 	wantSet["metrics"] = true
 	// フローごとの実績評価の S1: 同じ理由で、`metrics flows` を個別に足す（仕様は docs/features/flow-metrics.md）。
 	wantSet["metrics flows"] = true
+	// ベンチマーク評価の S1: 同じ理由で、`benchmark results` を個別に足す（仕様は docs/features/benchmark.md）。
+	wantSet["benchmark results"] = true
 	// M4.5 S3: 同じ理由で、実装済みの `learn` を個別に足す（書式は TestLearnCommand_MatchesM45CLIContract が m4.5 の表と照合する）。
 	wantSet["learn"] = true
 	// M4.5 S4: 同じ理由で、実装済みの `improve` を個別に足す（書式は TestImproveCommand_MatchesM45CLIContract が m4.5 の表と照合する）。
@@ -667,6 +669,8 @@ func TestDefaultCommands_MatchCLIContract(t *testing.T) {
 	wantSet["pass"] = true
 	// 分類した後の優先度の変更（flywheel#1726）: 同じ理由で、`priority` を個別に足す。
 	wantSet["priority"] = true
+	// 未着手のタスクの操作とフローの付け替え: 同じ理由で、`task set-flow` を個別に足す。
+	wantSet["task set-flow"] = true
 	gotSet := map[string]bool{}
 	for _, c := range defaultCommands() {
 		key := strings.Join(c.Path, " ")

@@ -1,0 +1,15 @@
+{
+  "id": "happy-dom-abort-pending-body-reads",
+  "language": "typescript",
+  "repo_url": "https://github.com/capricorn86/happy-dom",
+  "base_commit": "82a0888cb2c87a6123e05424b528f8e8c9b3e426",
+  "image": "public.ecr.aws/d3j8x8q7/swe-bench-202605:kh7c2re7cvbseq7xz6samd1xr182y1dc-v1.1",
+  "image_digest": "sha256:930ec9d5c14868da048c6cdd96a06dc394ec09b0b7b12a2cad2e63476a59c3e6",
+  "platform": "linux/amd64",
+  "judge_command": "bash /tests/test.sh",
+  "pass_rule": "deepswe_reward",
+  "timeout_sec": 1800,
+  "network": "none",
+  "cpus": 2,
+  "memory_mb": 8192
+}

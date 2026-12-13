@@ -12,6 +12,8 @@ export const RICH_PLANS: Record<string, Omit<ApprovalPlan, "version">> = {
     budget_limit_reason: null,
     budget_limit_usd: 12,
     budget_usd: 12,
+    has_source_binding: false,
+    source_issue_scope: null,
     summary:
       "再送のたびに**同じ通知が重ならない**ようにする。まず誤りの種類を洗い、知らせ方を決めてから実装する。",
     uses_integration: true,

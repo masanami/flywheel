@@ -1,0 +1,15 @@
+{
+  "id": "ink-grid-box-layout",
+  "language": "typescript",
+  "repo_url": "https://github.com/vadimdemedes/ink",
+  "base_commit": "0cea59169ef0f3f83e4aa7fbedbff9d165646472",
+  "image": "public.ecr.aws/d3j8x8q7/swe-bench-202605:kh75wxkjyha9441e7m9tpetb2582mn63-v1.1",
+  "image_digest": "sha256:c50fcbacd80c6e4b42e18fedf0f8f4bcb2c591ef9a04e4dba39e588e095d4b8e",
+  "platform": "linux/amd64",
+  "judge_command": "bash /tests/test.sh",
+  "pass_rule": "deepswe_reward",
+  "timeout_sec": 1800,
+  "network": "none",
+  "cpus": 2,
+  "memory_mb": 8192
+}

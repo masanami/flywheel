@@ -21,7 +21,7 @@ const denyPRMerge = "Bash(gh pr merge:*)"
 // mayMergePR は gh pr merge を許すステップか。ステップの宣言 allow_pr_merge で決める。
 //
 // 移行の間だけ: 宣言を足す前に始めた run（記録した定義にキーが無い）と、出どころの記録が無い古い run の
-// merge を止めないよう、キーが無く、出どころが組み込みか記録無しで（contract.go の definitionOf と同じ解釈）、
+// merge を止めないよう、キーが無く、出どころがシステムか記録無しで（contract.go の definitionOf と同じ解釈）、
 // フローが ticket か ticket-light で、ステップが merge なら許す。
 func mayMergePR(st *runstate.State, step *workflow.Step) bool {
 	if step.AllowPRMergeSet {

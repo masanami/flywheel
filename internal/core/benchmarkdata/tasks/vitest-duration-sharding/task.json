@@ -1,0 +1,15 @@
+{
+  "id": "vitest-duration-sharding",
+  "language": "typescript",
+  "repo_url": "https://github.com/vitest-dev/vitest.git",
+  "base_commit": "647e6ade3b99523e3a0387a65fccfe918c331236",
+  "image": "public.ecr.aws/d3j8x8q7/swe-bench-202605:kh788hvxvxaz825205djm3ctth822xms-v1.1",
+  "image_digest": "sha256:11087ec4eb0320e80546ad5eda89c67938e72be69cbb7c6730cf9baf88dc7556",
+  "platform": "linux/amd64",
+  "judge_command": "bash /tests/test.sh",
+  "pass_rule": "deepswe_reward",
+  "timeout_sec": 1800,
+  "network": "none",
+  "cpus": 2,
+  "memory_mb": 8192
+}

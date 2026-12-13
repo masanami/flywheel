@@ -47,7 +47,7 @@ func TestLLMLaunchDeniesMergeAndDefaultBranchPush(t *testing.T) {
 }
 
 // gh pr merge を許すかは、ステップの宣言 allow_pr_merge で決める（フロー名や出どころによらない）。
-// 宣言が無いときは、移行の間だけ、組み込みか出どころの記録が無い run の ticket・ticket-light の merge を許す。
+// 宣言が無いときは、移行の間だけ、システムか出どころの記録が無い run の ticket・ticket-light の merge を許す。
 func TestMayMergePRFollowsStepDeclaration(t *testing.T) {
 	builtin := &runstate.DefinitionRecord{Source: runstate.DefinitionBuiltin}
 	workspace := &runstate.DefinitionRecord{Source: runstate.DefinitionWorkspace}

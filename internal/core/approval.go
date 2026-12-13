@@ -98,6 +98,10 @@ type ApprovalPreview struct {
 	// PlanBrief は計画の承認の本文（無ければ nil）。
 	PlanBrief     *PlanBrief
 	PlanBudgetUSD *float64
+	// PlanSourceIssueScope は最新の計画が書いた取り込み元の範囲（"whole"・"partial"。書かなかった・null の計画は nil で、whole と同じに扱う）。
+	// HasSourceBinding は課題に取り込み元の対応（source binding）があるか。承認の画面は、対応がある課題にだけ取り込み元の Issue の範囲を出す。
+	PlanSourceIssueScope *string
+	HasSourceBinding     bool
 	// PlanBudgetLimitUSD・PlanBudgetLimitReason は、承認を待っている版の計画の上限（計画が上限を書かなければ見込み PlanBudgetUSD と同じ額。
 	// 見込みが決められなければ nil）と、上限が見込みより大きいときだけの上限の理由（同じ額なら nil）。
 	PlanBudgetLimitUSD    *float64
@@ -299,9 +303,14 @@ func (s *Store) prepareApproval(ctx context.Context, id string, agent *AgentDecl
 		}
 
 		if kind == ApprovalKindPlan {
+			sb, err := loadSourceBindingByChallengeID(ctx, tx, cid)
+			if err != nil {
+				return err
+			}
+			preview.HasSourceBinding = sb != nil
 			var version int
 			var body string
-			err := tx.QueryRowContext(ctx,
+			err = tx.QueryRowContext(ctx,
 				`SELECT version, body FROM task_plan WHERE challenge_id = ? ORDER BY version DESC LIMIT 1`, cid,
 			).Scan(&version, &body)
 			switch {
@@ -317,6 +326,7 @@ func (s *Store) prepareApproval(ctx context.Context, id string, agent *AgentDecl
 					preview.PlanTopics, preview.PlanTasks, preview.PlanUsesIntegration = pv.Topics, pv.Tasks, pv.UsesIntegration
 					preview.PlanIssueRepo = pv.IssueRepo
 					preview.PlanBrief = pv.Brief
+					preview.PlanSourceIssueScope = pv.SourceIssueScope
 					preview.PlanTaskPhases, preview.PlanSummary, preview.PlanBudgetUSD = planTaskPhases(pv.Tasks), pv.Summary, pv.BudgetUSD
 					if pv.BudgetUSD != nil {
 						_, lim, reason := planBudgetLimit(pv)

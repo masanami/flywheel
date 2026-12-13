@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// pinnedFlowYAML はファイルの形の定義の固定の中身（allow_pr_merge を書かない）。greet は組み込みの指示文、again は共有の置き場の指示文を使う。
+// pinnedFlowYAML はファイルの形の定義の固定の中身（allow_pr_merge を書かない）。greet はシステムの指示文、again は共有の置き場の指示文を使う。
 // この中身と pinnedFlowPrompt を変えると、下の固定値も変わる。
 const pinnedFlowYAML = `schema: harness.workflow/v1
 id: pinned
@@ -69,14 +69,14 @@ func TestFileLayoutCheckResultAndSHA256AreUnchanged(t *testing.T) {
 		return code, doc.Definitions[0]
 	}
 	passed := checkDefinition{Name: "pinned", Source: "workspace", Kind: "new", Path: src, SHA256: pinnedFlowSHA256, OK: true,
-		Problems: []checkProblem{}, Description: "直す前の値を固定する定義"}
+		Problems: []checkProblem{}, Description: "直す前の値を固定する定義", Inputs: []string{}, BudgetUSD: 5}
 	if code, got := check(); code != ExitOK || !reflect.DeepEqual(got, passed) {
 		t.Errorf("exit %d\n got %+v\nwant %+v", code, got, passed)
 	}
 
 	failed := func(line int, msg string) checkDefinition {
 		return checkDefinition{Name: "pinned", Source: "workspace", Kind: "new", Path: src,
-			Problems: []checkProblem{{File: src, Line: line, Message: msg}}}
+			Problems: []checkProblem{{File: src, Line: line, Message: msg}}, Inputs: []string{}}
 	}
 	writeFile(t, src, strings.Replace(pinnedFlowYAML, "{ done: greeted }", "{ goto: nowhere }", 1), 0o644)
 	want := failed(22, `steps.again.on.resolved: step "nowhere" does not exist`)

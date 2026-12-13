@@ -129,6 +129,12 @@ type StartOptions struct {
 	DelegatedRun string
 	// BudgetUSD は正なら、その実行の limits.budget_usd にする（0 なら定義の値）。受け付けるフローの検査は呼び出し元が行う。
 	BudgetUSD float64
+	// BudgetCapUSD は正なら、その実行の limits.budget_usd を定義の値より小さい額に絞る（0 なら絞らない）。定義の値より大きい額・
+	// 定義に limits.budget_usd が無いフロー・BudgetUSD との併用は、実行を始めない。
+	BudgetCapUSD float64
+	// StopBeforePullRequest が真なら、遷移で最初に pull-request 種類のステップに入ろうとした所で、そのステップを始めずに
+	// 実行を succeeded で終える。
+	StopBeforePullRequest bool
 }
 
 // Start は run を始め、切り離した runner に進めさせて、runner が引き継いだのを確かめてから戻る。
@@ -168,7 +174,15 @@ func Start(env Env, o StartOptions) int {
 		return notStarted(env, fmt.Sprintf("workflow is not valid: %v", def.Problems))
 	}
 	wf := def.WF
-	inputs, err := parseInputs(wf, previousBranchInputs(env, wf, o.Name, challengeIssueInputs(env, wf, o.Name, o.Inputs)))
+	rawInputs, why := keepOpenIssueInputs(wf, o.Name, o.Inputs)
+	if why != "" {
+		return notStarted(env, why)
+	}
+	inputs, err := parseInputs(wf, previousBranchInputs(env, wf, o.Name, challengeIssueInputs(env, wf, o.Name, rawInputs)))
+	if err != nil {
+		return notStarted(env, err.Error())
+	}
+	budget, err := runBudget(wf, o)
 	if err != nil {
 		return notStarted(env, err.Error())
 	}
@@ -183,9 +197,12 @@ func Start(env Env, o StartOptions) int {
 	}
 	params := engine.StartParams{
 		RunsDir: runsDir(env.Workspace), WF: wf, Inputs: inputs, ScriptsDir: plugin.ScriptsDir, WorkflowDir: layout.WorkflowDir,
-		Cwd: cwd, Origin: "flow", BudgetUSD: o.BudgetUSD, CLIVersion: env.Version, Embedded: true, Models: workflow.ResolveModels(wf), Efforts: workflow.ResolveEfforts(wf),
+		Cwd: cwd, Origin: "flow", BudgetUSD: budget, StopBeforePullRequest: o.StopBeforePullRequest, CLIVersion: env.Version, Embedded: true, Models: workflow.ResolveModels(wf), Efforts: workflow.ResolveEfforts(wf),
 		Definition:   def.record(),
 		QualityGates: qualityGates,
+	}
+	if o.StopBeforePullRequest {
+		params.PluginVersion = plugin.Version
 	}
 	if def.Source == runstate.DefinitionWorkspace {
 		// ワークスペースの定義は、検査した写しを実行のフォルダへ移し、その写しを定義の場所として始める（resume も写しで動く）。
@@ -220,6 +237,30 @@ func Start(env Env, o StartOptions) int {
 	return writeContract(env.Stdout, env.Stderr, contractFromView(newView(st), ""))
 }
 
+// runBudget は実行の limits.budget_usd に代える額を返す（0 なら定義の値）。BudgetCapUSD は定義の値を絞る向きだけを受ける。
+func runBudget(wf *workflow.Workflow, o StartOptions) (float64, error) {
+	capUSD := o.BudgetCapUSD
+	if capUSD == 0 {
+		return o.BudgetUSD, nil
+	}
+	if !(capUSD > 0) {
+		return 0, fmt.Errorf("the budget cap must be a positive amount (got %v)", capUSD)
+	}
+	if o.BudgetUSD != 0 {
+		return 0, errors.New("a budget override and a budget cap cannot be given together")
+	}
+	for _, l := range wf.Limits {
+		if l.Name != workflow.BudgetLimit {
+			continue
+		}
+		if capUSD > l.Value {
+			return 0, fmt.Errorf("the budget cap %v is larger than the definition's limits.budget_usd %v", capUSD, l.Value)
+		}
+		return capUSD, nil
+	}
+	return 0, fmt.Errorf("workflow %s has no limits.budget_usd for the budget cap to narrow", wf.ID)
+}
+
 // notStarted は run を作らずに終わる start の返し方: 理由を標準エラーへ 1 行で出し（人が打ったときに読む）、
 // 契約の failed の JSON を標準出力に出す。終了コードは JSON を書ければ 0（呼び出し元は JSON で判断する）。
 func notStarted(env Env, why string) int {
@@ -239,7 +280,7 @@ func writeContractExit(env Env, d contractDoc, want int) int {
 }
 
 // versionDir は資材の展開先の版の名前。刻印の無いビルド（unknown）と未コミットの変更つきのビルド（+dirty）は、
-// 同じ名前で中身の違う写しを上書きしないよう、中身の印を足して分ける。
+// 同じ名前で中身の違う写しを上書きしないよう、中身のハッシュを足して分ける。
 func versionDir(version, digest string) string {
 	if version == "" || version == "unknown" || strings.Contains(version, "+dirty") || strings.Contains(version, "/") {
 		v := strings.NewReplacer("/", "_", "+", "-").Replace(version)
@@ -297,6 +338,29 @@ const inputChallengeIssue = "challenge_issue"
 
 const inputPreviousBranch = "previous_branch"
 
+// inputKeepOpenIssue は、PR の本文で Closes を書かず Refs で参照するだけにする Issue（範囲が一部だけの課題の取り込み元）の番号を渡す入力の名前。
+const inputKeepOpenIssue = "keep_open_issue"
+
+// keepOpenIssueInputs は、名前 name の定義 wf を始める --input のうち、keep_open_issue の扱いを決める。値のある keep_open_issue を渡されたのに
+// 定義がその入力を宣言していないときは、始めない理由を返す（読み飛ばすと、取り込み元の Issue を閉じる PR ができる。challenge_issue とは違う）。
+// 値が空の keep_open_issue（NAME=）は「無い」入力なので、宣言が無くても読み飛ばして始める。
+func keepOpenIssueInputs(wf *workflow.Workflow, name string, raw []string) ([]string, string) {
+	if wf.Input(inputKeepOpenIssue) != nil {
+		return raw, ""
+	}
+	var rest []string
+	for _, kv := range raw {
+		if v, ok := strings.CutPrefix(kv, inputKeepOpenIssue+"="); ok {
+			if v != "" {
+				return nil, fmt.Sprintf("定義 %s は入力 %s を宣言していないので、始めない（宣言なしに始めると、取り込み元の Issue を閉じる PR ができる）。定義の inputs に `%s: { type: integer }` を足し、resolve（ticket 系）か links と open（reflect 系）へ渡す", name, inputKeepOpenIssue, inputKeepOpenIssue)
+			}
+			continue
+		}
+		rest = append(rest, kv)
+	}
+	return rest, ""
+}
+
 // reflectFlowName は、統合ブランチを反映先へ上げるフローの名前。
 const reflectFlowName = "reflect"
 
@@ -344,7 +408,7 @@ func previousBranchInputs(env Env, wf *workflow.Workflow, name string, raw []str
 	return rest
 }
 
-// reflectDeclaresChallengeIssue は、reflect の定義が入力 challenge_issue を宣言しているか。ワークスペースに置いていなければ組み込みで、宣言している。
+// reflectDeclaresChallengeIssue は、reflect の定義が入力 challenge_issue を宣言しているか。ワークスペースに置いていなければシステムで、宣言している。
 func reflectDeclaresChallengeIssue(workspace string) bool {
 	file, folder := workspaceDefinitionPaths(workspace, reflectFlowName)
 	if file == "" && folder == "" {

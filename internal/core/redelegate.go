@@ -171,7 +171,7 @@ func failureHold(ctx context.Context, tc *transitionCtx, runID, question string,
 	if left := prev.leftDescription(); left != "" {
 		question += fmt.Sprintf("\n前の実行の作業が残っている（消していない。未コミットの直しを含みうる）: %s。", left)
 	}
-	opts.Options = delegationStopOptions(task.ID, "同じタスクを委譲し直す。組み込みのフローは前の実行のブランチと作業ツリーを引き継ぎ、回答の文は次の実行のタスクの文面に入る")
+	opts.Options = delegationStopOptions(task.ID, "同じタスクを委譲し直す。システムのフローは前の実行のブランチと作業ツリーを引き継ぎ、回答の文は次の実行のタスクの文面に入る")
 	return question, opts, nil
 }
 

@@ -1,0 +1,15 @@
+{
+  "id": "eicrud-keyset-pagination-cursor",
+  "language": "typescript",
+  "repo_url": "https://github.com/eicrud/eicrud",
+  "base_commit": "68dafce500a85227b996d8fcab466d7a0c88809e",
+  "image": "public.ecr.aws/d3j8x8q7/swe-bench-202605:kh79vgnwnp3wfz0b63ft8zbs81822re8-v1.1",
+  "image_digest": "sha256:e4256a45acc84af565c5981b94ec1375870d87b65370c000216c7653291ea6bd",
+  "platform": "linux/amd64",
+  "judge_command": "bash /tests/test.sh",
+  "pass_rule": "deepswe_reward",
+  "timeout_sec": 1800,
+  "network": "none",
+  "cpus": 2,
+  "memory_mb": 8192
+}

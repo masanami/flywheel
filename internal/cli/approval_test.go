@@ -287,3 +287,63 @@ func TestAnswerSummaryText_IncludesQuestionAndAnswer(t *testing.T) {
 		}
 	}
 }
+
+// --- 計画の承認の要約: 取り込み元の Issue の範囲（docs/features/partial-source-issue-scope.md 「承認の画面での見せ方」） ---
+
+func sourceScopePlanPreview(hasSource bool, scope *string) *core.ApprovalPreview {
+	return &core.ApprovalPreview{
+		ChallengeID: "C-1", Title: "t", Kind: core.ApprovalKindPlan, PlanVersion: 1, PlanBody: "do the thing",
+		HasSourceBinding: hasSource, PlanSourceIssueScope: scope,
+	}
+}
+
+// AC-10def133: 取り込み元の対応がある課題で partial の計画なら「一部だけ」の行を 1 行出す。
+func TestApprovalSummaryText_PlanPartialShowsTheKeepOpenLine(t *testing.T) {
+	t.Parallel()
+	partial := "partial"
+	got := approvalSummaryText(sourceScopePlanPreview(true, &partial), core.ApprovalDecisionApproved, false, nil)
+	const line = "取り込み元の Issue: 一部だけ（PR は Refs で参照するだけで、Issue を閉じない。閉じるかは人が決める）"
+	if n := strings.Count(got, line+"\n"); n != 1 {
+		t.Errorf("the partial line appears %d times, want once:\n%s", n, got)
+	}
+	if strings.Contains(got, "取り込み元の Issue: 全部") {
+		t.Errorf("summary has the whole line for a partial plan:\n%s", got)
+	}
+}
+
+// AC-89f6f29a: 取り込み元の対応がある課題で whole・null・省略の計画なら「全部」の行を 1 行出す。
+func TestApprovalSummaryText_PlanWholeNullAndOmittedShowTheWholeLine(t *testing.T) {
+	t.Parallel()
+	whole := "whole"
+	for _, tc := range []struct {
+		name  string
+		scope *string
+	}{
+		{"whole", &whole},
+		{"null・省略", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := approvalSummaryText(sourceScopePlanPreview(true, tc.scope), core.ApprovalDecisionApproved, false, nil)
+			const line = "取り込み元の Issue: 全部（PR が反映先へ入ると Issue が閉じる）"
+			if n := strings.Count(got, line+"\n"); n != 1 {
+				t.Errorf("the whole line appears %d times, want once:\n%s", n, got)
+			}
+			if strings.Contains(got, "取り込み元の Issue: 一部だけ") {
+				t.Errorf("summary has the partial line for a %s plan:\n%s", tc.name, got)
+			}
+		})
+	}
+}
+
+// AC-81bbfaf1: 取り込み元の対応が無い課題では「取り込み元の Issue:」の行を出さない（partial の計画でも）。
+func TestApprovalSummaryText_PlanWithoutASourceShowsNoSourceIssueLine(t *testing.T) {
+	t.Parallel()
+	partial, whole := "partial", "whole"
+	for _, scope := range []*string{&partial, &whole, nil} {
+		got := approvalSummaryText(sourceScopePlanPreview(false, scope), core.ApprovalDecisionApproved, false, nil)
+		if strings.Contains(got, "取り込み元の Issue:") {
+			t.Errorf("summary has a source issue line for a challenge without a source binding:\n%s", got)
+		}
+	}
+}

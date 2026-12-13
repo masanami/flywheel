@@ -1,0 +1,26 @@
+# llm ステップの時間切れを待ちへ送り、待ちから同じステップへ戻ると、時間切れになった実行の会話を引き継ぐことを確かめる（#1901）。
+schema: harness.workflow/v1
+id: llm-timeout-wait
+limits:
+  budget_usd: 10
+  step_continue: 1
+steps:
+  implement:
+    kind: llm
+    prompt: prompts/implement.md
+    output: schemas/impl.json
+    budget_usd: 2
+    timeout: 5s
+    on:
+      pass: { done: ok }
+      failure: { fail: implement_failed }
+      step_timeout: { gate: implement-stalled }
+  implement-stalled:
+    kind: gate
+    type: input
+    decider: any
+    requested_action: 実装が時間切れになった。continue で同じ会話の続きから進める（止めるなら abort）
+    inputs: [continue, abort]
+    on:
+      continue: { goto: implement, limit: step_continue, exhausted: { fail: implement_timeout } }
+      abort: { fail: implement_timeout }

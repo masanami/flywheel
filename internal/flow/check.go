@@ -15,16 +15,17 @@ import (
 
 	"github.com/masanami/flywheel/internal/flow/assets"
 	"github.com/masanami/flywheel/internal/flow/runstate"
+	"github.com/masanami/flywheel/internal/flow/workflow"
 )
 
-// Export は組み込みのフローの定義の YAML だけを <ws>/.flywheel/flows/<名前>.yaml へ書き出す（指示文は書き出さない。
-// 置いていない指示文は組み込みの最新を使う）。書き出す先か、同じ名前のフォルダーの形の定義が既にあれば上書きせず、
-// 組み込みに無い名前と合わせて 0 でない終了コード。
+// Export はシステムのフローの定義の YAML だけを <ws>/.flywheel/flows/<名前>.yaml へ書き出す（指示文は書き出さない。
+// 置いていない指示文はシステムの最新を使う）。書き出す先か、同じ名前のフォルダーの形の定義が既にあれば上書きせず、
+// システムに無い名前と合わせて 0 でない終了コード。
 // 置き場が無ければ作る。書き出したら、その絶対パスを標準出力へ 1 行出す。
 func Export(env Env, name string) int {
 	env = env.withDefaults()
 	if !flowName.MatchString(name) {
-		logf(env.Stderr, "flywheel flow: フローの名前 %q は使えない（組み込みのフローの名前を渡す。例: ticket）\n", name)
+		logf(env.Stderr, "flywheel flow: フローの名前 %q は使えない（システムのフローの名前を渡す。例: ticket）\n", name)
 		return ExitFailed
 	}
 	selected, err := builtinForEngine(name, env.PrimaryEngine)
@@ -35,7 +36,7 @@ func Export(env Env, name string) int {
 	name = selected
 	data, err := fs.ReadFile(assets.FS, "workflows/"+name+".yaml")
 	if err != nil {
-		logf(env.Stderr, "flywheel flow: 組み込みのフローに %q は無い（組み込み: %s）\n", name, strings.Join(embeddedNames(), "・"))
+		logf(env.Stderr, "flywheel flow: システムのフローに %q は無い（システム: %s）\n", name, strings.Join(embeddedNames(), "・"))
 		return ExitFailed
 	}
 	if _, folder := workspaceDefinitionPaths(env.Workspace, name); folder != "" {
@@ -111,6 +112,10 @@ type checkDefinition struct {
 	Problems []checkProblem `json:"problems"`
 	// Description は定義の説明（通らなければ空）。core が、計画を作る判断点の入力の目安にする。
 	Description string `json:"description"`
+	// Inputs は定義が宣言している入力の名前（宣言の順。通らなければ空の配列）。
+	Inputs []string `json:"inputs"`
+	// BudgetUSD は定義の limits.budget_usd（通らないか、置いていなければ 0）。core が、ベンチマークの試行の費用の上限を決める。
+	BudgetUSD float64 `json:"budget_usd"`
 }
 
 type checkProblem struct {
@@ -119,8 +124,8 @@ type checkProblem struct {
 	Message string `json:"message"`
 }
 
-// Check は定義を組み込みと同じ検査にかけ、定義ごとの結果を出す。名前を渡さなければワークスペースの .flywheel/flows/*.yaml と
-// */flow.yaml をすべて、渡せばその名前だけを検査する（ワークスペースに置いていない名前は組み込みとして検査し、組み込みにも無ければ通らない）。
+// Check は定義をシステムと同じ検査にかけ、定義ごとの結果を出す。名前を渡さなければワークスペースの .flywheel/flows/*.yaml と
+// */flow.yaml をすべて、渡せばその名前だけを検査する（ワークスペースに置いていない名前はシステムとして検査し、システムにも無ければ通らない）。
 // すべて通れば 0、1 つでも通らなければ（検査を行えなかったときも）0 でない終了コード。
 func Check(env Env, o CheckOptions) int {
 	env = env.withDefaults()
@@ -186,7 +191,7 @@ func Check(env Env, o CheckOptions) int {
 
 // checkOne は名前 1 つを検査する。
 func checkOne(workspace, name, builtinDir, scriptsDir, stageParent, provider string) checkDefinition {
-	cd := checkDefinition{Name: name, Source: runstate.DefinitionBuiltin, Kind: kindBuiltin, Problems: []checkProblem{}}
+	cd := checkDefinition{Name: name, Source: runstate.DefinitionBuiltin, Kind: kindBuiltin, Problems: []checkProblem{}, Inputs: []string{}}
 	if !flowName.MatchString(name) {
 		cd.Source, cd.Kind = runstate.DefinitionWorkspace, kindNew
 		cd.Path = filepath.Join(FlowsDir(workspace), name+".yaml")
@@ -198,7 +203,7 @@ func checkOne(workspace, name, builtinDir, scriptsDir, stageParent, provider str
 	}
 	def, err := resolveDefinitionForEngine(workspace, name, builtinDir, scriptsDir, stageParent, provider)
 	if errors.Is(err, errNoDefinition) {
-		cd.Problems = append(cd.Problems, checkProblem{Message: fmt.Sprintf("フロー %q はワークスペース（%s）にも組み込みにも無い", name, FlowsDir(workspace))})
+		cd.Problems = append(cd.Problems, checkProblem{Message: fmt.Sprintf("フロー %q はワークスペース（%s）にもシステムにも無い", name, FlowsDir(workspace))})
 		return cd
 	}
 	if err != nil {
@@ -212,6 +217,12 @@ func checkOne(workspace, name, builtinDir, scriptsDir, stageParent, provider str
 	}
 	if def.ok() {
 		cd.OK, cd.SHA256, cd.Description = true, def.SHA256, def.WF.Description
+		for _, in := range def.WF.Inputs {
+			cd.Inputs = append(cd.Inputs, in.Name)
+		}
+		if l := def.WF.Limit(workflow.BudgetLimit); l != nil {
+			cd.BudgetUSD = l.Value
+		}
 	}
 	return cd
 }
@@ -240,9 +251,9 @@ func workspaceNames(workspace string) ([]string, error) {
 }
 
 var kindLabels = map[string]string{
-	kindReplace: "ワークスペース（組み込みの置き換え）",
+	kindReplace: "ワークスペース（システムの置き換え）",
 	kindNew:     "ワークスペース（新しい名前）",
-	kindBuiltin: "組み込み",
+	kindBuiltin: "システム",
 }
 
 // writeCheckText は check のテキストの出力: 定義ごとに 1 行（名前・種別・結果・ハッシュの先頭 12 文字）と、通らない所を

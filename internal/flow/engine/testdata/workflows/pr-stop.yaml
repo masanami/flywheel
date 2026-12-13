@@ -1,0 +1,46 @@
+# 「pull-request のステップに入る前で止める」指定を確かめる。定義の並びでは pull-request の publish が work より先にあるが、
+# choice が left なら入らずに定義の終わりまで回り、right ならゲートを抜けた後に入ろうとする。
+schema: harness.workflow/v1
+id: pr-stop
+inputs:
+  json:   { type: string, required: true }
+  branch: { type: string, required: true }
+  from:   { type: string, required: true }
+steps:
+  route:
+    kind: command
+    run: emit
+    with: { json: $inputs.json }
+    output: schemas/choice.json
+    on: { ok: pick }
+
+  pick:
+    kind: select
+    value: $steps.route.choice
+    on: { left: work, right: wait }
+
+  publish:
+    kind: pull-request
+    action: ensure-base
+    with: { branch: $inputs.branch, from: $inputs.from }
+    on:
+      created: { done: created }
+      existing: { done: existing }
+      refused: { fail: refused }
+      unavailable: { fail: unavailable }
+
+  wait:
+    kind: gate
+    type: input
+    decider: any
+    requested_action: go
+    inputs: [go]
+    on:
+      go: publish
+
+  work:
+    kind: command
+    run: emit
+    with: { json: $inputs.json }
+    output: schemas/choice.json
+    on: { ok: { done: finished } }

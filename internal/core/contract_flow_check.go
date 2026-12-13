@@ -9,7 +9,7 @@ package core
 //   - 次のサイクル: 委譲の段の初めに、開いている flow_definition_invalid の保留ごとに確かめ直し、通れば保留を回答なしで閉じる
 //     （T22。作業ログに残る）。閉じた後は、いつもどおりタスクを選んで委譲を始める。
 //
-// 組み込みの定義へ切り替えて動かすことはしない。予算の上限は core が持ち、定義からは外せない（委譲の実行の上限額は、
+// システムの定義へ切り替えて動かすことはしない。予算の上限は core が持ち、定義からは外せない（委譲の実行の上限額は、
 // 課題とタスクの枠と周の上限から core が決め、定義の値を読まない）。
 
 import (
@@ -35,12 +35,16 @@ type FlowCheckDefinition struct {
 	Name     string
 	Source   string // workspace | builtin
 	Kind     string // replace | new | builtin
-	Path     string // 定義のファイルの絶対パス（組み込みは空）
+	Path     string // 定義のファイルの絶対パス（システムは空）
 	SHA256   string // 通らなければ空
 	OK       bool
 	Problems []FlowCheckProblem
 	// Description は定義の説明（通らなければ空）。計画を作る判断点の入力で、ワークスペースの定義を選ぶ目安にする。
 	Description string
+	// Inputs は定義が宣言している入力の名前（通らなければ空）。ベンチマークで回せるフローかを決めるのに使う。
+	Inputs []string
+	// BudgetUSD は定義の limits.budget_usd（置いていなければ 0）。ベンチマークの試行の費用の上限を絞るかを決めるのに使う。
+	BudgetUSD float64
 }
 
 // FlowCheckOutput は確かめのコマンド 1 回の結果。Result は launch_failed | timed_out | malformed | errored | succeeded のどれか
@@ -51,12 +55,12 @@ type FlowCheckOutput struct {
 	ErrorSummary string
 }
 
-// flowCheckCommand は、フロー name を確かめるコマンドの引数の配列（契約のコマンドと同じ実行ファイルと --workspace）。
-func (s *Store) flowCheckCommand(name string) ([]string, error) {
+// flowCheckCommand は、workspace のフロー name を確かめるコマンドの引数の配列（契約のコマンドと同じ実行ファイル）。
+func (s *Store) flowCheckCommand(workspace, name string) ([]string, error) {
 	if s.flowExecutable == "" {
 		return nil, fmt.Errorf("%w: the executable path for form flow connectors is not set", ErrValidation)
 	}
-	return []string{s.flowExecutable, "flow", "check", "--workspace", s.workspace, "--json", name}, nil
+	return []string{s.flowExecutable, "flow", "check", "--workspace", workspace, "--json", name}, nil
 }
 
 // flowCheckVerdict は確かめの結論。Definition は確かめた定義（読めたとき）。Unavailable が真なら確かめられなかった
@@ -71,15 +75,20 @@ type flowCheckVerdict struct {
 
 // checkFlowDefinition はフロー name の定義を確かめる。
 func (s *Store) checkFlowDefinition(ctx context.Context, client ContractClient, agent *AgentDeclaration, name string) flowCheckVerdict {
-	command, err := s.flowCheckCommand(name)
-	if err != nil {
-		return flowCheckVerdict{Unavailable: true, Result: RunResultLaunchFailed, Error: err.Error()}
-	}
 	timeout := 0
 	if agent != nil {
 		timeout = agent.TimeoutSec.Delegate
 	}
-	out, err := client.CheckFlow(ctx, ContractLaunchInput{Workspace: s.workspace, WorkDir: s.workspace, Command: command, TimeoutSec: timeout})
+	return s.checkFlowDefinitionIn(ctx, client, s.workspace, timeout, name)
+}
+
+// checkFlowDefinitionIn は workspace から見たフロー name の定義を確かめる。timeoutSec が 0 なら起動する側の既定。
+func (s *Store) checkFlowDefinitionIn(ctx context.Context, checker BenchmarkFlowChecker, workspace string, timeoutSec int, name string) flowCheckVerdict {
+	command, err := s.flowCheckCommand(workspace, name)
+	if err != nil {
+		return flowCheckVerdict{Unavailable: true, Result: RunResultLaunchFailed, Error: err.Error()}
+	}
+	out, err := checker.CheckFlow(ctx, ContractLaunchInput{Workspace: workspace, WorkDir: workspace, Command: command, TimeoutSec: timeoutSec})
 	if err != nil {
 		return flowCheckVerdict{Unavailable: true, Result: RunResultLaunchFailed, Error: err.Error()}
 	}
@@ -112,7 +121,7 @@ func flowCheckUnavailableOutput(v flowCheckVerdict) ContractLaunchOutput {
 // flowDefinitionInvalidQuestion は、定義が確かめを通らなかったときの保留の問い。
 func flowDefinitionInvalidQuestion(task Task, name string, d *FlowCheckDefinition) string {
 	var b strings.Builder
-	where := "組み込みの定義"
+	where := "システムの定義"
 	if d.Source == FlowDefinitionSourceWorkspace {
 		where = "ワークスペースの定義"
 		if d.Path != "" {
@@ -130,7 +139,7 @@ func flowDefinitionInvalidQuestion(task Task, name string, d *FlowCheckDefinitio
 	} else {
 		b.WriteString("\n")
 	}
-	b.WriteString("定義を直せば、次のサイクルで自動で委譲を始める（組み込みの定義へ切り替えて動かすことはしない）。")
+	b.WriteString("定義を直せば、次のサイクルで自動で委譲を始める（システムの定義へ切り替えて動かすことはしない）。")
 	return b.String()
 }
 
@@ -312,7 +321,7 @@ func (s *Store) closeFlowDefinitionHold(ctx context.Context, h flowDefinitionHol
 // countRecheckableFlowDefinitionHolds は、開いている flow_definition_invalid の保留のうち、保留を立てた後にワークスペースの
 // フローの定義の置き場（<ws>/.flywheel/flows とその下の指示文）が変わったものの数を返す（サイクルを回すと進むものの数え）。
 // 置き場が変わっていない保留は、確かめ直しても通らないので数えない（定義が壊れたままのワークスペースでサイクルを空回りさせない）。
-// 置き場が無くなった（組み込みへ戻した）ときは変わったとみなす。
+// 置き場が無くなった（システムへ戻した）ときは変わったとみなす。
 func countRecheckableFlowDefinitionHolds(ctx context.Context, tx *sql.Tx, workspace string) (int, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT h.raised_at FROM hold h JOIN challenge c ON c.id = h.challenge_id
 		WHERE h.reason = ? AND h.answer IS NULL AND h.closed_at IS NULL AND h.task_id IS NOT NULL AND c.status = ?`+cycleScopeWhere(ctx, "h.challenge_id"),

@@ -139,6 +139,7 @@ var builtinWith = map[string][]withSpec{
 		{name: "summary", typ: "string", required: true},
 		{name: "challenge_id", typ: "string"}, // 本文の末尾に書くだけ（省かれうる）
 		{name: "closes", typ: "integer"},      // 本文に必ず Closes #N を書く Issue（課題の取り込み元）。省略か 0 なら、タスクの PR から写す行だけ
+		{name: "keep_open", typ: "integer"},   // 閉じない Issue（範囲が一部だけの課題の取り込み元）。1 以上なら Closes #N を書かず Refs #N を書く。省略か 0 なら無し
 	},
 	"pull-request:" + PRActionRetire: {
 		{name: "pr", typ: "integer", required: true},
@@ -156,6 +157,7 @@ var builtinWith = map[string][]withSpec{
 		{name: "refs", typ: "array"},     // 本文に Refs #N を書く Issue 番号の並び（#305）
 		{name: "title", typ: "string", required: true},
 		{name: "summary", typ: "string", required: true},
+		{name: "criteria_tests", typ: "array"},    // 受入基準と試験の対応（渡さない・空なら節を作らない）
 		{name: "behaviors", typ: "array"},         // 振る舞いの一覧（#304）
 		{name: "quality", typ: "string"},          // 実装ステップの outcome（pass / skip）。skip なら未検証を明記する（I7）
 		{name: "residual_findings", typ: "array"}, // 残指摘の全件（I13）

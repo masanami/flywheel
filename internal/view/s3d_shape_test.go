@@ -12,14 +12,14 @@ import (
 
 // このファイルのテストは、core の見直し 区切り S3d の土台（masanami/flywheel#927）が足した API の形と閉集合を確かめる。
 
-// タスクの要素の 5 つのキーは、値が無いとき artifacts が []・facts が {}・delegate／landing／verification が null で出る。
+// タスクの要素の 6 つのキーは、値が無いとき artifacts が []・facts が {}・delegate／land_wait／landing／verification が null で出る。
 func TestFromTasks_S3dKeysDefault_927(t *testing.T) {
 	got := marshal(t, view.FromTasks([]core.Task{{ID: "T-1"}}))
 	var out []map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(got), &out); err != nil || len(out) != 1 {
 		t.Fatalf("%v: %s", err, got)
 	}
-	want := map[string]string{"artifacts": "[]", "facts": "{}", "delegate": "null", "landing": "null", "verification": "null"}
+	want := map[string]string{"artifacts": "[]", "facts": "{}", "delegate": "null", "land_wait": "null", "landing": "null", "verification": "null"}
 	for k, v := range want {
 		if string(out[0][k]) != v {
 			t.Errorf("tasks[0].%s = %s, want %s", k, out[0][k], v)
@@ -59,12 +59,13 @@ func TestFromChallengeTree_ProgressDefaultsNull_927(t *testing.T) {
 	}
 }
 
-// 画面と共有する値の集合に、細かい進み・統合先へ入れる進み・検証の判定・委譲先の実行の状態・不可逆操作の種類と状態がある。
+// 画面と共有する値の集合に、細かい進み・統合先へ入れる進みと手前の待ちの理由・検証の判定・委譲先の実行の状態・不可逆操作の種類と状態がある。
 func TestClosedSets_S3d_927(t *testing.T) {
 	want := map[string][]string{
 		"TASK_PROGRESS_CODES":      {"working", "verifying", "verified", "landing"},
 		"CHALLENGE_PROGRESS_CODES": {"reflecting", "checking"},
 		"TASK_LANDING_CODES":       {"verified", "sent", "landed"},
+		"LAND_WAIT_REASON_CODES":   {"challenge_hold", "task_hold", "fix_check", "land_pending"},
 		"VERDICT_CODES":            {"met", "not_met", "uncertain"},
 		"DELEGATE_STATE_CODES":     {"running", "waiting", "succeeded", "failed", "cancelled"},
 		"OPERATION_KIND_CODES":     {"release", "delete", "external_send", "other"},
@@ -82,6 +83,23 @@ func TestClosedSets_S3d_927(t *testing.T) {
 	// phase の値の集合は変えない。
 	if !reflect.DeepEqual(got["TASK_PHASE_CODES"], []string{"running", "waiting", "next", "blocked", "done", "cancelled"}) {
 		t.Errorf("TASK_PHASE_CODES が変わっている: %v", got["TASK_PHASE_CODES"])
+	}
+}
+
+// land_wait はキーの辞書順（hold_id・reason・ref）で、無い値は null。
+func TestFromTasks_LandWaitShape(t *testing.T) {
+	hold, ref := "H-9", "abc123"
+	for _, c := range []struct {
+		in   core.TaskLandWait
+		want string
+	}{
+		{core.TaskLandWait{Reason: core.LandWaitTaskHold, HoldID: &hold}, `"land_wait":{"hold_id":"H-9","reason":"task_hold","ref":null}`},
+		{core.TaskLandWait{Reason: core.LandWaitFixCheck, Ref: &ref}, `"land_wait":{"hold_id":null,"reason":"fix_check","ref":"abc123"}`},
+	} {
+		got := marshal(t, view.FromTasks([]core.Task{{ID: "T-1", Detail: core.TaskDetail{LandWait: &c.in}}}))
+		if !strings.Contains(got, c.want) {
+			t.Errorf("%s が無い: %s", c.want, got)
+		}
 	}
 }
 

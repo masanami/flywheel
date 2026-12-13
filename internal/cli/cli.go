@@ -63,7 +63,7 @@ func runWithDeps(rawArgs []string, stdin io.Reader, stdout, stderr io.Writer, co
 	}
 	// `flywheel <コマンド> --help`（-h。`flow [<サブコマンド>]` も）は、そのコマンドの使い方を出して 0 で終わる（一覧の項目と同じ文）。
 	// 何も実行せずストアも開かないので、委譲の子の環境の拒否より前に扱う。
-	if text, ok := commandHelp(rawArgs, commands); ok {
+	if text, ok := commandHelp(rawArgs, slices.Concat(commands, benchmarkCommands())); ok {
 		_, _ = fmt.Fprint(stdout, text)
 		return 0
 	}
@@ -83,7 +83,7 @@ func runWithDeps(rawArgs []string, stdin io.Reader, stdout, stderr io.Writer, co
 	cmd, rest, ok := matchCommand(rawArgs, commands)
 	if !ok {
 		// flow は内部向けのコマンドで、M1 の IF/API の表（commands）には載せない（flow.go）。
-		cmd, rest, ok = matchCommand(rawArgs, append(flowCommands(), migrateCommands()...))
+		cmd, rest, ok = matchCommand(rawArgs, slices.Concat(flowCommands(), migrateCommands(), benchmarkCommands(), benchmarkInternalCommands()))
 	}
 	if !ok {
 		message := fmt.Sprintf("未知のコマンド: %s", strings.Join(rawArgs, " "))

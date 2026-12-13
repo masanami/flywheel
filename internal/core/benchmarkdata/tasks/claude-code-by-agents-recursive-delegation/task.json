@@ -1,0 +1,15 @@
+{
+  "id": "claude-code-by-agents-recursive-delegation",
+  "language": "typescript",
+  "repo_url": "https://github.com/baryhuang/claude-code-by-agents",
+  "base_commit": "5e0a2247d446c49a9951a06bb83b6e956dc7eb41",
+  "image": "public.ecr.aws/d3j8x8q7/swe-bench-202605:kh734ehfw2s3bztf7pzc9xf3x18212bs-v1.1",
+  "image_digest": "sha256:4baf10f1e66f9ab4d82991e538c13620c387c862974ec36dd5bd5d52f635920e",
+  "platform": "linux/amd64",
+  "judge_command": "bash /tests/test.sh",
+  "pass_rule": "deepswe_reward",
+  "timeout_sec": 1800,
+  "network": "none",
+  "cpus": 2,
+  "memory_mb": 8192
+}

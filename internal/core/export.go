@@ -380,13 +380,23 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&storeVersion); err != nil {
 		return err
 	}
-	// 版 65・66 の書き出しには contract_run.definition_content_sha256 が無い。NULL として読む（版 67 のストアへだけ）。
-	// 版 65 の書き出しには表 request_document も無い。要求の文書を持たない状態として読む。
-	legacyWithoutContentHash := storeVersion == contentHashSchemaVersion &&
-		(p.version == requestDocumentSchemaVersion-1 || p.version == requestDocumentSchemaVersion)
-	legacyWithoutRequestDocument := legacyWithoutContentHash && p.version == requestDocumentSchemaVersion-1
-	if p.version != storeVersion && !legacyWithoutContentHash {
+	// 版 65〜69 の書き出しは、版 70 のストアへだけ読み込める。無い表と列は、無い状態として読む:
+	// 版 69 までは challenge.source_issue_scope が無い（NULL）。版 68 までは benchmark_trial の docker_architecture（空）と docker_mem_total（NULL）が無い。
+	// 版 67 までは benchmark_ で始まる表が無い（ベンチマークの実行が無い）。版 66 までは contract_run.definition_content_sha256 が
+	// 無い（NULL）。版 65 は表 request_document も無い（要求の文書を持たない）。
+	legacy := storeVersion == sourceIssueScopeSchemaVersion && p.version >= requestDocumentSchemaVersion-1 && p.version < sourceIssueScopeSchemaVersion
+	if p.version != storeVersion && !legacy {
 		return importInvalid("schema version %d differs from the store's %d", p.version, storeVersion)
+	}
+	legacyWithoutContentHash := legacy && p.version < contentHashSchemaVersion
+	mayLack := func(table string) bool {
+		switch table {
+		case "request_document":
+			return legacy && p.version < requestDocumentSchemaVersion
+		case "benchmark_run", "benchmark_trial", "benchmark_trial_step":
+			return legacy && p.version < benchmarkSchemaVersion
+		}
+		return false
 	}
 	names, err := userTables(tx)
 	if err != nil {
@@ -409,7 +419,7 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 		}
 	}
 	for _, n := range names {
-		if _, ok := p.tables[n]; ok || (legacyWithoutRequestDocument && n == "request_document") {
+		if _, ok := p.tables[n]; ok || mayLack(n) {
 			continue
 		}
 		return importInvalid("tables lacks the table %q", n)
@@ -441,6 +451,26 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 			// null の行（nil の map）へは代入できない。補わずに、insertRows の行の形の検査で誤りにする。
 			if _, ok := row["definition_content_sha256"]; !ok && row != nil {
 				row["definition_content_sha256"] = nil
+			}
+		}
+	}
+	if legacy && p.version < sourceIssueScopeSchemaVersion {
+		for _, row := range p.tables["challenge"] {
+			if _, ok := row["source_issue_scope"]; !ok && row != nil {
+				row["source_issue_scope"] = nil
+			}
+		}
+	}
+	if legacy && p.version < benchmarkHostSchemaVersion {
+		for _, row := range p.tables["benchmark_trial"] {
+			if row == nil {
+				continue
+			}
+			if _, ok := row["docker_architecture"]; !ok {
+				row["docker_architecture"] = ""
+			}
+			if _, ok := row["docker_mem_total"]; !ok {
+				row["docker_mem_total"] = nil
 			}
 		}
 	}

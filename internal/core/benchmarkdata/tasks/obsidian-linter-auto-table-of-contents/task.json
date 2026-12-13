@@ -1,0 +1,15 @@
+{
+  "id": "obsidian-linter-auto-table-of-contents",
+  "language": "typescript",
+  "repo_url": "https://github.com/platers/obsidian-linter",
+  "base_commit": "6393b3ab32a2ace1fc24d4b0f5e0f13a179c874f",
+  "image": "public.ecr.aws/d3j8x8q7/swe-bench-202605:kh74j15mp1vrxx737y8b47tc8h832a37-v1.1",
+  "image_digest": "sha256:56d3ffcde2ca373ffa0107f830b243d66191020f7021806acc8d609148518092",
+  "platform": "linux/amd64",
+  "judge_command": "bash /tests/test.sh",
+  "pass_rule": "deepswe_reward",
+  "timeout_sec": 1800,
+  "network": "none",
+  "cpus": 2,
+  "memory_mb": 8192
+}

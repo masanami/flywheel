@@ -286,7 +286,7 @@ func writeRequirement(b *strings.Builder, r *core.RequirementDetail) {
 	}
 }
 
-// writeRequestDocument は課題が読む要求の文書の節（種類・出どころ・指紋と本文の全文）を書く。要求の文書が無ければ何も書かない。
+// writeRequestDocument は課題が読む要求の文書の節（種類・出どころ・ハッシュと本文の全文）を書く。要求の文書が無ければ何も書かない。
 // 本文は複数行の文書として読ませるので、改行とタブは残し、端末の画面を書き換える制御文字だけを見える形にする。
 func writeRequestDocument(b *strings.Builder, doc *core.RequestDocument) {
 	if doc == nil {
@@ -309,7 +309,7 @@ func writeRequestDocument(b *strings.Builder, doc *core.RequestDocument) {
 	} else if doc.ExternalKey != nil {
 		fmt.Fprintf(b, "  出どころ: %s\n", escapeControl(*doc.ExternalKey))
 	}
-	fmt.Fprintf(b, "  指紋:     %s\n", doc.SHA256)
+	fmt.Fprintf(b, "  ハッシュ: %s\n", doc.SHA256)
 	b.WriteString("  本文:\n")
 	body := escapeControlKeepLines(doc.Body)
 	b.WriteString(body)
@@ -330,15 +330,37 @@ func writeSliceSplit(b *strings.Builder, s *core.SliceSplit) {
 }
 
 // challengeDetailText は --json 無しの show の表示。
-// flowDefinitionSourceText は委譲の実行が動いた定義の出どころの語（ワークスペースの定義・組み込み。閉集合の外は値のまま）。
+// flowDefinitionSourceText は委譲の実行が動いた定義の出どころの語（ワークスペースの定義・システム。閉集合の外は値のまま）。
 func flowDefinitionSourceText(source string) string {
 	switch source {
 	case core.FlowDefinitionSourceWorkspace:
 		return "ワークスペースの定義"
 	case core.FlowDefinitionSourceBuiltin:
-		return "組み込み"
+		return "システム"
 	}
 	return escapeControl(source)
+}
+
+// landWaitText は統合先へ入れる手前の待ちの理由の語。
+func landWaitText(w *core.TaskLandWait) string {
+	holdID, ref := "", ""
+	if w.HoldID != nil {
+		holdID = *w.HoldID
+	}
+	if w.Ref != nil {
+		ref = escapeControl(shortHead(*w.Ref))
+	}
+	switch w.Reason {
+	case core.LandWaitChallengeHold:
+		return "課題を止める保留 " + holdID + " の回答待ち"
+	case core.LandWaitTaskHold:
+		return "このタスクの保留 " + holdID + " の回答待ち"
+	case core.LandWaitFixCheck:
+		return "コンフリクトの解消の確かめ待ち（中身 " + ref + "）"
+	case core.LandWaitLandPending:
+		return "「入れてよい」を返す番（中身 " + ref + "。チェックが終わっていなければ待つ）"
+	}
+	return string(w.Reason)
 }
 
 // writeReviewSteps は委譲先の実行のステップのうち、指摘の数を持つもの（レビューのステップ）を 1 回 1 行で書く:
@@ -421,6 +443,9 @@ func challengeDetailText(d *core.ChallengeDetail) string {
 	for _, t := range d.Tasks {
 		fmt.Fprintf(&b, "  %s %s [%s (%s)] 枠: 実装 %s USD・レビュー対応 %s USD / 使った額: %s USD\n", t.ID, escapeControl(t.Title), t.Status.Label(), t.Status,
 			formatUSD(t.BudgetImplUSD), formatUSD(t.BudgetReviewUSD), formatUSD(t.SpentUSD))
+		if w := t.Detail.LandWait; w != nil {
+			fmt.Fprintf(&b, "    統合先へ入れる手前: %s\n", landWaitText(w))
+		}
 		if t.TakenOver {
 			fmt.Fprintf(&b, "    引き取り中（委譲の対象外。済みにする: flywheel task mark-done %s --pr <PR の URL>）\n", t.ID)
 		}
@@ -603,7 +628,7 @@ func challengeDetailText(d *core.ChallengeDetail) string {
 			fmt.Fprintf(&b, "      意味: %s\n", view.ExecutionResultLabel(*op.LastExecutionResult))
 		} else if op.Kind == core.OperationKindRelease && op.LastExecutionResult != nil {
 			// 反映の操作の最後の試行の記録（結果の語と詳細）。取り消さずに待っている結果も、何を待っているかを読めるように出す。
-			fmt.Fprintf(&b, "    最後の試行: %s（%s）\n", *op.LastExecutionResult, view.ExecutionResultLabel(*op.LastExecutionResult))
+			fmt.Fprintf(&b, "    最後の試行: %s（%s）\n", *op.LastExecutionResult, lastAttemptLabel(op))
 			if op.LastExecutionDetail != nil {
 				fmt.Fprintf(&b, "      詳細: %s\n", escapeControl(*op.LastExecutionDetail))
 			}

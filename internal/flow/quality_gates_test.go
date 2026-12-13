@@ -201,9 +201,9 @@ fi
 	f.respond(5, claudeStructured(reviewResult("clean"), 0.5))
 	f.respond(6, claudeStructured(map[string]any{"outcome": "committed", "commit_sha": "abd", "summary": "committed"}, 0.5))
 	id := f.startLight(extra...)
-	f.waitState(id, "waiting")
-	f.waitRunnerExit(id)
-	if !strings.Contains(strings.Join(f.lightEvents(id).all, " "), "quality:fail→fix") {
+	f.sendQualityFailureToFix(id) // #1901: 落ちたら待ちで止まる。fix で直すステップへ回す
+	f.reviewWait(id)
+	if !strings.Contains(strings.Join(f.lightEvents(id).all, " "), "quality-failed:fix→fix") {
 		t.Fatal("the failing gate did not lead to the fix step")
 	}
 	prompt, err := os.ReadFile(filepath.Join(f.fdir, "calls", "4.stdin"))

@@ -324,6 +324,15 @@ func defaultCommands() []Command {
 			Run:           runTaskComplete,
 		},
 		{
+			// 未着手のタスクの操作とフローを付け替える（計画の承認・タスクの枠は変えない）。本人確認つき。サイクルは始めない。
+			Path:          []string{"task", "set-flow"},
+			RequiresStore: true,
+			MinPositional: 1,
+			MaxPositional: 1,
+			Flags:         append([]flagDef{{Name: "operation", HasValue: true, Required: true}, {Name: "reason", HasValue: true, Required: true}}, relayedFlags()...),
+			Run:           runTaskSetFlow,
+		},
+		{
 			Path:          []string{"answer"},
 			StartsCycle:   startsCycle(core.CycleTriggerAnswer),
 			RequiresStore: true,
@@ -596,6 +605,14 @@ func defaultCommands() []Command {
 				{Name: "repo", HasValue: true, Repeatable: true}, {Name: "flow", HasValue: true, Repeatable: true},
 			},
 			Run: runMetricsFlows,
+		},
+		{
+			// docs/features/benchmark.md の「CLI（S1）」の results。読み取りだけ。
+			Path:          []string{"benchmark", "results"},
+			RequiresStore: true,
+			MaxPositional: 1,
+			Flags:         []flagDef{{Name: "set", HasValue: true}},
+			Run:           runBenchmarkResults,
 		},
 		{
 			// docs/features/m3-invoker-delegation.md §IF / API「CLI」（#86）。位置引数は

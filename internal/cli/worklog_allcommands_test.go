@@ -59,6 +59,8 @@ var worklogReadOnlyCommands = map[string]bool{
 	"metrics": true,
 	// metrics flows もストアを読むだけで何も書かない。
 	"metrics flows": true,
+	// benchmark results もストアを読むだけで何も書かない。
+	"benchmark results": true,
 	// export（M5 S1）はストアを読んでファイルへ書くだけで、ストアを書かない。
 	"export": true,
 	// cycle status（S4a）は状態を読む（止まった周を中断で閉じる cycle の書き込みは activity に現れない）。
@@ -274,6 +276,17 @@ var worklogCases = []worklogCase{
 		},
 		want: func(string) []wantActivity {
 			return []wantActivity{{"challenge", "C-1", "priority", map[string]any{"priority": "P0"}, map[string]any{"priority": "P3", "version": 4.0}}}
+		},
+	},
+	{
+		name: "task set-flow", command: "task set-flow",
+		setup: func(t *testing.T, ws string) []string {
+			return []string{"task", "set-flow", pendingFlowTaskForCase(t, ws), "--operation", "light", "--reason", "r"}
+		},
+		want: func(string) []wantActivity {
+			return []wantActivity{{"task", "T-1", "task_flow",
+				map[string]any{"operation": "impl", "planned_flow": "ticket", "flow_reason": nil},
+				map[string]any{"operation": "light", "planned_flow": "ticket-light", "flow_reason": "r"}}}
 		},
 	},
 	{

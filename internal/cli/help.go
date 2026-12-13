@@ -39,6 +39,7 @@ const usageText = `flywheel - flywheel の core を操作する CLI
   hold <ID> [--question <q>] [--kind <human|parent_direct>]   （parent_direct＝対話のセッションの親が直接行う課題の保留）
   complete-direct <ID> --artifact <参照>... [--note <s>]   （親が直接行った作業を成果物の参照つきで記録し、完了確認待ちへ進める）
   task mark-done <T-ID> --pr <PR の URL>   （引き取り中のタスク 1 つを成果物の PR つきで済みにする。課題の完了の検証はいつもどおり走る）
+  task set-flow <T-ID> --operation <操作の id> --reason <理由> [--relayed --session <s> --quote <q>]   （未着手のタスクの操作とフローを付け替える。計画の承認と枠は変えない。作業中・済みのタスクは不可。サイクルは始めない）
   answer <ID> ((--answer <a> [--replan] | --option <識別> [--answer <a>]) [--hold <H-ID>] | (--choice <Q番号>=<選択肢の番号> | --text <Q番号>=<文>)...) [--relayed --session <s> --quote <q>]
             （--hold＝回答する保留の ID。開いている保留が 2 つ以上の課題では必須。ID は flywheel show・status に出る）
             （--option＝選択肢つきの問いの、選ぶ選択肢の識別。選んだ見出しが回答の文になる（--answer も付けると、見出しの後に改行してその文が続く）。--replan とは併用できない）
@@ -84,30 +85,35 @@ const usageText = `flywheel - flywheel の core を操作する CLI
   runs [<C-ID>] [--open]
   metrics [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>] [--compare <C-ID>]
   metrics flows [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>] [--repo <owner/name>]... [--flow <名前>]...   （タスクのフローの実績を、版ごと・ステップごとに並べる。--repo・--flow は複数回指定でき、どれかに一致するもの）
+  benchmark results [--set default|full] [<識別>]   （ベンチマークの成績を、題材の組と版ごとの表で、実行 × フロー ごとに並べる。<識別> を指定すると題材ごとの結果も出す。読み取りだけ）
   cycle [--trigger <t>] [--side plan|exec|retro] [--detach]   （--side＝その側だけ。無ければ進むものがある側を並べて回す。--detach＝サイクルを切り離して始め、始まったらすぐ戻る）
   cycle status   （計画の側・実行の側・振り返りの側の様子と、走っているサイクルの様子。走っていなければ最後のサイクルの終わり方）
   cycle stop [--side plan|exec|retro]   （走っているサイクルに止める指示を残す。--side が無ければ走っているすべての側。本人確認は要らない。委譲先の実行は取り消さない）
   run [<C-ID>]
   slot clear <SL-ID>
+  benchmark start --flows <名前,…> --set default|full --budget-usd <額> [--relayed --session <s> --quote <q>]   （選んだフローを同じ題材で回して比べる実行を始め、識別を返す。端末か --relayed が要る）
+  benchmark status [<識別>]   （フローごとの終わった試行の数・状態・止めた理由・いま回している題材・費用の累計と上限）
+  benchmark stop <識別>   （走っている試行を取り消して止める。終わった試行の結果は残る）
+  benchmark resume <識別> [--budget-usd <額>] [--relayed --session <s> --quote <q>]   （止めた・中断した実行を続きから回す。端末か --relayed が要る。費用の上限で止めた実行は --budget-usd が要る）
   export --out <path>
   import --in <path>
   serve [--port <n>] [--fleet <path>]
-  flow start --permission-mode <default|acceptEdits|auto> --delegated-run <id> [--input <名前>=<値>]... [--budget-usd <額>] <フローの名前>   （内部向け。フローを始める。ワークスペースの .flywheel/flows/<名前>.yaml か <名前>/flow.yaml があればそれ、無ければ組み込み。--budget-usd は仕様の下書きフローだけ。標準出力は接続契約（版 1）の JSON）
+  flow start --permission-mode <default|acceptEdits|auto> --delegated-run <id> [--input <名前>=<値>]... [--budget-usd <額>] [--stop-before-pull-request] <フローの名前>   （内部向け。フローを始める。ワークスペースの .flywheel/flows/<名前>.yaml か <名前>/flow.yaml があればそれ、無ければシステム。--budget-usd は仕様の下書きフローだけ。--stop-before-pull-request は最初の pull-request のステップに入る前で終える。標準出力は接続契約（版 1）の JSON）
   flow status <実行の識別>   （内部向け）
   flow resume [--unit <u>] [--input <選んだもの>] [--note <文>] [--approved-ref <コミット>] --permission-mode <default|acceptEdits|auto> --delegated-run <id> <実行の識別>   （内部向け）
   flow approve [--unit <u>] --input <選んだもの> [--note <文>] [--permission-mode <default|acceptEdits|auto>] <実行の識別>   （内部向け。フローの実行の、人がターミナルで答える関門を解く。自分のターミナルから実行し、確認に実行の識別を入力する。端末が無ければ断る。--permission-mode は、実行に記録が無いときに指定する。保留への回答で解くときは flywheel が --owner-hold <H-n> --permission-mode <値> --delegated-run <id> で呼び、値はその保留へのオーナーの回答から読む）
   flow cancel <実行の識別>   （内部向け）
-  flow export <フローの名前>   （組み込みのフローの定義〔YAML だけ。指示文は書き出さない〕を .flywheel/flows/<名前>.yaml へ書き出す。そのファイルか <名前>/flow.yaml が既にあれば上書きせず誤り）
-  flow copy [--name <内部の名前>] [--display-name <表示名>] [--json] <元のフローの名前>   （組み込みかワークスペースのフローを、指示文とサブエージェントの定義の控えごと .flywheel/flows/<新しい名前>/ へ複製して、その絶対パスを出す。--json なら、新しい内部の名前・表示名・絶対パス・写した指示文の本数を JSON で出す。
-            元の名前は委譲と同じ探し方で、ワークスペースが先、無ければ組み込み。名前を省くと <元の名前>-copy・-copy-2…、表示名を省くと「<元の表示名> のコピー」・「<元の表示名> のコピー 2」…。
+  flow export <フローの名前>   （システムのフローの定義〔YAML だけ。指示文は書き出さない〕を .flywheel/flows/<名前>.yaml へ書き出す。そのファイルか <名前>/flow.yaml が既にあれば上書きせず誤り）
+  flow copy [--name <内部の名前>] [--display-name <表示名>] [--json] <元のフローの名前>   （システムかワークスペースのフローを、指示文とサブエージェントの定義の控えごと .flywheel/flows/<新しい名前>/ へ複製して、その絶対パスを出す。--json なら、新しい内部の名前・表示名・絶対パス・写した指示文の本数を JSON で出す。
+            元の名前は委譲と同じ探し方で、ワークスペースが先、無ければシステム。名前を省くと <元の名前>-copy・-copy-2…、表示名を省くと「<元の表示名> のコピー」・「<元の表示名> のコピー 2」…。
             元が検査を通らない・名前か表示名が使えないときは、何も作らずに 1。使っている名前は上書きしない。agents/ と origin/ は控えで、実行・検査・ハッシュに使わない。Git へはコミットしない）
-  flow check [<フローの名前>...]   （定義を組み込みと同じ検査にかける。名前が無ければ .flywheel/flows/*.yaml と */flow.yaml をすべて。
-            ワークスペースに置いていない名前は組み込みを検査する。すべて通れば 0、1 つでも通らなければ 1。--json で定義ごとの結果を JSON にする）
-  flow list --json   （組み込みとワークスペースのフローの一覧を JSON で出す。表示名・出どころ・置き場の形・派生元・用途・対象の AI・検査の結果・ハッシュを返す。
+  flow check [<フローの名前>...]   （定義をシステムと同じ検査にかける。名前が無ければ .flywheel/flows/*.yaml と */flow.yaml をすべて。
+            ワークスペースに置いていない名前はシステムを検査する。すべて通れば 0、1 つでも通らなければ 1。--json で定義ごとの結果を JSON にする）
+  flow list --json   （システムとワークスペースのフローの一覧を JSON で出す。表示名・出どころ・置き場の形・派生元・用途・対象の AI・検査の結果・ハッシュを返す。
             読むだけで、ワークスペースに何も書かない。検査を通らない定義があっても 0）
   flow show --json <フローの名前>   （フロー 1 つのステップ（予算・時間の上限・外せない線の材料・サブエージェントを含む）・行き先・戻りの上限・指示文の場所と全文・検査の結果・ハッシュを JSON で出す。名前は読み替えない。
-            読むだけ。検査を通らなくても 0。名前がワークスペースにも組み込みにも無ければ、何も出さずに 1。
-            組み込みの指示文は、利用者のキャッシュの置き場へ書き出して、そのパスを返す。置き場がワークスペースの内側なら書き出さず、パスは空）
+            読むだけ。検査を通らなくても 0。名前がワークスペースにもシステムにも無ければ、何も出さずに 1。
+            システムの指示文は、利用者のキャッシュの置き場へ書き出して、そのパスを返す。置き場がワークスペースの内側なら書き出さず、パスは空）
 
 approve・reject・answer・budget・ingest <指定> は、成立した後に、いま始められるものがあればサイクルを 1 回始める
 （--no-cycle か宣言の auto_cycle が偽なら始めない。結果は --json のキー cycle の started と reason）。

@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // integrationTaskRun は row が、統合先を使う課題のタスクの契約の実行か。
@@ -71,6 +72,31 @@ func (s *Store) loadContractRunRow(ctx context.Context, id int64) (*contractRunR
 func checksFailedQuestion(runID, ref string) string {
 	return fmt.Sprintf("委譲先の実行（%s）の、検証した中身（%s）のチェックに失敗がある。統合先へ入れずに止めた。", runID, ref) +
 		"チェックを直してから回答すると、もう一度チェックを確かめて、通っていれば委譲先へ「入れてよい」を返す。課題を取り下げることもできる。"
+}
+
+// checksNotStartedLimit は、取り込みだけで動いた中身のチェックが 0 件のまま（前の中身にはチェックがあった）待つ時間の上限。
+// 超えたら、黙って待ち続けずに保留にする（flywheel#1915）。始まりかけのチェックは、ふつう数分のうちに現れる。
+const checksNotStartedLimit = 10 * time.Minute
+
+// チェックが始まらない保留（理由 checks_not_started）の選択肢の識別。
+const (
+	checksNotStartedOptionRecheck = "recheck"
+	checksNotStartedOptionProceed = "proceed"
+)
+
+func checksNotStartedQuestion(runID, ref string) string {
+	return fmt.Sprintf("委譲先の実行（%s）の、検証した中身（%s）のチェックが、%d 分たっても始まらない。", runID, ref, int(checksNotStartedLimit/time.Minute)) +
+		"この中身は、宛先の最新を取り込んだだけで動いた PR の先頭で、取り込む前の先頭にはチェックがあった。統合先へ入れずに止めた。\n" +
+		"チェックを手で起動してから（CI を手動で起動するリポジトリなら、PR のブランチで起動する）「チェックを確かめ直す」を選ぶと、もう一度チェックを確かめて、" +
+		"通っていれば委譲先へ「入れてよい」を返す。チェックを回さずに入れてよければ「チェック無しで進める」を選ぶ。課題を取り下げることもできる。"
+}
+
+// checksNotStartedOptions は、チェックが始まらない保留の決まった選択肢。
+func checksNotStartedOptions() []HoldOption {
+	return []HoldOption{
+		{ID: checksNotStartedOptionRecheck, Label: "チェックを確かめ直す", Description: fmt.Sprintf("チェックを手で起動した後に選ぶ。チェックが終わるのを待ち、通っていれば統合先へ入れる（%d 分たっても 0 件のままなら、もう一度この保留になる）。選択肢を選ばず文だけで答えても確かめ直す", int(checksNotStartedLimit/time.Minute))},
+		{ID: checksNotStartedOptionProceed, Label: "チェック無しで進める", Description: "この中身に限り、チェックが 0 件のまま統合先へ入れる（「入れてよい」を返す前にチェックが付いたときは、その結果に従う）"},
+	}
 }
 
 func landRefusedQuestion(runID, ref, summary, text string) string {
@@ -149,6 +175,11 @@ func (s *Store) landVerifiedReview(ctx context.Context, in ContractPollInput, ro
 	switch verdict {
 	case checkVerdictFailed:
 		return hold(checksFailedQuestion(cur.ExternalRunID, cur.VerifiedRef), holdReasonChecksFailed, StopKindChecksFailed)
+	case checkVerdictNotStarted:
+		held, err := s.holdContractReviewWith(ctx, rep, checksNotStartedQuestion(cur.ExternalRunID, cur.VerifiedRef), holdReasonChecksNotStarted,
+			HoldOptionsInput{Options: checksNotStartedOptions()}, nil)
+		rep.Held = held
+		return rep, err
 	case checkVerdictWait:
 		return rep, nil
 	}
@@ -239,11 +270,14 @@ const (
 	checkVerdictFailed
 	// checkVerdictWait は、終わっていないチェックがある・確かめられない（何も返さず待つ）。
 	checkVerdictWait
+	// checkVerdictNotStarted は、取り込みだけで動いた中身のチェックが 0 件のまま、待つ時間の上限を超えた（保留にする）。
+	checkVerdictNotStarted
 )
 
 // checkVerifiedContent は検証した中身（cur.VerifiedRef）のチェックを、上流の口で確かめる。チェックが 0 件のときの扱いは、反映の操作の
 // 実行と同じ（取り込みだけで動いた後の中身なら、前の中身にもチェックが 0 件だったと確かめられたときだけ通す。前の中身は、列を足さずに、
-// このタスクの契約の読みが残した成果物の履歴から引く）。
+// このタスクの契約の読みが残した成果物の履歴から引く）。前の中身にチェックがあったときは、始まりかけのチェックを待つが、
+// 待つ時間の上限（checksNotStartedLimit）を超えたら checkVerdictNotStarted を返す（unstartedChecksVerdict）。
 func (s *Store) checkVerifiedContent(ctx context.Context, rs *contractReleaseSource, cur *contractRunRow) (checkVerdict, error) {
 	cs, ok := rs.Checks.(UpstreamCommitChecksSource)
 	if !ok {
@@ -270,10 +304,56 @@ func (s *Store) checkVerifiedContent(ctx context.Context, rs *contractReleaseSou
 			return checkVerdictWait, err
 		}
 		if blocked {
-			return checkVerdictWait, nil
+			return s.unstartedChecksVerdict(ctx, cur)
 		}
 	}
 	return checkVerdictPass, nil
+}
+
+// unstartedChecksVerdict は、検証した中身（cur.VerifiedRef）のチェックが 0 件で、前の中身にはチェックがあったときの扱いを決める
+// （flywheel#1915。手動の起動でしか CI が走らないリポジトリでは、取り込みで動いた先頭のチェックは、誰かが起動するまで始まらない）。
+//   - この中身を読んだ後に立った、チェックが始まらない保留（理由 checks_not_started）へ「チェック無しで進める」と答えてあれば、通す。
+//   - 待ち始め（この中身を初めて読んだ時刻と、その保留への最後の回答の時刻の遅い方）から checksNotStartedLimit を超えていれば、
+//     checkVerdictNotStarted（保留にする）。超えていなければ待つ。
+//
+// 列は足さない。この中身を初めて読んだ時刻は、契約の読みが残した成果物の記録（run_artifact.verified_at）から、回答は保留の記録から引く。
+// 初めて読んだ時刻が引けないときは、待つ（保留にしない）。
+func (s *Store) unstartedChecksVerdict(ctx context.Context, cur *contractRunRow) (checkVerdict, error) {
+	var seen, raised, answered, option sql.NullString
+	err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		if err := tx.QueryRowContext(ctx, `SELECT MIN(a.verified_at) FROM run_artifact a JOIN run r ON r.id = a.run_id
+			WHERE r.challenge_id = ? AND r.kind = 'contract' AND COALESCE(r.task_id, 0) = COALESCE(?, 0)
+			AND a.kind = 'commit' AND COALESCE(a.role, '') = '' AND a.ref = ?`, cur.ChallengeID, cur.TaskID, cur.VerifiedRef).Scan(&seen); err != nil {
+			return err
+		}
+		err := tx.QueryRowContext(ctx, `SELECT raised_at, answered_at, answer_option FROM hold
+			WHERE challenge_id = ? AND COALESCE(task_id, 0) = COALESCE(?, 0) AND reason = ? AND answered_at IS NOT NULL
+			ORDER BY id DESC LIMIT 1`, cur.ChallengeID, cur.TaskID, string(holdReasonChecksNotStarted)).Scan(&raised, &answered, &option)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	if err = classifyReadWriteErr(err); err != nil {
+		return checkVerdictWait, err
+	}
+	since, err := parseTimestamp(seen.String)
+	if !seen.Valid || err != nil {
+		return checkVerdictWait, nil
+	}
+	// 前の中身のときの保留への回答は、この中身には使わない（保留が立ったのが、この中身を初めて読むより前）。
+	if raisedAt, rerr := parseTimestamp(raised.String); raised.Valid && rerr == nil && !raisedAt.Before(since) {
+		if option.String == checksNotStartedOptionProceed {
+			return checkVerdictPass, nil
+		}
+		if answeredAt, aerr := parseTimestamp(answered.String); aerr == nil && answeredAt.After(since) {
+			since = answeredAt
+		}
+	}
+	if s.currentTime().Sub(since) >= checksNotStartedLimit {
+		return checkVerdictNotStarted, nil
+	}
+	return checkVerdictWait, nil
 }
 
 // earlierContentHadChecks は、検証した中身（cur.VerifiedRef。チェックが 0 件）が、前の中身から取り込みだけで動いた中身で、前の中身に
@@ -310,12 +390,13 @@ func (s *Store) earlierContentHadChecks(ctx context.Context, rs *contractRelease
 		return false, err
 	}
 	wctx := context.WithoutCancel(ctx)
-	approved := &approvedHeadChecks{}
 	for _, p := range earlier {
 		if classifyContentMove(ClassifyHeadChange(wctx, rs.Compare, repo, dest, p, cur.VerifiedRef)) != contentMoveMergeInOnly {
 			continue // 取り込みだけで動いた前の中身ではない（検証し直した別の中身など）
 		}
-		if none, _ := approved.noChecks(wctx, rs.Checks, repo, p); !none {
+		// 入れ物は前の中身ごとに作る（1 つを使い回すと、最初に読んだ中身の結果が、ほかの中身の結果として返る。取り込みが 2 回続いたとき、
+		// 直前の中身にチェックが無いと、その前の中身にあったチェックを見落とす）。
+		if none, _ := (&approvedHeadChecks{}).noChecks(wctx, rs.Checks, repo, p); !none {
 			return true, nil
 		}
 	}
@@ -627,14 +708,14 @@ func (s *Store) completeIntegrationLanding(ctx context.Context, rep *ContractRun
 	})
 }
 
-// resumeIntegrationTaskAfterAnswer は、統合先へ入れる間の保留（checks_failed・land_refused・delegate_ended・merged_unverified。
+// resumeIntegrationTaskAfterAnswer は、統合先へ入れる間の保留（checks_failed・checks_not_started・land_refused・delegate_ended・merged_unverified。
 // どれもタスクに結び付く）への回答で課題が進行中へ戻るとき、そのタスクの、終わっていない契約の実行の通す中身（land_ref）を消し、
 // 届いた記録（land_delivered）を偽にする（検証した中身は残す。次の状態の確認が、決まりどおりに進め直す）。ほかのタスクの実行と、
 // 反映の依頼の記録は変えない。delegate_ended・merged_unverified では、タスクの契約の実行がもう終わっているなら、タスクを進行中へ戻す
 // （次の委譲の段が委譲し直す）。
 func resumeIntegrationTaskAfterAnswer(ctx context.Context, tc *transitionCtx, reason holdReason, taskID int64) error {
 	switch reason {
-	case holdReasonChecksFailed, holdReasonLandRefused, holdReasonDelegateEnded, holdReasonMergedUnverified:
+	case holdReasonChecksFailed, holdReasonChecksNotStarted, holdReasonLandRefused, holdReasonDelegateEnded, holdReasonMergedUnverified:
 	default:
 		return nil
 	}

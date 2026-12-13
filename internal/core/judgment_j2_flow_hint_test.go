@@ -92,7 +92,7 @@ func TestJ2FlowHint_OperationLinesInTheJ2Input(t *testing.T) {
 			t.Errorf("operation %s: line = %q, want %q", id, lines[id], want)
 		}
 	}
-	// 組み込みの名前は確かめない。
+	// システムの名前は確かめない。
 	for _, command := range client.checks {
 		if name := command[len(command)-1]; name == "ticket" || name == "ticket-light" {
 			t.Errorf("a built-in flow was checked: %v", command)
@@ -106,7 +106,7 @@ func TestJ2FlowHint_OperationLinesInTheJ2Input(t *testing.T) {
 	}
 }
 
-// 組み込みの定義（ワークスペースに置いていない名前）の確かめの結果には、説明があっても目安を付けない。
+// システムの定義（ワークスペースに置いていない名前）の確かめの結果には、説明があっても目安を付けない。
 func TestJ2FlowHint_BuiltinSourceHasNoHint(t *testing.T) {
 	t.Parallel()
 	s := newStoreForTest(t)
@@ -115,7 +115,7 @@ func TestJ2FlowHint_BuiltinSourceHasNoHint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := hintFlowCheck("ui-only", "組み込みの説明", true)
+	out := hintFlowCheck("ui-only", "システムの説明", true)
 	out.Definitions[0].Source = FlowDefinitionSourceBuiltin
 	client := &fakeContractClient{checkOut: out}
 	if hints := s.j2FlowHints(context.Background(), J2AutoInput{AgentDecl: defaultAgentDeclaration(), ConnDecl: conn, Contract: client}); len(hints) != 0 {

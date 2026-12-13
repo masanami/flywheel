@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// フローの版の印のスキーマ（版 67）。contract_run.definition_content_sha256。
+// フローの版のハッシュのスキーマ（版 67）。contract_run.definition_content_sha256。
 const migrationContractRunContentHashVersion = 67
 
 // allContractRunValues は contract_run の全行を、列の名前を指定した値の文字列にする（列は引数の順）。

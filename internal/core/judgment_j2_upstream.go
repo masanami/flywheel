@@ -46,7 +46,7 @@ type j2UpstreamInput struct {
 	// の契約により、コメント一覧の取得より前に得た値）。
 	ObservedCommentsCount int
 	ObservedUpdatedAt     string
-	// ObservedContentFingerprint は課題自身の Issue の題名＋本文の指紋（既読にする値）。
+	// ObservedContentFingerprint は課題自身の Issue の題名＋本文のハッシュ（既読にする値）。
 	ObservedContentFingerprint string
 }
 

@@ -20,7 +20,7 @@ import (
 )
 
 // run の始めの home の宣言の控え（declarations/home.json）と、品質検査のステップの照合を、実の git リポジトリ（偽の origin）・
-// 組み込みの scripts/（lib/declarations.sh・quality-gate.sh）・一時ディレクトリの HARNESS_HOME_DECLARATIONS_DIR で通す試験。
+// システムの scripts/（lib/declarations.sh・quality-gate.sh）・一時ディレクトリの HARNESS_HOME_DECLARATIONS_DIR で通す試験。
 // 仕様は docs/features/home-declarations.md の S1「共通: run の始めの控えと照合」。
 
 const homeQualityYAML = `schema: harness.workflow/v1
@@ -131,7 +131,7 @@ func copyTree(t *testing.T, src, dst string) {
 	}
 }
 
-// newHomeFixture は、origin の URL が https://github.com/o/r.git の作業ツリー（実体は偽の bare）と、組み込みの scripts/・schemas/ を
+// newHomeFixture は、origin の URL が https://github.com/o/r.git の作業ツリー（実体は偽の bare）と、システムの scripts/・schemas/ を
 // 写したワークフローの置き場、偽の runner だけのプラグインの scripts/、一時ディレクトリの home の根（HARNESS_HOME_DECLARATIONS_DIR）を作る。
 func newHomeFixture(t *testing.T) *homeFixture {
 	t.Helper()
