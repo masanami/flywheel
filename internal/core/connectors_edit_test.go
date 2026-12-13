@@ -73,13 +73,13 @@ func connectorsEditAtt(t *testing.T) Attestation {
 	return relayedAttestation(t, ConnectorsAttestationTarget, "sess", "quote")
 }
 
-// fakeFlowCheck は ContractClient の偽（CheckFlow だけ使う）。check が名前ごとの確かめの結果を返す。
-type fakeFlowCheck struct {
+// fakeConnectorFlowCheck は ContractClient の偽（CheckFlow だけ使う）。check が名前ごとの確かめの結果を返す。
+type fakeConnectorFlowCheck struct {
 	ContractClient
 	check func(name string) (FlowCheckOutput, error)
 }
 
-func (f fakeFlowCheck) CheckFlow(_ context.Context, in ContractLaunchInput) (FlowCheckOutput, error) {
+func (f fakeConnectorFlowCheck) CheckFlow(_ context.Context, in ContractLaunchInput) (FlowCheckOutput, error) {
 	return f.check(in.Command[len(in.Command)-1])
 }
 
@@ -89,7 +89,7 @@ func passingDefinition(name string) FlowCheckOutput {
 
 // okFlows は、名前が names にあれば通り、無ければ理由つきで落ちる、偽のフローの検査。
 func okFlows(names ...string) ContractClient {
-	return fakeFlowCheck{check: func(name string) (FlowCheckOutput, error) {
+	return fakeConnectorFlowCheck{check: func(name string) (FlowCheckOutput, error) {
 		for _, n := range names {
 			if n == name {
 				return passingDefinition(name), nil
@@ -187,7 +187,7 @@ func TestAddFlowOperation_ErrorsLeaveTheDeclarationAndTheLogUnchanged(t *testing
 		"unknown connector":     {AddFlowOperationInput{Connector: "nope", Flow: "good", Contract: okFlows("good")}, ErrNotFound, "nope"},
 		"connector is not flow": {AddFlowOperationInput{Connector: "direct", Flow: "good", Contract: okFlows("good")}, ErrValidation, "form: flow"},
 		"missing flow":          {AddFlowOperationInput{Connector: "flywheel-flow", Flow: "missing", Contract: okFlows("good")}, ErrValidation, "定義がありません"},
-		"flow fails the check": {AddFlowOperationInput{Connector: "flywheel-flow", Flow: "broken", Contract: fakeFlowCheck{check: func(name string) (FlowCheckOutput, error) {
+		"flow fails the check": {AddFlowOperationInput{Connector: "flywheel-flow", Flow: "broken", Contract: fakeConnectorFlowCheck{check: func(name string) (FlowCheckOutput, error) {
 			return FlowCheckOutput{Result: RunResultSucceeded, Definitions: []FlowCheckDefinition{{Name: name, Source: FlowDefinitionSourceWorkspace,
 				Problems: []FlowCheckProblem{{File: "f.yaml", Line: 3, Message: "壊れています"}}}}}, nil
 		}}}, ErrValidation, "f.yaml:3"},
@@ -466,7 +466,7 @@ func TestAddFlowOperation_RunsTheFlowCheckOnceOutsideTheWriteTransaction(t *test
 	t.Parallel()
 	s := connectorsEditStore(t, connectorsEditSrc)
 	calls := 0
-	check := fakeFlowCheck{check: func(name string) (FlowCheckOutput, error) {
+	check := fakeConnectorFlowCheck{check: func(name string) (FlowCheckOutput, error) {
 		calls++
 		// 検査の最中に、別の書き込み（作業ログの追加を伴う課題の作成）が通る＝鍵を持っていない。
 		if _, err := s.CreateChallenge(context.Background(), ChannelCLI, CreateInput{Title: "during the check"}); err != nil {
@@ -488,7 +488,7 @@ func TestAddFlowOperation_ChecksTheFlowThroughTheContractClientCheckFlow(t *test
 	t.Parallel()
 	s := connectorsEditStore(t, connectorsEditSrc)
 	var got []string
-	client := fakeFlowCheck{check: nil}
+	client := fakeConnectorFlowCheck{check: nil}
 	client.check = func(name string) (FlowCheckOutput, error) { return passingDefinition(name), nil }
 	recording := recordingFlowCheck{ContractClient: client, command: &got}
 	if _, err := s.AddFlowOperation(context.Background(), nil, AddFlowOperationInput{Connector: "flywheel-flow", Flow: "my-flow", Contract: recording}, connectorsEditAtt(t)); err != nil {
@@ -501,7 +501,7 @@ func TestAddFlowOperation_ChecksTheFlowThroughTheContractClientCheckFlow(t *test
 
 	// 確かめを起動できないときは、通ったことにせず書かない。
 	before := connectorsFileText(t, s)
-	unavailable := fakeFlowCheck{check: func(string) (FlowCheckOutput, error) {
+	unavailable := fakeConnectorFlowCheck{check: func(string) (FlowCheckOutput, error) {
 		return FlowCheckOutput{Result: RunResultLaunchFailed, ErrorSummary: "no such file"}, nil
 	}}
 	_, err := s.AddFlowOperation(context.Background(), nil, AddFlowOperationInput{Connector: "flywheel-flow", Flow: "other-flow-x", Contract: unavailable}, connectorsEditAtt(t))
