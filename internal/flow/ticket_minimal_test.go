@@ -382,7 +382,8 @@ func TestTicketMinimalSharesTheStepsFromReviewOnWithTicketV2(t *testing.T) { // 
 		if a.Kind != b.Kind {
 			t.Errorf("%s: kind v2 %s, minimal %s", id, a.Kind, b.Kind)
 		}
-		if a.Prompt != b.Prompt || (a.Prompt != "" && readSystemFile(t, a.Prompt) != readSystemFile(t, b.Prompt)) {
+		// respond の指示文だけは、ticket-v2 が手順を持つ ticket-v2-respond.md へ移したので比べない（ticket-minimal は ticket-respond-continue.md のまま。出力の型と遷移は比べる）。
+		if id != "respond" && (a.Prompt != b.Prompt || (a.Prompt != "" && readSystemFile(t, a.Prompt) != readSystemFile(t, b.Prompt))) {
 			t.Errorf("%s: prompt differs (%q vs %q)", id, a.Prompt, b.Prompt)
 		}
 		ta, tb := fullTransitionsOf(a), fullTransitionsOf(b)
