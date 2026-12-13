@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "scripts/land-ci.sh の出力（ticket 系のフローの land-ci。flywheel#1915）。outcome は outcome フィールド",
+  "type": "object",
+  "required": ["outcome", "commit_sha", "previous_sha", "base", "branch", "workflow", "run_id", "run_url", "reused", "detail"],
+  "properties": {
+    "outcome": { "type": "string", "enum": ["started", "not_needed", "disabled", "unverified"], "description": "started: 取り込みの後の先頭に、手動で起動した run がある（起動した・進行中か成功で既にあった）。not_needed: 取り込む前の先頭に手動の run が無い（起動していない）。disabled: 宛先の宣言が enabled: false（起動していない）。unverified: 起動できない・run の一覧が読めない・起動した run が見つからない・先頭が動いた" },
+    "commit_sha": { "type": "string", "description": "取り込みの後の PR の先頭のコミット" },
+    "previous_sha": { "type": "string", "description": "取り込む前の PR の先頭のコミット" },
+    "base": { "type": "string" },
+    "branch": { "type": "string" },
+    "workflow": { "type": "string" },
+    "run_id": { "type": "string", "description": "run の識別（起動していない・見つからないときは空文字）" },
+    "run_url": { "type": "string" },
+    "reused": { "type": "boolean", "description": "取り込みの後の先頭に、進行中か成功の run が既にあり、起動し直さなかった" },
+    "detail": { "type": "string" }
+  },
+  "additionalProperties": false
+}

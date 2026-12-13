@@ -467,6 +467,7 @@ export const STEP_LABELS: Record<string, string> = {
   "land-sync": "PR のマージ前の取り込み",
   "land-sync-resolve": "PR のマージ前のコンフリクトの解消",
   "land-push": "取り込みの push",
+  "land-ci": "取り込みの後の CI の起動",
   "head-check": "品質の根拠の確かめ",
   "linux-ci": "Linux の CI 待ち",
   "merge-review": "マージ前の確かめ",

@@ -467,6 +467,54 @@ func TestRetro_FailuresAreRetriedByTheNextCycleUpToTheLimit(t *testing.T) {
 	}
 }
 
+// flywheel#1925: 学びが同じ入力のまま上限額に当たり続けたら、振り返りの側は、その課題のために始まらなくなり、
+// 始めても学びを呼ばない。学びの上限額を上げると、また始まる。
+func TestRetro_RepeatedBudgetExhaustionStopsRestartingForTheChallenge(t *testing.T) {
+	t.Parallel()
+	f := newRetroFixture(t)
+	c := f.learnable(t, StatusDone)
+	f.override = func(JudgmentPoint) (JudgmentLaunchOutput, bool) {
+		return JudgmentLaunchOutput{Result: RunResultBudgetExhausted}, true
+	}
+	for i := 1; i <= judgmentBudgetRepeatLimit; i++ {
+		if got := f.startReason(t, CycleSideRetro); got != CycleStartStarted {
+			t.Fatalf("cycle %d: start = %s", i, got)
+		}
+		in := f.input(CycleSideRetro)
+		in.Continue = func(context.Context) error { t.Error("restarted for a budget-exhausted learning"); return nil }
+		res := f.run(t, in)
+		if res.Cycle.EndReason != CycleEndSettled || f.called(JudgmentJ6) != i {
+			t.Fatalf("cycle %d: end = %s, J6 = %d", i, res.Cycle.EndReason, f.called(JudgmentJ6))
+		}
+	}
+	if got := f.startReason(t, CycleSideRetro); got != CycleStartNoWork {
+		t.Errorf("start at the limit = %s, want no_work", got)
+	}
+	res := f.run(t, f.input(CycleSideRetro)) // 人が手で始めても、学びは呼ばない
+	if f.called(JudgmentJ6) != judgmentBudgetRepeatLimit {
+		t.Fatalf("J6 = %d after the limit", f.called(JudgmentJ6))
+	}
+	var shown bool
+	for _, p := range res.Phases {
+		for _, ns := range p.NotStarted {
+			shown = shown || (ns.ChallengeID == c && ns.Reason == NotStartedFailureLimit)
+		}
+	}
+	if !shown {
+		t.Errorf("the skipped challenge is not in not_started: %+v", res.Phases)
+	}
+
+	f.agent.JudgmentBudgetUSD.J6++
+	f.override = nil
+	if got := f.startReason(t, CycleSideRetro); got != CycleStartStarted {
+		t.Fatalf("start after raising the budget = %s", got)
+	}
+	f.run(t, f.input(CycleSideRetro))
+	if f.called(JudgmentJ6) != judgmentBudgetRepeatLimit+1 || f.unclassified(t) != 0 {
+		t.Errorf("J6 = %d, unclassified = %d", f.called(JudgmentJ6), f.unclassified(t))
+	}
+}
+
 // 記憶の置き場の環境の失敗は次の周へ回す。ほかの側のラウンドの終わりと自分の終わりでは始め直さず、
 // サイクルの終わりや利用者の操作の後は始め、置き場が直れば学べる。
 func TestRetro_MemoryEnvironmentFailureIsRetriedByLaterTriggers(t *testing.T) {

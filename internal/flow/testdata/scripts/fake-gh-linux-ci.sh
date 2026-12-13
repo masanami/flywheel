@@ -6,6 +6,8 @@
 #   run list ...          → dispatched が無ければ run-list.before（無ければ []）、あれば run-list.after.<n 回目の起動後の呼び出し>、無ければ run-list.after
 #                           run-list.code があればその終了コードで失敗
 #                           run-list.fail-first があれば、最初の 1 回だけ失敗する
+#                           run-head-ref（1 行目: git ディレクトリ、2 行目: 参照）があれば、起動の後の一覧の中の @HEAD@ を、その参照の先頭に
+#                           置き換える（起動の前には分からない先頭〔フローが取り込みで作るコミット〕の run を返すため）
 #   run view <id> --json  → run-view.<n 回目>、無ければ run-view.json（無ければ exit 1）
 #   run view <id> --log-failed → run-log（無ければ何も出さない）
 set -u
@@ -20,7 +22,8 @@ case "$1 ${2:-}" in
     [ -f "$dir/run-list.code" ] && { echo "fake gh: run list failed" >&2; exit "$(cat "$dir/run-list.code")"; }
     if [ ! -f "$dir/dispatched" ]; then cat "$dir/run-list.before" 2>/dev/null || echo '[]'; exit 0; fi
     n=$(( $(cat "$dir/run-list.count" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$dir/run-list.count"
-    if [ -f "$dir/run-list.after.$n" ]; then cat "$dir/run-list.after.$n"; else cat "$dir/run-list.after" 2>/dev/null || echo '[]'; fi ;;
+    if [ -f "$dir/run-list.after.$n" ]; then cat "$dir/run-list.after.$n"; else cat "$dir/run-list.after" 2>/dev/null || echo '[]'; fi |
+      if [ -f "$dir/run-head-ref" ]; then sed "s/@HEAD@/$(git --git-dir="$(sed -n 1p "$dir/run-head-ref")" rev-parse "$(sed -n 2p "$dir/run-head-ref")")/g"; else cat; fi ;;
   "run view")
     case "$*" in
       *--log-failed*) cat "$dir/run-log" 2>/dev/null; exit 0 ;;

@@ -58,8 +58,8 @@ func TestRespondPromptsHandleNoteWorkAndNoChange(t *testing.T) {
 	}
 }
 
-// continue_only（続けるだけ・やり直すだけで進むとき）の返し方の決まりと、note_source の continue の扱い。続ける待ちを持つ 6 定義が使う 2 本
-// （Claude 版 ticket-respond-continue.md・Codex 版 codex-ticket-respond.md）に同じ形で入れる。ticket-v2 が使う ticket-respond.md は変えない。
+// continue_only（続けるだけ・やり直すだけで進むとき）の返し方の決まりと、note_source の continue の扱い。続ける待ちを持つ定義（標準のフロー 6 本と ticket-v2）が使う 2 本
+// （Claude 版 ticket-respond-continue.md・Codex 版 codex-ticket-respond.md）に同じ形で入れる。続ける待ちを足す前の ticket-respond.md は変えない。
 func TestRespondPromptsCoverContinueOnlyAndTheContinueNoteSource(t *testing.T) {
 	cases := []struct {
 		what  string
