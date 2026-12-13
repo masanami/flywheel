@@ -23,7 +23,7 @@ func TestEmbeddedDefinitionsPinEffortOnlyOnImplementationAndFixes(t *testing.T) 
 		"ticket":          {"fix", "implement", "self-review-fix"},
 		"ticket-light":    {"fix", "implement", "self-review-fix"},
 		"ticket-v2":       {"fix", "implement", "self-review-fix"},
-		"ticket-light-v2": {"fix", "implement", "self-review-fix"},
+		"ticket-light-v2": {"fix", "implement", "implement-fix", "self-review-fix"}, // implement-fix は、実装の途中の逸脱の後の続き（fix と同じ形）
 		"ticket-minimal":  {"delegate", "fix"},
 	}
 	seen := 0

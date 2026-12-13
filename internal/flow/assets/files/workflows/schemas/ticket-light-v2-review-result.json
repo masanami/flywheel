@@ -35,10 +35,9 @@
       "type": "string",
       "enum": [
         "codex",
-        "claude",
-        "recheck"
+        "claude"
       ],
-      "description": "このレビューを行った目。codex（Codex のレビューが完了した）/ claude（Codex が使えず、Claude のレビュー役で代えた）/ recheck（2 回目以降の、直しの後の確かめ）"
+      "description": "このレビューを行った目。codex（Codex のレビューが完了した）/ claude（Codex が使えず、Claude のレビュー役で代えた）"
     },
     "fallback_reason": {
       "type": "string",
@@ -49,10 +48,9 @@
       "enum": [
         "complete",
         "partial",
-        "failed",
-        "skipped"
+        "failed"
       ],
-      "description": "Codex のレビューの結果。complete（完了）/ partial（部分の結果）/ failed（起動できなかった・失敗した）/ skipped（2 回目以降で走らせなかった）"
+      "description": "Codex のレビューの結果。complete（完了）/ partial（部分の結果）/ failed（起動できなかった・失敗した）"
     },
     "summary": {
       "type": "string"
@@ -95,7 +93,7 @@
           },
           "source": {
             "type": "string",
-            "description": "指摘した目（codex・レビュー役のエージェントの名前・recheck）"
+            "description": "指摘した目（codex か、レビュー役のエージェントの名前）"
           }
         },
         "additionalProperties": false
@@ -103,7 +101,7 @@
     },
     "residual_findings": {
       "type": "array",
-      "description": "このレビューの時点で直っていない指摘の全件（直すべき指摘・境目より軽い指摘・反証された指摘）。戻る回数の上限に達したときや直すべき指摘が無いときは、これが PR に載る",
+      "description": "直さないと決めた指摘の全件（境目より軽い指摘・誤りと判断した指摘）。直すべき指摘（findings）は、後の直すステップが直すので入れない。これが PR に載る",
       "items": {
         "type": "object",
         "required": [

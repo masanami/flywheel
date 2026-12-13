@@ -1,5 +1,5 @@
 #!/bin/bash
-# linux-ci.sh --pr <番号> --base <ブランチ> --head <コミット> [--timeout <秒>]
+# linux-ci.sh --pr <番号> --base <ブランチ> --head <コミット> [--timeout <秒>] [--always <true|false>]
 #
 # ticket 系のフローの linux-ci（#1536）。Linux だけで壊れうる変更（画面の見た目・疑似端末・子のプロセス・シグナル・時間）を
 # 含む PR は、レビュー待ちの前に、PR の先頭のコミットで Linux の CI（workflow_dispatch）を回し、結果（run の URL・結論・対象のコミット）を
@@ -15,6 +15,11 @@
 #      passed の detail に残す）。起動した run の先頭が --head でなければ（起動の間に PR の先頭が動いた）別のコミットの結果は使わず、unverified にする
 #   4. run が終わるまで待つ（--timeout 秒。既定は宣言の timeout_minutes〔既定 60、60 まで〕。CI は 30〜40 分かかる）。待ちは、このスクリプトの
 #      開始からの経過で数える（ステップの時間切れ 75 分に、判定・起動・run の探索の時間も収める）。終わらなければ unverified
+#
+# --always true（flywheel#1974）: 下の規則に当たらなくても、当たったものとして扱う（needed: true。理由に「呼び出し元の指定」を残す）。
+#   重い機械の検査を、手元の品質ゲートではなく PR の先頭の CI で 1 回回すフロー（ticket-light-v2 で、宛先の宣言 .claude-harness/pr-check.json が
+#   where: ci、かつ PR の push では CI が走らないとき）が渡す。宣言の enabled: false・起動できる CI が無いときの扱い（disabled・skipped_no_ci）は変わらない。
+#   渡さない・false のときは、今までどおり規則で決める。
 #
 # 見分ける規則（既定。宛先の宣言 .claude-harness/linux-ci.json で上書きできる）:
 #   - 変わったパスが paths のどれかに当たる（末尾が / なら前方一致、それ以外は case の glob。* は / も越える）
@@ -44,17 +49,19 @@ set -u -o pipefail
 step_start="$(date +%s)" # run の待ちは、ここからの経過で打ち切る（ステップの時間切れに、判定・起動・探索の時間も収める）。
 decl_path=".claude-harness/linux-ci.json"
 excerpt_bytes=4000
-usage="usage: linux-ci.sh --pr <number> --base <branch> --head <commit> [--timeout <seconds>]"
+usage="usage: linux-ci.sh --pr <number> --base <branch> --head <commit> [--timeout <seconds>] [--always <true|false>]"
 pr=""
 base=""
 head=""
 wait_secs=""
+always="false"
 while [ $# -gt 0 ]; do
   case "$1" in
     --pr) if [ $# -lt 2 ]; then echo "Error: $1 needs a value ($usage)" >&2; exit 2; fi; pr="$2"; shift 2 ;;
     --base) if [ $# -lt 2 ]; then echo "Error: $1 needs a value ($usage)" >&2; exit 2; fi; base="$2"; shift 2 ;;
     --head) if [ $# -lt 2 ]; then echo "Error: $1 needs a value ($usage)" >&2; exit 2; fi; head="$2"; shift 2 ;;
     --timeout) if [ $# -lt 2 ]; then echo "Error: $1 needs a value ($usage)" >&2; exit 2; fi; wait_secs="$2"; shift 2 ;;
+    --always) if [ $# -lt 2 ]; then echo "Error: $1 needs a value ($usage)" >&2; exit 2; fi; always="$2"; shift 2 ;;
     *) echo "Error: unknown argument '$1' ($usage)" >&2; exit 2 ;;
   esac
 done
@@ -73,6 +80,10 @@ if ! [[ "$head" =~ ^[0-9a-f]{7,64}$ ]]; then
 fi
 if [ -n "$wait_secs" ] && ! [[ "$wait_secs" =~ ^[1-9][0-9]*$ ]]; then
   echo "Error: --timeout must be a positive integer (seconds), got '${wait_secs}'" >&2
+  exit 2
+fi
+if [ "$always" != "true" ] && [ "$always" != "false" ]; then
+  echo "Error: --always must be true or false, got '${always}'" >&2
   exit 2
 fi
 if ! command -v jq >/dev/null 2>&1; then
@@ -223,6 +234,9 @@ while IFS=$'\t' read -r f p; do
   add_reason "追加した行: ${f}（語の規則 ${p}）"
 done <<<"$word_hits"
 
+if [ "$matches" -eq 0 ] && [ "$always" = "true" ]; then
+  add_reason "呼び出し元の指定: 重い機械の検査を PR の先頭の CI で回す（--always true。変更は Linux だけで壊れうるものの規則には当たらない）"
+fi
 if [ "$matches" -eq 0 ]; then
   emit not_needed "変更は Linux だけで壊れうるものに当たらない（パスの規則・追加した行の語の規則のどれにも当たらない）。Linux の CI を起動しない。${notes}" ""
   exit 0

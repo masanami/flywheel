@@ -18,21 +18,67 @@
 - マージ前の確かめ（`merge-review`）は外す。統合ブランチへ入れる操作の機械の確かめ（承認した中身と同じ・宛先の最新を含む）は残す。
 - いまの簡易フロー（`ticket-light`）は書き換えず、新しい定義を足す。
 
+### 絞った形（オーナー 2026-12-14。masanami/flywheel#1974）
+
+`ticket-light-v2` そのものを、次の形へ絞った（新しいフローは足していない。`ticket-light` は変えていない）。実績（12-14）では、小さな直しでも 1 件に 38〜163 分かかり、時間の大半は確かめと待ちだった（重い機械の検査が 3 回前後）。
+
+- 手元の品質ゲートの全体（`quality`）は、宛先の取り込みで衝突を解いたときだけ回す。
+- 重い機械の検査は、通常の道で 1 回。どこで回すか（手元か、PR の先頭の CI か）は、プロダクトの宣言で選ぶ。
+- CI が落ちたら、機械が 1 回は自分で回し直す。それでも落ちたときだけ、直すステップ（AI）へ進む。
+- 直しの後の確かめ直しは、**いったん外す。試してから決める**（本物で流した実績を見て、戻すかを決める）。レビューのステップ（`self-review`）は「直すか直さないかの判断点」として残す。
+- コミットのステップ（`commit`）は、実装とは別のステップのまま残す。
+- PR に付くレビューを待つこと・完了の承認は省く。完了の検証は形を変えて残す（本体の側の変更。masanami/flywheel#1975）。レビュー待ち（`review`）のステップは、本体が完了の検証を掛けて「入れてよい」を返す接点なので、定義には残している。
+
 2026-12-10 の決定「外せない線は PR・レビュー待ち・マージ」は変わらない。`ticket-light-v2` はこの 3 つを持つ。マージ前の確かめ（`merge-review`）は外せない線に入っていない。
 
 ## 並び
 
-`resolve → (integration) → branch → workspace → implement → codex-review → self-review ⇄ self-review-fix → commit → sync → quality → publish → ci → linux-ci → review → land → cleanup`
+通常の道（宣言が「CI で回す」のとき）:
+
+`resolve → (integration) → branch → workspace → implement → codex-review → self-review → commit → check-where → sync → check-route → publish → ci → linux-ci → review → land → cleanup`
+
+AI の呼び出しは 4 回（`implement`・`codex-review`・`self-review`・`commit`）、重い機械の検査は 1 回（`linux-ci` が PR の先頭で起動する CI）。
 
 1. 作る（`implement`。実装と、関係する領域の試験）
 2. Codex のレビュー（`codex-review`。flywheel が Codex を直接起動する。1 回の実行につき 1 回だけ）
-3. レビュー（`self-review`。Codex の指摘を分けて返す。Codex が使えなかったときは Claude のレビュー役に代える）
-4. 指摘の直し（`self-review-fix`。1 回まで。残った指摘は PR に載せて進む）
-5. コミット → 品質ゲート → PR
-6. レビュー待ち（`review`）→ 要ればレビュー対応（`respond`）
-7. 宛先へ入れる（`land`。マージ前の確かめは無い）
+3. レビュー（`self-review`。直すか直さないかの判断点。Codex の指摘を分けて返す。Codex が使えなかったときは Claude のレビュー役に代える。1 回の実行につき 1 回だけ）
+4. コミット（`commit`）
+5. 重い機械の検査をどこで回すかを読む（`check-where`）→ 宛先の取り込み（`sync`）→ 振り分け（`check-route`）→ PR（`publish`）
+6. 機械の検査（`ci`・`linux-ci`）
+7. レビュー待ち（`review`。本体が完了の検証を掛ける接点）→ 宛先へ入れる（`land`。マージ前の確かめは無い）
 
-失敗の待ち・続ける待ち・Linux の CI など、ほかのステップは `ticket-light` と同じ。
+分かれ道:
+
+| きっかけ | 進み方 |
+|---|---|
+| レビューが「直す」と決めた指摘がある | `self-review → self-review-fix → commit`（直しは 1 回。直した後はレビューへ戻らない） |
+| 宣言が「手元で回す」（既定。宣言が無いときも） | `check-route → quality → publish`（手元の品質ゲートを PR の前に 1 回回す。CI は、いままでどおり PR の CI を待ち、Linux で壊れうる変更のときだけ起動する） |
+| 宛先の取り込みで衝突した | `sync → sync-resolve → sync-resolved → quality → publish`（衝突を解いた先頭は、宣言に関わらず手元の品質ゲートを通す） |
+| CI が落ちた（`linux-ci` が起動した run） | 1 回目は機械が自分で回し直す（同じステップをもう一度。AI は呼ばない）。それでも落ちたら `linux-ci-red → fix → commit → … → publish → ci → linux-ci`（直しの回数の上限は `rework`） |
+| PR の push で走った CI が落ちた（`ci` の `red`） | すぐ `fix` へ（機械から回し直す口が無いので、いままでどおり） |
+| 手元の品質ゲートが落ちた | 待ち（`quality-failed`）で止まる（いままでどおり。答える者が、回し直すか直しへ回すかを選ぶ） |
+| 決まった形で返さなかった（`commit`・`self-review-fix`・`fix`・`implement-fix`） | 同じステップを 1 回だけやり直す（実装の会話の続きで、もう一度返させる）。それでも駄目なら失敗 |
+| 実装の途中で設計・要件の逸脱を見つけた | 待ち（`implement-deviation`）→ 人の指示で続きを実装（`implement-fix`）→ `codex-review`（レビューを通らずに PR へは進まない） |
+| レビュー待ちで差し戻された（`respond`） | `respond → quality → publish → ci → linux-ci → review`（いままでどおり。通常の道では通らない） |
+| 入れる操作が「宛先より遅れている」を返した | `land-sync` で取り込む。衝突なしなら宣言で振り分け（`check-route`）、衝突を解いたら手元の品質ゲート（`land-sync-resolved → quality`） |
+
+## 重い機械の検査をどこで回すか（プロダクトの宣言）
+
+PR の宛先（`origin/<base>`）の `.claude-harness/pr-check.json` に書く。`check-where`（`scripts/pr-check-where.sh`）が読む。
+
+```json
+{"where": "ci"}
+```
+
+| 値 | 動き |
+|---|---|
+| `local`（既定。宣言が無い・読めない・知らない値のときも） | 手元の品質ゲート（`quality`）を PR の前に回す。CI を持たないプロダクトでは、これが唯一の機械の検査。CI まわりは絞る前と同じ（PR の CI があれば待ち、Linux で壊れうる変更のときだけ `linux-ci` が起動する） |
+| `ci` | 手元の品質ゲートを通常は回さない。PR の先頭で CI を 1 回回して待つ。PR の push で CI が走るプロダクトでは、`ci` がその CI を待つ。PR では CI が走らない（`ci.json` が `after-merge`）・PR にチェックが無いプロダクトでは、`linux-ci` が「Linux で壊れうる変更か」の規則に関わらず CI を起動して待つ（`scripts/linux-ci.sh` の `--always true`） |
+
+- 宣言は、作業ブランチではなく宛先から読む（品質ゲートの宣言と同じ。実装した子が同じ PR の中で書き換えても、その PR の判定は変わらない）。
+- 宣言が宣言の形でないとき・宛先を取り直せないときは、検査を省く側へは倒さず `local` にする。
+- 宣言が `ci` でも、起動できる CI が宛先に無い（`skipped_no_ci`）・`linux-ci.json` で外してある（`disabled`）ときは、機械の検査が 1 回も回らないままレビュー待ちへ進む。記録（`linux_ci`）には「確かめていない」と残り、完了の検証は「判断できない」にする。CI を持たないプロダクトは `ci` を宣言しない。
+- flywheel 自身の宣言は `{"where": "ci"}`（CI は手動の起動でしか走らないので、`linux-ci` が PR の先頭で 1 回起動する）。宣言は宛先から読むので、この宣言が main に入った後の実行から効く。
 
 ## `ticket-light` との違い
 
@@ -40,14 +86,16 @@
 |---|---|---|
 | Codex のレビューのステップ（`codex-review`） | 無い | 実装の後に 1 回。`engine: codex` のステップで、flywheel が Codex を直接起動する（プラグインのスクリプトを通さない）。指摘を返すだけで、直さない |
 | レビューのステップ（`self-review`）の 1 回目 | Claude のレビュー役 2 人を並べて呼ぶ（Codex は使わない） | Codex のレビューが完了していれば、その指摘を重さの境目で分けて返すだけ（Claude のレビュー役は呼ばない）。Codex が使えなかったときだけ、Claude のレビュー役 2 人（`code-reviewer`・`design-reviewer`。flywheel が持つ定義）に代える |
-| レビューのステップの 2 回目以降（直しの後） | Claude のレビュー役 2 人をもう一度呼ぶ | Codex もレビュー役も呼ばず、ステップ自身が差分を 1 回読んで、残った指摘を返す（直しの後の確かめ） |
-| レビューのステップの出力 | `schemas/self-review-result.json` | `schemas/ticket-light-v2-review-result.json`（どの目で見たか `reviewed_by`〔`codex`・`claude`・`recheck`〕と、Codex から代えた理由 `fallback_reason` を足した） |
+| 直しの後 | レビューのステップへ戻り、Claude のレビュー役 2 人をもう一度呼ぶ | レビューへ戻らず、コミット（`commit`）へ進む（確かめ直しは、いったん外した。試してから決める） |
+| レビューのステップの出力 | `schemas/self-review-result.json` | `schemas/ticket-light-v2-review-result.json`（どの目で見たか `reviewed_by`〔`codex`・`claude`〕と、Codex から代えた理由 `fallback_reason` を足した）。`residual_findings` は「直さないと決めた指摘」だけ（直すと決めた指摘は、直すステップが直すので入れない） |
+| 手元の品質ゲート（`quality`） | PR の前に必ず回す | 宣言が `local` のときと、衝突を解いた後・レビュー対応の push の後・人の push で先頭が動いた後だけ |
+| CI が落ちたとき（`linux-ci` の `failed`） | すぐ直すステップ（`fix`）へ | 機械が 1 回は自分で回し直し、それでも落ちたら `fix` へ |
 | 実装・直すステップの中の品質の検査 | プラグインのスキル（`/quality-check`）で必須ゲートを通す | 関係する領域の試験だけを自分で回す（スキルを呼ばない）。品質ゲートの全体は `quality` のステップが回す |
 | 品質ゲート（`quality`）と CI 待ち（`ci`） | プラグインのスクリプトを呼ぶつなぎ（`quality-gate`・`ci-wait-pr`） | プラグインに頼らないつなぎ（`repo-quality-gate`・`pr-ci-wait`。標準のフロー `ticket-v2` と同じ）。結果ごとの行き先は同じ |
 | レビュー待ちの `ready`（呼び出し元の側で反映まで済ませた） | 統合ブランチ宛てなら `merge-review` → `merge`、既定ブランチ宛てなら `human-merge` | 宛先の種類に関わらず `human-merge`（PR の実状態を確かめる待ち。flywheel は入れない） |
 | マージ前の確かめとその後ろ（`merge-route`・`merge-review`・`merge`・`merge-sync`・`merge-sync-resolve`・`merge-push`） | 持つ | 持たない |
 
-直しの回数の上限（1 回）・残った指摘を PR に載せて進むこと・レビュー待ちの `land` から先（`land`・`land-sync`・`land-sync-resolve`・`land-push`・`land-ci`）・Claude のステップのモデルと effort・予算は `ticket-light` と同じ。Codex のレビューのステップのモデルは `gpt-6.2-sol`、effort は `medium`。
+レビュー待ちの `land` から先（`land`・`land-push`・`land-ci`）・Claude のステップのモデルと effort・予算は `ticket-light` と同じ。レビューの指摘の直しは 1 回（レビューへ戻らないので、回数の上限 `limits.self_review` は持たない）。Codex のレビューのステップのモデルは `gpt-6.2-sol`、effort は `medium`。
 
 ## プラグインに頼らない
 
@@ -68,7 +116,7 @@
   - 予算切れ（`budget_exhausted`）だけは、ほかのステップと同じく実行を失敗で終える。
 - レビューのステップは、`codex` が `complete` のときだけ Codex の指摘を使う。ほかは Claude のレビュー役に代える（`incomplete` の報告にある指摘は捨てずに合わせる）。
 - 遷移で渡せるのは結果の名前までで、失敗の細かい理由（エラーの文面）は渡らない。代えた理由（`fallback_reason`）は「Codex のステップが完了しなかった（結果: step_error）」の形になる。細かい理由は、実行の記録の `codex-review` のステップに残る。
-- 直すステップ（`self-review-fix`・`fix`）からレビューのステップへ戻る遷移は `codex: skipped` を渡す。Codex のレビューは 1 回の実行につき 1 回だけで、直しの後には走らない。
+- 直すステップ（`self-review-fix`・`fix`）はレビューのステップへ戻らない。Codex のレビューもレビューのステップも、1 回の実行につき 1 回だけ。
 - Codex が使えないことでは、実行を失敗にしない（`outcome` を `incomplete` にしない）。`incomplete`（`self_review_incomplete` で止まる）になるのは、代えた先の Claude のレビュー役の結果も受け取れなかったときだけ。
 - どの目で見たか（`reviewed_by`）・Codex の結果（`codex_review`）・代えた理由（`fallback_reason`）は、ステップの出力として実行の記録に残る。代えたことは未検証の事項（`unverified`）にも書き、PR の本文に載る。
 
@@ -78,12 +126,22 @@
 - `land` は、PR の先頭が承認の先頭と違えば入れずにレビュー待ちへ戻り、宛先の最新を含まなければ入れずに取り込んで push してレビュー待ちへ戻る（`ticket-light` と同じ）。
 - どの `llm` のステップにも `gh pr merge` の拒否が渡る（`allow_pr_merge` を書かない）。
 
+## 絞った形で、定義だけではできなかったこと（本体・実行の仕組みの側）
+
+- **承認なしで宛先へ入れること・PR のレビュー待ちを無くすこと**: `land` は、レビュー待ち（`review`）の答えに添えられた承認の先頭だけを入れる。その答えを返すのは本体（完了の検証と承認を通した後）なので、定義からレビュー待ちを外すと、本体が検証を掛ける所と、入れてよい先頭を渡す口が無くなる。定義は変えず、通常の道がレビュー対応（`respond`）を通らないことだけを確かめてある。本体の側の変更は masanami/flywheel#1975。
+- **手元の品質ゲートを回さなかった実行の、完了の検証の読み方**: 本体は、品質ゲートのステップが 1 回も動かなかった実行を「ゲートを回さないフロー」として扱う（検証の入力に記録を足さない）。衝突を解いて品質ゲートを 1 回回した後、衝突なしの取り込みで先頭が動くと、本体は「検査の記録が先頭と合わない」と見て差し戻す（検査のやり直し）。この組み合わせは本体の側の見直しが要る（masanami/flywheel#1975）。
+- **実装のステップ（`implement`）の、決まった形で返さなかったときのやり直し**: 定義の `retry` は同じステップを同じ入力で起動し直す。会話を引き継ぐのは `session: continue:<ステップ>` のステップだけなので、会話を新しく始める `implement`・`self-review` に書くと、最初からやり直してしまう。同じ会話でもう一度返させるには、実行の仕組みの側の変更が要る（masanami/flywheel#1917）。
+- **設計の逸脱の待ち（`design-deviation`）を止めない形にすること**: 逸脱は、作業の途中で止まった状態で返る（人の指示が無いと続きを決められない）。知らせて進む形にするには、指示文と結果の意味の見直しが要るので、そのまま残した。
+
 ## 受入基準
 
 - [ ] 新しい定義がシステムのフローとして読め、定義の検査を通る。`ticket-light` の定義・プロンプト・出力の型は変わらない。
 - [ ] レビューのステップは、Codex が使えるときは Codex のレビューの指摘を返し、使えないときは Claude のレビュー役の指摘を返す。どちらで見たかが、実行の記録に残る。
 - [ ] Codex が使えないことを理由に、実行が失敗で終わらない。
 - [ ] Codex のレビューは 1 回の実行につき 1 回だけ起動され、直しの後には起動されない。
+- [ ] 通常の道（宣言が `ci`）は、AI の呼び出しが 4 回、重い機械の検査が 1 回で、手元の品質ゲートとレビュー対応を通らない。
+- [ ] 手元の品質ゲートは、宣言が `ci` のとき、取り込みで衝突を解いた後に回る。宣言が無いときは、PR の前に 1 回回る。
+- [ ] CI が落ちたら 1 回は機械が回し直し、それでも落ちたら失敗ログを直すステップへ渡す。直した後はレビューへ戻らない。
 - [ ] レビュー対応（`respond`）を除き、定義とそれが指す指示文に、プラグインのスクリプト・スキル・エージェントの名前への参照が無い。
 - [ ] レビュー待ちで land を受けた後、`merge-review` を通らずに、入れるステップへ進む。
 - [ ] 承認した先頭と PR の先頭が違えば、入れない。

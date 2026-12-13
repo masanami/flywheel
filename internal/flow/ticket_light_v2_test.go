@@ -80,7 +80,7 @@ func (f *fixture) codexCalls() int {
 	return n
 }
 
-// lightV2Review はレビューのステップの出力。reviewedBy は codex・claude・recheck。
+// lightV2Review はレビューのステップの出力。reviewedBy は codex・claude。
 func lightV2Review(outcome, reviewedBy, codex, reason string) map[string]any {
 	r := reviewResult(outcome)
 	r["reviewed_by"], r["codex_review"], r["fallback_reason"] = reviewedBy, codex, reason
@@ -191,35 +191,33 @@ func TestTicketLightV2BuiltinPassesCheck(t *testing.T) {
 	}
 }
 
-// Codex が使えるとき: Codex のレビュー（1 回）→ その指摘をレビューのステップが返す → 直し 1 回 → 直しの後の確かめ → コミット → レビュー待ち。
-// レビューのステップの 1 回目は、Codex の結果（complete）と報告を受け取る。直しの後の 2 回目は skipped を受け取り、Codex はもう起動されない。
-// どの目で見たか（codex）は、実行の記録のステップの出力に残る。
-func TestTicketLightV2CodexFindingsAreFixedOnceAndTheRunGoesOn(t *testing.T) {
+// Codex が使えるとき: Codex のレビュー（1 回）→ その指摘をレビューのステップが返す → 直し 1 回 → コミット → レビュー待ち。
+// 直した後はレビューのステップへ戻らない（直しの後の確かめ直しは、いったん外した。flywheel#1974）。レビューのステップは 1 回だけ動き、
+// Codex の結果（complete）と報告を受け取る。どの目で見たか（codex）は、実行の記録のステップの出力に残る。
+func TestTicketLightV2CodexFindingsAreFixedOnceAndTheRunGoesOnWithoutARecheck(t *testing.T) {
 	f, extra := newLightV2Fixture(t,
 		claudeStructured(lightV2Review("findings", "codex", "complete", ""), 0.5),
 		fixPass(),
-		claudeStructured(lightV2Review("clean", "recheck", "skipped", ""), 0.3),
 		commitOK())
 	id := lightV2ToReview(t, f, extra)
 
 	l := f.lightEvents(id)
-	mustContainAll(t, strings.Join(l.all, " "), "implement:pass→codex-review", "codex-review:reviewed→self-review", "self-review:findings→self-review-fix", "self-review-fix:pass→self-review",
-		"self-review:clean→commit", "quality:pass→publish")
-	if n := f.count("self-review-fix", l.started); n != 1 {
-		t.Errorf("self-review-fix started %d times, want 1: %v", n, l.started)
+	mustContainAll(t, strings.Join(l.all, " "), "implement:pass→codex-review", "codex-review:reviewed→self-review", "self-review:findings→self-review-fix", "self-review-fix:pass→commit",
+		"commit:committed→check-where", "quality:pass→publish")
+	for _, step := range []string{"self-review", "self-review-fix", "codex-review", "commit"} {
+		if n := f.count(step, l.started); n != 1 {
+			t.Errorf("%s started %d times, want 1: %v", step, n, l.started)
+		}
 	}
-	if n := f.calls(); n != 5 {
-		t.Errorf("claude was started %d times, want 5 (implement, review, fix, recheck, commit)", n)
+	if n := f.calls(); n != 4 {
+		t.Errorf("claude was started %d times, want 4 (implement, review, fix, commit)", n)
 	}
 	outs := f.reviewOutputs(id)
-	if len(outs) != 2 || outs[0]["reviewed_by"] != "codex" || outs[0]["codex_review"] != "complete" || outs[0]["fallback_reason"] != "" || outs[1]["reviewed_by"] != "recheck" {
+	if len(outs) != 1 || outs[0]["reviewed_by"] != "codex" || outs[0]["codex_review"] != "complete" || outs[0]["fallback_reason"] != "" {
 		t.Errorf("review outputs in the run record = %v", outs)
 	}
 	if n := f.codexCalls(); n != 1 {
-		t.Errorf("codex was started %d times, want 1 (not again after the fix)", n)
-	}
-	if n := f.count("codex-review", l.started); n != 1 {
-		t.Errorf("codex-review started %d times, want 1: %v", n, l.started)
+		t.Errorf("codex was started %d times, want 1", n)
 	}
 	prompt, _, inputs := f.promptData(2)
 	if !strings.Contains(prompt, "ticket-light-v2: レビュー") {
@@ -228,32 +226,21 @@ func TestTicketLightV2CodexFindingsAreFixedOnceAndTheRunGoesOn(t *testing.T) {
 	if inputs["codex"] != "complete" || inputs["codex_report"] != lightV2CodexReport || inputs["fix_threshold"] != "medium" || inputs["reviewers"] != nil {
 		t.Errorf("review inputs = %v", inputs)
 	}
-	if _, _, inputs := f.promptData(4); inputs["codex"] != "skipped" || inputs["codex_report"] != "" {
-		t.Errorf("call 4 (the recheck) inputs = %v, want codex skipped", inputs)
-	}
 	if _, _, inputs := f.promptData(3); inputs["findings"] == nil {
 		t.Errorf("the fix step did not receive the findings: %v", inputs)
 	}
-	if body := f.prBody(); !strings.Contains(body, "残指摘（全 0 件）") {
-		t.Errorf("PR body:\n%s", body)
-	}
 }
 
-// 直しは 1 回まで。直しの後の確かめで指摘が残れば、もう直しへは戻らず、残った指摘を PR に載せて進む。
-func TestTicketLightV2ResidualFindingsGoToThePRAfterOneFix(t *testing.T) {
-	f, extra := newLightV2Fixture(t,
-		claudeStructured(lightV2Review("findings", "codex", "complete", ""), 0.5),
-		fixPass(),
-		claudeStructured(lightV2Review("findings", "recheck", "skipped", ""), 0.3),
-		commitOK())
+// レビューのステップが直さないと決めた指摘（residual_findings）は、直しの有無に関わらず、そのまま PR に載る。
+func TestTicketLightV2FindingsLeftUnfixedByTheReviewGoToThePR(t *testing.T) {
+	review := lightV2Review("findings", "codex", "complete", "")
+	review["residual_findings"] = []map[string]any{{"location": "README.md:1", "severity": "low", "claim": "[Codex] 言い回し", "reason": "重さが境目より低い"}}
+	f, extra := newLightV2Fixture(t, claudeStructured(review, 0.5), fixPass(), commitOK())
 	id := lightV2ToReview(t, f, extra)
 	l := f.lightEvents(id)
-	mustContainAll(t, strings.Join(l.all, " "), "self-review:findings→self-review-fix", "self-review:findings→commit")
-	if n := f.count("self-review-fix", l.started); n != 1 {
-		t.Errorf("self-review-fix started %d times, want 1: %v", n, l.started)
-	}
-	if body := f.prBody(); !strings.Contains(body, "残指摘（全 1 件）") || !strings.Contains(body, "typo") {
-		t.Errorf("the PR body does not carry the residual finding:\n%s", body)
+	mustContainAll(t, strings.Join(l.all, " "), "self-review:findings→self-review-fix", "self-review-fix:pass→commit")
+	if body := f.prBody(); !strings.Contains(body, "残指摘（全 1 件）") || !strings.Contains(body, "言い回し") {
+		t.Errorf("the PR body does not carry the finding the review left unfixed:\n%s", body)
 	}
 }
 
@@ -354,11 +341,10 @@ func TestTicketLightV2FallbackFindingsAreFixedOnce(t *testing.T) {
 	f, extra := newLightV2Fixture(t,
 		claudeStructured(lightV2Review("findings", "claude", "failed", "Codex のステップが完了しなかった（結果: step_error）"), 0.5),
 		fixPass(),
-		claudeStructured(lightV2Review("clean", "recheck", "skipped", ""), 0.3),
 		commitOK())
 	installLightV2Codex(t, f, "error")
 	id := lightV2ToReview(t, f, extra)
-	mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "codex-review:step_error→self-review", "self-review:findings→self-review-fix", "self-review-fix:pass→self-review", "self-review:clean→commit")
+	mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "codex-review:step_error→self-review", "self-review:findings→self-review-fix", "self-review-fix:pass→commit")
 	if n := f.codexCalls(); n != 1 {
 		t.Errorf("codex was started %d times, want 1 (not again after the fix)", n)
 	}
