@@ -14,7 +14,7 @@ import (
 // （定義の宣言と受け渡し・宣言の無い定義では始めない）。
 
 var (
-	keepOpenTicketFlows  = []string{"ticket", "ticket-light", "ticket-codex", "ticket-light-codex", "ticket-codex-claude-review", "ticket-light-codex-claude-review", "ticket-light-v2"}
+	keepOpenTicketFlows  = []string{"ticket", "ticket-light", "ticket-codex", "ticket-light-codex", "ticket-codex-claude-review", "ticket-light-codex-claude-review"}
 	keepOpenReflectFlows = []string{"reflect", "reflect-codex"}
 )
 

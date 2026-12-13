@@ -134,6 +134,9 @@ func TestHumanGatesAreUnchangedInEveryBuiltin(t *testing.T) {
 	for _, id := range reviewContinueFlows {
 		wf := parseEmbedded(t, id)
 		for _, c := range [][2]string{{"merge-review", "blocked"}, {"merge", "mismatch"}, {"merge", "blocked"}} {
+			if id == "ticket-light-v2" {
+				continue // マージ前の確かめ（merge-review・merge）を持たない（flywheel#1932）。持たないことは ticket_light_v2_test.go が確かめる
+			}
 			tr := wf.Step(c[0]).OnFor(c[1])
 			if tr == nil || tr.Kind != workflow.TGate || tr.Target != "review-human" {
 				t.Errorf("%s: %s.%s = %+v, want a gate to review-human", id, c[0], c[1], tr)
