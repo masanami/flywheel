@@ -628,7 +628,7 @@ func challengeDetailText(d *core.ChallengeDetail) string {
 			fmt.Fprintf(&b, "      意味: %s\n", view.ExecutionResultLabel(*op.LastExecutionResult))
 		} else if op.Kind == core.OperationKindRelease && op.LastExecutionResult != nil {
 			// 反映の操作の最後の試行の記録（結果の語と詳細）。取り消さずに待っている結果も、何を待っているかを読めるように出す。
-			fmt.Fprintf(&b, "    最後の試行: %s（%s）\n", *op.LastExecutionResult, view.ExecutionResultLabel(*op.LastExecutionResult))
+			fmt.Fprintf(&b, "    最後の試行: %s（%s）\n", *op.LastExecutionResult, lastAttemptLabel(op))
 			if op.LastExecutionDetail != nil {
 				fmt.Fprintf(&b, "      詳細: %s\n", escapeControl(*op.LastExecutionDetail))
 			}

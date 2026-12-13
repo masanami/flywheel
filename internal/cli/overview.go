@@ -297,5 +297,17 @@ func lastAttemptWord(op core.IrreversibleOperation) string {
 	if op.Kind != core.OperationKindRelease || op.LastExecutionResult == nil {
 		return ""
 	}
-	return fmt.Sprintf("\t最後の試行: %s（%s）", *op.LastExecutionResult, view.ExecutionResultLabel(*op.LastExecutionResult))
+	return fmt.Sprintf("\t最後の試行: %s（%s）", *op.LastExecutionResult, lastAttemptLabel(op))
+}
+
+// checksNotStartedLabel は、取り込みで動いた先頭のチェックが、上限を超えても始まらない待ち（flywheel#1922）の語。
+// チェックの完了を待っているのではなく、人がチェックを起動するのを待っていることを書く。
+const checksNotStartedLabel = "取り込みで動いた先頭のチェックが始まっていない。PR のブランチで CI を手で起動すると、通った後に承認し直さずに進む"
+
+// lastAttemptLabel は反映の操作の最後の試行の結果の語（チェックが始まらない待ちは、その旨の語）。
+func lastAttemptLabel(op core.IrreversibleOperation) string {
+	if core.ReleaseChecksNotStarted(op) {
+		return checksNotStartedLabel
+	}
+	return view.ExecutionResultLabel(*op.LastExecutionResult)
 }
