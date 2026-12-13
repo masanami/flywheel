@@ -343,9 +343,11 @@ const (
 	holdReasonDelegateEnded         holdReason = "delegate_ended"
 	holdReasonMergedUnverified      holdReason = "merged_unverified"
 	// 検証した中身を持つタスクの実行を統合先へ入れる間の保留（発生は作らない）。checks_failed は検証した中身のチェックに失敗がある、
-	// land_refused は「入れてよい」が届いたのに、同じ中身のレビュー待ちが戻った。
-	holdReasonChecksFailed holdReason = "checks_failed"
-	holdReasonLandRefused  holdReason = "land_refused"
+	// land_refused は「入れてよい」が届いたのに、同じ中身のレビュー待ちが戻った。checks_not_started は、取り込みだけで動いた中身のチェックが
+	// 0 件のまま（前の中身にはチェックがあった）、待つ時間の上限を超えた（flywheel#1915）。
+	holdReasonChecksFailed     holdReason = "checks_failed"
+	holdReasonLandRefused      holdReason = "land_refused"
+	holdReasonChecksNotStarted holdReason = "checks_not_started"
 	// 統合先を使う課題の、上げる依頼（反映先へ上げる反映の依頼）の保留（発生は作らない）。reflect_unavailable はリポジトリに反映の依頼の口が無い、
 	// reflect_failed は上げる依頼を始められなかった・完了でない課題の上げる依頼が終わりの状態を返した。
 	holdReasonReflectUnavailable holdReason = "reflect_unavailable"
@@ -366,7 +368,7 @@ const (
 func (r holdReason) persisted() bool {
 	switch r {
 	case holdReasonLandUnavailable, holdReasonContentRefInvalid, holdReasonFactsUnmet, holdReasonTasksBlocked,
-		holdReasonIntegrationRefInvalid, holdReasonDelegateEnded, holdReasonMergedUnverified, holdReasonChecksFailed, holdReasonLandRefused,
+		holdReasonIntegrationRefInvalid, holdReasonDelegateEnded, holdReasonMergedUnverified, holdReasonChecksFailed, holdReasonLandRefused, holdReasonChecksNotStarted,
 		holdReasonReflectUnavailable, holdReasonReflectFailed, holdReasonChallengeCheckNotMet,
 		holdReasonTaskAddOverLimit, holdReasonTaskAddQuestion, holdReasonFlowDefinitionInvalid, holdReasonContractStopped:
 		return true

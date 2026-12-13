@@ -284,7 +284,7 @@ API（どれも `internal/view` に置き、`go generate ./internal/view` で画
 | `quality` | 品質検査 | `describe` | PR の説明 |
 | `open` | PR を開く | `push` | push |
 | `retire` | 統合ブランチの片付け | `head-check` | 品質の根拠の確かめ |
-| `linux-ci` | Linux の CI 待ち | | |
+| `linux-ci` | Linux の CI 待ち | `land-ci` | 取り込みの後の CI の起動 |
 
 API: 課題の詳細の応答（`GET /api/v1/workspaces/{name}/challenges/{id}`）の、タスクごとの `delegate`（`internal/view` の `TaskDelegate`）に、次の 2 つを足す。同じ型を使う CLI の `--json` の出力にも、同じ欄が出る。型は `internal/view` に置き、`go generate ./internal/view` で画面の型（`web/src/api/types.gen.ts`）を作り直す。`steps` には、すべての種類のステップを返す（`select`・`gate` を除くのは画面）。
 

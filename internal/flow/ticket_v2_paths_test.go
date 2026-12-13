@@ -295,7 +295,7 @@ func TestTicketV2Land(t *testing.T) {
 			t.Fatalf("resume exit %d\n%s", code, errOut)
 		}
 		f.reviewWait(id)
-		mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "land:behind→land-sync", "land-sync:synced→land-push", "land-push:pushed→review")
+		mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "land:behind→land-sync", "land-sync:synced→land-push", "land-push:pushed→land-ci", "land-ci:unverified→review")
 		if n := f.merges(); n != 0 {
 			t.Errorf("gh pr merge was called %d times though the head did not contain the base", n)
 		}
