@@ -11,11 +11,11 @@ import (
 	"github.com/masanami/flywheel/internal/flow/workflow"
 )
 
-// 続ける待ち（review-continue）を持つ組み込みの 6 定義（ticket-v2・reflect・spec-draft は対象外）。
-var reviewContinueFlows = []string{"ticket", "ticket-light", "ticket-codex", "ticket-codex-claude-review", "ticket-light-codex", "ticket-light-codex-claude-review"}
+// 続ける待ち（review-continue）を持つシステムの 7 定義（標準のフロー 6 本と、新しい並びの標準 ticket-v2。reflect・spec-draft は対象外）。
+var reviewContinueFlows = []string{"ticket", "ticket-light", "ticket-codex", "ticket-codex-claude-review", "ticket-light-codex", "ticket-light-codex-claude-review", "ticket-v2"}
 
 // AC-22788a52: respond の出力の型で、outcome の許す値は pushed・no_change・needs_human・continue_only の 4 つ。
-// 6 定義の respond はどれもこの型を使い、4 つの値のどれにも遷移がある（定義の検査が網羅を要求する）。
+// 7 定義の respond はどれもこの型を使い、4 つの値のどれにも遷移がある（定義の検査が網羅を要求する）。
 func TestRespondOutcomeAllowsContinueOnlyInEveryBuiltin(t *testing.T) {
 	data, err := fs.ReadFile(assets.FS, "workflows/schemas/respond-result-continue.json")
 	if err != nil {
@@ -153,7 +153,7 @@ func TestHumanGatesAreUnchangedInEveryBuiltin(t *testing.T) {
 	}
 }
 
-// AC-eba4c0f0: 6 定義で run_record_basis: true を持つゲートは review-continue だけ。人あて（decider human）のゲートと observe のゲートは持たない。
+// AC-eba4c0f0: 7 定義で run_record_basis: true を持つゲートは review-continue だけ。人あて（decider human）のゲートと observe のゲートは持たない。
 func TestOnlyReviewContinueHasRunRecordBasisInEveryBuiltin(t *testing.T) {
 	for _, id := range reviewContinueFlows {
 		var marked []string
@@ -171,23 +171,21 @@ func TestOnlyReviewContinueHasRunRecordBasisInEveryBuiltin(t *testing.T) {
 	}
 }
 
-// ticket-v2 は続ける待ちを持たない（この変更の範囲外）。respond の出力の型と指示文は、続ける待ちを足す前のものを使い続ける
-// （型に continue_only を足すと、ticket-v2 の respond が全部の outcome に遷移を持つ検査に落ちる）。
-func TestTicketV2KeepsTheRespondSchemaAndPromptWithoutContinueOnly(t *testing.T) {
-	wf := parseEmbedded(t, "ticket-v2")
-	respond := wf.Step("respond")
-	if respond == nil || respond.Output != "schemas/respond-result.json" || respond.Prompt != "prompts/ticket-respond.md" {
-		t.Fatalf("ticket-v2 respond = %+v, want the unchanged schema and prompt", respond)
+// ticket-v2 のレビュー対応も、続ける待ちを持つ版の出力の型と指示文（ticket と同じもの）を使う。
+// 続ける待ちを足す前の型と指示文（respond-result.json・ticket-respond.md）は、中身を変えずに残す（前に作った定義が指していることがある）。
+func TestTicketV2UsesTheRespondSchemaAndPromptWithContinueOnly(t *testing.T) {
+	v2, ticket := parseEmbedded(t, "ticket-v2").Step("respond"), parseEmbedded(t, "ticket").Step("respond")
+	if v2 == nil || v2.Output != "schemas/respond-result-continue.json" || v2.Prompt != "prompts/ticket-respond-continue.md" {
+		t.Fatalf("ticket-v2 respond = %+v, want the schema and prompt with continue_only", v2)
 	}
-	if wf.Step("review-continue") != nil || respond.OnFor("continue_only") != nil {
-		t.Errorf("ticket-v2 must not carry review-continue")
+	if v2.Output != ticket.Output || v2.Prompt != ticket.Prompt {
+		t.Errorf("ticket-v2 respond uses %s / %s, want the same as ticket (%s / %s)", v2.Output, v2.Prompt, ticket.Output, ticket.Prompt)
 	}
 	data, err := fs.ReadFile(assets.FS, "workflows/schemas/respond-result.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(data), "continue_only") {
-		t.Errorf("respond-result.json (used by ticket-v2) must not list continue_only")
+		t.Errorf("respond-result.json (the schema before the continue wait) must not list continue_only")
 	}
-	validateEmbedded(t, "ticket-v2")
 }
