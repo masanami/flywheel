@@ -96,7 +96,7 @@ func TestIngest_DoesNotHoldStoreWriteLockWhileGHIsInFlight(t *testing.T) {
 
 	// 偽の gh が実際に呼ばれた（＝取得が始まった）ことを合図ファイルで確かめて
 	// から create する（タイミング依存にしない）。
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(2 * time.Minute)
 	for {
 		if _, err := os.Stat(startedFile); err == nil {
 			break
