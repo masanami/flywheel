@@ -38,14 +38,16 @@ func TestPluginCopiesAreUnderScriptsLibAndNotDirectlyUnderScripts(t *testing.T) 
 // promotion-gate.sh・workspace-quality-gate.sh・lib/declarations.sh）と E2E の指示文（prompts/ticket-e2e.md）の SHA256SUMS の行は、S6 の前と同じ。
 // 値は、S6 の変更を含まない main（4ed29932）の SHA256SUMS の値。S6 を作っている間に main の側で変わった定義（ticket 系と reflect 系の 8 本。
 // 取り込みの後の CI の起動 land-ci ほか）は、main の値に合わせる（S6 の差分がこれらを変えていないことの確かめ）。
+// ただし ticket 系 6 本（ticket・ticket-light・ticket-codex・ticket-codex-claude-review・ticket-light-codex・ticket-light-codex-claude-review）は、
+// 保留への回答の添え書きを fix へ渡す変更（fix の note）で変えたので、その後の値。
 func TestSHA256SumsRowsOfWhatS6DoesNotChangeAreAsBefore(t *testing.T) {
 	before := map[string]string{
-		"workflows/ticket.yaml":                           "1eeb45e5dc9182c267624ee28c58e8a49ad9548b8f204384ec30ffdb7f061f7d",
-		"workflows/ticket-light.yaml":                     "d7a6631a1cf665522141300eecc17f67ff972decd82af3c29727f2c4c146f596",
-		"workflows/ticket-codex.yaml":                     "cedcaaa3ebda99f7c49a9bd2e1e12e5e3ad2a86a4d07c588262cded26544e699",
-		"workflows/ticket-codex-claude-review.yaml":       "1ebca0369f42035c0af6ea5efb6afd6b513d4fde378fcd5b829402f288f9483b",
-		"workflows/ticket-light-codex.yaml":               "34163262b3b3fa1ff96c68921e847b2c5a0a6bb2f8785b0ec80f9e8947735d35",
-		"workflows/ticket-light-codex-claude-review.yaml": "efd604f5201e021c75d8a6036bb4a0a4ae091d0758539e7ffbdc92ee394df9c2",
+		"workflows/ticket.yaml":                           "5d5ddde988e4bbc8bf05555c41a04ebb1db130fc956c1e0320511980f797e5f5",
+		"workflows/ticket-light.yaml":                     "aaade7ec78202224a16f9bc5e1e492143504e60e559ae59f99e919b7aeb7c025",
+		"workflows/ticket-codex.yaml":                     "95dea21ed6b00bdf1a945d030a58c6ae9c78a01f90614f57a56b60c9410f3aa6",
+		"workflows/ticket-codex-claude-review.yaml":       "eb09dd1fd4c77afe496551d1e278ec2c524ab34570bb21389a7b78857d9d7841",
+		"workflows/ticket-light-codex.yaml":               "c55c01eb80b5c9bd64513066c9c6e9ddd38a2a1ae78f4b4abfe7763d53c14c68",
+		"workflows/ticket-light-codex-claude-review.yaml": "5ba151cc9981d1f937ca8b3edaf41d49233653dca19a53f5fc1f5498c30686e3",
 		"workflows/reflect.yaml":                          "8c49de33b8787ae985ceb16a2d9d9d63186a42969af3081ce48aa5e4ee5e6ffe",
 		"workflows/reflect-codex.yaml":                    "dea7f1a436b079d42f1fae8e77b4b4b33337509ddbba7c2164c96a6ba76deb18",
 		"workflows/scripts/quality-gate.sh":               "cde60f28cb4264f3384a4c49da3fe773666f3427739317a78658f1977fcb8aa6",
