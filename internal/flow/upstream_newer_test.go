@@ -301,16 +301,16 @@ func TestUpstreamNewerFollowsTheHashFlowListPrints(t *testing.T) {
 	})
 }
 
-// 検査が途中で止まった（置き場に置けないディレクトリがある）定義も、flow check・flow list・flow show の 3 つが同じ判定をする。
+// 検査が途中で止まった（置き場に置けない schemas/ がある）定義も、flow check・flow list・flow show の 3 つが同じ判定をする。
 func TestUpstreamNewerAgreesAcrossCommandsWhenTheCheckStopsEarly(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	dir := f.copyFlow("ticket-light", "mine")
 	editDerivedFrom(t, dir, func(from map[string]any) { from["content_sha256"] = staleHash })
-	writeFile(t, filepath.Join(FlowsDir(f.ws), "scripts", "x.sh"), "#!/bin/sh\n", 0o755)
+	writeFile(t, filepath.Join(FlowsDir(f.ws), "schemas", "x.json"), "{}\n", 0o644)
 
 	text, code := f.checkText()
 	if code == ExitOK {
-		t.Fatalf("the check should fail with scripts/ in the flows directory\n%s", text)
+		t.Fatalf("the check should fail with schemas/ in the flows directory\n%s", text)
 	}
 	checked := strings.Contains(checkLine(t, text, "mine"), upstreamNotice+"（ticket-light）")
 	list, show := f.upstreamNewerOf("mine")
