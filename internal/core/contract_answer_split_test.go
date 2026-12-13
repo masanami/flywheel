@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -57,7 +58,13 @@ func TestContractResume_ChosenOptionWithNoteIsSplitIntoChoiceAndNote(t *testing.
 		t.Fatalf("holds before the answer = %d, want 1", n)
 	}
 	f.answerChosenOption(t, "o1", "fix。落ちたのは lint")
-	f.client.resumeOut = contractOut(ContractStateRunning, nil, nil)
+	// 待ちは、入力が fix そのものでなければ受け付けず、同じ待ちのまま返す（修正前の「fix＋改行＋文」を渡すと保留がもう 1 回立つ）。
+	f.client.resumeFn = func(cmd []string) ContractLaunchOutput {
+		if i := slices.Index(cmd, "--input"); i >= 0 && i+1 < len(cmd) && cmd[i+1] == "fix" {
+			return contractOut(ContractStateRunning, nil, nil)
+		}
+		return qualityFailedWait()
+	}
 	f.client.queue = []ContractLaunchOutput{qualityFailedWait()}
 	f.poll(t)
 	if got, want := lastResume(t, f), "tool resume --input fix --note fix。落ちたのは lint ext-1"; got != want {

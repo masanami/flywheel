@@ -721,14 +721,7 @@ func (s *Store) runExistingContractCommandWith(ctx context.Context, client Contr
 		Invoke: func(ctx context.Context, li ContractLaunchInput) (ContractLaunchOutput, error) {
 			switch name {
 			case "resume", "approve": // approve も、答えを返して続けるコマンドで、出力の形は同じ
-				out, err := client.Resume(ctx, li)
-				if err == nil && name == "resume" && row.sentNoteHold != 0 && out.Status != nil && out.Status.NoteDelivered != nil && !*out.Status.NoteDelivered {
-					// 選択肢は受け付けられたが、添えた文は委譲先のどのステップにも届かなかった。回答した人が課題の表示から読めるよう残す。
-					if rerr := s.recordUndeliveredNote(ctx, row); rerr != nil {
-						return out, rerr
-					}
-				}
-				return out, err
+				return client.Resume(ctx, li)
 			case "cancel":
 				return client.Cancel(ctx, li)
 			}
@@ -740,7 +733,8 @@ func (s *Store) runExistingContractCommandWith(ctx context.Context, client Contr
 		},
 		Agent: agent, MaxMicros: row.MaxBudget, Existing: row, StopNote: stopNote, ReleaseStage: releaseOp != nil || row.Kind == contractRunKindReflect || row.discard, HoldEnd: holdEnd, HoldSuccessEnd: row.holdSuccessEnd,
 		FactsRequired: row.reqFacts, CountFacts: name == "status" && releaseOp == nil,
-		Command:     name,
+		Command:  name,
+		SentNote: row.sentNote, SentNoteHold: row.sentNoteHold,
 		Observation: releaseOp == nil && !row.State.Terminal() && (name == "status" || (name == "resume" && row.autoObservation)),
 	})
 }

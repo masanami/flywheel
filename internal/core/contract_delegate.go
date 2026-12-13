@@ -1222,6 +1222,10 @@ type contractCall struct {
 	// Observation は、この呼び出しが状態確認（status）で、記録した状態が終わりでない（委譲先を実際に呼ぶ）とき真。
 	// 変化が無ければ、run の行へ印を付け、出力の全文と一時のファイルを残さない。
 	Observation bool
+	// SentNote・SentNoteHold は、この resume が保留（SentNoteHold）への回答の添え書き（SentNote）を渡したときの文。出力が検査を通り、
+	// 「添え書きはどのステップにも届かなかった」（note_delivered が偽）なら、記録のトランザクションの中で作業ログへ残す。
+	SentNote     string
+	SentNoteHold int64
 }
 
 // isSpec は、下書きづくりの実行の呼び出し（開始と、既にある実行へのコマンド）か。
@@ -1405,7 +1409,14 @@ func (s *Store) finishContractCall(ctx context.Context, c contractCall) (*Contra
 		if status == nil {
 			return nil
 		}
-		return s.recordContractStatus(recordCtx, tx, c, status, newTotal, report)
+		if err := s.recordContractStatus(recordCtx, tx, c, status, newTotal, report); err != nil {
+			return err
+		}
+		if c.SentNoteHold != 0 && c.SentNote != "" && status.NoteDelivered != nil && !*status.NoteDelivered {
+			// 選択肢は受け付けられたが、添えた文は委譲先のどのステップにも届かなかった。回答した人が課題の表示から読めるよう残す。
+			return s.recordUndeliveredNote(tx, &c.RunIDInt, c.SentNoteHold, c.SentNote, c.Existing.ExternalRunID)
+		}
+		return nil
 	})
 	if err != nil {
 		// 契約の run の記録に失敗しても、flywheel の run を開いたまま残さない。

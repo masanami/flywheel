@@ -236,7 +236,8 @@ func TestTicketV2QualityFailedNoteOnRerunIsAcceptedAndReportedUndelivered(t *tes
 }
 
 func TestTicketV2QualityFailedNoteOnFixIsReportedDelivered(t *testing.T) {
-	f := newV2Fixture(t, analyzeV2("no", "no"), implementOKV2(), reviewCleanV2(), commitOK())
+	// 5 回目の claude 呼び出しが fix（analyze・implement・self-review・commit の次）。fix は deviation で止めて、入力だけを見る。
+	f := newV2Fixture(t, analyzeV2("no", "no"), implementOKV2(), reviewCleanV2(), commitOK(), fixDeviationV2("stop"))
 	f.qualityFails(false)
 	id := f.startV2()
 	f.waitGate(id, "quality-failed")
@@ -247,5 +248,10 @@ func TestTicketV2QualityFailedNoteOnFixIsReportedDelivered(t *testing.T) {
 	if doc.NoteDelivered == nil || !*doc.NoteDelivered {
 		t.Fatalf("note_delivered = %v, want true (fix takes the note)", doc.NoteDelivered)
 	}
-	f.waitRunnerExit(id)
+	f.waitGate(id, "design-deviation")
+	// 直すステップの入力に、落ちた出力（failure。この偽の品質ゲートは抜粋を返さないので空）と添えた文（note）の両方の欄が入る。
+	got := f.callStdin(5)
+	if !strings.Contains(got, `"note": "lint を直して"`) || !strings.Contains(got, `"failure"`) {
+		t.Errorf("the fix step was not given the failed output and the note:\n%s", got)
+	}
 }

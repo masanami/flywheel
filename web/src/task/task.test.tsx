@@ -507,7 +507,6 @@ it("flywheel#1954: 添えた文が作業者へ届かなかった回答（note_un
       holds: [
         hold({
           question: "品質ゲートが落ちた",
-          task_id: "T-9",
           answer: "rerun\n理由",
           answered_by: "alice",
           note_undelivered: true,
