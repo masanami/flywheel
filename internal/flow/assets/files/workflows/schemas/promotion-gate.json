@@ -6,6 +6,7 @@
     "result": { "type": "string", "enum": ["pass", "fail"] },
     "verified_ref": { "type": "string" },
     "message": { "type": "string" },
+    "failure_excerpt": { "type": "string", "description": "fail のとき、検査の出力の末尾（4000 バイトまで）。それ以外は空文字。昇格前の検査の待ち（promotion-failed）の詳細と、直すステップへ渡す" },
     "declaration": { "type": "object" },
     "gates": { "type": "object" }
   },

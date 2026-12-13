@@ -62,6 +62,9 @@ export const STEP_STAGES: Record<string, FlowStage> = {
   "review-continue": "review",
   "respond-stalled": "review",
   "promotion-gate": "review",
+  "promotion-failed": "review",
+  "promotion-fix": "review",
+  "promotion-push": "review",
   // マージ: 入れる・片付け
   land: "merge",
   "land-sync": "merge",

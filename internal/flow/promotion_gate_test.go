@@ -21,7 +21,7 @@ func TestReflectPromotionGate(t *testing.T) {
 	}{
 		{"base moved", `{"command":["./gate.sh","an argument with spaces"]}`, "waiting", true, false, false},
 		{"pass", `{"command":["./gate.sh","an argument with spaces"]}`, "waiting", true, false, false},
-		{"fail", `{"command":["./gate.sh","fail"]}`, "failed", true, false, false},
+		{"fail", `{"command":["./gate.sh","fail"]}`, "waiting", true, false, false},
 		{"invalid", `{"command":[]}`, "failed", false, false, false},
 		{"trailing JSON", `{"command":["./gate.sh"]}{}`, "failed", false, false, false},
 		{"missing command", `{"command":["no-such-promotion-command"]}`, "failed", false, false, false},
@@ -107,6 +107,16 @@ echo "gate stderr" >&2
 			}
 			if _, err := os.Stat(filepath.Join(f.ghDir, "plugin-version")); (err == nil) != (c.name == "no declaration fallback" || c.name == "direct PR") {
 				t.Fatalf("ordinary quality gate should run only for fallback: %v", err)
+			}
+			if c.name == "fail" {
+				// 落ちても失敗で終わらず、待ち（promotion-failed）で止まる。入れず、落ちた先頭も push しない（直す・回し直す・やめるは promotion_fix_test.go）。
+				if detail := f.waitGate(id, "promotion-failed"); !strings.Contains(detail, "gate stdout") || !strings.Contains(detail, "gate stderr") {
+					t.Fatalf("wait detail lacks the failing output: %q", detail)
+				}
+				if f.merges() != 0 || f.originHead() != head {
+					t.Fatalf("a failing gate merged or moved the branch: merges=%d head=%s want %s", f.merges(), f.originHead(), head)
+				}
+				return
 			}
 			if c.wantState == "failed" {
 				if f.merges() != 0 {

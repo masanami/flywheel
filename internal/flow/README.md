@@ -242,6 +242,19 @@ Linux だけで壊れうる変更（画面の見た目・疑似端末・子の�
 
 契約の出力の任意の欄 `promotion_gate`（`result`・`commit_sha`〔検査のステップの `verified_ref`〕・`detail`・`attempt`）に、`promotion-gate` が最後に出力を返した実行の記録を写す（`contract.go`・`contract_promotion_gate.go`。フローの定義は変えていない）。core は `contract_run.promotion_gate`（ストアの版 65）へ残し、完了の検証（J5）の課題の単位の確かめで、PR の head と突き合わせて区画「昇格前の検査の記録」に載せる。head で通った記録が無い間は、J5 を起動せず保留も立てない。その間だけ、検証中の課題のレビュー待ちの上げる依頼を読み直す（新しい記録と、依頼の終わりを受け取るため）。`reflect` はレビュー待ちの間に外から動いた head を検査し直さないので、その場合は上げる依頼の実行を取り消すと、これまでどおりの終わりの扱い（保留 → 回答 → 始め直し）になる。
 
+### 昇格前の検査が落ちたときの待ちと直すステップ（flywheel#1952）
+
+`reflect`・`reflect-codex` の `promotion-gate` が落ちたとき（`fail`）は、実行を `promotion_gate_red` で失敗にせず、答える者を問わない待ち `promotion-failed`（`inputs: [fix, rerun, abort]`。ticket 系の `quality-failed` と同じ形）で止める。待ちの詳細に、検査の落ちた出力の末尾（4000 バイトまで）を載せる。そのために `scripts/promotion-gate.sh` の出力と `schemas/promotion-gate.json` に任意の欄 `failure_excerpt`（落ちたとき以外は空文字）を足した（既存の必須欄は変えない。契約の `promotion_gate` の欄も変えない）。
+
+- `fix`: 落ちた出力を付けて、直すステップ `promotion-fix`（`llm`。指示文 `prompts/promotion-fix.md`・型 `schemas/promotion-fix-result.json`。2 本で同じ指示文。予算 4 USD・30 分）へ回す。統合ブランチの作業ツリー（detached）で原因を直してコミットし、push はしない。直したら `promotion-gate` をもう一度回す。上限 `promotion_fix`（2）。尽きたら `promotion_gate_red` で失敗。
+- `rerun`: `promotion-gate` だけを回し直す（コミットは変えない）。上限 `promotion_rerun`（2）。尽きたら `promotion_gate_rerun_exhausted` で失敗。
+- `abort`・直すステップの失敗: これまでと同じ `promotion_gate_red` で失敗。
+- 上限はどちらも 1 回の実行の累計（レビュー待ちの前の検査と、`land` の後の取り込みの後の検査〔`land-push` → `promotion-gate`〕を合わせて数える）。`land` の後の道で落ちたときも同じ待ちへ入る。
+- **push の順序**: 最初の検査（`push` → `promotion-gate`）は変えない。検査が通ったら新しいステップ `promotion-push`（`pull-request` の `push`）を通ってレビュー待ちへ進む。最初の道では、すでに push 済みなので `unchanged` でそのままレビュー待ちへ進む。直した後の道では、検査が通った先頭だけをここで初めて push する（通らない先頭は push しない）。拒まれたとき・届かないときは、`push` と同じ失敗（`push_rejected`・`push_failed`）。`land` が読む `verified_ref` と契約の `promotion_gate` の記録は、最後に検査が通った先頭（直したコミットを含む）になる。
+- フロー全体の `budget_usd` は 10 から 20 へ上げた（直すステップを 2 回まで動かすため）。
+- 足さないもの: 検査の時間切れ・結果を返さずに止まったとき（`step_timeout`・`step_error`）の待ち。PR の URL を受けた道の `quality` への直す道。
+- ワークスペースの定義: システムの `reflect` を写した定義は自動では変わらない。`promotion-gate` の `fail`・`pass` の行き先の変更と、ステップ `promotion-failed`・`promotion-fix`・`promotion-push`・`limits` の `promotion_fix`・`promotion_rerun` を足す。
+
 ### 品質ゲートが落ちた・時間切れになったとき、実行を失敗で終わらせず、待ちで止める（flywheel#1901）
 
 対象は、標準のフロー 6 本（`ticket`・`ticket-codex`・`ticket-codex-claude-review`・`ticket-light`・`ticket-light-codex`・`ticket-light-codex-claude-review`）と、新しい並びの標準（`ticket-v2`）の品質ゲートのステップ（`quality`）。
