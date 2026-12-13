@@ -405,6 +405,7 @@ S6（masanami/flywheel#1826 の移す順の③。課題 C-84）では、新し�
 - `pr-ci-wait` は、いまの `scripts/ci-wait-pr.sh` と同じ入力（`--pr`・`--base`・`--timeout`・`--interval`）・同じ出力（`schemas/ci-wait.json`）・同じ結果（`green`・`red`・`red_no_log`・`timeout`・`none`・`skipped`）を返す。待ち方と宣言の読み方は、プラグインの `ci-wait.sh`・`ci-trigger.sh` の写し（`scripts/lib/` の下。`$(dirname "$0")/lib/<相対パス>.sh` の書き方で呼ぶ。写した元のコミットは `internal/flow/README.md`）で行う。
 - 標準のフローは安全な側に倒す（#1826「待ちと試験」）: PR の CI（チェック）があれば終わるまで待つ。チェックが 1 つも無ければ（いまの `ci-wait.sh` と同じ、チェックが現れないことを確かめる待ちの後）`none` を返し、フローは止めずに次へ進む（素通り）。宛先の `.claude-harness/ci.json` が `{"trigger": "after-merge"}` なら待たずに `skipped`。PR が見つからないときは `none` にせず、ステップの誤りで止める（いまと同じ fail-closed）。
 - Linux の CI のステップ（`linux-ci`。`scripts/linux-ci.sh`）は、もともとプラグインに頼らないので変えない。外したいときは、Tom のように複製して外す（#1826「待ちと試験」）。
+- 簡易フローの新しい定義（`ticket-light-v2`）だけは、重い機械の検査を「手元で回すか、PR の先頭の CI で回すか」を、宛先の宣言 `.claude-harness/pr-check.json`（`{"where": "ci" | "local"}`。無ければ `local`）で選ぶ（masanami/flywheel#1974。`docs/features/ticket-light-v2.md`）。`ci` のとき、手元の品質ゲートは衝突を解いた後などだけ回り、`linux-ci` は規則に関わらず PR の先頭で CI を 1 回起動する（`scripts/linux-ci.sh` の `--always true`）。`quality-gate.json`・`ci.json`・`linux-ci.json` の形と読み方は変えていない。ほかのフローはこの宣言を読まない。
 
 ### S6: E2E のステップの中身を flywheel へ移す
 

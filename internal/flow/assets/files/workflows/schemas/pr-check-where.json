@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "scripts/pr-check-where.sh の出力（ticket-light-v2 の check-where。flywheel#1974）。重い機械の検査を、PR の前に手元で回すか（local）、PR の先頭の CI で回すか（ci）。outcome は outcome フィールド",
+  "type": "object",
+  "required": ["outcome", "where", "ci_always", "declared", "detail"],
+  "properties": {
+    "outcome": { "type": "string", "enum": ["ok"] },
+    "where": { "type": "string", "enum": ["ci", "local"], "description": "PR の宛先の .claude-harness/pr-check.json の where。宣言が無い・読めない・知らない値のときは local" },
+    "ci_always": { "type": "string", "enum": ["true", "false"], "description": "linux-ci へ渡す --always の値（where が ci のとき true）" },
+    "declared": { "type": "boolean", "description": "宛先に宣言のファイルが在ったか" },
+    "detail": { "type": "string" }
+  },
+  "additionalProperties": false
+}
