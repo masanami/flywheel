@@ -16,11 +16,12 @@
 5. **読む**: `gh pr view <inputs.pr> --json title,body,comments` で PR の本文と会話のコメントを読み、`PREFLIGHT` の `commented_bodies`（`COMMENTED` のレビュー本文）を読む。PR 本文と紐づく Issue の要件を満たしているかを確かめる。人の保留の指示・未対応の依頼・重大な指摘があれば `blocked` を返す。
 6. **別の目（コードのレビュー）**: 危うさの条件は、`PREFLIGHT` の `risk.touches_sensitive` が真か、`commented_bodies` が 1 件以上あること。
    - 危うさの条件に当たらなければ、@code-reviewer を 1 回呼ぶ。
-   - 危うさの条件に当たれば、@code-reviewer を 3 つの観点（要件の充足・セキュリティ・試験の妥当性）で、1 つのメッセージで並べて呼ぶ。3 つの観点のうち 1 つでも止める側（`verdict` が `hold`、または `blockers` が空でない）なら、全体を止める側にする（多数決にしない）。
-   - 呼び方は、Agent（Task）の道具の `subagent_type` にサブエージェントの名前を渡す。どの観点にも、PR の差分（`gh pr diff <inputs.pr>`）だけを根拠にさせる。
+   - 危うさの条件に当たれば、@code-reviewer を 3 つの観点（要件の充足・セキュリティ・試験の妥当性）で、1 つのメッセージで並べて呼ぶ。3 つの観点のうち 1 つでも止める側なら、全体を止める側にする（多数決にしない）。
+   - 呼び方は、Agent（Task）の道具の `subagent_type` に `code-reviewer` を渡し、`run_in_background: false` を明示する。どの観点にも、PR の差分（`gh pr diff <inputs.pr>`）だけを根拠にさせる。
+   - 返す形は `{findings: [{file, line, severity, claim, evidence}]}`（`severity` は `high`・`medium`・`low` のどれか。`line` は特定できなければ 0。指摘が無ければ `{findings: []}`）と指定する。`severity` が `high` の指摘が 1 件でもある観点は止める側、無ければ止める理由なし。1 回だけ呼んだときも同じ規則で読む。
    - 応答が無い・形が違う観点があれば、その観点を「止める理由なし」と読まずに `blocked` を返す。
    - サブエージェントは結果を受け取ってから返す。裏で走らせたまま返さない。
-7. **指摘を疑う**: 手順 6 で止める理由が出たら、止める理由の 1 件ごとに @finding-verifier を 1 体呼ぶ。判定が `refuted` の理由だけを捨てる。`confirmed`・`uncertain`・応答なしの理由は残す。具体的な場所を持たない `hold` は、疑わずに残す。
+7. **指摘を疑う**: 手順 6 で止める理由（`severity` が `high` の指摘）が出たら、止める理由の 1 件ごとに @finding-verifier を 1 体呼ぶ（`subagent_type` に `finding-verifier` を渡し、`run_in_background: false` を明示する）。渡すのは、その指摘 1 件（`findingId`・`file`・`line`・`severity`・`claim`・`evidence`）と PR の差分で、返す形は `{verdicts: [{findingId, verdict, reason}]}`（`verdict` は `confirmed`・`refuted`・`uncertain` のどれか）と指定する。判定が `refuted` の理由だけを捨てる。`confirmed`・`uncertain`・応答なしの理由は残す。具体的な場所を持たない `hold` は、疑わずに残す。
    - 残った理由が 1 件以上なら、理由の場所と中身の一覧を書いた修正依頼のコメントを PR へ残す（`gh pr comment <inputs.pr> --body-file <ファイル>`。本文は一時のファイルに書き、コマンド文字列へ埋め込まない）。
    - 残った理由が 1 件以上なら `blocked` を返す。
 8. **リスクの区分を残す**: 入れてよいと判断したら（手順 1〜7 で止める理由が残っていなければ）、次を行う。

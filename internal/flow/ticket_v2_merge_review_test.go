@@ -91,7 +91,7 @@ func TestTicketV2CopyRoutingDefaultToMergeIsRejected(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	f.assertCopyRejected(func(y string) string {
 		return replaceOnce(t, y, "on: { integration: merge-review, default: human-merge }", "on: { integration: merge-review, default: merge }")
-	}, "merge")
+	}, "steps.merge-route.on.default", `the transition into "merge"`, `does not leave step "merge-review"`)
 }
 
 // AC-cf496a53: land の with.approved_ref を文字列の値にした定義は、flow check で誤りになる。
@@ -100,7 +100,7 @@ func TestTicketV2CopyLandWithAFixedApprovedRefIsRejected(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	f.assertCopyRejected(func(y string) string {
 		return replaceOnce(t, y, "approved_ref: $edge.approved_ref }", `approved_ref: "0000000000000000000000000000000000000000" }`)
-	}, "approved_ref")
+	}, "steps.land.with.approved_ref", "must read it as $edge.<name>", "(§6.2 rule 7)")
 }
 
 // AC-dd9f2b03: review 以外のゲートでない段から land へ入る遷移を足した定義は、flow check で誤りになる。
@@ -109,7 +109,7 @@ func TestTicketV2CopyEnteringLandFromAnotherStepIsRejected(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	f.assertCopyRejected(func(y string) string {
 		return replaceOnce(t, y, "on: { resolved: merge-sync, failure: { fail: sync_conflict } }", "on: { resolved: merge-sync, failure: land }")
-	}, "land")
+	}, "steps.merge-sync-resolve.on.failure", `the transition into "land"`, "must pass approved_ref as $gate.approved_ref")
 }
 
 // AC-d0b68fa3・AC-beb278aa: 組み込みの定義（ticket-v2 を含む）は flow check を通り、@名前 に定義が無いという知らせも出ない。
