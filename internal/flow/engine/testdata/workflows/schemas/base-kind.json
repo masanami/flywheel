@@ -1,0 +1,1 @@
+{"type":"object","required":["outcome","base_kind"],"additionalProperties":false,"properties":{"outcome":{"type":"string","enum":["ok"]},"base_kind":{"type":"string","enum":["integration","default"]}}}

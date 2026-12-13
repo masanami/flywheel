@@ -1,0 +1,40 @@
+# hello と同じ 2 段のフロー。ただし again（allow_pr_merge: true を足す試験がある段）へは、宛先の種類を値にする select の integration の分岐からだけ入る。
+# greet は resolve-ticket の出力の型（base_kind を持つ）を返す段。試験が claude の応答で base_kind を決める。
+schema: harness.workflow/v1
+id: hello-route
+description: ワークスペースの定義の試験（allow_pr_merge の段へ integration の分岐から入る形）
+limits:
+  budget_usd: 5
+steps:
+  greet:
+    kind: llm
+    prompt: prompts/sync-resolve.md
+    session: new
+    output: schemas/resolve-ticket.json
+    budget_usd: 1
+    timeout: 5m
+    on:
+      ok: wait
+      base_missing: { fail: greet_failed }
+      links_invalid: { fail: greet_failed }
+      input_invalid: { fail: greet_failed }
+  wait:
+    kind: gate
+    type: input
+    decider: any
+    requested_action: go on
+    inputs: [go]
+    on:
+      go: route
+  route:
+    kind: select
+    value: $steps.greet.base_kind
+    on: { integration: again, default: { fail: not_integration } }
+  again:
+    kind: llm
+    prompt: prompts/hello.md
+    session: new
+    output: schemas/sync-resolve-result.json
+    budget_usd: 1
+    timeout: 5m
+    on: { resolved: { done: greeted }, failure: { fail: again_failed } }
