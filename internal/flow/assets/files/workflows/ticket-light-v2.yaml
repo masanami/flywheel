@@ -1,0 +1,516 @@
+# 簡易フローの新しい定義（システムのフロー。flywheel#1932）。ticket-light.yaml を元に、次の差分だけを持つ。表に無いステップ・遷移・with・limits・facts は ticket-light と同じ。
+#   - レビューは Codex を 1 回。実装の後に Codex のレビューのステップ（codex-review。engine: codex で flywheel が Codex を直接起動する。プラグインのスクリプトを通さない）を置き、
+#     その結果を遷移（$edge）でレビューのステップ（self-review）へ渡す。Codex が完了していれば、self-review は Codex の指摘を重さの境目で分けて返すだけ（自分でレビューし直さない）。
+#     Codex が使えないとき（起動できない・認証切れ・利用の上限・途中で落ちた＝step_error、時間切れ＝step_timeout、型に合わない出力＝invalid_output、最後まで行えなかった＝incomplete）は、
+#     実行を失敗にせず self-review へ進み、self-review が Claude のレビュー役（指示文の @名前 が指す flywheel の定義。code-reviewer と design-reviewer）に代える。
+#     どの目で見たか（reviewed_by）と代えた理由（fallback_reason）を出力に残す。Codex の予算切れ（budget_exhausted）は既定のまま（失敗）
+#     プロンプトは prompts/ticket-light-v2-codex-review.md・prompts/ticket-light-v2-review.md、出力の型は schemas/ticket-light-v2-codex-review-result.json・schemas/ticket-light-v2-review-result.json
+#   - 直すステップ（self-review-fix・fix）の後に戻ってきたレビューのステップは、Codex もレビュー役も呼ばず、自分で差分を読んで残った指摘を返す（直しの後の確かめ。遷移が codex: skipped を渡す）。
+#     Codex のレビューは 1 回の実行につき 1 回だけ
+#   - 実装・直すステップ（implement・self-review-fix・fix）のプロンプトは ticket-light-v2 専用（prompts/ticket-light-v2-implement.md・-self-review-fix.md・-fix.md）。
+#     品質の検査をプラグインのスキル（/quality-check）に頼らず、関係する領域の試験だけを自分で回す（品質ゲートの全体は quality のステップが機械で回す）
+#   - 品質ゲート（quality）は repo-quality-gate、CI 待ち（ci）は pr-ci-wait（どちらもプラグインのスクリプトに頼らない。ticket-v2 と同じつなぎのスクリプト）
+#   - マージ前の確かめ（merge-review）と、その後ろの merge・merge-sync・merge-sync-resolve・merge-push・merge-route を持たない。
+#     宛先へ入れるステップは land だけで、入れる先頭はレビュー待ち（review）の land の答えに添えられた承認の先頭（$gate.approved_ref）だけから受ける。
+#     レビュー待ちの ready（呼び出し元の側で反映まで済ませた）は、宛先の種類に関わらず human-merge（PR の実状態の確かめ）へ進む
+#   - レビュー対応（respond）は、まだプラグインのスキル（/pr-review-respond）を呼ぶ（仮置き。レビュー対応の中身を flywheel へ移した後に差し替える。masanami/flywheel#1962）
+#
+schema: harness.workflow/v1
+id: ticket-light-v2
+description: 1チケット（=1 Issue）の簡略な実装フロー（使える状態を先に出す形）。分析・E2E・指摘を疑う役・マージ前の確かめを省き、Codex のレビュー 1 回（使えなければ Claude のレビュー役）と直し 1 回で PR 作成後のレビュー待ちまで進める
+inputs:
+  issue:    { type: integer }       # 省略可。PR が閉じる対象（task_file があれば範囲の正本は文面のファイル）。issue も task_file も無ければ resolve が input_invalid
+  base:     { type: string }        # 省略可。resolve-ticket が I2 の優先順で決める
+  worktree: { type: string }        # 呼び出し元がスロットを払い出した場合だけ（§5.4）
+  task_file:        { type: string }  # タスクの文面のファイルの絶対パス（UTF-8 の Markdown）。あれば作業の範囲の正本
+  task_id:          { type: string }  # T-<番号>。作業ツリーとブランチの名前の鍵（task-<番号>）になる
+  uses_integration: { type: string }  # true | false。true なら宛先は統合ブランチ（integration/<challenge_id を小文字にしたもの>）に決まり、integration で確かめて作る（§5.6.3）
+  challenge_id:     { type: string }  # uses_integration が true のとき、統合ブランチの名前の鍵（resolve だけが名前の規則を知る）。false・無しのときは受けるだけ
+  challenge_issue:  { type: integer }  # 課題の取り込み元の Issue。uses_integration が true のとき、タスクの PR は Refs で書く（閉じるのは昇格の PR）
+  keep_open_issue:  { type: integer }  # 範囲が一部だけの課題の取り込み元の Issue。PR の本文で Closes を書かず Refs で参照するだけにする
+  previous_branch:  { type: string }  # 委譲し直すときの前の実行のブランチ。あれば作業ブランチをこの名前に固定し、残った作業ツリーを引き継ぐ
+models:
+  main: sonnet
+  quick: sonnet
+  codex: gpt-6.2-sol                # Codex のレビューのステップ（codex-review）だけが使う
+efforts:
+  main: medium
+  quick: low
+  codex: medium
+limits:
+  budget_usd: 40                    # この unit 全ラウンドの累計上限（仮の値。shadow run で較正する。§12）
+  rework: 3                         # Phase 4→8 の差し戻し上限（W2・Q8）
+  quality_rerun: 2                  # 品質ゲートの待ち（quality-failed・quality-stalled）から、品質ゲートだけを回し直す回数の上限（この unit の累計。#1901）
+  step_continue: 2                  # 時間切れの待ち（implement-stalled・self-review-fix-stalled・respond-stalled）から、同じステップを続ける回数の上限（この unit の累計。尽きたら実行を失敗で終える。#1901）
+  continue: 2                       # 続ける待ち（review-continue）から、レビュー対応（respond）へ戻る回数の上限（この unit の累計。step_continue とは別。尽きたら review-human で止まる）
+  self_review: 1                    # レビュー（self-review）から直すステップ（self-review-fix）へ戻る回数の上限（この unit の累計）
+  sync_resolve: 3                   # 取り込みの衝突を LLM に直させる回数（この unit の累計。sync・land-sync を合わせて数える）
+facts:                              # 接続契約の facts に出す値（名前 → $steps.<段>.<欄>）。最後に成功して終わり、その欄を返した段の値になる（#388 の S3-4）
+  self_review: [$steps.self-review.self_review]   # レビューのステップが最後まで行えたか（complete になる道でしか PR へ進まない）
+steps:
+  resolve:
+    kind: command
+    run: resolve-ticket             # scripts/resolve-ticket.sh: gh issue view＋Base:・Refs:・Closes: 行の抽出＋統合ブランチの remote 存在確認
+    with: { issue: $inputs.issue, base: $inputs.base, task_file: $inputs.task_file, task_id: $inputs.task_id,
+            uses_integration: $inputs.uses_integration, challenge_id: $inputs.challenge_id,
+            challenge_issue: $inputs.challenge_issue,
+            keep_open_issue: $inputs.keep_open_issue }
+    output: schemas/resolve-ticket.json
+    timeout: 2m
+    on:
+      ok: integration-route
+      base_missing: { fail: base_missing }          # I3: 作成を促して止まる（手順は output の message に載る）
+      links_invalid: { fail: links_invalid }        # Refs:・Closes: 行が読めない（直し方は output の message に載る。#305）
+      input_invalid: { fail: input_invalid }        # 入力どうしの条件・形が誤り（直し方は output の message に載る。§5.6.2）
+
+  integration-route:                                # 統合先を使う実行（uses_integration: true）だけ、統合ブランチを確かめて作る。外部は呼ばない
+    kind: select
+    value: $steps.resolve.integration
+    on: { create: integration, none: branch }
+
+  integration:                                      # 統合ブランチが origin に無ければ既定ブランチの先頭から作る（在れば動かさない）。作業ツリーの払い出しより前
+    kind: pull-request
+    action: ensure-base
+    with: { branch: $steps.resolve.base, from: $steps.resolve.default_branch }
+    on:
+      created:     branch
+      existing:    branch
+      refused:     { fail: integration_create_failed }   # origin が作ることを拒んだ（保護の決まり・権限・integration という名前のブランチが在る）
+      unavailable: { fail: remote_unavailable }          # origin へ届かない
+
+  branch:                                           # 作業ブランチの名前を決める（feature/<鍵>-light）。claude は呼ばない。分析のステップが無いので、名前はつなぎのスクリプトが決める
+    kind: command
+    run: ticket-light-branch                        # scripts/ticket-light-branch.sh: resolve の key から feature/<鍵>-light を返す
+    with: { key: $steps.resolve.key }
+    output: schemas/ticket-light-branch.json
+    timeout: 1m
+    on: { ok: workspace }
+
+  workspace:
+    kind: workspace
+    action: acquire
+    with: { issue: $steps.resolve.issue, key: $steps.resolve.key, branch: $steps.branch.branch,
+            base: $steps.resolve.base, provided: $inputs.worktree, previous_branch: $inputs.previous_branch }
+    on:
+      provided: implement
+      created:  implement
+      reused:   implement
+      conflict: { fail: worktree_conflict }         # 別ブランチの worktree・未登録ディレクトリ・別のリポジトリ
+
+  implement:                                        # エージェントは指定しない。セルフレビューは後のレビューのステップが行う
+    kind: llm
+    prompt: prompts/ticket-light-v2-implement.md      # 品質の検査をプラグインのスキルに頼らない
+    model: $models.main
+    effort: $efforts.main
+    pin_effort: true                                # #1279: 子の環境の CLAUDE_CODE_EFFORT_LEVEL にこの effort を入れる（スキルの後もこの値で走る）
+    session: new
+    add_dirs: [ $steps.resolve.task_dir ]
+    with: { issue: $steps.resolve.issue, task_file: $steps.resolve.task_file }
+    output: schemas/implement-result.json
+    budget_usd: 15
+    timeout: 150m
+    on:
+      pass:      codex-review                       # レビューは実装のステップの外で行う（省けない）。先に Codex のレビューを 1 回
+      skip:      codex-review                       # I7: 未検証は pull-request が本文に明記する。skip でもレビューは省けない
+      failure:   { fail: quality_gate }             # W2: 初回 failure は再委譲しない
+      deviation: { gate: design-deviation, detail: $steps.implement.deviation_report }         # I8
+      step_timeout: { gate: implement-stalled }   # #1901: 時間切れは、失敗で終わらせず待ちで止める（continue で同じ会話の続きから）
+
+  codex-review:                                     # Codex のレビュー（1 回の実行につき 1 回だけ）。flywheel が Codex を直接起動する。指摘を返すだけで、直さない
+    kind: llm
+    engine: codex
+    prompt: prompts/ticket-light-v2-codex-review.md
+    model: $models.codex
+    effort: $efforts.codex
+    session: new                                    # 実装の文脈を持たない目で見る
+    add_dirs: [ $steps.resolve.task_dir ]
+    with: { issue: $steps.resolve.issue, task_file: $steps.resolve.task_file, base: $steps.resolve.base }
+    output: schemas/ticket-light-v2-codex-review-result.json
+    budget_usd: 8
+    timeout: 30m
+    on:                                             # どの結果でも self-review へ進む（Codex が使えないことでは実行を失敗にしない）。予算切れ（budget_exhausted）だけは既定のまま失敗
+      reviewed:   { goto: self-review, with: { codex: complete,   codex_report: $steps.codex-review.report } }
+      incomplete: { goto: self-review, with: { codex: incomplete, codex_report: $steps.codex-review.report } }   # Codex が最後まで行えなかった。Claude のレビュー役に代える
+      step_error:     { goto: self-review, with: { codex: step_error,     codex_report: "" } }   # 起動できない・認証切れ・利用の上限・途中で落ちた
+      step_timeout:   { goto: self-review, with: { codex: step_timeout,   codex_report: "" } }   # 時間切れ
+      invalid_output: { goto: self-review, with: { codex: invalid_output, codex_report: "" } }   # 型に合わない出力
+
+  self-review:                                      # レビューのステップ。Codex が完了していれば、その指摘を分けて返すだけ。使えなかったなら Claude のレビュー役（@名前）に代える。直しの後は確かめだけ。指摘を返す（直さない）
+    kind: llm
+    prompt: prompts/ticket-light-v2-review.md
+    model: $models.main
+    effort: $efforts.main
+    session: new                                    # 実装の文脈を持たない目で見る
+    add_dirs: [ $steps.resolve.task_dir ]
+    with: { issue: $steps.resolve.issue, task_file: $steps.resolve.task_file, base: $steps.resolve.base,
+            codex: $edge.codex,                     # Codex のレビューの結果（complete・incomplete・step_error・step_timeout・invalid_output）か、直しの後の確かめ（skipped）
+            codex_report: $edge.codex_report,       # Codex のレビューの報告（JSON の文字列。無ければ空文字）
+            fix_threshold: medium }                 # 直すべき指摘とみなす重さの境目（high・medium・low）
+    output: schemas/ticket-light-v2-review-result.json
+    budget_usd: 8
+    timeout: 60m
+    on:
+      findings:   { goto: self-review-fix, limit: self_review, exhausted: commit }   # 尽きたら残った指摘を PR に載せて進む
+      clean:      commit
+      incomplete: { fail: self_review_incomplete }  # #262: レビューを最後まで行えないまま PR へ進めない（Codex が使えないだけでは incomplete にならない）
+
+  self-review-fix:                                  # 直すステップ。渡された指摘だけを直し、関係する領域の試験を回してレビューへ戻る
+    kind: llm
+    prompt: prompts/ticket-light-v2-self-review-fix.md
+    model: $models.main
+    effort: $efforts.main
+    pin_effort: true                                # #1279: 子の環境の CLAUDE_CODE_EFFORT_LEVEL にこの effort を入れる（スキルの後もこの値で走る）
+    session: continue:implement
+    with: { findings: $steps.self-review.findings }
+    output: schemas/fix-result.json
+    budget_usd: 8
+    timeout: 90m
+    on:
+      pass:      { goto: self-review, with: { codex: skipped, codex_report: "" } }   # 直しの後の確かめ（Codex は走らせない）
+      failure:   { fail: quality_gate }
+      deviation: { gate: design-deviation, detail: $steps.self-review-fix.deviation_report }         # W3: 逸脱は再試行しない
+      step_timeout: { gate: self-review-fix-stalled }   # #1901
+
+  implement-stalled:                                 # #1901: 実装が時間切れになった。実行を失敗で終わらせず、ここで止める
+    kind: gate
+    type: input
+    decider: any
+    requested_action: 実装のステップが時間の上限で止められた（作業ツリーには、そこまでの作業が残っている）。continue で、同じ会話の続きから残りを進める（済んだ作業はやり直さない）。進んでいない・同じ所で繰り返していると読めるなら abort で止める
+    inputs: [continue, abort]
+    on:
+      continue: { goto: implement, limit: step_continue, exhausted: { fail: implement_timeout } }
+      abort: { fail: implement_timeout }
+
+  self-review-fix-stalled:                                 # #1901: セルフレビューの指摘を直すが時間切れになった。実行を失敗で終わらせず、ここで止める
+    kind: gate
+    type: input
+    decider: any
+    requested_action: セルフレビューの指摘を直すのステップが時間の上限で止められた（作業ツリーには、そこまでの作業が残っている）。continue で、同じ会話の続きから残りを進める（済んだ作業はやり直さない）。進んでいない・同じ所で繰り返していると読めるなら abort で止める
+    inputs: [continue, abort]
+    on:
+      continue: { goto: self-review-fix, limit: step_continue, exhausted: { fail: self_review_fix_timeout } }
+      abort: { fail: self_review_fix_timeout }
+
+  fix:                                              # W1: スコープ付き修正（Step a〜e を開始しない）
+    kind: llm
+    prompt: prompts/ticket-light-v2-fix.md
+    model: $models.main
+    effort: $efforts.main
+    pin_effort: true                                # #1279: 子の環境の CLAUDE_CODE_EFFORT_LEVEL にこの effort を入れる（スキルの後もこの値で走る）
+    session: continue:implement                     # Q11: 差し戻し系の既定は continue（shadow の M1・M3 で見直す）
+    with: { failure: $edge.failure }
+    output: schemas/fix-result.json
+    budget_usd: 8
+    timeout: 60m
+    on:
+      pass:      { goto: self-review, with: { codex: skipped, codex_report: "" } }   # 直した後もレビューのステップを通す（直しの後の確かめ。Codex は走らせない）
+      failure:   { fail: quality_gate }
+      deviation: { gate: design-deviation, detail: $steps.fix.deviation_report }         # W3: 逸脱は再試行しない
+
+  commit:
+    kind: llm
+    prompt: prompts/ticket-commit.md                # git で直接コミットする（品質ゲートは後段の quality が機械で回す。#326）
+    model: $models.quick
+    effort: $efforts.quick
+    session: continue:implement
+    output: schemas/commit-result.json
+    budget_usd: 5
+    timeout: 30m
+    on: { committed: sync, failure: { fail: commit } }
+
+  sync:                                             # #388: 最初のレビュー待ちの前に、宛先の最新をマージのコミットで取り込む（push はしない）
+    kind: pull-request
+    action: sync
+    with: { base: $steps.resolve.base }             # expect_head は渡さない（まだ PR が無く、手元の作業ブランチが正本）
+    on:
+      current: quality
+      synced:  quality
+      conflict: { goto: sync-resolve, limit: sync_resolve, exhausted: { fail: sync_conflict } }
+      unresolved:     { fail: sync_conflict }
+      not_merge_only: { fail: sync_not_merge_only }
+      diverged:       { fail: branch_diverged }
+      head_moved:     { fail: local_head_mismatch } # expect_head を渡さないので、ここでは出ない
+      unavailable:    { fail: remote_unavailable }  # 戻るレビュー待ちがまだ無い
+
+  sync-resolve:
+    kind: llm
+    prompt: prompts/sync-resolve.md
+    model: $models.quick
+    effort: $efforts.quick
+    session: continue:implement
+    with: { base: $steps.resolve.base }
+    output: schemas/sync-resolve-result.json
+    budget_usd: 4
+    timeout: 30m
+    on: { resolved: sync, failure: { fail: sync_conflict } }
+
+  quality:                                          # #326: push するコミットに対して品質ゲートを機械で回し、結果を SHA と一緒に残す
+    kind: command
+    run: repo-quality-gate                          # scripts/repo-quality-gate.sh: base の .claude-harness/quality-gate.json → scripts/lib/quality-check-runner.sh（プラグインに頼らない）
+    with: { base: $steps.resolve.base }
+    output: schemas/quality-gate.json
+    outcome_field: result
+    timeout: 60m
+    on:
+      pass: publish
+      fail: { gate: quality-failed, detail: $steps.quality.failure_excerpt }   # #1901: 失敗で終わらせず、待ちで止める（直しへ回すか、回し直すかを、答える者が選ぶ）
+      undeclared: { fail: quality_gate_undeclared }  # 宣言が無い・読めない・ゲートが 1 つも走らない（直し方は output の message に載る）
+      step_timeout: { gate: quality-stalled }       # #1901: 時間切れ・結果を返さずに止まった。失敗で終わらせず、待ちで止める
+      step_error:   { gate: quality-stalled }
+
+  quality-failed:                                   # #1901: 品質ゲートが落ちた。実行を失敗で終わらせず、ここで止める（落ちた出力は待ちの詳細に載る）
+    kind: gate
+    type: input
+    decider: any
+    requested_action: 品質ゲートが落ちた（落ちた出力の末尾は、この待ちの詳細）。変更の中身が原因なら fix（落ちた出力を付けて、直すステップへ回す）。変更と関係しない原因（機械が混んでいた・入出力のエラー・不安定な試験）と読めるなら rerun（品質ゲートだけを回し直す。コミットが同じなら、宣言の回し直し用のコマンドで落ちた分だけを回す）。止めるなら abort
+    inputs: [fix, rerun, abort]
+    on:
+      fix: { goto: fix, with: { failure: $steps.quality.failure_excerpt },
+             limit: rework, exhausted: { fail: quality_gate_red } }
+      rerun: { goto: quality, limit: quality_rerun, exhausted: { fail: quality_gate_rerun_exhausted } }
+      abort: { fail: quality_gate_red }
+
+  quality-stalled:                                  # #1901: 品質ゲートが時間切れになった・結果を返さずに止まった（落ちた出力は無い）
+    kind: gate
+    type: input
+    decider: any
+    requested_action: 品質ゲートが時間切れになった、または結果を返さずに止まった（試験の不合格とは限らない。機械が混んでいると起きる）。rerun で品質ゲートだけを回し直す（コミットが同じなら、宣言の回し直し用のコマンドで、済んでいない分だけを回す）。止めるなら abort
+    inputs: [rerun, abort]
+    on:
+      rerun: { goto: quality, limit: quality_rerun, exhausted: { fail: quality_gate_rerun_exhausted } }
+      abort: { fail: quality_gate_stalled }
+
+  publish:
+    kind: pull-request
+    with:
+      base: $steps.resolve.base
+      closes: $steps.resolve.closes                 # 既定は Issue 自身。Issue 本文の Closes: なし 行で 0（書かない。#305）。統合先を使う実行の取り込み元も 0
+      refs: $steps.resolve.refs                     # Issue 本文の Refs: 行（#305）と、統合先を使う実行の取り込み元
+      title: $steps.implement.pr_title
+      summary: $steps.implement.summary
+      behaviors: $steps.implement.behaviors         # #304: 振る舞いの一覧（テスト名・ケース名・シグネチャと保証すること）
+      quality: $steps.implement.outcome
+      residual_findings: $steps.self-review.residual_findings   # 最後のレビューで直っていない指摘の全件
+      unverified: $steps.implement.unverified
+      review_unverified: $steps.self-review.unverified          # レビューのステップの未検証（Codex が使えず Claude のレビュー役で代えた等）
+      cross_repo: $steps.implement.cross_repo_attestation
+    on: { opened: ci, updated: ci }
+
+  ci:
+    kind: command
+    run: pr-ci-wait                                 # scripts/pr-ci-wait.sh → scripts/lib/ci-wait.sh（プラグインに頼らない）
+    with: { pr: $steps.publish.pr_number, base: $steps.resolve.base }   # base: CI の運用の宣言を読む宛先（#363）
+    output: schemas/ci-wait.json
+    outcome_field: ci
+    timeout: 20m
+    on:
+      green: linux-ci                               # #1536: Linux で壊れうる変更なら、レビュー待ちの前に Linux の CI を回す（linux-ci）
+      none:  linux-ci                               # CI 未設定は green 相当
+      skipped: linux-ci                               # #363: 宣言が after-merge。PR では CI が走らない（マージの後だけ。待たない）
+      red:   { goto: fix, with: { failure: $steps.ci.failure_log_excerpt },
+               limit: rework, exhausted: { fail: ci_red } }
+      red_no_log: { gate: ci-pending }              # #278: 何を直すかの入力が無いので fix へ送らない（W1）
+      timeout: { retry: 1, exhausted: { gate: ci-pending } }   # Q10: 失敗にせずラウンドを区切る
+
+  linux-ci:                                         # #1536: Linux だけで壊れうる変更（画面の見た目・疑似端末・子のプロセス・シグナル・時間）は、レビュー待ちの前に PR の先頭で Linux の CI を回して記録を残す
+    kind: command
+    run: linux-ci                                   # scripts/linux-ci.sh: 規則（既定は変わったパスと追加した行の語。宛先の .claude-harness/linux-ci.json で上書き）に当たれば workflow_dispatch で起動して待つ。当たらなければ起動しない
+    with: { pr: $steps.publish.pr_number, base: $steps.resolve.base, head: $steps.publish.head_sha }
+    output: schemas/linux-ci.json
+    outcome_field: outcome
+    timeout: 75m                                    # CI は 30〜40 分かかる。スクリプトの待ちの上限（既定 60 分）より長くする
+    on:
+      not_needed: review                            # Linux で壊れうる変更に当たらない（起動していない）
+      disabled: review                              # 当たったが、宛先の宣言が enabled: false（Linux では確かめていない。記録を残してレビュー待ちへ）
+      skipped_no_ci: review                         # 当たったが、起動できる CI が宛先に無い（Linux では確かめていない。記録を残してレビュー待ちへ）
+      passed: review                                # 記録（run の URL・結論・コミット）を残してレビュー待ちへ
+      unverified: review                            # Linux 未確認（起動できない・結果が取れない・待ちきれない）。止めずに、記録を残して人の判断へ回す（#1490）
+      failed_no_log: review                         # 落ちたが失敗ログが無い。直す入力が無いので fix へは送らず、記録を残して人の判断へ回す
+      failed: { goto: fix, with: { failure: $steps.linux-ci.failure_log_excerpt },
+                limit: rework, exhausted: { fail: linux_ci_red } }
+
+  ci-pending:                                       # CI を待ちきれなかった・失敗ログの無い red（新情報が無いので fix へは送らない。W1）
+    kind: gate
+    type: input
+    decider: any
+    requested_action: CI の結果から直すべき失敗を読み取れなかった（時間内に終わらなかった、または失敗ログが空だった）。CI を確かめてから recheck を渡して resume（止めるなら abort）
+    inputs: [recheck, abort]
+    on: { recheck: ci, abort: { fail: ci_timeout } }   # #278: 失敗ログが空で止まった場合も ci_timeout（呼び出し側から見える値なので据え置く）
+
+  review:                                           # ラウンドの区切り R1
+    kind: gate
+    type: input
+    decider: any
+    requested_action: PR のレビューを待つ。対応が要れば respond。この中身を宛先へ入れてよければ land（--approved-ref に通した先頭のコミット）。呼び出し元の側で反映まで済ませたなら ready を渡して resume
+    inputs: [respond, ready, land]
+    contract_kind: review                           # 接続契約で review（レビュー待ち）として見せる（受け付けを宣言した呼び出し元だけ。§5.6.1・#372）
+    refresh: pr-head                                # 待っている間に外から push されても、status が PR の先頭を取り直す（契約の commit が新しい先頭になる。§5.6.2）
+    on:
+      respond: { goto: respond, with: { note: $gate.note, note_source: review }, note: optional }   # #377: 添え書き（差し戻しの理由）を respond へ。無ければ空文字。note_source は添え書きの出どころの印（review＝レビュー待ち）
+      ready: { gate: human-merge }                  # 呼び出し元の側で反映まで済ませた。宛先の種類に関わらず、PR の実状態を確かめる待ちへ（このフローは ready から宛先へ入れない）
+      land: { goto: land, with: { approved_ref: $gate.approved_ref }, interrupted: { fail: interrupted_after_land } }   # 入れ終えるかレビュー待ちへ戻るまで、runner が落ちても別の待ちへ移らない（失敗で終える）
+
+  land:                                             # 先頭の一致と宛先の最新を含むことを確かめ、満たすときだけ入れる（squash。確かめと入れる操作は 1 つの段の中）
+    kind: pull-request
+    action: land
+    with: { pr: $steps.publish.pr_number, base: $steps.resolve.base, approved_ref: $edge.approved_ref }
+    on:
+      landed:   cleanup
+      behind:   land-sync
+      mismatch: { gate: review, detail: $steps.land.detail }
+      blocked:  { gate: review, detail: $steps.land.detail }
+      closed:       { fail: pr_closed }
+      merged_other: { fail: merged_unapproved }
+      base_changed: { fail: pr_base_changed }
+      not_confirmed: { fail: merge_not_confirmed }
+
+  land-sync:                                        # sync と同じ action。land が一致を確かめた PR の先頭（expect_head）から取り込む
+    kind: pull-request
+    action: sync
+    with: { base: $steps.resolve.base, expect_head: $steps.land.head_sha }
+    on:
+      current: land-push
+      synced:  quality                              # 取り込みで中身が変わった: 取り込んだ先頭を品質ゲート（quality）に通し、通ったときだけ publish（既存の PR なので updated）が push して ci・linux-ci を経てレビュー待ちへ戻る
+      conflict: { goto: land-sync-resolve, limit: sync_resolve, exhausted: { fail: sync_conflict } }
+      unresolved:     { fail: sync_conflict }
+      not_merge_only: { fail: sync_not_merge_only }
+      diverged:       { fail: branch_diverged }
+      head_moved:     { fail: local_head_mismatch }
+      unavailable:    { gate: review, detail: $steps.land-sync.detail }   # 何も変えていないのでレビュー待ちへ戻す
+
+  land-sync-resolve:                                # sync-resolve と同じ指示文。レビュー待ちは長いので session は new
+    kind: llm
+    prompt: prompts/sync-resolve.md
+    model: $models.quick
+    effort: $efforts.quick
+    session: new
+    with: { base: $steps.resolve.base }
+    output: schemas/sync-resolve-result.json
+    budget_usd: 4
+    timeout: 30m
+    on: { resolved: land-sync, failure: { fail: sync_conflict } }
+
+  land-push:                                        # 取り込みで何も変わらなかった（land-sync の current）ときの push の段。中身が変わった（synced）ときは quality を通して publish が push する。取り込んだコミットを push する（強制しない）。宛先へは入れず、新しい先頭を出してレビュー待ちへ戻る
+    kind: pull-request
+    action: push
+    with: { pr: $steps.publish.pr_number, base: $steps.resolve.base }
+    on:
+      pushed:    land-ci                            # flywheel#1915: 新しい先頭の CI を起動してから、レビュー待ちへ戻る
+      unchanged: { gate: review, detail: $steps.land-push.detail }
+      rejected:    { fail: push_rejected }
+      unavailable: { fail: push_failed }
+
+  land-ci:                                          # flywheel#1915: 取り込みで動いた新しい先頭の CI を起動する（取り込む前の先頭に、手動で起動した run があったときだけ）
+    kind: command
+    run: land-ci                                    # scripts/land-ci.sh: 結果は待たない（呼び出し元が、新しい先頭のチェックが終わるのを待ってから入れる）。linux-ci の規則は使わない
+    with: { base: $steps.resolve.base, head: $steps.land-push.head_sha, prev: $steps.land.head_sha }
+    output: schemas/land-ci.json
+    outcome_field: outcome
+    timeout: 5m
+    on:                                             # どの結果でも、取り込みの説明を添えてレビュー待ちへ戻る（起動できなくても止めない）
+      started:    { gate: review, detail: $steps.land-push.detail }
+      not_needed: { gate: review, detail: $steps.land-push.detail }
+      disabled:   { gate: review, detail: $steps.land-push.detail }
+      unverified: { gate: review, detail: $steps.land-push.detail }
+      step_timeout:   { gate: review, detail: $steps.land-push.detail }   # 時間切れ・スクリプトの誤り・型に合わない出力でも、push まで済んだ実行を失敗で終えない
+      step_error:     { gate: review, detail: $steps.land-push.detail }
+      invalid_output: { gate: review, detail: $steps.land-push.detail }
+
+  respond:
+    kind: llm
+    prompt: prompts/ticket-respond-continue.md               # /pr-review-respond を呼ぶ（仮置き。プラグインのスキルに頼る。レビュー対応の中身を flywheel へ移した後に差し替える。masanami/flywheel#1962）
+    model: $models.main
+    effort: $efforts.main
+    session: new
+    with: { pr: $steps.publish.pr_number, note: $edge.note, note_source: $edge.note_source }   # note は review・review-human の resume の添え書き（#377。無ければ空文字）。note_source は出どころ（review / human）
+    output: schemas/respond-result-continue.json
+    budget_usd: 8
+    timeout: 60m
+    on:
+      pushed:      quality                          # R4: respond が自分で push した後（強制しない）。quality → publish（既存の PR なので updated）→ ci（#339）。quality を省く上書き（pushed: ci）でも、コミットは返す時点で PR のブランチに在る
+      no_change:   head-check                       # #1528: 変更なしで返しても、head が品質ゲートを通らずに動いていれば quality を回し直す（head-check）
+      needs_human: { gate: review-human, detail: $steps.respond.human_question }           # R2 qcFailed・R3 design_change/critical
+      continue_only: { gate: review-continue, detail: $steps.respond.human_question }   # コミットを足さず、続けるかやり直せば進む見込み（答える者を問わない待ち）
+      step_timeout: { gate: respond-stalled }   # #1901
+
+  respond-stalled:                                 # #1901: レビュー対応が時間切れになった。実行を失敗で終わらせず、ここで止める
+    kind: gate
+    type: input
+    decider: any
+    requested_action: レビュー対応のステップが時間の上限で止められた（作業ツリーには、そこまでの作業が残っている）。continue で、同じ会話の続きから残りを進める（済んだ作業はやり直さない）。進んでいない・同じ所で繰り返していると読めるなら abort で止める
+    inputs: [continue, abort]
+    on:
+      continue: { goto: respond, with: { note: "", note_source: review }, limit: step_continue, exhausted: { fail: respond_timeout } }
+      abort: { fail: respond_timeout }
+
+  head-check:                                       # #1528: respond が変更なしで返したとき、head が品質ゲート（quality）を通らずに動いていないかを、レビュー待ちへ戻る前に確かめる
+    kind: command
+    run: head-check                                 # scripts/head-check.sh: PR のいまの head と、最後に PR へ出した head（publish の head_sha）を比べる。作業ツリーも PR の head へ進める
+    with: { pr: $steps.publish.pr_number, recorded: $steps.publish.head_sha }
+    output: schemas/head-check.json
+    outcome_field: outcome
+    timeout: 5m
+    on:
+      current: review                               # head は品質ゲートを通した版のまま。回し直さずにレビュー待ちへ戻る
+      moved:   quality                              # 人の push で動いた（統合の取り込みの push は、quality を通した publish が出すので、動いたことにならない）。この head で品質ゲートを回す
+                                                    # （quality → publish（既存の PR なので updated）→ ci → review）
+      unavailable: { gate: review, detail: $steps.head-check.detail }   # origin・gh へ届かない。何も変えていないのでレビュー待ちへ戻す（land-sync の unavailable と同じ）
+
+  review-human:
+    kind: gate
+    type: input
+    decider: human                                  # R2・R3 を 1 つのゲートのまま扱う（N2 で決定。PR-5 までに見直す）
+    requested_action: |-
+      レビュー対応で人の判断が必要なため、止まりました。
+      - respond: 添え書きを渡して、レビュー対応を続けます。具体的な指示があれば添え書きに書いてください（任意）。
+      - abort: この実行を中止し、失敗で終わります。
+      報告が表示されていない場合は、報告を取れていません。実行記録 .flywheel/flow/runs/<実行の識別>/ と flywheel flow status <実行の識別> のコマンドで確かめ、判断に必要な情報がそろうまでは続行しないでください。
+    inputs: [respond, abort]
+    on:
+      respond: { goto: respond, with: { note: $gate.note, note_source: human }, note: optional }   # #377: 人の判断・マージできなかった理由の添え書きも respond へ。note_source: human＝人の判断待ちの添え書き（全体が人の指示）
+      abort: { fail: aborted_by_human }
+
+  review-continue:                                  # 続ける・やり直すだけで進む待ち。答える者を問わない（decider: any）。人あての review-human とは別のゲート
+    kind: gate
+    type: input
+    decider: any
+    run_record_basis: true                          # 答える者は、この待ちを出した実行の記録を根拠に示してよい
+    requested_action: |-
+      レビュー対応のステップが、コミットを足さずに途中で返しました。コードも計画も範囲も変えずに、検査をやり直すか作業の続きを行えば進む見込みです。
+      - respond: レビュー対応を続けます。前回の報告の残りの作業（検査のやり直し・途中の作業の続き）を行います。
+      - abort: この実行を中止し、失敗で終わります。
+      報告の推奨だけでは判断せず、実行の記録で続けてよいと確かめられるときだけ respond を選んでください。
+    inputs: [respond, abort]
+    on:
+      respond: { goto: respond, with: { note: $steps.respond.human_question, note_source: continue }, limit: continue, exhausted: { gate: review-human, detail: $steps.respond.human_question } }
+      abort: { fail: aborted_by_caller }
+
+  human-merge:                                      # レビュー待ちの ready の先。runtime は入れず、PR が入ったことだけを確かめる
+    kind: gate
+    type: observe
+    decider: human                                  # observe 型なので TTY を要求しない（N1 で決定）
+    observe: pr-state                               # resume 時に gh で PR の実状態を確認
+    with: { pr: $steps.publish.pr_number }
+    requested_action: レビュー待ちで ready を受けた。このフローは ready から宛先へ入れない（入れるのは、承認の先頭を添えた land の答えだけ）。この PR が宛先へ入った後に resume
+    on: { merged: cleanup, open: { gate: human-merge }, closed: { fail: pr_closed } }
+
+  design-deviation:
+    kind: gate
+    type: input
+    decider: human                                  # Q9: input 型の human ゲートは TTY 必須（§5.3）
+    requested_action: |-
+      設計・要件・作業範囲について人の判断が必要なため、止まりました。
+      報告の「対象の課題」「見つかった問題」「承認した計画との違い」「選べる操作ごとの結果」を読んで選んでください。
+      - follow-decision: 添え書きを指示として、修正（fix）のステップへ戻ります。
+        報告のどの案にするかと、具体的な指示を添え書きに書いてください。
+      - abort: この実行を中止し、失敗で終わります。
+      報告が表示されていない場合は、報告を取れていません。実行記録 .flywheel/flow/runs/<実行の識別>/ と flywheel flow status <実行の識別> のコマンドで確かめ、判断に必要な情報がそろうまでは続行しないでください。
+    inputs: [follow-decision, abort]
+    on:
+      follow-decision: { goto: fix, with: { failure: $gate.note } }  # 人の指示文を修正ステップへ
+      abort: { fail: aborted_by_human }
+
+  cleanup:
+    kind: workspace
+    action: release                                 # 自分が作った worktree だけを消す（P12 の 3 条件は到達経路で満たされる）
+    on: { released: { done: merged }, kept: { done: merged }, dirty: { done: merged_worktree_dirty } }
