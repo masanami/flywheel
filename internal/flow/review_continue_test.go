@@ -73,6 +73,7 @@ func (f *fixture) lastEdge(id, from string) map[string]string {
 // respond が continue_only を返すと、実行は review-continue で止まり、detail に返した human_question が載る。
 // 待ちは契約で kind: answer・resolvable_by なし・run_record_basis: true で出る。
 func TestContinueOnlyStopsAtReviewContinueAsAnAnswerWithRunRecordBasis(t *testing.T) {
+	t.Parallel()
 	f, id := toReviewContinue(t)
 	f.assertPath(id, "respond:continue_only→review-continue")
 
@@ -105,6 +106,7 @@ func TestContinueOnlyStopsAtReviewContinueAsAnAnswerWithRunRecordBasis(t *testin
 // AC-e354924e・AC-99c9198b: review-continue で respond を渡して再開すると、respond は添え書きに直前の human_question を、
 // 出どころの印 continue（review ではない）を受けて走る。--note は要らない（ゲートの添え書きは使わない）。
 func TestReviewContinueRespondReturnsToRespondWithTheReportAsContinueNote(t *testing.T) {
+	t.Parallel()
 	f, id := toReviewContinue(t)
 	f.respond(6, claudeStructured(map[string]any{"outcome": "needs_human", "summary": "続きの途中で判断が要る", "human_question": decisionReport}, 0.5))
 	f.resumeAs(id, "respond")
@@ -125,6 +127,7 @@ func TestReviewContinueRespondReturnsToRespondWithTheReportAsContinueNote(t *tes
 
 // AC-02f32051: レビュー待ち（review）から respond へ進む既存の経路は、今までどおり note_source が review（continue にならない）。
 func TestReviewToRespondKeepsNoteSourceReview(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.4.0")
 	id := f.runToReview()
 	f.respond(5, claudeStructured(map[string]any{"outcome": "needs_human", "summary": "判断待ち", "human_question": decisionReport}, 0.5))
@@ -142,6 +145,7 @@ func TestReviewToRespondKeepsNoteSourceReview(t *testing.T) {
 // AC-df12495c: review-continue から respond へ戻るのが 3 回目になるときは、respond へ戻らず review-human で止まる
 // （detail は直前の human_question）。戻れるのは 2 回まで。
 func TestReviewContinueReturnsToRespondTwiceThenStopsAtReviewHuman(t *testing.T) {
+	t.Parallel()
 	f, id := toReviewContinue(t)
 	for n := 2; n <= 3; n++ {
 		f.respond(4+n, continueOnly(n))
@@ -170,6 +174,7 @@ func TestReviewContinueReturnsToRespondTwiceThenStopsAtReviewHuman(t *testing.T)
 
 // AC-d0a7651e: review-continue で abort を渡して再開すると、実行は失敗の値 aborted_by_caller で終わる（aborted_by_human ではない）。
 func TestReviewContinueAbortFailsWithAbortedByCaller(t *testing.T) {
+	t.Parallel()
 	f, id := toReviewContinue(t)
 	f.resumeAs(id, "abort")
 	f.waitState(id, "failed")
@@ -182,6 +187,7 @@ func TestReviewContinueAbortFailsWithAbortedByCaller(t *testing.T) {
 // AC-7f7d440d・AC-8a33730f: respond が needs_human を返すと、今までどおり review-human で止まる。
 // 人あて（approve・terminal）のままで、requested_action に run_record_basis を出さない（review-continue へは行かない）。
 func TestNeedsHumanStillStopsAtReviewHumanWithoutRunRecordBasis(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.4.0")
 	id := f.runToReview()
 	f.respond(5, claudeStructured(map[string]any{"outcome": "needs_human", "summary": "判断待ち", "human_question": decisionReport}, 1))
@@ -203,6 +209,7 @@ func TestNeedsHumanStillStopsAtReviewHumanWithoutRunRecordBasis(t *testing.T) {
 
 // AC-8a33730f: 人あてでない待ちでも、定義が印を書かないゲート（ci-pending）は run_record_basis を出さない（欄ごと出ない）。
 func TestCIPendingDoesNotEmitRunRecordBasis(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.4.0")
 	writeFile(t, filepath.Join(f.plugin, "scripts", "ci-wait.sh"),
 		"#!/bin/bash\nprintf '%s\\n' '{\"ci\":\"red_no_log\",\"failed_checks\":[],\"failure_log_excerpt\":\"\",\"pr_url\":\"https://github.com/o/r/pull/7\",\"pr_number\":7,\"pr_exists\":true}'\n", 0o755)

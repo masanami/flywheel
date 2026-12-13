@@ -137,6 +137,7 @@ func compact(t *testing.T, v any) string {
 
 // フォルダーの形の定義の flow.json の display_name は、flow list と flow show の display_name に出る。
 func TestFlowListAndShowUseTheDisplayNameOfFlowJSON(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.folderFlow("tom-standard")
 	writeFile(t, filepath.Join(dir, "flow.json"), `{"display_name": "Tom 用の標準", "derived_from": {"name": "ticket", "display_name": "標準",
@@ -155,6 +156,7 @@ func TestFlowListAndShowUseTheDisplayNameOfFlowJSON(t *testing.T) {
 
 // ファイルの形の定義と、flow.json の無いフォルダーの形の定義の表示名は、内部の名前。派生元は null。
 func TestFlowDisplayNameDefaultsToTheInternalName(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello")
 	f.folderFlow("tom-standard")
@@ -171,6 +173,7 @@ func TestFlowDisplayNameDefaultsToTheInternalName(t *testing.T) {
 
 // システムの表示名は、ticket が「標準」、ticket-light が「簡略」、ほかは内部の名前。
 func TestFlowBuiltinDisplayNames(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	flows := f.listFlows()
 	for _, name := range embeddedNames() {
@@ -191,6 +194,7 @@ func TestFlowBuiltinDisplayNames(t *testing.T) {
 
 // フォルダーの形の定義で、<フォルダー>/prompts/ の指示文の中身だけを変えると、ハッシュが変わる。
 func TestFlowContentHashFollowsTheFolderPrompts(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.folderFlow("tom-standard")
 	before := f.showFlow("tom-standard")["content_sha256"]
@@ -207,6 +211,7 @@ func TestFlowContentHashFollowsTheFolderPrompts(t *testing.T) {
 // フォルダーの形の定義のハッシュは、共有の置き場やシステムの同じ名前の指示文の中身を変えても変わらない。
 // agents/ と origin/ の中身も入らない。
 func TestFlowContentHashIgnoresSharedAndBuiltinPrompts(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.folderFlow("tom-standard")
 	// sync-resolve.md はシステムと同じ名前。hello.md は共有の置き場にも置く。
@@ -254,6 +259,7 @@ func TestFlowContentHashIgnoresSharedAndBuiltinPrompts(t *testing.T) {
 
 // flow list と flow show の content_sha256 は、同じ定義で始めた実行が記録する #1254 のハッシュと同じ。
 func TestFlowContentHashEqualsTheOneTheRunRecords(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"tom-standard", "hello"} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t, "5.3.0")
@@ -292,6 +298,7 @@ func TestFlowContentHashEqualsTheOneTheRunRecords(t *testing.T) {
 
 // flow list はシステムとワークスペースのフローを内部の名前の昇順に、1 つの名前に 1 件返す。
 func TestFlowListReturnsEveryNameOnceInOrder(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello")
 	f.placeFlow("hello", "zzz-last")
@@ -314,13 +321,15 @@ func TestFlowListReturnsEveryNameOnceInOrder(t *testing.T) {
 
 // 各件は決まったキーを持ち、出どころ・種類・置き場の形・パスを返す。
 func TestFlowListEntryHasEveryField(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	file := f.placeFlow("hello", "hello")
 	folder := filepath.Join(f.folderFlow("tom-standard"), "flow.yaml")
 	flows := f.listFlows()
 	for _, fl := range flows {
 		assertKeys(t, fl["name"].(string), fl, "name", "display_name", "source", "kind", "layout", "path", "description",
-			"derived_from", "lineage", "ok", "problems", "content_sha256", "sha256")
+			"derived_from", "lineage", "upstream_newer", "purpose", "engine", "ok", "problems", "problem_count", "unchecked_reason", "readable", "content_sha256", "sha256", "version",
+			"system_display_name", "derived_state", "derived_changed", "diff", "runs_as")
 	}
 	for name, want := range map[string][4]string{
 		"ticket":       {"builtin", "builtin", "builtin", ""},
@@ -344,6 +353,7 @@ func TestFlowListEntryHasEveryField(t *testing.T) {
 
 // ワークスペースの定義がシステムと同じ名前なら、ワークスペースの 1 件だけが replace で出る。
 func TestFlowListShowsOnlyTheWorkspaceReplacement(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.folderFlow("ticket")
 	d := listed(t, f.listFlows(), "ticket")
@@ -354,6 +364,7 @@ func TestFlowListShowsOnlyTheWorkspaceReplacement(t *testing.T) {
 
 // 検査を通らない定義も出て、ok は false、ハッシュと説明は空。終了コードは 0。
 func TestFlowListIncludesInvalidDefinitionsAndExitsZero(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.folderFlow("broken")
 	if err := os.Remove(filepath.Join(dir, "prompts", "hello.md")); err != nil {
@@ -382,11 +393,12 @@ func TestFlowListIncludesInvalidDefinitionsAndExitsZero(t *testing.T) {
 
 // flow show はステップを定義の宣言順に、決まったキーで返す。
 func TestFlowShowReturnsTheStepsInDeclarationOrder(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	path := f.placeFlow("hello", "hello")
 	d := f.showFlow("hello")
-	assertKeys(t, "show", d, "name", "display_name", "source", "kind", "layout", "path", "description", "derived_from", "lineage",
-		"content_sha256", "sha256", "check", "limits", "steps")
+	assertKeys(t, "show", d, "name", "display_name", "source", "kind", "layout", "path", "description", "derived_from", "lineage", "upstream_newer",
+		"purpose", "engine", "content_sha256", "sha256", "check", "limits", "steps", "version")
 	if d["name"] != "hello" || d["path"] != path || d["description"] != "ワークスペースの定義の試験" {
 		t.Errorf("show = %v", d)
 	}
@@ -397,7 +409,8 @@ func TestFlowShowReturnsTheStepsInDeclarationOrder(t *testing.T) {
 	var ids []string
 	for _, s := range objects(t, d["steps"]) {
 		ids = append(ids, s["id"].(string))
-		assertKeys(t, "step", s, "id", "kind", "description", "engine", "prompt", "agent", "select_value", "transitions")
+		assertKeys(t, "step", s, "id", "kind", "description", "engine", "prompt", "agent", "select_value", "transitions",
+			"budget_usd", "timeout", "timeout_seconds", "contract_kind", "observe", "run", "allow_pr_merge", "subagents")
 	}
 	if want := []string{"greet", "wait", "again"}; !slices.Equal(ids, want) {
 		t.Errorf("step ids = %v, want %v", ids, want)
@@ -446,6 +459,7 @@ steps:
 // transitions は on の宣言順に、行き先の形・行き先・理由・上限・やり直し・尽きたときの行き先を持つ。select は振り分けの参照を持つ。
 // この定義は検査を通らない（入力の宣言が無い等）が、構文が読めるのでステップを返して 0 で終わる。
 func TestFlowShowTransitions(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	writeFile(t, filepath.Join(FlowsDir(f.ws), "shapes.yaml"), everyTransitionYAML, 0o644)
 	d := f.showFlow("shapes")
@@ -481,6 +495,7 @@ func TestFlowShowTransitions(t *testing.T) {
 
 // llm のステップの prompt は、定義からの相対パス・読んだファイルの絶対パス・出どころを持つ。
 func TestFlowShowPromptLocationAndOrigin(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello") // greet はシステム、again は共有の置き場
 	dir := f.folderFlow("tom-standard")
@@ -491,7 +506,7 @@ func TestFlowShowPromptLocationAndOrigin(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s.%s has no prompt", flowName, step)
 		}
-		assertKeys(t, "prompt", p, "path", "file", "origin")
+		assertKeys(t, "prompt", p, "path", "file", "origin", "text")
 		got, _ := p["file"].(string)
 		if p["path"] != path || p["origin"] != origin || !filepath.IsAbs(got) || (file != "" && got != file) {
 			t.Errorf("%s.%s prompt = %v, want %s %s %s", flowName, step, p, path, origin, file)
@@ -534,6 +549,7 @@ func TestFlowShowPromptLocationAndOrigin(t *testing.T) {
 
 // agent の file は、フォルダーの形の定義でも（フォルダーの agents/ に同じ名前があっても）プラグインの定義の絶対パス。
 func TestFlowShowAgentFileIsThePluginDefinition(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.folderFlow("tom-standard")
 	src := filepath.Join(dir, "flow.yaml")
@@ -552,6 +568,7 @@ func TestFlowShowAgentFileIsThePluginDefinition(t *testing.T) {
 
 // check は ok と、ファイル・行・理由の problems を持つ。検査を通らなくても構文が読めればステップを返して 0 で終わる。
 func TestFlowShowCheckAndInvalidDefinition(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	path := f.placeFlow("hello", "hello")
 	if got := compact(t, f.showFlow("hello")["check"]); got != `{"ok":true,"problems":[]}` {
@@ -588,6 +605,7 @@ func TestFlowShowCheckAndInvalidDefinition(t *testing.T) {
 
 // シンボリックリンクの定義は、指す先の中身を読んで出さない。
 func TestFlowShowDoesNotReadThroughSymlinks(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	outside := filepath.Join(f.root, "outside.yaml")
 	writeFile(t, outside, strings.Replace(everyTransitionYAML, "id: shapes", "id: linked", 1), 0o644)
@@ -603,6 +621,7 @@ func TestFlowShowDoesNotReadThroughSymlinks(t *testing.T) {
 
 // ワークスペースにもシステムにも無い名前・規則に合わない名前は、0 以外で、標準出力に何も出さない。
 func TestFlowShowUnknownNamePrintsNothing(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	writeFile(t, filepath.Join(FlowsDir(f.ws), "Bad_Name.yaml"), "x\n", 0o644)
 	for _, name := range []string{"no-such-flow", "Bad_Name", "../ticket", ""} {
@@ -615,6 +634,7 @@ func TestFlowShowUnknownNamePrintsNothing(t *testing.T) {
 
 // Codex を主にしたワークスペースでも、名前を読み替えない。
 func TestFlowListAndShowKeepTheNameInACodexWorkspace(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	codex := func(e *Env) { e.PrimaryEngine = "codex" }
 	flows := f.listFlowsWith(codex)
@@ -682,6 +702,7 @@ func snapshot(t *testing.T, dir string) map[string]string {
 // flow list と flow show は、ワークスペース（.flywheel/flow/ を含む）の下に何も作らず、何も変えない。
 // 検査のための一時の場所も残さない。
 func TestFlowListAndShowDoNotWrite(t *testing.T) {
+	// 順番のまま（t.Parallel() を付けない）: TMPDIR をこのプロセスの環境から読む製品のコード（os.TempDir）に、一時の場所を残さないことを確かめる試験なので、このプロセスの環境に t.Setenv で置くしかない。
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello")
 	f.folderFlow("tom-standard")
@@ -721,6 +742,7 @@ func noPlugin(e *Env) {
 
 // プラグインを解決できなくても、flow list は JSON を出して 0 で終わり、各定義の ok を false にして理由を入れる。
 func TestFlowListWithoutThePlugin(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.folderFlow("tom-standard")
 	writeFile(t, filepath.Join(dir, "flow.json"), `{"display_name": "Tom 用の標準"}`, 0o644)
@@ -743,6 +765,7 @@ func TestFlowListWithoutThePlugin(t *testing.T) {
 
 // プラグインを解決できなくても、flow show は JSON を出して 0 で終わり、check.ok を false にして理由を入れる。
 func TestFlowShowWithoutThePlugin(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	for _, name := range []string{"ticket"} {
 		d := f.showFlowWith(name, noPlugin)
@@ -776,6 +799,7 @@ func loadBuiltinSHA(t *testing.T, name string) string {
 
 // 指示文の指す先がファイルでない定義や、システムの指示文を書き出せない環境でも、JSON を出して 0 で終わる（file は空）。
 func TestFlowShowLeavesTheFileEmptyWhenAPromptCannotBeProvided(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	writeFile(t, filepath.Join(FlowsDir(f.ws), "shapes.yaml"), strings.Replace(everyTransitionYAML, "prompts/none.md", "prompts", 1), 0o644)
 	if p := stepOf(t, f.showFlow("shapes"), "work")["prompt"].(obj); p["file"] != "" {
@@ -785,8 +809,8 @@ func TestFlowShowLeavesTheFileEmptyWhenAPromptCannotBeProvided(t *testing.T) {
 	// キャッシュの置き場にディレクトリを作れない（HOME が通常のファイル）。
 	blocked := filepath.Join(f.root, "not-a-dir")
 	writeFile(t, blocked, "", 0o644)
-	t.Setenv("HOME", blocked)
-	t.Setenv("XDG_CACHE_HOME", "")
+	f.setEnv("HOME", blocked)
+	f.setEnv("XDG_CACHE_HOME", "")
 	p := stepOf(t, f.showFlow("ticket"), "analyze")["prompt"].(obj)
 	if p["file"] != "" || p["origin"] != "builtin" {
 		t.Errorf("prompt without a cache = %v", p)
@@ -798,6 +822,10 @@ func TestFlowShowLeavesTheFileEmptyWhenAPromptCannotBeProvided(t *testing.T) {
 // homeAt は、利用者のキャッシュの置き場が home の下になる環境にする。
 func homeAt(home string) func(*Env) {
 	return func(e *Env) {
+		base := e.Getenv
+		if base == nil {
+			base = os.Getenv
+		}
 		e.Getenv = func(key string) string {
 			switch key {
 			case "HOME":
@@ -805,7 +833,7 @@ func homeAt(home string) func(*Env) {
 			case "XDG_CACHE_HOME":
 				return filepath.Join(home, "cache")
 			}
-			return os.Getenv(key)
+			return base(key)
 		}
 	}
 }
@@ -818,6 +846,7 @@ func builtinPromptFile(t *testing.T, doc obj) string {
 
 // キャッシュの置き場は Env の環境から決める。flow list は何も書き出さない（システムのファイルを指す誤りがあっても）。
 func TestFlowBuiltinPromptCacheFollowsEnvAndListWritesNothing(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	home := filepath.Join(f.root, "other-home")
 	if err := os.MkdirAll(home, 0o755); err != nil {
@@ -844,6 +873,7 @@ func TestFlowBuiltinPromptCacheFollowsEnvAndListWritesNothing(t *testing.T) {
 
 // キャッシュの置き場がワークスペースの内側になるときは、書き出さずに file を空にする（シンボリックリンク越しも同じ）。
 func TestFlowShowDoesNotCacheBuiltinPromptsInsideTheWorkspace(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	inside := filepath.Join(f.ws, "home")
 	if err := os.MkdirAll(inside, 0o755); err != nil {
@@ -866,6 +896,7 @@ func TestFlowShowDoesNotCacheBuiltinPromptsInsideTheWorkspace(t *testing.T) {
 
 // 資材の版ごとの書き出し先は、いまの版と新しいほうの 2 つだけ残す。ほかの名前のものは消さない。
 func TestFlowShowKeepsOnlyAFewBuiltinPromptCaches(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	home := filepath.Join(f.root, "cache-home")
 	file := builtinPromptFile(t, f.showFlowWith("ticket", homeAt(home)))

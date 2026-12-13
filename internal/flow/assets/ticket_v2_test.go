@@ -62,9 +62,9 @@ func TestTicketV2ImplementPromptsWriteUncalledVerifiersToUnverified(t *testing.T
 	for _, name := range []string{"ticket-v2-implement.md", "ticket-v2-implement-acceptance-only.md"} {
 		p := readPrompt(t, name)
 		for _, terms := range [][]string{
-			{"`claude-harness:design-deviation-verifier`", "`claude-harness:attestation-verifier`", "呼べなかった", "`unverified`", "書いて進む"},
+			{"@design-deviation-verifier", "@attestation-verifier", "呼べなかった", "`unverified`", "書いて進む"},
 			{"呼べなかった役の名前", "確かめられなかった事項", "`unverified`"},
-			{"Task の道具", "`run_in_background: false`"},
+			{"Agent（Task）の道具", "`subagent_type`"},
 			{"`outcome: deviation`"},
 			{"`manual`", "文書の中身"},
 			{"文字列があるかを読むだけの試験は書かない"},
@@ -110,7 +110,7 @@ func TestTicketV2SelfReviewPromptChecksTheCriteriaTable(t *testing.T) {
 		{"試験が基準を本当に確かめているか"},
 		{"`manual` の理由が妥当か"},
 		{"食い違い", "直すべき指摘", "`criteria_tests`"},
-		{"`inputs.reviewers`", "Task ツール", "同時に起動"},
+		{"@code-reviewer", "@design-reviewer", "同時に起動"},
 		{"`inputs.codex_review` が `on`", "裏で起動"},
 	} {
 		if !hasSentenceWith(p, terms...) {
@@ -133,6 +133,37 @@ func TestTicketV2E2EPromptDoesNotCommit(t *testing.T) {
 	}
 	if strings.Contains(p, "必ずコミットする") {
 		t.Errorf("ticket-v2-e2e.md still asks to commit the tests")
+	}
+}
+
+// AC-854fb0e9: 指示文は、プラグインの名前・スキルの呼び出しを含まない。
+func TestTicketV2E2EPromptHasNoPluginReferences(t *testing.T) {
+	p := readPrompt(t, "ticket-v2-e2e.md")
+	for _, banned := range []string{"claude-harness:", "/create-e2e", "/explain-e2e"} {
+		if strings.Contains(p, banned) {
+			t.Errorf("ticket-v2-e2e.md contains %q", banned)
+		}
+	}
+}
+
+// AC-e4301e8f・AC-8bc93b9f・AC-e56879da・AC-78cee46a・AC-e30662f0・AC-16814397・AC-052353cd:
+// 指示文は、実物を起動して利用者の入口から操作する試験を対象の基準に書かせ、単体・結合を求めず、リポジトリの E2E の仕組みを探させ、
+// 対応表を traceability に書かせ、落ちたら実装を直さず fail と failure_summary を返させる。
+func TestTicketV2E2EPromptContent(t *testing.T) {
+	p := readPrompt(t, "ticket-v2-e2e.md")
+	for _, terms := range [][]string{
+		{"受入基準", "実際に起動しないと確かめられない"},
+		{"作ったものを起動し", "利用者が使う入口", "操作して書く"},
+		{"単体・結合の試験は書かない"},
+		{"E2E の仕組み", "実行のコマンド", "見つけて"},
+		{"受入基準とシナリオの対応", "`traceability`"},
+		{"失敗した場合", "実装の修正はしない"},
+		{"`fail` を返し", "`failure_summary`"},
+		{"どのシナリオが", "どう失敗したか", "関係するファイル"},
+	} {
+		if !hasSentenceWith(p, terms...) {
+			t.Errorf("no single sentence of ticket-v2-e2e.md has all of %q", terms)
+		}
 	}
 }
 

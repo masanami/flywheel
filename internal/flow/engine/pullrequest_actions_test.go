@@ -167,14 +167,15 @@ func TestSyncReportsAMergeLeftInProgress(t *testing.T) {
 
 // 3: 衝突を直した後の再入は、HEAD が「第 1 の親 = 取り込む前の先頭・第 2 の親 = 宛先の先頭」のマージのコミットであることを確かめる。
 func TestSyncChecksTheShapeOfTheResolvedMerge(t *testing.T) {
-	// 衝突 → 直す（ok）→ 再入で形が合い、current で終わる。第 1・第 2 の親は head_before・base_sha。
+	// 衝突 → 直す（ok）→ 再入で形が合い、synced で終わる（中身が変わったので current ではない。定義が品質ゲートを通す）。
+	// 第 1・第 2 の親は head_before・base_sha。
 	p := newPREnv(t)
 	baseSHA := p.advanceBase("conflict.txt", "main side\n")
 	commitFile(t, p.repo, "conflict.txt", "branch side\n", "feat: the same file")
 	before := p.localHead()
 	st, e := p.sync(map[string]any{})
-	if st.Status != runstate.StatusSucceeded || st.Reason != "current" {
-		t.Fatalf("status %s reason %s", st.Status, st.Reason)
+	if st.Status != runstate.StatusSucceeded || st.Reason != "synced" {
+		t.Fatalf("status %s reason %s, want synced", st.Status, st.Reason)
 	}
 	parents := strings.Fields(rgit(t, p.repo, "rev-list", "--parents", "-n", "1", "HEAD"))
 	if len(parents) != 3 || parents[1] != before || parents[2] != baseSHA {
@@ -277,8 +278,8 @@ func TestSyncExpectHead(t *testing.T) {
 	head := commitFile(t, p.repo, "conflict.txt", "branch side\n", "feat: the same file")
 	rgit(t, p.repo, "push", "-q", "origin", p.branch)
 	st, _ = p.sync(map[string]any{"expect_head": head})
-	if st.Status != runstate.StatusSucceeded || st.Reason != "current" {
-		t.Fatalf("status %s reason %s, want current (the re-entry does not check expect_head)", st.Status, st.Reason)
+	if st.Status != runstate.StatusSucceeded || st.Reason != "synced" {
+		t.Fatalf("status %s reason %s, want synced (the re-entry does not check expect_head)", st.Status, st.Reason)
 	}
 }
 

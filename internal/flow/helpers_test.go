@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"syscall"
 	"testing"
@@ -19,9 +20,31 @@ import (
 // 試験では実行ファイルがテストのバイナリなので、その形の起動をここで受けて RunDetached へ渡す。
 func TestMain(m *testing.M) {
 	if len(os.Args) == 6 && os.Args[1] == "flow" && os.Args[2] == DetachedRunnerCmd && os.Args[3] == "--workspace" {
+		loadToolEnv(os.Args[4])
 		os.Exit(RunDetached(Env{Workspace: os.Args[4], Stdout: os.Stdout, Stderr: os.Stderr}, os.Args[5]))
 	}
+	// 全試験で同じ値の環境変数（試験ごとに違う値は fixture の包みスクリプトと Env.Getenv で子のプロセスへ渡す）。
+	for _, kv := range append([]string{"POLL_SLEEP_CMD=true", "LINUX_CI_POLL_SLEEP=0.05", "LINUX_CI_DISCOVER_TIMEOUT=1"}, gitIdentity...) {
+		k, v, _ := strings.Cut(kv, "=")
+		_ = os.Setenv(k, v)
+	}
 	os.Exit(m.Run())
+}
+
+// loadToolEnv は、切り離した runner（このバイナリの子のプロセス）の環境へ、その試験の fixture が置いた値（tool-env.json。ワークスペースの隣）を足す。
+// 試験のプロセスの環境は変えないので、並べた試験が互いの値を見ない。runner の子（品質ゲートのスクリプト・gh・git など）はこの環境を引き継ぐ。
+func loadToolEnv(workspace string) {
+	b, err := os.ReadFile(filepath.Join(filepath.Dir(workspace), "tool-env.json"))
+	if err != nil {
+		return
+	}
+	var kv map[string]string
+	if json.Unmarshal(b, &kv) != nil {
+		return
+	}
+	for k, v := range kv {
+		_ = os.Setenv(k, v)
+	}
 }
 
 var gitIdentity = []string{
@@ -62,7 +85,14 @@ func abs(t *testing.T, p string) string {
 }
 
 // fixture は ticket フローを、偽の claude・gh・プラグインと、一時リポジトリ（bare の origin つき）で通す準備。
-// 環境変数は t.Setenv で足す（切り離した runner は環境を引き継ぐ）ので、試験は並列にしない。
+// 試験ごとの環境は t.Setenv（プロセス全体）に書かず、子のプロセスにだけ届ける。試験は t.Parallel() で並べられる。
+//   - Env.Getenv の上書き（f.envOver。flow が直接読む値と、切り離した runner へ渡す runnerPass の値）
+//   - runner の環境（ワークスペースの隣の tool-env.json を、runner として起動し直したこのバイナリの TestMain が読む。loadToolEnv）。
+//     runner の子（品質ゲートのスクリプト・偽の claude・gh・git・codex）が引き継ぐ
+//   - bin の下の包みスクリプト（偽の claude・gh・git・codex）。tool-env.sh の export を読み込んでから偽の実物を exec する
+//
+// 全試験で同じ値の環境変数（GIT_*・LINUX_CI_*・POLL_SLEEP_CMD）は TestMain がプロセスの環境に置く。
+// このプロセス自身の環境（os.Environ()）を読む製品のコードの試験は、t.Setenv で渡し、t.Parallel() を付けずに理由を書く。
 type fixture struct {
 	t                  *testing.T
 	root, repo, origin string
@@ -71,6 +101,71 @@ type fixture struct {
 	bin                string // PATH の先頭に置く偽の実行ファイル（claude-harness-run・gh）
 	fdir, ghDir        string // 偽の claude・gh の作業場所
 	branch             string
+	envOver            map[string]string // Env.Getenv の上書き
+	toolEnv            map[string]string // 包みスクリプトが export する値（FAKE_* など）。runner の環境にも入る
+	runnerEnv          map[string]string // runner の環境にだけ入る値（包みスクリプトの子には入れない）
+}
+
+// setEnv は Env.Getenv の上書き（flow が直接読む値と、runner へ渡す runnerPass）と、runner の環境の両方へ値を足す（t.Setenv の代わり）。
+func (f *fixture) setEnv(k, v string) {
+	f.t.Helper()
+	f.envOver[k] = v
+	f.setRunnerEnv(k, v)
+}
+
+// setRunnerEnv は runner の環境にだけ値を足す（t.Setenv の代わり。runner の子が引き継ぐが、偽の claude・gh・git・codex の包みスクリプトは足さない）。
+func (f *fixture) setRunnerEnv(k, v string) {
+	f.t.Helper()
+	f.runnerEnv[k] = v
+	f.writeRunnerEnv()
+}
+
+func (f *fixture) writeRunnerEnv() {
+	f.t.Helper()
+	all := map[string]string{}
+	for k, v := range f.toolEnv {
+		all[k] = v
+	}
+	for k, v := range f.runnerEnv {
+		all[k] = v
+	}
+	j, err := json.Marshal(all)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	writeFile(f.t, filepath.Join(f.root, "tool-env.json"), string(j), 0o644)
+}
+
+// setToolEnv は runner の環境（その子の品質ゲートのスクリプト・偽の claude・gh・git・codex を含む）と、包みスクリプトが export する値を足す（t.Setenv の代わり）。
+func (f *fixture) setToolEnv(k, v string) {
+	f.t.Helper()
+	f.toolEnv[k] = v
+	var b strings.Builder
+	keys := make([]string, 0, len(f.toolEnv))
+	for k := range f.toolEnv {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		fmt.Fprintf(&b, "export %s=%q\n", k, f.toolEnv[k])
+	}
+	writeFile(f.t, filepath.Join(f.root, "tool-env.sh"), b.String(), 0o644)
+	f.writeRunnerEnv()
+}
+
+// installCodex は偽の codex（script）を bin に置き、FLYWHEEL_CODEX_BIN をそれへ向ける（包みスクリプトが f.toolEnv を export する）。
+func (f *fixture) installCodex(body string) {
+	f.t.Helper()
+	script := filepath.Join(f.root, "codex-real")
+	writeFile(f.t, script, body, 0o755)
+	f.setEnv("FLYWHEEL_CODEX_BIN", f.wrapTool("codex", script))
+}
+
+// wrapTool は bin の下に name の包みスクリプトを置く: tool-env.sh を読み込んでから target を exec する。
+func (f *fixture) wrapTool(name, target string) string {
+	p := filepath.Join(f.bin, name)
+	writeFile(f.t, p, fmt.Sprintf("#!/bin/sh\n. %q\nexec %q \"$@\"\n", filepath.Join(f.root, "tool-env.sh"), target), 0o755)
+	return p
 }
 
 const issueJSON = `{"number":42,"title":"Add the widget","body":"## 背景\nwidget が要る\n","state":"OPEN"}`
@@ -115,7 +210,7 @@ func newFixture(t *testing.T, pluginVersion string) *fixture {
 	f.plugin = filepath.Join(root, "plugin")
 	writeFile(t, filepath.Join(f.plugin, ".claude-plugin", "plugin.json"), fmt.Sprintf(`{"name":"claude-harness","version":%q}`, pluginVersion), 0o644)
 	writeFile(t, filepath.Join(f.plugin, "scripts", "quality-check-runner.sh"),
-		"#!/bin/bash\nprintf '%s' \"${HARNESS_PLUGIN_VERSION:-unset}\" > \"$FAKE_GH_DIR/plugin-version\"\nprintf '%s' \"${FLYWHEEL_DELEGATED_RUN-UNSET}\" > \"$FAKE_GH_DIR/script-marker\"\nprintf '%s\\n' '{\"result\":\"pass\",\"auto_fix\":{},\"gates\":{\"test\":{\"status\":\"pass\"}}}'\n", 0o755)
+		"#!/bin/bash\nprintf '%s' \"${HARNESS_PLUGIN_VERSION:-unset}\" > \""+filepath.Join(root, "fgh")+"/plugin-version\"\nprintf '%s' \"${FLYWHEEL_DELEGATED_RUN-UNSET}\" > \""+filepath.Join(root, "fgh")+"/script-marker\"\nprintf '%s\\n' '{\"result\":\"pass\",\"auto_fix\":{},\"gates\":{\"test\":{\"status\":\"pass\"}}}'\n", 0o755)
 	writeFile(t, filepath.Join(f.plugin, "scripts", "ci-wait.sh"),
 		"#!/bin/bash\nprintf '%s\\n' '{\"ci\":\"green\",\"failed_checks\":[],\"failure_log_excerpt\":\"\",\"pr_url\":\"https://github.com/o/r/pull/7\",\"pr_number\":7,\"pr_exists\":true}'\n", 0o755)
 	// 作業ツリーの払い出しと片付け（実物のプラグインのスクリプトと同じ引数・出力の形。git の作業ツリーを作る）。
@@ -145,25 +240,24 @@ printf '{"worktree_path":"%s","removed":true,"skipped":false,"dirty":false,"reas
 
 	f.bin = filepath.Join(root, "bin")
 	writeFile(t, filepath.Join(f.bin, LauncherName), fmt.Sprintf("#!/bin/sh\n[ \"$1\" = --plugin-root ] && echo %q\n", f.plugin), 0o755)
-	if err := os.Symlink(abs(t, "testdata/scripts/fake-gh.sh"), filepath.Join(f.bin, "gh")); err != nil {
+	f.fdir, f.ghDir = filepath.Join(root, "fclaude"), filepath.Join(root, "fgh")
+	f.envOver, f.toolEnv, f.runnerEnv = map[string]string{}, map[string]string{}, map[string]string{}
+	f.setToolEnv("FAKE_CLAUDE_DIR", f.fdir)
+	f.setToolEnv("FAKE_GH_DIR", f.ghDir)
+	f.wrapTool("gh", abs(t, "testdata/scripts/fake-gh.sh"))
+	realGit, err := exec.LookPath("git")
+	if err != nil {
 		t.Fatal(err)
 	}
-	f.fdir, f.ghDir = filepath.Join(root, "fclaude"), filepath.Join(root, "fgh")
+	f.wrapTool("git", realGit) // GIT_CEILING_DIRECTORIES など、試験ごとの git の環境を子へ届ける口
 	writeFile(t, filepath.Join(f.fdir, "responses", ".keep"), "", 0o644)
 	f.ghFile("issue.json", issueJSON)
 
-	t.Setenv("PATH", f.bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("HOME", root)
-	t.Setenv("FAKE_CLAUDE_DIR", f.fdir)
-	t.Setenv("FAKE_GH_DIR", f.ghDir)
-	t.Setenv("HARNESS_CLAUDE_BIN", abs(t, "testdata/scripts/fake-claude.sh"))
-	t.Setenv("POLL_SLEEP_CMD", "true")
-	t.Setenv("LINUX_CI_POLL_SLEEP", "0.05") // linux-ci.sh の待ちの間隔（試験用）
-	t.Setenv("LINUX_CI_DISCOVER_TIMEOUT", "1")
-	for _, kv := range gitIdentity {
-		k, v, _ := strings.Cut(kv, "=")
-		t.Setenv(k, v)
-	}
+	f.setEnv("PATH", f.bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	f.setEnv("HOME", root)
+	f.setEnv("HARNESS_CLAUDE_BIN", f.wrapTool("fake-claude", abs(t, "testdata/scripts/fake-claude.sh")))
+	f.setEnv("HARNESS_GH_BIN", filepath.Join(f.bin, "gh"))
+	f.setEnv("HARNESS_GIT_BIN", filepath.Join(f.bin, "git"))
 
 	// analyze → implement → self-review（直すべき指摘なし）→ commit。CI は偽のプラグインの ci-wait.sh が green を返す。
 	// レビューのステップの費用は 0 にして、累計の額を前と同じにする。
@@ -197,7 +291,13 @@ func reviewResult(outcome string) map[string]any {
 // env は cwd をリポジトリにした Env と、標準出力・標準エラーの取り込み先を返す。
 func (f *fixture) env() (Env, *bytes.Buffer, *bytes.Buffer) {
 	var out, errb bytes.Buffer
-	return Env{Workspace: f.ws, Stdout: &out, Stderr: &errb, Getwd: func() (string, error) { return f.repo, nil }, Version: "test-version"}, &out, &errb
+	getenv := func(k string) string {
+		if v, ok := f.envOver[k]; ok {
+			return v
+		}
+		return os.Getenv(k)
+	}
+	return Env{Workspace: f.ws, Stdout: &out, Stderr: &errb, Getenv: getenv, Getwd: func() (string, error) { return f.repo, nil }, Version: "test-version"}, &out, &errb
 }
 
 func (f *fixture) start(extra ...string) (contractDoc, string, int) {
@@ -251,7 +351,7 @@ func (f *fixture) waitState(id, want string) contractDoc {
 		if time.Now().After(deadline) {
 			f.t.Fatalf("run %s is %s (%s), want %s", id, d.State, d.Summary, want)
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(200 * time.Millisecond)
 	}
 }
 
@@ -280,7 +380,7 @@ func (f *fixture) waitRunnerExit(id string) {
 		if time.Now().After(deadline) {
 			f.t.Fatalf("the runner (pid %d) of run %s did not end", pid, id)
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(100 * time.Millisecond)
 	}
 }
 

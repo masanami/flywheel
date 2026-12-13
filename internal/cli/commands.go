@@ -324,6 +324,15 @@ func defaultCommands() []Command {
 			Run:           runTaskComplete,
 		},
 		{
+			// 未着手のタスクの操作とフローを付け替える（計画の承認・タスクの枠は変えない）。本人確認つき。サイクルは始めない。
+			Path:          []string{"task", "set-flow"},
+			RequiresStore: true,
+			MinPositional: 1,
+			MaxPositional: 1,
+			Flags:         append([]flagDef{{Name: "operation", HasValue: true, Required: true}, {Name: "reason", HasValue: true, Required: true}}, relayedFlags()...),
+			Run:           runTaskSetFlow,
+		},
+		{
 			Path:          []string{"answer"},
 			StartsCycle:   startsCycle(core.CycleTriggerAnswer),
 			RequiresStore: true,
@@ -474,6 +483,13 @@ func defaultCommands() []Command {
 			RequiresStore: true,
 			Flags:         append([]flagDef{{Name: "auto-cycle", HasValue: true}, {Name: "cycle-budget-usd", HasValue: true}, {Name: "max-run-budget-usd", HasValue: true}, {Name: "size-budget", HasValue: true, Repeatable: true}}, relayedFlags()...),
 			Run:           runSettingsSet,
+		},
+		{
+			// 宣言（connectors.json）の form: flow の委譲先へ、フローを動かす操作を末尾に 1 つ足す。本人確認つき（端末か --relayed）。
+			Path:          []string{"connectors", "add-flow-operation"},
+			RequiresStore: true,
+			Flags:         append([]flagDef{{Name: "connector", HasValue: true, Required: true}, {Name: "flow", HasValue: true, Required: true}, {Name: "operation", HasValue: true}}, relayedFlags()...),
+			Run:           runConnectorsAddFlowOperation,
 		},
 		{
 			// 目標の一覧（読み取りだけ。既定は active）。

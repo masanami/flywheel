@@ -23,7 +23,7 @@ func runEmbeddedSpecDraft(t *testing.T, state string, answers ...any) contractDo
 			t.Fatal(err)
 		}
 	}
-	t.Setenv("GIT_CEILING_DIRECTORIES", f.root)
+	f.setToolEnv("GIT_CEILING_DIRECTORIES", f.root)
 	for i, a := range answers {
 		f.respond(i+1, claudeStructured(a, 1))
 	}
@@ -56,23 +56,27 @@ func assertStepSummaryFact(t *testing.T, d contractDoc, want string) {
 
 // S2b-2 の AC-380
 func TestSpecDraftStepSummaryFactIsWriteSummaryWhenWriteFails(t *testing.T) {
+	// 順番のまま（t.Parallel() を付けない）: パッケージの変数（assets.FS）を差し替える準備を使う。
 	assertStepSummaryFact(t, runEmbeddedSpecDraft(t, "failed", specWriteAnswer("failure", "X")), "X")
 }
 
 // S2b-2 の AC-381
 func TestSpecDraftStepSummaryFactIsCritiqueSummaryWhenCritiqueFails(t *testing.T) {
+	// 順番のまま（t.Parallel() を付けない）: パッケージの変数（assets.FS）を差し替える準備を使う。
 	d := runEmbeddedSpecDraft(t, "failed", specWriteAnswer("ok", "X"), specCritiqueAnswer("failure", "Y"))
 	assertStepSummaryFact(t, d, "Y")
 }
 
 // S2b-2 の AC-382
 func TestSpecDraftStepSummaryFactIsCritiqueSummaryWhenBothSucceed(t *testing.T) {
+	// 順番のまま（t.Parallel() を付けない）: パッケージの変数（assets.FS）を差し替える準備を使う。
 	d := runEmbeddedSpecDraft(t, "succeeded", specWriteAnswer("ok", "X"), specCritiqueAnswer("ok", "Y"))
 	assertStepSummaryFact(t, d, "Y")
 }
 
 // S2b-2 の AC-383: spec_questions は、問いの配列の JSON の文字列のまま。
 func TestSpecDraftSpecQuestionsFactIsUnchanged(t *testing.T) {
+	// 順番のまま（t.Parallel() を付けない）: パッケージの変数（assets.FS）を差し替える準備を使う。
 	question := map[string]any{
 		"question": "どうするか", "options": []any{map[string]any{"label": "A"}, map[string]any{"label": "B"}},
 		"recommended": 1, "reason": "理由",
@@ -87,6 +91,7 @@ func TestSpecDraftSpecQuestionsFactIsUnchanged(t *testing.T) {
 
 // The digest belongs to the runtime, not a model's structured output.
 func TestCodexSpecDraftVersionFacts(t *testing.T) {
+	t.Parallel()
 	u := &runstate.Unit{Key: mainUnit, Status: runstate.StatusSucceeded, Facts: map[string]string{
 		"spec_base_sha256": "model base", "spec_draft_sha256": "model draft", "spec_questions": "[]",
 	}}

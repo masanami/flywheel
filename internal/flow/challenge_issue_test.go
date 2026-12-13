@@ -16,6 +16,7 @@ import (
 // システムの reflect を統合ブランチの名前で始めると、links の段が取り込み元の Issue の本文を読み、作る昇格の PR の本文は、
 // タスクの PR の本文に参照が無くても Closes #N を持つ。取り込み元が無い・本文が Closes: なし なら、Issue の参照を持たない。
 func TestReflectOpensTheIntegrationPullRequestClosingTheSourceIssue(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, issueBody string
 		inputs          []string
@@ -68,6 +69,7 @@ func TestReflectOpensTheIntegrationPullRequestClosingTheSourceIssue(t *testing.T
 // 入力 challenge_issue を宣言していない定義（足す前に書き出したワークスペースの定義）は、渡されても読み飛ばして始める。
 // ほかの宣言していない入力は、いままでどおり誤り。システムの 3 つの定義は宣言している。
 func TestParseInputsAndTheChallengeIssueInput(t *testing.T) {
+	t.Parallel()
 	wf := &workflow.Workflow{ID: "old"}
 	got, err := parseInputs(wf, []string{"challenge_issue=42"})
 	if err != nil || len(got) != 0 {
@@ -80,6 +82,7 @@ func TestParseInputsAndTheChallengeIssueInput(t *testing.T) {
 
 // ワークスペースの reflect が challenge_issue を宣言していなければ（読めなければ）、タスクのフローにも渡さない。宣言していれば渡す。
 func TestTicketGetsTheChallengeIssueOnlyWhenReflectDeclaresIt(t *testing.T) {
+	t.Parallel()
 	const old = "schema: harness.workflow/v1\nid: reflect\ninputs:\n  artifact_ref: { type: string, required: true }\n"
 	for _, c := range []struct {
 		name, reflect string
@@ -114,6 +117,7 @@ func TestTicketGetsTheChallengeIssueOnlyWhenReflectDeclaresIt(t *testing.T) {
 
 // flow start も同じ判断をする: 古い reflect があるワークスペースで始めた ticket の実行は、入力 challenge_issue を持たない。
 func TestStartDropsTheChallengeIssueForAnOldReflect(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	writeFile(t, filepath.Join(FlowsDir(f.ws), "reflect.yaml"), "schema: harness.workflow/v1\nid: reflect\n", 0o644)
 	d, errOut, code := f.start("challenge_issue=42")
@@ -132,6 +136,7 @@ func TestStartDropsTheChallengeIssueForAnOldReflect(t *testing.T) {
 
 // 定義が challenge_issue を宣言していなければ、読み飛ばすことを標準エラーに出す。
 func TestSkippingTheUndeclaredChallengeIssueIsReported(t *testing.T) {
+	t.Parallel()
 	var errb bytes.Buffer
 	challengeIssueInputs(Env{Workspace: t.TempDir(), Stderr: &errb}, &workflow.Workflow{ID: "old"}, "reflect", []string{"challenge_issue=42"})
 	if !strings.Contains(errb.String(), "読み飛ばす") {
@@ -141,6 +146,7 @@ func TestSkippingTheUndeclaredChallengeIssueIsReported(t *testing.T) {
 
 // システムの ticket・ticket-light・reflect は入力 challenge_issue を宣言し、取り込み元を読む段へ渡す。reflect は links の結果を open へ渡す。
 func TestEmbeddedDefinitionsPassTheChallengeIssue(t *testing.T) {
+	t.Parallel()
 	binding := func(t *testing.T, wf *workflow.Workflow, step, name string) string {
 		t.Helper()
 		s := wf.Step(step)

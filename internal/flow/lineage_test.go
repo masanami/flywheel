@@ -69,6 +69,7 @@ func (f *fixture) recordedLineage(id string) string {
 // 実行の始めに系統の名前を run_started の definition.lineage に残す。システムは自分の名前、ファイルの形と flow.json の無い
 // フォルダーの形は内部の名前、flow.json に derived_from.lineage があるフォルダーの形はその値。
 func TestRunStartedRecordsTheLineage(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, flow, want string
 		place            func(f *fixture)
@@ -186,6 +187,7 @@ func lastReview(t *testing.T, got []reviewStepResult) (string, bool) {
 // 標準のレビューの指摘のまとめ（ステップの出力と outcome）が元の名前の実行と一致する（AC-1b6460e0・AC-b402221d）。
 // 実行の記録の系統の名前も元と同じ（AC-20d8a2b9）。
 func TestDerivedCodexTicketReviewMatchesTheOriginal(t *testing.T) {
+	t.Parallel()
 	for _, builtin := range []string{"ticket-codex", "ticket-codex-claude-review"} {
 		t.Run(builtin, func(t *testing.T) {
 			var originalLineage, derivedLineage string
@@ -212,6 +214,7 @@ func TestDerivedCodexTicketReviewMatchesTheOriginal(t *testing.T) {
 // 系統の名前の記録が無い古い実行は、フローの名前で判断する: 名前が ticket-codex の実行は指摘をまとめ、
 // 別の名前の実行は flow.json の系統の名前が ticket-codex でもまとめない。
 func TestRunWithoutRecordedLineageIsJudgedByTheFlowName(t *testing.T) {
+	t.Parallel()
 	t.Run("ticket-codex", func(t *testing.T) {
 		lineage, got := runCodexReview(t, "ticket-codex", "", true)
 		if lineage != "" {
@@ -254,7 +257,7 @@ func runCodexDraftFlow(t *testing.T, name, derivedOf string, budget float64, set
 	work, repo := filepath.Join(f.ws, ".flywheel", "specs"), filepath.Join(dir, "repo")
 	writeFile(t, filepath.Join(work, "C-1.md"), "old draft", 0o600)
 	writeFile(t, filepath.Join(repo, "source.md"), "source", 0o600)
-	t.Setenv("GIT_CEILING_DIRECTORIES", f.root)
+	f.setToolEnv("GIT_CEILING_DIRECTORIES", f.root)
 
 	review := map[string]any{"outcome": "ok", "summary": "review", "findings": []any{}}
 	var responses strings.Builder
@@ -279,13 +282,11 @@ func runCodexDraftFlow(t *testing.T, name, derivedOf string, budget float64, set
 		responses.WriteString(string(msg) + "\n")
 	}
 	writeFile(t, filepath.Join(dir, "responses"), responses.String(), 0o600)
-	t.Setenv("FAKE_SPEC_DIR", dir)
-	bin := filepath.Join(f.bin, "codex")
-	t.Setenv("FLYWHEEL_CODEX_BIN", bin)
+	f.setToolEnv("FAKE_SPEC_DIR", dir)
 	// 下書きづくりのステップは、書き込みできないスレッドを開く前に config/read を送る。
-	writeFile(t, bin, `#!/bin/sh
+	f.installCodex(`#!/bin/sh
 set -eu
-`+fakeCodexHandshake+`
+` + fakeCodexHandshake + `
 n=0
 if test -f "$FAKE_SPEC_DIR/count"; then read -r n < "$FAKE_SPEC_DIR/count"; fi
 n=$((n+1))
@@ -302,7 +303,7 @@ printf '{"method":"thread/tokenUsage/updated","params":{"threadId":"thread-%s","
 sed -n "${n}p" "$FAKE_SPEC_DIR/responses"
 printf '{"method":"turn/completed","params":{"threadId":"thread-%s","turn":{"id":"turn-1","status":"completed"}}}\n' "$n"
 read -r finish
-`, 0o700)
+`)
 
 	env, out, errb := f.env()
 	env.Getwd = func() (string, error) { return work, nil }
@@ -360,6 +361,7 @@ func comparableContract(t *testing.T, d map[string]any, name string) map[string]
 // 同じステップの結果を入れたとき、系統の名前が spec-draft-codex のフォルダーの形の定義の契約の出力は、spec-draft-codex の
 // 実行のものと一致する（AC-072a1afc）。予算が足りないときも、同じく待たずに失敗で終わる。
 func TestDerivedSpecDraftCodexContractMatchesTheOriginal(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		budget float64
@@ -401,6 +403,7 @@ func TestDerivedSpecDraftCodexContractMatchesTheOriginal(t *testing.T) {
 // 系統の名前の記録が無い古い実行の契約の出力は、フローの名前で判断する: 名前が spec-draft-codex の実行だけが、
 // runtime の記録から下書きの版の facts を出す。
 func TestContractOfRunWithoutRecordedLineageFollowsTheFlowName(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, derivedOf string
 		versioned       bool
@@ -439,6 +442,7 @@ func otherLineage(name string) func(*fixture) {
 
 // システムと同じ名前のフォルダーの flow.json に別の系統の名前を書いても、標準のレビューの指摘のまとめは外れない。
 func TestSameNameWithOtherLineageKeepsTheStandardReview(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"ticket-codex", "ticket-codex-claude-review"} {
 		t.Run(name, func(t *testing.T) {
 			lineage, got := runCodexReview(t, name, name, false, otherLineage(name))
@@ -456,6 +460,7 @@ func TestSameNameWithOtherLineageKeepsTheStandardReview(t *testing.T) {
 // 起動・runtime による下書きの保存・runtime の記録からの版の facts・予算の上限での失敗）は外れない。
 // 偽の codex は、書き込みできないスレッドの起動でなければ失敗する。
 func TestSameNameWithOtherLineageKeepsTheSpecDraftHandling(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		budget float64
@@ -489,6 +494,7 @@ func TestSameNameWithOtherLineageKeepsTheSpecDraftHandling(t *testing.T) {
 
 // 予算の上限で失敗にするかは、フローの名前か系統の名前のどちらかが当たれば失敗にする。
 func TestFailOnBudgetFollowsTheNameOrTheLineage(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, lineage string
 		want          bool
@@ -519,6 +525,7 @@ func TestFailOnBudgetFollowsTheNameOrTheLineage(t *testing.T) {
 // flow.json の系統の名前を ticket にしたフォルダーの形の定義でも、allow_pr_merge を書いていない merge のステップには
 // gh pr merge の拒否が渡る（系統の名前はマージの許しに使わない）。
 func TestLineageDoesNotLiftTheMergeDenial(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.folderFlow("my-ticket")
 	path := filepath.Join(dir, "flow.yaml")

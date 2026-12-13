@@ -12,6 +12,7 @@ import (
 // The built-in reflect checks the integration head exactly once, before presenting
 // its review gate. A red or malformed declaration cannot reach land.
 func TestReflectPromotionGate(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, declaration string
 		wantState         string
@@ -54,7 +55,7 @@ echo "gate stderr" >&2
 			git(t, f.repo, "checkout", "-q", "main")
 			f.setPR("OPEN", head, "")
 			f.ghFile("pr-list", fmt.Sprintf(`[{"number":7,"url":"https://github.com/o/r/pull/7","baseRefName":"main","headRefName":%q,"headRefOid":%q,"isCrossRepository":false,"isDraft":false}]`, f.branch, head))
-			t.Setenv("FLYWHEEL_WORKSPACE", filepath.Join(f.root, "not-the-workspace"))
+			f.setRunnerEnv("FLYWHEEL_WORKSPACE", filepath.Join(f.root, "not-the-workspace"))
 			if c.custom {
 				// An existing complete replacement has no promotion gate, and is
 				// not required by core to add one.
@@ -187,5 +188,79 @@ echo "gate stderr" >&2
 				}
 			}
 		})
+	}
+}
+
+// flywheel#1922: reflect が受けた PR に、入れる操作（land）の後で宛先の最新を取り込んで push したとき、取り込む前の先頭に手動で起動した
+// CI の run があれば、新しい先頭でも同じ CI を PR のブランチで起動してから（結果は待たない）、昇格前の検査を通ってレビュー待ちへ戻る。
+// 作業ツリーは detached なので、起動する先は受けた PR のブランチの名前。宛先へは入れない（新しい先頭の承認を待つ）。
+func TestReflectLandPushDispatchesCIAtTheNewHead(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "5.3.0")
+	f.branch = "integration/c-1"
+	git(t, f.repo, "checkout", "-q", "-b", f.branch)
+	writeFile(t, filepath.Join(f.repo, "work.txt"), "work\n", 0644)
+	git(t, f.repo, "add", ".")
+	git(t, f.repo, "commit", "-qm", "integration")
+	git(t, f.repo, "push", "-q", "origin", f.branch)
+	head := f.originHead()
+	git(t, f.repo, "checkout", "-q", "main")
+	f.setPR("OPEN", head, "")
+	f.ghFile("pr-list", fmt.Sprintf(`[{"number":7,"url":"https://github.com/o/r/pull/7","baseRefName":"main","headRefName":%q,"headRefOid":%q,"isCrossRepository":false,"isDraft":false}]`, f.branch, head))
+	env, out, errb := f.env()
+	code := Start(env, StartOptions{Name: "reflect", PermissionMode: "auto", DelegatedRun: "R-1", Inputs: []string{"artifact_ref=" + f.branch}})
+	d := decodeDoc(t, out.String())
+	if code != ExitOK || d.RunID == nil {
+		t.Fatalf("start %d: %s\n%s", code, out, errb)
+	}
+	id := *d.RunID
+	f.waitState(id, "waiting")
+	f.waitRunnerExit(id)
+
+	// 宛先が動いた。取り込む前の先頭には、人が手動で起動した run がある。起動の後の一覧には、取り込みの後の先頭（@HEAD@）の run が現れる。
+	writeFile(t, filepath.Join(f.repo, "base.txt"), "new base\n", 0644)
+	git(t, f.repo, "add", "base.txt")
+	git(t, f.repo, "commit", "-qm", "advance base")
+	git(t, f.repo, "push", "-q", "origin", "main")
+	f.ghFile("pr-head-ref", f.origin+"\nrefs/heads/"+f.branch+"\n")
+	f.setToolEnv("FAKE_GH_LINUX_CI", abs(t, "testdata/scripts/fake-gh-linux-ci.sh"))
+	f.setRunnerEnv("LINUX_CI_DISCOVER_TIMEOUT", "30")
+	old := fmt.Sprintf(`{"databaseId":21,"headSha":%q,"status":"completed","conclusion":"success","url":"https://github.com/o/r/actions/runs/21"}`, head)
+	f.ghFile("run-list.before", "["+old+"]")
+	f.ghFile("run-list.after", `[{"databaseId":22,"headSha":"@HEAD@","status":"queued","conclusion":"","url":"https://github.com/o/r/actions/runs/22"},`+old+"]")
+	f.ghFile("run-head-ref", f.origin+"\nrefs/heads/"+f.branch+"\n")
+
+	if _, errOut, code := f.resume(ResumeOptions{ID: id, Unit: "main", Input: "land", HasInput: true, ApprovedRef: head}); code != ExitOK {
+		t.Fatalf("resume %d: %s", code, errOut)
+	}
+	f.waitState(id, "waiting")
+	f.waitRunnerExit(id)
+
+	merged := f.originHead()
+	if merged == head || f.merges() != 0 {
+		t.Fatalf("head: %s -> %s merges=%d, want a pushed merge commit and no merge into the base", head, merged, f.merges())
+	}
+	joined := strings.Join(f.lightEvents(id).all, " ")
+	for _, want := range []string{"land:behind→land-sync", "land-sync:synced→land-push", "land-push:pushed→land-ci", "land-ci:started→promotion-gate"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("transitions lack %q: %s", want, joined)
+		}
+	}
+	calls, _ := os.ReadFile(filepath.Join(f.ghDir, "calls"))
+	if !strings.Contains(string(calls), "workflow\trun\tCI\t--ref\t"+f.branch+"\n") {
+		t.Errorf("CI was not dispatched at the branch of the pull request:\n%s", calls)
+	}
+	var doc struct {
+		Outcome     string `json:"outcome"`
+		CommitSHA   string `json:"commit_sha"`
+		PreviousSHA string `json:"previous_sha"`
+		Branch      string `json:"branch"`
+	}
+	u := f.load(id).Unit(mainUnit)
+	if err := json.Unmarshal(u.Outputs["land-ci"], &doc); err != nil || doc.Outcome != "started" || doc.CommitSHA != merged || doc.PreviousSHA != head || doc.Branch != f.branch {
+		t.Fatalf("land-ci output = %s (%v), want started at the merged head %s after %s on %s", u.Outputs["land-ci"], err, merged, head, f.branch)
+	}
+	if u.Gate == nil || u.Gate.Gate != "review" {
+		t.Fatalf("after the land-ci = %+v, want the review wait", u.Gate)
 	}
 }

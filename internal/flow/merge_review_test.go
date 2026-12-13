@@ -78,6 +78,7 @@ func (f *fixture) assertPath(id string, want ...string) {
 }
 
 func TestReadyIntoTheIntegrationBranchReviewsThenLandsByTheMachineStep(t *testing.T) {
+	t.Parallel()
 	f, id, head := mergeReviewRun(t)
 	f.reviewMerge("approve", head)
 	f.ghFile("merge.then", prViewJSON("MERGED", head, integrationBase, false))
@@ -104,6 +105,7 @@ func TestReadyIntoTheIntegrationBranchReviewsThenLandsByTheMachineStep(t *testin
 }
 
 func TestMergeReviewBlockedStopsAtTheHumanGateWithoutLanding(t *testing.T) {
+	t.Parallel()
 	f, id, head := mergeReviewRun(t)
 	f.reviewMerge("blocked", head)
 	f.ready(id)
@@ -120,6 +122,7 @@ func TestMergeReviewBlockedStopsAtTheHumanGateWithoutLanding(t *testing.T) {
 
 // merge は確かめを満たさなければ入れない。レビュー待ちへ戻す結果は review-human で止まり、ほかは失敗で終わる。
 func TestMergeStepDoesNotLandWhenACheckFails(t *testing.T) {
+	t.Parallel()
 	otherHead := strings.Repeat("a", 40)
 	for _, c := range []struct {
 		name     string
@@ -201,9 +204,10 @@ func (f *fixture) advanceBase(file, content string) string {
 	return git(f.t, clone, "rev-parse", "HEAD")
 }
 
-// behind なら、宛先の最新をマージのコミットで取り込んで push し、レビュー待ちへ戻る。rebase も強制 push もしない
+// behind なら、宛先の最新をマージのコミットで取り込み、品質ゲート（quality）を通して push し、レビュー待ちへ戻る。rebase も強制 push もしない
 // （元の先頭が、新しい先頭の 1 つ目の親として残る）。origin は強制 push を拒む。
 func TestMergeBehindSyncsWithAMergeCommitAndReturnsToReview(t *testing.T) {
+	t.Parallel()
 	f, id, head := mergeReviewRun(t)
 	git(t, f.origin, "config", "receive.denyNonFastForwards", "true")
 	baseHead := f.advanceBase("other.txt", "base moved\n")
@@ -212,7 +216,7 @@ func TestMergeBehindSyncsWithAMergeCommitAndReturnsToReview(t *testing.T) {
 	f.ready(id)
 	f.reviewWait(id)
 
-	f.assertPath(id, "merge:behind→merge-sync", "merge-sync:synced→merge-push", "merge-push:pushed→review")
+	f.assertPath(id, "merge:behind→merge-sync", "merge-sync:synced→quality", "quality:pass→publish", "publish:updated→ci", "linux-ci:not_needed→review")
 	if n := f.merges(); n != 0 {
 		t.Errorf("gh pr merge was called %d times", n)
 	}
@@ -220,13 +224,15 @@ func TestMergeBehindSyncsWithAMergeCommitAndReturnsToReview(t *testing.T) {
 	if got, want := git(t, f.origin, "rev-list", "--parents", "-n", "1", pushed), pushed+" "+head+" "+baseHead; got != want {
 		t.Errorf("the pushed head and its parents = %q, want %q (a merge commit on top of the reviewed head)", got, want)
 	}
-	if u := f.load(id).Unit(mainUnit); !strings.Contains(u.Gate.Detail, "宛先へは入れていない") {
-		t.Errorf("the review wait lacks the merge-push detail: %q", u.Gate.Detail)
+	if got := f.lastQualitySHA(id); got != pushed {
+		t.Errorf("quality_gate.commit_sha = %s, want the pushed PR head %s", got, pushed)
 	}
 }
 
-// 取り込みが衝突したら merge-sync-resolve が直し、マージのコミットを push してレビュー待ちへ戻る。
+// 取り込みが衝突したら merge-sync-resolve が直し、直したマージのコミットも品質ゲートを通してから push してレビュー待ちへ戻る
+// （衝突を直した後の再入の取り込みは synced で返る）。
 func TestMergeSyncConflictIsResolvedByTheResolveStep(t *testing.T) {
+	t.Parallel()
 	f, id, _ := mergeReviewRun(t)
 	wt := f.load(id).Unit(mainUnit).ActiveWorkspace()
 	// 作業ブランチと宛先が同じファイルを別の中身で足す。
@@ -245,12 +251,16 @@ func TestMergeSyncConflictIsResolvedByTheResolveStep(t *testing.T) {
 	f.ready(id)
 	f.reviewWait(id)
 
-	f.assertPath(id, "merge:behind→merge-sync", "merge-sync:conflict→merge-sync-resolve", "merge-sync-resolve:resolved→merge-sync", "merge-push:pushed→review")
+	f.assertPath(id, "merge:behind→merge-sync", "merge-sync:conflict→merge-sync-resolve", "merge-sync-resolve:resolved→merge-sync", "merge-sync:synced→quality", "quality:pass→publish", "linux-ci:not_needed→review")
 	git(t, f.origin, "merge-base", "--is-ancestor", head, f.originHead())
+	if got := f.lastQualitySHA(id); got != f.originHead() {
+		t.Errorf("quality_gate.commit_sha = %s, want the pushed PR head %s", got, f.originHead())
+	}
 }
 
 // merge-review の後、入れている間に runner が居なくなったら、別の待ちへ移らずに失敗で終える。
 func TestRunnerLostWhileLandingAfterMergeReviewFailsTheRun(t *testing.T) {
+	t.Parallel()
 	f, id, head := mergeReviewRun(t)
 	f.reviewMerge("approve", head)
 	f.ghFile("merge.kill", "")
@@ -268,6 +278,7 @@ func TestRunnerLostWhileLandingAfterMergeReviewFailsTheRun(t *testing.T) {
 
 // merge-review が予算の上限で止まり、上げて続けた後も、入れている間に runner が居なくなれば失敗で終える。
 func TestRunnerLostAfterRaisingTheBudgetOfMergeReviewStillFailsTheRun(t *testing.T) {
+	t.Parallel()
 	f, id, head := mergeReviewRun(t)
 	overBudget := strings.Replace(claudeStructured(map[string]any{}, 3.1),
 		`"subtype":"success","is_error":false`, `"subtype":"error_max_budget_usd","is_error":true`, 1)
@@ -291,6 +302,7 @@ func TestRunnerLostAfterRaisingTheBudgetOfMergeReviewStillFailsTheRun(t *testing
 // 前に始めた実行（記録した定義の merge が llm で allow_pr_merge: true）は、再開しても始めたときの定義の写しで動き、
 // merge のステップには gh pr merge の拒否を渡さない。
 func TestRunStartedWithTheLLMMergeStepResumesWithItsOwnDefinition(t *testing.T) {
+	t.Parallel()
 	f, id, _ := mergeReviewRun(t)
 	f.rewriteRecordedDefinition(id, "ticket-light", filepath.Join("testdata", "pre-merge-review", "ticket-light.yaml"))
 	f.respond(4, claudeStructured(map[string]any{"outcome": "merged", "summary": "merged"}, 0.5))
@@ -308,6 +320,7 @@ func TestRunStartedWithTheLLMMergeStepResumesWithItsOwnDefinition(t *testing.T) 
 // Codex の版には、宣言の無い merge を許す移行の扱いが当たらないので、柵が gh pr merge を許すか（--allow-merge）は
 // 記録した定義の allow_pr_merge だけで決まる。前に始めた実行の merge には許し、いまの定義の merge-review には許さない。
 func TestCodexFenceAllowsMergeOnlyInRunsStartedWithTheLLMMergeStep(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, step, state string
 		old               bool
@@ -393,6 +406,7 @@ func (f *fixture) rewriteRecordedDefinition(id, name, old string) {
 
 // ワークスペースに定義を置かずに、システムの ticket 系の名前を渡した検査は通る。
 func TestCheckPassesForEveryBuiltinTicketFlow(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	if _, err := os.Stat(FlowsDir(f.ws)); !os.IsNotExist(err) {
 		t.Fatalf("the workspace has definitions: %v", err)

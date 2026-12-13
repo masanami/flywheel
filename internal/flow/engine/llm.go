@@ -178,6 +178,14 @@ func (e *Engine) launchLLM(ctx context.Context, st *runstate.State, u *runstate.
 		started.SessionID = newUUID()
 		args = append(args, "--session-id", started.SessionID)
 	}
+	// 渡す定義は、新しい会話にも続きにも、毎回写しから同じ作り方で付ける。壊れた定義・読めない写し・長すぎる値は起動しない。
+	agentsValue, missingAgents, err := e.agentsArg(step)
+	if err != nil {
+		return notLaunched("step_error", fmt.Sprintf("step %s: %v; the step is not launched", step.ID, err))
+	}
+	if agentsValue != nil {
+		args = append(args, "--agents", string(agentsValue))
+	}
 	args = append(args, "--max-budget-usd", formatUSD(granted))
 	schema, err := claudeSchemaArg(step.OutputSchema.Path)
 	if err != nil {
@@ -240,6 +248,7 @@ func (e *Engine) launchLLM(ctx context.Context, st *runstate.State, u *runstate.
 	}
 	defer func() { _ = stderr.Close() }()
 
+	e.warnMissingAgents(step, missingAgents)
 	cmd := exec.Command(e.claudeBin(), args...)
 	cmd.Dir = e.dirFor(u)
 	cmd.Env = effortEnv(e.claudeEnv(), step, started.Effort)

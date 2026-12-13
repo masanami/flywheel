@@ -153,7 +153,7 @@ steps:
 
   e2e:                                              # 実物を動かす確かめ。追加したテストはコミットしない（後の commit がほかの変更と一緒にコミットする）
     kind: llm
-    prompt: prompts/ticket-v2-e2e.md                # /create-e2e まで。/explain-e2e は runtime の外
+    prompt: prompts/ticket-v2-e2e.md                # スキルに頼らず、指示文だけで実物を動かす確かめを行う
     model: $models.main
     effort: $efforts.main
     add_dirs: [ $steps.resolve.task_dir ]
@@ -167,7 +167,7 @@ steps:
       fail: { goto: fix, with: { failure: $steps.e2e.failure_summary },
               limit: rework, exhausted: { fail: e2e } }
 
-  self-review:                                      # レビューのステップ。レビュアー（と指摘を疑う役・Codex）を並べて呼び、指摘を返す（直さない）
+  self-review:                                      # レビューのステップ。レビュアー（指示文の @名前 が指す定義。と指摘を疑う役・Codex）を並べて呼び、指摘を返す（直さない）
     kind: llm
     prompt: prompts/ticket-v2-self-review.md
     model: $models.main
@@ -177,8 +177,6 @@ steps:
     with: { issue: $steps.resolve.issue, task_file: $steps.resolve.task_file, base: $steps.resolve.base,
             critical_design: $steps.analyze.critical_design,
             criteria_tests: $steps.implement.criteria_tests,                            # 受入基準と試験の対応表（implement の出力）
-            reviewers: "claude-harness:code-reviewer,claude-harness:design-reviewer",   # 使うレビュアー（カンマ区切り）
-            verifier: "claude-harness:finding-verifier",                                # 指摘を疑う役（置かないなら none）
             fix_threshold: medium,                                                      # 直すべき指摘とみなす重さの境目（high・medium・low）
             codex_review: "on" }                                                        # Codex のレビューを並べるか（on・off）
     output: schemas/self-review-result.json
@@ -281,7 +279,7 @@ steps:
 
   quality:                                          # push するコミットに対して品質ゲートを機械で回し、結果を SHA と一緒に残す（PR へ出す先頭のコミットごとに 1 回）
     kind: command
-    run: quality-gate                               # scripts/quality-gate.sh: base の .claude-harness/quality-gate.json → plugin/scripts/quality-check-runner.sh
+    run: repo-quality-gate                          # scripts/repo-quality-gate.sh: base の .claude-harness/quality-gate.json → scripts/lib/quality-check-runner.sh（プラグインに頼らない）
     with: { base: $steps.resolve.base }
     output: schemas/quality-gate.json
     outcome_field: result
@@ -334,14 +332,14 @@ steps:
 
   ci:
     kind: command
-    run: ci-wait-pr                                 # scripts/ci-wait-pr.sh → plugin/scripts/ci-wait.sh
+    run: pr-ci-wait                                 # scripts/pr-ci-wait.sh → scripts/lib/ci-wait.sh（プラグインに頼らない）
     with: { pr: $steps.publish.pr_number, base: $steps.resolve.base }   # base: CI の運用の宣言を読む宛先（#363）
     output: schemas/ci-wait.json
     outcome_field: ci
     timeout: 20m
     on:
       green: linux-ci                               # #1536: Linux で壊れうる変更なら、レビュー待ちの前に Linux の CI を回す（linux-ci）
-      none:  linux-ci                               # CI 未設定は green 相当
+      none:  linux-ci                               # PR にチェックが 1 つも現れない（CI 未設定）は止めず、green 相当で次へ進む
       skipped: linux-ci                               # #363: 宣言が after-merge。PR では CI が走らない（マージの後だけ。待たない）
       red:   { goto: fix, with: { failure: $steps.ci.failure_log_excerpt },
                limit: rework, exhausted: { fail: ci_red } }
@@ -431,10 +429,26 @@ steps:
     action: push
     with: { pr: $steps.publish.pr_number, base: $steps.resolve.base }
     on:
-      pushed:    { gate: review, detail: $steps.land-push.detail }
+      pushed:    land-ci                            # flywheel#1915: 新しい先頭の CI を起動してから、レビュー待ちへ戻る
       unchanged: { gate: review, detail: $steps.land-push.detail }
       rejected:    { fail: push_rejected }
       unavailable: { fail: push_failed }
+
+  land-ci:                                          # flywheel#1915: 取り込みで動いた新しい先頭の CI を起動する（取り込む前の先頭に、手動で起動した run があったときだけ）
+    kind: command
+    run: land-ci                                    # scripts/land-ci.sh: 結果は待たない（呼び出し元が、新しい先頭のチェックが終わるのを待ってから入れる）。linux-ci の規則は使わない
+    with: { base: $steps.resolve.base, head: $steps.land-push.head_sha, prev: $steps.land.head_sha }
+    output: schemas/land-ci.json
+    outcome_field: outcome
+    timeout: 5m
+    on:                                             # どの結果でも、取り込みの説明を添えてレビュー待ちへ戻る（起動できなくても止めない）
+      started:    { gate: review, detail: $steps.land-push.detail }
+      not_needed: { gate: review, detail: $steps.land-push.detail }
+      disabled:   { gate: review, detail: $steps.land-push.detail }
+      unverified: { gate: review, detail: $steps.land-push.detail }
+      step_timeout:   { gate: review, detail: $steps.land-push.detail }   # 時間切れ・スクリプトの誤り・型に合わない出力でも、push まで済んだ実行を失敗で終えない
+      step_error:     { gate: review, detail: $steps.land-push.detail }
+      invalid_output: { gate: review, detail: $steps.land-push.detail }
 
   respond:
     kind: llm

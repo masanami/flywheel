@@ -132,7 +132,7 @@ func (e *Engine) executeAttempt(ctx context.Context, st *runstate.State, u *runs
 	cmd := exec.Command("bash", append([]string{script}, args...)...)
 	cmd.Dir = e.dirFor(u)
 	cmd.Env = e.childEnv()
-	if st.QualityGates != nil && (step.Run == "quality-gate" || step.Run == "promotion-gate") {
+	if st.QualityGates != nil && RunsQualityGateScript(step.Run) {
 		profile, err := json.Marshal(st.QualityGates)
 		if err != nil {
 			if rerr := record(); rerr != nil {

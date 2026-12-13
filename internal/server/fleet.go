@@ -50,6 +50,13 @@ type Fleet struct {
 	closed atomic.Bool
 }
 
+// setFlowExecutable は、以後に開くストアへ渡す自分の実行ファイルのパスを決める（Serve の前に呼ぶ）。
+func (f *Fleet) setFlowExecutable(path string) {
+	for _, e := range f.entries {
+		e.flowExecutable = path
+	}
+}
+
 // errFleetClosed は、閉じた Fleet のストアを借りようとしたときの理由。
 var errFleetClosed = errors.New("the server is shutting down")
 
@@ -60,8 +67,10 @@ type fleetEntry struct {
 	mu     sync.RWMutex
 	latest int         // バイナリの知る最新のスキーマ版（NewFleet が設定）
 	store  *core.Store // state が ok の間だけ保持する
-	state  string
-	err    error
+	// flowExecutable は開いたストアへ渡す自分の実行ファイルのパス（空なら渡さない）。
+	flowExecutable string
+	state          string
+	err            error
 }
 
 // NewFleet は宣言の順にワークスペースを並べた Fleet を作る。ストアはここでは
@@ -223,6 +232,9 @@ func (e *fleetEntry) refresh(ctx context.Context) {
 	s, err := core.OpenWorkspace(e.path)
 	switch {
 	case err == nil:
+		if e.flowExecutable != "" {
+			s.SetFlowExecutable(e.flowExecutable)
+		}
 		e.set(s, StateOK, nil)
 	case errors.Is(err, core.ErrStoreNotFound):
 		e.set(nil, StateStoreNotFound, err)

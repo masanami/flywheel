@@ -21,6 +21,7 @@ func (f *fixture) addDispatchableCI() {
 }
 
 func TestLinuxCIRecordIsInTheContractAndAnUnverifiedRunDoesNotStopTheFlow(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.addDispatchableCI()
 	id := f.runToReview()
@@ -56,7 +57,7 @@ func TestLinuxCIRecordIsInTheContractAndAnUnverifiedRunDoesNotStopTheFlow(t *tes
 func (f *fixture) fakeLinuxCI(head string, conclusions ...string) {
 	f.t.Helper()
 	t := f.t
-	t.Setenv("FAKE_GH_LINUX_CI", abs(t, "testdata/scripts/fake-gh-linux-ci.sh"))
+	f.setToolEnv("FAKE_GH_LINUX_CI", abs(t, "testdata/scripts/fake-gh-linux-ci.sh"))
 	f.ghFile("run-list.before", `[]`)
 	f.ghFile("run-log", "--- FAIL: TestPtyWidth\nwidth 80 != 79\n")
 	for n := 1; n <= 2*len(conclusions)+2; n++ {
@@ -86,6 +87,7 @@ func (f *fixture) humanPushThenRespond(file string) string {
 
 // Linux の CI が落ちたら、失敗ログを fix へ渡し、直した後の新しい run を回し直して、通ればレビュー待ちへ進む。
 func TestLinuxCIFailureGoesToFixAndTheNextRunPassesToReview(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.addDispatchableCI()
 	id := f.runToReview()
@@ -115,6 +117,7 @@ func TestLinuxCIFailureGoesToFixAndTheNextRunPassesToReview(t *testing.T) {
 
 // 直しても Linux の CI が落ち続けたら、直しの回数の上限（rework）で、linux_ci_red として失敗で終える。
 func TestLinuxCIFailureEndsTheRunWhenTheReworkLimitIsUsedUp(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.addDispatchableCI()
 	id := f.runToReview()

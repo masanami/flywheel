@@ -6,6 +6,7 @@
 - M1 の機能仕様: [docs/features/m1-core.md](features/m1-core.md)
 - M4.5 の機能仕様: [docs/features/m4.5-learning-and-self-improvement.md](features/m4.5-learning-and-self-improvement.md)
 - M5 の機能仕様: [docs/features/m5-tom-migration-and-switchover.md](features/m5-tom-migration-and-switchover.md)
+- フローの画面の機能仕様（一覧・系統樹・詳細・複製。試作つき）: [docs/features/flow-screen/flow-screen.md](features/flow-screen/flow-screen.md)
 - 経緯: [claude-flywheel#99](https://github.com/masanami/claude-flywheel/issues/99)（方針変更と前提決定の記録）
 
 > **この文書の読み方** — 各項目には確度を付けている。
@@ -548,12 +549,19 @@ UI サーバが落ちていても、端末の CLI で承認できる（P6 を保
 > - **受入基準と試験の対応表**: `implement` が受入基準 1 件ごとの確かめ方（試験・E2E・人が確かめる）と試験の名前または理由を返し、PR の本文の「受入基準と試験の対応」の節（「振る舞いの一覧」の前。1 基準 1 行）に runtime が転記する。表は `implement` が返したものを載せ、E2E のケースの名前は `e2e` の出力に残り、本文の末尾の注記が表の出どころを示す。
 > - **通過条件の 3 つの水準**: 止める（`deviation`・`failure` で人の判断待ちか失敗へ）／記録して進む（`unverified`・`manual` の理由・残指摘に書いて先へ進み、PR の本文に載る）／確かめない（出力にも遷移にも出さない）。
 > - **品質ゲートを回す単位**: 全体の検査は `quality` のステップだけが、PR へ出す先頭のコミットごとに 1 回（最初の `publish` の前・レビュー対応の push の後・レビュー待ちの間に先頭が動いたとき）回す。実装・直す・E2E のステップの中では回さない。
+> - **サブエージェントの定義（`@名前`。flywheel#1826 の②・C-83。仕様は `docs/features/subagent-definitions.md`）**: `claude` を主体にする `llm` のステップの指示文に `@名前` と書くと、flywheel がその名前の定義を選び、起動のたびに `claude --agents <JSON>` で渡す（`session: continue` や時間切れの後の続きの起動でも毎回渡す。続きの会話に定義が残ることに頼らない）。
+>   - **置き場と解決の順**: システムの定義は埋め込んだ資材の `workflows/agents/<名前>.md`（組み込みは 5 つ: `code-reviewer`・`design-reviewer`・`finding-verifier`・`design-deviation-verifier`・`attestation-verifier`）。組み込みのフローはシステムの定義だけ。ワークスペースのファイルの形は共有の `.flywheel/flows/agents/<名前>.md` を先に、無ければシステムの定義。フォルダーの形はフローのフォルダーの `agents/<名前>.md` だけ（共有にもシステムにも落ちない）。実行を始めるとき、指す定義を実行のフォルダの写し（`definition/agents/`）へ写し、実行はその写しから読む。
+>   - **拾い方**: 指示文の本文だけを読む（`with` の値や実行が添えるデータは見ない。Codex のステップは拾わない）。フェンスのコードブロックとインラインのコードの中の `@` は拾わない。検査と実行は同じ関数（`internal/flow/workflow` の `AgentMentions`）を使う。
+>   - **渡し方**: `--agents` の鍵は、定義のある `@名前`。値は `description`・`prompt`（frontmatter を除いた本文）と、あれば `tools`・`disallowedTools`・`model`・`effort`。`skills` などの鍵は渡さない。値が 131072 バイト以上、または指す定義が壊れているときは、ステップを起動せず `step_error` にする。定義の無い `@名前` は止めず、標準エラーへ知らせを 1 行出す。`agent:`（プラグインの `--agent`）は変えない。
+>   - **検査の知らせ**: `flywheel flow check` は定義ごとに `notices` を出す。定義の無い `@名前`・渡さない frontmatter の鍵が知らせ（`ok` は真のまま、終了コードは 0）。壊れた定義（YAML・`name` の食い違い・`description` なし・普通のファイルでない）と値の長さの超過は誤り。
+>   - **ハッシュの材料**: `content_sha256` に、`@名前` が指して実行に使う定義を `agents/<名前>.md` の相対パスで入れる。`@名前` を持たないフロー（ticket・ticket-light とその派生ほか）の値は変わらない。`agent:` が指すプラグインの定義は入れない。`flywheel flow copy` は、元が実行に使う定義を新しいフォルダーの `agents/` と `origin/agents/` へバイト単位で同じに写す。
+>   - **`ticket-v2` のレビュー**: `self-review` の `with` から `reviewers`・`verifier` を外し、指示文の `@code-reviewer`・`@design-reviewer`・`@finding-verifier` で構成を決める。`implement` の懐疑的な確かめの役も `@design-deviation-verifier`・`@attestation-verifier`。Codex のレビューを並べて呼ぶ部分（`claude-harness-run`）はこの区切りでは変えない（C-84）。
 
 > **下書きづくりのフロー（要求から計画まで S2b-1）**: システムのフロー `spec-draft` は、操作の `flow` に書ける値に入れない。core が、対象のリポジトリが使う `flow` の形の委譲先で、タスクを持たない契約の実行（種類 `spec`）として始める（§7「計画を作る判断点」）。`flow` の形の委譲先の宣言には、任意のキー `spec_draft_budget_usd`（下書きづくり 1 回の上限額）を足した。
 
 > **フローの移植の区切り S2 で実装済み（2026-11-24 の決定）— `models` を外した**: モデル・effort・Codex のレビューを使うかは、フローの定義（埋め込んだ YAML と指示文）に書いて固定し、委譲先の宣言では差し替えない。S1 で入れた宣言の `models` と `flywheel flow start` の `--model` は外した（どちらも誤りになる。宣言は設定の誤り、`--model` は使い方の誤り）。フローの定義の中の変数 `models`・`efforts` は残す（最上位の `efforts` の値は `low`・`medium`・`high`・`xhigh`・`max` の 5 つで、ステップは `$efforts.<名前>` で指し、指せるのは `llm` のステップだけ）。標準のフロー `ticket` の実装のステップは、Codex のレビューを `/self-review` と並べて走らせる（Codex の費用は flywheel の費用・予算に数えない。Codex が使えなくても止めない）。変えたいときは、値を差し替えずにフローを使い分ける。契約（版 1 のまま）の `steps` の要素には、任意の欄 `effort` を足した。
 
-> **フローのカスタマイズの区切り S1（2026-11-28 の決定）— ワークスペースの定義**: ワークスペースの `.flywheel/flows/<名前>.yaml` に、フローの定義を丸ごと置ける（システムとの差分だけを書く上書きは受けない）。システムと同じ名前ならシステムを置き換え、システムに無い名前は、委譲先の宣言の操作の `flow` に並べたときだけ計画を作る判断点（J2）が選べる（操作の `flow` に書ける値は、名前の形 `^[a-z][a-z0-9-]*$` に合う名前。`reflect`・`spec-draft` を除く）。置いた定義の指示文はワークスペースの `.flywheel/flows/` の下に置け、置いていない指示文と、出力の型・つなぎのスクリプトはシステムのものを使う。
+> **フローのカスタマイズの区切り S1（2026-11-28 の決定）— ワークスペースの定義**: ワークスペースの `.flywheel/flows/<名前>.yaml` に、フローの定義を丸ごと置ける（システムとの差分だけを書く上書きは受けない）。システムと同じ名前ならシステムを置き換え、システムに無い名前は、委譲先の宣言の操作の `flow` に並べたときだけ計画を作る判断点（J2）が選べる（操作の `flow` に書ける値は、名前の形 `^[a-z][a-z0-9-]*$` に合う名前。`reflect`・`spec-draft` を除く）。置いた定義の指示文はワークスペースの `.flywheel/flows/` の下に置け、置いていない指示文はシステムのものを使う。（S6 の決定: 利用者のスクリプトも、置き場の `scripts/`〔ファイルの形は `.flywheel/flows/scripts/`、フォルダーの形は `<フォルダー>/scripts/`〕に置け、定義の `kind: command` のステップの `run: <名前>` から呼べる。システムのスクリプトと同じ相対パスの名前は使えず、システムの定義はワークスペースのスクリプトを見ない。出力の型（`schemas/`）はシステムだけで、ワークスペースには置けない。）
 > - **写す口と確かめる口**: `flywheel flow export <名前>` がシステムの定義を置き場へ書き出す（定義だけ。既にあれば上書きしない）。`flywheel flow check` が置いた定義をシステムと同じ規則で検査し、悪い所をファイルと場所つきで示す（すべて通れば 0、1 つでも通らなければ 0 以外）。
 > - **選ぶ目安**: システムのフロー以外の名前の定義は、定義の説明（`description`。500 文字以内）を、計画を作る判断点の入力の操作の行の末尾に「｜目安: <説明>」として出す。core は定義の YAML を読まず、`flow check --json` の出力の `description` を受け取る。説明が空・確かめを通らない・確かめられないときは付けない（保留も誤りも出さない）。
 > - **委譲の前の確かめ**: `flow` の形の委譲先でタスクの委譲を始める前に、core が同じ実行ファイルの `flow check --json <そのタスクのフローの名前>` を呼ぶ。通らなければ委譲を始めず、オーナーを待つ保留（どの定義のどこが悪いか）を立てる。システムの定義へ切り替えて動かすことはしない。ほかの課題の委譲と、委譲以外の段は続ける。次のサイクルで確かめ直し、通れば保留を core が閉じて（作業ログに残る）委譲を始める。確かめ自体ができないときは、始めるコマンドが失敗したときと同じに扱う。

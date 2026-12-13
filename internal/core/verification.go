@@ -131,7 +131,10 @@ const (
 	actionGoalAttach            attestedAction = "goal_attach"
 	actionGoalDetach            attestedAction = "goal_detach"
 	actionSettingsEdit          attestedAction = "settings_edit"
-	actionPriority              attestedAction = "priority" // 分類した後の優先度の変更（flywheel#1726。画面からは受けない）
+	actionFlowCopy              attestedAction = "flow_copy"       // フローの複製（画面の複製の API。CLI の flow copy は core を通らない）
+	actionConnectorsEdit        attestedAction = "connectors_edit" // 宣言（connectors.json）への操作の追記。画面からは受けない
+	actionPriority              attestedAction = "priority"        // 分類した後の優先度の変更（flywheel#1726。画面からは受けない）
+	actionTaskFlow              attestedAction = "task_flow"       // 未着手のタスクの操作とフローの付け替え（画面からは受けない）
 )
 
 // actionForTransition は本人確認つきの遷移（遷移表の RequiresVerification）の
@@ -174,13 +177,13 @@ type verificationRegistryEntry struct {
 // 崩れないようにする）。(cli, tty_confirm)・(cli, relayed) は全操作、(ui, none) は計画の承認・
 // 保留を外した完了確認（T13。同時に課題の未承認の release を承認する。宣言の chat_approvable_operations が
 // release を含むときだけ。transitionGateInTx が照らす）・本番反映の保留つきの完了確認（T14。宣言が release を
-// 含まないときに画面が使う）・課題の差し戻し（計画の却下 T6 と完了の差し戻し T15）・提案の見送り（T23）・選ぶだけの回答（経路 ui の回答の限りは checkUIAnswer）・目標を足す／直す／取り下げる・設定の変更（agent.json の 3 欄。費用の上限は上げる・下げるとも受ける）
+// 含まないときに画面が使う）・課題の差し戻し（計画の却下 T6 と完了の差し戻し T15）・提案の見送り（T23）・選ぶだけの回答（経路 ui の回答の限りは checkUIAnswer）・目標を足す／直す／取り下げる・設定の変更（agent.json の 3 欄。費用の上限は上げる・下げるとも受ける）・フローの複製（画面の複製の API。置き場を増やすだけで、宣言は変えない）
 // （計画の問いへの答え・予算の増額・不可逆操作の単独の承認と差し戻しは受けない）。
 var verificationRegistry = []verificationRegistryEntry{
 	{Channel: ChannelCLI, Verification: VerificationTTYConfirm, anyAction: true},
 	{Channel: ChannelCLI, Verification: VerificationRelayed, anyAction: true},
 	{Channel: ChannelChat, Verification: VerificationRelayed, anyAction: true},
-	{Channel: ChannelUI, Verification: VerificationNone, actions: []attestedAction{actionApprovePlan, actionApproveCompletion, actionApproveCompletionHold, actionReject, actionPass, actionAnswer, actionGoalAdd, actionGoalEdit, actionGoalWithdraw, actionSettingsEdit}},
+	{Channel: ChannelUI, Verification: VerificationNone, actions: []attestedAction{actionApprovePlan, actionApproveCompletion, actionApproveCompletionHold, actionReject, actionPass, actionAnswer, actionGoalAdd, actionGoalEdit, actionGoalWithdraw, actionSettingsEdit, actionFlowCopy}},
 }
 
 // registryAllows は (ch, v) の組が登録簿にあるかを判定する。

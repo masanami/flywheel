@@ -15,6 +15,7 @@ func promotionOutput(result, ref string) json.RawMessage {
 
 // 昇格前の検査の最後に終わった実行の、結果と検査したコミットを契約へ写す。取り込みで検査し直している間は、前の実行の記録を出す。
 func TestContractPromotionGateCarriesTheLastFinishedRunsRecord(t *testing.T) {
+	t.Parallel()
 	l := newEvlog(t, "promotion-gate")
 	l.start("promotion-gate", 1)
 	b, err := json.Marshal(l.doc())
@@ -42,6 +43,7 @@ func TestContractPromotionGateCarriesTheLastFinishedRunsRecord(t *testing.T) {
 
 // 最後の実行の出力が読めないときは、前の実行へ遡らない。
 func TestContractPromotionGateDoesNotFallBackWhenTheLastIsUnreadable(t *testing.T) {
+	t.Parallel()
 	l := newEvlog(t, "promotion-gate")
 	l.start("promotion-gate", 1)
 	l.finish(runstate.StepFinished{Step: "promotion-gate", Attempt: 1, Outcome: "pass", Output: promotionOutput("pass", "aaa111")})

@@ -110,12 +110,16 @@ type checkDefinition struct {
 	SHA256   string         `json:"sha256"`
 	OK       bool           `json:"ok"`
 	Problems []checkProblem `json:"problems"`
+	// Notices は誤りではない知らせ（定義の無い @名前・claude へ渡さない frontmatter の鍵）。無ければ空の配列。ok には影響しない。
+	Notices []checkProblem `json:"notices"`
 	// Description は定義の説明（通らなければ空）。core が、計画を作る判断点の入力の目安にする。
 	Description string `json:"description"`
 	// Inputs は定義が宣言している入力の名前（宣言の順。通らなければ空の配列）。
 	Inputs []string `json:"inputs"`
 	// BudgetUSD は定義の limits.budget_usd（通らないか、置いていなければ 0）。core が、ベンチマークの試行の費用の上限を決める。
 	BudgetUSD float64 `json:"budget_usd"`
+	// upstreamNewer は、派生元より新しい標準が出ているときの派生元の名前（upstream_newer.go）。テキストの出力にだけ使い、JSON には出さない。
+	upstreamNewer string
 }
 
 type checkProblem struct {
@@ -191,7 +195,7 @@ func Check(env Env, o CheckOptions) int {
 
 // checkOne は名前 1 つを検査する。
 func checkOne(workspace, name, builtinDir, scriptsDir, stageParent, provider string) checkDefinition {
-	cd := checkDefinition{Name: name, Source: runstate.DefinitionBuiltin, Kind: kindBuiltin, Problems: []checkProblem{}, Inputs: []string{}}
+	cd := checkDefinition{Name: name, Source: runstate.DefinitionBuiltin, Kind: kindBuiltin, Problems: []checkProblem{}, Notices: []checkProblem{}, Inputs: []string{}}
 	if !flowName.MatchString(name) {
 		cd.Source, cd.Kind = runstate.DefinitionWorkspace, kindNew
 		cd.Path = filepath.Join(FlowsDir(workspace), name+".yaml")
@@ -212,10 +216,18 @@ func checkOne(workspace, name, builtinDir, scriptsDir, stageParent, provider str
 	}
 	defer def.cleanup()
 	cd.Source, cd.Kind, cd.Path = def.Source, def.Kind, def.Path
+	// 検査が途中で止まった定義も、flow list・flow show と同じ条件で flow.json を読んで比べる。
+	describeWorkspaceFolder(def, workspace)
+	cd.upstreamNewer = upstreamNewerSource(def, builtinDir, scriptsDir, provider, true)
 	for _, p := range def.Problems {
 		cd.Problems = append(cd.Problems, checkProblem{File: p.File, Line: p.Line, Message: p.Msg})
 	}
 	if def.ok() {
+		agents := checkAgents(def, workspace, builtinDir)
+		cd.Problems = append(cd.Problems, agents.Problems...)
+		cd.Notices = append(cd.Notices, agents.Notices...)
+	}
+	if def.ok() && len(cd.Problems) == 0 {
 		cd.OK, cd.SHA256, cd.Description = true, def.SHA256, def.WF.Description
 		for _, in := range def.WF.Inputs {
 			cd.Inputs = append(cd.Inputs, in.Name)
@@ -272,7 +284,11 @@ func writeCheckText(env Env, doc checkDoc, none bool) {
 				hash = hash[:12]
 			}
 		}
-		logf(env.Stdout, "%s\t%s\t%s\t%s\n", d.Name, kindLabels[d.Kind], result, hash)
+		line := fmt.Sprintf("%s\t%s\t%s\t%s", d.Name, kindLabels[d.Kind], result, hash)
+		if d.upstreamNewer != "" { // 知らせは検査の結果ではない。通る・通らないも終了コードも変えない
+			line += fmt.Sprintf("\t派生元より新しい標準が出た（%s）", d.upstreamNewer)
+		}
+		logf(env.Stdout, "%s\n", line)
 		for _, p := range d.Problems {
 			switch {
 			case p.File == "":
@@ -281,6 +297,19 @@ func writeCheckText(env Env, doc checkDoc, none bool) {
 				logf(env.Stdout, "  %s:%d: %s\n", p.File, p.Line, p.Message)
 			default:
 				logf(env.Stdout, "  %s: %s\n", p.File, p.Message)
+			}
+		}
+		if len(d.Notices) > 0 {
+			logf(env.Stdout, "  知らせ（誤りではない）:\n")
+			for _, n := range d.Notices {
+				switch {
+				case n.File == "":
+					logf(env.Stdout, "    %s\n", n.Message)
+				case n.Line > 0:
+					logf(env.Stdout, "    %s:%d: %s\n", n.File, n.Line, n.Message)
+				default:
+					logf(env.Stdout, "    %s: %s\n", n.File, n.Message)
+				}
 			}
 		}
 	}

@@ -11,7 +11,7 @@
 3. E2E をレビューの前へ移すのに要る、E2E のコミットの役目の直し。
 4. 受入基準と試験の対応表の最小の形。
 
-サブエージェントの定義を起動のときに渡す仕組み（`claude --agents`）と、プロンプトの中の `@名前` の指定・その検査は、この区切りでは作らない（移す順の ②＝C-83 へ回す）。
+サブエージェントの定義を起動のときに渡す仕組み（`claude --agents`）と、プロンプトの中の `@名前` の指定・その検査は、この区切りでは作らない（移す順の ②＝C-83 へ回す。②の仕様は `docs/features/subagent-definitions.md`。②で入った後の `ticket-v2` は、レビュー役・指摘を疑う役・実装のステップの懐疑的な確かめの役を指示文の `@名前` で呼ぶ）。
 
 `ticket-v2` は、移す順の ①〜⑤ が終わるまで「開発中」の印を付け、同じ名前のまま中身を変えていく。いまの標準 `ticket` と簡略 `ticket-light`（とその派生）は「過去のバージョン」として、そのまま残す。
 
@@ -63,7 +63,7 @@
   - E2E（`e2e`）を、コミットの後ではなく、実装の後・レビューの前へ移す（E2E のコードもレビューを通す）。
   - 直すステップ（`fix`）の後は、E2E（要るとき）とレビューを通り直してからコミットへ進む。
   - 実装・直すステップは、claude-harness のエージェント（`--agent`）を使わず、flywheel のステップのプロンプトを主体にして起動する。
-- ほかのステップ（resolve・integration・workspace・commit・sync・sync-resolve・quality・publish・ci・linux-ci・ci-pending・review・land・land-sync・land-sync-resolve・land-push・respond・head-check・review-human・merge-route・merge・human-merge・cleanup）の振る舞いは `ticket` と同じにする。ステップが落ちた・時間切れになったときの待ちと、レビュー対応の続ける待ちも `ticket` と同じにする（下の「失敗の待ちと続ける待ち」）。`merge` には `allow_pr_merge: true` を明示する（`internal/flow/engine/deny.go` の移行の間だけの扱いは `ticket`・`ticket-light` の名前にしか効かないため）。
+- ほかのステップ（resolve・integration・workspace・commit・sync・sync-resolve・quality・publish・ci・linux-ci・ci-pending・review・land・land-sync・land-sync-resolve・land-push・land-ci・respond・head-check・review-human・merge-route・merge・human-merge・cleanup）の振る舞いは `ticket` と同じにする。ステップが落ちた・時間切れになったときの待ちと、レビュー対応の続ける待ちも `ticket` と同じにする（下の「失敗の待ちと続ける待ち」）。`merge` には `allow_pr_merge: true` を明示する（`internal/flow/engine/deny.go` の移行の間だけの扱いは `ticket`・`ticket-light` の名前にしか効かないため）。
 - `ticket-v2` は Claude を主体に動くフローだけを出す。Codex を主体にする版・混合の版は作らず、いまの `ticket-codex`・`ticket-codex-claude-review`・`ticket-light-codex`・`ticket-light-codex-claude-review` はそのまま残す。
 - いまの `ticket`・`ticket-light` とその派生の定義・指示文・出力の型は変えない。`ticket-v2` は新しい指示文・出力の型を足して使う。`ticket` と共用している指示文（`ticket-commit.md`・`sync-resolve.md`・`ticket-respond-continue.md`〔続ける待ちを写す前は `ticket-respond.md`〕・`ticket-merge.md`）は書き換えずに参照する。
 - `ticket-v2` を使うには、委譲先の宣言の操作に並べる（宣言の切り替えはこの仕様の外の作業。オーナーのワークスペースの宣言は変えない）。ベース（C-92）が用意する複製の口で写して直せる。
@@ -103,7 +103,7 @@
 - 他のリポジトリのコードの挙動に依存する仮定は、プロンプトの手順で確かめ、懐疑的な確かめにプラグインのサブエージェント `claude-harness:attestation-verifier` を呼ぶ。結果は今と同じく `cross_repo_attestation` に返す。
 - 懐疑的な確かめの役（`claude-harness:design-deviation-verifier`・`claude-harness:attestation-verifier`）を呼べなかったとき（プラグインが読み込まれていない等）は、確かめを黙って飛ばさない。指示文の決まりとして、呼べなかった役と、確かめられなかった事項を `unverified`（未検証）に書いて進む（通過条件の水準は「記録して進む」）。`unverified` は PR の本文の「未検証」の節に載る（いまの `publish` の転記のまま）。この決まりは、システムの実装の指示文 2 つ（`prompts/ticket-v2-implement.md`・`prompts/ticket-v2-implement-acceptance-only.md`）に書く。直すステップ（`fix`・`self-review-fix`）はこの 2 つの役を呼ばず、食い違いは自分で `deviation` を返す。
 - 偽の `claude` で行う受入基準の試験では、プラグインの役を実際に呼べることは確かめられない。受入基準は、指示文が上の決まりを求めていることと、`unverified` に書いた事項が PR の本文に載ることまでにする。
-- サブエージェントの定義を flywheel が持って起動のときに渡すこと（`claude --agents`）と、プロンプトの中で `@名前` で指定することは、この区切りでは行わない（C-83 で、プラグインの名前の呼び出しを置き換える）。
+- サブエージェントの定義を flywheel が持って起動のときに渡すこと（`claude --agents`）と、プロンプトの中で `@名前` で指定することは、この区切りでは行わない（C-83 で、プラグインの名前の呼び出しを置き換える。仕様は `docs/features/subagent-definitions.md`）。
 - コミット・push・PR の作成・ブランチの切り替えはしない（今と同じ）。
 - 出力の型は `ticket-v2` 用に足す（`schemas/ticket-v2-implement-result.json`）。欄は `outcome`（`pass` / `failure` / `deviation`）・`pr_title`・`summary`・`behaviors`・`criteria_tests`・`tests_run`・`unverified`・`cross_repo_attestation`・`deviation_report`。
   - `criteria_tests` と `tests_run` を除く欄（`pr_title`・`summary`・`behaviors`・`unverified`・`cross_repo_attestation`・`deviation_report`）の形は、既存の `schemas/implement-result.json`（`internal/flow/assets/files/workflows/schemas/implement-result.json`）と同じにする（`pr_title`・`summary`・`cross_repo_attestation`・`deviation_report` は文字列、`behaviors` は `kind`〔`test` / `e2e` / `signature`〕・`name`・`guarantees` を持つ要素の配列、`unverified` は文字列の配列）。`outcome` は上の 3 値（既存の型にある `skip` は持たない）。`tests_run` は `command`・`result` を持つ要素の配列、`criteria_tests` は「受入基準と試験の対応表（最小の形）」の節の形で足す。
@@ -259,8 +259,8 @@
 - [ ] `publish` の `with` に `criteria_tests` を渡さない定義では、PR の本文に「受入基準と試験の対応」の節ができない
 - [ ] `implement` が `unverified` に事項を返して `pass` で終わっても、フローは止まらずに進む
 - [ ] `implement` が `unverified` に返した事項は、PR の本文の「未検証」の節に載る
-- [ ] `prompts/ticket-v2-implement.md` は、`claude-harness:design-deviation-verifier` か `claude-harness:attestation-verifier` を呼べなかったとき、呼べなかった役と確かめられなかった事項を `unverified` に書いて進むよう求めている
-- [ ] `prompts/ticket-v2-implement-acceptance-only.md` は、`claude-harness:design-deviation-verifier` か `claude-harness:attestation-verifier` を呼べなかったとき、呼べなかった役と確かめられなかった事項を `unverified` に書いて進むよう求めている
+- [ ] `prompts/ticket-v2-implement.md` は、`claude-harness:design-deviation-verifier` か `claude-harness:attestation-verifier` を呼べなかったとき、呼べなかった役と確かめられなかった事項を `unverified` に書いて進むよう求めている（①の時点の記録。名前は②で `@design-deviation-verifier`・`@attestation-verifier` に変わった。`docs/features/subagent-definitions.md`）
+- [ ] `prompts/ticket-v2-implement-acceptance-only.md` は、`claude-harness:design-deviation-verifier` か `claude-harness:attestation-verifier` を呼べなかったとき、呼べなかった役と確かめられなかった事項を `unverified` に書いて進むよう求めている（①の時点の記録。名前は②で `@design-deviation-verifier`・`@attestation-verifier` に変わった。`docs/features/subagent-definitions.md`）
 - [ ] `read_only` を llm 以外のステップに書いた定義は `flywheel flow check` で誤りになる
 - [ ] `read_only` の値が真偽値でない定義は `flywheel flow check` で誤りになる
 
@@ -285,7 +285,7 @@
 
 - **フローの定義**: `ticket-v2.yaml` は `ticket.yaml` を元にし、`models` に `implementer: sonnet` を足す。`workspace` の次に `design-route`（select。値は `$steps.analyze.design_needed`）を置き、`yes` → `design`、`no` → `implement`。`implement.pass` → `e2e-route`、`e2e-route` の `yes` → `e2e`・`no` → `self-review`、`e2e.pass` → `self-review`、`self-review.clean` → `commit`、`commit.committed` → `sync`、`sync` の `current`・`synced` → `quality`、`fix.pass` → `e2e-route`。`design` の `deviation` は設計用の人の判断待ち（`design-decision`。入力は `follow-decision`・`abort`）へ向ける。`design-route` の `yes` は `{ goto: design, with: { note: "" } }`、`design-decision` の `follow-decision` は `{ goto: design, with: { note: $gate.note } }`、`abort` は `{ fail: aborted_by_human }` にする。`design` の `with` の `note` は `$edge.note` を読む（`ticket` の `fix` が `failure: $edge.failure`、`respond` が `note: $edge.note` で添え書きを受ける作りと同じ。定義の検査〔`internal/flow/workflow/validate.go`〕は、`$edge` の値を読む段へ入るすべての遷移がその名前を同じ型で渡すことを求めるので、`design` へ入る 2 つの遷移の両方で `note` を渡す）。`implement`・`fix`・`self-review-fix` の `deviation` は今と同じ `design-deviation` へ向ける。`overridable` は `ticket` と同じ考え方で、`quality` を省ける付け替え（`sync.current`・`sync.synced`・`respond.pushed`・`head-check.moved`）と `skips: [quality]` を宣言する。
 - **設計のステップの作業ツリーの確かめ**: llm のステップに、作業ツリーを変えないことを宣言する鍵 `read_only`（真偽値）を足す。定義の検査は既存の `pin_effort`・`allow_pr_merge` と同じ扱いにする（`internal/flow/workflow/parse.go` で、`model`・`effort`・`pin_effort`・`allow_pr_merge` を llm 以外のステップに書くと誤りにし、値は `p.boolean` で読む）。`read_only` を llm 以外のステップに書いた定義、値が真偽値でない定義は、`flywheel flow check` の誤りにする。`read_only: true` のステップでは、エンジンがステップを起動する前と、出力を受けた後に、作業ツリーの状態（`git status --porcelain` に相当する、追跡しているファイルの変更・追跡していないファイル・ステージした変更）を取り、違えばステップを失敗にする（失敗の理由は、変わったパスを含める）。鍵の無いステップの振る舞いは変えない。`ticket-v2` では `design` だけに付ける。
-- **レビューのステップ（`self-review`）と PR の定義**: `self-review` は指示文だけを `prompts/ticket-v2-self-review.md` に替え、`with.reviewers`（`claude-harness:code-reviewer,claude-harness:design-reviewer`）・`verifier`・`fix_threshold`・`codex_review` と出力の型（`schemas/self-review-result.json`）は `ticket.yaml` の `self-review` と同じにする。`with` に `criteria_tests: $steps.implement.criteria_tests` を足す。`publish` の `with` にも `criteria_tests` を渡す（出どころは、対応表の更新の形を計画で決めた結果に従う）。
+- **レビューのステップ（`self-review`）と PR の定義**: `self-review` は指示文だけを `prompts/ticket-v2-self-review.md` に替え、`with.reviewers`（`claude-harness:code-reviewer,claude-harness:design-reviewer`）・`verifier`・`fix_threshold`・`codex_review` と出力の型（`schemas/self-review-result.json`）は `ticket.yaml` の `self-review` と同じにする（①の時点。②で `with` の `reviewers`・`verifier` は外し、指示文の `@名前` で決める。`docs/features/subagent-definitions.md`）。`with` に `criteria_tests: $steps.implement.criteria_tests` を足す。`publish` の `with` にも `criteria_tests` を渡す（出どころは、対応表の更新の形を計画で決めた結果に従う）。
 - **設計の入力の受け渡し**: `implement` の `with` の `design` は `$edge.design` を指す。実行していない段の欄を `$steps.<段>.<欄>` で参照すると、実行の中では誤りになり（`internal/flow/engine/engine.go` の `value`: 「step … has no successful output」）、定義の検査（`internal/flow/workflow/validate.go`）も、すべての道で成功したとは限らない段への参照を誤りにする。そのため空文字にはならず、遷移で値を渡す形に 1 つに決める。`design-route` の `no` は `implement` へ `with: { design: "" }`（空文字の文字列）を渡し、`design` の `ok` は `implement` へ `with: { design: $steps.design.design }` を渡す。
 - **実装のステップの起動**: `implement`・`fix`・`self-review-fix` は `agent:` を書かず、`model: $models.implementer`・`effort: $efforts.implementer`・`pin_effort: true` を書く。`--disallowedTools`・`--permission-mode`・`--max-budget-usd` は、いまの llm のステップの組み立て（`internal/flow/engine/llm.go`・`deny.go`）がそのまま付ける。
 - **PR の本文**: `prSections` に「受入基準と試験の対応」（鍵 `criteria_tests`）を「振る舞いの一覧」の前に足し、`prInputFrom` で配列として読む。
@@ -297,7 +297,7 @@
 | スライス | 内容 | 触るファイル数（概算） | 出荷条件 |
 |---|---|---|---|
 | S1 | 移す順の ①: 新しい並びの `ticket-v2`（開発中の印つき。分析・設計・実装・E2E・レビュー ⇄ 直す・コミット・品質ゲート・PR 以降）、設計のステップが作業ツリーを変えないことのエンジンの確かめ、実装と直すステップの指示文（既定と細かい試験を書かない形）、E2E のコミットの役目の直し、受入基準と試験の対応表の最小の形と PR の本文の節、文書 | 25 | この仕様の受入基準をすべて満たし、`make gate` が通る。ベース（C-92）が入った後に始める |
-| S2 | 移す順の ②（C-83）: サブエージェントの定義を flywheel が持って起動のときに渡す仕組み（`claude --agents`）、プロンプトの `@名前` の指定とその検査、レビュー役と指摘を疑う役の移設 | 30 | 別の仕様で決める |
+| S2 | 移す順の ②（C-83）: サブエージェントの定義を flywheel が持って起動のときに渡す仕組み（`claude --agents`）、プロンプトの `@名前` の指定とその検査、レビュー役と指摘を疑う役の移設（仕様は `docs/features/subagent-definitions.md`） | 30 | `docs/features/subagent-definitions.md` の受入基準をすべて満たし、`make gate` が通る（`make agents-real` の確かめを含む） |
 | S3 | 移す順の ③: E2E・品質チェック・CI 待ちのスクリプトを flywheel へ移す | 15 | 別の仕様で決める |
 | S4 | 移す順の ④: レビュー対応・マージを flywheel の指示文とサブエージェントへ移す | 10 | 別の仕様で決める |
 | S5 | 移す順の ⑤: 仕様の下書きの役とスキルを移す。終わったら `ticket-v2` の開発中の印を外す | 10 | 別の仕様で決める |
@@ -306,7 +306,7 @@
 
 ## やらないこと
 
-- サブエージェントの定義を起動のときに渡す仕組み（`claude --agents`）・プロンプトの `@名前` の指定・その検査・サブエージェントの定義のワークスペースでの差し替えと追加。計画のレビューを受けたオーナーの決定で、この区切りを絞り、②（C-83）へ回したため。この区切りの実装のステップは、いまと同じくプラグインのサブエージェントを名前で呼ぶ。
+- サブエージェントの定義を起動のときに渡す仕組み（`claude --agents`）・プロンプトの `@名前` の指定・その検査・サブエージェントの定義のワークスペースでの差し替えと追加。計画のレビューを受けたオーナーの決定で、この区切りを絞り、②（C-83）へ回したため。この区切りの実装のステップは、いまと同じくプラグインのサブエージェントを名前で呼ぶ（②で `@名前` に替わった。仕様は `docs/features/subagent-definitions.md`）。
 - 移す順の ②〜⑤（レビュー役・指摘を疑う役・E2E・品質チェック・CI 待ちのスクリプト・レビュー対応・マージ・仕様の下書きの役の移設）。①の後に、別の区切りで行う。`ticket-v2` のレビュー・E2E・レビュー対応・マージのステップは、この区切りでは今と同じく claude-harness のプラグインのものを呼ぶ（E2E は指示文を `ticket-v2-e2e.md` にしてコミットの役目を外すが、プラグインの `/create-e2e` を呼ぶことは今と同じ。`ticket-v2-self-review.md` で足すのは対応表の確かめだけ）。
 - フローごとの置き場・ハッシュ・読み取りと複製の口。ベース（C-92・masanami/flywheel#1828）が作るため。
 - いまの `ticket`・`ticket-light` とその派生の変更（表示名を含む）。過去のバージョンとしてそのまま残す決定のため。
@@ -326,7 +326,7 @@
 
 ### この区切りの範囲: サブエージェントの定義の渡し方を作らず、実装役の中身はプロンプトへ移す
 
-- **採用案**: サブエージェントの定義を起動のときに渡す仕組み（`claude --agents`）・`@名前` の指定・その検査は、この区切りでは作らない（C-83 へ回す）。実装役（`claude-harness:feature-implementer`）はいまセッションの主役として起動しているので、その中身はステップのプロンプトへ移す。実装のステップの中から呼ぶ懐疑的な確かめの役（`design-deviation-verifier`・`attestation-verifier`）は、いまと同じくプラグインの名前で呼ぶ。
+- **採用案**: サブエージェントの定義を起動のときに渡す仕組み（`claude --agents`）・`@名前` の指定・その検査は、この区切りでは作らない（C-83 へ回す）。実装役（`claude-harness:feature-implementer`）はいまセッションの主役として起動しているので、その中身はステップのプロンプトへ移す。実装のステップの中から呼ぶ懐疑的な確かめの役（`design-deviation-verifier`・`attestation-verifier`）は、いまと同じくプラグインの名前で呼ぶ（②で `@名前` に替わった。`docs/features/subagent-definitions.md`）。
 - **理由**: 計画のレビュー（Fable と Codex）を受けて、この区切りを並びの組み替えと実装役の移設に絞る決定のため。主役の中身を移すだけなら、定義を渡す仕組みは要らない。
 - **代替案**: 実装役が呼ぶ 2 体を flywheel のサブエージェントの定義として移し、`--agents` で渡す（前の下書きの形）。外部連携（claude の CLI の `--agents`）・定義の置き場・検査がこの区切りに入り、範囲が広がるので採らない。
 - **影響範囲**: `ticket-v2.yaml`・`ticket-v2` の指示文。`internal/flow/engine/llm.go` の起動の組み立ては変えない（`agent:` を書かないステップは、いまも `--agent` を付けない）。

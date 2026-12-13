@@ -974,6 +974,7 @@ var flowDisplayNames = map[string]string{
 	"ticket-codex-claude-review": "標準の実装（Codex 主体・Claude 別系統レビュー）",
 	"ticket-light":               "簡略な実装",
 	"ticket-light-v2":            "簡略な実装（Codex のレビュー・マージ前の確かめなし）",
+	"ticket-minimal":             "最小の実装",
 	"reflect":                    "統合ブランチを上げる",
 }
 

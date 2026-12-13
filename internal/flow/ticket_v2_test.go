@@ -49,6 +49,8 @@ func e2ePassV2() string {
 func newV2Fixture(t *testing.T, responses ...string) *fixture {
 	t.Helper()
 	f := newFixture(t, "5.3.0")
+	// ticket-v2 の CI 待ち（pr-ci-wait）は、偽の gh の gh pr checks を読む。チェックはすべて成功。
+	f.ghFile("checks", ciPass)
 	for n := 1; n <= 10 || n <= len(responses); n++ {
 		if n <= len(responses) {
 			f.respond(n, responses[n-1])
@@ -92,6 +94,7 @@ func mustContainAll(t *testing.T, joined string, wants ...string) {
 // AC-bf252863・AC-40c4ceca・AC-f40a06ce: 組み込みの ticket-v2 は flow check を通り、description は「（開発中）」で始まる。
 // ほかの組み込みの定義も、この変更の後に flow check を通る。
 func TestTicketV2BuiltinPassesCheck(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	env, out, errb := f.env()
 	if code := Check(env, CheckOptions{Names: []string{"ticket-v2"}, JSON: true}); code != ExitOK {
@@ -122,6 +125,7 @@ func TestTicketV2BuiltinPassesCheck(t *testing.T) {
 // AC-5fc57200・AC-d71fd682: implement と e2e は ticket-v2 の指示文を指す。implement・fix・self-review-fix は agent を書かず、
 // model・effort・pin_effort で起動する。design だけが read_only。
 func TestTicketV2DefinitionShape(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	env, _, _ := f.env()
 	layout, err := ensureAssets(env)
@@ -158,6 +162,7 @@ func TestTicketV2DefinitionShape(t *testing.T) {
 // commit → sync → quality → publish → ci → linux-ci → review の順に進み、レビュー待ちで止まる。PR の本文には「受入基準と試験の対応」の節が「振る舞いの一覧」の前にできる。
 // implement・fix・self-review-fix の起動に --agent は無く、model は sonnet・effort は high。
 func TestTicketV2DesignYesRunsDesignThenImplementToReview(t *testing.T) {
+	t.Parallel()
 	f := newV2Fixture(t, analyzeV2("yes", "no"), designOKV2("## 設計\n関数 A を足す"), implementOKV2(), claudeStructured(reviewResult("clean"), 0.5), commitOK())
 	id := f.startV2()
 	w := waitEnd(f, id)
@@ -219,6 +224,7 @@ func TestTicketV2DesignYesRunsDesignThenImplementToReview(t *testing.T) {
 
 // AC-63473aba: design_needed が no なら design を実行せずに implement へ進み、implement の design の入力は空文字になる。
 func TestTicketV2DesignNoSkipsDesign(t *testing.T) {
+	t.Parallel()
 	f := newV2Fixture(t, analyzeV2("no", "no"), implementOKV2(), claudeStructured(reviewResult("clean"), 0.5), commitOK())
 	id := f.startV2()
 	w := waitEnd(f, id)
@@ -240,6 +246,7 @@ func TestTicketV2DesignNoSkipsDesign(t *testing.T) {
 // AC-8beec7f3・AC-33a73983・AC-674ab4f9: design が deviation を返すと設計用の人の判断待ち（design-decision）で止まる。
 // 添え書きを付けて follow-decision で続けると design をやり直し、その note は渡した添え書きと同じ。abort は失敗で終わる。
 func TestTicketV2DesignDeviationWaitsAndFollowsOrAborts(t *testing.T) {
+	t.Parallel()
 	deviation := claudeStructured(map[string]any{"outcome": "deviation", "design": "", "deviation_report": "認可の決定と食い違う"}, 0.5)
 	waitDecision := func(f *fixture) string {
 		id := f.startV2()
@@ -294,6 +301,7 @@ func TestTicketV2DesignDeviationWaitsAndFollowsOrAborts(t *testing.T) {
 // AC-44a9be6f・AC-64af68e8: design のステップの終わりに作業ツリーにステップの始まりからの差分（変更・追跡していないファイル・ステージした変更）が
 // あると、出力が ok でもステップは失敗になり implement へ進まない。差分が無ければ失敗にならない（上の試験が通る）。
 func TestTicketV2DesignThatChangesTheWorktreeFails(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ script, path string }{
 		"untracked": {"echo hi > design-notes.txt\n", "design-notes.txt"},
 		"modified":  {"echo changed >> README.md\n", "README.md"},
@@ -324,6 +332,7 @@ func TestTicketV2DesignThatChangesTheWorktreeFails(t *testing.T) {
 
 // AC-27e1634b・AC-7b721693: implement の pass は e2e_target が yes なら e2e へ進み、e2e の pass は self-review へ進む。
 func TestTicketV2E2ETargetRoutesThroughE2E(t *testing.T) {
+	t.Parallel()
 	f := newV2Fixture(t, analyzeV2("no", "yes"), implementOKV2(), e2ePassV2(), claudeStructured(reviewResult("clean"), 0.5), commitOK())
 	id := f.startV2()
 	w := waitEnd(f, id)
@@ -339,17 +348,10 @@ func TestTicketV2E2ETargetRoutesThroughE2E(t *testing.T) {
 // AC-5cc101e7・AC-d18440dc: self-review が直すべき指摘ありを返すと self-review-fix へ進み、pass で self-review へ戻る。
 // quality が失敗すると待ち（quality-failed）で止まり、fix を渡すと fix へ進む。fix の pass は commit へ直接進まず e2e-route から self-review を通る。
 func TestTicketV2ReviewFindingsAndQualityFailGoBackThroughReview(t *testing.T) {
+	t.Parallel()
 	f := newV2Fixture(t, analyzeV2("no", "no"), implementOKV2(), claudeStructured(reviewResult("findings"), 0.5), fixPass(),
 		claudeStructured(reviewResult("clean"), 0.5), commitOK(), fixPass(), claudeStructured(reviewResult("clean"), 0.5), commitOK())
-	counter := filepath.Join(f.root, "quality-count")
-	writeFile(t, filepath.Join(f.plugin, "scripts", "quality-check-runner.sh"), `#!/bin/bash
-if [ ! -e "`+counter+`" ]; then
-  : > "`+counter+`"
-  printf '%s\n' '{"result":"fail","auto_fix":{},"gates":{"test":{"status":"fail"}}}'
-  exit 1
-fi
-printf '%s\n' '{"result":"pass","auto_fix":{},"gates":{"test":{"status":"pass"}}}'
-`, 0o755)
+	f.qualityFails(false)
 	id := f.startV2()
 	f.sendQualityFailureToFix(id) // #1901: 落ちたら待ちで止まる。fix で直すステップへ回す
 	f.reviewWait(id)
@@ -370,6 +372,7 @@ printf '%s\n' '{"result":"pass","auto_fix":{},"gates":{"test":{"status":"pass"}}
 // AC-cac9af07・AC-c67af855・AC-07800837・AC-6612b40c・AC-d80f566c: implement の criteria_tests の method は test・e2e・manual のどれかで、
 // test は tests が 1 件以上、manual は reason が空でないこと、全体は 1 要素以上であること。合わない出力はステップの失敗になり、e2e で tests が空の要素は失敗にならない。
 func TestTicketV2CriteriaTestsOutputType(t *testing.T) {
+	t.Parallel()
 	row := func(method string, tests []string, reason string) map[string]any {
 		return map[string]any{"criterion": "c", "method": method, "tests": tests, "reason": reason}
 	}
@@ -406,5 +409,39 @@ func TestTicketV2CriteriaTestsOutputType(t *testing.T) {
 				t.Errorf("the run followed the invalid output: %v", l.all)
 			}
 		})
+	}
+}
+
+// AC-72548628・AC-c40596c9・AC-4c3c4ae9・AC-7506c211・AC-cb5e14ca・AC-e79488a4: e2e のステップは agent を書かず、
+// 種類・session・with・出力の型・遷移が S6 の前のまま。
+func TestTicketV2E2EStepShapeIsUnchanged(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "5.3.0")
+	env, _, _ := f.env()
+	layout, err := ensureAssets(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := resolveDefinition(f.ws, "ticket-v2", layout.WorkflowDir, filepath.Join(f.plugin, "scripts"), t.TempDir())
+	if err != nil || !d.ok() {
+		t.Fatalf("definition %v, %v", d, err)
+	}
+	defer d.cleanup()
+	s := d.WF.Step("e2e")
+	if s.Agent != "" || strings.Contains(s.Agent, "claude-harness:") {
+		t.Errorf("e2e agent = %q", s.Agent)
+	}
+	if s.Kind != "llm" || s.Session != "continue" || s.SessionFrom != "implement" || s.Output != "schemas/e2e-result.json" {
+		t.Errorf("e2e kind %q session %q from %q output %q", s.Kind, s.Session, s.SessionFrom, s.Output)
+	}
+	if len(s.With) != 1 || s.With[0].Name != "task_file" {
+		t.Errorf("e2e with = %v", s.With)
+	}
+	got := map[string]string{}
+	for _, o := range s.On {
+		got[o.Outcome] = string(o.T.Kind) + ":" + o.T.Target
+	}
+	if len(got) != 2 || got["pass"] != "step:self-review" || got["fail"] != "goto:fix" {
+		t.Errorf("e2e transitions = %v", got)
 	}
 }
