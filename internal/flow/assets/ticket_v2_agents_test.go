@@ -152,7 +152,8 @@ func TestTicketAndTicketLightMaterialsAreUnchanged(t *testing.T) {
 	}
 }
 
-// AC-19b9dfa4: ticket-v2 のほかの組み込みのフロー（ticket・ticket-light とその派生・reflect・spec-draft とその派生）の llm のステップの指示文は
+// AC-19b9dfa4: ticket-v2・spec-draft-v2（@名前 で役を呼ぶフロー。拾う名前は spec_draft_v2_test.go が確かめる）のほかの組み込みのフロー
+// （ticket・ticket-light とその派生・reflect・spec-draft とその派生）の llm のステップの指示文は
 // @名前 を拾わない。拾わなければ、起動の引数に --agents は付かない。例外は ticket-light-v2 のレビューのステップ（self-review）だけで、
 // Codex が使えないときに代える Claude のレビュー役（code-reviewer・design-reviewer）を @名前 で指す（flywheel#1932）。
 func TestOtherBuiltinFlowsPromptsMentionNoAgents(t *testing.T) {
@@ -163,7 +164,7 @@ func TestOtherBuiltinFlowsPromptsMentionNoAgents(t *testing.T) {
 	seen := 0
 	for _, e := range entries {
 		id, ok := strings.CutSuffix(e.Name(), ".yaml")
-		if !ok || id == "ticket-v2" {
+		if !ok || id == "ticket-v2" || id == "spec-draft-v2" {
 			continue
 		}
 		for _, s := range parseEmbedded(t, id).Steps {
