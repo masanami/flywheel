@@ -309,6 +309,7 @@ func TestSpecDraftV2CritiquePromptKeepsTheOldSentences(t *testing.T) {
 		{"written-only self fix", []string{"書いただけの決定の項目", "自分で直す"}},
 		{"not to fixer", []string{"書いただけの決定の項目", "`claude-harness:spec-fixer`", "渡さない"}},
 		{"only the item", []string{"その項目の中だけ"}},
+		{"only the item unchanged else", []string{"書いただけの決定の項目", "その項目の中だけ", "変えない"}},
 		{"keep decided", []string{"`## クリティカル設計決定`", "答えで決まった決定の項目", "自分で直さない"}},
 		{"decided question", []string{"答えで決まった決定の項目", "問いにして返す"}},
 		{"decided-by line", []string{"`- **決めた元**:`", "答えで決まった決定の項目"}},
@@ -327,6 +328,18 @@ func TestSpecDraftV2CritiquePromptKeepsTheOldSentences(t *testing.T) {
 		{"request doc untouched", []string{"要求の文書は書き換えません"}},
 		{"request doc failure", []string{"下書きが「## 要求の文書」と食い違う `blocker` が直らずに残ったとき", "問いにせず", "`failure`"}},
 	}))
+	// 旧の TestSpecDraftCritiquePromptFixesWrittenOnlyDecisions と同じく、消えていてほしい文が戻っていないことも確かめる。
+	for _, gone := range []string{
+		"下書きを直すのは修正役だけです。",
+		"あなたはファイルを作らない・変えない・消さない。とくに",
+		"とくに、下書きの `## クリティカル設計決定` の節は自分で直さないでください。",
+		"`## クリティカル設計決定` の節への指摘も、同じように修正役へ渡し、戻ってきたものを問いにします。",
+		"修正役が 1 件以上直し（`appliedFixes`）、`escalatedToUserInput` が空のときは",
+	} {
+		if strings.Contains(string(readEmbedded(t, "prompts/spec-draft-v2-critique.md")), gone) {
+			t.Errorf("spec-draft-v2-critique.md still contains %q", gone)
+		}
+	}
 }
 
 // 2 つの定義: 道具・観点・返す形・決定の節を戻す決まり。

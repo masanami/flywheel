@@ -99,6 +99,8 @@ func (f *fixture) placeSpecV2Copy(critiquePrompt string) {
 }
 
 // AC-ac8e3c37: ワークスペースの同じ名前の定義が、組み込みの定義より先に渡る（フローの写しを置いた場合）。
+// 仕様の文面にはフローの写しという条件が無いが、土台（docs/features/subagent-definitions.md）は「組み込みのフローはシステムの定義だけを使い、
+// ワークスペースの agents/ は見ない」と決めているので、差し替えるにはフローの写しも置く。この前提の追加は PR の説明の「仕様への指摘」に書き、S2・S3 へ引き継ぐ。
 func TestSpecDraftV2WorkspaceAgentReplacesTheBuiltIn(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	f.placeSpecV2Copy("")
@@ -113,8 +115,9 @@ func TestSpecDraftV2WorkspaceAgentReplacesTheBuiltIn(t *testing.T) {
 	}
 }
 
-// AC-fef7fe24（土台の決まりに合わせた形）: 定義の無い @no-such-agent は、定義の検査が名前と指示文の場所を名指しする「知らせ」になり、
-// その名前だけが --agents に載らない。土台は誤りにせず、実行は始まる（仕様の文面は「誤り・起動しない」。PR の説明の「仕様への指摘」）。
+// AC-fef7fe24 は【未達（土台の決まりに従った）】: 仕様は「誤りを返し、どのステップも起動しない」だが、土台（docs/features/subagent-definitions.md）は
+// 「当面は知らせにし、誤りにして止めない」と決めている。この試験は土台の決まり（名前と指示文の場所を名指しする「知らせ」になり、
+// その名前だけが --agents に載らず、実行は始まる）を固定するもので、AC-fef7fe24 を満たした証拠ではない。PR の説明の「仕様への指摘」と対応表で未達と書く。
 func TestSpecDraftV2UnknownMentionIsANoticeAndIsNotPassed(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	f.placeSpecV2Copy("批評は @spec-critic と @no-such-agent に任せる。\n")
@@ -140,8 +143,16 @@ func TestSpecDraftV2FailsWhenTheBudgetRunsOut(t *testing.T) {
 	if d.RunID == nil {
 		t.Fatalf("start exit %d (%+v)\n%s", code, d, errOut)
 	}
-	f.waitState(*d.RunID, "failed")
+	got := f.waitState(*d.RunID, "failed")
 	f.waitRunnerExit(*d.RunID)
+	// 起動の失敗・step_error など、予算と関係のない理由の失敗では通らないよう、止まった理由が上限額であることまで確かめる。
+	if got.Steps == nil || len(*got.Steps) == 0 {
+		t.Fatalf("no steps (%s)", got.Summary)
+	}
+	last := (*got.Steps)[len(*got.Steps)-1]
+	if last.Step != "write" || last.Outcome == nil || *last.Outcome != "budget_exhausted" {
+		t.Errorf("last step = %+v, want write with budget_exhausted", last)
+	}
 }
 
 // AC-42bd220f・AC-913b5452: spec-draft-v2 は下書きづくりのフローとして扱われ、予算の上限で止まったら失敗で終える。
