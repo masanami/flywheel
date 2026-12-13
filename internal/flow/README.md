@@ -8,6 +8,18 @@ claude-harness の「フロー（YAML）と、それを進める仕組み」を 
 - コミット: `b4d6154`（main）
 - 範囲: そのコミットの `runtime/`
 - 別の写し: `assets/files/workflows/scripts/lib/declarations.sh` は、同じリポジトリの `plugin/scripts/lib/declarations.sh`（`runtime/` の外）の写し。写したコミットは `32e5d6f02ff59dc201ac3c67478c8c526171964f`（#433・#434。取得した main は `63b1033e240d815162148d7c8d13acdd30e5f435`）。先頭に写した元を書いた 3 行を足した以外は同一。
+- 別の写し（S6。品質ゲートと CI 待ちをプラグインに頼らない形にするためのもの）: `assets/files/workflows/scripts/lib/` の下の次の 6 つは、同じリポジトリの `plugin/scripts/` の下の写し。写した元のコミットは `63b1033e240d815162148d7c8d13acdd30e5f435`（claude-harness 5.6.0。`chore: 5.6.0 (#438)`）。claude-harness のリポジトリは変えていない。各ファイルの先頭に、写した元のパス・コミット・ファイルの blob・写した後に変えた点を書いてある。
+
+  | 資材の写し（`scripts/lib/`） | 写した元（`plugin/scripts/`） | 元のファイルの blob |
+  |---|---|---|
+  | `quality-check-runner.sh` | `quality-check-runner.sh` | `bd6b177c8ce3f306d7175e26afdf96b8fe7709a1` |
+  | `command-allowlist.sh` | `config/command-allowlist.txt`（実行系の許可の一覧） | `c403488af0cfdf3d6c7fffe8117aef0472f4ff57` |
+  | `ci-wait.sh` | `ci-wait.sh` | `bf076535472c9943b2d1fd18c98a334b77a0e0bf` |
+  | `ci-trigger.sh` | `ci-trigger.sh` | `2ea1925f0d840c106fa582ce910b059263293011` |
+  | `command-spec.sh` | `lib/command-spec.sh`（`quality-check-runner.sh` が読む。許可の一覧の照合） | `888677cfed283b05416b04b72755ddb30400c0d4` |
+  | `harness-common.sh` | `lib/common.sh`（`quality-check-runner.sh`・`ci-wait.sh` が読む） | `ad95c478a5081e20cd839b7e79b88565eeafabf9` |
+
+  取り込み直すときは、プラグインのリポジトリの該当ファイルを写し直し、上の「写した後に振る舞いを変えた点」の節の直しを当てて、この表のコミットと blob を更新する（`internal/flow` の試験 `TestBundledAllowlistIsTheSameAsThePluginsList` が、許可の一覧の写しと手元のプラグインの一覧の食い違いを知らせる）。
 
 ## assets/
 
@@ -44,6 +56,21 @@ claude の API は `--json-schema` の最上位の `allOf`・`anyOf`・`oneOf` �
 - 記録の `declaration` に `source`（`base`・`home`・`none`・`workspace`）を足した（`schemas/quality-gate.json` で必須）。`workspace-quality-gate.sh` は `source: "workspace"` を足しただけ。
 - run の始めの控え（engine）: `engine.Start` が、最初のステップの子が動く前に、システムの `scripts/lib/declarations.sh snapshot` を、`StartParams.Cwd` で `HARNESS_RUN_DIR`（run ディレクトリの絶対パス）つきで呼び、`declarations/home.json` を作る（`internal/flow/engine/home_declarations.go`。読み方は Go で書き直さない）。対象は、定義に `run` が `quality-gate`・`promotion-gate` の command のステップがあり、`StartParams.QualityGates` が無い run だけ。snapshot が非 0 なら run ディレクトリを消して `*engine.HomeDeclarationsError`（理由は lib の標準エラー）を返し、`flow.Start` は `notStarted` で契約の failed に理由を載せる。照合はステップ側（`quality-gate.sh` と lib）が行う。切り離した runner へ `HARNESS_HOME_DECLARATIONS_DIR` を渡す（`detach.go` の `runnerPass`）。
 - ci.json・promotion-gate.json の読み方と、`ci.json` を読むステップによる控えの対象の追加は、この時点では変えていない（後の段）。
+
+### 品質ゲートと CI 待ちをプラグインに頼らない形にした（S6。`docs/features/flow-customization.md` の「S6: 品質ゲートのステップの中身を flywheel へ移す」「S6: CI 待ちのステップの中身を flywheel へ移す」）
+
+- `ticket-v2` の `quality` は `run: repo-quality-gate`（`scripts/repo-quality-gate.sh`）、`ci` は `run: pr-ci-wait`（`scripts/pr-ci-wait.sh`）。ステップの id・遷移・出力の型（`schemas/quality-gate.json`・`schemas/ci-wait.json`）・契約の `quality_gate` への写しは変えない。過去の標準（`ticket`・`ticket-light` とその派生）と `reflect` が使う `quality-gate.sh`・`ci-wait-pr.sh`・`promotion-gate.sh` は、そのまま残す（新しい名前のスクリプトを足した）。
+- `repo-quality-gate.sh` は `quality-gate.sh` から、プラグインを読む所だけを変えた: 実行器と許可の一覧は `HARNESS_SCRIPTS_DIR` ではなく自分の隣の `lib/quality-check-runner.sh`・`lib/command-allowlist.sh`（上の「別の写し」）から読み、プラグインの版（`HARNESS_PLUGIN_VERSION`・`plugin.json`）を読まない。ゲートごとの `dir`・最上位の `dir` は、版を問わず受ける（写しの実行器が `dir` に対応した版のため）。宣言を読む順（宛先 → home）・ワークスペースの品質検査のリスト・回し直し（`rerun`）・出力の形は `quality-gate.sh` と同じ。`undeclared` の `message` の直し方の文言だけ、プラグインの案内を除いた。
+- `pr-ci-wait.sh` は `ci-wait-pr.sh` から、プラグインを読む所だけを変えた: `ci-wait.sh`・`ci-trigger.sh` は自分の隣の `lib/` の写しを呼ぶ。入力（`--pr`・`--base`・`--timeout`・`--interval`）・出力・結果（`green`・`red`・`red_no_log`・`timeout`・`none`・`skipped`）・PR が見つからないときの非 0 での終了・`after-merge` のときの `skipped` は `ci-wait-pr.sh` と同じ。PR にチェックが 1 つも現れないとき `none` を返すのは、`ci-wait.sh` が 120 秒分（`--interval` ごとの取得を数えて）チェックが現れないことを確かめた後。
+- 写しを #1254 のハッシュ（`content_sha256`）に入れるため、新しいスクリプトと写しは、呼ぶ・読み込む相手を `$(dirname "$0")/<相対パス>.sh` の書き方で書く。写しのこの書き方への直しと、許可の一覧を `.sh`（値 `CMDSPEC_ALLOWLIST` を持つ here-document）にした以外は、元と同じ:
+  - `quality-check-runner.sh`: 隣の `lib/common.sh`・`lib/command-spec.sh` を `BASH_SOURCE` の位置から読んでいたのを、同じディレクトリの `harness-common.sh`・`command-spec.sh` を `$(dirname "$0")` の書き方で読む。
+  - `command-spec.sh`: 許可の一覧を `../config/command-allowlist.txt` から 1 行ずつ読んでいたのを、隣の `command-allowlist.sh` を読み込んで値 `CMDSPEC_ALLOWLIST` を 1 行ずつ読む。一覧を読めない・空なら何も実行させない（fail-closed）。一覧の場所は環境変数・引数で変えられない（元と同じ）。
+  - `command-allowlist.sh`: 元の `command-allowlist.txt` の中身を 1 バイトも変えずに値として入れた（先頭にコメントを足した）。
+  - `ci-wait.sh`: `lib/common.sh` を読み込んでいたのを、同じディレクトリの `harness-common.sh` を読み込む。
+  - `ci-trigger.sh`: `lib/declarations.sh` を `BASH_SOURCE` の位置から読んでいたのを、同じディレクトリの `declarations.sh`（上の「別の写し」の、flywheel の資材のもの）を読み込む。
+  - `harness-common.sh`: 元の `lib/common.sh` を名前だけ変えて写した（ワークスペースの利用者のスクリプトが `lib/common.sh` を置いても、システムの写しの名前と重ならないようにするため）。
+- `run` が `repo-quality-gate` のステップは、`quality-gate`・`promotion-gate` と同じく、run の始めに home の宣言の控え（`declarations/home.json`）を作り（`engine.RunsQualityGateScript`。ワークスペースの品質検査が対象の run は作らない）、ワークスペースの品質検査のリストを環境変数 `HARNESS_WORKSPACE_QUALITY_GATE` で渡し、`loadQualityGates` がリストを固定する対象になる。
+- 試験は、`gh`・`git` を偽の実行ファイルにして実物の GitHub を呼ばない（`pr_ci_wait_script_test.go`・`repo_quality_gate_script_test.go`）。`quality-gate.sh`・`ci-wait-pr.sh` との比べ方は、手元に 5.6.0 以上のプラグインがあればそれで、無ければ写しを 1 つのディレクトリに並べた置き場で行う。
 
 ### 品質検査の宣言のゲートごとの `dir`・最上位の `dir`（claude-harness 5.6.0 の #436・#437 を写した）
 
@@ -289,7 +316,7 @@ llm のステップがステップの上限（claude の結果の subtype `error
 ### 新しい並びの標準 ticket-v2（開発中。`docs/features/ticket-v2.md`）
 
 - システムのフロー `ticket-v2`（`assets/files/workflows/ticket-v2.yaml`）は、Claude 主体だけの新しい並び。移す順の ①〜⑤（#1826）が終わるまで「開発中」の印を付け（定義の `description` の先頭の「（開発中）」と、計画を作る判断点〔J2〕の表示名「標準の実装（新しい並び・開発中）」）、同じ名前のまま中身を変える。`ticket`・`ticket-light` とその派生は「過去のバージョン」としてそのまま残り、定義・指示文・出力の型・表示名を変えない。汎用のバージョンの仕組みは無い。写した定義は、`ticket-v2` が後で変わっても自動では変わらない。使うには、委譲先の宣言の操作の `flow` に並べる。
-- 並び: `resolve → (integration) → analyze → workspace → design-route → (design) → implement → e2e-route → (e2e) → self-review ⇄ self-review-fix → commit → sync → quality → publish → ci → linux-ci → review → …`（`publish` 以降は `ticket` と同じ）。`ticket` との違いは、`analyze` の後の設計のステップ（`analyze` が要ると判断したときだけ）・E2E をレビューの前へ移したこと（`fix` の後は `e2e-route` へ戻る）・`quality` を `commit`・`sync` の後に置いたこと。
+- 並び: `resolve → (integration) → analyze → workspace → design-route → (design) → implement → e2e-route → (e2e) → self-review ⇄ self-review-fix → commit → sync → quality → publish → ci → linux-ci → review → …`（`publish` 以降は `ticket` と同じ）。`ticket` との違いは、`analyze` の後の設計のステップ（`analyze` が要ると判断したときだけ）・E2E をレビューの前へ移したこと（`fix` の後は `e2e-route` へ戻る）・`quality` を `commit`・`sync` の後に置いたこと。 `quality`・`ci` は S6 でプラグインに頼らないスクリプト（`repo-quality-gate`・`pr-ci-wait`）に付け替えた（上の「品質ゲートと CI 待ちをプラグインに頼らない形にした（S6）」）。
 - `implement`・`fix`・`self-review-fix`・`design` は `agent:` を書かず（`--agent` を渡さず）、flywheel の指示文（`prompts/ticket-v2-*.md`）を主体に `claude -p` で起動する。実装役（`feature-implementer`）と TDD（`tdd-impl`）の中身は `implement` の指示文へ移した。サブエージェントの定義を起動時に渡す仕組みと `@名前` の指定は未実装（C-83）。懐疑的な確かめの役は、プラグインのサブエージェントを呼び、呼べなかったときは `unverified` に書いて進む。`fix`・`self-review-fix` はこの 2 つの役を呼ばず、食い違いは自分で `deviation` を返す（出力の型は `fix-result.json` のまま）。
 - **設計のステップが作業ツリーを変えないことの確かめ（`read_only`）**: `llm` のステップのキー `read_only: true`（`llm` だけに書ける）。エンジン（`engine/llm.go` の `executeReadOnly`）が、起動の前と出力を受けた後で作業ツリーの状態（追跡しているファイルの変更・追跡していないファイル・ステージした変更）を比べ、違いがあれば、エージェントの出力（`outcome`）に関わらずステップを `step_error` で失敗にし、変わったパスを理由に入れる。`design` が付けている。予約値で終わった実行（タイムアウト・出力の不正など）でも後の状態を比べ、予算の停止で続ける道は外す（変えたツリーが次の実行の基準にならない）。
 - **受入基準と試験の対応表**: `implement` が `criteria_tests`（受入基準 1 件ごとに `criterion`・`method`〔`test`・`e2e`・`manual`〕・`tests`・`reason`）を返し、`self-review` が内容を確かめ、`publish` の `with` の `criteria_tests` から PR の本文に「受入基準と試験の対応」の節（1 基準 1 行の表。`manual` は人が確かめる理由）を「振る舞いの一覧」の前へ載せる。表は **`implement` が返したものをそのまま** 載せる（`e2e`・`fix`・`self-review-fix` は表を返さない）。E2E のケースの名前は `e2e` の出力（`scenarios`・`traceability`）に残り、本文の末尾の出どころの注記（`renderProvenance`）が節の出どころ（`implement`）を示す。`criteria_tests` を渡さない定義の PR の本文は変わらない。
