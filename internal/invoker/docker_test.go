@@ -9,11 +9,21 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"unicode/utf8"
 
 	"github.com/masanami/flywheel/internal/core"
 )
+
+// writeFakeExecutable は偽のコマンドのスクリプトを書く。並列のテストが別の goroutine で子プロセスを起動していると、
+// 書き込み中のファイルを子プロセスが（exec の前に）開いたまま持ち、実行が "text file busy" で失敗することがある（Linux）。
+// 書いて閉じる間だけ fork を止めて避ける。
+func writeFakeExecutable(path string, data []byte) error {
+	syscall.ForkLock.Lock()
+	defer syscall.ForkLock.Unlock()
+	return os.WriteFile(path, data, 0o755)
+}
 
 // fakeDocker は呼ばれた引数を 1 行ずつ残してから script を実行する docker を持つ Launcher を返す。
 func fakeDocker(t *testing.T, script string) (*Launcher, func() []string) {
@@ -22,7 +32,7 @@ func fakeDocker(t *testing.T, script string) (*Launcher, func() []string) {
 	log := filepath.Join(dir, "calls")
 	exe := filepath.Join(dir, "docker")
 	body := "#!/bin/sh\necho \"$*\" >> '" + log + "'\n" + script + "\n"
-	if err := os.WriteFile(exe, []byte(body), 0o755); err != nil {
+	if err := writeFakeExecutable(exe, []byte(body)); err != nil {
 		t.Fatal(err)
 	}
 	calls := func() []string {
