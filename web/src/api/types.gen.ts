@@ -1204,6 +1204,108 @@ export interface TreeResponse {
   recent_done: TreeChallenge[];
 }
 
+export interface FlowMetricsResponse {
+  definitions: Record<string, MetricsDefinition>;
+  filters: FlowMetricsFilters;
+  period: MetricsPeriod;
+  versions: FlowVersion[];
+}
+
+export interface MetricsDefinition {
+  denominator: string;
+  numerator: string;
+  period: string;
+}
+
+export interface FlowMetricsFilters {
+  flows: string[];
+  repos: string[];
+}
+
+export interface MetricsPeriod {
+  since: string | null;
+  until: string | null;
+}
+
+export interface FlowVersion {
+  content_sha256: string | null;
+  first_seen_at: string;
+  flow: string;
+  hash_kind: string;
+  metrics: FlowVersionMetrics;
+  mixed_version_task_count: number;
+  source: string[];
+  steps: FlowStep[];
+  task_count: number;
+}
+
+export interface FlowVersionMetrics {
+  completion_rejections: FlowCount;
+  cost: FlowCost;
+  duration_by_step: FlowDurationByStep;
+  duration_total: FlowDuration;
+  human_stops: FlowCount;
+  human_wait: FlowHumanWait;
+  outcomes: FlowOutcomes;
+  redelegations: FlowCount;
+  residual_findings: FlowResidualFindings;
+  rework_count: FlowCount;
+}
+
+export interface FlowCount {
+  mean: number | null;
+  total: number;
+}
+
+export interface FlowCost {
+  mean: number | null;
+  median: number | null;
+  total: number;
+  unknown_cost_runs: number;
+}
+
+export interface FlowDurationByStep {
+  by_step: Record<string, number>;
+  wait: number;
+  work: number;
+}
+
+export interface FlowDuration {
+  mean: number | null;
+  median: number | null;
+  total: number;
+}
+
+export interface FlowHumanWait {
+  mean: number | null;
+  median: number | null;
+  open_holds: number;
+  total: number;
+}
+
+export interface FlowOutcomes {
+  cancelled: number;
+  failed: number;
+  succeeded: number;
+}
+
+export interface FlowResidualFindings {
+  mean: number | null;
+  total: number;
+  uncounted: number;
+}
+
+export interface FlowStep {
+  cost_total: number;
+  duration_median: number | null;
+  duration_total: number;
+  effort: string[];
+  models_used: string[];
+  name: string;
+  outcomes: Record<string, number>;
+  runs: number;
+}
+
 export interface SettingsResponse {
   auto_cycle: SettingsAutoCycle;
   cycle_budget: SettingsAmount;

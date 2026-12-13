@@ -33,16 +33,14 @@ test("フロー: 上の帯の「目標と優先度」と「設定」の間に「
   await expectNoPageOverflow(page);
 });
 
-test("フロー: 「比較」「ベンチマーク」はまだ無いことを示す文、フローを選ばない「詳細」は選ぶよう促す文が出て、どのタブにもドロップダウンは無い", async ({
+test("フロー: 「比較」は実績の表、「ベンチマーク」はまだ無いことを示す文、フローを選ばない「詳細」は選ぶよう促す文が出て、どのタブにもドロップダウンは無い", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/flows");
   const screen = page.getByTestId("flows-screen");
   await expect(screen.locator("select")).toHaveCount(0);
   await page.getByRole("tab", { name: "比較" }).click();
-  await expect(page.getByTestId("flow-compare-none")).toContainText(
-    "まだありません",
-  );
+  await expect(page.getByTestId("flow-compare-table")).toBeVisible();
   await expect(screen.locator("select")).toHaveCount(0);
   await page.getByRole("tab", { name: "ベンチマーク" }).click();
   await expect(page.getByTestId("flow-bench-none")).toContainText(
