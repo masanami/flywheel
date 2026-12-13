@@ -21,7 +21,7 @@
    - 返す形は `{findings: [{file, line, severity, claim, evidence}]}`（`severity` は `high`・`medium`・`low` のどれか。`line` は特定できなければ 0。指摘が無ければ `{findings: []}`）と指定する。`severity` が `high` の指摘が 1 件でもある観点は止める側、無ければ止める理由なし。1 回だけ呼んだときも同じ規則で読む。
    - 応答が無い・形が違う観点があれば、その観点を「止める理由なし」と読まずに `blocked` を返す。
    - サブエージェントは結果を受け取ってから返す。裏で走らせたまま返さない。
-7. **指摘を疑う**: 手順 6 で止める理由（`severity` が `high` の指摘）が出たら、止める理由の 1 件ごとに @finding-verifier を 1 体呼ぶ（`subagent_type` に `finding-verifier` を渡し、`run_in_background: false` を明示する）。渡すのは、その指摘 1 件（`findingId`・`file`・`line`・`severity`・`claim`・`evidence`）と PR の差分で、返す形は `{verdicts: [{findingId, verdict, reason}]}`（`verdict` は `confirmed`・`refuted`・`uncertain` のどれか）と指定する。判定が `refuted` の理由だけを捨てる。`confirmed`・`uncertain`・応答なしの理由は残す。具体的な場所を持たない `hold` は、疑わずに残す。
+7. **指摘を疑う**: 手順 6 で止める理由（`severity` が `high` の指摘）が出たら、止める理由の 1 件ごとに @finding-verifier を 1 体呼ぶ（`subagent_type` に `finding-verifier` を渡し、`run_in_background: false` を明示する）。渡すのは、その指摘 1 件（`findingId`・`file`・`line`・`severity`・`claim`・`evidence`）と PR の差分で、返す形は `{verdicts: [{findingId, verdict, reason}]}`（`verdict` は `confirmed`・`refuted`・`uncertain` のどれか）と指定する。判定が `refuted` の理由だけを捨てる。`confirmed`・`uncertain`・応答なしの理由は残す。
    - 残った理由が 1 件以上なら、理由の場所と中身の一覧を書いた修正依頼のコメントを PR へ残す（`gh pr comment <inputs.pr> --body-file <ファイル>`。本文は一時のファイルに書き、コマンド文字列へ埋め込まない）。
    - 残った理由が 1 件以上なら `blocked` を返す。
 8. **リスクの区分を残す**: 入れてよいと判断したら（手順 1〜7 で止める理由が残っていなければ）、次を行う。
