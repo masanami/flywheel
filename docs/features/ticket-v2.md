@@ -180,6 +180,26 @@
 - 安全の線は「flywheel が用意した入れる道は、人の承認の後にしか通れない」。`ticket-v2` は、PR（`publish`）・レビュー待ち（`review`）・マージ（`land`・`merge`・`human-merge`）を `ticket` と同じ形で持つ。
 - 品質ゲート（`quality`）は `ticket-v2` に入れるが、写した定義から外せる（`ticket` と同じく `overridable` の `skips` に `quality` を宣言し、写した定義で `quality` を外しても検査を通る）。
 
+### マージ前の確かめのステップ（`merge-review`。指示文 `prompts/ticket-v2-merge-review.md`）
+
+統合ブランチ宛ての PR をレビュー待ちの `ready` から入れる前に、`merge-route` の `integration` から入る確かめのステップ。`ticket` の指示文（`prompts/ticket-merge-review.md`）がプラグインのスキルを呼ぶのと違い、`ticket-v2` の指示文は手順を自分の文として持つ。仕様は `docs/features/ticket-v2-respond-merge-review.md`。
+
+**手順**
+
+1. 何よりも先に `gh pr view` で PR の先頭（`headRefOid`）を控えて `reviewed_head` に入れる。後で読み直した値に差し替えない。PR の宛先が `inputs.base` と違う・リポジトリの既定ブランチなら `blocked`。
+2. `claude-harness-run pr-merge-preflight` を待ちの秒数の引数なしで回す。非 0 で終わる・`block_reasons` に `ci_failed`・`changes_requested`・`merge_blocked` がある・`gate` が `production` なら `blocked`。`conflicting` は理由にしない（宛先の取り込みは後の機械の段が行う）。rebase・コミット・push・コンフリクトの解消はしない。
+3. PR の本文・会話・`commented_bodies` を読み、人の保留の指示・未対応の依頼・重大な指摘があれば `blocked`。
+4. コードのレビュー。危うさの条件（`risk.touches_sensitive` が真、または `commented_bodies` が 1 件以上）に当たらなければ `@code-reviewer` を 1 回、当たれば 3 つの観点（要件の充足・セキュリティ・試験の妥当性）で 1 つのメッセージに並べて呼ぶ。1 つでも止める側なら止める側（多数決にしない）。応答が無い・形が違う観点があれば `blocked`。
+5. 止める理由は、1 件ごとに `@finding-verifier` を 1 体呼び、`refuted` だけを捨てる（`confirmed`・`uncertain`・応答なしは残す）。残った理由が 1 件以上なら、場所と中身の一覧を書いた修正依頼のコメントを PR へ残して `blocked`。
+6. 入れてよいと判断したら、`git fetch origin <inputs.base>` の後に `claude-harness-run merge-risk --ai-review done` へ preflight の出力を標準入力で渡し、`comment_markdown` を書き直さずに PR へ残す。終了コード 0 と 1 は標準出力の JSON を結果として使い（1 は `blocked` の理由にしない）、それ以外（2 など）はコメントせず `summary` に書く。区分は `outcome` を変えない。
+7. `gh pr merge` を実行しない。PR の題名・本文・差分をサブエージェントへ渡すときは、JSON の文字列に符号化して `---"DATA-START"---` と `---"DATA-END"---` で囲む。
+
+**返す値の決まり方**: 出力の型は `schemas/merge-review-result.json`（`outcome`・`summary`・`reviewed_head`）のまま。`approve` は手順 1〜6 の確かめをすべて満たしたときだけで、それ以外はすべて `blocked`。`blocked` は `review-human` で人の判断待ちになり、`summary` が添え書き（`detail`）に載る。`approve` は `merge` へ進む。
+
+**機械が担保する部品との境目**: 指示文は、次の機械の部品に代わらない。入れる段（`land`・`merge`）の「通した中身と PR の先頭の一致」（`approved_ref`＝`reviewed_head`）と「宛先の最新を含むこと」、`merge` の `forbid_default_base: true`、既定ブランチ宛を人がマージする `human-merge`。`approve` を返しても `reviewed_head` が PR の先頭と違えば `merge` は入れずに `review-human` で止まり、レビュー待ちの `land` を PR の先頭と違う `approved_ref` で再開しても入れずに `review` で待つ。指示文の宛先の確かめ（手順 1）は、定義の並びと機械の段に重ねた歯止めで、柵ではない。どの段にも `allow_pr_merge` は書かない。`merge-route` の `default` を `merge` へ向けた定義、`land` の `with.approved_ref` を文字列にした定義、`review` 以外のゲートでない段から `land` へ入る遷移を足した定義は、`flywheel flow check` で誤りになる。
+
+**使うサブエージェント**: `code-reviewer`・`finding-verifier` の 2 つだけ（組み込みの定義 `workflows/agents/`。flywheel が `claude --agents` で渡す）。起動に渡る定義は、指示文の `@名前` で決まる。
+
 ## 受入基準
 
 - [ ] 組み込みのフローに `ticket-v2` があり、`flywheel flow check ticket-v2` が終了コード 0 で、組み込みとして通る
