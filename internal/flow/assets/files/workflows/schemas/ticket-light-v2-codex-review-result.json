@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "ticket-light-v2 の Codex のレビューのステップ（codex-review）の型付き出力。report は遷移（$edge）でレビューのステップ（self-review）へ文字列のまま渡す",
+  "type": "object",
+  "required": [
+    "outcome",
+    "summary",
+    "report"
+  ],
+  "properties": {
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "reviewed",
+        "incomplete"
+      ],
+      "description": "reviewed（レビューを最後まで行えた。指摘が 0 件でもこの値）/ incomplete（最後まで行えなかった）"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "report": {
+      "type": "string",
+      "description": "レビューの報告の JSON の文字列。{\"findings\": [{file, line, severity, claim, evidence}], \"unverified\": [...]}"
+    }
+  },
+  "additionalProperties": false
+}

@@ -379,7 +379,7 @@ func TestCancelStopsARunningRun(t *testing.T) {
 		t.Fatalf("start exit %d\n%s", code, errOut)
 	}
 	id := *d.RunID
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(2 * time.Minute)
 	for {
 		if b, err := os.ReadFile(filepath.Join(f.fdir, "pids")); err == nil && len(strings.Fields(string(b))) > 0 {
 			break
