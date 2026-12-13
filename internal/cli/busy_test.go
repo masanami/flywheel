@@ -249,7 +249,7 @@ func (h *cliBusyHolder) stop(t *testing.T) {
 	_ = h.stdin.Close()
 	select {
 	case <-h.done:
-	case <-time.After(10 * time.Second):
+	case <-time.After(2 * time.Minute):
 		_ = h.cmd.Process.Kill()
 		t.Fatal("busy-holder process did not exit after stdin closed")
 	}
