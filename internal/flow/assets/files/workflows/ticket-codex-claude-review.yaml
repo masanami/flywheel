@@ -40,6 +40,8 @@ overridable:                        # 上書きで付け替えてよい遷移と
     e2e.pass: [quality, publish]                    # publish は quality の省略（#326。e2e-route.no・respond.pushed と 3 行そろえて付け替える）
     respond.pushed: [quality, ci]                   # ci は quality の省略（#339。respond の push の後は PR が既にあるので publish を経ずに CI へ）
     head-check.moved: [quality, publish]            # publish は quality の省略（#1528。レビュー待ちの間に head が動いたあと。e2e.pass・respond.pushed と 4 行そろえて付け替える）
+    land-sync.synced: [quality, land-push]           # land-push は quality の省略（取り込みの後の品質ゲート。head-check.moved と合わせて 6 行そろえて付け替える）
+    merge-sync.synced: [quality, merge-push]         # merge-push は quality の省略（同上）
   skips: [quality]                                  # quality（fail へ落ちうる）を省く付け替えを許す（§6.2 の規則 6・#326）
 
 steps:
@@ -416,7 +418,7 @@ steps:
     with: { base: $steps.resolve.base, expect_head: $steps.land.head_sha }
     on:
       current: land-push
-      synced:  land-push
+      synced:  quality                              # 取り込みで中身が変わった: 取り込んだ先頭を品質ゲート（quality）に通し、通ったときだけ publish（既存の PR なので updated）が push して ci・linux-ci を経てレビュー待ちへ戻る
       conflict: { goto: land-sync-resolve, limit: sync_resolve, exhausted: { fail: sync_conflict } }
       unresolved:     { fail: sync_conflict }
       not_merge_only: { fail: sync_not_merge_only }
@@ -437,15 +439,31 @@ steps:
     timeout: 30m
     on: { resolved: land-sync, failure: { fail: sync_conflict } }
 
-  land-push:                                        # 取り込んだコミットを push する（強制しない）。宛先へは入れず、新しい先頭を出してレビュー待ちへ戻る
+  land-push:                                        # 取り込みで何も変わらなかった（land-sync の current）ときの push の段。中身が変わった（synced）ときは quality を通して publish が push する。取り込んだコミットを push する（強制しない）。宛先へは入れず、新しい先頭を出してレビュー待ちへ戻る
     kind: pull-request
     action: push
     with: { pr: $steps.publish.pr_number, base: $steps.resolve.base }
     on:
-      pushed:    { gate: review, detail: $steps.land-push.detail }
+      pushed:    land-ci                            # flywheel#1915: 新しい先頭の CI を起動してから、レビュー待ちへ戻る
       unchanged: { gate: review, detail: $steps.land-push.detail }
       rejected:    { fail: push_rejected }
       unavailable: { fail: push_failed }
+
+  land-ci:                                          # flywheel#1915: 取り込みで動いた新しい先頭の CI を起動する（取り込む前の先頭に、手動で起動した run があったときだけ）
+    kind: command
+    run: land-ci                                    # scripts/land-ci.sh: 結果は待たない（呼び出し元が、新しい先頭のチェックが終わるのを待ってから入れる）。linux-ci の規則は使わない
+    with: { base: $steps.resolve.base, head: $steps.land-push.head_sha, prev: $steps.land.head_sha }
+    output: schemas/land-ci.json
+    outcome_field: outcome
+    timeout: 5m
+    on:                                             # どの結果でも、取り込みの説明を添えてレビュー待ちへ戻る（起動できなくても止めない）
+      started:    { gate: review, detail: $steps.land-push.detail }
+      not_needed: { gate: review, detail: $steps.land-push.detail }
+      disabled:   { gate: review, detail: $steps.land-push.detail }
+      unverified: { gate: review, detail: $steps.land-push.detail }
+      step_timeout:   { gate: review, detail: $steps.land-push.detail }   # 時間切れ・スクリプトの誤り・型に合わない出力でも、push まで済んだ実行を失敗で終えない
+      step_error:     { gate: review, detail: $steps.land-push.detail }
+      invalid_output: { gate: review, detail: $steps.land-push.detail }
 
   respond:
     kind: llm
@@ -484,7 +502,7 @@ steps:
     timeout: 5m
     on:
       current: review                               # head は品質ゲートを通した版のまま。回し直さずにレビュー待ちへ戻る
-      moved:   quality                              # 人の push・統合の取り込みの push（land-push の後はレビュー待ちへ戻る）で動いた。この head で品質ゲートを回す
+      moved:   quality                              # 人の push で動いた（統合の取り込みの push は、quality を通した publish が出すので、動いたことにならない）。この head で品質ゲートを回す
                                                     # （quality → publish（既存の PR なので updated）→ ci → review）
       unavailable: { gate: review, detail: $steps.head-check.detail }   # origin・gh へ届かない。何も変えていないのでレビュー待ちへ戻す（land-sync の unavailable と同じ）
 
@@ -556,7 +574,7 @@ steps:
     with: { base: $steps.resolve.base, expect_head: $steps.merge.head_sha }
     on:
       current: merge-push
-      synced:  merge-push
+      synced:  quality                              # land-sync と同じ（取り込みの後の品質ゲート）
       conflict: { goto: merge-sync-resolve, limit: sync_resolve, exhausted: { fail: sync_conflict } }
       unresolved:     { fail: sync_conflict }
       not_merge_only: { fail: sync_not_merge_only }

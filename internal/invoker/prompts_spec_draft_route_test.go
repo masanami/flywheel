@@ -92,7 +92,7 @@ func TestSupervisorPrompt_IsPinned(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256([]byte(body))
-	const want = "29338bc1ebff999107393a0b1cee64489eb8154de397780ad4c8ca8305e4aea7"
+	const want = "556134e3785bb44261ec1218e0310b81d5e671ec865a591270cea3963918c9f7"
 	if got := hex.EncodeToString(sum[:]); got != want {
 		t.Errorf("sv.md sha256 = %s, want %s", got, want)
 	}

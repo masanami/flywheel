@@ -236,6 +236,7 @@ API（どれも `internal/view` に置き、`go generate ./internal/view` で画
 - `planned_flow` は、計画を作ったときの値をタスクの記録に持つ（画面の表示のたびに宣言から引かない。core の読み取りの口〔課題の詳細・計画の見え方〕は宣言を受け取らないため、そこを変えずに済み、オーナーが承認したものがそのまま残る）
 - `planned_flow` は、委譲の実行の記録の `flow`（S1 の `delegate.flow`。実際に走らせたフロー）とは別の欄。委譲を始めるときは `planned_flow` のフローを始めるので、両者は同じ値になる（画面は、タスクの詳細では `planned_flow` を、「委譲先の実行」の区画では `delegate.flow` を出す）
 - core の型: 課題の詳細のタスク・計画の見え方のタスク（`PlanTaskView`）に、計画が選んだフローと `flow_reason` を足し、`internal/view` は写すだけにする
+- **計画の承認の後の付け替え（2026-12-13 のオーナーの決定で追加）**: 未着手（pending）のタスクに限り、オーナーの指示（本人確認つき。端末か、対話で受けたことの記録）で、タスクの記録の `operation`・`planned_flow`・`flow_reason` を付け替えられる（`flywheel task set-flow <T-ID> --operation <操作の id> --reason <理由>`。形と誤りは [m1-core.md](m1-core.md) のコマンドの表）。フローは、付け替えるときの宣言の、その操作の `flow`。計画の承認は取り消さず（範囲・達成条件を変えないため）、計画の版の中身（`task_plan.spec` の `planned_flow`）は書き換えない。作業中・済みのタスクは付け替えられない。作業ログに前後の値と理由が残る
 
 ## 画面・API設計（S1・実装済み）
 
@@ -284,7 +285,7 @@ API（どれも `internal/view` に置き、`go generate ./internal/view` で画
 | `quality` | 品質検査 | `describe` | PR の説明 |
 | `open` | PR を開く | `push` | push |
 | `retire` | 統合ブランチの片付け | `head-check` | 品質の根拠の確かめ |
-| `linux-ci` | Linux の CI 待ち | | |
+| `linux-ci` | Linux の CI 待ち | `land-ci` | 取り込みの後の CI の起動 |
 
 API: 課題の詳細の応答（`GET /api/v1/workspaces/{name}/challenges/{id}`）の、タスクごとの `delegate`（`internal/view` の `TaskDelegate`）に、次の 2 つを足す。同じ型を使う CLI の `--json` の出力にも、同じ欄が出る。型は `internal/view` に置き、`go generate ./internal/view` で画面の型（`web/src/api/types.gen.ts`）を作り直す。`steps` には、すべての種類のステップを返す（`select`・`gate` を除くのは画面）。
 

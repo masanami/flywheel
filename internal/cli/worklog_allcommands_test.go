@@ -230,6 +230,16 @@ var worklogCases = []worklogCase{
 		},
 	},
 	{
+		name: "connectors add-flow-operation", command: "connectors add-flow-operation",
+		setup: func(t *testing.T, ws string) []string {
+			return connectorsAddSetup(t, ws)
+		},
+		want: func(string) []wantActivity {
+			return []wantActivity{{"connectors", "connectors.json", "connector_operation_add", nil,
+				map[string]any{"connector": "flywheel-flow", "operation": "added-flow", "flow": "added-flow"}}}
+		},
+	},
+	{
 		name: "goal add", command: "goal add",
 		setup: func(*testing.T, string) []string {
 			return []string{"goal", "add", "--statement", "目標", "--due", "2027-03-31"}
@@ -266,6 +276,17 @@ var worklogCases = []worklogCase{
 		},
 		want: func(string) []wantActivity {
 			return []wantActivity{{"challenge", "C-1", "priority", map[string]any{"priority": "P0"}, map[string]any{"priority": "P3", "version": 4.0}}}
+		},
+	},
+	{
+		name: "task set-flow", command: "task set-flow",
+		setup: func(t *testing.T, ws string) []string {
+			return []string{"task", "set-flow", pendingFlowTaskForCase(t, ws), "--operation", "light", "--reason", "r"}
+		},
+		want: func(string) []wantActivity {
+			return []wantActivity{{"task", "T-1", "task_flow",
+				map[string]any{"operation": "impl", "planned_flow": "ticket", "flow_reason": nil},
+				map[string]any{"operation": "light", "planned_flow": "ticket-light", "flow_reason": "r"}}}
 		},
 	},
 	{

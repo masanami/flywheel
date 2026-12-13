@@ -23,6 +23,10 @@ const (
 type eventsConfig struct {
 	// workspaceGit は設定の書き換えをコミットする口を返す（newServer が Server の値を読む関数を入れる）。
 	workspaceGit func() core.WorkspaceGit
+	// flowReader はフローの定義を読む口を返す（newServer が Server の値を読む関数を入れる。渡していなければ nil を返す）。
+	flowReader func() core.FlowReadClient
+	// flowCopier はフローの複製の口を返す（同じく。渡していなければ nil を返す）。
+	flowCopier func() core.FlowCopier
 
 	watchInterval     time.Duration
 	keepAliveInterval time.Duration

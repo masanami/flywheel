@@ -15,6 +15,9 @@ import type {
   CycleStatus,
   CycleStopRequest,
   CycleStopResponse,
+  FlowCopyResponse,
+  FlowDetailResponse,
+  FlowListResponse,
   GoalAddRequest,
   GoalEditRequest,
   GoalListResponse,
@@ -63,7 +66,7 @@ async function failure(res: Response, what: string): Promise<ApiError> {
   return new ApiError(code, message, res.status);
 }
 
-// 読み取りは GET（SSE は EventSource）。書き込みは下の post だけで、呼ぶのは計画の承認・完了確認・「サイクルを回す」・対話の欄・画面のボタン（選ぶだけの回答・取り込み・サイクルを止める）の POST に限る。
+// 読み取りは GET（SSE は EventSource）。書き込みは下の post だけで、呼ぶのは計画の承認・フローの複製・完了確認・「サイクルを回す」・対話の欄・画面のボタン（選ぶだけの回答・取り込み・サイクルを止める）の POST に限る。
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(path, {
     method: "GET",
@@ -145,6 +148,10 @@ export interface ReadApi {
   settings(name: string): Promise<SettingsResponse>;
   // ポジションのファイルの優先度の節（表示だけ。読めない・節が無いときも成功で、state で返る）。
   priorities(name: string): Promise<PrioritiesResponse>;
+  // フローの一覧（読み取りだけ。ワークスペースのフローとシステムのフロー。欄の振り分けに要る用途・対象の AI・主の AI を含む）。
+  flows(name: string): Promise<FlowListResponse>;
+  // フロー 1 つの詳細（読み取りだけ。ステップ・行き先・上限・検査の結果。名前が無ければ not_found）。flow はフローの内部の名前。
+  flowDetail(name: string, flow: string): Promise<FlowDetailResponse>;
 }
 
 // 承認の応答は、承認後の課題（ShowCardResponse）に、サイクルを始めたかの結果 cycle を足した形。
@@ -244,6 +251,8 @@ export interface ScreenWriteApi {
     id: string,
     req: GoalWithdrawRequest,
   ): Promise<GoalResponse>;
+  // フローの複製（元の内部の名前を渡す。本文は無い。置き場はこのエージェントのカスタム。コミットの結果は応答の commit）。
+  flowCopy(name: string, flow: string): Promise<FlowCopyResponse>;
 }
 
 export type ApiClient = ReadApi &
@@ -296,6 +305,9 @@ const readApi: ReadApi = {
     ),
   settings: (name) => get<SettingsResponse>(`${ws(name)}/settings`),
   priorities: (name) => get<PrioritiesResponse>(`${ws(name)}/priorities`),
+  flows: (name) => get<FlowListResponse>(`${ws(name)}/flows`),
+  flowDetail: (name, flow) =>
+    get<FlowDetailResponse>(`${ws(name)}/flows/${encodeURIComponent(flow)}`),
 };
 
 const approvalApi: ApprovalApi = {
@@ -377,6 +389,10 @@ const screenWriteApi: ScreenWriteApi = {
   goalAdd: (name, req) => post<GoalResponse>(`${ws(name)}/goals/add`, req),
   goalEdit: (name, id, req) =>
     post<GoalResponse>(`${ws(name)}/goals/${encodeURIComponent(id)}/edit`, req),
+  flowCopy: (name, flow) =>
+    post<FlowCopyResponse>(
+      `${ws(name)}/flows/${encodeURIComponent(flow)}/copy`,
+    ),
   goalWithdraw: (name, id, req) =>
     post<GoalResponse>(
       `${ws(name)}/goals/${encodeURIComponent(id)}/withdraw`,
@@ -420,6 +436,8 @@ export const api: ApiClient = {
   goals: (n, s) => impl.goals(n, s),
   settings: (n) => impl.settings(n),
   priorities: (n) => impl.priorities(n),
+  flows: (n) => impl.flows(n),
+  flowDetail: (n, f) => impl.flowDetail(n, f),
   approvalSummary: (n, id) => impl.approvalSummary(n, id),
   approve: (n, id, v, h, hold) => impl.approve(n, id, v, h, hold),
   reject: (n, id, v, r) => impl.reject(n, id, v, r),
@@ -444,6 +462,7 @@ export const api: ApiClient = {
   goalAdd: (n, r) => impl.goalAdd(n, r),
   goalEdit: (n, i, r) => impl.goalEdit(n, i, r),
   goalWithdraw: (n, i, r) => impl.goalWithdraw(n, i, r),
+  flowCopy: (n, f) => impl.flowCopy(n, f),
 };
 
 export const eventsPath = "/api/v1/events";
