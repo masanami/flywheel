@@ -43,6 +43,7 @@ func loadEmbedded(t *testing.T, id string) *workflow.Workflow {
 
 // AC-05466a7c: 組み込みの ticket 系 6 つは、省略できる整数の入力 keep_open_issue を宣言して resolve へ渡す。
 func TestEmbeddedTicketDefinitionsPassTheKeepOpenIssueToResolve(t *testing.T) {
+	t.Parallel()
 	for _, id := range keepOpenTicketFlows {
 		t.Run(id, func(t *testing.T) {
 			wf := loadEmbedded(t, id)
@@ -59,6 +60,7 @@ func TestEmbeddedTicketDefinitionsPassTheKeepOpenIssueToResolve(t *testing.T) {
 
 // AC-f8495247: 組み込みの reflect 系 2 つは、入力 keep_open_issue を宣言して links へ（そのままの名前で）、open へ（with.keep_open で）渡す。
 func TestEmbeddedReflectDefinitionsPassTheKeepOpenIssueToLinksAndOpen(t *testing.T) {
+	t.Parallel()
 	for _, id := range keepOpenReflectFlows {
 		t.Run(id, func(t *testing.T) {
 			wf := loadEmbedded(t, id)
@@ -78,6 +80,7 @@ func TestEmbeddedReflectDefinitionsPassTheKeepOpenIssueToLinksAndOpen(t *testing
 
 // AC-4c3b7c8d: 上の 8 つの組み込みの定義は、すべて flow check を通る（Codex を主とする設定でも）。
 func TestEmbeddedKeepOpenDefinitionsPassFlowCheck(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.4.0")
 	for _, engine := range []string{"", "codex"} {
 		env, out, errb := f.env()
@@ -149,6 +152,7 @@ func runDirEntries(t *testing.T, ws string) []string {
 // AC-f8039ac2・AC-f83fb7b5・AC-b661ce11: --input keep_open_issue=N を渡されたのに、使う定義（ワークスペースの定義）がその入力を宣言していないとき、
 // 実行を作らず、契約の failed の JSON を返して終了コード 0 で終わり、標準エラーに直し方を含む理由を 1 行出す。
 func TestStartRefusesKeepOpenIssueForADefinitionThatDoesNotDeclareIt(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	writeFile(t, filepath.Join(FlowsDir(f.ws), "ticket.yaml"), withoutKeepOpenIssue(t, "ticket"), 0o644)
 	before := runDirEntries(t, f.ws)
@@ -181,6 +185,7 @@ func TestStartRefusesKeepOpenIssueForADefinitionThatDoesNotDeclareIt(t *testing.
 // 宣言のある定義（組み込み）は、keep_open_issue を渡されて始まり、run の入力に残る。渡さない実行は、いままでどおり始まり、入力を持たない。
 // 値が空（keep_open_issue=）は「無い」入力で、宣言の無い定義でも始まる。challenge_issue の読み飛ばしは変わらない。
 func TestStartPassesKeepOpenIssueToADefinitionThatDeclaresIt(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	d, errOut, code := f.start("keep_open_issue=42")
 	if code != ExitOK || d.RunID == nil {
@@ -203,6 +208,7 @@ func TestStartPassesKeepOpenIssueToADefinitionThatDeclaresIt(t *testing.T) {
 }
 
 func TestKeepOpenIssueInputsOfAnUndeclaringDefinition(t *testing.T) {
+	t.Parallel()
 	old := &workflow.Workflow{ID: "old"}
 	// 空の値は読み飛ばして、ほかの入力は残す。
 	rest, why := keepOpenIssueInputs(old, "old", []string{"issue=42", "keep_open_issue="})

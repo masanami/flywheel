@@ -32,6 +32,7 @@ func stepNames(d contractDoc) []string {
 // commit の後の sync に入ろうとした所で、そのステップを始めずに succeeded で終わる。そこまでのステップの記録は残る。
 // 受入基準 AC-7f3803a3・AC-aecd12a7・AC-2b0655ea。
 func TestStopBeforePullRequestEndsTicketBeforeSync(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.respond(1, withModel(claudeStructured(map[string]any{"outcome": "ok", "e2e_target": "no", "e2e_reason": "internal only", "branch": f.branch, "critical_design": ""}, 0.3), "model-analyze"))
 	f.respond(2, withModel(claudeStructured(implementPass, 4.0), "model-implement"))
@@ -84,6 +85,7 @@ func TestStopBeforePullRequestEndsTicketBeforeSync(t *testing.T) {
 
 // 指定の無い実行は、pull-request のステップ（sync・publish）に入って回り、レビュー待ちになる。受入基準 AC-e93fd611。
 func TestWithoutStopBeforePullRequestTicketEntersPullRequestSteps(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	id := f.runToReview()
 	d := f.status(id)
@@ -100,6 +102,7 @@ func TestWithoutStopBeforePullRequestTicketEntersPullRequestSteps(t *testing.T) 
 
 // 費用の上限を定義（ticket は 40）より小さい額に絞って渡すと、その実行の上限になり、claude へ付ける額もその残りに収まる。
 func TestStartWithABudgetCapNarrowsTheRunBudget(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	d, errOut, code := f.startWith(StartOptions{PermissionMode: "auto", DelegatedRun: "R-start", StopBeforePullRequest: true, BudgetCapUSD: 10})
 	if code != ExitOK || d.RunID == nil || *d.RunID == "" {
@@ -124,6 +127,7 @@ func TestStartWithABudgetCapNarrowsTheRunBudget(t *testing.T) {
 
 // 指定が無ければ定義の値のまま。定義と同じ額は受ける。
 func TestStartBudgetCapAtOrWithoutTheDefinitionValue(t *testing.T) {
+	t.Parallel()
 	for name, limit := range map[string]float64{"without a cap": 0, "equal to the definition": 40} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t, "5.3.0")
@@ -142,6 +146,7 @@ func TestStartBudgetCapAtOrWithoutTheDefinitionValue(t *testing.T) {
 
 // 定義より大きい額・負の額・BudgetUSD との併用は受けず、実行を作らない。
 func TestStartRejectsABudgetCapThatDoesNotNarrow(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		o    StartOptions
 		want string
@@ -170,6 +175,7 @@ func TestStartRejectsABudgetCapThatDoesNotNarrow(t *testing.T) {
 
 // 定義に limits.budget_usd が無いフローは、絞る元が無いので上限を受けない。
 func TestRunBudgetCapNeedsADefinitionBudget(t *testing.T) {
+	t.Parallel()
 	_, err := runBudget(&workflow.Workflow{ID: "no-budget"}, StartOptions{BudgetCapUSD: 1})
 	if err == nil || !strings.Contains(err.Error(), "has no limits.budget_usd") {
 		t.Errorf("err = %v", err)

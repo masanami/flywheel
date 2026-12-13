@@ -177,6 +177,14 @@ func (v *validator) llm(s *Step) {
 		v.errf(s.Line, "steps.%s: prompt %q must be a path inside the workflow directory", s.ID, s.Prompt)
 	} else if fi, err := os.Stat(filepath.Join(v.wf.Dir, s.Prompt)); err != nil || !fi.Mode().IsRegular() {
 		v.errf(s.Line, "steps.%s: prompt %q does not exist", s.ID, s.Prompt)
+	} else if s.Provider() != "codex" {
+		// Codex のステップには --agents を渡す口が無いので、@名前 は拾わない。
+		if body, err := os.ReadFile(filepath.Join(v.wf.Dir, s.Prompt)); err == nil {
+			s.Mentions = nil
+			for _, m := range AgentMentions(string(body)) {
+				s.Mentions = append(s.Mentions, m.Name)
+			}
+		}
 	}
 	if s.Output == "" {
 		v.errf(s.Line, "steps.%s: output is required for kind llm (the typed output and its outcome enum come from it)", s.ID)

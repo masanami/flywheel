@@ -110,6 +110,8 @@ type checkDefinition struct {
 	SHA256   string         `json:"sha256"`
 	OK       bool           `json:"ok"`
 	Problems []checkProblem `json:"problems"`
+	// Notices は誤りではない知らせ（定義の無い @名前・claude へ渡さない frontmatter の鍵）。無ければ空の配列。ok には影響しない。
+	Notices []checkProblem `json:"notices"`
 	// Description は定義の説明（通らなければ空）。core が、計画を作る判断点の入力の目安にする。
 	Description string `json:"description"`
 	// Inputs は定義が宣言している入力の名前（宣言の順。通らなければ空の配列）。
@@ -193,7 +195,7 @@ func Check(env Env, o CheckOptions) int {
 
 // checkOne は名前 1 つを検査する。
 func checkOne(workspace, name, builtinDir, scriptsDir, stageParent, provider string) checkDefinition {
-	cd := checkDefinition{Name: name, Source: runstate.DefinitionBuiltin, Kind: kindBuiltin, Problems: []checkProblem{}, Inputs: []string{}}
+	cd := checkDefinition{Name: name, Source: runstate.DefinitionBuiltin, Kind: kindBuiltin, Problems: []checkProblem{}, Notices: []checkProblem{}, Inputs: []string{}}
 	if !flowName.MatchString(name) {
 		cd.Source, cd.Kind = runstate.DefinitionWorkspace, kindNew
 		cd.Path = filepath.Join(FlowsDir(workspace), name+".yaml")
@@ -221,6 +223,11 @@ func checkOne(workspace, name, builtinDir, scriptsDir, stageParent, provider str
 		cd.Problems = append(cd.Problems, checkProblem{File: p.File, Line: p.Line, Message: p.Msg})
 	}
 	if def.ok() {
+		agents := checkAgents(def, workspace, builtinDir)
+		cd.Problems = append(cd.Problems, agents.Problems...)
+		cd.Notices = append(cd.Notices, agents.Notices...)
+	}
+	if def.ok() && len(cd.Problems) == 0 {
 		cd.OK, cd.SHA256, cd.Description = true, def.SHA256, def.WF.Description
 		for _, in := range def.WF.Inputs {
 			cd.Inputs = append(cd.Inputs, in.Name)
@@ -290,6 +297,19 @@ func writeCheckText(env Env, doc checkDoc, none bool) {
 				logf(env.Stdout, "  %s:%d: %s\n", p.File, p.Line, p.Message)
 			default:
 				logf(env.Stdout, "  %s: %s\n", p.File, p.Message)
+			}
+		}
+		if len(d.Notices) > 0 {
+			logf(env.Stdout, "  知らせ（誤りではない）:\n")
+			for _, n := range d.Notices {
+				switch {
+				case n.File == "":
+					logf(env.Stdout, "    %s\n", n.Message)
+				case n.Line > 0:
+					logf(env.Stdout, "    %s:%d: %s\n", n.File, n.Line, n.Message)
+				default:
+					logf(env.Stdout, "    %s: %s\n", n.File, n.Message)
+				}
 			}
 		}
 	}

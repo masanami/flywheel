@@ -62,9 +62,9 @@ func TestTicketV2ImplementPromptsWriteUncalledVerifiersToUnverified(t *testing.T
 	for _, name := range []string{"ticket-v2-implement.md", "ticket-v2-implement-acceptance-only.md"} {
 		p := readPrompt(t, name)
 		for _, terms := range [][]string{
-			{"`claude-harness:design-deviation-verifier`", "`claude-harness:attestation-verifier`", "呼べなかった", "`unverified`", "書いて進む"},
+			{"@design-deviation-verifier", "@attestation-verifier", "呼べなかった", "`unverified`", "書いて進む"},
 			{"呼べなかった役の名前", "確かめられなかった事項", "`unverified`"},
-			{"Task の道具", "`run_in_background: false`"},
+			{"Agent（Task）の道具", "`subagent_type`"},
 			{"`outcome: deviation`"},
 			{"`manual`", "文書の中身"},
 			{"文字列があるかを読むだけの試験は書かない"},
@@ -110,7 +110,7 @@ func TestTicketV2SelfReviewPromptChecksTheCriteriaTable(t *testing.T) {
 		{"試験が基準を本当に確かめているか"},
 		{"`manual` の理由が妥当か"},
 		{"食い違い", "直すべき指摘", "`criteria_tests`"},
-		{"`inputs.reviewers`", "Task ツール", "同時に起動"},
+		{"@code-reviewer", "@design-reviewer", "同時に起動"},
 		{"`inputs.codex_review` が `on`", "裏で起動"},
 	} {
 		if !hasSentenceWith(p, terms...) {

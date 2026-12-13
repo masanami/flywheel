@@ -12,6 +12,7 @@ import (
 // The built-in reflect checks the integration head exactly once, before presenting
 // its review gate. A red or malformed declaration cannot reach land.
 func TestReflectPromotionGate(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, declaration string
 		wantState         string
@@ -54,7 +55,7 @@ echo "gate stderr" >&2
 			git(t, f.repo, "checkout", "-q", "main")
 			f.setPR("OPEN", head, "")
 			f.ghFile("pr-list", fmt.Sprintf(`[{"number":7,"url":"https://github.com/o/r/pull/7","baseRefName":"main","headRefName":%q,"headRefOid":%q,"isCrossRepository":false,"isDraft":false}]`, f.branch, head))
-			t.Setenv("FLYWHEEL_WORKSPACE", filepath.Join(f.root, "not-the-workspace"))
+			f.setRunnerEnv("FLYWHEEL_WORKSPACE", filepath.Join(f.root, "not-the-workspace"))
 			if c.custom {
 				// An existing complete replacement has no promotion gate, and is
 				// not required by core to add one.
@@ -204,6 +205,7 @@ echo "gate stderr" >&2
 // CI の run があれば、新しい先頭でも同じ CI を PR のブランチで起動してから（結果は待たない）、昇格前の検査を通ってレビュー待ちへ戻る。
 // 作業ツリーは detached なので、起動する先は受けた PR のブランチの名前。宛先へは入れない（新しい先頭の承認を待つ）。
 func TestReflectLandPushDispatchesCIAtTheNewHead(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.branch = "integration/c-1"
 	git(t, f.repo, "checkout", "-q", "-b", f.branch)
@@ -231,8 +233,8 @@ func TestReflectLandPushDispatchesCIAtTheNewHead(t *testing.T) {
 	git(t, f.repo, "commit", "-qm", "advance base")
 	git(t, f.repo, "push", "-q", "origin", "main")
 	f.ghFile("pr-head-ref", f.origin+"\nrefs/heads/"+f.branch+"\n")
-	t.Setenv("FAKE_GH_LINUX_CI", abs(t, "testdata/scripts/fake-gh-linux-ci.sh"))
-	t.Setenv("LINUX_CI_DISCOVER_TIMEOUT", "30")
+	f.setToolEnv("FAKE_GH_LINUX_CI", abs(t, "testdata/scripts/fake-gh-linux-ci.sh"))
+	f.setRunnerEnv("LINUX_CI_DISCOVER_TIMEOUT", "30")
 	old := fmt.Sprintf(`{"databaseId":21,"headSha":%q,"status":"completed","conclusion":"success","url":"https://github.com/o/r/actions/runs/21"}`, head)
 	f.ghFile("run-list.before", "["+old+"]")
 	f.ghFile("run-list.after", `[{"databaseId":22,"headSha":"@HEAD@","status":"queued","conclusion":"","url":"https://github.com/o/r/actions/runs/22"},`+old+"]")

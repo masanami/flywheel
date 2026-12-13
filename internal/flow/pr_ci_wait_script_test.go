@@ -191,6 +191,7 @@ func (c *ciRepo) prepare(checks []string, runLog string) {
 // AC-2bca612d・AC-6ce051bb・AC-5cffb2b0・AC-9d4e20be・AC-5551d7b0: pr-ci-wait は、いまの ci-wait-pr（5.6.0 以上のプラグインの ci-wait.sh）と同じ偽の応答に対して、
 // 同じ出力（schemas/ci-wait.json の形）・同じ終了コード・同じ gh pr checks の手数で、green・red・red_no_log・timeout・none を返す。
 func TestPRCIWaitReturnsWhatCIWaitPRReturns(t *testing.T) {
+	t.Parallel()
 	for _, set := range pluginSets(t) {
 		for _, tc := range ciCases {
 			t.Run(set.name+"/"+tc.name, func(t *testing.T) {
@@ -220,6 +221,7 @@ func TestPRCIWaitReturnsWhatCIWaitPRReturns(t *testing.T) {
 
 // AC-bae8edc2: HARNESS_SCRIPTS_DIR を存在しないディレクトリにしても、pr-ci-wait はチェックが成功した PR で green を返す（プラグインの版も読まない）。
 func TestPRCIWaitDoesNotNeedThePlugin(t *testing.T) {
+	t.Parallel()
 	c := newCIRepo(t)
 	c.setChecks(ciPass)
 	o := c.runNew(nil)
@@ -234,6 +236,7 @@ func TestPRCIWaitDoesNotNeedThePlugin(t *testing.T) {
 // AC-37ed9433: 宛先の .claude-harness/ci.json が {"trigger": "after-merge"} のとき、pr-ci-wait はチェックを待たずに skipped を返す
 // （gh pr checks を 1 回も呼ばない。PR の存在だけを確かめる）。いまの ci-wait-pr と同じ。
 func TestPRCIWaitSkipsWhenTheBaseDeclaresAfterMerge(t *testing.T) {
+	t.Parallel()
 	for _, set := range pluginSets(t) {
 		t.Run(set.name, func(t *testing.T) {
 			c := newCIRepo(t)
@@ -257,6 +260,7 @@ func TestPRCIWaitSkipsWhenTheBaseDeclaresAfterMerge(t *testing.T) {
 // AC-f128cb89・AC-55d774ce: 宛先の .claude-harness/ci.json が無い・per-push・宣言の形でないとき、pr-ci-wait はチェックを待つ
 // （gh pr checks を呼び、チェックの結果を返す）。いまの ci-wait-pr と同じ。home に after-merge の宣言があっても、宛先に宣言が無ければ home を読む（home が after-merge なら skipped）。
 func TestPRCIWaitWaitsForTheChecksUnlessTheDeclarationIsAfterMerge(t *testing.T) {
+	t.Parallel()
 	for _, set := range pluginSets(t) {
 		for _, decl := range []string{"", `{"trigger": "per-push"}`, `{}`, `{"trigger": "weekly"}`, `["after-merge"]`, `{"trigger": "after-merge"`, `not json`} {
 			t.Run(set.name+"/"+decl, func(t *testing.T) {
@@ -283,6 +287,7 @@ func TestPRCIWaitWaitsForTheChecksUnlessTheDeclarationIsAfterMerge(t *testing.T)
 
 // AC-55d774ce: 宛先に宣言が無いとき、利用者の home の ci.json を読む（読む順は宛先 → home。いまの ci-wait-pr と同じ）。
 func TestPRCIWaitReadsTheHomeDeclarationWhenTheBaseHasNone(t *testing.T) {
+	t.Parallel()
 	c := newCIRepo(t)
 	c.writeHome("ci.json", `{"trigger": "after-merge"}`+"\n")
 	c.setChecks(ciPending)
@@ -302,6 +307,7 @@ func TestPRCIWaitReadsTheHomeDeclarationWhenTheBaseHasNone(t *testing.T) {
 // AC-b3f096e0: PR が見つからないとき、pr-ci-wait は none を返さず、0 でない終了コードで終わる（ステップの誤りになる）。
 // 宣言が after-merge のときも、待つときも同じ。いまの ci-wait-pr と同じ。
 func TestPRCIWaitFailsWhenThePRIsNotFound(t *testing.T) {
+	t.Parallel()
 	for _, set := range pluginSets(t) {
 		for _, decl := range []string{"", `{"trigger": "after-merge"}`} {
 			t.Run(set.name+"/"+decl, func(t *testing.T) {
@@ -325,6 +331,7 @@ func TestPRCIWaitFailsWhenThePRIsNotFound(t *testing.T) {
 
 // 入力の誤りは 2 で終わる（--pr が正の整数でない・知らない引数）。いまの ci-wait-pr と同じ。
 func TestPRCIWaitRejectsBadArguments(t *testing.T) {
+	t.Parallel()
 	c := newCIRepo(t)
 	for _, args := range [][]string{{"--pr", "0"}, {"--pr", "x"}, {"--bogus", "1"}} {
 		cmd := exec.Command("bash", append([]string{filepath.Join(c.scripts, "pr-ci-wait.sh")}, args...)...)

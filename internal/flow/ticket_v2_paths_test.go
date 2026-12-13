@@ -80,6 +80,7 @@ func v2ToReview(t *testing.T, extra ...string) (*fixture, string) {
 // 止める道。AC-f32e8c0b・AC-41a2927f・AC-5997832b: implement・fix・self-review-fix が deviation を返すと、design-deviation の人の判断待ちで止まる。
 // 報告は判断待ちの requested_action に載り、続きのステップ（e2e・self-review・commit 以降）は始まらない。
 func TestTicketV2DeviationStopsAtDesignDeviation(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, step string
 		responses  []string
@@ -117,6 +118,7 @@ func TestTicketV2DeviationStopsAtDesignDeviation(t *testing.T) {
 
 // 止める道。AC-71e59d51: implement が failure を返すと、フローは失敗（quality_gate）で終わり、先のステップへ進まない。
 func TestTicketV2ImplementFailureFailsTheRun(t *testing.T) {
+	t.Parallel()
 	f := newV2Fixture(t, analyzeV2("no", "no"), implementFailureV2())
 	id := f.startV2()
 	w := waitEnd(f, id)
@@ -138,6 +140,7 @@ func TestTicketV2ImplementFailureFailsTheRun(t *testing.T) {
 // 止める道。AC-a4da2533: design-deviation の判断待ちで止めた後に再開（follow-decision）すると、止まったステップの続き（fix）から進む。
 // analyze・implement はやり直さず、fix は実装のセッションを引き継ぎ、渡した添え書きを受ける。abort は失敗（aborted_by_human）で終わる。
 func TestTicketV2ResumeAfterDesignDeviationContinuesFromTheStoppedStep(t *testing.T) {
+	t.Parallel()
 	stopped := func(f *fixture) string {
 		id := f.startV2()
 		w := waitEnd(f, id)
@@ -190,6 +193,7 @@ func TestTicketV2ResumeAfterDesignDeviationContinuesFromTheStoppedStep(t *testin
 // 直しの道。AC-5713f833・AC-ec3cc1be: e2e が fail を返すと fix へ戻る。fix の pass は e2e_target に従って e2e（yes）か self-review（no）へ戻り、commit へ直接は進まない。
 // e2e_target が yes の経路は e2e の fail から、no の経路は quality の fail の待ち（quality-failed）で fix を渡して fix へ入れる。fix は失敗の内容を受ける。
 func TestTicketV2FixPassReturnsByE2ETargetAndNeverToCommit(t *testing.T) {
+	t.Parallel()
 	t.Run("yes", func(t *testing.T) {
 		f := newV2Fixture(t, analyzeV2("no", "yes"), implementOKV2(), e2eFailV2("ボタンが押せない"), fixPass(), e2ePassV2(), reviewCleanV2(), commitOK())
 		id := f.startV2()
@@ -219,6 +223,7 @@ func TestTicketV2FixPassReturnsByE2ETargetAndNeverToCommit(t *testing.T) {
 
 // 直しの道。AC-6fae0d5a: e2e が fail を返し、rework の上限（3）を使い切っていると、フローは失敗（e2e）で終わる。
 func TestTicketV2E2EFailWithReworkExhaustedFailsWithE2E(t *testing.T) {
+	t.Parallel()
 	responses := []string{analyzeV2("no", "yes"), implementOKV2()}
 	for i := 0; i < 3; i++ {
 		responses = append(responses, e2eFailV2("まだ壊れている"), fixPass())
@@ -243,6 +248,7 @@ func TestTicketV2E2EFailWithReworkExhaustedFailsWithE2E(t *testing.T) {
 // 直しの回数は e2e の失敗と quality の失敗で 1 つの rework を数える: e2e の失敗で 2 回、quality の失敗で 1 回直した後の quality の失敗が、上限を使い切った失敗になる。
 // quality の失敗は待ち（quality-failed）で止まり、そのつど fix を渡す（#1901）。上限を使い切った後の fix は、直すステップへ進まずに失敗で終わる。
 func TestTicketV2QualityFailWithReworkExhaustedFailsWithQualityGateRedSharingTheE2ECount(t *testing.T) {
+	t.Parallel()
 	f := newV2Fixture(t, analyzeV2("no", "yes"), implementOKV2(),
 		e2eFailV2("1 回目"), fixPass(), e2eFailV2("2 回目"), fixPass(), e2ePassV2(), reviewCleanV2(), commitOK(), // 直した回数は 2（e2e の失敗）
 		fixPass(), e2ePassV2(), reviewCleanV2(), commitOK()) // quality の 1 回目の失敗で 3 回目の直し
@@ -269,6 +275,7 @@ func TestTicketV2QualityFailWithReworkExhaustedFailsWithQualityGateRedSharingThe
 // 入れる道。AC-caf077c6・AC-b8e679a1・AC-75b2ece2: レビュー待ちで land を渡すと、通した中身と PR の先頭が一致しなければ入れず（レビュー待ちへ戻る）、
 // 宛先の最新を含まなければ入れずに取り込んで push し（レビュー待ちへ戻る）、確かめが通れば入れて cleanup で終わる。
 func TestTicketV2Land(t *testing.T) {
+	t.Parallel()
 	t.Run("mismatched head", func(t *testing.T) {
 		f, id := v2ToReview(t)
 		head := f.originHead()
@@ -327,6 +334,7 @@ func TestTicketV2Land(t *testing.T) {
 // 入れる道。AC-be3734b9: レビュー待ちで respond を渡し、respond が push すると、quality → publish → ci → linux-ci を通ってレビュー待ちへ戻る。
 // 品質ゲートは push した先頭で回り直す。
 func TestTicketV2RespondPushRunsQualityPublishAndCIThenReturnsToReview(t *testing.T) {
+	t.Parallel()
 	f, id := v2ToReview(t)
 	before := f.originHead()
 	f.setPR("OPEN", before, "")
@@ -404,6 +412,7 @@ func stepArgv(t *testing.T, v2 bool) map[string][]string {
 // implement・fix・self-review-fix の claude の起動には --agent が無く、--model sonnet・--effort high がある。--disallowedTools（gh pr merge の拒否と既定ブランチへの
 // git push の拒否）と --permission-mode は ticket の同じステップと同じで、--max-budget-usd は定義のステップの上限になる。
 func TestTicketV2ImplementationStepsLaunchWithTheSameFencesAsTicket(t *testing.T) {
+	t.Parallel()
 	ticket := stepArgv(t, false)
 	v2 := stepArgv(t, true)
 	d := loadV2Definition(t)
@@ -454,6 +463,7 @@ func loadV2Definition(t *testing.T) *definition {
 // （merge-review を含む）の引数に gh pr merge の拒否と既定ブランチへの git push の拒否がある。merge は llm のステップではなく（claude を起動せず、
 // 起動の引数が無い）、gh pr merge は merge のステップだけが 1 回呼ぶ（先頭が確かめた PR の先頭と同じときだけ）。
 func TestTicketV2OnlyTheMachineMergeStepMergesAndEveryLLMStepDeniesIt(t *testing.T) {
+	t.Parallel()
 	f := newV2Fixture(t, analyzeV2("no", "no"), implementOKV2(), reviewCleanV2(), commitOK())
 	id := f.startV2("uses_integration=true", "challenge_id=C-1")
 	f.reviewWait(id)
@@ -493,6 +503,7 @@ func TestTicketV2OnlyTheMachineMergeStepMergesAndEveryLLMStepDeniesIt(t *testing
 // E2E のコミット。AC-4fbae958・AC-5c2ee82e: e2e が pass で終わった時点でコミットされていない E2E のテストは、後の commit のステップでコミットされ、
 // その後の quality は未コミットの変更を理由に止まらず、PR のブランチにそのテストが載る。commit がコミットしなければ、quality は未コミットの変更で止まり、待ち（quality-stalled）になる（対照）。
 func TestTicketV2UncommittedE2ETestIsCommittedByCommitStep(t *testing.T) {
+	t.Parallel()
 	const e2eFile = "e2e/widget.spec.txt"
 	arrange := func(commitScript string) *fixture {
 		f := newV2Fixture(t, analyzeV2("no", "yes"), implementOKV2(), e2ePassV2(), reviewCleanV2(), commitOK())
@@ -543,6 +554,7 @@ func TestTicketV2UncommittedE2ETestIsCommittedByCommitStep(t *testing.T) {
 // 未検証の記録。AC-5478dc47・AC-91b5485e: implement が unverified に事項を返して pass で終わっても、フローは止まらずレビュー待ちまで進み、
 // その事項は PR の本文の「未検証」の節に載る（空なら節は無い）。
 func TestTicketV2UnverifiedFromImplementDoesNotStopTheFlowAndIsInThePRBody(t *testing.T) {
+	t.Parallel()
 	result := implementResultV2(criteriaV2())
 	result["unverified"] = []string{"design-deviation-verifier を呼べなかった（クリティカル設計との整合は未確認）", "linux での実行は未確認"}
 	f := newV2Fixture(t, analyzeV2("no", "no"), claudeStructured(result, 2.0), reviewCleanV2(), commitOK())
@@ -600,6 +612,7 @@ func replaceOnce(t *testing.T, s, from, to string) string {
 
 // 写した定義。AC-32b9e8b1: 写す口で ticket-v2 をワークスペースへ写し、何も変えずに flow check にかけると通る。
 func TestTicketV2CopyPassesCheckWithoutChanges(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	name, dir := f.editCopy(nil)
 	f.checkPasses(name)
@@ -612,6 +625,7 @@ func TestTicketV2CopyPassesCheckWithoutChanges(t *testing.T) {
 // その定義で始めた実行の implement は、その指示文で起動する（ほかのステップは変わらない）。写しの指示文はフォルダーの prompts/ だけから読むので、
 // 組み込みの指示文はそこへ置く。
 func TestTicketV2CopyWithTheAcceptanceOnlyPromptRunsItAtImplement(t *testing.T) {
+	t.Parallel()
 	const marker = "受入基準の試験を先に書いて Green にするまで実装する。受入基準の試験より細かい新しい試験は書かない。"
 	f := newV2Fixture(t, analyzeV2("no", "no"), implementOKV2(), reviewCleanV2(), commitOK())
 	name, dir := f.editCopy(func(y string) string {
@@ -645,6 +659,7 @@ func TestTicketV2CopyWithTheAcceptanceOnlyPromptRunsItAtImplement(t *testing.T) 
 // 写した定義。AC-98edc7e1: 写した定義から quality を外し、sync の後を publish へつなぐと flow check を通り、その定義の実行は quality を回さずに publish へ進む。
 // 品質ゲートを回す 3 つの入口（sync・respond の push の後・head-check の moved）も、quality の無いほうへつなぐ。
 func TestTicketV2CopyWithoutQualityPassesCheckAndSkipsIt(t *testing.T) {
+	t.Parallel()
 	f := newV2Fixture(t, analyzeV2("no", "no"), implementOKV2(), reviewCleanV2(), commitOK())
 	name, _ := f.editCopy(func(y string) string {
 		start := strings.Index(y, "\n  quality:")

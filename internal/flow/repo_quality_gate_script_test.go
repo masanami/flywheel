@@ -161,6 +161,7 @@ var gateCases = []struct {
 // 同じ宣言・同じ作業ツリーに対して、repo-quality-gate は、いまの quality-gate（5.6.0 以上のプラグインの runner で動かしたもの）と同じ result・
 // 同じ記録（宣言の出どころ・ゲートごとの結果と dir・終了コード）を返す。repo-quality-gate はプラグインを指さない環境（HARNESS_SCRIPTS_DIR が実在しない・版が 0.0.0）で動かす。
 func TestRepoQualityGateReturnsWhatQualityGateReturns(t *testing.T) {
+	t.Parallel()
 	for _, set := range pluginSets(t) {
 		for _, tc := range gateCases {
 			t.Run(set.name+"/"+tc.name, func(t *testing.T) {
@@ -190,6 +191,7 @@ func TestRepoQualityGateReturnsWhatQualityGateReturns(t *testing.T) {
 // AC-e2557a0e: HARNESS_SCRIPTS_DIR を存在しないディレクトリにしても、repo-quality-gate は宣言のゲートを実行し、ゲートがすべて通れば pass を返す。
 // 実行したことは、記録のゲートの結果（lint・test が pass、typecheck が skip）と、ゲートのコマンドが残した印のファイルで確かめる。
 func TestRepoQualityGateRunsTheDeclaredGatesWithoutThePlugin(t *testing.T) {
+	t.Parallel()
 	r := newQGRepo(t)
 	r.writeBase("quality-gate.json", `{"lint": "true", "test": "make marker"}`+"\n")
 	// 作業ツリーを汚さないよう、印はコミットされない場所（.git の中）へ書く。
@@ -209,6 +211,7 @@ func TestRepoQualityGateRunsTheDeclaredGatesWithoutThePlugin(t *testing.T) {
 // AC-6f24efe8: ゲートの dir か最上位の dir を含む宣言を、プラグインの版を読まずに実行する。HARNESS_PLUGIN_VERSION が 5.6.0 未満でも、
 // プラグインの plugin.json が 5.5.0 でも undeclared にしない（いまの quality-gate は、同じ条件で undeclared にする）。
 func TestRepoQualityGateAcceptsDirWithoutReadingThePluginVersion(t *testing.T) {
+	t.Parallel()
 	for _, decl := range []string{
 		`{"test": {"cmd": "true", "dir": "sub"}}`,
 		`{"dir": "sub", "test": "true"}`,
@@ -265,6 +268,7 @@ func copyScriptsTree(t *testing.T) string {
 // AC-b56c5b20: repo-quality-gate が実行を許す実行系の一覧は、資材の写し（scripts/lib/command-allowlist.sh）から読む。
 // プラグインの config/command-allowlist.txt を消しても結果は変わらず、写しの一覧を書き換えると結果が変わる。
 func TestRepoQualityGateReadsTheAllowlistFromTheBundledCopy(t *testing.T) {
+	t.Parallel()
 	r := newQGRepo(t)
 	r.writeBase("quality-gate.json", `{"test": "false"}`+"\n")
 
@@ -325,6 +329,7 @@ func TestRepoQualityGateReadsTheAllowlistFromTheBundledCopy(t *testing.T) {
 // AC-b56c5b20（写しの忠実さ）: 資材の許可の一覧の写しは、手元のプラグイン（写した元の版 5.6.0 のときだけ）の config/command-allowlist.txt と同じ中身。
 // 実物のプラグインが無い環境では飛ばす（写した元のコミットは internal/flow/README.md）。
 func TestBundledAllowlistIsTheSameAsThePluginsList(t *testing.T) {
+	t.Parallel()
 	dir, version, reason, ok := realPlugin()
 	if !ok {
 		t.Skip(reason)
@@ -345,6 +350,7 @@ func TestBundledAllowlistIsTheSameAsThePluginsList(t *testing.T) {
 // AC-9f8379a3: ワークスペースの .flywheel/quality-gates.yaml に対象のリポジトリのリストがあるとき（HARNESS_WORKSPACE_QUALITY_GATE）、
 // repo-quality-gate は宛先・home の宣言があってもそのリストで検査し、記録の declaration.source は workspace になる。
 func TestRepoQualityGateRunsTheWorkspaceListAndRecordsSourceWorkspace(t *testing.T) {
+	t.Parallel()
 	r := newQGRepo(t)
 	r.writeBase("quality-gate.json", `{"test": "echo from-base; false"}`+"\n")
 	r.writeHome("quality-gate.json", `{"test": "echo from-home; false"}`+"\n")
@@ -362,6 +368,7 @@ func TestRepoQualityGateRunsTheWorkspaceListAndRecordsSourceWorkspace(t *testing
 
 // 宣言を読む順（宛先 → home）は quality-gate と同じ（AC-55d774ce）: 宛先に無ければ home を読み、declaration.source は home になる。
 func TestRepoQualityGateReadsTheBaseThenTheHomeDeclaration(t *testing.T) {
+	t.Parallel()
 	r := newQGRepo(t)
 	home := r.writeHome("quality-gate.json", `{"test": "true"}`+"\n")
 	res := r.runGate("repo-quality-gate.sh", r.noPluginEnv()...)
@@ -377,6 +384,7 @@ func TestRepoQualityGateReadsTheBaseThenTheHomeDeclaration(t *testing.T) {
 
 // AC-e2557a0e の前提: repo-quality-gate.sh と lib/ の写し・pr-ci-wait.sh は、HARNESS_SCRIPTS_DIR とプラグインの版を読まない。
 func TestNewScriptsDoNotReadThePluginLocationOrVersion(t *testing.T) {
+	t.Parallel()
 	for _, rel := range []string{"repo-quality-gate.sh", "pr-ci-wait.sh", "lib/quality-check-runner.sh", "lib/command-spec.sh", "lib/command-allowlist.sh",
 		"lib/harness-common.sh", "lib/ci-wait.sh", "lib/ci-trigger.sh"} {
 		b, err := os.ReadFile(filepath.Join(abs(t, "assets/files/workflows/scripts"), filepath.FromSlash(rel)))

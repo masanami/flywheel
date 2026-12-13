@@ -19,6 +19,7 @@ import (
 const fixedExampleContentHash = "14547383dc7c99c1d685ad997b2047e1e2166003e94d822ea77528136278188e"
 
 func TestContentHashOfTheFixedExample(t *testing.T) { // AC-1729423e
+	t.Parallel()
 	got := contentHash([]contentFile{
 		{Path: "ticket.yaml", Data: []byte("name: x\n")},
 		{Path: "prompts/a.md", Data: []byte("hi\n")},
@@ -29,6 +30,7 @@ func TestContentHashOfTheFixedExample(t *testing.T) { // AC-1729423e
 }
 
 func TestContentHashDoesNotDependOnTheOrderOfTheFiles(t *testing.T) { // AC-921ba0ef
+	t.Parallel()
 	files := []contentFile{
 		{Path: "schemas/s.json", Data: []byte("{}")},
 		{Path: "ticket.yaml", Data: []byte("name: x\n")},
@@ -131,6 +133,7 @@ func (f *fixture) startAndWait(name string) contractDoc {
 }
 
 func TestBuiltinRunContentHashCoversEveryFileOfTheDefinition(t *testing.T) { // AC-52401a92
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	id := f.runToReview()
 	want := contentHash(embeddedFiles(t, "ticket", ticketScriptHelpers...))
@@ -143,6 +146,7 @@ func TestBuiltinRunContentHashCoversEveryFileOfTheDefinition(t *testing.T) { // 
 }
 
 func TestBuiltinRunsOfTheSameContentsHaveTheSameContentHash(t *testing.T) { // AC-79a36c90
+	t.Parallel()
 	var got []string
 	for range 2 {
 		f := newFixture(t, "5.3.0")
@@ -154,6 +158,7 @@ func TestBuiltinRunsOfTheSameContentsHaveTheSameContentHash(t *testing.T) { // A
 }
 
 func TestChangingOnlyABuiltinPromptChangesTheContentHashButNotTheDefinitionHash(t *testing.T) { // AC-be588b5b・AC-4c33994d
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	before := f.status(f.runToReview())
 
@@ -190,6 +195,7 @@ func readText(t *testing.T, p string) string {
 }
 
 func TestWorkspaceRunContentHashIncludesTheBuiltinPromptItFellBackTo(t *testing.T) { // AC-7654184a
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	src := f.placeFlow("hello", "hello")
 	own := readText(t, filepath.Join(FlowsDir(f.ws), "prompts", "hello.md"))
@@ -200,6 +206,7 @@ func TestWorkspaceRunContentHashIncludesTheBuiltinPromptItFellBackTo(t *testing.
 }
 
 func TestFallbackPromptEntersTheContentHashUnderTheSameRelativePath(t *testing.T) { // AC-ef9ab139
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello")
 	env, _, _ := f.env()
@@ -234,6 +241,7 @@ func TestFallbackPromptEntersTheContentHashUnderTheSameRelativePath(t *testing.T
 }
 
 func TestSameContentsFromTheWorkspaceAndTheBuiltinHaveTheSameContentHash(t *testing.T) { // AC-29b27dad
+	t.Parallel()
 	ws := newFixture(t, "5.3.0")
 	src := ws.placeFlow("hello", "hello")
 	yaml := readText(t, src)
@@ -254,6 +262,7 @@ func TestSameContentsFromTheWorkspaceAndTheBuiltinHaveTheSameContentHash(t *test
 }
 
 func TestChangingOnlyTheFallbackPromptChangesTheWorkspaceContentHash(t *testing.T) { // AC-caacf23c
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello")
 	before := f.startAndWait("hello")
@@ -304,6 +313,7 @@ func helloRun(t *testing.T, f *fixture) (startOut, id, want string) {
 }
 
 func TestStartStatusAndResumeOutputTheContentHash(t *testing.T) { // AC-413186fc・AC-9bbd11af・AC-13ff5e8f・AC-83a02b1d
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	startOut, id, want := helloRun(t, f)
 	if got, ok := rawContentSHA(t, startOut); !ok || got != want {
@@ -348,6 +358,7 @@ func TestStartStatusAndResumeOutputTheContentHash(t *testing.T) { // AC-413186fc
 }
 
 func TestCancelOutputsTheContentHash(t *testing.T) { // AC-85b305d6
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	_, id, want := helloRun(t, f)
 	env, out, errb := f.env()
@@ -361,6 +372,7 @@ func TestCancelOutputsTheContentHash(t *testing.T) { // AC-85b305d6
 
 // 始まりの記録にハッシュが無い実行（この欄より前に始めた実行）は、欄を出さない（後から作り直さない）。
 func TestContractOmitsTheContentHashWhenTheRunDidNotRecordIt(t *testing.T) {
+	t.Parallel()
 	for name, st := range map[string]*runstate.State{
 		"record without the hash": {Definition: &runstate.DefinitionRecord{Source: runstate.DefinitionBuiltin, SHA256: strings.Repeat("a", 64)}},
 		"no record":               {},
@@ -377,6 +389,7 @@ func TestContractOmitsTheContentHashWhenTheRunDidNotRecordIt(t *testing.T) {
 
 // YAML が直に指さない、スクリプトが呼ぶ・読み込むスクリプトも、集めた一覧に入る。
 func TestScriptsCalledByAScriptAreCollected(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	env, _, _ := f.env()
 	env = env.withDefaults()

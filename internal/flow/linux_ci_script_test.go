@@ -146,6 +146,7 @@ var ciMain = map[string]string{".github/workflows/ci.yml": linuxCIWorkflow}
 
 // 当たらない変更（ドキュメントだけ。Markdown の中の語にも当たらない）では、CI を起動しない。
 func TestLinuxCIScriptDoesNotRunForAChangeThatCannotBreakOnlyOnLinux(t *testing.T) {
+	t.Parallel()
 	r := newLinuxCIRepo(t, ciMain, map[string]string{"docs/a.md": "exec.Command and syscall.Kill in prose\n", "internal/x/x.go": "package x\n\nfunc F() int { return 1 }\n"})
 	res := r.std()
 	if res.code != 0 || res.doc.Outcome != "not_needed" || res.doc.Needed || res.doc.CommitSHA != r.head {
@@ -158,6 +159,7 @@ func TestLinuxCIScriptDoesNotRunForAChangeThatCannotBreakOnlyOnLinux(t *testing.
 
 // パスの規則に当たる変更（web/ の見た目）は、PR の先頭の ref で CI を起動し、成功すれば passed と run の URL・結論・コミットを返す。
 func TestLinuxCIScriptDispatchesAndRecordsASuccessfulRun(t *testing.T) {
+	t.Parallel()
 	r := newLinuxCIRepo(t, ciMain, map[string]string{"web/src/a.css": "a{}\n"})
 	r.gh("run-list.before", `[]`)
 	r.gh("run-list.after", r.runList(r.head, 4242, "queued", ""))
@@ -179,6 +181,7 @@ func TestLinuxCIScriptDispatchesAndRecordsASuccessfulRun(t *testing.T) {
 
 // 追加した行の語（exec.Command など）にも当たる。Markdown は見ない。
 func TestLinuxCIScriptMatchesAddedWordsOutsideMarkdown(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, file, body string
 		want             bool
@@ -214,6 +217,7 @@ func TestLinuxCIScriptMatchesAddedWordsOutsideMarkdown(t *testing.T) {
 
 // 失敗した run は failed と失敗ログの末尾を返す（fix へ渡す）。失敗ログが空なら failed_no_log。
 func TestLinuxCIScriptReportsAFailedRunWithItsLog(t *testing.T) {
+	t.Parallel()
 	r := newLinuxCIRepo(t, ciMain, map[string]string{"scripts/x.go": "package x\n"})
 	r.gh("run-list.after", r.runList(r.head, 5, "completed", "failure"))
 	r.gh("run-view.json", r.runView(r.head, 5, "completed", "failure"))
@@ -235,6 +239,7 @@ func TestLinuxCIScriptReportsAFailedRunWithItsLog(t *testing.T) {
 
 // 同じ先頭の run が既にあれば、起動し直さずそれを待つ。
 func TestLinuxCIScriptReusesARunOfTheSameHead(t *testing.T) {
+	t.Parallel()
 	r := newLinuxCIRepo(t, ciMain, map[string]string{"scripts/x.go": "package x\n"})
 	r.gh("run-list.before", r.runList(r.head, 77, "in_progress", ""))
 	r.gh("run-view.json", r.runView(r.head, 77, "completed", "success"))
@@ -258,6 +263,7 @@ func TestLinuxCIScriptReusesARunOfTheSameHead(t *testing.T) {
 
 // 起動できない・結果が取れない・待ちきれない・別のコミットの run は、実行を失敗にせず、Linux 未確認として返す（exit 0）。
 func TestLinuxCIScriptRecordsLinuxUnverifiedWithoutFailingTheStep(t *testing.T) {
+	t.Parallel()
 	changed := map[string]string{"scripts/x.go": "package x\n"}
 	t.Run("dispatch fails", func(t *testing.T) {
 		r := newLinuxCIRepo(t, ciMain, changed)
@@ -313,6 +319,7 @@ func TestLinuxCIScriptRecordsLinuxUnverifiedWithoutFailingTheStep(t *testing.T) 
 
 // 宛先の宣言で規則を上書きできる。
 func TestLinuxCIScriptReadsTheDeclarationFromTheBase(t *testing.T) {
+	t.Parallel()
 	run := func(decl string, change map[string]string) linuxCIResult {
 		mainFiles := map[string]string{".github/workflows/ci.yml": linuxCIWorkflow, ".claude-harness/linux-ci.json": decl}
 		r := newLinuxCIRepo(t, mainFiles, change)
@@ -362,6 +369,7 @@ func TestLinuxCIScriptReadsTheDeclarationFromTheBase(t *testing.T) {
 
 // 宣言ファイル自身の変更は、宣言の paths に関わらず当たる。宣言を変える PR の判定は、宛先の版の宣言で行う（PR の中の宣言は効かない）。
 func TestLinuxCIScriptAlwaysRunsForAChangeOfTheDeclarationItself(t *testing.T) {
+	t.Parallel()
 	mainFiles := map[string]string{".github/workflows/ci.yml": linuxCIWorkflow, ".claude-harness/linux-ci.json": `{"paths":["internal/pty/"],"diff_patterns":[],"diff_patterns_non_test":[]}`}
 	r := newLinuxCIRepo(t, mainFiles, map[string]string{".claude-harness/linux-ci.json": `{"enabled":false}`})
 	r.gh("run-list.after", r.runList(r.head, 5, "completed", "success"))
@@ -384,6 +392,7 @@ func TestLinuxCIScriptAlwaysRunsForAChangeOfTheDeclarationItself(t *testing.T) {
 
 // 宛先の宣言が enabled: false のとき、宣言を変える PR は disabled になる（起動しない）。宣言を変えている印は立つ。
 func TestLinuxCIScriptDeclarationChangeOnADisabledBaseIsDisabledButMarked(t *testing.T) {
+	t.Parallel()
 	mainFiles := map[string]string{".github/workflows/ci.yml": linuxCIWorkflow, ".claude-harness/linux-ci.json": `{"enabled":false}`}
 	r := newLinuxCIRepo(t, mainFiles, map[string]string{".claude-harness/linux-ci.json": `{"enabled":true}`})
 	res := r.std()
@@ -397,6 +406,7 @@ func TestLinuxCIScriptDeclarationChangeOnADisabledBaseIsDisabledButMarked(t *tes
 
 // 宣言ファイルの名前の変更は、変更前の名前の削除として見える（名前の変更の検出で、宣言ファイルの変更を見落とさない）。
 func TestLinuxCIScriptSeesARenameOfTheDeclaration(t *testing.T) {
+	t.Parallel()
 	mainFiles := map[string]string{".github/workflows/ci.yml": linuxCIWorkflow, ".claude-harness/linux-ci.json": `{"enabled":true}`}
 	r := newLinuxCIRepo(t, mainFiles, map[string]string{"notes.txt": "n\n"})
 	git(t, r.wt, "mv", ".claude-harness/linux-ci.json", ".claude-harness/moved.json")
@@ -413,6 +423,7 @@ func TestLinuxCIScriptSeesARenameOfTheDeclaration(t *testing.T) {
 
 // PR が .github/workflows/ を変えているときは、成功しても、PR が変えた定義で走ったことを記録に残す。
 func TestLinuxCIScriptRecordsThatThePRChangedTheWorkflow(t *testing.T) {
+	t.Parallel()
 	r := newLinuxCIRepo(t, ciMain, map[string]string{".github/workflows/ci.yml": linuxCIWorkflow + "# changed\n"})
 	r.gh("run-list.after", r.runList(r.head, 5, "completed", "success"))
 	r.gh("run-view.json", r.runView(r.head, 5, "completed", "success"))
@@ -432,6 +443,7 @@ func TestLinuxCIScriptRecordsThatThePRChangedTheWorkflow(t *testing.T) {
 // 当たったのに、宛先に起動できる CI が無いときは、当たらないとは言わず、needed のまま skipped_no_ci を返す（起動しない）。
 // 起動できるかは、起動対象のワークフローの workflow_dispatch だけで見る（別のワークフローの workflow_dispatch は数えない）。
 func TestLinuxCIScriptReportsSkippedNoCIWhenAMatchingChangeHasNothingToRun(t *testing.T) {
+	t.Parallel()
 	for name, wf := range map[string]string{
 		"push only":                     "name: CI\non: [push]\n",
 		"another workflow dispatchable": "name: Release\non:\n  workflow_dispatch:\n",
@@ -453,6 +465,7 @@ func TestLinuxCIScriptReportsSkippedNoCIWhenAMatchingChangeHasNothingToRun(t *te
 // 宣言の timeout_minutes から待ちの上限を導く。小数は切り捨て（jq 1.7 で 1.0 と出ても壊れない）、60 を超えれば 60 にする。
 // LINUX_CI_MINUTE_SECS は 1 分を何秒として数えるか（試験用。既定 60）。
 func TestLinuxCIScriptDerivesTheWaitFromTheDeclaredTimeout(t *testing.T) {
+	t.Parallel()
 	waitFor := func(decl string) linuxCIResult {
 		mainFiles := map[string]string{".github/workflows/ci.yml": linuxCIWorkflow, ".claude-harness/linux-ci.json": decl}
 		r := newLinuxCIRepo(t, mainFiles, map[string]string{"web/a.css": "a\n"})
@@ -504,6 +517,7 @@ func TestLinuxCIScriptDerivesTheWaitFromTheDeclaredTimeout(t *testing.T) {
 
 // 利用者の git の設定（color.ui=always・diff.noprefix・mnemonicPrefix）に左右されず、追加した行の語の規則が当たる。
 func TestLinuxCIScriptIsNotAffectedByTheUsersGitDiffConfig(t *testing.T) {
+	t.Parallel()
 	r := newLinuxCIRepo(t, ciMain, map[string]string{"internal/x/x.go": "package x\n\nvar _ = exec.Command\n"})
 	writeFile(t, filepath.Join(r.root, ".gitconfig"), "[color]\n\tui = always\n[diff]\n\tnoprefix = true\n\tmnemonicPrefix = true\n", 0o644)
 	r.gh("run-list.after", r.runList(r.head, 5, "completed", "success"))
@@ -516,6 +530,7 @@ func TestLinuxCIScriptIsNotAffectedByTheUsersGitDiffConfig(t *testing.T) {
 
 // 失敗した run は、同じ先頭でも使い回さず、起動し直す（不安定な失敗や直しの無い再実行で、同じ失敗を拾い続けない）。
 func TestLinuxCIScriptDoesNotReuseAFailedRun(t *testing.T) {
+	t.Parallel()
 	r := newLinuxCIRepo(t, ciMain, map[string]string{"scripts/x.go": "package x\n"})
 	r.gh("run-list.before", r.runList(r.head, 77, "completed", "failure"))
 	r.gh("run-list.after", `[{"databaseId":78,"headSha":"`+r.head+`","status":"queued","conclusion":"","url":"https://github.com/o/r/actions/runs/78"},{"databaseId":77,"headSha":"`+r.head+`","status":"completed","conclusion":"failure","url":"u"}]`)
@@ -532,6 +547,7 @@ func TestLinuxCIScriptDoesNotReuseAFailedRun(t *testing.T) {
 
 // 同じ先頭でいちばん新しい run が落ちているときは、古い成功の run があっても使い回さず、起動し直す。
 func TestLinuxCIScriptPrefersTheNewestRunOfTheSameHead(t *testing.T) {
+	t.Parallel()
 	r := newLinuxCIRepo(t, ciMain, map[string]string{"scripts/x.go": "package x\n"})
 	r.gh("run-list.before", `[{"databaseId":70,"headSha":"`+r.head+`","status":"completed","conclusion":"success","url":"https://github.com/o/r/actions/runs/70"},`+
 		`{"databaseId":77,"headSha":"`+r.head+`","status":"completed","conclusion":"failure","url":"https://github.com/o/r/actions/runs/77"}]`)
@@ -556,6 +572,7 @@ func TestLinuxCIScriptPrefersTheNewestRunOfTheSameHead(t *testing.T) {
 // run の待ちは、スクリプトの開始からの経過で打ち切る（判定・起動・run の探索で使った時間も、待ちの上限に数える）。
 // 探索に上限の秒数以上かかったあとは、run の状態を 1 回読んで時間切れにする（待ちの開始から数え直さない）。
 func TestLinuxCIScriptCountsTheWaitFromTheStartOfTheStep(t *testing.T) {
+	t.Parallel()
 	r := newLinuxCIRepo(t, ciMain, map[string]string{"scripts/x.go": "package x\n"})
 	// 起動した run が現れるまでに、約 1.5 秒（30 回 × 0.05 秒）かかる。
 	for i := 1; i <= 30; i++ {
@@ -574,6 +591,7 @@ func TestLinuxCIScriptCountsTheWaitFromTheStartOfTheStep(t *testing.T) {
 
 // 起動した run の先頭が PR の先頭と同じなら、終わり方が startup_failure でも、先頭が動いたとは言わず、その結論を理由にする。
 func TestLinuxCIScriptReportsTheConclusionOfAStartedRunForTheSameHead(t *testing.T) {
+	t.Parallel()
 	r := newLinuxCIRepo(t, ciMain, map[string]string{"scripts/x.go": "package x\n"})
 	r.gh("run-list.after", r.runList(r.head, 5, "completed", "startup_failure"))
 	r.gh("run-view.json", r.runView(r.head, 5, "completed", "startup_failure"))
@@ -585,6 +603,7 @@ func TestLinuxCIScriptReportsTheConclusionOfAStartedRunForTheSameHead(t *testing
 
 // gh run list は、一時的な失敗に備えて 1 回だけ読み直す。
 func TestLinuxCIScriptRereadsTheRunListOnce(t *testing.T) {
+	t.Parallel()
 	r := newLinuxCIRepo(t, ciMain, map[string]string{"scripts/x.go": "package x\n"})
 	r.gh("run-list.fail-first", "1")
 	r.gh("run-list.before", r.runList(r.head, 77, "in_progress", ""))
@@ -596,6 +615,7 @@ func TestLinuxCIScriptRereadsTheRunListOnce(t *testing.T) {
 
 // PR の先頭のコミットが手元に無いとき（取れなかったとき）は、判定できないので、止めずに Linux 未確認として返す。
 func TestLinuxCIScriptIsUnverifiedWhenThePRHeadCannotBeRead(t *testing.T) {
+	t.Parallel()
 	r := newLinuxCIRepo(t, ciMain, map[string]string{"web/a.css": "a\n"})
 	res := r.run(nil, "--pr", "7", "--base", "main", "--head", "0123456789abcdef0123456789abcdef01234567")
 	if res.code != 0 || res.doc.Outcome != "unverified" || !res.doc.Needed || !strings.Contains(res.doc.Detail, "手元に無く") || strings.Contains(r.calls(), "workflow") {
@@ -604,6 +624,7 @@ func TestLinuxCIScriptIsUnverifiedWhenThePRHeadCannotBeRead(t *testing.T) {
 }
 
 func TestLinuxCIScriptRejectsBadArguments(t *testing.T) {
+	t.Parallel()
 	r := newLinuxCIRepo(t, ciMain, map[string]string{"web/a.css": "a\n"})
 	for _, args := range [][]string{
 		{"--base", "main", "--head", r.head},
