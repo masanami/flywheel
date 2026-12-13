@@ -23,6 +23,7 @@ var builtinPurposes = map[string]string{
 	"ticket-light":                     PurposeImplement,
 	"ticket-light-codex":               PurposeImplement,
 	"ticket-light-codex-claude-review": PurposeImplement,
+	"ticket-v2":                        PurposeImplement,
 	"reflect":                          PurposePromote,
 	"reflect-codex":                    PurposePromote,
 	SpecDraftFlow:                      PurposeSpecDraft,

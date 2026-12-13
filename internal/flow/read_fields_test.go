@@ -32,7 +32,7 @@ func TestFlowShowEmitsTheStepBudgetAndTimeoutOfTheDefinition(t *testing.T) {
 	// 組み込み: 値は定義（ticket.yaml）のとおり。
 	ticket := f.showFlow("ticket")
 	implement := stepOf(t, ticket, "implement")
-	if implement["budget_usd"] != float64(15) || implement["timeout"] != "1h30m0s" || implement["timeout_seconds"] != float64(5400) {
+	if implement["budget_usd"] != float64(15) || implement["timeout"] != "2h30m0s" || implement["timeout_seconds"] != float64(9000) {
 		t.Errorf("implement budget/timeout = %v / %v / %v", implement["budget_usd"], implement["timeout"], implement["timeout_seconds"])
 	}
 	if resolve := stepOf(t, ticket, "resolve"); resolve["budget_usd"] != nil || resolve["timeout"] != "2m0s" {

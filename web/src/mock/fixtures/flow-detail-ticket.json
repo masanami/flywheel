@@ -34,6 +34,18 @@
       "value": 3
     },
     {
+      "name": "quality_rerun",
+      "value": 2
+    },
+    {
+      "name": "step_continue",
+      "value": 2
+    },
+    {
+      "name": "continue",
+      "value": 2
+    },
+    {
       "name": "self_review",
       "value": 1
     },
@@ -327,8 +339,8 @@
           "with_key": null
         }
       ],
-      "timeout": "1h30m0s",
-      "timeout_seconds": 5400,
+      "timeout": "2h30m0s",
+      "timeout_seconds": 9000,
       "transitions": [
         {
           "exhausted": null,
@@ -364,6 +376,15 @@
           "reason": "",
           "retry": 0,
           "to": "design-deviation",
+          "to_kind": "gate"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "step_timeout",
+          "reason": "",
+          "retry": 0,
+          "to": "implement-stalled",
           "to_kind": "gate"
         }
       ]
@@ -487,8 +508,8 @@
           "with_key": null
         }
       ],
-      "timeout": "1h0m0s",
-      "timeout_seconds": 3600,
+      "timeout": "1h30m0s",
+      "timeout_seconds": 5400,
       "transitions": [
         {
           "exhausted": null,
@@ -516,6 +537,115 @@
           "retry": 0,
           "to": "design-deviation",
           "to_kind": "gate"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "step_timeout",
+          "reason": "",
+          "retry": 0,
+          "to": "self-review-fix-stalled",
+          "to_kind": "gate"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "implement-stalled",
+      "kind": "gate",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": {
+            "exhausted": null,
+            "limit": null,
+            "reason": "implement_timeout",
+            "retry": 0,
+            "to": "",
+            "to_kind": "fail"
+          },
+          "limit": {
+            "name": "step_continue",
+            "value": 2
+          },
+          "outcome": "continue",
+          "reason": "",
+          "retry": 0,
+          "to": "implement",
+          "to_kind": "goto"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "abort",
+          "reason": "implement_timeout",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "self-review-fix-stalled",
+      "kind": "gate",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": {
+            "exhausted": null,
+            "limit": null,
+            "reason": "self_review_fix_timeout",
+            "retry": 0,
+            "to": "",
+            "to_kind": "fail"
+          },
+          "limit": {
+            "name": "step_continue",
+            "value": 2
+          },
+          "outcome": "continue",
+          "reason": "",
+          "retry": 0,
+          "to": "self-review-fix",
+          "to_kind": "goto"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "abort",
+          "reason": "self_review_fix_timeout",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
         }
       ]
     },
@@ -890,8 +1020,8 @@
       "run": "quality-gate",
       "select_value": "",
       "subagents": [],
-      "timeout": "30m0s",
-      "timeout_seconds": 1800,
+      "timeout": "1h0m0s",
+      "timeout_seconds": 3600,
       "transitions": [
         {
           "exhausted": null,
@@ -902,6 +1032,64 @@
           "to": "publish",
           "to_kind": "step"
         },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "fail",
+          "reason": "",
+          "retry": 0,
+          "to": "quality-failed",
+          "to_kind": "gate"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "undeclared",
+          "reason": "quality_gate_undeclared",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "step_timeout",
+          "reason": "",
+          "retry": 0,
+          "to": "quality-stalled",
+          "to_kind": "gate"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "step_error",
+          "reason": "",
+          "retry": 0,
+          "to": "quality-stalled",
+          "to_kind": "gate"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "quality-failed",
+      "kind": "gate",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
         {
           "exhausted": {
             "exhausted": null,
@@ -915,17 +1103,86 @@
             "name": "rework",
             "value": 3
           },
-          "outcome": "fail",
+          "outcome": "fix",
           "reason": "",
           "retry": 0,
           "to": "fix",
           "to_kind": "goto"
         },
         {
+          "exhausted": {
+            "exhausted": null,
+            "limit": null,
+            "reason": "quality_gate_rerun_exhausted",
+            "retry": 0,
+            "to": "",
+            "to_kind": "fail"
+          },
+          "limit": {
+            "name": "quality_rerun",
+            "value": 2
+          },
+          "outcome": "rerun",
+          "reason": "",
+          "retry": 0,
+          "to": "quality",
+          "to_kind": "goto"
+        },
+        {
           "exhausted": null,
           "limit": null,
-          "outcome": "undeclared",
-          "reason": "quality_gate_undeclared",
+          "outcome": "abort",
+          "reason": "quality_gate_red",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "quality-stalled",
+      "kind": "gate",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": {
+            "exhausted": null,
+            "limit": null,
+            "reason": "quality_gate_rerun_exhausted",
+            "retry": 0,
+            "to": "",
+            "to_kind": "fail"
+          },
+          "limit": {
+            "name": "quality_rerun",
+            "value": 2
+          },
+          "outcome": "rerun",
+          "reason": "",
+          "retry": 0,
+          "to": "quality",
+          "to_kind": "goto"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "abort",
+          "reason": "quality_gate_stalled",
           "retry": 0,
           "to": "",
           "to_kind": "fail"
@@ -1378,7 +1635,7 @@
           "outcome": "synced",
           "reason": "",
           "retry": 0,
-          "to": "land-push",
+          "to": "quality",
           "to_kind": "step"
         },
         {
@@ -1518,8 +1775,8 @@
           "outcome": "pushed",
           "reason": "",
           "retry": 0,
-          "to": "review",
-          "to_kind": "gate"
+          "to": "land-ci",
+          "to_kind": "step"
         },
         {
           "exhausted": null,
@@ -1553,6 +1810,91 @@
     {
       "agent": null,
       "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "land-ci",
+      "kind": "command",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": "land-ci",
+      "select_value": "",
+      "subagents": [],
+      "timeout": "5m0s",
+      "timeout_seconds": 300,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "started",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "gate"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "not_needed",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "gate"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "disabled",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "gate"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "unverified",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "gate"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "step_timeout",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "gate"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "step_error",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "gate"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "invalid_output",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "gate"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
       "budget_usd": 8,
       "condition": null,
       "contract_kind": null,
@@ -1563,9 +1905,9 @@
       "locked": false,
       "observe": null,
       "prompt": {
-        "file": "<path>/ticket-respond.md",
+        "file": "<path>/ticket-respond-continue.md",
         "origin": "builtin",
-        "path": "prompts/ticket-respond.md",
+        "path": "prompts/ticket-respond-continue.md",
         "text": "# ticket: レビュー対応（respond）\n\nあなたは claude-harness の headless workflow runtime（`harness`）から起動された、PR の**レビュー対応ステップ**です。対話相手はいません。カレントディレクトリは作業ツリー（PR の作業ブランチ）です。\n"
       },
       "quality_gate": false,
@@ -1601,6 +1943,74 @@
           "retry": 0,
           "to": "review-human",
           "to_kind": "gate"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "continue_only",
+          "reason": "",
+          "retry": 0,
+          "to": "review-continue",
+          "to_kind": "gate"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "step_timeout",
+          "reason": "",
+          "retry": 0,
+          "to": "respond-stalled",
+          "to_kind": "gate"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "respond-stalled",
+      "kind": "gate",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": {
+            "exhausted": null,
+            "limit": null,
+            "reason": "respond_timeout",
+            "retry": 0,
+            "to": "",
+            "to_kind": "fail"
+          },
+          "limit": {
+            "name": "step_continue",
+            "value": 2
+          },
+          "outcome": "continue",
+          "reason": "",
+          "retry": 0,
+          "to": "respond",
+          "to_kind": "goto"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "abort",
+          "reason": "respond_timeout",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
         }
       ]
     },
@@ -1687,6 +2097,56 @@
           "limit": null,
           "outcome": "abort",
           "reason": "aborted_by_human",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "review-continue",
+      "kind": "gate",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": {
+            "exhausted": null,
+            "limit": null,
+            "reason": "",
+            "retry": 0,
+            "to": "review-human",
+            "to_kind": "gate"
+          },
+          "limit": {
+            "name": "continue",
+            "value": 2
+          },
+          "outcome": "respond",
+          "reason": "",
+          "retry": 0,
+          "to": "respond",
+          "to_kind": "goto"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "abort",
+          "reason": "aborted_by_caller",
           "retry": 0,
           "to": "",
           "to_kind": "fail"
@@ -1907,7 +2367,7 @@
           "outcome": "synced",
           "reason": "",
           "retry": 0,
-          "to": "merge-push",
+          "to": "quality",
           "to_kind": "step"
         },
         {
