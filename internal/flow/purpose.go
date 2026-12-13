@@ -29,6 +29,7 @@ var builtinPurposes = map[string]string{
 	"reflect-codex":                    PurposePromote,
 	SpecDraftFlow:                      PurposeSpecDraft,
 	SpecDraftCodexFlow:                 PurposeSpecDraft,
+	SpecDraftV2Flow:                    PurposeSpecDraft,
 }
 
 // purposeOf は系統の名前から用途を返す。表に無い系統（組み込みを元にしない定義）は nil。

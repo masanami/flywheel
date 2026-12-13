@@ -151,7 +151,8 @@ func TestTicketAndTicketLightMaterialsAreUnchanged(t *testing.T) {
 	}
 }
 
-// AC-19b9dfa4: ticket-v2 のほかの組み込みのフロー（ticket・ticket-light とその派生・reflect・spec-draft とその派生）の llm のステップの指示文は
+// AC-19b9dfa4: ticket-v2・spec-draft-v2（@名前 で役を呼ぶフロー。拾う名前は spec_draft_v2_test.go が確かめる）のほかの組み込みのフロー
+// （ticket・ticket-light とその派生・reflect・spec-draft とその派生）の llm のステップの指示文は
 // @名前 を拾わない。拾わなければ、起動の引数に --agents は付かない。
 func TestOtherBuiltinFlowsPromptsMentionNoAgents(t *testing.T) {
 	entries, err := fs.ReadDir(assets.FS, "workflows")
@@ -161,7 +162,7 @@ func TestOtherBuiltinFlowsPromptsMentionNoAgents(t *testing.T) {
 	seen := 0
 	for _, e := range entries {
 		id, ok := strings.CutSuffix(e.Name(), ".yaml")
-		if !ok || id == "ticket-v2" {
+		if !ok || id == "ticket-v2" || id == "spec-draft-v2" {
 			continue
 		}
 		for _, s := range parseEmbedded(t, id).Steps {
