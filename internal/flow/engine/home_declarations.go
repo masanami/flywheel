@@ -35,11 +35,18 @@ func (e *HomeDeclarationsError) Error() string {
 	return "cannot pin the home declarations: " + e.Detail
 }
 
-// readsHomeDeclarations は、定義に home の宣言を読みうるステップ（run が quality-gate か promotion-gate の command）があるかを返す。
+// RunsQualityGateScript は、command のステップの run が、リポジトリの宣言（.claude-harness/quality-gate.json）かワークスペースの
+// 品質検査（HARNESS_WORKSPACE_QUALITY_GATE）で品質を検査するシステムのスクリプトかを返す。
+// quality-gate・promotion-gate（過去の標準と reflect）と、プラグインに頼らない repo-quality-gate（ticket-v2）。
 // promotion-gate.sh は promotion-gate.json が無いとき quality-gate.sh を呼ぶので、品質検査の宣言を読みうる。
+func RunsQualityGateScript(run string) bool {
+	return run == "quality-gate" || run == "promotion-gate" || run == "repo-quality-gate"
+}
+
+// readsHomeDeclarations は、定義に home の宣言を読みうるステップ（run が quality-gate・promotion-gate・repo-quality-gate の command）があるかを返す。
 func readsHomeDeclarations(wf *workflow.Workflow) bool {
 	for _, s := range wf.Steps {
-		if s.Kind == "command" && (s.Run == "quality-gate" || s.Run == "promotion-gate") {
+		if s.Kind == "command" && RunsQualityGateScript(s.Run) {
 			return true
 		}
 	}
@@ -48,7 +55,7 @@ func readsHomeDeclarations(wf *workflow.Workflow) bool {
 
 // pinsHomeDeclarations は、この run が始めに home の宣言を控えるかを返す。
 // 控えるのは、home の宣言を読みうるステップがあり、ワークスペースの品質検査の対象でない（StartParams.QualityGates が無い）run だけ。
-// 対象の run では quality-gate・promotion-gate のステップがワークスペースの品質検査で回り、home を読む道が無いので、
+// 対象の run では quality-gate・promotion-gate・repo-quality-gate のステップがワークスペースの品質検査で回り、home を読む道が無いので、
 // home の宣言が読めなくても止めない。
 func pinsHomeDeclarations(p StartParams) bool {
 	return p.QualityGates == nil && readsHomeDeclarations(p.WF)

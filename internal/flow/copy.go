@@ -265,7 +265,7 @@ func newFlowName(workspace, builtinDir string, o CopyOptions) (string, error) {
 		switch {
 		case !flowName.MatchString(name):
 			return "", fmt.Errorf("--name: フローの名前 %q は使えない（英小文字で始まり、英小文字・数字・- だけ）", name)
-		case name == workspacePromptsDir || name == workspaceAgentsDir || slices.Contains(forbiddenWorkspaceDirs, name):
+		case isReservedFlowName(name):
 			return "", fmt.Errorf("--name: %q は置き場で別の意味を持つので、フローの名前にできない", name)
 		}
 		used, err := flowNameInUse(workspace, builtinDir, name)
@@ -379,6 +379,10 @@ func copiedFiles(source *definition, plugin Plugin, name string, meta flowMetaDo
 		return nil
 	}
 	mentioned := mentionedAgents(source.WF)
+	// 元が利用者のスクリプトを指すときは、そのスクリプト（指す先から辿るものを含む）を同じ相対パスで写す（システムのスクリプトは写さない）。
+	for rel, data := range source.userScripts {
+		files[rel], files[originDir+"/"+rel] = data, data
+	}
 	for _, s := range source.WF.Steps {
 		if s.Prompt != "" {
 			rel := filepath.Clean(s.Prompt)

@@ -106,6 +106,9 @@ type DefinitionRecord struct {
 	Lineage          string   `json:"lineage,omitempty"`
 	Path             string   `json:"path,omitempty"`
 	WorkspacePrompts []string `json:"workspace_prompts,omitempty"`
+	// WorkspaceScripts は置き場から写した利用者のスクリプト（定義のディレクトリからの相対パス。scripts/ で始まる。昇順）。
+	// 無ければ（利用者のスクリプトを指さない定義と、この欄より前に始めた run）空。
+	WorkspaceScripts []string `json:"workspace_scripts,omitempty"`
 }
 
 // OverridesDir は run ディレクトリの中で上書きの写しを置くディレクトリ（docs/harness-runtime-overrides.md §7.1）。

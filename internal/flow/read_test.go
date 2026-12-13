@@ -320,7 +320,7 @@ func TestFlowListEntryHasEveryField(t *testing.T) {
 	flows := f.listFlows()
 	for _, fl := range flows {
 		assertKeys(t, fl["name"].(string), fl, "name", "display_name", "source", "kind", "layout", "path", "description",
-			"derived_from", "lineage", "purpose", "engine", "ok", "problems", "problem_count", "unchecked_reason", "readable", "content_sha256", "sha256", "version",
+			"derived_from", "lineage", "upstream_newer", "purpose", "engine", "ok", "problems", "problem_count", "unchecked_reason", "readable", "content_sha256", "sha256", "version",
 			"system_display_name", "derived_state", "derived_changed", "diff", "runs_as")
 	}
 	for name, want := range map[string][4]string{
@@ -386,7 +386,7 @@ func TestFlowShowReturnsTheStepsInDeclarationOrder(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	path := f.placeFlow("hello", "hello")
 	d := f.showFlow("hello")
-	assertKeys(t, "show", d, "name", "display_name", "source", "kind", "layout", "path", "description", "derived_from", "lineage",
+	assertKeys(t, "show", d, "name", "display_name", "source", "kind", "layout", "path", "description", "derived_from", "lineage", "upstream_newer",
 		"purpose", "engine", "content_sha256", "sha256", "check", "limits", "steps", "version")
 	if d["name"] != "hello" || d["path"] != path || d["description"] != "ワークスペースの定義の試験" {
 		t.Errorf("show = %v", d)
