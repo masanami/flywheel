@@ -208,7 +208,7 @@ func TestCheckPromptSizes_ExactLimitPasses_OneByteOverFails(t *testing.T) {
 		"j2.md":   23324,
 		"j3.md":   8192,
 		"j5.md":   17539,
-		"j6.md":   6144,
+		"j6.md":   6583,
 		"j8.md":   8192,
 		"sv.md":   9934,
 		"chat.md": 6912,
