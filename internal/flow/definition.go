@@ -193,6 +193,15 @@ func resolveDefinitionForEngine(workspace, name, builtinDir, scriptsDir, stagePa
 	if err != nil || !d.ok() || provider != "codex" {
 		return d, err
 	}
+	requireExplicitEngines(d, provider)
+	return d, nil
+}
+
+// requireExplicitEngines は、Codex のワークスペースで engine の無い llm のステップを誤りにする（検査を通った d にだけ呼ぶ）。
+func requireExplicitEngines(d *definition, provider string) {
+	if provider != "codex" || !d.ok() {
+		return
+	}
 	// A historical override omitted engine and meant Claude. When switching
 	// to Codex, do not silently invoke it; explicit mixed-provider YAML is OK.
 	// ワークスペースの定義の d.WF は写しから読むので、誤りは人が直す元のファイルを指す。
@@ -205,7 +214,6 @@ func resolveDefinitionForEngine(workspace, name, builtinDir, scriptsDir, stagePa
 			d.Problems = append(d.Problems, workflow.Problem{File: file, Line: step.Line, Msg: fmt.Sprintf("steps.%s: explicit engine is required in a Codex workspace", step.ID)})
 		}
 	}
-	return d, nil
 }
 
 // loadBuiltinDefinition はシステムの定義を読んで検査する（いまの start と同じ読み方。上書きは読まない）。
