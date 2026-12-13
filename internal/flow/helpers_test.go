@@ -338,7 +338,8 @@ func (f *fixture) status(id string) contractDoc {
 // waitState は status の state が want になるまで待つ。
 func (f *fixture) waitState(id, want string) contractDoc {
 	f.t.Helper()
-	deadline := time.Now().Add(60 * time.Second)
+	// 上限は時計で順番を判定するものではなく、止まった試験を終わらせるための天井（並べて負荷が高い機械では、状態の変化まで 1 分を超えることがあった）。
+	deadline := time.Now().Add(5 * time.Minute)
 	for {
 		d := f.status(id)
 		if d.State == want {
@@ -371,7 +372,8 @@ func (f *fixture) load(id string) *runstate.State {
 // waitRunnerExit は、待ちか終端に達した run の runner が終わるまで待つ（一時ディレクトリを消す前に書き終えさせる）。
 func (f *fixture) waitRunnerExit(id string) {
 	f.t.Helper()
-	deadline := time.Now().Add(30 * time.Second)
+	// 上限は天井（waitState と同じ。並べて負荷が高い機械では、runner の終わりまで 30 秒を超えることがあった）。
+	deadline := time.Now().Add(5 * time.Minute)
 	for {
 		pid := f.load(id).PID
 		if pid == os.Getpid() || !runstate.Alive(pid) {
