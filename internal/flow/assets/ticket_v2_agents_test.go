@@ -153,7 +153,8 @@ func TestTicketAndTicketLightMaterialsAreUnchanged(t *testing.T) {
 }
 
 // AC-19b9dfa4: ticket-v2 のほかの組み込みのフロー（ticket・ticket-light とその派生・reflect・spec-draft とその派生）の llm のステップの指示文は
-// @名前 を拾わない。拾わなければ、起動の引数に --agents は付かない。
+// @名前 を拾わない。拾わなければ、起動の引数に --agents は付かない。例外は ticket-light-v2 のレビューのステップ（self-review）だけで、
+// Codex が使えないときに代える Claude のレビュー役（code-reviewer・design-reviewer）を @名前 で指す（flywheel#1932）。
 func TestOtherBuiltinFlowsPromptsMentionNoAgents(t *testing.T) {
 	entries, err := fs.ReadDir(assets.FS, "workflows")
 	if err != nil {
@@ -170,7 +171,14 @@ func TestOtherBuiltinFlowsPromptsMentionNoAgents(t *testing.T) {
 				continue
 			}
 			seen++
-			if got := mentionNames(t, strings.TrimPrefix(s.Prompt, "prompts/")); len(got) != 0 {
+			got := mentionNames(t, strings.TrimPrefix(s.Prompt, "prompts/"))
+			if id == "ticket-light-v2" && s.ID == "self-review" {
+				if !slices.Equal(got, []string{"code-reviewer", "design-reviewer"}) {
+					t.Errorf("ticket-light-v2 self-review mentions %v, want code-reviewer and design-reviewer", got)
+				}
+				continue
+			}
+			if len(got) != 0 {
 				t.Errorf("%s step %s (%s) mentions %v", id, s.ID, s.Prompt, got)
 			}
 		}

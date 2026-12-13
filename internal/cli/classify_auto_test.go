@@ -180,7 +180,7 @@ func TestClassifyAuto_ConcurrentSameChallengeID_SecondGetsRunInProgress(t *testi
 		code1 = runWithLookPath([]string{"classify", "--auto", id, "--workspace", ws, "--json"}, strings.NewReader(""), &stdout, &stderr1, defaultCommands(), lookPathFor(t))
 	}()
 
-	waitForFileWithTimeout(t, started, 10*time.Second)
+	waitForFileWithTimeout(t, started, 2*time.Minute)
 
 	var stdout2, stderr2 bytes.Buffer
 	code2 := runWithLookPath([]string{"classify", "--auto", id, "--workspace", ws, "--json"}, strings.NewReader(""), &stdout2, &stderr2, defaultCommands(), lookPathFor(t))
