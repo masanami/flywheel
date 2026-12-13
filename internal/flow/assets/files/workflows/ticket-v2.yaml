@@ -148,7 +148,7 @@ steps:
 
   e2e:                                              # 実物を動かす確かめ。追加したテストはコミットしない（後の commit がほかの変更と一緒にコミットする）
     kind: llm
-    prompt: prompts/ticket-v2-e2e.md                # /create-e2e まで。/explain-e2e は runtime の外
+    prompt: prompts/ticket-v2-e2e.md                # スキルに頼らず、指示文だけで実物を動かす確かめを行う
     model: $models.main
     effort: $efforts.main
     add_dirs: [ $steps.resolve.task_dir ]
