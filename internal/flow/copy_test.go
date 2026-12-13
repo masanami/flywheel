@@ -153,6 +153,7 @@ func assertFile(t *testing.T, p string) {
 
 // AC-2409cbad・AC-2f283ce2・AC-32dc6d68・AC-ff5c49db・AC-97fca8af・AC-08c37eba
 func TestFlowCopyCreatesTheFolderAndPrintsItsPath(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	out, errOut, code := f.copyWith(CopyOptions{Source: "ticket"})
 	if code != ExitOK {
@@ -186,6 +187,7 @@ func TestFlowCopyCreatesTheFolderAndPrintsItsPath(t *testing.T) {
 
 // AC-e02f874e
 func TestFlowCopyRewritesOnlyTheTopLevelID(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.copyFlow("ticket", "my-ticket")
 	want := strings.Replace(embeddedText(t, "ticket.yaml"), "\nid: ticket\n", "\nid: my-ticket\n", 1)
@@ -201,6 +203,7 @@ func TestFlowCopyRewritesOnlyTheTopLevelID(t *testing.T) {
 // AC-e7613128・AC-258903b5・AC-10ad953b・AC-69d91fb8: どのシステムも、指すすべての指示文が同じ相対パス・同じ中身で写り、
 // 複製は flow check を通り、flow show の steps は指示文の絶対パス・出どころとサブエージェントの控えの場所を除いて元と同じ。
 func TestFlowCopyOfEveryBuiltinBehavesLikeTheSource(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.4.0")
 	for _, name := range embeddedNames() {
 		t.Run(name, func(t *testing.T) {
@@ -244,6 +247,7 @@ func assertSameSteps(t *testing.T, source, copied obj) {
 // AC-5e02ba2e・AC-258903b5: ファイルの形の定義の指示文は、共有の置き場から読んでいたものも、システムから読んでいたものも
 // 写る。フォルダーの形の定義の指示文は、そのフォルダーから写る。どちらの複製も flow check を通り、steps は元と同じ。
 func TestFlowCopyOfAWorkspaceFlowCopiesThePromptsItReads(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello") // greet はシステムの sync-resolve.md、again は共有の置き場の hello.md を読む
 	shared := readText(t, filepath.Join(FlowsDir(f.ws), "prompts", "hello.md"))
@@ -270,6 +274,7 @@ func TestFlowCopyOfAWorkspaceFlowCopiesThePromptsItReads(t *testing.T) {
 
 // システムを置き換えるワークスペースの定義がある名前は、その定義を複製する（委譲と同じ探し方）。
 func TestFlowCopyTakesTheWorkspaceReplacementOfABuiltin(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "ticket")
 	dir := f.copyFlow("ticket", "")
@@ -284,6 +289,7 @@ func TestFlowCopyTakesTheWorkspaceReplacementOfABuiltin(t *testing.T) {
 
 // Codex を主にしたワークスペースでは、委譲と同じくシステムの ticket を ticket-codex と読んで複製する。
 func TestFlowCopyInACodexWorkspaceResolvesTheNameLikeDelegation(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.4.0")
 	codex := func(e *Env) { e.PrimaryEngine = "codex" }
 	out, errOut, code := f.copyWith(CopyOptions{Source: "ticket"}, codex)
@@ -306,6 +312,7 @@ func TestFlowCopyInACodexWorkspaceResolvesTheNameLikeDelegation(t *testing.T) {
 
 // AC-6fd78b51
 func TestFlowCopyCopiesTheAgentDefinitionOfThePlugin(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	want := "---\nname: feature-implementer\ndescription: プラグインの定義\n---\r\n末尾の改行なし"
 	writeFile(t, filepath.Join(f.plugin, "agents", "feature-implementer.md"), want, 0o644)
@@ -345,6 +352,7 @@ func (f *fixture) startedArgv(name string) []string {
 // AC-2ead417d・AC-fb75f1a0: 複製のステップは agents/ に定義があってもプラグインのサブエージェントで起動し、
 // agents/ を書き換えても、検査の結果と起動の引数は変わらない。
 func TestFlowCopyRunsThePluginAgentWhateverTheCopiedDefinitionSays(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.agentFlow()
 	dir := f.copyFlow("agentic", "")
@@ -372,6 +380,7 @@ func TestFlowCopyRunsThePluginAgentWhateverTheCopiedDefinitionSays(t *testing.T)
 
 // AC-6edae85b
 func TestFlowCopyPicksTheFirstFreeName(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	next := func(want string) {
 		t.Helper()
@@ -393,6 +402,7 @@ func TestFlowCopyPicksTheFirstFreeName(t *testing.T) {
 
 // AC-c6bc37a8
 func TestFlowCopyPicksTheFirstFreeDisplayName(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	next := func(source, want string) {
 		t.Helper()
@@ -416,6 +426,7 @@ func TestFlowCopyPicksTheFirstFreeDisplayName(t *testing.T) {
 
 // AC-b0a6e22d
 func TestFlowCopyRefusesAnUnusableName(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "filed")
 	f.folderFlow("foldered")
@@ -437,6 +448,7 @@ func TestFlowCopyRefusesAnUnusableName(t *testing.T) {
 
 // AC-3ca13c47
 func TestFlowCopyRefusesAnUnusableDisplayName(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	other := f.folderFlow("other")
 	writeFile(t, filepath.Join(other, "flow.json"), `{"display_name": "使っている名前"}`, 0o644)
@@ -456,6 +468,7 @@ func TestFlowCopyRefusesAnUnusableDisplayName(t *testing.T) {
 
 // 渡した名前と表示名はそのまま使う（表示名は上限の 100 文字まで）。
 func TestFlowCopyUsesTheGivenNames(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	name, display := "mine", strings.Repeat("あ", 100)
 	out, errOut, code := f.copyWith(CopyOptions{Source: "ticket-light", Name: &name, DisplayName: &display})
@@ -476,6 +489,7 @@ func TestFlowCopyUsesTheGivenNames(t *testing.T) {
 
 // AC-c5f63d25
 func TestFlowCopyRefusesASourceThatFailsTheCheck(t *testing.T) {
+	t.Parallel()
 	hello := func(f *fixture, old, replacement string) {
 		path := f.placeFlow("hello", "hello")
 		writeFile(f.t, path, strings.Replace(readText(f.t, path), old, replacement, 1), 0o644)
@@ -526,6 +540,7 @@ func TestFlowCopyRefusesASourceThatFailsTheCheck(t *testing.T) {
 
 // AC-b8584393
 func TestFlowCopyRecordsWhereItCameFrom(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	sourceHash := f.showFlow("ticket")["content_sha256"]
 	start := time.Now().UTC().Truncate(time.Second)
@@ -564,6 +579,7 @@ func TestFlowCopyRecordsWhereItCameFrom(t *testing.T) {
 
 // AC-67b60dbb
 func TestFlowCopyKeepsTheOrigin(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.copyFlow("ticket", "")
 	want := map[string]string{"flow.yaml": embeddedText(t, "ticket.yaml"),
@@ -587,6 +603,7 @@ func TestFlowCopyKeepsTheOrigin(t *testing.T) {
 
 // AC-8b4ce426
 func TestFlowCopyOriginIsNotCheckedNorHashed(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.copyFlow("ticket", "")
 	check := f.checkName("ticket-copy")
@@ -616,6 +633,7 @@ func TestFlowCopyOriginIsNotCheckedNorHashed(t *testing.T) {
 
 // AC-11731dac・AC-6e170eb7
 func TestEditingACopiedPromptChangesOnlyTheCopy(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello")
 	f.folderFlow("tom-standard")
@@ -667,6 +685,7 @@ func TestEditingACopiedPromptChangesOnlyTheCopy(t *testing.T) {
 
 // AC-d23664e5: 書いている途中のどこで失敗しても、置き場に新しいフォルダーも作りかけのフォルダーも残らない。
 func TestFlowCopyLeavesNothingWhenItFailsMidway(t *testing.T) {
+	// 順番のまま（t.Parallel() を付けない）: パッケージの変数（writeCopiedFile）を差し替える。
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello")
 	before := f.flowsSnapshot()
@@ -718,6 +737,7 @@ func TestFlowCopyLeavesNothingWhenItFailsMidway(t *testing.T) {
 
 // システムの定義の資材は、複製の後も変わらない（複製はシステムを読むだけ）。
 func TestFlowCopyDoesNotTouchTheEmbeddedAssets(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	before, err := assets.Digest(assets.FS)
 	if err != nil {
@@ -734,6 +754,7 @@ func TestFlowCopyDoesNotTouchTheEmbeddedAssets(t *testing.T) {
 
 // 名前が使われているかを調べられないとき（置き場の中を引けない）は、次の名前を探し続けずに失敗する。
 func TestFlowCopyFailsWhenANameCannotBeLookedUp(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("root は権限の無いディレクトリも引ける")
 	}
@@ -753,6 +774,7 @@ func TestFlowCopyFailsWhenANameCannotBeLookedUp(t *testing.T) {
 
 // 名前の規則に合う名前は、YAML が文字列以外と読む語でも使え、複製は flow check を通る。
 func TestFlowCopyAcceptsANameThatYAMLReadsAsANonString(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	for _, name := range []string{"null", "true"} {
 		f.copyFlow("ticket-light", name)

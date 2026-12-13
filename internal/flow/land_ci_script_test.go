@@ -95,6 +95,7 @@ func (r *landCIRepo) dispatched() bool {
 
 // 取り込む前の先頭に、手動で起動した run があれば、取り込みの後の先頭でも同じワークフローを作業ブランチで起動し、結果を待たずに返す。
 func TestLandCIScriptDispatchesAtTheNewHeadWhenThePreviousHeadHadARun(t *testing.T) {
+	t.Parallel()
 	r := newLandCIRepo(t, ciMain)
 	old := landCIRun(r.prev, 100, "completed", "success")
 	r.gh("run-list.before", "["+old+"]")
@@ -113,6 +114,7 @@ func TestLandCIScriptDispatchesAtTheNewHeadWhenThePreviousHeadHadARun(t *testing
 
 // 取り込む前の先頭の run が失敗でも、あったことに変わりはない（呼び出し元は、前の先頭にチェックが 1 件でもあれば待つ）ので、起動する。
 func TestLandCIScriptDispatchesEvenWhenThePreviousRunFailed(t *testing.T) {
+	t.Parallel()
 	r := newLandCIRepo(t, ciMain)
 	old := landCIRun(r.prev, 100, "completed", "failure")
 	r.gh("run-list.before", "["+old+"]")
@@ -124,6 +126,7 @@ func TestLandCIScriptDispatchesEvenWhenThePreviousRunFailed(t *testing.T) {
 
 // 取り込む前の先頭に手動の run が無ければ、起動しない（呼び出し元も、前の先頭にチェックが無ければ待たない）。
 func TestLandCIScriptDoesNotDispatchWhenThePreviousHeadHadNoRun(t *testing.T) {
+	t.Parallel()
 	r := newLandCIRepo(t, ciMain)
 	r.gh("run-list.before", "["+landCIRun("0000000000000000000000000000000000000001", 90, "completed", "success")+"]")
 	d, code, errOut := r.run()
@@ -137,6 +140,7 @@ func TestLandCIScriptDoesNotDispatchWhenThePreviousHeadHadNoRun(t *testing.T) {
 
 // 取り込みの後の先頭に、進行中か成功の run が既にあれば、起動し直さない。失敗した run は使い回さず、起動し直す。
 func TestLandCIScriptReusesARunAtTheNewHeadUnlessItFailed(t *testing.T) {
+	t.Parallel()
 	r := newLandCIRepo(t, ciMain)
 	old := landCIRun(r.prev, 100, "completed", "success")
 	r.gh("run-list.before", "["+landCIRun(r.merged, 101, "in_progress", "")+","+old+"]")
@@ -158,6 +162,7 @@ func TestLandCIScriptReusesARunAtTheNewHeadUnlessItFailed(t *testing.T) {
 
 // 宛先の宣言（.claude-harness/linux-ci.json）の workflow の名前で起動し、enabled: false なら起動しない。
 func TestLandCIScriptFollowsTheDeclarationOfTheDestination(t *testing.T) {
+	t.Parallel()
 	r := newLandCIRepo(t, map[string]string{".github/workflows/linux.yml": linuxCIWorkflowNamed("Linux"), ".claude-harness/linux-ci.json": `{"workflow": "Linux"}`})
 	old := landCIRun(r.prev, 100, "completed", "success")
 	r.gh("run-list.before", "["+old+"]")
@@ -175,6 +180,7 @@ func TestLandCIScriptFollowsTheDeclarationOfTheDestination(t *testing.T) {
 
 // 宣言のワークフローの名前が - で始まるときは、宣言を使わず既定の名前（CI）で起動する（gh workflow run の引数として読まれない）。
 func TestLandCIScriptIgnoresAWorkflowNameThatLooksLikeAFlag(t *testing.T) {
+	t.Parallel()
 	r := newLandCIRepo(t, map[string]string{".github/workflows/ci.yml": linuxCIWorkflow, ".claude-harness/linux-ci.json": `{"workflow": "--repo=evil/x", "enabled": false}`})
 	old := landCIRun(r.prev, 100, "completed", "success")
 	r.gh("run-list.before", "["+old+"]")
@@ -187,6 +193,7 @@ func TestLandCIScriptIgnoresAWorkflowNameThatLooksLikeAFlag(t *testing.T) {
 
 // 作業ツリーのブランチが宛先と同じなら、宛先の ref では起動せず unverified で返す。
 func TestLandCIScriptDoesNotDispatchAtTheDestinationBranch(t *testing.T) {
+	t.Parallel()
 	r := newLandCIRepo(t, ciMain)
 	r.gh("run-list.before", "["+landCIRun(r.prev, 100, "completed", "success")+"]")
 	d, code, errOut := r.run("--base", "feat", "--head", r.merged, "--prev", r.prev)
@@ -197,6 +204,7 @@ func TestLandCIScriptDoesNotDispatchAtTheDestinationBranch(t *testing.T) {
 
 // 起動できない・run の一覧が読めない・起動した run が見つからない・起動の間に先頭が動いたときは、実行の失敗にせず unverified で返す。
 func TestLandCIScriptReturnsUnverifiedInsteadOfFailing(t *testing.T) {
+	t.Parallel()
 	t.Run("the dispatch fails", func(t *testing.T) {
 		r := newLandCIRepo(t, ciMain)
 		r.gh("run-list.before", "["+landCIRun(r.prev, 100, "completed", "success")+"]")
@@ -235,6 +243,7 @@ func TestLandCIScriptReturnsUnverifiedInsteadOfFailing(t *testing.T) {
 
 // 引数の誤りだけが非 0。
 func TestLandCIScriptRejectsBadArguments(t *testing.T) {
+	t.Parallel()
 	r := newLandCIRepo(t, ciMain)
 	for _, args := range [][]string{
 		{"--base", "main", "--head", r.merged},
@@ -253,6 +262,7 @@ func TestLandCIScriptRejectsBadArguments(t *testing.T) {
 // flywheel#1922: reflect 系のフローは作業ツリーをブランチの上に置かない（detached）。起動する先（PR のブランチ）を --branch で受け取れば、
 // そのブランチの run の一覧を読み、そのブランチで起動する。受け取らなければ、起動する先を決められず unverified（止めない）。
 func TestLandCIScriptDispatchesAtTheGivenBranchFromADetachedWorktree(t *testing.T) {
+	t.Parallel()
 	r := newLandCIRepo(t, ciMain)
 	git(t, r.wt, "checkout", "-q", "--detach", r.merged)
 	old := landCIRun(r.prev, 100, "completed", "success")

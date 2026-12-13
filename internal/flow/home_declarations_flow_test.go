@@ -22,13 +22,14 @@ func homeDeclFixture(t *testing.T) (*fixture, string) {
 	git(t, f.repo, "config", "url."+f.origin+".insteadOf", "https://github.com/o/r.git")
 	git(t, f.repo, "remote", "set-url", "origin", "https://github.com/o/r.git")
 	home := filepath.Join(f.root, "home-decl")
-	t.Setenv("HARNESS_HOME_DECLARATIONS_DIR", home)
+	t.Setenv("HARNESS_HOME_DECLARATIONS_DIR", home) // 試験を始める側（このプロセス）の環境も読むので、このヘルパーを使う試験は順番のまま
 	return f, home
 }
 
 // AC-2f8b6a82: 切り離した runner で動く run でも、HARNESS_HOME_DECLARATIONS_DIR を設定した flywheel から始めると、控えと品質検査のステップが
 // 同じ根の home の宣言を読む（控えの root・品質検査の記録の declaration.path が、設定した根の下になる）。
 func TestDetachedRunnerReadsTheSameHomeRootAsThePin(t *testing.T) {
+	// 順番のまま（t.Parallel() を付けない）: home の宣言の根（HARNESS_HOME_DECLARATIONS_DIR）を、試験を始める側のこのプロセスの環境から読む製品のコード（internal/flow/engine/home_declarations.go が os.Environ() を読む）の試験なので、t.Setenv で渡す。
 	f, home := homeDeclFixture(t)
 	writeFile(t, filepath.Join(home, "o", "r", "quality-gate.json"), `{"test":"true"}`+"\n", 0o644)
 	id := f.runToReview()
@@ -81,6 +82,7 @@ func TestRunnerEnvPassesTheHomeDeclarationsRoot(t *testing.T) {
 
 // AC-3bd9c9ec・AC-6ec94667（契約）: home に読めない宣言があると、run は始まらずに（run id が無い failed で）終わり、理由に宣言の絶対パスが載る。
 func TestStartDoesNotStartWhenAHomeDeclarationIsUnreadable(t *testing.T) {
+	// 順番のまま（t.Parallel() を付けない）: home の宣言の根（HARNESS_HOME_DECLARATIONS_DIR）を、試験を始める側のこのプロセスの環境から読む製品のコード（internal/flow/engine/home_declarations.go が os.Environ() を読む）の試験なので、t.Setenv で渡す。
 	f, home := homeDeclFixture(t)
 	writeFile(t, filepath.Join(home, "o", "r", "quality-gate.json", "x"), "", 0o644)
 	d, _, code := f.start()
@@ -95,6 +97,7 @@ func TestStartDoesNotStartWhenAHomeDeclarationIsUnreadable(t *testing.T) {
 
 // AC-08ae05e8・AC-a6baac29（契約）: HARNESS_HOME_DECLARATIONS_DIR が絶対パスでないと、run は始まらずに終わり、理由にそのことが載る。
 func TestStartDoesNotStartWhenTheHomeRootIsNotAbsolute(t *testing.T) {
+	// 順番のまま（t.Parallel() を付けない）: home の宣言の根（HARNESS_HOME_DECLARATIONS_DIR）を、試験を始める側のこのプロセスの環境から読む製品のコード（internal/flow/engine/home_declarations.go が os.Environ() を読む）の試験なので、t.Setenv で渡す。
 	f, _ := homeDeclFixture(t)
 	t.Setenv("HARNESS_HOME_DECLARATIONS_DIR", "relative/home")
 	d, _, code := f.start()

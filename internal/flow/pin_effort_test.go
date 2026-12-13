@@ -13,6 +13,7 @@ import (
 // #1279（2026-12-03 の決定）: 埋め込んだ定義で pin_effort を書くのは、ticket・ticket-light・ticket-v2 の実装と直しの本体
 // （implement・self-review-fix・fix）だけ。merge・respond・critique などレビュアーを起動しうるステップや、ほかの定義には書かない。
 func TestEmbeddedDefinitionsPinEffortOnlyOnImplementationAndFixes(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join("assets", "files", "workflows")
 	entries, err := os.ReadDir(dir)
 	if err != nil {

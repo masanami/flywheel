@@ -82,6 +82,7 @@ func builtinPromptHead(t *testing.T, name string) string {
 // 実行は実行のフォルダの写しで動き、途中でワークスペースの定義と指示文を書き換え（壊し）ても、再開は写しで最後まで進む。
 // 契約に definition（workspace と定義のハッシュ）が載る。
 func TestWorkspaceDefinitionNewNameRunsFromTheCopy(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	src := f.placeFlow("hello", "hello")
 	f.respond(1, syncResolved(0.2))
@@ -142,6 +143,7 @@ func TestWorkspaceDefinitionNewNameRunsFromTheCopy(t *testing.T) {
 
 // システムと同じ名前の定義をワークスペースに置くと、その名前のフローはワークスペースの定義で始まる。
 func TestWorkspaceDefinitionReplacesTheBuiltin(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "ticket")
 	f.respond(1, syncResolved(0.2))
@@ -161,6 +163,7 @@ func TestWorkspaceDefinitionReplacesTheBuiltin(t *testing.T) {
 
 // 検査を通らないワークスペースの定義では始めない（システムへも落ちない）。契約の failed の理由にファイルと行が出る。
 func TestBrokenWorkspaceDefinitionDoesNotStart(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	src := f.placeFlow("hello", "ticket")
 	data, _ := os.ReadFile(src)
@@ -189,6 +192,7 @@ func TestBrokenWorkspaceDefinitionDoesNotStart(t *testing.T) {
 
 // ワークスペースの置き場に schemas/ か scripts/ があれば、start も check も誤りにする。
 func TestWorkspaceSchemasOrScriptsAreRejected(t *testing.T) {
+	t.Parallel()
 	for _, dir := range []string{"schemas", "scripts"} {
 		t.Run(dir, func(t *testing.T) {
 			f := newFixture(t, "5.3.0")
@@ -208,6 +212,7 @@ func TestWorkspaceSchemasOrScriptsAreRejected(t *testing.T) {
 
 // システムの定義はシステムの指示文だけを使い（ワークスペースの prompts/ を見ない）、契約の definition は builtin と YAML の sha256。
 func TestBuiltinDefinitionIgnoresWorkspacePrompts(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	writeFile(t, filepath.Join(FlowsDir(f.ws), "prompts", "ticket-analyze.md"), "WORKSPACE-ANALYZE\n", 0o644)
 	id := f.runToReview()
@@ -225,6 +230,7 @@ func TestBuiltinDefinitionIgnoresWorkspacePrompts(t *testing.T) {
 
 // 写しが始めたときから書き換えられていれば、開き直さない。
 func TestReopenRefusesATamperedCopy(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello")
 	f.respond(1, syncResolved(0.2))
@@ -252,6 +258,7 @@ func TestReopenRefusesATamperedCopy(t *testing.T) {
 
 // export はシステムの定義の YAML だけを書き出す。既にあれば上書きせず、システムに無い名前と合わせて誤り。
 func TestExport(t *testing.T) {
+	t.Parallel()
 	ws := t.TempDir()
 	writeFile(t, filepath.Join(ws, ".flywheel", "keep"), "", 0o644)
 	run := func(name string) (int, string, string) {
@@ -289,6 +296,7 @@ func TestExport(t *testing.T) {
 // check の JSON の inputs は定義が宣言している入力の名前。システムのタスクを実装するフローは task_file・task_id・worktree を
 // すべて宣言し、reflect・spec-draft はどれも宣言しない（ベンチマークで回せるフローの見分けに使う）。
 func TestCheckReportsTheDeclaredInputs(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	env, out, _ := f.env()
 	if code := Check(env, CheckOptions{Names: []string{"ticket", "ticket-light", "reflect", "spec-draft"}, JSON: true}); code != ExitOK {
@@ -313,6 +321,7 @@ func TestCheckReportsTheDeclaredInputs(t *testing.T) {
 
 // check: 置いた定義をすべて検査し、1 つでも通らなければ 1。JSON は約束の形。名前を渡せば、置いていない名前はシステムを検査する。
 func TestCheck(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello")
 	f.placeFlow("hello", "ticket")
@@ -404,6 +413,7 @@ func TestCheck(t *testing.T) {
 // 定義・指示文・置き場・指示文の置き場がシンボリックリンク（や通常のファイルでないもの）なら、置き場の外を読まずに
 // start も check も誤りにする（problems にファイルと理由）。指示文はシステムへも落ちない。
 func TestWorkspaceSymlinksAreRejected(t *testing.T) {
+	t.Parallel()
 	outside := func(t *testing.T, name, body string) string {
 		p := filepath.Join(t.TempDir(), name)
 		writeFile(t, p, body, 0o644)

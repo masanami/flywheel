@@ -71,6 +71,7 @@ func assertDiff(t *testing.T, got obj, state string, removed, added, changed []s
 
 // 複製した後に定義を変えていなければ「差なし」。派生元は見つかり、ハッシュは変わっていない。
 func TestFlowListDiffSameRightAfterCopy(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.copiedHello()
 	d := listed(t, f.listFlows(), "hello-copy")
@@ -82,6 +83,7 @@ func TestFlowListDiffSameRightAfterCopy(t *testing.T) {
 
 // 派生元からステップを外した・足した・中身を変えたとき、そのステップの id が出る。
 func TestFlowListDiffRemovedAddedChanged(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.copiedHello()
 	yaml := filepath.Join(dir, "flow.yaml")
@@ -106,6 +108,7 @@ func TestFlowListDiffRemovedAddedChanged(t *testing.T) {
 
 // ステップが指す指示文の中身だけを変えたら、そのステップが「変えた」に入る（定義の YAML は同じ）。
 func TestFlowListDiffPromptOnlyChangeCountsAsChanged(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.copiedHello()
 	editFile(t, filepath.Join(dir, "prompts", "hello.md"), func(s string) string { return s + "\n足した一行\n" })
@@ -114,6 +117,7 @@ func TestFlowListDiffPromptOnlyChangeCountsAsChanged(t *testing.T) {
 
 // サブエージェントの控え（agents/）を書き換えても、差には出ない。
 func TestFlowListDiffIgnoresAgentCopies(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.copiedHello()
 	writeFile(t, filepath.Join(dir, "agents", "feature-implementer.md"), "書き換えた控え\n", 0o644)
@@ -122,6 +126,7 @@ func TestFlowListDiffIgnoresAgentCopies(t *testing.T) {
 
 // 派生元が複製の後に変わっても（flywheel を上げたときと同じ）、手を入れていない複製は「差なし」のまま。変わったことは derived_changed に出る。
 func TestFlowListDiffStaysSameWhenTheSourceChangesAfterTheCopy(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.copiedHello()
 	editFile(t, filepath.Join(FlowsDir(f.ws), "hello.yaml"), func(s string) string { return strings.Replace(s, "timeout: 5m", "timeout: 7m", 1) })
@@ -135,6 +140,7 @@ func TestFlowListDiffStaysSameWhenTheSourceChangesAfterTheCopy(t *testing.T) {
 
 // 派生元が無い（消された）・構文を読めないとき、差は「派生元を読めない」。見つからない派生元は derived_changed が null。
 func TestFlowListDiffUnreadableSource(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.copiedHello()
 	src := filepath.Join(FlowsDir(f.ws), "hello.yaml")
@@ -164,6 +170,7 @@ func TestFlowListDiffUnreadableSource(t *testing.T) {
 
 // 派生元の記録が無い定義は、派生元の欄も差も null。記録にハッシュが無ければ derived_changed は null。
 func TestFlowListWithoutDerivedRecord(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello")
 	f.folderFlow("tom-standard") // flow.json が無い
@@ -189,6 +196,7 @@ func TestFlowListWithoutDerivedRecord(t *testing.T) {
 // 複製の元がシステムのフローでも比べられ、システムの表示名は system_display_name で引ける
 // （同じ名前で置き換える定義の行からも引ける）。システムに無い名前は null。
 func TestFlowListSystemDisplayName(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello")
 	f.folderFlow("ticket") // システムと同じ名前の置き換え
@@ -206,6 +214,7 @@ func TestFlowListSystemDisplayName(t *testing.T) {
 
 // 誤りの件数（problem_count）は、同じ定義の flow check の誤りの数と一致する。検査を行えないときは null。
 func TestFlowListProblemCountEqualsFlowCheck(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.folderFlow("broken")
 	if err := os.Remove(filepath.Join(dir, "prompts", "hello.md")); err != nil {
@@ -236,6 +245,7 @@ func TestFlowListProblemCountEqualsFlowCheck(t *testing.T) {
 // origin/ に定義はあるが、ステップが指す指示文の控えが無いとき、控えを読めないものとして、いまの派生元と比べる
 // （指示文を空と取り違えて、手を入れていないステップを「変えた」にしない）。
 func TestFlowListDiffFallsBackToTheSourceWhenAnOriginPromptIsMissing(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.copiedHello()
 	if err := os.Remove(filepath.Join(dir, "origin", "prompts", "hello.md")); err != nil {
@@ -247,6 +257,7 @@ func TestFlowListDiffFallsBackToTheSourceWhenAnOriginPromptIsMissing(t *testing.
 // 一覧の runs_as は、その名前で始めるときに動く定義の名前。主の AI が codex なら、組み込みは読み替え先の名前、
 // ワークスペースに同じ名前の定義があればその名前（読み替えない）。claude ならどれも自分の名前。
 func TestFlowListRunsAs(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello")
 	f.folderFlow("ticket-light") // 組み込みを置き換える

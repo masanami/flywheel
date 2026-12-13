@@ -54,6 +54,7 @@ func (f *fixture) checkJSON(names ...string) (int, checkDoc) {
 
 // ファイルの形の定義は、フォルダーの形を足す前と同じ検査の結果と同じ sha256 になる（期待値は足す前のコードの出力）。
 func TestFileLayoutCheckResultAndSHA256AreUnchanged(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	src := filepath.Join(FlowsDir(f.ws), "pinned.yaml")
 	prompt := filepath.Join(FlowsDir(f.ws), "prompts", "hello.md")

@@ -16,6 +16,7 @@ func linuxCIOutput(outcome, sha, conclusion string) json.RawMessage {
 
 // まだ出力を返していなければ、欄を出さない（キーも出さない）。
 func TestContractLinuxCIIsAbsentUntilTheStepReturnsOutput(t *testing.T) { // #1536
+	t.Parallel()
 	l := newEvlog(t, "analyze")
 	l.start("analyze", 1)
 	l.finish(runstate.StepFinished{Step: "analyze", Attempt: 1, Outcome: "ok"})
@@ -36,6 +37,7 @@ func TestContractLinuxCIIsAbsentUntilTheStepReturnsOutput(t *testing.T) { // #15
 
 // 最後に終わった実行の記録（結果・run の URL・結論・コミット）を、そのまま写す。
 func TestContractLinuxCICarriesTheLastFinishedRunsRecord(t *testing.T) { // #1536
+	t.Parallel()
 	l := newEvlog(t, "linux-ci")
 	l.start("linux-ci", 1)
 	l.finish(runstate.StepFinished{Step: "linux-ci", Attempt: 1, Outcome: "failed", Output: linuxCIOutput("failed", "aaa111", "failure")})
@@ -62,6 +64,7 @@ func TestContractLinuxCICarriesTheLastFinishedRunsRecord(t *testing.T) { // #153
 
 // 最後の実行の出力が読めないときは、前の実行へ遡らない。終わっていない実行は数えない。
 func TestContractLinuxCIDoesNotFallBackWhenTheLastIsUnreadable(t *testing.T) { // #1536
+	t.Parallel()
 	l := newEvlog(t, "linux-ci")
 	l.start("linux-ci", 1)
 	l.finish(runstate.StepFinished{Step: "linux-ci", Attempt: 1, Outcome: "passed", Output: linuxCIOutput("passed", "aaa111", "success")})

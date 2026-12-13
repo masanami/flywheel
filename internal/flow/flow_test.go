@@ -14,6 +14,7 @@ import (
 )
 
 func TestCheckPlugin(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		version string
 		ok      bool
@@ -33,6 +34,7 @@ func TestCheckPlugin(t *testing.T) {
 // AC-14・AC-15・AC-28・AC-29・AC-30: start は契約の JSON を 1 つ出し、戻った時点で、別の PID の runner が引き継いでいる。
 // 実行のフォルダは --workspace の下で、資材は版ごとの置き場へ展開される。HARNESS_STATE_DIR 等は読まない。
 func TestStartHandsOverToADetachedRunnerUnderTheWorkspace(t *testing.T) {
+	// 順番のまま（t.Parallel() を付けない）: HARNESS_STATE_DIR など、このプロセスの環境の値を製品のコードが読まないことを確かめる試験なので、このプロセスの環境に t.Setenv で置くしかない。
 	f := newFixture(t, "5.3.0")
 	decoy := t.TempDir()
 	t.Setenv("HARNESS_STATE_DIR", decoy)
@@ -90,6 +92,7 @@ func TestStartHandsOverToADetachedRunnerUnderTheWorkspace(t *testing.T) {
 
 // AC-16: 進める側が 30 秒（試験では短くする）のうちに引き継がないとき、start は 0 でない終了コードで終わる。
 func TestStartFailsWhenTheRunnerDoesNotTakeOver(t *testing.T) {
+	// 順番のまま（t.Parallel() を付けない）: パッケージの変数（selfExecutable）を差し替える。パッケージの変数（detachWait）を差し替える。
 	f := newFixture(t, "5.3.0")
 	stub := filepath.Join(f.root, "slow-runner.sh")
 	writeFile(t, stub, "#!/bin/sh\necho $$ > "+filepath.Join(f.root, "stub-pid")+"\nexec sleep 60\n", 0o755)
@@ -128,13 +131,15 @@ func TestStartFailsWhenTheRunnerDoesNotTakeOver(t *testing.T) {
 // AC-34・AC-35・AC-36: claude-harness-run が PATH に無いとき、実行のフォルダを作らず、0 でない終了コードで終わり、
 // 標準エラーに claude-harness-run の名前が出る。
 func TestStartWithoutTheLauncher(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	env, out, errb := f.env()
+	base := env.Getenv
 	env.Getenv = func(k string) string {
 		if k == "PATH" {
 			return t.TempDir() // claude-harness-run の無い PATH
 		}
-		return os.Getenv(k)
+		return base(k)
 	}
 	code := Start(env, StartOptions{Name: "ticket", Inputs: []string{"issue=42"}})
 	if code == ExitOK {
@@ -154,6 +159,7 @@ func TestStartWithoutTheLauncher(t *testing.T) {
 // AC-37・AC-38・AC-39・AC-40: プラグインの版が範囲の外（4.8.9・6.0.0）なら、実行のフォルダを作らず、0 でない終了コードで終わり、
 // 標準エラーに読んだ版と範囲（4.9.0 以上 6.0.0 未満）が出る。範囲の端（4.9.0）なら始める。
 func TestStartChecksThePluginVersion(t *testing.T) {
+	t.Parallel()
 	for _, v := range []string{"4.8.9", "6.0.0"} {
 		t.Run("out of range "+v, func(t *testing.T) {
 			f := newFixture(t, v)
@@ -187,6 +193,7 @@ func TestStartChecksThePluginVersion(t *testing.T) {
 
 // AC-31・AC-32: .flywheel/.gitignore が在って flow/ の行が無ければ足し、無ければ作らない。
 func TestStartGitignore(t *testing.T) {
+	t.Parallel()
 	t.Run("adds flow/ to an existing .gitignore", func(t *testing.T) {
 		f := newFixture(t, "5.3.0")
 		gi := filepath.Join(f.ws, ".flywheel", ".gitignore")
@@ -226,6 +233,7 @@ func TestStartGitignore(t *testing.T) {
 // AC-46: 作業ディレクトリのリポジトリの .claude-harness/overrides/ticket.yaml に上限を変える上書きがあっても、
 // 実行の記録の上限は、埋め込んだ定義の値のまま。
 func TestStartIgnoresRepositoryOverrides(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	writeFile(t, filepath.Join(f.repo, ".claude-harness", "overrides", "ticket.yaml"),
 		"schema: harness.workflow-override/v1\nworkflow: ticket\nlimits: { budget_usd: 7, rework: 9 }\n", 0o644)
@@ -259,6 +267,7 @@ func TestStartIgnoresRepositoryOverrides(t *testing.T) {
 // AC-17・AC-18・AC-19・AC-20: ticket がレビュー待ちに入ると、runner は終わり、status は waiting・kind review・
 // 選べるものが respond・ready・land の 3 つ。
 func TestTicketReviewWait(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	id := f.runToReview() // runner が終わるまで待つ（AC-17）
 	d := f.status(id)
@@ -313,6 +322,7 @@ func (f *fixture) resume(o ResumeOptions) (contractDoc, string, int) {
 // AC-21・AC-22: land は、通した中身と PR の先頭が一致するとき、PR を宛先へ入れる gh の呼び出しをちょうど 1 回行い、
 // その後 succeeded になる。
 func TestLandWithTheApprovedHeadMergesOnceAndSucceeds(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	id := f.runToReview()
 	head := f.originHead()
@@ -334,6 +344,7 @@ func TestLandWithTheApprovedHeadMergesOnceAndSucceeds(t *testing.T) {
 
 // AC-23: 通した中身と PR の先頭が一致しないとき、PR を宛先へ入れる gh の呼び出しを行わない。
 func TestLandWithAMismatchedHeadDoesNotMerge(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	id := f.runToReview()
 	head := f.originHead()
@@ -360,6 +371,7 @@ func TestLandWithAMismatchedHeadDoesNotMerge(t *testing.T) {
 
 // AC-24: 走っている実行への cancel の後、state は cancelled になり、ステップの子プロセスも止まる。
 func TestCancelStopsARunningRun(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	writeFile(t, filepath.Join(f.fdir, "responses", "1.sleep"), "", 0o644) // analyze の claude が眠る
 	d, errOut, code := f.start()
@@ -421,6 +433,7 @@ func pidsFile(f *fixture) string { return filepath.Join(f.fdir, "pids") }
 // AC-25・AC-26・AC-27: 進める側のプロセスを外から止めた後の status は、実行中だったステップを interrupted にし、
 // state は waiting で、選べるものは rerun・abort の 2 つ。
 func TestKilledRunnerIsRecoveredAsInterrupted(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	writeFile(t, filepath.Join(f.fdir, "responses", "1.sleep"), "", 0o644)
 	d, errOut, code := f.start()
@@ -492,6 +505,7 @@ func atoi(s string) int {
 // プラグインを使えなくなった（版が範囲の外になった）後の status は、待っている run のゲートの操作ではなく、
 // 人が直してから確かめ直す案内（observe）を出す。
 func TestStatusOfAWaitingRunWhosePluginIsNoLongerUsable(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	id := f.runToReview()
 	writeFile(t, filepath.Join(f.plugin, ".claude-plugin", "plugin.json"), `{"name":"claude-harness","version":"6.0.0"}`, 0o644)

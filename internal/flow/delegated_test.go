@@ -62,6 +62,7 @@ func hasPair(argv []string, flag, val string) bool {
 // AC-49・AC-51・AC-52・AC-57: claude の子の環境の FLYWHEEL_DELEGATED_RUN は --delegated-run の値、つなぎのスクリプトの環境には無い。
 // 進める側（runner）自身の環境にも無い（置くと runner が自分の起動で拒否される）。--permission-mode auto は claude の引数に入る。
 func TestStartPassesTheMarkerToClaudeOnly(t *testing.T) {
+	// 順番のまま（t.Parallel() を付けない）: 切り離す側のこのプロセスの環境（os.Environ()）の FLYWHEEL_DELEGATED_RUN を runner へ渡さないことを確かめる試験なので、このプロセスの環境に t.Setenv で置くしかない。
 	f := newFixture(t, "5.3.0")
 	// 親の環境に目印があっても、進める側・つなぎのスクリプトへは渡さない。
 	t.Setenv("FLYWHEEL_DELEGATED_RUN", "R-parent")
@@ -112,6 +113,7 @@ func containsKV(env []string, kv string) bool {
 
 // AC-58: default で始めた実行の claude の引数は --permission-mode default を含む。
 func TestStartPassesPermissionModeDefault(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	d, errOut, code := f.startWith(StartOptions{PermissionMode: "default", DelegatedRun: "R-1"})
 	if code != ExitOK || d.RunID == nil {
@@ -127,6 +129,7 @@ func TestStartPassesPermissionModeDefault(t *testing.T) {
 
 // AC-50・AC-59: resume の後に起動する claude の環境の目印と --permission-mode は、その resume の値（start のときの値ではない）。
 func TestResumeUsesItsOwnMarkerAndPermissionMode(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	id := f.runToReview()               // start は auto・R-start
 	f.setPR("OPEN", f.originHead(), "") // respond が変更なしで返すと head-check が PR の先頭を読む
