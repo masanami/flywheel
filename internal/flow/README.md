@@ -375,8 +375,19 @@ flywheel flow copy [--name <内部の名前>] [--display-name <表示名>] <元�
 
 知っておくこと:
 
-- **写したサブエージェントの定義（`agents/`）は実行に使わず、書き換えても振る舞いは変わらない。** 実行はプラグインの定義を使う（`agents/` を実行に使うのは #1826 の②）。
-- **サブエージェントの定義はハッシュ（#1254 の `content_sha256`）に入らず、プラグインを上げてサブエージェントの中身が変わってもハッシュは変わらない**（#1826 の②で入れる）。
+- **`agents/` の定義のうち、指示文の `@名前` が指すものは実行に使われる。** 書き換えると、その複製の実行の起動の引数（`--agents`）に効く（下の「サブエージェントの定義」）。`agent:` が指すプラグインの定義の写しは、いままでどおり実行に使わない。
+- **`@名前` が指す定義は `content_sha256` の材料に入る**（`agents/<名前>.md` の相対パスで入る）ので、書き換えるとハッシュが変わる。`agent:` が指すプラグインの定義は入らない。
+
+### サブエージェントの定義（`@名前`）
+
+ステップの指示文に `@名前` と書くと、flywheel がその名前の定義を選び、そのステップを起動するたびに `claude --agents` で渡す（続きの会話でも毎回渡す）。仕様は `docs/features/subagent-definitions.md`。
+
+- **定義の置き方**: `<名前>.md`（名前は `[a-z0-9][a-z0-9-]*`）。frontmatter に `name`（ファイルの名前と同じ）・`description`・必要なら `tools`・`disallowedTools`・`model`・`effort`、本文がサブエージェントへの指示になる。ほかの鍵（`skills` など）は渡らず、`flywheel flow check` が知らせる。組み込みのフローは、システムの 5 つの定義（`code-reviewer`・`design-reviewer`・`finding-verifier`・`design-deviation-verifier`・`attestation-verifier`）だけを使う。
+- **どれが使われるか**: ファイルの形は共有の `.flywheel/flows/agents/<名前>.md` を先に、無ければシステムの定義。フォルダーの形は、フローのフォルダーの `agents/<名前>.md` だけ（共有にもシステムにも落ちない。`flywheel flow copy` が、元が使う定義を `agents/` と `origin/agents/` へ写す）。
+- **`@名前` の書き方**: 本文に `@code-reviewer` のように書く。フェンスのコードブロックとバッククォートで囲んだ中は拾わない（`` `@名前` `` と書けば説明だけにできる）。呼ぶ指示は指示文に自分で書く（例: Agent〔Task〕の道具の `subagent_type` にその名前を渡す）。定義の無い `@名前` は誤りではなく `flywheel flow check` の知らせ（`notices`）になり、ステップは起動する。定義の中身が壊れている（YAML が読めない・`name` の食い違い・`description` なし等）と誤りになり、実行ではそのステップが止まる。
+- **差し替えと追加**: 複製したフローの `agents/<名前>.md` を書き換える（差し替え）。新しい役は、`agents/<新しい名前>.md` を足し、指示文に `@新しい名前` と書く（追加）。直したら `flywheel flow check <名前>` で確かめる。
+- **レビュアーの構成の変え方**: `ticket-v2` の `self-review` の構成は指示文 `prompts/ticket-v2-self-review.md` の `@名前` で決まる（`with` の `reviewers`・`verifier` は無い）。役を外す・足すときは、指示文の `@名前` と呼ぶ文と、`agents/` の定義を合わせて直す。
+- **定義に秘密を書かない**: 定義の本文は起動の引数として claude へ渡り、実行の記録にも残る。トークン・パスワードなどは書かない。
 
 ### 実装のステップの指示文の差し替え（ticket-v2）
 

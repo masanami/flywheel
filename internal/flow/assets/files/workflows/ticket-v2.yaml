@@ -162,7 +162,7 @@ steps:
       fail: { goto: fix, with: { failure: $steps.e2e.failure_summary },
               limit: rework, exhausted: { fail: e2e } }
 
-  self-review:                                      # レビューのステップ。レビュアー（と指摘を疑う役・Codex）を並べて呼び、指摘を返す（直さない）
+  self-review:                                      # レビューのステップ。レビュアー（指示文の @名前 が指す定義。と指摘を疑う役・Codex）を並べて呼び、指摘を返す（直さない）
     kind: llm
     prompt: prompts/ticket-v2-self-review.md
     model: $models.main
@@ -172,8 +172,6 @@ steps:
     with: { issue: $steps.resolve.issue, task_file: $steps.resolve.task_file, base: $steps.resolve.base,
             critical_design: $steps.analyze.critical_design,
             criteria_tests: $steps.implement.criteria_tests,                            # 受入基準と試験の対応表（implement の出力）
-            reviewers: "claude-harness:code-reviewer,claude-harness:design-reviewer",   # 使うレビュアー（カンマ区切り）
-            verifier: "claude-harness:finding-verifier",                                # 指摘を疑う役（置かないなら none）
             fix_threshold: medium,                                                      # 直すべき指摘とみなす重さの境目（high・medium・low）
             codex_review: "on" }                                                        # Codex のレビューを並べるか（on・off）
     output: schemas/self-review-result.json
