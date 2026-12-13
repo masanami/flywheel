@@ -17,6 +17,18 @@ func TestCodexWorkflowRecordsEstimatedCostAndResumesThread(t *testing.T) {
 func TestCodexWorkflowIncompleteCost(t *testing.T) { testCodexWorkflow(t, "incomplete", "step_error") }
 func TestCodexWorkflowInvalidOutput(t *testing.T)  { testCodexWorkflow(t, "invalid", "invalid_output") }
 
+// roundStep はラウンドの中で、ステップ id の実行を返す（定義の前後に宣言の順を乱す段があっても、Codex のステップを取り違えない）。
+func roundStep(t *testing.T, r *runstate.Round, id string) *runstate.StepExecution {
+	t.Helper()
+	for _, s := range r.Steps {
+		if s.Step == id {
+			return s
+		}
+	}
+	t.Fatalf("round %d has no execution of step %q: %+v", r.No, id, r.Steps)
+	return nil
+}
+
 func testCodexWorkflow(t *testing.T, mode, outcome string) {
 	testCodexWorkflowNamed(t, "codex-provider", mode, outcome)
 }
@@ -57,7 +69,7 @@ read -r finish
 	}
 	st, e := startWith(t, name, nil, func(e *Engine) { e.CodexBin, e.CodexFenceExe = bin, "/fake/it's/flywheel" })
 	if mode != "" {
-		first := st.Unit(MainUnit).Rounds[0].Steps[0]
+		first := roundStep(t, st.Unit(MainUnit).Rounds[0], "implement")
 		if first.Outcome != outcome {
 			t.Fatalf("outcome = %s, want %s", first.Outcome, outcome)
 		}
@@ -70,7 +82,7 @@ read -r finish
 		t.Fatalf("status=%s", st.Status)
 	}
 	u := st.Unit(MainUnit)
-	first := u.Rounds[0].Steps[0]
+	first := roundStep(t, u.Rounds[0], "implement")
 	// 記録した起動の引数は、柵のフックと、その信頼済みの指定（-c の引数）を含む。
 	for _, want := range []string{"features.hooks=true", "hooks.PreToolUse=", "flow __codex-fence", "hooks.state="} {
 		if !strings.Contains(strings.Join(first.Argv, " "), want) {
@@ -85,7 +97,7 @@ read -r finish
 		t.Fatalf("resume %v %v", st, err)
 	}
 	u = st.Unit(MainUnit)
-	last := u.Rounds[len(u.Rounds)-1].Steps[0]
+	last := roundStep(t, u.Rounds[len(u.Rounds)-1], "fix")
 	if last.Engine != "codex" || !last.Resume || last.SessionID != "thread-test" || !last.CostEstimated || last.CostUSD == nil || math.Abs(*last.CostUSD-0.003) > 1e-9 {
 		t.Fatalf("resumed %+v", last)
 	}

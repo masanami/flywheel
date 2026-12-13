@@ -31,6 +31,13 @@ func addAllowPRMerge(t *testing.T, path, step, value string) int {
 	return strings.Count(before+head, "\n") + 1
 }
 
+// resolvedIntegration は hello-route の greet が返す応答（宛先の種類が integration）。
+func resolvedIntegration(cost float64) string {
+	return claudeStructured(map[string]any{"outcome": "ok", "issue": 0, "key": "task-1", "task_file": "", "task_dir": "", "scope": "issue",
+		"title": "t", "state": "open", "base": "integration/x", "base_kind": "integration", "base_source": "input", "default_branch": "main",
+		"closes": 0, "refs": []int{}, "integration": "none", "message": ""}, cost)
+}
+
 // ワークスペースの定義（ファイルの形・フォルダーの形）の llm のステップに allow_pr_merge を書くと、値が true でも false でも
 // 検査を通らず、書いた行のファイルと行番号を示す。その定義では実行を始めない。
 func TestWorkspaceDefinitionRejectsAllowPRMerge(t *testing.T) {
@@ -87,8 +94,9 @@ func TestWorkspaceDefinitionReportsEveryAllowPRMergeLine(t *testing.T) {
 func TestRunCopyWithAllowPRMergeStillResumes(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "5.3.0")
-	f.placeFlow("hello", "hello")
-	f.respond(1, syncResolved(0.2))
+	// again（allow_pr_merge: true を足す段）へは、宛先の種類を値にする select の integration の分岐からだけ入る定義（規則: workflow/mergeentry.go）。
+	f.placeFlow("hello-route", "hello")
+	f.respond(1, resolvedIntegration(0.2))
 	f.respond(2, syncResolved(0.3))
 	d, errOut, code := f.startFlow("hello")
 	if code != ExitOK || d.RunID == nil {
@@ -135,7 +143,8 @@ func TestRunCopyWithAllowPRMergeStillResumes(t *testing.T) {
 func TestRelocateDoesNotRejectAllowPRMerge(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "5.3.0")
-	f.placeFlow("hello", "hello")
+	// again へは select の integration の分岐からだけ入る定義（規則: workflow/mergeentry.go）。
+	f.placeFlow("hello-route", "hello")
 	env, _, _ := f.env()
 	layout, err := ensureAssets(env.withDefaults())
 	if err != nil {
