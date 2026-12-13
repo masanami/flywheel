@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -43,61 +44,121 @@ type CopyOptions struct {
 	Name *string
 	// DisplayName は新しい表示名（nil なら「<元の表示名> のコピー」・「… のコピー 2」… の、重ならない最初のもの）。
 	DisplayName *string
+	// JSON は標準出力を、できたフォルダーの絶対パスの 1 行でなく、複製の結果の JSON 1 つにする。
+	JSON bool
+}
+
+// ErrCopySourceMissing は、複製の元がワークスペースにも組み込みにも無いこと。ErrCopyRefused は、元が複製できないこと
+// （名前が規則に合わない・検査に落ちる・中身を読めない）。どちらも何も書かずに終わる。errors.Is で見分ける（文面は変えない）。
+var (
+	ErrCopySourceMissing = errors.New("flow: the copy source does not exist")
+	ErrCopyRefused       = errors.New("flow: the copy source cannot be copied")
+)
+
+// kindError は文面を変えずに、種類（ErrCopy…）を errors.Is で見分けられるようにする。
+type kindError struct{ kind, err error }
+
+func (e kindError) Error() string   { return e.err.Error() }
+func (e kindError) Unwrap() []error { return []error{e.err, e.kind} }
+
+// copyLocks は、同じプロセスの中で、同じワークスペースの複製を 1 つずつにする鍵（ワークスペースの絶対パスごと）。内部の名前・表示名の番号を数えてから
+// 置き場へ移すまでの間に、ほかの複製が同じ番号を取らないようにする。
+var copyLocks sync.Map
+
+func lockCopy(workspace string) (unlock func()) {
+	v, _ := copyLocks.LoadOrStore(filepath.Clean(workspace), &sync.Mutex{})
+	mu := v.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
+}
+
+// copyDoc は copy --json の出力。
+type copyDoc struct {
+	// Name は新しい内部の名前、DisplayName は新しい表示名、Path はできたフォルダーの絶対パス。
+	Name        string `json:"name"`
+	DisplayName string `json:"display_name"`
+	Path        string `json:"path"`
+	// PromptsCopied は写した指示文の本数（サブエージェントの控えは数えない）。
+	PromptsCopied int `json:"prompts_copied"`
+	// SourceName は実際に複製した元の定義の内部の名前（派生元の記録 derived_from.name と同じ）。主の AI が codex のワークスペースでは、
+	// 組み込みの ticket を複製すると ticket-codex になるので、頼まれた名前と違うことがある。
+	SourceName string `json:"source_name"`
+}
+
+// 複製できなかったときの終了コード（標準出力には何も出さず、理由は標準エラーに出す）。元が無い・元が複製できないは、画面の複製の API が
+// 失敗の種類を見分けるために分ける。それ以外の失敗は ExitFailed。
+const (
+	ExitCopySourceMissing = 3
+	ExitCopyRefused       = 4
+)
+
+func copyExitCode(err error) int {
+	switch {
+	case errors.Is(err, ErrCopySourceMissing):
+		return ExitCopySourceMissing
+	case errors.Is(err, ErrCopyRefused):
+		return ExitCopyRefused
+	}
+	return ExitFailed
 }
 
 // writeCopiedFile は複製の 1 ファイルを書く（試験が途中の失敗を起こすために差し替える）。
 var writeCopiedFile = writeCopy
 
-// Copy はフローを複製し、できたフォルダーの絶対パスを標準出力へ 1 行出す。複製できなければ、何も作らずに理由を
-// 標準エラーへ出して 0 でない終了コードで終わる。
+// Copy はフローを複製し、できたフォルダーの絶対パスを標準出力へ 1 行出す（o.JSON なら複製の結果の JSON 1 つ）。
+// 複製できなければ、何も作らずに理由を標準エラーへ出して 0 でない終了コードで終わる。
 func Copy(env Env, o CopyOptions) int {
 	env = env.withDefaults()
-	dir, err := copyFlow(env, o)
+	res, err := copyFlow(env, o)
 	if err != nil {
 		logf(env.Stderr, "flywheel flow: 複製しない: %v\n", err)
-		return ExitFailed
+		return copyExitCode(err)
 	}
-	logf(env.Stdout, "%s\n", dir)
+	if o.JSON {
+		return writeReadDoc(env, res)
+	}
+	logf(env.Stdout, "%s\n", res.Path)
 	return ExitOK
 }
 
-func copyFlow(env Env, o CopyOptions) (string, error) {
+func copyFlow(env Env, o CopyOptions) (copyDoc, error) {
+	defer lockCopy(env.Workspace)()
 	if !flowName.MatchString(o.Source) {
-		return "", fmt.Errorf("フローの名前 %q は使えない（英小文字で始まり、英小文字・数字・- だけ）", o.Source)
+		return copyDoc{}, kindError{ErrCopyRefused, fmt.Errorf("フローの名前 %q は使えない（英小文字で始まり、英小文字・数字・- だけ）", o.Source)}
 	}
 	if o.DisplayName != nil {
 		if msg := newDisplayNameMsg(*o.DisplayName); msg != "" {
-			return "", errors.New("--display-name: " + msg)
+			return copyDoc{}, errors.New("--display-name: " + msg)
 		}
 	}
 	// 置き場に置けないものがあると、複製が検査を通らない。置き場がシンボリックリンクなら、その先へ書かない。
 	if ps := forbiddenDirProblems(env.Workspace); len(ps) > 0 {
-		return "", problemsError("置き場が検査を通らない", ps)
+		return copyDoc{}, problemsError("置き場が検査を通らない", ps)
 	}
 	plugin, err := ResolvePlugin(env.Getenv, env.LookPath)
 	if err != nil {
-		return "", fmt.Errorf("定義を検査できない（検査はプラグインのスクリプトとエージェントの実在も確かめる）: %w", err)
+		return copyDoc{}, fmt.Errorf("定義を検査できない（検査はプラグインのスクリプトとエージェントの実在も確かめる）: %w", err)
 	}
 	tmp, err := os.MkdirTemp("", "flywheel-flow-copy-")
 	if err != nil {
-		return "", err
+		return copyDoc{}, err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 	layout, err := assets.Ensure(assets.FS, filepath.Join(tmp, "runtime"))
 	if err != nil {
-		return "", err
+		return copyDoc{}, err
 	}
 
 	source, err := resolveDefinitionForEngine(env.Workspace, o.Source, layout.WorkflowDir, plugin.ScriptsDir, tmp, env.PrimaryEngine)
 	if errors.Is(err, errNoDefinition) {
-		return "", fmt.Errorf("フロー %q はワークスペース（%s）にもシステムにも無い", o.Source, FlowsDir(env.Workspace))
+		return copyDoc{}, kindError{ErrCopySourceMissing, fmt.Errorf("フロー %q はワークスペース（%s）にもシステムにも無い", o.Source, FlowsDir(env.Workspace))}
 	}
 	if err != nil {
-		return "", err
+		return copyDoc{}, err
 	}
 	defer source.cleanup()
 	if !source.ok() {
-		return "", problemsError(fmt.Sprintf("元のフロー %q が検査を通らない", o.Source), source.Problems)
+		return copyDoc{}, kindError{ErrCopyRefused, problemsError(fmt.Sprintf("元のフロー %q が検査を通らない", o.Source), source.Problems)}
 	}
 	if source.Source == runstate.DefinitionBuiltin {
 		source.DisplayName = builtinDisplayName(source.Name)
@@ -105,11 +166,11 @@ func copyFlow(env Env, o CopyOptions) (string, error) {
 
 	name, err := newFlowName(env.Workspace, layout.WorkflowDir, o)
 	if err != nil {
-		return "", err
+		return copyDoc{}, err
 	}
 	displayName, err := newDisplayName(env.Workspace, source.DisplayName, o.DisplayName)
 	if err != nil {
-		return "", err
+		return copyDoc{}, err
 	}
 	files, err := copiedFiles(source, plugin, name, flowMetaDoc{DisplayName: displayName, DerivedFrom: derivedFrom{
 		Name: source.Name, DisplayName: source.DisplayName, Source: source.Source, Layout: source.Layout,
@@ -117,47 +178,58 @@ func copyFlow(env Env, o CopyOptions) (string, error) {
 		FlywheelVersion: env.Version, CopiedAt: time.Now().UTC().Format(time.RFC3339),
 	}})
 	if err != nil {
-		return "", err
+		return copyDoc{}, err
 	}
 
 	// 作りかけは、置き場と同じファイルシステムの、置き場の外に作る（置き場へは rename で移す）。
 	parent := filepath.Join(env.Workspace, ".flywheel", "flow")
 	if err := os.MkdirAll(parent, 0o755); err != nil {
-		return "", err
+		return copyDoc{}, err
 	}
 	staging, err := os.MkdirTemp(parent, ".copy-"+name+"-")
 	if err != nil {
-		return "", err
+		return copyDoc{}, err
 	}
 	defer func() { _ = os.RemoveAll(staging) }()
 	// staging を仮のワークスペースにして、置く前の中身をそのまま検査する。
 	built := filepath.Join(FlowsDir(staging), name)
 	if err := writeFlowFolder(built, files); err != nil {
-		return "", err
+		return copyDoc{}, err
 	}
 	checked, err := resolveDefinitionForEngine(staging, name, layout.WorkflowDir, plugin.ScriptsDir, tmp, env.PrimaryEngine)
 	if err != nil {
-		return "", err
+		return copyDoc{}, err
 	}
 	defer checked.cleanup()
 	if !checked.ok() {
-		return "", problemsError("複製が検査を通らない（元の指示文は prompts/ の下に置く）", checked.Problems)
+		return copyDoc{}, problemsError("複製が検査を通らない（元の指示文は prompts/ の下に置く）", checked.Problems)
 	}
 
 	if err := os.MkdirAll(FlowsDir(env.Workspace), 0o755); err != nil {
-		return "", err
+		return copyDoc{}, err
 	}
 	switch used, err := flowNameInUse(env.Workspace, layout.WorkflowDir, name); {
 	case err != nil:
-		return "", err
+		return copyDoc{}, err
 	case used:
-		return "", fmt.Errorf("名前 %q は使われている。上書きしない", name)
+		return copyDoc{}, fmt.Errorf("名前 %q は使われている。上書きしない", name)
 	}
 	dst := filepath.Join(FlowsDir(env.Workspace), name)
 	if err := os.Rename(built, dst); err != nil {
-		return "", fmt.Errorf("%s へ置けない: %w", dst, err)
+		return copyDoc{}, fmt.Errorf("%s へ置けない: %w", dst, err)
 	}
-	return dst, nil
+	return copyDoc{Name: name, DisplayName: displayName, Path: dst, PromptsCopied: promptCount(files), SourceName: source.Name}, nil
+}
+
+// promptCount は複製のフォルダーに置く指示文（prompts/ の下のファイル）の本数。origin/ の控えは数えない。
+func promptCount(files map[string][]byte) int {
+	n := 0
+	for rel := range files {
+		if strings.HasPrefix(rel, workspacePromptsDir+"/") {
+			n++
+		}
+	}
+	return n
 }
 
 func problemsError(head string, ps workflow.Problems) error {

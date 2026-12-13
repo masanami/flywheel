@@ -1,0 +1,215 @@
+import type { FlowCheck, FlowUsage } from "../../api/types.gen.ts";
+
+// フローの画面の文言。フローの名前と本数はここにも画面のコードにも書かない（API が返す表示名と用途と対象の AI だけで決める）。
+
+export const FLOWS_TITLE = "フロー";
+export const FLOWS_LEAD =
+  "タスクを実装するフローを選び、直し、結果を見比べます。";
+
+export const TAB_LABELS = {
+  list: "一覧",
+  detail: "詳細",
+  compare: "比較",
+  bench: "ベンチマーク",
+} as const;
+export type FlowTab = keyof typeof TAB_LABELS;
+export const FLOW_TABS: FlowTab[] = ["list", "detail", "compare", "bench"];
+
+export const DETAIL_EMPTY_TEXT =
+  "フローを選んでいません。一覧か系統樹から、フローを選んでください。";
+export const COMPARE_NONE_TEXT =
+  "「比較」は、まだありません。後の区切りで足します。";
+export const BENCH_NONE_TEXT =
+  "「ベンチマーク」は、まだありません。後の区切りで足します。";
+export const DETAIL_NOT_FOUND_TEXT = "このフローは見つかりません。";
+
+export const VIEW_LABELS = { table: "一覧", tree: "系統樹" } as const;
+export type FlowView = keyof typeof VIEW_LABELS;
+
+export const CUSTOM_HEADING = "カスタム";
+export const DEFAULT_HEADING = "デフォルト";
+// 画面には「ワークスペース」の語を出さない（エージェントと書く。build.test.ts の AC-443）。
+export const DEFAULT_SUB = "すべてのエージェントで共通のフロー";
+export const OTHERS_HEADING = "そのほかのフロー";
+export const customSub = (agentName: string) =>
+  `このエージェント（${agentName}）のフロー`;
+export const DEFAULT_NOTE_TAIL = " は書き換えられません。複製して直します。";
+export const SYSTEM_LABEL = "システム";
+export const CUSTOM_LABEL = "カスタム";
+export const EMPTY_GROUP_TEXT = "該当するフローはありません。";
+
+export const COLUMN = {
+  name: "名前",
+  derived: "派生元",
+  version: "バージョン",
+  usage: "使われ方",
+  check: "定義の検査",
+  operation: "操作",
+} as const;
+
+export const NO_DERIVED_TEXT = "—";
+export const DERIVED_NOT_FOUND_TEXT =
+  "見つかりません（消されたか、名前が変わりました）";
+export const DERIVED_CHANGED_TEXT = "派生元は複製の後に変わっています";
+export const DIFF_PREFIX = "派生元との差: ";
+export const DIFF_UNREADABLE_TEXT = "派生元を読めません";
+
+export const LIST_NOTE =
+  "タスクがどのフローで動くかは、計画が大きさで選びます。走っている実行は、始めたときの定義で最後まで動きます。";
+export const PIN_NOTE =
+  "プロンプトごと固定したいときは複製を使います。「flywheel flow export」は定義だけを書き出し、プロンプトはシステムの最新を使うので、書き出したフローのプロンプトは flywheel を上げると変わります。";
+
+export const LEGEND_LABEL = "凡例";
+export const TREE_HINT = "左が元、右が派生。";
+
+// v0.2.0 のように数字で始まる版は v を付ける。
+export const versionText = (v: string): string => (/^\d/.test(v) ? `v${v}` : v);
+
+export const USAGE_IN_USE = "使用中";
+export const USAGE_SELECTABLE = "計画で選べる";
+export const USAGE_UNUSABLE = "使えない";
+export const USAGE_UNREADABLE = "宣言を読めません";
+
+// 使われ方の印（無いときは null）。
+export function usageMark(u: FlowUsage): string | null {
+  switch (u.state) {
+    case "in_use":
+      return USAGE_IN_USE;
+    case "selectable":
+      return USAGE_SELECTABLE;
+    case "unusable":
+      return USAGE_UNUSABLE;
+    case "declaration_unreadable":
+      return USAGE_UNREADABLE;
+    default:
+      return null;
+  }
+}
+
+export const checkErrorCount = (c: FlowCheck): number =>
+  c.error_count ?? c.problems.length;
+export const errorsText = (c: FlowCheck): string =>
+  `誤り ${checkErrorCount(c)} 件`;
+export const CHECK_PASS_TEXT = "通過";
+export const uncheckedText = (c: FlowCheck): string =>
+  `検査できません${c.unchecked_reason ? `（${c.unchecked_reason}）` : ""}`;
+
+// ---- 詳細（グラフ・ステップの中身・外せない線・検査の結果） ----
+
+export const BACK_TO_LIST_TEXT = "← 一覧へ戻る";
+export const SYSTEM_READONLY_TEXT =
+  "システムのフローは書き換えられません。複製して直します。";
+export const DERIVED_LABEL = "派生元";
+export const DETAIL_LOAD_FAILED_TEXT = "このフローの詳細を読めません。";
+
+export const DETAIL_TABS = ["def", "stats", "bench"] as const;
+export type DetailTab = (typeof DETAIL_TABS)[number];
+export const DETAIL_TAB_LABELS: Record<DetailTab, string> = {
+  def: "定義",
+  stats: "実績",
+  bench: "ベンチマーク",
+};
+export const STATS_NONE_TEXT = "「実績」は、まだありません。";
+export const DETAIL_BENCH_NONE_TEXT = "「ベンチマーク」は、まだありません。";
+
+// ノードの区分（YAML の種類 → 見分ける 3 つ）。
+export const CATEGORIES = ["llm", "machine", "human"] as const;
+export type Category = (typeof CATEGORIES)[number];
+export const CATEGORY_LABELS: Record<Category, string> = {
+  llm: "エージェントに頼む",
+  machine: "機械が行う",
+  human: "人を待つ",
+};
+export const CONDITIONAL_LABEL = "条件つき";
+export const LOCKED_LABEL = "外せない線";
+export const LOCK_MARK = "🔒";
+export const LEGEND_TITLE = "凡例";
+export const REARRANGE_NOTE = "並びを変えるときは、対話で頼みます。";
+export const GRAPH_LABEL = "フローのグラフ";
+export const loopLabel = (n: number | null, name: string): string =>
+  n === null ? `最大 ?回（${name}）` : `最大 ${n} 回`;
+export const EXHAUSTED_LABEL = "上限が尽きたとき";
+
+export const STEP_HINT = "ステップを押すと、中身が出ます。";
+export const STEP_LOCKED_TEXT = "中身はシステムのもので差し替えられません。";
+export const PROMPT_ORIGIN_LABELS: Record<string, string> = {
+  builtin: "システム",
+  folder: "複製",
+  workspace_shared: "このエージェントに置いたもの",
+};
+export const promptOriginText = (origin: string): string =>
+  PROMPT_ORIGIN_LABELS[origin] ?? origin;
+export const PROMPT_UNREADABLE_TEXT = "プロンプトを読めません。";
+export const SUBAGENT_SOURCE_TEXT = "システム（プラグイン）";
+export const SUBAGENT_COPY_TEXT = "控えは実行に使われません";
+export const SUBAGENT_NOTE =
+  "サブエージェントは claude-harness のプラグインの定義が使われます。名指したサブエージェントの中から呼ばれるサブエージェントやスキルも同じで、claude-harness のバージョンに従います（上げると変わりえます）。";
+export const NO_SUBAGENT_TEXT = "—";
+export const BUDGET_NOTE =
+  "予算は課題と委譲先の宣言の上限で止まります。定義の値はそれを超えられません。";
+export const NO_VALUE_TEXT = "—";
+export const budgetText = (usd: number | null): string =>
+  usd === null ? NO_VALUE_TEXT : `$${usd}`;
+export const GATE_NONE_TEXT = "—";
+export const GATE_SUFFIX_EXHAUSTED = "（上限が尽きたとき）";
+
+export const STEP_ROWS = {
+  kind: "種類",
+  prompt: "プロンプト",
+  subagents: "サブエージェント",
+  limits: "上限",
+  gate: "通過条件",
+  routes: "行き先",
+} as const;
+export const LIMIT_ROWS = {
+  budget: "予算",
+  timeout: "時間",
+  loops: "戻りの回数",
+} as const;
+
+export const LOCKED_EXPLAIN_TITLE = "外せない線";
+export const LOCKED_EXPLAIN_LINES = [
+  "PR・レビュー待ち・マージの中身はシステムのもので、差し替えられません。",
+  "既定ブランチへ入るのは、完了と反映の承認の後だけです。",
+  "予算は、課題と委譲先の宣言の上限で止まります。",
+] as const;
+
+export const CHECK_TITLE = "定義の検査の結果";
+export const CHECK_FAILED_TEXT = "直すまで使われません。";
+export const CHECK_ROUTE_TEXT = "用意した入れる道は、人の承認の後だけ。";
+export const CHECK_UNREADABLE_TEXT =
+  "構文として読めないので、グラフは出せません。";
+export const problemWhere = (file: string, line: number | null): string =>
+  line === null ? file : `${file}:${line}`;
+
+// ---- 複製・選べるようにする道の案内 ----
+
+export const COPY_BUTTON_LABEL = "複製";
+export const COPYING_LABEL = "複製しています…";
+export const COPY_FAILED_TEXT = "複製できませんでした";
+// 委譲先が 1 つに決まらないとき（0 か複数）の --connector の値。
+export const CONNECTOR_PLACEHOLDER = "<委譲先の ID>";
+
+// 宣言に操作を足すコマンド。--connector は、form: flow の委譲先がちょうど 1 つならその ID、0 か複数なら <委譲先の ID> のまま。
+export const addOperationCommand = (
+  connectors: readonly string[],
+  flow: string,
+): string =>
+  `flywheel connectors add-flow-operation --connector ${
+    connectors.length === 1
+      ? (connectors[0] ?? CONNECTOR_PLACEHOLDER)
+      : CONNECTOR_PLACEHOLDER
+  } --flow ${flow}`;
+
+export const NOT_SELECTED_TEXT =
+  "新しい名前の複製は、そのままではタスクで選ばれません。選べるようにするには、次のコマンドで宣言に操作を足します。";
+export const askToSelectText = (displayName: string): string =>
+  `対話で「${displayName} を計画で選べるようにして」と頼むこともできます。`;
+export const COPY_COMMIT_FAILED_TEXT =
+  "複製はできましたが、コミットできませんでした。";
+export const COPY_COMMIT_IGNORED_TEXT =
+  "複製はできましたが、Git の除外の対象なので、コミットしていません。";
+export const COPY_COMMIT_NOT_GIT_TEXT =
+  "複製はできましたが、Git の作業ツリーではないので、コミットしていません。";
+export const copyPlacedText = (agentName: string): string =>
+  `置き場所: カスタム（${agentName}）`;

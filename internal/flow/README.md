@@ -385,10 +385,10 @@ llm のステップがステップの上限（claude の結果の subtype `error
 ### 複製の手順
 
 ```bash
-flywheel flow copy [--name <内部の名前>] [--display-name <表示名>] <元のフローの名前>
+flywheel flow copy [--name <内部の名前>] [--display-name <表示名>] [--json] <元のフローの名前>
 ```
 
-1. `flywheel flow copy ticket` のように、元の名前を渡す。元は委譲と同じ探し方で決まる（ワークスペースが先、無ければシステム。主の AI が Codex のワークスペースでは、システムの `ticket` などは Codex の版を複製する）。成功すると、新しいフォルダーの絶対パスが標準出力に 1 行出る。
+1. `flywheel flow copy ticket` のように、元の名前を渡す。元は委譲と同じ探し方で決まる（ワークスペースが先、無ければシステム。主の AI が Codex のワークスペースでは、システムの `ticket` などは Codex の版を複製する）。成功すると、新しいフォルダーの絶対パスが標準出力に 1 行出る。`--json` を付けると、1 行の代わりに複製の結果の JSON 1 つ（`name`＝新しい内部の名前・`display_name`・`path`＝絶対パス・`prompts_copied`＝写した指示文の本数。サブエージェントの控えは数えない・`source_name`＝実際に複製した元の内部の名前。主の AI が Codex のとき、頼んだ `ticket` は `ticket-codex` になる）を出す。複製できなかったときは、何も書かず、標準出力に何も出さずに理由を標準エラーへ出す。終了コードは、元が無ければ 3・元が複製できない（名前が規則に合わない・検査に落ちる）なら 4・そのほかは 1。
 2. できたフォルダーの `prompts/` や `flow.yaml` を直し、`flywheel flow check <新しい名前>` で確かめる。複製の指示文を直しても、元とほかのフローは変わらない。直した複製は `content_sha256` が変わる。
 3. タスクで使うには、委譲先の宣言の操作の `flow` に新しい名前を並べる。**複製しただけではタスクで選ばれない。**
 
@@ -455,7 +455,7 @@ flywheel flow show --json <名前>     # 1 つのフローの中身
 ```
 
 - `source` は `builtin`・`workspace`、`kind` は `builtin`・`replace`・`new`、`layout` は `builtin`・`file`・`folder`。`path` はワークスペースの定義のファイル（フォルダーの形は `flow.yaml`）の絶対パスで、システムは空。
-- `problems` は `{"file", "line", "message"}` の並び。システムのファイルを指す `file` は、システムの中の相対パス。
+- `problems` は `{"file", "line", "message"}` の並び（`flow list`・`flow show` では、行が無い誤りの `line` は `null`。`flow check --json` は行が無いとき `0` のまま）。システムのファイルを指す `file` は、システムの中の相対パス。
 - 検査を通らない定義も出し、`ok` が `false`、`description`・`content_sha256`・`sha256` が空。
 
 `flow show` は、一覧の欄のうち `ok`・`problems` の代わりに `check`（`{"ok", "problems"}`）を持ち、`limits` と `steps` を足す。
@@ -488,7 +488,13 @@ flywheel flow show --json <名前>     # 1 つのフローの中身
 - `engine`・`prompt`・`agent` は `llm` のステップの欄（ほかは `engine` が空、`prompt`・`agent` が `null`）。`select_value` は `select` のステップだけ。
 - `prompt.origin` は `folder`・`workspace_shared`・`builtin`。指示文が見つからなければ `file` は空。システムの指示文は、利用者のキャッシュの置き場（macOS は `~/Library/Caches/flywheel/flow-builtin/`、Linux は `$XDG_CACHE_HOME` か `~/.cache` の下の `flywheel/flow-builtin/`）へ書き出してそのパスを返す。置き場がワークスペースの内側なら書き出さず、`file` は空。
 - `agent` は `{"name", "file"}`。`file` は実行に使うプラグインの定義の絶対パス（フォルダーの `agents/` ではない。解決できなければ空）。
-- 予算の上限（`budget_usd`）・モデル・effort・時間の上限・`allow_pr_merge` は出さない。
+- ステップごとに、定義に書いてあれば値を、書いていなければ `null` を返す欄: `budget_usd`（ステップの予算の上限。USD）・`timeout`（時間の上限。Go の書き方で `30m0s`）と `timeout_seconds`（同じ値の秒数）・`contract_kind`（gate の `review`）・`observe`（gate の観測の名前。例 `pr-state`）・`run`（command の `run`。例 `quality-gate`）・`allow_pr_merge`（llm のステップだけ。キーを書いたときの真偽）。外せない線を見分ける材料は `kind`（`pull-request`）とこの 4 欄で、どのステップに錠を出すかは出力でなく画面が決める。unit 全体の予算の上限（最上位の `limits.budget_usd`）・モデル・effort は出さない。
+- `subagents` は、ステップの `agent:` と、入力（`with`）の文字列に書いた `claude-harness:<名前>`（カンマ区切りで複数書ける）の並び（`agent:` が先。同じ名前は 1 つ）。各要素は `name`・`via`（`agent`・`with`）・`with_key`（`with` の入力の名前。`agent` は `null`）・`file`（プラグインの定義の絶対パス。無ければ `null`）・`copy_file`（フォルダーの形の `agents/` にある控えの絶対パス。`via` が `agent` で控えがあるときだけ。無ければ `null`）。
+- `prompt.text` は指示文の全文（読めなければ `null`）。遷移の `limit` は `{"name", "value"}` で、宣言の無い上限（検査の誤り）は `value` が `null`。
+- `check.problems`（一覧の `problems` も）の `line` は、行が無い誤りでは `null`（ファイルだけ）。
+- 一覧と詳細の共通の欄 `version`（システムのフローだけ、動いている flywheel の版。カスタムは `null`）と `purpose`（`implement`＝タスクを実装する・`promote`＝既定ブランチへ入れる・`spec_draft`＝仕様の下書き。系統の名前が組み込みの表〔`internal/flow/purpose.go`〕に無ければ `null`）と `engine`（対象の AI。llm ステップの AI の多いほう、同数なら最初のもの。llm ステップが無い・定義を読めなければ `null`）。
+- 一覧は、検査の結果として `problem_count`（誤りの件数）・`unchecked_reason`（検査を行えなかった理由。行えたなら `null`。理由は誤りの件数に数えず、そのとき `problem_count` は `null`）・`readable`（定義の構文を読めたか。`false` なら中身は読めない）も持つ。
+- 一覧は、派生元の欄も持つ（`internal/flow/read_diff.go`）。`system_display_name`（同じ名前のシステムのフローの表示名。システムのフローと、システムを置き換える定義だけ。ほかは `null`）・`derived_state`（派生元の記録 `derived_from` が指すフローのいまの状態。`found`・`unreadable`〔あるが構文を読めない〕・`not_found`。記録が無ければ `null`）・`derived_changed`（複製の後に派生元が変わったか。記録の `derived_from.content_sha256` といまの派生元の `content_sha256` の比較。記録にハッシュが無い・いまの派生元の版の印を取れないときは `null`）・`diff`（派生元との差。記録が無い・この定義自身の構文を読めないときは `null`。`state` は `same`・`changed`・`unreadable`〔派生元が無い・読めない〕で、`changed` のとき `removed`・`added`・`changed` にステップの id を宣言の順に並べる）。差は、複製した時点の控え（フォルダーの `origin/` の定義と指示文）といまの定義を、ステップ 1 つの中身と、そのステップが指す指示文の中身で比べる。いまの派生元とは比べないので、flywheel を上げて派生元が変わっても、手を入れていない複製は `same` のまま（`origin/` が読めないときだけ、いまの派生元と比べる）。サブエージェントの控え（`agents/`）は比べない。`origin/` の定義が指す指示文の控えが 1 つでも無いときも、`origin/` を読めないものとして、いまの派生元と比べる。`runs_as` は、その名前で始めるときに実際に動く定義の内部の名前（ワークスペースに同じ名前の定義があればその名前、無ければ主の AI に合わせて読み替えた組み込みの名前〔`flow start`・`flow check` と同じ規則〕。一覧の `name` は字面のまま）。
 - 検査を通らない定義でも、構文が読めればステップを返す。読めなければ `steps`・`limits` は空の並び。
 
 終了コード:
