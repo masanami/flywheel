@@ -79,6 +79,7 @@ func (f *fixture) upstreamNewerOf(name string) (list, show bool) {
 
 // AC-e7bbd71a AC-fdfceed7 AC-042db865
 func TestUpstreamNewerWhenTheSourceHashDiffers(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.copyFlow("ticket-light", "mine")
 	editDerivedFrom(t, dir, func(from map[string]any) { from["content_sha256"] = staleHash })
@@ -95,6 +96,7 @@ func TestUpstreamNewerWhenTheSourceHashDiffers(t *testing.T) {
 
 // AC-06681ad9
 func TestUpstreamNewerIsFalseWhenTheSourceHashMatches(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.copyFlow("ticket-light", "mine")
 
@@ -109,6 +111,7 @@ func TestUpstreamNewerIsFalseWhenTheSourceHashMatches(t *testing.T) {
 
 // AC-6b6bf63c AC-02b1a4c7 AC-ac704f40 AC-e934d843 AC-d4b2b5ed
 func TestUpstreamNewerIsFalseWhereThereIsNothingToCompare(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		make func(f *fixture)
@@ -167,6 +170,7 @@ func TestUpstreamNewerIsFalseWhereThereIsNothingToCompare(t *testing.T) {
 
 // AC-6b6bf63c: ファイルの形の定義とシステムのフロー自身には派生元が無い。
 func TestUpstreamNewerIsFalseForFileFormAndBuiltinFlows(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello")
 	for _, name := range []string{"hello", "ticket-light", "ticket"} {
@@ -182,6 +186,7 @@ func TestUpstreamNewerIsFalseForFileFormAndBuiltinFlows(t *testing.T) {
 
 // 複製が何件あっても、件ごとに判定する。
 func TestUpstreamNewerIsJudgedPerCopy(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	stale := f.copyFlow("ticket-light", "stale")
 	f.copyFlow("ticket-light", "fresh")
@@ -211,6 +216,7 @@ func TestUpstreamNewerIsJudgedPerCopy(t *testing.T) {
 // AC-43074c70 AC-e7e6ffc0: 知らせは検査の結果（ok・problems・ハッシュ）と終了コードを変えず、
 // flow check・flow list・flow show は置き場の下のファイルを書き換えない。
 func TestUpstreamNewerChangesNeitherTheCheckNorTheFiles(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.copyFlow("ticket-light", "mine")
 	codeBefore, checkBefore := f.checkJSON("mine")
@@ -244,6 +250,7 @@ func TestUpstreamNewerChangesNeitherTheCheckNorTheFiles(t *testing.T) {
 
 // 知らせが出ていても、検査を通らない複製は通らないまま（知らせが検査を直しも落としもしない）。
 func TestUpstreamNewerDoesNotHideACheckFailure(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.copyFlow("ticket-light", "mine")
 	editDerivedFrom(t, dir, func(from map[string]any) { from["content_sha256"] = staleHash })
@@ -258,6 +265,7 @@ func TestUpstreamNewerDoesNotHideACheckFailure(t *testing.T) {
 // 比べる相手のハッシュは flow list が出す値と同じにする。flow list がシステムのフローのハッシュを出さない（検査を通らない）
 // 環境では、比べずに知らせない。Codex のワークスペースで engine の無い llm のステップを持つシステムのフロー。
 func TestUpstreamNewerFollowsTheHashFlowListPrints(t *testing.T) {
+	t.Parallel()
 	t.Run("codex workspace rejects a system flow without engine", func(t *testing.T) {
 		f := newFixture(t, "5.3.0")
 		dir := f.copyFlow("ticket-v2", "mine")
@@ -303,6 +311,7 @@ func TestUpstreamNewerFollowsTheHashFlowListPrints(t *testing.T) {
 
 // 検査が途中で止まった（置き場に置けない schemas/ がある）定義も、flow check・flow list・flow show の 3 つが同じ判定をする。
 func TestUpstreamNewerAgreesAcrossCommandsWhenTheCheckStopsEarly(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.copyFlow("ticket-light", "mine")
 	editDerivedFrom(t, dir, func(from map[string]any) { from["content_sha256"] = staleHash })

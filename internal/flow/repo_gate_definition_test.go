@@ -80,6 +80,7 @@ func assertTransitions(t *testing.T, step *workflow.Step, want map[string]string
 // fail は待ち quality-failed（そこで fix を選ぶと、rework の上限まで fix へ。尽きたら quality_gate_red で失敗）、undeclared は quality_gate_undeclared で失敗、
 // 時間切れ・結果を返さずに止まったとき（step_timeout・step_error）は待ち quality-stalled（#1901）。
 func TestTicketV2QualityStepRunsRepoQualityGateAndKeepsItsTransitions(t *testing.T) {
+	t.Parallel()
 	step := loadTicketV2(t).Step("quality")
 	if step == nil {
 		t.Fatal("ticket-v2 has no quality step")
@@ -109,6 +110,7 @@ func TestTicketV2QualityStepRunsRepoQualityGateAndKeepsItsTransitions(t *testing
 // AC-e757de8c・AC-1e4895ce・AC-cddf4cc8: ticket-v2 の CI 待ちのステップ（id ci）は run: pr-ci-wait で、出力は schemas/ci-wait.json の形（outcome_field は ci）。
 // 遷移は S6 の前と同じ: green・none・skipped は linux-ci（none は失敗にせず次へ進む）、red は fix、red_no_log は ci-pending、timeout は 1 回待ち直して尽きたら ci-pending。
 func TestTicketV2CIStepRunsPRCIWaitAndKeepsItsTransitions(t *testing.T) {
+	t.Parallel()
 	step := loadTicketV2(t).Step("ci")
 	if step == nil {
 		t.Fatal("ticket-v2 has no ci step")
@@ -135,6 +137,7 @@ func TestTicketV2CIStepRunsPRCIWaitAndKeepsItsTransitions(t *testing.T) {
 
 // 品質ゲートと CI 待ちの run が指すスクリプトは、システムの scripts/ に在る（定義を読み込んで検査すると通る）。
 func TestTicketV2NewScriptsExistInTheSystemScripts(t *testing.T) {
+	t.Parallel()
 	for _, run := range []string{"repo-quality-gate", "pr-ci-wait"} {
 		if _, err := os.Stat(abs(t, "assets/files/workflows/scripts/"+run+".sh")); err != nil {
 			t.Errorf("scripts/%s.sh: %v", run, err)
@@ -145,6 +148,7 @@ func TestTicketV2NewScriptsExistInTheSystemScripts(t *testing.T) {
 // ticket-v2 の #1254 のハッシュ（content_sha256）の材料に、新しい 2 つのスクリプトと、それが呼ぶ・読み込む写し（scripts/lib/ の下）が全部入る。
 // 呼び方・読み込み方が $(dirname "$0")/<相対パス>.sh の書き方でなければ、写しはハッシュに入らない。
 func TestTicketV2ContentHashCollectsTheCopiesTheNewScriptsUse(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	env, _, _ := f.env()
 	env = env.withDefaults()
@@ -184,6 +188,7 @@ func TestTicketV2ContentHashCollectsTheCopiesTheNewScriptsUse(t *testing.T) {
 // AC-b86df614・AC-371e93b6・AC-4b01c6b5: scripts/lib/ の下の quality-check-runner.sh・実行系の許可の一覧（command-allowlist.sh）・ci-wait.sh の写しを
 // 1 バイト変えると、ticket-v2 の #1254 のハッシュ（content_sha256）が変わる。写しが読む隣のファイル（command-spec.sh・harness-common.sh・ci-trigger.sh）も同じ。
 func TestChangingOneByteOfACopyChangesTicketV2sContentHash(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	env, _, _ := f.env()
 	env = env.withDefaults()
@@ -256,6 +261,7 @@ func TestChangingOneByteOfACopyChangesTicketV2sContentHash(t *testing.T) {
 // AC-9f8379a3: ワークスペースの .flywheel/quality-gates.yaml に対象のリポジトリのリストがあるとき、repo-quality-gate のステップを持つ定義の run は
 // そのリストを固定する（quality-gate・promotion-gate と同じ）。品質検査のスクリプトを持たない定義（pr-ci-wait だけ）では読まない。
 func TestLoadQualityGatesPinsTheWorkspaceListForRepoQualityGate(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	writeFile(t, filepath.Join(f.ws, qualityGatesPath), "repositories:\n  primary/app:\n    quality: [make strict]\n", 0o644)
 	git(t, f.repo, "remote", "set-url", "origin", "https://github.com/primary/app.git")
@@ -274,6 +280,7 @@ func TestLoadQualityGatesPinsTheWorkspaceListForRepoQualityGate(t *testing.T) {
 // quality_gate に写り（回したコミット・結果 pass・ゲートごとの結果）、品質ゲートが通って publish へ、CI 待ち（pr-ci-wait）が green で linux-ci へ進む。
 // 偽のプラグインの scripts は使わない（HARNESS_SCRIPTS_DIR の runner・ci-wait.sh を消しても同じ）。
 func TestTicketV2QualityGateOutputReachesTheContractWithoutThePlugin(t *testing.T) {
+	t.Parallel()
 	f := newV2Fixture(t, analyzeV2("no", "no"), implementOKV2(), claudeStructured(reviewResult("clean"), 0.5), commitOK())
 	for _, name := range []string{"quality-check-runner.sh", "ci-wait.sh", "ci-trigger.sh"} {
 		if err := os.Remove(filepath.Join(f.plugin, "scripts", name)); err != nil && !os.IsNotExist(err) {

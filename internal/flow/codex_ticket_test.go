@@ -25,12 +25,10 @@ func newCodexTicketFixture(t *testing.T) *codexTicketFixture {
 	t.Helper()
 	f := newFixture(t, "5.4.0")
 	dir := filepath.Join(f.root, "codex-ticket")
-	bin := filepath.Join(f.bin, "codex")
-	t.Setenv("FLYWHEEL_CODEX_BIN", bin)
-	t.Setenv("FAKE_CODEX_TICKET_DIR", dir)
-	writeFile(t, bin, `#!/bin/sh
+	f.setToolEnv("FAKE_CODEX_TICKET_DIR", dir)
+	f.installCodex(`#!/bin/sh
 set -eu
-`+fakeCodexHandshake+`
+` + fakeCodexHandshake + `
 dir="$FAKE_CODEX_TICKET_DIR"
 n=$(( $(cat "$dir/count" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$dir/count"
@@ -52,7 +50,7 @@ printf '{"method":"thread/tokenUsage/updated","params":{"threadId":"%s","turnId"
 sed "s/@SID@/$sid/g" "$dir/$n.json"
 printf '{"method":"turn/completed","params":{"threadId":"%s","turn":{"id":"test-turn","status":"completed"}}}\n' "$sid"
 read -r finish
-`, 0700)
+`)
 	return &codexTicketFixture{f: f, dir: dir}
 }
 
@@ -164,6 +162,7 @@ func assertBefore(t *testing.T, steps []string, a, b string) {
 }
 
 func TestCodexTicketStandardRunsAnalysisVerifiedReviewFixE2EAndQuality(t *testing.T) {
+	t.Parallel()
 	c := newCodexTicketFixture(t)
 	c.analyze("yes")
 	c.respond(3, ticketReview("findings", priorFinding))
@@ -238,6 +237,7 @@ func TestCodexTicketStandardRunsAnalysisVerifiedReviewFixE2EAndQuality(t *testin
 }
 
 func TestCodexTicketOptionalClaudeReviewCombinesFindingsAndKeepsStandardSteps(t *testing.T) {
+	t.Parallel()
 	c := newCodexTicketFixture(t)
 	c.analyze("no")
 	c.respond(3, ticketReview("findings", priorFinding))
@@ -297,6 +297,7 @@ func TestCodexTicketOptionalClaudeReviewCombinesFindingsAndKeepsStandardSteps(t 
 }
 
 func TestCodexTicketReviewFailureAndDeviationNeverPublish(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, step, outcome string
 	}{
@@ -356,6 +357,7 @@ func TestCodexTicketReviewFailureAndDeviationNeverPublish(t *testing.T) {
 }
 
 func TestCodexTicketE2EFailureReturnsToFixBeforePublishing(t *testing.T) {
+	t.Parallel()
 	c := newCodexTicketFixture(t)
 	c.analyze("yes")
 	c.respond(3, ticketReview("clean", ""))
@@ -382,6 +384,7 @@ func TestCodexTicketE2EFailureReturnsToFixBeforePublishing(t *testing.T) {
 }
 
 func TestCodexTicketStandardReviewKeepsOneFixLimitAndResiduals(t *testing.T) {
+	t.Parallel()
 	c := newCodexTicketFixture(t)
 	c.analyze("no")
 	for i := 0; i < 2; i++ {
@@ -411,6 +414,7 @@ func TestCodexTicketStandardReviewKeepsOneFixLimitAndResiduals(t *testing.T) {
 }
 
 func TestCodexTicketMechanicalQualityFailureReturnsToFixDespiteCompletedReview(t *testing.T) {
+	t.Parallel()
 	c := newCodexTicketFixture(t)
 	c.analyze("no")
 	c.respond(3, ticketReview("clean", ""))
@@ -442,6 +446,7 @@ printf '%s\n' '{"result":"pass","auto_fix":{},"gates":{"test":{"status":"pass"}}
 }
 
 func TestCodexTicketVerifierRejectsDeviationWithoutReport(t *testing.T) {
+	t.Parallel()
 	c := newCodexTicketFixture(t)
 	c.analyze("no")
 	c.respond(3, ticketReview("clean", ""))
@@ -455,6 +460,7 @@ func TestCodexTicketVerifierRejectsDeviationWithoutReport(t *testing.T) {
 }
 
 func TestCodexTicketAvailableFromCheckAndExport(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.4.0")
 	for _, tc := range []struct{ name, id string }{
 		{"ticket", "ticket-codex"},
@@ -482,6 +488,7 @@ func TestCodexTicketAvailableFromCheckAndExport(t *testing.T) {
 
 // 上限時に AI が residual_findings に確認済みの指摘を写し忘れても、PR から消さない。
 func TestCodexTicketRetainsConfirmedFindingsWithEmptyResiduals(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"ticket", "ticket-codex-claude-review"} {
 		t.Run(name, func(t *testing.T) {
 			c := newCodexTicketFixture(t)
@@ -510,6 +517,7 @@ func TestCodexTicketRetainsConfirmedFindingsWithEmptyResiduals(t *testing.T) {
 }
 
 func TestCodexTicketCarriesPriorRoundResidualAndUnverified(t *testing.T) {
+	t.Parallel()
 	const oldResidual = "前のラウンドだけで見つかった低い指摘"
 	const oldUnverified = "前のラウンドだけで報告された未検証"
 	for _, name := range []string{"ticket", "ticket-codex-claude-review"} {
@@ -550,6 +558,7 @@ func TestCodexTicketCarriesPriorRoundResidualAndUnverified(t *testing.T) {
 }
 
 func TestCodexTicketRequiredE2EEmptyPassNeverPublishes(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"ticket", "ticket-codex-claude-review"} {
 		t.Run(name, func(t *testing.T) {
 			c := newCodexTicketFixture(t)
@@ -573,6 +582,7 @@ func TestCodexTicketRequiredE2EEmptyPassNeverPublishes(t *testing.T) {
 // A blank clean result is not the same as checking the previous issue was
 // fixed. Both standard variants must use the existing bounded repair route.
 func TestCodexTicketPriorConfirmedFindingCannotBeClearedByOmission(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"ticket", "ticket-codex-claude-review"} {
 		t.Run(name, func(t *testing.T) {
 			c := newCodexTicketFixture(t)
@@ -621,6 +631,7 @@ func TestCodexTicketPriorConfirmedFindingCannotBeClearedByOmission(t *testing.T)
 // verification evidence already collected by a prior review or by the
 // review that stopped at the deviation gate.
 func TestCodexTicketCarriesReviewEvidenceAcrossHumanDeviation(t *testing.T) {
+	t.Parallel()
 	const priorResidual = "逸脱前の残指摘"
 	const priorUnverified = "逸脱前の未検証"
 	const deviationResidual = "逸脱を報告したレビューの残指摘"

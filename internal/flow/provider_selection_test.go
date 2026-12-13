@@ -6,6 +6,7 @@ import (
 )
 
 func TestCodexBuiltinDefinitions(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.4.0")
 	env, _, _ := f.env()
 	layout, err := ensureAssets(env)

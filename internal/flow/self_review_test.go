@@ -45,6 +45,7 @@ func commitOK() string {
 
 // 指摘あり → 直す → レビューへ戻る → 指摘なし → commit。直すステップには指摘の一覧が渡り、facts.self_review は complete。
 func TestSelfReviewFindingsGoToFixAndBack(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.respond(3, claudeStructured(reviewResult("findings"), 1.0))
 	f.respond(4, fixPass())
@@ -89,9 +90,10 @@ func TestSelfReviewFindingsGoToFixAndBack(t *testing.T) {
 // 子の環境の CLAUDE_CODE_EFFORT_LEVEL は、定義で pin_effort: true を書いた実装と直しのステップにだけ定義の値を入れ（スキルの low が後に残らない）、
 // ほかのステップでは親の値（ここでは low）を外して入れない。親の CLAUDE_CODE_SUBAGENT_EFFORT はどれからも外す。
 func TestTicketImplementationAndFixesLaunchWithHighEffort(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.4.0")
-	t.Setenv("CLAUDE_CODE_EFFORT_LEVEL", "low")
-	t.Setenv("CLAUDE_CODE_SUBAGENT_EFFORT", "low")
+	f.setRunnerEnv("CLAUDE_CODE_EFFORT_LEVEL", "low")
+	f.setRunnerEnv("CLAUDE_CODE_SUBAGENT_EFFORT", "low")
 	// レビューの指摘で直し、続いて品質の検査の失敗で直す。どちらも実装のセッションを再開する。
 	counter := filepath.Join(f.root, "quality-count")
 	writeFile(t, filepath.Join(f.plugin, "scripts", "quality-check-runner.sh"), `#!/bin/bash
@@ -163,6 +165,7 @@ printf '%s\n' '{"result":"pass","auto_fix":{},"gates":{"test":{"status":"pass"}}
 
 // 戻る回数の上限（ticket-light は 1）に達しても指摘が残れば、commit へ進み、残った指摘を PR に載せる。
 func TestSelfReviewExhaustedGoesToCommitWithResidualFindings(t *testing.T) {
+	t.Parallel()
 	f, extra := newLightFixture(t)
 	f.respond(2, claudeStructured(reviewResult("findings"), 0.5))
 	f.respond(3, fixPass())
@@ -192,6 +195,7 @@ func TestSelfReviewExhaustedGoesToCommitWithResidualFindings(t *testing.T) {
 
 // 直すべき指摘なし → commit へ進み、PR の残指摘はレビューのステップの値（0 件）。レビューの未検証も PR に載る。
 func TestSelfReviewCleanGoesToCommit(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	clean := reviewResult("clean")
 	clean["codex_review"] = "failed"
@@ -209,6 +213,7 @@ func TestSelfReviewCleanGoesToCommit(t *testing.T) {
 
 // レビューを最後まで行えなかったときは、PR へ進めずに self_review_incomplete で止まる。
 func TestSelfReviewIncompleteFails(t *testing.T) {
+	t.Parallel()
 	for _, light := range []bool{false, true} {
 		t.Run(map[bool]string{false: "ticket", true: "ticket-light"}[light], func(t *testing.T) {
 			var f *fixture
@@ -241,6 +246,7 @@ func TestSelfReviewIncompleteFails(t *testing.T) {
 
 // outcome と self_review・findings が食い違う出力は型に合わず、指摘があるのに clean で commit へ進むことはない。
 func TestSelfReviewInconsistentOutputIsInvalid(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	bad := reviewResult("findings")
 	bad["outcome"] = "clean" // 指摘が 1 件あるのに clean

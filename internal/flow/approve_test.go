@@ -47,6 +47,7 @@ func confirmAs(user string) func(string, string) (string, error) {
 
 // 本人確認に通らなければ、何も記録しない。
 func TestApproveWithoutConfirmationRecordsNothing(t *testing.T) {
+	t.Parallel()
 	f, id := deviationRun(t)
 	before := f.eventsSize(id)
 	env, out, _ := f.env()
@@ -67,6 +68,7 @@ func TestApproveWithoutConfirmationRecordsNothing(t *testing.T) {
 
 // 端末で本人確認した承認は関門を解き、委譲を始めたときの権限モードと目印で先へ進める。
 func TestApproveFromATerminalResolvesTheDeviationGate(t *testing.T) {
+	t.Parallel()
 	f, id := deviationRun(t)
 	f.respond(3, claudeStructured(map[string]any{"outcome": "deviation", "summary": "again", "deviation_report": "again"}, 0.1))
 	env, out, errb := f.env()
@@ -98,6 +100,7 @@ func TestApproveFromATerminalResolvesTheDeviationGate(t *testing.T) {
 
 // 起動の設定の記録が無い実行（この版より前に始めた実行）は、権限モードを指定しなければ断る。
 func TestApproveWithoutRecordedPermissionModeAsksForIt(t *testing.T) {
+	t.Parallel()
 	f, id := deviationRun(t)
 	if err := os.Remove(filepath.Join(runsDir(f.ws), id, launchFile)); err != nil {
 		t.Fatal(err)
@@ -117,6 +120,7 @@ func TestApproveWithoutRecordedPermissionModeAsksForIt(t *testing.T) {
 
 // オーナーの保留への回答は、添え書きが要る選択肢でも、添え書きが無ければ回答の出どころを添え書きにして解く。
 func TestOwnerAnswerResolvesTheDeviationGateWithoutANote(t *testing.T) {
+	t.Parallel()
 	f, id := deviationRun(t)
 	f.respond(3, claudeStructured(map[string]any{"outcome": "deviation", "summary": "again", "deviation_report": "again"}, 0.1))
 	env, out, errb := f.env()
@@ -135,6 +139,7 @@ func TestOwnerAnswerResolvesTheDeviationGateWithoutANote(t *testing.T) {
 
 // 保留を立てた後に開いた関門は、オーナーが見ていないので解かない。契約の JSON を出して 0 で終わる。
 func TestOwnerAnswerDoesNotResolveAGateOpenedAfterTheHold(t *testing.T) {
+	t.Parallel()
 	f, id := deviationRun(t)
 	before := f.eventsSize(id)
 	env, out, _ := f.env()
@@ -148,6 +153,7 @@ func TestOwnerAnswerDoesNotResolveAGateOpenedAfterTheHold(t *testing.T) {
 
 // オーナーの保留への回答は、人が決める関門（ターミナルで答える関門）だけを解く。
 func TestOwnerAnswerDoesNotResolveAReviewGate(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	id := f.runToReview()
 	before := f.eventsSize(id)

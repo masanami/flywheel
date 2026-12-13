@@ -55,6 +55,7 @@ func assertDenied(t *testing.T, what string, argv []string, merge bool) {
 
 // システムの ticket-light の llm のステップには、統合ブランチへ入れる前の確かめ（merge-review）を含めて、gh pr merge の拒否を付ける。
 func TestTicketLightLLMStepsMayNotMergePR(t *testing.T) {
+	t.Parallel()
 	f, extra := newLightFixture(t)
 	id := f.startLight(append(extra, "uses_integration=true", "challenge_id=C-1")...)
 	first := f.waitState(id, "waiting")
@@ -75,6 +76,7 @@ func TestTicketLightLLMStepsMayNotMergePR(t *testing.T) {
 
 // spec-draft の llm のステップには、gh pr merge と既定ブランチへの push の拒否を付ける。
 func TestSpecDraftLLMStepsDenyMergeAndPush(t *testing.T) {
+	// 順番のまま（t.Parallel() を付けない）: パッケージの変数（assets.FS）を差し替える準備を使う。
 	f := newSpecFixture(t, `[]`)
 	id := f.startSpec(0)
 	f.finished(id, "succeeded")

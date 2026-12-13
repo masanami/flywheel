@@ -60,6 +60,7 @@ func (f *fixture) landByResume(id, head string) {
 // 衝突を直した後の取り込みのコミットで品質ゲートが落ちて、直しが失敗で返ったら、実行は失敗で終わり、取り込みのコミットは
 // PR のブランチへ push されない（PR の先頭は、取り込む前のまま）。
 func TestLandSyncConflictThenQualityFailureDoesNotPushTheSyncCommit(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.installSwitchableQualityRunner()
 	id := f.runToReview()
@@ -98,6 +99,7 @@ func TestLandSyncConflictThenQualityFailureDoesNotPushTheSyncCommit(t *testing.T
 // 衝突を直した後の取り込みのコミットで品質ゲートが落ちたら、直し（fix）へ進み、直した後に品質ゲートを通った先頭だけが push されて
 // レビュー待ちへ戻る。品質ゲートの記録のコミットは、PR の先頭と一致する。
 func TestLandSyncConflictThenQualityFailureIsFixedAndOnlyThePassingHeadIsPushed(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.installSwitchableQualityRunner()
 	id := f.runToReview()
@@ -142,6 +144,7 @@ func TestLandSyncConflictThenQualityFailureIsFixedAndOnlyThePassingHeadIsPushed(
 
 // 取り込みで衝突が無くても（中身が変わったら）、品質ゲートを通ってから push する。落ちたら push しない。
 func TestLandSyncWithoutConflictAlsoGatesBeforeThePush(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.installSwitchableQualityRunner()
 	id := f.runToReview()
@@ -174,6 +177,7 @@ func TestLandSyncWithoutConflictAlsoGatesBeforeThePush(t *testing.T) {
 // 統合ブランチ宛て（merge-sync）でも同じ: 衝突を直した後の取り込みのコミットで品質ゲートが落ちたら、直しを経て、
 // 通った先頭だけが push される。
 func TestMergeSyncConflictThenQualityFailureIsFixedAndOnlyThePassingHeadIsPushed(t *testing.T) {
+	t.Parallel()
 	f, id, _ := mergeReviewRun(t)
 	f.installSwitchableQualityRunner()
 	wt := f.load(id).Unit(mainUnit).ActiveWorkspace()

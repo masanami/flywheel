@@ -10,6 +10,7 @@ import (
 )
 
 func TestContractBudgetGateCarriesTheStop(t *testing.T) {
+	t.Parallel()
 	a := gateAction("run-1", waitingView{Unit: "main", Gate: workflow.BudgetGate, Type: workflow.GateInput, Decider: workflow.DeciderAny,
 		RequestedAction: "step commit reached its limit", Inputs: []string{"raise", "abort"},
 		Budget: &runstate.BudgetStop{Step: "commit", SpentUSD: 2.56, LimitUSD: 2, SuggestedUSD: 6, RunSpentUSD: 12, RunLimitUSD: 40, StepCapped: true, SessionID: "sid"}})
@@ -26,6 +27,7 @@ func TestContractBudgetGateCarriesTheStop(t *testing.T) {
 }
 
 func TestOnlySpecDraftAndReflectFailOnBudget(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]bool{"spec-draft": true, "spec-draft-codex": true, "reflect": true, "ticket": false, "ticket-light": false, "my-flow": false} {
 		if got := failsOnBudget(name); got != want {
 			t.Errorf("failsOnBudget(%q) = %v, want %v", name, got, want)

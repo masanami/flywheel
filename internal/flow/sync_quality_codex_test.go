@@ -75,6 +75,7 @@ func (c *codexTicketFixture) resolveClash(n int) {
 // 衝突を直した後の取り込みのコミットで品質ゲートが落ち、直しが失敗で返ったら、実行は失敗で終わり、
 // 取り込みのコミットは PR のブランチへ push されない。
 func TestCodexTicketsLandSyncConflictThenQualityFailureDoesNotPushTheSyncCommit(t *testing.T) {
+	t.Parallel()
 	for _, tc := range codexSyncCases {
 		t.Run(tc.want, func(t *testing.T) {
 			c := newCodexTicketFixture(t)
@@ -116,6 +117,7 @@ func TestCodexTicketsLandSyncConflictThenQualityFailureDoesNotPushTheSyncCommit(
 // 品質ゲートが落ちて直しに進み、直した後に品質ゲートを通った先頭だけが push されてレビュー待ちへ戻る。
 // 品質ゲートの記録のコミットは、PR の先頭と一致する。
 func TestCodexTicketsLandSyncConflictThenQualityFailureIsFixedAndOnlyThePassingHeadIsPushed(t *testing.T) {
+	t.Parallel()
 	for _, tc := range codexSyncCases {
 		t.Run(tc.want, func(t *testing.T) {
 			c := newCodexTicketFixture(t)

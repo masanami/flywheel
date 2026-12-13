@@ -22,6 +22,7 @@ func deviationOutput(report string) map[string]any {
 // 実物のフローを偽のモデルの構造化出力で走らせ、status の契約に報告が届くことと操作の閉集合を確かめる。
 // Codex の版でも Claude へ置き換えず、偽の App Server と通信する。
 func TestDesignDeviationCarriesTheCurrentReportAcrossBuiltins(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"ticket", "ticket-light", "ticket-light-codex", "ticket-light-codex-claude-review"} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t, "5.4.0")
@@ -85,11 +86,10 @@ func fakeCodexDecisionOutput(t *testing.T, f *fixture, v any) {
 	}
 	p := filepath.Join(f.root, "codex-response.json")
 	writeFile(t, p, string(message)+"\n", 0600)
-	t.Setenv("FAKE_CODEX_DECISION_RESPONSE", p)
-	bin := filepath.Join(f.bin, "codex")
-	writeFile(t, bin, `#!/bin/sh
+	f.setToolEnv("FAKE_CODEX_DECISION_RESPONSE", p)
+	f.installCodex(`#!/bin/sh
 set -eu
-`+fakeCodexHandshake+`
+` + fakeCodexHandshake + `
 read -r thread
 printf '{"id":%s,"result":{"thread":{"id":"thread-test"},"model":"gpt-6.2-sol"}}\n' $((2+fence))
 read -r turn
@@ -98,11 +98,11 @@ printf '%s\n' '{"method":"thread/tokenUsage/updated","params":{"threadId":"threa
 cat "$FAKE_CODEX_DECISION_RESPONSE"
 printf '%s\n' '{"method":"turn/completed","params":{"threadId":"thread-test","turn":{"id":"test-turn","status":"completed"}}}'
 read -r finish
-`, 0700)
-	t.Setenv("FLYWHEEL_CODEX_BIN", bin)
+`)
 }
 
 func TestReviewHumanCarriesTheRespondReport(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.4.0")
 	id := f.runToReview()
 	f.respond(5, claudeStructured(map[string]any{"outcome": "needs_human", "summary": "判断待ち", "human_question": decisionReport}, 1))
@@ -115,6 +115,7 @@ func TestReviewHumanCarriesTheRespondReport(t *testing.T) {
 }
 
 func TestDesignDeviationMissingReportStillWaitsSafely(t *testing.T) {
+	t.Parallel()
 	f, extra := newLightFixture(t)
 	f.respond(1, claudeStructured(deviationOutput(""), 1))
 	id := f.startLight(extra...)
@@ -168,6 +169,7 @@ func builtinWorkflow(t *testing.T, name string) *workflow.Workflow {
 
 // 6 本の関門の文は、選択肢ごとの実際の遷移と、報告が空のときの確かめ先を示す。
 func TestDecisionGatesExplainTheirChoices(t *testing.T) {
+	t.Parallel()
 	for _, name := range decisionFlows {
 		t.Run(name, func(t *testing.T) {
 			wf := builtinWorkflow(t, name)
@@ -212,6 +214,7 @@ func TestDecisionGatesExplainTheirChoices(t *testing.T) {
 
 // 関門の報告を書くステップの指示文は、4 つの見出しをこの順で求め、選択肢ごとの結果と推奨を書かせる。
 func TestDecisionReportPromptsRequireTheHeadings(t *testing.T) {
+	t.Parallel()
 	routes := []struct{ outcome, gate, field, input string }{
 		{"deviation", "design-deviation", "deviation_report", "`follow-decision`"},
 		{"needs_human", "review-human", "human_question", "`respond`"},
@@ -250,6 +253,7 @@ func TestDecisionReportPromptsRequireTheHeadings(t *testing.T) {
 
 // 実装時の報告とレビュー修正時の報告が同じ欄を使っても、実際に止まった修正の報告が選ばれる。
 func TestSelfReviewFixCarriesItsOwnDecisionReport(t *testing.T) {
+	t.Parallel()
 	f, extra := newLightFixture(t)
 	impl := deviationOutput("以前の実装の報告")
 	impl["outcome"] = "pass"
@@ -267,6 +271,7 @@ func TestSelfReviewFixCarriesItsOwnDecisionReport(t *testing.T) {
 
 // レビューへの回答ではなく統合ステップで止まった場合は、統合ステップの報告が判断材料になる。
 func TestMergeBlockedCarriesTheMergeReport(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.4.0")
 	d, errOut, code := f.start("uses_integration=true", "challenge_id=C-1")
 	if code != ExitOK || d.RunID == nil {

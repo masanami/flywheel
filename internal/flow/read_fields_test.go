@@ -14,6 +14,7 @@ import (
 // ステップの予算（budget_usd）と時間（timeout）は、定義に書いた値を出し、書いていなければ null（0 や空文字ではない）。
 // AC-07553b35・AC-d6b50b4a
 func TestFlowShowEmitsTheStepBudgetAndTimeoutOfTheDefinition(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello")
 	d := f.showFlow("hello")
@@ -43,6 +44,7 @@ func TestFlowShowEmitsTheStepBudgetAndTimeoutOfTheDefinition(t *testing.T) {
 // 外せない線を見分ける材料: pull-request のステップの種類、gate の contract_kind: review・observe: pr-state、
 // command の run: quality-gate、llm の allow_pr_merge。書いていないステップは null。
 func TestFlowShowEmitsTheMaterialsToTellTheLocks(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	d := f.showFlow("ticket")
 
@@ -78,6 +80,7 @@ func TestFlowShowEmitsTheMaterialsToTellTheLocks(t *testing.T) {
 
 // サブエージェント: agent: と、入力（with）の文字列に書いた claude-harness:<名前>（カンマ区切りは分ける）。
 func TestFlowShowEmitsTheSubagentsOfAStep(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	for _, n := range []string{"code-reviewer", "design-reviewer", "finding-verifier"} {
 		writeFile(t, filepath.Join(f.plugin, "agents", n+".md"), "---\nname: "+n+"\n---\n", 0o644)
@@ -130,6 +133,7 @@ func TestFlowShowEmitsTheSubagentsOfAStep(t *testing.T) {
 
 // 複製した控え（agents/）は、複製のフォルダーの定義の show の copy_file に出る（元のフローは null）。
 func TestFlowShowEmitsTheCopiedAgentFile(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	dir := f.copyFlow("ticket", "mine")
 	got := stepOf(t, f.showFlow("mine"), "implement")["subagents"]
@@ -152,6 +156,7 @@ func TestFlowShowEmitsTheCopiedAgentFile(t *testing.T) {
 
 // 指示文の全文と、遷移の上限の値（宣言の無い上限は null）、行の無い検査の誤りの line（null）。
 func TestFlowShowEmitsThePromptTextAndNullsForMissingValues(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	path := f.placeFlow("hello", "hello")
 	d := f.showFlow("hello")
@@ -212,6 +217,7 @@ func TestFlowShowEmitsThePromptTextAndNullsForMissingValues(t *testing.T) {
 
 // 用途と対象の AI: 組み込みは表のとおり、複製は系統（複製の元をたどった組み込み）の用途を引き継ぐ。
 func TestFlowListAndShowEmitThePurposeAndTheEngine(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.copyFlow("ticket-codex-claude-review", "mine")
 	f.copyFlow("reflect", "my-reflect")
@@ -244,6 +250,7 @@ func TestFlowListAndShowEmitThePurposeAndTheEngine(t *testing.T) {
 
 // 用途の表は、どの組み込みのフローも持つ（表に足し忘れた組み込みが、用途なしで画面に出ない）。
 func TestEveryBuiltinFlowHasAPurpose(t *testing.T) {
+	t.Parallel()
 	for _, name := range embeddedNames() {
 		if purposeOf(name) == nil {
 			t.Errorf("builtin flow %q has no purpose in builtinPurposes", name)
@@ -253,6 +260,7 @@ func TestEveryBuiltinFlowHasAPurpose(t *testing.T) {
 
 // 検査の結果: 誤りの件数、検査を行えない理由、読めない定義。
 func TestFlowListEmitsTheCheckResult(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello")
 	broken := filepath.Join(FlowsDir(f.ws), "broken.yaml")
@@ -298,6 +306,7 @@ func TestFlowListEmitsTheCheckResult(t *testing.T) {
 // 複製の結果: --json は新しい内部の名前・表示名・絶対パス・写した指示文の本数。サブエージェントの控えと origin/ は数えない。
 // 人向けの出力（絶対パスの 1 行）は --json が無ければ変わらない。
 func TestFlowCopyEmitsTheResultAsJSON(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	out, errOut, code := f.copyWith(CopyOptions{Source: "ticket", JSON: true})
 	if code != ExitOK {
@@ -347,6 +356,7 @@ func TestFlowCopyEmitsTheResultAsJSON(t *testing.T) {
 
 // システムのフローの version は動いている flywheel の版。カスタムのフローは null。
 func TestFlowListAndShowEmitTheVersionOfTheSystemFlows(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.copyFlow("ticket", "mine")
 	flows := f.listFlows()
@@ -363,6 +373,7 @@ func TestFlowListAndShowEmitTheVersionOfTheSystemFlows(t *testing.T) {
 // 入力（with）の文字列から取ったサブエージェントの名前が、名前の規則に合わないとき（agents/ の外へ出るパスなど）は、
 // 定義のファイルを探さず null にする。
 func TestAgentFileRefusesNamesOutsideTheAgentsDirectory(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	agents := filepath.Join(dir, "agents")
 	writeFile(t, filepath.Join(agents, "reviewer.md"), "x", 0o644)

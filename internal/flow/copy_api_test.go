@@ -17,6 +17,7 @@ import (
 // 「… のコピー 2」を付ける。標準出力・標準エラーには何も書かない。元がシステムでもカスタムでも、置き場はこのワークスペースのカスタム。
 // できた直後のフローは flow check を通る。
 func TestCopyFlowReturnsTheResultAndTheCopyPassesTheCheck(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello")
 	for _, tc := range []struct{ source, name, display string }{
@@ -55,6 +56,7 @@ func TestCopyFlowReturnsTheResultAndTheCopyPassesTheCheck(t *testing.T) {
 // 元が無ければ ErrCopySourceMissing、複製できない元（名前が規則に合わない・検査に落ちる）は ErrCopyRefused で、置き場に何も残さない。
 // 理由の文面は flow copy が標準エラーへ出すものと同じ。
 func TestCopyFlowSaysWhyAndWritesNothingWhenTheSourceCannotBeCopied(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	path := f.placeFlow("hello", "hello")
 	writeFile(t, path, "id: hello\nsteps: [\n", 0o644)
@@ -86,6 +88,7 @@ func TestCopyFlowSaysWhyAndWritesNothingWhenTheSourceCannotBeCopied(t *testing.T
 
 // 同時に複製しても、内部の名前も表示名も重ならない（番号は書く直前の一覧で数え、同じワークスペースの複製は 1 つずつ）。
 func TestCopyFlowAtTheSameTimeNeverGivesTheSameNames(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	const n = 6
 	results := make([]copyDoc, n)
@@ -127,6 +130,7 @@ func TestCopyFlowAtTheSameTimeNeverGivesTheSameNames(t *testing.T) {
 // 主の AI が codex のワークスペースで組み込みの ticket を複製すると、複製される元は ticket-codex になる。結果の source_name は
 // 実際に複製した元の名前（頼まれた名前でなく）で、派生元の記録 derived_from.name と同じ。
 func TestCopyFlowNamesTheDefinitionActuallyCopiedWhenThePrimaryEngineIsCodex(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	env, _, _ := f.env()
 	env.PrimaryEngine = "codex"
@@ -150,6 +154,7 @@ func TestCopyFlowNamesTheDefinitionActuallyCopiedWhenThePrimaryEngineIsCodex(t *
 // 複製できなかったときは、標準出力に何も出さず、理由は標準エラーに出す。終了コードは、元が無ければ ExitCopySourceMissing・複製できない元なら
 // ExitCopyRefused・そのほかは ExitFailed（--json でも同じ）。何も書かない。
 func TestCopyExitCodeNamesTheKindOfFailure(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	before := f.flowsSnapshot()
 	for source, want := range map[string]int{"no-such-flow": ExitCopySourceMissing, "Bad_Name": ExitCopyRefused} {

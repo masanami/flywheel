@@ -286,6 +286,7 @@ func fileSHA(t *testing.T, p string) string {
 
 // AC-365df8fc: 宛先にも ワークスペースの品質検査にも宣言が無く、home に通るゲートを置くと pass。
 func TestQualityGateHomeDeclarationPasses(t *testing.T) {
+	t.Parallel()
 	r := newQGRepo(t)
 	r.writeHome("quality-gate.json", `{"test": "true"}`+"\n")
 	res := r.runQG()
@@ -296,6 +297,7 @@ func TestQualityGateHomeDeclarationPasses(t *testing.T) {
 
 // AC-d1163464: 同じ条件で home の宣言のゲートが落ちると fail。failure_excerpt に落ちたゲートの出力が載る。
 func TestQualityGateHomeDeclarationFailsWithExcerpt(t *testing.T) {
+	t.Parallel()
 	r := newQGRepo(t)
 	r.writeHome("quality-gate.json", `{"test": "echo gate-output-from-home; false"}`+"\n")
 	res := r.runQG()
@@ -306,6 +308,7 @@ func TestQualityGateHomeDeclarationFailsWithExcerpt(t *testing.T) {
 
 // AC-6ec2040c: HARNESS_HOME_DECLARATIONS_DIR が無いと、$HOME/.claude-harness/repos/<owner>/<repo>/quality-gate.json から読む。
 func TestQualityGateHomeRootDefaultsUnderHOME(t *testing.T) {
+	t.Parallel()
 	r := newQGRepo(t)
 	r.homeEnvSet = false
 	p := filepath.Join(r.root, ".claude-harness", "repos", "o", "r", "quality-gate.json")
@@ -318,6 +321,7 @@ func TestQualityGateHomeRootDefaultsUnderHOME(t *testing.T) {
 
 // AC-02c2cb9c: <owner>/<repo> は origin の URL から求める。https の形と scp の形で同じ home の宣言が読まれる。
 func TestQualityGateRepoSlugFromHTTPSAndSCPForms(t *testing.T) {
+	t.Parallel()
 	for _, url := range []string{"https://github.com/o/r.git", "git@github.com:o/r.git"} {
 		t.Run(url, func(t *testing.T) {
 			r := newQGRepo(t)
@@ -333,6 +337,7 @@ func TestQualityGateRepoSlugFromHTTPSAndSCPForms(t *testing.T) {
 
 // AC-1e9e869f: origin がローカルのパスのリポジトリでは home を見ず、宛先に宣言が無ければ undeclared。
 func TestQualityGateLocalPathOriginDoesNotReadHome(t *testing.T) {
+	t.Parallel()
 	r := newQGRepo(t)
 	r.setOrigin("")
 	// どの <owner>/<repo> に当たっても拾わないよう、home の根の下のあらゆる置き場に宣言を置く。
@@ -347,6 +352,7 @@ func TestQualityGateLocalPathOriginDoesNotReadHome(t *testing.T) {
 
 // AC-3a0ce775: 宛先と home の両方に宣言があると、宛先の宣言が使われ、declaration.source が base になる。
 func TestQualityGatePrefersTheBaseDeclarationOverHome(t *testing.T) {
+	t.Parallel()
 	r := newQGRepo(t)
 	r.writeBase("quality-gate.json", `{"test": "echo from-base"}`+"\n")
 	r.writeHome("quality-gate.json", `{"test": "echo from-home; false"}`+"\n")
@@ -361,6 +367,7 @@ func TestQualityGatePrefersTheBaseDeclarationOverHome(t *testing.T) {
 
 // AC-8e43e40e: 宛先に宣言があり home の宣言が壊れた JSON でも、宛先の宣言で回り、home を理由に止まらない。
 func TestQualityGateBrokenHomeDeclarationDoesNotStopWhenBaseHasOne(t *testing.T) {
+	t.Parallel()
 	r := newQGRepo(t)
 	r.writeBase("quality-gate.json", `{"test": "true"}`+"\n")
 	r.writeHome("quality-gate.json", `{not json`)
@@ -372,6 +379,7 @@ func TestQualityGateBrokenHomeDeclarationDoesNotStopWhenBaseHasOne(t *testing.T)
 
 // AC-d97d402b: 宛先にも home にも宣言が無いと undeclared。message に home の置き場と「home に置いて新しい run を始める」旨が載る。
 func TestQualityGateUndeclaredMessageNamesHomeLocation(t *testing.T) {
+	t.Parallel()
 	r := newQGRepo(t)
 	res := r.runQG()
 	if res.code != 0 || res.doc.Result != "undeclared" {
@@ -387,6 +395,7 @@ func TestQualityGateUndeclaredMessageNamesHomeLocation(t *testing.T) {
 // AC-c3fcfed5: home から読んだとき、declaration は source home・path は home の宣言の絶対パス・sha256 は home の宣言の sha256。
 // ref と commit は宛先の版のまま。
 func TestQualityGateRecordsTheHomeDeclaration(t *testing.T) {
+	t.Parallel()
 	r := newQGRepo(t)
 	p := r.writeHome("quality-gate.json", `{"test": "true"}`+"\n")
 	res := r.runQG()
@@ -401,6 +410,7 @@ func TestQualityGateRecordsTheHomeDeclaration(t *testing.T) {
 
 // AC-b4c12e00: どちらにも無いとき、declaration.source は none で sha256 は空文字。path はリポジトリの中のパス。
 func TestQualityGateRecordsSourceNoneWhenNeitherHasOne(t *testing.T) {
+	t.Parallel()
 	r := newQGRepo(t)
 	res := r.runQG()
 	d := res.doc.Declaration
@@ -411,6 +421,7 @@ func TestQualityGateRecordsSourceNoneWhenNeitherHasOne(t *testing.T) {
 
 // AC-673df454: ワークスペースの品質検査が対象なら、宛先と home に宣言があってもそちらで回り、declaration.source は workspace。
 func TestQualityGateWorkspaceGateWinsAndRecordsSourceWorkspace(t *testing.T) {
+	t.Parallel()
 	r := newQGRepo(t)
 	r.writeBase("quality-gate.json", `{"test": "echo from-base; false"}`+"\n")
 	r.writeHome("quality-gate.json", `{"test": "echo from-home; false"}`+"\n")
@@ -451,6 +462,7 @@ func qgDeclaration(source any) map[string]any {
 
 // AC-3578bfa5: スキーマは declaration に source が無い出力を拒む。
 func TestQualityGateSchemaRejectsMissingSource(t *testing.T) {
+	t.Parallel()
 	sc, err := workflow.LoadOutputSchema(abs(t, "assets/files/workflows/schemas/quality-gate.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -465,6 +477,7 @@ func TestQualityGateSchemaRejectsMissingSource(t *testing.T) {
 
 // AC-5d6da2b1: スキーマは source が base・home・none・workspace 以外の値の出力を拒む。
 func TestQualityGateSchemaRestrictsSourceValues(t *testing.T) {
+	t.Parallel()
 	sc, err := workflow.LoadOutputSchema(abs(t, "assets/files/workflows/schemas/quality-gate.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -535,6 +548,7 @@ func (r *qgRepo) snapshot(dir string) int {
 
 // AC-75e41285: 宛先に宣言が在るとき、home を見ずに宛先の宣言を返す（claude-harness の写した版と同じ結果）。
 func TestDeclarationsLibReadsTheBaseWithoutLookingAtHome(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"promotion-gate.json", "quality-gate.json", "ci.json"} {
 		t.Run(name, func(t *testing.T) {
 			r := newQGRepo(t)
@@ -566,6 +580,7 @@ func TestDeclarationsLibReadsTheBaseWithoutLookingAtHome(t *testing.T) {
 
 // AC-f76fb236: 宛先に宣言が無いとき、home の宣言へ落ちる。どちらにも無ければ none（home の置き場は出す）。
 func TestDeclarationsLibFallsBackToHomeWhenTheBaseHasNone(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"promotion-gate.json", "quality-gate.json", "ci.json"} {
 		t.Run(name, func(t *testing.T) {
 			r := newQGRepo(t)
@@ -584,6 +599,7 @@ func TestDeclarationsLibFallsBackToHomeWhenTheBaseHasNone(t *testing.T) {
 
 // AC-1ea9496b: home の宣言が run の始めの控えと違うとき 3 を返し、宣言の中身を渡さない。同じなら 0。
 func TestDeclarationsLibReturns3WhenTheHomeDeclarationDiffersFromThePin(t *testing.T) {
+	t.Parallel()
 	r := newQGRepo(t)
 	runDir := filepath.Join(r.runs, "run1")
 	home := r.writeHome("promotion-gate.json", `{"command": ["make", "gate"]}`+"\n")
@@ -628,6 +644,7 @@ func TestDeclarationsLibReturns3WhenTheHomeDeclarationDiffersFromThePin(t *testi
 
 // AC-562d4b2d: 控えの無い run では、最初に home を見たときに控えを作る（その後で変えれば 3）。
 func TestDeclarationsLibCreatesThePinOnTheFirstHomeLookup(t *testing.T) {
+	t.Parallel()
 	r := newQGRepo(t)
 	runDir := filepath.Join(r.runs, "run2")
 	if err := os.MkdirAll(runDir, 0o755); err != nil {
@@ -667,6 +684,7 @@ func TestDeclarationsLibCreatesThePinOnTheFirstHomeLookup(t *testing.T) {
 
 // 写した版の claude-harness の試験の観点: origin の URL から <owner>/<repo> を求める。ローカルのパス等では求めない。
 func TestDeclarationsLibRepoSlug(t *testing.T) {
+	t.Parallel()
 	r := newQGRepo(t)
 	for _, c := range []struct{ url, want string }{
 		{"https://github.com/acme/widget.git", "acme/widget"}, {"https://github.com/acme/widget", "acme/widget"},
@@ -687,6 +705,7 @@ func TestDeclarationsLibRepoSlug(t *testing.T) {
 
 // 写した版の claude-harness の試験の観点: home の根は絶対パスだけ。環境変数が無ければ $HOME/.claude-harness/repos。
 func TestDeclarationsLibHomeRoot(t *testing.T) {
+	t.Parallel()
 	r := newQGRepo(t)
 	if res := r.readDecl("ci.json", "HARNESS_HOME_DECLARATIONS_DIR=relative/dir"); res.RC != 1 {
 		t.Fatalf("a relative root must be refused: %+v", res)
@@ -701,6 +720,7 @@ func TestDeclarationsLibHomeRoot(t *testing.T) {
 // decl_read が非 0 を返したら、quality-gate.sh は undeclared で 0 終了せず、stdout に何も出さずに非 0 で終わる（step_error になる）。
 // home の宣言が run の始めの控えと違うとき（decl_read の 3）。
 func TestQualityGateStopsWhenTheHomeDeclarationChangedSinceThePin(t *testing.T) {
+	t.Parallel()
 	r := newQGRepo(t)
 	home := r.writeHome("quality-gate.json", `{"test": "true"}`+"\n")
 	runDir := filepath.Join(r.runs, "run1")
@@ -720,6 +740,7 @@ func TestQualityGateStopsWhenTheHomeDeclarationChangedSinceThePin(t *testing.T) 
 
 // home の根が絶対パスでないとき（decl_read の 1）。
 func TestQualityGateStopsWhenTheHomeRootIsNotAbsolute(t *testing.T) {
+	t.Parallel()
 	r := newQGRepo(t)
 	res := r.runQG("HARNESS_HOME_DECLARATIONS_DIR=relative/dir")
 	if res.code == 0 || res.out != "" || !strings.Contains(res.errOut, "HARNESS_HOME_DECLARATIONS_DIR must be an absolute path") {
@@ -756,6 +777,7 @@ func (r *qgRepo) gateDir(doc qgDoc, gate string) (string, bool) {
 // ゲートのコマンドは、PR の宛先（--base の値）を環境変数 HARNESS_PR_BASE で受け取る（PR を作る前に回るので、
 // 宛先で検査の範囲を変えるコマンドは、開いた PR や上流の設定から宛先を読めない）。
 func TestQualityGatePassesTheDestinationToTheGateCommands(t *testing.T) {
+	t.Parallel()
 	r := newQGDirRepo(t)
 	r.writeBase("quality-gate.json", `{"test": "echo pr-base=[$HARNESS_PR_BASE]"}`+"\n")
 	res := r.runQG("HARNESS_PR_BASE=stale-value-from-the-caller")
@@ -769,6 +791,7 @@ func TestQualityGatePassesTheDestinationToTheGateCommands(t *testing.T) {
 
 // ゲートの値が {"cmd","dir"} なら、そのディレクトリ（リポジトリのルートからの相対パス）で実行される。
 func TestQualityGateRunsAGateInItsDir(t *testing.T) {
+	t.Parallel()
 	r := newQGDirRepo(t)
 	r.writeBase("quality-gate.json", `{"test": {"cmd": "echo ran-in@$(pwd -P)", "dir": "web"}}`+"\n")
 	res := r.runQG()
@@ -782,6 +805,7 @@ func TestQualityGateRunsAGateInItsDir(t *testing.T) {
 
 // 最上位の dir は全ゲートの既定で、ゲートの dir が優先される。文字列のゲートも最上位の dir で実行される。
 func TestQualityGateTopLevelDirIsTheDefaultAndTheGateDirWins(t *testing.T) {
+	t.Parallel()
 	r := newQGDirRepo(t)
 	r.writeBase("quality-gate.json", `{"dir": "web",
   "lint": "echo lint@$(pwd -P)",
@@ -800,6 +824,7 @@ func TestQualityGateTopLevelDirIsTheDefaultAndTheGateDirWins(t *testing.T) {
 
 // 退行: 文字列だけの宣言は今までどおりルートで実行され、runner へ dir を渡さない（5.6.0 より前の runner が知らない引数のため）。
 func TestQualityGateStringDeclarationRunsAtTheRoot(t *testing.T) {
+	t.Parallel()
 	r := newQGDirRepo(t)
 	r.setPluginVersion("5.4.0")
 	r.writeBase("quality-gate.json", `{"test": "echo at@$(pwd -P)"}`+"\n")
@@ -820,6 +845,7 @@ func TestQualityGateStringDeclarationRunsAtTheRoot(t *testing.T) {
 
 // dir を知らない形（知らないキー・文字列でない dir・cmd の無いオブジェクト）は形の誤りとして undeclared。
 func TestQualityGateRejectsMalformedGateObjects(t *testing.T) {
+	t.Parallel()
 	for name, decl := range map[string]string{
 		"unknown key in a gate":    `{"test": {"cmd": "true", "cwd": "web"}}`,
 		"gate without cmd":         `{"test": {"dir": "web"}}`,
@@ -841,6 +867,7 @@ func TestQualityGateRejectsMalformedGateObjects(t *testing.T) {
 // 相対パスでないもの・.. を含むもの・実在しないもの・ディレクトリでないもの・リンクで外へ出るものは、理由つきの undeclared。
 // 最上位の dir でもゲートの dir でも同じで、ゲートは 1 つも走らない。
 func TestQualityGateRejectsUnsafeDirs(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, dir, reason string }{
 		{"parent", "../other", "'..' component"},
 		{"parent in the middle", "web/../api", "'..' component"},
@@ -887,6 +914,7 @@ func TestQualityGateRejectsUnsafeDirs(t *testing.T) {
 
 // 複数のゲートに dir があるとき全部を検査し、1 つでも外れたらほかのゲートも走らせずに undeclared。
 func TestQualityGateChecksEveryDirBeforeRunningAnyGate(t *testing.T) {
+	t.Parallel()
 	r := newQGDirRepo(t)
 	r.writeBase("quality-gate.json", `{"dir": "web", "lint": {"cmd": "true", "dir": "api"}, "typecheck": "true", "test": {"cmd": "true", "dir": "../x"}}`+"\n")
 	res := r.runQG()
@@ -897,6 +925,7 @@ func TestQualityGateChecksEveryDirBeforeRunningAnyGate(t *testing.T) {
 
 // リポジトリの中を指すシンボリックリンクは、解決した先が中なら使える（macOS の /var → /private/var のような場所でも動く）。
 func TestQualityGateAcceptsALinkThatStaysInsideTheRepository(t *testing.T) {
+	t.Parallel()
 	r := newQGDirRepo(t)
 	r.commitSymlink("web-link", "web")
 	r.writeBase("quality-gate.json", `{"test": {"cmd": "echo in@$(pwd -P)", "dir": "web-link"}}`+"\n")
@@ -909,6 +938,7 @@ func TestQualityGateAcceptsALinkThatStaysInsideTheRepository(t *testing.T) {
 // dir のある宣言は claude-harness プラグイン 5.6.0 以上を求める。足りなければ、要る版と今の版を message に書いた undeclared で、ゲートは走らない。
 // dir の無い宣言は、5.6.0 より前でも今までどおり。プラグインの版は HARNESS_PLUGIN_VERSION（runtime が渡す）を先に、無ければ plugin.json から読む。
 func TestQualityGateNeedsPlugin560OnlyWhenADirIsDeclared(t *testing.T) {
+	t.Parallel()
 	topDir := `{"dir": "web", "test": "true"}`
 	gateDir := `{"test": {"cmd": "true", "dir": "web"}}`
 	plain := `{"test": "true"}`
@@ -962,6 +992,7 @@ func TestQualityGateNeedsPlugin560OnlyWhenADirIsDeclared(t *testing.T) {
 
 // 版を読めない（plugin.json も HARNESS_PLUGIN_VERSION も無い）とき、dir のある宣言は undeclared（fail-closed）。dir の無い宣言は影響を受けない。
 func TestQualityGateWithoutAPluginVersionStopsOnlyDirDeclarations(t *testing.T) {
+	t.Parallel()
 	for decl, want := range map[string]string{`{"test": {"cmd": "true", "dir": "web"}}`: "undeclared", `{"test": "true"}`: "pass"} {
 		r := newQGDirRepo(t)
 		if err := os.Remove(filepath.Join(r.plugin, ".claude-plugin", "plugin.json")); err != nil {
@@ -978,6 +1009,7 @@ func TestQualityGateWithoutAPluginVersionStopsOnlyDirDeclarations(t *testing.T) 
 // 記録の gates にゲートごとの dir が残る（宣言のゲートの dir → 最上位の dir → ルートの "."、走らせないゲートは null）。
 // 出力は schemas/quality-gate.json の検査を通る（runQG が検証する）。
 func TestQualityGateRecordsTheDirOfEachGate(t *testing.T) {
+	t.Parallel()
 	r := newQGDirRepo(t)
 	r.writeBase("quality-gate.json", `{"lint": "true", "test": {"cmd": "true", "dir": "web"}}`+"\n")
 	res := r.runQG()
@@ -1003,6 +1035,7 @@ func TestQualityGateRecordsTheDirOfEachGate(t *testing.T) {
 
 // fail のとき、記録の dir と落ちたゲートの出力（failure_excerpt）がそのまま残る。
 func TestQualityGateFailInADirKeepsTheExcerptAndTheRecord(t *testing.T) {
+	t.Parallel()
 	r := newQGDirRepo(t)
 	r.writeBase("quality-gate.json", `{"test": {"cmd": "sh -c 'echo broke-in@$(pwd -P); exit 1'", "dir": "web"}}`+"\n")
 	res := r.runQG()
@@ -1019,6 +1052,7 @@ func TestQualityGateFailInADirKeepsTheExcerptAndTheRecord(t *testing.T) {
 // 最初の実行は test を回す（mode は full）。落ちた後、同じコミットでもう 1 回回すと rerun を回す（mode は rerun）。
 // 何を回すかは、前に回したコミットと今のコミットが同じかどうかだけで決まる（呼び出し側は指定しない）。
 func TestQualityGateRunsTheRerunCommandAfterAFailureOnTheSameCommit(t *testing.T) {
+	t.Parallel()
 	r := newQGDirRepo(t)
 	r.writeBase("quality-gate.json", `{"test": "sh -c 'echo ran-test; exit 1'", "rerun": "sh -c 'echo ran-rerun; exit 1'"}`+"\n")
 	first := r.runQG()
@@ -1037,6 +1071,7 @@ func TestQualityGateRunsTheRerunCommandAfterAFailureOnTheSameCommit(t *testing.T
 
 // コミットが変わったら（直しが入ったら）、前に落ちていても test を回す。
 func TestQualityGateRunsTheFullTestAfterTheCommitChanged(t *testing.T) {
+	t.Parallel()
 	r := newQGDirRepo(t)
 	r.writeBase("quality-gate.json", `{"test": "sh -c 'echo ran-test; exit 1'", "rerun": "sh -c 'echo ran-rerun; exit 1'"}`+"\n")
 	if first := r.runQG(); first.doc.Result != "fail" || first.doc.Mode != "full" {
@@ -1051,6 +1086,7 @@ func TestQualityGateRunsTheFullTestAfterTheCommitChanged(t *testing.T) {
 
 // 通った後は控えを消すので、同じコミットでもう 1 回回しても test を回す（通った結果に対して「落ちた分だけ」を回さない）。
 func TestQualityGateRunsTheFullTestAgainAfterAPass(t *testing.T) {
+	t.Parallel()
 	r := newQGDirRepo(t)
 	r.writeBase("quality-gate.json", `{"test": "echo ran-test", "rerun": "echo ran-rerun"}`+"\n")
 	for i := 0; i < 2; i++ {
@@ -1063,6 +1099,7 @@ func TestQualityGateRunsTheFullTestAgainAfterAPass(t *testing.T) {
 
 // 落ちた後の回し直しが通ったら、控えを消す（次は test）。
 func TestQualityGateAPassingRerunClearsTheRecord(t *testing.T) {
+	t.Parallel()
 	r := newQGDirRepo(t)
 	r.writeBase("quality-gate.json", `{"test": "sh -c 'echo ran-test; exit 1'", "rerun": "echo ran-rerun"}`+"\n")
 	if first := r.runQG(); first.doc.Result != "fail" {
@@ -1078,6 +1115,7 @@ func TestQualityGateAPassingRerunClearsTheRecord(t *testing.T) {
 
 // 宣言に rerun が無ければ、落ちた後も test を回す（いままでどおり）。
 func TestQualityGateWithoutARerunDeclarationAlwaysRunsTheTest(t *testing.T) {
+	t.Parallel()
 	r := newQGDirRepo(t)
 	r.writeBase("quality-gate.json", `{"test": "sh -c 'echo ran-test; exit 1'"}`+"\n")
 	for i := 0; i < 2; i++ {
@@ -1089,6 +1127,7 @@ func TestQualityGateWithoutARerunDeclarationAlwaysRunsTheTest(t *testing.T) {
 
 // 途中で止められた（時間切れで止められたのと同じ。結果を返していない）後も、同じコミットなら rerun を回す。
 func TestQualityGateRunsTheRerunCommandAfterAnInterruptedRun(t *testing.T) {
+	t.Parallel()
 	r := newQGDirRepo(t)
 	// test は runner を途中で止める（runner は結果を返さず、1・3・4 のどれでもない終了コードで終わる）: スクリプトは結果を返さずに非 0 で終わる。
 	// 止める相手は、偽の runner が渡す PID で名指しする。$PPID は使わない: runner は test を sh -c で起動するので、その sh が
@@ -1107,6 +1146,7 @@ func TestQualityGateRunsTheRerunCommandAfterAnInterruptedRun(t *testing.T) {
 
 // rerun の値の形は test と同じ（文字列か {"cmd","dir"}）。形が違えば、どのゲートも走らせずに undeclared。
 func TestQualityGateRejectsAMalformedRerun(t *testing.T) {
+	t.Parallel()
 	r := newQGDirRepo(t)
 	r.writeBase("quality-gate.json", `{"test": "echo ran-test", "rerun": 1}`+"\n")
 	res := r.runQG()

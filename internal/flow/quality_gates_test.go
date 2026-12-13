@@ -84,6 +84,7 @@ func assertWorkspaceGateOutput(t *testing.T, f *fixture, id, step string, want .
 }
 
 func TestWorkspaceQualityGatesTicket(t *testing.T) {
+	t.Parallel()
 	for _, light := range []bool{false, true} {
 		t.Run(fmt.Sprintf("light=%v", light), func(t *testing.T) {
 			var f *fixture
@@ -95,7 +96,7 @@ func TestWorkspaceQualityGatesTicket(t *testing.T) {
 			}
 			workspaceGateFixture(t, f, workspaceGateYAML, true)
 			installWorkspaceGateScript(t, f)
-			t.Setenv("FLYWHEEL_WORKSPACE", filepath.Join(f.root, "not-the-workspace"))
+			f.setRunnerEnv("FLYWHEEL_WORKSPACE", filepath.Join(f.root, "not-the-workspace"))
 			// Changing the workspace declaration after the run starts must not
 			// change the list checked by this run.
 			writeFile(t, filepath.Join(f.fdir, "responses", "1.run"),
@@ -114,6 +115,7 @@ func TestWorkspaceQualityGatesTicket(t *testing.T) {
 }
 
 func TestWorkspaceQualityGatesInvalidAndUnmatched(t *testing.T) {
+	t.Parallel()
 	t.Run("invalid configuration does not start", func(t *testing.T) {
 		f := newFixture(t, "5.3.0")
 		workspaceGateFixture(t, f, "repositories: {o/r: {quality: []}}", false)
@@ -157,6 +159,7 @@ func TestWorkspaceQualityGatesInvalidAndUnmatched(t *testing.T) {
 }
 
 func TestWorkspaceQualityGatesOriginSelection(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []string{"multiple URLs", "included config"} {
 		t.Run(tc, func(t *testing.T) {
 			f := newFixture(t, "5.3.0")
@@ -185,6 +188,7 @@ func TestWorkspaceQualityGatesOriginSelection(t *testing.T) {
 }
 
 func TestWorkspaceQualityGateFailureRetries(t *testing.T) {
+	t.Parallel()
 	f, extra := newLightFixture(t)
 	// The workspace declaration takes precedence even if the old declaration
 	// is present. A failed command must go through the ordinary fix loop.
@@ -216,6 +220,7 @@ fi
 }
 
 func TestWorkspacePromotionGates(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, promotion, wantState string
 		want                       []string
