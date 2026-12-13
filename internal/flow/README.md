@@ -165,7 +165,7 @@ claude の API は `--json-schema` の最上位の `allOf`・`anyOf`・`oneOf` �
 仕様は `docs/features/flow-customization.md`。実装は `definition.go`（探し方・検査・写し）と `check.go`（写す口・確かめる口）。
 
 - **置き場**: ワークスペースの `.flywheel/flows/<名前>.yaml` に、定義を丸ごと置ける（名前は `^[a-z][a-z0-9-]*$`）。`flow start <名前>` は、置いてあればそれで始め（システムと同じ名前なら置き換え、無い名前なら新しいフロー）、無ければシステムで始める。
-- **指示文**: ワークスペースの定義が指す `prompts/<x>.md` は、`.flywheel/flows/prompts/<x>.md` があればそれ、無ければシステムのもの。出力の型（`schemas/`）とつなぎのスクリプト（`scripts/`）はシステムだけで、`.flywheel/flows/schemas/`・`.flywheel/flows/scripts/` があれば `start` も `check` も誤りにする。システムの定義はシステムの指示文だけを使う（ワークスペースの `prompts/` を見ない）。定義の YAML・指示文・`.flywheel/flows`・`prompts/` がシンボリックリンクか通常のファイル（ディレクトリ）でなければ、置き場の外を読まずに `start` も `check` も誤りにする（指示文はシステムへも落ちない）。
+- **指示文**: ワークスペースの定義が指す `prompts/<x>.md` は、`.flywheel/flows/prompts/<x>.md` があればそれ、無ければシステムのもの。出力の型（`schemas/`）はシステムだけで、`.flywheel/flows/schemas/` があれば `start` も `check` も誤りにする（`.flywheel/flows/scripts/` は利用者のスクリプトの置き場。下の「利用者のスクリプトと最小のフロー（S6）」）。システムの定義はシステムの指示文だけを使う（ワークスペースの `prompts/` を見ない）。定義の YAML・指示文・`.flywheel/flows`・`prompts/` がシンボリックリンクか通常のファイル（ディレクトリ）でなければ、置き場の外を読まずに `start` も `check` も誤りにする（指示文はシステムへも落ちない）。
 - **検査**: 定義の YAML・使う指示文・システムの `schemas/` と `scripts/` を 1 つのディレクトリ（写し）に並べ、システムと同じ読み込みと検査（`workflow.LoadWithOverrides`。上書きは重ねない）にかける。通らなければ実行を始めず、契約の `failed` を返す（理由は元のファイルのパスと行）。システムの定義へ落として動かすことはしない。定義が無い・検査を通らない・入力が合わないために実行を作らない `start` は、契約の `failed` の JSON と終了コード 0 のまま、同じ理由を標準エラーへ 1 行で出す（複数行の理由は `; ` でつなぐ）。
 - **実行の写し**: 検査を通った写しを、実行のフォルダの `definition/` へ移し、その写しを定義の場所（`workflow.path`・`workflow_dir`）として始める。`resume`・`__run-detached` は写しを読むので、始めた後にワークスペースのファイルを変えても実行は変わらない。開き直すときは、YAML の sha256 の照合（いまと同じ）に加えて、写しの YAML とワークスペースから写した指示文が、始めたときの定義のハッシュのままかを確かめる。ワークスペースの定義で始めた実行は `embedded` を偽にする。システムの定義の実行は、いまと同じ（展開した資材を直に読む）。写した指示文は所有者が書ける権限（0644）で作る。定義の YAML・`schemas/`・`scripts/` の写しと展開した元（`runtime/<版>/`）は読み取り専用。再開の前の照合が見るのは写しの YAML とワークスペースから写した指示文だけで、システムから写した指示文の書き換えは見ない。
 - **定義のハッシュ**: ワークスペースの定義は、YAML の中身と、ワークスペースから写した指示文（パスと中身。パスの昇順）をまとめた sha256（`definitionHash`）。システムは YAML の sha256（`workflow.hash` と同じ）。
@@ -173,6 +173,33 @@ claude の API は `--json-schema` の最上位の `allOf`・`anyOf`・`oneOf` �
 - **記録と契約**: 実行の始まりの記録（`run_started`）に `definition`（`source`＝`workspace`・`builtin`、`sha256`、ワークスペースの定義では元のパスと写した指示文の一覧）を残す。契約（版 1 のまま）の JSON に任意の欄 `definition`（`source`・`sha256`・`content_sha256`）を足し、実行を読めた `start`・`status`・`resume`・`cancel` の出力に必ず載せる。記録の無い（この版より前に始めた）実行は `builtin` と YAML の sha256 を出す。`content_sha256`（版のハッシュ）は始まりの記録にも残し、記録に無い実行では出さない（後から作り直さない）。core は `contract_run.definition_content_sha256` へ写す。
 - **写す口**: `flywheel flow export <名前>` は、システムの定義の YAML だけを `.flywheel/flows/<名前>.yaml` へ書き出し、その絶対パスを標準出力へ出す（指示文は書き出さない）。書き出す先か同じ名前のフォルダーの形の定義が既にあれば上書きせず、システムに無い名前と合わせて 0 でない終了コード。指示文ごと別の名前で写すのは `flow copy`（下の「複製の手順」）。`.flywheel/flows/` が無ければ作る。
 - **確かめる口**: `flywheel flow check [--json] [<名前>...]` は、名前が無ければ `.flywheel/flows/*.yaml` と `*/flow.yaml`（下の「フォルダーの形」）をすべて、あればその名前だけを検査する（置いていない名前はシステムを検査し、システムにも無ければ通らない）。すべて通れば 0、1 つでも通らなければ 1。テキストは定義ごとに 1 行（名前・種別・通ったか・ハッシュの先頭 12 文字）と「ファイル:行: 理由」。`--json` は `{"definitions":[{"name","source","kind"（replace・new・builtin）,"path","sha256","ok","problems":[{"file","line","message"}],"description","inputs","budget_usd"}]}`（`budget_usd` は通った定義の `limits.budget_usd`。通らないか置いていなければ 0。core が、ベンチマークの試行の費用の上限を絞るかを決める）（`description` は通った定義の説明。通らなければ空。`inputs` は通った定義が宣言している入力の名前の配列で、通らなければ空の配列。core は、ベンチマークで回せるフローか〔`task_file`・`task_id`・`worktree` をすべて宣言しているか〕をこれで決める）。定義の `description` は 500 文字以内で、超えると検査を通らない（システムにも同じ検査）。core は、システムのフロー以外の名前のワークスペースの定義では、この説明を計画を作る判断点の入力の操作の行に目安として添える。検査はプラグインのスクリプトとエージェントの実在も確かめるので、`start` と同じくプラグインの場所を解決できないと検査できない（0 でない終了コード）。
+
+### 利用者のスクリプトと最小のフロー（S6。`docs/features/flow-customization.md` の「S6: 利用者のスクリプト」「S6: 外せない線（PR・レビュー待ち・マージ）」「S6: 最小のフロー `ticket-minimal`」「S6: 派生元より新しい標準が出た知らせ」）
+
+実装は `user_scripts.go`（検査と写し）・`definition.go`・`copy.go`（複製）・`upstream_newer.go`（知らせ）。
+
+- **置き場**: ワークスペースの定義だけが利用者のスクリプトを呼べる（システムの定義はワークスペースのスクリプトを見ない）。置き場は定義の形で分かれる。
+  - ファイルの形（`.flywheel/flows/<名前>.yaml`）: 共有の `.flywheel/flows/scripts/`。
+  - フォルダーの形（`.flywheel/flows/<名前>/flow.yaml`）: そのフォルダーの `scripts/` だけ（共有の `.flywheel/flows/scripts/` は見ない。複製と元が同じファイルを指さないため）。
+  - どちらも `run: <名前>` で呼ぶのは `<置き場>/<名前>.sh`（名前は `^[a-z0-9][a-z0-9-]*$`）。呼ばれるスクリプトが `"$(dirname "$0")/<相対パス>.sh"` の書き方で呼ぶ・読み込むスクリプトは、置き場の下のサブディレクトリ（`lib/` など）にも置ける。この書き方で指したものだけが写され、ハッシュに入る。
+  - `schemas/` は置けないまま。`scripts` はフローの名前に使えない。置き場の `scripts/` とその中のファイルがシンボリックリンクか、通常のディレクトリ・ファイルでなければ、置き場の外を読まずに `start` も `check` も誤りにする。
+  - 定義が指す利用者のスクリプトだけを、検査と実行のための写しの `scripts/` へ、置き場からの相対パスのまま写す（指していないものは写さない）。`flow copy` は、元のワークスペースの定義が利用者のスクリプトを指すとき、写すスクリプトを新しいフォルダーの `scripts/` と `origin/scripts/` へ写す（システムのスクリプトは写さず、名前で指す）。
+- **入力の渡し方**: システムのスクリプトと同じ。`bash <スクリプト>` で起動し、カレントディレクトリは作業ツリー、ステップの `with` の値は `--<名前> <値>` の引数で渡す。環境はほかの `kind: command` のステップと同じ（`HARNESS_RUN_DIR` など。`HARNESS_WORKSPACE_QUALITY_GATE` は渡さない）。起動に `eval`・`sh -c` は使わず、引数は配列のまま渡す。標準出力・標準エラーは実行の記録のログに残り、時間の上限は定義の `timeout`。
+- **結果の返し方**: ほかの `kind: command` のステップと同じ 2 通り。
+  - `exit` の表（終了コードの数字 0〜255 → 結果）。出力の JSON は要らない。
+  - システムの出力の型（`output: schemas/<名前>.json` と `outcome_field`）。出力の型はワークスペースに置けない（システムのものだけ）。
+- **名前の重なりの規則**: `run: <名前>` は、システムのスクリプト（`scripts/<名前>.sh`）・プラグインのスクリプト・その定義の置き場のスクリプトのうち、ちょうど 1 つに当たること。写す利用者のスクリプトの相対パスが、システムのスクリプト（`scripts/` の下。`lib/` の下を含む）と同じなら、その定義は検査を通らない。理由には利用者のスクリプトとシステムのスクリプトの 2 つのパスを出す（どちらが走るか分からないため）。システムのスクリプトを同じ名前で置き換えることはできず、変えたいときは別の名前で置いて定義の `run` を書き換える。システムの `scripts/` の下の名前は、flywheel の更新で増えうる。置いたスクリプトが後の更新で重なって検査が通らなくなったら、別の名前に直す。
+- **ハッシュ**: 写した利用者のスクリプト（相対パスと中身）は、定義のハッシュ（`sha256`）と版のハッシュ（`content_sha256`）の両方に入る。利用者のスクリプトを指さない定義の `sha256` は変わらない。開き直す前の照合（`verifyDefinitionCopy`）で、写したスクリプトも始めたときのハッシュのままかを確かめる。
+- **スクリプトの中でマージ・既定ブランチへの push をしない**: 利用者のスクリプトの実行には柵（`gh pr merge` の拒否・既定ブランチへの push の拒否）を掛けない。ワークスペースに置くこと（ワークスペースの Git に履歴が残る）が、そのスクリプトを有効にしたことにあたる。だから、スクリプトの中でマージ・既定ブランチへの push をしない。入れるのは `land`（`pull-request` の種類）・人の承認（`gate` の種類）のステップだけで、どちらも中身をスクリプトで書けない。スクリプトの中から勝手に入れる抜け道は、flywheel では塞がず、GitHub のブランチ保護に任せる（上の「安全の線」と同じ）。後から気づける記録（定義とスクリプトのハッシュ・ログ・ワークスペースの Git の履歴）が残る。
+- **外せない線（PR・レビュー待ち・マージ）**: システムの `ticket-v2`・`ticket-minimal`（と、`flow copy` で複製した直後のフロー。複製は元と同じ定義の写し）は、PR を作るステップ（`publish`）・レビュー待ち（`contract_kind: review` の関門 `review`）・入れるステップ（`land`・`merge`・`human-merge`）を持つ。外せない線は、これらをシステムのフローが持つことで守り、定義の検査では断らない。ワークスペースの定義でこれらを外した定義も、`flow check`・`flow start`・委譲の前の確かめを通る（S1 の「レビュー・品質の検査・CI を待つステップは、定義から外せる」も同じ）。そのための検査の規則は無い。外すと、いまの core では、完了の検証と入れる操作の受け渡しが働かない。core は、委譲の実行が契約のレビュー待ち（`requested_action.kind` が `review`）で止まったことを手がかりに、成果物を完了の検証へ回し、入れる操作（`land`）を渡している（`internal/core/contract_delegate_after.go`）。既定ブランチへ入れるのは、どの定義でも、完了と反映の承認の後だけ（core が持ち、定義からは外せない）。
+- **最小のフロー `ticket-minimal`**（`assets/files/workflows/ticket-minimal.yaml`。システムのフロー。委譲先の宣言の操作の `flow` に並べたときに選べる）: 分析・設計・実装・試験・自分での見直し・コミットを 1 つの `llm` のステップ（`delegate`。`agent` を書かず、`model`・`effort`・`pin_effort` で起動する）の指示文（`prompts/ticket-minimal-delegate.md`）に任せ、品質ゲート・PR・CI 待ち・レビュー待ち・マージは機械のステップで残す。入力は `ticket-v2` と同じ。
+  - 並び: `resolve → (integration) → branch → workspace → delegate → sync → quality → publish → ci → review → …`。`branch`（`run: ticket-minimal-branch`）が作業ブランチ `feature/<鍵>-minimal` を決める。`analyze`・設計・E2E・レビューのステップ・`commit`・`linux-ci` は持たない。`quality`（`run: repo-quality-gate`）・`ci`（`run: pr-ci-wait`）は、上の「品質ゲートと CI 待ちをプラグインに頼らない形にした（S6）」のスクリプト。
+  - `quality` の `fail`・`ci` の `red` は、直すステップ `fix`（`session: continue:delegate`。指示文 `prompts/ticket-minimal-fix.md`）へ渡し、上限 `limits.rework`（3）まで繰り返す。尽きたら失敗（`quality_gate_red`・`ci_red`）。`delegate` の `deviation` は `design-deviation`（人の待ち）で止まる。`review` から後と `ci-pending`・`design-deviation` は、`ticket-v2` の同じ id のステップと同じ。
+  - 品質ゲートは複製して定義から外せる。PR・レビュー待ち・マージは、外せない線（上）。
+- **派生元より新しい標準が出た知らせ**: 利用者が複製したフローは、flywheel を上げても自動では変えない。知らせるのは「派生元より新しい標準が出た」だけ。`flow.json` の `derived_from`（`source`・`name`・`content_sha256`）を使い、`derived_from.source` が `builtin` で、`derived_from.name` のシステムのフローがいまもあり、そのいまのハッシュ（`content_sha256`。`flow list` が出す値）が `derived_from.content_sha256` と違うとき、知らせる。
+  - 出る場所: `flywheel flow check` のテキストの、その定義の行に「派生元より新しい標準が出た（<元の名前>）」。`flow list --json` の各件と `flow show --json` の真偽の欄 `upstream_newer`。
+  - 知らせない（`upstream_newer` は false）もの: `flow.json` か `derived_from` の無い定義（ファイルの形・手で作ったフォルダーの形）、`derived_from.source` が `workspace` の定義（複製の複製）、`derived_from.name` のシステムのフローがもう無い定義・検査を通らずハッシュが求まらない定義、`derived_from.content_sha256` が空の定義。
+  - 扱い: 検査の通る・通らない・終了コードを変えず、`flow.yaml`・`flow.json`・`prompts/`・`scripts/`・`origin/` を書き換えない。実行の記録・契約・委譲の記録・タスクの詳細・「あなたを待っているもの」には出さない。
 
 ### 取り込み元の Issue を、反映先へ入るときに閉じる（flywheel#1424）
 
@@ -207,7 +234,7 @@ GitHub は、既定ブランチへ入ったときにだけ Issue を閉じる。
 - **作業ツリー**: `quality` は作業ツリーの HEAD を検査して記録するので、HEAD が PR の head と違えば、origin の作業ブランチを取って早送りしてから比べる。未コミットの変更・detached HEAD・手元にだけあるコミット・枝分かれのときは、強制せず、ステップの誤りで止まる（品質の根拠を黙って省かない）。
 - **届かないとき**: origin の取得・`gh` の読み取りが 3 回試しても通らなければ、何も変えず `unavailable` で、理由を添えてレビュー待ちへ戻る（`land-sync` の `unavailable` と同じ。ステップの誤りにしない）。次にレビュー待ちを `respond` で再開したときに、もう一度確かめる。
 - **上書き**: 品質ゲートを省く上書きを許す 3 本（`ticket`・`ticket-codex`・`ticket-codex-claude-review`）は、`head-check.moved` の候補 `quality`・`publish` を足した。`quality` を省くには、`e2e-route.no`・`e2e.pass`・`respond.pushed` に加えて、`head-check.moved` も `publish` へ付け替える（4 行そろえる）。**4 行目が無い 3 行だけの上書きでは、`head-check` の経路が `quality` を残すので、レビュー待ちの間に head が動いたとき（`moved`）に `quality` が走る。品質ゲートの宣言（`.claude-harness/quality-gate.json`・ワークスペースの `quality-gates.yaml`）が無いリポジトリでは、`quality` が `undeclared` を返し、`quality_gate_undeclared` で実行が失敗で止まる。** 簡略な 3 本は `overridable` を持たない（今までどおり）。
-- **ワークスペースの定義**: スクリプト・出力の型はシステムのものを名前で指す（定義の置き場に `scripts/`・`schemas/` は置けない）ので、ワークスペースの `ticket` 系の定義には、`head-check` ステップ（`run: head-check`・`output: schemas/head-check.json`）と、`respond.no_change` の行き先の変更だけを足せばよい。
+- **ワークスペースの定義**: 出力の型はシステムのものを名前で指し（`schemas/` は置けない）、スクリプトもシステムのものを名前で指せる（利用者のスクリプトも置ける）ので、ワークスペースの `ticket` 系の定義には、`head-check` ステップ（`run: head-check`・`output: schemas/head-check.json`）と、`respond.no_change` の行き先の変更だけを足せばよい。
 
 ### Linux だけで壊れうる変更は、レビュー待ちの前に Linux の CI を回して記録を残す（flywheel#1536）
 
@@ -339,12 +366,13 @@ llm のステップがステップの上限（claude の結果の subtype `error
     flow.yaml               # 定義（必須）。最上位の id はフォルダーの名前と同じにする
     flow.json               # 表示名と派生元（無くてもよい）
     prompts/                # このフローだけの指示文
+    scripts/                # このフローだけの利用者のスクリプト（共有の scripts/ へは落ちない）
     agents/                 # サブエージェントの定義の控え（実行・検査・ハッシュに使わない）
     origin/                 # 複製した時点の元の控え（実行・検査・ハッシュに使わない）
 ```
 
-- **置ける物**: `flow.yaml`・`flow.json`・`prompts/`・`agents/`・`origin/`。
-- **置けない物**: `schemas/`・`scripts/`（置き場の直下にも、フォルダーの中にも置けない。出力の型とつなぎのスクリプトはシステムのものを名前で指す）。フォルダー・`flow.yaml`・`flow.json`・`prompts/` と指示文のシンボリックリンク。どちらも検査の誤り。
+- **置ける物**: `flow.yaml`・`flow.json`・`prompts/`・`scripts/`（このフローだけの利用者のスクリプト）・`agents/`・`origin/`。
+- **置けない物**: `schemas/`（置き場の直下にも、フォルダーの中にも置けない。出力の型はシステムのものを名前で指す）。フォルダー・`flow.yaml`・`flow.json`・`prompts/` と指示文のシンボリックリンク。どちらも検査の誤り。
 - **名前**: `^[a-z][a-z0-9-]*$`。`prompts` は共有の指示文の置き場なので、中に `flow.yaml` があってもフローとして扱わない。システムと同じ名前ならシステムの置き換え（`kind` は `replace`）、無い名前なら新しいフロー（`new`）。新しいフローは、委譲先の宣言の操作の `flow` に並べたときだけタスクで選べる。
 - **ファイルの形との併存**: ファイルの形の定義は、直さずにそのまま使える。
 - **同じ名前が両方にあるとき**: `<名前>.yaml` と `<名前>/flow.yaml` の両方があると、その名前は検査を通らず、両方のパスを示す。どちらか片方を選んで動くことも、システムへ落ちることもしない。
