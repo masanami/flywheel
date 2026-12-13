@@ -21,6 +21,9 @@ const SCRIPT = fileURLToPath(
   new URL("../scripts/run-e2e.mjs", import.meta.url),
 );
 
+// 子のプロセスの起動と終わりを待つ試験だけ、既定（vite.config.ts の testTimeout）より長い天井を持つ。
+const CHILD_TEST_TIMEOUT_MS = 240_000;
+
 const dirs: string[] = [];
 const pids: number[] = [];
 afterEach(() => {
@@ -43,7 +46,8 @@ function alive(pid: number): boolean {
   }
 }
 
-async function until(cond: () => boolean, what: string, ms = 10_000) {
+// 待ちの上限は天井（作業を並べて負荷が高い機械では、npx の起動だけで 10 秒を超えることがあった）。
+async function until(cond: () => boolean, what: string, ms = 60_000) {
   const end = Date.now() + ms;
   while (Date.now() < end) {
     if (cond()) return;
@@ -87,21 +91,29 @@ function start(body: string) {
   return { runner, exited, pidOf };
 }
 
-it("止められたら（SIGTERM）、子と同じグループに残った孫も含めて残さない", async () => {
-  const { runner, exited, pidOf } = start("wait");
-  const npx = await pidOf("npx.pid");
-  const grand = await pidOf("grand.pid");
-  expect(alive(npx)).toBe(true);
-  expect(alive(grand)).toBe(true);
-  runner.kill("SIGTERM");
-  await exited;
-  await until(() => !alive(npx) && !alive(grand), "子と孫が止まる");
-});
+it(
+  "止められたら（SIGTERM）、子と同じグループに残った孫も含めて残さない",
+  async () => {
+    const { runner, exited, pidOf } = start("wait");
+    const npx = await pidOf("npx.pid");
+    const grand = await pidOf("grand.pid");
+    expect(alive(npx)).toBe(true);
+    expect(alive(grand)).toBe(true);
+    runner.kill("SIGTERM");
+    await exited;
+    await until(() => !alive(npx) && !alive(grand), "子と孫が止まる");
+  },
+  CHILD_TEST_TIMEOUT_MS,
+);
 
-it("子が終わったら、残った孫を止め、子の終了コードをそのまま返す", async () => {
-  const { exited, pidOf } = start("exit 3");
-  const grand = await pidOf("grand.pid");
-  const { code } = await exited;
-  expect(code).toBe(3);
-  await until(() => !alive(grand), "孫が止まる");
-});
+it(
+  "子が終わったら、残った孫を止め、子の終了コードをそのまま返す",
+  async () => {
+    const { exited, pidOf } = start("exit 3");
+    const grand = await pidOf("grand.pid");
+    const { code } = await exited;
+    expect(code).toBe(3);
+    await until(() => !alive(grand), "孫が止まる");
+  },
+  CHILD_TEST_TIMEOUT_MS,
+);
