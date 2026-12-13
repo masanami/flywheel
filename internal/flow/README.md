@@ -8,6 +8,15 @@ claude-harness の「フロー（YAML）と、それを進める仕組み」を 
 - コミット: `b4d6154`（main）
 - 範囲: そのコミットの `runtime/`
 - 別の写し: `assets/files/workflows/scripts/lib/declarations.sh` は、同じリポジトリの `plugin/scripts/lib/declarations.sh`（`runtime/` の外）の写し。写したコミットは `32e5d6f02ff59dc201ac3c67478c8c526171964f`（#433・#434。取得した main は `63b1033e240d815162148d7c8d13acdd30e5f435`）。先頭に写した元を書いた 3 行を足した以外は同一。
+- 別の写し（サブエージェントの定義）: `assets/files/workflows/agents/` の `code-reviewer.md`・`design-reviewer.md`・`finding-verifier.md`・`design-deviation-verifier.md`・`attestation-verifier.md` は、同じリポジトリの `plugin/agents/<名前>.md` の写し。写した版は 5.6.0（`plugin/.claude-plugin/plugin.json` の `version`）、写したコミットは `63b1033e240d815162148d7c8d13acdd30e5f435`（`chore: 5.6.0 (#438)`。タグ `runtime/v5.6.0` と同じ）。次を直した（直した点の一覧）。
+  - 共通: claude-harness のスキル（`/self-review`・`/pr-merge`・`/promote-verify`・`/cross-repo-verify`・`/quality-check`・`/code-review`）・プラグインの名前（`claude-harness:<名前>`）・プラグインのスクリプト（`extract-hunk.sh`）・プラグインの実装役（`feature-implementer`）に頼る文を、外すか、flywheel の呼ばれ方（`ticket-v2` のステップの指示文から `@名前` で呼ばれ、Agent〔Task〕の道具の `subagent_type` にその名前を渡される）に書き換えた。`claude-harness` の文字列は残していない（frontmatter のコメントを含む）。
+  - 共通: frontmatter の `skills` を外し、`tools` から `Skill` を外した（`code-reviewer` だけが持っていた。スキルという単位は使わない決定）。`model`・`effort`・`tools`（`Skill` を除く）・`description` の値は写した元のまま。
+  - `code-reviewer`: `skills` で先に読み込んでいた汎用の観点（バグ・正確性、品質・セキュリティ、簡潔化・再利用・効率）を、本文の Step 1 に書いた。観点F（他リポジトリの依存の仮定）が頼っていた `/cross-repo-verify` を、本文の手順（`gh api` で依存先の実コードを SHA 固定で取り、`リポジトリ@ref/ファイル:行` の形で根拠を確かめ、確かめられなければ「未確証の仮定」として指摘する）に置き換えた。観点H（呼び出し元が `criteria_tests` を渡したときの、基準を本当に確かめる試験か・試験にできるのに人が確かめるへ回していないか）と観点I（差分の E2E のテストのコード。実物を動かす確かめか・作ったものを片付けているか）を足した。`/pr-merge`（judge panel）からの呼び出しの経路と、`verdict` を必ず付ける決まりを外した（`verdict` は呼び出し元が求めたときだけ）。観点G の出典のコメントを外した。
+  - `design-reviewer`: 観点5（`criteria_tests`）・観点6（差分の E2E のテストのコード）を足した。`verdict` は呼び出し元が求めたときだけにした。
+  - `finding-verifier`: 呼び出し元の説明（`/self-review`・`/pr-merge`・`/promote-verify`）を、レビューのステップが `@finding-verifier` で呼ぶ説明に替えた。`extract-hunk.sh` が切り出した hunk という記述を、hunk が同梱されることがあるという記述に替えた。
+  - `design-deviation-verifier`: 呼び出し元を `feature-implementer` から実装のステップ（`@design-deviation-verifier` で呼ぶ）に替えた。
+  - `attestation-verifier`: `/cross-repo-verify` の段階の名前（SHA 解決のフェーズ）に頼る説明を、根拠の SHA が確証した側で固定済みであるという説明に替えた。
+  - 写した後は、flywheel の側の写しが正本で、claude-harness の側の直しは、要るものを選んで手で取り込む（自動では追わない）。
 - 別の写し（S6。品質ゲートと CI 待ちをプラグインに頼らない形にするためのもの）: `assets/files/workflows/scripts/lib/` の下の次の 6 つは、同じリポジトリの `plugin/scripts/` の下の写し。写した元のコミットは `63b1033e240d815162148d7c8d13acdd30e5f435`（claude-harness 5.6.0。`chore: 5.6.0 (#438)`）。claude-harness のリポジトリは変えていない。各ファイルの先頭に、写した元のパス・コミット・ファイルの blob・写した後に変えた点を書いてある。
 
   | 資材の写し（`scripts/lib/`） | 写した元（`plugin/scripts/`） | 元のファイルの blob |
@@ -23,7 +32,7 @@ claude-harness の「フロー（YAML）と、それを進める仕組み」を 
 
 ## assets/
 
-`runtime/workflows/` の `ticket.yaml`・`reflect.yaml` と、その 2 つが使う `prompts/`・`schemas/`・`scripts/` のファイルを `assets/files/workflows/` へ写して `go:embed` したもの。`conflict-predict-issue.yaml`・`list-tests.yaml` とその 2 つだけが使うファイルは写していない。プラグインのスクリプト・エージェント定義は埋め込まない（宣言を読む `lib/declarations.sh` だけは、`quality-gate.sh` が自分の置き場からの相対で読むために写した。上の「別の写し」）。文書の `prompts/README.md` も写していない。写した後に変えた点は、下の「写した後に振る舞いを変えた点」にある。なお `spec-draft.yaml`・`prompts/spec-draft-write.md`・`prompts/spec-draft-critique.md`・`schemas/spec-draft-write.json`・`schemas/spec-draft-critique.json` は写した元の無い flywheel 独自の資材（`docs/features/flow-port.md` の「下書きづくりのフロー `spec-draft` と、そのための直し」）。また `ticket-light.yaml`・`prompts/ticket-light-*.md`・`scripts/ticket-light-branch.sh`・`schemas/ticket-light-branch.json` は写した元の無い flywheel 独自の資材で、`ticket.yaml` との差分は `docs/features/flow-port.md` の「簡略なフローの定義」の表のとおり。
+`runtime/workflows/` の `ticket.yaml`・`reflect.yaml` と、その 2 つが使う `prompts/`・`schemas/`・`scripts/` のファイルを `assets/files/workflows/` へ写して `go:embed` したもの。`conflict-predict-issue.yaml`・`list-tests.yaml` とその 2 つだけが使うファイルは写していない。プラグインのスクリプトは埋め込まない。エージェント定義は、上の「別の写し（サブエージェントの定義）」の 5 つだけを `assets/files/workflows/agents/` に埋め込む（宣言を読む `lib/declarations.sh` だけは、`quality-gate.sh` が自分の置き場からの相対で読むために写した。上の「別の写し」）。文書の `prompts/README.md` も写していない。写した後に変えた点は、下の「写した後に振る舞いを変えた点」にある。なお `spec-draft.yaml`・`prompts/spec-draft-write.md`・`prompts/spec-draft-critique.md`・`schemas/spec-draft-write.json`・`schemas/spec-draft-critique.json` は写した元の無い flywheel 独自の資材（`docs/features/flow-port.md` の「下書きづくりのフロー `spec-draft` と、そのための直し」）。また `ticket-light.yaml`・`prompts/ticket-light-*.md`・`scripts/ticket-light-branch.sh`・`schemas/ticket-light-branch.json` は写した元の無い flywheel 独自の資材で、`ticket.yaml` との差分は `docs/features/flow-port.md` の「簡略なフローの定義」の表のとおり。
 
 - `assets/SHA256SUMS`: 写した元のファイルごとの SHA-256（`assets/files/` からのパス）。試験が埋め込んだ資材と過不足なく突き合わせる。資材のファイルを足す・消す・直すときは、この一覧も更新する。
 - 展開先は `<ワークスペース>/.flywheel/flow/runtime/<版>/`（版は flywheel のバイナリのコミット。版を得られない・未コミットの変更つきのビルドでは、中身のハッシュの 12 文字を版に足す）。置き場は `--workspace` の値だけから決め、環境変数は読まない。中身のハッシュ（`.bundle-sha256`）で確かめ、違えば上書きしない。
@@ -467,8 +476,19 @@ flywheel flow copy [--name <内部の名前>] [--display-name <表示名>] [--js
 
 知っておくこと:
 
-- **写したサブエージェントの定義（`agents/`）は実行に使わず、書き換えても振る舞いは変わらない。** 実行はプラグインの定義を使う（`agents/` を実行に使うのは #1826 の②）。
-- **サブエージェントの定義はハッシュ（#1254 の `content_sha256`）に入らず、プラグインを上げてサブエージェントの中身が変わってもハッシュは変わらない**（#1826 の②で入れる）。
+- **`agents/` の定義のうち、指示文の `@名前` が指すものは実行に使われる。** 書き換えると、その複製の実行の起動の引数（`--agents`）に効く（下の「サブエージェントの定義」）。`agent:` が指すプラグインの定義の写しは、いままでどおり実行に使わない。
+- **`@名前` が指す定義は `content_sha256` の材料に入る**（`agents/<名前>.md` の相対パスで入る）ので、書き換えるとハッシュが変わる。`agent:` が指すプラグインの定義は入らない。
+
+### サブエージェントの定義（`@名前`）
+
+ステップの指示文に `@名前` と書くと、flywheel がその名前の定義を選び、そのステップを起動するたびに `claude --agents` で渡す（続きの会話でも毎回渡す）。仕様は `docs/features/subagent-definitions.md`。
+
+- **定義の置き方**: `<名前>.md`（名前は `[a-z0-9][a-z0-9-]*`）。frontmatter に `name`（ファイルの名前と同じ）・`description`・必要なら `tools`・`disallowedTools`・`model`・`effort`、本文がサブエージェントへの指示になる。ほかの鍵（`skills` など）は渡らず、`flywheel flow check` が知らせる。組み込みのフローは、システムの 5 つの定義（`code-reviewer`・`design-reviewer`・`finding-verifier`・`design-deviation-verifier`・`attestation-verifier`）だけを使う。
+- **どれが使われるか**: ファイルの形は共有の `.flywheel/flows/agents/<名前>.md` を先に、無ければシステムの定義。フォルダーの形は、フローのフォルダーの `agents/<名前>.md` だけ（共有にもシステムにも落ちない。`flywheel flow copy` が、元が使う定義を `agents/` と `origin/agents/` へ写す）。
+- **`@名前` の書き方**: 本文に `@code-reviewer` のように書く。フェンスのコードブロックとバッククォートで囲んだ中は拾わない（`` `@名前` `` と書けば説明だけにできる）。呼ぶ指示は指示文に自分で書く（例: Agent〔Task〕の道具の `subagent_type` にその名前を渡す）。定義の無い `@名前` は誤りではなく `flywheel flow check` の知らせ（`notices`）になり、ステップは起動する。定義の中身が壊れている（YAML が読めない・`name` の食い違い・`description` なし等）と誤りになり、実行ではそのステップが止まる。
+- **差し替えと追加**: 複製したフローの `agents/<名前>.md` を書き換える（差し替え）。新しい役は、`agents/<新しい名前>.md` を足し、指示文に `@新しい名前` と書く（追加）。直したら `flywheel flow check <名前>` で確かめる。
+- **レビュアーの構成の変え方**: `ticket-v2` の `self-review` の構成は指示文 `prompts/ticket-v2-self-review.md` の `@名前` で決まる（`with` の `reviewers`・`verifier` は無い）。役を外す・足すときは、指示文の `@名前` と呼ぶ文と、`agents/` の定義を合わせて直す。
+- **定義に秘密を書かない**: 定義の本文は起動の引数として claude へ渡り、実行の記録にも残る。トークン・パスワードなどは書かない。
 
 ### 実装のステップの指示文の差し替え（ticket-v2）
 

@@ -86,7 +86,7 @@ func newSpecFixture(t *testing.T, questions string) *specFixture {
 	if err := os.MkdirAll(f.dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("GIT_CEILING_DIRECTORIES", f.root)
+	f.setToolEnv("GIT_CEILING_DIRECTORIES", f.root)
 	cmd := exec.Command("git", "rev-parse", "--git-dir")
 	cmd.Dir = f.dir
 	if out, err := cmd.CombinedOutput(); err == nil {
@@ -131,6 +131,7 @@ func (f *specFixture) finished(id, state string) contractDoc {
 
 // AC-124・AC-136・AC-137: Git の外から始めた実行が成功し、配列の欄は JSON の文字列で facts に載る。
 func TestSpecDraftOutsideGitStartsAndReportsArrayFacts(t *testing.T) {
+	// 順番のまま（t.Parallel() を付けない）: パッケージの変数（assets.FS）を差し替える準備を使う。
 	f := newSpecFixture(t, `[{"a":1},{"a":2}]`)
 	id := f.startSpec(0)
 	d := f.finished(id, "succeeded")
@@ -147,6 +148,7 @@ func TestSpecDraftOutsideGitStartsAndReportsArrayFacts(t *testing.T) {
 
 // AC-125
 func TestEmptyArrayFactIsAnEmptyJSONArray(t *testing.T) {
+	// 順番のまま（t.Parallel() を付けない）: パッケージの変数（assets.FS）を差し替える準備を使う。
 	f := newSpecFixture(t, `[]`)
 	d := f.finished(f.startSpec(0), "succeeded")
 	if v, ok := d.Facts["spec_questions"]; !ok || v != "[]" {
@@ -158,6 +160,7 @@ func TestEmptyArrayFactIsAnEmptyJSONArray(t *testing.T) {
 // この試験は配列の畳み込みを通らない。AC-126・AC-127 の畳み込みは internal/flow/runstate の
 // TestArrayFactsHaveNoValueUnlessTheFieldIsAnArray が確かめる。
 func TestSchemaRejectedNonArrayAnswerLeavesNoFactInTheContract(t *testing.T) {
+	// 順番のまま（t.Parallel() を付けない）: パッケージの変数（assets.FS）を差し替える準備を使う。
 	for name, questions := range map[string]string{"null": `null`, "string": `"[]"`} {
 		t.Run(name, func(t *testing.T) {
 			f := newSpecFixture(t, questions)
@@ -171,6 +174,7 @@ func TestSchemaRejectedNonArrayAnswerLeavesNoFactInTheContract(t *testing.T) {
 
 // AC-139・AC-140: 記録の上限額は、渡せばその額、渡さなければ定義の値。
 func TestSpecDraftBudgetIsRecorded(t *testing.T) {
+	// 順番のまま（t.Parallel() を付けない）: パッケージの変数（assets.FS）を差し替える準備を使う。
 	for _, c := range []struct {
 		name         string
 		budget, want float64
@@ -196,6 +200,7 @@ func TestSpecDraftBudgetIsRecorded(t *testing.T) {
 
 // AC-135: 上限額が足りずに起動しなかったステップが、契約の出力の steps の最後の要素で、結果は budget_exhausted。
 func TestContractLastStepIsBudgetExhaustedWhenAStepIsNotLaunched(t *testing.T) {
+	// 順番のまま（t.Parallel() を付けない）: パッケージの変数（assets.FS）を差し替える準備を使う。
 	for _, c := range []struct {
 		name, step string
 		budget     float64
@@ -224,6 +229,7 @@ func TestContractLastStepIsBudgetExhaustedWhenAStepIsNotLaunched(t *testing.T) {
 
 // AC-138: Git の外から始めた実行を、取り消せる。
 func TestSpecDraftOutsideGitCanBeCancelled(t *testing.T) {
+	// 順番のまま（t.Parallel() を付けない）: パッケージの変数（assets.FS）を差し替える準備を使う。
 	f := newSpecFixture(t, `[]`)
 	writeFile(t, filepath.Join(f.fdir, "responses", "1.sleep"), "", 0o644)
 	id := f.startSpec(0)
@@ -245,6 +251,7 @@ func TestSpecDraftOutsideGitCanBeCancelled(t *testing.T) {
 
 // AC-134: 文字列の欄だけを facts に宣言する ticket の契約の出力と記録は、変わらない。
 func TestTicketStringFactsAreUnchanged(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	d, errOut, code := f.start()
 	if code != ExitOK {

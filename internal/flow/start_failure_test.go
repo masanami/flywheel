@@ -14,6 +14,7 @@ import (
 
 // run を始められない start は、終了コード 0 と契約の failed の JSON を変えず、理由を標準エラーにも 1 行で出す。
 func TestStartFailureKeepsTheContractAndWritesOneReasonLineToStderr(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		// arrange はワークスペースを整え、start に渡すフローの名前と入力、期待する契約の summary を返す。
@@ -94,6 +95,7 @@ func TestStartFailureKeepsTheContractAndWritesOneReasonLineToStderr(t *testing.T
 
 // 実行のフォルダに写した指示文は所有者が書ける。ほかの写し（定義の YAML・schemas/・scripts/）と展開した元は書き込みの権限を持たないままにする。
 func TestRunFolderPromptCopiesAreOwnerWritable(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello")
 	f.respond(1, syncResolved(0.2))

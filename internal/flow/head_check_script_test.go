@@ -109,6 +109,7 @@ func (r *headCheckRepo) run(args ...string) headCheckResult {
 }
 
 func TestHeadCheckScriptCurrentWhenTheHeadIsTheRecordedOne(t *testing.T) {
+	t.Parallel()
 	r := newHeadCheckRepo(t)
 	r.ghHead(r.firstHead)
 	res := r.run("--pr", "7", "--recorded", r.firstHead)
@@ -118,6 +119,7 @@ func TestHeadCheckScriptCurrentWhenTheHeadIsTheRecordedOne(t *testing.T) {
 }
 
 func TestHeadCheckScriptMovedFastForwardsTheWorkingTree(t *testing.T) {
+	t.Parallel()
 	r := newHeadCheckRepo(t)
 	moved := r.humanPush("h.txt")
 	r.ghHead(moved)
@@ -132,6 +134,7 @@ func TestHeadCheckScriptMovedFastForwardsTheWorkingTree(t *testing.T) {
 
 // push の直後に gh が古い先頭を返しても、origin の先頭と一致するまで読み直し、ステップの誤りにしない。
 func TestHeadCheckScriptRereadsAStaleGHHead(t *testing.T) {
+	t.Parallel()
 	r := newHeadCheckRepo(t)
 	moved := r.humanPush("h.txt")
 	writeFile(t, filepath.Join(r.ghDir, "pr-view.1"), fmt.Sprintf(`{"headRefOid":%q}`, r.firstHead), 0o644)
@@ -147,6 +150,7 @@ func TestHeadCheckScriptRereadsAStaleGHHead(t *testing.T) {
 
 // 読み直しても gh が古い先頭を返すときは、origin の作業ブランチの先頭を PR の head として続け、その旨を detail に書く。
 func TestHeadCheckScriptUsesOriginsHeadWhenGHStaysStale(t *testing.T) {
+	t.Parallel()
 	r := newHeadCheckRepo(t)
 	moved := r.humanPush("h.txt")
 	r.ghHead(r.firstHead)
@@ -158,6 +162,7 @@ func TestHeadCheckScriptUsesOriginsHeadWhenGHStaysStale(t *testing.T) {
 
 // gh が PR を読めない・origin の作業ブランチを取れないときは、何も変えず unavailable（ステップの誤りにしない）。
 func TestHeadCheckScriptIsUnavailableWhenGHOrOriginCannotBeReached(t *testing.T) {
+	t.Parallel()
 	t.Run("gh", func(t *testing.T) {
 		r := newHeadCheckRepo(t)
 		writeFile(t, filepath.Join(r.ghDir, "pr-missing"), "", 0o644)
@@ -183,6 +188,7 @@ func TestHeadCheckScriptIsUnavailableWhenGHOrOriginCannotBeReached(t *testing.T)
 
 // 品質の根拠を黙って省かずに、ステップの誤りで止まる場合: 未コミットの変更・detached HEAD・手元にだけあるコミット・枝分かれ。
 func TestHeadCheckScriptStopsWhenTheWorkingTreeCannotBeMovedToTheHead(t *testing.T) {
+	t.Parallel()
 	t.Run("uncommitted changes", func(t *testing.T) {
 		r := newHeadCheckRepo(t)
 		moved := r.humanPush("h.txt")
@@ -228,6 +234,7 @@ func TestHeadCheckScriptStopsWhenTheWorkingTreeCannotBeMovedToTheHead(t *testing
 }
 
 func TestHeadCheckScriptRejectsBadArguments(t *testing.T) {
+	t.Parallel()
 	r := newHeadCheckRepo(t)
 	for _, args := range [][]string{{"--pr", "x", "--recorded", r.firstHead}, {"--pr", "7", "--recorded", "zz"}, {"--pr", "7"}, {"--bogus"}} {
 		if res := r.run(args...); res.code != 2 {

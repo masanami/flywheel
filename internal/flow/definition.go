@@ -7,7 +7,10 @@ package flow
 //     先に、無ければシステムのものを使う。
 //   - フォルダーの形: <ws>/.flywheel/flows/<名前>/flow.yaml。指示文は <名前>/prompts/ のものだけを使い、共有の置き場へも
 //     システムへも落ちない（複製と元が同じ指示文のファイルを指さないため）。表示名と派生元は <名前>/flow.json（flowmeta.go）。
-//     <名前>/agents/・<名前>/origin/ は控えで、読まない・写さない。
+//     <名前>/origin/ は控えで、読まない・写さない。<名前>/agents/ は @名前 が指す定義として使い、写しの agents/ へ写す。
+//
+// サブエージェントの定義（@名前 が指す agents/<名前>.md）は、ファイルの形は共有の .flywheel/flows/agents/ を先に、無ければシステムの
+// agents/、フォルダーの形は <名前>/agents/ だけ（locateAgent）。指示文と同じく、実行の写し（definition/agents/）へ写す（stageAgents）。
 //
 // ワークスペースの定義は、定義の YAML（写しの中では <名前>.yaml）と、定義が指す指示文と、システムの出力の型（schemas/）・
 // システムのスクリプト（scripts/）と、定義が指す利用者のスクリプト（scripts/ の下へ、置き場からの相対パスのまま）を
@@ -56,11 +59,15 @@ var forbiddenWorkspaceDirs = []string{"schemas"}
 // systemAssetDirs は、実行の写しへシステムの資材から丸ごと写すディレクトリ（出力の型とシステムのスクリプト）。
 var systemAssetDirs = []string{"schemas", "scripts"}
 
-// isReservedFlowName は、置き場の中で別の意味を持つ名前（共有の指示文・出力の型・利用者のスクリプトの置き場）か。
+// isReservedFlowName は、置き場の中で別の意味を持つ名前（共有の指示文・サブエージェントの定義・出力の型・利用者のスクリプトの置き場）か。
 // フォルダーの形のフローの名前にできない。
 func isReservedFlowName(name string) bool {
-	return name == workspacePromptsDir || name == workspaceScriptsDir || slices.Contains(forbiddenWorkspaceDirs, name)
+	return name == workspacePromptsDir || name == workspaceAgentsDir || name == workspaceScriptsDir || slices.Contains(forbiddenWorkspaceDirs, name)
 }
+
+// workspaceAgentsDir は、サブエージェントの定義の置き場（共有は .flywheel/flows/agents/、フォルダーの形は <フロー>/agents/、
+// 実行の写しは definition/agents/。どれも定義のディレクトリからの相対）。
+const workspaceAgentsDir = "agents"
 
 // workspacePromptsDir は、ワークスペースの定義が指す指示文のうち、ワークスペースに置けるものの置き場（定義のディレクトリからの相対）。
 const workspacePromptsDir = "prompts"
@@ -253,13 +260,14 @@ func loadBuiltinDefinition(name, builtinDir, scriptsDir string) *definition {
 // msgSymlink は、置き場の中のシンボリックリンクの誤り（置き場の外のファイルを指せ、Git の履歴に残らない中身で動いてしまう）。
 const msgSymlink = "シンボリックリンクは置けない（置き場の外のファイルを指せる）。実体のファイル・ディレクトリに置き換える"
 
-// forbiddenDirProblems は、ワークスペースの置き場（.flywheel/flows）や指示文の置き場（prompts/）・共有の利用者のスクリプトの置き場
-// （scripts/）がシンボリックリンクかディレクトリでなければ、また置き場に schemas/ があれば、その誤りを返す。共有の scripts/ の
+// forbiddenDirProblems は、ワークスペースの置き場（.flywheel/flows）や指示文の置き場（prompts/）・定義の置き場（agents/）・共有の利用者の
+// スクリプトの置き場（scripts/）がシンボリックリンクかディレクトリでなければ、また置き場に schemas/ があれば、その誤りを返す。共有の scripts/ の
 // 中身（ファイル・サブディレクトリ）は、共有の置き場を読むファイルの形の定義を読むときだけ確かめる（loadWorkspaceDefinition）。
 // フォルダーの形の定義・システムのフローの複製は、共有の scripts/ の中を読まない。
 func forbiddenDirProblems(workspace string) workflow.Problems {
 	ps := dirProblems(FlowsDir(workspace))
 	ps = append(ps, dirProblems(filepath.Join(FlowsDir(workspace), workspacePromptsDir))...)
+	ps = append(ps, dirProblems(filepath.Join(FlowsDir(workspace), workspaceAgentsDir))...)
 	ps = append(ps, dirProblems(filepath.Join(FlowsDir(workspace), workspaceScriptsDir))...)
 	return append(ps, forbiddenSubdirProblems(FlowsDir(workspace))...)
 }
@@ -386,6 +394,11 @@ func loadWorkspaceDefinition(workspace, name, builtinDir, scriptsDir, stageParen
 		d.cleanup()
 		return d, nil
 	}
+	// @名前 が指すサブエージェントの定義を、写しの agents/ へ並べる（壊れた定義を理由に止めない）。
+	if err := stageAgents(stage, wf, layout, promptsBase, builtinDir); err != nil {
+		d.cleanup()
+		return nil, err
+	}
 	// 版のハッシュは、実行が読む写しから作る（システムから落ちた指示文も、写しの中の同じ相対パスで入る）。
 	if d.ContentSHA256, err = definitionContentHash(wf, scriptsDir); err != nil {
 		d.cleanup()
@@ -481,6 +494,90 @@ func stageDefinition(stage, name string, data []byte, parsed *workflow.Workflow,
 		}
 	}
 	return fromWorkspace, problems, nil
+}
+
+// agentIrregularSuffix は、普通のファイルでない定義（シンボリックリンク・ディレクトリなど）を写さずに、名前と当たった条件を
+// 残すファイルの名前の末尾（写しの agents/<名前>.md.irregular）。定義の名前の規則に . は無いので、定義のファイルとは取り違えない。
+const agentIrregularSuffix = ".irregular"
+
+// 写しの側の約束なので、エンジンは同じ値の定数を持つ（internal/flow/engine/agents.go の agentIrregularSuffix）。
+
+// locatedAgent はサブエージェントの定義の参照 1 つを探した結果。
+type locatedAgent struct {
+	file string // 読んだファイルのパス（読めなければ空）
+	data []byte
+	// problem は、置き場に置けないもの（シンボリックリンク・通常のファイルでない・読めない）があること。
+	problem *workflow.Problem
+}
+
+// locateAgent は @名前 が指す、ワークスペースの定義のフローの定義を探す。実行の写し（stageAgents）の唯一の探し方で、指示文の
+// locatePrompt と同じ考え方: ファイルの形は agentsBase（共有の置き場）の agents/ を先に、無ければ builtinDir の agents/、
+// フォルダーの形は agentsBase（フォルダー）の agents/ だけ（共有にもシステムにも落ちない）。置けないものがあれば、システムへ落ちない。
+// システムの定義のフロー（組み込み）はここを通らない: 写しを作らず、エンジンがシステムの資材の agents/ を直接読む
+// （ワークスペースの agents/ は見ない）。
+func locateAgent(layout, agentsBase, builtinDir, name string) locatedAgent {
+	rel := filepath.Join(workspaceAgentsDir, name+".md")
+	data, found, problem := readWorkspaceFile(agentsBase, rel)
+	if found {
+		return locatedAgent{file: filepath.Join(agentsBase, rel), data: data}
+	}
+	if problem != nil {
+		return locatedAgent{problem: problem}
+	}
+	if layout == layoutFolder {
+		return locatedAgent{}
+	}
+	p := filepath.Join(builtinDir, rel)
+	if data, ok := readRegular(p); ok {
+		return locatedAgent{file: p, data: data}
+	}
+	return locatedAgent{}
+}
+
+// stageAgents は、wf の Claude のステップの @名前 が指す定義を、写しの agents/<名前>.md へ写す。定義の無い名前は写さない
+// （起動のときの知らせになる）。普通のファイルでない定義は中身を写さず、名前と当たった条件を agents/<名前>.md.irregular に残す。
+// 中身の誤り（YAML・name・description）はここでは見ない（起動のときと検査が同じ関数で確かめる）。
+func stageAgents(stage string, wf *workflow.Workflow, layout, agentsBase, builtinDir string) error {
+	for _, name := range mentionedAgents(wf) {
+		found := locateAgent(layout, agentsBase, builtinDir, name)
+		target := filepath.Join(stage, workspaceAgentsDir, name+".md")
+		switch {
+		case found.problem != nil:
+			note := fmt.Sprintf("agent definition %q: cannot be used (%s: %s)\n", name, found.problem.File, found.problem.Msg)
+			if err := writeCopy(target+agentIrregularSuffix, []byte(note), 0o444); err != nil {
+				return err
+			}
+		case found.file != "":
+			if err := writeCopy(target, found.data, 0o444); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// mentionedAgents は、wf の Claude の llm ステップの指示文が @名前 で指す名前（出てきた順・重複なし）。Codex のステップは使わない。
+func mentionedAgents(wf *workflow.Workflow) []string {
+	var names []string
+	seen := map[string]bool{}
+	for _, s := range wf.Steps {
+		if s.Kind != "llm" || s.Provider() == "codex" {
+			continue
+		}
+		for _, name := range s.Mentions {
+			if !seen[name] {
+				seen[name] = true
+				names = append(names, name)
+			}
+		}
+	}
+	return names
+}
+
+// usedAgentDefinition は、実行が @名前 で使う定義（定義のルート wf.Dir の agents/<名前>.md。ワークスペースの定義は写しに、
+// システムの定義は資材にある）の中身。無い・普通のファイルでなければ ok は偽。
+func usedAgentDefinition(wf *workflow.Workflow, name string) ([]byte, bool) {
+	return readRegular(filepath.Join(wf.Dir, workspaceAgentsDir, name+".md"))
 }
 
 // 指示文の出どころ（flow show の prompt.origin）。

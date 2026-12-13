@@ -15,6 +15,7 @@ import (
 // 品質ゲートが落ちると待ち（quality-failed）で止まり、落ちた出力が詳細に載る。待ちは、答える者を問わない（契約では answer・parent）。
 // rerun を渡すと、直すステップも前のステップも通らずに、品質ゲートだけを回し直してレビュー待ちへ進む。
 func TestTicketV2QualityFailWaitsAndRerunRunsOnlyTheQualityGate(t *testing.T) {
+	t.Parallel()
 	f := newV2Fixture(t, analyzeV2("no", "no"), implementOKV2(), reviewCleanV2(), commitOK())
 	f.qualityFails(false)
 	id := f.startV2()
@@ -41,6 +42,7 @@ func TestTicketV2QualityFailWaitsAndRerunRunsOnlyTheQualityGate(t *testing.T) {
 // 回し直しは上限 quality_rerun（2）まで。尽きた後の rerun は、品質ゲートを回さずに実行を失敗（quality_gate_rerun_exhausted）で終える。
 // PR は作らない。
 func TestTicketV2QualityRerunIsLimitedAndThenFails(t *testing.T) {
+	t.Parallel()
 	f := newV2Fixture(t, analyzeV2("no", "no"), implementOKV2(), reviewCleanV2(), commitOK())
 	f.qualityFails(true)
 	id := f.startV2()
@@ -65,6 +67,7 @@ func TestTicketV2QualityRerunIsLimitedAndThenFails(t *testing.T) {
 
 // 品質ゲートが落ちた待ちで abort を渡すと、実行は失敗（quality_gate_red）で終わる。
 func TestTicketV2QualityFailedAbortFailsWithQualityGateRed(t *testing.T) {
+	t.Parallel()
 	f := newV2Fixture(t, analyzeV2("no", "no"), implementOKV2(), reviewCleanV2(), commitOK())
 	f.qualityFails(true)
 	id := f.startV2()
@@ -98,6 +101,7 @@ func (f *fixture) sleepAt(n int) {
 // 実装へ戻り、時間切れになった実行の会話を引き継ぐ（--resume）。指示文の先頭は続きの実行の断り書きで、design は空で渡る
 // （もとの設計は、引き継いだ会話の中に残っている）。その後はレビュー待ちまで進む。
 func TestTicketV2ImplementTimeoutWaitsAndContinuesTheSameSession(t *testing.T) {
+	t.Parallel()
 	f := newV2Fixture(t, analyzeV2("yes", "no"), designOKV2("## 設計\n関数 A を足す"), "unused", implementOKV2(), reviewCleanV2(), commitOK())
 	if err := os.Remove(filepath.Join(f.fdir, "responses", "3")); err != nil {
 		t.Fatal(err)
@@ -140,6 +144,7 @@ func TestTicketV2ImplementTimeoutWaitsAndContinuesTheSameSession(t *testing.T) {
 // レビュー対応（respond）が時間切れになると、待ち（respond-stalled）で止まる。continue を渡すと、同じ会話の続きからレビュー対応へ戻る
 // （添え書きは空・出どころは review）。続きのレビュー対応が人の判断を求めると、人あての待ち（review-human）で止まる。
 func TestTicketV2RespondTimeoutWaitsContinuesAndCanStillGoToAHuman(t *testing.T) {
+	t.Parallel()
 	f := newV2Fixture(t, analyzeV2("no", "no"), implementOKV2(), reviewCleanV2(), commitOK())
 	name := f.shortTimeoutCopy("    output: schemas/respond-result-continue.json\n    budget_usd: 8\n    timeout: 60m")
 	id := f.startV2Named(name)
@@ -170,6 +175,7 @@ func TestTicketV2RespondTimeoutWaitsContinuesAndCanStillGoToAHuman(t *testing.T)
 // respond を渡すと、直前の報告を添え書き（出どころは continue）にしてレビュー対応へ戻る。戻れるのは 2 回までで、3 回目は人あての待ち
 // （review-human）で止まる。
 func TestTicketV2ContinueOnlyStopsAtReviewContinueAndGoesToAHumanWhenExhausted(t *testing.T) {
+	t.Parallel()
 	f, id := v2ToReview(t)
 	f.respond(5, continueOnly(1))
 	f.respondByResume(id)
@@ -205,6 +211,7 @@ func TestTicketV2ContinueOnlyStopsAtReviewContinueAndGoesToAHumanWhenExhausted(t
 
 // 続ける待ちで abort を渡すと、実行は失敗（aborted_by_caller）で終わる。
 func TestTicketV2ReviewContinueAbortFailsWithAbortedByCaller(t *testing.T) {
+	t.Parallel()
 	f, id := v2ToReview(t)
 	f.respond(5, continueOnly(1))
 	f.respondByResume(id)

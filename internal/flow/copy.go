@@ -378,6 +378,7 @@ func copiedFiles(source *definition, plugin Plugin, name string, meta flowMetaDo
 		files[rel], files[originDir+"/"+rel] = data, data
 		return nil
 	}
+	mentioned := mentionedAgents(source.WF)
 	// 元が利用者のスクリプトを指すときは、そのスクリプト（指す先から辿るものを含む）を同じ相対パスで写す（システムのスクリプトは写さない）。
 	for rel, data := range source.userScripts {
 		files[rel], files[originDir+"/"+rel] = data, data
@@ -392,9 +393,19 @@ func copiedFiles(source *definition, plugin Plugin, name string, meta flowMetaDo
 		if s.Agent != "" {
 			// 検査を通った定義の agent は、このプラグインの定義だけを指す。
 			_, agent, _ := strings.Cut(s.Agent, ":")
+			if slices.Contains(mentioned, agent) {
+				continue // @名前 でも指す名前は、下で元が @名前 に使う定義だけを置く（無ければ置かない）
+			}
 			if err := add(agentCopiesDir+"/"+agent+".md", filepath.Join(plugin.AgentsDir, agent+".md")); err != nil {
 				return nil, err
 			}
+		}
+	}
+	// @名前 が指す定義のうち、元が実行に使うものを写す（agent: の控えと同じ名前なら、こちらが勝つ）。定義の無い名前は写さない。
+	for _, name := range mentioned {
+		if data, ok := usedAgentDefinition(source.WF, name); ok {
+			rel := agentCopiesDir + "/" + name + ".md"
+			files[rel], files[originDir+"/"+rel] = data, data
 		}
 	}
 	return files, nil

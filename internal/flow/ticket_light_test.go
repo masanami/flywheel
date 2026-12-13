@@ -67,6 +67,7 @@ func (f *fixture) lightEvents(id string) light {
 // claude を呼ぶ最初のステップは implement（analyze を起動しない）。sync の current は quality へ進み、品質の検査が pass なら publish へ、
 // self_review が complete なら commit へ進む。最後は kind review のレビュー待ち。
 func TestTicketLightRunsToReviewWithoutAnalysis(t *testing.T) {
+	t.Parallel()
 	f, extra := newLightFixture(t)
 	id := f.startLight(extra...)
 	w := f.waitState(id, "waiting")
@@ -121,9 +122,10 @@ func TestTicketLightRunsToReviewWithoutAnalysis(t *testing.T) {
 // #1279: 子の環境の CLAUDE_CODE_EFFORT_LEVEL は、pin_effort を書いた implement・fix にだけ定義の値（medium）が入り、
 // self-review・commit には入らない。親の値（low）はどの呼び出しにも持ち込まない。
 func TestTicketLightQualityFailGoesToFix(t *testing.T) {
-	t.Setenv("CLAUDE_CODE_EFFORT_LEVEL", "low")
-	t.Setenv("CLAUDE_CODE_SUBAGENT_EFFORT", "low")
+	t.Parallel()
 	f, extra := newLightFixture(t)
+	f.setRunnerEnv("CLAUDE_CODE_EFFORT_LEVEL", "low")
+	f.setRunnerEnv("CLAUDE_CODE_SUBAGENT_EFFORT", "low")
 	counter := filepath.Join(f.root, "quality-count")
 	writeFile(t, filepath.Join(f.plugin, "scripts", "quality-check-runner.sh"), `#!/bin/bash
 if [ ! -e "`+counter+`" ]; then
@@ -159,6 +161,7 @@ printf '%s\n' '{"result":"pass","auto_fix":{},"gates":{"test":{"status":"pass"}}
 
 // AC-17: 実装の出力の outcome が deviation のとき、設計の逸脱の待ちに入る。
 func TestTicketLightDeviationWaitsAtDesignDeviation(t *testing.T) {
+	t.Parallel()
 	f, extra := newLightFixture(t)
 	f.respond(1, claudeStructured(map[string]any{"outcome": "deviation", "pr_title": "feat: add the widget", "summary": "stopped",
 		"behaviors": []map[string]string{}, "unverified": []string{}, "cross_repo_attestation": "", "deviation_report": "範囲を超える"}, 1.0))
@@ -175,6 +178,7 @@ func TestTicketLightDeviationWaitsAtDesignDeviation(t *testing.T) {
 
 // AC-19: レビュー待ちへの land の答えの後、PR を宛先へ入れる gh の呼び出しを 1 回行う。
 func TestTicketLightLandMergesOnce(t *testing.T) {
+	t.Parallel()
 	f, extra := newLightFixture(t)
 	id := f.startLight(extra...)
 	f.waitState(id, "waiting")

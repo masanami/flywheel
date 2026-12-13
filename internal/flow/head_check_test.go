@@ -63,6 +63,7 @@ func (f *fixture) lastQualitySHA(id string) string {
 
 // head が動いていなければ、respond が変更なしで返しても quality は回し直さず、レビュー待ちへ戻る。
 func TestRespondNoChangeKeepsTheQualityRecordWhenTheHeadHasNotMoved(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	id := f.runToReview()
 	head := f.originHead()
@@ -88,6 +89,7 @@ func TestRespondNoChangeKeepsTheQualityRecordWhenTheHeadHasNotMoved(t *testing.T
 // 人がレビュー待ちの間に PR のブランチへ push して head が動いたあと、respond が変更なしで返したら、
 // 作業ツリーをその head へ進めて quality を回し直し、記録の版が PR の head と一致する。
 func TestRespondNoChangeAfterAHumanPushRerunsQualityOnTheNewHead(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	id := f.runToReview()
 	moved := f.pushAsHuman("human.txt")
@@ -131,6 +133,7 @@ func TestRespondNoChangeAfterAHumanPushRerunsQualityOnTheNewHead(t *testing.T) {
 // respond が変更なしで返しても、head-check は current でレビュー待ちへ戻り、quality を回し直さない。
 // land の goto の interrupted の印が効く区間（land から始まるラウンド）は、レビュー待ちへ戻って終わるまで、この全部を含む。
 func TestLandBehindSyncPassesTheQualityGateThenPushesAndHeadCheckStaysCurrent(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	id := f.runToReview()
 	head := f.originHead()
@@ -231,6 +234,7 @@ func exportTicketWithLandSyncToLandPush(t *testing.T, f *fixture, edit func(stri
 // 同じ CI を作業ブランチで起動してから（結果は待たない）、取り込みの説明を添えてレビュー待ちへ戻る。品質ゲートは回し直さない。
 // システムの定義では、中身が変わる取り込み（synced）は quality へ進むので、land-sync の synced を land-push へ向けた定義で確かめる。
 func TestLandPushDispatchesCIAtTheNewHeadWhenThePreviousHeadHadARun(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	exportTicketWithLandSyncToLandPush(t, f, nil)
 	id := f.runToReview()
@@ -243,8 +247,8 @@ func TestLandPushDispatchesCIAtTheNewHeadWhenThePreviousHeadHadARun(t *testing.T
 	git(t, f.repo, "push", "-q", "origin", "main")
 	f.ghFile("pr-head-ref", f.origin+"\nrefs/heads/"+f.branch+"\n")
 	// 取り込む前の先頭には、人が手動で起動した run がある。起動の後の一覧には、取り込みの後の先頭（@HEAD@）の run が現れる。
-	t.Setenv("FAKE_GH_LINUX_CI", abs(t, "testdata/scripts/fake-gh-linux-ci.sh"))
-	t.Setenv("LINUX_CI_DISCOVER_TIMEOUT", "30")
+	f.setToolEnv("FAKE_GH_LINUX_CI", abs(t, "testdata/scripts/fake-gh-linux-ci.sh"))
+	f.setRunnerEnv("LINUX_CI_DISCOVER_TIMEOUT", "30")
 	old := fmt.Sprintf(`{"databaseId":21,"headSha":%q,"status":"completed","conclusion":"success","url":"https://github.com/o/r/actions/runs/21"}`, head)
 	f.ghFile("run-list.before", "["+old+"]")
 	f.ghFile("run-list.after", `[{"databaseId":22,"headSha":"@HEAD@","status":"queued","conclusion":"","url":"https://github.com/o/r/actions/runs/22"},`+old+"]")
@@ -288,6 +292,7 @@ func TestLandPushDispatchesCIAtTheNewHeadWhenThePreviousHeadHadARun(t *testing.T
 // land-ci の時間の上限だけを短くした定義で確かめる（land-ci の行き先はシステムの定義のまま）。どの場合も、land-sync の synced を
 // land-push へ向けた定義で確かめる（システムの定義では、中身が変わる取り込みは quality へ進む）。
 func TestLandCIThatBreaksStillReturnsToTheReviewWait(t *testing.T) {
+	t.Parallel()
 	realJQ, err := exec.LookPath("jq")
 	if err != nil {
 		t.Fatal(err)
@@ -326,8 +331,8 @@ func TestLandCIThatBreaksStillReturnsToTheReviewWait(t *testing.T) {
 			if err := os.Symlink(abs(t, "testdata/scripts/fake-jq-land-ci.sh"), filepath.Join(jqBin, "jq")); err != nil {
 				t.Fatal(err)
 			}
-			t.Setenv("FAKE_JQ_REAL", realJQ)
-			t.Setenv("PATH", jqBin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			f.setEnv("FAKE_JQ_REAL", realJQ)
+			f.setEnv("PATH", jqBin+string(os.PathListSeparator)+f.envOver["PATH"])
 			f.ghFile("land-ci.jq", tc.mode)
 
 			if _, errOut, code := f.resume(ResumeOptions{ID: id, Unit: "main", Input: "land", HasInput: true, ApprovedRef: head, PermissionMode: "auto", DelegatedRun: "R-land"}); code != ExitOK {
@@ -356,8 +361,9 @@ func TestLandCIThatBreaksStillReturnsToTheReviewWait(t *testing.T) {
 // （land の goto の interrupted の印が効く区間は変えない: head-check・quality はこの区間に入らない）。head は quality を通って
 // origin・gh へ届かない（PR が読めない）ときは、何も変えず、取り込めなかった理由を添えてレビュー待ちへ戻る（失敗にしない）。
 func TestHeadCheckReturnsToReviewWhenThePRCannotBeRead(t *testing.T) {
-	t.Setenv("HEAD_CHECK_RETRY_SLEEP", "0")
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
+	f.setRunnerEnv("HEAD_CHECK_RETRY_SLEEP", "0")
 	id := f.runToReview()
 	f.ghFile("pr-missing", "")
 	f.respond(5, claudeStructured(map[string]any{"outcome": "no_change", "summary": "x", "human_question": ""}, 0.5))
@@ -376,6 +382,7 @@ func TestHeadCheckReturnsToReviewWhenThePRCannotBeRead(t *testing.T) {
 
 // 作業ツリーが PR の head と枝分かれしている（手元にだけコミットがある）ときは、品質の根拠を黙って省かず、ステップの誤りで止まる。
 func TestHeadCheckStopsWhenTheWorkingTreeHasUnpushedCommits(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	id := f.runToReview()
 	head := f.originHead()
@@ -401,6 +408,7 @@ func TestHeadCheckStopsWhenTheWorkingTreeHasUnpushedCommits(t *testing.T) {
 // publish（既存の PR なので updated）→ ci → レビュー待ちへ進む。flow start は上書きを重ねないので、システムの定義を複製し、
 // head-check の moved の行き先だけを publish にした、ワークスペースの定義で確かめる。
 func TestHeadCheckMovedGoesToPublishWhenTheDefinitionSkipsQuality(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	root := "assets/files/workflows"
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {

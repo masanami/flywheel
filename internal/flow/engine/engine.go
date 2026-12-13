@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -46,6 +47,8 @@ type Engine struct {
 	// Efforts は effort の変数（run_started の値）。変数を指す llm ステップだけが、その値を --effort に付ける。
 	Efforts map[string]string
 
+	// Warn は定義の無い @名前 などの知らせの出し先（nil なら実行の標準エラー）。
+	Warn io.Writer
 	// ClaudeBin は llm 種類が起動する claude の実行ファイル（空なら PATH の claude）。テストは偽の claude を指す。
 	ClaudeBin string
 	// PermissionMode は llm 種類が起動する claude に --permission-mode で渡すモード（空なら渡さない＝claude の既定）。

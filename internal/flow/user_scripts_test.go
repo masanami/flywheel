@@ -180,6 +180,7 @@ func (f *fixture) usSetup(layout, id, marker string) (worktree, scriptsDir strin
 
 // 置き場の scripts/ があるだけでは、検査も開始も誤りにしない（フォルダーの形は、そのフォルダーの scripts/）。
 func TestUserScriptsDirAloneIsNotAnError(t *testing.T) { // AC-a4335872・AC-c33a2109
+	t.Parallel()
 	for _, layout := range []string{layoutFile, layoutFolder} {
 		t.Run(layout, func(t *testing.T) {
 			f := newFixture(t, "5.3.0")
@@ -210,10 +211,11 @@ func TestUserScriptsDirAloneIsNotAnError(t *testing.T) { // AC-a4335872・AC-c33
 // 作業ツリーをカレントにして、with の値を --<名前> <値> で渡して実行する。置き場から "$(dirname "$0")/lib/…" で読み込むスクリプトも
 // その書き方で読める。環境に HARNESS_WORKSPACE_QUALITY_GATE は無い。標準出力・標準エラーは実行の記録のログに残る。終了コード 0 は表の ok で次へ進む。
 func TestUserScriptRunsInTheWorktreeWithArgumentsAndNoQualityGateEnv(t *testing.T) { // AC-c0cd7245・AC-e1c5a97d・AC-d33b2028・AC-20dd2199・AC-050be7ee・AC-87e9c53b・AC-76ab08d3・AC-78a300a0
+	t.Parallel()
 	for _, layout := range []string{layoutFile, layoutFolder} {
 		t.Run(layout, func(t *testing.T) {
 			f := newFixture(t, "5.3.0")
-			t.Setenv("HARNESS_WORKSPACE_QUALITY_GATE", `{"leak":true}`)
+			f.setEnv("HARNESS_WORKSPACE_QUALITY_GATE", `{"leak":true}`)
 			marker := filepath.Join(f.root, "marker")
 			wt, _ := f.usSetup(layout, "us-run", marker)
 			if d := f.checkName("us-run"); !d.OK {
@@ -256,6 +258,7 @@ func TestUserScriptRunsInTheWorktreeWithArgumentsAndNoQualityGateEnv(t *testing.
 
 // exit の表の、ok 以外の行（3 → other）にも従って次へ進む。出力の JSON は要らない。
 func TestUserScriptExitTableDecidesTheNextStep(t *testing.T) { // AC-76ab08d3
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	_, scripts := f.usPutFlow(layoutFile, "us-exit", usFlowYAML("us-exit", "notify"))
 	writeFile(t, filepath.Join(scripts, "notify.sh"), "#!/bin/bash\nexit 3\n", 0o644)
@@ -271,6 +274,7 @@ func TestUserScriptExitTableDecidesTheNextStep(t *testing.T) { // AC-76ab08d3
 
 // output にシステムの出力の型を書いたステップは、標準出力の JSON をその型で確かめ、合わなければ型に合わない出力にする。
 func TestUserScriptOutputIsCheckedAgainstTheSystemSchema(t *testing.T) { // AC-9caec71e
+	t.Parallel()
 	yaml := func(id string) string {
 		return fmt.Sprintf(`schema: harness.workflow/v1
 id: %s
@@ -314,6 +318,7 @@ steps:
 
 // フォルダーの形の run は、共有の .flywheel/flows/scripts/<名前>.sh にだけあるスクリプトを使わず、検査も開始も通らない。
 func TestFolderDefinitionDoesNotFallBackToTheSharedScripts(t *testing.T) { // AC-faddc827
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.usPutFlow(layoutFolder, "us-folder", usFlowYAML("us-folder", "notify"))
 	writeFile(t, filepath.Join(FlowsDir(f.ws), "scripts", "notify.sh"), "#!/bin/bash\nexit 0\n", 0o644)
@@ -326,6 +331,7 @@ func TestFolderDefinitionDoesNotFallBackToTheSharedScripts(t *testing.T) { // AC
 
 // システムの定義の run は、共有の .flywheel/flows/scripts/ に同じ名前のスクリプトがあっても、それを実行しない。
 func TestBuiltinDefinitionIgnoresTheWorkspaceScripts(t *testing.T) { // AC-831b0281
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	marker := filepath.Join(f.root, "used")
 	for _, name := range []string{"resolve-ticket", "ticket-light-branch", "quality-gate", "ci-wait-pr"} {
@@ -339,6 +345,7 @@ func TestBuiltinDefinitionIgnoresTheWorkspaceScripts(t *testing.T) { // AC-831b0
 
 // 利用者のスクリプトの名前がシステムのスクリプトと同じとき、検査も開始も通らず、検査は 2 つのファイルのパスを理由に出す。
 func TestUserScriptNamedLikeASystemScriptIsRejectedWithBothPaths(t *testing.T) { // AC-d58b7362・AC-a2d62065
+	t.Parallel()
 	for _, layout := range []string{layoutFile, layoutFolder} {
 		t.Run(layout, func(t *testing.T) {
 			f := newFixture(t, "5.3.0")
@@ -359,6 +366,7 @@ func TestUserScriptNamedLikeASystemScriptIsRejectedWithBothPaths(t *testing.T) {
 // 利用者のスクリプトから辿る置き場のスクリプトの相対パスがシステムのスクリプト（lib/declarations.sh）と同じとき、検査を通らない。
 // 置いていなければ、辿る先はシステムのもの（写しの中の同じ相対パス）で、検査を通る。
 func TestUserScriptReachingASystemScriptPathIsRejected(t *testing.T) { // AC-13618ec3
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	_, scripts := f.usPutFlow(layoutFile, "us-sib", usFlowYAML("us-sib", "notify"))
 	writeFile(t, filepath.Join(scripts, "notify.sh"), "#!/bin/bash\n. \"$(dirname \"$0\")/lib/declarations.sh\"\n", 0o644)
@@ -380,6 +388,7 @@ func TestUserScriptReachingASystemScriptPathIsRejected(t *testing.T) { // AC-136
 // scripts/lib/declarations.sh を指すので、置き場に同じ相対パスのスクリプトがあれば名前の重なりで落ちる。scripts/ の外を指す書き方
 // （"$(dirname "$0")/../helpers.sh"）は、実行の時に写しの外を読むので、検査の誤りにする。
 func TestUserScriptReferenceIsResolvedLikeBashAndMustStayInScripts(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	_, scripts := f.usPutFlow(layoutFile, "us-ref", usFlowYAML("us-ref", "notify"))
 	notify := filepath.Join(scripts, "notify.sh")
@@ -409,6 +418,7 @@ func TestUserScriptReferenceIsResolvedLikeBashAndMustStayInScripts(t *testing.T)
 // システムのフローの複製は、共有の scripts/ の中を読まないので影響を受けない。共有の scripts/ そのものがシンボリックリンクなら、
 // どちらも置き場の誤りにする（いまの prompts/ と同じ）。
 func TestSharedScriptsContentsOnlyAffectFileFormDefinitions(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello")
 	f.folderFlow("tom-standard")
@@ -438,6 +448,7 @@ func TestSharedScriptsContentsOnlyAffectFileFormDefinitions(t *testing.T) {
 
 // 利用者のスクリプトの名前がプラグインのスクリプトと同じとき、検査を通らず、2 つのファイルのパスを出す。
 func TestUserScriptNamedLikeAPluginScriptIsRejected(t *testing.T) { // AC-6e653019
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	_, scripts := f.usPutFlow(layoutFile, "us-plug", usFlowYAML("us-plug", "ci-wait"))
 	user := filepath.Join(scripts, "ci-wait.sh")
@@ -459,6 +470,7 @@ func TestUserScriptNamedLikeAPluginScriptIsRejected(t *testing.T) { // AC-6e6530
 
 // システム・プラグイン・置き場のどこにも無い名前の run は、検査も開始も通らない。
 func TestRunNamingNoScriptIsRejected(t *testing.T) { // AC-2873f7c3
+	t.Parallel()
 	for _, layout := range []string{layoutFile, layoutFolder} {
 		t.Run(layout, func(t *testing.T) {
 			f := newFixture(t, "5.3.0")
@@ -474,6 +486,7 @@ func TestRunNamingNoScriptIsRejected(t *testing.T) { // AC-2873f7c3
 
 // 置き場の scripts/ か、その中のファイル・サブディレクトリがシンボリックリンクなら、置き場の外を読まずに検査も開始も誤りにする。
 func TestUserScriptsSymlinksAreRejected(t *testing.T) { // AC-a96aca5a・AC-32902ebe
+	t.Parallel()
 	outside := func(t *testing.T) string {
 		t.Helper()
 		p := filepath.Join(t.TempDir(), "outside")
@@ -530,6 +543,7 @@ func TestUserScriptsSymlinksAreRejected(t *testing.T) { // AC-a96aca5a・AC-3290
 // 置き場の scripts/ が通常のディレクトリでない・その中（サブディレクトリを含む）に通常のファイルでないもの（名前付きパイプ）が
 // あるときは、検査も開始も誤りにする。
 func TestUserScriptsIrregularFilesAreRejected(t *testing.T) { // AC-68b4aa17・AC-598e46ea
+	t.Parallel()
 	cases := map[string]func(t *testing.T, scripts string){
 		"scripts is a regular file": func(t *testing.T, scripts string) {
 			writeFile(t, scripts, "not a directory\n", 0o644)
@@ -573,6 +587,7 @@ func TestUserScriptsIrregularFilesAreRejected(t *testing.T) { // AC-68b4aa17・A
 
 // run は kind: command のステップだけが書ける。ほかの種類のステップに書いた定義は、置き場にスクリプトがあっても検査を通らない。
 func TestRunOnANonCommandStepIsRejected(t *testing.T) { // AC-fc9cd420
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	src := f.placeFlow("hello", "hello")
 	writeFile(t, filepath.Join(FlowsDir(f.ws), "scripts", "notify.sh"), "#!/bin/bash\nexit 0\n", 0o644)
@@ -589,6 +604,7 @@ func TestRunOnANonCommandStepIsRejected(t *testing.T) { // AC-fc9cd420
 // 利用者のスクリプトを指す定義の sha256 と content_sha256 は、スクリプトの中身を 1 バイト変えると変わる。
 // 始め直した委譲の記録（契約の definition）の sha256 も変わる。指さない定義の sha256 は、置き場に別のスクリプトがあっても変わらない。
 func TestUserScriptContentsEnterBothHashes(t *testing.T) { // AC-d62f6117・AC-769f74ef・AC-994b510d・AC-8a8dd197
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	marker := filepath.Join(f.root, "marker")
 	wt, scripts := f.usSetup(layoutFile, "us-hash", marker)
@@ -635,6 +651,7 @@ func TestUserScriptContentsEnterBothHashes(t *testing.T) { // AC-d62f6117・AC-7
 
 // 利用者のスクリプトを指さない定義の sha256 は、置き場にスクリプトがあるかに依らず、S6 の前と同じ（YAML と指示文だけから作る）。
 func TestDefinitionWithoutUserScriptsKeepsItsHash(t *testing.T) { // AC-8a8dd197
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	src := f.placeFlow("hello", "hello")
 	yaml, prompt := []byte(readText(t, src)), []byte(readText(t, filepath.Join(FlowsDir(f.ws), "prompts", "hello.md")))
@@ -653,6 +670,7 @@ func TestDefinitionWithoutUserScriptsKeepsItsHash(t *testing.T) { // AC-8a8dd197
 
 // 実行を始めた後に利用者のスクリプトを書き換えても、その実行は始めたときの写しを実行する。
 func TestRunKeepsUsingTheScriptCopyMadeAtStart(t *testing.T) { // AC-c5587056
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	marker := filepath.Join(f.root, "marker")
 	_, scripts := f.usPutFlow(layoutFile, "us-copy", usWaitFlowYAML("us-copy", "notify"))
@@ -686,6 +704,7 @@ func TestRunKeepsUsingTheScriptCopyMadeAtStart(t *testing.T) { // AC-c5587056
 // 実行のフォルダの写しの利用者のスクリプトが始めたときから変わっていれば、resume は開き直さず waiting にして
 // 「changed since the run started」を summary に含める。写しのスクリプトが消えていても開き直さない。
 func TestResumeRefusesATamperedScriptCopy(t *testing.T) { // AC-5e2896e1
+	t.Parallel()
 	for _, tamper := range []string{"rewrite", "remove"} {
 		t.Run(tamper, func(t *testing.T) {
 			f := newFixture(t, "5.3.0")
@@ -735,6 +754,7 @@ func TestResumeRefusesATamperedScriptCopy(t *testing.T) { // AC-5e2896e1
 // flow copy は、元が指す利用者のスクリプト（指す先から辿るものを含む）だけを、新しいフォルダーの scripts/ と origin/scripts/ へ、
 // 同じ相対パス・同じバイト列で写す。複製した直後のフローは flow check を通り、同じように動く。
 func TestFlowCopyCopiesTheUserScripts(t *testing.T) { // AC-f1795ed4・AC-ac334b24・AC-bac42e17
+	t.Parallel()
 	for _, layout := range []string{layoutFile, layoutFolder} {
 		t.Run(layout, func(t *testing.T) {
 			f := newFixture(t, "5.3.0")
@@ -785,6 +805,7 @@ func TestFlowCopyCopiesTheUserScripts(t *testing.T) { // AC-f1795ed4・AC-ac334b
 
 // システムのフローを複製しても、新しいフォルダーに scripts/ はできない（システムのスクリプトは名前で指す）。置き場にスクリプトがあっても同じ。
 func TestFlowCopyOfABuiltinMakesNoScriptsDir(t *testing.T) { // AC-5c90813a
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	writeFile(t, filepath.Join(FlowsDir(f.ws), "scripts", "shared.sh"), "echo shared\n", 0o644)
 	for _, source := range []string{"ticket-light", "ticket-v2"} {
@@ -802,6 +823,7 @@ func TestFlowCopyOfABuiltinMakesNoScriptsDir(t *testing.T) { // AC-5c90813a
 
 // 名前の重なりで落ちる元は複製できない（複製が検査を通らない元を写さない）。
 func TestFlowCopyRefusesASourceWithAScriptNameClash(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	_, scripts := f.usPutFlow(layoutFile, "us-clash", usFlowYAML("us-clash", "ticket-light-branch"))
 	writeFile(t, filepath.Join(scripts, "ticket-light-branch.sh"), "#!/bin/bash\nexit 0\n", 0o644)

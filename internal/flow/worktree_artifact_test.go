@@ -9,6 +9,7 @@ import (
 
 // 失敗・中止で残った作業ツリーは、契約の出力の成果物（種類 other・役割 worktree）に出る。片付けた後・失敗でないときは出ない。
 func TestContractArtifactsNameTheWorktreeLeftByAFailedRun(t *testing.T) {
+	t.Parallel()
 	want := artifact{Kind: artifactOther, Ref: "/wt/task-1", Role: roleWorktree}
 	for _, tc := range []struct {
 		status   string
