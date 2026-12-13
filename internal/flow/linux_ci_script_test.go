@@ -181,6 +181,7 @@ func TestLinuxCIScriptDispatchesAndRecordsASuccessfulRun(t *testing.T) {
 
 // 追加した行の語（exec.Command など）にも当たる。Markdown は見ない。
 func TestLinuxCIScriptMatchesAddedWordsOutsideMarkdown(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, file, body string
 		want             bool

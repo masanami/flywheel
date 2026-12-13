@@ -415,6 +415,7 @@ func TestTicketV2CriteriaTestsOutputType(t *testing.T) {
 // AC-72548628・AC-c40596c9・AC-4c3c4ae9・AC-7506c211・AC-cb5e14ca・AC-e79488a4: e2e のステップは agent を書かず、
 // 種類・session・with・出力の型・遷移が S6 の前のまま。
 func TestTicketV2E2EStepShapeIsUnchanged(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	env, _, _ := f.env()
 	layout, err := ensureAssets(env)

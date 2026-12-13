@@ -61,6 +61,7 @@ func TestDetachedRunnerReadsTheSameHomeRootAsThePin(t *testing.T) {
 }
 
 // AC-2f8b6a82（runner へ渡す環境）: 切り離す側の環境変数（env.Getenv）の HARNESS_HOME_DECLARATIONS_DIR が、runner の環境に入る。
+// 順番のまま（t.Parallel() を付けない）: home の宣言の根（HARNESS_HOME_DECLARATIONS_DIR）を、試験を始める側のこのプロセスの環境から読む製品のコード（internal/flow/engine/home_declarations.go が os.Environ() を読む）の試験なので、t.Setenv で渡す。
 func TestRunnerEnvPassesTheHomeDeclarationsRoot(t *testing.T) {
 	t.Setenv("HARNESS_HOME_DECLARATIONS_DIR", "")
 	env := Env{Getenv: func(k string) string {
