@@ -172,10 +172,14 @@ func TestReflectFlowsDispatchCIAfterTheLandPush(t *testing.T) {
 		if got := bindingText(ci.With); got != "base=$steps.adopt.base,head=$steps.land-push.head_sha,prev=$steps.land.head_sha,branch=$steps.adopt.branch" {
 			t.Errorf("%s: land-ci with = %s", id, got)
 		}
-		if len(ci.On) != 4 {
-			t.Errorf("%s: land-ci has %d outcomes, want 4", id, len(ci.On))
+		if len(ci.On) != 7 {
+			t.Errorf("%s: land-ci has %d outcomes, want 7", id, len(ci.On))
 		}
-		for _, outcome := range []string{"started", "not_needed", "disabled", "unverified"} {
+		if ci.Timeout <= 0 || ci.Timeout.Minutes() > 5 {
+			t.Errorf("%s: land-ci timeout = %v, want at most 5m", id, ci.Timeout)
+		}
+		// 予約の結果（時間切れ・誤り・形の違う出力）でも、push まで済んだ実行を失敗で終えず、昇格前の検査へ進む。
+		for _, outcome := range []string{"started", "not_needed", "disabled", "unverified", "step_timeout", "step_error", "invalid_output"} {
 			toGate("land-ci", outcome)
 		}
 	}

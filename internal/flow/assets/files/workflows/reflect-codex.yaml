@@ -226,12 +226,15 @@ steps:
     with: { base: $steps.adopt.base, head: $steps.land-push.head_sha, prev: $steps.land.head_sha, branch: $steps.adopt.branch }
     output: schemas/land-ci.json
     outcome_field: outcome
-    timeout: 10m
-    on:                                             # どの結果でも、取り込みの説明を添えて昇格前の検査へ進む（起動できなくても止めない）
+    timeout: 5m
+    on:                                             # どの結果でも（時間切れ・誤り・形の違う出力を含む）、取り込みの説明を添えて昇格前の検査へ進む（起動できなくても止めない）
       started:    { goto: promotion-gate, with: { detail: $steps.land-push.detail } }
       not_needed: { goto: promotion-gate, with: { detail: $steps.land-push.detail } }
       disabled:   { goto: promotion-gate, with: { detail: $steps.land-push.detail } }
       unverified: { goto: promotion-gate, with: { detail: $steps.land-push.detail } }
+      step_timeout:   { goto: promotion-gate, with: { detail: $steps.land-push.detail } }
+      step_error:     { goto: promotion-gate, with: { detail: $steps.land-push.detail } }
+      invalid_output: { goto: promotion-gate, with: { detail: $steps.land-push.detail } }
 
   retire-route:                                     # 統合ブランチの名前を受けた依頼だけ、入れた後に統合ブランチを消す。PR の URL を受けた依頼は PR のブランチを消さない
     kind: select
