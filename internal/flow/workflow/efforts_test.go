@@ -150,16 +150,19 @@ func TestPinEffortRejects(t *testing.T) {
 
 // #1282: allow_pr_merge は llm のステップにだけ書け、書いたかと値を持つ。
 func TestAllowPRMergeIsReadOnAnLLMStep(t *testing.T) {
-	path, scripts := setup(t, "w", effortsMutate(t, "    effort: $efforts.light\n", "    effort: $efforts.light\n    allow_pr_merge: true\n"))
+	// allow_pr_merge: true の段へ入る遷移は、宛先の種類を値にする select の integration の分岐だけにする（mergeentry_test.go の規則）。
+	y := strings.Replace(mergeEntryBase, "limits:\n  budget_usd: 5\n", "limits:\n  budget_usd: 5\nefforts:\n  main: high\n  light: low\n", 1)
+	y = strings.Replace(y, "    allow_pr_merge: true\n", "    effort: $efforts.light\n    allow_pr_merge: true\n", 1)
+	path, scripts := setup(t, "w", y)
 	wf, err := LoadAndValidate(path, Options{ScriptsDir: scripts})
 	if err != nil {
 		t.Fatalf("allow_pr_merge on an llm step must be valid: %v", err)
 	}
-	if a := wf.Step("a"); !a.AllowPRMerge || !a.AllowPRMergeSet {
-		t.Errorf("step a AllowPRMerge = %v, set = %v, want true, true", a.AllowPRMerge, a.AllowPRMergeSet)
+	if a := wf.Step("merge"); !a.AllowPRMerge || !a.AllowPRMergeSet {
+		t.Errorf("step merge AllowPRMerge = %v, set = %v, want true, true", a.AllowPRMerge, a.AllowPRMergeSet)
 	}
-	if b := wf.Step("b"); b.AllowPRMerge || b.AllowPRMergeSet {
-		t.Errorf("step b AllowPRMerge = %v, set = %v, want false, false", b.AllowPRMerge, b.AllowPRMergeSet)
+	if b := wf.Step("resolve"); b.AllowPRMerge || b.AllowPRMergeSet {
+		t.Errorf("step resolve AllowPRMerge = %v, set = %v, want false, false", b.AllowPRMerge, b.AllowPRMergeSet)
 	}
 }
 

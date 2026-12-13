@@ -35,6 +35,7 @@ func TestTicketV2PromptsMentionTheirAgents(t *testing.T) {
 		"ticket-v2-self-review.md":               {"code-reviewer", "design-reviewer", "finding-verifier"},
 		"ticket-v2-implement.md":                 {"attestation-verifier", "design-deviation-verifier"},
 		"ticket-v2-implement-acceptance-only.md": {"attestation-verifier", "design-deviation-verifier"},
+		"ticket-v2-respond.md":                   {"claim-advocate", "pr-comment-classifier"},
 		"ticket-v2-fix.md":                       nil,
 		"ticket-v2-self-review-fix.md":           nil,
 	} {
