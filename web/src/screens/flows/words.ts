@@ -17,8 +17,6 @@ export const FLOW_TABS: FlowTab[] = ["list", "detail", "compare", "bench"];
 
 export const DETAIL_EMPTY_TEXT =
   "フローを選んでいません。一覧か系統樹から、フローを選んでください。";
-export const COMPARE_NONE_TEXT =
-  "「比較」は、まだありません。後の区切りで足します。";
 export const BENCH_NONE_TEXT =
   "「ベンチマーク」は、まだありません。後の区切りで足します。";
 export const DETAIL_NOT_FOUND_TEXT = "このフローは見つかりません。";
@@ -213,3 +211,14 @@ export const COPY_COMMIT_NOT_GIT_TEXT =
   "複製はできましたが、Git の作業ツリーではないので、コミットしていません。";
 export const copyPlacedText = (agentName: string): string =>
   `置き場所: カスタム（${agentName}）`;
+
+// 実績の表（「比較」のタブ。詳細の「実績」のタブも同じ列・値の書き方を使う）。
+export const METRICS_NONE_TEXT = "終わったタスクの実績は、まだありません。";
+export const METRICS_YAML_ONLY_NOTE =
+  "* は、YAML だけから作ったハッシュのバージョンです（プロンプト・出力の型・スクリプトの違いは見分けません）。";
+export const METRICS_VERSION_UNKNOWN_TEXT = "不明";
+export const METRICS_SOURCE_LABELS: Record<string, string> = {
+  builtin: "flywheel の定義",
+  workspace: "このエージェントの定義",
+};
+export const METRICS_FLOW_HEAD = "フロー";

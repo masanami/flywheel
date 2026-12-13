@@ -240,18 +240,26 @@ it("AC-dfb922ea・AC-c7c2bc54・AC-56043bcf: タブは 一覧・詳細・比較�
   ).toBeInTheDocument();
 });
 
-it("AC-0fb61530: 「比較」「ベンチマーク」を開くと、まだ無いことを示す文が出る", async () => {
-  const root = await open();
+it("AC-9299940e: 「ベンチマーク」を開くと、まだ無いことを示す文が出る（「比較」は実績の表で、まだ無い文は出ない）", async () => {
+  const root = await open("#/a/alpha/flows", SAMPLE, {
+    "/api/v1/workspaces/alpha/flow-metrics": {
+      definitions: {},
+      filters: { flows: [], repos: [] },
+      period: { since: null, until: null },
+      versions: [],
+    },
+  });
   fireEvent.click(within(root).getByRole("tab", { name: "比較" }));
   expect(
-    await within(root).findByTestId("flow-compare-none"),
-  ).toHaveTextContent("まだありません");
+    await within(root).findByTestId("flow-compare-empty"),
+  ).toBeInTheDocument();
   expect(window.location.hash).toBe("#/a/alpha/flows?tab=compare");
+  expect(within(root).queryByTestId("flow-compare-none")).toBeNull();
   fireEvent.click(within(root).getByRole("tab", { name: "ベンチマーク" }));
   expect(await within(root).findByTestId("flow-bench-none")).toHaveTextContent(
     "まだありません",
   );
-  expect(within(root).queryByTestId("flow-compare-none")).toBeNull();
+  expect(within(root).queryByTestId("flow-compare-empty")).toBeNull();
 });
 
 it("AC-bf3eb13a: フローを選ばずに「詳細」を開くと、一覧か系統樹から選ぶよう促す文が出る", async () => {
