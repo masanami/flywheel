@@ -410,3 +410,36 @@ func TestTicketV2CriteriaTestsOutputType(t *testing.T) {
 		})
 	}
 }
+
+// AC-72548628・AC-c40596c9・AC-4c3c4ae9・AC-7506c211・AC-cb5e14ca・AC-e79488a4: e2e のステップは agent を書かず、
+// 種類・session・with・出力の型・遷移が S6 の前のまま。
+func TestTicketV2E2EStepShapeIsUnchanged(t *testing.T) {
+	f := newFixture(t, "5.3.0")
+	env, _, _ := f.env()
+	layout, err := ensureAssets(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := resolveDefinition(f.ws, "ticket-v2", layout.WorkflowDir, filepath.Join(f.plugin, "scripts"), t.TempDir())
+	if err != nil || !d.ok() {
+		t.Fatalf("definition %v, %v", d, err)
+	}
+	defer d.cleanup()
+	s := d.WF.Step("e2e")
+	if s.Agent != "" || strings.Contains(s.Agent, "claude-harness:") {
+		t.Errorf("e2e agent = %q", s.Agent)
+	}
+	if s.Kind != "llm" || s.Session != "continue" || s.SessionFrom != "implement" || s.Output != "schemas/e2e-result.json" {
+		t.Errorf("e2e kind %q session %q from %q output %q", s.Kind, s.Session, s.SessionFrom, s.Output)
+	}
+	if len(s.With) != 1 || s.With[0].Name != "task_file" {
+		t.Errorf("e2e with = %v", s.With)
+	}
+	got := map[string]string{}
+	for _, o := range s.On {
+		got[o.Outcome] = string(o.T.Kind) + ":" + o.T.Target
+	}
+	if len(got) != 2 || got["pass"] != "step:self-review" || got["fail"] != "goto:fix" {
+		t.Errorf("e2e transitions = %v", got)
+	}
+}
