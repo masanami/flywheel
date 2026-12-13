@@ -105,6 +105,10 @@ func formatEntityID(entity string, id int64) string {
 		return formatGoalID(id)
 	case "settings":
 		return agentFileName
+	case "connectors":
+		return connectorsFileName
+	case "flow":
+		return ".flywheel/flows"
 	default:
 		return fmt.Sprintf("%d", id)
 	}

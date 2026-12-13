@@ -77,6 +77,8 @@ func TestStructFieldsAreInKeyOrder(t *testing.T) {
 		view.ChallengeChatSession{}, view.ChatTranscriptEntry{}, view.ChatTranscriptResponse{}, view.ShowChallenge{}, view.Question{},
 		view.FlowMetricsResponse{}, view.FlowMetricsFilters{}, view.FlowVersion{}, view.FlowVersionMetrics{}, view.FlowCost{}, view.FlowDuration{}, view.FlowHumanWait{},
 		view.FlowCount{}, view.FlowResidualFindings{}, view.FlowDurationByStep{}, view.FlowOutcomes{}, view.FlowStep{},
+		view.FlowListResponse{}, view.FlowListItem{}, view.FlowCheck{}, view.FlowProblem{}, view.FlowDerived{}, view.FlowUsage{}, view.FlowDetailResponse{},
+		view.FlowLimit{}, view.FlowDetailStep{}, view.FlowPrompt{}, view.FlowAgent{}, view.FlowSubagent{}, view.FlowTransition{}, view.FlowTarget{}, view.FlowLimitRef{},
 	}
 	for _, v := range types {
 		rt := reflect.TypeOf(v)

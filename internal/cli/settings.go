@@ -150,12 +150,5 @@ func settingsUpdateText(r core.SettingsUpdateResult) string {
 		return "変更はありません。\n"
 	}
 	text := "書き換えました: " + strings.Join(r.Changed, " ") + "\n"
-	switch r.Commit.Outcome {
-	case core.BackupCommitted:
-		return text + "コミットしました: " + r.Commit.Commit + "\n"
-	case core.BackupFailed:
-		return text + "コミットできなかった: " + escapeControl(r.Commit.Detail) + "\n"
-	default:
-		return text + "コミットしていません（" + string(r.Commit.Outcome) + "）。\n"
-	}
+	return text + commitResultText(r.Commit)
 }

@@ -289,14 +289,14 @@ it("AC-88 #803: 読めないエージェントを選ぶと、本文に error の
   );
 });
 
-it("AC-89 #803: 上の帯に 4 つの項目がこの順に出る", async () => {
+it("AC-89 #803: 上の帯に 5 つの項目がこの順に出る（#1827 でフローを足した）", async () => {
   await open([{ name: "alpha" }]);
   await within(topNav()).findByText("仕事の状態");
   expect(
     within(topNav())
       .getAllByRole("link")
       .map((a) => a.textContent),
-  ).toEqual(["あなた待ち", "仕事の状態", "目標と優先度", "設定"]);
+  ).toEqual(["あなた待ち", "仕事の状態", "目標と優先度", "フロー", "設定"]);
 });
 
 it("AC-90 #803 #1547: 上の帯にエージェントの名前は出ない（名前は左の列で選ぶ）", async () => {

@@ -67,6 +67,9 @@ const usageText = `flywheel - flywheel の core を操作する CLI
   unbind <C-ID>   （紐づけを外す）
   settings set [--auto-cycle <on|off>] [--cycle-budget-usd <n>] [--max-run-budget-usd <n>] [--size-budget <S|M|L>.<impl|review>=<n>]... [--relayed --session <s> --quote <q>]
             （自動でサイクルを始めるか・サイクル 1 回の上限・1 回の実行の上限・大きさごとの実装・レビューの枠を .flywheel/agent.json に書き、そのファイルだけをコミットする。push しない）
+  connectors add-flow-operation --connector <委譲先の ID> --flow <フローの内部の名前> [--operation <操作の ID>] [--relayed --session <s> --quote <q>]
+            （form: flow の委譲先の操作の末尾に、そのフローを動かす操作を 1 つ .flywheel/connectors.json へ足し、そのファイルだけをコミットする。push しない。
+              --flow はワークスペースか組み込みにあり flow check を通るもの。--operation を省くと操作の ID はフローの内部の名前。同じ ID・同じフローの操作がすでにあれば足さない）
   goal list [--status <active|withdrawn|all>]   （目標の一覧。既定は active）
   goal add --statement <文> [--due <YYYY-MM-DD>] [--relayed --session <s> --quote <q>]   （目標を足す）
   goal edit <G-ID> [--statement <文>] [--due <YYYY-MM-DD> | --clear-due] [--relayed --session <s> --quote <q>]   （目標の文・期限を直す）
@@ -101,16 +104,16 @@ const usageText = `flywheel - flywheel の core を操作する CLI
   flow approve [--unit <u>] --input <選んだもの> [--note <文>] [--permission-mode <default|acceptEdits|auto>] <実行の識別>   （内部向け。フローの実行の、人がターミナルで答える関門を解く。自分のターミナルから実行し、確認に実行の識別を入力する。端末が無ければ断る。--permission-mode は、実行に記録が無いときに指定する。保留への回答で解くときは flywheel が --owner-hold <H-n> --permission-mode <値> --delegated-run <id> で呼び、値はその保留へのオーナーの回答から読む）
   flow cancel <実行の識別>   （内部向け）
   flow export <フローの名前>   （システムのフローの定義〔YAML だけ。指示文は書き出さない〕を .flywheel/flows/<名前>.yaml へ書き出す。そのファイルか <名前>/flow.yaml が既にあれば上書きせず誤り）
-  flow copy [--name <内部の名前>] [--display-name <表示名>] <元のフローの名前>   （システムかワークスペースのフローを、指示文とサブエージェントの定義の控えごと .flywheel/flows/<新しい名前>/ へ複製して、その絶対パスを出す。
+  flow copy [--name <内部の名前>] [--display-name <表示名>] [--json] <元のフローの名前>   （システムかワークスペースのフローを、指示文とサブエージェントの定義の控えごと .flywheel/flows/<新しい名前>/ へ複製して、その絶対パスを出す。--json なら、新しい内部の名前・表示名・絶対パス・写した指示文の本数を JSON で出す。
             元の名前は委譲と同じ探し方で、ワークスペースが先、無ければシステム。名前を省くと <元の名前>-copy・-copy-2…、表示名を省くと「<元の表示名> のコピー」・「<元の表示名> のコピー 2」…。
             元が検査を通らない・名前か表示名が使えないときは、何も作らずに 1。使っている名前は上書きしない。agents/ と origin/ は控えで、実行・検査・ハッシュに使わない。Git へはコミットしない）
   flow check [<フローの名前>...]   （定義をシステムと同じ検査にかける。名前が無ければ .flywheel/flows/*.yaml と */flow.yaml をすべて。
             ワークスペースに置いていない名前はシステムを検査する。すべて通れば 0、1 つでも通らなければ 1。--json で定義ごとの結果を JSON にする。
             複製したフローの派生元より新しい標準が出ていれば、テキストのその定義の行に「派生元より新しい標準が出た（<元の名前>）」と添える。知らせは結果と終了コードを変えず、複製は書き換えない）
-  flow list --json   （システムとワークスペースのフローの一覧を JSON で出す。表示名・出どころ・置き場の形・派生元・検査の結果・ハッシュを返す。
+  flow list --json   （システムとワークスペースのフローの一覧を JSON で出す。表示名・出どころ・置き場の形・派生元・用途・対象の AI・検査の結果・ハッシュを返す。
             各件の upstream_newer は、複製の派生元より新しい標準が出ていれば true〔出ていない・比べられないときは false〕。
             読むだけで、ワークスペースに何も書かない。検査を通らない定義があっても 0）
-  flow show --json <フローの名前>   （フロー 1 つのステップ・行き先・戻りの上限・指示文の場所・検査の結果・ハッシュを JSON で出す。名前は読み替えない。
+  flow show --json <フローの名前>   （フロー 1 つのステップ（予算・時間の上限・外せない線の材料・サブエージェントを含む）・行き先・戻りの上限・指示文の場所と全文・検査の結果・ハッシュを JSON で出す。名前は読み替えない。
             読むだけ。検査を通らなくても 0。名前がワークスペースにもシステムにも無ければ、何も出さずに 1。
             システムの指示文は、利用者のキャッシュの置き場へ書き出して、そのパスを返す。置き場がワークスペースの内側なら書き出さず、パスは空。
             upstream_newer は flow list と同じ）

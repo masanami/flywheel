@@ -238,6 +238,7 @@ function AgentBody({
         agentName,
         go,
         query: route.query,
+        flow: route.flow,
       });
     case "challenge":
       return (

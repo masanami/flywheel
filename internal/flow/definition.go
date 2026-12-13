@@ -95,6 +95,8 @@ type definition struct {
 	// userScripts は WorkspaceScripts の中身（相対パス → 中身）。flow copy が写す。
 	userScripts map[string][]byte
 	Problems    workflow.Problems
+	// UncheckedReason は検査を行えなかった理由（行えたなら空。flow list・flow show の読み取りだけが入れる）。
+	UncheckedReason string
 	// WF は検査を通った定義（ワークスペースの定義では写しから読んだもの）。
 	WF *workflow.Workflow
 	// stage はワークスペースの定義の写しのディレクトリ（システムは空）。
