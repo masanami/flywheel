@@ -510,6 +510,19 @@ test("フロー: 本物の serve で、デフォルトのフローの「複製�
   const copyableRow = defaultRows
     .filter({ has: page.getByTestId("flow-copy") })
     .first();
+  // 一覧が出るまで待つ。claude-harness のプラグインが入っていない環境（CI の e2e-real など）では、どの定義も検査できず「複製」が出ないので、
+  // この試験は実行できない（複製の API の試験は internal/server・internal/flow が行い、画面の振る舞いは web/e2e が確かめる）。
+  await expect(page.getByTestId("flow-group-default")).toBeVisible();
+  await expect(page.getByTestId("flow-group-custom")).toBeVisible();
+  await expect(page.getByTestId("flows-error")).toHaveCount(0);
+  const copyableCount = await page
+    .getByTestId("flow-row")
+    .filter({ has: page.getByTestId("flow-copy") })
+    .count();
+  test.skip(
+    copyableCount === 0,
+    "プラグインが無い環境では定義を検査できず、複製できる行が無い",
+  );
   await expect(copyableRow).toBeVisible();
   const sourceName = await copyableRow.getAttribute("data-flow");
   expect(sourceName).toBeTruthy();
