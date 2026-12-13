@@ -80,3 +80,17 @@ func TestJ2TicketV2_DisplayNameInInputAndPlanBody(t *testing.T) {
 		t.Errorf("plan body lacks %q:\n%s", want, body)
 	}
 }
+
+// ticket-light-v2（簡易フローの新しい定義。flywheel#1932）は「簡略な実装（Codex のレビュー・マージ前の確かめなし）（ticket-light-v2）」と表示され、
+// ticket-light の表示は変わらない。
+func TestJ2TicketLightV2_DisplayName(t *testing.T) {
+	t.Parallel()
+	for flow, want := range map[string]string{
+		"ticket-light-v2": "簡略な実装（Codex のレビュー・マージ前の確かめなし）（ticket-light-v2）",
+		"ticket-light":    "簡略な実装（ticket-light）",
+	} {
+		if got := flowLabel(flow); got != want {
+			t.Errorf("flowLabel(%s) = %q, want %q", flow, got, want)
+		}
+	}
+}
