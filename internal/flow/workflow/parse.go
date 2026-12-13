@@ -51,6 +51,7 @@ var (
 	reOutcome  = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)       // outcome の値
 	reAction   = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)       // pull-request・workspace の action の値（ensure-base のようにハイフンを含みうる）
 	reScript   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)     // command の run（スクリプト名）
+	reSlot     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)     // slot（枠の名前。#1968）
 	reToolName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`) // llm の tools の道具の名前
 	reRefInput = regexp.MustCompile(`^\$inputs\.([A-Za-z_][A-Za-z0-9_]*)$`)
 	reRefStep  = regexp.MustCompile(`^\$steps\.([a-z][a-z0-9-]*)((?:\.[A-Za-z_][A-Za-z0-9_]*)+)$`)
@@ -75,8 +76,8 @@ type kindSpec struct {
 // kinds は Go に登録されたステップ種類（§3.2）。PR-3 で llm と gate、PR-4 で select・workspace・pull-request を足した。
 // 種類を足すときは、ここと engine の実行器の両方に足す。
 var kinds = map[string]kindSpec{
-	"command": {keys: []string{"kind", "description", "run", "with", "output", "outcome_field", "exit", "timeout", "on"}},
-	"llm":     {keys: []string{"kind", "description", "prompt", "agent", "engine", "model", "effort", "pin_effort", "allow_pr_merge", "read_only", "session", "add_dirs", "tools", "with", "output", "budget_usd", "timeout", "on"}},
+	"command": {keys: []string{"kind", "description", "run", "with", "output", "outcome_field", "exit", "timeout", "slot", "on"}},
+	"llm":     {keys: []string{"kind", "description", "prompt", "agent", "engine", "model", "effort", "pin_effort", "allow_pr_merge", "read_only", "session", "add_dirs", "tools", "with", "output", "budget_usd", "timeout", "slot", "on"}},
 	"gate":    {keys: []string{"kind", "description", "type", "decider", "requested_action", "inputs", "observe", "contract_kind", "refresh", "run_record_basis", "with", "on"}},
 	// select は参照 1 つの enum 値をそのまま outcome にする（副作用なし）。with・output は持たない。
 	"select": {keys: []string{"kind", "description", "value", "on"}},
@@ -665,6 +666,8 @@ func (p *parser) step(id string, knode, n *yaml.Node) *Step {
 					s.Timeout = d
 				}
 			}
+		case "slot":
+			s.Slot, _ = p.matched(f.val, fw, reSlot)
 		case "prompt":
 			s.Prompt, _ = p.str(f.val, fw)
 		case "agent":

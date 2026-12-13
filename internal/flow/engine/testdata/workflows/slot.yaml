@@ -1,0 +1,16 @@
+# 枠（slot）を確かめる: slot を書いたステップは、宣言された本数までしか同時に動かない（#1968）。
+schema: harness.workflow/v1
+id: slot
+inputs:
+  started: { type: string, required: true }
+  release: { type: string, required: true }
+steps:
+  work:
+    kind: command
+    run: gated
+    slot: heavy
+    with: { started: $inputs.started, release: $inputs.release }
+    exit: { 0: finished }
+    timeout: 10m
+    on:
+      finished: { done: finished }
