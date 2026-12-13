@@ -38,7 +38,8 @@ func e2eFailV2(summary string) string {
 
 func reviewCleanV2() string { return claudeStructured(reviewResult("clean"), 0.5) }
 
-// qualityFails は品質の検査（偽のプラグインの runner）を、always なら毎回、そうでなければ 1 回だけ fail にする。
+// qualityFails は品質の検査の runner を、always なら毎回、そうでなければ 1 回だけ fail にする。ticket は偽のプラグインの runner、
+// ticket-v2 はシステムの資材の写し（scripts/lib/quality-check-runner.sh。プラグインに頼らない）を、同じ偽の runner に置き換える。
 func (f *fixture) qualityFails(always bool) {
 	f.t.Helper()
 	once := `if [ ! -e "` + filepath.Join(f.root, "quality-count") + `" ]; then
@@ -52,8 +53,9 @@ fi
 exit 1
 `
 	}
-	writeFile(f.t, filepath.Join(f.plugin, "scripts", "quality-check-runner.sh"), "#!/bin/bash\n"+once+
-		`printf '%s\n' '{"result":"pass","auto_fix":{},"gates":{"test":{"status":"pass"}}}'`+"\n", 0o755)
+	runner := "#!/bin/bash\n" + once + `printf '%s\n' '{"result":"pass","auto_fix":{},"gates":{"test":{"status":"pass"}}}'` + "\n"
+	writeFile(f.t, filepath.Join(f.plugin, "scripts", "quality-check-runner.sh"), runner, 0o755)
+	f.rewriteBuiltin("scripts/lib/quality-check-runner.sh", runner)
 }
 
 func (f *fixture) count(step string, started []string) int {

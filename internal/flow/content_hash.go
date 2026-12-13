@@ -42,6 +42,19 @@ func contentHash(files []contentFile) string {
 // システムのスクリプトが別のスクリプトを使うときは、この書き方にする（ほかの書き方で指したファイルはハッシュに入らない）。
 var reSiblingScript = regexp.MustCompile(`\$\(dirname "\$0"\)/([A-Za-z0-9_./-]+\.sh)`)
 
+// siblingScriptRefs は、定義のルートからの相対パス rel（スラッシュ区切り。scripts/ で始まる）のスクリプトの中身 data が、
+// "$(dirname "$0")/<相対パス>.sh" の書き方で呼ぶ・読み込むスクリプトを、定義のルートからの相対パス（整理済み）で返す。
+// bash が実行の時に解決する基準（rel のあるディレクトリ）と同じ基準で解決するので、版のハッシュ（definitionFiles）と
+// 利用者のスクリプトの検査（collectUserScripts）が同じ参照を同じパスに解決する。scripts/ の外へ出るパスもそのまま返す
+// （呼び出し側が扱いを決める）。
+func siblingScriptRefs(rel string, data []byte) []string {
+	var refs []string
+	for _, m := range reSiblingScript.FindAllSubmatch(data, -1) {
+		refs = append(refs, path.Join(path.Dir(rel), string(m[1])))
+	}
+	return refs
+}
+
 // definitionFiles は、読み込んで検査した定義 wf が使うファイルを、定義のルート（wf.Dir）から集める。
 // プラグインのスクリプト（scriptsDir）とエージェントは定義のルートの外なので入れない。
 func definitionFiles(wf *workflow.Workflow, scriptsDir string) ([]contentFile, error) {
@@ -66,9 +79,13 @@ func definitionFiles(wf *workflow.Workflow, scriptsDir string) ([]contentFile, e
 		if err != nil {
 			return err
 		}
-		for _, m := range reSiblingScript.FindAllSubmatch(b, -1) {
+		for _, target := range siblingScriptRefs(rel, b) {
+			// 写しの scripts/ の外を指す書き方は、読まない（写しの外を読まない。利用者のスクリプトは検査が誤りにする）。
+			if !strings.HasPrefix(target, workspaceScriptsDir+"/") {
+				continue
+			}
 			// 指す先が無い書き方（説明の中の例など）は、実行も読まないので入れない。
-			if err := addScript(path.Join(path.Dir(rel), string(m[1]))); err != nil && !errors.Is(err, os.ErrNotExist) {
+			if err := addScript(target); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
 		}

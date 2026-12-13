@@ -81,3 +81,41 @@ func TestShow_TaskDelegateShowsReviewFindingsCount(t *testing.T) {
 		t.Errorf("show text lists steps that are not reviews:\n%s", stdout)
 	}
 }
+
+// 利用者のスクリプトを変えて始め直した委譲は、記録のハッシュ（sha256）が変わる。タスクの詳細の「委譲先の実行」の区画は、
+// 記録のハッシュをそのまま写すので、先頭 12 文字も変わる（利用者のスクリプトの中身が入ったハッシュも、ほかのハッシュと同じ経路で出る）。
+func TestShow_TaskDelegateDefinitionPrefixFollowsTheRecordedHash(t *testing.T) { // AC-79b7367b
+	t.Parallel()
+	ws, id := approvedTasksWorkspace(t)
+	cid := challengeIDToInternalID(t, id)
+	coretest.InsertTaskContractRun(t, ws, cid, "ka", "tool", "ext-1", "running")
+	coretest.InsertTaskContractRun(t, ws, cid, "kb", "tool", "ext-2", "running")
+	// 1 バイトだけ違うスクリプトから作った 2 つのハッシュに見立てる（先頭から違う）。
+	before := "aaaaaaaaaaaa0123456789abcdef0123456789abcdef0123456789abcdef0123"
+	after := "bbbbbbbbbbbb0123456789abcdef0123456789abcdef0123456789abcdef0123"
+	coretest.Exec(t, ws, `UPDATE contract_run SET definition_source = 'workspace', definition_sha256 = ? WHERE external_run_id = 'ext-1'`, before)
+	coretest.Exec(t, ws, `UPDATE contract_run SET definition_source = 'workspace', definition_sha256 = ? WHERE external_run_id = 'ext-2'`, after)
+
+	doc := runJSON(t, ws, "show", id)
+	tasks := objectList(t, doc["tasks"], "tasks")
+	prefixes := map[string]bool{}
+	for _, task := range tasks[:2] {
+		d, ok := task["delegate"].(map[string]any)["definition"].(map[string]any)
+		if !ok {
+			t.Fatalf("task = %#v", task["delegate"])
+		}
+		prefixes[d["sha256_prefix"].(string)] = true
+	}
+	if !prefixes["aaaaaaaaaaaa"] || !prefixes["bbbbbbbbbbbb"] {
+		t.Errorf("sha256_prefix values = %v, want both aaaaaaaaaaaa and bbbbbbbbbbbb", prefixes)
+	}
+	code, stdout, stderr := runCLIRaw(t, "show", id, "--workspace", ws)
+	if code != 0 {
+		t.Fatalf("show exit = %d (stderr=%s)", code, stderr)
+	}
+	for _, want := range []string{"・ハッシュ aaaaaaaaaaaa\n", "・ハッシュ bbbbbbbbbbbb\n"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("show text lacks %q:\n%s", want, stdout)
+		}
+	}
+}

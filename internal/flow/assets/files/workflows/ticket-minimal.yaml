@@ -1,0 +1,449 @@
+# ticket-minimal: 最小のフロー（システムのフロー）。分析・設計・実装・試験・自分での見直し・コミットを 1 つの llm のステップ（delegate）の指示文に任せ、
+# 品質ゲート・PR・CI 待ち・レビュー待ち・マージは機械のステップで残す。ticket-v2 のレビュー待ちから後（review 以降と ci-pending・design-deviation）は ticket-v2 の写し。
+#
+#   resolve → (integration) → branch → workspace → delegate → sync → quality → publish → ci → review（レビュー待ち）→ …
+#
+# ticket-v2 との違い:
+#   - analyze・design-route・design・e2e-route・e2e・self-review・self-review-fix・commit・linux-ci を持たない。作業ブランチの名前は branch が feature/<鍵>-minimal と決める
+#   - delegate は agent を書かず、model・effort・pin_effort で起動する。品質ゲート（quality）の fail と CI（ci）の red は fix へ渡す
+#   - facts・limits.self_review は持たない（self-review が無い）。publish は residual_findings・review_unverified を渡さない
+#   - PR（publish）・レビュー待ち（review。contract_kind: review）・入れるステップ（land・merge・human-merge）は、ticket-v2 と同じく持つ
+schema: harness.workflow/v1
+id: ticket-minimal
+description: 最小の実装フロー（委譲 1 ステップ → 品質ゲート → PR → CI 待ち → レビュー待ち）。PR 作成後のレビュー・マージのラウンドまでを含む
+inputs:
+  issue:    { type: integer }       # 省略可。PR が閉じる対象（task_file があれば範囲の正本は文面のファイル）。issue も task_file も無ければ resolve が input_invalid
+  base:     { type: string }        # 省略可。resolve-ticket が I2 の優先順で決める
+  worktree: { type: string }        # 呼び出し元がスロットを払い出した場合だけ（§5.4）
+  task_file:        { type: string }  # タスクの文面のファイルの絶対パス（UTF-8 の Markdown）。あれば作業の範囲の正本
+  task_id:          { type: string }  # T-<番号>。作業ツリーとブランチの名前の鍵（task-<番号>）になる
+  uses_integration: { type: string }  # true | false。true なら宛先は統合ブランチ（integration/<challenge_id を小文字にしたもの>）に決まり、integration で確かめて作る（§5.6.3）
+  challenge_id:     { type: string }  # uses_integration が true のとき、統合ブランチの名前の鍵（resolve だけが名前の規則を知る）。false・無しのときは受けるだけ
+  challenge_issue:  { type: integer }  # 課題の取り込み元の Issue。uses_integration が true のとき、タスクの PR は Refs で書く（閉じるのは昇格の PR）
+  previous_branch:  { type: string }  # 委譲し直すときの前の実行のブランチ。あれば作業ブランチをこの名前に固定し、残った作業ツリーを引き継ぐ
+models:
+  main: opus
+  implementer: sonnet
+efforts:
+  main: xhigh
+  implementer: high                # delegate・fix の effort（定義の値で起動時に明示する）
+limits:
+  budget_usd: 40                    # この unit 全ラウンドの累計上限（ticket-v2 と同じ値）
+  rework: 3                         # 品質ゲート・CI からの差し戻し上限
+  step_continue: 2                  # 時間切れの待ち（respond-stalled）から、同じステップを続ける回数の上限（この unit の累計。尽きたら実行を失敗で終える。#1901）
+  continue: 2                       # 続ける待ち（review-continue）から、レビュー対応（respond）へ戻る回数の上限（この unit の累計。step_continue とは別。尽きたら review-human で止まる）
+  sync_resolve: 3                   # 取り込みの衝突を LLM に直させる回数（この unit の累計。sync・land-sync・merge-sync を合わせて数える）
+overridable:                        # 上書きで付け替えてよい遷移と候補（ticket-v2 と同じ）
+  routes:
+    merge-route.integration: [merge-review, human-merge]   # 統合ブランチ宛も人のマージにできる
+    sync.current: [quality, publish]                # publish は quality の省略
+    sync.synced: [quality, publish]                 # publish は quality の省略（sync.current と対で付け替える）
+    respond.pushed: [quality, ci]                   # ci は quality の省略（respond の push の後は PR が既にあるので publish を経ずに CI へ）
+    head-check.moved: [quality, publish]            # publish は quality の省略（レビュー待ちの間に head が動いたあと）
+  skips: [quality]                                  # quality（fail へ落ちうる）を省く付け替えを許す
+
+steps:
+  resolve:
+    kind: command
+    run: resolve-ticket             # scripts/resolve-ticket.sh: gh issue view＋Base:・Refs:・Closes: 行の抽出＋統合ブランチの remote 存在確認
+    with: { issue: $inputs.issue, base: $inputs.base, task_file: $inputs.task_file, task_id: $inputs.task_id,
+            uses_integration: $inputs.uses_integration, challenge_id: $inputs.challenge_id,
+            challenge_issue: $inputs.challenge_issue }
+    output: schemas/resolve-ticket.json
+    timeout: 2m
+    on:
+      ok: integration-route
+      base_missing: { fail: base_missing }          # I3: 作成を促して止まる（手順は output の message に載る）
+      links_invalid: { fail: links_invalid }        # Refs:・Closes: 行が読めない（直し方は output の message に載る。#305）
+      input_invalid: { fail: input_invalid }        # 入力どうしの条件・形が誤り（直し方は output の message に載る。§5.6.2）
+
+  integration-route:                                # 統合先を使う実行（uses_integration: true）だけ、統合ブランチを確かめて作る。外部は呼ばない
+    kind: select
+    value: $steps.resolve.integration
+    on: { create: integration, none: branch }
+
+  integration:                                      # 統合ブランチが origin に無ければ既定ブランチの先頭から作る（在れば動かさない）。作業ツリーの払い出しより前
+    kind: pull-request
+    action: ensure-base
+    with: { branch: $steps.resolve.base, from: $steps.resolve.default_branch }
+    on:
+      created:     branch
+      existing:    branch
+      refused:     { fail: integration_create_failed }   # origin が作ることを拒んだ（保護の決まり・権限・integration という名前のブランチが在る）
+      unavailable: { fail: remote_unavailable }          # origin へ届かない
+
+  branch:                                           # 作業ブランチの名前を決める（feature/<鍵>-minimal）。claude は呼ばない。分析のステップが無いので、名前はつなぎのスクリプトが決める
+    kind: command
+    run: ticket-minimal-branch                      # scripts/ticket-minimal-branch.sh: resolve の key から feature/<鍵>-minimal を返す
+    with: { key: $steps.resolve.key }
+    output: schemas/ticket-minimal-branch.json
+    timeout: 1m
+    on: { ok: workspace }
+
+  workspace:
+    kind: workspace
+    action: acquire
+    with: { issue: $steps.resolve.issue, key: $steps.resolve.key, branch: $steps.branch.branch,
+            base: $steps.resolve.base, provided: $inputs.worktree, previous_branch: $inputs.previous_branch }
+    on:
+      provided: delegate
+      created:  delegate
+      reused:   delegate
+      conflict: { fail: worktree_conflict }         # 別ブランチの worktree・未登録ディレクトリ・別のリポジトリ
+
+  delegate:                                         # 分析・設計・実装・試験・自分での見直し・コミットを丸ごと指示文に任せる。agent を書かない
+    kind: llm
+    model: $models.implementer
+    effort: $efforts.implementer
+    pin_effort: true                                # 子の環境の CLAUDE_CODE_EFFORT_LEVEL にこの effort を入れる
+    prompt: prompts/ticket-minimal-delegate.md
+    session: new
+    add_dirs: [ $steps.resolve.task_dir ]
+    with: { issue: $steps.resolve.issue, task_file: $steps.resolve.task_file }
+    output: schemas/ticket-v2-implement-result.json
+    budget_usd: 15
+    timeout: 90m
+    on:
+      pass:      sync
+      failure:   { fail: quality_gate }             # 初回 failure は再委譲しない
+      deviation: { gate: design-deviation, detail: $steps.delegate.deviation_report }
+
+  fix:                                              # スコープ付き修正（品質ゲート・CI の失敗だけを直す）。直した後は sync へ戻り、品質ゲートからやり直す
+    kind: llm
+    model: $models.implementer
+    effort: $efforts.implementer
+    pin_effort: true
+    prompt: prompts/ticket-minimal-fix.md
+    session: continue:delegate
+    with: { failure: $edge.failure }
+    output: schemas/fix-result.json
+    budget_usd: 8
+    timeout: 60m
+    on:
+      pass:      sync
+      failure:   { fail: quality_gate }
+      deviation: { gate: design-deviation, detail: $steps.fix.deviation_report }         # 逸脱は再試行しない
+
+  sync:                                             # 最初のレビュー待ちの前に、宛先の最新をマージのコミットで取り込む（push はしない）
+    kind: pull-request
+    action: sync
+    with: { base: $steps.resolve.base }             # expect_head は渡さない（まだ PR が無く、手元の作業ブランチが正本）
+    on:
+      current: quality
+      synced:  quality
+      conflict: { goto: sync-resolve, limit: sync_resolve, exhausted: { fail: sync_conflict } }
+      unresolved:     { fail: sync_conflict }
+      not_merge_only: { fail: sync_not_merge_only }
+      diverged:       { fail: branch_diverged }
+      head_moved:     { fail: local_head_mismatch } # expect_head を渡さないので、ここでは出ない
+      unavailable:    { fail: remote_unavailable }  # 戻るレビュー待ちがまだ無い
+
+  sync-resolve:
+    kind: llm
+    prompt: prompts/sync-resolve.md
+    model: $models.main
+    effort: $efforts.main
+    session: continue:delegate
+    with: { base: $steps.resolve.base }
+    output: schemas/sync-resolve-result.json
+    budget_usd: 4
+    timeout: 30m
+    on: { resolved: sync, failure: { fail: sync_conflict } }
+
+  quality:                                          # push するコミットに対して品質ゲートを機械で回し、結果を SHA と一緒に残す（PR へ出す先頭のコミットごとに 1 回）
+    kind: command
+    run: repo-quality-gate                          # scripts/repo-quality-gate.sh: base の .claude-harness/quality-gate.json → scripts/lib/quality-check-runner.sh（プラグインに頼らない）
+    with: { base: $steps.resolve.base }
+    output: schemas/quality-gate.json
+    outcome_field: result
+    timeout: 30m
+    on:
+      pass: publish
+      fail: { goto: fix, with: { failure: $steps.quality.failure_excerpt },
+              limit: rework, exhausted: { fail: quality_gate_red } }
+      undeclared: { fail: quality_gate_undeclared }  # 宣言が無い・読めない・ゲートが 1 つも走らない（直し方は output の message に載る）
+
+  publish:
+    kind: pull-request
+    with:
+      base: $steps.resolve.base
+      closes: $steps.resolve.closes                 # 既定は Issue 自身。Issue 本文の Closes: なし 行で 0（書かない。#305）。統合先を使う実行の取り込み元も 0
+      refs: $steps.resolve.refs                     # Issue 本文の Refs: 行（#305）と、統合先を使う実行の取り込み元
+      title: $steps.delegate.pr_title
+      summary: $steps.delegate.summary
+      behaviors: $steps.delegate.behaviors          # #304: 振る舞いの一覧（テスト名・ケース名・シグネチャと保証すること）
+      quality: $steps.delegate.outcome
+      unverified: $steps.delegate.unverified
+      cross_repo: $steps.delegate.cross_repo_attestation
+      criteria_tests: $steps.delegate.criteria_tests            # 受入基準と試験の対応表（PR の本文の「受入基準と試験の対応」の節）
+    on: { opened: ci, updated: ci }
+
+  ci:
+    kind: command
+    run: pr-ci-wait                                 # scripts/pr-ci-wait.sh → scripts/lib/ci-wait.sh（プラグインに頼らない）
+    with: { pr: $steps.publish.pr_number, base: $steps.resolve.base }   # base: CI の運用の宣言を読む宛先（#363）
+    output: schemas/ci-wait.json
+    outcome_field: ci
+    timeout: 20m
+    on:
+      green: review
+      none:  review                                 # PR にチェックが 1 つも現れない（CI 未設定）は止めず、green 相当で次へ進む
+      skipped: review                               # #363: 宣言が after-merge。PR では CI が走らない（マージの後だけ。待たない）
+      red:   { goto: fix, with: { failure: $steps.ci.failure_log_excerpt },
+               limit: rework, exhausted: { fail: ci_red } }
+      red_no_log: { gate: ci-pending }              # #278: 何を直すかの入力が無いので fix へ送らない（W1）
+      timeout: { retry: 1, exhausted: { gate: ci-pending } }   # Q10: 失敗にせずラウンドを区切る
+
+  ci-pending:                                       # CI を待ちきれなかった・失敗ログの無い red（新情報が無いので fix へは送らない。W1）
+    kind: gate
+    type: input
+    decider: any
+    requested_action: CI の結果から直すべき失敗を読み取れなかった（時間内に終わらなかった、または失敗ログが空だった）。CI を確かめてから recheck を渡して resume（止めるなら abort）
+    inputs: [recheck, abort]
+    on: { recheck: ci, abort: { fail: ci_timeout } }   # #278: 失敗ログが空で止まった場合も ci_timeout（呼び出し側から見える値なので据え置く）
+
+  review:                                           # ラウンドの区切り R1
+    kind: gate
+    type: input
+    decider: any
+    requested_action: PR のレビューを待つ。対応が要れば respond。この中身を宛先へ入れてよければ land（--approved-ref に通した先頭のコミット）。呼び出し元の側で反映まで済ませたなら ready を渡して resume
+    inputs: [respond, ready, land]
+    contract_kind: review                           # 接続契約で review（レビュー待ち）として見せる（受け付けを宣言した呼び出し元だけ。§5.6.1・#372）
+    refresh: pr-head                                # 待っている間に外から push されても、status が PR の先頭を取り直す（契約の commit が新しい先頭になる。§5.6.2）
+    on:
+      respond: { goto: respond, with: { note: $gate.note, note_source: review }, note: optional }   # #377: 添え書き（差し戻しの理由）を respond へ。無ければ空文字。note_source は添え書きの出どころの印（review＝レビュー待ち）
+      ready: { goto: merge-route, interrupted: { fail: interrupted_after_land } }   # 統合ブランチ宛なら merge-review → merge（land とは別の道）。入れ終えるかレビュー待ちへ戻るまで、runner が落ちたら失敗で終える
+      land: { goto: land, with: { approved_ref: $gate.approved_ref }, interrupted: { fail: interrupted_after_land } }   # 入れ終えるかレビュー待ちへ戻るまで、runner が落ちても別の待ちへ移らない（失敗で終える）
+
+  land:                                             # 先頭の一致と宛先の最新を含むことを確かめ、満たすときだけ入れる（squash。確かめと入れる操作は 1 つの段の中）
+    kind: pull-request
+    action: land
+    with: { pr: $steps.publish.pr_number, base: $steps.resolve.base, approved_ref: $edge.approved_ref }
+    on:
+      landed:   cleanup
+      behind:   land-sync
+      mismatch: { gate: review, detail: $steps.land.detail }
+      blocked:  { gate: review, detail: $steps.land.detail }
+      closed:       { fail: pr_closed }
+      merged_other: { fail: merged_unapproved }
+      base_changed: { fail: pr_base_changed }
+      not_confirmed: { fail: merge_not_confirmed }
+
+  land-sync:                                        # sync と同じ action。land が一致を確かめた PR の先頭（expect_head）から取り込む
+    kind: pull-request
+    action: sync
+    with: { base: $steps.resolve.base, expect_head: $steps.land.head_sha }
+    on:
+      current: land-push
+      synced:  land-push
+      conflict: { goto: land-sync-resolve, limit: sync_resolve, exhausted: { fail: sync_conflict } }
+      unresolved:     { fail: sync_conflict }
+      not_merge_only: { fail: sync_not_merge_only }
+      diverged:       { fail: branch_diverged }
+      head_moved:     { fail: local_head_mismatch }
+      unavailable:    { gate: review, detail: $steps.land-sync.detail }   # 何も変えていないのでレビュー待ちへ戻す
+
+  land-sync-resolve:                                # sync-resolve と同じ指示文。レビュー待ちは長いので session は new
+    kind: llm
+    prompt: prompts/sync-resolve.md
+    model: $models.main
+    effort: $efforts.main
+    session: new
+    with: { base: $steps.resolve.base }
+    output: schemas/sync-resolve-result.json
+    budget_usd: 4
+    timeout: 30m
+    on: { resolved: land-sync, failure: { fail: sync_conflict } }
+
+  land-push:                                        # 取り込んだコミットを push する（強制しない）。宛先へは入れず、新しい先頭を出してレビュー待ちへ戻る
+    kind: pull-request
+    action: push
+    with: { pr: $steps.publish.pr_number, base: $steps.resolve.base }
+    on:
+      pushed:    land-ci                            # flywheel#1915: 新しい先頭の CI を起動してから、レビュー待ちへ戻る
+      unchanged: { gate: review, detail: $steps.land-push.detail }
+      rejected:    { fail: push_rejected }
+      unavailable: { fail: push_failed }
+
+  land-ci:                                          # flywheel#1915: 取り込みで動いた新しい先頭の CI を起動する（取り込む前の先頭に、手動で起動した run があったときだけ）
+    kind: command
+    run: land-ci                                    # scripts/land-ci.sh: 結果は待たない（呼び出し元が、新しい先頭のチェックが終わるのを待ってから入れる）。linux-ci の規則は使わない
+    with: { base: $steps.resolve.base, head: $steps.land-push.head_sha, prev: $steps.land.head_sha }
+    output: schemas/land-ci.json
+    outcome_field: outcome
+    timeout: 5m
+    on:                                             # どの結果でも、取り込みの説明を添えてレビュー待ちへ戻る（起動できなくても止めない）
+      started:    { gate: review, detail: $steps.land-push.detail }
+      not_needed: { gate: review, detail: $steps.land-push.detail }
+      disabled:   { gate: review, detail: $steps.land-push.detail }
+      unverified: { gate: review, detail: $steps.land-push.detail }
+      step_timeout:   { gate: review, detail: $steps.land-push.detail }   # 時間切れ・スクリプトの誤り・型に合わない出力でも、push まで済んだ実行を失敗で終えない
+      step_error:     { gate: review, detail: $steps.land-push.detail }
+      invalid_output: { gate: review, detail: $steps.land-push.detail }
+
+  respond:
+    kind: llm
+    prompt: prompts/ticket-respond-continue.md               # /pr-review-respond を呼ぶ
+    model: $models.main
+    effort: $efforts.main
+    session: new
+    with: { pr: $steps.publish.pr_number, note: $edge.note, note_source: $edge.note_source }   # note は review・review-human の resume の添え書き（#377。無ければ空文字）。note_source は出どころ（review / human）
+    output: schemas/respond-result-continue.json
+    budget_usd: 8
+    timeout: 60m
+    on:
+      pushed:      quality                          # R4: respond が自分で push した後（強制しない）。quality → publish（既存の PR なので updated）→ ci（#339）。quality を省く上書き（pushed: ci）でも、コミットは返す時点で PR のブランチに在る
+      no_change:   head-check                       # #1528: 変更なしで返しても、head が品質ゲートを通らずに動いていれば quality を回し直す（head-check）
+      needs_human: { gate: review-human, detail: $steps.respond.human_question }           # R2 qcFailed・R3 design_change/critical
+      continue_only: { gate: review-continue, detail: $steps.respond.human_question }   # コミットを足さず、続けるかやり直せば進む見込み（答える者を問わない待ち）
+      step_timeout: { gate: respond-stalled }   # #1901
+
+  respond-stalled:                                 # #1901: レビュー対応が時間切れになった。実行を失敗で終わらせず、ここで止める
+    kind: gate
+    type: input
+    decider: any
+    requested_action: レビュー対応のステップが時間の上限で止められた（作業ツリーには、そこまでの作業が残っている）。continue で、同じ会話の続きから残りを進める（済んだ作業はやり直さない）。進んでいない・同じ所で繰り返していると読めるなら abort で止める
+    inputs: [continue, abort]
+    on:
+      continue: { goto: respond, with: { note: "", note_source: review }, limit: step_continue, exhausted: { fail: respond_timeout } }
+      abort: { fail: respond_timeout }
+
+  head-check:                                       # #1528: respond が変更なしで返したとき、head が品質ゲート（quality）を通らずに動いていないかを、レビュー待ちへ戻る前に確かめる
+    kind: command
+    run: head-check                                 # scripts/head-check.sh: PR のいまの head と、最後に PR へ出した head（publish の head_sha）を比べる。作業ツリーも PR の head へ進める
+    with: { pr: $steps.publish.pr_number, recorded: $steps.publish.head_sha }
+    output: schemas/head-check.json
+    outcome_field: outcome
+    timeout: 5m
+    on:
+      current: review                               # head は品質ゲートを通した版のまま。回し直さずにレビュー待ちへ戻る
+      moved:   quality                              # 人の push・統合の取り込みの push（land-push の後はレビュー待ちへ戻る）で動いた。この head で品質ゲートを回す
+                                                    # （quality → publish（既存の PR なので updated）→ ci → review）
+      unavailable: { gate: review, detail: $steps.head-check.detail }   # origin・gh へ届かない。何も変えていないのでレビュー待ちへ戻す（land-sync の unavailable と同じ）
+
+  review-human:
+    kind: gate
+    type: input
+    decider: human                                  # R2・R3 を 1 つのゲートのまま扱う（N2 で決定。PR-5 までに見直す）
+    requested_action: |-
+      レビュー対応・統合で人の判断が必要なため、止まりました（統合ブランチへマージできなかった場合を含みます）。
+      - respond: 添え書きを渡して、レビュー対応を続けます。具体的な指示があれば添え書きに書いてください（任意）。
+      - abort: この実行を中止し、失敗で終わります。
+      報告が表示されていない場合は、報告を取れていません。実行記録 .flywheel/flow/runs/<実行の識別>/ と flywheel flow status <実行の識別> のコマンドで確かめ、判断に必要な情報がそろうまでは続行しないでください。
+    inputs: [respond, abort]
+    on:
+      respond: { goto: respond, with: { note: $gate.note, note_source: human }, note: optional }   # #377: 人の判断・マージできなかった理由の添え書きも respond へ。note_source: human＝人の判断待ちの添え書き（全体が人の指示）
+      abort: { fail: aborted_by_human }
+
+  review-continue:                                  # 続ける・やり直すだけで進む待ち。答える者を問わない（decider: any）。人あての review-human とは別のゲート
+    kind: gate
+    type: input
+    decider: any
+    run_record_basis: true                          # 答える者は、この待ちを出した実行の記録を根拠に示してよい
+    requested_action: |-
+      レビュー対応のステップが、コミットを足さずに途中で返しました。コードも計画も範囲も変えずに、検査をやり直すか作業の続きを行えば進む見込みです。
+      - respond: レビュー対応を続けます。前回の報告の残りの作業（検査のやり直し・途中の作業の続き）を行います。
+      - abort: この実行を中止し、失敗で終わります。
+      報告の推奨だけでは判断せず、実行の記録で続けてよいと確かめられるときだけ respond を選んでください。
+    inputs: [respond, abort]
+    on:
+      respond: { goto: respond, with: { note: $steps.respond.human_question, note_source: continue }, limit: continue, exhausted: { gate: review-human, detail: $steps.respond.human_question } }
+      abort: { fail: aborted_by_caller }
+
+  merge-route:
+    kind: select
+    value: $steps.resolve.base_kind
+    on: { integration: merge-review, default: human-merge }
+
+  merge-review:                                     # 統合ブランチへ入れてよいかを確かめ、確かめた PR の先頭を返す（入れない）
+    kind: llm
+    prompt: prompts/ticket-merge-review.md
+    model: $models.main
+    effort: $efforts.main
+    session: new
+    with: { pr: $steps.publish.pr_number, base: $steps.resolve.base }
+    output: schemas/merge-review-result.json
+    budget_usd: 3
+    timeout: 30m
+    on: { approve: merge, blocked: { gate: review-human, detail: $steps.merge-review.summary } }
+
+  merge:                                            # land と同じ確かめに「宛先が既定ブランチでない」を足して入れる。先頭が reviewed_head と違えば入れない
+    kind: pull-request
+    action: land
+    with: { pr: $steps.publish.pr_number, base: $steps.resolve.base,
+            approved_ref: $steps.merge-review.reviewed_head, forbid_default_base: true }   # 規則 7 の例外（internal/flow/README.md）
+    on:
+      landed:   cleanup
+      behind:   merge-sync
+      mismatch: { gate: review-human, detail: $steps.merge.detail }
+      blocked:  { gate: review-human, detail: $steps.merge.detail }
+      closed:       { fail: pr_closed }
+      merged_other: { fail: merged_unapproved }
+      base_changed: { fail: pr_base_changed }
+      not_confirmed: { fail: merge_not_confirmed }
+
+  merge-sync:                                       # land-sync と同じ action。merge が一致を確かめた PR の先頭（expect_head）から取り込む
+    kind: pull-request
+    action: sync
+    with: { base: $steps.resolve.base, expect_head: $steps.merge.head_sha }
+    on:
+      current: merge-push
+      synced:  merge-push
+      conflict: { goto: merge-sync-resolve, limit: sync_resolve, exhausted: { fail: sync_conflict } }
+      unresolved:     { fail: sync_conflict }
+      not_merge_only: { fail: sync_not_merge_only }
+      diverged:       { fail: branch_diverged }
+      head_moved:     { fail: local_head_mismatch }
+      unavailable:    { gate: review, detail: $steps.merge-sync.detail }   # 何も変えていないのでレビュー待ちへ戻す
+
+  merge-sync-resolve:                               # land-sync-resolve と同じ指示文・上限
+    kind: llm
+    prompt: prompts/sync-resolve.md
+    model: $models.main
+    effort: $efforts.main
+    session: new
+    with: { base: $steps.resolve.base }
+    output: schemas/sync-resolve-result.json
+    budget_usd: 4
+    timeout: 30m
+    on: { resolved: merge-sync, failure: { fail: sync_conflict } }
+
+  merge-push:                                       # 取り込んだコミットを push する（強制しない）。宛先へは入れず、レビュー待ちへ戻る
+    kind: pull-request
+    action: push
+    with: { pr: $steps.publish.pr_number, base: $steps.resolve.base }
+    on:
+      pushed:    { gate: review, detail: $steps.merge-push.detail }
+      unchanged: { gate: review, detail: $steps.merge-push.detail }
+      rejected:    { fail: push_rejected }
+      unavailable: { fail: push_failed }
+
+  human-merge:                                      # R5: 既定ブランチへのマージは runtime が行わない
+    kind: gate
+    type: observe
+    decider: human                                  # observe 型なので TTY を要求しない（N1 で決定）
+    observe: pr-state                               # resume 時に gh で PR の実状態を確認
+    with: { pr: $steps.publish.pr_number }
+    requested_action: この PR のマージは人が行う（既定ブランチ宛と、上書きで統合ブランチ宛も人のマージにした場合）。マージ後に resume
+    on: { merged: cleanup, open: { gate: human-merge }, closed: { fail: pr_closed } }
+
+  design-deviation:
+    kind: gate
+    type: input
+    decider: human                                  # Q9: input 型の human ゲートは TTY 必須（§5.3）
+    requested_action: |-
+      設計・要件・作業範囲について人の判断が必要なため、止まりました。
+      報告の「対象の課題」「見つかった問題」「承認した計画との違い」「選べる操作ごとの結果」を読んで選んでください。
+      - follow-decision: 添え書きを指示として、修正（fix）のステップへ戻ります。
+        報告のどの案にするかと、具体的な指示を添え書きに書いてください。
+      - abort: この実行を中止し、失敗で終わります。
+      報告が表示されていない場合は、報告を取れていません。実行記録 .flywheel/flow/runs/<実行の識別>/ と flywheel flow status <実行の識別> のコマンドで確かめ、判断に必要な情報がそろうまでは続行しないでください。
+    inputs: [follow-decision, abort]
+    on:
+      follow-decision: { goto: fix, with: { failure: $gate.note } }  # 人の指示文を修正ステップへ
+      abort: { fail: aborted_by_human }
+
+  cleanup:
+    kind: workspace
+    action: release                                 # 自分が作った worktree だけを消す（P12 の 3 条件は到達経路で満たされる）
+    on: { released: { done: merged }, kept: { done: merged }, dirty: { done: merged_worktree_dirty } }
