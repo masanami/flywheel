@@ -1554,6 +1554,7 @@ export interface GoalListResponse {
 }
 
 export interface FlowListResponse {
+  flow_connectors: string[];
   flows: FlowListItem[];
   primary_engine: string;
 }
@@ -1604,6 +1605,7 @@ export interface FlowUsage {
 export interface FlowDetailResponse {
   check: FlowCheck;
   flow: FlowListItem;
+  flow_connectors: string[];
   limits: FlowLimit[];
   readable: boolean;
   steps: FlowDetailStep[];

@@ -15,6 +15,7 @@ import type {
   CycleStatus,
   CycleStopRequest,
   CycleStopResponse,
+  FlowCopyResponse,
   FlowDetailResponse,
   FlowListResponse,
   GoalAddRequest,
@@ -65,7 +66,7 @@ async function failure(res: Response, what: string): Promise<ApiError> {
   return new ApiError(code, message, res.status);
 }
 
-// 読み取りは GET（SSE は EventSource）。書き込みは下の post だけで、呼ぶのは計画の承認・完了確認・「サイクルを回す」・対話の欄・画面のボタン（選ぶだけの回答・取り込み・サイクルを止める）の POST に限る。
+// 読み取りは GET（SSE は EventSource）。書き込みは下の post だけで、呼ぶのは計画の承認・フローの複製・完了確認・「サイクルを回す」・対話の欄・画面のボタン（選ぶだけの回答・取り込み・サイクルを止める）の POST に限る。
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(path, {
     method: "GET",
@@ -250,6 +251,8 @@ export interface ScreenWriteApi {
     id: string,
     req: GoalWithdrawRequest,
   ): Promise<GoalResponse>;
+  // フローの複製（元の内部の名前を渡す。本文は無い。置き場はこのエージェントのカスタム。コミットの結果は応答の commit）。
+  flowCopy(name: string, flow: string): Promise<FlowCopyResponse>;
 }
 
 export type ApiClient = ReadApi &
@@ -386,6 +389,10 @@ const screenWriteApi: ScreenWriteApi = {
   goalAdd: (name, req) => post<GoalResponse>(`${ws(name)}/goals/add`, req),
   goalEdit: (name, id, req) =>
     post<GoalResponse>(`${ws(name)}/goals/${encodeURIComponent(id)}/edit`, req),
+  flowCopy: (name, flow) =>
+    post<FlowCopyResponse>(
+      `${ws(name)}/flows/${encodeURIComponent(flow)}/copy`,
+    ),
   goalWithdraw: (name, id, req) =>
     post<GoalResponse>(
       `${ws(name)}/goals/${encodeURIComponent(id)}/withdraw`,
@@ -455,6 +462,7 @@ export const api: ApiClient = {
   goalAdd: (n, r) => impl.goalAdd(n, r),
   goalEdit: (n, i, r) => impl.goalEdit(n, i, r),
   goalWithdraw: (n, i, r) => impl.goalWithdraw(n, i, r),
+  flowCopy: (n, f) => impl.flowCopy(n, f),
 };
 
 export const eventsPath = "/api/v1/events";

@@ -5,6 +5,7 @@
 import type { ApiClient } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
 import type {
+  FlowCopyResponse,
   FlowDetailResponse,
   FlowListItem,
   FlowListResponse,
@@ -182,25 +183,74 @@ const CUSTOM: FlowListItem[] = [
   }),
 ];
 
+// 宣言の form: flow の委譲先の ID（alpha は 1 つ、beta は 0）。画面が出すコマンドの --connector の入り方を両方確かめられるようにする。
+const CONNECTORS: Record<string, string[]> = { alpha: ["flow-runner"] };
+
+// 複製の口の偽物。複製するたびに、カスタムの行を 1 つ足す（元の表示名 + 「 のコピー」「 のコピー 2」…）。置き場はこの偽のストアの中だけ。
 export function flowsMock(
   ctx: MockContext,
-): Pick<ApiClient, "flows" | "flowDetail"> {
+): Pick<ApiClient, "flows" | "flowDetail" | "flowCopy"> {
+  const copies: Record<string, FlowListItem[]> = {};
+  const all = (name: string): FlowListItem[] => [
+    ...(copies[name] ?? []),
+    ...CUSTOM,
+    ...SYSTEM,
+  ];
   return {
     async flowDetail(name, flow): Promise<FlowDetailResponse> {
       await ctx.wait();
       ctx.wsOf(name);
-      const found = [...CUSTOM, ...SYSTEM].find((f) => f.name === flow);
+      const found = all(name).find((f) => f.name === flow);
       if (!found)
         throw new ApiError("not_found", "そのフローはありません", 404);
-      return structuredClone(detailFor(found));
+      return structuredClone(detailFor(found, CONNECTORS[name] ?? []));
     },
     async flows(name): Promise<FlowListResponse> {
       await ctx.wait();
       ctx.wsOf(name);
       return structuredClone({
-        flows: [...CUSTOM, ...SYSTEM],
+        flow_connectors: CONNECTORS[name] ?? [],
+        flows: all(name),
         primary_engine: name === "beta" ? "codex" : "claude",
       });
+    },
+    async flowCopy(name, flow): Promise<FlowCopyResponse> {
+      await ctx.wait();
+      ctx.wsOf(name);
+      const src = all(name).find((f) => f.name === flow);
+      if (!src) throw new ApiError("not_found", "そのフローはありません", 404);
+      if (!src.copyable)
+        throw new ApiError("invalid_input", "このフローは複製できません", 400);
+      const same = (copies[name] ?? []).filter(
+        (f) => f.derived?.name === flow,
+      ).length;
+      const suffix = same === 0 ? " のコピー" : ` のコピー ${same + 1}`;
+      const made = item({
+        name: `${flow}-copy${same === 0 ? "" : `-${same + 1}`}`,
+        custom: true,
+        display_name: `${src.display_name}${suffix}`,
+        version: null,
+        purpose: src.purpose,
+        engine: src.engine,
+        derived: {
+          changed_since_copy: false,
+          display_name: src.display_name,
+          found: true,
+          hash_short: "5e6f7a8b",
+          name: src.name,
+          readable: true,
+          version: src.version,
+        },
+        diff_summary: "差なし",
+      });
+      copies[name] = [made, ...(copies[name] ?? [])];
+      return {
+        commit: { commit: "0123abc", detail: null, outcome: "committed" },
+        display_name: made.display_name,
+        name: made.name,
+        prompts_copied: 3,
+        source: src.name,
+      };
     },
   };
 }

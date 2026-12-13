@@ -1,4 +1,5 @@
 import type { FlowListItem } from "../../api/types.gen.ts";
+import { CopyButton, type CopyControl } from "./copy.tsx";
 import type { FlowGroups } from "./model.ts";
 import { flowKey } from "./model.ts";
 import {
@@ -21,13 +22,15 @@ import {
 } from "./words.ts";
 
 // 一覧（カスタム・デフォルト・畳んだ「そのほかのフロー」）。行の名前を押すとそのフローの「詳細」が開く（「開く」のボタンは置かない）。
-// 「操作」の欄は場所だけ（複製のボタンは別の区切りで足す）。
+// 「操作」の欄は「複製」のボタン（複製できる定義の行だけ）。
 export function FlowList({
   groups,
   agentName,
+  copy,
 }: {
   groups: FlowGroups;
   agentName: string;
+  copy: CopyControl;
 }) {
   return (
     <>
@@ -40,7 +43,12 @@ export function FlowList({
           <h3 id="flow-custom-heading">{CUSTOM_HEADING}</h3>
           <small className="flow-sub">{customSub(agentName)}</small>
         </div>
-        <FlowTable rows={groups.custom} agentName={agentName} custom />
+        <FlowTable
+          rows={groups.custom}
+          agentName={agentName}
+          custom
+          copy={copy}
+        />
       </section>
       <section
         className="flow-group"
@@ -59,6 +67,7 @@ export function FlowList({
           rows={groups.defaults}
           agentName={agentName}
           custom={false}
+          copy={copy}
         />
       </section>
       <details
@@ -68,7 +77,12 @@ export function FlowList({
         <summary>
           <h3 className="flow-others-heading">{OTHERS_HEADING}</h3>
         </summary>
-        <FlowTable rows={groups.others} agentName={agentName} custom={false} />
+        <FlowTable
+          rows={groups.others}
+          agentName={agentName}
+          custom={false}
+          copy={copy}
+        />
       </details>
     </>
   );
@@ -78,10 +92,12 @@ function FlowTable({
   rows,
   agentName,
   custom,
+  copy,
 }: {
   rows: FlowListItem[];
   agentName: string;
   custom: boolean;
+  copy: CopyControl;
 }) {
   if (rows.length === 0) return <p className="hint">{EMPTY_GROUP_TEXT}</p>;
   return (
@@ -127,7 +143,9 @@ function FlowTable({
             <td data-testid="flow-check">
               <CheckText check={f.check} />
             </td>
-            <td data-testid="flow-operation" />
+            <td data-testid="flow-operation">
+              <CopyButton flow={f} control={copy} />
+            </td>
           </tr>
         ))}
       </tbody>

@@ -181,3 +181,35 @@ export const CHECK_UNREADABLE_TEXT =
   "構文として読めないので、グラフは出せません。";
 export const problemWhere = (file: string, line: number | null): string =>
   line === null ? file : `${file}:${line}`;
+
+// ---- 複製・選べるようにする道の案内 ----
+
+export const COPY_BUTTON_LABEL = "複製";
+export const COPYING_LABEL = "複製しています…";
+export const COPY_FAILED_TEXT = "複製できませんでした";
+// 委譲先が 1 つに決まらないとき（0 か複数）の --connector の値。
+export const CONNECTOR_PLACEHOLDER = "<委譲先の ID>";
+
+// 宣言に操作を足すコマンド。--connector は、form: flow の委譲先がちょうど 1 つならその ID、0 か複数なら <委譲先の ID> のまま。
+export const addOperationCommand = (
+  connectors: readonly string[],
+  flow: string,
+): string =>
+  `flywheel connectors add-flow-operation --connector ${
+    connectors.length === 1
+      ? (connectors[0] ?? CONNECTOR_PLACEHOLDER)
+      : CONNECTOR_PLACEHOLDER
+  } --flow ${flow}`;
+
+export const NOT_SELECTED_TEXT =
+  "新しい名前の複製は、そのままではタスクで選ばれません。選べるようにするには、次のコマンドで宣言に操作を足します。";
+export const askToSelectText = (displayName: string): string =>
+  `対話で「${displayName} を計画で選べるようにして」と頼むこともできます。`;
+export const COPY_COMMIT_FAILED_TEXT =
+  "複製はできましたが、コミットできませんでした。";
+export const COPY_COMMIT_IGNORED_TEXT =
+  "複製はできましたが、Git の除外の対象なので、コミットしていません。";
+export const COPY_COMMIT_NOT_GIT_TEXT =
+  "複製はできましたが、Git の作業ツリーではないので、コミットしていません。";
+export const copyPlacedText = (agentName: string): string =>
+  `置き場所: カスタム（${agentName}）`;

@@ -248,15 +248,36 @@ export const UNREADABLE_NAME = "broken-syntax";
 export const REAL_NAME = ticketDetail.flow.name;
 
 // 一覧の 1 行から詳細を作る。検査の結果と使われ方などの頭の値は、一覧の行と同じ（本物の API と同じく、詳細の flow は一覧の行の形）。
-export function detailFor(f: FlowListItem): FlowDetailResponse {
+export function detailFor(
+  f: FlowListItem,
+  flowConnectors: string[] = [],
+): FlowDetailResponse {
   if (f.name === UNREADABLE_NAME)
-    return { check: f.check, flow: f, limits: [], readable: false, steps: [] };
+    return {
+      check: f.check,
+      flow: f,
+      flow_connectors: flowConnectors,
+      limits: [],
+      readable: false,
+      steps: [],
+    };
   if (f.name === REAL_NAME) {
     const real = structuredClone(ticketDetail) as unknown as FlowDetailResponse;
-    return { ...real, check: f.check, flow: f };
+    return {
+      ...real,
+      check: f.check,
+      flow: f,
+      flow_connectors: flowConnectors,
+    };
   }
   // 複製したフロー（派生元の記録があるもの）は、プロンプトの出どころが複製で、サブエージェントの控えを持つ。
   const body =
     f.derived !== null ? handmade(true) : f.custom ? tiny() : handmade(false);
-  return { check: f.check, flow: f, readable: true, ...body };
+  return {
+    check: f.check,
+    flow: f,
+    flow_connectors: flowConnectors,
+    readable: true,
+    ...body,
+  };
 }

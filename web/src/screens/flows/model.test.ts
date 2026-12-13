@@ -34,6 +34,7 @@ const derivedFrom = (name: string, found = true) => ({
   version: null,
 });
 const list = (flows: FlowListItem[], primary = "claude"): FlowListResponse => ({
+  flow_connectors: [],
   flows,
   primary_engine: primary,
 });

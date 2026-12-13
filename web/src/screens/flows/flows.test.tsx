@@ -52,6 +52,7 @@ const derived = (p: Partial<FlowDerived> & { name: string }): FlowDerived => ({
 });
 
 const SAMPLE: FlowListResponse = {
+  flow_connectors: ["tool"],
   primary_engine: "claude",
   flows: [
     flow({
@@ -140,7 +141,14 @@ const detailBodies = (body: FlowListResponse): Record<string, unknown> =>
   Object.fromEntries(
     body.flows.map((f) => [
       `/api/v1/workspaces/alpha/flows/${f.name}`,
-      { check: f.check, flow: f, limits: [], readable: true, steps: [] },
+      {
+        check: f.check,
+        flow: f,
+        flow_connectors: body.flow_connectors,
+        limits: [],
+        readable: true,
+        steps: [],
+      },
     ]),
   );
 const notFound = () =>
@@ -302,6 +310,7 @@ it("AC-f6de6071・用途と対象の AI だけで欄が決まる: カスタム�
 
 it("同じ名前でシステムのフローを置き換えるカスタムは、置き換えの行も文も無い、ふつうのカスタムの行として出る", async () => {
   const body: FlowListResponse = {
+    flow_connectors: [],
     primary_engine: "claude",
     flows: [
       flow({ name: "same", custom: true, version: null }),
@@ -428,6 +437,7 @@ it("使われ方: 使用中（使われる組み込みの名前つき）・計�
 
 it("委譲先の宣言を読めないときは、使われ方に宣言を読めないことを出し、ほかの欄は出す", async () => {
   const body: FlowListResponse = {
+    flow_connectors: [],
     primary_engine: "claude",
     flows: [
       flow({
@@ -469,7 +479,7 @@ it("AC-05ce1d6c: 定義の検査は「通過」「誤り N 件」、検査でき
   expect(check("base-1").textContent).toBe("通過");
 });
 
-it("説明を名前の下に出し、「開く」ボタンは置かず、「操作」の欄は場所だけ（ボタンは無い）", async () => {
+it("説明を名前の下に出し、「開く」ボタンは置かず、「操作」の欄には複製できる行にだけ「複製」を置く（複製の振る舞いは copy.test.tsx）", async () => {
   await open();
   await screen.findByTestId("flow-group-custom");
   expect(
@@ -477,12 +487,11 @@ it("説明を名前の下に出し、「開く」ボタンは置かず、「操�
   ).toBe("手を入れた形");
   expect(within(rowOf("mine-d")).queryByTestId("flow-description")).toBeNull();
   expect(screen.queryByRole("button", { name: /開く/ })).toBeNull();
-  expect(screen.queryByRole("button", { name: /複製/ })).toBeNull();
   expect(
     screen.getAllByRole("columnheader", { name: "操作" }).length,
   ).toBeGreaterThan(0);
   for (const cell of screen.getAllByTestId("flow-operation")) {
-    expect(cell.textContent).toBe("");
+    expect(cell.textContent === "" || cell.textContent === "複製").toBe(true);
   }
 });
 
