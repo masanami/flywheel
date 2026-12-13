@@ -1680,6 +1680,20 @@ export interface FlowLimitRef {
   value: number | null;
 }
 
+export interface FlowCopyResponse {
+  commit: FlowCopyCommit;
+  display_name: string;
+  name: string;
+  prompts_copied: number;
+  source: string;
+}
+
+export interface FlowCopyCommit {
+  commit: string | null;
+  detail: string | null;
+  outcome: string;
+}
+
 export const CARD_ACTION_CODES = [
   "approve_plan",
   "approve_completion",
