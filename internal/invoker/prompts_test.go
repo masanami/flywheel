@@ -205,10 +205,10 @@ func TestCheckPromptSizes_ExactLimitPasses_OneByteOverFails(t *testing.T) {
 	limits := map[string]int{
 		"j1.md":   5095,
 		"j10.md":  6144,
-		"j2.md":   23372,
+		"j2.md":   23324,
 		"j3.md":   8192,
 		"j5.md":   17539,
-		"j6.md":   6144,
+		"j6.md":   6583,
 		"j8.md":   8192,
 		"sv.md":   9934,
 		"chat.md": 6912,
@@ -556,6 +556,22 @@ func TestInstructions_J8CriteriaExecutableAndNoToolSpecificTerms(t *testing.T) {
 	}
 	if strings.Contains(got, "応答の本文") {
 		t.Errorf("Instructions(J8) must put the withheld evidence in the withheld field, not the response body")
+	}
+}
+
+// #1937: 入れた後・本番への反映の後でしか確かめられない観察は達成の条件に入れず、期待の欄へ別に書かせる。
+func TestInstructions_J8KeepsPostMergeObservationOutOfCriteria(t *testing.T) {
+	got, err := Instructions(core.JudgmentJ8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"入れた後や本番への反映の後でしか確かめられない観察は、達成の条件に入れない",
+		"期待の欄へ「入れた後の確かめ」として書く",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Instructions(J8) lacks %q", want)
+		}
 	}
 }
 
@@ -1071,17 +1087,23 @@ func TestInstructions_J4HasNoEmbeddedInstructions(t *testing.T) {
 	}
 }
 
-// j2.md は、簡略なフローを選んでよいタスクの 3 つの種類・簡略にしないもの・迷ったら標準のフローを選ぶことを書く。
-func TestJ2Prompt_SaysWhenToChooseTheLightFlow(t *testing.T) {
+// j2.md は、簡略なフローを既定にすること・標準のフローを選ぶのは戻せないものに触るタスクだけであること・標準を選ぶ理由にしないものを書く
+// （2026-12-13 のオーナーの決定。前の基準〔簡略を選んでよい 3 つの種類・迷ったら標準〕は書かない）。
+func TestJ2Prompt_SaysTheLightFlowIsTheDefault(t *testing.T) {
 	ins, err := Instructions(core.JudgmentJ2)
 	if err != nil {
 		t.Fatalf("Instructions(J2): %v", err)
 	}
+	line := promptLine(t, ins, "- フローは簡略なフロー（ticket-light）を既定にする。")
+	requirePhrases(t, "j2.md", line,
+		"標準のフロー（ticket）を選ぶのは、戻せないもの（ストアの移行・main へ入れる操作の判定・承認の扱い）に触るタスクだけ",
+		"core・API・出力の形・新しい画面に触ること、ファイル数や受入基準の件数が多いことは、標準を選ぶ理由にしない")
+	for _, gone := range []string{"迷ったら標準のフロー", "簡略なフロー（ticket-light）を選んでよいのは"} {
+		if strings.Contains(ins, gone) {
+			t.Errorf("j2.md still contains %q", gone)
+		}
+	}
 	for _, want := range []string{
-		"簡略なフロー", "ticket-light",
-		"文書だけの変更", "振る舞いを変えない小さな直し", "小さなコードの直し", // AC-64
-		"ストアの版・承認・権限・クリティカル設計に触れるものは簡略にしない", // AC-65
-		"迷ったら標準のフロー", // AC-66
 		"flow_reason",
 	} {
 		if !strings.Contains(ins, want) {

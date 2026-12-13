@@ -339,19 +339,17 @@ func TestTicketV2E2ETargetRoutesThroughE2E(t *testing.T) {
 }
 
 // AC-5cc101e7・AC-d18440dc: self-review が直すべき指摘ありを返すと self-review-fix へ進み、pass で self-review へ戻る。
-// quality が失敗すると fix へ進み、fix の pass は commit へ直接進まず e2e-route から self-review を通る。
+// quality が失敗すると待ち（quality-failed）で止まり、fix を渡すと fix へ進む。fix の pass は commit へ直接進まず e2e-route から self-review を通る。
 func TestTicketV2ReviewFindingsAndQualityFailGoBackThroughReview(t *testing.T) {
 	f := newV2Fixture(t, analyzeV2("no", "no"), implementOKV2(), claudeStructured(reviewResult("findings"), 0.5), fixPass(),
 		claudeStructured(reviewResult("clean"), 0.5), commitOK(), fixPass(), claudeStructured(reviewResult("clean"), 0.5), commitOK())
 	f.qualityFails(false)
 	id := f.startV2()
-	w := waitEnd(f, id)
-	if w.State != "waiting" || w.RequestedAction == nil || w.RequestedAction.Kind != "review" {
-		t.Fatalf("state %s (%s), want waiting at review", w.State, w.Summary)
-	}
+	f.sendQualityFailureToFix(id) // #1901: 落ちたら待ちで止まる。fix で直すステップへ回す
+	f.reviewWait(id)
 	joined := strings.Join(f.lightEvents(id).all, " ")
 	mustContainAll(t, joined, "self-review:findings→self-review-fix", "self-review-fix:pass→self-review", "self-review:clean→commit",
-		"quality:fail→fix", "fix:pass→e2e-route", "e2e-route:no→self-review", "quality:pass→publish")
+		"quality:fail→quality-failed", "quality-failed:fix→fix", "fix:pass→e2e-route", "e2e-route:no→self-review", "quality:pass→publish")
 	if strings.Contains(joined, "fix:pass→commit") {
 		t.Errorf("fix went to commit directly: %s", joined)
 	}

@@ -262,3 +262,18 @@ func TestTicketV2ImplementResultSchema(t *testing.T) {
 		}
 	}
 }
+
+// ticket-v2 の実装は、設計を遷移で受ける（$edge.design）。時間切れの待ち（implement-stalled）から実装へ戻る遷移は、設計を空で渡す
+// （待ちからの遷移では、もとの設計を参照できない）。もとの設計は引き継いだ会話の中に残っているので、実装の 2 つの指示文は、
+// 続きの実行では前の依頼の設計に引き続き従うよう求める（flywheel#1901）。
+func TestTicketV2ImplementContinuesAfterATimeoutWithTheDesignOfTheSameConversation(t *testing.T) {
+	c := parseEmbedded(t, "ticket-v2").Step("implement-stalled").OnFor("continue")
+	if c == nil || len(c.With) != 1 || c.With[0].Name != "design" || c.With[0].Value.Ref != nil || c.With[0].Value.Literal != "" {
+		t.Fatalf("implement-stalled.on.continue = %+v, want it to pass an empty design", c)
+	}
+	for _, name := range []string{"ticket-v2-implement.md", "ticket-v2-implement-acceptance-only.md"} {
+		if !hasSentenceWith(readPrompt(t, name), "【続きの実行】", "`inputs.design` は空で渡る", "前の依頼に設計があったなら", "引き続き従う") {
+			t.Errorf("%s does not ask a continued run to keep following the design of the earlier request", name)
+		}
+	}
+}

@@ -201,7 +201,7 @@ func (f *fixture) advanceBase(file, content string) string {
 	return git(f.t, clone, "rev-parse", "HEAD")
 }
 
-// behind なら、宛先の最新をマージのコミットで取り込んで push し、レビュー待ちへ戻る。rebase も強制 push もしない
+// behind なら、宛先の最新をマージのコミットで取り込み、品質ゲート（quality）を通して push し、レビュー待ちへ戻る。rebase も強制 push もしない
 // （元の先頭が、新しい先頭の 1 つ目の親として残る）。origin は強制 push を拒む。
 func TestMergeBehindSyncsWithAMergeCommitAndReturnsToReview(t *testing.T) {
 	f, id, head := mergeReviewRun(t)
@@ -212,7 +212,7 @@ func TestMergeBehindSyncsWithAMergeCommitAndReturnsToReview(t *testing.T) {
 	f.ready(id)
 	f.reviewWait(id)
 
-	f.assertPath(id, "merge:behind→merge-sync", "merge-sync:synced→merge-push", "merge-push:pushed→review")
+	f.assertPath(id, "merge:behind→merge-sync", "merge-sync:synced→quality", "quality:pass→publish", "publish:updated→ci", "linux-ci:not_needed→review")
 	if n := f.merges(); n != 0 {
 		t.Errorf("gh pr merge was called %d times", n)
 	}
@@ -220,12 +220,13 @@ func TestMergeBehindSyncsWithAMergeCommitAndReturnsToReview(t *testing.T) {
 	if got, want := git(t, f.origin, "rev-list", "--parents", "-n", "1", pushed), pushed+" "+head+" "+baseHead; got != want {
 		t.Errorf("the pushed head and its parents = %q, want %q (a merge commit on top of the reviewed head)", got, want)
 	}
-	if u := f.load(id).Unit(mainUnit); !strings.Contains(u.Gate.Detail, "宛先へは入れていない") {
-		t.Errorf("the review wait lacks the merge-push detail: %q", u.Gate.Detail)
+	if got := f.lastQualitySHA(id); got != pushed {
+		t.Errorf("quality_gate.commit_sha = %s, want the pushed PR head %s", got, pushed)
 	}
 }
 
-// 取り込みが衝突したら merge-sync-resolve が直し、マージのコミットを push してレビュー待ちへ戻る。
+// 取り込みが衝突したら merge-sync-resolve が直し、直したマージのコミットも品質ゲートを通してから push してレビュー待ちへ戻る
+// （衝突を直した後の再入の取り込みは synced で返る）。
 func TestMergeSyncConflictIsResolvedByTheResolveStep(t *testing.T) {
 	f, id, _ := mergeReviewRun(t)
 	wt := f.load(id).Unit(mainUnit).ActiveWorkspace()
@@ -245,8 +246,11 @@ func TestMergeSyncConflictIsResolvedByTheResolveStep(t *testing.T) {
 	f.ready(id)
 	f.reviewWait(id)
 
-	f.assertPath(id, "merge:behind→merge-sync", "merge-sync:conflict→merge-sync-resolve", "merge-sync-resolve:resolved→merge-sync", "merge-push:pushed→review")
+	f.assertPath(id, "merge:behind→merge-sync", "merge-sync:conflict→merge-sync-resolve", "merge-sync-resolve:resolved→merge-sync", "merge-sync:synced→quality", "quality:pass→publish", "linux-ci:not_needed→review")
 	git(t, f.origin, "merge-base", "--is-ancestor", head, f.originHead())
+	if got := f.lastQualitySHA(id); got != f.originHead() {
+		t.Errorf("quality_gate.commit_sha = %s, want the pushed PR head %s", got, f.originHead())
+	}
 }
 
 // merge-review の後、入れている間に runner が居なくなったら、別の待ちへ移らずに失敗で終える。

@@ -414,7 +414,7 @@ func FromPlanView(p *core.PlanView) PlanOverviewResponse {
 	}}
 }
 
-// TaskCompleteResponse は `flywheel task mark-done` の出力。
+// TaskCompleteResponse は `flywheel task mark-done`・`flywheel task set-flow` の出力。
 type TaskCompleteResponse struct {
 	Task Task `json:"task"`
 }

@@ -67,6 +67,7 @@ export const STEP_STAGES: Record<string, FlowStage> = {
   "land-sync": "merge",
   "land-sync-resolve": "merge",
   "land-push": "merge",
+  "land-ci": "merge",
   "merge-route": "merge",
   "merge-review": "merge",
   merge: "merge",

@@ -237,3 +237,88 @@ func loadJ8LimitHit(ctx context.Context, tx *sql.Tx, limit int) (*judgmentLimitH
 	}
 	return &judgmentLimitHit{Judgment: JudgmentJ8, Count: count, Limit: limit, Last: *last}, nil
 }
+
+// judgmentBudgetRepeatLimit は、同じ入力・同じ上限額のまま、結果 budget_exhausted で終わった判断点の run を
+// 自動で呼び直す回数の上限（flywheel#1925）。上限額だけで決まる失敗は何度呼び直しても同じ結果になるので、
+// failure_limit（宣言）とは別の定数にする。
+const judgmentBudgetRepeatLimit = 2
+
+// judgmentBudgetLoopHit は、同じ入力のまま上限額に当たり続けている判断点の検出。
+type judgmentBudgetLoopHit struct {
+	Judgment JudgmentPoint
+	Count    int
+	// MaxBudgetMicros は、数えた run のうち最も新しいものの上限額。
+	MaxBudgetMicros int64
+}
+
+func (h *judgmentBudgetLoopHit) detail() string {
+	return fmt.Sprintf("%s: %d consecutive budget_exhausted runs with the same input (limit %d, run budget %.2f USD); raise the judgment budget or run it for this challenge by ID",
+		h.Judgment, h.Count, judgmentBudgetRepeatLimit, microsToUSD(h.MaxBudgetMicros))
+}
+
+// loadJudgmentBudgetLoopHit は、課題の判断点 j の run を、課題の現在の版に限って新しい方から読み、
+// 「結果が budget_exhausted・その run の上限額がいまの上限額 budgetMicros 以上・その run の開始より後に
+// 課題の未分類の発生が増えていない」run が judgmentBudgetRepeatLimit 回続いていれば検出を返す。
+// 枠超過の run は数えず連続も切らない。ほかの結果の run・上限額を上げる前の run・発生が増える前の run で
+// 連続は切れる（入力か上限額が変われば、また呼べる）。未分類の発生を入力にするのは J6 なので、いまは J6 だけが使う。
+func loadJudgmentBudgetLoopHit(ctx context.Context, tx *sql.Tx, challengeID int64, version int, j JudgmentPoint, budgetMicros int64) (*judgmentBudgetLoopHit, error) {
+	rows, err := tx.QueryContext(ctx,
+		`SELECT r.result, r.rate_limited, r.max_budget_usd,
+			NOT EXISTS (SELECT 1 FROM occurrence o WHERE o.challenge_id = r.challenge_id AND o.cause IS NULL AND o.created_at > r.started_at)
+		 FROM run r WHERE r.challenge_id = ? AND r.kind = 'judgment' AND r.judgment = ? AND r.challenge_version = ?
+		 ORDER BY r.id DESC`, challengeID, string(j), int64(version))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	hit := &judgmentBudgetLoopHit{Judgment: j}
+	for rows.Next() {
+		var (
+			result      sql.NullString
+			rateLimited bool
+			maxBudget   int64
+			sawAll      bool
+		)
+		if err := rows.Scan(&result, &rateLimited, &maxBudget, &sawAll); err != nil {
+			return nil, err
+		}
+		if rateLimited {
+			continue
+		}
+		if RunResult(result.String) != RunResultBudgetExhausted || maxBudget < budgetMicros || !sawAll {
+			break
+		}
+		if hit.Count == 0 {
+			hit.MaxBudgetMicros = maxBudget
+		}
+		hit.Count++
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if hit.Count < judgmentBudgetRepeatLimit {
+		return nil, nil
+	}
+	return hit, nil
+}
+
+// loadJ6AutoExclusion は、自動の選択が課題の J6 を見送る訳（not_started の詳細）を返す。見送らなければ ""。
+// 見送るのは、結果の失敗の連続が failure_limit に達したときと、同じ入力のまま上限額に当たり続けているとき。
+func loadJ6AutoExclusion(ctx context.Context, tx *sql.Tx, cid int64, version int, decl *AgentDeclaration) (string, error) {
+	limit := judgmentFailureLimit(decl)
+	hit, err := loadJudgmentLimitHit(ctx, tx, cid, version, JudgmentJ6, limit)
+	if err != nil {
+		return "", err
+	}
+	if hit != nil {
+		return fmt.Sprintf("%s: %d consecutive failures (limit %d)", hit.Judgment, hit.Count, hit.Limit), nil
+	}
+	if decl == nil {
+		return "", nil
+	}
+	loop, err := loadJudgmentBudgetLoopHit(ctx, tx, cid, version, JudgmentJ6, usdToMicros(decl.JudgmentBudgetFor(JudgmentJ6)))
+	if err != nil || loop == nil {
+		return "", err
+	}
+	return loop.detail(), nil
+}

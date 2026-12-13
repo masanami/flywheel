@@ -1639,6 +1639,7 @@ it("AC-157 #1229・フローのカスタマイズ S1: 既知の全ステップ�
     "PR のマージ前の取り込み land-sync",
     "PR のマージ前のコンフリクトの解消 land-sync-resolve",
     "取り込みの push land-push",
+    "取り込みの後の CI の起動 land-ci",
     "品質の根拠の確かめ head-check",
     "Linux の CI 待ち linux-ci",
     "マージ前の確かめ merge-review",
