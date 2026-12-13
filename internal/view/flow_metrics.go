@@ -3,7 +3,7 @@ package view
 import "github.com/masanami/flywheel/internal/core"
 
 // このファイルは `flywheel metrics flows --json` の成功時の形（docs/features/flow-metrics.md の「3. 指標の数え方」と
-// 「4. 出し方」）と、指標の数え方の文を置く。types.gen.ts の根には入れない。
+// 「4. 出し方」）と、指標の数え方の文を置く。
 
 // FlowMetricsResponse は metrics flows の --json の最上位。
 type FlowMetricsResponse struct {

@@ -173,6 +173,7 @@ func newHandler(port int, fleet *Fleet, checks *checkCache, hub *eventHub, done 
 	mux.HandleFunc("/api/v1/workspaces/{name}/status", statusHandler(fleet, checks, newIssueCache(defaultIssueListTTL)))
 	mux.HandleFunc("/api/v1/workspaces/{name}/challenges", challengesHandler(fleet, checks, cfg.now))
 	mux.HandleFunc("/api/v1/workspaces/{name}/tree", treeHandler(fleet, cfg.now))
+	mux.HandleFunc("/api/v1/workspaces/{name}/flow-metrics", flowMetricsHandler(fleet, cfg.now))
 	mux.HandleFunc("/api/v1/workspaces/{name}/challenges/{id}", challengeHandler(fleet, checks, cfg))
 	mux.HandleFunc("/api/v1/workspaces/{name}/challenges/{id}/approval", approvalSummaryHandler(fleet, newGitHubSource))
 	mux.HandleFunc("/api/v1/workspaces/{name}/challenges/{id}/spec", challengeSpecHandler(fleet))
