@@ -1,6 +1,7 @@
 package flow
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -127,12 +128,12 @@ func TestTicketMinimalPassesCheckWithoutAWorkspaceDefinition(t *testing.T) { // 
 
 // 入力の名前と型は ticket-v2 と同じ。
 func TestTicketMinimalInputsMatchTicketV2(t *testing.T) { // AC-72d521e6
-	v2, min := loadSystemFlow(t, "ticket-v2"), loadSystemFlow(t, "ticket-minimal")
-	if len(v2.Inputs) != len(min.Inputs) {
-		t.Fatalf("inputs: v2 has %d, minimal has %d", len(v2.Inputs), len(min.Inputs))
+	v2, minimalWF := loadSystemFlow(t, "ticket-v2"), loadSystemFlow(t, "ticket-minimal")
+	if len(v2.Inputs) != len(minimalWF.Inputs) {
+		t.Fatalf("inputs: v2 has %d, minimal has %d", len(v2.Inputs), len(minimalWF.Inputs))
 	}
 	for i, in := range v2.Inputs {
-		m := min.Inputs[i]
+		m := minimalWF.Inputs[i]
 		if in.Name != m.Name || in.Required != m.Required || *in.Type != *m.Type {
 			t.Errorf("input %d: v2 %s %v, minimal %s %v", i, in.Name, *in.Type, m.Name, *m.Type)
 		}
@@ -230,8 +231,8 @@ func TestTicketMinimalDelegatePromptInstructions(t *testing.T) {
 	for ac, terms := range map[string][]string{
 		"AC-6a5d636c": {"受入基準の試験は必須"},
 		"AC-a2571435": {"試験にできない基準は、理由を付けて「人が確かめる」"},
-		"AC-1186566c": {"コミットまで行"},
-		"AC-a6a1acf1": {"push", "をしない"},
+		"AC-1186566c": {"コミットまで行う"},
+		"AC-a6a1acf1": {"push・PR の作成をしない"},
 		"AC-82ed8de3": {"ブランチを切り替えない"},
 	} {
 		ok := false
@@ -244,6 +245,11 @@ func TestTicketMinimalDelegatePromptInstructions(t *testing.T) {
 		}
 		if !ok {
 			t.Errorf("%s: no line of the delegate prompt has all of %q", ac, terms)
+		}
+	}
+	for _, bad := range []string{"コミットまで行わない", "push してよい", "pushしてよい", "ブランチを切り替えてよい"} {
+		if strings.Contains(p, bad) {
+			t.Errorf("the delegate prompt contains %q", bad)
 		}
 	}
 }
@@ -325,14 +331,17 @@ func TestTicketMinimalQualityAndCITransitions(t *testing.T) {
 		"red_no_log": "gate:ci-pending",
 		"timeout":    "retry:1 exhausted=(gate:ci-pending)",
 	})
-	for _, c := range []struct{ step, outcome string }{{"quality", "fail"}, {"ci", "red"}} {
+	for _, c := range []struct{ step, outcome, ref string }{
+		{"quality", "fail", "$steps.quality.failure_excerpt"},
+		{"ci", "red", "$steps.ci.failure_log_excerpt"},
+	} {
 		found := false
 		for _, e := range stepByID(wf, c.step).On {
 			if e.Outcome != c.outcome {
 				continue
 			}
 			for _, b := range e.T.With {
-				found = found || b.Name == "failure"
+				found = found || (b.Name == "failure" && b.Value.Ref != nil && b.Value.Ref.Raw == c.ref)
 			}
 		}
 		if !found {
@@ -346,14 +355,14 @@ func TestTicketMinimalQualityAndCITransitions(t *testing.T) {
 
 // レビュー待ちから後のステップと ci-pending・design-deviation は、ticket-v2 の同じ id のステップと、種類・指示文・遷移が同じ。
 func TestTicketMinimalSharesTheStepsFromReviewOnWithTicketV2(t *testing.T) { // AC-318ca80d・AC-6a86eb39・AC-bee3d7db
-	v2, min := loadSystemFlow(t, "ticket-v2"), loadSystemFlow(t, "ticket-minimal")
+	v2, minimalWF := loadSystemFlow(t, "ticket-v2"), loadSystemFlow(t, "ticket-minimal")
 	ids := []string{"ci-pending", "design-deviation"}
-	ids = append(ids, stepIDs(min)[slices.Index(stepIDs(min), "review"):]...)
+	ids = append(ids, stepIDs(minimalWF)[slices.Index(stepIDs(minimalWF), "review"):]...)
 	if len(ids) < 18 {
 		t.Fatalf("compared only %v", ids)
 	}
 	for _, id := range ids {
-		a, b := stepByID(v2, id), stepByID(min, id)
+		a, b := stepByID(v2, id), stepByID(minimalWF, id)
 		if a == nil || b == nil {
 			t.Errorf("%s: v2 %v, minimal %v", id, a != nil, b != nil)
 			continue
@@ -364,7 +373,7 @@ func TestTicketMinimalSharesTheStepsFromReviewOnWithTicketV2(t *testing.T) { // 
 		if a.Prompt != b.Prompt || (a.Prompt != "" && readSystemFile(t, a.Prompt) != readSystemFile(t, b.Prompt)) {
 			t.Errorf("%s: prompt differs (%q vs %q)", id, a.Prompt, b.Prompt)
 		}
-		ta, tb := transitionsOf(a), transitionsOf(b)
+		ta, tb := fullTransitionsOf(a), fullTransitionsOf(b)
 		if len(ta) != len(tb) {
 			t.Errorf("%s: transitions v2 %v, minimal %v", id, ta, tb)
 		}
@@ -374,4 +383,42 @@ func TestTicketMinimalSharesTheStepsFromReviewOnWithTicketV2(t *testing.T) { // 
 			}
 		}
 	}
+}
+
+// fullTransition は transitionString に、遷移の with・detail・interrupted・note の任意を足した文字列。
+func fullTransition(tr *workflow.Transition) string {
+	if tr == nil {
+		return ""
+	}
+	s := transitionString(tr)
+	for _, b := range tr.With {
+		raw := ""
+		if b.Value.Ref != nil {
+			raw = b.Value.Ref.Raw
+		} else {
+			raw = fmt.Sprintf("%v", b.Value.Literal)
+		}
+		s += " with." + b.Name + "=" + raw
+	}
+	if tr.Detail != nil {
+		s += " detail=" + tr.Detail.Raw
+	}
+	if tr.Interrupted != "" {
+		s += " interrupted=" + tr.Interrupted
+	}
+	if tr.NoteOptional {
+		s += " note=optional"
+	}
+	if tr.Exhausted != nil {
+		s += " exhausted_full=(" + fullTransition(tr.Exhausted) + ")"
+	}
+	return s
+}
+
+func fullTransitionsOf(step *workflow.Step) map[string]string {
+	out := map[string]string{}
+	for _, e := range step.On {
+		out[e.Outcome] = fullTransition(e.T)
+	}
+	return out
 }
