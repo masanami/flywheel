@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/masanami/flywheel/internal/flow/engine"
 	"github.com/masanami/flywheel/internal/flow/runstate"
 	"github.com/masanami/flywheel/internal/flow/workflow"
 )
@@ -19,7 +20,7 @@ const qualityGatesPath = ".flywheel/quality-gates.yaml"
 func loadQualityGates(workspace, cwd string, wf *workflow.Workflow) (*runstate.QualityGateProfile, error) {
 	usesGate := false
 	for _, step := range wf.Steps {
-		if step.Kind == "command" && (step.Run == "quality-gate" || step.Run == "promotion-gate") {
+		if step.Kind == "command" && runsQualityGateScript(step.Run) {
 			usesGate = true
 			break
 		}
@@ -120,3 +121,8 @@ func resolveGatePaths(commands [][]string, workspace string) [][]string {
 	}
 	return out
 }
+
+// runsQualityGateScript は、command のステップの run が、ワークスペースの品質検査（HARNESS_WORKSPACE_QUALITY_GATE）を読むシステムの
+// スクリプトか。quality-gate・promotion-gate（過去の標準と reflect）と、プラグインに頼らない repo-quality-gate（ticket-v2）。
+// internal/flow/engine の同名の規則（QualityGateScripts）と同じ集合を使う。
+func runsQualityGateScript(run string) bool { return engine.RunsQualityGateScript(run) }
