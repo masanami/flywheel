@@ -25,6 +25,8 @@ var systemAgents = map[string]struct {
 	"finding-verifier":          {[]string{"Read", "Glob", "Grep"}, "sonnet", "medium"},
 	"design-deviation-verifier": {[]string{"Read", "Glob", "Grep"}, "sonnet", "medium"},
 	"attestation-verifier":      {[]string{"Bash", "Read", "Grep"}, "sonnet", "medium"},
+	"pr-comment-classifier":     {[]string{"Read", "Glob", "Grep"}, "sonnet", "low"},
+	"claim-advocate":            {[]string{"Read", "Glob", "Grep"}, "sonnet", "medium"},
 }
 
 func agentFile(name string) string { return path.Join("workflows", "agents", name+".md") }
@@ -71,7 +73,7 @@ func TestSystemAgentsAreAllReadable(t *testing.T) {
 	}
 }
 
-// 5 つの定義に claude-harness の文字列が無い。
+// システムの定義に claude-harness の文字列が無い。
 func TestSystemAgentsDoNotMentionClaudeHarness(t *testing.T) {
 	for name := range systemAgents {
 		data, err := fs.ReadFile(assets.FS, agentFile(name))
@@ -84,7 +86,7 @@ func TestSystemAgentsDoNotMentionClaudeHarness(t *testing.T) {
 	}
 }
 
-// 5 つの定義の frontmatter に skills の鍵が無く、tools に Skill が無い。渡さない鍵（UnusedKeys）も無い。
+// システムの定義の frontmatter に skills の鍵が無く、tools に Skill が無い。渡さない鍵（UnusedKeys）も無い。
 func TestSystemAgentsHaveNoSkills(t *testing.T) {
 	for name := range systemAgents {
 		data, err := fs.ReadFile(assets.FS, agentFile(name))
@@ -127,7 +129,7 @@ func TestSystemAgentsKeepSourceSettings(t *testing.T) {
 	}
 }
 
-// 5 つの定義の全部から作る --agents の値は、1 つの引数に渡せる長さに収まる。
+// システムの定義の全部から作る --agents の値は、1 つの引数に渡せる長さに収まる。
 func TestSystemAgentsFitInOneAgentsArgument(t *testing.T) {
 	var defs []workflow.AgentDef
 	for name := range systemAgents {
@@ -143,6 +145,6 @@ func TestSystemAgentsFitInOneAgentsArgument(t *testing.T) {
 		t.Fatal(err)
 	}
 	if workflow.AgentsArgTooLong(v) {
-		t.Fatalf("the --agents value of all 5 definitions is %d bytes (limit %d)", len(v), workflow.AgentsArgMaxLen)
+		t.Fatalf("the --agents value of all %d definitions is %d bytes (limit %d)", len(defs), len(v), workflow.AgentsArgMaxLen)
 	}
 }

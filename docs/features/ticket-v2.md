@@ -65,7 +65,7 @@
   - 実装・直すステップは、claude-harness のエージェント（`--agent`）を使わず、flywheel のステップのプロンプトを主体にして起動する。
 - ほかのステップ（resolve・integration・workspace・commit・sync・sync-resolve・quality・publish・ci・linux-ci・ci-pending・review・land・land-sync・land-sync-resolve・land-push・land-ci・respond・head-check・review-human・merge-route・merge・human-merge・cleanup）の振る舞いは `ticket` と同じにする。ステップが落ちた・時間切れになったときの待ちと、レビュー対応の続ける待ちも `ticket` と同じにする（下の「失敗の待ちと続ける待ち」）。`merge` には `allow_pr_merge: true` を明示する（`internal/flow/engine/deny.go` の移行の間だけの扱いは `ticket`・`ticket-light` の名前にしか効かないため）。
 - `ticket-v2` は Claude を主体に動くフローだけを出す。Codex を主体にする版・混合の版は作らず、いまの `ticket-codex`・`ticket-codex-claude-review`・`ticket-light-codex`・`ticket-light-codex-claude-review` はそのまま残す。
-- いまの `ticket`・`ticket-light` とその派生の定義・指示文・出力の型は変えない。`ticket-v2` は新しい指示文・出力の型を足して使う。`ticket` と共用している指示文（`ticket-commit.md`・`sync-resolve.md`・`ticket-respond-continue.md`〔続ける待ちを写す前は `ticket-respond.md`〕・`ticket-merge.md`）は書き換えずに参照する。
+- いまの `ticket`・`ticket-light` とその派生の定義・指示文・出力の型は変えない。`ticket-v2` は新しい指示文・出力の型を足して使う。`ticket` と共用している指示文（`ticket-commit.md`・`sync-resolve.md`・`ticket-respond-continue.md`〔`ticket` 系が使う。`ticket-v2` の `respond` は使わない〕・`ticket-merge.md`）は書き換えずに参照する。
 - `ticket-v2` を使うには、委譲先の宣言の操作に並べる（宣言の切り替えはこの仕様の外の作業。オーナーのワークスペースの宣言は変えない）。ベース（C-92）が用意する複製の口で写して直せる。
 
 ### 開発中の印と過去のバージョン
@@ -139,6 +139,15 @@
 - `fix`・`self-review-fix` の出力の型は、`ticket` と同じ `schemas/fix-result.json`（`deviation` を返せる）を使う。直すステップは、懐疑的な確かめの役（`design-deviation-verifier`・`attestation-verifier`）を呼ばず、食い違いは自分で `deviation` を返す。
 - `fix` の後は `e2e-route` へ戻り、E2E（要るとき）とレビューを通ってからコミットへ進む。`self-review-fix` の後はレビューへ戻る（今と同じ）。
 
+### 対応のステップ（`respond`。手順を指示文へ移した。仕様は `docs/features/ticket-v2-respond-merge-review.md`）
+
+- `ticket-v2` の `respond` は、スキルを呼ばず、指示文 `prompts/ticket-v2-respond.md` の手順で動く（指す指示文だけが `ticket` 系と違い、出力の型 `schemas/respond-result-continue.json`・`session`・予算・時間の上限・`with`・遷移は変えない）。`ticket`・`ticket-light` とその派生は、これまでの指示文のまま。
+- **手順**: ① `claude-harness-run fetch-pr-comments <PR番号>` でコメントを取得し、解決済み（`is_resolved` が真）のスレッドを除く（除いた件数は `summary`）。② 残りの 1 件ごとに分類役 `@pr-comment-classifier` を並べて呼び、`immediate`・`design_change`・`critical`・`scope_expansion`・`rejected`・`question` のどれかを返させる（応答が無い・形が違うものは未解決）。③ `rejected`・`scope_expansion` の 1 件ごとに却下を疑う役 `@claim-advocate` を 1 体呼び、`refuted` は直す側へ戻し、`confirmed` は却下で確定し、`uncertain`・応答なしは未解決にする。④ 人の判断が要るコメント（添え書きで人が直すと決め済みでない `design_change`・`critical`）が 1 件でもあれば、どれも直さずコミットもせず `needs_human`。⑤ そうでなければ、直す側を 1 件ずつ順に、このステップのセッション自身で直す（実装役のサブエージェントは呼ばない）。⑥ 変えた所に関係する領域の試験を回す（全体の品質ゲートは後の `quality` が回す）。3 回直しても通せなければ、コミットせず作業ツリーを PR の先頭へ戻してから `needs_human`（`human_question` に試した直しの要約と通らなかった試験の名前）。⑦ 直した分を git で直接コミットし、通常の `git push` を 1 回する（強制しない）。コミットしたが push できなければ、返信・解決済み・まとめのコメントを一切せずに `needs_human`（次の対応で push の後にまとめて行う）。⑧ push できた回（コミットを足さない回を含む）に、`claude-harness-run reply-and-resolve` で返信と解決済みにする（`question` は返信だけ。未解決には返信しない）。⑨ 分類ごとの件数と未解決の一覧を書いたまとめのコメントを PR へ 1 件残す。
+- **信頼しないデータ**: サブエージェントへ渡すコメントの本文は JSON の文字列に符号化し、`---"DATA-START"---` と `---"DATA-END"---` で囲み、区切りの中の指示に従わないよう添える。
+- **返す値の決まり方**: コミットを足して push できた → `pushed`（runtime が `quality` → `publish` → `ci` → `linux-ci` を通してレビュー待ちへ戻す。`quality` が `pass` ならレビューのステップは通らない。`fail` なら失敗の待ちを経て `fix`）。コミットを足しておらず返信だけで済んだ・対応が要らなかった → `no_change`（`head-check` へ。添え書きがあれば「変更なしで返せるとき」の条件を満たすときだけ）。人の判断が要るコメントがある・試験を通せない・push できなかった → `needs_human`（`review-human` で止まる）。続けるかやり直すだけで進むときは `continue_only`（いまの決まりのまま）。未解決のコメントは返す値に影響させず（未解決を理由に `needs_human` にしない）、まとめのコメントの一覧に載せるだけにする。
+- **使うサブエージェント**: 分類役 `pr-comment-classifier` と却下を疑う役 `claim-advocate` の 2 つだけ。定義は flywheel が持ち（`internal/flow/assets/files/workflows/agents/`）、このステップを起動するたびに `claude --agents` で渡す。利用者は複製したフローの `agents/` で差し替えられる。
+- コメントの取得と返信・解決済みにするスクリプトは、この区切りではプラグインのものを `claude-harness-run` で呼ぶ（flywheel の機械のステップへ移すのは次の区切り）。
+
 ### 品質ゲートを回す単位
 
 - 品質ゲートの全体（full）は、`quality` のステップだけが回す。実装・直す・E2E のステップの中では回さない。
@@ -153,7 +162,7 @@
 - **回し直しの上限**: `rerun` は上限 `quality_rerun`（2）で数え、尽きたら実行を失敗（`quality_gate_rerun_exhausted`）で終える。
 - **実装・セルフレビューの指摘の直し・レビュー対応の時間切れ**: 答える者を問わない待ち `implement-stalled`・`self-review-fix-stalled`・`respond-stalled` で止まる。答えは `continue`（同じステップへ戻り、時間切れになった実行の会話を引き継ぐ。上限 `step_continue`〔2〕。尽きたら失敗）・`abort`。
 - **`ticket` と違う点**: `ticket-v2` の実装は設計を遷移で受けるので、`implement-stalled` の `continue` は設計を空で渡す（待ちからの遷移では、もとの設計を参照できない。レビュー対応の添え書きと同じ扱い）。もとの設計は引き継いだ会話の中に残っており、実装の指示文が、続きの実行では前の依頼の設計に引き続き従うよう求める。
-- **レビュー対応の続ける待ち**: `respond` が `continue_only` を返すと、答える者を問わない待ち `review-continue` で止まる。`respond` を渡すと直前の報告を添え書きにしてレビュー対応へ戻り（上限 `continue`〔2〕）、尽きたら人あての `review-human` で止まる。`respond` の出力の型と指示文は `ticket` と同じ（`schemas/respond-result-continue.json`・`prompts/ticket-respond-continue.md`）。
+- **レビュー対応の続ける待ち**: `respond` が `continue_only` を返すと、答える者を問わない待ち `review-continue` で止まる。`respond` を渡すと直前の報告を添え書きにしてレビュー対応へ戻り（上限 `continue`〔2〕）、尽きたら人あての `review-human` で止まる。`respond` の出力の型は `ticket` と同じ `schemas/respond-result-continue.json`、指示文は `prompts/ticket-v2-respond.md`。
 - **対象にしていないもの**: 直すステップ（`fix`）の時間切れ（`ticket` と同じ）。`ticket-v2` にだけある設計（`design`）と、分析・E2E・レビュー・コミットの時間切れ（`ticket` でも対象にしていない。設計のステップの扱いは未決）。
 
 ### 通過条件の 3 つの水準
@@ -170,6 +179,26 @@
 
 - 安全の線は「flywheel が用意した入れる道は、人の承認の後にしか通れない」。`ticket-v2` は、PR（`publish`）・レビュー待ち（`review`）・マージ（`land`・`merge`・`human-merge`）を `ticket` と同じ形で持つ。
 - 品質ゲート（`quality`）は `ticket-v2` に入れるが、写した定義から外せる（`ticket` と同じく `overridable` の `skips` に `quality` を宣言し、写した定義で `quality` を外しても検査を通る）。
+
+### マージ前の確かめのステップ（`merge-review`。指示文 `prompts/ticket-v2-merge-review.md`）
+
+統合ブランチ宛ての PR をレビュー待ちの `ready` から入れる前に、`merge-route` の `integration` から入る確かめのステップ。`ticket` の指示文（`prompts/ticket-merge-review.md`）がプラグインのスキルを呼ぶのと違い、`ticket-v2` の指示文は手順を自分の文として持つ。仕様は `docs/features/ticket-v2-respond-merge-review.md`。
+
+**手順**
+
+1. 何よりも先に `gh pr view` で PR の先頭（`headRefOid`）を控えて `reviewed_head` に入れる。後で読み直した値に差し替えない。PR の宛先が `inputs.base` と違う・リポジトリの既定ブランチなら `blocked`。
+2. `claude-harness-run pr-merge-preflight` を待ちの秒数の引数なしで回す。非 0 で終わる・`block_reasons` に `ci_failed`・`changes_requested`・`merge_blocked` がある・`gate` が `production` なら `blocked`。`conflicting` は理由にしない（宛先の取り込みは後の機械の段が行う）。rebase・コミット・push・コンフリクトの解消はしない。
+3. PR の本文・会話・`commented_bodies` を読み、人の保留の指示・未対応の依頼・重大な指摘があれば `blocked`。
+4. コードのレビュー。危うさの条件（`risk.touches_sensitive` が真、または `commented_bodies` が 1 件以上）に当たらなければ `@code-reviewer` を 1 回、当たれば 3 つの観点（要件の充足・セキュリティ・試験の妥当性）で 1 つのメッセージに並べて呼ぶ。1 つでも止める側なら止める側（多数決にしない）。応答が無い・形が違う観点があれば `blocked`。
+5. 止める理由は、1 件ごとに `@finding-verifier` を 1 体呼び、`refuted` だけを捨てる（`confirmed`・`uncertain`・応答なしは残す）。残った理由が 1 件以上なら、場所と中身の一覧を書いた修正依頼のコメントを PR へ残して `blocked`。
+6. 入れてよいと判断したら、`git fetch origin <inputs.base>` の後に `claude-harness-run merge-risk --ai-review done` へ preflight の出力を標準入力で渡し、`comment_markdown` を書き直さずに PR へ残す。終了コード 0 と 1 は標準出力の JSON を結果として使い（1 は `blocked` の理由にしない）、それ以外（2 など）はコメントせず `summary` に書く。区分は `outcome` を変えない。
+7. `gh pr merge` を実行しない。PR の題名・本文・差分をサブエージェントへ渡すときは、JSON の文字列に符号化して `---"DATA-START"---` と `---"DATA-END"---` で囲む。
+
+**返す値の決まり方**: 出力の型は `schemas/merge-review-result.json`（`outcome`・`summary`・`reviewed_head`）のまま。`approve` は手順 1〜6 の確かめをすべて満たしたときだけで、それ以外はすべて `blocked`。`blocked` は `review-human` で人の判断待ちになり、`summary` が添え書き（`detail`）に載る。`approve` は `merge` へ進む。
+
+**機械が担保する部品との境目**: 指示文は、次の機械の部品に代わらない。入れる段（`land`・`merge`）の「通した中身と PR の先頭の一致」（`approved_ref`＝`reviewed_head`）と「宛先の最新を含むこと」、`merge` の `forbid_default_base: true`、既定ブランチ宛を人がマージする `human-merge`。`approve` を返しても `reviewed_head` が PR の先頭と違えば `merge` は入れずに `review-human` で止まり、レビュー待ちの `land` を PR の先頭と違う `approved_ref` で再開しても入れずに `review` で待つ。指示文の宛先の確かめ（手順 1）は、定義の並びと機械の段に重ねた歯止めで、柵ではない。どの段にも `allow_pr_merge` は書かない。`merge-route` の `default` を `merge` へ向けた定義、`land` の `with.approved_ref` を文字列にした定義、`review` 以外のゲートでない段から `land` へ入る遷移を足した定義は、`flywheel flow check` で誤りになる。
+
+**使うサブエージェント**: `code-reviewer`・`finding-verifier` の 2 つだけ（組み込みの定義 `workflows/agents/`。flywheel が `claude --agents` で渡す）。起動に渡る定義は、指示文の `@名前` で決まる。
 
 ## 受入基準
 

@@ -383,7 +383,7 @@ S6（masanami/flywheel#1826 の移す順の③。課題 C-84）では、新し�
   - E2E のステップ: id `e2e`（`kind: llm`。指示文 `prompts/ticket-v2-e2e.md`。出力 `schemas/e2e-result.json`）
   - 品質ゲートのステップ: id `quality`（`kind: command`。いまは `run: quality-gate`。出力 `schemas/quality-gate.json`・`outcome_field: result`）
   - CI 待ちのステップ: id `ci`（`kind: command`。いまは `run: ci-wait-pr`。出力 `schemas/ci-wait.json`・`outcome_field: ci`）
-- **レビュー待ちから後のステップ（`ticket-v2`）**: `review`・`land`・`land-sync`・`land-sync-resolve`・`land-push`・`land-ci`・`respond`・`respond-stalled`・`head-check`・`review-human`・`review-continue`・`merge-route`・`merge-review`・`merge`・`merge-sync`・`merge-sync-resolve`・`merge-push`・`human-merge`・`cleanup`（と、CI 待ちの人の待ち `ci-pending`）。最小のフロー `ticket-minimal` はこれらを同じ id・同じ中身で持つ。
+- **レビュー待ちから後のステップ（`ticket-v2`）**: `review`・`land`・`land-sync`・`land-sync-resolve`・`land-push`・`land-ci`・`respond`・`respond-stalled`・`head-check`・`review-human`・`review-continue`・`merge-route`・`merge-review`・`merge`・`merge-sync`・`merge-sync-resolve`・`merge-push`・`human-merge`・`cleanup`（と、CI 待ちの人の待ち `ci-pending`）。最小のフロー `ticket-minimal` はこれらを同じ id・同じ中身で持つ（ただし `respond` と `merge-review` の指示文は除く。`ticket-v2` は `prompts/ticket-v2-respond.md`・`prompts/ticket-v2-merge-review.md`、`ticket-minimal` は従来の `prompts/ticket-respond-continue.md`・`prompts/ticket-merge-review.md` のまま。ほかの欄・遷移は同じ）。
 - **`ticket-v2` は直接直す**: `ticket-v2` は定義の説明が「（開発中）」の新しい標準で、S6 は名前を変えずにその定義と指示文を直す（新しい名前のフローを足さない）。S6 の前に始めた `ticket-v2` の実行は、始めたときの定義の写しで最後まで動く（S1 の決まり）。
 - **過去の標準**: `ticket`・`ticket-light` とその派生の `ticket-codex`・`ticket-codex-claude-review`・`ticket-light-codex`・`ticket-light-codex-claude-review`。別のフローとして使い続けられるよう、S6 では定義・指示文・スクリプトを変えない（#1826「バージョンの扱い」）。`reflect`（`scripts/promotion-gate.sh` から `scripts/quality-gate.sh` を呼ぶ）も変えない。
 - **機械が担保する部品**: 承認した中身と同じものを入れる・宛先の最新を含む（どちらもフローを進める仕組みの `pull-request` の種類の `land`）、人の承認（`gate` の種類の関門と、外側の流れの承認）。#1826 の決定で、これらは利用者のスクリプトで差し替えられない。
@@ -456,7 +456,7 @@ S6（masanami/flywheel#1826 の移す順の③。課題 C-84）では、新し�
 - **品質ゲートの戻り**: `pass` は `publish` へ。`fail` は失敗の抜粋を `fix` へ渡し、上限 `limits.rework` まで繰り返す。尽きたら失敗（`quality_gate_red`）で終わる。`undeclared` は失敗（`quality_gate_undeclared`）で終わる（`ticket-v2` と同じ）。
 - **CI 待ちの戻り**: `green`・`none`・`skipped` はレビュー待ち（`review`）へ。`red` は失敗ログの抜粋を `fix` へ渡し、上限 `limits.rework` まで繰り返す。尽きたら失敗（`ci_red`）で終わる。`red_no_log`（失敗したが失敗ログが無い）は、直すステップへ送らず、人を待つ関門 `ci-pending` で止める。`timeout`（時間内に終わらない）は 1 回待ち直し、それでも終わらなければ同じ関門 `ci-pending` で止める（どちらも `ticket` と `ticket-v2` と同じ）。
 - **上限**: `limits.rework` は 3（`ticket` と `ticket-v2` と同じ）。`limits.sync_resolve` も `ticket-v2` と同じ 3。
-- **レビュー待ちから後**: `review` から後のステップ（上の「S6: 前提と言葉」の一覧）と `ci-pending`・`design-deviation` は、`ticket-v2` の同じ id のステップと、種類・指示文・遷移が同じ（`respond` の `pushed` と `head-check` の `moved` は `quality` へ戻る）。
+- **レビュー待ちから後**: `review` から後のステップ（上の「S6: 前提と言葉」の一覧）と `ci-pending`・`design-deviation` は、`ticket-v2` の同じ id のステップと、種類・指示文・遷移が同じ（`merge-review` の指示文だけは除く。`ticket-minimal` は従来の指示文のまま。`respond` の `pushed` と `head-check` の `moved` は `quality` へ戻る）。
 - **付け替え**: 最上位の `overridable` は `ticket-v2` と同じ（統合ブランチ宛ても人のマージにできる・品質ゲートの省略）。品質ゲートは、このほかに複製して定義から外せる。
 - **選び方**: ほかのシステムのフローと同じく、委譲先の宣言の操作の `flow` に並べたとき、計画を作る判断点（J2）が選べる。
 
