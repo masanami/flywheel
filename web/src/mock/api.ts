@@ -27,6 +27,7 @@ import { answerMock } from "./answer.ts";
 import { chatMock } from "./chat.ts";
 import type { MockContext } from "./context.ts";
 import { cycleMock, cycleScreenExtras } from "./cycle.ts";
+import { flowMetricsMock } from "./flowMetrics.ts";
 import { flowsMock } from "./flows.ts";
 import { alphaGoal, goalsMock } from "./goals.ts";
 import { ingestMock } from "./ingest.ts";
@@ -215,6 +216,7 @@ export function createMockApi(
     ...settingsMock(ctx),
     ...prioritiesMock(ctx),
     ...flowsMock(ctx),
+    ...flowMetricsMock(ctx),
     async workspaces(): Promise<WorkspaceList> {
       await wait();
       return { workspaces: Object.values(store.workspaces).map((w) => w.meta) };
