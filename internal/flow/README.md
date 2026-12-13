@@ -345,7 +345,7 @@ Linux だけで壊れうる変更（画面の見た目・疑似端末・子の�
 
 対象は、標準のフロー 6 本と `ticket-v2`。`respond` が `continue_only`（コミットを足さず、コード・計画・範囲を変えずに、回し直すか続ければ進む）を返すと、人あての `review-human` ではなく、答える者を問わない `review-continue`（`decider: any`・`inputs: [respond, abort]`）で止まる。
 
-- 出力の型は `schemas/respond-result-continue.json`（`outcome` に `continue_only` を足した版）、Claude の版の指示文は `prompts/ticket-respond-continue.md`（`ticket-v2` も同じ 2 つを使う）。続ける待ちを足す前の `schemas/respond-result.json`・`prompts/ticket-respond.md` は、中身を変えずに残している（システムの定義からは指していない）。
+- 出力の型は `schemas/respond-result-continue.json`（`outcome` に `continue_only` を足した版）、Claude の版の指示文は `prompts/ticket-respond-continue.md`（`ticket-v2` は出力の型だけ同じで、指示文は `prompts/ticket-v2-respond.md`）。続ける待ちを足す前の `schemas/respond-result.json`・`prompts/ticket-respond.md` は、中身を変えずに残している（システムの定義からは指していない）。
 - `respond` は `respond` へ戻り、添え書きは直前の `human_question`、`note_source` は `continue`。戻れるのは上限 `continue`（2。この unit の累計。`step_continue` とは別）まで。尽きたら `review-human`（detail は直前の `human_question`）で止まる。`abort` は `aborted_by_caller` で終わる。
 - `needs_human`・`merge-review` の `blocked`・`merge` の `mismatch`・`blocked` は `review-human`（人あて）のまま。`review-continue` から宛先へ入れる操作（`land`・`ready`）には届かない。
 - ゲートの欄 `run_record_basis: true` を持つ待ちは、契約の `requested_action` に `run_record_basis: true` を出す（偽・ゲートでない待ちでは欄を出さない）。`decider: human` のゲートと `type: observe` のゲートには書けない（定義の検査が断る）。組み込みでは `review-continue` だけが真。
@@ -415,6 +415,20 @@ llm のステップがステップの上限（claude の結果の subtype `error
 - **プラグインに頼らない**: `respond`（仮置き。masanami/flywheel#1962）を除き、定義と指示文はプラグインのスクリプト・スキル・エージェントの定義を使わない。実装と直すステップの指示文は `ticket-light-v2` 専用（`prompts/ticket-light-v2-implement.md`・`-self-review-fix.md`・`-fix.md`）で、関係する領域の試験だけを回す。`quality` は `repo-quality-gate`、`ci` は `pr-ci-wait`（`ticket-v2` と同じつなぎ。結果ごとの行き先は `ticket-light` と同じ）。実行の開始がプラグインの場所の解決を通ること（どのフローにも共通）は変えていない。
 - **直しは 1 回まで**: `limits.self_review` は 1。直しの後の確かめで指摘が残れば、`commit` へ進み、残った指摘を PR に載せる（`ticket-light` と同じ遷移）。
 - **マージ前の確かめを持たない**: `merge-route`・`merge-review`・`merge`・`merge-sync`・`merge-sync-resolve`・`merge-push` が無い。宛先へ入れるステップは `land` だけで、入れる先頭はレビュー待ちの `land` の答えに添えられた承認の先頭（`$gate.approved_ref`）だけから受ける（規則 7 の例外を使わない。`reviewed_head` を返すステップも受けるステップも無い）。先頭が違えば入れず（`mismatch` でレビュー待ちへ戻る）、宛先の最新を含まなければ取り込んで push してレビュー待ちへ戻る。レビュー待ちの `ready` は、宛先の種類に関わらず `human-merge`（PR の実状態を確かめる待ち）へ進み、flywheel は入れない。下の「安全の線」の「レビュー待ちから `ready` で進む道」は、このフローには無い。
+
+### 重いステップを順番に通す枠（`slot`。flywheel#1968）
+
+同じ名前の枠のステップを、機械の全体（ワークスペースをまたぐ）で、宣言された本数までしか同時に動かさない。枠が埋まっていれば、空くまで先着順に待ってからステップを始める。品質ゲートを何本も並べると機械が詰まって時間切れになるので、重いステップだけを順番に通し、AI のステップは並べたままにするためのもの。写した元（claude-harness の runtime）には無い。
+
+- **どのステップがどの枠か・同時に何本かは、プロダクトが決める**。flywheel は「重いステップ」を決めない。
+  - フローの定義: `command` と `llm` のステップに `slot: <名前>`（小文字の英数字とハイフン）。
+  - ステップを動かす作業ツリーの `.claude-harness/slots.json`: `{"slots": {"<名前>": <同時の本数>}, "commands": {"<run の名前>": "<名前>"}}`。`commands` は、`slot` を書いていない `command` のステップに、`run`（スクリプトの名前）で枠を割り当てる（システムのフローを複製せずに、`quality-gate`・`repo-quality-gate`・`promotion-gate` などへ枠を掛けるため）。
+  - 宣言が無い・その枠の本数が無い（0 以下）ステップは、制限しない（今までどおり）。宣言が読めない（JSON でない・枠の置き場を作れない）ときも、知らせを標準エラーへ出して、制限せずに進める（品質の関門ではないので、止めない）。
+- **数え方**: 枠ごとのディレクトリ（`$FLYWHEEL_SLOTS_DIR/<名前>/`。無ければ `$HOME/.flywheel/slots/<名前>/`）の `state.json` に、持ち主と待ちの列（プロセスの番号と開始時刻・実行の識別・ワークスペース・ステップ・時刻）を置き、同じディレクトリの `lock` への `flock` で読み書きを直列にする。持ち主・待ちのプロセス（実行を進めるプロセス）が居なくなっていれば、次に読んだ者が取り除く（落ちた・取り消された・機械を再起動した後に、枠が埋まったままにならない）。ストアは使わない。
+- **待ちはステップの `timeout` に数えない**。枠を取ってからステップを始める（`step_started` の前）ので、時計は待ちが明けてから回る。待ちの間も取り消し（`flow cancel`）は効き、列から抜ける。
+- **待ちの見え方**: 待ち始めに `slot_waiting`、明けたときに `slot_acquired` を実行の記録に残す（すぐ取れたときは残さない）。待っている間は、状態の単位に `slot_wait`（ステップ・枠の名前・本数・待ち始めた時刻）が入り、契約の `summary` が `queued for slot <名前> before step <ステップ>` を含む（`flow status` と、それを写す課題の状況に出る）。契約の欄は足していない。
+- 枠を持つのは、ステップを 1 回実行する間だけ（回し直し・ゲートで待っている間は持たない）。
+- flywheel のリポジトリ自身は、`quality-gate`・`repo-quality-gate`・`promotion-gate` を枠 `heavy-check`（同時に 1 本）に宣言している。
 
 ## フローのベースの手引き
 
@@ -494,11 +508,12 @@ flywheel flow copy [--name <内部の名前>] [--display-name <表示名>] [--js
 
 ステップの指示文に `@名前` と書くと、flywheel がその名前の定義を選び、そのステップを起動するたびに `claude --agents` で渡す（続きの会話でも毎回渡す）。仕様は `docs/features/subagent-definitions.md`。
 
-- **定義の置き方**: `<名前>.md`（名前は `[a-z0-9][a-z0-9-]*`）。frontmatter に `name`（ファイルの名前と同じ）・`description`・必要なら `tools`・`disallowedTools`・`model`・`effort`、本文がサブエージェントへの指示になる。ほかの鍵（`skills` など）は渡らず、`flywheel flow check` が知らせる。組み込みのフローは、システムの 5 つの定義（`code-reviewer`・`design-reviewer`・`finding-verifier`・`design-deviation-verifier`・`attestation-verifier`）だけを使う。
+- **定義の置き方**: `<名前>.md`（名前は `[a-z0-9][a-z0-9-]*`）。frontmatter に `name`（ファイルの名前と同じ）・`description`・必要なら `tools`・`disallowedTools`・`model`・`effort`、本文がサブエージェントへの指示になる。ほかの鍵（`skills` など）は渡らず、`flywheel flow check` が知らせる。組み込みのフローは、システムの 7 つの定義（`code-reviewer`・`design-reviewer`・`finding-verifier`・`design-deviation-verifier`・`attestation-verifier`・`pr-comment-classifier`・`claim-advocate`）だけを使う。
 - **どれが使われるか**: ファイルの形は共有の `.flywheel/flows/agents/<名前>.md` を先に、無ければシステムの定義。フォルダーの形は、フローのフォルダーの `agents/<名前>.md` だけ（共有にもシステムにも落ちない。`flywheel flow copy` が、元が使う定義を `agents/` と `origin/agents/` へ写す）。
 - **`@名前` の書き方**: 本文に `@code-reviewer` のように書く。フェンスのコードブロックとバッククォートで囲んだ中は拾わない（`` `@名前` `` と書けば説明だけにできる）。呼ぶ指示は指示文に自分で書く（例: Agent〔Task〕の道具の `subagent_type` にその名前を渡す）。定義の無い `@名前` は誤りではなく `flywheel flow check` の知らせ（`notices`）になり、ステップは起動する。定義の中身が壊れている（YAML が読めない・`name` の食い違い・`description` なし等）と誤りになり、実行ではそのステップが止まる。
 - **差し替えと追加**: 複製したフローの `agents/<名前>.md` を書き換える（差し替え）。新しい役は、`agents/<新しい名前>.md` を足し、指示文に `@新しい名前` と書く（追加）。直したら `flywheel flow check <名前>` で確かめる。
 - **レビュアーの構成の変え方**: `ticket-v2` の `self-review` の構成は指示文 `prompts/ticket-v2-self-review.md` の `@名前` で決まる（`with` の `reviewers`・`verifier` は無い）。役を外す・足すときは、指示文の `@名前` と呼ぶ文と、`agents/` の定義を合わせて直す。
+- **対応のステップの指示文と定義（`ticket-v2`）**: `respond` は `prompts/ticket-v2-respond.md` を指す（出力の型 `schemas/respond-result-continue.json`・遷移は `ticket` と同じ）。コメントの取得・分類・却下を疑う確かめ・直す・試験・コミットと push・返信と解決済み・まとめのコメントの手順を指示文が持ち、スキルは呼ばない。`@pr-comment-classifier`（分類役）と `@claim-advocate`（却下を疑う役）を呼び、起動のたびにこの 2 つの定義だけが渡る。2 つの定義は、プラグイン 5.6.0 の `agents/pr-comment-classifier.md`・`agents/claim-advocate.md` の判定の基準を写し、プラグインのスキル・スクリプト・ほかのエージェントへの参照を外し、返す形（`classification`・`rejectionReason`／`verdict`・`reason`）を足したもの。`ticket`・`ticket-light` 系の `prompts/ticket-respond*.md` は変えない。足した定義の検査の規則（マージを許した AI のステップは、宛先が統合ブランチの分岐からしか入れない）は、別のタスクが「安全の線」の節に書く。
 - **定義に秘密を書かない**: 定義の本文は起動の引数として claude へ渡り、実行の記録にも残る。トークン・パスワードなどは書かない。
 
 ### マージ前の確かめの指示文（ticket-v2）
@@ -596,6 +611,22 @@ flywheel flow show --json <名前>     # 1 つのフローの中身
 | `flow show` の名前がワークスペースにもシステムにも無い・名前の規則に合わない | 0 以外（標準出力に何も出さない） |
 | ワークスペースの定義の置き場を読めない | 0 以外（標準出力に JSON を出さない） |
 
+### 重いステップを順番に通す（枠）
+
+試験やビルドのような重いステップを何本も並べると機械が詰まる、というプロダクトは、枠を宣言する。リポジトリに `.claude-harness/slots.json` を置く。
+
+```json
+{
+  "slots": { "heavy-check": 1 },
+  "commands": { "quality-gate": "heavy-check", "repo-quality-gate": "heavy-check", "promotion-gate": "heavy-check" }
+}
+```
+
+- `slots` は、枠の名前と、機械の全体で同時に動かす本数。`commands` は、システムのフローのステップが呼ぶスクリプトの名前（定義の `run`）に、枠を割り当てる。上の例では、品質ゲートと昇格前の検査が、同じ機械のどのワークスペースの実行とも合わせて 1 本ずつ順に動く。
+- 複製したフローでは、ステップに `slot: <名前>` を書いてもよい（`command` と `llm` のステップ。AI のステップにも書ける）。本数は同じく `slots` で決める。
+- 宣言を置かなければ、何も変わらない。順番を待っている実行は、状況に「queued for slot …」と出る。待ちはステップの時間の上限に数えない。
+- 枠は名前と数だけで、試験に限らない（ビルド・コンテナの起動・外部の利用枠にも使える）。AI のエージェントがステップの中で自分で回すコマンドは、枠の外。
+
 ### 安全の線
 
 次の 2 つは別の道で、守り方が違う。
@@ -611,6 +642,14 @@ flywheel flow show --json <名前>     # 1 つのフローの中身
    - **レビュー待ちから `ready` で進む道**: LLM の確かめは確かめのステップ（`merge-review`。`llm`）。`approve` を返した後、機械のステップ（`merge`。`land`）が、PR の先頭が確かめた先頭（`reviewed_head`）と一致し、宛先が既定ブランチでないことなどを確かめて入れる（上の「統合ブランチへ入れるステップ」）。
 3. ワークスペースの定義（ファイルの形・フォルダーの形）に `allow_pr_merge` を書くと、値が true でも false でも定義の検査の誤り。
 4. システムの定義も `allow_pr_merge` を書かず、PR を入れるのは機械のステップ（`pull-request` の `land`）だけ。どのフローの `llm` のステップにも `gh pr merge` の拒否が渡る（`merge` が `llm` だった定義の写しで始めた実行を除く。上の「引数の受け方」）。
+5. **マージを許した AI のステップへは、宛先が統合ブランチの分岐からしか入れない**（定義の検査。`workflow/mergeentry.go`）。`allow_pr_merge: true` の `llm` のステップへ入る遷移は、`value` が `$steps.<id>.base_kind` の `select` の `integration` の分岐からだけ許す。`default` の分岐・ゲート・ほかのステップから入る遷移が 1 本でもあれば誤り。境界は厳しく倒す。
+   - 入る遷移が 1 本も無い段に書いたら誤り。フローの最初の段は、実行を始めるだけで（遷移なしで）入るので、integration の分岐から戻る遷移があっても誤り。
+   - `<id>` はどのステップでもよい（宛先の種類を調べる `resolve` に限らない）。段の種類は問わず、`select` の `value` がその形で、入る分岐のキーが `integration` かだけを見る。
+   - 同じ `select` の `integration` と `default` の両方が同じ段へ向く定義は、`default` からも入るので誤り。
+   - 分岐の書き方は、ステップへの遷移（`integration: merge`）でも goto（`integration: { goto: merge }`）でもよい（見るのは値の形と分岐のキーだけ）。上書きの付け替えで到達できなくなったステップ（`skipped_steps`）には当てない（入る遷移が無いのは付け替えの結果で、到達の検査と同じ扱い）。
+   - 誤りの文には、ステップの名前・入る遷移の出どころの段の ID・分岐のキー（出どころが `select` のとき。例: `default`）を入れる。入る遷移が無い誤りの文には、ステップの名前と、入る遷移が無いことを入れる。
+   - `allow_pr_merge` が偽・無しの段には当てない。3 の規則（ワークスペースの定義に `allow_pr_merge` を書くこと自体が誤り）は残り、これは足した規則。入れる段（`land`・`merge`）と規則 7・その例外は変えない。文法が `allow_pr_merge` を受けるすべての定義に当たり、試験の定義も免除しない（`allow_pr_merge: true` の試験の定義は、その段へ入る遷移を `select` の `integration` の分岐だけにしてある。ワークスペースの定義に足した `allow_pr_merge` の写しを読み込む試験は、`testdata/workspace-flows/hello-route.yaml` を使う）。
+   - 理由: 人の承認なしに既定ブランチへ届く並び（マージを許した AI のステップが既定ブランチ宛てでも呼ばれる）を、指示文の宛先の確かめだけに頼らず、定義の検査で書けなくするため。
 
 **GitHub のブランチ保護に任せる範囲**: `llm` のステップに渡す拒否は、コマンドの形で当てる柵で壁ではない（`gh api`・別の形の `git push` などは抜けられる。上の「引数の受け方」）。柵の外で、スクリプトやエージェントが勝手に PR を入れる・既定ブランチへ push する抜け道は、flywheel では塞がない。塞ぎたいときは、GitHub のブランチ保護を設定する。
 

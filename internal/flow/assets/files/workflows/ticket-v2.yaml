@@ -452,7 +452,7 @@ steps:
 
   respond:
     kind: llm
-    prompt: prompts/ticket-respond-continue.md               # /pr-review-respond を呼ぶ
+    prompt: prompts/ticket-v2-respond.md                      # 手順は指示文が持つ。分類役 @pr-comment-classifier・却下を疑う役 @claim-advocate を呼ぶ
     model: $models.main
     effort: $efforts.main
     session: new

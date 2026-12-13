@@ -19,6 +19,8 @@ var ticketV2Materials = []string{
 	"workflows/prompts/ticket-v2-implement-acceptance-only.md", "workflows/prompts/ticket-v2-e2e.md", "workflows/prompts/ticket-v2-self-review.md",
 	"workflows/prompts/ticket-v2-fix.md", "workflows/prompts/ticket-v2-self-review-fix.md",
 	"workflows/prompts/ticket-v2-merge-review.md",
+	"workflows/prompts/ticket-v2-respond.md",
+	"workflows/agents/pr-comment-classifier.md", "workflows/agents/claim-advocate.md",
 	"workflows/schemas/ticket-v2-analysis.json", "workflows/schemas/ticket-v2-design-result.json", "workflows/schemas/ticket-v2-implement-result.json",
 }
 

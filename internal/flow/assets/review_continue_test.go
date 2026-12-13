@@ -175,15 +175,15 @@ func TestOnlyReviewContinueHasRunRecordBasisInEveryBuiltin(t *testing.T) {
 	}
 }
 
-// ticket-v2 のレビュー対応も、続ける待ちを持つ版の出力の型と指示文（ticket と同じもの）を使う。
+// ticket-v2 のレビュー対応は、続ける待ちを持つ版の出力の型（ticket と同じもの）と、ticket-v2 専用の指示文 prompts/ticket-v2-respond.md を使う。
 // 続ける待ちを足す前の型と指示文（respond-result.json・ticket-respond.md）は、中身を変えずに残す（前に作った定義が指していることがある）。
 func TestTicketV2UsesTheRespondSchemaAndPromptWithContinueOnly(t *testing.T) {
 	v2, ticket := parseEmbedded(t, "ticket-v2").Step("respond"), parseEmbedded(t, "ticket").Step("respond")
-	if v2 == nil || v2.Output != "schemas/respond-result-continue.json" || v2.Prompt != "prompts/ticket-respond-continue.md" {
+	if v2 == nil || v2.Output != "schemas/respond-result-continue.json" || v2.Prompt != "prompts/ticket-v2-respond.md" {
 		t.Fatalf("ticket-v2 respond = %+v, want the schema and prompt with continue_only", v2)
 	}
-	if v2.Output != ticket.Output || v2.Prompt != ticket.Prompt {
-		t.Errorf("ticket-v2 respond uses %s / %s, want the same as ticket (%s / %s)", v2.Output, v2.Prompt, ticket.Output, ticket.Prompt)
+	if v2.Output != ticket.Output {
+		t.Errorf("ticket-v2 respond uses %s, want the same output schema as ticket (%s)", v2.Output, ticket.Output)
 	}
 	data, err := fs.ReadFile(assets.FS, "workflows/schemas/respond-result.json")
 	if err != nil {

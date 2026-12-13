@@ -94,6 +94,17 @@ type Unit struct {
 	Facts map[string]string `json:"facts,omitempty"`
 
 	SpecDraftVersion *SpecDraftVersion `json:"spec_draft_version,omitempty"`
+
+	// SlotWait は、いま枠（slot）の空きを待っているステップ（待っていなければ nil。#1968）。
+	SlotWait *SlotWait `json:"slot_wait,omitempty"`
+}
+
+// SlotWait は枠の空きを待っているステップ。Since は待ち始めた時刻（記録の TS）。
+type SlotWait struct {
+	Step  string `json:"step"`
+	Slot  string `json:"slot"`
+	Limit int    `json:"limit"`
+	Since string `json:"since"`
 }
 
 // Workspace は unit の作業ツリーと PR（§4.1 Workspace）。HeadSHAs はラウンドごとの PR の head（pull-request 種類が push した時点）。
@@ -403,6 +414,7 @@ func Apply(s *State, ev *Event) (*State, error) {
 		if p.SpecDraftVersion != nil {
 			u.SpecDraftVersion = p.SpecDraftVersion
 		}
+		u.SlotWait = nil
 		r.Steps = append(r.Steps, &StepExecution{
 			Seq: ev.Seq, Step: p.Step, Attempt: p.Attempt, Status: "running", StartedAt: ev.TS,
 			PID: p.PID, Argv: p.Argv, StdoutLog: p.StdoutLog, StderrLog: p.StderrLog,
@@ -614,6 +626,23 @@ func Apply(s *State, ev *Event) (*State, error) {
 		s.Status = StatusRunning
 	case EvRunnerStarted:
 		s.PID, s.PIDStart = ev.RunnerStarted.PID, ev.RunnerStarted.PIDStart
+	case EvSlotWaiting:
+		p := ev.SlotWaiting
+		u, err := unit(p.Unit)
+		if err != nil {
+			return nil, err
+		}
+		if p.Step != u.CurrentStep || u.Running() != nil || u.Status != StatusRunning {
+			return nil, fmt.Errorf("slot_waiting for %q (seq %d) does not match a step about to start", p.Step, ev.Seq)
+		}
+		u.SlotWait = &SlotWait{Step: p.Step, Slot: p.Slot, Limit: p.Limit, Since: ev.TS}
+	case EvSlotAcquired:
+		p := ev.SlotAcquired
+		u, err := unit(p.Unit)
+		if err != nil {
+			return nil, err
+		}
+		u.SlotWait = nil
 	case EvWorkspace:
 		p := ev.Workspace
 		u, err := unit(p.Unit)
@@ -631,6 +660,7 @@ func Apply(s *State, ev *Event) (*State, error) {
 			if x := u.Running(); x != nil {
 				return nil, fmt.Errorf("run_cancelled (seq %d) while step %s is still running", ev.Seq, x.Step)
 			}
+			u.SlotWait = nil
 			if !Terminal(u.Status) {
 				u.Status = StatusCancelled
 				u.Gate = nil
@@ -676,6 +706,7 @@ func checkPayload(ev *Event) error {
 		EvStepProcess: ev.StepProcess != nil, EvStepSession: ev.StepSession != nil, EvGateOpened: ev.GateOpened != nil,
 		EvGateResolved: ev.GateResolved != nil, EvRunnerStarted: ev.RunnerStarted != nil,
 		EvWorkspace: ev.Workspace != nil, EvBudgetRaised: ev.BudgetRaised != nil,
+		EvSlotWaiting: ev.SlotWaiting != nil, EvSlotAcquired: ev.SlotAcquired != nil,
 	}
 	n := 0
 	for _, v := range set {

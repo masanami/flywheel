@@ -382,13 +382,13 @@ func TestTicketMinimalSharesTheStepsFromReviewOnWithTicketV2(t *testing.T) { // 
 		if a.Kind != b.Kind {
 			t.Errorf("%s: kind v2 %s, minimal %s", id, a.Kind, b.Kind)
 		}
-		// merge-review の指示文は、ticket-v2 だけが手順を持つ新しい指示文（prompts/ticket-v2-merge-review.md）へ移した。
-		// ticket-minimal は、この区切りでは従来の指示文のまま（移すかは別の判断）。ほかの欄・遷移は同じに保つ。
+		// respond の指示文は ticket-v2-respond.md、merge-review の指示文は ticket-v2-merge-review.md へ、ticket-v2 だけが移した。
+		// ticket-minimal は従来の指示文のまま（ticket-respond-continue.md・ticket-merge-review.md。移すかは別の判断）。出力の型と遷移は比べる。
 		if id == "merge-review" {
 			if a.Prompt != "prompts/ticket-v2-merge-review.md" || b.Prompt != "prompts/ticket-merge-review.md" {
 				t.Errorf("merge-review prompts: v2 %q, minimal %q", a.Prompt, b.Prompt)
 			}
-		} else if a.Prompt != b.Prompt || (a.Prompt != "" && readSystemFile(t, a.Prompt) != readSystemFile(t, b.Prompt)) {
+		} else if id != "respond" && (a.Prompt != b.Prompt || (a.Prompt != "" && readSystemFile(t, a.Prompt) != readSystemFile(t, b.Prompt))) {
 			t.Errorf("%s: prompt differs (%q vs %q)", id, a.Prompt, b.Prompt)
 		}
 		ta, tb := fullTransitionsOf(a), fullTransitionsOf(b)

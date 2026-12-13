@@ -383,7 +383,7 @@ S6（masanami/flywheel#1826 の移す順の③。課題 C-84）では、新し�
   - E2E のステップ: id `e2e`（`kind: llm`。指示文 `prompts/ticket-v2-e2e.md`。出力 `schemas/e2e-result.json`）
   - 品質ゲートのステップ: id `quality`（`kind: command`。いまは `run: quality-gate`。出力 `schemas/quality-gate.json`・`outcome_field: result`）
   - CI 待ちのステップ: id `ci`（`kind: command`。いまは `run: ci-wait-pr`。出力 `schemas/ci-wait.json`・`outcome_field: ci`）
-- **レビュー待ちから後のステップ（`ticket-v2`）**: `review`・`land`・`land-sync`・`land-sync-resolve`・`land-push`・`land-ci`・`respond`・`respond-stalled`・`head-check`・`review-human`・`review-continue`・`merge-route`・`merge-review`・`merge`・`merge-sync`・`merge-sync-resolve`・`merge-push`・`human-merge`・`cleanup`（と、CI 待ちの人の待ち `ci-pending`）。最小のフロー `ticket-minimal` はこれらを同じ id・同じ中身で持つ（ただし `merge-review` の指示文は除く。`ticket-v2` は `prompts/ticket-v2-merge-review.md`、`ticket-minimal` は従来の `prompts/ticket-merge-review.md` のまま。ほかの欄・遷移は同じ）。
+- **レビュー待ちから後のステップ（`ticket-v2`）**: `review`・`land`・`land-sync`・`land-sync-resolve`・`land-push`・`land-ci`・`respond`・`respond-stalled`・`head-check`・`review-human`・`review-continue`・`merge-route`・`merge-review`・`merge`・`merge-sync`・`merge-sync-resolve`・`merge-push`・`human-merge`・`cleanup`（と、CI 待ちの人の待ち `ci-pending`）。最小のフロー `ticket-minimal` はこれらを同じ id・同じ中身で持つ（ただし `respond` と `merge-review` の指示文は除く。`ticket-v2` は `prompts/ticket-v2-respond.md`・`prompts/ticket-v2-merge-review.md`、`ticket-minimal` は従来の `prompts/ticket-respond-continue.md`・`prompts/ticket-merge-review.md` のまま。ほかの欄・遷移は同じ）。
 - **`ticket-v2` は直接直す**: `ticket-v2` は定義の説明が「（開発中）」の新しい標準で、S6 は名前を変えずにその定義と指示文を直す（新しい名前のフローを足さない）。S6 の前に始めた `ticket-v2` の実行は、始めたときの定義の写しで最後まで動く（S1 の決まり）。
 - **過去の標準**: `ticket`・`ticket-light` とその派生の `ticket-codex`・`ticket-codex-claude-review`・`ticket-light-codex`・`ticket-light-codex-claude-review`。別のフローとして使い続けられるよう、S6 では定義・指示文・スクリプトを変えない（#1826「バージョンの扱い」）。`reflect`（`scripts/promotion-gate.sh` から `scripts/quality-gate.sh` を呼ぶ）も変えない。
 - **機械が担保する部品**: 承認した中身と同じものを入れる・宛先の最新を含む（どちらもフローを進める仕組みの `pull-request` の種類の `land`）、人の承認（`gate` の種類の関門と、外側の流れの承認）。#1826 の決定で、これらは利用者のスクリプトで差し替えられない。
@@ -476,6 +476,15 @@ S6（masanami/flywheel#1826 の移す順の③。課題 C-84）では、新し�
 - フローの書き方の手引き（`internal/flow/README.md`）に、利用者のスクリプトの置き場・入力の渡し方・結果の返し方・名前の重なりの規則・「スクリプトの中でマージ・既定ブランチへの push をしない」・最小のフロー・派生元より新しい標準が出た知らせの読み方を足す。
 - 手引き（`internal/flow/README.md`）の外せない線の記述に、「外せない線（PR・レビュー待ち・マージ）は、システムの `ticket-v2`・`ticket-minimal` が持つことで守り、定義の検査では断らない」と、事実として「PR・レビュー待ち・マージを外すと、いまの core では完了の検証と入れる操作の受け渡しが働かない」を書く（禁止の文にしない。上の「S6: 外せない線（PR・レビュー待ち・マージ）」）。
 - S6 の文書の直しは、S5 と同じく受入基準（下の「文書（S6）」）に残し、完了の検証で文書に書かれたかを確かめる（2026-12-13 の答え）。
+
+### 重いステップを順番に通す枠（flywheel#1968）
+
+- フローのステップに名前つきの枠を宣言でき、同じ枠のステップは、機械の全体（ワークスペースをまたぐ）で、プロダクトが宣言した本数までしか同時に動かない。埋まっていれば、先に待ち始めたものから順に始まる。
+- どのステップがどの枠か・同時に何本かは、プロダクトが決める（定義のステップの `slot` と、リポジトリの `.claude-harness/slots.json`）。宣言が無ければ、動きは変わらない。flywheel は「重いステップ」を決めず、負荷を見て自動で絞ることもしない。
+- 待っている時間は、ステップの時間の上限に数えない。待っていることは、実行の状況で分かる。
+- 枠を持っていた実行が落ちた・取り消された・機械が再起動したときに、枠が埋まったままにならない。
+- AI のエージェントがステップの中で自分で回すコマンドは、枠で縛らない。
+- 書き方と作りは `internal/flow/README.md` の「重いステップを順番に通す枠」「重いステップを順番に通す（枠）」。
 
 ## 非機能要件
 
