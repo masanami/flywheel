@@ -19,9 +19,10 @@ func TestEmbeddedDefinitionsPinEffortOnlyOnImplementationAndFixes(t *testing.T) 
 		t.Fatal(err)
 	}
 	want := map[string][]string{
-		"ticket":       {"fix", "implement", "self-review-fix"},
-		"ticket-light": {"fix", "implement", "self-review-fix"},
-		"ticket-v2":    {"fix", "implement", "self-review-fix"},
+		"ticket":          {"fix", "implement", "self-review-fix"},
+		"ticket-light":    {"fix", "implement", "self-review-fix"},
+		"ticket-v2":       {"fix", "implement", "self-review-fix"},
+		"ticket-light-v2": {"fix", "implement", "self-review-fix"},
 	}
 	seen := 0
 	for _, e := range entries {

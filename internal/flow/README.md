@@ -298,6 +298,16 @@ llm のステップがステップの上限（claude の結果の subtype `error
 - **通過条件の 3 つの水準**: 止める（`outcome` を `deviation`・`failure` にし、遷移を人の判断待ち〔gate〕か失敗〔fail〕へ）／記録して進む（`unverified`・`criteria_tests` の `manual`・レビューの残指摘の欄に書き、`outcome` は先へ進む値のまま。PR の本文に載る）／確かめない（出力にも遷移にも出さない）。新しい条件式の言語は作らない。
 - **品質ゲートを回す単位**: 全体（full）は `quality` だけが回し、実装・直す・E2E のステップの中では回さない。「1 回」は PR へ出す先頭のコミットごと（最初の `publish` の前・レビュー対応〔`respond`〕の push の後・レビュー待ちの間に先頭が動いたとき〔`head-check` の `moved`〕）。`e2e` の失敗と `quality` の失敗から `fix` へ戻る回数は、`ticket` と同じ `rework` の上限 1 つで数える。
 
+### 簡易フローの新しい定義 ticket-light-v2（flywheel#1932。`docs/features/ticket-light-v2.md`）
+
+- システムのフロー `ticket-light-v2`（`assets/files/workflows/ticket-light-v2.yaml`）は、簡易フロー `ticket-light` を「使える状態を先に出す」形へ寄せた別名の定義（オーナーの決定 2026-12-13）。`ticket-light` の定義・プロンプト・出力の型は変えない。使うには、委譲先の宣言の操作の `flow` に並べる。計画を作る判断点（J2）の表示名は「簡略な実装（Codex のレビュー・マージ前の確かめなし）」。
+- 並び: `resolve → (integration) → branch → workspace → implement → self-review ⇄ self-review-fix → commit → sync → quality → publish → ci → linux-ci → review → land → cleanup`。`ticket-light` との違いは、レビューのステップと、マージ前の確かめを持たないことの 2 つだけ。失敗の待ち・続ける待ち・`head-check`・`linux-ci` などは同じ。`land-ci`（flywheel#1920）はまだ持たない。
+- **レビューのステップ（`self-review`）**: Claude のステップ 1 つ（プロンプト `prompts/ticket-light-v2-review.md`・出力の型 `schemas/ticket-light-v2-review-result.json`）。1 回目（`harness.attempt` が 1）は、プラグインの `claude-harness-run codex-review-runner` を起動して終わるまで待ち、完了（終了コード 0）なら Codex の指摘だけを使う（Claude のレビュー役は呼ばない）。Codex が使えないとき（部分の結果・失敗〔認証切れ・利用の上限・途中で落ちた・runner の時間切れ〕・起動できない）は、`with` の `reviewers`（`ticket-light` と同じ 2 人）の Claude のレビュー役に代える。Codex が使えないことでは `incomplete` にせず、実行を失敗にしない。2 回目以降（直すステップの後）は、Codex もレビュー役も呼ばず、ステップ自身が差分を読んで残った指摘を返す。
+- **どの目で見たかの記録**: 出力の `reviewed_by`（`codex`・`claude`・`recheck`）・`codex_review`（`complete`・`partial`・`failed`・`skipped`）・`fallback_reason`（Codex から代えた理由）が、ステップの出力として実行の記録（`step_finished` の `output`）に残る。代えたことは `unverified` にも書き、PR の本文に載る。
+- **形の選び方**: レビューを Codex のステップ（`engine: codex`）と Claude のステップに分け、Codex のステップの失敗（予約の結果）で遷移する形は採らなかった。後ろのステップ（`self-review-fix` の `findings`・`publish` の残指摘と未検証・`facts`）は 1 つのステップの出力しか参照できず、実行していないステップへの参照は解決の誤りになるため。Codex を呼ぶ部品は、標準の `ticket` のレビューのステップと同じ runner を使う。
+- **直しは 1 回まで**: `limits.self_review` は 1。直しの後の確かめで指摘が残れば、`commit` へ進み、残った指摘を PR に載せる（`ticket-light` と同じ遷移）。
+- **マージ前の確かめを持たない**: `merge-route`・`merge-review`・`merge`・`merge-sync`・`merge-sync-resolve`・`merge-push` が無い。宛先へ入れるステップは `land` だけで、入れる先頭はレビュー待ちの `land` の答えに添えられた承認の先頭（`$gate.approved_ref`）だけから受ける（規則 7 の例外を使わない。`reviewed_head` を返すステップも受けるステップも無い）。先頭が違えば入れず（`mismatch` でレビュー待ちへ戻る）、宛先の最新を含まなければ取り込んで push してレビュー待ちへ戻る。レビュー待ちの `ready` は、宛先の種類に関わらず `human-merge`（PR の実状態を確かめる待ち）へ進み、flywheel は入れない。下の「安全の線」の「レビュー待ちから `ready` で進む道」は、このフローには無い。
+
 ## フローのベースの手引き
 
 ワークスペースに自分のフローを置く・複製する・読むための手引き（flywheel#1828）。仕様は `docs/features/flow-customization.md`。ファイルの形の定義（`.flywheel/flows/<名前>.yaml`）の指示文の探し方・検査・実行の写しは、上の「ワークスペースの定義（フローのカスタマイズ S1）」にある。この節の「ハッシュ」は、`content_sha256`（定義・指示文・出力の型・スクリプトのすべてを含む。上の節の「版のハッシュ」。#1254）と `sha256`（上の節の「定義のハッシュ」）の 2 つ。

@@ -7,8 +7,8 @@ import (
 	"github.com/masanami/flywheel/internal/flow/workflow"
 )
 
-// 失敗の待ち（flywheel#1901）を持つシステムの定義: 標準のフロー 6 本と、新しい並びの標準（ticket-v2）。
-var failureWaitFlows = append(slices.Clone(ticketFlows), "ticket-v2")
+// 失敗の待ち（flywheel#1901）を持つシステムの定義: 標準のフロー 6 本と、新しい並びの標準（ticket-v2）、簡易フローの新しい定義（ticket-light-v2）。
+var failureWaitFlows = append(slices.Clone(ticketFlows), "ticket-v2", "ticket-light-v2")
 
 // 品質ゲートのステップが落ちた・時間切れになった・結果を返さずに止まったとき、標準のフローは実行を失敗で終わらせず、
 // 答える者を問わない待ちで止まる（flywheel#1901）。失敗で終わった実行は続けられず、やり直しは最初のステップからになるため。
