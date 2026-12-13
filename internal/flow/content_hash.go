@@ -101,6 +101,18 @@ func definitionFiles(wf *workflow.Workflow, scriptsDir string) ([]contentFile, e
 			return nil, err
 		}
 	}
+	// @名前 が指して実行に使う定義（agent: が指すプラグインの定義は入れない）。
+	for _, name := range mentionedAgents(wf) {
+		data, ok := usedAgentDefinition(wf, name)
+		if !ok {
+			continue
+		}
+		rel := workspaceAgentsDir + "/" + name + ".md"
+		if !seen[rel] {
+			seen[rel] = true
+			files = append(files, contentFile{Path: rel, Data: data})
+		}
+	}
 	return files, nil
 }
 

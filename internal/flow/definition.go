@@ -492,32 +492,46 @@ func locateAgent(layout, agentsBase, builtinDir, name string) locatedAgent {
 // （起動のときの知らせになる）。普通のファイルでない定義は中身を写さず、名前と当たった条件を agents/<名前>.md.irregular に残す。
 // 中身の誤り（YAML・name・description）はここでは見ない（起動のときと検査が同じ関数で確かめる）。
 func stageAgents(stage string, wf *workflow.Workflow, layout, agentsBase, builtinDir string) error {
+	for _, name := range mentionedAgents(wf) {
+		found := locateAgent(layout, agentsBase, builtinDir, name)
+		target := filepath.Join(stage, workspaceAgentsDir, name+".md")
+		switch {
+		case found.problem != nil:
+			note := fmt.Sprintf("agent definition %q: cannot be used (%s: %s)\n", name, found.problem.File, found.problem.Msg)
+			if err := writeCopy(target+agentIrregularSuffix, []byte(note), 0o444); err != nil {
+				return err
+			}
+		case found.file != "":
+			if err := writeCopy(target, found.data, 0o444); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// mentionedAgents は、wf の Claude の llm ステップの指示文が @名前 で指す名前（出てきた順・重複なし）。Codex のステップは使わない。
+func mentionedAgents(wf *workflow.Workflow) []string {
+	var names []string
 	seen := map[string]bool{}
 	for _, s := range wf.Steps {
 		if s.Kind != "llm" || s.Provider() == "codex" {
 			continue
 		}
 		for _, name := range s.Mentions {
-			if seen[name] {
-				continue
-			}
-			seen[name] = true
-			found := locateAgent(layout, agentsBase, builtinDir, name)
-			target := filepath.Join(stage, workspaceAgentsDir, name+".md")
-			switch {
-			case found.problem != nil:
-				note := fmt.Sprintf("agent definition %q: cannot be used (%s: %s)\n", name, found.problem.File, found.problem.Msg)
-				if err := writeCopy(target+agentIrregularSuffix, []byte(note), 0o444); err != nil {
-					return err
-				}
-			case found.file != "":
-				if err := writeCopy(target, found.data, 0o444); err != nil {
-					return err
-				}
+			if !seen[name] {
+				seen[name] = true
+				names = append(names, name)
 			}
 		}
 	}
-	return nil
+	return names
+}
+
+// usedAgentDefinition は、実行が @名前 で使う定義（定義のルート wf.Dir の agents/<名前>.md。ワークスペースの定義は写しに、
+// システムの定義は資材にある）の中身。無い・普通のファイルでなければ ok は偽。
+func usedAgentDefinition(wf *workflow.Workflow, name string) ([]byte, bool) {
+	return readRegular(filepath.Join(wf.Dir, workspaceAgentsDir, name+".md"))
 }
 
 // 指示文の出どころ（flow show の prompt.origin）。
