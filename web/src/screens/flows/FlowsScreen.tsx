@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { api } from "../../api/client.ts";
 import type { FlowListResponse } from "../../api/types.gen.ts";
 import type { LiveState } from "../../live/useLive.ts";
@@ -8,6 +9,7 @@ import { type ScreenData, useTargetLoad } from "../../shell/useScreenData.ts";
 import { FlowDetailTab } from "./FlowDetailTab.tsx";
 import { FlowList } from "./FlowList.tsx";
 import { FlowTree } from "./FlowTree.tsx";
+import { type CopyControl, CopyNoticeView, useFlowCopy } from "./copy.tsx";
 import { groupFlows } from "./model.ts";
 import {
   BENCH_NONE_TEXT,
@@ -48,7 +50,19 @@ export function FlowsScreen({
   // 定義の一覧は、読むたびに全定義を読んで検査する重い読み取り。ストアの変化の通し番号（live.revision）では読み直さない
   // （定義はストアの変化では変わらない。通し番号のたびに読み直すと、読み取りが更新の間隔より長いとき、結果が捨てられ続けて読み込み中のままになる）。
   // 読むのは、エージェントごとに 1 回（画面が裏に回っている間は読まず、表に戻ったとき）。
-  const result = useTargetLoad(agentName, "", () => api.flows(agentName), true);
+  // 複製の後は、読み直しの合図（reloads）を進めて読み直す（いまの一覧は残したまま、新しい行を足す）。
+  const [reloads, setReloads] = useState(0);
+  const result = useTargetLoad(
+    agentName,
+    String(reloads),
+    () => api.flows(agentName),
+    true,
+  );
+  const { control, notice } = useFlowCopy(
+    agentName,
+    result.state === "ready" ? result.data.flow_connectors : [],
+    () => setReloads((n) => n + 1),
+  );
   const tab = tabOf(flow, query);
   const view: FlowView = query?.view === "tree" ? "tree" : "table";
   const open = (next: FlowTab) => {
@@ -95,6 +109,9 @@ export function FlowsScreen({
           </button>
         ))}
       </div>
+      {notice === null ? null : (
+        <CopyNoticeView notice={notice} agentName={agentName} />
+      )}
       <div
         id="flow-panel"
         role="tabpanel"
@@ -109,6 +126,7 @@ export function FlowsScreen({
           setView={setView}
           agentName={agentName}
           result={result}
+          copy={control}
         />
       </div>
     </section>
@@ -123,6 +141,7 @@ function FlowsPanel({
   setView,
   agentName,
   result,
+  copy,
 }: {
   tab: FlowTab;
   flow: string | undefined;
@@ -130,6 +149,7 @@ function FlowsPanel({
   setView: (v: FlowView) => void;
   agentName: string;
   result: ScreenData<FlowListResponse>;
+  copy: CopyControl;
 }) {
   if (tab === "compare")
     return <p data-testid="flow-compare-none">{COMPARE_NONE_TEXT}</p>;
@@ -139,7 +159,7 @@ function FlowsPanel({
     return <p data-testid="flow-detail-empty">{DETAIL_EMPTY_TEXT}</p>;
   // 詳細は、フロー 1 つの定義を API から読むので、一覧の読み取りを待たない。
   if (tab === "detail" && flow !== undefined)
-    return <FlowDetailTab agentName={agentName} flow={flow} />;
+    return <FlowDetailTab agentName={agentName} flow={flow} copy={copy} />;
   if (result.state === "loading") return <Loading />;
   if (result.state === "error")
     return <ErrorText error={result.error} testId="flows-error" />;
@@ -160,7 +180,11 @@ function FlowsPanel({
       {view === "tree" ? (
         <FlowTree flows={result.data.flows} agentName={agentName} />
       ) : (
-        <FlowList groups={groupFlows(result.data)} agentName={agentName} />
+        <FlowList
+          groups={groupFlows(result.data)}
+          agentName={agentName}
+          copy={copy}
+        />
       )}
       <p className="screen-note" data-testid="flow-list-note">
         {LIST_NOTE}

@@ -41,7 +41,7 @@ test("詳細: URL を開き直すと同じフローの詳細が開き、頭に�
   await expect(derived).toContainText("Tom 用の標準");
   await expect(derived).toContainText("tom-standard");
   await expect(page.getByTestId("flow-detail-readonly")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /保存|複製/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /保存/ })).toHaveCount(0);
   // 派生元を押すと、その詳細（ハッシュと「派生元は複製の後に変わっています」は派生元の頭ではなく、複製の頭に出る）
   await derived.getByRole("link").click();
   await expect(page).toHaveURL(/#\/a\/alpha\/flows\/tom-standard$/);

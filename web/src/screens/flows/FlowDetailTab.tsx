@@ -8,6 +8,7 @@ import { hrefOf } from "../../shell/route.ts";
 import { useTargetLoad } from "../../shell/useScreenData.ts";
 import { FlowGraph, GraphLegend } from "./FlowGraph.tsx";
 import { CheckResult, LockedExplain, StepPanel } from "./StepPanel.tsx";
+import { CopyButton, type CopyControl, SelectableGuide } from "./copy.tsx";
 import { DerivedText, SystemBadge, UsageText } from "./parts.tsx";
 import {
   BACK_TO_LIST_TEXT,
@@ -17,6 +18,7 @@ import {
   DETAIL_TABS,
   DETAIL_TAB_LABELS,
   type DetailTab,
+  NOT_SELECTED_TEXT,
   STATS_NONE_TEXT,
   SYSTEM_READONLY_TEXT,
   versionText,
@@ -27,9 +29,11 @@ import {
 export function FlowDetailTab({
   agentName,
   flow,
+  copy,
 }: {
   agentName: string;
   flow: string;
+  copy: CopyControl;
 }) {
   // 詳細も、定義を読んで検査する重い読み取り。一覧と同じく、ストアの変化の通し番号では読み直さない。
   const result = useTargetLoad(
@@ -57,7 +61,12 @@ export function FlowDetailTab({
           <ErrorText error={result.error} testId="flow-detail-error" />
         )
       ) : (
-        <DetailBody key={flow} agentName={agentName} detail={result.data} />
+        <DetailBody
+          key={flow}
+          agentName={agentName}
+          detail={result.data}
+          copy={copy}
+        />
       )}
     </div>
   );
@@ -66,9 +75,11 @@ export function FlowDetailTab({
 function DetailBody({
   agentName,
   detail,
+  copy,
 }: {
   agentName: string;
   detail: FlowDetailResponse;
+  copy: CopyControl;
 }) {
   const f = detail.flow;
   const [tab, setTab] = useState<DetailTab>("def");
@@ -76,6 +87,11 @@ function DetailBody({
     <>
       <header className="flow-detail-head" data-testid="flow-detail-head">
         <h3 data-testid="flow-detail-name">{f.display_name}</h3>
+        <CopyButton
+          flow={f}
+          control={copy}
+          connectors={detail.flow_connectors}
+        />
         <span className="flow-detail-badges" data-testid="flow-detail-badges">
           {f.custom ? null : <SystemBadge />}{" "}
           <UsageText usage={f.usage} whenNone={null} />
@@ -90,6 +106,18 @@ function DetailBody({
             <DerivedText derived={f.derived} agentName={agentName} linked />
           )}
         </div>
+        {f.custom && f.usage.state === "none" ? (
+          <div className="flow-detail-guide" data-testid="flow-detail-guide">
+            <p className="hint" data-testid="flow-detail-not-selected">
+              {NOT_SELECTED_TEXT}
+            </p>
+            <SelectableGuide
+              flow={f.name}
+              displayName={f.display_name}
+              connectors={detail.flow_connectors}
+            />
+          </div>
+        ) : null}
         {f.custom ? null : (
           <p
             className="flow-detail-readonly"

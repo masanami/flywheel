@@ -539,3 +539,29 @@
   margin: var(--space-2) 0 0;
   color: var(--board-muted-fg);
 }
+
+/* 複製: ボタン・知らせ・選べるようにする道の案内 */
+.flows-screen .flow-copy-button {
+  font-size: var(--text-md);
+}
+.flows-screen .flow-copy-notice {
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--board-border);
+  border-radius: var(--radius-md, 6px);
+}
+.flows-screen .flow-copy-notice p {
+  margin: 0 0 var(--space-1);
+}
+.flows-screen .flow-command {
+  display: block;
+  margin: var(--space-1) 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.flows-screen .flow-detail-guide {
+  flex-basis: 100%;
+}
+.flows-screen .flow-detail-guide p {
+  margin: 0;
+}

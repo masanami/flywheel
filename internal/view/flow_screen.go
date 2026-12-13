@@ -7,9 +7,12 @@ import "github.com/masanami/flywheel/internal/core"
 // フローの名前と本数は持たない。フィールドはキーの辞書順。
 
 // FlowListResponse は一覧の最上位。PrimaryEngine はワークスペースの主の AI（claude か codex）で、一覧の欄の振り分けに使う。
+//
+// FlowConnectors は宣言の form: flow の委譲先の ID（宣言の順。読めない宣言では空）。
 type FlowListResponse struct {
-	Flows         []FlowListItem `json:"flows"`
-	PrimaryEngine string         `json:"primary_engine"`
+	FlowConnectors []string       `json:"flow_connectors"`
+	Flows          []FlowListItem `json:"flows"`
+	PrimaryEngine  string         `json:"primary_engine"`
 }
 
 // FlowListItem は一覧の 1 行（詳細の頭にも同じ形で入る）。Custom は、このワークスペースの定義（カスタム）か、システムか。
@@ -67,11 +70,12 @@ type FlowUsage struct {
 
 // FlowDetailResponse は詳細。Readable が偽（構文として読めない定義）なら Steps は空で、Check だけが中身。
 type FlowDetailResponse struct {
-	Check    FlowCheck        `json:"check"`
-	Flow     FlowListItem     `json:"flow"`
-	Limits   []FlowLimit      `json:"limits"`
-	Readable bool             `json:"readable"`
-	Steps    []FlowDetailStep `json:"steps"`
+	Check          FlowCheck        `json:"check"`
+	Flow           FlowListItem     `json:"flow"`
+	FlowConnectors []string         `json:"flow_connectors"`
+	Limits         []FlowLimit      `json:"limits"`
+	Readable       bool             `json:"readable"`
+	Steps          []FlowDetailStep `json:"steps"`
 }
 
 // FlowLimit は定義の上限 1 つ。
@@ -156,7 +160,7 @@ type FlowLimitRef struct {
 
 // FromFlowList は core の一覧を API の形にする。
 func FromFlowList(l *core.FlowList) FlowListResponse {
-	out := FlowListResponse{Flows: []FlowListItem{}, PrimaryEngine: l.PrimaryEngine}
+	out := FlowListResponse{FlowConnectors: connectorIDs(l.FlowConnectors), Flows: []FlowListItem{}, PrimaryEngine: l.PrimaryEngine}
 	for _, r := range l.Flows {
 		out.Flows = append(out.Flows, flowListItem(r))
 	}
@@ -166,7 +170,7 @@ func FromFlowList(l *core.FlowList) FlowListResponse {
 // FromFlowDetail は core の詳細を API の形にする。
 func FromFlowDetail(d *core.FlowDetail) FlowDetailResponse {
 	item := flowListItem(d.Row)
-	out := FlowDetailResponse{Check: item.Check, Flow: item, Limits: []FlowLimit{}, Readable: d.Readable, Steps: []FlowDetailStep{}}
+	out := FlowDetailResponse{Check: item.Check, Flow: item, FlowConnectors: connectorIDs(d.FlowConnectors), Limits: []FlowLimit{}, Readable: d.Readable, Steps: []FlowDetailStep{}}
 	for _, l := range d.Limits {
 		out.Limits = append(out.Limits, FlowLimit{Name: l.Name, Value: l.Value})
 	}
@@ -263,4 +267,8 @@ func flowLimitRef(l *core.FlowShowLimitRef) *FlowLimitRef {
 		return nil
 	}
 	return &FlowLimitRef{Name: l.Name, Value: l.Value}
+}
+
+func connectorIDs(ids []string) []string {
+	return append([]string{}, ids...)
 }

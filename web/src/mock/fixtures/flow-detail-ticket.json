@@ -27,6 +27,7 @@
     },
     "version": "unknown"
   },
+  "flow_connectors": [],
   "limits": [
     {
       "name": "rework",

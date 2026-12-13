@@ -140,7 +140,13 @@ test("フロー: 札・バージョン・派生元（内部の名前つき・記
     "プロンプトごと固定したいときは複製を使います。",
   );
   await expect(page.getByRole("button", { name: /開く/ })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /複製/ })).toHaveCount(0);
+  // 「複製」は複製できる行にだけ出る（壊れた定義の行には出ない）
+  await expect(
+    page
+      .locator('[data-testid="flow-row"][data-flow="broken-syntax"]')
+      .getByTestId("flow-copy"),
+  ).toHaveCount(0);
+  await expect(page.getByTestId("flow-copy").first()).toBeVisible();
   await expect(
     page.getByRole("columnheader", { name: "操作" }).first(),
   ).toBeVisible();
@@ -233,5 +239,75 @@ test("フロー: 「一覧 / 系統樹」の切り替えは既定が一覧で、
   await expect(page.getByTestId("flow-detail")).toHaveAttribute(
     "data-flow",
     "tom-draft",
+  );
+});
+
+test("フロー: デフォルトのフローの「複製」を 2 回押すと、カスタムの欄に「のコピー」「のコピー 2」が派生元つきで並び、系統樹で元と線でつながる。知らせにコマンドと対話で頼む道が出る", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/flows");
+  const custom = page.getByTestId("flow-group-custom");
+  const defaultRow = page
+    .getByTestId("flow-group-default")
+    .locator('[data-testid="flow-row"][data-flow="ticket"]');
+  await defaultRow.getByTestId("flow-copy").click();
+  const notice = page.getByTestId("flow-copy-notice");
+  await expect(page.getByTestId("flow-copy-done")).toContainText(
+    "複製しました: 「標準 のコピー」（プロンプト 3 本も一緒に）。置き場所: カスタム（alpha）",
+  );
+  await expect(notice.getByTestId("flow-command")).toHaveText(
+    "flywheel connectors add-flow-operation --connector flow-runner --flow ticket-copy",
+  );
+  await expect(notice.getByTestId("flow-ask-chat")).toContainText(
+    "「標準 のコピー を計画で選べるようにして」",
+  );
+  await expect(notice.getByTestId("flow-copy-not-selected")).toBeVisible();
+  const copied = (name: string) =>
+    custom.locator(`[data-testid="flow-row"][data-flow="${name}"]`);
+  await expect(copied("ticket-copy")).toBeVisible();
+  await defaultRow.getByTestId("flow-copy").click();
+  await expect(page.getByTestId("flow-copy-done")).toContainText(
+    "「標準 のコピー 2」",
+  );
+  await expect(copied("ticket-copy-2")).toBeVisible();
+  // 派生元は元の表示名と内部の名前つき
+  for (const name of ["ticket-copy", "ticket-copy-2"]) {
+    const derived = copied(name).getByTestId("flow-derived");
+    await expect(derived).toContainText("標準");
+    await expect(derived).toContainText("ticket");
+  }
+  // 系統樹で元と線でつながる
+  await page
+    .getByTestId("flow-view-switch")
+    .getByRole("button", { name: "系統樹" })
+    .click();
+  const item = (name: string) =>
+    page.locator(`[data-testid="flow-tree-item"][data-flow="${name}"]`);
+  for (const name of ["ticket-copy", "ticket-copy-2"]) {
+    await expect(
+      item("ticket").locator(
+        `[data-testid="flow-tree-item"][data-flow="${name}"]`,
+      ),
+    ).toHaveAttribute("data-line", "true");
+  }
+  // 知らせの表示名を押すと詳細が開き、頭にも同じ案内が出る
+  await page.getByTestId("flow-copy-link").click();
+  await expect(page).toHaveURL(/#\/a\/alpha\/flows\/ticket-copy-2$/);
+  await expect(page.getByTestId("flow-detail-guide")).toContainText(
+    "--flow ticket-copy-2",
+  );
+  await expectNoPageOverflow(page);
+});
+
+test("フロー: 委譲先が 0 のエージェント（beta）では、コマンドの --connector は <委譲先の ID> のまま出る", async ({
+  page,
+}) => {
+  await page.goto("/#/a/beta/flows");
+  await page
+    .locator('[data-testid="flow-row"] [data-testid="flow-copy"]')
+    .first()
+    .click();
+  await expect(page.getByTestId("flow-command")).toContainText(
+    "--connector <委譲先の ID> --flow",
   );
 });

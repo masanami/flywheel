@@ -498,6 +498,67 @@ test("目標と優先度: 本物の serve で、フォームから足す・直�
 });
 
 // 種を書き換える（C-1 が進行中になる）ので、最後に置く
+test("フロー: 本物の serve で、デフォルトのフローの「複製」を 2 回押すと、カスタムの欄に新しい行が派生元つきで並び、一時のワークスペースに定義とプロンプトが置かれる", async ({
+  page,
+}) => {
+  const ws = process.env[WORKSPACE_ENV] ?? "";
+  await page.goto(`/#/a/${AGENT}/flows`);
+  const row = page
+    .getByTestId("flow-group-default")
+    .getByTestId("flow-row")
+    .first();
+  const sourceName = await row.getAttribute("data-flow");
+  expect(sourceName).toBeTruthy();
+  const made: string[] = [];
+  for (let i = 0; i < 2; i++) {
+    await row.getByTestId("flow-copy").click();
+    const link = page.getByTestId("flow-copy-link");
+    await expect(link).toBeVisible();
+    const href = (await link.getAttribute("href")) ?? "";
+    const name = decodeURIComponent(href.split("/").pop() ?? "");
+    expect(made).not.toContain(name);
+    made.push(name);
+    await expect(page.getByTestId("flow-copy-done")).toContainText(
+      `置き場所: カスタム（${AGENT}）`,
+    );
+    await expect(page.getByTestId("flow-command")).toContainText(
+      `--flow ${name}`,
+    );
+    await expect(
+      page
+        .getByTestId("flow-group-custom")
+        .locator(`[data-testid="flow-row"][data-flow="${name}"]`)
+        .getByTestId("flow-derived"),
+    ).toContainText(sourceName ?? "");
+    // 表示名は「<元の表示名> のコピー」「… のコピー 2」
+    await expect(
+      page
+        .getByTestId("flow-group-custom")
+        .locator(`[data-testid="flow-row"][data-flow="${name}"]`)
+        .getByTestId("flow-name"),
+    ).toHaveText(i === 0 ? /のコピー$/ : /のコピー 2$/);
+  }
+  // 系統樹で、どちらも元と線でつながる
+  await page
+    .getByTestId("flow-view-switch")
+    .getByRole("button", { name: "系統樹" })
+    .click();
+  for (const name of made) {
+    await expect(
+      page
+        .locator(`[data-testid="flow-tree-item"][data-flow="${sourceName}"]`)
+        .locator(`[data-testid="flow-tree-item"][data-flow="${name}"]`),
+    ).toHaveAttribute("data-line", "true");
+  }
+  // 一時のワークスペースに、定義（フォルダー）とプロンプトの控えが置かれる（実物のワークスペースには書かない）
+  for (const name of made) {
+    const dir = join(ws, ".flywheel", "flows", name);
+    expect(existsSync(dir)).toBe(true);
+    expect(existsSync(join(dir, "flow.yaml"))).toBe(true);
+    expect(existsSync(join(dir, "prompts"))).toBe(true);
+  }
+});
+
 test("#1055: 本物の serve で、対話の欄の「新しい会話」が 204（本文なし）で成功し、欄にエラーが出ない", async ({
   page,
 }) => {

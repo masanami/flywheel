@@ -251,6 +251,8 @@ type FlowRow struct {
 type FlowList struct {
 	PrimaryEngine string
 	Flows         []FlowRow
+	// FlowConnectors は、宣言の form: flow の委譲先の ID（宣言の順。読めない宣言では空）。画面が出す「操作を足すコマンド」の --connector に使う。
+	FlowConnectors []string
 }
 
 // FlowStepDetail は詳細のステップ 1 つ。
@@ -271,6 +273,8 @@ type FlowDetail struct {
 	Limits   []FlowShowLimit
 	Steps    []FlowStepDetail
 	Readable bool
+	// FlowConnectors は一覧と同じ（form: flow の委譲先の ID）。
+	FlowConnectors []string
 }
 
 // FlowReadTarget は、フローの定義を読むのに要る値（ワークスペースの絶対パスと、自分の実行ファイルのパス）だけを持つ。
@@ -349,7 +353,9 @@ func (t FlowReadTarget) ShowFlow(ctx context.Context, client FlowReadClient, nam
 		return nil, fmt.Errorf("%w: flow %q", ErrNotFound, name)
 	}
 	if !row.Entry.Readable || !flowOperationNamePattern.MatchString(name) {
-		return rowOnlyDetail(*row), nil
+		d := rowOnlyDetail(*row)
+		d.FlowConnectors = list.FlowConnectors
+		return d, nil
 	}
 	command, err := t.command("show", name)
 	if err != nil {
@@ -362,7 +368,9 @@ func (t FlowReadTarget) ShowFlow(ctx context.Context, client FlowReadClient, nam
 	if out.Result != RunResultSucceeded || out.Doc == nil {
 		return nil, fmt.Errorf("%w: flow show %s: %s", ErrFlowReadFailed, out.Result, out.ErrorSummary)
 	}
-	return buildFlowDetail(*row, out.Doc), nil
+	d := buildFlowDetail(*row, out.Doc)
+	d.FlowConnectors = list.FlowConnectors
+	return d, nil
 }
 
 // rowOnlyDetail は、flow show を起動せずに、一覧の行の検査の結果だけで作る詳細（ステップは空）。
@@ -406,7 +414,14 @@ func buildFlowList(entries []FlowListEntry, primaryEngine string, conn *Connecto
 			}
 		}
 	}
-	list := &FlowList{PrimaryEngine: primaryEngine, Flows: make([]FlowRow, 0, len(entries))}
+	list := &FlowList{PrimaryEngine: primaryEngine, Flows: make([]FlowRow, 0, len(entries)), FlowConnectors: []string{}}
+	if connErr == nil && conn != nil {
+		for _, c := range conn.Connectors {
+			if c.Form == ConnectorFormFlow {
+				list.FlowConnectors = append(list.FlowConnectors, c.ID)
+			}
+		}
+	}
 	for _, e := range entries {
 		row := FlowRow{Entry: e, Custom: e.Source != flowKindBuiltin, Copyable: e.OK && e.Readable}
 		row.Usage = flowUsage(e, inUse, selectable, connErr != nil)

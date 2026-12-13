@@ -438,3 +438,25 @@ func TestListAndShowFlows_DoNotChangeTheStoreOrTheDeclaration(t *testing.T) {
 		t.Errorf("the store changed")
 	}
 }
+
+// 画面が出すコマンドの --connector の材料: 宣言の form: flow の委譲先の ID を、一覧にも詳細にも載せる。読めない宣言では空（nil にしない）。
+func TestListFlows_FlowConnectorsFromTheDeclaration(t *testing.T) {
+	t.Parallel()
+	s := flowStore(t)
+	reader := &fakeFlowReader{list: FlowListOutput{Result: RunResultSucceeded, Flows: sampleFlows()}}
+	l, err := s.ListFlows(context.Background(), reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.FlowConnectors == nil || len(l.FlowConnectors) != 0 {
+		t.Errorf("no declaration: FlowConnectors = %#v, want empty non-nil", l.FlowConnectors)
+	}
+	writeFlowConnectors(t, s.Workspace(), "sys")
+	l, err = s.ListFlows(context.Background(), reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(l.FlowConnectors) != 1 || l.FlowConnectors[0] != "tool" {
+		t.Errorf("FlowConnectors = %#v, want [tool]", l.FlowConnectors)
+	}
+}
