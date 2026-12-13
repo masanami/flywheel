@@ -288,6 +288,10 @@ type Step struct {
 	OutcomeField string // 既定 "outcome"
 	Exit         []*ExitEntry
 	Timeout      time.Duration
+	// Slot は slot: <名前>（#1968）。command と llm のステップに書ける。同じ名前の枠のステップは、宛先のリポジトリの宣言
+	// （.claude-harness/slots.json）が決めた本数までしか、機械の全体で同時に動かない。宣言に本数が無ければ制限しない。
+	// 書かなければ空（command のステップは、宣言の commands が run の名前で枠を割り当てることがある）。
+	Slot string
 
 	// llm 種類（§3.2・§4.3・§4.4）
 	Engine string // 空は Claude。
