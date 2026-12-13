@@ -9,7 +9,7 @@ BINARY := $(BUILD_DIR)/flywheel
 NPM := npm
 WEB_DIR := web
 
-.PHONY: check check-light gate gate-pr gate-pr-rerun e2e e2e-real schema-real ui-install ui-check ui-lint ui-test ui-build fmt-check vet lint test build print-golangci-lint-version clean
+.PHONY: check check-light gate gate-pr gate-pr-rerun e2e e2e-real schema-real agents-real ui-install ui-check ui-lint ui-test ui-build fmt-check vet lint test build print-golangci-lint-version clean
 
 ## check はすべての品質ゲートを順に実行する。1 つでも失敗すれば非 0 で終わる。
 ## UI の lint・テスト・ビルドを先に実行し、その成果物を埋め込んだ状態で go test・go build を行う。
@@ -71,6 +71,13 @@ e2e-real: ui-build build
 ## claude のモデルの既定は haiku（FLYWHEEL_SCHEMA_REAL_CLAUDE_MODEL で変える）。回す条件は CLAUDE.md の品質方針。
 schema-real:
 	FLYWHEEL_SCHEMA_REAL_TEST=1 FLYWHEEL_SCHEMA_REAL_PATH="$$PATH" go test -count=1 -v -timeout 40m -parallel 4 -run '^TestRealOutputSchemas$$' ./internal/invoker ./internal/flow/engine
+
+## agents-real: サブエージェントの定義を claude --agents で渡す前提を、実物の claude で確かめる（渡したサブエージェントを名前で呼べる・
+## --resume の続きでも呼べる・指示文の @名前 が文字のまま届く・tools・model・effort の欄で起動が拒まれない）。
+## 認証と費用が要るので make check と make gate には入れない。claude を引ける PATH で回す。
+## 主役のモデルの既定は sonnet（FLYWHEEL_AGENTS_REAL_CLAUDE_MODEL で変える）。
+agents-real:
+	FLYWHEEL_AGENTS_REAL_TEST=1 FLYWHEEL_AGENTS_REAL_PATH="$$PATH" go test -count=1 -v -timeout 20m -run '^TestRealAgentsArg$$' ./internal/flow/engine
 
 ## ui-lint: UI の lint（Biome）。
 ui-lint: ui-install
