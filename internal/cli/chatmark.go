@@ -40,7 +40,7 @@ func (m *chatMark) coreMark() *core.ChatSessionMark {
 // 形だけが記録するコマンド。
 func needsChatMarkCheck(cmd Command, a Args) bool {
 	switch strings.Join(cmd.Path, " ") {
-	case "approve", "reject", "pass", "priority", "answer", "withdraw", "budget", "create", "requirement create",
+	case "approve", "reject", "pass", "priority", "task set-flow", "answer", "withdraw", "budget", "create", "requirement create",
 		"cycle stop",
 		"goal add", "goal edit", "goal withdraw", "goal link", "goal unlink", "settings set", "benchmark start", "benchmark stop", "benchmark resume":
 		return true

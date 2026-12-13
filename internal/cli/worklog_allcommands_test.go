@@ -269,6 +269,17 @@ var worklogCases = []worklogCase{
 		},
 	},
 	{
+		name: "task set-flow", command: "task set-flow",
+		setup: func(t *testing.T, ws string) []string {
+			return []string{"task", "set-flow", pendingFlowTaskForCase(t, ws), "--operation", "light", "--reason", "r"}
+		},
+		want: func(string) []wantActivity {
+			return []wantActivity{{"task", "T-1", "task_flow",
+				map[string]any{"operation": "impl", "planned_flow": "ticket", "flow_reason": nil},
+				map[string]any{"operation": "light", "planned_flow": "ticket-light", "flow_reason": "r"}}}
+		},
+	},
+	{
 		name: "goal link", command: "goal link",
 		setup: func(t *testing.T, ws string) []string {
 			runJSON(t, ws, "goal", "add", "--statement", "目標", "--relayed", "--session", "s", "--quote", "q")

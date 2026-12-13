@@ -39,6 +39,7 @@ const usageText = `flywheel - flywheel の core を操作する CLI
   hold <ID> [--question <q>] [--kind <human|parent_direct>]   （parent_direct＝対話のセッションの親が直接行う課題の保留）
   complete-direct <ID> --artifact <参照>... [--note <s>]   （親が直接行った作業を成果物の参照つきで記録し、完了確認待ちへ進める）
   task mark-done <T-ID> --pr <PR の URL>   （引き取り中のタスク 1 つを成果物の PR つきで済みにする。課題の完了の検証はいつもどおり走る）
+  task set-flow <T-ID> --operation <操作の id> --reason <理由> [--relayed --session <s> --quote <q>]   （未着手のタスクの操作とフローを付け替える。計画の承認と枠は変えない。作業中・済みのタスクは不可。サイクルは始めない）
   answer <ID> ((--answer <a> [--replan] | --option <識別> [--answer <a>]) [--hold <H-ID>] | (--choice <Q番号>=<選択肢の番号> | --text <Q番号>=<文>)...) [--relayed --session <s> --quote <q>]
             （--hold＝回答する保留の ID。開いている保留が 2 つ以上の課題では必須。ID は flywheel show・status に出る）
             （--option＝選択肢つきの問いの、選ぶ選択肢の識別。選んだ見出しが回答の文になる（--answer も付けると、見出しの後に改行してその文が続く）。--replan とは併用できない）

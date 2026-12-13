@@ -131,7 +131,8 @@ const (
 	actionGoalAttach            attestedAction = "goal_attach"
 	actionGoalDetach            attestedAction = "goal_detach"
 	actionSettingsEdit          attestedAction = "settings_edit"
-	actionPriority              attestedAction = "priority" // 分類した後の優先度の変更（flywheel#1726。画面からは受けない）
+	actionPriority              attestedAction = "priority"  // 分類した後の優先度の変更（flywheel#1726。画面からは受けない）
+	actionTaskFlow              attestedAction = "task_flow" // 未着手のタスクの操作とフローの付け替え（画面からは受けない）
 )
 
 // actionForTransition は本人確認つきの遷移（遷移表の RequiresVerification）の

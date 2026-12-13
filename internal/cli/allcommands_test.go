@@ -141,6 +141,9 @@ var allCommandSuccessCases = map[string]commandSuccessCase{
 	"task mark-done": {setup: func(t *testing.T, ws string) []string {
 		return []string{"task", "mark-done", takenOverTaskForCase(t, ws), "--pr", "https://github.com/o/r/pull/1"}
 	}},
+	"task set-flow": {needsTTY: true, setup: func(t *testing.T, ws string) []string {
+		return []string{"task", "set-flow", pendingFlowTaskForCase(t, ws), "--operation", "light", "--reason", "r"}
+	}},
 	"answer": {needsTTY: true, setup: func(t *testing.T, ws string) []string {
 		id := createWithStatusForCase(t, ws, "verifying")
 		runJSON(t, ws, "verify", id, "--result", "uncertain", "--question", "q")
