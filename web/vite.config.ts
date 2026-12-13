@@ -25,7 +25,7 @@ export default defineConfig({
     environment: "jsdom",
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
     setupFiles: ["src/test-setup.ts"],
-    // 作業を並べて負荷が高いと、画面全体を描く試験（readonly.test.tsx の AC-124 など）が既定の 5 秒に収まらないことがあった（#976）。時間切れの指定はここだけに置く。
+    // 作業を並べて負荷が高いと、画面全体を描く試験（readonly.test.tsx の AC-124 など）が既定の 5 秒に収まらないことがあった（#976）。時間切れの指定はここに置く（子のプロセスを待つ run-e2e.test.ts の 2 件だけ、試験の側で長い天井を持つ）。
     testTimeout: 30_000,
   },
 });
