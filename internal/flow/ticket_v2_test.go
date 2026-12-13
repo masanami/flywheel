@@ -49,6 +49,8 @@ func e2ePassV2() string {
 func newV2Fixture(t *testing.T, responses ...string) *fixture {
 	t.Helper()
 	f := newFixture(t, "5.3.0")
+	// ticket-v2 の CI 待ち（pr-ci-wait）は、偽の gh の gh pr checks を読む。チェックはすべて成功。
+	f.ghFile("checks", ciPass)
 	for n := 1; n <= 10 || n <= len(responses); n++ {
 		if n <= len(responses) {
 			f.respond(n, responses[n-1])
@@ -341,15 +343,7 @@ func TestTicketV2E2ETargetRoutesThroughE2E(t *testing.T) {
 func TestTicketV2ReviewFindingsAndQualityFailGoBackThroughReview(t *testing.T) {
 	f := newV2Fixture(t, analyzeV2("no", "no"), implementOKV2(), claudeStructured(reviewResult("findings"), 0.5), fixPass(),
 		claudeStructured(reviewResult("clean"), 0.5), commitOK(), fixPass(), claudeStructured(reviewResult("clean"), 0.5), commitOK())
-	counter := filepath.Join(f.root, "quality-count")
-	writeFile(t, filepath.Join(f.plugin, "scripts", "quality-check-runner.sh"), `#!/bin/bash
-if [ ! -e "`+counter+`" ]; then
-  : > "`+counter+`"
-  printf '%s\n' '{"result":"fail","auto_fix":{},"gates":{"test":{"status":"fail"}}}'
-  exit 1
-fi
-printf '%s\n' '{"result":"pass","auto_fix":{},"gates":{"test":{"status":"pass"}}}'
-`, 0o755)
+	f.qualityFails(false)
 	id := f.startV2()
 	w := waitEnd(f, id)
 	if w.State != "waiting" || w.RequestedAction == nil || w.RequestedAction.Kind != "review" {
