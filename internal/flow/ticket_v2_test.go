@@ -49,6 +49,8 @@ func e2ePassV2() string {
 func newV2Fixture(t *testing.T, responses ...string) *fixture {
 	t.Helper()
 	f := newFixture(t, "5.3.0")
+	// ticket-v2 の CI 待ち（pr-ci-wait）は、偽の gh の gh pr checks を読む。チェックはすべて成功。
+	f.ghFile("checks", ciPass)
 	for n := 1; n <= 10 || n <= len(responses); n++ {
 		if n <= len(responses) {
 			f.respond(n, responses[n-1])
@@ -349,15 +351,7 @@ func TestTicketV2ReviewFindingsAndQualityFailGoBackThroughReview(t *testing.T) {
 	t.Parallel()
 	f := newV2Fixture(t, analyzeV2("no", "no"), implementOKV2(), claudeStructured(reviewResult("findings"), 0.5), fixPass(),
 		claudeStructured(reviewResult("clean"), 0.5), commitOK(), fixPass(), claudeStructured(reviewResult("clean"), 0.5), commitOK())
-	counter := filepath.Join(f.root, "quality-count")
-	writeFile(t, filepath.Join(f.plugin, "scripts", "quality-check-runner.sh"), `#!/bin/bash
-if [ ! -e "`+counter+`" ]; then
-  : > "`+counter+`"
-  printf '%s\n' '{"result":"fail","auto_fix":{},"gates":{"test":{"status":"fail"}}}'
-  exit 1
-fi
-printf '%s\n' '{"result":"pass","auto_fix":{},"gates":{"test":{"status":"pass"}}}'
-`, 0o755)
+	f.qualityFails(false)
 	id := f.startV2()
 	f.sendQualityFailureToFix(id) // #1901: 落ちたら待ちで止まる。fix で直すステップへ回す
 	f.reviewWait(id)
@@ -415,5 +409,38 @@ func TestTicketV2CriteriaTestsOutputType(t *testing.T) {
 				t.Errorf("the run followed the invalid output: %v", l.all)
 			}
 		})
+	}
+}
+
+// AC-72548628・AC-c40596c9・AC-4c3c4ae9・AC-7506c211・AC-cb5e14ca・AC-e79488a4: e2e のステップは agent を書かず、
+// 種類・session・with・出力の型・遷移が S6 の前のまま。
+func TestTicketV2E2EStepShapeIsUnchanged(t *testing.T) {
+	f := newFixture(t, "5.3.0")
+	env, _, _ := f.env()
+	layout, err := ensureAssets(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := resolveDefinition(f.ws, "ticket-v2", layout.WorkflowDir, filepath.Join(f.plugin, "scripts"), t.TempDir())
+	if err != nil || !d.ok() {
+		t.Fatalf("definition %v, %v", d, err)
+	}
+	defer d.cleanup()
+	s := d.WF.Step("e2e")
+	if s.Agent != "" || strings.Contains(s.Agent, "claude-harness:") {
+		t.Errorf("e2e agent = %q", s.Agent)
+	}
+	if s.Kind != "llm" || s.Session != "continue" || s.SessionFrom != "implement" || s.Output != "schemas/e2e-result.json" {
+		t.Errorf("e2e kind %q session %q from %q output %q", s.Kind, s.Session, s.SessionFrom, s.Output)
+	}
+	if len(s.With) != 1 || s.With[0].Name != "task_file" {
+		t.Errorf("e2e with = %v", s.With)
+	}
+	got := map[string]string{}
+	for _, o := range s.On {
+		got[o.Outcome] = string(o.T.Kind) + ":" + o.T.Target
+	}
+	if len(got) != 2 || got["pass"] != "step:self-review" || got["fail"] != "goto:fix" {
+		t.Errorf("e2e transitions = %v", got)
 	}
 }

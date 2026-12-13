@@ -190,10 +190,11 @@ func TestBrokenWorkspaceDefinitionDoesNotStart(t *testing.T) {
 	}
 }
 
-// ワークスペースの置き場に schemas/ か scripts/ があれば、start も check も誤りにする。
-func TestWorkspaceSchemasOrScriptsAreRejected(t *testing.T) {
+// ワークスペースの置き場に schemas/ があれば、start も check も誤りにする（出力の型はワークスペースに置けない。
+// scripts/ は利用者のスクリプトの置き場として置ける。user_scripts_test.go）。
+func TestWorkspaceSchemasAreRejected(t *testing.T) { // AC-075c589a・AC-cac6395a
 	t.Parallel()
-	for _, dir := range []string{"schemas", "scripts"} {
+	for _, dir := range []string{"schemas"} {
 		t.Run(dir, func(t *testing.T) {
 			f := newFixture(t, "5.3.0")
 			f.placeFlow("hello", "hello")
