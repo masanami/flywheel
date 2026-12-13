@@ -559,6 +559,22 @@ func TestInstructions_J8CriteriaExecutableAndNoToolSpecificTerms(t *testing.T) {
 	}
 }
 
+// #1937: 入れた後・本番への反映の後でしか確かめられない観察は達成の条件に入れず、期待の欄へ別に書かせる。
+func TestInstructions_J8KeepsPostMergeObservationOutOfCriteria(t *testing.T) {
+	got, err := Instructions(core.JudgmentJ8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"入れた後や本番への反映の後でしか確かめられない観察は、達成の条件に入れない",
+		"期待の欄へ「入れた後の確かめ」として書く",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("Instructions(J8) lacks %q", want)
+		}
+	}
+}
+
 // #444: j2.md の達成条件の項は、達成の確認がこの課題の記録だけで判定できる条件にすることと、
 // 他の課題の将来の実行に依存する確認をテストでの固定かフォローアップの課題へ回すことを求める。
 func TestInstructions_J2CriteriaJudgeableFromOwnRecord(t *testing.T) {
