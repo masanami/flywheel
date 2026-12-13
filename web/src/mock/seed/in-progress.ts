@@ -234,6 +234,7 @@ export function alphaInProgress(): MockChallenge[] {
           answered_at: iso(65),
           relay_quote: "旧基盤とそろえてほしい",
           replan: true,
+          note_undelivered: false,
         }),
         taskHold("T-42", iso(100), {
           question: "別のタスクの問い。",

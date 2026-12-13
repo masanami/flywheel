@@ -103,6 +103,7 @@ const hold = (p: Partial<Hold> = {}): Hold => ({
   relay_quote: null,
   relay_session: null,
   replan: false,
+  note_undelivered: false,
   run_id: null,
   stop_kind: null,
   supervisor_findings: null,
@@ -498,6 +499,25 @@ it("AC-298 #810: 計画の作り直しへ回した回答（replan が真）の�
   expect(within(root).getByTestId("task-hold-replan").textContent).toContain(
     "計画の作り直し",
   );
+});
+
+it("flywheel#1954: 添えた文が作業者へ届かなかった回答（note_undelivered が真）の行に、その旨が出る", async () => {
+  const { root } = await open(
+    show({
+      holds: [
+        hold({
+          question: "品質ゲートが落ちた",
+          task_id: "T-9",
+          answer: "rerun\n理由",
+          answered_by: "alice",
+          note_undelivered: true,
+        }),
+      ],
+    }),
+  );
+  expect(
+    within(root).getByTestId("task-hold-note-undelivered").textContent,
+  ).toContain("届いていません");
 });
 
 it("AC-299 #810: 保留が 1 件も無いタスクの詳細に、「問いと回答」の区画は出ない", async () => {

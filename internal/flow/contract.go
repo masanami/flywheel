@@ -72,6 +72,9 @@ type contractDoc struct {
 	Graph *contractGraph `json:"graph,omitempty"`
 	// RunConditions は run がどの条件で回ったか。pull-request のステップの前で止める指定の run だけが出す。
 	RunConditions *contractRunConditions `json:"run_conditions,omitempty"`
+	// NoteDelivered は、resume が添え書き（--note）を受けたときだけ出す任意の真偽。選んだ入力の遷移が添え書きを次のステップへ渡すなら true、
+	// 渡さない（受け付けたが、どのステップにも届かない）なら false。添え書きが無い resume・ほかのコマンドでは出さない。
+	NoteDelivered *bool `json:"note_delivered,omitempty"`
 }
 
 // contractRunConditions は契約の run_conditions（キーは辞書順）。Models・Efforts は解決した変数（名前 → 値）、

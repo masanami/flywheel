@@ -118,7 +118,10 @@ type ContractStatus struct {
 	State           ContractState
 	Summary         string
 	RequestedAction *ContractRequestedAction
-	Artifacts       []ContractArtifact
+	// NoteDelivered は出力の note_delivered（resume が添え書きを受けたときだけ。偽は、選んだ選択肢が添え書きを受け取らず、文が
+	// 委譲先のどのステップにも届かなかったこと。無いときは nil）。
+	NoteDelivered *bool
+	Artifacts     []ContractArtifact
 	// CostUSD は孫を含む累計（null・無しは nil）。
 	CostUSD *float64
 	// Facts は出力の facts（名前から文字列への対応。無い・形が合わないときは nil）。
@@ -537,6 +540,10 @@ type contractRunRow struct {
 	// autoObservation は DB の列ではない。真なら、この行へ呼ぶ resume は、観測の待ちから自動で呼ぶ（答えを持たない）もので、
 	// 状態確認と同じく変化の無いものを印付きにする。人・監督の回答で呼ぶ resume は偽のまま（出来事として残す）。
 	autoObservation bool
+	// sentNote は DB の列ではない。この周の resume で、保留（sentNoteHold）への回答の添え書きを渡したときの文。resume の出力が
+	// 「添え書きはどのステップにも届かなかった」と返したら、作業ログへ残す（recordUndeliveredNote）。
+	sentNote     string
+	sentNoteHold int64
 }
 
 // contractKindOrTask は契約の実行の種類 kind（空は task）を返す。
@@ -714,9 +721,12 @@ const (
 )
 
 // contractAnswer は resume へ渡す答え。Choice は選択肢の値、Note は添え書き（自由な文）。
-// オーナーの保留への答え（分けて受け取る仕組みは未実装）は文全体を Choice として渡し、Note は空。
+// オーナーの保留への答えは、選択肢を選んだときは選んだ選択肢の見出しを Choice、残りを Note に分け（splitHoldAnswer）、
+// 選択肢を選ばない文だけの答えは文全体を Choice として渡し、Note は空。
 type contractAnswer struct {
 	Choice, Note string
+	// HoldID は、この答えが保留（hold の行の番号）への回答から来たときの保留の番号（それ以外は 0）。
+	HoldID int64
 }
 
 // text は {answer} に差し込む文。添え書きがあれば選択肢の値の次の行に続ける。

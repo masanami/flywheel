@@ -516,26 +516,29 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 		if gateHold != 0 {
 			return s.resolveOwnerGate(ctx, in, row, connector, binding, planVersion, cycleID, gateHold)
 		}
-		a, ok, err := s.loadContractAnswer(ctx, row, func(answer string) error {
+		a, ok, err := s.loadContractAnswer(ctx, row, func(answer contractAnswer) error {
 			// 答えを返すと決める（結び付きを外す）前に、resume の引数を埋められることを確かめる（埋められないまま答えを失わない）。
 			// 答えが無い状態の確認（status）では resume の引数を確かめない（取り込み元を要するのが resume だけの宣言でも状態を読める）。
-			_, err := s.fillRowCommandArgs(connector, row, contractCmdResume, challengeID, binding, contractAnswer{Choice: answer})
+			_, err := s.fillRowCommandArgs(connector, row, contractCmdResume, challengeID, binding, answer)
 			return err
 		})
 		if err != nil {
 			return nil, err
 		}
-		answer, resume = contractAnswer{Choice: a}, ok
+		answer, resume = a, ok
 	}
 	// 予算の上限の関門への回答は、契約の答え（上げる額・やめる）へ読み替える。読めない・枠に収まらない回答は送らず、
 	// 状態を読み直してから理由を添えて問い直す。
 	stopNote, budgetRefusal := "", ""
 	if resume && row.RequestedBudget != nil && !resolvableByTerminal(row.RequestedResolvableBy) {
-		br, err := s.applyBudgetAnswer(ctx, row, in.AgentDecl, answer.Choice)
+		br, err := s.applyBudgetAnswer(ctx, row, in.AgentDecl, answer.text())
 		if err != nil {
 			return nil, err
 		}
 		answer, resume, stopNote, budgetRefusal = br.Answer, br.Refusal == "", br.StopNote, br.Refusal
+	}
+	if resume && answer.Note != "" && answer.HoldID != 0 {
+		row.sentNote, row.sentNoteHold = answer.Note, answer.HoldID
 	}
 	integ, err := s.integrationTaskRun(ctx, row)
 	if err != nil {
@@ -718,7 +721,14 @@ func (s *Store) runExistingContractCommandWith(ctx context.Context, client Contr
 		Invoke: func(ctx context.Context, li ContractLaunchInput) (ContractLaunchOutput, error) {
 			switch name {
 			case "resume", "approve": // approve も、答えを返して続けるコマンドで、出力の形は同じ
-				return client.Resume(ctx, li)
+				out, err := client.Resume(ctx, li)
+				if err == nil && name == "resume" && row.sentNoteHold != 0 && out.Status != nil && out.Status.NoteDelivered != nil && !*out.Status.NoteDelivered {
+					// 選択肢は受け付けられたが、添えた文は委譲先のどのステップにも届かなかった。回答した人が課題の表示から読めるよう残す。
+					if rerr := s.recordUndeliveredNote(ctx, row); rerr != nil {
+						return out, rerr
+					}
+				}
+				return out, err
 			case "cancel":
 				return client.Cancel(ctx, li)
 			}
@@ -740,14 +750,14 @@ func (s *Store) runExistingContractCommandWith(ctx context.Context, client Contr
 // 書き込みのロックを取らない。答えがあれば、check（resume の引数を埋められるかの確認。失敗したら答えを失わないよう何も変えずに
 // エラーを返す）を通した後、保留との結び付きを外す（resume が失敗しても同じ答えを二重に返さない）。別の理由で立った保留・
 // 古い保留の答えは返さない。
-func (s *Store) loadContractAnswer(ctx context.Context, row *contractRunRow, check func(answer string) error) (answer string, resume bool, err error) {
+func (s *Store) loadContractAnswer(ctx context.Context, row *contractRunRow, check func(answer contractAnswer) error) (answer contractAnswer, resume bool, err error) {
 	var holdID int64
-	var a sql.NullString
+	var a, chosen, rawOpts sql.NullString
 	found := false
 	err = s.db.Read(ctx, func(tx *sql.Tx) error {
 		qerr := tx.QueryRowContext(ctx,
-			`SELECT h.id, h.answer FROM contract_run k JOIN hold h ON h.id = k.wait_hold_id JOIN challenge c ON c.id = k.challenge_id
-			 WHERE k.id = ? AND k.state = 'waiting' AND c.status IN ('in_progress', 'awaiting_human') AND h.answered_at IS NOT NULL`, row.ID).Scan(&holdID, &a)
+			`SELECT h.id, h.answer, h.answer_option, h.options FROM contract_run k JOIN hold h ON h.id = k.wait_hold_id JOIN challenge c ON c.id = k.challenge_id
+			 WHERE k.id = ? AND k.state = 'waiting' AND c.status IN ('in_progress', 'awaiting_human') AND h.answered_at IS NOT NULL`, row.ID).Scan(&holdID, &a, &chosen, &rawOpts)
 		if errors.Is(qerr, sql.ErrNoRows) {
 			return nil
 		}
@@ -760,14 +770,19 @@ func (s *Store) loadContractAnswer(ctx context.Context, row *contractRunRow, che
 		return qerr
 	})
 	if err = classifyReadWriteErr(err); err != nil || !found {
-		return "", false, err
+		return contractAnswer{}, false, err
 	}
+	given, err := splitHoldAnswer(a.String, chosen, rawOpts)
+	if err != nil {
+		return contractAnswer{}, false, err
+	}
+	given.HoldID = holdID
 	// resume では解けない求め（terminal）への答えは接続ツールへ返さない。結び付きだけを外し（同じ答えで周ごとに
 	// 読み直さない）、状態の確認（status）で run の進みを読み直す。
 	terminal := resolvableByTerminal(row.RequestedResolvableBy)
 	if check != nil && !terminal {
-		if err := check(a.String); err != nil {
-			return "", false, err
+		if err := check(given); err != nil {
+			return contractAnswer{}, false, err
 		}
 	}
 	err = s.db.Write(ctx, func(tx *sql.Tx) error {
@@ -778,7 +793,7 @@ func (s *Store) loadContractAnswer(ctx context.Context, row *contractRunRow, che
 			return qerr
 		}
 		if n, _ := res.RowsAffected(); n == 1 && !terminal {
-			answer, resume = a.String, true
+			answer, resume = given, true
 		}
 		return nil
 	})

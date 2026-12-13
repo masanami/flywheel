@@ -248,6 +248,9 @@ type Hold struct {
 	HoldID string `json:"hold_id"`
 	// Kind は保留の種類（human＝人の対応を待つ・parent_direct＝親が直接行う）。
 	Kind string `json:"kind"`
+	// NoteUndelivered は、回答で選択肢に添えた文が、委譲先のどのステップにも届かなかったこと（選んだ選択肢が添え書きを受け取らない）。
+	// 選択肢そのものは受け付けられている。文は作業ログに残っている。
+	NoteUndelivered bool `json:"note_undelivered"`
 	// Options は保留の選択肢の並び。選択肢が無い保留は空の配列。
 	Options      []HoldOption `json:"options"`
 	Question     string       `json:"question"`
@@ -285,6 +288,7 @@ func FromHold(h core.Hold) Hold {
 		FromStatusLabel:      label,
 		HoldID:               h.HoldID,
 		Kind:                 string(h.Kind),
+		NoteUndelivered:      h.NoteUndelivered,
 		Options:              FromHoldOptions(h.Options),
 		Question:             h.Question,
 		RaisedAt:             FormatTimestamp(h.RaisedAt),

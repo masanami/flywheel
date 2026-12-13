@@ -2,6 +2,7 @@ package assets_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/masanami/flywheel/internal/flow/workflow"
@@ -120,6 +121,60 @@ func TestTicketFlowsStopAtAWaitWhenAnAIStepTimesOut(t *testing.T) {
 			if a := g.OnFor("abort"); a == nil || a.Kind != workflow.TFail {
 				t.Errorf("%s: %s.on.abort = %+v, want a fail", id, gate, a)
 			}
+		}
+	}
+}
+
+func withNames(bs []*workflow.Binding) map[string]string {
+	out := map[string]string{}
+	for _, b := range bs {
+		if b.Value.Ref != nil {
+			out[b.Name] = b.Value.Ref.Raw
+		} else {
+			out[b.Name] = "literal"
+		}
+	}
+	return out
+}
+
+// quality-failed の fix に添えた文（flywheel#1954）は、落ちた出力とともに直すステップの入力に入る。添え書きは任意で、
+// 直すステップへ入るほかの道（E2E・CI・Linux の CI・人の指示）は、添え書きの無い（空文字の）入力を渡す。
+func TestQualityFailedFixPassesTheNoteToTheFixStep(t *testing.T) {
+	for _, id := range failureWaitFlows {
+		wf := parseEmbedded(t, id)
+		fix := wf.Step("quality-failed").OnFor("fix")
+		if fix == nil || !fix.NoteOptional {
+			t.Errorf("%s: quality-failed.on.fix = %+v, want an optional note", id, fix)
+			continue
+		}
+		got := withNames(fix.With)
+		if got["failure"] != "$steps.quality.failure_excerpt" || got["note"] != "$gate.note" {
+			t.Errorf("%s: quality-failed.on.fix.with = %v, want the failure excerpt and $gate.note", id, got)
+		}
+		if got := withNames(wf.Step("fix").With); got["failure"] != "$edge.failure" || got["note"] != "$edge.note" {
+			t.Errorf("%s: fix.with = %v, want failure and note from the incoming edge", id, got)
+		}
+		// 直すステップへ入るすべての遷移が note を渡す（渡さない道があると、定義の検査で弾かれる）。
+		for _, s := range wf.Steps {
+			for _, e := range s.On {
+				if e.T == nil || e.T.Kind != workflow.TGoto || e.T.Target != "fix" {
+					continue
+				}
+				if _, ok := withNames(e.T.With)["note"]; !ok {
+					t.Errorf("%s: %s.on.%s goes to fix without a note", id, s.ID, e.Outcome)
+				}
+			}
+		}
+	}
+}
+
+// 直すステップの指示文は、落ちた出力に加えて、オーナーの添え書き（inputs.note）を読む。
+func TestFixPromptsReadTheOwnersNote(t *testing.T) {
+	for _, id := range failureWaitFlows {
+		wf := parseEmbedded(t, id)
+		s := embeddedPrompt(t, strings.TrimPrefix(wf.Step("fix").Prompt, "prompts/"))
+		if !strings.Contains(s, "inputs.note") || !strings.Contains(s, "inputs.failure") {
+			t.Errorf("%s: the fix prompt %s does not read inputs.note together with inputs.failure", id, wf.Step("fix").Prompt)
 		}
 	}
 }

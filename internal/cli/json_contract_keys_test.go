@@ -90,7 +90,7 @@ func loadJSONContract(_ *testing.T) jsonContract {
 			"discrepancy":                contractKeys("challenge_id kinds stalled wait_started_at"),
 			"export_body":                contractKeys("path schema_version"),
 			"goal":                       contractKeys("created_at due_date id statement status updated_at withdraw_reason withdrawn_at"),
-			"hold":                       contractKeys("answer answer_option answered_at answered_by answered_channel answered_verification closed_at from_status from_status_label hold_id kind options question raised_at relay_quote relay_session replan run_id scope stop_kind supervisor_findings supervisor_recommendation supervisor_state task_id"),
+			"hold":                       contractKeys("answer answer_option answered_at answered_by answered_channel answered_verification closed_at from_status from_status_label hold_id kind note_undelivered options question raised_at relay_quote relay_session replan run_id scope stop_kind supervisor_findings supervisor_recommendation supervisor_state task_id"),
 			"import_body":                contractKeys("path schema_version"),
 			"improve_item":               contractKeys("created linked result run_id"),
 			"ingestable_child":           contractKeys("external_key number parent_external_key title url"),

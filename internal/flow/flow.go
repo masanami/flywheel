@@ -582,6 +582,8 @@ func Resume(env Env, o ResumeOptions) int {
 		logf(env.Stderr, "flywheel flow: %v\n", err)
 		return writeContract(env.Stdout, env.Stderr, failedDoc(&id, err.Error()))
 	}
+	// noteDelivered は、添え書きが付いた resume で、選んだ入力が添え書きを次のステップへ渡すか（付いていなければ nil）。
+	var noteDelivered *bool
 	// out は状態を読み直して契約の JSON を出す（note は進めなかった理由）。
 	out := func(note string, code int) int {
 		st, _, lerr := run.Load()
@@ -589,6 +591,7 @@ func Resume(env Env, o ResumeOptions) int {
 			return writeContract(env.Stdout, env.Stderr, failedDoc(&id, lerr.Error()))
 		}
 		d := contractFromView(newView(st), note)
+		d.NoteDelivered = noteDelivered
 		if code == ExitOK && perr != nil && !runstate.Terminal(st.Status) {
 			d.RequestedAction = blockedAction(id, perr.Error())
 		}
@@ -649,6 +652,12 @@ func Resume(env Env, o ResumeOptions) int {
 	if _, err := eng.CheckResolution(st, req); err != nil {
 		logf(env.Stderr, "flywheel flow: %v\n", err)
 		return out(err.Error(), ExitOK)
+	}
+	if o.HasNote && strings.TrimSpace(o.Note) != "" {
+		if u, perr := engine.PickUnit(st, o.Unit); perr == nil {
+			v := eng.NoteDelivered(u, o.Input)
+			noteDelivered = &v
+		}
 	}
 	launch := launchSettings{PermissionMode: o.PermissionMode, DelegatedRun: o.DelegatedRun}
 	return advance(env, run, eng, req, plugin, launch, unlock, out)

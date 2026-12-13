@@ -409,6 +409,7 @@ export interface Hold {
   from_status_label: string;
   hold_id: string;
   kind: string;
+  note_undelivered: boolean;
   options: HoldOption[];
   question: string;
   raised_at: string;
