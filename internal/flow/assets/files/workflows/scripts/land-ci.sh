@@ -21,7 +21,8 @@
 #
 # stdout に JSON を 1 つ出す（schemas/land-ci.json）。outcome は
 #   started（新しい先頭の run がある）| not_needed（前の先頭に手動の run が無い。起動していない）| disabled（宣言が enabled: false。起動していない）|
-#   unverified（起動できない・run の一覧が読めない・起動した run が見つからない・起動の間に先頭が動いた。止めずにレビュー待ちへ戻す）
+#   unverified（起動できない・run の一覧が読めない・起動した run が見つからない・起動の間に先頭が動いた・作業ブランチが宛先と同じ。
+#   止めずにレビュー待ちへ戻す）
 # 起動できないことは実行の失敗にしない（unverified で返す）。引数の誤りだけが非 0。
 # 環境変数（試験用。linux-ci.sh と同じ名前）: LINUX_CI_POLL_SLEEP（run を探す間隔の秒。既定 20）、LINUX_CI_DISCOVER_TIMEOUT（起動した run を探す秒。既定 180）。
 
@@ -100,19 +101,24 @@ unverified() {
 }
 
 # 宛先の宣言（origin/<base>）。取り直せなければ手元にある版で続け、無ければ既定（workflow は CI・enabled は真）のまま。
+# ワークフローの名前が - で始まる宣言は、宣言の形でないものとして使わない（gh workflow run の引数として読まれないように）。
 ref="refs/remotes/origin/${base}"
 GIT_TERMINAL_PROMPT=0 git fetch -q origin "+refs/heads/${base}:${ref}" >&2 || echo "land-ci: cannot fetch origin/${base}; using the local ref if any" >&2
 enabled=true
 if decl="$(git cat-file blob "${ref}:${decl_path}" 2>/dev/null)" &&
   jq -s -e 'length == 1 and (.[0] | type == "object"
       and (if has("enabled") then (.enabled | type == "boolean") else true end)
-      and ((.workflow // "x") | type == "string" and length > 0 and test("^[A-Za-z0-9 ._/-]+$")))' <<<"$decl" >/dev/null 2>&1; then
+      and ((.workflow // "x") | type == "string" and test("^[A-Za-z0-9._/][A-Za-z0-9 ._/-]*$")))' <<<"$decl" >/dev/null 2>&1; then
   [ "$(jq -r '.enabled == false' <<<"$decl")" = "true" ] && enabled=false
   workflow="$(jq -r --arg d "$workflow" '.workflow // $d' <<<"$decl")"
 fi
 
 if [ -z "$branch" ] || [ "$branch" = "HEAD" ]; then
   unverified "作業ツリーがブランチの上に無く、起動する先（ref）を決められない。"
+fi
+# 起動する先が宛先そのものなら、起動しない（PR のブランチではない。宛先の ref で CI を起動しない）。
+if [ "$branch" = "$base" ]; then
+  unverified "作業ツリーのブランチ ${branch} が宛先と同じで、PR のブランチで起動できない。"
 fi
 
 # gh run list は、一時的な失敗に備えて 1 回だけ読み直す。

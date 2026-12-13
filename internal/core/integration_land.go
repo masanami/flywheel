@@ -95,7 +95,7 @@ func checksNotStartedQuestion(runID, ref string) string {
 func checksNotStartedOptions() []HoldOption {
 	return []HoldOption{
 		{ID: checksNotStartedOptionRecheck, Label: "チェックを確かめ直す", Description: fmt.Sprintf("チェックを手で起動した後に選ぶ。チェックが終わるのを待ち、通っていれば統合先へ入れる（%d 分たっても 0 件のままなら、もう一度この保留になる）。選択肢を選ばず文だけで答えても確かめ直す", int(checksNotStartedLimit/time.Minute))},
-		{ID: checksNotStartedOptionProceed, Label: "チェック無しで進める", Description: "この中身に限り、チェックが 0 件のまま統合先へ入れる（後からチェックが付いたときは、その結果に従う）"},
+		{ID: checksNotStartedOptionProceed, Label: "チェック無しで進める", Description: "この中身に限り、チェックが 0 件のまま統合先へ入れる（「入れてよい」を返す前にチェックが付いたときは、その結果に従う）"},
 	}
 }
 
@@ -390,12 +390,13 @@ func (s *Store) earlierContentHadChecks(ctx context.Context, rs *contractRelease
 		return false, err
 	}
 	wctx := context.WithoutCancel(ctx)
-	approved := &approvedHeadChecks{}
 	for _, p := range earlier {
 		if classifyContentMove(ClassifyHeadChange(wctx, rs.Compare, repo, dest, p, cur.VerifiedRef)) != contentMoveMergeInOnly {
 			continue // 取り込みだけで動いた前の中身ではない（検証し直した別の中身など）
 		}
-		if none, _ := approved.noChecks(wctx, rs.Checks, repo, p); !none {
+		// 入れ物は前の中身ごとに作る（1 つを使い回すと、最初に読んだ中身の結果が、ほかの中身の結果として返る。取り込みが 2 回続いたとき、
+		// 直前の中身にチェックが無いと、その前の中身にあったチェックを見落とす）。
+		if none, _ := (&approvedHeadChecks{}).noChecks(wctx, rs.Checks, repo, p); !none {
 			return true, nil
 		}
 	}

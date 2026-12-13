@@ -173,6 +173,28 @@ func TestLandCIScriptFollowsTheDeclarationOfTheDestination(t *testing.T) {
 	}
 }
 
+// 宣言のワークフローの名前が - で始まるときは、宣言を使わず既定の名前（CI）で起動する（gh workflow run の引数として読まれない）。
+func TestLandCIScriptIgnoresAWorkflowNameThatLooksLikeAFlag(t *testing.T) {
+	r := newLandCIRepo(t, map[string]string{".github/workflows/ci.yml": linuxCIWorkflow, ".claude-harness/linux-ci.json": `{"workflow": "--repo=evil/x", "enabled": false}`})
+	old := landCIRun(r.prev, 100, "completed", "success")
+	r.gh("run-list.before", "["+old+"]")
+	r.gh("run-list.after", "["+landCIRun(r.merged, 101, "queued", "")+","+old+"]")
+	d, code, errOut := r.run()
+	if code != 0 || d.Outcome != "started" || d.Workflow != "CI" || strings.Contains(r.calls(), "evil") || !strings.Contains(r.calls(), "workflow\trun\tCI\t--ref\tfeat\n") {
+		t.Fatalf("code %d doc %+v stderr %s calls %s", code, d, errOut, r.calls())
+	}
+}
+
+// 作業ツリーのブランチが宛先と同じなら、宛先の ref では起動せず unverified で返す。
+func TestLandCIScriptDoesNotDispatchAtTheDestinationBranch(t *testing.T) {
+	r := newLandCIRepo(t, ciMain)
+	r.gh("run-list.before", "["+landCIRun(r.prev, 100, "completed", "success")+"]")
+	d, code, errOut := r.run("--base", "feat", "--head", r.merged, "--prev", r.prev)
+	if code != 0 || d.Outcome != "unverified" || r.dispatched() || strings.Contains(r.calls(), "run\tlist") {
+		t.Fatalf("code %d doc %+v stderr %s calls %s", code, d, errOut, r.calls())
+	}
+}
+
 // 起動できない・run の一覧が読めない・起動した run が見つからない・起動の間に先頭が動いたときは、実行の失敗にせず unverified で返す。
 func TestLandCIScriptReturnsUnverifiedInsteadOfFailing(t *testing.T) {
 	t.Run("the dispatch fails", func(t *testing.T) {

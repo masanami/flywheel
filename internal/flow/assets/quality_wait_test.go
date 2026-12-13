@@ -1,15 +1,19 @@
 package assets_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/masanami/flywheel/internal/flow/workflow"
 )
 
+// 失敗の待ち（flywheel#1901）を持つシステムの定義: 標準のフロー 6 本と、新しい並びの標準（ticket-v2）。
+var failureWaitFlows = append(slices.Clone(ticketFlows), "ticket-v2")
+
 // 品質ゲートのステップが落ちた・時間切れになった・結果を返さずに止まったとき、標準のフローは実行を失敗で終わらせず、
 // 答える者を問わない待ちで止まる（flywheel#1901）。失敗で終わった実行は続けられず、やり直しは最初のステップからになるため。
 func TestTicketFlowsStopAtAWaitWhenTheQualityGateDoesNotPass(t *testing.T) {
-	for _, id := range ticketFlows {
+	for _, id := range failureWaitFlows {
 		wf := parseEmbedded(t, id)
 		q := wf.Step("quality")
 		if q == nil {
@@ -31,7 +35,7 @@ func TestTicketFlowsStopAtAWaitWhenTheQualityGateDoesNotPass(t *testing.T) {
 // 待ちは「答える者は問わない」（スーパーバイザーが先に受けて、答えるか上げる）。答えは、落ちたときは fix・rerun・abort、
 // 時間切れ・止まったときは rerun・abort（落ちた出力が無いので、直すステップへは回せない）。
 func TestQualityWaitsAreAnswerableByAnyoneAndOfferTheHands(t *testing.T) {
-	for _, id := range ticketFlows {
+	for _, id := range failureWaitFlows {
 		wf := parseEmbedded(t, id)
 		for gate, inputs := range map[string][]string{"quality-failed": {"fix", "rerun", "abort"}, "quality-stalled": {"rerun", "abort"}} {
 			g := wf.Step(gate)
@@ -57,7 +61,7 @@ func TestQualityWaitsAreAnswerableByAnyoneAndOfferTheHands(t *testing.T) {
 // rerun は品質ゲートのステップだけへ戻る（前のステップは通り直さない）。回数は上限 quality_rerun（2）で数え、尽きたら実行を失敗で終える。
 // fix は、落ちた出力を付けて直すステップへ回す（差し戻しの上限 rework で数える）。どの答えも、PR を入れるステップへは進まない。
 func TestQualityWaitHandsGoOnlyToTheQualityGateOrTheFixStep(t *testing.T) {
-	for _, id := range ticketFlows {
+	for _, id := range failureWaitFlows {
 		wf := parseEmbedded(t, id)
 		if l := wf.Limit("quality_rerun"); l == nil || l.Value != 2 {
 			t.Errorf("%s: limits.quality_rerun = %+v, want 2", id, l)
@@ -87,7 +91,7 @@ func TestQualityWaitHandsGoOnlyToTheQualityGateOrTheFixStep(t *testing.T) {
 // 答える者を問わない待ちで止まる。continue は同じステップへ戻り（エンジンが、時間切れになった実行の会話を引き継ぐ）、
 // 回数は上限 step_continue（2）で数え、尽きたら実行を失敗で終える（flywheel#1901）。
 func TestTicketFlowsStopAtAWaitWhenAnAIStepTimesOut(t *testing.T) {
-	for _, id := range ticketFlows {
+	for _, id := range failureWaitFlows {
 		wf := parseEmbedded(t, id)
 		if l := wf.Limit("step_continue"); l == nil || l.Value != 2 {
 			t.Errorf("%s: limits.step_continue = %+v, want 2", id, l)

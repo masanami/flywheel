@@ -1,10 +1,12 @@
 package flow
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -174,6 +176,80 @@ func TestLandPushDispatchesCIAtTheNewHeadWhenThePreviousHeadHadARun(t *testing.T
 	}
 	if u.Gate == nil || u.Gate.Gate != "review" || !strings.Contains(u.Gate.Detail, "宛先へは入れていない") {
 		t.Fatalf("the review wait after the land-ci = %+v, want the land-push detail", u.Gate)
+	}
+}
+
+// flywheel#1915: land-ci が時間切れ・0 以外の終了・型に合わない出力で終わっても、push まで済んだ実行を失敗で終えず、取り込みの説明を添えて
+// レビュー待ちへ戻る（予約の結果 step_timeout・step_error・invalid_output）。時間切れは、システムの定義をワークスペースへ写して
+// land-ci の時間の上限だけを短くした定義で確かめる（行き先はシステムの定義のまま）。
+func TestLandCIThatBreaksStillReturnsToTheReviewWait(t *testing.T) {
+	realJQ, err := exec.LookPath("jq")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ mode, want string }{
+		{"garbage", "invalid_output"},
+		{"kill", "step_error"},
+		{"hang", "step_timeout"},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			f := newFixture(t, "5.3.0")
+			if tc.mode == "hang" {
+				var out, errb bytes.Buffer
+				if code := Export(Env{Workspace: f.ws, Stdout: &out, Stderr: &errb}, "ticket"); code != ExitOK {
+					t.Fatalf("export exit %d: %s", code, errb.String())
+				}
+				dst := filepath.Join(FlowsDir(f.ws), "ticket.yaml")
+				def, err := os.ReadFile(dst)
+				if err != nil {
+					t.Fatal(err)
+				}
+				const before = "    outcome_field: outcome\n    timeout: 5m\n    on:                                             # どの結果でも、取り込みの説明"
+				if strings.Count(string(def), before) != 1 {
+					t.Fatal("the land-ci timeout line of ticket.yaml was not found")
+				}
+				writeFile(t, dst, strings.Replace(string(def), before, strings.Replace(before, "timeout: 5m", "timeout: 1s", 1), 1), 0o644)
+			}
+			id := f.runToReview()
+			head := f.originHead()
+			f.setPR("OPEN", head, "")
+			git(t, f.repo, "checkout", "-q", "main")
+			writeFile(t, filepath.Join(f.repo, "other.txt"), "main moved\n", 0o644)
+			git(t, f.repo, "add", ".")
+			git(t, f.repo, "commit", "-q", "-m", "main moves")
+			git(t, f.repo, "push", "-q", "origin", "main")
+			f.ghFile("pr-head-ref", f.origin+"\nrefs/heads/"+f.branch+"\n")
+			// land-ci.sh の出力の組み立てだけを壊す jq の包みを、PATH の先頭に置く。
+			jqBin := filepath.Join(f.root, "jqbin")
+			if err := os.MkdirAll(jqBin, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(abs(t, "testdata/scripts/fake-jq-land-ci.sh"), filepath.Join(jqBin, "jq")); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("FAKE_JQ_REAL", realJQ)
+			t.Setenv("PATH", jqBin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			f.ghFile("land-ci.jq", tc.mode)
+
+			if _, errOut, code := f.resume(ResumeOptions{ID: id, Unit: "main", Input: "land", HasInput: true, ApprovedRef: head, PermissionMode: "auto", DelegatedRun: "R-land"}); code != ExitOK {
+				t.Fatalf("resume exit %d\n%s", code, errOut)
+			}
+			f.reviewWait(id) // 実行は失敗で終わらず、レビュー待ちへ戻る
+
+			joined := strings.Join(f.lightEvents(id).all, " ")
+			for _, want := range []string{"land-push:pushed→land-ci", "land-ci:" + tc.want + "→review"} {
+				if !strings.Contains(joined, want) {
+					t.Errorf("transitions lack %q: %s", want, joined)
+				}
+			}
+			if f.originHead() == head {
+				t.Error("the merge commit was not pushed")
+			}
+			u := f.load(id).Unit(mainUnit)
+			if u.Gate == nil || u.Gate.Gate != "review" || !strings.Contains(u.Gate.Detail, "宛先へは入れていない") {
+				t.Fatalf("the review wait after the broken land-ci = %+v, want the land-push detail", u.Gate)
+			}
+		})
 	}
 }
 
