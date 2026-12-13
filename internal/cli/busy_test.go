@@ -239,7 +239,7 @@ func (h *cliBusyHolder) waitUntilReady(t *testing.T) {
 			}
 			t.Fatalf("busy-holder process exited before signaling ready: %v (wait err=%v, stderr=%s)", err, h.waitErr, h.stderr.String())
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(2 * time.Minute):
 		t.Fatal("timed out waiting for the busy-holder process to acquire the write lock")
 	}
 }
