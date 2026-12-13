@@ -7,6 +7,7 @@ import { Loading } from "../../parts/Loading.tsx";
 import { hrefOf } from "../../shell/route.ts";
 import { useTargetLoad } from "../../shell/useScreenData.ts";
 import { FlowGraph, GraphLegend } from "./FlowGraph.tsx";
+import { StatsTab } from "./StatsTab.tsx";
 import { CheckResult, LockedExplain, StepPanel } from "./StepPanel.tsx";
 import { CopyButton, type CopyControl, SelectableGuide } from "./copy.tsx";
 import { DerivedText, SystemBadge, UsageText } from "./parts.tsx";
@@ -19,7 +20,6 @@ import {
   DETAIL_TAB_LABELS,
   type DetailTab,
   NOT_SELECTED_TEXT,
-  STATS_NONE_TEXT,
   SYSTEM_READONLY_TEXT,
   versionText,
 } from "./words.ts";
@@ -150,7 +150,7 @@ function DetailBody({
         data-tab={tab}
       >
         {tab === "stats" ? (
-          <p data-testid="flow-stats-none">{STATS_NONE_TEXT}</p>
+          <StatsTab agentName={agentName} flow={f.name} />
         ) : tab === "bench" ? (
           <p data-testid="flow-detail-bench-none">{DETAIL_BENCH_NONE_TEXT}</p>
         ) : (

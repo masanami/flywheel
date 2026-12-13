@@ -107,7 +107,6 @@ export const DETAIL_TAB_LABELS: Record<DetailTab, string> = {
   stats: "実績",
   bench: "ベンチマーク",
 };
-export const STATS_NONE_TEXT = "「実績」は、まだありません。";
 export const DETAIL_BENCH_NONE_TEXT = "「ベンチマーク」は、まだありません。";
 
 // ノードの区分（YAML の種類 → 見分ける 3 つ）。
@@ -222,3 +221,18 @@ export const METRICS_SOURCE_LABELS: Record<string, string> = {
   workspace: "このエージェントの定義",
 };
 export const METRICS_FLOW_HEAD = "フロー";
+
+// 詳細の「実績」のタブ。
+export const STATS_NONE_FLOW_TEXT =
+  "このフローで終わったタスクの実績は、まだありません。";
+export const STATS_VERSION_UNKNOWN_HEAD = "不明";
+export const STEP_TABLE_HEADS = [
+  "ステップ",
+  "回数",
+  "結果",
+  "時間（合計）",
+  "時間（中央値）",
+  "費用（合計）",
+  "モデル",
+  "effort",
+] as const;
