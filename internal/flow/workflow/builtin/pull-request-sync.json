@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "pull-request 種類の action: sync の出力。runtime が生成する（docs/harness-runtime-design.md §5.6.2）。head_before・base_sha は conflict のときの、衝突を直した後の形の確かめ（第 1 の親・第 2 の親）の材料",
+  "description": "pull-request 種類の action: sync の出力（outcome は、何も変わらなければ current、取り込みで PR の中身が変わったら synced。衝突を直した後の再入も synced）。runtime が生成する（docs/harness-runtime-design.md §5.6.2）。head_before・base_sha は conflict のときの、衝突を直した後の形の確かめ（第 1 の親・第 2 の親）の材料",
   "type": "object",
   "required": ["outcome", "detail", "head_sha", "head_before", "base_sha"],
   "properties": {

@@ -33,8 +33,9 @@ func target(t *testing.T, wf *workflow.Workflow, step, outcome string) string {
 
 // respond が変更なしで返したときは、レビュー待ちへ直接戻らず head-check を通る。
 // land の goto の interrupted の印（入れ終えるかレビュー待ちへ戻るまで、runner が落ちたら失敗で終える）が効く区間は、
-// land → land-sync → land-push（→ land-ci）→ レビュー待ちのまま変えない（land-push の後に quality などを足さない。
+// land → land-sync（current）→ land-push（→ land-ci）→ レビュー待ちのまま変えない（land-push の後に quality などを足さない。
 // land-ci は CI を起動するだけで、どの結果でもレビュー待ちへ戻る。flywheel#1915）。
+// 取り込みで中身が変わった（synced）ときの品質ゲートは land-sync の synced の行き先で通す（sync_quality_test.go）。
 func TestTicketFlowsCheckTheHeadBeforeReturningToReview(t *testing.T) {
 	for _, id := range ticketFlows {
 		wf := parseEmbedded(t, id)

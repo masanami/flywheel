@@ -447,6 +447,18 @@ func TestPullRequestRefusals(t *testing.T) {
 			t.Fatalf("status %s; git calls:\n%s", st.Status, tl.read(tl.git, "calls"))
 		}
 	})
+	t.Run("push that does not reach origin once is retried", func(t *testing.T) {
+		tl := newTools(t)
+		tl.write(tl.git, "push.fail-once", "")
+		tl.write(tl.gh, "pr-list", `[{"number":31,"url":"https://github.com/o/r/pull/31","baseRefName":"main"}]`)
+		st, _ := tl.start("pr", map[string]any{"findings": []any{}, "unverified": []any{}, "quality": "pass"})
+		if out := output(t, st, "publish"); out["outcome"] != "updated" {
+			t.Fatalf("status %s, publish output = %v", st.Status, out)
+		}
+		if n := strings.Count(tl.read(tl.git, "calls"), "push\t-u\torigin"); n != 2 {
+			t.Errorf("push was tried %d times, want 2", n)
+		}
+	})
 	t.Run("push rejected", func(t *testing.T) {
 		tl := newTools(t)
 		tl.write(tl.git, "push.code", "1")

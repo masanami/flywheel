@@ -109,7 +109,7 @@ func TestMergeSyncStepsMirrorTheLandSyncSteps(t *testing.T) {
 				}
 			}
 			assertTransitions(t, wf, "merge-sync", map[string]string{
-				"current": "step:merge-push", "synced": "step:merge-push", "unresolved": "fail:sync_conflict",
+				"current": "step:merge-push", "synced": "step:quality", "unresolved": "fail:sync_conflict",
 				"not_merge_only": "fail:sync_not_merge_only", "diverged": "fail:branch_diverged", "head_moved": "fail:local_head_mismatch",
 				"unavailable": "gate:review detail=$steps.merge-sync.detail",
 			})

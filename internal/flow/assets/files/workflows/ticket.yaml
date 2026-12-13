@@ -28,7 +28,9 @@
 #     sync-resolve（llm）に直させる（#388 の S3-3。最初のレビュー待ちの前に宛先とのずれを解く。rebase・強制 push はしない）
 #   - review の入力に land を足す。land は pull-request の action: land で、通した中身（--approved-ref）と PR の先頭が一致し、宛先の最新を
 #     含むときだけ PR を宛先へ入れる。宛先が動いていれば取り込み・push して review へ戻る（land-sync・land-sync-resolve・land-push）。
-#     land の後は、入れ終えるか review へ戻るまで、ほかの待ちへ移らない（docs/harness-runtime-design.md §5.6.2・overrides §6.2 の規則 7）
+#     land の後は、入れ終えるか review へ戻るまで、ほかの待ちへ移らない（docs/harness-runtime-design.md §5.6.2・overrides §6.2 の規則 7）。
+#     ただし取り込みで中身が変わった（land-sync・merge-sync の synced）道は、push の前に quality を通し、publish・ci・linux-ci を経て review へ戻る（flywheel#1854）。
+#     この道には quality-failed・quality-stalled・ci-pending・design-deviation・予算の関門があり、その待ちへ移りうる。印（interrupted_after_land）が効く区間は、quality・publish・ci・linux-ci まで延びる（quality が落ちた・止まったときは、その待ちでラウンドが終わる）
 #   - 最上位に facts を書く（#388 の S3-4）。self_review は implement・fix・respond のうち、最後に成功して終わり self_review を返した段の値で、
 #     接続契約の facts.self_review に出る（fix・respond の self_review は必須の欄で、実行していなければ not_run を返す。欄を返さなかった段は値を変えない、は facts の一般の決まり。docs/harness-runtime-design.md §5.6.2）
 #   - review・review-human の respond を、resume の添え書き（$gate.note）を respond へ渡す goto にし、note: optional を付ける
@@ -76,6 +78,8 @@ overridable:                        # 上書きで付け替えてよい遷移と
     e2e.pass: [quality, publish]                    # publish は quality の省略（#326。e2e-route.no・respond.pushed と 3 行そろえて付け替える）
     respond.pushed: [quality, ci]                   # ci は quality の省略（#339。respond の push の後は PR が既にあるので publish を経ずに CI へ）
     head-check.moved: [quality, publish]            # publish は quality の省略（#1528。レビュー待ちの間に head が動いたあと。e2e.pass・respond.pushed と 4 行そろえて付け替える）
+    land-sync.synced: [quality, land-push]           # land-push は quality の省略（取り込みの後の品質ゲート。head-check.moved と合わせて 6 行そろえて付け替える）
+    merge-sync.synced: [quality, merge-push]         # merge-push は quality の省略（同上）
   skips: [quality]                                  # quality（fail へ落ちうる）を省く付け替えを許す（§6.2 の規則 6・#326）
 
 steps:
@@ -409,7 +413,7 @@ steps:
     with: { base: $steps.resolve.base, expect_head: $steps.land.head_sha }
     on:
       current: land-push
-      synced:  land-push
+      synced:  quality                              # 取り込みで中身が変わった: 取り込んだ先頭を品質ゲート（quality）に通し、通ったときだけ publish（既存の PR なので updated）が push して ci・linux-ci を経てレビュー待ちへ戻る
       conflict: { goto: land-sync-resolve, limit: sync_resolve, exhausted: { fail: sync_conflict } }
       unresolved:     { fail: sync_conflict }
       not_merge_only: { fail: sync_not_merge_only }
@@ -429,7 +433,7 @@ steps:
     timeout: 30m
     on: { resolved: land-sync, failure: { fail: sync_conflict } }
 
-  land-push:                                        # 取り込んだコミットを push する（強制しない）。宛先へは入れず、新しい先頭を出してレビュー待ちへ戻る
+  land-push:                                        # 取り込みで何も変わらなかった（land-sync の current）ときの push の段。中身が変わった（synced）ときは quality を通して publish が push する。取り込んだコミットを push する（強制しない）。宛先へは入れず、新しい先頭を出してレビュー待ちへ戻る
     kind: pull-request
     action: push
     with: { pr: $steps.publish.pr_number, base: $steps.resolve.base }
@@ -491,7 +495,7 @@ steps:
     timeout: 5m
     on:
       current: review                               # head は品質ゲートを通した版のまま。回し直さずにレビュー待ちへ戻る
-      moved:   quality                              # 人の push・統合の取り込みの push（land-push の後はレビュー待ちへ戻る）で動いた。この head で品質ゲートを回す
+      moved:   quality                              # 人の push で動いた（統合の取り込みの push は、quality を通した publish が出すので、動いたことにならない）。この head で品質ゲートを回す
                                                     # （quality → publish（既存の PR なので updated）→ ci → review）
       unavailable: { gate: review, detail: $steps.head-check.detail }   # origin・gh へ届かない。何も変えていないのでレビュー待ちへ戻す（land-sync の unavailable と同じ）
 
@@ -562,7 +566,7 @@ steps:
     with: { base: $steps.resolve.base, expect_head: $steps.merge.head_sha }
     on:
       current: merge-push
-      synced:  merge-push
+      synced:  quality                              # land-sync と同じ（取り込みの後の品質ゲート）
       conflict: { goto: merge-sync-resolve, limit: sync_resolve, exhausted: { fail: sync_conflict } }
       unresolved:     { fail: sync_conflict }
       not_merge_only: { fail: sync_not_merge_only }
