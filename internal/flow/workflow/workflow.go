@@ -292,7 +292,10 @@ type Step struct {
 	// llm 種類（§3.2・§4.3・§4.4）
 	Engine string // 空は Claude。
 	Prompt string // ワークフローのディレクトリからの相対パス
-	Agent  string // claude-harness:<エージェント名>（--agent へ渡す）
+	// Mentions は指示文の本文から AgentMentions で拾った @名前 の名前（最初に現れた順。重複なし）。読み込みの検査で入れる。
+	// Codex を主体にするステップ・llm でないステップは空（拾わない）。
+	Mentions []string
+	Agent    string // claude-harness:<エージェント名>（--agent へ渡す）
 	// AddDirs は claude の --add-dir へ渡すフォルダ（作業ディレクトリの外のファイルを読ませる。§5.6.2）。
 	// 値は参照かリテラルの文字列。解決した値が空の文字列なら渡さない。
 	AddDirs []*Binding
