@@ -1,26 +1,75 @@
-import { useState } from "react";
+import {
+  type Dispatch,
+  type SetStateAction,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { api } from "../../api/client.ts";
 import { ApiError } from "../../api/error.ts";
-import type { FlowDetailResponse } from "../../api/types.gen.ts";
+import type {
+  FlowDetailResponse,
+  FlowProblem,
+  FlowSaveResponse,
+} from "../../api/types.gen.ts";
 import { ErrorText } from "../../parts/ErrorText.tsx";
 import { Loading } from "../../parts/Loading.tsx";
-import { hrefOf } from "../../shell/route.ts";
+import { type Query, type Route, hrefOf } from "../../shell/route.ts";
 import { useTargetLoad } from "../../shell/useScreenData.ts";
 import { FlowGraph, GraphLegend } from "./FlowGraph.tsx";
 import { StatsTab } from "./StatsTab.tsx";
+import type { EditCtx } from "./StepEdit.tsx";
 import { CheckResult, LockedExplain, StepPanel } from "./StepPanel.tsx";
 import { CopyButton, type CopyControl, SelectableGuide } from "./copy.tsx";
+import {
+  type Draft,
+  changeRows,
+  dirtySteps,
+  emptyDraft,
+  isDirty,
+  isEditable,
+  isSingleFile,
+  reconcileDraft,
+  subtractSent,
+  toRequest,
+} from "./editModel.ts";
+import { recallDraft, rememberDraft, useLeaveGuard } from "./leaveGuard.ts";
 import { DerivedText, SystemBadge, UsageText } from "./parts.tsx";
 import {
   BACK_TO_LIST_TEXT,
+  COPY_TO_EDIT_BUSY_LABEL,
+  COPY_TO_EDIT_LABEL,
   DERIVED_LABEL,
   DETAIL_BENCH_NONE_TEXT,
   DETAIL_NOT_FOUND_TEXT,
   DETAIL_TABS,
   DETAIL_TAB_LABELS,
+  DISCARD_CONFIRM_TEXT,
+  DRAFT_DROPPED_TEXT,
   type DetailTab,
+  EDIT_DONE_LABEL,
+  EDIT_TOGGLE_LABEL,
   NOT_SELECTED_TEXT,
+  RELOAD_FAILED_TEXT,
+  SAVED_NO_COMMIT_TEXT,
+  SAVE_COMMIT_FAILED_TEXT,
+  SAVE_COMMIT_IGNORED_TEXT,
+  SAVE_COMMIT_NOT_GIT_TEXT,
+  SAVE_CONFIRM_CANCEL,
+  SAVE_CONFIRM_OK,
+  SAVE_CONFIRM_TITLE,
+  SAVE_CONFLICT_TEXT,
+  SAVE_EFFECT_TEXT,
+  SAVE_FAILED_TEXT,
+  SAVE_LABEL,
+  SAVE_PROMPT_CHANGED_TEXT,
+  SAVE_REJECTED_TEXT,
+  SAVE_UNCHANGED_TEXT,
+  SAVING_LABEL,
+  SINGLE_FILE_TEXT,
   SYSTEM_READONLY_TEXT,
+  problemWhere,
+  savedText,
   versionText,
 } from "./words.ts";
 
@@ -30,18 +79,33 @@ export function FlowDetailTab({
   agentName,
   flow,
   copy,
+  query,
+  go,
 }: {
   agentName: string;
   flow: string;
   copy: CopyControl;
+  // 「複製して直す」で開いたとき、?step=<ステップ>&edit=1 で、選んだステップと編集の状態を受け取る。
+  query?: Query;
+  go?: (r: Route, opts?: { replace?: boolean }) => void;
 }) {
+  // 保存の後は、読み直しの合図を進めて読み直す（いまの詳細は残したまま差し替える）。
+  const [reloads, setReloads] = useState(0);
   // 詳細も、定義を読んで検査する重い読み取り。一覧と同じく、ストアの変化の通し番号では読み直さない。
   const result = useTargetLoad(
     `${agentName}/${flow}`,
-    "",
+    String(reloads),
     () => api.flowDetail(agentName, flow),
     true,
   );
+  // 読み直し（409 の後など）が失敗しても、手元の直しを持つ画面を作り直さないよう、最後に読めた詳細を持つ。
+  const good = useRef<{ key: string; data: FlowDetailResponse } | null>(null);
+  const key = `${agentName}/${flow}`;
+  if (result.state === "ready") good.current = { key, data: result.data };
+  const stale =
+    result.state === "error" && good.current?.key === key
+      ? good.current.data
+      : null;
   return (
     <div data-testid="flow-detail" data-flow={flow}>
       <a
@@ -51,8 +115,25 @@ export function FlowDetailTab({
       >
         {BACK_TO_LIST_TEXT}
       </a>
+      {stale !== null && result.state === "error" ? (
+        <ErrorText
+          error={result.error}
+          label={RELOAD_FAILED_TEXT}
+          testId="flow-detail-reload-error"
+        />
+      ) : null}
       {result.state === "loading" ? (
         <Loading />
+      ) : stale !== null ? (
+        <DetailBody
+          key={flow}
+          agentName={agentName}
+          detail={stale}
+          copy={copy}
+          query={query}
+          go={go}
+          reload={() => setReloads((n) => n + 1)}
+        />
       ) : result.state === "error" ? (
         result.error instanceof ApiError &&
         result.error.code === "not_found" ? (
@@ -66,6 +147,9 @@ export function FlowDetailTab({
           agentName={agentName}
           detail={result.data}
           copy={copy}
+          query={query}
+          go={go}
+          reload={() => setReloads((n) => n + 1)}
         />
       )}
     </div>
@@ -76,13 +160,60 @@ function DetailBody({
   agentName,
   detail,
   copy,
+  query,
+  go,
+  reload,
 }: {
   agentName: string;
   detail: FlowDetailResponse;
   copy: CopyControl;
+  query?: Query;
+  go?: (r: Route, opts?: { replace?: boolean }) => void;
+  reload: () => void;
 }) {
   const f = detail.flow;
   const [tab, setTab] = useState<DetailTab>("def");
+  const editable = isEditable(detail);
+  const [selected, setSelected] = useState<string | null>(
+    query?.step && detail.steps.some((s) => s.id === query.step)
+      ? query.step
+      : null,
+  );
+  const draftKey = `${agentName}/${f.name}`;
+  // 別のフローへ移るのを取りやめて戻ったとき、置き場に残した直しを取り戻す。
+  const recalled = editable ? recallDraft(draftKey) : null;
+  const [editing, setEditing] = useState(
+    recalled?.editing ?? (editable && query?.edit === "1"),
+  );
+  const [draft, setDraft] = useState<Draft>(recalled?.draft ?? emptyDraft());
+  const [dropped, setDropped] = useState<string[]>([]);
+  const dirty = isDirty(draft);
+  useLeaveGuard(dirty);
+  useEffect(() => {
+    rememberDraft(draftKey, dirty ? { draft, editing } : null);
+  }, [draftKey, dirty, draft, editing]);
+  // 読み直した定義に合わせて直しを整える（プロンプトの指す先が変わったステップの直しは外して知らせる）。
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  useEffect(() => {
+    const r = reconcileDraft(detail, draftRef.current);
+    if (r.dropped.length === 0) return;
+    setDropped(r.dropped);
+    setDraft(r.draft);
+  }, [detail]);
+  const save = useFlowSave(agentName, detail, draft, setDraft, reload);
+  const editCtx: EditCtx | undefined =
+    editing && editable ? { detail, draft, onChange: setDraft } : undefined;
+  const copyToEdit = () =>
+    copy.copy(f.name, detail.flow_connectors, (r) =>
+      go?.({
+        kind: "agent",
+        name: agentName,
+        screen: "flows",
+        flow: r.name,
+        query: { edit: "1", ...(selected ? { step: selected } : {}) },
+      }),
+    );
   return (
     <>
       <header className="flow-detail-head" data-testid="flow-detail-head">
@@ -92,6 +223,47 @@ function DetailBody({
           control={copy}
           connectors={detail.flow_connectors}
         />
+        {editable ? (
+          <>
+            <button
+              type="button"
+              className="flow-edit-toggle"
+              data-testid="flow-edit-toggle"
+              aria-pressed={editing}
+              onClick={() => {
+                if (editing && dirty && !window.confirm(DISCARD_CONFIRM_TEXT))
+                  return;
+                if (editing) setDraft(emptyDraft());
+                setEditing(!editing);
+              }}
+            >
+              {editing ? EDIT_DONE_LABEL : EDIT_TOGGLE_LABEL}
+            </button>
+            {editing ? (
+              <button
+                type="button"
+                className="flow-save-button"
+                data-testid="flow-save"
+                disabled={!dirty || save.state.kind === "saving"}
+                onClick={save.ask}
+              >
+                {SAVE_LABEL}
+              </button>
+            ) : null}
+          </>
+        ) : f.copyable ? (
+          <button
+            type="button"
+            className="flow-copy-to-edit"
+            data-testid="flow-copy-to-edit"
+            disabled={copy.busy !== null}
+            onClick={copyToEdit}
+          >
+            {copy.busy === f.name
+              ? COPY_TO_EDIT_BUSY_LABEL
+              : COPY_TO_EDIT_LABEL}
+          </button>
+        ) : null}
         <span className="flow-detail-badges" data-testid="flow-detail-badges">
           {f.custom ? null : <SystemBadge />}{" "}
           <UsageText usage={f.usage} whenNone={null} />
@@ -118,6 +290,14 @@ function DetailBody({
             />
           </div>
         ) : null}
+        {isSingleFile(detail) ? (
+          <p
+            className="flow-detail-single-file"
+            data-testid="flow-detail-single-file"
+          >
+            {SINGLE_FILE_TEXT}
+          </p>
+        ) : null}
         {f.custom ? null : (
           <p
             className="flow-detail-readonly"
@@ -127,6 +307,12 @@ function DetailBody({
           </p>
         )}
       </header>
+      {dropped.length > 0 ? (
+        <p className="flow-ng" data-testid="flow-draft-dropped">
+          {DRAFT_DROPPED_TEXT} {dropped.join("、")}
+        </p>
+      ) : null}
+      <SaveArea save={save} detail={detail} draft={draft} />
       <div className="flow-subtabs" role="tablist" aria-label="詳細">
         {DETAIL_TABS.map((t) => (
           <button
@@ -154,7 +340,13 @@ function DetailBody({
         ) : tab === "bench" ? (
           <p data-testid="flow-detail-bench-none">{DETAIL_BENCH_NONE_TEXT}</p>
         ) : (
-          <DefinitionTab detail={detail} />
+          <DefinitionTab
+            detail={detail}
+            selected={selected}
+            onSelect={setSelected}
+            edit={editCtx}
+            dirty={dirtySteps(detail, draft)}
+          />
         )}
       </div>
     </>
@@ -163,8 +355,19 @@ function DetailBody({
 
 // 「定義」: 左はグラフ、右はステップの中身・外せない線の説明・定義の検査の結果。
 // 構文として読めない定義は、グラフを出さず検査の結果だけを出す。
-function DefinitionTab({ detail }: { detail: FlowDetailResponse }) {
-  const [selected, setSelected] = useState<string | null>(null);
+function DefinitionTab({
+  detail,
+  selected,
+  onSelect,
+  edit,
+  dirty,
+}: {
+  detail: FlowDetailResponse;
+  selected: string | null;
+  onSelect: (id: string) => void;
+  edit?: EditCtx;
+  dirty: ReadonlySet<string>;
+}) {
   const step = detail.steps.find((s) => s.id === selected) ?? null;
   const showGraph = detail.readable && detail.steps.length > 0;
   return (
@@ -175,15 +378,237 @@ function DefinitionTab({ detail }: { detail: FlowDetailResponse }) {
           <FlowGraph
             detail={detail}
             selected={selected}
-            onSelect={setSelected}
+            onSelect={onSelect}
+            dirty={dirty}
           />
         </div>
       ) : null}
       <div className="flow-def-right">
-        {showGraph ? <StepPanel step={step} /> : null}
+        {showGraph ? (
+          <StepPanel step={step} edit={edit} detail={detail} />
+        ) : null}
         {showGraph ? <LockedExplain /> : null}
         <CheckResult check={detail.check} readable={detail.readable} />
       </div>
+    </div>
+  );
+}
+
+// ---- 保存（確かめ → 送る → 結果・誤り） ----
+
+type SaveState =
+  | { kind: "idle" }
+  | { kind: "confirm" }
+  | { kind: "saving" }
+  | { kind: "done"; result: FlowSaveResponse }
+  | { kind: "rejected"; problems: FlowProblem[]; message: string }
+  | { kind: "conflict" }
+  | { kind: "failed"; error: unknown }
+  | { kind: "invalid"; problem: string };
+
+interface SaveControl {
+  state: SaveState;
+  ask: () => void;
+  confirm: () => void;
+  cancel: () => void;
+  reload: () => void;
+}
+
+// 保存の操作。手元の直しは、成功して読み直した定義に反映されるまで消さず、失敗（検査・競合・通信）では必ず残す。
+function useFlowSave(
+  agentName: string,
+  detail: FlowDetailResponse,
+  draft: Draft,
+  setDraft: Dispatch<SetStateAction<Draft>>,
+  reload: () => void,
+): SaveControl {
+  const [state, setState] = useState<SaveState>({ kind: "idle" });
+  // 保存した定義が読み直しで届いたら、送った分の直しを外す（それまでは直しを見せ続ける。送った後に打ち足した分は残す）。
+  const [awaiting, setAwaiting] = useState<{
+    version: string;
+    sent: Draft;
+  } | null>(null);
+  useEffect(() => {
+    if (awaiting !== null && detail.definition_version === awaiting.version) {
+      setAwaiting(null);
+      setDraft((cur) => subtractSent(cur, awaiting.sent));
+    }
+  }, [awaiting, detail.definition_version, setDraft]);
+  const ask = () => {
+    const body = toRequest(detail, draft);
+    setState(
+      body.ok
+        ? { kind: "confirm" }
+        : { kind: "invalid", problem: body.problem },
+    );
+  };
+  const confirm = () => {
+    const body = toRequest(detail, draft);
+    if (!body.ok) return setState({ kind: "invalid", problem: body.problem });
+    setState({ kind: "saving" });
+    const sent = draft;
+    api.flowSave(agentName, detail.flow.name, body.body).then(
+      (result) => {
+        setState({ kind: "done", result });
+        if (result.version === detail.definition_version) {
+          setDraft((cur) => subtractSent(cur, sent));
+        } else {
+          setAwaiting({ version: result.version, sent });
+          reload();
+        }
+      },
+      (error) => {
+        if (error instanceof ApiError && error.code === "conflict")
+          setState({ kind: "conflict" });
+        else if (error instanceof ApiError && error.status === 409)
+          setState({ kind: "conflict" });
+        else if (error instanceof ApiError && error.problems.length > 0)
+          setState({
+            kind: "rejected",
+            problems: error.problems,
+            message: error.message,
+          });
+        else setState({ kind: "failed", error });
+      },
+    );
+  };
+  return {
+    state,
+    ask,
+    confirm,
+    cancel: () => setState({ kind: "idle" }),
+    reload,
+  };
+}
+
+// 保存の欄: 確かめ（変えた項目と効き方）・結果（コミットの先頭 7 文字）・検査の誤り（ファイル・行・文）。
+function SaveArea({
+  save,
+  detail,
+  draft,
+}: {
+  save: SaveControl;
+  detail: FlowDetailResponse;
+  draft: Draft;
+}) {
+  const s = save.state;
+  if (s.kind === "idle") return null;
+  return (
+    <section
+      className="flow-save-area"
+      data-testid="flow-save-area"
+      data-state={s.kind}
+      aria-live="polite"
+    >
+      {s.kind === "confirm" || s.kind === "saving" ? (
+        <div data-testid="flow-save-confirm">
+          <h4>{SAVE_CONFIRM_TITLE}</h4>
+          <ul data-testid="flow-save-changes">
+            {changeRows(detail, draft).map((r) => (
+              <li key={r.item} data-item={r.item}>
+                <code>{r.item}</code>
+                {r.item.endsWith(".prompt")
+                  ? `: ${SAVE_PROMPT_CHANGED_TEXT}`
+                  : `: ${r.before ?? "—"} → ${r.after ?? "—"}`}
+              </li>
+            ))}
+          </ul>
+          <p data-testid="flow-save-effect">{SAVE_EFFECT_TEXT}</p>
+          <button
+            type="button"
+            data-testid="flow-save-confirm-ok"
+            disabled={s.kind === "saving"}
+            onClick={save.confirm}
+          >
+            {s.kind === "saving" ? SAVING_LABEL : SAVE_CONFIRM_OK}
+          </button>{" "}
+          <button
+            type="button"
+            data-testid="flow-save-confirm-cancel"
+            disabled={s.kind === "saving"}
+            onClick={save.cancel}
+          >
+            {SAVE_CONFIRM_CANCEL}
+          </button>
+        </div>
+      ) : s.kind === "done" ? (
+        <SaveDone result={s.result} />
+      ) : s.kind === "rejected" ? (
+        <div data-testid="flow-save-rejected">
+          <p className="flow-ng">{SAVE_REJECTED_TEXT}</p>
+          <ul data-testid="flow-save-problems">
+            {s.problems.map((p, i) => (
+              <li
+                // 同じ文が続くことがあるので、並びの番号も鍵に入れる
+                // biome-ignore lint/suspicious/noArrayIndexKey: 誤りの並びは変わらない
+                key={i}
+                data-testid="flow-save-problem"
+              >
+                <code data-testid="flow-save-where">
+                  {problemWhere(p.file, p.line)}
+                </code>{" "}
+                {p.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : s.kind === "conflict" ? (
+        <div data-testid="flow-save-conflict">
+          <p className="flow-ng">{SAVE_CONFLICT_TEXT}</p>
+          <button type="button" onClick={save.reload}>
+            読み直す
+          </button>
+        </div>
+      ) : s.kind === "invalid" ? (
+        <p className="flow-ng" data-testid="flow-save-invalid">
+          {s.problem}
+        </p>
+      ) : (
+        <ErrorText
+          error={s.error}
+          label={SAVE_FAILED_TEXT}
+          testId="flow-save-failed"
+        />
+      )}
+    </section>
+  );
+}
+
+function SaveDone({ result }: { result: FlowSaveResponse }) {
+  const c = result.commit;
+  const commit =
+    c.outcome === "committed" && c.commit
+      ? savedText(c.commit.slice(0, 7))
+      : c.outcome === "failed"
+        ? `${SAVE_COMMIT_FAILED_TEXT}${c.detail ? `（${c.detail}）` : ""}`
+        : c.outcome === "ignored"
+          ? SAVE_COMMIT_IGNORED_TEXT
+          : c.outcome === "not_git"
+            ? SAVE_COMMIT_NOT_GIT_TEXT
+            : result.unchanged
+              ? SAVE_UNCHANGED_TEXT
+              : SAVED_NO_COMMIT_TEXT;
+  return (
+    <div data-testid="flow-save-done">
+      <p
+        className={
+          c.outcome === "committed" || c.outcome === "unchanged"
+            ? "flow-ok"
+            : "flow-ng"
+        }
+        data-testid="flow-save-commit"
+      >
+        {commit}
+      </p>
+      {result.changes.length > 0 ? (
+        <ul data-testid="flow-save-done-changes">
+          {result.changes.map((ch) => (
+            <li key={ch.item}>
+              <code>{ch.item}</code>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }

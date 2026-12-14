@@ -62,6 +62,8 @@ type Server struct {
 	flowReader core.FlowReadClient
 	// flowCopier はフローの複製の API が複製を行う口。SetFlowCopier が渡す。
 	flowCopier core.FlowCopier
+	// flowSaver はフローの保存の API が保存を行う口。SetFlowSaver が渡す。
+	flowSaver core.FlowSaver
 }
 
 // New は ln（Listen の戻り値）で、workspaces（宣言の順）を束ねて配信する Server を
@@ -92,6 +94,7 @@ func newServerWithLauncher(ln net.Listener, workspaces []core.FleetWorkspace, cf
 	cfg.workspaceGit = func() core.WorkspaceGit { return s.workspaceGit }
 	cfg.flowReader = func() core.FlowReadClient { return s.flowReader }
 	cfg.flowCopier = func() core.FlowCopier { return s.flowCopier }
+	cfg.flowSaver = func() core.FlowSaver { return s.flowSaver }
 	s.http = &http.Server{
 		Handler:           s.updateAdmission(newHandler(port, s.fleet, s.checks, s.hub, s.done, cfg, launch, s.chat)),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -122,6 +125,9 @@ func (s *Server) SetFlowReader(reader core.FlowReadClient, executable string) {
 
 // SetFlowCopier はフローの複製の API が複製を行う口（core.FlowCopier）を渡す。Serve の前に呼ぶ。渡さなければ、複製の API は 503 を返す。
 func (s *Server) SetFlowCopier(c core.FlowCopier) { s.flowCopier = c }
+
+// SetFlowSaver はフローの保存の API が保存を行う口（core.FlowSaver）を渡す。Serve の前に呼ぶ。渡さなければ、保存の API は 503 を返す。
+func (s *Server) SetFlowSaver(c core.FlowSaver) { s.flowSaver = c }
 
 // Addr は待ち受けのアドレス。
 func (s *Server) Addr() net.Addr { return s.ln.Addr() }
@@ -203,6 +209,7 @@ func newHandler(port int, fleet *Fleet, checks *checkCache, hub *eventHub, done 
 	mux.HandleFunc("/api/v1/workspaces/{name}/flows", flowsListHandler(fleet, cfg.flowReader))
 	mux.HandleFunc("/api/v1/workspaces/{name}/flows/{flow}", flowDetailHandler(fleet, cfg.flowReader))
 	mux.HandleFunc("/api/v1/workspaces/{name}/flows/{flow}/copy", flowCopyHandler(fleet, cfg.flowCopier, cfg.workspaceGit))
+	mux.HandleFunc("/api/v1/workspaces/{name}/flows/{flow}/save", flowSaveHandler(fleet, cfg.flowSaver, cfg.workspaceGit))
 	mux.HandleFunc("/api/v1/workspaces/{name}/cycle", cycleHandler(fleet, launch))
 	mux.HandleFunc("/api/v1/workspaces/{name}/cycle/scope", cycleScopeHandler(fleet))
 	mux.HandleFunc("/api/v1/workspaces/{name}/cycle/stop", cycleStopHandler(fleet))
@@ -254,6 +261,8 @@ type errorBody struct {
 type errorDetail struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// Problems は、保存した後の定義が検査を通らないときの 400 だけが持つ誤りの一覧（ほかの誤りは欄を出さない）。
+	Problems []view.FlowProblem `json:"problems,omitempty"`
 }
 
 func writeError(w http.ResponseWriter, status int, code, message string) {

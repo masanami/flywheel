@@ -322,6 +322,8 @@ type ContractLaunchInput struct {
 	RunDir     string
 	Command    []string
 	TimeoutSec int
+	// Stdin は子の標準入力（保存の口 flow save だけが使う。空なら何も渡さない）。
+	Stdin []byte
 }
 
 // ContractLaunchOutput はコマンド 1 回の結果。Result は launch_failed | timed_out | malformed | errored |

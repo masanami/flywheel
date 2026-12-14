@@ -565,3 +565,42 @@
 .flows-screen .flow-detail-guide p {
   margin: 0;
 }
+
+/* ---- 詳細での編集（プロンプトと上限） ---- */
+.flows-screen .flow-edit-toggle,
+.flows-screen .flow-save-button,
+.flows-screen .flow-copy-to-edit {
+  font-size: var(--text-md);
+}
+.flows-screen .flow-badge.dirty {
+  border-color: var(--board-needs-human-border);
+  background: var(--board-needs-human-bg);
+}
+.flows-screen .flow-node .flow-dirty-mark {
+  fill: var(--board-error-fg);
+}
+.flows-screen .flow-prompt-input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-md);
+}
+.flows-screen .flow-step-limits input[type="text"] {
+  width: 8em;
+  font-size: var(--text-md);
+}
+.flows-screen .flow-shared {
+  display: block;
+  color: var(--board-muted-fg);
+}
+.flows-screen .flow-save-area {
+  margin: var(--space-3) 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--board-border);
+  border-radius: var(--radius-md, 6px);
+}
+.flows-screen .flow-detail-single-file {
+  margin: var(--space-2) 0 0;
+  color: var(--board-muted-fg);
+}

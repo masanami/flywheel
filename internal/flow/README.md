@@ -531,6 +531,21 @@ flywheel flow copy [--name <内部の名前>] [--display-name <表示名>] [--js
 - **`agents/` の定義のうち、指示文の `@名前` が指すものは実行に使われる。** 書き換えると、その複製の実行の起動の引数（`--agents`）に効く（下の「サブエージェントの定義」）。`agent:` が指すプラグインの定義の写しは、いままでどおり実行に使わない。
 - **`@名前` が指す定義は `content_sha256` の材料に入る**（`agents/<名前>.md` の相対パスで入る）ので、書き換えるとハッシュが変わる。`agent:` が指すプラグインの定義は入らない。
 
+### 保存の口（`flow save`。`docs/features/flow-screen/flow-edit.md` の S1）
+
+```bash
+flywheel flow save <フローの名前>      # 標準入力に JSON 1 つ: {"version": "...", "steps": {"<ステップ>": {"prompt": "...", "budget_usd": 2, "timeout": "10m"}}, "limits": {"<名前>": 4}}
+```
+
+フォルダーの形のワークスペースの定義の、ステップの指示文（`prompt:` が指す `prompts/` のファイルの全文）と、`flow.yaml` の `budget_usd`・`timeout`・`limits` の値だけを直す口。core が同じ実行ファイルのサブコマンドとして起動する（Git のコミット・作業ログは core が持つ）。
+
+- **書く先**: そのフォルダーの `flow.yaml` と、ステップの `prompt:` が指す `prompts/` のファイルだけ。`prompt:` の値・`origin/`・`agents/`・`flow.json`・ほかのフロー・共有の置き場・システムの指示文には書かず、新しいファイルも作らない。`@名前` はそのまま保存する。
+- **YAML**: 値の部分だけを置き換える（`workflow.SetScalars`）。コメント・引用符・キーの並び・ほかのステップは同じバイトのまま。書いていない上限（例: `timeout` の無いステップ）は足さず、断る。
+- **検査**: 保存後の中身を `.flywheel/flow/.save-<名前>-*`（置き場の外）にフォルダーの形で並べ、`flow check` と同じ規則（定義の検査＋`@名前` の確かめ）にかける。通ったときだけ、元のファイルを同じディレクトリの一時ファイルからの置き換えで書く（途中で失敗したら戻す）。誤りのファイルは元の `flow.yaml`・`prompts/` のパスにして返す。いまの定義が検査を通らなくても、保存後が通れば保存できる。
+- **バージョン**: `flow show` の `definition_version`（`flow.yaml` と `prompts/` の全ファイルのパスと中身のハッシュ。検査を通らなくても返る。フォルダーの形のワークスペースの定義だけで、ほかは null）。保存は、フォルダーに掛けた flock の中で、送られた `version` と照らす。
+- **`flow show` の足した欄**: `definition_version`、`limits[].used_by`（その上限を遷移が数えるステップ）、`steps[].prompt.used_by`（同じ指示文のファイルを指すステップ）。定義の形は既存の `layout`（`folder`／`file`／`builtin`）。
+- **終了コードと出力**: 0＝保存した、または中身が変わらない（標準出力に `unchanged`・`version`・`changes`〔`item`・`path`・`before`・`after`。指示文は中身の sha256〕・`files`）。4＝本文・対象が規則に合わない（並びの変更・`null` のステップ・受け付ける欄の外・種類が持たない上限・システム・1 ファイルの定義・シンボリックリンクを含む道筋）。5＝保存後の定義が検査を通らない（標準出力に `problems`）。6＝バージョンが違う。1＝内部の誤り。4・5・6 では何も書かない。
+
 ### サブエージェントの定義（`@名前`）
 
 ステップの指示文に `@名前` と書くと、flywheel がその名前の定義を選び、そのステップを起動するたびに `claude --agents` で渡す（続きの会話でも毎回渡す）。仕様は `docs/features/subagent-definitions.md`。
