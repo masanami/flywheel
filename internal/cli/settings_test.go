@@ -274,3 +274,26 @@ func TestSettingsSet_HelpListsAutonomy(t *testing.T) {
 		}
 	}
 }
+
+// AC-6935dcfe（端末の本人確認）: 疑似端末を制御端末にして `settings set --autonomy` を起動し、確認の入力（対象 settings）を書くと、
+// 要約にモードの変更が出て、agent.json の autonomy が書き換わり、作業ログの本人確認は tty_confirm になる。
+func TestSettingsSet_AutonomyWithTerminalConfirmation(t *testing.T) {
+	ws := settingsWorkspace(t)
+	code, ptyOutput, stdout, stderr := runConfirmedChild(t, []string{"settings", "set", "--workspace", ws, "--json", "--autonomy", "cautious"}, "settings")
+	if code != 0 {
+		t.Fatalf("exit=%d, want 0 (stdout=%q stderr=%q pty=%q)", code, stdout, stderr, ptyOutput)
+	}
+	if !strings.Contains(ptyOutput, "自走のモード: 標準（standard） → 控えめ（cautious）") || !strings.Contains(ptyOutput, confirmPrompt("settings")) {
+		t.Errorf("pty output = %q, want the summary of the mode change and the confirmation prompt", ptyOutput)
+	}
+	if got := readSettingsAgent(t, ws); !strings.Contains(got, `"autonomy": "cautious"`) {
+		t.Errorf("agent.json = %q, want autonomy cautious", got)
+	}
+	acts := settingsActivities(t, ws)
+	if len(acts) != 1 || acts[0]["verification"] != "tty_confirm" {
+		t.Fatalf("log entries = %v, want one settings_edit confirmed on the terminal", acts)
+	}
+	if before, after := acts[0]["before"].(map[string]any), acts[0]["after"].(map[string]any); before["autonomy"] != "standard" || after["autonomy"] != "cautious" {
+		t.Errorf("before = %v after = %v", before, after)
+	}
+}

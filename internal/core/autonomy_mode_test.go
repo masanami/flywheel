@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -162,28 +163,56 @@ func TestAutonomyMode_SwitchingReadsPendingHoldsWithoutRewritingThem(t *testing.
 	}
 }
 
-// AC-980bd17d: agent.json を控えめから標準へ書き換えた後に読み直した宣言では、止まり方つきの保留がスーパーバイザー待ちになる。
-func TestAutonomyMode_RewritingTheFileTakesEffectOnTheNextRead(t *testing.T) {
+// AC-980bd17d: agent.json を控えめから標準へ書き換えた後に新しく始めたサイクルでは、止まり方つきの保留がスーパーバイザー待ちになる。
+// サイクルを 2 回、宣言を読み直しながら実際に回し、スーパーバイザーの段が skipped から動く側へ変わることと、
+// 2 回目のサイクルの前後で作った保留の state が NULL から pending へ変わることを見る。
+func TestAutonomyMode_RewritingTheFileTakesEffectInTheNextCycle(t *testing.T) {
 	t.Parallel()
-	f := newJ5Fixture(t, "impl")
+	f := newJ5Fixture(t, "brief")
 	base := writeAgentJSON(t, `{"autonomy": "cautious"}`)
-	d, err := LoadAgentDeclaration(base)
-	if err != nil {
-		t.Fatal(err)
+	var calls []JudgmentPoint
+	runCycle := func() (skipped bool, holdID string) {
+		t.Helper()
+		d, err := LoadAgentDeclaration(base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		agent := *f.agent
+		agent.Autonomy, agent.Supervisor = d.Autonomy, d.Supervisor
+		in := f.cycleInput(cycleS2Invoker("met", &calls))
+		in.AgentDecl = &agent
+		in.OnBegin = func(string) {
+			id, err := holdViaEntrance(t, f.s, StatusVerifying, HoldKindHuman, stopHoldOptions(StopKindVerifyUncertain, d))
+			if err != nil {
+				t.Fatal(err)
+			}
+			holdID = id
+		}
+		res, err := f.s.RunCycle(context.Background(), in)
+		if err != nil {
+			t.Fatalf("RunCycle: %v", err)
+		}
+		for _, p := range res.Phases {
+			if p.Phase == CyclePhaseSupervise {
+				return p.Skipped, holdID
+			}
+		}
+		t.Fatal("スーパーバイザーの段が結果に無い")
+		return
 	}
-	id1, _ := holdViaEntrance(t, f.s, StatusVerifying, HoldKindHuman, stopHoldOptions(StopKindVerifyUncertain, d))
+	skipped1, id1 := runCycle()
 	if err := os.WriteFile(agentFilePath(base), []byte(`{"autonomy": "standard"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if d, err = LoadAgentDeclaration(base); err != nil {
-		t.Fatal(err)
+	skipped2, id2 := runCycle()
+	if !skipped1 || skipped2 {
+		t.Errorf("スーパーバイザーの段の skipped = %v（控えめ）→ %v（標準へ書き換えた後）, want true → false", skipped1, skipped2)
 	}
-	id2, _ := holdViaEntrance(t, f.s, StatusVerifying, HoldKindHuman, stopHoldOptions(StopKindVerifyUncertain, d))
 	if _, s1 := holdColumns(t, f.s, id1); s1.Valid {
-		t.Errorf("控えめの間の保留 state = %v, want NULL", s1)
+		t.Errorf("控えめのサイクルで作った保留 state = %v, want NULL", s1)
 	}
-	if _, s2 := holdColumns(t, f.s, id2); s2.String != string(SupervisorStatePending) {
-		t.Errorf("書き換えた後の保留 state = %v, want pending", s2)
+	if _, s2 := holdColumns(t, f.s, id2); !s2.Valid {
+		t.Errorf("標準へ書き換えた後のサイクルで作った保留 state = %v, want スーパーバイザー待ち（NULL でない。段が動いた後なので pending 以外の処理済みの値もありうる）", s2)
 	}
 }
 
@@ -372,6 +401,15 @@ func TestAutonomyMode_IrreversibleOperationsAndBudgetNeedAHuman(t *testing.T) {
 				ctx := context.Background()
 				s := newStoreForTest(t)
 				fixedActor(t, "alice")
+				// モードは宣言（agent.json）で効かせる。承認・予算の口が core の中で宣言を読んでも、同じモードが見える。
+				if err := os.MkdirAll(filepath.Dir(agentFilePath(s.Workspace())), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				writeAgentJSONAt(t, s.Workspace(), `{"autonomy": "`+string(m)+`"}`)
+				decl, err := LoadAgentDeclaration(s.Workspace())
+				if err != nil || decl.Mode() != m {
+					t.Fatalf("宣言のモード = %v (err %v), want %s", decl, err, m)
+				}
 				c := createAndAdvance(t, s, StatusAwaitingHuman)
 				op, err := s.CreateOperation(ctx, ChannelCLI, OperationInput{ChallengeID: c.ID, Kind: string(kind), Summary: "x"})
 				if err != nil {
@@ -393,14 +431,26 @@ func TestAutonomyMode_IrreversibleOperationsAndBudgetNeedAHuman(t *testing.T) {
 				if err != nil || got.Operation.State != "pending" {
 					t.Errorf("operation = %+v (err %v), want still pending", got, err)
 				}
-				if needs, _ := overviewIDs(t, s, &AgentDeclaration{Supervisor: true, Autonomy: m}); !needs[c.ID] {
-					t.Errorf("承認待ちの課題が人の一覧に出ない")
+				ov, err := s.GetOverviewFor(ctx, decl)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var challengeListed, opListed bool
+				for _, x := range ov.NeedsHumanChallenges {
+					challengeListed = challengeListed || x.ID == c.ID
+				}
+				for _, x := range ov.NeedsHumanOperations {
+					opListed = opListed || x.ID == op.ID
+				}
+				if !challengeListed || !opListed {
+					t.Errorf("承認待ちの課題が人の一覧に出ない: 課題 = %v 操作 = %v", challengeListed, opListed)
 				}
 			})
 		}
 		t.Run(string(m)+"/budget", func(t *testing.T) {
 			t.Parallel()
 			f := newDelegateFixture(t)
+			f.agent.Autonomy = m
 			id := f.newInProgress(t, "two", "P2", twoTaskSpec(3, 2, 4, 5))
 			before := f.budgetOf(t, id)
 			req := f.limitRequest(t, id, 99)
