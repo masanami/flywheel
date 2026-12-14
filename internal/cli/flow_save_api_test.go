@@ -223,6 +223,117 @@ func TestFlowSaveAPI_SavesSeveralItemsInOneLogEntryAndOneCommitOfOnlyTheWrittenF
 	}
 }
 
+// promptSteps は複製したフローのプロンプトのあるステップ（id → プロンプトのファイルの絶対パス）を、定義の順に返す。
+func (e *flowCopyEnv) promptSteps(f *savedFlow) (ids []string, paths map[string]string) {
+	e.t.Helper()
+	out, errOut, code := e.flow("show", f.name)
+	var show struct {
+		Steps []struct {
+			ID     string `json:"id"`
+			Prompt *struct {
+				Path string `json:"path"`
+			} `json:"prompt"`
+		} `json:"steps"`
+	}
+	if err := json.Unmarshal([]byte(out), &show); err != nil || code != 0 {
+		e.t.Fatalf("show: %d %v %s", code, err, errOut)
+	}
+	paths = map[string]string{}
+	for _, s := range show.Steps {
+		if s.Prompt != nil {
+			ids = append(ids, s.ID)
+			paths[s.ID] = filepath.Join(f.dir, filepath.FromSlash(s.Prompt.Path))
+		}
+	}
+	return ids, paths
+}
+
+// AC-56482712・AC-7020e8d6・AC-25a61392: 1 回の保存で複数のステップ（プロンプトを持つ 2 つのステップのプロンプトと上限、limits の値）を直すと、
+// 直した全部のファイルと値が書かれ、作業ログ flow_edit はちょうど 1 件・コミットはちょうど 1 つ増え、コミットは書いたファイルだけで、
+// メッセージは変えた全項目を並べた形になる。
+func TestFlowSaveAPI_SavesSeveralStepsInOneLogEntryAndOneCommit(t *testing.T) {
+	e := startFlowCopyServe(t)
+	f := e.copiedFlow()
+	ids, paths := e.promptSteps(f)
+	if len(ids) < 2 {
+		t.Fatalf("the copied flow has %d prompt steps, want at least 2", len(ids))
+	}
+	s1, s2 := ids[0], ids[1]
+	logBefore := len(e.flowLogEntries("flow_edit"))
+	commitsBefore := e.commitCount()
+
+	const t1, t2 = "STEP ONE PROMPT UNIQUE-a1\n", "STEP TWO PROMPT UNIQUE-b2\n"
+	body, _ := json.Marshal(map[string]any{
+		"version": f.version,
+		"steps": map[string]any{
+			s1: map[string]any{"prompt": t1, "budget_usd": 7.5},
+			s2: map[string]any{"prompt": t2, "timeout": "37m"},
+		},
+		"limits": map[string]any{"open_pr": 4},
+	})
+	r := e.saveOK(f, string(body))
+
+	for id, want := range map[string]string{s1: t1, s2: t2} {
+		if got, _ := os.ReadFile(paths[id]); string(got) != want {
+			t.Errorf("prompt of %s = %q", id, got)
+		}
+	}
+	yaml, _ := os.ReadFile(filepath.Join(f.dir, "flow.yaml"))
+	for _, want := range []string{"budget_usd: 7.5", "open_pr: 4"} {
+		if !strings.Contains(string(yaml), want) {
+			t.Errorf("flow.yaml lacks %q:\n%s", want, yaml)
+		}
+	}
+	items := []string{s1 + ".prompt", s1 + ".budget_usd", s2 + ".prompt", s2 + ".timeout", "limits.open_pr"}
+	if r.Unchanged || r.Commit.Outcome != "committed" || r.Commit.Commit == nil || len(r.Changes) != len(items) {
+		t.Fatalf("reply = %+v", r)
+	}
+	if e.commitCount() != commitsBefore+1 {
+		t.Errorf("commits %d -> %d, want +1", commitsBefore, e.commitCount())
+	}
+	var wantFiles []string
+	wantFiles = append(wantFiles, ".flywheel/flows/"+f.name+"/flow.yaml")
+	for _, id := range []string{s1, s2} {
+		rel, _ := filepath.Rel(e.ws, paths[id])
+		wantFiles = append(wantFiles, filepath.ToSlash(rel))
+	}
+	files := strings.Fields(gitIn(t, e.ws, "show", "--name-only", "--format=", "HEAD"))
+	slices.Sort(wantFiles)
+	slices.Sort(files)
+	if !slices.Equal(files, wantFiles) {
+		t.Errorf("committed %v, want %v", files, wantFiles)
+	}
+	msg := gitIn(t, e.ws, "log", "-1", "--format=%s")
+	if !strings.HasPrefix(msg, "chore(flywheel): flow "+f.name+" ") {
+		t.Errorf("message = %q", msg)
+	}
+	for _, it := range items {
+		if !strings.Contains(msg, it) {
+			t.Errorf("message %q lacks the item %s", msg, it)
+		}
+	}
+
+	entries := e.flowLogEntries("flow_edit")
+	if len(entries) != logBefore+1 {
+		t.Fatalf("flow_edit entries %d -> %d", logBefore, len(entries))
+	}
+	a := entries[len(entries)-1]
+	raw, _ := json.Marshal(a)
+	after, _ := a["after"].(map[string]any)
+	before, _ := a["before"].(map[string]any)
+	if strings.Contains(string(raw), "UNIQUE-a1") || strings.Contains(string(raw), "UNIQUE-b2") {
+		t.Errorf("the log has the prompt text: %s", raw)
+	}
+	for _, it := range items {
+		if after[it] == nil || before[it] == nil {
+			t.Errorf("log item %s: before %v after %v", it, before[it], after[it])
+		}
+	}
+	if after[s1+".budget_usd"] != "7.5" || after[s2+".timeout"] != "37m0s" || after["limits.open_pr"] != "4" {
+		t.Errorf("log after = %v", after)
+	}
+}
+
 // AC-80f79cd2・AC-0705c785・AC-41eb9e20・AC-379ad4af: 中身の変わらない保存は、ファイルを書かず、作業ログもコミットも増やさず、commit は unchanged。
 func TestFlowSaveAPI_AnUnchangedSaveWritesNothing(t *testing.T) {
 	e := startFlowCopyServe(t)

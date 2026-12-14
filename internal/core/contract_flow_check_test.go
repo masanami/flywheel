@@ -384,3 +384,38 @@ func TestFlowCheck_CycleWorkCountsAHoldOnlyAfterTheDefinitionChanged(t *testing.
 		t.Fatalf("count after the definitions were removed = %d, want 1", n)
 	}
 }
+
+// 保存の後に始めた委譲の記録（contract_run.definition_sha256。migrations 0046）には、保存した後の定義の sha256 が残る。
+// 保存の前に始めた委譲の記録は、保存の後も始めたときのハッシュのまま。値は flow check の sha256 と同じ。AC-b040aa7c
+func TestFlowCheck_DelegationStartedAfterASaveRecordsTheSavedDefinitionHash(t *testing.T) {
+	t.Parallel()
+	f := newFlowContractFixture(t, "")
+	before, after := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	startWith := func(runID, sum string) {
+		f.client.checkOut = workspaceFlowCheck("ticket", sum)
+		f.client.startOut = contractOut(ContractStateRunning, nil, func(st *ContractStatus) {
+			st.RunID = runID
+			st.Definition = &ContractDefinition{Source: FlowDefinitionSourceWorkspace, SHA256: sum}
+		})
+	}
+	startWith("ext-1", before)
+	f.runDelegationStage(t, nil)
+	if got := f.queryString(t, `SELECT definition_sha256 FROM contract_run`).String; got != before {
+		t.Fatalf("contract_run definition_sha256 before the save = %q, want %q", got, before)
+	}
+
+	// 保存で定義が変わった（flow check の sha256 が変わった）後に、別の課題の委譲を始める。
+	startWith("ext-2", after)
+	other := f.newInProgress(t, "U", "P2", planSpec(func(m map[string]any) { m["tasks"] = []any{j2TestTask("a", "main-repo", "impl")} }))
+	f.runDelegationStage(t, nil)
+	if n := f.count(t, `SELECT COUNT(*) FROM contract_run`); n != 2 {
+		t.Fatalf("contract runs = %d, want 2 (challenge %s)", n, other)
+	}
+	rows := f.queryString(t, `SELECT group_concat(definition_sha256, ',') FROM (SELECT definition_sha256 FROM contract_run ORDER BY id)`).String
+	if rows != before+","+after {
+		t.Errorf("recorded hashes = %q, want the earlier run to keep %q and the later to have %q", rows, before, after)
+	}
+	if got := f.client.checkOut.Definitions[0].SHA256; got != after {
+		t.Errorf("flow check sha256 = %q", got)
+	}
+}
