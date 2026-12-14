@@ -195,8 +195,7 @@ func builtinForEngine(name, provider string) (string, error) {
 	}
 	switch name {
 	case "impl":
-		// impl の Codex 主体の形（impl-codex）を作るまでは、いまの Codex 主体の簡略（ticket-light-codex）で動かす。
-		return "ticket-light-codex", nil
+		return "impl-codex", nil
 	case "impl-heavy":
 		// impl-heavy の Codex 主体の形（impl-heavy-codex）を作るまでは、いまの Codex 主体の標準（ticket-codex）で動かす。
 		return "ticket-codex", nil
