@@ -1,0 +1,43 @@
+# pull-request 種類の action: sync。main へ入れる途中の取り込みの形（land-sync → 衝突 → 直す → land-sync-resolved）。
+# 確かめのステップは別 ID で、expect_head（最初の取り込みへ渡した先頭）を渡す。衝突を直したマージのコミットだけなら head_moved にならない。
+schema: harness.workflow/v1
+id: pr-sync-land
+inputs:
+  base:        { type: string, required: true }
+  mode:        { type: string, required: true }
+  expect_head: { type: string }
+limits:
+  resolve: 2
+steps:
+  land-sync:
+    kind: pull-request
+    action: sync
+    with: { base: $inputs.base, expect_head: $inputs.expect_head }
+    on:
+      current: { done: current }
+      synced: { done: synced }
+      conflict: { goto: fix, limit: resolve, exhausted: { fail: sync_conflict } }
+      unresolved: { fail: unresolved }
+      not_merge_only: { fail: not_merge_only }
+      diverged: { fail: diverged }
+      head_moved: { fail: head_moved }
+      unavailable: { fail: unavailable }
+  fix:
+    kind: command
+    run: merge-fixer
+    with: { mode: $inputs.mode }
+    output: schemas/pass.json
+    on: { pass: land-sync-resolved }
+  land-sync-resolved:
+    kind: pull-request
+    action: sync
+    with: { base: $inputs.base, expect_head: $inputs.expect_head }
+    on:
+      current: { done: current }
+      synced: { done: synced }
+      conflict: { goto: fix, limit: resolve, exhausted: { fail: sync_conflict } }
+      unresolved: { fail: unresolved }
+      not_merge_only: { fail: not_merge_only }
+      diverged: { fail: diverged }
+      head_moved: { fail: head_moved }
+      unavailable: { fail: unavailable }

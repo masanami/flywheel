@@ -51,10 +51,16 @@ func (tl *tools) read(dir, name string) string {
 
 // start は tools の偽物を使って run を開始し、最初のゲートか終端まで進める。
 func (tl *tools) start(name string, inputs map[string]any) (*runstate.State, *Engine) {
+	tl.t.Helper()
+	return tl.startFile(testdata(tl.t, "workflows", name+".yaml"), inputs)
+}
+
+// startFile は start の、定義のファイルのパスを直に渡す版（定義のディレクトリはそのファイルのもの）。
+func (tl *tools) startFile(path string, inputs map[string]any) (*runstate.State, *Engine) {
 	t := tl.t
 	t.Helper()
 	scripts := testdata(t, "scripts")
-	wf, err := workflow.LoadAndValidate(testdata(t, "workflows", name+".yaml"), workflow.Options{ScriptsDir: scripts})
+	wf, err := workflow.LoadAndValidate(path, workflow.Options{ScriptsDir: scripts})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +69,7 @@ func (tl *tools) start(name string, inputs map[string]any) (*runstate.State, *En
 		b, _ := json.Marshal(v)
 		raw[k] = b
 	}
-	e, err := Start(StartParams{RunsDir: t.TempDir(), WF: wf, Inputs: raw, ScriptsDir: scripts, WorkflowDir: testdata(t, "workflows"), Cwd: tl.cwd, Origin: "test"})
+	e, err := Start(StartParams{RunsDir: t.TempDir(), WF: wf, Inputs: raw, ScriptsDir: scripts, WorkflowDir: filepath.Dir(path), Cwd: tl.cwd, Origin: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
