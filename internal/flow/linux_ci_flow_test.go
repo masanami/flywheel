@@ -41,7 +41,7 @@ func TestLinuxCIRecordIsInTheContractAndAnUnverifiedRunDoesNotStopTheFlow(t *tes
 	d := f.reviewWait(id) // 起動できなくても、実行は失敗にならず、レビュー待ちへ進む
 
 	joined := strings.Join(f.lightEvents(id).all, " ")
-	for _, want := range []string{"ci:green→linux-ci", "linux-ci:unverified→review"} {
+	for _, want := range []string{"ci:green→linux-ci", "linux-ci:unverified→sync-ci"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("transitions lack %q: %s", want, joined)
 		}
@@ -100,7 +100,7 @@ func TestLinuxCIFailureGoesToFixAndTheNextRunPassesToReview(t *testing.T) {
 	d := f.reviewWait(id)
 
 	joined := strings.Join(f.lightEvents(id).all, " ")
-	for _, want := range []string{"linux-ci:failed→fix", "fix:pass→self-review", "ci:green→linux-ci", "linux-ci:passed→review"} {
+	for _, want := range []string{"linux-ci:failed→fix", "fix:pass→self-review", "ci:green→linux-ci", "linux-ci:passed→sync-ci"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("transitions lack %q: %s", want, joined)
 		}

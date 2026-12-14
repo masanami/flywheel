@@ -398,7 +398,7 @@ func TestFlowShowReturnsTheStepsInDeclarationOrder(t *testing.T) {
 	path := f.placeFlow("hello", "hello")
 	d := f.showFlow("hello")
 	assertKeys(t, "show", d, "name", "display_name", "source", "kind", "layout", "path", "description", "derived_from", "lineage", "upstream_newer",
-		"purpose", "engine", "content_sha256", "sha256", "check", "limits", "steps", "version")
+		"purpose", "engine", "content_sha256", "sha256", "check", "limits", "steps", "version", "definition_version")
 	if d["name"] != "hello" || d["path"] != path || d["description"] != "ワークスペースの定義の試験" {
 		t.Errorf("show = %v", d)
 	}
@@ -463,7 +463,7 @@ func TestFlowShowTransitions(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	writeFile(t, filepath.Join(FlowsDir(f.ws), "shapes.yaml"), everyTransitionYAML, 0o644)
 	d := f.showFlow("shapes")
-	if got := compact(t, d["limits"]); got != `[{"name":"loops","value":3}]` {
+	if got := compact(t, d["limits"]); got != `[{"name":"loops","used_by":["pick"],"value":3}]` {
 		t.Errorf("limits = %s, want the loop limits without the budget", got)
 	}
 	pick := stepOf(t, d, "pick")
@@ -506,7 +506,7 @@ func TestFlowShowPromptLocationAndOrigin(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s.%s has no prompt", flowName, step)
 		}
-		assertKeys(t, "prompt", p, "path", "file", "origin", "text")
+		assertKeys(t, "prompt", p, "path", "file", "origin", "text", "used_by")
 		got, _ := p["file"].(string)
 		if p["path"] != path || p["origin"] != origin || !filepath.IsAbs(got) || (file != "" && got != file) {
 			t.Errorf("%s.%s prompt = %v, want %s %s %s", flowName, step, p, path, origin, file)

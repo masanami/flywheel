@@ -216,7 +216,7 @@ func TestMergeBehindSyncsWithAMergeCommitAndReturnsToReview(t *testing.T) {
 	f.ready(id)
 	f.reviewWait(id)
 
-	f.assertPath(id, "merge:behind→merge-sync", "merge-sync:synced→quality", "quality:pass→publish", "publish:updated→ci", "linux-ci:not_needed→review")
+	f.assertPath(id, "merge:behind→merge-sync", "merge-sync:synced→quality", "quality:pass→publish", "publish:updated→ci", "linux-ci:not_needed→sync-ci")
 	if n := f.merges(); n != 0 {
 		t.Errorf("gh pr merge was called %d times", n)
 	}
@@ -251,7 +251,7 @@ func TestMergeSyncConflictIsResolvedByTheResolveStep(t *testing.T) {
 	f.ready(id)
 	f.reviewWait(id)
 
-	f.assertPath(id, "merge:behind→merge-sync", "merge-sync:conflict→merge-sync-resolve", "merge-sync-resolve:resolved→merge-sync", "merge-sync:synced→quality", "quality:pass→publish", "linux-ci:not_needed→review")
+	f.assertPath(id, "merge:behind→merge-sync", "merge-sync:conflict→merge-sync-resolve", "merge-sync-resolve:resolved→merge-sync", "merge-sync:synced→quality", "quality:pass→publish", "linux-ci:not_needed→sync-ci")
 	git(t, f.origin, "merge-base", "--is-ancestor", head, f.originHead())
 	if got := f.lastQualitySHA(id); got != f.originHead() {
 		t.Errorf("quality_gate.commit_sha = %s, want the pushed PR head %s", got, f.originHead())

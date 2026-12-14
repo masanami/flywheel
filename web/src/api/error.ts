@@ -1,12 +1,22 @@
+import type { FlowProblem } from "./types.gen.ts";
+
 // 失敗は CLI と同じエラーコードの閉集合（仕様 §IF / API「エラーコードと HTTP の状態コード」）。
 export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
-  constructor(code: string, message: string, status: number) {
+  // フローの保存が検査で拒まれたときの誤りの一覧（ファイル・行・文）。無ければ空。
+  readonly problems: FlowProblem[];
+  constructor(
+    code: string,
+    message: string,
+    status: number,
+    problems: FlowProblem[] = [],
+  ) {
     super(message);
     this.name = "ApiError";
     this.code = code;
     this.status = status;
+    this.problems = problems;
   }
 }
 
