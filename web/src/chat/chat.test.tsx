@@ -602,6 +602,7 @@ it("送っている間に打ち足した文は、送信の成功で消えない"
 
 // ---- Issue #1184 の対話の欄の知らせ（AC-182〜AC-186）は、#1771 で画面の端のトーストへ移した ----
 // オーナーの決定 2026-12-08: 知らせは画面の端に数秒だけ出して消す。会話の欄には積まない。
+// （4 種類の知らせの決まり。flywheel の文はこれと別に欄へ出る。docs/features/chat-speaks-first.md）
 // トーストの振る舞いは shell/toasts.test.tsx が確かめる。
 
 const notice = (at: string, over: Partial<Notice> = {}): Notice => ({
@@ -1140,4 +1141,43 @@ it("#1771: 重ねて開いた使用量の表は、Escape と外側のクリッ�
   fireEvent.click(toggle);
   fireEvent.pointerDown(screen.getByTestId("chat-log"));
   expect(toggle).toHaveAttribute("aria-expanded", "false");
+});
+
+// ---- docs/features/chat-speaks-first.md S1: flywheel の文 ----
+// Toasts の知らせ（#1771）は 4 種類の知らせの決まり。flywheel の文はこれと別に、欄へ出る。
+
+const flywheelChat = () =>
+  chatOf({
+    started_at: "2026-11-22T00:00:00.000Z",
+    session_id: "s",
+    messages: [
+      msg({
+        id: 1,
+        role: "flywheel",
+        body: "仮決めが 1 件あります",
+        created_at: "2026-11-22T01:00:00.000Z",
+      }),
+    ],
+  });
+
+// AC-27b839ba・AC-7acaa1e0・AC-b44b2a18
+it("flywheel の文は、札「flywheel」つきの専用の要素で出て、状態の文も読まれ方の文も含まない", async () => {
+  chatBody = flywheelChat();
+  await open();
+  const el = await panel().findByTestId("chat-message-flywheel");
+  expect(el).toHaveClass("chat-message", "chat-flywheel");
+  expect(within(el).getByText("flywheel")).toBeInTheDocument();
+  expect(within(el).getByText("仮決めが 1 件あります")).toBeInTheDocument();
+  expect(within(el).queryByTestId("chat-state")).toBeNull();
+  expect(within(el).queryByTestId("chat-delivery")).toBeNull();
+});
+
+// AC-af149cf7
+it("最後の発言が flywheel の文のとき、入力欄と送るボタンは使える状態のまま", async () => {
+  chatBody = flywheelChat();
+  await open();
+  await panel().findByTestId("chat-message-flywheel");
+  expect(input()).toBeEnabled();
+  fireEvent.change(input(), { target: { value: "はい" } });
+  expect(panel().getByRole("button", { name: "送る" })).toBeEnabled();
 });

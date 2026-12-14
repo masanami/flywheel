@@ -451,7 +451,7 @@ func jsonLine(v any) ([]byte, error) {
 // utteranceLine は発言を送る行。
 func utteranceLine(u core.ChatUtterance) ([]byte, error) {
 	return jsonLine(map[string]any{"type": "user", "message": map[string]any{
-		"role": "user", "content": chatUtteranceText(u.Text, u.Viewing),
+		"role": "user", "content": chatUtteranceText(u.Text, u.Viewing, u.FlywheelTexts),
 	}})
 }
 

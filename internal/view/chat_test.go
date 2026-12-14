@@ -74,7 +74,7 @@ func TestChatPostShapes(t *testing.T) {
 func TestClosedSets_ChatCodes(t *testing.T) {
 	want := map[string][]string{
 		"CHAT_MESSAGE_STATE_CODES": {"replying", "done", "stopped", "limit", "rate_limited", "session_lost", "failed"},
-		"CHAT_ROLE_CODES":          {"owner", "orchestrator"},
+		"CHAT_ROLE_CODES":          {"owner", "orchestrator", "flywheel"},
 		"CHAT_PANEL_STATE_CODES":   {"idle", "replying"},
 	}
 	got := map[string][]string{}

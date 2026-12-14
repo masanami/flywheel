@@ -33,6 +33,8 @@ type ChatStartInput struct {
 type ChatUtterance struct {
 	Text     string
 	Settings ChatSettings
+	// FlywheelTexts は、まだ渡していない flywheel の文（記録した順。ChatTurn.FlywheelTexts）。無ければ空。
+	FlywheelTexts []string
 	// Viewing は、そのとき欄が見せていたもの（無ければ nil）。
 	Viewing *ChatViewing
 }

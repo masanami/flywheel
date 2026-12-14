@@ -2228,6 +2228,7 @@ export const CHAT_MESSAGE_STATE_CODES = [
 export const CHAT_ROLE_CODES = [
   "owner",
   "orchestrator",
+  "flywheel",
 ] as const;
 
 export const CHAT_PANEL_STATE_CODES = [
