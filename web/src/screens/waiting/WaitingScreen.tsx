@@ -154,6 +154,11 @@ function WaitingItem({
         ) : null}
         <IssueNumberTag number={row.issueNumber} />
         <ImpactTag impact={row.impact} />
+        {row.mark ? (
+          <span className="waiting-stalled" data-testid="row-mark">
+            {row.mark}
+          </span>
+        ) : null}
         {row.stalled ? (
           <span className="waiting-stalled" data-testid="stalled-mark">
             {STALLED_LABEL}

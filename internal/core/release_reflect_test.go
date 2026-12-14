@@ -643,6 +643,10 @@ func TestReflect_ALimitReachedCancelsTheRequest(t *testing.T) {
 	if len(f.client.cancels) != 1 {
 		t.Fatalf("cancels = %v, want one", f.client.cancels)
 	}
+	at := f.attempts(t)
+	if got := at[len(at)-1].Detail; !strings.HasPrefix(got, "checks_failed ("+formatOperationID(f.opID)+")") {
+		t.Errorf("detail = %q, want the original result and the operation ID", got)
+	}
 }
 
 func TestReflect_AC276_AWaitingOutsideReleaseStartsARequestOnceTheDeclarationHasAnEntrance(t *testing.T) {

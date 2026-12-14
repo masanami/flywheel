@@ -811,7 +811,7 @@ func (s *Store) judgeReleaseUpstream(ctx context.Context, row *operationRow, app
 	// 8・9
 	failed, pending := summarizeChecks(pr.Checks)
 	if failed {
-		return releaseJudgment{result: ExecutionResultChecksFailed, observedHead: observed}, nil
+		return releaseJudgment{result: ExecutionResultChecksFailed, observedHead: observed, detail: failedChecksDetail(latestCheckRuns(pr.Checks))}, nil
 	}
 	if pending {
 		return releaseJudgment{result: ExecutionResultWaitingChecks, observedHead: observed}, nil

@@ -143,3 +143,40 @@ it("#800: タスクに対応する取り込み元の子が上流で閉じた・�
     "タスクに対応する取り込み元の子が上流で閉じられました（タスクは待たせています）・タスクに対応する取り込み元の子が上流で見つかりません（タスクは待たせています）",
   );
 });
+
+it("失敗の上限で取り消した操作の行は、補足に取り消した旨と理由を出す。ほかの結果の行は課題の題名のまま", () => {
+  const op = (o: Record<string, unknown>) => ({
+    id: "OP-1",
+    challenge_id: "C-4",
+    summary: "出す",
+    approvable: true,
+    ...o,
+  });
+  const hint = (o: Record<string, unknown>) =>
+    rows({ operations: [op(o)] })[0]?.hint;
+  expect(
+    hint({
+      last_execution_result: "limit_reached",
+      last_execution_detail:
+        "checks_failed (OP-1); failed checks: e2e-real (failure)",
+    }),
+  ).toBe(
+    "題名 C-4（失敗の上限で取り消した: checks_failed (OP-1); failed checks: e2e-real (failure)）",
+  );
+  expect(
+    hint({
+      last_execution_result: "limit_reached",
+      last_execution_detail: null,
+    }),
+  ).toBe("題名 C-4（失敗の上限で取り消した: 理由は記録されていません）");
+  expect(
+    hint({ last_execution_result: "head_changed", last_execution_detail: "x" }),
+  ).toBe("題名 C-4");
+  expect(hint({})).toBe("題名 C-4");
+  const mark = (o: Record<string, unknown>) =>
+    rows({ operations: [op(o)] })[0]?.mark;
+  expect(mark({ last_execution_result: "limit_reached" })).toBe(
+    "失敗の上限で取り消し",
+  );
+  expect(mark({ last_execution_result: "head_changed" })).toBeUndefined();
+});

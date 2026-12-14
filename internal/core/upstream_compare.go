@@ -304,7 +304,7 @@ func ChecksAllPassed(checks []UpstreamCheck) bool {
 	if len(checks) == 0 {
 		return false
 	}
-	for _, c := range checks {
+	for _, c := range latestCheckRuns(checks) {
 		if classifyCheck(c) != checkPass {
 			return false
 		}
