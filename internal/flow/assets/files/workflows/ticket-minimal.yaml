@@ -1,5 +1,5 @@
 # ticket-minimal: 最小のフロー（システムのフロー）。分析・設計・実装・試験・自分での見直し・コミットを 1 つの llm のステップ（delegate）の指示文に任せ、
-# 品質ゲート・PR・CI 待ち・レビュー待ち・マージは機械のステップで残す。ticket-v2 のレビュー待ちから後（review 以降と ci-pending・design-deviation）は ticket-v2 の写し。
+# 品質ゲート・PR・CI 待ち・レビュー待ち・マージは機械のステップで残す。ticket-v2 のレビュー待ちから後（review 以降と ci-pending・design-deviation）は ticket-v2 の写し（ただし merge-review の指示文は除く。ticket-v2 は prompts/ticket-v2-merge-review.md、こちらは従来の prompts/ticket-merge-review.md のまま）。
 #
 #   resolve → (integration) → branch → workspace → delegate → sync → quality → publish → ci → review（レビュー待ち）→ …
 #

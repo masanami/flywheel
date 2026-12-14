@@ -274,7 +274,7 @@ func (e *Engine) probeCodexFence(ctx context.Context, bin, dir string, u *runsta
 	if e.CodexFenceExe == "" {
 		return nil, errors.New("cannot start Codex without the command fence: the flywheel executable is unknown")
 	}
-	fence := codex.HookFence{Command: FenceHookCommand(e.CodexFenceExe, mayMergePR(st, step), e.defaultBranch(u, dir))}
+	fence := codex.HookFence{Command: FenceHookCommandDenyPush(e.CodexFenceExe, mayMergePR(st, step), mustNotPush(step), e.defaultBranch(u, dir))}
 	ctx, cancel := context.WithTimeout(ctx, codexFenceStartTimeout)
 	defer cancel()
 	return codex.ProbeFence(ctx, bin, dir, e.claudeEnv(), stderr, fence)

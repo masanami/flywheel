@@ -35,6 +35,7 @@ func TestTicketV2PromptsMentionTheirAgents(t *testing.T) {
 		"ticket-v2-self-review.md":               {"code-reviewer", "design-reviewer", "finding-verifier"},
 		"ticket-v2-implement.md":                 {"attestation-verifier", "design-deviation-verifier"},
 		"ticket-v2-implement-acceptance-only.md": {"attestation-verifier", "design-deviation-verifier"},
+		"ticket-v2-respond.md":                   {"claim-advocate", "pr-comment-classifier"},
 		"ticket-v2-fix.md":                       nil,
 		"ticket-v2-self-review-fix.md":           nil,
 	} {
@@ -151,8 +152,10 @@ func TestTicketAndTicketLightMaterialsAreUnchanged(t *testing.T) {
 	}
 }
 
-// AC-19b9dfa4: ticket-v2 のほかの組み込みのフロー（ticket・ticket-light とその派生・reflect・spec-draft とその派生）の llm のステップの指示文は
-// @名前 を拾わない。拾わなければ、起動の引数に --agents は付かない。
+// AC-19b9dfa4: ticket-v2・spec-draft-v2（@名前 で役を呼ぶフロー。拾う名前は spec_draft_v2_test.go が確かめる）のほかの組み込みのフロー
+// （ticket・ticket-light とその派生・reflect・spec-draft とその派生）の llm のステップの指示文は
+// @名前 を拾わない。拾わなければ、起動の引数に --agents は付かない。例外は ticket-light-v2 のレビューのステップ（self-review）だけで、
+// Codex が使えないときに代える Claude のレビュー役（code-reviewer・design-reviewer）を @名前 で指す（flywheel#1932）。
 func TestOtherBuiltinFlowsPromptsMentionNoAgents(t *testing.T) {
 	entries, err := fs.ReadDir(assets.FS, "workflows")
 	if err != nil {
@@ -161,7 +164,7 @@ func TestOtherBuiltinFlowsPromptsMentionNoAgents(t *testing.T) {
 	seen := 0
 	for _, e := range entries {
 		id, ok := strings.CutSuffix(e.Name(), ".yaml")
-		if !ok || id == "ticket-v2" {
+		if !ok || id == "ticket-v2" || id == "spec-draft-v2" {
 			continue
 		}
 		for _, s := range parseEmbedded(t, id).Steps {
@@ -169,7 +172,14 @@ func TestOtherBuiltinFlowsPromptsMentionNoAgents(t *testing.T) {
 				continue
 			}
 			seen++
-			if got := mentionNames(t, strings.TrimPrefix(s.Prompt, "prompts/")); len(got) != 0 {
+			got := mentionNames(t, strings.TrimPrefix(s.Prompt, "prompts/"))
+			if id == "ticket-light-v2" && s.ID == "self-review" {
+				if !slices.Equal(got, []string{"code-reviewer", "design-reviewer"}) {
+					t.Errorf("ticket-light-v2 self-review mentions %v, want code-reviewer and design-reviewer", got)
+				}
+				continue
+			}
+			if len(got) != 0 {
 				t.Errorf("%s step %s (%s) mentions %v", id, s.ID, s.Prompt, got)
 			}
 		}

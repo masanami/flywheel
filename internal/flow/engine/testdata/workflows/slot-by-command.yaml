@@ -1,0 +1,15 @@
+# 枠（slot）を確かめる: slot を書いていない command のステップに、宣言の commands が run の名前で枠を割り当てる（#1968）。
+schema: harness.workflow/v1
+id: slot-by-command
+inputs:
+  started: { type: string, required: true }
+  release: { type: string, required: true }
+steps:
+  work:
+    kind: command
+    run: gated
+    with: { started: $inputs.started, release: $inputs.release }
+    exit: { 0: finished }
+    timeout: 10m
+    on:
+      finished: { done: finished }

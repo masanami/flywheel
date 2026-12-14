@@ -77,7 +77,7 @@ test("詳細: システムのフローの頭は、システムの札・使われ
   await expect(derived.getByRole("link")).toHaveCount(0);
 });
 
-test("詳細: 小さなタブは「定義 / 実績 / ベンチマーク」で既定は定義、実績とベンチマークはまだ無いことだけを出す", async ({
+test("詳細: 小さなタブは「定義 / 実績 / ベンチマーク」で既定は定義、実績は実績の表、ベンチマークはまだ無いことを出す", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/flows/tom-standard");
@@ -86,9 +86,7 @@ test("詳細: 小さなタブは「定義 / 実績 / ベンチマーク」で既
   await expect(tabs.nth(0)).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("flow-graph")).toBeVisible();
   await tabs.nth(1).click();
-  await expect(page.getByTestId("flow-stats-none")).toContainText(
-    "まだありません",
-  );
+  await expect(page.getByTestId("flow-stats-none")).toHaveCount(0);
   await expect(page.getByTestId("flow-graph")).toHaveCount(0);
   await tabs.nth(2).click();
   await expect(page.getByTestId("flow-detail-bench-none")).toContainText(

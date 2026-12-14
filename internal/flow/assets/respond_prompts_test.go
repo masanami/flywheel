@@ -6,8 +6,8 @@ import (
 	"github.com/masanami/flywheel/internal/flow/workflow"
 )
 
-// レビュー対応（respond）の指示文は 2 つ（Claude 版 ticket-respond.md・Codex 版 codex-ticket-respond.md）。
-// 添え書きの扱い（調べずに返さない・変更なしで返せるとき・歯止め）は、どちらにも同じ形で入れる。
+// レビュー対応（respond）の指示文は 4 つ（Claude 版の ticket-respond.md・ticket-respond-continue.md〔ticket 系が使う〕・ticket-v2-respond.md〔ticket-v2 が使う〕と、Codex 版 codex-ticket-respond.md）。
+// 添え書きの扱い（調べずに返さない・変更なしで返せるとき・歯止め）は、どれにも同じ形で入れる。
 func TestRespondPromptsHandleNoteWorkAndNoChange(t *testing.T) {
 	cases := []struct {
 		what  string
@@ -48,7 +48,7 @@ func TestRespondPromptsHandleNoteWorkAndNoChange(t *testing.T) {
 		{"a review note counts as decided only in the owner's answer part", []string{"`review` の添え書きで決め済みとして扱うのは", "「オーナーの回答:」の部分", "項目だけ"}},
 		{"cannot tell whether to fix: needs_human", []string{"直す要否を自分で判断できないとき", "`needs_human`"}},
 	}
-	for _, name := range []string{"ticket-respond.md", "ticket-respond-continue.md", "codex-ticket-respond.md"} {
+	for _, name := range []string{"ticket-respond.md", "ticket-respond-continue.md", "ticket-v2-respond.md", "codex-ticket-respond.md"} {
 		p := readPrompt(t, name)
 		for _, c := range cases {
 			if !hasSentenceWith(p, c.terms...) {
@@ -58,8 +58,8 @@ func TestRespondPromptsHandleNoteWorkAndNoChange(t *testing.T) {
 	}
 }
 
-// continue_only（続けるだけ・やり直すだけで進むとき）の返し方の決まりと、note_source の continue の扱い。続ける待ちを持つ定義（標準のフロー 6 本と ticket-v2）が使う 2 本
-// （Claude 版 ticket-respond-continue.md・Codex 版 codex-ticket-respond.md）に同じ形で入れる。続ける待ちを足す前の ticket-respond.md は変えない。
+// continue_only（続けるだけ・やり直すだけで進むとき）の返し方の決まりと、note_source の continue の扱い。続ける待ちを持つ定義（標準のフロー 6 本と ticket-v2）が使う 3 本
+// （Claude 版 ticket-respond-continue.md・ticket-v2-respond.md・Codex 版 codex-ticket-respond.md）に同じ形で入れる。続ける待ちを足す前の ticket-respond.md は変えない。
 func TestRespondPromptsCoverContinueOnlyAndTheContinueNoteSource(t *testing.T) {
 	cases := []struct {
 		what  string
@@ -80,7 +80,7 @@ func TestRespondPromptsCoverContinueOnlyAndTheContinueNoteSource(t *testing.T) {
 		{"a check failure unrelated to this step's change is not escalated by the qcFailed rule but follows the continue_only section", []string{"修正後", "この段の変更と関係しない一時的な原因と読める失敗", "コミットを足していないとき", "`continue_only`"}},
 		{"a missing mark is still treated as review, but continue is not", []string{"印が無いときは `review` として扱う", "印が `continue` のときは `review` として扱わない"}},
 	}
-	for _, name := range []string{"ticket-respond-continue.md", "codex-ticket-respond.md"} {
+	for _, name := range []string{"ticket-respond-continue.md", "ticket-v2-respond.md", "codex-ticket-respond.md"} {
 		p := readPrompt(t, name)
 		for _, c := range cases {
 			if !hasSentenceWith(p, c.terms...) {
@@ -92,7 +92,7 @@ func TestRespondPromptsCoverContinueOnlyAndTheContinueNoteSource(t *testing.T) {
 
 // 返す値の節も、変更なしで返せる条件を指す（添え書きがあれば必ず pushed か needs_human、という古い規則を残さない）。
 func TestRespondPromptsReturnRuleMentionsNoChangeCondition(t *testing.T) {
-	for _, name := range []string{"ticket-respond.md", "ticket-respond-continue.md", "codex-ticket-respond.md"} {
+	for _, name := range []string{"ticket-respond.md", "ticket-respond-continue.md", "ticket-v2-respond.md", "codex-ticket-respond.md"} {
 		p := readPrompt(t, name)
 		if !hasSentenceWith(p, "`inputs.note` が空でなければ", "「変更なしで返せるとき」の条件を満たすときだけ `no_change`") {
 			t.Errorf("%s: the return rule does not point to the no-change condition", name)
@@ -105,7 +105,7 @@ func TestRespondPromptsReturnRuleMentionsNoChangeCondition(t *testing.T) {
 
 // 返す値の節の design_change / critical → needs_human は、本文の、人が決め済みの項目を除く。
 func TestRespondPromptsReturnRuleExcludesDecidedItems(t *testing.T) {
-	for _, name := range []string{"ticket-respond.md", "ticket-respond-continue.md", "codex-ticket-respond.md"} {
+	for _, name := range []string{"ticket-respond.md", "ticket-respond-continue.md", "ticket-v2-respond.md", "codex-ticket-respond.md"} {
 		p := readPrompt(t, name)
 		if !hasSentenceWith(p, "`design_change` / `critical` に分類された指摘", "本文の、人が決め済みの直しの指示がある項目を除く", "`needs_human`") {
 			t.Errorf("%s: the return rule does not exclude the items a human has decided", name)
@@ -117,7 +117,7 @@ func TestRespondPromptsReturnRuleExcludesDecidedItems(t *testing.T) {
 // レビュー待ちから渡る添え書きは review、人の判断待ち（review-human）から渡る添え書きは human。
 // respond のステップは、それを `$edge.note_source` で受けて指示文へ渡す。respond を持つシステムのフローはすべて同じ。
 func TestRespondFlowsPassTheNoteSource(t *testing.T) {
-	flows := []string{"ticket", "ticket-light", "ticket-codex", "ticket-light-codex", "ticket-codex-claude-review", "ticket-light-codex-claude-review"}
+	flows := []string{"ticket", "ticket-light", "ticket-codex", "ticket-light-codex", "ticket-codex-claude-review", "ticket-light-codex-claude-review", "ticket-light-v2"}
 	for _, id := range flows {
 		wf := parseEmbedded(t, id)
 		respond := wf.Step("respond")

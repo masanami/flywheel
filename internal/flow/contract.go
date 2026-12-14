@@ -510,6 +510,9 @@ func summarize(v *runView, unknownCost int, note string) string {
 	case st.Status == runstate.StatusWaiting && len(v.Waiting) > 0:
 		w := v.Waiting[0]
 		s += fmt.Sprintf(" at gate %s (unit %s)", w.Gate, w.Unit)
+	case st.Status == runstate.StatusRunning && len(st.Units) > 0 && st.Units[0].SlotWait != nil:
+		w := st.Units[0].SlotWait
+		s += fmt.Sprintf(" (unit %s queued for slot %s before step %s; up to %d at a time on this machine, waiting since %s)", st.Units[0].Key, w.Slot, w.Step, w.Limit, w.Since)
 	case st.Status == runstate.StatusRunning && len(st.Units) > 0 && st.Units[0].CurrentStep != "":
 		s += fmt.Sprintf(" (unit %s at step %s)", st.Units[0].Key, st.Units[0].CurrentStep)
 	}

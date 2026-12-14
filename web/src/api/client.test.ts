@@ -186,4 +186,20 @@ describe("画面のボタンの口", () => {
     const b = await called(() => api.goals("w", "all"));
     expect(b.url).toBe("/api/v1/workspaces/w/goals?status=all");
   });
+
+  it("実績は GET で、絞り込みは付けたものだけを送る（repo・flow は繰り返す）", async () => {
+    const a = await called(() => api.flowMetrics("w"));
+    expect(a.url).toBe("/api/v1/workspaces/w/flow-metrics");
+    expect(a.init.method).toBe("GET");
+    const b = await called(() =>
+      api.flowMetrics("w", {
+        since: "2026-03-01",
+        repo: ["a/x", "b/y"],
+        flow: ["ticket"],
+      }),
+    );
+    expect(b.url).toBe(
+      "/api/v1/workspaces/w/flow-metrics?since=2026-03-01&repo=a%2Fx&repo=b%2Fy&flow=ticket",
+    );
+  });
 });

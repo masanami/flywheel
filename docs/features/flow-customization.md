@@ -165,7 +165,7 @@ S6（masanami/flywheel#1826 の移す順の③。課題 C-84）では、新し�
 **安全の線（S5。決定 2026-12-10 オーナー。#1828 と「追記 2」）**: **既定ブランチへ入れる経路は、人の承認の後だけ。統合ブランチへは、flywheel の確かめ（LLM の確かめと、PR の先頭の一致）の後に入る。** flywheel が守るのは次の 4 つ。
 
 - 既定ブランチへ入れる経路（`land` の段と反映）は、いまと同じく完了と反映の承認の後にしか通らない（core が持つ。定義からは外せない）。人の承認を経ずに先頭を受けられる `land`（規則 7 の例外）は、`forbid_default_base` が真で、既定ブランチ宛ての PR を入れない段だけ。
-- 統合ブランチへ入れる経路は、確かめのステップ（`merge-review`。`llm`）が「入れてよい」と返し、機械のステップ（`merge`。`land`）が、PR の先頭がその確かめた先頭（`reviewed_head`）と一致し、宛先が既定ブランチでないことなどを確かめた後にしか通らない（下の「S5: 統合ブランチへ入れるステップ」「S5: 規則 7 の例外」）。
+- 統合ブランチへ入れる経路は、確かめのステップ（`merge-review`。`llm`）が「入れてよい」と返し、機械のステップ（`merge`。`land`）が、PR の先頭がその確かめた先頭（`reviewed_head`）と一致し、宛先が既定ブランチでないことなどを確かめた後にしか通らない（下の「S5: 統合ブランチへ入れるステップ」「S5: 規則 7 の例外」）。これは、人の承認を経ずに入れる道（レビュー待ちの `ready` から進む道）のこと。完了の検証と承認を通した先頭を添えたレビュー待ちの `land` は、どのフローでもこの確かめのステップを通らない。システムのフロー `ticket-light-v2` は `merge-review` と `merge` を持たず、統合ブランチへもレビュー待ちの `land` だけで入る（`docs/features/ticket-light-v2.md`）。
 - ワークスペースの定義（ファイルの形・フォルダーの形のどちらも）では、`llm` のステップに `allow_pr_merge` を書くことを、値に関わらず定義の検査の誤りにする。
 - システムの定義からも `allow_pr_merge` を無くし、統合ブランチへ PR を入れる操作は、flywheel の機械のステップ（`pull-request` の種類の `land`。確かめと入れる操作が 1 つの段の中にある）だけが行う。どのフローの `llm` のステップにも `gh pr merge` の拒否が渡る（S5 の前に始めた実行の移行の扱いを除く。下の「S5: 統合ブランチへ入れるステップ」）。
 
@@ -383,7 +383,7 @@ S6（masanami/flywheel#1826 の移す順の③。課題 C-84）では、新し�
   - E2E のステップ: id `e2e`（`kind: llm`。指示文 `prompts/ticket-v2-e2e.md`。出力 `schemas/e2e-result.json`）
   - 品質ゲートのステップ: id `quality`（`kind: command`。いまは `run: quality-gate`。出力 `schemas/quality-gate.json`・`outcome_field: result`）
   - CI 待ちのステップ: id `ci`（`kind: command`。いまは `run: ci-wait-pr`。出力 `schemas/ci-wait.json`・`outcome_field: ci`）
-- **レビュー待ちから後のステップ（`ticket-v2`）**: `review`・`land`・`land-sync`・`land-sync-resolve`・`land-push`・`land-ci`・`respond`・`respond-stalled`・`head-check`・`review-human`・`review-continue`・`merge-route`・`merge-review`・`merge`・`merge-sync`・`merge-sync-resolve`・`merge-push`・`human-merge`・`cleanup`（と、CI 待ちの人の待ち `ci-pending`）。最小のフロー `ticket-minimal` はこれらを同じ id・同じ中身で持つ。
+- **レビュー待ちから後のステップ（`ticket-v2`）**: `review`・`land`・`land-sync`・`land-sync-resolve`・`land-push`・`land-ci`・`respond`・`respond-stalled`・`head-check`・`review-human`・`review-continue`・`merge-route`・`merge-review`・`merge`・`merge-sync`・`merge-sync-resolve`・`merge-push`・`human-merge`・`cleanup`（と、CI 待ちの人の待ち `ci-pending`）。最小のフロー `ticket-minimal` はこれらを同じ id・同じ中身で持つ（ただし `respond` と `merge-review` の指示文は除く。`ticket-v2` は `prompts/ticket-v2-respond.md`・`prompts/ticket-v2-merge-review.md`、`ticket-minimal` は従来の `prompts/ticket-respond-continue.md`・`prompts/ticket-merge-review.md` のまま。ほかの欄・遷移は同じ）。
 - **`ticket-v2` は直接直す**: `ticket-v2` は定義の説明が「（開発中）」の新しい標準で、S6 は名前を変えずにその定義と指示文を直す（新しい名前のフローを足さない）。S6 の前に始めた `ticket-v2` の実行は、始めたときの定義の写しで最後まで動く（S1 の決まり）。
 - **過去の標準**: `ticket`・`ticket-light` とその派生の `ticket-codex`・`ticket-codex-claude-review`・`ticket-light-codex`・`ticket-light-codex-claude-review`。別のフローとして使い続けられるよう、S6 では定義・指示文・スクリプトを変えない（#1826「バージョンの扱い」）。`reflect`（`scripts/promotion-gate.sh` から `scripts/quality-gate.sh` を呼ぶ）も変えない。
 - **機械が担保する部品**: 承認した中身と同じものを入れる・宛先の最新を含む（どちらもフローを進める仕組みの `pull-request` の種類の `land`）、人の承認（`gate` の種類の関門と、外側の流れの承認）。#1826 の決定で、これらは利用者のスクリプトで差し替えられない。
@@ -405,6 +405,7 @@ S6（masanami/flywheel#1826 の移す順の③。課題 C-84）では、新し�
 - `pr-ci-wait` は、いまの `scripts/ci-wait-pr.sh` と同じ入力（`--pr`・`--base`・`--timeout`・`--interval`）・同じ出力（`schemas/ci-wait.json`）・同じ結果（`green`・`red`・`red_no_log`・`timeout`・`none`・`skipped`）を返す。待ち方と宣言の読み方は、プラグインの `ci-wait.sh`・`ci-trigger.sh` の写し（`scripts/lib/` の下。`$(dirname "$0")/lib/<相対パス>.sh` の書き方で呼ぶ。写した元のコミットは `internal/flow/README.md`）で行う。
 - 標準のフローは安全な側に倒す（#1826「待ちと試験」）: PR の CI（チェック）があれば終わるまで待つ。チェックが 1 つも無ければ（いまの `ci-wait.sh` と同じ、チェックが現れないことを確かめる待ちの後）`none` を返し、フローは止めずに次へ進む（素通り）。宛先の `.claude-harness/ci.json` が `{"trigger": "after-merge"}` なら待たずに `skipped`。PR が見つからないときは `none` にせず、ステップの誤りで止める（いまと同じ fail-closed）。
 - Linux の CI のステップ（`linux-ci`。`scripts/linux-ci.sh`）は、もともとプラグインに頼らないので変えない。外したいときは、Tom のように複製して外す（#1826「待ちと試験」）。
+- 簡易フローの新しい定義（`ticket-light-v2`）だけは、重い機械の検査を「手元で回すか、PR の先頭の CI で回すか」を、宛先の宣言 `.claude-harness/pr-check.json`（`{"where": "ci" | "local"}`。無ければ `local`）で選ぶ（masanami/flywheel#1974。`docs/features/ticket-light-v2.md`）。`ci` のとき、手元の品質ゲートは衝突を解いた後などだけ回り、`linux-ci` は規則に関わらず PR の先頭で CI を 1 回起動する（`scripts/linux-ci.sh` の `--always true`）。`quality-gate.json`・`ci.json`・`linux-ci.json` の形と読み方は変えていない。ほかのフローはこの宣言を読まない。
 
 ### S6: E2E のステップの中身を flywheel へ移す
 
@@ -455,7 +456,7 @@ S6（masanami/flywheel#1826 の移す順の③。課題 C-84）では、新し�
 - **品質ゲートの戻り**: `pass` は `publish` へ。`fail` は失敗の抜粋を `fix` へ渡し、上限 `limits.rework` まで繰り返す。尽きたら失敗（`quality_gate_red`）で終わる。`undeclared` は失敗（`quality_gate_undeclared`）で終わる（`ticket-v2` と同じ）。
 - **CI 待ちの戻り**: `green`・`none`・`skipped` はレビュー待ち（`review`）へ。`red` は失敗ログの抜粋を `fix` へ渡し、上限 `limits.rework` まで繰り返す。尽きたら失敗（`ci_red`）で終わる。`red_no_log`（失敗したが失敗ログが無い）は、直すステップへ送らず、人を待つ関門 `ci-pending` で止める。`timeout`（時間内に終わらない）は 1 回待ち直し、それでも終わらなければ同じ関門 `ci-pending` で止める（どちらも `ticket` と `ticket-v2` と同じ）。
 - **上限**: `limits.rework` は 3（`ticket` と `ticket-v2` と同じ）。`limits.sync_resolve` も `ticket-v2` と同じ 3。
-- **レビュー待ちから後**: `review` から後のステップ（上の「S6: 前提と言葉」の一覧）と `ci-pending`・`design-deviation` は、`ticket-v2` の同じ id のステップと、種類・指示文・遷移が同じ（`respond` の `pushed` と `head-check` の `moved` は `quality` へ戻る）。
+- **レビュー待ちから後**: `review` から後のステップ（上の「S6: 前提と言葉」の一覧）と `ci-pending`・`design-deviation` は、`ticket-v2` の同じ id のステップと、種類・指示文・遷移が同じ（`merge-review` の指示文だけは除く。`ticket-minimal` は従来の指示文のまま。`respond` の `pushed` と `head-check` の `moved` は `quality` へ戻る）。
 - **付け替え**: 最上位の `overridable` は `ticket-v2` と同じ（統合ブランチ宛ても人のマージにできる・品質ゲートの省略）。品質ゲートは、このほかに複製して定義から外せる。
 - **選び方**: ほかのシステムのフローと同じく、委譲先の宣言の操作の `flow` に並べたとき、計画を作る判断点（J2）が選べる。
 
@@ -476,6 +477,15 @@ S6（masanami/flywheel#1826 の移す順の③。課題 C-84）では、新し�
 - フローの書き方の手引き（`internal/flow/README.md`）に、利用者のスクリプトの置き場・入力の渡し方・結果の返し方・名前の重なりの規則・「スクリプトの中でマージ・既定ブランチへの push をしない」・最小のフロー・派生元より新しい標準が出た知らせの読み方を足す。
 - 手引き（`internal/flow/README.md`）の外せない線の記述に、「外せない線（PR・レビュー待ち・マージ）は、システムの `ticket-v2`・`ticket-minimal` が持つことで守り、定義の検査では断らない」と、事実として「PR・レビュー待ち・マージを外すと、いまの core では完了の検証と入れる操作の受け渡しが働かない」を書く（禁止の文にしない。上の「S6: 外せない線（PR・レビュー待ち・マージ）」）。
 - S6 の文書の直しは、S5 と同じく受入基準（下の「文書（S6）」）に残し、完了の検証で文書に書かれたかを確かめる（2026-12-13 の答え）。
+
+### 重いステップを順番に通す枠（flywheel#1968）
+
+- フローのステップに名前つきの枠を宣言でき、同じ枠のステップは、機械の全体（ワークスペースをまたぐ）で、プロダクトが宣言した本数までしか同時に動かない。埋まっていれば、先に待ち始めたものから順に始まる。
+- どのステップがどの枠か・同時に何本かは、プロダクトが決める（定義のステップの `slot` と、リポジトリの `.claude-harness/slots.json`）。宣言が無ければ、動きは変わらない。flywheel は「重いステップ」を決めず、負荷を見て自動で絞ることもしない。
+- 待っている時間は、ステップの時間の上限に数えない。待っていることは、実行の状況で分かる。
+- 枠を持っていた実行が落ちた・取り消された・機械が再起動したときに、枠が埋まったままにならない。
+- AI のエージェントがステップの中で自分で回すコマンドは、枠で縛らない。
+- 書き方と作りは `internal/flow/README.md` の「重いステップを順番に通す枠」「重いステップを順番に通す（枠）」。
 
 ## 非機能要件
 

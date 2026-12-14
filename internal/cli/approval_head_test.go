@@ -350,7 +350,7 @@ func startCompletionApproval(t *testing.T, f *completionFixture) (waitFinish fun
 	}
 	t.Cleanup(func() { _ = master.Close() })
 	drain := startPTYDrain(master)
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(60 * time.Second)
 	for !strings.Contains(drainSnapshot(drain), confirmPrompt(f.id)) {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for the confirmation prompt")

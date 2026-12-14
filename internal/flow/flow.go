@@ -112,10 +112,14 @@ var flowName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 const (
 	SpecDraftFlow      = "spec-draft"
 	SpecDraftCodexFlow = "spec-draft-codex"
+	// SpecDraftV2Flow は、批評役・直す役を flywheel の定義で @名前 で呼ぶ下書きづくり。core の既定は SpecDraftFlow のまま。
+	SpecDraftV2Flow = "spec-draft-v2"
 )
 
-// IsSpecDraftFlow identifies the two built-in spec-draft variants.
-func IsSpecDraftFlow(name string) bool { return name == SpecDraftFlow || name == SpecDraftCodexFlow }
+// IsSpecDraftFlow identifies the built-in spec-draft variants.
+func IsSpecDraftFlow(name string) bool {
+	return name == SpecDraftFlow || name == SpecDraftCodexFlow || name == SpecDraftV2Flow
+}
 
 // StartOptions は Start に渡すもの。
 type StartOptions struct {

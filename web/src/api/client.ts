@@ -18,6 +18,7 @@ import type {
   FlowCopyResponse,
   FlowDetailResponse,
   FlowListResponse,
+  FlowMetricsResponse,
   GoalAddRequest,
   GoalEditRequest,
   GoalListResponse,
@@ -152,6 +153,30 @@ export interface ReadApi {
   flows(name: string): Promise<FlowListResponse>;
   // フロー 1 つの詳細（読み取りだけ。ステップ・行き先・上限・検査の結果。名前が無ければ not_found）。flow はフローの内部の名前。
   flowDetail(name: string, flow: string): Promise<FlowDetailResponse>;
+  // フローの実績（読み取りだけ。版ごとの数値とステップの表）。filter は省略でき、省略は全期間・絞り込みなし。
+  // since・until は YYYY-MM-DD、repo・flow は繰り返せて、どれかに一致するもの。空の値は送らない（サーバーが 400 にする）。
+  flowMetrics(
+    name: string,
+    filter?: FlowMetricsFilter,
+  ): Promise<FlowMetricsResponse>;
+}
+
+export interface FlowMetricsFilter {
+  since?: string;
+  until?: string;
+  repo?: string[];
+  flow?: string[];
+}
+
+// 実績の問い合わせ文字列（先頭の ? を含む。絞り込みが無ければ空）。
+export function flowMetricsQuery(filter?: FlowMetricsFilter): string {
+  const q = new URLSearchParams();
+  if (filter?.since !== undefined) q.append("since", filter.since);
+  if (filter?.until !== undefined) q.append("until", filter.until);
+  for (const r of filter?.repo ?? []) q.append("repo", r);
+  for (const f of filter?.flow ?? []) q.append("flow", f);
+  const s = q.toString();
+  return s === "" ? "" : `?${s}`;
 }
 
 // 承認の応答は、承認後の課題（ShowCardResponse）に、サイクルを始めたかの結果 cycle を足した形。
@@ -308,6 +333,10 @@ const readApi: ReadApi = {
   flows: (name) => get<FlowListResponse>(`${ws(name)}/flows`),
   flowDetail: (name, flow) =>
     get<FlowDetailResponse>(`${ws(name)}/flows/${encodeURIComponent(flow)}`),
+  flowMetrics: (name, filter) =>
+    get<FlowMetricsResponse>(
+      `${ws(name)}/flow-metrics${flowMetricsQuery(filter)}`,
+    ),
 };
 
 const approvalApi: ApprovalApi = {
@@ -438,6 +467,7 @@ export const api: ApiClient = {
   priorities: (n) => impl.priorities(n),
   flows: (n) => impl.flows(n),
   flowDetail: (n, f) => impl.flowDetail(n, f),
+  flowMetrics: (n, f) => impl.flowMetrics(n, f),
   approvalSummary: (n, id) => impl.approvalSummary(n, id),
   approve: (n, id, v, h, hold) => impl.approve(n, id, v, h, hold),
   reject: (n, id, v, r) => impl.reject(n, id, v, r),

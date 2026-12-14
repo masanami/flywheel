@@ -203,7 +203,7 @@ claude の API は `--json-schema` の最上位の `allOf`・`anyOf`・`oneOf` �
 - **外せない線（PR・レビュー待ち・マージ）**: システムの `ticket-v2`・`ticket-minimal`（と、`flow copy` で複製した直後のフロー。複製は元と同じ定義の写し）は、PR を作るステップ（`publish`）・レビュー待ち（`contract_kind: review` の関門 `review`）・入れるステップ（`land`・`merge`・`human-merge`）を持つ。外せない線は、これらをシステムのフローが持つことで守り、定義の検査では断らない。ワークスペースの定義でこれらを外した定義も、`flow check`・`flow start`・委譲の前の確かめを通る（S1 の「レビュー・品質の検査・CI を待つステップは、定義から外せる」も同じ）。そのための検査の規則は無い。外すと、いまの core では、完了の検証と入れる操作の受け渡しが働かない。core は、委譲の実行が契約のレビュー待ち（`requested_action.kind` が `review`）で止まったことを手がかりに、成果物を完了の検証へ回し、入れる操作（`land`）を渡している（`internal/core/contract_delegate_after.go`）。既定ブランチへ入れるのは、どの定義でも、完了と反映の承認の後だけ（core が持ち、定義からは外せない）。
 - **最小のフロー `ticket-minimal`**（`assets/files/workflows/ticket-minimal.yaml`。システムのフロー。委譲先の宣言の操作の `flow` に並べたときに選べる）: 分析・設計・実装・試験・自分での見直し・コミットを 1 つの `llm` のステップ（`delegate`。`agent` を書かず、`model`・`effort`・`pin_effort` で起動する）の指示文（`prompts/ticket-minimal-delegate.md`）に任せ、品質ゲート・PR・CI 待ち・レビュー待ち・マージは機械のステップで残す。入力は `ticket-v2` と同じ。
   - 並び: `resolve → (integration) → branch → workspace → delegate → sync → quality → publish → ci → review → …`。`branch`（`run: ticket-minimal-branch`）が作業ブランチ `feature/<鍵>-minimal` を決める。`analyze`・設計・E2E・レビューのステップ・`commit`・`linux-ci` は持たない。`quality`（`run: repo-quality-gate`）・`ci`（`run: pr-ci-wait`）は、上の「品質ゲートと CI 待ちをプラグインに頼らない形にした（S6）」のスクリプト。
-  - `quality` の `fail`・`ci` の `red` は、直すステップ `fix`（`session: continue:delegate`。指示文 `prompts/ticket-minimal-fix.md`）へ渡し、上限 `limits.rework`（3）まで繰り返す。尽きたら失敗（`quality_gate_red`・`ci_red`）。`delegate` の `deviation` は `design-deviation`（人の待ち）で止まる。`review` から後と `ci-pending`・`design-deviation` は、`ticket-v2` の同じ id のステップと同じ。
+  - `quality` の `fail`・`ci` の `red` は、直すステップ `fix`（`session: continue:delegate`。指示文 `prompts/ticket-minimal-fix.md`）へ渡し、上限 `limits.rework`（3）まで繰り返す。尽きたら失敗（`quality_gate_red`・`ci_red`）。`delegate` の `deviation` は `design-deviation`（人の待ち）で止まる。`review` から後と `ci-pending`・`design-deviation` は、`ticket-v2` の同じ id のステップと同じ（ただし `merge-review` の指示文は除く。`ticket-v2` は `prompts/ticket-v2-merge-review.md`、`ticket-minimal` は従来の `prompts/ticket-merge-review.md` のまま。ほかの欄・遷移は同じ）。
   - 品質ゲートは複製して定義から外せる。PR・レビュー待ち・マージは、外せない線（上）。
 - **派生元より新しい標準が出た知らせ**: 利用者が複製したフローは、flywheel を上げても自動では変えない。知らせるのは「派生元より新しい標準が出た」だけ。`flow.json` の `derived_from`（`source`・`name`・`content_sha256`）を使い、`derived_from.source` が `builtin` で、`derived_from.name` のシステムのフローがいまもあり、そのいまのハッシュ（`content_sha256`。`flow list` が出す値）が `derived_from.content_sha256` と違うとき、知らせる。
   - 出る場所: `flywheel flow check` のテキストの、その定義の行に「派生元より新しい標準が出た（<元の名前>）」。`flow list --json` の各件と `flow show --json` の真偽の欄 `upstream_newer`。
@@ -305,6 +305,23 @@ Linux だけで壊れうる変更（画面の見た目・疑似端末・子の�
 
 契約の出力の任意の欄 `promotion_gate`（`result`・`commit_sha`〔検査のステップの `verified_ref`〕・`detail`・`attempt`）に、`promotion-gate` が最後に出力を返した実行の記録を写す（`contract.go`・`contract_promotion_gate.go`。フローの定義は変えていない）。core は `contract_run.promotion_gate`（ストアの版 65）へ残し、完了の検証（J5）の課題の単位の確かめで、PR の head と突き合わせて区画「昇格前の検査の記録」に載せる。head で通った記録が無い間は、J5 を起動せず保留も立てない。その間だけ、検証中の課題のレビュー待ちの上げる依頼を読み直す（新しい記録と、依頼の終わりを受け取るため）。`reflect` はレビュー待ちの間に外から動いた head を検査し直さないので、その場合は上げる依頼の実行を取り消すと、これまでどおりの終わりの扱い（保留 → 回答 → 始め直し）になる。
 
+### 昇格前の検査が落ちたときの待ちと直すステップ（flywheel#1952）
+
+`reflect`・`reflect-codex` の `promotion-gate` が落ちたとき（`fail`）は、実行を `promotion_gate_red` で失敗にせず、答える者を問わない待ち `promotion-failed`（`inputs: [fix, rerun, abort]`。ticket 系の `quality-failed` と同じ形）で止める。待ちの詳細に、検査の落ちた出力の末尾（4000 バイトまで）を載せる。そのために `scripts/promotion-gate.sh` の出力と `schemas/promotion-gate.json` に任意の欄 `failure_excerpt`（落ちたとき以外は空文字）を足した（既存の必須欄は変えない。契約の `promotion_gate` の欄も変えない）。
+
+- `fix`: 落ちた出力を付けて、直すステップ `promotion-fix`（`llm`。指示文 `prompts/promotion-fix.md`・型 `schemas/promotion-fix-result.json`。2 本で同じ指示文。予算 4 USD・30 分）へ回す。統合ブランチの作業ツリー（detached）で原因を直してコミットし、push はしない。直したら `promotion-gate` をもう一度回す。上限 `promotion_fix`（2）。尽きたら `promotion_gate_red` で失敗。
+- `rerun`: `promotion-gate` だけを回し直す（コミットは変えない）。上限 `promotion_rerun`（2）。尽きたら `promotion_gate_rerun_exhausted` で失敗。
+- `abort`・直すステップの失敗: これまでと同じ `promotion_gate_red` で失敗。
+- 上限はどちらも 1 回の実行の累計（レビュー待ちの前の検査と、`land` の後の取り込みの後の検査〔`land-push` → `promotion-gate`〕を合わせて数える）。`land` の後の道で落ちたときも同じ待ちへ入る。
+- **push の順序**: 最初の検査（`push` → `promotion-gate`）は変えない。検査が通ったら新しいステップ `promotion-push`（`pull-request` の `push`）を通ってレビュー待ちへ進む。最初の道では、すでに push 済みなので `unchanged` でそのままレビュー待ちへ進む。直した後の道では、検査が通った先頭だけをここで初めて push する（通らない先頭は push しない）。拒まれたとき・届かないときは、`push` と同じ失敗（`push_rejected`・`push_failed`）。`land` が読む `verified_ref` と契約の `promotion_gate` の記録は、最後に検査が通った先頭（直したコミットを含む）になる。
+- 直すステップの push の歯止め: 指示文の「push しない」に加え、engine が `promotion-fix` の `claude` に `git push` を拒否する指定（`Bash(git push)`・`Bash(git push *)`）を渡す（`engine/deny.go` の `mustNotPush`）。`reflect-codex`（Codex のステップ）の柵のフックにも同じ規則を `--deny-push` で渡す（`engine/fence.go`・`__codex-fence --deny-push`）。検査していない先頭が origin に届くのを防ぐ。判定はステップ名 `promotion-fix` で行うので、名前を変えると外れる（同梱の定義にこの名前のステップがあることは `assets/promotion_wait_test.go` が確かめる）。
+- 仕様への指摘（この PR で直していないこと）:
+  - `land` の後の道（`land-push` → `promotion-gate`）で落ちて入る待ち `promotion-failed` は、フローの中では fix・rerun・abort を受けるが、core の反映の依頼の読み取り（`internal/core/release_contract.go` の `ra.Kind != contractRequestedKindReview || !hasOption(ra.Options, contractChoiceLand)`）が、`land` の選択肢を持たない待ちを `unsupported` として実行を取り消す（分類は `ExecutionClassCancel`）。この道では fix・rerun に届かず、従来の `promotion_gate_red`（保留 → 回答 → 始め直し）とも終わり方が変わる（実行の取り消し）。この道の待ちを core が答える待ちとして扱うには core の変更が要る（課題の状態・実行の選び方に触れるので、この PR の範囲を超える）。レビュー待ちの前の検査（検査中の課題の実行を `pollOne` が読む道）の待ちには、この問題は無い。
+  - 直した後の道（`promotion-fix` → `promotion-gate` → `promotion-push` → `review`）は、`land-ci`（取り込みの先頭の CI の手動起動。`land-push` の先頭専用）を通らない。CI が手動の起動（`workflow_dispatch`）でしか走らないリポジトリで、`land` の後の道の直しを push したときは、新しい先頭の CI を人が起動するまで、core が入れずに待つ。
+- フロー全体の `budget_usd` は 10 から 20 へ上げた（直すステップを 2 回まで動かすため）。
+- 足さないもの: 検査の時間切れ・結果を返さずに止まったとき（`step_timeout`・`step_error`）の待ち。PR の URL を受けた道の `quality` への直す道。
+- ワークスペースの定義: システムの `reflect` を写した定義は自動では変わらない。`promotion-gate` の `fail`・`pass` の行き先の変更と、ステップ `promotion-failed`・`promotion-fix`・`promotion-push`・`limits` の `promotion_fix`・`promotion_rerun` を足す。
+
 ### 品質ゲートが落ちた・時間切れになったとき、実行を失敗で終わらせず、待ちで止める（flywheel#1901）
 
 対象は、標準のフロー 6 本（`ticket`・`ticket-codex`・`ticket-codex-claude-review`・`ticket-light`・`ticket-light-codex`・`ticket-light-codex-claude-review`）と、新しい並びの標準（`ticket-v2`）の品質ゲートのステップ（`quality`）。
@@ -346,7 +363,7 @@ Linux だけで壊れうる変更（画面の見た目・疑似端末・子の�
 
 対象は、標準のフロー 6 本と `ticket-v2`。`respond` が `continue_only`（コミットを足さず、コード・計画・範囲を変えずに、回し直すか続ければ進む）を返すと、人あての `review-human` ではなく、答える者を問わない `review-continue`（`decider: any`・`inputs: [respond, abort]`）で止まる。
 
-- 出力の型は `schemas/respond-result-continue.json`（`outcome` に `continue_only` を足した版）、Claude の版の指示文は `prompts/ticket-respond-continue.md`（`ticket-v2` も同じ 2 つを使う）。続ける待ちを足す前の `schemas/respond-result.json`・`prompts/ticket-respond.md` は、中身を変えずに残している（システムの定義からは指していない）。
+- 出力の型は `schemas/respond-result-continue.json`（`outcome` に `continue_only` を足した版）、Claude の版の指示文は `prompts/ticket-respond-continue.md`（`ticket-v2` は出力の型だけ同じで、指示文は `prompts/ticket-v2-respond.md`）。続ける待ちを足す前の `schemas/respond-result.json`・`prompts/ticket-respond.md` は、中身を変えずに残している（システムの定義からは指していない）。
 - `respond` は `respond` へ戻り、添え書きは直前の `human_question`、`note_source` は `continue`。戻れるのは上限 `continue`（2。この unit の累計。`step_continue` とは別）まで。尽きたら `review-human`（detail は直前の `human_question`）で止まる。`abort` は `aborted_by_caller` で終わる。
 - `needs_human`・`merge-review` の `blocked`・`merge` の `mismatch`・`blocked` は `review-human`（人あて）のまま。`review-continue` から宛先へ入れる操作（`land`・`ready`）には届かない。
 - ゲートの欄 `run_record_basis: true` を持つ待ちは、契約の `requested_action` に `run_record_basis: true` を出す（偽・ゲートでない待ちでは欄を出さない）。`decider: human` のゲートと `type: observe` のゲートには書けない（定義の検査が断る）。組み込みでは `review-continue` だけが真。
@@ -404,6 +421,40 @@ llm のステップがステップの上限（claude の結果の subtype `error
 - **受入基準と試験の対応表**: `implement` が `criteria_tests`（受入基準 1 件ごとに `criterion`・`method`〔`test`・`e2e`・`manual`〕・`tests`・`reason`）を返し、`self-review` が内容を確かめ、`publish` の `with` の `criteria_tests` から PR の本文に「受入基準と試験の対応」の節（1 基準 1 行の表。`manual` は人が確かめる理由）を「振る舞いの一覧」の前へ載せる。表は **`implement` が返したものをそのまま** 載せる（`e2e`・`fix`・`self-review-fix` は表を返さない）。E2E のケースの名前は `e2e` の出力（`scenarios`・`traceability`）に残り、本文の末尾の出どころの注記（`renderProvenance`）が節の出どころ（`implement`）を示す。`criteria_tests` を渡さない定義の PR の本文は変わらない。
 - **通過条件の 3 つの水準**: 止める（`outcome` を `deviation`・`failure` にし、遷移を人の判断待ち〔gate〕か失敗〔fail〕へ）／記録して進む（`unverified`・`criteria_tests` の `manual`・レビューの残指摘の欄に書き、`outcome` は先へ進む値のまま。PR の本文に載る）／確かめない（出力にも遷移にも出さない）。新しい条件式の言語は作らない。
 - **品質ゲートを回す単位**: 全体（full）は `quality` だけが回し、実装・直す・E2E のステップの中では回さない。「1 回」は PR へ出す先頭のコミットごと（最初の `publish` の前・レビュー対応〔`respond`〕の push の後・レビュー待ちの間に先頭が動いたとき〔`head-check` の `moved`〕）。`e2e` の失敗と `quality` の失敗から `fix` へ戻る回数は、`ticket` と同じ `rework` の上限 1 つで数える。
+
+### 簡易フローの新しい定義 ticket-light-v2（flywheel#1932。`docs/features/ticket-light-v2.md`）
+
+- システムのフロー `ticket-light-v2`（`assets/files/workflows/ticket-light-v2.yaml`）は、簡易フロー `ticket-light` を「使える状態を先に出す」形へ寄せた別名の定義（オーナーの決定 2026-12-13）。`ticket-light` の定義・プロンプト・出力の型は変えない。使うには、委譲先の宣言の操作の `flow` に並べる。計画を作る判断点（J2）の表示名は「簡略な実装（Codex のレビュー・マージ前の確かめなし）」。
+- 並び（通常の道。宣言が「CI で回す」のとき）: `resolve → (integration) → branch → workspace → implement → codex-review → self-review → commit → check-where → sync → check-route → publish → ci → linux-ci → review → land → cleanup`。`ticket-light` との違いは、レビュー（Codex のレビューのステップとレビューのステップ）・プラグインに頼らないこと（実装と直すステップの指示文・`quality`・`ci`）・マージ前の確かめを持たないこと・絞った形（下。flywheel#1974）の 4 つ。失敗の待ち・続ける待ち・`head-check`・`land-ci` などは同じ。
+- **絞った形（flywheel#1974。オーナーの決定 2026-12-14）**: 通常の道は、AI の呼び出し 4 回（`implement`・`codex-review`・`self-review`・`commit`）と、重い機械の検査 1 回。
+  - **どこで回すかの宣言**: `commit` の後の `check-where`（`scripts/pr-check-where.sh`・出力の型 `schemas/pr-check-where.json`）が、PR の宛先（`origin/<base>`）の `.claude-harness/pr-check.json`（`{"where": "ci" | "local"}`）を読む。無い・読めない・知らない値は `local`（検査を省く側へは倒さない）。home の宣言は読まない。`sync` の `current`・`synced` は `check-route`（`select`）へ進み、`ci` なら `publish`、`local` なら `quality` へ進む。
+  - **衝突を解いたとき**: `sync-resolve` の `resolved` は、`sync` へ戻らず `sync-resolved`（同じ `sync` の action）へ進み、その `current`・`synced` は宣言に関わらず `quality` へ進む。入れる側も同じ形（`land-sync` の `synced` は `check-route`、`land-sync-resolve` の `resolved` は `land-sync-resolved` → `quality`）。
+  - **CI を 1 回**: `ci` から `linux-ci` への遷移が `always` を渡す。PR の CI が通った（`green`）なら `false`（今までどおり規則で決める）、PR では CI が走らない・無い（`skipped`・`none`）なら宣言の値（`check-where` の `ci_always`。宣言が `ci` なら `true`）。`scripts/linux-ci.sh` は `--always true` を受けると、規則に当たらなくても当たったものとして起動する（`needed: true`。理由に「呼び出し元の指定」と残す。`enabled: false`・起動できる CI が無いときの扱いは同じ）。ほかのフローは `--always` を渡さないので変わらない。
+  - **CI の回し直し**: `linux-ci` の `failed` は `retry: 1`（同じステップをもう一度。スクリプトは落ちた run を使い回さず起動し直す）。尽きたら `linux-ci-red`（`select`）が失敗ログを付けて `fix` へ回す（上限は `rework`。尽きたら `linux_ci_red`）。`retry` の `exhausted` には `limit` を書けないので、数える遷移を `select` のステップに分けてある。PR の push で走った CI（`ci` の `red`）は、機械から回し直す口が無いので、今までどおりすぐ `fix` へ進む。
+  - **直しの後**: `self-review-fix`・`fix` の `pass` は `commit` へ進む（レビューへ戻らない。確かめ直しは、いったん外した。試してから決める）。`self-review` へ入るのは `codex-review` からだけで、`limits.self_review` は持たない。実装の途中の逸脱（`implement` の `deviation`）は、レビューの前なので、別の待ち `implement-deviation` → `implement-fix`（`fix` と同じ形）→ `codex-review` へ進む（`fix` → `commit` の道へ入れると、レビューを通らずに PR へ進んでしまう）。
+  - **決まった形で返さなかったとき**: `commit`・`self-review-fix`・`fix`・`implement-fix`（どれも `session: continue:implement`）は `invalid_output: { retry: 1, … }`。同じ会話の続きで起動し直すので、もう一度返させる形になる。`implement`・`self-review`（`session: new`）には書いていない（やり直すと最初からになる。`self-review` は、後ろのステップがその出力を参照するので、定義の検査も通らない）。
+  - **本体の側に残ること**（flywheel#1975）: 承認なしで入れること・レビュー待ちを無くすこと・品質ゲートを回さなかった実行の完了の検証の読み方。`docs/features/ticket-light-v2.md` の「定義だけではできなかったこと」。
+- **Codex のレビューのステップ（`codex-review`）**: `engine: codex` の `llm` のステップ（プロンプト `prompts/ticket-light-v2-codex-review.md`・出力の型 `schemas/ticket-light-v2-codex-review-result.json`・モデル `$models.codex`）。flywheel が Codex を直接起動し、プラグインのスクリプトを通さない。`implement` の `pass`・`skip` の先に在り、1 回の実行につき 1 回だけ走る。結果（`reviewed`・`incomplete`）と予約の結果（`step_error`・`step_timeout`・`invalid_output`）のどれでも `self-review` へ進み、遷移の `with` で結果の名前（`codex`）と報告（`codex_report`。JSON の文字列）を渡す。`budget_exhausted` は遷移を書かない（失敗）。
+- **レビューのステップ（`self-review`）**: Claude のステップ（プロンプト `prompts/ticket-light-v2-review.md`・出力の型 `schemas/ticket-light-v2-review-result.json`）。`$edge.codex` が `complete` なら、Codex の指摘を重さの境目で分けて返すだけ（Claude のレビュー役は呼ばない）。`incomplete`・`step_error`・`step_timeout`・`invalid_output` なら、指示文の `@code-reviewer`・`@design-reviewer`（flywheel が持つ定義。起動のたびに flywheel が渡す）に代える。Codex が使えないことでは `incomplete` にせず、実行を失敗にしない。直すか直さないかの判断点で、1 回の実行につき 1 回だけ動く（直すステップから戻らない）。
+- **どの目で見たかの記録**: 出力の `reviewed_by`（`codex`・`claude`）・`codex_review`（`complete`・`partial`・`failed`）・`fallback_reason`（Codex から代えた理由）が、ステップの出力として実行の記録（`step_finished` の `output`）に残る。代えたことは `unverified` にも書き、PR の本文に載る。
+- **形の選び方**: 後ろのステップ（`self-review-fix` の `findings`・`publish` の残指摘と未検証・`facts`）は 1 つのステップの出力しか参照できないので、参照されるのは `self-review` だけにし、Codex の結果は遷移（`$edge`）で `self-review` へ渡す。遷移の `with` に書けるのは文字列と整数とステップの出力への参照だけなので、Codex の報告は JSON の文字列 1 つにまとめる。失敗したステップのエラーの文面は遷移で渡せないので、代えた理由には結果の名前だけが入る（細かい理由は実行の記録の `codex-review` のステップに残る）。
+- **プラグインに頼らない**: `respond`（仮置き。masanami/flywheel#1962）を除き、定義と指示文はプラグインのスクリプト・スキル・エージェントの定義を使わない。実装と直すステップの指示文は `ticket-light-v2` 専用（`prompts/ticket-light-v2-implement.md`・`-self-review-fix.md`・`-fix.md`）で、関係する領域の試験だけを回す。`quality` は `repo-quality-gate`、`ci` は `pr-ci-wait`（`ticket-v2` と同じつなぎ。結果ごとの行き先は `ticket-light` と同じ）。実行の開始がプラグインの場所の解決を通ること（どのフローにも共通）は変えていない。
+- **直しは 1 回**: レビューが直すと決めた指摘（`findings`）は `self-review-fix` が 1 回直し、`commit` へ進む。レビューが直さないと決めた指摘（`residual_findings`）は、そのまま PR に載る。
+- **マージ前の確かめを持たない**: `merge-route`・`merge-review`・`merge`・`merge-sync`・`merge-sync-resolve`・`merge-push` が無い。宛先へ入れるステップは `land` だけで、入れる先頭はレビュー待ちの `land` の答えに添えられた承認の先頭（`$gate.approved_ref`）だけから受ける（規則 7 の例外を使わない。`reviewed_head` を返すステップも受けるステップも無い）。先頭が違えば入れず（`mismatch` でレビュー待ちへ戻る）、宛先の最新を含まなければ取り込んで push してレビュー待ちへ戻る。レビュー待ちの `ready` は、宛先の種類に関わらず `human-merge`（PR の実状態を確かめる待ち）へ進み、flywheel は入れない。下の「安全の線」の「レビュー待ちから `ready` で進む道」は、このフローには無い。
+
+### 重いステップを順番に通す枠（`slot`。flywheel#1968）
+
+同じ名前の枠のステップを、機械の全体（ワークスペースをまたぐ）で、宣言された本数までしか同時に動かさない。枠が埋まっていれば、空くまで先着順に待ってからステップを始める。品質ゲートを何本も並べると機械が詰まって時間切れになるので、重いステップだけを順番に通し、AI のステップは並べたままにするためのもの。写した元（claude-harness の runtime）には無い。
+
+- **どのステップがどの枠か・同時に何本かは、プロダクトが決める**。flywheel は「重いステップ」を決めない。
+  - フローの定義: `command` と `llm` のステップに `slot: <名前>`（小文字の英数字とハイフン）。
+  - ステップを動かす作業ツリーの `.claude-harness/slots.json`: `{"slots": {"<名前>": <同時の本数>}, "commands": {"<run の名前>": "<名前>"}}`。`commands` は、`slot` を書いていない `command` のステップに、`run`（スクリプトの名前）で枠を割り当てる（システムのフローを複製せずに、`quality-gate`・`repo-quality-gate`・`promotion-gate` などへ枠を掛けるため）。
+  - 宣言が無い・その枠の本数が無い（0 以下）ステップは、制限しない（今までどおり）。宣言が読めない（JSON でない・枠の置き場を作れない）ときも、知らせを標準エラーへ出して、制限せずに進める（品質の関門ではないので、止めない）。
+- **数え方**: 枠ごとのディレクトリ（`$FLYWHEEL_SLOTS_DIR/<名前>/`。無ければ `$HOME/.flywheel/slots/<名前>/`）の `state.json` に、持ち主と待ちの列（プロセスの番号と開始時刻・実行の識別・ワークスペース・ステップ・時刻）を置き、同じディレクトリの `lock` への `flock` で読み書きを直列にする。持ち主・待ちのプロセス（実行を進めるプロセス）が居なくなっていれば、次に読んだ者が取り除く（落ちた・取り消された・機械を再起動した後に、枠が埋まったままにならない）。ストアは使わない。
+- **待ちはステップの `timeout` に数えない**。枠を取ってからステップを始める（`step_started` の前）ので、時計は待ちが明けてから回る。待ちの間も取り消し（`flow cancel`）は効き、列から抜ける。
+- **待ちの見え方**: 待ち始めに `slot_waiting`、明けたときに `slot_acquired` を実行の記録に残す（すぐ取れたときは残さない）。待っている間は、状態の単位に `slot_wait`（ステップ・枠の名前・本数・待ち始めた時刻）が入り、契約の `summary` が `queued for slot <名前> before step <ステップ>` を含む（`flow status` と、それを写す課題の状況に出る）。契約の欄は足していない。
+- 枠を持つのは、ステップを 1 回実行する間だけ（回し直し・ゲートで待っている間は持たない）。
+- flywheel のリポジトリ自身は、`quality-gate`・`repo-quality-gate`・`promotion-gate` を枠 `heavy-check`（同時に 1 本）に宣言している。
 
 ## フローのベースの手引き
 
@@ -483,12 +534,17 @@ flywheel flow copy [--name <内部の名前>] [--display-name <表示名>] [--js
 
 ステップの指示文に `@名前` と書くと、flywheel がその名前の定義を選び、そのステップを起動するたびに `claude --agents` で渡す（続きの会話でも毎回渡す）。仕様は `docs/features/subagent-definitions.md`。
 
-- **定義の置き方**: `<名前>.md`（名前は `[a-z0-9][a-z0-9-]*`）。frontmatter に `name`（ファイルの名前と同じ）・`description`・必要なら `tools`・`disallowedTools`・`model`・`effort`、本文がサブエージェントへの指示になる。ほかの鍵（`skills` など）は渡らず、`flywheel flow check` が知らせる。組み込みのフローは、システムの 5 つの定義（`code-reviewer`・`design-reviewer`・`finding-verifier`・`design-deviation-verifier`・`attestation-verifier`）だけを使う。
+- **定義の置き方**: `<名前>.md`（名前は `[a-z0-9][a-z0-9-]*`）。frontmatter に `name`（ファイルの名前と同じ）・`description`・必要なら `tools`・`disallowedTools`・`model`・`effort`、本文がサブエージェントへの指示になる。ほかの鍵（`skills` など）は渡らず、`flywheel flow check` が知らせる。組み込みのフローは、システムの 7 つの定義（`code-reviewer`・`design-reviewer`・`finding-verifier`・`design-deviation-verifier`・`attestation-verifier`・`pr-comment-classifier`・`claim-advocate`）だけを使う。
 - **どれが使われるか**: ファイルの形は共有の `.flywheel/flows/agents/<名前>.md` を先に、無ければシステムの定義。フォルダーの形は、フローのフォルダーの `agents/<名前>.md` だけ（共有にもシステムにも落ちない。`flywheel flow copy` が、元が使う定義を `agents/` と `origin/agents/` へ写す）。
 - **`@名前` の書き方**: 本文に `@code-reviewer` のように書く。フェンスのコードブロックとバッククォートで囲んだ中は拾わない（`` `@名前` `` と書けば説明だけにできる）。呼ぶ指示は指示文に自分で書く（例: Agent〔Task〕の道具の `subagent_type` にその名前を渡す）。定義の無い `@名前` は誤りではなく `flywheel flow check` の知らせ（`notices`）になり、ステップは起動する。定義の中身が壊れている（YAML が読めない・`name` の食い違い・`description` なし等）と誤りになり、実行ではそのステップが止まる。
 - **差し替えと追加**: 複製したフローの `agents/<名前>.md` を書き換える（差し替え）。新しい役は、`agents/<新しい名前>.md` を足し、指示文に `@新しい名前` と書く（追加）。直したら `flywheel flow check <名前>` で確かめる。
 - **レビュアーの構成の変え方**: `ticket-v2` の `self-review` の構成は指示文 `prompts/ticket-v2-self-review.md` の `@名前` で決まる（`with` の `reviewers`・`verifier` は無い）。役を外す・足すときは、指示文の `@名前` と呼ぶ文と、`agents/` の定義を合わせて直す。
+- **対応のステップの指示文と定義（`ticket-v2`）**: `respond` は `prompts/ticket-v2-respond.md` を指す（出力の型 `schemas/respond-result-continue.json`・遷移は `ticket` と同じ）。コメントの取得・分類・却下を疑う確かめ・直す・試験・コミットと push・返信と解決済み・まとめのコメントの手順を指示文が持ち、スキルは呼ばない。`@pr-comment-classifier`（分類役）と `@claim-advocate`（却下を疑う役）を呼び、起動のたびにこの 2 つの定義だけが渡る。2 つの定義は、プラグイン 5.6.0 の `agents/pr-comment-classifier.md`・`agents/claim-advocate.md` の判定の基準を写し、プラグインのスキル・スクリプト・ほかのエージェントへの参照を外し、返す形（`classification`・`rejectionReason`／`verdict`・`reason`）を足したもの。`ticket`・`ticket-light` 系の `prompts/ticket-respond*.md` は変えない。足した定義の検査の規則（マージを許した AI のステップは、宛先が統合ブランチの分岐からしか入れない）は、別のタスクが「安全の線」の節に書く。
 - **定義に秘密を書かない**: 定義の本文は起動の引数として claude へ渡り、実行の記録にも残る。トークン・パスワードなどは書かない。
+
+### マージ前の確かめの指示文（ticket-v2）
+
+`ticket-v2` の `merge-review` は、指示文 `prompts/ticket-v2-merge-review.md`（出力の型は `schemas/merge-review-result.json`。`ticket` 系の `prompts/ticket-merge-review.md` は変えない）を指す。プラグインのスキルを呼ばず、先頭を控える・宛先を確かめる・`claude-harness-run pr-merge-preflight` を待ちの引数なしで回す・PR の本文と会話を読む・`@code-reviewer`（危うさの条件で 1 回か 3 つの観点）と `@finding-verifier`（止める理由の 1 件ごと）を呼ぶ・`claude-harness-run merge-risk --ai-review done` の本文を書き直さずに PR へ残す、までを自分の文で持つ。呼ぶサブエージェントは `agents/code-reviewer.md`・`agents/finding-verifier.md` の 2 つだけで、`@名前` は指示文の本文にバッククォートなしで書く（バッククォートの中は拾わない）。入れる段（`land`・`merge`）の確かめ（先頭の一致・宛先の最新を含むこと・`forbid_default_base`）と `human-merge` は変えず、指示文はそれらに代わらない。どの段にも `allow_pr_merge` を書かない。手順と境目は `docs/features/ticket-v2.md` の「マージ前の確かめのステップ」。
 
 ### 実装のステップの指示文の差し替え（ticket-v2）
 
@@ -581,6 +637,22 @@ flywheel flow show --json <名前>     # 1 つのフローの中身
 | `flow show` の名前がワークスペースにもシステムにも無い・名前の規則に合わない | 0 以外（標準出力に何も出さない） |
 | ワークスペースの定義の置き場を読めない | 0 以外（標準出力に JSON を出さない） |
 
+### 重いステップを順番に通す（枠）
+
+試験やビルドのような重いステップを何本も並べると機械が詰まる、というプロダクトは、枠を宣言する。リポジトリに `.claude-harness/slots.json` を置く。
+
+```json
+{
+  "slots": { "heavy-check": 1 },
+  "commands": { "quality-gate": "heavy-check", "repo-quality-gate": "heavy-check", "promotion-gate": "heavy-check" }
+}
+```
+
+- `slots` は、枠の名前と、機械の全体で同時に動かす本数。`commands` は、システムのフローのステップが呼ぶスクリプトの名前（定義の `run`）に、枠を割り当てる。上の例では、品質ゲートと昇格前の検査が、同じ機械のどのワークスペースの実行とも合わせて 1 本ずつ順に動く。
+- 複製したフローでは、ステップに `slot: <名前>` を書いてもよい（`command` と `llm` のステップ。AI のステップにも書ける）。本数は同じく `slots` で決める。
+- 宣言を置かなければ、何も変わらない。順番を待っている実行は、状況に「queued for slot …」と出る。待ちはステップの時間の上限に数えない。
+- 枠は名前と数だけで、試験に限らない（ビルド・コンテナの起動・外部の利用枠にも使える）。AI のエージェントがステップの中で自分で回すコマンドは、枠の外。
+
 ### 安全の線
 
 次の 2 つは別の道で、守り方が違う。
@@ -596,6 +668,14 @@ flywheel flow show --json <名前>     # 1 つのフローの中身
    - **レビュー待ちから `ready` で進む道**: LLM の確かめは確かめのステップ（`merge-review`。`llm`）。`approve` を返した後、機械のステップ（`merge`。`land`）が、PR の先頭が確かめた先頭（`reviewed_head`）と一致し、宛先が既定ブランチでないことなどを確かめて入れる（上の「統合ブランチへ入れるステップ」）。
 3. ワークスペースの定義（ファイルの形・フォルダーの形）に `allow_pr_merge` を書くと、値が true でも false でも定義の検査の誤り。
 4. システムの定義も `allow_pr_merge` を書かず、PR を入れるのは機械のステップ（`pull-request` の `land`）だけ。どのフローの `llm` のステップにも `gh pr merge` の拒否が渡る（`merge` が `llm` だった定義の写しで始めた実行を除く。上の「引数の受け方」）。
+5. **マージを許した AI のステップへは、宛先が統合ブランチの分岐からしか入れない**（定義の検査。`workflow/mergeentry.go`）。`allow_pr_merge: true` の `llm` のステップへ入る遷移は、`value` が `$steps.<id>.base_kind` の `select` の `integration` の分岐からだけ許す。`default` の分岐・ゲート・ほかのステップから入る遷移が 1 本でもあれば誤り。境界は厳しく倒す。
+   - 入る遷移が 1 本も無い段に書いたら誤り。フローの最初の段は、実行を始めるだけで（遷移なしで）入るので、integration の分岐から戻る遷移があっても誤り。
+   - `<id>` はどのステップでもよい（宛先の種類を調べる `resolve` に限らない）。段の種類は問わず、`select` の `value` がその形で、入る分岐のキーが `integration` かだけを見る。
+   - 同じ `select` の `integration` と `default` の両方が同じ段へ向く定義は、`default` からも入るので誤り。
+   - 分岐の書き方は、ステップへの遷移（`integration: merge`）でも goto（`integration: { goto: merge }`）でもよい（見るのは値の形と分岐のキーだけ）。上書きの付け替えで到達できなくなったステップ（`skipped_steps`）には当てない（入る遷移が無いのは付け替えの結果で、到達の検査と同じ扱い）。
+   - 誤りの文には、ステップの名前・入る遷移の出どころの段の ID・分岐のキー（出どころが `select` のとき。例: `default`）を入れる。入る遷移が無い誤りの文には、ステップの名前と、入る遷移が無いことを入れる。
+   - `allow_pr_merge` が偽・無しの段には当てない。3 の規則（ワークスペースの定義に `allow_pr_merge` を書くこと自体が誤り）は残り、これは足した規則。入れる段（`land`・`merge`）と規則 7・その例外は変えない。文法が `allow_pr_merge` を受けるすべての定義に当たり、試験の定義も免除しない（`allow_pr_merge: true` の試験の定義は、その段へ入る遷移を `select` の `integration` の分岐だけにしてある。ワークスペースの定義に足した `allow_pr_merge` の写しを読み込む試験は、`testdata/workspace-flows/hello-route.yaml` を使う）。
+   - 理由: 人の承認なしに既定ブランチへ届く並び（マージを許した AI のステップが既定ブランチ宛てでも呼ばれる）を、指示文の宛先の確かめだけに頼らず、定義の検査で書けなくするため。
 
 **GitHub のブランチ保護に任せる範囲**: `llm` のステップに渡す拒否は、コマンドの形で当てる柵で壁ではない（`gh api`・別の形の `git push` などは抜けられる。上の「引数の受け方」）。柵の外で、スクリプトやエージェントが勝手に PR を入れる・既定ブランチへ push する抜け道は、flywheel では塞がない。塞ぎたいときは、GitHub のブランチ保護を設定する。
 

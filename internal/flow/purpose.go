@@ -25,10 +25,12 @@ var builtinPurposes = map[string]string{
 	"ticket-light-codex-claude-review": PurposeImplement,
 	"ticket-v2":                        PurposeImplement,
 	"ticket-minimal":                   PurposeImplement,
+	"ticket-light-v2":                  PurposeImplement,
 	"reflect":                          PurposePromote,
 	"reflect-codex":                    PurposePromote,
 	SpecDraftFlow:                      PurposeSpecDraft,
 	SpecDraftCodexFlow:                 PurposeSpecDraft,
+	SpecDraftV2Flow:                    PurposeSpecDraft,
 }
 
 // purposeOf は系統の名前から用途を返す。表に無い系統（組み込みを元にしない定義）は nil。

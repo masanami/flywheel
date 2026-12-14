@@ -20,10 +20,11 @@ func TestEmbeddedDefinitionsPinEffortOnlyOnImplementationAndFixes(t *testing.T) 
 		t.Fatal(err)
 	}
 	want := map[string][]string{
-		"ticket":         {"fix", "implement", "self-review-fix"},
-		"ticket-light":   {"fix", "implement", "self-review-fix"},
-		"ticket-v2":      {"fix", "implement", "self-review-fix"},
-		"ticket-minimal": {"delegate", "fix"},
+		"ticket":          {"fix", "implement", "self-review-fix"},
+		"ticket-light":    {"fix", "implement", "self-review-fix"},
+		"ticket-v2":       {"fix", "implement", "self-review-fix"},
+		"ticket-light-v2": {"fix", "implement", "implement-fix", "self-review-fix"}, // implement-fix は、実装の途中の逸脱の後の続き（fix と同じ形）
+		"ticket-minimal":  {"delegate", "fix"},
 	}
 	seen := 0
 	for _, e := range entries {

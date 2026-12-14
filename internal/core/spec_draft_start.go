@@ -23,6 +23,9 @@ const SpecDraftDefaultBudgetUSD = 15.0
 // SpecDraftFlowName は下書きづくりで起動するシステムのフローの名前。internal/flow の SpecDraftFlow と同じ値にする。
 const SpecDraftFlowName = "spec-draft"
 
+// specDraftV2FlowName は組み込みのフロー spec-draft-v2 の名前（internal/flow の SpecDraftV2Flow と同じ値）。core は起動せず、コネクタの操作の予約の名前にだけ使う。
+const specDraftV2FlowName = "spec-draft-v2"
+
 const (
 	specDraftFlowName = SpecDraftFlowName
 	// specBriefFileName は下書きづくりの文面のファイルの名前（実行の記録の置き場の下）。

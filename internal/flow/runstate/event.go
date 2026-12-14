@@ -24,6 +24,8 @@ const (
 	EvRunnerStarted   = "runner_started" // resume / approve が run を進めるプロセスになった（runner の生存確認の対象を替える）
 	EvWorkspace       = "workspace"      // unit の作業ツリー（worktree）と PR の記録が変わった（§4.1 Workspace）
 	EvBudgetRaised    = "budget_raised"  // 予算の上限の関門で、ステップの上限（と足りなければ実行全体の上限）を上げた
+	EvSlotWaiting     = "slot_waiting"   // ステップが枠（slot）の空きを待ち始めた（#1968。待ちはステップの timeout に数えない）
+	EvSlotAcquired    = "slot_acquired"  // 待っていた枠が空き、ステップを始められるようになった
 )
 
 // Event は events.jsonl の 1 行。Type に対応するペイロードを 1 つだけ持つ。
@@ -47,6 +49,16 @@ type Event struct {
 	RunnerStarted   *RunnerStarted   `json:"runner_started,omitempty"`
 	Workspace       *WorkspaceEvent  `json:"workspace,omitempty"`
 	BudgetRaised    *BudgetRaised    `json:"budget_raised,omitempty"`
+	SlotWaiting     *SlotEvent       `json:"slot_waiting,omitempty"`
+	SlotAcquired    *SlotEvent       `json:"slot_acquired,omitempty"`
+}
+
+// SlotEvent は枠（slot）の待ち始め・待ち明けの記録（#1968）。Slot は枠の名前、Limit は宣言された同時の本数。
+type SlotEvent struct {
+	Unit  string `json:"unit"`
+	Step  string `json:"step"`
+	Slot  string `json:"slot"`
+	Limit int    `json:"limit"`
 }
 
 // BudgetStop は予算の上限の関門が開いた理由。SpentUSD は止まった実行が使った額（起動しなかったら 0）、LimitUSD はその
