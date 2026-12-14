@@ -659,6 +659,10 @@ func activitiesText(activities []core.Activity) string {
 	for _, a := range activities {
 		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\t%s\n",
 			FormatTimestamp(a.At), a.Actor, a.Channel+"/"+a.Verification, a.EntityID, a.Action, string(a.After))
+		// 設定の書き換えは、前の値（例: 変える前の autonomy）も読めるよう 1 行足す。
+		if a.Entity == "settings" && len(a.Before) > 0 {
+			fmt.Fprintf(&b, "\t前: %s\n", string(a.Before))
+		}
 	}
 	return b.String()
 }

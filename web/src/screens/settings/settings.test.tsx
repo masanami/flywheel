@@ -1,6 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../../App.tsx";
 import type { SettingsResponse } from "../../api/types.gen.ts";
@@ -17,6 +24,7 @@ const amount = (usd: number, def = false) => ({ default: def, usd });
 
 const settings = (p: Partial<SettingsResponse> = {}): SettingsResponse => ({
   auto_cycle: { default: false, enabled: true },
+  autonomy: { default: false, value: "standard" },
   cycle_budget: amount(100),
   max_run_budget: amount(60, true),
   proposal_limit: { count: 3, default: false },
@@ -128,10 +136,10 @@ it("あなた待ちに並べる提案の数の上限が出る（宣言に無け�
   expect(within(line).getByTestId("settings-default")).toBeInTheDocument();
 });
 
-it("編集できるのは費用の上限 2 つと自動サイクルだけで、ほかは対話の欄の案内。提案の作り方の節は出さない", async () => {
+it("編集できるのは費用の上限 2 つ・自動サイクル・自走のモードだけで、ほかは対話の欄の案内。提案の作り方の節は出さない", async () => {
   const root = await open(settings());
   await within(root).findByTestId("settings-repos");
-  expect(within(root).getAllByRole("button", { name: "編集" })).toHaveLength(2);
+  expect(within(root).getAllByRole("button", { name: "編集" })).toHaveLength(3);
   expect(root.querySelector("input, select, textarea, form")).toBeNull();
   expect(screen.getByTestId("settings-guide")).toHaveTextContent(
     "ほかの設定は右の対話の欄で伝えてください。",
@@ -304,3 +312,61 @@ it("#1776: 変え方の案内は、節の後ろ（画面の最後）に出る", 
     last.compareDocumentPosition(guide) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
 });
+
+// 自走のモード（S1）。
+const autonomyBlock = () => screen.findByTestId("settings-block-autonomy");
+
+it("自走のモードを言葉で出し、既定の印は宣言に autonomy も supervisor も無いときだけ出る", async () => {
+  for (const [value, label, def] of [
+    ["cautious", "控えめ", false],
+    ["standard", "標準", true],
+    ["standard", "標準", false],
+    ["delegated", "任せる", false],
+  ] as const) {
+    const root = await open(settings({ autonomy: { default: def, value } }));
+    const line = await within(root).findByTestId("settings-autonomy");
+    expect(line.textContent).toContain(label);
+    if (def) {
+      expect(within(line).getByTestId("settings-default")).toHaveTextContent(
+        "既定",
+      );
+    } else {
+      expect(within(line).queryByTestId("settings-default")).toBeNull();
+    }
+    cleanup();
+  }
+});
+
+it("自走のモードの編集で、3 つのモードの横にそれぞれの 1 行が出る", async () => {
+  await open(settings());
+  const block = await autonomyBlock();
+  fireEvent.click(within(block).getByRole("button", { name: "編集" }));
+  const form = screen.getByTestId("settings-block-autonomy");
+  expect(form.textContent).toContain("控えめ止まったものはすべてすぐ人へ");
+  expect(form.textContent).toContain(
+    "標準SV がその場で対処でき、対処できないものだけ人へ",
+  );
+  expect(form.textContent).toContain(
+    "任せるSV による計画の承認の代行はまだ入っていない（いまは標準と同じ）",
+  );
+});
+
+it.each([
+  ["控えめ", "cautious"],
+  ["任せる", "delegated"],
+])(
+  "自走のモードで %s を選んで保存すると、本文に autonomy: %s が入る",
+  async (label, value) => {
+    await open(settings(), saved());
+    const block = await autonomyBlock();
+    fireEvent.click(within(block).getByRole("button", { name: "編集" }));
+    fireEvent.click(
+      screen.getByRole("radio", { name: new RegExp(`^${label}`) }),
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    });
+    const body = JSON.parse(String(posts()[0]?.body));
+    expect(body).toEqual({ autonomy: value, expected_version: "v1" });
+  },
+);

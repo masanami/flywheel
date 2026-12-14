@@ -89,6 +89,7 @@ test("#1560: 本物の serve で、設定の画面に、いま効いている設
   expect(res.status()).toBe(200);
   expect(Object.keys(await res.json()).sort()).toEqual([
     "auto_cycle",
+    "autonomy",
     "cycle_budget",
     "max_run_budget",
     "proposal_limit",
@@ -105,7 +106,7 @@ test("#1560: 本物の serve で、設定の画面に、いま効いている設
     "ほかの設定は右の対話の欄で伝えてください。",
   );
   const screen = page.getByTestId("settings-screen");
-  await expect(screen.getByRole("button", { name: "編集" })).toHaveCount(2);
+  await expect(screen.getByRole("button", { name: "編集" })).toHaveCount(3);
   await expect(screen.locator("input, select, textarea")).toHaveCount(0);
 });
 

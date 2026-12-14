@@ -65,8 +65,8 @@ const usageText = `flywheel - flywheel の core を操作する CLI
   dep rm <C-ID> <依存先の C-ID>...
   bind <C-ID> <owner/repo#番号>   （取り込み元の Issue の無い課題を、open の GitHub Issue に紐づける。宣言の取り込み元のリポジトリだけ）
   unbind <C-ID>   （紐づけを外す）
-  settings set [--auto-cycle <on|off>] [--cycle-budget-usd <n>] [--max-run-budget-usd <n>] [--size-budget <S|M|L>.<impl|review>=<n>]... [--relayed --session <s> --quote <q>]
-            （自動でサイクルを始めるか・サイクル 1 回の上限・1 回の実行の上限・大きさごとの実装・レビューの枠を .flywheel/agent.json に書き、そのファイルだけをコミットする。push しない）
+  settings set [--auto-cycle <on|off>] [--cycle-budget-usd <n>] [--max-run-budget-usd <n>] [--size-budget <S|M|L>.<impl|review>=<n>]... [--autonomy <cautious|standard|delegated>] [--relayed --session <s> --quote <q>]
+            （自動でサイクルを始めるか・サイクル 1 回の上限・1 回の実行の上限・大きさごとの実装・レビューの枠・自走のモード（控えめ・標準・任せる。supervisor が書いてあれば揃えて差し替える）を .flywheel/agent.json に書き、そのファイルだけをコミットする。push しない）
   connectors add-flow-operation --connector <委譲先の ID> --flow <フローの内部の名前> [--operation <操作の ID>] [--relayed --session <s> --quote <q>]
             （form: flow の委譲先の操作の末尾に、そのフローを動かす操作を 1 つ .flywheel/connectors.json へ足し、そのファイルだけをコミットする。push しない。
               --flow はワークスペースか組み込みにあり flow check を通るもの。--operation を省くと操作の ID はフローの内部の名前。同じ ID・同じフローの操作がすでにあれば足さない）

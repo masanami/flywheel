@@ -6,8 +6,14 @@ import { Loading } from "../../parts/Loading.tsx";
 import { Tag } from "../../parts/Tag.tsx";
 import { useScreenData } from "../../shell/useScreenData.ts";
 import { formatUsd } from "../../usd.ts";
-import { AutoCycleEditor, BudgetEditor } from "./SettingsEditor.tsx";
 import {
+  AutoCycleEditor,
+  AutonomyEditor,
+  BudgetEditor,
+} from "./SettingsEditor.tsx";
+import {
+  AUTONOMY_HEADING,
+  AUTONOMY_LABELS,
   AUTO_CYCLE_HEADING,
   AUTO_CYCLE_LABELS,
   COST_HEADING,
@@ -149,6 +155,22 @@ export function SettingsScreen({
                     ? AUTO_CYCLE_LABELS.on
                     : AUTO_CYCLE_LABELS.off}{" "}
                   <Default on={result.data.auto_cycle.default} />
+                </p>
+              }
+            />
+          </section>
+          <section className="settings-sec" aria-labelledby="settings-autonomy">
+            <AutonomyEditor
+              agentName={agentName}
+              data={result.data}
+              reload={reload}
+              heading={<h3 id="settings-autonomy">{AUTONOMY_HEADING}</h3>}
+              view={
+                <p data-testid="settings-autonomy">
+                  {AUTONOMY_LABELS[
+                    result.data.autonomy.value as keyof typeof AUTONOMY_LABELS
+                  ] ?? result.data.autonomy.value}{" "}
+                  <Default on={result.data.autonomy.default} />
                 </p>
               }
             />

@@ -2,7 +2,7 @@
 
 export const SETTINGS_TITLE = "設定";
 export const SETTINGS_LEAD =
-  "いま効いている設定です。費用の上限（サイクル 1 回・1 回の実行）と、自動でサイクルを始めるかは、ここで変えられます。";
+  "いま効いている設定です。費用の上限（サイクル 1 回・1 回の実行）と、自動でサイクルを始めるか、自走のモードは、ここで変えられます。";
 export const SETTINGS_CHANGE_GUIDE =
   "ほかの設定は右の対話の欄で伝えてください。";
 export const SETTINGS_CHANGE_EXAMPLE =
@@ -47,6 +47,20 @@ export const AUTO_CYCLE_LABELS = {
   on: "始める",
   off: "始めない（手で「サイクルを回す」を押したときだけ）",
 } as const;
+
+export const AUTONOMY_HEADING = "自走のモード";
+export const AUTONOMY_MODES = ["cautious", "standard", "delegated"] as const;
+export type AutonomyMode = (typeof AUTONOMY_MODES)[number];
+export const AUTONOMY_LABELS: Record<AutonomyMode, string> = {
+  cautious: "控えめ",
+  standard: "標準",
+  delegated: "任せる",
+};
+export const AUTONOMY_DESCRIPTIONS: Record<AutonomyMode, string> = {
+  cautious: "止まったものはすべてすぐ人へ",
+  standard: "SV がその場で対処でき、対処できないものだけ人へ",
+  delegated: "SV による計画の承認の代行はまだ入っていない（いまは標準と同じ）",
+};
 
 export const PROPOSAL_HEADING = "あなた待ちに並べる提案の数";
 export const proposalLimitText = (count: number): string =>

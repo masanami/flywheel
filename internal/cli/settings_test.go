@@ -171,3 +171,129 @@ func anyStrings(v any) []string {
 	}
 	return out
 }
+
+// --autonomy（自走のモード）。本人確認は --relayed で通す（端末の本人確認の経路は他の欄と同じ口）。
+
+func settingsActivities(t *testing.T, ws string) []map[string]any {
+	t.Helper()
+	var out []map[string]any
+	for _, e := range runJSON(t, ws, "log")["activities"].([]any) {
+		if m := e.(map[string]any); m["entity"] == "settings" {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func setAutonomy(t *testing.T, ws, mode string) map[string]any {
+	t.Helper()
+	return runJSON(t, ws, "settings", "set", "--autonomy", mode, "--relayed", "--session", "conv-1", "--quote", "控えめにして")
+}
+
+// AC-6935dcfe・AC-81e21691・AC-672afc24・AC-744f46c9・AC-3214a142: autonomy だけで通り、欄を足し、ほかのキーは変えず、supervisor が無ければ足さない。
+func TestSettingsSet_AutonomyAddsTheFieldOnly(t *testing.T) {
+	ws := settingsWorkspace(t)
+	doc := setAutonomy(t, ws, "cautious")
+	want := "{\n  \"position_file\": \"p.md\",\n  \"cycle_budget_usd\": 100,\n  \"auto_cycle\": true,\n  \"autonomy\": \"cautious\"\n}\n"
+	if got := readSettingsAgent(t, ws); got != want {
+		t.Errorf("agent.json = %q, want %q", got, want)
+	}
+	if commit := doc["commit"].(map[string]any); commit["outcome"] != "committed" {
+		t.Errorf("commit = %v", commit)
+	}
+}
+
+// AC-b08207d2・AC-ad010bb4・AC-df178be9: 任せるを書け、supervisor が書いてあれば食い違わない値へ差し替える。
+func TestSettingsSet_AutonomyAlignsSupervisor(t *testing.T) {
+	ws := settingsWorkspace(t)
+	writeSettingsFile(t, ws, ".flywheel/agent.json", "{\n  \"position_file\": \"p.md\",\n  \"supervisor\": true\n}\n")
+	setAutonomy(t, ws, "cautious")
+	if got := readSettingsAgent(t, ws); !strings.Contains(got, `"supervisor": false`) || !strings.Contains(got, `"autonomy": "cautious"`) {
+		t.Errorf("agent.json = %q", got)
+	}
+	setAutonomy(t, ws, "delegated")
+	if got := readSettingsAgent(t, ws); !strings.Contains(got, `"supervisor": true`) || !strings.Contains(got, `"autonomy": "delegated"`) {
+		t.Errorf("agent.json = %q", got)
+	}
+}
+
+// AC-dcaecdec・AC-f9a7d66a・AC-8a167575・AC-936c9c08・AC-30feed20: 作業ログに settings_edit の 1 件が残り、前の値は読み替えた標準、会話の識別と要旨が残り、flywheel log で読める。
+func TestSettingsSet_AutonomyIsLogged(t *testing.T) {
+	ws := settingsWorkspace(t)
+	writeSettingsFile(t, ws, ".flywheel/agent.json", "{\n  \"position_file\": \"p.md\",\n  \"supervisor\": true\n}\n")
+	setAutonomy(t, ws, "cautious")
+	acts := settingsActivities(t, ws)
+	if len(acts) != 1 || acts[0]["action"] != "settings_edit" {
+		t.Fatalf("settings activities = %v", acts)
+	}
+	before, after := acts[0]["before"].(map[string]any), acts[0]["after"].(map[string]any)
+	if before["autonomy"] != "standard" || after["autonomy"] != "cautious" || before["supervisor"] != true || after["supervisor"] != false {
+		t.Errorf("before = %v after = %v", before, after)
+	}
+	if after["relay_session"] != "conv-1" || after["relay_quote"] != "控えめにして" {
+		t.Errorf("after = %v, want the relayed session and quote", after)
+	}
+	if text := runText(t, ws, "log"); !strings.Contains(text, "settings_edit") || !strings.Contains(text, "cautious") || !strings.Contains(text, `"autonomy":"standard"`) {
+		t.Errorf("flywheel log = %q, want the settings_edit with autonomy", text)
+	}
+}
+
+// AC-d0216d4e: すでに明示した同じ値なら changed は空で、agent.json も作業ログも変わらない。
+func TestSettingsSet_AutonomySameValueChangesNothing(t *testing.T) {
+	ws := settingsWorkspace(t)
+	setAutonomy(t, ws, "cautious")
+	before, n := readSettingsAgent(t, ws), len(settingsActivities(t, ws))
+	doc := setAutonomy(t, ws, "cautious")
+	if changed, _ := doc["changed"].([]any); len(changed) != 0 {
+		t.Errorf("changed = %v", changed)
+	}
+	if readSettingsAgent(t, ws) != before || len(settingsActivities(t, ws)) != n {
+		t.Error("agent.json か作業ログが変わった")
+	}
+}
+
+// AC-066d9829: 受け付けない値は validation_failed で、agent.json も作業ログも変えない。
+func TestSettingsSet_AutonomyRejectsAnUnknownValue(t *testing.T) {
+	ws := settingsWorkspace(t)
+	before := readSettingsAgent(t, ws)
+	_, stdout, stderr := runCLIRaw(t, relayedArgs(ws, "settings", "set", "--autonomy", "bold")...)
+	if !strings.Contains(stdout+stderr, "validation_failed") {
+		t.Errorf("output = %s%s, want validation_failed", stdout, stderr)
+	}
+	if readSettingsAgent(t, ws) != before || len(settingsActivities(t, ws)) != 0 {
+		t.Error("agent.json か作業ログが変わった")
+	}
+}
+
+// AC-d0c50aff: --help に --autonomy と受け付ける値が出る。
+func TestSettingsSet_HelpListsAutonomy(t *testing.T) {
+	_, stdout, _ := runCLIRaw(t, "settings", "set", "--help")
+	for _, want := range []string{"--autonomy", "cautious", "standard", "delegated"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("--help lacks %q:\n%s", want, stdout)
+		}
+	}
+}
+
+// AC-6935dcfe（端末の本人確認）: 疑似端末を制御端末にして `settings set --autonomy` を起動し、確認の入力（対象 settings）を書くと、
+// 要約にモードの変更が出て、agent.json の autonomy が書き換わり、作業ログの本人確認は tty_confirm になる。
+func TestSettingsSet_AutonomyWithTerminalConfirmation(t *testing.T) {
+	ws := settingsWorkspace(t)
+	code, ptyOutput, stdout, stderr := runConfirmedChild(t, []string{"settings", "set", "--workspace", ws, "--json", "--autonomy", "cautious"}, "settings")
+	if code != 0 {
+		t.Fatalf("exit=%d, want 0 (stdout=%q stderr=%q pty=%q)", code, stdout, stderr, ptyOutput)
+	}
+	if !strings.Contains(ptyOutput, "自走のモード: 標準（standard） → 控えめ（cautious）") || !strings.Contains(ptyOutput, confirmPrompt("settings")) {
+		t.Errorf("pty output = %q, want the summary of the mode change and the confirmation prompt", ptyOutput)
+	}
+	if got := readSettingsAgent(t, ws); !strings.Contains(got, `"autonomy": "cautious"`) {
+		t.Errorf("agent.json = %q, want autonomy cautious", got)
+	}
+	acts := settingsActivities(t, ws)
+	if len(acts) != 1 || acts[0]["verification"] != "tty_confirm" {
+		t.Fatalf("log entries = %v, want one settings_edit confirmed on the terminal", acts)
+	}
+	if before, after := acts[0]["before"].(map[string]any), acts[0]["after"].(map[string]any); before["autonomy"] != "standard" || after["autonomy"] != "cautious" {
+		t.Errorf("before = %v after = %v", before, after)
+	}
+}

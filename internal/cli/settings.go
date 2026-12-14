@@ -43,6 +43,9 @@ func runSettingsSet(a Args) (any, error) {
 	if v := in.MaxRunBudgetUSD; v != nil {
 		fmt.Fprintf(&b, "  1 回の実行の上限（USD）: %v → %v\n", cur.MaxRunBudgetUSD, *v)
 	}
+	if v := in.Autonomy; v != nil {
+		fmt.Fprintf(&b, "  自走のモード: %s → %s\n", autonomyWord(cur.Autonomy), autonomyWord(*v))
+	}
 	for _, e := range in.SizeBudgets {
 		old := sizeBudgetCurrent(cur, e.Size, e.Kind)
 		fmt.Fprintf(&b, "  大きさ %s の%sの枠（USD）: %v → %v\n", e.Size, sizeKindWord(e.Kind), old, e.USD)
@@ -89,8 +92,15 @@ func settingsUpdateFromArgs(a Args) (core.SettingsUpdate, error) {
 		}
 		in.SizeBudgets = append(in.SizeBudgets, e)
 	}
-	if in.AutoCycle == nil && in.CycleBudgetUSD == nil && in.MaxRunBudgetUSD == nil && len(in.SizeBudgets) == 0 {
-		return in, NewError(CodeUsageError, "--auto-cycle・--cycle-budget-usd・--max-run-budget-usd・--size-budget のどれかを指定してください")
+	if v, ok := a.Values["autonomy"]; ok {
+		if !core.ValidAutonomyMode(v) {
+			return in, NewError(CodeValidationFailed, "--autonomy は cautious・standard・delegated のどれかで指定してください")
+		}
+		m := core.AutonomyMode(v)
+		in.Autonomy = &m
+	}
+	if in.AutoCycle == nil && in.CycleBudgetUSD == nil && in.MaxRunBudgetUSD == nil && in.Autonomy == nil && len(in.SizeBudgets) == 0 {
+		return in, NewError(CodeUsageError, "--auto-cycle・--cycle-budget-usd・--max-run-budget-usd・--size-budget・--autonomy のどれかを指定してください")
 	}
 	return in, nil
 }
@@ -136,6 +146,16 @@ func sizeBudgetCurrent(cur core.WorkspaceSettings, size, kind string) float64 {
 		}
 	}
 	return 0
+}
+
+func autonomyWord(m core.AutonomyMode) string {
+	switch m {
+	case core.AutonomyCautious:
+		return "控えめ（cautious）"
+	case core.AutonomyDelegated:
+		return "任せる（delegated）"
+	}
+	return "標準（standard）"
 }
 
 func onOff(b bool) string {

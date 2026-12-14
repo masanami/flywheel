@@ -1308,6 +1308,7 @@ export interface FlowStep {
 }
 
 export interface SettingsResponse {
+  autonomy: SettingsAutonomy;
   auto_cycle: SettingsAutoCycle;
   cycle_budget: SettingsAmount;
   max_run_budget: SettingsAmount;
@@ -1315,6 +1316,11 @@ export interface SettingsResponse {
   repos: SettingsRepo[];
   size_budgets: SettingsSizeBudget[];
   version: string;
+}
+
+export interface SettingsAutonomy {
+  default: boolean;
+  value: string;
 }
 
 export interface SettingsAutoCycle {
@@ -1344,6 +1350,7 @@ export interface SettingsSizeBudget {
 }
 
 export interface SettingsUpdateRequest {
+  autonomy?: string | null;
   auto_cycle?: boolean | null;
   cycle_budget_usd?: number | null;
   expected_version: string;
