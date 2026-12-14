@@ -331,8 +331,8 @@ func TestHoldTaskProceed_AnswerToAContractWaitIsReturnedWhileAnotherHoldIsOpen(t
 		t.Fatal(err)
 	}
 	answer, resume, err := f.s.loadContractAnswer(context.Background(), row, nil)
-	if err != nil || !resume || answer != "進めて" {
-		t.Fatalf("loadContractAnswer = %q, %v, %v, want the answer to be returned", answer, resume, err)
+	if err != nil || !resume || answer.Choice != "進めて" {
+		t.Fatalf("loadContractAnswer = %q, %v, %v, want the answer to be returned", answer.Choice, resume, err)
 	}
 }
 

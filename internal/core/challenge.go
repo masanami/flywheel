@@ -147,6 +147,9 @@ type Hold struct {
 	SupervisorState          SupervisorState
 	SupervisorFindings       string
 	SupervisorRecommendation string
+	// NoteUndelivered は、回答で選択肢に添えた文が、委譲先のどのステップにも届かなかったこと（選んだ選択肢が添え書きを受け取らない）。
+	// 文は作業ログ（entity=hold）に残っている。保存する値ではなく、作業ログから読む。
+	NoteUndelivered bool
 	// Reissued は、回答の処理（ExecuteAnswer）が回答を成立させず、問いを出し直したことを表す（足す依頼の保留で、計算し直した額が選択肢 add の説明の額と違った）。
 	// 真のとき、保留は開いたままで、Question・Options は新しい額に書き換わっている。保存する値ではない。
 	Reissued bool
@@ -675,6 +678,18 @@ func loadHolds(ctx context.Context, tx *sql.Tx, challengeID int64) ([]Hold, erro
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	undelivered, err := loadUndeliveredNoteHolds(ctx, tx, challengeID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range holds {
+		if id, ok := parseHoldID(holds[i].HoldID); ok {
+			holds[i].NoteUndelivered = undelivered[id]
+		}
 	}
 	return holds, nil
 }

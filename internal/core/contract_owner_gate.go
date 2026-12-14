@@ -64,12 +64,42 @@ func ownerGateInput(answer string, chosen *string, opts []HoldOption, inputs []s
 		input = strings.TrimSpace(answer)
 		return input, "", slices.Contains(inputs, input)
 	}
+	if label, note, found := splitChosenAnswer(answer, *chosen, opts); found {
+		return label, note, slices.Contains(inputs, label)
+	}
+	return "", "", false
+}
+
+// splitChosenAnswer は、選択肢を選んだ回答の文（見出し・改行・添え書き。composeHoldAnswer が組む）を、選んだ選択肢（識別 chosen）の
+// 見出しと、見出しを除いた残り（前後の空白を除く）の添え書きに分ける。識別が選択肢に無ければ found は偽。
+func splitChosenAnswer(answer, chosen string, opts []HoldOption) (label, note string, found bool) {
 	for _, o := range opts {
-		if o.ID == *chosen {
-			return o.Label, strings.TrimSpace(strings.TrimPrefix(answer, o.Label)), slices.Contains(inputs, o.Label)
+		if o.ID == chosen {
+			return o.Label, strings.TrimSpace(strings.TrimPrefix(answer, o.Label)), true
 		}
 	}
 	return "", "", false
+}
+
+// splitHoldAnswer は、保留の回答の文 answer を、resume へ渡す答えにする。選択肢を選んだ回答（chosen が記録されている）は、選んだ
+// 選択肢の見出しを Choice、残りを Note に分ける（人がターミナルで答える関門の経路と同じ分け方）。選択肢を選ばない回答（文だけ）は、
+// 文の全体を Choice にする。
+func splitHoldAnswer(answer string, chosen, rawOpts sql.NullString) (contractAnswer, error) {
+	if !chosen.Valid || chosen.String == "" {
+		return contractAnswer{Choice: answer}, nil
+	}
+	var rp *string
+	if rawOpts.Valid {
+		rp = &rawOpts.String
+	}
+	opts, err := parseHoldOptions(rp)
+	if err != nil {
+		return contractAnswer{}, err
+	}
+	if label, note, found := splitChosenAnswer(answer, chosen.String, opts); found {
+		return contractAnswer{Choice: label, Note: note}, nil
+	}
+	return contractAnswer{Choice: answer}, nil
 }
 
 // LoadOwnerGateAnswer は、契約の実行 externalRunID の関門の待ちに結び付いた保留 holdID への、オーナーの回答を読む。

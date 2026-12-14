@@ -94,6 +94,8 @@ func formatEntityID(entity string, id int64) string {
 		return formatRunID(id)
 	case "task":
 		return formatTaskID(id)
+	case "hold":
+		return formatHoldID(id)
 	case "followup":
 		// 過去の作業ログ（flywheel#1669 で外したフォローアップの行）を読むためだけに残す。
 		return fmt.Sprintf("F-%d", id)
@@ -148,8 +150,8 @@ func (s *Store) ListActivities(ctx context.Context, challengeID *string) ([]Acti
 			// 差し戻しが log <C-ID> から見えなくなる。
 			// タスク（task。計画の承認で作る）も課題に従属するので、不可逆操作と同じく含める（flywheel#1669 で外したフォローアップの過去の行は、
 			// 元の表が無いので含めない）。
-			query += ` WHERE (entity = 'challenge' AND entity_id = ?) OR (entity = 'operation' AND entity_id IN (SELECT id FROM operation WHERE challenge_id = ?)) OR (entity = 'task' AND entity_id IN (SELECT id FROM task WHERE challenge_id = ?)) OR (entity = 'task_addition' AND entity_id IN (SELECT id FROM task_addition WHERE challenge_id = ?)) OR (entity = 'run' AND action LIKE 'contract\_%' ESCAPE '\' AND entity_id IN (SELECT id FROM run WHERE challenge_id = ?))`
-			args = append(args, *cid, *cid, *cid, *cid, *cid)
+			query += ` WHERE (entity = 'challenge' AND entity_id = ?) OR (entity = 'operation' AND entity_id IN (SELECT id FROM operation WHERE challenge_id = ?)) OR (entity = 'task' AND entity_id IN (SELECT id FROM task WHERE challenge_id = ?)) OR (entity = 'hold' AND entity_id IN (SELECT id FROM hold WHERE challenge_id = ?)) OR (entity = 'task_addition' AND entity_id IN (SELECT id FROM task_addition WHERE challenge_id = ?)) OR (entity = 'run' AND action LIKE 'contract\_%' ESCAPE '\' AND entity_id IN (SELECT id FROM run WHERE challenge_id = ?))`
+			args = append(args, *cid, *cid, *cid, *cid, *cid, *cid)
 		}
 		query += ` ORDER BY id ASC`
 

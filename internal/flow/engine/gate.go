@@ -409,6 +409,28 @@ func (e *Engine) NoteRequired(u *runstate.Unit, input string) bool {
 	return t != nil && readsNote(t)
 }
 
+// NoteDelivered は、unit が待っているゲートを input で解決するとき、添え書き（--note）が次のステップへ渡るか
+// （遷移が $gate.note を渡すか。必須かどうかは問わない）。渡らない選択肢への添え書きは、断らずに受け付けるが、どこにも届かない。
+func (e *Engine) NoteDelivered(u *runstate.Unit, input string) bool {
+	step := e.WaitingGate(u)
+	if step == nil {
+		return false
+	}
+	return passesNote(step.OnFor(input))
+}
+
+func passesNote(t *workflow.Transition) bool {
+	if t == nil {
+		return false
+	}
+	for _, b := range t.With {
+		if b.Value.Ref != nil && b.Value.Ref.Kind == workflow.RefGate && b.Value.Ref.Name == workflow.GateNote {
+			return true
+		}
+	}
+	return passesNote(t.Exhausted)
+}
+
 // readsNote は遷移が --note を必須にするか（$gate.note を渡し（$gate.approved_ref だけを渡す遷移は --note を求めない）、note: optional を宣言していない。#377）。
 func readsNote(t *workflow.Transition) bool {
 	if !t.NoteOptional {

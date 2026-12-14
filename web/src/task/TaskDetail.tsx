@@ -750,6 +750,11 @@ function Holds({ holds }: { holds: Hold[] }) {
                     対話での発言の要旨: {h.relay_quote}
                   </p>
                 ) : null}
+                {h.note_undelivered ? (
+                  <p data-testid="task-hold-note-undelivered">
+                    添えた文は作業者へ届いていません
+                  </p>
+                ) : null}
                 {h.replan ? (
                   <p data-testid="task-hold-replan">計画の作り直しへ回した</p>
                 ) : null}

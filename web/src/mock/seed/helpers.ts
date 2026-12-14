@@ -268,6 +268,7 @@ export const taskHold = (
   relay_quote: null,
   relay_session: null,
   replan: false,
+  note_undelivered: false,
   run_id: null,
   stop_kind: null,
   supervisor_findings: null,
