@@ -28,6 +28,7 @@ interface Agent {
 
 const nhBase = {
   budget_exhausted: [],
+  halted_cycles: [],
   challenges: [],
   discrepancies: [],
   operations: [],

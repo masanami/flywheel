@@ -14,6 +14,7 @@ export const WAITING_KINDS = [
   "budget",
   "triage",
   "slot",
+  "halted_cycle",
 ] as const;
 export type WaitingKind = (typeof WAITING_KINDS)[number];
 
@@ -26,6 +27,7 @@ export const WAITING_LABELS: Record<WaitingKind, string> = {
   budget: "予算の増額",
   triage: "トリアージ",
   slot: "スロットの片付け",
+  halted_cycle: "止まったサイクル",
 };
 
 // 種類のまとまり。承認の 3 種（計画・完了・不可逆操作）は同じまとまりで、ほかはまとまりを持たない。
@@ -90,6 +92,8 @@ export function waitingEntries(nh: StatusNeedsHuman) {
     budget: nh.budget_exhausted,
     triage: nh.triage,
     slot: nh.slots,
+    // 予算の増額（budget）とは別。サイクルの終わった理由が budget・stalled・error のとき core が 1 件返す。
+    halted_cycle: nh.halted_cycles,
   };
 }
 
@@ -104,6 +108,7 @@ export function waitingCounts(nh: StatusNeedsHuman): WaitingCounts {
     budget: entries.budget.length,
     triage: entries.triage.length,
     slot: entries.slot.length,
+    halted_cycle: entries.halted_cycle.length,
   };
 }
 

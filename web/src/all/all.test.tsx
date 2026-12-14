@@ -141,6 +141,7 @@ it("#806: waitingItems は、食い違いを課題ごとに 1 件にし、循環
     "a",
     {
       budget_exhausted: [],
+      halted_cycles: [],
       challenges: [],
       discrepancies: [
         {

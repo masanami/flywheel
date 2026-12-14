@@ -117,6 +117,35 @@ describe("compareWaiting", () => {
     expect(added).toHaveLength(1);
   });
 
+  it("止まったサイクルが増えると 1 回通知し、行き先はそのエージェントのあなた待ち。同じサイクルの印の変化は増えた待ちではない", () => {
+    const h = (id: string, stalled = false) => ({
+      cycle_id: id,
+      end_reason: "error",
+      stalled,
+    });
+    const added = addedAfter(
+      read({ alpha: {} }),
+      read({ alpha: { halted_cycles: [h("Y-1")] } }),
+    );
+    expect(ids(added)).toEqual(["alpha/halted_cycle/null"]);
+    expect(messageOf(added)).toMatchObject({
+      title: "あなた待ち: 止まったサイクル",
+      href: "#/a/alpha/waiting",
+    });
+    expect(
+      addedAfter(
+        read({ alpha: { halted_cycles: [h("Y-1")] } }),
+        read({ alpha: { halted_cycles: [h("Y-1", true)] } }),
+      ),
+    ).toEqual([]);
+    expect(
+      addedAfter(
+        read({ alpha: { halted_cycles: [h("Y-1")] } }),
+        read({ alpha: { halted_cycles: [h("Y-2")] } }),
+      ),
+    ).toHaveLength(1);
+  });
+
   it("スロットの鍵はスロットの識別", () => {
     const added = addedAfter(
       read({ alpha: { slots: [{ slot_id: "S-1" }] } }),

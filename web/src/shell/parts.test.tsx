@@ -42,6 +42,7 @@ afterEach(() => {
 
 const nh = (p: Partial<StatusNeedsHuman>): StatusNeedsHuman => ({
   budget_exhausted: [],
+  halted_cycles: [],
   challenges: [],
   discrepancies: [],
   operations: [],
@@ -50,7 +51,7 @@ const nh = (p: Partial<StatusNeedsHuman>): StatusNeedsHuman => ({
   ...p,
 });
 
-it("#803: あなたを待っているものの種類は 8 つで、全部に語があり、並びが決まっている", () => {
+it("#803: あなたを待っているものの種類は 9 つで、全部に語があり、並びが決まっている", () => {
   expect(WAITING_KINDS.map((k) => WAITING_LABELS[k])).toEqual([
     "計画の承認",
     "完了確認",
@@ -60,6 +61,7 @@ it("#803: あなたを待っているものの種類は 8 つで、全部に語�
     "予算の増額",
     "トリアージ",
     "スロットの片付け",
+    "止まったサイクル",
   ]);
 });
 
@@ -73,6 +75,7 @@ it("#803: 承認の 3 種（計画・完了・不可逆操作）は同じまと�
     ["budget", undefined],
     ["triage", undefined],
     ["slot", undefined],
+    ["halted_cycle", undefined],
   ]);
 });
 
