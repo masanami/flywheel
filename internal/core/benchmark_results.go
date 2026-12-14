@@ -65,6 +65,12 @@ type BenchmarkFlowResult struct {
 	Cost             BenchmarkMean
 	DurationSeconds  BenchmarkMean
 	LimitReworkCount BenchmarkMean
+	// CostPerPassed・DurationSecondsPerPassed は通過 1 試行あたりの費用（USD）・時間（秒）。数える試行の合計 ÷ 通過した試行の数。
+	// 通過が 0 か、費用・時間のどちらかに値の記録の無い試行がある（Cost・DurationSeconds の MissingTrials が 0 でない）ときは、両方とも nil。
+	CostPerPassed            *float64
+	DurationSecondsPerPassed *float64
+	// RunFinished はこの行のベンチマークの実行が終わったか（読んだ時点の状態が「終わった」。中断・止めてある・実行中は false）。
+	RunFinished bool
 }
 
 // BenchmarkMean は 1 試行あたりの値。
@@ -177,6 +183,7 @@ func benchmarkFlowResult(r BenchmarkRun, flow string) BenchmarkFlowResult {
 	out := BenchmarkFlowResult{RunID: r.ID, Flow: flow, RunDate: r.CreatedAt.In(time.Local).Format(MetricsDateLayout)}
 	models, efforts := map[string]map[string]bool{}, map[string]map[string]bool{}
 	var costs, durations, reworks []float64
+	out.RunFinished = r.State == BenchmarkStateFinished
 	for _, tr := range r.Trials {
 		if tr.Flow != flow {
 			continue
@@ -207,7 +214,26 @@ func benchmarkFlowResult(r BenchmarkRun, flow string) BenchmarkFlowResult {
 	out.Cost = benchmarkMean(costs, out.Trials)
 	out.DurationSeconds = benchmarkMean(durations, out.Trials)
 	out.LimitReworkCount = benchmarkMean(reworks, out.Trials)
+	// 費用か時間のどちらかに値の無い試行があれば、両方を null にする（値の記録の無い試行がある行）。
+	if len(costs) == out.Trials && len(durations) == out.Trials {
+		out.CostPerPassed = benchmarkPerPassed(costs, out.Trials, out.Passed)
+		out.DurationSecondsPerPassed = benchmarkPerPassed(durations, out.Trials, out.Passed)
+	}
 	return out
+}
+
+// benchmarkPerPassed は、数える試行 trials 件の値の合計を通過した試行の数 passed で割った値。
+// 通過が 0、または値の記録の無い試行がある（values が trials 件に満たない）ときは nil。
+func benchmarkPerPassed(values []float64, trials, passed int) *float64 {
+	if passed == 0 || len(values) < trials {
+		return nil
+	}
+	var sum float64
+	for _, v := range values {
+		sum += v
+	}
+	per := sum / float64(passed)
+	return &per
 }
 
 func addBenchmarkConditions(into map[string]map[string]bool, values map[string]string) {

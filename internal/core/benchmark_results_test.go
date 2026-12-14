@@ -467,3 +467,63 @@ func TestBenchmarkResults_SameStoreSameResult(t *testing.T) {
 		}
 	}
 }
+
+// AC-83d8f1c2: 通過 1 試行あたりの時間・費用は、数える試行の合計 ÷ 通過した試行の数（取り消した試行は数えない）。
+func TestBenchmarkResults_PerPassedIsTotalOverPassedTrials(t *testing.T) {
+	t.Parallel()
+	f := newBenchmarkFixture(t)
+	f.insertResultRun(t, resultRun{trials: []resultTrial{
+		{result: BenchmarkTrialPassed, cost: 1, seconds: 10},
+		{result: BenchmarkTrialFailed, cost: 2, seconds: 20},
+		{result: BenchmarkTrialPassed, cost: 3, seconds: 30},
+		{result: BenchmarkTrialCancelled, cost: 100, seconds: 1000},
+	}})
+	row := onlyRow(t, f.results(t, BenchmarkResultsOptions{}))
+	if row.CostPerPassed == nil || math.Abs(*row.CostPerPassed-3) > 1e-9 {
+		t.Errorf("CostPerPassed = %v, want 3", deref(row.CostPerPassed))
+	}
+	if row.DurationSecondsPerPassed == nil || math.Abs(*row.DurationSecondsPerPassed-30) > 1e-9 {
+		t.Errorf("DurationSecondsPerPassed = %v, want 30", deref(row.DurationSecondsPerPassed))
+	}
+}
+
+// AC-3bc32e86: 通過が 0 の行と、値の記録の無い試行がある行では、通過 1 試行あたりは nil。
+func TestBenchmarkResults_PerPassedIsNilWithoutPassedOrWithMissingValues(t *testing.T) {
+	t.Parallel()
+	f := newBenchmarkFixture(t)
+	f.insertResultRun(t, resultRun{trials: []resultTrial{{result: BenchmarkTrialFailed, cost: 1, seconds: 1}}})
+	f.insertResultRun(t, resultRun{trials: []resultTrial{
+		{result: BenchmarkTrialPassed, cost: 1, seconds: 1},
+		{result: BenchmarkTrialPassed, cost: -1}, // 値の記録が無い
+	}})
+	f.insertResultRun(t, resultRun{trials: []resultTrial{{result: BenchmarkTrialPassed, cost: 1, seconds: 1}}})
+	f.exec(t, `UPDATE benchmark_trial SET cost_usd = NULL WHERE benchmark_run_id = 3`) // 費用だけ欠けても時間も nil
+	r := f.results(t, BenchmarkResultsOptions{})
+	for _, row := range r.Tables[0].Rows {
+		if row.RunID == "BM-3" {
+			if row.CostPerPassed != nil || row.DurationSecondsPerPassed != nil {
+				t.Errorf("BM-3 per passed = %v, %v, want nil", deref(row.CostPerPassed), deref(row.DurationSecondsPerPassed))
+			}
+			continue
+		}
+		if row.CostPerPassed != nil || row.DurationSecondsPerPassed != nil {
+			t.Errorf("%s per passed = %v, %v, want nil", row.RunID, deref(row.CostPerPassed), deref(row.DurationSecondsPerPassed))
+		}
+	}
+}
+
+// AC-b02be7fd: run_finished は、その行の実行の状態が「終わった」ときだけ true。
+func TestBenchmarkResults_RunFinishedFollowsTheRunState(t *testing.T) {
+	t.Parallel()
+	f := newBenchmarkFixture(t)
+	f.insertResultRun(t, resultRun{trials: []resultTrial{{result: BenchmarkTrialPassed}}})
+	f.insertResultRun(t, resultRun{trials: []resultTrial{{result: BenchmarkTrialPassed}}})
+	f.exec(t, `UPDATE benchmark_run SET state = 'stopped', stop_reason = 'manual' WHERE id = 2`)
+	var got []bool
+	for _, row := range f.results(t, BenchmarkResultsOptions{}).Tables[0].Rows {
+		got = append(got, row.RunFinished)
+	}
+	if want := []bool{true, false}; !reflect.DeepEqual(got, want) {
+		t.Errorf("RunFinished = %v, want %v", got, want)
+	}
+}
