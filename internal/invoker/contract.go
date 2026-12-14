@@ -27,7 +27,9 @@ type rawContractStatus struct {
 	State           string          `json:"state"`
 	Summary         string          `json:"summary"`
 	RequestedAction json.RawMessage `json:"requested_action"`
-	Artifacts       []struct {
+	// note_delivered は任意の真偽（resume が添え書きを受けたときだけ出る）。真偽以外は型が合わない（malformed）。
+	NoteDelivered *bool `json:"note_delivered"`
+	Artifacts     []struct {
 		Kind string `json:"kind"`
 		Ref  string `json:"ref"`
 		// role は任意（文字列）。在って文字列でない（null を含む）と型が合わない（malformed）。
@@ -65,6 +67,7 @@ func decodeContractStatus(stdout []byte) (*core.ContractStatus, bool) {
 	st := &core.ContractStatus{
 		ContractVersion: raw.ContractVersion, RunID: raw.RunID, State: core.ContractState(raw.State), Summary: raw.Summary,
 	}
+	st.NoteDelivered = raw.NoteDelivered
 	if !isJSONNull(raw.RequestedAction) {
 		var ra struct {
 			Kind    string `json:"kind"`

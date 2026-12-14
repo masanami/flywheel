@@ -143,12 +143,12 @@ func TestContentHashOfAFallenBackAgentEqualsTheSharedOneOfTheSameContent(t *test
 // 足したので、その時点の値へ置き換えた（6 本の定義・指示文は変えていない。--always を渡すのは ticket-light-v2 だけ）。
 func TestContentHashOfDefinitionsWithoutMentionsIsUnchanged(t *testing.T) {
 	want := map[string]string{
-		"ticket":                           "2183ae03ca5b2dbc298b8eeb69396d560a0c374ca7705cbb11490197eaafd149",
-		"ticket-light":                     "fe1e93eb596d4f78f0bf6bc034397eaed864307b0af930ee174f13bc567c9e0b",
-		"ticket-codex":                     "3bf2424ff9ed38fa3bd973a7f030254e9890bd89a825a6421b248288d7479c5c",
-		"ticket-codex-claude-review":       "68319276915c3933f34e0637a64d7be872c62cb35b54cfc16410d9babdb16875",
-		"ticket-light-codex":               "c17263994b6e99046a8fc7f148febb9e0aa8321bb2afd8a12c25d7d9adc7b673",
-		"ticket-light-codex-claude-review": "701df6ca89d46dc1543909d7bc3f14ef4b1b9c7329f59ad3c5e01e93b2b81bd8",
+		"ticket":                           "738766b198197c1aa666ba1c537e0c6ecd48e08111d7b32a10efb84dc0259b09",
+		"ticket-light":                     "59ab7d97d9564669d9eb3ab54a2534db2ab0dfe5478a434f50e0e35b7670ca26",
+		"ticket-codex":                     "4084ce9ee0c361a896000aa165450381d88494ded0a4447c9d4b780547811371",
+		"ticket-codex-claude-review":       "ecc2a0508203e9322cf5dbe5539362ee4268d3d6969338cc8af06b2b7e988985",
+		"ticket-light-codex":               "fe7307dbf11a0eea7b4de722ecac1f768a9399ff1c202509575d31bde1e6bbf5",
+		"ticket-light-codex-claude-review": "54ae3a4cff47763875981f6c42b4c9af9d3ae2357d75edfe81707e8a8b2a0e51",
 	}
 	f := newFixture(t, "5.3.0")
 	env, _, _ := f.env()

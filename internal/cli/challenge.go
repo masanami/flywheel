@@ -568,6 +568,9 @@ func challengeDetailText(d *core.ChallengeDetail) string {
 			fmt.Fprintf(&b, "    選んだ選択肢: %s\n", escapeControl(*h.AnswerOption))
 		}
 		fmt.Fprintf(&b, "    回答者: %s (%s)\n", answeredBy, answeredAt)
+		if h.NoteUndelivered {
+			b.WriteString("    添えた文は作業者へ届いていない（選んだ選択肢が文を受け取らない。文は作業ログに残っている）\n")
+		}
 		if h.ClosedAt != nil && h.ClosedReason != "" {
 			fmt.Fprintf(&b, "    閉じた: %s\n", FormatTimestamp(*h.ClosedAt))
 			b.WriteString(indentLines(escapeControlKeepLines("閉じた理由: "+h.ClosedReason), "    "))

@@ -293,7 +293,7 @@ func TestTicketLightV2RunsTheHeavyCheckOnceAndTheLocalGateOnlyAfterAConflict(t *
 		t.Errorf("linux-ci.failed = %s, want one retry, then linux-ci-red", transitionText(tr))
 	}
 	if tr := v2.Step("linux-ci-red").OnFor("failed"); tr == nil || tr.Kind != workflow.TGoto || tr.Target != "fix" || tr.Limit != "rework" ||
-		bindingText(tr.With) != "failure=$steps.linux-ci.failure_log_excerpt" || tr.Exhausted == nil || tr.Exhausted.Reason != "linux_ci_red" {
+		bindingText(tr.With) != `failure=$steps.linux-ci.failure_log_excerpt,note=""` || tr.Exhausted == nil || tr.Exhausted.Reason != "linux_ci_red" {
 		t.Errorf("linux-ci-red.failed = %s, want fix limited by rework, then linux_ci_red", transitionText(tr))
 	}
 	// レビュー対応（respond）へ入るのは、待ち（レビュー待ち・人の判断待ち・続きの確認・時間切れの待ち）の答えからだけ。通常の道は review → land → cleanup。

@@ -193,7 +193,7 @@ steps:
     model: $models.main
     effort: $efforts.main
     session: continue:implement                     # Q11: 差し戻し系の既定は continue（shadow の M1・M3 で見直す）
-    with: { failure: $edge.failure }
+    with: { failure: $edge.failure, note: $edge.note }
     output: schemas/fix-result.json
     budget_usd: 8
     timeout: 60m
@@ -262,7 +262,7 @@ steps:
     requested_action: 品質ゲートが落ちた（落ちた出力の末尾は、この待ちの詳細）。変更の中身が原因なら fix（落ちた出力を付けて、直すステップへ回す）。変更と関係しない原因（機械が混んでいた・入出力のエラー・不安定な試験）と読めるなら rerun（品質ゲートだけを回し直す。コミットが同じなら、宣言の回し直し用のコマンドで落ちた分だけを回す）。止めるなら abort
     inputs: [fix, rerun, abort]
     on:
-      fix: { goto: fix, with: { failure: $steps.quality.failure_excerpt },
+      fix: { goto: fix, with: { failure: $steps.quality.failure_excerpt, note: $gate.note }, note: optional,
              limit: rework, exhausted: { fail: quality_gate_red } }
       rerun: { goto: quality, limit: quality_rerun, exhausted: { fail: quality_gate_rerun_exhausted } }
       abort: { fail: quality_gate_red }
@@ -304,7 +304,7 @@ steps:
       green: linux-ci                               # #1536: Linux で壊れうる変更なら、レビュー待ちの前に Linux の CI を回す（linux-ci）
       none:  linux-ci                               # CI 未設定は green 相当
       skipped: linux-ci                               # #363: 宣言が after-merge。PR では CI が走らない（マージの後だけ。待たない）
-      red:   { goto: fix, with: { failure: $steps.ci.failure_log_excerpt },
+      red:   { goto: fix, with: { failure: $steps.ci.failure_log_excerpt, note: "" },
                limit: rework, exhausted: { fail: ci_red } }
       red_no_log: { gate: ci-pending }              # #278: 何を直すかの入力が無いので fix へ送らない（W1）
       timeout: { retry: 1, exhausted: { gate: ci-pending } }   # Q10: 失敗にせずラウンドを区切る
@@ -323,7 +323,7 @@ steps:
       passed: review                                # 記録（run の URL・結論・コミット）を残してレビュー待ちへ
       unverified: review                            # Linux 未確認（起動できない・結果が取れない・待ちきれない）。止めずに、記録を残して人の判断へ回す（#1490）
       failed_no_log: review                         # 落ちたが失敗ログが無い。直す入力が無いので fix へは送らず、記録を残して人の判断へ回す
-      failed: { goto: fix, with: { failure: $steps.linux-ci.failure_log_excerpt },
+      failed: { goto: fix, with: { failure: $steps.linux-ci.failure_log_excerpt, note: "" },
                 limit: rework, exhausted: { fail: linux_ci_red } }
 
   ci-pending:                                       # CI を待ちきれなかった・失敗ログの無い red（新情報が無いので fix へは送らない。W1）
@@ -576,7 +576,7 @@ steps:
       報告が表示されていない場合は、報告を取れていません。実行記録 .flywheel/flow/runs/<実行の識別>/ と flywheel flow status <実行の識別> のコマンドで確かめ、判断に必要な情報がそろうまでは続行しないでください。
     inputs: [follow-decision, abort]
     on:
-      follow-decision: { goto: fix, with: { failure: $gate.note } }  # 人の指示文を修正ステップへ
+      follow-decision: { goto: fix, with: { failure: $gate.note, note: "" } }  # 人の指示文を修正ステップへ
       abort: { fail: aborted_by_human }
 
   cleanup:

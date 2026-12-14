@@ -101,3 +101,21 @@ func TestTransitionPassesALiteralWithTheNote(t *testing.T) {
 		t.Fatalf("edge = %v", edge)
 	}
 }
+
+// NoteDelivered は、選んだ入力の遷移が添え書きを次のステップへ渡すか（flywheel#1954）。渡す遷移は必須でも任意でも真、
+// 渡さない遷移（stop）は、添え書きを断らずに受け付けるが、どこにも届かないので偽。
+func TestNoteDeliveredFollowsTheTransition(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "log")
+	st, e := start(t, "gate-note", map[string]any{"log": log})
+	u := st.Unit(MainUnit)
+	for input, want := range map[string]bool{"again": true, "strict": true, "from_human": true, "stop": false} {
+		if got := e.NoteDelivered(u, input); got != want {
+			t.Errorf("NoteDelivered(%s) = %v, want %v", input, got, want)
+		}
+	}
+	// 渡さない遷移に添え書きを添えても、拒否せず受け付けて進む。
+	st = mustResolve(t, e, Resolution{Input: "stop", HasInput: true, Note: "届かない文", HasNote: true})
+	if st.Status != runstate.StatusSucceeded {
+		t.Fatalf("status = %s, want succeeded", st.Status)
+	}
+}

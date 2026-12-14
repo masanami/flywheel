@@ -45,7 +45,9 @@ type fakeContractClient struct {
 	// resumeOut・cancelOut は resume・cancel が返す値。
 	resumeOut ContractLaunchOutput
 	// onResume は resume のコマンドが動いている間に行うこと（nil なら何もしない）。
-	onResume  func()
+	onResume func()
+	// resumeFn が nil でなければ、resume の引数から返す値を決める（resumeOut より先に使う）。
+	resumeFn  func(cmd []string) ContractLaunchOutput
 	cancelOut ContractLaunchOutput
 	// startOut・queue は呼び出しのたびに返す値（queue が空なら last を返す）。
 	startOut ContractLaunchOutput
@@ -130,6 +132,9 @@ func (f *fakeContractClient) Resume(_ context.Context, in ContractLaunchInput) (
 	f.recordWorkDir("resume", in.WorkDir)
 	if f.onResume != nil {
 		f.onResume()
+	}
+	if f.resumeFn != nil {
+		return f.resumeFn(in.Command), nil
 	}
 	return f.resumeOut, nil
 }
