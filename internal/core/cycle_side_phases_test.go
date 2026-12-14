@@ -181,8 +181,8 @@ func TestCycleSides_PlanningProceedsWhileTheImplementationIsRunning(t *testing.T
 	f.client.mu.Unlock()
 	execRes := finishExec()
 	assertPhases(t, execRes, CycleSideExec, execPhases)
-	if got := f.status(t, f.cid); got != StatusAwaitingCompletionApproval {
-		t.Errorf("A = %s, want awaiting_completion_approval", got)
+	if got := f.status(t, f.cid); got != StatusDone {
+		t.Errorf("A = %s, want done（人の承認を待たずに完了へ進む。flywheel#1975）", got)
 	}
 	if len(f.client.starts) != 1 {
 		t.Errorf("starts = %d, want 1", len(f.client.starts))
@@ -215,8 +215,8 @@ func TestCycleSides_VerificationProceedsWhileThePlanJudgmentIsRunning(t *testing
 
 	execRes := f.runCycle(t, f.sideInput(CycleSideExec, inv))
 
-	if got := f.status(t, f.cid); got != StatusAwaitingCompletionApproval {
-		t.Errorf("A = %s, want awaiting_completion_approval", got)
+	if got := f.status(t, f.cid); got != StatusDone {
+		t.Errorf("A = %s, want done（人の承認を待たずに完了へ進む。flywheel#1975）", got)
 	}
 	if f.judgedCount(JudgmentJ1) != 1 || f.judgedCount(JudgmentJ2) != 0 {
 		t.Errorf("the exec side classified or planned: judged %v", f.judged)

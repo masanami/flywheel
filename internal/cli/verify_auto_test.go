@@ -402,15 +402,15 @@ func withPRMergeability(routes []fakeGHRoute, mergeableJSON, state string) []fak
 	return out
 }
 
-// #629: 偽の gh の PR の応答（mergeable=false・dirty）から、CLI の入口（verify --auto）→ adapter の取得 →
-// core の区画「PR のマージ可否」→ J5 の標準入力・J5 の判定（met）の置き換え → 課題が完了確認待ちに入らない、
-// までを 1 本で通す。core の偽の実装の単体試験だけで済ませない。
-func TestVerifyAuto_ConflictingPR_ReachesJ5StdinAndTheChallengeDoesNotAwaitApproval(t *testing.T) {
+// #629・flywheel#1975: 偽の gh の PR の応答（mergeable=false・dirty）から、CLI の入口（verify --auto）→ adapter の取得 →
+// core の区画「PR のマージ可否」→ J5 の標準入力、までを 1 本で通す。衝突していても、J5 の判定（met）は置き換わらず、
+// 判定のとおりに完了確認待ちへ進む（衝突は、入れる所でフローが宛先を取り込んで解く）。core の偽の実装の単体試験だけで済ませない。
+func TestVerifyAuto_ConflictingPR_ReachesJ5StdinAndTheVerdictIsNotOverridden(t *testing.T) {
 	ws := setupWorkspaceWithPosition(t)
 	id := newVerifyingForCase(t, ws, true)
 	withFakeGHRoutesOnPATH(t, withPRMergeability(ghChecksRoutes("open", checkRunsComplete), "false", "dirty"))
 	stdinLog := t.TempDir() + "/j5-stdin.log"
-	route := j5Route("met", nil, nil) // J5 がコンフリクトを見落として met を返しても
+	route := j5Route("met", nil, nil)
 	route.StdinLogPath = stdinLog
 	putRoutedFakeClaudeOnPATH(t, []fakeClaudeRoute{route}, "")
 
@@ -419,12 +419,12 @@ func TestVerifyAuto_ConflictingPR_ReachesJ5StdinAndTheChallengeDoesNotAwaitAppro
 	if len(items) != 1 {
 		t.Fatalf("items = %v", items)
 	}
-	if item := items[0].(map[string]any); item["result"] != "succeeded" || item["outcome"] != "not_met" || item["status"] != "in_progress" {
-		t.Errorf("item = %v, want not_met / in_progress", item)
+	if item := items[0].(map[string]any); item["result"] != "succeeded" || item["outcome"] != "met" || item["status"] != "awaiting_completion_approval" {
+		t.Errorf("item = %v, want met / awaiting_completion_approval", item)
 	}
 	show := runJSON(t, ws, "show", id)
-	if got := show["challenge"].(map[string]any)["status"]; got != "in_progress" {
-		t.Errorf("status = %v, want in_progress (not awaiting_completion_approval)", got)
+	if got := show["challenge"].(map[string]any)["status"]; got != "awaiting_completion_approval" {
+		t.Errorf("status = %v, want awaiting_completion_approval", got)
 	}
 	if holds := show["holds"].([]any); len(holds) != 0 {
 		t.Errorf("holds = %v, want none (no question to a human)", holds)

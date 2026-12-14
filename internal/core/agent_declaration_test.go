@@ -60,8 +60,8 @@ func TestLoadAgentDeclaration_FileNotFoundUsesAllDefaults(t *testing.T) {
 	if decl.MaxParallelRuns != 2 {
 		t.Errorf("MaxParallelRuns = %v, want 2", decl.MaxParallelRuns)
 	}
-	if decl.ReworkLimit != 3 {
-		t.Errorf("ReworkLimit = %v, want 3", decl.ReworkLimit)
+	if decl.ReworkLimit != 2 {
+		t.Errorf("ReworkLimit = %v, want 2", decl.ReworkLimit)
 	}
 	if decl.FailureLimit != 2 {
 		t.Errorf("FailureLimit = %v, want 2", decl.FailureLimit)

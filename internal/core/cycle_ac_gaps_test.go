@@ -28,18 +28,20 @@ func (c *statusProbeClient) Status(ctx context.Context, in ContractLaunchInput) 
 }
 
 // #988 AC-43: サイクルの記録の rounds は、通した回りの数とちょうど等しい（下限ではなく厳密な一致）。
-// 回りの数が決まる設定で比べる: 落ち着いて終わるサイクルは、最後の回りを除く各回りの後に待ちが 1 回あるので、回りの数は待ちの数 + 1。
+// 回りの数が決まる設定で比べる: 落ち着いて終わるサイクルは、完了へ進んだ回りと最後の回りを除く各回りの後に待ちが 1 回あるので、回りの数は待ちの数 + 2。
 // 何も無いサイクルは 1 回。stalled で終わるサイクル（進みのあった回り + 進みの無い回り 3 回）の数は、
 // TestRunCycle_Rounds_UnreadableApprovedChecksStall が固定する。
 func TestRunCycle_AC43_RoundsEqualsTheNumberOfRoundsRun(t *testing.T) {
 	t.Parallel()
-	t.Run("settled: rounds = waits + 1, in the result and in the stored record", func(t *testing.T) {
+	t.Run("settled: rounds = waits + 2, in the result and in the stored record", func(t *testing.T) {
 		t.Parallel()
 		f := newRoundsFixture(t)
 		f.startOut(contractOut(ContractStateRunning, nil, nil))
 		f.reads(contractOut(ContractStateRunning, nil, nil), reviewWaitOut())
 		res := f.runCycle(t, f.input(f.invoker(t)))
-		want := len(f.waited()) + 1
+		// 「満たした」の回りは、人の承認を待たずに完了へ進む（flywheel#1975）ので、待ちを挟まずに次の回り（反映の段が進める回り）へ続く。
+		// 待ちが無いのは、その回りの後と、最後の回りの後の 2 つ。
+		want := len(f.waited()) + 2
 		if want < 3 {
 			t.Fatalf("waits = %d: the setup must run several rounds", want-1)
 		}

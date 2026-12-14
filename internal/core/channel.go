@@ -11,10 +11,10 @@ const ChannelCLI Channel = "cli"
 // ChannelInvoker は判断点の出力によって core の遷移が呼ばれたことを表す経路
 // （#84。docs/features/m3-invoker-delegation.md §判断点の共通の規則
 // 「判断点の出力による変更の作業ログは、経路を invoker…とし」）。
-// verificationRegistry（verification.go）にこの経路の本人確認つきの組み合わせを
-// 一切登録しないことで、「経路 invoker からは本人確認つきの操作（承認・
-// 差し戻し・保留への回答）を受け付けない」（同節）を、Verify の登録簿検査
-// （既存の fail-closed 機構）だけで満たす。新しい特別扱いのコードは足さない。
+// 「経路 invoker からは本人確認つきの操作（承認・差し戻し・保留への回答）を受け付けない」（同節）は、
+// 公開の入口 Verify がこの経路を受けないことで満たす。登録簿（verification.go）にある (invoker, none) の組は、
+// 完了の検証が「満たした」とした課題を core が自分で完了へ進めるとき（completion_auto.go。flywheel#1975）だけに使い、
+// 受ける操作は保留を外した完了確認だけ。
 const ChannelInvoker Channel = "invoker"
 
 // ChannelUI は UI（flywheel serve の HTTP API）から呼び出されたことを表す経路

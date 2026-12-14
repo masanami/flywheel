@@ -313,8 +313,8 @@ func TestRunCycle_Y10_ReleaseClosesTheSourceAndVerifyStillRunsInTheSameCycle(t *
 	if len(verify.NotStarted) != 0 || len(verify.Items) != 1 || verify.Items[0].ChallengeID != "C-1" || verify.Items[0].Outcome != "met" {
 		t.Fatalf("verify phase = %+v, want J5 met on C-1 in the same cycle", verify)
 	}
-	if got := f.detail(t, "C-1").Status; got != StatusAwaitingCompletionApproval {
-		t.Errorf("status = %s, want awaiting completion approval", got)
+	if got := f.detail(t, "C-1").Status; got != StatusDone {
+		t.Errorf("status = %s, want done（人の承認を待たずに完了へ進む。flywheel#1975）", got)
 	}
 }
 

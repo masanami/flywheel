@@ -85,10 +85,10 @@ func TestCycle_AllFivePhases_DelegatesAndVerifiesInTheSameCycleWithOnlyGETs(t *t
 	}
 	verify := cyclePhase(t, doc, "verify")
 	vitems := phaseItems(t, verify)
-	if verify["skipped"] != false || len(vitems) != 1 || vitems[0]["challenge_id"] != id || vitems[0]["outcome"] != "met" || vitems[0]["status"] != "awaiting_completion_approval" {
-		t.Errorf("verify phase = %v, want J5 on the challenge that became verifying in this cycle", verify)
+	if verify["skipped"] != false || len(vitems) != 1 || vitems[0]["challenge_id"] != id || vitems[0]["outcome"] != "met" || vitems[0]["status"] != "done" {
+		t.Errorf("verify phase = %v, want J5 on the challenge that became verifying in this cycle (met -> done without the owner's approval. flywheel#1975)", verify)
 	}
-	if got := challengeStatusOf(t, ws, id); got != "awaiting_completion_approval" {
+	if got := challengeStatusOf(t, ws, id); got != "done" {
 		t.Errorf("status = %s", got)
 	}
 	if got := challengeStatusOf(t, ws, "C-2"); got != "awaiting_plan_approval" {

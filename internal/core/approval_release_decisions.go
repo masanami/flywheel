@@ -73,17 +73,25 @@ type ReleaseDecision struct {
 // mergedUnapproved は release の ID について、直前の試行の結果が merged_unapproved かを返す。allowHuman は単独の承認で、
 // 取り込みだけか判定できない（人間待ち）の head を、人が根拠を見て承認できるものとして対象にするか。
 func DecideReleases(ctx context.Context, ws string, src ReleaseHeadSources, ops []IrreversibleOperation, verified func(id string) (string, bool), mergedUnapproved func(id string) bool, allowHuman bool) ([]ReleaseDecision, error) {
-	declared := map[string]bool{}
 	decl, err := LoadConnectorsDeclaration(ws)
 	switch {
 	case err == nil:
+	case errors.Is(err, ErrConfigNotFound):
+		// 宣言が無ければ、どのリポジトリも宣言に無い。
+		decl = nil
+	default:
+		return nil, err
+	}
+	return decideReleases(ctx, decl, src, ops, verified, mergedUnapproved, allowHuman), nil
+}
+
+// decideReleases は DecideReleases の本体。decl は読み込み済みの宣言（nil なら、どのリポジトリも宣言に無い）。
+func decideReleases(ctx context.Context, decl *ConnectorsDeclaration, src ReleaseHeadSources, ops []IrreversibleOperation, verified func(id string) (string, bool), mergedUnapproved func(id string) bool, allowHuman bool) []ReleaseDecision {
+	declared := map[string]bool{}
+	if decl != nil {
 		for _, r := range decl.Repos {
 			declared[strings.ToLower(r.Remote)] = true
 		}
-	case errors.Is(err, ErrConfigNotFound):
-		// 宣言が無ければ、どのリポジトリも宣言に無い。
-	default:
-		return nil, err
 	}
 
 	out := make([]ReleaseDecision, len(ops))
@@ -130,7 +138,7 @@ func DecideReleases(ctx context.Context, ws string, src ReleaseHeadSources, ops 
 			}
 		}
 	}
-	return out, nil
+	return out
 }
 
 // DecideCompletionReleases は完了確認（保留なし）の ① の判定。p.PendingReleases が無ければ nil。
@@ -138,12 +146,18 @@ func DecideCompletionReleases(ctx context.Context, ws string, src ReleaseHeadSou
 	if len(p.PendingReleases) == 0 {
 		return nil, nil
 	}
-	return DecideReleases(ctx, ws, src, p.PendingReleases, func(id string) (string, bool) {
-		v, ok := p.VerifiedHeadSHAs[id]
-		return v, ok
-	}, func(id string) bool {
-		return p.ReapprovalForbidden[id]
-	}, false)
+	verified, forbidden := completionReleaseLookups(p)
+	return DecideReleases(ctx, ws, src, p.PendingReleases, verified, forbidden, false)
+}
+
+// completionReleaseLookups は、完了確認の要約 p から、release の ID ごとの検証の head と、承認し直せないかを引く口を作る。
+func completionReleaseLookups(p *ApprovalPreview) (verified func(id string) (string, bool), forbidden func(id string) bool) {
+	return func(id string) (string, bool) {
+			v, ok := p.VerifiedHeadSHAs[id]
+			return v, ok
+		}, func(id string) bool {
+			return p.ReapprovalForbidden[id]
+		}
 }
 
 // assessVerifiedHeadMismatch は、取得した head が検証の head（verified）と異なる release を評価する。

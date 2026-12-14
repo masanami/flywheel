@@ -1133,6 +1133,9 @@ type J5AutoInput struct {
 	// 取り直す回数と間隔。0 なら取り直さない。
 	MergeableRetries  int
 	MergeableInterval time.Duration
+	// CompleteWithoutApproval が真なら、課題の検証が「満たした」で完了確認待ちへ進んだ課題を、人の承認を待たずに完了へ進める
+	// （completion_auto.go。flywheel#1975）。サイクルの検証の段が真にする。進めない条件に当たった課題は、完了確認待ちに残る。
+	CompleteWithoutApproval bool
 }
 
 // VerifyAutoJ5 は `flywheel verify --auto [<C-ID>]` の本体（J5）。対象の選び方・CI の待ち・入力・
@@ -1429,70 +1432,50 @@ func (s *Store) verifyTarget(ctx context.Context, in J5AutoInput, jc *JudgmentCy
 	if err != nil {
 		return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedUpstreamFetchFailed, Detail: err.Error()}, nil
 	}
-	// 品質ゲートの記録が PR の先頭の版でなければ、J5 を呼ばずに、core が品質ゲートを回し直させる not_met の出力で閉じる（#1535）。
-	// CI の完了も、予算も、PR の中身の取り出しも要らない（判断の呼び出しは起動しない）。
-	// 古い記録の候補で、マージ可否が未判定（push の直後に多い）の PR があれば、置き換えるかを決める前に取り直す
-	// （コンフリクトでないと確かめられないまま置き換えない）。
-	if _, stale := staleQualityHead(vc.Quality, prs); stale && len(unconfirmedMergeability(prs)) > 0 {
-		prs = refreshUnknownMergeability(ctx, in.Checks, prs, in.MergeableRetries, in.MergeableInterval)
-	}
-	requality, err := s.requalityBeforeJ5(ctx, vc, prs, in.AgentDecl.ReworkLimit)
-	if err != nil {
-		return nil, nil, err
-	}
+	// 見るのは中身（受入基準と差分）だけ（flywheel#1975）。品質ゲートの記録が PR の先頭の版でないこと・PR が宛先と衝突していることでは、
+	// 「満たしていない」にしない（前は core が J5 の出力を置き換えて差し戻していた。衝突とゲートは、入れる所でフローと反映の段が見る）。
 	var (
 		j5Budget float64
 		sections []JudgmentDataSection
 		workDir  string
-		invoker  = in.Invoker
 	)
-	if requality != nil {
-		out, err := requalityOutput(*requality)
-		if err != nil {
-			return nil, nil, err
-		}
-		invoker, j5Budget = requalityInvoker{output: out}, requalityJudgmentBudgetUSD
-		sections = []JudgmentDataSection{{Label: labelRequality, Content: requalityReason(*requality)}}
-	} else {
-		if waitURL := pendingPullRequestURL(prs); waitURL != "" {
-			return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedWaitingExternal, Detail: waitURL}, nil
-		}
-		prs = refreshUnknownMergeability(ctx, in.Checks, prs, in.MergeableRetries, in.MergeableInterval)
-		// 取り直しは PR を丸ごと差し替える（その間に push があればチェックも変わりうる）ので、CI の完了を確かめ直す。
-		if waitURL := pendingPullRequestURL(prs); waitURL != "" {
-			return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedWaitingExternal, Detail: waitURL}, nil
-		}
-		// 課題の単位の確かめは、PR の head の昇格前の検査が通った記録が届くまで、保留を立てずに次へ回す。
-		ns := promotionGateWait(ch.ID, vc.Promotion, prs)
-		if err := s.markPromotionGateAwaited(ctx, vc.Promotion, ns != nil); err != nil {
-			return nil, nil, err
-		}
-		if ns != nil {
-			return nil, ns, nil
-		}
-
-		j5Budget = in.AgentDecl.JudgmentBudgetFor(JudgmentJ5)
-		if err := s.checkCycleBudget(ctx, in.CycleID, j5Budget); err != nil {
-			if reason, ok := cycleRefusal(err); ok && jc != nil {
-				return nil, &NotStarted{ChallengeID: ch.ID, Reason: reason}, nil
-			}
-			return nil, nil, err
-		}
-		head, notStarted := s.prepareJ5Head(ctx, in, ch.ID, prs)
-		if notStarted != nil {
-			return nil, notStarted, nil
-		}
-		defer head.remove(ctx)
-		vc.ArtifactDescriptionRead = head.DescriptionRead
-		sections, notStarted = prepareJ5(ctx, in.Upstream, vc, prs, head.Sections, memoryIndexSections(s.workspace, in.AgentDecl))
-		if notStarted != nil {
-			return nil, notStarted, nil
-		}
-		workDir = head.WorkDir
+	if waitURL := pendingPullRequestURL(prs); waitURL != "" {
+		return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedWaitingExternal, Detail: waitURL}, nil
+	}
+	prs = refreshUnknownMergeability(ctx, in.Checks, prs, in.MergeableRetries, in.MergeableInterval)
+	// 取り直しは PR を丸ごと差し替える（その間に push があればチェックも変わりうる）ので、CI の完了を確かめ直す。
+	if waitURL := pendingPullRequestURL(prs); waitURL != "" {
+		return nil, &NotStarted{ChallengeID: ch.ID, Reason: NotStartedWaitingExternal, Detail: waitURL}, nil
+	}
+	// 課題の単位の確かめは、PR の head の昇格前の検査が通った記録が届くまで、保留を立てずに次へ回す。
+	ns := promotionGateWait(ch.ID, vc.Promotion, prs)
+	if err := s.markPromotionGateAwaited(ctx, vc.Promotion, ns != nil); err != nil {
+		return nil, nil, err
+	}
+	if ns != nil {
+		return nil, ns, nil
 	}
 
+	j5Budget = in.AgentDecl.JudgmentBudgetFor(JudgmentJ5)
+	if err := s.checkCycleBudget(ctx, in.CycleID, j5Budget); err != nil {
+		if reason, ok := cycleRefusal(err); ok && jc != nil {
+			return nil, &NotStarted{ChallengeID: ch.ID, Reason: reason}, nil
+		}
+		return nil, nil, err
+	}
+	head, notStarted := s.prepareJ5Head(ctx, in, ch.ID, prs)
+	if notStarted != nil {
+		return nil, notStarted, nil
+	}
+	defer head.remove(ctx)
+	vc.ArtifactDescriptionRead = head.DescriptionRead
+	sections, notStarted = prepareJ5(ctx, in.Upstream, vc, prs, head.Sections, memoryIndexSections(s.workspace, in.AgentDecl))
+	if notStarted != nil {
+		return nil, notStarted, nil
+	}
+	workDir = head.WorkDir
 	expectedCount := 0
-	if vc.TaskScope == nil && requality == nil && len(conflictingPullRequests(prs)) == 0 {
+	if vc.TaskScope == nil {
 		expectedCount = len(vc.Challenge.Expected)
 	}
 	planVersion := int64(vc.Plan.Version)
@@ -1503,7 +1486,7 @@ func (s *Store) verifyTarget(ctx context.Context, in J5AutoInput, jc *JudgmentCy
 		TimeoutSec:   in.AgentDecl.TimeoutSec.Judgment,
 		Sections:     sections,
 		OutputSchema: j5OutputSchemaForExpected(expectedCount),
-		Invoker:      invoker,
+		Invoker:      in.Invoker,
 		PlanVersion:  &planVersion,
 		WorkDir:      workDir,
 	}
@@ -1511,7 +1494,7 @@ func (s *Store) verifyTarget(ctx context.Context, in J5AutoInput, jc *JudgmentCy
 		runIn.TaskID = taskIDPtr(vc.Task)
 	}
 	res, notStarted, err := s.runJ5Correctable(ctx, in, jc, runIn, expectedCount, vc.TaskScope != nil, func(ctx context.Context, v *j5ValidatedOutput) (bool, error) {
-		if vc.TaskScope != nil || len(conflictingPullRequests(prs)) > 0 {
+		if vc.TaskScope != nil {
 			return false, nil
 		}
 		// 実際に人の操作が必要、または未実行の反映がなく不足する条件がある
@@ -1549,15 +1532,6 @@ func (s *Store) verifyTarget(ctx context.Context, in J5AutoInput, jc *JudgmentCy
 			}
 		}
 		structured := res.StructuredOutput
-		// コンフリクトの PR があれば、J5 の判定に関わらず core がコンフリクトによる差し戻しの not_met に置き換える（課題は承認待ちにも
-		// 人への保留にも進まず、進行中へ戻る。差し戻しの上限と発生には数えない）。
-		overridden, err := s.overrideForConflict(ctx, res.RunID, structured, prs)
-		if err != nil {
-			return nil, nil, err
-		}
-		if overridden != nil {
-			structured = overridden
-		}
 		var outcome string
 		var status *string
 		var finalResult RunResult
@@ -1572,6 +1546,16 @@ func (s *Store) verifyTarget(ctx context.Context, in J5AutoInput, jc *JudgmentCy
 			return nil, nil, err
 		}
 		item.Outcome, item.Status, item.Result = outcome, status, finalResult
+		if in.CompleteWithoutApproval && vc.TaskScope == nil && status != nil && *status == string(StatusAwaitingCompletionApproval) {
+			done, err := s.completeAfterVerification(ctx, res.ChallengeID, ReleaseHeadSources{Checks: in.Checks, Compare: in.Compare}, in.AgentDecl, in.Connectors)
+			if err != nil {
+				return nil, nil, err
+			}
+			if done {
+				st := string(StatusDone)
+				item.Status = &st
+			}
+		}
 	}
 	return item, nil, nil
 }
