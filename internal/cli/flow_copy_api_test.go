@@ -76,7 +76,8 @@ func startFlowCopyServe(t *testing.T) *flowCopyEnv {
 	// 複製は、この試験のバイナリ自身を `flow copy --json` の子として起動して行う（TestMain が flow の入口を受ける）。プラグインの偽は PATH の先頭に置く。
 	t.Setenv("PATH", e.bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	srv.SetFlowCopier(invoker.NewLauncherWithLookPath(func(name string) (string, error) { return name, nil }))
-	srv.SetFlowReader(nil, os.Args[0])
+	srv.SetFlowSaver(invoker.NewLauncherWithLookPath(func(name string) (string, error) { return name, nil }))
+	srv.SetFlowReader(invoker.NewLauncherWithLookPath(func(name string) (string, error) { return name, nil }), os.Args[0])
 	srv.SetWorkspaceGit(git.NewWorkspace())
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve() }()

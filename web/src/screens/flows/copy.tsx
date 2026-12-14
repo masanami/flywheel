@@ -26,7 +26,12 @@ export type CopyControl = {
   // 複製を呼んでいる間の、元の内部の名前。
   busy: string | null;
   // connectors を渡せば、それを知らせのコマンドに使う（詳細は自分の応答の値を渡す）。無ければ一覧の値。
-  copy: (flow: string, connectors?: readonly string[]) => void;
+  // then を渡せば、複製に成功したときに結果を渡して呼ぶ（「複製して直す」が複製した先の詳細へ移る）。
+  copy: (
+    flow: string,
+    connectors?: readonly string[],
+    then?: (result: FlowCopyResponse) => void,
+  ) => void;
 };
 
 export function useFlowCopy(
@@ -38,7 +43,11 @@ export function useFlowCopy(
   const [notice, setNotice] = useState<CopyNotice | null>(null);
   // 二重に押されても 1 回しか呼ばない（描画を待たずに守る）。
   const inFlight = useRef(false);
-  const copy = (flow: string, own?: readonly string[]) => {
+  const copy = (
+    flow: string,
+    own?: readonly string[],
+    then?: (result: FlowCopyResponse) => void,
+  ) => {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(flow);
@@ -53,6 +62,7 @@ export function useFlowCopy(
           connectors: [...(own ?? connectors)],
         });
         onCopied();
+        then?.(result);
       },
       (error) => {
         inFlight.current = false;

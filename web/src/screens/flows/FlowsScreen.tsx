@@ -127,6 +127,8 @@ export function FlowsScreen({
           agentName={agentName}
           result={result}
           copy={control}
+          query={query}
+          go={go}
         />
       </div>
     </section>
@@ -142,6 +144,8 @@ function FlowsPanel({
   agentName,
   result,
   copy,
+  query,
+  go,
 }: {
   tab: FlowTab;
   flow: string | undefined;
@@ -150,6 +154,8 @@ function FlowsPanel({
   agentName: string;
   result: ScreenData<FlowListResponse>;
   copy: CopyControl;
+  query?: Query;
+  go: (r: Route, opts?: { replace?: boolean }) => void;
 }) {
   if (tab === "compare")
     return <CompareTab agentName={agentName} flows={result} />;
@@ -159,7 +165,15 @@ function FlowsPanel({
     return <p data-testid="flow-detail-empty">{DETAIL_EMPTY_TEXT}</p>;
   // 詳細は、フロー 1 つの定義を API から読むので、一覧の読み取りを待たない。
   if (tab === "detail" && flow !== undefined)
-    return <FlowDetailTab agentName={agentName} flow={flow} copy={copy} />;
+    return (
+      <FlowDetailTab
+        agentName={agentName}
+        flow={flow}
+        copy={copy}
+        query={query}
+        go={go}
+      />
+    );
   if (result.state === "loading") return <Loading />;
   if (result.state === "error")
     return <ErrorText error={result.error} testId="flows-error" />;

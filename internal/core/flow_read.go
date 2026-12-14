@@ -184,11 +184,13 @@ type FlowShowCheck struct {
 
 // FlowShowDoc は flow show の出力。
 type FlowShowDoc struct {
-	Name        string          `json:"name"`
-	DisplayName string          `json:"display_name"`
-	Check       FlowShowCheck   `json:"check"`
-	Limits      []FlowShowLimit `json:"limits"`
-	Steps       []FlowShowStep  `json:"steps"`
+	// DefinitionVersion は保存（flow save）へ読んだバージョンとして渡す値。フォルダーの形のワークスペースの定義だけが持つ（ほかは nil）。
+	DefinitionVersion *string         `json:"definition_version"`
+	Name              string          `json:"name"`
+	DisplayName       string          `json:"display_name"`
+	Check             FlowShowCheck   `json:"check"`
+	Limits            []FlowShowLimit `json:"limits"`
+	Steps             []FlowShowStep  `json:"steps"`
 }
 
 // FlowShowOutput は flow show 1 回の結果。
@@ -273,6 +275,8 @@ type FlowDetail struct {
 	Limits   []FlowShowLimit
 	Steps    []FlowStepDetail
 	Readable bool
+	// DefinitionVersion は flow show の definition_version（保存の本文へ入れる。フォルダーの形のワークスペースの定義だけ）。
+	DefinitionVersion *string
 	// FlowConnectors は一覧と同じ（form: flow の委譲先の ID）。
 	FlowConnectors []string
 }
@@ -497,7 +501,7 @@ func flowDiffSummary(d *FlowListDiff) string {
 // buildFlowDetail は詳細を作る。検査の結果・誤りの件数・複製できるか・構文を読めるかは、ステップと同じ flow show の結果から決める
 // （一覧の行は、使われ方と派生元の欄だけを使う）。検査を行えなかったとき（行の unchecked_reason）は、その理由を残す。
 func buildFlowDetail(row FlowRow, doc *FlowShowDoc) *FlowDetail {
-	d := &FlowDetail{Row: row, Check: doc.Check, Limits: doc.Limits, Readable: len(doc.Steps) > 0}
+	d := &FlowDetail{Row: row, Check: doc.Check, Limits: doc.Limits, Readable: len(doc.Steps) > 0, DefinitionVersion: doc.DefinitionVersion}
 	if d.Check.Problems == nil {
 		d.Check.Problems = []FlowProblem{}
 	}

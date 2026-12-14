@@ -335,6 +335,11 @@ func setObjectValues(raw []byte, edits []jsonEdit) ([]byte, error) {
 
 // commitSettingsFile は path だけをパス指定でコミットする（backup の段と同じ条件。push しない）。
 func commitSettingsFile(ctx context.Context, git WorkspaceGit, ws, path, message string) BackupResult {
+	return commitWorkspacePaths(ctx, git, ws, []string{path}, message)
+}
+
+// commitWorkspacePaths は paths だけをパス指定でコミットする（どれかが Git の除外に当たれば ignored）。
+func commitWorkspacePaths(ctx context.Context, git WorkspaceGit, ws string, paths []string, message string) BackupResult {
 	if git == nil {
 		return backupFailed("git is not available")
 	}
@@ -345,14 +350,16 @@ func commitSettingsFile(ctx context.Context, git WorkspaceGit, ws, path, message
 	if !isTree {
 		return BackupResult{Outcome: BackupNotGit}
 	}
-	ignored, err := git.IsIgnored(ctx, ws, path)
-	if err != nil {
-		return backupFailed("git: " + err.Error())
+	for _, path := range paths {
+		ignored, err := git.IsIgnored(ctx, ws, path)
+		if err != nil {
+			return backupFailed("git: " + err.Error())
+		}
+		if ignored {
+			return BackupResult{Outcome: BackupIgnored}
+		}
 	}
-	if ignored {
-		return BackupResult{Outcome: BackupIgnored}
-	}
-	changed, err := git.HasChanges(ctx, ws, []string{path})
+	changed, err := git.HasChanges(ctx, ws, paths)
 	if err != nil {
 		return backupFailed("git: " + err.Error())
 	}
@@ -366,7 +373,7 @@ func commitSettingsFile(ctx context.Context, git WorkspaceGit, ws, path, message
 	if reason != "" {
 		return backupFailed("not committed: " + reason)
 	}
-	sha, err := git.CommitPaths(ctx, ws, message, []string{path})
+	sha, err := git.CommitPaths(ctx, ws, message, paths)
 	if err != nil {
 		return backupFailed("git commit: " + err.Error())
 	}

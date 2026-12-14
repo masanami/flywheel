@@ -99,6 +99,9 @@ type showDoc struct {
 	Check         showCheck   `json:"check"`
 	Limits        []showLimit `json:"limits"`
 	Steps         []showStep  `json:"steps"`
+	// DefinitionVersion は、フォルダーの形のワークスペースの定義のバージョン（flow.yaml と prompts/ の全ファイルの中身から作るハッシュ）。
+	// 検査を通らなくても返し、手で変えると変わる。保存（flow save）へ読んだバージョンとして渡す。ほかの定義（1 ファイル・システム）は null。
+	DefinitionVersion *string `json:"definition_version"`
 }
 
 type showCheck struct {
@@ -116,6 +119,8 @@ type readProblem struct {
 type showLimit struct {
 	Name  string  `json:"name"`
 	Value float64 `json:"value"`
+	// UsedBy は、この上限を遷移が数えるステップの名前（定義の順）。直すと、これら全部に効く。
+	UsedBy []string `json:"used_by"`
 }
 
 // showLimitRef は遷移が指す上限。値は、定義が上限を宣言していなければ null（宣言が無いのは検査の誤り）。
@@ -167,6 +172,8 @@ type showPrompt struct {
 	Origin string `json:"origin"`
 	// Text は指示文の全文（読めなければ null）。
 	Text *string `json:"text"`
+	// UsedBy は、同じ指示文のファイルを指すこのフローのステップの名前（定義の順。このステップを含む）。直すと、これら全部に効く。
+	UsedBy []string `json:"used_by"`
 }
 
 type showAgent struct {
@@ -281,6 +288,14 @@ func Show(env Env, name string) int {
 	if d.ok() {
 		doc.ContentSHA256, doc.SHA256 = d.ContentSHA256, d.SHA256
 	}
+	if d.Source == runstate.DefinitionWorkspace && d.Layout == layoutFolder {
+		v, err := folderVersion(filepath.Dir(d.Path))
+		if err != nil {
+			logf(env.Stderr, "flywheel flow: バージョンを作れないので、definition_version は null にする: %v\n", err)
+		} else {
+			doc.DefinitionVersion = &v
+		}
+	}
 	problems := d.Problems
 	for _, p := range parseProblems {
 		if !slices.Contains(problems, p) {
@@ -293,7 +308,7 @@ func Show(env Env, name string) int {
 			if l.Name == workflow.BudgetLimit { // 予算の上限は出さない
 				continue
 			}
-			doc.Limits = append(doc.Limits, showLimit{Name: l.Name, Value: l.Value})
+			doc.Limits = append(doc.Limits, showLimit{Name: l.Name, Value: l.Value, UsedBy: limitUsers(wf, l.Name)})
 		}
 		for _, s := range wf.Steps {
 			doc.Steps = append(doc.Steps, r.step(d, wf, s))
@@ -487,6 +502,7 @@ func (r *flowReader) step(d *definition, wf *workflow.Workflow, s *workflow.Step
 		out.Engine = s.Provider()
 		if s.Prompt != "" {
 			out.Prompt = r.prompt(d, s.Prompt)
+			out.Prompt.UsedBy = promptUsers(wf, s.Prompt)
 		}
 		if s.Agent != "" {
 			out.Agent = &showAgent{Name: s.Agent, File: r.agentFile(s.Agent)}
@@ -566,6 +582,31 @@ func (r *flowReader) agentCopyFile(d *definition, agent string) string {
 	return p
 }
 
+// promptUsers は、ref と同じ指示文のファイル（パスの正規形が同じ）を指す llm のステップの名前（定義の順）。
+func promptUsers(wf *workflow.Workflow, ref string) []string {
+	users := []string{}
+	for _, s := range wf.Steps {
+		if s.Kind == "llm" && s.Prompt != "" && filepath.Clean(s.Prompt) == filepath.Clean(ref) {
+			users = append(users, s.ID)
+		}
+	}
+	return users
+}
+
+// limitUsers は、遷移が limit: で name の上限を数えるステップの名前（定義の順）。
+func limitUsers(wf *workflow.Workflow, name string) []string {
+	users := []string{}
+	for _, s := range wf.Steps {
+		for _, on := range s.On {
+			if on.T != nil && on.T.Limit == name {
+				users = append(users, s.ID)
+				break
+			}
+		}
+	}
+	return users
+}
+
 func targetOf(wf *workflow.Workflow, t *workflow.Transition) showTarget {
 	out := showTarget{ToKind: string(t.Kind), To: t.Target, Reason: t.Reason, Retry: t.Retry}
 	if t.Limit != "" && t.Limit != workflow.BudgetLimit { // 予算の上限は出さない
@@ -590,7 +631,7 @@ func (r *flowReader) prompt(d *definition, ref string) *showPrompt {
 		promptsBase = filepath.Dir(d.Path)
 	}
 	found := locatePrompt(d.Layout, promptsBase, r.builtinDir, ref)
-	p := &showPrompt{Path: ref, Origin: found.origin, File: found.file}
+	p := &showPrompt{Path: ref, Origin: found.origin, File: found.file, UsedBy: []string{}}
 	if found.file != "" {
 		text := string(found.data)
 		p.Text = &text
