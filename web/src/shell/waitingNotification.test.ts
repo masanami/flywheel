@@ -63,7 +63,7 @@ describe("compareWaiting", () => {
     );
   });
 
-  it("対象の 4 種類だけを増えた待ちにする", () => {
+  it("8 種類すべてを増えた待ちにし、人まで上がっていない要素は除く", () => {
     const added = addedAfter(
       read({ alpha: {} }),
       read({
@@ -76,8 +76,12 @@ describe("compareWaiting", () => {
             operation("OP-4", "other"),
             operation("OP-5", "release", false),
           ],
-          budget_exhausted: [{ challenge_id: "C-4" }],
-          discrepancies: [{ challenge_id: "C-5", kinds: [] }],
+          budget_exhausted: [{ challenge_id: "C-4", task_id: null }],
+          discrepancies: [
+            { challenge_id: "C-5", kinds: [] },
+            { challenge_id: "C-8", kinds: [], cycle_only: true },
+            { challenge_id: "C-9", kinds: [], notification_only: true },
+          ],
           triage: [{ challenge_id: "C-6" }],
           slots: [{ slot_id: "S-1" }],
         },
@@ -86,12 +90,42 @@ describe("compareWaiting", () => {
     expect(ids(added)).toEqual([
       "alpha/plan_approval/C-1",
       "alpha/completion_approval/C-2",
+      "alpha/operation/C-9",
+      "alpha/operation/C-9",
+      "alpha/operation/C-9",
+      "alpha/operation/C-9",
       "alpha/answer/C-3",
-      "alpha/release/C-9",
+      "alpha/discrepancy/C-5",
+      "alpha/budget/C-4",
+      "alpha/triage/C-6",
+      "alpha/slot/null",
     ]);
   });
 
-  it("main マージの承認の鍵は操作の ID（同じ課題の別の操作は増えた待ち）", () => {
+  it("予算の増額の鍵は課題の ID とタスクの ID（無ければ空）。stalled は鍵に入れない", () => {
+    const b = (task: string | null, stalled = false) => ({
+      challenge_id: "C-4",
+      task_id: task,
+      stalled,
+    });
+    const added = addedAfter(
+      read({ alpha: { budget_exhausted: [b(null), b("T-1")] } }),
+      read({
+        alpha: { budget_exhausted: [b(null, true), b("T-1"), b("T-2")] },
+      }),
+    );
+    expect(added).toHaveLength(1);
+  });
+
+  it("スロットの鍵はスロットの識別", () => {
+    const added = addedAfter(
+      read({ alpha: { slots: [{ slot_id: "S-1" }] } }),
+      read({ alpha: { slots: [{ slot_id: "S-1" }, { slot_id: "S-2" }] } }),
+    );
+    expect(added).toHaveLength(1);
+  });
+
+  it("不可逆操作の承認の鍵は操作の ID（同じ課題の別の操作は増えた待ち）", () => {
     const added = addedAfter(
       read({ alpha: { operations: [operation("OP-1", "release")] } }),
       read({ alpha: { operations: [operation("OP-2", "release")] } }),
@@ -162,6 +196,18 @@ describe("messageOf", () => {
     expect(m?.title).toBe("あなた待ち: 計画の承認");
     expect(m?.body).toBe("題名 C-1\nalpha");
     expect(m?.href).toBe("#/a/alpha/challenges/C-1");
+  });
+
+  it("スロットの片付けは課題に結び付かないので、本文はエージェントの名前・行き先はあなた待ち", () => {
+    const m = messageOf(
+      addedAfter(
+        read({ alpha: {} }),
+        read({ alpha: { slots: [{ slot_id: "S-1" }] } }),
+      ),
+    );
+    expect(m?.title).toBe("あなた待ち: スロットの片付け");
+    expect(m?.body).toBe("alpha");
+    expect(m?.href).toBe("#/a/alpha/waiting");
   });
 
   it("2 件以上は件数の題・エージェントの名前の本文", () => {
