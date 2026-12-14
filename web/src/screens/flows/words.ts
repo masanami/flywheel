@@ -126,7 +126,12 @@ export const DETAIL_TAB_LABELS: Record<DetailTab, string> = {
   stats: "実績",
   bench: "ベンチマーク",
 };
-export const DETAIL_BENCH_NONE_TEXT = "「ベンチマーク」は、まだありません。";
+export const DETAIL_BENCH_NO_RESULTS_TEXT =
+  "このフローのベンチマークは、まだ回していません。";
+export const DETAIL_BENCH_NOT_RUNNABLE_TEXT =
+  "このフローは、ベンチマークで回せません（タスクを実装するフローだけを回せます）。";
+// ベンチマークで回せるフローの用途（API の purpose）。
+export const DETAIL_BENCH_PURPOSE = "implement";
 
 // ノードの区分（YAML の種類 → 見分ける 3 つ）。
 export const CATEGORIES = ["llm", "machine", "human"] as const;

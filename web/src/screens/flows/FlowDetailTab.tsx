@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { api } from "../../api/client.ts";
 import { ApiError } from "../../api/error.ts";
-import type { FlowDetailResponse } from "../../api/types.gen.ts";
+import type { FlowDetailResponse, FlowListItem } from "../../api/types.gen.ts";
 import { ErrorText } from "../../parts/ErrorText.tsx";
 import { Loading } from "../../parts/Loading.tsx";
 import { hrefOf } from "../../shell/route.ts";
 import { useTargetLoad } from "../../shell/useScreenData.ts";
+import { BenchResultsTables } from "./BenchResultsTable.tsx";
 import { FlowGraph, GraphLegend } from "./FlowGraph.tsx";
 import { StatsTab } from "./StatsTab.tsx";
 import { CheckResult, LockedExplain, StepPanel } from "./StepPanel.tsx";
@@ -14,7 +15,9 @@ import { DerivedText, SystemBadge, UsageText } from "./parts.tsx";
 import {
   BACK_TO_LIST_TEXT,
   DERIVED_LABEL,
-  DETAIL_BENCH_NONE_TEXT,
+  DETAIL_BENCH_NOT_RUNNABLE_TEXT,
+  DETAIL_BENCH_NO_RESULTS_TEXT,
+  DETAIL_BENCH_PURPOSE,
   DETAIL_NOT_FOUND_TEXT,
   DETAIL_TABS,
   DETAIL_TAB_LABELS,
@@ -157,7 +160,7 @@ function DetailBody({
         {tab === "stats" ? (
           <StatsTab agentName={agentName} flow={f.name} />
         ) : tab === "bench" ? (
-          <p data-testid="flow-detail-bench-none">{DETAIL_BENCH_NONE_TEXT}</p>
+          <DetailBench agentName={agentName} flow={f} />
         ) : (
           <DefinitionTab detail={detail} />
         )}
@@ -189,6 +192,50 @@ function DefinitionTab({ detail }: { detail: FlowDetailResponse }) {
         {showGraph ? <LockedExplain /> : null}
         <CheckResult check={detail.check} readable={detail.readable} />
       </div>
+    </div>
+  );
+}
+
+// 小さなタブ「ベンチマーク」: そのフローの成績の行を、題材の組と版ごとに出す。絞り込みは core（API の flow）が行う。
+// 表は「ベンチマーク」のタブと同じ部品で、フローの列だけ省く（組と版は表の見出しに出る）。
+function DetailBench({
+  agentName,
+  flow,
+}: { agentName: string; flow: FlowListItem }) {
+  const runnable = flow.purpose === DETAIL_BENCH_PURPOSE;
+  const result = useTargetLoad(
+    `${agentName}/${flow.name}`,
+    "",
+    () =>
+      runnable
+        ? api.benchmarkResults(agentName, { flow: flow.name })
+        : Promise.resolve(null),
+    true,
+  );
+  if (!runnable)
+    return (
+      <p data-testid="flow-detail-bench-not-runnable">
+        {DETAIL_BENCH_NOT_RUNNABLE_TEXT}
+      </p>
+    );
+  if (result.state === "loading") return <Loading />;
+  if (result.state === "error")
+    return <ErrorText error={result.error} testId="flow-detail-bench-error" />;
+  const data = result.data;
+  if (data === null || data.tables.length === 0)
+    return (
+      <p data-testid="flow-detail-bench-none">{DETAIL_BENCH_NO_RESULTS_TEXT}</p>
+    );
+  return (
+    <div data-testid="flow-detail-bench">
+      <BenchResultsTables
+        agentName={agentName}
+        tables={data.tables}
+        note={data.note}
+        known={new Map()}
+        showFlow={false}
+        onlyFlow={flow.name}
+      />
     </div>
   );
 }

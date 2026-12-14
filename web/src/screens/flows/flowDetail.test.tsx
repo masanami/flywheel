@@ -6,9 +6,11 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../../App.tsx";
 import type {
+  BenchmarkRow,
   FlowDetailResponse,
   FlowDetailStep,
   FlowListItem,
@@ -393,7 +395,13 @@ it("派生元の無いシステムのフローの頭には、どの版のフロ�
 });
 
 it("AC-a4a73f6e・AC-e12d5c76: 小さなタブ「定義 / 実績 / ベンチマーク」があり、既定は「定義」。「ベンチマーク」はまだ無いことを出す", async () => {
-  await openDetail(detail(CUSTOM));
+  await openDetail(detail(CUSTOM), {
+    "/api/v1/workspaces/alpha/benchmark/results?flow=mine-x": {
+      cases: [],
+      note: "",
+      tables: [],
+    },
+  });
   const tabs = await screen.findAllByRole("tab");
   const sub = tabs.filter((t) => t.id.startsWith("flow-subtab-"));
   expect(sub.map((t) => t.textContent)).toEqual([
@@ -411,8 +419,8 @@ it("AC-a4a73f6e・AC-e12d5c76: 小さなタブ「定義 / 実績 / ベンチマ�
   expect(screen.queryByTestId("flow-stats-none")).toBeNull();
   expect(screen.queryByTestId("flow-graph")).toBeNull();
   fireEvent.click(sub[2] as HTMLElement);
-  expect(screen.getByTestId("flow-detail-bench-none")).toHaveTextContent(
-    "まだありません",
+  expect(await screen.findByTestId("flow-detail-bench-none")).toHaveTextContent(
+    "このフローのベンチマークは、まだ回していません。",
   );
   fireEvent.click(sub[0] as HTMLElement);
   expect(screen.getByTestId("flow-graph")).toBeInTheDocument();
@@ -785,5 +793,213 @@ it("AC-fe197cad・AC-30184715: 実物の標準の定義（ステップが 30 を
   // 分岐は分岐のステップの数だけひし形
   expect(screen.getAllByTestId("flow-node-diamond")).toHaveLength(
     real.steps.filter((s) => s.kind === "select").length,
+  );
+});
+
+// ---- 詳細の小さなタブ「ベンチマーク」 ----
+const mean = (
+  m: number | null,
+  range: { low: number; high: number } | null,
+) => ({
+  mean: m,
+  missing_trials: 0,
+  range,
+});
+const benchRow = (
+  p: Partial<BenchmarkRow> & { benchmark_run_id: string; flow: string },
+): BenchmarkRow => ({
+  cost_usd: mean(1.5, { low: 1.1, high: 1.9 }),
+  cost_usd_per_passed: 2.5,
+  definition_sha256: "0123456789abcdef0123",
+  definition_source: "builtin",
+  duration_seconds: mean(120, { low: 90, high: 150 }),
+  duration_seconds_per_passed: 240,
+  efforts: { main: ["high"] },
+  limit_rework_count: mean(1.25, { low: 1, high: 1.5 }),
+  models: { main: ["model-q"] },
+  passed: 3,
+  passed_range: { low: 2, high: 4 },
+  run_date: "2026-12-10",
+  run_finished: true,
+  trials: 4,
+  ...p,
+});
+const BENCH_ROWS = {
+  "default/v1": [
+    benchRow({ benchmark_run_id: "BM-1", flow: "mine-x" }),
+    benchRow({ benchmark_run_id: "BM-2", flow: "other-flow", passed: 1 }),
+  ],
+  "full/v2": [
+    benchRow({
+      benchmark_run_id: "BM-3",
+      flow: "mine-x",
+      run_finished: false,
+      passed: 5,
+      trials: 9,
+    }),
+  ],
+};
+const tablesFor = (flow: string | null) =>
+  Object.entries(BENCH_ROWS)
+    .map(([k, rows]) => {
+      const [set_name = "", set_version = ""] = k.split("/");
+      return {
+        rows: rows.filter((r) => flow === null || r.flow === flow),
+        set_name,
+        set_version,
+      };
+    })
+    .filter((t) => t.rows.length > 0);
+const RESULTS = (flow: string | null) => ({
+  cases: [],
+  note: "費用の注記（架空）",
+  tables: tablesFor(flow),
+});
+const BENCH_URL = "/api/v1/workspaces/alpha/benchmark/results";
+const CELLS = [
+  "bench-passed",
+  "bench-cost",
+  "bench-duration",
+  "bench-rework",
+  "bench-duration-per-passed",
+  "bench-cost-per-passed",
+  "bench-condition",
+] as const;
+
+async function openBenchSub(
+  d: FlowDetailResponse,
+  extra: Record<string, unknown> = {},
+) {
+  await openDetail(d, extra);
+  const tabs = await screen.findAllByRole("tab");
+  const sub = tabs.find((t) => t.id === "flow-subtab-bench") as HTMLElement;
+  fireEvent.click(sub);
+}
+
+it("AC-3eb68cb4 AC-0c256dd9 AC-dde4a65d: 「ベンチマーク」の小さなタブは、そのフローの行だけを題材の組と版ごとに分けて出し、flow で絞って API を呼び、検定の語を出さない", async () => {
+  await openBenchSub(detail(CUSTOM), {
+    [`${BENCH_URL}?flow=mine-x`]: RESULTS("mine-x"),
+  });
+  const root = await screen.findByTestId("flow-detail-bench");
+  expect(screen.queryByTestId("flow-detail-bench-none")).toBeNull();
+  const tables = within(root).getAllByTestId("bench-table");
+  expect(
+    tables.map((t) => [
+      t.getAttribute("data-set"),
+      t.getAttribute("data-version"),
+    ]),
+  ).toEqual([
+    ["default", "v1"],
+    ["full", "v2"],
+  ]);
+  const rows = within(root).getAllByTestId("bench-row");
+  expect(rows.map((r) => r.getAttribute("data-flow"))).toEqual([
+    "mine-x",
+    "mine-x",
+  ]);
+  expect(within(root).queryByTestId("bench-flow")).toBeNull();
+  expect(vi.mocked(fetch).mock.calls.map(([u]) => String(u))).toContain(
+    `${BENCH_URL}?flow=mine-x`,
+  );
+  for (const w of ["有意", "検定", "差があるとは言えない"])
+    expect(root.textContent).not.toContain(w);
+});
+
+it("AC-36824676 AC-46ca1ffb AC-2e825d8d AC-06ccf0cb AC-8ee0b53f AC-1ee742a5 AC-4435275b: 小さなタブの行の通過・費用・時間・手戻り・幅・通過 1 試行あたり・条件は、「ベンチマーク」のタブの表と同じ", async () => {
+  await openBenchSub(detail(CUSTOM), {
+    [`${BENCH_URL}?flow=mine-x`]: RESULTS("mine-x"),
+  });
+  const root = await screen.findByTestId("flow-detail-bench");
+  const grab = (el: HTMLElement) =>
+    getAllCells(el).map((r) => CELLS.map((c) => r.get(c)));
+  const detailCells = grab(root);
+  expect(detailCells).toHaveLength(2);
+  cleanup();
+  window.location.hash = "#/a/alpha/flows?tab=bench";
+  installFakes({
+    ...fixtures(),
+    "/api/v1/workspaces/alpha/flows": LIST,
+    "/api/v1/workspaces/alpha/benchmark/sets": { sets: [] },
+    "/api/v1/workspaces/alpha/benchmark/runs": { runs: [] },
+    [`${BENCH_URL}?set=default`]: {
+      ...RESULTS("mine-x"),
+      tables: RESULTS("mine-x").tables.filter((t) => t.set_name === "default"),
+    },
+    [`${BENCH_URL}?set=full`]: {
+      ...RESULTS("mine-x"),
+      tables: RESULTS("mine-x").tables.filter((t) => t.set_name === "full"),
+    },
+  });
+  render(<App />);
+  await act(async () => {
+    FakeEventSource.latest.open();
+  });
+  const tab = await screen.findByTestId("flow-bench");
+  await within(tab).findAllByTestId("bench-row");
+  const tabDefault = grab(tab);
+  fireEvent.click(within(tab).getAllByRole("radio")[3] as HTMLElement);
+  await waitFor(() =>
+    expect(
+      within(tab)
+        .getAllByTestId("bench-table")
+        .map((t) => t.getAttribute("data-set")),
+    ).toEqual(["full"]),
+  );
+  expect([...tabDefault, ...grab(tab)]).toEqual(detailCells);
+});
+
+function getAllCells(el: HTMLElement): Map<string, string>[] {
+  return within(el)
+    .getAllByTestId("bench-row")
+    .map(
+      (r) =>
+        new Map(
+          CELLS.map((c) => [c, within(r).getByTestId(c).textContent ?? ""]),
+        ),
+    );
+}
+
+it("成績が無いフローは「まだ回していません。」だけを出し、導線は出さない", async () => {
+  await openBenchSub(detail(CUSTOM), {
+    [`${BENCH_URL}?flow=mine-x`]: { cases: [], note: "", tables: [] },
+  });
+  expect(await screen.findByTestId("flow-detail-bench-none")).toHaveTextContent(
+    "このフローのベンチマークは、まだ回していません。",
+  );
+  expect(screen.queryByText(/ほかのフローと比べる/)).toBeNull();
+});
+
+it("AC-fca2d923: 用途が「タスクを実装するフロー」でないフローは、回せないことを出し、成績の API を呼ばず、「ほかのフローと比べる・回す →」を出さない", async () => {
+  await openBenchSub(detail({ ...CUSTOM, purpose: "promote" } as FlowListItem));
+  expect(
+    await screen.findByTestId("flow-detail-bench-not-runnable"),
+  ).toHaveTextContent(
+    "このフローは、ベンチマークで回せません（タスクを実装するフローだけを回せます）。",
+  );
+  expect(screen.queryByText(/ほかのフローと比べる/)).toBeNull();
+  expect(
+    vi
+      .mocked(fetch)
+      .mock.calls.map(([u]) => String(u))
+      .some((u) => u.includes("/benchmark/results")),
+  ).toBe(false);
+});
+
+it("AC-0c256dd9: 小さなタブで「題材ごと」を開いても、flow で絞って読む", async () => {
+  await openBenchSub(detail(CUSTOM), {
+    [`${BENCH_URL}?flow=mine-x`]: RESULTS("mine-x"),
+    [`${BENCH_URL}?run=BM-1&flow=mine-x`]: {
+      cases: [],
+      note: "",
+      tables: [],
+    },
+  });
+  const root = await screen.findByTestId("flow-detail-bench");
+  fireEvent.click(
+    within(root).getAllByTestId("bench-cases-toggle")[0] as HTMLElement,
+  );
+  await screen.findByText("題材ごとの結果は、まだありません。");
+  expect(vi.mocked(fetch).mock.calls.map(([u]) => String(u))).toContain(
+    `${BENCH_URL}?run=BM-1&flow=mine-x`,
   );
 });

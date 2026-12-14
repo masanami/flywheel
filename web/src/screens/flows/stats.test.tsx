@@ -354,7 +354,7 @@ it("AC-f062c67c・AC-f1c17ed9・AC-346509fb・AC-694b98b5・AC-bf1a6f16・AC-754
   ]);
 });
 
-it("AC-195984bd: versions が空なら表を出さず空の文を出す", async () => {
+it("AC-195984bd AC-015ccb5a: versions が空なら表を出さず空の文を出す", async () => {
   await open({ [URL_A]: metrics([]) });
   fireEvent.click(subtab("実績"));
   expect(await screen.findByTestId("flow-stats-empty")).toHaveTextContent(
@@ -363,11 +363,17 @@ it("AC-195984bd: versions が空なら表を出さず空の文を出す", async 
   expect(screen.queryByTestId("flow-stats-table")).toBeNull();
 });
 
-it("AC-f67194ab・AC-2db2de35: 「ベンチマーク」はまだ無い文、「定義」は変わらない", async () => {
-  await open({ [URL_A]: metrics([]) });
+it("AC-f67194ab・AC-2db2de35: 「ベンチマーク」は成績が無ければ回していない旨の文、「定義」は変わらない", async () => {
+  await open({ [URL_A]: metrics([]) }, "flow-a", {
+    "/api/v1/workspaces/alpha/benchmark/results?flow=flow-a": {
+      cases: [],
+      note: "",
+      tables: [],
+    },
+  });
   fireEvent.click(subtab("ベンチマーク"));
-  expect(screen.getByTestId("flow-detail-bench-none")).toHaveTextContent(
-    "まだありません",
+  expect(await screen.findByTestId("flow-detail-bench-none")).toHaveTextContent(
+    "このフローのベンチマークは、まだ回していません。",
   );
   fireEvent.click(subtab("定義"));
   expect(screen.getByTestId("flow-def")).toBeInTheDocument();
