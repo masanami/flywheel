@@ -26,9 +26,9 @@ test("設定: リポジトリと役割・費用の上限・自動でサイクル
   await expect(page.getByTestId("settings-guide")).toContainText(
     "ほかの設定は右の対話の欄で伝えてください。",
   );
-  // 編集のボタンは費用の上限と自動サイクルの 2 つだけで、開くまで入力欄は無い
+  // 編集のボタンは費用の上限・自動サイクル・自走のモードの 3 つだけで、開くまで入力欄は無い
   const screen = page.getByTestId("settings-screen");
-  await expect(screen.getByRole("button", { name: "編集" })).toHaveCount(2);
+  await expect(screen.getByRole("button", { name: "編集" })).toHaveCount(3);
   await expect(screen.locator("input, select, textarea")).toHaveCount(0);
 });
 
