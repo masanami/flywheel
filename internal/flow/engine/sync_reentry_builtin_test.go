@@ -80,3 +80,87 @@ func TestBuiltinSyncStepsTreatOnlyAReturnFromTheConflictResolverAsAReentry(t *te
 	}
 	t.Logf("definitions checked with a split resolved-check: %d", len(split))
 }
+
+// 組み込みの定義すべてで、衝突を出した sync のステップ S の conflict の行き先（衝突を直すステップ）から resolved の先へ進む
+// 確かめのステップ（land-sync-resolved・sync-resolved）は、S → 直す → 確かめ の道で S を衝突を出したステップとして読み、
+// 直しのコミットを挟んで戻ったときは再入にしない。
+func TestBuiltinResolvedSyncStepsReadTheConflictSourceStep(t *testing.T) {
+	entries, err := fs.Glob(assets.FS, "workflows/*.yaml")
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("no embedded workflows: %v", err)
+	}
+	checked := 0
+	for _, path := range entries {
+		data, err := fs.ReadFile(assets.FS, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wf, err := workflow.Parse(path, data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		byID := map[string]*workflow.Step{}
+		for _, s := range wf.Steps {
+			byID[s.ID] = s
+		}
+		for _, s := range wf.Steps {
+			if s.Kind != "pull-request" || s.Action != workflow.PRActionSync || !strings.HasSuffix(s.ID, "-resolved") {
+				continue
+			}
+			checked++
+			resolver := s.OnFor("conflict").Target
+			// 衝突を直すステップの resolved の先がこのステップで、その resolver へ conflict で goto する別の sync のステップがある。
+			var sources []string
+			for _, o := range wf.Steps {
+				if o.Kind == "pull-request" && o.Action == workflow.PRActionSync && o.ID != s.ID {
+					if c := o.OnFor("conflict"); c != nil && c.Target == resolver {
+						sources = append(sources, o.ID)
+					}
+				}
+			}
+			if len(sources) != 1 {
+				t.Errorf("%s: %s: conflict sources = %v, want exactly one other sync step", path, s.ID, sources)
+				continue
+			}
+			src := sources[0]
+			u := &runstate.Unit{Rounds: []*runstate.Round{{Steps: []*runstate.StepExecution{
+				{Step: src, Outcome: "conflict"}, {Step: resolver}, {Step: s.ID, Status: "running"},
+			}}}}
+			if got := (&prCtx{e: &Engine{WF: wf}, u: u, step: s}).conflictSourceStep(); got != src {
+				t.Errorf("%s: %s: conflict source = %q, want %q", path, s.ID, got, src)
+			}
+			// 確かめの後に別のステップ（直しのコミット等）を挟んで戻ったときは、再入ではない。
+			u = &runstate.Unit{Rounds: []*runstate.Round{{Steps: []*runstate.StepExecution{
+				{Step: src, Outcome: "conflict"}, {Step: resolver}, {Step: s.ID, Outcome: "synced"}, {Step: "fixup"}, {Step: s.ID, Status: "running"},
+			}}}}
+			if got := (&prCtx{e: &Engine{WF: wf}, u: u, step: s}).conflictSourceStep(); got != "" {
+				t.Errorf("%s: %s: conflict source after an unrelated step = %q, want none", path, s.ID, got)
+			}
+		}
+	}
+	// 確かめを別ステップに分けているのは impl・impl-codex（それぞれ sync-resolved と land-sync-resolved）。ほかの定義は、衝突を直した後に
+	// 同じ sync のステップへ戻るので、上の再入の試験が見る。
+	if checked < 4 {
+		t.Errorf("resolved sync steps checked = %d, want at least 4", checked)
+	}
+}
+
+// 取り込み以外のステップ（command 等）が返した conflict は、衝突を直すステップを経ても、取り込みの衝突の出どころにしない。
+func TestConflictSourceStepIgnoresANonSyncStepThatReturnedConflict(t *testing.T) {
+	data, err := fs.ReadFile(assets.FS, "workflows/impl.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wf, err := workflow.Parse("workflows/impl.yaml", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := wf.Step("land-sync-resolved")
+	resolver := s.OnFor("conflict").Target
+	u := &runstate.Unit{Rounds: []*runstate.Round{{Steps: []*runstate.StepExecution{
+		{Step: "quality", Outcome: "conflict"}, {Step: resolver}, {Step: s.ID, Status: "running"},
+	}}}}
+	if got := (&prCtx{e: &Engine{WF: wf}, u: u, step: s}).conflictSourceStep(); got != "" {
+		t.Errorf("conflict source = %q, want none", got)
+	}
+}

@@ -797,3 +797,43 @@ func TestSyncAfterAResolvedConflictIsNotAReentryWhenTheResolverDidNotRunJustBefo
 		t.Fatalf("status %s reason %s, want current", st.Status, st.Reason)
 	}
 }
+
+// main へ入れる途中の取り込み（land-sync → 衝突 → 直す → land-sync-resolved）。確かめのステップは別 ID で expect_head を渡すが、
+// 衝突を出した land-sync の head_before・base_sha をちょうど親に持つマージのコミットなら、head_moved にならず synced を返す。
+func TestSyncResolvedStepWithAnotherIDAcceptsTheResolvedMergeDespiteExpectHead(t *testing.T) {
+	p := newPREnv(t)
+	baseSHA := p.advanceBase("conflict.txt", "main side\n")
+	before := commitFile(t, p.repo, "conflict.txt", "branch side\n", "feat: the same file")
+	rgit(t, p.repo, "push", "-q", "origin", p.branch)
+	st, _ := p.tl.start("pr-sync-land", map[string]any{"base": "main", "mode": "ok", "expect_head": before})
+	if st.Status != runstate.StatusSucceeded || st.Reason != "synced" {
+		t.Fatalf("status %s reason %s, want synced", st.Status, st.Reason)
+	}
+	parents := strings.Fields(rgit(t, p.repo, "rev-list", "--parents", "-n", "1", "HEAD"))
+	if len(parents) != 3 || parents[1] != before || parents[2] != baseSHA {
+		t.Fatalf("HEAD parents = %v, want [%s %s]", parents[1:], before, baseSHA)
+	}
+}
+
+// 衝突を直したマージの後に別のコミットが足されていたら、別 ID の確かめのステップでも not_merge_only で失敗する。
+func TestSyncResolvedStepWithAnotherIDRejectsACommitOutsideTheMerge(t *testing.T) {
+	p := newPREnv(t)
+	p.advanceBase("conflict.txt", "main side\n")
+	before := commitFile(t, p.repo, "conflict.txt", "branch side\n", "feat: the same file")
+	rgit(t, p.repo, "push", "-q", "origin", p.branch)
+	st, _ := p.tl.start("pr-sync-land", map[string]any{"base": "main", "mode": "extra", "expect_head": before})
+	if st.Status != runstate.StatusFailed || st.Reason != "not_merge_only" {
+		t.Fatalf("status %s reason %s, want not_merge_only", st.Status, st.Reason)
+	}
+}
+
+// 衝突の道を経ずに入った最初の取り込みでは、expect_head と違う手元の HEAD（push していないコミット）は head_moved のまま。
+func TestSyncFirstEntryWithAnUnpushedLocalCommitStaysHeadMoved(t *testing.T) {
+	p := newPREnv(t)
+	p.advanceBase("other.txt", "main side\n")
+	commitFile(t, p.repo, "local.txt", "unpushed\n", "feat: unpushed")
+	st, _ := p.tl.start("pr-sync-land", map[string]any{"base": "main", "mode": "ok", "expect_head": p.head})
+	if st.Status != runstate.StatusFailed || st.Reason != "head_moved" {
+		t.Fatalf("status %s reason %s, want head_moved", st.Status, st.Reason)
+	}
+}
