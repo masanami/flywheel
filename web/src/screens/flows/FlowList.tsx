@@ -1,4 +1,5 @@
 import type { FlowListItem } from "../../api/types.gen.ts";
+import { ListBench } from "./BenchShort.tsx";
 import { CopyButton, type CopyControl } from "./copy.tsx";
 import type { FlowGroups } from "./model.ts";
 import { flowKey } from "./model.ts";
@@ -108,6 +109,7 @@ function FlowTable({
           <th scope="col">{custom ? COLUMN.derived : COLUMN.version}</th>
           <th scope="col">{COLUMN.usage}</th>
           <th scope="col">{COLUMN.check}</th>
+          <th scope="col">{COLUMN.bench}</th>
           <th scope="col">{COLUMN.operation}</th>
         </tr>
       </thead>
@@ -142,6 +144,9 @@ function FlowTable({
             </td>
             <td data-testid="flow-check">
               <CheckText check={f.check} />
+            </td>
+            <td data-testid="flow-bench">
+              <ListBench flow={f} />
             </td>
             <td data-testid="flow-operation">
               <CopyButton flow={f} control={copy} />

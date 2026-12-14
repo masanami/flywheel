@@ -75,6 +75,9 @@ var roots = []reflect.Type{
 	reflect.TypeOf(view.FlowListResponse{}),
 	reflect.TypeOf(view.FlowDetailResponse{}),
 	reflect.TypeOf(view.FlowCopyResponse{}),
+	reflect.TypeOf(view.BenchmarkSetListResponse{}),
+	reflect.TypeOf(view.BenchmarkStatusResponse{}),
+	reflect.TypeOf(view.BenchmarkResultsResponse{}),
 	reflect.TypeOf(view.FlowSaveResponse{}),
 }
 

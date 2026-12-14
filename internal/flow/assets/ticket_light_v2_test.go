@@ -27,6 +27,8 @@ var ticketLightV2Materials = []string{
 	"workflows/schemas/ticket-light-v2-codex-review-result.json",
 	"workflows/scripts/pr-check-where.sh",
 	"workflows/schemas/pr-check-where.json",
+	"workflows/scripts/skip-ci-mark.sh",
+	"workflows/schemas/skip-ci-mark.json",
 }
 
 // implStepIDs は impl（元の ticket-light-v2）のステップの集合（昇順）。比べる元だった ticket-light は flywheel#1867 で引退したので、
@@ -35,7 +37,7 @@ var implStepIDs = []string{"branch", "check-route", "check-where", "ci", "ci-pen
 	"head-check", "human-merge", "implement", "implement-deviation", "implement-fix", "implement-stalled", "integration", "integration-route", "land",
 	"land-ci", "land-push", "land-sync", "land-sync-resolve", "land-sync-resolved", "linux-ci", "linux-ci-red", "publish", "quality", "quality-failed",
 	"quality-stalled", "resolve", "respond", "respond-stalled", "review", "review-continue", "review-human", "self-review", "self-review-fix",
-	"self-review-fix-stalled", "sync", "sync-ci", "sync-resolve", "sync-resolved", "workspace"}
+	"self-review-fix-stalled", "skip-ci-mark", "sync", "sync-ci", "sync-resolve", "sync-resolved", "workspace"}
 
 // 埋め込んだ ticket-light-v2 の定義は、定義の検査を誤りなしで通る。
 func TestEmbeddedTicketLightV2PassesValidation(t *testing.T) { validateEmbedded(t, "impl") }
@@ -176,8 +178,11 @@ func TestTicketLightV2RunsTheHeavyCheckOnceAndTheLocalGateOnlyAfterAConflict(t *
 	if cw.Kind != "command" || cw.Run != "pr-check-where" || cw.Output != "schemas/pr-check-where.json" || bindingText(cw.With) != "base=$steps.resolve.base" {
 		t.Errorf("check-where = run %s output %s with %s", cw.Run, cw.Output, bindingText(cw.With))
 	}
-	if tr := cw.OnFor("ok"); tr == nil || tr.Target != "sync" {
-		t.Errorf("check-where.ok = %s, want sync", transitionText(tr))
+	if tr := cw.OnFor("ok"); tr == nil || tr.Target != "skip-ci-mark" {
+		t.Errorf("check-where.ok = %s, want skip-ci-mark", transitionText(tr))
+	}
+	if tr := v2.Step("skip-ci-mark").OnFor("ok"); tr == nil || tr.Target != "sync" {
+		t.Errorf("skip-ci-mark.ok = %s, want sync", transitionText(tr))
 	}
 	for _, id := range []string{"sync", "land-sync"} {
 		if tr := v2.Step(id).OnFor("synced"); tr == nil || tr.Target != "check-route" {
@@ -341,7 +346,8 @@ func TestTicketLightV2LandsOnlyTheHeadApprovedAtTheReviewGate(t *testing.T) {
 	if tr := v2.Step("review").OnFor("ready"); tr == nil || tr.Kind != workflow.TGate || tr.Target != "human-merge" {
 		t.Errorf("review.ready = %s, want the human-merge gate", transitionText(tr))
 	}
-	if got, want := stepText(v2.Step("land")), stepText(light.Step("land")); got != want {
+	// land は ticket-light と同じ。違うのは、squash の本文を決めるために skip_ci を受けること（flywheel#2010）だけ。
+	if got, want := strings.Replace(stepText(v2.Step("land")), ",skip_ci=$steps.check-where.skip_ci", "", 1), stepText(light.Step("land")); got != want {
 		t.Errorf("land differs from ticket-light:\n%s\n---\n%s", got, want)
 	}
 }

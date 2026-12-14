@@ -9,6 +9,7 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../../App.tsx";
 import type {
+  FlowBenchmark,
   FlowDerived,
   FlowListItem,
   FlowListResponse,
@@ -28,6 +29,7 @@ const PASS = {
   unchecked_reason: null,
 };
 const flow = (p: Partial<FlowListItem> & { name: string }): FlowListItem => ({
+  benchmark: null,
   check: PASS,
   copyable: true,
   custom: false,
@@ -240,13 +242,20 @@ it("AC-dfb922ea・AC-c7c2bc54・AC-56043bcf: タブは 一覧・詳細・比較�
   ).toBeInTheDocument();
 });
 
-it("AC-9299940e: 「ベンチマーク」を開くと、まだ無いことを示す文が出る（「比較」は実績の表で、まだ無い文は出ない）", async () => {
+it("AC-9299940e: 「比較」は実績の表で、「ベンチマーク」はまだ無い文の代わりに 3 つの節が出る", async () => {
   const root = await open("#/a/alpha/flows", SAMPLE, {
     "/api/v1/workspaces/alpha/flow-metrics": {
       definitions: {},
       filters: { flows: [], repos: [] },
       period: { since: null, until: null },
       versions: [],
+    },
+    "/api/v1/workspaces/alpha/benchmark/sets": { sets: [] },
+    "/api/v1/workspaces/alpha/benchmark/runs": { runs: [] },
+    "/api/v1/workspaces/alpha/benchmark/results?set=default": {
+      cases: [],
+      note: "",
+      tables: [],
     },
   });
   fireEvent.click(within(root).getByRole("tab", { name: "比較" }));
@@ -256,9 +265,8 @@ it("AC-9299940e: 「ベンチマーク」を開くと、まだ無いことを示
   expect(window.location.hash).toBe("#/a/alpha/flows?tab=compare");
   expect(within(root).queryByTestId("flow-compare-none")).toBeNull();
   fireEvent.click(within(root).getByRole("tab", { name: "ベンチマーク" }));
-  expect(await within(root).findByTestId("flow-bench-none")).toHaveTextContent(
-    "まだありません",
-  );
+  expect(await within(root).findByTestId("flow-bench")).toBeInTheDocument();
+  expect(within(root).queryByTestId("flow-bench-none")).toBeNull();
   expect(within(root).queryByTestId("flow-compare-empty")).toBeNull();
 });
 
@@ -277,7 +285,9 @@ it("AC-bf3eb13a: フローを選ばずに「詳細」を開くと、一覧か系
 it("AC-4617c698: どのタブ（一覧・系統樹・詳細・比較・ベンチマーク）にも、フローを選ぶドロップダウンは無い", async () => {
   const root = await open();
   const noDropdown = () => {
-    expect(root.querySelectorAll("select, datalist, input")).toHaveLength(0);
+    expect(
+      root.querySelectorAll("select, datalist, input:not([type=radio])"),
+    ).toHaveLength(0);
     expect(within(root).queryAllByRole("combobox")).toHaveLength(0);
     expect(within(root).queryAllByRole("listbox")).toHaveLength(0);
   };
@@ -690,14 +700,117 @@ it("派生元が見つからないノードは、記録にある内部の名前�
   expect(within(d).queryByTestId("flow-tree-derived")).toBeNull();
 });
 
-it("AC-1b318041・AC-531467d5: 系統樹に、システムとカスタムを見分ける凡例が出て、ベンチマークの成績は出ない", async () => {
+it("AC-1b318041・AC-531467d5・AC-2fe98f1f: 系統樹に、システムとカスタムを見分ける凡例が出て、その横に「数値はベンチマーク（デフォルトの組）の成績です。」が出る", async () => {
   await openTree();
   const legend = screen.getByTestId("flow-legend");
   expect(legend).toHaveTextContent("システム");
   expect(legend).toHaveTextContent("カスタム（alpha）");
-  const tree = screen.getByTestId("flow-tree");
-  expect(tree).not.toHaveTextContent("ベンチマーク");
-  expect(tree.textContent).not.toMatch(/\d+ ?\/ ?\d+/);
+  expect(within(legend).getByTestId("flow-legend-bench")).toHaveTextContent(
+    "数値はベンチマーク（デフォルトの組）の成績です。",
+  );
+});
+
+const bench = (p: Partial<FlowBenchmark> = {}): FlowBenchmark => ({
+  before_definition_change: false,
+  cost_per_trial_usd: 11.4,
+  duration_seconds_per_trial: 3120,
+  in_progress: false,
+  passed: 8,
+  run_id: "BM-2",
+  trials: 10,
+  ...p,
+});
+
+// 短い成績の材料: 成績あり（終わった・同じ定義）・途中・定義を変える前・値の記録が無い・成績なし・用途が違うフロー。
+const BENCH_SAMPLE: FlowListResponse = {
+  ...SAMPLE,
+  flows: SAMPLE.flows.map((f) => {
+    switch (f.name) {
+      case "base-1":
+        return { ...f, benchmark: bench() };
+      case "base-2":
+        return { ...f, benchmark: bench({ in_progress: true }) };
+      case "mine-a":
+        return { ...f, benchmark: bench({ before_definition_change: true }) };
+      case "mine-b":
+        return {
+          ...f,
+          benchmark: bench({
+            cost_per_trial_usd: null,
+            duration_seconds_per_trial: null,
+          }),
+        };
+      default:
+        return f;
+    }
+  }),
+};
+
+it("AC-c8f01d37・AC-ee8c30bb・AC-4d97fc2c・AC-e0b646c1: 系統樹のノードに「通過 n / m」と 1 試行あたりの時間と費用を出し、途中・定義を変える前は印を添える", async () => {
+  await open("#/a/alpha/flows?view=tree", BENCH_SAMPLE);
+  await screen.findByTestId("flow-tree");
+  const line = (n: string) => within(nodeOf(n)).getByTestId("flow-tree-bench");
+  expect(line("base-1").textContent).toBe("通過 8 / 10・52 分・11.4 USD");
+  expect(line("base-2").textContent).toBe(
+    "通過 8 / 10・52 分・11.4 USD（途中）",
+  );
+  expect(line("mine-a").textContent).toBe(
+    "通過 8 / 10・52 分・11.4 USD 定義を変える前",
+  );
+  expect(line("mine-b").textContent).toBe("通過 8 / 10");
+  expect(within(nodeOf("base-1")).queryByTestId("flow-bench-progress")).toBe(
+    null,
+  );
+  expect(
+    within(nodeOf("base-1")).queryByTestId("flow-bench-before-change"),
+  ).toBe(null);
+});
+
+it("AC-4aa45cd7・AC-da7aa3fd: 成績の無いタスクを実装するフローのノードに「ベンチマークはまだ回していません」を出し、用途が違うフローのノードには何も出さない", async () => {
+  await open("#/a/alpha/flows?view=tree", BENCH_SAMPLE);
+  await screen.findByTestId("flow-tree");
+  expect(
+    within(nodeOf("mine-c")).getByTestId("flow-tree-bench").textContent,
+  ).toBe("ベンチマークはまだ回していません");
+  expect(within(nodeOf("base-promote")).queryByTestId("flow-tree-bench")).toBe(
+    null,
+  );
+  expect(within(nodeOf("base-spec")).queryByTestId("flow-tree-bench")).toBe(
+    null,
+  );
+});
+
+it("AC-1fc3e2a8・AC-4c2b21df・AC-8c0d505b: 一覧の 3 つの欄の「ベンチマーク（デフォルトの組）」の列は、定義の検査と操作の間にあり、系統樹と同じ短い成績か「—」を出す", async () => {
+  await open("#/a/alpha/flows", BENCH_SAMPLE);
+  await screen.findByTestId("flow-group-custom");
+  for (const kind of ["custom", "default", "others"] as const) {
+    const group = groupOf(kind);
+    const heads = [...group.querySelectorAll("th")].map((h) => h.textContent);
+    const i = heads.indexOf("ベンチマーク（デフォルトの組）");
+    expect(i).toBeGreaterThan(-1);
+    expect(heads[i - 1]).toBe("定義の検査");
+    expect(heads[i + 1]).toBe("操作");
+  }
+  const cell = (n: string) => within(rowOf(n)).getByTestId("flow-bench");
+  expect(cell("base-1").textContent).toBe("通過 8 / 10・52 分・11.4 USD");
+  expect(cell("base-2").textContent).toBe(
+    "通過 8 / 10・52 分・11.4 USD（途中）",
+  );
+  expect(cell("mine-a").textContent).toBe(
+    "通過 8 / 10・52 分・11.4 USD 定義を変える前",
+  );
+  expect(cell("mine-c").textContent).toBe("—");
+  expect(cell("base-promote").textContent).toBe("—");
+});
+
+it("AC-dde4a65d: 系統樹と一覧のどこにも「有意」「検定」「差があるとは言えない」を出さない", async () => {
+  await open("#/a/alpha/flows", BENCH_SAMPLE);
+  await screen.findByTestId("flow-group-custom");
+  const forbidden = /有意|検定|差があるとは言えない/;
+  expect(screen.getByTestId("flows-screen").textContent).not.toMatch(forbidden);
+  fireEvent.click(screen.getByRole("button", { name: "系統樹" }));
+  await screen.findByTestId("flow-tree");
+  expect(screen.getByTestId("flows-screen").textContent).not.toMatch(forbidden);
 });
 
 it("AC-8d1eeb14: 系統樹のノードを押すと、そのフローの詳細が開く", async () => {

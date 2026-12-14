@@ -9,6 +9,7 @@ import { api } from "../../api/client.ts";
 import { ApiError } from "../../api/error.ts";
 import type {
   FlowDetailResponse,
+  FlowListItem,
   FlowProblem,
   FlowSaveResponse,
 } from "../../api/types.gen.ts";
@@ -16,6 +17,7 @@ import { ErrorText } from "../../parts/ErrorText.tsx";
 import { Loading } from "../../parts/Loading.tsx";
 import { type Query, type Route, hrefOf } from "../../shell/route.ts";
 import { useTargetLoad } from "../../shell/useScreenData.ts";
+import { BenchResultsTables } from "./BenchResultsTable.tsx";
 import { FlowGraph, GraphLegend } from "./FlowGraph.tsx";
 import { StatsTab } from "./StatsTab.tsx";
 import type { EditCtx } from "./StepEdit.tsx";
@@ -40,7 +42,9 @@ import {
   COPY_TO_EDIT_BUSY_LABEL,
   COPY_TO_EDIT_LABEL,
   DERIVED_LABEL,
-  DETAIL_BENCH_NONE_TEXT,
+  DETAIL_BENCH_NOT_RUNNABLE_TEXT,
+  DETAIL_BENCH_NO_RESULTS_TEXT,
+  DETAIL_BENCH_PURPOSE,
   DETAIL_NOT_FOUND_TEXT,
   DETAIL_TABS,
   DETAIL_TAB_LABELS,
@@ -79,12 +83,14 @@ export function FlowDetailTab({
   agentName,
   flow,
   copy,
+  initialTab = "def",
   query,
   go,
 }: {
   agentName: string;
   flow: string;
   copy: CopyControl;
+  initialTab?: DetailTab;
   // 「複製して直す」で開いたとき、?step=<ステップ>&edit=1 で、選んだステップと編集の状態を受け取る。
   query?: Query;
   go?: (r: Route, opts?: { replace?: boolean }) => void;
@@ -130,6 +136,7 @@ export function FlowDetailTab({
           agentName={agentName}
           detail={stale}
           copy={copy}
+          initialTab={initialTab}
           query={query}
           go={go}
           reload={() => setReloads((n) => n + 1)}
@@ -147,6 +154,7 @@ export function FlowDetailTab({
           agentName={agentName}
           detail={result.data}
           copy={copy}
+          initialTab={initialTab}
           query={query}
           go={go}
           reload={() => setReloads((n) => n + 1)}
@@ -160,6 +168,7 @@ function DetailBody({
   agentName,
   detail,
   copy,
+  initialTab,
   query,
   go,
   reload,
@@ -167,12 +176,13 @@ function DetailBody({
   agentName: string;
   detail: FlowDetailResponse;
   copy: CopyControl;
+  initialTab: DetailTab;
   query?: Query;
   go?: (r: Route, opts?: { replace?: boolean }) => void;
   reload: () => void;
 }) {
   const f = detail.flow;
-  const [tab, setTab] = useState<DetailTab>("def");
+  const [tab, setTab] = useState<DetailTab>(initialTab);
   const editable = isEditable(detail);
   const [selected, setSelected] = useState<string | null>(
     query?.step && detail.steps.some((s) => s.id === query.step)
@@ -338,7 +348,7 @@ function DetailBody({
         {tab === "stats" ? (
           <StatsTab agentName={agentName} flow={f.name} />
         ) : tab === "bench" ? (
-          <p data-testid="flow-detail-bench-none">{DETAIL_BENCH_NONE_TEXT}</p>
+          <DetailBench agentName={agentName} flow={f} />
         ) : (
           <DefinitionTab
             detail={detail}
@@ -390,6 +400,50 @@ function DefinitionTab({
         {showGraph ? <LockedExplain /> : null}
         <CheckResult check={detail.check} readable={detail.readable} />
       </div>
+    </div>
+  );
+}
+
+// 小さなタブ「ベンチマーク」: そのフローの成績の行を、題材の組と版ごとに出す。絞り込みは core（API の flow）が行う。
+// 表は「ベンチマーク」のタブと同じ部品で、フローの列だけ省く（組と版は表の見出しに出る）。
+function DetailBench({
+  agentName,
+  flow,
+}: { agentName: string; flow: FlowListItem }) {
+  const runnable = flow.purpose === DETAIL_BENCH_PURPOSE;
+  const result = useTargetLoad(
+    `${agentName}/${flow.name}`,
+    "",
+    () =>
+      runnable
+        ? api.benchmarkResults(agentName, { flow: flow.name })
+        : Promise.resolve(null),
+    true,
+  );
+  if (!runnable)
+    return (
+      <p data-testid="flow-detail-bench-not-runnable">
+        {DETAIL_BENCH_NOT_RUNNABLE_TEXT}
+      </p>
+    );
+  if (result.state === "loading") return <Loading />;
+  if (result.state === "error")
+    return <ErrorText error={result.error} testId="flow-detail-bench-error" />;
+  const data = result.data;
+  if (data === null || data.tables.length === 0)
+    return (
+      <p data-testid="flow-detail-bench-none">{DETAIL_BENCH_NO_RESULTS_TEXT}</p>
+    );
+  return (
+    <div data-testid="flow-detail-bench">
+      <BenchResultsTables
+        agentName={agentName}
+        tables={data.tables}
+        note={data.note}
+        known={new Map()}
+        showFlow={false}
+        onlyFlow={flow.name}
+      />
     </div>
   );
 }

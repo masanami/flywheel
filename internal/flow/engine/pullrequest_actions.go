@@ -18,6 +18,9 @@ import (
 // 一時的な失敗（gh・git fetch・git push が通らない）の決まり: 手元と PR の中身を変えていないなら、理由を添えて遷移先
 // （レビュー待ち）へ戻せる結果（unavailable・blocked）で返し、変えた後なら失敗で終える。手元を巻き戻す処理は足さない。
 
+// skipCIMarker は、push で走るワークフローを GitHub に止めさせるコミットのメッセージの印（flywheel#2010）。
+const skipCIMarker = "[skip ci]"
+
 // retryDelay は、通らなかった gh・git fetch・git push を試し直す前の待ち。
 var retryDelay = time.Second
 
@@ -86,6 +89,20 @@ func (c *prCtx) str(name string) string {
 	return s
 }
 
+// skipCI は with.skip_ci（"true" | "false"。書かなければ偽）。真偽の文字列でなければ、偽とは読まずに誤りにする
+// （[skip ci] を付ける・外す指定を黙って落とさない）。
+func (c *prCtx) skipCI() (bool, *result) {
+	switch v := c.str("skip_ci"); v {
+	case "", "false":
+		return false, nil
+	case "true":
+		return true, nil
+	default:
+		r := stepError("with.skip_ci must be true or false, got %q", v)
+		return false, &r
+	}
+}
+
 func (c *prCtx) number(name string) int {
 	n, _ := jsonInt(c.with[name])
 	return int(n)
@@ -143,6 +160,10 @@ type syncOutput struct {
 // 直したマージのコミットは PR の中身を変えているので、定義が push の前に品質ゲートを通せるようにする。internal/flow/README.md の「取り込みの後の品質ゲート」）。
 func (c *prCtx) sync() result {
 	base := c.str("base")
+	skipCI, bad := c.skipCI()
+	if bad != nil {
+		return *bad
+	}
 	expect := c.str("expect_head")
 	out := syncOutput{}
 	reentry := false
@@ -260,7 +281,11 @@ func (c *prCtx) sync() result {
 
 	// 7: マージのコミットで取り込む。衝突したら、マージの途中のまま返す。
 	out.HeadBefore, out.BaseSHA = head, baseSHA
-	argv, r = c.git("merge", "--no-ff", "--no-edit", "-m", "Merge remote-tracking branch 'origin/"+base+"'", baseSHA) // 確かめた SHA を渡す（短い名前 origin/<base> は、同名のタグ・ブランチに解決されうる）
+	mergeArgs := []string{"merge", "--no-ff", "--no-edit", "-m", "Merge remote-tracking branch 'origin/" + base + "'"}
+	if skipCI {
+		mergeArgs = append(mergeArgs, "-m", skipCIMarker) // 題名は変えず、本文に印の行を足す。衝突したときは git が残すマージのメッセージに入り、解いた後の git commit --no-edit が引き継ぐ
+	}
+	argv, r = c.git(append(mergeArgs, baseSHA)...) // 確かめた SHA を渡す（短い名前 origin/<base> は、同名のタグ・ブランチに解決されうる）
 	if cancelled(r) {
 		return result{cancelled: true}
 	}
@@ -594,6 +619,10 @@ func (c *prCtx) land() result {
 			return stepError("with.%s must be true or false, got %s", workflow.WithForbidDefaultBase, raw)
 		}
 	}
+	skipCI, bad := c.skipCI()
+	if bad != nil {
+		return *bad
+	}
 	var head, merge string
 	finish := func(outcome, detail string) result {
 		out := landOutput{Outcome: outcome, Detail: detail, HeadSHA: head, MergeCommit: merge}
@@ -654,8 +683,15 @@ func (c *prCtx) land() result {
 	// 出来るコミットの題名は、PR のコミットの数に関わらず「PR の題名 (#番号)」にする（GitHub の既定は、コミットが 1 つだけの PR ではそのコミットの
 	// 文面）。--auto・--admin・--delete-branch は付けない。
 	mergeArgs := []string{"pr", "merge", fmt.Sprint(pr), "--squash", "--match-head-commit", approved}
-	if t := strings.TrimSpace(view.Title); t != "" {
-		mergeArgs = append(mergeArgs, "--subject", fmt.Sprintf("%s (#%d)", t, pr))
+	title := strings.TrimSpace(view.Title)
+	if skipCI {
+		// 宛先への squash には印を付けない（宛先の CI は運用に任せる）。GitHub の既定の本文は PR のコミットのメッセージを並べうるので、
+		// 本文を明示して渡し、題名と本文に [skip ci] を含めない（PR の題名に書いてあっても外す）。
+		title = strings.TrimSpace(strings.ReplaceAll(title, skipCIMarker, ""))
+		mergeArgs = append(mergeArgs, "--body", fmt.Sprintf("PR #%d を squash で入れた。", pr))
+	}
+	if title != "" {
+		mergeArgs = append(mergeArgs, "--subject", fmt.Sprintf("%s (#%d)", title, pr))
 	}
 	argv, r := c.gh(mergeArgs...)
 	if cancelled(r) {
