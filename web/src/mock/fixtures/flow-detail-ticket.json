@@ -1349,7 +1349,7 @@
           "outcome": "not_needed",
           "reason": "",
           "retry": 0,
-          "to": "review",
+          "to": "sync-ci",
           "to_kind": "step"
         },
         {
@@ -1358,7 +1358,7 @@
           "outcome": "disabled",
           "reason": "",
           "retry": 0,
-          "to": "review",
+          "to": "sync-ci",
           "to_kind": "step"
         },
         {
@@ -1367,7 +1367,7 @@
           "outcome": "skipped_no_ci",
           "reason": "",
           "retry": 0,
-          "to": "review",
+          "to": "sync-ci",
           "to_kind": "step"
         },
         {
@@ -1376,7 +1376,7 @@
           "outcome": "passed",
           "reason": "",
           "retry": 0,
-          "to": "review",
+          "to": "sync-ci",
           "to_kind": "step"
         },
         {
@@ -1385,7 +1385,7 @@
           "outcome": "unverified",
           "reason": "",
           "retry": 0,
-          "to": "review",
+          "to": "sync-ci",
           "to_kind": "step"
         },
         {
@@ -1394,7 +1394,7 @@
           "outcome": "failed_no_log",
           "reason": "",
           "retry": 0,
-          "to": "review",
+          "to": "sync-ci",
           "to_kind": "step"
         },
         {
@@ -1890,6 +1890,91 @@
           "retry": 0,
           "to": "review",
           "to_kind": "gate"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "sync-ci",
+      "kind": "command",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": "land-ci",
+      "select_value": "",
+      "subagents": [],
+      "timeout": "5m0s",
+      "timeout_seconds": 300,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "started",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "not_needed",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "disabled",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "unverified",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "step_timeout",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "step_error",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "invalid_output",
+          "reason": "",
+          "retry": 0,
+          "to": "review",
+          "to_kind": "step"
         }
       ]
     },

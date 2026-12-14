@@ -283,3 +283,93 @@ func TestLandCIScriptDispatchesAtTheGivenBranchFromADetachedWorktree(t *testing.
 		t.Errorf("the runs were not listed for the given branch:\n%s", r.calls())
 	}
 }
+
+// flywheel#1995: --from_merge は、取り込みで中身が変わった道（land-push を通らない）で、publish が更新で、先頭の祖先の run から宛先を取り込んだマージが鎖にあるときだけ、
+// その祖先の先頭を --prev にする。
+func (r *landCIRepo) fromMerge(head string) (landCIDoc, int, string) {
+	return r.run("--base", "main", "--head", head, "--from_merge", "true", "--published", "updated")
+}
+
+// ①取り込む前の先頭（マージの第 1 親）に手動の run があれば、取り込みの後の先頭で起動する。
+func TestLandCIScriptFromMergeDispatchesWhenTheFirstParentHadARun(t *testing.T) {
+	t.Parallel()
+	r := newLandCIRepo(t, ciMain)
+	old := landCIRun(r.prev, 100, "completed", "success")
+	r.gh("run-list.before", "["+old+"]")
+	r.gh("run-list.after", "["+landCIRun(r.merged, 101, "queued", "")+","+old+"]")
+	d, code, errOut := r.fromMerge(r.merged)
+	if code != 0 || d.Outcome != "started" || d.RunID != "101" || d.CommitSHA != r.merged || d.Previous != r.prev {
+		t.Fatalf("code %d doc %+v stderr %s", code, d, errOut)
+	}
+	if !strings.Contains(r.calls(), "workflow\trun\tCI\t--ref\tfeat\n") {
+		t.Errorf("CI was not dispatched at the branch:\n%s", r.calls())
+	}
+}
+
+// ②第 1 親に手動の run が無ければ起動しない。
+func TestLandCIScriptFromMergeDoesNotDispatchWhenTheFirstParentHadNoRun(t *testing.T) {
+	t.Parallel()
+	r := newLandCIRepo(t, ciMain)
+	r.gh("run-list.before", "["+landCIRun("0000000000000000000000000000000000000001", 90, "completed", "success")+"]")
+	d, code, errOut := r.fromMerge(r.merged)
+	if code != 0 || d.Outcome != "not_needed" {
+		t.Fatalf("code %d doc %+v stderr %s", code, d, errOut)
+	}
+	if r.dispatched() {
+		t.Errorf("CI was dispatched:\n%s", r.calls())
+	}
+}
+
+// ③最初の publish（opened）では、先頭が取り込みのマージでも起動しない（gh も呼ばない）。取り込みの無い先頭（マージが鎖に無い）も同じ。
+func TestLandCIScriptFromMergeDoesNotDispatchOnTheFirstPublishOrWithoutAMerge(t *testing.T) {
+	t.Parallel()
+	r := newLandCIRepo(t, ciMain)
+	r.gh("run-list.before", "["+landCIRun(r.prev, 100, "completed", "success")+"]")
+	if d, code, errOut := r.run("--base", "main", "--head", r.merged, "--from_merge", "true", "--published", "opened"); code != 0 || d.Outcome != "not_needed" {
+		t.Fatalf("opened: code %d doc %+v stderr %s", code, d, errOut)
+	}
+	// マージの前の先頭（鎖にマージが無い）。祖先の run も無い。
+	if d, code, errOut := r.fromMerge(r.prev); code != 0 || d.Outcome != "not_needed" {
+		t.Fatalf("no merge: code %d doc %+v stderr %s", code, d, errOut)
+	}
+	if r.dispatched() {
+		t.Errorf("CI was dispatched:\n%s", r.calls())
+	}
+}
+
+// 取り込みの後に fix のコミットが増えても（先頭がマージでなくても）、手動の run がある先頭からマージが鎖にあれば、新しい先頭で起動する。
+func TestLandCIScriptFromMergeDispatchesWhenCommitsFollowTheMerge(t *testing.T) {
+	t.Parallel()
+	r := newLandCIRepo(t, ciMain)
+	writeFile(t, filepath.Join(r.wt, "internal/x/y.go"), "package x\n", 0o644)
+	git(t, r.wt, "add", ".")
+	git(t, r.wt, "commit", "-q", "-m", "fix after the merge")
+	fix := git(t, r.wt, "rev-parse", "HEAD")
+	old := landCIRun(r.prev, 100, "completed", "success")
+	r.gh("run-list.before", "["+old+"]")
+	r.gh("run-list.after", "["+landCIRun(fix, 101, "queued", "")+","+old+"]")
+	d, code, errOut := r.fromMerge(fix)
+	if code != 0 || d.Outcome != "started" || d.Previous != r.prev || d.CommitSHA != fix {
+		t.Fatalf("code %d doc %+v stderr %s", code, d, errOut)
+	}
+}
+
+// 新しい先頭に失敗した run が既にある（linux-ci が起動して落ちた等）ときは、起動し直さない。
+func TestLandCIScriptFromMergeDoesNotRedispatchOverAFailedRunAtTheHead(t *testing.T) {
+	t.Parallel()
+	r := newLandCIRepo(t, ciMain)
+	r.gh("run-list.before", "["+landCIRun(r.prev, 100, "completed", "success")+","+landCIRun(r.merged, 101, "completed", "failure")+"]")
+	d, code, errOut := r.fromMerge(r.merged)
+	if code != 0 || d.Outcome != "not_needed" || r.dispatched() {
+		t.Fatalf("code %d doc %+v stderr %s calls %s", code, d, errOut, r.calls())
+	}
+}
+
+// --prev と --from_merge は同時に渡せない。
+func TestLandCIScriptRejectsPrevWithFromMerge(t *testing.T) {
+	t.Parallel()
+	r := newLandCIRepo(t, ciMain)
+	if _, code, _ := r.run("--base", "main", "--head", r.merged, "--prev", r.prev, "--from_merge", "true", "--published", "updated"); code != 2 {
+		t.Fatalf("exit %d, want 2", code)
+	}
+}

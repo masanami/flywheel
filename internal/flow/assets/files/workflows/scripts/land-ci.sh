@@ -1,5 +1,5 @@
 #!/bin/bash
-# land-ci.sh --base <ブランチ> --head <コミット> --prev <コミット> [--branch <ブランチ>]
+# land-ci.sh --base <ブランチ> --head <コミット> (--prev <コミット> | --from_merge true --published <opened|updated>) [--branch <ブランチ>]
 #
 # ticket 系のフローと reflect 系のフローの land-ci（flywheel#1915・#1922）。入れる操作（land）が「宛先より遅れている」を返すと、フローは宛先を取り込んで push し
 # （land-sync・land-push）、PR の先頭が動く。呼び出し元（flywheel の core）は、取り込みだけで動いた新しい先頭のチェックを読み、
@@ -16,6 +16,11 @@
 #
 # linux-ci.sh の「Linux で壊れうる変更か」の規則は使わない（呼び出し元が待つ条件〔前の先頭にチェックがあった〕にそろえる）。
 #
+# --from_merge true（flywheel#1995）は、--prev の代わりに使う。取り込みで中身が変わった道（land-sync の synced・land-sync-resolved）は、
+# check-route・quality・publish・ci・linux-ci を経てレビュー待ちへ戻り、land-push を通らない。この道では取り込む前の先頭を変数で運べない
+# （道が共有のステップを通る）ので、--head が「宛先を取り込んだマージのコミット」（親が 2 つで、第 2 親が origin/<宛先> に含まれる）のときだけ、
+# 第 1 親（取り込む前の先頭）を --prev にする。そうでなければ（最初の publish・respond や fix の push など、取り込みの直後でない先頭）は not_needed。
+#
 # --branch は、CI を起動する先（PR のブランチ）。省くと、作業ツリーのいまのブランチ（ticket 系のフロー）。reflect 系のフローは、
 # 作業ツリーをブランチの上に置かない（detached）ので、受けた PR のブランチの名前を渡す（flywheel#1922）。
 #
@@ -29,10 +34,12 @@
 set -u -o pipefail
 
 decl_path=".claude-harness/linux-ci.json"
-usage="usage: land-ci.sh --base <branch> --head <commit> --prev <commit> [--branch <branch>]"
+usage="usage: land-ci.sh --base <branch> --head <commit> (--prev <commit> | --from_merge true --published <opened|updated>) [--branch <branch>]"
 base=""
 head=""
 prev=""
+from_merge=false
+published=""
 branch_arg=""
 branch_given=false
 while [ $# -gt 0 ]; do
@@ -40,6 +47,10 @@ while [ $# -gt 0 ]; do
     --base) if [ $# -lt 2 ]; then echo "Error: $1 needs a value ($usage)" >&2; exit 2; fi; base="$2"; shift 2 ;;
     --head) if [ $# -lt 2 ]; then echo "Error: $1 needs a value ($usage)" >&2; exit 2; fi; head="$2"; shift 2 ;;
     --prev) if [ $# -lt 2 ]; then echo "Error: $1 needs a value ($usage)" >&2; exit 2; fi; prev="$2"; shift 2 ;;
+    --from_merge) if [ $# -lt 2 ]; then echo "Error: $1 needs a value ($usage)" >&2; exit 2; fi
+      if [ "$2" != "true" ]; then echo "Error: --from_merge must be 'true', got '$2' ($usage)" >&2; exit 2; fi
+      from_merge=true; shift 2 ;;
+    --published) if [ $# -lt 2 ]; then echo "Error: $1 needs a value ($usage)" >&2; exit 2; fi; published="$2"; shift 2 ;;
     --branch) if [ $# -lt 2 ]; then echo "Error: $1 needs a value ($usage)" >&2; exit 2; fi; branch_arg="$2"; branch_given=true; shift 2 ;;
     *) echo "Error: unknown argument '$1' ($usage)" >&2; exit 2 ;;
   esac
@@ -58,7 +69,11 @@ if ! [[ "$head" =~ ^[0-9a-f]{7,64}$ ]]; then
   echo "Error: --head must be a commit (7 to 64 hex digits), got '${head}'" >&2
   exit 2
 fi
-if ! [[ "$prev" =~ ^[0-9a-f]{7,64}$ ]]; then
+if [ "$from_merge" = true ] && [ -n "$prev" ]; then
+  echo "Error: --prev and --from_merge cannot be given together ($usage)" >&2
+  exit 2
+fi
+if [ "$from_merge" = false ] && ! [[ "$prev" =~ ^[0-9a-f]{7,64}$ ]]; then
   echo "Error: --prev must be a commit (7 to 64 hex digits), got '${prev}'" >&2
   exit 2
 fi
@@ -136,6 +151,37 @@ newest_at() {
 
 before="$(list_runs)" || unverified "gh で ${workflow} の run の一覧を読めなかった（gh が使えないか、ワークフロー ${workflow} が無い）。"
 
+# --from_merge（flywheel#1995）: 取り込みで中身が変わった道の最後。取り込む前の先頭は、変数で運べない（道が共有のステップを通る）ので、次で決める。
+#   - publish が PR を更新したとき（--published updated）だけ。最初の publish（opened）では起動しない。
+#   - 先頭の祖先のコミットに手動の run があるとき、いちばん近いもの（P）を取り込む前の先頭にする。
+#   - P から先頭までの第 1 親の鎖に、宛先を取り込んだマージのコミット（第 2 親が origin/<宛先> に含まれる）が 1 つも無ければ起動しない
+#     （取り込みの後に fix・respond がコミットを足した場合も、マージが鎖にあれば起動する）。
+if [ "$from_merge" = true ]; then
+  if [ "$published" != "updated" ]; then
+    emit not_needed "publish の結果が updated ではない（${published:-なし}）。最初の publish は取り込みの後の先頭ではないので、起動しない。"
+    exit 0
+  fi
+  best=""; best_n=""
+  for sha in $(jq -r '.[].headSha' <<<"$before" | sort -u); do
+    [ "$sha" = "$head" ] && continue
+    git merge-base --is-ancestor "$sha" "$head" 2>/dev/null || continue
+    n="$(git rev-list --count "${sha}..${head}" 2>/dev/null)" || continue
+    if [ -z "$best" ] || [ "$n" -lt "$best_n" ]; then best="$sha"; best_n="$n"; fi
+  done
+  has_merge=false
+  if [ -n "$best" ]; then
+    for m in $(git rev-list --first-parent --merges "${best}..${head}" 2>/dev/null); do
+      p2="$(git rev-parse --verify -q "${m}^2" 2>/dev/null || true)"
+      if [ -n "$p2" ] && git merge-base --is-ancestor "$p2" "$ref" 2>/dev/null; then has_merge=true; break; fi
+    done
+  fi
+  if [ -z "$best" ] || [ "$has_merge" = false ]; then
+    emit not_needed "先頭 ${head} は、手動の run がある先頭から宛先 ${base} を取り込んだ後の先頭ではない。起動しない。"
+    exit 0
+  fi
+  prev="$best"
+fi
+
 # 2. 新しい先頭の run が、進行中か成功で既にある（人が先に起動した・同じ先頭でやり直した）。失敗・取り消し等は使い回さない。
 existing="$(newest_at "$before" "$head")"
 if [ -n "$existing" ] && [ "$(jq -r '.status != "completed" or .conclusion == "success"' <<<"$existing")" = "true" ]; then
@@ -143,6 +189,14 @@ if [ -n "$existing" ] && [ "$(jq -r '.status != "completed" or .conclusion == "s
   run_url="$(jq -r '.url' <<<"$existing")"
   reused=true
   emit started "取り込みの後の先頭 ${head} には、手動で起動した ${workflow} の run（${run_url}）が、進行中か成功で既にある。起動し直していない。"
+  exit 0
+fi
+
+# --from_merge では、新しい先頭に run が既にある（linux-ci が起動して落ちた等）なら、起動し直さない（契約の linux_ci の記録と食い違わせない）。
+if [ "$from_merge" = true ] && [ -n "$existing" ]; then
+  run_id="$(jq -r '.databaseId' <<<"$existing")"
+  run_url="$(jq -r '.url' <<<"$existing")"
+  emit not_needed "取り込みの後の先頭 ${head} には、手動で起動した ${workflow} の run（${run_url}）が既にある（失敗・取り消しを含む）。この道では起動し直さない。"
   exit 0
 fi
 
