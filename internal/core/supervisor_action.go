@@ -57,6 +57,10 @@ type SupervisorAction struct {
 	// RejectReason は断りの理由。結果が rejected でなければ nil。
 	RejectReason *SupervisorRejectReason
 	CreatedAt    time.Time
+	// PlanVersion は対象の計画の版。止まり方が plan_approval の記録だけが持つ（ほかは nil）。
+	PlanVersion *int64
+	// Recommendation はオーナーへ上げるときの推奨。止まり方が plan_approval の escalate の記録だけが書く（ほかは空文字。保留の道の推奨は保留の supervisor_recommendation に残す）。
+	Recommendation string
 }
 
 // SupervisorActionInput は recordSupervisorAction の入力。ID の文字列は、課題 "C-<n>"・タスク "T-<n>"・run "R-<n>"。
@@ -76,6 +80,10 @@ type SupervisorActionInput struct {
 	Result      SupervisorActionResult
 	// RejectReason は結果が rejected のときだけ必須（それ以外は空でなければならない）。
 	RejectReason SupervisorRejectReason
+	// PlanVersion は止まり方が plan_approval のときだけ必須（1 以上）。ほかの止まり方では持てない。
+	PlanVersion *int64
+	// Recommendation は止まり方が plan_approval の escalate のときだけ書く（ほかは空）。
+	Recommendation string
 }
 
 // SupervisorActionCountQuery は countSupervisorActions の条件。
@@ -171,6 +179,13 @@ func insertSupervisorAction(ctx context.Context, tx *sql.Tx, at time.Time, in Su
 	if in.RejectReason != "" && in.RejectReason != RejectStateChanged && in.RejectReason != RejectOwnerAnswered {
 		return 0, ErrValidation
 	}
+	if err := checkPlanApprovalActionInput(in); err != nil {
+		return 0, err
+	}
+	var planVersion any
+	if in.PlanVersion != nil {
+		planVersion = *in.PlanVersion
+	}
 	var taskID, runID any
 	if in.TaskID != "" {
 		id, ok := parseTaskID(in.TaskID)
@@ -212,14 +227,38 @@ func insertSupervisorAction(ctx context.Context, tx *sql.Tx, at time.Time, in Su
 		holdID = *in.HoldID
 	}
 	res, err := tx.ExecContext(ctx,
-		`INSERT INTO supervisor_action (cycle_id, challenge_id, task_id, hold_id, run_id, stop_kind, hand, findings, note, basis, conditions, result, reject_reason, created_at, questions)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO supervisor_action (cycle_id, challenge_id, task_id, hold_id, run_id, stop_kind, hand, findings, note, basis, conditions, result, reject_reason, created_at, questions, plan_version, recommendation)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		cycleID, cid, taskID, holdID, runID, string(in.StopKind), emptyAsNull(string(in.Hand)), in.Findings, in.Note, string(basisJSON), conditions,
-		string(in.Result), emptyAsNull(string(in.RejectReason)), formatTimestamp(at), questions)
+		string(in.Result), emptyAsNull(string(in.RejectReason)), formatTimestamp(at), questions, planVersion, in.Recommendation)
 	if err != nil {
 		return 0, err
 	}
 	return res.LastInsertId()
+}
+
+// checkPlanApprovalActionInput は、止まり方が plan_approval の記録だけが計画の版（1 以上）を持ち、保留・タスクを指さないこと、
+// 推奨を書くのは plan_approval の escalate だけであることを確かめる。誤りは ErrValidation。
+func checkPlanApprovalActionInput(in SupervisorActionInput) error {
+	if in.StopKind != StopKindPlanApproval {
+		if in.PlanVersion != nil {
+			return fmt.Errorf("%w: plan_version is only for plan_approval", ErrValidation)
+		}
+		if in.Recommendation != "" {
+			return fmt.Errorf("%w: recommendation column is only for plan_approval", ErrValidation)
+		}
+		return nil
+	}
+	if in.PlanVersion == nil || *in.PlanVersion < 1 {
+		return fmt.Errorf("%w: plan_version (1 or more) is required for plan_approval", ErrValidation)
+	}
+	if in.HoldID != nil || in.TaskID != "" {
+		return fmt.Errorf("%w: plan_approval does not point at a hold or a task", ErrValidation)
+	}
+	if in.Recommendation != "" && in.Hand != HandEscalate {
+		return fmt.Errorf("%w: recommendation is only for escalate", ErrValidation)
+	}
+	return nil
 }
 
 // recordSupervisorAction は対処の記録を 1 件書く（1 つの書き込みのトランザクション）。入力の誤りは ErrValidation。
@@ -249,7 +288,7 @@ func (s *Store) recordSupervisorAction(ctx context.Context, in SupervisorActionI
 	return out, err
 }
 
-const supervisorActionColumns = `id, cycle_id, challenge_id, task_id, hold_id, run_id, stop_kind, hand, findings, note, basis, conditions, result, reject_reason, created_at, questions`
+const supervisorActionColumns = `id, cycle_id, challenge_id, task_id, hold_id, run_id, stop_kind, hand, findings, note, basis, conditions, result, reject_reason, created_at, questions, plan_version, recommendation`
 
 func querySupervisorActions(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]SupervisorAction, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT `+supervisorActionColumns+` FROM supervisor_action `+where+` ORDER BY id ASC`, args...)
@@ -265,8 +304,9 @@ func querySupervisorActions(ctx context.Context, tx *sql.Tx, where string, args 
 			taskID, holdID, runID                  sql.NullInt64
 			hand, conditions, rejection, questions sql.NullString
 			kind, basis, result, at                string
+			planVersion                            sql.NullInt64
 		)
-		if err := rows.Scan(&a.ID, &cycleNum, &cid, &taskID, &holdID, &runID, &kind, &hand, &a.Findings, &a.Note, &basis, &conditions, &result, &rejection, &at, &questions); err != nil {
+		if err := rows.Scan(&a.ID, &cycleNum, &cid, &taskID, &holdID, &runID, &kind, &hand, &a.Findings, &a.Note, &basis, &conditions, &result, &rejection, &at, &questions, &planVersion, &a.Recommendation); err != nil {
 			return nil, err
 		}
 		a.CycleID = formatCycleID(cycleNum)
@@ -284,6 +324,10 @@ func querySupervisorActions(ctx context.Context, tx *sql.Tx, where string, args 
 			a.RunID = &v
 		}
 		a.StopKind = StopKind(kind)
+		if planVersion.Valid {
+			v := planVersion.Int64
+			a.PlanVersion = &v
+		}
 		if hand.Valid {
 			v := SupervisorHand(hand.String)
 			a.Hand = &v

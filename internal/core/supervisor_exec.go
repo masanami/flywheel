@@ -63,6 +63,9 @@ func (s *Store) executeSupervisorHand(ctx context.Context, in supervisorHandInpu
 	case HandAnswer:
 		// 子の問いに答える手は、保留を作る前に呼ばれ、閉じる保留が無い。保留を指す対処の経路では実行しない（記録は recordSupervisorAnswer）。
 		return supervisorHandOutcome{}, fmt.Errorf("%w: answer does not run against a hold", ErrValidation)
+	case HandApprovePlan:
+		// 計画の承認の出番の手は、保留を作らない（supervisor_plan_approval.go が実行する）。保留を指す対処の経路では実行しない。
+		return supervisorHandOutcome{}, fmt.Errorf("%w: approve_plan does not run against a hold", ErrValidation)
 	case HandProceed:
 		// 回数の上限の手は、保留を作る前に呼ばれ、閉じる保留が無い（書き込みは下書きの経路が行う）。
 		return supervisorHandOutcome{}, fmt.Errorf("%w: proceed does not run against a hold", ErrValidation)

@@ -165,10 +165,10 @@ func TestVerify_InvokerChannelIsRejectedFromOutside(t *testing.T) {
 	}
 }
 
-// 経路 invoker の組が受けるのは、保留を外した完了確認だけ（計画の承認・差し戻し・回答・不可逆操作の単独の承認は受けない）。
+// 経路 invoker の組が受けるのは、保留を外した完了確認と、計画の承認（SV の計画の承認の出番）だけ（差し戻し・回答・不可逆操作の単独の承認は受けない）。
 func TestRegistry_InvokerPermitsOnlyTheCompletionApproval(t *testing.T) {
 	t.Parallel()
-	for _, act := range []attestedAction{actionApprovePlan, actionApproveCompletionHold, actionReject, actionPass, actionAnswer, actionAnswerPlan,
+	for _, act := range []attestedAction{actionApproveCompletionHold, actionReject, actionPass, actionAnswer, actionAnswerPlan,
 		actionWithdraw, actionBudget, actionOperationApprove, actionOperationReject, actionSettingsEdit} {
 		if registryPermits(ChannelInvoker, VerificationNone, act) {
 			t.Errorf("(invoker, none) permits %s, want rejected", act)
@@ -176,6 +176,9 @@ func TestRegistry_InvokerPermitsOnlyTheCompletionApproval(t *testing.T) {
 	}
 	if !registryPermits(ChannelInvoker, VerificationNone, actionApproveCompletion) {
 		t.Error("(invoker, none) does not permit the completion approval")
+	}
+	if !registryPermits(ChannelInvoker, VerificationNone, actionApprovePlan) {
+		t.Error("(invoker, none) does not permit the plan approval (the supervisor's plan approval)")
 	}
 }
 

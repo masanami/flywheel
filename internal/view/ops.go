@@ -201,9 +201,10 @@ type ImprovePhase struct {
 	Skipped    bool              `json:"skipped"`
 }
 
-// SuperviseHands は supervise の段の、手ごとの件数（そのサイクルで結果が executed の対処の記録。手の閉集合の 9 つを常に出す）。
+// SuperviseHands は supervise の段の、手ごとの件数（そのサイクルで結果が executed の対処の記録。手の閉集合の 10 個を常に出す）。
 type SuperviseHands struct {
 	Answer        int `json:"answer"`
+	ApprovePlan   int `json:"approve_plan"`
 	Defer         int `json:"defer"`
 	Escalate      int `json:"escalate"`
 	Proceed       int `json:"proceed"`
@@ -214,7 +215,7 @@ type SuperviseHands struct {
 	SplitFollowup int `json:"split_followup"`
 }
 
-// SupervisePhase は supervise の段の形（cycle の phases の要素）。Processed は、スーパーバイザーの判断点を 1 回呼んだ保留・子の問いの数
+// SupervisePhase は supervise の段の形（cycle の phases の要素）。Processed は、スーパーバイザーの判断点を 1 回呼んだ保留・子の問い・計画の承認待ちの数
 // （結果が failed・rejected のものを含み、判断点を呼ばずに上げたものは含まない）。
 type SupervisePhase struct {
 	Hands      SuperviseHands    `json:"hands"`
@@ -229,7 +230,7 @@ func FromSupervisePhase(p core.CyclePhaseResult) SupervisePhase {
 	h := p.SuperviseHands
 	return SupervisePhase{
 		Hands: SuperviseHands{
-			Answer: h[core.HandAnswer], Defer: h[core.HandDefer], Escalate: h[core.HandEscalate], Proceed: h[core.HandProceed], Replan: h[core.HandReplan], Retry: h[core.HandRetry],
+			Answer: h[core.HandAnswer], ApprovePlan: h[core.HandApprovePlan], Defer: h[core.HandDefer], Escalate: h[core.HandEscalate], Proceed: h[core.HandProceed], Replan: h[core.HandReplan], Retry: h[core.HandRetry],
 			Reverify: h[core.HandReverify], SendBack: h[core.HandSendBack], SplitFollowup: h[core.HandSplitFollowup],
 		},
 		NotStarted: phaseNotStarted(p.NotStarted),

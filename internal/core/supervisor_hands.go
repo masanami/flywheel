@@ -123,6 +123,8 @@ func supervisorHandDescription(kind StopKind, h SupervisorHand) string {
 			return "根拠（対象のリポジトリの元のクローンか、ワークスペースの中のファイル）を示して、下書きの問いに答える（答えない問いは null）"
 		}
 		return "根拠（ワークスペースの中のファイル）を示して、委譲先の問い全部に答える"
+	case HandApprovePlan:
+		return "計画を読み、範囲・完了条件・予算に収まり、上げなければならない場合に当たらないとき、仮決めで計画を承認する"
 	case HandProceed:
 		return "残った問いのどれもが、作る物の振る舞いも範囲も変えないとき、いまの下書きのまま計画へ進む（もう一度は実行しない）"
 	}

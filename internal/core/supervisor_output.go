@@ -45,6 +45,19 @@ func svToolCallsNote(t *JudgmentToolCalls) string {
 	return fmt.Sprintf("\n\n【実行基盤の計測】判断点が呼んだ道具: コマンドの実行 %d 件・それ以外 %d 件（失敗 %d 件。拒否を含む。うち拒否 %d 件）。", t.Commands, t.Other, t.Failed, t.Declined)
 }
 
+// inspectPlanApprovalOutput は計画の承認の出番（止まり方 plan_approval）への判断点の実行の結果を検査する。inspectSupervisorOutput の検査に加え、
+// 計画の承認だけの規則（checkPlanApprovalOutput）を確かめる。不備は BadOutput の flaw。
+func inspectPlanApprovalOutput(run *RunJudgmentResult, offered []SupervisorHand) (*SVOutput, *svOutputFlaw) {
+	out, flaw := inspectSupervisorOutput(run, offered)
+	if flaw != nil {
+		return nil, flaw
+	}
+	if err := checkPlanApprovalOutput(out); err != nil {
+		return nil, &svOutputFlaw{Reason: fmt.Sprintf("スーパーバイザーの出力に不備があった（%v）", err), BadOutput: true}
+	}
+	return out, nil
+}
+
 // ChildQuestion は子の問い 1 件（スーパーバイザーが答える対象）。Options は選択肢の見出し（選択肢がある問いだけ。無ければ空）。
 type ChildQuestion struct {
 	Question string

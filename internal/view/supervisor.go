@@ -53,8 +53,12 @@ type SupervisorAction struct {
 	HoldID *string `json:"hold_id"`
 	ID     int64   `json:"id"`
 	Note   string  `json:"note"`
+	// PlanVersion は対象の計画の版。止まり方が plan_approval の記録だけが持つ（ほかは null）。
+	PlanVersion *int64 `json:"plan_version"`
 	// Questions は答えた子の問いと答え（手が answer のときだけ。無ければ []）。
 	Questions []SupervisorQuestion `json:"questions"`
+	// Recommendation はオーナーへ上げるときの推奨。止まり方が plan_approval の escalate の記録だけが持つ（ほかは空文字。保留の道の推奨は保留に残す）。
+	Recommendation string `json:"recommendation"`
 	// RejectReason は断りの理由（SUPERVISOR_REJECT_REASON_CODES の値）。結果が rejected でなければ null。
 	RejectReason *string `json:"reject_reason"`
 	// Result は対処の結果（SUPERVISOR_RESULT_CODES の値）。
@@ -73,6 +77,7 @@ func FromSupervisorAction(a core.SupervisorAction) SupervisorAction {
 		Conditions: make([]SupervisorCondition, 0, len(a.Conditions)), CreatedAt: FormatTimestamp(a.CreatedAt),
 		CycleID: a.CycleID, Findings: a.Findings, ID: a.ID, Note: a.Note, Result: string(a.Result),
 		Questions: FromSupervisorQuestions(a.Questions), RunID: a.RunID, StopKind: string(a.StopKind), TaskID: a.TaskID,
+		PlanVersion: a.PlanVersion, Recommendation: a.Recommendation,
 	}
 	for _, b := range a.Basis {
 		out.Basis = append(out.Basis, SupervisorBasis{Locator: b.Locator, Path: b.Path})

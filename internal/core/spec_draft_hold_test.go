@@ -285,14 +285,14 @@ func TestHoldSpecDraft_RejectsMalformedInput(t *testing.T) {
 
 func TestHoldSpecDraft_ClosedSetsAreUnchanged(t *testing.T) {
 	t.Parallel()
-	if n := len(StopKindValues()); n != 12 {
-		t.Errorf("stop kinds = %d, want 12", n)
+	if n := len(StopKindValues()); n != 13 {
+		t.Errorf("stop kinds = %d, want 13", n)
 	}
 	if n := len(HoldKindValues()); n != 2 { // AC-295
 		t.Errorf("hold kinds = %d, want 2", n)
 	}
-	sum := sha256.Sum256(SVOutputSchema()) // answers の要素を、オブジェクトか null にし、任意の choice を足したスキーマの要約値。
-	if got := hex.EncodeToString(sum[:]); got != "060a9aceb613abf8a3aa3470a385575a4c9a7f1523a42dad5f3e6b8083749f0a" {
+	sum := sha256.Sum256(SVOutputSchema()) // answers の要素を、オブジェクトか null にし、任意の choice を足し、手の列挙に approve_plan（計画の承認の出番）を足したスキーマの要約値。
+	if got := hex.EncodeToString(sum[:]); got != "e34f41e2b5741f8cd161fe1f677661f3fd2951e57881b2513743fe94fe21e96c" {
 		t.Errorf("supervisor output schema changed: sha256 = %s", got)
 	}
 }

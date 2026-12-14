@@ -5,11 +5,12 @@ package core
 // 止まり方 child_question と手 answer（委譲先の問いに答える。区切り S4b-3）もここに置く。
 // 止まり方 spec_question（下書きの問い。区切り S2b-2）と spec_attempt_limit（下書きづくりの回数の上限。区切り S2b-3）は、
 // 判断点の入力・選べる手の表・対処の記録に使い、保留には渡さない。
+// 止まり方 plan_approval（任せるモードの計画の承認。supervisor_plan_approval.go）も、spec_question と同じく保留には渡さない。
 
 // StopKind は保留を作る呼び出し元が渡す、スーパーバイザーを呼ぶきっかけの種類（止まり方）。保留の理由から導かない。
 type StopKind string
 
-// StopKind の 12 値。
+// StopKind の 13 値。
 const (
 	// StopKindVerifyUncertain は、完了の検証・タスクの検証が「判断できない」を返した。
 	StopKindVerifyUncertain StopKind = "verify_uncertain"
@@ -36,12 +37,15 @@ const (
 	// StopKindSpecAttemptLimit は、下書きづくりの回数の上限に達して、問いが残った（保留の理由 spec_attempt_limit と同じ値）。
 	// 下書きづくりの保留には渡さない。
 	StopKindSpecAttemptLimit StopKind = "spec_attempt_limit"
+	// StopKindPlanApproval は、任せるモードで、計画の承認待ちの計画（S/M・枠内）をスーパーバイザーが読んで承認するか、オーナーへ上げるかを決める出番。
+	// 保留を作らず、保留には渡さない。対処の記録は課題と計画の版を持つ（hold_id・task_id は null）。
+	StopKindPlanApproval StopKind = "plan_approval"
 )
 
 var stopKindValues = []StopKind{
 	StopKindVerifyUncertain, StopKindArtifactMissing, StopKindDelegateStopped, StopKindFactsUnmet, StopKindReworkLimit,
 	StopKindChecksFailed, StopKindJudgmentFailed, StopKindIntakeUnverified, StopKindUpstreamUnreadable,
-	StopKindChildQuestion, StopKindSpecQuestion, StopKindSpecAttemptLimit,
+	StopKindChildQuestion, StopKindSpecQuestion, StopKindSpecAttemptLimit, StopKindPlanApproval,
 }
 
 // StopKindValues は止まり方の閉集合を定義の順に返す（写し）。
@@ -60,7 +64,7 @@ func ParseStopKind(s string) (StopKind, bool) {
 // SupervisorHand はスーパーバイザーが選ぶ手。
 type SupervisorHand string
 
-// SupervisorHand の 9 値。
+// SupervisorHand の 10 値。
 const (
 	// HandReverify は、調べた結果を添えて検証（受け取り）をやり直す。
 	HandReverify SupervisorHand = "reverify"
@@ -80,10 +84,12 @@ const (
 	HandAnswer SupervisorHand = "answer"
 	// HandProceed は、回数の上限に達した下書きの問いのどれもが、作る物の振る舞いも範囲も変えないとき、いまの下書きのまま計画へ進む（保留を作らない）。
 	HandProceed SupervisorHand = "proceed"
+	// HandApprovePlan は、計画の承認の出番（止まり方 plan_approval）だけで選べる。計画を読み、範囲・完了条件・予算に収まるとき、仮決めで計画を承認する。
+	HandApprovePlan SupervisorHand = "approve_plan"
 )
 
 var supervisorHandValues = []SupervisorHand{
-	HandReverify, HandSendBack, HandRetry, HandSplitFollowup, HandReplan, HandDefer, HandEscalate, HandAnswer, HandProceed,
+	HandReverify, HandSendBack, HandRetry, HandSplitFollowup, HandReplan, HandDefer, HandEscalate, HandAnswer, HandProceed, HandApprovePlan,
 }
 
 // SupervisorHandValues は手の閉集合を定義の順に返す（写し）。
@@ -178,6 +184,8 @@ var supervisorHandsByStopKind = map[StopKind][]SupervisorHand{
 	StopKindSpecQuestion:       {HandAnswer, HandEscalate},
 	// 回数の上限では、答えを下書きへ入れる次の実行が無いので、answer は選べない。proceed は、この止まり方だけで選べる。
 	StopKindSpecAttemptLimit: {HandProceed, HandEscalate},
+	// 計画の承認の出番。承認するか、上げるかの 2 つだけ。approve_plan は、この止まり方だけで選べる。
+	StopKindPlanApproval: {HandApprovePlan, HandEscalate},
 }
 
 // SupervisorHandsFor は止まり方 k で選べる手を返す（写し）。k が閉集合の外なら nil。
