@@ -49,6 +49,8 @@ type Overview struct {
 	// すべてスーパーバイザー待ち（supervisor_state が pending）のもの。NeedsHumanChallenges（オーナー待ち）には入れない。
 	// 上げた（escalated）保留・止まり方を渡さずに作った（NULL）保留が 1 つでもある課題は、オーナー待ちのまま。
 	SupervisorCheckingChallenges []Challenge
+	// ProvisionalPending は未確認（pending）の SV の仮決めの件数。あなた待ちの数え方には入れない（別の一覧 `provisional list` で読む）。
+	ProvisionalPending int
 	// OpenHolds は対応待ちの課題の、いま開いている保留（種類を問わない。回答の相手の数え方と同じ）を保留ごとに並べたもの（キーは課題の ID。保留の番号の昇順）。
 	// 開いている保留の無い課題は載らない。`status` のテキストの表示と、画面の状況の口（needs_human.holds。オーナー待ちの課題の分だけ）が使う（CLI の --json には出さない）。
 	OpenHolds map[string][]OpenHold
@@ -557,6 +559,9 @@ func overviewTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration, now ti
 		}
 	}
 
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM provisional_decision WHERE status = ?`, string(ProvisionalStatusPending)).Scan(&result.ProvisionalPending); err != nil {
+		return nil, err
+	}
 	openHolds, err := listOpenHolds(ctx, tx)
 	if err != nil {
 		return nil, err

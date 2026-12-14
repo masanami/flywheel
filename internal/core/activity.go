@@ -105,6 +105,8 @@ func formatEntityID(entity string, id int64) string {
 		return formatTaskAdditionID(id)
 	case "goal":
 		return formatGoalID(id)
+	case "provisional_decision":
+		return formatProvisionalDecisionID(id)
 	case "settings":
 		return agentFileName
 	case "connectors":
@@ -148,10 +150,10 @@ func (s *Store) ListActivities(ctx context.Context, challengeID *string) ([]Acti
 			// 差し戻し）も含める。operation は challenge に従属するエンティティ
 			// であり、「その課題の作業ログ」に含めないと op add・単独の承認・
 			// 差し戻しが log <C-ID> から見えなくなる。
-			// タスク（task。計画の承認で作る）も課題に従属するので、不可逆操作と同じく含める（flywheel#1669 で外したフォローアップの過去の行は、
+			// SV の仮決め（provisional_decision）・タスク（task。計画の承認で作る）も課題に従属するので、不可逆操作と同じく含める（flywheel#1669 で外したフォローアップの過去の行は、
 			// 元の表が無いので含めない）。
-			query += ` WHERE (entity = 'challenge' AND entity_id = ?) OR (entity = 'operation' AND entity_id IN (SELECT id FROM operation WHERE challenge_id = ?)) OR (entity = 'task' AND entity_id IN (SELECT id FROM task WHERE challenge_id = ?)) OR (entity = 'hold' AND entity_id IN (SELECT id FROM hold WHERE challenge_id = ?)) OR (entity = 'task_addition' AND entity_id IN (SELECT id FROM task_addition WHERE challenge_id = ?)) OR (entity = 'run' AND action LIKE 'contract\_%' ESCAPE '\' AND entity_id IN (SELECT id FROM run WHERE challenge_id = ?))`
-			args = append(args, *cid, *cid, *cid, *cid, *cid, *cid)
+			query += ` WHERE (entity = 'challenge' AND entity_id = ?) OR (entity = 'operation' AND entity_id IN (SELECT id FROM operation WHERE challenge_id = ?)) OR (entity = 'task' AND entity_id IN (SELECT id FROM task WHERE challenge_id = ?)) OR (entity = 'hold' AND entity_id IN (SELECT id FROM hold WHERE challenge_id = ?)) OR (entity = 'task_addition' AND entity_id IN (SELECT id FROM task_addition WHERE challenge_id = ?)) OR (entity = 'run' AND action LIKE 'contract\_%' ESCAPE '\' AND entity_id IN (SELECT id FROM run WHERE challenge_id = ?)) OR (entity = 'provisional_decision' AND entity_id IN (SELECT id FROM provisional_decision WHERE challenge_id = ?))`
+			args = append(args, *cid, *cid, *cid, *cid, *cid, *cid, *cid)
 		}
 		query += ` ORDER BY id ASC`
 

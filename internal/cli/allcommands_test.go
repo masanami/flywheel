@@ -40,6 +40,18 @@ type commandSuccessCase struct {
 	uninitialized bool
 }
 
+// seedProvisionalForCase は課題 1 件と、その未確認の仮決め 1 件（種類 kind）を置き、仮決めの ID を返す。
+func seedProvisionalForCase(t *testing.T, ws, kind string) string {
+	t.Helper()
+	id := createForCase(t, ws)
+	cyc := coretest.InsertCycle(t, ws, "manual", 100_000_000, "2026-01-01T00:00:00.000Z")
+	return coretest.SeedProvisionalDecision(t, ws, cyc, challengeIDToInternalID(t, id), kind, `["問い"]`, "決めたこと", "2026-01-01T00:00:01.000Z")
+}
+
+// jsonArrayCommands は成功時の --json が、オブジェクトでなく配列 1 つを返すコマンド（公開 JSON の契約の表は最上位のキーの集合なので、ここの要素の形は
+// provisional_test.go が確かめる）。
+var jsonArrayCommands = map[string]bool{"provisional list": true}
+
 func createForCase(t *testing.T, ws string) string {
 	t.Helper()
 	created := runJSON(t, ws, "create", "--title", "t", "--done-criteria", "d")
@@ -216,6 +228,13 @@ var allCommandSuccessCases = map[string]commandSuccessCase{
 	"goal list": {setup: func(t *testing.T, ws string) []string {
 		runJSON(t, ws, "goal", "add", "--relayed", "--session", "s", "--quote", "q", "--statement", "目標")
 		return []string{"goal", "list", "--status", "all"}
+	}},
+	"provisional list": {setup: func(t *testing.T, ws string) []string {
+		seedProvisionalForCase(t, ws, "answer")
+		return []string{"provisional", "list", "--all"}
+	}},
+	"provisional confirm": {needsTTY: true, setup: func(t *testing.T, ws string) []string {
+		return []string{"provisional", "confirm", seedProvisionalForCase(t, ws, "proceed")}
 	}},
 	"goal add": {needsTTY: true, setup: func(_ *testing.T, _ string) []string {
 		return []string{"goal", "add", "--statement", "目標"}
@@ -407,6 +426,20 @@ func TestAllCommands_SuccessCasesCoverRegistrationTable(t *testing.T) {
 
 // requireSingleJSONObject は s が末尾改行つきの JSON オブジェクト 1 文書である
 // ことを検査する。
+// requireSingleJSONArray は stdout が、改行で終わる JSON の配列 1 文書であることを検査して返す。
+func requireSingleJSONArray(t *testing.T, name, s string) []any {
+	t.Helper()
+	dec := json.NewDecoder(strings.NewReader(s))
+	var doc []any
+	if err := dec.Decode(&doc); err != nil {
+		t.Fatalf("%s: stdout is not a JSON array: %v (%q)", name, err, s)
+	}
+	if dec.More() || !strings.HasSuffix(s, "\n") {
+		t.Fatalf("%s: stdout is not exactly one newline-terminated JSON document: %q", name, s)
+	}
+	return doc
+}
+
 func requireSingleJSONObject(t *testing.T, name, s string) map[string]any {
 	t.Helper()
 	dec := json.NewDecoder(strings.NewReader(s))
@@ -506,6 +539,10 @@ func TestAllCommands_JSONSuccessWritesSingleDocumentToStdout(t *testing.T) {
 			}
 			if stderr != "" {
 				t.Errorf("stderr should be empty on success, got %q", stderr)
+			}
+			if jsonArrayCommands[name] {
+				requireSingleJSONArray(t, name, stdout)
+				return
 			}
 			obj := requireSingleJSONObject(t, name, stdout)
 			// サイクルを始める操作は、キー cycle（始めたかの結果。core-redesign.md S4b）を足す。形は cycle_start_test.go が確かめる。
