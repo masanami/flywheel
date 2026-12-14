@@ -874,7 +874,7 @@ func (s *Store) delegateViaContract(ctx context.Context, in DelegateInput, jc *J
 
 // canRouteToSupervisor は、子の問いをスーパーバイザーへ回せるか（判断の呼び出しが渡されていて、宣言の supervisor が真）。偽なら、オーナーの保留へ写す。
 func canRouteToSupervisor(j JudgmentInvoker, decl *AgentDeclaration) bool {
-	return j != nil && decl != nil && decl.Supervisor
+	return j != nil && decl != nil && decl.UsesSupervisor()
 }
 
 // contractWaitRunRecordDir は、スーパーバイザーが先に受ける契約の待ち ra で、その待ちの実行の記録の場所（ワークスペースの根からの相対）を返す。

@@ -2,8 +2,8 @@ package core
 
 import "context"
 
-// supervisorEnabled は宣言の supervisor の値。宣言が無い（nil）ときは、宣言の既定と同じく真。
-func supervisorEnabled(decl *AgentDeclaration) bool { return decl == nil || decl.Supervisor }
+// supervisorEnabled はモード（宣言の autonomy・supervisor）から導いた「SV を使うか」。宣言が無い（nil）ときは、宣言の既定と同じく真。
+func supervisorEnabled(decl *AgentDeclaration) bool { return decl == nil || decl.UsesSupervisor() }
 
 // stopHoldOptions は、保留を作る呼び出し元が止まり方 kind を渡すための指定を返す。止まり方は保留の理由から導かず、呼び出し元が決める。
 // 宣言の supervisor が偽のときは、止まり方を残しても保留はスーパーバイザー待ちにならない。

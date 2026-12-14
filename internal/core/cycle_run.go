@@ -674,7 +674,7 @@ func advancePhaseSkipped(in CycleRunInput, p CyclePhase) bool {
 		return false
 	case CyclePhaseSupervise:
 		// 宣言の supervisor が偽（または agent.json が無い）なら、保留をスーパーバイザー待ちにしないので飛ぶ。
-		return in.AgentDecl == nil || !in.AgentDecl.Supervisor
+		return in.AgentDecl == nil || !in.AgentDecl.UsesSupervisor()
 	}
 	return in.ConnDecl == nil
 }
