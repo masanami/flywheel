@@ -98,7 +98,8 @@ const conditionText = (m: Record<string, string[]>): string => {
 function CasesPanel({
   agentName,
   runId,
-}: { agentName: string; runId: string }) {
+  onlyFlow,
+}: { agentName: string; runId: string; onlyFlow?: string }) {
   const [state, setState] = useState<
     | { s: "loading" }
     | { s: "error"; error: unknown }
@@ -106,18 +107,25 @@ function CasesPanel({
   >({ s: "loading" });
   useEffect(() => {
     let cancelled = false;
-    api.benchmarkResults(agentName, { run: runId }).then(
-      (r) => {
-        if (!cancelled) setState({ s: "ready", cases: r.cases });
-      },
-      (error) => {
-        if (!cancelled) setState({ s: "error", error });
-      },
-    );
+    api
+      .benchmarkResults(
+        agentName,
+        onlyFlow === undefined
+          ? { run: runId }
+          : { run: runId, flow: onlyFlow },
+      )
+      .then(
+        (r) => {
+          if (!cancelled) setState({ s: "ready", cases: r.cases });
+        },
+        (error) => {
+          if (!cancelled) setState({ s: "error", error });
+        },
+      );
     return () => {
       cancelled = true;
     };
-  }, [agentName, runId]);
+  }, [agentName, runId, onlyFlow]);
   if (state.s === "loading") return <p>{CASES_LOADING_TEXT}</p>;
   if (state.s === "error")
     return <ErrorText error={state.error} testId="bench-cases-error" />;
@@ -169,12 +177,14 @@ function ResultRow({
   row,
   known,
   showFlow,
+  onlyFlow,
   colSpan,
 }: {
   agentName: string;
   row: BenchmarkRow;
   known: KnownFlows;
   showFlow: boolean;
+  onlyFlow?: string;
   colSpan: number;
 }) {
   const [open, setOpen] = useState(false);
@@ -264,7 +274,11 @@ function ResultRow({
       {open ? (
         <tr data-testid="bench-cases-row">
           <td colSpan={colSpan}>
-            <CasesPanel agentName={agentName} runId={row.benchmark_run_id} />
+            <CasesPanel
+              agentName={agentName}
+              runId={row.benchmark_run_id}
+              onlyFlow={onlyFlow}
+            />
           </td>
         </tr>
       ) : null}
@@ -279,12 +293,15 @@ export function BenchResultsTables({
   note,
   known,
   showFlow = true,
+  onlyFlow,
 }: {
   agentName: string;
   tables: BenchmarkTable[];
   note: string;
   known: KnownFlows;
   showFlow?: boolean;
+  // 詳細の小さなタブ: 題材ごとの試行も、このフローだけに絞って読む。
+  onlyFlow?: string;
 }) {
   const heads = [
     ...(showFlow ? [RESULT_HEADS.flow] : []),
@@ -326,6 +343,7 @@ export function BenchResultsTables({
                   row={r}
                   known={known}
                   showFlow={showFlow}
+                  onlyFlow={onlyFlow}
                   colSpan={heads.length}
                 />
               ))}

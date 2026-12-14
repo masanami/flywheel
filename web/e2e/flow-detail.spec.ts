@@ -77,7 +77,7 @@ test("詳細: システムのフローの頭は、システムの札・使われ
   await expect(derived.getByRole("link")).toHaveCount(0);
 });
 
-test("詳細: 小さなタブは「定義 / 実績 / ベンチマーク」で既定は定義、実績は実績の表、ベンチマークはまだ無いことを出す", async ({
+test("詳細: 小さなタブは「定義 / 実績 / ベンチマーク」で既定は定義、実績は実績の表、ベンチマークはそのフローの成績（無ければ回していない旨）を出す", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/flows/tom-standard");
@@ -90,8 +90,43 @@ test("詳細: 小さなタブは「定義 / 実績 / ベンチマーク」で既
   await expect(page.getByTestId("flow-graph")).toHaveCount(0);
   await tabs.nth(2).click();
   await expect(page.getByTestId("flow-detail-bench-none")).toContainText(
-    "まだありません",
+    "このフローのベンチマークは、まだ回していません。",
   );
+});
+
+test("詳細: 小さなタブ「ベンチマーク」は、そのフローの成績の行だけを組と版ごとに出し、タブの表と同じ値で、回せないフローにはその旨を出す", async ({
+  page,
+}) => {
+  await page.goto(`/#/a/alpha/flows/${REAL}?sub=bench`);
+  const root = page.getByTestId("flow-detail-bench");
+  await expect(root).toBeVisible();
+  await expect(root.getByTestId("bench-table").first()).toHaveAttribute(
+    "data-set",
+    "default",
+  );
+  const flows = await root
+    .getByTestId("bench-row")
+    .evaluateAll((els) => els.map((e) => e.getAttribute("data-flow")));
+  expect(flows.length).toBeGreaterThan(0);
+  expect(new Set(flows)).toEqual(new Set([REAL]));
+  await expect(root.getByTestId("bench-flow")).toHaveCount(0);
+  const detailPassed = await root.getByTestId("bench-passed").allTextContents();
+  const detailCost = await root.getByTestId("bench-cost").allTextContents();
+  await page.goto("/#/a/alpha/flows?tab=bench");
+  const tab = page.getByTestId("flow-bench");
+  const mine = tab.locator(`[data-testid="bench-row"][data-flow="${REAL}"]`);
+  await expect(mine.first()).toBeVisible();
+  expect(await mine.getByTestId("bench-passed").allTextContents()).toEqual(
+    detailPassed,
+  );
+  expect(await mine.getByTestId("bench-cost").allTextContents()).toEqual(
+    detailCost,
+  );
+  await page.goto("/#/a/alpha/flows/reflect?sub=bench");
+  await expect(page.getByTestId("flow-detail-bench-not-runnable")).toHaveText(
+    "このフローは、ベンチマークで回せません（タスクを実装するフローだけを回せます）。",
+  );
+  await expect(page.getByText("ほかのフローと比べる")).toHaveCount(0);
 });
 
 test("詳細: グラフにすべてのステップがノードで出て、区分・ひし形・「最大 N 回」・上限が尽きたときの矢印・凡例があり、編集の操作は無い", async ({
