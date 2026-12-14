@@ -1,12 +1,12 @@
 import { type Page, expect, test } from "@playwright/test";
-import ticketDetail from "../src/mock/fixtures/flow-detail-ticket.json" with {
+import ticketDetail from "../src/mock/fixtures/flow-detail-impl-heavy.json" with {
   type: "json",
 };
 import { expectNoPageOverflow } from "./overflow.ts";
 
 // フローの詳細（頭・小さなタブ・グラフ・ステップの中身・外せない線・検査の結果）を、偽のデータ（mock モード。
 // web/src/mock/flows.ts・flowDetails.ts）で確かめる。値は架空のもの。標準のフローだけは、実物の組み込みの定義から作った JSON
-// （web/src/mock/fixtures/flow-detail-ticket.json。ステップが 30 を超える）で、名前はそこから取る。
+// （web/src/mock/fixtures/flow-detail-impl-heavy.json。ステップが 30 を超える）で、名前はそこから取る。
 
 const real = ticketDetail as unknown as {
   flow: { name: string; display_name: string };
@@ -45,7 +45,7 @@ test("詳細: URL を開き直すと同じフローの詳細が開き、頭に�
   // 派生元を押すと、その詳細（ハッシュと「派生元は複製の後に変わっています」は派生元の頭ではなく、複製の頭に出る）
   await derived.getByRole("link").click();
   await expect(page).toHaveURL(/#\/a\/alpha\/flows\/tom-standard$/);
-  await expect(page.getByTestId("flow-detail-derived")).toContainText("標準");
+  await expect(page.getByTestId("flow-detail-derived")).toContainText("重い");
   await expect(page.getByTestId("flow-derived-hash")).toHaveText("a1b2c3d4");
   // 戻る
   await page.getByTestId("flow-detail-back").click();
@@ -259,7 +259,10 @@ test("詳細: 外せない線の錠と札は PR・レビュー待ち・マージ
   await expect(
     page.locator('[data-testid="flow-node"][data-locked="true"]'),
   ).toHaveCount(real.steps.filter((s) => s.locked).length);
-  const gate = real.steps.find((s) => s.quality_gate);
+  // 品質ゲートのステップ（impl-heavy は手元の品質ゲートをプラグインに頼らない repo-quality-gate で回すので、印が無ければ id で引く）
+  const gate =
+    real.steps.find((s) => s.quality_gate) ??
+    real.steps.find((s) => s.id === "quality");
   expect(gate).toBeTruthy();
   await expect(node(page, gate?.id ?? "")).toHaveAttribute(
     "data-locked",

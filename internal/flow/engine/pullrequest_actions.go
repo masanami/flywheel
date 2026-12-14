@@ -188,7 +188,7 @@ func (c *prCtx) sync() result {
 	}
 
 	// 3: 衝突を直す段の後の再入。HEAD が、先頭 head_before と宛先の先頭 base_sha をちょうど親に持つマージのコミットであること。
-	if c.u.Outcomes[c.step.ID] == "conflict" {
+	if c.u.Outcomes[c.step.ID] == "conflict" && c.enteredFromConflictResolver() {
 		var prev syncOutput
 		_ = json.Unmarshal(c.u.Outputs[c.step.ID], &prev)
 		argv, r = c.git("rev-list", "--parents", "-n", "1", "HEAD")
@@ -272,6 +272,27 @@ func (c *prCtx) sync() result {
 		return fin("conflict", fmt.Sprintf("宛先 %s の先頭 %s を取り込む途中で衝突した（先頭 %s。マージの途中のまま）。", base, baseSHA, head))
 	}
 	return toolFailure(r, argv)
+}
+
+// enteredFromConflictResolver は、このステップへ入る直前に実行したステップが、このステップの conflict の遷移の行き先
+// （衝突を直すステップ）だったかを返す。前回の結果が conflict でも、直前が別のステップ（衝突の確かめを別ステップに分けた定義で、
+// 品質ゲート落ち → 直す → コミットを経て戻ったとき等）なら、再入ではなく通常の取り込みとして扱う。
+// 直前は実行の記録（ラウンドの Steps）から読む。このステップ自身の実行（実行中のものと、やり直しの前の試行）は飛ばし、ラウンドをまたいで遡る。
+func (c *prCtx) enteredFromConflictResolver() bool {
+	on := c.step.OnFor("conflict")
+	if on == nil || (on.Kind != workflow.TGoto && on.Kind != workflow.TStep) || on.Target == "" {
+		return false
+	}
+	for i := len(c.u.Rounds) - 1; i >= 0; i-- {
+		steps := c.u.Rounds[i].Steps
+		for j := len(steps) - 1; j >= 0; j-- {
+			if steps[j].Step == c.step.ID {
+				continue
+			}
+			return steps[j].Step == on.Target
+		}
+	}
+	return false
 }
 
 // fastForwardFromOrigin は、origin に作業ブランチがあれば取り、手元が origin より遅れているだけなら早送りする。枝分かれしていれば

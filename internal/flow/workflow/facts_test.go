@@ -61,15 +61,15 @@ func TestFactsAcceptAnArrayField(t *testing.T) {
 
 // facts は上書きに書けない（上書きできるのは limits と steps の決まったキーだけ）。
 func TestOverrideCannotWriteFacts(t *testing.T) {
-	_, err := loadTicket(t, ov(LayerArg, "facts:\n  self_review: [$steps.implement.self_review]\n"))
+	_, err := loadImplHeavy(t, ov(LayerArg, "facts:\n  self_review: [$steps.implement.self_review]\n"))
 	if err == nil || !strings.Contains(err.Error(), `key "facts" cannot be overridden`) {
 		t.Fatalf("err = %v", err)
 	}
 }
 
-// 同梱の ticket は self_review をレビューのステップ（self-review）の出力から出す。
-func TestTicketDeclaresSelfReviewFact(t *testing.T) {
-	wf, err := loadTicket(t)
+// 同梱の impl-heavy は self_review をレビューのステップ（self-review）の出力から出す。
+func TestImplHeavyDeclaresSelfReviewFact(t *testing.T) {
+	wf, err := loadImplHeavy(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestTicketDeclaresSelfReviewFact(t *testing.T) {
 // self_review はレビューのステップの出力の必須の欄。無い出力はスキーマが拒み、ある出力は enum の値だけを通す。
 // 実装・直し・レビュー対応の出力は self_review を持たない（セルフレビューはレビューのステップだけが行う）。
 func TestSelfReviewOutputRequiresSelfReview(t *testing.T) {
-	wf, err := loadTicket(t)
+	wf, err := loadImplHeavy(t)
 	if err != nil {
 		t.Fatal(err)
 	}

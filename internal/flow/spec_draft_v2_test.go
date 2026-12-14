@@ -158,7 +158,7 @@ func TestSpecDraftV2FailsWhenTheBudgetRunsOut(t *testing.T) {
 // AC-42bd220f・AC-913b5452: spec-draft-v2 は下書きづくりのフローとして扱われ、予算の上限で止まったら失敗で終える。
 func TestSpecDraftV2IsASpecDraftFlow(t *testing.T) {
 	t.Parallel()
-	for name, want := range map[string]bool{"spec-draft-v2": true, "spec-draft": true, "spec-draft-codex": true, "spec-draft-v3": false, "ticket-v2": false} {
+	for name, want := range map[string]bool{"spec-draft-v2": true, "spec-draft": true, "spec-draft-codex": true, "spec-draft-v3": false, "impl-heavy": false} {
 		if got := IsSpecDraftFlow(name); got != want {
 			t.Errorf("IsSpecDraftFlow(%q) = %v, want %v", name, got, want)
 		}

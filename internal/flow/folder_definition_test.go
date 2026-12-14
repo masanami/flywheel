@@ -516,7 +516,7 @@ func TestResolveDefinitionReturnsDisplayNameDerivedFromAndLineage(t *testing.T) 
 
 	f.placeFlow("hello", "hello")
 	assert(resolve("hello"), true, "file", "hello", "hello", nil)
-	assert(resolve("reflect"), true, "builtin", "reflect", "reflect", nil)
+	assert(resolve("merge-to-default"), true, "builtin", "merge-to-default", "merge-to-default", nil)
 }
 
 // ワークスペースの reflect がフォルダーの形でも、入力 challenge_issue の宣言を読む。
@@ -526,7 +526,7 @@ func TestReflectDeclaresChallengeIssueReadsTheFolderDefinition(t *testing.T) {
 	if !reflectDeclaresChallengeIssue(ws) {
 		t.Error("without a workspace definition the built-in declares the input")
 	}
-	src := filepath.Join(FlowsDir(ws), "reflect", "flow.yaml")
+	src := filepath.Join(FlowsDir(ws), "merge-to-default", "flow.yaml")
 	const head = "schema: harness.workflow/v1\nid: reflect\ninputs:\n  artifact_ref: { type: string, required: true }\n"
 	const steps = "steps:\n  a: { kind: select, value: $inputs.artifact_ref, on: { x: { done: ok } } }\n"
 	writeFile(t, src, head+steps, 0o644)

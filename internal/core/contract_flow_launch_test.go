@@ -134,7 +134,7 @@ func TestFlowCommand_Builder(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := join(pre, []string{"start", "--workspace", ws}, delegated,
-			[]string{"--input", "artifact_ref=feat/integration-1", "--input", "challenge_id=tom-C-186", "reflect"})
+			[]string{"--input", "artifact_ref=feat/integration-1", "--input", "challenge_id=tom-C-186", "merge-to-default"})
 		if !reflect.DeepEqual(got, want) || argsContain(got, "--model") {
 			t.Fatalf("reflect = %q\nwant    %q", got, want)
 		}
@@ -445,7 +445,7 @@ func legacyCommand(cmd []string) []string {
 	verb, last := cmd[2], cmd[len(cmd)-1]
 	switch verb {
 	case "start":
-		if last == "reflect" {
+		if last == "merge-to-default" {
 			return []string{"tool", "reflect"}
 		}
 		for _, a := range cmd {
@@ -512,7 +512,7 @@ func TestFlowLaunch_AC87_ReflectStartsOnceAfterBothTasksAreDone(t *testing.T) {
 	}
 	var tickets, reflects [][]string
 	for _, c := range shim.raw {
-		if c[len(c)-1] == "reflect" {
+		if c[len(c)-1] == "merge-to-default" {
 			reflects = append(reflects, c)
 		} else {
 			tickets = append(tickets, c)
@@ -524,7 +524,7 @@ func TestFlowLaunch_AC87_ReflectStartsOnceAfterBothTasksAreDone(t *testing.T) {
 	r := reflects[0]
 	runID := f.queryString(t, `SELECT 'R-' || start_run_id FROM contract_run WHERE kind = 'reflect'`).String
 	want := []string{flowTestExe, "flow", "start", "--workspace", f.s.Workspace(), "--permission-mode", "auto", "--delegated-run", runID,
-		"--input", "artifact_ref=" + upIntegRef, "--input", "challenge_id=" + id, "reflect"}
+		"--input", "artifact_ref=" + upIntegRef, "--input", "challenge_id=" + id, "merge-to-default"}
 	if !reflect.DeepEqual(r, want) {
 		t.Fatalf("reflect = %q\nwant      %q", r, want)
 	}

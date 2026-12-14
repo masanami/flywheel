@@ -61,7 +61,7 @@ func newV2Fixture(t *testing.T, responses ...string) *fixture {
 	return f
 }
 
-func (f *fixture) startV2(extra ...string) string { return f.startV2Named("ticket-v2", extra...) }
+func (f *fixture) startV2(extra ...string) string { return f.startV2Named("impl-heavy", extra...) }
 
 // startV2Named は name（ticket-v2 の写しの名前でもよい）で始める。
 func (f *fixture) startV2Named(name string, extra ...string) string {
@@ -97,7 +97,7 @@ func TestTicketV2BuiltinPassesCheck(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	env, out, errb := f.env()
-	if code := Check(env, CheckOptions{Names: []string{"ticket-v2"}, JSON: true}); code != ExitOK {
+	if code := Check(env, CheckOptions{Names: []string{"impl-heavy"}, JSON: true}); code != ExitOK {
 		t.Fatalf("check ticket-v2 exit %d\n%s\n%s", code, out, errb)
 	}
 	var doc checkDoc
@@ -111,7 +111,7 @@ func TestTicketV2BuiltinPassesCheck(t *testing.T) {
 		t.Errorf("description %q does not start with （開発中）", doc.Definitions[0].Description)
 	}
 	names := embeddedNames()
-	if !slices.Contains(names, "ticket-v2") {
+	if !slices.Contains(names, "impl-heavy") {
 		t.Fatalf("ticket-v2 is not among the builtin names %v", names)
 	}
 	for _, name := range names {
@@ -132,7 +132,7 @@ func TestTicketV2DefinitionShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := resolveDefinition(f.ws, "ticket-v2", layout.WorkflowDir, filepath.Join(f.plugin, "scripts"), t.TempDir())
+	d, err := resolveDefinition(f.ws, "impl-heavy", layout.WorkflowDir, filepath.Join(f.plugin, "scripts"), t.TempDir())
 	if err != nil || !d.ok() {
 		t.Fatalf("definition %v, %v", d, err)
 	}
@@ -422,7 +422,7 @@ func TestTicketV2E2EStepShapeIsUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := resolveDefinition(f.ws, "ticket-v2", layout.WorkflowDir, filepath.Join(f.plugin, "scripts"), t.TempDir())
+	d, err := resolveDefinition(f.ws, "impl-heavy", layout.WorkflowDir, filepath.Join(f.plugin, "scripts"), t.TempDir())
 	if err != nil || !d.ok() {
 		t.Fatalf("definition %v, %v", d, err)
 	}

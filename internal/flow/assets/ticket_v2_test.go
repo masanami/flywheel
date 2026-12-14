@@ -14,7 +14,7 @@ import (
 
 // ticketV2Materials は ticket-v2 が足した資材。
 var ticketV2Materials = []string{
-	"workflows/ticket-v2.yaml",
+	"workflows/impl-heavy.yaml",
 	"workflows/prompts/ticket-v2-analyze.md", "workflows/prompts/ticket-v2-design.md", "workflows/prompts/ticket-v2-implement.md",
 	"workflows/prompts/ticket-v2-implement-acceptance-only.md", "workflows/prompts/ticket-v2-e2e.md", "workflows/prompts/ticket-v2-self-review.md",
 	"workflows/prompts/ticket-v2-fix.md", "workflows/prompts/ticket-v2-self-review-fix.md",
@@ -270,7 +270,7 @@ func TestTicketV2ImplementResultSchema(t *testing.T) {
 // （待ちからの遷移では、もとの設計を参照できない）。もとの設計は引き継いだ会話の中に残っているので、実装の 2 つの指示文は、
 // 続きの実行では前の依頼の設計に引き続き従うよう求める（flywheel#1901）。
 func TestTicketV2ImplementContinuesAfterATimeoutWithTheDesignOfTheSameConversation(t *testing.T) {
-	c := parseEmbedded(t, "ticket-v2").Step("implement-stalled").OnFor("continue")
+	c := parseEmbedded(t, "impl-heavy").Step("implement-stalled").OnFor("continue")
 	if c == nil || len(c.With) != 1 || c.With[0].Name != "design" || c.With[0].Value.Ref != nil || c.With[0].Value.Literal != "" {
 		t.Fatalf("implement-stalled.on.continue = %+v, want it to pass an empty design", c)
 	}

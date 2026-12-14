@@ -8,12 +8,10 @@ import (
 // 遷移の付け替え（docs/harness-runtime-overrides.md §5.2・§6.2。#313）: overridable.routes の宣言の検査、上書きでの
 // 付け替え、外せないゲート（decider: human・fail への遷移）、付け替えで到達できなくなったステップ（skipped_steps）。
 
-// ticket.yaml が宣言するのは保守側の 2 行と、quality（品質ゲート。#326）を省く付け替えだけ（O2）。省く付け替えは
-// e2e-route.no と e2e.pass の候補 publish・respond.pushed の候補 ci・head-check.moved の候補 publish（#1528）・
-// land-sync.synced の候補 land-push・merge-sync.synced の候補 merge-push（取り込みの後の品質ゲート）で、
-// quality を overridable.skips に挙げている。
-func TestTicketDeclaredRoutes(t *testing.T) {
-	wf, err := loadTicket(t)
+// impl-heavy.yaml が宣言するのは保守側の 1 行と、quality（品質ゲート。#326）を省く付け替えだけ（O2）。省く付け替えは
+// sync.current・sync.synced・head-check.moved の候補 publish と respond.pushed の候補 ci で、quality を overridable.skips に挙げている。
+func TestImplHeavyDeclaredRoutes(t *testing.T) {
+	wf, err := loadImplHeavy(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,7 +19,7 @@ func TestTicketDeclaredRoutes(t *testing.T) {
 	for _, d := range wf.Routes {
 		got = append(got, d.Key()+": "+strings.Join(d.Candidates, ","))
 	}
-	want := "merge-route.integration: merge-review,human-merge | e2e-route.no: quality,e2e,publish | e2e.pass: quality,publish | respond.pushed: quality,ci | head-check.moved: quality,publish | land-sync.synced: quality,land-push | merge-sync.synced: quality,merge-push"
+	want := "merge-route.integration: merge-review,human-merge | sync.current: quality,publish | sync.synced: quality,publish | respond.pushed: quality,ci | head-check.moved: quality,publish"
 	if strings.Join(got, " | ") != want {
 		t.Fatalf("routes = %q, want %q", strings.Join(got, " | "), want)
 	}
@@ -30,56 +28,52 @@ func TestTicketDeclaredRoutes(t *testing.T) {
 	}
 }
 
-// 品質ゲート（quality）を省く上書きは、quality へ入る 6 本（e2e-route.no・e2e.pass・head-check.moved を publish へ、
-// respond.pushed を ci へ、land-sync.synced を land-push へ、merge-sync.synced を merge-push へ）を付け替える 6 行
-// （#326・#339・#1528・取り込みの後の品質ゲート）。quality は fail へ落ちうるので規則 6 で守られるが、
-// overridable.skips に挙がっているので省ける。省いたことは skipped_steps に出る。1 本でも残すと、その経路では quality を通るので
-// skipped_steps には出ない（6 行そろえる。overrides.md §5.2）。
+// 品質ゲート（quality）を省く上書きは、quality へ入る 4 本（sync.current・sync.synced・head-check.moved を publish へ、
+// respond.pushed を ci へ）を付け替える 4 行。quality は fail へ落ちうるので規則 6 で守られるが、overridable.skips に
+// 挙がっているので省ける。省いたことは skipped_steps に出る。1 本でも残すと、その経路では quality を通るので
+// skipped_steps には出ない（そろえる。overrides.md §5.2）。
 func TestOverrideRouteSkipsQuality(t *testing.T) {
-	wf, err := loadTicket(t, ov(LayerRepo, "steps:\n  e2e-route: { on: { no: publish } }\n  e2e: { on: { pass: publish } }\n  respond: { on: { pushed: ci } }\n  head-check: { on: { moved: publish } }\n  land-sync: { on: { synced: land-push } }\n  merge-sync: { on: { synced: merge-push } }\n"))
+	wf, err := loadImplHeavy(t, ov(LayerRepo, "steps:\n  sync: { on: { current: publish, synced: publish } }\n  respond: { on: { pushed: ci } }\n  head-check: { on: { moved: publish } }\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Join(wf.SkippedSteps, ",") != "quality,quality-failed,quality-stalled" { // quality を省くと、その先の待ち（#1901）にも届かなくなる
 		t.Fatalf("skipped_steps = %v, want [quality quality-failed quality-stalled]", wf.SkippedSteps)
 	}
-	if got, want := changesJSON(t, wf.Changes), `[{"key":"steps.e2e-route.on.no","from":"quality","to":"publish","layer":"repo"},{"key":"steps.e2e.on.pass","from":"quality","to":"publish","layer":"repo"},{"key":"steps.land-sync.on.synced","from":"quality","to":"land-push","layer":"repo"},{"key":"steps.respond.on.pushed","from":"quality","to":"ci","layer":"repo"},{"key":"steps.head-check.on.moved","from":"quality","to":"publish","layer":"repo"},{"key":"steps.merge-sync.on.synced","from":"quality","to":"merge-push","layer":"repo"}]`; got != want {
+	if got, want := changesJSON(t, wf.Changes), `[{"key":"steps.sync.on.current","from":"quality","to":"publish","layer":"repo"},{"key":"steps.sync.on.synced","from":"quality","to":"publish","layer":"repo"},{"key":"steps.respond.on.pushed","from":"quality","to":"ci","layer":"repo"},{"key":"steps.head-check.on.moved","from":"quality","to":"publish","layer":"repo"}]`; got != want {
 		t.Fatalf("changes = %s, want %s", got, want)
 	}
 	for _, part := range []string{
-		"steps:\n  e2e-route: { on: { no: publish } }\n",
-		"steps:\n  e2e-route: { on: { no: publish } }\n  e2e: { on: { pass: publish } }\n",                                                                              // #339 より前の 2 行
-		"steps:\n  e2e-route: { on: { no: publish } }\n  e2e: { on: { pass: publish } }\n  respond: { on: { pushed: ci } }\n",                                           // #1528 より前の 3 行（head-check の経路が quality を残す）
-		"steps:\n  e2e-route: { on: { no: publish } }\n  e2e: { on: { pass: publish } }\n  respond: { on: { pushed: ci } }\n  head-check: { on: { moved: publish } }\n", // 取り込みの後の品質ゲートより前の 4 行（land-sync・merge-sync の経路が quality を残す）
-		"steps:\n  land-sync: { on: { synced: land-push } }\n  merge-sync: { on: { synced: merge-push } }\n",
+		"steps:\n  sync: { on: { current: publish, synced: publish } }\n",
+		"steps:\n  sync: { on: { current: publish, synced: publish } }\n  respond: { on: { pushed: ci } }\n", // head-check の経路が quality を残す
 		"steps:\n  respond: { on: { pushed: ci } }\n",
 		"steps:\n  head-check: { on: { moved: publish } }\n",
 	} {
-		half, err := loadTicket(t, ov(LayerRepo, part))
+		half, err := loadImplHeavy(t, ov(LayerRepo, part))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if half.SkippedSteps != nil {
+		if len(half.SkippedSteps) != 0 {
 			t.Fatalf("%s: skipped_steps = %v, want none (quality is still on another path)", part, half.SkippedSteps)
 		}
 	}
 	// quality 自身の遷移は宣言していないので付け替えられない（fail を publish へ向けて品質ゲートの失敗を通すことはできない）。
-	if _, err := loadTicket(t, ov(LayerArg, "steps: { quality: { on: { fail: publish } } }\n")); err == nil ||
-		!strings.Contains(err.Error(), "steps.quality.on.fail cannot be overridden: workflow ticket does not declare quality.fail") {
+	if _, err := loadImplHeavy(t, ov(LayerArg, "steps: { quality: { on: { fail: publish } } }\n")); err == nil ||
+		!strings.Contains(err.Error(), "steps.quality.on.fail cannot be overridden: workflow impl-heavy does not declare quality.fail") {
 		t.Fatalf("err = %v", err)
 	}
 }
 
 // 統合ブランチ宛も人のマージにすると、merge（/pr-merge）は到達できなくなり、誤りにせず skipped_steps に出る。
-// mergeOnlySteps は、ticket の統合ブランチ宛ても人のマージにすると到達できなくなるステップ。
+// mergeOnlySteps は、impl-heavy の統合ブランチ宛ても人のマージにすると到達できなくなるステップ。
 const mergeOnlySteps = "merge-review,merge,merge-sync,merge-sync-resolve,merge-push"
 
 func TestOverrideRouteToHumanMerge(t *testing.T) {
-	orig, err := loadTicket(t)
+	orig, err := loadImplHeavy(t)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wf, err := loadTicket(t, ov(LayerRepo, "steps: { merge-route: { on: { integration: human-merge } } }\n"))
+	wf, err := loadImplHeavy(t, ov(LayerRepo, "steps: { merge-route: { on: { integration: human-merge } } }\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,23 +94,23 @@ func TestOverrideRouteToHumanMerge(t *testing.T) {
 	}
 }
 
-// E2E 不要の判断でも E2E を書く付け替えは、どのステップも到達できなくしない。数値の上書きと同じファイルに書ける。
-func TestOverrideRouteToE2E(t *testing.T) {
-	wf, err := loadTicket(t, ov(LayerArg, "limits: { budget_usd: 50 }\nsteps:\n  e2e-route: { on: { no: e2e } }\n"))
+// quality を残す経路がある付け替えは、どのステップも到達できなくしない。数値の上書きと同じファイルに書ける。
+func TestOverrideRouteWithNumbers(t *testing.T) {
+	wf, err := loadImplHeavy(t, ov(LayerArg, "limits: { budget_usd: 50 }\nsteps:\n  respond: { on: { pushed: ci } }\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if wf.Step("e2e-route").OnFor("no").Target != "e2e" || wf.SkippedSteps != nil {
-		t.Fatalf("e2e-route.no = %+v skipped %v", wf.Step("e2e-route").OnFor("no"), wf.SkippedSteps)
+	if wf.Step("respond").OnFor("pushed").Target != "ci" || len(wf.SkippedSteps) != 0 {
+		t.Fatalf("respond.pushed = %+v skipped %v", wf.Step("respond").OnFor("pushed"), wf.SkippedSteps)
 	}
-	if got, want := changesJSON(t, wf.Changes), `[{"key":"limits.budget_usd","from":40,"to":50,"layer":"arg"},{"key":"steps.e2e-route.on.no","from":"quality","to":"e2e","layer":"arg"}]`; got != want {
+	if got, want := changesJSON(t, wf.Changes), `[{"key":"limits.budget_usd","from":40,"to":50,"layer":"arg"},{"key":"steps.respond.on.pushed","from":"quality","to":"ci","layer":"arg"}]`; got != want {
 		t.Fatalf("changes = %s, want %s", got, want)
 	}
 }
 
 // 層が重なれば後ろの層が勝つ。元の遷移先へ戻す上書きも書ける（そのときは到達できなくなるステップが無い）。
 func TestOverrideRouteLayers(t *testing.T) {
-	wf, err := loadTicket(t,
+	wf, err := loadImplHeavy(t,
 		ov(LayerRepo, "steps: { merge-route: { on: { integration: human-merge } } }\n"),
 		ov(LayerArg, "steps: { merge-route: { on: { integration: merge-review } } }\n"))
 	if err != nil {
@@ -135,11 +129,11 @@ func TestOverrideRouteLayers(t *testing.T) {
 func TestOverrideRouteRejects(t *testing.T) {
 	cases := []struct{ name, body, want string }{
 		{"undeclared", "steps: { ci: { on: { green: merge-route } } }\n",
-			"steps.ci.on.green cannot be overridden: workflow ticket does not declare ci.green in overridable.routes (declared: merge-route.integration, e2e-route.no, e2e.pass, respond.pushed, head-check.moved, land-sync.synced, merge-sync.synced)"},
+			"steps.ci.on.green cannot be overridden: workflow impl-heavy does not declare ci.green in overridable.routes (declared: merge-route.integration, sync.current, sync.synced, respond.pushed, head-check.moved)"},
 		{"not a candidate", "steps: { merge-route: { on: { integration: cleanup } } }\n",
 			`steps.merge-route.on.integration: "cleanup" is not one of the declared candidates (merge-review, human-merge)`},
-		{"undeclared outcome of a declared step", "steps: { e2e-route: { on: { yes: publish } } }\n",
-			"steps.e2e-route.on.yes cannot be overridden: workflow ticket does not declare e2e-route.yes"},
+		{"undeclared outcome of a declared step", "steps: { sync: { on: { conflict: publish } } }\n",
+			"steps.sync.on.conflict cannot be overridden: workflow impl-heavy does not declare sync.conflict"},
 		{"fail form", "steps: { merge-route: { on: { integration: { fail: x } } } }\n",
 			"steps.merge-route.on.integration must be one step id"},
 		{"goto form", "steps: { merge-route: { on: { integration: { goto: merge } } } }\n",
@@ -161,7 +155,7 @@ func TestOverrideRouteRejects(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := loadTicket(t, ov(LayerArg, c.body))
+			_, err := loadImplHeavy(t, ov(LayerArg, c.body))
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("err = %v, want %q", err, c.want)
 			}
@@ -529,9 +523,9 @@ func TestSkipsDeclarationRejects(t *testing.T) {
 	}
 }
 
-// ticket.yaml の保守側の 2 本の宣言は規則 6 に当たらない。両方を同時に付け替えても通る（quality の省略は skips で許す。#326）。
-func TestTicketRoutesPassRule6(t *testing.T) {
-	wf, err := loadTicket(t, ov(LayerRepo, "steps:\n  merge-route: { on: { integration: human-merge } }\n  e2e-route: { on: { no: e2e } }\n"))
+// impl-heavy.yaml の宣言は規則 6 に当たらない。保守側と quality の省略の候補を同時に付け替えても通る（quality の省略は skips で許す。#326）。
+func TestImplHeavyRoutesPassRule6(t *testing.T) {
+	wf, err := loadImplHeavy(t, ov(LayerRepo, "steps:\n  merge-route: { on: { integration: human-merge } }\n  respond: { on: { pushed: ci } }\n"))
 	if err != nil {
 		t.Fatal(err)
 	}

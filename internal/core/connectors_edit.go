@@ -156,7 +156,7 @@ func planAddFlowOperation(data []byte, decl *ConnectorsDeclaration, in AddFlowOp
 		return nil, nil, fmt.Errorf("%w: 委譲先 %q は form: flow ではありません（form: %s）", ErrValidation, in.Connector, c.Form)
 	}
 	if !validFlowOperationName(in.Flow) {
-		return nil, nil, fmt.Errorf("%w: フローの名前 %q は操作に使えません（英小文字で始まり、英小文字・数字・- だけ。reflect と仕様の下書きのフローは使えません）", ErrValidation, in.Flow)
+		return nil, nil, fmt.Errorf("%w: フローの名前 %q は操作に使えません（英小文字で始まり、英小文字・数字・- だけ。既定ブランチへ入れるフロー〔merge-to-default・reflect〕と仕様の下書きのフローは使えません）", ErrValidation, in.Flow)
 	}
 	opID := in.Operation
 	if opID == "" {

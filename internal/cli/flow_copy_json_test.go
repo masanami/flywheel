@@ -15,7 +15,7 @@ func TestFlowCopyJSONAndAddedFieldsThroughTheCLI(t *testing.T) {
 	home := t.TempDir()
 	env := flowChildEnv(fakeFlowPlugin(t, "5.3.0"), "HOME="+home, "XDG_CACHE_HOME="+filepath.Join(home, "cache"))
 
-	out, errOut, code := runFlowChild(t, env, ws, "copy", "reflect", "--json", "--workspace", ws)
+	out, errOut, code := runFlowChild(t, env, ws, "copy", "merge-to-default", "--json", "--workspace", ws)
 	var res struct {
 		Name          string `json:"name"`
 		DisplayName   string `json:"display_name"`
@@ -25,12 +25,12 @@ func TestFlowCopyJSONAndAddedFieldsThroughTheCLI(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &res); err != nil || code != 0 {
 		t.Fatalf("copy --json: exit %d %v\n%s\n%s", code, err, out, errOut)
 	}
-	if res.Name != "reflect-copy" || res.DisplayName != "reflect のコピー" || res.Path != filepath.Join(ws, ".flywheel", "flows", "reflect-copy") || res.PromptsCopied == 0 {
+	if res.Name != "merge-to-default-copy" || res.DisplayName != "merge-to-default のコピー" || res.Path != filepath.Join(ws, ".flywheel", "flows", "merge-to-default-copy") || res.PromptsCopied == 0 {
 		t.Errorf("copy --json = %+v", res)
 	}
 
-	out, _, code = runFlowChild(t, env, ws, "copy", "reflect", "--workspace", ws)
-	if code != 0 || out != filepath.Join(ws, ".flywheel", "flows", "reflect-copy-2")+"\n" {
+	out, _, code = runFlowChild(t, env, ws, "copy", "merge-to-default", "--workspace", ws)
+	if code != 0 || out != filepath.Join(ws, ".flywheel", "flows", "merge-to-default-copy-2")+"\n" {
 		t.Errorf("copy without --json: exit %d out %q", code, out)
 	}
 
@@ -48,18 +48,18 @@ func TestFlowCopyJSONAndAddedFieldsThroughTheCLI(t *testing.T) {
 	}
 	foundCopy := false
 	for _, f := range list.Flows {
-		if f.Name == "reflect-copy" {
+		if f.Name == "merge-to-default-copy" {
 			foundCopy = true
 			if f.Purpose == nil || *f.Purpose != "promote" || f.Engine == nil || !f.Readable {
-				t.Errorf("reflect-copy = %+v", f)
+				t.Errorf("merge-to-default-copy = %+v", f)
 			}
 		}
 	}
 	if !foundCopy {
-		t.Fatalf("list has no reflect-copy:\n%s", out)
+		t.Fatalf("list has no merge-to-default-copy:\n%s", out)
 	}
 
-	out, errOut, code = runFlowChild(t, env, ws, "show", "ticket", "--json", "--workspace", ws)
+	out, errOut, code = runFlowChild(t, env, ws, "show", "impl-heavy", "--json", "--workspace", ws)
 	var show struct {
 		Steps []struct {
 			ID        string   `json:"id"`
@@ -74,12 +74,12 @@ func TestFlowCopyJSONAndAddedFieldsThroughTheCLI(t *testing.T) {
 	for _, s := range show.Steps {
 		if s.ID == "implement" {
 			foundImplement = true
-			if s.BudgetUSD == nil || *s.BudgetUSD != 15 || s.Timeout == nil || !strings.HasPrefix(*s.Timeout, "2h30m") {
+			if s.BudgetUSD == nil || *s.BudgetUSD != 15 || s.Timeout == nil || !strings.HasPrefix(*s.Timeout, "1h30m") {
 				t.Errorf("implement = %+v", s)
 			}
 		}
 	}
 	if !foundImplement {
-		t.Fatalf("show ticket has no implement step:\n%s", out)
+		t.Fatalf("show impl-heavy has no implement step:\n%s", out)
 	}
 }

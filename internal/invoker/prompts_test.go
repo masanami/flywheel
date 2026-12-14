@@ -205,7 +205,7 @@ func TestCheckPromptSizes_ExactLimitPasses_OneByteOverFails(t *testing.T) {
 	limits := map[string]int{
 		"j1.md":   5095,
 		"j10.md":  6144,
-		"j2.md":   24197,
+		"j2.md":   24179,
 		"j3.md":   8192,
 		"j5.md":   17539,
 		"j6.md":   6583,
@@ -1087,18 +1087,19 @@ func TestInstructions_J4HasNoEmbeddedInstructions(t *testing.T) {
 	}
 }
 
-// j2.md は、簡略なフローを既定にすること・標準のフローを選ぶのは戻せないものに触るタスクだけであること・標準を選ぶ理由にしないものを書く
-// （2026-12-13 のオーナーの決定。前の基準〔簡略を選んでよい 3 つの種類・迷ったら標準〕は書かない）。
+// j2.md は、標準の実装を既定にすること・重い実装を選ぶのは戻せないものに触るタスクだけであること・重い実装を選ぶ理由にしないものを書く
+// （2026-12-13 のオーナーの決定。2026-12-14 に名前を変えた〔簡略→標準の実装・標準→重い実装。flywheel#1867〕。フローの名前〔impl〕は設定のキーと
+// 同じ語で禁止語に当たるので、表示名〔J2 の入力の操作の行に出る〕で書く。前の基準〔簡略を選んでよい 3 つの種類・迷ったら標準〕は書かない）。
 func TestJ2Prompt_SaysTheLightFlowIsTheDefault(t *testing.T) {
 	ins, err := Instructions(core.JudgmentJ2)
 	if err != nil {
 		t.Fatalf("Instructions(J2): %v", err)
 	}
-	line := promptLine(t, ins, "- フローは簡略なフロー（ticket-light）を既定にする。")
+	line := promptLine(t, ins, "- フローは「標準の実装」を既定にする。")
 	requirePhrases(t, "j2.md", line,
-		"標準のフロー（ticket）を選ぶのは、戻せないもの（ストアの移行・main へ入れる操作の判定・承認の扱い）に触るタスクだけ",
-		"core・API・出力の形・新しい画面に触ること、ファイル数や受入基準の件数が多いことは、標準を選ぶ理由にしない")
-	for _, gone := range []string{"迷ったら標準のフロー", "簡略なフロー（ticket-light）を選んでよいのは"} {
+		"「重い実装」を選ぶのは、戻せないもの（ストアの移行・main へ入れる操作の判定・承認の扱い）に触るタスクだけ",
+		"core・API・出力の形・新しい画面に触ること、ファイル数や受入基準の件数が多いことは、重い実装を選ぶ理由にしない")
+	for _, gone := range []string{"迷ったら標準のフロー", "簡略なフロー（ticket-light）", "標準のフロー（ticket）"} {
 		if strings.Contains(ins, gone) {
 			t.Errorf("j2.md still contains %q", gone)
 		}

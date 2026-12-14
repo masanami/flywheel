@@ -1,33 +1,14 @@
-# 簡易フローの新しい定義（システムのフロー。flywheel#1932）。ticket-light.yaml を元に、次の差分だけを持つ。表に無いステップ・遷移・with・limits・facts は ticket-light と同じ。
-#   - レビューは Codex を 1 回。実装の後に Codex のレビューのステップ（codex-review。engine: codex で flywheel が Codex を直接起動する。プラグインのスクリプトを通さない）を置き、
-#     その結果を遷移（$edge）でレビューのステップ（self-review）へ渡す。Codex が完了していれば、self-review は Codex の指摘を重さの境目で分けて返すだけ（自分でレビューし直さない）。
-#     Codex が使えないとき（起動できない・認証切れ・利用の上限・途中で落ちた＝step_error、時間切れ＝step_timeout、型に合わない出力＝invalid_output、最後まで行えなかった＝incomplete）は、
-#     実行を失敗にせず self-review へ進み、self-review が Claude のレビュー役（指示文の @名前 が指す flywheel の定義。code-reviewer と design-reviewer）に代える。
-#     どの目で見たか（reviewed_by）と代えた理由（fallback_reason）を出力に残す。Codex の予算切れ（budget_exhausted）は既定のまま（失敗）
-#     プロンプトは prompts/ticket-light-v2-codex-review.md・prompts/ticket-light-v2-review.md、出力の型は schemas/ticket-light-v2-codex-review-result.json・schemas/ticket-light-v2-review-result.json
-#   - レビューのステップ（self-review）は「直すか直さないかの判断点」。直すステップ（self-review-fix・fix）の後はレビューへ戻らず、コミット（commit）へ進む
-#     （直しの後の確かめ直しは、いったん外した。本物で流した実績を見てから、戻すかを決める。flywheel#1974）。Codex のレビューは 1 回の実行につき 1 回だけ
-#   - 重い機械の検査は、通常の道で 1 回（flywheel#1974）。どこで回すかは、PR の宛先の宣言 .claude-harness/pr-check.json（{"where": "ci" | "local"}）で選ぶ（check-where が読む）:
-#       local（既定。宣言が無い・読めないときもこれ）: 手元の品質ゲート（quality）を PR の前に回す。CI を持たないプロダクトでは、これが唯一の機械の検査
-#       ci: 手元の品質ゲートを通常は回さず、PR の先頭で CI を 1 回回して待つ（ci が PR の CI を待つ。PR では CI が走らない宣言〔ci.json の after-merge〕・CI 未設定なら、
-#           linux-ci が規則に関わらず PR の先頭で CI を起動して待つ）。手元の品質ゲートは、宛先の取り込みで衝突を解いたとき（sync-resolve を通ったとき）だけ回す
-#   - CI（linux-ci が起動した run）が落ちたら、機械が 1 回は自分で回し直す（retry）。それでも落ちたときだけ、直すステップ（fix）へ進む。
-#     PR の push で走った CI（ci の red）は、機械から回し直す口が無いので、今までどおりすぐ直すステップへ進む。手元の品質ゲート（quality）が落ちたときは、今までどおり待ち（quality-failed）で止まる
-#   - 決まった形の出力を返さなかった（invalid_output）ステップは、1 回だけやり直す（self-review-fix・fix・commit。どれも実装の会話の続きなので、
-#     同じ会話でもう一度返させる形になる。implement・self-review は会話を新しく始めるステップなので、やり直すと最初からやり直してしまう。入れていない。flywheel#1917）
-#   - 実装・直すステップ（implement・self-review-fix・fix）のプロンプトは ticket-light-v2 専用（prompts/ticket-light-v2-implement.md・-self-review-fix.md・-fix.md）。
-#     品質の検査をプラグインのスキル（/quality-check）に頼らず、関係する領域の試験だけを自分で回す（品質ゲートの全体は quality のステップが機械で回す）
-#   - 品質ゲート（quality）は repo-quality-gate、CI 待ち（ci）は pr-ci-wait（どちらもプラグインのスクリプトに頼らない。ticket-v2 と同じつなぎのスクリプト）
-#   - マージ前の確かめ（merge-review）と、その後ろの merge・merge-sync・merge-sync-resolve・merge-push・merge-route を持たない。
-#     宛先へ入れるステップは land だけで、入れる先頭はレビュー待ち（review）の land の答えに添えられた承認の先頭（$gate.approved_ref）だけから受ける。
-#     レビュー待ち（review）は、PR に付くレビューを待つ所ではなく、flywheel の本体が完了の検証を掛けて「入れてよい」を返す接点として残している
-#     （承認なしで入れる形にするには本体の側の変更が要る。flywheel#1975）。通常の道は review → land → cleanup で、レビュー対応（respond）を通らない
-#     レビュー待ちの ready（呼び出し元の側で反映まで済ませた）は、宛先の種類に関わらず human-merge（PR の実状態の確かめ）へ進む
-#   - レビュー対応（respond）は、まだプラグインのスキル（/pr-review-respond）を呼ぶ（仮置き。レビュー対応の中身を flywheel へ移した後に差し替える。masanami/flywheel#1962）
+# impl の Codex 主体の形（システムのフロー。flywheel#1867）。impl.yaml を元に、次の差分だけを持つ。表に無いステップ・遷移・with・limits・facts は impl と同じ。
+#   - Claude が走らせていた llm のステップ（implement・self-review・self-review-fix・fix・implement-fix・commit・sync-resolve・land-sync-resolve・respond）を
+#     engine: codex にする。指示文は impl と同じもの（エンジンに依らない書き方）。respond だけは、プラグインのスキルを呼ばない Codex の指示文（prompts/codex-ticket-respond.md）
+#   - 実装の後の別系統のレビューは Claude（peer-review。engine: claude）。impl の codex-review と同じ位置・同じ出力の型で、指摘を返すだけで直さない。
+#     Claude が使えないとき（step_error・step_timeout・invalid_output・incomplete）は、実行を失敗にせず self-review へ進み、self-review（Codex）が自分でレビューして代える
+#     指示文は prompts/impl-codex-peer-review.md・prompts/impl-codex-review.md、レビューのステップの出力の型は schemas/impl-codex-review-result.json（peer_review の欄）
+#   - models は main・quick が Codex のモデル、peer が Claude のモデル。pin_effort（Claude の子の環境に effort を入れる印）は Codex のステップに書けないので外す
 #
 schema: harness.workflow/v1
-id: ticket-light-v2
-description: 1チケット（=1 Issue）の簡略な実装フロー（使える状態を先に出す形）。分析・E2E・指摘を疑う役・マージ前の確かめを省き、Codex のレビュー 1 回（使えなければ Claude のレビュー役）と直し 1 回で PR 作成後のレビュー待ちまで進める
+id: impl-codex
+description: impl の Codex 主体の形。実装・直し・判断は Codex、別系統のレビューは Claude が 1 回（使えなければ Codex が自分でレビュー）。分析・E2E・指摘を疑う役・マージ前の確かめを省き、直し 1 回で PR 作成後のレビュー待ちまで進める
 inputs:
   issue:    { type: integer }       # 省略可。PR が閉じる対象（task_file があれば範囲の正本は文面のファイル）。issue も task_file も無ければ resolve が input_invalid
   base:     { type: string }        # 省略可。resolve-ticket が I2 の優先順で決める
@@ -40,13 +21,13 @@ inputs:
   keep_open_issue:  { type: integer }  # 範囲が一部だけの課題の取り込み元の Issue。PR の本文で Closes を書かず Refs で参照するだけにする
   previous_branch:  { type: string }  # 委譲し直すときの前の実行のブランチ。あれば作業ブランチをこの名前に固定し、残った作業ツリーを引き継ぐ
 models:
-  main: sonnet
-  quick: sonnet
-  codex: gpt-6.2-sol                # Codex のレビューのステップ（codex-review）だけが使う
+  main: gpt-6.2-sol
+  quick: gpt-6.2-sol
+  peer: sonnet                      # Claude の別系統レビュー（peer-review）だけが使う
 efforts:
   main: medium
   quick: low
-  codex: medium
+  peer: medium
 limits:
   budget_usd: 40                    # この unit 全ラウンドの累計上限（仮の値。shadow run で較正する。§12）
   rework: 3                         # Phase 4→8 の差し戻し上限（W2・Q8）
@@ -108,10 +89,10 @@ steps:
 
   implement:                                        # エージェントは指定しない。セルフレビューは後のレビューのステップが行う
     kind: llm
+    engine: codex
     prompt: prompts/ticket-light-v2-implement.md      # 品質の検査をプラグインのスキルに頼らない
     model: $models.main
     effort: $efforts.main
-    pin_effort: true                                # #1279: 子の環境の CLAUDE_CODE_EFFORT_LEVEL にこの effort を入れる（スキルの後もこの値で走る）
     session: new
     add_dirs: [ $steps.resolve.task_dir ]
     with: { issue: $steps.resolve.issue, task_file: $steps.resolve.task_file }
@@ -119,56 +100,57 @@ steps:
     budget_usd: 15
     timeout: 150m
     on:
-      pass:      codex-review                       # レビューは実装のステップの外で行う（省けない）。先に Codex のレビューを 1 回
-      skip:      codex-review                       # I7: 未検証は pull-request が本文に明記する。skip でもレビューは省けない
+      pass:      peer-review                       # レビューは実装のステップの外で行う（省けない）。先に Claude の別系統のレビューを 1 回
+      skip:      peer-review                       # I7: 未検証は pull-request が本文に明記する。skip でもレビューは省けない
       failure:   { fail: quality_gate }             # W2: 初回 failure は再委譲しない
-      deviation: { gate: implement-deviation, detail: $steps.implement.deviation_report }         # I8: 実装の途中の逸脱。人の指示で続きを実装した後に、レビュー（codex-review）へ進む
+      deviation: { gate: implement-deviation, detail: $steps.implement.deviation_report }         # I8: 実装の途中の逸脱。人の指示で続きを実装した後に、レビュー（peer-review）へ進む
       step_timeout: { gate: implement-stalled }   # #1901: 時間切れは、失敗で終わらせず待ちで止める（continue で同じ会話の続きから）
 
-  codex-review:                                     # Codex のレビュー（1 回の実行につき 1 回だけ）。flywheel が Codex を直接起動する。指摘を返すだけで、直さない
+  peer-review:                                      # Claude の別系統のレビュー（1 回の実行につき 1 回だけ）。指摘を返すだけで、直さない
     kind: llm
-    engine: codex
-    prompt: prompts/ticket-light-v2-codex-review.md
-    model: $models.codex
-    effort: $efforts.codex
+    engine: claude
+    prompt: prompts/impl-codex-peer-review.md
+    model: $models.peer
+    effort: $efforts.peer
     session: new                                    # 実装の文脈を持たない目で見る
     add_dirs: [ $steps.resolve.task_dir ]
     with: { issue: $steps.resolve.issue, task_file: $steps.resolve.task_file, base: $steps.resolve.base }
     output: schemas/ticket-light-v2-codex-review-result.json
     budget_usd: 8
     timeout: 30m
-    on:                                             # どの結果でも self-review へ進む（Codex が使えないことでは実行を失敗にしない）。予算切れ（budget_exhausted）だけは既定のまま失敗
-      reviewed:   { goto: self-review, with: { codex: complete,   codex_report: $steps.codex-review.report } }
-      incomplete: { goto: self-review, with: { codex: incomplete, codex_report: $steps.codex-review.report } }   # Codex が最後まで行えなかった。Claude のレビュー役に代える
-      step_error:     { goto: self-review, with: { codex: step_error,     codex_report: "" } }   # 起動できない・認証切れ・利用の上限・途中で落ちた
-      step_timeout:   { goto: self-review, with: { codex: step_timeout,   codex_report: "" } }   # 時間切れ
-      invalid_output: { goto: self-review, with: { codex: invalid_output, codex_report: "" } }   # 型に合わない出力
+    on:                                             # どの結果でも self-review へ進む（Claude が使えないことでは実行を失敗にしない）。予算切れ（budget_exhausted）だけは既定のまま失敗
+      reviewed:   { goto: self-review, with: { peer: complete,   peer_report: $steps.peer-review.report } }
+      incomplete: { goto: self-review, with: { peer: incomplete, peer_report: $steps.peer-review.report } }   # Claude が最後まで行えなかった。Codex が自分でレビューして代える
+      step_error:     { goto: self-review, with: { peer: step_error,     peer_report: "" } }   # 起動できない・認証切れ・利用の上限・途中で落ちた
+      step_timeout:   { goto: self-review, with: { peer: step_timeout,   peer_report: "" } }   # 時間切れ
+      invalid_output: { goto: self-review, with: { peer: invalid_output, peer_report: "" } }   # 型に合わない出力
 
-  self-review:                                      # 直すか直さないかの判断点。Codex が完了していれば、その指摘を重さの境目で分けて返すだけ。使えなかったなら Claude のレビュー役（@名前）に代える。指摘を返す（直さない）。1 回の実行につき 1 回だけ
+  self-review:                                      # 直すか直さないかの判断点（Codex）。Claude のレビューが完了していれば、その指摘を重さの境目で分けて返すだけ。使えなかったなら自分でレビューして代える。1 回の実行につき 1 回だけ
     kind: llm
-    prompt: prompts/ticket-light-v2-review.md
+    engine: codex
+    prompt: prompts/impl-codex-review.md
     model: $models.main
     effort: $efforts.main
     session: new                                    # 実装の文脈を持たない目で見る
     add_dirs: [ $steps.resolve.task_dir ]
     with: { issue: $steps.resolve.issue, task_file: $steps.resolve.task_file, base: $steps.resolve.base,
-            codex: $edge.codex,                     # Codex のレビューの結果（complete・incomplete・step_error・step_timeout・invalid_output）
-            codex_report: $edge.codex_report,       # Codex のレビューの報告（JSON の文字列。無ければ空文字）
+            peer: $edge.peer,                       # Claude のレビューの結果（complete・incomplete・step_error・step_timeout・invalid_output）
+            peer_report: $edge.peer_report,         # Claude のレビューの報告（JSON の文字列。無ければ空文字）
             fix_threshold: medium }                 # 直すべき指摘とみなす重さの境目（high・medium・low）
-    output: schemas/ticket-light-v2-review-result.json
+    output: schemas/impl-codex-review-result.json
     budget_usd: 8
     timeout: 60m
     on:
       findings:   self-review-fix                   # 直すと決めた指摘を、直すステップへ（直しは 1 回。直した後はここへ戻らない）
       clean:      commit
-      incomplete: { fail: self_review_incomplete }  # #262: レビューを最後まで行えないまま PR へ進めない（Codex が使えないだけでは incomplete にならない）
+      incomplete: { fail: self_review_incomplete }  # レビューを最後まで行えないまま PR へ進めない（Claude が使えないだけでは incomplete にならない）
 
   self-review-fix:                                  # 直すステップ。渡された指摘だけを直し、関係する領域の試験を回してコミットへ進む（レビューへは戻らない）
     kind: llm
+    engine: codex
     prompt: prompts/ticket-light-v2-self-review-fix.md
     model: $models.main
     effort: $efforts.main
-    pin_effort: true                                # #1279: 子の環境の CLAUDE_CODE_EFFORT_LEVEL にこの effort を入れる（スキルの後もこの値で走る）
     session: continue:implement
     with: { findings: $steps.self-review.findings }
     output: schemas/fix-result.json
@@ -203,10 +185,10 @@ steps:
 
   fix:                                              # W1: スコープ付き修正（Step a〜e を開始しない）
     kind: llm
+    engine: codex
     prompt: prompts/ticket-light-v2-fix.md
     model: $models.main
     effort: $efforts.main
-    pin_effort: true                                # #1279: 子の環境の CLAUDE_CODE_EFFORT_LEVEL にこの effort を入れる（スキルの後もこの値で走る）
     session: continue:implement                     # Q11: 差し戻し系の既定は continue（shadow の M1・M3 で見直す）
     with: { failure: $edge.failure, note: $edge.note }
     output: schemas/fix-result.json
@@ -218,25 +200,26 @@ steps:
       deviation: { gate: design-deviation, detail: $steps.fix.deviation_report }         # W3: 逸脱は再試行しない
       invalid_output: { retry: 1, exhausted: { fail: invalid_output } }   # 同じ会話でもう一度返させる（flywheel#1917）
 
-  implement-fix:                                    # 実装の途中の逸脱で、人の指示（follow-decision）を受けて続きを実装する。fix と同じ形で、終わったらレビュー（codex-review）へ進む（レビューを通らずに PR へ進まない）
+  implement-fix:                                    # 実装の途中の逸脱で、人の指示（follow-decision）を受けて続きを実装する。fix と同じ形で、終わったらレビュー（peer-review）へ進む（レビューを通らずに PR へ進まない）
     kind: llm
+    engine: codex
     prompt: prompts/ticket-light-v2-fix.md
     model: $models.main
     effort: $efforts.main
-    pin_effort: true
     session: continue:implement
     with: { failure: $edge.failure }
     output: schemas/fix-result.json
     budget_usd: 8
     timeout: 60m
     on:
-      pass:      codex-review
+      pass:      peer-review
       failure:   { fail: quality_gate }
       deviation: { gate: implement-deviation, detail: $steps.implement-fix.deviation_report }
       invalid_output: { retry: 1, exhausted: { fail: invalid_output } }   # 同じ会話でもう一度返させる（flywheel#1917）
 
   commit:
     kind: llm
+    engine: codex
     prompt: prompts/ticket-commit.md                # git で直接コミットする（品質ゲートは後段の quality が機械で回す。#326）
     model: $models.quick
     effort: $efforts.quick
@@ -279,6 +262,7 @@ steps:
 
   sync-resolve:
     kind: llm
+    engine: codex
     prompt: prompts/sync-resolve.md
     model: $models.quick
     effort: $efforts.quick
@@ -452,6 +436,7 @@ steps:
 
   land-sync-resolve:                                # sync-resolve と同じ指示文。レビュー待ちは長いので session は new
     kind: llm
+    engine: codex
     prompt: prompts/sync-resolve.md
     model: $models.quick
     effort: $efforts.quick
@@ -520,7 +505,8 @@ steps:
 
   respond:
     kind: llm
-    prompt: prompts/ticket-respond-continue.md               # /pr-review-respond を呼ぶ（仮置き。プラグインのスキルに頼る。レビュー対応の中身を flywheel へ移した後に差し替える。masanami/flywheel#1962）
+    engine: codex
+    prompt: prompts/codex-ticket-respond.md               # Codex 主体の対応の指示文（ticket-light-codex と同じ）
     model: $models.main
     effort: $efforts.main
     session: new
