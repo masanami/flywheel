@@ -3,7 +3,7 @@ package view
 import "github.com/masanami/flywheel/internal/core"
 
 // このファイルは `flywheel benchmark results --json` の成功時の形（docs/features/benchmark.md の「成績」）と、
-// 成績に添える注記を置く。types.gen.ts の根には入れない。
+// 成績に添える注記を置く。
 
 // BenchmarkCostNote は成績の費用に添える注記。
 const BenchmarkCostNote = "フローの記録に入らない費用（標準のフローの Codex のレビューなど）は含まない"

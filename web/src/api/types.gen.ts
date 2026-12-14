@@ -1809,6 +1809,109 @@ export interface FlowCopyCommit {
   outcome: string;
 }
 
+export interface BenchmarkSetListResponse {
+  sets: BenchmarkSetInfo[];
+}
+
+export interface BenchmarkSetInfo {
+  cases: number;
+  name: string;
+  repeats: number;
+  version: string;
+}
+
+export interface BenchmarkStatusResponse {
+  runs: BenchmarkRunStatus[];
+}
+
+export interface BenchmarkRunStatus {
+  budget_usd: number;
+  current: BenchmarkCurrentTrial | null;
+  flows: BenchmarkFlowProgress[];
+  id: string;
+  set: string;
+  set_version: string;
+  spent_usd: number;
+  state: string;
+  stop_reason: string | null;
+  wait_reason: string | null;
+}
+
+export interface BenchmarkCurrentTrial {
+  case: string;
+  elapsed_seconds: number;
+  flow: string;
+  repeat: number;
+}
+
+export interface BenchmarkFlowProgress {
+  finished: number;
+  flow: string;
+  total: number;
+}
+
+export interface BenchmarkResultsResponse {
+  cases: BenchmarkCaseRow[];
+  note: string;
+  tables: BenchmarkTable[];
+}
+
+export interface BenchmarkCaseRow {
+  case_id: string;
+  repeat: number;
+  trials: BenchmarkCaseTrial[];
+}
+
+export interface BenchmarkCaseTrial {
+  cost_usd: number | null;
+  duration_seconds: number | null;
+  flow: string;
+  limit_rework_count: number | null;
+  reason: string | null;
+  result: string | null;
+}
+
+export interface BenchmarkTable {
+  rows: BenchmarkRow[];
+  set_name: string;
+  set_version: string;
+}
+
+export interface BenchmarkRow {
+  benchmark_run_id: string;
+  cost_usd: BenchmarkMean;
+  cost_usd_per_passed: number | null;
+  definition_sha256: string;
+  definition_source: string;
+  duration_seconds: BenchmarkMean;
+  duration_seconds_per_passed: number | null;
+  efforts: Record<string, string[]>;
+  flow: string;
+  limit_rework_count: BenchmarkMean;
+  models: Record<string, string[]>;
+  passed: number;
+  passed_range: BenchmarkCountRange | null;
+  run_date: string;
+  run_finished: boolean;
+  trials: number;
+}
+
+export interface BenchmarkMean {
+  mean: number | null;
+  missing_trials: number;
+  range: BenchmarkRange | null;
+}
+
+export interface BenchmarkRange {
+  high: number;
+  low: number;
+}
+
+export interface BenchmarkCountRange {
+  high: number;
+  low: number;
+}
+
 export const CARD_ACTION_CODES = [
   "approve_plan",
   "approve_completion",
