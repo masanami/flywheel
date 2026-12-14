@@ -51,7 +51,7 @@ func TestTicketLightV2NormalPathMakesFourAICallsAndOneHeavyCheckInCI(t *testing.
 	l := f.lightEvents(id)
 	joined := strings.Join(l.all, " ")
 	mustContainAll(t, joined, "implement:pass→codex-review", "codex-review:reviewed→self-review", "self-review:clean→commit", "commit:committed→check-where",
-		"check-where:ok→sync", "check-route:ci→publish", "publish:opened→ci", "ci:skipped→linux-ci", "linux-ci:passed→sync-ci")
+		"check-where:ok→skip-ci-mark", "skip-ci-mark:ok→sync", "check-route:ci→publish", "publish:opened→ci", "ci:skipped→linux-ci", "linux-ci:passed→sync-ci")
 	if n := f.calls(); n != 3 {
 		t.Errorf("claude was started %d times, want 3 (implement, review, commit)", n)
 	}
@@ -85,7 +85,7 @@ func TestTicketLightV2WithoutTheDeclarationRunsTheLocalGateOnce(t *testing.T) {
 	f.addDispatchableCI()
 	id := lightV2ToReview(t, f, extra)
 
-	mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "check-where:ok→sync", "check-route:local→quality", "quality:pass→publish", "ci:green→linux-ci", "linux-ci:not_needed→sync-ci")
+	mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "check-where:ok→skip-ci-mark", "skip-ci-mark:ok→sync", "check-route:local→quality", "quality:pass→publish", "ci:green→linux-ci", "linux-ci:not_needed→sync-ci")
 	if n := f.qualityRuns(id); n != 1 {
 		t.Errorf("the local quality gate ran %d times, want 1", n)
 	}

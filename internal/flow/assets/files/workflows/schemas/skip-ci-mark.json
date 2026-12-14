@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "scripts/skip-ci-mark.sh の出力（ticket-light-v2 の skip-ci-mark）。先頭のコミットのメッセージに [skip ci] を足したか。付けなかったときは reason に理由が残る。outcome は outcome フィールド",
+  "type": "object",
+  "required": ["outcome", "marked", "head_before", "head_sha", "reason"],
+  "properties": {
+    "outcome": { "type": "string", "enum": ["ok"] },
+    "marked": { "type": "boolean", "description": "先頭のメッセージを書き換えて [skip ci] を足したか" },
+    "head_before": { "type": "string", "description": "書き換える前の先頭のコミット" },
+    "head_sha": { "type": "string", "description": "このステップの後の先頭のコミット（付けなかったときは head_before と同じ）" },
+    "reason": { "type": "string" }
+  },
+  "additionalProperties": false
+}

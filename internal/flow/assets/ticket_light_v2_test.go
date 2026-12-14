@@ -28,12 +28,15 @@ var ticketLightV2Materials = []string{
 	"workflows/schemas/ticket-light-v2-codex-review-result.json",
 	"workflows/scripts/pr-check-where.sh",
 	"workflows/schemas/pr-check-where.json",
+	"workflows/scripts/skip-ci-mark.sh",
+	"workflows/schemas/skip-ci-mark.json",
 }
 
 // ticketLightV2AddedSteps は、ticket-light に無く ticket-light-v2 に在るステップ。Codex のレビュー（codex-review）と、
 // 絞った形（flywheel#1974）が足したもの: 重い機械の検査をどこで回すかの読み取りと振り分け（check-where・check-route）・衝突を解いた後の取り込みの確かめ
-// （sync-resolved・land-sync-resolved）・回し直しても落ちた CI の振り分け（linux-ci-red）・実装の途中の逸脱の待ちと続き（implement-deviation・implement-fix）。
-var ticketLightV2AddedSteps = []string{"codex-review", "check-where", "check-route", "sync-resolved", "land-sync-resolved", "linux-ci-red", "implement-deviation", "implement-fix"}
+// （sync-resolved・land-sync-resolved）・回し直しても落ちた CI の振り分け（linux-ci-red）・実装の途中の逸脱の待ちと続き（implement-deviation・implement-fix）・
+// push しうる先頭のコミットへ [skip ci] の印を付けるステップ（skip-ci-mark。flywheel#2010）。
+var ticketLightV2AddedSteps = []string{"codex-review", "check-where", "check-route", "skip-ci-mark", "sync-resolved", "land-sync-resolved", "linux-ci-red", "implement-deviation", "implement-fix"}
 
 // ticketLightV2RemovedSteps は、ticket-light にあって ticket-light-v2 に無いステップ（マージ前の確かめと、その後ろ）。
 var ticketLightV2RemovedSteps = []string{"merge-route", "merge-review", "merge", "merge-sync", "merge-sync-resolve", "merge-push"}
@@ -78,7 +81,7 @@ func TestTicketLightV2StepsOutsideTheTableMatchTicketLight(t *testing.T) {
 	light, v2 := parseEmbedded(t, "ticket-light"), parseEmbedded(t, "ticket-light-v2")
 	inTable := map[string]bool{"implement": true, "self-review": true, "self-review-fix": true, "fix": true, "quality": true, "ci": true,
 		"review": true, "review-human": true, "human-merge": true,
-		"commit": true, "sync": true, "sync-resolve": true, "land-sync": true, "land-sync-resolve": true, "linux-ci": true}
+		"commit": true, "sync": true, "sync-resolve": true, "land-sync": true, "land-sync-resolve": true, "linux-ci": true, "land": true}
 	for _, s := range v2.Steps {
 		if slices.Contains(ticketLightV2AddedSteps, s.ID) {
 			continue
@@ -234,8 +237,11 @@ func TestTicketLightV2RunsTheHeavyCheckOnceAndTheLocalGateOnlyAfterAConflict(t *
 	if cw.Kind != "command" || cw.Run != "pr-check-where" || cw.Output != "schemas/pr-check-where.json" || bindingText(cw.With) != "base=$steps.resolve.base" {
 		t.Errorf("check-where = run %s output %s with %s", cw.Run, cw.Output, bindingText(cw.With))
 	}
-	if tr := cw.OnFor("ok"); tr == nil || tr.Target != "sync" {
-		t.Errorf("check-where.ok = %s, want sync", transitionText(tr))
+	if tr := cw.OnFor("ok"); tr == nil || tr.Target != "skip-ci-mark" {
+		t.Errorf("check-where.ok = %s, want skip-ci-mark", transitionText(tr))
+	}
+	if tr := v2.Step("skip-ci-mark").OnFor("ok"); tr == nil || tr.Target != "sync" {
+		t.Errorf("skip-ci-mark.ok = %s, want sync", transitionText(tr))
 	}
 	for _, id := range []string{"sync", "land-sync"} {
 		if tr := v2.Step(id).OnFor("synced"); tr == nil || tr.Target != "check-route" {
@@ -412,7 +418,8 @@ func TestTicketLightV2LandsOnlyTheHeadApprovedAtTheReviewGate(t *testing.T) {
 	if tr := v2.Step("review").OnFor("ready"); tr == nil || tr.Kind != workflow.TGate || tr.Target != "human-merge" {
 		t.Errorf("review.ready = %s, want the human-merge gate", transitionText(tr))
 	}
-	if got, want := stepText(v2.Step("land")), stepText(light.Step("land")); got != want {
+	// land は ticket-light と同じ。違うのは、squash の本文を決めるために skip_ci を受けること（flywheel#2010）だけ。
+	if got, want := strings.Replace(stepText(v2.Step("land")), ",skip_ci=$steps.check-where.skip_ci", "", 1), stepText(light.Step("land")); got != want {
 		t.Errorf("land differs from ticket-light:\n%s\n---\n%s", got, want)
 	}
 }
