@@ -1365,3 +1365,49 @@ it("#1777: 閉じた行に取り込み元の Issue の番号と承認したと�
   expect(within(none).queryByTestId("issue-number")).toBeNull();
   expect(within(none).queryByTestId("impact")).toBeNull();
 });
+
+it("失敗の上限で取り消した入れる操作は、畳んだままの見出しに印が出る。ほかの操作の行には出ない", async () => {
+  const nh = {
+    ...emptyStatus.needs_human,
+    operations: [
+      {
+        id: "OP-1",
+        challenge_id: "C-9",
+        summary: "main へ上げる",
+        approvable: true,
+        last_execution_result: "limit_reached",
+        last_execution_detail:
+          "checks_failed (OP-1); failed checks: e2e-real (failure)",
+      },
+      {
+        id: "OP-2",
+        challenge_id: "C-8",
+        summary: "別の操作",
+        approvable: true,
+        last_execution_result: "head_changed",
+        last_execution_detail: null,
+      },
+    ],
+  };
+  window.location.hash = "#/a/alpha/waiting";
+  installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": {
+      unreadable_workspaces: [],
+      workspaces: [{ name: "alpha", needs_human: nh }],
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const rows = within(await screen.findByTestId("waiting-rows")).getAllByRole(
+    "listitem",
+  );
+  const marked = rows.filter((r) => within(r).queryByTestId("row-mark"));
+  expect(marked).toHaveLength(1);
+  const head = headOf(marked[0] as HTMLElement);
+  expect(head).toHaveAttribute("aria-expanded", "false");
+  expect(within(head).getByTestId("row-mark")).toHaveTextContent(
+    "失敗の上限で取り消し",
+  );
+  expect(head).toHaveTextContent("main へ上げる");
+});

@@ -553,7 +553,7 @@ func clearLandRefs(ctx context.Context, tx *sql.Tx, challengeID int64) error {
 // summarizeChecks は checks のうち、失敗したものがあるか・終わっていないものがあるかを返す（チェックの分類は classifyCheck）。
 // 0 件は、どちらも偽（0 件をどう扱うかは呼び出し元が決める）。反映の操作の実行と、統合先へ入れる確かめが共用する。
 func summarizeChecks(checks []UpstreamCheck) (failed, pending bool) {
-	for _, c := range checks {
+	for _, c := range latestCheckRuns(checks) {
 		switch classifyCheck(c) {
 		case checkFail:
 			failed = true
@@ -562,4 +562,79 @@ func summarizeChecks(checks []UpstreamCheck) (failed, pending bool) {
 		}
 	}
 	return failed, pending
+}
+
+// latestCheckRuns は、同じ名前の check run が複数あるとき、判定に使う 1 件（最新の回）だけを残す。
+// コミットには、手で起動した CI の回ごとに別の check suite の同名の check run が付き、GitHub の既定の絞り込みは suite をまたいで同名をまとめない。
+// 古い回の失敗を今の失敗と数えないための規則。最新の回は id の最も大きいもの（最後に作られたもの）だが、
+// 完了して skipped・neutral で終わった回（軽い範囲の CI が、フルの CI のジョブを走らせずに付ける同名の check run など）は、何も確かめていないので、
+// 同じ名前の前の回の結論（success・failure）を置き換えない（そういう回しか無い名前は、その最新の 1 件を残す）。
+// 旧式のコミットステータス（Status == UpstreamCheckStatusLegacy）はそのまま残す（combined status が context ごとの最新を返す）。
+// id が 0 の check run が 1 件でもあれば、最新を決められないので入力をそのまま返す（従来どおり全部を数える）。
+// 順は入力の順を保つ。1 件以上なら 1 件以上を返す（0 件の扱いを変えない）。
+func latestCheckRuns(checks []UpstreamCheck) []UpstreamCheck {
+	// newest は名前ごとの最新の回の id。newestDecisive は skipped・neutral で終わった回を除いた最新の回の id。
+	newest := make(map[string]int64, len(checks))
+	newestDecisive := make(map[string]int64, len(checks))
+	for _, c := range checks {
+		if c.Status == UpstreamCheckStatusLegacy {
+			continue
+		}
+		if c.ID == 0 {
+			return checks
+		}
+		if c.ID > newest[c.Name] {
+			newest[c.Name] = c.ID
+		}
+		if !checkRanNothing(c) && c.ID > newestDecisive[c.Name] {
+			newestDecisive[c.Name] = c.ID
+		}
+	}
+	keep := func(c UpstreamCheck) bool {
+		if id := newestDecisive[c.Name]; id != 0 {
+			return c.ID == id
+		}
+		return c.ID == newest[c.Name]
+	}
+	out := make([]UpstreamCheck, 0, len(checks))
+	for _, c := range checks {
+		if c.Status != UpstreamCheckStatusLegacy && !keep(c) {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// checkRanNothing は、check run が完了して skipped・neutral で終わった（何も確かめなかった）回か。
+func checkRanNothing(c UpstreamCheck) bool {
+	return c.Status == "completed" && (c.Conclusion == "skipped" || c.Conclusion == "neutral")
+}
+
+// maxFailedChecksInDetail は、checks_failed の詳細に名前を並べる失敗したチェックの数の上限。
+const maxFailedChecksInDetail = 10
+
+// failedChecksDetail は、checks_failed の試行の詳細（失敗したチェックの名前と結論）を返す。例: "failed checks: e2e-real (failure), lint (cancelled)"。
+// checks は latestCheckRuns を通した後の一覧。失敗がなければ空。名前が空なら "(no name)"。多いときは先頭の maxFailedChecksInDetail 件と "and N more"。
+func failedChecksDetail(checks []UpstreamCheck) string {
+	var items []string
+	for _, c := range checks {
+		if classifyCheck(c) != checkFail {
+			continue
+		}
+		name := c.Name
+		if name == "" {
+			name = "(no name)"
+		}
+		items = append(items, name+" ("+c.Conclusion+")")
+	}
+	if len(items) == 0 {
+		return ""
+	}
+	more := ""
+	if len(items) > maxFailedChecksInDetail {
+		more = fmt.Sprintf(", and %d more", len(items)-maxFailedChecksInDetail)
+		items = items[:maxFailedChecksInDetail]
+	}
+	return "failed checks: " + strings.Join(items, ", ") + more
 }

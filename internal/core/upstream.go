@@ -176,6 +176,9 @@ const UpstreamCheckStatusLegacy = "legacy_status"
 // UpstreamCheck は PR のチェック 1 件（check run 1 件、または旧式のコミットステータス
 // 1 件）の正規化済みの値。完了したかどうかの判定規則は core が持つ（checkCompleted）。
 type UpstreamCheck struct {
+	// ID は check run の id（GitHub の REST の `id`。作った順に増える）。旧式のコミットステータスと、id を渡さない実装は 0。
+	// 同じ名前の check run が複数あるとき、core は id の最も大きいものだけを判定に使う（latestCheckRuns）。
+	ID int64
 	// Name はチェックの名前（check run の name、コミットステータスの context）。
 	Name string
 	// Status は check run の status（queued・in_progress・completed 等）。旧式のコミットステータスは
