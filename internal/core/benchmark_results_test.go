@@ -527,3 +527,46 @@ func TestBenchmarkResults_RunFinishedFollowsTheRunState(t *testing.T) {
 		t.Errorf("RunFinished = %v, want %v", got, want)
 	}
 }
+
+// 詳細の小さなタブ用: Flow を指定すると、そのフローの行（と題材ごとの結果の試行）だけを core が返す。
+func TestBenchmarkResults_FlowFilterKeepsOnlyThatFlow(t *testing.T) {
+	t.Parallel()
+	f := newBenchmarkFixture(t)
+	f.insertResultRun(t, resultRun{flows: []string{"ticket", "ticket-light"}, trials: []resultTrial{
+		{flow: "ticket", caseID: "a", result: BenchmarkTrialPassed},
+		{flow: "ticket-light", caseID: "a", result: BenchmarkTrialFailed},
+	}})
+	f.insertResultRun(t, resultRun{flows: []string{"ticket"}, trials: []resultTrial{{flow: "ticket", result: BenchmarkTrialPassed}}})
+
+	r := f.results(t, BenchmarkResultsOptions{Flow: "ticket-light"})
+	if row := onlyRow(t, r); row.Flow != "ticket-light" || row.RunID != "BM-1" || row.Passed != 0 || row.Trials != 1 {
+		t.Errorf("row = %+v", row)
+	}
+	if r := f.results(t, BenchmarkResultsOptions{Flow: "none"}); len(r.Tables) != 0 {
+		t.Errorf("unknown flow tables = %+v", r.Tables)
+	}
+	r = f.results(t, BenchmarkResultsOptions{Flow: "ticket", RunID: "BM-1"})
+	if row := onlyRow(t, r); row.Flow != "ticket" || row.Trials != 1 {
+		t.Errorf("row = %+v", row)
+	}
+	if len(r.Cases) != 1 || len(r.Cases[0].Trials) != 1 || r.Cases[0].Trials[0].Flow != "ticket" {
+		t.Errorf("cases = %+v", r.Cases)
+	}
+}
+
+func TestListBuiltinBenchmarkSets_NameVersionCasesRepeatsInNameOrder(t *testing.T) {
+	t.Parallel()
+	got, err := ListBuiltinBenchmarkSets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Name != "default" || got[1].Name != "full" {
+		t.Fatalf("sets = %+v", got)
+	}
+	for _, s := range got {
+		set, ok := BuiltinBenchmarkSets().BenchmarkSet(s.Name)
+		if !ok || s.Version != set.Version || s.Cases != len(set.Cases) || s.Repeats != set.Repeats || s.Cases == 0 || s.Repeats == 0 {
+			t.Errorf("summary %+v != set %q", s, set.Name)
+		}
+	}
+}

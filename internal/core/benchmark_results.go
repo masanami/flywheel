@@ -27,6 +27,8 @@ type BenchmarkResultsOptions struct {
 	RunID string
 	// SetName は題材の組の名前。
 	SetName string
+	// Flow はフローの内部の名前。指定すると、そのフローの行（と題材ごとの結果の試行）だけにする。
+	Flow string
 }
 
 // BenchmarkResults はベンチマークの成績。
@@ -139,11 +141,20 @@ func (s *Store) BenchmarkResults(ctx context.Context, opt BenchmarkResultsOption
 		if opt.SetName != "" {
 			runs = slices.DeleteFunc(runs, func(r BenchmarkRun) bool { return r.SetName != opt.SetName })
 		}
+		if opt.Flow != "" {
+			runs = slices.DeleteFunc(runs, func(r BenchmarkRun) bool { return !slices.Contains(r.Flows, opt.Flow) })
+			for i := range runs {
+				runs[i].Flows = []string{opt.Flow}
+			}
+		}
 		for i := range runs {
 			// queryBenchmarkRuns が返した ID なので、読めないことは無い。
 			n, _ := parseBenchmarkRunID(runs[i].ID)
 			if runs[i].Trials, err = loadBenchmarkTrials(ctx, tx, n); err != nil {
 				return err
+			}
+			if opt.Flow != "" {
+				runs[i].Trials = slices.DeleteFunc(runs[i].Trials, func(t BenchmarkTrial) bool { return t.Flow != opt.Flow })
 			}
 		}
 		return nil
