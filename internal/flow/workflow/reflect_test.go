@@ -49,7 +49,7 @@ func TestReleaseOnIsRejected(t *testing.T) {
 
 // release_on は上書きに書けない。
 func TestOverrideCannotWriteReleaseOn(t *testing.T) {
-	_, err := loadTicket(t, ov(LayerArg, "release_on: [failed]\n"))
+	_, err := loadImplHeavy(t, ov(LayerArg, "release_on: [failed]\n"))
 	if err == nil || !strings.Contains(err.Error(), `key "release_on" cannot be overridden`) {
 		t.Fatalf("err = %v", err)
 	}
@@ -119,9 +119,9 @@ func TestPullRequestAdopt(t *testing.T) {
 	}
 }
 
-// 同梱の reflect: release_on は [cancelled, failed]、facts は宣言しない、review は land だけを受ける。ticket は release_on を書かない。
-func TestBundledReflectAndTicket(t *testing.T) {
-	reflect, err := LoadAndValidate(bundledPath(t, "reflect"), bundledOpts(t))
+// 同梱の merge-to-default: release_on は [cancelled, failed]、facts は宣言しない、review は land だけを受ける。impl-heavy は release_on を書かない。
+func TestBundledMergeToDefaultAndImplHeavy(t *testing.T) {
+	reflect, err := LoadAndValidate(bundledPath(t, "merge-to-default"), bundledOpts(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestBundledReflectAndTicket(t *testing.T) {
 	if w := reflect.Step("workspace"); w == nil || w.Kind != "workspace" {
 		t.Fatalf("workspace = %+v", w)
 	}
-	ticket, err := LoadAndValidate(bundledPath(t, "ticket"), bundledOpts(t))
+	ticket, err := LoadAndValidate(bundledPath(t, "impl-heavy"), bundledOpts(t))
 	if err != nil {
 		t.Fatal(err)
 	}

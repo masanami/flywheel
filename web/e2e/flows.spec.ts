@@ -92,10 +92,10 @@ test("フロー: 札・バージョン・派生元（内部の名前つき・記
   );
   // 派生元
   await expect(row("tom-standard").getByTestId("flow-derived")).toContainText(
-    "標準",
+    "重い",
   );
   await expect(row("tom-standard").getByTestId("flow-derived")).toContainText(
-    "ticket",
+    "impl-heavy",
   );
   await expect(row("tom-standard").getByTestId("flow-derived-hash")).toHaveText(
     "a1b2c3d4",
@@ -111,8 +111,8 @@ test("フロー: 札・バージョン・派生元（内部の名前つき・記
   );
   await expect(orphan.getByRole("link")).toHaveCount(0);
   // 使われ方
-  await expect(row("ticket").getByTestId("flow-usage")).toHaveText(
-    "使用中 標準",
+  await expect(row("impl-heavy").getByTestId("flow-usage")).toHaveText(
+    "使用中 重い",
   );
   await expect(row("tom-standard").getByTestId("flow-usage")).toHaveText(
     "計画で選べる",
@@ -199,10 +199,10 @@ test("フロー: 「一覧 / 系統樹」の切り替えは既定が一覧で、
   );
   const item = (name: string) =>
     page.locator(`[data-testid="flow-tree-item"][data-flow="${name}"]`);
-  // 線: ticket → tom-standard → (tom-standard-2, tom-draft)。入れ子の中のノードが、線でつながった派生
-  await expect(item("ticket")).toHaveAttribute("data-line", "false");
+  // 線: impl-heavy → tom-standard → (tom-standard-2, tom-draft)。入れ子の中のノードが、線でつながった派生
+  await expect(item("impl-heavy")).toHaveAttribute("data-line", "false");
   await expect(
-    item("ticket").locator(
+    item("impl-heavy").locator(
       '[data-testid="flow-tree-item"][data-flow="tom-standard"]',
     ),
   ).toHaveAttribute("data-line", "true");
@@ -261,32 +261,32 @@ test("フロー: デフォルトのフローの「複製」を 2 回押すと、
   const custom = page.getByTestId("flow-group-custom");
   const defaultRow = page
     .getByTestId("flow-group-default")
-    .locator('[data-testid="flow-row"][data-flow="ticket"]');
+    .locator('[data-testid="flow-row"][data-flow="impl-heavy"]');
   await defaultRow.getByTestId("flow-copy").click();
   const notice = page.getByTestId("flow-copy-notice");
   await expect(page.getByTestId("flow-copy-done")).toContainText(
-    "複製しました: 「標準 のコピー」（プロンプト 3 本も一緒に）。置き場所: カスタム（alpha）",
+    "複製しました: 「重い のコピー」（プロンプト 3 本も一緒に）。置き場所: カスタム（alpha）",
   );
   await expect(notice.getByTestId("flow-command")).toHaveText(
-    "flywheel connectors add-flow-operation --connector flow-runner --flow ticket-copy",
+    "flywheel connectors add-flow-operation --connector flow-runner --flow impl-heavy-copy",
   );
   await expect(notice.getByTestId("flow-ask-chat")).toContainText(
-    "「標準 のコピー を計画で選べるようにして」",
+    "「重い のコピー を計画で選べるようにして」",
   );
   await expect(notice.getByTestId("flow-copy-not-selected")).toBeVisible();
   const copied = (name: string) =>
     custom.locator(`[data-testid="flow-row"][data-flow="${name}"]`);
-  await expect(copied("ticket-copy")).toBeVisible();
+  await expect(copied("impl-heavy-copy")).toBeVisible();
   await defaultRow.getByTestId("flow-copy").click();
   await expect(page.getByTestId("flow-copy-done")).toContainText(
-    "「標準 のコピー 2」",
+    "「重い のコピー 2」",
   );
-  await expect(copied("ticket-copy-2")).toBeVisible();
+  await expect(copied("impl-heavy-copy-2")).toBeVisible();
   // 派生元は元の表示名と内部の名前つき
-  for (const name of ["ticket-copy", "ticket-copy-2"]) {
+  for (const name of ["impl-heavy-copy", "impl-heavy-copy-2"]) {
     const derived = copied(name).getByTestId("flow-derived");
-    await expect(derived).toContainText("標準");
-    await expect(derived).toContainText("ticket");
+    await expect(derived).toContainText("重い");
+    await expect(derived).toContainText("impl-heavy");
   }
   // 系統樹で元と線でつながる
   await page
@@ -295,18 +295,18 @@ test("フロー: デフォルトのフローの「複製」を 2 回押すと、
     .click();
   const item = (name: string) =>
     page.locator(`[data-testid="flow-tree-item"][data-flow="${name}"]`);
-  for (const name of ["ticket-copy", "ticket-copy-2"]) {
+  for (const name of ["impl-heavy-copy", "impl-heavy-copy-2"]) {
     await expect(
-      item("ticket").locator(
+      item("impl-heavy").locator(
         `[data-testid="flow-tree-item"][data-flow="${name}"]`,
       ),
     ).toHaveAttribute("data-line", "true");
   }
   // 知らせの表示名を押すと詳細が開き、頭にも同じ案内が出る
   await page.getByTestId("flow-copy-link").click();
-  await expect(page).toHaveURL(/#\/a\/alpha\/flows\/ticket-copy-2$/);
+  await expect(page).toHaveURL(/#\/a\/alpha\/flows\/impl-heavy-copy-2$/);
   await expect(page.getByTestId("flow-detail-guide")).toContainText(
-    "--flow ticket-copy-2",
+    "--flow impl-heavy-copy-2",
   );
   await expectNoPageOverflow(page);
 });

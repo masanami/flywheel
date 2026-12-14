@@ -122,7 +122,7 @@ func TestTicketV2RespondAgentsDescribeTheirReturnShape(t *testing.T) {
 // respond の段は新しい指示文を指し、出力の型・遷移は変えない。
 // pushed は quality → publish → ci → linux-ci → review（self-review を通らない）。quality が fail なら fix へ。no_change は head-check。needs_human は review-human。
 func TestTicketV2RespondStepAndTransitions(t *testing.T) {
-	wf := parseEmbedded(t, "ticket-v2")
+	wf := parseEmbedded(t, "impl-heavy")
 	respond := wf.Step("respond")
 	if respond == nil || respond.Prompt != "prompts/ticket-v2-respond.md" {
 		t.Fatalf("respond = %+v, want the prompt prompts/ticket-v2-respond.md", respond)

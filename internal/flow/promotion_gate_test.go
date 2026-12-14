@@ -59,7 +59,7 @@ echo "gate stderr" >&2
 			if c.custom {
 				// An existing complete replacement has no promotion gate, and is
 				// not required by core to add one.
-				b, err := os.ReadFile("assets/files/workflows/reflect.yaml")
+				b, err := os.ReadFile("assets/files/workflows/merge-to-default.yaml")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -72,7 +72,7 @@ echo "gate stderr" >&2
 					s = strings.ReplaceAll(s, transition, "{ gate: review, detail: $steps."+step+".detail }")
 				}
 				s = strings.ReplaceAll(s, ", verified_ref: $steps.promotion-gate.verified_ref", "")
-				writeFile(t, filepath.Join(FlowsDir(f.ws), "reflect.yaml"), s, 0644)
+				writeFile(t, filepath.Join(FlowsDir(f.ws), "merge-to-default.yaml"), s, 0644)
 			}
 			artifact := f.branch
 			if c.name == "direct PR" {
@@ -80,7 +80,7 @@ echo "gate stderr" >&2
 				f.ghFile("adopt.json", fmt.Sprintf(`{"number":7,"url":%q,"state":"OPEN","baseRefName":"main","headRefName":%q,"headRefOid":%q,"isCrossRepository":false,"isDraft":false}`, artifact, f.branch, head))
 			}
 			env, out, errb := f.env()
-			code := Start(env, StartOptions{Name: "reflect", PermissionMode: "auto", DelegatedRun: "R-1", Inputs: []string{"artifact_ref=" + artifact}})
+			code := Start(env, StartOptions{Name: "merge-to-default", PermissionMode: "auto", DelegatedRun: "R-1", Inputs: []string{"artifact_ref=" + artifact}})
 			d := decodeDoc(t, out.String())
 			if code != ExitOK || d.RunID == nil {
 				t.Fatalf("start %d: %s\n%s", code, out, errb)
@@ -218,7 +218,7 @@ func TestReflectLandPushDispatchesCIAtTheNewHead(t *testing.T) {
 	f.setPR("OPEN", head, "")
 	f.ghFile("pr-list", fmt.Sprintf(`[{"number":7,"url":"https://github.com/o/r/pull/7","baseRefName":"main","headRefName":%q,"headRefOid":%q,"isCrossRepository":false,"isDraft":false}]`, f.branch, head))
 	env, out, errb := f.env()
-	code := Start(env, StartOptions{Name: "reflect", PermissionMode: "auto", DelegatedRun: "R-1", Inputs: []string{"artifact_ref=" + f.branch}})
+	code := Start(env, StartOptions{Name: "merge-to-default", PermissionMode: "auto", DelegatedRun: "R-1", Inputs: []string{"artifact_ref=" + f.branch}})
 	d := decodeDoc(t, out.String())
 	if code != ExitOK || d.RunID == nil {
 		t.Fatalf("start %d: %s\n%s", code, out, errb)

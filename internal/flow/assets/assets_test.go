@@ -13,7 +13,7 @@ import (
 func sample() fstest.MapFS {
 	return fstest.MapFS{
 		"README.md":                  {Data: []byte("placeholder")},
-		"workflows/ticket.yaml":      {Data: []byte("schema: harness.workflow/v1\n")},
+		"workflows/impl-heavy.yaml":  {Data: []byte("schema: harness.workflow/v1\n")},
 		"workflows/prompts/a.md":     {Data: []byte("prompt")},
 		"workflows/scripts/tool.sh":  {Data: []byte("#!/bin/bash\n")},
 		"workflows/schemas/out.json": {Data: []byte("{}\n")},
@@ -30,7 +30,7 @@ func TestEnsureExtractsOnceAndReuses(t *testing.T) {
 		t.Fatalf("layout = %+v", l)
 	}
 	for p, want := range map[string]os.FileMode{
-		"workflows/ticket.yaml":      0o444,
+		"workflows/impl-heavy.yaml":  0o444,
 		"workflows/prompts/a.md":     0o444,
 		"workflows/schemas/out.json": 0o444,
 		"workflows/scripts/tool.sh":  0o555,
@@ -51,7 +51,7 @@ func TestEnsureExtractsOnceAndReuses(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(root, MarkerFile)); strings.TrimSpace(string(b)) != digest {
 		t.Errorf("marker %q, want %q", b, digest)
 	}
-	before, _ := os.Stat(filepath.Join(root, "workflows", "ticket.yaml"))
+	before, _ := os.Stat(filepath.Join(root, "workflows", "impl-heavy.yaml"))
 	// 展開済みなら何も書かない: 親を書き込み不可にしても成功する（再展開なら一時ディレクトリを作れず失敗する）。
 	parent := filepath.Dir(root)
 	if err := os.Chmod(parent, 0o555); err != nil {
@@ -61,7 +61,7 @@ func TestEnsureExtractsOnceAndReuses(t *testing.T) {
 	if _, err := Ensure(sample(), root); err != nil {
 		t.Fatal(err)
 	}
-	after, _ := os.Stat(filepath.Join(root, "workflows", "ticket.yaml"))
+	after, _ := os.Stat(filepath.Join(root, "workflows", "impl-heavy.yaml"))
 	if !before.ModTime().Equal(after.ModTime()) {
 		t.Errorf("the extracted file was rewritten")
 	}
@@ -78,12 +78,12 @@ func TestEnsureRefusesDifferentContents(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := sample()
-	other["workflows/ticket.yaml"] = &fstest.MapFile{Data: []byte("schema: harness.workflow/v1\nid: changed\n")}
+	other["workflows/impl-heavy.yaml"] = &fstest.MapFile{Data: []byte("schema: harness.workflow/v1\nid: changed\n")}
 	_, err := Ensure(other, root)
 	if err == nil || !strings.Contains(err.Error(), "not overwritten") {
 		t.Fatalf("err = %v", err)
 	}
-	if b, _ := os.ReadFile(filepath.Join(root, "workflows", "ticket.yaml")); strings.Contains(string(b), "changed") {
+	if b, _ := os.ReadFile(filepath.Join(root, "workflows", "impl-heavy.yaml")); strings.Contains(string(b), "changed") {
 		t.Fatal("the extracted definition was overwritten")
 	}
 	bare := filepath.Join(t.TempDir(), "1.0.0")
@@ -159,13 +159,13 @@ func TestCheckSumsFailsOnFileNotListed(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 	missing := cloneFS(embeddedCopy)
-	delete(missing, "workflows/ticket.yaml")
-	if err := CheckSums(missing, Sums()); err == nil || !strings.Contains(err.Error(), "workflows/ticket.yaml is in SHA256SUMS but not embedded") {
+	delete(missing, "workflows/impl-heavy.yaml")
+	if err := CheckSums(missing, Sums()); err == nil || !strings.Contains(err.Error(), "workflows/impl-heavy.yaml is in SHA256SUMS but not embedded") {
 		t.Fatalf("err = %v", err)
 	}
 	edited := cloneFS(embeddedCopy)
-	edited["workflows/ticket.yaml"] = &fstest.MapFile{Data: []byte("changed")}
-	if err := CheckSums(edited, Sums()); err == nil || !strings.Contains(err.Error(), "workflows/ticket.yaml differs") {
+	edited["workflows/impl-heavy.yaml"] = &fstest.MapFile{Data: []byte("changed")}
+	if err := CheckSums(edited, Sums()); err == nil || !strings.Contains(err.Error(), "workflows/impl-heavy.yaml differs") {
 		t.Fatalf("err = %v", err)
 	}
 }

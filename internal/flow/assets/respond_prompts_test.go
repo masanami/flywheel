@@ -117,7 +117,7 @@ func TestRespondPromptsReturnRuleExcludesDecidedItems(t *testing.T) {
 // レビュー待ちから渡る添え書きは review、人の判断待ち（review-human）から渡る添え書きは human。
 // respond のステップは、それを `$edge.note_source` で受けて指示文へ渡す。respond を持つシステムのフローはすべて同じ。
 func TestRespondFlowsPassTheNoteSource(t *testing.T) {
-	flows := []string{"ticket", "ticket-light", "ticket-codex", "ticket-light-codex", "ticket-codex-claude-review", "ticket-light-codex-claude-review", "ticket-light-v2"}
+	flows := []string{"impl-codex", "impl-heavy-codex", "impl", "impl-heavy"}
 	for _, id := range flows {
 		wf := parseEmbedded(t, id)
 		respond := wf.Step("respond")

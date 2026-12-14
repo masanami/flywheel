@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -219,24 +220,24 @@ func TestFlowShowEmitsThePromptTextAndNullsForMissingValues(t *testing.T) {
 func TestFlowListAndShowEmitThePurposeAndTheEngine(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "5.3.0")
-	f.copyFlow("ticket-codex-claude-review", "mine")
-	f.copyFlow("reflect", "my-reflect")
+	f.copyFlow("impl-heavy-codex", "mine")
+	f.copyFlow("merge-to-default", "my-reflect")
 	f.placeFlow("hello", "hello") // 組み込みを元にしない定義
 	flows := f.listFlows()
 
 	for name, want := range map[string][2]any{
-		"ticket":                           {"implement", "claude"},
-		"ticket-light":                     {"implement", "claude"},
-		"ticket-codex":                     {"implement", "codex"},
-		"ticket-codex-claude-review":       {"implement", "codex"}, // codex のステップのほうが多い
-		"ticket-light-codex-claude-review": {"implement", "codex"},
-		"reflect":                          {"promote", "claude"},
-		"reflect-codex":                    {"promote", "codex"},
-		"spec-draft":                       {"spec_draft", "claude"},
-		"spec-draft-codex":                 {"spec_draft", "codex"},
-		"mine":                             {"implement", "codex"},
-		"my-reflect":                       {"promote", "claude"},
-		"hello":                            {nil, "claude"},
+		"impl":                   {"implement", "claude"},
+		"impl-heavy":             {"implement", "claude"},
+		"impl-minimal":           {"implement", "claude"},
+		"impl-codex":             {"implement", "codex"}, // codex のステップのほうが多い
+		"impl-heavy-codex":       {"implement", "codex"},
+		"merge-to-default":       {"promote", "claude"},
+		"merge-to-default-codex": {"promote", "codex"},
+		"spec-draft":             {"spec_draft", "claude"},
+		"spec-draft-codex":       {"spec_draft", "codex"},
+		"mine":                   {"implement", "codex"},
+		"my-reflect":             {"promote", "claude"},
+		"hello":                  {nil, "claude"},
 	} {
 		e := listed(t, flows, name)
 		if e["purpose"] != want[0] || e["engine"] != want[1] {
@@ -252,6 +253,9 @@ func TestFlowListAndShowEmitThePurposeAndTheEngine(t *testing.T) {
 func TestEveryBuiltinFlowHasAPurpose(t *testing.T) {
 	t.Parallel()
 	for _, name := range embeddedNames() {
+		if slices.Contains(retiredFixtureNames, name) {
+			continue // 試験の間だけ重ねた引退したフロー（retired_fixture_test.go）
+		}
 		if purposeOf(name) == nil {
 			t.Errorf("builtin flow %q has no purpose in builtinPurposes", name)
 		}
@@ -308,7 +312,7 @@ func TestFlowListEmitsTheCheckResult(t *testing.T) {
 func TestFlowCopyEmitsTheResultAsJSON(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "5.3.0")
-	out, errOut, code := f.copyWith(CopyOptions{Source: "ticket", JSON: true})
+	out, errOut, code := f.copyWith(CopyOptions{Source: "impl", JSON: true})
 	if code != ExitOK {
 		t.Fatalf("copy --json: exit %d\n%s", code, errOut)
 	}
@@ -317,8 +321,8 @@ func TestFlowCopyEmitsTheResultAsJSON(t *testing.T) {
 		t.Fatalf("copy --json: %v\n%s", err, out)
 	}
 	assertKeys(t, "copy", doc, "name", "display_name", "path", "prompts_copied", "source_name")
-	dir := filepath.Join(FlowsDir(f.ws), "ticket-copy")
-	if doc["name"] != "ticket-copy" || doc["display_name"] != "標準 のコピー" || doc["path"] != dir {
+	dir := filepath.Join(FlowsDir(f.ws), "impl-copy")
+	if doc["name"] != "impl-copy" || doc["display_name"] != "標準 のコピー" || doc["path"] != dir {
 		t.Errorf("copy = %v", doc)
 	}
 	prompts, err := os.ReadDir(filepath.Join(dir, "prompts"))
@@ -348,8 +352,8 @@ func TestFlowCopyEmitsTheResultAsJSON(t *testing.T) {
 	}
 
 	// --json が無ければ、いままでどおり絶対パスの 1 行。
-	out, _, code = f.copyWith(CopyOptions{Source: "ticket"})
-	if code != ExitOK || out != filepath.Join(FlowsDir(f.ws), "ticket-copy-2")+"\n" {
+	out, _, code = f.copyWith(CopyOptions{Source: "impl"})
+	if code != ExitOK || out != filepath.Join(FlowsDir(f.ws), "impl-copy-2")+"\n" {
 		t.Errorf("copy without --json: exit %d out %q", code, out)
 	}
 }
@@ -360,7 +364,7 @@ func TestFlowListAndShowEmitTheVersionOfTheSystemFlows(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	f.copyFlow("ticket", "mine")
 	flows := f.listFlows()
-	for name, want := range map[string]any{"ticket": "test-version", "reflect": "test-version", "mine": nil} {
+	for name, want := range map[string]any{"ticket": "test-version", "merge-to-default": "test-version", "mine": nil} {
 		if got := listed(t, flows, name)["version"]; got != want {
 			t.Errorf("list %s: version = %v, want %v", name, got, want)
 		}

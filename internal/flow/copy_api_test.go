@@ -21,8 +21,8 @@ func TestCopyFlowReturnsTheResultAndTheCopyPassesTheCheck(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello")
 	for _, tc := range []struct{ source, name, display string }{
-		{"ticket", "ticket-copy", "標準 のコピー"},
-		{"ticket", "ticket-copy-2", "標準 のコピー 2"},
+		{"impl", "impl-copy", "標準 のコピー"},
+		{"impl", "impl-copy-2", "標準 のコピー 2"},
 		{"hello", "hello-copy", "hello のコピー"},
 	} {
 		env, out, errb := f.env()
@@ -127,19 +127,19 @@ func TestCopyFlowAtTheSameTimeNeverGivesTheSameNames(t *testing.T) {
 	}
 }
 
-// 主の AI が codex のワークスペースで組み込みの ticket を複製すると、複製される元は ticket-codex になる。結果の source_name は
+// 主の AI が codex のワークスペースで組み込みの impl-heavy を複製すると、複製される元は impl-heavy-codex になる。結果の source_name は
 // 実際に複製した元の名前（頼まれた名前でなく）で、派生元の記録 derived_from.name と同じ。
 func TestCopyFlowNamesTheDefinitionActuallyCopiedWhenThePrimaryEngineIsCodex(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	env, _, _ := f.env()
 	env.PrimaryEngine = "codex"
-	res, err := copyFlow(env.withDefaults(), CopyOptions{Source: "ticket"})
+	res, err := copyFlow(env.withDefaults(), CopyOptions{Source: "impl-heavy"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.SourceName != "ticket-codex" {
-		t.Fatalf("source_name = %q, want ticket-codex", res.SourceName)
+	if res.SourceName != "impl-heavy-codex" {
+		t.Fatalf("source_name = %q, want impl-heavy-codex", res.SourceName)
 	}
 	b, err := os.ReadFile(filepath.Join(res.Path, "flow.json"))
 	if err != nil {

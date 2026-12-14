@@ -30,10 +30,18 @@ func TestFlowListAndShowThroughTheCLI(t *testing.T) {
 	for _, f := range list.Flows {
 		names[f.Name] = f.DisplayName
 	}
-	if names["ticket"] != "標準" || names["ticket-light"] != "簡略" {
+	if names["impl"] != "標準" || names["impl-heavy"] != "重い" {
+		t.Errorf("flows = %v", names)
+	}
+	// 引退したフロー（ticket・ticket-light。flywheel#1867）は一覧に出ない。
+	if _, ok := names["ticket"]; ok {
+		t.Errorf("flows = %v", names)
+	}
+	if _, ok := names["ticket-light"]; ok {
 		t.Errorf("flows = %v", names)
 	}
 
+	// 古い名前（ticket）は、いまの名前（impl-heavy）の定義として読める。
 	out, errOut, code = runFlowChild(t, env, ws, "show", "ticket", "--json", "--workspace", ws)
 	var show struct {
 		Name  string `json:"name"`
@@ -41,7 +49,7 @@ func TestFlowListAndShowThroughTheCLI(t *testing.T) {
 			ID string `json:"id"`
 		} `json:"steps"`
 	}
-	if err := json.Unmarshal([]byte(out), &show); err != nil || code != 0 || show.Name != "ticket" || len(show.Steps) == 0 {
+	if err := json.Unmarshal([]byte(out), &show); err != nil || code != 0 || show.Name != "impl-heavy" || len(show.Steps) == 0 {
 		t.Fatalf("show: exit %d %v\n%s\n%s", code, err, out, errOut)
 	}
 

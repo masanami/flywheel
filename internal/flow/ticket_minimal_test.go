@@ -64,7 +64,7 @@ func limitOf(wf *workflow.Workflow, name string) (float64, bool) {
 // 外せない線: ticket-v2 と ticket-minimal は、PR を作るステップ・contract_kind: review のレビュー待ち・入れるステップ・人のマージを持つ。
 func TestTicketV2AndMinimalKeepThePRReviewAndMergeLine(t *testing.T) { // AC-992d493f・AC-ee92573c・AC-624666bc・AC-80f316e9
 	t.Parallel()
-	for _, id := range []string{"ticket-v2", "ticket-minimal"} {
+	for _, id := range []string{"impl-heavy", "impl-minimal"} {
 		wf := loadSystemFlow(t, id)
 		if s := stepByID(wf, "publish"); s == nil || s.Kind != "pull-request" {
 			t.Errorf("%s: publish = %+v, want a pull-request step", id, s)
@@ -87,7 +87,7 @@ func TestTicketV2AndMinimalKeepThePRReviewAndMergeLine(t *testing.T) { // AC-992
 func TestTicketMinimalCopyKeepsThePRReviewAndMergeLine(t *testing.T) { // AC-e96dc9a6
 	t.Parallel()
 	f := newFixture(t, "5.3.0")
-	dir := f.copyFlow("ticket-minimal", "")
+	dir := f.copyFlow("impl-minimal", "")
 	wf, err := workflow.Load(filepath.Join(dir, "flow.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -127,13 +127,13 @@ func TestDefinitionWithoutPRReviewAndMergeStepsPassesCheck(t *testing.T) { // AC
 func TestTicketMinimalPassesCheckWithoutAWorkspaceDefinition(t *testing.T) { // AC-dc375597
 	t.Parallel()
 	f := newFixture(t, "5.3.0")
-	f.checkPasses("ticket-minimal")
+	f.checkPasses("impl-minimal")
 }
 
 // 入力の名前と型は ticket-v2 と同じ。
 func TestTicketMinimalInputsMatchTicketV2(t *testing.T) { // AC-72d521e6
 	t.Parallel()
-	v2, minimalWF := loadSystemFlow(t, "ticket-v2"), loadSystemFlow(t, "ticket-minimal")
+	v2, minimalWF := loadSystemFlow(t, "impl-heavy"), loadSystemFlow(t, "impl-minimal")
 	if len(v2.Inputs) != len(minimalWF.Inputs) {
 		t.Fatalf("inputs: v2 has %d, minimal has %d", len(v2.Inputs), len(minimalWF.Inputs))
 	}
@@ -148,7 +148,7 @@ func TestTicketMinimalInputsMatchTicketV2(t *testing.T) { // AC-72d521e6
 // 持たないステップ・レビュー待ちより前の llm のステップ。
 func TestTicketMinimalHasOnlyTheDelegateAndFixLLMStepsBeforeReview(t *testing.T) { // AC-44786f91・AC-a4dcfdfa
 	t.Parallel()
-	wf := loadSystemFlow(t, "ticket-minimal")
+	wf := loadSystemFlow(t, "impl-minimal")
 	for _, id := range []string{"analyze", "design", "e2e", "self-review", "commit", "linux-ci"} {
 		if stepByID(wf, id) != nil {
 			t.Errorf("ticket-minimal has a %s step", id)
@@ -174,7 +174,7 @@ func TestTicketMinimalHasOnlyTheDelegateAndFixLLMStepsBeforeReview(t *testing.T)
 // 作業ブランチの名前は feature/<鍵>-minimal。
 func TestTicketMinimalBranchStepNamesTheWorkBranch(t *testing.T) { // AC-b42942eb
 	t.Parallel()
-	wf := loadSystemFlow(t, "ticket-minimal")
+	wf := loadSystemFlow(t, "impl-minimal")
 	b := stepByID(wf, "branch")
 	if b == nil || b.Run != "ticket-minimal-branch" {
 		t.Fatalf("branch = %+v, want run: ticket-minimal-branch", b)
@@ -207,7 +207,7 @@ var skillCall = regexp.MustCompile("(^|[\\s(`「])/[a-z][a-z0-9-]*")
 // delegate・fix の指示文は claude-harness: の名前とスキルの呼び出しを含まず、ステップは agent を書かない。
 func TestTicketMinimalPromptsAndStepsDoNotNameHarnessAgentsOrSkills(t *testing.T) { // AC-e2ef78a9・AC-1a2ee8c2
 	t.Parallel()
-	wf := loadSystemFlow(t, "ticket-minimal")
+	wf := loadSystemFlow(t, "impl-minimal")
 	for _, id := range []string{"delegate", "fix"} {
 		s := stepByID(wf, id)
 		if s == nil || s.Kind != "llm" {
@@ -224,12 +224,12 @@ func TestTicketMinimalPromptsAndStepsDoNotNameHarnessAgentsOrSkills(t *testing.T
 			t.Errorf("%s prompt calls a skill: %q", id, m)
 		}
 	}
-	raw, err := os.ReadFile(abs(t, "assets/files/workflows/ticket-minimal.yaml"))
+	raw, err := os.ReadFile(abs(t, "assets/files/workflows/impl-minimal.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(raw), "agent:") || strings.Contains(string(raw), "claude-harness:") {
-		t.Error("ticket-minimal.yaml writes agent: or claude-harness:")
+		t.Error("impl-minimal.yaml writes agent: or claude-harness:")
 	}
 }
 
@@ -307,7 +307,7 @@ func reachable(wf *workflow.Workflow, from, avoid string) map[string]bool {
 // 品質ゲート・CI 待ちを通らずに先へ行く道が無い。
 func TestTicketMinimalHasNoPathAroundTheQualityGateOrCIWait(t *testing.T) {
 	t.Parallel()
-	wf := loadSystemFlow(t, "ticket-minimal")
+	wf := loadSystemFlow(t, "impl-minimal")
 	if r := reachable(wf, "delegate", "quality"); r["publish"] { // AC-c1308acf
 		t.Error("publish is reachable from delegate without passing quality")
 	}
@@ -328,7 +328,7 @@ func TestTicketMinimalHasNoPathAroundTheQualityGateOrCIWait(t *testing.T) {
 // 品質ゲート・CI 待ちの戻り。
 func TestTicketMinimalQualityAndCITransitions(t *testing.T) {
 	t.Parallel()
-	wf := loadSystemFlow(t, "ticket-minimal")
+	wf := loadSystemFlow(t, "impl-minimal")
 	assertTransitions(t, stepByID(wf, "quality"), map[string]string{ // AC-86ca1183・AC-329445ae・AC-0d74b794
 		"pass":       "step:publish",
 		"fail":       "goto:fix limit=rework exhausted=(fail:quality_gate_red)",
@@ -367,7 +367,7 @@ func TestTicketMinimalQualityAndCITransitions(t *testing.T) {
 // レビュー待ちから後のステップと ci-pending・design-deviation は、ticket-v2 の同じ id のステップと、種類・指示文・遷移が同じ。
 func TestTicketMinimalSharesTheStepsFromReviewOnWithTicketV2(t *testing.T) { // AC-318ca80d・AC-6a86eb39・AC-bee3d7db
 	t.Parallel()
-	v2, minimalWF := loadSystemFlow(t, "ticket-v2"), loadSystemFlow(t, "ticket-minimal")
+	v2, minimalWF := loadSystemFlow(t, "impl-heavy"), loadSystemFlow(t, "impl-minimal")
 	ids := []string{"ci-pending", "design-deviation"}
 	ids = append(ids, stepIDs(minimalWF)[slices.Index(stepIDs(minimalWF), "review"):]...)
 	if len(ids) < 18 {

@@ -9,8 +9,8 @@ const j2TicketMinimalConnectorsJSON = `{
   "version": 1,
   "connectors": [
     {"id": "tool", "form": "flow", "permission_mode": "auto", "operations": [
-      {"id": "impl", "flow": "ticket", "interactive": false, "child_may_decide": true, "artifacts": "pr"},
-      {"id": "min", "flow": "ticket-minimal", "interactive": false, "child_may_decide": true, "artifacts": "pr"}
+      {"id": "impl", "flow": "impl", "interactive": false, "child_may_decide": true, "artifacts": "pr"},
+      {"id": "min", "flow": "impl-minimal", "interactive": false, "child_may_decide": true, "artifacts": "pr"}
     ]}
   ],
   "repos": [
@@ -18,8 +18,8 @@ const j2TicketMinimalConnectorsJSON = `{
   ]
 }`
 
-// AC-d8b5aa11: 委譲先の宣言の操作の flow に ticket-minimal を並べると、計画を作る判断点（J2）が ticket-minimal を選べる。
-func TestJ2TicketMinimal_CanBeChosenWhenDeclared(t *testing.T) {
+// AC-d8b5aa11: 委譲先の宣言の操作の flow に impl-minimal（flywheel#1867 の前は ticket-minimal）を並べると、計画を作る判断点（J2）が impl-minimal を選べる。
+func TestJ2ImplMinimal_CanBeChosenWhenDeclared(t *testing.T) {
 	t.Parallel()
 	decl, err := parseConnectorsDeclaration([]byte(j2TicketMinimalConnectorsJSON))
 	if err != nil {
@@ -37,9 +37,9 @@ func TestJ2TicketMinimal_CanBeChosenWhenDeclared(t *testing.T) {
 	})
 	v, reason := validateJ2OutputReason(out, vc)
 	if reason != "" {
-		t.Fatalf("ticket-minimal was refused: %s", reason)
+		t.Fatalf("impl-minimal was refused: %s", reason)
 	}
-	if got := formatJ2PlanBody(v); !strings.Contains(got, "フロー: 最小の実装（ticket-minimal）") {
-		t.Errorf("plan body lacks the ticket-minimal flow:\n%s", got)
+	if got := formatJ2PlanBody(v); !strings.Contains(got, "フロー: 最小の実装（impl-minimal）") {
+		t.Errorf("plan body lacks the impl-minimal flow:\n%s", got)
 	}
 }

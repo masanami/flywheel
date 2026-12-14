@@ -808,7 +808,7 @@ func TestFlowCopyOfABuiltinMakesNoScriptsDir(t *testing.T) { // AC-5c90813a
 	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	writeFile(t, filepath.Join(FlowsDir(f.ws), "scripts", "shared.sh"), "echo shared\n", 0o644)
-	for _, source := range []string{"ticket-light", "ticket-v2"} {
+	for _, source := range []string{"ticket-light", "impl-heavy"} {
 		dir := f.copyFlow(source, source+"-mine")
 		for _, p := range []string{filepath.Join(dir, "scripts"), filepath.Join(dir, "origin", "scripts")} {
 			if _, err := os.Lstat(p); !os.IsNotExist(err) {

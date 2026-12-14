@@ -53,7 +53,7 @@ func transitionsOf(step *workflow.Step) map[string]string {
 
 func loadTicketV2(t *testing.T) *workflow.Workflow {
 	t.Helper()
-	wf, err := workflow.Load(abs(t, "assets/files/workflows/ticket-v2.yaml"))
+	wf, err := workflow.Load(abs(t, "assets/files/workflows/impl-heavy.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestTicketV2ContentHashCollectsTheCopiesTheNewScriptsUse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	def := loadBuiltinDefinition("ticket-v2", layout.WorkflowDir, plugin.ScriptsDir)
+	def := loadBuiltinDefinition("impl-heavy", layout.WorkflowDir, plugin.ScriptsDir)
 	if !def.ok() {
 		t.Fatalf("problems = %v", def.Problems)
 	}
@@ -201,7 +201,7 @@ func TestChangingOneByteOfACopyChangesTicketV2sContentHash(t *testing.T) {
 		t.Fatal(err)
 	}
 	hashOf := func(dir string) string {
-		def := loadBuiltinDefinition("ticket-v2", dir, plugin.ScriptsDir)
+		def := loadBuiltinDefinition("impl-heavy", dir, plugin.ScriptsDir)
 		if !def.ok() {
 			t.Fatalf("problems = %v", def.Problems)
 		}

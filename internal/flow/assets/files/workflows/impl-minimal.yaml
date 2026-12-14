@@ -9,7 +9,7 @@
 #   - facts・limits.self_review は持たない（self-review が無い）。publish は residual_findings・review_unverified を渡さない
 #   - PR（publish）・レビュー待ち（review。contract_kind: review）・入れるステップ（land・merge・human-merge）は、ticket-v2 と同じく持つ
 schema: harness.workflow/v1
-id: ticket-minimal
+id: impl-minimal
 description: 最小の実装フロー（委譲 1 ステップ → 品質ゲート → PR → CI 待ち → レビュー待ち）。PR 作成後のレビュー・マージのラウンドまでを含む
 inputs:
   issue:    { type: integer }       # 省略可。PR が閉じる対象（task_file があれば範囲の正本は文面のファイル）。issue も task_file も無ければ resolve が input_invalid

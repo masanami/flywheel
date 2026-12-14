@@ -111,7 +111,7 @@ func (s *Store) flowCommandArgs(c *Connector, cmd contractCmd, f contractFill) (
 		args = append(args,
 			"--input", "artifact_ref="+f.ArtifactRef,
 			"--input", "challenge_id="+challengeID)
-		return append(appendKeepOpenIssue(appendChallengeIssue(args, f), f), "reflect"), nil
+		return append(appendKeepOpenIssue(appendChallengeIssue(args, f), f), mergeToDefaultFlowName), nil
 	case contractCmdSpec:
 		sp := f.Spec
 		if sp == nil {

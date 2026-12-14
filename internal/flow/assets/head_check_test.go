@@ -7,13 +7,10 @@ import (
 	"github.com/masanami/flywheel/internal/flow/workflow"
 )
 
-// ticket の 6 本のフロー。レビュー待ちの間に head が品質ゲートを通らずに動いたとき（人が PR のブランチへ push した・
-// 統合の取り込みの push）、完了の検証の差し戻しの respond が変更なしで返したあとに、品質ゲートを回し直す道（head-check）を、
-// 6 本に同じ形で持つ。
-var ticketFlows = []string{
-	"ticket", "ticket-codex", "ticket-codex-claude-review",
-	"ticket-light", "ticket-light-codex", "ticket-light-codex-claude-review",
-}
+// ticket の並び（引退した ticket・ticket-light と、その写しの Codex 主体の 4 本）を持つシステムのフロー。flywheel#1867 で Codex 主体の 4 本も
+// 引退させ、impl・impl-heavy の Codex 主体の形（impl-codex・impl-heavy-codex）に置き換えたので、いまは無い。この並びだけを確かめる試験は、
+// 上書きで ticket の並びを置き直す日のために残す（impl・impl-heavy とその Codex 主体の形は、それぞれの試験が確かめる）。
+var ticketFlows []string
 
 func target(t *testing.T, wf *workflow.Workflow, step, outcome string) string {
 	t.Helper()
@@ -55,7 +52,7 @@ func TestTicketFlowsCheckTheHeadBeforeReturningToReview(t *testing.T) {
 // （時間切れ・スクリプトの誤り・型に合わない出力）でも、取り込みの説明を添えてレビュー待ちへ戻る（push まで済んだ実行を失敗で終えない・
 // ほかの待ちへ移らない）。land-push の unchanged は、これまでどおりレビュー待ちへ戻る。
 func TestTicketFlowsDispatchCIAfterTheLandPushAndAlwaysReturnToReview(t *testing.T) {
-	for _, id := range append(append([]string{}, ticketFlows...), "ticket-v2", "ticket-minimal") {
+	for _, id := range append(append([]string{}, ticketFlows...), "impl-heavy", "impl-minimal") {
 		wf := parseEmbedded(t, id)
 		if got := target(t, wf, "land-push", "pushed"); got != "land-ci" {
 			t.Errorf("%s: land-push.pushed goes to %s, want land-ci", id, got)
@@ -151,7 +148,7 @@ func TestHeadCheckMovedIsOverridableOnlyWhereQualityIsSkippable(t *testing.T) {
 // （受けた PR のブランチ）を渡す。どの結果でも、取り込みの説明を添えて昇格前の検査へ進む（実行を失敗にしない）。先頭が動かなかった
 // とき（unchanged）は、これまでどおり昇格前の検査へ直接進む。
 func TestReflectFlowsDispatchCIAfterTheLandPush(t *testing.T) {
-	for _, id := range []string{"reflect", "reflect-codex"} {
+	for _, id := range []string{"merge-to-default", "merge-to-default-codex"} {
 		wf := parseEmbedded(t, id)
 		if got := target(t, wf, "land-push", "pushed"); got != "land-ci" {
 			t.Errorf("%s: land-push.pushed goes to %s, want land-ci", id, got)

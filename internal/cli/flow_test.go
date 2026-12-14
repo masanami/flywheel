@@ -496,12 +496,13 @@ func TestFlowExportAndCheckThroughTheCLI(t *testing.T) {
 	bin := fakeFlowPlugin(t, "5.3.0")
 	ws := flowWorkspaceDir(t)
 	env := flowChildEnv(bin)
+	// 古い名前（reflect。flywheel#1867 の前の名前）で書き出しても、いまの名前の定義が書き出される。
 	out, errOut, code := runFlowChild(t, env, ws, "export", "--workspace", ws, "reflect")
-	dst := filepath.Join(ws, ".flywheel", "flows", "reflect.yaml")
+	dst := filepath.Join(ws, ".flywheel", "flows", "merge-to-default.yaml")
 	if code != 0 || strings.TrimSpace(out) != dst {
 		t.Fatalf("export: exit %d out %q err %q", code, out, errOut)
 	}
-	if _, errOut, code := runFlowChild(t, env, ws, "export", "--workspace", ws, "reflect"); code == 0 || !strings.Contains(errOut, "上書きしない") {
+	if _, errOut, code := runFlowChild(t, env, ws, "export", "--workspace", ws, "merge-to-default"); code == 0 || !strings.Contains(errOut, "上書きしない") {
 		t.Errorf("second export: exit %d err %q", code, errOut)
 	}
 	out, errOut, code = runFlowChild(t, env, ws, "check", "--json", "--workspace", ws)
@@ -514,7 +515,7 @@ func TestFlowExportAndCheckThroughTheCLI(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &doc); err != nil || len(doc.Definitions) != 1 {
 		t.Fatalf("check --json: %v\n%s\n%s", err, out, errOut)
 	}
-	if d := doc.Definitions[0]; d.Name != "reflect" || d.Source != "workspace" || d.Kind != "replace" || !d.OK || code != 0 {
+	if d := doc.Definitions[0]; d.Name != "merge-to-default" || d.Source != "workspace" || d.Kind != "replace" || !d.OK || code != 0 {
 		t.Errorf("check: exit %d %+v\n%s", code, d, out)
 	}
 	if err := os.WriteFile(dst, []byte("id: [\n"), 0o644); err != nil {

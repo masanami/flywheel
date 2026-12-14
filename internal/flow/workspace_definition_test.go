@@ -300,7 +300,7 @@ func TestCheckReportsTheDeclaredInputs(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	env, out, _ := f.env()
-	if code := Check(env, CheckOptions{Names: []string{"ticket", "ticket-light", "reflect", "spec-draft"}, JSON: true}); code != ExitOK {
+	if code := Check(env, CheckOptions{Names: []string{"ticket", "ticket-light", "merge-to-default", "spec-draft"}, JSON: true}); code != ExitOK {
 		t.Fatalf("check exit %d\n%s", code, out.String())
 	}
 	var doc checkDoc
@@ -389,7 +389,7 @@ func TestCheck(t *testing.T) {
 	}
 
 	// 名前を渡す: 通るものだけなら 0。置いていない名前はシステム。
-	if code, out := check(CheckOptions{Names: []string{"hello", "reflect"}, JSON: true}); code != ExitOK || !strings.Contains(out, `"kind": "builtin"`) {
+	if code, out := check(CheckOptions{Names: []string{"hello", "merge-to-default"}, JSON: true}); code != ExitOK || !strings.Contains(out, `"kind": "builtin"`) {
 		t.Errorf("check hello reflect: exit %d\n%s", code, out)
 	}
 	if code, _ := check(CheckOptions{Names: []string{"broken"}}); code != ExitFailed {
