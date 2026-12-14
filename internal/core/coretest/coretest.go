@@ -1675,6 +1675,41 @@ func CloseOperation(t *testing.T, workspace string, opID int64, reason, closedAt
 	}
 }
 
+// InsertBenchmarkFlowRun はテスト専用のフィクスチャとして、題材の組 set のベンチマークの実行（状態 state。finished か running）を 1 件と、
+// フロー flow の通過した試行 passed 件・未通過の試行 failed 件（どれも 1 件あたり費用 2 USD・時間 60 秒・定義のハッシュ sha）を置き、実行の識別の番号を返す。
+func InsertBenchmarkFlowRun(t *testing.T, workspace, set, state, flow, sha string, passed, failed int) int64 {
+	t.Helper()
+	const at = "2026-12-11T03:00:00.000Z"
+	db := openExisting(t, workspace)
+	defer func() { _ = db.Close() }()
+	var id int64
+	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
+		res, err := tx.Exec(`INSERT INTO benchmark_run (flows, set_name, set_version, repeats, budget_usd, state, heartbeat_at, created_at)
+			VALUES (?, ?, 'v1', 1, 200000000, ?, ?, ?)`, `["`+flow+`"]`, set, state, at, at)
+		if err != nil {
+			return err
+		}
+		if id, err = res.LastInsertId(); err != nil {
+			return err
+		}
+		for i := 0; i < passed+failed; i++ {
+			result := "passed"
+			if i >= passed {
+				result = "failed"
+			}
+			if _, err := tx.Exec(`INSERT INTO benchmark_trial (benchmark_run_id, seq, case_id, repeat_no, flow, set_name, set_version, definition_source, definition_sha256,
+				result, cost_usd, duration_ms, rework_count, models, efforts)
+				VALUES (?, ?, ?, 1, ?, ?, 'v1', 'builtin', ?, ?, 2000000, 60000, 0, '{}', '{}')`, id, i+1, fmt.Sprintf("case-%d", i), flow, set, sha, result); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("coretest: InsertBenchmarkFlowRun: %v", err)
+	}
+	return id
+}
+
 // BenchmarkTrialFixture は InsertBenchmarkRun が置く試行 1 つ（コンテナの実行環境なしで成績の読み取りを試すための記録）。
 // Result が空なら結果なし。CostUSDMicros・DurationMS・ReworkCount が負なら記録なし（NULL）。
 type BenchmarkTrialFixture struct {

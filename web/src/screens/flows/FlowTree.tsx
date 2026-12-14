@@ -1,7 +1,9 @@
 import type { FlowListItem } from "../../api/types.gen.ts";
+import { TreeBench } from "./BenchShort.tsx";
 import { type TreeNode, buildTree, flowKey } from "./model.ts";
 import { DerivedText, SystemBadge, UsageText, flowHref } from "./parts.tsx";
 import {
+  BENCH_LEGEND_NOTE,
   CUSTOM_LABEL,
   DIFF_PREFIX,
   DIFF_UNREADABLE_TEXT,
@@ -12,7 +14,7 @@ import {
 } from "./words.ts";
 
 // 系統樹。派生元のノードから派生したフローのノードへ線を引く（左が元、右が派生。入れ子の ul と CSS の線）。
-// 派生元の記録が無い・見つからないカスタムは線の無いノード。ベンチマークの成績は出さない。
+// 派生元の記録が無い・見つからないカスタムは線の無いノード。ベンチマーク（デフォルトの組）の短い成績を出す。
 export function FlowTree({
   flows,
   agentName,
@@ -30,6 +32,9 @@ export function FlowTree({
           {CUSTOM_LABEL}（{agentName}）
         </span>
         <span className="hint">{TREE_HINT}</span>
+        <span className="hint" data-testid="flow-legend-bench">
+          {BENCH_LEGEND_NOTE}
+        </span>
       </p>
       <div className="flow-tree">
         <TreeList nodes={roots} agentName={agentName} />
@@ -115,6 +120,7 @@ function TreeNodeView({
           {diff}
         </span>
       )}
+      <TreeBench flow={flow} />
       {flow.check.status === "errors" ? (
         <span className="flow-ng" data-testid="flow-tree-errors">
           {errorsText(flow.check)}

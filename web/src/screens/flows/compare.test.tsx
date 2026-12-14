@@ -77,6 +77,7 @@ const nullMetrics = (): FlowVersion["metrics"] => ({
 });
 
 const listed: FlowListItem = {
+  benchmark: null,
   check: {
     error_count: null,
     problems: [],

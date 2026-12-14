@@ -40,6 +40,7 @@ export const COLUMN = {
   version: "バージョン",
   usage: "使われ方",
   check: "定義の検査",
+  bench: "ベンチマーク（デフォルトの組）",
   operation: "操作",
 } as const;
 
@@ -56,6 +57,26 @@ export const PIN_NOTE =
   "プロンプトごと固定したいときは複製を使います。「flywheel flow export」は定義だけを書き出し、プロンプトはシステムの最新を使うので、書き出したフローのプロンプトは flywheel を上げると変わります。";
 
 export const LEGEND_LABEL = "凡例";
+export const BENCH_LEGEND_NOTE =
+  "数値はベンチマーク（デフォルトの組）の成績です。";
+
+// 短い成績（系統樹のノードと一覧の列）。
+export const BENCH_NOT_RUN_TEXT = "ベンチマークはまだ回していません";
+export const BENCH_NONE_CELL = "—";
+export const BENCH_IN_PROGRESS_TEXT = "（途中）";
+export const BENCH_BEFORE_CHANGE_TEXT = "定義を変える前";
+export const benchPassedText = (passed: number, trials: number): string =>
+  `通過 ${passed} / ${trials}`;
+// 1 試行あたりの時間（秒）。1 分に満たなければ秒、1 時間に満たなければ分、それ以上は時間と分。
+export function benchDurationText(seconds: number): string {
+  if (seconds < 60) return `${Math.round(seconds)} 秒`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} 分`;
+  const m = minutes % 60;
+  return m === 0
+    ? `${Math.floor(minutes / 60)} 時間`
+    : `${Math.floor(minutes / 60)} 時間 ${m} 分`;
+}
 export const TREE_HINT = "左が元、右が派生。";
 
 // v0.2.0 のように数字で始まる版は v を付ける。

@@ -74,6 +74,7 @@ const metrics = (versions: FlowVersion[]): FlowMetricsResponse => ({
 });
 
 const listItem = (name: string): FlowListItem => ({
+  benchmark: null,
   check: {
     error_count: null,
     problems: [],
