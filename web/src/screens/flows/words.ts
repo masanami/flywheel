@@ -17,8 +17,6 @@ export const FLOW_TABS: FlowTab[] = ["list", "detail", "compare", "bench"];
 
 export const DETAIL_EMPTY_TEXT =
   "フローを選んでいません。一覧か系統樹から、フローを選んでください。";
-export const BENCH_NONE_TEXT =
-  "「ベンチマーク」は、まだありません。後の区切りで足します。";
 export const DETAIL_NOT_FOUND_TEXT = "このフローは見つかりません。";
 
 export const VIEW_LABELS = { table: "一覧", tree: "系統樹" } as const;
