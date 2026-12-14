@@ -1,6 +1,9 @@
 import { ApiError } from "./error.ts";
 import type {
   ApprovalSummaryResponse,
+  BenchmarkResultsResponse,
+  BenchmarkSetListResponse,
+  BenchmarkStatusResponse,
   ChallengeSpecResponse,
   ChatPostRequest,
   ChatPostResponse,
@@ -159,6 +162,29 @@ export interface ReadApi {
     name: string,
     filter?: FlowMetricsFilter,
   ): Promise<FlowMetricsResponse>;
+  // ベンチマーク（読み取りだけ）。題材の組・進み具合（作った順）・成績。成績の set は default か full、run は実行の識別（題材ごとの結果も返す）、flow は内部の名前（その行だけ）。
+  benchmarkSets(name: string): Promise<BenchmarkSetListResponse>;
+  benchmarkRuns(name: string): Promise<BenchmarkStatusResponse>;
+  benchmarkResults(
+    name: string,
+    query?: BenchmarkResultsQuery,
+  ): Promise<BenchmarkResultsResponse>;
+}
+
+export interface BenchmarkResultsQuery {
+  set?: string;
+  run?: string;
+  flow?: string;
+}
+
+// 成績の問い合わせ文字列（先頭の ? を含む。絞り込みが無ければ空）。
+export function benchmarkResultsQuery(q?: BenchmarkResultsQuery): string {
+  const p = new URLSearchParams();
+  if (q?.set !== undefined) p.append("set", q.set);
+  if (q?.run !== undefined) p.append("run", q.run);
+  if (q?.flow !== undefined) p.append("flow", q.flow);
+  const s = p.toString();
+  return s === "" ? "" : `?${s}`;
 }
 
 export interface FlowMetricsFilter {
@@ -337,6 +363,14 @@ const readApi: ReadApi = {
     get<FlowMetricsResponse>(
       `${ws(name)}/flow-metrics${flowMetricsQuery(filter)}`,
     ),
+  benchmarkSets: (name) =>
+    get<BenchmarkSetListResponse>(`${ws(name)}/benchmark/sets`),
+  benchmarkRuns: (name) =>
+    get<BenchmarkStatusResponse>(`${ws(name)}/benchmark/runs`),
+  benchmarkResults: (name, q) =>
+    get<BenchmarkResultsResponse>(
+      `${ws(name)}/benchmark/results${benchmarkResultsQuery(q)}`,
+    ),
 };
 
 const approvalApi: ApprovalApi = {
@@ -468,6 +502,9 @@ export const api: ApiClient = {
   flows: (n) => impl.flows(n),
   flowDetail: (n, f) => impl.flowDetail(n, f),
   flowMetrics: (n, f) => impl.flowMetrics(n, f),
+  benchmarkSets: (n) => impl.benchmarkSets(n),
+  benchmarkRuns: (n) => impl.benchmarkRuns(n),
+  benchmarkResults: (n, q) => impl.benchmarkResults(n, q),
   approvalSummary: (n, id) => impl.approvalSummary(n, id),
   approve: (n, id, v, h, hold) => impl.approve(n, id, v, h, hold),
   reject: (n, id, v, r) => impl.reject(n, id, v, r),

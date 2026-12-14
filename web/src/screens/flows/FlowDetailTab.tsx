@@ -30,10 +30,12 @@ export function FlowDetailTab({
   agentName,
   flow,
   copy,
+  initialTab = "def",
 }: {
   agentName: string;
   flow: string;
   copy: CopyControl;
+  initialTab?: DetailTab;
 }) {
   // 詳細も、定義を読んで検査する重い読み取り。一覧と同じく、ストアの変化の通し番号では読み直さない。
   const result = useTargetLoad(
@@ -66,6 +68,7 @@ export function FlowDetailTab({
           agentName={agentName}
           detail={result.data}
           copy={copy}
+          initialTab={initialTab}
         />
       )}
     </div>
@@ -76,13 +79,15 @@ function DetailBody({
   agentName,
   detail,
   copy,
+  initialTab,
 }: {
   agentName: string;
   detail: FlowDetailResponse;
   copy: CopyControl;
+  initialTab: DetailTab;
 }) {
   const f = detail.flow;
-  const [tab, setTab] = useState<DetailTab>("def");
+  const [tab, setTab] = useState<DetailTab>(initialTab);
   return (
     <>
       <header className="flow-detail-head" data-testid="flow-detail-head">
