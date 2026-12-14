@@ -20,7 +20,7 @@ import (
 )
 
 // 設定の書き換え（画面の設定・`flywheel settings set`）。正本は宣言のファイル agent.json の 1 つだけで、ここで
-// 許可した 3 欄の値のバイト列だけを差し替える（ほかのキー・順・書式は保つ）。ストアに上書きの値は持たない。
+// 許可した欄（auto_cycle・費用の上限・大きさごとの枠・autonomy〔書いてあれば supervisor も〕）の値のバイト列だけを差し替える（ほかのキー・順・書式は保つ）。ストアに上書きの値は持たない。
 // 宣言は使うたびに読み直されるので、書いた値は次に読んだ時点から効く（走っているサイクルは古い値のまま）。
 
 // SettingsAttestationTarget は設定の変更の本人確認の対象。
@@ -40,6 +40,8 @@ type SettingsUpdate struct {
 	AutoCycle       *bool
 	CycleBudgetUSD  *float64
 	MaxRunBudgetUSD *float64
+	// Autonomy は自走のモード（agent.json の autonomy）。cautious・standard・delegated のどれか。
+	Autonomy *AutonomyMode
 	// SizeBudgets は大きさごとの枠（size_budgets_usd の S・M・L の impl・review）の変更。同じ大きさ・同じ種類は 1 回だけ。
 	SizeBudgets []SizeBudgetEdit
 	// ExpectedVersion は読んだときの版（WorkspaceSettings.Version）。空でなければ、いまの中身と違うとき書かずに
@@ -75,8 +77,11 @@ type SettingsUpdateResult struct {
 
 // PrepareSettingsUpdate は本人確認を求める前の値の検査（欄が 1 つも無い・上限が正の有限の数でないものは ErrValidation）。
 func PrepareSettingsUpdate(in SettingsUpdate) error {
-	if in.AutoCycle == nil && in.CycleBudgetUSD == nil && in.MaxRunBudgetUSD == nil && len(in.SizeBudgets) == 0 {
+	if in.AutoCycle == nil && in.CycleBudgetUSD == nil && in.MaxRunBudgetUSD == nil && in.Autonomy == nil && len(in.SizeBudgets) == 0 {
 		return fmt.Errorf("%w: 変える欄がありません", ErrValidation)
+	}
+	if in.Autonomy != nil && !ValidAutonomyMode(string(*in.Autonomy)) {
+		return fmt.Errorf("%w: 自走のモードは cautious・standard・delegated のどれかにしてください", ErrValidation)
 	}
 	seen := map[string]bool{}
 	for _, e := range in.SizeBudgets {
@@ -198,6 +203,19 @@ func (s *Store) UpdateSettings(ctx context.Context, git WorkspaceGit, in Setting
 		}
 		if v := in.MaxRunBudgetUSD; v != nil {
 			add("max_run_budget_usd", strconv.FormatFloat(*v, 'f', -1, 64), decl.MaxRunBudgetUSD, *v)
+		}
+		if v := in.Autonomy; v != nil {
+			old := decl.Mode()
+			_, written := declared["autonomy"]
+			// 同じ値を明示済みなら何も変えない（supervisor も触らない）。
+			if !written || old != *v {
+				add("autonomy", strconv.Quote(string(*v)), string(old), string(*v))
+				// supervisor が書いてあれば、モードと食い違わない値へ揃える（書いてなければ足さない）。
+				if _, ok := declared["supervisor"]; ok {
+					want := *v != AutonomyCautious
+					add("supervisor", strconv.FormatBool(want), decl.Supervisor, want)
+				}
+			}
 		}
 		if len(in.SizeBudgets) > 0 {
 			literal, changed, err := sizeBudgetsLiteral(data, exists, declared, decl, in.SizeBudgets)

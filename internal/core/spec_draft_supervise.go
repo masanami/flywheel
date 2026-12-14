@@ -52,7 +52,7 @@ type specSVTry struct {
 // サイクルの中の状態の確認。対処の記録はサイクルの ID が必須）。
 func specSupervisorMayRun(in ContractPollInput) bool {
 	_, inCycle := parseCycleID(in.CycleID)
-	return in.AgentDecl != nil && in.AgentDecl.Supervisor && in.Judgment != nil && inCycle
+	return in.AgentDecl != nil && in.AgentDecl.UsesSupervisor() && in.Judgment != nil && inCycle
 }
 
 // superviseSpecQuestions は残った問い questions（止まり方 kind）について判断点 SV を呼び、出力を検査して、扱いを返す。記録も保留も書かない。
