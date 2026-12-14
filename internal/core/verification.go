@@ -137,6 +137,7 @@ const (
 	actionPriority              attestedAction = "priority"            // 分類した後の優先度の変更（flywheel#1726。画面からは受けない）
 	actionTaskFlow              attestedAction = "task_flow"           // 未着手のタスクの操作とフローの付け替え（画面からは受けない）
 	actionProvisionalConfirm    attestedAction = "provisional_confirm" // SV の仮決めを認める（回答と同じ本人確認。画面からは受けない）
+	actionProvisionalCorrect    attestedAction = "provisional_correct" // SV の仮決めを直す（認めると同じ本人確認。画面からは受けない。承認の扱いへは強めない）
 )
 
 // actionForTransition は本人確認つきの遷移（遷移表の RequiresVerification）の

@@ -93,21 +93,30 @@ func appendFollowupItems(ctx context.Context, tx *sql.Tx, rec *activityRecorder,
 // createFollowupChallenge は orig の「<元の課題>のフォローアップ」の課題を、本文 description・優先度 P4・状態 未分類で作り、
 // orig を前提の課題として付ける。作業ログには課題の create と、前提の dep_add を残す。
 func createFollowupChallenge(ctx context.Context, tx *sql.Tx, rec *activityRecorder, orig *Challenge, description string) (int64, error) {
-	title := orig.Title + followupChallengeTitleSuffix
+	p := PriorityP4
+	return insertDerivedFollowupChallenge(ctx, tx, rec, orig, orig.Title+followupChallengeTitleSuffix, description, &p)
+}
+
+// insertDerivedFollowupChallenge は orig から派生した課題（出どころ followup・followup_of が orig・状態 未分類）を、題名 title・
+// 本文 description で作り、orig を前提の課題として付ける。priority が nil なら優先度は付けない。
+// 作業ログには課題の create（出どころ・followup_of・優先度つき）と、前提の dep_add を残す。orig の行・版には触らない。
+// 「<元の課題>のフォローアップ」の課題（createFollowupChallenge）と、仮決めの直しの課題（provisional_correct.go）が共有する。
+func insertDerivedFollowupChallenge(ctx context.Context, tx *sql.Tx, rec *activityRecorder, orig *Challenge, title, description string, priority *Priority) (int64, error) {
 	origID, _ := parseChallengeID(orig.ID)
 	followupOf := orig.ID
 	cid, _, err := insertChallengeRow(ctx, tx, rec.at, title, description, "", nil, rec.actor, ChallengeOriginFollowup, &followupOf, nil)
 	if err != nil {
 		return 0, err
 	}
-	p := PriorityP4
-	if _, err := tx.ExecContext(ctx, `UPDATE challenge SET priority = ? WHERE id = ?`, string(p), cid); err != nil {
-		return 0, err
-	}
 	after := createdChallengeAfter(title, description, "", nil, rec.actor)
 	after["origin"] = string(ChallengeOriginFollowup)
 	after["followup_of"] = followupOf
-	after["priority"] = string(p)
+	if priority != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE challenge SET priority = ? WHERE id = ?`, string(*priority), cid); err != nil {
+			return 0, err
+		}
+		after["priority"] = string(*priority)
+	}
 	if err := rec.record("challenge", cid, "create", nil, after); err != nil {
 		return 0, err
 	}

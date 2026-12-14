@@ -35,19 +35,25 @@ type ProvisionalDecisionWithStatus struct {
 	ConfirmedQuote   *string           `json:"confirmed_quote"`
 	ConfirmedRoute   *string           `json:"confirmed_route"`
 	ConfirmedSession *string           `json:"confirmed_session"`
-	Decision         string            `json:"decision"`
-	ID               string            `json:"id"`
-	Kind             string            `json:"kind"`
-	QuestionIndex    *int              `json:"question_index"`
-	Questions        []string          `json:"questions"`
-	RecordedAt       string            `json:"recorded_at"`
+	// CorrectionChallengeID は直しの課題を作ったとき（correction_effect が new_challenge）の課題の ID。直していなければ null。
+	CorrectionChallengeID *string `json:"correction_challenge_id"`
+	// CorrectionEffect は直した後の操作（replan・new_challenge・none）。直していなければ null。
+	CorrectionEffect *string `json:"correction_effect"`
+	// CorrectionText は直しの文（入力のまま）。直していなければ null。
+	CorrectionText *string  `json:"correction_text"`
+	Decision       string   `json:"decision"`
+	ID             string   `json:"id"`
+	Kind           string   `json:"kind"`
+	QuestionIndex  *int     `json:"question_index"`
+	Questions      []string `json:"questions"`
+	RecordedAt     string   `json:"recorded_at"`
 	// Status は pending（未確認）・confirmed（認めた）・corrected（直した）。
 	Status             string  `json:"status"`
 	SupervisorActionID int64   `json:"supervisor_action_id"`
 	TaskID             *string `json:"task_id"`
 }
 
-// ProvisionalDecisionResponse は `flywheel provisional confirm` の成功の形（単一のエンティティは、そのエンティティ名のキーの下に置く）。
+// ProvisionalDecisionResponse は `flywheel provisional confirm`・`correct` の成功の形（単一のエンティティは、そのエンティティ名のキーの下に置く）。
 type ProvisionalDecisionResponse struct {
 	ProvisionalDecision ProvisionalDecisionWithStatus `json:"provisional_decision"`
 }
@@ -93,9 +99,15 @@ func FromProvisionalDecisionWithStatus(d core.ProvisionalDecision) ProvisionalDe
 		v := FormatTimestamp(*d.ConfirmedAt)
 		at = &v
 	}
+	var effect *string
+	if d.CorrectionEffect != nil {
+		v := string(*d.CorrectionEffect)
+		effect = &v
+	}
 	return ProvisionalDecisionWithStatus{
 		Basis: provisionalBasis(d.Basis), ChallengeID: d.ChallengeID, ChallengeTitle: d.ChallengeTitle,
 		ConfirmedAt: at, ConfirmedMethod: d.ConfirmedMethod, ConfirmedQuote: d.ConfirmedQuote, ConfirmedRoute: d.ConfirmedRoute, ConfirmedSession: d.ConfirmedSession,
+		CorrectionChallengeID: d.CorrectionChallengeID, CorrectionEffect: effect, CorrectionText: d.CorrectionText,
 		Decision: d.Decision, ID: d.ID, Kind: string(d.Kind), QuestionIndex: d.QuestionIndex, Questions: provisionalQuestions(d.Questions),
 		RecordedAt: FormatTimestamp(d.RecordedAt), Status: string(d.Status), SupervisorActionID: d.SupervisorActionID, TaskID: d.TaskID,
 	}
