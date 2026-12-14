@@ -247,6 +247,8 @@ type FlowRow struct {
 	Derived  *FlowDerived
 	// DiffSummary は系統樹の差の一言（派生元の記録が無ければ空）。
 	DiffSummary string
+	// Benchmark は短い成績（デフォルトの組で回したことが無い・タスクを実装するフローでない・AttachFlowBenchmarks を通していないときは nil）。
+	Benchmark *FlowBenchmarkSummary
 }
 
 // FlowList は一覧。PrimaryEngine はワークスペースの主の AI（claude か codex。一覧の欄の振り分けに使う）。

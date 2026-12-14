@@ -18,18 +18,33 @@ type FlowListResponse struct {
 // FlowListItem は一覧の 1 行（詳細の頭にも同じ形で入る）。Custom は、このワークスペースの定義（カスタム）か、システムか。
 // Purpose と Engine は、欄の振り分け（デフォルトか、そのほかか）に使う。DiffSummary は系統樹の差の一言（派生元の記録が無ければ null）。
 type FlowListItem struct {
-	Check       FlowCheck    `json:"check"`
-	Copyable    bool         `json:"copyable"`
-	Custom      bool         `json:"custom"`
-	Derived     *FlowDerived `json:"derived"`
-	Description string       `json:"description"`
-	DiffSummary *string      `json:"diff_summary"`
-	DisplayName string       `json:"display_name"`
-	Engine      *string      `json:"engine"`
-	Name        string       `json:"name"`
-	Purpose     *string      `json:"purpose"`
-	Usage       FlowUsage    `json:"usage"`
-	Version     *string      `json:"version"`
+	Benchmark   *FlowBenchmark `json:"benchmark"`
+	Check       FlowCheck      `json:"check"`
+	Copyable    bool           `json:"copyable"`
+	Custom      bool           `json:"custom"`
+	Derived     *FlowDerived   `json:"derived"`
+	Description string         `json:"description"`
+	DiffSummary *string        `json:"diff_summary"`
+	DisplayName string         `json:"display_name"`
+	Engine      *string        `json:"engine"`
+	Name        string         `json:"name"`
+	Purpose     *string        `json:"purpose"`
+	Usage       FlowUsage      `json:"usage"`
+	Version     *string        `json:"version"`
+}
+
+// FlowBenchmark は短い成績（系統樹のノードと一覧の列）。デフォルトの組でいちばん新しく作ったベンチマークの実行の、そのフローの行から core が決める。
+// 無ければ（デフォルトの組で回したことが無い・タスクを実装するフローでない）FlowListItem.Benchmark が null。
+// CostPerTrialUSD・DurationSecondsPerTrial は 1 試行あたり（値の記録の無い試行があるときは null）。InProgress は元の実行が終わっていないこと、
+// BeforeDefinitionChange は元の行の定義のハッシュがいまの定義のハッシュと違うこと。
+type FlowBenchmark struct {
+	BeforeDefinitionChange  bool     `json:"before_definition_change"`
+	CostPerTrialUSD         *float64 `json:"cost_per_trial_usd"`
+	DurationSecondsPerTrial *float64 `json:"duration_seconds_per_trial"`
+	InProgress              bool     `json:"in_progress"`
+	Passed                  int      `json:"passed"`
+	RunID                   string   `json:"run_id"`
+	Trials                  int      `json:"trials"`
 }
 
 // FlowCheck は定義の検査の結果。Status は pass・errors・unchecked。ErrorCount は errors のときの件数（flow check と同じ数え方）、
@@ -186,6 +201,12 @@ func flowListItem(r core.FlowRow) FlowListItem {
 	item := FlowListItem{
 		Check: flowCheck(e), Copyable: r.Copyable, Custom: r.Custom, Description: e.Description, DisplayName: e.DisplayName,
 		Engine: e.Engine, Name: e.Name, Purpose: e.Purpose, Usage: FlowUsage{State: r.Usage.State}, Version: e.Version,
+	}
+	if b := r.Benchmark; b != nil {
+		item.Benchmark = &FlowBenchmark{
+			BeforeDefinitionChange: b.BeforeDefinitionChange, CostPerTrialUSD: b.CostPerTrial, DurationSecondsPerTrial: b.DurationSecondsPerTrial,
+			InProgress: b.InProgress, Passed: b.Passed, RunID: b.RunID, Trials: b.Trials,
+		}
 	}
 	if r.Usage.SystemDisplayName != "" {
 		s := r.Usage.SystemDisplayName

@@ -6,13 +6,14 @@ inputs:
   base:        { type: string, required: true }
   mode:        { type: string, required: true }
   expect_head: { type: string }
+  skip_ci:     { type: string }
 limits:
   resolve: 2
 steps:
   sync:
     kind: pull-request
     action: sync
-    with: { base: $inputs.base, expect_head: $inputs.expect_head }
+    with: { base: $inputs.base, expect_head: $inputs.expect_head, skip_ci: $inputs.skip_ci }
     on:
       current: { done: current }
       synced: { done: synced }

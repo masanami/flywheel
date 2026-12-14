@@ -22,6 +22,21 @@ func flowReadTarget(w http.ResponseWriter, r *http.Request, fleet *Fleet) (core.
 	return st.FlowReadTarget(), true
 }
 
+// attachFlowBenchmarks は一覧の各行に、core が決めた短い成績を付ける（ストアを読むだけ）。
+func attachFlowBenchmarks(w http.ResponseWriter, r *http.Request, fleet *Fleet, list *core.FlowList) bool {
+	st, release, le := fleet.Acquire(r.Context(), r.PathValue("name"))
+	if le != nil {
+		writeError(w, le.Status, le.Code, le.Message)
+		return false
+	}
+	defer release()
+	if err := st.AttachFlowBenchmarks(r.Context(), list); err != nil {
+		writeCoreError(w, err)
+		return false
+	}
+	return true
+}
+
 // flowsListHandler は GET /api/v1/workspaces/{name}/flows（読み取りだけ）。成功の本文は view.FlowListResponse。
 // 定義の読み取りは core の公開 API（ListFlows）が、渡された読み取りの口（reader。internal/cli が組み立てる）を通して行う。
 // 読むだけで、ストアも委譲先の宣言も変えない。
@@ -42,6 +57,10 @@ func flowsListHandler(fleet *Fleet, reader func() core.FlowReadClient) http.Hand
 		list, err := target.ListFlows(r.Context(), client)
 		if err != nil {
 			writeCoreError(w, err)
+			return
+		}
+		// 短い成績はストアを読むので、読み取りのコマンドの後に、借りを取り直して付ける。
+		if !attachFlowBenchmarks(w, r, fleet, list) {
 			return
 		}
 		writeJSON(w, http.StatusOK, view.FromFlowList(list))

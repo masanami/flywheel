@@ -6,6 +6,7 @@ inputs:
   json: { type: string, required: true }
   pr:   { type: integer, required: true }
   base: { type: string, required: true }
+  skip_ci: { type: string }
 steps:
   prep:
     kind: command
@@ -26,7 +27,7 @@ steps:
   land:
     kind: pull-request
     action: land
-    with: { pr: $inputs.pr, base: $inputs.base, approved_ref: $edge.approved_ref }
+    with: { pr: $inputs.pr, base: $inputs.base, approved_ref: $edge.approved_ref, skip_ci: $inputs.skip_ci }
     on:
       landed: { done: landed }
       behind: { done: behind }

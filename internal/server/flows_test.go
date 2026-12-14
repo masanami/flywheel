@@ -9,11 +9,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/masanami/flywheel/internal/core"
+	"github.com/masanami/flywheel/internal/core/coretest"
 )
 
 type fakeFlowReader struct {
@@ -134,6 +136,49 @@ func TestFlowsListAPI(t *testing.T) {
 	// 読み取りの口は、組み立てで渡された実行ファイルの flow list を、このワークスペースへ向けて起動する。
 	if len(r.commands) != 1 || r.commands[0][0] != flowsTestExe || strings.Join(r.commands[0][1:3], " ") != "flow list" {
 		t.Errorf("commands = %q", r.commands)
+	}
+}
+
+// 一覧の各件に、core が決めた短い成績（デフォルトの組でいちばん新しい実行の行・途中・定義を変える前）が載る。
+// 回したことの無いフロー・フルの組だけで回したフロー・タスクを実装するフローでないフローは null。既存の欄は変わらない。
+func TestFlowsListAPI_ShortBenchmark(t *testing.T) {
+	listing := flowTestListing()
+	listing.Flows[0].SHA256 = strings.Repeat("a", 64)
+	r := &fakeFlowReader{list: listing}
+	ws, port := flowsServer(t, r)
+	// base: デフォルトの組を 2 回回した（古い実行は無視され、新しい実行は途中・定義が違う）。
+	coretest.InsertBenchmarkFlowRun(t, ws, "default", "finished", "base", strings.Repeat("a", 64), 5, 0)
+	coretest.InsertBenchmarkFlowRun(t, ws, "default", "running", "base", strings.Repeat("b", 64), 2, 1)
+	// mine: フルの組だけで回した。
+	coretest.InsertBenchmarkFlowRun(t, ws, "full", "finished", "mine", strings.Repeat("c", 64), 1, 0)
+	code, body := apiGet(t, port, "/api/v1/workspaces/w/flows")
+	if code != http.StatusOK {
+		t.Fatalf("GET = %d %s", code, body)
+	}
+	byName := map[string]map[string]any{}
+	for _, f := range decodeMap(t, body)["flows"].([]any) {
+		m := f.(map[string]any)
+		byName[m["name"].(string)] = m
+	}
+	want := map[string]any{
+		"before_definition_change":   true,
+		"cost_per_trial_usd":         2.0,
+		"duration_seconds_per_trial": 60.0,
+		"in_progress":                true,
+		"passed":                     2.0,
+		"run_id":                     "BM-2",
+		"trials":                     3.0,
+	}
+	if got := byName["base"]["benchmark"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("base benchmark = %v, want %v", got, want)
+	}
+	for _, name := range []string{"mine", "bad", "unchecked"} {
+		if v, ok := byName[name]["benchmark"]; !ok || v != nil {
+			t.Errorf("%s benchmark = %v (present %v), want null", name, v, ok)
+		}
+	}
+	if byName["base"]["display_name"] != "基本" || byName["base"]["purpose"] != "implement" {
+		t.Errorf("existing fields changed: %v", byName["base"])
 	}
 }
 

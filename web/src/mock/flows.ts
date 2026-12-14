@@ -5,6 +5,7 @@
 import type { ApiClient } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
 import type {
+  FlowBenchmark,
   FlowCopyResponse,
   FlowDetailResponse,
   FlowListItem,
@@ -23,6 +24,7 @@ const PASS = {
 };
 
 const item = (p: Partial<FlowListItem> & { name: string }): FlowListItem => ({
+  benchmark: null,
   check: PASS,
   copyable: true,
   custom: false,
@@ -37,15 +39,29 @@ const item = (p: Partial<FlowListItem> & { name: string }): FlowListItem => ({
   ...p,
 });
 
+// 短い成績（デフォルトの組）。重いは終わった実行・同じ定義、標準は途中、Tom 用の標準は定義を変える前。ほかは回したことが無い。
+const benchmark = (p: Partial<FlowBenchmark> = {}): FlowBenchmark => ({
+  before_definition_change: false,
+  cost_per_trial_usd: 11.4,
+  duration_seconds_per_trial: 3120,
+  in_progress: false,
+  passed: 8,
+  run_id: "BM-2",
+  trials: 10,
+  ...p,
+});
+
 const SYSTEM: FlowListItem[] = [
   item({
     name: "impl-heavy",
+    benchmark: benchmark(),
     display_name: "重い",
     description: "分析・設計・実装・E2E・レビュー・品質ゲート・PR・マージ",
     usage: { state: "in_use", system_display_name: "重い" },
   }),
   item({
     name: "impl",
+    benchmark: benchmark({ in_progress: true, passed: 3, trials: 5 }),
     display_name: "標準",
     description: "設計と E2E を省いた形",
   }),
@@ -72,6 +88,7 @@ const SYSTEM: FlowListItem[] = [
 const CUSTOM: FlowListItem[] = [
   item({
     name: "tom-standard",
+    benchmark: benchmark({ before_definition_change: true, passed: 6 }),
     custom: true,
     display_name: "Tom 用の標準",
     description: "CI 待ちのステップを外した形",

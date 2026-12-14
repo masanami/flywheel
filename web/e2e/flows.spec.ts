@@ -33,7 +33,7 @@ test("フロー: 上の帯の「目標と優先度」と「設定」の間に「
   await expectNoPageOverflow(page);
 });
 
-test("フロー: 「比較」は実績の表、「ベンチマーク」はまだ無いことを示す文、フローを選ばない「詳細」は選ぶよう促す文が出て、どのタブにもドロップダウンは無い", async ({
+test("フロー: 「比較」は実績の表、「ベンチマーク」は題材の組・進み具合・成績、フローを選ばない「詳細」は選ぶよう促す文が出て、どのタブにもドロップダウンは無い", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/flows");
@@ -43,9 +43,7 @@ test("フロー: 「比較」は実績の表、「ベンチマーク」はまだ
   await expect(page.getByTestId("flow-compare-table")).toBeVisible();
   await expect(screen.locator("select")).toHaveCount(0);
   await page.getByRole("tab", { name: "ベンチマーク" }).click();
-  await expect(page.getByTestId("flow-bench-none")).toContainText(
-    "まだありません",
-  );
+  await expect(page.getByTestId("flow-bench")).toBeVisible();
   await page.getByRole("tab", { name: "詳細" }).click();
   await expect(page.getByTestId("flow-detail-empty")).toContainText(
     "一覧か系統樹から",
@@ -225,7 +223,23 @@ test("フロー: 「一覧 / 系統樹」の切り替えは既定が一覧で、
   await expect(node("orphan").getByTestId("flow-tree-diff")).toHaveText(
     "派生元を読めません",
   );
-  await expect(tree).not.toContainText("ベンチマーク");
+  // 短い成績（ベンチマークのデフォルトの組）: 終わった実行・途中・定義を変える前・まだ回していない・用途が違う
+  await expect(page.getByTestId("flow-legend-bench")).toHaveText(
+    "数値はベンチマーク（デフォルトの組）の成績です。",
+  );
+  const bench = (name: string) => node(name).getByTestId("flow-tree-bench");
+  await expect(bench("impl-heavy")).toHaveText("通過 8 / 10・52 分・11.4 USD");
+  await expect(bench("impl")).toHaveText("通過 3 / 5・52 分・11.4 USD（途中）");
+  await expect(bench("tom-standard")).toHaveText(
+    "通過 6 / 10・52 分・11.4 USD 定義を変える前",
+  );
+  await expect(bench("hand-made")).toHaveText(
+    "ベンチマークはまだ回していません",
+  );
+  await expect(
+    node("merge-to-default").getByTestId("flow-tree-bench"),
+  ).toHaveCount(0);
+  await expect(tree).not.toContainText(/有意|検定|差があるとは言えない/);
   // 線が描かれている（ノードの左に横線の疑似要素の枠が入る）
   const line = await item("tom-standard").evaluate(
     (el) => getComputedStyle(el, "::before").borderTopWidth,
@@ -308,4 +322,90 @@ test("フロー: 委譲先が 0 のエージェント（beta）では、コマ�
   await expect(page.getByTestId("flow-command")).toContainText(
     "--connector <委譲先の ID> --flow",
   );
+});
+
+test("フロー: 一覧に「ベンチマーク（デフォルトの組）」の列があり、定義の検査と操作の間で、系統樹と同じ短い成績か「—」を出す", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/flows");
+  for (const group of ["custom", "default", "others"]) {
+    const box = page.getByTestId(`flow-group-${group}`);
+    if (group === "others") await box.locator("summary").click();
+    await expect(box.locator("th")).toContainText([
+      "名前",
+      /^(派生元|バージョン)$/,
+      "使われ方",
+      "定義の検査",
+      "ベンチマーク（デフォルトの組）",
+      "操作",
+    ]);
+  }
+  const cell = (name: string) =>
+    page
+      .locator(`[data-testid="flow-row"][data-flow="${name}"]`)
+      .getByTestId("flow-bench");
+  await expect(cell("impl-heavy")).toHaveText("通過 8 / 10・52 分・11.4 USD");
+  await expect(cell("impl")).toHaveText("通過 3 / 5・52 分・11.4 USD（途中）");
+  await expect(cell("tom-standard")).toHaveText(
+    "通過 6 / 10・52 分・11.4 USD 定義を変える前",
+  );
+  await expect(cell("hand-made")).toHaveText("—");
+  await expectNoPageOverflow(page);
+});
+
+test("フロー: 「ベンチマーク」のタブは、頭の文と 3 つの節・進み具合（終わった実行は出さない）・版ごとの成績の表と注記・題材ごとを出す", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/flows?tab=bench");
+  const bench = page.getByTestId("flow-bench");
+  await expect(bench.getByTestId("bench-lead-1")).toHaveText(
+    "同じ題材を、選んだフローで回して成績を出します。フローを選ぶ目安にします。",
+  );
+  await expect(bench.getByTestId("bench-lead-2")).toHaveText(
+    "実装とレビューの往復までを回し、PR は出しません。",
+  );
+  await expect(bench.getByRole("heading", { level: 3 })).toHaveText([
+    "実行する",
+    "進み具合",
+    "成績",
+  ]);
+  await expect(bench.getByTestId("bench-run-set")).toHaveCount(2);
+  await expect(bench.getByTestId("bench-run-set").first()).toContainText(
+    "デフォルト",
+  );
+  await expect(
+    bench.getByTestId("bench-run-set").first().getByRole("radio"),
+  ).toBeChecked();
+  await expect(bench.getByTestId("bench-run-item")).toHaveCount(3);
+  await expect(bench.getByTestId("bench-run-item").first()).toContainText(
+    "BM-3・デフォルト",
+  );
+  await expect(
+    bench.getByTestId("bench-run-item").filter({ hasText: "BM-2" }),
+  ).toHaveCount(0);
+  await expect(bench.getByTestId("bench-table")).toHaveCount(2);
+  await expect(bench.getByTestId("bench-note-range")).toBeVisible();
+  const known = bench.locator(
+    '[data-testid="bench-row"][data-flow="impl-heavy"] a',
+  );
+  await expect(known).toHaveAttribute(
+    "href",
+    "#/a/alpha/flows/impl-heavy?sub=bench",
+  );
+  await expect(
+    bench.locator('[data-testid="bench-row"][data-flow="old-flow"] a'),
+  ).toHaveCount(0);
+  await bench.getByTestId("bench-cases-toggle").first().click();
+  await expect(bench.getByTestId("bench-case").first()).toBeVisible();
+  await known.click();
+  await expect(page.getByTestId("flow-subpanel")).toHaveAttribute(
+    "data-tab",
+    "bench",
+  );
+  await page.goBack();
+  await bench.getByRole("radio", { name: /フル/ }).last().check();
+  await expect(bench.getByTestId("bench-results-none")).toHaveText(
+    "この組の成績は、まだありません。",
+  );
+  await expectNoPageOverflow(page);
 });

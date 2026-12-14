@@ -79,3 +79,25 @@ func FromBenchmarkRun(r *core.BenchmarkRun, now time.Time) BenchmarkRunStatus {
 	}
 	return out
 }
+
+// BenchmarkSetListResponse は題材の組の一覧の API の応答。名前の昇順。
+type BenchmarkSetListResponse struct {
+	Sets []BenchmarkSetInfo `json:"sets"`
+}
+
+// BenchmarkSetInfo は題材の組 1 つ。Cases は題材の数、Repeats は 1 つの題材を 1 つのフローで回す回数。
+type BenchmarkSetInfo struct {
+	Cases   int    `json:"cases"`
+	Name    string `json:"name"`
+	Repeats int    `json:"repeats"`
+	Version string `json:"version"`
+}
+
+// FromBenchmarkSets は core の題材の組の概要を API の形にする。
+func FromBenchmarkSets(sets []core.BenchmarkSetSummary) BenchmarkSetListResponse {
+	out := BenchmarkSetListResponse{Sets: make([]BenchmarkSetInfo, 0, len(sets))}
+	for _, s := range sets {
+		out.Sets = append(out.Sets, BenchmarkSetInfo{Cases: s.Cases, Name: s.Name, Repeats: s.Repeats, Version: s.Version})
+	}
+	return out
+}

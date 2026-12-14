@@ -20,6 +20,7 @@ type prCheckWhereDoc struct {
 	Outcome  string `json:"outcome"`
 	Where    string `json:"where"`
 	CIAlways string `json:"ci_always"`
+	SkipCI   string `json:"skip_ci"`
 	Declared bool   `json:"declared"`
 	Detail   string `json:"detail"`
 }
@@ -190,4 +191,44 @@ func TestLinuxCIScriptAlwaysRunsWhenTheCallerAsksForIt(t *testing.T) {
 			t.Errorf("exit %d, want 2", res.code)
 		}
 	})
+}
+
+// skip_ci_on_push（flywheel#2010）。where と組にして読む。真なら skip_ci は "true"、無い・false・宣言の形でないときは "false"。
+// where: ci と組にしても止めない。宣言の形でない（真偽値でない・知らない項目）ときは where も local に倒す。
+func TestPRCheckWhereReadsSkipCIOnPush(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		decl, where, skip string
+	}{
+		"local and true (AC-8ee54c37)":     {`{"where": "local", "skip_ci_on_push": true}`, "local", "true"},
+		"ci and true (AC-2c9e5eea)":        {`{"where": "ci", "skip_ci_on_push": true}`, "ci", "true"},
+		"true only":                        {`{"skip_ci_on_push": true}`, "local", "true"},
+		"no declaration (AC-940df7f2)":     {"", "local", "false"},
+		"no skip_ci_on_push (AC-940df7f2)": {`{"where": "ci"}`, "ci", "false"},
+		"false (AC-940df7f2)":              {`{"where": "ci", "skip_ci_on_push": false}`, "ci", "false"},
+		"unknown where is malformed":       {`{"where": "nowhere", "skip_ci_on_push": true}`, "local", "false"},
+		"string (AC-bf97b02d)":             {`{"where": "ci", "skip_ci_on_push": "true"}`, "local", "false"},
+		"number (AC-bf97b02d)":             {`{"where": "ci", "skip_ci_on_push": 1}`, "local", "false"},
+		"null (AC-bf97b02d)":               {`{"where": "ci", "skip_ci_on_push": null}`, "local", "false"},
+		"another key (AC-bf97b02d)":        {`{"where": "ci", "skip_ci_on_push": true, "other": 1}`, "local", "false"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			d, errOut, code := runPRCheckWhere(t, tc.decl, "")
+			if code != 0 || d.Where != tc.where || d.SkipCI != tc.skip {
+				t.Fatalf("code %d doc %+v stderr %s", code, d, errOut)
+			}
+			if d.CIAlways != map[string]string{"ci": "true", "local": "false"}[d.Where] {
+				t.Errorf("ci_always = %q for where %s", d.CIAlways, d.Where)
+			}
+		})
+	}
+}
+
+// 宣言は宛先から読む。作業ブランチが skip_ci_on_push を足しても、その PR の判定は変わらない。
+func TestPRCheckWhereIgnoresSkipCIOnPushDeclaredOnTheWorkBranch(t *testing.T) {
+	t.Parallel()
+	if d, _, code := runPRCheckWhere(t, `{"where": "local"}`, `{"where": "local", "skip_ci_on_push": true}`); code != 0 || d.SkipCI != "false" {
+		t.Errorf("a skip_ci_on_push added on the work branch was read: code %d doc %+v", code, d)
+	}
 }
