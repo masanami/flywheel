@@ -305,7 +305,7 @@ SELECT challenge_id, task_id, title, started_at, cost, working, owner_wait FROM 
          CASE WHEN NOT ` + contractRunReviewWaitWhere + ` AND NOT ` + ownerWaitContractRunWhere + ` AND NOT ` + endRecordedContractRunWhere + ` THEN 1 ELSE 0 END,
          CASE WHEN c.status IN ('awaiting_human', 'awaiting_completion_approval') THEN 1 ELSE 0 END, k.id
     FROM contract_run k JOIN challenge c ON c.id = k.challenge_id LEFT JOIN task t ON t.id = k.task_id
-   WHERE k.ended_at IS NULL AND c.status NOT IN ` + terminalChallengeStatuses + `
+   WHERE k.ended_at IS NULL AND ` + notTerminalContractRunWhere + `
   UNION ALL
   SELECT r.challenge_id, r.task_id, COALESCE(t.title, c.title), r.started_at, COALESCE(r.cost_usd, 0), 1, 0, r.id
     FROM run r JOIN challenge c ON c.id = r.challenge_id LEFT JOIN task t ON t.id = r.task_id
