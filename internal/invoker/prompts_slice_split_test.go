@@ -22,6 +22,9 @@ const (
 	// chatRequirementsDelta は、要求づくりの手順に従う行を足したことによる上限の増分
 	// （docs/features/chat-requirements.md。天井の 6912 まで）。
 	chatRequirementsDelta = 67
+	// chatFlywheelSectionDelta は、入力の区画に「flywheel の文」の説明の 1 行を足したことによる上限の増分
+	// （docs/features/chat-speaks-first.md S1。6912 から 7200 へ）。
+	chatFlywheelSectionDelta = 288
 )
 
 // addedSectionBytes は、body に足した節 heading のバイト数（見出しの行から次の「## 」の見出しの直前まで。
@@ -222,7 +225,7 @@ func TestChatInstructions_SplittingKeepsTheEvidenceAndTheRequirementID(t *testin
 
 // AC-212
 func TestChatPrompt_LimitIsRaisedByTheAddedSection(t *testing.T) {
-	if got, want := judgmentPromptLimit[chatPromptFile], 6415+chatRequestDocumentDelta+chatRequirementsDelta; got != want {
+	if got, want := judgmentPromptLimit[chatPromptFile], 6415+chatRequestDocumentDelta+chatRequirementsDelta+chatFlywheelSectionDelta; got != want {
 		t.Errorf("chat.md limit %d bytes, want %d", got, want)
 	}
 	if got, want := len(chatInstructions(t)), judgmentPromptLimit[chatPromptFile]; got > want {

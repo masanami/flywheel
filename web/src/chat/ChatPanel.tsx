@@ -97,7 +97,15 @@ function MessageView({
       className={`chat-message chat-${m.role}`}
       data-testid={`chat-message-${m.role}`}
     >
-      {m.role === "owner" ? (
+      {m.role === "flywheel" ? (
+        // flywheel（サーバー）が決まった形で出した文。状態の文も読まれ方の文も出さない。
+        <>
+          <span className="chat-role-label" data-testid="chat-role-label">
+            flywheel
+          </span>
+          <Markdown text={m.body} />
+        </>
+      ) : m.role === "owner" ? (
         <>
           <p className="chat-owner-body">{m.body}</p>
           {delivery !== undefined ? (

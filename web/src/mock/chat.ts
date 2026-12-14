@@ -165,13 +165,15 @@ function transcriptOf(s: MockSession): ChatTranscriptEntry[] {
   return s.messages.flatMap((m) =>
     m.role === "owner"
       ? [entry("owner", m.body, m.created_at)]
-      : [
-          ...m.activity.flatMap((a) => [
-            entry("tool_use", a.target, m.created_at, a.tool),
-            entry("tool_result", "（偽の結果）", m.created_at, a.tool),
-          ]),
-          entry("assistant", m.body, m.created_at),
-        ],
+      : m.role === "flywheel"
+        ? []
+        : [
+            ...m.activity.flatMap((a) => [
+              entry("tool_use", a.target, m.created_at, a.tool),
+              entry("tool_result", "（偽の結果）", m.created_at, a.tool),
+            ]),
+            entry("assistant", m.body, m.created_at),
+          ],
   );
 }
 

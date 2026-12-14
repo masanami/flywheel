@@ -99,7 +99,7 @@ func ClosedSets() []ClosedSet {
 	for _, v := range core.ChatMessageStates() {
 		chatStates = append(chatStates, string(v))
 	}
-	for _, v := range []core.ChatRole{core.ChatRoleOwner, core.ChatRoleOrchestrator} {
+	for _, v := range []core.ChatRole{core.ChatRoleOwner, core.ChatRoleOrchestrator, core.ChatRoleFlywheel} {
 		chatRoles = append(chatRoles, string(v))
 	}
 	var activityStates, promptKinds, promptStates, chatDecisions, transcriptKinds []string

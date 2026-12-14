@@ -36,10 +36,12 @@ func ChatSessionMarkEnv(engineSession string) []string {
 // ChatRole は発言の主。
 type ChatRole string
 
-// ChatRole の 2 値。
+// ChatRole の 3 値。flywheel は、flywheel（サーバー）が決まった形で欄に出した文（実行エンジンの返事ではない。
+// RecordChatFlywheelMessage）。
 const (
 	ChatRoleOwner        ChatRole = "owner"
 	ChatRoleOrchestrator ChatRole = "orchestrator"
+	ChatRoleFlywheel     ChatRole = "flywheel"
 )
 
 // ChatMessageState は発言の状態。オーナーの発言は done。オーケストレーターの返事は replying から始まり、
@@ -154,6 +156,9 @@ type ChatTurn struct {
 	Settings   ChatSettings
 	// Viewing は core が題名を引いた「いま見ているもの」（無ければ nil）。ChatUtterance.Viewing へそのまま渡す。
 	Viewing *ChatViewing
+	// FlywheelTexts は、前のオーナーの発言より後に記録した flywheel の文（記録した順。まだ実行エンジンへ渡していない分）。
+	// ChatUtterance.FlywheelTexts へそのまま渡す。PostChatMessageWithEngine だけが入れる。
+	FlywheelTexts []string
 	// Text は、追加の指示から始めた返事（StartChatReplyForAddition・StartNextQueuedChatReply）の発言の文。
 	// PostChatMessageWithEngine では空（発言の文は呼び出し元が持っている）。
 	Text string
@@ -347,6 +352,10 @@ func (s *Store) PostChatMessageWithEngine(ctx context.Context, text string, view
 		if settings != nil && !settings.validForEngine(sess.Engine) {
 			return ErrValidation
 		}
+		flywheelTexts, err := unsentFlywheelTexts(ctx, tx, sess.ID, sess.EngineStarted)
+		if err != nil {
+			return err
+		}
 		var vc, vt, vtitle any
 		resolved, err := resolveChatViewing(ctx, tx, viewing)
 		if err != nil {
@@ -387,6 +396,7 @@ func (s *Store) PostChatMessageWithEngine(ctx context.Context, text string, view
 		}
 		t.SessionID, t.EngineSession, t.Resume = sess.ID, sess.EngineSession, sess.EngineStarted
 		t.Engine = sess.Engine
+		t.FlywheelTexts = flywheelTexts
 		turn = t
 		return nil
 	})
@@ -668,4 +678,82 @@ func requireReplying(ctx context.Context, tx *sql.Tx, messageID int64) error {
 		return ErrValidation
 	}
 	return nil
+}
+
+// unsentFlywheelTexts は、会話の最後のオーナーの発言より後の flywheel の文を、記録した順（id の順）に返す
+// （まだ実行エンジンへ渡していない分。渡したかを持つ列は無く、発言の並びで決める）。無ければ nil。
+// 実行エンジンがまだ起動していない会話（起動に失敗した後の送り直しを含む）では何も渡っていないので、会話の全部を返す。
+func unsentFlywheelTexts(ctx context.Context, tx *sql.Tx, sessionID int64, engineStarted bool) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT body FROM chat_message
+		WHERE session_id = ? AND role = ? AND id > CASE WHEN ? THEN COALESCE((SELECT MAX(id) FROM chat_message WHERE session_id = ? AND role = ?), 0) ELSE 0 END
+		ORDER BY id`, sessionID, string(ChatRoleFlywheel), engineStarted, sessionID, string(ChatRoleOwner))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var body string
+		if err := rows.Scan(&body); err != nil {
+			return nil, err
+		}
+		out = append(out, body)
+	}
+	return out, rows.Err()
+}
+
+// RecordChatFlywheelMessage は flywheel の文を、開いている会話に 1 行（発言の主 flywheel・状態 done・費用 0・
+// いま見ているものなし・読まれ方は空・記録した時刻と終わった時刻は同じ値）で書く。開いている会話が無ければ、
+// engine（claude か codex）の会話を作ってから書く（engine_started は偽）。実行エンジンは起動しない。
+// 返事が進行中か、まだ読まれていない追加の指示があれば ErrChatReplying で断り、何も書かない。
+// 文が空（空白だけを含む）なら、または engine が不正なら ErrValidation（何も書かない）。
+func (s *Store) RecordChatFlywheelMessage(ctx context.Context, text, engine string) (*ChatMessage, error) {
+	if engine != "claude" && engine != "codex" {
+		return nil, ErrValidation
+	}
+	if strings.TrimSpace(text) == "" {
+		return nil, ErrValidation
+	}
+	var msg *ChatMessage
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		t := s.currentTime()
+		now := formatTimestamp(t)
+		sess, err := openChatSession(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if sess == nil {
+			id, err := newLowercaseUUIDv4()
+			if err != nil {
+				return err
+			}
+			res, err := tx.ExecContext(ctx, `INSERT INTO chat_session (engine_session, engine_started, started_at, engine) VALUES (?, 0, ?, ?)`, id, now, engine)
+			if err != nil {
+				return err
+			}
+			sid, err := res.LastInsertId()
+			if err != nil {
+				return err
+			}
+			sess = &ChatSession{ID: sid}
+		} else if err := requireNoReply(ctx, tx, sess.ID); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO chat_message (session_id, role, body, state, created_at, ended_at) VALUES (?, ?, ?, ?, ?, ?)`,
+			sess.ID, string(ChatRoleFlywheel), text, string(ChatStateDone), now, now)
+		if err != nil {
+			return err
+		}
+		mid, err := res.LastInsertId()
+		if err != nil {
+			return err
+		}
+		msg = &ChatMessage{ID: mid, SessionID: sess.ID, Role: ChatRoleFlywheel, Body: text, State: ChatStateDone,
+			Activity: []ChatActivity{}, Prompts: []ChatPrompt{}, CreatedAt: t, EndedAt: &t}
+		return nil
+	})
+	if err != nil {
+		return nil, classifyReadWriteErr(err)
+	}
+	return msg, nil
 }
