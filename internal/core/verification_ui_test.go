@@ -32,8 +32,12 @@ func TestRegistryPermits_PerEntryActionSets(t *testing.T) {
 		if got := registryPermits(ChannelUI, VerificationNone, a); got != want {
 			t.Errorf("(ui, none) permit %q = %v, want %v", a, got, want)
 		}
-		if registryPermits(ChannelCLI, VerificationNone, a) || registryPermits(ChannelUI, VerificationTTYConfirm, a) || registryPermits(ChannelInvoker, VerificationNone, a) {
+		if registryPermits(ChannelCLI, VerificationNone, a) || registryPermits(ChannelUI, VerificationTTYConfirm, a) || registryPermits(ChannelInvoker, VerificationTTYConfirm, a) {
 			t.Errorf("unregistered pair must not permit %q", a)
+		}
+		// (invoker, none) が受けるのは、保留を外した完了確認だけ（core が自分で完了へ進める口。flywheel#1975）。
+		if got := registryPermits(ChannelInvoker, VerificationNone, a); got != (a == actionApproveCompletion) {
+			t.Errorf("(invoker, none) permit %q = %v", a, got)
 		}
 	}
 }

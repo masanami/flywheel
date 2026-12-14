@@ -77,8 +77,8 @@ func TestCycle_UnmetDependencyDoesNotStopTheVerifyPhase(t *testing.T) {
 
 	verify := cyclePhase(t, doc, "verify")
 	items := phaseItems(t, verify)
-	if verify["skipped"] != false || len(items) != 1 || items[0]["challenge_id"] != id || items[0]["outcome"] != "met" || items[0]["status"] != "awaiting_completion_approval" {
-		t.Fatalf("verify phase = %v, want %s met -> awaiting_completion_approval", verify, id)
+	if verify["skipped"] != false || len(items) != 1 || items[0]["challenge_id"] != id || items[0]["outcome"] != "met" || items[0]["status"] != "done" {
+		t.Fatalf("verify phase = %v, want %s met -> done (without the owner's approval. flywheel#1975)", verify, id)
 	}
 	if ns := phaseNotStarted(t, verify); len(ns) != 0 {
 		t.Errorf("verify not_started = %v, want none", ns)

@@ -501,8 +501,8 @@ func TestFlowLaunch_AC87_ReflectStartsOnceAfterBothTasksAreDone(t *testing.T) {
 	shim := &flowShimClient{}
 	f, id, _, res, _ := runIntegrationCycleWith(t, []string{"met"}, shim)
 
-	if got := f.statusOf(t, id); got != StatusAwaitingCompletionApproval {
-		t.Fatalf("status = %s, want awaiting_completion_approval (end_reason %q, starts %q)", got, res.Cycle.EndReason, shim.raw)
+	if got := f.statusOf(t, id); got != StatusDone {
+		t.Fatalf("status = %s, want done（人の承認を待たずに完了へ進む。flywheel#1975） (end_reason %q, starts %q)", got, res.Cycle.EndReason, shim.raw)
 	}
 	cid, _ := parseChallengeID(id)
 	for _, key := range []string{"a", "b"} {

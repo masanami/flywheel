@@ -41,17 +41,18 @@ func j5InputAfter(t *testing.T, outs ...ContractLaunchOutput) string {
 	return f.j5.stdin(t)
 }
 
-// j5InputAfterRequality は、品質ゲートの記録が古い版のまま、置き換え（J5 を呼ばない差し戻し。#1535）を 1 回受けた後の、2 回目の検証の J5 の入力。
-// 置き換えのあと、レビュー対応が品質ゲートを回さずに返っても同じ記録・同じ先頭のままなので、J5 を呼ぶ。
+// j5InputAfterRequality は、品質ゲートの記録が古い版のまま検証を 1 回受け（J5 は「満たしていない」を返す）、差し戻しの後にもう一度読んだ記録での、
+// 2 回目の検証の J5 の入力。記録が古くても J5 を呼ぶ（flywheel#1975。前は core が J5 を呼ばずに差し戻していた）。
 func j5InputAfterRequality(t *testing.T, stale, again ContractLaunchOutput) string {
 	t.Helper()
 	f := newRequalityFixture(t)
+	f.agent.ReworkLimit = 3
 	f.readOnce(t, stale)
 	if _, err := f.j5.verify(t, &f.cid); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.j5.j5Inputs) != 0 {
-		t.Fatalf("J5 was invoked on the first stale verification")
+	if len(f.j5.j5Inputs) != 1 {
+		t.Fatalf("J5 was invoked %d times on the first stale verification, want 1", len(f.j5.j5Inputs))
 	}
 	f.client.resumeOut = contractOut(ContractStateRunning, nil, nil)
 	f.poll(t) // 差し戻し（respond）を返す

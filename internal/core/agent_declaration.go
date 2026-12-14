@@ -36,8 +36,9 @@ const (
 	defaultTimeoutJudgmentSec = 900
 	defaultTimeoutDelegateSec = 14400
 	defaultMaxParallelRuns    = 2
-	defaultReworkLimit        = 3
-	defaultFailureLimit       = 2
+	// defaultReworkLimit は rework_limit の既定。完了の検証の「満たしていない」は保留を立てずに直しへ回し、1 回直しても満たさないとき（2 回目）に止める（flywheel#1975）。
+	defaultReworkLimit  = 2
+	defaultFailureLimit = 2
 	// defaultImproveThreshold は improve_threshold の既定（改修の提案を作る発生の件数のしきい値）。
 	defaultImproveThreshold = 10
 	// proposal_limit の既定は defaultProposalLimit（proposal.go）。

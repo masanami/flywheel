@@ -808,53 +808,6 @@ func finishContractRun(t *testing.T, f *reviewFlowFixture) {
 	f.sql(t, `UPDATE contract_run SET state = 'succeeded', ended_at = started_at, flow = 'quick-build'`)
 }
 
-// 品質の検査の回し直しで core が実際に書いた作業ログの行は、completion_rejections に入らない。
-func TestFlowMetrics_RequalityRowWrittenByVerificationIsNotACompletionRejection(t *testing.T) {
-	t.Parallel()
-	f := newIntegrationFixture(t)
-	f.setPR(1, reviewPRURL, "open", integBranch)
-	f.j5.checks.prs["o/r#1"] = withHead(prChecks("open", checkDone), "abc123")
-	out := intakeOut(integOptsWithLd, append([]ContractArtifact{{Kind: "pr", Ref: reviewPRURL}}, integArtsOK...), nil)
-	out.Status.Flow = ptr("quick-build")
-	out.Status.Steps = []ContractStep{{Seq: 1, Step: "quality", Kind: "command", Attempt: 1, State: "finished", StartedAt: "2026-12-01T00:01:00Z", ModelsUsed: []string{}}}
-	out.Status.QualityGate = qualityGate("0ld9999", "pass", "pass", 0)
-	f.readOnce(t, out)
-	f.setVerdict("not_met")
-	if _, err := f.verifyTasks(t, nil); err != nil {
-		t.Fatal(err)
-	}
-	finishContractRun(t, f)
-	assertOneVerifyRowAndNoRejection(t, f)
-}
-
-// コンフリクトで core が置き換えた判定は、作業ログの行の after に元の判定の印が残り（ほかの値はそのまま）、completion_rejections に入らない。
-func TestFlowMetrics_ConflictOverrideRowCarriesAMarkAndIsNotACompletionRejection(t *testing.T) {
-	t.Parallel()
-	for _, original := range []string{"met", "not_met"} {
-		t.Run(original, func(t *testing.T) {
-			t.Parallel()
-			f := newIntegrationFixture(t)
-			f.setPR(1, reviewPRURL, "open", integBranch)
-			f.j5.checks.prs["o/r#1"] = conflictingPR()
-			f.readOnce(t, intakeOut(integOptsWithLd, append([]ContractArtifact{{Kind: "pr", Ref: reviewPRURL}}, integArtsOK...), nil))
-			f.setVerdict(original)
-			if _, err := f.verifyTasks(t, nil); err != nil {
-				t.Fatal(err)
-			}
-			after := f.text(t, `SELECT after FROM activity WHERE entity = 'task' AND action = '`+ActivityActionTaskVerify+`'`)
-			var rec map[string]any
-			if err := json.Unmarshal([]byte(after), &rec); err != nil {
-				t.Fatal(err)
-			}
-			if rec["verdict"] != "not_met" || rec["conflict_overridden_from"] != original || rec["reason"] == "" || rec["content_ref"] != "c0ffee1" {
-				t.Fatalf("after = %s", after)
-			}
-			finishContractRun(t, f)
-			assertOneVerifyRowAndNoRejection(t, f)
-		})
-	}
-}
-
 // 置き換えでない not_met の行には印が付かず、completion_rejections に 1 回と数える。
 func TestFlowMetrics_RealNotMetVerificationIsACompletionRejection(t *testing.T) {
 	t.Parallel()
@@ -874,23 +827,6 @@ func TestFlowMetrics_RealNotMetVerificationIsACompletionRejection(t *testing.T) 
 	}
 	if len(res.Versions) != 1 || res.Versions[0].Metrics.CompletionRejections.Total != 1 {
 		t.Fatalf("versions = %+v", res.Versions)
-	}
-}
-
-func assertOneVerifyRowAndNoRejection(t *testing.T, f *reviewFlowFixture) {
-	t.Helper()
-	if n := f.count(t, `SELECT COUNT(*) FROM activity WHERE entity = 'task' AND action = '`+ActivityActionTaskVerify+`' AND after LIKE '%"verdict":"not_met"%'`); n != 1 {
-		t.Fatalf("not_met task_verify rows = %d, want 1", n)
-	}
-	res, err := f.s.FlowMetrics(context.Background(), FlowMetricsOptions{}, fmNow)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(res.Versions) != 1 || res.Versions[0].TaskCount != 1 {
-		t.Fatalf("versions = %+v, want one version with the task", res.Versions)
-	}
-	if got := res.Versions[0].Metrics.CompletionRejections.Total; got != 0 {
-		t.Errorf("completion_rejections.total = %d, want 0", got)
 	}
 }
 
