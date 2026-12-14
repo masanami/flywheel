@@ -13,7 +13,7 @@ import (
 
 // 続ける待ち（review-continue）を持つシステムの 9 定義（標準のフロー 6 本と、新しい並びの標準 ticket-v2 と、レビュー待ちから後が ticket-v2 の写しの
 // 最小のフロー ticket-minimal、簡易フローの新しい定義 ticket-light-v2。reflect・spec-draft は対象外）。
-var reviewContinueFlows = []string{"ticket", "ticket-light", "ticket-codex", "ticket-codex-claude-review", "ticket-light-codex", "ticket-light-codex-claude-review", "ticket-v2", "ticket-minimal", "ticket-light-v2"}
+var reviewContinueFlows = []string{"ticket-codex", "ticket-codex-claude-review", "ticket-light-codex", "ticket-light-codex-claude-review", "impl-heavy", "impl-minimal", "impl"}
 
 // AC-22788a52: respond の出力の型で、outcome の許す値は pushed・no_change・needs_human・continue_only の 4 つ。
 // 9 定義の respond はどれもこの型を使い、4 つの値のどれにも遷移がある（定義の検査が網羅を要求する）。
@@ -135,7 +135,7 @@ func TestHumanGatesAreUnchangedInEveryBuiltin(t *testing.T) {
 	for _, id := range reviewContinueFlows {
 		wf := parseEmbedded(t, id)
 		for _, c := range [][2]string{{"merge-review", "blocked"}, {"merge", "mismatch"}, {"merge", "blocked"}} {
-			if id == "ticket-light-v2" {
+			if id == "impl" {
 				continue // マージ前の確かめ（merge-review・merge）を持たない（flywheel#1932）。持たないことは ticket_light_v2_test.go が確かめる
 			}
 			tr := wf.Step(c[0]).OnFor(c[1])
@@ -178,12 +178,12 @@ func TestOnlyReviewContinueHasRunRecordBasisInEveryBuiltin(t *testing.T) {
 // ticket-v2 のレビュー対応は、続ける待ちを持つ版の出力の型（ticket と同じもの）と、ticket-v2 専用の指示文 prompts/ticket-v2-respond.md を使う。
 // 続ける待ちを足す前の型と指示文（respond-result.json・ticket-respond.md）は、中身を変えずに残す（前に作った定義が指していることがある）。
 func TestTicketV2UsesTheRespondSchemaAndPromptWithContinueOnly(t *testing.T) {
-	v2, ticket := parseEmbedded(t, "ticket-v2").Step("respond"), parseEmbedded(t, "ticket").Step("respond")
+	v2, ticket := parseEmbedded(t, "impl-heavy").Step("respond"), parseEmbedded(t, "ticket-codex").Step("respond")
 	if v2 == nil || v2.Output != "schemas/respond-result-continue.json" || v2.Prompt != "prompts/ticket-v2-respond.md" {
 		t.Fatalf("ticket-v2 respond = %+v, want the schema and prompt with continue_only", v2)
 	}
 	if v2.Output != ticket.Output {
-		t.Errorf("ticket-v2 respond uses %s, want the same output schema as ticket (%s)", v2.Output, ticket.Output)
+		t.Errorf("ticket-v2 respond uses %s, want the same output schema as ticket-codex (%s)", v2.Output, ticket.Output)
 	}
 	data, err := fs.ReadFile(assets.FS, "workflows/schemas/respond-result.json")
 	if err != nil {

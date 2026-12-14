@@ -3,6 +3,7 @@ package flow
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -410,31 +411,34 @@ func TestHeadCheckStopsWhenTheWorkingTreeHasUnpushedCommits(t *testing.T) {
 func TestHeadCheckMovedGoesToPublishWhenTheDefinitionSkipsQuality(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "5.3.0")
-	root := "assets/files/workflows"
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		rel, _ := filepath.Rel(root, p)
-		if strings.HasPrefix(rel, "scripts"+string(filepath.Separator)) || strings.HasPrefix(rel, "schemas"+string(filepath.Separator)) {
-			return nil // 出力の型とつなぎのスクリプトは、ワークスペースに置かず、システムのものを名前で指す
-		}
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		if rel == "ticket.yaml" {
-			s := strings.Replace(string(b), "id: ticket\n", "id: ticket-nq\n", 1)
-			from := "      moved:   quality "
-			if !strings.Contains(s, from) {
-				t.Fatal("ticket.yaml has no head-check.moved line")
+	// ticket は引退した（flywheel#1867）。試験の資材の写し（testdata/retired）を、本物の資材に重ねて置く。
+	var err error
+	for _, root := range []string{"assets/files/workflows", "testdata/retired/workflows"} {
+		err = errors.Join(err, filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
 			}
-			s = strings.Replace(s, from, "      moved:   publish ", 1)
-			rel, b = "ticket-nq.yaml", []byte(s)
-		}
-		writeFile(t, filepath.Join(FlowsDir(f.ws), rel), string(b), 0o644)
-		return nil
-	})
+			rel, _ := filepath.Rel(root, p)
+			if strings.HasPrefix(rel, "scripts"+string(filepath.Separator)) || strings.HasPrefix(rel, "schemas"+string(filepath.Separator)) {
+				return nil // 出力の型とつなぎのスクリプトは、ワークスペースに置かず、システムのものを名前で指す
+			}
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			if rel == "ticket.yaml" {
+				s := strings.Replace(string(b), "id: ticket\n", "id: ticket-nq\n", 1)
+				from := "      moved:   quality "
+				if !strings.Contains(s, from) {
+					t.Fatal("ticket.yaml has no head-check.moved line")
+				}
+				s = strings.Replace(s, from, "      moved:   publish ", 1)
+				rel, b = "ticket-nq.yaml", []byte(s)
+			}
+			writeFile(t, filepath.Join(FlowsDir(f.ws), rel), string(b), 0o644)
+			return nil
+		}))
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

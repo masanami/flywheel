@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { FlowDetailResponse } from "../../api/types.gen.ts";
-import ticketDetail from "../../mock/fixtures/flow-detail-ticket.json" with {
+import ticketDetail from "../../mock/fixtures/flow-detail-impl-heavy.json" with {
   type: "json",
 };
 import { layoutDetail } from "./detailGraph.ts";

@@ -184,7 +184,7 @@ func TestCurrentBuiltinFlowsPickNoMentions(t *testing.T) {
 	}
 	for _, name := range []string{
 		"ticket", "ticket-codex", "ticket-codex-claude-review", "ticket-light", "ticket-light-codex", "ticket-light-codex-claude-review",
-		"reflect", "reflect-codex", "spec-draft", "spec-draft-codex",
+		"merge-to-default", "merge-to-default-codex", "spec-draft", "spec-draft-codex",
 	} {
 		d, err := resolveDefinition(f.ws, name, layout.WorkflowDir, filepath.Join(f.plugin, "scripts"), t.TempDir())
 		if err != nil || !d.ok() {

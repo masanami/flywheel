@@ -173,13 +173,13 @@ func (e *flowCopyEnv) displayNameOf(name string) string {
 // 複製でき、表示名は「<元の表示名> のコピー」・「… のコピー 2」・「… のコピー 3」と空いている最小の番号になる。
 func TestFlowCopyAPI_DisplayNamesAndPlaceForSystemAndCustomSources(t *testing.T) {
 	e := startFlowCopyServe(t)
-	base := e.displayNameOf("reflect")
+	base := e.displayNameOf("merge-to-default")
 	for i, want := range []string{base + " のコピー", base + " のコピー 2", base + " のコピー 3"} {
-		r := e.copyOK("reflect")
-		if r.DisplayName != want || r.Source != "reflect" || r.PromptsCopied == 0 {
+		r := e.copyOK("merge-to-default")
+		if r.DisplayName != want || r.Source != "merge-to-default" || r.PromptsCopied == 0 {
 			t.Errorf("copy %d = %+v, want display %q", i+1, r, want)
 		}
-		wantName := []string{"reflect-copy", "reflect-copy-2", "reflect-copy-3"}[i]
+		wantName := []string{"merge-to-default-copy", "merge-to-default-copy-2", "merge-to-default-copy-3"}[i]
 		if r.Name != wantName {
 			t.Errorf("copy %d name = %q, want %q", i+1, r.Name, wantName)
 		}
@@ -191,11 +191,11 @@ func TestFlowCopyAPI_DisplayNamesAndPlaceForSystemAndCustomSources(t *testing.T)
 		}
 	}
 	// 元がカスタム（上で作ったコピー）でも、同じ置き場へ複製できる。
-	r := e.copyOK("reflect-copy")
-	if r.Name != "reflect-copy-copy" || r.DisplayName != base+" のコピー のコピー" {
+	r := e.copyOK("merge-to-default-copy")
+	if r.Name != "merge-to-default-copy-copy" || r.DisplayName != base+" のコピー のコピー" {
 		t.Errorf("copy of a custom flow = %+v", r)
 	}
-	if _, err := os.Stat(filepath.Join(e.ws, ".flywheel", "flows", "reflect-copy-copy", "flow.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(e.ws, ".flywheel", "flows", "merge-to-default-copy-copy", "flow.json")); err != nil {
 		t.Errorf("custom copy: %v", err)
 	}
 }
@@ -214,7 +214,7 @@ func TestFlowCopyAPI_CommitsOnlyTheCopiedFolderAndDoesNotPush(t *testing.T) {
 	remoteBefore := gitIn(t, e.ws, "ls-remote", "origin")
 	localBefore := gitIn(t, e.ws, "rev-parse", "HEAD")
 
-	r := e.copyOK("reflect")
+	r := e.copyOK("merge-to-default")
 	if r.Commit.Outcome != "committed" || r.Commit.Commit == nil {
 		t.Fatalf("commit = %+v", r.Commit)
 	}
@@ -249,7 +249,7 @@ func TestFlowCopyAPI_CommitsOnlyTheCopiedFolderAndDoesNotPush(t *testing.T) {
 // AC-efc9f9cb: 作業ログに、元と先のフローの内部の名前が残る（経路 ui）。
 func TestFlowCopyAPI_LogsTheSourceAndTheTargetName(t *testing.T) {
 	e := startFlowCopyServe(t)
-	r := e.copyOK("reflect")
+	r := e.copyOK("merge-to-default")
 	doc := runJSON(t, e.ws, "log")
 	var found []map[string]any
 	entries, _ := doc["activities"].([]any)
@@ -267,7 +267,7 @@ func TestFlowCopyAPI_LogsTheSourceAndTheTargetName(t *testing.T) {
 	}
 	a := found[0]
 	after, _ := a["after"].(map[string]any)
-	if a["action"] != "flow_copy" || a["channel"] != "ui" || after["from"] != "reflect" || after["to"] != r.Name || after["display_name"] != r.DisplayName {
+	if a["action"] != "flow_copy" || a["channel"] != "ui" || after["from"] != "merge-to-default" || after["to"] != r.Name || after["display_name"] != r.DisplayName {
 		t.Errorf("entry = %v", a)
 	}
 }
@@ -281,7 +281,7 @@ func TestFlowCopyAPI_LeavesTheDeclarationAloneAndTheCopyPassesTheCheck(t *testin
 	if err := os.WriteFile(decl, []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, source := range []string{"reflect", "reflect-copy"} {
+	for _, source := range []string{"merge-to-default", "merge-to-default-copy"} {
 		r := e.copyOK(source)
 		if out, errOut, code := e.flow("check", r.Name); code != 0 {
 			t.Errorf("flow check %s = %d\n%s%s", r.Name, code, out, errOut)
@@ -304,7 +304,7 @@ func TestFlowCopyAPI_KeepsTheFilesWhenTheCommitIsRejectedAndWritesNothingForABad
 		t.Fatal(err)
 	}
 	headBefore := gitIn(t, e.ws, "rev-parse", "HEAD")
-	r := e.copyOK("reflect")
+	r := e.copyOK("merge-to-default")
 	if r.Commit.Outcome != "failed" || r.Commit.Detail == nil || !strings.Contains(*r.Commit.Detail, "rejected by the test hook") {
 		t.Errorf("commit = %+v", r.Commit)
 	}
@@ -338,7 +338,7 @@ func TestFlowCopyAPI_ConcurrentCopiesNeverShareNames(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			replies[i] = e.copyOK("reflect")
+			replies[i] = e.copyOK("merge-to-default")
 		}()
 	}
 	wg.Wait()

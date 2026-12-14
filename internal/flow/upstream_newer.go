@@ -23,14 +23,15 @@ func upstreamNewerSource(d *definition, builtinDir, scriptsDir, provider string,
 	if from.Source != runstate.DefinitionBuiltin || from.ContentSHA256 == "" || !flowName.MatchString(from.Name) {
 		return ""
 	}
-	if !pluginOK || !hasBuiltin(builtinDir, from.Name) {
+	name := currentBuiltinName(from.Name) // 名前を変える前に複製した定義は、いまの名前のシステムと比べる
+	if !pluginOK || !hasBuiltin(builtinDir, name) {
 		return ""
 	}
-	current := builtinListedHash(from.Name, builtinDir, scriptsDir, provider)
+	current := builtinListedHash(name, builtinDir, scriptsDir, provider)
 	if current == "" || current == from.ContentSHA256 {
 		return ""
 	}
-	return from.Name
+	return name
 }
 
 // builtinListedHash はシステムのフロー name の、flow list が出す content_sha256（検査を通らなければ空）。

@@ -107,10 +107,10 @@ func loadRoutes2(t *testing.T, yaml, id, body string) (*Workflow, error) {
 		Data: []byte("schema: harness.workflow-override/v1\nworkflow: " + id + "\n" + body)}})
 }
 
-// 同梱の ticket・reflect: 3 つの段は overridable.skips に無く、overridable.routes の宣言（段・候補）に出てこない。
+// 同梱の impl-heavy・merge-to-default: 3 つの段は overridable.skips に無く、overridable.routes の宣言（段・候補）に出てこない。
 func TestBundledWorkflowsDeclareNothingAroundBranchGuardSteps(t *testing.T) {
 	registerPRState()
-	for _, id := range []string{"ticket", "reflect"} {
+	for _, id := range []string{"impl-heavy", "merge-to-default"} {
 		wf, err := LoadAndValidate(bundledPath(t, id), bundledOpts(t))
 		if err != nil {
 			t.Fatal(err)
@@ -126,7 +126,7 @@ func TestBundledWorkflowsDeclareNothingAroundBranchGuardSteps(t *testing.T) {
 				}
 			}
 		}
-		if want := map[string]int{"ticket": 1, "reflect": 2}[id]; guards != want {
+		if want := map[string]int{"impl-heavy": 1, "merge-to-default": 2}[id]; guards != want {
 			t.Errorf("%s: %d branch guard steps, want %d", id, guards, want)
 		}
 		for _, d := range wf.Routes {
@@ -145,18 +145,18 @@ func TestBundledWorkflowsDeclareNothingAroundBranchGuardSteps(t *testing.T) {
 	}
 }
 
-// 同梱の reflect の open・retire・retire-route・adopt の遷移は、上書きで付け替えられない。ticket の integration（ensure-base）も同じ。
+// 同梱の reflect の open・retire・retire-route・adopt の遷移は、上書きで付け替えられない。impl-heavy の integration（ensure-base）も同じ。
 func TestBundledBranchGuardTransitionsCannotBeOverridden(t *testing.T) {
 	registerPRState()
 	for _, c := range []struct{ wf, body, want string }{
-		{"reflect", "steps: { retire: { on: { kept: cleanup } } }\n", "steps.retire.on.kept cannot be overridden"},
-		{"reflect", "steps: { retire: { on: { deleted: cleanup-kept } } }\n", "steps.retire.on.deleted cannot be overridden"},
-		{"reflect", "steps: { open: { on: { opened: workspace } } }\n", "steps.open.on.opened cannot be overridden"},
-		{"reflect", "steps: { retire-route: { on: { integration: cleanup } } }\n", "steps.retire-route.on.integration cannot be overridden"},
-		{"reflect", "steps: { land: { on: { landed: retire } } }\n", "steps.land.on.landed cannot be overridden"},
-		{"reflect", "steps: { adopt: { on: { no_pr: workspace } } }\n", "steps.adopt.on.no_pr cannot be overridden"},
-		{"ticket", "steps: { integration: { on: { created: implement } } }\n", "steps.integration.on.created cannot be overridden"},
-		{"ticket", "steps: { integration-route: { on: { create: analyze } } }\n", "steps.integration-route.on.create cannot be overridden"},
+		{"merge-to-default", "steps: { retire: { on: { kept: cleanup } } }\n", "steps.retire.on.kept cannot be overridden"},
+		{"merge-to-default", "steps: { retire: { on: { deleted: cleanup-kept } } }\n", "steps.retire.on.deleted cannot be overridden"},
+		{"merge-to-default", "steps: { open: { on: { opened: workspace } } }\n", "steps.open.on.opened cannot be overridden"},
+		{"merge-to-default", "steps: { retire-route: { on: { integration: cleanup } } }\n", "steps.retire-route.on.integration cannot be overridden"},
+		{"merge-to-default", "steps: { land: { on: { landed: retire } } }\n", "steps.land.on.landed cannot be overridden"},
+		{"merge-to-default", "steps: { adopt: { on: { no_pr: workspace } } }\n", "steps.adopt.on.no_pr cannot be overridden"},
+		{"impl-heavy", "steps: { integration: { on: { created: implement } } }\n", "steps.integration.on.created cannot be overridden"},
+		{"impl-heavy", "steps: { integration-route: { on: { create: analyze } } }\n", "steps.integration-route.on.create cannot be overridden"},
 	} {
 		t.Run(c.wf+" "+c.body, func(t *testing.T) {
 			_, err := LoadWithOverrides(bundledPath(t, c.wf), bundledOpts(t), []OverrideSource{{Layer: LayerRepo, Path: "/ov/1.yaml",
@@ -170,7 +170,7 @@ func TestBundledBranchGuardTransitionsCannotBeOverridden(t *testing.T) {
 
 // 同梱の reflect の遷移（統合ブランチの名前を受ける道）。
 func TestBundledReflectIntegrationRoute(t *testing.T) {
-	wf, err := LoadAndValidate(bundledPath(t, "reflect"), bundledOpts(t))
+	wf, err := LoadAndValidate(bundledPath(t, "merge-to-default"), bundledOpts(t))
 	if err != nil {
 		t.Fatal(err)
 	}

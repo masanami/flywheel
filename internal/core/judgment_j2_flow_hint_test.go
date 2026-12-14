@@ -12,8 +12,8 @@ const j2HintConnectorsJSON = `{
   "version": 1,
   "connectors": [
     {"id": "tool", "form": "flow", "permission_mode": "auto", "operations": [
-      {"id": "impl", "flow": "ticket", "interactive": false, "child_may_decide": true, "artifacts": "pr"},
-      {"id": "light", "flow": "ticket-light", "interactive": false, "child_may_decide": true, "artifacts": "pr"},
+      {"id": "impl", "flow": "impl-heavy", "interactive": false, "child_may_decide": true, "artifacts": "pr"},
+      {"id": "light", "flow": "impl", "interactive": false, "child_may_decide": true, "artifacts": "pr"},
       {"id": "ui", "flow": "ui-only", "interactive": false, "child_may_decide": true, "artifacts": "pr"},
       {"id": "docs", "flow": "docs-only", "interactive": false, "child_may_decide": true, "artifacts": "pr"},
       {"id": "plain", "flow": "no-hint", "interactive": false, "child_may_decide": true, "artifacts": "pr"},
@@ -80,8 +80,8 @@ func TestJ2FlowHint_OperationLinesInTheJ2Input(t *testing.T) {
 	lines := j2OperationLines(sec.Content)
 	const head = "｜対話前提: いいえ｜成果物: pr"
 	for id, suffix := range map[string]string{
-		"impl":    "｜フロー: 標準の実装（ticket）",
-		"light":   "｜フロー: 簡略な実装（ticket-light）",
+		"impl":    "｜フロー: 重い実装（設計・E2E・受入基準と試験の対応表つき）（impl-heavy）",
+		"light":   "｜フロー: 標準の実装（impl）",
 		"ui":      "｜フロー: ui-only｜目安: 画面の見た目だけを直すタスク （ストアは触らない）",
 		"docs":    "｜フロー: docs-only｜目安: 文書だけのタスク",
 		"plain":   "｜フロー: no-hint",
@@ -94,7 +94,7 @@ func TestJ2FlowHint_OperationLinesInTheJ2Input(t *testing.T) {
 	}
 	// システムの名前は確かめない。
 	for _, command := range client.checks {
-		if name := command[len(command)-1]; name == "ticket" || name == "ticket-light" {
+		if name := command[len(command)-1]; name == "impl-heavy" || name == "impl" {
 			t.Errorf("a built-in flow was checked: %v", command)
 		}
 	}

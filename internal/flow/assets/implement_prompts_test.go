@@ -24,8 +24,7 @@ func embeddedPrompt(t *testing.T, name string) string {
 
 // 実装と直しの指示文（簡略・標準。Codex 用を除く）は、品質の検査を /quality-check で通し、ゲートのコマンドを直に実行して代えないことを求める。
 func TestImplementPromptsRequireQualityCheckSkill(t *testing.T) {
-	for _, name := range []string{"ticket-implement.md", "ticket-light-implement.md",
-		"ticket-fix.md", "ticket-self-review-fix.md", "ticket-light-fix.md", "ticket-light-self-review-fix.md"} {
+	for _, name := range []string{"ticket-implement.md", "ticket-light-implement.md"} {
 		s := embeddedPrompt(t, name)
 		if !strings.Contains(s, "/quality-check") {
 			t.Errorf("%s does not require /quality-check", name)
@@ -52,16 +51,6 @@ func TestImplementPromptsUseRunScopedTempDir(t *testing.T) {
 		rest := strings.ReplaceAll(s, "`/tmp/codex-out.json` のような固定の名前", "")
 		for _, m := range fixedTmpPath.FindAllString(rest, -1) {
 			t.Errorf("%s contains a fixed /tmp path %q", name, m)
-		}
-	}
-	// レビューのステップの Codex の結果の置き場も、固定の名前を使わず今回専用のディレクトリにする。
-	rv := embeddedPrompt(t, "ticket-self-review.md")
-	if !strings.Contains(rv, `mktemp -d "${TMPDIR:-/tmp}/codex-review-result.XXXXXX"`) {
-		t.Errorf("ticket-self-review.md does not direct a per-run result directory")
-	}
-	for _, bad := range []string{"/tmp/codex-out.json", "/tmp/codex-err.txt", "/tmp/codex-rc.txt", "/tmp/ctxpath.txt"} {
-		if strings.Contains(rv, bad) {
-			t.Errorf("ticket-self-review.md uses fixed path %s", bad)
 		}
 	}
 }

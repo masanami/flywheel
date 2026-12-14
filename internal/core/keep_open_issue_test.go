@@ -108,7 +108,7 @@ func TestFlowLaunch_IntegrationChallengeKeepOpenIssue(t *testing.T) {
 			_, _, _, res, _ := runIntegrationCycleWith(t, []string{"met"}, shim)
 			tickets, reflects := 0, 0
 			for _, cmd := range shim.raw {
-				if cmd[len(cmd)-1] == "reflect" {
+				if cmd[len(cmd)-1] == "merge-to-default" {
 					reflects++
 				} else {
 					tickets++

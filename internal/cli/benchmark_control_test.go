@@ -49,10 +49,10 @@ func (e benchEnv) runnerEnded() bool {
 func TestBenchmark_StopCancelsTheRunningFlowAndResumeFinishesTheRun(t *testing.T) {
 	useBenchmarkTestDoubles(t)
 	e := newBenchEnv(t)
-	e.ticketResponses(t, 1)
+	e.implHeavyResponses(t, 1)
 	// 実装のステップの claude は返らない。
 	benchWrite(t, filepath.Join(e.claudeDir, "responses", "2.sleep"), "", 0o644)
-	if code, out, errOut := e.run(benchStartArgs("ticket", benchRelayed...)...); code != 0 {
+	if code, out, errOut := e.run(benchStartArgs("impl-heavy", benchRelayed...)...); code != 0 {
 		t.Fatalf("start: exit %d %s %s", code, out, errOut)
 	}
 	e.waitFor(t, "the implement step", func() bool {
@@ -106,8 +106,8 @@ func TestBenchmark_StopCancelsTheRunningFlowAndResumeFinishesTheRun(t *testing.T
 		t.Fatalf("state after the refused resumes = %s", got.State)
 	}
 
-	e.ticketResponses(t, 3) // case-a を最初から
-	e.ticketResponses(t, 7) // case-b
+	e.implHeavyResponses(t, 3) // case-a を最初から
+	e.implHeavyResponses(t, 7) // case-b
 	if code, out, errOut := e.run(append([]string{"resume", "BM-1"}, benchRelayed...)...); code != 0 {
 		t.Fatalf("resume: exit %d %s %s", code, out, errOut)
 	}
@@ -123,9 +123,9 @@ func TestBenchmark_StopCancelsTheRunningFlowAndResumeFinishesTheRun(t *testing.T
 func TestBenchmark_StopsAtTheBudgetAndResumesOnlyWithALargerOne(t *testing.T) {
 	useBenchmarkTestDoubles(t)
 	e := newBenchEnv(t)
-	e.ticketResponses(t, 1)
+	e.implHeavyResponses(t, 1)
 	// 定義の上限（40 USD）より少なく、実装のステップ（累計 1.75 USD）で超える額。
-	args := []string{"start", "--flows", "ticket", "--set", "default", "--budget-usd", "1.6"}
+	args := []string{"start", "--flows", "impl-heavy", "--set", "default", "--budget-usd", "1.6"}
 	if code, out, errOut := e.run(append(args, benchRelayed...)...); code != 0 {
 		t.Fatalf("start: exit %d %s %s", code, out, errOut)
 	}
@@ -167,8 +167,8 @@ func TestBenchmark_StopsAtTheBudgetAndResumesOnlyWithALargerOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	next := calls + 1
-	e.ticketResponses(t, next)
-	e.ticketResponses(t, next+4)
+	e.implHeavyResponses(t, next)
+	e.implHeavyResponses(t, next+4)
 	code, out, errOut := e.run(append([]string{"resume", "BM-1", "--budget-usd", "100", "--json"}, benchRelayed...)...)
 	if code != 0 {
 		t.Fatalf("resume: exit %d %s %s", code, out, errOut)

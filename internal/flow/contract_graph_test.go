@@ -83,7 +83,7 @@ func TestContractGraphListsTheDefinitionsStepsAndTransitions(t *testing.T) {
 func TestContractGraphDiffersBetweenTicketAndTicketLight(t *testing.T) {
 	t.Parallel()
 	l := newEvlog(t, "branch")
-	def, err := filepath.Abs("assets/files/workflows/ticket-light.yaml")
+	def, err := filepath.Abs(builtinYAMLPath("ticket-light"))
 	if err != nil {
 		t.Fatal(err)
 	}

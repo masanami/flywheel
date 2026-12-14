@@ -235,7 +235,7 @@ func TestBenchmark_StartFailsAndFreesTheSlotWhenTheRunnerCannotStart(t *testing.
 	e := newBenchEnv(t)
 	t.Setenv(benchChildVersionEnv, "cli-test-other")
 	for _, id := range []string{"BM-1", "BM-2"} {
-		code, out, errOut := e.run(benchStartArgs("ticket", benchRelayed...)...)
+		code, out, errOut := e.run(benchStartArgs("impl-heavy", benchRelayed...)...)
 		if code == 0 || !strings.Contains(out+errOut, id+" を作りましたが、回すプロセスを起動できません") {
 			t.Fatalf("start of %s: exit %d\n%s\n%s", id, code, out, errOut)
 		}
@@ -246,15 +246,15 @@ func TestBenchmark_StartFailsAndFreesTheSlotWhenTheRunnerCannotStart(t *testing.
 	}
 }
 
-// ticketResponses は ticket の 1 試行ぶん（analyze・implement・self-review・commit）の claude の応答を、from 番目から置く。
-func (e benchEnv) ticketResponses(t *testing.T, from int) {
+// implHeavyResponses は ticket の 1 試行ぶん（analyze・implement・self-review・commit）の claude の応答を、from 番目から置く。
+func (e benchEnv) implHeavyResponses(t *testing.T, from int) {
 	t.Helper()
 	for i, r := range []struct {
 		out  string
 		cost float64
 	}{
-		{`{"outcome":"ok","e2e_target":"no","e2e_reason":"internal only","branch":"feature/task-1-widget","critical_design":""}`, 0.25},
-		{`{"outcome":"pass","pr_title":"feat: widget","summary":"widget","behaviors":[],"unverified":[],"cross_repo_attestation":"","deviation_report":""}`, 1.5},
+		{`{"outcome":"ok","e2e_target":"no","e2e_reason":"internal only","design_needed":"no","design_reason":"small","branch":"feature/task-1-widget","critical_design":""}`, 0.25},
+		{`{"outcome":"pass","pr_title":"feat: widget","summary":"widget","behaviors":[],"criteria_tests":[{"criterion":"widget","method":"test","tests":["widget_test.go:TestWidget"],"reason":""}],"tests_run":[],"unverified":[],"cross_repo_attestation":"","deviation_report":""}`, 1.5},
 		{`{"outcome":"clean","self_review":"complete","codex_review":"off","summary":"reviewed","findings":[],"residual_findings":[],"unverified":[]}`, 0},
 		// commit は implement の会話の続きなので、claude が返す費用は会話の累計（このステップの分は 0.25）。
 		{`{"outcome":"committed","commit_sha":"abc","summary":"committed"}`, 1.75},
@@ -304,10 +304,10 @@ func TestBenchmark_StartRunsEveryTrialToItsRecord(t *testing.T) {
 	benchWrite(t, filepath.Join(e.ws, ".flywheel", "flows", "no-pr.yaml"), benchNoPRFlow, 0o644)
 	gitignore := filepath.Join(e.ws, ".flywheel", ".gitignore")
 	benchWrite(t, gitignore, "flow/\n", 0o644)
-	e.ticketResponses(t, 1) // case-a の ticket
-	e.ticketResponses(t, 5) // case-b の ticket
+	e.implHeavyResponses(t, 1) // case-a の ticket
+	e.implHeavyResponses(t, 5) // case-b の ticket
 
-	code, out, errOut := e.run(append(benchStartArgs("ticket,no-pr", benchRelayed...), "--json")...)
+	code, out, errOut := e.run(append(benchStartArgs("impl-heavy,no-pr", benchRelayed...), "--json")...)
 	if code != 0 {
 		t.Fatalf("start: exit %d\n%s%s", code, out, errOut)
 	}
@@ -344,7 +344,7 @@ func TestBenchmark_StartRunsEveryTrialToItsRecord(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	assertNoStatisticsWords(t, status)
-	want := `{"runs":[{"budget_usd":200,"current":null,"flows":[{"finished":2,"flow":"ticket","total":2},{"finished":2,"flow":"no-pr","total":2}],"id":"BM-1","set":"default","set_version":"cli-test-1","spent_usd":4,"state":"finished","stop_reason":null,"wait_reason":null}]}`
+	want := `{"runs":[{"budget_usd":200,"current":null,"flows":[{"finished":2,"flow":"impl-heavy","total":2},{"finished":2,"flow":"no-pr","total":2}],"id":"BM-1","set":"default","set_version":"cli-test-1","spent_usd":4,"state":"finished","stop_reason":null,"wait_reason":null}]}`
 	if strings.TrimSpace(status) != want {
 		t.Errorf("status --json = %s\nwant %s", status, want)
 	}
@@ -354,7 +354,7 @@ func TestBenchmark_StartRunsEveryTrialToItsRecord(t *testing.T) {
 	}
 	assertNoStatisticsWords(t, text)
 	for _, w := range []string{"BM-1", "default", "cli-test-1", "状態: 終わった (finished)", "止めた理由: なし", "費用の累計: 4 USD / 上限: 200 USD",
-		"ticket: 終わった試行 2 / 2", "no-pr: 終わった試行 2 / 2", "いま回している題材: なし"} {
+		"impl-heavy: 終わった試行 2 / 2", "no-pr: 終わった試行 2 / 2", "いま回している題材: なし"} {
 		if !strings.Contains(text, w) {
 			t.Errorf("status text does not contain %q:\n%s", w, text)
 		}
@@ -371,7 +371,7 @@ func TestBenchmark_StartRunsEveryTrialToItsRecord(t *testing.T) {
 	}
 	wantSteps := map[string][]string{
 		// 定義で先にある integration（pull-request）は通らず、commit の後の sync は始めない。
-		"ticket": {"resolve", "integration-route", "analyze", "workspace", "implement", "self-review", "commit"},
+		"impl-heavy": {"resolve", "integration-route", "analyze", "workspace", "design-route", "implement", "e2e-route", "self-review", "commit"},
 		// pull-request のステップに入らないフローは、定義の終わりまで回る。
 		"no-pr": {"workspace"},
 	}
@@ -390,7 +390,7 @@ func TestBenchmark_StartRunsEveryTrialToItsRecord(t *testing.T) {
 		if tr.Result != wantResult || tr.PluginVersion != "5.3.0" || tr.ReworkCount == nil || *tr.ReworkCount != 0 {
 			t.Errorf("trial %d: result %s (%s), plugin %q, rework %v", tr.Seq, tr.Result, tr.Reason, tr.PluginVersion, tr.ReworkCount)
 		}
-		if tr.Flow == "ticket" && (tr.Models["main"] != "opus" || tr.Efforts["implementer"] != "high" || *tr.CostUSD != 2) {
+		if tr.Flow == "impl-heavy" && (tr.Models["main"] != "opus" || tr.Efforts["implementer"] != "high" || *tr.CostUSD != 2) {
 			t.Errorf("trial %d: models %v efforts %v cost %v", tr.Seq, tr.Models, tr.Efforts, *tr.CostUSD)
 		}
 		repo := filepath.Join(place, "trials", fmt.Sprint(tr.Seq), "repo")
@@ -445,7 +445,7 @@ func TestBenchmark_StartRunsEveryTrialToItsRecord(t *testing.T) {
 func TestBenchmarkStart_NeedsAPositiveBudget(t *testing.T) {
 	useBenchmarkTestDoubles(t)
 	e := newBenchEnv(t)
-	base := append([]string{"start", "--flows", "ticket", "--set", "default"}, benchRelayed...)
+	base := append([]string{"start", "--flows", "impl-heavy", "--set", "default"}, benchRelayed...)
 	for _, budget := range [][]string{nil, {"--budget-usd", "0"}, {"--budget-usd", "-1"}, {"--budget-usd", "abc"}, {"--budget-usd", "NaN"}} {
 		code, _, errOut := e.run(append(slices.Clone(base), budget...)...)
 		if code != 2 || !strings.Contains(errOut, "--budget-usd") {
@@ -461,7 +461,7 @@ func TestBenchmarkStart_RejectsFlowsThatCannotBeRun(t *testing.T) {
 	e := newBenchEnv(t)
 	broken := filepath.Join(e.ws, ".flywheel", "flows", "broken.yaml")
 	benchWrite(t, broken, "schema: harness.workflow/v1\nid: broken\nunknown_key: 1\n", 0o644)
-	for flows, want := range map[string]string{"reflect": "task_file", "spec-draft": "task_file", "ticket,broken": broken} {
+	for flows, want := range map[string]string{"reflect": "task_file", "spec-draft": "task_file", "impl-heavy,broken": broken} {
 		code, _, errOut := e.run(benchStartArgs(flows, benchRelayed...)...)
 		if code == 0 || !strings.Contains(errOut, want) {
 			t.Errorf("%s: exit %d %s, want an error naming %s", flows, code, errOut, want)
@@ -504,7 +504,7 @@ func TestBenchmarkStart_NeedsATerminalOrRelayed(t *testing.T) {
 	useBenchmarkTestDoubles(t)
 	e := newBenchEnv(t)
 	for _, extra := range [][]string{nil, {"--relayed"}, {"--relayed", "--session", "s"}} {
-		if code, _, errOut := e.run(benchStartArgs("ticket", extra...)...); code == 0 {
+		if code, _, errOut := e.run(benchStartArgs("impl-heavy", extra...)...); code == 0 {
 			t.Errorf("%v: exit 0 %s", extra, errOut)
 		}
 	}
@@ -517,7 +517,7 @@ func TestBenchmark_RefusedInADelegatedChild(t *testing.T) {
 	e := newBenchEnv(t)
 	t.Run("delegated", func(t *testing.T) {
 		t.Setenv(core.DelegatedRunEnvVar, "R-1")
-		for _, args := range [][]string{benchStartArgs("ticket", benchRelayed...), {"status"}} {
+		for _, args := range [][]string{benchStartArgs("impl-heavy", benchRelayed...), {"status"}} {
 			code, out, errOut := e.run(args...)
 			if code == 0 || out != "" {
 				t.Errorf("%v: exit %d %s %s", args[0], code, out, errOut)
@@ -536,7 +536,7 @@ func TestBenchmarkStart_ChecksTheChatMark(t *testing.T) {
 	e := newBenchEnv(t)
 	t.Run("marked", func(t *testing.T) {
 		t.Setenv(core.ChatEnvSession, "no-such-session")
-		if code, _, errOut := e.run(benchStartArgs("ticket", benchRelayed...)...); code == 0 {
+		if code, _, errOut := e.run(benchStartArgs("impl-heavy", benchRelayed...)...); code == 0 {
 			t.Errorf("exit 0 %s", errOut)
 		}
 	})
@@ -577,7 +577,7 @@ func TestBenchmarkStart_CreatesNothingWhenDockerCannotBeUsed(t *testing.T) {
 	}
 	t.Run("応答しない", func(t *testing.T) {
 		e.dockerDown(t)
-		code, _, errOut := e.run(benchStartArgs("ticket", benchRelayed...)...)
+		code, _, errOut := e.run(benchStartArgs("impl-heavy", benchRelayed...)...)
 		check(t, code, errOut)
 		if !strings.Contains(errOut, "Cannot connect to the Docker daemon") {
 			t.Errorf("the reason is not shown: %s", errOut)
@@ -585,7 +585,7 @@ func TestBenchmarkStart_CreatesNothingWhenDockerCannotBeUsed(t *testing.T) {
 	})
 	t.Run("コマンドが無い", func(t *testing.T) {
 		var stdout, stderr bytes.Buffer
-		args := append(append([]string{"benchmark"}, benchStartArgs("ticket", benchRelayed...)...), "--workspace", e.ws)
+		args := append(append([]string{"benchmark"}, benchStartArgs("impl-heavy", benchRelayed...)...), "--workspace", e.ws)
 		code := runWithLookPath(args, strings.NewReader(""), &stdout, &stderr, defaultCommands(), func(file string) (string, error) {
 			if file == "docker" {
 				return "", exec.ErrNotFound
@@ -676,7 +676,7 @@ func TestBenchmarkStart_UsesTheBuiltInSets(t *testing.T) {
 	e := newBenchEnv(t)
 	e.dockerDown(t)
 	for set, want := range map[string]string{"default": "回す試行の数: 10（1 フロー × 10 題材 × 1 回）", "full": "回す試行の数: 90（1 フロー × 30 題材 × 3 回）"} {
-		code, _, errOut := e.run(append([]string{"start", "--flows", "ticket", "--set", set, "--budget-usd", "200"}, benchRelayed...)...)
+		code, _, errOut := e.run(append([]string{"start", "--flows", "impl-heavy", "--set", set, "--budget-usd", "200"}, benchRelayed...)...)
 		if code == 0 || !strings.Contains(errOut, want) {
 			t.Errorf("%s: exit %d %s", set, code, errOut)
 		}

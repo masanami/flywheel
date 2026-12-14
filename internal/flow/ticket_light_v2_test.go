@@ -105,7 +105,7 @@ func newLightV2Fixture(t *testing.T, afterImplement ...string) (*fixture, []stri
 // lightV2ToReview は ticket-light-v2 を始め、レビュー待ちまで進める。
 func lightV2ToReview(t *testing.T, f *fixture, extra []string) string {
 	t.Helper()
-	id := f.startV2Named("ticket-light-v2", extra...)
+	id := f.startV2Named("impl", extra...)
 	w := waitEnd(f, id)
 	if w.State != "waiting" || w.RequestedAction == nil || w.RequestedAction.Kind != "review" {
 		t.Fatalf("state %s (%s), want waiting at review", w.State, w.Summary)
@@ -166,11 +166,11 @@ func (f *fixture) promptData(n int) (prompt string, attempt float64, inputs map[
 func TestTicketLightV2BuiltinPassesCheck(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	names := embeddedNames()
-	if !slices.Contains(names, "ticket-light-v2") {
+	if !slices.Contains(names, "impl") {
 		t.Fatalf("ticket-light-v2 is not among the builtin names %v", names)
 	}
 	env, out, errb := f.env()
-	if code := Check(env, CheckOptions{Names: []string{"ticket-light-v2"}, JSON: true}); code != ExitOK {
+	if code := Check(env, CheckOptions{Names: []string{"impl"}, JSON: true}); code != ExitOK {
 		t.Fatalf("check ticket-light-v2 exit %d\n%s\n%s", code, out, errb)
 	}
 	var doc checkDoc
@@ -186,7 +186,7 @@ func TestTicketLightV2BuiltinPassesCheck(t *testing.T) {
 			t.Errorf("check %s exit %d\n%s\n%s", name, code, out, errb)
 		}
 	}
-	if got := listed(t, f.listFlows(), "ticket-light-v2")["display_name"]; got != "ticket-light-v2" {
+	if got := listed(t, f.listFlows(), "impl")["display_name"]; got != "標準" {
 		t.Errorf("list: display_name = %v", got)
 	}
 }
@@ -264,17 +264,17 @@ func TestTicketLightV2CodexReviewThatDoesNotCompleteStillReachesTheReviewStep(t 
 			installLightV2Codex(t, f, tc.mode)
 			if tc.mode == "hang" {
 				var out, errb bytes.Buffer
-				if code := Export(Env{Workspace: f.ws, Stdout: &out, Stderr: &errb}, "ticket-light-v2"); code != ExitOK {
+				if code := Export(Env{Workspace: f.ws, Stdout: &out, Stderr: &errb}, "impl"); code != ExitOK {
 					t.Fatalf("export exit %d: %s", code, errb.String())
 				}
-				dst := filepath.Join(FlowsDir(f.ws), "ticket-light-v2.yaml")
+				dst := filepath.Join(FlowsDir(f.ws), "impl.yaml")
 				b, err := os.ReadFile(dst)
 				if err != nil {
 					t.Fatal(err)
 				}
 				const before = "    output: schemas/ticket-light-v2-codex-review-result.json\n    budget_usd: 8\n    timeout: 30m\n"
 				if strings.Count(string(b), before) != 1 {
-					t.Fatal("the codex-review timeout line of ticket-light-v2.yaml was not found")
+					t.Fatal("the codex-review timeout line of impl.yaml was not found")
 				}
 				writeFile(t, dst, strings.Replace(string(b), before, strings.Replace(before, "timeout: 30m", "timeout: 1s", 1), 1), 0o644)
 			}
@@ -353,7 +353,7 @@ func TestTicketLightV2FallbackFindingsAreFixedOnce(t *testing.T) {
 // どの目で見たかを返さないレビューの出力（ticket-light の型の出力）は、型に合わない出力になり、先へ進まない。
 func TestTicketLightV2ReviewOutputWithoutTheReviewerIsInvalid(t *testing.T) {
 	f, extra := newLightV2Fixture(t, claudeStructured(reviewResult("clean"), 0.5))
-	id := f.startV2Named("ticket-light-v2", extra...)
+	id := f.startV2Named("impl", extra...)
 	w := waitEnd(f, id)
 	if w.State != "failed" || !strings.Contains(w.Summary, "invalid_output") {
 		t.Fatalf("state %s (%s), want failed with invalid_output", w.State, w.Summary)

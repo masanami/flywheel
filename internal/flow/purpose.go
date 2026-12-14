@@ -17,25 +17,24 @@ const (
 
 // builtinPurposes は組み込みのフローの名前 → 用途。ワークスペースの定義は、系統の名前（複製の元をたどった組み込みの名前）で引く。
 var builtinPurposes = map[string]string{
-	"ticket":                           PurposeImplement,
+	"impl":                             PurposeImplement,
+	"impl-heavy":                       PurposeImplement,
+	"impl-minimal":                     PurposeImplement,
 	"ticket-codex":                     PurposeImplement,
 	"ticket-codex-claude-review":       PurposeImplement,
-	"ticket-light":                     PurposeImplement,
 	"ticket-light-codex":               PurposeImplement,
 	"ticket-light-codex-claude-review": PurposeImplement,
-	"ticket-v2":                        PurposeImplement,
-	"ticket-minimal":                   PurposeImplement,
-	"ticket-light-v2":                  PurposeImplement,
-	"reflect":                          PurposePromote,
-	"reflect-codex":                    PurposePromote,
+	reflectFlowName:                    PurposePromote,
+	reflectCodexFlowName:               PurposePromote,
 	SpecDraftFlow:                      PurposeSpecDraft,
 	SpecDraftCodexFlow:                 PurposeSpecDraft,
 	SpecDraftV2Flow:                    PurposeSpecDraft,
 }
 
-// purposeOf は系統の名前から用途を返す。表に無い系統（組み込みを元にしない定義）は nil。
+// purposeOf は系統の名前から用途を返す。古い名前の系統（名前を変える前に複製した定義）は、いまの名前で引く。
+// 表に無い系統（組み込みを元にしない定義）は nil。
 func purposeOf(lineage string) *string {
-	p, ok := builtinPurposes[lineage]
+	p, ok := builtinPurposes[currentBuiltinName(lineage)]
 	if !ok {
 		return nil
 	}

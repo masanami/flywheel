@@ -36,7 +36,7 @@ var roots = struct {
 	m map[*testing.T]string
 }{m: map[*testing.T]string{}}
 
-// bundledPath は埋め込んだ定義（ticket・reflect）の展開先のパスを返す。
+// bundledPath は埋め込んだ定義（impl-heavy・merge-to-default）の展開先のパスを返す。
 func bundledPath(t *testing.T, id string) string {
 	t.Helper()
 	return filepath.Join(bundledRoot(t), "workflows", id+".yaml")
@@ -52,7 +52,7 @@ func bundledOpts(t *testing.T) Options {
 	if err := os.MkdirAll(agents, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"ticket", "reflect"} {
+	for _, id := range []string{"impl-heavy", "merge-to-default"} {
 		data, err := fs.ReadFile(assets.FS, "workflows/"+id+".yaml")
 		if err != nil {
 			t.Fatal(err)
@@ -63,5 +63,5 @@ func bundledOpts(t *testing.T) Options {
 			}
 		}
 	}
-	return Options{ScriptsDir: filepath.Join(filepath.Dir(bundledPath(t, "ticket")), "scripts"), AgentsDir: agents}
+	return Options{ScriptsDir: filepath.Join(filepath.Dir(bundledPath(t, "impl-heavy")), "scripts"), AgentsDir: agents}
 }

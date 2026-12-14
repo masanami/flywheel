@@ -12,8 +12,8 @@ const j2FlowConnectorsJSON = `{
   "version": 1,
   "connectors": [
     {"id": "tool", "form": "flow", "permission_mode": "auto", "operations": [
-      {"id": "impl", "flow": "ticket", "interactive": false, "child_may_decide": true, "artifacts": "pr"},
-      {"id": "light", "flow": "ticket-light", "interactive": false, "child_may_decide": true, "artifacts": "pr"}
+      {"id": "impl", "flow": "impl-heavy", "interactive": false, "child_may_decide": true, "artifacts": "pr"},
+      {"id": "light", "flow": "impl", "interactive": false, "child_may_decide": true, "artifacts": "pr"}
     ]},
     {"id": "direct", "form": "brief", "permission_mode": "auto", "operations": [
       {"id": "brief", "interactive": false, "child_may_decide": true, "artifacts": "pr"}
@@ -159,7 +159,7 @@ func TestJ2FlowReason_InputOperationLines(t *testing.T) {
 			lines[strings.Fields(l[i+6:])[0]] = l
 		}
 	}
-	for id, suffix := range map[string]string{"impl": "｜フロー: 標準の実装（ticket）", "light": "｜フロー: 簡略な実装（ticket-light）"} {
+	for id, suffix := range map[string]string{"impl": "｜フロー: 重い実装（設計・E2E・受入基準と試験の対応表つき）（impl-heavy）", "light": "｜フロー: 標準の実装（impl）"} {
 		found := false
 		for k, l := range lines {
 			if strings.HasPrefix(k, id) && strings.HasSuffix(l, suffix) {
@@ -178,8 +178,8 @@ func TestJ2FlowReason_InputOperationLines(t *testing.T) {
 	if got := flowLabel("something-else"); got != "something-else" {
 		t.Errorf("flowLabel(unknown) = %q, want the id only", got)
 	}
-	if got := flowLabel("reflect"); got != "統合ブランチを上げる（reflect）" {
-		t.Errorf("flowLabel(reflect) = %q", got)
+	if got := flowLabel("merge-to-default"); got != "統合ブランチを既定ブランチへ入れる（merge-to-default）" {
+		t.Errorf("flowLabel(merge-to-default) = %q", got)
 	}
 }
 
@@ -203,8 +203,8 @@ func TestJ2FlowReason_PlanBodyLines(t *testing.T) {
 	}
 	body := formatJ2PlanBody(v)
 	for _, want := range []string{
-		"   - 操作: light\n   - フロー: 簡略な実装（ticket-light）\n   - フローを選んだ理由: 文書だけの変更\n",
-		"   - 操作: impl\n   - フロー: 標準の実装（ticket）\n   - フローを選んだ理由: 権限に触れる\n",
+		"   - 操作: light\n   - フロー: 標準の実装（impl）\n   - フローを選んだ理由: 文書だけの変更\n",
+		"   - 操作: impl\n   - フロー: 重い実装（設計・E2E・受入基準と試験の対応表つき）（impl-heavy）\n   - フローを選んだ理由: 権限に触れる\n",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q:\n%s", want, body)
@@ -234,13 +234,13 @@ func TestJ2FlowReason_SpecKeepsOutputAndAddsPlannedFlow(t *testing.T) {
 	if err := json.Unmarshal(v.Spec, &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Tasks[0]["planned_flow"] != "ticket-light" || got.Tasks[0]["flow_reason"] != "理由 <&>" {
+	if got.Tasks[0]["planned_flow"] != "impl" || got.Tasks[0]["flow_reason"] != "理由 <&>" {
 		t.Errorf("task = %v", got.Tasks[0])
 	}
 	var want any
 	_ = json.Unmarshal(out, &want)
 	var gotAny any
-	raw := strings.Replace(string(v.Spec), `,"planned_flow":"ticket-light"`, "", 1)
+	raw := strings.Replace(string(v.Spec), `,"planned_flow":"impl"`, "", 1)
 	_ = json.Unmarshal([]byte(raw), &gotAny)
 	if !jsonEqual(gotAny, want) {
 		t.Errorf("spec without planned_flow = %s, want the output", raw)
@@ -280,8 +280,8 @@ func TestJ2FlowReason_PlannedFlowIsFrozenAtValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(pv.Tasks) != 1 || pv.Tasks[0].PlannedFlow != "ticket-light" {
-		t.Errorf("tasks = %+v, want planned_flow ticket-light", pv.Tasks)
+	if len(pv.Tasks) != 1 || pv.Tasks[0].PlannedFlow != "impl" {
+		t.Errorf("tasks = %+v, want planned_flow impl", pv.Tasks)
 	}
 }
 
@@ -354,7 +354,7 @@ func TestPlanView_PreApprovalFlowAndReasonFromSpec_AC139_AC140(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(pv.Tasks) != 1 || pv.Tasks[0].PlannedFlow != "ticket-light" || pv.Tasks[0].FlowReason != "文書だけ" {
-		t.Errorf("tasks = %+v, want ticket-light and 文書だけ", pv.Tasks)
+	if len(pv.Tasks) != 1 || pv.Tasks[0].PlannedFlow != "impl" || pv.Tasks[0].FlowReason != "文書だけ" {
+		t.Errorf("tasks = %+v, want impl and 文書だけ", pv.Tasks)
 	}
 }

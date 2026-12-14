@@ -37,14 +37,14 @@ const item = (p: Partial<FlowListItem> & { name: string }): FlowListItem => ({
 
 const SYSTEM: FlowListItem[] = [
   item({
-    name: "ticket",
-    display_name: "標準",
+    name: "impl-heavy",
+    display_name: "重い",
     description: "分析・設計・実装・E2E・レビュー・品質ゲート・PR・マージ",
-    usage: { state: "in_use", system_display_name: "標準" },
+    usage: { state: "in_use", system_display_name: "重い" },
   }),
   item({
-    name: "ticket-light",
-    display_name: "簡略",
+    name: "impl",
+    display_name: "標準",
     description: "設計と E2E を省いた形",
   }),
   item({
@@ -54,7 +54,7 @@ const SYSTEM: FlowListItem[] = [
     engine: "codex",
   }),
   item({
-    name: "reflect",
+    name: "merge-to-default",
     display_name: "既定ブランチへ入れる",
     description: "統合ブランチを既定ブランチへ上げる",
     purpose: "promote",
@@ -77,10 +77,10 @@ const CUSTOM: FlowListItem[] = [
     usage: { state: "selectable", system_display_name: null },
     derived: {
       changed_since_copy: false,
-      display_name: "標準",
+      display_name: "重い",
       found: true,
       hash_short: "a1b2c3d4",
-      name: "ticket",
+      name: "impl-heavy",
       readable: true,
       version: "0.2.0",
     },

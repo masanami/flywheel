@@ -11,16 +11,16 @@ import (
 // ticket-light-codex・ticket-light-codex-claude-review）でも実行して確かめる。ticket（land-sync）・ticket-light（merge-sync）は sync_quality_test.go。
 
 type codexSyncCase struct {
-	flow       string // 起動に渡す名前（Codex を主にすると、組み込みの ticket 系の名前が Codex の版へ読まれる）
+	flow       string // 起動に渡す名前（Codex を主にすると、組み込みの impl・impl-heavy が Codex の版へ読まれる）
 	want       string // 実際に動く定義
 	light      bool
 	peerClaude bool // 別系統のレビュー（peer-review。claude）がある
 }
 
 var codexSyncCases = []codexSyncCase{
-	{flow: "ticket", want: "ticket-codex"},
+	{flow: "impl-heavy", want: "ticket-codex"},
 	{flow: "ticket-codex-claude-review", want: "ticket-codex-claude-review", peerClaude: true},
-	{flow: "ticket-light", want: "ticket-light-codex", light: true},
+	{flow: "impl", want: "ticket-light-codex", light: true},
 	{flow: "ticket-light-codex-claude-review", want: "ticket-light-codex-claude-review", light: true, peerClaude: true},
 }
 

@@ -1,5 +1,5 @@
 // フローの詳細（GET …/flows/{flow}）の偽の応答の材料。値は架空のもの。
-// 「ticket」だけは、実物の組み込みの定義から作った JSON（fixtures/flow-detail-ticket.json。ステップが 30 を超える。
+// 「impl-heavy」だけは、実物の組み込みの定義から作った JSON（fixtures/flow-detail-impl-heavy.json。ステップが 30 を超える。
 // internal/cli/flow_screen_fixture_test.go が、いまの実物と一致することを確かめる）を使い、ほかは小さな手作りの定義。
 // 手作りの定義には、グラフと中身の欄が出し分ける材料（ひし形・戻り・上限が尽きたとき・条件つき・外せない線・複製の控え）を一通り入れる。
 
@@ -10,7 +10,7 @@ import type {
   FlowTarget,
   FlowTransition,
 } from "../api/types.gen.ts";
-import ticketDetail from "./fixtures/flow-detail-ticket.json" with {
+import ticketDetail from "./fixtures/flow-detail-impl-heavy.json" with {
   type: "json",
 };
 
