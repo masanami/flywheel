@@ -44,8 +44,8 @@ func TestLinuxCIStepRecordsAndRoutes(t *testing.T) {
 			t.Errorf("%s: linux-ci timeout = %v, want longer than the script's wait (60m)", id, s.Timeout)
 		}
 		for _, outcome := range []string{"not_needed", "disabled", "skipped_no_ci", "passed", "unverified", "failed_no_log"} {
-			if got := target(t, wf, "linux-ci", outcome); got != "review" {
-				t.Errorf("%s: linux-ci.%s goes to %s, want review", id, outcome, got)
+			if got := target(t, wf, "linux-ci", outcome); got != "sync-ci" {
+				t.Errorf("%s: linux-ci.%s goes to %s, want sync-ci (flywheel#1995: sync-ci → review)", id, outcome, got)
 			}
 		}
 		tr := s.OnFor("failed")

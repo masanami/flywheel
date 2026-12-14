@@ -78,6 +78,7 @@ var roots = []reflect.Type{
 	reflect.TypeOf(view.BenchmarkSetListResponse{}),
 	reflect.TypeOf(view.BenchmarkStatusResponse{}),
 	reflect.TypeOf(view.BenchmarkResultsResponse{}),
+	reflect.TypeOf(view.FlowSaveResponse{}),
 }
 
 const header = "// このファイルは生成物。編集しない。`go generate ./internal/view` で書き出す。\n" +

@@ -1,5 +1,14 @@
-import type { FlowDetailStep } from "../../api/types.gen.ts";
+import type {
+  FlowDetailResponse,
+  FlowDetailStep,
+} from "../../api/types.gen.ts";
 import type { FlowCheck } from "../../api/types.gen.ts";
+import {
+  type EditCtx,
+  LimitsEditor,
+  PromptEditor,
+  SharedUsers,
+} from "./StepEdit.tsx";
 import {
   categoryOf,
   isConditional,
@@ -7,6 +16,7 @@ import {
   routesOf,
   stopsOf,
 } from "./detailModel.ts";
+import { dirtySteps, promptUsers } from "./editModel.ts";
 import {
   BUDGET_NOTE,
   CATEGORY_LABELS,
@@ -16,6 +26,8 @@ import {
   CHECK_TITLE,
   CHECK_UNREADABLE_TEXT,
   CONDITIONAL_LABEL,
+  DIRTY_MARK,
+  DIRTY_STEP_TEXT,
   GATE_NONE_TEXT,
   GATE_SUFFIX_EXHAUSTED,
   LIMIT_ROWS,
@@ -26,6 +38,7 @@ import {
   NO_SUBAGENT_TEXT,
   NO_VALUE_TEXT,
   PROMPT_UNREADABLE_TEXT,
+  SHARED_PROMPT_TEXT,
   STEP_HINT,
   STEP_LOCKED_TEXT,
   STEP_ROWS,
@@ -40,7 +53,17 @@ import {
 } from "./words.ts";
 
 // 右の欄: ステップの中身。押したステップが無いときは促す文。
-export function StepPanel({ step }: { step: FlowDetailStep | null }) {
+export function StepPanel({
+  step,
+  edit,
+  detail: detailForShared,
+}: {
+  step: FlowDetailStep | null;
+  // 共有のプロンプトを使うステップの名前を見るだけの状態でも出すために、詳細を渡す。
+  detail?: FlowDetailResponse;
+  // 編集の状態のときだけ渡す（プロンプトと上限が欄になる）。
+  edit?: EditCtx;
+}) {
   if (step === null)
     return (
       <p className="flow-step-hint" data-testid="flow-step-hint">
@@ -51,6 +74,7 @@ export function StepPanel({ step }: { step: FlowDetailStep | null }) {
   const loops = loopLimitsOf(step);
   const stops = stopsOf(step);
   const routes = routesOf(step);
+  const dirty = edit ? dirtySteps(edit.detail, edit.draft).has(step.id) : false;
   return (
     <section
       className="flow-step"
@@ -71,6 +95,11 @@ export function StepPanel({ step }: { step: FlowDetailStep | null }) {
         {isConditional(step) ? (
           <span className="flow-badge cond" data-testid="flow-step-cond-badge">
             {CONDITIONAL_LABEL}
+          </span>
+        ) : null}
+        {dirty ? (
+          <span className="flow-badge dirty" data-testid="flow-step-dirty">
+            {DIRTY_MARK} {DIRTY_STEP_TEXT}
           </span>
         ) : null}
       </h4>
@@ -104,10 +133,21 @@ export function StepPanel({ step }: { step: FlowDetailStep | null }) {
               <code className="flow-step-prompt-path">{step.prompt.path}</code>
               {step.prompt.text === null ? (
                 <p className="flow-ng">{PROMPT_UNREADABLE_TEXT}</p>
+              ) : edit ? (
+                <PromptEditor step={step} edit={edit} />
               ) : (
-                <pre data-testid="flow-step-prompt-text">
-                  {step.prompt.text}
-                </pre>
+                <>
+                  <pre data-testid="flow-step-prompt-text">
+                    {step.prompt.text}
+                  </pre>
+                  {detailForShared ? (
+                    <SharedUsers
+                      label={SHARED_PROMPT_TEXT}
+                      users={promptUsers(detailForShared, step)}
+                      testId="flow-step-prompt-users"
+                    />
+                  ) : null}
+                </>
               )}
             </dd>
           </>
@@ -147,35 +187,44 @@ export function StepPanel({ step }: { step: FlowDetailStep | null }) {
         ) : null}
         <dt>{STEP_ROWS.limits}</dt>
         <dd data-testid="flow-step-limits">
-          <ul>
-            <li>
-              {LIMIT_ROWS.budget}:{" "}
-              <span data-testid="flow-step-budget">
-                {budgetText(step.budget_usd)}
-              </span>
-            </li>
-            <li>
-              {LIMIT_ROWS.timeout}:{" "}
-              <span data-testid="flow-step-timeout">
-                {step.timeout ?? NO_VALUE_TEXT}
-              </span>
-            </li>
-            <li data-testid="flow-step-loops">
-              {LIMIT_ROWS.loops}:{" "}
-              {loops.length === 0
-                ? NO_VALUE_TEXT
-                : loops.map((l, i) => (
-                    <span key={l.name} data-limit={l.name}>
-                      {i > 0 ? "、" : ""}
-                      <code>{l.name}</code>{" "}
-                      {l.value === null ? NO_VALUE_TEXT : `${l.value} 回`}
-                    </span>
-                  ))}
-            </li>
-          </ul>
-          <small className="flow-budget-note" data-testid="flow-budget-note">
-            {BUDGET_NOTE}
-          </small>
+          {edit ? (
+            <LimitsEditor step={step} edit={edit} />
+          ) : (
+            <>
+              <ul>
+                <li>
+                  {LIMIT_ROWS.budget}:{" "}
+                  <span data-testid="flow-step-budget">
+                    {budgetText(step.budget_usd)}
+                  </span>
+                </li>
+                <li>
+                  {LIMIT_ROWS.timeout}:{" "}
+                  <span data-testid="flow-step-timeout">
+                    {step.timeout ?? NO_VALUE_TEXT}
+                  </span>
+                </li>
+                <li data-testid="flow-step-loops">
+                  {LIMIT_ROWS.loops}:{" "}
+                  {loops.length === 0
+                    ? NO_VALUE_TEXT
+                    : loops.map((l, i) => (
+                        <span key={l.name} data-limit={l.name}>
+                          {i > 0 ? "、" : ""}
+                          <code>{l.name}</code>{" "}
+                          {l.value === null ? NO_VALUE_TEXT : `${l.value} 回`}
+                        </span>
+                      ))}
+                </li>
+              </ul>
+              <small
+                className="flow-budget-note"
+                data-testid="flow-budget-note"
+              >
+                {BUDGET_NOTE}
+              </small>
+            </>
+          )}
         </dd>
         <dt>{STEP_ROWS.gate}</dt>
         <dd data-testid="flow-step-stops">

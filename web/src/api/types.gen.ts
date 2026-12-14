@@ -1728,6 +1728,7 @@ export interface FlowUsage {
 
 export interface FlowDetailResponse {
   check: FlowCheck;
+  definition_version: string | null;
   flow: FlowListItem;
   flow_connectors: string[];
   limits: FlowLimit[];
@@ -1921,6 +1922,20 @@ export interface BenchmarkRange {
 export interface BenchmarkCountRange {
   high: number;
   low: number;
+}
+
+export interface FlowSaveResponse {
+  changes: FlowSaveChange[];
+  commit: FlowCopyCommit;
+  unchanged: boolean;
+  version: string;
+}
+
+export interface FlowSaveChange {
+  after: string | null;
+  before: string | null;
+  item: string;
+  path: string | null;
 }
 
 export const CARD_ACTION_CODES = [

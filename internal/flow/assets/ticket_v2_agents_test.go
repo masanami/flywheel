@@ -130,12 +130,12 @@ var unchangedTicketMaterials = map[string]string{
 	"workflows/schemas/resolve-ticket.json":                   "5e291fbe418a757d5792423811fce2f8930ef1168f06ead6ceaaa9711f22fb2c",
 	"workflows/schemas/ticket-analysis.json":                  "61faecf6da607a81ed0e778fab3af6359ef93e90b870230043151d63bd23b868",
 	"workflows/schemas/ticket-light-branch.json":              "34ea688a692e31b2384460b9302efbeb5864531589626277cab64d18e30f8dd2",
-	"workflows/ticket-codex-claude-review.yaml":               "eb09dd1fd4c77afe496551d1e278ec2c524ab34570bb21389a7b78857d9d7841",
-	"workflows/ticket-codex.yaml":                             "95dea21ed6b00bdf1a945d030a58c6ae9c78a01f90614f57a56b60c9410f3aa6",
-	"workflows/ticket-light-codex-claude-review.yaml":         "5ba151cc9981d1f937ca8b3edaf41d49233653dca19a53f5fc1f5498c30686e3",
-	"workflows/ticket-light-codex.yaml":                       "c55c01eb80b5c9bd64513066c9c6e9ddd38a2a1ae78f4b4abfe7763d53c14c68",
-	"workflows/ticket-light.yaml":                             "aaade7ec78202224a16f9bc5e1e492143504e60e559ae59f99e919b7aeb7c025",
-	"workflows/ticket.yaml":                                   "5d5ddde988e4bbc8bf05555c41a04ebb1db130fc956c1e0320511980f797e5f5",
+	"workflows/ticket-codex-claude-review.yaml":               "82352d1a456f9ecbc28ce5910aad5dca40e905dfc4218ec8c20512f3383c7483",
+	"workflows/ticket-codex.yaml":                             "b1c79367d35ba0ffeab5e1aecce570b622a29231ba7620b923399be1359d6d0d",
+	"workflows/ticket-light-codex-claude-review.yaml":         "0bac5ea1ffed707fc51b7f42902424930bb5e9a84ca34a8822072618f05f8ce2",
+	"workflows/ticket-light-codex.yaml":                       "97b53f7d8b8fb8d6ad0a9d0adc993741c31c7e8c3826f6c85486ea690e768f4d",
+	"workflows/ticket-light.yaml":                             "fd04378d4d6986ea5b2624bb9963f6fdc4d5696a376326f53916a338da15c9cb",
+	"workflows/ticket.yaml":                                   "b3737854ffbf0195ac7d2d238bd984019ed0fa0886c939640dddc078bc8a8fb1",
 }
 
 func TestTicketAndTicketLightMaterialsAreUnchanged(t *testing.T) {

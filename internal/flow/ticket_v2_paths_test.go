@@ -344,7 +344,7 @@ func TestTicketV2RespondPushRunsQualityPublishAndCIThenReturnsToReview(t *testin
 		"echo responded > respond.txt && git add respond.txt && git commit -q -m 'fix: respond' && git push -q origin HEAD:"+f.branch+"\n", 0o644)
 	f.respondByResume(id)
 	f.reviewWait(id)
-	mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "review:respond→respond", "respond:pushed→quality", "quality:pass→publish", "publish:updated→ci", "ci:green→linux-ci", "linux-ci:not_needed→review")
+	mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "review:respond→respond", "respond:pushed→quality", "quality:pass→publish", "publish:updated→ci", "ci:green→linux-ci", "linux-ci:not_needed→sync-ci")
 	pushed := f.originHead()
 	if pushed == before {
 		t.Fatal("respond did not push")

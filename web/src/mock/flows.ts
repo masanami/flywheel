@@ -10,6 +10,8 @@ import type {
   FlowDetailResponse,
   FlowListItem,
   FlowListResponse,
+  FlowProblem,
+  FlowSaveResponse,
 } from "../api/types.gen.ts";
 import type { MockContext } from "./context.ts";
 import { UNREADABLE_NAME, detailFor } from "./flowDetails.ts";
@@ -206,8 +208,11 @@ const CONNECTORS: Record<string, string[]> = { alpha: ["flow-runner"] };
 // 複製の口の偽物。複製するたびに、カスタムの行を 1 つ足す（元の表示名 + 「 のコピー」「 のコピー 2」…）。置き場はこの偽のストアの中だけ。
 export function flowsMock(
   ctx: MockContext,
-): Pick<ApiClient, "flows" | "flowDetail" | "flowCopy"> {
+): Pick<ApiClient, "flows" | "flowDetail" | "flowCopy" | "flowSave"> {
   const copies: Record<string, FlowListItem[]> = {};
+  // 保存した直し（エージェント → フロー → 直したあとの定義）。ワークスペースのファイルの代わりに、この偽のストアに持つ。
+  const saved: Record<string, Record<string, FlowDetailResponse>> = {};
+  let commits = 0;
   const all = (name: string): FlowListItem[] => [
     ...(copies[name] ?? []),
     ...CUSTOM,
@@ -220,7 +225,134 @@ export function flowsMock(
       const found = all(name).find((f) => f.name === flow);
       if (!found)
         throw new ApiError("not_found", "そのフローはありません", 404);
-      return structuredClone(detailFor(found, CONNECTORS[name] ?? []));
+      const base =
+        saved[name]?.[flow] ?? detailFor(found, CONNECTORS[name] ?? []);
+      // フォルダーの形（複製したフロー）だけ、バージョンを持つ（本物の API と同じ）。
+      return structuredClone(
+        found.custom &&
+          found.derived !== null &&
+          base.definition_version === null
+          ? { ...base, definition_version: "v1" }
+          : base,
+      );
+    },
+    async flowSave(name, flow, req): Promise<FlowSaveResponse> {
+      await ctx.wait();
+      ctx.wsOf(name);
+      const found = all(name).find((f) => f.name === flow);
+      if (!found)
+        throw new ApiError("not_found", "そのフローはありません", 404);
+      const cur = structuredClone(
+        saved[name]?.[flow] ?? detailFor(found, CONNECTORS[name] ?? []),
+      );
+      if (!found.custom || found.derived === null)
+        throw new ApiError(
+          "validation_failed",
+          "このフローは画面から直せません",
+          400,
+        );
+      const version = cur.definition_version ?? "v1";
+      if (req.version !== version)
+        throw new ApiError(
+          "conflict",
+          "ほかの経路で定義が先に変わっている",
+          409,
+        );
+      const changes: FlowSaveResponse["changes"] = [];
+      const problems: FlowProblem[] = [];
+      for (const [id, e] of Object.entries(req.steps)) {
+        const st = cur.steps.find((x) => x.id === id);
+        if (!st)
+          throw new ApiError("validation_failed", `ステップ ${id} は無い`, 400);
+        if (
+          e.prompt !== undefined &&
+          st.prompt &&
+          e.prompt !== st.prompt.text
+        ) {
+          const path = st.prompt.path;
+          if (e.prompt.trim() === "")
+            problems.push({
+              file: `flows/${flow}/${path}`,
+              line: 1,
+              message: "プロンプトが空です",
+            });
+          for (const o of cur.steps)
+            if (o.prompt?.path === path) o.prompt.text = e.prompt;
+          changes.push({
+            item: `${id}.prompt`,
+            path: `flows/${flow}/${path}`,
+            before: null,
+            after: null,
+          });
+        }
+        if (e.budget_usd !== undefined && e.budget_usd !== st.budget_usd) {
+          changes.push({
+            item: `${id}.budget_usd`,
+            path: null,
+            before: String(st.budget_usd),
+            after: String(e.budget_usd),
+          });
+          st.budget_usd = e.budget_usd;
+        }
+        if (e.timeout !== undefined && e.timeout !== st.timeout) {
+          changes.push({
+            item: `${id}.timeout`,
+            path: null,
+            before: st.timeout,
+            after: e.timeout,
+          });
+          st.timeout = e.timeout;
+        }
+      }
+      for (const [lname, v] of Object.entries(req.limits)) {
+        const l = cur.limits.find((x) => x.name === lname);
+        if (!l)
+          throw new ApiError(
+            "validation_failed",
+            `limits.${lname} は無い`,
+            400,
+          );
+        if (l.value !== v) {
+          changes.push({
+            item: `limits.${lname}`,
+            path: null,
+            before: String(l.value),
+            after: String(v),
+          });
+          l.value = v;
+          for (const st of cur.steps)
+            for (const t of st.transitions)
+              if (t.limit?.name === lname) t.limit.value = v;
+        }
+      }
+      if (problems.length > 0)
+        throw new ApiError(
+          "validation_failed",
+          "検査を通らない",
+          400,
+          problems,
+        );
+      if (changes.length === 0)
+        return {
+          changes,
+          commit: { commit: null, detail: null, outcome: "unchanged" },
+          unchanged: true,
+          version,
+        };
+      commits += 1;
+      const next = `v${Number(version.slice(1)) + 1}`;
+      cur.definition_version = next;
+      saved[name] = { ...saved[name], [flow]: cur };
+      return {
+        changes,
+        commit: {
+          commit: `abc${commits}def0123`,
+          detail: null,
+          outcome: "committed",
+        },
+        unchanged: false,
+        version: next,
+      };
     },
     async flows(name): Promise<FlowListResponse> {
       await ctx.wait();

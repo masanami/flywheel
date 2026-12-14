@@ -136,3 +136,77 @@ func flowCopyHandler(fleet *Fleet, copier func() core.FlowCopier, git func() cor
 		writeJSON(w, http.StatusOK, view.FromFlowCopy(*res))
 	}
 }
+
+// flowSaveBody は保存の本文。受け付ける欄だけを持つ（decodeScreenBody が未知の欄を断る）。ステップの項目が null（外す指定）・
+// 行き先 on や通過条件 when の欄・定義に無いステップの名前は、ステップの追加・削除・並びの変更で、何も書かずに 400 にする
+// （前の 2 つは本文の形で、定義に無い名前は flow save が断る）。
+type flowSaveBody struct {
+	Version string                       `json:"version"`
+	Steps   map[string]*flowSaveStepBody `json:"steps"`
+	Limits  map[string]*float64          `json:"limits"`
+}
+
+type flowSaveStepBody struct {
+	Prompt    *string  `json:"prompt"`
+	BudgetUSD *float64 `json:"budget_usd"`
+	Timeout   *string  `json:"timeout"`
+}
+
+// flowSaveHandler は POST /api/v1/workspaces/{name}/flows/{flow}/save（フローの保存）。成功の本文は view.FlowSaveResponse。
+// 保存は core の公開 API（SaveFlow）が、渡された保存の口（saver。internal/cli が組み立てる）を通して行い、複製と同じ並び
+// （本文の検査 → ストアの借り → 経路 ui・本人確認なしの確認 → core の書き込み）で呼ぶ。Host・Origin・CSRF の検査は
+// ルーティングの前の守り（guard・csrfGuard）が行う。バージョンの違いは 409、本文・対象・検査の誤りは 400（検査は problems つき）、
+// 作業ログの失敗は 500。書くのはそのフローのフォルダーの flow.yaml と prompts/ のファイルだけで、書いたファイルだけをコミットする（push しない）。
+func flowSaveHandler(fleet *Fleet, saver func() core.FlowSaver, git func() core.WorkspaceGit) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusNotFound, CodeNotFound, "not found")
+			return
+		}
+		var body flowSaveBody
+		if !decodeScreenBody(w, r, &body) {
+			return
+		}
+		in := core.FlowSaveInput{Version: body.Version, Steps: map[string]core.FlowSaveStepEdit{}, Limits: map[string]float64{}}
+		if body.Version == "" {
+			writeError(w, http.StatusBadRequest, CodeValidationFailed, "version が無い")
+			return
+		}
+		for id, st := range body.Steps {
+			if st == nil {
+				writeError(w, http.StatusBadRequest, CodeValidationFailed, "ステップ "+id+" は null（外す指定）。並びは直せない")
+				return
+			}
+			in.Steps[id] = core.FlowSaveStepEdit{Prompt: st.Prompt, BudgetUSD: st.BudgetUSD, Timeout: st.Timeout}
+		}
+		for name, v := range body.Limits {
+			if v == nil {
+				writeError(w, http.StatusBadRequest, CodeValidationFailed, "limits."+name+" は null（外す指定）。上限は外せない")
+				return
+			}
+			in.Limits[name] = *v
+		}
+		sv := saver()
+		if sv == nil {
+			writeError(w, http.StatusServiceUnavailable, CodeEngineUnavailable, "フローを保存する口が組み込まれていない")
+			return
+		}
+		st, release, le := fleet.Acquire(r.Context(), r.PathValue("name"))
+		if le != nil {
+			writeError(w, le.Status, le.Code, le.Message)
+			return
+		}
+		defer release()
+		att, err := core.Verify(core.ChannelUI, noneVerifier{}, "", core.FlowSaveAttestationTarget)
+		if err != nil {
+			writeCoreError(w, err)
+			return
+		}
+		res, err := st.SaveFlow(r.Context(), sv, git(), r.PathValue("flow"), in, att)
+		if err != nil {
+			writeCoreError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, view.FromFlowSave(*res))
+	}
+}

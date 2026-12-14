@@ -128,6 +128,8 @@ export function FlowsScreen({
           agentName={agentName}
           result={result}
           copy={control}
+          query={query}
+          go={go}
         />
       </div>
     </section>
@@ -144,6 +146,8 @@ function FlowsPanel({
   agentName,
   result,
   copy,
+  query,
+  go,
 }: {
   tab: FlowTab;
   flow: string | undefined;
@@ -153,6 +157,8 @@ function FlowsPanel({
   agentName: string;
   result: ScreenData<FlowListResponse>;
   copy: CopyControl;
+  query?: Query;
+  go: (r: Route, opts?: { replace?: boolean }) => void;
 }) {
   if (tab === "compare")
     return <CompareTab agentName={agentName} flows={result} />;
@@ -167,6 +173,8 @@ function FlowsPanel({
         flow={flow}
         copy={copy}
         initialTab={sub === "bench" ? "bench" : "def"}
+        query={query}
+        go={go}
       />
     );
   if (result.state === "loading") return <Loading />;
