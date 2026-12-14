@@ -204,7 +204,7 @@ func (s *Store) finishReleaseAttempt(ctx context.Context, actor string, opID int
 			}
 			if prior+1 >= limit {
 				w.result = ExecutionResultLimitReached
-				w.detail = appendDetail(string(j.result), j.cancelNote)
+				w.detail = limitReachedDetail(opID, j)
 				class = ExecutionClassCancel
 			}
 		}
@@ -261,4 +261,11 @@ func (s *Store) finishReleaseAttempt(ctx context.Context, actor string, opID int
 		s.cleanupSpecDraft(ctx, row.ChallengeID, actor)
 	}
 	return item, nil
+}
+
+// limitReachedDetail は、数える結果 j が連続の回数の上限に達して limit_reached で取り消すときの試行の詳細。
+// 本来の結果を先頭に置き（詳細に本来の結果を残す）、操作の ID・本来の詳細・反映の依頼を取り消した結果の文を続ける。
+// 例: "checks_failed (OP-64); failed checks: e2e-real (failure)"。承認待ちへ戻った操作を人が一覧で見るときの理由になる。
+func limitReachedDetail(opID int64, j releaseJudgment) string {
+	return appendDetail(appendDetail(string(j.result)+" ("+formatOperationID(opID)+")", j.detail), j.cancelNote)
 }

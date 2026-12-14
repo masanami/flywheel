@@ -567,7 +567,7 @@ func fakeGHChecks(argv []string, scenario string) int {
 			return 1
 		}
 		if scenario == "checks_pending" {
-			fmt.Print(`{"total_count":2,"check_runs":[{"name":"build","status":"completed","conclusion":"success"},{"name":"test","status":"in_progress","conclusion":null}]}`)
+			fmt.Print(`{"total_count":2,"check_runs":[{"id":101,"name":"build","status":"completed","conclusion":"success"},{"id":102,"name":"test","status":"in_progress","conclusion":null}]}`)
 		} else {
 			fmt.Print(`{"total_count":2,"check_runs":[{"name":"build","status":"completed","conclusion":"success"},{"name":"test","status":"completed","conclusion":"failure"}]}`)
 		}

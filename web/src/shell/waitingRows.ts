@@ -19,6 +19,8 @@ export interface WaitingRow {
   href: string | null;
   // 補足（課題の題名・操作の要約・理由など）
   hint?: string;
+  // 畳んだ見出しにも出す短い印（失敗の上限で取り消した入れる操作だけ持つ）。理由は hint に入る。
+  mark?: string;
   // スロットの片付けの行だけ持つ。ターミナルのコマンドの案内の差し込み口を埋める値。
   slotId?: string;
   // 課題に結び付いた行。スロットの片付けには無い。
@@ -79,6 +81,23 @@ const marksOf = (c: Challenge): Pick<WaitingRow, "issueNumber" | "impact"> => ({
 const challengeHref = (name: string, id: string) =>
   hrefOf({ kind: "challenge", name, id, view: "tree" });
 
+// 失敗の上限で取り消した入れる操作の行の、畳んだ見出しに出す印。
+export const LIMIT_REACHED_MARK = "失敗の上限で取り消し";
+
+// 操作の行の補足。失敗の上限（limit_reached）で取り消されて承認待ちへ戻った操作は、課題の題名に続けて、取り消した旨と理由
+// （core が記録した詳細。元の結果・操作の ID・元の詳細）を出す。ほかの行は課題の題名のまま。
+function operationHint(
+  o: {
+    last_execution_result?: string | null;
+    last_execution_detail?: string | null;
+  },
+  challengeTitle: string,
+): string {
+  if (o.last_execution_result !== "limit_reached") return challengeTitle;
+  const reason = o.last_execution_detail || "理由は記録されていません";
+  return `${challengeTitle}（失敗の上限で取り消した: ${reason}）`;
+}
+
 // 状況の API の needs_human と問いの一覧から、行を作る。件数・区分は core の値で、ここは並べるだけ
 // （食い違いは課題ごとに 1 行。循環だけの要素は、いまの人間待ちの数え方と同じく行にしない）。
 export function buildWaitingRows(
@@ -116,7 +135,10 @@ export function buildWaitingRows(
       title: o.summary,
       challengeId: o.challenge_id,
       href: challengeHref(name, o.challenge_id),
-      hint: titleOf(o.challenge_id),
+      hint: operationHint(o, titleOf(o.challenge_id)),
+      ...(o.last_execution_result === "limit_reached"
+        ? { mark: LIMIT_REACHED_MARK }
+        : {}),
       ...waitOf(o),
     })),
     answer: entries.answer.flatMap((c): WaitingRow[] => {

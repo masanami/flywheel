@@ -114,7 +114,7 @@ git -c user.name=t -c user.email=t@example.com commit -q -m "main side" && git p
 	id := lightV2ToReview(t, f, extra)
 
 	l := f.lightEvents(id)
-	mustContainAll(t, strings.Join(l.all, " "), "sync:conflict→sync-resolve", "sync-resolve:resolved→sync-resolved", "sync-resolved:current→quality", "quality:pass→publish",
+	mustContainAll(t, strings.Join(l.all, " "), "sync:conflict→sync-resolve", "sync-resolve:resolved→sync-resolved", "sync-resolved:synced→quality", "quality:pass→publish",
 		"ci:skipped→linux-ci", "linux-ci:passed→sync-ci")
 	if strings.Contains(strings.Join(l.all, " "), "check-route:") {
 		t.Errorf("the conflict path went through check-route: %v", l.all)
