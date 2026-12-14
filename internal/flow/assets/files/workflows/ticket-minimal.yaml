@@ -115,7 +115,7 @@ steps:
     pin_effort: true
     prompt: prompts/ticket-minimal-fix.md
     session: continue:delegate
-    with: { failure: $edge.failure }
+    with: { failure: $edge.failure, note: $edge.note }
     output: schemas/fix-result.json
     budget_usd: 8
     timeout: 60m
@@ -159,7 +159,7 @@ steps:
     timeout: 30m
     on:
       pass: publish
-      fail: { goto: fix, with: { failure: $steps.quality.failure_excerpt },
+      fail: { goto: fix, with: { failure: $steps.quality.failure_excerpt, note: "" },
               limit: rework, exhausted: { fail: quality_gate_red } }
       undeclared: { fail: quality_gate_undeclared }  # 宣言が無い・読めない・ゲートが 1 つも走らない（直し方は output の message に載る）
 
@@ -189,7 +189,7 @@ steps:
       green: review
       none:  review                                 # PR にチェックが 1 つも現れない（CI 未設定）は止めず、green 相当で次へ進む
       skipped: review                               # #363: 宣言が after-merge。PR では CI が走らない（マージの後だけ。待たない）
-      red:   { goto: fix, with: { failure: $steps.ci.failure_log_excerpt },
+      red:   { goto: fix, with: { failure: $steps.ci.failure_log_excerpt, note: "" },
                limit: rework, exhausted: { fail: ci_red } }
       red_no_log: { gate: ci-pending }              # #278: 何を直すかの入力が無いので fix へ送らない（W1）
       timeout: { retry: 1, exhausted: { gate: ci-pending } }   # Q10: 失敗にせずラウンドを区切る
@@ -440,7 +440,7 @@ steps:
       報告が表示されていない場合は、報告を取れていません。実行記録 .flywheel/flow/runs/<実行の識別>/ と flywheel flow status <実行の識別> のコマンドで確かめ、判断に必要な情報がそろうまでは続行しないでください。
     inputs: [follow-decision, abort]
     on:
-      follow-decision: { goto: fix, with: { failure: $gate.note } }  # 人の指示文を修正ステップへ
+      follow-decision: { goto: fix, with: { failure: $gate.note, note: "" } }  # 人の指示文を修正ステップへ
       abort: { fail: aborted_by_human }
 
   cleanup:

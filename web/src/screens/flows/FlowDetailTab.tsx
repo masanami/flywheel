@@ -18,6 +18,7 @@ import { type Query, type Route, hrefOf } from "../../shell/route.ts";
 import { useTargetLoad } from "../../shell/useScreenData.ts";
 import { FlowGraph, GraphLegend } from "./FlowGraph.tsx";
 import type { EditCtx } from "./StepEdit.tsx";
+import { StatsTab } from "./StatsTab.tsx";
 import { CheckResult, LockedExplain, StepPanel } from "./StepPanel.tsx";
 import { CopyButton, type CopyControl, SelectableGuide } from "./copy.tsx";
 import {
@@ -66,7 +67,6 @@ import {
   SAVE_UNCHANGED_TEXT,
   SAVING_LABEL,
   SINGLE_FILE_TEXT,
-  STATS_NONE_TEXT,
   SYSTEM_READONLY_TEXT,
   problemWhere,
   savedText,
@@ -336,7 +336,7 @@ function DetailBody({
         data-tab={tab}
       >
         {tab === "stats" ? (
-          <p data-testid="flow-stats-none">{STATS_NONE_TEXT}</p>
+          <StatsTab agentName={agentName} flow={f.name} />
         ) : tab === "bench" ? (
           <p data-testid="flow-detail-bench-none">{DETAIL_BENCH_NONE_TEXT}</p>
         ) : (

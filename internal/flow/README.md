@@ -327,9 +327,10 @@ Linux だけで壊れうる変更（画面の見た目・疑似端末・子の�
 対象は、標準のフロー 6 本（`ticket`・`ticket-codex`・`ticket-codex-claude-review`・`ticket-light`・`ticket-light-codex`・`ticket-light-codex-claude-review`）と、新しい並びの標準（`ticket-v2`）の品質ゲートのステップ（`quality`）。
 
 - **落ちた（`fail`）**: 直すステップ（`fix`）へすぐには送らず、待ち `quality-failed`（答える者は問わない）で止まる。落ちた出力の末尾は、待ちの詳細に載る。答えは 3 つ。
-  - `fix`: 落ちた出力を付けて、直すステップへ回す（いままでの動き。差し戻しの上限 `rework` で数える）。
+  - `fix`: 落ちた出力を付けて、直すステップへ回す（いままでの動き。差し戻しの上限 `rework` で数える）。回答に添えた文（`--note`。任意）は、落ちた出力とともに直すステップの入力 `note` になり、指示文が読む（flywheel#1954）。直すステップへ入るほかの道は、空文字の `note` を渡す。
   - `rerun`: 品質ゲートだけを回し直す（前のステップは通り直さない）。
   - `abort`: 実行を失敗（`quality_gate_red`）で終える。
+  - 文を受け取らない選択肢（`rerun`・`abort`）に `--note` が付いても、断らずに選択肢を受け付ける。`flow resume` の契約の出力に `note_delivered`（添え書きが付いた resume だけ。選んだ入力の遷移が `$gate.note` を渡すなら true、渡さないなら false）を出し、flywheel の core は false のとき文を作業ログ（保留の `answer_note_undelivered`）に残して、課題の表示のその保留の行に「作業者へ届いていない」と出す。
 - **時間切れ（`step_timeout`）・結果を返さずに止まった（`step_error`）**: 実行を失敗で終わらせず、待ち `quality-stalled`（答える者は問わない）で止まる。答えは `rerun` と `abort`（失敗の理由は `quality_gate_stalled`）。
 - **回し直しの上限**: `rerun` は、上限 `quality_rerun`（2。この unit の累計）で数える。尽きたら、実行を失敗（`quality_gate_rerun_exhausted`）で終える。人あての待ちにはしていない（品質ゲートを省く上書きで人あての待ちに届かなくなる定義は、定義の検査が通さないため）。
 - **答える者**: 待ちは、ほかの「答える者は問わない」待ちと同じ道を通る。flywheel の課題から始めた実行では、スーパーバイザーが先に受けて、答えるか、オーナーへ上げる。

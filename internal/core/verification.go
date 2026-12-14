@@ -184,6 +184,8 @@ var verificationRegistry = []verificationRegistryEntry{
 	{Channel: ChannelCLI, Verification: VerificationTTYConfirm, anyAction: true},
 	{Channel: ChannelCLI, Verification: VerificationRelayed, anyAction: true},
 	{Channel: ChannelChat, Verification: VerificationRelayed, anyAction: true},
+	// 完了の検証の後に core が自分で完了へ進める口（completion_auto.go。flywheel#1975）。公開の入口（Verify）は受けない。
+	{Channel: ChannelInvoker, Verification: VerificationNone, actions: []attestedAction{actionApproveCompletion}},
 	{Channel: ChannelUI, Verification: VerificationNone, actions: []attestedAction{actionApprovePlan, actionApproveCompletion, actionApproveCompletionHold, actionReject, actionPass, actionAnswer, actionGoalAdd, actionGoalEdit, actionGoalWithdraw, actionSettingsEdit, actionFlowCopy, actionFlowSave}},
 }
 
@@ -240,7 +242,8 @@ func Verify(ch Channel, verifier Verifier, summary, expectedID string) (Attestat
 	}
 
 	method := verifier.Method()
-	if !registryAllows(ch, method) {
+	// 経路 invoker の組は、core が自分で完了へ進めるときだけのもの（completion_auto.go）。外から成立させない。
+	if ch == ChannelInvoker || !registryAllows(ch, method) {
 		return Attestation{}, ErrVerificationRejected
 	}
 	if _, isMark := verifier.(*chatMarkVerifier); isMark != (ch == ChannelChat) {

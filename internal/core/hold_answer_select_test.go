@@ -298,8 +298,8 @@ func TestAnswerHold_ContractWaitAnswerIsReturnedWhileAnotherHoldIsOpen(t *testin
 		t.Errorf("task b: resume = %v, err = %v, want no resume", ok, err)
 	}
 	got, ok, err := f.s.loadContractAnswer(context.Background(), row, nil)
-	if err != nil || !ok || got != "ANSWER-MARKER" {
-		t.Fatalf("task a: answer = %q resume = %v err = %v, want ANSWER-MARKER", got, ok, err)
+	if err != nil || !ok || got.Choice != "ANSWER-MARKER" {
+		t.Fatalf("task a: answer = %q resume = %v err = %v, want ANSWER-MARKER", got.Choice, ok, err)
 	}
 }
 

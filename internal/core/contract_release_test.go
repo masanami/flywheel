@@ -197,6 +197,7 @@ func TestPollContractRuns_ReturningToAnEarlierPRRecreatesAnApprovableRelease(t *
 	f.setPR(1, reviewPRURL, "open", "main")
 	f.setPR(2, reviewPRURL2, "open", "main")
 	f.j5.checks.prs["o/r#2"] = prChecks("open", checkDone)
+	f.agent.ReworkLimit = 3 // 差し戻しを 2 回返すところを見る（既定の 2 では、2 回目で止まる）
 	f.toVerifying(t)
 	for _, url := range []string{reviewPRURL2, reviewPRURL} {
 		if _, err := f.s.VerifyAutoJ5(context.Background(), f.j5.input(f.cycle(t, 300), &f.cid)); err != nil {

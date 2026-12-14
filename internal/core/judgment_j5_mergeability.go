@@ -4,10 +4,9 @@ package core
 //
 //   - 取得した PR の mergeable・mergeable_state を J5 の区画「PR のマージ可否」へ書く
 //   - mergeable が null（GitHub が計算中）の PR は、J5 の起動の前に設定の回数だけ取り直す
-//   - コンフリクト（mergeable=false）の open な PR があれば、J5 の判定（met・uncertain・not_met）に関わらず core が
-//     コンフリクトによる差し戻しの not_met に置き換える（課題は進行中へ戻り、ブランチの更新が差し戻しの指摘つきの追従の委譲になる。人には問わない）。
-//     置き換えた出力には元の判定（conflict_overridden_from）と J5 の元の出力（j5_output）を残し、差し戻しの
-//     上限と発生（verification_not_met）には数えない
+//   - コンフリクト（mergeable=false）の open な PR があっても、判定を置き換えない（flywheel#1975。前は core が not_met へ置き換えて差し戻していた。
+//     衝突は、入れる所でフローが宛先を取り込んで解く）。過去の置き換えの出力（conflict_overridden_from つき）は、今までどおり差し戻しの
+//     上限と発生（verification_not_met）に数えない
 //   - なお不明（null）のまま met になった課題は、承認の要約に「マージ可否は未確認」を出す
 //
 // BEHIND（base に遅れているだけ）はコンフリクトとして扱わない。取得と正規化は adapter が担い、判定は core が持つ。
@@ -125,60 +124,6 @@ func refreshUnknownMergeability(ctx context.Context, src UpstreamCheckSource, pr
 		}
 	}
 	return prs
-}
-
-// conflictFeedback はコンフリクトの PR のために core が書く差し戻しの指摘。
-func conflictFeedback(conflicts []UpstreamPullRequestChecks) string {
-	var b strings.Builder
-	b.WriteString("PR が base のブランチとコンフリクトしていてマージできない。base の最新を取り込み、コンフリクトを解消して同じブランチへ push すること（達成条件のほかの点は変えない）。")
-	for _, pr := range conflicts {
-		m, st := mergeabilityLabels(pr)
-		fmt.Fprintf(&b, "\n- %s（base: %s、mergeable=%s / mergeStateStatus=%s）", pr.URL, pr.Base, m, st)
-	}
-	return b.String()
-}
-
-// overrideForConflict は取得した PR にコンフリクトがあるとき、J5 の出力を not_met（差し戻しの指摘は conflictFeedback）へ
-// 置き換えて返し、run の保存済みの出力も同じ内容に書き換える（差し戻しの追従の委譲が、最新の J5 の run の出力から
-// 指摘を読むため）。J5 の判定が met・uncertain・not_met のどれでも置き換える。J5 が j5.md の規則に従ってコンフリクトを理由に
-// 自分で not_met を返す主な経路でも、コンフリクトによる差し戻しの印を付けて、差し戻しの上限と発生に数えないため。J5 が
-// not_met で指摘を書いていれば、コンフリクトの指摘の後ろにその指摘も残す。置き換えた出力には、J5 の元の判定
-// （conflict_overridden_from）と元の出力そのもの（j5_output）を残す。置き換えなければ nil。
-func (s *Store) overrideForConflict(ctx context.Context, runIDDisplay string, structured []byte, prs []UpstreamPullRequestChecks) ([]byte, error) {
-	conflicts := conflictingPullRequests(prs)
-	if len(conflicts) == 0 {
-		return nil, nil
-	}
-	v, ok := validateJ5Output(structured)
-	if !ok {
-		return nil, nil
-	}
-	rid, ok := parseRunID(runIDDisplay)
-	if !ok {
-		return nil, ErrValidation
-	}
-	feedback := conflictFeedback(conflicts)
-	if v.Verdict == J5VerdictNotMet && v.Feedback != nil && strings.TrimSpace(*v.Feedback) != "" {
-		feedback += "\n\n（J5 の指摘）\n" + *v.Feedback
-	}
-	out, err := json.Marshal(map[string]any{
-		"verdict":                  string(J5VerdictNotMet),
-		"reason":                   "PR が base のブランチとコンフリクトしているため、達成条件を満たさない（" + v.Reason + "）",
-		"feedback":                 feedback,
-		"conflict_overridden_from": string(v.Verdict),
-		"j5_output":                json.RawMessage(structured),
-	})
-	if err != nil {
-		return nil, err
-	}
-	err = s.db.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE run SET output = ? WHERE id = ?`, string(out), rid)
-		return err
-	})
-	if err = classifyReadWriteErr(err); err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 // loadMergeabilityUnconfirmed は課題の最新の T8 の作業ログから、マージ可否が未確認のまま完了確認待ちへ

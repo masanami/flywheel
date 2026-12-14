@@ -393,7 +393,7 @@ it("派生元の無いシステムのフローの頭には、どの版のフロ�
   );
 });
 
-it("AC-a4a73f6e・AC-e12d5c76: 小さなタブ「定義 / 実績 / ベンチマーク」があり、既定は「定義」。「実績」「ベンチマーク」はまだ無いことを出す", async () => {
+it("AC-a4a73f6e・AC-e12d5c76: 小さなタブ「定義 / 実績 / ベンチマーク」があり、既定は「定義」。「ベンチマーク」はまだ無いことを出す", async () => {
   await openDetail(detail(CUSTOM));
   const tabs = await screen.findAllByRole("tab");
   const sub = tabs.filter((t) => t.id.startsWith("flow-subtab-"));
@@ -409,9 +409,7 @@ it("AC-a4a73f6e・AC-e12d5c76: 小さなタブ「定義 / 実績 / ベンチマ�
   ]);
   expect(screen.getByTestId("flow-graph")).toBeInTheDocument();
   fireEvent.click(sub[1] as HTMLElement);
-  expect(screen.getByTestId("flow-stats-none")).toHaveTextContent(
-    "まだありません",
-  );
+  expect(screen.queryByTestId("flow-stats-none")).toBeNull();
   expect(screen.queryByTestId("flow-graph")).toBeNull();
   fireEvent.click(sub[2] as HTMLElement);
   expect(screen.getByTestId("flow-detail-bench-none")).toHaveTextContent(

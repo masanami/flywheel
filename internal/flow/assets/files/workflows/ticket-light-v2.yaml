@@ -208,7 +208,7 @@ steps:
     effort: $efforts.main
     pin_effort: true                                # #1279: 子の環境の CLAUDE_CODE_EFFORT_LEVEL にこの effort を入れる（スキルの後もこの値で走る）
     session: continue:implement                     # Q11: 差し戻し系の既定は continue（shadow の M1・M3 で見直す）
-    with: { failure: $edge.failure }
+    with: { failure: $edge.failure, note: $edge.note }
     output: schemas/fix-result.json
     budget_usd: 8
     timeout: 60m
@@ -324,7 +324,7 @@ steps:
     requested_action: 品質ゲートが落ちた（落ちた出力の末尾は、この待ちの詳細）。変更の中身が原因なら fix（落ちた出力を付けて、直すステップへ回す）。変更と関係しない原因（機械が混んでいた・入出力のエラー・不安定な試験）と読めるなら rerun（品質ゲートだけを回し直す。コミットが同じなら、宣言の回し直し用のコマンドで落ちた分だけを回す）。止めるなら abort
     inputs: [fix, rerun, abort]
     on:
-      fix: { goto: fix, with: { failure: $steps.quality.failure_excerpt },
+      fix: { goto: fix, with: { failure: $steps.quality.failure_excerpt, note: $gate.note }, note: optional,
              limit: rework, exhausted: { fail: quality_gate_red } }
       rerun: { goto: quality, limit: quality_rerun, exhausted: { fail: quality_gate_rerun_exhausted } }
       abort: { fail: quality_gate_red }
@@ -366,7 +366,7 @@ steps:
       green: { goto: linux-ci, with: { always: "false" } }                        # PR の CI が通った（機械の検査は済んだ）。Linux で壊れうる変更のときだけ、規則どおり linux-ci を回す（#1536）
       none:  { goto: linux-ci, with: { always: $steps.check-where.ci_always } }   # CI 未設定。宣言が ci なら、linux-ci が規則に関わらず起動を試みる（起動できる CI が無ければ skipped_no_ci の記録を残して進む）
       skipped: { goto: linux-ci, with: { always: $steps.check-where.ci_always } }   # #363: 宣言が after-merge。PR では CI が走らない。宣言が ci なら、linux-ci が PR の先頭で CI を 1 回回す
-      red:   { goto: fix, with: { failure: $steps.ci.failure_log_excerpt },
+      red:   { goto: fix, with: { failure: $steps.ci.failure_log_excerpt, note: "" },
                limit: rework, exhausted: { fail: ci_red } }
       red_no_log: { gate: ci-pending }              # #278: 何を直すかの入力が無いので fix へ送らない（W1）
       timeout: { retry: 1, exhausted: { gate: ci-pending } }   # Q10: 失敗にせずラウンドを区切る
@@ -392,7 +392,7 @@ steps:
     kind: select
     value: $steps.linux-ci.outcome
     on:
-      failed: { goto: fix, with: { failure: $steps.linux-ci.failure_log_excerpt },
+      failed: { goto: fix, with: { failure: $steps.linux-ci.failure_log_excerpt, note: "" },
                 limit: rework, exhausted: { fail: linux_ci_red } }
       not_needed: review                            # 以下は来ない（select は値のすべてに行き先を求める）。linux-ci の行き先と同じにしてある
       disabled: review
@@ -593,7 +593,7 @@ steps:
       報告が表示されていない場合は、報告を取れていません。実行記録 .flywheel/flow/runs/<実行の識別>/ と flywheel flow status <実行の識別> のコマンドで確かめ、判断に必要な情報がそろうまでは続行しないでください。
     inputs: [follow-decision, abort]
     on:
-      follow-decision: { goto: fix, with: { failure: $gate.note } }  # 人の指示文を修正ステップへ
+      follow-decision: { goto: fix, with: { failure: $gate.note, note: "" } }  # 人の指示文を修正ステップへ
       abort: { fail: aborted_by_human }
 
   implement-deviation:                              # 実装の途中（レビューの前）の逸脱の待ち。design-deviation と同じ形で、follow-decision の行き先だけが違う（implement-fix → レビュー）

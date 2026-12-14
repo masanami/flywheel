@@ -6,6 +6,7 @@ import { ErrorText } from "../../parts/ErrorText.tsx";
 import { Loading } from "../../parts/Loading.tsx";
 import type { Query, Route } from "../../shell/route.ts";
 import { type ScreenData, useTargetLoad } from "../../shell/useScreenData.ts";
+import { CompareTab } from "./CompareTab.tsx";
 import { FlowDetailTab } from "./FlowDetailTab.tsx";
 import { FlowList } from "./FlowList.tsx";
 import { FlowTree } from "./FlowTree.tsx";
@@ -13,7 +14,6 @@ import { type CopyControl, CopyNoticeView, useFlowCopy } from "./copy.tsx";
 import { groupFlows } from "./model.ts";
 import {
   BENCH_NONE_TEXT,
-  COMPARE_NONE_TEXT,
   DETAIL_EMPTY_TEXT,
   FLOWS_LEAD,
   FLOWS_TITLE,
@@ -135,7 +135,7 @@ export function FlowsScreen({
   );
 }
 
-// タブの中身。「比較」「ベンチマーク」はまだ無いことを示す文。「詳細」はフローを選ぶまで促す文。
+// タブの中身。「ベンチマーク」はまだ無いことを示す文。「比較」は実績の表。「詳細」はフローを選ぶまで促す文。
 function FlowsPanel({
   tab,
   flow,
@@ -158,7 +158,7 @@ function FlowsPanel({
   go: (r: Route, opts?: { replace?: boolean }) => void;
 }) {
   if (tab === "compare")
-    return <p data-testid="flow-compare-none">{COMPARE_NONE_TEXT}</p>;
+    return <CompareTab agentName={agentName} flows={result} />;
   if (tab === "bench")
     return <p data-testid="flow-bench-none">{BENCH_NONE_TEXT}</p>;
   if (tab === "detail" && flow === undefined)

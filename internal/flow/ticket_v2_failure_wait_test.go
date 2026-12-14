@@ -223,3 +223,42 @@ func TestTicketV2ReviewContinueAbortFailsWithAbortedByCaller(t *testing.T) {
 		t.Errorf("failure reason = %q, want aborted_by_caller", got)
 	}
 }
+
+// quality-failed の rerun に添え書きが付いても、断らずに品質ゲートを回し直す（flywheel#1954）。契約の出力は note_delivered: false で、
+// 添えた文がどのステップにも届かなかったことを知らせる。添え書きの無い resume の出力には note_delivered が無い。
+func TestTicketV2QualityFailedNoteOnRerunIsAcceptedAndReportedUndelivered(t *testing.T) {
+	f := newV2Fixture(t, analyzeV2("no", "no"), implementOKV2(), reviewCleanV2(), commitOK())
+	f.qualityFails(false)
+	id := f.startV2()
+	f.waitGate(id, "quality-failed")
+	doc, errOut, code := f.resume(ResumeOptions{ID: id, Unit: mainUnit, Input: "rerun", HasInput: true, Note: "ただの理由", HasNote: true, PermissionMode: "auto", DelegatedRun: "R-resume"})
+	if code != ExitOK {
+		t.Fatalf("resume exit %d\n%s", code, errOut)
+	}
+	if doc.NoteDelivered == nil || *doc.NoteDelivered {
+		t.Fatalf("note_delivered = %v, want false (rerun takes no note)", doc.NoteDelivered)
+	}
+	f.reviewWait(id)
+	mustContainAll(t, strings.Join(f.lightEvents(id).all, " "), "quality-failed:rerun→quality", "quality:pass→publish")
+}
+
+func TestTicketV2QualityFailedNoteOnFixIsReportedDelivered(t *testing.T) {
+	// 5 回目の claude 呼び出しが fix（analyze・implement・self-review・commit の次）。fix は deviation で止めて、入力だけを見る。
+	f := newV2Fixture(t, analyzeV2("no", "no"), implementOKV2(), reviewCleanV2(), commitOK(), fixDeviationV2("stop"))
+	f.qualityFails(false)
+	id := f.startV2()
+	f.waitGate(id, "quality-failed")
+	doc, errOut, code := f.resume(ResumeOptions{ID: id, Unit: mainUnit, Input: "fix", HasInput: true, Note: "lint を直して", HasNote: true, PermissionMode: "auto", DelegatedRun: "R-resume"})
+	if code != ExitOK {
+		t.Fatalf("resume exit %d\n%s", code, errOut)
+	}
+	if doc.NoteDelivered == nil || !*doc.NoteDelivered {
+		t.Fatalf("note_delivered = %v, want true (fix takes the note)", doc.NoteDelivered)
+	}
+	f.waitGate(id, "design-deviation")
+	// 直すステップの入力に、落ちた出力（failure。偽の品質ゲートが出す目印の行）と添えた文（note）の両方が入る。
+	got := f.callStdin(5)
+	if !strings.Contains(got, `"note": "lint を直して"`) || !strings.Contains(got, "FAILED-GATE-OUTPUT-MARKER") {
+		t.Errorf("the fix step was not given the failed output and the note:\n%s", got)
+	}
+}
