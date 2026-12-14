@@ -127,7 +127,7 @@ func TestCopyFlowAtTheSameTimeNeverGivesTheSameNames(t *testing.T) {
 	}
 }
 
-// 主の AI が codex のワークスペースで組み込みの impl-heavy を複製すると、複製される元は ticket-codex になる。結果の source_name は
+// 主の AI が codex のワークスペースで組み込みの impl-heavy を複製すると、複製される元は impl-heavy-codex になる。結果の source_name は
 // 実際に複製した元の名前（頼まれた名前でなく）で、派生元の記録 derived_from.name と同じ。
 func TestCopyFlowNamesTheDefinitionActuallyCopiedWhenThePrimaryEngineIsCodex(t *testing.T) {
 	t.Parallel()
@@ -138,8 +138,8 @@ func TestCopyFlowNamesTheDefinitionActuallyCopiedWhenThePrimaryEngineIsCodex(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.SourceName != "ticket-codex" {
-		t.Fatalf("source_name = %q, want ticket-codex", res.SourceName)
+	if res.SourceName != "impl-heavy-codex" {
+		t.Fatalf("source_name = %q, want impl-heavy-codex", res.SourceName)
 	}
 	b, err := os.ReadFile(filepath.Join(res.Path, "flow.json"))
 	if err != nil {

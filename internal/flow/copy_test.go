@@ -287,7 +287,7 @@ func TestFlowCopyTakesTheWorkspaceReplacementOfABuiltin(t *testing.T) {
 	}
 }
 
-// Codex を主にしたワークスペースでは、委譲と同じくシステムの ticket を ticket-codex と読んで複製する。
+// Codex を主にしたワークスペースでは、委譲と同じくシステムの impl-heavy を impl-heavy-codex と読んで複製する。
 func TestFlowCopyInACodexWorkspaceResolvesTheNameLikeDelegation(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "5.4.0")
@@ -300,7 +300,7 @@ func TestFlowCopyInACodexWorkspaceResolvesTheNameLikeDelegation(t *testing.T) {
 	if out != dir+"\n" {
 		t.Errorf("stdout = %q", out)
 	}
-	if _, from := readFlowJSON(t, dir); from["name"] != "ticket-codex" || from["lineage"] != "ticket-codex" {
+	if _, from := readFlowJSON(t, dir); from["name"] != "impl-heavy-codex" || from["lineage"] != "impl-heavy-codex" {
 		t.Errorf("derived_from = %v", from)
 	}
 	env, _, errb := f.env()

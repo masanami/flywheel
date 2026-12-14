@@ -43,15 +43,11 @@ func TestPluginCopiesAreUnderScriptsLibAndNotDirectlyUnderScripts(t *testing.T) 
 // flywheel#1867 で、引退した ticket・ticket-light とその E2E の指示文は消し、名前を変えた reflect・reflect-codex（id が変わった）は外した。
 func TestSHA256SumsRowsOfWhatS6DoesNotChangeAreAsBefore(t *testing.T) {
 	before := map[string]string{
-		"workflows/ticket-codex.yaml":                     "b1c79367d35ba0ffeab5e1aecce570b622a29231ba7620b923399be1359d6d0d",
-		"workflows/ticket-codex-claude-review.yaml":       "82352d1a456f9ecbc28ce5910aad5dca40e905dfc4218ec8c20512f3383c7483",
-		"workflows/ticket-light-codex.yaml":               "97b53f7d8b8fb8d6ad0a9d0adc993741c31c7e8c3826f6c85486ea690e768f4d",
-		"workflows/ticket-light-codex-claude-review.yaml": "0bac5ea1ffed707fc51b7f42902424930bb5e9a84ca34a8822072618f05f8ce2",
-		"workflows/scripts/quality-gate.sh":               "cde60f28cb4264f3384a4c49da3fe773666f3427739317a78658f1977fcb8aa6",
-		"workflows/scripts/ci-wait-pr.sh":                 "d3da0ac3b6a4c3a98a8e4367e6047853b8c2df08f0d40b1398306044402fa309",
-		"workflows/scripts/promotion-gate.sh":             "39ea3e2cdb21fb2d2ab118204fd13ea8bb0b45d9bfd1a8c5cbd7dc12e821a0c4",
-		"workflows/scripts/workspace-quality-gate.sh":     "f3c29a89b7562711c2952f7b0d0f45946cc5b9175df94ee8eb7caeb99142cf6a",
-		"workflows/scripts/lib/declarations.sh":           "c37d2b9c97a7e8d70b52333e59e46c96922b86db2907c3d9dcac9c13a013b1d8",
+		"workflows/scripts/quality-gate.sh":           "cde60f28cb4264f3384a4c49da3fe773666f3427739317a78658f1977fcb8aa6",
+		"workflows/scripts/ci-wait-pr.sh":             "d3da0ac3b6a4c3a98a8e4367e6047853b8c2df08f0d40b1398306044402fa309",
+		"workflows/scripts/promotion-gate.sh":         "39ea3e2cdb21fb2d2ab118204fd13ea8bb0b45d9bfd1a8c5cbd7dc12e821a0c4",
+		"workflows/scripts/workspace-quality-gate.sh": "f3c29a89b7562711c2952f7b0d0f45946cc5b9175df94ee8eb7caeb99142cf6a",
+		"workflows/scripts/lib/declarations.sh":       "c37d2b9c97a7e8d70b52333e59e46c96922b86db2907c3d9dcac9c13a013b1d8",
 	}
 	sums := string(assets.Sums())
 	for name, want := range before {

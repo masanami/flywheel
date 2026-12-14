@@ -17,19 +17,16 @@ const (
 
 // builtinPurposes は組み込みのフローの名前 → 用途。ワークスペースの定義は、系統の名前（複製の元をたどった組み込みの名前）で引く。
 var builtinPurposes = map[string]string{
-	"impl":                             PurposeImplement,
-	"impl-codex":                       PurposeImplement,
-	"impl-heavy":                       PurposeImplement,
-	"impl-minimal":                     PurposeImplement,
-	"ticket-codex":                     PurposeImplement,
-	"ticket-codex-claude-review":       PurposeImplement,
-	"ticket-light-codex":               PurposeImplement,
-	"ticket-light-codex-claude-review": PurposeImplement,
-	reflectFlowName:                    PurposePromote,
-	reflectCodexFlowName:               PurposePromote,
-	SpecDraftFlow:                      PurposeSpecDraft,
-	SpecDraftCodexFlow:                 PurposeSpecDraft,
-	SpecDraftV2Flow:                    PurposeSpecDraft,
+	"impl":               PurposeImplement,
+	"impl-codex":         PurposeImplement,
+	"impl-heavy":         PurposeImplement,
+	"impl-minimal":       PurposeImplement,
+	"impl-heavy-codex":   PurposeImplement,
+	reflectFlowName:      PurposePromote,
+	reflectCodexFlowName: PurposePromote,
+	SpecDraftFlow:        PurposeSpecDraft,
+	SpecDraftCodexFlow:   PurposeSpecDraft,
+	SpecDraftV2Flow:      PurposeSpecDraft,
 }
 
 // purposeOf は系統の名前から用途を返す。古い名前の系統（名前を変える前に複製した定義）は、いまの名前で引く。

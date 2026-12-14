@@ -968,13 +968,12 @@ const MaxFlowReasonRunes = 2000
 
 // flowDisplayNames は flow の識別子の表示名の表（判断点の入力と計画の本文で使う）。表に無い識別子は識別子だけで出す。
 var flowDisplayNames = map[string]string{
-	"impl":                       "標準の実装",
-	"impl-codex":                 "標準の実装（Codex 主体・Claude 別系統レビュー）",
-	"impl-heavy":                 "重い実装（設計・E2E・受入基準と試験の対応表つき）",
-	"impl-minimal":               "最小の実装",
-	"ticket-codex":               "標準の実装（Codex 主体）",
-	"ticket-codex-claude-review": "標準の実装（Codex 主体・Claude 別系統レビュー）",
-	mergeToDefaultFlowName:       "統合ブランチを既定ブランチへ入れる",
+	"impl":                 "標準の実装",
+	"impl-codex":           "標準の実装（Codex 主体・Claude 別系統レビュー）",
+	"impl-heavy":           "重い実装（設計・E2E・受入基準と試験の対応表つき）",
+	"impl-minimal":         "最小の実装",
+	"impl-heavy-codex":     "重い実装（Codex 主体・Claude 別系統レビュー）",
+	mergeToDefaultFlowName: "統合ブランチを既定ブランチへ入れる",
 }
 
 // flowLabel は「<名前>（<識別子>）」（表に無い識別子は識別子だけ）。

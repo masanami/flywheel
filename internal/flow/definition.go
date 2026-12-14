@@ -197,8 +197,7 @@ func builtinForEngine(name, provider string) (string, error) {
 	case "impl":
 		return "impl-codex", nil
 	case "impl-heavy":
-		// impl-heavy の Codex 主体の形（impl-heavy-codex）を作るまでは、いまの Codex 主体の標準（ticket-codex）で動かす。
-		return "ticket-codex", nil
+		return "impl-heavy-codex", nil
 	case "merge-to-default":
 		return "merge-to-default-codex", nil
 	case SpecDraftFlow:

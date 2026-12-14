@@ -220,25 +220,24 @@ func TestFlowShowEmitsThePromptTextAndNullsForMissingValues(t *testing.T) {
 func TestFlowListAndShowEmitThePurposeAndTheEngine(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "5.3.0")
-	f.copyFlow("ticket-codex-claude-review", "mine")
+	f.copyFlow("impl-heavy-codex", "mine")
 	f.copyFlow("merge-to-default", "my-reflect")
 	f.placeFlow("hello", "hello") // 組み込みを元にしない定義
 	flows := f.listFlows()
 
 	for name, want := range map[string][2]any{
-		"impl":                             {"implement", "claude"},
-		"impl-heavy":                       {"implement", "claude"},
-		"impl-minimal":                     {"implement", "claude"},
-		"ticket-codex":                     {"implement", "codex"},
-		"ticket-codex-claude-review":       {"implement", "codex"}, // codex のステップのほうが多い
-		"ticket-light-codex-claude-review": {"implement", "codex"},
-		"merge-to-default":                 {"promote", "claude"},
-		"merge-to-default-codex":           {"promote", "codex"},
-		"spec-draft":                       {"spec_draft", "claude"},
-		"spec-draft-codex":                 {"spec_draft", "codex"},
-		"mine":                             {"implement", "codex"},
-		"my-reflect":                       {"promote", "claude"},
-		"hello":                            {nil, "claude"},
+		"impl":                   {"implement", "claude"},
+		"impl-heavy":             {"implement", "claude"},
+		"impl-minimal":           {"implement", "claude"},
+		"impl-codex":             {"implement", "codex"}, // codex のステップのほうが多い
+		"impl-heavy-codex":       {"implement", "codex"},
+		"merge-to-default":       {"promote", "claude"},
+		"merge-to-default-codex": {"promote", "codex"},
+		"spec-draft":             {"spec_draft", "claude"},
+		"spec-draft-codex":       {"spec_draft", "codex"},
+		"mine":                   {"implement", "codex"},
+		"my-reflect":             {"promote", "claude"},
+		"hello":                  {nil, "claude"},
 	} {
 		e := listed(t, flows, name)
 		if e["purpose"] != want[0] || e["engine"] != want[1] {

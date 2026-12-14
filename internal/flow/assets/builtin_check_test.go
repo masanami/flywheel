@@ -26,7 +26,7 @@ func TestEveryEmbeddedWorkflowPassesTheDefinitionCheck(t *testing.T) {
 		seen[id] = true
 		t.Run(id, func(t *testing.T) { validateEmbedded(t, id) })
 	}
-	for _, id := range []string{"impl", "impl-heavy", "impl-minimal", "ticket-codex", "ticket-light-codex", "merge-to-default", "merge-to-default-codex", "spec-draft", "spec-draft-codex"} {
+	for _, id := range []string{"impl", "impl-heavy", "impl-minimal", "impl-codex", "impl-heavy-codex", "merge-to-default", "merge-to-default-codex", "spec-draft", "spec-draft-codex"} {
 		if !seen[id] {
 			t.Errorf("embedded definition %q is not among the checked definitions", id)
 		}

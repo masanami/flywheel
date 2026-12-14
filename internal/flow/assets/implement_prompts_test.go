@@ -40,7 +40,7 @@ var fixedTmpPath = regexp.MustCompile(`/tmp/[A-Za-z0-9_.-]+`)
 // 実装系の指示文は、一時のファイルを実行ごとの mktemp -d のディレクトリ（TMPDIR を尊重）に置くよう決め、
 // 固定の /tmp 直下の名前を使う指示を含まない（並列の実行が結果を取り違えない）。
 func TestImplementPromptsUseRunScopedTempDir(t *testing.T) {
-	names := []string{"ticket-implement.md", "ticket-light-implement.md", "codex-ticket-implement.md", "codex-ticket-light-implement.md"}
+	names := []string{"ticket-implement.md", "ticket-light-implement.md", "impl-heavy-codex-implement.md"}
 	for _, name := range names {
 		s := embeddedPrompt(t, name)
 		if !strings.Contains(s, `mktemp -d "${TMPDIR:-/tmp}/`) {

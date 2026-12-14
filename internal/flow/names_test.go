@@ -23,6 +23,11 @@ var renamedCases = map[string]string{
 	"ticket-minimal":  "impl-minimal",
 	"reflect":         "merge-to-default",
 	"reflect-codex":   "merge-to-default-codex",
+	// Codex 主体の 4 本（引退。Codex 主体の形へ読み替える）
+	"ticket-codex":                     "impl-heavy-codex",
+	"ticket-codex-claude-review":       "impl-heavy-codex",
+	"ticket-light-codex":               "impl-codex",
+	"ticket-light-codex-claude-review": "impl-codex",
 }
 
 // 本物の資材には古い名前の定義が無く、読み替え先のいまの名前の定義がある。主の AI が codex なら、読み替えた先をさらに Codex 主体の版へ選ぶ。
@@ -39,14 +44,14 @@ func TestRenamedBuiltinsPointAtCurrentDefinitionsOnly(t *testing.T) {
 			t.Errorf("%s reads as %s, which is not a builtin: %v", old, current, err)
 		}
 	}
-	for old, want := range map[string]string{"ticket": "ticket-codex", "ticket-v2": "ticket-codex", "ticket-light": "impl-codex",
+	for old, want := range map[string]string{"ticket": "impl-heavy-codex", "ticket-v2": "impl-heavy-codex", "ticket-light": "impl-codex", "ticket-codex": "impl-heavy-codex", "ticket-light-codex-claude-review": "impl-codex",
 		"ticket-light-v2": "impl-codex", "reflect": "merge-to-default-codex", "reflect-codex": "merge-to-default-codex", "ticket-minimal": "impl-minimal"} {
 		got, err := builtinForEngine(realRenamedBuiltins[old], "codex")
 		if err != nil || got != want {
 			t.Errorf("codex: %s runs as %q (%v), want %s", old, got, err, want)
 		}
 	}
-	// 試験の間だけ外している ticket・ticket-light（retired_fixture_test.go）のほかは、試験の中でも同じ表で読み替える。
+	// 試験の間だけ外している引退したフロー（retired_fixture_test.go）のほかは、試験の中でも同じ表で読み替える。
 	for old, current := range renamedCases {
 		if slices.Contains(retiredFixtureNames, old) {
 			continue
