@@ -17,8 +17,8 @@ import { Loading } from "../../parts/Loading.tsx";
 import { type Query, type Route, hrefOf } from "../../shell/route.ts";
 import { useTargetLoad } from "../../shell/useScreenData.ts";
 import { FlowGraph, GraphLegend } from "./FlowGraph.tsx";
-import type { EditCtx } from "./StepEdit.tsx";
 import { StatsTab } from "./StatsTab.tsx";
+import type { EditCtx } from "./StepEdit.tsx";
 import { CheckResult, LockedExplain, StepPanel } from "./StepPanel.tsx";
 import { CopyButton, type CopyControl, SelectableGuide } from "./copy.tsx";
 import {
