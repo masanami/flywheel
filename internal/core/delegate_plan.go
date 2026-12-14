@@ -366,12 +366,25 @@ func activeSideDelegationCount(ctx context.Context, tx *sql.Tx) (int, error) {
 	return countActiveDelegations(ctx, tx, delegate, runSideCond(ctx, specContractRunWhere), runSideCond(ctx, specRunWhere))
 }
 
+// terminalChallengeStatuses は、課題の状態が終わり（done・withdrawn）であることの条件（c は challenge）。
+// 終わった課題に開いたまま残った実行の記録は、動いていないので作業中の一覧にも同時に走らせる数にも入れない。
+const terminalChallengeStatuses = `('done', 'withdrawn')`
+
+// notTerminalChallengeWhere は、列 col の課題が終わりの状態でない条件。
+func notTerminalChallengeWhere(col string) string {
+	return col + ` NOT IN (SELECT id FROM challenge WHERE status IN ` + terminalChallengeStatuses + `)`
+}
+
+// notTerminalContractRunWhere は、契約の実行 k（課題 c を JOIN 済み）が、終わった課題に開いたまま残った実行でない条件。
+// 完了の課題の反映の依頼（kind が reflect）は、完了の後に正しく動く実行なので外さない。
+const notTerminalContractRunWhere = `NOT (c.status = 'withdrawn' OR (c.status = 'done' AND k.kind <> 'reflect'))`
+
 func countActiveDelegations(ctx context.Context, tx *sql.Tx, delegateCond, contractCond, runCond string) (int, error) {
 	var n int
-	err := tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM run WHERE kind = 'delegate' AND result IS NULL`+delegateCond+`)
+	err := tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM run WHERE kind = 'delegate' AND result IS NULL AND `+notTerminalChallengeWhere("challenge_id")+delegateCond+`)
 		+ (SELECT COUNT(*) FROM (SELECT k.challenge_id, COALESCE(k.task_id, 0) FROM contract_run k JOIN challenge c ON c.id = k.challenge_id
-			WHERE k.ended_at IS NULL AND NOT `+contractRunReviewWaitWhere+` AND NOT `+ownerWaitContractRunWhere+` AND NOT `+endRecordedContractRunWhere+contractCond+`
-			UNION SELECT challenge_id, COALESCE(task_id, 0) FROM run WHERE kind = 'contract' AND result IS NULL`+runCond+`))`).Scan(&n)
+			WHERE k.ended_at IS NULL AND `+notTerminalContractRunWhere+` AND NOT `+contractRunReviewWaitWhere+` AND NOT `+ownerWaitContractRunWhere+` AND NOT `+endRecordedContractRunWhere+contractCond+`
+			UNION SELECT challenge_id, COALESCE(task_id, 0) FROM run WHERE kind = 'contract' AND result IS NULL AND `+notTerminalChallengeWhere("challenge_id")+runCond+`))`).Scan(&n)
 	return n, err
 }
 

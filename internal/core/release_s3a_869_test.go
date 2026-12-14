@@ -84,6 +84,8 @@ func TestS3a869_BeginReflectRunWritesNothingWhenTheParallelLimitIsReached(t *tes
 	t.Parallel()
 	f := newReflFixture(t)
 	other := f.secondCid(t)
+	// 別の課題の動いている実行で枠が埋まる（完了の課題に開いたまま残った実行は数えない）。
+	execForTest(t, f.s, `UPDATE challenge SET status = 'in_progress' WHERE id = ?`, other)
 	insertOpenContractRun(t, f.s, other, "ext-other")
 	var row *operationRow
 	readForTest(t, f.s, func(tx *sql.Tx) (err error) {
