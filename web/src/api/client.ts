@@ -18,6 +18,8 @@ import type {
   FlowCopyResponse,
   FlowDetailResponse,
   FlowListResponse,
+  FlowProblem,
+  FlowSaveResponse,
   GoalAddRequest,
   GoalEditRequest,
   GoalListResponse,
@@ -54,16 +56,19 @@ import type {
 async function failure(res: Response, what: string): Promise<ApiError> {
   let code = "internal_error";
   let message = `${what}: ${res.status}`;
+  let problems: FlowProblem[] = [];
   try {
     const body = (await res.json()) as {
-      error?: { code?: unknown; message?: unknown };
+      error?: { code?: unknown; message?: unknown; problems?: unknown };
     } | null;
     if (typeof body?.error?.code === "string") code = body.error.code;
     if (typeof body?.error?.message === "string") message = body.error.message;
+    if (Array.isArray(body?.error?.problems))
+      problems = body.error.problems as FlowProblem[];
   } catch {
     // 本文が JSON でない失敗（逆プロキシの応答など）は status だけで扱う
   }
-  return new ApiError(code, message, res.status);
+  return new ApiError(code, message, res.status, problems);
 }
 
 // 読み取りは GET（SSE は EventSource）。書き込みは下の post だけで、呼ぶのは計画の承認・フローの複製・完了確認・「サイクルを回す」・対話の欄・画面のボタン（選ぶだけの回答・取り込み・サイクルを止める）の POST に限る。
@@ -253,6 +258,25 @@ export interface ScreenWriteApi {
   ): Promise<GoalResponse>;
   // フローの複製（元の内部の名前を渡す。本文は無い。置き場はこのエージェントのカスタム。コミットの結果は応答の commit）。
   flowCopy(name: string, flow: string): Promise<FlowCopyResponse>;
+  // フローの保存（プロンプトと上限の直し。version は詳細を読んだときの definition_version）。検査で拒まれたら ApiError の problems、
+  // バージョンが違えば 409。
+  flowSave(
+    name: string,
+    flow: string,
+    req: FlowSaveRequest,
+  ): Promise<FlowSaveResponse>;
+}
+
+// 保存の本文（internal/server/flows.go の flowSaveBody と同じ欄だけ）。
+export interface FlowSaveStepRequest {
+  prompt?: string;
+  budget_usd?: number;
+  timeout?: string;
+}
+export interface FlowSaveRequest {
+  version: string;
+  steps: Record<string, FlowSaveStepRequest>;
+  limits: Record<string, number>;
 }
 
 export type ApiClient = ReadApi &
@@ -393,6 +417,11 @@ const screenWriteApi: ScreenWriteApi = {
     post<FlowCopyResponse>(
       `${ws(name)}/flows/${encodeURIComponent(flow)}/copy`,
     ),
+  flowSave: (name, flow, req) =>
+    post<FlowSaveResponse>(
+      `${ws(name)}/flows/${encodeURIComponent(flow)}/save`,
+      req,
+    ),
   goalWithdraw: (name, id, req) =>
     post<GoalResponse>(
       `${ws(name)}/goals/${encodeURIComponent(id)}/withdraw`,
@@ -463,6 +492,7 @@ export const api: ApiClient = {
   goalEdit: (n, i, r) => impl.goalEdit(n, i, r),
   goalWithdraw: (n, i, r) => impl.goalWithdraw(n, i, r),
   flowCopy: (n, f) => impl.flowCopy(n, f),
+  flowSave: (n, f, r) => impl.flowSave(n, f, r),
 };
 
 export const eventsPath = "/api/v1/events";
