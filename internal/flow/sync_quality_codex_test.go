@@ -146,7 +146,7 @@ func TestCodexTicketsLandSyncConflictThenQualityFailureIsFixedAndOnlyThePassingH
 			c.waitReview(id)
 
 			joined := strings.Join(c.f.lightEvents(id).all, " ")
-			for _, want := range []string{"land-sync:synced→quality", "quality:fail→quality-failed", "quality-failed:fix→fix", "quality:pass→publish", "publish:updated→ci", "linux-ci:not_needed→review"} {
+			for _, want := range []string{"land-sync:synced→quality", "quality:fail→quality-failed", "quality-failed:fix→fix", "quality:pass→publish", "publish:updated→ci", "linux-ci:not_needed→sync-ci"} {
 				if !strings.Contains(joined, want) {
 					t.Errorf("transitions lack %q: %s", want, joined)
 				}

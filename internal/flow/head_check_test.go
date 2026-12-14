@@ -99,7 +99,7 @@ func TestRespondNoChangeAfterAHumanPushRerunsQualityOnTheNewHead(t *testing.T) {
 	f.reviewWait(id)
 
 	joined := strings.Join(f.lightEvents(id).all, " ")
-	for _, want := range []string{"respond:no_change→head-check", "head-check:moved→quality", "quality:pass→publish", "publish:updated→ci", "ci:green→linux-ci", "linux-ci:not_needed→review"} {
+	for _, want := range []string{"respond:no_change→head-check", "head-check:moved→quality", "quality:pass→publish", "publish:updated→ci", "ci:green→linux-ci", "linux-ci:not_needed→sync-ci"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("transitions lack %q: %s", want, joined)
 		}
@@ -152,7 +152,7 @@ func TestLandBehindSyncPassesTheQualityGateThenPushesAndHeadCheckStaysCurrent(t 
 	f.reviewWait(id)
 
 	joined := strings.Join(f.lightEvents(id).all, " ")
-	for _, want := range []string{"land:behind→land-sync", "land-sync:synced→quality", "quality:pass→publish", "publish:updated→ci", "ci:green→linux-ci", "linux-ci:not_needed→review"} {
+	for _, want := range []string{"land:behind→land-sync", "land-sync:synced→quality", "quality:pass→publish", "publish:updated→ci", "ci:green→linux-ci", "linux-ci:not_needed→sync-ci"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("transitions lack %q: %s", want, joined)
 		}
@@ -455,7 +455,7 @@ func TestHeadCheckMovedGoesToPublishWhenTheDefinitionSkipsQuality(t *testing.T) 
 	f.reviewWait(id)
 
 	joined := strings.Join(f.lightEvents(id).all, " ")
-	for _, want := range []string{"head-check:moved→publish", "publish:updated→ci", "ci:green→linux-ci", "linux-ci:not_needed→review"} {
+	for _, want := range []string{"head-check:moved→publish", "publish:updated→ci", "ci:green→linux-ci", "linux-ci:not_needed→sync-ci"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("transitions lack %q: %s", want, joined)
 		}
