@@ -225,7 +225,23 @@ test("フロー: 「一覧 / 系統樹」の切り替えは既定が一覧で、
   await expect(node("orphan").getByTestId("flow-tree-diff")).toHaveText(
     "派生元を読めません",
   );
-  await expect(tree).not.toContainText("ベンチマーク");
+  // 短い成績（ベンチマークのデフォルトの組）: 終わった実行・途中・定義を変える前・まだ回していない・用途が違う
+  await expect(page.getByTestId("flow-legend-bench")).toHaveText(
+    "数値はベンチマーク（デフォルトの組）の成績です。",
+  );
+  const bench = (name: string) => node(name).getByTestId("flow-tree-bench");
+  await expect(bench("ticket")).toHaveText("通過 8 / 10・52 分・11.4 USD");
+  await expect(bench("ticket-light")).toHaveText(
+    "通過 3 / 5・52 分・11.4 USD（途中）",
+  );
+  await expect(bench("tom-standard")).toHaveText(
+    "通過 6 / 10・52 分・11.4 USD 定義を変える前",
+  );
+  await expect(bench("hand-made")).toHaveText(
+    "ベンチマークはまだ回していません",
+  );
+  await expect(node("reflect").getByTestId("flow-tree-bench")).toHaveCount(0);
+  await expect(tree).not.toContainText(/有意|検定|差があるとは言えない/);
   // 線が描かれている（ノードの左に横線の疑似要素の枠が入る）
   const line = await item("tom-standard").evaluate(
     (el) => getComputedStyle(el, "::before").borderTopWidth,
@@ -308,4 +324,35 @@ test("フロー: 委譲先が 0 のエージェント（beta）では、コマ�
   await expect(page.getByTestId("flow-command")).toContainText(
     "--connector <委譲先の ID> --flow",
   );
+});
+
+test("フロー: 一覧に「ベンチマーク（デフォルトの組）」の列があり、定義の検査と操作の間で、系統樹と同じ短い成績か「—」を出す", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/flows");
+  for (const group of ["custom", "default", "others"]) {
+    const box = page.getByTestId(`flow-group-${group}`);
+    if (group === "others") await box.locator("summary").click();
+    await expect(box.locator("th")).toContainText([
+      "名前",
+      /^(派生元|バージョン)$/,
+      "使われ方",
+      "定義の検査",
+      "ベンチマーク（デフォルトの組）",
+      "操作",
+    ]);
+  }
+  const cell = (name: string) =>
+    page
+      .locator(`[data-testid="flow-row"][data-flow="${name}"]`)
+      .getByTestId("flow-bench");
+  await expect(cell("ticket")).toHaveText("通過 8 / 10・52 分・11.4 USD");
+  await expect(cell("ticket-light")).toHaveText(
+    "通過 3 / 5・52 分・11.4 USD（途中）",
+  );
+  await expect(cell("tom-standard")).toHaveText(
+    "通過 6 / 10・52 分・11.4 USD 定義を変える前",
+  );
+  await expect(cell("hand-made")).toHaveText("—");
+  await expectNoPageOverflow(page);
 });

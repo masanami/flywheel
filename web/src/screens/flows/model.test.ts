@@ -6,6 +6,7 @@ import { buildTree, groupFlows } from "./model.ts";
 // 名前は意味を持たない値（ふつうのフローの名前に似せない）にして、名前で振り分けていないことを確かめる。
 
 const item = (p: Partial<FlowListItem> & { name: string }): FlowListItem => ({
+  benchmark: null,
   check: {
     error_count: null,
     problems: [],

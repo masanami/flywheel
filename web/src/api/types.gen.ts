@@ -1673,6 +1673,7 @@ export interface FlowListResponse {
 }
 
 export interface FlowListItem {
+  benchmark: FlowBenchmark | null;
   check: FlowCheck;
   copyable: boolean;
   custom: boolean;
@@ -1685,6 +1686,16 @@ export interface FlowListItem {
   purpose: string | null;
   usage: FlowUsage;
   version: string | null;
+}
+
+export interface FlowBenchmark {
+  before_definition_change: boolean;
+  cost_per_trial_usd: number | null;
+  duration_seconds_per_trial: number | null;
+  in_progress: boolean;
+  passed: number;
+  run_id: string;
+  trials: number;
 }
 
 export interface FlowCheck {

@@ -34,6 +34,7 @@ const PASS = {
   unchecked_reason: null,
 };
 const row = (p: Partial<FlowListItem> & { name: string }): FlowListItem => ({
+  benchmark: null,
   check: PASS,
   copyable: true,
   custom: false,
