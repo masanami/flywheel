@@ -59,8 +59,9 @@ func TestRunCycle_DelegatesThenVerifiesInTheSameCycle(t *testing.T) {
 	if verify.Skipped || len(verify.Items) != 1 || verify.Items[0].Outcome != "met" {
 		t.Fatalf("verify phase = %+v, want J5 on the challenge that became verifying in the run phase", verify)
 	}
-	if got := fmt.Sprint(calls); got != "[J3 J5]" {
-		t.Errorf("judgment calls = %s, want [J3 J5]", got)
+	// 満たした課題は人の承認を待たずに完了へ進むので、同じサイクルの学びの段（J6）まで進む（flywheel#1975）。
+	if got := fmt.Sprint(calls); got != "[J3 J5 J6]" {
+		t.Errorf("judgment calls = %s, want [J3 J5 J6]", got)
 	}
 
 	delegates := f.delegateRuns(t)

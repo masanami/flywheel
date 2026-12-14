@@ -139,7 +139,7 @@ func holdIDOf(t *testing.T, f *svFixture, cid int64) int64 {
 	return hid
 }
 
-// 人の回答（T12）は本人確認つきのまま。登録簿に（判断点・本人確認なし）の組は無く、手を実行した後も増えない。
+// 人の回答（T12）は本人確認つきのまま。登録簿の（判断点・本人確認なし）の組は回答を受けず、手を実行した後も増えない。
 func TestSupervisorResolve_VerificationRegistryHasNoInvokerNonePair(t *testing.T) {
 	t.Parallel()
 	f := newSVFixture(t)
@@ -148,13 +148,9 @@ func TestSupervisorResolve_VerificationRegistryHasNoInvokerNonePair(t *testing.T
 	if res := f.stage(t); res.SuperviseHands[HandReverify] != 1 {
 		t.Fatalf("hands = %v, want reverify:1 (the hand must run)", res.SuperviseHands)
 	}
-	if registryAllows(ChannelInvoker, VerificationNone) {
-		t.Error("the verification registry accepts (invoker, none)")
-	}
-	for _, e := range verificationRegistry {
-		if e.Channel == ChannelInvoker {
-			t.Errorf("registry entry %+v is for the invoker", e)
-		}
+	// （判断点・本人確認なし）の組が受けるのは、保留を外した完了確認だけ（flywheel#1975）。回答は受けない。
+	if registryPermits(ChannelInvoker, VerificationNone, actionAnswer) || registryPermits(ChannelInvoker, VerificationNone, actionAnswerPlan) {
+		t.Error("the verification registry lets the invoker answer a hold")
 	}
 	// 通常の遷移の入口は、T20 を引けない（制限つきの行は専用の書き込みだけ）。
 	if _, ok := Lookup(StatusAwaitingHuman, OpSupervisorResolve); ok {

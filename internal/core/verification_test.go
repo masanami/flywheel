@@ -43,8 +43,9 @@ func TestVerificationRegistry_CLITTYConfirmAllowedAndOthersRejected(t *testing.T
 
 func TestVerificationRegistry_HasCLITTYConfirmRelayedChatRelayedAndUINone(t *testing.T) {
 	t.Parallel()
-	if len(verificationRegistry) != 4 {
-		t.Fatalf("len(verificationRegistry) = %d, want 4", len(verificationRegistry))
+	// 5 つ目は、完了の検証の後に core が自分で完了へ進める口の (invoker, none)。受けるのは保留を外した完了確認だけ（flywheel#1975）。
+	if len(verificationRegistry) != 5 {
+		t.Fatalf("len(verificationRegistry) = %d, want 5", len(verificationRegistry))
 	}
 	if !registryAllows(ChannelUI, VerificationNone) || !registryAllows(ChannelCLI, VerificationRelayed) {
 		t.Fatal("want (ui, none) to be allowed")
