@@ -207,7 +207,7 @@ func TestCheckPromptSizes_ExactLimitPasses_OneByteOverFails(t *testing.T) {
 		"j10.md":  6144,
 		"j2.md":   24179,
 		"j3.md":   8192,
-		"j5.md":   17539,
+		"j5.md":   18101,
 		"j6.md":   6583,
 		"j8.md":   8192,
 		"sv.md":   9934,
@@ -1286,5 +1286,34 @@ func TestSVPrompt_AC362_ChildQuestionSectionIsUnchanged(t *testing.T) {
 	const want = "15449d3d1be7c7b07d0069ac8c87a678748122a79d812a743bdbbc45f7e96bd3"
 	if got := hex.EncodeToString(sum[:]); got != want {
 		t.Errorf("the child question section sha256 = %s, want %s", got, want)
+	}
+}
+
+// TestJ5Prompt_PlanExcludedCriteriaAreNotJudged は、j5.md が、判定の基準は区画「達成条件」で課題の説明の元の達成条件ではない旨と、
+// 承認済みの計画が範囲の外とした元の達成条件の項目は確かめず、満たしていない理由にも判断できない問いにもしない旨を述べることを確かめる。
+func TestJ5Prompt_PlanExcludedCriteriaAreNotJudged(t *testing.T) {
+	ins, err := Instructions(core.JudgmentJ5)
+	if err != nil {
+		t.Fatalf("Instructions(J5): %v", err)
+	}
+	var criteria, plan string
+	for _, l := range strings.Split(ins, "\n") {
+		if strings.HasPrefix(l, "- 「達成条件」:") {
+			criteria = l
+		}
+		if strings.HasPrefix(l, "- 「承認済みの計画の本文」") {
+			plan = l
+		}
+	}
+	if criteria == "" || plan == "" {
+		t.Fatalf("j5.md lacks the 「達成条件」 bullet (%q) or the plan bullet (%q)", criteria, plan)
+	}
+	if want := "判定の基準はこの区画で、区画「課題」の説明に残る元の達成条件ではない"; !strings.Contains(criteria, want) {
+		t.Errorf("the 「達成条件」 bullet lacks %q:\n%s", want, criteria)
+	}
+	for _, want := range []string{"範囲の外とした", "達成条件から外す項目", "その項目を確かめない", "満たしていない理由にも", "判断できない問い", "人の操作待ち", "フォローアップへ回した条件（判定から外す）」と同じ"} {
+		if !strings.Contains(plan, want) {
+			t.Errorf("the plan bullet lacks %q:\n%s", want, plan)
+		}
 	}
 }
