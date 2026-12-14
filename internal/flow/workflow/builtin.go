@@ -117,6 +117,7 @@ var builtinWith = map[string][]withSpec{
 	"pull-request:" + PRActionSync: {
 		{name: "base", typ: "string", required: true},
 		{name: "expect_head", typ: "string"}, // 手元の HEAD がこの値であることを、最初に入ったときだけ確かめる（land の後の取り込みだけが渡す）
+		{name: "skip_ci", typ: "string"},     // 任意。true なら、作るマージのコミットのメッセージの本文に [skip ci] の行を足す（false・書かないなら足さない。flywheel#2010）
 	},
 	"pull-request:" + PRActionPush: {
 		{name: "pr", typ: "integer", required: true},
@@ -128,6 +129,7 @@ var builtinWith = map[string][]withSpec{
 		{name: "approved_ref", typ: "string", required: true}, // $edge で受ける（ゲートの解決からだけ届く。規則 7。例外は internal/flow/README.md「規則 7 の例外」）
 		{name: "verified_ref", typ: "string"},                 // 任意。検査を行った head と承認が一致する場合だけ入れる
 		{name: WithForbidDefaultBase, typ: "boolean"},         // 任意。真なら、既定ブランチ宛ての PR を入れない
+		{name: "skip_ci", typ: "string"},                      // 任意。true なら、squash の本文を明示して渡し、題名にも本文にも [skip ci] を含めない（false・書かないなら引数は変えない。flywheel#2010）
 	},
 	"pull-request:" + PRActionAdopt: {
 		{name: "ref", typ: "string", required: true}, // PR の URL（https://<host>/<owner>/<repo>/pull/<番号>）か、統合ブランチの名前（§5.6.3）

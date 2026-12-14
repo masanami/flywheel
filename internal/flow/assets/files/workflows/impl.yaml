@@ -13,6 +13,9 @@
 #           linux-ci が規則に関わらず PR の先頭で CI を起動して待つ）。手元の品質ゲートは、宛先の取り込みで衝突を解いたとき（sync-resolve を通ったとき）だけ回す
 #   - CI（linux-ci が起動した run）が落ちたら、機械が 1 回は自分で回し直す（retry）。それでも落ちたときだけ、直すステップ（fix）へ進む。
 #     PR の push で走った CI（ci の red）は、機械から回し直す口が無いので、今までどおりすぐ直すステップへ進む。手元の品質ゲート（quality）が落ちたときは、今までどおり待ち（quality-failed）で止まる
+#   - PR の push で CI を走らせない宣言（flywheel#2010）: 宛先の .claude-harness/pr-check.json の skip_ci_on_push が真なら、flywheel が作業ブランチへ push しうるコミットに [skip ci] を付ける。
+#     commit の後の check-where → skip-ci-mark（まだ push していない・マージでない先頭のメッセージだけを書き換える）と、取り込みの action（sync・sync-resolved・land-sync・land-sync-resolved）が作るマージのコミット。
+#     宛先へ入れる squash（land）には付けない（skip_ci を渡して、題名と本文に [skip ci] を含めない）。prompts/ticket-commit.md・prompts/sync-resolve.md は変えない
 #   - 決まった形の出力を返さなかった（invalid_output）ステップは、1 回だけやり直す（self-review-fix・fix・commit。どれも実装の会話の続きなので、
 #     同じ会話でもう一度返させる形になる。implement・self-review は会話を新しく始めるステップなので、やり直すと最初からやり直してしまう。入れていない。flywheel#1917）
 #   - 実装・直すステップ（implement・self-review-fix・fix）のプロンプトは ticket-light-v2 専用（prompts/ticket-light-v2-implement.md・-self-review-fix.md・-fix.md）。
@@ -256,12 +259,21 @@ steps:
     output: schemas/pr-check-where.json
     outcome_field: outcome
     timeout: 2m
+    on: { ok: skip-ci-mark }
+
+  skip-ci-mark:                                     # flywheel#2010: 宣言の skip_ci_on_push が真なら、まだ push していない先頭のコミットのメッセージに [skip ci] を足す（偽なら何も変えない）。品質ゲートより前に付けるので、品質ゲートが記録する先頭と push する先頭は同じ
+    kind: command
+    run: skip-ci-mark                               # scripts/skip-ci-mark.sh: push 済み・マージのコミット・[skip ci] 済みの先頭は書き換えず、理由を出力に残して進む。git だけ（AI を呼ばない）
+    with: { skip_ci: $steps.check-where.skip_ci }
+    output: schemas/skip-ci-mark.json
+    outcome_field: outcome
+    timeout: 2m
     on: { ok: sync }
 
   sync:                                             # #388: 最初のレビュー待ちの前に、宛先の最新をマージのコミットで取り込む（push はしない）
     kind: pull-request
     action: sync
-    with: { base: $steps.resolve.base }             # expect_head は渡さない（まだ PR が無く、手元の作業ブランチが正本）
+    with: { base: $steps.resolve.base, skip_ci: $steps.check-where.skip_ci }   # expect_head は渡さない（まだ PR が無く、手元の作業ブランチが正本）
     on:
       current: check-route                          # 衝突なし: 手元の品質ゲートを回すかは、宣言（check-where）で決まる
       synced:  check-route
@@ -292,7 +304,7 @@ steps:
   sync-resolved:                                    # 衝突を解いた後の取り込みの確かめ（sync と同じ action）。衝突を解くと中身が変わるので、宣言に関わらず手元の品質ゲートを通す
     kind: pull-request
     action: sync
-    with: { base: $steps.resolve.base }
+    with: { base: $steps.resolve.base, skip_ci: $steps.check-where.skip_ci }
     on:
       current: quality
       synced:  quality
@@ -425,7 +437,7 @@ steps:
   land:                                             # 先頭の一致と宛先の最新を含むことを確かめ、満たすときだけ入れる（squash。確かめと入れる操作は 1 つの段の中）
     kind: pull-request
     action: land
-    with: { pr: $steps.publish.pr_number, base: $steps.resolve.base, approved_ref: $edge.approved_ref }
+    with: { pr: $steps.publish.pr_number, base: $steps.resolve.base, approved_ref: $edge.approved_ref, skip_ci: $steps.check-where.skip_ci }   # skip_ci が真なら squash の本文を明示して渡し、題名にも本文にも [skip ci] を含めない
     on:
       landed:   cleanup
       behind:   land-sync
@@ -439,7 +451,7 @@ steps:
   land-sync:                                        # sync と同じ action。land が一致を確かめた PR の先頭（expect_head）から取り込む
     kind: pull-request
     action: sync
-    with: { base: $steps.resolve.base, expect_head: $steps.land.head_sha }
+    with: { base: $steps.resolve.base, expect_head: $steps.land.head_sha, skip_ci: $steps.check-where.skip_ci }
     on:
       current: land-push
       synced:  check-route                          # 取り込みで中身が変わった（衝突なし）: 宣言が local なら取り込んだ先頭を品質ゲート（quality）に通し、ci なら飛ばして、publish（既存の PR なので updated）が push して ci・linux-ci を経てレビュー待ちへ戻る
@@ -465,7 +477,7 @@ steps:
   land-sync-resolved:                               # 衝突を解いた後の取り込みの確かめ（land-sync と同じ）。衝突を解いたので、宣言に関わらず手元の品質ゲートを通す
     kind: pull-request
     action: sync
-    with: { base: $steps.resolve.base, expect_head: $steps.land.head_sha }
+    with: { base: $steps.resolve.base, expect_head: $steps.land.head_sha, skip_ci: $steps.check-where.skip_ci }
     on:
       current: quality
       synced:  quality
