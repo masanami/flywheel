@@ -245,7 +245,7 @@ func TestWorkspacePromotionGates(t *testing.T) {
 			f.setPR("OPEN", head, "")
 			f.ghFile("pr-list", fmt.Sprintf(`[{"number":7,"url":"https://github.com/o/r/pull/7","baseRefName":"main","headRefName":%q,"headRefOid":%q,"isCrossRepository":false,"isDraft":false}]`, f.branch, head))
 			env, out, errb := f.env()
-			code := Start(env, StartOptions{Name: "reflect", PermissionMode: "auto", DelegatedRun: "R-1", Inputs: []string{"artifact_ref=" + f.branch}})
+			code := Start(env, StartOptions{Name: "merge-to-default", PermissionMode: "auto", DelegatedRun: "R-1", Inputs: []string{"artifact_ref=" + f.branch}})
 			d := decodeDoc(t, out.String())
 			if code != ExitOK || d.RunID == nil {
 				t.Fatalf("start %d: %s", code, errb)

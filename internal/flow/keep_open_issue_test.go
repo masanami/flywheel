@@ -2,11 +2,13 @@ package flow
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/masanami/flywheel/internal/flow/assets"
 	"github.com/masanami/flywheel/internal/flow/workflow"
 )
 
@@ -14,8 +16,8 @@ import (
 // （定義の宣言と受け渡し・宣言の無い定義では始めない）。
 
 var (
-	keepOpenTicketFlows  = []string{"ticket", "ticket-light", "ticket-codex", "ticket-light-codex", "ticket-codex-claude-review", "ticket-light-codex-claude-review"}
-	keepOpenReflectFlows = []string{"reflect", "reflect-codex"}
+	keepOpenTicketFlows  = []string{"impl", "ticket-codex", "ticket-light-codex", "ticket-codex-claude-review", "ticket-light-codex-claude-review"}
+	keepOpenReflectFlows = []string{"merge-to-default", "merge-to-default-codex"}
 )
 
 func withBinding(t *testing.T, wf *workflow.Workflow, step, name string) string {
@@ -34,7 +36,7 @@ func withBinding(t *testing.T, wf *workflow.Workflow, step, name string) string 
 
 func loadEmbedded(t *testing.T, id string) *workflow.Workflow {
 	t.Helper()
-	wf, err := workflow.Load(filepath.Join("assets", "files", "workflows", id+".yaml"))
+	wf, err := workflow.Load(builtinYAMLPath(id))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +116,7 @@ func TestEmbeddedKeepOpenDefinitionsPassFlowCheck(t *testing.T) {
 // withoutKeepOpenIssue は、組み込みの定義 id から keep_open_issue の宣言と受け渡しを除いたもの（足す前に書き出したワークスペースの定義の形）。
 func withoutKeepOpenIssue(t *testing.T, id string) string {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("assets", "files", "workflows", id+".yaml"))
+	b, err := fs.ReadFile(assets.FS, "workflows/"+id+".yaml") // 試験の資材（引退した ticket を重ねたもの。retired_fixture_test.go）
 	if err != nil {
 		t.Fatal(err)
 	}

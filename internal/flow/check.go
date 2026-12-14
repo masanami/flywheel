@@ -25,7 +25,7 @@ import (
 func Export(env Env, name string) int {
 	env = env.withDefaults()
 	if !flowName.MatchString(name) {
-		logf(env.Stderr, "flywheel flow: フローの名前 %q は使えない（システムのフローの名前を渡す。例: ticket）\n", name)
+		logf(env.Stderr, "flywheel flow: フローの名前 %q は使えない（システムのフローの名前を渡す。例: impl）\n", name)
 		return ExitFailed
 	}
 	selected, err := builtinForEngine(name, env.PrimaryEngine)
@@ -216,6 +216,9 @@ func checkOne(workspace, name, builtinDir, scriptsDir, stageParent, provider str
 	}
 	defer def.cleanup()
 	cd.Source, cd.Kind, cd.Path = def.Source, def.Kind, def.Path
+	if current, old := renamedFrom(name); old && def.Source == runstate.DefinitionBuiltin {
+		cd.Notices = append(cd.Notices, checkProblem{Message: fmt.Sprintf("フローの名前 %q は古い名前。いまの名前 %q のシステムのフローとして読む（宣言の名前は %q へ書き換えられる）", name, current, current)})
+	}
 	// 検査が途中で止まった定義も、flow list・flow show と同じ条件で flow.json を読んで比べる。
 	describeWorkspaceFolder(def, workspace)
 	cd.upstreamNewer = upstreamNewerSource(def, builtinDir, scriptsDir, provider, true)

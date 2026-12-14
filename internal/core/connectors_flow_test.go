@@ -33,6 +33,8 @@ func TestLoadConnectorsDeclaration_FlowForm(t *testing.T) {
 		{"AC-62 contract_version を書く", flow("auto", flowOp, `, "contract_version": 1`), true},
 		{"AC-63 操作に flow が無い", flow("auto", "", ""), true},
 		{"AC-64 flow が reflect", flow("auto", `, "flow": "reflect"`, ""), true},
+		{"flow が merge-to-default（reflect のいまの名前。flywheel#1867）", flow("auto", `, "flow": "merge-to-default"`, ""), true},
+		{"flow が merge-to-default-codex", flow("auto", `, "flow": "merge-to-default-codex"`, ""), true},
 		{"AC-39 ticket と ticket-light の操作を並べられる", flow("auto", flowOp+`}, {"id": "op2", "flow": "ticket-light"`, ""), false},
 		{"AC-40 flow が ticket-light だけでもよい", flow("auto", `, "flow": "ticket-light"`, ""), false},
 		{"システムに無い名前（ワークスペースの定義の名前）を書ける", flow("auto", `, "flow": "my-flow2"`, ""), false},

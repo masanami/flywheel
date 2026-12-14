@@ -25,7 +25,7 @@ type promotionRun struct {
 
 func newPromotionRun(t *testing.T, codex bool) *promotionRun {
 	t.Helper()
-	p := &promotionRun{t: t, codex: codex, flow: "reflect"}
+	p := &promotionRun{t: t, codex: codex, flow: "merge-to-default"}
 	if codex {
 		p.cx = newCodexTicketFixture(t)
 		p.f = p.cx.f
@@ -141,7 +141,7 @@ func promotionFlows() []struct {
 	return []struct {
 		name  string
 		codex bool
-	}{{"reflect", false}, {"reflect-codex", true}}
+	}{{"merge-to-default", false}, {"merge-to-default-codex", true}}
 }
 
 // 昇格前の検査が落ちると、実行は失敗で終わらず待ちで止まり、落ちた出力が待ちの詳細に載る。直す（fix）と答えると、直すステップが

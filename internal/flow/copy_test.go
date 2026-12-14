@@ -287,25 +287,25 @@ func TestFlowCopyTakesTheWorkspaceReplacementOfABuiltin(t *testing.T) {
 	}
 }
 
-// Codex を主にしたワークスペースでは、委譲と同じくシステムの ticket を ticket-codex と読んで複製する。
+// Codex を主にしたワークスペースでは、委譲と同じくシステムの impl-heavy を impl-heavy-codex と読んで複製する。
 func TestFlowCopyInACodexWorkspaceResolvesTheNameLikeDelegation(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "5.4.0")
 	codex := func(e *Env) { e.PrimaryEngine = "codex" }
-	out, errOut, code := f.copyWith(CopyOptions{Source: "ticket"}, codex)
+	out, errOut, code := f.copyWith(CopyOptions{Source: "impl-heavy"}, codex)
 	if code != ExitOK {
 		t.Fatalf("exit %d\n%s", code, errOut)
 	}
-	dir := filepath.Join(FlowsDir(f.ws), "ticket-copy")
+	dir := filepath.Join(FlowsDir(f.ws), "impl-heavy-copy")
 	if out != dir+"\n" {
 		t.Errorf("stdout = %q", out)
 	}
-	if _, from := readFlowJSON(t, dir); from["name"] != "ticket-codex" || from["lineage"] != "ticket-codex" {
+	if _, from := readFlowJSON(t, dir); from["name"] != "impl-heavy-codex" || from["lineage"] != "impl-heavy-codex" {
 		t.Errorf("derived_from = %v", from)
 	}
 	env, _, errb := f.env()
 	codex(&env)
-	if code := Check(env, CheckOptions{Names: []string{"ticket-copy"}}); code != ExitOK {
+	if code := Check(env, CheckOptions{Names: []string{"impl-heavy-copy"}}); code != ExitOK {
 		t.Errorf("flow check: exit %d\n%s", code, errb)
 	}
 }
@@ -414,11 +414,11 @@ func TestFlowCopyPicksTheFirstFreeDisplayName(t *testing.T) {
 			t.Errorf("flow list display_name = %q, want %q", got, want)
 		}
 	}
-	next("ticket", "標準 のコピー")
-	next("ticket", "標準 のコピー 2")
+	next("impl", "標準 のコピー")
+	next("impl", "標準 のコピー 2")
 	other := f.folderFlow("other")
 	writeFile(t, filepath.Join(other, "flow.json"), `{"display_name": "標準 のコピー 3"}`, 0o644)
-	next("ticket", "標準 のコピー 4")
+	next("impl", "標準 のコピー 4")
 	// ファイルの形の表示名（内部の名前）の元。
 	f.placeFlow("hello", "hello")
 	next("hello", "hello のコピー")
@@ -434,7 +434,7 @@ func TestFlowCopyRefusesAnUnusableName(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := f.flowsSnapshot()
-	for _, name := range []string{"ticket", "reflect", "filed", "foldered", "empty-dir", "prompts", "schemas", "scripts",
+	for _, name := range []string{"ticket", "merge-to-default", "filed", "foldered", "empty-dir", "prompts", "schemas", "scripts",
 		"", "Upper", "under_score", "1st", "-x", "a/b", "../escape", "a b"} {
 		t.Run(fmt.Sprintf("%q", name), func(t *testing.T) {
 			out, errOut, code := f.copyWith(CopyOptions{Source: "ticket-light", Name: &name})
@@ -455,7 +455,7 @@ func TestFlowCopyRefusesAnUnusableDisplayName(t *testing.T) {
 	f.placeFlow("hello", "filed")
 	before := f.flowsSnapshot()
 	for _, display := range []string{"", "  　 ", "a\nb", "a\tb", "a b", strings.Repeat("あ", 101), "a\xffb",
-		"使っている名前", "標準", "簡略", "reflect", "filed"} {
+		"使っている名前", "標準", "重い", "merge-to-default", "filed"} {
 		t.Run(fmt.Sprintf("%q", display), func(t *testing.T) {
 			out, errOut, code := f.copyWith(CopyOptions{Source: "ticket-light", DisplayName: &display})
 			if code == ExitOK || out != "" || errOut == "" {
@@ -542,9 +542,9 @@ func TestFlowCopyRefusesASourceThatFailsTheCheck(t *testing.T) {
 func TestFlowCopyRecordsWhereItCameFrom(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "5.3.0")
-	sourceHash := f.showFlow("ticket")["content_sha256"]
+	sourceHash := f.showFlow("impl")["content_sha256"]
 	start := time.Now().UTC().Truncate(time.Second)
-	dir := f.copyFlow("ticket", "")
+	dir := f.copyFlow("impl", "")
 	end := time.Now().UTC()
 
 	assertDerivedFrom := func(dir string, want map[string]any) {
@@ -563,13 +563,13 @@ func TestFlowCopyRecordsWhereItCameFrom(t *testing.T) {
 	if sourceHash == "" {
 		t.Fatal("the source has no content hash")
 	}
-	assertDerivedFrom(dir, map[string]any{"name": "ticket", "display_name": "標準", "source": "builtin", "layout": "builtin",
-		"content_sha256": sourceHash, "lineage": "ticket", "flywheel_version": "test-version"})
+	assertDerivedFrom(dir, map[string]any{"name": "impl", "display_name": "標準", "source": "builtin", "layout": "builtin",
+		"content_sha256": sourceHash, "lineage": "impl", "flywheel_version": "test-version"})
 
 	// 複製の複製は、直前の元を指し、系統の名前は引き継ぐ。
-	copyHash := f.showFlow("ticket-copy")["content_sha256"]
-	assertDerivedFrom(f.copyFlow("ticket-copy", "second"), map[string]any{"name": "ticket-copy", "display_name": "標準 のコピー",
-		"source": "workspace", "layout": "folder", "content_sha256": copyHash, "lineage": "ticket", "flywheel_version": "test-version"})
+	copyHash := f.showFlow("impl-copy")["content_sha256"]
+	assertDerivedFrom(f.copyFlow("impl-copy", "second"), map[string]any{"name": "impl-copy", "display_name": "標準 のコピー",
+		"source": "workspace", "layout": "folder", "content_sha256": copyHash, "lineage": "impl", "flywheel_version": "test-version"})
 
 	f.placeFlow("hello", "hello")
 	helloHash := f.showFlow("hello")["content_sha256"]

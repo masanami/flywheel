@@ -45,7 +45,7 @@ func TestFlowCommand_ChallengeIssueInput(t *testing.T) {
 	for _, c := range []struct {
 		cmd  contractCmd
 		last string
-	}{{contractCmdStart, "ticket"}, {contractCmdReflect, "reflect"}} {
+	}{{contractCmdStart, "ticket"}, {contractCmdReflect, "merge-to-default"}} {
 		f := contractFill{ChallengeID: "C-1", EmptySource: true, Flow: "ticket", ArtifactRef: "integration/c-1", ChallengeIssue: "1419"}
 		got, err := s.contractCommandArgs(flowConnector(t, ""), c.cmd, f)
 		if err != nil || !containsPair(got, "--input", "challenge_issue=1419") || got[len(got)-1] != c.last {
@@ -80,7 +80,7 @@ func TestFlowLaunch_IntegrationChallengePassesTheSourceIssue(t *testing.T) {
 			_, _, _, res, _ := runIntegrationCycleWith(t, []string{"met"}, shim)
 			tickets, reflects := 0, 0
 			for _, cmd := range shim.raw {
-				if cmd[len(cmd)-1] == "reflect" {
+				if cmd[len(cmd)-1] == "merge-to-default" {
 					reflects++
 				} else {
 					tickets++

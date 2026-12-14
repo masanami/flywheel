@@ -56,6 +56,9 @@ func (r *flowReader) describeDerived(it *listedFlow, byName map[string]*listedFl
 		return
 	}
 	src := byName[from.Name]
+	if src == nil {
+		src = byName[currentBuiltinName(from.Name)] // 名前を変える前に複製した定義は、いまの名前のシステムと比べる
+	}
 	state := derivedFound
 	switch {
 	case src == nil:

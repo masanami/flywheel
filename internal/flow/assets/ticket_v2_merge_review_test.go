@@ -14,7 +14,7 @@ import (
 
 // AC-61655c01・AC-cd4b4d85: merge-review の指示文と出力の型。ほかの欄と遷移は、merge-review・merge-route・merge・land とも変えない。
 func TestTicketV2MergeReviewStepPointsAtItsOwnPrompt(t *testing.T) {
-	wf := parseEmbedded(t, "ticket-v2")
+	wf := parseEmbedded(t, "impl-heavy")
 	r := wf.Step("merge-review")
 	if r == nil || r.Kind != "llm" {
 		t.Fatalf("merge-review = %+v, want an llm step", r)
@@ -38,7 +38,7 @@ func TestTicketV2MergeReviewStepPointsAtItsOwnPrompt(t *testing.T) {
 
 // AC-9d2bb59e・AC-ffcb17d2: ticket-v2 のどの段にも allow_pr_merge を書かず、merge-route は integration で merge-review、default で human-merge へ進む。
 func TestTicketV2WritesNoAllowPRMergeAndRoutesByTheBaseKind(t *testing.T) {
-	wf := parseEmbedded(t, "ticket-v2")
+	wf := parseEmbedded(t, "impl-heavy")
 	for _, s := range wf.Steps {
 		if s.AllowPRMergeSet {
 			t.Errorf("step %s writes allow_pr_merge", s.ID)

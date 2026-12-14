@@ -14,7 +14,7 @@
 #   - release_on: 取り消し・失敗で終わるとき、この run が作った作業ツリーを、終わりを書く前に片付ける。既定ブランチへは入れず、PR は閉じず、統合ブランチは消さない
 #   - 統合ブランチを消すのは retire の段の中だけ（入った・宛先・head のブランチ・入った先頭を、その段が確かめてから消す。kept でも成功。docs/harness-runtime-overrides.md §6.2 の規則 8）
 schema: harness.workflow/v1
-id: reflect
+id: merge-to-default
 description: すでにある PR か統合ブランチを、既定ブランチの最新を取り込んで検証し、land を受けたら既定ブランチへ入れる
 inputs:
   artifact_ref: { type: string, required: true }   # PR の URL か、統合ブランチの名前（§5.6.3）

@@ -25,7 +25,7 @@ import (
 )
 
 // builtinDisplayNames は内部の名前と違う表示名を持つシステム。
-var builtinDisplayNames = map[string]string{"ticket": "標準", "ticket-light": "簡略"}
+var builtinDisplayNames = map[string]string{"impl": "標準", "impl-heavy": "重い"}
 
 // builtinDisplayName はシステムの表示名。
 func builtinDisplayName(name string) string {
@@ -385,6 +385,9 @@ func (r *flowReader) runsAs(name string) string {
 // 返す誤りは errNoDefinition だけ。
 func (r *flowReader) load(name string) (*definition, error) {
 	ws := r.env.Workspace
+	if !hasWorkspaceDefinition(ws, name) {
+		name = currentBuiltinName(name) // 古い名前は、いまの名前のシステムを読む
+	}
 	if !hasWorkspaceDefinition(ws, name) && !hasBuiltin(r.builtinDir, name) {
 		return nil, errNoDefinition
 	}
