@@ -704,6 +704,10 @@ func listSupervisorCheckingIDs(ctx context.Context, tx *sql.Tx, agent *AgentDecl
 		// 宣言の supervisor が偽の間は、待ちの保留が残っていても確認中にせず、ふつうのオーナーの回答待ちとして扱う。
 		return map[string]bool{}, nil
 	}
+	out, err := listPlanApprovalCheckingIDs(ctx, tx, agent)
+	if err != nil {
+		return nil, err
+	}
 	rows, err := tx.QueryContext(ctx,
 		`SELECT c.id FROM challenge c WHERE c.status = ?
 		 AND EXISTS (SELECT 1 FROM hold h WHERE h.challenge_id = c.id AND h.answer IS NULL AND h.closed_at IS NULL AND h.supervisor_state = ?)
@@ -713,7 +717,6 @@ func listSupervisorCheckingIDs(ctx context.Context, tx *sql.Tx, agent *AgentDecl
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	out := map[string]bool{}
 	for rows.Next() {
 		var id int64
 		if err := rows.Scan(&id); err != nil {
@@ -722,6 +725,45 @@ func listSupervisorCheckingIDs(ctx context.Context, tx *sql.Tx, agent *AgentDecl
 		out[formatChallengeID(id)] = true
 	}
 	return out, rows.Err()
+}
+
+// listPlanApprovalCheckingIDs は、SV がまだ判断していない、計画の承認待ちの課題の ID を返す（supervisor_checking に分ける分）。
+// モードが任せる・宣言の auto_cycle が真・承認を待つ版が SV の出番の対象の条件を満たし、その版の plan_approval の対処の記録が無い間だけ。
+// 対象の条件は loadUnjudgedPlanApprovalTarget（T2 の出番の選び方と共有）で判定する。auto_cycle が偽なら、SV が呼ばれる段が回らないので空。
+// 上げた（escalate）・判断できなかった（failed。費用の上限・枠超過・利用上限・失敗）記録がある版は含めず、needs_human に残る。
+func listPlanApprovalCheckingIDs(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration) (map[string]bool, error) {
+	out := map[string]bool{}
+	if agent == nil || agent.Mode() != AutonomyDelegated || !agent.AutoCycle {
+		return out, nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM challenge WHERE status = ? ORDER BY id ASC`, string(StatusAwaitingPlanApproval))
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
+	_ = rows.Close()
+	for _, id := range ids {
+		t, err := loadUnjudgedPlanApprovalTarget(ctx, tx, id, agent)
+		if err != nil {
+			return nil, err
+		}
+		if t != nil {
+			out[formatChallengeID(id)] = true
+		}
+	}
+	return out, nil
 }
 
 // OverviewSpecDraft は下書きづくりが実行待ち・実行中の課題 1 件（`status` の表示用）。

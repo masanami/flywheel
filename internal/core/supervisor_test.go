@@ -14,8 +14,8 @@ import (
 func TestSupervisorKinds_ClosedSetsAndTheHandTable(t *testing.T) {
 	t.Parallel()
 	kinds := StopKindValues()
-	if len(kinds) != 12 { // AC-42f33889
-		t.Fatalf("stop kinds = %v, want 12", kinds)
+	if len(kinds) != 13 { // AC-42f33889（任せるモードの計画の承認 plan_approval を足して 13）
+		t.Fatalf("stop kinds = %v, want 13", kinds)
 	}
 	for _, k := range kinds {
 		if got, ok := ParseStopKind(string(k)); !ok || got != k {
@@ -29,8 +29,8 @@ func TestSupervisorKinds_ClosedSetsAndTheHandTable(t *testing.T) {
 		t.Errorf("ParseStopKind(spec_question) = %q, %v", got, ok)
 	}
 	hands := SupervisorHandValues()
-	if len(hands) != 9 { // AC-25b39314
-		t.Fatalf("hands = %v, want 9", hands)
+	if len(hands) != 10 { // AC-25b39314（計画を承認する approve_plan を足して 10）
+		t.Fatalf("hands = %v, want 10", hands)
 	}
 	if got, ok := ParseStopKind("spec_attempt_limit"); !ok || got != StopKindSpecAttemptLimit {
 		t.Errorf("ParseStopKind(spec_attempt_limit) = %q, %v", got, ok)
@@ -60,6 +60,7 @@ func TestSupervisorKinds_ClosedSetsAndTheHandTable(t *testing.T) {
 		"child_question":      {"answer", "escalate"},
 		"spec_question":       {"answer", "escalate"},
 		"spec_attempt_limit":  {"proceed", "escalate"}, // AC-bad5af4e
+		"plan_approval":       {"approve_plan", "escalate"},
 	}
 	for _, k := range kinds {
 		got := SupervisorHandsFor(k)
@@ -69,6 +70,10 @@ func TestSupervisorKinds_ClosedSetsAndTheHandTable(t *testing.T) {
 		// proceed は、止まり方 spec_attempt_limit のほかでは選べない（AC-ba4c2082）。
 		if k != StopKindSpecAttemptLimit && supervisorHandAllowed(k, HandProceed) {
 			t.Errorf("%s can proceed", k)
+		}
+		// approve_plan は、止まり方 plan_approval のほかでは選べない。
+		if k != StopKindPlanApproval && supervisorHandAllowed(k, HandApprovePlan) {
+			t.Errorf("%s can approve a plan", k)
 		}
 		// どの止まり方も、オーナーへ上げる手を選べる。
 		if !supervisorHandAllowed(k, HandEscalate) {
@@ -524,7 +529,7 @@ func TestExecuteSupervisorHand_NotYetImplementedHandsAreScaffolds(t *testing.T) 
 	t.Parallel()
 	s, _ := newWorkspaceStore(t)
 	for _, h := range SupervisorHandValues() {
-		if h == HandEscalate || h == HandDefer || h == HandReverify || h == HandRetry || h == HandSplitFollowup || h == HandAnswer || h == HandProceed {
+		if h == HandEscalate || h == HandDefer || h == HandReverify || h == HandRetry || h == HandSplitFollowup || h == HandAnswer || h == HandProceed || h == HandApprovePlan {
 			continue // 実装済み（defer は supervisor_defer_test.go、reverify・retry は supervisor_hand_reconcile_retry_test.go と supervisor_resolve_test.go、split_followup は supervisor_split_followup_test.go が検証する）
 		}
 		_, err := s.executeSupervisorHand(context.Background(), supervisorHandInput{StopKind: StopKindArtifactMissing, Output: SVOutput{Hand: h}})
@@ -537,6 +542,9 @@ func TestExecuteSupervisorHand_NotYetImplementedHandsAreScaffolds(t *testing.T) 
 	}
 	if _, err := s.executeSupervisorHand(context.Background(), supervisorHandInput{Output: SVOutput{Hand: HandAnswer}}); !errors.Is(err, ErrValidation) {
 		t.Errorf("answer against a hold: err = %v, want ErrValidation", err)
+	}
+	if _, err := s.executeSupervisorHand(context.Background(), supervisorHandInput{Output: SVOutput{Hand: HandApprovePlan}}); !errors.Is(err, ErrValidation) {
+		t.Errorf("approve_plan against a hold: err = %v, want ErrValidation", err)
 	}
 	if _, err := s.executeSupervisorHand(context.Background(), supervisorHandInput{Output: SVOutput{Hand: "nope"}}); !errors.Is(err, ErrValidation) {
 		t.Errorf("an unknown hand: err = %v, want ErrValidation", err)

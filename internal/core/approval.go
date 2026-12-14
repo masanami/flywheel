@@ -668,6 +668,11 @@ type ApprovalRequest struct {
 	// Agent は、計画の承認で、枠のキーを持たない 1 個のタスクの枠を見直し前の決め方（サイズごとの既定）で決めるための宣言
 	// （nil 可。nil のときそのタスクの枠は空のまま残り、読むときに見直し前の決め方の値になる）。計画の承認以外では使わない。
 	Agent *AgentDeclaration
+
+	// inTx は、計画の承認（Decision==Approved で対象が計画の承認待ち）のとき、承認の書き込みの最後に、同じトランザクションの中で呼ぶ非公開の口。
+	// 承認した計画の版を渡す。誤りを返すと、承認ごと巻き戻る。core の外からは設定できない（スーパーバイザーの計画の承認の出番が、直前の検査と対処の記録を
+	// 承認と同じ書き込みにするために使う。nil なら何もしない）。
+	inTx func(ctx context.Context, tc *transitionCtx, planVersion int64) error
 }
 
 // ExecuteApproval は approve（T5・T13・T14）・reject（T6・T15）の②（書き込み）。
@@ -795,6 +800,11 @@ func (s *Store) ExecuteApproval(ctx context.Context, req ApprovalRequest, att At
 		if kind == ApprovalKindPlan && req.Decision == ApprovalDecisionApproved && planVersionOut != nil {
 			if err := onPlanApproved(ctx, tc, att, int64(*planVersionOut), req.Agent); err != nil {
 				return err
+			}
+			if req.inTx != nil {
+				if err := req.inTx(ctx, tc, int64(*planVersionOut)); err != nil {
+					return err
+				}
 			}
 		}
 		// 本番反映のやり直し（#485）で置き換えられた前の完了確認に、この承認を結ぶ。

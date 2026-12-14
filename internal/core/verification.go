@@ -184,8 +184,9 @@ var verificationRegistry = []verificationRegistryEntry{
 	{Channel: ChannelCLI, Verification: VerificationTTYConfirm, anyAction: true},
 	{Channel: ChannelCLI, Verification: VerificationRelayed, anyAction: true},
 	{Channel: ChannelChat, Verification: VerificationRelayed, anyAction: true},
-	// 完了の検証の後に core が自分で完了へ進める口（completion_auto.go。flywheel#1975）。公開の入口（Verify）は受けない。
-	{Channel: ChannelInvoker, Verification: VerificationNone, actions: []attestedAction{actionApproveCompletion}},
+	// 完了の検証の後に core が自分で完了へ進める口（completion_auto.go。flywheel#1975）と、任せるモードでスーパーバイザーが計画を承認する口
+	// （supervisor_plan_approval.go の supervisorPlanApprovalAttestation）。公開の入口（Verify）は受けない（経路 invoker を拒否する）。
+	{Channel: ChannelInvoker, Verification: VerificationNone, actions: []attestedAction{actionApproveCompletion, actionApprovePlan}},
 	{Channel: ChannelUI, Verification: VerificationNone, actions: []attestedAction{actionApprovePlan, actionApproveCompletion, actionApproveCompletionHold, actionReject, actionPass, actionAnswer, actionGoalAdd, actionGoalEdit, actionGoalWithdraw, actionSettingsEdit, actionFlowCopy, actionFlowSave}},
 }
 

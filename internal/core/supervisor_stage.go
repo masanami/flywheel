@@ -157,6 +157,10 @@ func (s *Store) superviseStage(ctx context.Context, in CycleRunInput, cycleID st
 			res.SuperviseHands[r.ExecutedHand]++
 		}
 	}
+	// 保留の道の後に、任せるモードの計画の承認の出番（保留を作らない）を回す。
+	if err := s.supervisePlanApprovals(ctx, in, cycleID, jc, &res); err != nil {
+		return res, err
+	}
 	return res, nil
 }
 
