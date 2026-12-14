@@ -70,12 +70,13 @@ type FlowUsage struct {
 
 // FlowDetailResponse は詳細。Readable が偽（構文として読めない定義）なら Steps は空で、Check だけが中身。
 type FlowDetailResponse struct {
-	Check          FlowCheck        `json:"check"`
-	Flow           FlowListItem     `json:"flow"`
-	FlowConnectors []string         `json:"flow_connectors"`
-	Limits         []FlowLimit      `json:"limits"`
-	Readable       bool             `json:"readable"`
-	Steps          []FlowDetailStep `json:"steps"`
+	Check             FlowCheck        `json:"check"`
+	DefinitionVersion *string          `json:"definition_version"`
+	Flow              FlowListItem     `json:"flow"`
+	FlowConnectors    []string         `json:"flow_connectors"`
+	Limits            []FlowLimit      `json:"limits"`
+	Readable          bool             `json:"readable"`
+	Steps             []FlowDetailStep `json:"steps"`
 }
 
 // FlowLimit は定義の上限 1 つ。
@@ -170,7 +171,7 @@ func FromFlowList(l *core.FlowList) FlowListResponse {
 // FromFlowDetail は core の詳細を API の形にする。
 func FromFlowDetail(d *core.FlowDetail) FlowDetailResponse {
 	item := flowListItem(d.Row)
-	out := FlowDetailResponse{Check: item.Check, Flow: item, FlowConnectors: connectorIDs(d.FlowConnectors), Limits: []FlowLimit{}, Readable: d.Readable, Steps: []FlowDetailStep{}}
+	out := FlowDetailResponse{Check: item.Check, Flow: item, FlowConnectors: connectorIDs(d.FlowConnectors), Limits: []FlowLimit{}, Readable: d.Readable, Steps: []FlowDetailStep{}, DefinitionVersion: d.DefinitionVersion}
 	for _, l := range d.Limits {
 		out.Limits = append(out.Limits, FlowLimit{Name: l.Name, Value: l.Value})
 	}

@@ -98,6 +98,8 @@ type saveDoc struct {
 type savedFile struct {
 	Path    string `json:"path"`
 	Content []byte `json:"content"`
+	// Written は書いた中身の sha256。core が戻すとき、いまの中身がこれと違えば（別の保存が後から入った）戻さない。
+	Written string `json:"written_sha256"`
 }
 
 // saveChange は変えた項目 1 つ。Item は <ステップ>.prompt・<ステップ>.budget_usd・<ステップ>.timeout・limits.<名前>。
@@ -240,6 +242,10 @@ func saveFlow(env Env, o SaveOptions) (saveDoc, error) {
 	}
 	version, err := folderVersion(dir)
 	if err != nil {
+		// 書いた後にバージョンを作れなければ、結果を返せない（core が作業ログを残せない）ので、書いたファイルを元へ戻す。
+		for _, b := range slices.Backward(previous) {
+			_ = replaceFile(b.Path, b.Content, 0o644)
+		}
 		return saveDoc{}, err
 	}
 	doc := saveDoc{Version: version, Changes: []saveChange{}, Files: written, Previous: previous}
@@ -581,7 +587,7 @@ func writeSavedFiles(dir string, files map[string][]byte) ([]string, []savedFile
 		}
 		done = append(done, backup{p, old, fi.Mode().Perm()})
 		written = append(written, p)
-		previous = append(previous, savedFile{Path: p, Content: old})
+		previous = append(previous, savedFile{Path: p, Content: old, Written: sha256Hex(files[rel])})
 	}
 	return written, previous, nil
 }
