@@ -1773,3 +1773,22 @@ func InsertBenchmarkRun(t *testing.T, workspace string, flows []string, setName,
 	}
 	return fmt.Sprintf("BM-%d", id)
 }
+
+// InsertPlanAwaitingApproval はテスト専用のフィクスチャとして、課題（内部整数 ID）に計画の版 1（body・spec）だけを挿入し、
+// 課題を計画の承認待ちにする（承認の行は作らない。承認待ちの課題を横断のあなた待ちの API で読むテストが使う）。
+func InsertPlanAwaitingApproval(t *testing.T, workspace string, challengeID int, body, spec string) {
+	t.Helper()
+	db := openExisting(t, workspace)
+	defer func() { _ = db.Close() }()
+	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
+		if _, err := tx.Exec(
+			`INSERT INTO task_plan (challenge_id, version, body, created_at, spec) VALUES (?, 1, ?, ?, ?)`,
+			challengeID, body, "2026-09-25T00:00:00.000Z", spec); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`UPDATE challenge SET status = 'awaiting_plan_approval', version = version + 1 WHERE id = ?`, challengeID)
+		return err
+	}); err != nil {
+		t.Fatalf("coretest: InsertPlanAwaitingApproval(%d): %v", challengeID, err)
+	}
+}

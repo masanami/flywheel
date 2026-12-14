@@ -146,6 +146,23 @@ func loadPlanApprovalCandidate(ctx context.Context, tx *sql.Tx, cid int64, decl 
 	return &planApprovalTarget{ChallengeID: cid, PlanVersion: pv, ChallengeVersion: version, Size: *f.Size, planCreatedAt: createdAt}, nil
 }
 
+// loadUnjudgedPlanApprovalTarget は、課題 cid が SV の計画の承認の出番の対象で、まだその版を判断していないときの対象を返す（そうでなければ nil）。
+// 対象の条件（状態・大きさ・枠・オーナーが手を入れていない・同じ版の plan_approval の対処の記録が無い）の判定をここに 1 つだけ持ち、
+// 出番の選び方（selectPlanApprovalTargets）と一覧の振り分け（listPlanApprovalCheckingIDs）が共有する。モードは見ない（呼び出し側が見る）。
+func loadUnjudgedPlanApprovalTarget(ctx context.Context, tx *sql.Tx, cid int64, decl *AgentDeclaration) (*planApprovalTarget, error) {
+	t, err := loadPlanApprovalCandidate(ctx, tx, cid, decl)
+	if err != nil || t == nil {
+		return nil, err
+	}
+	if handled, err := planApprovalOwnerHandled(ctx, tx, cid); err != nil || handled {
+		return nil, err
+	}
+	if judged, err := planApprovalJudged(ctx, tx, cid, t.PlanVersion); err != nil || judged {
+		return nil, err
+	}
+	return t, nil
+}
+
 // selectPlanApprovalTargets は、SV の計画の承認の出番の対象を、承認待ちになった古い順に返す。読み取りだけ。判断点を呼ぶ前に core が判定する。
 // 条件: モードが任せる（宣言の supervisor は直接読まず、Mode で読む）・計画の承認待ち・承認を待つ版の size が S か M・見込みと上限がその大きさの枠に収まる・
 // オーナーが前の版を却下も作り直しの印つきの回答もしていない・同じ課題の同じ版の plan_approval の対処の記録が無い。件数の上限は設けない。
@@ -180,23 +197,11 @@ func selectPlanApprovalTargets(ctx context.Context, tx *sql.Tx, decl *AgentDecla
 		if !ok {
 			continue
 		}
-		t, err := loadPlanApprovalCandidate(ctx, tx, id, decl)
+		t, err := loadUnjudgedPlanApprovalTarget(ctx, tx, id, decl)
 		if err != nil {
 			return nil, err
 		}
 		if t == nil {
-			continue
-		}
-		if handled, err := planApprovalOwnerHandled(ctx, tx, id); err != nil || handled {
-			if err != nil {
-				return nil, err
-			}
-			continue
-		}
-		if judged, err := planApprovalJudged(ctx, tx, id, t.PlanVersion); err != nil || judged {
-			if err != nil {
-				return nil, err
-			}
 			continue
 		}
 		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM approval`).Scan(&t.ApprovalWatermark); err != nil {
