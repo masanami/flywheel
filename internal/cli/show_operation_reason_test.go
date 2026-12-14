@@ -63,3 +63,35 @@ func TestOverviewText_ShowsLastAttemptWordOfReleaseRows(t *testing.T) {
 		}
 	}
 }
+
+// 失敗の上限などで取り消して承認待ちへ戻った操作は、status の行の末尾に、記録した詳細（制御文字はエスケープ）を理由として出す。
+// 承認済みの行・詳細の無い行は、これまでの出力のまま。
+func TestOverviewText_ShowsTheReasonOfAWithdrawnReleaseRow(t *testing.T) {
+	limit, refused := core.ExecutionResultLimitReached, core.ExecutionResultLandRefused
+	refusedDetail := "委譲先の書いた理由"
+	detail := "checks_failed (OP-2); failed checks: e2e-real (failure)\x1b[31m"
+	ov := &core.Overview{
+		ApprovedOperations: []core.IrreversibleOperation{{ID: "OP-1", ChallengeID: "C-1", Kind: core.OperationKindRelease, State: core.OperationStateApproved, Summary: "反映", LastExecutionResult: &limit, LastExecutionDetail: &detail}},
+		NeedsHumanOperations: []core.IrreversibleOperation{
+			{ID: "OP-2", ChallengeID: "C-2", Kind: core.OperationKindRelease, State: core.OperationStatePending, Summary: "反映", LastExecutionResult: &limit, LastExecutionDetail: &detail},
+			{ID: "OP-3", ChallengeID: "C-3", Kind: core.OperationKindRelease, State: core.OperationStatePending, Summary: "反映", LastExecutionResult: &refused, LastExecutionDetail: &refusedDetail},
+		},
+	}
+	lines := map[string]string{}
+	for _, l := range strings.Split(overviewText(ov), "\n") {
+		if f := strings.Fields(l); len(f) > 0 {
+			lines[f[0]] = l
+		}
+	}
+	if want := "\t理由: checks_failed (OP-2); failed checks: e2e-real (failure)"; !strings.Contains(lines["OP-2"], want) {
+		t.Errorf("pending row lacks the reason %q:\n%s", want, lines["OP-2"])
+	}
+	if strings.Contains(lines["OP-2"], "\x1b") {
+		t.Errorf("the reason must be escaped:\n%q", lines["OP-2"])
+	}
+	for _, id := range []string{"OP-1", "OP-3"} {
+		if strings.Contains(lines[id], "理由:") {
+			t.Errorf("%s row must not carry a reason:\n%s", id, lines[id])
+		}
+	}
+}

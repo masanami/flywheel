@@ -25,8 +25,8 @@ func TestGetPullRequestChecks_NormalizesCheckRunsAndLegacyStatuses(t *testing.T)
 		t.Fatalf("pull request = %+v", got)
 	}
 	want := []core.UpstreamCheck{
-		{Name: "build", Status: "completed", Conclusion: "success"},
-		{Name: "test", Status: "in_progress"},
+		{ID: 101, Name: "build", Status: "completed", Conclusion: "success"},
+		{ID: 102, Name: "test", Status: "in_progress"},
 		{Name: "legacy-a", Status: core.UpstreamCheckStatusLegacy, Conclusion: "success"},
 		{Name: "legacy-b", Status: core.UpstreamCheckStatusLegacy, Conclusion: "pending"},
 	}

@@ -74,6 +74,7 @@ type rawPullHead struct {
 
 type rawCheckRuns struct {
 	CheckRuns []struct {
+		ID         int64   `json:"id"`
 		Name       string  `json:"name"`
 		Status     string  `json:"status"`
 		Conclusion *string `json:"conclusion"`
@@ -142,7 +143,7 @@ func (c *Client) listCommitChecks(ctx context.Context, repo, sha string) ([]core
 			if r.Status == "" {
 				return nil, fmt.Errorf("adapters/github: %s: a check run lacks status", what)
 			}
-			chk := core.UpstreamCheck{Name: r.Name, Status: r.Status}
+			chk := core.UpstreamCheck{ID: r.ID, Name: r.Name, Status: r.Status}
 			if r.Conclusion != nil {
 				chk.Conclusion = *r.Conclusion
 			}

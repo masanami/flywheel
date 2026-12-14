@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -419,8 +420,8 @@ func TestFailureLimit_ReachedCancelsWithLimitReached(t *testing.T) {
 		t.Fatalf("2nd = %+v", item)
 	}
 	at := f.attempts(t)
-	if at[1].Detail != string(ExecutionResultChecksFailed) {
-		t.Errorf("detail = %q, want original result", at[1].Detail)
+	if !strings.HasPrefix(at[1].Detail, string(ExecutionResultChecksFailed)+" ("+formatOperationID(f.opID)+")") {
+		t.Errorf("detail = %q, want the original result then the operation ID", at[1].Detail)
 	}
 	if st := f.state(t); st.opState != "pending" {
 		t.Errorf("state = %s", st.opState)

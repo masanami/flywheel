@@ -297,7 +297,14 @@ func lastAttemptWord(op core.IrreversibleOperation) string {
 	if op.Kind != core.OperationKindRelease || op.LastExecutionResult == nil {
 		return ""
 	}
-	return fmt.Sprintf("\t最後の試行: %s（%s）", *op.LastExecutionResult, lastAttemptLabel(op))
+	word := fmt.Sprintf("\t最後の試行: %s（%s）", *op.LastExecutionResult, lastAttemptLabel(op))
+	// 失敗の上限（limit_reached）で取り消して承認待ちへ戻った操作だけ、人が一覧だけで理由を読めるよう、記録した詳細を足す
+	// （画面の待ちの行と同じ範囲。委譲先の書いた理由など、ほかの結果の詳細は課題の詳細〔flywheel show〕に出し、状況には結果の語だけを出す）。
+	if op.State == core.OperationStatePending && *op.LastExecutionResult == core.ExecutionResultLimitReached &&
+		op.LastExecutionDetail != nil && *op.LastExecutionDetail != "" {
+		word += "\t理由: " + escapeControl(*op.LastExecutionDetail)
+	}
+	return word
 }
 
 // checksNotStartedLabel は、取り込みで動いた先頭のチェックが、上限を超えても始まらない待ち（flywheel#1922）の語。
