@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/masanami/flywheel/internal/core/internal/store"
 	_ "modernc.org/sqlite" // HoldRawWriteLock がテスト専用の生の接続を開くために使う
@@ -1707,4 +1708,68 @@ func InsertBenchmarkFlowRun(t *testing.T, workspace, set, state, flow, sha strin
 		t.Fatalf("coretest: InsertBenchmarkFlowRun: %v", err)
 	}
 	return id
+}
+
+// BenchmarkTrialFixture は InsertBenchmarkRun が置く試行 1 つ（コンテナの実行環境なしで成績の読み取りを試すための記録）。
+// Result が空なら結果なし。CostUSDMicros・DurationMS・ReworkCount が負なら記録なし（NULL）。
+type BenchmarkTrialFixture struct {
+	CaseID         string
+	Repeat         int
+	Flow           string
+	Result         string
+	CostUSDMicros  int64
+	DurationMS     int64
+	ReworkCount    int64
+	DefinitionHash string
+}
+
+// InsertBenchmarkRun はテスト専用のフィクスチャとして、ベンチマークの実行 1 つと試行を挿入し、実行の識別（BM-<n>）を返す。
+// state は stored の状態（finished など）。heartbeat は挿入した時刻なので、running は読む側で中断にならない。
+func InsertBenchmarkRun(t *testing.T, workspace string, flows []string, setName, setVersion, state string, trials []BenchmarkTrialFixture) string {
+	t.Helper()
+	db := openExisting(t, workspace)
+	defer func() { _ = db.Close() }()
+	at := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+	flowsJSON, err := json.Marshal(flows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nullable := func(v int64) any {
+		if v < 0 {
+			return nil
+		}
+		return v
+	}
+	var id int64
+	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
+		res, err := tx.Exec(`INSERT INTO benchmark_run (flows, set_name, set_version, repeats, budget_usd, spent_usd, state, stop_reason, heartbeat_at, created_at)
+			VALUES (?, ?, ?, 1, 100000000, 0, ?, NULL, ?, ?)`, string(flowsJSON), setName, setVersion, state, at, at)
+		if err != nil {
+			return err
+		}
+		if id, err = res.LastInsertId(); err != nil {
+			return err
+		}
+		for i, tr := range trials {
+			hash := tr.DefinitionHash
+			if hash == "" {
+				hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+			}
+			var result any
+			if tr.Result != "" {
+				result = tr.Result
+			}
+			if _, err := tx.Exec(`INSERT INTO benchmark_trial (benchmark_run_id, seq, case_id, repeat_no, flow, set_name, set_version, definition_source, definition_sha256,
+				result, reason, cost_usd, duration_ms, rework_count, budget_narrowed, models, efforts, plugin_version, flywheel_version, started_at, ended_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, 'builtin', ?, ?, NULL, ?, ?, ?, 0, '{"implement":"m1"}', '{"implement":"high"}', '4.9.0', 'abc123', ?, ?)`,
+				id, i+1, tr.CaseID, tr.Repeat, tr.Flow, setName, setVersion, hash, result,
+				nullable(tr.CostUSDMicros), nullable(tr.DurationMS), nullable(tr.ReworkCount), at, at); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("coretest: InsertBenchmarkRun: %v", err)
+	}
+	return fmt.Sprintf("BM-%d", id)
 }

@@ -242,13 +242,20 @@ it("AC-dfb922ea・AC-c7c2bc54・AC-56043bcf: タブは 一覧・詳細・比較�
   ).toBeInTheDocument();
 });
 
-it("AC-9299940e: 「ベンチマーク」を開くと、まだ無いことを示す文が出る（「比較」は実績の表で、まだ無い文は出ない）", async () => {
+it("AC-9299940e: 「比較」は実績の表で、「ベンチマーク」はまだ無い文の代わりに 3 つの節が出る", async () => {
   const root = await open("#/a/alpha/flows", SAMPLE, {
     "/api/v1/workspaces/alpha/flow-metrics": {
       definitions: {},
       filters: { flows: [], repos: [] },
       period: { since: null, until: null },
       versions: [],
+    },
+    "/api/v1/workspaces/alpha/benchmark/sets": { sets: [] },
+    "/api/v1/workspaces/alpha/benchmark/runs": { runs: [] },
+    "/api/v1/workspaces/alpha/benchmark/results?set=default": {
+      cases: [],
+      note: "",
+      tables: [],
     },
   });
   fireEvent.click(within(root).getByRole("tab", { name: "比較" }));
@@ -258,9 +265,8 @@ it("AC-9299940e: 「ベンチマーク」を開くと、まだ無いことを示
   expect(window.location.hash).toBe("#/a/alpha/flows?tab=compare");
   expect(within(root).queryByTestId("flow-compare-none")).toBeNull();
   fireEvent.click(within(root).getByRole("tab", { name: "ベンチマーク" }));
-  expect(await within(root).findByTestId("flow-bench-none")).toHaveTextContent(
-    "まだありません",
-  );
+  expect(await within(root).findByTestId("flow-bench")).toBeInTheDocument();
+  expect(within(root).queryByTestId("flow-bench-none")).toBeNull();
   expect(within(root).queryByTestId("flow-compare-empty")).toBeNull();
 });
 
@@ -279,7 +285,9 @@ it("AC-bf3eb13a: フローを選ばずに「詳細」を開くと、一覧か系
 it("AC-4617c698: どのタブ（一覧・系統樹・詳細・比較・ベンチマーク）にも、フローを選ぶドロップダウンは無い", async () => {
   const root = await open();
   const noDropdown = () => {
-    expect(root.querySelectorAll("select, datalist, input")).toHaveLength(0);
+    expect(
+      root.querySelectorAll("select, datalist, input:not([type=radio])"),
+    ).toHaveLength(0);
     expect(within(root).queryAllByRole("combobox")).toHaveLength(0);
     expect(within(root).queryAllByRole("listbox")).toHaveLength(0);
   };
