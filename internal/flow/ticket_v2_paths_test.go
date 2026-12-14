@@ -44,6 +44,7 @@ func (f *fixture) qualityFails(always bool) {
 	f.t.Helper()
 	once := `if [ ! -e "` + filepath.Join(f.root, "quality-count") + `" ]; then
   : > "` + filepath.Join(f.root, "quality-count") + `"
+  echo "FAILED-GATE-OUTPUT-MARKER" >&2
   printf '%s\n' '{"result":"fail","auto_fix":{},"gates":{"test":{"status":"fail"}}}'
   exit 1
 fi

@@ -156,6 +156,23 @@ func TestContractResume_UndeliveredNoteIsLoggedAndShownOnTheHold(t *testing.T) {
 			if (logged == 1) != c.want {
 				t.Fatalf("logged undelivered notes = %d, want logged = %v", logged, c.want)
 			}
+			cid := f.cid
+			acts, err := f.s.ListActivities(context.Background(), &cid)
+			if err != nil {
+				t.Fatal(err)
+			}
+			inLog := false
+			for _, a := range acts {
+				if a.Action == activityActionNoteUndelivered {
+					inLog = true
+					if !strings.HasPrefix(a.EntityID, "H-") {
+						t.Fatalf("entity id = %q, want H-<n>", a.EntityID)
+					}
+				}
+			}
+			if inLog != c.want {
+				t.Fatalf("undelivered note in the challenge log = %v, want %v", inLog, c.want)
+			}
 		})
 	}
 }

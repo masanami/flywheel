@@ -187,3 +187,37 @@ func TestContractBudgetGate_AbortEndsTheRunAndSaysSo(t *testing.T) {
 		t.Fatalf("question = %q", q)
 	}
 }
+
+// 選択肢を選んだ回答は選択肢の見出しと添え書きに分かれて渡るが、予算の上限の関門の読み替えは分ける前と同じ結果になる。
+func TestContractBudgetGate_ChosenOptionAnswerKeepsTheReading(t *testing.T) {
+	t.Run("raise option without a note raises", func(t *testing.T) {
+		f := newBudgetGateFixture(t, false, 6)
+		f.poll(t)
+		f.answerChosenOption(t, "o1", "")
+		f.client.queue = []ContractLaunchOutput{budgetWait(6)}
+		f.poll(t)
+		if got := lastResume(t, f); !strings.Contains(got, "raise\n6") {
+			t.Fatalf("resume = %q, want raise with 6", got)
+		}
+	})
+	t.Run("raise option with a note is unreadable as before and asks again without resume", func(t *testing.T) {
+		f := newBudgetGateFixture(t, false, 6)
+		f.poll(t)
+		f.answerChosenOption(t, "o1", "様子を見て")
+		f.client.queue = []ContractLaunchOutput{budgetWait(6)}
+		f.poll(t)
+		if len(f.client.resumes) != 0 {
+			t.Fatalf("resumes = %v, want none", f.client.resumes)
+		}
+	})
+	t.Run("abort option ends the run", func(t *testing.T) {
+		f := newBudgetGateFixture(t, false, 6)
+		f.poll(t)
+		f.answerChosenOption(t, "o2", "")
+		f.client.resumeOut = contractOut(ContractStateFailed, nil, nil)
+		f.poll(t)
+		if got := lastResume(t, f); !strings.Contains(got, "abort") {
+			t.Fatalf("resume = %q, want abort", got)
+		}
+	})
+}

@@ -256,9 +256,9 @@ func TestTicketV2QualityFailedNoteOnFixIsReportedDelivered(t *testing.T) {
 		t.Fatalf("note_delivered = %v, want true (fix takes the note)", doc.NoteDelivered)
 	}
 	f.waitGate(id, "design-deviation")
-	// 直すステップの入力に、落ちた出力（failure。この偽の品質ゲートは抜粋を返さないので空）と添えた文（note）の両方の欄が入る。
+	// 直すステップの入力に、落ちた出力（failure。偽の品質ゲートが出す目印の行）と添えた文（note）の両方が入る。
 	got := f.callStdin(5)
-	if !strings.Contains(got, `"note": "lint を直して"`) || !strings.Contains(got, `"failure"`) {
+	if !strings.Contains(got, `"note": "lint を直して"`) || !strings.Contains(got, "FAILED-GATE-OUTPUT-MARKER") {
 		t.Errorf("the fix step was not given the failed output and the note:\n%s", got)
 	}
 }
