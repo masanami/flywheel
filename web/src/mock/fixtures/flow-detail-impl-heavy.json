@@ -16,11 +16,11 @@
     "copyable": true,
     "custom": false,
     "derived": null,
-    "description": "1チケット（=1 Issue）の実装フロー。PR 作成後のレビュー・マージのラウンドまでを含む",
+    "description": "（開発中）新しい並びの標準の実装フロー（設計 → 実装 → E2E → レビュー ⇄ 直す → コミット → 品質ゲート → PR）。PR 作成後のレビュー・マージのラウンドまでを含む",
     "diff_summary": null,
-    "display_name": "標準",
+    "display_name": "重い",
     "engine": "claude",
-    "name": "ticket",
+    "name": "impl-heavy",
     "purpose": "implement",
     "usage": {
       "state": "declaration_unreadable",
@@ -226,10 +226,10 @@
       "locked": false,
       "observe": null,
       "prompt": {
-        "file": "<path>/ticket-analyze.md",
+        "file": "<path>/ticket-v2-analyze.md",
         "origin": "builtin",
-        "path": "prompts/ticket-analyze.md",
-        "text": "# ticket: Issue の分析（analyze）\n\nあなたは claude-harness の headless workflow runtime（`harness`）から起動された、1 チケット実装フローの**分析ステップ**です。対話相手はいません。質問せず、分かる範囲で決めて型付きの出力を返してください。\n"
+        "path": "prompts/ticket-v2-analyze.md",
+        "text": "# ticket-v2: Issue の分析（analyze）\n\nあなたは flywheel の 1 チケット実装フロー（ticket-v2）の**分析ステップ**です。対話相手はいません。質問せず、分かる範囲で決めて型付きの出力を返してください。\n"
       },
       "quality_gate": false,
       "run": null,
@@ -275,7 +275,7 @@
           "outcome": "provided",
           "reason": "",
           "retry": 0,
-          "to": "implement",
+          "to": "design-route",
           "to_kind": "step"
         },
         {
@@ -284,7 +284,7 @@
           "outcome": "created",
           "reason": "",
           "retry": 0,
-          "to": "implement",
+          "to": "design-route",
           "to_kind": "step"
         },
         {
@@ -293,7 +293,7 @@
           "outcome": "reused",
           "reason": "",
           "retry": 0,
-          "to": "implement",
+          "to": "design-route",
           "to_kind": "step"
         },
         {
@@ -308,10 +308,92 @@
       ]
     },
     {
-      "agent": {
-        "file": "<path>/feature-implementer.md",
-        "name": "claude-harness:feature-implementer"
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "design-route",
+      "kind": "select",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "$steps.analyze.design_needed",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "yes",
+          "reason": "",
+          "retry": 0,
+          "to": "design",
+          "to_kind": "goto"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "no",
+          "reason": "",
+          "retry": 0,
+          "to": "implement",
+          "to_kind": "goto"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": 5,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "claude",
+      "id": "design",
+      "kind": "llm",
+      "locked": false,
+      "observe": null,
+      "prompt": {
+        "file": "<path>/ticket-v2-design.md",
+        "origin": "builtin",
+        "path": "prompts/ticket-v2-design.md",
+        "text": "# ticket-v2: 設計（design）\n\nあなたは flywheel の 1 チケット実装フロー（ticket-v2）の**設計ステップ**です。対話相手はいません。カレントディレクトリは、このチケット専用に払い出された作業ツリー（作業ブランチを checkout 済み）です。要件と既存コードを読み、実装のステップへ渡す設計を返してください。\n"
       },
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": "30m0s",
+      "timeout_seconds": 1800,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "ok",
+          "reason": "",
+          "retry": 0,
+          "to": "implement",
+          "to_kind": "goto"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "deviation",
+          "reason": "",
+          "retry": 0,
+          "to": "design-decision",
+          "to_kind": "gate"
+        }
+      ]
+    },
+    {
+      "agent": null,
       "allow_pr_merge": null,
       "budget_usd": 15,
       "condition": null,
@@ -323,25 +405,17 @@
       "locked": false,
       "observe": null,
       "prompt": {
-        "file": "<path>/ticket-implement.md",
+        "file": "<path>/ticket-v2-implement.md",
         "origin": "builtin",
-        "path": "prompts/ticket-implement.md",
-        "text": "# ticket: 実装（implement）\n\nあなたは claude-harness の headless workflow runtime（`harness`）から、1 チケット実装フローの**実装ステップの主体**として起動されました。対話相手はいません。カレントディレクトリは、このチケット専用に払い出された作業ツリー（作業ブランチを checkout 済み）です。\n"
+        "path": "prompts/ticket-v2-implement.md",
+        "text": "# ticket-v2: 実装（implement）\n\nあなたは flywheel の 1 チケット実装フロー（ticket-v2）の**実装ステップの主体**として起動されました。対話相手はいません。カレントディレクトリは、このチケット専用に払い出された作業ツリー（作業ブランチを checkout 済み）です。要件を読み、設計し、試験を書いて実装し、関係する領域の試験を通し、受入基準と試験の対応表を返してください。\n"
       },
       "quality_gate": false,
       "run": null,
       "select_value": "",
-      "subagents": [
-        {
-          "copy_file": null,
-          "file": "<path>/feature-implementer.md",
-          "name": "claude-harness:feature-implementer",
-          "via": "agent",
-          "with_key": null
-        }
-      ],
-      "timeout": "2h30m0s",
-      "timeout_seconds": 9000,
+      "subagents": [],
+      "timeout": "1h30m0s",
+      "timeout_seconds": 5400,
       "transitions": [
         {
           "exhausted": null,
@@ -349,16 +423,7 @@
           "outcome": "pass",
           "reason": "",
           "retry": 0,
-          "to": "self-review",
-          "to_kind": "step"
-        },
-        {
-          "exhausted": null,
-          "limit": null,
-          "outcome": "skip",
-          "reason": "",
-          "retry": 0,
-          "to": "self-review",
+          "to": "e2e-route",
           "to_kind": "step"
         },
         {
@@ -393,6 +458,101 @@
     {
       "agent": null,
       "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "e2e-route",
+      "kind": "select",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "$steps.analyze.e2e_target",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "yes",
+          "reason": "",
+          "retry": 0,
+          "to": "e2e",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "no",
+          "reason": "",
+          "retry": 0,
+          "to": "self-review",
+          "to_kind": "step"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": 8,
+      "condition": "e2e-route（$steps.analyze.e2e_target）が yes のとき",
+      "contract_kind": null,
+      "description": "",
+      "engine": "claude",
+      "id": "e2e",
+      "kind": "llm",
+      "locked": false,
+      "observe": null,
+      "prompt": {
+        "file": "<path>/ticket-v2-e2e.md",
+        "origin": "builtin",
+        "path": "prompts/ticket-v2-e2e.md",
+        "text": "# ticket-v2: E2E テスト（e2e）\n\nあなたは flywheel の 1 チケット実装フロー（ticket-v2）の **E2E のステップ**として、実装ステップの続きのセッションで起動されました。対話相手はいません。カレントディレクトリは作業ツリーです。このステップは実装の後・レビューの前にある。\n"
+      },
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": "1h0m0s",
+      "timeout_seconds": 3600,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "pass",
+          "reason": "",
+          "retry": 0,
+          "to": "self-review",
+          "to_kind": "step"
+        },
+        {
+          "exhausted": {
+            "exhausted": null,
+            "limit": null,
+            "reason": "e2e",
+            "retry": 0,
+            "to": "",
+            "to_kind": "fail"
+          },
+          "limit": {
+            "name": "rework",
+            "value": 3
+          },
+          "outcome": "fail",
+          "reason": "",
+          "retry": 0,
+          "to": "fix",
+          "to_kind": "goto"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
       "budget_usd": 8,
       "condition": null,
       "contract_kind": null,
@@ -403,37 +563,15 @@
       "locked": false,
       "observe": null,
       "prompt": {
-        "file": "<path>/ticket-self-review.md",
+        "file": "<path>/ticket-v2-self-review.md",
         "origin": "builtin",
-        "path": "prompts/ticket-self-review.md",
-        "text": "# ticket: レビュー（self-review）\n\nあなたは claude-harness の headless workflow runtime（`harness`）から、1 チケット実装フローの**レビューのステップ**として起動されました。対話相手はいません。カレントディレクトリは、このチケット専用に払い出された作業ツリー（作業ブランチを checkout 済み）です。実装のステップが書いた変更（コミット済みのものと未コミットのもの）を、`inputs.base` との差分としてレビューし、指摘を返してください。\n"
+        "path": "prompts/ticket-v2-self-review.md",
+        "text": "# ticket-v2: レビュー（self-review）\n\nあなたは flywheel の 1 チケット実装フロー（ticket-v2）の**レビューのステップ**として起動されました。対話相手はいません。カレントディレクトリは、このチケット専用に払い出された作業ツリー（作業ブランチを checkout 済み）です。実装のステップと E2E のステップが書いた変更（コミット済みのものと未コミットのもの。E2E のテストも含む）を、`inputs.base` との差分としてレビューし、指摘を返してください。\n"
       },
       "quality_gate": false,
       "run": null,
       "select_value": "",
-      "subagents": [
-        {
-          "copy_file": null,
-          "file": null,
-          "name": "claude-harness:code-reviewer",
-          "via": "with",
-          "with_key": "reviewers"
-        },
-        {
-          "copy_file": null,
-          "file": null,
-          "name": "claude-harness:design-reviewer",
-          "via": "with",
-          "with_key": "reviewers"
-        },
-        {
-          "copy_file": null,
-          "file": null,
-          "name": "claude-harness:finding-verifier",
-          "via": "with",
-          "with_key": "verifier"
-        }
-      ],
+      "subagents": [],
       "timeout": "1h0m0s",
       "timeout_seconds": 3600,
       "transitions": [
@@ -477,10 +615,7 @@
       ]
     },
     {
-      "agent": {
-        "file": "<path>/feature-implementer.md",
-        "name": "claude-harness:feature-implementer"
-      },
+      "agent": null,
       "allow_pr_merge": null,
       "budget_usd": 8,
       "condition": null,
@@ -492,25 +627,17 @@
       "locked": false,
       "observe": null,
       "prompt": {
-        "file": "<path>/ticket-self-review-fix.md",
+        "file": "<path>/ticket-v2-self-review-fix.md",
         "origin": "builtin",
-        "path": "prompts/ticket-self-review-fix.md",
-        "text": "# ticket: レビューの指摘の修正（self-review-fix）\n\nあなたは claude-harness の headless workflow runtime（`harness`）から、実装ステップの**続きのセッション**として起動されました（`--resume` で実装時の文脈を引き継いでいる）。対話相手はいません。カレントディレクトリは同じ作業ツリーです。\n"
+        "path": "prompts/ticket-v2-self-review-fix.md",
+        "text": "# ticket-v2: レビューの指摘の修正（self-review-fix）\n\nあなたは flywheel の 1 チケット実装フロー（ticket-v2）の**直すステップ**として、実装ステップの続きのセッションで起動されました（`--resume` で実装時の文脈を引き継いでいる）。対話相手はいません。カレントディレクトリは同じ作業ツリーです。\n"
       },
       "quality_gate": false,
       "run": null,
       "select_value": "",
-      "subagents": [
-        {
-          "copy_file": null,
-          "file": "<path>/feature-implementer.md",
-          "name": "claude-harness:feature-implementer",
-          "via": "agent",
-          "with_key": null
-        }
-      ],
-      "timeout": "1h30m0s",
-      "timeout_seconds": 5400,
+      "subagents": [],
+      "timeout": "1h0m0s",
+      "timeout_seconds": 3600,
       "transitions": [
         {
           "exhausted": null,
@@ -651,10 +778,7 @@
       ]
     },
     {
-      "agent": {
-        "file": "<path>/feature-implementer.md",
-        "name": "claude-harness:feature-implementer"
-      },
+      "agent": null,
       "allow_pr_merge": null,
       "budget_usd": 8,
       "condition": null,
@@ -666,23 +790,15 @@
       "locked": false,
       "observe": null,
       "prompt": {
-        "file": "<path>/ticket-fix.md",
+        "file": "<path>/ticket-v2-fix.md",
         "origin": "builtin",
-        "path": "prompts/ticket-fix.md",
-        "text": "# ticket: スコープ付き修正（fix）\n\nあなたは claude-harness の headless workflow runtime（`harness`）から、実装ステップの**続きのセッション**として起動されました（`--resume` で実装時の文脈を引き継いでいる）。対話相手はいません。カレントディレクトリは同じ作業ツリーです。\n"
+        "path": "prompts/ticket-v2-fix.md",
+        "text": "# ticket-v2: スコープ付き修正（fix）\n\nあなたは flywheel の 1 チケット実装フロー（ticket-v2）の**直すステップ**として、実装ステップの続きのセッションで起動されました（`--resume` で実装時の文脈を引き継いでいる）。対話相手はいません。カレントディレクトリは同じ作業ツリーです。\n"
       },
       "quality_gate": false,
       "run": null,
       "select_value": "",
-      "subagents": [
-        {
-          "copy_file": null,
-          "file": "<path>/feature-implementer.md",
-          "name": "claude-harness:feature-implementer",
-          "via": "agent",
-          "with_key": null
-        }
-      ],
+      "subagents": [],
       "timeout": "1h0m0s",
       "timeout_seconds": 3600,
       "transitions": [
@@ -692,7 +808,7 @@
           "outcome": "pass",
           "reason": "",
           "retry": 0,
-          "to": "self-review",
+          "to": "e2e-route",
           "to_kind": "step"
         },
         {
@@ -786,7 +902,7 @@
           "outcome": "current",
           "reason": "",
           "retry": 0,
-          "to": "e2e-route",
+          "to": "quality",
           "to_kind": "step"
         },
         {
@@ -795,7 +911,7 @@
           "outcome": "synced",
           "reason": "",
           "retry": 0,
-          "to": "e2e-route",
+          "to": "quality",
           "to_kind": "step"
         },
         {
@@ -917,112 +1033,17 @@
       "contract_kind": null,
       "description": "",
       "engine": "",
-      "id": "e2e-route",
-      "kind": "select",
-      "locked": false,
-      "observe": null,
-      "prompt": null,
-      "quality_gate": false,
-      "run": null,
-      "select_value": "$steps.analyze.e2e_target",
-      "subagents": [],
-      "timeout": null,
-      "timeout_seconds": null,
-      "transitions": [
-        {
-          "exhausted": null,
-          "limit": null,
-          "outcome": "yes",
-          "reason": "",
-          "retry": 0,
-          "to": "e2e",
-          "to_kind": "step"
-        },
-        {
-          "exhausted": null,
-          "limit": null,
-          "outcome": "no",
-          "reason": "",
-          "retry": 0,
-          "to": "quality",
-          "to_kind": "step"
-        }
-      ]
-    },
-    {
-      "agent": null,
-      "allow_pr_merge": null,
-      "budget_usd": 8,
-      "condition": "e2e-route（$steps.analyze.e2e_target）が yes のとき",
-      "contract_kind": null,
-      "description": "",
-      "engine": "claude",
-      "id": "e2e",
-      "kind": "llm",
-      "locked": false,
-      "observe": null,
-      "prompt": {
-        "file": "<path>/ticket-e2e.md",
-        "origin": "builtin",
-        "path": "prompts/ticket-e2e.md",
-        "text": "# ticket: E2E テスト（e2e）\n\nあなたは claude-harness の headless workflow runtime（`harness`）から、実装ステップの続きのセッションとして起動されました。対話相手はいません。カレントディレクトリは作業ツリーです。\n"
-      },
-      "quality_gate": false,
-      "run": null,
-      "select_value": "",
-      "subagents": [],
-      "timeout": "1h0m0s",
-      "timeout_seconds": 3600,
-      "transitions": [
-        {
-          "exhausted": null,
-          "limit": null,
-          "outcome": "pass",
-          "reason": "",
-          "retry": 0,
-          "to": "quality",
-          "to_kind": "step"
-        },
-        {
-          "exhausted": {
-            "exhausted": null,
-            "limit": null,
-            "reason": "e2e",
-            "retry": 0,
-            "to": "",
-            "to_kind": "fail"
-          },
-          "limit": {
-            "name": "rework",
-            "value": 3
-          },
-          "outcome": "fail",
-          "reason": "",
-          "retry": 0,
-          "to": "fix",
-          "to_kind": "goto"
-        }
-      ]
-    },
-    {
-      "agent": null,
-      "allow_pr_merge": null,
-      "budget_usd": null,
-      "condition": null,
-      "contract_kind": null,
-      "description": "",
-      "engine": "",
       "id": "quality",
       "kind": "command",
       "locked": false,
       "observe": null,
       "prompt": null,
-      "quality_gate": true,
-      "run": "quality-gate",
+      "quality_gate": false,
+      "run": "repo-quality-gate",
       "select_value": "",
       "subagents": [],
-      "timeout": "1h0m0s",
-      "timeout_seconds": 3600,
+      "timeout": "30m0s",
+      "timeout_seconds": 1800,
       "transitions": [
         {
           "exhausted": null,
@@ -1244,7 +1265,7 @@
       "observe": null,
       "prompt": null,
       "quality_gate": false,
-      "run": "ci-wait-pr",
+      "run": "pr-ci-wait",
       "select_value": "",
       "subagents": [],
       "timeout": "20m0s",
@@ -1636,7 +1657,7 @@
           "outcome": "synced",
           "reason": "",
           "retry": 0,
-          "to": "quality",
+          "to": "land-push",
           "to_kind": "step"
         },
         {
@@ -1991,10 +2012,10 @@
       "locked": false,
       "observe": null,
       "prompt": {
-        "file": "<path>/ticket-respond-continue.md",
+        "file": "<path>/ticket-v2-respond.md",
         "origin": "builtin",
-        "path": "prompts/ticket-respond-continue.md",
-        "text": "# ticket: レビュー対応（respond）\n\nあなたは claude-harness の headless workflow runtime（`harness`）から起動された、PR の**レビュー対応ステップ**です。対話相手はいません。カレントディレクトリは作業ツリー（PR の作業ブランチ）です。\n"
+        "path": "prompts/ticket-v2-respond.md",
+        "text": "# ticket-v2: レビュー対応（respond）\n\nあなたは claude-harness の headless workflow runtime（`harness`）から起動された、PR の**レビュー対応ステップ**です。対話相手はいません。カレントディレクトリは作業ツリー（PR の作業ブランチ）です。\n"
       },
       "quality_gate": false,
       "run": null,
@@ -2292,10 +2313,10 @@
       "locked": false,
       "observe": null,
       "prompt": {
-        "file": "<path>/ticket-merge-review.md",
+        "file": "<path>/ticket-v2-merge-review.md",
         "origin": "builtin",
-        "path": "prompts/ticket-merge-review.md",
-        "text": "# ticket: 統合ブランチへ入れる前の確かめ（merge-review）\n\nあなたは claude-harness の headless workflow runtime（`harness`）から起動された、PR の**マージ前の確かめのステップ**です。対話相手はいません。\n"
+        "path": "prompts/ticket-v2-merge-review.md",
+        "text": "# ticket-v2: 統合ブランチへ入れる前の確かめ（merge-review）\n\nあなたは flywheel の flow runtime から起動された、PR の**マージ前の確かめのステップ**です。対話相手はいません。スキルは呼びません。\n"
       },
       "quality_gate": false,
       "run": null,
@@ -2453,7 +2474,7 @@
           "outcome": "synced",
           "reason": "",
           "retry": 0,
-          "to": "quality",
+          "to": "merge-push",
           "to_kind": "step"
         },
         {
@@ -2701,6 +2722,46 @@
           "reason": "",
           "retry": 0,
           "to": "fix",
+          "to_kind": "goto"
+        },
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "abort",
+          "reason": "aborted_by_human",
+          "retry": 0,
+          "to": "",
+          "to_kind": "fail"
+        }
+      ]
+    },
+    {
+      "agent": null,
+      "allow_pr_merge": null,
+      "budget_usd": null,
+      "condition": null,
+      "contract_kind": null,
+      "description": "",
+      "engine": "",
+      "id": "design-decision",
+      "kind": "gate",
+      "locked": false,
+      "observe": null,
+      "prompt": null,
+      "quality_gate": false,
+      "run": null,
+      "select_value": "",
+      "subagents": [],
+      "timeout": null,
+      "timeout_seconds": null,
+      "transitions": [
+        {
+          "exhausted": null,
+          "limit": null,
+          "outcome": "follow-decision",
+          "reason": "",
+          "retry": 0,
+          "to": "design",
           "to_kind": "goto"
         },
         {

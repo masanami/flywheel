@@ -187,19 +187,21 @@ func resolveDefinition(workspace, name, builtinDir, scriptsDir, stageParent stri
 // builtinForEngine maps a logical default to a versioned definition. Runs store
 // the resolved definition path and hash, so changing the setting does not
 // change an already-started run.
+// 古い名前（names.go）は、いまの名前へ読み替えてから主の AI の版を選ぶ。
 func builtinForEngine(name, provider string) (string, error) {
+	name = currentBuiltinName(name)
 	if provider != "codex" {
 		return name, nil
 	}
 	switch name {
-	case "ticket-light":
-		return "ticket-light-codex", nil
-	case "reflect":
-		return "reflect-codex", nil
+	case "impl":
+		return "impl-codex", nil
+	case "impl-heavy":
+		return "impl-heavy-codex", nil
+	case "merge-to-default":
+		return "merge-to-default-codex", nil
 	case SpecDraftFlow:
 		return SpecDraftCodexFlow, nil
-	case "ticket":
-		return "ticket-codex", nil
 	default:
 		return name, nil
 	}

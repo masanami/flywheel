@@ -71,12 +71,12 @@ test("編集: システムのフローには編集の切り替えも保存も出
   await page.goto("/#/a/alpha/flows/tom-standard");
   // カスタムの複製元は、いま見ているフロー自体がフォルダーの形で編集できる
   await expect(page.getByTestId("flow-edit-toggle")).toBeVisible();
-  await page.goto("/#/a/alpha/flows/ticket-light");
+  await page.goto("/#/a/alpha/flows/impl");
   await expect(page.getByTestId("flow-edit-toggle")).toHaveCount(0);
   await expect(page.getByTestId("flow-save")).toHaveCount(0);
   await node(page, "implement").click();
   await page.getByTestId("flow-copy-to-edit").click();
-  await expect(page).toHaveURL(/#\/a\/alpha\/flows\/ticket-light-copy/);
+  await expect(page).toHaveURL(/#\/a\/alpha\/flows\/impl-copy/);
   await expect(page.getByTestId("flow-detail-name")).toContainText("のコピー");
   await expect(page.getByTestId("flow-step")).toHaveAttribute(
     "data-step",

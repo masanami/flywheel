@@ -66,7 +66,7 @@ func TestMayMergePRFollowsStepDeclaration(t *testing.T) {
 		{"legacy unrecorded ticket merge", "ticket", "merge", nil, false, false, true},
 		{"legacy workspace ticket merge", "ticket", "merge", workspace, false, false, false},
 		{"legacy builtin ticket respond", "ticket", "respond", builtin, false, false, false},
-		{"legacy builtin reflect merge", "reflect", "merge", builtin, false, false, false},
+		{"legacy builtin reflect merge", "merge-to-default", "merge", builtin, false, false, false},
 		{"legacy unrecorded other flow", "my-flow", "merge", nil, false, false, false},
 		{"lineage ticket does not allow", "my-flow", "merge", &runstate.DefinitionRecord{Source: runstate.DefinitionBuiltin, Lineage: "ticket"}, false, false, false},
 	}
@@ -149,7 +149,7 @@ func TestLLMLaunchDeniesPushToResolvedDefaultBranch(t *testing.T) {
 // 昇格前の検査が落ちたときの直し（promotion-fix）は、どの作業ブランチへも git push させない（検査が通った後にだけフローが push する）。ほかのステップは作業ブランチへの push を拒否しない。
 func TestDisallowedToolsDenyPushOnlyForPromotionFix(t *testing.T) {
 	st := &runstate.State{}
-	st.Workflow.ID = "reflect"
+	st.Workflow.ID = "merge-to-default"
 	fix := disallowedTools(st, &workflow.Step{ID: "promotion-fix"}, "main")
 	for _, w := range []string{"Bash(git push)", "Bash(git push *)"} {
 		if !slices.Contains(fix, w) {

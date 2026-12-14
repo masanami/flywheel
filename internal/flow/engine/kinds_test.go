@@ -712,10 +712,10 @@ func TestRenderPRBodyProvenance(t *testing.T) {
 	}
 }
 
-// システムの ticket・ticket-light の publish は、残指摘とレビューの未検証をレビューのステップから渡している
-// （本文の末尾の注記がその出どころを書く）。
+// システムの impl・impl-heavy（flywheel#1867 の前は ticket-light-v2・ticket-v2）の publish は、残指摘とレビューの未検証を
+// レビューのステップから渡している（本文の末尾の注記がその出どころを書く）。
 func TestBuiltinPublishSources(t *testing.T) {
-	for _, name := range []string{"ticket", "ticket-light"} {
+	for _, name := range []string{"impl", "impl-heavy"} {
 		path := filepath.Join("..", "assets", "files", "workflows", name+".yaml")
 		data, err := os.ReadFile(path)
 		if err != nil {

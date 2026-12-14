@@ -81,7 +81,7 @@ type copyDoc struct {
 	// PromptsCopied は写した指示文の本数（サブエージェントの控えは数えない）。
 	PromptsCopied int `json:"prompts_copied"`
 	// SourceName は実際に複製した元の定義の内部の名前（派生元の記録 derived_from.name と同じ）。主の AI が codex のワークスペースでは、
-	// 組み込みの ticket を複製すると ticket-codex になるので、頼まれた名前と違うことがある。
+	// 組み込みの impl-heavy を複製すると impl-heavy-codex になるので、頼まれた名前と違うことがある。
 	SourceName string `json:"source_name"`
 }
 

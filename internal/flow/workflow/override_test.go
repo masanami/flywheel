@@ -8,17 +8,17 @@ import (
 )
 
 // 上書き（docs/harness-runtime-overrides.md・#312）の読み込み・重ね方・閉じたキーの拒否・上書き後の定義のハッシュ。
-// 元の定義は同梱の ticket.yaml（limits.budget_usd 40・rework 3、implement の budget_usd 15、resolve の timeout 2m）。
+// 元の定義は同梱の impl-heavy.yaml（limits.budget_usd 40・rework 3、implement の budget_usd 15、resolve の timeout 2m）。
 
-func loadTicket(t *testing.T, srcs ...OverrideSource) (*Workflow, error) {
+func loadImplHeavy(t *testing.T, srcs ...OverrideSource) (*Workflow, error) {
 	t.Helper()
 	RegisterObservation("pr-state", []string{"merged", "open", "closed"}) // 実体は engine が登録する
 	RegisterObservationInputs("pr-state", "pr")
-	return LoadWithOverrides(bundledPath(t, "ticket"), bundledOpts(t), srcs)
+	return LoadWithOverrides(bundledPath(t, "impl-heavy"), bundledOpts(t), srcs)
 }
 
 func ov(layer, body string) OverrideSource {
-	return OverrideSource{Layer: layer, Path: "/ov/" + layer + ".yaml", Data: []byte("schema: harness.workflow-override/v1\nworkflow: ticket\n" + body)}
+	return OverrideSource{Layer: layer, Path: "/ov/" + layer + ".yaml", Data: []byte("schema: harness.workflow-override/v1\nworkflow: impl-heavy\n" + body)}
 }
 
 func changesJSON(t *testing.T, cs []Change) string {
@@ -32,7 +32,7 @@ func changesJSON(t *testing.T, cs []Change) string {
 
 // 上書きが無ければ元の定義そのもの（上書きの記録を持たない）。
 func TestLoadWithoutOverrides(t *testing.T) {
-	wf, err := loadTicket(t)
+	wf, err := loadImplHeavy(t)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,11 +43,11 @@ func TestLoadWithoutOverrides(t *testing.T) {
 
 // 数値のキー（§5.1）は効いた値で定義を組み立て、Hash は元の定義のまま変えない（§7.1）。
 func TestOverrideNumbers(t *testing.T) {
-	orig, err := loadTicket(t)
+	orig, err := loadImplHeavy(t)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wf, err := loadTicket(t, ov(LayerArg, "limits: { budget_usd: 100, rework: 1 }\nsteps:\n  implement: { budget_usd: 60, timeout: 3h }\n  resolve: { timeout: 90s }\n"))
+	wf, err := loadImplHeavy(t, ov(LayerArg, "limits: { budget_usd: 100, rework: 1 }\nsteps:\n  implement: { budget_usd: 60, timeout: 3h }\n  resolve: { timeout: 90s }\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestOverrideNumbers(t *testing.T) {
 	}
 	want := `[{"key":"limits.budget_usd","from":40,"to":100,"layer":"arg"},{"key":"limits.rework","from":3,"to":1,"layer":"arg"},` +
 		`{"key":"steps.resolve.timeout","from":"2m0s","to":"1m30s","layer":"arg"},` +
-		`{"key":"steps.implement.budget_usd","from":15,"to":60,"layer":"arg"},{"key":"steps.implement.timeout","from":"2h30m0s","to":"3h0m0s","layer":"arg"}]`
+		`{"key":"steps.implement.budget_usd","from":15,"to":60,"layer":"arg"},{"key":"steps.implement.timeout","from":"1h30m0s","to":"3h0m0s","layer":"arg"}]`
 	if got := changesJSON(t, wf.Changes); got != want {
 		t.Fatalf("changes = %s\nwant      %s", got, want)
 	}
@@ -80,7 +80,7 @@ func TestOverrideNumbers(t *testing.T) {
 
 // キーごとに後ろの層が勝つ。片方の層だけが書いたキーはその層の値が効く（§3）。
 func TestOverrideLayersKeyByKey(t *testing.T) {
-	wf, err := loadTicket(t,
+	wf, err := loadImplHeavy(t,
 		ov(LayerRepo, "limits: { budget_usd: 60 }\nsteps: { implement: { budget_usd: 20 } }\n"),
 		ov(LayerArg, "steps: { implement: { budget_usd: 30 } }\n"))
 	if err != nil {
@@ -117,8 +117,8 @@ func TestOverrideRejects(t *testing.T) {
 		{"unknown top", "budget: 3\n", `unknown key "budget"`},
 		{"unknown step key", "steps: { analyze: { budget: 3 } }\n", `unknown key "budget"`},
 		{"expression", "when: x\n", "condition/expression"},
-		{"new step", "steps: { ghost: { timeout: 1m } }\n", "steps.ghost: workflow ticket has no such step"},
-		{"new limit", "limits: { retries: 2 }\n", "limits.retries: workflow ticket has no such limit"},
+		{"new step", "steps: { ghost: { timeout: 1m } }\n", "steps.ghost: workflow impl-heavy has no such step"},
+		{"new limit", "limits: { retries: 2 }\n", "limits.retries: workflow impl-heavy has no such limit"},
 		{"budget on command", "steps: { resolve: { budget_usd: 3 } }\n", "steps.resolve.budget_usd: a command step has no budget_usd"},
 		{"timeout on gate", "steps: { review: { timeout: 1m } }\n", "steps.review.timeout: a gate step has no timeout"},
 		{"timeout on workspace", "steps: { workspace: { timeout: 1m } }\n", "steps.workspace.timeout: a workspace step has no timeout"},
@@ -133,7 +133,7 @@ func TestOverrideRejects(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := loadTicket(t, ov(LayerArg, c.body))
+			_, err := loadImplHeavy(t, ov(LayerArg, c.body))
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("err = %v, want %q", err, c.want)
 			}
@@ -149,23 +149,23 @@ func TestOverrideHeader(t *testing.T) {
 	cases := []struct {
 		name, data, want string
 	}{
-		{"no schema", "workflow: ticket\n", "schema is required (harness.workflow-override/v1)"},
-		{"workflow schema", "schema: harness.workflow/v1\nworkflow: ticket\n", `unsupported schema "harness.workflow/v1"`},
+		{"no schema", "workflow: impl-heavy\n", "schema is required (harness.workflow-override/v1)"},
+		{"workflow schema", "schema: harness.workflow/v1\nworkflow: impl-heavy\n", `unsupported schema "harness.workflow/v1"`},
 		{"no workflow", "schema: harness.workflow-override/v1\n", "workflow is required"},
-		{"other workflow", "schema: harness.workflow-override/v1\nworkflow: list-tests\n", `workflow "list-tests" does not match the workflow being overridden ("ticket")`},
-		{"two documents", "schema: harness.workflow-override/v1\nworkflow: ticket\n---\nx: 1\n", "exactly one YAML document"},
+		{"other workflow", "schema: harness.workflow-override/v1\nworkflow: list-tests\n", `workflow "list-tests" does not match the workflow being overridden ("impl-heavy")`},
+		{"two documents", "schema: harness.workflow-override/v1\nworkflow: impl-heavy\n---\nx: 1\n", "exactly one YAML document"},
 		{"not a mapping", "- 1\n", "override must be a mapping"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, err := loadTicket(t, OverrideSource{Layer: LayerArg, Path: "/ov/x.yaml", Data: []byte(c.data)})
+			_, err := loadImplHeavy(t, OverrideSource{Layer: LayerArg, Path: "/ov/x.yaml", Data: []byte(c.data)})
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("err = %v, want %q", err, c.want)
 			}
 		})
 	}
 	// 見出しだけの上書きは何も変えない（changes は空）。
-	wf, err := loadTicket(t, ov(LayerArg, ""))
+	wf, err := loadImplHeavy(t, ov(LayerArg, ""))
 	if err != nil || len(wf.Changes) != 0 || len(wf.Overrides) != 1 {
 		t.Fatalf("header-only override: %v %+v", err, wf)
 	}
@@ -173,7 +173,7 @@ func TestOverrideHeader(t *testing.T) {
 
 // OverrideTarget は validate が上書きを重ねる定義を選ぶための workflow の値を返す。
 func TestOverrideTarget(t *testing.T) {
-	if id, err := OverrideTarget("/x.yaml", []byte("schema: harness.workflow-override/v1\nworkflow: ticket\n")); err != nil || id != "ticket" {
+	if id, err := OverrideTarget("/x.yaml", []byte("schema: harness.workflow-override/v1\nworkflow: impl-heavy\n")); err != nil || id != "impl-heavy" {
 		t.Fatalf("id = %q err = %v", id, err)
 	}
 	if _, err := OverrideTarget("/x.yaml", []byte("schema: harness.workflow-override/v1\n")); err == nil || !strings.Contains(err.Error(), "workflow is required") {
@@ -186,7 +186,7 @@ func TestOverrideTarget(t *testing.T) {
 func TestEffectiveHash(t *testing.T) {
 	hash := func(srcs ...OverrideSource) string {
 		t.Helper()
-		wf, err := loadTicket(t, srcs...)
+		wf, err := loadImplHeavy(t, srcs...)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -173,15 +173,22 @@ func (c *Connector) UsesContractCommands() bool {
 	return c != nil && (c.Form == ConnectorFormCLI || c.Form == ConnectorFormFlow)
 }
 
-// flowOperationNamePattern は form: flow の操作の flow に書けるフロー名の形（flow start が受ける名前と同じ）。システムの ticket・
-// ticket-light のほか、ワークスペースに置いた定義の名前を書ける（その名前の定義があるかは、委譲を始める前の確かめで見る）。
+// flowOperationNamePattern は form: flow の操作の flow に書けるフロー名の形（flow start が受ける名前と同じ）。システムの impl・
+// impl-heavy のほか、ワークスペースに置いた定義の名前を書ける（その名前の定義があるかは、委譲を始める前の確かめで見る）。
 // モデル・effort・Codex のレビューを使うかはフローの定義だけで決めるので、宣言には models・efforts の欄を持たない
 // （書くと未知のキーとして設定の誤りになる）。
 var flowOperationNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
 // flowOperationReservedNames は、形が合ってもタスクの操作に書けない名前（タスクを実装するフローではないシステムのフロー。
 // 統合ブランチを上げる依頼と、仕様の下書きづくりは、core が自分で始める）。
-var flowOperationReservedNames = map[string]bool{"reflect": true, specDraftFlowName: true, specDraftCodexFlowName: true, specDraftV2FlowName: true}
+// 既定ブランチへ入れるフローは、いまの名前と、名前を変える前の名前（reflect・reflect-codex。flywheel#1867）の両方を拒む。
+var flowOperationReservedNames = map[string]bool{
+	mergeToDefaultFlowName: true, "merge-to-default-codex": true, "reflect": true, "reflect-codex": true,
+	specDraftFlowName: true, specDraftCodexFlowName: true, specDraftV2FlowName: true,
+}
+
+// mergeToDefaultFlowName は、統合ブランチを既定ブランチへ入れる依頼で core が始めるシステムのフローの名前（flywheel#1867 の前は reflect）。
+const mergeToDefaultFlowName = "merge-to-default"
 
 // validFlowOperationName は、form: flow の操作の flow に name を書けるか。
 func validFlowOperationName(name string) bool {
@@ -1023,7 +1030,7 @@ func validateOperation(c Connector, op ConnectorOperation, opIDs map[string]bool
 			return fmt.Errorf("%w: connector %q (form flow) operation %q has no flow", ErrConfigInvalid, c.ID, op.ID)
 		}
 		if !validFlowOperationName(op.Flow) {
-			return fmt.Errorf("%w: connector %q operation %q has invalid flow %q (want a name of the form ^[a-z][a-z0-9-]*$, other than reflect and spec-draft variants)", ErrConfigInvalid, c.ID, op.ID, op.Flow)
+			return fmt.Errorf("%w: connector %q operation %q has invalid flow %q (want a name of the form ^[a-z][a-z0-9-]*$, other than merge-to-default, reflect and spec-draft variants)", ErrConfigInvalid, c.ID, op.ID, op.Flow)
 		}
 	} else if op.Flow != "" {
 		return fmt.Errorf("%w: connector %q (form %s) operation %q must not have flow (only form flow)", ErrConfigInvalid, c.ID, c.Form, op.ID)

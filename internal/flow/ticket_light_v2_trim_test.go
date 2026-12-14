@@ -194,3 +194,35 @@ func TestTicketLightV2RetriesACommitStepThatReturnsAnInvalidOutputOnce(t *testin
 		t.Errorf("commit started %d times, want 2: %v", n, l.started)
 	}
 }
+
+// 衝突を解いて確かめた（sync-resolved）後に品質ゲートが落ち、直して（fix）コミットしてからもう一度 sync へ戻っても、
+// 前回の sync の結果が conflict のままでも再入とみなされず（not_merge_only にならず）、通常の取り込みとして先へ進む（flywheel#2008）。
+func TestTicketLightV2SyncAfterQualityFailureFollowingAResolvedConflictIsNotAReentry(t *testing.T) {
+	t.Parallel()
+	f, extra := newLightV2Fixture(t, claudeStructured(lightV2Review("clean", "codex", "complete", ""), 0.5), commitOK())
+	f.qualityFails(false)
+	writeFile(t, filepath.Join(f.fdir, "responses", "1.run"), fmt.Sprintf(`set -e
+echo "from the branch" > clash.txt && git add clash.txt && git commit -q -m "branch side"
+cd %q
+echo "from main" > clash.txt && git add clash.txt
+git -c user.name=t -c user.email=t@example.com commit -q -m "main side" && git push -q origin main
+`, f.repo), 0o644)
+	f.resolveClashAs(4)
+	f.respond(5, fixPass())
+	writeFile(t, filepath.Join(f.fdir, "responses", "5.run"), "echo fixed > after-gate.txt && git add after-gate.txt && git commit -q -m 'fix: after the gate'\n", 0o644)
+	f.respond(6, commitOK())
+
+	id := f.startV2Named("ticket-light-v2", extra...)
+	f.sendQualityFailureToFix(id)
+	w := waitEnd(f, id)
+	if w.State != "waiting" || w.RequestedAction == nil || w.RequestedAction.Kind != "review" {
+		f.dumpRun(id)
+		t.Fatalf("state %s (%s), want waiting at review", w.State, w.Summary)
+	}
+	f.waitRunnerExit(id)
+	joined := strings.Join(f.lightEvents(id).all, " ")
+	mustContainAll(t, joined, "sync:conflict→sync-resolve", "sync-resolve:resolved→sync-resolved", "quality:fail→quality-failed", "quality-failed:fix→fix", "fix:pass→commit")
+	if strings.Contains(joined, "not_merge_only") {
+		t.Errorf("the second sync was treated as a reentry: %s", joined)
+	}
+}

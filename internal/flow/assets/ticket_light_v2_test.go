@@ -3,7 +3,6 @@ package assets_test
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io/fs"
 	"slices"
 	"strings"
@@ -18,7 +17,7 @@ import (
 
 // ticketLightV2Materials は ticket-light-v2 が足した資材。
 var ticketLightV2Materials = []string{
-	"workflows/ticket-light-v2.yaml",
+	"workflows/impl.yaml",
 	"workflows/prompts/ticket-light-v2-review.md",
 	"workflows/prompts/ticket-light-v2-codex-review.md",
 	"workflows/prompts/ticket-light-v2-implement.md",
@@ -32,17 +31,16 @@ var ticketLightV2Materials = []string{
 	"workflows/schemas/skip-ci-mark.json",
 }
 
-// ticketLightV2AddedSteps は、ticket-light に無く ticket-light-v2 に在るステップ。Codex のレビュー（codex-review）と、
-// 絞った形（flywheel#1974）が足したもの: 重い機械の検査をどこで回すかの読み取りと振り分け（check-where・check-route）・衝突を解いた後の取り込みの確かめ
-// （sync-resolved・land-sync-resolved）・回し直しても落ちた CI の振り分け（linux-ci-red）・実装の途中の逸脱の待ちと続き（implement-deviation・implement-fix）・
-// push しうる先頭のコミットへ [skip ci] の印を付けるステップ（skip-ci-mark。flywheel#2010）。
-var ticketLightV2AddedSteps = []string{"codex-review", "check-where", "check-route", "skip-ci-mark", "sync-resolved", "land-sync-resolved", "linux-ci-red", "implement-deviation", "implement-fix"}
-
-// ticketLightV2RemovedSteps は、ticket-light にあって ticket-light-v2 に無いステップ（マージ前の確かめと、その後ろ）。
-var ticketLightV2RemovedSteps = []string{"merge-route", "merge-review", "merge", "merge-sync", "merge-sync-resolve", "merge-push"}
+// implStepIDs は impl（元の ticket-light-v2）のステップの集合（昇順）。比べる元だった ticket-light は flywheel#1867 で引退したので、
+// 集合そのものを固定して、ステップの増減に気付けるようにする。
+var implStepIDs = []string{"branch", "check-route", "check-where", "ci", "ci-pending", "cleanup", "codex-review", "commit", "design-deviation", "fix",
+	"head-check", "human-merge", "implement", "implement-deviation", "implement-fix", "implement-stalled", "integration", "integration-route", "land",
+	"land-ci", "land-push", "land-sync", "land-sync-resolve", "land-sync-resolved", "linux-ci", "linux-ci-red", "publish", "quality", "quality-failed",
+	"quality-stalled", "resolve", "respond", "respond-stalled", "review", "review-continue", "review-human", "self-review", "self-review-fix",
+	"self-review-fix-stalled", "skip-ci-mark", "sync", "sync-ci", "sync-resolve", "sync-resolved", "workspace"}
 
 // 埋め込んだ ticket-light-v2 の定義は、定義の検査を誤りなしで通る。
-func TestEmbeddedTicketLightV2PassesValidation(t *testing.T) { validateEmbedded(t, "ticket-light-v2") }
+func TestEmbeddedTicketLightV2PassesValidation(t *testing.T) { validateEmbedded(t, "impl") }
 
 // ticket-light-v2 の資材は埋め込まれ、ハッシュの一覧に行がある。
 func TestTicketLightV2MaterialsAreEmbeddedAndListed(t *testing.T) {
@@ -57,67 +55,10 @@ func TestTicketLightV2MaterialsAreEmbeddedAndListed(t *testing.T) {
 	}
 }
 
-// ステップの集合は、ticket-light から、マージ前の確かめとその後ろの 6 つを除き、ticketLightV2AddedSteps を足したもの。
-func TestTicketLightV2StepIDsAreTicketLightMinusTheMergeReviewPathPlusTheAddedSteps(t *testing.T) {
-	want := slices.Clone(ticketLightV2AddedSteps)
-	for _, id := range stepIDs(parseEmbedded(t, "ticket-light")) {
-		if !slices.Contains(ticketLightV2RemovedSteps, id) {
-			want = append(want, id)
-		}
-	}
-	slices.Sort(want)
-	if got := stepIDs(parseEmbedded(t, "ticket-light-v2")); !slices.Equal(got, want) {
-		t.Errorf("ticket-light-v2 step ids = %v, want %v", got, want)
-	}
-}
-
-// 差分の表に無いステップは、種類・遷移・with が ticket-light と一致する。違うのは、実装と直すステップ（implement・self-review-fix・fix。
-// 指示文と行き先）・レビューのステップ（self-review）・コミット（commit。行き先と、型に合わない出力のやり直し）・取り込み（sync・sync-resolve・land-sync・land-sync-resolve。
-// 行き先）・品質ゲートと CI 待ち（quality・ci。つなぎのスクリプトと、ci から linux-ci へ渡す値）・Linux の CI（linux-ci。渡す値と回し直し）・
-// レビュー待ち（review。ready の行き先）・人の判断待ち（review-human。文面）・PR の実状態の待ち（human-merge。文面）だけ。
-// ticketLightV2AddedSteps は ticket-light に無い。models・efforts の main・quick は ticket-light と同じ。
-// limits は、レビューから直すステップへ戻る回数（self_review）が無いほかは ticket-light と同じ（レビューへは戻らないので、数えるものが無い）。
-func TestTicketLightV2StepsOutsideTheTableMatchTicketLight(t *testing.T) {
-	light, v2 := parseEmbedded(t, "ticket-light"), parseEmbedded(t, "ticket-light-v2")
-	inTable := map[string]bool{"implement": true, "self-review": true, "self-review-fix": true, "fix": true, "quality": true, "ci": true,
-		"review": true, "review-human": true, "human-merge": true,
-		"commit": true, "sync": true, "sync-resolve": true, "land-sync": true, "land-sync-resolve": true, "linux-ci": true, "land": true}
-	for _, s := range v2.Steps {
-		if slices.Contains(ticketLightV2AddedSteps, s.ID) {
-			continue
-		}
-		ls := light.Step(s.ID)
-		if ls == nil {
-			t.Fatalf("step %s is not in ticket-light", s.ID)
-		}
-		same := stepText(ls) == stepText(s)
-		if inTable[s.ID] && same {
-			t.Errorf("step %s is in the table of differences but equals ticket-light's", s.ID)
-		}
-		if !inTable[s.ID] && !same {
-			t.Errorf("step %s is not in the table of differences but differs from ticket-light:\n--- ticket-light\n%s\n--- ticket-light-v2\n%s", s.ID, stepText(ls), stepText(s))
-		}
-		if s.Model != ls.Model || s.Effort != ls.Effort || s.PinEffort != ls.PinEffort {
-			t.Errorf("step %s: model/effort/pin_effort differ from ticket-light", s.ID)
-		}
-	}
-	lm, le := mainVars(t, light)
-	vm, ve := mainVars(t, v2)
-	if lm["main"] != vm["main"] || lm["quick"] != vm["quick"] || le["main"] != ve["main"] || le["quick"] != ve["quick"] {
-		t.Errorf("models/efforts differ: %v %v, want %v %v", vm, ve, lm, le)
-	}
-	limits := func(wf *workflow.Workflow, without string) string {
-		var parts []string
-		for _, l := range wf.Limits {
-			if l.Name != without {
-				parts = append(parts, fmt.Sprintf("%s=%v", l.Name, l.Value))
-			}
-		}
-		slices.Sort(parts)
-		return strings.Join(parts, ",")
-	}
-	if got, want := limits(v2, ""), limits(light, "self_review"); got != want {
-		t.Errorf("limits = %s, want ticket-light's without self_review: %s", got, want)
+// ステップの集合は implStepIDs と同じ。マージ前の確かめとその後ろ（merge-route・merge-review・merge・merge-sync・merge-sync-resolve・merge-push）は無い。
+func TestTicketLightV2StepIDs(t *testing.T) {
+	if got := stepIDs(parseEmbedded(t, "impl")); !slices.Equal(got, implStepIDs) {
+		t.Errorf("impl step ids = %v, want %v", got, implStepIDs)
 	}
 }
 
@@ -125,7 +66,7 @@ func TestTicketLightV2StepsOutsideTheTableMatchTicketLight(t *testing.T) {
 // 完了（reviewed）・最後まで行えなかった（incomplete）・起動や実行の失敗（step_error）・時間切れ（step_timeout）・型に合わない出力（invalid_output）の
 // どれでも、実行を失敗にせずレビューのステップ（self-review）へ進み、結果（codex）と報告（codex_report）を遷移で渡す。予算切れは遷移を持たない（既定の失敗）。
 func TestTicketLightV2CodexReviewStepAlwaysGoesOnToTheReviewStep(t *testing.T) {
-	v2 := parseEmbedded(t, "ticket-light-v2")
+	v2 := parseEmbedded(t, "impl")
 	s := v2.Step("codex-review")
 	if s == nil || s.Kind != "llm" || s.Engine != "codex" || s.Prompt != "prompts/ticket-light-v2-codex-review.md" || s.Output != "schemas/ticket-light-v2-codex-review-result.json" || s.Session != "new" {
 		t.Fatalf("codex-review = %+v", s)
@@ -166,7 +107,7 @@ func TestTicketLightV2CodexReviewStepAlwaysGoesOnToTheReviewStep(t *testing.T) {
 // 直すか直さないかの判断点で、1 回の実行につき 1 回だけ通る: 入るのは Codex のレビュー（codex-review）からだけで、直すステップ（self-review-fix・fix）は
 // レビューへ戻らずコミット（commit）へ進む（直しの後の確かめ直しは、いったん外した。flywheel#1974）。指摘があれば直すステップへ、無ければ commit へ進む。
 func TestTicketLightV2ReviewStepIsTheOneDecisionPoint(t *testing.T) {
-	v2 := parseEmbedded(t, "ticket-light-v2")
+	v2 := parseEmbedded(t, "impl")
 	s := v2.Step("self-review")
 	if s.Kind != "llm" || s.Engine == "codex" || s.Prompt != "prompts/ticket-light-v2-review.md" || s.Output != "schemas/ticket-light-v2-review-result.json" {
 		t.Fatalf("self-review = kind %s engine %q prompt %s output %s", s.Kind, s.Engine, s.Prompt, s.Output)
@@ -229,7 +170,7 @@ func TestTicketLightV2ReviewStepIsTheOneDecisionPoint(t *testing.T) {
 // ci から linux-ci へは、規則に関わらず起動するか（always）を渡す: PR の CI が通った（green）なら false、PR で CI が走らない・無い（skipped・none）なら宣言の値。
 // linux-ci の failed は 1 回だけ自分で回し直し（retry）、それでも落ちたら linux-ci-red が失敗ログを付けて fix へ回す（上限は rework）。
 func TestTicketLightV2RunsTheHeavyCheckOnceAndTheLocalGateOnlyAfterAConflict(t *testing.T) {
-	v2 := parseEmbedded(t, "ticket-light-v2")
+	v2 := parseEmbedded(t, "impl")
 	if tr := v2.Step("commit").OnFor("committed"); tr == nil || tr.Target != "check-where" {
 		t.Errorf("commit.committed = %s, want check-where", transitionText(tr))
 	}
@@ -323,26 +264,13 @@ func TestTicketLightV2RunsTheHeavyCheckOnceAndTheLocalGateOnlyAfterAConflict(t *
 	}
 }
 
-// 品質ゲートと CI 待ちは、プラグインのスクリプトに頼らないつなぎのスクリプト（ticket-v2 と同じ）を呼び、結果ごとの行き先は ticket-light のまま
-// （ci から linux-ci へ進む 3 つは、行き先は同じで、渡す値〔always〕だけが足されている）。
+// 品質ゲートと CI 待ちは、プラグインのスクリプトに頼らないつなぎのスクリプト（ticket-v2 と同じ）を呼ぶ。
 // レビュー対応（respond）を除き、定義とそれが指す指示文に、プラグインの名前・プラグインのスクリプトの場所・プラグインのスキルへの参照が無い。
 func TestTicketLightV2DoesNotDependOnThePluginExceptRespond(t *testing.T) {
-	light, v2, std := parseEmbedded(t, "ticket-light"), parseEmbedded(t, "ticket-light-v2"), parseEmbedded(t, "ticket-v2")
+	v2, std := parseEmbedded(t, "impl"), parseEmbedded(t, "impl-heavy")
 	for _, id := range []string{"quality", "ci"} {
-		s := v2.Step(id)
-		if s.Run != std.Step(id).Run || s.Run == light.Step(id).Run {
+		if s := v2.Step(id); s.Run != std.Step(id).Run {
 			t.Errorf("%s runs %s, want ticket-v2's %s", id, s.Run, std.Step(id).Run)
-		}
-		for _, e := range light.Step(id).On {
-			if e.T.Target == "linux-ci" {
-				if tr := s.OnFor(e.Outcome); tr == nil || tr.Target != "linux-ci" {
-					t.Errorf("%s.%s = %s, want linux-ci", id, e.Outcome, transitionText(tr))
-				}
-				continue
-			}
-			if got, want := transitionText(s.OnFor(e.Outcome)), transitionText(e.T); got != want {
-				t.Errorf("%s.%s = %s, want ticket-light's %s", id, e.Outcome, got, want)
-			}
 		}
 	}
 	for _, s := range v2.Steps {
@@ -376,7 +304,7 @@ func TestTicketLightV2DoesNotDependOnThePluginExceptRespond(t *testing.T) {
 // 承認の先頭（$gate.approved_ref）だけから受ける。ステップの出力（reviewed_head など）から先頭を受ける land は無い。
 // llm のステップに PR を入れる許し（allow_pr_merge）は無く、マージ前の確かめのプロンプト・型を指すステップも無い。
 func TestTicketLightV2LandsOnlyTheHeadApprovedAtTheReviewGate(t *testing.T) {
-	v2 := parseEmbedded(t, "ticket-light-v2")
+	v2 := parseEmbedded(t, "impl")
 	var lands []string
 	for _, s := range v2.Steps {
 		if s.Kind == "pull-request" && s.Action == workflow.PRActionLand {
@@ -410,8 +338,8 @@ func TestTicketLightV2LandsOnlyTheHeadApprovedAtTheReviewGate(t *testing.T) {
 	if !slices.Equal(lands, []string{"land"}) {
 		t.Errorf("land steps = %v, want only land", lands)
 	}
-	// レビュー待ちの land は ticket-light と同じ遷移。ready は宛先へ入れるステップへ進まず、PR の実状態の待ちへ進む。
-	light := parseEmbedded(t, "ticket-light")
+	// レビュー待ちの land は Codex 主体の形（impl-codex）と同じ遷移。ready は宛先へ入れるステップへ進まず、PR の実状態の待ちへ進む。
+	light := parseEmbedded(t, "impl-codex")
 	if got, want := transitionText(v2.Step("review").OnFor("land")), transitionText(light.Step("review").OnFor("land")); got != want {
 		t.Errorf("review.land = %s, want ticket-light's %s", got, want)
 	}
@@ -559,9 +487,9 @@ func TestTicketLightV2ReviewResultSchema(t *testing.T) {
 	}
 }
 
-// ticket-light の定義・プロンプト・出力の型は、ticket-light-v2 を足しても変えていない（ticket-light は新しい資材を指さない）。
+// ほかのフローの定義・プロンプト・出力の型は、ticket-light-v2（いまの impl）を足しても変えていない（新しい資材を指さない）。
 func TestTicketLightDoesNotPointAtTheV2Materials(t *testing.T) {
-	for _, id := range []string{"ticket-light", "ticket-light-codex", "ticket-light-codex-claude-review", "ticket", "ticket-v2"} {
+	for _, id := range []string{"impl-heavy"} {
 		for _, s := range parseEmbedded(t, id).Steps {
 			if strings.Contains(s.Prompt, "ticket-light-v2") || strings.Contains(s.Output, "ticket-light-v2") {
 				t.Errorf("%s.%s points at %s / %s", id, s.ID, s.Prompt, s.Output)

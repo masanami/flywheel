@@ -22,7 +22,7 @@ type evlog struct {
 func newEvlog(t *testing.T, entry string) *evlog {
 	t.Helper()
 	// 定義は埋め込みの ticket（analyze・implement は llm、ci は command）を読む。
-	def, err := filepath.Abs("assets/files/workflows/ticket.yaml")
+	def, err := filepath.Abs(builtinYAMLPath("ticket"))
 	if err != nil {
 		t.Fatal(err)
 	}

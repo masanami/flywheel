@@ -1,20 +1,15 @@
-# ticket-v2: 新しい並びの標準フロー（Claude 主体だけ。開発中）。ticket.yaml を元に、設計のステップ・E2E をレビューの前へ移した並び・
-# 受入基準と試験の対応表を足したもの。実装・直すステップは claude-harness の実装役（--agent）を使わず、flywheel の指示文を主体に起動する。
-# ticket・ticket-light とその派生は変えない（過去のバージョンとして残す）。
+# impl-heavy-codex: 重い実装（impl-heavy）の Codex 主体の形（flywheel#1867）。主の AI が codex のワークスペースで impl-heavy を始めると、これで動く。
+# impl-heavy と同じ並び（設計 → 実装 → E2E → レビュー ⇄ 直す → コミット → 品質ゲート → PR → レビュー待ち → …）で、llm のステップを Codex で動かす。
 #
-#   resolve → (integration) → analyze → workspace → design-route → (design) → implement → e2e-route → (e2e)
-#     → self-review ⇄ self-review-fix → commit → sync → quality → publish → ci → linux-ci → review（レビュー待ち）→ …
-#
-# ticket との違い:
-#   - analyze の後に design-route（select）と design（作業ツリーを読むだけ。read_only: true）を置く。implement の design は遷移（$edge）で渡す
-#   - e2e を commit の後ではなく implement の後・レビューの前へ移す。fix の後は e2e-route へ戻す。quality は commit → sync の後
-#   - implement・fix・self-review-fix は agent を書かず、model・effort・pin_effort で起動する
-#   - implement の出力に criteria_tests（受入基準と試験の対応表）を持ち、self-review と publish へ渡す
-#   - resolve・integration・commit・sync・publish 以降（ci・linux-ci・review・land・merge・respond・cleanup）は ticket と同じ
-#   - 失敗の待ち（quality-failed・quality-stalled・implement-stalled・self-review-fix-stalled・respond-stalled）と続ける待ち（review-continue）は ticket と同じ（#1901・#1862）
+# impl-heavy との違い:
+#   - llm のステップはすべて engine: codex（Claude の別系統のレビュー peer-review だけが engine: claude）。pin_effort は書かない（Claude だけの指定）
+#   - レビューの前に peer-review（Claude。別の系統の目で 1 回見る）を置き、その結果と報告をレビューのステップ（self-review。Codex）へ渡す。
+#     self-review は受入基準と試験の対応表を自分で確かめ、Claude の指摘を差分に照らして疑い、重さの境目で分ける。Claude が使えなければ自分でレビューして代える
+#   - Codex のステップにはサブエージェント（@名前）を渡す口が無いので、実装・レビュー・レビュー対応・マージ前の確かめは Codex 用の指示文を使う
+#     （prompts/impl-heavy-codex-implement.md・prompts/impl-heavy-codex-review.md・prompts/codex-ticket-respond.md・prompts/codex-ticket-merge-review.md）
 schema: harness.workflow/v1
-id: ticket-v2
-description: （開発中）新しい並びの標準の実装フロー（設計 → 実装 → E2E → レビュー ⇄ 直す → コミット → 品質ゲート → PR）。PR 作成後のレビュー・マージのラウンドまでを含む
+id: impl-heavy-codex
+description: impl-heavy の Codex 主体の形。設計・実装・E2E・直し・判断は Codex、別系統のレビューは Claude（使えなければ Codex が自分でレビュー）。PR 作成後のレビュー・マージのラウンドまでを含む
 inputs:
   issue:    { type: integer }       # 省略可。PR が閉じる対象（task_file があれば範囲の正本は文面のファイル）。issue も task_file も無ければ resolve が input_invalid
   base:     { type: string }        # 省略可。resolve-ticket が I2 の優先順で決める
@@ -26,11 +21,13 @@ inputs:
   challenge_issue:  { type: integer }  # 課題の取り込み元の Issue。uses_integration が true のとき、タスクの PR は Refs で書く（閉じるのは昇格の PR）
   previous_branch:  { type: string }  # 委譲し直すときの前の実行のブランチ。あれば作業ブランチをこの名前に固定し、残った作業ツリーを引き継ぐ
 models:
-  main: opus
-  implementer: sonnet
+  main: gpt-6.2-sol
+  implementer: gpt-6.2-sol
+  peer: opus                        # Claude の別系統レビュー（peer-review）だけが使う
 efforts:
-  main: xhigh
-  implementer: high                # 実装・直すステップの effort（定義の値で起動時に明示する）
+  main: high
+  implementer: medium              # 実装・直すステップの effort
+  peer: high
 limits:
   budget_usd: 40                    # この unit 全ラウンドの累計上限（仮の値。shadow run で較正する。§12）
   rework: 3                         # Phase 4→8 の差し戻し上限（W2・Q8）
@@ -82,6 +79,7 @@ steps:
 
   analyze:
     kind: llm
+    engine: codex
     prompt: prompts/ticket-v2-analyze.md
     model: $models.main
     effort: $efforts.main
@@ -112,6 +110,7 @@ steps:
 
   design:                                           # 作業ツリーを読むだけで変えない（read_only: true。差分があれば出力に関わらずステップの失敗）
     kind: llm
+    engine: codex
     prompt: prompts/ticket-v2-design.md
     model: $models.main
     effort: $efforts.main
@@ -128,10 +127,10 @@ steps:
 
   implement:
     kind: llm
+    engine: codex
     model: $models.implementer                      # agent を書かない（--agent を渡さない）。指示文が主体
     effort: $efforts.implementer
-    pin_effort: true                                # 子の環境の CLAUDE_CODE_EFFORT_LEVEL にこの effort を入れる
-    prompt: prompts/ticket-v2-implement.md          # 進め方は指示文の差し替えで選ぶ（prompts/ticket-v2-implement-acceptance-only.md ほか）
+    prompt: prompts/impl-heavy-codex-implement.md   # Codex 用（懐疑的な確かめを自分で行う。サブエージェントを呼ばない）
     session: new
     add_dirs: [ $steps.resolve.task_dir ]
     with: { issue: $steps.resolve.issue, task_file: $steps.resolve.task_file, critical_design: $steps.analyze.critical_design,
@@ -149,10 +148,11 @@ steps:
   e2e-route:
     kind: select
     value: $steps.analyze.e2e_target
-    on: { yes: e2e, no: self-review }
+    on: { yes: e2e, no: peer-review }
 
   e2e:                                              # 実物を動かす確かめ。追加したテストはコミットしない（後の commit がほかの変更と一緒にコミットする）
     kind: llm
+    engine: codex
     prompt: prompts/ticket-v2-e2e.md                # スキルに頼らず、指示文だけで実物を動かす確かめを行う
     model: $models.main
     effort: $efforts.main
@@ -163,13 +163,35 @@ steps:
     budget_usd: 8
     timeout: 60m
     on:
-      pass: self-review
+      pass: peer-review
       fail: { goto: fix, with: { failure: $steps.e2e.failure_summary, note: "" },
               limit: rework, exhausted: { fail: e2e } }
 
-  self-review:                                      # レビューのステップ。レビュアー（指示文の @名前 が指す定義。と指摘を疑う役・Codex）を並べて呼び、指摘を返す（直さない）
+  peer-review:                                      # Claude の別系統のレビュー。指摘を返すだけで、直さない（直すかどうかは self-review が決める）
     kind: llm
-    prompt: prompts/ticket-v2-self-review.md
+    engine: claude
+    prompt: prompts/impl-heavy-codex-peer-review.md
+    model: $models.peer
+    effort: $efforts.peer
+    session: new                                    # 実装の文脈を持たない目で見る
+    add_dirs: [ $steps.resolve.task_dir ]
+    with: { issue: $steps.resolve.issue, task_file: $steps.resolve.task_file, base: $steps.resolve.base,
+            critical_design: $steps.analyze.critical_design,
+            criteria_tests: $steps.implement.criteria_tests }
+    output: schemas/ticket-light-v2-codex-review-result.json
+    budget_usd: 8
+    timeout: 30m
+    on:                                             # どの結果でも self-review へ進む（Claude が使えないことでは実行を失敗にしない）。予算切れ（budget_exhausted）だけは既定のまま失敗
+      reviewed:   { goto: self-review, with: { peer: complete,   peer_report: $steps.peer-review.report } }
+      incomplete: { goto: self-review, with: { peer: incomplete, peer_report: $steps.peer-review.report } }   # Claude が最後まで行えなかった。Codex が自分でレビューして代える
+      step_error:     { goto: self-review, with: { peer: step_error,     peer_report: "" } }   # 起動できない・認証切れ・利用の上限・途中で落ちた
+      step_timeout:   { goto: self-review, with: { peer: step_timeout,   peer_report: "" } }   # 時間切れ
+      invalid_output: { goto: self-review, with: { peer: invalid_output, peer_report: "" } }   # 型に合わない出力
+
+  self-review:                                      # レビューのステップ（Codex）。対応表を確かめ、Claude の指摘を疑って分ける（使えなければ自分でレビューする）。指摘を返すだけで、直さない
+    kind: llm
+    engine: codex
+    prompt: prompts/impl-heavy-codex-review.md
     model: $models.main
     effort: $efforts.main
     session: new                                    # 実装の文脈を持たない目で見る
@@ -177,21 +199,22 @@ steps:
     with: { issue: $steps.resolve.issue, task_file: $steps.resolve.task_file, base: $steps.resolve.base,
             critical_design: $steps.analyze.critical_design,
             criteria_tests: $steps.implement.criteria_tests,                            # 受入基準と試験の対応表（implement の出力）
-            fix_threshold: medium,                                                      # 直すべき指摘とみなす重さの境目（high・medium・low）
-            codex_review: "on" }                                                        # Codex のレビューを並べるか（on・off）
-    output: schemas/self-review-result.json
+            peer: $edge.peer,                                                           # Claude のレビューの結果（complete・incomplete・step_error・step_timeout・invalid_output）
+            peer_report: $edge.peer_report,                                             # Claude のレビューの報告（JSON の文字列。無ければ空文字）
+            fix_threshold: medium }                                                     # 直すべき指摘とみなす重さの境目（high・medium・low）
+    output: schemas/impl-heavy-codex-review-result.json
     budget_usd: 8
     timeout: 60m
     on:
       findings:   { goto: self-review-fix, limit: self_review, exhausted: commit }   # 尽きたら残った指摘を PR に載せて進む
       clean:      commit
-      incomplete: { fail: self_review_incomplete }  # レビューを最後まで行えないまま PR へ進めない
+      incomplete: { fail: self_review_incomplete }  # レビューを最後まで行えないまま PR へ進めない（Claude が使えないだけでは incomplete にならない）
 
   self-review-fix:                                  # 直すステップ。渡された指摘だけを直し、関係する領域の試験を回してレビューへ戻る
     kind: llm
+    engine: codex
     model: $models.implementer
     effort: $efforts.implementer
-    pin_effort: true
     prompt: prompts/ticket-v2-self-review-fix.md
     session: continue:implement
     with: { findings: $steps.self-review.findings }
@@ -199,7 +222,7 @@ steps:
     budget_usd: 8
     timeout: 60m
     on:
-      pass:      self-review
+      pass:      peer-review
       failure:   { fail: quality_gate }
       deviation: { gate: design-deviation, detail: $steps.self-review-fix.deviation_report }         # 逸脱は再試行しない
       step_timeout: { gate: self-review-fix-stalled }   # #1901
@@ -226,9 +249,9 @@ steps:
 
   fix:                                              # スコープ付き修正（実装の手順を最初からやり直さない）。直した後は e2e-route へ戻り、E2E とレビューを通ってから commit へ進む
     kind: llm
+    engine: codex
     model: $models.implementer
     effort: $efforts.implementer
-    pin_effort: true
     prompt: prompts/ticket-v2-fix.md
     session: continue:implement
     with: { failure: $edge.failure, note: $edge.note }
@@ -242,6 +265,7 @@ steps:
 
   commit:
     kind: llm
+    engine: codex
     prompt: prompts/ticket-commit.md                # git で直接コミットする（E2E のテストも含む。品質ゲートは後段の quality が機械で回す）
     model: $models.main
     effort: $efforts.main
@@ -267,6 +291,7 @@ steps:
 
   sync-resolve:
     kind: llm
+    engine: codex
     prompt: prompts/sync-resolve.md
     model: $models.main
     effort: $efforts.main
@@ -414,6 +439,7 @@ steps:
 
   land-sync-resolve:                                # sync-resolve と同じ指示文。レビュー待ちは長いので session は new
     kind: llm
+    engine: codex
     prompt: prompts/sync-resolve.md
     model: $models.main
     effort: $efforts.main
@@ -468,7 +494,8 @@ steps:
 
   respond:
     kind: llm
-    prompt: prompts/ticket-v2-respond.md                      # 手順は指示文が持つ。分類役 @pr-comment-classifier・却下を疑う役 @claim-advocate を呼ぶ
+    engine: codex
+    prompt: prompts/codex-ticket-respond.md         # 手順は指示文が持つ（Codex 用。サブエージェントを呼ばない）
     model: $models.main
     effort: $efforts.main
     session: new
@@ -542,7 +569,8 @@ steps:
 
   merge-review:                                     # 統合ブランチへ入れてよいかを確かめ、確かめた PR の先頭を返す（入れない）
     kind: llm
-    prompt: prompts/ticket-v2-merge-review.md
+    engine: codex
+    prompt: prompts/codex-ticket-merge-review.md
     model: $models.main
     effort: $efforts.main
     session: new
@@ -583,6 +611,7 @@ steps:
 
   merge-sync-resolve:                               # land-sync-resolve と同じ指示文・上限
     kind: llm
+    engine: codex
     prompt: prompts/sync-resolve.md
     model: $models.main
     effort: $efforts.main

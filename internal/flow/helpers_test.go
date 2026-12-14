@@ -19,6 +19,7 @@ import (
 // 切り離した runner は flywheel 自身の実行ファイルを `flow __run-detached --workspace <ws> <id>` で起動し直す。
 // 試験では実行ファイルがテストのバイナリなので、その形の起動をここで受けて RunDetached へ渡す。
 func TestMain(m *testing.M) {
+	useRetiredFixture() // 試験の題材の引退したフロー（retired_fixture_test.go）。切り離した runner も同じ資材で動く
 	if len(os.Args) == 6 && os.Args[1] == "flow" && os.Args[2] == DetachedRunnerCmd && os.Args[3] == "--workspace" {
 		loadToolEnv(os.Args[4])
 		os.Exit(RunDetached(Env{Workspace: os.Args[4], Stdout: os.Stdout, Stderr: os.Stderr}, os.Args[5]))
