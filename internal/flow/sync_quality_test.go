@@ -117,7 +117,7 @@ func TestLandSyncConflictThenQualityFailureIsFixedAndOnlyThePassingHeadIsPushed(
 	f.reviewWait(id)
 
 	joined := strings.Join(f.lightEvents(id).all, " ")
-	for _, want := range []string{"land-sync:synced→quality", "quality:fail→quality-failed", "quality-failed:fix→fix", "fix:pass→self-review", "quality:pass→publish", "publish:updated→ci", "linux-ci:not_needed→review"} {
+	for _, want := range []string{"land-sync:synced→quality", "quality:fail→quality-failed", "quality-failed:fix→fix", "fix:pass→self-review", "quality:pass→publish", "publish:updated→ci", "linux-ci:not_needed→sync-ci"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("transitions lack %q: %s", want, joined)
 		}
@@ -208,7 +208,7 @@ func TestMergeSyncConflictThenQualityFailureIsFixedAndOnlyThePassingHeadIsPushed
 	f.sendQualityFailureToFix(id) // #1901: 落ちたら待ちで止まる。fix で直すステップへ回す
 	f.reviewWait(id)
 
-	f.assertPath(id, "merge-sync:conflict→merge-sync-resolve", "merge-sync:synced→quality", "quality:fail→quality-failed", "quality-failed:fix→fix", "quality:pass→publish", "publish:updated→ci", "linux-ci:not_needed→review")
+	f.assertPath(id, "merge-sync:conflict→merge-sync-resolve", "merge-sync:synced→quality", "quality:fail→quality-failed", "quality-failed:fix→fix", "quality:pass→publish", "publish:updated→ci", "linux-ci:not_needed→sync-ci")
 	if strings.Contains(strings.Join(f.lightEvents(id).all, " "), "merge-push") {
 		t.Error("merge-push ran after the sync")
 	}

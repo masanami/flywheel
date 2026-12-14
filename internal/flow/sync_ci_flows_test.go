@@ -1,0 +1,95 @@
+package flow
+
+import (
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/masanami/flywheel/internal/flow/workflow"
+)
+
+// flywheel#1995: land-sync と land-ci を持つ ticket 系のフローは、すべて同じ形の sync-ci（取り込みで中身が変わった道の最後で、新しい先頭の CI を
+// land-ci と同じ規則で起動する）を持ち、linux-ci（ticket-minimal は ci）の結果がレビュー待ちへ直接戻らず sync-ci を通る。
+
+func ticketFlowsWithLandCI(t *testing.T) []string {
+	t.Helper()
+	paths, err := filepath.Glob(abs(t, "assets/files/workflows/ticket*.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, p := range paths {
+		id := strings.TrimSuffix(filepath.Base(p), ".yaml")
+		if stepByID(loadSystemFlow(t, id), "land-ci") != nil {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	if len(ids) != 9 {
+		t.Fatalf("flows with land-ci = %v, want the 9 ticket flows", ids)
+	}
+	return ids
+}
+
+func TestEveryTicketFlowRunsSyncCIBeforeReview(t *testing.T) {
+	t.Parallel()
+	for _, id := range ticketFlowsWithLandCI(t) {
+		t.Run(id, func(t *testing.T) {
+			wf := loadSystemFlow(t, id)
+			sc := stepByID(wf, "sync-ci")
+			if sc == nil || sc.Kind != "command" || sc.Run != "land-ci" {
+				t.Fatalf("sync-ci = %+v, want a command step running land-ci", sc)
+			}
+			withs := map[string]string{}
+			for _, b := range sc.With {
+				if b.Value.Ref != nil {
+					withs[b.Name] = b.Value.Ref.Raw
+				} else {
+					withs[b.Name] = "literal"
+				}
+			}
+			if withs["from_merge"] != "literal" || withs["head"] != "$steps.publish.head_sha" || withs["base"] != "$steps.resolve.base" || withs["prev"] != "" || withs["published"] != "$steps.publish.outcome" {
+				t.Errorf("sync-ci with = %v", withs)
+			}
+			if len(sc.On) == 0 {
+				t.Fatal("sync-ci has no transitions")
+			}
+			for _, e := range sc.On {
+				if e.T.Kind != workflow.TStep || e.T.Target != "review" {
+					t.Errorf("sync-ci %s → %+v, want review (never stop the run)", e.Outcome, e.T)
+				}
+			}
+			// 最初の publish の道（ci までの道）から sync-ci へ入らない: sync-ci へ行くのは linux-ci・linux-ci-red（ticket-minimal は ci）だけ。
+			from := map[string]bool{}
+			for _, s := range wf.Steps {
+				for _, e := range s.On {
+					if e.T != nil && e.T.Target == "sync-ci" {
+						from[s.ID] = true
+					}
+				}
+			}
+			want := map[string]bool{"linux-ci": true, "linux-ci-red": true}
+			if id == "ticket-minimal" {
+				want = map[string]bool{"ci": true}
+			}
+			for k := range from {
+				if !want[k] {
+					t.Errorf("sync-ci is entered from %s", k)
+				}
+			}
+			// 取り込みでない道で、linux-ci・ci から review へ直接戻る行が残っていない。
+			for _, sid := range []string{"linux-ci", "linux-ci-red", "ci"} {
+				s := stepByID(wf, sid)
+				if s == nil || (sid == "ci" && id != "ticket-minimal") {
+					continue
+				}
+				for _, e := range s.On {
+					if e.T != nil && e.T.Target == "review" {
+						t.Errorf("%s %s goes to review directly, want sync-ci", sid, e.Outcome)
+					}
+				}
+			}
+		})
+	}
+}
