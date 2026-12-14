@@ -9,7 +9,7 @@ import (
 )
 
 // settingsHandler は GET …/settings（いま効いている設定。成功の本文は view.SettingsResponse）と
-// POST …/settings（agent.json の 3 欄の書き換え。本文は view.SettingsUpdateRequest、成功の本文は
+// POST …/settings（agent.json の 4 欄の書き換え。本文は view.SettingsUpdateRequest、成功の本文は
 // view.SettingsUpdateResponse）。読み書きの規則は core（ReadSettings・UpdateSettings。後者は
 // `flywheel settings set` と同じ口で、経路 ui・本人確認なし）が持ち、サーバは許可した欄だけの型へ写す。
 // 宣言を読めないときの文は、宣言の中身（URL の認証の部分など）を含まない core の文をそのまま返す。
@@ -42,7 +42,13 @@ func settingsHandler(fleet *Fleet, git func() core.WorkspaceGit) http.HandlerFun
 			writeCoreError(w, err)
 			return
 		}
+		var autonomy *core.AutonomyMode
+		if body.Autonomy != nil {
+			m := core.AutonomyMode(*body.Autonomy)
+			autonomy = &m
+		}
 		res, err := st.UpdateSettings(r.Context(), git(), core.SettingsUpdate{
+			Autonomy:        autonomy,
 			AutoCycle:       body.AutoCycle,
 			CycleBudgetUSD:  body.CycleBudgetUSD,
 			MaxRunBudgetUSD: body.MaxRunBudgetUSD,

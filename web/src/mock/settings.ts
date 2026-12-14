@@ -10,6 +10,7 @@ const amount = (usd: number, def: boolean) => ({ default: def, usd });
 
 const DEFAULTS: SettingsResponse = {
   version: "v1",
+  autonomy: { default: true, value: "standard" },
   auto_cycle: { default: true, enabled: true },
   cycle_budget: amount(300, true),
   max_run_budget: amount(200, true),
@@ -24,6 +25,7 @@ const DEFAULTS: SettingsResponse = {
 
 const ALPHA: SettingsResponse = {
   version: "v1",
+  autonomy: { default: false, value: "cautious" },
   auto_cycle: { default: false, enabled: false },
   cycle_budget: amount(100, false),
   max_run_budget: amount(200, true),
