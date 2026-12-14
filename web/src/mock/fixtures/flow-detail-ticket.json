@@ -6,6 +6,7 @@
     "unchecked_reason": null
   },
   "flow": {
+    "benchmark": null,
     "check": {
       "error_count": null,
       "problems": [],
