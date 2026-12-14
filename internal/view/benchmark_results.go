@@ -23,20 +23,25 @@ type BenchmarkTable struct {
 }
 
 // BenchmarkRow はベンチマークの実行 × フロー の成績。費用は USD、時間は秒。passed_range は試行が 2 未満なら null。
+// cost_usd_per_passed・duration_seconds_per_passed は通過 1 試行あたりの値で、通過が 0 か値の記録の無い試行があれば null。
+// run_finished はそのベンチマークの実行が終わったか。
 type BenchmarkRow struct {
-	BenchmarkRunID   string               `json:"benchmark_run_id"`
-	CostUSD          BenchmarkMean        `json:"cost_usd"`
-	DefinitionSHA256 string               `json:"definition_sha256"`
-	DefinitionSource string               `json:"definition_source"`
-	DurationSeconds  BenchmarkMean        `json:"duration_seconds"`
-	Efforts          map[string][]string  `json:"efforts"`
-	Flow             string               `json:"flow"`
-	LimitReworkCount BenchmarkMean        `json:"limit_rework_count"`
-	Models           map[string][]string  `json:"models"`
-	Passed           int                  `json:"passed"`
-	PassedRange      *BenchmarkCountRange `json:"passed_range"`
-	RunDate          string               `json:"run_date"`
-	Trials           int                  `json:"trials"`
+	BenchmarkRunID           string               `json:"benchmark_run_id"`
+	CostUSD                  BenchmarkMean        `json:"cost_usd"`
+	CostUSDPerPassed         *float64             `json:"cost_usd_per_passed"`
+	DefinitionSHA256         string               `json:"definition_sha256"`
+	DefinitionSource         string               `json:"definition_source"`
+	DurationSeconds          BenchmarkMean        `json:"duration_seconds"`
+	DurationSecondsPerPassed *float64             `json:"duration_seconds_per_passed"`
+	Efforts                  map[string][]string  `json:"efforts"`
+	Flow                     string               `json:"flow"`
+	LimitReworkCount         BenchmarkMean        `json:"limit_rework_count"`
+	Models                   map[string][]string  `json:"models"`
+	Passed                   int                  `json:"passed"`
+	PassedRange              *BenchmarkCountRange `json:"passed_range"`
+	RunDate                  string               `json:"run_date"`
+	RunFinished              bool                 `json:"run_finished"`
+	Trials                   int                  `json:"trials"`
 }
 
 // BenchmarkMean は 1 試行あたりの値。mean は試行が無いか値の無い試行があれば null、range は mean が null か
@@ -93,6 +98,7 @@ func FromBenchmarkResults(r *core.BenchmarkResults) BenchmarkResultsResponse {
 				DurationSeconds: benchmarkMean(row.DurationSeconds), Efforts: row.Efforts, Flow: row.Flow,
 				LimitReworkCount: benchmarkMean(row.LimitReworkCount), Models: row.Models,
 				Passed: row.Passed, PassedRange: passedRange, RunDate: row.RunDate, Trials: row.Trials,
+				CostUSDPerPassed: row.CostPerPassed, DurationSecondsPerPassed: row.DurationSecondsPerPassed, RunFinished: row.RunFinished,
 			})
 		}
 		tables = append(tables, BenchmarkTable{Rows: rows, SetName: t.SetName, SetVersion: t.SetVersion})
