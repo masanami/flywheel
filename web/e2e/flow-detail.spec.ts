@@ -122,7 +122,7 @@ test("詳細: 小さなタブ「ベンチマーク」は、そのフローの成
   expect(await mine.getByTestId("bench-cost").allTextContents()).toEqual(
     detailCost,
   );
-  await page.goto("/#/a/alpha/flows/reflect?sub=bench");
+  await page.goto("/#/a/alpha/flows/merge-to-default?sub=bench");
   await expect(page.getByTestId("flow-detail-bench-not-runnable")).toHaveText(
     "このフローは、ベンチマークで回せません（タスクを実装するフローだけを回せます）。",
   );

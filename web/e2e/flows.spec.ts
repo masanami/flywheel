@@ -228,17 +228,17 @@ test("フロー: 「一覧 / 系統樹」の切り替えは既定が一覧で、
     "数値はベンチマーク（デフォルトの組）の成績です。",
   );
   const bench = (name: string) => node(name).getByTestId("flow-tree-bench");
-  await expect(bench("ticket")).toHaveText("通過 8 / 10・52 分・11.4 USD");
-  await expect(bench("ticket-light")).toHaveText(
-    "通過 3 / 5・52 分・11.4 USD（途中）",
-  );
+  await expect(bench("impl-heavy")).toHaveText("通過 8 / 10・52 分・11.4 USD");
+  await expect(bench("impl")).toHaveText("通過 3 / 5・52 分・11.4 USD（途中）");
   await expect(bench("tom-standard")).toHaveText(
     "通過 6 / 10・52 分・11.4 USD 定義を変える前",
   );
   await expect(bench("hand-made")).toHaveText(
     "ベンチマークはまだ回していません",
   );
-  await expect(node("reflect").getByTestId("flow-tree-bench")).toHaveCount(0);
+  await expect(
+    node("merge-to-default").getByTestId("flow-tree-bench"),
+  ).toHaveCount(0);
   await expect(tree).not.toContainText(/有意|検定|差があるとは言えない/);
   // 線が描かれている（ノードの左に横線の疑似要素の枠が入る）
   const line = await item("tom-standard").evaluate(
@@ -344,10 +344,8 @@ test("フロー: 一覧に「ベンチマーク（デフォルトの組）」の
     page
       .locator(`[data-testid="flow-row"][data-flow="${name}"]`)
       .getByTestId("flow-bench");
-  await expect(cell("ticket")).toHaveText("通過 8 / 10・52 分・11.4 USD");
-  await expect(cell("ticket-light")).toHaveText(
-    "通過 3 / 5・52 分・11.4 USD（途中）",
-  );
+  await expect(cell("impl-heavy")).toHaveText("通過 8 / 10・52 分・11.4 USD");
+  await expect(cell("impl")).toHaveText("通過 3 / 5・52 分・11.4 USD（途中）");
   await expect(cell("tom-standard")).toHaveText(
     "通過 6 / 10・52 分・11.4 USD 定義を変える前",
   );
@@ -388,11 +386,11 @@ test("フロー: 「ベンチマーク」のタブは、頭の文と 3 つの節
   await expect(bench.getByTestId("bench-table")).toHaveCount(2);
   await expect(bench.getByTestId("bench-note-range")).toBeVisible();
   const known = bench.locator(
-    '[data-testid="bench-row"][data-flow="ticket"] a',
+    '[data-testid="bench-row"][data-flow="impl-heavy"] a',
   );
   await expect(known).toHaveAttribute(
     "href",
-    "#/a/alpha/flows/ticket?sub=bench",
+    "#/a/alpha/flows/impl-heavy?sub=bench",
   );
   await expect(
     bench.locator('[data-testid="bench-row"][data-flow="old-flow"] a'),

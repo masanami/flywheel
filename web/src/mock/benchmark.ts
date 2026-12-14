@@ -21,12 +21,12 @@ const RUNS: BenchmarkRunStatus[] = [
     current: {
       case: "case-b",
       elapsed_seconds: 95,
-      flow: "ticket",
+      flow: "impl-heavy",
       repeat: 2,
     },
     flows: [
-      { finished: 3, flow: "ticket", total: 6 },
-      { finished: 6, flow: "ticket-light", total: 6 },
+      { finished: 3, flow: "impl-heavy", total: 6 },
+      { finished: 6, flow: "impl", total: 6 },
     ],
     id: "BM-3",
     set: "default",
@@ -39,7 +39,7 @@ const RUNS: BenchmarkRunStatus[] = [
   {
     budget_usd: 20,
     current: null,
-    flows: [{ finished: 2, flow: "ticket-light", total: 6 }],
+    flows: [{ finished: 2, flow: "impl", total: 6 }],
     id: "BM-4",
     set: "default",
     set_version: "v1",
@@ -51,7 +51,7 @@ const RUNS: BenchmarkRunStatus[] = [
   {
     budget_usd: 50,
     current: null,
-    flows: [{ finished: 0, flow: "ticket", total: 36 }],
+    flows: [{ finished: 0, flow: "impl-heavy", total: 36 }],
     id: "BM-5",
     set: "full",
     set_version: "v1",
@@ -63,7 +63,7 @@ const RUNS: BenchmarkRunStatus[] = [
   {
     budget_usd: 10,
     current: null,
-    flows: [{ finished: 6, flow: "ticket", total: 6 }],
+    flows: [{ finished: 6, flow: "impl-heavy", total: 6 }],
     id: "BM-2",
     set: "default",
     set_version: "v1",
@@ -95,7 +95,7 @@ const ROWS: Record<string, BenchmarkRow[]> = {
       duration_seconds: mean(300),
       duration_seconds_per_passed: 360,
       efforts: { default: ["high"] },
-      flow: "ticket",
+      flow: "impl-heavy",
       limit_rework_count: mean(1.5),
       models: { default: ["model-x"] },
       passed: 5,
@@ -133,7 +133,7 @@ const ROWS: Record<string, BenchmarkRow[]> = {
       duration_seconds: mean(500),
       duration_seconds_per_passed: 600,
       efforts: { default: ["high"] },
-      flow: "ticket-light",
+      flow: "impl",
       limit_rework_count: mean(2),
       models: { default: ["model-x"] },
       passed: 4,
@@ -153,7 +153,7 @@ const CASES: BenchmarkResultsResponse["cases"] = [
       {
         cost_usd: 1.2,
         duration_seconds: 240,
-        flow: "ticket",
+        flow: "impl-heavy",
         limit_rework_count: 1,
         reason: null,
         result: "passed",
@@ -161,7 +161,7 @@ const CASES: BenchmarkResultsResponse["cases"] = [
       {
         cost_usd: null,
         duration_seconds: null,
-        flow: "ticket-light",
+        flow: "impl",
         limit_rework_count: null,
         reason: "フローが失敗で止まった",
         result: "failed",
