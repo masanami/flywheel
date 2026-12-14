@@ -131,11 +131,12 @@ const (
 	actionGoalAttach            attestedAction = "goal_attach"
 	actionGoalDetach            attestedAction = "goal_detach"
 	actionSettingsEdit          attestedAction = "settings_edit"
-	actionFlowCopy              attestedAction = "flow_copy"       // フローの複製（画面の複製の API。CLI の flow copy は core を通らない）
-	actionFlowSave              attestedAction = "flow_save"       // フローの保存（画面の保存の API。CLI の flow save は core を通らない）
-	actionConnectorsEdit        attestedAction = "connectors_edit" // 宣言（connectors.json）への操作の追記。画面からは受けない
-	actionPriority              attestedAction = "priority"        // 分類した後の優先度の変更（flywheel#1726。画面からは受けない）
-	actionTaskFlow              attestedAction = "task_flow"       // 未着手のタスクの操作とフローの付け替え（画面からは受けない）
+	actionFlowCopy              attestedAction = "flow_copy"           // フローの複製（画面の複製の API。CLI の flow copy は core を通らない）
+	actionFlowSave              attestedAction = "flow_save"           // フローの保存（画面の保存の API。CLI の flow save は core を通らない）
+	actionConnectorsEdit        attestedAction = "connectors_edit"     // 宣言（connectors.json）への操作の追記。画面からは受けない
+	actionPriority              attestedAction = "priority"            // 分類した後の優先度の変更（flywheel#1726。画面からは受けない）
+	actionTaskFlow              attestedAction = "task_flow"           // 未着手のタスクの操作とフローの付け替え（画面からは受けない）
+	actionProvisionalConfirm    attestedAction = "provisional_confirm" // SV の仮決めを認める（回答と同じ本人確認。画面からは受けない）
 )
 
 // actionForTransition は本人確認つきの遷移（遷移表の RequiresVerification）の

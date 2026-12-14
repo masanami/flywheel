@@ -380,12 +380,13 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&storeVersion); err != nil {
 		return err
 	}
-	// 版 65〜70 の書き出しは、版 71 のストアへだけ読み込める。無い表と列は、無い状態として読む:
+	// 版 65〜71 の書き出しは、版 72 のストアへだけ読み込める。無い表と列は、無い状態として読む:
+	// 版 71 までは表 provisional_decision（SV の仮決め）が無い（仮決めを持たない）。
 	// 版 70 までは supervisor_action.plan_version（NULL）と recommendation（空文字）が無い。
 	// 版 69 までは challenge.source_issue_scope が無い（NULL）。版 68 までは benchmark_trial の docker_architecture（空）と docker_mem_total（NULL）が無い。
 	// 版 67 までは benchmark_ で始まる表が無い（ベンチマークの実行が無い）。版 66 までは contract_run.definition_content_sha256 が
 	// 無い（NULL）。版 65 は表 request_document も無い（要求の文書を持たない）。
-	legacy := storeVersion == planApprovalActionSchemaVersion && p.version >= requestDocumentSchemaVersion-1 && p.version < planApprovalActionSchemaVersion
+	legacy := storeVersion == provisionalDecisionSchemaVersion && p.version >= requestDocumentSchemaVersion-1 && p.version < provisionalDecisionSchemaVersion
 	if p.version != storeVersion && !legacy {
 		return importInvalid("schema version %d differs from the store's %d", p.version, storeVersion)
 	}
@@ -396,6 +397,8 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 			return legacy && p.version < requestDocumentSchemaVersion
 		case "benchmark_run", "benchmark_trial", "benchmark_trial_step":
 			return legacy && p.version < benchmarkSchemaVersion
+		case "provisional_decision":
+			return legacy && p.version < provisionalDecisionSchemaVersion
 		}
 		return false
 	}

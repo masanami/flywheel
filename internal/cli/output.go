@@ -34,11 +34,17 @@ type errorBody struct {
 	Message string    `json:"message"`
 }
 
+// topLevelArray は、成功時の --json の最上位を配列にする出力（規約の例外。`provisional list` だけが使う）。
+// 配列そのものを書きたいコマンドが、この型で包んで明示する（包まない配列は writeJSONSuccess が断る）。
+type topLevelArray struct{ items any }
+
+func (a topLevelArray) MarshalJSON() ([]byte, error) { return json.Marshal(a.items) }
+
 // writeJSONSuccess は v を JSON エンコードして w へ書く。
 //
 // docs/features/m1-core.md 追記節「成功時の JSON 出力の規約」に従い:
 //   - UTF-8・HTML エスケープなし・末尾に改行 1 つ
-//   - 最上位は必ずオブジェクト（配列・スカラーを最上位にしない）
+//   - 最上位は必ずオブジェクト（配列・スカラーを最上位にしない。例外は topLevelArray で包んだ出力だけ）
 //
 // v がオブジェクトへマーシャルされない場合はプログラマの誤りとみなし、
 // 何も書き込まずにエラーを返す（呼び出し側はこれを internal_error として扱う）。
@@ -50,7 +56,10 @@ func writeJSONSuccess(w io.Writer, v any) error {
 		return err
 	}
 	trimmed := bytes.TrimSpace(buf.Bytes())
-	if len(trimmed) == 0 || trimmed[0] != '{' {
+	_, isArray := v.(topLevelArray)
+	isObject := len(trimmed) > 0 && trimmed[0] == '{'
+	isWrappedArray := isArray && len(trimmed) > 0 && trimmed[0] == '['
+	if !isObject && !isWrappedArray {
 		return fmt.Errorf("cli: success payload must marshal to a top-level JSON object, got %T", v)
 	}
 	_, err := w.Write(buf.Bytes())

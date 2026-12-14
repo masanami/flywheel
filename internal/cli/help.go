@@ -76,6 +76,8 @@ const usageText = `flywheel - flywheel の core を操作する CLI
   goal withdraw <G-ID> --reason <理由> [--relayed --session <s> --quote <q>]   （目標を取り下げる。記録は残る）
   goal link <C-ID> <G-ID> [--relayed --session <s> --quote <q>]   （課題に目標を付ける。取り下げた目標は付けられない）
   goal unlink <C-ID> <G-ID> [--relayed --session <s> --quote <q>]   （課題から目標を外す）
+  provisional list [--all]   （SV の仮決めのうち、確かめていないものを記録した順に並べる。--all は確かめ済みを含む。読み取りだけ）
+  provisional confirm <PD-ID> [--relayed --session <s> --quote <q>]   （仮決めを 1 件認める。本人確認は answer と同じ。仕事の状態は変わらない）
   status
   version   （動いているバイナリのコミットとストアのスキーマの版）
   update [--check | --download-to <dir>] [--version <vX.Y.Z>] | update --forget-workspace <dir>   （共通インストールの更新・配布版の確認・別ディレクトリへの取得）

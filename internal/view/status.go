@@ -234,9 +234,11 @@ type StatusResponse struct {
 	CycleWork           CycleWork             `json:"cycle_work"`
 	FailedIssueClosures []core.IssueLifecycle `json:"failed_issue_closures,omitempty"`
 	// Ingestable は取り込めるもの。状況の API は問い合わせに ingestable=true が付いたときだけ読み、無いときは null。
-	Ingestable         *Ingestable              `json:"ingestable"`
-	NeedsHuman         StatusNeedsHuman         `json:"needs_human"`
-	ParentAgent        StatusParentAgent        `json:"parent_agent"`
+	Ingestable  *Ingestable       `json:"ingestable"`
+	NeedsHuman  StatusNeedsHuman  `json:"needs_human"`
+	ParentAgent StatusParentAgent `json:"parent_agent"`
+	// ProvisionalPending は未確認の SV の仮決めの件数（無ければ 0）。あなた待ち（needs_human）には数えない。
+	ProvisionalPending int                      `json:"provisional_pending"`
 	SupervisorChecking StatusSupervisorChecking `json:"supervisor_checking"`
 	WaitingExternal    StatusWaitingExternal    `json:"waiting_external"`
 }
@@ -291,6 +293,7 @@ func FromOverview(ov *core.Overview) StatusResponse {
 			Triage:          triage,
 		},
 		ParentAgent:        StatusParentAgent{Challenges: FromChallenges(ov.ParentAgentChallenges)},
+		ProvisionalPending: ov.ProvisionalPending,
 		SupervisorChecking: StatusSupervisorChecking{Challenges: FromChallenges(ov.SupervisorCheckingChallenges), Count: len(ov.SupervisorCheckingChallenges)},
 		WaitingExternal:    StatusWaitingExternal{Challenges: waiting},
 	}

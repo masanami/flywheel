@@ -43,13 +43,15 @@ import (
 // worklogReadOnlyCommands は変更系でないコマンド（上の判定基準）。
 var worklogReadOnlyCommands = map[string]bool{
 	"goal list": true,
-	"init":      true,
-	"show":      true,
-	"list":      true,
-	"status":    true,
-	"version":   true,
-	"update":    true,
-	"log":       true,
+	// provisional list は仮決めの一覧を読むだけ。
+	"provisional list": true,
+	"init":             true,
+	"show":             true,
+	"list":             true,
+	"status":           true,
+	"version":          true,
+	"update":           true,
+	"log":              true,
 	// runs（#81）は run・cycle・lock 表しか読み書きせず、それらの書き込みは
 	// 作業ログ（activity）に載せない（docs/features/m3-invoker-delegation.md
 	// §クリティカル設計決定 1）。ReapInterruptedRuns による run の更新も
@@ -267,6 +269,15 @@ var worklogCases = []worklogCase{
 		},
 		want: func(string) []wantActivity {
 			return []wantActivity{{"goal", "G-1", "goal_withdraw", map[string]any{"status": "active"}, map[string]any{"status": "withdrawn", "reason": "r"}}}
+		},
+	},
+	{
+		name: "provisional confirm", command: "provisional confirm",
+		setup: func(t *testing.T, ws string) []string {
+			return []string{"provisional", "confirm", seedProvisionalForCase(t, ws, "answer")}
+		},
+		want: func(string) []wantActivity {
+			return []wantActivity{{"provisional_decision", "PD-1", "provisional_confirm", map[string]any{"status": "pending"}, map[string]any{"status": "confirmed"}}}
 		},
 	},
 	{

@@ -172,7 +172,8 @@ func (s *Store) applySupervisorHand(ctx context.Context, req supervisorHandReque
 		if outcome.Result != ActionExecuted {
 			return errSupervisorNotExecuted // 書いた対処の記録ごと巻き戻し、別の書き込みで、その結果を残す
 		}
-		return nil
+		// 手が executed で終わった（split_followup は回した条件を対処の記録へ書いた後）。仮決めを同じトランザクションで書く。
+		return recordProvisionalDecisions(ctx, tx, actionID, nil)
 	})
 	if err == nil {
 		return outcome, nil

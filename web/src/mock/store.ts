@@ -571,6 +571,7 @@ export function statusOf(w: MockWorkspace): StatusResponse {
       ),
     },
     parent_agent: { challenges: parentAgent.map((m) => m.c) },
+    provisional_pending: 0,
     supervisor_checking: {
       challenges: supervisorChecking.map((m) => m.c),
       count: supervisorChecking.length,

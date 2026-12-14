@@ -1277,6 +1277,11 @@ func FillAllTables(t *testing.T, workspace string) {
 			  '[{"question":"どちらか \"q\"","answer":"A","basis":[{"path":"docs/a.md","locator":"節"}]}]')`, []any{at}},
 			{`INSERT INTO supervisor_action (cycle_id, challenge_id, task_id, hold_id, run_id, stop_kind, hand, findings, note, basis, conditions, result, reject_reason, created_at)
 			  VALUES (1, 2, NULL, NULL, NULL, 'rework_limit', NULL, '', '', '[]', NULL, 'rejected', 'state_changed', ?)`, []any{at}},
+			{`INSERT INTO provisional_decision (challenge_id, task_id, supervisor_action_id, question_index, kind, questions, decision, basis, recorded_at, status)
+			  VALUES (1, NULL, 2, 0, 'answer', '["どちらか \"q\""]', 'A', '[{"path":"docs/a.md","locator":"節"}]', ?, 'pending')`, []any{at}},
+			{`INSERT INTO provisional_decision (challenge_id, task_id, supervisor_action_id, question_index, kind, questions, decision, basis, recorded_at, status,
+			  confirmed_at, confirmed_route, confirmed_method, confirmed_session, confirmed_quote, correction)
+			  VALUES (1, 1, 1, NULL, 'split_followup', '["条件"]', 'この条件をフォローアップへ回した', '[]', ?, 'confirmed', ?, 'cli', 'relayed', 'sess-1', '認める', NULL)`, []any{at, at}},
 			{`UPDATE hold SET stop_kind = 'verify_uncertain', supervisor_state = 'handled', supervisor_findings = '調べたこと', supervisor_recommendation = '推奨', supervisor_action_id = 1,
 			  deferred_cycle_id = 1, deferred_count = 2 WHERE id = 1`, nil},
 			{`UPDATE challenge SET reconcile_supervisor_action_id = 1 WHERE id = 1`, nil},
@@ -1600,6 +1605,41 @@ func InsertSupervisorActionWithQuestions(t *testing.T, workspace string, cycleID
 	}); err != nil {
 		t.Fatalf("coretest: InsertSupervisorActionWithQuestions: %v", err)
 	}
+}
+
+// SeedProvisionalDecision はテスト専用のフィクスチャとして、SV の仮決めを 1 件、対処の記録（手 answer・結果 executed）とともに挿入し、
+// 仮決めの表示用の ID（"PD-<n>"）を返す。kind は answer・proceed・split_followup・replan。answer 以外は question_index を持たない。
+// 記録の経路そのもの（core が書く行）は core の試験で確かめる。ここは CLI・サーバーの試験の種まきだけに使う。
+func SeedProvisionalDecision(t *testing.T, workspace string, cycleID int64, challengeID int, kind, questionsJSON, decision, createdAt string) string {
+	t.Helper()
+	db := openExisting(t, workspace)
+	defer func() { _ = db.Close() }()
+	var pd int64
+	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
+		res, err := tx.Exec(`INSERT INTO supervisor_action (cycle_id, challenge_id, stop_kind, hand, findings, note, basis, result, created_at) VALUES (?, ?, 'child_question', 'answer', '', '', '[]', 'executed', ?)`,
+			cycleID, challengeID, createdAt)
+		if err != nil {
+			return err
+		}
+		actionID, err := res.LastInsertId()
+		if err != nil {
+			return err
+		}
+		var idx any
+		if kind == "answer" {
+			idx = 0
+		}
+		res, err = tx.Exec(`INSERT INTO provisional_decision (challenge_id, supervisor_action_id, question_index, kind, questions, decision, basis, recorded_at, status)
+			VALUES (?, ?, ?, ?, ?, ?, '[]', ?, 'pending')`, challengeID, actionID, idx, kind, questionsJSON, decision, createdAt)
+		if err != nil {
+			return err
+		}
+		pd, err = res.LastInsertId()
+		return err
+	}); err != nil {
+		t.Fatalf("coretest: SeedProvisionalDecision: %v", err)
+	}
+	return fmt.Sprintf("PD-%d", pd)
 }
 
 // InsertSupervisorAction はテスト専用のフィクスチャとして、対処の記録を 1 件挿入する（cycleID は InsertCycle が返した内部整数 ID。

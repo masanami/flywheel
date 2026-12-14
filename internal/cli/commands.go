@@ -524,6 +524,22 @@ func defaultCommands() []Command {
 			Run:           runGoalWithdraw,
 		},
 		{
+			// SV の仮決めの一覧（読み取りだけ。既定は未確認。--all で確かめ済みを含む）。
+			Path:          []string{"provisional", "list"},
+			RequiresStore: true,
+			Flags:         []flagDef{{Name: "all", HasValue: false}},
+			Run:           runProvisionalList,
+		},
+		{
+			// SV の仮決めを 1 件認める。本人確認つき（端末か --relayed。`answer` と同じ）。
+			Path:          []string{"provisional", "confirm"},
+			RequiresStore: true,
+			MinPositional: 1,
+			MaxPositional: 1,
+			Flags:         relayedFlags(),
+			Run:           runProvisionalConfirm,
+		},
+		{
 			// 課題に目標を付ける。本人確認つき（端末か --relayed）。取り下げた目標は付けられない。
 			Path:          []string{"goal", "link"},
 			RequiresStore: true,
