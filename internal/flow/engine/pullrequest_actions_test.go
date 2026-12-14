@@ -785,3 +785,15 @@ func TestLandTwiceMergesOnce(t *testing.T) {
 		t.Fatalf("gh pr merge ran %d times", p.merges())
 	}
 }
+
+// 衝突を解いた後の確かめを別ステップ（sync-resolved）に分けた定義で、確かめの後に直しのコミットを足して sync へ戻ったとき、
+// 前回の結果が conflict のままでも、直前が衝突を直すステップでないので再入とみなさず、通常の取り込みになる（not_merge_only にならない）。
+func TestSyncAfterAResolvedConflictIsNotAReentryWhenTheResolverDidNotRunJustBefore(t *testing.T) {
+	p := newPREnv(t)
+	p.advanceBase("conflict.txt", "main side\n")
+	commitFile(t, p.repo, "conflict.txt", "branch side\n", "feat: the same file")
+	st, _ := p.tl.start("pr-sync-split", map[string]any{"base": "main", "mode": "ok"})
+	if st.Status != runstate.StatusSucceeded || st.Reason != "current" {
+		t.Fatalf("status %s reason %s, want current", st.Status, st.Reason)
+	}
+}
