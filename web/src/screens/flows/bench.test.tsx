@@ -35,6 +35,7 @@ const FLOWS: FlowListResponse = {
   flows: [
     {
       name: "known-flow",
+      benchmark: null,
       display_name: "既知の表示名",
       check: PASS,
       copyable: true,
