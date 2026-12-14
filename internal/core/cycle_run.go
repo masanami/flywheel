@@ -649,6 +649,8 @@ func (s *Store) runAdvancePhase(ctx context.Context, p CyclePhase, in CycleRunIn
 
 			MergeableRetries:  J5MergeableRetries,
 			MergeableInterval: J5MergeableInterval,
+
+			CompleteWithoutApproval: true,
 		})
 		if err != nil {
 			return none, err

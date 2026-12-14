@@ -412,7 +412,7 @@ func TestRequestCycleStop_PlanSideLeavesTheExecSideRunning(t *testing.T) {
 	if execRes.Cycle.EndReason == CycleEndStopped {
 		t.Errorf("exec end reason = %q", execRes.Cycle.EndReason)
 	}
-	if got := f.status(t, f.cid); got != StatusAwaitingCompletionApproval {
-		t.Errorf("A = %s, want awaiting_completion_approval", got)
+	if got := f.status(t, f.cid); got != StatusDone {
+		t.Errorf("A = %s, want done（人の承認を待たずに完了へ進む。flywheel#1975）", got)
 	}
 }

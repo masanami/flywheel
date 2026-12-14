@@ -129,8 +129,8 @@ func TestRunCycle_Rounds_AC1_OneCycleReachesCompletionApproval(t *testing.T) {
 
 	res := f.runCycle(t, f.input(f.invoker(t)))
 
-	if got := f.status(t, f.cid); got != StatusAwaitingCompletionApproval {
-		t.Fatalf("status = %s, want awaiting_completion_approval", got)
+	if got := f.status(t, f.cid); got != StatusDone {
+		t.Fatalf("status = %s, want done（人の承認を待たずに完了へ進む。flywheel#1975）", got)
 	}
 	if res.Cycle.EndReason != CycleEndSettled || res.Cycle.Result != CycleResultCompleted {
 		t.Errorf("end_reason = %q result = %q, want settled/completed", res.Cycle.EndReason, res.Cycle.Result)
@@ -169,8 +169,8 @@ func TestRunCycle_Rounds_AC3_AC4_AC5_NotMetThenMetRespondsOnce(t *testing.T) {
 
 	res := f.runCycle(t, f.input(f.invoker(t)))
 
-	if got := f.status(t, f.cid); got != StatusAwaitingCompletionApproval {
-		t.Fatalf("status = %s, want awaiting_completion_approval (judged %v)", got, f.judged)
+	if got := f.status(t, f.cid); got != StatusDone {
+		t.Fatalf("status = %s, want done（人の承認を待たずに完了へ進む。flywheel#1975） (judged %v)", got, f.judged)
 	}
 	if len(f.client.resumes) != 1 || !strings.Contains(strings.Join(f.client.resumes[0], " "), "--choice respond") {
 		t.Fatalf("resumes = %v, want exactly one respond (AC-4)", f.client.resumes)
@@ -421,7 +421,8 @@ func TestRunCycle_Rounds_AC29_AC31_RespondsAgainInALaterRoundAndReadsStatusOnceP
 	f.startOut(contractOut(ContractStateRunning, nil, nil))
 	f.reads(contractOut(ContractStateRunning, nil, nil), reviewWaitOut(), reviewWaitOut(), reviewWaitOut())
 	f.verdicts = []string{"not_met", "not_met", "met"}
-	var perRound []int // 待ちごと（回りごと）の、その回りの状態の読み取りの回数
+	f.agent.ReworkLimit = 3 // 既定（2）では、2 回目の「満たしていない」で止まる。ここでは、返事を 2 回返すところを見る
+	var perRound []int      // 待ちごと（回りごと）の、その回りの状態の読み取りの回数
 	prev := 0
 	f.onWait = func(ctx context.Context, _ int) error {
 		perRound = append(perRound, len(f.client.statuses)-prev)
@@ -431,8 +432,8 @@ func TestRunCycle_Rounds_AC29_AC31_RespondsAgainInALaterRoundAndReadsStatusOnceP
 
 	f.runCycle(t, f.input(f.invoker(t)))
 
-	if got := f.status(t, f.cid); got != StatusAwaitingCompletionApproval {
-		t.Fatalf("status = %s, want awaiting_completion_approval", got)
+	if got := f.status(t, f.cid); got != StatusDone {
+		t.Fatalf("status = %s, want done", got)
 	}
 	if len(f.client.resumes) != 2 {
 		t.Fatalf("resumes = %v, want 2 responds (one per round that had a not_met verdict; AC-29)", f.client.resumes)
@@ -442,8 +443,9 @@ func TestRunCycle_Rounds_AC29_AC31_RespondsAgainInALaterRoundAndReadsStatusOnceP
 			t.Errorf("round before wait %d read the status %d times, want at most 1 (AC-31)", i+1, n)
 		}
 	}
-	if total := len(f.client.statuses); total != 4 {
-		t.Errorf("status reads = %d, want 4 (one per round that read the run)", total)
+	// 4 回は委譲の段の読み取り。5 回目は、人の承認を待たずに完了へ進んだ後の、反映の段の読み取り（flywheel#1975）。
+	if total := len(f.client.statuses); total != 5 {
+		t.Errorf("status reads = %d, want 5 (one per round that read the run)", total)
 	}
 }
 

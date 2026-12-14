@@ -207,8 +207,8 @@ func TestRunCycle_Rounds_AC2_IntegrationChallengeReachesCompletionApprovalInOneC
 	t.Parallel()
 	f, id, c, res, j5 := runIntegrationCycle(t, []string{"met"})
 
-	if got := f.statusOf(t, id); got != StatusAwaitingCompletionApproval {
-		t.Fatalf("status = %s, want awaiting_completion_approval (end_reason %q, starts %v, resumes %v)", got, res.Cycle.EndReason, c.starts, c.resumes)
+	if got := f.statusOf(t, id); got != StatusDone {
+		t.Fatalf("status = %s, want done（人の承認を待たずに完了へ進む。flywheel#1975） (end_reason %q, starts %v, resumes %v)", got, res.Cycle.EndReason, c.starts, c.resumes)
 	}
 	if res.Cycle.EndReason != CycleEndSettled || res.Cycle.Result != CycleResultCompleted {
 		t.Errorf("end_reason = %q result = %q, want settled/completed", res.Cycle.EndReason, res.Cycle.Result)
@@ -240,8 +240,8 @@ func TestRunCycle_Rounds_AC3_AC4_IntegrationChallengeWithOneNotMetVerdict(t *tes
 	t.Parallel()
 	f, id, c, res, j5 := runIntegrationCycle(t, []string{"not_met", "met"})
 
-	if got := f.statusOf(t, id); got != StatusAwaitingCompletionApproval {
-		t.Fatalf("status = %s, want awaiting_completion_approval (end_reason %q, starts %v, resumes %v)", got, res.Cycle.EndReason, c.starts, c.resumes)
+	if got := f.statusOf(t, id); got != StatusDone {
+		t.Fatalf("status = %s, want done（人の承認を待たずに完了へ進む。flywheel#1975） (end_reason %q, starts %v, resumes %v)", got, res.Cycle.EndReason, c.starts, c.resumes)
 	}
 	var responds []string
 	for _, r := range c.resumes {
