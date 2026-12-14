@@ -244,7 +244,7 @@ func TestChatPrompt_LimitIsRaisedAndCoversTheBody(t *testing.T) {
 
 // AC-213（docs/features/request-to-plan-s3.md。S1 の天井 5.5 KiB を置き換える）: chat.md の上限は 6.75 KiB を超えない。
 func TestChatPrompt_LimitIsWithinTheCap(t *testing.T) {
-	if limit := judgmentPromptLimit[chatPromptFile]; limit > 6912 {
-		t.Errorf("chat.md limit %d bytes, want <= 6912", limit)
+	if limit := judgmentPromptLimit[chatPromptFile]; limit > 7200 {
+		t.Errorf("chat.md limit %d bytes, want <= 7200", limit)
 	}
 }

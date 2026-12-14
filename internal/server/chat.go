@@ -175,7 +175,7 @@ func chatMessagesHandler(c *chatRunner) http.HandlerFunc {
 		}
 		// deliver は前のプロセスを止めて待つことがあるので、先にストアを返す。
 		release()
-		if err := c.deliver(a, name, workDir, inv, turn, core.ChatUtterance{Text: req.Text, Viewing: turn.Viewing, Settings: turn.Settings}); err != nil {
+		if err := c.deliver(a, name, workDir, inv, turn, core.ChatUtterance{Text: req.Text, Viewing: turn.Viewing, Settings: turn.Settings, FlywheelTexts: turn.FlywheelTexts}); err != nil {
 			// Available の後・起動の前に実行エンジンが使えなくなったときは、記録した発言を取り消して、使えない旨を
 			// 伝える（取り消せなければ、返事を失敗として終える）。
 			if errors.Is(err, core.ErrChatEngineNotFound) {
