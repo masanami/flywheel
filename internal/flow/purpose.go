@@ -18,6 +18,7 @@ const (
 // builtinPurposes は組み込みのフローの名前 → 用途。ワークスペースの定義は、系統の名前（複製の元をたどった組み込みの名前）で引く。
 var builtinPurposes = map[string]string{
 	"impl":                             PurposeImplement,
+	"impl-codex":                       PurposeImplement,
 	"impl-heavy":                       PurposeImplement,
 	"impl-minimal":                     PurposeImplement,
 	"ticket-codex":                     PurposeImplement,

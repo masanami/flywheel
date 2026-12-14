@@ -39,8 +39,8 @@ func TestRenamedBuiltinsPointAtCurrentDefinitionsOnly(t *testing.T) {
 			t.Errorf("%s reads as %s, which is not a builtin: %v", old, current, err)
 		}
 	}
-	for old, want := range map[string]string{"ticket": "ticket-codex", "ticket-v2": "ticket-codex", "ticket-light": "ticket-light-codex",
-		"ticket-light-v2": "ticket-light-codex", "reflect": "merge-to-default-codex", "reflect-codex": "merge-to-default-codex", "ticket-minimal": "impl-minimal"} {
+	for old, want := range map[string]string{"ticket": "ticket-codex", "ticket-v2": "ticket-codex", "ticket-light": "impl-codex",
+		"ticket-light-v2": "impl-codex", "reflect": "merge-to-default-codex", "reflect-codex": "merge-to-default-codex", "ticket-minimal": "impl-minimal"} {
 		got, err := builtinForEngine(realRenamedBuiltins[old], "codex")
 		if err != nil || got != want {
 			t.Errorf("codex: %s runs as %q (%v), want %s", old, got, err, want)

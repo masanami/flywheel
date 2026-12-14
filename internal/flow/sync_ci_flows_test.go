@@ -31,8 +31,8 @@ func ticketFlowsWithLandCI(t *testing.T) []string {
 		}
 	}
 	sort.Strings(ids)
-	if len(ids) != 7 {
-		t.Fatalf("flows with land-ci = %v, want the 7 ticket and impl flows", ids)
+	if len(ids) != 8 {
+		t.Fatalf("flows with land-ci = %v, want the 8 ticket and impl flows", ids)
 	}
 	return ids
 }

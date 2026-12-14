@@ -20,7 +20,7 @@ type codexSyncCase struct {
 var codexSyncCases = []codexSyncCase{
 	{flow: "impl-heavy", want: "ticket-codex"},
 	{flow: "ticket-codex-claude-review", want: "ticket-codex-claude-review", peerClaude: true},
-	{flow: "impl", want: "ticket-light-codex", light: true},
+	{flow: "ticket-light-codex", want: "ticket-light-codex", light: true},
 	{flow: "ticket-light-codex-claude-review", want: "ticket-light-codex-claude-review", light: true, peerClaude: true},
 }
 
