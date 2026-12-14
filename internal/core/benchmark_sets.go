@@ -15,6 +15,8 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"slices"
+	"strings"
 	"sync"
 )
 
@@ -155,4 +157,27 @@ func benchmarkSetVersion(set BenchmarkSet) (string, error) {
 	}
 	sum := sha256.Sum256(bytes.TrimSuffix(buf.Bytes(), []byte("\n")))
 	return hex.EncodeToString(sum[:])[:12], nil
+}
+
+// BenchmarkSetSummary は題材の組の概要（画面の「実行する」の節が選ぶ組の一覧に出す）。
+type BenchmarkSetSummary struct {
+	Name    string
+	Version string
+	// Cases は題材の数、Repeats は 1 つの題材を 1 つのフローで回す回数。
+	Cases   int
+	Repeats int
+}
+
+// ListBuiltinBenchmarkSets は埋め込んだシステムの題材の組の概要を、名前の昇順で返す。ストアを使わず、何も書かない。
+func ListBuiltinBenchmarkSets() ([]BenchmarkSetSummary, error) {
+	sets, err := loadBuiltinBenchmarkSets()
+	if err != nil {
+		return nil, fmt.Errorf("%w: builtin benchmark sets: %w", ErrStoreError, err)
+	}
+	out := make([]BenchmarkSetSummary, 0, len(sets))
+	for _, s := range sets {
+		out = append(out, BenchmarkSetSummary{Name: s.Name, Version: s.Version, Cases: len(s.Cases), Repeats: s.Repeats})
+	}
+	slices.SortFunc(out, func(a, b BenchmarkSetSummary) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
 }

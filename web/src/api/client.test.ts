@@ -202,4 +202,20 @@ describe("画面のボタンの口", () => {
       "/api/v1/workspaces/w/flow-metrics?since=2026-03-01&repo=a%2Fx&repo=b%2Fy&flow=ticket",
     );
   });
+
+  it("ベンチマークの読み取りは GET で、成績の絞り込みは付けたものだけを送る", async () => {
+    const a = await called(() => api.benchmarkSets("w"));
+    expect(a.url).toBe("/api/v1/workspaces/w/benchmark/sets");
+    expect(a.init.method).toBe("GET");
+    const b = await called(() => api.benchmarkRuns("w"));
+    expect(b.url).toBe("/api/v1/workspaces/w/benchmark/runs");
+    const c = await called(() => api.benchmarkResults("w"));
+    expect(c.url).toBe("/api/v1/workspaces/w/benchmark/results");
+    const d = await called(() =>
+      api.benchmarkResults("w", { set: "full", run: "BM-1", flow: "a b" }),
+    );
+    expect(d.url).toBe(
+      "/api/v1/workspaces/w/benchmark/results?set=full&run=BM-1&flow=a+b",
+    );
+  });
 });

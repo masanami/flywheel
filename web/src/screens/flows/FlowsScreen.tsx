@@ -6,6 +6,7 @@ import { ErrorText } from "../../parts/ErrorText.tsx";
 import { Loading } from "../../parts/Loading.tsx";
 import type { Query, Route } from "../../shell/route.ts";
 import { type ScreenData, useTargetLoad } from "../../shell/useScreenData.ts";
+import { BenchTab } from "./BenchTab.tsx";
 import { CompareTab } from "./CompareTab.tsx";
 import { FlowDetailTab } from "./FlowDetailTab.tsx";
 import { FlowList } from "./FlowList.tsx";
@@ -13,7 +14,6 @@ import { FlowTree } from "./FlowTree.tsx";
 import { type CopyControl, CopyNoticeView, useFlowCopy } from "./copy.tsx";
 import { groupFlows } from "./model.ts";
 import {
-  BENCH_NONE_TEXT,
   DETAIL_EMPTY_TEXT,
   FLOWS_LEAD,
   FLOWS_TITLE,
@@ -122,6 +122,7 @@ export function FlowsScreen({
         <FlowsPanel
           tab={tab}
           flow={flow}
+          sub={query?.sub}
           view={view}
           setView={setView}
           agentName={agentName}
@@ -135,10 +136,11 @@ export function FlowsScreen({
   );
 }
 
-// タブの中身。「ベンチマーク」はまだ無いことを示す文。「比較」は実績の表。「詳細」はフローを選ぶまで促す文。
+// タブの中身。「ベンチマーク」は題材の組・進み具合・成績。「比較」は実績の表。「詳細」はフローを選ぶまで促す文。
 function FlowsPanel({
   tab,
   flow,
+  sub,
   view,
   setView,
   agentName,
@@ -149,6 +151,7 @@ function FlowsPanel({
 }: {
   tab: FlowTab;
   flow: string | undefined;
+  sub: string | undefined;
   view: FlowView;
   setView: (v: FlowView) => void;
   agentName: string;
@@ -159,8 +162,7 @@ function FlowsPanel({
 }) {
   if (tab === "compare")
     return <CompareTab agentName={agentName} flows={result} />;
-  if (tab === "bench")
-    return <p data-testid="flow-bench-none">{BENCH_NONE_TEXT}</p>;
+  if (tab === "bench") return <BenchTab agentName={agentName} flows={result} />;
   if (tab === "detail" && flow === undefined)
     return <p data-testid="flow-detail-empty">{DETAIL_EMPTY_TEXT}</p>;
   // 詳細は、フロー 1 つの定義を API から読むので、一覧の読み取りを待たない。
@@ -170,6 +172,7 @@ function FlowsPanel({
         agentName={agentName}
         flow={flow}
         copy={copy}
+        initialTab={sub === "bench" ? "bench" : "def"}
         query={query}
         go={go}
       />

@@ -158,7 +158,7 @@ func TestBenchmarkResultsJSON_Row(t *testing.T) {
 	}
 	rows := benchmarkSlice(t, asMap(t, benchmarkSlice(t, out["tables"])[0])["rows"])
 	row := asMap(t, rows[0])
-	wantKeys := contractKeys("benchmark_run_id cost_usd definition_sha256 definition_source duration_seconds efforts flow limit_rework_count models passed passed_range run_date trials")
+	wantKeys := contractKeys("benchmark_run_id cost_usd cost_usd_per_passed definition_sha256 definition_source duration_seconds duration_seconds_per_passed efforts flow limit_rework_count models passed passed_range run_date run_finished trials")
 	if got := keysOf(row); !reflect.DeepEqual(got, wantKeys) {
 		t.Errorf("row keys = %v, want %v", sortedKeys(got), sortedKeys(wantKeys))
 	}
@@ -171,6 +171,10 @@ func TestBenchmarkResultsJSON_Row(t *testing.T) {
 		"definition_source": `"builtin"`,
 		"definition_sha256": `"` + benchmarkTestHash + `"`,
 		"run_date":          `"2026-12-09"`,
+		// 費用・時間は 1・2・3 の 3 試行（2 通過）なので、合計 6 ÷ 通過 2 = 3。
+		"cost_usd_per_passed":         `3`,
+		"duration_seconds_per_passed": `3`,
+		"run_finished":                `true`,
 	} {
 		if got, _ := json.Marshal(row[key]); string(got) != want {
 			t.Errorf("%s = %s, want %s", key, got, want)
@@ -187,7 +191,7 @@ func TestBenchmarkResultsJSON_Row(t *testing.T) {
 	for _, want := range []string{
 		`"passed":0`, `"trials":0`, `"passed_range":null`, `"cost_usd":{"mean":null,"missing_trials":0,"range":null}`,
 		`"duration_seconds":{"mean":null,"missing_trials":0,"range":null}`, `"limit_rework_count":{"mean":null,"missing_trials":0,"range":null}`,
-		`"models":{}`, `"efforts":{}`,
+		`"models":{}`, `"efforts":{}`, `"cost_usd_per_passed":null`, `"duration_seconds_per_passed":null`, `"run_finished":true`,
 	} {
 		if !strings.Contains(string(empty), want) {
 			t.Errorf("row without trials = %s, want %s in it", empty, want)
@@ -207,6 +211,10 @@ func TestBenchmarkResults_MissingValuesAreShown(t *testing.T) {
 	row := asMap(t, benchmarkSlice(t, asMap(t, benchmarkSlice(t, runJSON(t, ws, "benchmark", "results", "BM-1")["tables"])[0])["rows"])[0])
 	if got, _ := json.Marshal(row["cost_usd"]); string(got) != `{"mean":null,"missing_trials":1,"range":null}` {
 		t.Errorf("cost_usd = %s", got)
+	}
+	// 費用だけが欠けた行でも、通過 1 試行あたりの費用と時間は両方 null。
+	if row["cost_usd_per_passed"] != nil || row["duration_seconds_per_passed"] != nil {
+		t.Errorf("per passed = cost %v, duration %v, want both null", row["cost_usd_per_passed"], row["duration_seconds_per_passed"])
 	}
 }
 

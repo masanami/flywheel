@@ -24,6 +24,7 @@ import type {
 } from "../api/types.gen.ts";
 import { HOLD_KIND_PARENT_DIRECT } from "../labels.ts";
 import { answerMock } from "./answer.ts";
+import { benchmarkMock } from "./benchmark.ts";
 import { chatMock } from "./chat.ts";
 import type { MockContext } from "./context.ts";
 import { cycleMock, cycleScreenExtras } from "./cycle.ts";
@@ -217,6 +218,7 @@ export function createMockApi(
     ...prioritiesMock(ctx),
     ...flowsMock(ctx),
     ...flowMetricsMock(ctx),
+    ...benchmarkMock(ctx),
     async workspaces(): Promise<WorkspaceList> {
       await wait();
       return { workspaces: Object.values(store.workspaces).map((w) => w.meta) };
