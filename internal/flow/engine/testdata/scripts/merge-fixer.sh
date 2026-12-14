@@ -2,6 +2,7 @@
 # テスト用: 衝突して止まっているマージを、--mode に従って終える（sync の「衝突を直す段」の代わり）。
 #   ok    衝突のファイルを直して git add し、git commit --no-edit でマージを終える
 #   extra ok と同じに終えた後、別のコミットを足す（取り込みのコミットの外に変更を足した）
+#   commit マージは終えず、通常のコミットを 1 つ足す（衝突を直した後の確かめの後に、品質ゲート落ち → 直してコミットする道）
 #   none  何もしない（マージの途中のまま）
 set -eu
 mode=ok
@@ -21,6 +22,10 @@ case "$mode" in
       git add extra.txt
       git commit -q -m "extra"
     fi ;;
+  commit)
+    echo fixed > after-gate.txt
+    git add after-gate.txt
+    git commit -q -m "fix: after the gate" ;;
   none) ;;
   *) echo "unknown mode $mode" >&2; exit 64 ;;
 esac
