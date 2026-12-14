@@ -202,6 +202,7 @@ const detail = (
   over: Partial<FlowDetailResponse> = {},
 ): FlowDetailResponse => ({
   check: flow.check,
+  definition_version: null,
   flow,
   flow_connectors: [],
   limits: [{ name: "retries", value: 4 }],

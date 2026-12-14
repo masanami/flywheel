@@ -255,6 +255,7 @@ export function detailFor(
   if (f.name === UNREADABLE_NAME)
     return {
       check: f.check,
+      definition_version: null,
       flow: f,
       flow_connectors: flowConnectors,
       limits: [],
@@ -275,6 +276,7 @@ export function detailFor(
     f.derived !== null ? handmade(true) : f.custom ? tiny() : handmade(false);
   return {
     check: f.check,
+    definition_version: null,
     flow: f,
     flow_connectors: flowConnectors,
     readable: true,

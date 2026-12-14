@@ -5,6 +5,7 @@
     "status": "pass",
     "unchecked_reason": null
   },
+  "definition_version": null,
   "flow": {
     "check": {
       "error_count": null,
