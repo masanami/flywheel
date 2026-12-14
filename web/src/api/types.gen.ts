@@ -642,7 +642,9 @@ export interface SupervisorAction {
   hold_id: string | null;
   id: number;
   note: string;
+  plan_version: number | null;
   questions: SupervisorQuestion[];
+  recommendation: string;
   reject_reason: string | null;
   result: string;
   run_id: string | null;
@@ -1556,6 +1558,7 @@ export interface SupervisePhase {
 
 export interface SuperviseHands {
   answer: number;
+  approve_plan: number;
   defer: number;
   escalate: number;
   proceed: number;
@@ -2292,6 +2295,7 @@ export const STOP_KIND_CODES = [
   "child_question",
   "spec_question",
   "spec_attempt_limit",
+  "plan_approval",
 ] as const;
 
 export const SUPERVISOR_HAND_CODES = [
@@ -2304,6 +2308,7 @@ export const SUPERVISOR_HAND_CODES = [
   "escalate",
   "answer",
   "proceed",
+  "approve_plan",
 ] as const;
 
 export const SUPERVISOR_RESULT_CODES = [

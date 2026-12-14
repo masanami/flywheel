@@ -97,8 +97,10 @@ func TestSupervisorGuard_NoHandMintsAnApprovalOrChangesABudget(t *testing.T) {
 	}
 	// answer・proceed は保留を指さない（保留を作る前に答える・進める）ので、この表の外。answer が承認・予算に触れないことは
 	// supervisor_child_question_test.go の TestChildQuestion_AnswerChangesNoApprovalOrBudget が確かめる。
-	if len(scenarios)+2 != len(SupervisorHandValues()) {
-		t.Fatalf("scenarios = %d, hands = %d: every hand except answer and proceed must be covered", len(scenarios), len(SupervisorHandValues()))
+	// approve_plan も保留を指さず、承認を書く唯一の手なので、この表の外（計画の承認だけを書き、予算・不可逆操作・予算の承認に触れないことは
+	// supervisor_plan_approval_test.go が確かめる）。
+	if len(scenarios)+3 != len(SupervisorHandValues()) {
+		t.Fatalf("scenarios = %d, hands = %d: every hand except answer, proceed and approve_plan must be covered", len(scenarios), len(SupervisorHandValues()))
 	}
 	for _, sc := range scenarios {
 		sc := sc

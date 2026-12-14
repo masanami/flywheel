@@ -1084,3 +1084,34 @@ func TestImport_AnExportWithoutSourceIssueScopeIsReadAsNull(t *testing.T) {
 		})
 	}
 }
+
+// 列 supervisor_action.plan_version・recommendation を足す前の版（70）の書き出しは、この 2 列を持たない。読み込むと、plan_version は NULL・recommendation は空文字になる。
+func TestImport_AVersion70ExportWithoutThePlanApprovalColumnsIsReadAsNullAndEmpty(t *testing.T) {
+	t.Parallel()
+	f := newPlanApprovalFixture(t)
+	f.pendingHold(t, StopKindFactsUnmet)
+	f.inv.result = svResult(nil)
+	f.stage(t)
+	doc := replaceJSON(t, mustExport(t, f.s), func(d map[string]any) {
+		d["schema_version"] = json.Number("70")
+		rows := d["tables"].(map[string]any)["supervisor_action"].([]any)
+		if len(rows) != 1 {
+			t.Fatalf("supervisor_action rows = %d, want 1", len(rows))
+		}
+		for _, row := range rows {
+			delete(row.(map[string]any), "plan_version")
+			delete(row.(map[string]any), "recommendation")
+		}
+	})
+	dst, _ := newWorkspaceStore(t)
+	if _, err := dst.Import(context.Background(), doc); err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	d, err := dst.GetChallenge(context.Background(), "C-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.SupervisorActions) != 1 || d.SupervisorActions[0].PlanVersion != nil || d.SupervisorActions[0].Recommendation != "" {
+		t.Errorf("actions = %+v, want plan_version nil and recommendation empty", d.SupervisorActions)
+	}
+}

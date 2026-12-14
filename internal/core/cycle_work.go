@@ -145,7 +145,7 @@ func (s *Store) CountCycleWork(ctx context.Context, agent *AgentDeclaration, con
 		}
 		st.Cleanup = len(stale)
 
-		if st.Supervise, err = countSupervisorPendingHolds(ctx, tx, agent, 0); err != nil {
+		if st.Supervise, err = countSupervisorWork(ctx, tx, agent, 0); err != nil {
 			return err
 		}
 
@@ -438,7 +438,7 @@ func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, con
 				return err
 			}
 		}
-		if st.Supervise, err = countSupervisorPendingHolds(ctx, tx, agent, cycleDBID); err != nil {
+		if st.Supervise, err = countSupervisorWork(ctx, tx, agent, cycleDBID); err != nil {
 			return err
 		}
 		if conn == nil {
@@ -589,14 +589,19 @@ func (s *Store) countRoundWork(ctx context.Context, agent *AgentDeclaration, con
 	return w, nil
 }
 
-// countSupervisorPendingHolds は、開いたままのスーパーバイザー待ち（supervisor_state が pending）の保留の数
-// （対応待ちの課題のもの）。サイクルが走っていない間に残るものを、次のサイクルで処理できるものとして数える。
-// 宣言の supervisor が偽の間は、残っていてもスーパーバイザー待ちとして扱わないので 0（行は書き換えない）。
+// countSupervisorWork は、スーパーバイザーの段で次のサイクルが処理できるものの数。開いたままのスーパーバイザー待ち（supervisor_state が pending）の保留
+// （対応待ちの課題のもの）と、任せるモードの計画の承認の出番の対象（selectPlanApprovalTargets。判断した版は記録があって数えない）を足す。
+// 宣言の supervisor が偽の間は、残っていてもスーパーバイザー待ちの保留として扱わないので 0（行は書き換えない）。
 // cycleDBID が 0 でないとき、そのサイクルで見送った保留は数えない。
-func countSupervisorPendingHolds(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration, cycleDBID int64) (int, error) {
-	if !supervisorEnabled(agent) {
-		return 0, nil
+func countSupervisorWork(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration, cycleDBID int64) (int, error) {
+	n := 0
+	if supervisorEnabled(agent) {
+		targets, err := selectSupervisorTargets(ctx, tx, cycleDBID)
+		if err != nil {
+			return 0, err
+		}
+		n = len(targets)
 	}
-	targets, err := selectSupervisorTargets(ctx, tx, cycleDBID)
-	return len(targets), err
+	plans, err := selectPlanApprovalTargets(ctx, tx, agent)
+	return n + len(plans), err
 }

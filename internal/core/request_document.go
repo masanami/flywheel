@@ -31,6 +31,9 @@ const contentHashSchemaVersion = 67
 // sourceIssueScopeSchemaVersion は列 challenge.source_issue_scope を足したストアのスキーマ版（0070）。
 const sourceIssueScopeSchemaVersion = 70
 
+// planApprovalActionSchemaVersion は列 supervisor_action.plan_version・recommendation を足したストアのスキーマ版（0071）。
+const planApprovalActionSchemaVersion = 71
+
 // RequestDocumentKind は課題の要求の文書の種類（どこから読んだ文書か）。
 type RequestDocumentKind string
 

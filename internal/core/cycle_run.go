@@ -324,6 +324,7 @@ func (s *Store) RunCycle(ctx context.Context, in CycleRunInput) (*CycleRunResult
 		}
 	} else {
 		_ = s.startRetroIfDue(endCtx, in, false)
+		_ = s.startExecAfterPlanApproval(endCtx, in, cyc.ID)
 	}
 	if runErr != nil {
 		// 段の途中で失敗した周も、閉じた周の記録と通した段は返す（両側を回す呼び出し元が、失敗した側も出力に載せる）。
