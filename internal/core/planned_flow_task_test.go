@@ -34,8 +34,8 @@ func TestPlannedFlow_AC55_AC56_TaskRecordsFlowAndTrimmedReason(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatalf("tasks = %d, want 1", len(rows))
 	}
-	if rows[0].PlannedFlow != "ticket-light" {
-		t.Errorf("planned_flow = %q, want ticket-light", rows[0].PlannedFlow)
+	if rows[0].PlannedFlow != "impl" {
+		t.Errorf("planned_flow = %q, want impl", rows[0].PlannedFlow)
 	}
 	if want := "文書だけの変更なので簡略なフローで足りる"; rows[0].FlowReason != want {
 		t.Errorf("flow_reason = %q, want %q", rows[0].FlowReason, want)
@@ -89,7 +89,7 @@ func TestPlannedFlow_ExpandInputsCarryFlowAndReason(t *testing.T) {
 			t.Fatalf("skip=%v: %s", skip, reason)
 		}
 		in := j2ExpandTaskInputs(v.Tasks)
-		if in[0].PlannedFlow != "ticket-light" || in[0].FlowReason != "小さな追加" {
+		if in[0].PlannedFlow != "impl" || in[0].FlowReason != "小さな追加" {
 			t.Errorf("skip=%v: planned_flow = %q, flow_reason = %q", skip, in[0].PlannedFlow, in[0].FlowReason)
 		}
 	}

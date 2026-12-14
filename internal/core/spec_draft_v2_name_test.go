@@ -9,8 +9,8 @@ func TestSpecDraftV2IsReservedAndTheDefaultFlowIsUnchanged(t *testing.T) {
 	if validFlowOperationName("spec-draft-v2") {
 		t.Error("spec-draft-v2 must be a reserved flow name")
 	}
-	if !validFlowOperationName("ticket-v2") {
-		t.Error("ticket-v2 must stay usable")
+	if !validFlowOperationName("impl-heavy") {
+		t.Error("impl-heavy must stay usable")
 	}
 	if SpecDraftFlowName != "spec-draft" {
 		t.Errorf("SpecDraftFlowName = %q, want spec-draft", SpecDraftFlowName)

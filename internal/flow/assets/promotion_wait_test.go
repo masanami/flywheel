@@ -12,7 +12,7 @@ import (
 // 上限 promotion_rerun）・abort（これまでと同じ promotion_gate_red で失敗）。どちらも上限が尽きたら失敗で終える。
 // 検査が通ったら、push していないコミット（直した先頭）はここで初めて push し（promotion-push）、レビュー待ちへ進む。
 func TestReflectFlowsStopAtAWaitWhenThePromotionGateFails(t *testing.T) {
-	for _, id := range []string{"reflect", "reflect-codex"} {
+	for _, id := range []string{"merge-to-default", "merge-to-default-codex"} {
 		wf := parseEmbedded(t, id)
 		g := wf.Step("promotion-gate")
 		if g == nil {

@@ -184,13 +184,13 @@ func TestScriptPath(t *testing.T) {
 	}
 }
 
-// 同梱の ticket ワークフロー（runtime/workflows/ticket.yaml）が harness validate を通る。
-func TestShippedTicketWorkflowIsValid(t *testing.T) {
+// 同梱の impl-heavy ワークフロー（runtime/workflows/impl-heavy.yaml）が harness validate を通る。
+func TestShippedImplHeavyWorkflowIsValid(t *testing.T) {
 	RegisterObservation("pr-state", []string{"merged", "open", "closed"}) // 実体は engine が登録する（workflow は engine に依存しない）
 	RegisterObservationInputs("pr-state", "pr")
-	wf, err := LoadAndValidate(bundledPath(t, "ticket"), bundledOpts(t))
+	wf, err := LoadAndValidate(bundledPath(t, "impl-heavy"), bundledOpts(t))
 	if err != nil {
-		t.Fatalf("ticket.yaml must be valid: %v", err)
+		t.Fatalf("impl-heavy.yaml must be valid: %v", err)
 	}
 	if got := wf.Step("e2e-route").Outcomes(); strings.Join(got, ",") != "yes,no" {
 		t.Errorf("e2e-route outcomes = %v", got)

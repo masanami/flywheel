@@ -26,7 +26,7 @@
 #   - レビュー対応（respond）は、まだプラグインのスキル（/pr-review-respond）を呼ぶ（仮置き。レビュー対応の中身を flywheel へ移した後に差し替える。masanami/flywheel#1962）
 #
 schema: harness.workflow/v1
-id: ticket-light-v2
+id: impl
 description: 1チケット（=1 Issue）の簡略な実装フロー（使える状態を先に出す形）。分析・E2E・指摘を疑う役・マージ前の確かめを省き、Codex のレビュー 1 回（使えなければ Claude のレビュー役）と直し 1 回で PR 作成後のレビュー待ちまで進める
 inputs:
   issue:    { type: integer }       # 省略可。PR が閉じる対象（task_file があれば範囲の正本は文面のファイル）。issue も task_file も無ければ resolve が input_invalid

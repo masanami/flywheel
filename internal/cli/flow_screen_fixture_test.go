@@ -1,6 +1,6 @@
 package cli
 
-// フローの画面（web）の試験が材料にする、組み込みの標準のフロー（ticket）の詳細の JSON が、いまの実物の定義から作ったものと一致すること。
+// フローの画面（web）の試験が材料にする、組み込みの重いフロー（impl-heavy。flywheel#1867 の前は ticket の定義を材料にしていた）の詳細の JSON が、いまの実物の定義から作ったものと一致すること。
 // 実物は flow list・flow show の出力を、core が詳細の形（view.FlowDetailResponse）にしたもの。フローの名前は書き換えず、材料から取る。
 // 一致しなければ、FLYWHEEL_UPDATE_FIXTURES=1 で書き直す（go test ./internal/cli -run TestFlowScreenFixture）。
 
@@ -19,7 +19,7 @@ import (
 
 var absPath = regexp.MustCompile(`"/[^"]*"`)
 
-const flowScreenFixtureName = "ticket"
+const flowScreenFixtureName = "impl-heavy"
 
 // 試験用の画面は、画面が読み取るのに要る全文を要らない（長い）ので、プロンプトの全文は先頭の数行へ縮める。
 const fixturePromptLines = 3

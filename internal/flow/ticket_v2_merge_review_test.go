@@ -116,7 +116,7 @@ func TestTicketV2CopyEnteringLandFromAnotherStepIsRejected(t *testing.T) {
 func TestCheckPassesForTicketV2WithoutUndefinedAgents(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "5.3.0")
-	for _, name := range []string{"ticket-v2", "ticket-minimal", "reflect", "spec-draft"} {
+	for _, name := range []string{"impl-heavy", "impl-minimal", "merge-to-default", "spec-draft"} {
 		d := f.checkName(name)
 		if !d.OK || len(d.Problems) != 0 {
 			t.Errorf("flow check %s: ok %v problems %+v", name, d.OK, d.Problems)

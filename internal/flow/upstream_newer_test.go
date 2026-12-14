@@ -268,13 +268,13 @@ func TestUpstreamNewerFollowsTheHashFlowListPrints(t *testing.T) {
 	t.Parallel()
 	t.Run("codex workspace rejects a system flow without engine", func(t *testing.T) {
 		f := newFixture(t, "5.3.0")
-		dir := f.copyFlow("ticket-v2", "mine")
+		dir := f.copyFlow("impl-minimal", "mine")
 		editDerivedFrom(t, dir, func(from map[string]any) { from["content_sha256"] = staleHash })
 		codex := func(e *Env) { e.PrimaryEngine = "codex" }
 
 		flows := f.listFlowsWith(codex)
-		if h := listed(t, flows, "ticket-v2")["content_sha256"]; h != "" {
-			t.Fatalf("flow list prints a hash %v for ticket-v2 in a Codex workspace; the test needs it empty", h)
+		if h := listed(t, flows, "impl-minimal")["content_sha256"]; h != "" {
+			t.Fatalf("flow list prints a hash %v for impl-minimal in a Codex workspace; the test needs it empty", h)
 		}
 		if got := listed(t, flows, "mine")["upstream_newer"]; got != false {
 			t.Errorf("list upstream_newer = %v, want false", got)

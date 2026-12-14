@@ -53,10 +53,12 @@ func validateEmbedded(t *testing.T, id string) {
 }
 
 // AC-2
-func TestEmbeddedTicketPassesValidation(t *testing.T) { validateEmbedded(t, "ticket") }
+func TestEmbeddedImplHeavyPassesValidation(t *testing.T) { validateEmbedded(t, "impl-heavy") }
 
 // AC-3
-func TestEmbeddedReflectPassesValidation(t *testing.T) { validateEmbedded(t, "reflect") }
+func TestEmbeddedMergeToDefaultPassesValidation(t *testing.T) {
+	validateEmbedded(t, "merge-to-default")
+}
 
 // parseEmbedded は埋め込んだ定義を読み込む（検査は validateEmbedded が行う）。
 func parseEmbedded(t *testing.T, id string) *workflow.Workflow {
@@ -77,150 +79,57 @@ func mainVars(t *testing.T, wf *workflow.Workflow) (models, efforts map[string]s
 	return workflow.ResolveModels(wf), workflow.ResolveEfforts(wf)
 }
 
-// AC-99・AC-100・AC-105・AC-106: models は main: opus だけ。ticket の実装・修正は別の effort を持つ（#1279）。
+// AC-99・AC-100・AC-105・AC-106: merge-to-default の models は main: opus だけ、efforts は main: xhigh だけ。
+// （引退した ticket の確かめは flywheel#1867 で外した。impl・impl-heavy の models・efforts はそれぞれの試験が確かめる）
 func TestEmbeddedDefinitionsFixModelAndEffort(t *testing.T) {
-	for _, id := range []string{"ticket", "reflect"} {
-		models, efforts := mainVars(t, parseEmbedded(t, id))
-		if len(models) != 1 || models["main"] != "opus" {
-			t.Errorf("%s models = %v, want main: opus only", id, models)
-		}
-		want := map[string]string{"main": "xhigh"}
-		if id == "ticket" {
-			want["implementer"] = "high"
-		}
-		if !maps.Equal(efforts, want) {
-			t.Errorf("%s efforts = %v, want %v", id, efforts, want)
-		}
+	models, efforts := mainVars(t, parseEmbedded(t, "merge-to-default"))
+	if len(models) != 1 || models["main"] != "opus" {
+		t.Errorf("models = %v, want main: opus only", models)
+	}
+	if want := map[string]string{"main": "xhigh"}; !maps.Equal(efforts, want) {
+		t.Errorf("efforts = %v, want %v", efforts, want)
 	}
 }
 
-// AC-101〜AC-104・AC-107・AC-108: ticket の implement・fix・self-review-fix（feature-implementer のステップ）は model を持たず $efforts.implementer を指す。ほかは $models.main・$efforts.main を指す。
-// reflect はすべての llm のステップが指す。
+// AC-101〜AC-104・AC-107・AC-108: merge-to-default はすべての llm のステップが $models.main・$efforts.main を指す。
 func TestEmbeddedLLMStepsReferenceMainModelAndEffort(t *testing.T) {
-	seen := map[string]int{}
-	for _, id := range []string{"ticket", "reflect"} {
-		for _, st := range parseEmbedded(t, id).Steps {
-			if st.Kind != "llm" {
-				if st.Model != "" || st.Effort != "" {
-					t.Errorf("%s.%s is not an llm step but has model/effort", id, st.ID)
-				}
-				continue
+	seen := 0
+	for _, st := range parseEmbedded(t, "merge-to-default").Steps {
+		if st.Kind != "llm" {
+			if st.Model != "" || st.Effort != "" {
+				t.Errorf("%s is not an llm step but has model/effort", st.ID)
 			}
-			seen[id]++
-			free := id == "ticket" && (st.ID == "implement" || st.ID == "fix" || st.ID == "self-review-fix")
-			wantModel, wantEffort := "main", "main"
-			if free {
-				wantModel, wantEffort = "", "implementer"
-			}
-			if st.Model != wantModel {
-				t.Errorf("%s.%s model variable = %q, want %q", id, st.ID, st.Model, wantModel)
-			}
-			if st.Effort != wantEffort {
-				t.Errorf("%s.%s effort variable = %q, want %q", id, st.ID, st.Effort, wantEffort)
-			}
+			continue
+		}
+		seen++
+		if st.Model != "main" || st.Effort != "main" {
+			t.Errorf("%s model/effort variable = %q/%q, want main/main", st.ID, st.Model, st.Effort)
 		}
 	}
-	// 取りこぼし（llm のステップの増減）に気付くための件数。ticket は analyze・implement・self-review・self-review-fix・fix・commit・sync-resolve・e2e・land-sync-resolve・respond・merge-review・merge-sync-resolve、reflect は describe・sync-resolve・land-sync-resolve・promotion-fix。
-	if seen["ticket"] != 12 || seen["reflect"] != 4 {
-		t.Errorf("llm steps: ticket %d (want 12), reflect %d (want 4)", seen["ticket"], seen["reflect"])
+	// 取りこぼし（llm のステップの増減）に気付くための件数。describe・sync-resolve・land-sync-resolve・promotion-fix。
+	if seen != 4 {
+		t.Errorf("llm steps: %d (want 4)", seen)
 	}
 }
 
-// レビューのステップの入力（with）の既定: 標準はレビュアー 2 体・指摘を疑う役・Codex を使う、簡略はレビュアー 2 体・疑う役なし・Codex を使わない。
-// 境目はどちらも medium。実装のステップの with には codex_review が無い（Codex はレビューのステップへ移した）。
+// 実装のステップの with には codex_review が無い（Codex はレビューのステップへ移した）。
+// 戻る回数の上限は 1（2026-12-08 オーナー決定。2 回目以降の直しの実績が乏しいため）。
 func TestEmbeddedSelfReviewWithDefaults(t *testing.T) {
-	want := map[string]map[string]string{
-		"ticket": {"reviewers": "claude-harness:code-reviewer,claude-harness:design-reviewer", "verifier": "claude-harness:finding-verifier",
-			"fix_threshold": "medium", "codex_review": "on", "base": "$steps.resolve.base", "critical_design": "$steps.analyze.critical_design"},
-		"ticket-light": {"reviewers": "claude-harness:code-reviewer,claude-harness:design-reviewer", "verifier": "none",
-			"fix_threshold": "medium", "codex_review": "off", "base": "$steps.resolve.base"},
-	}
-	for id, w := range want {
+	for _, id := range []string{"impl-heavy", "ticket-codex", "ticket-codex-claude-review"} {
 		wf := parseEmbedded(t, id)
-		got := map[string]string{}
-		for _, b := range wf.Step("self-review").With {
-			if b.Value.Ref != nil {
-				got[b.Name] = b.Value.Ref.Raw
-			} else if s, ok := b.Value.Literal.(string); ok {
-				got[b.Name] = s
-			}
-		}
-		for k, v := range w {
-			if got[k] != v {
-				t.Errorf("%s self-review with %s = %q, want %q", id, k, got[k], v)
-			}
-		}
-		if _, ok := got["critical_design"]; ok && id == "ticket-light" {
-			t.Errorf("ticket-light self-review with has critical_design")
-		}
 		for _, b := range wf.Step("implement").With {
 			if b.Name == "codex_review" {
 				t.Errorf("%s implement with still has codex_review", id)
 			}
 		}
-	}
-	// 戻る回数の上限: 標準も簡略も 1（2026-12-08 オーナー決定。2 回目以降の直しの実績が乏しいため）。
-	for id, n := range map[string]float64{"ticket": 1, "ticket-codex": 1, "ticket-codex-claude-review": 1, "ticket-light": 1} {
 		var got float64
-		for _, l := range parseEmbedded(t, id).Limits {
+		for _, l := range wf.Limits {
 			if l.Name == "self_review" {
 				got = l.Value
 			}
 		}
-		if got != n {
-			t.Errorf("%s limits.self_review = %v, want %v", id, got, n)
-		}
-	}
-}
-
-// レビューのステップ化の遷移: 実装（と直し）からレビューへ、指摘ありは直すステップへ（上限で commit）、なしは commit、
-// 行えなかったは止める。直すステップはレビューへ戻る。self-review-route は無い。facts.self_review はレビューのステップから出す。
-func TestEmbeddedSelfReviewTransitions(t *testing.T) {
-	for _, id := range []string{"ticket", "ticket-light"} {
-		wf := parseEmbedded(t, id)
-		if wf.Step("self-review-route") != nil {
-			t.Errorf("%s still has self-review-route", id)
-		}
-		on := func(step, outcome string) *workflow.Transition {
-			for _, e := range wf.Step(step).On {
-				if e.Outcome == outcome {
-					return e.T
-				}
-			}
-			t.Errorf("%s: %s has no on.%s", id, step, outcome)
-			return &workflow.Transition{}
-		}
-		for _, c := range [][3]string{
-			{"implement", "pass", "self-review"}, {"implement", "skip", "self-review"},
-			{"self-review", "clean", "commit"}, {"self-review-fix", "pass", "self-review"}, {"fix", "pass", "self-review"},
-		} {
-			if got := on(c[0], c[1]).Target; got != c[2] {
-				t.Errorf("%s: %s.%s -> %q, want %q", id, c[0], c[1], got, c[2])
-			}
-		}
-		for _, e := range wf.Step("implement").On {
-			if e.Outcome == "review_incomplete" {
-				t.Errorf("%s: implement still has on.review_incomplete", id)
-			}
-		}
-		f := on("self-review", "findings")
-		if f.Kind != workflow.TGoto || f.Target != "self-review-fix" || f.Limit != "self_review" || f.Exhausted == nil || f.Exhausted.Kind != workflow.TStep || f.Exhausted.Target != "commit" {
-			t.Errorf("%s: self-review.findings = %s", id, transitionText(f))
-		}
-		if inc := on("self-review", "incomplete"); inc.Kind != workflow.TFail || inc.Reason != "self_review_incomplete" {
-			t.Errorf("%s: self-review.incomplete = %s", id, transitionText(inc))
-		}
-		if len(wf.Facts) != 1 || wf.Facts[0].Name != "self_review" || len(wf.Facts[0].Refs) != 1 || wf.Facts[0].Refs[0].Raw != "$steps.self-review.self_review" {
-			t.Errorf("%s: facts = %+v", id, wf.Facts)
-		}
-		var pub []string
-		for _, b := range wf.Step("publish").With {
-			if b.Name == "residual_findings" || b.Name == "review_unverified" {
-				pub = append(pub, b.Name+"="+b.Value.Ref.Raw)
-			}
-		}
-		if got := strings.Join(pub, ","); got != "residual_findings=$steps.self-review.residual_findings,review_unverified=$steps.self-review.unverified" {
-			t.Errorf("%s: publish with = %s", id, got)
+		if got != 1 {
+			t.Errorf("%s limits.self_review = %v, want 1", id, got)
 		}
 	}
 }
@@ -356,42 +265,9 @@ func hasSentenceWith(text string, terms ...string) bool {
 	return false
 }
 
-// レビューのステップの指示文（ticket-self-review.md）: レビュアーと疑う役を Task ツールで並べて呼び、Codex のレビューを並べ、直さずに返す。
-func TestSelfReviewPromptInstructsReviewersAndCodex(t *testing.T) {
-	p := readPrompt(t, "ticket-self-review.md")
-	cases := [][]string{
-		{"`inputs.reviewers`", "Task ツール", "同時に起動"},
-		{"`{findings: [{file, line, severity, claim, evidence}]}`"},
-		{"`inputs.verifier`", "`none`", "反証"},
-		{"`inputs.fix_threshold`", "以上", "直すべき指摘"},
-		{"`inputs.codex_review` が `on`", "裏で起動"},
-		{"claude-harness-run codex-review-runner", "裏で起動"},
-		{"終わるまで", "返さない"},
-		{"`[Codex] `", "claim"},
-		{"完了しなかった", "`unverified`"},
-		{"使えないことだけでは止め"},
-		{"claude-harness-run cleanup-review-diff", "成否に関わらず"},
-		{"`codex_review`", "`off`"},
-		{"`findings`", "`clean`", "`incomplete`"},
-		{"`residual_findings`", "全件"},
-		{"直さない"},
-	}
-	for _, terms := range cases {
-		if !hasSentenceWith(p, terms...) {
-			t.Errorf("no single sentence of ticket-self-review.md has all of %q", terms)
-		}
-	}
-	for _, term := range []string{"claude-harness-run collect-review-diff", "codex-review-context.XXXXXX"} {
-		if !strings.Contains(p, term) {
-			t.Errorf("ticket-self-review.md lacks %q", term)
-		}
-	}
-}
-
 // 実装・直し・レビュー対応・直すステップの指示文は、Codex を起動する語を一切持たない（Codex はレビューのステップだけが起動する）。
-// 直すステップの指示文は、渡された指摘だけを直して必須ゲートを通す。
 func TestOtherPromptsDoNotRunCodexReview(t *testing.T) {
-	for _, name := range []string{"ticket-implement.md", "ticket-light-implement.md", "ticket-fix.md", "ticket-light-fix.md", "ticket-respond.md", "ticket-respond-continue.md", "ticket-self-review-fix.md", "ticket-light-self-review-fix.md"} {
+	for _, name := range []string{"ticket-implement.md", "ticket-light-implement.md", "ticket-respond.md", "ticket-respond-continue.md"} {
 		p := readPrompt(t, name)
 		for _, w := range []string{"codex-review-runner", "collect-review-diff"} {
 			if strings.Contains(p, w) {
@@ -402,13 +278,7 @@ func TestOtherPromptsDoNotRunCodexReview(t *testing.T) {
 			t.Errorf("%s does not say that the review step reviews", name)
 		}
 	}
-	for _, name := range []string{"ticket-self-review-fix.md", "ticket-light-self-review-fix.md"} {
-		p := readPrompt(t, name)
-		if !hasSentenceWith(p, "`inputs.findings`") || !hasSentenceWith(p, "渡された指摘だけを直して") || !hasSentenceWith(p, "`/quality-check`", "必須ゲート") {
-			t.Errorf("%s does not instruct to fix only the given findings and pass the gate", name)
-		}
-	}
-	// 標準のフローの実装のステップは、クリティカル設計の逸脱の確かめ（Step e-3）を残す。
+	// 実装のステップは	// 標準のフローの実装のステップは、クリティカル設計の逸脱の確かめ（Step e-3）を残す。
 	if !hasSentenceWith(readPrompt(t, "ticket-implement.md"), "Step e-3", "行う") {
 		t.Errorf("ticket-implement.md does not keep Step e-3")
 	}
@@ -454,13 +324,13 @@ func TestAssetsImportOnlyStandardLibrary(t *testing.T) {
 	}
 }
 
-// AC-133: 埋め込んだ ticket・ticket-light・reflect のどのステップも tools を持たない。
+// AC-133: 埋め込んだ impl・impl-heavy・impl-minimal・merge-to-default のどのステップも tools を持たない。
 func TestEmbeddedFlowsDeclareNoTools(t *testing.T) {
 	l, err := assets.Ensure(assets.FS, filepath.Join(t.TempDir(), "runtime", "test"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"ticket", "ticket-light", "reflect"} {
+	for _, id := range []string{"impl", "impl-heavy", "impl-minimal", "merge-to-default"} {
 		wf, err := workflow.Load(filepath.Join(l.WorkflowDir, id+".yaml"))
 		if err != nil {
 			t.Fatal(err)

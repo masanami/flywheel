@@ -93,7 +93,8 @@ func tools(eng *engine.Engine, env Env, st *runstate.State) {
 // failsOnBudget は、フローの名前か系統の名前が name の run を、予算の上限で止まったら失敗で終えるか。下書きづくりと上げる依頼は、呼び出し元が
 // 失敗の結果を受けて扱う（上げて続ける道を持たない）。
 func failsOnBudget(name string) bool {
-	return IsSpecDraftFlow(name) || name == reflectFlowName || name == "reflect-codex"
+	name = currentBuiltinName(name) // 名前を変える前に始めた実行（reflect・reflect-codex）も同じ扱い
+	return IsSpecDraftFlow(name) || name == reflectFlowName || name == reflectCodexFlowName
 }
 
 // reopen は run を記録した定義で開き直す。ワークスペースの定義で始めた run は、実行のフォルダの写しを読み、
@@ -123,7 +124,7 @@ func IsSpecDraftFlow(name string) bool {
 
 // StartOptions は Start に渡すもの。
 type StartOptions struct {
-	// Name はフローの名前（ワークスペースの .flywheel/flows/<名前>.yaml か <名前>/flow.yaml、または埋め込んだ定義。例: ticket）。
+	// Name はフローの名前（ワークスペースの .flywheel/flows/<名前>.yaml か <名前>/flow.yaml、または埋め込んだ定義。例: impl）。
 	Name string
 	// Inputs は --input NAME=VALUE。
 	Inputs []string
@@ -147,7 +148,7 @@ type StartOptions struct {
 func Start(env Env, o StartOptions) int {
 	env = env.withDefaults()
 	if !flowName.MatchString(o.Name) {
-		logf(env.Stderr, "flywheel flow: フローの名前 %q は使えない（定義の名前を渡す。例: ticket）\n", o.Name)
+		logf(env.Stderr, "flywheel flow: フローの名前 %q は使えない（定義の名前を渡す。例: impl）\n", o.Name)
 		return ExitFailed
 	}
 	plugin, err := ResolvePlugin(env.Getenv, env.LookPath)
@@ -356,7 +357,7 @@ func keepOpenIssueInputs(wf *workflow.Workflow, name string, raw []string) ([]st
 	for _, kv := range raw {
 		if v, ok := strings.CutPrefix(kv, inputKeepOpenIssue+"="); ok {
 			if v != "" {
-				return nil, fmt.Sprintf("定義 %s は入力 %s を宣言していないので、始めない（宣言なしに始めると、取り込み元の Issue を閉じる PR ができる）。定義の inputs に `%s: { type: integer }` を足し、resolve（ticket 系）か links と open（reflect 系）へ渡す", name, inputKeepOpenIssue, inputKeepOpenIssue)
+				return nil, fmt.Sprintf("定義 %s は入力 %s を宣言していないので、始めない（宣言なしに始めると、取り込み元の Issue を閉じる PR ができる）。定義の inputs に `%s: { type: integer }` を足し、resolve（impl 系）か links と open（merge-to-default 系）へ渡す", name, inputKeepOpenIssue, inputKeepOpenIssue)
 			}
 			continue
 		}
@@ -365,8 +366,11 @@ func keepOpenIssueInputs(wf *workflow.Workflow, name string, raw []string) ([]st
 	return rest, ""
 }
 
-// reflectFlowName は、統合ブランチを反映先へ上げるフローの名前。
-const reflectFlowName = "reflect"
+// reflectFlowName は、統合ブランチを既定ブランチへ入れるフローの名前（flywheel#1867 の前は reflect）。
+const reflectFlowName = "merge-to-default"
+
+// reflectCodexFlowName は、その Codex 主体の形（flywheel#1867 の前は reflect-codex）。
+const reflectCodexFlowName = "merge-to-default-codex"
 
 // challengeIssueInputs は、名前 name の定義 wf を始める --input のうち、challenge_issue をそのまま渡すかを決める。
 // タスクのフローは challenge_issue があると取り込み元を Refs で書き、閉じる行を昇格の PR（reflect）に任せる。ワークスペースの reflect が
@@ -389,7 +393,7 @@ func challengeIssueInputs(env Env, wf *workflow.Workflow, name string, raw []str
 		logf(env.Stderr, "flywheel flow: 定義 %s は入力 %s を宣言していないので読み飛ばす（昇格の PR に取り込み元の Closes を書くには、定義を直す）\n", name, inputChallengeIssue)
 		return raw
 	}
-	if name != reflectFlowName && !reflectDeclaresChallengeIssue(env.Workspace) {
+	if currentBuiltinName(name) != reflectFlowName && !reflectDeclaresChallengeIssue(env.Workspace) {
 		logf(env.Stderr, "flywheel flow: ワークスペースの定義 %s が入力 %s を宣言していない（か読めない）ので、%s にも渡さない（昇格の PR に取り込み元の Closes を書くには、%s の定義を直す）\n", reflectFlowName, inputChallengeIssue, name, reflectFlowName)
 		return rest
 	}

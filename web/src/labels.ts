@@ -537,8 +537,12 @@ export const FLOW_DEFINITION_SOURCE_LABELS: Record<string, string> = {
   builtin: "システム",
 };
 
-// フローの名前の表示。表に無い名前は、名前だけを出す。
+// フローの名前の表示。表に無い名前は、名前だけを出す。名前を変える前の名前（flywheel#1867）は、過去のタスクの表示のために残す。
 export const FLOW_LABELS: Record<string, string> = {
+  impl: "標準の実装（impl）",
+  "impl-heavy": "重い実装（impl-heavy）",
+  "impl-minimal": "最小の実装（impl-minimal）",
+  "merge-to-default": "統合ブランチを既定ブランチへ入れる（merge-to-default）",
   ticket: "標準の実装（ticket）",
   "ticket-codex": "標準の実装（ticket-codex）",
   "ticket-codex-claude-review":

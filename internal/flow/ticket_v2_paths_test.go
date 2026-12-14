@@ -452,7 +452,7 @@ func loadV2Definition(t *testing.T) *definition {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d, err := resolveDefinition(f.ws, "ticket-v2", layout.WorkflowDir, filepath.Join(f.plugin, "scripts"), t.TempDir())
+	d, err := resolveDefinition(f.ws, "impl-heavy", layout.WorkflowDir, filepath.Join(f.plugin, "scripts"), t.TempDir())
 	if err != nil || !d.ok() {
 		t.Fatalf("definition %v, %v", d, err)
 	}
@@ -581,7 +581,7 @@ func TestTicketV2UnverifiedFromImplementDoesNotStopTheFlowAndIsInThePRBody(t *te
 // editCopy は ticket-v2 を写して（写す口）できたフォルダーの flow.yaml に edit を当てる。
 func (f *fixture) editCopy(edit func(yaml string) string) (name, dir string) {
 	f.t.Helper()
-	dir = f.copyFlow("ticket-v2", "")
+	dir = f.copyFlow("impl-heavy", "")
 	name = filepath.Base(dir)
 	path := filepath.Join(dir, "flow.yaml")
 	b, err := os.ReadFile(path)

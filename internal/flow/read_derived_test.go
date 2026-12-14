@@ -199,13 +199,13 @@ func TestFlowListSystemDisplayName(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	f.placeFlow("hello", "hello")
-	f.folderFlow("ticket") // システムと同じ名前の置き換え
+	f.folderFlow("impl") // システムと同じ名前の置き換え
 	flows := f.listFlows()
-	if got := listed(t, flows, "ticket"); got["kind"] != "replace" || got["system_display_name"] != "標準" {
-		t.Errorf("ticket kind/system_display_name = %v / %v", got["kind"], got["system_display_name"])
+	if got := listed(t, flows, "impl"); got["kind"] != "replace" || got["system_display_name"] != "標準" {
+		t.Errorf("impl kind/system_display_name = %v / %v", got["kind"], got["system_display_name"])
 	}
-	if got := listed(t, flows, "ticket-light")["system_display_name"]; got != "簡略" {
-		t.Errorf("ticket-light system_display_name = %v", got)
+	if got := listed(t, flows, "impl-heavy")["system_display_name"]; got != "重い" {
+		t.Errorf("impl-heavy system_display_name = %v", got)
 	}
 	if got := listed(t, flows, "hello")["system_display_name"]; got != nil {
 		t.Errorf("hello system_display_name = %v", got)
@@ -263,7 +263,7 @@ func TestFlowListRunsAs(t *testing.T) {
 	f.folderFlow("ticket-light") // 組み込みを置き換える
 	codex := func(e *Env) { e.PrimaryEngine = "codex" }
 	flows := f.listFlowsWith(codex)
-	for name, want := range map[string]string{"ticket": "ticket-codex", "ticket-light": "ticket-light", "hello": "hello", "ticket-codex": "ticket-codex", "reflect": "reflect-codex"} {
+	for name, want := range map[string]string{"impl-heavy": "ticket-codex", "impl": "ticket-light-codex", "ticket-light": "ticket-light", "hello": "hello", "ticket-codex": "ticket-codex", "merge-to-default": "merge-to-default-codex"} {
 		if got := listed(t, flows, name)["runs_as"]; got != want {
 			t.Errorf("codex: %s runs_as = %v, want %s", name, got, want)
 		}

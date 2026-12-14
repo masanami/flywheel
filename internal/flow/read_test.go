@@ -171,13 +171,13 @@ func TestFlowDisplayNameDefaultsToTheInternalName(t *testing.T) {
 	}
 }
 
-// システムの表示名は、ticket が「標準」、ticket-light が「簡略」、ほかは内部の名前。
+// システムの表示名は、impl が「標準」、impl-heavy が「重い」、ほかは内部の名前。
 func TestFlowBuiltinDisplayNames(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "5.3.0")
 	flows := f.listFlows()
 	for _, name := range embeddedNames() {
-		want := map[string]string{"ticket": "標準", "ticket-light": "簡略"}[name]
+		want := map[string]string{"impl": "標準", "impl-heavy": "重い"}[name]
 		if want == "" {
 			want = name
 		}
@@ -638,7 +638,7 @@ func TestFlowListAndShowKeepTheNameInACodexWorkspace(t *testing.T) {
 	f := newFixture(t, "5.3.0")
 	codex := func(e *Env) { e.PrimaryEngine = "codex" }
 	flows := f.listFlowsWith(codex)
-	for _, name := range []string{"ticket", "ticket-codex"} {
+	for _, name := range []string{"impl-heavy", "ticket-codex"} {
 		want := loadBuiltinSHA(t, name)
 		if d := listed(t, flows, name); d["sha256"] != want || d["ok"] != true {
 			t.Errorf("list %s = %v, want sha256 %s", name, d, want)
@@ -758,7 +758,7 @@ func TestFlowListWithoutThePlugin(t *testing.T) {
 	if d := listed(t, flows, "tom-standard"); d["display_name"] != "Tom 用の標準" || d["kind"] != "new" || d["layout"] != "folder" {
 		t.Errorf("tom-standard = %v", d)
 	}
-	if listed(t, flows, "ticket")["display_name"] != "標準" {
+	if listed(t, flows, "impl")["display_name"] != "標準" {
 		t.Error("the builtin display name must not depend on the plugin")
 	}
 }

@@ -443,6 +443,15 @@ llm のステップがステップの上限（claude の結果の subtype `error
 - **直しは 1 回**: レビューが直すと決めた指摘（`findings`）は `self-review-fix` が 1 回直し、`commit` へ進む。レビューが直さないと決めた指摘（`residual_findings`）は、そのまま PR に載る。
 - **マージ前の確かめを持たない**: `merge-route`・`merge-review`・`merge`・`merge-sync`・`merge-sync-resolve`・`merge-push` が無い。宛先へ入れるステップは `land` だけで、入れる先頭はレビュー待ちの `land` の答えに添えられた承認の先頭（`$gate.approved_ref`）だけから受ける（規則 7 の例外を使わない。`reviewed_head` を返すステップも受けるステップも無い）。先頭が違えば入れず（`mismatch` でレビュー待ちへ戻る）、宛先の最新を含まなければ取り込んで push してレビュー待ちへ戻る。レビュー待ちの `ready` は、宛先の種類に関わらず `human-merge`（PR の実状態を確かめる待ち）へ進み、flywheel は入れない。下の「安全の線」の「レビュー待ちから `ready` で進む道」は、このフローには無い。
 
+### システムのフローの名前の変更（flywheel#1867）
+
+- 名前: `ticket-light-v2` → `impl`（標準・既定）、`ticket-v2` → `impl-heavy`（重い。戻せないものに触るときだけ）、`ticket-minimal` → `impl-minimal`、`reflect` → `merge-to-default`、`reflect-codex` → `merge-to-default-codex`。`ticket`・`ticket-light` は引退し、システムのフローの一覧から消した（専用の指示文も消した）。指示文・出力の型・スクリプトのファイルの名前は変えていない（`prompts/ticket-light-v2-*.md` などのまま）。この節より上の節は、書いた時点の名前のまま残す。
+- 古い名前の読み替え: 古い名前 → いまの名前の対応は `names.go` の表だけに持つ（`ticket` → `impl-heavy`・`ticket-light` → `impl` を含む）。ワークスペースに同じ名前の定義が無いとき、`flow start`・`flow check`（古い名前だという知らせを出す）・`flow show`・`flow list` の `runs_as`・`flow export`・`flow copy` の元・用途（系統の名前）・派生元（`derived_from.name`）で、いまの名前へ読み替える。委譲先の宣言（`connectors.json` の `flow`）と、計画の承認で記録したフロー（`planned_flow`）が古い名前でも、そのまま動く。
+- 読み替えないもの: 動いている実行の再開は、記録した定義のパスとハッシュで開き直す（古い版の資材の写し `.flywheel/flow/runtime/<版>/` を読む）ので、古い名前の実行はそのまま再開できる。名前で切り替わる engine の振る舞い（`deny.go` の `ticket`・`ticket-light` の `merge`、`standard_review.go` の `ticket-codex` 系）は、古い実行のために古い名前のまま残す。実績の集計（`flywheel metrics flows`）は、core が記録したフローの名前と版のハッシュで数えるので、古い名前の実行は古い名前の版として出る。
+- 主の AI が codex のワークスペース: `impl` は `ticket-light-codex`、`impl-heavy` は `ticket-codex`、`merge-to-default` は `merge-to-default-codex` へ読み替える（`impl-codex`・`impl-heavy-codex` を作るまでの仮。作ったら読み替え先を替え、Codex 主体の 4 本を引退させる）。
+- core が既定ブランチへ入れる依頼で始めるフローは `merge-to-default`。ワークスペースに置いた `reflect` の定義は、もう使われない（置いているなら `merge-to-default` へ名前を変える）。委譲先の宣言の操作の `flow` には、`merge-to-default`・`merge-to-default-codex`・`reflect`・`reflect-codex` のどれも書けない。
+- 表示名: `impl` は「標準」、`impl-heavy` は「重い」。
+
 ### 重いステップを順番に通す枠（`slot`。flywheel#1968）
 
 同じ名前の枠のステップを、機械の全体（ワークスペースをまたぐ）で、宣言された本数までしか同時に動かさない。枠が埋まっていれば、空くまで先着順に待ってからステップを始める。品質ゲートを何本も並べると機械が詰まって時間切れになるので、重いステップだけを順番に通し、AI のステップは並べたままにするためのもの。写した元（claude-harness の runtime）には無い。
@@ -496,7 +505,7 @@ llm のステップがステップの上限（claude の結果の subtype `error
 - `display_name` の規則: 文字列で、空（空白だけを含む）でない・改行と制御文字を含まない・100 文字以下。
 - `flow.json` のキーは `display_name` と `derived_from`（派生元。複製の口が書く。`null` は派生元なし）の 2 つだけ。`derived_from` のキーは `name`・`display_name`・`source`（`builtin`・`workspace`）・`layout`（`builtin`・`file`・`folder`）・`content_sha256`・`lineage`・`flywheel_version`・`copied_at` で、値はすべて文字列。知らないキー・JSON のオブジェクトとして読めない・規則に合わない値は、その定義の検査の誤り。
 - **表示名が無いとき**（ファイルの形・`flow.json` の無いフォルダーの形・`display_name` を省いた `flow.json`）: 内部の名前が表示名になる。
-- **システムの表示名**: `ticket` は「標準」、`ticket-light` は「簡略」。ほかのシステム（`ticket-v2` を含む）は、読み取りの口では内部の名前のまま。
+- **システムの表示名**: `impl` は「標準」、`impl-heavy` は「重い」（flywheel#1867 の前は `ticket` が「標準」、`ticket-light` が「簡略」）。ほかのシステムは、読み取りの口では内部の名前のまま。
 - **系統の名前**（`lineage`）: `derived_from.lineage` があればその値、無ければ内部の名前。名前で切り替わる振る舞い（`ticket-codex` 系のレビューの指摘のまとめ方など）は、フローの名前か系統の名前のどちらかが当たれば掛かる。`gh pr merge` を許すかの判断には使わない。
 
 ### 複製の手順

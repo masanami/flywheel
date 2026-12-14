@@ -43,12 +43,12 @@ func TestTicketV2RunPassesTheMentionedAgentsToSelfReviewAndImplement(t *testing.
 // AC-1956958c: いまの組み込みのフロー（ticket-v2 を含む）は検査を通り notices は空。
 func TestCheckTicketV2PassesWithNoNotices(t *testing.T) {
 	f := newFixture(t, "5.3.0")
-	if code, doc := f.checkJSON("ticket-v2"); code != ExitOK || len(doc.Definitions) != 1 || !doc.Definitions[0].OK || len(doc.Definitions[0].Notices) != 0 {
+	if code, doc := f.checkJSON("impl-heavy"); code != ExitOK || len(doc.Definitions) != 1 || !doc.Definitions[0].OK || len(doc.Definitions[0].Notices) != 0 {
 		t.Errorf("exit %d: %+v", code, doc)
 	}
 	found := false
 	for _, n := range embeddedNames() {
-		found = found || n == "ticket-v2"
+		found = found || n == "impl-heavy"
 	}
 	if !found {
 		t.Error("embeddedNames lacks ticket-v2")

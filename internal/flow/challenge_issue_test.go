@@ -39,7 +39,7 @@ func TestReflectOpensTheIntegrationPullRequestClosingTheSourceIssue(t *testing.T
 			f.respond(1, claudeStructured(map[string]any{"outcome": "ok", "pr_title": "feat: widget", "summary": "widget"}, 0.1))
 
 			env, out, errb := f.env()
-			code := Start(env, StartOptions{Name: "reflect", PermissionMode: "auto", DelegatedRun: "R-1",
+			code := Start(env, StartOptions{Name: "merge-to-default", PermissionMode: "auto", DelegatedRun: "R-1",
 				Inputs: append([]string{"artifact_ref=integration/c-1"}, c.inputs...)})
 			d := decodeDoc(t, out.String())
 			if code != ExitOK || d.RunID == nil {
@@ -96,7 +96,7 @@ func TestTicketGetsTheChallengeIssueOnlyWhenReflectDeclaresIt(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			ws := t.TempDir()
 			if c.reflect != "" {
-				writeFile(t, filepath.Join(FlowsDir(ws), "reflect.yaml"), c.reflect, 0o644)
+				writeFile(t, filepath.Join(FlowsDir(ws), "merge-to-default.yaml"), c.reflect, 0o644)
 			}
 			ticket := &workflow.Workflow{ID: "ticket", Inputs: []*workflow.Input{{Name: inputChallengeIssue}}}
 			var errb bytes.Buffer
@@ -119,7 +119,7 @@ func TestTicketGetsTheChallengeIssueOnlyWhenReflectDeclaresIt(t *testing.T) {
 func TestStartDropsTheChallengeIssueForAnOldReflect(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "5.3.0")
-	writeFile(t, filepath.Join(FlowsDir(f.ws), "reflect.yaml"), "schema: harness.workflow/v1\nid: reflect\n", 0o644)
+	writeFile(t, filepath.Join(FlowsDir(f.ws), "merge-to-default.yaml"), "schema: harness.workflow/v1\nid: reflect\n", 0o644)
 	d, errOut, code := f.start("challenge_issue=42")
 	if code != ExitOK || d.RunID == nil {
 		t.Fatalf("start exit %d: %+v\n%s", code, d, errOut)
@@ -138,7 +138,7 @@ func TestStartDropsTheChallengeIssueForAnOldReflect(t *testing.T) {
 func TestSkippingTheUndeclaredChallengeIssueIsReported(t *testing.T) {
 	t.Parallel()
 	var errb bytes.Buffer
-	challengeIssueInputs(Env{Workspace: t.TempDir(), Stderr: &errb}, &workflow.Workflow{ID: "old"}, "reflect", []string{"challenge_issue=42"})
+	challengeIssueInputs(Env{Workspace: t.TempDir(), Stderr: &errb}, &workflow.Workflow{ID: "old"}, "merge-to-default", []string{"challenge_issue=42"})
 	if !strings.Contains(errb.String(), "読み飛ばす") {
 		t.Fatalf("stderr = %q", errb.String())
 	}
@@ -160,9 +160,9 @@ func TestEmbeddedDefinitionsPassTheChallengeIssue(t *testing.T) {
 		}
 		return ""
 	}
-	for id, step := range map[string]string{"ticket": "resolve", "ticket-light": "resolve", "reflect": "links"} {
+	for id, step := range map[string]string{"ticket": "resolve", "ticket-light": "resolve", "merge-to-default": "links"} {
 		t.Run(id, func(t *testing.T) {
-			wf, err := workflow.Load(filepath.Join("assets", "files", "workflows", id+".yaml"))
+			wf, err := workflow.Load(builtinYAMLPath(id))
 			if err != nil {
 				t.Fatal(err)
 			}
