@@ -375,8 +375,9 @@ it("AC-14b8cd7f・AC-f449e7dc: システムのフローには書き換えられ�
     "システムのフローは書き換えられません。複製して直します。",
   );
   expect(screen.queryByRole("button", { name: /保存/ })).toBeNull();
-  // 複製できるシステムのフローには、詳細の頭に「複製」がある（振る舞いは copy.test.tsx）
-  expect(screen.getAllByRole("button", { name: /複製/ })).toHaveLength(1);
+  // 複製できるシステムのフローには、詳細の頭に「複製」と「複製して直す」がある（振る舞いは copy.test.tsx・flowEdit.test.tsx）
+  expect(screen.getAllByRole("button", { name: /複製/ })).toHaveLength(2);
+  expect(screen.queryByTestId("flow-edit-toggle")).toBeNull();
 });
 
 it("カスタムのフローには、書き換えられない旨は出さない。派生元の無いシステムのフローは、版を出す", async () => {
