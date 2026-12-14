@@ -335,9 +335,9 @@ func TestTicketMinimalQualityAndCITransitions(t *testing.T) {
 		"undeclared": "fail:quality_gate_undeclared",
 	})
 	assertTransitions(t, stepByID(wf, "ci"), map[string]string{ // AC-de9a078e・AC-900a3e2c・AC-5c8eaf51・AC-728cfa99・AC-551a6048・AC-8415f2cc
-		"green":      "step:review",
-		"none":       "step:review",
-		"skipped":    "step:review",
+		"green":      "step:sync-ci",
+		"none":       "step:sync-ci",
+		"skipped":    "step:sync-ci",
 		"red":        "goto:fix limit=rework exhausted=(fail:ci_red)",
 		"red_no_log": "gate:ci-pending",
 		"timeout":    "retry:1 exhausted=(gate:ci-pending)",

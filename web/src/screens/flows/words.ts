@@ -211,6 +211,51 @@ export const COPY_COMMIT_NOT_GIT_TEXT =
 export const copyPlacedText = (agentName: string): string =>
   `置き場所: カスタム（${agentName}）`;
 
+// ---- 詳細での編集（プロンプトと上限） ----
+export const DIRTY_MARK = "●";
+export const EDIT_TOGGLE_LABEL = "編集";
+export const EDIT_DONE_LABEL = "編集をやめる";
+export const SAVE_LABEL = "保存";
+export const SAVING_LABEL = "保存しています…";
+export const SAVE_CONFIRM_TITLE = "この内容で保存しますか";
+export const SAVE_CONFIRM_OK = "保存する";
+export const SAVE_CONFIRM_CANCEL = "戻る";
+export const SAVE_EFFECT_TEXT =
+  "この後に始める委譲から効く。走っている実行は始めたときの定義のまま。";
+export const SAVE_PROMPT_CHANGED_TEXT = "プロンプトを直した";
+export const SAVE_REJECTED_TEXT =
+  "検査を通らないため保存しませんでした。手元の直しは残してあります。";
+export const SAVE_CONFLICT_TEXT =
+  "ほかの経路で定義が先に変わっています。読み直して、最新の内容で操作し直してください。";
+export const SAVE_FAILED_TEXT = "保存できませんでした";
+export const SAVE_UNCHANGED_TEXT = "変わらないので、何も書きませんでした。";
+export const SAVE_COMMIT_FAILED_TEXT =
+  "ファイルは保存しましたが、コミットできませんでした";
+export const SAVE_COMMIT_IGNORED_TEXT =
+  "ファイルは保存しましたが、Git の除外の対象なので、コミットしていません";
+export const SAVE_COMMIT_NOT_GIT_TEXT =
+  "ファイルは保存しましたが、Git の作業ツリーではないので、コミットしていません";
+export const DIRTY_STEP_TEXT = "保存していない直しがあります";
+export const DISCARD_CONFIRM_TEXT =
+  "保存していない直しがあります。捨てて移りますか。";
+export const PROMPT_EDIT_LABEL = "プロンプトの本文";
+export const SHARED_PROMPT_TEXT = "このプロンプトを使うステップ";
+export const SHARED_LIMIT_TEXT = "この上限を使うステップ";
+export const COPY_TO_EDIT_LABEL = "複製して直す";
+export const COPY_TO_EDIT_BUSY_LABEL = "複製しています…";
+export const SINGLE_FILE_TEXT =
+  "このフローは共有のプロンプトを使うため、画面では直せません。複製すると、プロンプトごとこのフロー専用のコピーができ、直せます。";
+export const LOOP_UNIT = "回";
+export const savedText = (commit: string): string =>
+  `保存しました（コミット ${commit}）。`;
+export const SAVED_NO_COMMIT_TEXT = "保存しました。";
+export const UNWRITTEN_TEXT =
+  "定義に書いていないので、画面では足せません（flow.yaml に書くと直せます）。";
+export const DRAFT_DROPPED_TEXT =
+  "読み直した定義でプロンプトの指す先が変わっていたため、次のステップのプロンプトの直しは外しました:";
+export const RELOAD_FAILED_TEXT =
+  "最新の定義を読めませんでした。手元の直しは残してあります。";
+
 // 実績の表（「比較」のタブ。詳細の「実績」のタブも同じ列・値の書き方を使う）。
 export const METRICS_NONE_TEXT = "終わったタスクの実績は、まだありません。";
 export const METRICS_YAML_ONLY_NOTE =

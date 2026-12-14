@@ -6,6 +6,7 @@ import {
   CATEGORIES,
   CATEGORY_LABELS,
   CONDITIONAL_LABEL,
+  DIRTY_MARK,
   EXHAUSTED_LABEL,
   GRAPH_LABEL,
   LEGEND_TITLE,
@@ -56,10 +57,13 @@ export function FlowGraph({
   detail,
   selected,
   onSelect,
+  dirty,
 }: {
   detail: FlowDetailResponse;
   selected: string | null;
   onSelect: (id: string) => void;
+  // 保存していない直しがあるステップ（ノードに印を出す）。
+  dirty?: ReadonlySet<string>;
 }) {
   const layout = useMemo(() => {
     const kinds = new Map(detail.steps.map((s) => [s.id, s.kind]));
@@ -151,6 +155,7 @@ export function FlowGraph({
               data-category={category}
               data-conditional={conditional ? "true" : "false"}
               data-locked={step.locked ? "true" : "false"}
+              data-dirty={dirty?.has(n.id) ? "true" : "false"}
               // biome-ignore lint/a11y/useSemanticElements: SVG の g は button 要素にできない
               role="button"
               tabIndex={0}
@@ -179,6 +184,14 @@ export function FlowGraph({
                 className="flow-node-id"
               >
                 {n.id}
+                {dirty?.has(n.id) ? (
+                  <tspan
+                    className="flow-dirty-mark"
+                    data-testid="flow-node-dirty"
+                  >
+                    {` ${DIRTY_MARK}`}
+                  </tspan>
+                ) : null}
               </text>
               {caption ? (
                 <text

@@ -43,10 +43,10 @@ func TestPluginCopiesAreUnderScriptsLibAndNotDirectlyUnderScripts(t *testing.T) 
 // flywheel#1867 で、引退した ticket・ticket-light とその E2E の指示文は消し、名前を変えた reflect・reflect-codex（id が変わった）は外した。
 func TestSHA256SumsRowsOfWhatS6DoesNotChangeAreAsBefore(t *testing.T) {
 	before := map[string]string{
-		"workflows/ticket-codex.yaml":                     "95dea21ed6b00bdf1a945d030a58c6ae9c78a01f90614f57a56b60c9410f3aa6",
-		"workflows/ticket-codex-claude-review.yaml":       "eb09dd1fd4c77afe496551d1e278ec2c524ab34570bb21389a7b78857d9d7841",
-		"workflows/ticket-light-codex.yaml":               "c55c01eb80b5c9bd64513066c9c6e9ddd38a2a1ae78f4b4abfe7763d53c14c68",
-		"workflows/ticket-light-codex-claude-review.yaml": "5ba151cc9981d1f937ca8b3edaf41d49233653dca19a53f5fc1f5498c30686e3",
+		"workflows/ticket-codex.yaml":                     "b1c79367d35ba0ffeab5e1aecce570b622a29231ba7620b923399be1359d6d0d",
+		"workflows/ticket-codex-claude-review.yaml":       "82352d1a456f9ecbc28ce5910aad5dca40e905dfc4218ec8c20512f3383c7483",
+		"workflows/ticket-light-codex.yaml":               "97b53f7d8b8fb8d6ad0a9d0adc993741c31c7e8c3826f6c85486ea690e768f4d",
+		"workflows/ticket-light-codex-claude-review.yaml": "0bac5ea1ffed707fc51b7f42902424930bb5e9a84ca34a8822072618f05f8ce2",
 		"workflows/scripts/quality-gate.sh":               "cde60f28cb4264f3384a4c49da3fe773666f3427739317a78658f1977fcb8aa6",
 		"workflows/scripts/ci-wait-pr.sh":                 "d3da0ac3b6a4c3a98a8e4367e6047853b8c2df08f0d40b1398306044402fa309",
 		"workflows/scripts/promotion-gate.sh":             "39ea3e2cdb21fb2d2ab118204fd13ea8bb0b45d9bfd1a8c5cbd7dc12e821a0c4",

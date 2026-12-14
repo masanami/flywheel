@@ -104,6 +104,8 @@ func runServe(a Args) (any, error) {
 		srv.SetFlowReader(invoker.NewLauncherWithLookPath(a.LookPath), exe)
 		// フローの複製の API が複製を行う口（同じ実行ファイルの flow copy --json を起動する。実行ファイルのパスは読み取りの口と同じ）。
 		srv.SetFlowCopier(invoker.NewLauncherWithLookPath(a.LookPath))
+		// フローの保存の API が保存を行う口（同じ実行ファイルの flow save を起動する）。
+		srv.SetFlowSaver(invoker.NewLauncherWithLookPath(a.LookPath))
 	}
 	if control != nil && restarting {
 		if err := srv.VerifyUpdateReady(); err != nil {

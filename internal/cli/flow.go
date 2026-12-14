@@ -275,6 +275,20 @@ func runFlowCopy(a Args) (any, error) {
 	return rawExit{flow.Copy(env, o)}, nil
 }
 
+// runFlowSave は保存の口。標準入力から JSON 1 つ（バージョン・ステップごとの直し・limits の直し）を読む。
+func runFlowSave(a Args) (any, error) {
+	env, cerr := flowEnv(a)
+	if cerr != nil {
+		return nil, cerr
+	}
+	decl, err := core.LoadAgentDeclaration(env.Workspace)
+	if err != nil {
+		return nil, mapCoreErr(err)
+	}
+	env.PrimaryEngine = decl.Engine()
+	return rawExit{flow.Save(env, flow.SaveOptions{Name: a.Positional[0], Input: a.Stdin})}, nil
+}
+
 func runFlowCheck(a Args) (any, error) {
 	env, cerr := flowEnv(a)
 	if cerr != nil {
@@ -371,6 +385,7 @@ func flowCommands() []Command {
 			Flags: []flagDef{{Name: "name", HasValue: true}, {Name: "display-name", HasValue: true}},
 			Run:   runFlowCopy,
 		},
+		{Path: []string{"flow", "save"}, MinPositional: 1, MaxPositional: 1, Run: runFlowSave},
 		{Path: []string{"flow", "check"}, MinPositional: 0, MaxPositional: UnlimitedPositional, Run: runFlowCheck},
 		// 読み取りの口。ストアを開かず、ワークスペースに何も書かない。
 		{Path: []string{"flow", "list"}, MinPositional: 0, MaxPositional: 0, Run: runFlowList},

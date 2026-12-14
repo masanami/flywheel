@@ -1,10 +1,12 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 
 	"github.com/masanami/flywheel/internal/core"
+	"github.com/masanami/flywheel/internal/view"
 )
 
 // API が返すエラーコード。internal/cli のエラーコードの表と同じ値で、cli のテストが
@@ -123,5 +125,16 @@ func apiCodeForCoreErr(err error) string {
 // writeCoreError は core のエラーを、写像した状態コードと本文で返す。
 func writeCoreError(w http.ResponseWriter, err error) {
 	code := apiCodeForCoreErr(err)
+	var fve *core.FlowValidationError
+	if code == CodeValidationFailed && errors.As(err, &fve) {
+		problems := make([]view.FlowProblem, 0, len(fve.Problems))
+		for _, p := range fve.Problems {
+			problems = append(problems, view.FlowProblem{File: p.File, Line: p.Line, Message: p.Message})
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(errorStatus(code))
+		_ = json.NewEncoder(w).Encode(errorBody{Error: errorDetail{Code: code, Message: err.Error(), Problems: problems}})
+		return
+	}
 	writeError(w, errorStatus(code), code, err.Error())
 }

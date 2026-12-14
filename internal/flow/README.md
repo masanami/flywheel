@@ -281,10 +281,11 @@ Linux だけで壊れうる変更（画面の見た目・疑似端末・子の�
 
 ### 取り込みで動いた先頭の CI を、フローが起動する（flywheel#1915）
 
-入れる操作（`land`）が「宛先より遅れている」を返すと、フローは宛先を取り込んで push し（`land-sync`・`land-push`。取り込みで中身が変わった〔`synced`〕ときは、`quality` を通して `publish` が push し、`ci`・`linux-ci` を経る。`land-ci` は通らない）、PR の先頭が動く。flywheel の core は、取り込みだけで動いた新しい先頭を検証した中身として、そのチェックを読む。新しい先頭のチェックが 0 件で、取り込む前の先頭にチェックがあった間は、始まりかけのチェックを待つ。CI が手動の起動（`workflow_dispatch`）でしか走らないリポジトリ（このリポジトリを含む）では、新しい先頭のチェックは誰かが起動するまで始まらず、タスクが黙って止まっていた（実例は 7 時間）。7 本の ticket 系フロー（上の 6 本と `ticket-v2`）に、同じ形のステップ `land-ci`（`scripts/land-ci.sh`・出力の型は `schemas/land-ci.json`）を足し、フローが新しい先頭の CI を起動する。
+入れる操作（`land`）が「宛先より遅れている」を返すと、フローは宛先を取り込んで push し（`land-sync`・`land-push`。取り込みで中身が変わった〔`synced`〕ときは、`quality` を通して `publish` が push し、`ci`・`linux-ci` を経て、`sync-ci` が同じ規則で CI を起動する。下の「取り込みで中身が変わった道」）、PR の先頭が動く。flywheel の core は、取り込みだけで動いた新しい先頭を検証した中身として、そのチェックを読む。新しい先頭のチェックが 0 件で、取り込む前の先頭にチェックがあった間は、始まりかけのチェックを待つ。CI が手動の起動（`workflow_dispatch`）でしか走らないリポジトリ（このリポジトリを含む）では、新しい先頭のチェックは誰かが起動するまで始まらず、タスクが黙って止まっていた（実例は 7 時間）。7 本の ticket 系フロー（上の 6 本と `ticket-v2`）に、同じ形のステップ `land-ci`（`scripts/land-ci.sh`・出力の型は `schemas/land-ci.json`）を足し、フローが新しい先頭の CI を起動する。
 
 - **入口**: `land-push` の `pushed` だけが `land-ci` を通る。`unchanged`（先頭が動いていない）は、これまでどおりレビュー待ちへ戻る。`land-ci` は、どの結果でも、`land-push` の取り込みの説明を添えてレビュー待ちへ戻る（実行を失敗にしない。ほかの待ちへ移らない）。スクリプトの結果だけでなく、予約の結果（時間切れ `step_timeout`・0 以外の終了 `step_error`・型に合わない出力 `invalid_output`）も同じ行き先にしてある（push まで済んだ実行を失敗で終えると、core は検証した中身を消してタスクを進行中へ戻すので、失うものが大きい）。
 - **起動する条件**: 取り込む前の先頭（`land` の `head_sha`）に、作業ブランチで手動で起動した run（`gh run list --workflow <workflow> --branch <作業ブランチ> --event workflow_dispatch`。`linux-ci` が起動したもの・人が起動したもの。結論は問わない）が 1 件でもあれば、取り込みの後の先頭（`land-push` の `head_sha`）でも `gh workflow run <workflow> --ref <作業ブランチ>` で起動する。無ければ起動しない（`not_needed`）。`linux-ci` の「Linux で壊れうる変更か」の規則は使わない。core が待つ条件（前の先頭にチェックがあった）にそろえるため（規則に当たらない変更でも、人が前の先頭で CI を起動していれば、core は新しい先頭のチェックを待つ）。取り込みの後の先頭の run が、進行中か成功で既にあれば起動し直さない（`started`・`reused: true`）。
+- **取り込みで中身が変わった道（synced）でも起動する（flywheel#1995）**: `land-sync`（`synced`）・`land-sync-resolved` から入った道は `land-push` を通らず、`check-route`・`quality` → `publish` → `ci` → `linux-ci` を経てレビュー待ちへ戻る。ここで新しい先頭の CI を誰も起動しないと、core が新しい先頭のチェックを待ち続け、10 分後に保留になっていた（`linux-ci` は「Linux で壊れうる変更か」の規則に当たらなければ `not_needed`。flywheel の CI の宣言は `after-merge` なので `ci` は `skipped`）。9 本の ticket 系フローすべてに、`linux-ci`（`ticket-minimal` は `ci`）とレビュー待ちの間のステップ `sync-ci`（`run: land-ci`・`from_merge: "true"`）を足し、これらの結果はいったん `sync-ci` を通ってレビュー待ちへ戻る。取り込みの印を辺の `with` で `quality` 〜 `linux-ci` の全部へ運ぶ代わりに、スクリプトが先頭の形で判定する: `--from_merge true --published <publish の結果>` は、`publish` が更新（`updated`）のときだけ動く（最初の `publish`〔`opened`〕では起動しない）。先頭の祖先のコミットで手動の run があるもののうち、いちばん近いものを取り込む前の先頭（`--prev`）にし、そこから先頭までの第 1 親の鎖に、宛先を取り込んだマージのコミット（第 2 親が `origin/<宛先>` に含まれる）があるときだけ、上の規則で起動する（取り込みの後に `fix` のコミットが増えていても起動する）。鎖にマージが無い・祖先に手動の run が無いときは `not_needed`。新しい先頭に run が既にあれば（`linux-ci` が起動して失敗した run を含む）、この道では起動し直さない（`not_needed`）。`sync-ci` の結果も待たず、どの結果でもレビュー待ちへ戻り、契約の出力の `linux_ci` には写さない。限界: `land-sync-resolved` を持つ `ticket-light-v2` の衝突解消の道は、`land-sync-resolved` が `head_moved` で終わる既存の挙動があり、この変更の範囲外（`sync-ci` に届かない）。起動されなかったときは core の保留（10 分）が最後の手になる。
 - **待たない**: 起動した run が現れるのを確かめたら（`gh run list` を読み直す。上限は `linux-ci` と同じ 180 秒）、結果を待たずに `started` で返す。待つのは core（新しい先頭のチェックが終わるまで「入れてよい」を返さず、失敗なら保留にする）。このステップは `land` から始まるラウンドの中で走るので、長く待たない（ステップの時間切れは 5 分。`gh`・`git fetch` の呼び出しごとの上限はスクリプトに置かず、止まったときはこの時間切れで止めてレビュー待ちへ戻る）。
 - **宣言**: `workflow` の名前と `enabled` は、`linux-ci` と同じ宛先の宣言（`.claude-harness/linux-ci.json`）から読む。`enabled: false` なら起動しない（`disabled`）。ワークフローの名前が `-` で始まる宣言は、宣言の形でないものとして使わない（既定のまま。`gh workflow run` の引数として読まれないように）。作業ツリーのブランチが宛先と同じときは、起動しない（`unverified`）。
 - **結果**（`outcome`）: `started`・`not_needed`・`disabled`・`unverified`（起動できない・run の一覧が読めない・起動した run が見つからない・起動の間に先頭が動いた）。契約の出力の `linux_ci` には写さない（`linux-ci` の記録だけを写す。取り込みだけで動いた先頭は、完了の検証をやり直さない）。
@@ -538,6 +539,21 @@ flywheel flow copy [--name <内部の名前>] [--display-name <表示名>] [--js
 
 - **`agents/` の定義のうち、指示文の `@名前` が指すものは実行に使われる。** 書き換えると、その複製の実行の起動の引数（`--agents`）に効く（下の「サブエージェントの定義」）。`agent:` が指すプラグインの定義の写しは、いままでどおり実行に使わない。
 - **`@名前` が指す定義は `content_sha256` の材料に入る**（`agents/<名前>.md` の相対パスで入る）ので、書き換えるとハッシュが変わる。`agent:` が指すプラグインの定義は入らない。
+
+### 保存の口（`flow save`。`docs/features/flow-screen/flow-edit.md` の S1）
+
+```bash
+flywheel flow save <フローの名前>      # 標準入力に JSON 1 つ: {"version": "...", "steps": {"<ステップ>": {"prompt": "...", "budget_usd": 2, "timeout": "10m"}}, "limits": {"<名前>": 4}}
+```
+
+フォルダーの形のワークスペースの定義の、ステップの指示文（`prompt:` が指す `prompts/` のファイルの全文）と、`flow.yaml` の `budget_usd`・`timeout`・`limits` の値だけを直す口。core が同じ実行ファイルのサブコマンドとして起動する（Git のコミット・作業ログは core が持つ）。
+
+- **書く先**: そのフォルダーの `flow.yaml` と、ステップの `prompt:` が指す `prompts/` のファイルだけ。`prompt:` の値・`origin/`・`agents/`・`flow.json`・ほかのフロー・共有の置き場・システムの指示文には書かず、新しいファイルも作らない。`@名前` はそのまま保存する。
+- **YAML**: 値の部分だけを置き換える（`workflow.SetScalars`）。コメント・引用符・キーの並び・ほかのステップは同じバイトのまま。書いていない上限（例: `timeout` の無いステップ）は足さず、断る。
+- **検査**: 保存後の中身を `.flywheel/flow/.save-<名前>-*`（置き場の外）にフォルダーの形で並べ、`flow check` と同じ規則（定義の検査＋`@名前` の確かめ）にかける。通ったときだけ、元のファイルを同じディレクトリの一時ファイルからの置き換えで書く（途中で失敗したら戻す）。誤りのファイルは元の `flow.yaml`・`prompts/` のパスにして返す。いまの定義が検査を通らなくても、保存後が通れば保存できる。
+- **バージョン**: `flow show` の `definition_version`（`flow.yaml` と `prompts/` の全ファイルのパスと中身のハッシュ。検査を通らなくても返る。フォルダーの形のワークスペースの定義だけで、ほかは null）。保存は、フォルダーに掛けた flock の中で、送られた `version` と照らす。
+- **`flow show` の足した欄**: `definition_version`、`limits[].used_by`（その上限を遷移が数えるステップ）、`steps[].prompt.used_by`（同じ指示文のファイルを指すステップ）。定義の形は既存の `layout`（`folder`／`file`／`builtin`）。
+- **終了コードと出力**: 0＝保存した、または中身が変わらない（標準出力に `unchanged`・`version`・`changes`〔`item`・`path`・`before`・`after`。指示文は中身の sha256〕・`files`）。4＝本文・対象が規則に合わない（並びの変更・`null` のステップ・受け付ける欄の外・種類が持たない上限・システム・1 ファイルの定義・シンボリックリンクを含む道筋）。5＝保存後の定義が検査を通らない（標準出力に `problems`）。6＝バージョンが違う。1＝内部の誤り。4・5・6 では何も書かない。
 
 ### サブエージェントの定義（`@名前`）
 

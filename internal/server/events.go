@@ -27,6 +27,8 @@ type eventsConfig struct {
 	flowReader func() core.FlowReadClient
 	// flowCopier はフローの複製の口を返す（同じく。渡していなければ nil を返す）。
 	flowCopier func() core.FlowCopier
+	// flowSaver はフローの保存の口を返す（同じく）。
+	flowSaver func() core.FlowSaver
 
 	watchInterval     time.Duration
 	keepAliveInterval time.Duration

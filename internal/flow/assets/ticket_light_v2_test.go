@@ -35,7 +35,7 @@ var implStepIDs = []string{"branch", "check-route", "check-where", "ci", "ci-pen
 	"head-check", "human-merge", "implement", "implement-deviation", "implement-fix", "implement-stalled", "integration", "integration-route", "land",
 	"land-ci", "land-push", "land-sync", "land-sync-resolve", "land-sync-resolved", "linux-ci", "linux-ci-red", "publish", "quality", "quality-failed",
 	"quality-stalled", "resolve", "respond", "respond-stalled", "review", "review-continue", "review-human", "self-review", "self-review-fix",
-	"self-review-fix-stalled", "sync", "sync-resolve", "sync-resolved", "workspace"}
+	"self-review-fix-stalled", "sync", "sync-ci", "sync-resolve", "sync-resolved", "workspace"}
 
 // 埋め込んだ ticket-light-v2 の定義は、定義の検査を誤りなしで通る。
 func TestEmbeddedTicketLightV2PassesValidation(t *testing.T) { validateEmbedded(t, "impl") }
