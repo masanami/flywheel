@@ -333,8 +333,8 @@ func TestTicketLightV2LandsOnlyTheHeadApprovedAtTheReviewGate(t *testing.T) {
 	if !slices.Equal(lands, []string{"land"}) {
 		t.Errorf("land steps = %v, want only land", lands)
 	}
-	// レビュー待ちの land は（引退した ticket-light の写しの）ticket-light-codex と同じ遷移。ready は宛先へ入れるステップへ進まず、PR の実状態の待ちへ進む。
-	light := parseEmbedded(t, "ticket-light-codex")
+	// レビュー待ちの land は Codex 主体の形（impl-codex）と同じ遷移。ready は宛先へ入れるステップへ進まず、PR の実状態の待ちへ進む。
+	light := parseEmbedded(t, "impl-codex")
 	if got, want := transitionText(v2.Step("review").OnFor("land")), transitionText(light.Step("review").OnFor("land")); got != want {
 		t.Errorf("review.land = %s, want ticket-light's %s", got, want)
 	}
@@ -483,7 +483,7 @@ func TestTicketLightV2ReviewResultSchema(t *testing.T) {
 
 // ほかのフローの定義・プロンプト・出力の型は、ticket-light-v2（いまの impl）を足しても変えていない（新しい資材を指さない）。
 func TestTicketLightDoesNotPointAtTheV2Materials(t *testing.T) {
-	for _, id := range []string{"ticket-light-codex", "ticket-light-codex-claude-review", "impl-heavy"} {
+	for _, id := range []string{"impl-heavy"} {
 		for _, s := range parseEmbedded(t, id).Steps {
 			if strings.Contains(s.Prompt, "ticket-light-v2") || strings.Contains(s.Output, "ticket-light-v2") {
 				t.Errorf("%s.%s points at %s / %s", id, s.ID, s.Prompt, s.Output)

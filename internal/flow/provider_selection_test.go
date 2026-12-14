@@ -18,9 +18,9 @@ func TestCodexBuiltinDefinitions(t *testing.T) {
 		claude     int
 	}{
 		{"impl", "impl-codex", 1}, // 別系統のレビュー（peer-review）だけが Claude
-		{"impl-heavy", "ticket-codex", 0},
+		{"impl-heavy", "impl-heavy-codex", 1},
 		{"ticket-light-v2", "impl-codex", 1}, // 古い名前は、いまの名前（impl）を読み替えた先
-		{"ticket-v2", "ticket-codex", 0},
+		{"ticket-v2", "impl-heavy-codex", 1},
 		{"ticket-codex-claude-review", "ticket-codex-claude-review", 1},
 		{"merge-to-default", "merge-to-default-codex", 0},
 		{"spec-draft", "spec-draft-codex", 0},

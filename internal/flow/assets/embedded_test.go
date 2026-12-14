@@ -115,7 +115,7 @@ func TestEmbeddedLLMStepsReferenceMainModelAndEffort(t *testing.T) {
 // 実装のステップの with には codex_review が無い（Codex はレビューのステップへ移した）。
 // 戻る回数の上限は 1（2026-12-08 オーナー決定。2 回目以降の直しの実績が乏しいため）。
 func TestEmbeddedSelfReviewWithDefaults(t *testing.T) {
-	for _, id := range []string{"impl-heavy", "ticket-codex", "ticket-codex-claude-review"} {
+	for _, id := range []string{"impl-heavy", "impl-heavy-codex"} {
 		wf := parseEmbedded(t, id)
 		for _, b := range wf.Step("implement").With {
 			if b.Name == "codex_review" {

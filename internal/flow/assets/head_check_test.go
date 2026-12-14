@@ -7,13 +7,10 @@ import (
 	"github.com/masanami/flywheel/internal/flow/workflow"
 )
 
-// Codex 主体の 4 本のフロー（引退した ticket・ticket-light の写しの形を保つもの。flywheel#1867）。レビュー待ちの間に head が
-// 品質ゲートを通らずに動いたとき（人が PR のブランチへ push した・統合の取り込みの push）、完了の検証の差し戻しの respond が
-// 変更なしで返したあとに、品質ゲートを回し直す道（head-check）を、4 本に同じ形で持つ。
-var ticketFlows = []string{
-	"ticket-codex", "ticket-codex-claude-review",
-	"ticket-light-codex", "ticket-light-codex-claude-review",
-}
+// ticket の並び（引退した ticket・ticket-light と、その写しの Codex 主体の 4 本）を持つシステムのフロー。flywheel#1867 で Codex 主体の 4 本も
+// 引退させ、impl・impl-heavy の Codex 主体の形（impl-codex・impl-heavy-codex）に置き換えたので、いまは無い。この並びだけを確かめる試験は、
+// 上書きで ticket の並びを置き直す日のために残す（impl・impl-heavy とその Codex 主体の形は、それぞれの試験が確かめる）。
+var ticketFlows []string
 
 func target(t *testing.T, wf *workflow.Workflow, step, outcome string) string {
 	t.Helper()

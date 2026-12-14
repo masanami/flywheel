@@ -179,7 +179,7 @@ func TestCodexTicketStandardRunsAnalysisVerifiedReviewFixE2EAndQuality(t *testin
 	// E2E テスト追加のコミットを実物の一時リポジトリで作る。機械ゲートが実際にこのコミットを検査する。
 	writeFile(t, filepath.Join(c.dir, "9.run"), "echo scenario > e2e-test.txt\ngit add e2e-test.txt\ngit commit -m 'test: E2E'\n", 0600)
 
-	id := c.start("impl-heavy")
+	id := c.start("ticket-codex")
 	d := c.waitReview(id)
 	if d.Flow == nil || *d.Flow != "ticket-codex" {
 		t.Fatalf("wrong flow: %v", d.Flow)
@@ -310,7 +310,7 @@ func TestCodexTicketReviewFailureAndDeviationNeverPublish(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := newCodexTicketFixture(t)
 			c.analyze("no")
-			name := "impl-heavy"
+			name := "ticket-codex"
 			const report = "クリティカル設計の前提と実装が食い違う。案A: 設計に従って直す。推奨: 案A"
 			switch tc.step {
 			case "self-review":
@@ -370,7 +370,7 @@ func TestCodexTicketE2EFailureReturnsToFixBeforePublishing(t *testing.T) {
 	c.respond(9, ticketVerifiedReview("clean", ""))
 	c.respond(10, ticketCommitPass())
 	c.respond(11, ticketE2EPass())
-	id := c.start("impl-heavy")
+	id := c.start("ticket-codex")
 	c.waitReview(id)
 	steps := c.f.lightEvents(id).started
 	assertBefore(t, steps, "e2e", "fix")
@@ -395,7 +395,7 @@ func TestCodexTicketStandardReviewKeepsOneFixLimitAndResiduals(t *testing.T) {
 		}
 	}
 	c.respond(8, ticketCommitPass())
-	id := c.start("impl-heavy")
+	id := c.start("ticket-codex")
 	c.waitReview(id)
 	steps := c.f.lightEvents(id).started
 	fixes := 0
@@ -433,7 +433,7 @@ if [ ! -e "`+counter+`" ]; then
 fi
 printf '%s\n' '{"result":"pass","auto_fix":{},"gates":{"test":{"status":"pass"}}}'
 `, 0o755)
-	id := c.start("impl-heavy")
+	id := c.start("ticket-codex")
 	c.f.sendQualityFailureToFix(id) // #1901: 落ちたら待ちで止まる。fix で直すステップへ回す
 	c.f.waitRunnerExit(id)
 	c.waitReview(id)
@@ -451,7 +451,7 @@ func TestCodexTicketVerifierRejectsDeviationWithoutReport(t *testing.T) {
 	c.analyze("no")
 	c.respond(3, ticketReview("clean", ""))
 	c.respond(4, ticketVerifiedReview("deviation", ""))
-	id := c.start("impl-heavy")
+	id := c.start("ticket-codex")
 	d := c.f.waitState(id, "failed")
 	c.f.waitRunnerExit(id)
 	if !strings.Contains(d.Summary, "invalid_output") || slices.Contains(c.f.lightEvents(id).started, "publish") {
@@ -463,7 +463,7 @@ func TestCodexTicketAvailableFromCheckAndExport(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "5.4.0")
 	for _, tc := range []struct{ name, id string }{
-		{"impl-heavy", "ticket-codex"},
+		{"ticket-codex", "ticket-codex"},
 		{"ticket-codex-claude-review", "ticket-codex-claude-review"},
 	} {
 		env, out, errb := f.env()
@@ -489,7 +489,7 @@ func TestCodexTicketAvailableFromCheckAndExport(t *testing.T) {
 // 上限時に AI が residual_findings に確認済みの指摘を写し忘れても、PR から消さない。
 func TestCodexTicketRetainsConfirmedFindingsWithEmptyResiduals(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"impl-heavy", "ticket-codex-claude-review"} {
+	for _, name := range []string{"ticket-codex", "ticket-codex-claude-review"} {
 		t.Run(name, func(t *testing.T) {
 			c := newCodexTicketFixture(t)
 			c.analyze("no")
@@ -520,7 +520,7 @@ func TestCodexTicketCarriesPriorRoundResidualAndUnverified(t *testing.T) {
 	t.Parallel()
 	const oldResidual = "前のラウンドだけで見つかった低い指摘"
 	const oldUnverified = "前のラウンドだけで報告された未検証"
-	for _, name := range []string{"impl-heavy", "ticket-codex-claude-review"} {
+	for _, name := range []string{"ticket-codex", "ticket-codex-claude-review"} {
 		t.Run(name, func(t *testing.T) {
 			c := newCodexTicketFixture(t)
 			c.analyze("no")
@@ -531,7 +531,7 @@ func TestCodexTicketCarriesPriorRoundResidualAndUnverified(t *testing.T) {
 					r["residual_findings"] = append(r["residual_findings"].([]map[string]string), map[string]string{"location": "README.md:2", "severity": "low", "claim": oldResidual, "reason": "閾値未満"})
 					r["unverified"] = []string{oldUnverified}
 				}
-				if i == 0 && name == "impl-heavy" {
+				if i == 0 && name == "ticket-codex" {
 					recordPrior()
 				}
 				c.respond(4+i*3, r)
@@ -559,7 +559,7 @@ func TestCodexTicketCarriesPriorRoundResidualAndUnverified(t *testing.T) {
 
 func TestCodexTicketRequiredE2EEmptyPassNeverPublishes(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"impl-heavy", "ticket-codex-claude-review"} {
+	for _, name := range []string{"ticket-codex", "ticket-codex-claude-review"} {
 		t.Run(name, func(t *testing.T) {
 			c := newCodexTicketFixture(t)
 			c.analyze("yes")
@@ -583,7 +583,7 @@ func TestCodexTicketRequiredE2EEmptyPassNeverPublishes(t *testing.T) {
 // fixed. Both standard variants must use the existing bounded repair route.
 func TestCodexTicketPriorConfirmedFindingCannotBeClearedByOmission(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"impl-heavy", "ticket-codex-claude-review"} {
+	for _, name := range []string{"ticket-codex", "ticket-codex-claude-review"} {
 		t.Run(name, func(t *testing.T) {
 			c := newCodexTicketFixture(t)
 			c.analyze("no")
@@ -638,7 +638,7 @@ func TestCodexTicketCarriesReviewEvidenceAcrossHumanDeviation(t *testing.T) {
 	const deviationUnverified = "逸脱を報告したレビューの未検証"
 	const candidateUnverified = "逸脱直前の候補レビューの未検証"
 	const report = "設計が食い違うため人の判断が必要。案Aを推奨。"
-	for _, name := range []string{"impl-heavy", "ticket-codex-claude-review"} {
+	for _, name := range []string{"ticket-codex", "ticket-codex-claude-review"} {
 		t.Run(name, func(t *testing.T) {
 			c := newCodexTicketFixture(t)
 			c.analyze("no")
@@ -661,7 +661,7 @@ func TestCodexTicketCarriesReviewEvidenceAcrossHumanDeviation(t *testing.T) {
 			// A resolution reported by an incomplete review is not applied
 			// just because the owner authorizes its proposed direction.
 			deviation["resolutions"] = []map[string]string{ticketResolved(t, verifiedFinding)}
-			if name == "impl-heavy" {
+			if name == "ticket-codex" {
 				c.respond(7, deviation)
 			} else {
 				c.respond(7, ticketVerifiedReview("clean", ""))

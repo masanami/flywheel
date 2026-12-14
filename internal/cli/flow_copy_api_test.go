@@ -355,20 +355,20 @@ func TestFlowCopyAPI_ConcurrentCopiesNeverShareNames(t *testing.T) {
 	}
 }
 
-// 主の AI が codex のワークスペースで組み込みの ticket を複製すると、複製される元は ticket-codex になる。応答の source と作業ログの from は
-// 実際に複製した元（派生元の記録 derived_from.name と同じ ticket-codex）で、頼まれた名前 ticket は作業ログの requested に残る。
+// 主の AI が codex のワークスペースで組み込みの ticket を複製すると、複製される元は impl-heavy-codex になる（古い名前 ticket は impl-heavy へ読み替え、Codex 主体の形を選ぶ。flywheel#1867）。応答の source と作業ログの from は
+// 実際に複製した元（派生元の記録 derived_from.name と同じ impl-heavy-codex）で、頼まれた名前 ticket は作業ログの requested に残る。
 func TestFlowCopyAPI_NamesTheDefinitionActuallyCopiedWhenThePrimaryEngineIsCodex(t *testing.T) {
 	e := startFlowCopyServe(t)
 	if err := os.WriteFile(filepath.Join(e.ws, ".flywheel", "agent.json"), []byte(`{"primary_engine": "codex"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	r := e.copyOK("ticket")
-	if r.Source != "ticket-codex" {
-		t.Errorf("source = %q, want ticket-codex", r.Source)
+	if r.Source != "impl-heavy-codex" {
+		t.Errorf("source = %q, want impl-heavy-codex", r.Source)
 	}
 	meta, err := os.ReadFile(filepath.Join(e.ws, ".flywheel", "flows", r.Name, "flow.json"))
-	if err != nil || !strings.Contains(string(meta), `"name": "ticket-codex"`) {
-		t.Errorf("flow.json (%v) does not record ticket-codex: %s", err, meta)
+	if err != nil || !strings.Contains(string(meta), `"name": "impl-heavy-codex"`) {
+		t.Errorf("flow.json (%v) does not record impl-heavy-codex: %s", err, meta)
 	}
 	doc := runJSON(t, e.ws, "log")
 	entries, _ := doc["activities"].([]any)
@@ -381,7 +381,7 @@ func TestFlowCopyAPI_NamesTheDefinitionActuallyCopiedWhenThePrimaryEngineIsCodex
 			continue
 		}
 		after, _ := m["after"].(map[string]any)
-		if after["from"] != "ticket-codex" || after["requested"] != "ticket" || after["to"] != r.Name {
+		if after["from"] != "impl-heavy-codex" || after["requested"] != "ticket" || after["to"] != r.Name {
 			t.Errorf("after = %v", after)
 		}
 		return

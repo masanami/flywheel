@@ -542,6 +542,7 @@ export const FLOW_LABELS: Record<string, string> = {
   impl: "標準の実装（impl）",
   "impl-codex": "標準の実装・Codex 主体（impl-codex）",
   "impl-heavy": "重い実装（impl-heavy）",
+  "impl-heavy-codex": "重い実装・Codex 主体（impl-heavy-codex）",
   "impl-minimal": "最小の実装（impl-minimal）",
   "merge-to-default": "統合ブランチを既定ブランチへ入れる（merge-to-default）",
   ticket: "標準の実装（ticket）",

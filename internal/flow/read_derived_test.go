@@ -263,7 +263,7 @@ func TestFlowListRunsAs(t *testing.T) {
 	f.folderFlow("ticket-light") // 組み込みを置き換える
 	codex := func(e *Env) { e.PrimaryEngine = "codex" }
 	flows := f.listFlowsWith(codex)
-	for name, want := range map[string]string{"impl-heavy": "ticket-codex", "impl": "impl-codex", "ticket-light": "ticket-light", "hello": "hello", "ticket-codex": "ticket-codex", "merge-to-default": "merge-to-default-codex"} {
+	for name, want := range map[string]string{"impl-heavy": "impl-heavy-codex", "impl": "impl-codex", "ticket-light": "ticket-light", "hello": "hello", "ticket-codex": "ticket-codex", "merge-to-default": "merge-to-default-codex"} {
 		if got := listed(t, flows, name)["runs_as"]; got != want {
 			t.Errorf("codex: %s runs_as = %v, want %s", name, got, want)
 		}
