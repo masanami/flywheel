@@ -84,7 +84,8 @@ type Overview struct {
 	// NeedsHumanHaltedCycles は最新のサイクルの停止を最大 1 件返す。次のサイクルが始まったら外れる。
 	// 費用の上限・進まなくなった・エラーは即時、利用の上限・中断は終了からしきい値に達したときに上げる。
 	NeedsHumanHaltedCycles []HaltedCycle
-	// NeedsHumanStuck は長引いた検証（課題 ID 順）と本番反映のチェック待ち（操作 ID 順）。
+	// NeedsHumanStuck は長引いた検証（課題 ID 順）、本番反映のチェック待ち（操作 ID 順）、
+	// 未完了の課題を含む依存の循環（輪の先頭の課題 ID 順）。
 	NeedsHumanStuck []Stuck
 	// WaitingExternal は CI の完了を待っている検証中の課題（status.waiting_external.challenges。S2）。
 	// GetOverviewFor は GitHub を呼ばないため空のまま返し、呼び出し元が ListWaitingExternal の結果を
@@ -651,6 +652,7 @@ func overviewTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration, now ti
 		return nil, err
 	}
 	result.Discrepancies = discrepancies
+	result.NeedsHumanStuck = append(result.NeedsHumanStuck, stuckDependencyCycles(discrepancies, actionable, humanChallenges)...)
 
 	triage, err := listJ1Triage(ctx, tx)
 	if err != nil {

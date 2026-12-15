@@ -1003,3 +1003,45 @@ func TestNeedsHumanStuckMatchesStatusWithoutGitHub(t *testing.T) {
 		}
 	}
 }
+
+func TestNeedsHumanDependencyCycleMatchesStatus(t *testing.T) {
+	ws := initWorkspace(t)
+	for range 10 {
+		coretest.InsertChallenge(t, ws, "循環")
+	}
+	coretest.InsertDependency(t, ws, 2, 10)
+	coretest.InsertDependency(t, ws, 10, 3)
+	coretest.InsertDependency(t, ws, 3, 2)
+	coretest.InsertSourceBinding(t, ws, 2, "gh", "o/r#2", "https://github.com/o/r/issues/2", "fp", "closed", "in_policy", "2026-10-24T00:00:00.000Z")
+	_, port := startFleetServer(t, core.FleetWorkspace{Name: "w", Path: ws})
+	ids := []any{"C-2", "C-3", "C-10"}
+	want := []any{map[string]any{"reason": "dependency_cycle", "challenge_id": "C-2", "challenge_ids": ids, "wait_started_at": nil, "stalled": false}}
+	for _, path := range []string{"/api/v1/needs-human", "/api/v1/workspaces/w/status"} {
+		code, body := apiGet(t, port, path)
+		if code != 200 {
+			t.Fatalf("%s: %d %s", path, code, body)
+		}
+		m := decodeMap(t, body)
+		if path == "/api/v1/needs-human" {
+			m = m["workspaces"].([]any)[0].(map[string]any)
+		}
+		nh := m["needs_human"].(map[string]any)
+		if !reflect.DeepEqual(nh["stuck"], want) {
+			t.Errorf("%s: stuck = %+v, want %+v", path, nh["stuck"], want)
+		}
+		ds := nh["discrepancies"].([]any)
+		if len(ds) != len(ids) {
+			t.Fatalf("%s: discrepancies = %+v", path, ds)
+		}
+		for i, raw := range ds {
+			d := raw.(map[string]any)
+			kinds := []any{"dependency_cycle"}
+			if i == 0 {
+				kinds = []any{"upstream_closed", "dependency_cycle"}
+			}
+			if d["challenge_id"] != ids[i] || !reflect.DeepEqual(d["challenge_ids"], ids) || !reflect.DeepEqual(d["kinds"], kinds) || (d["cycle_only"] == true) != (i != 0) {
+				t.Errorf("%s: discrepancy = %+v", path, d)
+			}
+		}
+	}
+}
