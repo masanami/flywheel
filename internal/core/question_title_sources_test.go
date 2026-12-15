@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -64,7 +65,12 @@ func TestQuestionTitleSources(t *testing.T) {
 		{"contract", "作業を再開するか", "委譲先の問いにどう答えるか", nil},
 	} {
 		t.Run(src.name, func(t *testing.T) {
-			for name, title := range map[string]any{"valid": " " + src.title + " ", "missing": nil, "null": nil, "empty": "", "space": "　 ", "newline": "表示を\n続けるか", "long": strings.Repeat("あ", 61), "copy": "　表示時間を決めてください　", "number": 123, "array": []string{"案"}, "collision": nil} {
+			saved := map[string]UnansweredHold{}
+			cases := map[string]any{"valid": " " + src.title + " ", "missing": nil, "null": nil, "empty": "", "space": "　 ", "newline": "表示を\n続けるか", "long": strings.Repeat("あ", 61), "copy": "　表示時間を決めてください　", "number": 123, "array": []string{"案"}, "collision": nil}
+			if src.name == "contract" {
+				cases["beforeGuide"] = "　作業を再開するか　"
+			}
+			for name, title := range cases {
 				t.Run(name, func(t *testing.T) {
 					body, want := "表示時間を決めてください", src.fallback
 					if name == "valid" {
@@ -76,6 +82,9 @@ func TestQuestionTitleSources(t *testing.T) {
 						if src.name == "J5" || src.name == "report" || src.name == "contract" {
 							want = "タスクの進め方を決める"
 						}
+					}
+					if name == "beforeGuide" {
+						body = "作業を再開するか"
 					}
 					m := map[string]any{"question": body, "verdict": "uncertain"}
 					if src.name == "J1" || src.name == "J5" {
@@ -163,6 +172,7 @@ func TestQuestionTitleSources(t *testing.T) {
 						t.Errorf("calls=%d", calls)
 					}
 					h := wantSourceTitle(t, s, want)
+					saved[name] = h
 					if !strings.Contains(h.Question, strings.TrimSpace(body)) {
 						t.Errorf("body=%q", h.Question)
 					}
@@ -173,6 +183,12 @@ func TestQuestionTitleSources(t *testing.T) {
 					}
 				})
 			}
+			for _, name := range []string{"number", "array"} {
+				got, want := saved[name], saved["missing"]
+				if got.Question != want.Question || !slices.Equal(got.Options, want.Options) {
+					t.Errorf("%s: body/options differ from missing title: %q %+v vs %q %+v", name, got.Question, got.Options, want.Question, want.Options)
+				}
+			}
 		})
 	}
 }
@@ -180,14 +196,14 @@ func TestQuestionTitleSources(t *testing.T) {
 // AC-60f73fd6、AC-a1f29859、AC-0be2de74、AC-7bd346ff、AC-50eb434b、AC-55b39fd5
 // AC-057bdf9f、AC-4c5f5072、AC-0e714b08、AC-7ff6761e、AC-e8c650a7
 func TestReportQuestionTitleCount(t *testing.T) {
-	for _, tc := range []struct {
+	type reportCase struct {
 		first, second any
 		count         int
 		want          string
-	}{
+	}
+	cases := []reportCase{
 		{"履歴を保存するか", nil, 3, "履歴を保存するか（ほか2問）"},
 		{strings.Repeat("あ", 54), nil, 2, strings.Repeat("あ", 54) + "（ほか1問）"},
-		{strings.Repeat("あ", 55), nil, 2, "委譲先の問いにどう答えるか（ほか1問）"},
 		{123, "後続", 2, "委譲先の問いにどう答えるか（ほか1問）"},
 		{nil, "後続", 2, "委譲先の問いにどう答えるか（ほか1問）"},
 		{[]string{"案"}, "後続", 2, "委譲先の問いにどう答えるか（ほか1問）"},
@@ -195,9 +211,15 @@ func TestReportQuestionTitleCount(t *testing.T) {
 		{"表示を\n続けるか", "後続", 2, "委譲先の問いにどう答えるか（ほか1問）"},
 		{"　表示時間を決めてください　", "後続", 2, "委譲先の問いにどう答えるか（ほか1問）"},
 		{strings.Repeat("あ", 61), "後続", 2, "委譲先の問いにどう答えるか（ほか1問）"},
+		{"表示時間を決めるか", 123, 2, "表示時間を決めるか（ほか1問）"},
 		{"表示時間を決めるか", []string{"案"}, 2, "表示時間を決めるか（ほか1問）"},
-	} {
+	}
+	for n := 55; n <= 60; n++ {
+		cases = append(cases, reportCase{strings.Repeat("あ", n), nil, 2, "委譲先の問いにどう答えるか（ほか1問）"})
+	}
+	for _, tc := range cases {
 		f := newResumeFixture(t)
+		f.agent.Supervisor = false
 		id := f.newInProgress(t, "t", "P1", planSpec(nil))
 		f.deleg.result = questionsOut("feat/x")
 		f.deleg.result.StructuredOutput = reportJSON(func(m map[string]any) {

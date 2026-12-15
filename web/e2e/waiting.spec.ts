@@ -816,17 +816,32 @@ test("375pxで長文をキーボードで開閉し、空行と末尾までリン
     2,
   );
   await expect(content).toHaveCSS("white-space", "pre-wrap");
-  expect(
-    await content.evaluate(
-      (el) =>
-        !el.closest("a,[role=link]") &&
-        !el.querySelector("a,[role=link]") &&
+  await expect(content).toBeVisible();
+  const layout = await content.evaluate((el) => {
+    const text = el.firstChild as Text;
+    const start = text.data.indexOf("A1");
+    const range = document.createRange();
+    range.setStart(text, start);
+    range.setEnd(text, start + 200);
+    const lines = range.getClientRects().length;
+    range.selectNodeContents(el);
+    const bounds = el.getBoundingClientRect();
+    return {
+      lines,
+      linked: Boolean(
+        el.closest("a,[role=link]") || el.querySelector("a,[role=link]"),
+      ),
+      fits:
+        Array.from(range.getClientRects()).every(
+          (r) => r.left >= 0 && r.right <= 375 && r.bottom <= bounds.bottom + 1,
+        ) &&
         el.scrollWidth <= el.clientWidth &&
-        el.getBoundingClientRect().right <= 375 &&
-        el.getBoundingClientRect().left >= 0 &&
         document.documentElement.scrollWidth <= 375,
-    ),
-  ).toBe(true);
+    };
+  });
+  expect(layout.lines).toBeGreaterThan(1);
+  expect(layout.linked).toBe(false);
+  expect(layout.fits).toBe(true);
   await button.press("Space");
   await expect(button).toHaveAttribute("aria-expanded", "false");
   await expect(content).toHaveCount(0);

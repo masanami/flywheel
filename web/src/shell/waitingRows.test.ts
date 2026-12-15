@@ -229,11 +229,13 @@ it("先頭のタイトルをコードポイント数と本文で検査し、後�
     "題\u0085",
     "題\u2028",
     "題\u2029",
-    " 表示するか ",
+    "　表示するか　",
+    "表示するか",
+    "表示を\n続けるか",
     123,
     ["題"],
     `あ${limit}`,
-    " 表示を続けるか ",
+    "　表示を続けるか　",
     limit,
   ]) {
     const [row] = rows(answering, [
@@ -247,12 +249,19 @@ it("先頭のタイトルをコードポイント数と本文で検査し、後�
     expect(row?.title).toBe(
       value === limit
         ? limit
-        : value === " 表示を続けるか "
+        : value === "　表示を続けるか　"
           ? "表示を続けるか"
           : "タスク T-7 の問い",
     );
   }
-  expect(rows(answering, [{}])[0]?.title).toBe("課題への問い");
+  for (const q of [{}, { question_title: null }])
+    expect(rows(answering, [q])[0]?.title).toBe("課題への問い");
+  expect(
+    rows(answering, [
+      { question_title: "お知らせを表示するか" },
+      { hold_id: "H-2", question_title: "不正\nな題" },
+    ])[0]?.title,
+  ).toBe("お知らせを表示するか");
 });
 
 it("人待ちの先頭だけで見出しと時刻を決める", () => {

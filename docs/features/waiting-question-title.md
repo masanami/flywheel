@@ -888,3 +888,453 @@
 | 313 | AC-1af7c0e8 |
 | 314 | AC-9747496a |
 | 315 | AC-68dbc1cb |
+
+## 受入基準と実装・検証の対応
+
+番号と識別は直前の一覧に従う。実装欄はリポジトリ直下からのファイル名と `#` に続く関数・部品・セレクター等を示す。試験欄の記号は次の索引で引く。複数の試験を併記した行では、例えば契約出力の復元と受け取った値の保存を別の試験で確かめる。表は検証箇所を示し、実行結果と独立レビューの判定は提出コミットごとに記録する。
+
+### 試験索引
+
+| 記号 | ファイル | 試験名（パラメーター展開前） |
+|---|---|---|
+| S | [`internal/core/question_title_sources_test.go`](../../internal/core/question_title_sources_test.go) | `TestQuestionTitleSources` |
+| R | [`internal/core/question_title_sources_test.go`](../../internal/core/question_title_sources_test.go) | `TestReportQuestionTitleCount` |
+| V | [`internal/core/question_title_sources_test.go`](../../internal/core/question_title_sources_test.go) | `TestQuestionTitlePreservesRequiredFields` |
+| SV | [`internal/core/question_title_sources_test.go`](../../internal/core/question_title_sources_test.go) | `TestQuestionTitleSupervisor` |
+| G | [`internal/core/question_title_sources_test.go`](../../internal/core/question_title_sources_test.go) | `TestGateQuestionTitleStored` |
+| T | [`internal/core/question_title_sources_test.go`](../../internal/core/question_title_sources_test.go) | `TestTaskQuestionTitleWithoutKind` |
+| P | [`internal/invoker/question_title_test.go`](../../internal/invoker/question_title_test.go) | `TestQuestionTitleInstructions` |
+| C | [`internal/invoker/question_title_test.go`](../../internal/invoker/question_title_test.go) | `TestDecodeContractQuestionTitle` |
+| F | [`internal/flow/ticket_v2_failure_wait_test.go`](../../internal/flow/ticket_v2_failure_wait_test.go) | `TestTicketV2QualityFailWaitsAndRerunRunsOnlyTheQualityGate` |
+| GF | [`internal/cli/gate_question_title_test.go`](../../internal/cli/gate_question_title_test.go) | `TestGateQuestionTitleGeneratedAndStored` |
+| GR | [`internal/cli/gate_question_title_test.go`](../../internal/cli/gate_question_title_test.go) | `TestGateQuestionTitleRestoredAndStored` |
+| SP | [`internal/core/slice_split_apply_test.go`](../../internal/core/slice_split_apply_test.go) | `TestApplyJ10_SliceSplitHoldShape` |
+| EX | [`internal/core/judgment_j2_expand_holds_test.go`](../../internal/core/judgment_j2_expand_holds_test.go) | `TestExpandHold_AddOverTheLimitHoldsTheChallengeAndWaitsForTheOwner` |
+| ST | [`internal/core/contract_delegate_hold_test.go`](../../internal/core/contract_delegate_hold_test.go) | `TestStartContractDelegation_FailureHoldsTheChallengeWithTheFailureKind` |
+| DQ | [`internal/core/spec_draft_hold_test.go`](../../internal/core/spec_draft_hold_test.go) | `TestHoldSpecDraft_Question` |
+| DO | [`internal/core/spec_draft_hold_test.go`](../../internal/core/spec_draft_hold_test.go) | `TestHoldSpecDraft_OptionsByReason` |
+| M | [`internal/cli/transition_test.go`](../../internal/cli/transition_test.go) | `TestManualQuestionTitle` |
+| AE | [`internal/server/question_title_test.go`](../../internal/server/question_title_test.go) | `TestQuestionsHandlerEscalatedQuestionTitle` |
+| AD | [`internal/server/question_title_test.go`](../../internal/server/question_title_test.go) | `TestQuestionsHandlerDistinctQuestionTitles` |
+| AQ | [`internal/server/question_title_test.go`](../../internal/server/question_title_test.go) | `TestQuestionsHandlerQuestionTitle` |
+| AH | [`internal/server/question_title_test.go`](../../internal/server/question_title_test.go) | `TestQuestionsHandlerAwaitingHuman` |
+| AC | [`internal/server/question_title_test.go`](../../internal/server/question_title_test.go) | `TestQuestionTitleAnswerCheck` |
+| L | [`internal/core/hold_question_title_test.go`](../../internal/core/hold_question_title_test.go) | `TestQuestionTitleLegacyCompatibility` |
+| E | [`internal/core/hold_question_title_test.go`](../../internal/core/hold_question_title_test.go) | `TestQuestionTitleExportRoundTrip` |
+| 初 | [`web/src/screens/waiting/waiting.test.tsx`](../../web/src/screens/waiting/waiting.test.tsx) | `問いが取得できなくても課題を残し、架空の待ち時間を出さない` |
+| 混 | [`web/src/screens/waiting/waiting.test.tsx`](../../web/src/screens/waiting/waiting.test.tsx) | `人待ちの本文・判断材料・回答欄をAPI順で同じ保留にまとめる（先頭の人待ち %s）` |
+| 送 | [`web/src/screens/waiting/waiting.test.tsx`](../../web/src/screens/waiting/waiting.test.tsx) | `同名の選択肢でも確認した保留だけに送る（%s %s %s）` |
+| 消 | [`web/src/screens/waiting/waiting.test.tsx`](../../web/src/screens/waiting/waiting.test.tsx) | `再取得で対象がなくなれば課題名と詳細だけを残す（%s）` |
+| 同 | [`web/src/screens/waiting/waiting.test.tsx`](../../web/src/screens/waiting/waiting.test.tsx) | `同じ見出しは展開内でタスクと保留を区別し、保留消失と照合値変更で確認を破棄する` |
+| 別 | [`web/src/screens/waiting/waiting.test.tsx`](../../web/src/screens/waiting/waiting.test.tsx) | `同じIDと照合値でもワークスペースをまたいで確認しない` |
+| 拒 | [`web/src/screens/waiting/waiting.test.tsx`](../../web/src/screens/waiting/waiting.test.tsx) | `409で照合値を読み直し、再選択と再確認を待つ` |
+| 選 | [`web/src/screens/waiting/waiting.test.tsx`](../../web/src/screens/waiting/waiting.test.tsx) | `照合値とbuttonの両方が有効なときだけ押せ、ほかの選択肢にも説明と対話の案内が残る` |
+| 案 | [`web/src/screens/waiting/waiting.test.tsx`](../../web/src/screens/waiting/waiting.test.tsx) | `下書きの0件と2件は詳細へ案内し、失敗の保留は行内で再試行できる` |
+| 文 | [`web/src/screens/waiting/waiting.test.tsx`](../../web/src/screens/waiting/waiting.test.tsx) | `報告と分割案の推奨を本文のまま1回表示し、回答を推定しない（%s）` |
+| 減 | [`web/src/screens/waiting/waiting.test.tsx`](../../web/src/screens/waiting/waiting.test.tsx) | `先頭の代替見出しにIDを重ねず、保留の減少で残数を更新する` |
+| 遅 | [`web/src/screens/waiting/waiting.test.tsx`](../../web/src/screens/waiting/waiting.test.tsx) | `回答中は二重送信せず、読み直し失敗後に古い全体更新で復活しない（%s）` |
+| 単 | [`web/src/screens/waiting/waiting.test.tsx`](../../web/src/screens/waiting/waiting.test.tsx) | `単問は閉じると見出しと課題名だけになり、開くと本文を1回読める（%s）` |
+| 除 | [`web/src/screens/waiting/waiting.test.tsx`](../../web/src/screens/waiting/waiting.test.tsx) | `問いだけを読み直した後でも、進行中の課題一覧から外れた行は消える` |
+| 逆 | [`web/src/screens/waiting/waiting.test.tsx`](../../web/src/screens/waiting/waiting.test.tsx) | `回答前後の取得が逆順に完了しても後発の表示を保つ（先発%s 成功%s 後発成功%s）` |
+| 題 | [`web/src/shell/waitingRows.test.ts`](../../web/src/shell/waitingRows.test.ts) | `先頭のタイトルをコードポイント数と本文で検査し、後続を繰り上げない` |
+| 幅 | [`web/e2e/waiting.spec.ts`](../../web/e2e/waiting.spec.ts) | `375pxで長文をキーボードで開閉し、空行と末尾までリンクなしで読める` |
+| 詳 | [`web/src/detail/spec-draft.test.tsx`](../../web/src/detail/spec-draft.test.tsx) | `下書きの2問を読んで保留単位で1回だけ回答する（%s）` |
+| 紐 | [`web/src/detail/spec-draft.test.tsx`](../../web/src/detail/spec-draft.test.tsx) | `AC-389 #1357: spec-questions は、spec_draft.hold_id と同じ ID の保留の所にだけ出る` |
+| 説 | [`web/src/detail/spec-draft.test.tsx`](../../web/src/detail/spec-draft.test.tsx) | `AC-380 #1357: 問いの保留では、spec-answer-guide に --option answer --choice の案内が出る（--hold は付けない）` |
+| 順 | [`web/src/live/useLive.test.tsx`](../../web/src/live/useLive.test.tsx) | `${first}を先に要求し、逆順の応答でも最新の問いだけを反映する（先発 %s、後発 %s）` |
+
+### 入力例の読み方
+
+- **作成と保存**では、S の入力を経路名とケース名で示す。valid は前後に空白を付けた有効値、missing はキーなし、null は明示的な null、number は 123、array は「案」1件の配列。保存値は原則として一覧を読み直して照合する。接続ツールでは C が JSON の復号を、S が復号後の値を受ける保存経路を検証する。GR の definition は定義から関門を開き、record は開いた記録を直接復元する。
+- **画面**の H-1、H-2、混在例、再取得失敗例、不正文字列4例は「検証方法」を参照。課題 URL は `#/a/alpha/challenges/C-1`、回答の基点は `/api/v1/workspaces/alpha/challenges/C-1/holds/`。送と詳では全 POST を抽出し、件数、URL、JSON を別々に比較する。
+- **取得順**では、消の「空」は空配列、「対象外」は全件が人待ちでない応答。「全体」「回答後」「409」はそれぞれ全体更新、回答成功直後、回答拒否直後の問い取得が失敗する場合。逆の入力は先発経路、先発成功、後発成功の順。先発の応答を保留し、後発の結果を反映してから解放する。
+
+### 出力契約と判断点
+
+| 識別 | 番号 | 実装 | 試験 | 入力・操作 | 検証項目 |
+|---|---:|---|---|---|---|
+| AC-07ba04ca | 1 | `internal/core/judgment_j1.go#j1OutputSchema` | S | J1 uncertain / valid | checkTitleSchema がquestionと同階層の question_title「この課題は経理の担当か」を許容 |
+| AC-3289cff3 | 2 | `internal/invoker/prompts.go#Instructions` | P | J1 uncertain | 指示に人への問い・判断内容・question_title の1〜60文字指定 |
+| AC-5c7b3fe5 | 3 | `internal/core/plan_brief.go#j2LenientOutputSchema` | S | J2 uncertain / valid | checkTitleSchema がquestionと同階層の question_title「どちらの画面を先に直すか」を許容 |
+| AC-25fd38e0 | 4 | `internal/invoker/prompts.go#Instructions` | P | J2 uncertain | 指示に人への問い・判断内容・question_title の1〜60文字指定 |
+| AC-aac5c123 | 5 | `internal/core/judgment_j2_expand.go#j2ExpandOutputSchema` | S | ask / valid | checkTitleSchema がquestionと同階層の question_title「移行試験を追加するか」を許容 |
+| AC-98264ab5 | 6 | `internal/invoker/prompts.go#Instructions` | P | ask | 指示に人への問い・判断内容・question_title の1〜60文字指定と ask |
+| AC-664b517a | 7 | `internal/core/judgment_j5.go#j5OutputSchemaForExpected` | S | J5 uncertain / valid | checkTitleSchema がquestionと同階層の question_title「実機の結果を合格とするか」を許容 |
+| AC-3200fb45 | 8 | `internal/invoker/prompts.go#Instructions` | P | J5 uncertain | 指示に人への問い・判断内容・question_title の1〜60文字指定 |
+| AC-6c361f5c | 9 | `internal/core/delegate_report.go#delegationReportSchema` | S | report 単問 / valid | checkTitleSchema がquestions[0].textと同階層の question_title「履歴を保存するか」を許容 |
+| AC-1dfd7e73 | 10 | `internal/invoker/delegate.go#BuildDelegationStdin` | P | report 単問 | 委譲 stdin に「各問いの text とは別に、判断内容を表す短い question_title」 |
+| AC-277f5383 | 11 | `internal/core/judgment_j1.go#applyJ1Uncertain`<br>`internal/core/judgment_j2.go#applyJ2Uncertain`<br>`internal/core/judgment_j2_expand_apply.go#finalizeJ2ExpandOutput`<br>`internal/core/judgment_j5.go#uncertainOptions`<br>`internal/core/delegate_resume.go#questionsHoldOptions` | S | 5経路 / missing | 各経路で元の起動だけ（calls = 1）、保留1件 |
+| AC-a9ae92c6 | 12 | `internal/core/judgment_j1.go#applyJ1Uncertain` | S | J1 uncertain / valid | 保留1件のタイトルが「この課題は経理の担当か」 |
+| AC-ee88d06d | 13 | `internal/core/judgment_j2.go#applyJ2Uncertain` | S | J2 uncertain / valid | 保留1件のタイトルが「どちらの画面を先に直すか」 |
+| AC-c6bd5417 | 14 | `internal/core/judgment_j2_expand_apply.go#finalizeJ2ExpandOutput` | S | ask / valid | 保留1件のタイトルが「移行試験を追加するか」 |
+| AC-f4ed2c90 | 15 | `internal/core/judgment_j5.go#uncertainOptions` | S | J5 uncertain / valid | 保留1件のタイトルが「実機の結果を合格とするか」 |
+| AC-8f0d5bf2 | 16 | `internal/core/judgment_j5.go#uncertainOptions`<br>`internal/core/transition_exec.go#insertHoldWithOptions` | SV | J5 / 実機を確認したい | verify_uncertain/pending と「実機の結果を合格とするか」 |
+| AC-603a46bf | 17 | `internal/core/supervisor_stage.go#superviseStage`<br>`internal/server/browse.go#collectQuestions`<br>`internal/view/browse.go#FromUnansweredHold` | SV AE | J5 / 人へ引継ぎ | 前後の HoldID が一致。GET でも H-1 の awaiting が true に変わり実機のタイトルは不変 |
+
+### 委譲報告と関門
+
+| 識別 | 番号 | 実装 | 試験 | 入力・操作 | 検証項目 |
+|---|---:|---|---|---|---|
+| AC-9f8dc284 | 18 | `internal/core/delegate_resume.go#questionsHoldOptions` | S | report 単問 / valid | 保留1件のタイトルが「履歴を保存するか」 |
+| AC-e9c92c04 | 19 | `internal/core/delegate_resume.go#questionsHoldOptions` | S | report / valid | Options は保存する、保存しないの順に2件 |
+| AC-60f73fd6 | 20 | `internal/core/delegate_resume.go#questionsHoldOptions`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | R | 3問・履歴を保存するか | 保留1件、履歴を保存するか（ほか2問） |
+| AC-a1f29859 | 21 | `internal/core/delegate_resume.go#questionsHoldOptions`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | R | 2問・あ×54 | あ×54＋（ほか1問）を保持 |
+| AC-0be2de74 | 22 | `internal/core/delegate_resume.go#questionsHoldOptions`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | R | 2問・あ×55〜60 | 全6例で委譲先の問いにどう答えるか（ほか1問） |
+| AC-7bd346ff | 23 | `internal/core/delegate_resume.go#questionsHoldOptions`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | R | 2問・先頭欠落または不正文字列4例、次は後続 | 後続を採用せず委譲先の問いにどう答えるか（ほか1問） |
+| AC-50eb434b | 24 | `internal/core/delegate_resume.go#formatQuestionsHold` | R | 2問の報告 | 要約「表示と保存の判断が必要」が1回 |
+| AC-55b39fd5 | 25 | `internal/core/delegate_resume.go#formatQuestionsHold` | R | 2問の報告 | 1. [scope] 表示時間、2. [minor] 履歴の各全文を順に1回 |
+| AC-057bdf9f | 26 | `internal/core/delegate_resume.go#formatQuestionsHold` | R | 2問の報告 | 1番は数秒表示する→表示しない、2番は履歴を残す→破棄するの順に1回 |
+| AC-4c5f5072 | 27 | `internal/core/delegate_resume.go#questionsHoldOptions`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | R | 先頭123または配列、次は後続 | 委譲先の問いにどう答えるか（ほか1問） |
+| AC-0e714b08 | 28 | `internal/core/delegate_resume.go#questionsHoldOptions`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | R | 後続123または配列 | 表示時間を決めるか（ほか1問） |
+| AC-7ff6761e | 29 | `internal/core/delegate_resume.go#formatQuestionsHold`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | R 文 | 2問の報告・各推奨あり | 各案の直後に数秒表示する。すぐ気付けるため、履歴を残す。翌日も確認できるため。全文一致と行ごとの出現1回 |
+| AC-e8c650a7 | 30 | `internal/core/delegate_resume.go#questionsHoldOptions` | R | 2問・各2案 | 保留の Options 長が0 |
+| AC-e6f9db52 | 31 | `web/src/screens/waiting/WaitingScreen.tsx#WaitingItem`<br>`web/src/screens/waiting/words.ts#moreQuestionsText` | 文 | 2問を1保留に集約 | 閉じた見出しに「ほか 1 件の問い」なし |
+| AC-88fc64f2 | 32 | `internal/core/contract_delegate_after.go#holdContractWaitWith` | C S | contract answer / valid | 保留1件のタイトルが「作業を再開するか」 |
+| AC-9e504d7b | 33 | `internal/flow/engine/gate.go#gateOpenedEvent`<br>`internal/flow/contract.go#gateAction`<br>`internal/core/contract_delegate_after.go#holdContractWaitWith` | F G | 組み込み quality-failed | 記録・契約の「品質検査の失敗を直すか、再実行するか」を同じ3案付きで渡し保存値を比較 |
+| AC-55f5dd80 | 34 | `internal/flow/engine/gate.go#gateOpenedEvent`<br>`internal/flow/contract.go#gateAction` | F | 品質検査失敗後の status | checkGateTitle で記録と契約の両方が「品質検査の失敗を直すか、再実行するか」 |
+| AC-1317cfd8 | 35 | `internal/flow/workflow/parse.go#step`<br>`internal/flow/engine/gate.go#gateOpenedEvent`<br>`internal/flow/contract.go#gateAction`<br>`internal/core/contract_delegate_after.go#holdContractWaitWith` | GR | definition/valid | 独自検査を続けるかが記録・契約・保留で一致 |
+| AC-9763779f | 36 | `internal/flow/workflow/parse.go#step`<br>`internal/flow/engine/gate.go#gateOpenedEvent`<br>`internal/flow/contract.go#gateAction`<br>`internal/core/contract_delegate_after.go#holdContractWaitWith` | GR | definition/legacy GateOpened | タイトル欄なしで「委譲先の問いにどう答えるか」を保存 |
+| AC-cfd01918 | 37 | `internal/flow/runstate/event.go#UnmarshalJSON`<br>`internal/flow/contract.go#gateAction`<br>`internal/core/contract_delegate_after.go#holdContractWaitWith` | GR | record/legacy GateOpened | タイトル欄なしで「委譲先の問いにどう答えるか」を保存 |
+| AC-86f4130c | 38 | `internal/flow/workflow/parse.go#step`<br>`internal/flow/engine/gate.go#gateOpenedEvent`<br>`internal/flow/contract.go#gateAction`<br>`internal/core/contract_delegate_after.go#holdContractWaitWith` | GR | definition / 不正文字列4例・number・array | 保留1件に「委譲先の問いにどう答えるか」 |
+| AC-d89d25cf | 39 | `internal/flow/workflow/parse.go#step`<br>`internal/flow/engine/gate.go#gateOpenedEvent`<br>`internal/flow/contract.go#gateAction`<br>`internal/core/contract_delegate_after.go#holdContractWaitWith` | GR | definition / 不正文字列4例・number・array | 復元 text が省略例と同じ「表示時間を決めてください」＋関門・unit・choices 案内 |
+| AC-ee443a51 | 40 | `internal/flow/workflow/parse.go#step`<br>`internal/flow/engine/gate.go#gateOpenedEvent`<br>`internal/flow/contract.go#gateAction`<br>`internal/core/contract_delegate_after.go#holdContractWaitWith` | GR | definition / 不正文字列4例・number・array | 復元 options と保存ラベルが省略例と同じ a→b |
+| AC-d7540ea9 | 41 | `internal/flow/runstate/event.go#UnmarshalJSON`<br>`internal/flow/contract.go#gateAction`<br>`internal/core/contract_delegate_after.go#holdContractWaitWith` | GR | record / 不正文字列4例・number・array | 保留1件に「委譲先の問いにどう答えるか」 |
+| AC-7e691ba6 | 42 | `internal/flow/runstate/event.go#UnmarshalJSON`<br>`internal/flow/contract.go#gateAction`<br>`internal/core/contract_delegate_after.go#holdContractWaitWith` | GR | record / 不正文字列4例・number・array | 復元 text が省略例と同じ「表示時間を決めてください」＋関門・unit・choices 案内 |
+| AC-a29cc698 | 43 | `internal/flow/runstate/event.go#UnmarshalJSON`<br>`internal/flow/contract.go#gateAction`<br>`internal/core/contract_delegate_after.go#holdContractWaitWith` | GR | record / 不正文字列4例・number・array | 復元 options と保存ラベルが省略例と同じ a→b |
+| AC-ad5e8a8a | 44 | `internal/flow/engine/gate.go#interruptedGate` | GF | interrupted | 開いた記録の QuestionTitle が「中断した処理を再実行するか」 |
+| AC-f830db87 | 45 | `internal/flow/engine/budget.go#budgetGateEvent` | GF | budget | 開いた記録の QuestionTitle が「予算の上限を引き上げるか」 |
+| AC-c34403f2 | 46 | `internal/flow/engine/gate.go#gateOpenedEvent`<br>`internal/flow/contract.go#gateAction` | GF | review-human / status | 記録と requested_action が「レビューへの対応をどう進めるか」で一致 |
+| AC-72a318db | 47 | `internal/core/contract_delegate_after.go#holdContractWaitWith`<br>`internal/core/transition_exec.go#insertHoldWithOptions` | GF | review-human / storeGate | 再読した保留のタイトルが記録と同じ「レビューへの対応をどう進めるか」 |
+| AC-c2a45727 | 48 | `internal/flow/engine/gate.go#interruptedGate`<br>`internal/flow/contract.go#gateAction` | GF | interrupted / status | 記録と requested_action が「中断した処理を再実行するか」で一致 |
+| AC-433f26ae | 49 | `internal/core/contract_delegate_after.go#holdContractWaitWith`<br>`internal/core/transition_exec.go#insertHoldWithOptions` | GF | interrupted / storeGate | 再読した保留のタイトルが記録と同じ「中断した処理を再実行するか」 |
+| AC-277db32b | 50 | `internal/flow/engine/budget.go#budgetGateEvent`<br>`internal/flow/contract.go#gateAction` | GF | budget / status | 記録と requested_action が「予算の上限を引き上げるか」で一致 |
+| AC-9d1ec532 | 51 | `internal/core/contract_delegate_after.go#holdContractWaitWith`<br>`internal/core/transition_exec.go#insertHoldWithOptions` | GF | budget / storeGate | 再読した保留のタイトルが記録と同じ「予算の上限を引き上げるか」 |
+
+### 種類別の代替と手動指定
+
+| 識別 | 番号 | 実装 | 試験 | 入力・操作 | 検証項目 |
+|---|---:|---|---|---|---|
+| AC-8d85675f | 52 | `internal/core/slice_split_hold.go#insertSliceSplitHold` | SP | 分割案 | 保存値はこの課題を複数の課題に分けるか |
+| AC-db71b08a | 53 | `internal/core/judgment_j2_expand_apply.go#overLimitHoldOptions` | EX | 追加上限超過 | 保存値は上限を超えてタスクを追加するか |
+| AC-d806dd94 | 54 | `internal/core/occurrence.go#insertHoldWithOccurrenceIDFrom` | ST | contract_stopped | 保存値は止まった委譲をどう再開するか |
+| AC-ee7ff911 | 55 | `internal/core/hold_question_title.go#savedQuestionTitle` | T | 種類なし・作業の進め方を相談したい | 保存値はこのタスクをどう進めるか、TaskID は T-7 |
+| AC-09b34515 | 56 | `internal/core/spec_draft_hold.go#raiseSpecDraftHold` | DQ | spec_question | 保存値は仕様の下書きに残った問いにどう答えるか |
+| AC-e6ada665 | 57 | `internal/core/spec_draft_hold.go#raiseSpecDraftHold` | DO | spec_attempt_limit・3回 | 保存値は回数の上限に達した下書きをどう扱うか |
+| AC-4e7c3e6f | 58 | `internal/core/spec_draft_hold.go#raiseSpecDraftHold` | DO | spec_failed・1〜2回、retry あり | 保存値は下書きづくりをやり直すか |
+| AC-9ce6b5fc | 59 | `internal/core/spec_draft_hold.go#raiseSpecDraftHold` | DO | spec_failed・3回、retry なし | 保存値は下書きづくりの失敗後にどう進めるか |
+| AC-b8237a16 | 60 | `internal/cli/transition.go#runHold`<br>`internal/core/transition_exec.go#HoldChallenge` | M | hold・保存先を変更するか | 本文を維持しタイトルは保存先を変更するか |
+| AC-5a678b11 | 61 | `internal/cli/transition.go#runVerify`<br>`internal/core/transition_exec.go#VerifyChallenge` | M | verify・実機で再確認するか | 本文を維持しタイトルは実機で再確認するか |
+| AC-6853ed14 | 62 | `internal/core/hold_question_title.go#NormalizeQuestionTitle`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | M | 両コマンド・全角空白で囲む | 本文を維持しタイトルは再実行するか |
+| AC-b08e5732 | 63 | `internal/core/hold_question_title.go#NormalizeQuestionTitle`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | M | 両コマンド・あ×59＋𠮷 | 本文を維持しタイトルは60文字すべて |
+| AC-fe99080a | 64 | `internal/cli/transition.go#runHold`<br>`internal/core/transition_exec.go#HoldChallenge` | M | hold・空文字と不正文字列4例 | 本文を維持しタイトルはこの課題をどう進めるか |
+| AC-8f3280dd | 65 | `internal/cli/transition.go#runHold`<br>`internal/core/transition_exec.go#HoldChallenge` | M | hold・作業の進め方を相談したい、指定なし | 本文を維持しタイトルはこの課題をどう進めるか |
+| AC-114f7faa | 66 | `internal/cli/transition.go#runHold`<br>`internal/core/transition_exec.go#HoldChallenge` | M | hold・本文が課題の代替文 | 本文を維持しタイトルは課題の進め方を決める |
+| AC-03e02466 | 67 | `internal/cli/transition.go#runVerify`<br>`internal/core/transition_exec.go#VerifyChallenge` | M | verify・実機の結果を確認したい、指定なし | 本文を維持しタイトルは完了条件を満たしたと判断してよいか |
+| AC-a50c337a | 68 | `internal/cli/transition.go#runVerify`<br>`internal/core/transition_exec.go#VerifyChallenge` | M | verify・本文が完了の代替文 | 本文を維持しタイトルは課題の進め方を決める |
+
+### 不正値と旧形式
+
+| 識別 | 番号 | 実装 | 試験 | 入力・操作 | 検証項目 |
+|---|---:|---|---|---|---|
+| AC-9a6675ef | 69 | `internal/core/judgment_j1.go#applyJ1Uncertain`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | S | J1 uncertain / 不正文字列4例・number・array | 保存タイトルが「この課題を担当するか」 |
+| AC-2bfa3bb6 | 70 | `internal/core/judgment_j2.go#applyJ2Uncertain`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | S | J2 uncertain / 不正文字列4例・number・array | 保存タイトルが「どの方針で計画を立てるか」 |
+| AC-018d4723 | 71 | `internal/core/judgment_j2_expand_apply.go#finalizeJ2ExpandOutput`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | S | ask / 不正文字列4例・number・array | 保存タイトルが「タスクを追加するか」 |
+| AC-72bc02d4 | 72 | `internal/core/judgment_j5.go#uncertainOptions`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | S | J5 uncertain / 不正文字列4例・number・array | 保存タイトルが「完了条件を満たしたと判断してよいか」 |
+| AC-af1128a1 | 73 | `internal/core/delegate_resume.go#questionsHoldOptions`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | S | report 単問 / 不正文字列4例・number・array | 保存タイトルが「委譲先の問いにどう答えるか」 |
+| AC-3ae2fe5f | 74 | `internal/core/contract_delegate_after.go#holdContractWaitWith`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | C S | contract answer / 不正文字列4例・number・array | 保存タイトルが「委譲先の問いにどう答えるか」 |
+| AC-7d316ea0 | 75 | `internal/cli/transition.go#runVerify`<br>`internal/core/transition_exec.go#VerifyChallenge` | M | verify・不正文字列4例 | 本文を維持しタイトルは完了条件を満たしたと判断してよいか |
+| AC-2ddcf132 | 76 | `internal/core/hold_question_title.go#questionTitleSchema`<br>`internal/core/judgment_j1.go#j1OutputSchema`<br>`internal/core/plan_brief.go#j2LenientOutputSchema`<br>`internal/core/judgment_j2_expand.go#j2ExpandOutputSchema`<br>`internal/core/judgment_j5.go#j5OutputSchemaForExpected`<br>`internal/core/delegate_report.go#delegationReportSchema` | S | 5経路 / number・array | 各 schema.Validate が成功 |
+| AC-1d4975d3 | 77 | `internal/core/hold_question_title.go#decodedQuestionTitle`<br>`internal/core/delegate_report.go#checkDelegationReport`<br>`internal/invoker/contract.go#decodeContractStatus`<br>`internal/core/transition_exec.go#insertHoldWithOptions` | S C | 6経路 / number・array | 復号後の text を維持し、各保存本文が missing と全文一致 |
+| AC-c2ef0367 | 78 | `internal/core/judgment_j2_expand_apply.go#finalizeJ2ExpandOutput`<br>`internal/core/delegate_resume.go#questionsHoldOptions`<br>`internal/invoker/contract.go#decodeContractStatus`<br>`internal/core/contract_delegate_after.go#holdContractWaitWith` | S C | ask・単問・契約 / number・array | 復号順を保持し、保存 Options 全要素が missing と同順・同値 |
+| AC-a3e66784 | 79 | `internal/core/delegate_report.go#checkDelegationReport` | V | 委譲の問いに extra | validateDelegationReport の ok が false |
+| AC-19d8cc4a | 80 | `internal/core/delegate_report.go#checkDelegationReport` | V | kind・text・options・recommendation を個別に削除 | 有効なタイトルでも4例すべて拒否 |
+| AC-3223c2d0 | 81 | `internal/core/judgment_j1.go#validateJ1Output`<br>`internal/core/judgment_j2.go#validateJ2Output`<br>`internal/core/judgment_j2_expand_apply.go#validateJ2ExpandOutput`<br>`internal/core/judgment_j5.go#validateJ5Output` | V | 4判断出力で question 欠落 | 各 validator が false |
+| AC-ebffccda | 82 | `internal/invoker/contract.go#decodeContractStatus` | C | タイトルと options が123 | decodeContractStatus が false |
+| AC-d6e1b176 | 83 | `internal/core/judgment_j1.go#applyJ1Uncertain`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | S | J1 uncertain / missing | 保存タイトルが「この課題を担当するか」 |
+| AC-13cfb8cd | 84 | `internal/core/judgment_j1.go#applyJ1Uncertain`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | S | J1 uncertain / null | 保存タイトルが「この課題を担当するか」 |
+| AC-ab5bd0b8 | 85 | `internal/core/judgment_j2.go#applyJ2Uncertain`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | S | J2 uncertain / missing | 保存タイトルが「どの方針で計画を立てるか」 |
+| AC-01f5840c | 86 | `internal/core/judgment_j2.go#applyJ2Uncertain`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | S | J2 uncertain / null | 保存タイトルが「どの方針で計画を立てるか」 |
+| AC-745fd9ea | 87 | `internal/core/judgment_j2_expand_apply.go#finalizeJ2ExpandOutput`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | S | ask / missing | 保存タイトルが「タスクを追加するか」 |
+| AC-22269d8a | 88 | `internal/core/judgment_j2_expand_apply.go#finalizeJ2ExpandOutput`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | S | ask / null | 保存タイトルが「タスクを追加するか」 |
+| AC-da5818f0 | 89 | `internal/core/judgment_j5.go#uncertainOptions`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | S | J5 uncertain / missing | 保存タイトルが「完了条件を満たしたと判断してよいか」 |
+| AC-1809eefe | 90 | `internal/core/judgment_j5.go#uncertainOptions`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | S | J5 uncertain / null | 保存タイトルが「完了条件を満たしたと判断してよいか」 |
+| AC-78e8e265 | 91 | `internal/core/delegate_resume.go#questionsHoldOptions`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | S | report 単問 / missing | 保存タイトルが「委譲先の問いにどう答えるか」 |
+| AC-46b140a1 | 92 | `internal/core/delegate_resume.go#questionsHoldOptions`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | S | report 単問 / null | 保存タイトルが「委譲先の問いにどう答えるか」 |
+| AC-a5559807 | 93 | `internal/core/contract_delegate_after.go#holdContractWaitWith`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | S | contract answer / missing | 保存タイトルが「委譲先の問いにどう答えるか」 |
+| AC-cc9e121b | 94 | `internal/core/contract_delegate_after.go#holdContractWaitWith`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | C S | contract answer / null | 保存タイトルが「委譲先の問いにどう答えるか」 |
+| AC-131925c7 | 95 | `internal/core/contract_delegate_after.go#holdContractWaitWith`<br>`internal/core/hold_question_title.go#savedQuestionTitle` | S | contract / beforeGuide | 全角空白を除くと作業を再開するかと一致し「委譲先の問いにどう答えるか」 |
+| AC-87c5875c | 96 | `internal/core/hold_question_title.go#savedQuestionTitle` | S | 4判断経路 / collision | J5 はタスク、他は課題の「進め方を決める」を保存 |
+| AC-20108c85 | 97 | `internal/core/supervisor_stage.go#superviseStage`<br>`internal/core/browse.go#ListUnansweredHoldsFor` | SV | report / 人へ引継ぎ | FINDINGS-MARKER と履歴を保存するかが共存 |
+
+### 一覧・移行・回答の照合
+
+| 識別 | 番号 | 実装 | 試験 | 入力・操作 | 検証項目 |
+|---|---:|---|---|---|---|
+| AC-c22de2be | 98 | `internal/core/browse.go#ListUnansweredHoldsFor`<br>`internal/view/browse.go#FromUnansweredHold` | AD | 共通の背景×50、末尾だけ別 | GET の H-1 はお知らせを表示するか、H-2 は履歴を保存するか |
+| AC-856e4186 | 99 | `internal/core/browse.go#ListUnansweredHoldsFor`<br>`internal/view/browse.go#FromUnansweredHold` | AQ | 保存後に閉じて GET | question_title が表示するか |
+| AC-30a12e13 | 100 | `internal/core/browse.go#ListUnansweredHoldsFor`<br>`internal/view/browse.go#FromUnansweredHold` | AQ | 保存後に閉じて GET | title が課題名 |
+| AC-05d29a73 | 101 | `internal/core/browse.go#ListUnansweredHoldsFor`<br>`internal/view/browse.go#FromUnansweredHold` | AQ | 保存後に閉じて GET | question が背景です。×50から改行後の末尾まで一致 |
+| AC-38a7f4e1 | 102 | `internal/core/internal/store/migrations/0075_hold_question_title.sql#question_title`<br>`internal/core/browse.go#ListUnansweredHoldsFor`<br>`internal/view/browse.go#FromUnansweredHold` | AQ L | 版73を移行 | old の未回答の question_title は JSON null |
+| AC-c8031459 | 103 | `internal/core/export.go#Export`<br>`internal/core/export.go#importTx` | E | 新旧2保留を同版に復元 | 再出力がバイト一致、表示するかと null を保持 |
+| AC-bf15394f | 104 | `internal/core/export.go#importTx` | L | 版65〜73 / import | 全保留に question_title = nil を加えた期待行と一致 |
+| AC-af96c507 | 105 | `internal/core/internal/store/migrations/0075_hold_question_title.sql#question_title`<br>`internal/core/export.go#importTx`<br>`internal/core/export.go#Export` | L | 版65〜73 / migrate・import | 全3行の question が移行前と一致 |
+| AC-b047cc24 | 106 | `internal/core/internal/store/migrations/0075_hold_question_title.sql#question_title`<br>`internal/core/export.go#importTx`<br>`internal/core/export.go#Export` | L | 版65〜73 / migrate・import | 全3行の options が順序を含め一致 |
+| AC-4295ea96 | 107 | `internal/core/internal/store/migrations/0075_hold_question_title.sql#question_title`<br>`internal/core/export.go#importTx`<br>`internal/core/export.go#Export` | L | 版65〜73 / migrate・import | 全3行の回答記録を含む行全体が一致 |
+| AC-1d95c5e5 | 108 | `internal/core/browse.go#ListUnansweredHoldsFor`<br>`internal/core/approval.go#ExecuteAnswer` | L | 両経路で再読した H-1 | 非空 check と o1 で ExecuteAnswer が成功し回答ははい |
+| AC-eb8d47a9 | 109 | `internal/core/hold_answer_ui.go#holdCheckValue` | AC | title / 表示するか→通知を出すか | GET の新旧 check が等しい |
+| AC-a690e260 | 110 | `internal/core/hold_answer_ui.go#checkUIAnswer`<br>`internal/server/hold_answer.go#holdAnswerHandler` | AC | title / 旧 check と o1 | HTTP 200、はい・o1 を記録 |
+| AC-e36460aa | 111 | `internal/core/hold_answer_ui.go#holdCheckValue`<br>`internal/core/hold_answer_ui.go#checkUIAnswer`<br>`internal/server/hold_answer.go#holdAnswerHandler` | AC | 本文のみ変更 | o1 は選択可、check は変化、旧値で409、回答記録と起動なし |
+| AC-92ae420c | 112 | `internal/core/hold_answer_ui.go#holdCheckValue`<br>`internal/core/hold_answer_ui.go#checkUIAnswer`<br>`internal/server/hold_answer.go#holdAnswerHandler` | AC | o1 の説明だけ進める→続ける | o1 は選択可、check は変化、旧値で409、回答記録と起動なし |
+| AC-4c610382 | 113 | `internal/core/hold_answer_ui.go#holdCheckValue`<br>`internal/core/hold_answer_ui.go#checkUIAnswer`<br>`internal/server/hold_answer.go#holdAnswerHandler` | AC | option_required のみ1 | o1 は選択可、check は変化、旧値で409、回答記録と起動なし |
+
+### 人の回答待ちと行の件数
+
+| 識別 | 番号 | 実装 | 試験 | 入力・操作 | 検証項目 |
+|---|---:|---|---|---|---|
+| AC-dbd3265b | 114 | `internal/core/browse.go#ListUnansweredHoldsFor`<br>`internal/view/browse.go#FromUnansweredHold` | AH | 混在・監督有効 | GET は H-1→H-2 の2件、awaiting_human はfalse、true |
+| AC-91030977 | 115 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 混 | 混 / 先頭の人待ち false | 主見出しは履歴を保存するか |
+| AC-8b8f7549 | 116 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 混 | 混 / 先頭の人待ち false | ほか 1 件の問いなし |
+| AC-00d5cc1d | 117 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 混 | 混 / 先頭の人待ち false | 行の時刻は5 分待ち |
+| AC-72cd2643 | 118 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 混 | 混 / 先頭の人待ち false | 本文配列はH-2 の全文のみ |
+| AC-1e67a25b | 119 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 混 | 混 / 先頭の人待ち false | now-answer-hold の ID はH-2 のみ |
+| AC-692bc9e7 | 120 | `internal/core/browse.go#ListUnansweredHoldsFor`<br>`internal/view/browse.go#FromUnansweredHold` | AH | 混在・監督無効 | GET は H-1→H-2 の2件、awaiting_human はtrue、true |
+| AC-8d7a2016 | 121 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 混 | 混 / 先頭の人待ち true | 主見出しはお知らせを表示するか |
+| AC-50d1b7e0 | 122 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 混 | 混 / 先頭の人待ち true | ほか 1 件の問いあり |
+| AC-ec0cdc9d | 123 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 混 | 混 / 先頭の人待ち true | 行の時刻は30 分待ち |
+| AC-ac81d990 | 124 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 混 | 混 / 先頭の人待ち true | 本文配列はH-1、H-2 の全文の順 |
+| AC-98c91dc9 | 125 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 混 | 混 / 先頭の人待ち true | now-answer-hold の ID はH-1、H-2 の順 |
+| AC-924ffcf0 | 126 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingScreen`<br>`web/src/shell/TopBar.tsx#TopBar` | 混 | true・C-1 のみ | あなた待ち見出しが1件、top-waiting-count も1 |
+| AC-2b2ed352 | 127 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/shell/AgentRail.tsx#AgentRail` | 混 | true・C-1 のみ | alpha の waiting-count が1 |
+
+### 開閉・本文・判断材料
+
+| 識別 | 番号 | 実装 | 試験 | 入力・操作 | 検証項目 |
+|---|---:|---|---|---|---|
+| AC-8ad71d91 | 128 | `web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 単 | H-1 単独・閉 | waiting-title にお知らせを表示するか |
+| AC-bcefdc40 | 129 | `web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 単 | H-1 単独・閉 | waiting-sub に画面の情報を整理する |
+| AC-fe6063f7 | 130 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 単 | H-1 単独・閉 | 背景・数秒の文字なし |
+| AC-77417243 | 131 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 単 | H-1 単独・閉 | 気付けた・見落としなし |
+| AC-2388195e | 132 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 単 | H-1 単独・閉 | はい・いいえなし |
+| AC-cd8afcc8 | 133 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 単 | H-1 単独・閉 | waiting-body 自体なし |
+| AC-b4d94b37 | 134 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 単 | H-1 単独・閉 | a 要素なし |
+| AC-812ebb46 | 135 | `web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 幅 | 375px・Enter→Space | aria-expanded が false→true→false |
+| AC-66f1d9d8 | 136 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 単 | H-1 単独・開 | 行全体でタイトルによる split が2片 |
+| AC-76ac4e7f | 137 | `web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 単 | 課題名もお知らせを表示するか | 開いた行の同文が1回 |
+| AC-4ef04f8d | 138 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 単 | H-1 単独・開 | 共通の背景×10から表示時間は数秒です。までの全文が1回 |
+| AC-a188c0f9 | 139 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody`<br>`web/src/screens/waiting/waiting.css#.waiting-question-body` | 幅 | 背景です。と長文の間に空行 | 改行2個を含む全文が1回、white-space は pre-wrap |
+| AC-63a2a080 | 140 | `web/src/screens/waiting/waiting.css#.waiting-screen`<br>`web/src/screens/waiting/waiting.css#.waiting-question-body` | 幅 | 375px・A1×100 | 200文字の Range が複数行、末尾を含む全矩形が幅と本文下端内、横あふれなし |
+| AC-0a9315f7 | 141 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 単 | H-1 単独・開 | ボタン配列がはい→いいえ |
+| AC-c9e56070 | 142 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 単 | H-1・30分前 | question-waited に30 分待ち |
+| AC-e96ce9bb | 143 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 幅 混 | 単問と2保留 | 全本文要素の closest と子孫検索の双方で a・role=link なし |
+| AC-32b43c9f | 144 | `web/src/parts/HoldOptions.tsx#SupervisorNote` | 混 | true・H-1 にだけ findings | 短時間でも気付けたは H-1 内にあり H-2 内になし |
+| AC-661e445e | 145 | `web/src/parts/HoldOptions.tsx#SupervisorNote` | 混 | true・別々の推奨 | 見落としを防ぐためは H-1、記録を残さないためは H-2。各推奨全文が他方にない |
+| AC-920c3d51 | 146 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 文 | 分割案 | 分ける理由の行が1回 |
+| AC-f96e5591 | 147 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 文 | 分割案 | 画面と保存処理を独立に出荷できるためが1回 |
+| AC-446b0f50 | 148 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 文 | 分割案 | 推奨：この案で分けるを含む全文一致 |
+| AC-2b22a75e | 149 | `web/src/parts/HoldOptions.tsx#SupervisorNote` | 減 | 推奨がはいだけ | region の全文が推奨はい |
+| AC-d22be50c | 150 | `web/src/parts/HoldOptions.tsx#SupervisorNote` | 文 | 監督の推奨なし | hold-supervisor が存在しない |
+| AC-03d208fa | 151 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 混 | 両保留の各 data-option | o2 の項目はラベル＋別の案 |
+| AC-f9c7bfcf | 152 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 混 | 両保留の各 data-option | o1 の項目はラベルのみ |
+
+### 複数保留の区別と送信
+
+| 識別 | 番号 | 実装 | 試験 | 入力・操作 | 検証項目 |
+|---|---:|---|---|---|---|
+| AC-b545c1c3 | 153 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingScreen` | 混 | true・C-1 に2保留 | あなた待ち見出しは1件 |
+| AC-2ce8db90 | 154 | `web/src/screens/waiting/WaitingScreen.tsx#WaitingItem`<br>`web/src/screens/waiting/words.ts#moreQuestionsText` | 混 | true・H-1→H-2 | 主見出しはお知らせを表示するか、残数はほか 1 件の問い |
+| AC-2a9c2f08 | 155 | `web/src/shell/waitingRows.ts#questionTitle`<br>`web/src/shell/waitingRows.ts#buildWaitingRows` | 題 | 先頭 undefined、次は有効 | row.title はタスク T-7 の問い |
+| AC-d42485f3 | 156 | `web/src/shell/waitingRows.ts#questionTitle`<br>`web/src/shell/waitingRows.ts#buildWaitingRows` | 題 | H-2 だけ改行入り | row.title はお知らせを表示するか |
+| AC-70b1ac20 | 157 | `web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 同 | 同題の保留を閉じる | 見出しに T- も H- もなし |
+| AC-42f3bfdb | 158 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 混 | true・H-1 と H-2 | 各見出しと対応する保留内で各全文が1回 |
+| AC-bdf6ea02 | 159 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 混 | true・H-1 と H-2 | H-1 内に履歴は翌日も読めます。なし |
+| AC-3a6092a2 | 160 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 混 | true・H-1 と H-2 | H-2 内に表示時間は数秒です。なし |
+| AC-33a9183c | 161 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody`<br>`web/src/parts/HoldOptions.tsx#HoldOptions` | 混 | true・各保留のボタン | H-1 ははい→いいえ、H-2 はいいえ→はい |
+| AC-48457e41 | 162 | `web/src/shell/waitingRows.ts#questionTitle`<br>`web/src/screens/waiting/WaitingScreen.tsx#expandedTitle` | 減 | H-1 のみ null・2件に更新 | h3 配列がタスク T-7 の問い→履歴を保存するか |
+| AC-005efb72 | 163 | `web/src/screens/waiting/WaitingScreen.tsx#expandedTitle` | 同 | 同題・別タスク | H-1 と H-2 の h3 にそれぞれ T-7 と T-8 |
+| AC-b6900258 | 164 | `web/src/screens/waiting/WaitingScreen.tsx#expandedTitle` | 同 | 同題・同じ T-7 | H-1 と H-2 の h3 に各保留 ID |
+| AC-6b94a452 | 165 | `web/src/parts/HoldOptions.tsx#useHoldAnswer`<br>`web/src/api/client.ts#answerHold` | 送 | 通常 H-2 はい | 唯一の URL は基点＋H-2/answer |
+| AC-00b4473a | 166 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 通常 H-2 はい | JSON 全体が `{"option":"o2","check":"chk-2"}` |
+| AC-8bb4fa10 | 167 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 通常 H-2 はい | 確認1回で requests の全 POST が1件 |
+| AC-30389771 | 168 | `web/src/parts/HoldOptions.tsx#useHoldAnswer`<br>`web/src/api/client.ts#answerHold` | 送 | 通常 H-1 はい | 唯一の URL は基点＋H-1/answer |
+| AC-3039012e | 169 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 通常 H-1 はい | JSON 全体が `{"option":"o1","check":"chk-1"}` |
+| AC-c2bb31a3 | 170 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 通常 H-1 はい | 確認1回で requests の全 POST が1件 |
+
+### 確認状態と回答後の表示
+
+| 識別 | 番号 | 実装 | 試験 | 入力・操作 | 検証項目 |
+|---|---:|---|---|---|---|
+| AC-29d6bff1 | 171 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody`<br>`web/src/parts/HoldAnswer.tsx#HoldAnswer` | 減 | H-2 はい確認中に H-2 削除 | H-1 は残り alertdialog なし、POST 0件 |
+| AC-3447ab9e | 172 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody`<br>`web/src/parts/HoldAnswer.tsx#HoldAnswer` | 同 | 同一内容の H-1 確認中に H-2 のみ残す | hold-confirm が消え POST 0件 |
+| AC-29234c3a | 173 | `web/src/screens/waiting/WaitingScreen.tsx#WaitingScreen` | 別 | 同じ C-1・H-1・chk-1 で alpha→beta | beta の行を開いても hold-confirm なし |
+| AC-003ecdc6 | 174 | `web/src/screens/waiting/WaitingScreen.tsx#WaitingScreen` | 別 | 同じ C-1・H-1・chk-1 で alpha→beta | 再確認前の POST 0件 |
+| AC-2df4ac10 | 175 | `web/src/parts/HoldAnswer.tsx#HoldAnswer` | 同 | H-2 の check だけ chk-3 に変更 | hold-confirm が消える |
+| AC-5701b364 | 176 | `web/src/shell/waitingRows.ts#buildWaitingRows` | 別 | 同じ ID の2ワークスペース | 別の本文が alpha 行になく beta で出現 |
+| AC-37a5b342 | 177 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 送 | 通常 H-1 はい | waiting-done に「画面の情報を整理する」の問いに「はい」 |
+| AC-26a8ca37 | 178 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 送 | 通常 H-1 回答後は H-2 のみ | 見出しに履歴を保存するか |
+| AC-010ff394 | 179 | `web/src/screens/waiting/WaitingScreen.tsx#WaitingItem`<br>`web/src/screens/waiting/words.ts#moreQuestionsText` | 減 | 3→2保留 | ほか 2 件の問い→ほか 1 件の問い |
+| AC-996ea9cf | 180 | `web/src/screens/waiting/WaitingScreen.tsx#WaitingItem`<br>`web/src/screens/waiting/words.ts#moreQuestionsText` | 送 | 通常 H-1 回答で2→1保留 | 見出しからほかが消える |
+| AC-01a4df53 | 181 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 送 | 通常 H-1 回答後は H-2 のみ | 行から H-1 全文が消える |
+| AC-f67aa9c5 | 182 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 送 | 通常 H-1 回答後は H-2 のみ | H-1 の data-hold 要素なし |
+| AC-6a4835bb | 183 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingScreen` | 除 | needs-human から C-1 消失 | waiting-rows なし、見出し0件 |
+
+### 旧形式とタイトルの境界
+
+| 識別 | 番号 | 実装 | 試験 | 入力・操作 | 検証項目 |
+|---|---:|---|---|---|---|
+| AC-6482dd24 | 184 | `web/src/shell/waitingRows.ts#questionTitle`<br>`web/src/shell/waitingRows.ts#buildWaitingRows` | 題 | 欠落・null・空・空白・改行・61文字・本文同値 | row.title はタスク T-7 の問い |
+| AC-6a1159ec | 185 | `web/src/shell/waitingRows.ts#questionTitle`<br>`web/src/shell/waitingRows.ts#buildWaitingRows` | 題 | タスクなし、欠落・null | row.title は課題への問い |
+| AC-ed2a990e | 186 | `web/src/shell/waitingRows.ts#questionTitle`<br>`web/src/shell/waitingRows.ts#buildWaitingRows` | 題 | 全角空白を除くと表示するか | row.title はタスク T-7 の問い |
+| AC-f35de593 | 187 | `web/src/shell/waitingRows.ts#questionTitle`<br>`web/src/shell/waitingRows.ts#buildWaitingRows` | 題 | 数値123 | row.title はタスク T-7 の問い |
+| AC-3db902e9 | 188 | `web/src/shell/waitingRows.ts#questionTitle`<br>`web/src/shell/waitingRows.ts#buildWaitingRows` | 題 | 表示を続けるかの前後に全角空白 | row.title は表示を続けるか |
+| AC-27d256e0 | 189 | `web/src/shell/waitingRows.ts#questionTitle`<br>`web/src/shell/waitingRows.ts#buildWaitingRows` | 題 | あ×59＋𠮷 | row.title は60文字全文 |
+| AC-d0a077c6 | 190 | `web/src/shell/waitingRows.ts#questionTitle`<br>`web/src/shell/waitingRows.ts#buildWaitingRows` | 題 | あ×60＋𠮷 | row.title はタスク T-7 の問い |
+| AC-d2dc3d20 | 191 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 送 | 旧形式 H-1 null | 行全体で末尾までの全文が1回 |
+| AC-782c3ec2 | 192 | `web/src/parts/HoldOptions.tsx#useHoldAnswer`<br>`web/src/api/client.ts#answerHold` | 送 | 旧形式 H-1 はい | 唯一の URL は基点＋H-1/answer |
+| AC-6efc4032 | 193 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 旧形式 H-1 はい | JSON 全体が `{"option":"o1","check":"chk-1"}` |
+| AC-066db050 | 194 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 旧形式 H-1 はい | 確認1回で requests の全 POST が1件 |
+
+### 初回失敗・対象なし・全体更新失敗
+
+| 識別 | 番号 | 実装 | 試験 | 入力・操作 | 検証項目 |
+|---|---:|---|---|---|---|
+| AC-0b1da761 | 195 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 初 | 初回500・C-1 継続 | 主見出しは画面の情報を整理する |
+| AC-81153f0a | 196 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 初 | 初回500・C-1 継続 | 詳細の href が課題 URL |
+| AC-2cd322ed | 197 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 初 | 初回500・C-1 継続 | 分待ち・時間待ちなし |
+| AC-56a62fc5 | 198 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 初 | 初回500・C-1 継続 | 見出しにほかなし |
+| AC-d7bb6c96 | 199 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 初 | 初回500・C-1 継続 | 展開内の button なし |
+| AC-1473a43b | 200 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 消 | 空・対象外 | 主見出しは画面の情報を整理する |
+| AC-5f2cba65 | 201 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 消 | 空・対象外 | 唯一のリンクは課題 URL の詳細 |
+| AC-ea13abf1 | 202 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 消 | 空・対象外 | ほかなし |
+| AC-1705956b | 203 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 消 | 空・対象外 | waiting-time なし |
+| AC-bfa8739d | 204 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 消 | 空・対象外 | 全保留の旧本文なし |
+| AC-3bbbab06 | 205 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 消 | 空・対象外 | 展開内の button なし、対話・確認の語もなし |
+| AC-38fa9530 | 206 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 消 | 全体 / 再取得失敗例 | 主見出しが画面の情報を整理する |
+| AC-be647cd3 | 207 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 消 | 全体 / 再取得失敗例 | 全3タイトルが行内になし |
+| AC-a11e1128 | 208 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 消 | 全体 / 再取得失敗例 | ほかの表示なし |
+| AC-058fb31e | 209 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingItem`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 消 | 全体 / 再取得失敗例 | waiting-time と待ち時間の語なし |
+| AC-8ece18bb | 210 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 消 | 全体 / 再取得失敗例 | 3件の旧本文すべてなし |
+| AC-d4db8ef6 | 211 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/parts/HoldOptions.tsx#SupervisorNote` | 消 | 全体 / 再取得失敗例 | 翌日も読めたが消える |
+| AC-a1a9923a | 212 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/parts/HoldOptions.tsx#SupervisorNote` | 消 | 全体 / 再取得失敗例 | はい。履歴を残すためが消える |
+| AC-c1518cc3 | 213 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/parts/HoldOptions.tsx#HoldOptions` | 消 | 全体 / 再取得失敗例 | はい・いいえが消え展開内ボタン0 |
+| AC-5f866ae0 | 214 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/parts/HoldOptions.tsx#HoldOptions` | 消 | 全体 / 再取得失敗例 | H-2 の hold-confirm 表示後、確認ボタンと確認文言なし |
+| AC-216a6b84 | 215 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/parts/HoldAnswer.tsx#HoldAnswer` | 消 | 全体 / 再取得失敗例 | H-3 の対話ボタン・文言なし |
+| AC-80ff50b5 | 216 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 消 | 全体 / 再取得失敗例 | T-7 のリンク消失、唯一の href は課題 URL |
+| AC-4a10948b | 217 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 消 | 全体 / 再取得失敗例 | T-8 のリンク消失、唯一の href は課題 URL |
+| AC-653ce342 | 218 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 消 | 全体 / 再取得失敗例 | 唯一のリンクは詳細、href は課題 URL |
+
+### 回答後の取得失敗と応答順
+
+| 識別 | 番号 | 実装 | 試験 | 入力・操作 | 検証項目 |
+|---|---:|---|---|---|---|
+| AC-86e9cdee | 219 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 消 | 回答後 / 再取得失敗例 | 主見出しが画面の情報を整理する |
+| AC-359ad22c | 220 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 消 | 回答後 / 再取得失敗例 | 全3タイトルが行内になし |
+| AC-d792efb5 | 221 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingItem` | 消 | 回答後 / 再取得失敗例 | ほかの表示なし |
+| AC-c425d41d | 222 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#WaitingItem`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 消 | 回答後 / 再取得失敗例 | waiting-time と待ち時間の語なし |
+| AC-e6f4e2fa | 223 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 消 | 回答後 / 再取得失敗例 | 3件の旧本文すべてなし |
+| AC-943a4792 | 224 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/parts/HoldOptions.tsx#SupervisorNote` | 消 | 回答後 / 再取得失敗例 | 翌日も読めたが消える |
+| AC-a658e549 | 225 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/parts/HoldOptions.tsx#SupervisorNote` | 消 | 回答後 / 再取得失敗例 | はい。履歴を残すためが消える |
+| AC-5983abde | 226 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/parts/HoldOptions.tsx#HoldOptions` | 消 | 回答後 / 再取得失敗例 | はい・いいえが消え展開内ボタン0 |
+| AC-fac29f93 | 227 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/parts/HoldOptions.tsx#HoldOptions` | 消 | 回答後 / 再取得失敗例 | H-2 の hold-confirm 表示後、確認ボタンと確認文言なし |
+| AC-11f027eb | 228 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/parts/HoldAnswer.tsx#HoldAnswer` | 消 | 回答後 / 再取得失敗例 | H-3 の対話ボタン・文言なし |
+| AC-3934dd20 | 229 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 消 | 回答後 / 再取得失敗例 | T-7 のリンク消失、唯一の href は課題 URL |
+| AC-c1c10d0f | 230 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 消 | 回答後 / 再取得失敗例 | T-8 のリンク消失、唯一の href は課題 URL |
+| AC-cc14875e | 231 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/parts/HoldOptions.tsx#SupervisorNote` | 消 | 空・対象外 / 再取得失敗例 | 翌日も読めたが消える |
+| AC-6b61f0b9 | 232 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/parts/HoldOptions.tsx#SupervisorNote` | 消 | 空・対象外 / 再取得失敗例 | はい。履歴を残すためが消える |
+| AC-a9a94b0f | 233 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 消 | 空・対象外 / 再取得失敗例 | T-7 のリンク消失、唯一の href は課題 URL |
+| AC-408a1774 | 234 | `web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 消 | 空・対象外 / 再取得失敗例 | T-8 のリンク消失、唯一の href は課題 URL |
+| AC-f485ce2c | 235 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 消 | 回答後 / 再取得失敗例 | 唯一のリンクは詳細、href は課題 URL |
+| AC-f507a8be | 236 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows` | 消 遅 | 回答後500・旧一覧あり、遅延200も検査 | H-1 のタイトル・本文なし、旧応答後も waiting-questions なし |
+| AC-68fae1ed | 237 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows` | 消 遅 | 回答後500・旧一覧あり、遅延200も検査 | H-2 のタイトル・本文なし、旧応答後も waiting-questions なし |
+| AC-292a5604 | 238 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 消 | 次の全体更新は H-2 のみ | H-2 本文あり、H-1・H-3 本文なし |
+| AC-e3251152 | 239 | `web/src/live/useLive.ts#reloadQuestions` | 順 逆 | 全体（H-1のみ） true true | 後発の直後も先発到着後も questions と画面の本文は H-2 だけ |
+| AC-3b0bfdb7 | 240 | `web/src/live/useLive.ts#refreshFleet`<br>`web/src/live/useLive.ts#reloadQuestions`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 逆 | 全体 true true・旧 H-1/H-2 | 後発完了後と先発完了後ともH-2 の見出しと本文だけ |
+| AC-4dda8293 | 241 | `web/src/live/useLive.ts#refreshFleet`<br>`web/src/live/useLive.ts#reloadQuestions`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 遅 | 全体200が回答後500より遅い | 後発完了後と先発完了後とも課題名に戻り旧応答後も waiting-questions なし |
+| AC-34e26ba6 | 242 | `web/src/live/useLive.ts#refreshFleet`<br>`web/src/live/useLive.ts#reloadQuestions`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 逆 | 全体 false true | 後発完了後と先発完了後ともH-2 の見出しと本文だけ |
+| AC-1f9ba026 | 243 | `web/src/live/useLive.ts#refreshFleet`<br>`web/src/live/useLive.ts#reloadQuestions`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 逆 | 回答後 false true | 後発完了後と先発完了後ともH-2 の見出しと本文だけ |
+| AC-028b7424 | 244 | `web/src/live/useLive.ts#refreshFleet`<br>`web/src/live/useLive.ts#reloadQuestions`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 逆 | 回答後 true false | 後発完了後と先発完了後とも課題名、本文配列は空 |
+| AC-7e19ccb5 | 245 | `web/src/live/useLive.ts#refreshFleet`<br>`web/src/shell/waitingRows.ts#buildWaitingRows` | 除 | 全体開始→回答再読→needs-human 空 | 問い再読後でも waiting-rows が消え0件 |
+
+### 移動先と選択可能な操作
+
+| 識別 | 番号 | 実装 | 試験 | 入力・操作 | 検証項目 |
+|---|---:|---|---|---|---|
+| AC-d7695c7d | 246 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody`<br>`web/src/shell/waitingRows.ts#questionRow` | 混 | true・H-1 と H-2 | 課題 URL の詳細は1本 |
+| AC-565248dc | 247 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody`<br>`web/src/shell/waitingRows.ts#questionRow` | 混 | true・H-1 と H-2 | H-1 のタスク T-7 の詳細は課題 URL＋tasks の T-7 |
+| AC-54f56b61 | 248 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody`<br>`web/src/shell/waitingRows.ts#questionRow` | 混 | true・H-1 と H-2 | H-2 のタスク T-8 の詳細は課題 URL＋tasks の T-8 |
+| AC-d69ea677 | 249 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 通常 H-1・T-7 リンクあり | 同じ保留のはいで H-1 宛て1件、成立通知あり |
+| AC-24acd14a | 250 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 消 | task_id が null の H-3 | 更新前の H-3 にリンクなし |
+| AC-f028bde9 | 251 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 選 | H-2 だけ check=null | H-1 のはい・いいえがともに有効 |
+| AC-cbc29422 | 252 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 選 | H-2 だけ check=null | H-2 の hold-option-button なし |
+| AC-b2cd6dd1 | 253 | `web/src/parts/HoldAnswer.tsx#HoldAnswer` | 選 | H-2 だけ check=null | H-2 の対話を押すとオーケストレーターへの文にフォーカス |
+| AC-3ca5b528 | 254 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 送 | 一部選択不可 H-2 はい=false | はいボタンは H-1 で有効、H-2 になし |
+| AC-a8a3f7bf | 255 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 送 | 一部選択不可 H-2 はい=false | H-2 いいえで確認操作が出る |
+| AC-31675401 | 256 | `web/src/parts/HoldOptions.tsx#useHoldAnswer`<br>`web/src/api/client.ts#answerHold` | 送 | 一部選択不可 H-2 いいえ | 唯一の URL は基点＋H-2/answer |
+| AC-8e98d739 | 257 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 一部選択不可 H-2 いいえ | JSON 全体が `{"option":"o1","check":"chk-2"}` |
+| AC-3ef3a289 | 258 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 一部選択不可 H-2 いいえ | 確認1回で requests の全 POST が1件 |
+| AC-c14aacb9 | 259 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 選 | chk-1・はい true、いいえ false | 唯一の選択ボタンがはい |
+| AC-5b361e4b | 260 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 選 | chk-1・いいえの button 欠落 | 選択ボタンははいだけ |
+| AC-fdf37bf9 | 261 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 選 | chk-1・いいえの button 欠落 | いいえの li に対話で伝えてください |
+| AC-7a1fa331 | 262 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 選 | chk-1・いいえの button null | 選択ボタンははいだけ |
+| AC-865062b5 | 263 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 選 | chk-1・いいえの button null | いいえの li に対話で伝えてください |
+| AC-2def2559 | 264 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 選 | chk-1・いいえの button false | 選択ボタンははいだけ |
+| AC-561f5194 | 265 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 選 | chk-1・いいえの button false | いいえの li に対話で伝えてください |
+| AC-dbe8c98f | 266 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 選 | H-2 両方 true、check 欠落 | 選択ボタンなし |
+| AC-72018fda | 267 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 選 | H-2 両方 true、check 欠落 | 対話で伝えてくださいが2件 |
+| AC-0b03e7f0 | 268 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 選 | H-2 両方 true、check null | 選択ボタンなし |
+| AC-be61f8ba | 269 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 選 | H-2 両方 true、check null | 対話で伝えてくださいが2件 |
+| AC-8f05ec9a | 270 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 選 | H-2 両方 true、check 空文字 | 選択ボタンなし |
+| AC-74922de6 | 271 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 選 | H-2 両方 true、check 空文字 | 対話で伝えてくださいが2件 |
+| AC-4b6826da | 272 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 選 | H-2 の check なし | 説明「別の案」が見える |
+| AC-9c18f964 | 273 | `web/src/parts/HoldAnswer.tsx#HoldAnswer` | 選 文 | 全 button 無効3種・check 無効3種・案なし | 各対話ボタンからオーケストレーターへの文にフォーカス |
+| AC-6702e359 | 274 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody`<br>`web/src/parts/HoldAnswer.tsx#HoldAnswer` | 文 | T-7・空 options | 対話と同じ保留のタスク T-7 の詳細が課題 URL＋/tasks/T-7 |
+| AC-ac880381 | 275 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody`<br>`web/src/parts/HoldAnswer.tsx#HoldAnswer` | 文 | 2問の報告・空 options | 本文を維持、保留で唯一のボタンは対話の欄で答える |
+
+### 下書きと通常保留
+
+| 識別 | 番号 | 実装 | 試験 | 入力・操作 | 検証項目 |
+|---|---:|---|---|---|---|
+| AC-f433409a | 276 | `web/src/screens/waiting/words.ts#specDraftPointerText` | 案 | 設問2件 | H-4 の案内に2 件 |
+| AC-7231b8a2 | 277 | `web/src/screens/waiting/words.ts#specDraftPointerText` | 案 | 設問0件 | H-3 の案内に件なし |
+| AC-52d44025 | 278 | `web/src/screens/waiting/words.ts#specDraftPointerText`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 案 | H-3・設問0件 | 案内に詳細→個別の順で表示 |
+| AC-3124fafd | 279 | `web/src/screens/waiting/words.ts#specDraftPointerText`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 案 | H-3・設問0件 | 個別の後に保留単位の回答案内 |
+| AC-70c3bab2 | 280 | `web/src/screens/waiting/words.ts#specDraftPointerText`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 案 | H-4・設問2件 | 案内に詳細→個別の順で表示 |
+| AC-e65cd346 | 281 | `web/src/screens/waiting/words.ts#specDraftPointerText`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 案 | H-4・設問2件 | 個別の後に保留単位の回答案内 |
+| AC-51615cd9 | 282 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 案 | 設問0件・2件、check と有効案あり | 両保留ともボタンなし |
+| AC-8240a307 | 283 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 案 | 設問0件・2件、check と有効案あり | 対話ボタンも含めボタン0件 |
+| AC-db484cfb | 284 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 案 | 設問0件・2件、check と有効案あり | 詳細が1本で課題 URL |
+| AC-a4aa3855 | 285 | `web/src/detail/Waiting.tsx#Waiting`<br>`web/src/detail/SpecDraftHold.tsx#SpecDraftHold` | 紐 詳 | 3保留中 H-2 一致、別途2問 | 設問領域の分布が0,1,0。2問の本文が配列順 |
+| AC-c9c57cbf | 286 | `web/src/detail/SpecDraftHold.tsx#SpecQuestion`<br>`web/src/parts/PlanQuestionView.tsx#PlanQuestionView` | 詳 | 下書き2問・推奨は2→1 | 各設問の案の全ラベル配列が記録順 |
+| AC-4e5b7da3 | 287 | `web/src/detail/SpecDraftHold.tsx#SpecQuestion`<br>`web/src/parts/PlanQuestionView.tsx#PlanQuestionView` | 詳 | 下書き2問・推奨は2→1 | 1問目は第2案、2問目は第1案だけに（推奨） |
+| AC-37afc1ee | 288 | `web/src/detail/SpecDraftHold.tsx#SpecQuestion`<br>`web/src/parts/PlanQuestionView.tsx#PlanQuestionView` | 詳 | 下書き2問・推奨は2→1 | 各理由を含み他方の理由なし |
+| AC-1daf7160 | 289 | `web/src/detail/SpecDraftHold.tsx#SpecQuestion`<br>`web/src/parts/PlanQuestionView.tsx#PlanQuestionView` | 詳 | 下書き2問・推奨は2→1 | 設問一覧に button なし |
+| AC-4b316ccd | 290 | `web/src/parts/HoldOptions.tsx#useHoldAnswer`<br>`web/src/api/client.ts#answerHold` | 詳 | spec_question 推奨のまま進める | 唯一の URL は基点＋H-3/answer |
+| AC-ebc74690 | 291 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 詳 | spec_question 推奨のまま進める | JSON 全体が `{"option":"answer","check":"chk-3"}` |
+| AC-5596e621 | 292 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 詳 | spec_question 推奨のまま進める | 確認1回で requests の全 POST が1件 |
+| AC-d68f60f8 | 293 | `web/src/detail/SpecDraftHold.tsx#SpecDraftHold` | 説 | spec_question | 案内に対話と C-1 の --option answer --choice コマンド |
+| AC-8838a7ae | 294 | `web/src/parts/HoldOptions.tsx#useHoldAnswer`<br>`web/src/api/client.ts#answerHold` | 詳 | spec_attempt_limit いまの下書きで計画へ進む | 唯一の URL は基点＋H-4/answer |
+| AC-388f0208 | 295 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 詳 | spec_attempt_limit いまの下書きで計画へ進む | JSON 全体が `{"option":"proceed","check":"chk-4"}` |
+| AC-cd114c26 | 296 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 詳 | spec_attempt_limit いまの下書きで計画へ進む | 確認1回で requests の全 POST が1件 |
+| AC-7a0b90fe | 297 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody`<br>`web/src/parts/HoldOptions.tsx#HoldOptions` | 案 | H-5・設問数 null・retry true | やり直すボタンが有効 |
+| AC-60469061 | 298 | `web/src/screens/waiting/WaitingScreen.tsx#WaitingItem`<br>`web/src/screens/waiting/words.ts#moreQuestionsText` | 送 | 下書き混在・H-3 に設問2件 | 閉じた見出しにほか 1 件の問い |
+| AC-876b2122 | 299 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 送 | 下書き混在・H-3 有効案あり | H-3 のまとまりにボタンなし |
+| AC-222f4f52 | 300 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 送 | 下書き混在・通常 H-1 | はいといいえの両方が有効 |
+| AC-838880e0 | 301 | `web/src/parts/HoldOptions.tsx#useHoldAnswer`<br>`web/src/api/client.ts#answerHold` | 送 | 下書き混在 H-1 はい | 唯一の URL は基点＋H-1/answer |
+| AC-9a2253c8 | 302 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 下書き混在 H-1 はい | JSON 全体が `{"option":"o1","check":"chk-1"}` |
+| AC-7122a6e3 | 303 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 下書き混在 H-1 はい | 確認1回で requests の全 POST が1件 |
+
+### 送信中と拒否後の扱い
+
+| 識別 | 番号 | 実装 | 試験 | 入力・操作 | 検証項目 |
+|---|---:|---|---|---|---|
+| AC-e0aa9d42 | 304 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 送 | 各送信例・選択直後 | 確認前の全 POST は0件 |
+| AC-b22e011f | 305 | `web/src/parts/HoldOptions.tsx#useHoldAnswer` | 遅 | 応答保留中に再押下・開閉 | 選択無効を維持、応答前後の POST は1件 |
+| AC-6b5b54bf | 306 | `web/src/parts/HoldOptions.tsx#useHoldAnswer`<br>`web/src/parts/HoldOptions.tsx#HoldAnswerNotices` | 拒 | H-1 の回答409 | hold-changed に問いか選択肢が変わっていました |
+| AC-be6edc9d | 307 | `web/src/parts/HoldOptions.tsx#useHoldAnswer`<br>`web/src/live/useLive.ts#reloadQuestions` | 拒 | 409後に同じ H-1 を更新 | 再取得した本文「変更後」が出る |
+| AC-dc2271b9 | 308 | `web/src/parts/HoldAnswer.tsx#HoldAnswer`<br>`web/src/parts/HoldOptions.tsx#HoldOptions` | 拒 | H-1 の chk-1→409→chk-3 | 確認が消え再選択時も累計1件、再確認後だけ2件目で chk-3 |
+| AC-67c55318 | 309 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 消 | 409 / 再取得失敗例 | 主見出しが画面の情報を整理する |
+| AC-bfcca5ac | 310 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 消 | 409 / 再取得失敗例 | 唯一のリンクは詳細、href は課題 URL |
+| AC-fd1be0a1 | 311 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 消 | 409 / 再取得失敗例 | 全3タイトルが行内になし |
+| AC-8cf79c4e | 312 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 消 | 409 / 再取得失敗例 | 3件の旧本文すべてなし |
+| AC-1af7c0e8 | 313 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/shell/waitingRows.ts#buildWaitingRows`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 消 | 409 / 再取得失敗例 | はい・いいえが消え展開内ボタン0 |
+| AC-9747496a | 314 | `web/src/live/useLive.ts#reloadQuestions`<br>`web/src/live/useLive.ts#refreshFleet` | 消 遅 | 409→再読500→旧全体成功 | 3件の旧応答到着後もタイトル・本文・操作なし、詳細のみ残る |
+| AC-68dbc1cb | 315 | `web/src/parts/HoldOptions.tsx#useHoldAnswer`<br>`web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 拒 | 409後 | waiting-done なし |

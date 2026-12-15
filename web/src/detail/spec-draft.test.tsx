@@ -429,6 +429,7 @@ it.each([
       { [`POST ${url}`]: { hold: h, cycle: { started: false } } },
     );
     expect(within(list(root)).queryByRole("button")).toBeNull();
+    expect(questionsOf(root)).toHaveLength(2);
     questionsOf(root).forEach((item, i) => {
       const q = questions[i];
       expect(item.textContent).toContain(q?.question);

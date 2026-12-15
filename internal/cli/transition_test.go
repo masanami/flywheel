@@ -579,18 +579,19 @@ func TestRun_ConcurrentSubmitAndHold_NoLostUpdateSmoke(t *testing.T) {
 func TestManualQuestionTitle(t *testing.T) {
 	for _, cmd := range []string{"hold", "verify"} {
 		fallback, valid := "この課題をどう進めるか", "保存先を変更するか"
+		body, omitted := "作業の進め方を相談したい", "作業の進め方を相談したい"
 		if cmd == "verify" {
 			fallback, valid = "完了条件を満たしたと判断してよいか", "実機で再確認するか"
+			body, omitted = "表示時間を決めてください", "実機の結果を確認したい"
 		}
-		const body = "作業の進め方を相談したい"
 		limit := strings.Repeat("あ", 59) + "𠮷"
 		for _, tc := range []struct {
 			question, want string
 			flag           []string
 		}{
-			{body, fallback, nil}, {fallback, "課題の進め方を決める", nil},
+			{omitted, fallback, nil}, {fallback, "課題の進め方を決める", nil},
 			{body, valid, []string{"--question-title", valid}},
-			{body, "再実行するか", []string{"--question-title", " 再実行するか "}},
+			{body, "再実行するか", []string{"--question-title", "　再実行するか　"}},
 			{body, limit, []string{"--question-title", limit}},
 			{body, fallback, []string{"--question-title", ""}},
 			{body, fallback, []string{"--question-title", "　 "}},

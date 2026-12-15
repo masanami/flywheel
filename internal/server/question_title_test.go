@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -46,6 +47,33 @@ func readQuestions(t *testing.T, h http.Handler) []questionRow {
 		}
 	}
 	return doc.Questions
+}
+
+func TestQuestionsHandlerDistinctQuestionTitles(t *testing.T) {
+	ws := initWorkspace(t)
+	st := openStore(t, ws)
+	prefix := strings.Repeat("共通の背景です。", 50)
+	titles := []string{"お知らせを表示するか", "履歴を保存するか"}
+	for i, suffix := range []string{"表示時間は数秒です。", "履歴は翌日も読めます。"} {
+		coretest.InsertChallenge(t, ws, "課題")
+		_, err := st.HoldChallenge(t.Context(), core.ChannelCLI, fmt.Sprintf("C-%d", i+1), core.HoldInput{Question: prefix + suffix, QuestionTitle: titles[i]})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	h, _ := questionHandler(t, ws)
+	qs := readQuestions(t, h)
+	if len(qs) != 2 {
+		t.Fatal(qs)
+	}
+	for i, q := range qs {
+		if q.HoldID != fmt.Sprintf("H-%d", i+1) || string(q.TitleValue) != `"`+titles[i]+`"` {
+			t.Fatal(q)
+		}
+	}
 }
 
 // AC-856e4186、AC-30a12e13、AC-05d29a73、AC-38a7f4e1
