@@ -42,6 +42,7 @@ func TestProvisionalReplanJ2_SectionCarriesTheCorrectionTheQuestionAndThePreviou
 		t.Fatalf("J2 input lacks %q:\n%s", ProvisionalCorrectionSectionLabel, allSectionsText(in.Sections))
 	}
 	for _, want := range []string{"CORRECTION-MARKER", "QUESTION-MARKER", "SV-DECISION-MARKER", "PD-1", "前の計画（版 1）の本文:",
+		"SUMMARY-MARKER", "DONE-MARKER",
 		"直しはオーナーの決定であり、前の計画・SV が決めたことと食い違う点は直しに従う"} {
 		if !strings.Contains(sec, want) {
 			t.Errorf("section lacks %q:\n%s", want, sec)
