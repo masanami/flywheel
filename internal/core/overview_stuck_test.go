@@ -139,3 +139,65 @@ func TestOverviewStuckReleaseSequence(t *testing.T) {
 	execForTest(t, s, "UPDATE operation SET state='pending' WHERE id=1")
 	check(6*time.Hour, 1)
 }
+
+func TestOverviewStuckDependencyCycleModesAndResolution(t *testing.T) {
+	t.Parallel()
+	s := depFixture(t, 10)
+	insertDepEdge(t, s, 2, 10)
+	insertDepEdge(t, s, 10, 3)
+	insertDepEdge(t, s, 3, 2)
+	insertBindingForTest(t, s, 2, "closed", "in_policy")
+	execForTest(t, s, "UPDATE challenge SET priority='P4' WHERE id=10")
+	want := []Stuck{{Reason: "dependency_cycle", ChallengeID: "C-2", ChallengeIDs: []string{"C-2", "C-3", "C-10"}}}
+	for _, agent := range []*AgentDeclaration{nil, {SupervisorDeclared: true}, {SupervisorDeclared: true, Supervisor: true}, {Autonomy: AutonomyDelegated}, {Autonomy: AutonomyStandard}, {Autonomy: AutonomyCautious}} {
+		ov, err := s.GetOverviewFor(context.Background(), agent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(ov.NeedsHumanStuck, want) {
+			t.Fatalf("%+v: stuck = %+v, want %+v", agent, ov.NeedsHumanStuck, want)
+		}
+	}
+	if _, err := s.RemoveDependencies(context.Background(), ChannelCLI, "C-3", []string{"C-2"}); err != nil {
+		t.Fatal(err)
+	}
+	ov, err := s.GetOverviewFor(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ov.NeedsHumanStuck) != 0 || len(ov.Discrepancies) != 1 || !reflect.DeepEqual(ov.Discrepancies[0].Kinds, []DiscrepancyKind{DiscrepancyKindUpstreamClosed}) {
+		t.Fatalf("after repair: stuck = %+v, discrepancies = %+v", ov.NeedsHumanStuck, ov.Discrepancies)
+	}
+}
+
+func TestOverviewStuckDependencyCyclesOnlyUnfinishedP4(t *testing.T) {
+	t.Parallel()
+	s := depFixture(t, 4)
+	insertDepEdge(t, s, 1, 4)
+	insertDepEdge(t, s, 4, 1)
+	insertDepEdge(t, s, 2, 3)
+	insertDepEdge(t, s, 3, 2)
+	execForTest(t, s, "UPDATE challenge SET status='done' WHERE id=1")
+	execForTest(t, s, "UPDATE challenge SET status='withdrawn' WHERE id=2")
+	execForTest(t, s, "UPDATE challenge SET priority='P4' WHERE id IN (3,4)")
+	execForTest(t, s, "UPDATE challenge SET status='awaiting_human' WHERE id=4")
+	check := func(want []Stuck) {
+		t.Helper()
+		ov, err := s.GetOverviewFor(context.Background(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(ov.NeedsHumanStuck, want) || len(ov.Discrepancies) != 4 {
+			t.Fatalf("stuck = %+v, want %+v, discrepancies = %+v", ov.NeedsHumanStuck, want, ov.Discrepancies)
+		}
+	}
+	want := []Stuck{
+		{Reason: "dependency_cycle", ChallengeID: "C-1", ChallengeIDs: []string{"C-1", "C-4"}},
+		{Reason: "dependency_cycle", ChallengeID: "C-2", ChallengeIDs: []string{"C-2", "C-3"}},
+	}
+	check(want)
+	execForTest(t, s, "UPDATE challenge SET status='withdrawn' WHERE id=4")
+	check(want[1:])
+	execForTest(t, s, "UPDATE challenge SET status='done' WHERE id=3")
+	check(nil)
+}
