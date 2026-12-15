@@ -36,6 +36,7 @@ const plan = {
   status: "awaiting_plan_approval",
 };
 const question = {
+  awaiting_human: true,
   workspace: "alpha",
   challenge_id: "C-1",
   hold_id: "H-1",
@@ -108,11 +109,11 @@ it("横断の待ちを正本に、問いと AI の区分を合成し、再取得
   expect(count()).toHaveTextContent("2");
   // 題名はリンクにしない。問いへは開いた中のリンクで行く（#1770）
   expect(screen.queryByRole("link", { name: "alpha の問い" })).toBeNull();
-  await openRow("alpha の問い");
-  expect(screen.getByRole("link", { name: "alpha の問い" })).toHaveAttribute(
-    "href",
-    "#/a/alpha/challenges/C-1/tasks/T-1",
-  );
+  await openRow("タスク T-1 の問い");
+  expect(screen.getByText("alpha の問い")).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: "タスク T-1 の詳細" }),
+  ).toHaveAttribute("href", "#/a/alpha/challenges/C-1/tasks/T-1");
   expect(screen.queryByText("beta の問い")).toBeNull();
   expect(screen.queryByText("確認中の問い")).toBeNull();
   const ai = screen.getByRole("region", { name: /AI が対応中/ });
@@ -136,9 +137,11 @@ it("横断の待ちを正本に、問いと AI の区分を合成し、再取得
       { name: /beta/ },
     ),
   );
-  await openRow("beta の問い");
+  await waitFor(() => expect(window.location.hash).toContain("/beta/"));
+  await openRow("タスク T-1 の問い");
+  await screen.findByText("beta の問い");
   expect(
-    await screen.findByRole("link", { name: "beta の問い" }),
+    await screen.findByRole("link", { name: "タスク T-1 の詳細" }),
   ).toHaveAttribute("href", "#/a/beta/challenges/C-1/tasks/T-1");
   expect(heading()).toHaveTextContent("1 件");
   expect(requests.filter((r) => r.method === "POST")).toEqual([]);
@@ -161,6 +164,8 @@ it("問いが取得できなくても課題を残し、架空の待ち時間を�
     "#/a/alpha/challenges/C-1",
   );
   expect(screen.queryByText(/\d+ (時間|分)待ち/)).toBeNull();
+  expect(row.querySelector(".waiting-body button")).toBeNull();
+  expect(headOf(row)).not.toHaveTextContent("ほか");
 });
 
 it("問いの再取得に失敗したら古い問いを捨て、課題へのリンクを残し、成功後は新しい問いを表示する", async () => {
@@ -182,11 +187,10 @@ it("問いの再取得に失敗したら古い問いを捨て、課題へのリ�
   });
   render(<App />);
   await act(async () => FakeEventSource.latest.open());
-  await openRow(question.question);
-  expect(screen.getByRole("link", { name: question.question })).toHaveAttribute(
-    "href",
-    "#/a/alpha/challenges/C-1/tasks/T-1",
-  );
+  await openRow("タスク T-1 の問い");
+  expect(
+    screen.getByRole("link", { name: "タスク T-1 の詳細" }),
+  ).toHaveAttribute("href", "#/a/alpha/challenges/C-1/tasks/T-1");
   expect(screen.getByTestId("question-waited")).toBeInTheDocument();
 
   const refresh = async () => {
@@ -220,10 +224,9 @@ it("問いの再取得に失敗したら古い問いを捨て、課題へのリ�
   expect(heading()).toHaveTextContent("1 件");
   expect(within(count()).getByTestId("waiting-count")).toHaveTextContent("1");
   expect(screen.queryByText(question.question)).toBeNull();
-  expect(screen.getByRole("link", { name: "新しい問い" })).toHaveAttribute(
-    "href",
-    "#/a/alpha/challenges/C-1/tasks/T-2",
-  );
+  expect(
+    screen.getByRole("link", { name: "タスク T-2 の詳細" }),
+  ).toHaveAttribute("href", "#/a/alpha/challenges/C-1/tasks/T-2");
   expect(screen.getByTestId("question-waited")).toBeInTheDocument();
 });
 
@@ -804,7 +807,7 @@ it("ボタンで選べる選択肢が無い問いには、ボタンの代わり�
   expect(requests.filter((r) => r.method === "POST")).toEqual([]);
 });
 
-it("仕様の下書きの保留（問いが複数）の行には回答のボタンも「対話の欄で答える」も出ず、「問いの詳細を見る」が課題の詳細へ移す。「詳細」のリンクは二重に出ない", async () => {
+it("仕様の下書きの保留（問いが複数）の行には回答のボタンも「対話の欄で答える」も出ず、「詳細」が課題の詳細へ移す。「詳細」のリンクは二重に出ない", async () => {
   const nh = fleet([answer]);
   window.location.hash = "#/a/alpha/waiting";
   const { requests } = installFakes({
@@ -845,13 +848,13 @@ it("仕様の下書きの保留（問いが複数）の行には回答のボタ�
   expect(within(row).getByTestId("spec-draft-pointer")).toHaveTextContent(
     "問いが 4 件残っています",
   );
-  const link = within(row).getByRole("link", { name: "問いの詳細を見る" });
+  const link = within(row).getByRole("link", { name: "詳細" });
   expect(link).toHaveAttribute("href", "#/a/alpha/challenges/C-1");
-  expect(within(row).queryByRole("link", { name: "詳細" })).toBeNull();
+  expect(within(row).getAllByRole("link", { name: "詳細" })).toHaveLength(1);
   expect(requests.filter((r) => r.method === "POST")).toEqual([]);
 });
 
-it("回数の上限で止まった仕様の下書きの保留（問いが 1 件）の行でも、「いまの下書きで計画へ進む」などのボタンは出ず、「問いの詳細を見る」へ誘導する", async () => {
+it("回数の上限で止まった仕様の下書きの保留（問いが 1 件）の行でも、「いまの下書きで計画へ進む」などのボタンは出ず、「詳細」へ誘導する", async () => {
   const nh = fleet([answer]);
   window.location.hash = "#/a/alpha/waiting";
   const { requests } = installFakes({
@@ -896,7 +899,7 @@ it("回数の上限で止まった仕様の下書きの保留（問いが 1 件�
   expect(within(row).getByTestId("spec-draft-pointer")).toHaveTextContent(
     "問いが 1 件残っています",
   );
-  const link = within(row).getByRole("link", { name: "問いの詳細を見る" });
+  const link = within(row).getByRole("link", { name: "詳細" });
   expect(link).toHaveAttribute("href", "#/a/alpha/challenges/C-1");
   expect(requests.filter((r) => r.method === "POST")).toEqual([]);
 });
@@ -930,7 +933,7 @@ it("仕様の下書きの保留と通常の選択肢つきの問いが並ぶ行�
   const holds = within(row).getAllByTestId("now-answer-hold");
   expect(holds).toHaveLength(1);
   expect(holds[0]).toHaveAttribute("data-hold", "H-2");
-  expect(holds[0]).toHaveTextContent("通常の問い");
+  expect(within(row).getByText("通常の問い")).toBeVisible();
   fireEvent.click(within(row).getByRole("button", { name: "案A" }));
   fireEvent.click(await within(row).findByTestId("hold-confirm-send"));
   await waitFor(() =>
@@ -1410,4 +1413,564 @@ it("失敗の上限で取り消した入れる操作は、畳んだままの見�
     "失敗の上限で取り消し",
   );
   expect(head).toHaveTextContent("main へ上げる");
+});
+
+const challenge = { ...answer, title: "画面の情報を整理する" };
+const prefix = `${"長い共通の背景です。".repeat(10)}\n\n`;
+const example = (n: number) => ({
+  ...q(`H-${n}`),
+  task_id: `T-${6 + n}`,
+  check: `chk-${n}`,
+  question_title: n === 1 ? "お知らせを表示するか" : "履歴を保存するか",
+  question:
+    prefix + (n === 1 ? "表示時間は数秒です。" : "履歴は翌日も読めます。"),
+  raised_at: new Date(Date.now() - (n === 1 ? 30 : 5) * 60000).toISOString(),
+  options: (n === 1 ? ["はい", "いいえ"] : ["いいえ", "はい"]).map(
+    (label, i) => ({
+      label,
+      id: `o${i + 1}`,
+      description: i === 0 ? label : "別の案",
+      button: true,
+    }),
+  ),
+  supervisor_findings: n === 1 ? "短時間でも気付けた" : "翌日も読めた",
+  supervisor_recommendation:
+    n === 1 ? "はい。見落としを防ぐため" : "いいえ。記録を残さないため",
+});
+const endpoint = (id: string) =>
+  `/api/v1/workspaces/alpha/challenges/C-1/holds/${id}/answer`;
+async function showQuestions(questions: unknown[], title = challenge.title) {
+  window.location.hash = "#/a/alpha/waiting";
+  const data = {
+    questions,
+    fail: false,
+    status: 200,
+    pending: null as Promise<Response> | null,
+    posting: null as Promise<Response> | null,
+  };
+  const post = () =>
+    data.posting ??
+    Response.json(
+      { cycle: { started: false }, hold: {} },
+      { status: data.status },
+    );
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": fleet([{ ...challenge, title }]),
+    "/api/v1/questions": () =>
+      data.pending ??
+      (data.fail
+        ? new Response("{}", { status: 500 })
+        : Response.json({
+            questions: data.questions,
+            unreadable_workspaces: [],
+          })),
+    [`POST ${endpoint("H-1")}`]: post,
+    [`POST ${endpoint("H-2")}`]: post,
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = screen
+    .getByTestId("waiting-rows")
+    .querySelector(".waiting-row") as HTMLElement;
+  const refresh = () =>
+    act(async () =>
+      FakeEventSource.latest.send({
+        type: "workspace_changed",
+        workspace: "alpha",
+      }),
+    );
+  const group = (id: string) =>
+    within(
+      row.querySelector(
+        `.waiting-questions > [data-hold="${id}"]`,
+      ) as HTMLElement,
+    );
+  return {
+    row,
+    group,
+    data,
+    refresh,
+    posts: () => requests.filter((r) => r.method === "POST"),
+  };
+}
+
+it.each([true, false])(
+  "人待ちの本文・判断材料・回答欄をAPI順で同じ保留にまとめる（先頭の人待ち %s）",
+  async (first) => {
+    const a = { ...example(1), awaiting_human: first };
+    const b = { ...example(2), supervisor_findings: null };
+    const { row, group } = await showQuestions([a, b]);
+    expect(heading()).toHaveTextContent("1 件");
+    expect(within(count()).getByTestId("waiting-count")).toHaveTextContent("1");
+    expect(headOf(row)).toHaveTextContent(
+      first ? a.question_title : b.question_title,
+    );
+    expect(headOf(row)).toHaveTextContent(first ? "30 分待ち" : "5 分待ち");
+    expect(row.textContent?.includes("ほか 1 件の問い")).toBe(first);
+    expect(row.textContent).not.toMatch(
+      /背景|数秒|読めます|はい|いいえ|気付けた/,
+    );
+    expect(row.querySelector("a,.waiting-body")).toBeNull();
+    fireEvent.click(headOf(row));
+    const visible = first ? [a, b] : [b];
+    expect(
+      Array.from(
+        row.querySelectorAll(".waiting-question-body"),
+        (p) => p.textContent,
+      ),
+    ).toEqual(visible.map((h) => h.question));
+    expect(
+      within(row)
+        .getAllByTestId("now-answer-hold")
+        .map((el) => el.dataset.hold),
+    ).toEqual(visible.map((h) => h.hold_id));
+    for (const h of visible) {
+      const g = group(h.hold_id);
+      expect(g.getByTestId("question-waited")).toHaveTextContent(
+        h === a ? "30 分待ち" : "5 分待ち",
+      );
+      expect(g.getByText(h.supervisor_recommendation)).toBeVisible();
+      expect(Boolean(g.queryByText(a.supervisor_findings))).toBe(h === a);
+      expect(
+        g.getAllByTestId("hold-option-button").map((el) => el.textContent),
+      ).toEqual(h.options.map((o) => o.label));
+      expect(g.getByRole("link")).toHaveAttribute(
+        "href",
+        `#/a/alpha/challenges/C-1/tasks/${h.task_id}`,
+      );
+    }
+    for (const el of row.querySelectorAll(".waiting-question-body"))
+      expect(el.closest("a,[role=link]")).toBeNull();
+    expect(within(row).getByRole("link", { name: "詳細" })).toHaveAttribute(
+      "href",
+      "#/a/alpha/challenges/C-1",
+    );
+  },
+);
+
+it.each([
+  ["通常", "H-1", "はい", "o1", "chk-1"],
+  ["通常", "H-2", "はい", "o2", "chk-2"],
+  ["旧形式", "H-1", "はい", "o1", "chk-1"],
+  ["一部選択不可", "H-2", "いいえ", "o1", "chk-2"],
+  ["下書き混在", "H-1", "はい", "o1", "chk-1"],
+])(
+  "同名の選択肢でも確認した保留だけに送る（%s %s %s）",
+  async (mode, id, label, option, check) => {
+    const a = example(1);
+    const b = example(2);
+    if (mode === "一部選択不可")
+      for (const o of b.options) o.button = o.label !== "はい";
+    const draft = { ...q("H-3"), spec_draft_questions: 2 };
+    const { row, group, posts, data } = await showQuestions(
+      mode === "下書き混在"
+        ? [draft, a]
+        : [mode === "旧形式" ? { ...a, question_title: null } : a, b],
+    );
+    expect(headOf(row)).toHaveTextContent("ほか 1 件の問い");
+    fireEvent.click(headOf(row));
+    if (mode === "旧形式")
+      expect(row.textContent?.split(a.question)).toHaveLength(2);
+    if (mode === "下書き混在")
+      expect(group("H-3").queryByRole("button")).toBeNull();
+    if (mode === "一部選択不可")
+      expect(group("H-2").queryByRole("button", { name: "はい" })).toBeNull();
+    const g = group(id);
+    fireEvent.click(g.getByRole("button", { name: label }));
+    expect(posts()).toHaveLength(0);
+    data.questions = [id === "H-1" ? b : a];
+    const send = g.getByTestId("hold-confirm-send");
+    await act(async () => {
+      fireEvent.click(send);
+      fireEvent.click(send);
+    });
+    expect(posts()).toHaveLength(1);
+    expect(posts()[0]?.url).toBe(endpoint(id));
+    expect(JSON.parse(posts()[0]?.body ?? "{}")).toEqual({ option, check });
+    expect(screen.getByTestId("waiting-done")).toHaveTextContent(
+      `「${challenge.title}」の問いに「${label}」`,
+    );
+    expect(headOf(row)).not.toHaveTextContent("ほか");
+    expect(headOf(row)).toHaveTextContent(
+      id === "H-1" ? b.question_title : a.question_title,
+    );
+    expect(row.querySelector(`[data-hold="${id}"]`)).toBeNull();
+  },
+);
+
+it.each(["全体", "回答後", "409", "空", "対象外"])(
+  "再取得で対象がなくなれば課題名と詳細だけを残す（%s）",
+  async (mode) => {
+    const qs = [
+      example(1),
+      { ...example(2), supervisor_recommendation: "はい。履歴を残すため" },
+      {
+        ...q("H-3"),
+        task_id: null,
+        question_title: "配色をどうするか",
+        question: "背景色の指定がありません。",
+        options: [],
+      },
+    ];
+    const { row, group, data, refresh } = await showQuestions(qs);
+    fireEvent.click(headOf(row));
+    expect(headOf(row)).toHaveTextContent("ほか 2 件の問い");
+    for (const h of qs) {
+      expect(row.textContent).toContain(h.question);
+      expect(row.textContent).toContain(h.question_title);
+    }
+    expect(group("H-3").getByTestId("answer-in-chat")).toBeVisible();
+    expect(row.querySelectorAll("a")).toHaveLength(3);
+    expect(row).toHaveTextContent("翌日も読めた");
+    expect(row).toHaveTextContent("はい。履歴を残すため");
+    fireEvent.click(group("H-2").getByRole("button", { name: "はい" }));
+    expect(group("H-2").getByTestId("hold-confirm")).toBeVisible();
+    data.fail = !["空", "対象外"].includes(mode);
+    data.questions =
+      mode === "空" ? [] : qs.map((h) => ({ ...h, awaiting_human: false }));
+    if (mode === "回答後" || mode === "409") {
+      data.status = mode === "409" ? 409 : 200;
+      fireEvent.click(group("H-1").getByRole("button", { name: "はい" }));
+      await act(async () => {
+        fireEvent.click(group("H-1").getByTestId("hold-confirm-send"));
+      });
+    } else await refresh();
+    expect(headOf(row)).toHaveTextContent(challenge.title);
+    expect(
+      row.querySelector(
+        ".waiting-questions,.waiting-time,.waiting-body button",
+      ),
+    ).toBeNull();
+    expect(row.textContent).not.toMatch(
+      /ほか|気付けた|読めた|履歴を残すため|はい|いいえ/,
+    );
+    for (const h of qs) {
+      expect(row.textContent).not.toContain(h.question);
+      expect(row.textContent).not.toContain(h.question_title);
+    }
+    expect(within(row).getByRole("link")).toHaveAttribute(
+      "href",
+      "#/a/alpha/challenges/C-1",
+    );
+    data.fail = false;
+    data.questions = [example(2)];
+    await refresh();
+    expect(row.textContent).toContain(example(2).question);
+    expect(row.textContent).not.toContain(example(1).question);
+  },
+);
+
+it("同じ見出しは展開内でタスクと保留を区別し、保留消失と照合値変更で確認を破棄する", async () => {
+  const a = example(1);
+  const b = { ...a, hold_id: "H-2" };
+  const { row, group, data, refresh, posts } = await showQuestions(
+    [a, b, { ...a, hold_id: "H-3", task_id: "T-8" }],
+    a.question_title,
+  );
+  expect(headOf(row).textContent?.split(a.question_title)).toHaveLength(2);
+  expect(headOf(row).textContent).not.toMatch(/T-|H-/);
+  fireEvent.click(headOf(row));
+  expect(group("H-1").getByRole("heading", { level: 3 })).toHaveTextContent(
+    /T-7.*H-1/,
+  );
+  expect(group("H-2").getByRole("heading", { level: 3 })).toHaveTextContent(
+    /T-7.*H-2/,
+  );
+  expect(group("H-3").getByRole("heading", { level: 3 })).toHaveTextContent(
+    "T-8",
+  );
+  for (const [id, next] of [
+    ["H-1", [b]],
+    ["H-2", [{ ...b, check: "chk-3" }]],
+  ] as const) {
+    fireEvent.click(group(id).getByRole("button", { name: "はい" }));
+    expect(screen.getByTestId("hold-confirm")).toBeVisible();
+    data.questions = [...next];
+    await refresh();
+    expect(screen.queryByTestId("hold-confirm")).toBeNull();
+  }
+  expect(row.textContent?.split(a.question_title)).toHaveLength(2);
+  expect(posts()).toHaveLength(0);
+});
+
+it("同じIDと照合値でもワークスペースをまたいで確認しない", async () => {
+  const a = example(1);
+  const { row, group, posts } = await showQuestions([
+    a,
+    { ...a, workspace: "beta", question: "別の本文" },
+  ]);
+  fireEvent.click(headOf(row));
+  fireEvent.click(group("H-1").getByRole("button", { name: "はい" }));
+  expect(screen.getByTestId("hold-confirm")).toBeVisible();
+  expect(row).not.toHaveTextContent("別の本文");
+  fireEvent.click(
+    within(screen.getByRole("navigation", { name: "エージェント" })).getByRole(
+      "link",
+      { name: /beta/ },
+    ),
+  );
+  await waitFor(() => expect(window.location.hash).toContain("/beta/"));
+  await openRow(a.question_title);
+  await screen.findByText("別の本文");
+  expect(screen.queryByTestId("hold-confirm")).toBeNull();
+  expect(posts()).toHaveLength(0);
+});
+
+it("409で照合値を読み直し、再選択と再確認を待つ", async () => {
+  const a = example(1);
+  const { row, data, posts } = await showQuestions([a]);
+  fireEvent.click(headOf(row));
+  data.status = 409;
+  data.questions = [{ ...a, check: "chk-3", question: "変更後" }];
+  const choose = () =>
+    fireEvent.click(within(row).getByRole("button", { name: "はい" }));
+  choose();
+  fireEvent.click(screen.getByTestId("hold-confirm-send"));
+  await screen.findByText("変更後");
+  expect(screen.getByTestId("hold-changed")).toBeVisible();
+  expect(screen.queryByTestId("waiting-done")).toBeNull();
+  expect(screen.queryByTestId("hold-confirm")).toBeNull();
+  choose();
+  expect(posts()).toHaveLength(1);
+  data.status = 200;
+  await act(async () => {
+    fireEvent.click(screen.getByTestId("hold-confirm-send"));
+  });
+  expect(posts()).toHaveLength(2);
+  expect(JSON.parse(posts()[1]?.body ?? "{}")).toEqual({
+    option: "o1",
+    check: "chk-3",
+  });
+});
+
+it("照合値とbuttonの両方が有効なときだけ押せ、ほかの選択肢にも説明と対話の案内が残る", async () => {
+  const b = example(2);
+  const { row, group, data, refresh } = await showQuestions([example(1), b]);
+  fireEvent.click(headOf(row));
+  for (const check of [undefined, null, "", 123]) {
+    data.questions = [example(1), { ...b, check }];
+    await refresh();
+    expect(group("H-1").getAllByTestId("hold-option-button")).toHaveLength(2);
+    const g = group("H-2");
+    expect(g.queryByTestId("hold-option-button")).toBeNull();
+    expect(g.getAllByText("対話で伝えてください")).toHaveLength(2);
+    expect(g.getByText("別の案")).toBeVisible();
+    expect(g.getByText("いいえ")).toBeVisible();
+    fireEvent.click(g.getByTestId("answer-in-chat"));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("textbox", { name: "オーケストレーターへの文" }),
+      ).toHaveFocus(),
+    );
+  }
+  for (const button of [undefined, null, false]) {
+    data.questions = [
+      {
+        ...b,
+        options: b.options.map((o) => ({
+          ...o,
+          button: o.label === "はい" ? true : button,
+        })),
+      },
+    ];
+    await refresh();
+    expect(group("H-2").getByTestId("hold-option-button")).toHaveTextContent(
+      "はい",
+    );
+    expect(group("H-2").getByText("対話で伝えてください")).toBeVisible();
+    data.questions = [
+      { ...b, options: b.options.map((o) => ({ ...o, button })) },
+    ];
+    await refresh();
+    expect(group("H-2").queryByTestId("hold-option-button")).toBeNull();
+    fireEvent.click(group("H-2").getByTestId("answer-in-chat"));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("textbox", { name: "オーケストレーターへの文" }),
+      ).toHaveFocus(),
+    );
+  }
+});
+
+it("下書きの0件と2件は詳細へ案内し、失敗の保留は行内で再試行できる", async () => {
+  const { row, group } = await showQuestions([
+    q("H-3", { spec_draft_questions: 0 }),
+    q("H-4", { spec_draft_questions: 2 }),
+    q("H-5", {
+      spec_draft_questions: null,
+      options: [
+        { label: "やり直す", button: true, id: "retry", description: "" },
+      ],
+    }),
+  ]);
+  fireEvent.click(headOf(row));
+  for (const id of ["H-3", "H-4"]) {
+    expect(group(id).queryByRole("button")).toBeNull();
+    expect(group(id).getByTestId("spec-draft-pointer")).toHaveTextContent(
+      /詳細.*個別.*保留/,
+    );
+  }
+  expect(group("H-3").getByTestId("spec-draft-pointer")).not.toHaveTextContent(
+    "件",
+  );
+  expect(group("H-4").getByTestId("spec-draft-pointer")).toHaveTextContent(
+    "2 件",
+  );
+  expect(group("H-5").getByRole("button", { name: "やり直す" })).toBeEnabled();
+});
+
+it.each([
+  "1. お知らせ\n案：数秒・常時\n推奨：数秒表示する。すぐ気付けるため\n2. 履歴\n案：残す・消す\n推奨：履歴を残す。翌日も確認できるため",
+  "分ける理由\n画面と保存処理を独立に出荷できるため\n推奨：この案で分ける",
+])(
+  "報告と分割案の推奨を本文のまま1回表示し、回答を推定しない（%s）",
+  async (question) => {
+    const { row, group } = await showQuestions([
+      q("H-1", { question, options: [], task_id: "T-7" }),
+    ]);
+    expect(headOf(row)).not.toHaveTextContent("ほか");
+    fireEvent.click(headOf(row));
+    for (const line of question.split("\n"))
+      expect(row.textContent?.split(line)).toHaveLength(2);
+    expect(group("H-1").queryByTestId("hold-supervisor")).toBeNull();
+    expect(group("H-1").getByRole("button")).toHaveTextContent(
+      "対話の欄で答える",
+    );
+    expect(group("H-1").getByRole("link")).toHaveTextContent(
+      "タスク T-7 の詳細",
+    );
+  },
+);
+
+it("先頭の代替見出しにIDを重ねず、保留の減少で残数を更新する", async () => {
+  const a = {
+    ...example(1),
+    question_title: null,
+    supervisor_recommendation: "はい",
+  };
+  const { row, group, data, refresh, posts } = await showQuestions([
+    a,
+    { ...a, hold_id: "H-3" },
+    example(2),
+  ]);
+  expect(headOf(row)).toHaveTextContent("ほか 2 件の問い");
+  fireEvent.click(headOf(row));
+  expect(
+    group("H-1").getByRole("heading", { level: 3 }).textContent?.split("T-7"),
+  ).toHaveLength(2);
+  expect(group("H-1").getByRole("region", { name: "推奨" }).textContent).toBe(
+    "推奨はい",
+  );
+  data.questions = [a, example(2)];
+  await refresh();
+  expect(headOf(row)).toHaveTextContent("ほか 1 件の問い");
+  expect(
+    within(row)
+      .getAllByRole("heading", { level: 3 })
+      .map((h) => h.textContent),
+  ).toEqual(["タスク T-7 の問い", "履歴を保存するか"]);
+  fireEvent.click(group("H-2").getByRole("button", { name: "はい" }));
+  data.questions = [a];
+  await refresh();
+  expect(row.querySelector("[role=alertdialog]")).toBeNull();
+  expect(posts()).toHaveLength(0);
+});
+
+it.each([200, 409])(
+  "回答中は二重送信せず、読み直し失敗後に古い全体更新で復活しない（%s）",
+  async (status) => {
+    const qs = [example(1), example(2)];
+    const { row, group, data, refresh, posts } = await showQuestions(qs);
+    fireEvent.click(headOf(row));
+    let finish!: (r: Response) => void;
+    data.pending = new Promise((resolve) => {
+      finish = resolve;
+    });
+    await refresh();
+    data.pending = null;
+    let reply!: (r: Response) => void;
+    data.posting = new Promise((resolve) => {
+      reply = resolve;
+    });
+    fireEvent.click(group("H-1").getByRole("button", { name: "はい" }));
+    fireEvent.click(screen.getByTestId("hold-confirm-send"));
+    const button = group("H-1").getByRole("button", { name: "はい" });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    fireEvent.click(headOf(row));
+    fireEvent.click(headOf(row));
+    expect(group("H-1").getByRole("button", { name: "はい" })).toBeDisabled();
+    expect(posts()).toHaveLength(1);
+    data.fail = true;
+    await act(async () =>
+      reply(Response.json({ hold: {}, cycle: {} }, { status })),
+    );
+    expect(headOf(row)).toHaveTextContent(challenge.title);
+    expect(row.querySelector(".waiting-questions")).toBeNull();
+    await act(async () =>
+      finish(Response.json({ questions: qs, unreadable_workspaces: [] })),
+    );
+    expect(row.querySelector(".waiting-questions")).toBeNull();
+    expect(within(row).getByRole("link")).toHaveTextContent("詳細");
+    expect(posts()).toHaveLength(1);
+  },
+);
+
+it("単問は閉じると見出しと課題名だけになり、開くと本文を1回読める", async () => {
+  const a = example(1);
+  const { row } = await showQuestions([a]);
+  expect(headOf(row).querySelector(".waiting-title")).toHaveTextContent(
+    a.question_title,
+  );
+  expect(headOf(row).querySelector(".waiting-sub")).toHaveTextContent(
+    challenge.title,
+  );
+  expect(row.textContent).not.toMatch(
+    /背景|数秒|気付けた|見落とし|はい|いいえ/,
+  );
+  expect(row.querySelector("a,.waiting-body")).toBeNull();
+  fireEvent.click(headOf(row));
+  expect(row.textContent?.split(a.question_title)).toHaveLength(2);
+  expect(row.textContent?.split(a.question)).toHaveLength(2);
+  expect(within(row).getByTestId("question-waited")).toHaveTextContent(
+    "30 分待ち",
+  );
+  expect(
+    within(row)
+      .getAllByTestId("hold-option-button")
+      .map((b) => b.textContent),
+  ).toEqual(["はい", "いいえ"]);
+});
+
+it("問いだけを読み直した後でも、進行中の課題一覧から外れた行は消える", async () => {
+  window.location.hash = "#/a/alpha/waiting";
+  let resolve!: (r: Response) => void;
+  const pending = new Promise<Response>((done) => {
+    resolve = done;
+  });
+  let initial = true;
+  installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": () =>
+      initial ? Response.json(fleet([challenge])) : pending,
+    "/api/v1/questions": { questions: [example(1)], unreadable_workspaces: [] },
+    [`POST ${endpoint("H-1")}`]: { hold: {}, cycle: {} },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await openRow(example(1).question_title);
+  initial = false;
+  await act(async () =>
+    FakeEventSource.latest.send({
+      type: "workspace_changed",
+      workspace: "alpha",
+    }),
+  );
+  fireEvent.click(within(row).getByRole("button", { name: "はい" }));
+  fireEvent.click(screen.getByTestId("hold-confirm-send"));
+  await screen.findByTestId("waiting-done");
+  await act(async () => resolve(Response.json(fleet([]))));
+  expect(screen.queryByTestId("waiting-rows")).toBeNull();
+  expect(heading()).toHaveTextContent("0 件");
 });

@@ -19,6 +19,7 @@ const rows = (
     questions.map(
       (q) =>
         ({
+          awaiting_human: true,
           challenge_id: "C-3",
           hold_id: "H-1",
           question: "問い",
@@ -46,13 +47,17 @@ it("AC-124〜AC-127 #805: 計画の承認と完了確認の行は、課題の題
   ]);
 });
 
-it("AC-128・AC-130・AC-148 #805: 回答の行は課題ごとに 1 行で、問いの文を出し、課題の詳細へ向かう", () => {
+it("AC-128・AC-130・AC-148 #805: 回答の行は課題ごとに 1 行で、問いの見出しを出し、課題の詳細へ向かう", () => {
   const r = rows(answering, [
-    { question: "どちらにしますか", hold_id: "H-1" },
+    {
+      question_title: "方針の選択",
+      question: "どちらにしますか",
+      hold_id: "H-1",
+    },
     { question: "二つめ", hold_id: "H-2" },
   ]);
   expect(r).toHaveLength(1);
-  expect(r[0]?.title).toBe("どちらにしますか");
+  expect(r[0]?.title).toBe("方針の選択");
   expect(r[0]?.href).toBe("#/a/alpha/challenges/C-3");
 });
 
@@ -210,4 +215,58 @@ it("件数に入り、行は予算の増額と別に、そのエージェント�
     href: "#/a/alpha/waiting",
     waitStartedAt: "2026-12-14T00:00:00Z",
   });
+});
+
+it("先頭のタイトルをコードポイント数と本文で検査し、後続を繰り上げない", () => {
+  const limit = `${"あ".repeat(59)}𠮷`;
+  for (const value of [
+    undefined,
+    null,
+    "",
+    "　 ",
+    "\n題",
+    "題\r",
+    "題\u0085",
+    "題\u2028",
+    "題\u2029",
+    " 表示するか ",
+    123,
+    ["題"],
+    `あ${limit}`,
+    " 表示を続けるか ",
+    limit,
+  ]) {
+    const [row] = rows(answering, [
+      {
+        task_id: "T-7",
+        question: "表示するか",
+        question_title: value as string,
+      },
+      { hold_id: "H-2", question_title: "次" },
+    ]);
+    expect(row?.title).toBe(
+      value === limit
+        ? limit
+        : value === " 表示を続けるか "
+          ? "表示を続けるか"
+          : "タスク T-7 の問い",
+    );
+  }
+  expect(rows(answering, [{}])[0]?.title).toBe("課題への問い");
+});
+
+it("人待ちの先頭だけで見出しと時刻を決める", () => {
+  const result = rows(answering, [
+    { workspace: "beta" },
+    { challenge_id: "C-4" },
+    { awaiting_human: false },
+    { question_title: "履歴を保存するか", raised_at: "2026-11-01T00:05:00Z" },
+    { hold_id: "H-2", question_title: null },
+  ]);
+  expect(result).toHaveLength(1);
+  expect(result[0]).toMatchObject({
+    title: "履歴を保存するか",
+    waitStartedAt: "2026-11-01T00:05:00Z",
+  });
+  expect(result[0]?.questions).toHaveLength(2);
 });

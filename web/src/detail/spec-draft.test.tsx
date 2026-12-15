@@ -411,3 +411,46 @@ it("#1357: 答えの by に知らない値を持つ記録でも、画面は誤�
   );
   expect(questionsOf(root)).toHaveLength(2);
 });
+
+it.each([
+  ["spec_question", "H-3", "answer", "chk-3"],
+  ["spec_attempt_limit", "H-4", "proceed", "chk-4"],
+] as const)(
+  "下書きの2問を読んで保留単位で1回だけ回答する（%s）",
+  async (hold_reason, hold_id, option, check) => {
+    const questions = QUESTIONS.map((q, i) => ({
+      ...q,
+      recommended: i === 0 ? 2 : 1,
+    }));
+    const h = { ...specHold(hold_id, [option]), check };
+    const url = `${BASE}/challenges/C-1/holds/${hold_id}/answer`;
+    const { root, requests } = await open(
+      questionDetail({ hold_reason, hold_id, questions }, [h]),
+      { [`POST ${url}`]: { hold: h, cycle: { started: false } } },
+    );
+    expect(within(list(root)).queryByRole("button")).toBeNull();
+    questionsOf(root).forEach((item, i) => {
+      const q = questions[i];
+      expect(item.textContent).toContain(q?.question);
+      expect(item.textContent).toContain(q?.reason);
+      expect(item.textContent).not.toContain(questions[1 - i]?.reason);
+      expect(
+        within(item)
+          .getAllByRole("listitem")
+          .map((li) => li.textContent),
+      ).toEqual(
+        q?.options.map(
+          (o, j) => o.label + (j + 1 === q.recommended ? "（推奨）" : ""),
+        ),
+      );
+    });
+    fireEvent.click(within(root).getByRole("button", { name: LABELS[option] }));
+    await act(async () => {
+      fireEvent.click(within(root).getByTestId("hold-confirm-send"));
+    });
+    const posts = requests.filter((r) => r.method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(posts[0]?.url).toBe(url);
+    expect(JSON.parse(posts[0]?.body ?? "{}")).toEqual({ option, check });
+  },
+);
