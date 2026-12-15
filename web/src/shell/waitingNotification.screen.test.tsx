@@ -1,9 +1,14 @@
 import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { LiveState } from "../live/useLive.ts";
 import { nhBase, openAgents } from "../testing/agents.tsx";
 import { FakeEventSource, emptyStatus } from "../testing/fakes.ts";
 import { installNotification } from "../testing/notification.ts";
-import { WAITING_LABELS } from "./waiting.ts";
+import {
+  WAITING_LABELS,
+  fleetWaitingCount,
+  waitingEntries,
+} from "./waiting.ts";
 
 // あなた待ちが増えたらブラウザの通知で知らせる（枠を描いて確かめる）。#1823
 
@@ -157,6 +162,39 @@ afterEach(() => {
 });
 
 describe("増えたかの判定", () => {
+  it.each(["SV", "親"])(
+    "%s の保留が2時間後に回答待ちに移ると1件増え、同じ鍵で1回だけ通知する",
+    async (route) => {
+      const { created } = installNotification("granted");
+      const { reread } = await openTab({});
+      const id = route === "SV" ? "C-1" : "C-2";
+      const row = {
+        ...answer(id),
+        stalled: false,
+        wait_started_at: "2026-12-01T00:00:00Z",
+      };
+      await reread({}, route === "SV" ? [row] : []);
+      expect(created).toHaveLength(0);
+      const waiting = challenges(row);
+      const live = (fleet: Fleet) =>
+        ({ needsHuman: body(fleet), fleetError: null }) as LiveState;
+      const next = live(waiting);
+      const nh = next.needsHuman?.workspaces[0]?.needs_human;
+      if (!nh) throw new Error("alpha の待ちがありません");
+      expect(waitingEntries(nh).answer).toEqual([row]);
+      expect(fleetWaitingCount(live({}), "alpha")).toBe(0);
+      expect(fleetWaitingCount(next, "alpha")).toBe(1);
+      await reread(waiting);
+      await reread(waiting);
+      expect(created).toHaveLength(1);
+      expect(created[0]?.title).toContain("あなた待ち: 回答");
+      const key = JSON.stringify(["alpha", "answer", id]);
+      expect(created[0]?.options.tag).toBe(
+        `flywheel-waiting:${JSON.stringify([key])}`,
+      );
+    },
+  );
+
   it.each(["rate_limited", "interrupted"])(
     "AC-73cbf050: %s が2時間後に待ちに上がると通知と待ちのトーストが1回ずつ出る",
     async (reason) => {
