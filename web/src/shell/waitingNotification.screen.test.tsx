@@ -721,6 +721,7 @@ describe("止まったまま", () => {
           listLoaded: true,
           data: {},
           questions: null,
+          reloadQuestions: async () => {},
           revision: {},
           loadError: null,
           fleetError: null,

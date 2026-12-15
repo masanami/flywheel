@@ -96,3 +96,30 @@ it("ボタンで選べない選択肢は、名前と「対話で伝えてくだ�
   );
   expect(screen.queryByRole("button")).toBeNull();
 });
+
+it.each([undefined, null, "", 123])(
+  "照合値が無効なら説明と対話の案内だけを表示する（%s）",
+  (check) => {
+    render(
+      <HoldOptions
+        hold={{
+          hold_id: "H-1",
+          check: check as string,
+          options: [
+            {
+              id: "o1",
+              label: "はい",
+              description: "表示します",
+              button: true,
+            },
+          ],
+        }}
+        state={state}
+      />,
+    );
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByText("はい")).toBeVisible();
+    expect(screen.getByText("表示します")).toBeVisible();
+    expect(screen.getByText("対話で伝えてください")).toBeVisible();
+  },
+);

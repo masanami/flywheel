@@ -132,6 +132,7 @@ test("#1551: AI が対応中の区分は判断待ちに含めず、特別な問�
     .click();
   const rows = page.getByTestId("waiting-rows");
   await expect(rows.locator(":scope > li")).toHaveCount(4);
+  for (const row of await rows.locator(":scope > li").all()) await openRow(row);
   await expect(rows).toContainText("区切り");
   await expect(rows).toContainText("仕様の下書き");
   await expect(rows).toContainText("足すと上限を超えるので、足してよいか");
@@ -255,7 +256,10 @@ test("#1551: 再取得で問いが読めなくても課題は残り、判断待�
     },
   );
   await page.clock.fastForward(60_000);
-  await expect(answer.getByRole("link")).toHaveText(["新しい問い", "詳細"]);
+  await expect(answer.getByRole("link")).toHaveText(["詳細"]);
+  await expect(answer.locator(".waiting-question-body")).toHaveText(
+    "新しい問い",
+  );
   await expect(answer.getByTestId("question-waited")).toHaveCount(1);
   await expect(rail.getByTestId("waiting-count")).toHaveText("9");
 
@@ -730,7 +734,7 @@ for (const colorScheme of ["light", "dark"] as const) {
 
 const betaUrl = "/?mock=waiting#/a/beta/waiting";
 
-test("#1791: 仕様の下書きの問いの行には回答ボタンが出ず、「問いの詳細を見る」で課題の詳細へ移り、詳細で問いごとの中身を読んで答えられる", async ({
+test("#1791: 仕様の下書きの問いの行には回答ボタンが出ず、「詳細」で課題の詳細へ移り、詳細で問いごとの中身を読んで答えられる", async ({
   page,
 }) => {
   await page.goto(betaUrl);
@@ -746,8 +750,8 @@ test("#1791: 仕様の下書きの問いの行には回答ボタンが出ず、�
   // 「詳細」のリンクと二重にならない
   await expect(
     row.getByRole("link", { name: "詳細", exact: true }),
-  ).toHaveCount(0);
-  await row.getByRole("link", { name: "問いの詳細を見る" }).click();
+  ).toHaveCount(1);
+  await row.getByRole("link", { name: "詳細" }).click();
   await expect(page).toHaveURL(/#\/a\/beta\/challenges\/C-4/);
   const frame = page.locator(".detail-question");
   const questions = frame.getByTestId("spec-questions");
@@ -780,4 +784,50 @@ test("#1791: 通常の選択肢つきの問いの行では、選択肢の名前�
   await expect(row.getByText("この案で分ける")).toHaveCount(1);
   await buttons.first().click();
   await expect(row.getByTestId("hold-confirm")).toBeVisible();
+});
+
+test("375pxで長文をキーボードで開閉し、空行と末尾までリンクなしで読める", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(url);
+  const row = page.locator('.waiting-row[data-kind="answer"]');
+  await expect(row).toBeVisible();
+  const body = `背景です。\n\n${"A1".repeat(100)}表示時間は数秒です。`;
+  await page.evaluate(async (question) => {
+    const path = "/src/api/client.ts";
+    const { api } = (await import(path)) as { api: ApiClient };
+    const r = await api.questions();
+    r.questions = r.questions
+      .filter((q) => q.workspace === "alpha" && q.challenge_id === "C-28")
+      .slice(0, 1)
+      .map((q) => ({ ...q, question, question_title: "お知らせを表示するか" }));
+    api.questions = async () => r;
+  }, body);
+  await page.clock.fastForward(60000);
+  const button = row.getByRole("button", { name: /お知らせを表示するか/ });
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await expect(row).not.toContainText("背景です");
+  await button.press("Enter");
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+  const content = row.locator(".waiting-question-body");
+  expect((await row.textContent())?.split(body)).toHaveLength(2);
+  expect((await row.textContent())?.split("お知らせを表示するか")).toHaveLength(
+    2,
+  );
+  await expect(content).toHaveCSS("white-space", "pre-wrap");
+  expect(
+    await content.evaluate(
+      (el) =>
+        !el.closest("a,[role=link]") &&
+        !el.querySelector("a,[role=link]") &&
+        el.scrollWidth <= el.clientWidth &&
+        el.getBoundingClientRect().right <= 375 &&
+        el.getBoundingClientRect().left >= 0 &&
+        document.documentElement.scrollWidth <= 375,
+    ),
+  ).toBe(true);
+  await button.press("Space");
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await expect(content).toHaveCount(0);
 });
