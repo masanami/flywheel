@@ -1,4 +1,8 @@
-import type { CARD_ACTION_CODES, StatusNeedsHuman } from "../api/types.gen.ts";
+import type {
+  CARD_ACTION_CODES,
+  StatusNeedsHuman,
+  Stuck,
+} from "../api/types.gen.ts";
 import { COMPLETION_CHECK_LABEL } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 
@@ -15,6 +19,7 @@ export const WAITING_KINDS = [
   "triage",
   "slot",
   "halted_cycle",
+  "stuck",
 ] as const;
 export type WaitingKind = (typeof WAITING_KINDS)[number];
 
@@ -28,7 +33,23 @@ export const WAITING_LABELS: Record<WaitingKind, string> = {
   triage: "トリアージ",
   slot: "スロットの片付け",
   halted_cycle: "止まったサイクル",
+  stuck: "止まったまま",
 };
+
+// 行と通知は同じ対象を指す。循環の ID は core が数値昇順に並べて返す。
+export function stuckTarget(agent: string, entry: Stuck) {
+  const cycle =
+    entry.reason === "dependency_cycle" ? entry.challenge_ids : undefined;
+  const id =
+    entry.reason === "release_checks"
+      ? entry.operation_id
+      : (cycle ?? entry.challenge_id);
+  return {
+    key: JSON.stringify([agent, "stuck", entry.reason, id]),
+    challengeId: cycle?.[0] ?? entry.challenge_id,
+    title: cycle?.join("、") || entry.challenge_title,
+  };
+}
 
 // 種類のまとまり。承認の 3 種（計画・完了・不可逆操作）は同じまとまりで、ほかはまとまりを持たない。
 // 種類の印の属性 data-kind-group に、この値をそのまま渡す。
@@ -94,6 +115,7 @@ export function waitingEntries(nh: StatusNeedsHuman) {
     slot: nh.slots,
     // 予算の増額（budget）とは別。サイクルの終わった理由が budget・stalled・error のとき core が 1 件返す。
     halted_cycle: nh.halted_cycles,
+    stuck: nh.stuck ?? [],
   };
 }
 
@@ -109,6 +131,7 @@ export function waitingCounts(nh: StatusNeedsHuman): WaitingCounts {
     triage: entries.triage.length,
     slot: entries.slot.length,
     halted_cycle: entries.halted_cycle.length,
+    stuck: entries.stuck.length,
   };
 }
 

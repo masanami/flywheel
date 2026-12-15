@@ -10,7 +10,8 @@ export const PARENT_REASON = "親のエージェントの番";
 export const SUPERVISOR_REASON = "スーパーバイザーが確認中";
 export const SLOT_ACTION = "対話の欄で相談する";
 // 見出しの下の 1 行の説明（試作 v8 の turn.html）。並びは種類の順なので「大きい順」とは書かない。
-export const WAITING_LEAD = "行を押すと中身と推奨が出て、そこでだけ押せます。";
+export const WAITING_LEAD =
+  "行を押すと中身と推奨が出て、そこでだけ押せます。「止まったまま」の行は課題の詳細を開きます。";
 // ブラウザの通知の許可の案内（見出しの下）。
 export const NOTIFICATION_GUIDE =
   "計画の承認・完了確認・回答・main マージの承認の待ちが増えたら、OS の通知で知らせます。";
@@ -39,6 +40,7 @@ export const DISPLAY_KINDS: readonly WaitingKind[] = [
   "triage",
   "slot",
   "halted_cycle",
+  "stuck",
 ];
 
 // 課題の出どころ（core の ChallengeSource）のうち、改修の提案。
@@ -84,6 +86,7 @@ export const CATEGORY_OF: Record<WaitingKind, WaitingCategory> = {
   triage: "other",
   slot: "other",
   halted_cycle: "other",
+  stuck: "other",
 };
 
 // 種類の札の塗りの色（12-08 の決定: 完了確認＝青み・問い＝人の番の橙・計画＝AI の紫・提案とその他＝無色寄り）。
@@ -111,6 +114,7 @@ export const OTHER_LABELS: Partial<Record<WaitingKind, string>> = {
   triage: "分類",
   slot: "スロットの片付け",
   halted_cycle: "止まったサイクル",
+  stuck: "止まったまま",
 };
 
 export const STALLED_LABEL = "停滞中";
