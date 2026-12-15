@@ -176,6 +176,7 @@ function MessageView({
 
 // 共通の枠の右の、選んだエージェントの対話の欄。たたんだ状態は枠（Shell）が持つ。
 export function ChatPanel({
+  waitingRevision,
   live,
   agentName,
   open,
@@ -189,6 +190,7 @@ export function ChatPanel({
   lock,
   unlock,
 }: {
+  waitingRevision?: number;
   live: LiveState;
   agentName: string;
   open: boolean;
@@ -203,8 +205,12 @@ export function ChatPanel({
   lock: () => boolean;
   unlock: () => void;
 }) {
-  const { result, reload } = useScreenData(live, agentName, () =>
-    api.chat(agentName),
+  const { result, reload } = useScreenData(
+    live,
+    agentName,
+    () => api.chat(agentName),
+    [],
+    waitingRevision,
   );
   const [error, setError] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(false);
