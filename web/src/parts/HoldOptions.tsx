@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { api } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
 import type { Hold, HoldOption } from "../api/types.gen.ts";
@@ -15,7 +15,7 @@ export const CONFIRM_SEND = "この内容で答える";
 // ボタンで答えられる形か。選択肢があり、照合の値を受け取っているときだけ。
 // 「ボタンで選べるか」の判定は core が返す option.button の値（画面では判定しない）。
 export const hasOptions = (h: Pick<Hold, "options" | "check">): boolean =>
-  h.options.length > 0 && (h.check ?? "") !== "";
+  h.options.length > 0 && typeof h.check === "string" && h.check !== "";
 
 export interface HoldAnswerState {
   busy: boolean;
@@ -32,11 +32,14 @@ export function useHoldAnswer(
   onChanged: () => void,
   onAnswered?: (holdId: string, option: string) => void,
 ): HoldAnswerState {
+  const sending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const answer = useCallback(
     async (holdId: string, option: string, check: string) => {
+      if (sending.current) return;
+      sending.current = true;
       setBusy(true);
       setNotice(null);
       setError(null);
@@ -50,6 +53,7 @@ export function useHoldAnswer(
           setError(errorMessage(e));
         }
       } finally {
+        sending.current = false;
         setBusy(false);
       }
       onChanged();
@@ -94,7 +98,7 @@ export function HoldOptions({
           const showDescription =
             o.description !== "" && o.description.trim() !== o.label.trim();
           // ボタンで選べる選択肢は、名前をボタンのラベルにだけ出し（見出しを重ねない）、説明は補足としてボタンの下に出す。
-          return o.button === true ? (
+          return hasOptions(hold) && o.button === true ? (
             <li key={o.id} className="card" data-option={o.id}>
               <button
                 type="button"
