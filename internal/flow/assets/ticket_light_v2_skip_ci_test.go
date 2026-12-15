@@ -11,7 +11,8 @@ import (
 )
 
 // flywheel#2010（skip_ci_on_push）の範囲は ticket-light-v2 だけ。ほかのフローの定義と、コミット・取り込みの衝突を解く指示文は変えない。
-// 値は、impl 系の 5 つの逸脱のゲートに delegate_inputs を足した（C-162 S1）後の SHA256SUMS の値（ticket-light-v2.yaml だけが skip_ci の区切りで変わる）。
+// sync-resolve.md は #2083 で関連ファイルの扱いを更新した後の値。
+// ほかの値は、impl 系の 5 つの逸脱のゲートに delegate_inputs を足した（C-162 S1）後の SHA256SUMS の値（ticket-light-v2.yaml だけが skip_ci の区切りで変わる）。
 func TestSkipCIOnPushLeavesTheOtherFlowDefinitionsAndPromptsUnchanged(t *testing.T) {
 	for name, want := range map[string]string{
 		"impl-codex.yaml":             "008b599889340dccf0987d668c72bb3d5fa3ad115769797670cec8b9f90ab58e",
@@ -24,7 +25,7 @@ func TestSkipCIOnPushLeavesTheOtherFlowDefinitionsAndPromptsUnchanged(t *testing
 		"spec-draft-v2.yaml":          "f02dc5657bf6e9d45ef749b44356022d15d7eab1c53d6aa0047f9505389b1030",
 		"spec-draft.yaml":             "1b118f1a472b783fe110f78b8f67bd1453c99e3fa6c9e243992b6647ace07992",
 		"prompts/ticket-commit.md":    "17f6f6b04503d1af6e98de45845e865acd6f63875b9d7ef3182fbc670fcae68e",
-		"prompts/sync-resolve.md":     "4223c9176d287e1264e936545c66050aadbbe096a29efa7a6c6761a316f84b59",
+		"prompts/sync-resolve.md":     "860bdffb6bddd6fb4ce398830d38ed5c91e0da65986991df207cbb07839b603a",
 	} {
 		sum := sha256.Sum256(readEmbedded(t, name))
 		if got := hex.EncodeToString(sum[:]); got != want {

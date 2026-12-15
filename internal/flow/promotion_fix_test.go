@@ -25,6 +25,11 @@ type promotionRun struct {
 
 func newPromotionRun(t *testing.T, codex bool) *promotionRun {
 	t.Helper()
+	return preparePromotionRun(t, codex, nil)
+}
+
+func preparePromotionRun(t *testing.T, codex bool, setup func(string)) *promotionRun {
+	t.Helper()
 	p := &promotionRun{t: t, codex: codex, flow: "merge-to-default"}
 	if codex {
 		p.cx = newCodexTicketFixture(t)
@@ -44,6 +49,9 @@ echo "promotion-red-output"
 exit 1
 `, 0755)
 	writeFile(t, filepath.Join(f.repo, ".claude-harness", "promotion-gate.json"), `{"command":["./gate.sh"]}`, 0644)
+	if setup != nil {
+		setup(f.repo)
+	}
 	git(t, f.repo, "add", ".")
 	git(t, f.repo, "commit", "-qm", "integration")
 	git(t, f.repo, "push", "-q", "origin", f.branch)
