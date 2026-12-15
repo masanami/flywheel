@@ -19,6 +19,34 @@ type Stuck struct {
 	ChallengeIDs        []string // dependency_cycle
 }
 
+// stuckDependencyCycles は輪の先頭の課題の食い違いだけを使い、輪ごとに 1 件返す。
+// 担当の振り分け前の人待ちと actionable を合わせると、P4 を含む未完了の全課題になる。
+func stuckDependencyCycles(discrepancies []Discrepancy, actionable, humanChallenges []Challenge) []Stuck {
+	var out []Stuck
+	var unfinished map[string]bool
+	for _, d := range discrepancies {
+		if len(d.ChallengeIDs) == 0 || d.ChallengeID != d.ChallengeIDs[0] {
+			continue
+		}
+		if unfinished == nil {
+			unfinished = make(map[string]bool, len(actionable)+len(humanChallenges))
+			for _, c := range actionable {
+				unfinished[c.ID] = true
+			}
+			for _, c := range humanChallenges {
+				unfinished[c.ID] = true
+			}
+		}
+		for _, id := range d.ChallengeIDs {
+			if unfinished[id] {
+				out = append(out, Stuck{Reason: "dependency_cycle", ChallengeID: d.ChallengeID, ChallengeIDs: d.ChallengeIDs})
+				break
+			}
+		}
+	}
+	return out
+}
+
 func listStuck(ctx context.Context, tx *sql.Tx, actionable []Challenge, approved []IrreversibleOperation, now time.Time, thresholds waitingThresholds) ([]Stuck, error) {
 	var out []Stuck
 	for _, c := range actionable {
