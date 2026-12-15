@@ -114,13 +114,14 @@ function KindTag({ action, proposal }: { action: string; proposal: boolean }) {
   );
 }
 
-// 答えを待っている問いの保留（種類が親が直接行うの保留は、問いに数えない）。
+// 親の保留は、core がカードに回答操作を出した時点で問いに含める。
 const openQuestionHolds = (show: ShowCardResponse): Hold[] =>
   show.holds.filter(
     (h) =>
       h.answer === null &&
       h.closed_at === null &&
-      h.kind !== HOLD_KIND_PARENT_DIRECT,
+      (h.kind !== HOLD_KIND_PARENT_DIRECT ||
+        show.card.next_human_actions.includes("answer_question")),
   );
 
 // この区画が下書きづくりの保留の所を出すか。出すなら、仕様の文書を開く口はその所に置く。
@@ -189,9 +190,9 @@ export function Waiting({
     (h) => h.answer === null && h.closed_at === null,
   );
   const questions = openQuestionHolds(show);
-  const parentDirect = openHolds.some(
-    (h) => h.kind === HOLD_KIND_PARENT_DIRECT,
-  );
+  const parentDirect =
+    !actions.includes("answer_question") &&
+    openHolds.some((h) => h.kind === HOLD_KIND_PARENT_DIRECT);
   // 開いている問いがすべてボタンで答えられるなら、ターミナルの回答の案内は出さない（タスクの詳細と同じ）。
   const guideActions =
     questions.length > 0 && questions.every((h) => hasOptions(h))
