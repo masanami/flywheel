@@ -14,13 +14,13 @@ import (
 // 値は、この区切りの前の SHA256SUMS の値（ticket-light-v2.yaml だけが変わる）。
 func TestSkipCIOnPushLeavesTheOtherFlowDefinitionsAndPromptsUnchanged(t *testing.T) {
 	for name, want := range map[string]string{
-		"impl-codex.yaml":             "0c532a4e981d6a91d2e171e2ee2cdb5697c03afebbe474d140edc1a4589d3451",
-		"impl-heavy-codex.yaml":       "722fa676fb4d82dd63aae926269498d9c9f42a8daa9e31e706b087a844708f69",
+		"impl-codex.yaml":             "e034e362b3abbf065743bf33f28b8da830018731b017c60b669f50247613bb26",
+		"impl-heavy-codex.yaml":       "4c01b170370fa495279540f5a26533b0be9a8dc3f0a58f1e124ac8a85667a346",
 		"impl-heavy.yaml":             "258e64b2e359e26b6b67b9cf06ab954de4cd155e777be242c03e2f6736a86297",
 		"impl-minimal.yaml":           "aff01df06be71fbc831a5c61e00c1278f033b08e65fdd7c63a69666384900f89",
-		"merge-to-default-codex.yaml": "63f3c5a33177522c3d6cd1822f13caa0297943806d0994a30b304da8021e5b73",
+		"merge-to-default-codex.yaml": "a80528406cbafc03a80e625b6c818bb39a677481fdebee7eccd176b50c737ade",
 		"merge-to-default.yaml":       "4c133dcd0fe28ef5d441636a0de52731dbaaf4d98520de40824e6857b275d2a0",
-		"spec-draft-codex.yaml":       "b1990c781dd7b056f1f3905333dfd1aebea98a008084db4f1ea24342dc157152",
+		"spec-draft-codex.yaml":       "a4a7b934a4ba787a3a28f1cbff38a42af76c83b3c8ebda6373abe1a8c10c2e84",
 		"spec-draft-v2.yaml":          "f02dc5657bf6e9d45ef749b44356022d15d7eab1c53d6aa0047f9505389b1030",
 		"spec-draft.yaml":             "1b118f1a472b783fe110f78b8f67bd1453c99e3fa6c9e243992b6647ace07992",
 		"prompts/ticket-commit.md":    "17f6f6b04503d1af6e98de45845e865acd6f63875b9d7ef3182fbc670fcae68e",

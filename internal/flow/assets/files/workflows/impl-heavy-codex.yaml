@@ -21,8 +21,8 @@ inputs:
   challenge_issue:  { type: integer }  # 課題の取り込み元の Issue。uses_integration が true のとき、タスクの PR は Refs で書く（閉じるのは昇格の PR）
   previous_branch:  { type: string }  # 委譲し直すときの前の実行のブランチ。あれば作業ブランチをこの名前に固定し、残った作業ツリーを引き継ぐ
 models:
-  main: gpt-6.2-sol
-  implementer: gpt-6.2-sol
+  main: gpt-6.3-astra
+  implementer: gpt-6.3-astra
   peer: opus                        # Claude の別系統レビュー（peer-review）だけが使う
 efforts:
   main: high
