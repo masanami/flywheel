@@ -353,7 +353,10 @@ it("AC-221: 全画面を操作しても fetch は GET と許可表の POST（承
     }),
   );
   await waitFor(() => expect(requests.length).toBeGreaterThan(5));
-  const posts = () => requests.filter((r) => r.method === "POST");
+  const posts = () =>
+    requests.filter(
+      (r) => r.method === "POST" && !r.url.endsWith("/chat/waiting"),
+    );
   // 承認が 1 回と、サイクルを回すのが 2 つのエージェント × 「その他」の画面。
   await waitFor(() => expect(posts()).toHaveLength(3));
   // 承認の操作で記録した要求に POST …/approve が実際に現れる
@@ -374,7 +377,7 @@ it("AC-221: 全画面を操作しても fetch は GET と許可表の POST（承
     /^\/api\/v1\/workspaces\/[^/]+\/challenges\/[^/]+\/(approve|reject)$/,
     /^\/api\/v1\/workspaces\/[^/]+\/cycle$/,
     // 対話の欄（#1002）の書き込み。確認への答えと、閉じた会話の続き（#1288）を含む
-    /^\/api\/v1\/workspaces\/[^/]+\/chat\/(messages|stop|new)$/,
+    /^\/api\/v1\/workspaces\/[^/]+\/chat\/(messages|stop|new|waiting)$/,
     /^\/api\/v1\/workspaces\/[^/]+\/chat\/prompts\/\d+\/answer$/,
     /^\/api\/v1\/workspaces\/[^/]+\/chat\/sessions\/[^/]+\/resume$/,
     // 画面のボタンで受ける操作（区切り S4d-2）: 選ぶだけの回答・取り込み・サイクルを止める

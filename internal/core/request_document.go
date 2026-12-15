@@ -43,8 +43,11 @@ const provisionalByRecommendationSchemaVersion = 73
 // provisionalCorrectionSchemaVersion は列 provisional_decision.correction_effect・correction_challenge_id を足したストアのスキーマ版（0074）。
 const provisionalCorrectionSchemaVersion = 74
 
+// chatWaitingSchemaVersion は待ちの知らせと仮決めの問いの印を足した版。
+const chatWaitingSchemaVersion = 75
+
 // holdQuestionTitleSchemaVersion は hold.question_title を追加した版。
-const holdQuestionTitleSchemaVersion = 75
+const holdQuestionTitleSchemaVersion = 76
 
 // RequestDocumentKind は課題の要求の文書の種類（どこから読んだ文書か）。
 type RequestDocumentKind string

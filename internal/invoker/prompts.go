@@ -140,7 +140,8 @@ var judgmentPromptLimit = map[string]int{
 	// 節「仕様づくりの後」を節「要求の文書」に置き換え、節「要求を区切りに分けるとき」の 1 つ目へ --request-file を足し、冒頭から仕様づくりを外した差（430 バイト。docs/features/request-document.md）だけ上げた 6845 にした（天井は 6912）。
 	// 節「要求の文書」へ要求づくりの手順に従う行を足し、重複の言い回しを削った本文（6901 バイト）に余白 300 バイトを足すと天井を超えるので、天井の 6912 にした。
 	// 入力の区画に「flywheel の文」の説明の 1 行（284 バイト。docs/features/chat-speaks-first.md S1）を足した本文（7185 バイト）が天井の 6912 を超えるので、7200 に上げた。
-	"chat.md": 7200,
+	// 節「仮決めの確認」（docs/features/chat-speaks-first.md S2）を足した分（616 バイト）だけ上げた。
+	"chat.md": 7816,
 	// chat_requirements.md は、対話の欄の指示に chat.md の本文に続けて渡す要求づくりの手順。本文（3707 バイト）に余白 300 バイトを足した値。
 	"chat_requirements.md": 4007,
 }

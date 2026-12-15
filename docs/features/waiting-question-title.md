@@ -734,7 +734,7 @@
 ### 入力例の読み方
 
 - **作成と保存**では、S の入力を経路名とケース名で示す。valid は前後に空白を付けた有効値、missing はキーなし、null は明示的な null、number は 123、array は「案」1件の配列。保存値は原則として一覧を読み直して照合する。接続ツールでは C が JSON の復号を、S が復号後の値を受ける保存経路を検証する。GR の definition は定義から関門を開き、record は開いた記録を直接復元する。
-- **画面**の H-1、H-2、混在例、再取得失敗例、不正文字列4例は「検証方法」を参照。課題 URL は `#/a/alpha/challenges/C-1`、回答の基点は `/api/v1/workspaces/alpha/challenges/C-1/holds/`。送と詳では全 POST を抽出し、件数、URL、JSON を別々に比較する。
+- **画面**の H-1、H-2、混在例、再取得失敗例、不正文字列4例は「検証方法」を参照。課題 URL は `#/a/alpha/challenges/C-1`、回答の基点は `/api/v1/workspaces/alpha/challenges/C-1/holds/`。送では待ち通知用の `/chat/waiting` を除く操作の POST、詳では全 POST を抽出し、件数、URL、JSON を別々に比較する。
 - **取得順**では、消の「空」は空配列、「対象外」は全件が人待ちでない応答。「全体」「回答後」「409」はそれぞれ全体更新、回答成功直後、回答拒否直後の問い取得が失敗する場合。逆の入力は先発経路、先発成功、後発成功の順。先発の応答を保留し、後発の結果を反映してから解放する。
 
 ### 出力契約と判断点
@@ -862,12 +862,12 @@
 | AC-856e4186 | 99 | `internal/core/browse.go#ListUnansweredHoldsFor`<br>`internal/view/browse.go#FromUnansweredHold` | AQ | 保存後に閉じて GET | question_title が表示するか |
 | AC-30a12e13 | 100 | `internal/core/browse.go#ListUnansweredHoldsFor`<br>`internal/view/browse.go#FromUnansweredHold` | AQ | 保存後に閉じて GET | title が課題名 |
 | AC-05d29a73 | 101 | `internal/core/browse.go#ListUnansweredHoldsFor`<br>`internal/view/browse.go#FromUnansweredHold` | AQ | 保存後に閉じて GET | question が背景です。×50から改行後の末尾まで一致 |
-| AC-38a7f4e1 | 102 | `internal/core/internal/store/migrations/0075_hold_question_title.sql#question_title`<br>`internal/core/browse.go#ListUnansweredHoldsFor`<br>`internal/view/browse.go#FromUnansweredHold` | AQ L | 版73を移行 | old の未回答の question_title は JSON null |
+| AC-38a7f4e1 | 102 | `internal/core/internal/store/migrations/0076_hold_question_title.sql#question_title`<br>`internal/core/browse.go#ListUnansweredHoldsFor`<br>`internal/view/browse.go#FromUnansweredHold` | AQ L | 版73を移行 | old の未回答の question_title は JSON null |
 | AC-c8031459 | 103 | `internal/core/export.go#Export`<br>`internal/core/export.go#importTx` | E | 新旧2保留を同版に復元 | 再出力がバイト一致、表示するかと null を保持 |
 | AC-bf15394f | 104 | `internal/core/export.go#importTx` | L | 版65〜73 / import | 全保留に question_title = nil を加えた期待行と一致 |
-| AC-af96c507 | 105 | `internal/core/internal/store/migrations/0075_hold_question_title.sql#question_title`<br>`internal/core/export.go#importTx`<br>`internal/core/export.go#Export` | L | 版65〜73 / migrate・import | 全3行の question が移行前と一致 |
-| AC-b047cc24 | 106 | `internal/core/internal/store/migrations/0075_hold_question_title.sql#question_title`<br>`internal/core/export.go#importTx`<br>`internal/core/export.go#Export` | L | 版65〜73 / migrate・import | 全3行の options が順序を含め一致 |
-| AC-4295ea96 | 107 | `internal/core/internal/store/migrations/0075_hold_question_title.sql#question_title`<br>`internal/core/export.go#importTx`<br>`internal/core/export.go#Export` | L | 版65〜73 / migrate・import | 全3行の回答記録を含む行全体が一致 |
+| AC-af96c507 | 105 | `internal/core/internal/store/migrations/0076_hold_question_title.sql#question_title`<br>`internal/core/export.go#importTx`<br>`internal/core/export.go#Export` | L | 版65〜73 / migrate・import | 全3行の question が移行前と一致 |
+| AC-b047cc24 | 106 | `internal/core/internal/store/migrations/0076_hold_question_title.sql#question_title`<br>`internal/core/export.go#importTx`<br>`internal/core/export.go#Export` | L | 版65〜73 / migrate・import | 全3行の options が順序を含め一致 |
+| AC-4295ea96 | 107 | `internal/core/internal/store/migrations/0076_hold_question_title.sql#question_title`<br>`internal/core/export.go#importTx`<br>`internal/core/export.go#Export` | L | 版65〜73 / migrate・import | 全3行の回答記録を含む行全体が一致 |
 | AC-1d95c5e5 | 108 | `internal/core/browse.go#ListUnansweredHoldsFor`<br>`internal/core/approval.go#ExecuteAnswer` | L | 両経路で再読した H-1 | 非空 check と o1 で ExecuteAnswer が成功し回答ははい |
 | AC-eb8d47a9 | 109 | `internal/core/hold_answer_ui.go#holdCheckValue` | AC | title / 表示するか→通知を出すか | GET の新旧 check が等しい |
 | AC-a690e260 | 110 | `internal/core/hold_answer_ui.go#checkUIAnswer`<br>`internal/server/hold_answer.go#holdAnswerHandler` | AC | title / 旧 check と o1 | HTTP 200、はい・o1 を記録 |
@@ -942,10 +942,10 @@
 | AC-b6900258 | 164 | `web/src/screens/waiting/WaitingScreen.tsx#expandedTitle` | 同 | 同題・同じ T-7 | H-1 と H-2 の h3 に各保留 ID |
 | AC-6b94a452 | 165 | `web/src/parts/HoldOptions.tsx#useHoldAnswer`<br>`web/src/api/client.ts#answerHold` | 送 | 通常 H-2 はい | 唯一の URL は基点＋H-2/answer |
 | AC-00b4473a | 166 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 通常 H-2 はい | JSON 全体が `{"option":"o2","check":"chk-2"}` |
-| AC-8bb4fa10 | 167 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 通常 H-2 はい | 確認1回で requests の全 POST が1件 |
+| AC-8bb4fa10 | 167 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 通常 H-2 はい | 確認1回で requests の操作の POST が1件 |
 | AC-30389771 | 168 | `web/src/parts/HoldOptions.tsx#useHoldAnswer`<br>`web/src/api/client.ts#answerHold` | 送 | 通常 H-1 はい | 唯一の URL は基点＋H-1/answer |
 | AC-3039012e | 169 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 通常 H-1 はい | JSON 全体が `{"option":"o1","check":"chk-1"}` |
-| AC-c2bb31a3 | 170 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 通常 H-1 はい | 確認1回で requests の全 POST が1件 |
+| AC-c2bb31a3 | 170 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 通常 H-1 はい | 確認1回で requests の操作の POST が1件 |
 
 ### 確認状態と回答後の表示
 
@@ -979,7 +979,7 @@
 | AC-d2dc3d20 | 191 | `web/src/screens/waiting/WaitingScreen.tsx#QuestionBody` | 送 | 旧形式 H-1 null | 行全体で末尾までの全文が1回 |
 | AC-782c3ec2 | 192 | `web/src/parts/HoldOptions.tsx#useHoldAnswer`<br>`web/src/api/client.ts#answerHold` | 送 | 旧形式 H-1 はい | 唯一の URL は基点＋H-1/answer |
 | AC-6efc4032 | 193 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 旧形式 H-1 はい | JSON 全体が `{"option":"o1","check":"chk-1"}` |
-| AC-066db050 | 194 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 旧形式 H-1 はい | 確認1回で requests の全 POST が1件 |
+| AC-066db050 | 194 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 旧形式 H-1 はい | 確認1回で requests の操作の POST が1件 |
 
 ### 初回失敗・対象なし・全体更新失敗
 
@@ -1058,7 +1058,7 @@
 | AC-a8a3f7bf | 255 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 送 | 一部選択不可 H-2 はい=false | H-2 いいえで確認操作が出る |
 | AC-31675401 | 256 | `web/src/parts/HoldOptions.tsx#useHoldAnswer`<br>`web/src/api/client.ts#answerHold` | 送 | 一部選択不可 H-2 いいえ | 唯一の URL は基点＋H-2/answer |
 | AC-8e98d739 | 257 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 一部選択不可 H-2 いいえ | JSON 全体が `{"option":"o1","check":"chk-2"}` |
-| AC-3ef3a289 | 258 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 一部選択不可 H-2 いいえ | 確認1回で requests の全 POST が1件 |
+| AC-3ef3a289 | 258 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 一部選択不可 H-2 いいえ | 確認1回で requests の操作の POST が1件 |
 | AC-c14aacb9 | 259 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 選 | chk-1・はい true、いいえ false | 唯一の選択ボタンがはい |
 | AC-5b361e4b | 260 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 選 | chk-1・いいえの button 欠落 | 選択ボタンははいだけ |
 | AC-fdf37bf9 | 261 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 選 | chk-1・いいえの button 欠落 | いいえの li に対話で伝えてください |
@@ -1108,13 +1108,13 @@
 | AC-222f4f52 | 300 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 送 | 下書き混在・通常 H-1 | はいといいえの両方が有効 |
 | AC-838880e0 | 301 | `web/src/parts/HoldOptions.tsx#useHoldAnswer`<br>`web/src/api/client.ts#answerHold` | 送 | 下書き混在 H-1 はい | 唯一の URL は基点＋H-1/answer |
 | AC-9a2253c8 | 302 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 下書き混在 H-1 はい | JSON 全体が `{"option":"o1","check":"chk-1"}` |
-| AC-7122a6e3 | 303 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 下書き混在 H-1 はい | 確認1回で requests の全 POST が1件 |
+| AC-7122a6e3 | 303 | `web/src/parts/HoldOptions.tsx#HoldOptions`<br>`web/src/parts/HoldOptions.tsx#useHoldAnswer` | 送 | 下書き混在 H-1 はい | 確認1回で requests の操作の POST が1件 |
 
 ### 送信中と拒否後の扱い
 
 | 識別 | 番号 | 実装 | 試験 | 入力・操作 | 検証項目 |
 |---|---:|---|---|---|---|
-| AC-e0aa9d42 | 304 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 送 | 各送信例・選択直後 | 確認前の全 POST は0件 |
+| AC-e0aa9d42 | 304 | `web/src/parts/HoldOptions.tsx#HoldOptions` | 送 | 各送信例・選択直後 | 確認前の操作の POST は0件 |
 | AC-b22e011f | 305 | `web/src/parts/HoldOptions.tsx#useHoldAnswer` | 遅 | 応答保留中に再押下・開閉 | 選択無効を維持、応答前後の POST は1件 |
 | AC-6b5b54bf | 306 | `web/src/parts/HoldOptions.tsx#useHoldAnswer`<br>`web/src/parts/HoldOptions.tsx#HoldAnswerNotices` | 拒 | H-1 の回答409 | hold-changed に問いか選択肢が変わっていました |
 | AC-be6edc9d | 307 | `web/src/parts/HoldOptions.tsx#useHoldAnswer`<br>`web/src/live/useLive.ts#reloadQuestions` | 拒 | 409後に同じ H-1 を更新 | 再取得した本文「変更後」が出る |

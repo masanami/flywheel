@@ -12,10 +12,15 @@ import type { StatusNeedsHuman } from "../../api/types.gen.ts";
 import { buildWaitingRows } from "../../shell/waitingRows.ts";
 import {
   FakeEventSource,
+  type Recorded,
   emptyStatus,
   fixtures,
   installFakes,
 } from "../../testing/fakes.ts";
+
+// 枠が自動で送る待ちの知らせを除いて、画面の操作を数える。
+const isAction = (r: Recorded) =>
+  r.method === "POST" && !r.url.endsWith("/chat/waiting");
 
 beforeEach(() => {
   const m = document.createElement("meta");
@@ -144,7 +149,7 @@ it("横断の待ちを正本に、問いと AI の区分を合成し、再取得
     await screen.findByRole("link", { name: "タスク T-1 の詳細" }),
   ).toHaveAttribute("href", "#/a/beta/challenges/C-1/tasks/T-1");
   expect(heading()).toHaveTextContent("1 件");
-  expect(requests.filter((r) => r.method === "POST")).toEqual([]);
+  expect(requests.filter(isAction)).toEqual([]);
 });
 
 it("問いが取得できなくても課題を残し、架空の待ち時間を出さない", async () => {
@@ -381,7 +386,7 @@ it("同じ種類の API 順を維持し、食い違いは課題単位、予算�
   expect(
     screen.getByRole("textbox", { name: "オーケストレーターへの文" }),
   ).toHaveValue("");
-  expect(requests.filter((r) => r.method === "POST")).toEqual([]);
+  expect(requests.filter(isAction)).toEqual([]);
 });
 
 const approvalSummary = (version: number) => ({
@@ -664,14 +669,12 @@ it("承認の版が変わっていたら承認せずに知らせ、読み直し�
   fireEvent.click(await within(row).findByRole("button", { name: "承認" }));
   await within(row).findByText(/計画が変わりました/);
   expect(screen.queryByTestId("waiting-done")).toBeNull();
-  expect(requests.filter((r) => r.method === "POST")).toHaveLength(1);
+  expect(requests.filter(isAction)).toHaveLength(1);
   // 読み直した版 6 の要約を読み、次の承認はその版で送られる
   expect(requests.filter((r) => r.url === APPROVAL).length).toBeGreaterThan(1);
   fireEvent.click(within(row).getByRole("button", { name: "承認" }));
   await waitFor(() =>
-    expect(requests.filter((r) => r.method === "POST").at(-1)?.body).toBe(
-      '{"version":6}',
-    ),
+    expect(requests.filter(isAction).at(-1)?.body).toBe('{"version":6}'),
   );
 });
 
@@ -808,7 +811,7 @@ it("ボタンで選べる選択肢が無い問いには、ボタンの代わり�
   expect(
     screen.getByRole("textbox", { name: "オーケストレーターへの文" }),
   ).toBeInTheDocument();
-  expect(requests.filter((r) => r.method === "POST")).toEqual([]);
+  expect(requests.filter(isAction)).toEqual([]);
 });
 
 it("仕様の下書きの保留（問いが複数）の行には回答のボタンも「対話の欄で答える」も出ず、「詳細」が課題の詳細へ移す。「詳細」のリンクは二重に出ない", async () => {
@@ -855,7 +858,7 @@ it("仕様の下書きの保留（問いが複数）の行には回答のボタ�
   const link = within(row).getByRole("link", { name: "詳細" });
   expect(link).toHaveAttribute("href", "#/a/alpha/challenges/C-1");
   expect(within(row).getAllByRole("link", { name: "詳細" })).toHaveLength(1);
-  expect(requests.filter((r) => r.method === "POST")).toEqual([]);
+  expect(requests.filter(isAction)).toEqual([]);
 });
 
 it("回数の上限で止まった仕様の下書きの保留（問いが 1 件）の行でも、「いまの下書きで計画へ進む」などのボタンは出ず、「詳細」へ誘導する", async () => {
@@ -905,7 +908,7 @@ it("回数の上限で止まった仕様の下書きの保留（問いが 1 件�
   );
   const link = within(row).getByRole("link", { name: "詳細" });
   expect(link).toHaveAttribute("href", "#/a/alpha/challenges/C-1");
-  expect(requests.filter((r) => r.method === "POST")).toEqual([]);
+  expect(requests.filter(isAction)).toEqual([]);
 });
 
 it("仕様の下書きの保留と通常の選択肢つきの問いが並ぶ行では、下書きの保留だけが誘導に替わり、通常の問いは行の中のボタンで答えられる", async () => {
@@ -1004,7 +1007,7 @@ it("#1574: 計画の承認の行の「却下」は理由が空の間は押せず
   fireEvent.change(reason, { target: { value: "範囲が広すぎる" } });
   fireEvent.click(button);
   await screen.findByText("「計画の課題」の計画を却下しました。");
-  const posts = requests.filter((r) => r.method === "POST");
+  const posts = requests.filter(isAction);
   expect(posts).toHaveLength(1);
   expect(posts[0]?.url).toBe("/api/v1/workspaces/alpha/challenges/C-2/reject");
   expect(JSON.parse(posts[0]?.body ?? "")).toEqual({
@@ -1059,7 +1062,7 @@ it("#1649: 改修の提案の行には「採用」「見送り」に加えて「
   fireEvent.change(reason, { target: { value: "もう要らない" } });
   fireEvent.click(button);
   await screen.findByText("「計画の課題」の計画を却下しました。");
-  const posts = requests.filter((r) => r.method === "POST");
+  const posts = requests.filter(isAction);
   expect(posts).toHaveLength(1);
   expect(posts[0]?.url).toBe("/api/v1/workspaces/alpha/challenges/C-2/reject");
   expect(JSON.parse(posts[0]?.body ?? "")).toEqual({
@@ -1094,14 +1097,13 @@ it("#1574: 却下の版が変わっていたら記録せずに知らせ、理由
   fireEvent.click(within(row).getByRole("button", { name: "却下" }));
   await within(row).findByText(/もう一度却下してください/);
   expect(screen.queryByTestId("waiting-done")).toBeNull();
-  expect(requests.filter((r) => r.method === "POST")).toHaveLength(1);
+  expect(requests.filter(isAction)).toHaveLength(1);
   fireEvent.click(within(row).getByRole("button", { name: "却下" }));
   await waitFor(() =>
-    expect(
-      JSON.parse(
-        requests.filter((r) => r.method === "POST").at(-1)?.body ?? "",
-      ),
-    ).toEqual({ version: 6, reason: "理由" }),
+    expect(JSON.parse(requests.filter(isAction).at(-1)?.body ?? "")).toEqual({
+      version: 6,
+      reason: "理由",
+    }),
   );
 });
 
@@ -1227,7 +1229,7 @@ it("#1575: 提案の行の「見送り」は理由なしで押せ、版と理由
   expect(screen.queryByTestId("waiting-done")).toBeNull();
   fireEvent.click(within(row).getByRole("button", { name: "見送り" }));
   await screen.findByText("「計画の課題」を見送りました。");
-  const posts = requests.filter((r) => r.method === "POST");
+  const posts = requests.filter(isAction);
   expect(posts.map((r) => JSON.parse(r.body ?? ""))).toEqual([
     { version: 5, reason: "" },
     { version: 6, reason: "" },
@@ -1496,7 +1498,7 @@ async function showQuestions(questions: unknown[], title = challenge.title) {
     group,
     data,
     refresh,
-    posts: () => requests.filter((r) => r.method === "POST"),
+    posts: () => requests.filter(isAction),
   };
 }
 

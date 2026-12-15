@@ -32,7 +32,6 @@ export { LOADING_TEXT };
 // 画面の枠組み: 左の列（エージェント）・上の帯と本文（1 つの列）・右の対話の欄（上端から下端まで）。
 export function Shell({ live }: { live: LiveState }) {
   const [route, go] = useHashRoute();
-  const waitingAdded = useWaitingNotification(live);
   const agents = live.workspaces;
   const first = agents[0];
 
@@ -89,6 +88,10 @@ export function Shell({ live }: { live: LiveState }) {
         ? agent
         : undefined;
   const chatAgentName = chatAgent?.name;
+  const { added: waitingAdded, waitingRevision } = useWaitingNotification(
+    live,
+    chatAgentName,
+  );
   // 知らせを使う部品の相手は、いつも対話の欄の相手と同じなので、ここで 1 回だけ読む。
   const notices = useNoticesSource(live, chatAgentName ?? null);
   const openAndFocus = useCallback(
@@ -197,6 +200,7 @@ export function Shell({ live }: { live: LiveState }) {
               ) : null}
               <ChatPanel
                 key={chatAgent.name}
+                waitingRevision={waitingRevision}
                 width={chatWidth}
                 text={drafts.get(chatAgent.name) ?? ""}
                 updateText={(update) => updateDraft(chatAgent.name, update)}

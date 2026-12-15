@@ -1520,6 +1520,18 @@ export interface ChatPostViewing {
   task_id?: string;
 }
 
+export interface ChatWaitingRequest {
+  returned?: boolean;
+  waiting: ChatWaitingItem[] | null;
+}
+
+export interface ChatWaitingItem {
+  challenge_id: string | null;
+  challenge_title: string | null;
+  key: string;
+  kind_label: string;
+}
+
 export interface ChatPostResponse {
   addition_id?: number | null;
   id: number;
