@@ -15,12 +15,17 @@ import (
 
 // SV の仮決めを直す操作（docs/features/supervisor-provisional-decisions.md の「直す（S2）」）を、実ストアで確かめる。
 
+const pdDonePlanBody = "通知をまとめて送る計画"
+
 // pdDoneStore は課題 C-1（完了確認の承認を経て完了。本番反映の操作を持つ）と、そこへ種まきした未確認の仮決め n 件を持つストア。
 func pdDoneStore(t *testing.T, n int) *Store {
 	t.Helper()
 	s := newStoreForTest(t)
 	fixedActor(t, "alice")
 	c, _, _ := setUpChallengeAwaitingCompletionWithOperations(t, s)
+	coretest.Exec(t, s.workspace,
+		`INSERT INTO task_plan (challenge_id, version, body, created_at) VALUES (?, 1, ?, ?)`,
+		mustParseChallengeID(t, c.ID), pdDonePlanBody, "2026-01-01T00:00:00.000Z")
 	seedPDs(t, s, n)
 	if got, _, err := approveCompletion(t, s, c.ID, false, verifiedAttestationForTest(t, c.ID)); err != nil || got.Status != StatusDone {
 		t.Fatalf("approveCompletion = %+v, %v; want done", got, err)
@@ -248,6 +253,9 @@ func TestProvisionalCorrect_DoneChallengeLeavesTheOriginalUntouched(t *testing.T
 	orig, err := s.GetChallenge(ctx, "C-1")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(orig.Plans) != 1 || orig.Plans[0].Version != 1 || orig.Plans[0].Body != pdDonePlanBody {
+		t.Fatalf("original plans = %+v, want version 1 with body %q", orig.Plans, pdDonePlanBody)
 	}
 	if len(orig.Operations) == 0 {
 		t.Fatal("the original challenge has no operations, want the seeded ones")

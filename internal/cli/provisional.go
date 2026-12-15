@@ -129,5 +129,5 @@ func runProvisionalCorrect(a Args) (any, error) {
 	if d.CorrectionChallengeID != nil {
 		line += "\t" + *d.CorrectionChallengeID
 	}
-	return textOutput{json: view.ProvisionalDecisionResponse{ProvisionalDecision: view.FromProvisionalDecisionWithStatus(*d)}, text: line + "\n"}, nil
+	return textOutput{json: view.FromProvisionalDecisionWithStatus(*d), text: line + "\n"}, nil
 }
