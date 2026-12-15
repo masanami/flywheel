@@ -103,6 +103,7 @@ export interface StatusNeedsHuman {
   budget_exhausted: BudgetExhausted[];
   challenges: Challenge[];
   discrepancies: Discrepancy[];
+  halted_cycles: HaltedCycle[];
   holds?: StatusHold[];
   operations: Operation[];
   slots: Slot[];
@@ -157,6 +158,13 @@ export interface Discrepancy {
   source_key?: string;
   stalled: boolean;
   task_id?: string;
+  wait_started_at: string | null;
+}
+
+export interface HaltedCycle {
+  cycle_id: string;
+  end_reason: string;
+  stalled: boolean;
   wait_started_at: string | null;
 }
 

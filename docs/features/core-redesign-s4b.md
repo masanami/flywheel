@@ -132,7 +132,7 @@ S4b は大きいので、3 つのスライスに分けて、1 回ごとに実装
 | `child_question`（S4b-3 で足す） | `answer`・`escalate` |
 | `plan_approval`（任せるモードの計画の承認。保留には渡さず、判断点の入力と対処の記録にだけ使う） | `approve_plan`・`escalate` |
 
-`approve_plan` は、手の閉じた一覧に足した 10 番目の手で、保留を閉じる手ではない。任せるモード（`delegated`）の、大きさ S・M の計画の承認待ちを、サイクルの段 `supervise` で SV が仮決めで承認する（承認は回答した者 `supervisor`・経路 `invoker`・方式 `none`）。上のほかの手と違い、計画の承認の出番だけで使い、ほかの止まり方では選べない。仕様は [任せるモードの計画の承認](delegate-mode-plan-approval.md)。
+`approve_plan` は、手の閉じた一覧に足した 10 番目の手で、保留を閉じる手ではない。任せるモード（`delegated`）の、大きさ S・M（条件つきで L）の計画の承認待ちを、サイクルの段 `supervise` で SV が仮決めで承認する（承認は回答した者 `supervisor`・経路 `invoker`・方式 `none`）。上のほかの手と違い、計画の承認の出番だけで使い、ほかの止まり方では選べない。仕様は [任せるモードの計画の承認](delegate-mode-plan-approval.md)。
 
 #### 事前に外す手
 

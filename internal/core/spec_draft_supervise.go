@@ -234,7 +234,7 @@ func (s *Store) writeSpecSupervisionActions(ctx context.Context, tx *sql.Tx, sv 
 		for k, q := range sv.questions {
 			remaining[k] = q.Question
 		}
-		if err := recordProvisionalDecisions(ctx, tx, id, remaining); err != nil {
+		if err := recordProvisionalDecisions(ctx, tx, id, remaining, nil); err != nil {
 			return err
 		}
 	}

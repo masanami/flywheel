@@ -794,6 +794,7 @@ func validateJ2OutputReason(data []byte, vc j2ValidationContext) (*j2ValidatedOu
 		v.DoneSpecLanding = vc.DoneSpecLanding
 		if vc.Criteria != nil {
 			v.Spec = addAcceptanceCriteria(v.Spec, *vc.Criteria)
+			v.Spec = addDeferredCriteria(v.Spec, raw.DeferredCriteria)
 		}
 	}
 	if vc.CheckSource {

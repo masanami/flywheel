@@ -11,6 +11,7 @@ package core
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"slices"
 	"sort"
 	"strings"
@@ -80,6 +81,9 @@ type Overview struct {
 	// NeedsHumanBudgetExhausted は実装枠の残りが 1 USD 未満の進行中の課題（challenge_id 昇順。
 	// status.needs_human.budget_exhausted。S2）。無ければ空スライス。
 	NeedsHumanBudgetExhausted []BudgetExhausted
+	// NeedsHumanHaltedCycles は、いちばん新しいサイクルが費用の上限・進まなくなった・エラーで終わっているときの 1 件（無ければ空スライス）。
+	// 次のサイクルが始まったら外れる。利用の上限・中断・ふつうの終わりでは出さない。タスクの予算の増額の待ち（NeedsHumanBudgetExhausted）とは別に数える。
+	NeedsHumanHaltedCycles []HaltedCycle
 	// WaitingExternal は CI の完了を待っている検証中の課題（status.waiting_external.challenges。S2）。
 	// GetOverviewFor は GitHub を呼ばないため空のまま返し、呼び出し元が ListWaitingExternal の結果を
 	// 入れる。
@@ -639,6 +643,10 @@ func overviewTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration, now ti
 	}
 	result.NeedsHumanBudgetExhausted = exhausted
 
+	if result.NeedsHumanHaltedCycles, err = listHaltedCycles(ctx, tx); err != nil {
+		return nil, err
+	}
+
 	if result.Waiting, err = buildOverviewWaiting(ctx, tx, &result, now); err != nil {
 		return nil, err
 	}
@@ -812,4 +820,41 @@ func listOverviewSpecDrafts(ctx context.Context, tx *sql.Tx) ([]OverviewSpecDraf
 		})
 	}
 	return out, rows.Err()
+}
+
+// HaltedCycle は、人の一覧に上がる止まったサイクル（いちばん新しいサイクルが end_reason の budget・stalled・error で終わっている）。
+type HaltedCycle struct {
+	CycleID   string
+	EndReason CycleEndReason
+	EndedAt   time.Time
+}
+
+// haltedCycleReasons は、人が手を入れないと進まないので人の一覧に上げる終わった理由。
+// rate_limited（時間で戻る）・interrupted（人が止めた）は入れない。
+var haltedCycleReasons = []CycleEndReason{CycleEndBudget, CycleEndStalled, CycleEndError}
+
+// listHaltedCycles は、いちばん新しいサイクル（個別の操作の周を除く。notIndividualOpFilter）が止まった理由で終わっていれば 1 件返す。
+// 判定は cycle の表の end_reason だけから導く。同じエージェントで次のサイクルが始まる（終わっていない行が最新になる）と外れる。
+func listHaltedCycles(ctx context.Context, tx *sql.Tx) ([]HaltedCycle, error) {
+	out := []HaltedCycle{}
+	var (
+		id     int64
+		ended  sql.NullString
+		reason sql.NullString
+	)
+	err := tx.QueryRowContext(ctx, `SELECT id, ended_at, end_reason FROM cycle WHERE `+notIndividualOpFilter+` ORDER BY id DESC LIMIT 1`).Scan(&id, &ended, &reason)
+	if errors.Is(err, sql.ErrNoRows) {
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !ended.Valid || !reason.Valid || !slices.Contains(haltedCycleReasons, CycleEndReason(reason.String)) {
+		return out, nil
+	}
+	at, err := parseTimestamp(ended.String)
+	if err != nil {
+		return nil, err
+	}
+	return append(out, HaltedCycle{CycleID: formatCycleID(id), EndReason: CycleEndReason(reason.String), EndedAt: at}), nil
 }

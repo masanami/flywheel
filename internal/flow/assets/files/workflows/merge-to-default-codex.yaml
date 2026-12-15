@@ -22,7 +22,7 @@ inputs:
   challenge_issue: { type: integer }               # 課題の取り込み元の Issue。作る PR の本文に Closes #N を必ず書く（本文が Closes: なし なら書かない）
   keep_open_issue: { type: integer }               # 範囲が一部だけの課題の取り込み元の Issue。昇格の PR の本文に Closes を書かず Refs #N を書く
 models:
-  main: gpt-6.2-sol
+  main: gpt-6.3-astra
 efforts:
   main: xhigh
 limits:

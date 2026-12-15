@@ -2,30 +2,24 @@ import type { StatusNeedsHuman } from "../api/types.gen.ts";
 import { OPERATION_KIND_LABELS } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { hrefOf } from "./route.ts";
-import { WAITING_LABELS, fleetWaiting, waitingEntries } from "./waiting.ts";
+import {
+  WAITING_LABELS,
+  type WaitingKind,
+  fleetWaiting,
+  waitingEntries,
+} from "./waiting.ts";
 
-// あなた待ちが増えたかの判定と、ブラウザの通知の文面・行き先（docs/features/waiting-browser-notification.md）。
-
-// 通知の対象は 4 種類だけ。release は、不可逆操作の承認のうち main マージ。
-type NotifiedKind =
-  | "plan_approval"
-  | "completion_approval"
-  | "answer"
-  | "release";
-
-const KIND_WORDS: Record<NotifiedKind, string> = {
-  plan_approval: WAITING_LABELS.plan_approval,
-  completion_approval: WAITING_LABELS.completion_approval,
-  answer: WAITING_LABELS.answer,
-  release: `${OPERATION_KIND_LABELS.release}の承認`,
-};
+// あなた待ち（人まで上がった待ち）が増えたかの判定と、ブラウザの通知の文面・行き先（docs/features/waiting-browser-notification.md）。
 
 export interface NotifiedWaiting {
-  // 同じ待ちかどうかの鍵（エージェント・種類・課題か操作の ID）。
+  // 同じ待ちかどうかの鍵（エージェント・種類・種類ごとの ID）。stalled・待ち始めた時刻は入れない。
   key: string;
   agent: string;
-  kind: NotifiedKind;
-  challengeId: string;
+  kind: WaitingKind;
+  // 通知の題に入れる種類の言葉（不可逆操作の承認は操作の種類の言葉に「の承認」を付ける）。
+  kindWord: string;
+  // 課題に結び付かない待ち（スロットの片付け）は null。
+  challengeId: string | null;
   // 横断のあなた待ちの課題の一覧から読めないときは null。
   challengeTitle: string | null;
 }
@@ -33,32 +27,50 @@ export interface NotifiedWaiting {
 // エージェントごとの、前に読めた対象の待ちの鍵。載っていないエージェントは、まだ一度も読めていない。
 export type WaitingBaseline = ReadonlyMap<string, ReadonlySet<string>>;
 
+// 要素の選び方は waitingEntries をそのまま使う（左の列・上の帯の件数と同じ数え方）。
 function notifiedOf(agent: string, nh: StatusNeedsHuman): NotifiedWaiting[] {
   const entries = waitingEntries(nh);
   const titles = new Map(nh.challenges.map((c) => [c.id, c.title]));
   const item = (
-    kind: NotifiedKind,
+    kind: WaitingKind,
     id: string,
-    challengeId: string,
+    challengeId: string | null,
+    kindWord = WAITING_LABELS[kind],
   ): NotifiedWaiting => ({
     key: JSON.stringify([agent, kind, id]),
     agent,
     kind,
+    kindWord,
     challengeId,
-    challengeTitle: titles.get(challengeId) || null,
+    challengeTitle: (challengeId && titles.get(challengeId)) || null,
   });
-  const byChallenge = [
-    "plan_approval",
-    "completion_approval",
-    "answer",
-  ] as const;
+  const operationWord = (kind: string) =>
+    `${(OPERATION_KIND_LABELS as Record<string, string>)[kind] ?? kind}の承認`;
   return [
-    ...byChallenge.flatMap((kind) =>
-      entries[kind].map((c) => item(kind, c.id, c.id)),
+    ...entries.plan_approval.map((c) => item("plan_approval", c.id, c.id)),
+    ...entries.completion_approval.map((c) =>
+      item("completion_approval", c.id, c.id),
     ),
-    ...entries.operation
-      .filter((o) => o.kind === "release")
-      .map((o) => item("release", o.id, o.challenge_id)),
+    ...entries.operation.map((o) =>
+      item("operation", o.id, o.challenge_id, operationWord(o.kind)),
+    ),
+    ...entries.answer.map((c) => item("answer", c.id, c.id)),
+    ...entries.discrepancy.map((d) =>
+      item("discrepancy", d.challenge_id, d.challenge_id),
+    ),
+    // 予算の増額は、同じ課題の別のタスクの枠が尽きたときも別の待ち。
+    ...entries.budget.map((b) =>
+      item(
+        "budget",
+        `${b.challenge_id}\u0000${b.task_id ?? ""}`,
+        b.challenge_id,
+      ),
+    ),
+    ...entries.triage.map((t) =>
+      item("triage", t.challenge_id, t.challenge_id),
+    ),
+    ...entries.slot.map((sl) => item("slot", sl.slot_id, null)),
+    ...entries.halted_cycle.map((h) => item("halted_cycle", h.cycle_id, null)),
   ];
 }
 
@@ -100,15 +112,19 @@ export function messageOf(
   const tag = `flywheel-waiting:${JSON.stringify(added.map((a) => a.key).sort())}`;
   if (added.length === 1) {
     return {
-      title: `あなた待ち: ${KIND_WORDS[first.kind]}`,
-      body: `${first.challengeTitle ?? first.challengeId}\n${first.agent}`,
+      title: `あなた待ち: ${first.kindWord}`,
+      body: `${first.challengeTitle ?? first.challengeId ?? ""}${first.challengeId ? "\n" : ""}${first.agent}`,
       tag,
-      href: hrefOf({
-        kind: "challenge",
-        name: first.agent,
-        id: first.challengeId,
-        view: "tree",
-      }),
+      href: hrefOf(
+        first.challengeId
+          ? {
+              kind: "challenge",
+              name: first.agent,
+              id: first.challengeId,
+              view: "tree",
+            }
+          : { kind: "agent", name: first.agent, screen: "waiting" },
+      ),
     };
   }
   const agents = [...new Set(added.map((a) => a.agent))];

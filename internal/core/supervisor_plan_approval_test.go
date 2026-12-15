@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// 任せるモード（agent.json の autonomy が delegated）で、SV が S/M の計画の承認待ちを承認するか上げるかを決める出番（止まり方 plan_approval）。
+// 任せるモード（agent.json の autonomy が delegated）で、SV が S・M・L の計画の承認待ちを承認するか上げるかを決める出番（止まり方 plan_approval）。
 // 実ストア（t.TempDir() の SQLite）と、core の JudgmentInvoker の差し替え（偽の判断の IF）で出力を与えて確かめる。
 
 type planApprovalFixture struct {
@@ -296,14 +296,7 @@ func TestPlanApprovalSV_Input_CarriesThePlanAndOffersOnlyTheTwoHands(t *testing.
 	}
 }
 
-// AC-7d452724・AC-ec3daab2: 大きさが L・null のときは SV を呼ばず、人の一覧に出る。
-func TestPlanApprovalSV_SizeL_NotCalled_NeedsHuman(t *testing.T) {
-	t.Parallel()
-	f := newPlanApprovalFixture(t)
-	id := f.awaiting(t, "l", paSized("L", 10, 5))
-	f.wantNotCalledAndNeedsHuman(t, id)
-}
-
+// AC-ec3daab2: 大きさが null のときは SV を呼ばず、人の一覧に出る（L は supervisor_plan_approval_l_test.go）。
 func TestPlanApprovalSV_SizeNull_NotCalled_NeedsHuman(t *testing.T) {
 	t.Parallel()
 	f := newPlanApprovalFixture(t)
@@ -811,8 +804,8 @@ func TestPlanApprovalSV_PlanVersionChangesDuringJudgment_RejectedStateChanged(t 
 	}
 }
 
-// 判断の間に、最新の版の大きさが S/M でなくなっても承認しない。
-func TestPlanApprovalSV_SizeBecomesLDuringJudgment_RejectedStateChanged(t *testing.T) {
+// 判断の間に、最新の版の大きさが S・M・L でなくなっても承認しない。
+func TestPlanApprovalSV_SizeBecomesNullDuringJudgment_RejectedStateChanged(t *testing.T) {
 	t.Parallel()
 	f := newPlanApprovalFixture(t)
 	id := f.awaiting(t, "race-size", paSpec(nil))
@@ -820,7 +813,7 @@ func TestPlanApprovalSV_SizeBecomesLDuringJudgment_RejectedStateChanged(t *testi
 	f.inv.onInvoke = func(in JudgmentLaunchInput) {
 		f.inputs = append(f.inputs, in)
 		cid, _ := parseChallengeID(id)
-		f.exec(t, `UPDATE task_plan SET spec = ? WHERE challenge_id = ? AND version = 1`, paSized("L", 10, 5), cid)
+		f.exec(t, `UPDATE task_plan SET spec = ? WHERE challenge_id = ? AND version = 1`, paSpec(func(m map[string]any) { m["size"] = nil }), cid)
 	}
 	f.stage(t)
 	if a := f.planAction(t, id); a.Result != ActionRejected || a.RejectReason == nil || *a.RejectReason != RejectStateChanged {

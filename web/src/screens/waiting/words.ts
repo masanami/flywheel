@@ -38,6 +38,7 @@ export const DISPLAY_KINDS: readonly WaitingKind[] = [
   "budget",
   "triage",
   "slot",
+  "halted_cycle",
 ];
 
 // 課題の出どころ（core の ChallengeSource）のうち、改修の提案。
@@ -82,6 +83,7 @@ export const CATEGORY_OF: Record<WaitingKind, WaitingCategory> = {
   budget: "other",
   triage: "other",
   slot: "other",
+  halted_cycle: "other",
 };
 
 // 種類の札の塗りの色（12-08 の決定: 完了確認＝青み・問い＝人の番の橙・計画＝AI の紫・提案とその他＝無色寄り）。
@@ -108,6 +110,7 @@ export const OTHER_LABELS: Partial<Record<WaitingKind, string>> = {
   budget: "予算の増額",
   triage: "分類",
   slot: "スロットの片付け",
+  halted_cycle: "止まったサイクル",
 };
 
 export const STALLED_LABEL = "停滞中";
