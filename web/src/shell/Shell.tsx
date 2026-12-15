@@ -32,7 +32,7 @@ export { LOADING_TEXT };
 // 画面の枠組み: 左の列（エージェント）・上の帯と本文（1 つの列）・右の対話の欄（上端から下端まで）。
 export function Shell({ live }: { live: LiveState }) {
   const [route, go] = useHashRoute();
-  useWaitingNotification(live);
+  const waitingAdded = useWaitingNotification(live);
   const agents = live.workspaces;
   const first = agents[0];
 
@@ -185,7 +185,10 @@ export function Shell({ live }: { live: LiveState }) {
               <div className="shell-body">{body}</div>
             </div>
             {/* 本文の列の右下（対話の欄の手前）に出す。作り直さない（自動で消さないトーストを、切り替えの間も持ち続ける）。 */}
-            <Toasts agentName={agent?.state === "ok" ? agent.name : null} />
+            <Toasts
+              agentName={agent?.state === "ok" ? agent.name : null}
+              waitingAdded={waitingAdded}
+            />
           </div>
           {chatAgent ? (
             <>

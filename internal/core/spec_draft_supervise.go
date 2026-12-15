@@ -243,7 +243,7 @@ func (s *Store) writeSpecSupervisionActions(ctx context.Context, tx *sql.Tx, sv 
 			// 答えを持つ記録は最後の 1 件だけ（呼び直しの前の記録は failed で、仮決めを書かない）。
 			byRecommendation = sv.byRecommendation
 		}
-		if err := recordProvisionalDecisions(ctx, tx, id, remaining, byRecommendation); err != nil {
+		if err := recordProvisionalDecisions(ctx, tx, id, remaining, nil, byRecommendation); err != nil {
 			return err
 		}
 	}

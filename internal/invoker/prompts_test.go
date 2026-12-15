@@ -210,7 +210,7 @@ func TestCheckPromptSizes_ExactLimitPasses_OneByteOverFails(t *testing.T) {
 		"j5.md":   18101,
 		"j6.md":   6583,
 		"j8.md":   8192,
-		"sv.md":   14766,
+		"sv.md":   15354,
 		"chat.md": 7200,
 
 		"chat_requirements.md": 4007,
@@ -1241,10 +1241,10 @@ func TestSVPrompt_AC359_HasNoStopKindValue(t *testing.T) {
 	}
 }
 
-// AC-360（S2b-3 で改め、続ける待ちの節で上げ、逸脱の待ちの節で上げた）: 上限の値は 14766 バイト（C-162 S2 で推奨と同じ答えの決まりを足した本文 14466 バイトに、余白 300 バイトを足した値）。
+// AC-360（S2b-3 で改め、続ける待ちの節で上げ、逸脱の待ちの節で上げ、S1b で計画の承認の出番の節を直して上げた）: 上限の値は 15354 バイト（C-162 S2 で推奨と同じ答えの決まりを足し、S1b の直しを合わせた本文 15054 バイトに、余白 300 バイトを足した値）。
 func TestSVPrompt_AC360_Limit(t *testing.T) {
-	if got := judgmentPromptLimit["sv.md"]; got != 14766 {
-		t.Errorf("sv.md limit = %d bytes, want 14766", got)
+	if got := judgmentPromptLimit["sv.md"]; got != 15354 {
+		t.Errorf("sv.md limit = %d bytes, want 15354", got)
 	}
 }
 
@@ -1328,4 +1328,22 @@ func TestSVPrompt_PlanApprovalSection_HasTheMustEscalateCases(t *testing.T) {
 	requirePhrases(t, "the plan approval section", section, "計画を承認する", "オーナーへ上げる", "範囲・達成条件から外れる",
 		"取り消せない操作", "推奨では範囲・達成条件・予算が決まらない", "好みを問う", "根拠を示せない", "迷ったら上げる")
 	requirePhrases(t, "the cannot-do list", promptSection(t, body, "## できないこと"), "計画は、下の節「計画の承認の出番」の手が選べる手にあるときだけ")
+}
+
+// 計画の承認の出番: 取り消せない操作をタスクに含むことを「必ず上げる場合」にしない（その操作は行う段で別に人の承認が要る）。
+// 大きさ L の入力の区画は、受け持たない基準を後回しにしてよいかを承認の根拠に含める。指示文は実行時の資材なので、文言を確かめてよい。
+func TestSVPrompt_PlanApproval_IrreversibleOpsAreNotAReasonToEscalate(t *testing.T) {
+	body, err := Instructions(core.JudgmentSV)
+	if err != nil {
+		t.Fatal(err)
+	}
+	section := promptSection(t, body, "## 計画の承認の出番")
+	if strings.Contains(section, "取り消せない操作（本番に届く切り替え・削除・外への送信）をタスクに含む") {
+		t.Errorf("the plan approval section still escalates for irreversible operations in the tasks:\n%s", section)
+	}
+	requirePhrases(t, "the plan approval section", section,
+		"計画にそれを含むことだけを理由に上げない",
+		"その操作を行う段で別に人の承認が要る",
+		"後回しにしてよいか",
+		"承認すると、受け持たない基準はそれぞれ課題として起票される")
 }

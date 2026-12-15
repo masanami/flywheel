@@ -37,7 +37,7 @@ const (
 	// StopKindSpecAttemptLimit は、下書きづくりの回数の上限に達して、問いが残った（保留の理由 spec_attempt_limit と同じ値）。
 	// 下書きづくりの保留には渡さない。
 	StopKindSpecAttemptLimit StopKind = "spec_attempt_limit"
-	// StopKindPlanApproval は、任せるモードで、計画の承認待ちの計画（S/M・枠内）をスーパーバイザーが読んで承認するか、オーナーへ上げるかを決める出番。
+	// StopKindPlanApproval は、任せるモードで、計画の承認待ちの計画（S・M・L・枠内）をスーパーバイザーが読んで承認するか、オーナーへ上げるかを決める出番。
 	// 保留を作らず、保留には渡さない。対処の記録は課題と計画の版を持つ（hold_id・task_id は null）。
 	StopKindPlanApproval StopKind = "plan_approval"
 )

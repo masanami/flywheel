@@ -66,7 +66,7 @@ func (s *Store) recordSupervisorAnswerAs(ctx context.Context, req supervisorHand
 		for i, q := range questions {
 			byRecommendation[i] = isDelegatedMode(req.Decl) && childAnswerMatchesRecommendation(q, answers[i].Answer)
 		}
-		return recordProvisionalDecisions(ctx, tx, id, nil, byRecommendation)
+		return recordProvisionalDecisions(ctx, tx, id, nil, nil, byRecommendation)
 	})
 	if err != nil {
 		return 0, false, classifyReadWriteErr(err)

@@ -93,21 +93,39 @@ func appendFollowupItems(ctx context.Context, tx *sql.Tx, rec *activityRecorder,
 // createFollowupChallenge は orig の「<元の課題>のフォローアップ」の課題を、本文 description・優先度 P4・状態 未分類で作り、
 // orig を前提の課題として付ける。作業ログには課題の create と、前提の dep_add を残す。
 func createFollowupChallenge(ctx context.Context, tx *sql.Tx, rec *activityRecorder, orig *Challenge, description string) (int64, error) {
-	title := orig.Title + followupChallengeTitleSuffix
+	p := PriorityP4
+	return insertFollowupOfChallenge(ctx, tx, rec, orig, orig.Title+followupChallengeTitleSuffix, description, &p)
+}
+
+// createDeferredCriterionChallenge は、計画で受け持たない受入基準 1 件の課題を、題名 title・本文 description で作る（出どころ followup・
+// followup_of は orig・状態 未分類・優先度は orig の値〔無ければ付けない〕）。orig を前提の課題として付け、作業ログには課題の create と、
+// 前提の dep_add を残す。既存の「<元の課題>のフォローアップ」の課題には足さない。題名が空・複数行なら ErrValidation。
+func createDeferredCriterionChallenge(ctx context.Context, tx *sql.Tx, rec *activityRecorder, orig *Challenge, title, description string) (int64, error) {
+	title = strings.TrimSpace(title)
+	if !followupItemTitleValid(title) {
+		return 0, ErrValidation
+	}
+	return insertFollowupOfChallenge(ctx, tx, rec, orig, title, description, orig.Priority)
+}
+
+// insertFollowupOfChallenge は、出どころ followup・followup_of が orig・状態 未分類の課題を作り（priority が nil なら優先度は付けない）、
+// orig を前提の課題として付ける。作業ログには課題の create と、前提の dep_add を残す。
+func insertFollowupOfChallenge(ctx context.Context, tx *sql.Tx, rec *activityRecorder, orig *Challenge, title, description string, priority *Priority) (int64, error) {
 	origID, _ := parseChallengeID(orig.ID)
 	followupOf := orig.ID
 	cid, _, err := insertChallengeRow(ctx, tx, rec.at, title, description, "", nil, rec.actor, ChallengeOriginFollowup, &followupOf, nil)
 	if err != nil {
 		return 0, err
 	}
-	p := PriorityP4
-	if _, err := tx.ExecContext(ctx, `UPDATE challenge SET priority = ? WHERE id = ?`, string(p), cid); err != nil {
-		return 0, err
-	}
 	after := createdChallengeAfter(title, description, "", nil, rec.actor)
 	after["origin"] = string(ChallengeOriginFollowup)
 	after["followup_of"] = followupOf
-	after["priority"] = string(p)
+	if priority != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE challenge SET priority = ? WHERE id = ?`, string(*priority), cid); err != nil {
+			return 0, err
+		}
+		after["priority"] = string(*priority)
+	}
 	if err := rec.record("challenge", cid, "create", nil, after); err != nil {
 		return 0, err
 	}

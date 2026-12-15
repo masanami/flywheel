@@ -25,7 +25,7 @@ test("#1563: 開いた時点で既にあった知らせはトーストになら�
   await expect(page.getByTestId("toast")).toHaveCount(0);
 });
 
-test("#1563 条件③: 開いた後の知らせは出て、× で先に閉じられる", async ({
+test("#1563 条件③・S2: 開いた後の止まったサイクルの知らせは出て、× で先に閉じられる", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/waiting");
@@ -36,7 +36,7 @@ test("#1563 条件③: 開いた後の知らせは出て、× で先に閉じら
   await push(page, {
     kind: "cycle_ended",
     cycle_id: "Y-9",
-    end_reason: "settled",
+    end_reason: "interrupted",
   });
   const toast = page.getByTestId("toast");
   await expect(toast).toHaveCount(1);
@@ -45,7 +45,9 @@ test("#1563 条件③: 開いた後の知らせは出て、× で先に閉じら
   await expect(toast).toHaveCount(0);
 });
 
-test("#1563 条件③: 正常な知らせは数秒で消える", async ({ page }) => {
+test("S2: ふつうに終わったサイクル・タスクの追加・main マージの知らせはトーストにならない", async ({
+  page,
+}) => {
   await page.goto("/#/a/alpha/waiting");
   await expect(
     page.getByRole("heading", { name: /^あなた待ち/ }),
@@ -56,11 +58,17 @@ test("#1563 条件③: 正常な知らせは数秒で消える", async ({ page }
     cycle_id: "Y-10",
     end_reason: "settled",
   });
-  await expect(page.getByTestId("toast")).toHaveCount(1);
-  await expect(page.getByTestId("toast")).toHaveCount(0, { timeout: 12_000 });
+  await push(page, {
+    kind: "task_added",
+    challenge_id: "C-28",
+    added_count: 1,
+  });
+  await push(page, { kind: "released", challenge_id: "C-28" });
+  await page.waitForTimeout(1500);
+  await expect(page.getByTestId("toast")).toHaveCount(0);
 });
 
-test("#1563 条件②: 異常で終わったサイクルの知らせは自動では消えない", async ({
+test("#1563 条件②・S3: 中断で止まったサイクルの知らせは自動では消えない", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/waiting");
@@ -71,7 +79,7 @@ test("#1563 条件②: 異常で終わったサイクルの知らせは自動で
   await push(page, {
     kind: "cycle_ended",
     cycle_id: "Y-11",
-    end_reason: "error",
+    end_reason: "interrupted",
   });
   const toast = page.getByTestId("toast");
   await expect(toast).toHaveCount(1);
@@ -80,7 +88,7 @@ test("#1563 条件②: 異常で終わったサイクルの知らせは自動で
   await expect(toast).toHaveCount(1);
 });
 
-test("#1563 条件①: スーパーバイザーが上げた知らせはトーストに加えて、同じ課題の行が「あなた待ち」にある", async ({
+test("S2: スーパーバイザーが上げた知らせはトーストにならず、同じ課題の行が「あなた待ち」にある", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/waiting");
@@ -98,18 +106,14 @@ test("#1563 条件①: スーパーバイザーが上げた知らせはトース
     challenge_id: id,
     challenge_title: "上げられた課題",
   });
-  const toast = page.getByTestId("toast");
-  await expect(toast).toContainText("スーパーバイザーがあなたへ上げました");
-  await expect(toast.getByRole("link")).toHaveAttribute(
-    "href",
-    new RegExp(`challenges/${id}`),
-  );
+  await page.waitForTimeout(1500);
+  await expect(page.getByTestId("toast")).toHaveCount(0);
   await expect(
     rows.locator(`:scope > li[data-challenge-id="${id}"]`).first(),
   ).toBeVisible();
 });
 
-test("#1736: 幅 360px で、長い題名の知らせも画面の幅に収まり、ページ全体を横にスクロールさせない", async ({
+test("#1736: 幅 360px で、止まったサイクルの知らせ（案内の文が長い）も画面の幅に収まり、ページ全体を横にスクロールさせない", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 800 });
@@ -119,9 +123,9 @@ test("#1736: 幅 360px で、長い題名の知らせも画面の幅に収まり
   ).toBeVisible();
   await page.waitForTimeout(1000);
   await push(page, {
-    kind: "supervisor_escalated",
-    challenge_id: "C-28",
-    challenge_title: "区切りの無い長い題名".repeat(8) + "x".repeat(80),
+    kind: "cycle_ended",
+    cycle_id: "Y-12",
+    end_reason: "rate_limited",
   });
   const toast = page.getByTestId("toast");
   await expect(toast).toHaveCount(1);

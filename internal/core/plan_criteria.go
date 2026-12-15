@@ -202,6 +202,20 @@ func addAcceptanceCriteria(spec []byte, criteria planAcceptanceCriteria) []byte 
 	return append(out, '}')
 }
 
+// addDeferredCriteria は検査済みの出力の JSON の根へ、検査した受け持たない基準 deferred（0 件は空の配列）を
+// deferred_criteria として書く。出力が同じ名前の欄を書いていれば除いて、キーを 1 つにする。
+func addDeferredCriteria(spec []byte, deferred []j2RawDeferred) []byte {
+	if deferred == nil {
+		deferred = []j2RawDeferred{}
+	}
+	// 文字列と構造体だけの値なので、Marshal は失敗しない。
+	list, _ := json.Marshal(deferred)
+	spec = dropRootKey(spec, "deferred_criteria")
+	out := append([]byte{}, spec[:len(spec)-1]...)
+	out = append(append(out, `,"deferred_criteria":`...), list...)
+	return append(out, '}')
+}
+
 // AcceptanceCoverageHeading は計画の本文で、受入基準の受け持ちを出す節の見出し。
 const AcceptanceCoverageHeading = "受入基準の受け持ち"
 

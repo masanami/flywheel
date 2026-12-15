@@ -337,17 +337,157 @@ func TestProvisional_DeferRecordsNothing(t *testing.T) {
 	requireNoProvisional(t, f.s)
 }
 
-// 任せるモードで SV が行う計画の承認（approve_plan）は C-158 の受け持ちで、この機能では記録しない。
-func TestProvisional_ApprovePlanRecordsNothing(t *testing.T) {
+// AC-45c96d8a・AC-57178e7f: SV が S の計画を approve_plan で承認すると、種類 approve_plan の仮決めが 1 件（版の番号を含む decision・
+// 課題は承認した課題・task_id と question_index は null・questions は版と大きさの 1 件）記録される。
+func TestProvisional_ApprovePlanRecordsOnePendingDecisionWithTheVersion(t *testing.T) {
 	t.Parallel()
 	f := newPlanApprovalFixture(t)
-	f.awaiting(t, "s-plan", paSpec(nil))
+	id := f.awaiting(t, "s-plan", paSpec(nil))
 	f.approve("範囲と達成条件に収まる")
 	f.stage(t)
 	if n := f.countRows(t, `SELECT COUNT(*) FROM supervisor_action WHERE hand = 'approve_plan' AND result = 'executed'`); n != 1 {
 		t.Fatalf("executed approve_plan actions = %d, want 1", n)
 	}
+	got := pdAll(t, f.s)
+	if len(got) != 1 {
+		t.Fatalf("decisions = %+v, want 1", got)
+	}
+	d := got[0]
+	act := f.planAction(t, id)
+	if d.Kind != ProvisionalKindApprovePlan || d.Status != ProvisionalStatusPending || d.ChallengeID != id || d.TaskID != nil || d.QuestionIndex != nil ||
+		d.SupervisorActionID != act.ID || !reflect.DeepEqual(d.Questions, []string{"計画の版 1（大きさ S）を承認してよいか"}) ||
+		d.Decision != "計画の版 1 を承認した。\n範囲と達成条件に収まる" || !reflect.DeepEqual(d.Basis, act.Basis) {
+		t.Errorf("decision = %+v, want one approve_plan decision for %s with version 1", d, id)
+	}
+}
+
+// 大きさ M でも種類 approve_plan の仮決めが 1 件記録される。
+func TestProvisional_ApprovePlanSizeMRecordsTheSizeInTheQuestion(t *testing.T) {
+	t.Parallel()
+	f := newPlanApprovalFixture(t)
+	f.awaiting(t, "m-plan", paSized("M", 20, 10))
+	f.approve("収まる")
+	f.stage(t)
+	got := pdAll(t, f.s)
+	if len(got) != 1 || got[0].Kind != ProvisionalKindApprovePlan || !reflect.DeepEqual(got[0].Questions, []string{"計画の版 1（大きさ M）を承認してよいか"}) {
+		t.Fatalf("decisions = %+v, want one approve_plan decision of size M", got)
+	}
+}
+
+// 起票した課題の ID を渡したときの decision の組み立て（T4 が実際の起票でつなぐ）。起票が無ければ版の文だけで、添え書きは改行を挟んで続く。
+func TestProvisional_ApprovePlanDecisionTextWithFiledChallenges(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		filed []string
+		note  string
+		want  string
+	}{
+		"none":    {nil, "収まる", "計画の版 3 を承認した。\n収まる"},
+		"two":     {[]string{"C-7", "C-8"}, "収まる", "計画の版 3 を承認した。受け持たない受入基準 2 件を C-7・C-8 へ起票した。\n収まる"},
+		"no note": {[]string{"C-7"}, "", "計画の版 3 を承認した。受け持たない受入基準 1 件を C-7 へ起票した。"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := newLimitCase(t)
+			v := int64(3)
+			a, err := c.s.recordSupervisorAction(ctx, SupervisorActionInput{CycleID: c.cycID, ChallengeID: c.cid, StopKind: StopKindPlanApproval, PlanVersion: &v,
+				Hand: HandApprovePlan, Findings: "f", Note: tc.note, Result: ActionExecuted})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := c.s.db.Write(ctx, func(tx *sql.Tx) error {
+				return recordProvisionalDecisions(ctx, tx, a.ID, nil, &provisionalApproval{Size: "L", FiledChallengeIDs: tc.filed}, nil)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			got := pdAll(t, c.s)
+			if len(got) != 1 || got[0].Decision != tc.want || !reflect.DeepEqual(got[0].Questions, []string{"計画の版 3（大きさ L）を承認してよいか"}) {
+				t.Errorf("decisions = %+v, want decision %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// AC-a9a91ba1: 計画の承認の出番で SV が escalate を返したとき、仮決めは増えない。
+func TestProvisional_PlanApprovalEscalateRecordsNothing(t *testing.T) {
+	t.Parallel()
+	f := newPlanApprovalFixture(t)
+	f.awaiting(t, "esc", paSpec(nil))
+	f.inv.result = svResult(map[string]any{"hand": "escalate", "findings": "範囲を確かめた", "recommendation": "分けて承認する案を勧める"})
+	f.stage(t)
+	if n := f.countRows(t, `SELECT COUNT(*) FROM supervisor_action WHERE hand = 'escalate' AND result = 'executed'`); n != 1 {
+		t.Fatalf("executed escalate actions = %d, want 1", n)
+	}
 	requireNoProvisional(t, f.s)
+}
+
+// AC-06e9f9d9: 計画の承認の出番で SV が判断できなかった（結果 failed）とき、仮決めは増えない。
+func TestProvisional_PlanApprovalFailedRecordsNothing(t *testing.T) {
+	t.Parallel()
+	f := newPlanApprovalFixture(t)
+	id := f.awaiting(t, "fail", paSpec(nil))
+	f.inv.result = JudgmentLaunchOutput{Result: RunResultErrored, ErrorSummary: "boom"}
+	f.stage(t)
+	f.wantFailedRecord(t, id)
+	requireNoProvisional(t, f.s)
+}
+
+// AC-92950224: 種類 approve_plan の仮決めは provisional confirm で認められ、一覧（--all）の status が confirmed になる。
+func TestProvisional_ApprovePlanDecisionCanBeConfirmed(t *testing.T) {
+	t.Parallel()
+	f := newPlanApprovalFixture(t)
+	f.awaiting(t, "s-plan", paSpec(nil))
+	f.approve("収まる")
+	f.stage(t)
+	d, err := f.s.ConfirmProvisionalDecision(context.Background(), "PD-1", verifiedAttestationForTest(t, "PD-1"))
+	if err != nil || d.Status != ProvisionalStatusConfirmed || d.Kind != ProvisionalKindApprovePlan {
+		t.Fatalf("confirm = %+v, %v, want confirmed approve_plan", d, err)
+	}
+	if got := pdAll(t, f.s); len(got) != 1 || got[0].Status != ProvisionalStatusConfirmed {
+		t.Errorf("list --all = %+v, want one confirmed", got)
+	}
+}
+
+// AC-c122ad61・AC-b26c2f21・AC-5de61e89・AC-3cd710a9: 手ごとの decision の文を、定数ではなく文面そのものと照らす。
+func TestProvisional_DecisionTextsOfTheOtherHandsAreVerbatim(t *testing.T) {
+	t.Parallel()
+	c := newLimitCase(t)
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name string
+		in   SupervisorActionInput
+		want string
+	}{
+		{"split_followup", SupervisorActionInput{Hand: HandSplitFollowup, Note: "別に追う", Conditions: []SupervisorCondition{{Number: 1, Text: "条件"}}},
+			"この条件をフォローアップの課題へ回し、残りの条件で判定させた。\n別に追う"},
+		{"split_followup without note", SupervisorActionInput{Hand: HandSplitFollowup, Conditions: []SupervisorCondition{{Number: 1, Text: "条件"}}},
+			"この条件をフォローアップの課題へ回し、残りの条件で判定させた。"},
+		{"replan", SupervisorActionInput{Hand: HandReplan, Note: "NOTE"}, "計画を作り直す（課題を分類済へ戻した）。\nNOTE"},
+		{"replan without note", SupervisorActionInput{Hand: HandReplan}, "計画を作り直す（課題を分類済へ戻した）。"},
+		{"proceed", SupervisorActionInput{Hand: HandProceed, Note: "NOTE"}, "いまの下書きのまま計画へ進めた。\nNOTE"},
+		{"proceed without note", SupervisorActionInput{Hand: HandProceed}, "いまの下書きのまま計画へ進めた。"},
+		{"answer", SupervisorActionInput{Hand: HandAnswer, Questions: []SupervisorQuestion{{Question: "q", Answer: "答えの文そのもの"}}}, "答えの文そのもの"},
+	} {
+		in := tc.in
+		in.CycleID, in.ChallengeID, in.TaskID, in.StopKind, in.Findings, in.Result = c.cycID, c.cid, c.task, StopKindChildQuestion, "f", ActionExecuted
+		a, err := c.s.recordSupervisorAction(ctx, in)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if err := c.s.db.Write(ctx, func(tx *sql.Tx) error { return recordProvisionalDecisions(ctx, tx, a.ID, nil, nil, nil) }); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		var got string
+		if err := c.s.db.Read(ctx, func(tx *sql.Tx) error {
+			return tx.QueryRow(`SELECT decision FROM provisional_decision WHERE supervisor_action_id = ?`, a.ID).Scan(&got)
+		}); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if got != tc.want {
+			t.Errorf("%s: decision = %q, want %q", tc.name, got, tc.want)
+		}
+	}
 }
 
 // 補助の関数は、結果が executed でない対処・手が無い対処・対象の表に無い手の対処からは、答えを持っていても行を書かない。
@@ -367,7 +507,7 @@ func TestProvisional_HelperIgnoresActionsThatAreNotExecutedDecisions(t *testing.
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if err := c.s.db.Write(ctx, func(tx *sql.Tx) error { return recordProvisionalDecisions(ctx, tx, a.ID, nil, nil) }); err != nil {
+		if err := c.s.db.Write(ctx, func(tx *sql.Tx) error { return recordProvisionalDecisions(ctx, tx, a.ID, nil, nil, nil) }); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}

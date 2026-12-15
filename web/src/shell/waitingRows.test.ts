@@ -84,9 +84,10 @@ const all = {
   ],
   slots: [{ slot_id: "S-1", repo: "o/r" }],
   triage: [{ challenge_id: "C-7", run_id: "R-1", reason: "分類できない" }],
+  halted_cycles: [{ cycle_id: "Y-8", end_reason: "error" }],
 };
 
-it("AC-132〜AC-143 #805: 8 つの種類は決まった順に並び、課題に結び付く行は課題の詳細を指す。食い違いは課題ごとに 1 行", () => {
+it("AC-132〜AC-143 #805: 9 つの種類は決まった順に並び、課題に結び付く行は課題の詳細を指す。食い違いは課題ごとに 1 行", () => {
   const r = rows(all);
   expect(r.map((x) => x.kind)).toEqual([...WAITING_KINDS]);
   expect(Object.fromEntries(r.map((x) => [x.kind, x.href]))).toMatchObject({
@@ -95,6 +96,7 @@ it("AC-132〜AC-143 #805: 8 つの種類は決まった順に並び、課題に�
     budget: "#/a/alpha/challenges/C-6",
     triage: "#/a/alpha/challenges/C-7",
     slot: null,
+    halted_cycle: "#/a/alpha/waiting",
   });
   expect(r.find((x) => x.kind === "slot")?.title).toBe("S-1");
 });
@@ -179,4 +181,31 @@ it("失敗の上限で取り消した操作の行は、補足に取り消した�
     "失敗の上限で取り消し",
   );
   expect(mark({ last_execution_result: "head_changed" })).toBeUndefined();
+});
+
+it("件数に入り、行は予算の増額と別に、そのエージェントのあなた待ちへ向かう", async () => {
+  const { waitingCounts, waitingTotal } = await import("./waiting.ts");
+  const nh = {
+    ...emptyStatus.needs_human,
+    budget_exhausted: [],
+    halted_cycles: [
+      {
+        cycle_id: "Y-7",
+        end_reason: "budget",
+        stalled: false,
+        wait_started_at: "2026-12-14T00:00:00Z",
+      },
+    ],
+  } as StatusNeedsHuman;
+  const counts = waitingCounts(nh);
+  expect(counts.halted_cycle).toBe(1);
+  expect(counts.budget).toBe(0);
+  expect(waitingTotal(counts)).toBe(1);
+  const [row] = buildWaitingRows({ name: "alpha" }, nh, [], (id) => id);
+  expect(row).toMatchObject({
+    kind: "halted_cycle",
+    key: "halted_cycle:Y-7",
+    href: "#/a/alpha/waiting",
+    waitStartedAt: "2026-12-14T00:00:00Z",
+  });
 });

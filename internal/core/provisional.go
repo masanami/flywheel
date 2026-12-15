@@ -29,16 +29,18 @@ const (
 	ProvisionalKindProceed       ProvisionalKind = "proceed"
 	ProvisionalKindSplitFollowup ProvisionalKind = "split_followup"
 	ProvisionalKindReplan        ProvisionalKind = "replan"
+	ProvisionalKindApprovePlan   ProvisionalKind = "approve_plan"
 )
 
 // provisionalKindByHand は、仮決めとして記録する手と、その仮決めの種類（対象の手の表。1 か所）。
 // 後から種類を足すときは、ここへ行を足す。reverify・send_back・retry は計画や範囲を変えない機械的なやり直し、
-// escalate・defer はオーナーの代わりに決めていない、approve_plan は任せるモードで SV が行う操作（C-158 が受け持つ）ので、入れない。
+// escalate・defer はオーナーの代わりに決めていないので、入れない。approve_plan は任せるモードで SV が行う計画の承認（C-169 S1b）。
 var provisionalKindByHand = map[SupervisorHand]ProvisionalKind{
 	HandAnswer:        ProvisionalKindAnswer,
 	HandProceed:       ProvisionalKindProceed,
 	HandSplitFollowup: ProvisionalKindSplitFollowup,
 	HandReplan:        ProvisionalKindReplan,
+	HandApprovePlan:   ProvisionalKindApprovePlan,
 }
 
 // ProvisionalStatus は仮決めの確かめの状態。
@@ -103,6 +105,23 @@ type ProvisionalDecision struct {
 	ConfirmedQuote   *string
 }
 
+// provisionalApproval は、計画の承認（種類 approve_plan）の仮決めの行に写す承認の結果。種類 approve_plan の行だけが使う。
+type provisionalApproval struct {
+	// Size は承認した計画の大きさ（S・M・L）。
+	Size string
+	// FiledChallengeIDs は承認と同じ書き込みで起票した課題の ID（"C-<n>"）を作った順に並べたもの。起票が無ければ空。
+	FiledChallengeIDs []string
+}
+
+// provisionalDecisionApprovePlan は種類 approve_plan の行の決めたことの文（起票した課題があれば、その件数と ID を続ける）。
+func provisionalDecisionApprovePlan(version int64, filed []string) string {
+	d := fmt.Sprintf("計画の版 %d を承認した。", version)
+	if len(filed) > 0 {
+		d += fmt.Sprintf("受け持たない受入基準 %d 件を %s へ起票した。", len(filed), strings.Join(filed, "・"))
+	}
+	return d
+}
+
 // provisionalRow は挿入する 1 行。
 type provisionalRow struct {
 	questionIndex    *int
@@ -122,9 +141,10 @@ func withNote(decision, note string) string {
 
 // recordProvisionalDecisions は、書いたばかりの対処の記録 actionID から、仮決めの行を tx の中で書く（唯一の書き込み口）。
 // 結果が executed でない記録・手が無い記録・手が対象の表に無い記録では、何も書かない。remaining は proceed の行だけが使う
-// （残っていた下書きの問いの文の全部）。byRecommendation は種類 answer の行だけが使う（i 番目の問いの答えが、根拠の件数の検査を外して受けた
-// 推奨と同じ答えなら真。nil・範囲外は偽。ほかの種類の行は常に偽）。誤りは、呼び出し側のトランザクションを巻き戻すために返す。
-func recordProvisionalDecisions(ctx context.Context, tx *sql.Tx, actionID int64, remaining []string, byRecommendation []bool) error {
+// （残っていた下書きの問いの文の全部）。approval は approve_plan の行だけが使う（ほかの手では nil を渡す）。byRecommendation は種類 answer の行だけが使う
+// （i 番目の問いの答えが、根拠の件数の検査を外して受けた推奨と同じ答えなら真。nil・範囲外は偽。ほかの種類の行は常に偽）。
+// 誤りは、呼び出し側のトランザクションを巻き戻すために返す。
+func recordProvisionalDecisions(ctx context.Context, tx *sql.Tx, actionID int64, remaining []string, approval *provisionalApproval, byRecommendation []bool) error {
 	list, err := querySupervisorActions(ctx, tx, `WHERE id = ?`, actionID)
 	if err != nil {
 		return err
@@ -142,6 +162,13 @@ func recordProvisionalDecisions(ctx context.Context, tx *sql.Tx, actionID int64,
 	}
 	var rows []provisionalRow
 	switch kind {
+	case ProvisionalKindApprovePlan:
+		if a.PlanVersion == nil || approval == nil {
+			return fmt.Errorf("core: supervisor_action %d: approve_plan needs a plan version and an approval result", actionID)
+		}
+		rows = append(rows, provisionalRow{kind: kind,
+			questions: []string{fmt.Sprintf("計画の版 %d（大きさ %s）を承認してよいか", *a.PlanVersion, approval.Size)},
+			decision:  withNote(provisionalDecisionApprovePlan(*a.PlanVersion, approval.FiledChallengeIDs), a.Note)})
 	case ProvisionalKindAnswer:
 		for i, q := range a.Questions {
 			idx := i

@@ -1,7 +1,7 @@
 import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nhBase, openAgents } from "../testing/agents.tsx";
-import { FakeEventSource } from "../testing/fakes.ts";
+import { FakeEventSource, emptyStatus } from "../testing/fakes.ts";
 import { installNotification } from "../testing/notification.ts";
 import { WAITING_LABELS } from "./waiting.ts";
 
@@ -83,8 +83,17 @@ const body = (f: Fleet) => {
 // タブを開く。reread は、横断のあなた待ちを next（"fail" は取得の失敗）にして読み直させる。
 async function openTab(initial: Fleet, hash = "#/a/alpha/waiting") {
   let current: Fleet | "fail" = initial;
+  // alpha の status.supervisor_checking（SV が確認中の課題。needs-human には載らない）。
+  let checking: unknown[] = [];
   let served = 0;
   await openAgents([{ name: "alpha" }, { name: "beta" }], hash, {
+    "/api/v1/workspaces/alpha/status": () =>
+      new Response(
+        JSON.stringify({
+          ...emptyStatus,
+          supervisor_checking: { challenges: checking, count: checking.length },
+        }),
+      ),
     "/api/v1/needs-human": () => {
       served++;
       return current === "fail"
@@ -97,9 +106,10 @@ async function openTab(initial: Fleet, hash = "#/a/alpha/waiting") {
     await act(() => new Promise((r) => setTimeout(r, 20)));
   };
   await settle(0);
-  const reread = async (next: Fleet | "fail") => {
+  const reread = async (next: Fleet | "fail", sv: unknown[] = []) => {
     const before = served;
     current = next;
+    checking = sv;
     await act(async () => {
       FakeEventSource.latest.send({
         type: "workspace_changed",
@@ -158,14 +168,34 @@ describe("増えたかの判定", () => {
     ["AC-9756d90e: 計画の承認", { challenges: [plan("C-1")] }],
     ["AC-bd2b9072: 完了確認", { challenges: [completion("C-1")] }],
     ["AC-06b98d51: 回答", { challenges: [answer("C-1")] }],
-    [
-      "AC-831d22b9: main マージ（release）の承認",
-      { operations: [operation("OP-1")] },
-    ],
+    ["AC-41a1669c: 取り込み元の確認", { discrepancies: [discrepancy] } as Part],
+    ["AC-d5b572b6: 予算の増額", { budget_exhausted: [budget] } as Part],
+    ["AC-bef7e45c: トリアージ", { triage: [triage] } as Part],
+    ["AC-04bc28a5: スロットの片付け", { slots: [slot] } as Part],
   ])("%s の待ちが 1 件増えると、通知が 1 回出る", async (_, part) => {
     const { created } = installNotification();
     const { reread } = await openTab({});
     await reread({ alpha: part });
+    expect(created).toHaveLength(1);
+  });
+
+  it.each(["release", "delete", "external_send", "other"])(
+    "AC-711b6fbc: 承認できる不可逆操作（%s）の承認の待ちが 1 件増えると、通知が 1 回出る",
+    async (kind) => {
+      const { created } = installNotification();
+      const { reread } = await openTab({});
+      await reread({ alpha: { operations: [operation("OP-1", kind)] } });
+      expect(created).toHaveLength(1);
+    },
+  );
+
+  it("AC-e5874108: 同じ課題の別のタスクの予算の増額の待ちが増えると、通知が 1 回出る", async () => {
+    const { created } = installNotification();
+    const first = { ...budget, task_id: "T-1" };
+    const { reread } = await openTab({ alpha: { budget_exhausted: [first] } });
+    await reread({
+      alpha: { budget_exhausted: [first, { ...budget, task_id: "T-2" }] },
+    });
     expect(created).toHaveLength(1);
   });
 
@@ -179,26 +209,54 @@ describe("増えたかの判定", () => {
     });
   });
 
-  it.each(["delete", "external_send", "other"])(
-    "AC-2c4ed183: main マージ以外の不可逆操作（%s）の承認が増えても通知しない",
-    async (kind) => {
+  it.each([
+    ["cycle_only", { cycle_only: true }],
+    ["notification_only", { notification_only: true }],
+  ])(
+    "AC-4879def2: %s の取り込み元の確認が増えても通知しない",
+    async (_, flag) => {
       const { created } = installNotification();
       const { reread } = await openTab({});
       await expectSilent(reread, created, {
-        alpha: { operations: [operation("OP-1", kind)] },
+        alpha: { discrepancies: [{ ...discrepancy, ...flag }] },
       });
     },
   );
 
-  it.each([
-    ["AC-8e30005b: 取り込み元の確認", { discrepancies: [discrepancy] } as Part],
-    ["AC-13604fe1: 予算の増額", { budget_exhausted: [budget] } as Part],
-    ["AC-9b87f467: トリアージ", { triage: [triage] } as Part],
-    ["AC-00f664fc: スロットの片付け", { slots: [slot] } as Part],
-  ])("%s の待ちが増えても通知しない", async (_, part) => {
+  it("AC-95b47f21: SV が確認中の課題（人の一覧に無い）が増えても通知しない", async () => {
     const { created } = installNotification();
     const { reread } = await openTab({});
-    await expectSilent(reread, created, { alpha: part });
+    // 確認中の課題は needs-human の課題の一覧に載らない（status.supervisor_checking にだけ在る）。
+    const svChecking = answer("C-1");
+    await reread({ alpha: {} }, [svChecking]);
+    expect(created).toHaveLength(0);
+    // 確認中の課題が在る状態で別の待ちが増えたとき、出た通知はその 1 件だけ。
+    await reread(
+      { alpha: { challenges: [plan("C-99", "後から足した課題")] } },
+      [svChecking],
+    );
+    expect(created).toHaveLength(1);
+    expect(created[0]?.options.body).toContain("後から足した課題");
+  });
+
+  it("AC-f0344418: SV が確認中だった課題が、上がって回答の待ちに現れると通知が 1 回出る", async () => {
+    const { created } = installNotification();
+    const { reread } = await openTab({});
+    const svChecking = answer("C-1");
+    await reread({}, [svChecking]);
+    expect(created).toHaveLength(0);
+    // SV が上げた: status.supervisor_checking から外れ、needs-human の回答の待ちに現れる。
+    await reread(challenges(svChecking));
+    expect(created).toHaveLength(1);
+    expect(created[0]?.title).toBe(`あなた待ち: ${WAITING_LABELS.answer}`);
+  });
+
+  it("AC-a9783eba: 同じ待ちの停滞中の印だけが偽から真へ変わっても通知しない", async () => {
+    const { created } = installNotification();
+    const { reread } = await openTab({ alpha: { triage: [triage] } });
+    await expectSilent(reread, created, {
+      alpha: { triage: [{ ...triage, stalled: true }] },
+    });
   });
 
   it("AC-d3ef7923: 同じ課題が計画の承認待ちから完了確認待ちへ移ると、通知が 1 回出る", async () => {
@@ -208,14 +266,14 @@ describe("増えたかの判定", () => {
     expect(created).toHaveLength(1);
   });
 
-  it("AC-dc73a57c: 対象が 2 件と対象外が 1 件増えると、題の件数は 2", async () => {
+  it("AC-878a7301: 種類の違う待ちが 3 件増えると、題の件数は 3", async () => {
     const { created } = installNotification();
     const { reread } = await openTab({});
     await reread({
       alpha: { challenges: [plan("C-1"), answer("C-2")], slots: [slot] },
     });
     expect(created.map((n) => n.title)).toEqual([
-      "あなた待ちが 2 件増えました",
+      "あなた待ちが 3 件増えました",
     ]);
   });
 
@@ -266,27 +324,39 @@ describe("増えたかの判定", () => {
 
 describe("通知の中身", () => {
   it.each([
-    [WAITING_LABELS.plan_approval, plan("C-1")],
-    [WAITING_LABELS.completion_approval, completion("C-1")],
-    [WAITING_LABELS.answer, answer("C-1")],
+    [WAITING_LABELS.plan_approval, { challenges: [plan("C-1")] }],
+    [WAITING_LABELS.completion_approval, { challenges: [completion("C-1")] }],
+    [WAITING_LABELS.answer, { challenges: [answer("C-1")] }],
+    [WAITING_LABELS.discrepancy, { discrepancies: [discrepancy] }],
+    [WAITING_LABELS.budget, { budget_exhausted: [budget] }],
+    [WAITING_LABELS.triage, { triage: [triage] }],
+    [WAITING_LABELS.slot, { slots: [slot] }],
   ])(
-    "AC-3a8fe878: 1 件の通知の題は種類の言葉「%s」を含む",
-    async (word, item) => {
+    "AC-b54d1f1b: 1 件の通知の題は種類の言葉「%s」を含む",
+    async (word, part) => {
       const { created } = installNotification();
       const { reread } = await openTab({});
-      await reread(challenges(item));
+      await reread({ alpha: part as Part });
       expect(created[0]?.title).toBe(`あなた待ち: ${word}`);
     },
   );
 
-  it("AC-861a9a4e: main マージの承認の通知の題は「main マージの承認」を含む", async () => {
-    const { created } = installNotification();
-    const { reread } = await openTab({});
-    await reread({ alpha: { operations: [operation("OP-1")] } });
-    expect(created[0]?.title).toBe("あなた待ち: main マージの承認");
-  });
+  it.each([
+    ["release", "main マージ"],
+    ["delete", "削除"],
+    ["external_send", "外部送信"],
+    ["other", "その他"],
+  ])(
+    "AC-b6ab0aea: 不可逆操作（%s）の承認の通知の題は「%s の承認」を含む",
+    async (kind, word) => {
+      const { created } = installNotification();
+      const { reread } = await openTab({});
+      await reread({ alpha: { operations: [operation("OP-1", kind)] } });
+      expect(created[0]?.title).toBe(`あなた待ち: ${word}の承認`);
+    },
+  );
 
-  it("AC-a101c730: 1 件の通知の本文は課題の題名とエージェントの名前を含む", async () => {
+  it("AC-c8e2096b: 1 件の通知の本文は課題の題名とエージェントの名前を含む", async () => {
     const { created } = installNotification();
     const { reread } = await openTab({});
     await reread({ beta: { challenges: [plan("C-1", "通知を足す")] } });
@@ -294,7 +364,7 @@ describe("通知の中身", () => {
     expect(created[0]?.options.body).toContain("beta");
   });
 
-  it("AC-e4ebb9bc: 課題の題名を読めないとき、本文は課題の ID を含む", async () => {
+  it("AC-131623bc: 課題の題名を読めないとき、本文は課題の ID を含む", async () => {
     const { created } = installNotification();
     const { reread } = await openTab({});
     await reread({
@@ -303,6 +373,13 @@ describe("通知の中身", () => {
       },
     });
     expect(created[0]?.options.body).toContain("C-42");
+  });
+
+  it("AC-798a6092: スロットの片付けの通知の本文はエージェントの名前を含む", async () => {
+    const { created } = installNotification();
+    const { reread } = await openTab({});
+    await reread({ beta: { slots: [slot] } });
+    expect(created[0]?.options.body).toContain("beta");
   });
 
   const three: Fleet = {
@@ -317,7 +394,7 @@ describe("通知の中身", () => {
     expect(created).toHaveLength(1);
   });
 
-  it("AC-405bb4f1: まとめた通知の題は増えた件数を含む", async () => {
+  it("AC-878a7301: まとめた通知の題は増えた件数を含む", async () => {
     const { created } = installNotification();
     const { reread } = await openTab({});
     await reread(three);
@@ -369,18 +446,23 @@ describe("押したときの行き先", () => {
     return { notification, focus };
   }
 
-  it("AC-e992c7a7: 1 件の通知を押すと、そのエージェントのその課題の詳細が開く", async () => {
+  it("AC-c763a3ee: 1 件の通知を押すと、そのエージェントのその課題の詳細が開く", async () => {
     await clickNotification({ beta: { challenges: [plan("C-1")] } });
     expect(window.location.hash).toBe("#/a/beta/challenges/C-1");
   });
 
-  it("AC-114e20e2: main マージの承認の通知を押すと、操作の challenge_id の課題の詳細が開く", async () => {
+  it("AC-d0fab408: 不可逆操作の承認の通知を押すと、操作の challenge_id の課題の詳細が開く", async () => {
     await clickNotification({
       alpha: {
         operations: [operation("OP-1", "release", { challengeId: "C-42" })],
       },
     });
     expect(window.location.hash).toBe("#/a/alpha/challenges/C-42");
+  });
+
+  it("AC-e53c93b7: スロットの片付けの通知を押すと、そのエージェントの「あなた待ち」が開く", async () => {
+    await clickNotification({ beta: { slots: [slot] } }, "#/all");
+    expect(window.location.hash).toBe("#/a/beta/waiting");
   });
 
   it("AC-4d484e16: 通知を押すと、通知が閉じる", async () => {
