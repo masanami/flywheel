@@ -38,9 +38,9 @@ type planApprovalTarget struct {
 	ApprovalWatermark int64
 }
 
-// planApprovalSizeOK は大きさが S か M か（null・L・ほかの値は対象外）。
+// planApprovalSizeOK は大きさが S・M・L か（null・ほかの値は対象外）。
 func planApprovalSizeOK(size *string) bool {
-	return size != nil && (*size == string(JudgmentSizeS) || *size == string(JudgmentSizeM))
+	return size != nil && (*size == string(JudgmentSizeS) || *size == string(JudgmentSizeM) || *size == string(JudgmentSizeL))
 }
 
 // planApprovalOwnerActed は、課題の計画について、承認の行の id が after より後で、回答した者が supervisor でない承認・却下があるか。
@@ -143,6 +143,13 @@ func loadPlanApprovalCandidate(ctx context.Context, tx *sql.Tx, cid int64, decl 
 	if fits, err := planApprovalFits(ctx, tx, cid, pv, spec.String, *f.Size, decl); err != nil || !fits {
 		return nil, err
 	}
+	// 大きさ L の計画は、承認で残り（受け持たない受入基準）を起票するので、起票できる計画だけを対象にする。起票できない計画は判断点を呼ばず、人の一覧に残す。
+	// S/M の計画にはこの判定をしない。出番の選び方・一覧の振り分け・渡す直前の読み直しは、どれもこの関数を通るので、判定はここ 1 か所に持つ。
+	if *f.Size == string(JudgmentSizeL) {
+		if _, ok := loadPlanDeferral(spec.String); !ok {
+			return nil, nil
+		}
+	}
 	return &planApprovalTarget{ChallengeID: cid, PlanVersion: pv, ChallengeVersion: version, Size: *f.Size, planCreatedAt: createdAt}, nil
 }
 
@@ -164,7 +171,7 @@ func loadUnjudgedPlanApprovalTarget(ctx context.Context, tx *sql.Tx, cid int64, 
 }
 
 // selectPlanApprovalTargets は、SV の計画の承認の出番の対象を、承認待ちになった古い順に返す。読み取りだけ。判断点を呼ぶ前に core が判定する。
-// 条件: モードが任せる（宣言の supervisor は直接読まず、Mode で読む）・計画の承認待ち・承認を待つ版の size が S か M・見込みと上限がその大きさの枠に収まる・
+// 条件: モードが任せる（宣言の supervisor は直接読まず、Mode で読む）・計画の承認待ち・承認を待つ版の size が S・M・L・見込みと上限がその大きさの枠に収まる・
 // オーナーが前の版を却下も作り直しの印つきの回答もしていない・同じ課題の同じ版の plan_approval の対処の記録が無い。件数の上限は設けない。
 func selectPlanApprovalTargets(ctx context.Context, tx *sql.Tx, decl *AgentDeclaration) ([]planApprovalTarget, error) {
 	if decl.Mode() != AutonomyDelegated {
@@ -220,7 +227,7 @@ func selectPlanApprovalTargets(ctx context.Context, tx *sql.Tx, decl *AgentDecla
 
 // planApprovalRecheck は、判断の後・書く直前に、対象 t がまだ判断してよい状態かを tx の中で確かめる。
 // 返す理由が空でなければ書かない（owner_answered: 判断の間にオーナーが計画を承認・却下した。state_changed: 課題がもう計画の承認待ちでない・
-// 計画の版が読んだ版と違う・大きさが S/M でない）。空なら、課題の最新の版を返す。
+// 計画の版が読んだ版と違う・大きさが S・M・L でない）。空なら、課題の最新の版を返す。
 func planApprovalRecheck(ctx context.Context, tx *sql.Tx, t planApprovalTarget) (SupervisorRejectReason, int64, error) {
 	if owner, err := planApprovalOwnerActed(ctx, tx, t.ChallengeID, t.ApprovalWatermark); err != nil || owner {
 		return RejectOwnerAnswered, 0, err
@@ -236,7 +243,7 @@ func planApprovalRecheck(ctx context.Context, tx *sql.Tx, t planApprovalTarget) 
 	return planApprovalVersionAndSize(ctx, tx, t, version)
 }
 
-// planApprovalVersionAndSize は、最新の計画の版が読んだ版で、その size が S か M かを確かめる（課題の版 version はそのまま返す）。
+// planApprovalVersionAndSize は、最新の計画の版が読んだ版で、その size が S・M・L かを確かめる（課題の版 version はそのまま返す）。
 func planApprovalVersionAndSize(ctx context.Context, tx *sql.Tx, t planApprovalTarget, version int64) (SupervisorRejectReason, int64, error) {
 	pv, ok, err := latestPlanVersion(ctx, tx, t.ChallengeID)
 	if err != nil {
@@ -439,7 +446,7 @@ func (s *Store) escalatePlanApproval(ctx context.Context, req supervisorHandRequ
 }
 
 // approvePlan は approve_plan を実行する。承認を書く直前に、モードがまだ任せる（宣言を読み直す）・課題がまだ計画の承認待ちで読んだ版と同じ・
-// size が S/M かを照らし、外れたら承認せず rejected・state_changed。判断の間にオーナーが承認・却下していたら owner_answered。
+// size が S・M・L かを照らし、外れたら承認せず rejected・state_changed。判断の間にオーナーが承認・却下していたら owner_answered。
 // 通れば人の計画の承認（T5）と同じ書き込みを、回答した者 supervisor・経路 invoker・方式 none で行い、対処の記録（executed）を同じトランザクションで書く。
 func (s *Store) approvePlan(ctx context.Context, req supervisorHandRequest, t planApprovalTarget) (planApprovalOneResult, error) {
 	o := req.Output
@@ -467,7 +474,7 @@ func (s *Store) approvePlan(ctx context.Context, req supervisorHandRequest, t pl
 	_, _, err = s.ExecuteApproval(ctx, ApprovalRequest{
 		ChallengeID: id, ExpectedVersion: int(version), Decision: ApprovalDecisionApproved, Agent: decl,
 		inTx: func(ctx context.Context, tc *transitionCtx, planVersion int64) error {
-			// 承認と同じトランザクションの中で、承認する版が読んだ版であること・size が S/M であることをもう一度照らし、対処の記録を書く。
+			// 承認と同じトランザクションの中で、承認する版が読んだ版であること・size が S・M・L であることをもう一度照らし、残りを起票し（L だけ）、対処の記録を書く。
 			if planVersion != t.PlanVersion {
 				return errSupervisorNotExecuted
 			}
@@ -482,17 +489,32 @@ func (s *Store) approvePlan(ctx context.Context, req supervisorHandRequest, t pl
 				}
 				return err
 			}
+			// 残りの起票（L だけ。S/M は起票しない）。誤りなら承認・対処の記録・仮決めを書かずに巻き戻す（外で失敗の記録を別に残す）。
+			filed := []string{}
+			if t.Size == string(JudgmentSizeL) {
+				var err error
+				if filed, err = s.fileDeferredCriteria(ctx, tc, planVersion); err != nil {
+					return &planApprovalFilingError{err: err}
+				}
+			}
 			actionID, err := s.writeSupervisorAction(ctx, tc.tx, req, planApprovalActionInput(req, t, HandApprovePlan, o.Findings, o.Note, o.Basis, "", ActionExecuted, ""))
 			if err != nil {
 				return err
 			}
-			// 仮決めの記録は対処の記録と同じトランザクションで書く（起票はまだ無いので、起票した課題の並びは空）。
-			return recordProvisionalDecisions(ctx, tc.tx, actionID, nil, &provisionalApproval{Size: t.Size, FiledChallengeIDs: []string{}})
+			// 仮決めの記録は対処の記録と同じトランザクションで書く（起票した課題の ID を作った順に渡す）。
+			return recordProvisionalDecisions(ctx, tc.tx, actionID, nil, &provisionalApproval{Size: t.Size, FiledChallengeIDs: filed})
 		},
 	}, supervisorPlanApprovalAttestation(id))
+	var filingErr *planApprovalFilingError
 	switch {
 	case err == nil:
 		return planApprovalOneResult{Recorded: true, ExecutedHand: HandApprovePlan}, nil
+	case errors.As(err, &filingErr):
+		// 残りを起票できなかった。承認・仮決め・起票した課題は巻き戻っている。失敗の記録を別に残し、その版は SV へ渡し直さない（課題は人の一覧に入る）。
+		if errors.Is(filingErr.err, context.Canceled) || errors.Is(filingErr.err, context.DeadlineExceeded) {
+			return planApprovalOneResult{}, filingErr.err
+		}
+		return planApprovalOneResult{Recorded: true}, s.recordPlanApprovalFailure(ctx, req, t, "残りを起票できなかった（"+filingErr.err.Error()+"）")
 	case errors.Is(err, errSupervisorNotExecuted):
 		return rejected(RejectStateChanged)
 	case errors.Is(err, ErrConflict), errors.Is(err, ErrInvalidTransition), errors.Is(err, ErrTerminalState):
@@ -616,6 +638,13 @@ func (s *Store) buildPlanApprovalSections(ctx context.Context, decl *AgentDeclar
 				}
 			}
 			sections = append(sections, JudgmentDataSection{Label: "計画の問い", Content: strings.TrimRight(qb.String(), "\n")})
+		}
+
+		// 大きさ L の計画だけ、承認で起票される受け持たない受入基準と取り込み元の範囲の区画を足す。
+		if t.Size == string(JudgmentSizeL) {
+			if d, ok := loadPlanDeferral(spec.String); ok {
+				sections = append(sections, planDeferralSection(d))
+			}
 		}
 
 		actions, err := querySupervisorActions(ctx, tx, `WHERE challenge_id = ? AND stop_kind = ?`, t.ChallengeID, string(StopKindPlanApproval))

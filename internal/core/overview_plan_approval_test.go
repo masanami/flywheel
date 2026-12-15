@@ -45,11 +45,11 @@ func TestOverviewPlanApproval_UnjudgedTarget_IsSupervisorCheckingOnly(t *testing
 	}
 }
 
-// 対象でない計画（L・枠超過・モードが任せるでない・オーナーが手を入れた課題）は、auto_cycle が真でも needs_human のまま。
+// 対象でない計画（L の枠超過・S の枠超過・モードが任せるでない・オーナーが手を入れた課題）は、auto_cycle が真でも needs_human のまま。
 func TestOverviewPlanApproval_NotTarget_StaysNeedsHuman(t *testing.T) {
 	t.Parallel()
 	f := newPlanApprovalFixture(t)
-	l := f.awaiting(t, "size-l", paSized("L", 10, 5))
+	l := f.awaiting(t, "size-l-over", paSized("L", 120, 30)) // L の枠は 100＋40。見込み 150 は超える
 	over := f.awaiting(t, "over", paSized("S", 40, 20))
 	f.wantOnlyNeedsHuman(t, l)
 	f.wantOnlyNeedsHuman(t, over)
