@@ -2,6 +2,7 @@
 # gate-pr.sh — タスクの PR の品質ゲート（make gate-pr の本体。.claude-harness/quality-gate.json が呼ぶ）。
 # POSIX sh で書く（macOS と Linux の両方で動かす）。
 #
+# --promotion は統合した全タスクを origin/main と比較する。影響範囲を絞れない変更はフルに戻す。
 # PR の宛先が統合ブランチ（integration/…）なら軽い検査、それ以外と宛先を判定できないときはフルの make gate を回す。
 # 宛先の判定:
 #   0. 環境変数 HARNESS_PR_BASE があれば、その宛先（フローの品質ゲートのステップ〔quality-gate.sh --base〕が渡す。フローは PR を
@@ -15,12 +16,11 @@
 # Go のファイルの差分が無ければ go test を飛ばす。go.mod・go.sum・Makefile・.golangci.yml・このスクリプト・
 # .claude-harness/ の宣言の差分があれば全パッケージを試す。
 # web/ の差分があるときだけ、UI のゲート（make ui-check）と make e2e を流す。
-# ここで拾えないもの（差分の外のパッケージが読むファイル・Go の差分が無い変更・UI の差分が無いときの E2E）は、
-# 反映先へ上げる前のフルの make gate で拾う。
+# 差分の外に残る回帰は、main の軽量 CI とリリース対象のフル CI で検査する。
 #
 # 手元の切り替え（作業者を何本も並べて負荷が高い間だけ使う）: 環境変数 FLYWHEEL_GATE_PR_LIGHT=1 か、
 # ファイル ${XDG_CONFIG_HOME:-$HOME/.config}/flywheel-dev/gate-pr-light があるときは、宛先が統合ブランチでなくても
-# 軽い検査にする。拾えないものは main へ入った後の CI（make check・make e2e）で拾う。リポジトリには置かない。
+# 軽い検査にする。拾えないものは main の軽量 CI とリリース前のフル CIで拾う。リポジトリには置かない。
 #
 # 回し直し（make gate-pr-rerun。環境変数 GATE_PR_RERUN=1。flywheel#1901）: 軽い検査で、同じ中身（HEAD・未コミットの変更・追跡外の
 # ファイルが前と同じ）に対して前に通った分（ステップと、go test が ok を出したパッケージ）を飛ばし、落ちた分・済んでいない分だけを回す。
@@ -41,45 +41,56 @@ full() {
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 
-branch=$(git symbolic-ref -q --short HEAD) || full "cannot tell the destination of the pull request (detached HEAD)"
-bases=""
-case "${HARNESS_PR_BASE:-}" in
-"" | -* | *[!A-Za-z0-9._/-]*) ;;
-*) bases=$HARNESS_PR_BASE ;;
-esac
-if [ -z "$bases" ] && command -v gh >/dev/null 2>&1; then
-	bases=$(gh pr list --head "$branch" --state open --json baseRefName --jq '.[].baseRefName' 2>/dev/null) || bases=""
-fi
-if [ -z "$bases" ]; then
-	remote=$(git config --get "branch.$branch.remote") || remote=""
-	merge=$(git config --get "branch.$branch.merge") || merge=""
-	# 自分と同じ名前の上流は宛先を示さない（PR の head と宛先は同じにならない）。
-	if [ "$remote" = "origin" ] && [ "$merge" != "refs/heads/$branch" ]; then
-		bases=${merge#refs/heads/}
-	fi
-fi
-[ -n "$bases" ] || full "cannot tell the destination of the pull request"
-light_switch=false
-if [ "${FLYWHEEL_GATE_PR_LIGHT:-}" = 1 ] || [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/flywheel-dev/gate-pr-light" ]; then
-	light_switch=true
-fi
-for base in $bases; do
-	case "$base" in
-	integration/?*) ;;
-	*)
-		if [ "$light_switch" = true ]; then
-			echo "==> gate-pr: the local light switch is on; using the light gate for $base"
-		else
-			full "the destination is not an integration branch ($base)"
-		fi
-		;;
+promotion=false
+if [ "${1:-}" = "--promotion" ]; then
+	promotion=true
+	rerun=false
+	# 昇格用の作業ツリーは detached HEAD。直前に取り込んだ main との比較に限定する。
+	bases=main
+	main=$(git rev-parse --verify refs/remotes/origin/main) || full "cannot resolve origin/main"
+	git merge-base --is-ancestor "$main" HEAD || full "main is not integrated"
+else
+	branch=$(git symbolic-ref -q --short HEAD) || full "cannot tell the destination of the pull request (detached HEAD)"
+	bases=""
+	case "${HARNESS_PR_BASE:-}" in
+	"" | -* | *[!A-Za-z0-9._/-]*) ;;
+	*) bases=$HARNESS_PR_BASE ;;
 	esac
-done
+	if [ -z "$bases" ] && command -v gh >/dev/null 2>&1; then
+		bases=$(gh pr list --head "$branch" --state open --json baseRefName --jq '.[].baseRefName' 2>/dev/null) || bases=""
+	fi
+	if [ -z "$bases" ]; then
+		remote=$(git config --get "branch.$branch.remote") || remote=""
+		merge=$(git config --get "branch.$branch.merge") || merge=""
+		# 自分と同じ名前の上流は宛先を示さない（PR の head と宛先は同じにならない）。
+		if [ "$remote" = "origin" ] && [ "$merge" != "refs/heads/$branch" ]; then
+			bases=${merge#refs/heads/}
+		fi
+	fi
+	[ -n "$bases" ] || full "cannot tell the destination of the pull request"
+	light_switch=false
+	if [ "${FLYWHEEL_GATE_PR_LIGHT:-}" = 1 ] || [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/flywheel-dev/gate-pr-light" ]; then
+		light_switch=true
+	fi
+	for base in $bases; do
+		case "$base" in
+		integration/?*) ;;
+		*)
+			if [ "$light_switch" = true ]; then
+				echo "==> gate-pr: the local light switch is on; using the light gate for $base"
+			else
+				full "the destination is not an integration branch ($base)"
+			fi
+			;;
+		esac
+	done
+fi
 
 # 差分は PR の宛先（統合ブランチ）との merge-base から取る。先に統合ブランチへ入ったタスクの変更は、
 # そのタスクの PR で試し済みなので数えない。宛先が 2 つ以上なら origin/main と比べる（多く試す側に倒す）。
 set -- $bases
 if [ $# -eq 1 ]; then cmp="origin/$1"; else cmp=origin/main; fi
+if [ "$promotion" = true ]; then cmp=$main; fi
 mb=$(git merge-base "$cmp" HEAD) || full "cannot find the merge base with $cmp"
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/gate-pr.XXXXXX")
@@ -87,6 +98,19 @@ trap 'rm -rf "$tmp"' EXIT
 # 名前の変更は削除と追加の 2 件にする（移動元のパッケージも試す）。
 git -c core.quotepath=false diff --name-only --no-renames "$mb" -- >"$tmp/changed"
 git -c core.quotepath=false ls-files --others --exclude-standard >>"$tmp/changed"
+
+if [ "$promotion" = true ]; then
+	# パッケージを消すと go list では元の依存関係が分からない。
+	git diff --no-renames --quiet --diff-filter=D "$mb" -- '*.go' || full "Go files removed"
+	while IFS= read -r path; do
+		case "$path" in
+		internal/core/internal/store/migrations/*|*/migrate.go|web/package*.json|web/*config.*|web/biome.json|web/scripts/*)
+			full "migration, dependency or build change: $path" ;;
+		*.go|web/*|docs/*|README.md|CLAUDE.md) ;;
+		*) full "cannot narrow the impact of $path" ;;
+		esac
+	done <"$tmp/changed"
+fi
 
 web=false
 if grep -q '^web/' "$tmp/changed"; then web=true; fi

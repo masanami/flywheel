@@ -1,1 +1,1 @@
-{"command": ["make", "gate"]}
+{"command": ["sh", "scripts/gate-pr.sh", "--promotion"]}
