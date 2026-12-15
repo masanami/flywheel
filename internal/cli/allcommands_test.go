@@ -236,6 +236,11 @@ var allCommandSuccessCases = map[string]commandSuccessCase{
 	"provisional confirm": {needsTTY: true, setup: func(t *testing.T, ws string) []string {
 		return []string{"provisional", "confirm", seedProvisionalForCase(t, ws, "proceed")}
 	}},
+	"provisional correct": {needsTTY: true, setup: func(t *testing.T, ws string) []string {
+		id := seedProvisionalForCase(t, ws, "proceed")
+		coretest.SetChallengeStatus(t, ws, 1, "done")
+		return []string{"provisional", "correct", id, "--text", "直し"}
+	}},
 	"goal add": {needsTTY: true, setup: func(_ *testing.T, _ string) []string {
 		return []string{"goal", "add", "--statement", "目標"}
 	}},

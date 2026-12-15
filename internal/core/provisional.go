@@ -50,7 +50,7 @@ type ProvisionalStatus string
 const (
 	ProvisionalStatusPending   ProvisionalStatus = "pending"   // 未確認
 	ProvisionalStatusConfirmed ProvisionalStatus = "confirmed" // 認めた
-	ProvisionalStatusCorrected ProvisionalStatus = "corrected" // 直した（S2）
+	ProvisionalStatusCorrected ProvisionalStatus = "corrected" // 直した（S2。provisional_correct.go）
 )
 
 // 決めたことの定型の文（answer は SV の答えの文そのもの）。
@@ -103,6 +103,11 @@ type ProvisionalDecision struct {
 	ConfirmedMethod  *string
 	ConfirmedSession *string
 	ConfirmedQuote   *string
+	// CorrectionText 以下は直した（status が corrected）後だけ値を持つ（S2）。CorrectionText は直しの文（入力のまま）、
+	// CorrectionEffect は直した後の操作、CorrectionChallengeID は直しの課題を作ったとき（new_challenge）の課題の "C-<n>"。
+	CorrectionText        *string
+	CorrectionEffect      *ProvisionalCorrectionEffect
+	CorrectionChallengeID *string
 }
 
 // provisionalApproval は、計画の承認（種類 approve_plan）の仮決めの行に写す承認の結果。種類 approve_plan の行だけが使う。
@@ -227,7 +232,8 @@ func recordProvisionalDecisions(ctx context.Context, tx *sql.Tx, actionID int64,
 }
 
 const provisionalColumns = `p.id, p.challenge_id, c.title, p.task_id, p.supervisor_action_id, p.question_index, p.kind, p.questions, p.decision, p.basis, p.by_recommendation, p.recorded_at,
-	p.status, p.confirmed_at, p.confirmed_route, p.confirmed_method, p.confirmed_session, p.confirmed_quote`
+	p.status, p.confirmed_at, p.confirmed_route, p.confirmed_method, p.confirmed_session, p.confirmed_quote,
+	p.correction, p.correction_effect, p.correction_challenge_id`
 
 func queryProvisionalDecisions(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]ProvisionalDecision, error) {
 	rows, err := tx.QueryContext(ctx,
@@ -245,9 +251,11 @@ func queryProvisionalDecisions(ctx context.Context, tx *sql.Tx, where string, ar
 			kind, questions, basis, at, status string
 			confirmedAt, route, method         sql.NullString
 			session, quote                     sql.NullString
+			correction, effect                 sql.NullString
+			correctionChallenge                sql.NullInt64
 		)
 		if err := rows.Scan(&id, &cid, &d.ChallengeTitle, &taskID, &d.SupervisorActionID, &idx, &kind, &questions, &d.Decision, &basis, &d.ByRecommendation, &at,
-			&status, &confirmedAt, &route, &method, &session, &quote); err != nil {
+			&status, &confirmedAt, &route, &method, &session, &quote, &correction, &effect, &correctionChallenge); err != nil {
 			return nil, err
 		}
 		d.ID = formatProvisionalDecisionID(id)
@@ -282,6 +290,15 @@ func queryProvisionalDecisions(ctx context.Context, tx *sql.Tx, where string, ar
 		d.ConfirmedMethod = nullStringPtr(method)
 		d.ConfirmedSession = nullStringPtr(session)
 		d.ConfirmedQuote = nullStringPtr(quote)
+		d.CorrectionText = nullStringPtr(correction)
+		if effect.Valid {
+			v := ProvisionalCorrectionEffect(effect.String)
+			d.CorrectionEffect = &v
+		}
+		if correctionChallenge.Valid {
+			v := formatChallengeID(correctionChallenge.Int64)
+			d.CorrectionChallengeID = &v
+		}
 		out = append(out, d)
 	}
 	return out, rows.Err()

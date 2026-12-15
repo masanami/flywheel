@@ -150,12 +150,13 @@ type j2Task struct {
 // 出力。plan のときは Size〜Spec が、uncertain のときは Question が、parent_direct のときは
 // Question と ParentDirectCriteria が有効である。
 type j2ValidatedOutput struct {
-	issueConn    *ConnectorsDeclaration
-	issueSources []SourceEntry
-	Verdict      J2Verdict
-	Summary      string
-	Size         JudgmentSize
-	DoneCriteria string
+	correctionSig string
+	issueConn     *ConnectorsDeclaration
+	issueSources  []SourceEntry
+	Verdict       J2Verdict
+	Summary       string
+	Size          JudgmentSize
+	DoneCriteria  string
 	// Topics は plan のときの論点（検査済み。0〜5 件）。
 	Topics []j2Topic
 	// Tasks は plan のときのタスク（検査済み。1〜12 件）。
@@ -213,8 +214,10 @@ func (v *j2ValidatedOutput) soleTask() (*j2Task, bool) {
 
 // j2ValidationContext は出力の検査が突き合わせる、宣言と課題の事実。
 type j2ValidationContext struct {
-	Agent *AgentDeclaration
-	Conn  *ConnectorsDeclaration
+	// CorrectionSig は入力の区画「仮決めの直し」に入れた直しの ID の並び（計画の保存の時点の照合に使う）。
+	CorrectionSig string
+	Agent         *AgentDeclaration
+	Conn          *ConnectorsDeclaration
 	// HasSource は課題が取り込み元の対応（source_binding）を持つか。持たない課題で
 	// 取り込み元の差し込み（{issue_number}・{issue_url}・{external_key}）を持つ
 	// 操作を選んだ出力は不正（§J2）。
@@ -1344,7 +1347,9 @@ const (
 
 // j2Prepared は J2 の 1 回の起動の準備（入力の区画と、写像で使う事実）。
 type j2Prepared struct {
-	Sections []JudgmentDataSection
+	// CorrectionSig は区画「仮決めの直し」に入れた直しの ID の並び。計画の保存の時点で増えていたら保存しない。
+	CorrectionSig string
+	Sections      []JudgmentDataSection
 	// HasSource は課題が取り込み元の対応を持つか（出力の検査に使う）。
 	HasSource bool
 	// OpenChildKeys は課題の、上流で開いている取り込み元の子の external_key（記録した順。出力の検査に使う）。
@@ -1399,6 +1404,7 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 	var sb *sourceBinding
 	var children []SourceChild
 	var replan *replanNote
+	var provCorrection *provisionalCorrectionNote
 	var planRejections []CompletionRejection
 	var completionRejections []CompletionRejection
 	var planAnswersText string
@@ -1465,6 +1471,9 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 		// 回答より後に作られた計画がある（作り直した計画を差し戻された）ときは、古い回答を最新の指示として渡さない。
 		if replan != nil && replan.PlanCreatedAt > replan.AnsweredAt {
 			replan = nil
+		}
+		if provCorrection, err = loadProvisionalCorrectionNote(ctx, tx, cid); err != nil {
+			return err
 		}
 		b, err := loadSourceBindingByChallengeID(ctx, tx, cid)
 		if err != nil {
@@ -1577,6 +1586,9 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 	if replan != nil {
 		sections = append(sections, JudgmentDataSection{Label: ReplanSectionLabel, Content: formatReplanSection(replan)})
 	}
+	if provCorrection != nil {
+		sections = append(sections, JudgmentDataSection{Label: ProvisionalCorrectionSectionLabel, Content: formatProvisionalCorrectionSection(provCorrection)})
+	}
 	if replan != nil && replan.Reason == string(holdReasonChallengeCheckNotMet) {
 		sections = append(sections, JudgmentDataSection{Label: ChallengeCheckFindingsSectionLabel, Content: formatChallengeCheckFindingsSection(replan)})
 	}
@@ -1618,6 +1630,7 @@ func (s *Store) prepareJ2(ctx context.Context, ch Challenge, in J2AutoInput) (*j
 	)
 	sections = append(sections, memoryIndexSections(s.workspace, in.AgentDecl)...)
 	prepared.Sections = sections
+	prepared.CorrectionSig = provCorrection.signature()
 	return prepared, nil, nil
 }
 
@@ -1852,6 +1865,14 @@ func (s *Store) applyJ2PlanOnce(ctx context.Context, runIDDisplay, challengeIDDi
 		if j2PlanDecide(tc.current, v) != kind {
 			return errJ2PlanStale
 		}
+		// J2 の入力を読んだ後に仮決めの直しが増えていたら、その直しを踏まえない計画は保存しない（次の周で入力から作り直す）。
+		note, err := loadProvisionalCorrectionNote(ctx, tc.tx, tc.id)
+		if err != nil {
+			return err
+		}
+		if note.signature() != v.correctionSig {
+			return ErrConflict
+		}
 		if kind == j2PlanExpectedEmpty {
 			if err := insertHold(ctx, tc, j2ExpectedEmptyQuestion(v.Question)); err != nil {
 				return err
@@ -2073,6 +2094,7 @@ func (s *Store) finalizeJ2Output(ctx context.Context, runIDDisplay, challengeIDD
 	switch validated.Verdict {
 	case J2VerdictPlan:
 		validated.issueConn = fin.Validation.Conn
+		validated.correctionSig = fin.Validation.CorrectionSig
 		if sources, err := LoadSourcesDeclaration(s.workspace); err == nil {
 			validated.issueSources = sources.Sources
 		}
@@ -2385,7 +2407,7 @@ func (s *Store) runJ2Once(ctx context.Context, in J2AutoInput, jc *JudgmentCycle
 	item := J2AutoItem{ChallengeID: res.ChallengeID, RunID: res.RunID, Result: res.Result}
 	if res.Result == RunResultSucceeded {
 		fin, err := s.finalizeJ2Output(ctx, res.RunID, res.ChallengeID, res.StructuredOutput, j2Finalize{
-			Validation: j2ValidationContext{Agent: in.AgentDecl, Conn: in.ConnDecl, HasSource: prepared.HasSource, CheckSource: true, CheckLimit: true, OpenChildKeys: prepared.OpenChildKeys, HasDoneTasks: prepared.HasDoneTasks, DoneRepos: prepared.DoneRepos, KeptBudgets: prepared.KeptBudgets, CheckCriteria: true, Criteria: prepared.Criteria, DoneCovers: prepared.DoneCovers, DoneSpecLanding: prepared.DoneSpecLanding, SpecDraftRepos: prepared.SpecDraftRepos, SpecDraftLandingRepo: prepared.SpecDraftLandingRepo},
+			Validation: j2ValidationContext{Agent: in.AgentDecl, Conn: in.ConnDecl, HasSource: prepared.HasSource, CheckSource: true, CheckLimit: true, OpenChildKeys: prepared.OpenChildKeys, HasDoneTasks: prepared.HasDoneTasks, DoneRepos: prepared.DoneRepos, KeptBudgets: prepared.KeptBudgets, CheckCriteria: true, Criteria: prepared.Criteria, DoneCovers: prepared.DoneCovers, DoneSpecLanding: prepared.DoneSpecLanding, CorrectionSig: prepared.CorrectionSig, SpecDraftRepos: prepared.SpecDraftRepos, SpecDraftLandingRepo: prepared.SpecDraftLandingRepo},
 			Read:       prepared.Read,
 			Direct:     in.ChallengeID != nil,
 		})

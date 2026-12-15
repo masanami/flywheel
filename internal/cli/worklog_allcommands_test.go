@@ -281,6 +281,18 @@ var worklogCases = []worklogCase{
 		},
 	},
 	{
+		name: "provisional correct", command: "provisional correct",
+		setup: func(t *testing.T, ws string) []string {
+			id := seedProvisionalForCase(t, ws, "answer")
+			coretest.SetChallengeStatus(t, ws, 1, "withdrawn")
+			return []string{"provisional", "correct", id, "--text", "直し"}
+		},
+		want: func(string) []wantActivity {
+			return []wantActivity{{"provisional_decision", "PD-1", "provisional_correct", map[string]any{"status": "pending"},
+				map[string]any{"status": "corrected", "correction_text": "直し", "correction_effect": "none"}}}
+		},
+	},
+	{
 		name: "priority", command: "priority",
 		setup: func(t *testing.T, ws string) []string {
 			return []string{"priority", createPlannedForCase(t, ws), "P3"}

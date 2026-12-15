@@ -182,11 +182,38 @@ func TestLookup_CreateNotAvailableFromExistingStatus(t *testing.T) {
 	}
 }
 
-// TestTable_RowCount は、Table の物理行数が34（T1〜T23、うちT11が6遷移元〔対応待ちからの、保留を重ねる行を含む〕・T16が7遷移元に展開）であることを検証する。
+// TestTable_RowCount は、Table の物理行数が38（T1〜T24、うちT11が6遷移元〔対応待ちからの、保留を重ねる行を含む〕・T16が7遷移元に展開）であることを検証する。
 func TestTable_RowCount(t *testing.T) {
 	t.Parallel()
-	if len(Table) != 34 {
-		t.Fatalf("len(Table) = %d, want 34", len(Table))
+	if len(Table) != 38 {
+		t.Fatalf("len(Table) = %d, want 38", len(Table))
+	}
+}
+
+// 遷移表に、操作 provisional_correct（遷移元は計画の承認待ち・進行中・検証中・完了確認待ち）の行 T24 があり、
+// 本人確認の要らない制限つきの行で、分類済へ戻る。通常の引き方（Lookup）には現れず、終端（完了）は変わらない。
+func TestTable_T24ProvisionalCorrectRows(t *testing.T) {
+	t.Parallel()
+	for _, from := range []Status{StatusAwaitingPlanApproval, StatusInProgress, StatusVerifying, StatusAwaitingCompletionApproval} {
+		tr, ok := LookupRestricted(from, OpProvisionalCorrect)
+		if !ok || tr.ID != "T24" || tr.RequiresVerification || !tr.Restricted {
+			t.Errorf("LookupRestricted(%s) = %+v, %v; want a restricted T24 row without verification", from, tr, ok)
+			continue
+		}
+		if got, err := tr.Target.Resolve(Table, NoStatus); err != nil || got != StatusClassified {
+			t.Errorf("T24 from %s resolves to %q, %v; want classified", from, got, err)
+		}
+		if _, ok := Lookup(from, OpProvisionalCorrect); ok {
+			t.Errorf("Lookup(%s, provisional_correct) ok = true, want false (restricted rows are hidden)", from)
+		}
+	}
+	for _, from := range []Status{StatusUnclassified, StatusClassified, StatusAwaitingHuman, StatusDone, StatusWithdrawn} {
+		if tr, ok := LookupRestricted(from, OpProvisionalCorrect); ok {
+			t.Errorf("LookupRestricted(%s, provisional_correct) = %+v, want no row", from, tr)
+		}
+	}
+	if !IsTerminal(Table, StatusVocabulary, StatusDone) {
+		t.Errorf("done must stay terminal")
 	}
 }
 

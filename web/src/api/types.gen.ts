@@ -1708,6 +1708,9 @@ export interface ProvisionalDecisionWithStatus {
   confirmed_quote: string | null;
   confirmed_route: string | null;
   confirmed_session: string | null;
+  correction_challenge_id: string | null;
+  correction_effect: string | null;
+  correction_text: string | null;
   decision: string;
   id: string;
   kind: string;

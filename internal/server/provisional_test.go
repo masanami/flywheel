@@ -132,3 +132,38 @@ func TestNeedsHuman_BodyIsTheSameWithPendingProvisionalDecisions(t *testing.T) {
 		t.Errorf("needs-human changed with a pending provisional decision:\nbefore = %s\nafter  = %s", before, after)
 	}
 }
+
+// AC-e7f8b13f: ?all=true の本文の一覧は、直した仮決め（取り下げ・完了の課題。直していないものと確かめ済みも混ざる）を含むストアに対しても、
+// `flywheel provisional list --all --json` の出力と同じ値になる。
+func TestProvisionalDecisionsAPI_BodyEqualsTheCLIJSONWithCorrectedDecisions(t *testing.T) {
+	ws := initWorkspaceWithWork(t)
+	cyc := coretest.InsertCycle(t, ws, "manual", 100_000_000, "2026-01-01T00:00:00.000Z")
+	for i := 1; i <= 4; i++ {
+		coretest.SeedProvisionalDecision(t, ws, cyc, 1, "answer", fmt.Sprintf(`["問い%d"]`, i), fmt.Sprintf("決めたこと%d", i), fmt.Sprintf("2026-01-01T00:00:%02d.000Z", i))
+	}
+	cliRelayed(t, ws, "provisional", "confirm", "PD-4")
+	coretest.SetChallengeStatus(t, ws, 1, "withdrawn")
+	cliRelayed(t, ws, "provisional", "correct", "PD-1", "--text", "取り下げた課題の直し")
+	coretest.SetChallengeStatus(t, ws, 1, "done")
+	cliRelayed(t, ws, "provisional", "correct", "PD-2", "--text", "完了した課題の直し")
+	_, port := startFleetServer(t, core.FleetWorkspace{Name: "w", Path: ws})
+	code, body := apiGet(t, port, "/api/v1/workspaces/w/provisional-decisions?all=true")
+	if code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	api := provisionalBody(t, body)
+	cli := decodeArray(t, cliJSON(t, ws, "provisional", "list", "--all"))
+	if len(api) != 4 || !reflect.DeepEqual(api, cli) {
+		t.Fatalf("API body differs from the CLI output:\napi = %v\ncli = %v", api, cli)
+	}
+	withdrawn, done, pending := api[0].(map[string]any), api[1].(map[string]any), api[2].(map[string]any)
+	if withdrawn["status"] != "corrected" || withdrawn["correction_effect"] != "none" || withdrawn["correction_text"] != "取り下げた課題の直し" || withdrawn["correction_challenge_id"] != nil {
+		t.Errorf("withdrawn-challenge correction = %v, want corrected with effect none and no challenge", withdrawn)
+	}
+	if done["status"] != "corrected" || done["correction_effect"] != "new_challenge" || done["correction_challenge_id"] == nil {
+		t.Errorf("done-challenge correction = %v, want corrected with effect new_challenge and the new challenge's ID", done)
+	}
+	if pending["status"] != "pending" || pending["correction_text"] != nil || pending["correction_effect"] != nil || pending["correction_challenge_id"] != nil {
+		t.Errorf("pending decision = %v, want null correction values", pending)
+	}
+}
