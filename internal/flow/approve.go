@@ -79,6 +79,9 @@ type ApproveOptions struct {
 	DelegatedRun   string
 	// Confirm は端末での本人確認（Approve だけが使う）。summary を見せ、expected の入力を求めて、確認した利用者名を返す。
 	Confirm func(summary, expected string) (string, error)
+	// GateOpenedAt は、ApproveBySupervisorAction だけが使う、SV が見た関門が開いた時刻（契約の requested_action.gate_opened_at）。
+	// 空でなければ、いま待っている関門の開いた時刻と同じときだけ解く（SV が判断する間に別の関門に替わっていたら解かない）。
+	GateOpenedAt string
 }
 
 // OwnerAnswer は、関門を写した flywheel の保留へのオーナーの回答。
@@ -165,7 +168,7 @@ func contractOutput(env Env, run *runstate.Run) func(note string, code int) int 
 }
 
 // resolveAndAdvance はランナーのロックを取り、関門を解いて続きを切り離した runner に渡す。
-func (a *approval) resolveAndAdvance(env Env, req engine.Resolution, out func(string, int) int, lockedCode int) int {
+func (a *approval) resolveAndAdvance(env Env, req engine.Resolution, out func(string, int) int, lockedCode int, onResolved func()) int {
 	lock, err := a.run.RunnerLock()
 	if err != nil {
 		logf(env.Stderr, "flywheel flow: %v\n", err)
@@ -179,7 +182,7 @@ func (a *approval) resolveAndAdvance(env Env, req engine.Resolution, out func(st
 		}
 	}
 	defer unlock()
-	return advance(env, a.run, a.eng, req, a.plugin, a.launch, unlock, out)
+	return advance(env, a.run, a.eng, req, a.plugin, a.launch, unlock, out, onResolved)
 }
 
 // Approve は、端末で本人確認して、人が決める関門を解く。本人確認の失敗は error で返す（何も記録しない）。それ以外の
@@ -219,7 +222,86 @@ func Approve(env Env, o ApproveOptions) (int, error) {
 	}
 	// 確認を待つ間に同じ関門が開き直していたら、見せた内容と違うので解かない。
 	req.User, req.GateOpenedAt = user, g.OpenedAt
-	return a.resolveAndAdvance(env, req, contractOutput(env, a.run), ExitFailed), nil
+	return a.resolveAndAdvance(env, req, contractOutput(env, a.run), ExitFailed, nil), nil
+}
+
+// SupervisorGateAnswer は、任せるモードの SV の答え（flywheel の対処の記録）。呼び出し元がストアから読んで渡す。
+type SupervisorGateAnswer struct {
+	// ActionID は対処の記録の ID（10 進の整数）。
+	ActionID string
+	Input    string
+	Note     string
+	// RecordedAt は対処の記録を書いた時刻。これより後に開いた関門は、SV が見ていないので解かない。
+	RecordedAt time.Time
+}
+
+// ApproveBySupervisorAction は、任せるモードの SV の答え（対処の記録）で、人あてのゲートのうち定義が delegate_inputs で
+// 任せた入力だけを解く。core が契約のコマンドとして呼ぶ経路なので、解けないときも状態を変えずに、理由を summary に入れた
+// 契約の JSON（gate_resolved: false）を出して 0 で終わる。refusal が空でなければ、ストアの読み取りが断ったので、そのまま断る
+// （ans は nil）。回答した者は照らさない（対処の記録の行であること自体が SV の判断の印）。
+func ApproveBySupervisorAction(env Env, o ApproveOptions, ans *SupervisorGateAnswer, refusal string) int {
+	env = env.withDefaults()
+	run, err := openRun(env, o.ID)
+	if err != nil {
+		logf(env.Stderr, "flywheel flow: %v\n", err)
+		id := o.ID
+		return writeContract(env.Stdout, env.Stderr, failedDoc(&id, err.Error()))
+	}
+	resolved := false
+	out := func(note string, code int) int {
+		st, _, lerr := run.Load()
+		if lerr != nil {
+			id := run.ID
+			return writeContract(env.Stdout, env.Stderr, failedDoc(&id, lerr.Error()))
+		}
+		d := contractFromView(newView(st), note)
+		d.GateResolved = &resolved
+		return writeContractExit(env, d, code)
+	}
+	refuse := func(err error) int {
+		msg := fmt.Sprintf("the supervisor's answer was not applied: %v", err)
+		logf(env.Stderr, "flywheel flow: %s\n", msg)
+		return out(msg, ExitOK)
+	}
+	if refusal != "" || ans == nil {
+		if refusal == "" {
+			refusal = "no supervisor action"
+		}
+		return refuse(errors.New(refusal))
+	}
+	a, err := prepareApproval(env, o)
+	if err != nil {
+		return refuse(err)
+	}
+	req := engine.Resolution{Unit: o.Unit, Input: ans.Input, HasInput: true, Note: ans.Note, HasNote: ans.Note != "",
+		Actor: "approve", User: "supervisor_action:" + ans.ActionID, Channel: runstate.ChannelSupervisor}
+	u, err := a.humanGate(req)
+	if err != nil {
+		return refuse(err)
+	}
+	if !slices.Contains(u.Gate.DelegateInputs, ans.Input) {
+		return refuse(fmt.Errorf("gate %s does not delegate input %q to the supervisor", u.Gate.Gate, ans.Input))
+	}
+	if o.GateOpenedAt != "" && o.GateOpenedAt != u.Gate.OpenedAt {
+		return refuse(fmt.Errorf("gate %s is not the gate the supervisor looked at (it opened at %s, not %s)", u.Gate.Gate, u.Gate.OpenedAt, o.GateOpenedAt))
+	}
+	opened, err := time.Parse(time.RFC3339Nano, u.Gate.OpenedAt)
+	if err != nil {
+		return refuse(fmt.Errorf("cannot read when gate %s opened: %w", u.Gate.Gate, err))
+	}
+	// 対処の記録の時刻はミリ秒までなので、同じ桁にそろえて比べる。
+	if opened.Truncate(time.Millisecond).After(ans.RecordedAt) {
+		return refuse(fmt.Errorf("gate %s opened after the supervisor's answer was recorded, so the supervisor has not seen it", u.Gate.Gate))
+	}
+	req.GateOpenedAt = u.Gate.OpenedAt
+	// 解けたと出すのは、関門の解決を記録できたときだけ。記録した後に続きの切り離しが失敗しても解決は残るので、解けたと出し、
+	// 終了コードは 0 にする（理由は summary に入る。失敗で終えると、呼び出し元は答えが効いたことを見失う）。
+	return a.resolveAndAdvance(env, req, func(note string, code int) int {
+		if resolved && code == ExitFailed {
+			code = ExitOK
+		}
+		return out(note, code)
+	}, ExitOK, func() { resolved = true })
 }
 
 // ApproveByOwnerAnswer は、flywheel の保留へのオーナーの回答で、人が決める関門を解く。core が契約のコマンドとして呼ぶ
@@ -265,5 +347,5 @@ func ApproveByOwnerAnswer(env Env, o ApproveOptions, ans OwnerAnswer) int {
 		return refuse(fmt.Errorf("gate %s opened after the hold was raised, so the owner has not seen it", u.Gate.Gate))
 	}
 	req.GateOpenedAt = u.Gate.OpenedAt
-	return a.resolveAndAdvance(env, req, out, ExitOK)
+	return a.resolveAndAdvance(env, req, out, ExitOK, nil)
 }

@@ -703,6 +703,7 @@ var runLevelUsageErrorCases = [][]string{
 	{"flow", "start", "--permission-mode", "auto", "--delegated-run", "R-1", "--budget-usd", "8", "ticket"},     // --budget-usd は spec-draft だけ
 	{"flow", "start", "--permission-mode", "auto", "--delegated-run", "R-1", "--budget-usd", "0", "spec-draft"}, // --budget-usd が正の数でない
 	{"flow", "approve", "--owner-hold", "H-1", "--input", "abort", "RUN-1"},                                     // --owner-hold と --input の同時指定
+	{"flow", "approve", "--supervisor-action", "SA-1", "--input", "abort", "RUN-1"},                             // --supervisor-action と --input の同時指定
 	{"flow", "start", "--permission-mode", "auto", "--delegated-run", "R-1", "--budget-cap-usd", "0", "ticket"}, // --budget-cap-usd が正の数でない
 	{"benchmark", "resume", "BM-1", "--budget-usd", "0"},                                                        // 再開の --budget-usd が正の数でない
 	{"benchmark", "resume", "BM-1"},                       // 費用の上限で止めた実行の再開に額が無い

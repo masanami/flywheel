@@ -210,7 +210,7 @@ func TestCheckPromptSizes_ExactLimitPasses_OneByteOverFails(t *testing.T) {
 		"j5.md":   18101,
 		"j6.md":   6583,
 		"j8.md":   8192,
-		"sv.md":   11854,
+		"sv.md":   15354,
 		"chat.md": 7200,
 
 		"chat_requirements.md": 4007,
@@ -1241,10 +1241,10 @@ func TestSVPrompt_AC359_HasNoStopKindValue(t *testing.T) {
 	}
 }
 
-// AC-360（S2b-3 で改め、続ける待ちの節で上げ、S1b で計画の承認の出番の節を直して上げた）: 上限の値は 11854 バイト（本文 11554 バイトに余白 300 バイトを足した値）。
+// AC-360（S2b-3 で改め、続ける待ちの節で上げ、逸脱の待ちの節で上げ、S1b で計画の承認の出番の節を直して上げた）: 上限の値は 15354 バイト（C-162 S2 で推奨と同じ答えの決まりを足し、S1b の直しを合わせた本文 15054 バイトに、余白 300 バイトを足した値）。
 func TestSVPrompt_AC360_Limit(t *testing.T) {
-	if got := judgmentPromptLimit["sv.md"]; got != 11854 {
-		t.Errorf("sv.md limit = %d bytes, want 11854", got)
+	if got := judgmentPromptLimit["sv.md"]; got != 15354 {
+		t.Errorf("sv.md limit = %d bytes, want 15354", got)
 	}
 }
 
@@ -1276,14 +1276,14 @@ func TestSVPrompt_S2b3_HasTheAttemptLimitPhrases(t *testing.T) {
 	requirePhrases(t, "the section of the spec draft questions", svSpecQuestionSection(t), "答えの並びを空にする")
 }
 
-// AC-362: 委譲先の問いの節は、下書きの問いの節を足す前と同じ文。
+// AC-362（C-162 S2 で改めた）: 委譲先の問いの節は、S2 で推奨と同じ答えの決まりを足した文で固定する。後の区切りで節を変えるときは、この値を書き換える。
 func TestSVPrompt_AC362_ChildQuestionSectionIsUnchanged(t *testing.T) {
 	body, err := Instructions(core.JudgmentSV)
 	if err != nil {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256([]byte(promptSection(t, body, "## 委譲先の問いに答えるとき")))
-	const want = "15449d3d1be7c7b07d0069ac8c87a678748122a79d812a743bdbbc45f7e96bd3"
+	const want = "ae78c3843fbc8596782666098ed7b1d2c0efac583650c9cd30dd5b4fc361b015"
 	if got := hex.EncodeToString(sum[:]); got != want {
 		t.Errorf("the child question section sha256 = %s, want %s", got, want)
 	}

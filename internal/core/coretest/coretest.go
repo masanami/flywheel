@@ -1277,8 +1277,8 @@ func FillAllTables(t *testing.T, workspace string) {
 			  '[{"question":"どちらか \"q\"","answer":"A","basis":[{"path":"docs/a.md","locator":"節"}]}]')`, []any{at}},
 			{`INSERT INTO supervisor_action (cycle_id, challenge_id, task_id, hold_id, run_id, stop_kind, hand, findings, note, basis, conditions, result, reject_reason, created_at)
 			  VALUES (1, 2, NULL, NULL, NULL, 'rework_limit', NULL, '', '', '[]', NULL, 'rejected', 'state_changed', ?)`, []any{at}},
-			{`INSERT INTO provisional_decision (challenge_id, task_id, supervisor_action_id, question_index, kind, questions, decision, basis, recorded_at, status)
-			  VALUES (1, NULL, 2, 0, 'answer', '["どちらか \"q\""]', 'A', '[{"path":"docs/a.md","locator":"節"}]', ?, 'pending')`, []any{at}},
+			{`INSERT INTO provisional_decision (challenge_id, task_id, supervisor_action_id, question_index, kind, questions, decision, basis, by_recommendation, recorded_at, status)
+			  VALUES (1, NULL, 2, 0, 'answer', '["どちらか \"q\""]', 'A', '[{"path":"docs/a.md","locator":"節"}]', 1, ?, 'pending')`, []any{at}},
 			{`INSERT INTO provisional_decision (challenge_id, task_id, supervisor_action_id, question_index, kind, questions, decision, basis, recorded_at, status,
 			  confirmed_at, confirmed_route, confirmed_method, confirmed_session, confirmed_quote, correction)
 			  VALUES (1, 1, 1, NULL, 'split_followup', '["条件"]', 'この条件をフォローアップへ回した', '[]', ?, 'confirmed', ?, 'cli', 'relayed', 'sess-1', '認める', NULL)`, []any{at, at}},

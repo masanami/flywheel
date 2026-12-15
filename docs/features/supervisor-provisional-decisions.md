@@ -314,7 +314,7 @@
 
 確かめた結果（S2-1 の実装の始め。main の 05a7a304〔#2045〕で C-159 の S1 が入っていることを確かめた）:
 
-- 仮決めの表（`internal/core/internal/store/migrations/0072_provisional_decision.sql`）は状態の CHECK が `pending`・`confirmed`・`corrected`、直しの文の列は `correction`（TEXT。S1 では常に NULL）。この課題のマイグレーション（0073）は `correction_effect`・`correction_challenge_id` だけを足す。一覧の JSON のキー `correction_text` は列 `correction` から写す（列名とキー名が違う）。
+- 仮決めの表（`internal/core/internal/store/migrations/0072_provisional_decision.sql`）は状態の CHECK が `pending`・`confirmed`・`corrected`、直しの文の列は `correction`（TEXT。S1 では常に NULL）。この課題のマイグレーション（0074）は `correction_effect`・`correction_challenge_id` だけを足す。一覧の JSON のキー `correction_text` は列 `correction` から写す（列名とキー名が違う）。
 - `confirm` の本人確認の誤り: 端末でなく `--relayed` も無い → `tty_required`（`answer` と同じ）。`--relayed` で `--session`・`--quote` が無い・空白だけ → `usage_error`。確かめ済み → `invalid_transition`。在らない・形の不正な ID → `not_found`。`correct` は同じ部品で通すので一致する。
 - `list --all --json` のキー（`status`・`confirmed_at`・`confirmed_route`・`confirmed_method`・`confirmed_session`・`confirmed_quote`）と `status --json` の `provisional_pending` は、受入基準の名前と一致する。
 - 設計上の注意（仕様への指摘）: 直しの課題は元の課題を前提の課題に持つ（S2 の決定 5・AC-e72adfa9）。元の課題が完了していても、本番反映（release）の操作がまだ実行されていない（承認待ち・承認済み）と、前提は満たされていない扱いになり、直しの課題は作れても委譲は始まらない（「フォローアップ」の課題と同じ扱い）。元の課題の本番反映が済むまで直しの課題が待つのは、この仕様の意図として残す。待たせたくないときは、前提を外す変更を別の課題で決める。
@@ -492,6 +492,7 @@
 受入基準の行にはせず、前提（自走のモードの切り替え・任せるモードで SV が行う操作。C-158 など）が対象のリポジトリへ入った後に確かめる。
 
 - 任せるモードで SV が行う操作（S/M の計画の承認・完了・PR のマージ・計画の範囲の中の推奨の案の選択）の仮決めの記録は、C-158 の受入基準が受け持つ（オーナーの決定）。計画の承認（`approve_plan`。L は条件つき）の分は C-169（S1b）で、仮決めの表に種類 `approve_plan` を足して入る。C-158 が入ったときに、その記録がこの文書の仮決めの表に種類を足す形で入り、`flywheel provisional list` に出て、`flywheel provisional confirm` で認められることを確かめる。理由: これらの操作の記録の形（承認の記録に SV の印を付けるのか、対処の記録に新しい手を足すのか）は、C-158 で決まる。この文書は、種類の欄と対象の手の表を持たせて、種類を足す形で受けられるようにしておくだけにする。
+- 任せるモードの逸脱の待ち（`design-deviation`・`implement-deviation`）に SV が `follow-decision` で答えると、その答えは種類 `answer` の仮決めとして入る（C-162 S1）。対処の記録が `executed` になったときだけ書き、`pending`・`rejected`・`failed` では書かない。`flywheel provisional list` に出て、`flywheel provisional confirm` で認められる。
 - モードによって仮決めの記録を変えるか（例: 控えめのモードでは SV が答えずに上げるので、仮決めが生まれない）。理由: モードの設定がまだ無い。S1 はモードを見ずに、SV の判断から記録する。
 - いま完了確認で見せている「SV が答えた子の問い」（`executedSupervisorQuestions`）との関係。完了確認の承認は仮決めを確かめ済みにしない（オーナーの決定）ので、両者は別に残る。任せるモードで SV が完了まで行うと、オーナーは完了確認を見ないので、仮決めの確かめが唯一の確かめの場になる。完了確認の見せ方に仮決めの状態を添えるかは、前提が入った後に決める。S1 は完了確認の見せ方を変えない。
 - 前提が入ったときに食い違いうる受入基準: 「未確認の仮決めがあっても、`needs-human` の本文と `status` のあなた待ちの件数は変わらない」の 2 つの基準は、モードの切り替えの課題が、未確認の仮決めをあなた待ちに数える決定をした場合に食い違う。いまの要求の文書の決定（SV が答える問いはあなた待ちに出さない）に従って置いている。

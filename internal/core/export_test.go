@@ -1166,9 +1166,9 @@ func TestImport_AVersion71ExportWithoutProvisionalDecisionIsReadable(t *testing.
 	}
 }
 
-// 列 provisional_decision.correction_effect・correction_challenge_id を足す前の版（72）の書き出しは、この 2 列を持たない。
+// 列 provisional_decision.correction_effect・correction_challenge_id を足す前の版（73）の書き出しは、この 2 列を持たない。
 // 読み込むと、どの仮決めも 2 列が NULL（直していない状態）になり、直しの文の列は書き出しのまま残る。
-func TestImport_AVersion72ExportWithoutTheCorrectionColumnsIsReadAsNull(t *testing.T) {
+func TestImport_AVersion73ExportWithoutTheCorrectionColumnsIsReadAsNull(t *testing.T) {
 	t.Parallel()
 	src, _ := filledStore(t)
 	want, err := src.ListProvisionalDecisions(context.Background(), true)
@@ -1176,7 +1176,7 @@ func TestImport_AVersion72ExportWithoutTheCorrectionColumnsIsReadAsNull(t *testi
 		t.Fatal(err)
 	}
 	doc := replaceJSON(t, mustExport(t, src), func(d map[string]any) {
-		d["schema_version"] = json.Number("72")
+		d["schema_version"] = json.Number("73")
 		for _, row := range d["tables"].(map[string]any)["provisional_decision"].([]any) {
 			delete(row.(map[string]any), "correction_effect")
 			delete(row.(map[string]any), "correction_challenge_id")
@@ -1197,7 +1197,7 @@ func TestImport_AVersion72ExportWithoutTheCorrectionColumnsIsReadAsNull(t *testi
 		want[i].CorrectionEffect, want[i].CorrectionChallengeID = nil, nil
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("decisions after reading a version 72 export = %+v, want %+v (the effect and the challenge NULL)", got, want)
+		t.Errorf("decisions after reading a version 73 export = %+v, want %+v (the effect and the challenge NULL)", got, want)
 	}
 }
 
@@ -1223,5 +1223,58 @@ func TestImport_ContradictoryCorrectionColumnsAreRejected(t *testing.T) {
 				t.Fatal("Import accepted a contradictory correction row")
 			}
 		})
+	}
+}
+
+// 列 provisional_decision.by_recommendation を足す前の版（72）の書き出しは、この列を持たない。読み込むと、仮決めは偽（推奨による仮決めでない）になる。
+func TestImport_AVersion72ExportWithoutByRecommendationIsReadAsFalse(t *testing.T) {
+	t.Parallel()
+	src, _ := filledStore(t)
+	doc := replaceJSON(t, mustExport(t, src), func(d map[string]any) {
+		d["schema_version"] = json.Number("72")
+		rows := d["tables"].(map[string]any)["provisional_decision"].([]any)
+		if len(rows) != 3 {
+			t.Fatalf("provisional_decision rows = %d, want 3", len(rows))
+		}
+		for _, row := range rows {
+			delete(row.(map[string]any), "by_recommendation")
+			delete(row.(map[string]any), "correction_effect")
+			delete(row.(map[string]any), "correction_challenge_id")
+		}
+	})
+	dst, _ := newWorkspaceStore(t)
+	if _, err := dst.Import(context.Background(), doc); err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	got, err := dst.ListProvisionalDecisions(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[0].ByRecommendation || got[1].ByRecommendation || got[2].ByRecommendation {
+		t.Errorf("provisional decisions after reading a version 72 export = %+v, want three with by_recommendation false", got)
+	}
+}
+
+// 推奨による仮決めの印（by_recommendation が真）は、書き出しと読み込みの往復で変わらない。
+func TestImport_ByRecommendationSurvivesTheRoundTrip(t *testing.T) {
+	t.Parallel()
+	src, _ := filledStore(t)
+	want, err := src.ListProvisionalDecisions(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(want) != 3 || !want[0].ByRecommendation || want[1].ByRecommendation {
+		t.Fatalf("the filled store has %+v, want the first decision by recommendation and the second not", want)
+	}
+	dst, _ := newWorkspaceStore(t)
+	if _, err := dst.Import(context.Background(), mustExport(t, src)); err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	got, err := dst.ListProvisionalDecisions(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("after the round trip = %+v, want %+v", got, want)
 	}
 }

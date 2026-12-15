@@ -29,7 +29,9 @@ type rawContractStatus struct {
 	RequestedAction json.RawMessage `json:"requested_action"`
 	// note_delivered は任意の真偽（resume が添え書きを受けたときだけ出る）。真偽以外は型が合わない（malformed）。
 	NoteDelivered *bool `json:"note_delivered"`
-	Artifacts     []struct {
+	// gate_resolved は任意の真偽（flow approve --supervisor-action の応答だけが出す）。真偽以外は型が合わない（malformed）。
+	GateResolved *bool `json:"gate_resolved"`
+	Artifacts    []struct {
 		Kind string `json:"kind"`
 		Ref  string `json:"ref"`
 		// role は任意（文字列）。在って文字列でない（null を含む）と型が合わない（malformed）。
@@ -68,6 +70,7 @@ func decodeContractStatus(stdout []byte) (*core.ContractStatus, bool) {
 		ContractVersion: raw.ContractVersion, RunID: raw.RunID, State: core.ContractState(raw.State), Summary: raw.Summary,
 	}
 	st.NoteDelivered = raw.NoteDelivered
+	st.GateResolved = raw.GateResolved
 	if !isJSONNull(raw.RequestedAction) {
 		var ra struct {
 			Kind    string `json:"kind"`
@@ -82,12 +85,16 @@ func decodeContractStatus(stdout []byte) (*core.ContractStatus, bool) {
 			Budget *core.ContractBudgetStop `json:"budget"`
 			// run_record_basis は任意の真偽（定義が真と書いたゲートの待ちだけが出す）。型が合わなければ malformed にする。
 			RunRecordBasis bool `json:"run_record_basis"`
+			// delegate_inputs は任意の文字列の並び（定義が書いた人あてのゲートの待ちだけが出す）。文字列でない要素があれば型が合わない（malformed）。
+			DelegateInputs []string `json:"delegate_inputs"`
+			// gate_opened_at は任意の文字列（delegate_inputs を持つ待ちだけが出す）。文字列でなければ型が合わない（malformed）。
+			GateOpenedAt string `json:"gate_opened_at"`
 		}
 		if err := json.Unmarshal(raw.RequestedAction, &ra); err != nil {
 			return nil, false
 		}
 		st.RequestedAction = &core.ContractRequestedAction{Kind: ra.Kind, Decider: ra.Decider, Text: ra.Text, Options: ra.Options,
-			ResolvableBy: decodeResolvableBy(ra.ResolvableBy), Budget: ra.Budget, RunRecordBasis: ra.RunRecordBasis}
+			ResolvableBy: decodeResolvableBy(ra.ResolvableBy), Budget: ra.Budget, RunRecordBasis: ra.RunRecordBasis, DelegateInputs: ra.DelegateInputs, GateOpenedAt: ra.GateOpenedAt}
 	}
 	for _, a := range raw.Artifacts {
 		art := core.ContractArtifact{Kind: a.Kind, Ref: a.Ref}

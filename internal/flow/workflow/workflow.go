@@ -343,6 +343,9 @@ type Step struct {
 	// （既定は偽）。契約の requested_action に run_record_basis: true として出る。書けるのは、答える者が人に限らない input 型のゲート
 	// （decider が parent・any）だけ。人あて（human）のゲートと observe 型のゲートに書いた定義は、定義の検査が断る。
 	RunRecordBasis bool
+	// DelegateInputs はゲートの delegate_inputs。任せるモードの SV が先に答えてよい入力の並び（既定は空）。契約の requested_action に
+	// delegate_inputs として出る。書けるのは decider: human・type: input のゲートで、要素はそのゲートの inputs に在り、遷移が fail でない入力だけ。
+	DelegateInputs []string
 
 	// select 種類（§3.2・Q12）: 参照 1 つ。その enum 値がそのまま outcome になる（読み込み時に SelectOutcomes へ解決する）
 	Value          *Ref

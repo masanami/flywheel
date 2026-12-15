@@ -380,8 +380,9 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&storeVersion); err != nil {
 		return err
 	}
-	// 版 65〜72 の書き出しは、版 73 のストアへだけ読み込める。無い表と列は、無い状態として読む:
-	// 版 72 までは provisional_decision.correction_effect・correction_challenge_id が無い（NULL。直していない状態）。
+	// 版 65〜73 の書き出しは、版 74 のストアへだけ読み込める。無い表と列は、無い状態として読む:
+	// 版 73 までは provisional_decision.correction_effect・correction_challenge_id が無い（NULL。直していない状態）。
+	// 版 72 までは provisional_decision.by_recommendation（偽）が無い。
 	// 版 71 までは表 provisional_decision（SV の仮決め）が無い（仮決めを持たない）。
 	// 版 70 までは supervisor_action.plan_version（NULL）と recommendation（空文字）が無い。
 	// 版 69 までは challenge.source_issue_scope が無い（NULL）。版 68 までは benchmark_trial の docker_architecture（空）と docker_mem_total（NULL）が無い。
@@ -456,6 +457,14 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 			// null の行（nil の map）へは代入できない。補わずに、insertRows の行の形の検査で誤りにする。
 			if _, ok := row["definition_content_sha256"]; !ok && row != nil {
 				row["definition_content_sha256"] = nil
+			}
+		}
+	}
+	if legacy && p.version < provisionalByRecommendationSchemaVersion {
+		for _, row := range p.tables["provisional_decision"] {
+			// null の行（nil の map）へは代入できない。補わずに、insertRows の行の形の検査で誤りにする。
+			if _, ok := row["by_recommendation"]; !ok && row != nil {
+				row["by_recommendation"] = json.Number("0")
 			}
 		}
 	}

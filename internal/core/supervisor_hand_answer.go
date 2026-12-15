@@ -16,6 +16,17 @@ import (
 // 判断の間に、そのタスクを進めてよくなくなっていたら（課題の取り下げ・そのタスクの保留など。述語は childQuestionTargetMayProceed）、答えを実行せず、同じ書き込みで断りの記録（rejected・state_changed）を残して
 // executed を偽で返す（呼び出し元は、委譲先へ答えを返さない）。
 func (s *Store) recordSupervisorAnswer(ctx context.Context, req supervisorHandRequest, questions []ChildQuestion) (id int64, executed bool, err error) {
+	return s.recordSupervisorAnswerAs(ctx, req, questions, ActionExecuted)
+}
+
+// recordSupervisorGateAnswer は、任せられた人あてのゲートへの答え（検査を通ったもの）を、対処の記録（結果 pending）として書く。
+// 関門を解く契約のコマンドを呼ぶ前の記録で、仮決めはまだ書かない（口が関門を解いたら finishSupervisorGateAction が executed に書き換えて書く）。
+// 判断の間にそのタスクを進めてよくなくなっていたら、recordSupervisorAnswer と同じく断りの記録（rejected・state_changed）を残して executed（=記録が pending で書けたか）を偽で返す。
+func (s *Store) recordSupervisorGateAnswer(ctx context.Context, req supervisorHandRequest, questions []ChildQuestion) (id int64, pending bool, err error) {
+	return s.recordSupervisorAnswerAs(ctx, req, questions, ActionPending)
+}
+
+func (s *Store) recordSupervisorAnswerAs(ctx context.Context, req supervisorHandRequest, questions []ChildQuestion, result SupervisorActionResult) (id int64, executed bool, err error) {
 	o := req.Output
 	if o.Hand != HandAnswer || len(o.Answers) != len(questions) {
 		return 0, false, fmt.Errorf("%w: answers do not match the questions", ErrValidation)
@@ -30,7 +41,7 @@ func (s *Store) recordSupervisorAnswer(ctx context.Context, req supervisorHandRe
 		recorded[i] = SupervisorQuestion{Question: q.Question, Answer: answers[i].Answer, Basis: answers[i].Basis}
 		basis = append(basis, answers[i].Basis...)
 	}
-	in := req.actionInput(HandAnswer, o.Findings, o.Note, basis, ActionExecuted, "")
+	in := req.actionInput(HandAnswer, o.Findings, o.Note, basis, result, "")
 	in.HoldID = nil
 	in.Questions = recorded
 	err = s.db.Write(ctx, func(tx *sql.Tx) error {
@@ -47,10 +58,15 @@ func (s *Store) recordSupervisorAnswer(ctx context.Context, req supervisorHandRe
 			in.HoldID = nil
 		}
 		id, err = s.writeSupervisorAction(ctx, tx, req, in)
-		if err != nil || !executed {
+		if err != nil || !executed || result != ActionExecuted {
 			return err
 		}
-		return recordProvisionalDecisions(ctx, tx, id, nil, nil)
+		// 任せるモードで推奨と同じ答え（＝根拠の件数の検査を外した答え。checkChildAnswers と同じ判定）の仮決めに、推奨による印を付ける。
+		byRecommendation := make([]bool, len(questions))
+		for i, q := range questions {
+			byRecommendation[i] = isDelegatedMode(req.Decl) && childAnswerMatchesRecommendation(q, answers[i].Answer)
+		}
+		return recordProvisionalDecisions(ctx, tx, id, nil, nil, byRecommendation)
 	})
 	if err != nil {
 		return 0, false, classifyReadWriteErr(err)

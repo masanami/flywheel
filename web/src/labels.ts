@@ -295,6 +295,7 @@ export const SUPERVISOR_RESULT_LABELS: Record<
   executed: "成った",
   failed: "失敗した",
   rejected: "断られた",
+  pending: "関門を解く途中",
 };
 export const SUPERVISOR_REJECT_REASON_LABELS: Record<
   (typeof SUPERVISOR_REJECT_REASON_CODES)[number],
