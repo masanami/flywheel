@@ -332,3 +332,106 @@ func TestChatWaitingRequiresDeclaration(t *testing.T) {
 	code, _ := sendChat(t, e.port, "質問")
 	rejectWaiting(t, e, waitingBody(doneItem), code, CodeConfigInvalid)
 }
+
+const returnedEmpty = `{"returned":true,"waiting":[]}`
+
+func seedChatPending(t *testing.T, e *chatEnvT) int64 {
+	t.Helper()
+	coretest.InsertChallenge(t, e.ws, "対象の課題")
+	cycle := coretest.InsertCycle(t, e.ws, "manual", 100_000_000, "2026-01-01T00:00:00.000Z")
+	coretest.SeedProvisionalDecision(t, e.ws, cycle, 1, "proceed", `["どこで？","いつ？"]`, "東京で明日", "2026-01-01T00:00:01.000Z")
+	return cycle
+}
+
+// AC-fa2c98c3, AC-ac843a32, AC-3abb3cec, AC-830d9fbe
+func TestChatWaitingReturnedOldest(t *testing.T) {
+	e := newChatEnv(t)
+	cycle := seedChatPending(t, e)
+	coretest.Exec(t, e.ws, `UPDATE provisional_decision SET basis='[{"path":"docs/a.md","locator":"第3節"},{"path":"docs/b.md","locator":"第4節"}]'`)
+	coretest.SeedProvisionalDecision(t, e.ws, cycle, 1, "answer", `["誰が？"]`, "担当者", "2026-01-01T00:00:02.000Z")
+	m := notifyWaiting(t, e, returnedEmpty)
+	for _, want := range []string{"2 件", "PD-1", "対象の課題", "どこで？", "いつ？", "東京で明日", "docs/a.md", "第3節", "docs/b.md", "第4節", "認める", "直す"} {
+		if !strings.Contains(m.Body, want) {
+			t.Errorf("%q lacks %q", m.Body, want)
+		}
+	}
+	if strings.Contains(m.Body, "PD-2") || strings.Contains(m.Body, "誰が？") || e.inv.starts() != 0 {
+		t.Fatalf("body %q, starts %d", m.Body, e.inv.starts())
+	}
+}
+
+// AC-63c9968a, AC-936ff392
+func TestChatWaitingReturnedNoPending(t *testing.T) {
+	e := newChatEnv(t)
+	waitingNull(t, e, returnedEmpty)
+	seedChatPending(t, e)
+	coretest.Exec(t, e.ws, `UPDATE provisional_decision SET status='confirmed', confirmed_at=recorded_at, confirmed_route='cli', confirmed_method='verified'`)
+	waitingNull(t, e, returnedEmpty)
+}
+
+// AC-fcae829d, AC-9b9e5a90
+func TestChatWaitingReturnedCombined(t *testing.T) {
+	e := newChatEnv(t)
+	seedChatPending(t, e)
+	body := `{"returned":true,"waiting":[` + planItem + `]}`
+	m := notifyWaiting(t, e, body)
+	if !strings.Contains(m.Body, "PD-1") || !strings.Contains(m.Body, "計画の承認") {
+		t.Fatal(m.Body)
+	}
+	if rows := coretest.QueryRows(t, e.ws, "SELECT message_id FROM chat_provisional_prompt"); !reflect.DeepEqual(rows, [][]any{{m.ID}}) {
+		t.Fatal(rows)
+	}
+	waitingNull(t, e, body)
+	m = notifyWaiting(t, e, `{"returned":true,"waiting":[`+planItem+","+doneItem+`]}`)
+	if strings.Contains(m.Body, "PD-1") || !strings.Contains(m.Body, "完了の承認") {
+		t.Fatal(m.Body)
+	}
+	waitingNull(t, e, returnedEmpty)
+}
+
+// AC-9bba77a4, AC-bee28573, AC-022a85fe, AC-25f45c29
+func TestChatWaitingReturnedNullSnapshot(t *testing.T) {
+	e := newChatEnv(t)
+	seedChatPending(t, e)
+	waitingNull(t, e, waitingBody())
+	m := notifyWaiting(t, e, waitingBody(planItem))
+	if strings.Contains(m.Body, "PD-1") || !strings.Contains(m.Body, "計画の承認") {
+		t.Fatal(m.Body)
+	}
+	before := coretest.DumpTables(t, e.ws, "chat_waiting_notified")
+	m = notifyWaiting(t, e, `{"returned":true,"waiting":null}`)
+	if !strings.Contains(m.Body, "PD-1") || coretest.DumpTables(t, e.ws, "chat_waiting_notified") != before {
+		t.Fatal(m.Body)
+	}
+}
+
+// AC-c7bb254c, AC-3248ae2d
+func TestChatWaitingReturnedAfterOwnerOrNewSession(t *testing.T) {
+	e := newChatEnv(t)
+	seedChatPending(t, e)
+	check := func() {
+		t.Helper()
+		if m := notifyWaiting(t, e, returnedEmpty); !strings.Contains(m.Body, "PD-1") {
+			t.Fatal(m.Body)
+		}
+		waitingNull(t, e, returnedEmpty)
+	}
+	check()
+	e.send(t, 0, "後で").reply(core.ChatStateDone, nil)
+	waitReply(t, e.port)
+	check()
+	e.post(t, "/new", http.StatusNoContent)
+	check()
+}
+
+// AC-3582ccfa
+func TestChatWaitingReturnedReplyConflict(t *testing.T) {
+	e := newChatEnv(t)
+	seedChatPending(t, e)
+	notifyWaiting(t, e, waitingBody(planItem))
+	c := e.send(t, 0, "質問")
+	rejectWaiting(t, e, returnedEmpty, 409, CodeConflict)
+	c.reply(core.ChatStateDone, nil)
+	waitReply(t, e.port)
+	notifyWaiting(t, e, returnedEmpty)
+}
