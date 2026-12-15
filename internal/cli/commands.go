@@ -285,6 +285,7 @@ func defaultCommands() []Command {
 				// 省略は validation_failed（usage_error ではない）にすると仕様で
 				// 決まっているため、ここでは必須フラグにしない。
 				{Name: "question", HasValue: true},
+				{Name: "question-title", HasValue: true},
 				{Name: "auto", HasValue: false},
 			},
 			OneOfGroups: [][]string{{"result", "auto"}},
@@ -297,7 +298,7 @@ func defaultCommands() []Command {
 			MaxPositional: 1,
 			// --question の省略も validation_failed（usage_error ではない）。--kind の省略は人の対応を待つ保留
 			// （human）で、閉集合外の値は validation_failed。
-			Flags: []flagDef{{Name: "question", HasValue: true}, {Name: "kind", HasValue: true}},
+			Flags: []flagDef{{Name: "question", HasValue: true}, {Name: "question-title", HasValue: true}, {Name: "kind", HasValue: true}},
 			Run:   runHold,
 		},
 		{

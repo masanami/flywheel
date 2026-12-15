@@ -42,6 +42,7 @@ type j5RawOutput struct {
 	Reason             *string                   `json:"reason"`
 	Feedback           *string                   `json:"feedback"`
 	Question           *string                   `json:"question"`
+	QuestionTitle      json.RawMessage           `json:"question_title,omitempty"`
 	Actual             *[]StageActual            `json:"actual"`
 	DeferredConditions *[]j5RawDeferredCondition `json:"deferred_conditions"`
 	// ConflictOverriddenFrom は core がコンフリクトの PR のために判定を not_met へ置き換えたときだけ付く、J5 の元の判定
@@ -83,10 +84,11 @@ const J5NoReleaseHoldPreamble = "main マージが無いので条件を満たせ
 
 // j5ValidatedOutput は検査を通った J5 の出力。
 type j5ValidatedOutput struct {
-	Verdict  J5Verdict
-	Reason   string
-	Feedback *string
-	Question *string
+	Verdict       J5Verdict
+	Reason        string
+	Feedback      *string
+	Question      *string
+	QuestionTitle string
 	// Actual は検査済みの実物（無い・0 個は nil）。
 	Actual []StageActual
 	// Deferred は区分を付けた条件（無い・0 個は nil）。判定（Verdict）はこれを除いた残りの条件で
@@ -181,10 +183,11 @@ func j5OutputSchemaForExpected(expectedCount int) []byte {
 	schema := map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"verdict":  map[string]any{"type": "string", "enum": verdicts},
-			"reason":   map[string]any{"type": "string"},
-			"feedback": map[string]any{"type": []string{"string", "null"}, "description": "not_met のときは差し戻しの指摘を返す。"},
-			"question": map[string]any{"type": []string{"string", "null"}, "description": "uncertain のときは具体的な問いを返す。"},
+			"verdict":        map[string]any{"type": "string", "enum": verdicts},
+			"reason":         map[string]any{"type": "string"},
+			"feedback":       map[string]any{"type": []string{"string", "null"}, "description": "not_met のときは差し戻しの指摘を返す。"},
+			"question_title": questionTitleSchema(),
+			"question":       map[string]any{"type": []string{"string", "null"}, "description": "uncertain のときは具体的な問いを返す。"},
 			"actual": map[string]any{
 				"type":     []string{"array", "null"},
 				"maxItems": MaxActual,
@@ -296,7 +299,7 @@ func inspectJ5Output(data []byte) (*j5ValidatedOutput, string) {
 	if !ok {
 		return nil, "deferred_conditions の項目・区分・件数が不正"
 	}
-	out := &j5ValidatedOutput{Verdict: verdict, Reason: *raw.Reason, Feedback: raw.Feedback, Question: raw.Question, Actual: actual, Deferred: deferred, CompletionBrief: raw.CompletionBrief}
+	out := &j5ValidatedOutput{Verdict: verdict, Reason: *raw.Reason, Feedback: raw.Feedback, QuestionTitle: decodedQuestionTitle(raw.QuestionTitle), Question: raw.Question, Actual: actual, Deferred: deferred, CompletionBrief: raw.CompletionBrief}
 	if raw.ConflictOverriddenFrom != nil {
 		out.ConflictOverriddenFrom = *raw.ConflictOverriddenFrom
 	}
@@ -919,7 +922,7 @@ func (s *Store) applyJ5Route(ctx context.Context, runIDDisplay, challengeIDDispl
 			return s.insertJ5Occurrence(ctx, tc, OccurrenceKindVerificationUncertain)
 		}
 		if v.Verdict == J5VerdictUncertain {
-			if err := insertHoldStop(ctx, tc, *v.Question, stopHoldOptions(StopKindVerifyUncertain, agent)); err != nil {
+			if err := insertHoldStop(ctx, tc, *v.Question, v.uncertainOptions(agent)); err != nil {
 				return err
 			}
 			return s.insertJ5Occurrence(ctx, tc, OccurrenceKindVerificationUncertain)
@@ -1695,4 +1698,10 @@ func formatFactsSection(f map[string]string) string {
 		return "（値なし）"
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+func (v *j5ValidatedOutput) uncertainOptions(agent *AgentDeclaration) HoldOptionsInput {
+	opts := stopHoldOptions(StopKindVerifyUncertain, agent)
+	opts.QuestionTitle, opts.FallbackTitle = v.QuestionTitle, verificationTitle
+	return opts
 }

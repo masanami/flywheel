@@ -1,10 +1,26 @@
 package core
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"unicode/utf8"
 )
+
+const verificationTitle = "完了条件を満たしたと判断してよいか"
+
+// 任意の見出しだけを独立して読み、文字列以外は省略と同じにする。
+func decodedQuestionTitle(raw json.RawMessage) string {
+	var title string
+	if json.Unmarshal(raw, &title) != nil {
+		return ""
+	}
+	return title
+}
+
+func questionTitleSchema() map[string]any {
+	return map[string]any{"description": "本文とは異なる、判断内容を表す短い文字列（1〜60文字、改行なし）。"}
+}
 
 // NormalizeQuestionTitle は任意のタイトルが有効なときだけ整えた値を返す。
 // bodies には案内を加える前の元の問いと、保存する本文を渡せる。

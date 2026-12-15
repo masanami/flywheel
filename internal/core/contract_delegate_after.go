@@ -422,6 +422,10 @@ func (s *Store) holdContractWaitEscalated(ctx context.Context, rep *ContractRunR
 }
 
 func (s *Store) holdContractWaitWith(ctx context.Context, rep *ContractRunReport, question string, opts HoldOptionsInput) (bool, error) {
+	opts.FallbackTitle = "委譲先の問いにどう答えるか"
+	if ra := rep.RequestedAction; ra != nil {
+		opts.QuestionTitle, opts.OriginalQuestion = ra.QuestionTitle, ra.Text
+	}
 	_, err := s.transitionAsInvoker(context.WithoutCancel(ctx), rep.RunID, rep.ChallengeID, OpHold,
 		func(ctx context.Context, tc *transitionCtx) error {
 			// 契約の run が結び付くタスクに、保留も結び付ける。

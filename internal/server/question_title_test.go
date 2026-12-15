@@ -208,3 +208,26 @@ func TestQuestionsHandlerAwaitingHumanMatchesWorkspace(t *testing.T) {
 		}
 	}
 }
+
+func TestQuestionsHandlerEscalatedQuestionTitle(t *testing.T) {
+	ws := twoTaskHoldsWorkspace(t)
+	h, _ := questionHandler(t, ws)
+	coretest.Exec(t, ws, "UPDATE hold SET question_title=?,stop_kind='verify_uncertain',supervisor_state='pending' WHERE id=1", "実機の結果を合格とするか")
+	for _, escalated := range []bool{false, true} {
+		if escalated {
+			coretest.Exec(t, ws, "UPDATE hold SET supervisor_state='escalated' WHERE id=1")
+		}
+		found := false
+		for _, q := range readQuestions(t, h) {
+			if q.HoldID == "H-1" {
+				found = true
+				if *q.Awaiting != escalated || string(q.TitleValue) != `"実機の結果を合格とするか"` {
+					t.Fatal(q)
+				}
+			}
+		}
+		if !found {
+			t.Fatal("missing H-1")
+		}
+	}
+}

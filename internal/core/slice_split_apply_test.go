@@ -516,12 +516,14 @@ func TestApplyJ10_SplitEvidenceCannotBeWritten(t *testing.T) {
 // --- 分けるかの保留と問いの文 ---
 
 // AC-93〜96。画面のボタンはどちらの選択肢も選べる。
+// AC-8d85675f
 func TestApplyJ10_SliceSplitHoldShape(t *testing.T) {
 	t.Parallel()
 	f := newJ10Fixture(t)
 	f.decl.Supervisor = true
 	id := f.pending(t)
 	f.judge(t, applySplitOutput(t), nil)
+	wantSourceTitle(t, f.s, "この課題を複数の課題に分けるか")
 
 	h := f.detail(t, id).Holds[0]
 	want := []HoldOption{{ID: "split", Label: "この案で分ける"}, {ID: "single", Label: "分けずに 1 つの課題で進める"}}

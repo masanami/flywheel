@@ -303,17 +303,29 @@ type StepFinished struct {
 	SpecDraftVersion *SpecDraftVersion `json:"spec_draft_version,omitempty"`
 }
 
+// QuestionTitle は旧記録や型の合わない欄を空として復元する。
+type QuestionTitle string
+
+// UnmarshalJSON は文字列以外を読み飛ばし、関門の本文と選択肢の復元を続ける。
+func (q *QuestionTitle) UnmarshalJSON(data []byte) error {
+	var s string
+	_ = json.Unmarshal(data, &s)
+	*q = QuestionTitle(s)
+	return nil
+}
+
 // GateOpened は unit がゲートで止まったこと。Builtin は runtime の組み込みのゲート（interrupted）。
 type GateOpened struct {
-	Unit            string   `json:"unit"`
-	Gate            string   `json:"gate"`
-	Type            string   `json:"type"`
-	Decider         string   `json:"decider"`
-	RequestedAction string   `json:"requested_action"`
-	Inputs          []string `json:"inputs,omitempty"`
-	Observe         string   `json:"observe,omitempty"`
-	RequiresTTY     bool     `json:"requires_tty"`
-	Builtin         bool     `json:"builtin,omitempty"`
+	QuestionTitle   QuestionTitle `json:"question_title,omitempty"`
+	Unit            string        `json:"unit"`
+	Gate            string        `json:"gate"`
+	Type            string        `json:"type"`
+	Decider         string        `json:"decider"`
+	RequestedAction string        `json:"requested_action"`
+	Inputs          []string      `json:"inputs,omitempty"`
+	Observe         string        `json:"observe,omitempty"`
+	RequiresTTY     bool          `json:"requires_tty"`
+	Builtin         bool          `json:"builtin,omitempty"`
 	// ContractKind はゲートの定義の contract_kind（§5.6.1・#372。書かれていなければ空）。contract の出力が定義を
 	// 読み直さずに kind を決められるよう、開いたときに写しておく。
 	ContractKind string `json:"contract_kind,omitempty"`
