@@ -319,7 +319,7 @@
 - `list --all --json` のキー（`status`・`confirmed_at`・`confirmed_route`・`confirmed_method`・`confirmed_session`・`confirmed_quote`）と `status --json` の `provisional_pending` は、受入基準の名前と一致する。
 - 設計上の注意（仕様への指摘）: 直しの課題は元の課題を前提の課題に持つ（S2 の決定 5・AC-e72adfa9）。元の課題が完了していても、本番反映（release）の操作がまだ実行されていない（承認待ち・承認済み）と、前提は満たされていない扱いになり、直しの課題は作れても委譲は始まらない（「フォローアップ」の課題と同じ扱い）。元の課題の本番反映が済むまで直しの課題が待つのは、この仕様の意図として残す。待たせたくないときは、前提を外す変更を別の課題で決める。
 - 経路 `chat` で直したときは、直しの課題の作成と同じ書き込みの中で、その会話と作った課題を紐づける（返事の費用をその課題に数える）。直しの後の操作は、本人確認の要約で見せたものと書き込みの時点のものを照らし、確認を待つ間に課題の状態が変わっていたら `conflict` で断る（何も書かない）。
-- 食い違い 1 件: `provisional confirm --json` の出力は `{"provisional_decision": {…}}`（単一のエンティティは、そのエンティティ名のキーの下に置く規約）。`correct --json` も同じ形にし、「出力が直後の一覧の同じ要素と同じ値」の基準は、`provisional_decision` キーの下の値が一覧の要素と同じ、として満たす。
+- `provisional_decision` キーの下の値だけを一覧の要素と比べるという従来の注記は、出力全体の一致を求める受入基準（AC-910af308）と食い違っていた。`provisional correct --json` だけは、直後の `provisional list --all --json` で同じ ID を持つ要素を JSON オブジェクトとして直接返す。`provisional confirm --json` は従来どおり `{"provisional_decision": {…}}` を返す。
 
 #### S2 のスライス（出荷の単位）
 

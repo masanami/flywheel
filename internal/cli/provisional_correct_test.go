@@ -23,18 +23,18 @@ func pdCorrectArgs(ws, id, text string, extra ...string) []string {
 	return append([]string{"provisional", "correct", id, "--text", text, "--workspace", ws, "--json", "--relayed", "--session", "sess-1", "--quote", "違う"}, extra...)
 }
 
-// pdCorrect は --relayed で直し、終了コード 0 を確かめて、`provisional_decision` の下の値を返す。
+// pdCorrect は --relayed で直し、終了コード 0 を確かめて、標準出力全体を JSON オブジェクトとして返す。
 func pdCorrect(t *testing.T, ws, id, text string) map[string]any {
 	t.Helper()
 	code, stdout, stderr := runCLIRaw(t, pdCorrectArgs(ws, id, text)...)
 	if code != 0 {
 		t.Fatalf("provisional correct %s: exit=%d stderr=%q", id, code, stderr)
 	}
-	var doc map[string]map[string]any
-	if err := json.Unmarshal([]byte(stdout), &doc); err != nil || len(doc) != 1 || doc["provisional_decision"] == nil {
-		t.Fatalf("stdout = %q (%v), want one object under the key provisional_decision", stdout, err)
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(stdout), &doc); err != nil || doc == nil {
+		t.Fatalf("stdout = %q (%v), want one JSON object", stdout, err)
 	}
-	return doc["provisional_decision"]
+	return doc
 }
 
 func logLineCount(t *testing.T, ws string) int {
@@ -139,9 +139,10 @@ func TestProvisionalCorrect_JSONEqualsTheListElement(t *testing.T) {
 	for _, status := range []string{"withdrawn", "done"} {
 		t.Run(status, func(t *testing.T) {
 			t.Parallel()
-			ws := pdWorkspaceIn(t, 1, status)
-			got := pdCorrect(t, ws, "PD-1", "直し\n二行目")
-			if want := pdElement(t, ws, "PD-1"); !reflect.DeepEqual(got, want) {
+			ws := pdWorkspaceIn(t, 2, status)
+			const id = "PD-2"
+			got := pdCorrect(t, ws, id, "直し\n二行目")
+			if want := pdElement(t, ws, id); !reflect.DeepEqual(got, want) {
 				t.Errorf("correct output = %v, want the list element %v", got, want)
 			}
 		})
