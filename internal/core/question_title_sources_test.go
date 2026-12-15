@@ -338,15 +338,3 @@ func TestTaskQuestionTitleWithoutKind(t *testing.T) {
 		t.Fatal(h)
 	}
 }
-
-// StoreGateForTest は外部テストで復号した契約を通常の委譲開始から一時ストアに保存する。
-func StoreGateForTest(t *testing.T, out ContractLaunchOutput, title string) UnansweredHold {
-	t.Helper()
-	f := newContractFixture(t)
-	f.agent.Supervisor = false
-	f.client.startOut = out
-	if rep, err := f.start(t); err != nil || !rep.Held {
-		t.Fatal(rep, err)
-	}
-	return wantSourceTitle(t, f.s, title)
-}

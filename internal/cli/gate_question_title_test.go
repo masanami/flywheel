@@ -1,8 +1,9 @@
-package core_test
+package cli
 
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/masanami/flywheel/internal/core"
+	"github.com/masanami/flywheel/internal/core/coretest"
 	"github.com/masanami/flywheel/internal/flow"
 	"github.com/masanami/flywheel/internal/flow/engine"
 	"github.com/masanami/flywheel/internal/flow/runstate"
@@ -77,11 +79,7 @@ func checkStoredGate(t *testing.T, ws string, run *runstate.Run, name, title str
 		t.Fatalf("gate=%+v status=%s", g, stdout.String())
 	}
 	path := gateFile(t, filepath.Join(ws, "status.json"), stdout.String())
-	out, err := invoker.NewLauncher().Status(t.Context(), core.ContractLaunchInput{Command: []string{"cat", path}, RunDir: t.TempDir()})
-	if err != nil || out.Status == nil || out.Status.RequestedAction == nil {
-		t.Fatal(err, out.ErrorSummary, stdout.String())
-	}
-	a := out.Status.RequestedAction
+	a, h := storeGate(t, path)
 	if !slices.Equal(a.Options, g.Inputs) || !strings.Contains(a.Text, g.RequestedAction) {
 		t.Fatalf("gate=%+v action=%+v", g, a)
 	}
@@ -95,7 +93,9 @@ func checkStoredGate(t *testing.T, ws string, run *runstate.Run, name, title str
 	} else {
 		title = "委譲先の問いにどう答えるか"
 	}
-	h := core.StoreGateForTest(t, out, title)
+	if h.QuestionTitle == nil || *h.QuestionTitle != title {
+		t.Fatalf("hold=%+v want title=%q", h, title)
+	}
 	body, options := a.Text, g.Inputs
 	if name == workflow.BudgetGate {
 		body = "止まったステップ: implement。このステップで使った額: 2.56 USD。ステップの上限: 2 USD"
@@ -213,4 +213,39 @@ func openUserGate(t *testing.T, ws, src string) *engine.Engine {
 		t.Fatal(err)
 	}
 	return e
+}
+
+// storeGate は関門の契約出力を start の応答として読み、一時ストアにできた保留を返す。
+func storeGate(t *testing.T, path string) (*core.ContractRequestedAction, core.UnansweredHold) {
+	t.Helper()
+	ws := initializedWorkspace(t)
+	coretest.InsertChallenge(t, ws, "関門")
+	coretest.InsertApprovedPlan(t, ws, 1, "計画", `{"tasks":[{"key":"a","title":"実装","body":"作業","done_criteria":"完了","repo":"main-repo","operation":"impl"}]}`)
+	cycle := coretest.InsertCycle(t, ws, "manual", 300_000_000, nowStamp())
+	s, err := core.OpenWorkspace(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	agent, err := core.LoadAgentDeclaration(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent.Supervisor = false
+	conn := &core.ConnectorsDeclaration{Version: 1, Connectors: []core.Connector{{
+		ID: "tool", Form: core.ConnectorFormCLI, Operations: []core.ConnectorOperation{{ID: "impl", ChildMayDecide: true, Artifacts: "pr"}},
+		Commands: &core.CLICommands{Start: []string{"cat", path}, Resume: []string{"tool", "resume", "{run_id}", "{answer}"}},
+	}}}
+	rep, err := s.StartContractDelegation(t.Context(), core.ContractStartInput{
+		WorkDir: ws, ChallengeID: "C-1", ConnectorID: "tool", AgentDecl: agent, ConnDecl: conn, Client: invoker.NewLauncher(),
+		CycleID: fmt.Sprintf("Y-%d", cycle), MaxBudgetUSD: 5,
+	})
+	if err != nil || rep == nil || !rep.Held || rep.RequestedAction == nil {
+		t.Fatalf("report=%+v err=%v", rep, err)
+	}
+	holds, err := s.ListUnansweredHolds(t.Context())
+	if err != nil || len(holds) != 1 {
+		t.Fatalf("holds=%+v err=%v", holds, err)
+	}
+	return rep.RequestedAction, holds[0]
 }
