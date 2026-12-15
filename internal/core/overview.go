@@ -81,8 +81,8 @@ type Overview struct {
 	// NeedsHumanBudgetExhausted は実装枠の残りが 1 USD 未満の進行中の課題（challenge_id 昇順。
 	// status.needs_human.budget_exhausted。S2）。無ければ空スライス。
 	NeedsHumanBudgetExhausted []BudgetExhausted
-	// NeedsHumanHaltedCycles は、いちばん新しいサイクルが費用の上限・進まなくなった・エラーで終わっているときの 1 件（無ければ空スライス）。
-	// 次のサイクルが始まったら外れる。利用の上限・中断・ふつうの終わりでは出さない。タスクの予算の増額の待ち（NeedsHumanBudgetExhausted）とは別に数える。
+	// NeedsHumanHaltedCycles は最新のサイクルの停止を最大 1 件返す。次のサイクルが始まったら外れる。
+	// 費用の上限・進まなくなった・エラーは即時、利用の上限・中断は終了からしきい値に達したときに上げる。
 	NeedsHumanHaltedCycles []HaltedCycle
 	// WaitingExternal は CI の完了を待っている検証中の課題（status.waiting_external.challenges。S2）。
 	// GetOverviewFor は GitHub を呼ばないため空のまま返し、呼び出し元が ListWaitingExternal の結果を
@@ -514,7 +514,7 @@ func listUnmetDependencies(ctx context.Context, tx *sql.Tx, challenges []Challen
 func (s *Store) GetOverviewFor(ctx context.Context, agent *AgentDeclaration) (*Overview, error) {
 	var result *Overview
 	err := s.db.Read(ctx, func(tx *sql.Tx) (err error) {
-		if result, err = overviewTx(ctx, tx, agent, s.currentTime()); err != nil {
+		if result, err = overviewTx(ctx, tx, agent, s.currentTime(), defaultWaitingThresholds()); err != nil {
 			return err
 		}
 		result.Cycle, err = s.readOverviewCycle(ctx, tx, agent)
@@ -526,8 +526,28 @@ func (s *Store) GetOverviewFor(ctx context.Context, agent *AgentDeclaration) (*O
 	return result, nil
 }
 
+// waitingThresholds は時間の経過で人の一覧へ上げるまでの長さ。停滞中の印（StalledAfter）とは別に判定する。
+type waitingThresholds struct {
+	supervisor    time.Duration // SV 待ちの保留と未判断の計画
+	parentHold    time.Duration
+	verifying     time.Duration
+	releaseChecks time.Duration
+	haltedCycle   time.Duration // 利用の上限と中断
+}
+
+// 読み取りごとに値で渡し、道ごとの変更がほかの読み取りに影響しないようにする。
+func defaultWaitingThresholds() waitingThresholds {
+	return waitingThresholds{
+		supervisor:    2 * time.Hour,
+		parentHold:    2 * time.Hour,
+		verifying:     2 * time.Hour,
+		releaseChecks: 2 * time.Hour,
+		haltedCycle:   2 * time.Hour,
+	}
+}
+
 // overviewTx は GetOverviewFor の読み取り（読み取りのトランザクションの中で呼ぶ）。
-func overviewTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration, now time.Time) (*Overview, error) {
+func overviewTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration, now time.Time, thresholds waitingThresholds) (*Overview, error) {
 	result := Overview{WaitingExternal: []WaitingExternal{}}
 	var issueErr error
 	result.FailedIssueClosures, issueErr = failedIssueClosures(ctx, tx)
@@ -643,7 +663,7 @@ func overviewTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration, now ti
 	}
 	result.NeedsHumanBudgetExhausted = exhausted
 
-	if result.NeedsHumanHaltedCycles, err = listHaltedCycles(ctx, tx); err != nil {
+	if result.NeedsHumanHaltedCycles, err = listHaltedCycles(ctx, tx, now, thresholds); err != nil {
 		return nil, err
 	}
 
@@ -822,20 +842,15 @@ func listOverviewSpecDrafts(ctx context.Context, tx *sql.Tx) ([]OverviewSpecDraf
 	return out, rows.Err()
 }
 
-// HaltedCycle は、人の一覧に上がる止まったサイクル（いちばん新しいサイクルが end_reason の budget・stalled・error で終わっている）。
+// HaltedCycle は、人の一覧に上がる止まったサイクル。
 type HaltedCycle struct {
 	CycleID   string
 	EndReason CycleEndReason
 	EndedAt   time.Time
 }
 
-// haltedCycleReasons は、人が手を入れないと進まないので人の一覧に上げる終わった理由。
-// rate_limited（時間で戻る）・interrupted（人が止めた）は入れない。
-var haltedCycleReasons = []CycleEndReason{CycleEndBudget, CycleEndStalled, CycleEndError}
-
-// listHaltedCycles は、いちばん新しいサイクル（個別の操作の周を除く。notIndividualOpFilter）が止まった理由で終わっていれば 1 件返す。
-// 判定は cycle の表の end_reason だけから導く。同じエージェントで次のサイクルが始まる（終わっていない行が最新になる）と外れる。
-func listHaltedCycles(ctx context.Context, tx *sql.Tx) ([]HaltedCycle, error) {
+// listHaltedCycles は個別の操作の周を除いた最新の 1 件だけを見る。未終了や通常終了でも以前の停止には戻らない。
+func listHaltedCycles(ctx context.Context, tx *sql.Tx, now time.Time, thresholds waitingThresholds) ([]HaltedCycle, error) {
 	out := []HaltedCycle{}
 	var (
 		id     int64
@@ -849,12 +864,23 @@ func listHaltedCycles(ctx context.Context, tx *sql.Tx) ([]HaltedCycle, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !ended.Valid || !reason.Valid || !slices.Contains(haltedCycleReasons, CycleEndReason(reason.String)) {
+	if !ended.Valid || !reason.Valid {
 		return out, nil
 	}
 	at, err := parseTimestamp(ended.String)
 	if err != nil {
 		return nil, err
 	}
-	return append(out, HaltedCycle{CycleID: formatCycleID(id), EndReason: CycleEndReason(reason.String), EndedAt: at}), nil
+	endReason := CycleEndReason(reason.String)
+	switch endReason {
+	case CycleEndBudget, CycleEndStalled, CycleEndError:
+	// 直ちに上げる。
+	case CycleEndRateLimited, CycleEndInterrupted:
+		if now.Sub(at) < thresholds.haltedCycle {
+			return out, nil
+		}
+	default:
+		return out, nil
+	}
+	return append(out, HaltedCycle{CycleID: formatCycleID(id), EndReason: endReason, EndedAt: at}), nil
 }
