@@ -84,10 +84,11 @@ const all = {
   ],
   slots: [{ slot_id: "S-1", repo: "o/r" }],
   triage: [{ challenge_id: "C-7", run_id: "R-1", reason: "分類できない" }],
+  stuck: [{ reason: "verifying", challenge_id: "C-8" }],
   halted_cycles: [{ cycle_id: "Y-8", end_reason: "error" }],
 };
 
-it("AC-132〜AC-143 #805: 9 つの種類は決まった順に並び、課題に結び付く行は課題の詳細を指す。食い違いは課題ごとに 1 行", () => {
+it("AC-132〜AC-143 #805: 10 種類は決まった順に並び、課題に結び付く行は課題の詳細を指す。食い違いは課題ごとに 1 行", () => {
   const r = rows(all);
   expect(r.map((x) => x.kind)).toEqual([...WAITING_KINDS]);
   expect(Object.fromEntries(r.map((x) => [x.kind, x.href]))).toMatchObject({
@@ -97,6 +98,7 @@ it("AC-132〜AC-143 #805: 9 つの種類は決まった順に並び、課題に�
     triage: "#/a/alpha/challenges/C-7",
     slot: null,
     halted_cycle: "#/a/alpha/waiting",
+    stuck: "#/a/alpha/challenges/C-8",
   });
   expect(r.find((x) => x.kind === "slot")?.title).toBe("S-1");
 });

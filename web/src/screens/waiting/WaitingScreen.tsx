@@ -121,6 +121,36 @@ function WaitingItem({
           view: "tree",
         })
       : row.href;
+  const heading = (
+    <>
+      <Tag tone={CATEGORY_TONES[category]} fill className="waiting-kind">
+        {CATEGORY_LABELS[category]}
+      </Tag>
+      {other ? <span className="waiting-sub">{other}</span> : null}
+      {row.challengeTitle ? (
+        <span className="waiting-sub">{row.challengeTitle}</span>
+      ) : null}
+      <span className="waiting-title">{row.title}</span>
+      {row.questions && row.questions.length > 1 ? (
+        <span className="waiting-sub">
+          {moreQuestionsText(row.questions.length - 1)}
+        </span>
+      ) : null}
+      <IssueNumberTag number={row.issueNumber} />
+      <ImpactTag impact={row.impact} />
+      {row.mark ? (
+        <span className="waiting-stalled" data-testid="row-mark">
+          {row.mark}
+        </span>
+      ) : null}
+      {row.stalled ? (
+        <span className="waiting-stalled" data-testid="stalled-mark">
+          {STALLED_LABEL}
+        </span>
+      ) : null}
+      {waited ? <span className="waiting-time">{waited}</span> : null}
+    </>
+  );
   return (
     <li
       className="waiting-row card"
@@ -129,43 +159,26 @@ function WaitingItem({
       data-challenge-id={row.challengeId}
       data-open={open ? "true" : undefined}
     >
-      <button
-        type="button"
-        className="waiting-head"
-        aria-expanded={open}
-        aria-controls={bodyId}
-        data-testid={
-          row.kind === "completion_approval" ? "completion-toggle" : undefined
-        }
-        onClick={() => setOpen((o) => !o)}
-      >
-        <Tag tone={CATEGORY_TONES[category]} fill className="waiting-kind">
-          {CATEGORY_LABELS[category]}
-        </Tag>
-        {other ? <span className="waiting-sub">{other}</span> : null}
-        {row.challengeTitle ? (
-          <span className="waiting-sub">{row.challengeTitle}</span>
-        ) : null}
-        <span className="waiting-title">{row.title}</span>
-        {row.questions && row.questions.length > 1 ? (
-          <span className="waiting-sub">
-            {moreQuestionsText(row.questions.length - 1)}
-          </span>
-        ) : null}
-        <IssueNumberTag number={row.issueNumber} />
-        <ImpactTag impact={row.impact} />
-        {row.mark ? (
-          <span className="waiting-stalled" data-testid="row-mark">
-            {row.mark}
-          </span>
-        ) : null}
-        {row.stalled ? (
-          <span className="waiting-stalled" data-testid="stalled-mark">
-            {STALLED_LABEL}
-          </span>
-        ) : null}
-        {waited ? <span className="waiting-time">{waited}</span> : null}
-      </button>
+      {row.kind === "stuck" && row.href ? (
+        <a className="waiting-head" href={row.href}>
+          {heading}
+          <span className="waiting-sub">{row.hint}</span>
+          <span className="waiting-sub">{agentName}</span>
+        </a>
+      ) : (
+        <button
+          type="button"
+          className="waiting-head"
+          aria-expanded={open}
+          aria-controls={bodyId}
+          data-testid={
+            row.kind === "completion_approval" ? "completion-toggle" : undefined
+          }
+          onClick={() => setOpen((o) => !o)}
+        >
+          {heading}
+        </button>
+      )}
       {open ? (
         <div className="waiting-body" id={bodyId}>
           {row.hint && !row.questions?.length ? (

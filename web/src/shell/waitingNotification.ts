@@ -6,6 +6,7 @@ import {
   WAITING_LABELS,
   type WaitingKind,
   fleetWaiting,
+  stuckTarget,
   waitingEntries,
 } from "./waiting.ts";
 
@@ -20,7 +21,7 @@ export interface NotifiedWaiting {
   kindWord: string;
   // 課題に結び付かない待ち（スロットの片付け）は null。
   challengeId: string | null;
-  // 横断のあなた待ちの課題の一覧から読めないときは null。
+  // 課題の題名（循環は全 ID）。読めないときは null。
   challengeTitle: string | null;
 }
 
@@ -71,6 +72,17 @@ function notifiedOf(agent: string, nh: StatusNeedsHuman): NotifiedWaiting[] {
     ),
     ...entries.slot.map((sl) => item("slot", sl.slot_id, null)),
     ...entries.halted_cycle.map((h) => item("halted_cycle", h.cycle_id, null)),
+    ...entries.stuck.map((entry): NotifiedWaiting => {
+      const { key, challengeId, title } = stuckTarget(agent, entry);
+      return {
+        key,
+        agent,
+        kind: "stuck",
+        kindWord: WAITING_LABELS.stuck,
+        challengeId,
+        challengeTitle: title || titles.get(challengeId) || null,
+      };
+    }),
   ];
 }
 
