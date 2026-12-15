@@ -85,7 +85,8 @@ func runProvisionalConfirm(a Args) (any, error) {
 }
 
 // runProvisionalCorrect は `flywheel provisional correct <PD-ID> --text <直しの文> [--relayed --session <s> --quote <q>]` の実装。
-// 空白だけの文・確かめ済み・直し済み・在らない ID・完了でも取り下げでもない課題は、端末で確認を聞く前に誤りにして何も変えない。
+// 空白だけの文・確かめ済み・直し済み・在らない ID・対応待ち（開いている保留がある）の課題・作業している契約の実行がある課題は、
+// 端末で確認を聞く前に誤りにして何も変えない。
 func runProvisionalCorrect(a Args) (any, error) {
 	id := a.Positional[0]
 	text := a.Values["text"]
@@ -109,6 +110,9 @@ func runProvisionalCorrect(a Args) (any, error) {
 		sb.WriteString("  完了した課題なので、新しい課題「" + escapeControl(cur.ChallengeTitle) + "の直し（" + cur.ID + "）」を未分類で作ります（元の課題は変わりません）。\n")
 	case core.ProvisionalCorrectionNone:
 		sb.WriteString("  取り下げた課題なので、直しの記録だけを残します（課題は変わりません）。\n")
+	case core.ProvisionalCorrectionReplan:
+		sb.WriteString("  完了していない課題なので、計画を作り直します（計画の承認待ち・進行中・検証中・完了確認待ちの課題は分類済へ戻し、分類済ならそのままにします）。" +
+			"待っている計画の承認・完了の確認は、差し戻しの記録を作らずに閉じ、未実行のmain マージは取り下げます。\n")
 	}
 	att, err := core.Verify(channelFor(a), verifier, sb.String(), id)
 	if err != nil {

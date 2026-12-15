@@ -51,15 +51,22 @@ func planApprovalOwnerActed(ctx context.Context, tx *sql.Tx, cid, after int64) (
 	return n > 0, err
 }
 
-// planApprovalOwnerHandled は、オーナー（回答した者が supervisor でない者）が、この課題の前の版を却下したか、作り直しの印つきで保留へ回答したか。
+// planApprovalOwnerHandled は、オーナー（回答した者が supervisor でない者）が、この課題の前の版を却下したか、作り直しの印つきで保留へ回答したか、仮決めの直しで計画を作り直したか。
 func planApprovalOwnerHandled(ctx context.Context, tx *sql.Tx, cid int64) (bool, error) {
 	var n int
 	if err := tx.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM approval WHERE challenge_id = ? AND kind = 'plan' AND decision = 'rejected' AND actor <> ?`, cid, supervisorActorName).Scan(&n); err != nil || n > 0 {
 		return n > 0, err
 	}
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM hold WHERE challenge_id = ? AND replan = 1 AND answer IS NOT NULL AND COALESCE(answered_by, '') <> ?`, cid, supervisorActorName).Scan(&n); err != nil || n > 0 {
+		return n > 0, err
+	}
+	// 仮決めの直し（flywheel provisional correct）で計画を作り直した課題も、オーナーが作り直しを指示した課題。直す操作は本人確認つきで、
+	// 人だけが起こせる（SV の手には無い）ので、直した者の照合は要らない。作り直した計画はオーナーの承認を通す。
 	err := tx.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM hold WHERE challenge_id = ? AND replan = 1 AND answer IS NOT NULL AND COALESCE(answered_by, '') <> ?`, cid, supervisorActorName).Scan(&n)
+		`SELECT COUNT(*) FROM provisional_decision WHERE challenge_id = ? AND status = ? AND correction_effect = ?`,
+		cid, string(ProvisionalStatusCorrected), string(ProvisionalCorrectionReplan)).Scan(&n)
 	return n > 0, err
 }
 
