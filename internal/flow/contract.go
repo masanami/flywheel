@@ -75,6 +75,10 @@ type contractDoc struct {
 	// NoteDelivered は、resume が添え書き（--note）を受けたときだけ出す任意の真偽。選んだ入力の遷移が添え書きを次のステップへ渡すなら true、
 	// 渡さない（受け付けたが、どのステップにも届かない）なら false。添え書きが無い resume・ほかのコマンドでは出さない。
 	NoteDelivered *bool `json:"note_delivered,omitempty"`
+	// GateResolved は、flow approve --supervisor-action だけが出す任意の真偽。この呼び出しが関門を解いたなら true、
+	// 断った（別の口で先に解かれた・答えが任せられた入力でない等）なら false。返った state だけでは「先に解かれて進んでいた」と
+	// 「この口が解いて進んだ」を見分けられないために足した。ほかのコマンドでは出さない。
+	GateResolved *bool `json:"gate_resolved,omitempty"`
 }
 
 // contractRunConditions は契約の run_conditions（キーは辞書順）。Models・Efforts は解決した変数（名前 → 値）、
@@ -277,6 +281,12 @@ type requestedAction struct {
 	// RunRecordBasis は、定義が run_record_basis: true と書いたゲートの待ちにだけ出す（真のときだけ true。偽・ゲートでない待ちでは欄ごと出さない）。
 	// 答える者（スーパーバイザー）が、この待ちを出した実行の記録を根拠に示してよい印。
 	RunRecordBasis bool `json:"run_record_basis,omitempty"`
+	// DelegateInputs は、定義が delegate_inputs を書いた人あてのゲートの待ちにだけ出す（無ければ欄ごと出さない）。
+	// 任せるモードの SV が先に答えてよい入力。kind・decider・resolvable_by は人あて（approve・human・terminal）のまま。
+	DelegateInputs []string `json:"delegate_inputs,omitempty"`
+	// GateOpenedAt は、delegate_inputs を持つ待ちにだけ出す、そのゲートが開いた時刻（実行の記録の gate_opened の時刻そのまま）。
+	// 任せるモードの SV が見た関門を、flow approve --supervisor-action が照らして同じ関門だけを解くための印。
+	GateOpenedAt string `json:"gate_opened_at,omitempty"`
 	// Budget は予算の上限の関門の止まった理由（ほかの待ちでは出さない）。
 	Budget *contractBudget `json:"budget,omitempty"`
 }
@@ -318,6 +328,8 @@ type waitingView struct {
 	RequiresTTY     bool
 	ContractKind    string
 	RunRecordBasis  bool
+	DelegateInputs  []string
+	OpenedAt        string
 	Detail          string
 	Budget          *runstate.BudgetStop
 }
@@ -346,7 +358,7 @@ func newView(st *runstate.State) *runView {
 			if u.Gate != nil {
 				g := u.Gate
 				v.Waiting = append(v.Waiting, waitingView{Unit: u.Key, Gate: g.Gate, Type: g.Type, Decider: g.Decider,
-					RequestedAction: g.RequestedAction, Inputs: g.Inputs, RequiresTTY: g.RequiresTTY, ContractKind: g.ContractKind, RunRecordBasis: g.RunRecordBasis, Detail: g.Detail, Budget: g.Budget})
+					RequestedAction: g.RequestedAction, Inputs: g.Inputs, RequiresTTY: g.RequiresTTY, ContractKind: g.ContractKind, RunRecordBasis: g.RunRecordBasis, DelegateInputs: g.DelegateInputs, OpenedAt: g.OpenedAt, Detail: g.Detail, Budget: g.Budget})
 			}
 		}
 	}
@@ -633,7 +645,7 @@ func gateAction(runID string, w waitingView) *requestedAction {
 		return &requestedAction{Kind: actionObserve, Decider: decider, Text: fmt.Sprintf(
 			"%s [%s]. Then resume re-checks the state: flywheel flow resume --workspace <workspace> --unit %s %s", lead, where, w.Unit, runID)}
 	case w.RequiresTTY:
-		return &requestedAction{Kind: actionApprove, Decider: contractHuman, ResolvableBy: resolvableTerminal, Options: options(w.Inputs), Text: fmt.Sprintf(
+		return &requestedAction{Kind: actionApprove, Decider: contractHuman, ResolvableBy: resolvableTerminal, Options: options(w.Inputs), DelegateInputs: options(w.DelegateInputs), GateOpenedAt: delegateOpenedAt(w), Text: fmt.Sprintf(
 			"%s\n\n操作の詳細: [%s; choices: %s]. A person resolves it from a terminal: flywheel flow approve --workspace <workspace> --unit %s --input <%s> [--note <text>] %s ; flywheel flow resume does not resolve it",
 			lead, where, strings.Join(w.Inputs, "|"), w.Unit, strings.Join(w.Inputs, "|"), runID)}
 	}
@@ -684,4 +696,12 @@ func pickAction(runID string, ws []waitingView) *requestedAction {
 		a.Text += fmt.Sprintf(" (%d other unit(s) also wait at gates; see flywheel flow status %s)", n, runID)
 	}
 	return a
+}
+
+// delegateOpenedAt は、任せる入力を持つ人あてのゲートの待ちが開いた時刻（持たない待ちは空で、欄ごと出さない）。
+func delegateOpenedAt(w waitingView) string {
+	if len(w.DelegateInputs) == 0 {
+		return ""
+	}
+	return w.OpenedAt
 }

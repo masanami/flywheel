@@ -173,6 +173,9 @@ func (s *Store) afterContractRead(ctx context.Context, rep *ContractRunReport, c
 		default:
 			return nil
 		}
+		if rs != nil && rs.DelegateGates && isOwnerGateWait(connector, rep.RequestedAction) && len(rep.RequestedAction.DelegateInputs) > 0 {
+			return nil // 任せるモードの SV が先に受ける（pollOne の answerDelegatedGate）。オーナーの保留にしない
+		}
 		question := contractWaitingQuestion(rep.ExternalRunID, rep.Summary, rep.RequestedAction, resumeCarriesAnswer(connector))
 		if isOwnerGateWait(connector, rep.RequestedAction) {
 			question = s.ownerGateQuestion(rep.ExternalRunID, rep.Summary, rep.RequestedAction)
@@ -563,6 +566,7 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 		return nil, err
 	}
 	skipRead := false
+	declined := row.ownerAnswerDeclined && sameRequestedAction(row, rep.RequestedAction)
 	if resume {
 		if rep.Result != RunResultSucceeded {
 			// 答えを返したか分からない。自動ではやり直さず、保留にする（答えは返し済みとして記録してある）。
@@ -588,7 +592,11 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 		rs := in.releaseSource()
 		if !inScope {
 			rs.ToSupervisor = false
+			rs.DelegateGates = false
 			rs.Supervisor = false
+		}
+		if declined {
+			rs.DelegateGates = false // オーナーの答えが関門を解けなかった待ちは、SV に渡し直さず、オーナーの保留を立て直す
 		}
 		if err := s.afterContractRead(ctx, rep, connector, rs); err != nil {
 			return nil, err
@@ -627,6 +635,10 @@ func (s *Store) pollOne(ctx context.Context, in ContractPollInput, row *contract
 		waitsForSupervisor(rep.RequestedAction, rep.Artifacts) {
 		return s.answerSupervisorWait(ctx, in, row, connector, binding, planVersion, cycleID, rep)
 	}
+	if !resume && !declined && rep.Result == RunResultSucceeded && !rep.Held && rep.State == ContractStateWaiting &&
+		delegatesGateToSupervisor(connector, rep.RequestedAction, in.Judgment, in.AgentDecl) {
+		return s.answerDelegatedGate(ctx, in, row, connector, binding, planVersion, cycleID, rep)
+	}
 
 	return rep, nil
 }
@@ -661,6 +673,7 @@ func (s *Store) resumeObservation(ctx context.Context, in ContractPollInput, row
 	rs := in.releaseSource()
 	if !cycleScopeAllows(ctx, row.ChallengeID) {
 		rs.ToSupervisor = false
+		rs.DelegateGates = false
 		rs.Supervisor = false
 	}
 	if err := s.afterContractRead(ctx, rep, connector, rs); err != nil {
@@ -786,8 +799,12 @@ func (s *Store) loadContractAnswer(ctx context.Context, row *contractRunRow, che
 		if qerr != nil {
 			return qerr
 		}
-		if n, _ := res.RowsAffected(); n == 1 && !terminal {
-			answer, resume = given, true
+		if n, _ := res.RowsAffected(); n == 1 {
+			if terminal {
+				row.ownerAnswerDeclined = true
+			} else {
+				answer, resume = given, true
+			}
 		}
 		return nil
 	})
@@ -883,7 +900,7 @@ func canRouteToSupervisor(j JudgmentInvoker, decl *AgentDeclaration) bool {
 func contractWaitRunRecordDir(c *Connector, ra *ContractRequestedAction, externalRunID string) string {
 	// 実行の記録の置き場は、組み込みのフロー（form: flow）の run のものだけ。外部の run の ID は接続ツールごとにしか一意でないので、
 	// form: cli の接続ツールが同じ ID を返しても、組み込みのフローのほかの run の記録を指さない。
-	if c == nil || c.Form != ConnectorFormFlow || ra == nil || !ra.RunRecordBasis || ra.Budget != nil {
+	if c == nil || c.Form != ConnectorFormFlow || ra == nil || (!ra.RunRecordBasis && len(ra.DelegateInputs) == 0) || ra.Budget != nil {
 		return ""
 	}
 	dir, ok := runRecordLocation(externalRunID)

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -279,6 +280,9 @@ func (v *validator) gate(s *Step) {
 			v.errf(s.Line, "steps.%s: run_record_basis is not valid for decider human (a human gate is never answered by the supervisor, so the mark has no meaning)", s.ID)
 		}
 	}
+	if len(s.DelegateInputs) > 0 {
+		v.delegateInputs(s)
+	}
 	switch {
 	case s.Refresh == "":
 	case s.Refresh != RefreshPRHead:
@@ -332,6 +336,26 @@ func (v *validator) gate(s *Step) {
 		}
 		if e.T.Kind == TRetry {
 			v.errf(e.Line, "steps.%s.on.%s: retry is not valid on a gate (resolve the gate again instead)", s.ID, e.Outcome)
+		}
+	}
+}
+
+// delegateInputs は、ゲートの delegate_inputs（任せるモードの SV が先に答えてよい入力）の検査。
+// decider: human・type: input のゲートだけに書け、要素はそのゲートの inputs に在り、遷移が fail でない入力だけ。
+func (v *validator) delegateInputs(s *Step) {
+	if s.GateType != GateInput || s.Decider != DeciderHuman {
+		v.errf(s.Line, "steps.%s: delegate_inputs is only valid for type input with decider human (it names the inputs the supervisor may answer first on a gate a human would answer)", s.ID)
+		return
+	}
+	for _, in := range s.DelegateInputs {
+		if !slices.Contains(s.GateInputs, in) {
+			v.errf(s.Line, "steps.%s: delegate_inputs %q is not one of the gate inputs", s.ID, in)
+			continue
+		}
+		for _, e := range s.On {
+			if e.Outcome == in && e.T.Kind == TFail {
+				v.errf(e.Line, "steps.%s: delegate_inputs %q ends the run with fail (the supervisor must not choose an input that stops the run)", s.ID, in)
+			}
 		}
 	}
 }

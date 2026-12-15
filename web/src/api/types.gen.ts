@@ -1687,6 +1687,7 @@ export interface ProvisionalDecisionResponse {
 
 export interface ProvisionalDecisionWithStatus {
   basis: SupervisorBasis[];
+  by_recommendation: boolean;
   challenge_id: string;
   challenge_title: string;
   confirmed_at: string | null;
@@ -1711,6 +1712,7 @@ export interface ProvisionalDecisionsResponse {
 
 export interface ProvisionalDecision {
   basis: SupervisorBasis[];
+  by_recommendation: boolean;
   challenge_id: string;
   challenge_title: string;
   decision: string;
@@ -2370,6 +2372,7 @@ export const SUPERVISOR_RESULT_CODES = [
   "executed",
   "failed",
   "rejected",
+  "pending",
 ] as const;
 
 export const SUPERVISOR_REJECT_REASON_CODES = [
