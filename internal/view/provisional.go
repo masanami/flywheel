@@ -7,12 +7,14 @@ import "github.com/masanami/flywheel/internal/core"
 
 // ProvisionalDecision は未確認の仮決めの一覧の要素（既定）。
 type ProvisionalDecision struct {
-	Basis          []SupervisorBasis `json:"basis"`
-	ChallengeID    string            `json:"challenge_id"`
-	ChallengeTitle string            `json:"challenge_title"`
-	Decision       string            `json:"decision"`
-	ID             string            `json:"id"`
-	Kind           string            `json:"kind"`
+	Basis []SupervisorBasis `json:"basis"`
+	// ByRecommendation は、任せるモードで推奨と同じ答えとして、根拠の件数の検査を外して受けた答えの仮決めなら真。
+	ByRecommendation bool   `json:"by_recommendation"`
+	ChallengeID      string `json:"challenge_id"`
+	ChallengeTitle   string `json:"challenge_title"`
+	Decision         string `json:"decision"`
+	ID               string `json:"id"`
+	Kind             string `json:"kind"`
 	// QuestionIndex は answer では対処の記録の questions の中の順番（0 始まり）。ほかの種類では null。
 	QuestionIndex *int `json:"question_index"`
 	// Questions は確かめるときに読む、何についての判断かの文の並び。
@@ -28,6 +30,7 @@ type ProvisionalDecision struct {
 // （未確認では確かめに関する値が null。confirmed_session・confirmed_quote は方式 relayed のときだけ）。
 type ProvisionalDecisionWithStatus struct {
 	Basis            []SupervisorBasis `json:"basis"`
+	ByRecommendation bool              `json:"by_recommendation"`
 	ChallengeID      string            `json:"challenge_id"`
 	ChallengeTitle   string            `json:"challenge_title"`
 	ConfirmedAt      *string           `json:"confirmed_at"`
@@ -80,7 +83,7 @@ func provisionalQuestions(in []string) []string {
 // FromProvisionalDecision は仮決め 1 件を、既定の一覧の要素へ変換する。
 func FromProvisionalDecision(d core.ProvisionalDecision) ProvisionalDecision {
 	return ProvisionalDecision{
-		Basis: provisionalBasis(d.Basis), ChallengeID: d.ChallengeID, ChallengeTitle: d.ChallengeTitle, Decision: d.Decision, ID: d.ID,
+		Basis: provisionalBasis(d.Basis), ByRecommendation: d.ByRecommendation, ChallengeID: d.ChallengeID, ChallengeTitle: d.ChallengeTitle, Decision: d.Decision, ID: d.ID,
 		Kind: string(d.Kind), QuestionIndex: d.QuestionIndex, Questions: provisionalQuestions(d.Questions),
 		RecordedAt: FormatTimestamp(d.RecordedAt), SupervisorActionID: d.SupervisorActionID, TaskID: d.TaskID,
 	}
@@ -94,7 +97,7 @@ func FromProvisionalDecisionWithStatus(d core.ProvisionalDecision) ProvisionalDe
 		at = &v
 	}
 	return ProvisionalDecisionWithStatus{
-		Basis: provisionalBasis(d.Basis), ChallengeID: d.ChallengeID, ChallengeTitle: d.ChallengeTitle,
+		Basis: provisionalBasis(d.Basis), ByRecommendation: d.ByRecommendation, ChallengeID: d.ChallengeID, ChallengeTitle: d.ChallengeTitle,
 		ConfirmedAt: at, ConfirmedMethod: d.ConfirmedMethod, ConfirmedQuote: d.ConfirmedQuote, ConfirmedRoute: d.ConfirmedRoute, ConfirmedSession: d.ConfirmedSession,
 		Decision: d.Decision, ID: d.ID, Kind: string(d.Kind), QuestionIndex: d.QuestionIndex, Questions: provisionalQuestions(d.Questions),
 		RecordedAt: FormatTimestamp(d.RecordedAt), Status: string(d.Status), SupervisorActionID: d.SupervisorActionID, TaskID: d.TaskID,

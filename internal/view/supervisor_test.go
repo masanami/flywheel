@@ -26,7 +26,7 @@ func TestClosedSets_Supervisor_AC251(t *testing.T) {
 	for name, want := range map[string][]string{
 		"STOP_KIND_CODES":                {"verify_uncertain", "artifact_missing", "delegate_stopped", "facts_unmet", "rework_limit", "checks_failed", "judgment_failed", "intake_unverified", "upstream_unreadable", "child_question", "spec_question", "spec_attempt_limit", "plan_approval"}, // AC-7d604254
 		"SUPERVISOR_HAND_CODES":          {"reverify", "send_back", "retry", "split_followup", "replan", "defer", "escalate", "answer", "proceed", "approve_plan"},
-		"SUPERVISOR_RESULT_CODES":        {"executed", "failed", "rejected"},
+		"SUPERVISOR_RESULT_CODES":        {"executed", "failed", "rejected", "pending"},
 		"SUPERVISOR_REJECT_REASON_CODES": {"state_changed", "owner_answered"},
 		"SUPERVISOR_STATE_CODES":         {"pending", "handled", "escalated"},
 	} {

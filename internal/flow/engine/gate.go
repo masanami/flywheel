@@ -46,7 +46,7 @@ const (
 func gateOpenedEvent(unit string, g *workflow.Step, detail string) runstate.Event {
 	return runstate.Event{Type: runstate.EvGateOpened, GateOpened: &runstate.GateOpened{
 		Unit: unit, Gate: g.ID, Type: g.GateType, Decider: g.Decider, RequestedAction: g.RequestedAction,
-		Inputs: g.GateInputs, Observe: g.Observe, RequiresTTY: workflow.RequiresTTY(g.GateType, g.Decider), ContractKind: g.ContractKind, Refresh: g.Refresh, RunRecordBasis: g.RunRecordBasis,
+		Inputs: g.GateInputs, Observe: g.Observe, RequiresTTY: workflow.RequiresTTY(g.GateType, g.Decider), ContractKind: g.ContractKind, Refresh: g.Refresh, RunRecordBasis: g.RunRecordBasis, DelegateInputs: g.DelegateInputs,
 		Detail: detail,
 	}}
 }
@@ -309,7 +309,7 @@ type Resolution struct {
 	ApprovedRef string
 	Actor       string // resume | approve
 	User        string
-	Channel     string // tty | non-tty | runstate.ChannelOwnerHold
+	Channel     string // tty | non-tty | runstate.ChannelOwnerHold | runstate.ChannelSupervisor
 	// GateOpenedAt は、確認を求めたときに見ていたゲートの開いた時刻（approve）。解決の時点で同じゲートが開き直して
 	// いれば（別の解決で進んでまた同じゲートに来た）、人が見ていない文脈を解決しないように拒否する。
 	GateOpenedAt string
@@ -378,7 +378,7 @@ func (e *Engine) CheckResolution(st *runstate.State, req Resolution) (*runstate.
 				"A person resolves it from a terminal: flywheel flow approve --workspace <workspace> --unit %s --input <%s> [--note <text>] %s",
 				g.Gate, u.Key, strings.Join(g.Inputs, "|"), st.RunID)
 		}
-		if req.Channel != "tty" && req.Channel != runstate.ChannelOwnerHold {
+		if req.Channel != "tty" && req.Channel != runstate.ChannelOwnerHold && req.Channel != runstate.ChannelSupervisor {
 			return nil, refused("gate %s must be approved from a terminal (TTY); approve refuses to run without one", g.Gate)
 		}
 	}

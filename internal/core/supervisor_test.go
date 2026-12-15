@@ -41,7 +41,7 @@ func TestSupervisorKinds_ClosedSetsAndTheHandTable(t *testing.T) {
 	if _, ok := ParseSupervisorHand("answer"); !ok {
 		t.Error("ParseSupervisorHand rejected answer (S4b-3)")
 	}
-	if !reflect.DeepEqual(SupervisorActionResultValues(), []SupervisorActionResult{"executed", "failed", "rejected"}) ||
+	if !reflect.DeepEqual(SupervisorActionResultValues(), []SupervisorActionResult{"executed", "failed", "rejected", "pending"}) ||
 		!reflect.DeepEqual(SupervisorRejectReasonValues(), []SupervisorRejectReason{"state_changed", "owner_answered"}) ||
 		!reflect.DeepEqual(SupervisorStateValues(), []SupervisorState{"pending", "handled", "escalated"}) {
 		t.Error("a closed set of results, reject reasons or supervisor states differs from the specification")

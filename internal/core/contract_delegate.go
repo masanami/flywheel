@@ -72,6 +72,13 @@ type ContractRequestedAction struct {
 	// その待ちを出した契約の実行の記録の場所（.flywheel/flow/runs/<外部の run の ID>/）の下の通常のファイルを、答えの根拠として数える。
 	// 予算の関門（Budget）の待ちには付かない。
 	RunRecordBasis bool
+	// DelegateInputs は、契約の requested_action.delegate_inputs（任意の文字列の並び。無ければ空）。人あてのゲートのうち、
+	// 任せるモードの SV が先に答えてよい入力（フローの定義の delegate_inputs）。空でなく、モードが delegated のときだけ、
+	// 保留を作る前に SV へ渡す（delegatesGateToSupervisor）。
+	DelegateInputs []string
+	// GateOpenedAt は、契約の requested_action.gate_opened_at（任意の文字列。delegate_inputs を持つ待ちだけが出す）。そのゲートが開いた時刻。
+	// 関門を解くコマンドへ渡して、SV が判断する間に別の関門に替わっていないことを照らす。
+	GateOpenedAt string
 }
 
 // ContractBudgetStop は requested_action.budget: 予算の上限で止まったステップと、上げる額の案。json の名前は契約の出力と
@@ -121,7 +128,9 @@ type ContractStatus struct {
 	// NoteDelivered は出力の note_delivered（resume が添え書きを受けたときだけ。偽は、選んだ選択肢が添え書きを受け取らず、文が
 	// 委譲先のどのステップにも届かなかったこと。無いときは nil）。
 	NoteDelivered *bool
-	Artifacts     []ContractArtifact
+	// GateResolved は出力の gate_resolved（flow approve --supervisor-action だけが出す。関門を解いたら真、断ったら偽。無いときは nil）。
+	GateResolved *bool
+	Artifacts    []ContractArtifact
 	// CostUSD は孫を含む累計（null・無しは nil）。
 	CostUSD *float64
 	// Facts は出力の facts（名前から文字列への対応。無い・形が合わないときは nil）。
@@ -412,8 +421,8 @@ type ContractStartInput struct {
 	WorkDir string
 	// Reconcile は成果物の PR の base と状態の取得（GET だけ）。release の作成に使う。nil なら release は扱わない。
 	Reconcile UpstreamBranchSource
-	// Judgment は判断点の起動の実行者。非 nil で、宣言の supervisor が真なら、start の直後に回答を待っていても保留にせず、
-	// 次の状態の読みでスーパーバイザーへ回す（それ以外はオーナーの保留へ写す）。
+	// Judgment は判断点の起動の実行者。スーパーバイザーへ回せる問いと、任せるモードで委譲できる関門は、
+	// 開始時に保留を作らず、次の状態確認で改めて振り分ける。
 	Judgment JudgmentInvoker
 	// TaskID は起動するタスクの内部整数 ID。0 なら、起動できるタスクがちょうど 1 個の課題として、そのタスクを起動する。
 	TaskID int64
@@ -428,11 +437,20 @@ type ContractStartInput struct {
 }
 
 func (in ContractStartInput) releaseSource() *contractReleaseSource {
-	return &contractReleaseSource{Reconcile: in.Reconcile, Decl: in.ConnDecl, ToSupervisor: canRouteToSupervisor(in.Judgment, in.AgentDecl), Agent: in.AgentDecl}
+	toSupervisor := canRouteToSupervisor(in.Judgment, in.AgentDecl)
+	return &contractReleaseSource{
+		Reconcile: in.Reconcile, Decl: in.ConnDecl, Agent: in.AgentDecl,
+		ToSupervisor: toSupervisor, DelegateGates: toSupervisor && in.AgentDecl.Mode() == AutonomyDelegated,
+	}
 }
 
 func (in ContractPollInput) releaseSource() *contractReleaseSource {
-	return &contractReleaseSource{Reconcile: in.Reconcile, Decl: in.ConnDecl, ToSupervisor: canRouteToSupervisor(in.Judgment, in.AgentDecl), Checks: in.Checks, Compare: in.Compare, Supervisor: in.AgentDecl != nil && in.AgentDecl.UsesSupervisor(), Agent: in.AgentDecl}
+	toSupervisor := canRouteToSupervisor(in.Judgment, in.AgentDecl)
+	return &contractReleaseSource{
+		Reconcile: in.Reconcile, Decl: in.ConnDecl, Agent: in.AgentDecl,
+		ToSupervisor: toSupervisor, DelegateGates: toSupervisor && in.AgentDecl.Mode() == AutonomyDelegated,
+		Checks: in.Checks, Compare: in.Compare, Supervisor: in.AgentDecl != nil && in.AgentDecl.UsesSupervisor(),
+	}
 }
 
 // ContractPollInput は Store.PollContractRuns の入力。
@@ -454,8 +472,8 @@ type ContractPollInput struct {
 	Git SlotGit
 	// WorkDir が空なら課題のリポジトリの作業ディレクトリ（決められなければワークスペース）。下書きづくりの実行には使わない。
 	WorkDir string
-	// Judgment は判断点の起動の実行者。非 nil で、宣言の supervisor が真なら、回答を待つ契約の run（kind が answer で、ターミナルで解く待ちでない。
-	// 答える者は問わない）をスーパーバイザーへ回す（それ以外はオーナーの保留へ写す）。Cycle は周の枠超過の共有（nil なら共有しない）。
+	// Judgment は判断点の起動の実行者。非 nil で、現在のモードでスーパーバイザーを使うなら、端末で解く待ちを除く問いを回す。
+	// 任せるモードでは委譲できる関門も回す。Cycle は周の枠超過の共有（nil なら共有しない）。
 	Judgment JudgmentInvoker
 	Cycle    *JudgmentCycle
 	// leaveSpecRuns は、下書きづくりの実行を読まない（計画の側の分）。
@@ -483,6 +501,8 @@ type ContractRunReport struct {
 	Held bool
 	// Facts は読んだ状態の facts（無い・形が合わないときは nil）。
 	Facts map[string]string
+	// GateResolved は読んだ出力の gate_resolved（無ければ nil。flow approve --supervisor-action の応答だけが持つ）。
+	GateResolved *bool
 	// FactsCounted は、この読みで満たさなかった回数（contract_run.facts_unmet_count）を数えたとき真（状態の確認で、課題が
 	// 進行中のレビュー待ちが中身の確認を通ったとき）。FactsUnmetCount は数えた後の回数。
 	FactsCounted    bool
@@ -537,6 +557,9 @@ type contractRunRow struct {
 	FixPendingRef, FixVerifiedRef, FixRejectedRef string
 	// holdSuccessEnd は DB の列ではない。真なら、succeeded を読んでも ended_at を入れない（統合先へ入ったかを上流で確かめるまで開けておく）。
 	holdSuccessEnd bool
+	// ownerAnswerDeclined は DB の列ではない。真なら、この読みの前に、オーナーが保留へ答えたが、関門を解く答えにならなかった
+	// （loadContractAnswer が結び付きを外した）。任せるモードの SV へ同じ関門を渡し直さず、オーナーの保留を立て直す。
+	ownerAnswerDeclined bool
 	// discard は DB の列ではない。真なら、この実行はもう要らないので取り消すだけで、成果物を取り込まず課題も保留にしない。
 	discard bool
 	// autoObservation は DB の列ではない。真なら、この行へ呼ぶ resume は、観測の待ちから自動で呼ぶ（答えを持たない）もので、
@@ -638,6 +661,10 @@ type contractFill struct {
 	KeepOpenIssue string
 	// OwnerHold は approve の、オーナーが回答した保留の ID（H-<番号>）。
 	OwnerHold string
+	// SupervisorAction は approve の、SV が答えた対処の記録の ID（10 進の整数）。空でなければ --owner-hold の代わりに --supervisor-action を付ける。
+	SupervisorAction string
+	// GateOpenedAt は approve --supervisor-action の、SV が見た関門が開いた時刻（空なら --gate-opened-at を付けない）。
+	GateOpenedAt string
 	// Spec は下書きづくりの開始（contractCmdSpec）の値。ほかのコマンドでは nil。
 	Spec *specContractFill
 }
@@ -1671,6 +1698,7 @@ func (s *Store) recordContractStatus(ctx context.Context, tx *sql.Tx, c contract
 		endedAt = now
 	}
 	report.Facts = st.Facts
+	report.GateResolved = st.GateResolved
 	if err := s.writeContractRunRecord(ctx, tx, c, st, rk, rd, rt, rb, totalMicros, now, endedAt, report); err != nil {
 		return err
 	}

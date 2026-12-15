@@ -368,6 +368,7 @@ Linux だけで壊れうる変更（画面の見た目・疑似端末・子の�
 - `respond` は `respond` へ戻り、添え書きは直前の `human_question`、`note_source` は `continue`。戻れるのは上限 `continue`（2。この unit の累計。`step_continue` とは別）まで。尽きたら `review-human`（detail は直前の `human_question`）で止まる。`abort` は `aborted_by_caller` で終わる。
 - `needs_human`・`merge-review` の `blocked`・`merge` の `mismatch`・`blocked` は `review-human`（人あて）のまま。`review-continue` から宛先へ入れる操作（`land`・`ready`）には届かない。
 - ゲートの欄 `run_record_basis: true` を持つ待ちは、契約の `requested_action` に `run_record_basis: true` を出す（偽・ゲートでない待ちでは欄を出さない）。`decider: human` のゲートと `type: observe` のゲートには書けない（定義の検査が断る）。組み込みでは `review-continue` だけが真。
+- ゲートの欄 `delegate_inputs`（C-162 S1）: `type: input`・`decider: human` のゲートにだけ書ける入力の名前の並び。要素は `inputs` の中にあり、`on` が `fail` で終える入力は書けない（定義の検査が断る）。契約の `requested_action.delegate_inputs` に出す。`gate_opened` の記録にも写し、`flow approve --supervisor-action <対処の記録の ID>`（チャネル `supervisor`）は、この並びにある入力だけ通す。`requested_action.gate_opened_at`（その待ちが開いた時刻）を出し、口の `--gate-opened-at` が空でなければ、いま待っている関門の開いた時刻と同じときだけ解く。解決を記録できたときは契約の最上位に `gate_resolved: true` を出す（続きの切り離しが失敗しても真で、終了コードは 0）。組み込みでは `design-deviation`（5 定義）・`implement-deviation`（`impl`・`impl-codex`）の `follow-decision`。
 
 ### 予算の上限の関門（flywheel#1429）
 

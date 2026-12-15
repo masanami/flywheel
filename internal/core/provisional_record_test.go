@@ -66,7 +66,7 @@ func TestProvisional_ChildQuestionAnswerRecordsOnePendingDecisionPerQuestion(t *
 		if d.Kind != ProvisionalKindAnswer || d.Status != ProvisionalStatusPending || d.ChallengeID != "C-1" || d.SupervisorActionID != id ||
 			d.QuestionIndex == nil || *d.QuestionIndex != w.index || !reflect.DeepEqual(d.Questions, []string{w.q}) || d.Decision != w.a ||
 			!reflect.DeepEqual(d.Basis, []SupervisorBasis{{Path: w.path, Locator: "節"}}) || d.TaskID == nil || *d.TaskID != tid ||
-			d.ConfirmedAt != nil || d.ConfirmedRoute != nil {
+			d.ConfirmedAt != nil || d.ConfirmedRoute != nil || d.ByRecommendation {
 			t.Errorf("decision[%d] = %+v, want pending answer %q -> %q (task T-1, index %d)", i, d, w.q, w.a, w.index)
 		}
 	}
@@ -110,7 +110,7 @@ func TestProvisional_SpecQuestionAnswerRecordsOnePerAnsweredQuestion(t *testing.
 			d := got[i]
 			if d.Kind != ProvisionalKindAnswer || d.Status != ProvisionalStatusPending || d.SupervisorActionID != acts[0].ID || d.TaskID != nil ||
 				d.QuestionIndex == nil || *d.QuestionIndex != i || !reflect.DeepEqual(d.Questions, []string{w.q}) || d.Decision != w.a ||
-				len(d.Basis) != 1 || d.Basis[0].Path != "memory/a.md" {
+				len(d.Basis) != 1 || d.Basis[0].Path != "memory/a.md" || d.ByRecommendation {
 				t.Errorf("decision[%d] = %+v", i, d)
 			}
 		}
@@ -143,7 +143,7 @@ func TestProvisional_AttemptLimitProceedRecordsOneWithTheRemainingQuestions(t *t
 	d := got[0]
 	if d.Kind != ProvisionalKindProceed || d.Status != ProvisionalStatusPending || d.QuestionIndex != nil || d.SupervisorActionID != acts[0].ID ||
 		!reflect.DeepEqual(d.Questions, []string{"問いの一", "問いの二"}) ||
-		d.Decision != provisionalDecisionProceed+"\n言い回しだけで、振る舞いも範囲も変えない" {
+		d.Decision != provisionalDecisionProceed+"\n言い回しだけで、振る舞いも範囲も変えない" || d.ByRecommendation {
 		t.Errorf("decision = %+v", d)
 	}
 }
@@ -163,7 +163,7 @@ func TestProvisional_SplitFollowupRecordsOneWithEverySplitCondition(t *testing.T
 	d := got[0]
 	if d.Kind != ProvisionalKindSplitFollowup || d.Status != ProvisionalStatusPending || d.QuestionIndex != nil || d.SupervisorActionID != acts[0].ID ||
 		d.TaskID == nil || !reflect.DeepEqual(d.Questions, []string{splitCondB, splitCondA}) ||
-		d.Decision != provisionalDecisionSplitFollowup+"\n別に追う" {
+		d.Decision != provisionalDecisionSplitFollowup+"\n別に追う" || d.ByRecommendation {
 		t.Errorf("decision = %+v, want the conditions %q, %q in the order sent", d, splitCondB, splitCondA)
 	}
 }
@@ -178,7 +178,7 @@ func TestProvisional_ReplanRecordsOneWithTheFindings(t *testing.T) {
 	}
 	got := pdAll(t, f.s)
 	if len(got) != 1 || got[0].Kind != ProvisionalKindReplan || got[0].Status != ProvisionalStatusPending || got[0].QuestionIndex != nil ||
-		!reflect.DeepEqual(got[0].Questions, []string{"FINDINGS-SB"}) || got[0].Decision != provisionalDecisionReplan+"\nNOTE-RP" {
+		!reflect.DeepEqual(got[0].Questions, []string{"FINDINGS-SB"}) || got[0].Decision != provisionalDecisionReplan+"\nNOTE-RP" || got[0].ByRecommendation {
 		t.Fatalf("decisions = %+v, want one replan decision with findings and the note", got)
 	}
 }
@@ -397,7 +397,7 @@ func TestProvisional_ApprovePlanDecisionTextWithFiledChallenges(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := c.s.db.Write(ctx, func(tx *sql.Tx) error {
-				return recordProvisionalDecisions(ctx, tx, a.ID, nil, &provisionalApproval{Size: "L", FiledChallengeIDs: tc.filed})
+				return recordProvisionalDecisions(ctx, tx, a.ID, nil, &provisionalApproval{Size: "L", FiledChallengeIDs: tc.filed}, nil)
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -475,7 +475,7 @@ func TestProvisional_DecisionTextsOfTheOtherHandsAreVerbatim(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
-		if err := c.s.db.Write(ctx, func(tx *sql.Tx) error { return recordProvisionalDecisions(ctx, tx, a.ID, nil, nil) }); err != nil {
+		if err := c.s.db.Write(ctx, func(tx *sql.Tx) error { return recordProvisionalDecisions(ctx, tx, a.ID, nil, nil, nil) }); err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
 		var got string
@@ -507,7 +507,7 @@ func TestProvisional_HelperIgnoresActionsThatAreNotExecutedDecisions(t *testing.
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if err := c.s.db.Write(ctx, func(tx *sql.Tx) error { return recordProvisionalDecisions(ctx, tx, a.ID, nil, nil) }); err != nil {
+		if err := c.s.db.Write(ctx, func(tx *sql.Tx) error { return recordProvisionalDecisions(ctx, tx, a.ID, nil, nil, nil) }); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}

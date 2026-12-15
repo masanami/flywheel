@@ -3,6 +3,7 @@ package workflow
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -565,4 +566,59 @@ func TestRejectsGateAsTheFirstStep(t *testing.T) {
 	if err := check(t, y); err == nil || !strings.Contains(err.Error(), "the first step must not be a gate") {
 		t.Fatalf("err = %v", err)
 	}
+}
+
+// delegate_inputs（AC-7972abeb・2c8ead55・d542a076・2c24c55a・f894402f）: 書けるのは decider: human・type: input のゲートだけで、
+// 要素はそのゲートの inputs に在り、遷移が fail でない入力だけ。
+func TestGateDelegateInputs(t *testing.T) {
+	withMark := func(gateInputsLine, mark string) string {
+		return strings.Replace(llmBase, gateInputsLine, gateInputsLine+"    delegate_inputs: "+mark+"\n", 1)
+	}
+	const humanInputs = "    inputs: [follow, abort]\n"
+	const anyInputs = "    inputs: [respond, ready]\n"
+	const observeLine = "    observe: pr\n"
+	t.Run("accepted on a human input gate, naming an input that does not fail", func(t *testing.T) {
+		path, scripts := setup(t, "w", llmWithA(withMark(humanInputs, "[follow]")))
+		wf, err := LoadAndValidate(path, Options{ScriptsDir: scripts})
+		if err != nil {
+			t.Fatalf("delegate_inputs: [follow] on a human input gate must be accepted: %v", err)
+		}
+		for _, s := range wf.Steps {
+			var want []string
+			if s.ID == "deviation" {
+				want = []string{"follow"}
+			}
+			if !reflect.DeepEqual(s.DelegateInputs, want) {
+				t.Errorf("steps.%s: DelegateInputs = %v, want %v", s.ID, s.DelegateInputs, want)
+			}
+		}
+	})
+	t.Run("an empty list is the same as none", func(t *testing.T) {
+		path, scripts := setup(t, "w", llmWithA(withMark(humanInputs, "[]")))
+		if _, err := LoadAndValidate(path, Options{ScriptsDir: scripts}); err != nil {
+			t.Errorf("delegate_inputs: [] must be accepted: %v", err)
+		}
+	})
+	for name, c := range map[string]struct{ src, want string }{
+		"decider any":              {withMark(anyInputs, "[respond]"), "delegate_inputs is only valid for type input with decider human"},
+		"observe gate":             {withMark(observeLine, "[merged]"), "delegate_inputs is only valid for type input with decider human"},
+		"an input not in inputs":   {withMark(humanInputs, "[nope]"), `delegate_inputs "nope" is not one of the gate inputs`},
+		"an input that ends fail":  {withMark(humanInputs, "[abort]"), `delegate_inputs "abort" ends the run with fail`},
+		"the same input twice":     {withMark(humanInputs, "[follow, follow]"), "duplicate"},
+		"not a list":               {withMark(humanInputs, "follow"), "delegate_inputs must be a list"},
+		"a good and a failing one": {withMark(humanInputs, "[follow, abort]"), `delegate_inputs "abort" ends the run with fail`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := check(t, llmWithA(c.src))
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Errorf("err = %v, want it to contain %q", err, c.want)
+			}
+		})
+	}
+	t.Run("decider parent", func(t *testing.T) {
+		src := strings.Replace(withMark(humanInputs, "[follow]"), "    decider: human\n    requested_action: decide\n", "    decider: parent\n    requested_action: decide\n", 1)
+		if err := check(t, llmWithA(src)); err == nil || !strings.Contains(err.Error(), "delegate_inputs is only valid for type input with decider human") {
+			t.Errorf("err = %v", err)
+		}
+	})
 }

@@ -37,6 +37,9 @@ const planApprovalActionSchemaVersion = 71
 // provisionalDecisionSchemaVersion は表 provisional_decision（SV の仮決め）を足したストアのスキーマ版（0072）。
 const provisionalDecisionSchemaVersion = 72
 
+// provisionalByRecommendationSchemaVersion は列 provisional_decision.by_recommendation（推奨による仮決めの印）を足したストアのスキーマ版（0073）。
+const provisionalByRecommendationSchemaVersion = 73
+
 // RequestDocumentKind は課題の要求の文書の種類（どこから読んだ文書か）。
 type RequestDocumentKind string
 

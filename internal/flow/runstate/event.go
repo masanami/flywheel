@@ -323,6 +323,9 @@ type GateOpened struct {
 	// RunRecordBasis はゲートの定義の run_record_basis（真のときだけ true。偽は省く）。契約の出力が requested_action.run_record_basis を
 	// 定義を読み直さずに決められるよう、開いたときに写しておく。
 	RunRecordBasis bool `json:"run_record_basis,omitempty"`
+	// DelegateInputs はゲートの定義の delegate_inputs（任せるモードの SV が先に答えてよい入力。無ければ省く）。
+	// flow approve --supervisor-action が、答えがこの中に在るかを定義を読み直さずに照らすため、開いたときに写しておく。
+	DelegateInputs []string `json:"delegate_inputs,omitempty"`
 	// Detail はゲートへの遷移の detail（参照 1 つ）を解決した文（戻った理由など）。開き直すたびに置き換わる。
 	Detail string `json:"detail,omitempty"`
 	// Budget は予算の上限の関門だけが持つ、止まった理由。
@@ -348,6 +351,9 @@ type GateResolved struct {
 // ChannelOwnerHold は、flywheel の保留へのオーナーの回答で解決したことを表す経路（approve の役だけが使う）。
 // 端末で本人確認した解決（tty）とは分けて記録する。
 const ChannelOwnerHold = "owner-hold"
+
+// ChannelSupervisor は、任せるモードの SV の答え（対処の記録）で解決したことを表す経路（approve の役だけが使う）。
+const ChannelSupervisor = "supervisor"
 
 // RunnerStarted は run を進めるプロセスが替わったこと（resume / approve・切り離して起動した runner〔detached〕）。
 type RunnerStarted struct {
