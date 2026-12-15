@@ -246,9 +246,7 @@ it("#1771: トーストは「知らせ」の札・閉じるボタン・読み上
   const list = screen.getByTestId("toasts");
   expect(list).toHaveAttribute("aria-live", "polite");
   expect(toast).toHaveTextContent(/^知らせ/);
-  expect(toast).toHaveTextContent(
-    "サイクルが終わりました（中断された）。",
-  );
+  expect(toast).toHaveTextContent("サイクルが終わりました（中断された）。");
   expect(within(toast).getByRole("button", { name: "閉じる" })).toBeVisible();
   // 本文の列の中に置き、対話の欄に重ならない
   expect(list.closest(".shell-column")).not.toBeNull();
