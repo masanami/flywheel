@@ -320,14 +320,22 @@ export function ChatPanel({
           )
       : null;
   const session = result.state === "ready" ? result.data.session_id : null;
-  // 別の会話へ移ったら、送っていない設定を以前の会話から引き継がない。
-  useEffect(() => {
-    if (result.state === "ready") {
-      setSettingsDraft((draft) =>
-        draft && draft.session !== result.data.session_id ? null : draft,
-      );
-    }
-  }, [result]);
+  // 最初の発言より先に flywheel の知らせが会話を作ったら、選択済みの設定をその会話に結び付ける。
+  // 別の会話へ移ったときは、以前の会話の設定を引き継がない。
+  useLayoutEffect(() => {
+    if (result.state !== "ready") return;
+    const { messages } = result.data;
+    setSettingsDraft((draft) => {
+      if (!draft || draft.session === session) return draft;
+      if (
+        draft.session === null &&
+        messages.length > 0 &&
+        messages.every((m) => m.role === "flywheel")
+      )
+        return { session, value: draft.value };
+      return null;
+    });
+  }, [result, session]);
   const atBottom = (box: HTMLDivElement) =>
     box.scrollHeight - box.clientHeight - box.scrollTop <= 24;
   const syncScroll = () => {
@@ -449,9 +457,9 @@ export function ChatPanel({
     setListOpen(false);
     void run(async () => {
       await api.chatSend(agentName, req);
-      // 送信済みの変更だけを消す。次回からは最新の会話設定を使う。
+      // 送信中に会話の識別が付いても、送信済みの変更だけを消す。
       setSettingsDraft((current) =>
-        current === settingsDraft ? null : current,
+        current?.value === settingsDraft?.value ? null : current,
       );
       // 送っている間に打ち足した分は消さない
       updateText((cur) => (cur.trim() === t ? "" : cur));
