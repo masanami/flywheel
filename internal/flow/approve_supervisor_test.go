@@ -219,6 +219,9 @@ func TestSupervisorActionResolvesOnlyTheGateTheSupervisorSaw(t *testing.T) {
 	if d := decodeDoc(t, out2.String()); d.GateResolved == nil || !*d.GateResolved {
 		t.Fatalf("gate_resolved = %v, want true for the gate the supervisor saw", d.GateResolved)
 	}
+	// 解いた後は切り離した runner が続き（fix・レビュー）を進めて偽の claude を呼ぶので、runner が終わってレビューの待ちに着くまで待ってから
+	// 試験を終える（終わった後に偽の claude が calls へ書くと、TempDir の後始末と競合する）。
+	f.reviewWait(id)
 }
 
 // 関門の解決を記録した後に、続きを切り離せなかったときも、解けたと出し、終了コードは 0（答えが効いたことを呼び出し元が見失わない）。
