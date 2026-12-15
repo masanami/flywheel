@@ -1282,6 +1282,9 @@ func FillAllTables(t *testing.T, workspace string) {
 			{`INSERT INTO provisional_decision (challenge_id, task_id, supervisor_action_id, question_index, kind, questions, decision, basis, recorded_at, status,
 			  confirmed_at, confirmed_route, confirmed_method, confirmed_session, confirmed_quote, correction)
 			  VALUES (1, 1, 1, NULL, 'split_followup', '["条件"]', 'この条件をフォローアップへ回した', '[]', ?, 'confirmed', ?, 'cli', 'relayed', 'sess-1', '認める', NULL)`, []any{at, at}},
+			{`INSERT INTO provisional_decision (challenge_id, task_id, supervisor_action_id, question_index, kind, questions, decision, basis, recorded_at, status,
+			  confirmed_at, confirmed_route, confirmed_method, confirmed_session, confirmed_quote, correction, correction_effect, correction_challenge_id)
+			  VALUES (1, NULL, 2, 1, 'answer', '["別の問い"]', 'B', '[]', ?, 'corrected', ?, 'cli', 'relayed', 'sess-2', '違う', '正しくは C', 'new_challenge', 2)`, []any{at, at}},
 			{`UPDATE hold SET stop_kind = 'verify_uncertain', supervisor_state = 'handled', supervisor_findings = '調べたこと', supervisor_recommendation = '推奨', supervisor_action_id = 1,
 			  deferred_cycle_id = 1, deferred_count = 2 WHERE id = 1`, nil},
 			{`UPDATE challenge SET reconcile_supervisor_action_id = 1 WHERE id = 1`, nil},

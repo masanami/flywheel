@@ -1116,7 +1116,7 @@ func TestImport_AVersion70ExportWithoutThePlanApprovalColumnsIsReadAsNullAndEmpt
 	}
 }
 
-// 仮決め（表 provisional_decision。確かめ済みの行を含む）は、書き出しと読み込みの往復で、中身も確かめの値も変わらない。
+// 仮決め（表 provisional_decision。確かめ済み・直し済みの行を含む）は、書き出しと読み込みの往復で、中身も確かめの値も変わらない。
 func TestImport_ProvisionalDecisionsSurviveTheRoundTrip(t *testing.T) {
 	t.Parallel()
 	src, _ := filledStore(t)
@@ -1124,8 +1124,10 @@ func TestImport_ProvisionalDecisionsSurviveTheRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(want) != 2 || want[0].Status != ProvisionalStatusPending || want[1].Status != ProvisionalStatusConfirmed || want[1].ConfirmedSession == nil {
-		t.Fatalf("the filled store has %+v, want one pending and one confirmed (relayed) decision", want)
+	if len(want) != 3 || want[0].Status != ProvisionalStatusPending || want[1].Status != ProvisionalStatusConfirmed || want[1].ConfirmedSession == nil ||
+		want[2].Status != ProvisionalStatusCorrected || want[2].CorrectionText == nil || want[2].CorrectionEffect == nil ||
+		*want[2].CorrectionEffect != ProvisionalCorrectionNewChallenge || want[2].CorrectionChallengeID == nil || *want[2].CorrectionChallengeID != "C-2" {
+		t.Fatalf("the filled store has %+v, want one pending, one confirmed (relayed) and one corrected (new_challenge) decision", want)
 	}
 	dst, _ := newWorkspaceStore(t)
 	if _, err := dst.Import(context.Background(), mustExport(t, src)); err != nil {
@@ -1161,5 +1163,65 @@ func TestImport_AVersion71ExportWithoutProvisionalDecisionIsReadable(t *testing.
 	}
 	if len(got) != 0 {
 		t.Errorf("provisional decisions after reading a version 71 export = %+v, want none", got)
+	}
+}
+
+// 列 provisional_decision.correction_effect・correction_challenge_id を足す前の版（72）の書き出しは、この 2 列を持たない。
+// 読み込むと、どの仮決めも 2 列が NULL（直していない状態）になり、直しの文の列は書き出しのまま残る。
+func TestImport_AVersion72ExportWithoutTheCorrectionColumnsIsReadAsNull(t *testing.T) {
+	t.Parallel()
+	src, _ := filledStore(t)
+	want, err := src.ListProvisionalDecisions(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := replaceJSON(t, mustExport(t, src), func(d map[string]any) {
+		d["schema_version"] = json.Number("72")
+		for _, row := range d["tables"].(map[string]any)["provisional_decision"].([]any) {
+			delete(row.(map[string]any), "correction_effect")
+			delete(row.(map[string]any), "correction_challenge_id")
+		}
+	})
+	dst, _ := newWorkspaceStore(t)
+	if _, err := dst.Import(context.Background(), doc); err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	got, err := dst.ListProvisionalDecisions(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(want) {
+		t.Fatalf("decisions = %d, want %d", len(got), len(want))
+	}
+	for i := range want {
+		want[i].CorrectionEffect, want[i].CorrectionChallengeID = nil, nil
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("decisions after reading a version 72 export = %+v, want %+v (the effect and the challenge NULL)", got, want)
+	}
+}
+
+// 直しの後の操作と作った課題が食い違う行（new_challenge で課題が無い・none で課題がある・直していないのに操作がある）を含む書き出しは、読み込めない。
+func TestImport_ContradictoryCorrectionColumnsAreRejected(t *testing.T) {
+	t.Parallel()
+	for name, edit := range map[string]func(row map[string]any){
+		"new_challenge without a challenge": func(r map[string]any) { r["correction_challenge_id"] = nil },
+		"none with a challenge":             func(r map[string]any) { r["correction_effect"] = "none" },
+		"an effect on a pending row": func(r map[string]any) {
+			r["status"], r["correction_effect"], r["correction_challenge_id"] = "pending", "none", nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			src, _ := filledStore(t)
+			doc := replaceJSON(t, mustExport(t, src), func(d map[string]any) {
+				rows := d["tables"].(map[string]any)["provisional_decision"].([]any)
+				edit(rows[2].(map[string]any)) // filledStore の 3 行目が corrected（new_challenge・C-2）
+			})
+			dst, _ := newWorkspaceStore(t)
+			if _, err := dst.Import(context.Background(), doc); err == nil {
+				t.Fatal("Import accepted a contradictory correction row")
+			}
+		})
 	}
 }

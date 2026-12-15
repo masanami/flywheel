@@ -188,6 +188,7 @@ func TestProvisionalList_DefaultExcludesConfirmedAndAllIncludesIt(t *testing.T) 
 		t.Fatalf("--all list = %v, want 3", all)
 	}
 	wantKeys := []string{"basis", "challenge_id", "challenge_title", "confirmed_at", "confirmed_method", "confirmed_quote", "confirmed_route", "confirmed_session",
+		"correction_challenge_id", "correction_effect", "correction_text",
 		"decision", "id", "kind", "question_index", "questions", "recorded_at", "status", "supervisor_action_id", "task_id"}
 	for _, e := range all {
 		if !reflect.DeepEqual(sortedKeysOf(e), wantKeys) {
@@ -200,7 +201,8 @@ func TestProvisionalList_DefaultExcludesConfirmedAndAllIncludesIt(t *testing.T) 
 	}
 	for _, i := range []int{0, 2} {
 		e := all[i]
-		if e["status"] != "pending" || e["confirmed_at"] != nil || e["confirmed_route"] != nil || e["confirmed_method"] != nil || e["confirmed_session"] != nil || e["confirmed_quote"] != nil {
+		if e["status"] != "pending" || e["confirmed_at"] != nil || e["confirmed_route"] != nil || e["confirmed_method"] != nil || e["confirmed_session"] != nil || e["confirmed_quote"] != nil ||
+			e["correction_text"] != nil || e["correction_effect"] != nil || e["correction_challenge_id"] != nil {
 			t.Errorf("pending element = %v, want status pending and null confirmation values", e)
 		}
 	}
