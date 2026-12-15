@@ -59,6 +59,7 @@ func loadJSONContract(_ *testing.T) jsonContract {
 			"pass":                {contractKeys("approval challenge")},
 			"priority":            {contractKeys("challenge")},
 			"provisional confirm": {contractKeys("provisional_decision")},
+			"provisional correct": {contractKeys("basis by_recommendation challenge_id challenge_title confirmed_at confirmed_method confirmed_quote confirmed_route confirmed_session correction_challenge_id correction_effect correction_text decision id kind question_index questions recorded_at status supervisor_action_id task_id")},
 			"requirement create":  {contractKeys("evidence_path id origin title")},
 			"run":                 {contractKeys("phase")},
 			"runs":                {contractKeys("runs")},

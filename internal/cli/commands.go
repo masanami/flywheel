@@ -541,6 +541,15 @@ func defaultCommands() []Command {
 			Run:           runProvisionalConfirm,
 		},
 		{
+			// SV の仮決めを 1 件直す。本人確認つき（端末か --relayed。`provisional confirm` と同じ）。
+			Path:          []string{"provisional", "correct"},
+			RequiresStore: true,
+			MinPositional: 1,
+			MaxPositional: 1,
+			Flags:         append([]flagDef{{Name: "text", HasValue: true, Required: true}}, relayedFlags()...),
+			Run:           runProvisionalCorrect,
+		},
+		{
 			// 課題に目標を付ける。本人確認つき（端末か --relayed）。取り下げた目標は付けられない。
 			Path:          []string{"goal", "link"},
 			RequiresStore: true,

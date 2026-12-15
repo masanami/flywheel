@@ -188,8 +188,14 @@ func (d *previousDeliverable) empty() bool { return len(d.Items) == 0 }
 // 無いとき、それより前の版の委譲の run の成果物（変更の提案・作業ブランチ）を返す。該当しなければ nil。
 func loadPreviousDeliverable(ctx context.Context, tx *sql.Tx, challengeID, planVersion int64) (*previousDeliverable, error) {
 	note, err := loadReplanNote(ctx, tx, challengeID)
-	if err != nil || note == nil {
+	if err != nil {
 		return nil, err
+	}
+	if note == nil {
+		// 回答の印が無くても、仮決めの直しで分類済へ戻した課題は、回答の後と同じく前の計画の成果物を引き継ぐ。
+		if ok, err := hasProvisionalReplanCorrection(ctx, tx, challengeID); err != nil || !ok {
+			return nil, err
+		}
 	}
 	var n int
 	if err := tx.QueryRowContext(ctx,

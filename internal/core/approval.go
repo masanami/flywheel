@@ -864,7 +864,7 @@ func (s *Store) ExecuteApproval(ctx context.Context, req ApprovalRequest, att At
 					return err
 				}
 			}
-			withdrawn, running, err := withdrawUnexecutedReleases(ctx, tc)
+			withdrawn, running, err := withdrawUnexecutedReleases(ctx, tc, releaseWithdrawReasonCompletionRejected)
 			if err != nil {
 				return err
 			}
@@ -1359,11 +1359,14 @@ func (s *Store) ExecuteAnswer(ctx context.Context, req AnswerRequest, att Attest
 	return c, &holdOut, nil
 }
 
-// withdrawUnexecutedReleases は完了の差し戻しと同じトランザクションで、tc.id の課題の未実行の release
+// releaseWithdrawReasonCompletionRejected は、完了の差し戻しで未実行の release を取り消すときの作業ログの理由の文。
+const releaseWithdrawReasonCompletionRejected = "課題の完了が差し戻されたため、未実行のmain マージを取り消した"
+
+// withdrawUnexecutedReleases は完了の差し戻し・仮決めの直し（reason が作業ログの理由の文）と同じトランザクションで、tc.id の課題の未実行の release
 // （承認待ち・承認済み）を closed（理由 challenge_rejected）にし、作業ログへ理由つきで残す。差し戻した
 // 課題を直して再び完了を承認すると新しい release が立つので、取り消した行は履歴として残す。
 // 試行が終わっていない（マージを依頼している最中の）release は止めず、running として返す。
-func withdrawUnexecutedReleases(ctx context.Context, tc *transitionCtx) (withdrawn, running []string, err error) {
+func withdrawUnexecutedReleases(ctx context.Context, tc *transitionCtx, reason string) (withdrawn, running []string, err error) {
 	rows, err := tc.tx.QueryContext(ctx,
 		`SELECT id, version, state FROM operation WHERE challenge_id = ? AND kind = ? AND state IN (?, ?) ORDER BY id ASC`,
 		tc.id, string(OperationKindRelease), string(OperationStatePending), string(OperationStateApproved))
@@ -1423,7 +1426,7 @@ func withdrawUnexecutedReleases(ctx context.Context, tc *transitionCtx) (withdra
 		if err := tc.rec.record("operation", t.id, ActivityActionOpClose,
 			map[string]any{"state": t.state},
 			map[string]any{"state": string(OperationStateClosed), "version": t.version + 1, "closed_reason": string(ClosedReasonChallengeRejected),
-				"reason": "課題の完了が差し戻されたため、未実行のmain マージを取り消した"}); err != nil {
+				"reason": reason}); err != nil {
 			return nil, nil, err
 		}
 		withdrawn = append(withdrawn, formatOperationID(t.id))

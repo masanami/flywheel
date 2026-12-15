@@ -28,7 +28,7 @@ func TestQuestionTitleLegacyCompatibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for v := 65; v <= 73; v++ {
+	for v := 65; v < holdQuestionTitleSchemaVersion; v++ {
 		t.Run(strconv.Itoa(v), func(t *testing.T) {
 			ws := coretest.LegacyQuestionWorkspace(t, v)
 			db, err := store.OpenExisting(storeDBPath(ws), ms[:v])
@@ -48,7 +48,7 @@ func TestQuestionTitleLegacyCompatibility(t *testing.T) {
 			}
 			t.Run("migrate", func(t *testing.T) {
 				r, err := MigrateWorkspace(ctx, ws)
-				if err != nil || r.FromVersion != v || r.ToVersion < 74 {
+				if err != nil || r.FromVersion != v || r.ToVersion < holdQuestionTitleSchemaVersion {
 					t.Fatalf("migration %+v: %v", r, err)
 				}
 				checkLegacyQuestions(t, ws, want)
