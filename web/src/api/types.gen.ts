@@ -2362,6 +2362,7 @@ export const SUPERVISOR_RESULT_CODES = [
   "executed",
   "failed",
   "rejected",
+  "pending",
 ] as const;
 
 export const SUPERVISOR_REJECT_REASON_CODES = [

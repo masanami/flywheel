@@ -1,7 +1,9 @@
 package core
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -121,6 +123,21 @@ func checkChildAnswers(answers []*SVAnswer, questions []ChildQuestion, root, run
 		if countableBasisIn(root, runRecordDir, a.Basis) == 0 {
 			return fmt.Errorf("問い %d に、根拠として数えられる場所（ワークスペースの中の通常のファイル）がない", i+1)
 		}
+	}
+	return nil
+}
+
+// checkDelegatedGateAnswer は、任せられた人あてのゲートへの答え out（手は answer。件数と根拠は checkChildAnswers が見る）が、
+// 任せられた入力（delegateInputs）の 1 つで、添え書き（note）が空でないことを確かめる。abort のような任せていない入力は不正。
+func checkDelegatedGateAnswer(out *SVOutput, delegateInputs []string) error {
+	if len(out.Answers) != 1 || out.Answers[0] == nil {
+		return fmt.Errorf("関門への答えはちょうど 1 件（答えの件数 %d）", len(out.Answers))
+	}
+	if !slices.Contains(delegateInputs, out.Answers[0].Answer) {
+		return fmt.Errorf("答え %q は、任せられた入力（%s）にない", out.Answers[0].Answer, strings.Join(delegateInputs, "・"))
+	}
+	if strings.TrimSpace(out.Note) == "" {
+		return errors.New("関門の添え書き（note）が空（添え書きは修正のステップへ渡す指示になる）")
 	}
 	return nil
 }

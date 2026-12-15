@@ -108,6 +108,7 @@ C-157 の実物（2026-12-15 に確かめた。`internal/core/agent_declaration.
 - `review-human`（レビュー対応で人の判断が要る）は、任せるモードでも人あてのまま（SV は受けない）。
 - 範囲・完了条件・予算を変える問い、好みを問う問い、取り消せない操作に関わる問いは、いまのまま人へ上げる（§21.5 の歯止め）。
 - いまの作りでは、人あてのゲート（`decider: human`）は SV を呼ばずにオーナーの保留になり、`flow approve --owner-hold` は回答した者が `supervisor` の回答を断る（§21.5）。S3 では、任せるモードのときだけ、`design-deviation`・`implement-deviation` の待ちを SV が先に受けられるよう、この 2 点を変える。どう変えるか（フローの定義の `decider` を変えるか、core の側で任せるモードのときだけ先に SV へ渡すか、`--owner-hold` の断りをどこまで緩めるか）は、S3 の着手のときに仕様へ書き足す（この文書では受入基準にしない）。
+- **S3 の決定（C-162 S1 で入れた）**: 振り分けは core の側で任せるモードのときだけ先に SV へ渡す形にした。フローの定義の欄 `delegate_inputs` を持つ人あてのゲートだけが対象で、`flow approve --supervisor-action` の口を足し、`--owner-hold` の断りは変えない。決定は `docs/features/delegate-mode-recommended-choice.md` を正とし、上の「S3 の着手のときに書き足す」は、そちらに置き換わった。
 
 ### 5. 条件付きで任される運用の操作・確かめの仕事を自分で起こす・前提を実物で確かめる（S4）
 

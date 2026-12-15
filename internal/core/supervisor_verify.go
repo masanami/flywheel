@@ -34,6 +34,18 @@ func (s *Store) verifyChildQuestionResultIn(ctx context.Context, call svCall, qu
 	return s.finishSupervisorVerify(ctx, call, out, flaw)
 }
 
+// verifyDelegatedGateResult は、任せられた人あてのゲートの待ちへの判断点の実行の結果を検査する。子の問いの検査（verifyChildQuestionResultIn）に加え、
+// 手が answer のとき、答えが任せられた入力（delegateInputs。abort は含まれない）の 1 つで、添え書き（note）が空でないことを確かめる。
+func (s *Store) verifyDelegatedGateResult(ctx context.Context, call svCall, questions []ChildQuestion, runRecordDir string, delegateInputs []string) (*SVOutput, string) {
+	out, flaw := inspectChildQuestionOutputIn(call.Run, call.Offered, questions, s.workspace, runRecordDir)
+	if flaw == nil && out.Hand == HandAnswer {
+		if err := checkDelegatedGateAnswer(out, delegateInputs); err != nil {
+			out, flaw = nil, &svOutputFlaw{Reason: fmt.Sprintf("スーパーバイザーの答えに不備があった（%v）", err), BadOutput: true}
+		}
+	}
+	return s.finishSupervisorVerify(ctx, call, out, flaw)
+}
+
 func (s *Store) finishSupervisorVerify(ctx context.Context, call svCall, out *SVOutput, flaw *svOutputFlaw) (*SVOutput, string) {
 	if flaw == nil {
 		return out, ""

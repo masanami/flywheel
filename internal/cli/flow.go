@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -171,13 +172,25 @@ func runFlowResume(a Args) (any, error) {
 	return rawExit{flowResume(env, o)}, nil
 }
 
-// flowApprove・flowApproveByOwnerAnswer は flow の approve の 2 つの口、readOwnerGateAnswer はストアのオーナーの回答の
-// 読み取り（試験が引数の写しを確かめるために差し替える）。
+// flowApprove・flowApproveByOwnerAnswer・flowApproveBySupervisorAction は flow の approve の 3 つの口、readOwnerGateAnswer・
+// readSupervisorGateAnswer はストアのオーナーの回答・SV の答え（対処の記録）の読み取り（試験が引数の写しを確かめるために差し替える）。
 var (
-	flowApprove              = flow.Approve
-	flowApproveByOwnerAnswer = flow.ApproveByOwnerAnswer
-	readOwnerGateAnswer      = loadOwnerGateAnswer
+	flowApprove                   = flow.Approve
+	flowApproveByOwnerAnswer      = flow.ApproveByOwnerAnswer
+	flowApproveBySupervisorAction = flow.ApproveBySupervisorAction
+	readOwnerGateAnswer           = loadOwnerGateAnswer
+	readSupervisorGateAnswer      = loadSupervisorGateAnswer
 )
+
+// loadSupervisorGateAnswer はワークスペースのストアを開いて、SV が答えた対処の記録を読み、閉じる。
+func loadSupervisorGateAnswer(ctx context.Context, workspace, actionID, runID string) (*core.SupervisorGateAnswer, error) {
+	store, err := core.OpenWorkspace(workspace)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = store.Close() }()
+	return store.LoadSupervisorGateAnswer(ctx, actionID, runID)
+}
 
 // loadOwnerGateAnswer はワークスペースのストアを開いて、保留へのオーナーの回答を読み、閉じる。
 func loadOwnerGateAnswer(ctx context.Context, workspace, holdID, runID string) (*core.OwnerGateAnswer, error) {
@@ -189,17 +202,29 @@ func loadOwnerGateAnswer(ctx context.Context, workspace, holdID, runID string) (
 	return store.LoadOwnerGateAnswer(ctx, holdID, runID)
 }
 
-// runFlowApprove は人が決める関門を解く。--owner-hold が無ければ端末で本人確認する（端末が無ければ断る）。--owner-hold は
-// core が呼ぶ経路で、関門の入力と添え書きは引数で受けず、ストアに記録されたその保留へのオーナーの回答から読む。
+// runFlowApprove は人が決める関門を解く。--owner-hold・--supervisor-action が無ければ端末で本人確認する（端末が無ければ断る）。
+// --owner-hold・--supervisor-action は core が呼ぶ経路で、関門の入力と添え書きは引数で受けず、ストアに記録されたその保留への
+// オーナーの回答・SV の答えの対処の記録から読む（--supervisor-action は、定義が任せた入力に限り関門を解く）。
 func runFlowApprove(a Args) (any, error) {
 	input, hasInput := a.Values["input"]
 	note, hasNote := a.Values["note"]
 	o := flow.ApproveOptions{ID: a.Positional[0], Unit: a.Values["unit"], Input: input, HasInput: hasInput, Note: note, HasNote: hasNote,
 		PermissionMode: a.Values["permission-mode"], DelegatedRun: a.Values["delegated-run"]}
 	hold, ownerHold := a.Values["owner-hold"]
-	if ownerHold {
-		if hasInput || hasNote || o.Unit != "" {
-			return nil, NewError(CodeUsageError, "--owner-hold は --unit・--input・--note と一緒に指定できません（値は保留への回答から読みます）")
+	action, supervisorAction := a.Values["supervisor-action"]
+	_, gateOpenedGiven := a.Values["gate-opened-at"]
+	if supervisorAction {
+		// SV が見た関門が開いた時刻（契約の requested_action.gate_opened_at）。空なら関門の同一性は照らさない。
+		o.GateOpenedAt = a.Values["gate-opened-at"]
+		if ownerHold || hasInput || hasNote || o.Unit != "" {
+			return nil, NewError(CodeUsageError, "--supervisor-action は --owner-hold・--unit・--input・--note と一緒に指定できません（値は SV の答えの記録から読みます）")
+		}
+		if _, _, uerr := flowLaunchFlags(a); uerr != nil {
+			return nil, uerr
+		}
+	} else if ownerHold {
+		if hasInput || hasNote || o.Unit != "" || gateOpenedGiven {
+			return nil, NewError(CodeUsageError, "--owner-hold は --unit・--input・--note・--gate-opened-at と一緒に指定できません（値は保留への回答から読みます）")
 		}
 		if _, _, uerr := flowLaunchFlags(a); uerr != nil {
 			return nil, uerr
@@ -212,6 +237,18 @@ func runFlowApprove(a Args) (any, error) {
 	env, cerr := flowEnv(a)
 	if cerr != nil {
 		return nil, cerr
+	}
+	if supervisorAction {
+		ans, err := readSupervisorGateAnswer(context.Background(), env.Workspace, action, o.ID)
+		switch {
+		case err == nil:
+			return rawExit{flowApproveBySupervisorAction(env, o, &flow.SupervisorGateAnswer{ActionID: ans.ActionID, Input: ans.Input, Note: ans.Note, RecordedAt: ans.RecordedAt}, "")}, nil
+		case errors.Is(err, core.ErrNotFound), errors.Is(err, core.ErrVerificationRejected):
+			// 在らない ID・別の run の待ち・pending でない記録・モードの変化は、コマンドの失敗でなく、関門を解かない断りにする。
+			return rawExit{flowApproveBySupervisorAction(env, o, nil, err.Error())}, nil
+		default:
+			return nil, mapCoreErr(err)
+		}
 	}
 	if ownerHold {
 		ans, err := readOwnerGateAnswer(context.Background(), env.Workspace, hold, o.ID)
@@ -342,7 +379,7 @@ func runFlowRunDetached(a Args) (any, error) {
 }
 
 // flowCommands は flow のコマンドの登録。いずれも実行の置き場は --workspace から直接決め、ストアを開くのは
-// approve の --owner-hold（保留への回答の読み取り）だけ。
+// approve の --owner-hold・--supervisor-action（保留への回答・SV の答えの読み取り）だけ。
 func flowCommands() []Command {
 	return []Command{
 		{
@@ -374,6 +411,7 @@ func flowCommands() []Command {
 			Flags: []flagDef{
 				{Name: "unit", HasValue: true}, {Name: "input", HasValue: true}, {Name: "note", HasValue: true},
 				{Name: "permission-mode", HasValue: true}, {Name: "delegated-run", HasValue: true}, {Name: "owner-hold", HasValue: true},
+				{Name: "supervisor-action", HasValue: true}, {Name: "gate-opened-at", HasValue: true},
 			},
 			Run: runFlowApprove,
 		},

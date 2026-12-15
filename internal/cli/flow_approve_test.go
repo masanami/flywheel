@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -235,6 +237,113 @@ func TestFlowApproveOwnerHold_CannotBeUsedWithoutARecordedAnswer(t *testing.T) {
 	_, errOut, code = runFlowChild(t, env, t.TempDir(), append(base, "--input", "abort", id)...)
 	if code == 0 || !strings.Contains(errOut, string(CodeUsageError)) {
 		t.Errorf("exit %d: %s", code, errOut)
+	}
+	if got := flowEvents(t, ws, id); got != before {
+		t.Errorf("the record changed:\n%s", got[len(before):])
+	}
+}
+
+// --supervisor-action は、入力をストアの SV の答え（対処の記録）から読んで flow へ渡す。
+func TestFlowApproveSupervisorAction_PassesTheAnswerReadFromTheStore(t *testing.T) {
+	ws := flowWorkspaceDir(t)
+	var gotOpts flow.ApproveOptions
+	var gotAns *flow.SupervisorGateAnswer
+	var gotRefusal string
+	recorded := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	oldRead, oldApprove := readSupervisorGateAnswer, flowApproveBySupervisorAction
+	readSupervisorGateAnswer = func(_ context.Context, gotWS, action, run string) (*core.SupervisorGateAnswer, error) {
+		if gotWS != ws || action != "7" || run != "RUN-1" {
+			t.Errorf("read(%q, %q, %q)", gotWS, action, run)
+		}
+		return &core.SupervisorGateAnswer{ActionID: "7", Input: "follow-decision", Note: "進める", RecordedAt: recorded}, nil
+	}
+	flowApproveBySupervisorAction = func(_ flow.Env, o flow.ApproveOptions, a *flow.SupervisorGateAnswer, refusal string) int {
+		gotOpts, gotAns, gotRefusal = o, a, refusal
+		return 0
+	}
+	t.Cleanup(func() { readSupervisorGateAnswer, flowApproveBySupervisorAction = oldRead, oldApprove })
+	var out, errb bytes.Buffer
+	// core が組み立てる引数の並び（contract_command.go の approve）。
+	args := []string{"flow", "approve", "--workspace", ws, "--permission-mode", "auto", "--delegated-run", "R-5", "--supervisor-action", "7", "RUN-1"}
+	if code := run(args, strings.NewReader(""), &out, &errb, defaultCommands()); code != 0 {
+		t.Fatalf("exit %d: %s", code, errb.String())
+	}
+	if gotOpts.ID != "RUN-1" || gotOpts.PermissionMode != "auto" || gotOpts.DelegatedRun != "R-5" || gotOpts.HasInput || gotOpts.Confirm != nil || gotRefusal != "" {
+		t.Errorf("options = %+v refusal = %q", gotOpts, gotRefusal)
+	}
+	if want := (flow.SupervisorGateAnswer{ActionID: "7", Input: "follow-decision", Note: "進める", RecordedAt: recorded}); gotAns == nil || *gotAns != want {
+		t.Errorf("answer = %+v, want %+v", gotAns, want)
+	}
+}
+
+// ストアが答えを断った（在らない ID・別の run の待ち・手や結果が合わない・モードの変化）ときは、コマンドの失敗ではなく、関門を解かない断りとして flow へ渡す。
+// それ以外の読み取りの失敗は、コマンドの失敗にする。
+func TestFlowApproveSupervisorAction_StoreRefusalsBecomeRefusalsNotFailures(t *testing.T) {
+	ws := flowWorkspaceDir(t)
+	oldRead, oldApprove := readSupervisorGateAnswer, flowApproveBySupervisorAction
+	t.Cleanup(func() { readSupervisorGateAnswer, flowApproveBySupervisorAction = oldRead, oldApprove })
+	for name, c := range map[string]struct {
+		err         error
+		wantRefusal bool
+	}{
+		"not found":         {core.ErrNotFound, true},
+		"verification":      {core.ErrVerificationRejected, true},
+		"wrapped rejection": {fmt.Errorf("%w: the supervisor action is not pending", core.ErrVerificationRejected), true},
+		"store failure":     {errors.New("disk is gone"), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			called, gotRefusal := false, ""
+			var gotAns *flow.SupervisorGateAnswer
+			readSupervisorGateAnswer = func(context.Context, string, string, string) (*core.SupervisorGateAnswer, error) { return nil, c.err }
+			flowApproveBySupervisorAction = func(_ flow.Env, _ flow.ApproveOptions, a *flow.SupervisorGateAnswer, refusal string) int {
+				called, gotAns, gotRefusal = true, a, refusal
+				return 0
+			}
+			var out, errb bytes.Buffer
+			args := []string{"flow", "approve", "--workspace", ws, "--permission-mode", "auto", "--delegated-run", "R-5", "--supervisor-action", "9", "RUN-1"}
+			code := run(args, strings.NewReader(""), &out, &errb, defaultCommands())
+			if c.wantRefusal {
+				if code != 0 || !called || gotAns != nil || !strings.Contains(gotRefusal, c.err.Error()) {
+					t.Errorf("exit %d called %v answer %+v refusal %q, want a refusal passed to flow", code, called, gotAns, gotRefusal)
+				}
+				return
+			}
+			if code == 0 || called {
+				t.Errorf("exit %d called %v, want a command failure without calling flow", code, called)
+			}
+		})
+	}
+}
+
+// --supervisor-action は、--owner-hold・--unit・--input・--note と一緒に指定できない。
+func TestFlowApproveSupervisorAction_RejectsMixedFlags(t *testing.T) {
+	ws := flowWorkspaceDir(t)
+	oldRead := readSupervisorGateAnswer
+	readSupervisorGateAnswer = func(context.Context, string, string, string) (*core.SupervisorGateAnswer, error) {
+		t.Error("the store must not be read for a usage error")
+		return nil, core.ErrNotFound
+	}
+	t.Cleanup(func() { readSupervisorGateAnswer = oldRead })
+	for _, extra := range [][]string{{"--owner-hold", "H-1"}, {"--unit", "main"}, {"--input", "abort"}, {"--note", "x"}} {
+		var out, errb bytes.Buffer
+		args := append([]string{"flow", "approve", "--json", "--workspace", ws, "--permission-mode", "auto", "--delegated-run", "R-5", "--supervisor-action", "9"}, extra...)
+		args = append(args, "RUN-1")
+		if code := run(args, strings.NewReader(""), &out, &errb, defaultCommands()); code == 0 || !strings.Contains(errb.String()+out.String(), string(CodeUsageError)) {
+			t.Errorf("%v: exit %d out %q err %q, want a usage error", extra, code, out.String(), errb.String())
+		}
+	}
+}
+
+// 実ストアで、記録の無い ID を指すと、関門を解かず、run の記録は変わらない（契約の JSON に gate_resolved: false を出して 0 で終わる）。
+func TestFlowApproveSupervisorAction_UnknownRecordLeavesTheRunAlone(t *testing.T) {
+	t.Parallel()
+	ws, env, id := startHumanGateRun(t)
+	copyInitTemplate(t, ws) // Init 済みの雛形の複製（flywheel#1534）
+	before := flowEvents(t, ws, id)
+	base := []string{"approve", "--json", "--workspace", ws, "--permission-mode", "auto", "--delegated-run", "R-5", "--supervisor-action", "999", id}
+	stdout, errOut, code := runFlowChild(t, env, t.TempDir(), base...)
+	if code != 0 || !strings.Contains(stdout, `"gate_resolved": false`) || !strings.Contains(stdout, `"state": "waiting"`) {
+		t.Errorf("exit %d stdout %s stderr %s", code, stdout, errOut)
 	}
 	if got := flowEvents(t, ws, id); got != before {
 		t.Errorf("the record changed:\n%s", got[len(before):])

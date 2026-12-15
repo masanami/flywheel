@@ -169,7 +169,7 @@ func insertSupervisorAction(ctx context.Context, tx *sql.Tx, at time.Time, in Su
 		}
 	}
 	switch in.Result {
-	case ActionExecuted, ActionFailed, ActionRejected:
+	case ActionExecuted, ActionFailed, ActionRejected, ActionPending:
 	default:
 		return 0, ErrValidation
 	}
@@ -498,4 +498,44 @@ func executedSupervisorQuestions(ctx context.Context, tx *sql.Tx, challengeID in
 		out = append(out, a.Questions...)
 	}
 	return out, nil
+}
+
+// finishSupervisorGateAction は、結果が pending の対処の記録 id を、契約のコマンド（flow approve --supervisor-action）の結果で
+// 書き換える。書き換えるのは結果がまだ pending の行だけ（それ以外の行・在らない ID は何も変えず、false を返す）。
+// result は executed（関門を解いた）・rejected（口が断った。reason は state_changed）・failed（コマンドの失敗）に限る。
+// executed に書き換えたときだけ、同じトランザクションで仮決めを書く（recordProvisionalDecisions。決めたことの作り方は変えない）。
+func (s *Store) finishSupervisorGateAction(ctx context.Context, id int64, result SupervisorActionResult, reason SupervisorRejectReason) (bool, error) {
+	switch result {
+	case ActionExecuted, ActionFailed:
+		if reason != "" {
+			return false, fmt.Errorf("%w: reject_reason is required exactly when the result is rejected", ErrValidation)
+		}
+	case ActionRejected:
+		if reason != RejectStateChanged {
+			return false, fmt.Errorf("%w: reject_reason is required exactly when the result is rejected", ErrValidation)
+		}
+	default:
+		return false, fmt.Errorf("%w: a pending supervisor action ends as executed, rejected or failed", ErrValidation)
+	}
+	changed := false
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE supervisor_action SET result = ?, reject_reason = ? WHERE id = ? AND result = ?`,
+			string(result), emptyAsNull(string(reason)), id, string(ActionPending))
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil || n == 0 {
+			return err
+		}
+		changed = true
+		if result != ActionExecuted {
+			return nil
+		}
+		return recordProvisionalDecisions(ctx, tx, id, nil)
+	})
+	if err != nil {
+		return false, classifyReadWriteErr(err)
+	}
+	return changed, nil
 }
