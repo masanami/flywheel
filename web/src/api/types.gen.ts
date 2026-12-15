@@ -1006,12 +1006,14 @@ export interface QuestionsResponse {
 }
 
 export interface Question {
+  awaiting_human: boolean;
   challenge_id: string;
   check: string;
   from_status: string;
   hold_id: string;
   options: HoldOption[];
   question: string;
+  question_title: string | null;
   raised_at: string;
   run_id: string | null;
   scope: string;
