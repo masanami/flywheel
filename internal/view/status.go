@@ -49,6 +49,17 @@ type BudgetExhausted struct {
 	WaitStartedAt *string `json:"wait_started_at"`
 }
 
+// HaltedCycle は status.needs_human.halted_cycles の要素（いちばん新しいサイクルが費用の上限・進まなくなった・エラーで終わった）。
+type HaltedCycle struct {
+	CycleID string `json:"cycle_id"`
+	// EndReason は終わった理由（budget・stalled・error のどれか）。
+	EndReason string `json:"end_reason"`
+	// Stalled は待ち始めて 24 時間以上か。
+	Stalled bool `json:"stalled"`
+	// WaitStartedAt は待ち始めた時刻（サイクルの終わった時刻）。
+	WaitStartedAt *string `json:"wait_started_at"`
+}
+
 // WaitingExternal は status.waiting_external.challenges の要素。
 type WaitingExternal struct {
 	ChallengeID string `json:"challenge_id"`
@@ -104,6 +115,7 @@ type StatusNeedsHuman struct {
 	BudgetExhausted []BudgetExhausted `json:"budget_exhausted"`
 	Challenges      []Challenge       `json:"challenges"`
 	Discrepancies   []Discrepancy     `json:"discrepancies"`
+	HaltedCycles    []HaltedCycle     `json:"halted_cycles"`
 	// Holds は needs_human.challenges の課題の、いま開いている保留（課題の ID・保留の番号の昇順）。status の画面の口だけが入れる。
 	// 開いている保留が 0 件のときと、CLI の --json・画面のほかの口では、キーごと省く。
 	Holds      []StatusHold `json:"holds,omitempty"`
@@ -268,6 +280,11 @@ func FromOverview(ov *core.Overview) StatusResponse {
 		w := ov.Waiting.Slots[it.SlotID]
 		slots = append(slots, Slot{Path: it.Path, Repo: it.Repo, RunID: it.RunID, SlotID: it.SlotID, Stalled: w.Stalled, WaitStartedAt: ts(w.Since)})
 	}
+	halted := make([]HaltedCycle, 0, len(ov.NeedsHumanHaltedCycles))
+	for _, it := range ov.NeedsHumanHaltedCycles {
+		w := ov.Waiting.HaltedCycles[it.CycleID]
+		halted = append(halted, HaltedCycle{CycleID: it.CycleID, EndReason: string(it.EndReason), Stalled: w.Stalled, WaitStartedAt: ts(w.Since)})
+	}
 	waiting := make([]WaitingExternal, 0, len(ov.WaitingExternal))
 	for _, it := range ov.WaitingExternal {
 		waiting = append(waiting, WaitingExternal{ChallengeID: it.ChallengeID, PRURL: it.PRURL})
@@ -286,6 +303,7 @@ func FromOverview(ov *core.Overview) StatusResponse {
 			BudgetExhausted: budget,
 			Challenges:      withChallengeMarks(withChallengeSource(withChallengeWaiting(FromChallenges(ov.NeedsHumanChallenges), ov.Waiting.Challenges), ov.Sources, ov.Proposals), ov.Impacts, ov.IssueNumbers),
 			Discrepancies:   FromDiscrepancies(ov.Discrepancies, ov.Waiting.Discrepancies),
+			HaltedCycles:    halted,
 			Operations:      withOperationWaiting(FromOperations(ov.NeedsHumanOperations), ov.Waiting.Operations),
 			Slots:           slots,
 			Triage:          triage,

@@ -5,7 +5,11 @@ import type {
   StatusNeedsHuman,
   Workspace,
 } from "../api/types.gen.ts";
-import { DISCREPANCY_LABELS, label } from "../labels.ts";
+import {
+  CYCLE_END_REASON_LABELS,
+  DISCREPANCY_LABELS,
+  label,
+} from "../labels.ts";
 import { hrefOf } from "./route.ts";
 import { WAITING_KINDS, type WaitingKind, waitingEntries } from "./waiting.ts";
 
@@ -233,6 +237,14 @@ export function buildWaitingRows(
       hint: s.repo,
       slotId: s.slot_id,
       ...waitOf(s),
+    })),
+    // 課題に結び付かない。行き先はそのエージェントのあなた待ち。
+    halted_cycle: entries.halted_cycle.map((h) => ({
+      kind: "halted_cycle",
+      key: `halted_cycle:${h.cycle_id}`,
+      title: `サイクル ${h.cycle_id}（${label(CYCLE_END_REASON_LABELS, h.end_reason)}）`,
+      href: hrefOf({ kind: "agent", name, screen: "waiting" }),
+      ...waitOf(h),
     })),
   };
   return WAITING_KINDS.flatMap((k) => rows[k]);

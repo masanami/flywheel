@@ -70,6 +70,7 @@ function notifiedOf(agent: string, nh: StatusNeedsHuman): NotifiedWaiting[] {
       item("triage", t.challenge_id, t.challenge_id),
     ),
     ...entries.slot.map((sl) => item("slot", sl.slot_id, null)),
+    ...entries.halted_cycle.map((h) => item("halted_cycle", h.cycle_id, null)),
   ];
 }
 

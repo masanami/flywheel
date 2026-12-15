@@ -8,15 +8,10 @@ import { useNoticesResult } from "../useNotices.ts";
 import type { WaitingAdded } from "./useWaitingNotification.ts";
 
 export const TOAST_MS = 6000;
-// 閉じるまで残す終わった理由: サイクルが止まった知らせ（費用の上限・利用の上限・進まなくなった・エラー・中断。
-// オーナーの決定 2026-12-08・#1776）。ふつうに終わった知らせはトーストに出さない（S2）。人まで上がった待ちの増加は TOAST_MS で消える。
-const HALTED_END_REASONS = new Set([
-  "budget",
-  "rate_limited",
-  "stalled",
-  "error",
-  "interrupted",
-]);
+// 止まったサイクルのトースト（閉じるまで残す）を出す終わった理由は、利用の上限と中断だけ。費用の上限・進まなくなった・エラーは人の一覧
+// （halted_cycle）に上がり、人まで上がった待ちの増加のトーストで知らせるので、ここでは出さない（オーナーの決定 2026-12-14・S3）。
+// ふつうに終わった知らせはトーストに出さない（S2）。人まで上がった待ちの増加は TOAST_MS で消える。
+const HALTED_END_REASONS = new Set(["rate_limited", "interrupted"]);
 
 export const isSticky = (n: Notice): boolean =>
   n.kind === "cycle_ended" && HALTED_END_REASONS.has(n.end_reason ?? "");

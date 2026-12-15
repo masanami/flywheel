@@ -36,7 +36,7 @@ test("#1563 条件③・S2: 開いた後の止まったサイクルの知らせ�
   await push(page, {
     kind: "cycle_ended",
     cycle_id: "Y-9",
-    end_reason: "error",
+    end_reason: "interrupted",
   });
   const toast = page.getByTestId("toast");
   await expect(toast).toHaveCount(1);
@@ -68,7 +68,7 @@ test("S2: ふつうに終わったサイクル・タスクの追加・main マ�
   await expect(page.getByTestId("toast")).toHaveCount(0);
 });
 
-test("#1563 条件②: 異常で終わったサイクルの知らせは自動では消えない", async ({
+test("#1563 条件②・S3: 中断で止まったサイクルの知らせは自動では消えない", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/waiting");
@@ -79,7 +79,7 @@ test("#1563 条件②: 異常で終わったサイクルの知らせは自動で
   await push(page, {
     kind: "cycle_ended",
     cycle_id: "Y-11",
-    end_reason: "error",
+    end_reason: "interrupted",
   });
   const toast = page.getByTestId("toast");
   await expect(toast).toHaveCount(1);
@@ -125,7 +125,7 @@ test("#1736: 幅 360px で、止まったサイクルの知らせ（案内の文
   await push(page, {
     kind: "cycle_ended",
     cycle_id: "Y-12",
-    end_reason: "budget",
+    end_reason: "rate_limited",
   });
   const toast = page.getByTestId("toast");
   await expect(toast).toHaveCount(1);

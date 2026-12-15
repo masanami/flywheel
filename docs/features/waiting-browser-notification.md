@@ -23,7 +23,7 @@
 
 ## いまの振る舞い（確かめた事実）
 
-- あなた待ちの種類と数え方は `web/src/shell/waiting.ts` にある。種類は `WAITING_KINDS`（`plan_approval` 計画の承認・`completion_approval` 完了確認・`operation` 不可逆操作の承認・`answer` 回答・`discrepancy` 取り込み元の確認・`budget` 予算の増額・`triage` トリアージ・`slot` スロットの片付け）。要素の選び方は `waitingEntries`（承認待ちと回答は課題の状態で分け、不可逆操作は `approvable` が真のものだけ、取り込み元の確認は循環だけ〔`cycle_only`〕・確認用の通知だけ〔`notification_only`〕の要素を除いて課題ごとに 1 件）。左の列と上の帯の件数（`fleetWaitingCount`）もこの数え方による。
+- あなた待ちの種類と数え方は `web/src/shell/waiting.ts` にある。種類は `WAITING_KINDS`（`plan_approval` 計画の承認・`completion_approval` 完了確認・`operation` 不可逆操作の承認・`answer` 回答・`discrepancy` 取り込み元の確認・`budget` 予算の増額・`triage` トリアージ・`slot` スロットの片付け。S3 で `halted_cycle` 止まったサイクルが加わり 9 種類）。要素の選び方は `waitingEntries`（承認待ちと回答は課題の状態で分け、不可逆操作は `approvable` が真のものだけ、取り込み元の確認は循環だけ〔`cycle_only`〕・確認用の通知だけ〔`notification_only`〕の要素を除いて課題ごとに 1 件）。左の列と上の帯の件数（`fleetWaitingCount`）もこの数え方による。
 - いまの通知の判定（`web/src/shell/waitingNotification.ts` の `notifiedOf`・`compareWaiting`）は、`waitingEntries` の計画の承認・完了確認・回答と、不可逆操作のうち `kind` が `release` のものだけを対象にし、鍵を `[エージェント, 種類, ID]` で作る。判定は枠（`web/src/shell/Shell.tsx`）の `useWaitingNotification` の 1 か所で行う。
 - スーパーバイザーが確認中の課題は、core が人の一覧から外している。`internal/core/overview.go` の `overviewTx` は、対応待ちの課題のうち、いま開いている保留がすべて SV 待ち（`supervisor_state` が `pending`）のものを `SupervisorCheckingChallenges` へ分け、`NeedsHumanChallenges` に入れない（`listSupervisorCheckingIDs`。宣言の `supervisor` が偽なら分けない。上げた〔`escalated`〕保留か印の無い保留が 1 つでも開いていれば、人の一覧に残る）。画面の口では `status.supervisor_checking` に出る。親のエージェントが直接行う保留の課題（`ParentAgentChallenges`）も、人の一覧に入れない。
 - 全エージェント横断のあなた待ちは `LiveState.needsHuman`（GET `needs-human`。`web/src/live/useLive.ts`）にある。読み直すのは、SSE の `workspace_changed` の合図を受けたとき（タブが裏にあっても届く）と、60 秒ごとの定期の取り直し（タブが隠れている間は飛ばす）。取得に失敗したら `fleetError` が立ち、`needsHuman` は前の値を残す。読めないワークスペースは `unreadable_workspaces` に入る（`fleetWaiting` は「読めない」と「0 件」を分ける）。
@@ -31,7 +31,7 @@
 - 予算の増額の待ち（`budget_exhausted`）は、実装の枠が尽きたタスクごとに 1 件で（`internal/core/budget.go` の `listBudgetExhausted`。要素は課題の ID とタスクの ID〔タスクを持たない過去の課題は空〕を持つ）、同じ課題に複数の要素が並びうる。待ちの件数も要素の数で数える。
 - 横断のあなた待ちの要素（課題・不可逆操作・取り込み元の確認・トリアージ・スロット）は、待ち始めて 24 時間以上かの印 `stalled` を持つ（`internal/view/status.go`・`view.go`。予算の増額は常に偽）。「あなた待ち」の画面は、この印で停滞中の印を出す（`web/src/screens/waiting/WaitingScreen.tsx`）。印は、時間が経つと同じ要素のまま偽から真へ変わる。
 - 画面の行き先は URL のハッシュ（`web/src/shell/route.ts`）。課題の詳細は `#/a/<名前>/challenges/<課題>`、あなた待ちの画面は `#/a/<名前>/waiting`、すべては `#/all`。
-- 「知らせ」のトースト（`web/src/shell/Toasts.tsx`。枠の `Shell.tsx` が、いま見ているエージェントの名前を渡して置く）は、GET `…/notices`（種類は `task_added`・`released`・`cycle_ended`・`supervisor_escalated`。直近 20 件。`internal/core/notices.go`・`web/src/useNotices.ts` の `NOTICES_LIMIT`）を、いま見ているエージェントの分だけ読む。そのエージェントを見始めて最初に読めた一覧を基準にし、以降に増えた分だけを出す。サイクルが止まった知らせ（終わった理由 `end_reason` が `budget` 費用の上限・`rate_limited` 利用の上限・`stalled` 進まなくなった・`error` エラー・`interrupted` 中断。`Toasts.tsx` の `HALTED_END_REASONS`）は閉じるまで残し、ほかの知らせは 6 秒（`TOAST_MS`）で消える。知らせは対話の欄には積まない（`Toasts.tsx` の注記。オーナーの決定 2026-12-08）。あなた待ちの増加は知らせの種類に無い。
+- 「知らせ」のトースト（`web/src/shell/Toasts.tsx`。枠の `Shell.tsx` が、いま見ているエージェントの名前を渡して置く）は、GET `…/notices`（種類は `task_added`・`released`・`cycle_ended`・`supervisor_escalated`。直近 20 件。`internal/core/notices.go`・`web/src/useNotices.ts` の `NOTICES_LIMIT`）を、いま見ているエージェントの分だけ読む。そのエージェントを見始めて最初に読めた一覧を基準にし、以降に増えた分だけを出す。サイクルが止まった知らせ（終わった理由 `end_reason` が `budget` 費用の上限・`rate_limited` 利用の上限・`stalled` 進まなくなった・`error` エラー・`interrupted` 中断。`Toasts.tsx` の `HALTED_END_REASONS`）は閉じるまで残し、ほかの知らせは 6 秒（`TOAST_MS`）で消える。知らせは対話の欄には積まない（`Toasts.tsx` の注記。オーナーの決定 2026-12-08）。あなた待ちの増加は知らせの種類に無い。（S3 の後: `HALTED_END_REASONS` は `rate_limited`・`interrupted` だけ。`budget`・`stalled`・`error` は人の一覧の `halted_cycle` に上がり、待ちの増加のトーストで知らせる。）
 - 「おかえり」の要約（`web/src/screens/waiting/Greeting.tsx`・`greeting.ts`）は、同じ知らせの一覧と、ブラウザに保存した前に開いた時刻・見えていた待ちを読む。知らせの一覧から数えるのは、期間内の main マージ（`released`）の件数だけ（`greeting.ts` の `mergedSummary`）。タスクの追加・サイクルの終わりは要約に出ない。
 - 画面は `127.0.0.1` で配信される（`internal/server`）。ブラウザは `127.0.0.1`・`localhost` を安全な文脈として扱うので、Notification API を使える。
 - モードの設定はまだ無い（宣言の真偽値 `supervisor` だけ）。
@@ -110,7 +110,7 @@
 
 ### 6. 人まで上がらずに黙って止まる道を塞ぐ（S3）
 
-この節は S3 の要件で、S1 の受入基準には入れない。S3 の受入基準は、S1 の出荷の後に足す。
+この節は S3 の要件。受入基準は「S3 の受入基準」の節にある（止まったサイクルの人の一覧への種類は S3 で実装済み。ほかの黙って止まる道は、下の「候補を実物で調べた結果」のとおり別に扱う）。
 
 - 止まって人の手が要るのに、人の一覧（`needs_human`）に出ず、通知にも届かない道を洗い出し、どのモードでも人へ上がるようにする（要求の文書の決定「止まって進めないものは、どのモードでも上がる」）。
 - 塞ぎ方は、止まり方ごとに、(a) 人の一覧へ上げる（あなた待ちの要素にする）か、(b) 時間・回数の上限で人の一覧へ上げる、のどちらかにする。人の一覧へ上がれば、通知とトーストは機能要件 1・5 の判定で届く（通知の側に止まり方ごとの判定を足さない）。
@@ -232,9 +232,23 @@
 - [ ] 待ちの増加のトーストは `TOAST_MS`（6 秒）で消え、× でも閉じられる。エージェントを切り替えても残り、6 秒で消える
 - [ ] 待ちが変わらない読み直しでは、トーストを出さない。開いた時点で既に在った待ちも出さない
 - [ ] 1 回の読み直しで 2 件以上増えたとき、トーストは 1 つで、増えた件数を含む（通知と同じ判定の結果を `Shell.tsx` の 1 か所から受け取る）
-- [ ] 止まったサイクルの知らせ（`cycle_ended` のうち `HALTED_END_REASONS`）は、見ているエージェントの分だけ出し、閉じるまで消えない。別のエージェントを見ている間は隠れ、戻ると再び出る
+- [ ] 止まったサイクルの知らせ（`cycle_ended` のうち `HALTED_END_REASONS`。S3 で利用の上限 `rate_limited`・中断 `interrupted` だけになった）は、見ているエージェントの分だけ出し、閉じるまで消えない。別のエージェントを見ている間は隠れ、戻ると再び出る
 - [ ] タスクの追加（`task_added`）・main へのマージ（`released`）・ふつうに終わったサイクル（`settled`・`stopped`）・`supervisor_escalated` の知らせは、トーストにならない
 - [ ] 知らせの口（GET `…/notices`）と core は変わらない
+
+## S3 の受入基準
+
+止まったサイクルを人の一覧の新しい種類（`halted_cycle`。画面の口の JSON は `needs_human.halted_cycles`）にする基準。テストは `internal/core/overview_halted_cycle_test.go`（実ストア）・`web/src/shell/waitingNotification.test.ts`・`web/src/shell/waitingRows.test.ts`・`web/src/shell/toasts.test.tsx`（Vitest）。
+
+- [ ] 個別の操作の周を除いた、いちばん新しいサイクルが終わった理由 `budget`・`stalled`・`error` で終わっているとき、`needs_human.halted_cycles` に 1 件（サイクルの ID・終わった理由・待ち始めた時刻〔サイクルの終わった時刻〕・停滞中の印）返る（core の実ストアの試験）
+- [ ] `rate_limited`・`interrupted`・`settled`・`stopped` で終わったとき、サイクルが 1 つも無いときは返らない（同上）
+- [ ] 同じエージェントで次のサイクルが始まると外れる。終わった後も外れたまま（同上。最新のサイクルだけで決める）
+- [ ] 判定はストアの `cycle` の表の `end_reason` だけから導く。ストアのマイグレーションは無い。宣言の `supervisor`・モードでは出し分けない
+- [ ] 予算の増額の待ち（`budget_exhausted`）とは別に数える（件数・鍵とも別の種類）
+- [ ] `GET needs-human` と `status` の `needs_human` に `halted_cycles` が入り、`web/src/api/types.gen.ts` に型がある
+- [ ] 画面の件数（`fleetWaitingCount`）に入り、「あなた待ち」の画面に「止まったサイクル」の行（終わった理由の文つき。押すとそのエージェントのあなた待ち）が出る
+- [ ] 止まったサイクルが増えると、ブラウザの通知が 1 回出る（鍵は エージェント・種類・サイクルの ID。題は「あなた待ち: 止まったサイクル」。行き先はそのエージェントのあなた待ち）。同じサイクルの停滞中の印の変化では出ない
+- [ ] `Toasts.tsx` は、終わった理由が `budget`・`stalled`・`error` の止まったサイクルのトーストを出さない（待ちの増加のトーストだけ）。`rate_limited`・`interrupted` のトーストは、閉じるまで残る
 
 ## スライス（出荷の単位）
 

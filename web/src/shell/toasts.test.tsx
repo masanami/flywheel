@@ -84,7 +84,7 @@ afterEach(() => {
 });
 
 it("#1563 条件④: 開いた時点で既にあった知らせはトーストにならない", async () => {
-  await openWith([cycleEnded("error", "2026-12-01T00:00:00Z")]);
+  await openWith([cycleEnded("interrupted", "2026-12-01T00:00:00Z")]);
   await new Promise((r) => setTimeout(r, 50));
   expect(screen.queryByTestId("toast")).toBeNull();
 });
@@ -93,7 +93,7 @@ it("#1563 条件②: 異常で終わった知らせは時間が経っても消�
   const old = cycleEnded("settled", "2026-12-01T00:00:00Z");
   const { change } = await openWith([old]);
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  await change([cycleEnded("error", "2026-12-02T00:00:00Z"), old]);
+  await change([cycleEnded("interrupted", "2026-12-02T00:00:00Z"), old]);
   const toast = await screen.findByTestId("toast");
   expect(toast.dataset.sticky).toBe("true");
   await act(async () => {
@@ -188,7 +188,7 @@ it.each([
   const extra = { ...cycleEnded("", "2026-12-02T00:00:00Z"), ...partial };
   await change([extra, old]);
   // 続けて止まったサイクルの知らせを足し、それだけがトーストになる（読み直しが届いていることの確認）
-  await change([cycleEnded("error", "2026-12-03T00:00:00Z"), extra, old]);
+  await change([cycleEnded("interrupted", "2026-12-03T00:00:00Z"), extra, old]);
   const toasts = await screen.findAllByTestId("toast");
   expect(toasts).toHaveLength(1);
   expect(toasts[0]?.dataset.sticky).toBe("true");
@@ -196,7 +196,7 @@ it.each([
 
 it("#1635: 止まったサイクルのトーストは、別のエージェントを見ている間は隠れ、戻ると再び出る。閉じると戻らない", async () => {
   const { change } = await openWith([old]);
-  await change([cycleEnded("error", "2026-12-02T00:00:00Z"), old]);
+  await change([cycleEnded("interrupted", "2026-12-02T00:00:00Z"), old]);
   await screen.findByTestId("toast");
   await go("#/a/beta/waiting");
   expect(screen.queryByTestId("toast")).toBeNull();
@@ -212,13 +212,13 @@ it("#1635: 止まったサイクルのトーストは、別のエージェント
 
 it("#1635: 状態が ok から外れている間は隠し、ok に戻ると自動で消さないトーストが再び出る", async () => {
   const { change, bodies } = await openWith([old]);
-  await change([cycleEnded("error", "2026-12-02T00:00:00Z"), old]);
+  await change([cycleEnded("interrupted", "2026-12-02T00:00:00Z"), old]);
   await screen.findByTestId("toast");
   const setState = async (state: string) => {
     bodies["/api/v1/workspaces"] = {
       workspaces: [{ error: null, name: "alpha", path: "/w/alpha", state }],
     };
-    await change([cycleEnded("error", "2026-12-02T00:00:00Z"), old]);
+    await change([cycleEnded("interrupted", "2026-12-02T00:00:00Z"), old]);
   };
   await setState("error");
   await waitFor(() => expect(screen.queryByTestId("toast")).toBeNull());
@@ -233,7 +233,7 @@ it("#1635: 知らせは、1 回の変化で 1 回だけ読む（トースト・�
   const reads = () =>
     requests.filter((r) => r.url === "/api/v1/workspaces/alpha/notices").length;
   const before = reads();
-  await change([cycleEnded("error", "2026-12-02T00:00:00Z"), old]);
+  await change([cycleEnded("interrupted", "2026-12-02T00:00:00Z"), old]);
   await screen.findByTestId("toast");
   expect(reads() - before).toBe(1);
 });
@@ -241,14 +241,12 @@ it("#1635: 知らせは、1 回の変化で 1 回だけ読む（トースト・�
 // #1771: 知らせは対話の欄に積まず、試作 v8 の .st-toast の形で、画面の右下（対話の欄の手前）に出す。
 it("#1771: トーストは「知らせ」の札・閉じるボタン・読み上げ（aria-live）を持ち、本文の列の右下（対話の欄の手前）に出る", async () => {
   const { change } = await openWith([old]);
-  await change([cycleEnded("error", "2026-12-02T00:00:00Z"), old]);
+  await change([cycleEnded("interrupted", "2026-12-02T00:00:00Z"), old]);
   const toast = await screen.findByTestId("toast");
   const list = screen.getByTestId("toasts");
   expect(list).toHaveAttribute("aria-live", "polite");
   expect(toast).toHaveTextContent(/^知らせ/);
-  expect(toast).toHaveTextContent(
-    "サイクルが終わりました（エラーで終わった）。",
-  );
+  expect(toast).toHaveTextContent("サイクルが終わりました（中断された）。");
   expect(within(toast).getByRole("button", { name: "閉じる" })).toBeVisible();
   // 本文の列の中に置き、対話の欄に重ならない
   expect(list.closest(".shell-column")).not.toBeNull();
@@ -271,7 +269,7 @@ it("#1771: トーストは「知らせ」の札・閉じるボタン・読み上
 
 // #1776（オーナーの決定 2026-12-08）: サイクルが止まった知らせ（費用の上限・利用の上限・進まなくなった・エラー・中断）は
 // 閉じるまで残す。ふつうに終わった知らせ（進められるものが無くなった・止めた）は数秒で消える。
-it("#1776: どの終わった理由で閉じるまで残すかは、止まった理由だけ", () => {
+it("#1776・S3: 閉じるまで残すのは、人の一覧に上がらない止まり（利用の上限・中断）だけ", () => {
   const sticky = Object.fromEntries(
     CYCLE_END_REASON_CODES.map((r) => [
       r,
@@ -280,20 +278,20 @@ it("#1776: どの終わった理由で閉じるまで残すかは、止まった
   );
   expect(sticky).toEqual({
     settled: false,
-    budget: true,
+    budget: false,
     stopped: false,
     rate_limited: true,
-    stalled: true,
-    error: true,
+    stalled: false,
+    error: false,
     interrupted: true,
   });
 });
 
-it("#1776: 費用の上限で止まった知らせは時間が経っても消えず、× で閉じられる", async () => {
+it("#1776: 利用の上限で止まった知らせは時間が経っても消えず、× で閉じられる", async () => {
   const old = cycleEnded("settled", "2026-12-01T00:00:00Z");
   const { change } = await openWith([old]);
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  await change([cycleEnded("budget", "2026-12-02T00:00:00Z"), old]);
+  await change([cycleEnded("rate_limited", "2026-12-02T00:00:00Z"), old]);
   const toast = await screen.findByTestId("toast");
   expect(toast.dataset.sticky).toBe("true");
   await act(async () => {
