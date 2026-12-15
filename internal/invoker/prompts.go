@@ -119,12 +119,13 @@ var judgmentPromptFile = map[core.JudgmentPoint]string{
 // その後、main の S1b（C-169）の 588 バイトと C-162 S1・S2 の追記を合わせた本文（15054 バイト）に、余白 300 バイトを足した 15354 にした。
 // j6.md は、費用 0 の実行をまとめた行と作業ログの省略の印の読み方を足した分（439 バイト。6136 → 6575）だけ 6144 から上げた 6583 にした。
 // 仕様は docs/features/m3-invoker-delegation.md §指示文の歯止め）。
+// #2093 で共通試験の扱いを整理した J2・J5 の本文に 300 バイトの余白を持たせた。
 var judgmentPromptLimit = map[string]int{
 	"j1.md":  5095,
 	"j10.md": 6144,
-	"j2.md":  24403,
+	"j2.md":  24496,
 	"j3.md":  8192,
-	"j5.md":  18101,
+	"j5.md":  18302,
 	"j6.md":  6583,
 	"j8.md":  8192,
 	"sv.md":  15354,
