@@ -59,4 +59,6 @@ func TestSaveDoesNotTouchARunningRunAndLaterRunsGetTheNewHash(t *testing.T) {
 	if got := f.resumeGo(idA); got.State == "waiting" && strings.Contains(got.Summary, "changed since the run started") {
 		t.Errorf("the earlier run was stopped by the copy check: %+v", got)
 	}
+	// 再開した実行の runner（別のプロセス）が終わるまで待つ。待たずに試験を終えると、一時ディレクトリの掃除と runner の書き込みが競合する。
+	f.waitRunnerExit(idA)
 }
