@@ -138,6 +138,9 @@ test("許可の確認で「許可する」を押すと、確認への答えの�
       },
     });
   });
+  await page.route("**/api/v1/workspaces/*/chat/waiting", (route) =>
+    route.fulfill({ body: "null", contentType: "application/json" }),
+  );
   await page.goto("/?mock=chat-http");
   const panel = page.getByTestId("chat-panel");
   const prompt = panel.getByTestId("chat-prompt");
@@ -316,6 +319,9 @@ test("道具の一覧の「実行中」は running の行だけに出て、複�
       },
     });
   });
+  await page.route("**/api/v1/workspaces/*/chat/waiting", (route) =>
+    route.fulfill({ body: "null", contentType: "application/json" }),
+  );
   await page.goto("/?mock=chat-http");
   const panel = page.getByTestId("chat-panel");
   const activity = panel.getByTestId("chat-activity");
@@ -460,6 +466,9 @@ test("#1460: 長い会話を最新位置で開き、過去を読んだ後に最�
       },
     });
   });
+  await page.route("**/api/v1/workspaces/*/chat/waiting", (route) =>
+    route.fulfill({ body: "null", contentType: "application/json" }),
+  );
   await page.goto("/?mock=chat-http");
   const panel = page.getByTestId("chat-panel");
   const log = panel.getByTestId("chat-log");

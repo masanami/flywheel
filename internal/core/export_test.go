@@ -21,7 +21,7 @@ import (
 
 // docs/features/m5-tom-migration-and-switchover.md S1（AC-1〜AC-16）。実ストアで書き出しと再構築を検証する。
 
-var allTablesForExportTest = []string{"activity", "approval", "benchmark_run", "benchmark_trial", "benchmark_trial_step", "challenge", "challenge_dependency", "challenge_goal", "challenge_issue", "challenge_parent", "challenge_reopen", "chat_addition", "chat_link", "chat_message", "chat_prompt", "chat_session", "contract_run", "contract_run_step", "cycle", "cycle_scope", "direct_completion", "direct_completion_artifact", "goal", "hold", "lock",
+var allTablesForExportTest = []string{"activity", "approval", "benchmark_run", "benchmark_trial", "benchmark_trial_step", "challenge", "challenge_dependency", "challenge_goal", "challenge_issue", "challenge_parent", "challenge_reopen", "chat_addition", "chat_link", "chat_message", "chat_prompt", "chat_provisional_prompt", "chat_session", "chat_waiting_notified", "contract_run", "contract_run_step", "cycle", "cycle_scope", "direct_completion", "direct_completion_artifact", "goal", "hold", "lock",
 	"occurrence", "operation", "operation_execution", "plan_answer", "provisional_decision", "request_document", "requirement", "requirement_issue", "run", "run_artifact", "slice_split", "slot", "source_binding", "source_child", "spec_draft", "supervisor_action", "task", "task_addition", "task_dependency", "task_plan"}
 
 func newWorkspaceStore(t *testing.T) (*Store, string) {
@@ -1276,5 +1276,43 @@ func TestImport_ByRecommendationSurvivesTheRoundTrip(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("after the round trip = %+v, want %+v", got, want)
+	}
+}
+
+func TestImportVersion74WithoutChatWaiting(t *testing.T) {
+	src, _ := newWorkspaceStore(t)
+	if _, err := src.RecordChatFlywheelMessage(t.Context(), "以前の文", "claude"); err != nil {
+		t.Fatal(err)
+	}
+	doc := replaceJSON(t, mustExport(t, src), func(d map[string]any) {
+		d["schema_version"] = json.Number("74")
+		for _, name := range []string{"chat_waiting_notified", "chat_provisional_prompt"} {
+			delete(d["tables"].(map[string]any), name)
+		}
+	})
+	dst, _ := newWorkspaceStore(t)
+	if _, err := dst.Import(t.Context(), doc); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(mustExport(t, src), mustExport(t, dst)) {
+		t.Fatal("legacy import changed chat")
+	}
+}
+
+func TestImportRequiresChatWaitingTablesAndReferences(t *testing.T) {
+	src, _ := filledStore(t)
+	for _, name := range []string{"chat_waiting_notified", "chat_provisional_prompt"} {
+		for _, missing := range []bool{true, false} {
+			doc := replaceJSON(t, mustExport(t, src), func(d map[string]any) {
+				tables := d["tables"].(map[string]any)
+				if missing {
+					delete(tables, name)
+				} else {
+					tables[name].([]any)[0].(map[string]any)["message_id"] = json.Number("99999")
+				}
+			})
+			dst, dir := newWorkspaceStore(t)
+			assertImportRejected(t, dst, dir, doc)
+		}
 	}
 }

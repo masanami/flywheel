@@ -1238,6 +1238,9 @@ func FillAllTables(t *testing.T, workspace string) {
 			  VALUES (1, 'owner', '状況を教えて "quoted"', 'done', 0, 'C-1', 'T-1', '見ている題名', '[]', ?, ?)`, []any{at, at}},
 			{`INSERT INTO chat_message (session_id, role, body, state, cost_usd, viewing_challenge_id, viewing_task_id, viewing_title, activity, created_at, ended_at)
 			  VALUES (1, 'orchestrator', '返事', 'done', 1250000, NULL, NULL, NULL, '[{"command":"flywheel status","ok":true}]', ?, ?)`, []any{at, at}},
+			{`INSERT INTO chat_message (session_id, role, body, state, created_at, ended_at) VALUES (1, 'flywheel', '待ちと仮決め', 'done', ?, ?)`, []any{at, at}},
+			{`INSERT INTO chat_waiting_notified (waiting_key, message_id, notified_at) VALUES ('["w","plan","C-1"]', 3, ?)`, []any{at}},
+			{`INSERT INTO chat_provisional_prompt (message_id) VALUES (3)`, nil},
 			{`UPDATE chat_session SET engine_cost_total = 1250000 WHERE id = 1`, nil},
 			{`UPDATE chat_message SET charged_challenge_id = 1 WHERE id = 2`, nil},
 			{`INSERT INTO chat_prompt (message_id, request_id, kind, tool, target, questions, state, answer, created_at, answered_at)

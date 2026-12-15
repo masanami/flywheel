@@ -91,7 +91,14 @@ function notifiedOf(agent: string, nh: StatusNeedsHuman): NotifiedWaiting[] {
 export function compareWaiting(
   baseline: WaitingBaseline,
   live: Pick<LiveState, "needsHuman" | "fleetError">,
-): { baseline: WaitingBaseline; added: NotifiedWaiting[] } {
+): {
+  baseline: WaitingBaseline;
+  added: NotifiedWaiting[];
+  current: Map<string, NotifiedWaiting[]>;
+  changed: Set<string>;
+} {
+  const current = new Map<string, NotifiedWaiting[]>();
+  const changed = new Set<string>();
   const next = new Map(baseline);
   const added: NotifiedWaiting[] = [];
   for (const { name } of live.needsHuman?.workspaces ?? []) {
@@ -101,9 +108,17 @@ export function compareWaiting(
     const before = baseline.get(name);
     // 初めて読めたエージェントは基準にするだけ（開いた時点で在る待ちは知らせない）。
     if (before) added.push(...items.filter((i) => !before.has(i.key)));
-    next.set(name, new Set(items.map((i) => i.key)));
+    current.set(name, items);
+    const keys = new Set(items.map((i) => i.key));
+    if (
+      !before ||
+      before.size !== keys.size ||
+      items.some((i) => !before.has(i.key))
+    )
+      changed.add(name);
+    next.set(name, keys);
   }
-  return { baseline: next, added };
+  return { baseline: next, added, current, changed };
 }
 
 export interface WaitingMessage {

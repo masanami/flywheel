@@ -216,3 +216,25 @@ func TestRunWritesGeneratedOutputToGivenPathAndDefault(t *testing.T) {
 		t.Errorf("default output differs (err=%v)", err)
 	}
 }
+
+func TestChatWaitingTypes(t *testing.T) {
+	src, err := generateAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`export interface ChatWaitingRequest {
+  returned?: boolean;
+  waiting: ChatWaitingItem[] | null;
+}`,
+		`export interface ChatWaitingItem {
+  challenge_id: string | null;
+  challenge_title: string | null;
+  key: string;
+  kind_label: string;
+}`} {
+		if !strings.Contains(string(src), want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+}
