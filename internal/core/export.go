@@ -380,7 +380,8 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&storeVersion); err != nil {
 		return err
 	}
-	// 版 65〜73 の書き出しは、版 74 のストアへだけ読み込める。無い表と列は、無い状態として読む:
+	// 版 65〜74 の書き出しは、版 75 のストアへだけ読み込める。無い表と列は、無い状態として読む:
+	// 版 74 までは chat_waiting_notified と chat_provisional_prompt が無い（知らせ済みの待ちと仮決めの問いが無い）。
 	// 版 73 までは provisional_decision.correction_effect・correction_challenge_id が無い（NULL。直していない状態）。
 	// 版 72 までは provisional_decision.by_recommendation（偽）が無い。
 	// 版 71 までは表 provisional_decision（SV の仮決め）が無い（仮決めを持たない）。
@@ -388,13 +389,15 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 	// 版 69 までは challenge.source_issue_scope が無い（NULL）。版 68 までは benchmark_trial の docker_architecture（空）と docker_mem_total（NULL）が無い。
 	// 版 67 までは benchmark_ で始まる表が無い（ベンチマークの実行が無い）。版 66 までは contract_run.definition_content_sha256 が
 	// 無い（NULL）。版 65 は表 request_document も無い（要求の文書を持たない）。
-	legacy := storeVersion == provisionalCorrectionSchemaVersion && p.version >= requestDocumentSchemaVersion-1 && p.version < provisionalCorrectionSchemaVersion
+	legacy := storeVersion == chatWaitingSchemaVersion && p.version >= requestDocumentSchemaVersion-1 && p.version < chatWaitingSchemaVersion
 	if p.version != storeVersion && !legacy {
 		return importInvalid("schema version %d differs from the store's %d", p.version, storeVersion)
 	}
 	legacyWithoutContentHash := legacy && p.version < contentHashSchemaVersion
 	mayLack := func(table string) bool {
 		switch table {
+		case "chat_waiting_notified", "chat_provisional_prompt":
+			return legacy && p.version < chatWaitingSchemaVersion
 		case "request_document":
 			return legacy && p.version < requestDocumentSchemaVersion
 		case "benchmark_run", "benchmark_trial", "benchmark_trial_step":
