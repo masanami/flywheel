@@ -260,7 +260,7 @@ func (c *codexChat) Send(ctx context.Context, u core.ChatUtterance) error {
 	}
 	startCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	turn, err := c.client.StartTurn(startCtx, c.thread.Thread.ID, chatUtteranceText(u.Text, u.Viewing), c.model, c.effort, nil)
+	turn, err := c.client.StartTurn(startCtx, c.thread.Thread.ID, chatUtteranceText(u.Text, u.Viewing, u.FlywheelTexts), c.model, c.effort, nil)
 	if err != nil {
 		return err
 	}
@@ -287,7 +287,7 @@ func (c *codexChat) Steer(ctx context.Context, a core.ChatAddition) (core.ChatSt
 	}
 	steerCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	if err := c.client.SteerTurn(steerCtx, c.thread.Thread.ID, turnID, chatUtteranceText(a.Text, a.Viewing)); err != nil {
+	if err := c.client.SteerTurn(steerCtx, c.thread.Thread.ID, turnID, chatUtteranceText(a.Text, a.Viewing, nil)); err != nil {
 		var rpc *codex.RPCError
 		if errors.As(err, &rpc) {
 			return "", fmt.Errorf("%w: %w", core.ErrChatSteerUnavailable, err)

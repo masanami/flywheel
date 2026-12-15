@@ -1277,6 +1277,11 @@ func FillAllTables(t *testing.T, workspace string) {
 			  '[{"question":"どちらか \"q\"","answer":"A","basis":[{"path":"docs/a.md","locator":"節"}]}]')`, []any{at}},
 			{`INSERT INTO supervisor_action (cycle_id, challenge_id, task_id, hold_id, run_id, stop_kind, hand, findings, note, basis, conditions, result, reject_reason, created_at)
 			  VALUES (1, 2, NULL, NULL, NULL, 'rework_limit', NULL, '', '', '[]', NULL, 'rejected', 'state_changed', ?)`, []any{at}},
+			{`INSERT INTO provisional_decision (challenge_id, task_id, supervisor_action_id, question_index, kind, questions, decision, basis, recorded_at, status)
+			  VALUES (1, NULL, 2, 0, 'answer', '["どちらか \"q\""]', 'A', '[{"path":"docs/a.md","locator":"節"}]', ?, 'pending')`, []any{at}},
+			{`INSERT INTO provisional_decision (challenge_id, task_id, supervisor_action_id, question_index, kind, questions, decision, basis, recorded_at, status,
+			  confirmed_at, confirmed_route, confirmed_method, confirmed_session, confirmed_quote, correction)
+			  VALUES (1, 1, 1, NULL, 'split_followup', '["条件"]', 'この条件をフォローアップへ回した', '[]', ?, 'confirmed', ?, 'cli', 'relayed', 'sess-1', '認める', NULL)`, []any{at, at}},
 			{`UPDATE hold SET stop_kind = 'verify_uncertain', supervisor_state = 'handled', supervisor_findings = '調べたこと', supervisor_recommendation = '推奨', supervisor_action_id = 1,
 			  deferred_cycle_id = 1, deferred_count = 2 WHERE id = 1`, nil},
 			{`UPDATE challenge SET reconcile_supervisor_action_id = 1 WHERE id = 1`, nil},
@@ -1602,6 +1607,41 @@ func InsertSupervisorActionWithQuestions(t *testing.T, workspace string, cycleID
 	}
 }
 
+// SeedProvisionalDecision はテスト専用のフィクスチャとして、SV の仮決めを 1 件、対処の記録（手 answer・結果 executed）とともに挿入し、
+// 仮決めの表示用の ID（"PD-<n>"）を返す。kind は answer・proceed・split_followup・replan。answer 以外は question_index を持たない。
+// 記録の経路そのもの（core が書く行）は core の試験で確かめる。ここは CLI・サーバーの試験の種まきだけに使う。
+func SeedProvisionalDecision(t *testing.T, workspace string, cycleID int64, challengeID int, kind, questionsJSON, decision, createdAt string) string {
+	t.Helper()
+	db := openExisting(t, workspace)
+	defer func() { _ = db.Close() }()
+	var pd int64
+	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
+		res, err := tx.Exec(`INSERT INTO supervisor_action (cycle_id, challenge_id, stop_kind, hand, findings, note, basis, result, created_at) VALUES (?, ?, 'child_question', 'answer', '', '', '[]', 'executed', ?)`,
+			cycleID, challengeID, createdAt)
+		if err != nil {
+			return err
+		}
+		actionID, err := res.LastInsertId()
+		if err != nil {
+			return err
+		}
+		var idx any
+		if kind == "answer" {
+			idx = 0
+		}
+		res, err = tx.Exec(`INSERT INTO provisional_decision (challenge_id, supervisor_action_id, question_index, kind, questions, decision, basis, recorded_at, status)
+			VALUES (?, ?, ?, ?, ?, ?, '[]', ?, 'pending')`, challengeID, actionID, idx, kind, questionsJSON, decision, createdAt)
+		if err != nil {
+			return err
+		}
+		pd, err = res.LastInsertId()
+		return err
+	}); err != nil {
+		t.Fatalf("coretest: SeedProvisionalDecision: %v", err)
+	}
+	return fmt.Sprintf("PD-%d", pd)
+}
+
 // InsertSupervisorAction はテスト専用のフィクスチャとして、対処の記録を 1 件挿入する（cycleID は InsertCycle が返した内部整数 ID。
 // hand が空なら NULL〔判断できなかった〕）。根拠は空の配列。
 func InsertSupervisorAction(t *testing.T, workspace string, cycleID int64, challengeID int, stopKind, hand, result, findings, createdAt string) {
@@ -1772,4 +1812,23 @@ func InsertBenchmarkRun(t *testing.T, workspace string, flows []string, setName,
 		t.Fatalf("coretest: InsertBenchmarkRun: %v", err)
 	}
 	return fmt.Sprintf("BM-%d", id)
+}
+
+// InsertPlanAwaitingApproval はテスト専用のフィクスチャとして、課題（内部整数 ID）に計画の版 1（body・spec）だけを挿入し、
+// 課題を計画の承認待ちにする（承認の行は作らない。承認待ちの課題を横断のあなた待ちの API で読むテストが使う）。
+func InsertPlanAwaitingApproval(t *testing.T, workspace string, challengeID int, body, spec string) {
+	t.Helper()
+	db := openExisting(t, workspace)
+	defer func() { _ = db.Close() }()
+	if err := db.Write(context.Background(), func(tx *sql.Tx) error {
+		if _, err := tx.Exec(
+			`INSERT INTO task_plan (challenge_id, version, body, created_at, spec) VALUES (?, 1, ?, ?, ?)`,
+			challengeID, body, "2026-09-25T00:00:00.000Z", spec); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`UPDATE challenge SET status = 'awaiting_plan_approval', version = version + 1 WHERE id = ?`, challengeID)
+		return err
+	}); err != nil {
+		t.Fatalf("coretest: InsertPlanAwaitingApproval(%d): %v", challengeID, err)
+	}
 }

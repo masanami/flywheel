@@ -55,6 +55,19 @@ func TestWriteJSONSuccess_RejectsNonObjectTopLevel(t *testing.T) {
 	}
 }
 
+// topLevelArray で包んだ出力だけは、最上位の配列を書く（包まない配列と、包んだスカラーは断る）。
+func TestWriteJSONSuccess_AcceptsOnlyAWrappedArrayAtTheTopLevel(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	if err := writeJSONSuccess(&buf, topLevelArray{items: []string{"a"}}); err != nil || buf.String() != "[\"a\"]\n" {
+		t.Errorf("wrapped array: %q, %v; want [\"a\"] and no error", buf.String(), err)
+	}
+	buf.Reset()
+	if err := writeJSONSuccess(&buf, topLevelArray{items: 42}); err == nil || buf.Len() != 0 {
+		t.Errorf("wrapped scalar: %q, %v; want an error and no output", buf.String(), err)
+	}
+}
+
 func TestWriteJSONSuccess_AcceptsObjectTopLevel(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer

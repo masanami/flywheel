@@ -48,6 +48,10 @@ type WorkspaceSettings struct {
 	// ProposalLimit は計画の承認待ちに同時に並べる提案の数。
 	ProposalLimit        int
 	ProposalLimitDefault bool
+	// Autonomy はいま効いている自走のモード。AutonomyDefault は autonomy も supervisor も書いていない既定か
+	// （supervisor から読み替えたときは偽）。
+	Autonomy        AutonomyMode
+	AutonomyDefault bool
 	// Version は読んだときの agent.json の中身の版。書き換え（UpdateSettings）に添える。
 	Version string
 }
@@ -98,6 +102,7 @@ func (s *Store) ReadSettings() (WorkspaceSettings, error) {
 	out.CycleBudgetUSD, out.CycleBudgetDefault = agent.CycleBudgetUSD, !declared.top["cycle_budget_usd"]
 	out.MaxRunBudgetUSD, out.MaxRunBudgetDefault = agent.MaxRunBudgetUSD, !declared.top["max_run_budget_usd"]
 	out.AutoCycle, out.AutoCycleDefault = agent.AutoCycle, !declared.top["auto_cycle"]
+	out.Autonomy, out.AutonomyDefault = agent.Mode(), agent.AutonomyIsDefault()
 	out.ProposalLimit, out.ProposalLimitDefault = agent.ProposalLimit, !declared.top["proposal_limit"]
 	for _, sz := range []struct {
 		name string

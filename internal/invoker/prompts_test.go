@@ -210,8 +210,8 @@ func TestCheckPromptSizes_ExactLimitPasses_OneByteOverFails(t *testing.T) {
 		"j5.md":   18101,
 		"j6.md":   6583,
 		"j8.md":   8192,
-		"sv.md":   9934,
-		"chat.md": 6912,
+		"sv.md":   11266,
+		"chat.md": 7200,
 
 		"chat_requirements.md": 4007,
 	}
@@ -1241,10 +1241,10 @@ func TestSVPrompt_AC359_HasNoStopKindValue(t *testing.T) {
 	}
 }
 
-// AC-360（S2b-3 で改め、続ける待ちの節で上げた）: 上限の値は 9934 バイト（本文 9634 バイトに余白 300 バイトを足した値）。
+// AC-360（S2b-3 で改め、続ける待ちの節で上げた）: 上限の値は 11266 バイト（本文 10966 バイトに余白 300 バイトを足した値。計画の承認の出番の節を足して上げた）。
 func TestSVPrompt_AC360_Limit(t *testing.T) {
-	if got := judgmentPromptLimit["sv.md"]; got != 9934 {
-		t.Errorf("sv.md limit = %d bytes, want 9934", got)
+	if got := judgmentPromptLimit["sv.md"]; got != 11266 {
+		t.Errorf("sv.md limit = %d bytes, want 11266", got)
 	}
 }
 
@@ -1316,4 +1316,16 @@ func TestJ5Prompt_PlanExcludedCriteriaAreNotJudged(t *testing.T) {
 			t.Errorf("the plan bullet lacks %q:\n%s", want, plan)
 		}
 	}
+}
+
+// 任せるモードの計画の承認の出番: スーパーバイザーの指示文に、出番の節と「必ず上げる場合」の 5 つが現れる（実行時に使う指示文の試験）。
+func TestSVPrompt_PlanApprovalSection_HasTheMustEscalateCases(t *testing.T) {
+	body, err := Instructions(core.JudgmentSV)
+	if err != nil {
+		t.Fatal(err)
+	}
+	section := promptSection(t, body, "## 計画の承認の出番")
+	requirePhrases(t, "the plan approval section", section, "計画を承認する", "オーナーへ上げる", "範囲・達成条件から外れる",
+		"取り消せない操作", "推奨では範囲・達成条件・予算が決まらない", "好みを問う", "根拠を示せない", "迷ったら上げる")
+	requirePhrases(t, "the cannot-do list", promptSection(t, body, "## できないこと"), "計画は、下の節「計画の承認の出番」の手が選べる手にあるときだけ")
 }

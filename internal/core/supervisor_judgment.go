@@ -138,7 +138,7 @@ func svOutputSchema() []byte {
 func SVOutputSchema() []byte { return svOutputSchema() }
 
 // ParseSVOutput はスーパーバイザーの出力の JSON を読んで検査する。allowed は入力に渡した選べる手の一覧で、hand がその外なら誤り。
-// 検査: 未知のキー・手の閉集合の外・空の findings・手ごとの必須（reverify・send_back・replan・defer・proceed は note〔proceed は conditions が空〕、escalate は recommendation、
+// 検査: 未知のキー・手の閉集合の外・空の findings・手ごとの必須（reverify・send_back・replan・defer・approve_plan・proceed は note〔proceed は conditions が空〕、escalate は recommendation、
 // split_followup は conditions が 1 件以上で重ならない正の整数）・options は escalate のときだけ（選択肢の形は保留の選択肢と同じ決まり）・
 // answers は answer のときだけで、null でない要素が 1 件以上あり、その答えが空でないこと（null の要素は形の誤りにしない）。
 // 誤りは ErrSVOutputInvalid（%w）。
@@ -168,7 +168,7 @@ func ParseSVOutput(data []byte, allowed []SupervisorHand) (*SVOutput, error) {
 		return nil, fmt.Errorf("%w: findings is required", ErrSVOutputInvalid)
 	}
 	switch out.Hand {
-	case HandReverify, HandSendBack, HandReplan, HandDefer:
+	case HandReverify, HandSendBack, HandReplan, HandDefer, HandApprovePlan:
 		if strings.TrimSpace(out.Note) == "" {
 			return nil, fmt.Errorf("%w: note is required for %s", ErrSVOutputInvalid, out.Hand)
 		}
@@ -227,4 +227,17 @@ func ParseSVOutput(data []byte, allowed []SupervisorHand) (*SVOutput, error) {
 		}
 	}
 	return &out, nil
+}
+
+// checkPlanApprovalOutput は、計画の承認の出番（止まり方 plan_approval）の出力の、この出番だけの規則を確かめる。
+// 手は approve_plan か escalate だけ（ほかの手は、選べる手の外として ParseSVOutput が先に断る）。options・conditions・answers に値があれば不正
+// （保留の道の escalate は選択肢を持てるが、計画の承認は持てない）。根拠（basis）の件数は求めず、数えない。
+func checkPlanApprovalOutput(out *SVOutput) error {
+	if out.Hand != HandApprovePlan && out.Hand != HandEscalate {
+		return fmt.Errorf("%w: hand %q is not for plan approval", ErrSVOutputInvalid, out.Hand)
+	}
+	if len(out.Options) > 0 || len(out.Conditions) > 0 || len(out.Answers) > 0 {
+		return fmt.Errorf("%w: options, conditions and answers are not for plan approval", ErrSVOutputInvalid)
+	}
+	return nil
 }

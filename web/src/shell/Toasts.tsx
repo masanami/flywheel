@@ -27,7 +27,7 @@ interface Toast {
   sticky: boolean;
 }
 
-// 画面の右下（本文の列の隅・対話の欄の手前）に出す知らせ。知らせは対話の欄には積まない（オーナーの決定 2026-12-08）。
+// 画面の右下（本文の列の隅・対話の欄の手前）に出す知らせ。知らせは対話の欄には積まない（オーナーの決定 2026-12-08）。これは 4 種類の知らせの決まりで、flywheel の文（発言の主 flywheel。docs/features/chat-speaks-first.md）はこれと別に欄へ出る。
 // 出すのは 2 つだけ（docs/features/waiting-browser-notification.md 機能要件 5）:
 //  (a) 人まで上がった待ちの増加。判定は通知と同じもの（Shell の 1 か所で出した結果を waitingAdded で受ける）。全エージェント分。TOAST_MS で消える。
 //  (b) 止まったサイクルの知らせ（cycle_ended のうち HALTED_END_REASONS）。見ているエージェントの分だけ。閉じるまで残す。

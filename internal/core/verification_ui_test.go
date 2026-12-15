@@ -35,8 +35,8 @@ func TestRegistryPermits_PerEntryActionSets(t *testing.T) {
 		if registryPermits(ChannelCLI, VerificationNone, a) || registryPermits(ChannelUI, VerificationTTYConfirm, a) || registryPermits(ChannelInvoker, VerificationTTYConfirm, a) {
 			t.Errorf("unregistered pair must not permit %q", a)
 		}
-		// (invoker, none) が受けるのは、保留を外した完了確認だけ（core が自分で完了へ進める口。flywheel#1975）。
-		if got := registryPermits(ChannelInvoker, VerificationNone, a); got != (a == actionApproveCompletion) {
+		// (invoker, none) が受けるのは、保留を外した完了確認（core が自分で完了へ進める口。flywheel#1975）と、計画の承認（SV の計画の承認の出番）だけ。
+		if got := registryPermits(ChannelInvoker, VerificationNone, a); got != (a == actionApproveCompletion || a == actionApprovePlan) {
 			t.Errorf("(invoker, none) permit %q = %v", a, got)
 		}
 	}

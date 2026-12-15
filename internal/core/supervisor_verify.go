@@ -15,6 +15,13 @@ func (s *Store) verifySupervisorResult(ctx context.Context, call svCall) (out *S
 	return s.finishSupervisorVerify(ctx, call, out, flaw)
 }
 
+// verifyPlanApprovalResult は計画の承認の出番への判断点の呼び出しの結果を確かめる（検査は inspectPlanApprovalOutput）。
+// 不備があれば、手を実行せず（承認せず）理由を返す。出力の不備の run は、失敗に数える。
+func (s *Store) verifyPlanApprovalResult(ctx context.Context, call svCall) (out *SVOutput, bad string) {
+	out, flaw := inspectPlanApprovalOutput(call.Run, call.Offered)
+	return s.finishSupervisorVerify(ctx, call, out, flaw)
+}
+
 // verifyChildQuestionResult は子の問いへの判断点の呼び出しの結果を確かめる（検査は inspectChildQuestionOutput）。
 // 不備（答えの件数・選択肢・根拠を含む）があれば、手を実行せず（委譲先へ答えを返さず）理由を返す。
 func (s *Store) verifyChildQuestionResult(ctx context.Context, call svCall, questions []ChildQuestion) (out *SVOutput, bad string) {

@@ -512,6 +512,20 @@ body {
   border: 1px solid var(--phase-blocked-border);
   align-self: flex-end;
 }
+.chat-flywheel {
+  background: var(--board-surface-bg, transparent);
+  border: 1px dashed var(--phase-blocked-border);
+  align-self: flex-start;
+}
+.chat-role-label {
+  display: inline-block;
+  font-size: var(--text-xs);
+  color: var(--board-muted-fg);
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  padding: 0 4px;
+  margin-bottom: 4px;
+}
 .chat-owner-body {
   white-space: pre-wrap;
   margin: 0;

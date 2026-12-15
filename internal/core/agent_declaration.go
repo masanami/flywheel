@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -126,6 +127,11 @@ type AgentDeclaration struct {
 	// Supervisor は supervisor（スーパーバイザーの判断点を使うか。既定は真）。偽のとき、保留をスーパーバイザー待ちにしない
 	// （区切り S4a までと同じ動き）。
 	Supervisor bool
+	// Autonomy は autonomy（自走のモード）に明示した値。書いていなければ空。効いているモードは Mode()、
+	// モードから導いた「SV を使うか」は UsesSupervisor() で読む（Supervisor を直接読まない）。
+	Autonomy AutonomyMode
+	// SupervisorDeclared は agent.json が supervisor を書いていたか。
+	SupervisorDeclared bool
 
 	// MemoryDir は memory_dir（記憶の置き場。ワークスペースからの相対パスで、
 	// filepath.Clean 済み。絶対パスとワークスペースの外へ出る値は読み込みで
@@ -145,6 +151,52 @@ type AgentDeclaration struct {
 	// ことを表す。呼び出し側（#86 の cycle 等）が `config_defaults_used` に
 	// "agent.json" を含めるかどうかの判定に使う。
 	DefaultsUsed bool
+}
+
+// AutonomyMode は自走のモード（agent.json の autonomy）。
+type AutonomyMode string
+
+const (
+	// AutonomyCautious は控えめ（止まったものはすべてすぐ人へ。いまの supervisor が偽の振る舞い）。
+	AutonomyCautious AutonomyMode = "cautious"
+	// AutonomyStandard は標準（いまの supervisor が真の振る舞い）。
+	AutonomyStandard AutonomyMode = "standard"
+	// AutonomyDelegated は任せる（S1 では標準と同じ振る舞い）。
+	AutonomyDelegated AutonomyMode = "delegated"
+)
+
+// AutonomyModes は受け付けるモードの並び。
+var AutonomyModes = []AutonomyMode{AutonomyCautious, AutonomyStandard, AutonomyDelegated}
+
+// ValidAutonomyMode は m が受け付けるモードか（完全一致）。
+func ValidAutonomyMode(m string) bool {
+	return slices.Contains(AutonomyModes, AutonomyMode(m))
+}
+
+// autonomyInvalidMessage は autonomy の値の誤りの文。
+const autonomyInvalidMessage = "autonomy: must be one of cautious, standard, delegated"
+
+// Mode は効いているモード。autonomy があればそれ、無ければ supervisor（偽は控えめ・真は標準）、どちらも無ければ標準。
+func (d *AgentDeclaration) Mode() AutonomyMode {
+	if d == nil {
+		return AutonomyStandard
+	}
+	if d.Autonomy != "" {
+		return d.Autonomy
+	}
+	if !d.Supervisor {
+		return AutonomyCautious
+	}
+	return AutonomyStandard
+}
+
+// UsesSupervisor はモードから導いた「SV を使うか」（控えめは偽、標準・任せるは真）。宣言が無い（nil）ときは真。
+// core の中の supervisor の振る舞いは、宣言の Supervisor ではなくこれを見る。
+func (d *AgentDeclaration) UsesSupervisor() bool { return d.Mode() != AutonomyCautious }
+
+// AutonomyIsDefault は autonomy も supervisor も書いていない既定のモードか。
+func (d *AgentDeclaration) AutonomyIsDefault() bool {
+	return d == nil || (d.Autonomy == "" && !d.SupervisorDeclared)
 }
 
 // defaultAgentDeclaration は agent.json が無い場合に使う、全既定値の
@@ -286,7 +338,7 @@ var agentTopLevelKeys = map[string]bool{
 	"size_budgets_usd": true, "max_run_budget_usd": true, "judgment_budget_usd": true,
 	"timeout_sec": true, "max_parallel_runs": true, "rework_limit": true, "failure_limit": true, "improve_threshold": true,
 	"proposal_limit":          true,
-	"cycle_poll_interval_sec": true, "auto_cycle": true, "supervisor": true,
+	"cycle_poll_interval_sec": true, "auto_cycle": true, "supervisor": true, "autonomy": true,
 	"memory_dir": true, "memory_write_limit": true,
 	"chat_approvable_operations": true,
 }
@@ -452,9 +504,18 @@ func parseAgentDeclaration(data []byte) (*AgentDeclaration, error) {
 			return nil, fmt.Errorf("supervisor: must be a boolean")
 		}
 		decl.Supervisor = b
+		decl.SupervisorDeclared = true
 	} else {
 		decl.Supervisor = true
 		usedDefault = true
+	}
+
+	if v, ok := raw["autonomy"]; ok {
+		var str string
+		if isJSONNull(v) || json.Unmarshal(v, &str) != nil || !ValidAutonomyMode(str) {
+			return nil, errors.New(autonomyInvalidMessage)
+		}
+		decl.Autonomy = AutonomyMode(str)
 	}
 
 	if v, ok := raw["size_budgets_usd"]; ok {

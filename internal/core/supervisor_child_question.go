@@ -58,7 +58,7 @@ const supervisorAnswerNotReturnedHead = "スーパーバイザーの答えを、
 // 委譲の意思決定者が人でも、種類が「人に聞く種類」に当たらなければ回す。エラーはストアの失敗だけ。
 func (s *Store) routeQuestionsToSupervisor(ctx context.Context, dc *delegationContext, report *DelegationReport, env *childQuestionEnv) (childRoute, error) {
 	decl := env.In.AgentDecl
-	if decl == nil || !decl.Supervisor || env.In.Judgment == nil || env.In.ConnDecl == nil ||
+	if decl == nil || !decl.UsesSupervisor() || env.In.Judgment == nil || env.In.ConnDecl == nil ||
 		childQuestionRuleEscalates(report.Questions, env.In.ConnDecl.HumanQuestionKinds) {
 		return childRoute{}, nil
 	}

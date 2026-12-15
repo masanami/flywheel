@@ -413,6 +413,9 @@ func TestJSONContractCoversRegisteredCommands(t *testing.T) {
 	t.Parallel()
 	doc := loadJSONContract(t)
 	for name := range registeredCommands() {
+		if jsonArrayCommands[name] {
+			continue // 配列を返すので、最上位のキーの集合は持たない
+		}
 		if len(doc.topLevel[name]) == 0 {
 			t.Errorf("registered command %q has no expected success JSON shape", name)
 		}

@@ -481,7 +481,7 @@ func defaultCommands() []Command {
 			// agent.json の許可した欄を書き換える。本人確認つき（端末か --relayed）。
 			Path:          []string{"settings", "set"},
 			RequiresStore: true,
-			Flags:         append([]flagDef{{Name: "auto-cycle", HasValue: true}, {Name: "cycle-budget-usd", HasValue: true}, {Name: "max-run-budget-usd", HasValue: true}, {Name: "size-budget", HasValue: true, Repeatable: true}}, relayedFlags()...),
+			Flags:         append([]flagDef{{Name: "auto-cycle", HasValue: true}, {Name: "cycle-budget-usd", HasValue: true}, {Name: "max-run-budget-usd", HasValue: true}, {Name: "size-budget", HasValue: true, Repeatable: true}, {Name: "autonomy", HasValue: true}}, relayedFlags()...),
 			Run:           runSettingsSet,
 		},
 		{
@@ -522,6 +522,22 @@ func defaultCommands() []Command {
 			MaxPositional: 1,
 			Flags:         append([]flagDef{{Name: "reason", HasValue: true, Required: true}}, relayedFlags()...),
 			Run:           runGoalWithdraw,
+		},
+		{
+			// SV の仮決めの一覧（読み取りだけ。既定は未確認。--all で確かめ済みを含む）。
+			Path:          []string{"provisional", "list"},
+			RequiresStore: true,
+			Flags:         []flagDef{{Name: "all", HasValue: false}},
+			Run:           runProvisionalList,
+		},
+		{
+			// SV の仮決めを 1 件認める。本人確認つき（端末か --relayed。`answer` と同じ）。
+			Path:          []string{"provisional", "confirm"},
+			RequiresStore: true,
+			MinPositional: 1,
+			MaxPositional: 1,
+			Flags:         relayedFlags(),
+			Run:           runProvisionalConfirm,
 		},
 		{
 			// 課題に目標を付ける。本人確認つき（端末か --relayed）。取り下げた目標は付けられない。

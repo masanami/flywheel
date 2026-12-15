@@ -13,12 +13,25 @@ const chatViewingSectionLabel = "いま見ているもの"
 // chatOwnerHeading は、実行エンジンへ送る文の中で、オーナーの発言の前に置く見出し。
 const chatOwnerHeading = "# オーナーの発言\n\n"
 
-// chatUtteranceText は実行エンジンへ送る文を組み立てる: いま見ているもの（外部由来の題名を含むので、データの
-// 区画に入れる。無ければ省く）・オーナーの発言の順。全文の読み取りは、この形からオーナーの発言を取り出す
-// （ownerUtterance）。
-func chatUtteranceText(text string, v *core.ChatViewing) string {
+// chatFlywheelSectionLabel は「flywheel の文」のデータの区画の名前。
+const chatFlywheelSectionLabel = "flywheel の文"
+
+// chatUtteranceText は実行エンジンへ送る文を組み立てる: flywheel の文（まだ渡していない分を記録した順に 1 つの
+// データの区画へ。課題の題名・問いの文など外部由来の文字列を含むので、データの区画に入れる）・いま見ているもの
+// （同じくデータの区画に入れる）・オーナーの発言の順。どちらも無ければ省く。全文の読み取りは、この形から
+// オーナーの発言を取り出す（ownerUtterance）。
+func chatUtteranceText(text string, v *core.ChatViewing, flywheelTexts []string) string {
 	var b strings.Builder
-	if v != nil && (v.ChallengeID != "" || v.TaskID != "" || v.Title != "" || v.TaskTitle != "") {
+	hasViewing := v != nil && (v.ChallengeID != "" || v.TaskID != "" || v.Title != "" || v.TaskTitle != "")
+	if hasViewing || len(flywheelTexts) > 0 {
+		b.WriteString(dataSectionGuardNote)
+		b.WriteString("\n\n")
+	}
+	if len(flywheelTexts) > 0 {
+		b.WriteString(WrapDataSection(chatFlywheelSectionLabel, strings.Join(flywheelTexts, "\n\n")))
+		b.WriteString("\n")
+	}
+	if hasViewing {
 		var c strings.Builder
 		if v.ChallengeID != "" || v.Title != "" {
 			fmt.Fprintf(&c, "課題: %s %s\n", v.ChallengeID, v.Title)
@@ -26,8 +39,6 @@ func chatUtteranceText(text string, v *core.ChatViewing) string {
 		if v.TaskID != "" || v.TaskTitle != "" {
 			fmt.Fprintf(&c, "タスク: %s %s\n", v.TaskID, v.TaskTitle)
 		}
-		b.WriteString(dataSectionGuardNote)
-		b.WriteString("\n\n")
 		b.WriteString(WrapDataSection(chatViewingSectionLabel, c.String()))
 		b.WriteString("\n")
 	}
@@ -38,15 +49,21 @@ func chatUtteranceText(text string, v *core.ChatViewing) string {
 }
 
 // ownerUtterance は chatUtteranceText の形の文からオーナーの発言だけを取り出す。その形でなければ、そのまま返す。
-// 区画の中の区切りに見える行は無害にしてあるので、最初の区画の終わりの行が、いま見ているものの区画の終わりになる。
+// 区画の中の区切りに見える行は無害にしてあるので、各区画の終わりの行は、その区画の終わりになる。
 func ownerUtterance(sent string) string {
 	rest := sent
-	if strings.HasPrefix(sent, dataSectionGuardNote+"\n\n"+dataSectionBeginPrefix+chatViewingSectionLabel+dataSectionBeginSuffix+"\n") {
-		_, after, found := strings.Cut(sent, "\n"+dataSectionEnd+"\n\n")
-		if !found {
-			return sent
-		}
+	if after, ok := strings.CutPrefix(sent, dataSectionGuardNote+"\n\n"); ok {
 		rest = after
+		for _, label := range []string{chatFlywheelSectionLabel, chatViewingSectionLabel} {
+			if !strings.HasPrefix(rest, dataSectionBeginPrefix+label+dataSectionBeginSuffix+"\n") {
+				continue
+			}
+			_, after, found := strings.Cut(rest, "\n"+dataSectionEnd+"\n\n")
+			if !found {
+				return sent
+			}
+			rest = after
+		}
 	}
 	body, ok := strings.CutPrefix(rest, chatOwnerHeading)
 	if !ok {

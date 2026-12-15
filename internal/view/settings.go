@@ -30,6 +30,13 @@ type SettingsAutoCycle struct {
 	Enabled bool `json:"enabled"`
 }
 
+// SettingsAutonomy はいま効いている自走のモード（cautious・standard・delegated）と、それが宣言に無く既定の値かどうか
+// （autonomy も supervisor も無いときだけ真。supervisor から読み替えたときは偽）。
+type SettingsAutonomy struct {
+	Default bool   `json:"default"`
+	Value   string `json:"value"`
+}
+
 // SettingsProposalLimit は計画の承認待ちに同時に並べる提案の数と、それが宣言に無く既定の値かどうか。
 type SettingsProposalLimit struct {
 	Count   int  `json:"count"`
@@ -38,6 +45,7 @@ type SettingsProposalLimit struct {
 
 // SettingsResponse は設定の API の成功の形。
 type SettingsResponse struct {
+	Autonomy      SettingsAutonomy      `json:"autonomy"`
 	AutoCycle     SettingsAutoCycle     `json:"auto_cycle"`
 	CycleBudget   SettingsAmount        `json:"cycle_budget"`
 	MaxRunBudget  SettingsAmount        `json:"max_run_budget"`
@@ -50,6 +58,7 @@ type SettingsResponse struct {
 // SettingsUpdateRequest は `POST …/settings` の本文。null（省略）の欄は変えない。expected_version は読んだ
 // SettingsResponse の version（必須）。
 type SettingsUpdateRequest struct {
+	Autonomy        *string  `json:"autonomy,omitempty"`
 	AutoCycle       *bool    `json:"auto_cycle,omitempty"`
 	CycleBudgetUSD  *float64 `json:"cycle_budget_usd,omitempty"`
 	ExpectedVersion string   `json:"expected_version"`
@@ -94,6 +103,7 @@ func FromSettingsUpdate(r core.SettingsUpdateResult) SettingsUpdateResponse {
 // FromSettings は core の設定を API の形へ写す（欄ごとに列挙して写す。空でも repos・size_budgets は `[]`）。
 func FromSettings(s core.WorkspaceSettings) SettingsResponse {
 	out := SettingsResponse{
+		Autonomy:      SettingsAutonomy{Default: s.AutonomyDefault, Value: string(s.Autonomy)},
 		AutoCycle:     SettingsAutoCycle{Default: s.AutoCycleDefault, Enabled: s.AutoCycle},
 		ProposalLimit: SettingsProposalLimit{Count: s.ProposalLimit, Default: s.ProposalLimitDefault},
 		CycleBudget:   SettingsAmount{Default: s.CycleBudgetDefault, USD: s.CycleBudgetUSD},

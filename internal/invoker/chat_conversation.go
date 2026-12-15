@@ -170,7 +170,7 @@ func (c *conversation) Steer(ctx context.Context, a core.ChatAddition) (core.Cha
 	default:
 	}
 	line, err := jsonLine(map[string]any{"type": "user", "uuid": a.Ref, "session_id": "", "parent_tool_use_id": nil,
-		"message": map[string]any{"role": "user", "content": chatUtteranceText(a.Text, a.Viewing)}})
+		"message": map[string]any{"role": "user", "content": chatUtteranceText(a.Text, a.Viewing, nil)}})
 	if err != nil {
 		return "", err
 	}

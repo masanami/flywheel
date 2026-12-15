@@ -261,6 +261,10 @@ func overviewText(ov *core.Overview) string {
 	for _, op := range ov.ApprovedOperations {
 		fmt.Fprintf(&b, "  %s\t%s\t%s\t%s%s\n", op.ID, op.ChallengeID, op.Kind, op.Summary, lastAttemptWord(op))
 	}
+	// 未確認の SV の仮決め（あなた待ちではない。確かめるまで残る）。無いときは何も出さない。
+	if ov.ProvisionalPending > 0 {
+		fmt.Fprintf(&b, "未確認の仮決め: %d 件（flywheel provisional list）\n", ov.ProvisionalPending)
+	}
 	return b.String()
 }
 

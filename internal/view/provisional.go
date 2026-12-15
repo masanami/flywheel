@@ -1,0 +1,120 @@
+package view
+
+import "github.com/masanami/flywheel/internal/core"
+
+// このファイルは SV の仮決めの JSON の形を持つ（docs/features/supervisor-provisional-decisions.md）。
+// CLI の `flywheel provisional list --json` と、サーバーの GET /api/v1/workspaces/{name}/provisional-decisions が共有する。
+
+// ProvisionalDecision は未確認の仮決めの一覧の要素（既定）。
+type ProvisionalDecision struct {
+	Basis          []SupervisorBasis `json:"basis"`
+	ChallengeID    string            `json:"challenge_id"`
+	ChallengeTitle string            `json:"challenge_title"`
+	Decision       string            `json:"decision"`
+	ID             string            `json:"id"`
+	Kind           string            `json:"kind"`
+	// QuestionIndex は answer では対処の記録の questions の中の順番（0 始まり）。ほかの種類では null。
+	QuestionIndex *int `json:"question_index"`
+	// Questions は確かめるときに読む、何についての判断かの文の並び。
+	Questions  []string `json:"questions"`
+	RecordedAt string   `json:"recorded_at"`
+	// SupervisorActionID は元の対処の記録（supervisor_action）の ID。
+	SupervisorActionID int64 `json:"supervisor_action_id"`
+	// TaskID はタスクを指さない対処では null。
+	TaskID *string `json:"task_id"`
+}
+
+// ProvisionalDecisionWithStatus は `--all`（確かめ済みを含む）の一覧の要素。ProvisionalDecision のキーに、確かめの状態と確かめた記録が付く
+// （未確認では確かめに関する値が null。confirmed_session・confirmed_quote は方式 relayed のときだけ）。
+type ProvisionalDecisionWithStatus struct {
+	Basis            []SupervisorBasis `json:"basis"`
+	ChallengeID      string            `json:"challenge_id"`
+	ChallengeTitle   string            `json:"challenge_title"`
+	ConfirmedAt      *string           `json:"confirmed_at"`
+	ConfirmedMethod  *string           `json:"confirmed_method"`
+	ConfirmedQuote   *string           `json:"confirmed_quote"`
+	ConfirmedRoute   *string           `json:"confirmed_route"`
+	ConfirmedSession *string           `json:"confirmed_session"`
+	Decision         string            `json:"decision"`
+	ID               string            `json:"id"`
+	Kind             string            `json:"kind"`
+	QuestionIndex    *int              `json:"question_index"`
+	Questions        []string          `json:"questions"`
+	RecordedAt       string            `json:"recorded_at"`
+	// Status は pending（未確認）・confirmed（認めた）・corrected（直した）。
+	Status             string  `json:"status"`
+	SupervisorActionID int64   `json:"supervisor_action_id"`
+	TaskID             *string `json:"task_id"`
+}
+
+// ProvisionalDecisionResponse は `flywheel provisional confirm` の成功の形（単一のエンティティは、そのエンティティ名のキーの下に置く）。
+type ProvisionalDecisionResponse struct {
+	ProvisionalDecision ProvisionalDecisionWithStatus `json:"provisional_decision"`
+}
+
+// ProvisionalDecisionsResponse は GET …/provisional-decisions（既定）の本文。
+type ProvisionalDecisionsResponse struct {
+	ProvisionalDecisions []ProvisionalDecision `json:"provisional_decisions"`
+}
+
+// ProvisionalDecisionsAllResponse は GET …/provisional-decisions?all=true の本文。
+type ProvisionalDecisionsAllResponse struct {
+	ProvisionalDecisions []ProvisionalDecisionWithStatus `json:"provisional_decisions"`
+}
+
+func provisionalBasis(in []core.SupervisorBasis) []SupervisorBasis {
+	out := make([]SupervisorBasis, 0, len(in))
+	for _, b := range in {
+		out = append(out, SupervisorBasis{Locator: b.Locator, Path: b.Path})
+	}
+	return out
+}
+
+func provisionalQuestions(in []string) []string {
+	if in == nil {
+		return []string{}
+	}
+	return in
+}
+
+// FromProvisionalDecision は仮決め 1 件を、既定の一覧の要素へ変換する。
+func FromProvisionalDecision(d core.ProvisionalDecision) ProvisionalDecision {
+	return ProvisionalDecision{
+		Basis: provisionalBasis(d.Basis), ChallengeID: d.ChallengeID, ChallengeTitle: d.ChallengeTitle, Decision: d.Decision, ID: d.ID,
+		Kind: string(d.Kind), QuestionIndex: d.QuestionIndex, Questions: provisionalQuestions(d.Questions),
+		RecordedAt: FormatTimestamp(d.RecordedAt), SupervisorActionID: d.SupervisorActionID, TaskID: d.TaskID,
+	}
+}
+
+// FromProvisionalDecisionWithStatus は仮決め 1 件を、`--all` の一覧の要素へ変換する。
+func FromProvisionalDecisionWithStatus(d core.ProvisionalDecision) ProvisionalDecisionWithStatus {
+	var at *string
+	if d.ConfirmedAt != nil {
+		v := FormatTimestamp(*d.ConfirmedAt)
+		at = &v
+	}
+	return ProvisionalDecisionWithStatus{
+		Basis: provisionalBasis(d.Basis), ChallengeID: d.ChallengeID, ChallengeTitle: d.ChallengeTitle,
+		ConfirmedAt: at, ConfirmedMethod: d.ConfirmedMethod, ConfirmedQuote: d.ConfirmedQuote, ConfirmedRoute: d.ConfirmedRoute, ConfirmedSession: d.ConfirmedSession,
+		Decision: d.Decision, ID: d.ID, Kind: string(d.Kind), QuestionIndex: d.QuestionIndex, Questions: provisionalQuestions(d.Questions),
+		RecordedAt: FormatTimestamp(d.RecordedAt), Status: string(d.Status), SupervisorActionID: d.SupervisorActionID, TaskID: d.TaskID,
+	}
+}
+
+// FromProvisionalDecisions は既定の一覧を変換する（無ければ空の配列）。CLI と API はこの関数だけを使う（同じ値を保つ要）。
+func FromProvisionalDecisions(ds []core.ProvisionalDecision) []ProvisionalDecision {
+	out := make([]ProvisionalDecision, 0, len(ds))
+	for _, d := range ds {
+		out = append(out, FromProvisionalDecision(d))
+	}
+	return out
+}
+
+// FromProvisionalDecisionsAll は `--all` の一覧を変換する（無ければ空の配列）。
+func FromProvisionalDecisionsAll(ds []core.ProvisionalDecision) []ProvisionalDecisionWithStatus {
+	out := make([]ProvisionalDecisionWithStatus, 0, len(ds))
+	for _, d := range ds {
+		out = append(out, FromProvisionalDecisionWithStatus(d))
+	}
+	return out
+}

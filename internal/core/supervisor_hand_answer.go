@@ -47,7 +47,10 @@ func (s *Store) recordSupervisorAnswer(ctx context.Context, req supervisorHandRe
 			in.HoldID = nil
 		}
 		id, err = s.writeSupervisorAction(ctx, tx, req, in)
-		return err
+		if err != nil || !executed {
+			return err
+		}
+		return recordProvisionalDecisions(ctx, tx, id, nil)
 	})
 	if err != nil {
 		return 0, false, classifyReadWriteErr(err)

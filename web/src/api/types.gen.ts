@@ -9,6 +9,7 @@ export interface StatusResponse {
   ingestable: Ingestable | null;
   needs_human: StatusNeedsHuman;
   parent_agent: StatusParentAgent;
+  provisional_pending: number;
   supervisor_checking: StatusSupervisorChecking;
   waiting_external: StatusWaitingExternal;
 }
@@ -650,7 +651,9 @@ export interface SupervisorAction {
   hold_id: string | null;
   id: number;
   note: string;
+  plan_version: number | null;
   questions: SupervisorQuestion[];
+  recommendation: string;
   reject_reason: string | null;
   result: string;
   run_id: string | null;
@@ -1316,6 +1319,7 @@ export interface FlowStep {
 }
 
 export interface SettingsResponse {
+  autonomy: SettingsAutonomy;
   auto_cycle: SettingsAutoCycle;
   cycle_budget: SettingsAmount;
   max_run_budget: SettingsAmount;
@@ -1323,6 +1327,11 @@ export interface SettingsResponse {
   repos: SettingsRepo[];
   size_budgets: SettingsSizeBudget[];
   version: string;
+}
+
+export interface SettingsAutonomy {
+  default: boolean;
+  value: string;
 }
 
 export interface SettingsAutoCycle {
@@ -1352,6 +1361,7 @@ export interface SettingsSizeBudget {
 }
 
 export interface SettingsUpdateRequest {
+  autonomy?: string | null;
   auto_cycle?: boolean | null;
   cycle_budget_usd?: number | null;
   expected_version: string;
@@ -1557,6 +1567,7 @@ export interface SupervisePhase {
 
 export interface SuperviseHands {
   answer: number;
+  approve_plan: number;
   defer: number;
   escalate: number;
   proceed: number;
@@ -1668,6 +1679,52 @@ export interface Notice {
   origin: string | null;
   task_id: string | null;
   task_title: string | null;
+}
+
+export interface ProvisionalDecisionResponse {
+  provisional_decision: ProvisionalDecisionWithStatus;
+}
+
+export interface ProvisionalDecisionWithStatus {
+  basis: SupervisorBasis[];
+  challenge_id: string;
+  challenge_title: string;
+  confirmed_at: string | null;
+  confirmed_method: string | null;
+  confirmed_quote: string | null;
+  confirmed_route: string | null;
+  confirmed_session: string | null;
+  decision: string;
+  id: string;
+  kind: string;
+  question_index: number | null;
+  questions: string[];
+  recorded_at: string;
+  status: string;
+  supervisor_action_id: number;
+  task_id: string | null;
+}
+
+export interface ProvisionalDecisionsResponse {
+  provisional_decisions: ProvisionalDecision[];
+}
+
+export interface ProvisionalDecision {
+  basis: SupervisorBasis[];
+  challenge_id: string;
+  challenge_title: string;
+  decision: string;
+  id: string;
+  kind: string;
+  question_index: number | null;
+  questions: string[];
+  recorded_at: string;
+  supervisor_action_id: number;
+  task_id: string | null;
+}
+
+export interface ProvisionalDecisionsAllResponse {
+  provisional_decisions: ProvisionalDecisionWithStatus[];
 }
 
 export interface GoalListResponse {
@@ -2229,6 +2286,7 @@ export const CHAT_MESSAGE_STATE_CODES = [
 export const CHAT_ROLE_CODES = [
   "owner",
   "orchestrator",
+  "flywheel",
 ] as const;
 
 export const CHAT_PANEL_STATE_CODES = [
@@ -2292,6 +2350,7 @@ export const STOP_KIND_CODES = [
   "child_question",
   "spec_question",
   "spec_attempt_limit",
+  "plan_approval",
 ] as const;
 
 export const SUPERVISOR_HAND_CODES = [
@@ -2304,6 +2363,7 @@ export const SUPERVISOR_HAND_CODES = [
   "escalate",
   "answer",
   "proceed",
+  "approve_plan",
 ] as const;
 
 export const SUPERVISOR_RESULT_CODES = [

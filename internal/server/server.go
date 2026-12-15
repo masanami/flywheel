@@ -200,6 +200,7 @@ func newHandler(port int, fleet *Fleet, checks *checkCache, hub *eventHub, done 
 	mux.HandleFunc("/api/v1/workspaces/{name}/close-issue/{id}", issueCloseHandler(fleet))
 	mux.HandleFunc("/api/v1/workspaces/{name}/ingest", ingestHandler(fleet, newGitHubIssueSource, launch))
 	mux.HandleFunc("/api/v1/workspaces/{name}/notices", noticesHandler(fleet))
+	mux.HandleFunc("/api/v1/workspaces/{name}/provisional-decisions", provisionalDecisionsHandler(fleet))
 	mux.HandleFunc("/api/v1/workspaces/{name}/goals", goalsHandler(fleet))
 	mux.HandleFunc("/api/v1/workspaces/{name}/goals/add", goalsWriteHandler(fleet, goalWriteAdd))
 	mux.HandleFunc("/api/v1/workspaces/{name}/goals/{id}/edit", goalsWriteHandler(fleet, goalWriteEdit))

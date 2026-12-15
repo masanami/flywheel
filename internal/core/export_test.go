@@ -22,7 +22,7 @@ import (
 // docs/features/m5-tom-migration-and-switchover.md S1（AC-1〜AC-16）。実ストアで書き出しと再構築を検証する。
 
 var allTablesForExportTest = []string{"activity", "approval", "benchmark_run", "benchmark_trial", "benchmark_trial_step", "challenge", "challenge_dependency", "challenge_goal", "challenge_issue", "challenge_parent", "challenge_reopen", "chat_addition", "chat_link", "chat_message", "chat_prompt", "chat_session", "contract_run", "contract_run_step", "cycle", "cycle_scope", "direct_completion", "direct_completion_artifact", "goal", "hold", "lock",
-	"occurrence", "operation", "operation_execution", "plan_answer", "request_document", "requirement", "requirement_issue", "run", "run_artifact", "slice_split", "slot", "source_binding", "source_child", "spec_draft", "supervisor_action", "task", "task_addition", "task_dependency", "task_plan"}
+	"occurrence", "operation", "operation_execution", "plan_answer", "provisional_decision", "request_document", "requirement", "requirement_issue", "run", "run_artifact", "slice_split", "slot", "source_binding", "source_child", "spec_draft", "supervisor_action", "task", "task_addition", "task_dependency", "task_plan"}
 
 func newWorkspaceStore(t *testing.T) (*Store, string) {
 	t.Helper()
@@ -1082,5 +1082,84 @@ func TestImport_AnExportWithoutSourceIssueScopeIsReadAsNull(t *testing.T) {
 				t.Errorf("source_issue_scope after reading a version %s export = %q, want NULL for every challenge", version, got)
 			}
 		})
+	}
+}
+
+// 列 supervisor_action.plan_version・recommendation を足す前の版（70）の書き出しは、この 2 列を持たない。読み込むと、plan_version は NULL・recommendation は空文字になる。
+func TestImport_AVersion70ExportWithoutThePlanApprovalColumnsIsReadAsNullAndEmpty(t *testing.T) {
+	t.Parallel()
+	f := newPlanApprovalFixture(t)
+	f.pendingHold(t, StopKindFactsUnmet)
+	f.inv.result = svResult(nil)
+	f.stage(t)
+	doc := replaceJSON(t, mustExport(t, f.s), func(d map[string]any) {
+		d["schema_version"] = json.Number("70")
+		rows := d["tables"].(map[string]any)["supervisor_action"].([]any)
+		if len(rows) != 1 {
+			t.Fatalf("supervisor_action rows = %d, want 1", len(rows))
+		}
+		for _, row := range rows {
+			delete(row.(map[string]any), "plan_version")
+			delete(row.(map[string]any), "recommendation")
+		}
+	})
+	dst, _ := newWorkspaceStore(t)
+	if _, err := dst.Import(context.Background(), doc); err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	d, err := dst.GetChallenge(context.Background(), "C-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.SupervisorActions) != 1 || d.SupervisorActions[0].PlanVersion != nil || d.SupervisorActions[0].Recommendation != "" {
+		t.Errorf("actions = %+v, want plan_version nil and recommendation empty", d.SupervisorActions)
+	}
+}
+
+// 仮決め（表 provisional_decision。確かめ済みの行を含む）は、書き出しと読み込みの往復で、中身も確かめの値も変わらない。
+func TestImport_ProvisionalDecisionsSurviveTheRoundTrip(t *testing.T) {
+	t.Parallel()
+	src, _ := filledStore(t)
+	want, err := src.ListProvisionalDecisions(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(want) != 2 || want[0].Status != ProvisionalStatusPending || want[1].Status != ProvisionalStatusConfirmed || want[1].ConfirmedSession == nil {
+		t.Fatalf("the filled store has %+v, want one pending and one confirmed (relayed) decision", want)
+	}
+	dst, _ := newWorkspaceStore(t)
+	if _, err := dst.Import(context.Background(), mustExport(t, src)); err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	got, err := dst.ListProvisionalDecisions(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("provisional decisions after the round trip = %+v, want %+v", got, want)
+	}
+}
+
+// 表 provisional_decision を足す前の版（71）の書き出しは、この表を持たない。読み込むと、仮決めは 0 件になる。
+func TestImport_AVersion71ExportWithoutProvisionalDecisionIsReadable(t *testing.T) {
+	t.Parallel()
+	src, _ := filledStore(t)
+	doc := replaceJSON(t, mustExport(t, src), func(d map[string]any) {
+		d["schema_version"] = json.Number("71")
+		delete(d["tables"].(map[string]any), "provisional_decision")
+		if seq, ok := d["sequences"].(map[string]any); ok {
+			delete(seq, "provisional_decision")
+		}
+	})
+	dst, _ := newWorkspaceStore(t)
+	if _, err := dst.Import(context.Background(), doc); err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	got, err := dst.ListProvisionalDecisions(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Errorf("provisional decisions after reading a version 71 export = %+v, want none", got)
 	}
 }

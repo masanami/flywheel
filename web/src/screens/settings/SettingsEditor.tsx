@@ -11,8 +11,13 @@ import { ErrorText } from "../../parts/ErrorText.tsx";
 import { errorMessage } from "../../parts/errorMessage.ts";
 import {
   AMOUNT_INVALID_TEXT,
+  AUTONOMY_DESCRIPTIONS,
+  AUTONOMY_HEADING,
+  AUTONOMY_LABELS,
+  AUTONOMY_MODES,
   AUTO_CYCLE_HEADING,
   AUTO_CYCLE_LABELS,
+  type AutonomyMode,
   COMMIT_FAILED_TEXT,
   COMMIT_IGNORED_TEXT,
   CONFLICT_TEXT,
@@ -246,6 +251,47 @@ export function AutoCycleEditor(props: {
             <option value="off">{AUTO_CYCLE_LABELS.off}</option>
           </select>
         </label>
+      )}
+    />
+  );
+}
+
+function asMode(v: string): AutonomyMode {
+  return (AUTONOMY_MODES as readonly string[]).includes(v)
+    ? (v as AutonomyMode)
+    : "standard";
+}
+
+export function AutonomyEditor(props: {
+  agentName: string;
+  data: SettingsResponse;
+  reload: () => void;
+  heading: ReactNode;
+  view: ReactNode;
+}) {
+  return (
+    <EditBlock<AutonomyMode>
+      {...props}
+      name="autonomy"
+      initial={(d) => asMode(d.autonomy.value)}
+      changes={(draft, base) => (draft === base ? {} : { autonomy: draft })}
+      fields={(draft, set) => (
+        <fieldset className="settings-field">
+          <legend>{AUTONOMY_HEADING}</legend>
+          {AUTONOMY_MODES.map((m) => (
+            <label key={m} className="settings-radio">
+              <input
+                type="radio"
+                name="autonomy"
+                value={m}
+                checked={draft === m}
+                onChange={() => set(m)}
+              />
+              {AUTONOMY_LABELS[m]}
+              <small className="hint">{AUTONOMY_DESCRIPTIONS[m]}</small>
+            </label>
+          ))}
+        </fieldset>
       )}
     />
   );

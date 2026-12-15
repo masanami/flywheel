@@ -52,7 +52,7 @@ type specSVTry struct {
 // サイクルの中の状態の確認。対処の記録はサイクルの ID が必須）。
 func specSupervisorMayRun(in ContractPollInput) bool {
 	_, inCycle := parseCycleID(in.CycleID)
-	return in.AgentDecl != nil && in.AgentDecl.Supervisor && in.Judgment != nil && inCycle
+	return in.AgentDecl != nil && in.AgentDecl.UsesSupervisor() && in.Judgment != nil && inCycle
 }
 
 // superviseSpecQuestions は残った問い questions（止まり方 kind）について判断点 SV を呼び、出力を検査して、扱いを返す。記録も保留も書かない。
@@ -207,21 +207,34 @@ func (sv *specSupervision) input(runID string, hand SupervisorHand, findings, no
 }
 
 // writeSpecSupervisionAction は対処の記録と、答えた件数・上げた件数を足した作業ログを、tx の中で書く。
-func (s *Store) writeSpecSupervisionAction(ctx context.Context, tx *sql.Tx, req supervisorHandRequest, in SupervisorActionInput, answered, escalated int) error {
+// 対処の記録の ID を返す。
+func (s *Store) writeSpecSupervisionAction(ctx context.Context, tx *sql.Tx, req supervisorHandRequest, in SupervisorActionInput, answered, escalated int) (int64, error) {
 	req.LogExtra = map[string]any{"answered": answered, "escalated": escalated}
-	_, err := s.writeSupervisorAction(ctx, tx, req, in)
-	return err
+	return s.writeSupervisorAction(ctx, tx, req, in)
 }
 
 // writeSpecSupervisionActions は扱い sv の対処の記録を、呼んだ順（対処の記録の ID の昇順）に、tx の中で書く。答えた件数・上げた件数は
 // 最後の記録にだけ入れる（呼び直しの前の記録は 0 と 0。上げるかは最後の判断で決まるので、上げた件数を二重に数えない）。
-func (s *Store) writeSpecSupervisionActions(ctx context.Context, tx *sql.Tx, sv *specSupervision, actions []SupervisorActionInput, answered, escalated int) error {
+// provisional が真のときは、書いた各記録から、同じ tx で仮決めを書く（executed の answer・proceed だけが行になる。proceed の問いは、
+// 残っていた下書きの問いの文の全部）。状態が変わって断る書き直しでは偽にする（答えは下書きの記録に入らず、先へ進んでいないため）。
+func (s *Store) writeSpecSupervisionActions(ctx context.Context, tx *sql.Tx, sv *specSupervision, actions []SupervisorActionInput, answered, escalated int, provisional bool) error {
 	for i, a := range actions {
 		n, m := 0, 0
 		if i == len(actions)-1 {
 			n, m = answered, escalated
 		}
-		if err := s.writeSpecSupervisionAction(ctx, tx, sv.req, a, n, m); err != nil {
+		id, err := s.writeSpecSupervisionAction(ctx, tx, sv.req, a, n, m)
+		if err != nil {
+			return err
+		}
+		if !provisional {
+			continue
+		}
+		remaining := make([]string, len(sv.questions))
+		for k, q := range sv.questions {
+			remaining[k] = q.Question
+		}
+		if err := recordProvisionalDecisions(ctx, tx, id, remaining); err != nil {
 			return err
 		}
 	}
@@ -236,7 +249,7 @@ func (s *Store) recordSpecSupervision(ctx context.Context, causeRunID string, ru
 	switch {
 	case sv.proceed:
 		err = s.completeSpecDraftWith(ctx, causeRunID, run, baseSHA256, specDraftDoneBySupervisor, sv.questions, func(ctx context.Context, tx *sql.Tx) error {
-			return s.writeSpecSupervisionActions(ctx, tx, sv, sv.actions, 0, 0)
+			return s.writeSpecSupervisionActions(ctx, tx, sv, sv.actions, 0, 0, true)
 		})
 	case len(sv.remaining) == 0:
 		err = s.requeueSpecDraft(ctx, causeRunID, run, sv)
@@ -254,7 +267,7 @@ func (s *Store) recordSpecSupervision(ctx context.Context, causeRunID string, ru
 				if err := s.endSpecContractRun(ctx, tc.tx, run); err != nil {
 					return err
 				}
-				if err := s.writeSpecSupervisionActions(ctx, tc.tx, sv, sv.actions, len(sv.answers), len(sv.remaining)); err != nil {
+				if err := s.writeSpecSupervisionActions(ctx, tc.tx, sv, sv.actions, len(sv.answers), len(sv.remaining), true); err != nil {
 					return err
 				}
 				return raiseSpecDraftHold(ctx, tc, specDraftHold{Reason: reason, Questions: sv.remaining,
@@ -268,7 +281,7 @@ func (s *Store) recordSpecSupervision(ctx context.Context, causeRunID string, ru
 		last := &rejected[len(rejected)-1]
 		last.Result, last.RejectReason, last.Questions = ActionRejected, RejectStateChanged, nil
 		return false, false, classifyReadWriteErr(s.db.Write(ctx, func(tx *sql.Tx) error {
-			return s.writeSpecSupervisionActions(ctx, tx, sv, rejected, 0, 0)
+			return s.writeSpecSupervisionActions(ctx, tx, sv, rejected, 0, 0, false)
 		}))
 	}
 	if err != nil {
@@ -306,7 +319,7 @@ func (s *Store) requeueSpecDraft(ctx context.Context, causeRunID string, run *co
 			Answers: append(slices.Clone(d.Answers), sv.answers...)}, rec.at); err != nil {
 			return err
 		}
-		return s.writeSpecSupervisionActions(ctx, tx, sv, sv.actions, len(sv.answers), 0)
+		return s.writeSpecSupervisionActions(ctx, tx, sv, sv.actions, len(sv.answers), 0, true)
 	})
 }
 
