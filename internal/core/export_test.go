@@ -1163,3 +1163,54 @@ func TestImport_AVersion71ExportWithoutProvisionalDecisionIsReadable(t *testing.
 		t.Errorf("provisional decisions after reading a version 71 export = %+v, want none", got)
 	}
 }
+
+// 列 provisional_decision.by_recommendation を足す前の版（72）の書き出しは、この列を持たない。読み込むと、仮決めは偽（推奨による仮決めでない）になる。
+func TestImport_AVersion72ExportWithoutByRecommendationIsReadAsFalse(t *testing.T) {
+	t.Parallel()
+	src, _ := filledStore(t)
+	doc := replaceJSON(t, mustExport(t, src), func(d map[string]any) {
+		d["schema_version"] = json.Number("72")
+		rows := d["tables"].(map[string]any)["provisional_decision"].([]any)
+		if len(rows) != 2 {
+			t.Fatalf("provisional_decision rows = %d, want 2", len(rows))
+		}
+		for _, row := range rows {
+			delete(row.(map[string]any), "by_recommendation")
+		}
+	})
+	dst, _ := newWorkspaceStore(t)
+	if _, err := dst.Import(context.Background(), doc); err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	got, err := dst.ListProvisionalDecisions(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].ByRecommendation || got[1].ByRecommendation {
+		t.Errorf("provisional decisions after reading a version 72 export = %+v, want two with by_recommendation false", got)
+	}
+}
+
+// 推奨による仮決めの印（by_recommendation が真）は、書き出しと読み込みの往復で変わらない。
+func TestImport_ByRecommendationSurvivesTheRoundTrip(t *testing.T) {
+	t.Parallel()
+	src, _ := filledStore(t)
+	want, err := src.ListProvisionalDecisions(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(want) != 2 || !want[0].ByRecommendation || want[1].ByRecommendation {
+		t.Fatalf("the filled store has %+v, want the first decision by recommendation and the second not", want)
+	}
+	dst, _ := newWorkspaceStore(t)
+	if _, err := dst.Import(context.Background(), mustExport(t, src)); err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	got, err := dst.ListProvisionalDecisions(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("after the round trip = %+v, want %+v", got, want)
+	}
+}

@@ -532,7 +532,7 @@ func (s *Store) finishSupervisorGateAction(ctx context.Context, id int64, result
 		if result != ActionExecuted {
 			return nil
 		}
-		return recordProvisionalDecisions(ctx, tx, id, nil)
+		return recordProvisionalDecisions(ctx, tx, id, nil, nil)
 	})
 	if err != nil {
 		return false, classifyReadWriteErr(err)

@@ -92,11 +92,11 @@ func TestSupervisorPrompt_IsPinned(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256([]byte(body))
-	const want = "13f719bff040d93c164a7ba0cc33e86a0a6c0ce116e089d815d9e390a069661d"
+	const want = "50d0840d581da128d5c4f115fb9fd2548b361e7c304cafdf00908845368721ee"
 	if got := hex.EncodeToString(sum[:]); got != want {
 		t.Errorf("sv.md sha256 = %s, want %s", got, want)
 	}
-	if limit := judgmentPromptLimit["sv.md"]; limit != 13000 {
-		t.Errorf("sv.md limit %d bytes, want 13000", limit)
+	if limit := judgmentPromptLimit["sv.md"]; limit != 14766 {
+		t.Errorf("sv.md limit %d bytes, want 14766", limit)
 	}
 }
