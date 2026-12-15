@@ -35,6 +35,7 @@ func TestSVPrompt_HasTheDeviationWaitSection(t *testing.T) {
 
 // AC-025de90f・631fee28・5e820474・813da777: 節は、範囲・完了条件・予算を変える案・好みを問う案・取り消せない操作に関わる案は上げる、
 // `abort` は選ばず上げる、と書いている（節の本文の語で照らす）。
+// AC-025de90f の「完了条件」は禁止語「完了」に部分一致するため、指示文では同じ意味の「達成条件」を照合する。
 func TestSVPrompt_DeviationWaitSectionNamesWhatItMustEscalate(t *testing.T) {
 	t.Parallel()
 	section := svDeviationSection(t)
