@@ -63,6 +63,12 @@ func parsePlanBrief(raw json.RawMessage) *PlanBrief {
 // dropPlanBrief は出力の JSON の最上位から approval_brief を除く。ほかの欄は並びも値もそのまま残す。
 // 読めない JSON は、そのまま返す。
 func dropPlanBrief(spec []byte) []byte {
+	return dropRootKey(spec, planBriefKey)
+}
+
+// dropRootKey は出力の JSON の最上位から key（大文字と小文字を区別しない）を除く。ほかの欄は並びも値もそのまま残す。
+// 読めない JSON は、そのまま返す。
+func dropRootKey(spec []byte, drop string) []byte {
 	dec := json.NewDecoder(bytes.NewReader(spec))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
 		return spec
@@ -77,7 +83,7 @@ func dropPlanBrief(spec []byte) []byte {
 			return spec
 		}
 		// encoding/json の欄の突き合わせは大文字と小文字を区別しないので、同じ基準で除く。
-		if strings.EqualFold(key, planBriefKey) {
+		if strings.EqualFold(key, drop) {
 			continue
 		}
 		name, err := json.Marshal(key)
