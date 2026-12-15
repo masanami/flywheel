@@ -54,7 +54,10 @@ func TestRunStatus_EmptyWorkspaceReturnsTheBucketsWithEmptyArrays(t *testing.T) 
 	if be, ok := needsHuman["budget_exhausted"].([]any); !ok || len(be) != 0 {
 		t.Errorf("status[\"needs_human\"][\"budget_exhausted\"] = %v, want an empty array", needsHuman["budget_exhausted"])
 	}
-	for bucket, want := range map[string]int{"needs_human": 7, "approved": 1} {
+	if stuck, ok := needsHuman["stuck"].([]any); !ok || len(stuck) != 0 {
+		t.Errorf("needs_human.stuck = %v, want an empty array", needsHuman["stuck"])
+	}
+	for bucket, want := range map[string]int{"needs_human": 8, "approved": 1} {
 		if m := doc[bucket].(map[string]any); len(m) != want {
 			t.Errorf("status[%q] has %d keys, want %d: %+v", bucket, len(m), want, m)
 		}

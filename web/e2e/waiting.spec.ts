@@ -292,6 +292,7 @@ test("#1551: 再取得で問いが読めなくても課題は残り、判断待�
                 discrepancies: [],
                 budget_exhausted: [],
                 halted_cycles: [],
+                stuck: [],
                 triage: [],
                 slots: [],
               },

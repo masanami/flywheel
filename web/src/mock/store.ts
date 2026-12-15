@@ -514,6 +514,7 @@ export function statusOf(w: MockWorkspace): StatusResponse {
     ingestable: null,
     needs_human: {
       halted_cycles: [],
+      stuck: [],
       // 予算の枠切れは枠が尽きた時刻の記録が無いので、時刻なし（停滞中にしない）。
       budget_exhausted: items.flatMap((m) =>
         m.flags.budget

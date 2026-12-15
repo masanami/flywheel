@@ -22,6 +22,7 @@ export interface Agent {
 export const nhBase = {
   budget_exhausted: [],
   halted_cycles: [],
+  stuck: [],
   challenges: [],
   discrepancies: [],
   operations: [],
