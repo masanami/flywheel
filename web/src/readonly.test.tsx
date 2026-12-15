@@ -156,6 +156,7 @@ const idleCycle = {
 const noNeedsHuman = {
   budget_exhausted: [],
   halted_cycles: [],
+  stuck: [],
   challenges: [],
   discrepancies: [],
   operations: [],
@@ -210,6 +211,7 @@ function awaitingApproval(): Record<string, unknown> {
     needs_human: {
       budget_exhausted: [],
       halted_cycles: [],
+      stuck: [],
       challenges: [challenge],
       discrepancies: [],
       operations: [],

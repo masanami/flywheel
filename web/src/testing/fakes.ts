@@ -52,6 +52,7 @@ export const emptyStatus = {
   needs_human: {
     budget_exhausted: [],
     halted_cycles: [],
+    stuck: [],
     challenges: [],
     discrepancies: [],
     operations: [],

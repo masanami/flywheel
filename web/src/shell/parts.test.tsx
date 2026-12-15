@@ -43,6 +43,7 @@ afterEach(() => {
 const nh = (p: Partial<StatusNeedsHuman>): StatusNeedsHuman => ({
   budget_exhausted: [],
   halted_cycles: [],
+  stuck: [],
   challenges: [],
   discrepancies: [],
   operations: [],

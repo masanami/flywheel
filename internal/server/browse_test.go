@@ -275,6 +275,9 @@ func TestBrowseAPI_NeedsHuman(t *testing.T) {
 			t.Errorf("entry %d name = %v", i, e["name"])
 		}
 		_, sbody := apiGet(t, port, "/api/v1/workspaces/"+name+"/status")
+		if stuck, ok := e["needs_human"].(map[string]any)["stuck"].([]any); !ok || len(stuck) != 0 {
+			t.Errorf("%s: want empty stuck array, got %v", name, e["needs_human"])
+		}
 		want := decodeMap(t, sbody)["needs_human"]
 		if !reflect.DeepEqual(e["needs_human"], want) {
 			t.Errorf("%s needs_human = %v, want %v", name, e["needs_human"], want)
@@ -955,6 +958,48 @@ func TestBrowseAPI_ShowChallengeCarriesDependencies(t *testing.T) {
 				t.Errorf("dependency = %#v", d)
 			}
 			assertKeys(t, "dependency", d, "challenge_id", "policy_state", "satisfied", "status", "upstream_state")
+		}
+	}
+}
+
+func TestNeedsHumanStuckMatchesStatusWithoutGitHub(t *testing.T) {
+	ws := initWorkspace(t)
+	const at = "2026-09-21T00:00:00.000Z"
+	const url = "https://github.com/o/r/pull/2"
+	coretest.InsertChallenge(t, ws, "検証")
+	coretest.SetChallengeStatus(t, ws, 1, "verifying")
+	run := coretest.InsertRun(t, ws, coretest.InsertRunInput{
+		ChallengeID: 1, Kind: "delegate", ChallengeVersion: 1, PID: 1, Host: "h", HeartbeatAt: at,
+		StartedAt: at, EndedAt: at, Result: "succeeded", BudgetBucket: "impl",
+	})
+	coretest.InsertRunArtifact(t, ws, run, "pr", url, "open", "main")
+	coretest.InsertReleaseOperation(t, ws, 1, "o/r#2", "pending")
+	coretest.InsertChallenge(t, ws, "本番反映")
+	coretest.SetChallengeStatus(t, ws, 2, "completed")
+	op := coretest.InsertApprovedRelease(t, ws, 2, "o/r#3", "abc", at)
+	coretest.InsertOperationExecution(t, ws, op, coretest.ExecutionAttempt{StartedAt: at, EndedAt: at, Result: "waiting_checks", Detail: "チェック待ち"})
+	t.Setenv("PATH", t.TempDir())
+	_, port := startFleetServer(t, core.FleetWorkspace{Name: "w", Path: ws})
+	want := []any{
+		map[string]any{"reason": "verifying", "challenge_id": "C-1", "challenge_title": "検証", "wait_started_at": at, "stalled": true, "pr_url": url},
+		map[string]any{"reason": "release_checks", "challenge_id": "C-2", "challenge_title": "本番反映", "operation_id": "OP-2", "wait_started_at": at, "stalled": true, "last_execution_detail": "チェック待ち"},
+	}
+	for _, path := range []string{"/api/v1/needs-human", "/api/v1/workspaces/w/status"} {
+		code, body := apiGet(t, port, path)
+		if code != 200 {
+			t.Fatalf("%s: %d %s", path, code, body)
+		}
+		m := decodeMap(t, body)
+		if path == "/api/v1/needs-human" {
+			m = m["workspaces"].([]any)[0].(map[string]any)
+		}
+		nh := m["needs_human"].(map[string]any)
+		if !reflect.DeepEqual(nh["stuck"], want) {
+			t.Errorf("%s: stuck = %+v, want %+v", path, nh["stuck"], want)
+		}
+		ops := nh["operations"].([]any)
+		if len(ops) != 1 || ops[0].(map[string]any)["approvable"] != false || ops[0].(map[string]any)["approval_blocked_reason"] != "before_completion" {
+			t.Errorf("%s: operations = %+v", path, ops)
 		}
 	}
 }
