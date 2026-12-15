@@ -765,3 +765,212 @@ func TestDelegatedGate_UnusableOwnerAnswerRaisesTheOwnerHoldAgainNotTheSuperviso
 		t.Errorf("SV calls = %d, want 1 (the owner hold stays)", len(r.svSeen))
 	}
 }
+
+// startGate は開始応答そのものに待ちを載せる。次の状態確認でも既定では同じ待ちを返す。
+func (f *contractFixture) startGate(t *testing.T, ra ContractRequestedAction, j JudgmentInvoker) *ContractRunReport {
+	t.Helper()
+	f.client.startOut = waitingOut(&ra, nil)
+	rep, err := f.s.StartContractDelegation(context.Background(), ContractStartInput{
+		ChallengeID: f.cid, ConnectorID: "tool", AgentDecl: f.agent, ConnDecl: f.conn, Client: f.client,
+		CycleID: f.cycle(t, 300), MaxBudgetUSD: 5, Reconcile: f.branches, Judgment: j,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.State != ContractStateWaiting || rep.ExternalRunID != "ext-1" || len(f.client.statuses) != 0 {
+		t.Fatalf("start = %+v, status calls = %v", rep, f.client.statuses)
+	}
+	f.client.queue = []ContractLaunchOutput{waitingOut(&ra, nil)}
+	return rep
+}
+
+func startDeviation(t *testing.T, gate string, previous int, output string) (*contractFixture, *svRouter) {
+	t.Helper()
+	f := contractSVFixture(t, flowOneRepoConnectorsJSON(""))
+	f.agent.Autonomy = AutonomyDelegated
+	f.writeFile(t, gateBasis, `{"type":"step"}`)
+	for range previous {
+		f.insertAnswerAction(t, ActionExecuted)
+	}
+	ra := deviationAction("REPORT")
+	ra.Text = strings.Replace(ra.Text, "design-deviation", gate, 1)
+	r := &svRouter{svOut: []JudgmentLaunchOutput{svJSON(output)}}
+	rep := f.startGate(t, ra, r)
+	if holds := f.count(t, `SELECT COUNT(*) FROM hold`); rep.Held || holds != 0 || f.status(t, f.cid) != StatusInProgress {
+		t.Fatalf("start: Held = %v, holds = %d, status = %s, want false, 0, in_progress", rep.Held, holds, f.status(t, f.cid))
+	}
+	if len(r.svSeen) != 0 || len(f.client.resumes) != 0 || f.count(t, `SELECT COUNT(*) FROM supervisor_action`) != int64(previous) ||
+		f.count(t, `SELECT COUNT(*) FROM provisional_decision`) != 0 {
+		t.Fatal("start must not invoke SV, approve, record an action or create a provisional decision")
+	}
+	f.client.resumeOut = gateResolvedOut(ContractStateRunning, true, nil)
+	return f, r
+}
+
+// AC-575bf786・855c9d56・08d70c2e・3dccf420: 開始時の保留を見送り、次の状態確認で SV が先に判断する。
+func TestDelegatedGate_StartWaitResolvesOnNextPoll(t *testing.T) {
+	t.Parallel()
+	for _, gate := range []string{"design-deviation", "implement-deviation"} {
+		t.Run(gate, func(t *testing.T) {
+			f, r := startDeviation(t, gate, 0, gateAnswerJSON("follow-decision", "範囲を変えず案 A で進める", gateBasis))
+			f.client.onResume = func() {
+				if f.actionCount(t, `hand = 'answer' AND result = 'pending'`) != 1 || f.count(t, `SELECT COUNT(*) FROM provisional_decision`) != 0 {
+					t.Error("approve must see one pending answer and no provisional decision")
+				}
+			}
+			f.pollGate(t, &callbackJudgment{inner: r, onSV: func() {
+				if len(f.client.statuses) != 1 || f.count(t, `SELECT COUNT(*) FROM hold`) != 0 {
+					t.Error("SV must run after status and before any hold")
+				}
+			}})
+			if len(r.svSeen) != 1 || len(f.client.resumes) != 1 || !containsPair(f.client.resumes[0], "flow", "approve") {
+				t.Fatalf("SV calls = %d, approve = %v", len(r.svSeen), f.client.resumes)
+			}
+			if f.count(t, `SELECT COUNT(*) FROM hold`) != 0 || f.count(t, `SELECT COUNT(*) FROM provisional_decision`) != 1 ||
+				f.count(t, `SELECT COUNT(*) FROM provisional_decision p JOIN supervisor_action a ON a.id = p.supervisor_action_id
+					WHERE a.result = 'executed' AND a.hand = 'answer' AND p.decision = 'follow-decision' AND p.by_recommendation = 0`) != 1 {
+				t.Error("want one provisional decision for the executed answer, without recommendation or hold")
+			}
+		})
+	}
+}
+
+func TestDelegatedGate_StartWaitEscalatesOnlyOnce(t *testing.T) {
+	t.Parallel()
+	for _, gate := range []string{"design-deviation", "implement-deviation"} {
+		t.Run(gate, func(t *testing.T) {
+			f, r := startDeviation(t, gate, 0, svEscalateJSON())
+			f.pollGate(t, &callbackJudgment{inner: r, onSV: func() {
+				if f.count(t, `SELECT COUNT(*) FROM hold`) != 0 {
+					t.Error("owner hold before SV escalation")
+				}
+			}})
+			if len(r.svSeen) != 1 || f.count(t, `SELECT COUNT(*) FROM hold`) != 1 || !strings.Contains(f.lastQuestion(t), "flywheel flow approve") {
+				t.Fatal("want one guided owner hold after SV escalation")
+			}
+			f.pollGate(t, r)
+			if len(r.svSeen) != 1 || f.count(t, `SELECT COUNT(*) FROM hold`) != 1 || len(f.client.resumes) != 0 || f.count(t, `SELECT COUNT(*) FROM provisional_decision`) != 0 {
+				t.Error("must keep the same hold without retry or approval")
+			}
+		})
+	}
+}
+
+func TestDelegatedGate_StartWaitUsesCurrentStatusAndMode(t *testing.T) {
+	t.Parallel()
+	review := humanReviewAction()
+	for _, tc := range []struct {
+		name       string
+		mode       AutonomyMode
+		noJudgment bool
+		next       ContractLaunchOutput
+		wantHold   bool
+	}{
+		{"resolved", AutonomyDelegated, false, contractOut(ContractStateRunning, nil, nil), false},
+		{"review-human", AutonomyDelegated, false, waitingOut(&review, nil), true},
+		{"standard", AutonomyStandard, false, ContractLaunchOutput{}, true},
+		{"cautious", AutonomyCautious, false, ContractLaunchOutput{}, true},
+		{"no judgment", AutonomyDelegated, true, ContractLaunchOutput{}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, r := startDeviation(t, "design-deviation", 0, svEscalateJSON())
+			f.agent.Autonomy = tc.mode
+			var j JudgmentInvoker = r
+			if tc.noJudgment {
+				j = nil
+			}
+			if tc.next.Status != nil {
+				f.client.queue = []ContractLaunchOutput{tc.next}
+			}
+			reps := f.pollGate(t, j)
+			if len(reps) != 1 || reps[0].Held != tc.wantHold || len(r.svSeen) != 0 || len(f.client.resumes) != 0 || f.count(t, `SELECT COUNT(*) FROM provisional_decision`) != 0 {
+				t.Fatalf("poll = %+v, SV calls = %d, resumes = %v", reps, len(r.svSeen), f.client.resumes)
+			}
+			if tc.next.Status != nil && tc.wantHold && !strings.Contains(f.lastQuestion(t), review.Text) {
+				t.Error("hold must describe the current review gate")
+			}
+		})
+	}
+}
+
+// AC-9cdd8d33・69c6cc81・4900768e: 開始応答でも、委譲できない待ちは直ちに人へ回す。
+func TestDelegatedGate_StartWaitRouting(t *testing.T) {
+	t.Parallel()
+	flow := flowOneRepoConnectorsJSON("")
+	marked := deviationAction("REPORT")
+	unmarked, empty := marked, marked
+	unmarked.DelegateInputs = nil
+	empty.DelegateInputs = []string{}
+	for _, tc := range []struct {
+		name       string
+		mode       AutonomyMode
+		supervisor bool
+		noJudgment bool
+		connectors string
+		action     ContractRequestedAction
+		wantSV     bool
+	}{
+		{"standard", AutonomyStandard, true, false, flow, marked, false},
+		{"cautious", AutonomyCautious, true, false, flow, marked, false},
+		{"implicit cautious", "", false, false, flow, marked, false},
+		{"no judgment", AutonomyDelegated, true, true, flow, marked, false},
+		{"unmarked", AutonomyDelegated, true, false, flow, unmarked, false},
+		{"empty", AutonomyDelegated, true, false, flow, empty, false},
+		{"review-human", AutonomyDelegated, true, false, flow, humanReviewAction(), false},
+		{"cli", AutonomyDelegated, true, false, contractConnectorsJSON, marked, false},
+		{"explicit delegated", AutonomyDelegated, false, false, flow, marked, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := contractSVFixture(t, tc.connectors)
+			f.agent.Autonomy, f.agent.Supervisor = tc.mode, tc.supervisor
+			r := &svRouter{svOut: []JudgmentLaunchOutput{svJSON(svEscalateJSON())}}
+			var j JudgmentInvoker = r
+			if tc.noJudgment {
+				j = nil
+			}
+			rep := f.startGate(t, tc.action, j)
+			holds := f.count(t, `SELECT COUNT(*) FROM hold`)
+			if len(r.svSeen) != 0 || len(f.client.resumes) != 0 || f.count(t, `SELECT COUNT(*) FROM provisional_decision`) != 0 {
+				t.Fatal("unexpected SV call, approval or provisional decision at start")
+			}
+			if tc.wantSV {
+				if rep.Held || holds != 0 {
+					t.Fatal("explicit delegated mode must take precedence over supervisor=false")
+				}
+				f.pollGate(t, r)
+				if len(r.svSeen) != 1 {
+					t.Errorf("SV calls = %d, want 1", len(r.svSeen))
+				}
+				return
+			}
+			if !rep.Held || holds != 1 || f.status(t, f.cid) != StatusAwaitingHuman {
+				t.Fatalf("start: Held = %v, holds = %d, want owner hold", rep.Held, holds)
+			}
+			if tc.connectors == flow && !strings.Contains(f.lastQuestion(t), "flywheel flow approve") {
+				t.Error("missing flow approve guide")
+			}
+		})
+	}
+}
+
+// AC-2edeae2c・678260a6: 開始応答の受信は課題の再開回数に含めない。
+func TestDelegatedGate_StartWaitDoesNotConsumeAnswerLimit(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		previous  int
+		wantCalls int
+		wantHolds int64
+	}{
+		{previous: 2, wantCalls: 1, wantHolds: 0},
+		{previous: 3, wantCalls: 0, wantHolds: 1},
+	} {
+		f, r := startDeviation(t, "implement-deviation", tc.previous, gateAnswerJSON("follow-decision", "案 A で進める", gateBasis))
+		f.pollGate(t, r)
+		if f.actionCount(t, `result = 'executed' AND hand = 'answer'`) != 3 || len(r.svSeen) != tc.wantCalls || len(f.client.resumes) != tc.wantCalls {
+			t.Fatalf("after %d answers: SV calls = %d, approvals = %d, want 3 executed answers in total", tc.previous, len(r.svSeen), len(f.client.resumes))
+		}
+		if holds := f.count(t, `SELECT COUNT(*) FROM hold`); holds != tc.wantHolds || (tc.wantHolds == 1 && !strings.HasPrefix(f.lastQuestion(t), supervisorAnswerLimitNotice)) {
+			t.Errorf("after %d answers: holds = %d, want limit notice only after 3 answers", tc.previous, holds)
+		}
+	}
+}

@@ -421,8 +421,8 @@ type ContractStartInput struct {
 	WorkDir string
 	// Reconcile は成果物の PR の base と状態の取得（GET だけ）。release の作成に使う。nil なら release は扱わない。
 	Reconcile UpstreamBranchSource
-	// Judgment は判断点の起動の実行者。非 nil で、宣言の supervisor が真なら、start の直後に回答を待っていても保留にせず、
-	// 次の状態の読みでスーパーバイザーへ回す（それ以外はオーナーの保留へ写す）。
+	// Judgment は判断点の起動の実行者。スーパーバイザーへ回せる問いと、任せるモードで委譲できる関門は、
+	// 開始時に保留を作らず、次の状態確認で改めて振り分ける。
 	Judgment JudgmentInvoker
 	// TaskID は起動するタスクの内部整数 ID。0 なら、起動できるタスクがちょうど 1 個の課題として、そのタスクを起動する。
 	TaskID int64
@@ -437,11 +437,20 @@ type ContractStartInput struct {
 }
 
 func (in ContractStartInput) releaseSource() *contractReleaseSource {
-	return &contractReleaseSource{Reconcile: in.Reconcile, Decl: in.ConnDecl, ToSupervisor: canRouteToSupervisor(in.Judgment, in.AgentDecl), Agent: in.AgentDecl}
+	toSupervisor := canRouteToSupervisor(in.Judgment, in.AgentDecl)
+	return &contractReleaseSource{
+		Reconcile: in.Reconcile, Decl: in.ConnDecl, Agent: in.AgentDecl,
+		ToSupervisor: toSupervisor, DelegateGates: toSupervisor && in.AgentDecl.Mode() == AutonomyDelegated,
+	}
 }
 
 func (in ContractPollInput) releaseSource() *contractReleaseSource {
-	return &contractReleaseSource{Reconcile: in.Reconcile, Decl: in.ConnDecl, ToSupervisor: canRouteToSupervisor(in.Judgment, in.AgentDecl), DelegateGates: canRouteToSupervisor(in.Judgment, in.AgentDecl) && in.AgentDecl.Mode() == AutonomyDelegated, Checks: in.Checks, Compare: in.Compare, Supervisor: in.AgentDecl != nil && in.AgentDecl.UsesSupervisor(), Agent: in.AgentDecl}
+	toSupervisor := canRouteToSupervisor(in.Judgment, in.AgentDecl)
+	return &contractReleaseSource{
+		Reconcile: in.Reconcile, Decl: in.ConnDecl, Agent: in.AgentDecl,
+		ToSupervisor: toSupervisor, DelegateGates: toSupervisor && in.AgentDecl.Mode() == AutonomyDelegated,
+		Checks: in.Checks, Compare: in.Compare, Supervisor: in.AgentDecl != nil && in.AgentDecl.UsesSupervisor(),
+	}
 }
 
 // ContractPollInput は Store.PollContractRuns の入力。
@@ -463,8 +472,8 @@ type ContractPollInput struct {
 	Git SlotGit
 	// WorkDir が空なら課題のリポジトリの作業ディレクトリ（決められなければワークスペース）。下書きづくりの実行には使わない。
 	WorkDir string
-	// Judgment は判断点の起動の実行者。非 nil で、宣言の supervisor が真なら、回答を待つ契約の run（kind が answer で、ターミナルで解く待ちでない。
-	// 答える者は問わない）をスーパーバイザーへ回す（それ以外はオーナーの保留へ写す）。Cycle は周の枠超過の共有（nil なら共有しない）。
+	// Judgment は判断点の起動の実行者。非 nil で、現在のモードでスーパーバイザーを使うなら、端末で解く待ちを除く問いを回す。
+	// 任せるモードでは委譲できる関門も回す。Cycle は周の枠超過の共有（nil なら共有しない）。
 	Judgment JudgmentInvoker
 	Cycle    *JudgmentCycle
 	// leaveSpecRuns は、下書きづくりの実行を読まない（計画の側の分）。
