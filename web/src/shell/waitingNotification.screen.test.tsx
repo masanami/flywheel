@@ -157,6 +157,31 @@ afterEach(() => {
 });
 
 describe("増えたかの判定", () => {
+  it.each(["rate_limited", "interrupted"])(
+    "AC-73cbf050: %s が2時間後に待ちに上がると通知と待ちのトーストが1回ずつ出る",
+    async (reason) => {
+      const { created } = installNotification("granted");
+      const { reread } = await openTab({});
+      const cycle = {
+        cycle_id: "Y-1",
+        end_reason: reason,
+        stalled: false,
+        wait_started_at: "2026-12-02T00:00:00Z",
+      };
+      const waiting = { alpha: { halted_cycles: [cycle] } };
+      await reread({});
+      expect(created).toHaveLength(0);
+      expect(screen.queryByTestId("toast")).toBeNull();
+      await reread(waiting);
+      await reread(waiting);
+      expect(created).toHaveLength(1);
+      expect(created[0]?.title).toContain(WAITING_LABELS.halted_cycle);
+      const toast = screen.getByTestId("toast");
+      expect(toast).toHaveAttribute("data-sticky", "false");
+      expect(toast).toHaveTextContent(WAITING_LABELS.halted_cycle);
+    },
+  );
+
   it("AC-3c7c8900: タブを開いて最初に読めた待ちは通知しない", async () => {
     const { created } = installNotification();
     const { reread } = await openTab(challenges(plan("C-1")));

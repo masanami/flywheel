@@ -49,7 +49,7 @@ type BudgetExhausted struct {
 	WaitStartedAt *string `json:"wait_started_at"`
 }
 
-// HaltedCycle は status.needs_human.halted_cycles の要素（いちばん新しいサイクルが費用の上限・進まなくなった・エラーで終わった）。
+// HaltedCycle は status.needs_human.halted_cycles の要素（人の一覧に上がった最新の停止）。
 type HaltedCycle struct {
 	CycleID string `json:"cycle_id"`
 	// EndReason は終わった理由（budget・stalled・error のどれか）。
