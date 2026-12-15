@@ -50,7 +50,7 @@ func (s *Store) recordSupervisorAnswer(ctx context.Context, req supervisorHandRe
 		if err != nil || !executed {
 			return err
 		}
-		return recordProvisionalDecisions(ctx, tx, id, nil)
+		return recordProvisionalDecisions(ctx, tx, id, nil, nil)
 	})
 	if err != nil {
 		return 0, false, classifyReadWriteErr(err)

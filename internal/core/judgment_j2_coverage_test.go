@@ -338,3 +338,81 @@ func TestPlanAutoJ2_PlanBodySaysThereIsNoDeferredCriterion(t *testing.T) {
 	body, _ := covLatestPlan(t, f, id)
 	requireLines(t, body, "## 受入基準の受け持ち", "- 受入基準: 3 件", "- 受け持たない基準: なし")
 }
+
+// specDeferred は計画の記録の根の deferred_criteria の生の値（キーが無ければ ok が偽）。
+func specDeferred(t *testing.T, f *j2Fixture, id string) (raw string, ok bool, keys int) {
+	t.Helper()
+	d := f.detail(t, id)
+	if len(d.Plans) != 1 || d.Plans[0].Spec == nil {
+		t.Fatalf("plans = %+v", d.Plans)
+	}
+	dec := json.NewDecoder(strings.NewReader(*d.Plans[0].Spec))
+	if _, err := dec.Token(); err != nil {
+		t.Fatal(err)
+	}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v json.RawMessage
+		if err := dec.Decode(&v); err != nil {
+			t.Fatal(err)
+		}
+		if tok.(string) == "deferred_criteria" {
+			raw, ok, keys = string(v), true, keys+1
+		}
+	}
+	return raw, ok, keys
+}
+
+// AC-178af9b5・AC-d5629661: 受け持たない基準は、検査した値で根の deferred_criteria に 1 つのキーとして残る。
+func TestPlanAutoJ2_RecordKeepsDeferredCriteriaOnce(t *testing.T) {
+	t.Parallel()
+	f, id, item := covRegister(t, true, j2OutputFor(false, covPlan([]any{covDeferred(covID80, "理由 80"), covDeferred(covID81, "理由 81")}, []string{covIDA}, []string{})))
+	if item.Result != RunResultSucceeded || item.Outcome != "plan" {
+		t.Fatalf("item = %+v", item)
+	}
+	raw, ok, keys := specDeferred(t, f, id)
+	if !ok || keys != 1 {
+		t.Fatalf("deferred_criteria present = %v, keys = %d", ok, keys)
+	}
+	var got []j2RawDeferred
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := []j2RawDeferred{{ID: covID80, Reason: "理由 80"}, {ID: covID81, Reason: "理由 81"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("deferred_criteria = %+v, want %+v", got, want)
+	}
+}
+
+// AC-24023750: 受け持たない基準が無い計画は、根に空の配列の deferred_criteria を持つ。
+func TestPlanAutoJ2_RecordHasEmptyDeferredCriteriaWhenNone(t *testing.T) {
+	t.Parallel()
+	for name, deferred := range map[string][]any{"書かない": nil, "空の配列": {}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, id, item := covRegister(t, true, j2OutputFor(false, covPlan(deferred, []string{covIDA, covID80, covID81}, []string{})))
+			if item.Result != RunResultSucceeded || item.Outcome != "plan" {
+				t.Fatalf("item = %+v", item)
+			}
+			raw, ok, keys := specDeferred(t, f, id)
+			if !ok || keys != 1 || raw != "[]" {
+				t.Errorf("deferred_criteria = %q (present %v, keys %d), want []", raw, ok, keys)
+			}
+		})
+	}
+}
+
+// AC-457e5708: 仕様の文書を持たない課題の計画の記録には、core が deferred_criteria を書き足さない。
+func TestPlanAutoJ2_RecordWithoutCriteriaHasNoDeferredCriteria(t *testing.T) {
+	t.Parallel()
+	f, id, item := covRegister(t, false, j2OutputFor(false, covPlan(nil, nil, []string{})))
+	if item.Result != RunResultSucceeded || item.Outcome != "plan" {
+		t.Fatalf("item = %+v", item)
+	}
+	if raw, ok, _ := specDeferred(t, f, id); ok {
+		t.Errorf("unexpected deferred_criteria: %s", raw)
+	}
+}

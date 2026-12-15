@@ -90,6 +90,11 @@ type Store struct {
 	// insertActivity と同じ流儀で、本番 API には注入口を露出しない。
 	insertChallenge func(tx *sql.Tx, key ImprovementKey) error
 
+	// fileDeferredFault はテストが、SV が L の計画を承認するときの残りの起票（受け持たない受入基準 1 件の課題の作成）を、基準の識別ごとに
+	// 失敗させるためのフック。nil なら何もしない。非 nil なら、課題を作る直前に呼び、エラーを返せばその起票は誤りで終わる（承認は巻き戻る）。
+	// insertChallenge と同じ流儀で、本番 API には注入口を露出しない。
+	fileDeferredFault func(tx *sql.Tx, criterionID string) error
+
 	// beforeCommit はテストが「1 つの書き込みトランザクションが BEGIN IMMEDIATE の
 	// 書き込みロックを保持したまま止まる」状況を作るためのフック。mutate が
 	// 渡された fn を成功させた直後・コミットする前に呼ぶ。nil なら何もしない
