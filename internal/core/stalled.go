@@ -35,6 +35,8 @@ type OverviewWaiting struct {
 	Triage        map[string]WaitTime
 	Discrepancies map[string]WaitTime
 	Slots         map[string]WaitTime
+	// HaltedCycles のキーはサイクルの ID（待ち始めはサイクルの終わった時刻）。
+	HaltedCycles map[string]WaitTime
 }
 
 // challengeWaitingSince は課題 c が、いまの状態へ入った最後の時刻。作業ログ（entity=challenge）の状態遷移のうち after の status が
@@ -110,7 +112,7 @@ func operationCreatedAt(ctx context.Context, tx *sql.Tx, id string) (*time.Time,
 func buildOverviewWaiting(ctx context.Context, tx *sql.Tx, ov *Overview, now time.Time) (OverviewWaiting, error) {
 	w := OverviewWaiting{
 		Challenges: map[string]WaitTime{}, Operations: map[string]WaitTime{}, Triage: map[string]WaitTime{},
-		Discrepancies: map[string]WaitTime{}, Slots: map[string]WaitTime{},
+		Discrepancies: map[string]WaitTime{}, Slots: map[string]WaitTime{}, HaltedCycles: map[string]WaitTime{},
 	}
 	for _, c := range ov.NeedsHumanChallenges {
 		since, err := challengeWaitingSince(ctx, tx, c)
@@ -153,6 +155,10 @@ func buildOverviewWaiting(ctx context.Context, tx *sql.Tx, ov *Overview, now tim
 	}
 	for _, sl := range ov.NeedsHumanSlots {
 		w.Slots[sl.SlotID] = NewWaitTime(sl.AttentionAt, now)
+	}
+	for _, h := range ov.NeedsHumanHaltedCycles {
+		t := h.EndedAt
+		w.HaltedCycles[h.CycleID] = NewWaitTime(&t, now)
 	}
 	return w, nil
 }
