@@ -1,9 +1,23 @@
-import { act, cleanup, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { StatusNeedsHuman, Stuck } from "../api/types.gen.ts";
+import type { LiveState } from "../live/useLive.ts";
 import { nhBase, openAgents } from "../testing/agents.tsx";
 import { FakeEventSource, emptyStatus } from "../testing/fakes.ts";
 import { installNotification } from "../testing/notification.ts";
-import { WAITING_LABELS } from "./waiting.ts";
+import {
+  WAITING_LABELS,
+  fleetWaitingCount,
+  waitingCounts,
+  waitingEntries,
+} from "./waiting.ts";
 
 // あなた待ちが増えたらブラウザの通知で知らせる（枠を描いて確かめる）。#1823
 
@@ -157,6 +171,64 @@ afterEach(() => {
 });
 
 describe("増えたかの判定", () => {
+  it.each(["SV", "親"])(
+    "%s の保留が2時間後に回答待ちに移ると1件増え、同じ鍵で1回だけ通知する",
+    async (route) => {
+      const { created } = installNotification("granted");
+      const { reread } = await openTab({});
+      const id = route === "SV" ? "C-1" : "C-2";
+      const row = {
+        ...answer(id),
+        stalled: false,
+        wait_started_at: "2026-12-01T00:00:00Z",
+      };
+      await reread({}, route === "SV" ? [row] : []);
+      expect(created).toHaveLength(0);
+      const waiting = challenges(row);
+      const live = (fleet: Fleet) =>
+        ({ needsHuman: body(fleet), fleetError: null }) as LiveState;
+      const next = live(waiting);
+      const nh = next.needsHuman?.workspaces[0]?.needs_human;
+      if (!nh) throw new Error("alpha の待ちがありません");
+      expect(waitingEntries(nh).answer).toEqual([row]);
+      expect(fleetWaitingCount(live({}), "alpha")).toBe(0);
+      expect(fleetWaitingCount(next, "alpha")).toBe(1);
+      await reread(waiting);
+      await reread(waiting);
+      expect(created).toHaveLength(1);
+      expect(created[0]?.title).toContain("あなた待ち: 回答");
+      const key = JSON.stringify(["alpha", "answer", id]);
+      expect(created[0]?.options.tag).toBe(
+        `flywheel-waiting:${JSON.stringify([key])}`,
+      );
+    },
+  );
+
+  it.each(["rate_limited", "interrupted"])(
+    "AC-73cbf050: %s が2時間後に待ちに上がると通知と待ちのトーストが1回ずつ出る",
+    async (reason) => {
+      const { created } = installNotification("granted");
+      const { reread } = await openTab({});
+      const cycle = {
+        cycle_id: "Y-1",
+        end_reason: reason,
+        stalled: false,
+        wait_started_at: "2026-12-02T00:00:00Z",
+      };
+      const waiting = { alpha: { halted_cycles: [cycle] } };
+      await reread({});
+      expect(created).toHaveLength(0);
+      expect(screen.queryByTestId("toast")).toBeNull();
+      await reread(waiting);
+      await reread(waiting);
+      expect(created).toHaveLength(1);
+      expect(created[0]?.title).toContain(WAITING_LABELS.halted_cycle);
+      const toast = screen.getByTestId("toast");
+      expect(toast).toHaveAttribute("data-sticky", "false");
+      expect(toast).toHaveTextContent(WAITING_LABELS.halted_cycle);
+    },
+  );
+
   it("AC-3c7c8900: タブを開いて最初に読めた待ちは通知しない", async () => {
     const { created } = installNotification();
     const { reread } = await openTab(challenges(plan("C-1")));
@@ -568,5 +640,200 @@ describe("許可の状態と、判定の場所", () => {
       await reread(next);
     }
     expect(created).toHaveLength(1);
+  });
+});
+
+describe("止まったまま", () => {
+  const verifying: Stuck = {
+    reason: "verifying",
+    challenge_id: "C-7",
+    challenge_title: "検証の課題",
+    wait_started_at: "2026-10-01T00:00:00Z",
+    stalled: false,
+  };
+  const release: Stuck = {
+    ...verifying,
+    reason: "release_checks",
+    challenge_id: "C-8",
+    operation_id: "O-4",
+    challenge_title: "反映の課題",
+  };
+  const cycle: Stuck = {
+    reason: "dependency_cycle",
+    challenge_id: "C-2",
+    challenge_ids: ["C-2", "C-9", "C-10"],
+    wait_started_at: null,
+    stalled: false,
+  };
+  const waiting = (...stuck: Stuck[]) => ({ alpha: { stuck } });
+  const cases = [
+    {
+      entry: verifying,
+      reason: "検証が進んでいない",
+      id: "C-7",
+      subject: "検証の課題",
+      target: "C-7",
+    },
+    {
+      entry: release,
+      reason: "本番反映がチェックを待っている",
+      id: "O-4",
+      subject: "反映の課題",
+      target: "C-8",
+    },
+    {
+      entry: cycle,
+      reason: "依存の循環で始められない",
+      id: ["C-2", "C-9", "C-10"],
+      subject: "C-2、C-9、C-10",
+      target: "C-2",
+    },
+  ];
+
+  it("3課題の輪を1件とし、ほかの食い違い・予算・止まったサイクルを別に数える", () => {
+    const nh: StatusNeedsHuman = {
+      ...nhBase,
+      discrepancies: [
+        {
+          ...discrepancy,
+          challenge_id: "C-2",
+          cycle_only: true,
+          kinds: ["dependency_cycle"],
+        },
+        { ...discrepancy, notification_only: true },
+      ],
+      budget_exhausted: [{ ...budget, task_id: null }],
+      halted_cycles: [
+        {
+          cycle_id: "Y-1",
+          end_reason: "error",
+          stalled: false,
+          wait_started_at: null,
+        },
+      ],
+    };
+    const count = () =>
+      fleetWaitingCount(
+        {
+          connected: true,
+          lastUpdated: null,
+          workspaces: [],
+          listLoaded: true,
+          data: {},
+          questions: null,
+          revision: {},
+          loadError: null,
+          fleetError: null,
+          needsHuman: {
+            unreadable_workspaces: [],
+            workspaces: [{ name: "alpha", needs_human: nh }],
+          },
+        },
+        "alpha",
+      );
+    expect(waitingEntries(nh).discrepancy).toEqual([]);
+    expect(count()).toBe(2);
+    nh.stuck = [cycle];
+    expect(count()).toBe(3);
+    nh.discrepancies.push({ ...discrepancy, challenge_id: "C-2" });
+    nh.stuck.push(verifying, release);
+    expect(waitingCounts(nh)).toMatchObject({
+      stuck: 3,
+      discrepancy: 1,
+      budget: 1,
+      halted_cycle: 1,
+    });
+    expect(count()).toBe(6);
+  });
+
+  it("理由を要素ごとに表示し、循環には全IDとエージェント名、時刻がある行には経過と停滞印を出す", async () => {
+    await openTab(
+      waiting(verifying, { ...release, stalled: true }, cycle, {
+        ...release,
+        operation_id: "O-5",
+      }),
+    );
+    const list = within(screen.getByTestId("waiting-rows"));
+    expect(list.getAllByText("止まったまま")).toHaveLength(4);
+    for (const { reason, subject, entry } of cases) {
+      const reasons = list.getAllByText(reason);
+      expect(reasons).toHaveLength(entry === release ? 2 : 1);
+      const row = reasons[0]?.closest("li");
+      expect(row).toHaveTextContent(subject);
+      if (entry === cycle) {
+        expect(row).toHaveTextContent("alpha");
+        expect(row).not.toHaveTextContent(/待ち|停滞中/);
+      } else {
+        expect(row).toHaveTextContent(/時間待ち/);
+      }
+    }
+    expect(list.getAllByText("停滞中")).toHaveLength(1);
+  });
+
+  it.each(cases)(
+    "$entry.reason の行を押すと対象の課題詳細へ直接移る",
+    async ({ entry, reason, target }) => {
+      await openTab(waiting(entry));
+      fireEvent.click(screen.getByRole("link", { name: new RegExp(reason) }));
+      await waitFor(() =>
+        expect(window.location.hash).toBe(`#/a/alpha/challenges/${target}`),
+      );
+    },
+  );
+
+  it.each(cases)(
+    "$entry.reason の追加を1回知らせ、通知を押すと行と同じ詳細へ移る",
+    async ({ entry, id, subject, target }) => {
+      const { created } = installNotification("granted");
+      vi.spyOn(window, "focus").mockImplementation(() => {});
+      const { reread } = await openTab({});
+      // 時間で上がる待ちは2時間未満の応答から、境界に達した応答へ。
+      await reread(waiting());
+      expect(created).toHaveLength(0);
+      await reread(waiting(entry));
+      expect(screen.getByTestId("toast")).toHaveTextContent("止まったまま");
+      await reread(waiting(entry));
+      await reread(waiting({ ...entry, stalled: true }));
+      expect(created).toHaveLength(1);
+      const key = JSON.stringify(["alpha", "stuck", entry.reason, id]);
+      expect(created[0]).toMatchObject({
+        title: "あなた待ち: 止まったまま",
+        options: {
+          body: `${subject}\nalpha`,
+          tag: `flywheel-waiting:${JSON.stringify([key])}`,
+        },
+      });
+      await act(async () => {
+        created[0]?.onclick?.();
+      });
+      expect(window.location.hash).toBe(`#/a/alpha/challenges/${target}`);
+    },
+  );
+
+  it("初回・取得失敗からの復帰・詳細や時刻の変化では通知せず、再出現と同時追加をまとめて知らせる", async () => {
+    const { created } = installNotification("granted");
+    const { reread } = await openTab(waiting(release));
+    await reread("fail");
+    await reread(
+      waiting({
+        ...release,
+        last_execution_detail: "更新",
+        wait_started_at: "2026-10-02T00:00:00Z",
+      }),
+    );
+    expect(created).toHaveLength(0);
+    await reread(waiting());
+    await reread(waiting(release, verifying));
+    expect(created).toHaveLength(1);
+    expect(created[0]?.title).toBe("あなた待ちが 2 件増えました");
+    await reread(
+      waiting(release, verifying, {
+        ...release,
+        operation_id: "O-5",
+        challenge_title: "",
+      }),
+    );
+    expect(created).toHaveLength(2);
+    expect(created[1]?.options.body).toBe("C-8\nalpha");
   });
 });

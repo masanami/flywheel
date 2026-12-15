@@ -45,7 +45,7 @@
   text-align: left;
   cursor: pointer;
 }
-.waiting-screen .waiting-head::before {
+.waiting-screen .waiting-head[aria-expanded]::before {
   content: "▸";
   color: var(--board-muted-fg);
 }

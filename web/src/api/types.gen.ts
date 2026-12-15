@@ -107,6 +107,7 @@ export interface StatusNeedsHuman {
   holds?: StatusHold[];
   operations: Operation[];
   slots: Slot[];
+  stuck: Stuck[];
   triage: Triage[];
 }
 
@@ -188,6 +189,18 @@ export interface Slot {
   repo: string;
   run_id: string | null;
   slot_id: string;
+  stalled: boolean;
+  wait_started_at: string | null;
+}
+
+export interface Stuck {
+  challenge_id: string;
+  challenge_ids?: string[];
+  challenge_title?: string;
+  last_execution_detail?: string | null;
+  operation_id?: string;
+  pr_url?: string | null;
+  reason: string;
   stalled: boolean;
   wait_started_at: string | null;
 }

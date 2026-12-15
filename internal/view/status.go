@@ -49,7 +49,7 @@ type BudgetExhausted struct {
 	WaitStartedAt *string `json:"wait_started_at"`
 }
 
-// HaltedCycle は status.needs_human.halted_cycles の要素（いちばん新しいサイクルが費用の上限・進まなくなった・エラーで終わった）。
+// HaltedCycle は status.needs_human.halted_cycles の要素（人の一覧に上がった最新の停止）。
 type HaltedCycle struct {
 	CycleID string `json:"cycle_id"`
 	// EndReason は終わった理由（budget・stalled・error のどれか）。
@@ -110,6 +110,37 @@ type StatusHold struct {
 	TaskTitle string `json:"task_title"`
 }
 
+// Stuck は状況と横断の一覧が共有する「止まったまま」の 1 件。
+type Stuck struct {
+	ChallengeID         string   `json:"challenge_id"`
+	ChallengeIDs        []string `json:"challenge_ids,omitempty"`
+	ChallengeTitle      string   `json:"challenge_title,omitempty"`
+	LastExecutionDetail *string  `json:"last_execution_detail,omitempty"`
+	OperationID         string   `json:"operation_id,omitempty"`
+	PRURL               *string  `json:"pr_url,omitempty"`
+	Reason              string   `json:"reason"`
+	Stalled             bool     `json:"stalled"`
+	WaitStartedAt       *string  `json:"wait_started_at"`
+}
+
+func fromStuck(items []core.Stuck) []Stuck {
+	out := make([]Stuck, 0, len(items))
+	for _, it := range items {
+		row := Stuck{
+			ChallengeID: it.ChallengeID, ChallengeIDs: it.ChallengeIDs, ChallengeTitle: it.ChallengeTitle,
+			OperationID: it.OperationID, Reason: it.Reason, Stalled: it.Stalled, WaitStartedAt: ts(it.Since),
+		}
+		switch it.Reason {
+		case "verifying":
+			row.PRURL = &it.PRURL
+		case "release_checks":
+			row.LastExecutionDetail = &it.LastExecutionDetail
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
 // StatusNeedsHuman は status.needs_human。
 type StatusNeedsHuman struct {
 	BudgetExhausted []BudgetExhausted `json:"budget_exhausted"`
@@ -121,6 +152,7 @@ type StatusNeedsHuman struct {
 	Holds      []StatusHold `json:"holds,omitempty"`
 	Operations []Operation  `json:"operations"`
 	Slots      []Slot       `json:"slots"`
+	Stuck      []Stuck      `json:"stuck"`
 	Triage     []Triage     `json:"triage"`
 }
 
@@ -308,6 +340,7 @@ func FromOverview(ov *core.Overview) StatusResponse {
 			HaltedCycles:    halted,
 			Operations:      withOperationWaiting(FromOperations(ov.NeedsHumanOperations), ov.Waiting.Operations),
 			Slots:           slots,
+			Stuck:           fromStuck(ov.NeedsHumanStuck),
 			Triage:          triage,
 		},
 		ParentAgent:        StatusParentAgent{Challenges: FromChallenges(ov.ParentAgentChallenges)},
