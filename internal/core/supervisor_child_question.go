@@ -27,6 +27,9 @@ type childRoute struct {
 	Answers    []SVAnswer
 	Escalation *HoldEscalation
 	Reason     string
+	// ActionID は、任せられた人あてのゲートへの答え（childRouteParams.DelegateInputs が空でない）を pending で書いた対処の記録の ID
+	// （Answered が真のときだけ。関門を解く契約のコマンドの結果で、呼び出し元が書き換える）。
+	ActionID int64
 }
 
 // childRouteParams は、子の問いをスーパーバイザーへ回す共通の入口（routeChildQuestions）の入力。委譲の報告の問いと契約の判断待ちが共有する。
@@ -48,6 +51,9 @@ type childRouteParams struct {
 	// RunRecordDir は、契約の待ちで run_record_basis が真のとき、その待ちの実行の記録の場所（runRecordLocation の値。ワークスペースの根からの相対）。
 	// 空でなければ、判断点の入力に区画「その待ちの実行の記録の場所」として渡し、答えの根拠の検査でその場所の下の通常のファイルを数える。
 	RunRecordDir string
+	// DelegateInputs が空でなければ、この待ちは任せられた人あてのゲートで、答えは任せられた入力の 1 つ・note 必須とする。
+	// 答えは対処の記録を pending で書き（仮決めはまだ書かない）、書き換えは呼び出し元が関門を解いた結果で行う。
+	DelegateInputs []string
 }
 
 // supervisorAnswerNotReturnedHead は、スーパーバイザーが答えたが委譲先へ返せなかった保留の、問いの先頭に付ける固定の 1 行。
@@ -111,7 +117,13 @@ func (s *Store) routeChildQuestions(ctx context.Context, p childRouteParams) (ch
 		return childRoute{Reason: supervisorNotCalledText(NotStartedRateLimited)}, nil
 	}
 	req := supervisorHandRequest{CycleID: p.CycleID, Target: t, RunID: call.Run.RunID, Decl: p.Decl}
-	out, bad := s.verifyChildQuestionResultIn(jctx, call, p.Questions, p.RunRecordDir)
+	var out *SVOutput
+	var bad string
+	if len(p.DelegateInputs) > 0 {
+		out, bad = s.verifyDelegatedGateResult(jctx, call, p.Questions, p.RunRecordDir, p.DelegateInputs)
+	} else {
+		out, bad = s.verifyChildQuestionResultIn(jctx, call, p.Questions, p.RunRecordDir)
+	}
 	if bad != "" {
 		id, err := s.recordSupervisorChildFailure(ctx, req, nil, bad)
 		if err != nil {
@@ -141,7 +153,11 @@ func (s *Store) routeChildQuestions(ctx context.Context, p childRouteParams) (ch
 				}}, nil
 			}
 		}
-		_, executed, err := s.recordSupervisorAnswer(ctx, req, p.Questions)
+		record := s.recordSupervisorAnswer
+		if len(p.DelegateInputs) > 0 {
+			record = s.recordSupervisorGateAnswer
+		}
+		actionID, executed, err := record(ctx, req, p.Questions)
 		if err != nil {
 			return childRoute{}, err
 		}
@@ -149,7 +165,11 @@ func (s *Store) routeChildQuestions(ctx context.Context, p childRouteParams) (ch
 			// 判断の間に課題が進行中でなくなった。答えを返さず、保留も作らない（保留を作る入口が、進行中でない課題には作らない）。
 			return childRoute{}, nil
 		}
-		return childRoute{Answered: true, Answers: answers}, nil
+		route := childRoute{Answered: true, Answers: answers}
+		if len(p.DelegateInputs) > 0 {
+			route.ActionID = actionID
+		}
+		return route, nil
 	}
 	id, executed, err := s.recordSupervisorChildEscalate(ctx, req)
 	if err != nil {

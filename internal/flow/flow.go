@@ -668,13 +668,14 @@ func Resume(env Env, o ResumeOptions) int {
 		}
 	}
 	launch := launchSettings{PermissionMode: o.PermissionMode, DelegatedRun: o.DelegatedRun}
-	return advance(env, run, eng, req, plugin, launch, unlock, out)
+	return advance(env, run, eng, req, plugin, launch, unlock, out, nil)
 }
 
 // advance は、ランナーのロックを持つ呼び出し元の代わりに、ゲートを解決し（拒否はその場で返す。状態は変えない）、その後の
 // 進行を launch の起動の設定で切り離した runner に渡す。out は状態を読み直して契約の JSON を出し、code を返す。
+// onResolved（nil でよい）は、ゲートの解決を記録できた直後に 1 回呼ぶ。
 func advance(env Env, run *runstate.Run, eng *engine.Engine, req engine.Resolution, plugin Plugin, launch launchSettings,
-	unlock func(), out func(note string, code int) int) int {
+	unlock func(), out func(note string, code int) int, onResolved func()) int {
 	ctx, stop := signalContext()
 	defer stop()
 	st, err := eng.ResolveGate(ctx, req)
@@ -687,6 +688,9 @@ func advance(env Env, run *runstate.Run, eng *engine.Engine, req engine.Resoluti
 		msg := fmt.Sprintf("run %s stopped with an internal error: %v", run.ID, err)
 		logf(env.Stderr, "flywheel flow: %s\n", msg)
 		return out(msg, ExitFailed)
+	}
+	if onResolved != nil {
+		onResolved() // ゲートの解決は記録済み。この後の続きの切り離しの失敗は、解決を取り消さない
 	}
 	if err := saveLaunch(run, launch); err != nil {
 		logf(env.Stderr, "flywheel flow: warning: %v\n", err)

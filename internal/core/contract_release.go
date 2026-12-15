@@ -24,6 +24,9 @@ type contractReleaseSource struct {
 	// ToSupervisor は、スーパーバイザーが先に受ける待ち（waitsForSupervisor）をスーパーバイザーへ回せるとき真
 	// （判断の呼び出しが渡されていて、宣言の supervisor が真。偽ならオーナーの保留へ写す）。
 	ToSupervisor bool
+	// DelegateGates は、人あてのゲートのうち定義が任せた入力を持つ待ち（delegate_inputs）を、保留を作る前に SV へ回せるとき真
+	// （ToSupervisor が真で、宣言の効いているモードが delegated）。偽なら、印があってもオーナーの保留へ写す。
+	DelegateGates bool
 	// Checks・Compare は、統合先へ入れる確かめ（チェック・取り込みだけかの比較・入った中身）の取得の口。nil なら確かめられない。
 	Checks  UpstreamCheckSource
 	Compare UpstreamCompareSource

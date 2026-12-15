@@ -455,6 +455,7 @@ steps:
       - abort: この実行を中止し、失敗で終わります。
       報告が表示されていない場合は、報告を取れていません。実行記録 .flywheel/flow/runs/<実行の識別>/ と flywheel flow status <実行の識別> のコマンドで確かめ、判断に必要な情報がそろうまでは続行しないでください。
     inputs: [follow-decision, abort]
+    delegate_inputs: [follow-decision]               # 任せるモードの SV が先に答えてよい入力（abort は任せない）
     on:
       follow-decision: { goto: fix, with: { failure: $gate.note, note: "" } }  # 人の指示文を修正ステップへ
       abort: { fail: aborted_by_human }

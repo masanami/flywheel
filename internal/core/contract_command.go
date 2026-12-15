@@ -137,6 +137,14 @@ func (s *Store) flowCommandArgs(c *Connector, cmd contractCmd, f contractFill) (
 	case contractCmdApprove:
 		// 入力と添え書きは引数に載せない。flow approve が保留の ID でストアのオーナーの回答を読む。
 		args := append(append(append(base, "approve"), ws...), perm...)
+		if f.SupervisorAction != "" {
+			// SV の答えで任せられた入力の関門を解く。入力と添え書きは、flow approve が対処の記録から読む。
+			args = append(args, "--supervisor-action", f.SupervisorAction)
+			if f.GateOpenedAt != "" {
+				args = append(args, "--gate-opened-at", f.GateOpenedAt)
+			}
+			return append(args, f.RunID), nil
+		}
 		return append(args, "--owner-hold", f.OwnerHold, f.RunID), nil
 	case contractCmdResume:
 		args := append(append(append(base, "resume"), ws...), perm...)

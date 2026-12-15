@@ -110,7 +110,7 @@ func ParseSupervisorHand(s string) (SupervisorHand, bool) {
 // SupervisorActionResult は対処（スーパーバイザーの判断 1 回と、core がその手を実行した結果）の結果。
 type SupervisorActionResult string
 
-// SupervisorActionResult の 3 値。
+// SupervisorActionResult の 4 値。
 const (
 	// ActionExecuted は、手を実行した。
 	ActionExecuted SupervisorActionResult = "executed"
@@ -118,9 +118,13 @@ const (
 	ActionFailed SupervisorActionResult = "failed"
 	// ActionRejected は、実行の直前に状態が変わっていて、手を実行しなかった（理由は SupervisorRejectReason）。
 	ActionRejected SupervisorActionResult = "rejected"
+	// ActionPending は、答えが core の検査を通り、契約のコマンド（flow approve --supervisor-action）で関門を解く途中の値。
+	// 口の結果で executed（関門を解いた）・rejected（口が断った）・failed（コマンドの失敗）へ書き換える。この値のまま残った記録は
+	// 答えによる再開の数えに入らず、仮決めも持たない。
+	ActionPending SupervisorActionResult = "pending"
 )
 
-var supervisorActionResultValues = []SupervisorActionResult{ActionExecuted, ActionFailed, ActionRejected}
+var supervisorActionResultValues = []SupervisorActionResult{ActionExecuted, ActionFailed, ActionRejected, ActionPending}
 
 // SupervisorActionResultValues は対処の結果の閉集合を定義の順に返す（写し）。
 func SupervisorActionResultValues() []SupervisorActionResult {

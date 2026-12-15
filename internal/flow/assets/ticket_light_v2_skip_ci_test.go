@@ -11,13 +11,13 @@ import (
 )
 
 // flywheel#2010（skip_ci_on_push）の範囲は ticket-light-v2 だけ。ほかのフローの定義と、コミット・取り込みの衝突を解く指示文は変えない。
-// 値は、この区切りの前の SHA256SUMS の値（ticket-light-v2.yaml だけが変わる）。
+// 値は、impl 系の 5 つの逸脱のゲートに delegate_inputs を足した（C-162 S1）後の SHA256SUMS の値（ticket-light-v2.yaml だけが skip_ci の区切りで変わる）。
 func TestSkipCIOnPushLeavesTheOtherFlowDefinitionsAndPromptsUnchanged(t *testing.T) {
 	for name, want := range map[string]string{
-		"impl-codex.yaml":             "0c532a4e981d6a91d2e171e2ee2cdb5697c03afebbe474d140edc1a4589d3451",
-		"impl-heavy-codex.yaml":       "722fa676fb4d82dd63aae926269498d9c9f42a8daa9e31e706b087a844708f69",
-		"impl-heavy.yaml":             "258e64b2e359e26b6b67b9cf06ab954de4cd155e777be242c03e2f6736a86297",
-		"impl-minimal.yaml":           "aff01df06be71fbc831a5c61e00c1278f033b08e65fdd7c63a69666384900f89",
+		"impl-codex.yaml":             "63bf971fd29ede7e237f40203330a029484e4ad8f5b754a1f7ec9fbf0e3c0169",
+		"impl-heavy-codex.yaml":       "5535942f81bd8a48930b9c72d947aa1ea3c1f5de8d9690f79b323091eb3d8baa",
+		"impl-heavy.yaml":             "94e964f7f9f31b8279277afa8e481bd39246ee7c97f490e2c39d3c084422f35a",
+		"impl-minimal.yaml":           "d7740ab0d957b5334fbf90190cab21f113c6d1327e418b5feb8d6158184da249",
 		"merge-to-default-codex.yaml": "63f3c5a33177522c3d6cd1822f13caa0297943806d0994a30b304da8021e5b73",
 		"merge-to-default.yaml":       "4c133dcd0fe28ef5d441636a0de52731dbaaf4d98520de40824e6857b275d2a0",
 		"spec-draft-codex.yaml":       "b1990c781dd7b056f1f3905333dfd1aebea98a008084db4f1ea24342dc157152",
