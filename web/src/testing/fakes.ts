@@ -51,6 +51,7 @@ export const emptyStatus = {
   ingestable: null,
   needs_human: {
     budget_exhausted: [],
+    halted_cycles: [],
     challenges: [],
     discrepancies: [],
     operations: [],

@@ -45,7 +45,7 @@ inputs:
 models:
   main: sonnet
   quick: sonnet
-  codex: gpt-6.2-sol                # Codex のレビューのステップ（codex-review）だけが使う
+  codex: gpt-6.3-astra              # Codex のレビューのステップ（codex-review）だけが使う
 efforts:
   main: medium
   quick: low

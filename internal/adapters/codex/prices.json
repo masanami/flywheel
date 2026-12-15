@@ -2,6 +2,12 @@
   "source": "https://developers.openai.com/api/docs/pricing",
   "as_of": "2026-12-01",
   "models": {
+    "gpt-6.3-astra": {
+      "input": 8,
+      "cached_input": 0.4,
+      "cache_write": 10,
+      "output": 40
+    },
     "gpt-6.2-astra": {
       "input": 8,
       "cached_input": 0.4,
