@@ -11,7 +11,7 @@ inputs:
   base_path:    { type: string }                   # 置き換える元の文書の、リポジトリの中の相対のパス（新しい文書なら無し）
   challenge_id: { type: string, required: true }
 models:
-  main: gpt-6.2-sol
+  main: gpt-6.3-astra
 efforts:
   main: xhigh
 limits:
