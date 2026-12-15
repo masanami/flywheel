@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ApiClient } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
-import { CONDITIONS_AFTER_RELEASE_HEADINGS } from "../api/types.gen.ts";
+import {
+  CONDITIONS_AFTER_RELEASE_HEADINGS,
+  type Stuck,
+} from "../api/types.gen.ts";
 import { HOLD_KIND_PARENT_DIRECT } from "../labels.ts";
 import { createMockApi } from "./api.ts";
 import { MockStore } from "./store.ts";
@@ -32,6 +35,9 @@ describe("読み取り（types.gen.ts の形）", () => {
     expect(waiting.length).toBeGreaterThan(0);
     expect(nh.workspaces.map((w) => w.name)).toEqual(["alpha", "beta"]);
     expect(status.needs_human.challenges.map((c) => c.id)).toContain("C-3");
+    const stuck: Stuck[] = status.needs_human.stuck;
+    expect(stuck).toEqual([]);
+    expect(nh.workspaces[0]?.needs_human.stuck).toEqual(stuck);
     const q = await api.questions();
     expect(q.questions.map((x) => x.challenge_id)).toEqual([
       "C-8",
