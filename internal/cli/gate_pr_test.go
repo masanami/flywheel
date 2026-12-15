@@ -4,6 +4,7 @@ package cli_test
 // 一時の git のリポジトリと小さな Go のモジュールで、本物のスクリプトを偽の make・gh・go（list だけ本物へ渡す）で流す。
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -324,21 +325,34 @@ func TestGatePR_TheUIGateAndE2ERunOnlyWhenWebChanges(t *testing.T) {
 	wantCalls(t, r.calls(t), "make ui-check", "make fmt-check vet lint", "make build", "make e2e")
 }
 
-// 品質ゲートの宣言は軽い検査の入口を、昇格の前の検査の宣言はフルのゲートを呼ぶ。
-func TestGateDeclarationsCallTheLightAndTheFullGate(t *testing.T) {
+// タスク用の入口と、昇格時に実際に実行される宣言を確かめる。
+func TestGateDeclarationsCallTheTaskAndPromotionGates(t *testing.T) {
 	t.Parallel()
-	for path, want := range map[string]string{
-		"quality-gate.json":   `{"test": "make gate-pr", "rerun": "make gate-pr-rerun"}`, // rerun: 通らずに終わった後、同じコミットで回し直すときのコマンド（flywheel#1901）
-		"promotion-gate.json": `{"command": ["make", "gate"]}`,
-	} {
-		b, err := os.ReadFile(filepath.Join("..", "..", ".claude-harness", path))
+	read := func(name string, dst any) {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join("..", "..", ".claude-harness", name))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := strings.TrimSpace(string(b)); got != want {
-			t.Errorf("%s = %s, want %s", path, got, want)
+		if err := json.Unmarshal(b, dst); err != nil {
+			t.Fatal(err)
 		}
 	}
+	var quality struct{ Test, Rerun string }
+	read("quality-gate.json", &quality)
+	if quality.Test != "make gate-pr" || quality.Rerun != "make gate-pr-rerun" {
+		t.Fatalf("unexpected quality gate: %+v", quality)
+	}
+	var promotion struct{ Command []string }
+	read("promotion-gate.json", &promotion)
+	if len(promotion.Command) < 2 || promotion.Command[0] != "sh" || promotion.Command[1] != "scripts/gate-pr.sh" {
+		t.Fatalf("unexpected promotion gate: %v", promotion.Command)
+	}
+	r := newGatePRRepo(t)
+	r.change(t, "c/c.go")
+	r.git(t, "commit", "-qam", "integration")
+	r.git(t, "checkout", "-q", "--detach")
+	wantCalls(t, r.calls(t, promotion.Command[2:]...), "make fmt-check vet lint", gatePRTest+"example.com/m/c", "make build")
 }
 
 // ---- 回し直し（make gate-pr-rerun。flywheel#1901） ----
