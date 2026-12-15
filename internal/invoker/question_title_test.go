@@ -11,12 +11,12 @@ import (
 func TestQuestionTitleInstructions(t *testing.T) {
 	for _, j := range []core.JudgmentPoint{core.JudgmentJ1, core.JudgmentJ2, core.JudgmentJ5} {
 		s, err := Instructions(j)
-		if err != nil || !strings.Contains(s, "question_title") || !strings.Contains(s, "判断できず人に問うとき") || j == core.JudgmentJ2 && !strings.Contains(s, "ask") {
+		if err != nil || !strings.Contains(s, "question_title を書く（1〜60文字") || !strings.Contains(s, "判断内容を表す") || !strings.Contains(s, "判断できず人に問うとき") || j == core.JudgmentJ2 && !strings.Contains(s, "ask") {
 			t.Error(j, err)
 		}
 	}
 	b, err := BuildDelegationStdin(DelegationBrief{})
-	if err != nil || !strings.Contains(string(b), "question_title") {
+	if err != nil || !strings.Contains(string(b), "各問いの text とは別に、判断内容を表す短い question_title") {
 		t.Error("delegation", err)
 	}
 }

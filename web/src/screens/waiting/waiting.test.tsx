@@ -151,14 +151,18 @@ it("問いが取得できなくても課題を残し、架空の待ち時間を�
   window.location.hash = "#/a/alpha/waiting";
   installFakes({
     ...fixtures(),
+    "/api/v1/questions": () => new Response("{}", { status: 500 }),
     "/api/v1/needs-human": fleet([
-      { ...answer, wait_started_at: "2026-10-12T07:00:00Z" },
+      { ...challenge, wait_started_at: "2026-10-12T07:00:00Z" },
     ]),
   });
   render(<App />);
   await act(async () => FakeEventSource.latest.open());
   expect(heading()).toHaveTextContent("1 件");
-  const row = await openRow(answer.title);
+  const row = await openRow(challenge.title);
+  expect(headOf(row).querySelector(".waiting-title")?.textContent).toBe(
+    challenge.title,
+  );
   expect(within(row).getByRole("link", { name: "詳細" })).toHaveAttribute(
     "href",
     "#/a/alpha/challenges/C-1",
@@ -1419,6 +1423,7 @@ const challenge = { ...answer, title: "画面の情報を整理する" };
 const prefix = `${"長い共通の背景です。".repeat(10)}\n\n`;
 const example = (n: number) => ({
   ...q(`H-${n}`),
+  spec_draft_questions: null,
   task_id: `T-${6 + n}`,
   check: `chk-${n}`,
   question_title: n === 1 ? "お知らせを表示するか" : "履歴を保存するか",
@@ -1501,9 +1506,10 @@ it.each([true, false])(
     const a = { ...example(1), awaiting_human: first };
     const b = { ...example(2), supervisor_findings: null };
     const { row, group } = await showQuestions([a, b]);
-    expect(heading()).toHaveTextContent("1 件");
+    expect(heading()).toHaveTextContent(/1 件$/);
+    expect(screen.getByTestId("top-waiting-count").textContent).toBe("1");
     expect(within(count()).getByTestId("waiting-count")).toHaveTextContent("1");
-    expect(headOf(row)).toHaveTextContent(
+    expect(headOf(row).querySelector(".waiting-title")?.textContent).toBe(
       first ? a.question_title : b.question_title,
     );
     expect(headOf(row)).toHaveTextContent(first ? "30 分待ち" : "5 分待ち");
@@ -1530,18 +1536,41 @@ it.each([true, false])(
       expect(g.getByTestId("question-waited")).toHaveTextContent(
         h === a ? "30 分待ち" : "5 分待ち",
       );
+      const block = row.querySelector(
+        `.waiting-questions > [data-hold="${h.hold_id}"]`,
+      );
+      const other = h === a ? b : a;
+      expect(block?.textContent?.split(h.question)).toHaveLength(2);
+      expect(block?.textContent).not.toContain(
+        other.question.slice(prefix.length),
+      );
+      expect(block?.textContent).not.toContain(other.supervisor_recommendation);
+      if (first)
+        expect(g.getByRole("heading", { level: 3 }).textContent).toBe(
+          h.question_title,
+        );
       expect(g.getByText(h.supervisor_recommendation)).toBeVisible();
+      for (const o of h.options) {
+        const item = block?.querySelector(`[data-option="${o.id}"]`);
+        expect(item?.textContent).toBe(
+          o.label + (o.label === o.description ? "" : o.description),
+        );
+      }
       expect(Boolean(g.queryByText(a.supervisor_findings))).toBe(h === a);
       expect(
         g.getAllByTestId("hold-option-button").map((el) => el.textContent),
       ).toEqual(h.options.map((o) => o.label));
-      expect(g.getByRole("link")).toHaveAttribute(
-        "href",
-        `#/a/alpha/challenges/C-1/tasks/${h.task_id}`,
-      );
+      expect(
+        g.getByRole("link", { name: `タスク ${h.task_id} の詳細` }),
+      ).toHaveAttribute("href", `#/a/alpha/challenges/C-1/tasks/${h.task_id}`);
     }
-    for (const el of row.querySelectorAll(".waiting-question-body"))
+    for (const el of row.querySelectorAll(".waiting-question-body")) {
       expect(el.closest("a,[role=link]")).toBeNull();
+      expect(el.querySelector("a,[role=link]")).toBeNull();
+    }
+    expect(
+      row.querySelectorAll('a[href="#/a/alpha/challenges/C-1"]'),
+    ).toHaveLength(1);
     expect(within(row).getByRole("link", { name: "詳細" })).toHaveAttribute(
       "href",
       "#/a/alpha/challenges/C-1",
@@ -1572,8 +1601,17 @@ it.each([
     fireEvent.click(headOf(row));
     if (mode === "旧形式")
       expect(row.textContent?.split(a.question)).toHaveLength(2);
-    if (mode === "下書き混在")
+    if (mode === "下書き混在") {
       expect(group("H-3").queryByRole("button")).toBeNull();
+      expect(
+        group("H-1").getByRole("button", { name: "いいえ" }),
+      ).toBeEnabled();
+    }
+    expect(group("H-1").getByRole("button", { name: "はい" })).toBeEnabled();
+    expect(group("H-1").getByRole("link")).toHaveAttribute(
+      "href",
+      "#/a/alpha/challenges/C-1/tasks/T-7",
+    );
     if (mode === "一部選択不可")
       expect(group("H-2").queryByRole("button", { name: "はい" })).toBeNull();
     const g = group(id);
@@ -1582,7 +1620,6 @@ it.each([
     data.questions = [id === "H-1" ? b : a];
     const send = g.getByTestId("hold-confirm-send");
     await act(async () => {
-      fireEvent.click(send);
       fireEvent.click(send);
     });
     expect(posts()).toHaveLength(1);
@@ -1596,6 +1633,9 @@ it.each([
       id === "H-1" ? b.question_title : a.question_title,
     );
     expect(row.querySelector(`[data-hold="${id}"]`)).toBeNull();
+    expect(row.textContent).not.toContain(
+      id === "H-1" ? a.question : b.question,
+    );
   },
 );
 
@@ -1616,7 +1656,18 @@ it.each(["全体", "回答後", "409", "空", "対象外"])(
     const { row, group, data, refresh } = await showQuestions(qs);
     fireEvent.click(headOf(row));
     expect(headOf(row)).toHaveTextContent("ほか 2 件の問い");
+    expect(headOf(row)).toHaveTextContent("30 分待ち");
     for (const h of qs) {
+      const g = group(h.hold_id);
+      expect(g.getByTestId("question-waited")).toBeVisible();
+      for (const o of h.options)
+        expect(g.getByRole("button", { name: o.label })).toBeVisible();
+      if (h.task_id)
+        expect(g.getByRole("link")).toHaveAttribute(
+          "href",
+          `#/a/alpha/challenges/C-1/tasks/${h.task_id}`,
+        );
+      else expect(g.queryByRole("link")).toBeNull();
       expect(row.textContent).toContain(h.question);
       expect(row.textContent).toContain(h.question_title);
     }
@@ -1626,6 +1677,14 @@ it.each(["全体", "回答後", "409", "空", "対象外"])(
     expect(row).toHaveTextContent("はい。履歴を残すため");
     fireEvent.click(group("H-2").getByRole("button", { name: "はい" }));
     expect(group("H-2").getByTestId("hold-confirm")).toBeVisible();
+    let finishOld: ((response: Response) => void) | undefined;
+    if (mode === "409") {
+      data.pending = new Promise((resolve) => {
+        finishOld = resolve;
+      });
+      await refresh();
+      data.pending = null;
+    }
     data.fail = !["空", "対象外"].includes(mode);
     data.questions =
       mode === "空" ? [] : qs.map((h) => ({ ...h, awaiting_human: false }));
@@ -1636,7 +1695,20 @@ it.each(["全体", "回答後", "409", "空", "対象外"])(
         fireEvent.click(group("H-1").getByTestId("hold-confirm-send"));
       });
     } else await refresh();
-    expect(headOf(row)).toHaveTextContent(challenge.title);
+    if (finishOld) {
+      expect(row.querySelector(".waiting-questions")).toBeNull();
+      const finish = finishOld;
+      await act(async () =>
+        finish(Response.json({ questions: qs, unreadable_workspaces: [] })),
+      );
+    }
+    expect(headOf(row).querySelector(".waiting-title")?.textContent).toBe(
+      challenge.title,
+    );
+    expect(row.textContent).not.toMatch(
+      /分待ち|時間待ち|対話の欄で答える|この内容で答える/,
+    );
+    expect(within(row).getByRole("link")).toHaveTextContent("詳細");
     expect(
       row.querySelector(
         ".waiting-questions,.waiting-time,.waiting-body button",
@@ -1657,6 +1729,7 @@ it.each(["全体", "回答後", "409", "空", "対象外"])(
     data.questions = [example(2)];
     await refresh();
     expect(row.textContent).toContain(example(2).question);
+    expect(row.textContent).not.toContain("背景色の指定がありません。");
     expect(row.textContent).not.toContain(example(1).question);
   },
 );
@@ -1665,12 +1738,20 @@ it("同じ見出しは展開内でタスクと保留を区別し、保留消失�
   const a = example(1);
   const b = { ...a, hold_id: "H-2" };
   const { row, group, data, refresh, posts } = await showQuestions(
-    [a, b, { ...a, hold_id: "H-3", task_id: "T-8" }],
+    [a, { ...b, task_id: "T-8" }],
     a.question_title,
   );
   expect(headOf(row).textContent?.split(a.question_title)).toHaveLength(2);
   expect(headOf(row).textContent).not.toMatch(/T-|H-/);
   fireEvent.click(headOf(row));
+  expect(group("H-1").getByRole("heading", { level: 3 })).toHaveTextContent(
+    "T-7",
+  );
+  expect(group("H-2").getByRole("heading", { level: 3 })).toHaveTextContent(
+    "T-8",
+  );
+  data.questions = [a, b, { ...a, hold_id: "H-3", task_id: "T-8" }];
+  await refresh();
   expect(group("H-1").getByRole("heading", { level: 3 })).toHaveTextContent(
     /T-7.*H-1/,
   );
@@ -1728,7 +1809,13 @@ it("409で照合値を読み直し、再選択と再確認を待つ", async () =
   choose();
   fireEvent.click(screen.getByTestId("hold-confirm-send"));
   await screen.findByText("変更後");
-  expect(screen.getByTestId("hold-changed")).toBeVisible();
+  expect(screen.getByTestId("hold-changed")).toHaveTextContent(
+    "問いか選択肢が変わっていました",
+  );
+  expect(JSON.parse(posts()[0]?.body ?? "{}")).toEqual({
+    option: "o1",
+    check: "chk-1",
+  });
   expect(screen.queryByTestId("waiting-done")).toBeNull();
   expect(screen.queryByTestId("hold-confirm")).toBeNull();
   choose();
@@ -1751,10 +1838,14 @@ it("照合値とbuttonの両方が有効なときだけ押せ、ほかの選択�
   for (const check of [undefined, null, "", 123]) {
     data.questions = [example(1), { ...b, check }];
     await refresh();
-    expect(group("H-1").getAllByTestId("hold-option-button")).toHaveLength(2);
+    for (const name of ["はい", "いいえ"])
+      expect(group("H-1").getByRole("button", { name })).toBeEnabled();
     const g = group("H-2");
     expect(g.queryByTestId("hold-option-button")).toBeNull();
-    expect(g.getAllByText("対話で伝えてください")).toHaveLength(2);
+    for (const name of ["はい", "いいえ"])
+      expect(g.getByText(name).closest("li")).toHaveTextContent(
+        "対話で伝えてください",
+      );
     expect(g.getByText("別の案")).toBeVisible();
     expect(g.getByText("いいえ")).toBeVisible();
     fireEvent.click(g.getByTestId("answer-in-chat"));
@@ -1764,27 +1855,30 @@ it("照合値とbuttonの両方が有効なときだけ押せ、ほかの選択�
       ).toHaveFocus(),
     );
   }
+  const a = example(1);
   for (const button of [undefined, null, false]) {
     data.questions = [
       {
-        ...b,
-        options: b.options.map((o) => ({
+        ...a,
+        options: a.options.map((o) => ({
           ...o,
           button: o.label === "はい" ? true : button,
         })),
       },
     ];
     await refresh();
-    expect(group("H-2").getByTestId("hold-option-button")).toHaveTextContent(
+    expect(group("H-1").getByTestId("hold-option-button")).toHaveTextContent(
       "はい",
     );
-    expect(group("H-2").getByText("対話で伝えてください")).toBeVisible();
+    expect(
+      group("H-1").getByText("対話で伝えてください").closest("li"),
+    ).toHaveTextContent("いいえ");
     data.questions = [
-      { ...b, options: b.options.map((o) => ({ ...o, button })) },
+      { ...a, options: a.options.map((o) => ({ ...o, button })) },
     ];
     await refresh();
-    expect(group("H-2").queryByTestId("hold-option-button")).toBeNull();
-    fireEvent.click(group("H-2").getByTestId("answer-in-chat"));
+    expect(group("H-1").queryByTestId("hold-option-button")).toBeNull();
+    fireEvent.click(group("H-1").getByTestId("answer-in-chat"));
     await waitFor(() =>
       expect(
         screen.getByRole("textbox", { name: "オーケストレーターへの文" }),
@@ -1805,10 +1899,17 @@ it("下書きの0件と2件は詳細へ案内し、失敗の保留は行内で�
     }),
   ]);
   fireEvent.click(headOf(row));
+  expect(within(row).getByRole("link", { name: "詳細" })).toHaveAttribute(
+    "href",
+    "#/a/alpha/challenges/C-1",
+  );
+  expect(
+    row.querySelectorAll('a[href="#/a/alpha/challenges/C-1"]'),
+  ).toHaveLength(1);
   for (const id of ["H-3", "H-4"]) {
     expect(group(id).queryByRole("button")).toBeNull();
     expect(group(id).getByTestId("spec-draft-pointer")).toHaveTextContent(
-      /詳細.*個別.*保留/,
+      /詳細.*個別の設問と推奨を読み、保留単位で答えてください/,
     );
   }
   expect(group("H-3").getByTestId("spec-draft-pointer")).not.toHaveTextContent(
@@ -1821,24 +1922,40 @@ it("下書きの0件と2件は詳細へ案内し、失敗の保留は行内で�
 });
 
 it.each([
-  "1. お知らせ\n案：数秒・常時\n推奨：数秒表示する。すぐ気付けるため\n2. 履歴\n案：残す・消す\n推奨：履歴を残す。翌日も確認できるため",
+  "要約: 表示と保存の判断が必要\n1. [scope] 表示時間を決めてください\n   選択肢: 数秒表示する / 表示しない\n   推奨: 数秒表示する。すぐ気付けるため\n2. [minor] 履歴の扱いを決めてください\n   選択肢: 履歴を残す / 破棄する\n   推奨: 履歴を残す。翌日も確認できるため",
   "分ける理由\n画面と保存処理を独立に出荷できるため\n推奨：この案で分ける",
 ])(
   "報告と分割案の推奨を本文のまま1回表示し、回答を推定しない（%s）",
   async (question) => {
     const { row, group } = await showQuestions([
-      q("H-1", { question, options: [], task_id: "T-7" }),
+      q("H-1", {
+        question,
+        question_title: question.startsWith("要約")
+          ? "表示時間を決めるか（ほか1問）"
+          : "この課題を複数の課題に分けるか",
+        options: [],
+        task_id: "T-7",
+      }),
     ]);
-    expect(headOf(row)).not.toHaveTextContent("ほか");
+    expect(headOf(row)).not.toHaveTextContent("ほか 1 件の問い");
     fireEvent.click(headOf(row));
+    expect(row.querySelector(".waiting-question-body")?.textContent).toBe(
+      question,
+    );
     for (const line of question.split("\n"))
       expect(row.textContent?.split(line)).toHaveLength(2);
     expect(group("H-1").queryByTestId("hold-supervisor")).toBeNull();
     expect(group("H-1").getByRole("button")).toHaveTextContent(
       "対話の欄で答える",
     );
-    expect(group("H-1").getByRole("link")).toHaveTextContent(
-      "タスク T-7 の詳細",
+    expect(
+      group("H-1").getByRole("link", { name: "タスク T-7 の詳細" }),
+    ).toHaveAttribute("href", "#/a/alpha/challenges/C-1/tasks/T-7");
+    fireEvent.click(group("H-1").getByTestId("answer-in-chat"));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("textbox", { name: "オーケストレーターへの文" }),
+      ).toHaveFocus(),
     );
   },
 );
@@ -1871,8 +1988,10 @@ it("先頭の代替見出しにIDを重ねず、保留の減少で残数を更�
       .map((h) => h.textContent),
   ).toEqual(["タスク T-7 の問い", "履歴を保存するか"]);
   fireEvent.click(group("H-2").getByRole("button", { name: "はい" }));
+  expect(group("H-2").getByTestId("hold-confirm")).toBeVisible();
   data.questions = [a];
   await refresh();
+  expect(group("H-1").getByRole("button", { name: "はい" })).toBeVisible();
   expect(row.querySelector("[role=alertdialog]")).toBeNull();
   expect(posts()).toHaveLength(0);
 });
@@ -1894,7 +2013,11 @@ it.each([200, 409])(
       reply = resolve;
     });
     fireEvent.click(group("H-1").getByRole("button", { name: "はい" }));
-    fireEvent.click(screen.getByTestId("hold-confirm-send"));
+    const send = screen.getByTestId("hold-confirm-send");
+    act(() => {
+      fireEvent.click(send);
+      fireEvent.click(send);
+    });
     const button = group("H-1").getByRole("button", { name: "はい" });
     expect(button).toBeDisabled();
     fireEvent.click(button);
@@ -1917,31 +2040,35 @@ it.each([200, 409])(
   },
 );
 
-it("単問は閉じると見出しと課題名だけになり、開くと本文を1回読める", async () => {
-  const a = example(1);
-  const { row } = await showQuestions([a]);
-  expect(headOf(row).querySelector(".waiting-title")).toHaveTextContent(
-    a.question_title,
-  );
-  expect(headOf(row).querySelector(".waiting-sub")).toHaveTextContent(
-    challenge.title,
-  );
-  expect(row.textContent).not.toMatch(
-    /背景|数秒|気付けた|見落とし|はい|いいえ/,
-  );
-  expect(row.querySelector("a,.waiting-body")).toBeNull();
-  fireEvent.click(headOf(row));
-  expect(row.textContent?.split(a.question_title)).toHaveLength(2);
-  expect(row.textContent?.split(a.question)).toHaveLength(2);
-  expect(within(row).getByTestId("question-waited")).toHaveTextContent(
-    "30 分待ち",
-  );
-  expect(
-    within(row)
-      .getAllByTestId("hold-option-button")
-      .map((b) => b.textContent),
-  ).toEqual(["はい", "いいえ"]);
-});
+it.each([challenge.title, example(1).question_title])(
+  "単問は閉じると見出しと課題名だけになり、開くと本文を1回読める（%s）",
+  async (title) => {
+    const a = example(1);
+    const { row } = await showQuestions([a], title);
+    expect(headOf(row).querySelector(".waiting-title")).toHaveTextContent(
+      a.question_title,
+    );
+    if (title === challenge.title)
+      expect(headOf(row).querySelector(".waiting-sub")).toHaveTextContent(
+        challenge.title,
+      );
+    expect(row.textContent).not.toMatch(
+      /背景|数秒|気付けた|見落とし|はい|いいえ/,
+    );
+    expect(row.querySelector("a,.waiting-body")).toBeNull();
+    fireEvent.click(headOf(row));
+    expect(row.textContent?.split(a.question_title)).toHaveLength(2);
+    expect(row.textContent?.split(a.question)).toHaveLength(2);
+    expect(within(row).getByTestId("question-waited")).toHaveTextContent(
+      "30 分待ち",
+    );
+    expect(
+      within(row)
+        .getAllByTestId("hold-option-button")
+        .map((b) => b.textContent),
+    ).toEqual(["はい", "いいえ"]);
+  },
+);
 
 it("問いだけを読み直した後でも、進行中の課題一覧から外れた行は消える", async () => {
   window.location.hash = "#/a/alpha/waiting";
@@ -1974,3 +2101,59 @@ it("問いだけを読み直した後でも、進行中の課題一覧から外�
   expect(screen.queryByTestId("waiting-rows")).toBeNull();
   expect(heading()).toHaveTextContent("0 件");
 });
+
+it.each([
+  ["全体（H-1のみ）", true, true],
+  ["全体", true, true],
+  ["全体", false, true],
+  ["回答後", false, true],
+  ["回答後", true, false],
+] as const)(
+  "回答前後の取得が逆順に完了しても後発の表示を保つ（先発%s 成功%s 後発成功%s）",
+  async (first, oldOK, newOK) => {
+    const a = example(1);
+    const b = example(2);
+    const { row, group, data, refresh } = await showQuestions([a, b]);
+    fireEvent.click(headOf(row));
+    const answerFirst = async () => {
+      fireEvent.click(group("H-1").getByRole("button", { name: "はい" }));
+      await act(async () => {
+        fireEvent.click(group("H-1").getByTestId("hold-confirm-send"));
+      });
+    };
+    let finish!: (r: Response) => void;
+    data.pending = new Promise((resolve) => {
+      finish = resolve;
+    });
+    if (first.startsWith("全体")) await refresh();
+    else await answerFirst();
+    data.pending = null;
+    data.fail = !newOK;
+    data.questions = [b];
+    if (first.startsWith("全体")) await answerFirst();
+    else await refresh();
+    const check = () => {
+      expect(headOf(row).querySelector(".waiting-title")?.textContent).toBe(
+        newOK ? b.question_title : challenge.title,
+      );
+      expect(
+        Array.from(
+          row.querySelectorAll(".waiting-question-body"),
+          (el) => el.textContent,
+        ),
+      ).toEqual(newOK ? [b.question] : []);
+    };
+    check();
+    await act(async () =>
+      finish(
+        oldOK
+          ? Response.json({
+              questions: first === "全体（H-1のみ）" ? [a] : [a, b],
+              unreadable_workspaces: [],
+            })
+          : new Response("{}", { status: 500 }),
+      ),
+    );
+    check();
+  },
+);

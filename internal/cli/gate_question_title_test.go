@@ -83,7 +83,7 @@ func checkStoredGate(t *testing.T, ws string, run *runstate.Run, name, title str
 	if !slices.Equal(a.Options, g.Inputs) || !strings.Contains(a.Text, g.RequestedAction) {
 		t.Fatalf("gate=%+v action=%+v", g, a)
 	}
-	if name == "quality-failed" && (a.Text != "本文 [gate quality-failed, unit main; choices: a|b]" || !slices.Equal(a.Options, []string{"a", "b"})) {
+	if name == "quality-failed" && (a.Text != "表示時間を決めてください [gate quality-failed, unit main; choices: a|b]" || !slices.Equal(a.Options, []string{"a", "b"})) {
 		t.Fatalf("user gate action=%+v", a)
 	}
 	if title != "" {
@@ -155,7 +155,7 @@ steps:
     kind: gate
     type: input
     decider: any
-    requested_action: 本文
+    requested_action: 表示時間を決めてください
     inputs: [a, b]
     on: {a: done, b: done}
 `
@@ -165,7 +165,7 @@ steps:
 		{"blank", `"　 "`, ""},
 		{"newline", `"表示を\n続けるか"`, ""},
 		{"too long", `"` + strings.Repeat("あ", 61) + `"`, ""},
-		{"same as body", `"　本文　"`, ""},
+		{"same as body", `"　表示時間を決めてください　"`, ""},
 		{"number", "123", ""},
 		{"array", `["案"]`, ""},
 	} {
