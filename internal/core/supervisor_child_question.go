@@ -78,7 +78,7 @@ func (s *Store) routeQuestionsToSupervisor(ctx context.Context, dc *delegationCo
 	}
 	questions := make([]ChildQuestion, len(report.Questions))
 	for i, q := range report.Questions {
-		questions[i] = ChildQuestion{Question: q.Text, Options: q.Options}
+		questions[i] = ChildQuestion{Question: q.Text, Options: q.Options, Recommendation: q.Recommendation}
 	}
 	return s.routeChildQuestions(ctx, childRouteParams{
 		Ctx: jctx, Decl: decl, Judgment: env.In.Judgment, CycleID: env.In.CycleID, Cycle: env.Cycle,
@@ -120,9 +120,9 @@ func (s *Store) routeChildQuestions(ctx context.Context, p childRouteParams) (ch
 	var out *SVOutput
 	var bad string
 	if len(p.DelegateInputs) > 0 {
-		out, bad = s.verifyDelegatedGateResult(jctx, call, p.Questions, p.RunRecordDir, p.DelegateInputs)
+		out, bad = s.verifyDelegatedGateResult(jctx, call, p.Questions, p.RunRecordDir, p.DelegateInputs, isDelegatedMode(p.Decl))
 	} else {
-		out, bad = s.verifyChildQuestionResultIn(jctx, call, p.Questions, p.RunRecordDir)
+		out, bad = s.verifyChildQuestionResultIn(jctx, call, p.Questions, p.RunRecordDir, isDelegatedMode(p.Decl))
 	}
 	if bad != "" {
 		id, err := s.recordSupervisorChildFailure(ctx, req, nil, bad)
@@ -193,11 +193,29 @@ func (s *Store) callChildQuestionJudgment(ctx context.Context, p childRouteParam
 		// 実行の記録の中身の意味は、既存の区画「実行の記録」と混ぜない（別の区画にする）。
 		sections = append(sections, JudgmentDataSection{Label: runRecordLocationSectionLabel, Content: p.RunRecordDir})
 	}
+	sections = appendAutonomyModeSection(sections, p.Decl)
 	return s.invokeSupervisorJudgment(ctx, p.Decl, p.Judgment, p.CycleID, p.Cycle, t.ChallengeID, t.TaskID, sections, offered)
 }
 
 // runRecordLocationSectionLabel は、run_record_basis が真の待ちで判断点へ渡す区画の見出し（指示文 sv.md が同じ語で呼ぶ）。
 const runRecordLocationSectionLabel = "その待ちの実行の記録の場所"
+
+// autonomyModeSectionLabel は、任せるモードのときだけ判断点へ渡す区画の見出し（指示文 sv.md が同じ語で呼ぶ）。中身は autonomyModeSectionDelegated。
+const (
+	autonomyModeSectionLabel     = "自走のモード"
+	autonomyModeSectionDelegated = "任せる"
+)
+
+// isDelegatedMode は、宣言の効いているモードが任せる（delegated）か。宣言が無い（nil）ときは偽。
+func isDelegatedMode(decl *AgentDeclaration) bool { return decl.Mode() == AutonomyDelegated }
+
+// appendAutonomyModeSection は、モードが任せるときだけ、区画「自走のモード」を足す（標準・控えめでは入力を変えない）。
+func appendAutonomyModeSection(sections []JudgmentDataSection, decl *AgentDeclaration) []JudgmentDataSection {
+	if !isDelegatedMode(decl) {
+		return sections
+	}
+	return append(sections, JudgmentDataSection{Label: autonomyModeSectionLabel, Content: autonomyModeSectionDelegated})
+}
 
 // formatChildQuestionHoldReason は、判断点を呼べなかった理由を、保留の問いの先頭へ付けた文にする。
 func formatChildQuestionHoldReason(reason, question string) string {

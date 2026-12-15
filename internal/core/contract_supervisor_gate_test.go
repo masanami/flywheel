@@ -176,7 +176,7 @@ func TestDelegatedGate_AnswerResolvesTheGateAndLeavesAProvisionalDecision(t *tes
 	if f.count(t, `SELECT COUNT(*) FROM hold`) != 0 || f.status(t, f.cid) != StatusInProgress || len(reps) != 1 || reps[0].Held {
 		t.Errorf("holds = %d status = %s reports = %+v, want no hold and still in progress", f.count(t, `SELECT COUNT(*) FROM hold`), f.status(t, f.cid), reps)
 	}
-	if n := f.count(t, `SELECT COUNT(*) FROM provisional_decision WHERE kind = 'answer' AND status = 'pending' AND decision = 'follow-decision' AND supervisor_action_id = `+id); n != 1 {
+	if n := f.count(t, `SELECT COUNT(*) FROM provisional_decision WHERE kind = 'answer' AND status = 'pending' AND decision = 'follow-decision' AND by_recommendation = 0 AND supervisor_action_id = `+id); n != 1 { // AC-3dccf420: 逸脱の待ちへの答えの仮決めは、推奨による印が偽
 		t.Errorf("provisional decisions pointing at the action = %d, want 1", n)
 	}
 	if got := f.count(t, `SELECT COUNT(*) FROM provisional_decision`); got != 1 {

@@ -61,7 +61,12 @@ func (s *Store) recordSupervisorAnswerAs(ctx context.Context, req supervisorHand
 		if err != nil || !executed || result != ActionExecuted {
 			return err
 		}
-		return recordProvisionalDecisions(ctx, tx, id, nil)
+		// 任せるモードで推奨と同じ答え（＝根拠の件数の検査を外した答え。checkChildAnswers と同じ判定）の仮決めに、推奨による印を付ける。
+		byRecommendation := make([]bool, len(questions))
+		for i, q := range questions {
+			byRecommendation[i] = isDelegatedMode(req.Decl) && childAnswerMatchesRecommendation(q, answers[i].Answer)
+		}
+		return recordProvisionalDecisions(ctx, tx, id, nil, byRecommendation)
 	})
 	if err != nil {
 		return 0, false, classifyReadWriteErr(err)

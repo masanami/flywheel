@@ -88,11 +88,13 @@ type ProvisionalDecision struct {
 	QuestionIndex *int
 	Kind          ProvisionalKind
 	// Questions は確かめるときに読む「何についての判断か」の文の並び（種類ごとの中身は仕様の文書）。
-	Questions  []string
-	Decision   string
-	Basis      []SupervisorBasis
-	RecordedAt time.Time
-	Status     ProvisionalStatus
+	Questions []string
+	Decision  string
+	Basis     []SupervisorBasis
+	// ByRecommendation は、任せるモードで推奨と同じ答えとして、根拠の件数の検査を外して受けた答えの仮決めなら真（C-162 S2）。
+	ByRecommendation bool
+	RecordedAt       time.Time
+	Status           ProvisionalStatus
 	// ConfirmedAt 以下は確かめた後だけ値を持つ（未確認では nil）。ConfirmedSession・ConfirmedQuote は方式 relayed のときだけ。
 	ConfirmedAt      *time.Time
 	ConfirmedRoute   *string
@@ -103,10 +105,11 @@ type ProvisionalDecision struct {
 
 // provisionalRow は挿入する 1 行。
 type provisionalRow struct {
-	questionIndex *int
-	kind          ProvisionalKind
-	questions     []string
-	decision      string
+	questionIndex    *int
+	kind             ProvisionalKind
+	questions        []string
+	decision         string
+	byRecommendation bool
 }
 
 // withNote は決めたことの文に、添え書きが空でなければ改行を挟んで足す。
@@ -119,8 +122,9 @@ func withNote(decision, note string) string {
 
 // recordProvisionalDecisions は、書いたばかりの対処の記録 actionID から、仮決めの行を tx の中で書く（唯一の書き込み口）。
 // 結果が executed でない記録・手が無い記録・手が対象の表に無い記録では、何も書かない。remaining は proceed の行だけが使う
-// （残っていた下書きの問いの文の全部）。誤りは、呼び出し側のトランザクションを巻き戻すために返す。
-func recordProvisionalDecisions(ctx context.Context, tx *sql.Tx, actionID int64, remaining []string) error {
+// （残っていた下書きの問いの文の全部）。byRecommendation は種類 answer の行だけが使う（i 番目の問いの答えが、根拠の件数の検査を外して受けた
+// 推奨と同じ答えなら真。nil・範囲外は偽。ほかの種類の行は常に偽）。誤りは、呼び出し側のトランザクションを巻き戻すために返す。
+func recordProvisionalDecisions(ctx context.Context, tx *sql.Tx, actionID int64, remaining []string, byRecommendation []bool) error {
 	list, err := querySupervisorActions(ctx, tx, `WHERE id = ?`, actionID)
 	if err != nil {
 		return err
@@ -141,7 +145,8 @@ func recordProvisionalDecisions(ctx context.Context, tx *sql.Tx, actionID int64,
 	case ProvisionalKindAnswer:
 		for i, q := range a.Questions {
 			idx := i
-			rows = append(rows, provisionalRow{questionIndex: &idx, kind: kind, questions: []string{q.Question}, decision: q.Answer})
+			rows = append(rows, provisionalRow{questionIndex: &idx, kind: kind, questions: []string{q.Question}, decision: q.Answer,
+				byRecommendation: i < len(byRecommendation) && byRecommendation[i]})
 		}
 	case ProvisionalKindProceed:
 		rows = append(rows, provisionalRow{kind: kind, questions: remaining, decision: withNote(provisionalDecisionProceed, a.Note)})
@@ -185,16 +190,16 @@ func recordProvisionalDecisions(ctx context.Context, tx *sql.Tx, actionID int64,
 			idx = *r.questionIndex
 		}
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO provisional_decision (challenge_id, task_id, supervisor_action_id, question_index, kind, questions, decision, basis, recorded_at, status)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
-			cid, taskID, a.ID, idx, string(r.kind), string(questionsJSON), r.decision, string(basisJSON), formatTimestamp(a.CreatedAt)); err != nil {
+			`INSERT INTO provisional_decision (challenge_id, task_id, supervisor_action_id, question_index, kind, questions, decision, basis, by_recommendation, recorded_at, status)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+			cid, taskID, a.ID, idx, string(r.kind), string(questionsJSON), r.decision, string(basisJSON), r.byRecommendation, formatTimestamp(a.CreatedAt)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-const provisionalColumns = `p.id, p.challenge_id, c.title, p.task_id, p.supervisor_action_id, p.question_index, p.kind, p.questions, p.decision, p.basis, p.recorded_at,
+const provisionalColumns = `p.id, p.challenge_id, c.title, p.task_id, p.supervisor_action_id, p.question_index, p.kind, p.questions, p.decision, p.basis, p.by_recommendation, p.recorded_at,
 	p.status, p.confirmed_at, p.confirmed_route, p.confirmed_method, p.confirmed_session, p.confirmed_quote`
 
 func queryProvisionalDecisions(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]ProvisionalDecision, error) {
@@ -214,7 +219,7 @@ func queryProvisionalDecisions(ctx context.Context, tx *sql.Tx, where string, ar
 			confirmedAt, route, method         sql.NullString
 			session, quote                     sql.NullString
 		)
-		if err := rows.Scan(&id, &cid, &d.ChallengeTitle, &taskID, &d.SupervisorActionID, &idx, &kind, &questions, &d.Decision, &basis, &at,
+		if err := rows.Scan(&id, &cid, &d.ChallengeTitle, &taskID, &d.SupervisorActionID, &idx, &kind, &questions, &d.Decision, &basis, &d.ByRecommendation, &at,
 			&status, &confirmedAt, &route, &method, &session, &quote); err != nil {
 			return nil, err
 		}

@@ -34,6 +34,9 @@ type specSupervision struct {
 	// answers は記録の答えの一覧へ足す答え、remaining はオーナーへ上げる問い（空なら保留を作らない）。
 	answers   []SpecDraftAnswer
 	remaining []SpecDraftQuestion
+	// byRecommendation は answers と同じ並び（null を除いた答えの並び＝最後の対処の記録の questions と同じ順）で、その答えが、任せるモードで推奨と同じ番号の
+	// 答え（根拠の件数の検査を外して受けた答え）かを持つ。仮決めの印（provisional_decision.by_recommendation）になる。
+	byRecommendation []bool
 	// proceed が真なら、保留を作らずに記録を済みにする（止まり方 spec_attempt_limit の手 proceed）。
 	proceed bool
 	// notCalled は、呼び直しを呼べなかったときの理由の文（保留の問いの文に書く。空なら書かない）。
@@ -148,7 +151,7 @@ func (s *Store) callSpecSupervisor(ctx context.Context, in ContractPollInput, en
 		scope := specBasisScopeFor(in.ConnDecl, end.draft.Repo)
 		out, flaw = inspectSpecQuestionOutput(call.Run, call.Offered, questions, func(path string) bool {
 			return specBasisCounts(s.workspace, scope, path)
-		})
+		}, isDelegatedMode(in.AgentDecl))
 	}
 	out, bad := s.finishSupervisorVerify(ctx, call, out, flaw)
 	return &specSVTry{runID: call.Run.RunID, out: out, bad: bad, retryable: flaw != nil && flaw.BadOutput}, "", nil
@@ -190,6 +193,7 @@ func (sv *specSupervision) apply(attempts int, questions []SpecDraftQuestion, tr
 		sv.answers = append(sv.answers, SpecDraftAnswer{Kind: SpecDraftAnswerKindAnswer, Attempt: attempts,
 			Question: q.Question, Answer: text, By: supervisorActorName, Basis: places})
 		answered = append(answered, SupervisorQuestion{Question: q.Question, Answer: text, Basis: a.Basis})
+		sv.byRecommendation = append(sv.byRecommendation, isDelegatedMode(sv.req.Decl) && specAnswerMatchesRecommendation(q, a))
 		basis = append(basis, a.Basis...)
 	}
 	action := sv.input(try.runID, HandAnswer, out.Findings, out.Note, basis, ActionExecuted)
@@ -234,7 +238,12 @@ func (s *Store) writeSpecSupervisionActions(ctx context.Context, tx *sql.Tx, sv 
 		for k, q := range sv.questions {
 			remaining[k] = q.Question
 		}
-		if err := recordProvisionalDecisions(ctx, tx, id, remaining); err != nil {
+		var byRecommendation []bool
+		if i == len(actions)-1 {
+			// 答えを持つ記録は最後の 1 件だけ（呼び直しの前の記録は failed で、仮決めを書かない）。
+			byRecommendation = sv.byRecommendation
+		}
+		if err := recordProvisionalDecisions(ctx, tx, id, remaining, byRecommendation); err != nil {
 			return err
 		}
 	}
@@ -329,8 +338,15 @@ func (s *Store) requeueSpecDraft(ctx context.Context, causeRunID string, run *co
 func (s *Store) buildSpecSupervisorSections(ctx context.Context, in ContractPollInput, d *SpecDraft, cid int64,
 	questions []SpecDraftQuestion, kind StopKind, offered []SupervisorHand, previousFlaw string) ([]JudgmentDataSection, error) {
 	var ch *Challenge
+	var requestDoc *RequestDocument
 	if err := classifyReadWriteErr(s.db.Read(ctx, func(tx *sql.Tx) (err error) {
-		ch, err = loadChallenge(ctx, tx, cid)
+		if ch, err = loadChallenge(ctx, tx, cid); err != nil {
+			return err
+		}
+		// 要求の文書は、任せるモードの下書きの問いのときだけ読む（sv.md が、課題の文面の範囲を変えない推奨かを SV に確かめさせる）。
+		if kind == StopKindSpecQuestion && isDelegatedMode(in.AgentDecl) {
+			requestDoc, err = loadRequestDocument(ctx, tx, cid)
+		}
 		return err
 	})); err != nil {
 		return nil, err
@@ -345,6 +361,11 @@ func (s *Store) buildSpecSupervisorSections(ctx context.Context, in ContractPoll
 		{Label: "下書き", Content: fmt.Sprintf("下書きの場所: %s\n対象のリポジトリ: %s\n元のクローンの場所: %s",
 			d.Path, oneLine(d.Repo), repoBase)},
 		{Label: "残った問い", Content: formatSpecSupervisorQuestions(questions)},
+	}
+	// 要求の文書がある課題は、区画「課題」の次に区画「要求の文書」を足す（任せるモードの下書きの問いだけ。無い課題は区画を作らない）。
+	sections = withRequestDocumentSection(sections, requestDoc, requestDocumentBodyAtJ1)
+	if kind == StopKindSpecQuestion {
+		sections = appendAutonomyModeSection(sections, in.AgentDecl)
 	}
 	answers, notes := formatSpecSupervisorAnswers(d.Answers)
 	if answers != "" {
@@ -397,20 +418,21 @@ func formatSpecSupervisorAnswers(list []SpecDraftAnswer) (answers, notes string)
 // inspectSpecQuestionOutput は下書きの問い questions への判断点の実行の結果を検査する。inspectSupervisorOutput の検査
 // （null でない答えが 1 件以上を含む）に加え、手が answer のとき、答えの件数が問いの数と同じこと・null でない答えが、番号（choice）を
 // 持つなら番号がその問いの選択肢の数以下であること、持たないなら選択肢の見出しのどれかと完全に一致すること・その答えに、counts が根拠として数える場所が 1 件以上あることを確かめる。
+// delegated が真（任せるモード）のときは、答えの番号が問いの推奨 recommended と同じ答えの、根拠の件数の検査を外す。
 // 不備は BadOutput の flaw。
 func inspectSpecQuestionOutput(run *RunJudgmentResult, offered []SupervisorHand, questions []SpecDraftQuestion,
-	counts func(path string) bool) (*SVOutput, *svOutputFlaw) {
+	counts func(path string) bool, delegated bool) (*SVOutput, *svOutputFlaw) {
 	out, flaw := inspectSupervisorOutput(run, offered)
 	if flaw != nil || out.Hand != HandAnswer {
 		return out, flaw
 	}
-	if err := checkSpecAnswers(out.Answers, questions, counts); err != nil {
+	if err := checkSpecAnswers(out.Answers, questions, counts, delegated); err != nil {
 		return nil, &svOutputFlaw{Reason: fmt.Sprintf("スーパーバイザーの答えに不備があった（%v）", err), BadOutput: true}
 	}
 	return out, nil
 }
 
-func checkSpecAnswers(answers []*SVAnswer, questions []SpecDraftQuestion, counts func(path string) bool) error {
+func checkSpecAnswers(answers []*SVAnswer, questions []SpecDraftQuestion, counts func(path string) bool, delegated bool) error {
 	if len(answers) != len(questions) {
 		return fmt.Errorf("答えの件数 %d が問いの数 %d と合わない", len(answers), len(questions))
 	}
@@ -425,6 +447,9 @@ func checkSpecAnswers(answers []*SVAnswer, questions []SpecDraftQuestion, counts
 			}
 		} else if !slices.ContainsFunc(questions[i].Options, func(o SpecDraftOption) bool { return o.Label == a.Answer }) {
 			return fmt.Errorf("問い %d の答え %q が選択肢にない", i+1, a.Answer)
+		}
+		if delegated && specAnswerMatchesRecommendation(questions[i], a) {
+			continue
 		}
 		if !slices.ContainsFunc(a.Basis, func(b SupervisorBasis) bool { return counts(b.Path) }) {
 			return fmt.Errorf("問い %d に、根拠として数えられる場所がない", i+1)

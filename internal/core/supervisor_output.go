@@ -64,23 +64,56 @@ func inspectPlanApprovalOutput(run *RunJudgmentResult, offered []SupervisorHand)
 type ChildQuestion struct {
 	Question string
 	Options  []string
+	// Recommendation は問いを出した側の推奨（委譲の報告の問いの recommendation）。無ければ nil。値を入れるのは routeQuestionsToSupervisor だけで、
+	// 契約の待ち・任せられたゲート・review-continue の問いは nil のまま（推奨と同じ答えの決まりが当たらない）。
+	Recommendation *string
+}
+
+// childAnswerMatchesRecommendation は、子の問い q への答え answer が、問いを出した側の推奨と同じかを返す（C-162 S2）。
+// 推奨が無い（nil）・空（空白だけを含む）の問いは同じとしない。答えと推奨のそれぞれの前後の空白を除いた文字列の完全一致だけで照らす
+// （大文字・小文字・中の空白・句読点の違いは別の答え。同じとみなす幅は広げない）。
+func childAnswerMatchesRecommendation(q ChildQuestion, answer string) bool {
+	if q.Recommendation == nil {
+		return false
+	}
+	r := strings.TrimSpace(*q.Recommendation)
+	return r != "" && strings.TrimSpace(answer) == r
+}
+
+// specAnswerChoice は、下書きの問い q への答え a が選んだ選択肢の番号（1 始まり）を返す。番号（choice）を持てばその値、持たなければ
+// 見出しが答えの文と完全に一致する最初の選択肢の位置。どちらも無ければ 0。
+func specAnswerChoice(q SpecDraftQuestion, a *SVAnswer) int {
+	if a == nil {
+		return 0
+	}
+	if a.Choice != nil {
+		return *a.Choice
+	}
+	return slices.IndexFunc(q.Options, func(o SpecDraftOption) bool { return o.Label == a.Answer }) + 1
+}
+
+// specAnswerMatchesRecommendation は、下書きの問い q への答え a の選択肢の番号が、問いの推奨 recommended と同じかを返す（C-162 S2）。
+// 推奨の番号が 1 未満（推奨なし）のときは同じとしない。
+func specAnswerMatchesRecommendation(q SpecDraftQuestion, a *SVAnswer) bool {
+	return q.Recommended >= 1 && specAnswerChoice(q, a) == q.Recommended
 }
 
 // inspectChildQuestionOutput は子の問い（止まり方 child_question）への判断点の実行の結果を検査する。inspectSupervisorOutput の検査に加え、
 // 手が answer のとき、答えの件数が問いの数と合うこと・全部の問いに答えていること（null の要素が無い）・選択肢がある問いの答えが選択肢の見出しのどれかであること・
 // 問いごとに根拠として数えられる basis が 1 件以上あること（root はワークスペースの根）を確かめる。不備は BadOutput の flaw。
 func inspectChildQuestionOutput(run *RunJudgmentResult, offered []SupervisorHand, questions []ChildQuestion, root string) (*SVOutput, *svOutputFlaw) {
-	return inspectChildQuestionOutputIn(run, offered, questions, root, "")
+	return inspectChildQuestionOutputIn(run, offered, questions, root, "", false)
 }
 
 // inspectChildQuestionOutputIn は inspectChildQuestionOutput に、その待ちの実行の記録の場所 runRecordDir（runRecordLocation の値。
 // 契約の待ちで run_record_basis が真のときだけ渡す。空なら無し）の下の通常のファイルも根拠として数える版。
-func inspectChildQuestionOutputIn(run *RunJudgmentResult, offered []SupervisorHand, questions []ChildQuestion, root, runRecordDir string) (*SVOutput, *svOutputFlaw) {
+// delegated が真（任せるモード）のときは、推奨と同じ答え（childAnswerMatchesRecommendation）の問いに限り、根拠の件数の検査を外す。
+func inspectChildQuestionOutputIn(run *RunJudgmentResult, offered []SupervisorHand, questions []ChildQuestion, root, runRecordDir string, delegated bool) (*SVOutput, *svOutputFlaw) {
 	out, flaw := inspectSupervisorOutput(run, offered)
 	if flaw != nil || out.Hand != HandAnswer {
 		return out, flaw
 	}
-	if err := checkChildAnswers(out.Answers, questions, root, runRecordDir); err != nil {
+	if err := checkChildAnswers(out.Answers, questions, root, runRecordDir, delegated); err != nil {
 		return nil, &svOutputFlaw{Reason: fmt.Sprintf("スーパーバイザーの答えに不備があった（%v）", err), BadOutput: true}
 	}
 	return out, nil
@@ -99,7 +132,9 @@ func allAnswered(answers []*SVAnswer) ([]SVAnswer, error) {
 }
 
 // checkChildAnswers は答え answers が問い questions に対して成り立つかを確かめる。
-func checkChildAnswers(answers []*SVAnswer, questions []ChildQuestion, root, runRecordDir string) error {
+// delegated が真（任せるモード）で、答えが問いの推奨と同じ（childAnswerMatchesRecommendation）なら、その問いの根拠の件数の検査だけを外す
+// （件数・全部に答えること・選択肢の見出しの検査は残す）。
+func checkChildAnswers(answers []*SVAnswer, questions []ChildQuestion, root, runRecordDir string, delegated bool) error {
 	if len(answers) != len(questions) {
 		return fmt.Errorf("答えの件数 %d が問いの数 %d と合わない", len(answers), len(questions))
 	}
@@ -119,6 +154,9 @@ func checkChildAnswers(answers []*SVAnswer, questions []ChildQuestion, root, run
 			if !found {
 				return fmt.Errorf("問い %d の答え %q が選択肢にない", i+1, a.Answer)
 			}
+		}
+		if delegated && childAnswerMatchesRecommendation(q, a.Answer) {
+			continue
 		}
 		if countableBasisIn(root, runRecordDir, a.Basis) == 0 {
 			return fmt.Errorf("問い %d に、根拠として数えられる場所（ワークスペースの中の通常のファイル）がない", i+1)
