@@ -75,12 +75,13 @@ export function useScreenData<T>(
   workspace: string,
   load: () => Promise<T>,
   deps: readonly unknown[] = [],
+  extraRevision = 0,
 ): { result: ScreenData<T>; reload: () => void } {
   const rev = live.revision[workspace] ?? 0;
   const [manual, setManual] = useState(0);
   const result = useTargetLoad(
     JSON.stringify([workspace, ...deps]),
-    `${rev}#${manual}`,
+    `${rev}#${manual}#${extraRevision}`,
     load,
     true,
   );
