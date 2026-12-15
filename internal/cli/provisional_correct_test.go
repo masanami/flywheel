@@ -291,20 +291,6 @@ func TestProvisionalCorrect_UnknownIDIsNotFound(t *testing.T) {
 	assertSnapshotUnchanged(t, ws, before)
 }
 
-// 完了でも取り下げでもない課題の仮決めは、この版では誤りで何も変えない（分類済へ戻す道は別のタスク）。
-func TestProvisionalCorrect_UnfinishedChallengeFailsAndChangesNothing(t *testing.T) {
-	t.Parallel()
-	for _, status := range []string{"unclassified", "classified", "awaiting_plan_approval", "in_progress", "verifying", "awaiting_completion_approval", "awaiting_human"} {
-		ws := pdWorkspaceIn(t, 1, status)
-		before := snapshotOf(t, ws)
-		code, errCode := errorCodeOfRun(t, "provisional", "correct", "PD-1", "--text", "直し", "--workspace", ws, "--relayed", "--session", "s", "--quote", "q")
-		if code == 0 || errCode != string(CodeInvalidTransition) {
-			t.Errorf("%s: exit=%d code=%q, want a %s failure", status, code, errCode, CodeInvalidTransition)
-		}
-		assertSnapshotUnchanged(t, ws, before)
-	}
-}
-
 // 完了した課題の仮決めの直しで、新しい課題の作成の書き込みが失敗すると、誤りで終わり、仮決めは pending のまま・課題の数・作業ログの行数は変わらない。
 func TestProvisionalCorrect_AFailedChallengeWriteChangesNothing(t *testing.T) {
 	t.Parallel()

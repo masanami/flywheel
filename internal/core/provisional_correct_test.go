@@ -358,21 +358,19 @@ func TestProvisionalCorrect_RefusalsChangeNothing(t *testing.T) {
 			t.Errorf("rows changed")
 		}
 	})
-	t.Run("完了でも取り下げでもない課題", func(t *testing.T) {
+	t.Run("対応待ちの課題", func(t *testing.T) {
 		t.Parallel()
-		for _, st := range []Status{StatusUnclassified, StatusClassified, StatusAwaitingPlanApproval, StatusInProgress, StatusVerifying, StatusAwaitingCompletionApproval, StatusAwaitingHuman} {
-			s := pdStore(t, 1)
-			setChallengeStatus(t, s, 1, st)
-			before := coretest.DumpTables(t, s.workspace, tables...)
-			if _, err := s.CorrectProvisionalDecision(ctx, "PD-1", "直し", verifiedAttestationForTest(t, "PD-1")); !errors.Is(err, ErrInvalidTransition) {
-				t.Errorf("%s: err = %v, want ErrInvalidTransition", st, err)
-			}
-			if _, _, err := s.PrepareProvisionalCorrect(ctx, "PD-1", "直し"); !errors.Is(err, ErrInvalidTransition) {
-				t.Errorf("%s: PrepareProvisionalCorrect err = %v, want ErrInvalidTransition", st, err)
-			}
-			if after := coretest.DumpTables(t, s.workspace, tables...); after != before {
-				t.Errorf("%s: rows changed", st)
-			}
+		s := pdStore(t, 1)
+		setChallengeStatus(t, s, 1, StatusAwaitingHuman)
+		before := coretest.DumpTables(t, s.workspace, tables...)
+		if _, err := s.CorrectProvisionalDecision(ctx, "PD-1", "直し", verifiedAttestationForTest(t, "PD-1")); !errors.Is(err, ErrInvalidTransition) {
+			t.Errorf("err = %v, want ErrInvalidTransition", err)
+		}
+		if _, _, err := s.PrepareProvisionalCorrect(ctx, "PD-1", "直し"); !errors.Is(err, ErrInvalidTransition) {
+			t.Errorf("PrepareProvisionalCorrect err = %v, want ErrInvalidTransition", err)
+		}
+		if after := coretest.DumpTables(t, s.workspace, tables...); after != before {
+			t.Errorf("rows changed")
 		}
 	})
 	t.Run("別の ID・画面の経路の本人確認", func(t *testing.T) {

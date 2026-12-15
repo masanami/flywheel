@@ -81,7 +81,7 @@ func applyBudgetOverride(implUSD, reviewUSD float64, o *planBudgetOverride) plan
 }
 
 // loadBucketSpend は challengeID の計画の版 planVersion の枠ごとの費用の合計と、実装枠の
-// 打ち切りの有無を読む。範囲が変わる回答（hold.replan）で計画を作り直した課題だけは、前の計画の版の run の
+// 打ち切りの有無を読む。範囲が変わる回答（hold.replan）か、仮決めの直し（provisional_decision の corrected・replan）で計画を作り直した課題だけは、前の計画の版の run の
 // 費用も合計に積み上げる（使った費用を新しい計画の予算から引く。M1 §範囲が変わる回答）。終了していない run の費用（NULL）は 0 として数える（その上限額は
 // 周の予約額が持つ）。実装枠の打ち切りは、最後に終わった委譲の段の実行で決める（反映の操作のために呼んだ実行〔operation_id〕は読まない）。
 func loadBucketSpend(ctx context.Context, tx *sql.Tx, challengeID, planVersion int64) (bucketSpend, error) {
@@ -89,7 +89,9 @@ func loadBucketSpend(ctx context.Context, tx *sql.Tx, challengeID, planVersion i
 	rows, err := tx.QueryContext(ctx,
 		`SELECT budget_bucket, COALESCE(SUM(cost_usd), 0) FROM run
 		 WHERE challenge_id = ? AND budget_bucket IN (?, ?) AND reflect = 0
-		   AND (plan_version = ? OR (plan_version < ? AND EXISTS (SELECT 1 FROM hold h WHERE h.challenge_id = run.challenge_id AND h.replan = 1 AND h.answer IS NOT NULL)))
+		   AND (plan_version = ? OR (plan_version < ? AND (
+		     EXISTS (SELECT 1 FROM hold h WHERE h.challenge_id = run.challenge_id AND h.replan = 1 AND h.answer IS NOT NULL)
+		     OR EXISTS (SELECT 1 FROM provisional_decision pd WHERE pd.challenge_id = run.challenge_id AND pd.status = 'corrected' AND pd.correction_effect = 'replan'))))
 		 GROUP BY budget_bucket`,
 		challengeID, string(budgetBucketImpl), string(budgetBucketReview), planVersion, planVersion)
 	if err != nil {
