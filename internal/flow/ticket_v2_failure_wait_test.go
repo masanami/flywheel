@@ -14,6 +14,7 @@ import (
 
 // 品質ゲートが落ちると待ち（quality-failed）で止まり、落ちた出力が詳細に載る。待ちは、答える者を問わない（契約では answer・parent）。
 // rerun を渡すと、直すステップも前のステップも通らずに、品質ゲートだけを回し直してレビュー待ちへ進む。
+// AC-55f5dd80
 func TestTicketV2QualityFailWaitsAndRerunRunsOnlyTheQualityGate(t *testing.T) {
 	t.Parallel()
 	f := newV2Fixture(t, analyzeV2("no", "no"), implementOKV2(), reviewCleanV2(), commitOK())
@@ -21,6 +22,7 @@ func TestTicketV2QualityFailWaitsAndRerunRunsOnlyTheQualityGate(t *testing.T) {
 	id := f.startV2()
 	f.waitGate(id, "quality-failed")
 	a := f.status(id).RequestedAction
+	checkGateTitle(t, f, id, a, "品質検査の失敗を直すか、再実行するか")
 	if a == nil || a.Kind != "answer" || a.Decider != "parent" || a.ResolvableBy != "" || !slices.Equal(a.Options, []string{"fix", "rerun", "abort"}) {
 		t.Fatalf("requested_action = %+v, want an answer anyone may give with options fix, rerun, abort", a)
 	}

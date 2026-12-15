@@ -73,9 +73,10 @@ func decodeContractStatus(stdout []byte) (*core.ContractStatus, bool) {
 	st.GateResolved = raw.GateResolved
 	if !isJSONNull(raw.RequestedAction) {
 		var ra struct {
-			Kind    string `json:"kind"`
-			Decider string `json:"decider"`
-			Text    string `json:"text"`
+			QuestionTitle json.RawMessage `json:"question_title"`
+			Kind          string          `json:"kind"`
+			Decider       string          `json:"decider"`
+			Text          string          `json:"text"`
 			// options は求められた操作が示す選択肢（任意。文字列の配列）。文字列でない要素が 1 つでもあれば型が合わない
 			// （malformed）として、契約の状態を更新しない。
 			Options []string `json:"options"`
@@ -93,7 +94,11 @@ func decodeContractStatus(stdout []byte) (*core.ContractStatus, bool) {
 		if err := json.Unmarshal(raw.RequestedAction, &ra); err != nil {
 			return nil, false
 		}
-		st.RequestedAction = &core.ContractRequestedAction{Kind: ra.Kind, Decider: ra.Decider, Text: ra.Text, Options: ra.Options,
+		var title string
+		if len(ra.QuestionTitle) > 0 {
+			_ = json.Unmarshal(ra.QuestionTitle, &title)
+		} // 文字列以外は省略扱い
+		st.RequestedAction = &core.ContractRequestedAction{QuestionTitle: title, Kind: ra.Kind, Decider: ra.Decider, Text: ra.Text, Options: ra.Options,
 			ResolvableBy: decodeResolvableBy(ra.ResolvableBy), Budget: ra.Budget, RunRecordBasis: ra.RunRecordBasis, DelegateInputs: ra.DelegateInputs, GateOpenedAt: ra.GateOpenedAt}
 	}
 	for _, a := range raw.Artifacts {

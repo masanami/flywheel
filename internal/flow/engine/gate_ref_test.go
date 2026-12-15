@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/masanami/flywheel/internal/flow/runstate"
+	"github.com/masanami/flywheel/internal/flow/workflow"
 )
 
 const refJSON = `{"outcome":"back","detail":"the head moved: now abc123"}`
@@ -299,3 +300,27 @@ var (
 	jsonMarshal = json.Marshal
 	errorsAs    = errors.As
 )
+
+// AC-1317cfd8、AC-9763779f、AC-86f4130c、AC-d89d25cf、AC-ee443a51
+func TestGateQuestionTitleDefinition(t *testing.T) {
+	for _, tc := range []struct{ raw, want string }{
+		{"", ""}, {"123", ""}, {"true", ""}, {"null", ""}, {`["案"]`, ""},
+		{`"　 "`, "　 "}, {`"表示を\n続けるか"`, "表示を\n続けるか"},
+		{`"` + strings.Repeat("あ", 61) + `"`, strings.Repeat("あ", 61)},
+		{`"　本文　"`, "　本文　"}, {`"独自検査を続けるか"`, "独自検査を続けるか"},
+	} {
+		raw := tc.raw
+		want := tc.want
+		if raw != "" {
+			raw = "    question_title: " + raw
+		}
+		w, err := workflow.Parse("user.yaml", []byte("schema: harness.workflow/v1\nid: user\nsteps:\n  quality-failed:\n    kind: gate\n    type: input\n    requested_action: 本文\n    inputs: [a, b]\n    on: {a: done, b: done}\n"+raw+"\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := gateOpenedEvent(MainUnit, w.Step("quality-failed"), "").GateOpened
+		if string(g.QuestionTitle) != want || g.RequestedAction != "本文" || strings.Join(g.Inputs, ",") != "a,b" {
+			t.Errorf("%s: %+v", raw, g)
+		}
+	}
+}

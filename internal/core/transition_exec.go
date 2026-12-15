@@ -28,8 +28,9 @@ type PlanInput struct {
 
 // VerifyInput は VerifyChallenge の入力。
 type VerifyInput struct {
-	Result   string
-	Question *string // uncertain のときだけ必須。met/not_met では nil であること
+	QuestionTitle string
+	Result        string
+	Question      *string // uncertain のときだけ必須。met/not_met では nil であること
 }
 
 // HoldInput は HoldChallenge の入力。
@@ -837,7 +838,7 @@ func (s *Store) VerifyChallenge(ctx context.Context, ch Channel, id string, in V
 			return err
 		}
 		if result == VerifyResultUncertain {
-			return insertHold(ctx, tc, *in.Question)
+			return insertHoldStop(ctx, tc, *in.Question, HoldOptionsInput{QuestionTitle: in.QuestionTitle, FallbackTitle: verificationTitle})
 		}
 		return nil
 	})
