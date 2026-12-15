@@ -21,8 +21,8 @@ inputs:
   keep_open_issue:  { type: integer }  # 範囲が一部だけの課題の取り込み元の Issue。PR の本文で Closes を書かず Refs で参照するだけにする
   previous_branch:  { type: string }  # 委譲し直すときの前の実行のブランチ。あれば作業ブランチをこの名前に固定し、残った作業ツリーを引き継ぐ
 models:
-  main: gpt-6.2-sol
-  quick: gpt-6.2-sol
+  main: gpt-6.3-astra
+  quick: gpt-6.3-astra
   peer: sonnet                      # Claude の別系統レビュー（peer-review）だけが使う
 efforts:
   main: medium

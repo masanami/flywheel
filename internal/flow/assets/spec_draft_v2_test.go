@@ -182,7 +182,7 @@ func TestSpecDraftV2LeavesTheOldDefinitionAndPromptsUnchanged(t *testing.T) {
 		"spec-draft.yaml":                 "1b118f1a472b783fe110f78b8f67bd1453c99e3fa6c9e243992b6647ace07992",
 		"prompts/spec-draft-write.md":     "f683cfc80752177f7aa9145a2ad85d148a2ab5e20bf36e6b3b61edb2804fabeb",
 		"prompts/spec-draft-critique.md":  "f2bc3a5c0a1720b3ec368ce91e24ea723e4e68af449b01bc6a03a5c9bed90b00",
-		"spec-draft-codex.yaml":           "b1990c781dd7b056f1f3905333dfd1aebea98a008084db4f1ea24342dc157152",
+		"spec-draft-codex.yaml":           "a4a7b934a4ba787a3a28f1cbff38a42af76c83b3c8ebda6373abe1a8c10c2e84",
 		"prompts/spec-draft-codex-fix.md": "c90771101983889f8641e1ae535343e20764c370cf83969e1b28f0f75b8a34ae",
 	} {
 		sum := sha256.Sum256(readEmbedded(t, name))
