@@ -101,7 +101,9 @@ type definition struct {
 	WorkspaceScripts []string
 	// userScripts は WorkspaceScripts の中身（相対パス → 中身）。flow copy が写す。
 	userScripts map[string][]byte
-	Problems    workflow.Problems
+	// WorkspaceSkills は写したスキルのファイル（実行の写しの下の相対パス skills/<名前>/<相対パス>。昇順）。ステップが指すスキルだけが入る。
+	WorkspaceSkills []string
+	Problems        workflow.Problems
 	// UncheckedReason は検査を行えなかった理由（行えたなら空。flow list・flow show の読み取りだけが入れる）。
 	UncheckedReason string
 	// WF は検査を通った定義（ワークスペースの定義では写しから読んだもの）。
@@ -124,6 +126,7 @@ func (d *definition) record() *runstate.DefinitionRecord {
 	r := &runstate.DefinitionRecord{Source: d.Source, SHA256: d.SHA256, ContentSHA256: d.ContentSHA256, Lineage: d.Lineage}
 	if d.Source == runstate.DefinitionWorkspace {
 		r.Path, r.WorkspacePrompts, r.WorkspaceScripts = d.Path, d.WorkspacePrompts, d.WorkspaceScripts
+		r.WorkspaceSkills = d.WorkspaceSkills
 	}
 	return r
 }
@@ -248,6 +251,10 @@ func loadBuiltinDefinition(name, builtinDir, scriptsDir string) *definition {
 	wf, err := workflow.LoadWithOverrides(filepath.Join(builtinDir, name+".yaml"), workflow.Options{ScriptsDir: scriptsDir}, nil)
 	if err != nil {
 		d.Problems = asProblems(filepath.Join(builtinDir, name+".yaml"), err)
+		return d
+	}
+	if ps := skillsProblemsForBuiltin(wf); len(ps) > 0 {
+		d.Problems = ps
 		return d
 	}
 	content, err := definitionContentHash(wf, scriptsDir)
@@ -376,12 +383,18 @@ func loadWorkspaceDefinition(workspace, name, builtinDir, scriptsDir, stageParen
 	}
 	scripts, scriptProblems := collectUserScripts(parsed, filepath.Join(promptsBase, workspaceScriptsDir), layout, builtinDir, scriptsDir)
 	ps = append(ps, scriptProblems...)
+	skills, skillProblems := collectStepSkills(parsed, layout, promptsBase)
+	ps = append(ps, skillProblems...)
 	if len(ps) == 0 {
 		for _, rel := range sortedKeys(scripts) {
 			if err := writeCopy(filepath.Join(stage, filepath.FromSlash(rel)), scripts[rel], scriptCopyMode); err != nil {
 				d.cleanup()
 				return nil, err
 			}
+		}
+		if err := stageSkills(stage, skills); err != nil {
+			d.cleanup()
+			return nil, err
 		}
 	}
 	if len(ps) > 0 {
@@ -409,7 +422,8 @@ func loadWorkspaceDefinition(workspace, name, builtinDir, scriptsDir, stageParen
 	d.WF = wf
 	d.WorkspacePrompts = sortedKeys(prompts)
 	d.WorkspaceScripts, d.userScripts = sortedKeys(scripts), scripts
-	d.SHA256 = definitionHashWithScripts(data, prompts, scripts)
+	d.WorkspaceSkills = skills.paths()
+	d.SHA256 = definitionHashWithSkills(data, prompts, scripts, skills.contents())
 	return d, nil
 }
 
@@ -696,6 +710,13 @@ func definitionHash(yaml []byte, prompts map[string][]byte) string {
 // definitionHashWithScripts は definitionHash に、置き場から写した利用者のスクリプト（パスと中身。パスの昇順）を、指示文の後に
 // 足したもの。スクリプトが無ければ definitionHash と同じバイト列から作る。
 func definitionHashWithScripts(yaml []byte, prompts, scripts map[string][]byte) string {
+	return definitionHashWithSkills(yaml, prompts, scripts, nil)
+}
+
+// definitionHashWithSkills は definitionHashWithScripts に、ステップが指すスキルの全ファイル（実行の写しの下の相対パス
+// skills/<名前>/<相対パス> と中身。パスの昇順）を、スクリプトの後に足したもの。スキルが無ければ definitionHashWithScripts と同じ
+// バイト列から作る（スキルを使わない定義の値は変えない）。実行権限は入れない。
+func definitionHashWithSkills(yaml []byte, prompts, scripts, skills map[string][]byte) string {
 	h := sha256.New()
 	_, _ = fmt.Fprintf(h, "workflow\x00%d\x00", len(yaml))
 	h.Write(yaml)
@@ -707,6 +728,11 @@ func definitionHashWithScripts(yaml []byte, prompts, scripts map[string][]byte) 
 	for _, p := range sortedKeys(scripts) {
 		b := scripts[p]
 		_, _ = fmt.Fprintf(h, "\x00script\x00%s\x00%d\x00", p, len(b))
+		h.Write(b)
+	}
+	for _, p := range sortedKeys(skills) {
+		b := skills[p]
+		_, _ = fmt.Fprintf(h, "\x00skill\x00%s\x00%d\x00", p, len(b))
 		h.Write(b)
 	}
 	return hex.EncodeToString(h.Sum(nil))
@@ -739,11 +765,56 @@ func verifyDefinitionCopy(st *runstate.State) error {
 		}
 		scripts[p] = b
 	}
-	if got := definitionHashWithScripts(data, prompts, scripts); got != rec.SHA256 {
+	skills, err := readSkillCopy(filepath.Dir(st.Workflow.Path), rec.WorkspaceSkills)
+	if err != nil {
+		return err
+	}
+	if got := definitionHashWithSkills(data, prompts, scripts, skills); got != rec.SHA256 {
 		return fmt.Errorf("the copy of the workspace workflow %s changed since the run started (sha256 %s, now %s); the run is not continued with a different definition",
 			filepath.Dir(st.Workflow.Path), rec.SHA256, got)
 	}
 	return nil
+}
+
+// readSkillCopy は、実行の写し（dir）のスキルのファイル paths（skills/<名前>/<相対パス>）を読む。写しに記録に無いファイルが足されて
+// いても、欠けていても、始めたときと違う中身として断る。記録に欄の無い（スキルを使わない・この欄より前の）実行は何も読まない。
+func readSkillCopy(dir string, paths []string) (map[string][]byte, error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	out := map[string][]byte{}
+	names := map[string]bool{}
+	for _, p := range paths {
+		full := filepath.Join(dir, filepath.FromSlash(p))
+		// 名前付きパイプなどを開いて止まらないよう、読む前に通常のファイルかを確かめる。
+		if fi, err := os.Lstat(full); err == nil && !fi.Mode().IsRegular() {
+			return nil, fmt.Errorf("the copy of the workspace skill file %s changed since the run started (not a regular file)", p)
+		}
+		b, err := os.ReadFile(full)
+		if err != nil {
+			return nil, fmt.Errorf("cannot read the copy of the workspace skill file %s the run started with: %w", p, err)
+		}
+		out[p] = b
+		if parts := strings.SplitN(p, "/", 3); len(parts) == 3 {
+			names[parts[1]] = true
+		}
+	}
+	recorded := map[string]bool{}
+	for _, p := range paths {
+		recorded[p] = true
+	}
+	for name := range names {
+		files, ps := collectSkillFiles(filepath.Join(dir, workspaceSkillsDir, name))
+		if len(ps) > 0 {
+			return nil, fmt.Errorf("cannot read the copy of the workspace skill %s the run started with: %s", name, strings.TrimSpace(ps.Error()))
+		}
+		for _, f := range files {
+			if p := skillPath(name, f.Rel); !recorded[p] {
+				return nil, fmt.Errorf("the copy of the workspace skill %s changed since the run started (an unrecorded file %s was added)", name, p)
+			}
+		}
+	}
+	return out, nil
 }
 
 // asProblems は読み込みの誤りを Problems にする（Problems でなければ file の 1 件にする）。
@@ -805,7 +876,10 @@ func writeCopy(p string, data []byte, mode os.FileMode) error {
 		_ = f.Close()
 		return err
 	}
-	return f.Close()
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Chmod(p, mode) // umask に左右されない権限にする
 }
 
 // copyTree は src の下の通常ファイルを dst へ写す（*.sh は実行可能、ほかは読み取り専用）。src が無ければ何もしない。

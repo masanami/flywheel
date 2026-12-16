@@ -200,8 +200,14 @@ func (v *validator) llm(s *Step) {
 		if s.Agent != "" || len(s.Tools) > 0 {
 			v.errf(s.Line, "steps.%s: Claude-specific agent/tools are not supported by Codex; use a provider-specific prompt", s.ID)
 		}
+		if len(s.Skills) > 0 {
+			v.errf(s.Line, "steps.%s: skills is not supported by a Codex step yet (only a Claude step can use skills)", s.ID)
+		}
 	} else if s.Agent != "" {
 		v.agent(s)
+	}
+	if len(s.Skills) > 0 && s.Provider() != "codex" && s.Tools != nil && !slices.Contains(s.Tools, "Read") {
+		v.errf(s.Line, "steps.%s: tools must include Read when skills is set (the step reads the skill files)", s.ID)
 	}
 	if s.Model != "" && v.wf.Model(s.Model) == nil {
 		v.errf(s.Line, "steps.%s: model refers to $models.%s, which models does not define", s.ID, s.Model)
