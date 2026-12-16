@@ -21,8 +21,21 @@ import (
 func TestMain(m *testing.M) {
 	useRetiredFixture() // 試験の題材の引退したフロー（retired_fixture_test.go）。切り離した runner も同じ資材で動く
 	if len(os.Args) == 6 && os.Args[1] == "flow" && os.Args[2] == DetachedRunnerCmd && os.Args[3] == "--workspace" {
-		loadToolEnv(os.Args[4])
-		os.Exit(RunDetached(Env{Workspace: os.Args[4], Stdout: os.Stdout, Stderr: os.Stderr}, os.Args[5]))
+		ws, id := os.Args[4], os.Args[5]
+		env := loadToolEnv(ws)
+		marker := env["FLYWHEEL_TEST_RUNNER_MARKER"]
+		if marker != "" {
+			writeRunnerMarker(marker+".pid", fmt.Sprint(os.Getpid()))
+			go watchSaveRunnerStop(marker)
+		}
+		code := RunDetached(Env{Workspace: ws, Stdout: os.Stdout, Stderr: os.Stderr}, id)
+		if marker != "" {
+			writeRunnerMarker(marker+".done", id)
+			if env["FLYWHEEL_TEST_HOLD_RUNNER"] == "1" {
+				select {} // 回帰試験では停止要求まで終了を保留する。
+			}
+		}
+		os.Exit(code)
 	}
 	// 全試験で同じ値の環境変数（試験ごとに違う値は fixture の包みスクリプトと Env.Getenv で子のプロセスへ渡す）。
 	for _, kv := range append([]string{"POLL_SLEEP_CMD=true", "LINUX_CI_POLL_SLEEP=0.05", "LINUX_CI_DISCOVER_TIMEOUT=1"}, gitIdentity...) {
@@ -34,18 +47,19 @@ func TestMain(m *testing.M) {
 
 // loadToolEnv は、切り離した runner（このバイナリの子のプロセス）の環境へ、その試験の fixture が置いた値（tool-env.json。ワークスペースの隣）を足す。
 // 試験のプロセスの環境は変えないので、並べた試験が互いの値を見ない。runner の子（品質ゲートのスクリプト・gh・git など）はこの環境を引き継ぐ。
-func loadToolEnv(workspace string) {
+func loadToolEnv(workspace string) map[string]string {
 	b, err := os.ReadFile(filepath.Join(filepath.Dir(workspace), "tool-env.json"))
 	if err != nil {
-		return
+		return nil
 	}
 	var kv map[string]string
 	if json.Unmarshal(b, &kv) != nil {
-		return
+		return nil
 	}
 	for k, v := range kv {
 		_ = os.Setenv(k, v)
 	}
+	return kv
 }
 
 var gitIdentity = []string{
