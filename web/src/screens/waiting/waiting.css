@@ -150,3 +150,8 @@
   font-size: var(--text-sm);
   white-space: nowrap;
 }
+
+/* 項目を開いている間は、ブラウザ自身のスクロール位置の保ちを止める（useReadingPosition が補正するので二重に動かさない）。 */
+.waiting-screen[data-has-open="true"] {
+  overflow-anchor: none;
+}

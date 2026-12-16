@@ -1,26 +1,31 @@
-import { expect, test } from "@playwright/test";
+import { type Page, expect, test } from "@playwright/test";
 import type { ApiClient } from "../src/api/client.ts";
 import { openWaitingRow as openRow } from "./waitingIds";
 
 const url = "/?mock=waiting#/a/alpha/waiting";
+// 並びは待ち始めた時刻の新しい順（種類でまとめない）。種の時刻: 問い 30 分前（いちばん新しい問い）、
+// 提案・完了確認・操作・分類・スロット 2 時間前（同時刻は元の順）、計画の承認 30 時間前、時刻の無い食い違い・予算は最後。
 const kinds = [
-  "completion_approval",
   "answer",
   "plan_approval",
-  "plan_approval",
+  "completion_approval",
   "operation",
-  "discrepancy",
-  "budget",
   "triage",
   "slot",
+  "plan_approval",
+  "discrepancy",
+  "budget",
 ];
+// 行は並びでなく課題の ID で指す。
+const byId = (page: Page, id: string) =>
+  page.locator(`[data-testid=waiting-rows] > li[data-challenge-id="${id}"]`);
 
 test.beforeEach(async ({ page }) => {
   await page.clock.install({ time: new Date("2026-10-12T09:00:00Z") });
   await page.clock.setFixedTime(new Date("2026-10-12T09:00:00Z"));
 });
 
-test("#1551: 8種類の順、件数、複数の問いの経過時間と全行の行き先", async ({
+test("#1551: 新しい順の並び、件数、複数の問いの経過時間と全行の行き先", async ({
   page,
 }) => {
   await page.goto(url);
@@ -33,13 +38,13 @@ test("#1551: 8種類の順、件数、複数の問いの経過時間と全行の
     ),
   ).toEqual(kinds);
   await expect(rows.locator(".waiting-kind")).toHaveText([
-    "完了確認",
     "問い",
-    "計画の承認",
     "提案",
+    "完了確認",
     "その他",
     "その他",
     "その他",
+    "計画の承認",
     "その他",
     "その他",
   ]);
@@ -50,7 +55,7 @@ test("#1551: 8種類の順、件数、複数の問いの経過時間と全行の
   await expect(
     rail.getByRole("link", { name: /alpha/ }).getByTestId("waiting-count"),
   ).toHaveText("9");
-  const answer = rows.nth(1);
+  const answer = byId(page, "C-28");
   // 題名はリンクにしない（#1770）。行き先は開いた中のリンク（問いのリンクと「詳細」）。
   await expect(rows.getByRole("link")).toHaveCount(0);
   await answer.locator(".waiting-head").click();
@@ -61,18 +66,19 @@ test("#1551: 8種類の順、件数、複数の問いの経過時間と全行の
   await expect(answer).not.toContainText("beta の問い");
   await answer.locator(".waiting-head").click();
   const destinations = [
-    "/challenges/C-7",
-    "/challenges/C-28/tasks/T-44",
-    "/challenges/C-3",
-    "/challenges/C-112",
-    "/challenges/C-101",
-    "/challenges/C-102",
-    "/challenges/C-103",
-    "/challenges/C-104",
-  ];
-  for (const [i, dest] of destinations.entries()) {
-    await openRow(rows.nth(i));
-    await rows.nth(i).getByRole("link").first().click();
+    ["C-7", "/challenges/C-7"],
+    ["C-28", "/challenges/C-28/tasks/T-44"],
+    ["C-3", "/challenges/C-3"],
+    ["C-112", "/challenges/C-112"],
+    ["C-101", "/challenges/C-101"],
+    ["C-102", "/challenges/C-102"],
+    ["C-103", "/challenges/C-103"],
+    ["C-104", "/challenges/C-104"],
+  ] as const;
+  for (const [id, dest] of destinations) {
+    const target = byId(page, id);
+    await openRow(target);
+    await target.getByRole("link").first().click();
     await expect(page).toHaveURL(new RegExp(`#/a/alpha${dest}$`));
     await page.goBack();
     await expect(rows).toHaveCount(9);
@@ -82,12 +88,13 @@ test("#1551: 8種類の順、件数、複数の問いの経過時間と全行の
   await expect(page).toHaveURL(/#\/a\/alpha\/challenges\/C-28$/);
   await page.goBack();
   await expect(rows).toHaveCount(9);
-  await openRow(rows.nth(8));
-  await expect(rows.nth(8)).toContainText("S-1");
-  await expect(rows.nth(8)).toContainText("example/repo");
+  const slotRow = list.locator(":scope > li[data-kind=slot]");
+  await openRow(slotRow);
+  await expect(slotRow).toContainText("S-1");
+  await expect(slotRow).toContainText("example/repo");
   const panel = page.getByTestId("chat-panel");
   await panel.getByRole("button", { name: "たたむ" }).click();
-  await rows.nth(8).getByRole("button", { name: "対話の欄で相談する" }).click();
+  await slotRow.getByRole("button", { name: "対話の欄で相談する" }).click();
   const input = panel.getByRole("textbox", {
     name: "オーケストレーターへの文",
   });
@@ -376,9 +383,10 @@ test("#1551: 同種のAPI順と集計単位を保ち、判断待ちとAIが対�
   await expect(
     rows.locator('[data-kind="plan_approval"] .waiting-title'),
   ).toHaveText([
+    // 新しい順（提案は 2 時間前）。同じ時刻の 2 件は API が返した順
+    "取り込んだ Issue の計画",
     "先に返った計画",
     "通知メールの再送制御",
-    "取り込んだ Issue の計画",
   ]);
   await expect(
     rows.locator('[data-kind="operation"] .waiting-title'),
@@ -414,8 +422,8 @@ test("#1557: 提案の行を開くと「採用」が出て、押すと承認と�
   const rows = page.getByTestId("waiting-rows").locator(":scope > li");
   await expect(rows).toHaveCount(9);
   // 計画の承認の行: 要旨・費用の上限・決めてほしいことが出て、「承認」だけが押せる
-  await rows.nth(2).locator(".waiting-head").click();
-  const plan = rows.nth(2).getByTestId("plan-panel");
+  await byId(page, "C-3").locator(".waiting-head").click();
+  const plan = byId(page, "C-3").getByTestId("plan-panel");
   await expect(plan.getByRole("button", { name: "承認" })).toBeVisible();
   await expect(plan.getByRole("button", { name: "採用" })).toHaveCount(0);
   await expect(plan).toContainText("費用の上限");
@@ -428,8 +436,8 @@ test("#1557: 提案の行を開くと「採用」が出て、押すと承認と�
     "同じ通知が重ならない",
   );
   // 提案の行: 同じ操作を「採用」で出す
-  await rows.nth(3).locator(".waiting-head").click();
-  const proposal = rows.nth(3).getByTestId("plan-panel");
+  await byId(page, "C-112").locator(".waiting-head").click();
+  const proposal = byId(page, "C-112").getByTestId("plan-panel");
   await expect(proposal.getByRole("button", { name: "承認" })).toHaveCount(0);
   // 承認の本文が無い計画は、これまでの表示（要旨。無ければ計画の本文）が先頭に出る
   await expect(proposal.locator(":scope > *").first()).toHaveAttribute(
@@ -459,8 +467,8 @@ test("#1557: 問いの行を開くと、ボタンで選べる選択肢で答え�
 }) => {
   await page.goto(url);
   const rows = page.getByTestId("waiting-rows").locator(":scope > li");
-  await rows.nth(1).locator(".waiting-head").click();
-  const answer = rows.nth(1).getByTestId("now-answer");
+  await byId(page, "C-28").locator(".waiting-head").click();
+  const answer = byId(page, "C-28").getByTestId("now-answer");
   await expect(answer).toBeVisible();
   const buttons = answer.getByTestId("hold-option-button");
   const chat = answer.getByRole("button", { name: "対話の欄で答える" });
@@ -532,13 +540,13 @@ test("#1574: 計画の承認の行の「却下」と完了確認の行の「差�
   await page.goto(url);
   const rows = page.getByTestId("waiting-rows").locator(":scope > li");
   await expect(rows).toHaveCount(9);
-  await rows.nth(3).locator(".waiting-head").click();
-  const proposal = rows.nth(3).getByTestId("plan-panel");
+  await byId(page, "C-112").locator(".waiting-head").click();
+  const proposal = byId(page, "C-112").getByTestId("plan-panel");
   await expect(proposal.getByRole("button", { name: "採用" })).toBeVisible();
   await expect(proposal.getByRole("button", { name: "却下" })).toHaveCount(0);
 
-  await rows.nth(2).locator(".waiting-head").click();
-  const plan = rows.nth(2).getByTestId("plan-panel");
+  await byId(page, "C-3").locator(".waiting-head").click();
+  const plan = byId(page, "C-3").getByTestId("plan-panel");
   const reject = plan.getByRole("button", { name: "却下" });
   await expect(reject).toBeDisabled();
   await plan.getByLabel("却下の理由").fill("範囲が広すぎる");
@@ -592,13 +600,13 @@ test("#1575: 提案の行の「見送り」は理由なしで押せ、押すと�
   await page.goto(url);
   const rows = page.getByTestId("waiting-rows").locator(":scope > li");
   await expect(rows).toHaveCount(9);
-  await rows.nth(2).locator(".waiting-head").click();
-  const plan = rows.nth(2).getByTestId("plan-panel");
+  await byId(page, "C-3").locator(".waiting-head").click();
+  const plan = byId(page, "C-3").getByTestId("plan-panel");
   await expect(plan.getByRole("button", { name: "却下" })).toBeVisible();
   await expect(plan.getByRole("button", { name: "見送り" })).toHaveCount(0);
 
-  await rows.nth(3).locator(".waiting-head").click();
-  const proposal = rows.nth(3).getByTestId("plan-panel");
+  await byId(page, "C-112").locator(".waiting-head").click();
+  const proposal = byId(page, "C-112").getByTestId("plan-panel");
   await expect(proposal.getByRole("button", { name: "採用" })).toBeVisible();
   await proposal.getByRole("button", { name: "見送り" }).click();
   await expect(page.getByTestId("waiting-done")).toContainText(
@@ -695,7 +703,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     const count = page.locator(".waiting-count");
     await expect(count).toHaveCSS("color", vars.human);
     await expect(count).toHaveCSS("font-size", "13px");
-    const row = rows.nth(4);
+    const row = byId(page, "C-101");
     const head = row.locator(".waiting-head");
     const title = head.locator(".waiting-title");
     await expect(title).toHaveCSS("font-weight", "700");
