@@ -330,6 +330,8 @@
   padding: 0;
   list-style: none;
   max-width: min(340px, calc(100% - 2 * var(--space-5)));
+  max-height: calc(100% - 2 * var(--space-5));
+  overflow-y: auto;
 }
 .toast {
   position: relative;
@@ -348,6 +350,10 @@
 }
 .toast-text .hint {
   margin-top: var(--space-1);
+}
+
+.toast-actions {
+  margin-top: 0.4rem;
 }
 .toast .notice-badge {
   vertical-align: baseline;

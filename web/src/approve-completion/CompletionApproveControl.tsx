@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client.ts";
 import { ApiError, isNotAwaitingError } from "../api/error.ts";
-import type { ApprovalSummary, ReleaseOnlyStart } from "../api/types.gen.ts";
+import type { ApprovalSummary } from "../api/types.gen.ts";
 import { COMPLETION_BUTTON_NOTE } from "../guidance.ts";
 import { BUTTON_LABELS, RELOAD_TEXT } from "../labels.ts";
 import { RejectControl } from "../parts/RejectControl.tsx";
 import { errorMessage } from "../parts/errorMessage.ts";
+import { useOperationNotices } from "../shell/operationNotices.tsx";
 import { HOLD_BUTTON_NOTE } from "./words.ts";
 
 export const COMPLETION_CONFLICT_TEXT =
@@ -23,25 +24,16 @@ export function CompletionApproveControl({
   agentName,
   id,
   reload,
-  onApproved,
-  onRejected,
   onGone,
 }: {
   approval: ApprovalSummary;
   agentName: string;
   id: string;
   reload: () => void;
-  // held は「完了だけ承認」（main マージを保留した）で通ったとき真。
-  onApproved: (
-    cycle: string,
-    releaseOnly?: ReleaseOnlyStart | null,
-    held?: boolean,
-  ) => void;
-  // runningReleases は止められなかった main マージ。
-  onRejected: (cycle: string, runningReleases: string[]) => void;
   // 押した結果が「終わりの状態」（承認待ちでない）だったとき。
   onGone: () => void;
 }) {
+  const { report } = useOperationNotices();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   // 開いたあとの読み直しで版が変わったら知らせる（押すまで出したままにする）。
@@ -103,7 +95,7 @@ export function CompletionApproveControl({
       for (const r of approval.releases)
         heads[r.id] = r.approved_with_completion ? r.head_sha : null;
       const res = await api.approve(agentName, id, approval.version, heads);
-      onApproved(res.cycle?.reason ?? "unavailable", res.cycle?.release_only);
+      report(agentName, res.notice);
     });
   // main マージを承認せず、完了だけを承認する。release の head は添えない（release を承認しないので照合が要らない）。
   const approveHold = () =>
@@ -115,16 +107,12 @@ export function CompletionApproveControl({
         undefined,
         true,
       );
-      onApproved(
-        res.cycle?.reason ?? "unavailable",
-        res.cycle?.release_only,
-        true,
-      );
+      report(agentName, res.notice);
     });
   const reject = (reason: string) =>
     send(async () => {
       const res = await api.reject(agentName, id, approval.version, reason);
-      onRejected(res.cycle.reason, res.running_releases);
+      report(agentName, res.notice);
     });
 
   return (

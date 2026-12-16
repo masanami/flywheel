@@ -4,10 +4,8 @@ import { isNotAwaitingError } from "../api/error.ts";
 import type {
   ApprovalSummary,
   CompletionBrief,
-  ReleaseOnlyStart,
   ShowCardResponse,
 } from "../api/types.gen.ts";
-import { COMPLETION_APPROVED_NOTE } from "../guidance.ts";
 import { OPERATION_KIND_LABELS, VERDICT_LABELS, label } from "../labels.ts";
 import type { LiveState } from "../live/useLive.ts";
 import { ConflictFixesView } from "../parts/ConflictFixesView.tsx";
@@ -17,15 +15,12 @@ import { Loading } from "../parts/Loading.tsx";
 import { PairsView } from "../parts/StagesDetail.tsx";
 import { Tag } from "../parts/Tag.tsx";
 import { safeHref } from "../safeHref.ts";
-import { CycleStartLine } from "../shell/CycleStartLine.tsx";
-import { ReleaseOnlyLine } from "../shell/ReleaseOnlyLine.tsx";
 import { useScreenData } from "../shell/useScreenData.ts";
 import { CompletionApproveControl } from "./CompletionApproveControl.tsx";
 import {
   BRIEF_DETAILS_LABEL,
   BRIEF_RECOMMEND_CHECK,
   BRIEF_REMAINING_LABEL,
-  COMPLETION_HELD_NOTE,
   HEAD_MOVED_TEXT,
   HEAD_UNREADABLE_TEXT,
   NOT_AWAITING_COMPLETION_TEXT,
@@ -48,47 +43,6 @@ interface Loaded {
 // 値は、いまの API（課題の詳細・承認の要約）にあるものだけ。完了の検証が書いた本文（completion_brief）があれば先頭に出し、
 // 規則で組み立てる本文は「詳しく」に畳む。無ければ規則の本文と推奨を出す。承認の要約は GitHub を読むので、開いたときだけ読む
 // （この部品は、開いた行・詳細の頭だけが描画する）。値の無い項目は出さない。
-export interface ApprovedResult {
-  // 差し戻したときだけ持つ。runningReleases は実行中で止められなかった main マージの ID。
-  rejected?: { runningReleases: string[] };
-  cycle: string;
-  releaseOnly?: ReleaseOnlyStart | null;
-  // 「完了だけ承認」で通した（main マージは承認せず、保留のまま）。
-  held?: boolean;
-}
-
-export const COMPLETION_REJECTED_NOTE = "完了を差し戻しました。";
-
-// 承認・差し戻しした結果の表示。承認の後は課題の状態が進んで行・承認の部品が外れるので、結果は外れない親が持ってこれで出す。
-export function ApprovedNote({ result }: { result: ApprovedResult }) {
-  if (result.rejected) {
-    const running = result.rejected.runningReleases;
-    return (
-      <div data-testid="completion-rejected">
-        <output className="plan-approved-note">
-          {COMPLETION_REJECTED_NOTE}
-        </output>
-        {running.length > 0 ? (
-          <p role="alert">
-            実行中の main マージ（{running.join(", ")}
-            ）は止めていないため、マージされることがあります。
-          </p>
-        ) : null}
-        <CycleStartLine reason={result.cycle} />
-      </div>
-    );
-  }
-  return (
-    <div data-testid="completion-approved">
-      <output className="plan-approved-note">
-        {result.held ? COMPLETION_HELD_NOTE : COMPLETION_APPROVED_NOTE}
-      </output>
-      <CycleStartLine reason={result.cycle} />
-      <ReleaseOnlyLine release={result.releaseOnly} />
-    </div>
-  );
-}
-
 // 完了の検証が書いた本文。外から来た文を元に書くので、文字のまま出す（リンクや見出しとして描かない）。
 // 試作 v8 の .v4-body: 見出しを立てず、何を変えたか・何をどう確かめたかの段落を続け、残した点だけ語を添える。
 function BriefView({ brief }: { brief: CompletionBrief }) {
@@ -136,7 +90,6 @@ export function CompletionApproval({
   id,
   show: given,
   onReload,
-  onResult,
   heading: Heading = "h4",
   showBudget = true,
 }: {
@@ -146,8 +99,6 @@ export function CompletionApproval({
   // 親が課題の詳細を読んでいるときは渡す（この部品は二重に読まない）。onReload は親の読み直し。
   show?: ShowCardResponse;
   onReload?: () => void;
-  // 承認か差し戻しが通ったとき。結果は、部品が外れても残る親が持つ。
-  onResult: (result: ApprovedResult) => void;
   // 見出しの段。あなた待ちの行は画面の見出し（h2）の直下に並ぶので h3、課題の詳細の節の中では h4。
   heading?: "h3" | "h4";
   // 使った額と上限の行を出すか。課題の詳細の頭は判断の箱の下端に課題全体の使った額を出すので、ここでは出さない。
@@ -340,12 +291,6 @@ export function CompletionApproval({
           reload();
           onReload?.();
         }}
-        onApproved={(cycle, releaseOnly, held) =>
-          onResult({ cycle, releaseOnly, held })
-        }
-        onRejected={(cycle, runningReleases) =>
-          onResult({ cycle, rejected: { runningReleases } })
-        }
         onGone={() => setGone(true)}
       />
       {/* 使った額（試作 v8 の .v3-used）: ボタンの下に小さな灰で出す。 */}

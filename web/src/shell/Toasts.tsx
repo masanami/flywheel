@@ -5,6 +5,14 @@ import { NOTICE_BADGE, noticeLine } from "../notices.ts";
 import { Tag } from "../parts/Tag.tsx";
 import { TOAST_LIST_LABEL } from "../screens/shell/words.ts";
 import { useNoticesResult } from "../useNotices.ts";
+import {
+  SETTINGS_LINK_LABEL,
+  START_BUTTON_LABEL,
+  START_SENDING_LABEL,
+  moreOperationsText,
+  useOperationNotices,
+} from "./operationNotices.tsx";
+import { hrefOf } from "./route.ts";
 import type { WaitingAdded } from "./useWaitingNotification.ts";
 
 export const TOAST_MS = 6000;
@@ -28,9 +36,10 @@ interface Toast {
 }
 
 // 画面の右下（本文の列の隅・対話の欄の手前）に出す知らせ。知らせは対話の欄には積まない（オーナーの決定 2026-12-08）。これは 4 種類の知らせの決まりで、flywheel の文（発言の主 flywheel。docs/features/chat-speaks-first.md）はこれと別に欄へ出る。
-// 出すのは 2 つだけ（docs/features/waiting-browser-notification.md 機能要件 5）:
+// 出すのは次の 3 つ（docs/features/waiting-browser-notification.md 機能要件 5・docs/features/operation-feedback.md 機能要件 4）:
 //  (a) 人まで上がった待ちの増加。判定は通知と同じもの（Shell の 1 か所で出した結果を waitingAdded で受ける）。全エージェント分。TOAST_MS で消える。
 //  (b) 止まったサイクルの知らせ（cycle_ended のうち HALTED_END_REASONS）。見ているエージェントの分だけ。閉じるまで残す。
+//  (c) 判断の操作の結果（操作の知らせ。shell/operationNotices.tsx が持つ）。操作をしたエージェントの分。警告か「サイクルを回す」を持つものは閉じるまで、ほかは OPERATION_TOAST_MS で消える。
 // タスクの追加・main マージ・ふつうに終わったサイクル・supervisor_escalated は出さない（知らせの口と記録は変えない）。
 // 開いた時点で既にあった知らせは出さない（見ていなかった間の分は「おかえり」の要約の担当）。
 // (b) はそのエージェントを見始めて最初に読めた一覧を基準にし、以降に増えたものだけを出す。
@@ -134,7 +143,8 @@ export function Toasts({
   const shown = toasts.filter(
     (t) => t.agentName === null || t.agentName === agentName,
   );
-  if (shown.length === 0) return null;
+  const operations = useOperationNotices();
+  if (shown.length === 0 && operations.items.length === 0) return null;
   return (
     <ul
       className="toasts"
@@ -164,6 +174,76 @@ export function Toasts({
             className="toast-close"
             aria-label={CLOSE_LABEL}
             onClick={() => dismiss(id)}
+          >
+            ×
+          </button>
+        </li>
+      ))}
+      {operations.items.map((o) => (
+        <li
+          key={o.id}
+          className="toast"
+          data-testid="toast"
+          data-kind="operation"
+          data-sticky={o.sticky ? "true" : "false"}
+          role={o.sticky ? "alert" : undefined}
+        >
+          <div className="toast-text">
+            <Tag className="notice-badge">{NOTICE_BADGE}</Tag>{" "}
+            <span className="hint" data-testid="operation-agent">
+              {o.agentName}
+            </span>{" "}
+            <span data-testid="operation-text">{o.text}</span>
+            {o.start !== null && o.start.count > 1 ? (
+              <span className="hint" data-testid="operation-more">
+                {" "}
+                {moreOperationsText(o.start.count - 1)}
+              </span>
+            ) : null}
+            {o.warnings.map((w) => (
+              <div key={w} className="hint" data-testid="operation-warning">
+                {w}
+              </div>
+            ))}
+            {o.start?.error ? (
+              <div className="hint" role="alert" data-testid="operation-error">
+                {o.start.error}
+              </div>
+            ) : null}
+            {o.start !== null ? (
+              <div className="toast-actions">
+                <button
+                  type="button"
+                  className="cycle-start"
+                  data-testid="operation-start"
+                  disabled={o.start.busy}
+                  onClick={() => operations.startCycle(o.id)}
+                >
+                  {o.start.busy ? START_SENDING_LABEL : START_BUTTON_LABEL}
+                </button>
+                {o.start.kind === "setting" ? (
+                  <>
+                    {" "}
+                    <a
+                      data-testid="operation-settings-link"
+                      href={hrefOf({
+                        kind: "agent",
+                        name: o.agentName,
+                        screen: "settings",
+                      })}
+                    >
+                      {SETTINGS_LINK_LABEL}
+                    </a>
+                  </>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            className="toast-close"
+            aria-label={CLOSE_LABEL}
+            onClick={() => operations.dismiss(o.id)}
           >
             ×
           </button>

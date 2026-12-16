@@ -3,6 +3,7 @@ import { api } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
 import type { Hold, HoldOption } from "../api/types.gen.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
+import { useOperationNotices } from "../shell/operationNotices.tsx";
 import { ErrorText } from "./ErrorText.tsx";
 import { errorMessage } from "./errorMessage.ts";
 
@@ -32,6 +33,7 @@ export function useHoldAnswer(
   onChanged: () => void,
   onAnswered?: (holdId: string, option: string) => void,
 ): HoldAnswerState {
+  const { report } = useOperationNotices();
   const sending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -44,7 +46,11 @@ export function useHoldAnswer(
       setNotice(null);
       setError(null);
       try {
-        await api.answerHold(agentName, challengeId, holdId, { option, check });
+        const res = await api.answerHold(agentName, challengeId, holdId, {
+          option,
+          check,
+        });
+        report(agentName, res.notice);
         onAnswered?.(holdId, option);
       } catch (e) {
         if (e instanceof ApiError && e.status === 409) {
@@ -58,7 +64,7 @@ export function useHoldAnswer(
       }
       onChanged();
     },
-    [agentName, challengeId, onChanged, onAnswered],
+    [agentName, challengeId, onChanged, onAnswered, report],
   );
   return { busy, notice, error, answer };
 }
