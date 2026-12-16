@@ -295,3 +295,91 @@ func TestUpdateSettings_SizeBudgetsSameValueIsNoOpAndRejectsInvalid(t *testing.T
 		t.Errorf("agent.json changed: %q", got)
 	}
 }
+
+// 同時に動かす数（max_parallel_runs）の書き換え。
+// AC-9d830996（4 にする）・AC-899d8021（ほかのキーの値・順・書式は不変）・AC-a3d5e145（作業ログの前後の値）・
+// AC-c09f3503（会話の識別と発言の要旨）を 1 つの操作で確かめる。
+func TestUpdateSettings_MaxParallelRunsReplacesOnlyThatValueAndRecordsIt(t *testing.T) {
+	t.Parallel()
+	src := strings.Replace(settingsAgentSrc, "  \"auto_cycle\": true\n", "  \"max_parallel_runs\":   8,\n  \"auto_cycle\": true\n", 1)
+	s := settingsStore(t, src)
+	res, err := s.UpdateSettings(context.Background(), nil, SettingsUpdate{MaxParallelRuns: ptr(4)}, settingsAtt(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.Replace(src, "8,", "4,", 1); agentFileText(t, s) != want {
+		t.Errorf("agent.json =\n%s\nwant\n%s", agentFileText(t, s), want)
+	}
+	if len(res.Changed) != 1 || res.Changed[0] != "max_parallel_runs" {
+		t.Errorf("changed = %v", res.Changed)
+	}
+	acts := fuActs(t, s, "settings", ActivityActionSettingsEdit)
+	if len(acts) != 1 {
+		t.Fatalf("activities = %+v", acts)
+	}
+	var before, after map[string]any
+	if err := json.Unmarshal(acts[0].Before, &before); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(acts[0].After, &after); err != nil {
+		t.Fatal(err)
+	}
+	if before["max_parallel_runs"] != 8.0 || after["max_parallel_runs"] != 4.0 || after["relay_session"] != "sess" || after["relay_quote"] != "quote" {
+		t.Errorf("before = %v, after = %v", before, after)
+	}
+	cur, err := s.ReadSettings()
+	if err != nil || cur.MaxParallelRuns != 4 {
+		t.Errorf("ReadSettings = %+v, %v", cur, err)
+	}
+}
+
+// AC-d249018a（欄が無いときは既定値と同じ 2 でも足し、前後とも 2 を残す）と AC-8f46d3fc（同じ値が書いてあれば何も変えない）。
+func TestUpdateSettings_MaxParallelRunsAbsentFieldIsWrittenEvenWithTheDefaultThenSameValueIsNoOp(t *testing.T) {
+	t.Parallel()
+	s := settingsStore(t, settingsAgentSrc)
+	res, err := s.UpdateSettings(context.Background(), nil, SettingsUpdate{MaxParallelRuns: ptr(2)}, settingsAtt(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(settingsAgentSrc, "\"auto_cycle\": true\n", "\"auto_cycle\": true,\n  \"max_parallel_runs\": 2\n", 1)
+	if got := agentFileText(t, s); got != want || len(res.Changed) != 1 || res.Changed[0] != "max_parallel_runs" {
+		t.Errorf("agent.json = %q, changed = %v", got, res.Changed)
+	}
+	acts := fuActs(t, s, "settings", ActivityActionSettingsEdit)
+	if len(acts) != 1 {
+		t.Fatalf("activities = %+v", acts)
+	}
+	var before, after map[string]any
+	_ = json.Unmarshal(acts[0].Before, &before)
+	_ = json.Unmarshal(acts[0].After, &after)
+	if before["max_parallel_runs"] != 2.0 || after["max_parallel_runs"] != 2.0 {
+		t.Errorf("before = %v, after = %v", before, after)
+	}
+	res, err = s.UpdateSettings(context.Background(), nil, SettingsUpdate{MaxParallelRuns: ptr(2)}, settingsAtt(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Changed) != 0 || agentFileText(t, s) != want || len(fuActs(t, s, "settings", ActivityActionSettingsEdit)) != 1 {
+		t.Errorf("second run changed something: %+v", res)
+	}
+}
+
+// AC-9784e8ad: 1 未満は validation で、一緒に指定した欄も含めて何も書かない。壊れた宣言は config_invalid で何も書かない。
+func TestUpdateSettings_MaxParallelRunsRejectsWithoutWriting(t *testing.T) {
+	t.Parallel()
+	s := settingsStore(t, settingsAgentSrc)
+	for _, n := range []int{0, -1} {
+		_, err := s.UpdateSettings(context.Background(), nil, SettingsUpdate{CycleBudgetUSD: ptr(150.0), MaxParallelRuns: ptr(n)}, settingsAtt(t))
+		if !errors.Is(err, ErrValidation) {
+			t.Errorf("n=%d: err = %v", n, err)
+		}
+	}
+	if agentFileText(t, s) != settingsAgentSrc || len(fuActs(t, s, "settings", ActivityActionSettingsEdit)) != 0 {
+		t.Error("something was written")
+	}
+	const broken = `{"unknown_key": 1}`
+	b := settingsStore(t, broken)
+	if _, err := b.UpdateSettings(context.Background(), nil, SettingsUpdate{MaxParallelRuns: ptr(3)}, settingsAtt(t)); !errors.Is(err, ErrConfigInvalid) || agentFileText(t, b) != broken {
+		t.Errorf("err = %v", err)
+	}
+}

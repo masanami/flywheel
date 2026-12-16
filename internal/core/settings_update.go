@@ -20,7 +20,7 @@ import (
 )
 
 // 設定の書き換え（画面の設定・`flywheel settings set`）。正本は宣言のファイル agent.json の 1 つだけで、ここで
-// 許可した欄（auto_cycle・費用の上限・大きさごとの枠・autonomy〔書いてあれば supervisor も〕）の値のバイト列だけを差し替える（ほかのキー・順・書式は保つ）。ストアに上書きの値は持たない。
+// 許可した欄（auto_cycle・費用の上限・同時に動かす数・大きさごとの枠・autonomy〔書いてあれば supervisor も〕）の値のバイト列だけを差し替える（ほかのキー・順・書式は保つ）。ストアに上書きの値は持たない。
 // 宣言は使うたびに読み直されるので、書いた値は次に読んだ時点から効く（走っているサイクルは古い値のまま）。
 
 // SettingsAttestationTarget は設定の変更の本人確認の対象。
@@ -40,6 +40,8 @@ type SettingsUpdate struct {
 	AutoCycle       *bool
 	CycleBudgetUSD  *float64
 	MaxRunBudgetUSD *float64
+	// MaxParallelRuns は同時に動かす数（agent.json の max_parallel_runs）。1 以上の整数。
+	MaxParallelRuns *int
 	// Autonomy は自走のモード（agent.json の autonomy）。cautious・standard・delegated のどれか。
 	Autonomy *AutonomyMode
 	// SizeBudgets は大きさごとの枠（size_budgets_usd の S・M・L の impl・review）の変更。同じ大きさ・同じ種類は 1 回だけ。
@@ -77,11 +79,14 @@ type SettingsUpdateResult struct {
 
 // PrepareSettingsUpdate は本人確認を求める前の値の検査（欄が 1 つも無い・上限が正の有限の数でないものは ErrValidation）。
 func PrepareSettingsUpdate(in SettingsUpdate) error {
-	if in.AutoCycle == nil && in.CycleBudgetUSD == nil && in.MaxRunBudgetUSD == nil && in.Autonomy == nil && len(in.SizeBudgets) == 0 {
+	if in.AutoCycle == nil && in.CycleBudgetUSD == nil && in.MaxRunBudgetUSD == nil && in.MaxParallelRuns == nil && in.Autonomy == nil && len(in.SizeBudgets) == 0 {
 		return fmt.Errorf("%w: 変える欄がありません", ErrValidation)
 	}
 	if in.Autonomy != nil && !ValidAutonomyMode(string(*in.Autonomy)) {
 		return fmt.Errorf("%w: 自走のモードは cautious・standard・delegated のどれかにしてください", ErrValidation)
+	}
+	if in.MaxParallelRuns != nil && *in.MaxParallelRuns < 1 {
+		return fmt.Errorf("%w: 同時に動かす数は 1 以上の整数にしてください", ErrValidation)
 	}
 	seen := map[string]bool{}
 	for _, e := range in.SizeBudgets {
@@ -203,6 +208,9 @@ func (s *Store) UpdateSettings(ctx context.Context, git WorkspaceGit, in Setting
 		}
 		if v := in.MaxRunBudgetUSD; v != nil {
 			add("max_run_budget_usd", strconv.FormatFloat(*v, 'f', -1, 64), decl.MaxRunBudgetUSD, *v)
+		}
+		if v := in.MaxParallelRuns; v != nil {
+			add("max_parallel_runs", strconv.Itoa(*v), decl.MaxParallelRuns, *v)
 		}
 		if v := in.Autonomy; v != nil {
 			old := decl.Mode()
