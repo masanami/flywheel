@@ -110,7 +110,7 @@ PR の宛先（`origin/<base>`）の `.claude-harness/pr-check.json` に書く�
 - 宣言が宣言の形でないとき・宛先を取り直せないときは、検査を省く側へは倒さず `local` にする。宣言の形は「オブジェクトで、項目は `where` と `skip_ci_on_push` だけ。`skip_ci_on_push` があれば真偽値」。形でないとき（知らない項目がある・`skip_ci_on_push` が真偽値でない、を含む）は、`where` を `local`、`skip_ci_on_push` を偽として読む（CI を止める側へも倒さない）。
 - `where` の値が知らない値のときは、宣言の形でないものとして、`where` を `local`、`skip_ci_on_push` を偽として読む（`where` の入力ミスで、CI を止める設定だけが効かないようにする）。
 - 宣言が `ci` でも、起動できる CI が宛先に無い（`skipped_no_ci`）・`linux-ci.json` で外してある（`disabled`）ときは、機械の検査が 1 回も回らないままレビュー待ちへ進む。記録（`linux_ci`）には「確かめていない」と残り、完了の検証は「判断できない」にする。CI を持たないプロダクトは `ci` を宣言しない。
-- flywheel 自身の宣言は `{"where": "ci"}`（CI は手動の起動でしか走らないので、`linux-ci` が PR の先頭で 1 回起動する）。宣言は宛先から読むので、この宣言が main に入った後の実行から効く。flywheel 自身は `skip_ci_on_push` を宣言しない（PR の push で CI が走らないので要らない）。
+- flywheel 自身は `{"where": "local"}` を宣言する。統合ブランチ宛てでは手元の `make gate-pr` で差分を検査する。通常の PR チェックは `after-merge` で待たず、Linux 固有の問題が起きうる変更だけ `linux-ci` で確認する。宣言は PR の宛先から読む。PR への push で CI が走らないため `skip_ci_on_push` は指定しない。
 - この版より前の flywheel は、`skip_ci_on_push` を知らない項目として読み、宣言全体を形でないものとして `local` にする（`where: ci` を書いていても `local` になる）。宣言を足すのは、この版の flywheel を使う所だけにする。
 
 ## PR の push で CI を走らせない（`skip_ci_on_push`）

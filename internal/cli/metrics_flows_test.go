@@ -202,91 +202,88 @@ func sampleText(t *testing.T, versions ...core.FlowVersionMetrics) flowText {
 	return parseFlowText(t, flowMetricsText(&core.FlowMetricsResult{Versions: versions}))
 }
 
-// AC-da8a227a
-func TestMetricsFlows_JSONHasTheFourTopLevelKeys(t *testing.T) {
+func TestMetricsFlows_ThreeVersionJSON(t *testing.T) {
 	t.Parallel()
 	f := threeVersionStore(t)
-	out := runJSON(t, f.ws, "metrics", "flows")
-	if got := keysOf2(out); !sameSet(got, []string{"definitions", "filters", "period", "versions"}) {
-		t.Errorf("top-level keys = %v", got)
-	}
-	if v, ok := out["versions"].([]any); !ok || len(v) != 3 {
-		t.Errorf("versions = %#v, want 3 elements", out["versions"])
-	}
+	defaults := runJSON(t, f.ws, "metrics", "flows")
+
+	// AC-da8a227a
+	t.Run("JSONHasTheFourTopLevelKeys", func(t *testing.T) {
+		if got := keysOf2(defaults); !sameSet(got, []string{"definitions", "filters", "period", "versions"}) {
+			t.Errorf("top-level keys = %v", got)
+		}
+		if v, ok := defaults["versions"].([]any); !ok || len(v) != 3 {
+			t.Errorf("versions = %#v, want 3 elements", defaults["versions"])
+		}
+	})
+
+	// AC-635ce831
+	t.Run("JSONPeriodEchoesSinceAndUntil", func(t *testing.T) {
+		p := asMap(t, runJSON(t, f.ws, "metrics", "flows", "--since", "2026-03-03", "--until", "2026-03-04")["period"])
+		if !reflect.DeepEqual(p, map[string]any{"since": "2026-03-03", "until": "2026-03-04"}) {
+			t.Errorf("period = %v", p)
+		}
+		out := runJSON(t, f.ws, "metrics", "flows", "--since", "2026-03-03", "--until", "2026-03-03")
+		if v := out["versions"].([]any); len(v) != 1 {
+			t.Errorf("the same since and until is a one-day period: versions = %v", v)
+		}
+		p = asMap(t, defaults["period"])
+		if !reflect.DeepEqual(p, map[string]any{"since": nil, "until": nil}) {
+			t.Errorf("unbounded period = %v", p)
+		}
+	})
+
+	// AC-26f376d9
+	t.Run("JSONFiltersEchoEveryRepoAndFlow", func(t *testing.T) {
+		out := runJSON(t, f.ws, "metrics", "flows", "--repo", "o/a", "--flow", "ticket", "--repo", "o/c", "--flow", "none")
+		want := map[string]any{"repos": []any{"o/a", "o/c"}, "flows": []any{"ticket", "none"}}
+		if got := asMap(t, out["filters"]); !reflect.DeepEqual(got, want) {
+			t.Errorf("filters = %v, want %v", got, want)
+		}
+		// 指定した値はすべて集計へ渡る（タスク 1 と 3 だけが残る）。
+		var tasks float64
+		for _, v := range out["versions"].([]any) {
+			tasks += asMap(t, v)["task_count"].(float64)
+		}
+		if tasks != 2 {
+			t.Errorf("tasks = %v, want 2", tasks)
+		}
+		got := asMap(t, defaults["filters"])
+		if !reflect.DeepEqual(got, map[string]any{"repos": []any{}, "flows": []any{}}) {
+			t.Errorf("filters without flags = %v, want empty arrays", got)
+		}
+	})
 }
 
-// AC-635ce831
-func TestMetricsFlows_JSONPeriodEchoesSinceAndUntil(t *testing.T) {
-	t.Parallel()
-	f := threeVersionStore(t)
-	p := asMap(t, runJSON(t, f.ws, "metrics", "flows", "--since", "2026-03-03", "--until", "2026-03-04")["period"])
-	if !reflect.DeepEqual(p, map[string]any{"since": "2026-03-03", "until": "2026-03-04"}) {
-		t.Errorf("period = %v", p)
-	}
-	out := runJSON(t, f.ws, "metrics", "flows", "--since", "2026-03-03", "--until", "2026-03-03")
-	if v := out["versions"].([]any); len(v) != 1 {
-		t.Errorf("the same since and until is a one-day period: versions = %v", v)
-	}
-	p = asMap(t, runJSON(t, f.ws, "metrics", "flows")["period"])
-	if !reflect.DeepEqual(p, map[string]any{"since": nil, "until": nil}) {
-		t.Errorf("unbounded period = %v", p)
-	}
-}
-
-// AC-26f376d9
-func TestMetricsFlows_JSONFiltersEchoEveryRepoAndFlow(t *testing.T) {
-	t.Parallel()
-	f := threeVersionStore(t)
-	out := runJSON(t, f.ws, "metrics", "flows", "--repo", "o/a", "--flow", "ticket", "--repo", "o/c", "--flow", "none")
-	want := map[string]any{"repos": []any{"o/a", "o/c"}, "flows": []any{"ticket", "none"}}
-	if got := asMap(t, out["filters"]); !reflect.DeepEqual(got, want) {
-		t.Errorf("filters = %v, want %v", got, want)
-	}
-	// 指定した値はすべて集計へ渡る（タスク 1 と 3 だけが残る）。
-	var tasks float64
-	for _, v := range out["versions"].([]any) {
-		tasks += asMap(t, v)["task_count"].(float64)
-	}
-	if tasks != 2 {
-		t.Errorf("tasks = %v, want 2", tasks)
-	}
-	got := asMap(t, runJSON(t, f.ws, "metrics", "flows")["filters"])
-	if !reflect.DeepEqual(got, map[string]any{"repos": []any{}, "flows": []any{}}) {
-		t.Errorf("filters without flags = %v, want empty arrays", got)
-	}
-}
-
-// AC-4c939dec
-func TestMetricsFlows_JSONDefinitionsHaveNumeratorDenominatorAndPeriod(t *testing.T) {
+func TestMetricsFlows_EmptyStoreDefinitions(t *testing.T) {
 	t.Parallel()
 	f := newFlowStore(t)
 	defs := asMap(t, runJSON(t, f.ws, "metrics", "flows")["definitions"])
-	if len(defs) == 0 {
-		t.Fatal("definitions is empty")
-	}
-	for id, v := range defs {
-		d := asMap(t, v)
-		if got := keysOf2(d); !sameSet(got, []string{"denominator", "numerator", "period"}) {
-			t.Errorf("definitions.%s keys = %v", id, got)
-		}
-		for k, s := range d {
-			if str, ok := s.(string); !ok || str == "" {
-				t.Errorf("definitions.%s.%s = %#v, want a non-empty string", id, k, s)
+
+	// AC-4c939dec
+	t.Run("JSONDefinitionsHaveNumeratorDenominatorAndPeriod", func(t *testing.T) {
+		for id, v := range defs {
+			d := asMap(t, v)
+			if got := keysOf2(d); !sameSet(got, []string{"denominator", "numerator", "period"}) {
+				t.Errorf("definitions.%s keys = %v", id, got)
+			}
+			for k, s := range d {
+				if str, ok := s.(string); !ok || str == "" {
+					t.Errorf("definitions.%s.%s = %#v, want a non-empty string", id, k, s)
+				}
 			}
 		}
-	}
-}
+	})
 
-// AC-622c402f
-func TestMetricsFlows_JSONDefinitionsHaveTheTenMetricKeys(t *testing.T) {
-	t.Parallel()
-	f := newFlowStore(t)
-	got := keysOf2(asMap(t, runJSON(t, f.ws, "metrics", "flows")["definitions"]))
-	want := []string{"cost", "duration_total", "duration_by_step", "human_wait", "human_stops",
-		"completion_rejections", "rework_count", "residual_findings", "redelegations", "outcomes"}
-	if !sameSet(got, want) {
-		t.Errorf("definitions keys = %v, want %v", got, want)
-	}
+	// AC-622c402f
+	t.Run("JSONDefinitionsHaveTheTenMetricKeys", func(t *testing.T) {
+		got := keysOf2(defs)
+		want := []string{"cost", "duration_total", "duration_by_step", "human_wait", "human_stops",
+			"completion_rejections", "rework_count", "residual_findings", "redelegations", "outcomes"}
+		if !sameSet(got, want) {
+			t.Errorf("definitions keys = %v, want %v", got, want)
+		}
+	})
 }
 
 func sameSet(a, b []string) bool {
@@ -304,28 +301,15 @@ func requireUsageErrorWithoutOutput(t *testing.T, ws string, args ...string) {
 	}
 }
 
-// AC-20f13704
-func TestMetricsFlows_MalformedSinceIsAUsageError(t *testing.T) {
+// AC-20f13704・AC-8f45f369・AC-59814e29
+func TestMetricsFlows_InvalidPeriodIsAUsageError(t *testing.T) {
 	t.Parallel()
 	f := threeVersionStore(t)
-	for _, v := range []string{"2026-3-1", "20260301", "2026-02-30", "yesterday", ""} {
-		requireUsageErrorWithoutOutput(t, f.ws, "--since", v)
+	for _, flag := range []string{"--since", "--until"} {
+		for _, v := range []string{"2026-3-1", "20260301", "2026-02-30", "yesterday", ""} {
+			requireUsageErrorWithoutOutput(t, f.ws, flag, v)
+		}
 	}
-}
-
-// AC-8f45f369
-func TestMetricsFlows_MalformedUntilIsAUsageError(t *testing.T) {
-	t.Parallel()
-	f := threeVersionStore(t)
-	for _, v := range []string{"2026-3-1", "20260301", "2026-02-30", "yesterday", ""} {
-		requireUsageErrorWithoutOutput(t, f.ws, "--until", v)
-	}
-}
-
-// AC-59814e29
-func TestMetricsFlows_SinceAfterUntilIsAUsageError(t *testing.T) {
-	t.Parallel()
-	f := threeVersionStore(t)
 	requireUsageErrorWithoutOutput(t, f.ws, "--since", "2026-03-04", "--until", "2026-03-03")
 }
 
@@ -433,37 +417,120 @@ func TestMetricsFlows_RunsWithoutATerminalUnderClaudeCode(t *testing.T) {
 	}
 }
 
-// AC-78b8d8fb
-func TestMetricsFlows_TextHasOneComparisonRowPerVersion(t *testing.T) {
+func TestMetricsFlows_ThreeVersionText(t *testing.T) {
 	t.Parallel()
 	f := threeVersionStore(t)
 	p := parseFlowText(t, runFlowText(t, f.ws))
-	if len(p.comparison) != 4 {
-		t.Fatalf("comparison table = %v, want the header and 3 rows", p.comparison)
-	}
-	var got []string
-	for i := range 3 {
-		got = append(got, p.column(t, i, "flow")+" "+p.column(t, i, "first_seen")+" "+p.column(t, i, "tasks"))
-	}
-	want := []string{"ticket 2026-03-02 2", "ticket 2026-03-03 1", "ticket-light 2026-03-04 1"}
-	if !slices.Equal(got, want) {
-		t.Errorf("rows = %v, want %v", got, want)
-	}
-}
 
-// AC-8557cd6b
-func TestMetricsFlows_TextComparisonHeaderOrder(t *testing.T) {
-	t.Parallel()
-	f := threeVersionStore(t)
-	p := parseFlowText(t, runFlowText(t, f.ws))
-	if got := strings.Join(p.comparison[0], " "); got != flowComparisonHeader {
-		t.Errorf("header = %q\nwant     %q", got, flowComparisonHeader)
-	}
-	for i, row := range p.comparison[1:] {
-		if len(row) != len(p.comparison[0]) {
-			t.Errorf("row %d has %d cells, want %d: %v", i, len(row), len(p.comparison[0]), row)
+	// AC-78b8d8fb
+	t.Run("TextHasOneComparisonRowPerVersion", func(t *testing.T) {
+		if len(p.comparison) != 4 {
+			t.Fatalf("comparison table = %v, want the header and 3 rows", p.comparison)
 		}
-	}
+		var got []string
+		for i := range 3 {
+			got = append(got, p.column(t, i, "flow")+" "+p.column(t, i, "first_seen")+" "+p.column(t, i, "tasks"))
+		}
+		want := []string{"ticket 2026-03-02 2", "ticket 2026-03-03 1", "ticket-light 2026-03-04 1"}
+		if !slices.Equal(got, want) {
+			t.Errorf("rows = %v, want %v", got, want)
+		}
+	})
+
+	// AC-b25adef2
+	t.Run("UncountedResidualFindings", func(t *testing.T) {
+		// 実ストアでは、指摘の数を持つステップが無い版の residual_findings の平均が null になる。
+		if got := p.column(t, 0, "residual_findings"); got != "-" {
+			t.Errorf("residual_findings of an uncounted version = %q, want -", got)
+		}
+	})
+
+	// AC-8557cd6b
+	t.Run("TextComparisonHeaderOrder", func(t *testing.T) {
+		if got := strings.Join(p.comparison[0], " "); got != flowComparisonHeader {
+			t.Errorf("header = %q\nwant     %q", got, flowComparisonHeader)
+		}
+		for i, row := range p.comparison[1:] {
+			if len(row) != len(p.comparison[0]) {
+				t.Errorf("row %d has %d cells, want %d: %v", i, len(row), len(p.comparison[0]), row)
+			}
+		}
+	})
+
+	// AC-609f8be4
+	t.Run("TextSourceJoinsTheListWithCommas", func(t *testing.T) {
+		if got := p.column(t, 0, "source"); got != "builtin,workspace" {
+			t.Errorf("source = %q, want builtin,workspace", got)
+		}
+		if got := p.column(t, 1, "source"); got != "-" {
+			t.Errorf("source of a version without a recorded source = %q, want -", got)
+		}
+		if got := p.column(t, 2, "source"); got != "builtin" {
+			t.Errorf("source = %q, want builtin", got)
+		}
+	})
+
+	// AC-09777c70
+	t.Run("TextHashIsTheFirstTwelveCharacters", func(t *testing.T) {
+		if got := p.column(t, 0, "hash"); got != "0123456789ab" {
+			t.Errorf("hash = %q", got)
+		}
+		if got := p.column(t, 1, "hash"); got != "fedcba987654*" {
+			t.Errorf("hash of a yaml_only version = %q", got)
+		}
+		if got := p.column(t, 2, "hash"); got != "-" {
+			t.Errorf("hash of an unknown version = %q, want -", got)
+		}
+	})
+
+	// AC-5d98d034
+	t.Run("TextExplainsYAMLOnlyMark", func(t *testing.T) {
+		if len(p.notes) != 1 || !strings.Contains(p.notes[0], "YAML だけのハッシュ") {
+			t.Errorf("notes = %q, want one line about the YAML-only mark", p.notes)
+		}
+	})
+
+	// AC-7f611a47
+	t.Run("TextHasOneStepTablePerVersion", func(t *testing.T) {
+		var titles []string
+		var rows []int
+		for _, s := range p.steps {
+			titles = append(titles, s.title)
+			rows = append(rows, len(s.rows)-1)
+		}
+		wantTitles := []string{
+			"ステップ: ticket 0123456789ab (first_seen 2026-03-02)",
+			"ステップ: ticket fedcba987654* (first_seen 2026-03-03)",
+			"ステップ: ticket-light - (first_seen 2026-03-04)",
+		}
+		if !slices.Equal(titles, wantTitles) || !slices.Equal(rows, []int{3, 1, 0}) {
+			t.Errorf("step tables = %q with %v rows", titles, rows)
+		}
+	})
+
+	// AC-f040cacb
+	t.Run("TextStepHeaderOrder", func(t *testing.T) {
+		if len(p.steps) != 3 {
+			t.Fatalf("step tables = %+v", p.steps)
+		}
+		for _, s := range p.steps {
+			if got := strings.Join(s.rows[0], " "); got != flowStepHeader {
+				t.Errorf("%s: header = %q, want %q", s.title, got, flowStepHeader)
+			}
+		}
+	})
+
+	// AC-c8df9b32
+	t.Run("TextStepRowsAreSortedByName", func(t *testing.T) {
+		// 置いた順は verify・commit・implement。
+		var names []string
+		for _, row := range p.steps[0].rows[1:] {
+			names = append(names, row[0])
+		}
+		if !slices.Equal(names, []string{"commit", "implement", "verify"}) {
+			t.Errorf("step names = %v", names)
+		}
+	})
 }
 
 func TestMetricsFlows_ZeroTasksPrintOnlyTheComparisonHeader(t *testing.T) {
@@ -475,51 +542,6 @@ func TestMetricsFlows_ZeroTasksPrintOnlyTheComparisonHeader(t *testing.T) {
 	}
 	if v, ok := runJSON(t, f.ws, "metrics", "flows", "--repo", "o/none")["versions"].([]any); !ok || len(v) != 0 {
 		t.Errorf("versions = %#v, want an empty array", v)
-	}
-}
-
-// AC-609f8be4
-func TestMetricsFlows_TextSourceJoinsTheListWithCommas(t *testing.T) {
-	t.Parallel()
-	f := threeVersionStore(t)
-	p := parseFlowText(t, runFlowText(t, f.ws))
-	if got := p.column(t, 0, "source"); got != "builtin,workspace" {
-		t.Errorf("source = %q, want builtin,workspace", got)
-	}
-	if got := p.column(t, 1, "source"); got != "-" {
-		t.Errorf("source of a version without a recorded source = %q, want -", got)
-	}
-	if got := p.column(t, 2, "source"); got != "builtin" {
-		t.Errorf("source = %q, want builtin", got)
-	}
-}
-
-// AC-09777c70
-func TestMetricsFlows_TextHashIsTheFirstTwelveCharacters(t *testing.T) {
-	t.Parallel()
-	f := threeVersionStore(t)
-	p := parseFlowText(t, runFlowText(t, f.ws))
-	if got := p.column(t, 0, "hash"); got != "0123456789ab" {
-		t.Errorf("hash = %q", got)
-	}
-	if got := p.column(t, 1, "hash"); got != "fedcba987654*" {
-		t.Errorf("hash of a yaml_only version = %q", got)
-	}
-	if got := p.column(t, 2, "hash"); got != "-" {
-		t.Errorf("hash of an unknown version = %q, want -", got)
-	}
-}
-
-// AC-5d98d034
-func TestMetricsFlows_TextMarksYAMLOnlyVersions(t *testing.T) {
-	t.Parallel()
-	f := threeVersionStore(t)
-	p := parseFlowText(t, runFlowText(t, f.ws))
-	if got := p.column(t, 1, "hash"); !strings.HasSuffix(got, "*") {
-		t.Errorf("hash of the yaml_only version = %q, want a trailing *", got)
-	}
-	if len(p.notes) != 1 || !strings.Contains(p.notes[0], "YAML だけのハッシュ") {
-		t.Errorf("notes = %q, want one line about the YAML-only mark", p.notes)
 	}
 }
 
@@ -571,11 +593,7 @@ func TestMetricsFlows_TextNullMeansAreDashes(t *testing.T) {
 			t.Errorf("%s = %q, want -", name, got)
 		}
 	}
-	// 実ストアでは、指摘の数を持つステップが無い版の residual_findings の平均が null になる。
-	f := threeVersionStore(t)
-	if got := parseFlowText(t, runFlowText(t, f.ws)).column(t, 0, "residual_findings"); got != "-" {
-		t.Errorf("residual_findings of an uncounted version = %q, want -", got)
-	}
+
 }
 
 // AC-40efcb3d
@@ -619,56 +637,6 @@ func TestMetricsFlows_TextNumberFormats(t *testing.T) {
 	wantRow := "ticket builtin,workspace 0123456789ab 2026-12-02 4 1.2346 3601 13 2.000 0.333 1.667 4.500 0.250 1001 3 7 6 5"
 	if got := strings.Join(p.comparison[1], " "); got != wantRow {
 		t.Errorf("comparison row = %q, want %q", got, wantRow)
-	}
-}
-
-// AC-7f611a47
-func TestMetricsFlows_TextHasOneStepTablePerVersion(t *testing.T) {
-	t.Parallel()
-	f := threeVersionStore(t)
-	p := parseFlowText(t, runFlowText(t, f.ws))
-	var titles []string
-	var rows []int
-	for _, s := range p.steps {
-		titles = append(titles, s.title)
-		rows = append(rows, len(s.rows)-1)
-	}
-	wantTitles := []string{
-		"ステップ: ticket 0123456789ab (first_seen 2026-03-02)",
-		"ステップ: ticket fedcba987654* (first_seen 2026-03-03)",
-		"ステップ: ticket-light - (first_seen 2026-03-04)",
-	}
-	if !slices.Equal(titles, wantTitles) || !slices.Equal(rows, []int{3, 1, 0}) {
-		t.Errorf("step tables = %q with %v rows", titles, rows)
-	}
-}
-
-// AC-f040cacb
-func TestMetricsFlows_TextStepHeaderOrder(t *testing.T) {
-	t.Parallel()
-	f := threeVersionStore(t)
-	p := parseFlowText(t, runFlowText(t, f.ws))
-	if len(p.steps) != 3 {
-		t.Fatalf("step tables = %+v", p.steps)
-	}
-	for _, s := range p.steps {
-		if got := strings.Join(s.rows[0], " "); got != flowStepHeader {
-			t.Errorf("%s: header = %q, want %q", s.title, got, flowStepHeader)
-		}
-	}
-}
-
-// AC-c8df9b32
-func TestMetricsFlows_TextStepRowsAreSortedByName(t *testing.T) {
-	t.Parallel()
-	f := threeVersionStore(t) // 置いた順は verify・commit・implement
-	p := parseFlowText(t, runFlowText(t, f.ws))
-	var names []string
-	for _, row := range p.steps[0].rows[1:] {
-		names = append(names, row[0])
-	}
-	if !slices.Equal(names, []string{"commit", "implement", "verify"}) {
-		t.Errorf("step names = %v", names)
 	}
 }
 

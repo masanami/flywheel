@@ -41,11 +41,12 @@ func TestPluginCopiesAreUnderScriptsLibAndNotDirectlyUnderScripts(t *testing.T) 
 // ただし ticket 系 6 本（ticket・ticket-light・ticket-codex・ticket-codex-claude-review・ticket-light-codex・ticket-light-codex-claude-review）は、
 // 保留への回答の添え書きを fix へ渡す変更（fix の note）で変えたので、その後の値。
 // flywheel#1867 で、引退した ticket・ticket-light とその E2E の指示文は消し、名前を変えた reflect・reflect-codex（id が変わった）は外した。
+// #2075 で promotion-gate.sh の結果から検査範囲の決め打ちを外したため、同スクリプトは変更後の値。
 func TestSHA256SumsRowsOfWhatS6DoesNotChangeAreAsBefore(t *testing.T) {
 	before := map[string]string{
 		"workflows/scripts/quality-gate.sh":           "cde60f28cb4264f3384a4c49da3fe773666f3427739317a78658f1977fcb8aa6",
 		"workflows/scripts/ci-wait-pr.sh":             "d3da0ac3b6a4c3a98a8e4367e6047853b8c2df08f0d40b1398306044402fa309",
-		"workflows/scripts/promotion-gate.sh":         "39ea3e2cdb21fb2d2ab118204fd13ea8bb0b45d9bfd1a8c5cbd7dc12e821a0c4",
+		"workflows/scripts/promotion-gate.sh":         "db9e44a025921430e9758a6d23414e67d7b5b64bed4efb5f1fba5f02946ce89d",
 		"workflows/scripts/workspace-quality-gate.sh": "f3c29a89b7562711c2952f7b0d0f45946cc5b9175df94ee8eb7caeb99142cf6a",
 		"workflows/scripts/lib/declarations.sh":       "c37d2b9c97a7e8d70b52333e59e46c96922b86db2907c3d9dcac9c13a013b1d8",
 	}

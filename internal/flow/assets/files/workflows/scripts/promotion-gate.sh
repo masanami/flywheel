@@ -1,5 +1,5 @@
 #!/bin/bash
-# reflect の head に対するフル検査。既存のリポジトリ宣言を使う。
+# reflect の head に対する昇格前の検査。既存のリポジトリ宣言を使う。
 # stdout はステップの結果だけ。コマンドの出力は stderr の run ログに残す。
 set -eu -o pipefail
 
@@ -99,7 +99,7 @@ if [ "$(git rev-parse HEAD)" != "$head" ] || ! clean; then
 fi
 if [ "$rc" -eq 0 ]; then
   emit pass "$detail
-昇格前のフル検査が通過した（${head}）。"
+昇格前の品質検査が通過した（${head}）。"
 else
   emit fail "promotion gate failed with exit code $rc" "$(tail -c 4000 "$out_dir/out")"
 fi
