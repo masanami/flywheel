@@ -526,6 +526,9 @@ func challengeDetailText(d *core.ChallengeDetail) string {
 		}
 		if h.Kind == core.HoldKindParentDirect {
 			b.WriteString("    種類: 親が直接行う\n")
+			if h.Open() {
+				fmt.Fprintf(&b, "    閉じ方: 作業が済んだら `flywheel complete-direct %s --artifact <成果物の URL>`（PR は先にマージする）。`flywheel answer` で答えると、完了にはならず、保留の前の状態へ戻る\n", d.ID)
+			}
 		}
 		if h.StopKind != "" {
 			fmt.Fprintf(&b, "    止まり方: %s\n", h.StopKind)
