@@ -305,6 +305,9 @@ type Step struct {
 	AddDirs []*Binding
 	// Tools は llm ステップが使える組み込みの道具の名前。nil なら絞らない（起動の引数に --tools を足さない）。
 	Tools []string
+	// Skills は llm ステップが使う、フローのフォルダーの skills/<名前>/ のスキルの名前（定義に書いた順。重複なし）。nil なら使わない。
+	// 書けるのはフォルダーの形のワークスペースの定義の claude を主体にするステップだけ（検査は internal/flow が行う）。
+	Skills []string
 	// Model は model: $models.<名前> の <名前>（モデルの変数。書かなければ空で、claude に --model を渡さない）。
 	Model string
 	// Effort は effort: $efforts.<名前> の <名前>（effort の変数。書かなければ空で、claude に --effort を渡さない）。
