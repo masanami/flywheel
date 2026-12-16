@@ -398,7 +398,7 @@ func TestFlowShowReturnsTheStepsInDeclarationOrder(t *testing.T) {
 	path := f.placeFlow("hello", "hello")
 	d := f.showFlow("hello")
 	assertKeys(t, "show", d, "name", "display_name", "source", "kind", "layout", "path", "description", "derived_from", "lineage", "upstream_newer",
-		"purpose", "engine", "content_sha256", "sha256", "check", "limits", "steps", "version", "definition_version")
+		"purpose", "engine", "content_sha256", "sha256", "check", "limits", "steps", "version", "definition_version", "skills")
 	if d["name"] != "hello" || d["path"] != path || d["description"] != "ワークスペースの定義の試験" {
 		t.Errorf("show = %v", d)
 	}
@@ -410,7 +410,7 @@ func TestFlowShowReturnsTheStepsInDeclarationOrder(t *testing.T) {
 	for _, s := range objects(t, d["steps"]) {
 		ids = append(ids, s["id"].(string))
 		assertKeys(t, "step", s, "id", "kind", "description", "engine", "prompt", "agent", "select_value", "transitions",
-			"budget_usd", "timeout", "timeout_seconds", "contract_kind", "observe", "run", "allow_pr_merge", "subagents")
+			"budget_usd", "timeout", "timeout_seconds", "contract_kind", "observe", "run", "allow_pr_merge", "subagents", "skills")
 	}
 	if want := []string{"greet", "wait", "again"}; !slices.Equal(ids, want) {
 		t.Errorf("step ids = %v, want %v", ids, want)

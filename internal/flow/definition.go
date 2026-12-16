@@ -91,6 +91,8 @@ type definition struct {
 	DerivedFrom *derivedFrom
 	// Lineage は系統の名前（DerivedFrom.Lineage。無ければ内部の名前）。
 	Lineage string
+	// SkillRecords は取り込んだスキルのコピー元の記録（flow.json の skills。無ければ nil）。
+	SkillRecords map[string]skillRecord
 	// SHA256 は定義のハッシュ（検査を通らなければ空）。
 	SHA256 string
 	// ContentSHA256 は版のハッシュ（contentHash。検査を通らなければ空）。
@@ -456,6 +458,7 @@ func (d *definition) readFolder(flowsDir string) workflow.Problems {
 	if meta.DisplayName != "" {
 		d.DisplayName = meta.DisplayName
 	}
+	d.SkillRecords = meta.Skills
 	if d.DerivedFrom = meta.DerivedFrom; d.DerivedFrom != nil && d.DerivedFrom.Lineage != "" {
 		d.Lineage = d.DerivedFrom.Lineage
 	}
