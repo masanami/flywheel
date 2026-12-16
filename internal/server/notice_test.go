@@ -122,22 +122,104 @@ func TestNotice_OperationsAfterStartedCycle(t *testing.T) {
 		n, _ := postNotice(t, port, approvePath, body)
 		wantNotice(t, n, "「title」の完了を承認しました。main マージは承認していないので、保留のまま残っています。", "サイクルを始めました。", "")
 	})
-	t.Run("完了の差し戻し（始めた側に合わせた文）", func(t *testing.T) {
-		ws := initWorkspace(t)
-		approvalFixture(t, ws, "awaiting_completion_approval")
-		addUnclassifiedChallenge(t, ws)
-		addExecWork(t, ws)
-		port := noticeServer(t, ws, &startRecorder{launch: CycleLaunch{Started: true}}, &releaseRecorder{})
-		n, c := postNotice(t, port, rejectPath, rejectBodyJSON(currentVersion(t, port), "直して"))
-		if !c.Started {
-			t.Fatalf("cycle = %+v", c)
-		}
-		next := "やり直しを始めます。"
-		if c.Side == "plan" {
-			next = "計画を作り直します。"
-		}
-		wantNotice(t, n, "「title」の完了を差し戻しました。", next, "")
-	})
+}
+
+// 実ストアの経路で確かめる、完了の承認・差し戻し・回答の文（表の行ごと）。サイクルと main マージの起動だけを差し替える。
+func TestNotice_CompletionApproveWithReleaseThroughHTTP(t *testing.T) {
+	ws := initWorkspace(t)
+	approvalFixture(t, ws, "awaiting_completion_approval")
+	addOp(t, ws, "release", "PR1", strp("https://github.com/o/r/pull/1"))
+	declareRepoOR(t, ws)
+	addUnclassifiedChallenge(t, ws)
+	dir, _ := writeFakeGH(t, ghRoutesPendingFor(1))
+	withGHOnPATH(t, dir)
+	port := noticeServer(t, ws, &startRecorder{launch: CycleLaunch{Started: true}}, &releaseRecorder{})
+	body := `{"version":` + strconv.Itoa(currentVersion(t, port)) + `,"release_heads":{"OP-1":"abc1"}}`
+	n, cyc := postNotice(t, port, approvePath, body)
+	if !cyc.Started {
+		t.Fatalf("前提: cycle = %+v", cyc)
+	}
+	wantNotice(t, n, "「title」の完了を承認しました。main マージも承認しました。", "main マージを進めます。", "")
+}
+
+func TestNotice_CompletionApproveWithoutRelease(t *testing.T) {
+	ws := initWorkspace(t)
+	approvalFixture(t, ws, "awaiting_completion_approval")
+	addExecWork(t, ws)
+	port := noticeServer(t, ws, &startRecorder{launch: CycleLaunch{Started: true}}, &releaseRecorder{})
+	n, cyc := postNotice(t, port, approvePath, versionBody(t, port))
+	if !cyc.Started {
+		t.Fatalf("前提: cycle = %+v", cyc)
+	}
+	wantNotice(t, n, "「title」の完了を承認しました。", "サイクルを始めました。", "")
+}
+
+func TestNotice_CompletionRejectReturnsToExecSide(t *testing.T) {
+	ws := initWorkspace(t)
+	approvalFixture(t, ws, "awaiting_completion_approval")
+	coretest.InsertApprovedPlan(t, ws, 1, "PLAN-BODY", "")
+	coretest.SetChallengeStatus(t, ws, 1, "awaiting_completion_approval")
+	addExecWork(t, ws)
+	port := noticeServer(t, ws, &startRecorder{launch: CycleLaunch{Started: true}}, &releaseRecorder{})
+	n, c := postNotice(t, port, rejectPath, rejectBodyJSON(currentVersion(t, port), "直して"))
+	if !c.Started || c.Side != string(core.CycleSideExec) {
+		t.Fatalf("前提: cycle = %+v（実行の側）", c)
+	}
+	wantNotice(t, n, "「title」の完了を差し戻しました。", "やり直しを始めます。", "")
+}
+
+func TestNotice_CompletionRejectReturnsToPlanSide(t *testing.T) {
+	ws := initWorkspace(t)
+	approvalFixture(t, ws, "awaiting_completion_approval")
+	coretest.InsertApprovedPlan(t, ws, 1, "PLAN-BODY", twoTaskPlanSpec) // uses_integration が真の計画
+	coretest.SetChallengeStatus(t, ws, 1, "awaiting_completion_approval")
+	addUnclassifiedChallenge(t, ws)
+	port := noticeServer(t, ws, &startRecorder{launch: CycleLaunch{Started: true}}, &releaseRecorder{})
+	n, c := postNotice(t, port, rejectPath, rejectBodyJSON(currentVersion(t, port), "直して"))
+	if !c.Started || c.Side != string(core.CycleSidePlan) {
+		t.Fatalf("前提: cycle = %+v（計画の側）", c)
+	}
+	wantNotice(t, n, "「title」の完了を差し戻しました。", "計画を作り直します。", "")
+}
+
+// 問いが 1 つの課題に答え、サイクルを始めて残りの問いが無いとき。
+func TestNotice_AnswerStartedWithNoRemainingQuestions(t *testing.T) {
+	ws := answerWorkspace(t)
+	port := noticeServer(t, ws, &startRecorder{launch: CycleLaunch{Started: true}}, &releaseRecorder{})
+	check, _ := readHold(t, port, "H-1")
+	n, cyc := postNotice(t, port, holdAnswerPath, mustMarshal(map[string]string{"check": check, "option": "a"}))
+	if !cyc.Started {
+		t.Fatalf("前提: cycle = %+v", cyc)
+	}
+	wantNotice(t, n, "「課題 1」の問いに「案 A」で答えました。", "答えを踏まえて、続きを進めます。", "")
+}
+
+// 自動で始める設定（既定）で、サイクルがすでに走っている・進められるものが無いときの文。
+func TestNotice_AutoCycleOnAlreadyRunning(t *testing.T) {
+	ws := initWorkspace(t)
+	approvalFixture(t, ws, "awaiting_plan_approval")
+	addExecWork(t, ws)
+	now := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
+	host, _ := os.Hostname()
+	id := coretest.InsertCycle(t, ws, "run", 10_000_000, now)
+	coretest.InsertLock(t, ws, id, int64(os.Getpid()), host, now, now)
+	port := noticeServer(t, ws, &startRecorder{launch: CycleLaunch{Started: true}}, &releaseRecorder{})
+	n, cyc := postNotice(t, port, approvePath, versionBody(t, port))
+	if cyc.Reason != "already_running" {
+		t.Fatalf("前提: cycle = %+v", cyc)
+	}
+	wantNotice(t, n, "「title」の計画を承認しました。", "走っているサイクルが続きを進めます。", "")
+}
+
+func TestNotice_AutoCycleOnNoWork(t *testing.T) {
+	ws := initWorkspace(t)
+	approvalFixture(t, ws, "awaiting_completion_approval")
+	port := noticeServer(t, ws, &startRecorder{launch: CycleLaunch{Started: true}}, &releaseRecorder{})
+	n, cyc := postNotice(t, port, approvePath, versionBody(t, port))
+	if cyc.Reason != "no_work" || cyc.Started {
+		t.Fatalf("前提: cycle = %+v", cyc)
+	}
+	wantNotice(t, n, "「title」の完了を承認しました。", "いま進められるものが無いので、サイクルは始めていません。", "")
 }
 
 // 2 つの表の文の組み合わせ（側・main マージの承認・警告）を、始めた結果と操作ごとに確かめる。

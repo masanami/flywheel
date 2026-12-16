@@ -536,6 +536,12 @@ export function createMockApi(
           "hold_release は完了確認待ちの課題にだけ付けられる",
           400,
         );
+      // 完了の承認で同時に承認される main マージ（要約で approved_with_completion が真の release）があるか。
+      // 要約の偽の応答（上の releases）と同じく、承認待ちの release の先頭だけが対象で、holdRelease なら承認しない。
+      const releaseApproved =
+        completion &&
+        holdRelease !== true &&
+        m.operations.some((o) => o.kind === "release" && o.state === "pending");
       m.c.status = completion ? "done" : "in_progress";
       // 完了確認待ちを出る遷移で、直接行った完了の印は消える（本物の challenge.completion_direct と同じ）
       m.completionDirect = false;
@@ -552,13 +558,20 @@ export function createMockApi(
               done:
                 holdRelease === true
                   ? `${t}の完了を承認しました。main マージは承認していないので、保留のまま残っています。`
-                  : `${t}の完了を承認しました。`,
+                  : releaseApproved
+                    ? `${t}の完了を承認しました。main マージも承認しました。`
+                    : `${t}の完了を承認しました。`,
               needs_start: "",
-              next: "サイクルを始めました。",
+              next: releaseApproved
+                ? "main マージを進めます。"
+                : "サイクルを始めました。",
               warnings: [],
             }
           : {
-              done: `${t}の計画を承認しました。`,
+              done:
+                m.c.proposal === true
+                  ? `${t}の提案を採用しました。`
+                  : `${t}の計画を承認しました。`,
               needs_start: "",
               next: "実装を始めます。",
               warnings: [],
