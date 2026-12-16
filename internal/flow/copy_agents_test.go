@@ -141,14 +141,15 @@ func TestContentHashOfAFallenBackAgentEqualsTheSharedOneOfTheSameContent(t *test
 // AC-2235ea7c: @名前 を持たないシステムの定義の content_sha256 は、この変更の前と同じ値。
 // 値は、定義が指す資材（スクリプトを含む）が変わると変わる。flywheel#1974 で、6 本が共有する scripts/linux-ci.sh に任意の引数 --always を
 // 足したので、その時点の値へ置き換えた（6 本の定義・指示文は変えていない。--always を渡すのは ticket-light-v2 だけ）。
+// #2083 で同じ 6 本が参照する共通の競合解消の指示文を変更したため、再計算した。
 func TestContentHashOfDefinitionsWithoutMentionsIsUnchanged(t *testing.T) {
 	want := map[string]string{
-		"ticket":                           "ef26c1fbd86cdcf2c3578a5590e037afd7b81d5dde3127ff01de82f27f4afb55",
-		"ticket-light":                     "ab47dc3fe83baa7e7b35bc42567e97fe75e788148029626e93fef44eb65e6765",
-		"ticket-codex":                     "8c8a5040008b928972f3767cf0e51d7465a96e9d405d40bbebb2aab4009fafc1",
-		"ticket-codex-claude-review":       "49dca1351aa989a20021312fe519e1f6df9649c108b9608e37e2fd257d5269e6",
-		"ticket-light-codex":               "82cbdd5f1c064f8f4bd1730ded970cb6a7e8ba4a9502f4780a32a363a3e1bac6",
-		"ticket-light-codex-claude-review": "3680cc7c5274c426b452ef0f153676f24650667a601e76cf9f1b1dd00c377418",
+		"ticket":                           "53196af9e097ffb8f71894370d08d69f6ef9e70355d0d5227030a17bb48b8ef1",
+		"ticket-light":                     "7e84702c0b28fc9dc778b5443fdc33a175a94854eba4236972881324ec81721b",
+		"ticket-codex":                     "b37608337b636a0443faca907f6dabef9debbfc8a652fe6ed8ae444f08ae2744",
+		"ticket-codex-claude-review":       "7c6c6bc2980b02c677702e3bb2c64b582249a82f0075767a18283a9bab06b18a",
+		"ticket-light-codex":               "2c4b7997a54e268bde7c13a5719000a1f9dbbd03a4cb5fda2a72ab161e84abc6",
+		"ticket-light-codex-claude-review": "44778cec4467bf490efadcff96af6aa1a7917401489269744894dedbcc98f861",
 	}
 	f := newFixture(t, "5.3.0")
 	env, _, _ := f.env()
