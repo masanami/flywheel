@@ -1619,6 +1619,14 @@ export interface HoldAnswerRequest {
 export interface HoldAnswerResponse {
   cycle: CycleStart;
   hold: Hold;
+  notice: OperationNotice;
+}
+
+export interface OperationNotice {
+  done: string;
+  next: string;
+  needs_start: string;
+  warnings: string[];
 }
 
 export interface IngestRequest {
@@ -1634,6 +1642,7 @@ export interface RejectResponse {
   approval: Approval;
   challenge: Challenge;
   cycle: CycleStart;
+  notice: OperationNotice;
   running_releases: string[];
   withdrawn_releases: string[];
 }
@@ -1646,6 +1655,7 @@ export interface PassRequest {
 export interface PassResponse {
   approval: Approval;
   challenge: Challenge;
+  notice: OperationNotice;
 }
 
 export interface IngestAcceptedResponse {

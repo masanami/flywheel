@@ -536,6 +536,12 @@ export function createMockApi(
           "hold_release は完了確認待ちの課題にだけ付けられる",
           400,
         );
+      // 完了の承認で同時に承認される main マージ（要約で approved_with_completion が真の release）があるか。
+      // 要約の偽の応答（上の releases）と同じく、承認待ちの release の先頭だけが対象で、holdRelease なら承認しない。
+      const releaseApproved =
+        completion &&
+        holdRelease !== true &&
+        m.operations.some((o) => o.kind === "release" && o.state === "pending");
       m.c.status = completion ? "done" : "in_progress";
       // 完了確認待ちを出る遷移で、直接行った完了の印は消える（本物の challenge.completion_direct と同じ）
       m.completionDirect = false;
@@ -543,9 +549,33 @@ export function createMockApi(
       m.c.version += 1;
       // 本物の serve と同じく、状態が変わったことを購読へ流す（「あなた待ち」の件数が読み直される）。
       store.emit(name);
+      const t = `「${m.c.title}」`;
       return {
         ...showOf(name, id, m),
         cycle: { reason: "started", started: true },
+        notice: completion
+          ? {
+              done:
+                holdRelease === true
+                  ? `${t}の完了を承認しました。main マージは承認していないので、保留のまま残っています。`
+                  : releaseApproved
+                    ? `${t}の完了を承認しました。main マージも承認しました。`
+                    : `${t}の完了を承認しました。`,
+              needs_start: "",
+              next: releaseApproved
+                ? "main マージを進めます。"
+                : "サイクルを始めました。",
+              warnings: [],
+            }
+          : {
+              done:
+                m.c.proposal === true
+                  ? `${t}の提案を採用しました。`
+                  : `${t}の計画を承認しました。`,
+              needs_start: "",
+              next: "実装を始めます。",
+              warnings: [],
+            },
       };
     },
     // 版が違えば conflict、理由が空なら validation_failed。通れば理由つきで記録して状態を戻す。
@@ -588,6 +618,12 @@ export function createMockApi(
         approval,
         challenge: { ...showOf(name, id, m).challenge },
         cycle: { reason: "started", started: true },
+        notice: {
+          done: `「${m.c.title}」の${completion ? "完了を差し戻しました。" : "計画を却下しました。"}`,
+          needs_start: "",
+          next: completion ? "やり直しを始めます。" : "計画を作り直します。",
+          warnings: [],
+        },
         running_releases: [],
         withdrawn_releases: [],
       };
@@ -627,7 +663,16 @@ export function createMockApi(
       m.c.status_label = STATUS_LABEL[m.c.status] ?? m.c.status;
       m.c.version += 1;
       store.emit(name);
-      return { approval, challenge: { ...showOf(name, id, m).challenge } };
+      return {
+        approval,
+        challenge: { ...showOf(name, id, m).challenge },
+        notice: {
+          done: `「${m.c.title}」の提案を見送りました。`,
+          needs_start: "",
+          next: "優先度を P4 に下げて、置いておきます。",
+          warnings: [],
+        },
+      };
     },
     async cycle(name) {
       await wait();
