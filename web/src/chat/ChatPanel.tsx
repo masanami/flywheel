@@ -17,6 +17,7 @@ import type { LiveState } from "../live/useLive.ts";
 import { Markdown } from "../markdown/Markdown.tsx";
 import { ErrorText } from "../parts/ErrorText.tsx";
 import { Loading } from "../parts/Loading.tsx";
+import { prototypeHref } from "../prototypeHref.ts";
 import { useScreenData } from "../shell/useScreenData.ts";
 import { formatUsd } from "../usd.ts";
 import { ActivityList } from "./ActivityList.tsx";
@@ -88,6 +89,8 @@ function MessageView({
       setCopyResult({ body: m.body, ok: false });
     }
   };
+  // 試作の置き場の下を指すリンクは、その会話のワークスペースの試作を配る口の URL に直す
+  const mapHref = (url: string) => prototypeHref(agentName, url);
   const note =
     m.role === "orchestrator" ? CHAT_STATE_TEXTS[m.state] : undefined;
   const delivery =
@@ -103,7 +106,7 @@ function MessageView({
           <span className="chat-role-label" data-testid="chat-role-label">
             flywheel
           </span>
-          <Markdown text={m.body} />
+          <Markdown text={m.body} mapHref={mapHref} />
         </>
       ) : m.role === "owner" ? (
         <>
@@ -120,7 +123,7 @@ function MessageView({
         </>
       ) : (
         <>
-          {m.body !== "" ? <Markdown text={m.body} /> : null}
+          {m.body !== "" ? <Markdown text={m.body} mapHref={mapHref} /> : null}
           <ActivityList activity={m.activity} />
           {m.prompts.map((p) => (
             <PromptView

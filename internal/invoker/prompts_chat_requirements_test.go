@@ -219,6 +219,29 @@ func TestChatRequirements_ShowsAndRevisesThePrototype(t *testing.T) {
 	requirePhrases(t, "chat_requirements.md", chatRequirements(t), "オーナーに見せ", "指摘で直し", "決まるまで繰り返す")
 }
 
+// AC-b44a73b8: 試作は、対話の欄で開けるリンク（行き先は置き場の相対のパス）で見せ、コードの記号で囲まない。
+// 両方の会話（Claude Code・Codex）へ手順の本文の全部が渡ることは、requireChatThenRequirements を使う既存の試験が見ている。
+func TestChatRequirements_ShowsThePrototypeAsALinkOpenableInTheChat(t *testing.T) {
+	body := chatRequirements(t)
+	requirePhrases(t, "chat_requirements.md", body,
+		"`[<何の試作か>](.flywheel/request-inbox/prototypes/<要求の文書の名前>/)` の形のリンク",
+		"リンクをコードの記号で囲まない",
+		"見せたいファイルが決まっているときはそのファイルまでのパスにし",
+		"ファイルごとにリンクを書く",
+	)
+}
+
+// AC-a35c685b: 試作を見せるとき、開くコマンドや一時的なサーバーの手順を示さない。
+func TestChatRequirements_DoesNotShowCommandsOrTemporaryServersToOpenThePrototype(t *testing.T) {
+	requirePhrases(t, "chat_requirements.md", chatRequirements(t), "ファイルを開くコマンドや一時的なサーバーを立てる手順を示さない")
+}
+
+// 画面の試作は、保存領域と通信に頼らず、index.html の名前で置く。
+func TestChatRequirements_ScreenPrototypeAvoidsStorageAndNetworkAndIsNamedIndexHTML(t *testing.T) {
+	requirePhrases(t, "chat_requirements.md", chatRequirements(t),
+		"保存領域", "通信", "に頼らない", "画面の試作は `index.html` の名前で置く")
+}
+
 // 試作で決まったことは要求の文書の本文に書く。
 func TestChatRequirements_WritesPrototypeDecisionsIntoTheRequestDocument(t *testing.T) {
 	requirePhrases(t, "chat_requirements.md", chatRequirements(t), "試作で決まったことは、要求の文書の本文に書く")
