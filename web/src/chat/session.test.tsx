@@ -661,6 +661,27 @@ it("一覧の「全文」を押すと全文の画面が開き、発言・返事�
   ).toHaveLength(0);
 });
 
+it("AC-53a652e1: 会話の全文の返事の試作のリンクは、その会話のワークスペースの配る口の URL になる", async () => {
+  transcript = {
+    entries: [
+      {
+        kind: "assistant",
+        text: "[通知の試作](.flywheel/request-inbox/prototypes/notify/) と [外](.flywheel/store.db)",
+        tool: null,
+        truncated: false,
+        at: null,
+      },
+    ],
+  };
+  await open("#/a/alpha/chat/s-closed");
+  const t = await screen.findByTestId("chat-transcript");
+  const link = await within(t).findByRole("link", { name: "通知の試作" });
+  expect(link).toHaveAttribute("href", "/prototypes/alpha/notify/");
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  expect(within(t).getAllByRole("link")).toHaveLength(1);
+});
+
 it("全文が読めないとき、全文の画面は、その旨と、発言と返事は欄の記録で読めることを出す", async () => {
   transcript = new ApiError("transcript_unavailable", "gone", 404);
   await open("#/a/alpha/chat/s-gone");
@@ -741,6 +762,22 @@ function spyScroll() {
     },
   };
 }
+
+it("AC-53a652e1: 対話の欄の返事の試作のリンクは配る口の URL になり、置き場の外を指すものは文字のまま出る", async () => {
+  chatBody = replyingWith({
+    body: "[通知の試作](.flywheel/request-inbox/prototypes/notify/) と [外](.flywheel/request-inbox/prototypes/../x.md)",
+  });
+  await open();
+  const link = await panel().findByRole("link", { name: "通知の試作" });
+  expect(link).toHaveAttribute("href", "/prototypes/alpha/notify/");
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(panel().getAllByRole("link")).toHaveLength(1);
+  expect(
+    panel().getByText(
+      /\[外\]\(\.flywheel\/request-inbox\/prototypes\/\.\.\/x\.md\)/,
+    ),
+  ).toBeInTheDocument();
+});
 
 it("答えを待つ確認が新しく出ると、その確認を欄の見える位置へ送る。読み直しただけでは送り直さない", async () => {
   const spy = spyScroll();
