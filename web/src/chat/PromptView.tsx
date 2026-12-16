@@ -104,21 +104,29 @@ function AnsweredQuestion({ prompt }: { prompt: ChatPrompt }) {
               <b>{q.question}</b>
             </p>
             <ul className="chat-answered-options">
-              {q.options.map((o, i) => (
-                // 同じ見出しが並びうるので、位置が識別になる
-                // biome-ignore lint/suspicious/noArrayIndexKey: 見出しは重複しうる
-                <li key={i} data-selected={picked.options[i]}>
-                  <b>{o.label}</b>
-                  {picked.options[i] ? (
-                    <span className="chat-prompt-badge">選んだもの</span>
-                  ) : null}
-                  {o.description !== "" ? (
-                    <span className="chat-prompt-description">
-                      {o.description}
-                    </span>
-                  ) : null}
-                </li>
-              ))}
+              {q.options.map((o, i) => {
+                const parts = splitRecommended(o.label);
+                return (
+                  // 同じ見出しが並びうるので、位置が識別になる
+                  // biome-ignore lint/suspicious/noArrayIndexKey: 見出しは重複しうる
+                  <li key={i} data-selected={picked.options[i]}>
+                    <b>{parts.text}</b>
+                    {parts.recommended ? (
+                      <span className="chat-prompt-badge chat-recommended">
+                        推奨
+                      </span>
+                    ) : null}
+                    {picked.options[i] ? (
+                      <span className="chat-prompt-badge">選んだもの</span>
+                    ) : null}
+                    {o.description !== "" ? (
+                      <span className="chat-prompt-description">
+                        {o.description}
+                      </span>
+                    ) : null}
+                  </li>
+                );
+              })}
               {picked.other !== null ? (
                 <li data-selected={true} data-other="true">
                   <b>ほかの答え: {picked.other}</b>

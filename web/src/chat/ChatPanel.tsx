@@ -436,6 +436,23 @@ export function ChatPanel({
     }
     syncScroll();
   });
+  // 「回答済みの問い」の行の開け閉めの後は、実際の位置で追従を続けるか決め直す
+  // （短い会話や下端では scroll イベントが起きず、クリックで外した追従が戻らない。toggle は伝わらないので捕まえる）
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 欄が描かれたら付ける
+  useLayoutEffect(() => {
+    const box = log.current;
+    if (!box) return;
+    const onToggle = (e: Event) => {
+      if (!(e.target as Element).closest?.(".chat-answered")) return;
+      if (box.hidden) return;
+      const latest = atBottom(box);
+      follow.current = latest;
+      lastTop.current = box.scrollTop;
+      setAtLatest(latest);
+    };
+    box.addEventListener("toggle", onToggle, true);
+    return () => box.removeEventListener("toggle", onToggle, true);
+  }, [open]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: 表示状態が変わったら監視し直す
   useLayoutEffect(() => {
     const box = log.current;
