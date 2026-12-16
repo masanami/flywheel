@@ -121,6 +121,9 @@ type DefinitionRecord struct {
 	// WorkspaceScripts は置き場から写した利用者のスクリプト（定義のディレクトリからの相対パス。scripts/ で始まる。昇順）。
 	// 無ければ（利用者のスクリプトを指さない定義と、この欄より前に始めた run）空。
 	WorkspaceScripts []string `json:"workspace_scripts,omitempty"`
+	// WorkspaceSkills は写したスキルのファイル（定義のディレクトリからの相対パス。skills/<名前>/<相対パス>。昇順）。ステップの skills が
+	// 指すスキルだけが入る。無ければ（スキルを使わない定義と、この欄より前に始めた run）空で、開き直しの照合はいまと同じに扱う。
+	WorkspaceSkills []string `json:"workspace_skills,omitempty"`
 }
 
 // OverridesDir は run ディレクトリの中で上書きの写しを置くディレクトリ（docs/harness-runtime-overrides.md §7.1）。

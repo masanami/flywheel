@@ -102,6 +102,20 @@ type showDoc struct {
 	// DefinitionVersion は、フォルダーの形のワークスペースの定義のバージョン（flow.yaml と prompts/ の全ファイルの中身から作るハッシュ）。
 	// 検査を通らなくても返し、手で変えると変わる。保存（flow save）へ読んだバージョンとして渡す。ほかの定義（1 ファイル・システム）は null。
 	DefinitionVersion *string `json:"definition_version"`
+	// Skills はフォルダーの形のワークスペースの定義の skills/ にある、実物のフォルダーを持つスキル（名前の昇順。無ければ []）。
+	Skills []showSkill `json:"skills"`
+}
+
+// noSkillRecord は、flow.json に記録の無いスキル（手で置いたもの）のコピー元の欄の値。
+const noSkillRecord = "記録なし"
+
+// showSkill はフローが持つスキル 1 つ。Source は記録したコピー元（記録が無ければ「記録なし」）、ImportedAt は取り込んだ時刻（記録が無ければ null）、
+// Used はいずれかのステップが使うか。
+type showSkill struct {
+	Name       string  `json:"name"`
+	Source     string  `json:"source"`
+	ImportedAt *string `json:"imported_at"`
+	Used       bool    `json:"used"`
 }
 
 type showCheck struct {
@@ -152,6 +166,8 @@ type showStep struct {
 	AllowPRMerge *bool   `json:"allow_pr_merge"`
 	// Subagents はステップの agent: と、入力（with）の文字列に書いた claude-harness:<名前> のサブエージェント（重ねない。agent: が先）。
 	Subagents []showSubagent `json:"subagents"`
+	// Skills はステップが指すスキルの名前（定義に書いた順。無ければ []）。
+	Skills []string `json:"skills"`
 }
 
 // showSubagent はステップが使うサブエージェント 1 つ。
@@ -284,7 +300,7 @@ func Show(env Env, name string) int {
 	defer d.cleanup()
 	// ステップは検査の結果に依らず、元の定義の構文だけを読んで返す。
 	wf, parseProblems := r.parseSource(d)
-	doc := showDoc{flowIdentity: r.identityOf(d, wf, env.Version), Limits: []showLimit{}, Steps: []showStep{}}
+	doc := showDoc{flowIdentity: r.identityOf(d, wf, env.Version), Limits: []showLimit{}, Steps: []showStep{}, Skills: []showSkill{}}
 	if d.ok() {
 		doc.ContentSHA256, doc.SHA256 = d.ContentSHA256, d.SHA256
 	}
@@ -295,6 +311,9 @@ func Show(env Env, name string) int {
 		} else {
 			doc.DefinitionVersion = &v
 		}
+	}
+	if d.Source == runstate.DefinitionWorkspace && d.Layout == layoutFolder {
+		doc.Skills = showSkills(filepath.Dir(d.Path), d.SkillRecords, wf)
 	}
 	problems := d.Problems
 	for _, p := range parseProblems {
@@ -484,7 +503,10 @@ func (r *flowReader) parseSource(d *definition) (*workflow.Workflow, workflow.Pr
 }
 
 func (r *flowReader) step(d *definition, wf *workflow.Workflow, s *workflow.Step) showStep {
-	out := showStep{ID: s.ID, Kind: s.Kind, Description: s.Description, Transitions: []showTransition{}, Subagents: r.subagents(d, s)}
+	out := showStep{ID: s.ID, Kind: s.Kind, Description: s.Description, Transitions: []showTransition{}, Subagents: r.subagents(d, s), Skills: []string{}}
+	if s.Kind == "llm" {
+		out.Skills = append(out.Skills, s.Skills...)
+	}
 	if s.BudgetUSD > 0 {
 		v := s.BudgetUSD
 		out.BudgetUSD = &v
@@ -662,4 +684,43 @@ func (r *flowReader) agentFile(agent string) string {
 		return ""
 	}
 	return p
+}
+
+// showSkills はフローのフォルダー dir の skills/ の、実物のフォルダーを持つスキルを名前の昇順で返す（記録だけが残り、フォルダーの無いものは出さない）。
+// 記録の無いスキルは、コピー元を「記録なし」・取り込んだ時刻を null にする。wf が nil（構文を読めない）なら、どれも used は false。
+func showSkills(dir string, records map[string]skillRecord, wf *workflow.Workflow) []showSkill {
+	out := []showSkill{}
+	root := filepath.Join(dir, workspaceSkillsDir)
+	if fi, err := os.Lstat(root); err != nil || !fi.IsDir() {
+		return out // 無い・シンボリックリンク・ディレクトリでない
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return out
+	}
+	used := map[string]bool{}
+	if wf != nil {
+		for _, s := range wf.Steps {
+			if s.Kind == "llm" {
+				for _, n := range s.Skills {
+					used[n] = true
+				}
+			}
+		}
+	}
+	for _, e := range entries { // ReadDir は名前の昇順
+		if !e.IsDir() || skillExcluded[e.Name()] {
+			continue
+		}
+		sk := showSkill{Name: e.Name(), Source: noSkillRecord, Used: used[e.Name()]}
+		if rec, ok := records[e.Name()]; ok {
+			sk.Source = rec.Source
+			if rec.ImportedAt != "" {
+				t := rec.ImportedAt
+				sk.ImportedAt = &t
+			}
+		}
+		out = append(out, sk)
+	}
+	return out
 }

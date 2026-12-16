@@ -135,6 +135,14 @@ func copyFlow(env Env, o CopyOptions) (copyDoc, error) {
 	if ps := forbiddenDirProblems(env.Workspace); len(ps) > 0 {
 		return copyDoc{}, problemsError("置き場が検査を通らない", ps)
 	}
+	// 元がフォルダーの形のワークスペースの定義なら、記録と skills/ を同じ時点で読むため、取り込みと同じ鍵を取る。
+	if _, folder := workspaceDefinitionPaths(env.Workspace, o.Source); folder != "" {
+		unlock, err := lockSave(filepath.Dir(folder))
+		if err != nil {
+			return copyDoc{}, err
+		}
+		defer unlock()
+	}
 	plugin, err := ResolvePlugin(env.Getenv, env.LookPath)
 	if err != nil {
 		return copyDoc{}, fmt.Errorf("定義を検査できない（検査はプラグインのスクリプトとエージェントの実在も確かめる）: %w", err)
@@ -172,11 +180,11 @@ func copyFlow(env Env, o CopyOptions) (copyDoc, error) {
 	if err != nil {
 		return copyDoc{}, err
 	}
-	files, err := copiedFiles(source, plugin, name, flowMetaDoc{DisplayName: displayName, DerivedFrom: derivedFrom{
+	files, execs, err := copiedFiles(source, plugin, name, flowMetaDoc{DisplayName: displayName, DerivedFrom: derivedFrom{
 		Name: source.Name, DisplayName: source.DisplayName, Source: source.Source, Layout: source.Layout,
 		ContentSHA256: source.ContentSHA256, Lineage: source.Lineage,
 		FlywheelVersion: env.Version, CopiedAt: time.Now().UTC().Format(time.RFC3339),
-	}})
+	}, Skills: source.SkillRecords})
 	if err != nil {
 		return copyDoc{}, err
 	}
@@ -193,7 +201,7 @@ func copyFlow(env Env, o CopyOptions) (copyDoc, error) {
 	defer func() { _ = os.RemoveAll(staging) }()
 	// staging を仮のワークスペースにして、置く前の中身をそのまま検査する。
 	built := filepath.Join(FlowsDir(staging), name)
-	if err := writeFlowFolder(built, files); err != nil {
+	if err := writeFlowFolder(built, files, execs); err != nil {
 		return copyDoc{}, err
 	}
 	checked, err := resolveDefinitionForEngine(staging, name, layout.WorkflowDir, plugin.ScriptsDir, tmp, env.PrimaryEngine)
@@ -344,25 +352,28 @@ func newDisplayName(workspace, source string, given *string) (string, error) {
 type flowMetaDoc struct {
 	DisplayName string      `json:"display_name"`
 	DerivedFrom derivedFrom `json:"derived_from"`
+	// Skills は元の flow.json の取り込んだスキルの記録（そのまま写す。無ければ書かない）。
+	Skills map[string]skillRecord `json:"skills,omitempty"`
 }
 
-// copiedFiles は複製のフォルダーに置くファイル（フォルダーからのスラッシュ区切りの相対パス → 中身）。
+// copiedFiles は複製のフォルダーに置くファイル（フォルダーからのスラッシュ区切りの相対パス → 中身）と、実行権限を付けるファイルの相対パスの集合。
 // 定義と指示文は、元を検査して版のハッシュを作ったときに読んだもの（source.WF のディレクトリ）から読む。
-func copiedFiles(source *definition, plugin Plugin, name string, meta flowMetaDoc) (map[string][]byte, error) {
+// 元がフォルダーの形のワークスペースの定義なら、skills/ の全部（どのステップも使わないものを含む）を実行権限ごと写す（origin/ には入れない）。
+func copiedFiles(source *definition, plugin Plugin, name string, meta flowMetaDoc) (map[string][]byte, map[string]bool, error) {
 	original, err := os.ReadFile(source.WF.Path)
 	if err != nil {
-		return nil, fmt.Errorf("元の定義を読めない: %w", err)
+		return nil, nil, fmt.Errorf("元の定義を読めない: %w", err)
 	}
 	rewritten, err := workflow.ReplaceID(original, name)
 	if err != nil {
-		return nil, fmt.Errorf("元の定義の id を書き換えられない: %w", err)
+		return nil, nil, fmt.Errorf("元の定義の id を書き換えられない: %w", err)
 	}
 	var metaJSON bytes.Buffer
 	enc := json.NewEncoder(&metaJSON)
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(meta); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	files := map[string][]byte{
 		folderDefinitionFile:                   rewritten,
@@ -378,6 +389,17 @@ func copiedFiles(source *definition, plugin Plugin, name string, meta flowMetaDo
 		files[rel], files[originDir+"/"+rel] = data, data
 		return nil
 	}
+	execs := map[string]bool{}
+	if source.Source == runstate.DefinitionWorkspace && source.Layout == layoutFolder && source.Path != "" {
+		sks, err := collectAllSkills(filepath.Dir(source.Path))
+		if err != nil {
+			return nil, nil, kindError{ErrCopyRefused, err}
+		}
+		for _, f := range sks {
+			files[f.Rel] = f.Data
+			execs[f.Rel] = f.Exec
+		}
+	}
 	mentioned := mentionedAgents(source.WF)
 	// 元が利用者のスクリプトを指すときは、そのスクリプト（指す先から辿るものを含む）を同じ相対パスで写す（システムのスクリプトは写さない）。
 	for rel, data := range source.userScripts {
@@ -387,7 +409,7 @@ func copiedFiles(source *definition, plugin Plugin, name string, meta flowMetaDo
 		if s.Prompt != "" {
 			rel := filepath.Clean(s.Prompt)
 			if err := add(filepath.ToSlash(rel), filepath.Join(source.WF.Dir, rel)); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 		if s.Agent != "" {
@@ -397,7 +419,7 @@ func copiedFiles(source *definition, plugin Plugin, name string, meta flowMetaDo
 				continue // @名前 でも指す名前は、下で元が @名前 に使う定義だけを置く（無ければ置かない）
 			}
 			if err := add(agentCopiesDir+"/"+agent+".md", filepath.Join(plugin.AgentsDir, agent+".md")); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 	}
@@ -408,18 +430,23 @@ func copiedFiles(source *definition, plugin Plugin, name string, meta flowMetaDo
 			files[rel], files[originDir+"/"+rel] = data, data
 		}
 	}
-	return files, nil
+	return files, execs, nil
 }
 
 // writeFlowFolder は dir に files を書く。指示文が 1 つも無くても prompts/ は作る。
-func writeFlowFolder(dir string, files map[string][]byte) error {
+// execs の相対パスのファイルは、実行権限を付ける（スキルのスクリプト）。
+func writeFlowFolder(dir string, files map[string][]byte, execs map[string]bool) error {
 	for _, d := range []string{workspacePromptsDir, originDir} {
 		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
 			return err
 		}
 	}
 	for _, rel := range sortedKeys(files) {
-		if err := writeCopiedFile(filepath.Join(dir, filepath.FromSlash(rel)), files[rel], promptCopyMode); err != nil {
+		mode := promptCopyMode
+		if execs[rel] {
+			mode = promptCopyMode | 0o111
+		}
+		if err := writeCopiedFile(filepath.Join(dir, filepath.FromSlash(rel)), files[rel], mode); err != nil {
 			return err
 		}
 	}

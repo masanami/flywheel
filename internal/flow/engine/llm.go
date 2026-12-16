@@ -215,13 +215,26 @@ func (e *Engine) launchLLM(ctx context.Context, st *runstate.State, u *runstate.
 	for _, d := range dirs {
 		args = append(args, "--add-dir", d)
 	}
+	// skills を書いたステップは、新しい会話にも続きにも、毎回写しから同じ作り方で区画と --add-dir を付け、Skill の道具を使わせない
+	// （利用者の環境の同じ名前のスキルが、固定していない中身で動くのを防ぐ）。
+	skills, err := e.skillsLaunchFor(step)
+	if err != nil {
+		return notLaunched("step_error", fmt.Sprintf("step %s: %v; the step is not launched", step.ID, err))
+	}
+	for _, d := range skills.Dirs {
+		args = append(args, "--add-dir", d)
+	}
 	args = append(args, "--disallowedTools")
 	args = append(args, disallowedTools(st, step, e.defaultBranch(u, e.dirFor(u)))...)
+	if len(skills.Dirs) > 0 {
+		args = append(args, denySkillTool)
+	}
 
 	prompt, err := e.prompt(st, u, step, attempt, granted)
 	if err != nil {
 		return notLaunched("step_error", "cannot build the prompt: "+err.Error())
 	}
+	prompt = append(prompt, skills.Section...)
 	if afterTimeout {
 		prompt = append([]byte(afterTimeoutNote), prompt...)
 	}
