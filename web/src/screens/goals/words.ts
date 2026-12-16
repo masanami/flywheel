@@ -13,6 +13,10 @@ export const priorityEditDraft = (id: string) =>
   `${id} の説明を次のように直して: `;
 
 export const PRIORITIES_HEADING = "優先度";
+export const PRIORITIES_CHAT_NOTE =
+  "優先度を変えたいときは、右の対話の欄で頼めば変えられます。各行の「編集」も、対話の欄へ頼む書き出しを入れます。";
+export const PRIORITIES_PREFACE_HEADING =
+  "ポジションのファイルに書かれた前置きの文";
 export const PRIORITIES_SOURCE = "ポジションのファイルの節: ";
 export const PRIORITIES_NOTE =
   "ポジションのファイルに書かれているとおりに出します。「編集」は対話の欄に直す依頼を書き出します。";

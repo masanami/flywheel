@@ -6,7 +6,7 @@ import { priorityIdOf } from "./words.ts";
 // 頭の「**P0**:」の書き方は札に出すので、本文からは外す。リストの外の文は書かれたままの Markdown で返す。
 export type PriorityRow = { id: string | null; text: string; note: string };
 export type PriorityBlock =
-  | { kind: "rows"; rows: PriorityRow[] }
+  | { kind: "rows"; rows: PriorityRow[]; raw: string }
   | { kind: "text"; text: string };
 
 // 塗りの色を持つ優先度の番号（styles.css の --prio-p0-fill〜--prio-p4-fill）。ほかの番号は無色寄りの塗り。
@@ -36,6 +36,7 @@ export function priorityBlocks(body: string): PriorityBlock[] {
       out.push({
         kind: "rows",
         rows: (t as Tokens.List).items.map((i) => row(i.text)),
+        raw: t.raw,
       });
     } else {
       text += t.raw;
@@ -43,4 +44,24 @@ export function priorityBlocks(body: string): PriorityBlock[] {
   }
   flush();
   return out;
+}
+
+// 本文を「本文の行」と「?の中へ入れる前置きの文」に分ける。番号を持つ行が 1 つも無いときは分けず、
+// 本文を Markdown のまま出す（preface は空）。番号を持つ行が 1 つでもあれば、リストの外の文と、
+// 番号を持つ行が無いリストを、書かれた順のまま preface（Markdown）へ入れる。
+export function splitPriorities(body: string): {
+  blocks: PriorityBlock[];
+  preface: string;
+  plain: string | null;
+} {
+  const all = priorityBlocks(body);
+  const numbered = (b: PriorityBlock) =>
+    b.kind === "rows" && b.rows.some((r) => r.id !== null);
+  if (!all.some(numbered)) return { blocks: [], preface: "", plain: body };
+  const blocks = all.filter(numbered);
+  const preface = all
+    .filter((b) => !numbered(b))
+    .map((b) => (b.kind === "text" ? b.text : b.raw.trim()))
+    .join("\n\n");
+  return { blocks, preface, plain: null };
 }

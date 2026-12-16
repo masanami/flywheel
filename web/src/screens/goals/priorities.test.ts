@@ -1,7 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { PRIORITY_FILL_IDS, priorityBlocks } from "./priorities.ts";
+import {
+  PRIORITY_FILL_IDS,
+  priorityBlocks,
+  splitPriorities,
+} from "./priorities.ts";
 
 // #1768: 優先度の節の本文を、1 行 1 箱の行と、リストの外の文に分ける。
 describe("priorityBlocks", () => {
@@ -15,6 +19,7 @@ describe("priorityBlocks", () => {
           { id: "P0", text: "壊れているもの", note: "すぐ着手する" },
           { id: "P2", text: "改善", note: "" },
         ],
+        raw: expect.any(String),
       },
     ]);
   });
@@ -30,9 +35,30 @@ describe("priorityBlocks", () => {
           { id: "P1", text: "重点", note: "" },
           { id: null, text: "補足", note: "" },
         ],
+        raw: expect.any(String),
       },
       { kind: "text", text: "後書き" },
     ]);
+  });
+});
+
+describe("splitPriorities", () => {
+  it("番号を持つ行があれば、リストの外の文と番号の無いリストを書かれた順に前置きへ入れ、番号を持つリストだけ本文に残す", () => {
+    const r = splitPriorities(
+      "前置き\n\n- 補足だけの一覧\n\n後書き\n\n- **P0**: 重点\n- 補足行",
+    );
+    expect(r.plain).toBeNull();
+    expect(r.blocks).toHaveLength(1);
+    expect(r.preface).toBe("前置き\n\n- 補足だけの一覧\n\n後書き");
+  });
+
+  it("番号を持つ行が 1 つも無ければ、前置きは空で、本文を Markdown のまま返す", () => {
+    const body = "前置き\n\n- 番号の無い行";
+    expect(splitPriorities(body)).toEqual({
+      blocks: [],
+      preface: "",
+      plain: body,
+    });
   });
 });
 

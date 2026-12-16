@@ -350,12 +350,7 @@ it("同じ種類の API 順を維持し、食い違いは課題単位、予算�
     "後の計画",
     "先の操作",
     "後の操作",
-    "C-6",
-    "C-5",
-    "C-4",
-    "C-4",
-    "C-4",
-    "C-4",
+    // 題名が引けず課題の番号が題名になる行は、先頭の番号だけで、題名の欄は出さない。
     "S-2",
     "S-1",
   ]);
@@ -1360,18 +1355,19 @@ it("#1777: 閉じた行に取り込み元の Issue の番号と承認したと�
   const byTitle = (t: string) =>
     heads.find((h) => h.textContent?.includes(t)) as HTMLElement;
   const done = byTitle("完了確認の課題");
-  expect(within(done).getByTestId("issue-number")).toHaveTextContent("#1472");
+  expect(within(done).getByTestId("waiting-id")).toHaveTextContent("#1472");
   const merge = within(done).getByTestId("impact");
   expect(merge).toHaveTextContent("main マージ");
   expect(merge).toHaveAttribute("data-impact", "main_merge");
   expect(merge).toHaveAttribute("title", "承認すると main へマージする");
   const p = byTitle("計画の課題");
-  expect(within(p).getByTestId("issue-number")).toHaveTextContent("#1491");
+  expect(within(p).getByTestId("waiting-id")).toHaveTextContent("#1491");
   expect(within(p).getByTestId("impact")).toHaveTextContent(
     "費用 180 USD まで",
   );
   const none = byTitle("値の無い計画");
-  expect(within(none).queryByTestId("issue-number")).toBeNull();
+  expect(within(none).getByTestId("waiting-id")).toHaveTextContent("C-5");
+  expect(within(none).getAllByText(/#\d+|C-5/)).toHaveLength(1);
   expect(within(none).queryByTestId("impact")).toBeNull();
 });
 
@@ -2159,3 +2155,24 @@ it.each([
     check();
   },
 );
+
+it("#2109: 題名が引けず課題の番号が題名になる行でも、番号は 1 回だけ出る", async () => {
+  const nh = {
+    ...emptyStatus.needs_human,
+    budget_exhausted: [{ challenge_id: "C-6", task_id: "T-1" }],
+  };
+  window.location.hash = "#/a/alpha/waiting";
+  installFakes({
+    ...fixtures(),
+    "/api/v1/needs-human": {
+      workspaces: [{ name: "alpha", needs_human: nh }],
+      unreadable_workspaces: [],
+    },
+  });
+  render(<App />);
+  await act(async () => FakeEventSource.latest.open());
+  const row = await screen.findByTestId("waiting-id");
+  expect(row).toHaveTextContent("C-6");
+  const li = row.closest("li") as HTMLElement;
+  expect(li.textContent?.match(/C-6/g)).toHaveLength(1);
+});

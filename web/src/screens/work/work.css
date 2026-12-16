@@ -147,7 +147,7 @@
   font-size: var(--text-sm);
   color: var(--board-muted-fg);
 }
-/* 右寄せの部分: タスク数・ステップの札（parts/Tag の無色）・補足の文。 */
+/* 末尾の部分（広い幅では右寄せ）: タスク数・ステップの札（parts/Tag の無色）・補足の文。 */
 .work-side {
   display: flex;
   flex: 0 0 auto;
@@ -190,23 +190,22 @@
   padding: var(--space-1) 0;
   font-size: var(--text-md);
 }
-/* 狭い幅（試作 v8.css の 720px 以下）: 番号と題名・タスク数と札・最新のひとことの 3 行。 */
+/* 狭い幅: 番号と題名・最新のひとこと・タスク数と札の順に縦に並べ、すべて左ぞろえ（DOM の順のまま）。 */
 @container (max-width: 720px) {
   .work-row {
     flex-wrap: wrap;
   }
-  /* 番号と題名で 1 行目、タスク数と札は 2 行目に右寄せでまとめる（題名が短くても札だけが割れない）。 */
   .work-title {
     flex: 1 1 0;
     white-space: normal;
   }
-  .work-side {
-    flex-basis: 100%;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-  }
   .work-latest {
     flex-basis: 100%;
-    order: 5;
+  }
+  .work-side {
+    flex-basis: 100%;
+    justify-content: flex-start;
+    margin-inline-start: 0;
+    flex-wrap: wrap;
   }
 }

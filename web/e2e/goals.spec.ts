@@ -37,7 +37,38 @@ test("目標と優先度: 優先度の節が無いエージェントは、その
   await expect(page.getByTestId("goals-no-section")).toContainText(
     "優先度の節",
   );
+  // 説明は「?」の中。閉じている間は本文に出ない。
+  await expect(page.getByTestId("goals-note")).toBeHidden();
+  await page.getByRole("group").filter({ hasText: "?" }).last().click();
   await expect(page.getByTestId("goals-note")).toBeVisible();
+});
+
+test("#2109: 「?」の中身が長くても、幅 360px でページ全体が横にスクロールせず、閉じた間は説明が出ない", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/#/a/alpha/goals");
+  const screen = page.getByTestId("goals-screen");
+  await expect(screen.getByTestId("goals-item")).toHaveCount(2);
+  await expect(screen.getByTestId("goals-effect")).toBeHidden();
+  await expect(screen.getByTestId("goals-source")).toBeHidden();
+  for (const name of ["優先度の説明", "目標の説明"]) {
+    await screen.getByLabel(name).click();
+    const body = screen.locator("details[open] .goals-help-body").first();
+    await expect(body).toBeVisible();
+    const box = await body.boundingBox();
+    if (!box) throw new Error("「?」の中身が見つかりません");
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(360);
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth,
+      ),
+    ).toBeLessThanOrEqual(0);
+    await screen.getByLabel(name).click();
+  }
 });
 
 test("目標と優先度: 目標の一覧（期限あり・期限なし）と、案内・例・効く範囲の説明が出る", async ({

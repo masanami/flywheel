@@ -528,7 +528,10 @@ describe("試作 v8 の形", () => {
       state: "ok",
     });
     const sec = await within(root).findByTestId("goals-priorities");
-    expect(sec).toHaveTextContent("判定の前置き");
+    expect(sec).not.toHaveTextContent("判定の前置き");
+    expect(within(root).getByTestId("goals-preface")).toHaveTextContent(
+      "判定の前置き",
+    );
     const rows = within(sec).getAllByTestId("goals-priority");
     expect(rows.map((r) => r.textContent)).toEqual([
       "P0壊れているもの編集",
@@ -536,6 +539,41 @@ describe("試作 v8 の形", () => {
     ]);
     expect(within(rows[1] as HTMLElement).queryByRole("button")).toBeNull();
     expect((rows[1] as HTMLElement).querySelector(".tag")).toBeNull();
+  });
+
+  it("「?」を閉じた間は前置き・説明文が見えず、開くとポジションのファイルの文と対話の欄の案内が読める", async () => {
+    const root = await open({
+      body: "判定の前置き\n\n- **P0**: 壊れているもの",
+      heading: "優先度",
+      state: "ok",
+    });
+    const help = await within(root).findByTestId("goals-priorities-help");
+    expect(help).not.toHaveAttribute("open");
+    expect(within(help).getByTestId("goals-preface")).not.toBeVisible();
+    fireEvent.click(within(help).getByText("?"));
+    expect(help).toHaveAttribute("open");
+    const preface = within(help).getByTestId("goals-preface");
+    expect(preface).toBeVisible();
+    expect(preface).toHaveTextContent(
+      "ポジションのファイルに書かれた前置きの文",
+    );
+    expect(help).toHaveTextContent("対話の欄");
+    const goalsHelp = within(root).getByTestId("goals-help");
+    expect(within(goalsHelp).getByTestId("goals-effect")).not.toBeVisible();
+    fireEvent.click(within(goalsHelp).getByText("?"));
+    expect(within(goalsHelp).getByTestId("goals-note")).toBeVisible();
+  });
+
+  it("番号を持つ行が無いファイルは、節の本文をそのまま本文に出し、「?」に前置きを重ねない", async () => {
+    const root = await open({
+      body: "ただの文\n\n- 番号の無い行",
+      heading: "優先度",
+      state: "ok",
+    });
+    const sec = await within(root).findByTestId("goals-priorities");
+    expect(sec).toHaveTextContent("ただの文");
+    expect(sec).toHaveTextContent("番号の無い行");
+    expect(within(root).queryByTestId("goals-preface")).toBeNull();
   });
 
   it("目標は 1 行 1 箱で、頭に番号の丸、本文は太字の印、右に期限と「編集」", async () => {
