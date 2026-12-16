@@ -11,6 +11,8 @@ export default defineConfig({
     host: "127.0.0.1",
     proxy: {
       "/api": { target: "http://127.0.0.1:4318", changeOrigin: true },
+      // 試作を配る口。中継を通すと Host が書き換わるので、別のファイルを読み込む試作は開発用のサーバーでは崩れる（確かめは flywheel serve で行う）。
+      "/prototypes": { target: "http://127.0.0.1:4318", changeOrigin: true },
     },
   },
   build: {
