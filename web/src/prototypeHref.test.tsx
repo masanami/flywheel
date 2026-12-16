@@ -1,7 +1,7 @@
 import { render } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { Markdown } from "./markdown/Markdown.tsx";
-import { prototypeHref } from "./prototypeHref.ts";
+import { prototypeFileHref, prototypeHref } from "./prototypeHref.ts";
 
 const P = ".flywheel/request-inbox/prototypes/";
 const map = (url: string) => prototypeHref("tom", url);
@@ -68,4 +68,30 @@ it("AC-53ecc034: 関数を渡さない Markdown（ほかの画面）では試作
   const c = render(<Markdown text={`[x](${P}notify/)`} />).container;
   expect(c.querySelector("a")).toBeNull();
   expect(c.textContent).toBe(`[x](${P}notify/)`);
+});
+
+// flywheel#2125: 課題の詳細の「試作を開く」の行き先。名前とファイル名を 1 要素ずつ符号化して、二重に符号化しない。
+it.each([
+  ["notify", "index.html", "/prototypes/tom/notify/index.html"],
+  [
+    "通知 まとめ",
+    "a b.html",
+    "/prototypes/tom/%E9%80%9A%E7%9F%A5%20%E3%81%BE%E3%81%A8%E3%82%81/a%20b.html",
+  ],
+  ["notify", "100%.html", "/prototypes/tom/notify/100%25.html"],
+  ["notify", "a#b.html", "/prototypes/tom/notify/a%23b.html"],
+  ["notify", "a?b.html", "/prototypes/tom/notify/a%3Fb.html"],
+  ["100%", "x.html", "/prototypes/tom/100%25/x.html"],
+])("prototypeFileHref(%s, %s) は %s になる", (name, file, want) => {
+  expect(prototypeFileHref("tom", name, file)).toBe(want);
+});
+
+it.each([
+  ["..", "x.html"],
+  ["notify", ".."],
+  ["a/b", "x.html"],
+  ["notify", "a\\b"],
+  ["", "x.html"],
+])("prototypeFileHref(%j, %j) は行き先を作らず null", (name, file) => {
+  expect(prototypeFileHref("tom", name, file)).toBeNull();
 });

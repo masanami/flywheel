@@ -1190,7 +1190,7 @@ func FillAllTables(t *testing.T, workspace string) {
 			{`UPDATE challenge SET issues_hold_id = 1 WHERE id = 1`, nil},
 			{`INSERT INTO challenge_issue(challenge_id,plan_version,repo,marker,external_key,create_state) VALUES(1,1,'o/r','test-create','o/r#1','done')`, nil},
 			{`INSERT INTO requirement_issue(requirement_id,marker) VALUES(1,'test-close')`, nil},
-			{`INSERT INTO request_document (challenge_id, body, fingerprint, created_at) VALUES (2, '要求の文書', '0000000000000000000000000000000000000000000000000000000000000000', ?)`, []any{at}},
+			{`INSERT INTO request_document (challenge_id, body, fingerprint, created_at, prototype_name) VALUES (2, '要求の文書', '0000000000000000000000000000000000000000000000000000000000000000', ?, 'notify')`, []any{at}},
 			{`INSERT INTO request_document (requirement_id, body, fingerprint, created_at) VALUES (1, '要求の記録の文書', '1111111111111111111111111111111111111111111111111111111111111111', ?)`, []any{at}},
 			{`INSERT INTO hold (challenge_id, question, from_status, raised_at, closed_at, kind) VALUES (2, '親が直接行う', 'unclassified', ?, ?, 'parent_direct')`, []any{at, at}},
 			{`INSERT INTO direct_completion (challenge_id, hold_id, note, created_at) VALUES (2, 2, '直接行った', ?)`, []any{at}},
@@ -1243,8 +1243,8 @@ func FillAllTables(t *testing.T, workspace string) {
 			{`INSERT INTO chat_provisional_prompt (message_id) VALUES (3)`, nil},
 			{`UPDATE chat_session SET engine_cost_total = 1250000 WHERE id = 1`, nil},
 			{`UPDATE chat_message SET charged_challenge_id = 1 WHERE id = 2`, nil},
-			{`INSERT INTO chat_prompt (message_id, request_id, kind, tool, target, questions, state, answer, created_at, answered_at)
-			  VALUES (2, 'req-1', 'question', 'AskUserQuestion', '', '[{"question":"どちら \"q\"","options":[{"label":"A","description":"d"}],"multi_select":false}]', 'answered', '{"answers":{"どちら \"q\"":"A"}}', ?, ?)`, []any{at, at}},
+			{`INSERT INTO chat_prompt (message_id, request_id, kind, tool, target, questions, state, answer, created_at, answered_at, position_body_chars, position_activity_count)
+			  VALUES (2, 'req-1', 'question', 'AskUserQuestion', '', '[{"question":"どちら \"q\"","options":[{"label":"A","description":"d"}],"multi_select":false}]', 'answered', '{"answers":{"どちら \"q\"":"A"}}', ?, ?, 2, 1)`, []any{at, at}},
 			{`INSERT INTO chat_link (session_id, challenge_id, action, message_id, created_at) VALUES (1, 1, 'create', 2, ?)`, []any{at}},
 			{`UPDATE chat_message SET delivery = 'steered' WHERE id = 1`, nil},
 			{`INSERT INTO chat_addition (session_id, ref, body, state, viewing_challenge_id, viewing_task_id, viewing_title, created_at)

@@ -22,9 +22,10 @@ import { useScreenData } from "../shell/useScreenData.ts";
 import { formatUsd } from "../usd.ts";
 import { ActivityList } from "./ActivityList.tsx";
 import { ChatRuntimeControls, useChatRuntime } from "./ChatRuntimeControls.tsx";
-import { PromptView } from "./PromptView.tsx";
+import { AnswerBubble, PromptView } from "./PromptView.tsx";
 import { SessionList } from "./SessionList.tsx";
 import { errorText } from "./errorText.ts";
+import { type ReplyPart, splitReply } from "./segments.ts";
 import {
   CHAT_ADDITIONS_LABEL,
   CHAT_ADDITION_HINT,
@@ -68,6 +69,98 @@ export function postViewing(v: Viewing | null): ChatPostRequest["viewing"] {
   };
 }
 
+const COPY_ICON = (
+  <svg
+    aria-hidden="true"
+    width="14"
+    height="14"
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.2"
+  >
+    <rect x="5" y="5" width="9" height="9" rx="1.5" />
+    <path d="M11 3V2H2V11H3" />
+  </svg>
+);
+
+// コピーは吹き出しごと。分かれた返事では、その吹き出しの文だけをコピーする。
+function CopyActions({ body }: { body: string }) {
+  const [copyResult, setCopyResult] = useState<{
+    body: string;
+    ok: boolean;
+  } | null>(null);
+  if (body === "") return null;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(body);
+      setCopyResult({ body, ok: true });
+    } catch {
+      setCopyResult({ body, ok: false });
+    }
+  };
+  return (
+    <div className="chat-message-actions">
+      <button
+        type="button"
+        className="chat-copy"
+        aria-label="メッセージをコピー"
+        title="メッセージをコピー"
+        onClick={() => void copy()}
+      >
+        {COPY_ICON}
+      </button>
+      {copyResult?.body === body ? (
+        <output>
+          {copyResult.ok ? "コピーしました" : "コピーできませんでした"}
+        </output>
+      ) : null}
+    </div>
+  );
+}
+
+// 返事の 1 つの吹き出し（問いの所で区切った 1 区切り）。
+function ReplyBubble({
+  part,
+  m,
+  agentName,
+  onAnswered,
+}: {
+  part: ReplyPart;
+  m: ChatMessage;
+  agentName: string;
+  onAnswered: () => void;
+}) {
+  // 試作の置き場の下を指すリンクは、その会話のワークスペースの試作を配る口の URL に直す
+  const mapHref = (url: string) => prototypeHref(agentName, url);
+  const note = CHAT_STATE_TEXTS[m.state];
+  return (
+    <li
+      className="chat-message chat-orchestrator"
+      data-testid="chat-message-orchestrator"
+    >
+      {part.body !== "" ? (
+        <Markdown text={part.body} mapHref={mapHref} />
+      ) : null}
+      <ActivityList activity={part.activity} />
+      {part.prompts.map((p) => (
+        <PromptView
+          key={p.id}
+          agentName={agentName}
+          prompt={p}
+          onAnswered={onAnswered}
+        />
+      ))}
+      {part.last && note !== undefined ? (
+        <p className="chat-state" data-state={m.state} data-testid="chat-state">
+          {note}
+        </p>
+      ) : null}
+      <CopyActions body={part.body} />
+    </li>
+  );
+}
+
 function MessageView({
   m,
   agentName,
@@ -77,22 +170,46 @@ function MessageView({
   agentName: string;
   onAnswered: () => void;
 }) {
-  const [copyResult, setCopyResult] = useState<{
-    body: string;
-    ok: boolean;
-  } | null>(null);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(m.body);
-      setCopyResult({ body: m.body, ok: true });
-    } catch {
-      setCopyResult({ body: m.body, ok: false });
-    }
-  };
+  if (m.role === "orchestrator") {
+    // 返事は問いの所で区切って、出た順に並べる（返事の行は 1 つのまま）
+    return (
+      <>
+        {splitReply(m, CHAT_STATE_TEXTS[m.state] !== undefined).map((part) =>
+          part.kind === "reply" ? (
+            <ReplyBubble
+              key={part.key}
+              part={part}
+              m={m}
+              agentName={agentName}
+              onAnswered={onAnswered}
+            />
+          ) : part.kind === "question" ? (
+            <li
+              key={part.key}
+              className="chat-message chat-orchestrator"
+              data-testid="chat-question"
+            >
+              <PromptView
+                agentName={agentName}
+                prompt={part.prompt}
+                onAnswered={onAnswered}
+              />
+            </li>
+          ) : (
+            <li
+              key={part.key}
+              className="chat-message chat-owner"
+              data-testid="chat-answer"
+            >
+              <AnswerBubble prompt={part.prompt} />
+            </li>
+          ),
+        )}
+      </>
+    );
+  }
   // 試作の置き場の下を指すリンクは、その会話のワークスペースの試作を配る口の URL に直す
   const mapHref = (url: string) => prototypeHref(agentName, url);
-  const note =
-    m.role === "orchestrator" ? CHAT_STATE_TEXTS[m.state] : undefined;
   const delivery =
     m.role === "owner" ? CHAT_DELIVERY_TEXTS[m.delivery] : undefined;
   return (
@@ -108,7 +225,7 @@ function MessageView({
           </span>
           <Markdown text={m.body} mapHref={mapHref} />
         </>
-      ) : m.role === "owner" ? (
+      ) : (
         <>
           <p className="chat-owner-body">{m.body}</p>
           {delivery !== undefined ? (
@@ -121,58 +238,8 @@ function MessageView({
             </p>
           ) : null}
         </>
-      ) : (
-        <>
-          {m.body !== "" ? <Markdown text={m.body} mapHref={mapHref} /> : null}
-          <ActivityList activity={m.activity} />
-          {m.prompts.map((p) => (
-            <PromptView
-              key={p.id}
-              agentName={agentName}
-              prompt={p}
-              onAnswered={onAnswered}
-            />
-          ))}
-          {note !== undefined ? (
-            <p
-              className="chat-state"
-              data-state={m.state}
-              data-testid="chat-state"
-            >
-              {note}
-            </p>
-          ) : null}
-        </>
       )}
-      {m.body !== "" ? (
-        <div className="chat-message-actions">
-          <button
-            type="button"
-            className="chat-copy"
-            aria-label="メッセージをコピー"
-            title="メッセージをコピー"
-            onClick={() => void copy()}
-          >
-            <svg
-              aria-hidden="true"
-              width="14"
-              height="14"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.2"
-            >
-              <rect x="5" y="5" width="9" height="9" rx="1.5" />
-              <path d="M11 3V2H2V11H3" />
-            </svg>
-          </button>
-          {copyResult?.body === m.body ? (
-            <output>
-              {copyResult.ok ? "コピーしました" : "コピーできませんでした"}
-            </output>
-          ) : null}
-        </div>
-      ) : null}
+      <CopyActions body={m.body} />
     </li>
   );
 }
@@ -376,6 +443,23 @@ export function ChatPanel({
     }
     syncScroll();
   });
+  // 「回答済みの問い」の行の開け閉めの後は、実際の位置で追従を続けるか決め直す
+  // （短い会話や下端では scroll イベントが起きず、クリックで外した追従が戻らない。toggle は伝わらないので捕まえる）
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 欄が描かれたら付ける
+  useLayoutEffect(() => {
+    const box = log.current;
+    if (!box) return;
+    const onToggle = (e: Event) => {
+      if (!(e.target as Element).closest?.(".chat-answered")) return;
+      if (box.hidden) return;
+      const latest = atBottom(box);
+      follow.current = latest;
+      lastTop.current = box.scrollTop;
+      setAtLatest(latest);
+    };
+    box.addEventListener("toggle", onToggle, true);
+    return () => box.removeEventListener("toggle", onToggle, true);
+  }, [open]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: 表示状態が変わったら監視し直す
   useLayoutEffect(() => {
     const box = log.current;
@@ -574,6 +658,11 @@ export function ChatPanel({
         aria-busy={result.state === "loading"}
         ref={log}
         hidden={listOpen}
+        onClickCapture={(e) => {
+          // 回答済みの問いの行を開け閉めするときは、追従を外す（開いた行が表示範囲の外へ押し出されない）
+          if ((e.target as Element).closest?.(".chat-answered > summary"))
+            follow.current = false;
+        }}
         onScroll={() => {
           const box = log.current;
           if (!box || box.hidden) return;

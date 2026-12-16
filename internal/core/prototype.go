@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 )
 
 // ErrPrototypeNotFound は、試作の置き場から配れるものが見つからないことを表す。無い・読めない・
@@ -54,17 +55,44 @@ func (s *Store) OpenPrototype(elems []string) (*PrototypeNode, error) {
 // ErrPrototypeNotFound。種類は開く前に確かめ、開いた後にも確かめる（名前つきパイプで待たされない）。
 // ハードリンクは見分けられないので断らない。
 func OpenPrototype(workspace string, elems []string) (*PrototypeNode, error) {
+	cur, name, fi, err := locatePrototype(workspace, elems)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = cur.Close() }()
+	switch {
+	case fi.Mode().IsRegular():
+		f, err := openRegular(cur, name, fi)
+		if err != nil {
+			return nil, err
+		}
+		return &PrototypeNode{File: f}, nil
+	case fi.IsDir():
+		return openPrototypeDir(cur, name, fi)
+	}
+	return nil, ErrPrototypeNotFound
+}
+
+// validPrototypeElem は試作のパスの 1 要素として受け付けられるか。空・`.`・`..`・`\`・NUL・`/` を含むものは断る。
+func validPrototypeElem(e string) bool {
+	return e != "" && e != "." && e != ".." && !strings.ContainsAny(e, "\\\x00/")
+}
+
+// locatePrototype は試作の置き場の中の elems を 1 要素ずつ辿り、末尾の親（呼び出し側が Close する）と、
+// 末尾の名前とその Lstat の結果を返す。途中か末尾にシンボリックリンクがあれば、辿れなければ、要素が不正なら ErrPrototypeNotFound。
+// 末尾の種類は見ない（通常のファイルかディレクトリかは呼び出し側が決める）。
+func locatePrototype(workspace string, elems []string) (*os.Root, string, os.FileInfo, error) {
 	if len(elems) == 0 {
-		return nil, ErrPrototypeNotFound
+		return nil, "", nil, ErrPrototypeNotFound
 	}
 	for _, e := range elems {
-		if e == "" || e == "." || e == ".." || strings.ContainsAny(e, "\\\x00/") {
-			return nil, ErrPrototypeNotFound
+		if !validPrototypeElem(e) {
+			return nil, "", nil, ErrPrototypeNotFound
 		}
 	}
 	root, err := os.OpenRoot(workspace)
 	if err != nil {
-		return nil, ErrPrototypeNotFound
+		return nil, "", nil, ErrPrototypeNotFound
 	}
 	// 1 要素ずつ、開いたばかりのディレクトリを根にして進む（検査と読み取りが別々のパス解決にならない）。
 	// 各段で Lstat の結果と開いたものが同じことを確かめるので、差し替えられたら断る。
@@ -75,41 +103,29 @@ func OpenPrototype(workspace string, elems []string) (*PrototypeNode, error) {
 		fi, err := cur.Lstat(name)
 		if err != nil || fi.Mode()&os.ModeSymlink != 0 {
 			closeCur()
-			return nil, ErrPrototypeNotFound
+			return nil, "", nil, ErrPrototypeNotFound
 		}
-		last := i == len(parts)-1
-		if !last {
-			if !fi.IsDir() {
-				closeCur()
-				return nil, ErrPrototypeNotFound
-			}
-			next, err := cur.OpenRoot(name)
-			if err != nil {
-				closeCur()
-				return nil, ErrPrototypeNotFound
-			}
-			if d, err := next.Lstat("."); err != nil || !os.SameFile(d, fi) {
-				_ = next.Close()
-				closeCur()
-				return nil, ErrPrototypeNotFound
-			}
+		if i == len(parts)-1 {
+			return cur, name, fi, nil
+		}
+		if !fi.IsDir() {
 			closeCur()
-			cur = next
-			continue
+			return nil, "", nil, ErrPrototypeNotFound
 		}
-		defer closeCur()
-		switch {
-		case fi.Mode().IsRegular():
-			f, err := openRegular(cur, name, fi)
-			if err != nil {
-				return nil, err
-			}
-			return &PrototypeNode{File: f}, nil
-		case fi.IsDir():
-			return openPrototypeDir(cur, name, fi)
+		next, err := cur.OpenRoot(name)
+		if err != nil {
+			closeCur()
+			return nil, "", nil, ErrPrototypeNotFound
 		}
+		if d, err := next.Lstat("."); err != nil || !os.SameFile(d, fi) {
+			_ = next.Close()
+			closeCur()
+			return nil, "", nil, ErrPrototypeNotFound
+		}
+		closeCur()
+		cur = next
 	}
-	return nil, ErrPrototypeNotFound
+	return nil, "", nil, ErrPrototypeNotFound
 }
 
 // openRegular は want（Lstat した結果）と同じ通常のファイルだけを、待たされずに開く。
@@ -169,4 +185,44 @@ func openPrototypeDir(root *os.Root, name string, want os.FileInfo) (*PrototypeN
 		}
 	}
 	return n, nil
+}
+
+// prototypeDirExists は試作の置き場に name のディレクトリが（リンクでなく）あるか。中身は見ない。
+func prototypeDirExists(workspace, name string) bool {
+	cur, _, fi, err := locatePrototype(workspace, []string{name})
+	if err != nil {
+		return false
+	}
+	_ = cur.Close()
+	return fi.IsDir()
+}
+
+// prototypeFiles は試作 name の、いま開ける置き場の直下のファイルの名前を返す。index.html が開けるならそれ 1 件、
+// 無ければ OpenPrototype で実際に開けるものを名前順に。置き場が無い・開けない・ディレクトリでない・開けるものが無いときは空
+// （nil にしない。誤りは返さない）。下の階層のファイルは並べない。
+func prototypeFiles(workspace, name string) []string {
+	files := []string{}
+	node, err := OpenPrototype(workspace, []string{name})
+	if err != nil {
+		return files
+	}
+	defer node.Close()
+	if !node.Dir {
+		return files
+	}
+	if node.Index != nil {
+		return append(files, "index.html")
+	}
+	for _, e := range node.Entries {
+		if e.Dir || !utf8.ValidString(e.Name) {
+			continue
+		}
+		f, err := OpenPrototype(workspace, []string{name, e.Name})
+		if err != nil {
+			continue
+		}
+		f.Close()
+		files = append(files, e.Name)
+	}
+	return files
 }
