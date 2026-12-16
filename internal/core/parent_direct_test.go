@@ -1290,12 +1290,14 @@ func TestCompleteDirect_RefusesAnOpenPullRequest(t *testing.T) {
 		ok      bool
 	}{
 		"open":                   {ref: url, state: "open"},
-		"open inside a text":     {ref: "直しの PR " + url + " を参照", state: "open"},
+		"open inside a text":     {ref: "直しの PR（" + url + "/files）。", state: "open"},
 		"unreadable":             {ref: url},
 		"no source":              {ref: url, noCheck: true},
 		"merged":                 {ref: url, state: "merged", ok: true},
 		"closed without a merge": {ref: url, state: "closed", ok: true},
 		"not a URL":              {ref: "o/r#7", noCheck: true, ok: true},
+		"a path, not a URL":      {ref: "o/r/pull/7", noCheck: true, ok: true},
+		"another host":           {ref: "https://example.com/o/r/pull/7", noCheck: true, ok: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

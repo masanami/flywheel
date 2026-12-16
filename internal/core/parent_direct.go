@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -63,12 +64,15 @@ type CompleteDirectInput struct {
 	Checks UpstreamCheckSource
 }
 
-// checkDirectArtifactsLanded は、成果物の参照に書いた PR の URL（参照の文の中の語も見る）が、どれも開いたままでないことを確かめる。
+// githubPullRequestURLPattern は、文の中の GitHub の PR の URL。ほかのホストの URL と、URL の形でない参照には当たらない。
+var githubPullRequestURLPattern = regexp.MustCompile(`(?i)https?://(?:www\.)?github\.com/[\w.-]+/[\w.-]+/pull/[0-9]+`)
+
+// checkDirectArtifactsLanded は、成果物の参照に書いた GitHub の PR の URL（参照の文の中も見る）が、どれも開いたままでないことを確かめる。
 // 開いている PR を受け付けると、完了を承認しても昇格前の検査もマージも行われず、変更が入らないまま完了に見える（flywheel#1916）。
 // 読めない PR は、入ったかを確かめられないので断る。URL の形でない参照（o/r#12 など）は、PR か Issue か分からないので見ない。
 func checkDirectArtifactsLanded(ctx context.Context, src UpstreamCheckSource, refs []string) error {
 	for _, ref := range refs {
-		for _, word := range strings.Fields(ref) {
+		for _, word := range githubPullRequestURLPattern.FindAllString(ref, -1) {
 			repo, number, ok := parsePullRequestURL(word)
 			if !ok {
 				continue
