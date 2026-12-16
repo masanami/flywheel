@@ -34,7 +34,7 @@ type SkillImportOptions struct {
 	JSON bool
 }
 
-// 知らせの種類（skillNotice.Kind）。後のタスクが「そのままでは動かないおそれ」の種類を足す。
+// 知らせの種類（skillNotice.Kind）。動かないおそれの種類は skill_notices.go。
 const (
 	noticeUpdateUnreachable = "update_unreachable"
 )
@@ -43,6 +43,10 @@ const (
 type skillNotice struct {
 	Kind    string `json:"kind"`
 	Message string `json:"message"`
+	// File・Line・Match は動かないおそれの知らせの、見つけた場所（スキルのフォルダーからの相対パス・行・見つけた文字列）。更新を知らせられない場所では出ない。
+	File  string `json:"file,omitempty"`
+	Line  int    `json:"line,omitempty"`
+	Match string `json:"match,omitempty"`
 	// Guide は直し方の案内。
 	Guide string `json:"guide"`
 }
@@ -268,6 +272,10 @@ func importSkill(env Env, o SkillImportOptions) (skillImportDoc, error) {
 			Message: fmt.Sprintf("コピー元の場所 %s にバージョンらしい要素 %q を含む。元のスキルが新しくなっても、記録した場所の中身は変わらないので、更新を知らせられない場所である", src, elem),
 			Guide:   "バージョンを含まない置き場、またはスキルのあるリポジトリのクローンから取り込む（いまの取り込みは成功し、コピー元も記録した）",
 		})
+	}
+	if found := detectSkillNotices(files); len(found) > 0 {
+		doc.Notices = append(doc.Notices, found...)
+		doc.Cautions = append(append([]string(nil), doc.Cautions...), skillNoticeEstimate)
 	}
 	return doc, nil
 }
