@@ -349,3 +349,42 @@ it("開始を求めている間に新しい操作がまとまったら、開始�
   expect(screen.getByRole("button", { name: "サイクルを回す" })).toBeEnabled();
   expect(screen.getByTestId("operation-agent")).toHaveTextContent("alpha");
 });
+
+// AC-5b0a8f74: 操作の知らせは、操作をしたタブにだけ出る（状態はそのタブのメモリにだけある）。
+// 別のタブは、独立した 2 つの Provider と Toasts で表す。
+it("AC-5b0a8f74: 片方の画面で操作の知らせを出しても、もう片方の画面には出ない", () => {
+  let a: ReturnType<typeof useOperationNotices> | null = null;
+  let b: ReturnType<typeof useOperationNotices> | null = null;
+  const ProbeA = () => {
+    a = useOperationNotices();
+    return null;
+  };
+  const ProbeB = () => {
+    b = useOperationNotices();
+    return null;
+  };
+  render(
+    <>
+      <div data-testid="tab-a">
+        <OperationNoticesProvider>
+          <ProbeA />
+          <Toasts agentName="alpha" waitingAdded={null} />
+        </OperationNoticesProvider>
+      </div>
+      <div data-testid="tab-b">
+        <OperationNoticesProvider>
+          <ProbeB />
+          <Toasts agentName="alpha" waitingAdded={null} />
+        </OperationNoticesProvider>
+      </div>
+    </>,
+  );
+  act(() => a?.report("alpha", notice()));
+  expect(
+    within(screen.getByTestId("tab-a")).getAllByTestId("operation-text"),
+  ).toHaveLength(1);
+  expect(
+    within(screen.getByTestId("tab-b")).queryByTestId("operation-text"),
+  ).toBeNull();
+  expect(b).not.toBeNull();
+});

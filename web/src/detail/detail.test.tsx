@@ -2243,6 +2243,55 @@ it("#1575: 課題の詳細の頭の提案には「採用」と「見送り」が
   expect(q(again.root).queryByRole("button", { name: "見送り" })).toBeNull();
 });
 
+it("課題の詳細の頭で提案を「採用」すると、応答の知らせの文が右下の知らせに出て、判断の箱の中には結果の文が残らない", async () => {
+  const detail = show({ actions: ["approve_plan"] });
+  const { root, requests } = await open(detail, {
+    extra: {
+      "/api/v1/needs-human": {
+        unreadable_workspaces: [],
+        workspaces: [
+          {
+            name: "alpha",
+            needs_human: {
+              ...emptyStatus.needs_human,
+              challenges: [
+                {
+                  id: "C-1",
+                  title: "請求の集計を直す",
+                  status: "awaiting_plan_approval",
+                  source: "issue",
+                  proposal: true,
+                },
+              ],
+            },
+          },
+        ],
+      },
+      [`${BASE}/challenges/C-1/approval`]: {
+        approval: { ...summary.approval, kind: "plan", version: 4 },
+      },
+      [`POST ${BASE}/challenges/C-1/approve`]: {
+        cycle: { reason: "started", started: true },
+        notice: operationNotice(
+          "「請求の集計を直す」の提案を採用しました。",
+          "実装を始めます。",
+        ),
+      },
+    },
+  });
+  fireEvent.click(q(root).getByTestId("detail-plan-panel-toggle"));
+  fireEvent.click(await q(root).findByRole("button", { name: "採用" }));
+  expect(await screen.findByTestId("operation-text")).toHaveTextContent(
+    "「請求の集計を直す」の提案を採用しました。実装を始めます。",
+  );
+  expect(q(root).queryByTestId("operation-text")).toBeNull();
+  expect(
+    requests.find(
+      (r) => r.method === "POST" && r.url === `${BASE}/challenges/C-1/approve`,
+    )?.body,
+  ).toBe('{"version":4}');
+});
+
 it("#1634: 画面で却下・差し戻しできる課題の詳細の案内には、flywheel reject を出さない。提案には出す", async () => {
   const needs = (source: string) => ({
     "/api/v1/needs-human": {
