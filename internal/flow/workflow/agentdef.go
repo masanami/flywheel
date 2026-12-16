@@ -313,3 +313,25 @@ func marshalNoEscape(v any) ([]byte, error) {
 	}
 	return bytes.TrimRight(b.Bytes(), "\n"), nil
 }
+
+// SkillDescription はスキルの SKILL.md の frontmatter の description（前後の空白を除く）。frontmatter が無い・読めない・
+// description が無いか文字列でないときは空（スキルの区画で、説明を省くだけ）。
+func SkillDescription(src []byte) string {
+	front, _, ok := splitFrontmatter(src)
+	if !ok || front == "" {
+		return ""
+	}
+	fields, err := frontmatterFields(front)
+	if err != nil {
+		return ""
+	}
+	n, found := fields.get("description")
+	if !found {
+		return ""
+	}
+	s, err := scalarText(n)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(s)
+}
