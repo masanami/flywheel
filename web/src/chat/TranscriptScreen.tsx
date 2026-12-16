@@ -6,6 +6,7 @@ import { Markdown } from "../markdown/Markdown.tsx";
 import { ErrorText } from "../parts/ErrorText.tsx";
 import { Loading } from "../parts/Loading.tsx";
 import { When } from "../parts/When.tsx";
+import { prototypeHref } from "../prototypeHref.ts";
 import { NotFound } from "../shell/NotFound.tsx";
 import { hrefOf } from "../shell/route.ts";
 import { useScreenData } from "../shell/useScreenData.ts";
@@ -63,7 +64,7 @@ export function TranscriptScreen({
           {result.data.entries.map((e, i) => (
             // 項目は識別を持たず、並びは末尾に増えるだけなので、位置を key にする
             // biome-ignore lint/suspicious/noArrayIndexKey: 上の理由
-            <Entry key={i} entry={e} />
+            <Entry key={i} entry={e} agentName={agentName} />
           ))}
         </ol>
       ) : null}
@@ -71,7 +72,13 @@ export function TranscriptScreen({
   );
 }
 
-function Entry({ entry: e }: { entry: ChatTranscriptEntry }) {
+function Entry({
+  entry: e,
+  agentName,
+}: {
+  entry: ChatTranscriptEntry;
+  agentName: string;
+}) {
   const kind = CHAT_TRANSCRIPT_KIND_TEXTS[e.kind] ?? e.kind;
   return (
     <li data-testid="transcript-entry" data-kind={e.kind}>
@@ -80,7 +87,10 @@ function Entry({ entry: e }: { entry: ChatTranscriptEntry }) {
         {e.at !== null ? <When at={e.at} /> : null}
       </div>
       {e.kind === "assistant" ? (
-        <Markdown text={e.text} />
+        <Markdown
+          text={e.text}
+          mapHref={(url) => prototypeHref(agentName, url)}
+        />
       ) : (
         <pre className="transcript-text">{e.text}</pre>
       )}

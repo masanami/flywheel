@@ -1,7 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Locator, type Page, expect, test } from "@playwright/test";
-import { BASE_URL_ENV, FAKE_LOG_ENV } from "./global-setup";
+import { BASE_URL_ENV, FAKE_LOG_ENV, WORKSPACE_ENV } from "./global-setup";
 
 // 会話の一覧・新しい会話・費用は見出しの ☰ のメニューの中。閉じていれば開いて返す。
 async function menuItem(panel: Locator, name: string, exact = false) {
@@ -394,4 +394,36 @@ test("#1290: 確認への答えと「続ける」は CSRF の値が無いと断�
   expect(answersOf(first.start)).toEqual([]);
   await panel.getByRole("button", { name: "止める" }).click();
   await expect(prompt).toHaveAttribute("data-state", "expired");
+});
+
+// 仕様: docs/features/prototype-links.md の「対話の欄のリンク」。返事の試作のリンクを押すと、その会話のワークスペースの
+// 試作が新しいタブで開く（AC-53a652e1）。置いた試作は一時のワークスペースの中だけに作り、種のストアは書き換えない。
+test("AC-53a652e1: 対話の欄の返事の試作のリンクを押すと、新しいタブに試作が出る", async ({
+  page,
+}) => {
+  const workspace = process.env[WORKSPACE_ENV];
+  if (!workspace) throw new Error("ワークスペースの場所が渡っていない");
+  const dir = join(
+    workspace,
+    ".flywheel",
+    "request-inbox",
+    "prototypes",
+    "linkdemo",
+  );
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "index.html"),
+    '<!doctype html><meta charset="utf-8"><title>linkdemo</title><p id="m">試作が出た</p>',
+  );
+  await openFresh(page);
+  await send(page, "試作のリンクを見せる");
+  const link = replies(page).nth(0).getByRole("link", { name: "リンクの試作" });
+  await expect(link).toHaveAttribute("href", "/prototypes/seed/linkdemo/");
+  const [opened] = await Promise.all([
+    page.context().waitForEvent("page"),
+    link.click(),
+  ]);
+  await opened.waitForLoadState();
+  expect(new URL(opened.url()).pathname).toBe("/prototypes/seed/linkdemo/");
+  await expect(opened.locator("#m")).toHaveText("試作が出た");
 });

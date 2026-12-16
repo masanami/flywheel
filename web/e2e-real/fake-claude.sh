@@ -61,6 +61,10 @@ while IFS= read -r line; do
     *許可を求める*)
       printf '%s\n' '{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"rm -rf build","description":"d"}}}'
       answered ;;
+    *試作のリンクを見せる*)
+      speech '[リンクの試作](.flywheel/request-inbox/prototypes/linkdemo/)'
+      total=$((total+1))
+      printf '{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.%s}\n' "$total" ;;
     *問いを出す*)
       printf '%s\n' '{"type":"control_request","request_id":"q1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","requires_user_interaction":true,"input":{"questions":[{"question":"どちらにする？","header":"h","options":[{"label":"案A","description":"a"},{"label":"案B","description":"b"}],"multiSelect":false}]}}}'
       answered ;;
