@@ -186,6 +186,7 @@ steps:
 
   implement-stalled:                                 # #1901: 実装が時間切れになった。実行を失敗で終わらせず、ここで止める
     kind: gate
+    question_title: 時間切れになった実装を続けるか
     type: input
     decider: any
     requested_action: 実装のステップが時間の上限で止められた（作業ツリーには、そこまでの作業が残っている）。continue で、同じ会話の続きから残りを進める（済んだ作業はやり直さない）。進んでいない・同じ所で繰り返していると読めるなら abort で止める
@@ -196,6 +197,7 @@ steps:
 
   self-review-fix-stalled:                                 # #1901: セルフレビューの指摘を直すが時間切れになった。実行を失敗で終わらせず、ここで止める
     kind: gate
+    question_title: 時間切れになった指摘の修正を続けるか
     type: input
     decider: any
     requested_action: セルフレビューの指摘を直すのステップが時間の上限で止められた（作業ツリーには、そこまでの作業が残っている）。continue で、同じ会話の続きから残りを進める（済んだ作業はやり直さない）。進んでいない・同じ所で繰り返していると読めるなら abort で止める
@@ -331,6 +333,7 @@ steps:
 
   quality-failed:                                   # #1901: 品質ゲートが落ちた。実行を失敗で終わらせず、ここで止める（落ちた出力は待ちの詳細に載る）
     kind: gate
+    question_title: 品質検査の失敗を直すか、再実行するか
     type: input
     decider: any
     requested_action: 品質ゲートが落ちた（落ちた出力の末尾は、この待ちの詳細）。変更の中身が原因なら fix（落ちた出力を付けて、直すステップへ回す）。変更と関係しない原因（機械が混んでいた・入出力のエラー・不安定な試験）と読めるなら rerun（品質ゲートだけを回し直す。コミットが同じなら、宣言の回し直し用のコマンドで落ちた分だけを回す）。止めるなら abort
@@ -343,6 +346,7 @@ steps:
 
   quality-stalled:                                  # #1901: 品質ゲートが時間切れになった・結果を返さずに止まった（落ちた出力は無い）
     kind: gate
+    question_title: 止まった品質検査を再実行するか
     type: input
     decider: any
     requested_action: 品質ゲートが時間切れになった、または結果を返さずに止まった（試験の不合格とは限らない。機械が混んでいると起きる）。rerun で品質ゲートだけを回し直す（コミットが同じなら、宣言の回し直し用のコマンドで、済んでいない分だけを回す）。止めるなら abort
@@ -415,6 +419,7 @@ steps:
 
   ci-pending:                                       # CI を待ちきれなかった・失敗ログの無い red（新情報が無いので fix へは送らない。W1）
     kind: gate
+    question_title: CI の結果を再確認するか
     type: input
     decider: any
     requested_action: CI の結果から直すべき失敗を読み取れなかった（時間内に終わらなかった、または失敗ログが空だった）。CI を確かめてから recheck を渡して resume（止めるなら abort）
@@ -423,6 +428,7 @@ steps:
 
   review:                                           # ラウンドの区切り R1
     kind: gate
+    question_title: レビュー後に変更を取り込むか
     type: input
     decider: any
     requested_action: PR のレビューを待つ。対応が要れば respond。この中身を宛先へ入れてよければ land（--approved-ref に通した先頭のコミット）。呼び出し元の側で反映まで済ませたなら ready を渡して resume
@@ -549,6 +555,7 @@ steps:
 
   respond-stalled:                                 # #1901: レビュー対応が時間切れになった。実行を失敗で終わらせず、ここで止める
     kind: gate
+    question_title: 時間切れになったレビュー対応を続けるか
     type: input
     decider: any
     requested_action: レビュー対応のステップが時間の上限で止められた（作業ツリーには、そこまでの作業が残っている）。continue で、同じ会話の続きから残りを進める（済んだ作業はやり直さない）。進んでいない・同じ所で繰り返していると読めるなら abort で止める
@@ -572,6 +579,7 @@ steps:
 
   review-human:
     kind: gate
+    question_title: レビューへの対応をどう進めるか
     type: input
     decider: human                                  # R2・R3 を 1 つのゲートのまま扱う（N2 で決定。PR-5 までに見直す）
     requested_action: |-
@@ -586,6 +594,7 @@ steps:
 
   review-continue:                                  # 続ける・やり直すだけで進む待ち。答える者を問わない（decider: any）。人あての review-human とは別のゲート
     kind: gate
+    question_title: レビュー対応を続けるか、やり直すか
     type: input
     decider: any
     run_record_basis: true                          # 答える者は、この待ちを出した実行の記録を根拠に示してよい
@@ -601,6 +610,7 @@ steps:
 
   human-merge:                                      # レビュー待ちの ready の先。runtime は入れず、PR が入ったことだけを確かめる
     kind: gate
+    question_title: PR のマージを確認して再開するか
     type: observe
     decider: human                                  # observe 型なので TTY を要求しない（N1 で決定）
     observe: pr-state                               # resume 時に gh で PR の実状態を確認
@@ -610,6 +620,7 @@ steps:
 
   design-deviation:
     kind: gate
+    question_title: 計画からの逸脱にどう対応するか
     type: input
     decider: human                                  # Q9: input 型の human ゲートは TTY 必須（§5.3）
     requested_action: |-
@@ -627,6 +638,7 @@ steps:
 
   implement-deviation:                              # 実装の途中（レビューの前）の逸脱の待ち。design-deviation と同じ形で、follow-decision の行き先だけが違う（implement-fix → レビュー）
     kind: gate
+    question_title: 実装中の逸脱にどう対応するか
     type: input
     decider: human
     requested_action: |-

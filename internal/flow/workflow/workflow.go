@@ -331,6 +331,7 @@ type Step struct {
 	GateType        string // input | observe
 	Decider         string // human | parent | any
 	RequestedAction string
+	QuestionTitle   string
 	GateInputs      []string // input 型: resume で受け付ける値（そのまま outcome になる）
 	Observe         string   // observe 型: 登録された観測の名前
 	// ContractKind は接続契約で見せる requested_action.kind（§5.6.1・#372）。書けるのは ContractKindReview だけで、

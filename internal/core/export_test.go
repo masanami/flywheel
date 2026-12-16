@@ -21,7 +21,7 @@ import (
 
 // docs/features/m5-tom-migration-and-switchover.md S1（AC-1〜AC-16）。実ストアで書き出しと再構築を検証する。
 
-var allTablesForExportTest = []string{"activity", "approval", "benchmark_run", "benchmark_trial", "benchmark_trial_step", "challenge", "challenge_dependency", "challenge_goal", "challenge_issue", "challenge_parent", "challenge_reopen", "chat_addition", "chat_link", "chat_message", "chat_prompt", "chat_session", "contract_run", "contract_run_step", "cycle", "cycle_scope", "direct_completion", "direct_completion_artifact", "goal", "hold", "lock",
+var allTablesForExportTest = []string{"activity", "approval", "benchmark_run", "benchmark_trial", "benchmark_trial_step", "challenge", "challenge_dependency", "challenge_goal", "challenge_issue", "challenge_parent", "challenge_reopen", "chat_addition", "chat_link", "chat_message", "chat_prompt", "chat_provisional_prompt", "chat_session", "chat_waiting_notified", "contract_run", "contract_run_step", "cycle", "cycle_scope", "direct_completion", "direct_completion_artifact", "goal", "hold", "lock",
 	"occurrence", "operation", "operation_execution", "plan_answer", "provisional_decision", "request_document", "requirement", "requirement_issue", "run", "run_artifact", "slice_split", "slot", "source_binding", "source_child", "spec_draft", "supervisor_action", "task", "task_addition", "task_dependency", "task_plan"}
 
 func newWorkspaceStore(t *testing.T) (*Store, string) {
@@ -1116,7 +1116,7 @@ func TestImport_AVersion70ExportWithoutThePlanApprovalColumnsIsReadAsNullAndEmpt
 	}
 }
 
-// 仮決め（表 provisional_decision。確かめ済みの行を含む）は、書き出しと読み込みの往復で、中身も確かめの値も変わらない。
+// 仮決め（表 provisional_decision。確かめ済み・直し済みの行を含む）は、書き出しと読み込みの往復で、中身も確かめの値も変わらない。
 func TestImport_ProvisionalDecisionsSurviveTheRoundTrip(t *testing.T) {
 	t.Parallel()
 	src, _ := filledStore(t)
@@ -1124,8 +1124,10 @@ func TestImport_ProvisionalDecisionsSurviveTheRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(want) != 2 || want[0].Status != ProvisionalStatusPending || want[1].Status != ProvisionalStatusConfirmed || want[1].ConfirmedSession == nil {
-		t.Fatalf("the filled store has %+v, want one pending and one confirmed (relayed) decision", want)
+	if len(want) != 3 || want[0].Status != ProvisionalStatusPending || want[1].Status != ProvisionalStatusConfirmed || want[1].ConfirmedSession == nil ||
+		want[2].Status != ProvisionalStatusCorrected || want[2].CorrectionText == nil || want[2].CorrectionEffect == nil ||
+		*want[2].CorrectionEffect != ProvisionalCorrectionNewChallenge || want[2].CorrectionChallengeID == nil || *want[2].CorrectionChallengeID != "C-2" {
+		t.Fatalf("the filled store has %+v, want one pending, one confirmed (relayed) and one corrected (new_challenge) decision", want)
 	}
 	dst, _ := newWorkspaceStore(t)
 	if _, err := dst.Import(context.Background(), mustExport(t, src)); err != nil {
@@ -1164,18 +1166,20 @@ func TestImport_AVersion71ExportWithoutProvisionalDecisionIsReadable(t *testing.
 	}
 }
 
-// 列 provisional_decision.by_recommendation を足す前の版（72）の書き出しは、この列を持たない。読み込むと、仮決めは偽（推奨による仮決めでない）になる。
-func TestImport_AVersion72ExportWithoutByRecommendationIsReadAsFalse(t *testing.T) {
+// 列 provisional_decision.correction_effect・correction_challenge_id を足す前の版（73）の書き出しは、この 2 列を持たない。
+// 読み込むと、どの仮決めも 2 列が NULL（直していない状態）になり、直しの文の列は書き出しのまま残る。
+func TestImport_AVersion73ExportWithoutTheCorrectionColumnsIsReadAsNull(t *testing.T) {
 	t.Parallel()
 	src, _ := filledStore(t)
+	want, err := src.ListProvisionalDecisions(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
 	doc := replaceJSON(t, mustExport(t, src), func(d map[string]any) {
-		d["schema_version"] = json.Number("72")
-		rows := d["tables"].(map[string]any)["provisional_decision"].([]any)
-		if len(rows) != 2 {
-			t.Fatalf("provisional_decision rows = %d, want 2", len(rows))
-		}
-		for _, row := range rows {
-			delete(row.(map[string]any), "by_recommendation")
+		d["schema_version"] = json.Number("73")
+		for _, row := range d["tables"].(map[string]any)["provisional_decision"].([]any) {
+			delete(row.(map[string]any), "correction_effect")
+			delete(row.(map[string]any), "correction_challenge_id")
 		}
 	})
 	dst, _ := newWorkspaceStore(t)
@@ -1186,8 +1190,68 @@ func TestImport_AVersion72ExportWithoutByRecommendationIsReadAsFalse(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0].ByRecommendation || got[1].ByRecommendation {
-		t.Errorf("provisional decisions after reading a version 72 export = %+v, want two with by_recommendation false", got)
+	if len(got) != len(want) {
+		t.Fatalf("decisions = %d, want %d", len(got), len(want))
+	}
+	for i := range want {
+		want[i].CorrectionEffect, want[i].CorrectionChallengeID = nil, nil
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("decisions after reading a version 73 export = %+v, want %+v (the effect and the challenge NULL)", got, want)
+	}
+}
+
+// 直しの後の操作と作った課題が食い違う行（new_challenge で課題が無い・none で課題がある・直していないのに操作がある）を含む書き出しは、読み込めない。
+func TestImport_ContradictoryCorrectionColumnsAreRejected(t *testing.T) {
+	t.Parallel()
+	for name, edit := range map[string]func(row map[string]any){
+		"new_challenge without a challenge": func(r map[string]any) { r["correction_challenge_id"] = nil },
+		"none with a challenge":             func(r map[string]any) { r["correction_effect"] = "none" },
+		"an effect on a pending row": func(r map[string]any) {
+			r["status"], r["correction_effect"], r["correction_challenge_id"] = "pending", "none", nil
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			src, _ := filledStore(t)
+			doc := replaceJSON(t, mustExport(t, src), func(d map[string]any) {
+				rows := d["tables"].(map[string]any)["provisional_decision"].([]any)
+				edit(rows[2].(map[string]any)) // filledStore の 3 行目が corrected（new_challenge・C-2）
+			})
+			dst, _ := newWorkspaceStore(t)
+			if _, err := dst.Import(context.Background(), doc); err == nil {
+				t.Fatal("Import accepted a contradictory correction row")
+			}
+		})
+	}
+}
+
+// 列 provisional_decision.by_recommendation を足す前の版（72）の書き出しは、この列を持たない。読み込むと、仮決めは偽（推奨による仮決めでない）になる。
+func TestImport_AVersion72ExportWithoutByRecommendationIsReadAsFalse(t *testing.T) {
+	t.Parallel()
+	src, _ := filledStore(t)
+	doc := replaceJSON(t, mustExport(t, src), func(d map[string]any) {
+		d["schema_version"] = json.Number("72")
+		rows := d["tables"].(map[string]any)["provisional_decision"].([]any)
+		if len(rows) != 3 {
+			t.Fatalf("provisional_decision rows = %d, want 3", len(rows))
+		}
+		for _, row := range rows {
+			delete(row.(map[string]any), "by_recommendation")
+			delete(row.(map[string]any), "correction_effect")
+			delete(row.(map[string]any), "correction_challenge_id")
+		}
+	})
+	dst, _ := newWorkspaceStore(t)
+	if _, err := dst.Import(context.Background(), doc); err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	got, err := dst.ListProvisionalDecisions(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[0].ByRecommendation || got[1].ByRecommendation || got[2].ByRecommendation {
+		t.Errorf("provisional decisions after reading a version 72 export = %+v, want three with by_recommendation false", got)
 	}
 }
 
@@ -1199,7 +1263,7 @@ func TestImport_ByRecommendationSurvivesTheRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(want) != 2 || !want[0].ByRecommendation || want[1].ByRecommendation {
+	if len(want) != 3 || !want[0].ByRecommendation || want[1].ByRecommendation {
 		t.Fatalf("the filled store has %+v, want the first decision by recommendation and the second not", want)
 	}
 	dst, _ := newWorkspaceStore(t)
@@ -1212,5 +1276,43 @@ func TestImport_ByRecommendationSurvivesTheRoundTrip(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("after the round trip = %+v, want %+v", got, want)
+	}
+}
+
+func TestImportVersion74WithoutChatWaiting(t *testing.T) {
+	src, _ := newWorkspaceStore(t)
+	if _, err := src.RecordChatFlywheelMessage(t.Context(), "以前の文", "claude"); err != nil {
+		t.Fatal(err)
+	}
+	doc := replaceJSON(t, mustExport(t, src), func(d map[string]any) {
+		d["schema_version"] = json.Number("74")
+		for _, name := range []string{"chat_waiting_notified", "chat_provisional_prompt"} {
+			delete(d["tables"].(map[string]any), name)
+		}
+	})
+	dst, _ := newWorkspaceStore(t)
+	if _, err := dst.Import(t.Context(), doc); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(mustExport(t, src), mustExport(t, dst)) {
+		t.Fatal("legacy import changed chat")
+	}
+}
+
+func TestImportRequiresChatWaitingTablesAndReferences(t *testing.T) {
+	src, _ := filledStore(t)
+	for _, name := range []string{"chat_waiting_notified", "chat_provisional_prompt"} {
+		for _, missing := range []bool{true, false} {
+			doc := replaceJSON(t, mustExport(t, src), func(d map[string]any) {
+				tables := d["tables"].(map[string]any)
+				if missing {
+					delete(tables, name)
+				} else {
+					tables[name].([]any)[0].(map[string]any)["message_id"] = json.Number("99999")
+				}
+			})
+			dst, dir := newWorkspaceStore(t)
+			assertImportRejected(t, dst, dir, doc)
+		}
 	}
 }

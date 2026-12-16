@@ -117,3 +117,20 @@ it("#1475: 返事の途中の発言は送信待ちになり、取り消せる。
   const stopped = await api.chat("alpha");
   expect(stopped.messages.at(-1)?.delivery).toBe("dropped");
 });
+
+it("待ちの新しい鍵だけをflywheelの発言として会話に足す", async () => {
+  const api = mock();
+  const waiting = [
+    {
+      key: "a",
+      kind_label: "計画の承認",
+      challenge_id: "C-1",
+      challenge_title: "課題",
+    },
+  ];
+  const msg = await api.chatWaiting("alpha", { waiting });
+  expect(msg?.role).toBe("flywheel");
+  expect(msg?.body).toContain("計画の承認");
+  expect(await api.chatWaiting("alpha", { waiting })).toBeNull();
+  expect((await api.chat("alpha")).messages.at(-1)).toEqual(msg);
+});

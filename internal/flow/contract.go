@@ -273,11 +273,12 @@ const mainUnit = engine.MainUnit
 // requestedAction は契約の requested_action。ResolvableBy は resume では解けない端末が要るゲートにだけ terminal を出す
 // （無ければ answer として扱う）。Options はゲートが受け付ける選択肢を定義の順に出す（選択肢の無い待ちでは出さない）。
 type requestedAction struct {
-	Kind         string   `json:"kind"`
-	Decider      string   `json:"decider"`
-	Text         string   `json:"text"`
-	ResolvableBy string   `json:"resolvable_by,omitempty"`
-	Options      []string `json:"options,omitempty"`
+	QuestionTitle string   `json:"question_title,omitempty"`
+	Kind          string   `json:"kind"`
+	Decider       string   `json:"decider"`
+	Text          string   `json:"text"`
+	ResolvableBy  string   `json:"resolvable_by,omitempty"`
+	Options       []string `json:"options,omitempty"`
 	// RunRecordBasis は、定義が run_record_basis: true と書いたゲートの待ちにだけ出す（真のときだけ true。偽・ゲートでない待ちでは欄ごと出さない）。
 	// 答える者（スーパーバイザー）が、この待ちを出した実行の記録を根拠に示してよい印。
 	RunRecordBasis bool `json:"run_record_basis,omitempty"`
@@ -319,6 +320,7 @@ const roleWorktree = "worktree"
 
 // waitingView は待っているゲート 1 つ。
 type waitingView struct {
+	QuestionTitle   string
 	Unit            string
 	Gate            string
 	Type            string
@@ -358,7 +360,7 @@ func newView(st *runstate.State) *runView {
 			if u.Gate != nil {
 				g := u.Gate
 				v.Waiting = append(v.Waiting, waitingView{Unit: u.Key, Gate: g.Gate, Type: g.Type, Decider: g.Decider,
-					RequestedAction: g.RequestedAction, Inputs: g.Inputs, RequiresTTY: g.RequiresTTY, ContractKind: g.ContractKind, RunRecordBasis: g.RunRecordBasis, DelegateInputs: g.DelegateInputs, OpenedAt: g.OpenedAt, Detail: g.Detail, Budget: g.Budget})
+					RequestedAction: g.RequestedAction, QuestionTitle: string(g.QuestionTitle), Inputs: g.Inputs, RequiresTTY: g.RequiresTTY, ContractKind: g.ContractKind, RunRecordBasis: g.RunRecordBasis, DelegateInputs: g.DelegateInputs, OpenedAt: g.OpenedAt, Detail: g.Detail, Budget: g.Budget})
 			}
 		}
 	}
@@ -624,6 +626,11 @@ func lastHead(heads map[string]string) string {
 // 定義が run_record_basis: true と書いたゲート（answer・review になるものだけ。人あて・observe には書けない）は、requested_action に
 // run_record_basis: true を出す。偽のゲートでは欄を出さない。
 func gateAction(runID string, w waitingView) *requestedAction {
+	title := w.QuestionTitle
+	// 詳細や操作案内を付ける前の本文の丸写しも除く。
+	if strings.TrimSpace(title) == strings.TrimSpace(w.RequestedAction) {
+		title = ""
+	}
 	decider := contractParent
 	if w.Decider == workflow.DeciderHuman {
 		decider = contractHuman
@@ -642,10 +649,10 @@ func gateAction(runID string, w waitingView) *requestedAction {
 	}
 	switch {
 	case w.Type == workflow.GateObserve:
-		return &requestedAction{Kind: actionObserve, Decider: decider, Text: fmt.Sprintf(
+		return &requestedAction{QuestionTitle: title, Kind: actionObserve, Decider: decider, Text: fmt.Sprintf(
 			"%s [%s]. Then resume re-checks the state: flywheel flow resume --workspace <workspace> --unit %s %s", lead, where, w.Unit, runID)}
 	case w.RequiresTTY:
-		return &requestedAction{Kind: actionApprove, Decider: contractHuman, ResolvableBy: resolvableTerminal, Options: options(w.Inputs), DelegateInputs: options(w.DelegateInputs), GateOpenedAt: delegateOpenedAt(w), Text: fmt.Sprintf(
+		return &requestedAction{QuestionTitle: title, Kind: actionApprove, Decider: contractHuman, ResolvableBy: resolvableTerminal, Options: options(w.Inputs), DelegateInputs: options(w.DelegateInputs), GateOpenedAt: delegateOpenedAt(w), Text: fmt.Sprintf(
 			"%s\n\n操作の詳細: [%s; choices: %s]. A person resolves it from a terminal: flywheel flow approve --workspace <workspace> --unit %s --input <%s> [--note <text>] %s ; flywheel flow resume does not resolve it",
 			lead, where, strings.Join(w.Inputs, "|"), w.Unit, strings.Join(w.Inputs, "|"), runID)}
 	}
@@ -661,7 +668,7 @@ func gateAction(runID string, w waitingView) *requestedAction {
 		decider = contractParent
 		runRecordBasis = false // 予算の関門は定義のゲートではない（印を持たない）
 	}
-	return &requestedAction{Kind: kind, Decider: decider, Options: options(w.Inputs), RunRecordBasis: runRecordBasis, Budget: budget, Text: fmt.Sprintf(
+	return &requestedAction{QuestionTitle: title, Kind: kind, Decider: decider, Options: options(w.Inputs), RunRecordBasis: runRecordBasis, Budget: budget, Text: fmt.Sprintf(
 		"%s [%s; choices: %s]", lead, where, strings.Join(w.Inputs, "|"))}
 }
 

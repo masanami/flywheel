@@ -11,7 +11,7 @@ import (
 
 func budgetWait(suggested float64) ContractLaunchOutput {
 	return contractOut(ContractStateWaiting, nil, func(st *ContractStatus) {
-		st.RequestedAction = &ContractRequestedAction{Kind: "answer", Decider: "parent", Text: "budget", Options: []string{"raise", "abort"},
+		st.RequestedAction = &ContractRequestedAction{Kind: "answer", Decider: "parent", Text: "budget", QuestionTitle: "予算の上限を引き上げるか", Options: []string{"raise", "abort"},
 			Budget: &ContractBudgetStop{Step: "commit", SpentUSD: 2.56, LimitUSD: 2, SuggestedUSD: suggested, RunSpentUSD: 12.5, RunLimitUSD: 40, StepCapped: true}}
 	})
 }
@@ -106,6 +106,7 @@ func TestContractBudgetGate_SupervisorRaisesWithinTheBudgetOnce(t *testing.T) {
 	}
 }
 
+// AC-9d1ec532
 func TestContractBudgetGate_OwnerIsAskedWithTheAmounts(t *testing.T) {
 	for name, c := range map[string]struct {
 		supervisor bool
@@ -121,6 +122,8 @@ func TestContractBudgetGate_OwnerIsAskedWithTheAmounts(t *testing.T) {
 			if len(f.client.resumes) != 0 || len(f.client.cancels) != 0 {
 				t.Fatalf("resumes=%v cancels=%v, want none", f.client.resumes, f.client.cancels)
 			}
+
+			wantSourceTitle(t, f.s, "予算の上限を引き上げるか")
 			q := f.openQuestion(t)
 			for _, want := range []string{"commit", "使った額: 2.56 USD", "ステップの上限: 2 USD", budgetRaiseLabel(c.suggested), "やめる"} {
 				if !strings.Contains(q, want) {

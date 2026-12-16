@@ -285,6 +285,7 @@ func defaultCommands() []Command {
 				// 省略は validation_failed（usage_error ではない）にすると仕様で
 				// 決まっているため、ここでは必須フラグにしない。
 				{Name: "question", HasValue: true},
+				{Name: "question-title", HasValue: true},
 				{Name: "auto", HasValue: false},
 			},
 			OneOfGroups: [][]string{{"result", "auto"}},
@@ -297,7 +298,7 @@ func defaultCommands() []Command {
 			MaxPositional: 1,
 			// --question の省略も validation_failed（usage_error ではない）。--kind の省略は人の対応を待つ保留
 			// （human）で、閉集合外の値は validation_failed。
-			Flags: []flagDef{{Name: "question", HasValue: true}, {Name: "kind", HasValue: true}},
+			Flags: []flagDef{{Name: "question", HasValue: true}, {Name: "question-title", HasValue: true}, {Name: "kind", HasValue: true}},
 			Run:   runHold,
 		},
 		{
@@ -538,6 +539,15 @@ func defaultCommands() []Command {
 			MaxPositional: 1,
 			Flags:         relayedFlags(),
 			Run:           runProvisionalConfirm,
+		},
+		{
+			// SV の仮決めを 1 件直す。本人確認つき（端末か --relayed。`provisional confirm` と同じ）。
+			Path:          []string{"provisional", "correct"},
+			RequiresStore: true,
+			MinPositional: 1,
+			MaxPositional: 1,
+			Flags:         append([]flagDef{{Name: "text", HasValue: true, Required: true}}, relayedFlags()...),
+			Run:           runProvisionalCorrect,
 		},
 		{
 			// 課題に目標を付ける。本人確認つき（端末か --relayed）。取り下げた目標は付けられない。

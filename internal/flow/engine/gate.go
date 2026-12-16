@@ -45,7 +45,7 @@ const (
 
 func gateOpenedEvent(unit string, g *workflow.Step, detail string) runstate.Event {
 	return runstate.Event{Type: runstate.EvGateOpened, GateOpened: &runstate.GateOpened{
-		Unit: unit, Gate: g.ID, Type: g.GateType, Decider: g.Decider, RequestedAction: g.RequestedAction,
+		Unit: unit, Gate: g.ID, Type: g.GateType, Decider: g.Decider, RequestedAction: g.RequestedAction, QuestionTitle: runstate.QuestionTitle(g.QuestionTitle),
 		Inputs: g.GateInputs, Observe: g.Observe, RequiresTTY: workflow.RequiresTTY(g.GateType, g.Decider), ContractKind: g.ContractKind, Refresh: g.Refresh, RunRecordBasis: g.RunRecordBasis, DelegateInputs: g.DelegateInputs,
 		Detail: detail,
 	}}
@@ -184,7 +184,7 @@ func AbandonMarked(run *runstate.Run) (*runstate.State, error) {
 func interruptedGate(unit, action string) runstate.Event {
 	return runstate.Event{Type: runstate.EvGateOpened, GateOpened: &runstate.GateOpened{
 		Unit: unit, Gate: workflow.InterruptedGate, Type: workflow.GateInput, Decider: workflow.DeciderAny,
-		RequestedAction: action, Inputs: []string{InterruptedRerun, InterruptedAbort}, Builtin: true,
+		RequestedAction: action, QuestionTitle: "中断した処理を再実行するか", Inputs: []string{InterruptedRerun, InterruptedAbort}, Builtin: true,
 	}}
 }
 

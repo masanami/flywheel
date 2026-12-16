@@ -251,8 +251,19 @@ func raiseSpecDraftHold(ctx context.Context, tc *transitionCtx, h specDraftHold)
 		(h.Reason == SpecDraftHoldAttemptLimit && attempts < SpecDraftMaxAttempts) {
 		return fmt.Errorf("%w: spec draft hold reason %s does not match %d attempts", ErrValidation, h.Reason, attempts)
 	}
+	options := h.holdOptions(attempts)
+	title := "仕様の下書きに残った問いにどう答えるか"
+	switch h.Reason {
+	case SpecDraftHoldAttemptLimit:
+		title = "回数の上限に達した下書きをどう扱うか"
+	case SpecDraftHoldFailed:
+		title = "下書きづくりの失敗後にどう進めるか"
+		if slices.ContainsFunc(options, func(o HoldOption) bool { return o.ID == specDraftOptionRetry }) {
+			title = "下書きづくりをやり直すか"
+		}
+	}
 	holdID, err := insertHoldWithOptions(ctx, tc, h.question(d.Path, attempts), HoldKindHuman, StatusClassified, nil,
-		HoldOptionsInput{Options: h.holdOptions(attempts), Required: true})
+		HoldOptionsInput{FallbackTitle: title, Options: options, Required: true})
 	if err != nil {
 		return err
 	}

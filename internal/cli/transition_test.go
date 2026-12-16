@@ -573,3 +573,49 @@ func TestRun_ConcurrentSubmitAndHold_NoLostUpdateSmoke(t *testing.T) {
 		t.Fatalf("both commands failed: submit(code=%d stderr=%s) hold(code=%d stderr=%s)", submitCode, submitStderr, holdCode, holdStderr)
 	}
 }
+
+// AC-b8237a16、AC-5a678b11、AC-6853ed14、AC-b08e5732、AC-fe99080a、AC-8f3280dd
+// AC-114f7faa、AC-03e02466、AC-a50c337a、AC-7d316ea0
+func TestManualQuestionTitle(t *testing.T) {
+	for _, cmd := range []string{"hold", "verify"} {
+		fallback, valid := "この課題をどう進めるか", "保存先を変更するか"
+		body, omitted := "作業の進め方を相談したい", "作業の進め方を相談したい"
+		if cmd == "verify" {
+			fallback, valid = "完了条件を満たしたと判断してよいか", "実機で再確認するか"
+			body, omitted = "表示時間を決めてください", "実機の結果を確認したい"
+		}
+		limit := strings.Repeat("あ", 59) + "𠮷"
+		for _, tc := range []struct {
+			question, want string
+			flag           []string
+		}{
+			{omitted, fallback, nil}, {fallback, "課題の進め方を決める", nil},
+			{body, valid, []string{"--question-title", valid}},
+			{body, "再実行するか", []string{"--question-title", "　再実行するか　"}},
+			{body, limit, []string{"--question-title", limit}},
+			{body, fallback, []string{"--question-title", ""}},
+			{body, fallback, []string{"--question-title", "　 "}},
+			{body, fallback, []string{"--question-title", "表示を\n続けるか"}},
+			{body, fallback, []string{"--question-title", strings.Repeat("あ", 61)}},
+			{body, fallback, []string{"--question-title", "　" + body + "　"}},
+		} {
+			ws := initializedWorkspace(t)
+			id := runJSON(t, ws, "create", "--title", "t")["challenge"].(map[string]any)["id"].(string)
+			args := []string{cmd, id, "--question", tc.question}
+			if cmd == "verify" {
+				coretest.SetChallengeStatus(t, ws, challengeIDToInternalID(t, id), "verifying")
+				args = append(args, "--result", "uncertain")
+			}
+			runJSON(t, ws, append(args, tc.flag...)...)
+			s, err := core.OpenWorkspace(ws)
+			if err != nil {
+				t.Fatal(err)
+			}
+			hs, err := s.ListUnansweredHolds(t.Context())
+			_ = s.Close()
+			if err != nil || len(hs) != 1 || hs[0].QuestionTitle == nil || *hs[0].QuestionTitle != tc.want || hs[0].Question != tc.question {
+				t.Fatalf("%s %+v: %+v %v", cmd, tc, hs, err)
+			}
+		}
+	}
+}

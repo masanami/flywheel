@@ -380,20 +380,25 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&storeVersion); err != nil {
 		return err
 	}
-	// 版 65〜72 の書き出しは、版 73 のストアへだけ読み込める。無い表と列は、無い状態として読む:
+	// 版 65〜75 の書き出しは、版 76 のストアへだけ読み込める。無い表と列は、無い状態として読む:
+	// 版 75 までは hold.question_title（NULL）が無い。
+	// 版 74 までは chat_waiting_notified と chat_provisional_prompt が無い（知らせ済みの待ちと仮決めの問いが無い）。
+	// 版 73 までは provisional_decision.correction_effect・correction_challenge_id が無い（NULL。直していない状態）。
 	// 版 72 までは provisional_decision.by_recommendation（偽）が無い。
 	// 版 71 までは表 provisional_decision（SV の仮決め）が無い（仮決めを持たない）。
 	// 版 70 までは supervisor_action.plan_version（NULL）と recommendation（空文字）が無い。
 	// 版 69 までは challenge.source_issue_scope が無い（NULL）。版 68 までは benchmark_trial の docker_architecture（空）と docker_mem_total（NULL）が無い。
 	// 版 67 までは benchmark_ で始まる表が無い（ベンチマークの実行が無い）。版 66 までは contract_run.definition_content_sha256 が
 	// 無い（NULL）。版 65 は表 request_document も無い（要求の文書を持たない）。
-	legacy := storeVersion == provisionalByRecommendationSchemaVersion && p.version >= requestDocumentSchemaVersion-1 && p.version < provisionalByRecommendationSchemaVersion
+	legacy := storeVersion == holdQuestionTitleSchemaVersion && p.version >= requestDocumentSchemaVersion-1 && p.version < storeVersion
 	if p.version != storeVersion && !legacy {
 		return importInvalid("schema version %d differs from the store's %d", p.version, storeVersion)
 	}
 	legacyWithoutContentHash := legacy && p.version < contentHashSchemaVersion
 	mayLack := func(table string) bool {
 		switch table {
+		case "chat_waiting_notified", "chat_provisional_prompt":
+			return legacy && p.version < chatWaitingSchemaVersion
 		case "request_document":
 			return legacy && p.version < requestDocumentSchemaVersion
 		case "benchmark_run", "benchmark_trial", "benchmark_trial_step":
@@ -459,11 +464,30 @@ func importTx(ctx context.Context, tx *sql.Tx, p *parsedExport) error {
 			}
 		}
 	}
+	if legacy && p.version < holdQuestionTitleSchemaVersion {
+		for _, row := range p.tables["hold"] {
+			if _, ok := row["question_title"]; !ok && row != nil {
+				row["question_title"] = nil
+			}
+		}
+	}
 	if legacy && p.version < provisionalByRecommendationSchemaVersion {
 		for _, row := range p.tables["provisional_decision"] {
 			// null の行（nil の map）へは代入できない。補わずに、insertRows の行の形の検査で誤りにする。
 			if _, ok := row["by_recommendation"]; !ok && row != nil {
 				row["by_recommendation"] = json.Number("0")
+			}
+		}
+	}
+	if legacy && p.version < provisionalCorrectionSchemaVersion {
+		for _, row := range p.tables["provisional_decision"] {
+			if row == nil {
+				continue
+			}
+			for _, col := range []string{"correction_effect", "correction_challenge_id"} {
+				if _, ok := row[col]; !ok {
+					row[col] = nil
+				}
 			}
 		}
 	}

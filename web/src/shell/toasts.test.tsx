@@ -194,21 +194,24 @@ it.each([
   expect(toasts[0]?.dataset.sticky).toBe("true");
 });
 
-it("#1635: 止まったサイクルのトーストは、別のエージェントを見ている間は隠れ、戻ると再び出る。閉じると戻らない", async () => {
-  const { change } = await openWith([old]);
-  await change([cycleEnded("interrupted", "2026-12-02T00:00:00Z"), old]);
-  await screen.findByTestId("toast");
-  await go("#/a/beta/waiting");
-  expect(screen.queryByTestId("toast")).toBeNull();
-  await go("#/a/alpha/waiting");
-  const back = await screen.findAllByTestId("toast");
-  expect(back).toHaveLength(1);
-  expect(back[0]?.dataset.sticky).toBe("true");
-  fireEvent.click(back[0]?.querySelector("button") as HTMLButtonElement);
-  await go("#/a/beta/waiting");
-  await go("#/a/alpha/waiting");
-  expect(screen.queryByTestId("toast")).toBeNull();
-});
+it.each(["rate_limited", "interrupted"])(
+  "%s: #1635: 止まったサイクルのトーストは、別のエージェントを見ている間は隠れ、戻ると再び出る。閉じると戻らない",
+  async (reason) => {
+    const { change } = await openWith([old]);
+    await change([cycleEnded(reason, "2026-12-02T00:00:00Z"), old]);
+    await screen.findByTestId("toast");
+    await go("#/a/beta/waiting");
+    expect(screen.queryByTestId("toast")).toBeNull();
+    await go("#/a/alpha/waiting");
+    const back = await screen.findAllByTestId("toast");
+    expect(back).toHaveLength(1);
+    expect(back[0]?.dataset.sticky).toBe("true");
+    fireEvent.click(back[0]?.querySelector("button") as HTMLButtonElement);
+    await go("#/a/beta/waiting");
+    await go("#/a/alpha/waiting");
+    expect(screen.queryByTestId("toast")).toBeNull();
+  },
+);
 
 it("#1635: 状態が ok から外れている間は隠し、ok に戻ると自動で消さないトーストが再び出る", async () => {
   const { change, bodies } = await openWith([old]);
@@ -287,17 +290,20 @@ it("#1776・S3: 閉じるまで残すのは、人の一覧に上がらない止�
   });
 });
 
-it("#1776: 利用の上限で止まった知らせは時間が経っても消えず、× で閉じられる", async () => {
-  const old = cycleEnded("settled", "2026-12-01T00:00:00Z");
-  const { change } = await openWith([old]);
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  await change([cycleEnded("rate_limited", "2026-12-02T00:00:00Z"), old]);
-  const toast = await screen.findByTestId("toast");
-  expect(toast.dataset.sticky).toBe("true");
-  await act(async () => {
-    vi.advanceTimersByTime(TOAST_MS * 5);
-  });
-  expect(screen.getByTestId("toast")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
-  expect(screen.queryByTestId("toast")).toBeNull();
-});
+it.each(["rate_limited", "interrupted"])(
+  "%s: #1776: 止まった知らせは時間が経っても消えず、× で閉じられる",
+  async (reason) => {
+    const old = cycleEnded("settled", "2026-12-01T00:00:00Z");
+    const { change } = await openWith([old]);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await change([cycleEnded(reason, "2026-12-02T00:00:00Z"), old]);
+    const toast = await screen.findByTestId("toast");
+    expect(toast.dataset.sticky).toBe("true");
+    await act(async () => {
+      vi.advanceTimersByTime(TOAST_MS * 5);
+    });
+    expect(screen.getByTestId("toast")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
+    expect(screen.queryByTestId("toast")).toBeNull();
+  },
+);

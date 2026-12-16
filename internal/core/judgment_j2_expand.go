@@ -45,9 +45,10 @@ const (
 // j2ExpandRawOutput は「足す」の形の構造化出力を受ける形（受け口。中身の検査は後続）。
 // Tasks は判断値が add のときの足すタスクの一覧（形は計画のタスクと同じ）、Question は ask のときの問い。
 type j2ExpandRawOutput struct {
-	Verdict  string      `json:"verdict"`
-	Tasks    []j2RawTask `json:"tasks"`
-	Question *string     `json:"question"`
+	Verdict       string          `json:"verdict"`
+	Tasks         []j2RawTask     `json:"tasks"`
+	Question      *string         `json:"question"`
+	QuestionTitle json.RawMessage `json:"question_title,omitempty"`
 	// Options は ask のときだけ読む、問いの選択肢の見出し（任意。無い・null・空は選択肢なし）。
 	Options []string `json:"options"`
 }
@@ -64,10 +65,11 @@ func j2ExpandOutputSchema() []byte {
 	schema := map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"verdict":  map[string]any{"type": "string", "enum": verdicts},
-			"tasks":    map[string]any{"type": []string{"array", "null"}, "items": tasks["items"], "maxItems": maxTasks},
-			"question": map[string]any{"type": []string{"string", "null"}, "maxLength": MaxStageRunes},
-			"options":  map[string]any{"type": []string{"array", "null"}, "items": map[string]any{"type": "string"}},
+			"verdict":        map[string]any{"type": "string", "enum": verdicts},
+			"tasks":          map[string]any{"type": []string{"array", "null"}, "items": tasks["items"], "maxItems": maxTasks},
+			"question_title": questionTitleSchema(),
+			"question":       map[string]any{"type": []string{"string", "null"}, "maxLength": MaxStageRunes},
+			"options":        map[string]any{"type": []string{"array", "null"}, "items": map[string]any{"type": "string"}},
 		},
 		"required":             []string{"verdict"},
 		"additionalProperties": false,

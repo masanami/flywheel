@@ -828,10 +828,17 @@ func formatQuestionsHold(rep *DelegationReport) string {
 // その選択肢を（件数によらず、そのまま）持たせる。問いが 2 件以上なら選択肢を持たせない。見出しにできない選択肢
 // （空・複数行）が 1 つでもあれば持たせない（問いの文には残る）。
 func questionsHoldOptions(rep *DelegationReport) HoldOptionsInput {
-	if rep == nil || len(rep.Questions) != 1 {
+	if rep == nil || len(rep.Questions) == 0 {
 		return HoldOptionsInput{}
 	}
-	return holdOptionsFromLabels(rep.Questions[0].Options)
+	first := rep.Questions[0]
+	var opts HoldOptionsInput
+	if len(rep.Questions) == 1 {
+		opts = holdOptionsFromLabels(first.Options)
+	}
+	opts.QuestionTitle, opts.OriginalQuestion = first.QuestionTitle, first.Text
+	opts.ReportQuestionCount = len(rep.Questions)
+	return opts
 }
 
 // formatBlockedHold は結末 blocked の報告を、保留の問いにする文にする。

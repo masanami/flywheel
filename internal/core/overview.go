@@ -42,13 +42,11 @@ type Overview struct {
 	CycleWork *CycleWork
 	// Ingestable は取り込めるもの（呼び出し元が ResolveIngestable の結果を入れる。nil は読んでいない）。
 	Ingestable *Ingestable
-	// NeedsHumanChallenges は計画の承認待ち・完了確認待ち・対応待ちの課題
-	// （id 昇順）。対応待ちのうち、いま開いている保留の種類が親が直接行うの課題は
-	// ParentAgentChallenges へ分けて、ここには含めない。
+	// NeedsHumanChallenges は人の計画の承認待ち・完了確認待ち・回答待ち（id 昇順）。
+	// 親や SV の担当でも、P4 以外で期限に達した課題はここに戻す。
 	NeedsHumanChallenges []Challenge
-	// SupervisorCheckingChallenges は、スーパーバイザーが確認中の課題（id 昇順）。対応待ちで、いま開いている保留が
-	// すべてスーパーバイザー待ち（supervisor_state が pending）のもの。NeedsHumanChallenges（オーナー待ち）には入れない。
-	// 上げた（escalated）保留・止まり方を渡さずに作った（NULL）保留が 1 つでもある課題は、オーナー待ちのまま。
+	// SupervisorCheckingChallenges は SV 待ちの保留だけが開いている課題と未判断の対象計画のうち、
+	// まだ人の待ちに戻していない課題（id 昇順）。
 	SupervisorCheckingChallenges []Challenge
 	// ProvisionalPending は未確認（pending）の SV の仮決めの件数。あなた待ちの数え方には入れない（別の一覧 `provisional list` で読む）。
 	ProvisionalPending int
@@ -81,9 +79,12 @@ type Overview struct {
 	// NeedsHumanBudgetExhausted は実装枠の残りが 1 USD 未満の進行中の課題（challenge_id 昇順。
 	// status.needs_human.budget_exhausted。S2）。無ければ空スライス。
 	NeedsHumanBudgetExhausted []BudgetExhausted
-	// NeedsHumanHaltedCycles は、いちばん新しいサイクルが費用の上限・進まなくなった・エラーで終わっているときの 1 件（無ければ空スライス）。
-	// 次のサイクルが始まったら外れる。利用の上限・中断・ふつうの終わりでは出さない。タスクの予算の増額の待ち（NeedsHumanBudgetExhausted）とは別に数える。
+	// NeedsHumanHaltedCycles は最新のサイクルの停止を最大 1 件返す。次のサイクルが始まったら外れる。
+	// 費用の上限・進まなくなった・エラーは即時、利用の上限・中断は終了からしきい値に達したときに上げる。
 	NeedsHumanHaltedCycles []HaltedCycle
+	// NeedsHumanStuck は長引いた検証（課題 ID 順）、本番反映のチェック待ち（操作 ID 順）、
+	// 未完了の課題を含む依存の循環（輪の先頭の課題 ID 順）。
+	NeedsHumanStuck []Stuck
 	// WaitingExternal は CI の完了を待っている検証中の課題（status.waiting_external.challenges。S2）。
 	// GetOverviewFor は GitHub を呼ばないため空のまま返し、呼び出し元が ListWaitingExternal の結果を
 	// 入れる。
@@ -514,7 +515,7 @@ func listUnmetDependencies(ctx context.Context, tx *sql.Tx, challenges []Challen
 func (s *Store) GetOverviewFor(ctx context.Context, agent *AgentDeclaration) (*Overview, error) {
 	var result *Overview
 	err := s.db.Read(ctx, func(tx *sql.Tx) (err error) {
-		if result, err = overviewTx(ctx, tx, agent, s.currentTime()); err != nil {
+		if result, err = overviewTx(ctx, tx, agent, s.currentTime(), defaultWaitingThresholds()); err != nil {
 			return err
 		}
 		result.Cycle, err = s.readOverviewCycle(ctx, tx, agent)
@@ -526,8 +527,28 @@ func (s *Store) GetOverviewFor(ctx context.Context, agent *AgentDeclaration) (*O
 	return result, nil
 }
 
+// waitingThresholds は時間の経過で人の一覧へ上げるまでの長さ。停滞中の印（StalledAfter）とは別に判定する。
+type waitingThresholds struct {
+	supervisor    time.Duration // SV 待ちの保留と未判断の計画
+	parentHold    time.Duration
+	verifying     time.Duration
+	releaseChecks time.Duration
+	haltedCycle   time.Duration // 利用の上限と中断
+}
+
+// 読み取りごとに値で渡し、道ごとの変更がほかの読み取りに影響しないようにする。
+func defaultWaitingThresholds() waitingThresholds {
+	return waitingThresholds{
+		supervisor:    2 * time.Hour,
+		parentHold:    2 * time.Hour,
+		verifying:     2 * time.Hour,
+		releaseChecks: 2 * time.Hour,
+		haltedCycle:   2 * time.Hour,
+	}
+}
+
 // overviewTx は GetOverviewFor の読み取り（読み取りのトランザクションの中で呼ぶ）。
-func overviewTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration, now time.Time) (*Overview, error) {
+func overviewTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration, now time.Time, thresholds waitingThresholds) (*Overview, error) {
 	result := Overview{WaitingExternal: []WaitingExternal{}}
 	var issueErr error
 	result.FailedIssueClosures, issueErr = failedIssueClosures(ctx, tx)
@@ -538,39 +559,49 @@ func overviewTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration, now ti
 	if err != nil {
 		return nil, err
 	}
-	parentAgent, err := listParentAgentChallenges(ctx, tx)
-	if err != nil {
-		return nil, err
-	}
-	result.ParentAgentChallenges = parentAgent
-	inParentAgent := map[string]bool{}
-	for _, c := range parentAgent {
-		inParentAgent[c.ID] = true
-	}
-	checking, err := listSupervisorCheckingIDs(ctx, tx, agent)
-	if err != nil {
-		return nil, err
-	}
-	result.NeedsHumanChallenges = make([]Challenge, 0, len(humanChallenges))
-	result.SupervisorCheckingChallenges = make([]Challenge, 0)
-	for _, c := range humanChallenges {
-		switch {
-		case inParentAgent[c.ID]:
-		case checking[c.ID]:
-			result.SupervisorCheckingChallenges = append(result.SupervisorCheckingChallenges, c)
-		default:
-			result.NeedsHumanChallenges = append(result.NeedsHumanChallenges, c)
-		}
-	}
-
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM provisional_decision WHERE status = ?`, string(ProvisionalStatusPending)).Scan(&result.ProvisionalPending); err != nil {
-		return nil, err
-	}
 	openHolds, err := listOpenHolds(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
 	result.OpenHolds = openHolds
+	plans, err := listPlanApprovalCheckingIDs(ctx, tx, agent)
+	if err != nil {
+		return nil, err
+	}
+	result.NeedsHumanChallenges = make([]Challenge, 0, len(humanChallenges))
+	result.SupervisorCheckingChallenges = make([]Challenge, 0)
+	result.ParentAgentChallenges = make([]Challenge, 0)
+	agentSince := map[string]*time.Time{}
+	for _, c := range humanChallenges {
+		since, parent := holdWaitingSince(openHolds[c.ID], supervisorEnabled(agent))
+		if plans[c.ID] {
+			since, err = challengeWaitingSince(ctx, tx, c)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if since != nil {
+			limit := thresholds.supervisor
+			if parent {
+				limit = thresholds.parentHold
+			}
+			if priorityStopsAuto(c.Priority) || now.Sub(*since) < limit {
+				if parent {
+					result.ParentAgentChallenges = append(result.ParentAgentChallenges, c)
+				} else {
+					result.SupervisorCheckingChallenges = append(result.SupervisorCheckingChallenges, c)
+				}
+				continue
+			}
+			agentSince[c.ID] = since
+		}
+		result.NeedsHumanChallenges = append(result.NeedsHumanChallenges, c)
+	}
+
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM provisional_decision WHERE status = ?`, string(ProvisionalStatusPending)).Scan(&result.ProvisionalPending); err != nil {
+		return nil, err
+	}
+
 	if result.Sources, err = loadChallengeSources(ctx, tx, result.NeedsHumanChallenges); err != nil {
 		return nil, err
 	}
@@ -619,11 +650,17 @@ func overviewTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration, now ti
 	}
 	result.ApprovedOperations = approvedOps
 
+	result.NeedsHumanStuck, err = listStuck(ctx, tx, actionable, approvedOps, now, thresholds)
+	if err != nil {
+		return nil, err
+	}
+
 	discrepancies, err := listDiscrepancies(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
 	result.Discrepancies = discrepancies
+	result.NeedsHumanStuck = append(result.NeedsHumanStuck, stuckDependencyCycles(discrepancies, actionable, humanChallenges)...)
 
 	triage, err := listJ1Triage(ctx, tx)
 	if err != nil {
@@ -643,11 +680,11 @@ func overviewTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration, now ti
 	}
 	result.NeedsHumanBudgetExhausted = exhausted
 
-	if result.NeedsHumanHaltedCycles, err = listHaltedCycles(ctx, tx); err != nil {
+	if result.NeedsHumanHaltedCycles, err = listHaltedCycles(ctx, tx, now, thresholds); err != nil {
 		return nil, err
 	}
 
-	if result.Waiting, err = buildOverviewWaiting(ctx, tx, &result, now); err != nil {
+	if result.Waiting, err = buildOverviewWaiting(ctx, tx, &result, now, agentSince); err != nil {
 		return nil, err
 	}
 	return &result, nil
@@ -656,6 +693,12 @@ func overviewTx(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration, now ti
 // OpenHold は対応待ちの課題のいま開いている保留 1 件（`status` の表示用）。TaskTitle は保留が結び付くタスクの題名（結び付かなければ空）。
 // Options は保留の選択肢（無ければ nil）。
 type OpenHold struct {
+	// 振り分け用。画面の応答には含めない。
+	kind     HoldKind
+	scope    HoldScope
+	pending  bool
+	raisedAt time.Time
+
 	HoldID    string
 	TaskTitle string
 	// Question は保留の問いの文の全体。
@@ -669,10 +712,11 @@ type OpenHold struct {
 // listOpenHolds は対応待ちの課題の、いま開いている保留（種類を問わない）を、課題の ID ごとに保留の番号の昇順で返す。
 func listOpenHolds(ctx context.Context, tx *sql.Tx) (map[string][]OpenHold, error) {
 	rows, err := tx.QueryContext(ctx,
-		`SELECT h.challenge_id, h.id, h.options, COALESCE(t.title, ''), h.question, h.option_required, h.reason, h.stop_kind
+		`SELECT h.challenge_id, h.id, h.options, COALESCE(t.title, ''), h.question, h.option_required, h.reason, h.stop_kind,
+ h.kind, COALESCE(h.scope,''), COALESCE(h.supervisor_state,'') = ?, h.raised_at
 		 FROM hold h JOIN challenge c ON c.id = h.challenge_id LEFT JOIN task t ON t.id = h.task_id
 		 WHERE c.status = ? AND h.answer IS NULL AND h.closed_at IS NULL 
-		 ORDER BY h.id ASC`, string(StatusAwaitingHuman))
+		 ORDER BY h.id ASC`, string(SupervisorStatePending), string(StatusAwaitingHuman))
 	if err != nil {
 		return nil, err
 	}
@@ -680,15 +724,19 @@ func listOpenHolds(ctx context.Context, tx *sql.Tx) (map[string][]OpenHold, erro
 	out := map[string][]OpenHold{}
 	for rows.Next() {
 		var (
-			cid, hid int64
-			raw      sql.NullString
-			question string
-			optReq   int
-			reason   sql.NullString
-			stopKind sql.NullString
-			h        OpenHold
+			cid, hid         int64
+			raw              sql.NullString
+			question, raised string
+			optReq           int
+			reason           sql.NullString
+			stopKind         sql.NullString
+			h                OpenHold
 		)
-		if err := rows.Scan(&cid, &hid, &raw, &h.TaskTitle, &question, &optReq, &reason, &stopKind); err != nil {
+		if err := rows.Scan(&cid, &hid, &raw, &h.TaskTitle, &question, &optReq, &reason, &stopKind, &h.kind, &h.scope, &h.pending, &raised); err != nil {
+			return nil, err
+		}
+		h.raisedAt, err = parseTimestamp(raised)
+		if err != nil {
 			return nil, err
 		}
 		h.HoldID = formatHoldID(hid)
@@ -710,34 +758,32 @@ func listOpenHolds(ctx context.Context, tx *sql.Tx) (map[string][]OpenHold, erro
 	return out, rows.Err()
 }
 
-// listSupervisorCheckingIDs は、いま開いている保留がすべてスーパーバイザー待ち（supervisor_state が pending）の、対応待ちの課題の ID を返す。
-// 宣言の supervisor が偽なら空。pending でない保留（escalated・NULL）が 1 つでも開いている課題は含めない（オーナーの回答を待つ保留があるため）。
-func listSupervisorCheckingIDs(ctx context.Context, tx *sql.Tx, agent *AgentDeclaration) (map[string]bool, error) {
-	if !supervisorEnabled(agent) {
-		// 宣言の supervisor が偽の間は、待ちの保留が残っていても確認中にせず、ふつうのオーナーの回答待ちとして扱う。
-		return map[string]bool{}, nil
-	}
-	out, err := listPlanApprovalCheckingIDs(ctx, tx, agent)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := tx.QueryContext(ctx,
-		`SELECT c.id FROM challenge c WHERE c.status = ?
-		 AND EXISTS (SELECT 1 FROM hold h WHERE h.challenge_id = c.id AND h.answer IS NULL AND h.closed_at IS NULL AND h.supervisor_state = ?)
-		 AND NOT EXISTS (SELECT 1 FROM hold h WHERE h.challenge_id = c.id AND h.answer IS NULL AND h.closed_at IS NULL AND COALESCE(h.supervisor_state, '') <> ?)`,
-		string(StatusAwaitingHuman), string(SupervisorStatePending), string(SupervisorStatePending))
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
+// holdWaitingSince は ID 昇順の未回答・未閉鎖の保留から、親または SV の待ちの起点を返す。
+// 親は最新の課題単位の保留で判定する。SV は全件 pending のときだけ最古の時刻を使う。
+func holdWaitingSince(holds []OpenHold, supervisor bool) (since *time.Time, parent bool) {
+	for i := len(holds) - 1; i >= 0; i-- {
+		h := &holds[i]
+		if h.scope == HoldScopeTask {
+			continue
 		}
-		out[formatChallengeID(id)] = true
+		if h.kind == HoldKindParentDirect {
+			return &h.raisedAt, true
+		}
+		break
 	}
-	return out, rows.Err()
+	if !supervisor {
+		return nil, false
+	}
+	for i := range holds {
+		h := &holds[i]
+		if !h.pending {
+			return nil, false
+		}
+		if since == nil || h.raisedAt.Before(*since) {
+			since = &h.raisedAt
+		}
+	}
+	return since, false
 }
 
 // listPlanApprovalCheckingIDs は、SV がまだ判断していない、計画の承認待ちの課題の ID を返す（supervisor_checking に分ける分）。
@@ -822,20 +868,15 @@ func listOverviewSpecDrafts(ctx context.Context, tx *sql.Tx) ([]OverviewSpecDraf
 	return out, rows.Err()
 }
 
-// HaltedCycle は、人の一覧に上がる止まったサイクル（いちばん新しいサイクルが end_reason の budget・stalled・error で終わっている）。
+// HaltedCycle は、人の一覧に上がる止まったサイクル。
 type HaltedCycle struct {
 	CycleID   string
 	EndReason CycleEndReason
 	EndedAt   time.Time
 }
 
-// haltedCycleReasons は、人が手を入れないと進まないので人の一覧に上げる終わった理由。
-// rate_limited（時間で戻る）・interrupted（人が止めた）は入れない。
-var haltedCycleReasons = []CycleEndReason{CycleEndBudget, CycleEndStalled, CycleEndError}
-
-// listHaltedCycles は、いちばん新しいサイクル（個別の操作の周を除く。notIndividualOpFilter）が止まった理由で終わっていれば 1 件返す。
-// 判定は cycle の表の end_reason だけから導く。同じエージェントで次のサイクルが始まる（終わっていない行が最新になる）と外れる。
-func listHaltedCycles(ctx context.Context, tx *sql.Tx) ([]HaltedCycle, error) {
+// listHaltedCycles は個別の操作の周を除いた最新の 1 件だけを見る。未終了や通常終了でも以前の停止には戻らない。
+func listHaltedCycles(ctx context.Context, tx *sql.Tx, now time.Time, thresholds waitingThresholds) ([]HaltedCycle, error) {
 	out := []HaltedCycle{}
 	var (
 		id     int64
@@ -849,12 +890,23 @@ func listHaltedCycles(ctx context.Context, tx *sql.Tx) ([]HaltedCycle, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !ended.Valid || !reason.Valid || !slices.Contains(haltedCycleReasons, CycleEndReason(reason.String)) {
+	if !ended.Valid || !reason.Valid {
 		return out, nil
 	}
 	at, err := parseTimestamp(ended.String)
 	if err != nil {
 		return nil, err
 	}
-	return append(out, HaltedCycle{CycleID: formatCycleID(id), EndReason: CycleEndReason(reason.String), EndedAt: at}), nil
+	endReason := CycleEndReason(reason.String)
+	switch endReason {
+	case CycleEndBudget, CycleEndStalled, CycleEndError:
+	// 直ちに上げる。
+	case CycleEndRateLimited, CycleEndInterrupted:
+		if now.Sub(at) < thresholds.haltedCycle {
+			return out, nil
+		}
+	default:
+		return out, nil
+	}
+	return append(out, HaltedCycle{CycleID: formatCycleID(id), EndReason: endReason, EndedAt: at}), nil
 }

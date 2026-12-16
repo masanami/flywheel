@@ -23,11 +23,12 @@ import (
 // j1RawOutput は J1 の構造化出力（`--json-schema` に渡した形）をそのまま
 // 受ける生の形（§IF / API「判断点の出力」J1 の行）。
 type j1RawOutput struct {
-	Verdict  string  `json:"verdict"`
-	Priority *string `json:"priority"`
-	Size     *string `json:"size"`
-	Reason   string  `json:"reason"`
-	Question *string `json:"question"`
+	Verdict       string          `json:"verdict"`
+	Priority      *string         `json:"priority"`
+	Size          *string         `json:"size"`
+	Reason        string          `json:"reason"`
+	Question      *string         `json:"question"`
+	QuestionTitle json.RawMessage `json:"question_title,omitempty"`
 	// Headline・Context は課題カードの「一言で」「位置づけ」（S4。M4H7・M4P35）。
 	Headline *string `json:"headline"`
 	Context  *string `json:"context"`
@@ -42,11 +43,12 @@ type j1RawOutput struct {
 // invalid_output にする」・§J1「判定が mine の出力は、優先度を必須とする」
 // 「判定が uncertain の出力は、問いを必須とする」）。
 type j1ValidatedOutput struct {
-	Verdict  J1Verdict
-	Priority *Priority
-	Size     *JudgmentSize
-	Reason   string
-	Question *string
+	Verdict       J1Verdict
+	Priority      *Priority
+	Size          *JudgmentSize
+	Reason        string
+	Question      *string
+	QuestionTitle string
 	// Headline・Context は検査を通った値だけを持つ。mine では必ず非 nil。
 	// uncertain・not_mine では空白だけ・上限超えの値を nil（無いもの）にして持つ。
 	Headline *string
@@ -81,6 +83,7 @@ func j1OutputSchema() []byte {
 			"priority":       map[string]any{"type": []string{"string", "null"}, "enum": priorities},
 			"size":           map[string]any{"type": []string{"string", "null"}, "enum": sizes},
 			"reason":         map[string]any{"type": "string"},
+			"question_title": questionTitleSchema(),
 			"question":       map[string]any{"type": []string{"string", "null"}},
 			"headline":       map[string]any{"type": []string{"string", "null"}},
 			"goal_ids":       map[string]any{"type": []string{"array", "null"}, "items": map[string]any{"type": "string"}, "description": "この課題が向いている目標の ID（入力の「目標」区画の G-<n>。向いていなければ空）"},
@@ -168,7 +171,7 @@ func validateJ1Output(data []byte) (*j1ValidatedOutput, bool) {
 		}
 	}
 
-	return &j1ValidatedOutput{Verdict: verdict, Priority: priority, Size: size, Reason: raw.Reason, Question: raw.Question, Headline: headline, Context: jctx, FitsOneSlice: fits, GoalIDs: goalIDs}, true
+	return &j1ValidatedOutput{Verdict: verdict, Priority: priority, Size: size, Reason: raw.Reason, QuestionTitle: decodedQuestionTitle(raw.QuestionTitle), Question: raw.Question, Headline: headline, Context: jctx, FitsOneSlice: fits, GoalIDs: goalIDs}, true
 }
 
 // checkedJ1Text は s が非 nil で check を通るときだけ s を返す（通らなければ nil）。
@@ -621,12 +624,12 @@ func (s *Store) applyJ1NotMine(ctx context.Context, runIDDisplay, challengeIDDis
 // 人間が別の操作でこの課題を分類済・進行中・検証中へ進めていても、
 // uncertain の出力がその課題を対応待ちへ進め、from_status の食い違う
 // 保留を作ってしまっていた）。
-func (s *Store) applyJ1Uncertain(ctx context.Context, runIDDisplay, challengeIDDisplay, question string, headline, jctx *string) (mapped bool, err error) {
+func (s *Store) applyJ1Uncertain(ctx context.Context, runIDDisplay, challengeIDDisplay, question, title string, headline, jctx *string) (mapped bool, err error) {
 	_, err = s.transitionAsInvoker(ctx, runIDDisplay, challengeIDDisplay, OpHold, func(ctx context.Context, tc *transitionCtx) error {
 		if tc.current.Status != StatusUnclassified {
 			return errJ1MappingNotEligible
 		}
-		if err := insertHold(ctx, tc, question); err != nil {
+		if err := insertHoldStop(ctx, tc, question, HoldOptionsInput{QuestionTitle: title, FallbackTitle: "この課題を担当するか"}); err != nil {
 			return err
 		}
 		patchJ1Text(tc, headline, jctx)
@@ -673,7 +676,7 @@ func (s *Store) finalizeJ1Output(ctx context.Context, runIDDisplay, challengeIDD
 		}
 		return string(J1VerdictMine), nil, RunResultSucceeded, nil
 	case J1VerdictUncertain:
-		mapped, err := s.applyJ1Uncertain(ctx, runIDDisplay, challengeIDDisplay, *validated.Question, validated.Headline, validated.Context)
+		mapped, err := s.applyJ1Uncertain(ctx, runIDDisplay, challengeIDDisplay, *validated.Question, validated.QuestionTitle, validated.Headline, validated.Context)
 		if err != nil {
 			return "", nil, "", err
 		}

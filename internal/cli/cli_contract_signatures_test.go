@@ -28,6 +28,7 @@ func expectedCLISignatures(group string) map[string][]ifAPISignature {
 			"plan":                {{minPositional: 1, required: contractKeys(""), oneOf: []string{"file/stdin"}}},
 			"priority":            {{minPositional: 2, required: contractKeys(""), oneOf: nil}},
 			"provisional confirm": {{minPositional: 1, required: contractKeys(""), oneOf: nil}},
+			"provisional correct": {{minPositional: 1, required: contractKeys("text"), oneOf: nil}},
 			"provisional list":    {{minPositional: 0, required: contractKeys(""), oneOf: nil}},
 			"reject":              {{minPositional: 1, required: contractKeys("reason"), oneOf: nil}, {minPositional: 1, required: contractKeys("reason"), oneOf: nil}},
 			"show":                {{minPositional: 1, required: contractKeys(""), oneOf: nil}},

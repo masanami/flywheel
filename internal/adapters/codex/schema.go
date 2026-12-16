@@ -82,7 +82,14 @@ func schemaSubset(src map[string]any) (map[string]any, error) {
 				}
 				if k == "properties" {
 					names = append(names, name)
-					if !required[name] {
+					if !required[name] && name == "question_title" && len(child) == 1 && child["description"] != nil {
+						// 型を問わない任意の見出しは、strict の生成時には各候補に型が必要。
+						// 受信時は元のスキーマで検査し、文字列以外の扱いは呼び出し側に任せる。
+						sub = map[string]any{"description": child["description"], "anyOf": []any{
+							map[string]any{"type": "string"}, map[string]any{"type": "number"}, map[string]any{"type": "boolean"},
+							map[string]any{"type": "array", "items": map[string]any{"type": "string"}}, map[string]any{"type": "null"},
+						}}
+					} else if !required[name] {
 						sub = map[string]any{"anyOf": []any{sub, map[string]any{"type": "null"}}}
 					}
 				}

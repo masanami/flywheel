@@ -142,6 +142,7 @@ it("#806: waitingItems は、食い違いを課題ごとに 1 件にし、循環
     {
       budget_exhausted: [],
       halted_cycles: [],
+      stuck: [],
       challenges: [],
       discrepancies: [
         {
@@ -185,7 +186,7 @@ it("#806: waitingItems は、食い違いを課題ごとに 1 件にし、循環
   ]);
 });
 
-it("#806: 回答の行は問いの文を出し、保留がタスクに付いていればタスクの詳細を指す", async () => {
+it("#806: 回答の行は問いの見出しを出し、保留がタスクに付いていればタスクの詳細を指す", async () => {
   await openAgents([alpha], "#/all", {
     "/api/v1/questions": {
       unreadable_workspaces: [],
@@ -193,6 +194,8 @@ it("#806: 回答の行は問いの文を出し、保留がタスクに付いて�
         {
           challenge_id: "C-2",
           from_status: "in_progress",
+          awaiting_human: true,
+          question_title: "価格の表示",
           question: "価格は税込みですか",
           raised_at: "2026-10-17T00:00:00Z",
           run_id: null,
@@ -205,7 +208,8 @@ it("#806: 回答の行は問いの文を出し、保留がタスクに付いて�
   });
   await waitFor(async () => expect(await rows()).toHaveLength(3));
   const r = (await rows())[2] as HTMLElement;
-  expect(r).toHaveTextContent("価格は税込みですか");
+  expect(r).toHaveTextContent("価格の表示");
+  expect(r).not.toHaveTextContent("価格は税込みですか");
   expect(within(r).getByRole("link").getAttribute("href")).toBe(
     "#/a/alpha/challenges/C-2/tasks/T-5",
   );

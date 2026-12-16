@@ -58,5 +58,5 @@ func sliceSplitQuestion(p sliceSplitProposal, evidencePath string) string {
 // 止まり方は渡さないので、スーパーバイザー待ちにならない。どの保留がこれかは、区切りを分ける記録の hold_id で見分ける。
 func insertSliceSplitHold(ctx context.Context, tc *transitionCtx, p sliceSplitProposal, evidencePath string) (int64, error) {
 	return insertHoldWithOptions(ctx, tc, sliceSplitQuestion(p, evidencePath), HoldKindHuman, StatusClassified, nil,
-		HoldOptionsInput{Options: sliceSplitHoldOptions(), Required: true})
+		HoldOptionsInput{FallbackTitle: "この課題を複数の課題に分けるか", Options: sliceSplitHoldOptions(), Required: true})
 }

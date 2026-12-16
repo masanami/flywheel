@@ -581,6 +581,10 @@ func TestOverview_ParentDirectChallengeLeavesParentAgentSectionWhenCompletedDire
 	s := newStoreForTest(t)
 	fixedActor(t, "alice")
 	c := holdAsParentDirect(t, s, StatusClassified)
+	before := agentWaitOverview(t, s, nil, c.UpdatedAt.Add(2*time.Hour))
+	if len(before.NeedsHumanChallenges) != 1 || before.NeedsHumanChallenges[0].Status != StatusAwaitingHuman {
+		t.Fatal("expected overdue parent hold before completion")
+	}
 	if _, _, err := s.CompleteDirect(context.Background(), ChannelCLI, c.ID, completeDirectInput("https://example.com/1")); err != nil {
 		t.Fatal(err)
 	}

@@ -22,7 +22,7 @@ func marshal(t *testing.T, v any) string {
 
 func TestEmptyListsAreArraysAndNullsStayNull(t *testing.T) {
 	got := marshal(t, view.FromOverview(&core.Overview{}))
-	want := `{"approved":{"operations":[]},"binary_commit":"unknown","cycle_work":{"stages":{"classify":0,"cleanup":0,"improve":0,"learn":0,"plan":0,"release":0,"run":0,"settle":0,"supervise":0,"verify":0},"total":0},"ingestable":null,"needs_human":{"budget_exhausted":[],"challenges":[],"discrepancies":[],"halted_cycles":[],"operations":[],"slots":[],"triage":[]},"parent_agent":{"challenges":[]},"provisional_pending":0,"supervisor_checking":{"challenges":[],"count":0},"waiting_external":{"challenges":[]}}`
+	want := `{"approved":{"operations":[]},"binary_commit":"unknown","cycle_work":{"stages":{"classify":0,"cleanup":0,"improve":0,"learn":0,"plan":0,"release":0,"run":0,"settle":0,"supervise":0,"verify":0},"total":0},"ingestable":null,"needs_human":{"budget_exhausted":[],"challenges":[],"discrepancies":[],"halted_cycles":[],"operations":[],"slots":[],"stuck":[],"triage":[]},"parent_agent":{"challenges":[]},"provisional_pending":0,"supervisor_checking":{"challenges":[],"count":0},"waiting_external":{"challenges":[]}}`
 	if got != want {
 		t.Errorf("status:\n got %s\nwant %s", got, want)
 	}
@@ -72,7 +72,7 @@ func TestStructFieldsAreInKeyOrder(t *testing.T) {
 		view.MarkReadResponse{}, view.BudgetResponse{}, view.ExportBody{}, view.ExportResponse{}, view.ImportBody{}, view.ImportResponse{},
 		view.ApprovalPlan{}, view.ApprovalRelease{}, view.ApprovalOtherOperation{}, view.ApprovalSummary{}, view.ApprovalSummaryResponse{}, view.DirectCompletion{}, view.ChallengeDirectCompletionResponse{}, view.StatusParentAgent{}, view.ShowCardResponse{}, view.ApprovedCardResponse{},
 		view.VersionResponse{}, view.ChallengeSpecResponse{},
-		view.ChatActivity{}, view.ChatMessage{}, view.ChatResponse{}, view.ChatQuestionOption{}, view.ChatQuestion{}, view.ChatPromptAnswer{}, view.ChatPrompt{},
+		view.ChatWaitingItem{}, view.ChatWaitingRequest{}, view.ChatActivity{}, view.ChatMessage{}, view.ChatResponse{}, view.ChatQuestionOption{}, view.ChatQuestion{}, view.ChatPromptAnswer{}, view.ChatPrompt{},
 		view.ChatPromptAnswerRequest{}, view.ChatSessionChallenge{}, view.ChatSessionSummary{}, view.ChatSessionsResponse{},
 		view.ChallengeChatSession{}, view.ChatTranscriptEntry{}, view.ChatTranscriptResponse{}, view.ShowChallenge{}, view.Question{},
 		view.FlowMetricsResponse{}, view.FlowMetricsFilters{}, view.FlowVersion{}, view.FlowVersionMetrics{}, view.FlowCost{}, view.FlowDuration{}, view.FlowHumanWait{},
