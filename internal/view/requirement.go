@@ -103,14 +103,23 @@ func FromSliceSplit(s *core.SliceSplit) *SliceSplit {
 // RequestDocument は課題の詳細の request_document（課題が読む要求の文書。無ければ null）。
 // kind は challenge・requirement・issue。created_at は種類 issue では null（写しを持たない）。
 // requirement_id は種類 requirement と、要求の記録を経た種類 issue のときだけ、external_key と url は種類 issue のときだけ（ほかは null）。
+// prototype は文書を作ったときに試作の置き場があったときだけ（ほかと種類 issue は null）。
 type RequestDocument struct {
-	Body          string  `json:"body"`
-	CreatedAt     *string `json:"created_at"`
-	ExternalKey   *string `json:"external_key"`
-	Kind          string  `json:"kind"`
-	RequirementID *string `json:"requirement_id"`
-	SHA256        string  `json:"sha256"`
-	URL           *string `json:"url"`
+	Body          string                    `json:"body"`
+	CreatedAt     *string                   `json:"created_at"`
+	ExternalKey   *string                   `json:"external_key"`
+	Kind          string                    `json:"kind"`
+	Prototype     *RequestDocumentPrototype `json:"prototype"`
+	RequirementID *string                   `json:"requirement_id"`
+	SHA256        string                    `json:"sha256"`
+	URL           *string                   `json:"url"`
+}
+
+// RequestDocumentPrototype は要求の文書の試作。name は試作の名前、files は置き場の直下のいま開けるファイルの名前
+// （index.html があればそれ 1 件、無ければ名前順。空の配列ならもう無い。null にしない）。URL は含めない（組み立ては画面の 1 か所）。
+type RequestDocumentPrototype struct {
+	Files []string `json:"files"`
+	Name  string   `json:"name"`
 }
 
 // FromRequestDocument は課題が読む要求の文書を変換する。nil なら nil。
@@ -123,8 +132,13 @@ func FromRequestDocument(d *core.RequestDocument) *RequestDocument {
 		v := FormatTimestamp(*d.CreatedAt)
 		createdAt = &v
 	}
+	var prototype *RequestDocumentPrototype
+	if d.Prototype != nil {
+		files := append([]string{}, d.Prototype.Files...)
+		prototype = &RequestDocumentPrototype{Files: files, Name: d.Prototype.Name}
+	}
 	return &RequestDocument{
-		Body: d.Body, CreatedAt: createdAt, ExternalKey: d.ExternalKey, Kind: string(d.Kind),
+		Body: d.Body, CreatedAt: createdAt, ExternalKey: d.ExternalKey, Kind: string(d.Kind), Prototype: prototype,
 		RequirementID: d.RequirementID, SHA256: d.SHA256, URL: d.URL,
 	}
 }

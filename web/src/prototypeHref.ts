@@ -38,3 +38,16 @@ export function prototypeHref(
   }
   return `/prototypes/${encodeURIComponent(workspace)}/${encoded.join("/")}${tail}`;
 }
+
+// 課題の詳細の「試作を開く」の行き先。名前とファイル名は、それぞれ 1 要素として符号化してから既存の prototypeHref に渡す
+// （生のまま渡すと、`#`・`?` で切れ、`%` が復号されて、`100%.html` や `a#b.html` が壊れる）。直せなければ null。
+export function prototypeFileHref(
+  workspace: string,
+  name: string,
+  file: string,
+): string | null {
+  return prototypeHref(
+    workspace,
+    `${PLACE}${encodeURIComponent(name)}/${encodeURIComponent(file)}`,
+  );
+}

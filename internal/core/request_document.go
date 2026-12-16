@@ -49,6 +49,9 @@ const chatWaitingSchemaVersion = 75
 // holdQuestionTitleSchemaVersion は hold.question_title を追加した版。
 const holdQuestionTitleSchemaVersion = 76
 
+// requestDocumentPrototypeSchemaVersion は列 request_document.prototype_name を足したストアのスキーマ版（0077）。
+const requestDocumentPrototypeSchemaVersion = 77
+
 // RequestDocumentKind は課題の要求の文書の種類（どこから読んだ文書か）。
 type RequestDocumentKind string
 
@@ -76,6 +79,20 @@ type RequestDocument struct {
 	RequirementID *string
 	// SHA256 は本文の UTF-8 のバイト列の SHA-256 の 16 進（64 桁）。
 	SHA256 string
+	// Prototype は文書を作ったときに試作の置き場があったものの、いまの試作の様子。記録が無い・種類 issue なら nil。
+	// 課題の詳細（GetChallenge）だけが埋める。ファイルの有無は読むたびに確かめ、ストアには書かない。
+	Prototype *RequestDocumentPrototype
+
+	// prototypeName は文書を作ったときに記録した試作の名前（無ければ空）。Prototype の元。
+	prototypeName string
+}
+
+// RequestDocumentPrototype は要求の文書の試作（.flywheel/request-inbox/prototypes/<名前>/）。
+type RequestDocumentPrototype struct {
+	// Name は試作の名前（記録した値）。
+	Name string
+	// Files はいま開ける、置き場の直下のファイルの名前。index.html があればそれ 1 件、無ければ名前順。空ならもう無い（nil にしない）。
+	Files []string
 }
 
 // requestDocumentFingerprint は本文の UTF-8 のバイト列の SHA-256 の 16 進（64 桁）。
@@ -88,6 +105,8 @@ func requestDocumentFingerprint(body string) string {
 type requestDocumentBody struct {
 	body        string
 	fingerprint string
+	// prototypeName は文書が .flywheel/request-inbox/<名前>.md で、試作の置き場がその時点であったときの名前（無ければ空）。
+	prototypeName string
 }
 
 // requestFileMaxBytes は読む量の上限。コードポイント 1 つは UTF-8 で最大 4 バイトなので、これを超えれば文字数の上限も超える。
@@ -139,7 +158,36 @@ func readRequestFile(workspace, path string) (*requestDocumentBody, error) {
 	if utf8.RuneCountInString(body) > RequestDocumentMaxRunes {
 		return nil, invalid("%s is longer than %d characters", path, RequestDocumentMaxRunes)
 	}
-	return &requestDocumentBody{body: body, fingerprint: requestDocumentFingerprint(body)}, nil
+	return &requestDocumentBody{body: body, fingerprint: requestDocumentFingerprint(body), prototypeName: requestFilePrototypeName(workspace, abs)}, nil
+}
+
+// requestFilePrototypeName は、要求の文書のファイル abs を解決した結果がワークスペースの .flywheel/request-inbox/<名前>.md（直下）で、
+// .flywheel/request-inbox/prototypes/<名前>/ がディレクトリとしてあるときに、その名前を返す。それ以外は空（誤りは返さない）。
+// 親の比較は os.SameFile で行う（/var と /private/var・大文字小文字の違いを同じ場所として扱う）。request-inbox 自身がリンクなら一致させない。
+// 名前は試作を開く口（OpenPrototype）が受け付けるものだけ（不正な UTF-8 はストアに入れない。Export が壊れる）。
+func requestFilePrototypeName(workspace, abs string) string {
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return ""
+	}
+	inbox, err := os.Lstat(filepath.Join(workspace, ".flywheel", "request-inbox"))
+	if err != nil || !inbox.IsDir() {
+		return ""
+	}
+	parent, err := os.Stat(filepath.Dir(resolved))
+	if err != nil || !os.SameFile(inbox, parent) {
+		return ""
+	}
+	name, ok := strings.CutSuffix(filepath.Base(resolved), ".md")
+	if !ok || !validPrototypeName(name) || !prototypeDirExists(workspace, name) {
+		return ""
+	}
+	return name
+}
+
+// validPrototypeName は試作の名前としてストアに記録してよいか（試作を開く口の要素の検査に通り、UTF-8 として正しい）。
+func validPrototypeName(name string) bool {
+	return validPrototypeElem(name) && utf8.ValidString(name)
 }
 
 // insertRequestDocument は要求の文書を 1 件書く。指す先は課題か要求の記録のどちらか 1 つ（もう一方は 0）。
@@ -151,8 +199,12 @@ func insertRequestDocument(ctx context.Context, tx *sql.Tx, at time.Time, challe
 	if requirementID != 0 {
 		rid = requirementID
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO request_document (challenge_id, requirement_id, body, fingerprint, created_at) VALUES (?, ?, ?, ?, ?)`,
-		cid, rid, doc.body, doc.fingerprint, formatTimestamp(at))
+	var proto any
+	if doc.prototypeName != "" {
+		proto = doc.prototypeName
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO request_document (challenge_id, requirement_id, body, fingerprint, created_at, prototype_name) VALUES (?, ?, ?, ?, ?, ?)`,
+		cid, rid, doc.body, doc.fingerprint, formatTimestamp(at), proto)
 	return err
 }
 
@@ -174,10 +226,11 @@ func requirementHasRequestDocument(ctx context.Context, tx *sql.Tx, rid int64) (
 // 3・4 は写しを持たず、取り込みが上流に合わせて変える課題の説明をそのまま読む。
 func loadRequestDocument(ctx context.Context, tx *sql.Tx, cid int64) (*RequestDocument, error) {
 	var body, fingerprint, createdAt string
-	err := tx.QueryRowContext(ctx, `SELECT body, fingerprint, created_at FROM request_document WHERE challenge_id = ?`, cid).Scan(&body, &fingerprint, &createdAt)
+	var protoName sql.NullString
+	err := tx.QueryRowContext(ctx, `SELECT body, fingerprint, created_at, prototype_name FROM request_document WHERE challenge_id = ?`, cid).Scan(&body, &fingerprint, &createdAt, &protoName)
 	switch {
 	case err == nil:
-		return newStoredRequestDocument(RequestDocumentKindChallenge, body, fingerprint, createdAt, nil)
+		return newStoredRequestDocument(RequestDocumentKindChallenge, body, fingerprint, createdAt, nil, protoName)
 	case !errors.Is(err, sql.ErrNoRows):
 		return nil, err
 	}
@@ -188,10 +241,10 @@ func loadRequestDocument(ctx context.Context, tx *sql.Tx, cid int64) (*RequestDo
 	}
 	if requirementID.Valid {
 		rid := formatRequirementID(requirementID.Int64)
-		err := tx.QueryRowContext(ctx, `SELECT body, fingerprint, created_at FROM request_document WHERE requirement_id = ?`, requirementID.Int64).Scan(&body, &fingerprint, &createdAt)
+		err := tx.QueryRowContext(ctx, `SELECT body, fingerprint, created_at, prototype_name FROM request_document WHERE requirement_id = ?`, requirementID.Int64).Scan(&body, &fingerprint, &createdAt, &protoName)
 		switch {
 		case err == nil:
-			return newStoredRequestDocument(RequestDocumentKindRequirement, body, fingerprint, createdAt, &rid)
+			return newStoredRequestDocument(RequestDocumentKindRequirement, body, fingerprint, createdAt, &rid, protoName)
 		case !errors.Is(err, sql.ErrNoRows):
 			return nil, err
 		}
@@ -231,10 +284,19 @@ func loadRequestDocument(ctx context.Context, tx *sql.Tx, cid int64) (*RequestDo
 	}, nil
 }
 
-func newStoredRequestDocument(kind RequestDocumentKind, body, fingerprint, createdAt string, requirementID *string) (*RequestDocument, error) {
+func newStoredRequestDocument(kind RequestDocumentKind, body, fingerprint, createdAt string, requirementID *string, prototypeName sql.NullString) (*RequestDocument, error) {
 	t, err := parseTimestamp(createdAt)
 	if err != nil {
 		return nil, err
 	}
-	return &RequestDocument{Body: body, CreatedAt: &t, Kind: kind, RequirementID: requirementID, SHA256: fingerprint}, nil
+	return &RequestDocument{Body: body, CreatedAt: &t, Kind: kind, RequirementID: requirementID, SHA256: fingerprint, prototypeName: prototypeName.String}, nil
+}
+
+// fillPrototype は記録した試作の名前があれば、いまの試作の様子（開けるファイル）を d.Prototype に入れる。
+// ファイルの有無はここで読むたびに確かめる。確かめられないときは「無い」（空の一覧）として扱い、誤りにしない。
+func (d *RequestDocument) fillPrototype(workspace string) {
+	if d == nil || d.prototypeName == "" {
+		return
+	}
+	d.Prototype = &RequestDocumentPrototype{Name: d.prototypeName, Files: prototypeFiles(workspace, d.prototypeName)}
 }
