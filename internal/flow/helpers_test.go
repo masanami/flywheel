@@ -22,13 +22,18 @@ func TestMain(m *testing.M) {
 	useRetiredFixture() // 試験の題材の引退したフロー（retired_fixture_test.go）。切り離した runner も同じ資材で動く
 	if len(os.Args) == 6 && os.Args[1] == "flow" && os.Args[2] == DetachedRunnerCmd && os.Args[3] == "--workspace" {
 		ws, id := os.Args[4], os.Args[5]
-		marker := loadToolEnv(ws)["FLYWHEEL_TEST_RUNNER_MARKER"]
+		env := loadToolEnv(ws)
+		marker := env["FLYWHEEL_TEST_RUNNER_MARKER"]
 		if marker != "" {
 			writeRunnerMarker(marker+".pid", fmt.Sprint(os.Getpid()))
+			go watchSaveRunnerStop(marker)
 		}
 		code := RunDetached(Env{Workspace: ws, Stdout: os.Stdout, Stderr: os.Stderr}, id)
 		if marker != "" {
 			writeRunnerMarker(marker+".done", id)
+			if env["FLYWHEEL_TEST_HOLD_RUNNER"] == "1" {
+				select {} // 回帰試験では停止要求まで終了を保留する。
+			}
 		}
 		os.Exit(code)
 	}

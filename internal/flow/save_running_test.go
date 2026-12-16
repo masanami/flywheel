@@ -90,38 +90,109 @@ func writeRunnerMarker(path, value string) {
 	}
 }
 
+// PID が再利用されても別のプロセスを止めないよう、起動ごとの印で子自身に停止を頼む。
+func watchSaveRunnerStop(marker string) {
+	poll := time.NewTicker(50 * time.Millisecond)
+	defer poll.Stop()
+	for range poll.C {
+		if _, err := os.Stat(marker + ".stop"); err == nil {
+			os.Exit(1)
+		}
+	}
+}
+
 // trackSaveRunner は起動ごとに別の印を使う。契約の読み取りや検証で Fatal になっても、
 // run ID の取得に頼らず、TempDir の削除より先にこの子の終了を待つ。
 func (f *fixture) trackSaveRunner(phase string) func() {
+	wait := f.saveRunnerWait(phase, 5*time.Minute)
+	return func() {
+		if err := wait(); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+}
+
+func (f *fixture) saveRunnerWait(phase string, timeout time.Duration) func() error {
 	t := f.t
 	marker := filepath.Join(f.root, phase)
 	f.setRunnerEnv("FLYWHEEL_TEST_RUNNER_MARKER", marker)
-	waited := false
-	wait := func() {
-		if waited {
-			return
+	exited := false
+	wait := func() error {
+		if exited {
+			return nil
 		}
-		waited = true
-		pid, err := strconv.Atoi(read(t, marker+".pid"))
+		raw, err := os.ReadFile(marker + ".pid")
+		if err != nil {
+			if os.IsNotExist(err) && t.Failed() {
+				return nil // 起動前の失敗では子がいない。
+			}
+			return err
+		}
+		pid, err := strconv.Atoi(string(raw))
 		if err != nil || pid <= 0 || pid == os.Getpid() {
-			t.Fatalf("%s: invalid runner pid %d (%v)", phase, pid, err)
+			return fmt.Errorf("%s: invalid runner pid %d (%v)", phase, pid, err)
 		}
-		deadline := time.NewTimer(5 * time.Minute)
+		deadline := time.NewTimer(timeout)
 		defer deadline.Stop()
 		poll := time.NewTicker(100 * time.Millisecond)
 		defer poll.Stop()
+		// 期限切れでも detach の cmd.Wait が子を回収するまで待ち続ける。
+		var timeoutErr error
 		for runstate.Alive(pid) {
 			select {
 			case <-poll.C:
 			case <-deadline.C:
-				t.Fatalf("%s: runner %d did not exit", phase, pid)
+				if err := os.WriteFile(marker+".stop", nil, 0o600); err != nil {
+					t.Errorf("%s: stopping runner %d: %v", phase, pid, err)
+				}
+				timeoutErr = fmt.Errorf("%s: runner %d did not exit before deadline", phase, pid)
 			}
+		}
+		exited = true
+		if timeoutErr != nil {
+			return timeoutErr
 		}
 		id := read(t, marker+".done")
 		if got := f.load(id).PID; got != pid {
 			t.Errorf("%s: run %s recorded pid %d, want %d", phase, id, got, pid)
 		}
+		return nil
 	}
-	t.Cleanup(wait)
+	t.Cleanup(func() {
+		if err := wait(); err != nil {
+			t.Fatal(err)
+		}
+	})
 	return wait
+}
+
+func TestSaveRunnerTimeoutReapsBeforeTempDirCleanup(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "5.3.0")
+	f.folderFlow("hello")
+	f.respond(1, syncResolved(0.2))
+	f.setRunnerEnv("FLYWHEEL_TEST_HOLD_RUNNER", "1")
+	var pid int
+	// 逆順で待機の Cleanup の後、TempDir の削除の前に確認する。
+	t.Cleanup(func() {
+		if runstate.Alive(pid) {
+			t.Errorf("runner %d still alive before TempDir cleanup", pid)
+		}
+	})
+	wait := f.saveRunnerWait("held", 0)
+	a, errOut, code := f.startFlow("hello")
+	if code != ExitOK || a.RunID == nil {
+		t.Fatalf("start exit %d\n%s", code, errOut)
+	}
+	waitFile(t, f, *a.RunID, filepath.Join(f.root, "held.done"))
+	pid = f.load(*a.RunID).PID
+	if !runstate.Alive(pid) {
+		t.Fatalf("runner %d exited before the forced timeout", pid)
+	}
+	if err := wait(); err == nil || !strings.Contains(err.Error(), "did not exit before deadline") {
+		t.Fatalf("wait = %v, want timeout", err)
+	}
+	if runstate.Alive(pid) {
+		t.Errorf("wait returned before runner %d was reaped", pid)
+	}
 }
