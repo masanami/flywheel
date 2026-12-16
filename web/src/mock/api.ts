@@ -346,11 +346,13 @@ export function createMockApi(
               )
               .map((h) => ({
                 challenge_id: m.c.id,
+                awaiting_human: h.supervisor_state !== "pending",
                 check: h.check ?? "",
                 from_status: h.from_status,
                 hold_id: h.hold_id,
                 options: h.options,
                 question: h.question,
+                question_title: null,
                 raised_at: h.raised_at,
                 run_id: null,
                 scope: h.scope,

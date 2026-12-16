@@ -28,13 +28,15 @@ type PlanInput struct {
 
 // VerifyInput は VerifyChallenge の入力。
 type VerifyInput struct {
-	Result   string
-	Question *string // uncertain のときだけ必須。met/not_met では nil であること
+	QuestionTitle string
+	Result        string
+	Question      *string // uncertain のときだけ必須。met/not_met では nil であること
 }
 
 // HoldInput は HoldChallenge の入力。
 type HoldInput struct {
-	Question string
+	QuestionTitle any
+	Question      string
 	// Kind は保留の種類（HoldKind の値）。空は人の対応を待つ保留（human）。閉集合外は ErrValidation。
 	Kind string
 }
@@ -113,7 +115,7 @@ type runTransitionParams struct {
 	// 取り下げる書き込み（applySliceSplit）だけ。
 	coveredBy attestedAction
 	// restricted は、遷移表の制限つきの行を LookupRestricted で引くこと。立てるのは、その行の専用の書き込みだけ
-	// （スーパーバイザーの手の supervisor_resolve〔T20〕と、仕様の文書の場所を付けた編集の spec_draft_unhold〔T21〕と、委譲の前の確かめ直しの flow_definition_unhold〔T22〕だけ。終端から出る T18 は、終端の検査が先に断るのでこの道を通らない）。本人確認の要る行は、これを立てても本人確認つきの呼び出しだけが通る。
+	// （スーパーバイザーの手の supervisor_resolve〔T20〕と、仕様の文書の場所を付けた編集の spec_draft_unhold〔T21〕と、委譲の前の確かめ直しの flow_definition_unhold〔T22〕と、仮決めの直しの provisional_correct〔T24〕だけ。終端から出る T18 は、終端の検査が先に断るのでこの道を通らない）。本人確認の要る行は、これを立てても本人確認つきの呼び出しだけが通る。
 	restricted bool
 	// holdCheck が非 nil のとき、版の照合の代わりに呼ぶ（回答だけ。確かめた保留が開いたままで問いと選択肢が同じかを、書き込みの中で確かめる）。
 	// 遷移表の検査より前に呼ぶ（保留が閉じていれば、状態の食い違いではなくコンフリクトで断る）。
@@ -646,6 +648,7 @@ func insertHoldWithOptions(ctx context.Context, tc *transitionCtx, question stri
 	if opts.Escalation != nil && opts.StopKind != StopKindChildQuestion {
 		return 0, fmt.Errorf("%w: an escalation is only for child_question", ErrValidation)
 	}
+	originalQuestion := question
 	var stopKindColumn, supervisorStateColumn, findingsColumn, recommendationColumn, actionColumn any
 	if opts.StopKind != "" {
 		stopKindColumn = string(opts.StopKind)
@@ -677,16 +680,20 @@ func insertHoldWithOptions(ctx context.Context, tc *transitionCtx, question stri
 			}
 		}
 	}
+	var titleColumn any
+	if kind == HoldKindHuman {
+		titleColumn = opts.savedQuestionTitle(taskID != nil, originalQuestion, question)
+	}
 	var scopeColumn any
 	if opts.Scope != "" {
 		scopeColumn = string(opts.Scope)
 	}
 	res, err := tc.tx.ExecContext(ctx,
 		`INSERT INTO hold (challenge_id, question, from_status, raised_at, answer, answered_at, answered_by, run_id, kind, task_id, options, option_required, stop_kind, supervisor_state,
-		   supervisor_findings, supervisor_recommendation, supervisor_action_id, scope)
-		 VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		   supervisor_findings, supervisor_recommendation, supervisor_action_id, scope, question_title)
+		 VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		tc.id, question, string(from), tc.nowStr, int64PtrColumn(tc.runID), string(kind), int64PtrColumn(taskID), optionsColumn, required, stopKindColumn, supervisorStateColumn,
-		findingsColumn, recommendationColumn, actionColumn, scopeColumn,
+		findingsColumn, recommendationColumn, actionColumn, scopeColumn, titleColumn,
 	)
 	if err != nil {
 		return 0, err
@@ -831,7 +838,7 @@ func (s *Store) VerifyChallenge(ctx context.Context, ch Channel, id string, in V
 			return err
 		}
 		if result == VerifyResultUncertain {
-			return insertHold(ctx, tc, *in.Question)
+			return insertHoldStop(ctx, tc, *in.Question, HoldOptionsInput{QuestionTitle: in.QuestionTitle, FallbackTitle: verificationTitle})
 		}
 		return nil
 	})
@@ -853,7 +860,7 @@ func (s *Store) HoldChallenge(ctx context.Context, ch Channel, id string, in Hol
 		kind = k
 	}
 	return s.transition(ctx, ch, id, OpHold, func(ctx context.Context, tc *transitionCtx) error {
-		_, err := insertHoldKind(ctx, tc, in.Question, kind)
+		_, err := insertHoldWithOptions(ctx, tc, in.Question, kind, tc.current.Status, tc.taskID, HoldOptionsInput{QuestionTitle: in.QuestionTitle})
 		return err
 	})
 }

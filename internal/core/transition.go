@@ -48,6 +48,10 @@ const (
 	// OpFlowDefinitionUnhold は、委譲の前の確かめが通らずに立てた保留（フローの定義が検査を通らない）を、次のサイクルで確かめが
 	// 通ったときに core が回答なしで閉じる操作（T22）。委譲の段の確かめ直し（recheckFlowDefinitionHolds）だけが使う。CLI の操作には対応しない。
 	OpFlowDefinitionUnhold Operation = "flow_definition_unhold"
+	// OpProvisionalCorrect は、完了していない課題（計画の承認待ち・進行中・検証中・完了確認待ち）の SV の仮決めを直したとき、課題を
+	// 分類済へ戻す操作（T24）。仮決めの直し（CorrectProvisionalDecisionExpecting）の専用の書き込みだけが使う。CLI の操作の語には対応しない。
+	// 値は作業ログ（entity=challenge）の action になる。
+	OpProvisionalCorrect Operation = "provisional_correct"
 )
 
 // TransitionTarget は遷移先の表現。T1〜T11・T13〜T15 は固定の状態を持つが、
@@ -126,7 +130,7 @@ func (tt TransitionTarget) ResolveForReplan(table []Transition, preceding Status
 	return "", fmt.Errorf("core: replan is not allowed for a hold raised from %q", preceding)
 }
 
-// Transition は遷移表1行分。ID は docs/features/m1-core.md の表番号（T1〜T21）を指す。
+// Transition は遷移表1行分。ID は docs/features/m1-core.md の表番号（T1〜T24）を指す。
 // T11 は遷移元が5つあるため、物理的には ID="T11" の行が5つ存在する。
 type Transition struct {
 	ID                   string
@@ -134,12 +138,12 @@ type Transition struct {
 	Op                   Operation
 	Target               TransitionTarget
 	RequiresVerification bool
-	// Restricted が true の行は、専用の core の書き込みだけが使う（T18・T20・T21）。Lookup・OutgoingFrom・IsTerminal には現れず、
+	// Restricted が true の行は、専用の core の書き込みだけが使う（T18・T20〜T22・T24）。Lookup・OutgoingFrom・IsTerminal には現れず、
 	// LookupRestricted だけが引く。通常の操作から見た状態の終端（完了）は変わらない。
 	Restricted bool
 }
 
-// Table は遷移表 T1〜T23 の正本。docs/features/m1-core.md §状態機械 の
+// Table は遷移表 T1〜T24 の正本。docs/features/m1-core.md §状態機械 の
 // 遷移表と1対1に対応する（T11 は遷移元5つに展開して5行として持つ）。
 // この表に無い（状態, 操作）の組はすべて不可（Lookup が ok=false を返す）。
 var Table = []Transition{
@@ -206,6 +210,15 @@ var Table = []Transition{
 	// T23: 提案の見送り（#1575。docs/features/proposal-pass.md）。「いまはやらないが、アイデアとして残す」。分類済へ戻し、同じ書き込みで
 	// 優先度を P4 にする。本人確認つき。対象を提案に限る検査は ExecutePass が持つ。
 	{ID: "T23", From: StatusAwaitingPlanApproval, Op: OpPass, Target: TransitionTarget{Fixed: StatusClassified}, RequiresVerification: true},
+	// T24: 完了していない課題の SV の仮決めを直したとき、課題を分類済へ戻して計画を作り直させる（C-159 S2。docs/features/supervisor-provisional-decisions.md の決定 3）。
+	// 遷移元は計画の承認待ち・進行中・検証中・完了確認待ちの 4 つ（遷移元ごとに 1 行）。分類済・未分類の課題は遷移させない（行を持たない）。
+	// 仮決めの直し（CorrectProvisionalDecisionExpecting）だけが使う制限つきの行で、通常の操作（Lookup・OutgoingFrom）には現れず、
+	// 差し戻し（T6・T15）の行は使わない（差し戻しの記録を作らない）。本人確認はこの行では求めない（直す口が仮決めの ID で受ける。
+	// 行を本人確認つきにすると、遷移の入口が版・登録簿・経路 chat の印をもう一度照らし、chat の印を二重に使う）。
+	{ID: "T24", From: StatusAwaitingPlanApproval, Op: OpProvisionalCorrect, Target: TransitionTarget{Fixed: StatusClassified}, Restricted: true},
+	{ID: "T24", From: StatusInProgress, Op: OpProvisionalCorrect, Target: TransitionTarget{Fixed: StatusClassified}, Restricted: true},
+	{ID: "T24", From: StatusVerifying, Op: OpProvisionalCorrect, Target: TransitionTarget{Fixed: StatusClassified}, Restricted: true},
+	{ID: "T24", From: StatusAwaitingCompletionApproval, Op: OpProvisionalCorrect, Target: TransitionTarget{Fixed: StatusClassified}, Restricted: true},
 }
 
 // Lookup は (from, op) から遷移表の行を引く。表に無い組は ok=false を返す
@@ -219,7 +232,7 @@ func Lookup(from Status, op Operation) (Transition, bool) {
 	return Transition{}, false
 }
 
-// LookupRestricted は (from, op) から制限つきの行（T18・T20・T21）を引く。通常の行は返さない。
+// LookupRestricted は (from, op) から制限つきの行（T18・T20〜T22・T24）を引く。通常の行は返さない。
 func LookupRestricted(from Status, op Operation) (Transition, bool) {
 	for _, tr := range Table {
 		if tr.From == from && tr.Op == op && tr.Restricted {

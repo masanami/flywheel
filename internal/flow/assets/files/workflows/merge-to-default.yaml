@@ -149,6 +149,7 @@ steps:
 
   review:
     kind: gate
+    question_title: レビュー後に変更を取り込むか
     type: input
     decider: any
     requested_action: 既定ブランチへ上げる用意ができた。この中身を入れてよければ land（--approved-ref に通した先頭のコミット）。やめるなら、この run を cancel
@@ -171,6 +172,7 @@ steps:
 
   promotion-failed:                                 # 昇格前の検査が落ちた。直す・回し直す・やめるを、答える者が選ぶ
     kind: gate
+    question_title: 昇格前検査の失敗を直すか、再実行するか
     type: input
     decider: any
     requested_action: 昇格前の検査が落ちた（落ちた出力の末尾は、この待ちの詳細）。main の取り込みで試験が食い違った、など変更の中身が原因なら fix（落ちた出力を付けて、統合ブランチの作業ツリーを直すステップへ回す。直したコミットは検査が通った後にだけ push する。回数の上限 2）。変更と関係しない原因（機械が混んでいた・入出力のエラー・不安定な試験）と読めるなら rerun（昇格前の検査だけを回し直す。回数の上限 2）。やめるなら abort（失敗で終える）

@@ -94,7 +94,7 @@ func appendFollowupItems(ctx context.Context, tx *sql.Tx, rec *activityRecorder,
 // orig を前提の課題として付ける。作業ログには課題の create と、前提の dep_add を残す。
 func createFollowupChallenge(ctx context.Context, tx *sql.Tx, rec *activityRecorder, orig *Challenge, description string) (int64, error) {
 	p := PriorityP4
-	return insertFollowupOfChallenge(ctx, tx, rec, orig, orig.Title+followupChallengeTitleSuffix, description, &p)
+	return insertDerivedFollowupChallenge(ctx, tx, rec, orig, orig.Title+followupChallengeTitleSuffix, description, &p)
 }
 
 // createDeferredCriterionChallenge は、計画で受け持たない受入基準 1 件の課題を、題名 title・本文 description で作る（出どころ followup・
@@ -105,12 +105,14 @@ func createDeferredCriterionChallenge(ctx context.Context, tx *sql.Tx, rec *acti
 	if !followupItemTitleValid(title) {
 		return 0, ErrValidation
 	}
-	return insertFollowupOfChallenge(ctx, tx, rec, orig, title, description, orig.Priority)
+	return insertDerivedFollowupChallenge(ctx, tx, rec, orig, title, description, orig.Priority)
 }
 
-// insertFollowupOfChallenge は、出どころ followup・followup_of が orig・状態 未分類の課題を作り（priority が nil なら優先度は付けない）、
-// orig を前提の課題として付ける。作業ログには課題の create と、前提の dep_add を残す。
-func insertFollowupOfChallenge(ctx context.Context, tx *sql.Tx, rec *activityRecorder, orig *Challenge, title, description string, priority *Priority) (int64, error) {
+// insertDerivedFollowupChallenge は orig から派生した課題（出どころ followup・followup_of が orig・状態 未分類）を、題名 title・
+// 本文 description で作り、orig を前提の課題として付ける。priority が nil なら優先度は付けない。
+// 作業ログには課題の create（出どころ・followup_of・優先度つき）と、前提の dep_add を残す。orig の行・版には触らない。
+// 「<元の課題>のフォローアップ」の課題、計画で受け持たない受入基準の課題、仮決めの直しの課題が共有する。
+func insertDerivedFollowupChallenge(ctx context.Context, tx *sql.Tx, rec *activityRecorder, orig *Challenge, title, description string, priority *Priority) (int64, error) {
 	origID, _ := parseChallengeID(orig.ID)
 	followupOf := orig.ID
 	cid, _, err := insertChallengeRow(ctx, tx, rec.at, title, description, "", nil, rec.actor, ChallengeOriginFollowup, &followupOf, nil)

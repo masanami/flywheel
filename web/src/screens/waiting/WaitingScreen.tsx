@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import type { Question, ReleaseOnlyStart } from "../../api/types.gen.ts";
+import type { ReleaseOnlyStart } from "../../api/types.gen.ts";
 import {
   ApprovedNote,
   type ApprovedResult,
@@ -7,10 +7,15 @@ import {
 } from "../../approve-completion/CompletionApproval.tsx";
 import { useChat } from "../../chat/context.ts";
 import { BUTTON_LABELS, PROPOSAL_ACTION } from "../../labels.ts";
-import { useFreshQuestions } from "../../live/useFreshQuestions.ts";
+
 import type { LiveState } from "../../live/useLive.ts";
 import { ErrorText } from "../../parts/ErrorText.tsx";
-import { AnswerHolds } from "../../parts/HoldAnswer.tsx";
+import { HoldAnswer } from "../../parts/HoldAnswer.tsx";
+import {
+  HoldAnswerNotices,
+  SupervisorNote,
+  useHoldAnswer,
+} from "../../parts/HoldOptions.tsx";
 import { IssueLifecycleView } from "../../parts/IssueLifecycleView.tsx";
 import { ImpactTag, IssueNumberTag } from "../../parts/ListMarks.tsx";
 import { Loading } from "../../parts/Loading.tsx";
@@ -41,7 +46,6 @@ import {
   OTHER_LABELS,
   PARENT_REASON,
   SLOT_ACTION,
-  SPEC_DRAFT_LINK,
   STALLED_LABEL,
   SUPERVISOR_REASON,
   WAITING_LEAD,
@@ -62,6 +66,129 @@ interface Done {
   releaseOnly?: ReleaseOnlyStart | null;
 }
 
+type RowQuestion = NonNullable<WaitingRow["questions"]>[number];
+
+function expandedTitle(
+  { title, hold }: RowQuestion,
+  questions: readonly RowQuestion[],
+) {
+  const same = questions.filter((q) => q.title === title);
+  if (same.length === 1) return title;
+  const task = hold.task_id;
+  const duplicate = same.some(
+    (q) => q.hold.task_id === task && q.hold.hold_id !== hold.hold_id,
+  );
+  return [
+    title,
+    title === `タスク ${task} の問い` ? null : task,
+    duplicate || !task ? hold.hold_id : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function QuestionBody({
+  open,
+  bodyId,
+  row,
+  agentName,
+  challengeId,
+  reload,
+  onDone,
+  now,
+}: {
+  row: WaitingRow;
+  agentName: string;
+  challengeId: string;
+  reload: LiveState["reloadQuestions"];
+  onDone: (d: Done | null) => void;
+  now: number;
+  open: boolean;
+  bodyId: string;
+}) {
+  const questions = row.questions ?? [];
+  const sent = useHoldAnswer(agentName, challengeId, reload, (id, option) => {
+    const label =
+      questions
+        .find((q) => q.hold.hold_id === id)
+        ?.hold.options.find((o) => o.id === option)?.label ?? option;
+    onDone({
+      text: `「${row.challengeTitle}」の問いに「${label}」で答えました。`,
+    });
+  });
+  // 行を閉じても送信中の状態は保ち、確認操作だけを破棄する。
+  if (!open) return null;
+  const state = {
+    ...sent,
+    answer: (id: string, option: string, check: string) => {
+      onDone(null);
+      return sent.answer(id, option, check);
+    },
+  };
+  return (
+    <div className="waiting-body" id={bodyId}>
+      <div data-testid="now-answer">
+        {questions.length > 0 ? (
+          <ul className="waiting-questions">
+            {questions.map((q) => {
+              const h = q.hold;
+              const time = formatWaited(h.raised_at, now);
+              return (
+                <li key={h.hold_id} data-hold={h.hold_id}>
+                  {questions.length > 1 ? (
+                    <h3>{expandedTitle(q, questions)}</h3>
+                  ) : null}
+                  {time ? (
+                    <span
+                      className="hint waiting-time"
+                      data-testid="question-waited"
+                    >
+                      {time}
+                    </span>
+                  ) : null}
+                  <p className="waiting-question-body">{h.question}</p>
+                  {typeof h.spec_draft_questions === "number" ? (
+                    <>
+                      <SupervisorNote
+                        findings={h.supervisor_findings}
+                        recommendation={h.supervisor_recommendation}
+                      />
+                      <p
+                        className="waiting-spec-draft"
+                        data-testid="spec-draft-pointer"
+                      >
+                        {specDraftPointerText(h.spec_draft_questions)}
+                      </p>
+                    </>
+                  ) : (
+                    <HoldAnswer hold={h} state={state} />
+                  )}
+                  {h.task_id ? (
+                    <a href={q.href}>タスク {h.task_id} の詳細</a>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+        <HoldAnswerNotices state={state} />
+      </div>
+      <p className="waiting-more">
+        <a
+          href={hrefOf({
+            kind: "challenge",
+            name: agentName,
+            id: challengeId,
+            view: "tree",
+          })}
+        >
+          {DETAIL_LINK}
+        </a>
+      </p>
+    </div>
+  );
+}
+
 // 行そのもの（見出し）を押すと開閉する（#1770。試作 v8 の turn.html）。見出しはボタンの役割で aria-expanded を持ち、
 // 題名はリンクにしない。開くと中身と推奨が出て、そこでだけ押せる。課題の詳細へは開いた中の「詳細」のリンクで行く。
 // 開いている間だけ中身を読む（完了確認の要約は GitHub を読むので、一覧を出すときには読まない）。
@@ -69,16 +196,12 @@ function WaitingItem({
   row,
   live,
   agentName,
-  questions,
-  onQuestionsChanged,
   onDone,
   onResult,
 }: {
   row: WaitingRow;
   live: LiveState;
   agentName: string;
-  questions: readonly Question[];
-  onQuestionsChanged: () => void;
   onDone: (d: Done | null) => void;
   onResult: (title: string, result: ApprovedResult) => void;
 }) {
@@ -88,30 +211,7 @@ function WaitingItem({
   const category = categoryOf(row);
   const other = OTHER_LABELS[row.kind];
   const now = Date.now();
-  // 問いの行は、問いごとの時刻のうち最も古いものを行の待った時間にする（問いが読めない間は出さない）。
-  const waited =
-    row.kind === "answer"
-      ? formatWaited(
-          row.questions?.map((q) => q.raisedAt).sort()[0] ?? null,
-          now,
-        )
-      : formatWaited(row.waitStartedAt, now);
-  // 仕様の下書きに残った問いの保留（問いの一覧が spec_draft_questions を持つ保留）は、行の中で答えさせず課題の詳細へ移す。
-  // ほかの保留は今までどおり行の中で答える。
-  const rowHolds =
-    row.kind === "answer" && row.challengeId !== undefined
-      ? questions.filter((q) => q.challenge_id === row.challengeId)
-      : [];
-  const draftHolds = rowHolds.filter(
-    (q) => typeof q.spec_draft_questions === "number",
-  );
-  const answerableHolds = rowHolds.filter(
-    (q) => typeof q.spec_draft_questions !== "number",
-  );
-  const draftCount = draftHolds.reduce(
-    (n, q) => n + (q.spec_draft_questions ?? 0),
-    0,
-  );
+  const waited = formatWaited(row.waitStartedAt, now);
   const detailHref =
     row.challengeId !== undefined
       ? hrefOf({
@@ -127,7 +227,7 @@ function WaitingItem({
         {CATEGORY_LABELS[category]}
       </Tag>
       {other ? <span className="waiting-sub">{other}</span> : null}
-      {row.challengeTitle ? (
+      {row.challengeTitle && row.challengeTitle !== row.title ? (
         <span className="waiting-sub">{row.challengeTitle}</span>
       ) : null}
       <span className="waiting-title">{row.title}</span>
@@ -179,30 +279,21 @@ function WaitingItem({
           {heading}
         </button>
       )}
-      {open ? (
+      {row.kind === "answer" && row.challengeId ? (
+        <QuestionBody
+          open={open}
+          bodyId={bodyId}
+          row={row}
+          challengeId={row.challengeId}
+          agentName={agentName}
+          reload={live.reloadQuestions}
+          onDone={onDone}
+          now={now}
+        />
+      ) : open ? (
         <div className="waiting-body" id={bodyId}>
           {row.hint && !row.questions?.length ? (
             <p className="hint">{row.hint}</p>
-          ) : null}
-          {row.questions?.length ? (
-            <ul className="waiting-questions">
-              {row.questions.map((q) => {
-                const time = formatWaited(q.raisedAt ?? null, now);
-                return (
-                  <li key={q.key}>
-                    <a href={q.href}>{q.title}</a>
-                    {time ? (
-                      <span
-                        className="hint waiting-time"
-                        data-testid="question-waited"
-                      >
-                        {time}
-                      </span>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
           ) : null}
           {row.kind === "slot" ? (
             <button type="button" onClick={() => chat.openAndFocus()}>
@@ -216,39 +307,6 @@ function WaitingItem({
               id={row.challengeId}
               heading="h3"
               onResult={(r) => onResult(row.title, r)}
-            />
-          ) : null}
-          {draftHolds.length > 0 ? (
-            <div
-              className="waiting-spec-draft"
-              data-testid="spec-draft-pointer"
-            >
-              <p>{specDraftPointerText(draftCount > 0 ? draftCount : null)}</p>
-              {detailHref !== null ? (
-                <p className="waiting-more">
-                  <a href={detailHref} data-testid="spec-draft-link">
-                    {SPEC_DRAFT_LINK}
-                  </a>
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-          {answerableHolds.length > 0 && row.challengeId !== undefined ? (
-            <AnswerHolds
-              agentName={agentName}
-              challengeId={row.challengeId}
-              holds={answerableHolds}
-              showQuestions={rowHolds.length > 1}
-              onChanged={onQuestionsChanged}
-              onAnswered={(a) =>
-                onDone(
-                  a === null
-                    ? null
-                    : {
-                        text: `「${row.challengeTitle ?? row.title}」の問いに「${a.label}」で答えました。`,
-                      },
-                )
-              }
             />
           ) : null}
           {row.kind === "plan_approval" && row.challengeId !== undefined ? (
@@ -275,7 +333,7 @@ function WaitingItem({
               }
             />
           ) : null}
-          {detailHref !== null && draftHolds.length === 0 ? (
+          {detailHref !== null ? (
             <p className="waiting-more">
               <a href={detailHref}>{DETAIL_LINK}</a>
             </p>
@@ -296,10 +354,10 @@ export function WaitingScreen({
     { title: string; result: ApprovedResult }[]
   >([]);
   const waiting = fleetWaiting(live, agentName);
-  const { questions, reload: reloadQuestions } = useFreshQuestions(live);
+
   // 通った承認・回答は、行が消えた後も画面に残す。次の操作を始めたら消す。
   const [done, setDone] = useState<Done | null>(null);
-  const allQuestions = questions.filter((q) => q.workspace === agentName);
+
   const data = live.data[agentName];
   const titles = new Map(
     data?.challenges?.challenges.map((c) => [c.id, c.title]),
@@ -312,7 +370,7 @@ export function WaitingScreen({
       ? buildWaitingRows(
           { name: agentName },
           waiting.needsHuman,
-          allQuestions,
+          live.questions?.questions ?? [],
           (id) => titles.get(id) ?? id,
         )
       : [];
@@ -410,12 +468,10 @@ export function WaitingScreen({
             <ul className="waiting-list" data-testid="waiting-rows">
               {sorted.map((row) => (
                 <WaitingItem
-                  key={row.key}
+                  key={JSON.stringify([agentName, row.key])}
                   row={row}
                   live={live}
                   agentName={agentName}
-                  questions={allQuestions}
-                  onQuestionsChanged={reloadQuestions}
                   onDone={setDone}
                   onResult={(t, r) =>
                     setApprovedList((l) => [...l, { title: t, result: r }])

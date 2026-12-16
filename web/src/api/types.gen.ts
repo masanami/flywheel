@@ -1006,12 +1006,14 @@ export interface QuestionsResponse {
 }
 
 export interface Question {
+  awaiting_human: boolean;
   challenge_id: string;
   check: string;
   from_status: string;
   hold_id: string;
   options: HoldOption[];
   question: string;
+  question_title: string | null;
   raised_at: string;
   run_id: string | null;
   scope: string;
@@ -1518,6 +1520,18 @@ export interface ChatPostViewing {
   task_id?: string;
 }
 
+export interface ChatWaitingRequest {
+  returned?: boolean;
+  waiting: ChatWaitingItem[] | null;
+}
+
+export interface ChatWaitingItem {
+  challenge_id: string | null;
+  challenge_title: string | null;
+  key: string;
+  kind_label: string;
+}
+
 export interface ChatPostResponse {
   addition_id?: number | null;
   id: number;
@@ -1708,6 +1722,9 @@ export interface ProvisionalDecisionWithStatus {
   confirmed_quote: string | null;
   confirmed_route: string | null;
   confirmed_session: string | null;
+  correction_challenge_id: string | null;
+  correction_effect: string | null;
+  correction_text: string | null;
   decision: string;
   id: string;
   kind: string;

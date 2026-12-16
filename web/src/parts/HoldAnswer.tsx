@@ -1,12 +1,10 @@
-import { useCallback } from "react";
 import type { Hold } from "../api/types.gen.ts";
 import { useChat } from "../chat/context.ts";
 import {
-  HoldAnswerNotices,
+  type HoldAnswerState,
   HoldOptions,
   SupervisorNote,
   hasOptions,
-  useHoldAnswer,
 } from "./HoldOptions.tsx";
 
 export const ANSWER_IN_CHAT_TEXT = "対話の欄で答える";
@@ -17,7 +15,6 @@ export type AnswerableHold = Pick<
   | "hold_id"
   | "options"
   | "check"
-  | "question"
   | "supervisor_findings"
   | "supervisor_recommendation"
 >;
@@ -31,28 +28,25 @@ export const hasButtonOption = (h: Pick<Hold, "options" | "check">): boolean =>
 export function HoldAnswer({
   hold,
   state,
-  showQuestion = false,
   showNote = true,
 }: {
   hold: AnswerableHold;
-  state: ReturnType<typeof useHoldAnswer>;
-  showQuestion?: boolean;
+  state: HoldAnswerState;
   // スーパーバイザーの調べたこと・推奨を、この部品の中で出すか（呼び出し元がすでに出しているときは false）。
   showNote?: boolean;
 }) {
   const chat = useChat();
   return (
     <div data-testid="now-answer-hold" data-hold={hold.hold_id}>
-      {showQuestion ? <p>{hold.question}</p> : null}
       {showNote ? (
         <SupervisorNote
           findings={hold.supervisor_findings}
           recommendation={hold.supervisor_recommendation}
         />
       ) : null}
-      {hasOptions(hold) ? (
+      {hold.options.length > 0 ? (
         <HoldOptions
-          key={`${hold.hold_id}:${hold.check ?? ""}`}
+          key={JSON.stringify([hold.hold_id, hold.check])}
           hold={hold}
           state={state}
         />
@@ -66,57 +60,6 @@ export function HoldAnswer({
           {ANSWER_IN_CHAT_TEXT}
         </button>
       ) : null}
-    </div>
-  );
-}
-
-// 課題 1 件の、答えを待つ問いの一覧。1 件答えても残りの問いはそのまま出る（一覧は呼び出し元が読み直した値）。
-// 通った回答は、選択肢の語を onAnswered へ渡す（行が消えた後も知らせを出すため）。送り始めたら null を渡して前の知らせを消す。
-export function AnswerHolds({
-  agentName,
-  challengeId,
-  holds,
-  onChanged,
-  onAnswered,
-  showQuestions,
-}: {
-  agentName: string;
-  challengeId: string;
-  holds: readonly AnswerableHold[];
-  // 問いの文を各問いの上に出すか。既定は問いが 2 件以上のとき。一覧に出ない問いがほかにあるときは呼び出し元が true にする。
-  showQuestions?: boolean;
-  onChanged: () => void;
-  onAnswered?: (a: { challengeId: string; label: string } | null) => void;
-}) {
-  const report = useCallback(
-    (holdId: string, option: string) => {
-      const label =
-        holds
-          .find((q) => q.hold_id === holdId)
-          ?.options.find((o) => o.id === option)?.label ?? option;
-      onAnswered?.({ challengeId, label });
-    },
-    [holds, challengeId, onAnswered],
-  );
-  const sent = useHoldAnswer(agentName, challengeId, onChanged, report);
-  const state = {
-    ...sent,
-    answer: (holdId: string, option: string, check: string) => {
-      onAnswered?.(null);
-      return sent.answer(holdId, option, check);
-    },
-  };
-  return (
-    <div data-testid="now-answer">
-      {holds.map((q) => (
-        <HoldAnswer
-          key={`${q.hold_id}:${q.check ?? ""}`}
-          hold={q}
-          state={state}
-          showQuestion={showQuestions ?? holds.length > 1}
-        />
-      ))}
-      <HoldAnswerNotices state={state} />
     </div>
   );
 }
