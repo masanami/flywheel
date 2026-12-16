@@ -53,8 +53,7 @@ export const DIFF_UNREADABLE_TEXT = "派生元を読めません";
 
 export const LIST_NOTE =
   "タスクがどのフローで動くかは、計画が大きさで選びます。走っている実行は、始めたときの定義で最後まで動きます。";
-export const PIN_NOTE =
-  "プロンプトごと固定したいときは複製を使います。「flywheel flow export」は定義だけを書き出し、プロンプトはシステムの最新を使うので、書き出したフローのプロンプトは flywheel を上げると変わります。";
+export const PIN_NOTE = "プロンプトごと固定したいときは複製を使います。";
 
 export const LEGEND_LABEL = "凡例";
 export const BENCH_LEGEND_NOTE =
@@ -208,24 +207,8 @@ export const problemWhere = (file: string, line: number | null): string =>
 export const COPY_BUTTON_LABEL = "複製";
 export const COPYING_LABEL = "複製しています…";
 export const COPY_FAILED_TEXT = "複製できませんでした";
-// 委譲先が 1 つに決まらないとき（0 か複数）の --connector の値。
-export const CONNECTOR_PLACEHOLDER = "<委譲先の ID>";
-
-// 宣言に操作を足すコマンド。--connector は、form: flow の委譲先がちょうど 1 つならその ID、0 か複数なら <委譲先の ID> のまま。
-export const addOperationCommand = (
-  connectors: readonly string[],
-  flow: string,
-): string =>
-  `flywheel connectors add-flow-operation --connector ${
-    connectors.length === 1
-      ? (connectors[0] ?? CONNECTOR_PLACEHOLDER)
-      : CONNECTOR_PLACEHOLDER
-  } --flow ${flow}`;
-
 export const NOT_SELECTED_TEXT =
-  "新しい名前の複製は、そのままではタスクで選ばれません。選べるようにするには、次のコマンドで宣言に操作を足します。";
-export const askToSelectText = (displayName: string): string =>
-  `対話で「${displayName} を計画で選べるようにして」と頼むこともできます。`;
+  "新しい名前の複製は、そのままではタスクで選ばれません。選べるようにするには、対話の欄で伝えます。";
 export const COPY_COMMIT_FAILED_TEXT =
   "複製はできましたが、コミットできませんでした。";
 export const COPY_COMMIT_IGNORED_TEXT =
