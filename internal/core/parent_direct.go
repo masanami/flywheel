@@ -59,6 +59,33 @@ type CompleteDirectInput struct {
 	Artifacts []string
 	// Note は短い説明（任意。前後の空白を除いて空なら無いものとする）。
 	Note *string
+	// Checks は、成果物に書いた PR（URL の形）が開いたままでないかを読む口。PR の URL があるのに nil なら断る。
+	Checks UpstreamCheckSource
+}
+
+// checkDirectArtifactsLanded は、成果物の参照に書いた PR の URL（参照の文の中の語も見る）が、どれも開いたままでないことを確かめる。
+// 開いている PR を受け付けると、完了を承認しても昇格前の検査もマージも行われず、変更が入らないまま完了に見える（flywheel#1916）。
+// 読めない PR は、入ったかを確かめられないので断る。URL の形でない参照（o/r#12 など）は、PR か Issue か分からないので見ない。
+func checkDirectArtifactsLanded(ctx context.Context, src UpstreamCheckSource, refs []string) error {
+	for _, ref := range refs {
+		for _, word := range strings.Fields(ref) {
+			repo, number, ok := parsePullRequestURL(word)
+			if !ok {
+				continue
+			}
+			if src == nil {
+				return fmt.Errorf("%w: PR（%s）の状態を確かめる口が無い", ErrValidation, word)
+			}
+			pr, err := src.GetPullRequestChecks(ctx, repo, number)
+			if err != nil {
+				return fmt.Errorf("%w: PR（%s）の状態を読めないので、マージ済みか確かめられない。gh の認証と URL を確かめて、もう一度実行する: %w", ErrValidation, word, err)
+			}
+			if isOpenPR(pr) {
+				return fmt.Errorf("%w: PR（%s）がまだ開いている。このまま完了を承認しても、検査もマージも行われない。先に検査を通してマージしてから、もう一度記録する", ErrValidation, word)
+			}
+		}
+	}
+	return nil
 }
 
 // normalizeDirectArtifacts は成果物の参照の検査と整形（前後の空白を除く）。0 件・空の要素・改行を含む要素は ok=false。
@@ -79,7 +106,7 @@ func normalizeDirectArtifacts(refs []string) ([]string, bool) {
 
 // CompleteDirect は親が直接行った作業を完了として記録し、課題を完了確認待ちへ進める（T17）。
 // 使えるのは、対応待ちで、いま開いている保留の種類が親が直接行うの課題だけ（別の種類の保留・
-// ほかの状態は ErrInvalidTransition、完了は ErrTerminalState）。成果物の参照が 0 件か不正なら ErrValidation。
+// ほかの状態は ErrInvalidTransition、完了は ErrTerminalState）。成果物の参照が 0 件か不正、または開いたままの PR を指すなら ErrValidation。
 // 開いている保留は回答なしで閉じる。完了の検証（J5）は起動しない。
 func (s *Store) CompleteDirect(ctx context.Context, ch Channel, id string, in CompleteDirectInput) (*Challenge, *DirectCompletion, error) {
 	refs, ok := normalizeDirectArtifacts(in.Artifacts)
@@ -91,6 +118,10 @@ func (s *Store) CompleteDirect(ctx context.Context, ch Channel, id string, in Co
 		if n := strings.TrimSpace(*in.Note); n != "" {
 			note = &n
 		}
+	}
+
+	if err := checkDirectArtifactsLanded(ctx, in.Checks, refs); err != nil {
+		return nil, nil, err
 	}
 
 	var out DirectCompletion

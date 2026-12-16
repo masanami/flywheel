@@ -213,8 +213,14 @@ func TestRunShow_TextListsDirectCompletionAndHoldKind(t *testing.T) {
 	t.Parallel()
 	ws := initializedWorkspace(t)
 	id := parentDirectHeld(t, ws, "")
+	if held := runText(t, ws, "show", id); !strings.Contains(held, "flywheel complete-direct "+id+" --artifact") {
+		t.Errorf("show text lacks how to close the open hold:\n%s", held)
+	}
 	runJSON(t, ws, "complete-direct", id, "--artifact", "https://example.com/result", "--note", "確かめた")
 	text := runText(t, ws, "show", id)
+	if strings.Contains(text, "flywheel complete-direct") {
+		t.Errorf("show text still tells how to close a closed hold:\n%s", text)
+	}
 	for _, want := range []string{"親が直接行った記録", "https://example.com/result", "確かめた", "親が直接行う"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("show text lacks %q:\n%s", want, text)
@@ -256,5 +262,16 @@ func TestUsageText_MentionsCompleteDirectAndHoldKind(t *testing.T) {
 		if !strings.Contains(usageText, want) {
 			t.Errorf("usageText lacks %q", want)
 		}
+	}
+}
+
+// 成果物の PR の状態を gh で読み、開いたままなら断る（flywheel#1916）。
+func TestRunCompleteDirect_RefusesAnOpenPullRequest(t *testing.T) {
+	ws := initializedWorkspace(t)
+	id := parentDirectHeld(t, ws, "")
+	fakeGHReleaseHeads(t, map[int]string{7: releaseHead(7, 1)})
+	requireErrorCode(t, []string{"complete-direct", id, "--artifact", releasePRURL(7), "--workspace", ws}, 1, CodeValidationFailed)
+	if got := workStatus(t, ws, id); got != "awaiting_human" {
+		t.Errorf("status = %q, want awaiting_human (unchanged)", got)
 	}
 }

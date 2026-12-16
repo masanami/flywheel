@@ -1278,3 +1278,54 @@ func TestPlanApproval_CompletionSummaryAfterCompleteDirectHasDirectCompletionAnd
 		t.Errorf("DirectCompletion = %+v, want the recorded artifact https://example.com/1", prev.DirectCompletion)
 	}
 }
+
+// 開いたままの PR を成果物に渡したら断り、課題も保留も変えない。マージ済み・閉じた PR と、PR の URL でない参照は受け付ける（flywheel#1916）。
+func TestCompleteDirect_RefusesAnOpenPullRequest(t *testing.T) {
+	t.Parallel()
+	const url = "https://github.com/o/r/pull/7"
+	for name, tc := range map[string]struct {
+		ref     string
+		state   string // 空なら読めない
+		noCheck bool
+		ok      bool
+	}{
+		"open":                   {ref: url, state: "open"},
+		"open inside a text":     {ref: "直しの PR " + url + " を参照", state: "open"},
+		"unreadable":             {ref: url},
+		"no source":              {ref: url, noCheck: true},
+		"merged":                 {ref: url, state: "merged", ok: true},
+		"closed without a merge": {ref: url, state: "closed", ok: true},
+		"not a URL":              {ref: "o/r#7", noCheck: true, ok: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newStoreForTest(t)
+			c := holdAsParentDirect(t, s, StatusClassified)
+			in := CompleteDirectInput{Artifacts: []string{"https://example.com/1", tc.ref}}
+			if !tc.noCheck {
+				checks := newFakeChecks()
+				if tc.state != "" {
+					checks.prs["o/r#7"] = UpstreamPullRequestChecks{URL: url, State: tc.state}
+				}
+				in.Checks = checks
+			}
+			_, _, err := s.CompleteDirect(context.Background(), ChannelCLI, c.ID, in)
+			want := StatusAwaitingCompletionApproval
+			if !tc.ok {
+				want = StatusAwaitingHuman
+				if !errors.Is(err, ErrValidation) || !strings.Contains(err.Error(), url) {
+					t.Fatalf("err = %v, want a validation error that names the pull request", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.GetChallenge(context.Background(), c.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Status != want {
+				t.Errorf("status = %s, want %s", got.Status, want)
+			}
+		})
+	}
+}

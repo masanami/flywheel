@@ -148,9 +148,9 @@ func runHold(a Args) (any, error) {
 // runCompleteDirect は `flywheel complete-direct <ID> --artifact <ref>... [--note <s>]` の実装（T17。課題 #452）。
 // 親が直接行った作業を成果物の参照つきで記録し、完了確認待ちへ進める。完了の検証（J5）は起動しない。
 // 完了確認は従来どおり approve で行う。本人確認は求めない（submit・hold と同じ、エージェントの記録）。
-// --artifact の省略は引数の誤り（usage_error）で、空の参照・使えない保留の種類・状態の規則は core が検査する。
+// --artifact の省略は引数の誤り（usage_error）で、空の参照・使えない保留の種類・状態の規則・開いたままの PR は core が検査する。
 func runCompleteDirect(a Args) (any, error) {
-	in := core.CompleteDirectInput{Artifacts: a.Multi["artifact"]}
+	in := core.CompleteDirectInput{Artifacts: a.Multi["artifact"], Checks: newCheckSource(a.lookPath())}
 	if note, ok := a.Values["note"]; ok {
 		in.Note = &note
 	}
