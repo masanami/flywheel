@@ -290,7 +290,7 @@ func TestApplyJ1Uncertain_RecordsActivityWithInvokerChannelAndRunID(t *testing.T
 	}
 	runID := insertFakeRunForTest(t, s, ch.ID, judgmentJ1)
 
-	mapped, err := s.applyJ1Uncertain(context.Background(), formatRunID(runID), ch.ID, "q?", nil, nil)
+	mapped, err := s.applyJ1Uncertain(context.Background(), formatRunID(runID), ch.ID, "q?", "", nil, nil)
 	if err != nil {
 		t.Fatalf("applyJ1Uncertain: %v", err)
 	}

@@ -432,6 +432,7 @@ func pidsFile(f *fixture) string { return filepath.Join(f.fdir, "pids") }
 
 // AC-25・AC-26・AC-27: 進める側のプロセスを外から止めた後の status は、実行中だったステップを interrupted にし、
 // state は waiting で、選べるものは rerun・abort の 2 つ。
+// AC-ad5e8a8a、AC-c2a45727
 func TestKilledRunnerIsRecoveredAsInterrupted(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "5.3.0")
@@ -468,6 +469,7 @@ func TestKilledRunnerIsRecoveredAsInterrupted(t *testing.T) {
 	killGroup(stepPID) // ステップのプロセスも消える
 
 	w := f.waitState(id, "waiting")
+	checkGateTitle(t, f, id, w.RequestedAction, "中断した処理を再実行するか")
 	if a := w.RequestedAction; a == nil || strings.Join(a.Options, ",") != "rerun,abort" {
 		t.Fatalf("requested_action = %+v", a)
 	}

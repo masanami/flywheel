@@ -27,6 +27,7 @@ func (f *fixture) reviewMergeV2(outcome, reviewedHead string) {
 
 // AC-75514d53: merge-review を起動した claude に渡るサブエージェントの定義は、code-reviewer と finding-verifier の 2 つだけ。
 // AC-2edba173: merge-review が blocked を返した実行は、review-human で止まり、入れない。
+// AC-c34403f2
 func TestTicketV2MergeReviewBlockedStopsAtReviewHumanWithTwoAgents(t *testing.T) {
 	t.Parallel()
 	f, id, head := v2MergeReviewRun(t)
@@ -36,6 +37,7 @@ func TestTicketV2MergeReviewBlockedStopsAtReviewHumanWithTwoAgents(t *testing.T)
 		t.Errorf("detail = %q, want the summary of merge-review", detail)
 	}
 	f.assertPath(id, "merge-route:integration→merge-review", "merge-review:blocked→review-human")
+	checkGateTitle(t, f, id, f.status(id).RequestedAction, "レビューへの対応をどう進めるか")
 	if got := f.load(id).Unit(mainUnit).Attempts("merge"); got != 0 {
 		t.Errorf("merge ran %d times", got)
 	}

@@ -23,9 +23,10 @@ import (
 
 // j2ExpandValidated は検査済みの「足す」の形の出力。
 type j2ExpandValidated struct {
-	Verdict  j2ExpandVerdict
-	Tasks    []j2Task
-	Question string
+	Verdict       j2ExpandVerdict
+	Tasks         []j2Task
+	Question      string
+	QuestionTitle string
 	// Options は ask の問いの選択肢（無ければ空）。
 	Options []string
 	// Spec は判断点が返したタスクの一覧（JSON。add のときだけ）。
@@ -82,6 +83,7 @@ func validateJ2ExpandOutputReason(data []byte, vc j2ExpandValidationContext) (*j
 			return nil, validationReason(err)
 		}
 		v.Question = *raw.Question
+		v.QuestionTitle = decodedQuestionTitle(raw.QuestionTitle)
 		v.Options = raw.Options
 		return v, ""
 	}
@@ -217,7 +219,9 @@ func (s *Store) finalizeJ2ExpandOutput(ctx context.Context, in J2AutoInput, runI
 			res.Note = note
 			return err
 		case j2ExpandAsk:
-			holdID, err := hold(v.Question, holdReasonTaskAddQuestion, holdOptionsFromLabels(v.Options))
+			opts := holdOptionsFromLabels(v.Options)
+			opts.QuestionTitle, opts.FallbackTitle = v.QuestionTitle, "タスクを追加するか"
+			holdID, err := hold(v.Question, holdReasonTaskAddQuestion, opts)
 			if err != nil {
 				return err
 			}
@@ -410,7 +414,7 @@ func overLimitQuestion(tasks []j2Task, totalUSD, limitUSD, overUSD float64) stri
 
 // overLimitHoldOptions は task_add_over_limit の保留の選択肢（識別の無い回答を断る）。add の説明に、上げた後の上限（足した後の見込み）を書く。
 func overLimitHoldOptions(totalUSD float64) HoldOptionsInput {
-	return HoldOptionsInput{
+	return HoldOptionsInput{FallbackTitle: "上限を超えてタスクを追加するか",
 		Required: true,
 		Options: []HoldOption{
 			{ID: taskAddOptionAdd, Label: "足す", Description: fmt.Sprintf("上限を $%s（足した後の見込み）に上げて、タスクを足す", formatUSDAmount(totalUSD))},

@@ -356,7 +356,7 @@ func TestWithdraw_J1Mapping_OnWithdrawnChallenge_WritesNothing(t *testing.T) {
 	if err != nil || mapped {
 		t.Errorf("applyJ1Mine: mapped=%v err=%v, want not mapped and no error", mapped, err)
 	}
-	mapped, err = s.applyJ1Uncertain(context.Background(), formatRunID(runID), ch.ID, "q?", nil, nil)
+	mapped, err = s.applyJ1Uncertain(context.Background(), formatRunID(runID), ch.ID, "q?", "", nil, nil)
 	if err != nil || mapped {
 		t.Errorf("applyJ1Uncertain: mapped=%v err=%v, want not mapped and no error", mapped, err)
 	}

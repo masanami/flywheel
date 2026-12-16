@@ -77,6 +77,8 @@ func LatestSchemaVersion() (int, error) {
 
 // UnansweredHold は未回答の保留 1 件（課題の情報つき）。RunID は "R-<n>" か nil。
 type UnansweredHold struct {
+	QuestionTitle *string
+	AwaitingHuman bool
 	// HoldID は保留の表示用の ID（"H-<番号>"）、Scope は止める範囲（task か challenge）。
 	HoldID      string
 	Scope       string
@@ -103,10 +105,16 @@ type UnansweredHold struct {
 // ListUnansweredHolds は未回答の保留を raised_at の古い順（同時刻は課題の ID の
 // 昇順）で返す。回答済みの保留・閉じた保留・種類が親が直接行うの保留（オーナーが答える問いではない）は含めない。
 func (s *Store) ListUnansweredHolds(ctx context.Context) ([]UnansweredHold, error) {
+	return s.ListUnansweredHoldsFor(ctx, nil)
+}
+
+// ListUnansweredHoldsFor は確認中も一覧に残し、現在の宣言に従って人の回答待ちかを返す。
+func (s *Store) ListUnansweredHoldsFor(ctx context.Context, agent *AgentDeclaration) ([]UnansweredHold, error) {
+	enabled := supervisorEnabled(agent)
 	out := []UnansweredHold{}
 	err := s.db.Read(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx,
-			`SELECT h.id, h.scope, h.challenge_id, c.title, h.question, h.raised_at, h.from_status, h.run_id, h.task_id,
+			`SELECT h.id, h.scope, h.challenge_id, c.title, h.question, h.question_title, h.supervisor_state, h.raised_at, h.from_status, h.run_id, h.task_id,
 			        h.options, h.option_required, h.reason, h.supervisor_findings, h.supervisor_recommendation, h.stop_kind,
 			        s.challenge_id, s.questions, s.hold_reason
 			 FROM hold h JOIN challenge c ON c.id = h.challenge_id
@@ -135,11 +143,13 @@ func (s *Store) ListUnansweredHolds(ctx context.Context) ([]UnansweredHold, erro
 				draftCID   sql.NullInt64
 				draftQs    sql.NullString
 				draftWhy   sql.NullString
+				state      sql.NullString
 				h          UnansweredHold
 			)
-			if err := rows.Scan(&hid, &scope, &cid, &h.Title, &h.Question, &raisedAt, &fromStatus, &runID, &taskID, &optsJSON, &optReq, &reason, &supFind, &supRec, &stopKind, &draftCID, &draftQs, &draftWhy); err != nil {
+			if err := rows.Scan(&hid, &scope, &cid, &h.Title, &h.Question, &h.QuestionTitle, &state, &raisedAt, &fromStatus, &runID, &taskID, &optsJSON, &optReq, &reason, &supFind, &supRec, &stopKind, &draftCID, &draftQs, &draftWhy); err != nil {
 				return err
 			}
+			h.AwaitingHuman = !enabled || state.String != string(SupervisorStatePending)
 			// 下書きの保留の印は、理由が問い（spec_question）と回数の上限（spec_attempt_limit。問いが残ったまま止まりうる）のときに付け、課題の詳細で問いを見て答えさせる。
 			// 失敗（spec_failed）の保留は問いが無く問いへの回答待ちではないので、今までどおり行の中の選択肢で答える。
 			if draftCID.Valid && specDraftHoldPointsToDetail(SpecDraftHoldReason(draftWhy.String)) {

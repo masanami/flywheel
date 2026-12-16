@@ -18,7 +18,11 @@ export interface WorkspaceData {
   error?: string;
 }
 
-export interface LiveState {
+export interface LiveState extends LiveData {
+  reloadQuestions: () => Promise<void>;
+}
+
+interface LiveData {
   connected: boolean;
   // 最後に読み込みに成功した時刻。まだ無ければ null。
   lastUpdated: Date | null;
@@ -40,7 +44,7 @@ export const RECONNECT_MS = 3000;
 // 周のプロセスが落ちたことを再読み込みなしで出すための定期の取り直しの間隔（M4H37）。
 export const POLL_MS = 60_000;
 
-const initial: LiveState = {
+const initial: LiveData = {
   connected: false,
   lastUpdated: null,
   workspaces: [],
@@ -69,32 +73,41 @@ async function loadWorkspace(name: string): Promise<WorkspaceData> {
 
 // SSE を購読し、通知のたびに必要な分だけ GET し直す。切れたら再接続し、戻ったら全体を読み直す。
 export function useLive(): LiveState {
-  const [state, setState] = useState<LiveState>(initial);
+  const [state, setState] = useState<LiveData>(initial);
   // 要求の世代。遅れて返った古い応答が新しい表示を上書きしないよう、最新の世代の応答だけを反映する。
   const gen = useRef({
     list: 0,
     fleet: 0,
+    questions: 0,
     ws: {} as Record<string, number>,
     poll: {} as Record<string, number>,
   });
   const known = useRef<Workspace[]>([]);
 
+  // 全体更新と回答直後の読み直しで、問いの要求番号だけを共有する。
+  const reloadQuestions = useCallback(async () => {
+    const token = ++gen.current.questions;
+    const questions = await api.questions().catch(() => null);
+    if (token === gen.current.questions) setState((s) => ({ ...s, questions }));
+  }, []);
+
   const refreshFleet = useCallback(async () => {
     const token = ++gen.current.fleet;
-    const [nh, qs] = await Promise.allSettled([
-      api.needsHuman(),
-      api.questions(),
-    ]);
-    if (token !== gen.current.fleet) return;
-    setState((s) => ({
-      ...s,
-      needsHuman: nh.status === "fulfilled" ? nh.value : s.needsHuman,
-      // 古い問いを最新の判断待ちに結び付けない。取得失敗時は課題だけを表示する。
-      questions: qs.status === "fulfilled" ? qs.value : null,
-      lastUpdated: nh.status === "fulfilled" ? new Date() : s.lastUpdated,
-      fleetError: nh.status === "rejected" ? String(nh.reason) : null,
-    }));
-  }, []);
+    void reloadQuestions();
+    try {
+      const needsHuman = await api.needsHuman();
+      if (token === gen.current.fleet)
+        setState((s) => ({
+          ...s,
+          needsHuman,
+          lastUpdated: new Date(),
+          fleetError: null,
+        }));
+    } catch (e) {
+      if (token === gen.current.fleet)
+        setState((s) => ({ ...s, fleetError: String(e) }));
+    }
+  }, [reloadQuestions]);
 
   const refreshWorkspace = useCallback(async (name: string) => {
     const token = (gen.current.ws[name] ?? 0) + 1;
@@ -249,5 +262,5 @@ export function useLive(): LiveState {
     };
   }, [loadAll, loadChanged]);
 
-  return state;
+  return { ...state, reloadQuestions };
 }

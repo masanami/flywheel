@@ -11,6 +11,7 @@ import (
 
 // DelegationQuestion は委譲の報告の問い 1 件。
 type DelegationQuestion struct {
+	QuestionTitle  string
 	Kind           string
 	Text           string
 	Options        []string
@@ -83,6 +84,7 @@ func delegationReportSchema(declared []HumanQuestionKind) []byte {
 			"text":           map[string]any{"type": "string"},
 			"options":        stringArray,
 			"recommendation": nullableString,
+			"question_title": questionTitleSchema(),
 		},
 		"required":             delegationQuestionKeys,
 		"additionalProperties": false,
@@ -108,13 +110,19 @@ func delegationReportSchema(declared []HumanQuestionKind) []byte {
 }
 
 // parseStrictObject は data を JSON のオブジェクト 1 つとして読み、キーの集合が
-// required と一致すること（欠落も未知のキーも不正）を確かめる。
-func parseStrictObject(data []byte, required []string) (map[string]json.RawMessage, bool) {
+// 必須キーが揃い、許可した任意キー以外に未知のキーが無いことを確かめる。
+func parseStrictObject(data []byte, required []string, optional ...string) (map[string]json.RawMessage, bool) {
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(data, &m); err != nil || m == nil {
 		return nil, false
 	}
-	if len(m) != len(required) {
+	count := len(required)
+	for _, key := range optional {
+		if _, exists := m[key]; exists {
+			count++
+		}
+	}
+	if len(m) != count {
 		return nil, false
 	}
 	for _, k := range required {
@@ -215,11 +223,12 @@ func checkDelegationReport(data []byte, declared []HumanQuestionKind) (*Delegati
 		kinds[k] = true
 	}
 	for _, rq := range rawQuestions {
-		qm, ok := parseStrictObject(rq, delegationQuestionKeys)
+		qm, ok := parseStrictObject(rq, delegationQuestionKeys, "question_title")
 		if !ok {
 			return nil, "a question is not an object with exactly the required keys"
 		}
 		var q DelegationQuestion
+		q.QuestionTitle = decodedQuestionTitle(qm["question_title"])
 		if json.Unmarshal(qm["kind"], &q.Kind) != nil || !kinds[q.Kind] {
 			return nil, "a question's kind is not one of the allowed values"
 		}

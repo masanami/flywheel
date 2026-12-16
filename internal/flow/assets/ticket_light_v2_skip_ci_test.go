@@ -11,20 +11,19 @@ import (
 )
 
 // flywheel#2010（skip_ci_on_push）の範囲は ticket-light-v2 だけ。ほかのフローの定義と、コミット・取り込みの衝突を解く指示文は変えない。
-// 値は、impl 系の 5 つの逸脱のゲートに delegate_inputs を足した（C-162 S1）後の SHA256SUMS の値（ticket-light-v2.yaml だけが skip_ci の区切りで変わる）。
 func TestSkipCIOnPushLeavesTheOtherFlowDefinitionsAndPromptsUnchanged(t *testing.T) {
+	// 関門の見出しが変わっても、ほかの定義に skip_ci を渡さないことを確かめる。
+	for _, name := range []string{"impl-codex.yaml", "impl-heavy-codex.yaml", "impl-heavy.yaml", "impl-minimal.yaml", "merge-to-default-codex.yaml", "merge-to-default.yaml"} {
+		if strings.Contains(string(readEmbedded(t, name)), "skip_ci") {
+			t.Errorf("%s contains skip_ci", name)
+		}
+	}
 	for name, want := range map[string]string{
-		"impl-codex.yaml":             "008b599889340dccf0987d668c72bb3d5fa3ad115769797670cec8b9f90ab58e",
-		"impl-heavy-codex.yaml":       "b3697c8a4dbb4b419358609e30839c65cc8d6820be14ff6c0c78355a8794eed6",
-		"impl-heavy.yaml":             "94e964f7f9f31b8279277afa8e481bd39246ee7c97f490e2c39d3c084422f35a",
-		"impl-minimal.yaml":           "d7740ab0d957b5334fbf90190cab21f113c6d1327e418b5feb8d6158184da249",
-		"merge-to-default-codex.yaml": "a80528406cbafc03a80e625b6c818bb39a677481fdebee7eccd176b50c737ade",
-		"merge-to-default.yaml":       "4c133dcd0fe28ef5d441636a0de52731dbaaf4d98520de40824e6857b275d2a0",
-		"spec-draft-codex.yaml":       "a4a7b934a4ba787a3a28f1cbff38a42af76c83b3c8ebda6373abe1a8c10c2e84",
-		"spec-draft-v2.yaml":          "f02dc5657bf6e9d45ef749b44356022d15d7eab1c53d6aa0047f9505389b1030",
-		"spec-draft.yaml":             "1b118f1a472b783fe110f78b8f67bd1453c99e3fa6c9e243992b6647ace07992",
-		"prompts/ticket-commit.md":    "17f6f6b04503d1af6e98de45845e865acd6f63875b9d7ef3182fbc670fcae68e",
-		"prompts/sync-resolve.md":     "4223c9176d287e1264e936545c66050aadbbe096a29efa7a6c6761a316f84b59",
+		"spec-draft-codex.yaml":    "a4a7b934a4ba787a3a28f1cbff38a42af76c83b3c8ebda6373abe1a8c10c2e84",
+		"spec-draft-v2.yaml":       "f02dc5657bf6e9d45ef749b44356022d15d7eab1c53d6aa0047f9505389b1030",
+		"spec-draft.yaml":          "1b118f1a472b783fe110f78b8f67bd1453c99e3fa6c9e243992b6647ace07992",
+		"prompts/ticket-commit.md": "17f6f6b04503d1af6e98de45845e865acd6f63875b9d7ef3182fbc670fcae68e",
+		"prompts/sync-resolve.md":  "4223c9176d287e1264e936545c66050aadbbe096a29efa7a6c6761a316f84b59",
 	} {
 		sum := sha256.Sum256(readEmbedded(t, name))
 		if got := hex.EncodeToString(sum[:]); got != want {

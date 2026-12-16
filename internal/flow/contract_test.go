@@ -574,3 +574,54 @@ func TestGateActionAnswerTextHasNoCommandGuidance(t *testing.T) {
 		}
 	}
 }
+
+func checkGateTitle(t *testing.T, f *fixture, id string, a *requestedAction, want string) {
+	t.Helper()
+	g := f.load(id).Units[0].Gate
+	if g == nil || string(g.QuestionTitle) != want || a == nil || a.QuestionTitle != want {
+		t.Fatalf("gate=%+v action=%+v want=%s", g, a, want)
+	}
+}
+
+// AC-f830db87、AC-277db32b
+func TestBudgetGateQuestionTitle(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, "5.3.0")
+	d, stderr, code := f.startWith(StartOptions{PermissionMode: "auto", DelegatedRun: "R-start", BudgetCapUSD: 0.1})
+	if code != ExitOK || d.RunID == nil {
+		t.Fatal(code, stderr)
+	}
+	id := *d.RunID
+	w := f.waitState(id, "waiting")
+	f.waitRunnerExit(id)
+	checkGateTitle(t, f, id, w.RequestedAction, "予算の上限を引き上げるか")
+}
+
+// AC-cfd01918、AC-d7540ea9、AC-7e691ba6、AC-a29cc698
+func TestGateQuestionTitleCompatibility(t *testing.T) {
+	for _, tc := range []struct{ raw, want string }{
+		{"", ""}, {"123", ""}, {"true", ""}, {"null", ""}, {`["案"]`, ""},
+		{`"　 "`, "　 "}, {`"表示を\n続けるか"`, "表示を\n続けるか"},
+		{`"` + strings.Repeat("あ", 61) + `"`, strings.Repeat("あ", 61)},
+		{`"　本文　"`, "　本文　"}, {`"独自検査を続けるか"`, "独自検査を続けるか"},
+	} {
+		raw := tc.raw
+		want := tc.want
+		if raw != "" {
+			raw = `,"question_title":` + raw
+		}
+		if want == "　本文　" {
+			want = ""
+		} // 詳細を加える前の本文との一致
+		var g runstate.GateOpened
+		if err := json.Unmarshal([]byte(`{"unit":"main","gate":"quality-failed","type":"input","decider":"any","requested_action":"本文","inputs":["A","B"]`+raw+`}`), &g); err != nil {
+			t.Fatal(err)
+		}
+		l := newEvlog(t, "quality-failed")
+		l.add(runstate.Event{Type: runstate.EvGateOpened, GateOpened: &g})
+		a := l.doc().RequestedAction
+		if a == nil || a.QuestionTitle != want || a.Text != "本文 [gate quality-failed, unit main; choices: A|B]" || !slices.Equal(a.Options, []string{"A", "B"}) {
+			t.Errorf("%s: %+v", raw, a)
+		}
+	}
+}
