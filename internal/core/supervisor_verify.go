@@ -25,20 +25,20 @@ func (s *Store) verifyPlanApprovalResult(ctx context.Context, call svCall) (out 
 // verifyChildQuestionResult は子の問いへの判断点の呼び出しの結果を確かめる（検査は inspectChildQuestionOutput）。
 // 不備（答えの件数・選択肢・根拠を含む）があれば、手を実行せず（委譲先へ答えを返さず）理由を返す。
 func (s *Store) verifyChildQuestionResult(ctx context.Context, call svCall, questions []ChildQuestion) (out *SVOutput, bad string) {
-	return s.verifyChildQuestionResultIn(ctx, call, questions, "", false)
+	return s.verifyChildQuestionResultIn(ctx, call, questions, childBasisPlaces{}, false)
 }
 
-// verifyChildQuestionResultIn は verifyChildQuestionResult に、その待ちの実行の記録の場所 runRecordDir（空なら無し）の下のファイルも根拠として数える版。
+// verifyChildQuestionResultIn は verifyChildQuestionResult に、places の場所の下のファイルも根拠として数える版。
 // delegated が真（任せるモード）なら、推奨と同じ答えの問いの根拠の件数の検査を外す。
-func (s *Store) verifyChildQuestionResultIn(ctx context.Context, call svCall, questions []ChildQuestion, runRecordDir string, delegated bool) (out *SVOutput, bad string) {
-	out, flaw := inspectChildQuestionOutputIn(call.Run, call.Offered, questions, s.workspace, runRecordDir, delegated)
+func (s *Store) verifyChildQuestionResultIn(ctx context.Context, call svCall, questions []ChildQuestion, places childBasisPlaces, delegated bool) (out *SVOutput, bad string) {
+	out, flaw := inspectChildQuestionOutputIn(call.Run, call.Offered, questions, s.workspace, places, delegated)
 	return s.finishSupervisorVerify(ctx, call, out, flaw)
 }
 
 // verifyDelegatedGateResult は、任せられた人あてのゲートの待ちへの判断点の実行の結果を検査する。子の問いの検査（verifyChildQuestionResultIn）に加え、
 // 手が answer のとき、答えが任せられた入力（delegateInputs。abort は含まれない）の 1 つで、添え書き（note）が空でないことを確かめる。
-func (s *Store) verifyDelegatedGateResult(ctx context.Context, call svCall, questions []ChildQuestion, runRecordDir string, delegateInputs []string, delegated bool) (*SVOutput, string) {
-	out, flaw := inspectChildQuestionOutputIn(call.Run, call.Offered, questions, s.workspace, runRecordDir, delegated)
+func (s *Store) verifyDelegatedGateResult(ctx context.Context, call svCall, questions []ChildQuestion, places childBasisPlaces, delegateInputs []string, delegated bool) (*SVOutput, string) {
+	out, flaw := inspectChildQuestionOutputIn(call.Run, call.Offered, questions, s.workspace, places, delegated)
 	if flaw == nil && out.Hand == HandAnswer {
 		if err := checkDelegatedGateAnswer(out, delegateInputs); err != nil {
 			out, flaw = nil, &svOutputFlaw{Reason: fmt.Sprintf("スーパーバイザーの答えに不備があった（%v）", err), BadOutput: true}

@@ -102,18 +102,18 @@ func specAnswerMatchesRecommendation(q SpecDraftQuestion, a *SVAnswer) bool {
 // 手が answer のとき、答えの件数が問いの数と合うこと・全部の問いに答えていること（null の要素が無い）・選択肢がある問いの答えが選択肢の見出しのどれかであること・
 // 問いごとに根拠として数えられる basis が 1 件以上あること（root はワークスペースの根）を確かめる。不備は BadOutput の flaw。
 func inspectChildQuestionOutput(run *RunJudgmentResult, offered []SupervisorHand, questions []ChildQuestion, root string) (*SVOutput, *svOutputFlaw) {
-	return inspectChildQuestionOutputIn(run, offered, questions, root, "", false)
+	return inspectChildQuestionOutputIn(run, offered, questions, root, childBasisPlaces{}, false)
 }
 
-// inspectChildQuestionOutputIn は inspectChildQuestionOutput に、その待ちの実行の記録の場所 runRecordDir（runRecordLocation の値。
-// 契約の待ちで run_record_basis が真のときだけ渡す。空なら無し）の下の通常のファイルも根拠として数える版。
+// inspectChildQuestionOutputIn は inspectChildQuestionOutput に、places の場所（その待ちの実行の記録の場所・対象のリポジトリの元のクローン）の
+// 下の通常のファイルも根拠として数える版。
 // delegated が真（任せるモード）のときは、推奨と同じ答え（childAnswerMatchesRecommendation）の問いに限り、根拠の件数の検査を外す。
-func inspectChildQuestionOutputIn(run *RunJudgmentResult, offered []SupervisorHand, questions []ChildQuestion, root, runRecordDir string, delegated bool) (*SVOutput, *svOutputFlaw) {
+func inspectChildQuestionOutputIn(run *RunJudgmentResult, offered []SupervisorHand, questions []ChildQuestion, root string, places childBasisPlaces, delegated bool) (*SVOutput, *svOutputFlaw) {
 	out, flaw := inspectSupervisorOutput(run, offered)
 	if flaw != nil || out.Hand != HandAnswer {
 		return out, flaw
 	}
-	if err := checkChildAnswers(out.Answers, questions, root, runRecordDir, delegated); err != nil {
+	if err := checkChildAnswers(out.Answers, questions, root, places, delegated); err != nil {
 		return nil, &svOutputFlaw{Reason: fmt.Sprintf("スーパーバイザーの答えに不備があった（%v）", err), BadOutput: true}
 	}
 	return out, nil
@@ -134,7 +134,7 @@ func allAnswered(answers []*SVAnswer) ([]SVAnswer, error) {
 // checkChildAnswers は答え answers が問い questions に対して成り立つかを確かめる。
 // delegated が真（任せるモード）で、答えが問いの推奨と同じ（childAnswerMatchesRecommendation）なら、その問いの根拠の件数の検査だけを外す
 // （件数・全部に答えること・選択肢の見出しの検査は残す）。
-func checkChildAnswers(answers []*SVAnswer, questions []ChildQuestion, root, runRecordDir string, delegated bool) error {
+func checkChildAnswers(answers []*SVAnswer, questions []ChildQuestion, root string, places childBasisPlaces, delegated bool) error {
 	if len(answers) != len(questions) {
 		return fmt.Errorf("答えの件数 %d が問いの数 %d と合わない", len(answers), len(questions))
 	}
@@ -158,8 +158,8 @@ func checkChildAnswers(answers []*SVAnswer, questions []ChildQuestion, root, run
 		if delegated && childAnswerMatchesRecommendation(q, a.Answer) {
 			continue
 		}
-		if countableBasisIn(root, runRecordDir, a.Basis) == 0 {
-			return fmt.Errorf("問い %d に、根拠として数えられる場所（ワークスペースの中の通常のファイル）がない", i+1)
+		if countableBasisIn(root, places, a.Basis) == 0 {
+			return fmt.Errorf("問い %d に、根拠として数えられる場所（ワークスペースの中の通常のファイル。対象のリポジトリの元のクローンを除き .flywheel/ の下は数えない）がない", i+1)
 		}
 	}
 	return nil

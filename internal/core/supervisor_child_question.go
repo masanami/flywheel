@@ -51,6 +51,8 @@ type childRouteParams struct {
 	// RunRecordDir は、契約の待ちで run_record_basis が真のとき、その待ちの実行の記録の場所（runRecordLocation の値。ワークスペースの根からの相対）。
 	// 空でなければ、判断点の入力に区画「その待ちの実行の記録の場所」として渡し、答えの根拠の検査でその場所の下の通常のファイルを数える。
 	RunRecordDir string
+	// TargetBase は、問いを出した実行の対象のリポジトリの元のクローン（宣言の slots.base）。空でなければ、答えの根拠の検査でその下の通常のファイルを数える。
+	TargetBase string
 	// DelegateInputs が空でなければ、この待ちは任せられた人あてのゲートで、答えは任せられた入力の 1 つ・note 必須とする。
 	// 答えは対処の記録を pending で書き（仮決めはまだ書かない）、書き換えは呼び出し元が関門を解いた結果で行う。
 	DelegateInputs []string
@@ -82,7 +84,7 @@ func (s *Store) routeQuestionsToSupervisor(ctx context.Context, dc *delegationCo
 	}
 	return s.routeChildQuestions(ctx, childRouteParams{
 		Ctx: jctx, Decl: decl, Judgment: env.In.Judgment, CycleID: env.In.CycleID, Cycle: env.Cycle,
-		ChallengeID: cid, TaskID: taskIDPtr(&dc.Task), Question: formatQuestionsHold(report), Questions: questions,
+		ChallengeID: cid, TaskID: taskIDPtr(&dc.Task), Question: formatQuestionsHold(report), Questions: questions, TargetBase: dc.Repo.Slots.Base,
 	})
 }
 
@@ -119,10 +121,11 @@ func (s *Store) routeChildQuestions(ctx context.Context, p childRouteParams) (ch
 	req := supervisorHandRequest{CycleID: p.CycleID, Target: t, RunID: call.Run.RunID, Decl: p.Decl}
 	var out *SVOutput
 	var bad string
+	places := childBasisPlaces{RunRecordDir: p.RunRecordDir, TargetBase: p.TargetBase}
 	if len(p.DelegateInputs) > 0 {
-		out, bad = s.verifyDelegatedGateResult(jctx, call, p.Questions, p.RunRecordDir, p.DelegateInputs, isDelegatedMode(p.Decl))
+		out, bad = s.verifyDelegatedGateResult(jctx, call, p.Questions, places, p.DelegateInputs, isDelegatedMode(p.Decl))
 	} else {
-		out, bad = s.verifyChildQuestionResultIn(jctx, call, p.Questions, p.RunRecordDir, isDelegatedMode(p.Decl))
+		out, bad = s.verifyChildQuestionResultIn(jctx, call, p.Questions, places, isDelegatedMode(p.Decl))
 	}
 	if bad != "" {
 		id, err := s.recordSupervisorChildFailure(ctx, req, nil, bad)

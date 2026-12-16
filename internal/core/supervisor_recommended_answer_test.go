@@ -283,7 +283,7 @@ func TestRecommendedAnswer_CheckChildAnswers(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			out, flaw := inspectChildQuestionOutputIn(svRun(answerJSON(c.answer)), childOffered, []ChildQuestion{c.q}, root, "", c.delegated)
+			out, flaw := inspectChildQuestionOutputIn(svRun(answerJSON(c.answer)), childOffered, []ChildQuestion{c.q}, root, childBasisPlaces{}, c.delegated)
 			if c.ok != (flaw == nil && out != nil) {
 				t.Fatalf("flaw = %+v, want ok = %v", flaw, c.ok)
 			}
@@ -292,14 +292,14 @@ func TestRecommendedAnswer_CheckChildAnswers(t *testing.T) {
 	t.Run("2 問のうち 1 問目だけ推奨と同じ。2 問目は根拠が無く不正", func(t *testing.T) {
 		t.Parallel()
 		qs := []ChildQuestion{{Question: "q1", Recommendation: rec("X")}, {Question: "q2", Recommendation: rec("Y")}}
-		if _, flaw := inspectChildQuestionOutputIn(svRun(answerJSON("X", "Z")), childOffered, qs, root, "", true); flaw == nil {
+		if _, flaw := inspectChildQuestionOutputIn(svRun(answerJSON("X", "Z")), childOffered, qs, root, childBasisPlaces{}, true); flaw == nil {
 			t.Fatal("want a flaw for the second question")
 		}
 	})
 	t.Run("件数が合わない答えは推奨と同じでも不正", func(t *testing.T) {
 		t.Parallel()
 		qs := []ChildQuestion{{Question: "q1", Recommendation: rec("X")}, {Question: "q2", Recommendation: rec("Y")}}
-		if _, flaw := inspectChildQuestionOutputIn(svRun(answerJSON("X")), childOffered, qs, root, "", true); flaw == nil {
+		if _, flaw := inspectChildQuestionOutputIn(svRun(answerJSON("X")), childOffered, qs, root, childBasisPlaces{}, true); flaw == nil {
 			t.Fatal("want a flaw for the answer count")
 		}
 	})
