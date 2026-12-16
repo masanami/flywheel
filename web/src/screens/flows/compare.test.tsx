@@ -14,6 +14,7 @@ import type {
   FlowMetricsResponse,
   FlowVersion,
 } from "../../api/types.gen.ts";
+import { LOADING_TEXT } from "../../labels.ts";
 import {
   FakeEventSource,
   fixtures,
@@ -463,6 +464,13 @@ it("AC-d5a6cc87: 一覧を読んでいる間は表を出さず Loading を出し
     expect(within(root).queryByTestId("flow-compare-table")).toBeNull(),
   );
   await waitFor(() => expect(metricsCalls(requests)).toBe(1));
+  // 実績の応答が画面に反映され終わるまで待つ（一覧は保留のまま）
+  await act(async () => {
+    await new Promise<void>((res) => setTimeout(res, 0));
+  });
+  const panel = within(root).getByTestId("flow-panel");
+  expect(within(panel).getByText(LOADING_TEXT)).toBeInTheDocument();
+  expect(within(root).queryByTestId("flow-compare-table")).toBeNull();
   expect(within(root).queryByTestId("flow-metrics-row")).toBeNull();
   expect(within(root).queryByRole("alert")).toBeNull();
   await act(async () => {
@@ -474,6 +482,7 @@ it("AC-d5a6cc87: 一覧を読んでいる間は表を出さず Loading を出し
     );
   });
   await within(root).findByTestId("flow-compare-table");
+  expect(within(root).queryByText(LOADING_TEXT)).toBeNull();
   expect(hasRow(root)).toEqual(["known"]);
 });
 
