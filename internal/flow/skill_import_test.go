@@ -546,6 +546,44 @@ func TestSkillImportUpdateUnreachableNotice(t *testing.T) { // AC-75a3ac37 AC-18
 	}
 }
 
+// 知らせがある取り込みでは、テキストと --json の知らせ（種類・message・guide）が同じ内容になる。
+func TestSkillImportNoticesMatchBetweenTextAndJSON(t *testing.T) { // AC-75a3ac37
+	t.Parallel()
+	f := newFixture(t, "5.3.0")
+	f.folderFlow("mine-json")
+	f.folderFlow("mine-text")
+	srcJSON := writeSkillTree(t, filepath.Join(f.root, "cache", "5.6.0", "api-review"), goodSkill())
+	srcText := writeSkillTree(t, filepath.Join(f.root, "cache2", "5.6.0", "api-review"), goodSkill())
+
+	doc := f.mustImport(f.root, "mine-json", srcJSON, "")
+	if len(doc.Notices) != 1 || doc.Notices[0].Kind != noticeUpdateUnreachable {
+		t.Fatalf("json notices = %+v", doc.Notices)
+	}
+	text, _, code := f.importWith(f.root, SkillImportOptions{Flow: "mine-text", Dir: srcText})
+	if code != ExitOK {
+		t.Fatalf("text import exit %d", code)
+	}
+	nt := doc.Notices[0]
+	if !strings.Contains(nt.Message, "5.6.0") || nt.Guide == "" {
+		t.Fatalf("notice = %+v", nt)
+	}
+	// message と guide はコピー元のパスを含みうるので、テキスト側のパスに置き換えて比べる。
+	norm := func(s, src string) string {
+		return strings.ReplaceAll(strings.ReplaceAll(s, src, "<src>"), f.homeShort(src), "<src>")
+	}
+	for _, part := range []string{nt.Message, nt.Guide} {
+		for _, line := range strings.Split(strings.TrimSpace(norm(part, srcJSON)), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			if !strings.Contains(norm(text, srcText), line) {
+				t.Errorf("text lacks notice line %q:\n%s", line, text)
+			}
+		}
+	}
+}
+
 // コピー元を書き換えても、取り込んだスキルの中身とフローの 2 つのハッシュは変わらない。
 // flow.json の skills の記録だけを変えても、2 つのハッシュは変わらない。
 func TestSkillImportFreezesContentAndRecordIsOutsideTheHashes(t *testing.T) { // AC-baef2b07 AC-86d5261e

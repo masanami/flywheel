@@ -522,8 +522,9 @@ S6（masanami/flywheel#1826 の移す順の③。課題 C-84）では、新し�
   prompts/                  # ファイルの形の共有の指示文の置き場（いままでどおり。フローのフォルダーとしては扱わない）
   tom-standard/             # フォルダーの形（内部の名前 = フォルダーの名前）
     flow.yaml               # 定義。最上位の id はフォルダーの名前と同じでなければ誤り
-    flow.json               # 表示名と派生元（無くてもよい）
+    flow.json               # 表示名・派生元・スキルのコピー元の記録（無くてもよい）
     prompts/                # このフローだけの指示文（定義の prompt: prompts/<ファイル> が指す）
+    skills/<名前>/          # このフローが使うスキル（`flow skill-import` が置く。実行に使う。仕様は flow-skills.md）
     agents/                 # このフローのサブエージェントの定義の控え（agents/<名前>.md。S5 では実行・検査・ハッシュに使わない）
     origin/                 # 派生元の控え（複製したときだけ。実行・検査・ハッシュに使わない）
       flow.yaml
@@ -550,12 +551,21 @@ S6（masanami/flywheel#1826 の移す順の③。課題 C-84）では、新し�
     "lineage": "ticket",
     "flywheel_version": "<複製した flywheel の版>",
     "copied_at": "2026-12-10T01:02:03Z"
+  },
+  "skills": {
+    "api-review": {
+      "source": "~/skills/api-review",
+      "content_sha256": "<取り込んだ時点の中身のハッシュ>",
+      "imported_at": "2026-12-16T01:02:03Z",
+      "flywheel_version": "<取り込んだ flywheel の版>"
+    }
   }
 }
 ```
 
 - `display_name`: 前後の空白を除いて空でない・改行と制御文字を含まない・100 文字以下。省けば内部の名前を表示名にする。
 - `derived_from`: 複製の口が書く。省けば派生元なし。`source` は `builtin` か `workspace`、`layout` は `builtin`・`file`・`folder` のどれか。`content_sha256` は #1254 のハッシュの、複製した時点の元の値。`lineage` は下の「系統の名前」。
+- `skills`: 任意。スキルの名前から、コピー元の記録（`source`・`content_sha256`・`imported_at`・`flywheel_version`）への対応。取り込みの口（`flywheel flow skill-import`）が書く。知らないキー・型の違いは検査の誤り。ハッシュには入れない（記録だけが変わっても、フローの `sha256` と `content_sha256` は変わらない）。仕様は `docs/features/flow-skills.md`。
 
 ### S5: 系統の名前（名前で切り替わる振る舞いを複製に引き継ぐ）
 
@@ -670,7 +680,8 @@ S6（masanami/flywheel#1826 の移す順の③。課題 C-84）では、新し�
   - `flow.yaml`: 元の定義の YAML の最上位の `id` の値を新しい名前に書き換えたもの。ほかの行は元のまま。
   - `prompts/`: 元の `llm` のステップが指す指示文のすべてを、解決した先（元のフォルダー・共有の置き場・システム）から、同じ相対パスで写したもの。
   - `agents/`: 元の `llm` のステップの `agent` が指すサブエージェントの定義のすべてを、元が実行に使う定義（プラグインの `agents/<名前>.md`）から `agents/<名前>.md` として写したもの。控えで、実行・検査・ハッシュには使わない（2026-12-10 の答え）。`agent` を持つステップが無ければ `agents/` は作らない。
-  - `flow.json`: `display_name` と `derived_from`（元の `name`・`display_name`・`source`・`layout`・#1254 のハッシュ・`lineage`、複製した flywheel の版、時刻）。
+  - `flow.json`: `display_name` と `derived_from`（元の `name`・`display_name`・`source`・`layout`・#1254 のハッシュ・`lineage`、複製した flywheel の版、時刻）。元の `flow.json` に `skills` の記録があれば、それも写す。
+  - `skills/`: 元の `skills/` の全部（ステップが使わないものを含む。実行権限ごと）。`origin/` には入れない。
   - `origin/`: 複製した時点の元の定義の YAML と、写した指示文・写したサブエージェントの定義の写し。
   - （S6）`scripts/`: 元のワークスペースの定義が利用者のスクリプトを指すときだけ、写すスクリプト（「S6: 利用者のスクリプト」の辿り方で集めたもの）を、元の置き場から同じ相対パスで写したもの。`origin/scripts/` にも同じものを写す。システムのスクリプトは写さない。
 - 一時のフォルダーに作り終えてから置き場へ移す。途中で失敗したら何も残さない。作ったら新しいフォルダーの絶対パスを標準出力へ 1 行出す。
