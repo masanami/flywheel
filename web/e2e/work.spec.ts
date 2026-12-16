@@ -276,3 +276,39 @@ test("#1553: エージェントを切り替えると行と最近の完了も切�
   );
   await expect(root).toHaveCount(0);
 });
+
+test("#2109: 狭い本文では全区分の行が、番号と題名・最新のひとこと・タスク数と札の順に、左ぞろえで縦に並ぶ", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 600, height: 900 });
+  await page.goto("/#/a/alpha/work");
+  const root = page.getByTestId("work-screen");
+  const rows = root.locator(".work-row");
+  await expect(rows.first()).toBeVisible();
+  const count = await rows.count();
+  expect(count).toBeGreaterThan(0);
+  const categories = new Set<string>();
+  for (let i = 0; i < count; i++) {
+    const row = rows.nth(i);
+    const category = await row
+      .locator("xpath=ancestor::*[@data-work-category]")
+      .getAttribute("data-work-category");
+    categories.add(category ?? "");
+    const id = await row.locator(".work-id").boundingBox();
+    const title = await row.locator(".work-title").boundingBox();
+    const latest = await row.locator(".work-latest").boundingBox();
+    const side = await row.locator(".work-side").boundingBox();
+    const tasks = await row.locator(".work-tasks").boundingBox();
+    if (!id || !title || !latest || !side || !tasks)
+      throw new Error("行の要素が見つかりません");
+    expect(latest.y).toBeGreaterThanOrEqual(id.y + id.height - 1);
+    expect(latest.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
+    expect(side.y).toBeGreaterThanOrEqual(latest.y + latest.height - 1);
+    // 左端は行の内側の左端にそろう。
+    const row0 = await row.boundingBox();
+    if (!row0) throw new Error("行が見つかりません");
+    expect(Math.abs(id.x - latest.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(latest.x - tasks.x)).toBeLessThanOrEqual(1);
+  }
+  expect(categories.size).toBeGreaterThan(1);
+});

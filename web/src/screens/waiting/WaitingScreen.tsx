@@ -17,7 +17,7 @@ import {
   useHoldAnswer,
 } from "../../parts/HoldOptions.tsx";
 import { IssueLifecycleView } from "../../parts/IssueLifecycleView.tsx";
-import { ImpactTag, IssueNumberTag } from "../../parts/ListMarks.tsx";
+import { ImpactTag } from "../../parts/ListMarks.tsx";
 import { Loading } from "../../parts/Loading.tsx";
 import { PlanApprovalPanel } from "../../parts/PlanApprovalPanel.tsx";
 import { Tag } from "../../parts/Tag.tsx";
@@ -30,6 +30,7 @@ import {
   type WaitingRow,
   buildBlockedOperationRows,
   buildWaitingRows,
+  challengeIdLabel,
 } from "../../shell/waitingRows.ts";
 import { WaitingGreeting } from "./Greeting.tsx";
 import { NotificationGuide } from "./NotificationGuide.tsx";
@@ -223,6 +224,11 @@ function WaitingItem({
       : row.href;
   const heading = (
     <>
+      {row.idLabel ? (
+        <span className="waiting-id" data-testid="waiting-id">
+          {row.idLabel}
+        </span>
+      ) : null}
       <Tag tone={CATEGORY_TONES[category]} fill className="waiting-kind">
         {CATEGORY_LABELS[category]}
       </Tag>
@@ -230,13 +236,15 @@ function WaitingItem({
       {row.challengeTitle && row.challengeTitle !== row.title ? (
         <span className="waiting-sub">{row.challengeTitle}</span>
       ) : null}
-      <span className="waiting-title">{row.title}</span>
+      {/* 題名が引けず課題の番号がそのまま入っているときは、先頭の番号だけにして二重に出さない。 */}
+      {row.title === row.idLabel ? null : (
+        <span className="waiting-title">{row.title}</span>
+      )}
       {row.questions && row.questions.length > 1 ? (
         <span className="waiting-sub">
           {moreQuestionsText(row.questions.length - 1)}
         </span>
       ) : null}
-      <IssueNumberTag number={row.issueNumber} />
       <ImpactTag impact={row.impact} />
       {row.mark ? (
         <span className="waiting-stalled" data-testid="row-mark">
@@ -365,6 +373,10 @@ export function WaitingScreen({
   if (waiting.state === "ready") {
     for (const c of waiting.needsHuman.challenges) titles.set(c.id, c.title);
   }
+  const issueNumbers = new Map(
+    data?.challenges?.challenges.map((c) => [c.id, c.issue_number]),
+  );
+  const issueNumberOf = (id: string) => issueNumbers.get(id);
   const rows =
     waiting.state === "ready"
       ? buildWaitingRows(
@@ -372,6 +384,7 @@ export function WaitingScreen({
           waiting.needsHuman,
           live.questions?.questions ?? [],
           (id) => titles.get(id) ?? id,
+          issueNumberOf,
         )
       : [];
   const sorted = DISPLAY_KINDS.flatMap((kind) =>
@@ -391,6 +404,7 @@ export function WaitingScreen({
           { name: agentName },
           waiting.needsHuman,
           (id) => titles.get(id) ?? id,
+          issueNumberOf,
         )
       : [];
   const ai = [
@@ -494,7 +508,12 @@ export function WaitingScreen({
               <ul className="waiting-list">
                 {blocked.map((o) => (
                   <li key={o.key} className="waiting-row card">
-                    <span className="hint">{o.title}</span>
+                    <span className="waiting-id" data-testid="waiting-id">
+                      {o.idLabel}
+                    </span>
+                    {o.title === o.idLabel ? null : (
+                      <span className="hint">{o.title}</span>
+                    )}
                     <div className="waiting-content">
                       <a href={o.href}>{o.summary}</a>
                       <p className="hint">{o.reason}</p>
@@ -519,6 +538,11 @@ export function WaitingScreen({
               <ul className="waiting-list">
                 {ai.map((c) => (
                   <li key={c.id} className="waiting-row card">
+                    {c.title === c.id ? null : (
+                      <span className="waiting-id" data-testid="waiting-id">
+                        {challengeIdLabel(c.id, undefined, issueNumberOf)}
+                      </span>
+                    )}
                     <span className="hint">{c.reason}</span>
                     <a
                       href={hrefOf({
