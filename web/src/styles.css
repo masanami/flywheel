@@ -1558,3 +1558,43 @@ div.hint {
   font-size: 0.8rem;
   color: var(--board-fg);
 }
+/* 答えた問い（回答済みの問いの 1 行）と、回答の吹き出しの引用（S3） */
+.chat-answered summary {
+  cursor: pointer;
+}
+.chat-answered-options {
+  list-style: none;
+  margin: 0.25rem 0;
+  padding: 0;
+}
+.chat-answered-options li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.5rem;
+  margin: 0.25rem 0;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--board-border);
+  border-radius: var(--radius-lg);
+  overflow-wrap: anywhere;
+}
+.chat-answered-options li[data-selected="true"] {
+  border-color: var(--board-link);
+  background: var(--board-needs-human-bg);
+}
+.chat-answer-pair + .chat-answer-pair {
+  margin-top: 0.5rem;
+}
+.chat-quote {
+  display: block;
+  max-width: 100%;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--board-muted-fg);
+  background: transparent;
+  border: 0;
+  border-left: 3px solid var(--board-border);
+  border-radius: 0;
+  padding: 0 0 0 0.5rem;
+  margin-bottom: 0.25rem;
+}

@@ -306,13 +306,20 @@ export function chatMock(ctx: MockContext) {
             ? MOCK_PERMISSION_COMMAND.slice(0, 200)
             : "";
       }
+      const body = prompt
+        ? "確認させてください。"
+        : "# 確認しました\n\n- 状況を見ました";
+      // 問いは、記録した時点の本文の文字数と道具の数を位置に持つ（core と同じ）
+      if (prompt?.kind === "question")
+        prompt.position = {
+          body_chars: Array.from(body).length,
+          activity_count: 1,
+        };
       s.messages.push(
         message(id, now, { role: "owner", body: req.text }),
         message(replyId, now, {
           activity: [tool],
-          body: prompt
-            ? "確認させてください。"
-            : "# 確認しました\n\n- 状況を見ました",
+          body,
           cost_usd: prompt ? 0 : REPLY_COST,
           prompts: prompt ? [prompt] : [],
           state: prompt ? "replying" : "done",

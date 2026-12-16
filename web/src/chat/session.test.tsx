@@ -1,5 +1,6 @@
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -1068,4 +1069,548 @@ it("#1460: 短い会話で既に見えている確認に答えた後も新着に
   } finally {
     spy.restore();
   }
+});
+
+// ---- 答えた後の並び（S3） ----
+
+const answeredQ = (
+  id: number,
+  q: ChatPrompt["questions"][number],
+  answer: string,
+  o: Partial<ChatPrompt> = {},
+): ChatPrompt =>
+  question([q], {
+    id,
+    state: "answered",
+    answer: {
+      decision: null,
+      message: null,
+      answers: { [q.question]: answer },
+    },
+    answered_at: "2026-11-25T00:01:00.000Z",
+    ...o,
+  });
+const pos = (body_chars: number, activity_count: number) => ({
+  body_chars,
+  activity_count,
+});
+const tool = (id: string) => ({
+  id,
+  state: "ok",
+  target: `cmd-${id}`,
+  tool: "Bash",
+});
+// 欄の上から下への、吹き出しと問いの並び
+const order = () =>
+  Array.from(
+    panel()
+      .getByTestId("chat-log")
+      .querySelectorAll<HTMLElement>(
+        "[data-testid='chat-message-orchestrator'], [data-testid='chat-question'], [data-testid='chat-answer']",
+      ),
+  ).map((el) => `${el.dataset.testid}:${(el.textContent ?? "").slice(0, 40)}`);
+
+it("AC-f6802d9e・AC-e85b6e24・AC-af10913e・AC-0cbc29ad: 文1→道具a→問い→回答→文2→道具b→許可の確認→文3 が、問いの上と回答の下に分かれて出る", async () => {
+  chatBody = chatOf({
+    messages: [
+      msg({
+        id: 2,
+        body: "文1\n\n文2\n\n文3",
+        activity: [tool("a"), tool("b")],
+        prompts: [
+          answeredQ(7, single, "案B", { position: pos(2, 1) }),
+          permission({ id: 9, state: "allowed" }),
+        ],
+      }),
+    ],
+  });
+  await open();
+  await panel().findByText("文2");
+  const els = panel()
+    .getByTestId("chat-log")
+    .querySelectorAll<HTMLElement>(
+      "[data-testid='chat-message-orchestrator'], [data-testid='chat-question'], [data-testid='chat-answer']",
+    );
+  expect(Array.from(els).map((e) => e.dataset.testid)).toEqual([
+    "chat-message-orchestrator",
+    "chat-question",
+    "chat-answer",
+    "chat-message-orchestrator",
+  ]);
+  const [before, qrow, ans, after] = Array.from(els);
+  expect(before).toHaveTextContent("文1");
+  expect(before).not.toHaveTextContent("文2");
+  expect(
+    within(before as HTMLElement).getByTestId("chat-activity"),
+  ).toHaveTextContent("1 件");
+  // たたんだ行は勝手に開かない
+  const details = (qrow as HTMLElement).querySelector("details");
+  expect(details).not.toBeNull();
+  expect(details?.open).toBe(false);
+  expect(qrow).toHaveTextContent("回答済みの問い");
+  expect(ans).toHaveTextContent(single.question);
+  expect(ans).toHaveTextContent("案B");
+  expect(ans).not.toHaveTextContent("回答:");
+  expect(after).toHaveTextContent("文2");
+  expect(after).toHaveTextContent("文3");
+  expect(
+    within(after as HTMLElement).getByTestId("chat-activity"),
+  ).toHaveTextContent("1 件");
+  expect(after).toHaveTextContent("許可しました");
+});
+
+it("AC-f640ee1b: 問いの後に文が届いても、問いより前の吹き出しは変わらず、選びかけと書きかけも残る", async () => {
+  const waiting = (body: string) =>
+    replyingWith({
+      body,
+      prompts: [question([single], { id: 7, position: pos(2, 0) })],
+    });
+  chatBody = waiting("前の");
+  await open();
+  const p = await findPrompt();
+  fireEvent.click(within(p).getByRole("radio", { name: ownerText }));
+  fireEvent.change(other(p, single.question), {
+    target: { value: "書きかけ" },
+  });
+  const before = panel().getAllByTestId(
+    "chat-message-orchestrator",
+  )[0] as HTMLElement;
+  const html = before.innerHTML;
+  chatBody = waiting("前の\n\n続きの文");
+  await act(async () => {
+    FakeEventSource.latest.send({
+      type: "workspace_changed",
+      workspace: "alpha",
+    });
+  });
+  await panel().findByText("続きの文");
+  expect(panel().getAllByTestId("chat-message-orchestrator")[0]).toBe(before);
+  expect(before.innerHTML).toBe(html);
+  expect(other(await findPrompt(), single.question)).toHaveValue("書きかけ");
+});
+
+it("AC-303e793e・AC-1755a317・AC-01475727: 問いと回答が 2 回続く返事は順に並び、終わりの文は最後に 1 回だけ、コピーは吹き出しの文だけ", async () => {
+  const writeText = vi.fn(async () => {});
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+  chatBody = chatOf({
+    messages: [
+      msg({
+        id: 2,
+        state: "stopped",
+        body: "一\n\n二\n\n三",
+        prompts: [
+          answeredQ(7, single, "案A", { position: pos(1, 0) }),
+          answeredQ(8, multi, "試験, 画面", { position: pos(4, 0) }),
+        ],
+      }),
+    ],
+  });
+  await open();
+  await panel().findByText("三");
+  const flat = order();
+  expect(flat.map((s) => s.split(":")[0])).toEqual([
+    "chat-message-orchestrator",
+    "chat-question",
+    "chat-answer",
+    "chat-message-orchestrator",
+    "chat-question",
+    "chat-answer",
+    "chat-message-orchestrator",
+  ]);
+  expect(panel().getAllByTestId("chat-state")).toHaveLength(1);
+  expect(flat[6]).toContain("三");
+  const bubbles = panel().getAllByTestId("chat-message-orchestrator");
+  fireEvent.click(
+    within(bubbles[1] as HTMLElement).getByRole("button", {
+      name: "メッセージをコピー",
+    }),
+  );
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith("二"));
+  Reflect.deleteProperty(navigator, "clipboard");
+});
+
+it("AC-bba0155f: 1 件の確認に問いが 2 つあれば、回答は 1 つの吹き出しに、問いの順の引用と答えの組で出る", async () => {
+  chatBody = chatOf({
+    messages: [
+      msg({
+        id: 2,
+        prompts: [
+          question([single, multi], {
+            id: 7,
+            state: "answered",
+            position: pos(0, 0),
+            answer: {
+              decision: null,
+              message: null,
+              answers: {
+                [single.question]: "案B",
+                [multi.question]: "試験, 画面",
+              },
+            },
+          }),
+        ],
+      }),
+    ],
+  });
+  await open();
+  const ans = await panel().findAllByTestId("chat-answer");
+  expect(ans).toHaveLength(1);
+  const quotes = within(ans[0] as HTMLElement).getAllByRole("button");
+  expect(quotes.map((b) => b.textContent)).toEqual([
+    single.question,
+    multi.question,
+  ]);
+  expect(ans[0]).toHaveTextContent("案B");
+  expect(ans[0]).toHaveTextContent("試験, 画面");
+});
+
+it("AC-c6fe13b0・AC-4e801a62・AC-64d374cd: 引用を押すと問いの行が見える位置まで動いてフォーカスが移り、行は開かず、開くと選択肢と選んだものを読める", async () => {
+  const scrolled: Element[] = [];
+  const orig = Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView = function (this: Element) {
+    scrolled.push(this);
+  };
+  try {
+    chatBody = chatOf({
+      messages: [
+        msg({
+          id: 2,
+          body: "前後",
+          prompts: [answeredQ(7, single, "案B", { position: pos(1, 0) })],
+        }),
+      ],
+    });
+    await open();
+    const quote = await panel().findByRole("button", { name: single.question });
+    const summary = screen.getByText("回答済みの問い");
+    fireEvent.click(quote);
+    expect(scrolled).toContain(summary);
+    expect(summary).toHaveFocus();
+    expect((summary.closest("details") as HTMLDetailsElement).open).toBe(false);
+    const row = summary.closest("details") as HTMLElement;
+    expect(row).toHaveTextContent("案A");
+    expect(row).toHaveTextContent("小さく直す");
+    const chosen = row.querySelectorAll("li[data-selected='true']");
+    expect(chosen).toHaveLength(1);
+    expect(chosen[0]).toHaveTextContent("案B");
+  } finally {
+    Element.prototype.scrollIntoView = orig;
+  }
+});
+
+it("AC-7b196e47・AC-20b8a800・AC-b71c01e3: 答えられなかった問いは回答を出さず、その後の文は下に出て、断った問いは返事の最後に出る", async () => {
+  chatBody = chatOf({
+    messages: [
+      msg({
+        id: 2,
+        body: "前後",
+        prompts: [
+          question([single], { id: 7, state: "expired", position: pos(1, 0) }),
+          question([multi], { id: 8, state: "denied" }),
+        ],
+      }),
+    ],
+  });
+  await open();
+  await panel().findByText("後");
+  expect(panel().queryAllByTestId("chat-answer")).toHaveLength(0);
+  const flat = order();
+  expect(flat.map((s) => s.split(":")[0])).toEqual([
+    "chat-message-orchestrator",
+    "chat-question",
+    "chat-message-orchestrator",
+  ]);
+  expect(flat[1]).toContain("答えられませんでした");
+  const last = panel().getAllByTestId(
+    "chat-message-orchestrator",
+  )[1] as HTMLElement;
+  expect(last).toHaveTextContent("後");
+  expect(last).toHaveTextContent("断りました");
+});
+
+it("AC-8507c1dd・AC-d854627a: 位置が無い答えた問いは区切らず、文の全部・道具・たたんだ問い・回答の順で、終わりの文は 1 回だけ", async () => {
+  chatBody = chatOf({
+    messages: [
+      msg({
+        id: 2,
+        state: "stopped",
+        body: "文1\n\n文2",
+        activity: [tool("a")],
+        prompts: [
+          answeredQ(7, single, "案A"),
+          question([multi], {
+            id: 8,
+            state: "answered",
+            answer: {
+              decision: null,
+              message: null,
+              answers: { [multi.question]: "文書" },
+            },
+          }),
+        ],
+      }),
+    ],
+  });
+  await open();
+  await panel().findByText("文2");
+  const flat = order();
+  expect(flat.map((s) => s.split(":")[0])).toEqual([
+    "chat-message-orchestrator",
+    "chat-question",
+    "chat-answer",
+    "chat-question",
+    "chat-answer",
+    "chat-message-orchestrator",
+  ]);
+  const first = panel().getAllByTestId(
+    "chat-message-orchestrator",
+  )[0] as HTMLElement;
+  expect(first).toHaveTextContent("文1");
+  expect(first).toHaveTextContent("文2");
+  expect(within(first).getByTestId("chat-activity")).toBeInTheDocument();
+  expect(
+    panel().getAllByRole("button", { name: single.question }),
+  ).toHaveLength(1);
+  expect(panel().getAllByText("回答済みの問い")).toHaveLength(2);
+  // 終わりの文は、最後の吹き出しにだけ（問いの後に文が無いので、その文だけの吹き出しが付く）
+  expect(panel().getAllByTestId("chat-state")).toHaveLength(1);
+});
+
+it("「回答済みの問い」の見出しに「, 」を含む選択肢と、ほかの答えは、選んだものを正しく示す", async () => {
+  const q2 = {
+    multi_select: true,
+    options: [
+      { label: "a, b", description: "" },
+      { label: "c", description: "" },
+    ],
+    question: "複数？",
+  };
+  chatBody = chatOf({
+    messages: [
+      msg({
+        id: 2,
+        prompts: [answeredQ(7, q2, "a, b, 設定", { position: pos(0, 0) })],
+      }),
+    ],
+  });
+  await open();
+  const row = (await findPrompt()) as HTMLElement;
+  const chosen = Array.from(row.querySelectorAll("li[data-selected='true']"));
+  expect(chosen.map((e) => e.textContent)).toEqual([
+    expect.stringContaining("a, b"),
+    expect.stringContaining("設定"),
+  ]);
+});
+
+// ---- 新着への追従と、回答済みの問いの開け閉め ----
+
+function sizedLog(initial: number) {
+  const log = panel().getByTestId("chat-log");
+  const size = { height: initial, top: 0 };
+  Object.defineProperties(log, {
+    clientHeight: { get: () => 100 },
+    scrollHeight: { get: () => size.height },
+    scrollTop: {
+      get: () => size.top,
+      set: (value: number) => {
+        size.top = Math.min(size.height - 100, value);
+      },
+    },
+  });
+  return size;
+}
+
+it("短い会話で「回答済みの問い」を開いた後も、新着に追従する", async () => {
+  chatBody = replyingWith({
+    body: "前",
+    prompts: [answeredQ(7, single, "案B", { position: pos(1, 0) })],
+  });
+  await open();
+  await panel().findByText("回答済みの問い");
+  const size = sizedLog(100);
+  fireEvent.click(panel().getByText("回答済みの問い"));
+  await waitFor(() =>
+    expect(
+      (
+        panel()
+          .getByText("回答済みの問い")
+          .closest("details") as HTMLDetailsElement
+      ).open,
+    ).toBe(true),
+  );
+  // 開く・閉じる後も下端にいる（scroll イベントは起きない）
+  await new Promise((r) => setTimeout(r, 0));
+  size.height = 500;
+  chatBody = replyingWith({
+    body: "前後に新着",
+    prompts: [answeredQ(7, single, "案B", { position: pos(1, 0) })],
+  });
+  changed();
+  await panel().findByText(/新着/);
+  expect(size.top).toBe(400);
+  expect(
+    panel().queryByRole("button", { name: "最新のメッセージへ ↓" }),
+  ).toBeNull();
+});
+
+it("下端で「回答済みの問い」を開いて閉じた後も、新着に追従する", async () => {
+  chatBody = replyingWith({
+    body: "前",
+    prompts: [answeredQ(7, single, "案B", { position: pos(1, 0) })],
+  });
+  await open();
+  await panel().findByText("回答済みの問い");
+  const size = sizedLog(500);
+  size.top = 400;
+  const summary = panel().getByText("回答済みの問い");
+  const details = summary.closest("details") as HTMLDetailsElement;
+  fireEvent.click(summary);
+  await waitFor(() => expect(details.open).toBe(true));
+  fireEvent.click(summary);
+  await waitFor(() => expect(details.open).toBe(false));
+  await new Promise((r) => setTimeout(r, 0));
+  size.height = 900;
+  chatBody = replyingWith({
+    body: "前後に新着",
+    prompts: [answeredQ(7, single, "案B", { position: pos(1, 0) })],
+  });
+  changed();
+  await panel().findByText(/新着/);
+  expect(size.top).toBe(800);
+});
+
+it("「回答済みの問い」を開くと、推奨の印は札になり、選んだものは示され、回答の吹き出しは記録のまま", async () => {
+  const rec = {
+    multi_select: false,
+    options: [
+      { label: "案A", description: "" },
+      { label: "案B (Recommended)", description: "" },
+      { label: "案C（推奨）", description: "" },
+    ],
+    question: "どれ？",
+  };
+  chatBody = chatOf({
+    messages: [
+      msg({
+        id: 2,
+        body: "前",
+        prompts: [
+          answeredQ(7, rec, "案B (Recommended)", { position: pos(1, 0) }),
+        ],
+      }),
+    ],
+  });
+  await open();
+  const summary = await panel().findByText("回答済みの問い");
+  fireEvent.click(summary);
+  const row = summary.closest("details") as HTMLElement;
+  const items = Array.from(row.querySelectorAll("li"));
+  expect(items[1]).toHaveTextContent("案B");
+  expect(items[1]).not.toHaveTextContent("Recommended");
+  expect(items[1]?.querySelector(".chat-recommended")).toHaveTextContent(
+    "推奨",
+  );
+  expect(items[1]?.dataset.selected).toBe("true");
+  expect(items[2]).not.toHaveTextContent("（推奨）");
+  expect(items[2]?.querySelector(".chat-recommended")).not.toBeNull();
+  expect(items[2]?.dataset.selected).toBe("false");
+  const answer = panel().getByTestId("chat-answer");
+  expect(answer).toHaveTextContent("案B (Recommended)");
+});
+
+it("位置が無い返事と位置を持つ返事が続くとき、後の返事だけが問いの所で分かれる", async () => {
+  chatBody = chatOf({
+    messages: [
+      msg({ id: 2, body: "古い返事", prompts: [answeredQ(7, single, "案A")] }),
+      msg({
+        id: 3,
+        body: "新1新2",
+        prompts: [answeredQ(8, multi, "試験", { position: pos(2, 0) })],
+      }),
+    ],
+  });
+  await open();
+  await panel().findByText(/新1/);
+  const msgs = panel().getAllByTestId("chat-message-orchestrator");
+  // 古い返事は 1 吹き出し（問いの前後で分けない）、後の返事は問いの前後で 2 吹き出し
+  expect(msgs).toHaveLength(3);
+  expect(msgs[0]).toHaveTextContent("古い返事");
+  expect(msgs[1]).toHaveTextContent("新1");
+  expect(msgs[1]).not.toHaveTextContent("新2");
+  expect(msgs[2]).toHaveTextContent("新2");
+});
+
+it("問いの所で分かれた返事が進行中のとき、「返事を待っています…」は最後に 1 回だけ出る", async () => {
+  chatBody = replyingWith({
+    body: "前後",
+    prompts: [answeredQ(7, single, "案B", { position: pos(1, 0) })],
+  });
+  await open();
+  await panel().findByText("後");
+  expect(panel().getAllByText("返事を待っています…")).toHaveLength(1);
+  const states = panel().getAllByTestId("chat-state");
+  expect(states).toHaveLength(1);
+  const all = panel().getAllByTestId("chat-message-orchestrator");
+  expect(all[all.length - 1]).toContainElement(states[0] as HTMLElement);
+});
+
+it("Codex の問い（request_user_input）でも、問いの所で分かれる", async () => {
+  chatBody = chatOf({
+    messages: [
+      msg({
+        id: 2,
+        body: "前後",
+        prompts: [
+          answeredQ(7, single, "案A", {
+            position: pos(1, 0),
+            tool: "request_user_input",
+          }),
+        ],
+      }),
+    ],
+  });
+  await open();
+  await panel().findByText("後");
+  expect(order().map((s) => s.split(":")[0])).toEqual([
+    "chat-message-orchestrator",
+    "chat-question",
+    "chat-answer",
+    "chat-message-orchestrator",
+  ]);
+});
+
+it("途中経過を受けながら読んだ並びと、初めから読み込んだ並びは同じ", async () => {
+  const final = (state: "replying" | "done") =>
+    msg({
+      id: 2,
+      state,
+      body: "前後",
+      activity: [tool("a")],
+      prompts: [answeredQ(7, single, "案B", { position: pos(1, 1) })],
+    });
+  chatBody = chatOf({
+    state: "replying",
+    messages: [
+      msg({ id: 2, state: "replying", body: "前", activity: [tool("a")] }),
+    ],
+  });
+  await open();
+  await panel().findByText("前");
+  chatBody = chatOf({ state: "replying", messages: [final("replying")] });
+  changed();
+  await panel().findByText("後");
+  chatBody = chatOf({ messages: [final("done")] });
+  changed();
+  await waitFor(() =>
+    expect(panel().queryByText("返事を待っています…")).toBeNull(),
+  );
+  const streamed = order();
+  cleanup();
+  FakeEventSource.instances = [];
+  await open();
+  await panel().findByText("後");
+  expect(order()).toEqual(streamed);
 });

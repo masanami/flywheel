@@ -254,7 +254,11 @@ test("#1290: 問いの選択肢を押すと、答えが updatedInput.answers に
   await prompt.getByRole("radio", { name: /案B/ }).check();
   await prompt.getByRole("button", { name: "送る" }).click();
   await expect(prompt).toHaveAttribute("data-state", "answered");
-  await expect(replies(page).nth(0)).toContainText("答えを受けた");
+  // 回答済みの問い・引用つきの回答の下の、新しい返事の吹き出しに続きが出る
+  await expect(replies(page).nth(1)).toContainText("答えを受けた");
+  await expect(panel.getByTestId("chat-answer")).toContainText(
+    "案B (Recommended)",
+  );
   await idle(page);
   expect(answersOf(first.start)).toMatchObject([
     {
@@ -267,6 +271,97 @@ test("#1290: 問いの選択肢を押すと、答えが updatedInput.answers に
       },
     },
   ]);
+});
+
+// 「並びを流す」の会話の並び（文1・道具a｜問い｜回答｜文2・文3・道具b・許可の確認）。
+async function expectFlowOrder(panel: Locator) {
+  const order = async () =>
+    panel
+      .getByTestId("chat-log")
+      .locator(
+        "[data-testid='chat-message-orchestrator'], [data-testid='chat-question'], [data-testid='chat-answer']",
+      )
+      .evaluateAll((els) =>
+        els.map((e) => ({
+          kind: e.getAttribute("data-testid"),
+          text: (e.textContent ?? "").replace(/\s+/g, " "),
+        })),
+      );
+  {
+    const got = await order();
+    expect(got.map((g) => g.kind)).toEqual([
+      "chat-message-orchestrator",
+      "chat-question",
+      "chat-answer",
+      "chat-message-orchestrator",
+    ]);
+    const [before, , answer, after] = got;
+    expect(before?.text).toContain("文1");
+    expect(before?.text).toContain("使った道具（1 件）");
+    expect(before?.text).not.toContain("文2");
+    expect(answer?.text).toContain("どちらにする？");
+    expect(answer?.text).toContain("案A");
+    expect(after?.text).toContain("文2");
+    expect(after?.text).toContain("文3");
+    expect(after?.text).toContain("使った道具（1 件）");
+    expect(after?.text).toContain("許可しました");
+    expect(after?.text).not.toContain("文1");
+  }
+}
+
+test("S3: 文1→道具a→問い→回答→文2→道具b→許可の確認→文3 の並びで、問いの前後に分かれて出て、読み直しても同じ", async ({
+  page,
+}) => {
+  const panel = await openFresh(page);
+  await send(page, "並びを流す");
+  const question = panel.getByTestId("chat-question");
+  await expect(question).toContainText("どちらにする？");
+  await question.getByRole("radio", { name: /案A/ }).check();
+  await question.getByRole("button", { name: "送る" }).click();
+  const permission = panel
+    .getByTestId("chat-message-orchestrator")
+    .getByTestId("chat-prompt");
+  await expect(permission).toContainText("許可の確認");
+  await permission.getByRole("button", { name: "許可する" }).click();
+  await idle(page);
+
+  const check = () => expectFlowOrder(panel);
+  await check();
+  await page.reload();
+  await expect(panel.getByTestId("chat-answer")).toBeVisible();
+  await check();
+});
+
+test("S3: 閉じた会話を「続ける」で開いた後も、文・問い・回答・続きの文が同じ順で見える", async ({
+  page,
+}) => {
+  const panel = await openFresh(page);
+  await send(page, "並びを流す");
+  const question = panel.getByTestId("chat-question");
+  await expect(question).toContainText("どちらにする？");
+  await question.getByRole("radio", { name: /案A/ }).check();
+  await question.getByRole("button", { name: "送る" }).click();
+  await panel
+    .getByTestId("chat-prompt")
+    .filter({ hasText: "許可の確認" })
+    .getByRole("button", { name: "許可する" })
+    .click();
+  await idle(page);
+  await expectFlowOrder(panel);
+  await (await menuItem(panel, "新しい会話")).click();
+  await expect(panel.getByTestId("chat-message-owner")).toHaveCount(0);
+  await send(page, "別の相談");
+  await engineLine(page, 0);
+  await idle(page);
+  await openSessionList(page);
+  await sessionRows(page)
+    .filter({ hasText: "並びを流す" })
+    // 前の試験の同じ発言の会話も残るので、新しい順の先頭（この試験の会話）を選ぶ
+    .first()
+    .getByRole("button", { name: "続ける" })
+    .click();
+  await expect(panel.getByTestId("chat-answer")).toBeVisible();
+  await expectFlowOrder(panel);
 });
 
 const sessionRows = (page: Page) =>
