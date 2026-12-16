@@ -226,7 +226,16 @@ func newHandler(port int, fleet *Fleet, checks *checkCache, hub *eventHub, done 
 		writeError(w, http.StatusNotFound, CodeNotFound, "not found")
 	}
 	mux.Handle("/", uiHandler(uiFS(), notFound, token))
-	return guard(port, csrfGuard(token, mux))
+	// 試作を配る口は、ServeMux のパスの整え（`..` や `//` を含むパスの転送）より前で受ける。guard と csrfGuard は通る。
+	protos := prototypeHandler(fleet)
+	top := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, prototypesPrefix) {
+			protos(w, r)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+	return guard(port, csrfGuard(token, top))
 }
 
 // guard は Host と Origin を検査し、許可されない要求を core（next）を
