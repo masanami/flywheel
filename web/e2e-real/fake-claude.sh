@@ -62,7 +62,7 @@ while IFS= read -r line; do
       printf '%s\n' '{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"rm -rf build","description":"d"}}}'
       answered ;;
     *問いを出す*)
-      printf '%s\n' '{"type":"control_request","request_id":"q1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","requires_user_interaction":true,"input":{"questions":[{"question":"どちらにする？","header":"h","options":[{"label":"案A","description":"a"},{"label":"案B","description":"b"}],"multiSelect":false}]}}}'
+      printf '%s\n' '{"type":"control_request","request_id":"q1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","requires_user_interaction":true,"input":{"questions":[{"question":"どちらにする？","header":"h","options":[{"label":"案A","description":"a"},{"label":"案B (Recommended)","description":"b"}],"multiSelect":false}]}}}'
       answered ;;
     *)
       printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t'$m'","name":"Bash","input":{"command":"flywheel status"}}]}}'

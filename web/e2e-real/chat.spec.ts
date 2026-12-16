@@ -251,7 +251,8 @@ test("#1290: 問いの選択肢を押すと、答えが updatedInput.answers に
   const first = await engineLine(page, 0);
   const prompt = panel.getByTestId("chat-prompt");
   await expect(prompt).toHaveAttribute("data-state", "pending");
-  await prompt.getByRole("button", { name: "案B" }).click();
+  await prompt.getByRole("radio", { name: /案B/ }).check();
+  await prompt.getByRole("button", { name: "送る" }).click();
   await expect(prompt).toHaveAttribute("data-state", "answered");
   await expect(replies(page).nth(0)).toContainText("答えを受けた");
   await idle(page);
@@ -261,7 +262,7 @@ test("#1290: 問いの選択肢を押すと、答えが updatedInput.answers に
         request_id: "q1",
         response: {
           behavior: "allow",
-          updatedInput: { answers: { "どちらにする？": "案B" } },
+          updatedInput: { answers: { "どちらにする？": "案B (Recommended)" } },
         },
       },
     },
