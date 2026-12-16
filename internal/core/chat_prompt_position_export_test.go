@@ -76,7 +76,7 @@ func TestChatPromptPosition_ExportImportRoundTrip(t *testing.T) {
 }
 
 // seedLegacyChat は版 v（65〜76）のストアに、答えた問いと許可の確認のある開いた会話を置く。位置の列は無い。
-func seedLegacyChat(t *testing.T, ws string, db *store.DB) {
+func seedLegacyChat(t *testing.T, db *store.DB) {
 	t.Helper()
 	const at = "2026-11-22T00:00:00.000Z"
 	err := db.Write(context.Background(), func(tx *sql.Tx) error {
@@ -116,7 +116,7 @@ func TestChatPromptPosition_LegacyExportsStillImport(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			seedLegacyChat(t, ws, db)
+			seedLegacyChat(t, db)
 			data := mustExport(t, &Store{db: db, workspace: ws})
 			if err := db.Close(); err != nil {
 				t.Fatal(err)
