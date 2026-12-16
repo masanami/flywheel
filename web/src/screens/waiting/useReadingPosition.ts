@@ -178,7 +178,12 @@ export function useReadingPosition(
       s.userScrolled = true;
     };
     const key = (e: KeyboardEvent) => {
-      if (SCROLL_KEYS.has(e.key) && !isEditable(e.target)) user(e);
+      if (!SCROLL_KEYS.has(e.key) || isEditable(e.target)) return;
+      // フォーカスがどこにも無い（対象が body・html）ときは、ブラウザが最後に押した場所の枠を送る。
+      // 対象から枠をたどれないので、枠への操作とみなす。
+      if (e.target === document.body || e.target === document.documentElement)
+        s.userScrolled = true;
+      else user(e);
     };
     const press = (e: Event) => {
       const list = listRef.current;

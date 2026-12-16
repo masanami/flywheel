@@ -141,6 +141,72 @@ for (const vp of viewports) {
         .toBeLessThan(TOLERANCE);
     });
 
+    test("本文の文章を押してフォーカスを外し、キーで送った後は、中身が伸びても合わせ直さない", async ({
+      page,
+    }) => {
+      const target = row(page, "C-3");
+      await target.locator(".waiting-head").click();
+      await expect
+        .poll(async () => Math.abs((await headOffset(page, "C-3")) - 8))
+        .toBeLessThan(TOLERANCE);
+      await target.locator(".waiting-body").click({ position: { x: 4, y: 4 } });
+      await page.evaluate(() =>
+        (document.activeElement as HTMLElement)?.blur(),
+      );
+      await page.keyboard.press("PageDown");
+      await expect
+        .poll(async () => (await headOffset(page, "C-3")) < -40)
+        .toBe(true);
+      await settled(page);
+      const moved = await headOffset(page, "C-3");
+      await growBody(page, "C-3", 1200);
+      await expect(page.locator(".waiting-body >> div").last()).toBeAttached();
+      await expect
+        .poll(async () => Math.abs((await headOffset(page, "C-3")) - moved))
+        .toBeLessThan(TOLERANCE);
+    });
+
+    test("キーで送った後に上へ新しい待ちが増えても、見出しの位置が変わらない", async ({
+      page,
+    }) => {
+      const target = row(page, "C-3");
+      await target.locator(".waiting-head").click();
+      await target.locator(".waiting-body").click({ position: { x: 4, y: 4 } });
+      await page.evaluate(() =>
+        (document.activeElement as HTMLElement)?.blur(),
+      );
+      await page.keyboard.press("PageDown");
+      await expect
+        .poll(async () => (await headOffset(page, "C-3")) < -40)
+        .toBe(true);
+      await settled(page);
+      const before = await headOffset(page, "C-3");
+      await page.evaluate(async () => {
+        const path = "/src/api/client.ts";
+        const { api } = (await import(path)) as { api: ApiClient };
+        const response = await api.needsHuman();
+        const alpha = response.workspaces.find((w) => w.name === "alpha");
+        const plan = alpha?.needs_human.challenges.find(
+          (c) => c.status === "awaiting_plan_approval",
+        );
+        if (!alpha || !plan) throw new Error("種がありません");
+        alpha.needs_human.challenges.push({
+          ...plan,
+          id: "C-901",
+          title: "いま増えた計画",
+          wait_started_at: "2026-10-12T08:59:00Z",
+        });
+        api.needsHuman = async () => response;
+      });
+      await page.clock.fastForward(60_000);
+      await expect(
+        page.getByTestId("waiting-rows").locator(":scope > li"),
+      ).toHaveCount(10);
+      await expect
+        .poll(async () => Math.abs((await headOffset(page, "C-3")) - before))
+        .toBeLessThan(TOLERANCE / 2);
+    });
+
     test("上へ新しい待ちが増えても、開いた項目の見出しの位置と書きかけの入力が変わらない", async ({
       page,
     }) => {
