@@ -62,9 +62,9 @@ func (f *chkFixture) assertWaits(t *testing.T) {
 	if len(res.Items) != 0 || len(res.NotStarted) != 1 || res.NotStarted[0].Reason != NotStartedWaitingExternal {
 		t.Fatalf("result = %+v, want one waiting_external", res)
 	}
-	// 上げるフローはレビュー待ちで止まっているので、サイクルの中で待っても解けない。
-	if roundWaitsForChecks([]CyclePhaseResult{{NotStarted: res.NotStarted}}) {
-		t.Error("the wait keeps the cycle rounds running, want it not counted as a check wait")
+	// 待ち始めた回りでサイクルを終えず、次の回りの状態の確認で読み直す。
+	if !roundWaitsForChecks([]CyclePhaseResult{{NotStarted: res.NotStarted}}) {
+		t.Error("the first wait ends the cycle rounds, want it counted as a check wait so that the next round re-reads the request")
 	}
 	if !strings.Contains(res.NotStarted[0].Detail, upPRURL) || !strings.Contains(res.NotStarted[0].Detail, "ext-1") {
 		t.Errorf("detail = %q, want the PR and the external run", res.NotStarted[0].Detail)
@@ -213,11 +213,83 @@ func TestPromotionGate_OnlyTheHeadOfThePromotionPRIsCompared(t *testing.T) {
 		{URL: upPRURL, State: "open", HeadSHA: promoHeadB},
 		{URL: "https://github.com/o/r/pull/8", State: "open", HeadSHA: promoHeadA},
 	}
-	ns := promotionGateWait("C-1", rec, prs)
-	if ns == nil || !strings.Contains(ns.Detail, upPRURL) || strings.Contains(ns.Detail, promoHeadA+"）で通った") {
+	ns, question := promotionGateWait("C-1", rec, prs)
+	if ns == nil || question != "" || !strings.Contains(ns.Detail, upPRURL) || strings.Contains(ns.Detail, promoHeadA+"）で通った") {
 		t.Fatalf("wait = %+v, want a wait for the head of the promotion PR", ns)
 	}
 	if got := formatPromotionGateSection(rec, prs); !strings.Contains(got, "一致しない") || strings.Contains(got, "根拠にしてよい") {
 		t.Errorf("section = %q, want it not to match", got)
+	}
+}
+
+// 待ち始めた後に上げる依頼を読み直しても、レビュー待ちのまま先頭の記録が届いていなければ、黙って待ち続けず、操作を閉じて保留にする。
+// 残った上げる依頼は次の状態の確認が取り消し、回答の後に始め直す（flywheel#1961）。
+func TestChallengeCheck_PromotionGateThatWontArriveHoldsAndRestartsAfterTheAnswer(t *testing.T) {
+	t.Parallel()
+	f := newPromoFixture(t, true, promoPass(promoHeadA), promoHeadB)
+	f.assertWaits(t)
+
+	// 読み直す前にもう一度確かめても、保留にしない（届くかどうかは、まだ分からない）。読めないまま回りを続ける理由にもしない。
+	res := f.verify(t)
+	if n := f.count(t, `SELECT COUNT(*) FROM hold`); n != 0 {
+		t.Fatalf("holds = %d before the re-read, want 0", n)
+	}
+	if roundWaitsForChecks([]CyclePhaseResult{{NotStarted: res.NotStarted}}) {
+		t.Error("a wait without a re-read keeps the rounds running")
+	}
+
+	f.promoRead(t, promoPass(promoHeadA))
+	calls := len(f.j5.j5Inputs)
+	f.verify(t)
+	if len(f.j5.j5Inputs) != calls {
+		t.Error("J5 was invoked on a head without a passing record")
+	}
+	reason, from, task, question := f.hold(t)
+	if reason != string(holdReasonContractStopped) || from != string(StatusInProgress) || task.Valid {
+		t.Errorf("hold = %q from %q task %v, want contract_stopped from in_progress without a task", reason, from, task)
+	}
+	for _, want := range []string{upPRURL, promoHeadB, promoHeadA, "検査をやり直す"} {
+		if !strings.Contains(question, want) {
+			t.Errorf("question lacks %q: %s", want, question)
+		}
+	}
+	if n := f.count(t, `SELECT COUNT(*) FROM hold WHERE stop_kind = ? AND supervisor_state = ?`, string(StopKindDelegateStopped), string(SupervisorStatePending)); n != 1 {
+		t.Errorf("holds for the supervisor = %d, want 1", n)
+	}
+	if n := f.count(t, `SELECT COUNT(*) FROM operation WHERE state = ? AND closed_reason = ?`, string(OperationStateClosed), string(ClosedReasonSuperseded)); n != 1 {
+		t.Errorf("closed release operations = %d, want 1", n)
+	}
+
+	f.client.cancelOut = contractOut(ContractStateCancelled, nil, nil)
+	f.runDelegationStage(t, nil)
+	if len(f.client.cancels) != 1 || !f.reflectEnded(t) {
+		t.Fatalf("cancels = %v, ended = %v; want the stale request cancelled by the next read", f.client.cancels, f.reflectEnded(t))
+	}
+	if n := len(f.reflectStarts()); n != 1 {
+		t.Errorf("commands.reflect calls = %d before the answer, want 1", n)
+	}
+	f.answerLatestHold(t, f.id, "やり直す")
+	f.runDelegationStage(t, nil)
+	if n := len(f.reflectStarts()); n != 2 {
+		t.Errorf("commands.reflect calls = %d after the answer, want 2 (the request starts over and checks the new head)", n)
+	}
+}
+
+// 待っている間に上げるフローが動いていれば（検査の途中など）、読み直しても保留にせず待つ。
+func TestChallengeCheck_PromotionGateKeepsWaitingWhileTheRequestRuns(t *testing.T) {
+	t.Parallel()
+	f := newPromoFixture(t, true, promoPass(promoHeadA), promoHeadB)
+	f.assertWaits(t)
+	f.readWith(t, contractOut(ContractStateRunning, nil, nil))
+	if n := f.count(t, `SELECT promotion_awaited FROM contract_run WHERE kind = 'reflect'`); n != int(promotionAwaited) {
+		t.Errorf("promotion_awaited = %d after a running read, want %d (no re-read at the review yet)", n, promotionAwaited)
+	}
+	f.promoRead(t, promoPass(promoHeadB))
+	f.verify(t)
+	if got := f.statusOf(t, f.id); got != StatusAwaitingCompletionApproval {
+		t.Errorf("status = %s, want awaiting_completion_approval", got)
+	}
+	if n := f.count(t, `SELECT COUNT(*) FROM hold`); n != 0 {
+		t.Errorf("holds = %d, want 0", n)
 	}
 }
