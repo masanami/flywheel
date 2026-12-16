@@ -10,7 +10,7 @@ import {
   NO_VALUE_TEXT,
 } from "./words.ts";
 
-// 実績の表の列と値の書き方。「比較」のタブの表と、詳細の「実績」のタブのバージョンの表が共有する（仕様 flow-metrics.md の 4-2）。
+// 実績の表の列と値の書き方。上の「実績」のタブの表と、詳細の「実績」のタブのバージョンの表が共有する（仕様 flow-metrics.md の 4-2）。
 
 type Definitions = FlowMetricsResponse["definitions"];
 
@@ -129,7 +129,7 @@ export const METRICS_COLUMNS: Column[] = [
   },
 ];
 
-// バージョンの表。flowCell を渡すと、先頭に「フロー」の列を足す（比較のタブ）。
+// バージョンの表。flowCell を渡すと、先頭に「フロー」の列を足す（上の「実績」のタブ）。
 export function MetricsVersionsTable({
   versions,
   definitions,

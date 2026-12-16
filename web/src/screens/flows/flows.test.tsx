@@ -219,13 +219,13 @@ it("AC-56a7fefd: 上の帯の「目標と優先度」と「設定」の間に「
   );
 });
 
-it("AC-dfb922ea・AC-c7c2bc54・AC-56043bcf: タブは 一覧・詳細・比較・ベンチマーク の順で、開いたときは一覧を選び、頭に説明が出る", async () => {
+it("AC-dfb922ea・AC-c7c2bc54・AC-56043bcf: タブは 一覧・詳細・実績・ベンチマーク の順で、開いたときは一覧を選び、頭に説明が出る", async () => {
   const root = await open();
   const tabs = within(root).getAllByRole("tab");
   expect(tabs.map((t) => t.textContent)).toEqual([
     "一覧",
     "詳細",
-    "比較",
+    "実績",
     "ベンチマーク",
   ]);
   expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual([
@@ -242,7 +242,7 @@ it("AC-dfb922ea・AC-c7c2bc54・AC-56043bcf: タブは 一覧・詳細・比較�
   ).toBeInTheDocument();
 });
 
-it("AC-9299940e: 「比較」は実績の表で、「ベンチマーク」はまだ無い文の代わりに 3 つの節が出る", async () => {
+it("AC-9299940e: 「実績」は実績の表で、「ベンチマーク」はまだ無い文の代わりに 3 つの節が出る", async () => {
   const root = await open("#/a/alpha/flows", SAMPLE, {
     "/api/v1/workspaces/alpha/flow-metrics": {
       definitions: {},
@@ -258,7 +258,7 @@ it("AC-9299940e: 「比較」は実績の表で、「ベンチマーク」はま
       tables: [],
     },
   });
-  fireEvent.click(within(root).getByRole("tab", { name: "比較" }));
+  fireEvent.click(within(root).getByRole("tab", { name: "実績" }));
   expect(
     await within(root).findByTestId("flow-compare-empty"),
   ).toBeInTheDocument();
@@ -282,7 +282,7 @@ it("AC-bf3eb13a: フローを選ばずに「詳細」を開くと、一覧か系
   );
 });
 
-it("AC-4617c698: どのタブ（一覧・系統樹・詳細・比較・ベンチマーク）にも、フローを選ぶドロップダウンは無い", async () => {
+it("AC-4617c698: どのタブ（一覧・系統樹・詳細・実績・ベンチマーク）にも、フローを選ぶドロップダウンは無い", async () => {
   const root = await open();
   const noDropdown = () => {
     expect(
@@ -296,7 +296,7 @@ it("AC-4617c698: どのタブ（一覧・系統樹・詳細・比較・ベンチ
   fireEvent.click(within(root).getByRole("button", { name: "系統樹" }));
   await within(root).findByTestId("flow-tree");
   noDropdown();
-  for (const name of ["詳細", "比較", "ベンチマーク"]) {
+  for (const name of ["詳細", "実績", "ベンチマーク"]) {
     fireEvent.click(within(root).getByRole("tab", { name }));
     await waitFor(() =>
       expect(within(root).getByRole("tab", { name })).toHaveAttribute(
