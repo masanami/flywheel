@@ -9,6 +9,7 @@ import type {
 import { ErrorText } from "../parts/ErrorText.tsx";
 import { errorText } from "./errorText.ts";
 import { splitRecommended } from "./optionLabel.ts";
+import { pickedOf } from "./segments.ts";
 import {
   CHAT_PROMPT_NOT_PENDING_TEXT,
   CHAT_PROMPT_RESULT_TEXTS,
@@ -59,13 +60,19 @@ export function PromptView({
 
   return (
     <div
-      className="chat-prompt"
+      className={
+        prompt.state === "answered" && prompt.kind === "question"
+          ? "chat-prompt chat-prompt-answered"
+          : "chat-prompt"
+      }
       data-testid="chat-prompt"
       data-prompt-id={prompt.id}
       data-kind={prompt.kind}
       data-state={prompt.state}
     >
-      {prompt.state !== "pending" ? (
+      {prompt.state === "answered" && prompt.kind === "question" ? (
+        <AnsweredQuestion prompt={prompt} />
+      ) : prompt.state !== "pending" ? (
         <PromptResult prompt={prompt} />
       ) : prompt.kind === "question" ? (
         <QuestionForm
@@ -82,21 +89,82 @@ export function PromptView({
   );
 }
 
-function PromptResult({ prompt }: { prompt: ChatPrompt }) {
-  const answers = prompt.answer?.answers;
-  if (prompt.state === "answered" && answers) {
-    // 問いの並びの順に出す（答えの対応の並びは決まらない）
-    return (
-      <dl>
-        {prompt.questions.map((q) => (
-          <div key={q.question}>
-            <dt>{q.question}</dt>
-            <dd>回答: {answers[q.question]}</dd>
+// 答えた問い。「回答済みの問い」の 1 行にたたむ（開けると、問いの文・すべての選択肢・選んだもの）。
+// たたんだ行（summary）は、回答の吹き出しの引用が移すフォーカスの先で、勝手には開かない。
+function AnsweredQuestion({ prompt }: { prompt: ChatPrompt }) {
+  const answers = prompt.answer?.answers ?? {};
+  return (
+    <details className="chat-answered">
+      <summary data-prompt-summary={prompt.id}>回答済みの問い</summary>
+      {prompt.questions.map((q) => {
+        const picked = pickedOf(q, answers[q.question] ?? "");
+        return (
+          <div key={q.question} className="chat-answered-question">
+            <p>
+              <b>{q.question}</b>
+            </p>
+            <ul className="chat-answered-options">
+              {q.options.map((o, i) => (
+                // 同じ見出しが並びうるので、位置が識別になる
+                // biome-ignore lint/suspicious/noArrayIndexKey: 見出しは重複しうる
+                <li key={i} data-selected={picked.options[i]}>
+                  <b>{o.label}</b>
+                  {picked.options[i] ? (
+                    <span className="chat-prompt-badge">選んだもの</span>
+                  ) : null}
+                  {o.description !== "" ? (
+                    <span className="chat-prompt-description">
+                      {o.description}
+                    </span>
+                  ) : null}
+                </li>
+              ))}
+              {picked.other !== null ? (
+                <li data-selected={true} data-other="true">
+                  <b>ほかの答え: {picked.other}</b>
+                  <span className="chat-prompt-badge">選んだもの</span>
+                </li>
+              ) : null}
+            </ul>
+          </div>
+        );
+      })}
+    </details>
+  );
+}
+
+// 回答の吹き出し。問いの文を引用し（押すと元の問いの行へ移る）、その下に答えを記録のまま出す。
+export function AnswerBubble({ prompt }: { prompt: ChatPrompt }) {
+  const answers = prompt.answer?.answers ?? {};
+  const jump = (id: number) => {
+    const row = document.querySelector<HTMLElement>(
+      `[data-prompt-summary="${id}"]`,
+    );
+    if (!row) return;
+    row.scrollIntoView?.({ block: "nearest" });
+    row.focus({ preventScroll: true });
+  };
+  return (
+    <>
+      {prompt.questions
+        .filter((q) => answers[q.question] !== undefined)
+        .map((q) => (
+          <div key={q.question} className="chat-answer-pair">
+            <button
+              type="button"
+              className="chat-quote"
+              onClick={() => jump(prompt.id)}
+            >
+              {q.question}
+            </button>
+            <p className="chat-owner-body">{answers[q.question]}</p>
           </div>
         ))}
-      </dl>
-    );
-  }
+    </>
+  );
+}
+
+function PromptResult({ prompt }: { prompt: ChatPrompt }) {
   const message = prompt.answer?.message;
   return (
     <p>
