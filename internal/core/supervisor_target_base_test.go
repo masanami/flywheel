@@ -151,4 +151,23 @@ func TestTargetBase_LinkOutsideTheWorkspaceIsNotCounted(t *testing.T) {
 	if targetBaseBasisCounts(root, ".flywheel/repos/r", ".flywheel/repos/r/link.txt") {
 		t.Error("a link that leaves the workspace must not count")
 	}
+
+	// 絶対パスの `..` は、リンクを解決する前に畳まない。畳むと、外の場所や存在しない場所が、元のクローンの Makefile に見える。
+	if err := os.WriteFile(filepath.Join(base, "Makefile"), []byte("lint:"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Dir(outside), filepath.Join(base, "dir")); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{base + "/dir/../Makefile", base + "/missing/../Makefile"} {
+		if targetBaseBasisCounts(root, ".flywheel/repos/r", p) {
+			t.Errorf("child basis %s must not count", p)
+		}
+		if specBasisCounts(root, specBasisScope{TargetBase: ".flywheel/repos/r"}, p) {
+			t.Errorf("spec basis %s must not count", p)
+		}
+	}
+	if !targetBaseBasisCounts(root, ".flywheel/repos/r", base+"/Makefile") {
+		t.Error("the absolute path of a file in the base clone must count (the control)")
+	}
 }

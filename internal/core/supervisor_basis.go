@@ -102,7 +102,7 @@ func targetBaseOfWorkDir(root string, conn *ConnectorsDeclaration, workDir strin
 		return ""
 	}
 	for _, r := range conn.Repos {
-		if r.Slots.Base != "" && inWorkspace(root, r.Slots.Base) == filepath.Clean(workDir) {
+		if r.Slots.Base != "" && filepath.Clean(inWorkspace(root, r.Slots.Base)) == filepath.Clean(workDir) {
 			return r.Slots.Base
 		}
 	}
@@ -110,9 +110,10 @@ func targetBaseOfWorkDir(root string, conn *ConnectorsDeclaration, workDir strin
 }
 
 // inWorkspace は、p が絶対パスならそのまま、相対ならワークスペースの根 root からのパスにする。
+// 絶対パスの `..` は、ここでは畳まない（リンクを解決する前に畳むと、リンクの先から戻る書き方や、存在しない要素を挟む書き方が、中のファイルに見える）。
 func inWorkspace(root, p string) string {
 	if filepath.IsAbs(p) {
-		return filepath.Clean(p)
+		return p
 	}
 	return filepath.Join(root, p)
 }
