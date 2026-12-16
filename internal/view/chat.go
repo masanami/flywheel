@@ -212,19 +212,24 @@ func FromChat(c *core.Chat) ChatResponse {
 		}
 	}
 	for _, m := range c.Messages {
-		vm := ChatMessage{
-			Activity: make([]ChatActivity, 0, len(m.Activity)), Body: m.Body, CostUSD: m.CostUSD,
-			CreatedAt: FormatTimestamp(m.CreatedAt), Delivery: string(m.Delivery), ID: m.ID, Prompts: fromChatPrompts(m.Prompts), Role: string(m.Role), State: string(m.State),
-		}
-		for _, a := range m.Activity {
-			vm.Activity = append(vm.Activity, ChatActivity{ID: a.ID, State: string(a.State), Target: a.Target, Tool: a.Tool})
-		}
-		if m.Viewing != nil {
-			vm.Viewing = &ChatViewing{ChallengeID: nullable(m.Viewing.ChallengeID), TaskID: nullable(m.Viewing.TaskID), Title: nullable(m.Viewing.Title)}
-		}
-		out.Messages = append(out.Messages, vm)
+		out.Messages = append(out.Messages, FromChatMessage(m))
 	}
 	return out
+}
+
+// FromChatMessage は会話の取得と待ちを知らせたときの応答に共通の発言を返す。
+func FromChatMessage(m core.ChatMessage) ChatMessage {
+	vm := ChatMessage{
+		Activity: make([]ChatActivity, 0, len(m.Activity)), Body: m.Body, CostUSD: m.CostUSD,
+		CreatedAt: FormatTimestamp(m.CreatedAt), Delivery: string(m.Delivery), ID: m.ID, Prompts: fromChatPrompts(m.Prompts), Role: string(m.Role), State: string(m.State),
+	}
+	for _, a := range m.Activity {
+		vm.Activity = append(vm.Activity, ChatActivity{ID: a.ID, State: string(a.State), Target: a.Target, Tool: a.Tool})
+	}
+	if m.Viewing != nil {
+		vm.Viewing = &ChatViewing{ChallengeID: nullable(m.Viewing.ChallengeID), TaskID: nullable(m.Viewing.TaskID), Title: nullable(m.Viewing.Title)}
+	}
+	return vm
 }
 
 // ToCore は入力を core の答えへ変換する（形の検査は core が行う）。
@@ -302,4 +307,18 @@ func FromChatTranscript(entries []core.ChatTranscriptEntry) ChatTranscriptRespon
 		out.Entries = append(out.Entries, v)
 	}
 	return out
+}
+
+// ChatWaitingRequest は POST …/chat/waiting の入力。取得できなかった場合だけ waiting は null。
+type ChatWaitingRequest struct {
+	Returned bool              `json:"returned,omitempty"`
+	Waiting  []ChatWaitingItem `json:"waiting" ts:"nullable"`
+}
+
+// ChatWaitingItem は画面が人の判断待ちと判定した 1 件。
+type ChatWaitingItem struct {
+	ChallengeID    *string `json:"challenge_id"`
+	ChallengeTitle *string `json:"challenge_title"`
+	Key            string  `json:"key"`
+	KindLabel      string  `json:"kind_label"`
 }

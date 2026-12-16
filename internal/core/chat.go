@@ -715,45 +715,50 @@ func (s *Store) RecordChatFlywheelMessage(ctx context.Context, text, engine stri
 		return nil, ErrValidation
 	}
 	var msg *ChatMessage
-	err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		t := s.currentTime()
-		now := formatTimestamp(t)
-		sess, err := openChatSession(ctx, tx)
-		if err != nil {
-			return err
-		}
-		if sess == nil {
-			id, err := newLowercaseUUIDv4()
-			if err != nil {
-				return err
-			}
-			res, err := tx.ExecContext(ctx, `INSERT INTO chat_session (engine_session, engine_started, started_at, engine) VALUES (?, 0, ?, ?)`, id, now, engine)
-			if err != nil {
-				return err
-			}
-			sid, err := res.LastInsertId()
-			if err != nil {
-				return err
-			}
-			sess = &ChatSession{ID: sid}
-		} else if err := requireNoReply(ctx, tx, sess.ID); err != nil {
-			return err
-		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO chat_message (session_id, role, body, state, created_at, ended_at) VALUES (?, ?, ?, ?, ?, ?)`,
-			sess.ID, string(ChatRoleFlywheel), text, string(ChatStateDone), now, now)
-		if err != nil {
-			return err
-		}
-		mid, err := res.LastInsertId()
-		if err != nil {
-			return err
-		}
-		msg = &ChatMessage{ID: mid, SessionID: sess.ID, Role: ChatRoleFlywheel, Body: text, State: ChatStateDone,
-			Activity: []ChatActivity{}, Prompts: []ChatPrompt{}, CreatedAt: t, EndedAt: &t}
-		return nil
+	err := s.chatWrite(ctx, func(tx *sql.Tx) error {
+		var err error
+		msg, err = s.recordChatFlywheelMessage(ctx, tx, text, engine)
+		return err
 	})
 	if err != nil {
-		return nil, classifyReadWriteErr(err)
+		return nil, err
 	}
 	return msg, nil
+}
+
+func (s *Store) recordChatFlywheelMessage(ctx context.Context, tx *sql.Tx, text, engine string) (*ChatMessage, error) {
+	t := s.currentTime()
+	now := formatTimestamp(t)
+	sess, err := openChatSession(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	if sess == nil {
+		id, err := newLowercaseUUIDv4()
+		if err != nil {
+			return nil, err
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO chat_session (engine_session, engine_started, started_at, engine) VALUES (?, 0, ?, ?)`, id, now, engine)
+		if err != nil {
+			return nil, err
+		}
+		sid, err := res.LastInsertId()
+		if err != nil {
+			return nil, err
+		}
+		sess = &ChatSession{ID: sid}
+	} else if err := requireNoReply(ctx, tx, sess.ID); err != nil {
+		return nil, err
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO chat_message (session_id, role, body, state, created_at, ended_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		sess.ID, string(ChatRoleFlywheel), text, string(ChatStateDone), now, now)
+	if err != nil {
+		return nil, err
+	}
+	mid, err := res.LastInsertId()
+	if err != nil {
+		return nil, err
+	}
+	return &ChatMessage{ID: mid, SessionID: sess.ID, Role: ChatRoleFlywheel, Body: text, State: ChatStateDone,
+		Activity: []ChatActivity{}, Prompts: []ChatPrompt{}, CreatedAt: t, EndedAt: &t}, nil
 }

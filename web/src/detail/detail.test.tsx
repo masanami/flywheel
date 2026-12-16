@@ -2098,7 +2098,11 @@ it("#1574: 課題の詳細の頭の計画の承認にも「却下」があり、
     "計画を却下しました。",
   );
   expect(
-    JSON.parse(requests.find((r) => r.method === "POST")?.body ?? ""),
+    JSON.parse(
+      requests.find(
+        (r) => r.method === "POST" && r.url === `${BASE}/challenges/C-1/reject`,
+      )?.body ?? "",
+    ),
   ).toEqual({ version: 4, reason: "別の方針にする" });
 
   cleanup();
@@ -2156,7 +2160,11 @@ it("#1649: 課題の詳細の頭の改修の提案には「却下」もあり、
     "計画を却下しました。",
   );
   expect(
-    JSON.parse(requests.find((r) => r.method === "POST")?.body ?? ""),
+    JSON.parse(
+      requests.find(
+        (r) => r.method === "POST" && r.url === `${BASE}/challenges/C-1/reject`,
+      )?.body ?? "",
+    ),
   ).toEqual({ version: 4, reason: "もう要らない" });
   expect(q(root).getByLabelText("承認方法の案内").textContent).not.toContain(
     "flywheel reject",
@@ -2204,7 +2212,11 @@ it("#1575: 課題の詳細の頭の提案には「採用」と「見送り」が
     "を見送りました。",
   );
   expect(
-    JSON.parse(requests.find((r) => r.method === "POST")?.body ?? ""),
+    JSON.parse(
+      requests.find(
+        (r) => r.method === "POST" && r.url === `${BASE}/challenges/C-1/pass`,
+      )?.body ?? "",
+    ),
   ).toEqual({ version: 4, reason: "いまはやらない" });
 
   cleanup();

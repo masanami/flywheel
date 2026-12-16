@@ -1181,3 +1181,41 @@ it("最後の発言が flywheel の文のとき、入力欄と送るボタンは
   fireEvent.change(input(), { target: { value: "はい" } });
   expect(panel().getByRole("button", { name: "送る" })).toBeEnabled();
 });
+
+it.each([
+  [
+    "会話がない間の選択は最初の発言に添える",
+    null,
+    { model: "sonnet", effort: "medium" },
+  ],
+  ["別の会話での選択は引き継がない", "previous", undefined],
+] as const)(
+  "#1462: flywheel の文で会話が始まったとき、%s",
+  async (_, session, settings) => {
+    chatBody = chatOf({ session_id: session });
+    await open();
+    const model = panel().getByLabelText("対話モデル");
+    const effort = panel().getByLabelText("対話 effort");
+    await waitFor(() => expect(model).toBeEnabled());
+    fireEvent.change(model, { target: { value: "sonnet" } });
+    fireEvent.change(effort, { target: { value: "medium" } });
+
+    chatBody = flywheelChat();
+    act(() =>
+      FakeEventSource.latest.send({
+        type: "workspace_changed",
+        workspace: "alpha",
+      }),
+    );
+    await panel().findByTestId("chat-message-flywheel");
+    expect(model).toHaveValue(settings?.model ?? "");
+    expect(effort).toHaveValue(settings?.effort ?? "");
+    fireEvent.change(input(), { target: { value: "はい" } });
+    fireEvent.click(panel().getByRole("button", { name: "送る" }));
+    await waitFor(() =>
+      expect(sendBodies).toEqual([
+        settings ? { text: "はい", settings } : { text: "はい" },
+      ]),
+    );
+  },
+);

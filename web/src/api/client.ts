@@ -5,6 +5,7 @@ import type {
   BenchmarkSetListResponse,
   BenchmarkStatusResponse,
   ChallengeSpecResponse,
+  ChatMessage,
   ChatPostRequest,
   ChatPostResponse,
   ChatPromptAnswerRequest,
@@ -12,6 +13,7 @@ import type {
   ChatRuntimeInfo,
   ChatSessionsResponse,
   ChatTranscriptResponse,
+  ChatWaitingRequest,
   CycleScope,
   CycleStart,
   CycleStarted,
@@ -96,7 +98,7 @@ function csrfToken(): string {
   );
 }
 
-// すべての POST は CSRF の値を X-Flywheel-CSRF に載せる。自動の再送はしない（呼び出し側も再送しない）。
+// すべての POST は CSRF の値を X-Flywheel-CSRF に載せる。ここでは自動の再送はしない。
 export async function post<T>(path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = {
     Accept: "application/json",
@@ -261,6 +263,10 @@ export interface CycleApi {
 export interface ChatApi {
   chat(name: string): Promise<ChatResponse>;
   chatRuntime(name: string): Promise<ChatRuntimeInfo>;
+  chatWaiting(
+    name: string,
+    req: ChatWaitingRequest,
+  ): Promise<ChatMessage | null>;
   chatSend(name: string, req: ChatPostRequest): Promise<ChatPostResponse>;
   chatStop(name: string): Promise<unknown>;
   // 返事が進行中の間に送って、まだ渡していない発言（送信待ち）の取り消し。
@@ -436,6 +442,8 @@ const chatSessionPath = (name: string, sessionId: string) =>
 export const chatApi: ChatApi = {
   chat: (name) => get<ChatResponse>(`${ws(name)}/chat`),
   chatRuntime: (name) => get<ChatRuntimeInfo>(`${ws(name)}/chat/runtime`),
+  chatWaiting: (name, req) =>
+    post<ChatMessage | null>(`${ws(name)}/chat/waiting`, req),
   chatSend: (name, req) =>
     post<ChatPostResponse>(`${ws(name)}/chat/messages`, req),
   chatStop: (name) => post<unknown>(`${ws(name)}/chat/stop`),
@@ -542,6 +550,7 @@ export const api: ApiClient = {
   setCycleScope: (n, selected, clear) => impl.setCycleScope(n, selected, clear),
   chat: (n) => impl.chat(n),
   chatRuntime: (n) => impl.chatRuntime(n),
+  chatWaiting: (n, r) => impl.chatWaiting(n, r),
   chatSend: (n, r) => impl.chatSend(n, r),
   chatStop: (n) => impl.chatStop(n),
   chatCancelAddition: (n, a) => impl.chatCancelAddition(n, a),

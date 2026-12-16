@@ -53,11 +53,12 @@ type j2RawOutput struct {
 	BudgetImplUSD    *float64 `json:"budget_impl_usd"`
 	BudgetReviewUSD  *float64 `json:"budget_review_usd"`
 	// BudgetLimitUSD・BudgetLimitReason は課題の上限（実装の枠とレビュー対応の枠を足した 1 つの額）と、見込みより大きいときの理由（どちらも省ける）。
-	BudgetLimitUSD    *float64 `json:"budget_limit_usd"`
-	BudgetLimitReason *string  `json:"budget_limit_reason"`
-	CrossRepo         *bool    `json:"cross_repo"`
-	RelatedRepos      []string `json:"related_repos"`
-	Question          *string  `json:"question"`
+	BudgetLimitUSD    *float64        `json:"budget_limit_usd"`
+	BudgetLimitReason *string         `json:"budget_limit_reason"`
+	CrossRepo         *bool           `json:"cross_repo"`
+	RelatedRepos      []string        `json:"related_repos"`
+	Question          *string         `json:"question"`
+	QuestionTitle     json.RawMessage `json:"question_title,omitempty"`
 	// Expected・NonGoals・Figure は段階の欄（無い・null は「書かない」）。
 	Expected []StageExpected `json:"expected"`
 	NonGoals []string        `json:"non_goals"`
@@ -176,6 +177,7 @@ type j2ValidatedOutput struct {
 	CrossRepo         bool
 	RelatedRepos      []string
 	Question          *string
+	QuestionTitle     string
 	// ParentDirectCriteria は parent_direct のときの、親が満たすべき達成条件（検査済み。空白を除いた値）。
 	// 理由は Question に入る。
 	ParentDirectCriteria string
@@ -411,6 +413,7 @@ func j2OutputSchema() []byte {
 			"budget_limit_reason": nullableStageString,
 			"cross_repo":          map[string]any{"type": []string{"boolean", "null"}},
 			"related_repos":       stringArray,
+			"question_title":      questionTitleSchema(),
 			"question":            nullableString,
 			"spec_draft":          specDraftSchema,
 			"approval_brief":      planBriefSchema(),
@@ -606,7 +609,7 @@ func validateJ2OutputReason(data []byte, vc j2ValidationContext) (*j2ValidatedOu
 			return nil, "uncertain requires a non-blank question"
 		}
 		// depends_on は型の検証だけ（上の Unmarshal）。uncertain では依存を書かない。
-		return &j2ValidatedOutput{Verdict: J2VerdictUncertain, Question: raw.Question}, ""
+		return &j2ValidatedOutput{Verdict: J2VerdictUncertain, QuestionTitle: decodedQuestionTitle(raw.QuestionTitle), Question: raw.Question}, ""
 	case J2VerdictParentDirect:
 		// 理由（question）と親の達成条件（done_criteria）の両方が必須。どちらかが空・欠けなら不正。
 		if raw.Question == nil || strings.TrimSpace(*raw.Question) == "" ||
@@ -1972,12 +1975,12 @@ func j2DependsOnErr(err error) error {
 // applyJ2Uncertain は判定 uncertain の出力を課題へ写す（M1 T11）。J2 の対象は
 // 分類済の課題だけなので、写す直前に読み直した状態を分類済と照合する（J1 の
 // applyJ1Uncertain と同じ理由）。
-func (s *Store) applyJ2Uncertain(ctx context.Context, runIDDisplay, challengeIDDisplay, question string) (mapped bool, err error) {
+func (s *Store) applyJ2Uncertain(ctx context.Context, runIDDisplay, challengeIDDisplay, question, title string) (mapped bool, err error) {
 	_, err = s.transitionAsInvoker(ctx, runIDDisplay, challengeIDDisplay, OpHold, func(ctx context.Context, tc *transitionCtx) error {
 		if tc.current.Status != StatusClassified {
 			return errJ2MappingNotEligible
 		}
-		if err := insertHold(ctx, tc, question); err != nil {
+		if err := insertHoldStop(ctx, tc, question, HoldOptionsInput{QuestionTitle: title, FallbackTitle: "どの方針で計画を立てるか"}); err != nil {
 			return err
 		}
 		mapped = true
@@ -2121,7 +2124,7 @@ func (s *Store) finalizeJ2Output(ctx context.Context, runIDDisplay, challengeIDD
 		}
 		return out, nil
 	case J2VerdictUncertain:
-		mapped, err := s.applyJ2Uncertain(ctx, runIDDisplay, challengeIDDisplay, *validated.Question)
+		mapped, err := s.applyJ2Uncertain(ctx, runIDDisplay, challengeIDDisplay, *validated.Question, validated.QuestionTitle)
 		if err != nil {
 			return j2Finalized{}, err
 		}

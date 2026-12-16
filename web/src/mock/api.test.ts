@@ -25,6 +25,24 @@ const codeOf = async (p: Promise<unknown>) => {
 };
 
 describe("読み取り（types.gen.ts の形）", () => {
+  it("確認中の問いも残し、人待ちの印と未設定のタイトルを返す", async () => {
+    const store = new MockStore();
+    const hold = store.workspaces.alpha?.items.find(
+      (item) => item.c.id === "C-8",
+    )?.holds[0];
+    if (!hold) throw new Error("fixture");
+    const a = createMockApi(store, { latencyMs: 0 });
+    for (const state of ["pending", "escalated"] as const) {
+      hold.supervisor_state = state;
+      const q = (await a.questions()).questions.find(
+        (row) => row.challenge_id === "C-8",
+      );
+      expect(q).toMatchObject({
+        awaiting_human: state === "escalated",
+        question_title: null,
+      });
+    }
+  });
   it("一覧・状況・needs-human・問いが整合する", async () => {
     const list = await api.challenges("alpha");
     const status = await api.status("alpha");

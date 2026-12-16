@@ -97,6 +97,10 @@ func runSubmit(a Args) (any, error) {
 // usage_error（AC-30）。それ以外の入力規則（閉集合・問いの必須）は core が持つ。
 func runVerify(a Args) (any, error) {
 	question, hasQuestion := a.Values["question"]
+	title, hasTitle := a.Values["question-title"]
+	if hasTitle && a.Values["result"] != "uncertain" {
+		return nil, NewError(CodeUsageError, "--question-title は --result uncertain のときだけ指定できます")
+	}
 	if a.Bools["auto"] {
 		if hasQuestion {
 			return nil, NewError(CodeUsageError, "--auto と --question は同時に指定できません")
@@ -114,7 +118,7 @@ func runVerify(a Args) (any, error) {
 		}
 	}
 
-	in := core.VerifyInput{Result: result}
+	in := core.VerifyInput{Result: result, QuestionTitle: title}
 	if hasQuestion {
 		in.Question = &question
 	}
@@ -132,8 +136,8 @@ func runVerify(a Args) (any, error) {
 // validation_failed にする。
 func runHold(a Args) (any, error) {
 	c, err := a.Store.HoldChallenge(context.Background(), core.ChannelCLI, a.Positional[0], core.HoldInput{
-		Question: a.Values["question"],
-		Kind:     a.Values["kind"],
+		Question: a.Values["question"], QuestionTitle: a.Values["question-title"],
+		Kind: a.Values["kind"],
 	})
 	if err != nil {
 		return nil, mapCoreErr(err)

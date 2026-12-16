@@ -35,10 +35,12 @@ func (f *paFixture) lastHold(t *testing.T) (Hold, string) {
 	return d.Holds[len(d.Holds)-1], reason
 }
 
+// AC-db71b08a
 func TestExpandHold_AddOverTheLimitHoldsTheChallengeAndWaitsForTheOwner(t *testing.T) {
 	t.Parallel()
 	f := expandDoneFixture(t)
 	f.expand(t, &expandRecorder{out: overLimitOutput()})
+	wantSourceTitle(t, f.s, "上限を超えてタスクを追加するか")
 
 	if n := len(taskRows(t, f.s, f.cid())); n != 2 {
 		t.Errorf("tasks = %d, want 2 (no task row is made)", n)

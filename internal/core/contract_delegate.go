@@ -57,9 +57,10 @@ func (s ContractState) Terminal() bool {
 
 // ContractRequestedAction は契約の requested_action（人または親に求める操作）。
 type ContractRequestedAction struct {
-	Kind    string // answer | approve | observe | review
-	Decider string // human | parent | any
-	Text    string
+	QuestionTitle string
+	Kind          string // answer | approve | observe | review
+	Decider       string // human | parent | any
+	Text          string
 	// Options は求められた操作が示す選択肢（無ければ空）。
 	Options []string
 	// ResolvableBy は求められた操作を誰がどう解くか（任意。無ければ空）。answer は答えを resume で返せば解ける、

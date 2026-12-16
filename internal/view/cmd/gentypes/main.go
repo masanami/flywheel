@@ -49,6 +49,7 @@ var roots = []reflect.Type{
 	reflect.TypeOf(view.ChatResponse{}),
 	reflect.TypeOf(view.ChatRuntimeInfo{}),
 	reflect.TypeOf(view.ChatPostRequest{}),
+	reflect.TypeOf(view.ChatWaitingRequest{}),
 	reflect.TypeOf(view.ChatPostResponse{}),
 	reflect.TypeOf(view.ChatPromptAnswerRequest{}),
 	reflect.TypeOf(view.ChatSessionsResponse{}),

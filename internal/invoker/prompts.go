@@ -119,13 +119,13 @@ var judgmentPromptFile = map[core.JudgmentPoint]string{
 // その後、main の S1b（C-169）の 588 バイトと C-162 S1・S2 の追記を合わせた本文（15054 バイト）に、余白 300 バイトを足した 15354 にした。
 // j6.md は、費用 0 の実行をまとめた行と作業ログの省略の印の読み方を足した分（439 バイト。6136 → 6575）だけ 6144 から上げた 6583 にした。
 // 仕様は docs/features/m3-invoker-delegation.md §指示文の歯止め）。
-// #2093 で共通試験の扱いを整理した J2・J5 の本文に 300 バイトの余白を持たせた。
+// 問いのタイトルと試験の共有を反映した J2・J5 は本文に 300 バイトの余白を持たせる。
 var judgmentPromptLimit = map[string]int{
 	"j1.md":  5095,
 	"j10.md": 6144,
-	"j2.md":  24496,
+	"j2.md":  24536,
 	"j3.md":  8192,
-	"j5.md":  18302,
+	"j5.md":  18452,
 	"j6.md":  6583,
 	"j8.md":  8192,
 	"sv.md":  15354,
@@ -140,7 +140,8 @@ var judgmentPromptLimit = map[string]int{
 	// 節「仕様づくりの後」を節「要求の文書」に置き換え、節「要求を区切りに分けるとき」の 1 つ目へ --request-file を足し、冒頭から仕様づくりを外した差（430 バイト。docs/features/request-document.md）だけ上げた 6845 にした（天井は 6912）。
 	// 節「要求の文書」へ要求づくりの手順に従う行を足し、重複の言い回しを削った本文（6901 バイト）に余白 300 バイトを足すと天井を超えるので、天井の 6912 にした。
 	// 入力の区画に「flywheel の文」の説明の 1 行（284 バイト。docs/features/chat-speaks-first.md S1）を足した本文（7185 バイト）が天井の 6912 を超えるので、7200 に上げた。
-	"chat.md": 7200,
+	// 節「仮決めの確認」（docs/features/chat-speaks-first.md S2）を足した分（616 バイト）だけ上げた。
+	"chat.md": 7816,
 	// chat_requirements.md は、対話の欄の指示に chat.md の本文に続けて渡す要求づくりの手順。本文（3707 バイト）に余白 300 バイトを足した値。
 	"chat_requirements.md": 4007,
 }
