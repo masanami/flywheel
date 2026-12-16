@@ -150,6 +150,12 @@
   font-size: var(--text-sm);
   white-space: nowrap;
 }
+
+/* 項目を開いている間は、ブラウザ自身のスクロール位置の保ちを止める（useReadingPosition が補正するので二重に動かさない）。 */
+.waiting-screen[data-has-open="true"] {
+  overflow-anchor: none;
+}
+
 /* 課題の番号（#1491 または C-12）。書式は仕事の状態の .work-id にそろえる。 */
 .waiting-screen .waiting-id {
   flex: 0 0 auto;
