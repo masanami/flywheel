@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { api } from "../api/client.ts";
 import { ApiError, isNotAwaitingError } from "../api/error.ts";
 import type { ReleaseOnlyStart } from "../api/types.gen.ts";
 import { RELOAD_TEXT } from "../labels.ts";
 import { useOperationNotices } from "../shell/operationNotices.tsx";
+import { type DecisionOp, failureText, useDecisionFlow } from "./decision.ts";
 import { errorMessage } from "./errorMessage.ts";
 
 export const CONFLICT_TEXT =
@@ -34,12 +35,15 @@ export function usePlanUpdated(shownVersion: number | null): {
 
 // 計画の承認・提案の採用と見送り・却下の口。見せた中身と同じ応答の版を送る。自動の再送はしない。
 // 版が変わっていた（conflict）ときは承認せず、読み直して知らせる。
+// 送っている間・✓ の間は phase が持つ（押した場所の反応。parts/decision.ts）。押した場所が画面に無いときの失敗は右下の知らせへ出す。
 export function usePlanApprove({
   agentName,
   id,
   title,
   version,
+  proposal,
   reload,
+  present,
   onApproveStart,
   onApproved,
   onRejected,
@@ -49,7 +53,11 @@ export function usePlanApprove({
   id: string;
   title: string;
   version: number;
+  // 提案の行か（採用・見送りの語にする）。
+  proposal: boolean;
   reload: () => void;
+  // この待ちが、いま読み直した内容にもあるか（無ければ、失敗は右下の知らせに出す）。
+  present: () => boolean;
   onApproveStart: () => void;
   onApproved: (
     title: string,
@@ -59,66 +67,86 @@ export function usePlanApprove({
   onRejected?: (title: string, cycle: string) => void;
   onPassed?: (title: string) => void;
 }) {
-  const { report } = useOperationNotices();
-  const [busy, setBusy] = useState(false);
+  const { report, fail } = useOperationNotices();
+  const flow = useDecisionFlow(`${agentName}\n${id}`);
+  // 版の食い違いの後、読み直しが届く（版が変わる）まで押せないままにする。
+  const [staleVersion, setStaleVersion] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // 押した結果が「終わりの状態」だったとき、承認待ちでない旨の案内に切り替える。
   const [gone, setGone] = useState(false);
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
 
-  const send = async (conflictText: string, request: () => Promise<void>) => {
-    setBusy(true);
+  const send = async (
+    op: DecisionOp,
+    conflictText: string,
+    request: () => Promise<void>,
+  ) => {
+    if (!flow.begin(op)) return;
     setNotice(null);
     onApproveStart();
     try {
       await request();
+      flow.accept(op);
     } catch (e) {
-      if (!alive.current) return;
+      flow.fail();
+      let reason: string;
       if (isNotAwaitingError(e)) {
-        setGone(true);
+        reason = errorMessage(e);
+        if (flow.alive.current) setGone(true);
       } else if (e instanceof ApiError && e.code === "conflict") {
-        setNotice(conflictText);
-        reload();
+        reason = conflictText;
+        if (flow.alive.current) {
+          setNotice(conflictText);
+          setStaleVersion(version);
+          reload();
+        }
       } else if (
         e instanceof ApiError &&
         (e.status === 403 || e.code === "forbidden_origin")
       ) {
-        setNotice(RELOAD_TEXT);
+        reason = RELOAD_TEXT;
+        if (flow.alive.current) setNotice(RELOAD_TEXT);
       } else {
-        setNotice(errorMessage(e));
+        reason = errorMessage(e);
+        if (flow.alive.current) setNotice(reason);
       }
-    } finally {
-      if (alive.current) setBusy(false);
+      if (!flow.alive.current || !present())
+        fail(agentName, failureText(op, title, reason));
     }
   };
   // 承認・却下が通った後は、要約の読み直しが先に着いてこの部品が外れていても、結果を出す（親が持つ）。
   const approve = () =>
-    send(CONFLICT_TEXT, async () => {
-      const res = await api.approve(agentName, id, version);
-      report(agentName, res.notice);
-      onApproved(
-        title,
-        res.cycle?.reason ?? "unavailable",
-        res.cycle?.release_only,
-      );
-    });
+    send(
+      proposal ? "proposal_adopt" : "plan_approve",
+      CONFLICT_TEXT,
+      async () => {
+        const res = await api.approve(agentName, id, version);
+        report(agentName, res.notice);
+        onApproved(
+          title,
+          res.cycle?.reason ?? "unavailable",
+          res.cycle?.release_only,
+        );
+      },
+    );
   const reject = (reason: string) =>
-    send(REJECT_CONFLICT_TEXT, async () => {
+    send("plan_reject", REJECT_CONFLICT_TEXT, async () => {
       const res = await api.reject(agentName, id, version, reason);
       report(agentName, res.notice);
       onRejected?.(title, res.cycle.reason);
     });
   const pass = (reason: string) =>
-    send(PASS_CONFLICT_TEXT, async () => {
+    send("proposal_pass", PASS_CONFLICT_TEXT, async () => {
       const res = await api.pass(agentName, id, version, reason);
       report(agentName, res.notice);
       onPassed?.(title);
     });
-  return { busy, notice, gone, approve, reject, pass };
+  return {
+    busy: flow.phase.kind !== "idle" || staleVersion === version,
+    phase: flow.phase,
+    notice,
+    gone,
+    approve,
+    reject,
+    pass,
+  };
 }

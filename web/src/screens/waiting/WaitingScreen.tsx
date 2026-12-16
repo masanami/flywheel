@@ -81,8 +81,10 @@ function QuestionBody({
   challengeId,
   reload,
   now,
+  challengeTitle,
 }: {
   row: WaitingRow;
+  challengeTitle?: string;
   agentName: string;
   challengeId: string;
   reload: LiveState["reloadQuestions"];
@@ -91,7 +93,13 @@ function QuestionBody({
   bodyId: string;
 }) {
   const questions = row.questions ?? [];
-  const state = useHoldAnswer(agentName, challengeId, reload);
+  const state = useHoldAnswer(
+    agentName,
+    challengeId,
+    reload,
+    undefined,
+    challengeTitle,
+  );
   // 行を閉じても送信中の状態は保ち、確認操作だけを破棄する。
   if (!open) return null;
   return (
@@ -165,10 +173,12 @@ function WaitingItem({
   row,
   live,
   agentName,
+  challengeTitle,
 }: {
   row: WaitingRow;
   live: LiveState;
   agentName: string;
+  challengeTitle?: string;
 }) {
   const chat = useChat();
   const [open, setOpen] = useState(false);
@@ -260,6 +270,7 @@ function WaitingItem({
           agentName={agentName}
           reload={live.reloadQuestions}
           now={now}
+          challengeTitle={challengeTitle}
         />
       ) : open ? (
         <div className="waiting-body" id={bodyId}>
@@ -409,6 +420,11 @@ export function WaitingScreen({
                   row={row}
                   live={live}
                   agentName={agentName}
+                  challengeTitle={
+                    row.challengeId !== undefined
+                      ? titles.get(row.challengeId)
+                      : undefined
+                  }
                 />
               ))}
             </ul>

@@ -1536,3 +1536,174 @@ it("完了確認の「承認」は主のボタンの印を持ち、「完了だ�
     "primary",
   );
 });
+
+// ---- 押した場所の反応（送っています・✓・失敗。docs/features/operation-feedback.md 機能要件 2・3・6）----
+
+function held() {
+  let release: (r: Response) => void = () => {};
+  const p = new Promise<Response>((res) => {
+    release = res;
+  });
+  return { respond: (() => p) as unknown as FakeResponder, release };
+}
+const okApproved = (done: string) =>
+  json(200, {
+    cycle: { reason: "started", started: true },
+    notice: operationNotice(done, "サイクルを始めました。"),
+  });
+
+it.each([
+  ["承認", "承認", "✓ 承認しました"],
+  ["完了だけ承認", "完了だけ承認", "✓ 完了だけ承認しました"],
+])(
+  "完了確認の「%s」: 応答が返るまで押したボタンが「送っています」で、2 回押しても要求は 1 回。受け付けたら操作ごとの ✓ に変わる",
+  async (_n, name, accepted) => {
+    const g = held();
+    const { requests } = setup(
+      { challenge: { version: 7 } },
+      { [APPROVAL]: summary({ version: 7 }), [APPROVE]: g.respond },
+    );
+    const m = await open();
+    const b = await within(m).findByRole("button", { name });
+    fireEvent.click(b);
+    fireEvent.click(b);
+    expect(b).toHaveTextContent("送っています");
+    expect(b).toBeDisabled();
+    expect(requests.filter((r) => r.method === "POST")).toHaveLength(1);
+    await act(async () => {
+      g.release(okApproved("「課題」の完了を承認しました。"));
+    });
+    expect(await within(m).findByTestId("decision-accepted")).toHaveTextContent(
+      accepted,
+    );
+    expect(requests.filter((r) => r.method === "POST")).toHaveLength(1);
+  },
+);
+
+it("完了確認の「差し戻し」: 押したボタンが「送っています」になり、失敗したら元の文字に戻り、理由の欄の文は残る", async () => {
+  const g = held();
+  const { requests } = setup(
+    { challenge: { version: 7 } },
+    {
+      [APPROVAL]: summary({ version: 7 }),
+      [`POST ${BASE}/challenges/C-1/reject`]: g.respond,
+    },
+  );
+  const m = await open();
+  const box = await within(m).findByTestId("reject-control");
+  fireEvent.change(within(box).getByRole("textbox"), {
+    target: { value: "直してほしい" },
+  });
+  fireEvent.click(within(box).getByRole("button"));
+  fireEvent.click(within(box).getByRole("button"));
+  expect(within(box).getByRole("button")).toHaveTextContent("送っています");
+  expect(requests.filter((r) => r.method === "POST")).toHaveLength(1);
+  await act(async () => {
+    g.release(
+      json(500, { error: { code: "internal", message: "失敗しました" } }),
+    );
+  });
+  expect(await within(m).findByRole("alert")).toHaveTextContent("失敗しました");
+  expect(within(box).getByRole("button")).toHaveTextContent("差し戻す");
+  expect(within(box).getByRole("button")).toBeEnabled();
+  expect(within(box).getByRole("textbox")).toHaveValue("直してほしい");
+  expect(requests.filter((r) => r.method === "POST")).toHaveLength(1);
+});
+
+it("課題の詳細: 送っている間と ✓ の間に読み直した内容から完了確認の待ちが消えても、同じ場所に残り、2 秒の後に読み直した内容へ替わる", async () => {
+  const g = held();
+  let gone = false;
+  const open0 = showBody().body;
+  const closed = showBody({ actions: [] }).body;
+  setup(
+    { challenge: { version: 7 } },
+    {
+      [APPROVAL]: summary({ version: 7 }),
+      [APPROVE]: g.respond,
+      [`${BASE}/challenges/C-1`]: () => json(200, gone ? closed : open0),
+    },
+  );
+  const m = await open();
+  fireEvent.click(await button(m));
+  gone = true;
+  act(() =>
+    FakeEventSource.latest.send({
+      type: "workspace_changed",
+      workspace: "alpha",
+    }),
+  );
+  await act(async () => {});
+  // 読み直した内容にこの待ちが無くても、送っている表示は同じ場所に残る
+  expect(screen.getByTestId("completion-approval")).toBeTruthy();
+  expect(
+    within(screen.getByTestId("completion-approval")).getByRole("button", {
+      name: "送っています",
+    }),
+  ).toBeDisabled();
+  vi.useFakeTimers();
+  try {
+    await act(async () => {
+      g.release(okApproved("「課題」の完了を承認しました。"));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByTestId("decision-accepted")).toHaveTextContent(
+      "✓ 承認しました",
+    );
+    await act(() => vi.advanceTimersByTimeAsync(1999));
+    expect(screen.getByTestId("decision-accepted")).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(screen.queryByTestId("decision-accepted")).toBeNull();
+    expect(screen.queryByTestId("completion-approval")).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("完了確認の失敗が分かった時に画面を移っていれば、「「X」の完了を承認できませんでした。（理由）」が右下に出て残る", async () => {
+  const g = held();
+  setup(
+    { challenge: { version: 7 } },
+    { [APPROVAL]: summary({ version: 7 }), [APPROVE]: g.respond },
+  );
+  const m = await open();
+  fireEvent.click(await button(m));
+  window.location.hash = "#/a/alpha/other";
+  await waitFor(() =>
+    expect(screen.queryByTestId("completion-approval")).toBeNull(),
+  );
+  await act(async () => {
+    g.release(json(500, { error: { code: "internal", message: "壊れた" } }));
+  });
+  const t = await screen.findByTestId("operation-text");
+  expect(t.textContent).toMatch(
+    /^「.+」の完了を承認できませんでした。（壊れた）$/,
+  );
+});
+
+it("完了確認の「差し戻し」を受け付けたら、「✓ 差し戻しました」になる", async () => {
+  const g = held();
+  setup(
+    { challenge: { version: 7 } },
+    {
+      [APPROVAL]: summary({ version: 7 }),
+      [`POST ${BASE}/challenges/C-1/reject`]: g.respond,
+    },
+  );
+  const m = await open();
+  const box = await within(m).findByTestId("reject-control");
+  fireEvent.change(within(box).getByRole("textbox"), {
+    target: { value: "直してほしい" },
+  });
+  fireEvent.click(within(box).getByRole("button"));
+  await act(async () => {
+    g.release(
+      json(200, {
+        cycle: { reason: "started", started: true },
+        notice: operationNotice("「課題」の完了を差し戻しました。"),
+      }),
+    );
+  });
+  expect(await within(m).findByTestId("decision-accepted")).toHaveTextContent(
+    "✓ 差し戻しました",
+  );
+});

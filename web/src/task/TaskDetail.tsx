@@ -49,6 +49,7 @@ import {
 import { Loading } from "../parts/Loading.tsx";
 import { Tag } from "../parts/Tag.tsx";
 import { When } from "../parts/When.tsx";
+import { useKeptList } from "../parts/keptList.ts";
 import { safeHref } from "../safeHref.ts";
 import { NotFound } from "../shell/NotFound.tsx";
 import { hrefOf } from "../shell/route.ts";
@@ -138,7 +139,13 @@ function TaskView({
   reload: () => void;
 }) {
   const id = show.challenge.id;
-  const answerState = useHoldAnswer(agentName, id, reload);
+  const answerState = useHoldAnswer(
+    agentName,
+    id,
+    reload,
+    undefined,
+    show.challenge.title,
+  );
   const link = (t: { id: string; title: string }) => {
     const phase = show.tree.tasks.find((n) => n.id === t.id)?.phase;
     return (
@@ -164,11 +171,16 @@ function TaskView({
   const holds = show.holds
     .filter((h) => h.task_id === task.id)
     .sort((a, b) => a.raised_at.localeCompare(b.raised_at));
-  const openHolds = holds.filter(
-    (h) =>
-      h.answer === null &&
-      h.closed_at === null &&
-      h.kind !== HOLD_KIND_PARENT_DIRECT,
+  // 答えている間（送っている間と ✓ の間）の問いは、読み直しで消えても同じ場所に写しを出し続ける。答えた問いだけが対象。
+  const openHolds = useKeptList(
+    holds.filter(
+      (h) =>
+        h.answer === null &&
+        h.closed_at === null &&
+        h.kind !== HOLD_KIND_PARENT_DIRECT,
+    ),
+    (h) => h.hold_id,
+    answerState.activeIds,
   );
   const runs = show.runs
     .filter((r) => r.task_id === task.id)
@@ -351,7 +363,7 @@ function TaskView({
           ) : null}
         </section>
       ) : null}
-      {/* 区画の外に置く: 最後の開いている保留が読み直しで消えても、知らせは残る。 */}
+      {/* 区画の外に置く: 最後の開いている保留が読み直しで消えても、失敗は残る。 */}
       <HoldAnswerNotices state={answerState} />
       {task.planned_flow !== null && task.flow_reason !== null ? (
         <section

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "../api/client.ts";
 import { isNotAwaitingError } from "../api/error.ts";
 import type {
@@ -90,6 +90,8 @@ export function CompletionApproval({
   id,
   show: given,
   onReload,
+  onFeedbackActive,
+  listed = true,
   heading: Heading = "h4",
   showBudget = true,
 }: {
@@ -99,6 +101,10 @@ export function CompletionApproval({
   // 親が課題の詳細を読んでいるときは渡す（この部品は二重に読まない）。onReload は親の読み直し。
   show?: ShowCardResponse;
   onReload?: () => void;
+  // 送っている間と ✓ を見せている間（その間は読み直しで中身が消えても、写しを出し続ける）を親へ知らせる。
+  onFeedbackActive?: (active: boolean) => void;
+  // 親の最新の内容にも、この待ちがあるか（無いときの失敗は右下の知らせに出す）。
+  listed?: boolean;
   // 見出しの段。あなた待ちの行は画面の見出し（h2）の直下に並ぶので h3、課題の詳細の節の中では h4。
   heading?: "h3" | "h4";
   // 使った額と上限の行を出すか。課題の詳細の頭は判断の箱の下端に課題全体の使った額を出すので、ここでは出さない。
@@ -118,16 +124,39 @@ export function CompletionApproval({
   );
   const [gone, setGone] = useState(false);
   const SubHeading = Heading === "h3" ? "h4" : "h5";
+  // 押した判断の部品の写し。送っている間と ✓ の間は、読み直した内容にこの待ちが無くても写しを出し続ける。
+  const [active, setActive] = useState(false);
+  const kept = useRef<Loaded | null>(null);
+  if (
+    !active &&
+    result.state === "ready" &&
+    result.data.approval.kind === "completion"
+  )
+    kept.current = result.data;
+  const presentRef = useRef(true);
+  presentRef.current =
+    listed &&
+    result.state === "ready" &&
+    result.data.approval.kind === "completion";
+  const activeChanged = (a: boolean) => {
+    setActive(a);
+    onFeedbackActive?.(a);
+  };
 
   if (gone) return <p>{NOT_AWAITING_COMPLETION_TEXT}</p>;
-  if (result.state === "loading") return <Loading />;
-  if (result.state === "error") {
-    if (isNotAwaitingError(result.error))
-      return <p>{NOT_AWAITING_COMPLETION_TEXT}</p>;
-    return <ErrorText error={result.error} />;
+  const frozen = active ? kept.current : null;
+  if (frozen === null) {
+    if (result.state === "loading") return <Loading />;
+    if (result.state === "error") {
+      if (isNotAwaitingError(result.error))
+        return <p>{NOT_AWAITING_COMPLETION_TEXT}</p>;
+      return <ErrorText error={result.error} />;
+    }
   }
-  const { approval } = result.data;
-  const show = given ?? result.data.show;
+  const data = frozen ?? (result.state === "ready" ? result.data : null);
+  if (data === null) return <Loading />;
+  const { approval } = data;
+  const show = given ?? data.show;
   if (show === null) return <Loading />;
   if (approval.kind !== "completion")
     return <p>{NOT_AWAITING_COMPLETION_TEXT}</p>;
@@ -292,6 +321,8 @@ export function CompletionApproval({
           onReload?.();
         }}
         onGone={() => setGone(true)}
+        onActive={activeChanged}
+        present={() => presentRef.current}
       />
       {/* 使った額（試作 v8 の .v3-used）: ボタンの下に小さな灰で出す。 */}
       {showBudget && (limit !== null || spent > 0) && (

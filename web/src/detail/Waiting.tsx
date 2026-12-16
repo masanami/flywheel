@@ -27,6 +27,7 @@ import { OpenToggle } from "../parts/OpenToggle.tsx";
 import { PlanApprovalPanel } from "../parts/PlanApprovalPanel.tsx";
 import { SpecDocument } from "../parts/SpecDocument.tsx";
 import { Tag } from "../parts/Tag.tsx";
+import { useKeptList } from "../parts/keptList.ts";
 import { NO_JUDGE_TEXT, WAITING_HEADING } from "../screens/challenge/words.ts";
 import {
   CATEGORY_LABELS,
@@ -50,6 +51,8 @@ function OpenPlanPanel({
   onApproved,
   onRejected,
   onPassed,
+  onFeedbackActive,
+  listed,
 }: {
   live: LiveState;
   agentName: string;
@@ -59,6 +62,8 @@ function OpenPlanPanel({
   onRejected: () => void;
   onPassed: () => void;
   onApproved: () => void;
+  onFeedbackActive: (active: boolean) => void;
+  listed: boolean;
 }) {
   const [open, setOpen] = useState(false);
   return (
@@ -79,6 +84,8 @@ function OpenPlanPanel({
           onApproved={onApproved}
           onRejected={onRejected}
           onPassed={onPassed}
+          onFeedbackActive={onFeedbackActive}
+          listed={listed}
         />
       ) : null}
     </div>
@@ -158,12 +165,31 @@ export function Waiting({
       source: entry.source,
     });
   const specDraft = show.challenge.spec_draft;
-  const answerState = useHoldAnswer(agentName, id, reload);
-  const actions = show.card.next_human_actions;
+  const answerState = useHoldAnswer(
+    agentName,
+    id,
+    reload,
+    undefined,
+    show.challenge.title,
+  );
+  // 判断を送っている間と ✓ を見せている間は、読み直した内容からその待ちが消えても、同じ場所に写しを出し続ける。
+  const [activeActions, setActiveActions] = useState<Record<string, boolean>>(
+    {},
+  );
+  const setActionActive = (a: string) => (on: boolean) =>
+    setActiveActions((m) => (m[a] === on ? m : { ...m, [a]: on }));
+  const actions = useKeptList(show.card.next_human_actions, (a) => a, [
+    ...Object.keys(activeActions).filter((a) => activeActions[a]),
+    ...(answerState.activeIds.length > 0 ? ["answer_question"] : []),
+  ]);
   const openHolds = show.holds.filter(
     (h) => h.answer === null && h.closed_at === null,
   );
-  const questions = openQuestionHolds(show);
+  const questions = useKeptList(
+    openQuestionHolds(show),
+    (h) => h.hold_id,
+    answerState.activeIds,
+  );
   const parentDirect =
     !actions.includes("answer_question") &&
     openHolds.some((h) => h.kind === HOLD_KIND_PARENT_DIRECT);
@@ -205,6 +231,8 @@ export function Waiting({
                   onRejected={reload}
                   onPassed={reload}
                   onApproved={reload}
+                  onFeedbackActive={setActionActive(a)}
+                  listed={show.card.next_human_actions.includes(a)}
                 />
               </>
             ) : null}
@@ -216,6 +244,8 @@ export function Waiting({
                   id={id}
                   show={show}
                   onReload={reload}
+                  onFeedbackActive={setActionActive(a)}
+                  listed={show.card.next_human_actions.includes(a)}
                   showBudget={false}
                 />
               </>

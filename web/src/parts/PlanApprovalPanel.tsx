@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState } from "react";
 import { api } from "../api/client.ts";
 import { isNotAwaitingError } from "../api/error.ts";
 import type { ApprovalSummary, ReleaseOnlyStart } from "../api/types.gen.ts";
@@ -20,6 +21,7 @@ import { PlanTaskFlows } from "./PlanTaskFlows.tsx";
 import { PlanTopicView } from "./PlanTopicView.tsx";
 import { RejectControl } from "./RejectControl.tsx";
 import { SpecAnswerList } from "./SpecAnswers.tsx";
+import { SENDING_LABEL, isActive } from "./decision.ts";
 import {
   CONFLICT_TEXT,
   PASS_CONFLICT_TEXT,
@@ -53,6 +55,8 @@ export function PlanApprovalPanel({
   onApproved,
   onRejected,
   onPassed,
+  onFeedbackActive,
+  listed = true,
   heading = "h4",
 }: {
   live: LiveState;
@@ -69,6 +73,10 @@ export function PlanApprovalPanel({
   ) => void;
   onRejected?: (title: string, cycle: string) => void;
   onPassed?: (title: string) => void;
+  // 送っている間と ✓ を見せている間（その間は読み直しで中身が消えても、同じ場所に写しを出し続ける）を親へ知らせる。
+  onFeedbackActive?: (active: boolean) => void;
+  // 親の最新の内容にも、この待ちがあるか（無いときの失敗は右下の知らせに出す）。
+  listed?: boolean;
   // 見出しの段。あなた待ちの行は画面の見出し（h2）の直下に並ぶので h3、課題の詳細の節の中では h4。
   heading?: "h3" | "h4";
 }) {
@@ -83,6 +91,46 @@ export function PlanApprovalPanel({
       ? result.data.approval.version
       : null;
   const { updated, clear } = usePlanUpdated(shownVersion);
+  // 押した判断の部品の写し。送っている間と ✓ の間は、読み直した内容にこの待ちが無くても写しを出し続ける。
+  const [active, setActive] = useState(false);
+  const kept = useRef<{
+    summary: ApprovalSummary;
+    proposal: boolean;
+    rejectable: boolean;
+  } | null>(null);
+  const livePresent =
+    result.state === "ready" && result.data.approval.kind === "plan";
+  if (!active && livePresent && result.state === "ready")
+    kept.current = { summary: result.data.approval, proposal, rejectable };
+  const presentRef = useRef(true);
+  presentRef.current = livePresent && listed;
+  const activeChanged = (a: boolean) => {
+    setActive(a);
+    onFeedbackActive?.(a);
+  };
+  if (active && kept.current !== null) {
+    return (
+      <PanelBody
+        summary={kept.current.summary}
+        heading={heading}
+        agentName={agentName}
+        id={id}
+        proposal={kept.current.proposal}
+        rejectable={kept.current.rejectable}
+        present={() => presentRef.current}
+        onRejected={onRejected}
+        onPassed={onPassed}
+        reload={reload}
+        updated={updated}
+        onApproveStart={() => {
+          clear();
+          onStart?.();
+        }}
+        onApproved={onApproved ?? (() => {})}
+        onActive={activeChanged}
+      />
+    );
+  }
   if (result.state === "loading") return <Loading />;
   if (result.state === "error") {
     return isNotAwaitingError(result.error) ? (
@@ -103,6 +151,7 @@ export function PlanApprovalPanel({
       id={id}
       proposal={proposal}
       rejectable={rejectable}
+      present={() => presentRef.current}
       onRejected={onRejected}
       onPassed={onPassed}
       reload={reload}
@@ -112,6 +161,7 @@ export function PlanApprovalPanel({
         onStart?.();
       }}
       onApproved={onApproved ?? (() => {})}
+      onActive={activeChanged}
     />
   );
 }
@@ -123,12 +173,14 @@ function PanelBody({
   id,
   proposal,
   rejectable,
+  present,
   onRejected,
   onPassed,
   reload,
   updated,
   onApproveStart,
   onApproved,
+  onActive,
 }: {
   summary: ApprovalSummary;
   heading: "h3" | "h4";
@@ -136,6 +188,7 @@ function PanelBody({
   id: string;
   proposal: boolean;
   rejectable: boolean;
+  present: () => boolean;
   onRejected?: (title: string, cycle: string) => void;
   onPassed?: (title: string) => void;
   reload: () => void;
@@ -146,22 +199,34 @@ function PanelBody({
     cycle: string,
     releaseOnly?: ReleaseOnlyStart | null,
   ) => void;
+  onActive: (active: boolean) => void;
 }) {
   const chat = useChat();
-  const { busy, notice, gone, approve, reject, pass } = usePlanApprove({
+  const { busy, phase, notice, gone, approve, reject, pass } = usePlanApprove({
     agentName,
     id,
     title: summary.title,
     version: summary.version,
+    proposal,
     reload,
+    present,
     onApproveStart,
     onApproved,
     onRejected,
     onPassed,
   });
+  const activeNow = isActive(phase);
+  // 親が写しを出し続けるかを、描画の前に知らせる（✓ の後に一瞬、ボタンが戻って見えないように）。
+  const onActiveRef = useRef(onActive);
+  onActiveRef.current = onActive;
+  useLayoutEffect(() => {
+    onActiveRef.current(activeNow);
+  }, [activeNow]);
+  useLayoutEffect(() => () => onActiveRef.current(false), []);
   if (gone) {
     return <p data-testid="panel-not-awaiting">{PANEL_NOT_AWAITING_TEXT}</p>;
   }
+  const sending = phase.kind === "sending" ? phase.op : null;
   const plan = summary.plan;
   const questionCount =
     plan?.topics.reduce((n, t) => n + t.questions.length, 0) ?? 0;
@@ -241,62 +306,76 @@ function PanelBody({
           ))}
         </section>
       ) : null}
-      {updated &&
-      notice !== CONFLICT_TEXT &&
-      notice !== REJECT_CONFLICT_TEXT &&
-      notice !== PASS_CONFLICT_TEXT ? (
-        <p role="alert" data-testid="plan-updated">
-          {PLAN_UPDATED_TEXT}
+      {phase.kind === "accepted" ? (
+        <p className="decision-accepted" data-testid="decision-accepted">
+          {phase.text}
         </p>
-      ) : null}
-      <div className="plan-panel-actions">
-        <button
-          type="button"
-          className="primary"
-          data-testid="plan-panel-approve"
-          disabled={busy}
-          onClick={() => void approve()}
-        >
-          {proposal ? PROPOSAL_ACTION : BUTTON_LABELS.plan.approve}
-        </button>{" "}
-        {questionCount > 0 ? (
-          <button
-            type="button"
-            data-testid="answer-in-chat"
-            onClick={() => chat.openAndFocus()}
-          >
-            {ANSWER_IN_CHAT_TEXT}
-          </button>
-        ) : null}{" "}
-        <a
-          href={hrefOf({
-            kind: "challenge",
-            name: agentName,
-            id,
-            view: "plan",
-          })}
-        >
-          計画を見る
-        </a>
-      </div>
-      {rejectable ? (
-        <RejectControl
-          label={BUTTON_LABELS.plan.reject}
-          reasonLabel={PLAN_REJECT_REASON_LABEL}
-          busy={busy}
-          onReject={(reason) => void reject(reason)}
-        />
-      ) : null}
-      {proposal ? (
-        <RejectControl
-          label={PROPOSAL_PASS_TEXT}
-          reasonLabel={PASS_REASON_LABEL}
-          reasonOptional
-          testId="pass-control"
-          busy={busy}
-          onReject={(reason) => void pass(reason)}
-        />
-      ) : null}
+      ) : (
+        <>
+          {updated &&
+          notice !== CONFLICT_TEXT &&
+          notice !== REJECT_CONFLICT_TEXT &&
+          notice !== PASS_CONFLICT_TEXT ? (
+            <p role="alert" data-testid="plan-updated">
+              {PLAN_UPDATED_TEXT}
+            </p>
+          ) : null}
+          <div className="plan-panel-actions">
+            <button
+              type="button"
+              className="primary"
+              data-testid="plan-panel-approve"
+              disabled={busy}
+              onClick={() => void approve()}
+            >
+              {sending === "plan_approve" || sending === "proposal_adopt"
+                ? SENDING_LABEL
+                : proposal
+                  ? PROPOSAL_ACTION
+                  : BUTTON_LABELS.plan.approve}
+            </button>{" "}
+            {questionCount > 0 ? (
+              <button
+                type="button"
+                data-testid="answer-in-chat"
+                onClick={() => chat.openAndFocus()}
+              >
+                {ANSWER_IN_CHAT_TEXT}
+              </button>
+            ) : null}{" "}
+            <a
+              href={hrefOf({
+                kind: "challenge",
+                name: agentName,
+                id,
+                view: "plan",
+              })}
+            >
+              計画を見る
+            </a>
+          </div>
+          {rejectable ? (
+            <RejectControl
+              label={BUTTON_LABELS.plan.reject}
+              reasonLabel={PLAN_REJECT_REASON_LABEL}
+              busy={busy}
+              sending={sending === "plan_reject"}
+              onReject={(reason) => void reject(reason)}
+            />
+          ) : null}
+          {proposal ? (
+            <RejectControl
+              label={PROPOSAL_PASS_TEXT}
+              reasonLabel={PASS_REASON_LABEL}
+              reasonOptional
+              testId="pass-control"
+              busy={busy}
+              sending={sending === "proposal_pass"}
+              onReject={(reason) => void pass(reason)}
+            />
+          ) : null}
+        </>
+      )}
       {notice ? <ErrorText error={notice} /> : null}
     </div>
   );
