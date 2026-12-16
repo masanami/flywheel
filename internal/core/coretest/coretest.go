@@ -1243,8 +1243,8 @@ func FillAllTables(t *testing.T, workspace string) {
 			{`INSERT INTO chat_provisional_prompt (message_id) VALUES (3)`, nil},
 			{`UPDATE chat_session SET engine_cost_total = 1250000 WHERE id = 1`, nil},
 			{`UPDATE chat_message SET charged_challenge_id = 1 WHERE id = 2`, nil},
-			{`INSERT INTO chat_prompt (message_id, request_id, kind, tool, target, questions, state, answer, created_at, answered_at)
-			  VALUES (2, 'req-1', 'question', 'AskUserQuestion', '', '[{"question":"どちら \"q\"","options":[{"label":"A","description":"d"}],"multi_select":false}]', 'answered', '{"answers":{"どちら \"q\"":"A"}}', ?, ?)`, []any{at, at}},
+			{`INSERT INTO chat_prompt (message_id, request_id, kind, tool, target, questions, state, answer, created_at, answered_at, position_body_chars, position_activity_count)
+			  VALUES (2, 'req-1', 'question', 'AskUserQuestion', '', '[{"question":"どちら \"q\"","options":[{"label":"A","description":"d"}],"multi_select":false}]', 'answered', '{"answers":{"どちら \"q\"":"A"}}', ?, ?, 2, 1)`, []any{at, at}},
 			{`INSERT INTO chat_link (session_id, challenge_id, action, message_id, created_at) VALUES (1, 1, 'create', 2, ?)`, []any{at}},
 			{`UPDATE chat_message SET delivery = 'steered' WHERE id = 1`, nil},
 			{`INSERT INTO chat_addition (session_id, ref, body, state, viewing_challenge_id, viewing_task_id, viewing_title, created_at)

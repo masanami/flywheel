@@ -49,6 +49,9 @@ const chatWaitingSchemaVersion = 75
 // holdQuestionTitleSchemaVersion は hold.question_title を追加した版。
 const holdQuestionTitleSchemaVersion = 76
 
+// chatPromptPositionSchemaVersion は chat_prompt.position_body_chars・position_activity_count（問いが返事のどこで出たか）を追加した版（0077）。
+const chatPromptPositionSchemaVersion = 77
+
 // RequestDocumentKind は課題の要求の文書の種類（どこから読んだ文書か）。
 type RequestDocumentKind string
 

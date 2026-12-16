@@ -47,6 +47,7 @@ const permission = (o: Partial<ChatPrompt> = {}): ChatPrompt => ({
   created_at: "2026-11-25T00:00:00.000Z",
   id: 7,
   kind: "permission",
+  position: null,
   questions: [],
   state: "pending",
   target: LONG_COMMAND,
