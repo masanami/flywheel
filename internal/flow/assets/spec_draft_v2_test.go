@@ -176,14 +176,14 @@ func TestSpecDraftV2SharesTheOldOutputSchemas(t *testing.T) {
 	}
 }
 
-// AC-7cef85e1: 旧の 3 つのファイルは、この課題の前の SHA256 のまま（SHA256SUMS の値と、中身の両方）。
+// AC-7cef85e1: 旧版と Codex 版の定義を固定する。指示文は #2093 の粒度見直し後の値。
 func TestSpecDraftV2LeavesTheOldDefinitionAndPromptsUnchanged(t *testing.T) {
 	for name, want := range map[string]string{
 		"spec-draft.yaml":                 "1b118f1a472b783fe110f78b8f67bd1453c99e3fa6c9e243992b6647ace07992",
-		"prompts/spec-draft-write.md":     "f683cfc80752177f7aa9145a2ad85d148a2ab5e20bf36e6b3b61edb2804fabeb",
-		"prompts/spec-draft-critique.md":  "f2bc3a5c0a1720b3ec368ce91e24ea723e4e68af449b01bc6a03a5c9bed90b00",
+		"prompts/spec-draft-write.md":     "c45a64d77b42d4ac66aa4266677f825736c4ff745288633583ebb27805f87302",
+		"prompts/spec-draft-critique.md":  "c9a2ce6aa25b96c98a08205f4d4771ea282383405af646d3902315493cea481e",
 		"spec-draft-codex.yaml":           "a4a7b934a4ba787a3a28f1cbff38a42af76c83b3c8ebda6373abe1a8c10c2e84",
-		"prompts/spec-draft-codex-fix.md": "c90771101983889f8641e1ae535343e20764c370cf83969e1b28f0f75b8a34ae",
+		"prompts/spec-draft-codex-fix.md": "1de7dfeb2b1155d4deeda2ed6f82328cb9e863533e9fa4f03c6ecc0d93aad0ae",
 	} {
 		sum := sha256.Sum256(readEmbedded(t, name))
 		if got := hex.EncodeToString(sum[:]); got != want {
