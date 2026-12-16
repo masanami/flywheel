@@ -55,18 +55,27 @@ type ChatPromptAnswer struct {
 	Message  *string           `json:"message"`
 }
 
+// ChatPromptPosition は問いが返事のどこで出たか。body_chars は問いより前に出た返事の本文の文字数（Unicode の
+// コードポイントの数。区切りの空行を含む）、activity_count は問いより前に使い始めた道具の数（状態は問わない）。
+type ChatPromptPosition struct {
+	ActivityCount int `json:"activity_count"`
+	BodyChars     int `json:"body_chars"`
+}
+
 // ChatPrompt は返事の中の確認（許可の確認と問い）1 つ。target は許可の確認だけが持つ対象の全文（切らない。問いでは
-// null）。questions は問いだけが持つ（許可の確認では []）。answer は答えていなければ null。
+// null）。questions は問いだけが持つ（許可の確認では []）。answer は答えていなければ null。position は問いが返事の
+// どこで出たか（許可の確認・返事の合間に断った確認・位置を持たない前の版の行では null）。
 type ChatPrompt struct {
-	Answer     *ChatPromptAnswer `json:"answer"`
-	AnsweredAt *string           `json:"answered_at"`
-	CreatedAt  string            `json:"created_at"`
-	ID         int64             `json:"id"`
-	Kind       string            `json:"kind"`
-	Questions  []ChatQuestion    `json:"questions"`
-	State      string            `json:"state"`
-	Target     *string           `json:"target"`
-	Tool       string            `json:"tool"`
+	Answer     *ChatPromptAnswer   `json:"answer"`
+	AnsweredAt *string             `json:"answered_at"`
+	CreatedAt  string              `json:"created_at"`
+	ID         int64               `json:"id"`
+	Kind       string              `json:"kind"`
+	Position   *ChatPromptPosition `json:"position"`
+	Questions  []ChatQuestion      `json:"questions"`
+	State      string              `json:"state"`
+	Target     *string             `json:"target"`
+	Tool       string              `json:"tool"`
 }
 
 // ChatPromptAnswerRequest は `POST …/chat/prompts/{id}/answer` の入力。許可の確認は decision と、断るときの任意の
@@ -247,6 +256,9 @@ func fromChatPrompts(ps []core.ChatPrompt) []ChatPrompt {
 		if p.Kind == core.ChatPromptPermission {
 			target := p.Target
 			v.Target = &target
+		}
+		if p.Position != nil {
+			v.Position = &ChatPromptPosition{ActivityCount: p.Position.ActivityCount, BodyChars: p.Position.BodyChars}
 		}
 		for _, q := range p.Questions {
 			options := make([]ChatQuestionOption, 0, len(q.Options))

@@ -1454,6 +1454,7 @@ export interface ChatPrompt {
   created_at: string;
   id: number;
   kind: string;
+  position: ChatPromptPosition | null;
   questions: ChatQuestion[];
   state: string;
   target: string | null;
@@ -1464,6 +1465,11 @@ export interface ChatPromptAnswer {
   answers: Record<string, string> | null;
   decision: string | null;
   message: string | null;
+}
+
+export interface ChatPromptPosition {
+  activity_count: number;
+  body_chars: number;
 }
 
 export interface ChatQuestion {

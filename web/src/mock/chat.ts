@@ -118,6 +118,7 @@ const permissionPrompt = (id: number, at: string): ChatPrompt => ({
   created_at: at,
   id,
   kind: "permission",
+  position: null,
   questions: [],
   state: "pending",
   target: MOCK_PERMISSION_COMMAND,

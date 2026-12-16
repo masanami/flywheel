@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // このファイルは許可の確認と選択肢の問い（表 chat_prompt。以下「確認」）の core の口を持つ
@@ -95,6 +96,14 @@ type ChatPromptAnswer struct {
 	Answers  map[string]string
 }
 
+// ChatPromptPosition は問いが返事のどこで出たか（docs/features/chat-session.md の S3）。問いを記録した時点の、
+// 返事の本文の文字数（Unicode のコードポイントの数。区切りの空行を含む）と、使い始めていた道具の数（道具の一覧の
+// 要素の数。状態は問わない）。後から文と道具が足されても変わらない。core は並べ方の決まりを持たず、区切って見せるのは画面だけが行う。
+type ChatPromptPosition struct {
+	BodyChars     int
+	ActivityCount int
+}
+
 // ChatPrompt は記録した確認。
 type ChatPrompt struct {
 	ID        int64
@@ -109,6 +118,8 @@ type ChatPrompt struct {
 	Answer     *ChatPromptAnswer
 	CreatedAt  time.Time
 	AnsweredAt *time.Time
+	// Position は問いが返事のどこで出たか。許可の確認・返事の合間に断った確認（問いを含む）・位置を持たない版より前の行では nil。
+	Position *ChatPromptPosition
 }
 
 // storedPermissionAnswer・storedQuestionAnswer は chat_prompt.answer の形。
@@ -164,9 +175,18 @@ func (s *Store) RecordChatPrompt(ctx context.Context, messageID int64, req ChatP
 		if err := requireReplying(ctx, tx, messageID); err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO chat_prompt (message_id, request_id, kind, tool, target, questions, state, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, messageID, req.RequestID, string(req.Kind), req.Tool, req.Target, questions,
-			string(ChatPromptPending), formatTimestamp(s.currentTime()))
+		// 位置は問いのときだけ、同じ書き込みの中で返事の行から数える（呼び出し元には数えさせない）。許可の確認は空。
+		var bodyChars, activityCount any
+		if req.Kind == ChatPromptQuestion {
+			pos, err := chatReplyPosition(ctx, tx, messageID)
+			if err != nil {
+				return err
+			}
+			bodyChars, activityCount = pos.BodyChars, pos.ActivityCount
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO chat_prompt (message_id, request_id, kind, tool, target, questions, state, created_at, position_body_chars, position_activity_count)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, messageID, req.RequestID, string(req.Kind), req.Tool, req.Target, questions,
+			string(ChatPromptPending), formatTimestamp(s.currentTime()), bodyChars, activityCount)
 		if err != nil {
 			return err
 		}
@@ -179,16 +199,34 @@ func (s *Store) RecordChatPrompt(ctx context.Context, messageID int64, req ChatP
 	return id, nil
 }
 
-const chatPromptSelectColumns = `p.id, p.message_id, p.request_id, p.kind, p.tool, p.target, p.questions, p.state, p.answer, p.created_at, p.answered_at`
+// chatReplyPosition は返事の行 messageID のいまの本文の文字数と道具の数を数える。SQL の length() は使わない
+// （NUL で止まるなど Go の数え方とずれうる）。
+func chatReplyPosition(ctx context.Context, tx *sql.Tx, messageID int64) (ChatPromptPosition, error) {
+	var body, activity string
+	if err := tx.QueryRowContext(ctx, `SELECT body, activity FROM chat_message WHERE id = ?`, messageID).Scan(&body, &activity); err != nil {
+		return ChatPromptPosition{}, err
+	}
+	list, err := parseChatActivity(messageID, activity)
+	if err != nil {
+		return ChatPromptPosition{}, err
+	}
+	return ChatPromptPosition{BodyChars: utf8.RuneCountInString(body), ActivityCount: len(list)}, nil
+}
+
+const chatPromptSelectColumns = `p.id, p.message_id, p.request_id, p.kind, p.tool, p.target, p.questions, p.state, p.answer, p.created_at, p.answered_at, p.position_body_chars, p.position_activity_count`
 
 func scanChatPrompt(sc rowScanner) (ChatPrompt, error) {
 	var (
 		p                             ChatPrompt
 		kind, state, created          string
 		questions, answer, answeredAt sql.NullString
+		bodyChars, activityCount      sql.NullInt64
 	)
-	if err := sc.Scan(&p.ID, &p.MessageID, &p.RequestID, &kind, &p.Tool, &p.Target, &questions, &state, &answer, &created, &answeredAt); err != nil {
+	if err := sc.Scan(&p.ID, &p.MessageID, &p.RequestID, &kind, &p.Tool, &p.Target, &questions, &state, &answer, &created, &answeredAt, &bodyChars, &activityCount); err != nil {
 		return ChatPrompt{}, err
+	}
+	if bodyChars.Valid && activityCount.Valid {
+		p.Position = &ChatPromptPosition{BodyChars: int(bodyChars.Int64), ActivityCount: int(activityCount.Int64)}
 	}
 	p.Kind, p.State = ChatPromptKind(kind), ChatPromptState(state)
 	p.Questions = []ChatQuestion{}
