@@ -260,7 +260,7 @@ test("フロー: 「一覧 / 系統樹」の切り替えは既定が一覧で、
   );
 });
 
-test("フロー: デフォルトのフローの「複製」を 2 回押すと、カスタムの欄に「のコピー」「のコピー 2」が派生元つきで並び、系統樹で元と線でつながる。知らせにコマンドと対話で頼む道が出る", async ({
+test("フロー: デフォルトのフローの「複製」を 2 回押すと、カスタムの欄に「のコピー」「のコピー 2」が派生元つきで並び、系統樹で元と線でつながる。知らせに「対話の欄で伝える」が出て、押すと下書きが入る", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/flows");
@@ -273,12 +273,24 @@ test("フロー: デフォルトのフローの「複製」を 2 回押すと、
   await expect(page.getByTestId("flow-copy-done")).toContainText(
     "複製しました: 「重い のコピー」（プロンプト 3 本も一緒に）。置き場所: カスタム（alpha）",
   );
-  await expect(notice.getByTestId("flow-command")).toHaveText(
-    "flywheel connectors add-flow-operation --connector flow-runner --flow impl-heavy-copy",
-  );
-  await expect(notice.getByTestId("flow-ask-chat")).toContainText(
-    "「重い のコピー を計画で選べるようにして」",
-  );
+  await expect(notice).not.toContainText("flywheel ");
+  await expect(notice).not.toContainText("ターミナル");
+  // 「対話の欄で伝える」を押すと、対話の欄の入力欄に下書きが入る（送信はしない）
+  const input = page
+    .getByTestId("chat-panel")
+    .getByRole("textbox", { name: "オーケストレーターへの文" });
+  const posts: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() !== "GET") posts.push(r.url());
+  });
+  await input.fill("書きかけ");
+  await notice.getByRole("button", { name: /対話の欄で伝える/ }).click();
+  await expect(input).toBeFocused();
+  const draft = "「重い のコピー」を計画で選べるようにして";
+  await expect(input).toHaveValue(`書きかけ\n${draft}`);
+  await notice.getByRole("button", { name: /対話の欄で伝える/ }).click();
+  await expect(input).toHaveValue(`書きかけ\n${draft}`);
+  expect(posts).toEqual([]);
   await expect(notice.getByTestId("flow-copy-not-selected")).toBeVisible();
   const copied = (name: string) =>
     custom.locator(`[data-testid="flow-row"][data-flow="${name}"]`);
@@ -311,23 +323,12 @@ test("フロー: デフォルトのフローの「複製」を 2 回押すと、
   // 知らせの表示名を押すと詳細が開き、頭にも同じ案内が出る
   await page.getByTestId("flow-copy-link").click();
   await expect(page).toHaveURL(/#\/a\/alpha\/flows\/impl-heavy-copy-2$/);
-  await expect(page.getByTestId("flow-detail-guide")).toContainText(
-    "--flow impl-heavy-copy-2",
-  );
+  const guide = page.getByTestId("flow-detail-guide");
+  await expect(
+    guide.getByRole("button", { name: /対話の欄で伝える/ }),
+  ).toBeVisible();
+  await expect(guide).not.toContainText("flywheel ");
   await expectNoPageOverflow(page);
-});
-
-test("フロー: 委譲先が 0 のエージェント（beta）では、コマンドの --connector は <委譲先の ID> のまま出る", async ({
-  page,
-}) => {
-  await page.goto("/#/a/beta/flows");
-  await page
-    .locator('[data-testid="flow-row"] [data-testid="flow-copy"]')
-    .first()
-    .click();
-  await expect(page.getByTestId("flow-command")).toContainText(
-    "--connector <委譲先の ID> --flow",
-  );
 });
 
 test("フロー: 一覧に「ベンチマーク（デフォルトの組）」の列があり、定義の検査と操作の間で、系統樹と同じ短い成績か「—」を出す", async ({
@@ -414,4 +415,23 @@ test("フロー: 「ベンチマーク」のタブは、頭の文と 3 つの節
     "この組の成績は、まだありません。",
   );
   await expectNoPageOverflow(page);
+});
+
+test("フロー: 計画で選べないカスタムのフローの詳細に「対話の欄で伝える」が出て、押すと下書きが入る。選べるフローには出ない", async ({
+  page,
+}) => {
+  await page.goto("/#/a/alpha/flows/tom-standard-2");
+  const guide = page.getByTestId("flow-detail-guide");
+  await expect(guide).not.toContainText("flywheel ");
+  const input = page
+    .getByTestId("chat-panel")
+    .getByRole("textbox", { name: "オーケストレーターへの文" });
+  await guide.getByRole("button", { name: /対話の欄で伝える/ }).click();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue(
+    "「Tom 用の標準 のコピー」を計画で選べるようにして",
+  );
+  await page.goto("/#/a/alpha/flows/tom-standard");
+  await expect(page.getByTestId("flow-detail-head")).toBeVisible();
+  await expect(page.getByTestId("flow-detail-guide")).toHaveCount(0);
 });
