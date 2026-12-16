@@ -129,8 +129,11 @@ func (f *fixture) saveRunnerWait(phase string, timeout time.Duration) func() err
 			return err
 		}
 		pid, err := strconv.Atoi(string(raw))
-		if err != nil || pid <= 0 || pid == os.Getpid() {
-			return fmt.Errorf("%s: invalid runner pid %d (%v)", phase, pid, err)
+		if err != nil {
+			return fmt.Errorf("%s: invalid runner pid: %w", phase, err)
+		}
+		if pid <= 0 || pid == os.Getpid() {
+			return fmt.Errorf("%s: invalid runner pid %d", phase, pid)
 		}
 		deadline := time.NewTimer(timeout)
 		defer deadline.Stop()
