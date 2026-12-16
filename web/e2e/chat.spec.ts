@@ -188,9 +188,16 @@ test("会話の一覧で、閉じた会話の全文を開き、続けられる�
 }) => {
   await page.goto("/");
   const panel = page.getByTestId("chat-panel");
+  // 初回の「あなた待ち」の知らせで会話が始まってから一覧を開く。
+  await expect(panel.getByTestId("chat-message-flywheel")).toContainText(
+    "あなた待ち",
+  );
   await (await menuItem(panel, "会話の一覧")).click();
   const rows = panel.getByTestId("chat-session");
-  await expect(rows).toHaveCount(2);
+  await expect(rows).toHaveCount(3);
+  await expect(rows.filter({ hasText: "あなた待ち" })).toContainText(
+    "いまの会話",
+  );
   const gone = rows.filter({ hasText: "古い相談の続き" });
   await expect(gone).toContainText("全文はもう無い");
   await expect(gone.getByRole("link", { name: "全文" })).toHaveCount(0);
