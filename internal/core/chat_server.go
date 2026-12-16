@@ -27,6 +27,7 @@ func (s *Store) HasInterruptedChat(ctx context.Context) (bool, error) {
 // （答えを待つ確認は作らない）。replyID は確認が届いた時点で最後だった返事の行で、呼び出し元が指す（書くまでの間に
 // 次の返事の行ができても、そちらに付けないため）。message は断る答えに添えた文。返事の行の状態は問わない。
 // 形の誤った確認は ErrValidation、replyID の返事の行が無ければ ErrNotFound で、何も書かない。
+// 問いでも、問いが返事のどこで出たかの位置（chat_prompt の position_*）は持たない（空にする。列を書かない）。
 func (s *Store) RecordDeniedChatPrompt(ctx context.Context, replyID int64, req ChatPromptRequest, message string) error {
 	if !req.valid() {
 		return ErrValidation

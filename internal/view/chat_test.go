@@ -98,14 +98,17 @@ func TestFromChat_Prompts(t *testing.T) {
 			Answer: &core.ChatPromptAnswer{Decision: core.ChatDecisionDeny, Message: "だめ"}},
 		{ID: 3, Kind: core.ChatPromptQuestion, Tool: "AskUserQuestion", State: core.ChatPromptAnswered, CreatedAt: at, AnsweredAt: &at,
 			Questions: []core.ChatQuestion{{Question: "色は？", Options: []core.ChatQuestionOption{{Label: "赤", Description: "red"}}, MultiSelect: true}},
-			Answer:    &core.ChatPromptAnswer{Answers: map[string]string{"色は？": "赤"}}},
+			Answer:    &core.ChatPromptAnswer{Answers: map[string]string{"色は？": "赤"}}, Position: &core.ChatPromptPosition{BodyChars: 5, ActivityCount: 2}},
+		{ID: 4, Kind: core.ChatPromptQuestion, Tool: "AskUserQuestion", State: core.ChatPromptPending, CreatedAt: at, Position: &core.ChatPromptPosition{}},
 	}}}}
 	got := chatJSON(t, view.FromChat(chat).Messages[0].Prompts)
 	const ts = `"2026-11-25T01:02:03.000Z"`
-	want := `[{"answer":null,"answered_at":null,"created_at":` + ts + `,"id":1,"kind":"permission","questions":[],"state":"pending","target":"` + long + `","tool":"Bash"},` +
-		`{"answer":{"answers":null,"decision":"deny","message":"だめ"},"answered_at":` + ts + `,"created_at":` + ts + `,"id":2,"kind":"permission","questions":[],"state":"denied","target":"{}","tool":"Write"},` +
+	want := `[{"answer":null,"answered_at":null,"created_at":` + ts + `,"id":1,"kind":"permission","position":null,"questions":[],"state":"pending","target":"` + long + `","tool":"Bash"},` +
+		`{"answer":{"answers":null,"decision":"deny","message":"だめ"},"answered_at":` + ts + `,"created_at":` + ts + `,"id":2,"kind":"permission","position":null,"questions":[],"state":"denied","target":"{}","tool":"Write"},` +
 		`{"answer":{"answers":{"色は？":"赤"},"decision":null,"message":null},"answered_at":` + ts + `,"created_at":` + ts + `,"id":3,"kind":"question",` +
-		`"questions":[{"multi_select":true,"options":[{"description":"red","label":"赤"}],"question":"色は？"}],"state":"answered","target":null,"tool":"AskUserQuestion"}]`
+		`"position":{"activity_count":2,"body_chars":5},` +
+		`"questions":[{"multi_select":true,"options":[{"description":"red","label":"赤"}],"question":"色は？"}],"state":"answered","target":null,"tool":"AskUserQuestion"},` +
+		`{"answer":null,"answered_at":null,"created_at":` + ts + `,"id":4,"kind":"question","position":{"activity_count":0,"body_chars":0},"questions":[],"state":"pending","target":null,"tool":"AskUserQuestion"}]`
 	if got != want {
 		t.Errorf("prompts =\n%s\nwant\n%s", got, want)
 	}

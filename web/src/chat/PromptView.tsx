@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "../api/client.ts";
 import { ApiError } from "../api/error.ts";
 import type {
@@ -8,6 +8,8 @@ import type {
 } from "../api/types.gen.ts";
 import { ErrorText } from "../parts/ErrorText.tsx";
 import { errorText } from "./errorText.ts";
+import { splitRecommended } from "./optionLabel.ts";
+import { pickedOf } from "./segments.ts";
 import {
   CHAT_PROMPT_NOT_PENDING_TEXT,
   CHAT_PROMPT_RESULT_TEXTS,
@@ -30,8 +32,12 @@ export function PromptView({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const inflight = useRef(false);
 
   const send: Send = (req) => {
+    // 素早い 2 回目の押下は、描き直しを待たずに止める
+    if (inflight.current) return;
+    inflight.current = true;
     setBusy(true);
     setError(null);
     api
@@ -45,6 +51,7 @@ export function PromptView({
               ? CHAT_PROMPT_NOT_PENDING_TEXT
               : errorText(e),
           );
+          inflight.current = false;
           setBusy(false);
         },
       )
@@ -53,16 +60,27 @@ export function PromptView({
 
   return (
     <div
-      className="chat-prompt"
+      className={
+        prompt.state === "answered" && prompt.kind === "question"
+          ? "chat-prompt chat-prompt-answered"
+          : "chat-prompt"
+      }
       data-testid="chat-prompt"
       data-prompt-id={prompt.id}
       data-kind={prompt.kind}
       data-state={prompt.state}
     >
-      {prompt.state !== "pending" ? (
+      {prompt.state === "answered" && prompt.kind === "question" ? (
+        <AnsweredQuestion prompt={prompt} />
+      ) : prompt.state !== "pending" ? (
         <PromptResult prompt={prompt} />
       ) : prompt.kind === "question" ? (
-        <QuestionForm questions={prompt.questions} busy={busy} send={send} />
+        <QuestionForm
+          promptId={prompt.id}
+          questions={prompt.questions}
+          busy={busy}
+          send={send}
+        />
       ) : (
         <PermissionForm prompt={prompt} busy={busy} send={send} />
       )}
@@ -71,21 +89,90 @@ export function PromptView({
   );
 }
 
-function PromptResult({ prompt }: { prompt: ChatPrompt }) {
-  const answers = prompt.answer?.answers;
-  if (prompt.state === "answered" && answers) {
-    // 問いの並びの順に出す（答えの対応の並びは決まらない）
-    return (
-      <dl>
-        {prompt.questions.map((q) => (
-          <div key={q.question}>
-            <dt>{q.question}</dt>
-            <dd>回答: {answers[q.question]}</dd>
+// 答えた問い。「回答済みの問い」の 1 行にたたむ（開けると、問いの文・すべての選択肢・選んだもの）。
+// たたんだ行（summary）は、回答の吹き出しの引用が移すフォーカスの先で、勝手には開かない。
+function AnsweredQuestion({ prompt }: { prompt: ChatPrompt }) {
+  const answers = prompt.answer?.answers ?? {};
+  return (
+    <details className="chat-answered">
+      <summary data-prompt-summary={prompt.id}>回答済みの問い</summary>
+      {prompt.questions.map((q) => {
+        const picked = pickedOf(q, answers[q.question] ?? "");
+        return (
+          <div key={q.question} className="chat-answered-question">
+            <p>
+              <b>{q.question}</b>
+            </p>
+            <ul className="chat-answered-options">
+              {q.options.map((o, i) => {
+                const parts = splitRecommended(o.label);
+                return (
+                  // 同じ見出しが並びうるので、位置が識別になる
+                  // biome-ignore lint/suspicious/noArrayIndexKey: 見出しは重複しうる
+                  <li key={i} data-selected={picked.options[i]}>
+                    <b>{parts.text}</b>
+                    {parts.recommended ? (
+                      <span className="chat-prompt-badge chat-recommended">
+                        推奨
+                      </span>
+                    ) : null}
+                    {picked.options[i] ? (
+                      <span className="chat-prompt-badge">選んだもの</span>
+                    ) : null}
+                    {o.description !== "" ? (
+                      <span className="chat-prompt-description">
+                        {o.description}
+                      </span>
+                    ) : null}
+                  </li>
+                );
+              })}
+              {picked.other !== null ? (
+                <li data-selected={true} data-other="true">
+                  <b>ほかの答え: {picked.other}</b>
+                  <span className="chat-prompt-badge">選んだもの</span>
+                </li>
+              ) : null}
+            </ul>
+          </div>
+        );
+      })}
+    </details>
+  );
+}
+
+// 回答の吹き出し。問いの文を引用し（押すと元の問いの行へ移る）、その下に答えを記録のまま出す。
+export function AnswerBubble({ prompt }: { prompt: ChatPrompt }) {
+  const answers = prompt.answer?.answers ?? {};
+  const jump = (id: number) => {
+    const row = document.querySelector<HTMLElement>(
+      `[data-prompt-summary="${id}"]`,
+    );
+    if (!row) return;
+    row.scrollIntoView?.({ block: "nearest" });
+    row.focus({ preventScroll: true });
+  };
+  return (
+    <>
+      {prompt.questions
+        .filter((q) => answers[q.question] !== undefined)
+        .map((q) => (
+          <div key={q.question} className="chat-answer-pair">
+            <button
+              type="button"
+              className="chat-quote"
+              onClick={() => jump(prompt.id)}
+            >
+              {q.question}
+            </button>
+            <p className="chat-owner-body">{answers[q.question]}</p>
           </div>
         ))}
-      </dl>
-    );
-  }
+    </>
+  );
+}
+
+function PromptResult({ prompt }: { prompt: ChatPrompt }) {
   const message = prompt.answer?.message;
   return (
     <p>
@@ -151,116 +238,149 @@ function PermissionForm({
   );
 }
 
-// 問い 1 つに書きかけの答え。選んだ見出しと、選択肢に無い答えの文。
+// 問い 1 つに書きかけの答え。選んだ見出しと、「ほかの答えを書く」を選んでいるか、その文。
 interface Draft {
-  picked: string[];
+  picked: number[]; // 選択肢の位置（同じ見出しが並んでも別々に選べる）
+  otherOn: boolean;
   other: string;
 }
-const EMPTY: Draft = { picked: [], other: "" };
+const EMPTY: Draft = { picked: [], otherOn: false, other: "" };
 
 // 送る答えの文。複数を選んだ答えは、選択肢の順の見出し（と、書いた文）を「, 」でつなぐ。
+// 「ほかの答えを書く」を選んでいないときは、前に書いた文を入れない。
 function answerOf(q: ChatQuestion, d: Draft): string {
   const labels = q.options
-    .map((o) => o.label)
-    .filter((l) => d.picked.includes(l));
-  const other = d.other.trim();
+    .filter((_, i) => d.picked.includes(i))
+    .map((o) => o.label);
+  const other = d.otherOn ? d.other.trim() : "";
+  // 「ほかの答えを書く」を選んで文が空の問いは、ほかを選んでいても答えていない
+  if (d.otherOn && other === "") return "";
   return [...labels, ...(other !== "" ? [other] : [])].join(", ");
 }
 
-// 問い。答えは全部の問いの分をまとめて 1 回で送る。問いが 1 つで 1 つ選ぶものは、選択肢のボタンがそのまま送る。
+// 問い。答えは全部の問いの分をまとめて、「送る」で 1 回だけ送る（選んだだけでは送らない）。
+// 選びかけ・書きかけはこの部品（確認ごと）が持つので、欄の読み直しでは失わない。
 function QuestionForm({
+  promptId,
   questions,
   busy,
   send,
 }: {
+  promptId: number;
   questions: readonly ChatQuestion[];
   busy: boolean;
   send: Send;
 }) {
   const [drafts, setDrafts] = useState<Record<number, Draft>>({});
-  const immediate = questions.length === 1 && !questions[0]?.multi_select;
   const draftOf = (i: number) => drafts[i] ?? EMPTY;
   const put = (i: number, d: Draft) => setDrafts((cur) => ({ ...cur, [i]: d }));
-  const complete = questions.every((q, i) => answerOf(q, draftOf(i)) !== "");
+  const answered = questions.filter(
+    (q, i) => answerOf(q, draftOf(i)) !== "",
+  ).length;
+  const complete = answered === questions.length;
 
   return (
     <>
+      <span className="chat-prompt-badge" data-testid="chat-prompt-waiting">
+        回答待ち
+      </span>
       {questions.map((q, i) => {
         const d = draftOf(i);
+        const type = q.multi_select ? "checkbox" : "radio";
+        const name = `chat-prompt-${promptId}-${i}`;
         return (
-          <fieldset key={q.question} disabled={busy}>
+          <fieldset key={q.question} disabled={busy} className="chat-q">
             <legend>{q.question}</legend>
-            <ul className="chat-prompt-options">
-              {q.options.map((o) => (
-                <li key={o.label}>
-                  {q.multi_select ? (
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={d.picked.includes(o.label)}
-                        onChange={(e) =>
-                          put(i, {
-                            ...d,
-                            picked: e.target.checked
-                              ? [...d.picked, o.label]
-                              : d.picked.filter((l) => l !== o.label),
-                          })
-                        }
-                      />
-                      {o.label}
-                    </label>
-                  ) : (
-                    <button
-                      type="button"
-                      aria-pressed={
-                        immediate ? undefined : d.picked.includes(o.label)
-                      }
-                      onClick={() =>
-                        immediate
-                          ? send({ answers: { [q.question]: o.label } })
-                          : put(i, { picked: [o.label], other: "" })
-                      }
-                    >
-                      {o.label}
-                    </button>
-                  )}
-                  {o.description !== "" ? (
-                    <span className="chat-prompt-description">
-                      {" "}
-                      {o.description}
+            {q.options.map((o, oi) => {
+              const parts = splitRecommended(o.label);
+              const on = d.picked.includes(oi);
+              return (
+                // 同じ見出しが並びうるので、位置が選択肢の識別になる（並びは変わらない）
+                // biome-ignore lint/suspicious/noArrayIndexKey: 見出しは重複しうる
+                <label key={oi} className="chat-card" data-selected={on}>
+                  <input
+                    type={type}
+                    name={name}
+                    checked={on}
+                    onChange={(e) =>
+                      put(
+                        i,
+                        q.multi_select
+                          ? {
+                              ...d,
+                              picked: e.target.checked
+                                ? [...d.picked, oi]
+                                : d.picked.filter((n) => n !== oi),
+                            }
+                          : { ...d, picked: [oi], otherOn: false },
+                      )
+                    }
+                  />
+                  <span className="chat-card-body">
+                    <span className="chat-card-title">
+                      <b>{parts.text}</b>
+                      {parts.recommended ? (
+                        <span className="chat-prompt-badge chat-recommended">
+                          推奨
+                        </span>
+                      ) : null}
                     </span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-            <label className="chat-prompt-text">
-              選択肢に無い答え
+                    {o.description !== "" ? (
+                      <span className="chat-prompt-description">
+                        {o.description}
+                      </span>
+                    ) : null}
+                  </span>
+                </label>
+              );
+            })}
+            <label className="chat-card" data-selected={d.otherOn}>
               <input
-                type="text"
-                aria-label={`選択肢に無い答え: ${q.question}`}
-                value={d.other}
+                type={type}
+                name={name}
+                checked={d.otherOn}
                 onChange={(e) =>
-                  put(i, {
-                    // 1 つ選ぶ問いは、文を書いたら選んだ見出しを外す
-                    picked: q.multi_select ? d.picked : [],
-                    other: e.target.value,
-                  })
+                  put(
+                    i,
+                    q.multi_select
+                      ? { ...d, otherOn: e.target.checked }
+                      : { ...d, picked: [], otherOn: true },
+                  )
                 }
               />
+              <span className="chat-card-body">
+                <span className="chat-card-title">
+                  <b>ほかの答えを書く</b>
+                </span>
+              </span>
             </label>
+            {d.otherOn ? (
+              <input
+                type="text"
+                className="chat-card-other"
+                aria-label={`ほかの答え: ${q.question}`}
+                value={d.other}
+                onChange={(e) => put(i, { ...d, other: e.target.value })}
+              />
+            ) : null}
           </fieldset>
         );
       })}
+      {questions.length >= 2 ? (
+        <p className="chat-prompt-progress" data-testid="chat-prompt-progress">
+          {questions.length} 問のうち {answered} 問に答えました
+        </p>
+      ) : null}
       <button
         type="button"
         disabled={busy || !complete}
-        onClick={() =>
+        onClick={() => {
           send({
             answers: Object.fromEntries(
               questions.map((q, i) => [q.question, answerOf(q, draftOf(i))]),
             ),
-          })
-        }
+          });
+        }}
       >
         送る
       </button>

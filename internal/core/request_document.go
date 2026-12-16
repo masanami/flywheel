@@ -52,6 +52,9 @@ const holdQuestionTitleSchemaVersion = 76
 // requestDocumentPrototypeSchemaVersion は列 request_document.prototype_name を足したストアのスキーマ版（0077）。
 const requestDocumentPrototypeSchemaVersion = 77
 
+// chatPromptPositionSchemaVersion は chat_prompt.position_body_chars・position_activity_count（問いが返事のどこで出たか）を追加した版（0078）。
+const chatPromptPositionSchemaVersion = 78
+
 // RequestDocumentKind は課題の要求の文書の種類（どこから読んだ文書か）。
 type RequestDocumentKind string
 
