@@ -19,7 +19,12 @@ import type {
   TreeTask,
 } from "../api/types.gen.ts";
 import { STEP_LABELS } from "../labels.ts";
-import { FakeEventSource, fixtures, installFakes } from "../testing/fakes.ts";
+import {
+  FakeEventSource,
+  fixtures,
+  installFakes,
+  operationNotice,
+} from "../testing/fakes.ts";
 
 // タスクの詳細の画面（#810）。完了条件の 1 つずつを、名前の AC-<番号> が直接確かめる。
 // ブラウザの試験（AC-426・AC-432）は web/e2e/task.spec.ts にある。
@@ -1044,7 +1049,14 @@ const answerUrl = (id: string) =>
   `POST ${BASE}/challenges/C-1/holds/${id}/answer`;
 const okAnswer = (h: Hold): Response =>
   new Response(
-    JSON.stringify({ cycle: { started: true, reason: "" }, hold: h }),
+    JSON.stringify({
+      cycle: { started: true, reason: "" },
+      hold: h,
+      notice: operationNotice(
+        "「課題」の問いに「そのまま使う」で答えました。",
+        "答えを踏まえて、続きを進めます。",
+      ),
+    }),
     { status: 200 },
   );
 
@@ -1096,6 +1108,10 @@ it("AC-100・AC-101 #1182: ボタンを押すと確かめが出て、確かめ�
     option: "no",
     check: "k52",
   });
+  // 結果は右下の知らせに出る（タスクの詳細の中には残さない）
+  expect(await screen.findByTestId("operation-text")).toHaveTextContent(
+    "「課題」の問いに「そのまま使う」で答えました。答えを踏まえて、続きを進めます。",
+  );
 });
 
 it("AC-100 #1182: 確かめをやめると、送らない", async () => {

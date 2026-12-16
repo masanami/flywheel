@@ -1,12 +1,6 @@
 import { useId, useState } from "react";
-import type { ReleaseOnlyStart } from "../../api/types.gen.ts";
-import {
-  ApprovedNote,
-  type ApprovedResult,
-  CompletionApproval,
-} from "../../approve-completion/CompletionApproval.tsx";
+import { CompletionApproval } from "../../approve-completion/CompletionApproval.tsx";
 import { useChat } from "../../chat/context.ts";
-import { BUTTON_LABELS, PROPOSAL_ACTION } from "../../labels.ts";
 
 import type { LiveState } from "../../live/useLive.ts";
 import { ErrorText } from "../../parts/ErrorText.tsx";
@@ -21,8 +15,6 @@ import { ImpactTag } from "../../parts/ListMarks.tsx";
 import { Loading } from "../../parts/Loading.tsx";
 import { PlanApprovalPanel } from "../../parts/PlanApprovalPanel.tsx";
 import { Tag } from "../../parts/Tag.tsx";
-import { CycleStartLine } from "../../shell/CycleStartLine.tsx";
-import { ReleaseOnlyLine } from "../../shell/ReleaseOnlyLine.tsx";
 import { hrefOf } from "../../shell/route.ts";
 import { formatWaited } from "../../shell/waited.ts";
 import { NO_WAITING_TEXT, fleetWaiting } from "../../shell/waiting.ts";
@@ -60,13 +52,6 @@ import {
 
 // 区分の札の色の種類（塗りの形。試作 v8）。完了確認は問いと見分けるため専用の青み（confirm）。
 // 緑（動いている）は実際に動いているときだけに使うので、ここでは使わない。
-// 通った承認・却下・回答の知らせ。承認では、承認の口が返したサイクルと main マージの結果も出す。
-interface Done {
-  text: string;
-  cycle?: string;
-  releaseOnly?: ReleaseOnlyStart | null;
-}
-
 type RowQuestion = NonNullable<WaitingRow["questions"]>[number];
 
 function expandedTitle(
@@ -95,37 +80,20 @@ function QuestionBody({
   agentName,
   challengeId,
   reload,
-  onDone,
   now,
 }: {
   row: WaitingRow;
   agentName: string;
   challengeId: string;
   reload: LiveState["reloadQuestions"];
-  onDone: (d: Done | null) => void;
   now: number;
   open: boolean;
   bodyId: string;
 }) {
   const questions = row.questions ?? [];
-  const sent = useHoldAnswer(agentName, challengeId, reload, (id, option) => {
-    const label =
-      questions
-        .find((q) => q.hold.hold_id === id)
-        ?.hold.options.find((o) => o.id === option)?.label ?? option;
-    onDone({
-      text: `「${row.challengeTitle}」の問いに「${label}」で答えました。`,
-    });
-  });
+  const state = useHoldAnswer(agentName, challengeId, reload);
   // 行を閉じても送信中の状態は保ち、確認操作だけを破棄する。
   if (!open) return null;
-  const state = {
-    ...sent,
-    answer: (id: string, option: string, check: string) => {
-      onDone(null);
-      return sent.answer(id, option, check);
-    },
-  };
   return (
     <div className="waiting-body" id={bodyId}>
       <div data-testid="now-answer">
@@ -197,14 +165,10 @@ function WaitingItem({
   row,
   live,
   agentName,
-  onDone,
-  onResult,
 }: {
   row: WaitingRow;
   live: LiveState;
   agentName: string;
-  onDone: (d: Done | null) => void;
-  onResult: (title: string, result: ApprovedResult) => void;
 }) {
   const chat = useChat();
   const [open, setOpen] = useState(false);
@@ -295,7 +259,6 @@ function WaitingItem({
           challengeId={row.challengeId}
           agentName={agentName}
           reload={live.reloadQuestions}
-          onDone={onDone}
           now={now}
         />
       ) : open ? (
@@ -314,7 +277,6 @@ function WaitingItem({
               agentName={agentName}
               id={row.challengeId}
               heading="h3"
-              onResult={(r) => onResult(row.title, r)}
             />
           ) : null}
           {row.kind === "plan_approval" && row.challengeId !== undefined ? (
@@ -325,20 +287,6 @@ function WaitingItem({
               proposal={category === "proposal"}
               heading="h3"
               rejectable={rejectableOf(row)}
-              onStart={() => onDone(null)}
-              onRejected={(title, cycle) =>
-                onDone({ text: `「${title}」の計画を却下しました。`, cycle })
-              }
-              onPassed={(title) =>
-                onDone({ text: `「${title}」を見送りました。` })
-              }
-              onApproved={(title, cycle, releaseOnly) =>
-                onDone({
-                  text: `「${title}」を${category === "proposal" ? PROPOSAL_ACTION : BUTTON_LABELS.plan.approve}しました。`,
-                  cycle,
-                  releaseOnly,
-                })
-              }
             />
           ) : null}
           {detailHref !== null ? (
@@ -357,14 +305,7 @@ export function WaitingScreen({
   live,
   agentName,
 }: { live: LiveState; agentName: string }) {
-  // 承認した結果は、承認した行が一覧から外れても残す。
-  const [approvedList, setApprovedList] = useState<
-    { title: string; result: ApprovedResult }[]
-  >([]);
   const waiting = fleetWaiting(live, agentName);
-
-  // 通った承認・回答は、行が消えた後も画面に残す。次の操作を始めたら消す。
-  const [done, setDone] = useState<Done | null>(null);
 
   const data = live.data[agentName];
   const titles = new Map(
@@ -446,13 +387,6 @@ export function WaitingScreen({
         agentName={agentName}
         rows={waiting.state === "ready" ? rows : null}
       />
-      {approvedList.map((a, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: 追記だけの一覧
-        <div key={i}>
-          <p className="hint">{a.title}</p>
-          <ApprovedNote result={a.result} />
-        </div>
-      ))}
       {data?.status?.failed_issue_closures?.map((failure) => (
         <IssueLifecycleView
           key={failure.target}
@@ -467,17 +401,6 @@ export function WaitingScreen({
       {waiting.state === "ready" ? (
         <>
           {rows.length ? <p className="screen-lead">{WAITING_LEAD}</p> : null}
-          {done !== null ? (
-            <output className="waiting-done" data-testid="waiting-done">
-              {done.text}
-            </output>
-          ) : null}
-          {done?.cycle !== undefined ? (
-            <>
-              <CycleStartLine reason={done.cycle} />
-              <ReleaseOnlyLine release={done.releaseOnly} />
-            </>
-          ) : null}
           {rows.length ? (
             <ul className="waiting-list" data-testid="waiting-rows">
               {sorted.map((row) => (
@@ -486,10 +409,6 @@ export function WaitingScreen({
                   row={row}
                   live={live}
                   agentName={agentName}
-                  onDone={setDone}
-                  onResult={(t, r) =>
-                    setApprovedList((l) => [...l, { title: t, result: r }])
-                  }
                 />
               ))}
             </ul>

@@ -26,6 +26,7 @@ import {
   emptyStatus,
   fixtures,
   installFakes,
+  operationNotice,
 } from "../testing/fakes.ts";
 import { shortTime } from "../when.ts";
 
@@ -1221,7 +1222,14 @@ it("AC-107 #1182: 片方の保留にボタンで答えると、送るのは答�
           ],
         };
         return new Response(
-          JSON.stringify({ cycle: { started: true, reason: "" }, hold: h1 }),
+          JSON.stringify({
+            cycle: { started: true, reason: "" },
+            hold: h1,
+            notice: operationNotice(
+              "「課題」の問いに「案 A」で答えました。",
+              "この課題には、答えていない問いがあと 1 件あります。",
+            ),
+          }),
           { status: 200 },
         );
       },
@@ -1238,6 +1246,11 @@ it("AC-107 #1182: 片方の保留にボタンで答えると、送るのは答�
   expect(q(root).getByTestId("hold-id").textContent).toContain("H-64");
   const post = requests.find((r) => r.method === "POST");
   expect(JSON.parse(post?.body ?? "{}")).toEqual({ option: "a", check: "c63" });
+  // 結果は右下の知らせに出る（判断の箱の中には残さない）
+  expect(await screen.findByTestId("operation-text")).toHaveTextContent(
+    "「課題」の問いに「案 A」で答えました。この課題には、答えていない問いがあと 1 件あります。",
+  );
+  expect(q(root).queryByTestId("operation-text")).toBeNull();
 });
 
 it("AC-98・AC-99 #1182: ボタンで選べない選択肢と、選択肢の無い問いには、ボタンが出ない", async () => {
@@ -2085,6 +2098,7 @@ it("#1574: 課題の詳細の頭の計画の承認にも「却下」があり、
       cycle: { reason: "started", started: true },
       running_releases: [],
       withdrawn_releases: [],
+      notice: operationNotice("「請求の集計を直す」の計画を却下しました。"),
     },
   });
   const { root, requests } = await open(detail, { extra: extra("chat") });
@@ -2094,7 +2108,7 @@ it("#1574: 課題の詳細の頭の計画の承認にも「却下」があり、
     { target: { value: "別の方針にする" } },
   );
   fireEvent.click(q(root).getByRole("button", { name: "却下" }));
-  expect(await screen.findByTestId("detail-plan-rejected")).toHaveTextContent(
+  expect(await screen.findByTestId("operation-text")).toHaveTextContent(
     "計画を却下しました。",
   );
   expect(
@@ -2142,6 +2156,7 @@ it("#1649: 課題の詳細の頭の改修の提案には「却下」もあり、
       cycle: { reason: "started", started: true },
       running_releases: [],
       withdrawn_releases: [],
+      notice: operationNotice("「請求の集計を直す」の計画を却下しました。"),
     },
   });
   const detail = show({ actions: ["approve_plan"] });
@@ -2156,7 +2171,7 @@ it("#1649: 課題の詳細の頭の改修の提案には「却下」もあり、
     { target: { value: "もう要らない" } },
   );
   fireEvent.click(q(root).getByRole("button", { name: "却下" }));
-  expect(await screen.findByTestId("detail-plan-rejected")).toHaveTextContent(
+  expect(await screen.findByTestId("operation-text")).toHaveTextContent(
     "計画を却下しました。",
   );
   expect(
@@ -2198,7 +2213,9 @@ it("#1575: 課題の詳細の頭の提案には「採用」と「見送り」が
     [`${BASE}/challenges/C-1/approval`]: {
       approval: { ...summary.approval, kind: "plan", version: 4 },
     },
-    [`POST ${BASE}/challenges/C-1/pass`]: {},
+    [`POST ${BASE}/challenges/C-1/pass`]: {
+      notice: operationNotice("「請求の集計を直す」の提案を見送りました。"),
+    },
   });
   const { root, requests } = await open(detail, { extra: extra("issue") });
   fireEvent.click(q(root).getByTestId("detail-plan-panel-toggle"));
@@ -2208,7 +2225,7 @@ it("#1575: 課題の詳細の頭の提案には「採用」と「見送り」が
   );
   expect(q(root).getByRole("button", { name: "採用" })).toBeEnabled();
   fireEvent.click(q(root).getByRole("button", { name: "見送り" }));
-  expect(await screen.findByTestId("detail-plan-passed")).toHaveTextContent(
+  expect(await screen.findByTestId("operation-text")).toHaveTextContent(
     "を見送りました。",
   );
   expect(

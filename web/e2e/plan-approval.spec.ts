@@ -16,8 +16,9 @@ test("AC-427 #811: 偽のデータで「承認」を押すと、承認した旨�
 }) => {
   const panel = await openPlan(page, "C-3");
   await panel.getByTestId("plan-panel-approve").click();
-  await expect(page.getByText(/承認しました。/)).toBeVisible();
-  await expect(page.getByText("サイクルを始めました。")).toBeVisible();
+  await expect(page.getByTestId("operation-text")).toContainText(
+    "の計画を承認しました。実装を始めます。",
+  );
 });
 
 test("AC-328・AC-329・AC-331・AC-333・AC-433 #1383: 計画の部品の答えの一覧に、問い・答え・答えた者・根拠の場所・添え書きの文が出る。幅 360px でも横にスクロールしない", async ({

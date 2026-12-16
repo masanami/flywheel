@@ -3,6 +3,7 @@ import { api } from "../api/client.ts";
 import { ApiError, isNotAwaitingError } from "../api/error.ts";
 import type { ReleaseOnlyStart } from "../api/types.gen.ts";
 import { RELOAD_TEXT } from "../labels.ts";
+import { useOperationNotices } from "../shell/operationNotices.tsx";
 import { errorMessage } from "./errorMessage.ts";
 
 export const CONFLICT_TEXT =
@@ -58,6 +59,7 @@ export function usePlanApprove({
   onRejected?: (title: string, cycle: string) => void;
   onPassed?: (title: string) => void;
 }) {
+  const { report } = useOperationNotices();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   // 押した結果が「終わりの状態」だったとき、承認待ちでない旨の案内に切り替える。
@@ -99,6 +101,7 @@ export function usePlanApprove({
   const approve = () =>
     send(CONFLICT_TEXT, async () => {
       const res = await api.approve(agentName, id, version);
+      report(agentName, res.notice);
       onApproved(
         title,
         res.cycle?.reason ?? "unavailable",
@@ -108,11 +111,13 @@ export function usePlanApprove({
   const reject = (reason: string) =>
     send(REJECT_CONFLICT_TEXT, async () => {
       const res = await api.reject(agentName, id, version, reason);
+      report(agentName, res.notice);
       onRejected?.(title, res.cycle.reason);
     });
   const pass = (reason: string) =>
     send(PASS_CONFLICT_TEXT, async () => {
-      await api.pass(agentName, id, version, reason);
+      const res = await api.pass(agentName, id, version, reason);
+      report(agentName, res.notice);
       onPassed?.(title);
     });
   return { busy, notice, gone, approve, reject, pass };
