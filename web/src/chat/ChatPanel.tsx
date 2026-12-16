@@ -201,7 +201,7 @@ export function ChatPanel({
   viewing: Viewing | null;
   // 値が変わるたびに入力の場所へフォーカスを移す（0 は未要求）。
   focusRequest: number;
-  width: number;
+  width: number | null;
   text: string;
   updateText: (update: (current: string) => string) => void;
   busy: boolean;
@@ -474,7 +474,11 @@ export function ChatPanel({
       className="chat-panel"
       data-testid="chat-panel"
       aria-label="対話の欄"
-      style={{ "--chat-width": `${width}px` } as CSSProperties}
+      style={
+        (width === null
+          ? {}
+          : { "--chat-width": `${width}px` }) as CSSProperties
+      }
     >
       <header className="chat-header">
         <button

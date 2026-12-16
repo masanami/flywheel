@@ -1,5 +1,6 @@
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -13,13 +14,14 @@ import type {
   FlowMetricsResponse,
   FlowVersion,
 } from "../../api/types.gen.ts";
+import { LOADING_TEXT } from "../../labels.ts";
 import {
   FakeEventSource,
   fixtures,
   installFakes,
 } from "../../testing/fakes.ts";
 
-// 「比較」のタブ（実績の表）。値は架空のもの。
+// 上のタブの「実績」（内部の値は compare。実績の表）。値は架空のもの。
 
 const URL_METRICS = "/api/v1/workspaces/alpha/flow-metrics";
 const DEFS: FlowMetricsResponse["definitions"] = Object.fromEntries(
@@ -96,10 +98,15 @@ const listed: FlowListItem = {
   usage: { state: "none", system_display_name: null },
   version: "1.0.0",
 };
+const other: FlowListItem = {
+  ...listed,
+  display_name: "ほかのフロー",
+  name: "other",
+};
 const FLOWS = {
   flow_connectors: [],
   primary_engine: "claude",
-  flows: [listed],
+  flows: [listed, other],
 };
 
 const metrics = (versions: FlowVersion[]): FlowMetricsResponse => ({
@@ -156,7 +163,7 @@ it("AC-82aa999f・AC-9bd614c7・AC-c857dea5: 開くと問い合わせなしで 1
   fireEvent.click(within(root).getByRole("tab", { name: "一覧" }));
   await within(root).findByTestId("flow-group-default");
   expect(within(root).queryByTestId("flow-compare-table")).toBeNull();
-  fireEvent.click(within(root).getByRole("tab", { name: "比較" }));
+  fireEvent.click(tabCompare(root));
   await within(root).findByTestId("flow-compare-table");
   expect(metricsCalls(requests)).toBe(2);
 });
@@ -171,8 +178,8 @@ it("AC-f291475a・AC-2ea6a63b: 絞り込みの操作も「まだ無い」の文�
 
 it("AC-4f3aefd8・AC-33704cc1: 行は versions の並びのまま、列の見出しは仕様の順", async () => {
   const { root } = await open([
-    version({ flow: "zeta" }),
-    version({ flow: "alpha-x" }),
+    version({ flow: "other" }),
+    version({ flow: "known" }),
   ]);
   await within(root).findByTestId("flow-compare-table");
   expect(
@@ -203,7 +210,7 @@ it("AC-4f3aefd8・AC-33704cc1: 行は versions の並びのまま、列の見出
     within(root)
       .getAllByTestId("flow-metrics-row")
       .map((r) => r.getAttribute("data-flow")),
-  ).toEqual(["zeta", "alpha-x"]);
+  ).toEqual(["other", "known"]);
 });
 
 it("AC-7931ec63 ほか: 指標の見出しに definitions の numerator が title として付く（作業・待ちは duration_by_step、成功・失敗・取り消しは outcomes）", async () => {
@@ -328,38 +335,183 @@ it("AC-0d6c7989: yaml_only の版が無ければ注記は出ない", async () =>
   expect(within(root).queryByTestId("flow-metrics-yaml-note")).toBeNull();
 });
 
-it("AC-e27965b7・AC-95f8f5ec: 一覧にあるフローは表示名の詳細へのリンク、無いフローは flow をリンクにせず出す", async () => {
-  const { root } = await open([version(), version({ flow: "gone" })]);
-  await within(root).findByTestId("flow-compare-table");
-  const cells = [...root.querySelectorAll('tbody td[data-col="flow"]')];
-  const link = await within(cells[0] as HTMLElement).findByRole("link", {
-    name: "既知のフロー",
+const tabCompare = (root: HTMLElement) =>
+  root.querySelector("#flow-tab-compare") as HTMLElement;
+const hasRow = (root: HTMLElement) =>
+  [...root.querySelectorAll('[data-testid="flow-metrics-row"]')].map((r) =>
+    r.getAttribute("data-flow"),
+  );
+const NONE_NOW = "いまあるフローで終わったタスクの実績は、まだありません。";
+const asError = () =>
+  new Response(JSON.stringify({ error: { code: "x", message: "m" } }), {
+    status: 500,
   });
-  expect(link).toHaveAttribute("href", "#/a/alpha/flows/known");
-  expect(within(cells[1] as HTMLElement).queryByRole("link")).toBeNull();
-  expect(cells[1]?.textContent).toBe("gone");
+
+it("AC-269faae3・AC-ea1b54d7・AC-9438290a: 一覧にあるフローの版だけを、古い版（yaml_only・unknown）も残して versions の並びのまま出し、表示名は詳細へのリンクになる", async () => {
+  const { root } = await open([
+    version({ hash_kind: "yaml_only" }), // 1 known
+    version({ flow: "gone" }), // 2 gone
+    version({ hash_kind: "unknown", content_sha256: null }), // 3 known
+    version({ first_seen_at: "2026-01-01" }), // 4 known（古い）
+    version({ first_seen_at: "2026-12-01" }), // 5 known（新しい）
+    version({ flow: "other" }), // 6 other
+  ]);
+  await within(root).findByTestId("flow-compare-table");
+  expect(hasRow(root)).toEqual(["known", "known", "known", "known", "other"]);
+  expect(
+    [...root.querySelectorAll('tbody td[data-col="version"]')].map(
+      (c) => c.textContent,
+    ),
+  ).toEqual([
+    "0123456789ab*",
+    "不明",
+    "0123456789ab",
+    "0123456789ab",
+    "0123456789ab",
+  ]);
+  expect(
+    [...root.querySelectorAll('tbody td[data-col="first-seen"]')]
+      .slice(2)
+      .map((c) => c.textContent),
+  ).toEqual(["2026-01-01", "2026-12-01", "2026-11-01"]);
+  const cells = [...root.querySelectorAll('tbody td[data-col="flow"]')];
+  expect(
+    within(cells[0] as HTMLElement).getByRole("link", { name: "既知のフロー" }),
+  ).toHaveAttribute("href", "#/a/alpha/flows/known");
+  expect(
+    within(cells[4] as HTMLElement).getByRole("link", { name: "ほかのフロー" }),
+  ).toHaveAttribute("href", "#/a/alpha/flows/other");
 });
 
-it("AC-95f8f5ec: フローの一覧を読めなくても、フローをリンクにせず出す", async () => {
-  const { root } = await open(
-    [version()],
-    "compare",
-    () =>
-      new Response(JSON.stringify({ error: { code: "x", message: "m" } }), {
-        status: 500,
-      }),
+it("AC-269faae3: 照らすのは内部の名前だけ。検査・欄・使われ方が違っても出て、表示名が同じでも名前が違えば出ない", async () => {
+  const variants: FlowListItem[] = [
+    {
+      ...other,
+      check: { ...listed.check, status: "fail" },
+    },
+    { ...other, custom: false, purpose: "promote" },
+    {
+      ...other,
+      custom: true,
+      usage: { state: "none", system_display_name: null },
+    },
+  ];
+  for (const v of variants) {
+    window.location.hash = "";
+    const { root } = await open([version({ flow: "other" })], "compare", {
+      ...FLOWS,
+      flows: [listed, v],
+    });
+    await within(root).findByTestId("flow-compare-table");
+    expect(hasRow(root)).toEqual(["other"]);
+    cleanup();
+  }
+  // 表示名が版の flow と同じでも、内部の名前が違うフローしか無ければ出ない
+  const { root } = await open([version({ flow: "same-looking" })], "compare", {
+    ...FLOWS,
+    flows: [{ ...listed, name: "different", display_name: "same-looking" }],
+  });
+  expect(
+    await within(root).findByTestId("flow-compare-empty"),
+  ).toHaveTextContent(NONE_NOW);
+  expect(within(root).queryByTestId("flow-compare-table")).toBeNull();
+});
+
+it("AC-04c0e5cb: versions が一覧に無いフローの版だけなら、表を出さず「いまあるフローで…」を出す", async () => {
+  const { root } = await open([version({ flow: "gone" })]);
+  expect(
+    await within(root).findByTestId("flow-compare-empty"),
+  ).toHaveTextContent(NONE_NOW);
+  expect(within(root).queryByTestId("flow-compare-table")).toBeNull();
+});
+
+it("AC-88bea84f: * の注記は、表に出した行に yaml_only があるときだけ出る", async () => {
+  const gone = await open([
+    version({ flow: "gone", hash_kind: "yaml_only" }),
+    version(),
+  ]);
+  await within(gone.root).findByTestId("flow-compare-table");
+  expect(within(gone.root).queryByTestId("flow-metrics-yaml-note")).toBeNull();
+  cleanup();
+  window.location.hash = "";
+  const known = await open([
+    version({ flow: "gone", hash_kind: "yaml_only" }),
+    version({ hash_kind: "yaml_only" }),
+  ]);
+  await within(known.root).findByTestId("flow-compare-table");
+  expect(
+    within(known.root).getAllByTestId("flow-metrics-yaml-note"),
+  ).toHaveLength(1);
+});
+
+it("AC-d5a6cc87: 一覧を読んでいる間は表を出さず Loading を出し、読めると一覧にあるフローの行だけの表に変わる", async () => {
+  let release: (r: Response) => void = () => {};
+  const pending = new Promise<Response>((res) => {
+    release = res;
+  });
+  window.location.hash = "#/a/alpha/flows?tab=compare";
+  const { requests } = installFakes({
+    ...fixtures(),
+    "/api/v1/workspaces/alpha/flows": () => pending,
+    [URL_METRICS]: metrics([version(), version({ flow: "gone" })]),
+  });
+  render(<App />);
+  await act(async () => {
+    FakeEventSource.latest.open();
+  });
+  const root = await screen.findByTestId("flows-screen");
+  await waitFor(() =>
+    expect(within(root).queryByTestId("flow-compare-table")).toBeNull(),
   );
+  await waitFor(() => expect(metricsCalls(requests)).toBe(1));
+  // 実績の応答が画面に反映され終わるまで待つ（一覧は保留のまま）
+  await act(async () => {
+    await new Promise<void>((res) => setTimeout(res, 0));
+  });
+  const panel = within(root).getByTestId("flow-panel");
+  expect(within(panel).getByText(LOADING_TEXT)).toBeInTheDocument();
+  expect(within(root).queryByTestId("flow-compare-table")).toBeNull();
+  expect(within(root).queryByTestId("flow-metrics-row")).toBeNull();
+  expect(within(root).queryByRole("alert")).toBeNull();
+  await act(async () => {
+    release(
+      new Response(JSON.stringify(FLOWS), {
+        headers: { "content-type": "application/json" },
+        status: 200,
+      }),
+    );
+  });
   await within(root).findByTestId("flow-compare-table");
-  const cell = root.querySelector('tbody td[data-col="flow"]') as HTMLElement;
-  expect(within(cell).queryByRole("link")).toBeNull();
-  expect(cell.textContent).toBe("known");
+  expect(within(root).queryByText(LOADING_TEXT)).toBeNull();
+  expect(hasRow(root)).toEqual(["known"]);
+});
+
+it("AC-abc593af: 一覧の API が誤りを返したら、表を出さず ErrorText を出す", async () => {
+  const { root } = await open([version()], "compare", asError);
+  expect(
+    await within(root).findByTestId("flow-compare-flows-error"),
+  ).toHaveAttribute("role", "alert");
+  expect(within(root).queryByTestId("flow-compare-table")).toBeNull();
+});
+
+it("AC-aad4bd21・AC-13c8ea2b: ?tab=compare で「実績」のタブが開き、押すと URL は ?tab=compare になる", async () => {
+  const { root } = await open([version()]);
+  const tab = tabCompare(root);
+  expect(tab).toHaveTextContent("実績");
+  expect(tab).toHaveAttribute("aria-selected", "true");
+  expect(within(root).queryByRole("tab", { name: "比較" })).toBeNull();
+  fireEvent.click(within(root).getByRole("tab", { name: "一覧" }));
+  await within(root).findByTestId("flow-group-default");
+  fireEvent.click(tabCompare(root));
+  await within(root).findByTestId("flow-compare-table");
+  expect(window.location.hash).toBe("#/a/alpha/flows?tab=compare");
 });
 
 it("AC-ebe8a39b: versions が空なら表を出さず、まだ無い旨を出す", async () => {
   const { root } = await open([]);
   expect(
     await within(root).findByTestId("flow-compare-empty"),
-  ).toHaveTextContent("終わったタスクの実績は、まだありません。");
+  ).toHaveTextContent(/^終わったタスクの実績は、まだありません。$/);
   expect(within(root).queryByTestId("flow-compare-table")).toBeNull();
 });
 
