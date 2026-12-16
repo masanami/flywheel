@@ -33,7 +33,7 @@ function tabOf(flow: string | undefined, query: Query | undefined): FlowTab {
   return t === "detail" || t === "compare" || t === "bench" ? t : "list";
 }
 
-// フローの画面。タブは「一覧 / 詳細 / 比較 / ベンチマーク」。フローを選ぶドロップダウンは置かない（一覧か系統樹の名前を押して詳細へ入る）。
+// フローの画面。タブは「一覧 / 詳細 / 実績 / ベンチマーク」。フローを選ぶドロップダウンは置かない（一覧か系統樹の名前を押して詳細へ入る）。
 export function FlowsScreen({
   live,
   agentName,
@@ -136,7 +136,7 @@ export function FlowsScreen({
   );
 }
 
-// タブの中身。「ベンチマーク」は題材の組・進み具合・成績。「比較」は実績の表。「詳細」はフローを選ぶまで促す文。
+// タブの中身。「ベンチマーク」は題材の組・進み具合・成績。上の「実績」は実績の表。「詳細」はフローを選ぶまで促す文。
 function FlowsPanel({
   tab,
   flow,

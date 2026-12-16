@@ -9,7 +9,7 @@ export const FLOWS_LEAD =
 export const TAB_LABELS = {
   list: "一覧",
   detail: "詳細",
-  compare: "比較",
+  compare: "実績",
   bench: "ベンチマーク",
 } as const;
 export type FlowTab = keyof typeof TAB_LABELS;
@@ -280,8 +280,10 @@ export const DRAFT_DROPPED_TEXT =
 export const RELOAD_FAILED_TEXT =
   "最新の定義を読めませんでした。手元の直しは残してあります。";
 
-// 実績の表（「比較」のタブ。詳細の「実績」のタブも同じ列・値の書き方を使う）。
+// 実績の表（上の「実績」のタブ。詳細の「実績」のタブも同じ列・値の書き方を使う）。
 export const METRICS_NONE_TEXT = "終わったタスクの実績は、まだありません。";
+export const METRICS_NO_CURRENT_FLOW_TEXT =
+  "いまあるフローで終わったタスクの実績は、まだありません。";
 export const METRICS_YAML_ONLY_NOTE =
   "* は、YAML だけから作ったハッシュのバージョンです（プロンプト・出力の型・スクリプトの違いは見分けません）。";
 export const METRICS_VERSION_UNKNOWN_TEXT = "不明";

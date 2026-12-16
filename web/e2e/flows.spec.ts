@@ -6,7 +6,7 @@ import { expectNoPageOverflow } from "./overflow.ts";
 const nav = (page: import("@playwright/test").Page) =>
   page.getByRole("navigation", { name: "画面" });
 
-test("フロー: 上の帯の「目標と優先度」と「設定」の間に「フロー」があり、押すと #/a/alpha/flows が開く。タブは 一覧・詳細・比較・ベンチマーク の順で一覧を選んでいる", async ({
+test("フロー: 上の帯の「目標と優先度」と「設定」の間に「フロー」があり、押すと #/a/alpha/flows が開く。タブは 一覧・詳細・実績・ベンチマーク の順で一覧を選んでいる", async ({
   page,
 }) => {
   await page.goto("/");
@@ -27,20 +27,26 @@ test("フロー: 上の帯の「目標と優先度」と「設定」の間に「
     "タスクを実装するフローを選び、直し、結果を見比べます。",
   );
   const tabs = page.getByRole("tab");
-  await expect(tabs).toHaveText(["一覧", "詳細", "比較", "ベンチマーク"]);
+  await expect(tabs).toHaveText(["一覧", "詳細", "実績", "ベンチマーク"]);
   await expect(tabs.nth(0)).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("flow-group-custom")).toBeVisible();
   await expectNoPageOverflow(page);
 });
 
-test("フロー: 「比較」は実績の表、「ベンチマーク」は題材の組・進み具合・成績、フローを選ばない「詳細」は選ぶよう促す文が出て、どのタブにもドロップダウンは無い", async ({
+test("フロー: 「実績」は実績の表、「ベンチマーク」は題材の組・進み具合・成績、フローを選ばない「詳細」は選ぶよう促す文が出て、どのタブにもドロップダウンは無い", async ({
   page,
 }) => {
   await page.goto("/#/a/alpha/flows");
   const screen = page.getByTestId("flows-screen");
   await expect(screen.locator("select")).toHaveCount(0);
-  await page.getByRole("tab", { name: "比較" }).click();
+  await page.getByRole("tab", { name: "実績" }).click();
   await expect(page.getByTestId("flow-compare-table")).toBeVisible();
+  // 一覧にあるフロー（tom-standard）の行が出て、一覧に無いフロー（ticket・ticket-light）の行は出ない
+  const flowsInTable = await page
+    .getByTestId("flow-metrics-row")
+    .evaluateAll((els) => els.map((e) => e.getAttribute("data-flow")));
+  expect(flowsInTable.length).toBeGreaterThan(1);
+  expect(new Set(flowsInTable)).toEqual(new Set(["tom-standard"]));
   await expect(screen.locator("select")).toHaveCount(0);
   await page.getByRole("tab", { name: "ベンチマーク" }).click();
   await expect(page.getByTestId("flow-bench")).toBeVisible();
