@@ -79,10 +79,40 @@ func (s *Store) CheckCycleStart(ctx context.Context, agent *AgentDeclaration, si
 	if agent != nil && !agent.AutoCycle {
 		return CycleStartDisabled, nil
 	}
+	return s.checkCycleStartIgnoringSetting(ctx, agent, side)
+}
+
+// CheckCycleStartIgnoringAutoCycle は、CheckCycleStart から宣言の auto_cycle の見方だけを除いた判定（読み取りだけ）。
+// 「自動で始める設定だったとしたら、サイクルを始めたか」を返す（started・already_running・no_work）。
+// CheckCycleStart の返す値と、サイクルを始める条件は変えない。
+// 読み取りだけにするため、止まった周を中断で閉じる ReadCycleStatus は呼ばず、排他だけを読む。
+func (s *Store) CheckCycleStartIgnoringAutoCycle(ctx context.Context, agent *AgentDeclaration, side CycleSide) (CycleStartReason, error) {
+	if !side.validOrNone() {
+		return "", ErrValidation
+	}
+	running := false
+	if err := s.db.Read(ctx, func(tx *sql.Tx) error {
+		locks, err := loadCycleLocks(ctx, tx, cycleLockNamesBlocking(side))
+		if err != nil {
+			return err
+		}
+		running = len(liveLocks(locks, s.currentTime(), s.lockStaleThreshold())) > 0
+		return nil
+	}); err != nil {
+		return "", classifyReadWriteErr(err)
+	}
+	return s.startReasonGivenRunning(ctx, agent, side, running)
+}
+
+func (s *Store) checkCycleStartIgnoringSetting(ctx context.Context, agent *AgentDeclaration, side CycleSide) (CycleStartReason, error) {
 	running, err := s.cycleSideRunning(ctx, side)
 	if err != nil {
 		return "", err
 	}
+	return s.startReasonGivenRunning(ctx, agent, side, running)
+}
+
+func (s *Store) startReasonGivenRunning(ctx context.Context, agent *AgentDeclaration, side CycleSide, running bool) (CycleStartReason, error) {
 	if running {
 		return CycleStartAlreadyRunning, nil
 	}
