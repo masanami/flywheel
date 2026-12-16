@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -157,4 +158,57 @@ func TestShowText_RequestDocumentEscapesTerminalControls(t *testing.T) {
 		t.Errorf("a control character reaches the terminal:\n%q", text)
 	}
 	assertContains(t, text, "行1\n")
+}
+
+// flywheel#2125: --request-file の文書が .flywheel/request-inbox/<名前>.md で、試作の置き場 prototypes/<名前>/ があれば、
+// show --json の request_document.prototype に name と files（いま開けるファイル）が出る。置き場が無かった課題は null、
+// 置き場を消した後は files が空の配列（null にしない）。create と requirement create のどちらの口でも同じ。
+func TestRequestFile_ShowJSONPrototype(t *testing.T) {
+	t.Parallel()
+	ws := initializedWorkspace(t)
+	proto := filepath.Join(ws, ".flywheel", "request-inbox", "prototypes", "notify")
+	if err := os.MkdirAll(proto, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(proto, "index.html"), []byte("<p>x</p>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	prototypeOf := func(id string) map[string]any {
+		t.Helper()
+		doc := requestDocumentOf(t, ws, id)
+		if doc == nil {
+			t.Fatalf("%s: request_document is null", id)
+		}
+		v, present := doc["prototype"]
+		if !present {
+			t.Fatalf("%s: request_document has no prototype key: %v", id, doc)
+		}
+		p, _ := v.(map[string]any)
+		return p
+	}
+
+	own := runJSON(t, ws, "create", "--title", "試作つき", "--request-file", writeInbox(t, ws, "notify.md", "本文"))["challenge"].(map[string]any)["id"].(string)
+	plain := runJSON(t, ws, "create", "--title", "試作なし", "--request-file", writeInbox(t, ws, "plain.md", "本文"))["challenge"].(map[string]any)["id"].(string)
+	runJSON(t, ws, "requirement", "create", "--title", "r", "--request-file", filepath.Join(".flywheel", "request-inbox", "notify.md"))
+	via := runJSON(t, ws, "create", "--title", "要求の記録経由", "--requirement", "RQ-1")["challenge"].(map[string]any)["id"].(string)
+
+	for _, id := range []string{own, via} {
+		p := prototypeOf(id)
+		if p == nil || p["name"] != "notify" || !reflect.DeepEqual(p["files"], []any{"index.html"}) {
+			t.Errorf("%s: prototype = %v, want notify / [index.html]", id, p)
+		}
+	}
+	if p := prototypeOf(plain); p != nil {
+		t.Errorf("plain: prototype = %v, want null", p)
+	}
+
+	if err := os.RemoveAll(proto); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{own, via} {
+		p := prototypeOf(id)
+		if p == nil || p["name"] != "notify" || !reflect.DeepEqual(p["files"], []any{}) {
+			t.Errorf("%s after removal: prototype = %v, want notify / []", id, p)
+		}
+	}
 }
