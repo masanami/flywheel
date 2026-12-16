@@ -1,4 +1,5 @@
 import { type Locator, type Page, expect, test } from "@playwright/test";
+import { expectNoPageOverflow } from "./overflow";
 
 // 会話の一覧・新しい会話・費用は見出しの ☰ のメニューの中。閉じていれば開いて返す。
 async function menuItem(panel: Locator, name: string, exact = false) {
@@ -543,4 +544,52 @@ test("#1561: 会話の一覧・新しい会話・枠は常には出ず、☰ と
   await panel.getByRole("button", { name: "使用量" }).click();
   await expect(panel.getByText(/^5時間:/)).toBeVisible();
   await expect(panel.getByText(/^週間:/)).toBeVisible();
+});
+
+test("#2109: 覚えた幅が無いと左の列を除いた領域の半分で開き、ウィンドウ幅に追従する。覚えた幅があればそれを使い、既定の幅は保存しない", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const panel = page.getByTestId("chat-panel");
+  const separator = page.getByRole("separator", { name: "対話欄の横幅" });
+  const width = () => panel.evaluate((el) => el.getBoundingClientRect().width);
+  await expect.poll(width).toBeCloseTo((1440 - 64) / 2, 0);
+  await expect(separator).toHaveAttribute("aria-valuenow", "688");
+  await expect(separator).toHaveAttribute("aria-valuetext", "688px");
+  expect(
+    await page.evaluate(() => localStorage.getItem("flywheel.chat.width")),
+  ).toBeNull();
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await expect.poll(width).toBeCloseTo((1200 - 64) / 2, 0);
+  // 既定の幅から、見えている幅を起点にキーで動く。
+  await separator.press("ArrowLeft");
+  await expect.poll(width).toBe(568 + 20);
+  // 最小の幅・本文に残す幅の制限は既定の幅にも効く。
+  await page.evaluate(() => localStorage.removeItem("flywheel.chat.width"));
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await page.reload();
+  await expect.poll(width).toBeCloseTo((1024 - 64) / 2, 0);
+  expect(
+    await page.locator(".shell-main").evaluate((el) => el.clientWidth),
+  ).toBeGreaterThanOrEqual(360);
+  // 覚えた幅があればそれを使う。
+  await page.evaluate(() => localStorage.setItem("flywheel.chat.width", "400"));
+  await page.reload();
+  await expect.poll(width).toBe(400);
+});
+
+test("#2109: 対話の欄が既定の幅でも、1024px と 1440px で各画面がページ全体で横にスクロールしない", async ({
+  page,
+}) => {
+  for (const viewport of [1024, 1440]) {
+    await page.setViewportSize({ width: viewport, height: 900 });
+    for (const screen of ["waiting", "work", "goals"]) {
+      await page.goto(`/#/a/alpha/${screen}`);
+      await expect(page.getByTestId("chat-panel")).toBeVisible();
+      await expect(page.getByTestId(`${screen}-screen`)).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      await expectNoPageOverflow(page);
+    }
+  }
 });

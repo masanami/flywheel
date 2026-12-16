@@ -127,7 +127,7 @@ function WorkRow({
         <span className="work-latest" title={latest}>
           {latest}
         </span>
-        {/* 右寄せの部分: タスク数・ステップの札・札の横の補足。狭い幅では 2 行目に右寄せでまとめて送る。 */}
+        {/* 末尾の部分: タスク数・ステップの札・札の横の補足。広い幅では右端に寄せ、狭い幅では最後の行へ左ぞろえで送る。 */}
         <span className="work-side">
           <small className="work-tasks">
             {p?.tasks_done != null && p.tasks_total != null

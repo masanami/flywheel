@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import type { Question, StatusNeedsHuman } from "../api/types.gen.ts";
 import { emptyStatus } from "../testing/fakes.ts";
 import { WAITING_KINDS } from "./waiting.ts";
-import { buildWaitingRows } from "./waitingRows.ts";
+import { buildBlockedOperationRows, buildWaitingRows } from "./waitingRows.ts";
 
 // あなたを待っているものの行の組み立て（#805）。
 
@@ -278,4 +278,68 @@ it("人待ちの先頭だけで見出しと時刻を決める", () => {
     waitStartedAt: "2026-11-01T00:05:00Z",
   });
   expect(result[0]?.questions).toHaveLength(2);
+});
+
+it("#2109: 課題に結び付く行は先頭の番号を持つ。行の Issue の番号、一覧の値、課題の番号の順で選び、結び付かない行は持たない", () => {
+  const nh = {
+    ...emptyStatus.needs_human,
+    challenges: [
+      { ...ch("C-1", "awaiting_plan_approval"), issue_number: 1491 },
+      ch("C-2", "awaiting_completion_approval"),
+    ],
+    operations: [
+      {
+        id: "OP-1",
+        challenge_id: "C-3",
+        summary: "上げる",
+        approvable: true,
+        wait_started_at: null,
+        stalled: false,
+      },
+      {
+        id: "OP-2",
+        challenge_id: "C-4",
+        summary: "上げる",
+        approvable: true,
+        wait_started_at: null,
+        stalled: false,
+      },
+    ],
+    slots: [{ slot_id: "SL-1", repo: "r", wait_started_at: null }],
+  };
+  const r = buildWaitingRows(
+    { name: "alpha" },
+    nh as unknown as StatusNeedsHuman,
+    [],
+    (id) => id,
+    (id) => ({ "C-1": 9999, "C-3": 1200 })[id],
+  );
+  const label = (kind: string, challengeId?: string) =>
+    r.find(
+      (x) =>
+        x.kind === kind &&
+        (challengeId === undefined || x.challengeId === challengeId),
+    )?.idLabel;
+  expect(label("plan_approval")).toBe("#1491");
+  expect(label("completion_approval")).toBe("C-2");
+  expect(label("operation", "C-3")).toBe("#1200");
+  expect(label("operation", "C-4")).toBe("C-4");
+  expect(r.find((x) => x.kind === "slot")?.idLabel).toBeUndefined();
+});
+
+it("#2109: いま承認できない操作の行も、一覧の Issue の番号か課題の番号を持つ", () => {
+  const nh = {
+    ...emptyStatus.needs_human,
+    operations: [
+      { id: "OP-1", challenge_id: "C-3", summary: "a", approvable: false },
+      { id: "OP-2", challenge_id: "C-4", summary: "b", approvable: false },
+    ],
+  } as unknown as StatusNeedsHuman;
+  const r = buildBlockedOperationRows(
+    { name: "alpha" },
+    nh,
+    (id) => id,
+    (id) => (id === "C-3" ? 77 : undefined),
+  );
+  expect(r.map((x) => x.idLabel)).toEqual(["#77", "C-4"]);
 });
