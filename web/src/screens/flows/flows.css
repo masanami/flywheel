@@ -94,7 +94,11 @@
 .flows-screen .flow-table th {
   background: var(--board-bg);
   font-weight: 600;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.flows-screen .flow-table td {
+  overflow-wrap: anywhere;
 }
 .flows-screen .flow-table .hint {
   margin: var(--space-0-5) 0 0;
