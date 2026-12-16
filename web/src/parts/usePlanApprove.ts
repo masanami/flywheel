@@ -41,6 +41,7 @@ export function usePlanApprove({
   id,
   title,
   version,
+  snapshot,
   proposal,
   reload,
   present,
@@ -53,6 +54,8 @@ export function usePlanApprove({
   id: string;
   title: string;
   version: number;
+  // 見せた要約そのもの。読み直しが届くと別の値になる（版が同じでも）。
+  snapshot: object;
   // 提案の行か（採用・見送りの語にする）。
   proposal: boolean;
   reload: () => void;
@@ -69,8 +72,8 @@ export function usePlanApprove({
 }) {
   const { report, fail } = useOperationNotices();
   const flow = useDecisionFlow(`${agentName}\n${id}`);
-  // 版の食い違いの後、読み直しが届く（版が変わる）まで押せないままにする。
-  const [staleVersion, setStaleVersion] = useState<number | null>(null);
+  // 版の食い違いの後、読み直しが届く（読み直した要約が届く）まで押せないままにする。
+  const [staleVersion, setStaleVersion] = useState<object | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   // 押した結果が「終わりの状態」だったとき、承認待ちでない旨の案内に切り替える。
   const [gone, setGone] = useState(false);
@@ -96,7 +99,7 @@ export function usePlanApprove({
         reason = conflictText;
         if (flow.alive.current) {
           setNotice(conflictText);
-          setStaleVersion(version);
+          setStaleVersion(snapshot);
           reload();
         }
       } else if (
@@ -141,7 +144,7 @@ export function usePlanApprove({
       onPassed?.(title);
     });
   return {
-    busy: flow.phase.kind !== "idle" || staleVersion === version,
+    busy: flow.phase.kind !== "idle" || staleVersion === snapshot,
     phase: flow.phase,
     notice,
     gone,

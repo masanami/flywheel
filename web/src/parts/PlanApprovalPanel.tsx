@@ -207,6 +207,7 @@ function PanelBody({
     id,
     title: summary.title,
     version: summary.version,
+    snapshot: summary,
     proposal,
     reload,
     present,
