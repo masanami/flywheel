@@ -4,6 +4,7 @@ package cli_test
 // 一時の git のリポジトリと小さな Go のモジュールで、本物のスクリプトを偽の make・gh・go（list だけ本物へ渡す）で流す。
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -116,10 +117,10 @@ func (r *gatePRRepo) change(t *testing.T, path string) {
 }
 
 // calls はスクリプトを流し、偽の make と go test の呼び出しを返す。
-func (r *gatePRRepo) calls(t *testing.T) []string {
+func (r *gatePRRepo) calls(t *testing.T, args ...string) []string {
 	t.Helper()
 	_ = os.Remove(r.log)
-	cmd := exec.Command("/bin/sh", "scripts/gate-pr.sh")
+	cmd := exec.Command("/bin/sh", append([]string{"scripts/gate-pr.sh"}, args...)...)
 	cmd.Dir, cmd.Env = r.dir, r.env
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("gate-pr.sh: %v\n%s", err, out)
@@ -324,21 +325,34 @@ func TestGatePR_TheUIGateAndE2ERunOnlyWhenWebChanges(t *testing.T) {
 	wantCalls(t, r.calls(t), "make ui-check", "make fmt-check vet lint", "make build", "make e2e")
 }
 
-// 品質ゲートの宣言は軽い検査の入口を、昇格の前の検査の宣言はフルのゲートを呼ぶ。
-func TestGateDeclarationsCallTheLightAndTheFullGate(t *testing.T) {
+// タスク用の入口と、昇格時に実際に実行される宣言を確かめる。
+func TestGateDeclarationsCallTheTaskAndPromotionGates(t *testing.T) {
 	t.Parallel()
-	for path, want := range map[string]string{
-		"quality-gate.json":   `{"test": "make gate-pr", "rerun": "make gate-pr-rerun"}`, // rerun: 通らずに終わった後、同じコミットで回し直すときのコマンド（flywheel#1901）
-		"promotion-gate.json": `{"command": ["make", "gate"]}`,
-	} {
-		b, err := os.ReadFile(filepath.Join("..", "..", ".claude-harness", path))
+	read := func(name string, dst any) {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join("..", "..", ".claude-harness", name))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := strings.TrimSpace(string(b)); got != want {
-			t.Errorf("%s = %s, want %s", path, got, want)
+		if err := json.Unmarshal(b, dst); err != nil {
+			t.Fatal(err)
 		}
 	}
+	var quality struct{ Test, Rerun string }
+	read("quality-gate.json", &quality)
+	if quality.Test != "make gate-pr" || quality.Rerun != "make gate-pr-rerun" {
+		t.Fatalf("unexpected quality gate: %+v", quality)
+	}
+	var promotion struct{ Command []string }
+	read("promotion-gate.json", &promotion)
+	if len(promotion.Command) < 2 || promotion.Command[0] != "sh" || promotion.Command[1] != "scripts/gate-pr.sh" {
+		t.Fatalf("unexpected promotion gate: %v", promotion.Command)
+	}
+	r := newGatePRRepo(t)
+	r.change(t, "c/c.go")
+	r.git(t, "commit", "-qam", "integration")
+	r.git(t, "checkout", "-q", "--detach")
+	wantCalls(t, r.calls(t, promotion.Command[2:]...), "make fmt-check vet lint", gatePRTest+"example.com/m/c", "make build")
 }
 
 // ---- 回し直し（make gate-pr-rerun。flywheel#1901） ----
@@ -452,4 +466,39 @@ func TestGatePR_TheRerunOfAllPackagesExpandsThePattern(t *testing.T) {
 		t.Fatal("the rerun must pass")
 	}
 	wantCalls(t, got, "go test -race -count=1 -timeout 40m "+m+"a "+m+"c "+m+"d "+m+"e", "make build")
+}
+
+func TestGatePR_PromotionIncludesAllTasksSinceMain(t *testing.T) {
+	t.Parallel()
+	r := newGatePRRepo(t)
+	r.change(t, "c/c.go")
+	r.git(t, "commit", "-qam", "task one")
+	r.git(t, "update-ref", "refs/remotes/origin/integration/c-1", "HEAD")
+	r.change(t, "e/e.go")
+	r.git(t, "commit", "-qam", "task two")
+	r.git(t, "checkout", "-q", "--detach")
+	wantCalls(t, r.calls(t, "--promotion"), "make fmt-check vet lint", gatePRTest+"example.com/m/c example.com/m/e", "make build")
+}
+
+func TestGatePR_PromotionUsesFullGateForRiskyOrUnknownChanges(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{"internal/core/internal/store/migrations/0075_example.sql", "go.mod", "web/package-lock.json", "Makefile", "scripts/build.sh", "unknown/input.dat", "missing-main", "behind-main", "deleted-package"} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+			r := newGatePRRepo(t)
+			switch path {
+			case "missing-main":
+				r.git(t, "update-ref", "-d", "refs/remotes/origin/main")
+			case "behind-main":
+				r.git(t, "commit", "--allow-empty", "-qm", "new main")
+				r.git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
+				r.git(t, "checkout", "-q", "--detach", "HEAD^")
+			case "deleted-package":
+				r.git(t, "rm", "e/e.go")
+			default:
+				writeGatePRFile(t, filepath.Join(r.dir, path), "changed\n", 0o644)
+			}
+			wantCalls(t, r.calls(t, "--promotion"), "make gate")
+		})
+	}
 }
