@@ -346,7 +346,7 @@ func collectQuestions(ctx context.Context, fleet *Fleet, statuses []WorkspaceSta
 			unreadable = append(unreadable, ws.Name)
 			continue
 		}
-		hs, err := st.ListUnansweredHolds(ctx)
+		hs, err := st.ListUnansweredHoldsFor(ctx, agentDeclOrNil(st))
 		release()
 		if err != nil {
 			if ctx.Err() != nil {

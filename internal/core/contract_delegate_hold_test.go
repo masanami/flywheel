@@ -498,6 +498,7 @@ func (f *contractFixture) isDelegationTarget(t *testing.T) bool {
 
 // start が回収以外で失敗した（時間切れ・不正な出力・起動の失敗・その他のエラー）ときも課題を保留にし、
 // 失敗の種類と、追われていない外部の run が残りうることを問いに書く。自動では委譲し直さない。
+// AC-d806dd94
 func TestStartContractDelegation_FailureHoldsTheChallengeWithTheFailureKind(t *testing.T) {
 	t.Parallel()
 	cases := map[string]struct {
@@ -521,6 +522,8 @@ func TestStartContractDelegation_FailureHoldsTheChallengeWithTheFailureKind(t *t
 			if rep.Result != c.want || !rep.Held {
 				t.Fatalf("report = %+v, want result %s and held", rep, c.want)
 			}
+
+			wantSourceTitle(t, f.s, "止まった委譲をどう再開するか")
 			d := f.detail(t, f.cid)
 			if d.Status != StatusAwaitingHuman || len(d.Holds) != 1 {
 				t.Fatalf("status=%s holds=%d, want awaiting_human with one hold", d.Status, len(d.Holds))

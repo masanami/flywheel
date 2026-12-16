@@ -255,11 +255,22 @@ test("#1551: 本物の serve のあなた待ちに計画・問いが出て、件
   );
   await expect(rows.locator('[data-kind="plan_approval"]')).toHaveCount(2);
   await expect(rows.locator('[data-kind="slot"]')).toHaveCount(2);
-  // 題名はリンクにしない（#1770）。行を開いて、中の問いのリンク・「詳細」で行く。
-  await openWaitingRow(
-    rows.locator(":scope > li").filter({ hasText: "どちらの案で進めますか" }),
+  // C-3 の種はタイトルなし。タスクの代替見出しで開き、本文とは別のリンクで移動する。
+  const taskQuestionRow = rows.locator(
+    '[data-kind="answer"][data-challenge-id="C-3"]',
   );
-  await rows.getByRole("link", { name: "どちらの案で進めますか" }).click();
+  await expect(taskQuestionRow.locator(".waiting-title")).toHaveText(
+    /^タスク T-\d+ の問い$/,
+  );
+  const question = taskQuestionRow.getByText("どちらの案で進めますか", {
+    exact: true,
+  });
+  await expect(question).toHaveCount(0);
+  await openWaitingRow(taskQuestionRow);
+  await expect(question).toBeVisible();
+  await taskQuestionRow
+    .getByRole("link", { name: /^タスク T-\d+ の詳細$/ })
+    .click();
   await expect(page).toHaveURL(/#\/a\/seed\/challenges\/C-3\/tasks\/T-\d+$/);
   await page.goBack();
   const planLinkRow = rows

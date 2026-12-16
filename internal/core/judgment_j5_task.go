@@ -285,7 +285,7 @@ func (s *Store) applyJ5Task(ctx context.Context, runIDDisplay, challengeIDDispla
 			}
 			mapped = true
 			tc.taskID = &tid
-			scoped, err := taskStopOptions(ctx, tc, stopHoldOptions(StopKindVerifyUncertain, agent))
+			scoped, err := taskStopOptions(ctx, tc, v.uncertainOptions(agent))
 			if err != nil {
 				return err
 			}

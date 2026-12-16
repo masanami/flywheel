@@ -78,7 +78,7 @@ type kindSpec struct {
 var kinds = map[string]kindSpec{
 	"command": {keys: []string{"kind", "description", "run", "with", "output", "outcome_field", "exit", "timeout", "slot", "on"}},
 	"llm":     {keys: []string{"kind", "description", "prompt", "agent", "engine", "model", "effort", "pin_effort", "allow_pr_merge", "read_only", "session", "add_dirs", "tools", "with", "output", "budget_usd", "timeout", "slot", "on"}},
-	"gate":    {keys: []string{"kind", "description", "type", "decider", "requested_action", "inputs", "observe", "contract_kind", "refresh", "run_record_basis", "delegate_inputs", "with", "on"}},
+	"gate":    {keys: []string{"kind", "description", "type", "decider", "requested_action", "question_title", "inputs", "observe", "contract_kind", "refresh", "run_record_basis", "delegate_inputs", "with", "on"}},
 	// select は参照 1 つの enum 値をそのまま outcome にする（副作用なし）。with・output は持たない。
 	"select": {keys: []string{"kind", "description", "value", "on"}},
 	// workspace と pull-request は出力の形を Go が決める（output を書かせない。builtin.go）。
@@ -721,6 +721,11 @@ func (p *parser) step(id string, knode, n *yaml.Node) *Step {
 			s.GateType, _ = p.str(f.val, fw)
 		case "decider":
 			s.Decider, _ = p.str(f.val, fw)
+		case "question_title":
+			// 任意の見出しだけが不正でも、関門本体は受け付ける。
+			if f.val.Kind == yaml.ScalarNode && f.val.Tag == "!!str" {
+				s.QuestionTitle = f.val.Value
+			}
 		case "requested_action":
 			s.RequestedAction, _ = p.str(f.val, fw)
 		case "inputs":

@@ -28,13 +28,15 @@ type PlanInput struct {
 
 // VerifyInput は VerifyChallenge の入力。
 type VerifyInput struct {
-	Result   string
-	Question *string // uncertain のときだけ必須。met/not_met では nil であること
+	QuestionTitle string
+	Result        string
+	Question      *string // uncertain のときだけ必須。met/not_met では nil であること
 }
 
 // HoldInput は HoldChallenge の入力。
 type HoldInput struct {
-	Question string
+	QuestionTitle any
+	Question      string
 	// Kind は保留の種類（HoldKind の値）。空は人の対応を待つ保留（human）。閉集合外は ErrValidation。
 	Kind string
 }
@@ -646,6 +648,7 @@ func insertHoldWithOptions(ctx context.Context, tc *transitionCtx, question stri
 	if opts.Escalation != nil && opts.StopKind != StopKindChildQuestion {
 		return 0, fmt.Errorf("%w: an escalation is only for child_question", ErrValidation)
 	}
+	originalQuestion := question
 	var stopKindColumn, supervisorStateColumn, findingsColumn, recommendationColumn, actionColumn any
 	if opts.StopKind != "" {
 		stopKindColumn = string(opts.StopKind)
@@ -677,16 +680,20 @@ func insertHoldWithOptions(ctx context.Context, tc *transitionCtx, question stri
 			}
 		}
 	}
+	var titleColumn any
+	if kind == HoldKindHuman {
+		titleColumn = opts.savedQuestionTitle(taskID != nil, originalQuestion, question)
+	}
 	var scopeColumn any
 	if opts.Scope != "" {
 		scopeColumn = string(opts.Scope)
 	}
 	res, err := tc.tx.ExecContext(ctx,
 		`INSERT INTO hold (challenge_id, question, from_status, raised_at, answer, answered_at, answered_by, run_id, kind, task_id, options, option_required, stop_kind, supervisor_state,
-		   supervisor_findings, supervisor_recommendation, supervisor_action_id, scope)
-		 VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		   supervisor_findings, supervisor_recommendation, supervisor_action_id, scope, question_title)
+		 VALUES (?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		tc.id, question, string(from), tc.nowStr, int64PtrColumn(tc.runID), string(kind), int64PtrColumn(taskID), optionsColumn, required, stopKindColumn, supervisorStateColumn,
-		findingsColumn, recommendationColumn, actionColumn, scopeColumn,
+		findingsColumn, recommendationColumn, actionColumn, scopeColumn, titleColumn,
 	)
 	if err != nil {
 		return 0, err
@@ -831,7 +838,7 @@ func (s *Store) VerifyChallenge(ctx context.Context, ch Channel, id string, in V
 			return err
 		}
 		if result == VerifyResultUncertain {
-			return insertHold(ctx, tc, *in.Question)
+			return insertHoldStop(ctx, tc, *in.Question, HoldOptionsInput{QuestionTitle: in.QuestionTitle, FallbackTitle: verificationTitle})
 		}
 		return nil
 	})
@@ -853,7 +860,7 @@ func (s *Store) HoldChallenge(ctx context.Context, ch Channel, id string, in Hol
 		kind = k
 	}
 	return s.transition(ctx, ch, id, OpHold, func(ctx context.Context, tc *transitionCtx) error {
-		_, err := insertHoldKind(ctx, tc, in.Question, kind)
+		_, err := insertHoldWithOptions(ctx, tc, in.Question, kind, tc.current.Status, tc.taskID, HoldOptionsInput{QuestionTitle: in.QuestionTitle})
 		return err
 	})
 }

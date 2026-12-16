@@ -344,12 +344,14 @@ func TestJ5TaskUncertain_HoldsTheChallengeWithTheTaskOnTheHold(t *testing.T) {
 	t.Parallel()
 	f := newTaskVerifyFixture(t)
 	f.setVerdict("uncertain")
+	f.j5.j5.result.StructuredOutput = []byte(`{"verdict":"uncertain","reason":"確認","question":"QUESTION-TEXT","question_title":"実機の結果を合格とするか"}`)
 	if _, err := f.verifyTasks(t, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.status(t, f.cid); got != StatusAwaitingHuman {
 		t.Fatalf("status = %s, want awaiting_human", got)
 	}
+	wantSourceTitle(t, f.s, "実機の結果を合格とするか")
 	task1 := f.count(t, `SELECT id FROM task`)
 	if got := f.count(t, `SELECT task_id FROM hold`); got != task1 {
 		t.Fatalf("hold.task_id = %d, want %d", got, task1)
